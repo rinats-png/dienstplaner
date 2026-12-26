@@ -5,20 +5,21 @@ CENTRIC — Website-Generator.
 Erzeugt die vollständige statische Website nach dist/.
 Aufruf:  python3 build.py
 """
-import datetime, math, os, re, shutil, sys
+import datetime, json, math, os, re, shutil, sys
 
 # Quelle und Ergebnis liegen getrennt: Hier neben build.py stehen nur die
-# Eingaben (Schriften, Drei.js), unter dist/ entsteht alles, was
+# Eingaben (Schrift Geist, Marken-SVGs, Icons, horizont.svg), unter dist/ entsteht alles, was
 # ausgeliefert wird — ein für sich vollständiger Ordner, der ohne dieses
 # Skript auskommt. CENTRIC_OUT setzt ein anderes Ziel.
 QUELLE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.environ.get("CENTRIC_OUT", os.path.join(QUELLE, "dist"))
 
-# Die Anwendung selbst. Alle „Testen"-Aufrufe führen direkt dorthin — der
-# Betrieb entsteht in Selbstbedienung, mit E-Mail, Passwort und AVV; die
-# Website sammelt dafür nichts mehr ein. „Vorführung buchen" bleibt der
-# zweite Weg über das Kontaktformular.
-# Wohin die Knöpfe „Anmelden" und „Testen" führen — die Anwendung liegt
+# Die Anwendung selbst. Der Knopf „Anmelden" führt auf ihre Startadresse
+# (APP_EINSTIEG, siehe dort: die Anwendung wertet keinen Anker aus, ihre
+# Anmeldung läuft über den Zugangscode). Einen Knopf „Testen" gibt es nicht,
+# solange Selbststart und Demozugang der Anwendung aus sind; „Vorführung
+# anfragen" und „Angebot anfragen" gehen über das Kontaktformular.
+# Die Anwendung liegt
 # als eigene Auslieferung unter eigener Adresse (app.), die Website unter
 # der Hauptadresse. Getrennt, weil die Anwendung alles, was keine
 # Funktion ist, auf ihre index.html lenkt: Eine statische Website davor
@@ -27,14 +28,59 @@ OUT = os.environ.get("CENTRIC_OUT", os.path.join(QUELLE, "dist"))
 # Die Umgebungsvariable CENTRIC_APP übersteuert die Vorgabe.
 APP = os.environ.get("CENTRIC_APP", "https://app.centric-dienstplanung.de").rstrip("/")
 
-# Unter welcher Adresse die Website selbst steht. Geht nur in sitemap.xml
-# und robots.txt ein — im Seiteninhalt sind alle Verweise relativ, die
+# Unter welcher Adresse die Website selbst steht. Geht nur in sitemap.xml,
+# robots.txt, canonical, og:url und die Datenauszeichnung ein — im Seiteninhalt sind alle Verweise relativ, die
 # Website läuft also unter jeder Adresse. Die Umgebungsvariable
 # CENTRIC_WEBSITE übersteuert die Vorgabe, ohne den Quelltext anzufassen.
 WEBSITE = os.environ.get("CENTRIC_WEBSITE", "https://centric-dienstplanung.de").rstrip("/")
 
-# Gelesen wird aus der Quelle, geschrieben ins Ergebnis. Schriften und
-# Drei.js werden beim Bau nach dist/assets/ kopiert.
+# Optionale Google-Ads-Conversion-Konfiguration (fail-closed, Vorgabe deaktiviert).
+ADS_ID_MUSTER = re.compile(r"^AW-\d{6,14}$")
+ADS_LABEL_MUSTER = re.compile(r"^[A-Za-z0-9_-]{8,40}$")
+ADS_LABEL_VARS = (
+    ("vorfuehrung", "GOOGLE_ADS_LABEL_DEMO"),
+    ("testzugang", "GOOGLE_ADS_LABEL_TEST"),
+    ("angebot", "GOOGLE_ADS_LABEL_ANGEBOT"),
+    ("kontakt", "GOOGLE_ADS_LABEL_KONTAKT"),
+    ("av", "GOOGLE_ADS_LABEL_AV"),
+)
+
+
+def ads_konfig_aus_env():
+    """Liest Google-Ads-Einstellungen aus env; bei Abweichung oder Luecken strikt fail-closed."""
+    leer = {
+        "enabled": False,
+        "id": "",
+        "labels": {k: "" for k, _ in ADS_LABEL_VARS},
+    }
+    if os.environ.get("GOOGLE_ADS_ENABLED", "false").strip().lower() != "true":
+        return leer
+    ads_id = os.environ.get("GOOGLE_ADS_ID", "").strip()
+    if not ADS_ID_MUSTER.fullmatch(ads_id):
+        return leer
+    labels = {}
+    for key, env_name in ADS_LABEL_VARS:
+        val = os.environ.get(env_name, "").strip()
+        if not ADS_LABEL_MUSTER.fullmatch(val):
+            return leer
+        labels[key] = val
+    return {"enabled": True, "id": ads_id, "labels": labels}
+
+
+def ads_config_js():
+    """Erzeugt assets/ads-config.js als eingefrorenes Objekt ohne Inline-Skript."""
+    cfg = ads_konfig_aus_env()
+    labels_json = json.dumps(cfg["labels"], ensure_ascii=True, separators=(",", ":"))
+    id_json = json.dumps(cfg["id"], ensure_ascii=True)
+    enabled_json = "true" if cfg["enabled"] else "false"
+    return (
+        "window.CENTRIC_ADS_CONFIG=Object.freeze({"
+        f'"enabled":{enabled_json},"id":{id_json},"labels":Object.freeze({labels_json})'
+        "});\n"
+    )
+
+# Gelesen wird aus der Quelle, geschrieben ins Ergebnis. Schrift und
+# Marken-SVGs werden beim Bau nach dist/assets/ kopiert.
 ASSETS_QUELLE = os.path.join(QUELLE, "assets")
 ASSETS = os.path.join(OUT, "assets")
 
@@ -53,161 +99,624 @@ def schreibe(pfad, text):
     return pfad
 
 # ════════════════════════════════════════════════════════════════════════════
-# PRODUKTDATEN — 1:1 aus dem Quelltext der Anwendung
+# PRODUKTDATEN — aus der EINEN Preisquelle der Anwendung (website/preise.json)
 #
-# Die maßgebliche Fassung steht im Anwendungsrepo unter `src/stufen.js`;
-# dort rechnet die Abrechnung damit, hier nur die Auskunft. Wer eine Zahl
-# ändert, ändert sie an beiden Orten — sonst nennt die Website einen
-# Preis, den die Anwendung nicht einhält. `pruefungen/stufen.test.js`
-# hält die Zahlen drüben ausdrücklich fest, damit man beim Ändern hier
-# vorbeikommt.
+# Die Zahlen stehen nur in server/lib/preise.mjs (versionierte Preisquelle,
+# Betreiberentscheidung P-1 … P-7, Freigabestand FREIGABE_STAND).
+# `node werkzeug/website-preise.mjs` legt deren Ableitung websitePreise() hier
+# als preise.json ab — mit Stufe, `alsPreis` und Hinweis je Block, dem
+# Paketzustand und den Leistungszeilen der Anwendung. Hier steht keine eigene
+# Zahl; pruefungen/website-quelle.test.js hält Datei und Quelle gleich.
 #
-# Das Modell in drei Sätzen: Die Grundgebühr der Stufe deckt ein
-# Kontingent an Planer-Zugängen und ein Kontingent an Standorten
-# beliebiger Größe. Jeder Planer-Zugang darüber kostet eine feste
-# Pauschale. Jeder Standort darüber kostet nach SEINER eigenen Größe.
-# Wer geplant wird, kostet nichts.
+# Regel (Koordinator 03.12.2026, ENTSCHEIDUNG-PREISE-INTELLIGENCE-2026-12-03,
+# Quelle“): Die Website zeigt die Beträge der Quelle mit ihrem Stufenhinweis.
+# Solange ein Block nicht „buchbar“ ist, trägt jeder Betrag sichtbar die
+# Kennzeichnung „<Stufe> – noch nicht buchbar“ und den Hinweis der Quelle, damit
+# nichts wie ein buchbares Angebot wirkt. In PREISARCHITEKTUR 2027 werden die
+# öffentlichen Intelligence-Tarife und Nachbuchungen freiwillig gezeigt; interne
+# Budgets, Individual-Staffeln und Rabattauslegungen stehen nicht in preise.json.
+# Fail-closed (W14): Fehlt ein Block oder trägt er eine unbekannte Stufe, bricht
+# der Bau mit Fehler ab (rc ≠ 0) — eine Seite mit erratener Stufe geht nicht
+# hinaus. Ein fehlender oder ungültiger Betrag erscheint nicht.
 # ════════════════════════════════════════════════════════════════════════════
+with open(os.path.join(QUELLE, "preise.json"), encoding="utf-8") as _datei:
+    PREISQUELLE = json.load(_datei)
+BUCHUNG_FREIGABE = os.environ.get("CENTRIC_WEBSITE_BUCHUNG_FREIGABE") == "1"
+if not BUCHUNG_FREIGABE and any(k in PREISQUELLE and PREISQUELLE[k] is not False for k in ("buchungAktiv", "buchung_aktiv")):
+    raise SystemExit("preise.json: buchungAktiv/buchung_aktiv muss false bleiben (kostenpflichtige Online-Buchung ist deaktiviert)")
 
-# ════════════════════════════════════════════════════════════════════════════
-# PAKETZUSTAND — die EINE Quelle dafür, was die Website über ein Branchenpaket sagt
-#
-# Betreiberentscheidung 2026-11-24 (P2-39, Option A) und G9 der Anwendung:
-# Nur ein Paket im Zustand 5 („buchbar und abrechenbar") darf mit Preis genannt,
-# als Schalter im Preisrechner angeboten und als „enthalten" beworben werden.
-# Zustand 1 bis 4: „In Vorbereitung – noch nicht buchbar", ohne Preis, ohne
-# Schalter. Preisrechner, Tabellen, Karten und Texte werden aus dieser Tabelle
-# erzeugt; es gibt keine zweite Liste.
-#
-# Fail-closed: Ein Paket, das hier nicht steht (neues Modul), hat Zustand 1.
-# Ein Wert außerhalb 1 bis 5 gilt ebenfalls als Zustand 1. Die Zielpreise stehen
-# als `zielpreis` in PAKETE; gedruckt werden sie nur über `paket_preis()`.
-# Quelle der Wahrheit in der Anwendung: server/lib/paketstand.mjs
-# (PAKET_FREIGABEN ist heute leer: kein Paket ist buchbar). Wird dort ein Paket
-# freigegeben, ändert sich hier genau diese Tabelle — bewusst, mit Prüfsatz.
-# ════════════════════════════════════════════════════════════════════════════
-PAKET_ZUSTAND = {
-    "sicherheit": 1,
-    "pflege": 1,
-    "klinik": 1,
-    "industrie": 1,
+STUFEN_NAMEN = ("geplant", "technisch verfügbar", "freigegeben", "buchbar")
+
+
+def block(name):
+    """Ein Block der Ableitung; fehlt er oder hat er keine bekannte Stufe, bricht der Bau ab (fail-closed)."""
+    b = PREISQUELLE.get(name)
+    if not isinstance(b, dict):
+        raise SystemExit(f"preise.json: Block {name!r} fehlt — node werkzeug/website-preise.mjs")
+    stufe_von(b, name)
+    return b
+
+
+def stufe_von(b, wo="Block"):
+    """Stufe eines Blocks; eine unbekannte Stufe bricht den Bau ab, „buchbar“ ohne echtes alsPreis gilt als „geplant“."""
+    st = b.get("stufe") if isinstance(b, dict) else None
+    if st not in STUFEN_NAMEN:
+        raise SystemExit(f"preise.json: {wo}: unbekannte Stufe {st!r} — erlaubt {', '.join(STUFEN_NAMEN)}")
+    if st == "buchbar" and b.get("alsPreis") is not True:
+        return "geplant"
+    return st
+
+
+def buchbar(b):
+    return stufe_von(b) == "buchbar" and b.get("alsPreis") is True
+
+
+def kennzeichnung(b):
+    """„Technisch verfügbar – noch nicht buchbar“ usw.; leer nur für einen buchbaren Block."""
+    if buchbar(b):
+        return ""
+    st = stufe_von(b)
+    return f"{st[0].upper()}{st[1:]} – noch nicht buchbar"
+
+
+def hinweis(b):
+    """Hinweistext der Quelle (nur, solange der Block nicht buchbar ist)."""
+    if buchbar(b):
+        return ""
+    h = b.get("hinweis")
+    return h if isinstance(h, str) and h else "Noch nicht buchbar."
+
+
+def kennz_html(b, klasse="stufen-kennz"):
+    """Die sichtbare Kennzeichnung eines Betrags — leer für einen buchbaren Block. Der Hinweistext der Quelle steht
+    nicht an jedem Betrag, sondern einmal je Seite (hinweis_satz), damit der Stand nicht doppelt dasteht."""
+    if buchbar(b):
+        return ""
+    return f'<p class="{klasse}">{kennzeichnung(b)}</p>'
+
+
+def hinweis_satz(*bloecke, vorne="Stand der Beträge:"):
+    """Die Hinweistexte der genannten Blöcke einmal, ohne Wiederholung (leer, wenn alle buchbar sind)."""
+    h = " ".join(dict.fromkeys(hinweis(b) for b in bloecke if isinstance(b, dict) and hinweis(b)))
+    return f'<p class="stand-satz"><strong>{vorne}</strong> {h}</p>' if h else ""
+
+
+def zahl(x):
+    """Ein Betrag oder eine Schwelle aus der Quelle — nur eine echte Zahl, sonst None."""
+    return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+
+
+def euro(n):
+    return f"{n:g} {chr(8364)}"
+
+
+def euro_de(n):
+    if isinstance(n, (int, float)) and not isinstance(n, bool) and float(n).is_integer() and abs(n) >= 1000:
+        return f"{int(n):,}".replace(",", ".") + f" {chr(8364)}"
+    return euro(n)
+
+
+TARIFE = block("tarife")
+STAFFEL = block("standortStaffel")
+PLANER_BLOCK = block("zusatzPlaner")
+ZUSATZ_STANDORT_BLOCK = block("zusatzStandort")
+ZUSATZ_BL_BLOCK = block("zusatzBetriebsleiter")
+INDIVIDUELL = block("individuellAb")
+INDIVIDUAL = PREISQUELLE.get("individual") if isinstance(PREISQUELLE.get("individual"), dict) else None
+WACHSTUM_BLOCK = block("wachstumsschutz")
+ADDONS_BLOCK = block("addons")
+SUPPORT_BLOCK = block("support")
+INTEL_BLOCK = block("intelligence")
+NACHBUCH_BLOCK = block("creditNachbuchungen")
+SERVICES_BLOCK = block("services")
+INTEL_WARN = PREISQUELLE.get("intelligenceWarnstufen") or []
+TARIF_KENNZ = kennzeichnung(TARIFE)
+
+# Kurztext je Stufe (Werbung, keine Zahl); Kontingente und Leistungen aus der Quelle.
+CLAIMS = {
+    "basis": "Standortübergreifend ab dem ersten Betrieb. Fester Preis bis zur vollen Tarifgrenze.",
+    "pro": "Mehr Planende, Qualifikationen, Lohnübergabe — ohne Standort-Cap.",
+    "enterprise": "Verteilte Betriebe, Inklusivpakete mit Anrechnung, Auftraggeber-Nachweise.",
+    "corporate": "Große Organisationen, zentrale Mehrstandortverwaltung, konsolidierte Berichte.",
 }
-PAKET_BUCHBAR_AB = 5
-PAKET_VORB = "In Vorbereitung \u2013 noch nicht buchbar"
 
 
-def paket_zustand(pid):
-    z = PAKET_ZUSTAND.get(pid, 1)
-    return z if isinstance(z, int) and not isinstance(z, bool) and 1 <= z <= 5 else 1
-
-
-def paket_buchbar(p):
-    return paket_zustand(p["id"]) >= PAKET_BUCHBAR_AB
-
-
-def paket_preis(p):
-    """Der Zielpreis eines Pakets — nur bei Zustand 5, sonst None (kein Preis)."""
-    return p["zielpreis"] if paket_buchbar(p) else None
-
-
-def paket_status(p):
-    """Zeile unter einem Paketnamen: Preis (Zustand 5) oder der Hinweis „In Vorbereitung"."""
-    pr = paket_preis(p)
-    return f"+ {pr} \u20ac je Monat und Betrieb" if pr is not None else PAKET_VORB
-
-
-_PAKET_FREI = any(paket_zustand(i) >= PAKET_BUCHBAR_AB for i in PAKET_ZUSTAND)
-PAKET_ENTERPRISE_ZEILE = ("Zwei Branchenpakete enthalten" if _PAKET_FREI
-                          else "Branchenpakete: in Vorbereitung, noch nicht buchbar")
-PAKET_HINWEIS_ENTERPRISE = ("Im Tarif Enterprise sind zwei Branchenpakete enthalten." if _PAKET_FREI
-                            else "Die Branchenpakete sind in Vorbereitung und noch nicht buchbar. "
-                                 "Es gibt keinen Preis und keine Buchung, bis ein Paket freigegeben ist.")
+def leistungszeile(z):
+    if isinstance(z, dict):
+        t = z.get("text", "")
+        return f"{t} – in Vorbereitung" if z.get("inVorbereitung") is True else t
+    return str(z)
 
 
 STUFEN = [
-    dict(id="basis", name="Basis", grund=89, planer_inkl=1, standorte_inkl=1, pakete_frei=0,
-         claim="Eine Planung, ein Standort. Für den Betrieb, der an einem Ort arbeitet.",
-         leistungen=["Dienstplanung mit Rotationsmodellen", "Anträge und Tauschbörse",
-                     "Kalender-Feed und Weckzeiten", "Mobile Ansicht",
-                     "Datenmitnahme jederzeit"]),
-    dict(id="pro", name="Business", grund=159, planer_inkl=3, standorte_inkl=2, pakete_frei=0,
-         claim="Der Regelfall: mehrere Planende, geprüfte Arbeitszeit, Lohnübergabe.",
-         leistungen=["Alles aus Basis", "Qualifikationen mit Ablauf", "Arbeitszeitprüfung",
-                     "Belastbarkeitsanalyse", "Lohnausgabe — ein Klick zur Lohnbuchhaltung"]),
-    dict(id="enterprise", name="Enterprise", grund=279, planer_inkl=8, standorte_inkl=4, pakete_frei=2,
-         claim="Verteilte Betriebe, Auftraggeber-Nachweise, Auftragsverarbeitung.",
-         leistungen=["Alles aus Business", PAKET_ENTERPRISE_ZEILE,
-                     "Leistungsnachweis für Auftraggeber",
-                     "Auftragsverarbeitung nach Artikel 28", "Bevorzugter Rückruf"]),
+    dict(id=t["id"], name=t["name"], grund=zahl(t.get("grund")),
+         planer_inkl=t["planerInklusive"], standorte_inkl=t["standorteInklusive"],
+         pakete_frei=t.get("paketeInklusive", 0),
+         max_ma=zahl(t.get("maxMitarbeiter")),
+         max_ma_pro_standort=zahl(t.get("maxMitarbeiterProStandort")),
+         wachstumsschutz_max=zahl(t.get("wachstumsschutzMaxMitarbeiter")),
+         wachstumsschutz_tage=zahl(t.get("wachstumsschutzTage")),
+         standortuebergreifend=bool(t.get("standortuebergreifend")),
+         bl_inkl=zahl(t.get("kostenloseBetriebsleiter")) or 0,
+         claim=CLAIMS.get(t["id"], ""),
+         leistungen=[leistungszeile(z) for z in PREISQUELLE.get("leistungen", {}).get(t["id"], [])])
+    for t in TARIFE.get("liste", [])
 ]
 
-# Was ein zusätzlicher Standort kostet — gestaffelt nach seiner eigenen
-# Größe, nicht nach der des Betriebs. Unter fünfzehn Personen ist ein Ort
-# eine Postanschrift und keine Einrichtung; deshalb kostet er nichts.
-# (bis, zuschlag, label); bis=None heißt „und darüber".
-STANDORT_BAENDER = [
-    (14, 0, "bis 14 Personen"),
-    (40, 29, "15 – 40 Personen"),
-    (80, 49, "41 – 80 Personen"),
-    (150, 79, "81 – 150 Personen"),
-    (None, 119, "über 150 Personen"),
-]
+# Zusätzliche Standorte, gestaffelt nach ihrer eigenen Größe (Altversionen) oder flach (2026-12-21).
+STANDORT_BAENDER = [(z.get("bis"), zahl(z.get("zuschlag")), z["label"]) for z in STAFFEL.get("liste", [])]
 
-# Ein Planer-Zugang über dem Kontingent — feste Pauschale, unabhängig von
-# der Betriebsgröße.
-ZUSATZ_PLANER = 25
+# Zusatzposten aus der Quelle (keine festen Zahlen im Quelltext).
+ZUSATZ_PLANER = zahl(PLANER_BLOCK.get("preis"))
+ZUSATZ_STANDORT = zahl(ZUSATZ_STANDORT_BLOCK.get("preis"))
+ZUSATZ_BL = zahl(ZUSATZ_BL_BLOCK.get("preis"))
+INDIVIDUAL_AB = zahl(INDIVIDUAL.get("grund")) if INDIVIDUAL else None
+WACHSTUM_TAGE = zahl(WACHSTUM_BLOCK.get("tage"))
+WACHSTUM_TOL = zahl(WACHSTUM_BLOCK.get("toleranzProzent"))
+WACHSTUM_MON = zahl(WACHSTUM_BLOCK.get("rollierendeMonate"))
+WACHSTUM_HINWEIS_TAGE = [int(x) for x in (WACHSTUM_BLOCK.get("hinweisTage") or []) if zahl(x) is not None]
 
-# Jenseits dieser Größe rechnet die Formel weiter, aber ein Betrieb dieser
-# Art soll nicht allein vor einem Formular stehen. Ab hier steht
-# „Sprechen Sie uns an" statt einer Zahl.
-KONTAKT_AB_PLANER = 16
-KONTAKT_AB_ZUSCHLAGSSTANDORTE = 9
+# Ab hier individuelles Angebot, „ab“ heißt ≥. Schwellen, keine Beträge.
+KONTAKT_AB_PLANER = zahl(INDIVIDUELL.get("planer"))
+KONTAKT_AB_STANDORTE = zahl(INDIVIDUELL.get("standorte"))
+KONTAKT_AB_MITARBEITER = zahl(INDIVIDUELL.get("aktiveMitarbeiter"))
+KONTAKT_AB_ZUSCHLAGSSTANDORTE = zahl(INDIVIDUELL.get("zuschlagspflichtigeStandorte"))
+
+# Der Rechner braucht jede Zahl, mit der er rechnet; fehlt eine, steht dort nur der Hinweis.
+_HAT_GRENZEN = (KONTAKT_AB_MITARBEITER is not None and (ZUSATZ_STANDORT is not None or KONTAKT_AB_STANDORTE is not None))
+_HAT_STAFFEL = (bool(STANDORT_BAENDER) and all(z is not None for _, z, _l in STANDORT_BAENDER)
+                and KONTAKT_AB_ZUSCHLAGSSTANDORTE is not None)
+RECHNER_AN = (bool(STUFEN) and all(x["grund"] is not None for x in STUFEN)
+              and (_HAT_GRENZEN or _HAT_STAFFEL)
+              and ZUSATZ_PLANER is not None)
+# Kennzeichnung des Rechners: die „schwächste“ Stufe der Blöcke, mit denen er rechnet.
+_RB = [TARIFE, STAFFEL, PLANER_BLOCK, ZUSATZ_STANDORT_BLOCK, ZUSATZ_BL_BLOCK, ADDONS_BLOCK]
+RECHNER_BLOCK = min(_RB, key=lambda x: (STUFEN_NAMEN.index(stufe_von(x)), buchbar(x)))
+RECHNER_BUCHBAR = all(buchbar(x) for x in _RB)
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# PAKETE — Stufe, Preis und Hinweis je Branchenpaket aus derselben Ableitung
+#
+# Betreiberentscheidung 2026-11-24 (P2-39) und G9 der Anwendung: Ein Schalter
+# im Rechner und „inklusive" gibt es nur für ein buchbares Paket (Stufe
+# „buchbar"). Liefert die Quelle einen Betrag, steht er mit der Kennzeichnung
+# der Stufe da; sonst nur der Hinweis. Ein Paket, das in der Quelle fehlt
+# (neues Modul), ist fail-closed: kein Preis, kein Schalter, „In Vorbereitung".
+# ════════════════════════════════════════════════════════════════════════════
+_PAKETE = PREISQUELLE.get("pakete")
+if not isinstance(_PAKETE, dict) or not isinstance(_PAKETE.get("liste"), list):
+    raise SystemExit("preise.json: Block 'pakete' fehlt — node werkzeug/website-preise.mjs")
+PAKET_DATEN = {x["id"]: x for x in _PAKETE["liste"] if isinstance(x, dict) and "id" in x}
+for _p in PAKET_DATEN.values():
+    stufe_von(_p, f"Paket {_p['id']}")
+PAKET_VORB = "In Vorbereitung – noch nicht buchbar"
+_PAKET_FEHLT = {"stufe": "geplant", "alsPreis": False, "hinweis": "In Vorbereitung."}
+
+
+def paket_info(pid):
+    return PAKET_DATEN.get(pid, _PAKET_FEHLT)
+
+
+def paket_preis(p):
+    """Der Betrag eines Pakets aus der Quelle (None, wenn sie keinen liefert)."""
+    return zahl(paket_info(p["id"]).get("preis")) if p["id"] in PAKET_DATEN else None
+
+
+def paket_buchbar(p):
+    return buchbar(paket_info(p["id"])) and paket_preis(p) is not None and paket_im_testbetrieb(p)
+
+
+def paket_kennz(p):
+    return kennzeichnung(paket_info(p["id"]))
+
+
+def paket_hinweis(p):
+    return hinweis(paket_info(p["id"]))
+
+
+def paket_status(p):
+    """Zeile unter einem Paketnamen: Betrag mit Kennzeichnung, oder „In Vorbereitung"."""
+    pr = paket_preis(p)
+    if pr is None:
+        return PAKET_VORB
+    k = paket_kennz(p)
+    return f"+ {euro(pr)} je Monat und Betrieb" + (f" · {k}" if k else "")
+
+
+# E6-4 (Q-D): Umfang und Status eines Pakets aus der Registry (preise.json, je Paket `umfang`). Ein Modul mit Status
+# „vorlaeufig“ ist nur im Pilotbetrieb freischaltbar (ein selbst angelegter Testbetrieb kann das nicht), die fachliche Abnahme ist offen; „freigegeben“
+# ist freigegeben; „geplant“ ist in Vorbereitung. Fail-closed: ein unbekannter Modulstatus bricht den Bau ab; ein Paket
+# ohne Umfang, ohne Module, mit einem geplanten Modul oder mit Stufe „geplant“ bleibt „In Vorbereitung“.
+MODUL_STATUS = ("geplant", "vorlaeufig", "freigegeben")
+PAKET_TESTBETRIEB = ("Nur im Pilotbetrieb nach Freischaltung durch den Betreiber – noch nicht buchbar, "
+                     "fachliche Abnahme offen")
+# Hinweis je Modul, wo der Umfang hinter dem Namen zurückbleibt (WP-22). Was die Registry-Beschreibung selbst sagt
+# (Bereitschaft: kein Konto, Nr. 13), steht nicht noch einmal hier.
+MODUL_ZUSATZ = {
+    "bereichsplan": "„Wachabteilung“ ist die Bezeichnung der Einheit im Rettungsdienst; eine eigene "
+                    "Wachabteilungsfunktion gibt es nicht.",
+}
+for _p in PAKET_DATEN.values():
+    for _m in ((_p.get("umfang") or {}).get("module") or []):
+        if not isinstance(_m, dict) or _m.get("status") not in MODUL_STATUS:
+            raise SystemExit(f"preise.json: unbekannter Modulstatus '{(_m or {}).get('status')}' "
+                             f"im Paket {_p['id']} — node werkzeug/website-preise.mjs")
+
+
+def paket_module(p):
+    """Die Registry-Module eines Pakets (leer, wenn die Quelle keinen Umfang nennt)."""
+    u = paket_info(p["id"]).get("umfang")
+    return [m for m in (u.get("module") or []) if isinstance(m, dict)] if isinstance(u, dict) else []
+
+
+def paket_verfuegbar(p):
+    u = paket_info(p["id"]).get("umfang")
+    v = u.get("verfuegbar") if isinstance(u, dict) else ""
+    return v if isinstance(v, str) else ""
+
+
+def paket_im_testbetrieb(p):
+    """Technisch fertig und im Testbetrieb freischaltbar: Stufe über „geplant“, Module vorhanden, keines geplant."""
+    mods = paket_module(p)
+    return (stufe_von(paket_info(p["id"]), "Paket") != "geplant" and bool(mods)
+            and all(m.get("status") in ("vorlaeufig", "freigegeben") for m in mods))
+
+
+def paket_stand(p):
+    """Der sachliche Stand eines Pakets in einem Satz (ohne Preis)."""
+    if paket_buchbar(p):
+        return "Buchbar" if buchbar(TARIFE) else "Geplantes Angebot (Online-Buchung deaktiviert)"
+    return PAKET_TESTBETRIEB if paket_im_testbetrieb(p) else PAKET_VORB
+
+
+def _paket_stand_satz():
+    """Stand aller Pakete in einem Satz für Übersichten; uneinheitlich = vorsichtig „In Vorbereitung“."""
+    staende = {paket_stand(dict(id=i)) for i in PAKET_DATEN} or {PAKET_VORB}
+    return staende.pop() if len(staende) == 1 else PAKET_VORB
+
+
+_PAKET_FREI = any(paket_buchbar(dict(id=i)) for i in PAKET_DATEN)
+PAKET_STAND_SATZ = _paket_stand_satz()
+_ENTERPRISE = next((x for x in STUFEN if x["id"] == "enterprise"), None)
+_CORPORATE = next((x for x in STUFEN if x["id"] == "corporate"), None)
+_N_INKL = _ENTERPRISE["pakete_frei"] if _ENTERPRISE else 0
+_N_INKL_CORP = _CORPORATE["pakete_frei"] if _CORPORATE else 0
+INKL_ANRECHNUNG = next((zahl(x.get("anrechnung")) for x in _PAKETE["liste"] if zahl(x.get("anrechnung")) is not None), None)
+PAKET_HINWEIS_ENTERPRISE = (
+    (f"Im Tarif Enterprise {'ist ein Branchenpaket' if _N_INKL == 1 else f'sind {_N_INKL} Branchenpakete'}"
+     + (f", im Tarif Corporate {_N_INKL_CORP}" if _N_INKL_CORP else "")
+     + " nach Wahl enthalten"
+     + (f" (für Specialized-Pakete Anrechnung bis {euro_de(INKL_ANRECHNUNG)} je Inklusivplatz)." if INKL_ANRECHNUNG is not None else "."))
+    if _PAKET_FREI and _N_INKL
+    else "Die Branchenpakete sind noch nicht buchbar. "
+         "Ein genannter Betrag ist der Preis der Anwendung mit seiner Stufe, kein Angebot; "
+         "gebucht werden kann ein Paket erst, wenn es freigegeben und buchbar ist.")
+
+
+# Weitere Konditionen (Rabatte, Wachstumsschutz, Add-ons, Support, Einrichtung, Services, Testbetrieb).
+def konditionen_zeilen():
+    z = []
+    r = block("rabatte")
+    jv = zahl(r.get("jahresvorauszahlungProzent"))
+    if jv is not None:
+        z.append((r, "Jahresvorauszahlung", f"{jv:g} % Nachlass auf die rabattfähigen Bestandteile (Grundtarif, Planer, Standorte, BL, Branchenpakete, Add-ons, Support)"))
+    pi = r.get("pilot") if isinstance(r.get("pilot"), dict) else {}
+    pp, pm = zahl(pi.get("prozent")), zahl(pi.get("monate"))
+    if pp is not None and pm is not None:
+        z.append((r, "Pilotbetrieb", f"60 Tage frei (Grundtarif, Pakete, Intelligence), danach {pp:g} % für {pm:g} Monate"
+                  + ("; nicht kombinierbar" if r.get("kumulierbar") is False else "")))
+    if WACHSTUM_TAGE is not None and WACHSTUM_TOL is not None:
+        z.append((WACHSTUM_BLOCK, "Wachstumsschutz",
+                  f"{WACHSTUM_TAGE:g} Überschreitungstage ({WACHSTUM_TOL:g} % Toleranz"
+                  + (f", rollierend {WACHSTUM_MON:g} Monate" if WACHSTUM_MON is not None else "") + ", je Tarif)"))
+    if ZUSATZ_STANDORT is not None:
+        z.append((ZUSATZ_STANDORT_BLOCK, "Zusätzlicher Standort", f"{euro_de(ZUSATZ_STANDORT)} netto/Monat"))
+    if ZUSATZ_PLANER is not None:
+        z.append((PLANER_BLOCK, "Zusätzlicher Planer-Zugang", f"{euro_de(ZUSATZ_PLANER)} netto/Monat"))
+    if ZUSATZ_BL is not None:
+        z.append((ZUSATZ_BL_BLOCK, "Zusätzlicher Betriebsleiter (ab 2.)", f"{euro_de(ZUSATZ_BL)} netto/Monat"))
+    for k in ("branding", "spezialberichte", "sso", "dediziert"):
+        a = ADDONS_BLOCK.get(k)
+        if not isinstance(a, dict):
+            continue
+        ap = zahl(a.get("preis"))
+        if ap is not None:
+            wt = ("ab " if a.get("abPreis") else "") + euro_de(ap) + " netto/Monat"
+        else:
+            wt = a.get("nachAngebot") and "nach Angebot" or ""
+        if wt:
+            z.append((ADDONS_BLOCK, a.get("name", k), wt))
+    for s in SUPPORT_BLOCK.get("liste", []):
+        if not isinstance(s, dict):
+            continue
+        sp = zahl(s.get("preis"))
+        if sp is None:
+            continue
+        status_t = " (noch nicht aktiv)" if s.get("aktiv") is False else ""
+        rz = f", Reaktionsziel {s['reaktionsziel']}" if s.get("reaktionsziel") else ""
+        z.append((SUPPORT_BLOCK, f"Support {s.get('name', s.get('id', ''))}", f"{euro_de(sp)} netto/Monat{rz}{status_t}"))
+    e = block("einrichtung")
+    for key, label, praefix in (
+        ("selbst", "Selbsteinrichtung", ""),
+        ("basis", "Einrichtung Basis", ""),
+        ("business", "Einrichtung Business", ""),
+        ("enterpriseAb", "Einrichtung Enterprise", "ab "),
+        ("corporateAb", "Einrichtung Corporate", "ab "),
+        ("individualAb", "Einrichtung Individual", "ab "),
+    ):
+        ev = zahl(e.get(key))
+        if ev is not None:
+            z.append((e, label, f"{praefix}{euro_de(ev)} einmalig" if ev > 0 else euro_de(ev)))
+    if isinstance(e.get("konzern"), str) and e.get("konzern"):
+        z.append((e, "Einrichtung Konzern", e["konzern"]))
+    if isinstance(e.get("migration"), str) and e.get("migration"):
+        z.append((e, "Datenübernahme", e["migration"]))
+    for sv in SERVICES_BLOCK.get("liste", []):
+        if not isinstance(sv, dict):
+            continue
+        sp = zahl(sv.get("preis"))
+        if sp is None:
+            continue
+        eh = sv.get("einheit", "")
+        wt = ("ab " if sv.get("abPreis") else "") + euro_de(sp) + (f" je {eh}" if eh and eh != "pauschal" else "")
+        z.append((SERVICES_BLOCK, sv.get("name", sv.get("id", "")), wt))
+    t = block("testbetrieb")
+    tt, tk = zahl(t.get("tage")), zahl(t.get("kosten"))
+    if tt is not None and tk is not None:
+        z.append((t, "Testbetrieb", f"{tt:g} Tage, {euro_de(tk)}"
+                  + (", ohne Zahlungsdaten" if t.get("zahlungsdaten") is False else "")
+                  + (", keine Auto-Verlängerung" if t.get("automatischeVerlaengerung") is False else "")
+                  + ", nur Grundtarif"))
+    return z
+
+
+def testbetrieb_satz():
+    """Der Testbetrieb wie in der Konditionen-Tabelle (W14: FAQ angleichen) — aus der Quelle, gekennzeichnet."""
+    t = block("testbetrieb")
+    tt, tk = zahl(t.get("tage")), zahl(t.get("kosten"))
+    if tt is None or tk is None:
+        return "Einen Testzugang fragen Sie über das Kontaktformular an."
+    # Betreiber 08.12.2026 (RECHT-1): Testbetriebe nur mit erfundenen Daten.
+    return (f"Der Testbetrieb: {tt:g} Tage, {euro_de(tk)}"
+            + (", ohne Zahlungsdaten" if t.get("zahlungsdaten") is False else "")
+            + (", endet ohne automatische Verlängerung" if t.get("automatischeVerlaengerung") is False else "")
+            + (f" ({kennzeichnung(t)})." if kennzeichnung(t) else ".")
+            + " Regulär nur Grundtarif; nur mit erfundenen Daten.")
+
+
+def einrichtung_satz():
+    """Alle Einrichtungspauschalen nach § 20 — aus der Quelle, gekennzeichnet."""
+    e = block("einrichtung")
+    es = zahl(e.get("selbst"))
+    if es is None:
+        return "Die Konditionen der Einrichtung stehen in der Konditionentabelle."
+    teile = [f"Selbsteinrichtung {euro_de(es)}"]
+    for key, label, praefix in (
+        ("basis", "Basis", ""),
+        ("business", "Business", ""),
+        ("enterpriseAb", "Enterprise", "ab "),
+        ("corporateAb", "Corporate", "ab "),
+        ("individualAb", "Individual", "ab "),
+    ):
+        ev = zahl(e.get(key))
+        if ev is not None:
+            teile.append(f"{label} {praefix}{euro_de(ev)}")
+    if isinstance(e.get("konzern"), str) and e.get("konzern"):
+        teile.append(f"Konzern {e['konzern']}")
+    csv_sv = next((sv for sv in SERVICES_BLOCK.get("liste", []) if isinstance(sv, dict) and sv.get("id") == "csv_selbstimport"), None)
+    csv_t = f"; CSV-Selbstimport {euro_de(csv_sv['preis'])}" if csv_sv and zahl(csv_sv.get("preis")) is not None else ""
+    kz = kennzeichnung(e)
+    return "; ".join(teile) + csv_t + (f" ({kz})." if kz else ".")
 
 
 def mehrzahl(n, eins, viele):
     """„1 Standort", aber „2 Standorte" — Kontingente stehen oft bei eins."""
     return f"{n} {eins if n == 1 else viele}"
 
+
+KAT_NAMEN = {
+    "standard": "Standard",
+    "professional": "Professional",
+    "specialized": "Specialized",
+}
+
 PAKETE = [
-    dict(id="sicherheit", name="Sicherheitsdienst", zielpreis=79, band="Posten, § 34a, Wachbuch",
-         kurz="Objektbezogene Posten, Sachkundenachweis mit Warnung vor und nach Ablauf, Wachbuch, "
-              "Standortprüfung beim Stempeln.",
-         punkte=["Posten je Objekt statt Dienste je Einheit",
-                 "§ 34a-Sachkunde: Warnung vor und nach Ablauf, mit Bestätigungsprotokoll",
-                 "Wachbuch mit Übergabe und Vorkommnissen",
-                 "Standortprüfung beim Stempeln (Geofence)",
-                 "Objektbericht für den Auftraggeber"]),
-    dict(id="pflege", name="Pflege", zielpreis=89, band="Fachkraftquote je Dienst",
-         kurz="Fachkraftquote je Dienst, Übergabeprotokoll, Wohnbereichsplanung, "
-              "Betreuungskräfte nach § 43b.",
-         punkte=["Fachkraftquote wird je einzelnem Dienst geprüft, nicht je Schicht",
-                 "Wohnbereiche als eigene Planungsebene",
-                 "Betreuungskräfte nach § 43b SGB XI",
-                 "Übergabeprotokoll zwischen den Diensten",
-                 "Pflegequalifikationen mit Ablaufdatum"]),
-    dict(id="klinik", name="Klinik", zielpreis=129, band="Bereitschaft, geteilte Dienste",
-         kurz="Bereitschaftsdienst und Rufbereitschaft mit eigener Anrechnung, "
-              "geteilte Dienste, Funktionsdienste, Rotationen.",
-         punkte=["Bereitschaftsdienst und Rufbereitschaft mit eigener Anrechnung",
-                 "Geteilte Dienste über den Tag",
-                 "Funktionsdienste getrennt vom Stationsdienst",
-                 "Rotationen über Abteilungen hinweg",
-                 "Übergabe und Fachkraftquote inbegriffen"]),
-    dict(id="industrie", name="Industrie und Anlagen", zielpreis=59, band="Anlagen, Kontimodelle",
-         kurz="Anlagenbindung, Maschinenqualifikationen, Kontischichtmodelle mit Stufenversatz.",
-         punkte=["Personen an Anlagen statt an Räume binden",
-                 "Maschinenqualifikationen als Einsatzvoraussetzung",
-                 "Kontischichtmodelle mit Stufenversatz",
-                 "Anlagenbezogene Mindestbesetzung"]),
+    # Buchbare Branchenpakete (Zustand 5) mit Registry-Umfang. Alias-Ziel-IDs (pflegeeinrichtungen/krankenhaus)
+    # werden hier nicht als doppelte Karten geführt; pflege/klinik tragen den vollständigen Umfang.
+    dict(id="sicherheit", name="Sicherheitsdienst",
+         kurz="Objektbezogene Posten, Wachbuch und Objektbericht für den Auftraggeber."),
+    dict(id="pflege", name="Pflege",
+         kurz="Bereichs- und Wachabteilungsplanung, Pflegequalifikationen; Übergabeprotokoll (entspricht Pflegeeinrichtungen)."),
+    dict(id="klinik", name="Klinik",
+         kurz="Enthält das Paket Pflege ohne Doppelberechnung (Bereichs- und Wachabteilungsplanung, Pflegequalifikationen); "
+              "dazu Bereitschaftsdienst und Rufbereitschaft mit Anrechnung, geteilte Dienste, Funktionsdienste, Rotationen; "
+              "Übergabeprotokoll (entspricht Krankenhaus)."),
+    dict(id="industrie", name="Industrie und Anlagen",
+         kurz="Anlagenbindung, Maschinenqualifikationen, Kontischichtmodelle mit Stufenversatz."),
+    # Geplante Branchenpakete 2027 (Zustand 1 — fail-closed ohne Schalter).
+    dict(id="gastronomie", name="Gastronomie", kurz="Geplantes Branchenpaket für Schichtbetriebe in der Gastronomie."),
+    dict(id="hotellerie", name="Hotellerie", kurz="Geplantes Branchenpaket für Hotel- und Beherbergungsbetriebe."),
+    dict(id="einzelhandel", name="Einzelhandel", kurz="Geplantes Branchenpaket für Filial- und Verkaufsplanung."),
+    dict(id="reinigung", name="Reinigung", kurz="Geplantes Branchenpaket für Objekt- und Gebäudereinigung."),
+    dict(id="veranstaltung", name="Veranstaltung", kurz="Geplantes Branchenpaket für Event- und Veranstaltungsdienstleister."),
+    dict(id="freizeit_sport", name="Freizeit und Sport", kurz="Geplantes Branchenpaket für Freizeit-, Bäder- und Sportbetriebe."),
+    dict(id="ambulante_pflege", name="Ambulante Pflege", kurz="Tourenplanung (ohne Patienten-Klardaten), Pflegequalifikationen, Geteilte Dienste, Fachkraftquote und Übergabeprotokoll."),
+    dict(id="logistik", name="Logistik", kurz="Lager- und Verladewellenplanung, Anlagenbindung, Maschinenqualifikationen und Kontischichtmodelle."),
+    dict(id="transport_verkehr", name="Transport und Verkehr", kurz="Geplantes Branchenpaket für Transport- und Verkehrsbetriebe."),
+    dict(id="werk_objektschutz", name="Werk- und Objektschutz", kurz="Revierkontrolle & Werkschutz, objektbezogene Posten, Wachbuch und Objektbericht."),
+    dict(id="komplexe_wechselschicht", name="Komplexe Wechselschicht", kurz="Komplexe Wechselschichtmodelle, Kontischichtmodelle, Bereitschaftsdienst und Rotationen."),
+    dict(id="feuerwehr", name="Feuerwehr", kurz="Geplantes Branchenpaket für Berufs- und Werkfeuerwehren."),
+    dict(id="krankentransport", name="Krankentransport", kurz="Geplantes Branchenpaket für den Krankentransport."),
+    dict(id="leitstellen", name="Leitstellen", kurz="Geplantes Branchenpaket für Leitstellen."),
+    dict(id="rettungsdienst", name="Rettungsdienst", kurz="Geplantes Branchenpaket für den Rettungsdienst."),
+    dict(id="luftrettung", name="Luftrettung", kurz="Geplantes Branchenpaket für die Luftrettung."),
+    dict(id="komplexe_bos", name="Komplexe BOS", kurz="Geplantes Branchenpaket für komplexe BOS-Organisationen."),
 ]
 
+
+def paket_kat(p):
+    return paket_info(p["id"]).get("kategorie") or "standard"
+
+
+def paket_kategorien_gruppen(nur_buchbar=False):
+    quelle = [p for p in PAKETE if (paket_buchbar(p) if nur_buchbar else True)]
+    return [(k, KAT_NAMEN[k], [p for p in quelle if paket_kat(p) == k]) for k in ("standard", "professional", "specialized")]
+
+
+def _namen_liste(namen):
+    """Lesbare Aufzählung; vermeidet doppeltes „und“, wenn ein Name bereits „und“ enthält."""
+    if not namen:
+        return ""
+    if len(namen) == 1:
+        return namen[0]
+    if any(" und " in n for n in namen):
+        return ", ".join(namen)
+    return ", ".join(namen[:-1]) + " und " + namen[-1]
+
+
+_ZAHL_WORT = {
+    1: "ein", 2: "zwei", 3: "drei", 4: "vier", 5: "fünf", 6: "sechs",
+    7: "sieben", 8: "acht", 9: "neun", 10: "zehn", 11: "elf", 12: "zwölf",
+}
+
+
+def _wort_zahl(n, gross=False):
+    w = _ZAHL_WORT.get(n, str(n))
+    return w[0].upper() + w[1:] if gross else w
+
+
+def _paket_gruppen():
+    frei = [p for p in PAKETE if paket_buchbar(p)]
+    offen = [p for p in PAKETE if not paket_buchbar(p)]
+    return frei, offen
+
+
+def paket_status_kurz():
+    """Kurzer Satz für Übersichten, Hero, Metadaten und Zahl-Karten."""
+    frei, offen = _paket_gruppen()
+    if not frei:
+        return "Die Branchenpakete sind noch nicht buchbar."
+    if not offen:
+        return "Alle Branchenpakete sind buchbar." if buchbar(TARIFE) else "Geplantes Angebot zum Kundenstart (Online-Buchung noch deaktiviert)."
+    fn = _namen_liste([p["name"] for p in frei])
+    return f"Geplantes Angebot zum Kundenstart: {fn} (Zustand 5, Online-Buchung deaktiviert); {len(offen)} weitere Pakete in Vorbereitung."
+
+
+def paket_status_meta():
+    """Kompakter Statussatz für Meta-Beschreibungen (≤ 300 Zeichen)."""
+    frei, offen = _paket_gruppen()
+    if not frei:
+        return "Branchenpakete sind noch nicht buchbar."
+    if not offen:
+        return "Alle Branchenpakete sind buchbar." if buchbar(TARIFE) else "Geplantes Angebot zum Kundenstart."
+    return f"Pakete: {len(frei)} im Rechner wählbar, {len(offen)} in Vorbereitung."
+
+
+def paket_stand_satz():
+    """Stand aller Pakete in einem Satz für Übersichten; bei Teilfreigabe klar getrennt."""
+    staende = {paket_stand(p) for p in PAKETE} or {PAKET_VORB}
+    if len(staende) == 1:
+        return staende.pop()
+    frei, offen = _paket_gruppen()
+    if frei and offen:
+        fn = _namen_liste([p["name"] for p in frei])
+        return f"Geplantes Angebot (Online-Buchung deaktiviert): {fn}; {len(offen)} weitere Branchenpakete in Vorbereitung"
+    return PAKET_VORB
+
+
+def paket_hinweis_enterprise():
+    frei, offen = _paket_gruppen()
+    if not (frei and _N_INKL):
+        return PAKET_HINWEIS_ENTERPRISE
+    satz = (f"Im Tarif Enterprise {'ist ein Branchenpaket' if _N_INKL == 1 else f'sind {_N_INKL} Branchenpakete'}"
+            + (f", im Tarif Corporate {_N_INKL_CORP}" if _N_INKL_CORP else "")
+            + " nach Wahl enthalten"
+            + (f" (Anrechnung bis {euro_de(INKL_ANRECHNUNG)} je Inklusivplatz für Specialized-Pakete)." if INKL_ANRECHNUNG is not None else "."))
+    if not offen:
+        return satz
+    return f"{satz} Im Rechner wählbar: {_namen_liste([p['name'] for p in frei])}; {len(offen)} weitere Pakete sind noch in Vorbereitung."
+
+
+def paket_branchen_einleitung():
+    frei, offen = _paket_gruppen()
+    if not frei:
+        return ("Die Branchenpakete sind noch nicht buchbar: "
+                "Ein genannter Betrag ist der Preis der Anwendung mit seiner Stufe, kein Angebot; gebucht "
+                "werden kann ein Paket erst, wenn es freigegeben und buchbar ist.")
+    if not offen:
+        if buchbar(TARIFE):
+            return "Alle Branchenpakete sind buchbar."
+        return (f"Die {_wort_zahl(len(frei))} Branchenpakete sind Teil des geplanten Angebots zum Kundenstart "
+                "(kostenpflichtige Online-Buchung ist derzeit deaktiviert). Klinik enthält Pflege ohne Doppelberechnung.")
+    return (f"{_wort_zahl(len(frei), gross=True)} Branchenpakete in drei Kategorien — Standard, Professional und Specialized — "
+            "als geplantes Angebot zum Kundenstart (Zustand 5, im Preisrechner wählbar; kostenpflichtige Online-Buchung deaktiviert). "
+            "Klinik enthält Pflege ohne Doppelberechnung; "
+            f"{len(offen)} weitere Branchenpakete sind ehrlich als „In Vorbereitung“ gekennzeichnet.")
+
+
+def paket_branchen_preise_vorne():
+    frei, offen = _paket_gruppen()
+    if frei and offen:
+        return "Stand der Paketpreise (noch nicht buchbare Pakete):"
+    return "Stand der Paketpreise:"
+
+
+def paket_branchen_desc():
+    frei, offen = _paket_gruppen()
+    if not frei:
+        return ("Branchenpakete für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen "
+                "sind noch nicht buchbar. Ein Rechenkern, fachliche Erweiterungen darüber.")
+    if not offen:
+        return ("Branchenpakete für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen. "
+                "Ein Rechenkern, fachliche Erweiterungen darüber.")
+    return ("Branchenpakete in den Kategorien Standard, Professional und Specialized: "
+            f"{len(frei)} im Rechner wählbar, {len(offen)} in Vorbereitung.")
+
+
+def paket_rechner_satz():
+    frei, offen = _paket_gruppen()
+    if not frei:
+        return "Branchenpakete sind noch nicht buchbar und nicht Teil der Rechnung."
+    if not offen:
+        if buchbar(TARIFE):
+            return "Buchbare Branchenpakete sind im Rechner wählbar und werden je Betrieb hinzugerechnet."
+        return "Branchenpakete sind als geplantes Angebot im Rechner wählbar (Klinik enthält Pflege ohne Doppelberechnung)."
+    return (f"Im Rechner wählbar (geplantes Angebot): {_namen_liste([p['name'] for p in frei])} "
+            "(Klinik enthält Pflege ohne Doppelberechnung). "
+            f"{len(offen)} weitere Branchenpakete sind in Vorbereitung und nicht wählbar.")
+
+
+def paket_abrechnung_zusatz():
+    frei, offen = _paket_gruppen()
+    if not frei:
+        return "noch nicht buchbar"
+    if not offen:
+        return "sofern gebucht" if buchbar(TARIFE) else "geplantes Angebot zum Kundenstart"
+    return f"geplantes Angebot; {len(frei)} Pakete mit Zustand 5, {len(offen)} in Vorbereitung"
+
+
+def paket_zahlen_text():
+    frei, offen = _paket_gruppen()
+    if not frei:
+        return "Branchenpakete auf einem gemeinsamen Rechenkern, noch nicht buchbar"
+    if not offen:
+        return ("Branchenpakete auf einem gemeinsamen Rechenkern"
+                if buchbar(TARIFE)
+                else "Branchenpakete auf einem gemeinsamen Rechenkern (geplantes Angebot zum Kundenstart)")
+    return (f"Branchenpakete auf einem gemeinsamen Rechenkern "
+            f"({len(frei)} mit Zustand 5, {len(offen)} in Vorbereitung)")
+
 ROLLEN = [
+    ("Betreiber", "BT", "Verwaltet Betriebe, Verträge und Abrechnungsangaben — derzeit ohne "
+                        "Einsicht in Namen, Dienstpläne, Zeiten oder Abwesenheiten der Beschäftigten."),
     ("Organisationsleitung", "OL", "Richtet Betrieb, Einheiten, Dienstarten und Zugänge ein. "
                                    "Sieht alles im eigenen Betrieb."),
     ("Planer", "PL", "Plant, ändert Schichtfolgen und Dienstarten, genehmigt Anträge."),
     ("Sub-Planer", "SP", "Ändert Einsätze nur in der eigenen Einheit und genehmigt dort Anträge."),
     ("Mitarbeiter", "MA", "Sieht den eigenen Plan, stellt Urlaubsanträge und Tauschanfragen."),
-    ("Betriebsrat", "BR", "Rein lesender Prüfzugang auf Pläne und Protokoll. Kostenfrei."),
+    ("Betriebsrat", "BR", "Rein lesender Prüfzugang: Pläne, Personalliste, Nachweise und die "
+                           "Mitbestimmungsangaben der Module."),
 ]
 
 # Rotationsmuster für die Grafiken — 24 Tage, sechs Gruppen, Versatz vier
@@ -230,163 +739,272 @@ MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli",
           "August", "September", "Oktober", "November", "Dezember"]
 
 
-WELLE = 9000        # Dauer der Helligkeitswelle in Millisekunden
+# ── Crystal-Bausteine: Wochenplan, Zyklusleiste, Besetzung, Anträge (Beispieldaten) ────────────────────────────
+# Alle Zahlen sind Beispieldaten und als solche gekennzeichnet; die Schichtfolge rechnet dieselbe Arithmetik wie die
+# Anwendung (Zyklus 24 Tage, sechs Gruppen, Versatz vier Tage, Epoche 2026-01-01). Das Skript (assets/site.js) rechnet
+# dieselben Tage nach, wenn die Woche gewechselt wird; ohne Skript steht die Woche über Silvester fertig im HTML.
+
+IKONEN = {
+    "kalender": '<path d="M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/><path d="M7 14h.013"/><path d="M10.01 14h.005"/><path d="M13.01 14h.005"/><path d="M16.015 14h.005"/><path d="M13.015 17h.005"/><path d="M7.01 17h.005"/><path d="M10.01 17h.005"/>',
+    "zurueck": '<path d="M15 6l-6 6l6 6"/>',
+    "weiter": '<path d="M9 6l6 6l-6 6"/>',
+    "pfeil": '<path d="M5 12l14 0"/><path d="M13 18l6 -6"/><path d="M13 6l6 6"/>',
+    "rotation": '<path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/>',
+    "team": '<path d="M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/><path d="M21 21v-2a4 4 0 0 0 -3 -3.85"/>',
+    "antrag": '<path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2"/><path d="M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2"/><path d="M9 14l2 2l4 -4"/>',
+    "haken": '<path d="M5 12l5 5l10 -10"/>',
+    "warnung": '<path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0"/><path d="M12 16h.01"/>',
+}
 
 
-def plan_zellen(start, spalten):
-    """Die laufenden Spalten: Tagesköpfe und darunter sechs Gruppenzeilen.
-
-    Die Phase der Helligkeitswelle hängt am absoluten Tag, nicht an der
-    Spalte. Deshalb behält eine Marke ihren Takt, während der Plan unter ihr
-    nach links rückt — die Welle wandert mit dem Plan statt mit dem Bild.
-    """
-    o = []
-    for i in range(spalten):
-        d = start + datetime.timedelta(days=i)
-        we = " we" if d.weekday() >= 5 else ""
-        o.append(f'<span class="p-tag{we}" style="--i:{i}">'
-                 f'<i>{WOCHENTAG[d.weekday()]}</i><b>{d.day:02d}</b></span>')
-    for g in range(GROUPS):
-        for i in range(spalten):
-            tag = (start - EPOCHE).days + i
-            st = CYCLE[(tag - g * STEP) % 24]
-            ph = (tag * 90 + g * 420) % WELLE
-            o.append(f'<span class="p-z" style="--i:{i}">'
-                     f'<i class="m {KLASSE[st]}" style="--ph:{ph}"></i></span>')
-    return "".join(o)
+def ikone(name, n=20):
+    return (f'<svg width="{n}" height="{n}" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" '
+            f'stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">{IKONEN[name]}</svg>')
 
 
-def hero_plan(start=datetime.date(2026, 8, 1), spalten=46):
-    """Der Plan als Instrument: Beschriftung fest, Tage laufen.
-
-    Dieselbe Arithmetik wie in der Anwendung — aus Zyklus und Versatz wird
-    jeder Tag gerechnet. Das Gitter rückt gleichmäßig um je einen Tag nach
-    links und läuft rechts aus dem Bild: der Plan hört nicht auf, er wird
-    nur nicht mehr gezeigt.
-    """
-    marken = "".join(f'<span class="p-lab">G{g + 1}</span>' for g in range(GROUPS))
-    return (f'<div class="plan-buehne frisch" id="p-buehne">'
-            f'<div class="p-marken" aria-hidden="true">'
-            f'<span class="p-ecke"></span>{marken}</div>'
-            f'<div class="p-lauf"><div class="p-gitter" id="p-gitter" '
-            f'style="--spalten:{spalten}">{plan_zellen(start, spalten)}'
-            f'</div></div></div>')
+SCHICHT_NAME = {"F": "Frühdienst", "S": "Spätdienst", "N": "Nachtdienst", "-": "Frei"}
+PLAN_GRUPPEN = 6
+PLAN_START = datetime.date(2026, 12, 28)   # Montag; die Woche über Silvester
+KURZ_MONAT = ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sep.", "Okt.", "Nov.", "Dez."]
 
 
-def plan_strip(days=28, w=520, dark=False):
+def plan_bereich(start):
+    """Wochenbereich als Text, z. B. „28. Dez. 2026 – 3. Jan. 2027“ (gleich dem Skript)."""
+    ende = start + datetime.timedelta(days=6)
+    if start.month == ende.month and start.year == ende.year:
+        return f"{start.day}. \u2013 {ende.day}. {MONATE[ende.month - 1]} {ende.year}"
+    von = f"{start.day}. {KURZ_MONAT[start.month - 1]}" + ("" if start.year == ende.year else f" {start.year}")
+    return f"{von} \u2013 {ende.day}. {KURZ_MONAT[ende.month - 1]} {ende.year}"
+
+
+def chip(code):
+    zeichen = "\u2013" if code == "-" else code
+    return (f'<span class="chip s{code}" title="{SCHICHT_NAME[code]}"><span aria-hidden="true">'
+            f'{zeichen}</span><b class="sr">{SCHICHT_NAME[code]}</b></span>')
+
+
+def plan_tabelle(start=PLAN_START):
+    tage = [start + datetime.timedelta(days=i) for i in range(7)]
+    kopf = "".join(f'<th scope="col"><span>{WOCHENTAG[d.weekday()]}</span>{d.day}</th>' for d in tage)
+    zeilen = []
+    for g in range(PLAN_GRUPPEN):
+        zellen = "".join(
+            f'<td>{chip(CYCLE[((d - EPOCHE).days - g * STEP) % 24])}</td>' for d in tage)
+        zeilen.append(f'<tr><th scope="row"><i class="g g{g + 1}"></i>Gruppe {g + 1}</th>{zellen}</tr>')
+    return (f'<table aria-label="Beispiel für einen rotierenden Dienstplan, sechs Gruppen">'
+            f'<thead><tr><th scope="col">Gruppe</th>{kopf}</tr></thead><tbody>{"".join(zeilen)}</tbody></table>')
+
+
+def plan_legende():
+    return ('<ul class="legende" aria-label="Legende">' +
+            "".join(f'<li>{chip(c)}{n}</li>' for c, n in (("F", "Früh"), ("S", "Spät"), ("N", "Nacht"), ("-", "Frei"))) +
+            '</ul>')
+
+
+def plan_karte():
+    """Die Karte „Wochenplan“ mit dem Absatz oben rechts (eine der beiden vereinbarten Asymmetrien).
+    Ohne Skript: fertige Woche als Tabelle, ohne Bedienknöpfe; das Skript blendet die Knöpfe ein und formt den Absatz."""
+    sprung = "".join(
+        f'<button type="button" class="btn btn-glas btn-klein" data-sprung="{w}">{t}</button>'
+        for w, t in (("-3650", "−10 Jahre"), ("-28", "−4 Wochen"), ("jahreswechsel", "Zum Jahreswechsel"),
+                     ("28", "+4 Wochen"), ("3650", "+10 Jahre"), ("heute", "Heute")))
+    return f"""<section class="plan formkarte" id="wochenplan" data-plan="{PLAN_START.isoformat()}" aria-label="Wochenplan, Beispieldaten">
+  <div class="platte" aria-hidden="true"></div>
+  <div class="plan-kopf">
+    <span class="medaille">{ikone("kalender", 22)}</span>
+    <div class="plan-titel"><p class="plan-name">Wochenplan</p><p class="plan-bereich" id="plan-bereich" aria-live="polite">{plan_bereich(PLAN_START)}</p></div>
+    <div class="plan-wechsel" hidden>
+      <button type="button" class="rund" data-woche="-1" aria-label="Vorherige Woche">{ikone("zurueck")}</button>
+      <button type="button" class="rund" data-woche="1" aria-label="Nächste Woche">{ikone("weiter")}</button>
+    </div>
+  </div>
+  <div class="plan-tab" id="plan-tab" tabindex="0" role="group" aria-label="Wochenplan, bei Bedarf seitlich scrollbar">{plan_tabelle()}</div>
+  {plan_legende()}
+  <p class="klein plan-hinweis">Beispieldaten, erfunden. Rechenbeispiel: Zyklus 24 Tage, sechs Gruppen, Versatz vier Tage. Die Woche wechselt nur auf Ihre Eingabe.</p>
+  <div class="plan-sprung" role="group" aria-label="Zeitraum wählen" hidden>{sprung}</div>
+</section>"""
+
+
+def zyklusleiste(vorsatz=""):
+    """Der Zyklus von 24 Tagen als Leiste: fünf Tage Früh, zwei frei, fünf Spät, zwei frei, fünf Nacht, fünf frei.
+    Text statt Ring; jede Strecke trägt Zahl und Name, die Farbe unterscheidet nichts allein."""
+    teile = [("F", 5, "Früh"), ("-", 2, "frei"), ("S", 5, "Spät"), ("-", 2, "frei"), ("N", 5, "Nacht"), ("-", 5, "frei")]
+    li = "".join(f'<li class="z{c} n{n}"><span>{n} × {t}</span></li>' for c, n, t in teile)
+    return (f'<figure class="zyklus"><ol class="zyklus-leiste" aria-label="Zyklus von 24 Tagen">{li}</ol>'
+            f'<figcaption>{vorsatz}Zyklus von 24 Tagen; sechs Gruppen beginnen je vier Tage später. '
+            f'F steht für Frühdienst, S für Spätdienst und N für Nachtdienst.</figcaption></figure>')
+
+
+# Beispieldaten Besetzung: Standort -> (Früh, Spät, Nacht) als (Ist, Soll)
+BESETZUNG = [("Standort Nord", [(3, 3), (2, 2), (2, 2)]),
+             ("Standort Mitte", [(3, 3), (1, 2), (2, 2)]),
+             ("Standort Süd", [(3, 3), (2, 2), (1, 2)])]
+
+
+def besetzung_karte(demo=False):
+    ist = sum(i for _, z in BESETZUNG for i, _ in z)
+    soll = sum(s for _, z in BESETZUNG for _, s in z)
+    zeilen = []
+    for ort, z in BESETZUNG:
+        zellen = []
+        for (i, s), schicht in zip(z, ("Früh", "Spät", "Nacht")):
+            if i >= s:
+                status = f'<span class="status ok">{ikone("haken", 14)}besetzt</span>'
+            else:
+                status = f'<span class="status kritisch">{ikone("warnung", 14)}unterbesetzt, {s - i} fehlt</span>'
+            zellen.append(f'<td data-label="{schicht}"><span class="zahl">{i} von {s}</span>{status}</td>')
+        luecke = " data-luecke" if any(i < s for i, s in z) else ""
+        zeilen.append(f'<tr{luecke}><th scope="row">{ort}</th>{"".join(zellen)}</tr>')
+    filter_ = ('<p class="besetzung-filter" hidden><label><input type="checkbox" id="nur-luecken"> Nur Standorte mit offenen Plätzen zeigen</label></p>'
+               if demo else "")
+    return f"""<section class="besetzung formkarte" id="besetzung" aria-labelledby="bes-titel">
+  <div class="platte" aria-hidden="true"></div>
+  <h3 id="bes-titel">{ist} von {soll} Plätzen besetzt</h3>
+  <p class="klein">Beispieldaten, erfunden: Dienstag, 29. Dezember 2026, Soll und Ist je Schicht.</p>
+  {filter_}
+  <div class="tabelle-w" tabindex="0" role="group" aria-label="Besetzung, bei Bedarf seitlich scrollbar"><table class="besetzung-tab">
+    <thead><tr><th scope="col">Standort</th><th scope="col">Früh</th><th scope="col">Spät</th><th scope="col">Nacht</th></tr></thead>
+    <tbody>{"".join(zeilen)}</tbody></table></div>
+  <p class="klein">{soll - ist} Plätze sind offen. Eine Unterbesetzung zeigt CENTRIC mit Zahl und Text, nicht nur mit Farbe.</p>
+</section>"""
+
+
+# Beispieldaten Anträge (erfundene Personen): Kurzname, Name, Art und Datum, Text, Hinweis
+ANTRAEGE = [("AB", "Anna Beispiel", "Urlaub · 23.–24. Dez.", "Anna Beispiel beantragt zwei freie Tage am 23. und 24. Dezember.",
+             "Prüfen Sie die verbleibende Besetzung im Frühdienst."),
+            ("BM", "Ben Muster", "Diensttausch · 19. Dez.", "Ben Muster möchte am 19. Dezember den Frühdienst mit Clara Probe tauschen.",
+             "Prüfen Sie vorher Ruhezeiten und Qualifikationen beider Personen."),
+            ("CP", "Clara Probe", "Freiwunsch · 30. Dez.", "Clara Probe wünscht sich den 30. Dezember dienstfrei.",
+             "Prüfen Sie die bereits geplanten Spät- und Nachtdienste.")]
+
+
+def antrag_aktion(i):
+    """Nur auf der Beispielseite: Entscheidung im Beispiel, rein im Browser, nichts wird gespeichert oder gesendet.
+    Ohne Skript bleibt der Block verborgen."""
+    return (f'<div class="antrag-aktion" hidden><button type="button" class="btn btn-primary btn-klein" data-entscheid="genehmigt" data-nr="{i}">Im Beispiel genehmigen</button> '
+            f'<button type="button" class="btn btn-glas btn-klein" data-entscheid="abgelehnt" data-nr="{i}">Im Beispiel ablehnen</button> '
+            f'<button type="button" class="btn btn-glas btn-klein" data-entscheid="offen" data-nr="{i}">Zurücksetzen</button></div>'
+            f'<p class="antrag-status klein" role="status" data-status="{i}"></p>')
+
+
+def antraege_karte(demo=False):
+    liste = "".join(
+        f'<li><button type="button" class="antrag" data-antrag="{i}" aria-pressed="{"true" if i == 0 else "false"}" '
+        f'aria-controls="antrag-detail-{i}"><span class="avatar" aria-hidden="true">{k}</span>'
+        f'<span class="antrag-text"><b>{n}</b><small>{a}</small></span>{ikone("weiter", 18)}</button></li>'
+        for i, (k, n, a, _, _) in enumerate(ANTRAEGE))
+    detail = "".join(
+        f'<article class="antrag-detail" id="antrag-detail-{i}"{"" if i == 0 else " data-spaeter"}>'
+        f'<h4>{n}</h4><p>{t}</p><p>{h}</p>{antrag_aktion(i) if demo else ""}</article>'
+        for i, (_, n, _, t, h) in enumerate(ANTRAEGE))
+    return f"""<section class="antraege" id="antraege" aria-labelledby="antr-titel" data-antraege>
+  <h3 id="antr-titel">Anträge: {len(ANTRAEGE)} offen</h3>
+  <p class="klein">Beispieldaten, erfundene Personen. Wählen Sie einen Antrag mit Maus, Tastatur oder Berührung.</p>
+  <div class="antr-raster">
+    <div class="antr-liste formkarte"><div class="platte" aria-hidden="true"></div>
+      <ul>{liste}</ul><span class="antr-pfeil" aria-hidden="true">{ikone("pfeil", 22)}</span></div>
+    <div class="antr-details" aria-live="polite">{detail}</div>
+  </div>
+</section>"""
+
+def _svg_n(v):
+    """Kompakte SVG-Zahl ohne unnötige Nachkommastellen."""
+    s = f"{v:.2f}".rstrip("0").rstrip(".")
+    return "0" if s == "-0" else s
+
+
+def plan_strip(days=28, w=520, dark=False, def_id=None, ref_id=None):
     """Der ausgerollte Plan: sechs Gruppen, ein Versatz von vier Tagen.
 
     Die Marken tragen Klassen statt fester Farben — so nimmt der Bogen die
     Werte der Fläche an, auf der er liegt (Nacht oder Papier).
+    Je Klasse wird ein einzelnes <path>-Element erzeugt statt 144 <rect>-Knoten.
+    Mit def_id/ref_id teilt eine Seite denselben Bogen via <use> ohne Byte-Verdopplung.
     """
     pitch, rp, mh, mw = w / days, 22.0, 15.0, 9.2
     h = rp * GROUPS + 8
-    o = [f'<svg class="plan-svg" viewBox="0 0 {w} {h:.0f}" width="100%" role="img" '
-         f'aria-label="Schichtplan: sechs Gruppen, jede um vier Tage versetzt">']
+    kopf = (f'<svg class="plan-svg" viewBox="0 0 {w} {h:.0f}" width="100%" role="img" '
+            f'aria-label="Schichtplan: sechs Gruppen, jede um vier Tage versetzt">')
+    if ref_id:
+        return f'{kopf}<use href="#{ref_id}"/></svg>'
+    r = mw / 2
+    s = mh - mw
+    pfade = {}
+    reihenfolge = []
+    rs, mws, ss = _svg_n(r), _svg_n(mw), _svg_n(s)
     for g in range(GROUPS):
         y = 12 + g * rp
+        ys = _svg_n(y - mh / 2 + r)
         for d in range(days):
             k = KLASSE[zustand(d, g * STEP)]
-            x = d * pitch + (pitch - mw) / 2
-            o.append(f'<rect class="{k}" x="{x:.2f}" y="{y-mh/2:.2f}" '
-                     f'width="{mw:.2f}" height="{mh:.2f}" rx="{mw/2:.2f}"/>')
-    o.append("</svg>")
-    return "".join(o)
+            if k not in pfade:
+                pfade[k] = []
+                reihenfolge.append(k)
+            xs = _svg_n(d * pitch + (pitch - mw) / 2)
+            pfade[k].append(f"M{xs} {ys}a{rs} {rs} 0 0 1 {mws} 0v{ss}a{rs} {rs} 0 0 1 -{mws} 0z")
+    innen = "".join(f'<path class="{k}" d="{"".join(pfade[k])}"/>' for k in reihenfolge)
+    if def_id:
+        innen = f'<g id="{def_id}">{innen}</g>'
+    return f'{kopf}{innen}</svg>'
 
 
-def rotation_ring(size=420, dark=True):
-    """Die gewickelte Regel: ein Zyklus, sechs Ringe, ein Versatz.
-
-    Wie der Bogen trägt auch der Ring Klassen statt fester Farben.
-    """
-    c = size / 2
-    r0 = size * 0.115
-    dr = size * 0.062
-    sw = size * 0.021
-    radii = [r0 + i * dr for i in range(GROUPS)]
-    secw = 15.0
-    foot = secw * 0.66
-
-    def pol(r, deg):
-        t = math.radians(deg)
-        return c + r * math.cos(t), c + r * math.sin(t)
-
-    o = [f'<svg class="ring-svg" viewBox="0 0 {size} {size}" width="100%" role="img" '
-         f'aria-label="Sechs Gruppen laufen denselben Zyklus von 24 Tagen, '
-         f'jede zu ihrer eigenen Zeit">']
-    # Jeder Ring ist eine eigene Gruppe — dadurch kann er für sich laufen.
-    # Nach außen wird der Gang langsamer, benachbarte Ringe laufen gegenläufig.
-    for i, r in enumerate(radii):
-        cap = (sw / 2 / r) * 180 / math.pi
-        half = max(foot / 2 - cap, 0.5)
-        dauer = 92 + i * 26
-        richtung = 1 if i % 2 == 0 else -1
-        o.append(f'<g class="rg" style="transform-origin:{c}px {c}px;'
-                 f'--dauer:{dauer}s;--richtung:{richtung}">')
-        for k in range(24):
-            st = zustand(k, i * STEP)
-            a0 = -90 + k * secw
-            hs = foot / 2 if st == "-" else half
-            x1, y1 = pol(r, a0 - hs)
-            x2, y2 = pol(r, a0 + hs)
-            o.append(f'<path class="b {KLASSE[st]}" style="--sw:{sw:.1f}" '
-                     f'd="M {x1:.1f} {y1:.1f} A {r:.1f} {r:.1f} 0 0 1 '
-                     f'{x2:.1f} {y2:.1f}"/>')
-        o.append("</g>")
-    o.append(f'<circle class="mitte-ring" cx="{c}" cy="{c}" r="{r0*0.62:.1f}"/>')
-    o.append(f'<text class="mitte" x="{c}" y="{c+size*0.012:.1f}" '
-             f'text-anchor="middle" font-size="{size*0.075:.0f}">24</text>')
-    o.append(f'<text class="mitte-lab" x="{c}" y="{c+size*0.062:.1f}" '
-             f'text-anchor="middle" font-size="{size*0.026:.0f}">TAGE</text>')
-    o.append("</svg>")
-    return "".join(o)
-
-
-def logo(size=30, wort=True, hell=True):
-    """Die Bildmarke. Sie trägt Klassen statt fester Farben und nimmt
-    dadurch die Werte der Fläche an, auf der sie liegt — dunkel auf
-    Papier, hell auf der Seitenleiste."""
-    return (f'<svg class="logo" width="{size}" height="{size}" viewBox="0 0 100 100" '
-            f'fill="none" aria-hidden="true" focusable="false">'
-            f'<rect class="lb" x="6" y="8" width="88" height="26" rx="13"/>'
-            f'<rect class="lm" x="6" y="37" width="88" height="26" rx="13"/>'
-            f'<rect class="lb" x="6" y="66" width="88" height="26" rx="13"/>'
-            f'<path class="lk" d="M92 26 C99 30 99 41 90 45 C78 50 62 44 50 47 '
-            f'C38 50 26 58 20 63 C13 69 13 78 20 82"/></svg>')
-
-
-def marke(size=26, hell=True):
-    """Bildmarke plus Wortmarke — die Wortmarke kommt aus der Schmalschrift."""
-    return (f'<span class="wortmarke">{logo(size)}'
-            f'<span class="wortmarke-text">CENTRIC</span></span>')
-
-
-# ── Schriften ──────────────────────────────────────────────────────────────
-# Drei Rollen: eine schmale Signalschrift für Überschriften (sie trägt lange
-# deutsche Komposita in großem Grad), eine Grotesk für den Fließtext und eine
-# Festbreitenschrift für alles Zählbare. Alle drei liegen als Datei bei.
-SCHRIFTEN = [
-    ("Signal", "Jura-Light.ttf", 300, "normal"),
-    ("Signal", "Jura-Medium.ttf", 500, "normal"),
-    ("Lauf", "InstrumentSans-Regular.ttf", 400, "normal"),
-    ("Lauf", "InstrumentSans-Bold.ttf", 700, "normal"),
-    ("Lauf", "InstrumentSans-Italic.ttf", 400, "italic"),
-    ("Zaehl", "GeistMono-Regular.ttf", 400, "normal"),
+# ── Marke (Crystal 1.5) ────────────────────────────────────────────────────
+# Alle fünf kanonischen Original-SVGs der Marke Crystal 1.5 aus referenz/marke/
+# liegen unverändert unter assets/marke/ (keine Nachzeichnung, kein CSS-Filter).
+# Helle Fläche im hellen Modus: centric15-logo.svg (kompakt <= 360px: centric15-icon.svg);
+# dunkle Fläche im hellen Modus: centric15-inverse.svg;
+# Midnight Amber: amber-inverse.svg (kompakt <= 360px: amber-icon.svg).
+MARKE_DATEIEN = [
+    "centric15-logo.svg",
+    "centric15-icon.svg",
+    "centric15-inverse.svg",
+    "amber-inverse.svg",
+    "amber-icon.svg",
 ]
+MARKE_B, MARKE_H = 410, 100
+
+
+def marke(size=28, alt="CENTRIC", kompakt_mobil=False):
+    """Crystal-1.5-Marke (Icon + Wortmarke in einer SVG-Datei, kein doppeltes C).
+    `alt=""`, wenn der umgebende Verweis den Namen schon trägt (aria-label)."""
+    b = round(size * MARKE_B / MARKE_H, 1)
+    teile = [
+        f'<span class="wortmarke">',
+        f'<img class="marke-voll wm-hell" src="assets/marke/centric15-logo.svg" alt="{alt}" '
+        f'width="{b}" height="{size}">',
+        f'<img class="marke-voll wm-dunkel" src="assets/marke/amber-inverse.svg" alt="{alt}" '
+        f'width="{b}" height="{size}">',
+    ]
+    if kompakt_mobil:
+        teile.extend([
+            f'<img class="marke-kompakt wm-hell" src="assets/marke/centric15-icon.svg" alt="" '
+            f'width="{size}" height="{size}">',
+            f'<img class="marke-kompakt wm-dunkel" src="assets/marke/amber-icon.svg" alt="" '
+            f'width="{size}" height="{size}">',
+        ])
+    teile.append('</span>')
+    return "".join(teile)
+
+
+# ── Schrift (Crystal 1.5) ──────────────────────────────────────────────────
+# Geist (OFL 1.1), lokal: eine variable Datei, Gewicht 100 bis 900; byte-gleich zur Schrift der App
+# (src/crystal15/Geist.woff2 auf dem Crystal-Zweig der App) und zum Designpaket. Der Lizenztext reist mit
+# (assets/fonts/Geist-OFL.txt). Rückfall: Systemschrift (--schrift).
+SCHRIFTEN = [("Geist.woff2", "100 900")]
 
 
 def schrift_css(einbetten=False):
     import base64
     o = []
-    for fam, datei, gew, stil in SCHRIFTEN:
+    for datei, gewicht in SCHRIFTEN:
         if einbetten:
             roh = open(os.path.join(ASSETS_QUELLE, "fonts", datei), "rb").read()
-            src = ("url(data:font/ttf;base64,%s) format('truetype')"
+            src = ("url(data:font/woff2;base64,%s) format('woff2')"
                    % base64.b64encode(roh).decode())
         else:
-            src = f"url(fonts/{datei}) format('truetype')"
-        o.append(f"@font-face{{font-family:'{fam}';src:{src};"
-                 f"font-weight:{gew};font-style:{stil};font-display:swap}}")
+            src = f"url(fonts/{datei}) format('woff2')"
+        o.append(f"@font-face{{font-family:Geist;src:{src};font-weight:{gewicht};"
+                 f"font-style:normal;font-display:swap}}")
     return "\n".join(o)
 
 
@@ -401,104 +1019,184 @@ NAV = [("funktionen.html", "Funktionen"), ("branchen.html", "Branchen"),
 FOOTER = [
     ("Produkt", [("funktionen.html", "Funktionen"), ("branchen.html", "Branchen"),
                  ("preise.html", "Preise"), ("preise.html#rechner", "Preisrechner"),
-                 ("sicherheit.html", "Sicherheit und Datenschutz")]),
+                 ("sicherheit.html", "Sicherheit")]),
     ("Unternehmen", [("ueber-uns.html", "Über uns"), ("wissen.html", "Wissen"),
-                     ("kontakt.html", "Kontakt"), ("kontakt.html#demo", "Vorführung buchen"),
-                     ("ueber-uns.html#arbeiten", "Arbeiten bei CENTRIC")]),
+                     ("kontakt.html", "Kontakt"), ("kontakt.html#demo", "Vorführung anfragen"),
+                     ("ueber-uns.html#arbeiten", "Arbeiten bei uns")]),
     ("Hilfe", [("faq.html", "Häufige Fragen"), ("funktionen.html#einrichtung", "Einrichtung"),
-               ("kontakt.html#support", "Support"), ("sicherheit.html#av", "AV-Vertrag"),
-               ("wissen.html", "Handbuch und Leitfäden")]),
+               ("kontakt.html#support", "Support"), ("kontakt.html#av", "AV-Unterlagen"),
+               ("wissen.html", "Leitfäden")]),
     ("Rechtliches", [("impressum.html", "Impressum"), ("datenschutz.html", "Datenschutz"),
-                     ("agb.html", "AGB"), ("barrierefreiheit.html", "Barrierefreiheit"),
+                     ("agb.html", "AGB"), ("sicherheit.html#av", "AV-Vertrag (AVV)"),
+                     ("barrierefreiheit.html", "Barrierefreiheit"),
                      ("datenschutz.html#cookies", "Cookies")]),
 ]
 
 
-def app_verweise(html):
-    """Hängt die Testen-Aufrufe auf die Anwendung um.
+# Der Weg in die Anwendung. Die Anwendung wertet beim Aufruf weder einen
+# Anker (#…) noch einen Pfad für die Anmeldung aus: Ohne Sitzung zeigt ihr
+# Einstieg (src/main.jsx) die Anmeldung mit dem Zugangscode, egal mit welchem
+# Anker sie geöffnet wird. Ausgewertet wird nur `?ansicht=` (src/verknuepfung.js,
+# PWA-Verknüpfungen) — für die Anmeldung nicht nötig. Deshalb führt jeder
+# Verweis auf die Startadresse der Anwendung, ohne Anker.
+# Einen Knopf „Testen“ gibt es nicht: Der öffentliche Selbststart und der
+# Demozugang der Anwendung sind abgeschaltet (CENTRIC_SELBSTSTART und
+# CENTRIC_DEMO nicht gesetzt, deploy/compose.yml). Einen Testzugang fragt man
+# über das Kontaktformular an.
+APP_EINSTIEG = APP + "/"
 
-    Nur die Knöpfe, deren Beschriftung ein Testversprechen ist — die
-    Vorführung, das Handbuch und der Support gehen weiter über die
-    Kontaktseite. Umgeschrieben wird am fertigen Markup, damit die
-    Inhalte selbst unangetastet bleiben und die Regel an einer Stelle
-    steht statt an dreiundfünfzig.
-    """
-    import re
-    muster = re.compile(
-        r'href="kontakt\.html#demo"([^>]*>\s*)'
-        r'(Kostenlos testen|30 Tage testen|Unverbindlich testen|Testen)\b')
-    return muster.sub(rf'href="{APP}/#testen"\1\2', html)
+# Sachlicher Hinweis vor der Markteinführung — auf jeder Seite unter dem Kopf.
+HINWEIS_VORABFASSUNG = ("<strong>Geplantes Angebot zum Kundenstart:</strong> Kostenpflichtige Online-Buchung "
+                        "ist derzeit deaktiviert. Die Preisangaben dienen der Vorabinformation vor Vertragsschluss.")
+
+THEMA_KNOPF = ('<button class="thema-knopf" id="thema-knopf" type="button" hidden '
+               'aria-label="Darstellung: wie System">'
+               # Drei Zeichen, eines sichtbar (style.css): Kontrast = wie System, Sonne = hell, Mond = dunkel (Tabler Outline).
+               '<svg class="tk-system" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+               '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M12 17a5 5 0 0 0 0 -10v10"/></svg>'
+               '<svg class="tk-hell" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+               '<path d="M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/>'
+               '<path d="M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7"/></svg>'
+               '<svg class="tk-dunkel" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+               '<path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454l0 .008"/></svg></button>')
 
 
-def layout(slug, title, desc, body, hero_dark=False):
-    halle_skripte = ('<script src="assets/vendor/three.min.js" defer></script>\n'
-                     '<script src="assets/halle.js" defer></script>'
-                     if slug == "index.html" else "")
-    aktiv = ' aria-current="page"'
-    nav = "".join(
-        '<a href="%s"%s>%s</a>' % (h, aktiv if h == slug else "", t)
-        for h, t in NAV)
-    cols = "".join(
-        '<div><h2>' + name + '</h2><ul>' +
-        "".join(f'<li><a href="{h}">{t}</a></li>' for h, t in links) + '</ul></div>'
-        for name, links in FOOTER)
-    body = app_verweise(body)
-    return f"""<!doctype html>
-<html lang="de">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title}</title>
-<meta name="description" content="{desc}">
-<meta name="theme-color" content="#EDF2F4">
-<meta property="og:title" content="{title}">
-<meta property="og:description" content="{desc}">
-<meta property="og:type" content="website">
-<meta property="og:locale" content="de_DE">
-<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="assets/style.css">
-</head>
-<body>
-<a class="skip" href="#inhalt">Zum Inhalt springen</a>
-
-<header class="kopf">
+def kopf_markup(nav):
+    return f"""<header class="kopf">
   <div class="wrap kopf-in">
-    <a class="marke" href="index.html" aria-label="CENTRIC — Startseite">{marke(24)}</a>
+    <a class="marke" href="index.html" aria-label="CENTRIC — Startseite">{marke(28, alt="", kompakt_mobil=True)}</a>
     <nav class="nav" id="nav" aria-label="Hauptnavigation">{nav}</nav>
     <div class="kopf-akt">
-      <a class="btn nur-breit" href="{APP}/#anmelden">Anmelden</a>
-      <a class="btn btn-voll-akzent" href="{APP}/#testen">Testen</a>
-      <button class="burger" id="burger" aria-expanded="false" aria-controls="nav"
+      {THEMA_KNOPF}
+      <a class="btn btn-primary btn-kopf" href="{APP_EINSTIEG}">Anmelden</a>
+      <button class="burger" id="burger" type="button" aria-expanded="false" aria-controls="nav"
               aria-label="Navigation öffnen"><span></span><span></span></button>
     </div>
   </div>
 </header>
+<aside class="hinweis-band" aria-label="Hinweis zur Vorabfassung"><div class="wrap">{HINWEIS_VORABFASSUNG}</div></aside>"""
 
-<main id="inhalt">
-{body}
-</main>
 
-<footer class="fuss">
+def fuss_markup(cols):
+    return f"""<footer class="fuss">
   <div class="wrap">
     <div class="fuss-oben">
       <div class="fuss-marke">
-        {marke(30)}
+        {marke(32)}
         <p>Dienstplanung für rotierende Schichtbetriebe. Der Plan wird gerechnet,
-           nicht ausgerollt — vorwärts wie rückwärts, ohne Jahresgrenze.</p>
-        <p class="fuss-adr">Centric UG (haftungsbeschränkt) · Berliner Straße 49 · 64839 Münster<br>
-           <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
+           nicht ausgerollt: vorwärts wie rückwärts, ohne Jahresgrenze.</p>
+        <address class="fuss-adr">Rinat Schmidt<br>Berliner Straße 49<br>64839 Münster<br>
+           <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></address>
       </div>
       <div class="fuss-spalten">{cols}</div>
     </div>
     <div class="fuss-unten">
-      <p>© 2026 Centric UG (haftungsbeschränkt)</p>
-      <p>Ohne Tracker · ohne Werbe-Cookies · Server in der EU</p>
+      <p>© 2026 Rinat Schmidt</p>
+      <p>App ohne Tracker, Website derzeit ohne Werbe-Cookies (optional nur nach Einwilligung), Server in der EU.</p>
+      <a class="fuss-einstellungen" href="datenschutz.html#cookies" data-consent-open>Datenschutzeinstellungen</a>
     </div>
   </div>
-</footer>
+</footer>"""
+
+
+def fuss_spalten():
+    return "".join(
+        '<div><h2>' + name + '</h2><ul>' +
+        "".join(f'<li><a href="{h}">{t}</a></li>' for h, t in links) + '</ul></div>'
+        for name, links in FOOTER)
+
+
+def seiten_adresse(slug):
+    """Die eine verbindliche Adresse einer Seite (canonical und sitemap.xml).
+
+    Die Startseite ist unter "/" und "/index.html" erreichbar; verbindlich ist "/".
+    """
+    return f"{WEBSITE}/" if slug == "index.html" else f"{WEBSITE}/{slug}"
+
+
+def kopf_adressen(slug):
+    """canonical und og:url; die Fehlerseite bekommt stattdessen noindex.
+
+    Auf der Startseite zusätzlich Schema.org "WebSite" mit Name, Adresse und
+    Sprache — nur Angaben, die ohnehin auf der Seite stehen. Der Block ist
+    reine Datenauszeichnung und wird nicht ausgeführt.
+    """
+    if slug == "danke.html":
+        return '<meta name="robots" content="noindex, follow">\n<meta name="referrer" content="no-referrer">'
+    if slug in ("404.html", "demo.html"):
+        return '<meta name="robots" content="noindex">'
+    adresse = seiten_adresse(slug)
+    zeilen = [f'<link rel="canonical" href="{adresse}">',
+              f'<meta property="og:url" content="{adresse}">']
+    if slug == "index.html":
+        daten = {"@context": "https://schema.org", "@type": "WebSite",
+                 "name": "CENTRIC", "url": adresse, "inLanguage": "de"}
+        zeilen.append('<script type="application/ld+json">%s</script>'
+                      % json.dumps(daten, ensure_ascii=False))
+    return "\n".join(zeilen)
+
+
+def layout(slug, title, desc, body, hero_dark=False):
+    aktiv = ' aria-current="page"'
+    nav = "".join(
+        '<a href="%s"%s>%s</a>' % (h, aktiv if h == slug else "", t)
+        for h, t in NAV)
+    farbe = CRYSTAL
+    kopf_meta_extra = (
+        f'<link rel="icon" href="assets/favicon-32.png" sizes="32x32" type="image/png">'
+        f'<link rel="icon" href="assets/favicon-16.png" sizes="16x16" type="image/png">'
+        f'<link rel="apple-touch-icon" href="assets/apple-touch-icon.png" sizes="180x180">'
+        f'<link rel="manifest" href="manifest.webmanifest">'
+        if slug == "index.html" else ""
+    )
+    return f"""<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>{title}</title>
+<meta name="description" content="{desc}">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="{farbe["hell"]["grund"]}" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="{farbe["dunkel"]["grund"]}" media="(prefers-color-scheme: dark)">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{desc}">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="de_DE">
+<meta property="og:site_name" content="CENTRIC">
+<meta property="og:image" content="{WEBSITE}/assets/vorschau.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="CENTRIC — Dienstplanung für rotierende Schichtbetriebe">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{title}">
+<meta name="twitter:description" content="{desc}">
+<meta name="twitter:image" content="{WEBSITE}/assets/vorschau.png">
+{kopf_adressen(slug)}
+<link rel="icon" href="assets/marke/centric15-icon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/marke/amber-icon.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
+{kopf_meta_extra}
+<link rel="preload" href="assets/fonts/Geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="assets/optik.css">
+<script src="assets/thema.js"></script>
+</head>
+<body{' class="start"' if slug == "index.html" else ""}>
+<div class="horizont" aria-hidden="true"></div>
+<a class="skip" href="#inhalt">Zum Inhalt springen</a>
+
+{kopf_markup(nav)}
+
+<main id="inhalt" tabindex="-1">
+{body}
+</main>
+
+{fuss_markup(fuss_spalten())}
 
 <script src="assets/site.js" defer></script>
-{halle_skripte}
+<script src="assets/optik.js" defer></script>
+<script src="assets/ads-config.js" defer></script>
+<script src="assets/consent-ads.js" defer></script>
 </body>
 </html>
 """
@@ -523,10 +1221,10 @@ def sect(inner, cls="", ident=""):
 
 
 def kopfzeile(eyebrow, h, lead="", tag="h2"):
-    e = eyebrow or "&nbsp;"
+    """Kopf eines Abschnitts: Überschrift und Vorspann. `eyebrow` ist der frühere Kleintitel über der Überschrift;
+    er wird nicht mehr gedruckt (doppelte Überschrift, Hallmark 54), die Aufrufe bleiben unverändert."""
     l = f'<p class="lead">{lead}</p>' if lead else ""
-    return (f'<div class="sect-kopf"><p class="rail-lab">{e}</p>'
-            f'<div class="titel"><{tag}>{h}</{tag}>{l}</div></div>')
+    return f'<div class="sect-kopf"><{tag}>{h}</{tag}>{l}</div>'
 
 
 def karten(items, cls="feld-3", tag="h3"):
@@ -546,16 +1244,49 @@ def faq_liste(paare):
         for q, a in paare) + "</div>"
 
 
+# Referenzbereich (Beschluss 102, Option D): echte Kundenstimmen, freigegebene Logos, Fallstudien, nachgewiesene
+# Zeitersparnis und Prozessverbesserungen, anonymisierte Pilotergebnisse. Die Liste ist LEER, solange keine geeigneten
+# Referenzen mit dokumentierter Zustimmung vorliegen; dann erscheint kein Abschnitt. Nie Beispiele oder erfundene Werte.
+# Eintrag: {"art": "bewertung", "von": "…", "branche": "…", "text": "…",
+#           "zustimmung": {"am": "JJJJ-MM-TT", "beleg": "Fundstelle des Nachweises, außerhalb des Repositorys"},
+#           "logo": "data:image/png;base64,…" (freiwillig, nur freigegebene Logos)}
+REFERENZ_ARTEN = {"bewertung": "Kundenstimme", "fallstudie": "Fallstudie", "zeitersparnis": "Nachgewiesene Zeitersparnis",
+                  "prozess": "Prozessverbesserung", "pilot": "Ergebnis aus der Pilotphase (anonymisiert)"}
+REFERENZEN = []
+
+
+def referenz_abschnitt(eintraege=None):
+    """Der Abschnitt auf der Startseite; ohne Einträge leer. Ein Eintrag ohne dokumentierte Zustimmung bricht den Bau ab."""
+    eintraege = REFERENZEN if eintraege is None else eintraege
+    if not eintraege:
+        return ""
+    zellen = []
+    for r in eintraege:
+        z = r.get("zustimmung") or {}
+        if (r.get("art") not in REFERENZ_ARTEN or not r.get("von") or not r.get("text") or not z.get("beleg")
+                or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", z.get("am") or "")):
+            raise SystemExit("Referenz ohne Art, Herkunft, Text oder dokumentierte Zustimmung: " + str(r.get("von")))
+        logo = r.get("logo")
+        if logo and not logo.startswith("data:image/"):
+            raise SystemExit("Referenzlogo nur eingebettet (data:image/…): " + r["von"])
+        e = lambda t: str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+        bild = f'<img src="{e(logo)}" alt="Logo {e(r["von"])}" height="40">' if logo else ""
+        branche = f', {e(r["branche"])}' if r.get("branche") else ""
+        zellen.append(f'<article class="zelle">{bild}<h3>{REFERENZ_ARTEN[r["art"]]}</h3>'
+                      f'<p>{e(r["text"])}</p><p class="klein">{e(r["von"])}{branche}</p></article>')
+    return sect(kopfzeile("Referenzen", "Erfahrungen aus Betrieben") + f'<div class="feld-3">{"".join(zellen)}</div>',
+                ident="referenzen")
+
+
 def cta(titel="Sehen Sie Ihren eigenen Plan gerechnet",
-        text="Dreißig Tage testen, ohne Zahlungsdaten. Wir richten Ihren ersten "
-             "Standort gemeinsam ein — meist in unter einer Stunde."):
+        text="Geplantes Angebot zum Kundenstart — kostenpflichtige Online-Buchung ist derzeit deaktiviert. "
+             "Eine Vorführung oder einen Testzugang fragen Sie über das Kontaktformular an."):
     return f"""<section class="sect sect-cta dunkel">
   <div class="wrap">
     <div class="cta">
-      <div class="cta-text"><p class="rail-lab">Nächster Schritt</p><h2>{titel}</h2><p>{text}</p></div>
+      <div class="cta-text"><h2>{titel}</h2><p>{text}</p></div>
       <div class="cta-akt">
-        <a class="btn btn-voll-akzent btn-gross" href="kontakt.html#demo">Kostenlos testen</a>
-        <a class="btn btn-gross" href="kontakt.html#demo">Vorführung buchen</a>
+        <a class="btn btn-primary btn-gross" href="kontakt.html#demo">Vorführung anfragen</a>
       </div>
     </div>
   </div>
@@ -566,17 +1297,14 @@ def cta(titel="Sehen Sie Ihren eigenen Plan gerechnet",
 # SEITEN
 # ════════════════════════════════════════════════════════════════════════════
 
-# Die drei Regler des Preisrechners — dieselben drei Größen wie im
-# Rechner der Anwendung. Planer-Zugänge und Standorte in ganzen
-# Schritten; die Personenzahl in Fünferschritten, damit die Bandgrenzen
-# bei 15, 40, 80 und 150 auf einer Raste liegen.
+# Die drei Regler des Preisrechners (PREISARCHITEKTUR 2027, kundenweite MA-Zählung).
 RINGE = [
-    dict(id="planer", titel="Planer-Zugänge", einheit="Zugänge",
-         min=1, max=20, schritt=1, wert=1),
-    dict(id="standorte", titel="Standorte", einheit="Standorte",
-         min=1, max=30, schritt=1, wert=3),
-    dict(id="personen", titel="Personen je Standort", einheit="Personen",
-         min=5, max=300, schritt=5, wert=45),
+    dict(id="mitarbeiter", titel="Aktive Mitarbeitende gesamt", einheit="Mitarbeitende", einzahl="Mitarbeitender",
+         min=1, max=600, schritt=1, wert=20),
+    dict(id="standorte", titel="Standorte", einheit="Standorte", einzahl="Standort",
+         min=1, max=15, schritt=1, wert=1),
+    dict(id="planer", titel="Planer-Zugänge", einheit="Zugänge", einzahl="Zugang",
+         min=1, max=20, schritt=1, wert=2),
 ]
 
 
@@ -590,102 +1318,149 @@ def ring_felder():
             f'<div class="ring" id="ring-{r["id"]}" data-min="{r["min"]}" '
             f'data-max="{r["max"]}" data-schritt="{r["schritt"]}" '
             f'data-wert="{r["wert"]}" data-einheit="{r["einheit"]}" '
+            f'data-einzahl="{r["einzahl"]}" '
             f'data-lab="lab-{r["id"]}"></div></div>')
     return "".join(o)
 
 
 def paket_schalter():
-    """Branchenpakete als Schalter — nur Pakete im Zustand 5. Heute gibt es keinen:
-    dann steht an dieser Stelle der Hinweis „In Vorbereitung", kein Schalter, kein Preis.
-    Das Ankreuzfeld bleibt darunter liegen — sichtbar ist der Schalter, bedienbar
-    bleibt das Formularelement."""
-    o = []
-    for p in PAKETE:
-        if not paket_buchbar(p):
-            continue
-        o.append(
-            f'<label class="check"><input type="checkbox" name="paket" '
-            f'value="{p["id"]}" data-preis="{paket_preis(p)}">'
-            f'<span class="check-feld"><b>{p["name"]}</b>'
-            f'<em>+{paket_preis(p)} \u20ac</em></span></label>')
-    if not o:
-        return (f'<p class="klein">Branchenpakete: {PAKET_VORB}. '
+    """Branchenpakete als Schalter — nur Pakete im Zustand 5, gruppiert nach Kategorie."""
+    gruppen = []
+    offen_anz = 0
+    for kat, kat_name, liste in paket_kategorien_gruppen(nur_buchbar=False):
+        schalter = []
+        offen = []
+        for p in liste:
+            if not paket_buchbar(p):
+                offen.append(p["name"])
+                offen_anz += 1
+                continue
+            anr = zahl(paket_info(p["id"]).get("anrechnung"))
+            anr_attr = f' data-anrechnung="{anr:g}"' if anr is not None else ""
+            schalter.append(
+                f'<label class="check"><input type="checkbox" name="paket" '
+                f'value="{p["id"]}" data-preis="{paket_preis(p)}" data-kat="{kat}"{anr_attr}>'
+                f'<span class="check-feld"><b>{p["name"]}</b>'
+                f'<em>+{euro(paket_preis(p))}</em></span></label>')
+        if schalter:
+            hin = f' <span class="klein">In Vorbereitung: {_namen_liste(offen)}.</span>' if offen else ""
+            gruppen.append(f'<div class="pk-kat"><strong>{kat_name}</strong><div class="checks">{"".join(schalter)}</div>{hin}</div>')
+        elif offen:
+            gruppen.append(f'<p class="klein"><strong>{kat_name}:</strong> In Vorbereitung – noch nicht buchbar ({_namen_liste(offen)}).</p>')
+    if not any('name="paket"' in g for g in gruppen):
+        return ('<p class="klein">Branchenpakete: noch nicht buchbar. '
                 'Sie sind im Preisrechner nicht w\u00e4hlbar und nicht Teil der Rechnung.</p>')
-    return f'<div class="checks">{"".join(o)}</div>'
+    return "".join(gruppen)
 
+
+def addon_schalter():
+    """Optionale Add-ons mit Preis aus preise.json (dediziert nach Angebot bleibt draußen)."""
+    items = []
+    for k in ("branding", "spezialberichte", "sso"):
+        a = ADDONS_BLOCK.get(k)
+        pr = zahl(a.get("preis")) if isinstance(a, dict) else None
+        if pr is None:
+            continue
+        ab = ' data-ab="1"' if a.get("abPreis") else ""
+        items.append(
+            f'<label class="check"><input type="checkbox" name="addon" value="{a.get("id", k)}" '
+            f'data-preis="{pr:g}"{ab}><span class="check-feld"><b>{a.get("name", k)}</b>'
+            f'<em>{"ab " if a.get("abPreis") else ""}+{euro(pr)}</em></span></label>')
+    return f'<div class="checks">{"".join(items)}</div>' if items else ""
+
+
+def intelligence_optionen():
+    opts = ['<option value="">Ohne Intelligence</option>']
+    for t in INTEL_BLOCK.get("liste", []):
+        if not isinstance(t, dict) or not t.get("id"):
+            continue
+        pr = zahl(t.get("preis"))
+        if pr is None:
+            continue
+        kurz = f' — {t["kurz"]}' if t.get("kurz") else ""
+        lab = f'{t.get("name", t["id"])}{kurz} ({"ab " if t.get("abPreis") else ""}{euro_de(pr)}/Mon.'
+        if zahl(t.get("einheiten")) is not None:
+            lab += ", " + f'{int(t["einheiten"]):,}'.replace(",", ".") + " Einh."
+        lab += ")"
+        anf = ' data-anfrage="1"' if t.get("aufAnfrage") else ""
+        opts.append(f'<option value="{t["id"]}" data-preis="{pr:g}"{anf}>{lab}</option>')
+    return "".join(opts)
+
+
+def support_optionen():
+    opts = []
+    for s in SUPPORT_BLOCK.get("liste", []):
+        if not isinstance(s, dict) or not s.get("id"):
+            continue
+        pr = zahl(s.get("preis"))
+        if pr is None:
+            continue
+        inaktiv = s.get("aktiv") is False
+        lab = f'{s.get("name", s["id"])} ({euro_de(pr)}/Mon.' + (", noch nicht aktiv" if inaktiv else "") + ")"
+        opts.append(f'<option value="{s["id"]}" data-preis="{pr:g}"{" disabled" if inaktiv else ""}>{lab}</option>')
+    return "".join(opts)
+
+
+def einrichtung_optionen():
+    e = block("einrichtung")
+    opts = []
+    for key, label, praefix in (
+        ("selbst", "Selbsteinrichtung", ""),
+        ("basis", "Einrichtung Basis", ""),
+        ("business", "Einrichtung Business", ""),
+        ("enterpriseAb", "Einrichtung Enterprise", "ab "),
+        ("corporateAb", "Einrichtung Corporate", "ab "),
+        ("individualAb", "Einrichtung Individual", "ab "),
+    ):
+        ev = zahl(e.get(key))
+        if ev is not None:
+            opts.append(f'<option value="{key}" data-preis="{ev:g}">{label} ({praefix}{euro_de(ev)} einmalig)</option>')
+    return "".join(opts)
+
+
+TEASER_STUFEN = (" · ".join(f'{x["name"]} {euro_de(x["grund"])}' for x in STUFEN if x["grund"] is not None)
+                 + (f" · Individual ab {euro_de(INDIVIDUAL_AB)}" if INDIVIDUAL_AB is not None else "")
+                 + " netto/Monat" + (f" ({TARIF_KENNZ})" if TARIF_KENNZ else ""))
+
+_BUCHBARE_PAKETE = [p for p in PAKETE if paket_buchbar(p)]
+_GEPLANTE_PAKETE = [p for p in PAKETE if not paket_buchbar(p)]
+_HERO_PAKETE = _BUCHBARE_PAKETE or PAKETE[:4]
+_HERO_TITEL = (f"Ein Rechenkern, {_wort_zahl(len(_BUCHBARE_PAKETE))} Branchenpakete"
+               if _BUCHBARE_PAKETE else "Ein Rechenkern, Branchenpakete in Vorbereitung")
 
 seiten = {}
 
 # ── Startseite ──────────────────────────────────────────────────────────────
 seiten["index.html"] = dict(
     title="CENTRIC — Dienstplanung für rotierende Schichtbetriebe",
-    desc="CENTRIC speichert nicht den Plan, sondern die Regel: Zyklus und Startpunkt "
-         "jeder Gruppe. Jeder Tag wird gerechnet — vorwärts wie rückwärts, ohne Jahresgrenze. "
-         "Für Sicherheitsdienste, Pflege, Klinik und Industrie.",
+    desc="CENTRIC speichert Zyklus und Startpunkt jeder Gruppe statt fester Jahrespläne und "
+         "rechnet jeden Tag. Für Sicherheitsdienste, Pflege, Klinik und Industrie.",
     body=f"""
-<section class="halle dunkel" id="halle">
-  <canvas id="halle-c" aria-label="Trommel mit den acht Bereichen der Anwendung über stillem Wasser — ziehen dreht sie"></canvas>
-  <div class="hud">
-    <div class="vignette"></div>
-    <div class="rahmen"></div>
-    <header class="mast">
-      <p class="kicker">CENTRIC · <b>Dienstplanung</b></p>
-      <h1>Ihr Dienstplan endet nicht im Dezember.</h1>
-    </header>
-    <div class="fokus">
-      <div class="zaehler"><span class="num" id="fokus-num">01</span><i>/</i><span id="fokus-total">08</span></div>
-      <div class="name" id="fokus-name">Funktionen</div>
-      <div class="punkte" id="fokus-punkte"></div>
-      <a class="fokus-link" id="fokus-link" href="funktionen.html">Bereich öffnen</a>
-    </div>
-    <p class="wink">Ziehen zum Erkunden</p>
-  </div>
-</section>
-
-<section class="sect">
+<section class="hero">
   <div class="wrap">
-    <p class="rail-lab">Das Prinzip</p>
-    <div>
-      <p class="lead">Andere Systeme rollen Dienstpläne aus und stoßen am Jahresende an
-        eine Grenze. CENTRIC speichert den Zyklus und den Startpunkt jeder Gruppe — und
-        rechnet daraus jeden Tag, vorwärts wie rückwärts, ohne Ende.</p>
+    <div class="hero-text">
+      <h1>Ihr Dienstplan endet nicht im Dezember.</h1>
+      <p class="lead">CENTRIC speichert Zyklus und Startpunkt jeder Gruppe und rechnet daraus
+        jeden Tag, vorwärts wie rückwärts.</p>
       <div class="hero-akt">
-        <a class="btn btn-voll-akzent btn-gross" href="kontakt.html#demo">30 Tage testen</a>
-        <a class="btn btn-gross" href="funktionen.html">Funktionen ansehen</a>
+        <a class="btn btn-primary btn-gross" href="kontakt.html#demo">Vorführung anfragen</a>
+        <a class="link-pfeil" href="funktionen.html">Funktionen ansehen</a>
       </div>
     </div>
+    <div class="hero-branchen">
+      <p class="hb-titel">{_HERO_TITEL}</p>
+      <ul>{"".join(f'<li><a href="branchen.html#{p["id"]}">{p["name"]}</a><span>{re.sub(r"\s*\([^)]*\)", "", p["kurz"].split(";")[0]).split(",")[0]}</span></li>' for p in _HERO_PAKETE)}</ul>
+      <p class="hb-fuss">{paket_status_kurz()}</p>
+    </div>
+    {plan_karte()}
+    <nav class="streifen formkarte" aria-label="Beispielansichten">
+      <div class="platte" aria-hidden="true"></div>
+      <a href="wissen-rotation.html"><span class="medaille">{ikone("rotation", 24)}</span><span><b>Schichtrotation</b><small>Zyklen über Jahre fortführen</small></span>{ikone("weiter", 17)}</a>
+      <a href="funktionen.html#besetzung"><span class="medaille">{ikone("team", 24)}</span><span><b>Besetzung</b><small>Lücken frühzeitig erkennen</small></span>{ikone("weiter", 17)}</a>
+      <a href="funktionen.html#antraege"><span class="medaille">{ikone("antrag", 24)}</span><span><b>Anträge</b><small>Urlaub und Tausch verwalten</small></span>{ikone("weiter", 17)}</a>
+    </nav>
   </div>
 </section>
-
-<div class="instrument-w">
-  <div class="instrument">
-    <div class="wrap instrument-leiste">
-      <div class="i-stand">
-        <span class="rail-lab">Gerechnet für</span>
-        <p class="i-datum" id="p-datum" aria-live="polite">August 2026</p>
-      </div>
-      <div class="i-steuer" role="group" aria-label="Zeitraum wählen">
-        <button type="button" data-spring="-3650">−10 J</button>
-        <button type="button" data-spring="-28">−28 T</button>
-        <button type="button" data-spring="heute">Heute</button>
-        <button type="button" data-spring="28">+28 T</button>
-        <button type="button" data-spring="3650">+10 J</button>
-      </div>
-      <p class="i-notiz">Kein Rollout, kein Horizont —<br>jedes Datum wird gerechnet.</p>
-    </div>
-    {hero_plan()}
-    <div class="wrap i-legende">
-      <span><i class="m f"></i> Früh</span><span><i class="m s"></i> Spät</span>
-      <span><i class="m n"></i> Nacht</span><span><i class="m o"></i> frei</span>
-      <span class="i-regel">Zyklus 24 Tage · sechs Gruppen · Versatz +4</span>
-    </div>
-  </div>
-</div>
-
-{sect('<p class="rail-lab">Fachwelten \u00b7 in Vorbereitung</p><ul class="branchen-band">' + "".join(
-      f'<li><b>{p["name"].split(" und ")[0]}</b><span>{p["band"]}</span>'
-      f'<em>{f"+{paket_preis(p)} €" if paket_buchbar(p) else "In Vorbereitung"}</em></li>'
-      for p in PAKETE) + '</ul>', "sect-band")}
 
 {sect(kopfzeile("Das Problem", "Schichtplanung scheitert selten am Planen",
                 "Sie scheitert an dem, was danach kommt: an der Krankmeldung um sechs Uhr "
@@ -696,7 +1471,7 @@ seiten["index.html"] = dict(
                t="Ausgerollte Pläne haben eine Jahresgrenze. Wer über sie hinaus plant, "
                  "pflegt zwei Wahrheiten — die im System und die an der Wand."),
           dict(icon="uhr", h="Die Prüfung kommt zu spät",
-               t="Ruhezeit, Höchstarbeitszeit, Nachtdienstfolgen: Fällt das erst in der "
+               t="Ruhezeit, lange Dienste, Nachtdienstfolgen: Fällt das erst in der "
                  "Lohnabrechnung auf, ist der Monat gelaufen und der Verstoß dokumentiert."),
           dict(icon="personen", h="Der Ersatz wird gesucht, nicht gefunden",
                t="Wer darf diese Schicht überhaupt übernehmen? Wer hat den Nachweis, wer "
@@ -705,21 +1480,21 @@ seiten["index.html"] = dict(
 
 {sect(f'''<div class="split">
   <div>
-    <p class="eyebrow tint">Die Rechnung dahinter</p>
     <h2>Ein Zyklus, sechs Gruppen, ein Versatz</h2>
-    <p class="lead">CENTRIC speichert je Gruppe genau zwei Dinge: den Zyklus und den Tag,
+    <p class="lead">Ausgerollte Dienstpläne stoßen am Jahresende an eine Grenze.
+      CENTRIC speichert je Gruppe genau zwei Dinge: den Zyklus und den Tag,
       an dem sie ihn begonnen hat. Alles andere ist Arithmetik. Deshalb gibt es keinen
       Rollout, keine Jahresgrenze und keinen Zustand, der nachgepflegt werden muss.</p>
     <ul class="tick gross">
       <li>Jeder Tag der Vergangenheit und der Zukunft ist sofort berechenbar</li>
-      <li>Eine Änderung am Modell wirkt rückwirkend und vorausschauend zugleich</li>
+      <li>Eine Änderung am Zyklus wirkt rückwärts wie vorwärts; abgeschlossene Monate behalten ihre Ist-Stunden</li>
       <li>Abweichungen werden einzeln gespeichert — der Plan bleibt die Regel</li>
       <li>Der gerechnete Plan wird trotzdem ausgeschrieben, wo andere Systeme ihn brauchen</li>
     </ul>
     <a class="btn btn-ghost" href="wissen-rotation.html">Wie das genau funktioniert</a>
   </div>
-  <div class="ring">{rotation_ring(420)}
-    <p class="bild-lab">Sechs Gruppen, ein Zyklus von 24 Tagen —
+  <div class="zyklus-box">{zyklusleiste()}
+    <p class="bild-lab">Sechs Gruppen, ein Zyklus von 24 Tagen;
        jede Gruppe an ihrem eigenen Punkt darin.</p>
   </div>
 </div>''', "sect-dunkel")}
@@ -728,29 +1503,30 @@ seiten["index.html"] = dict(
       karten([
           dict(icon="rotation", h="Rotationsmodelle",
                t="Drei-, Vier- und Fünfgruppenmodelle sowie Vollkonti-Vorlagen — oder ein "
-                 "eigener Zyklus über beliebig viele Wochen."),
+                 "eigener Zyklus bis zu sechs Wochen."),
           dict(icon="schild", h="Arbeitszeitprüfung",
-               t="Ruhezeit, Höchstarbeitszeit, Dienste und Nachtdienste in Folge werden beim "
-                 "Eintragen geprüft, nicht am Monatsende."),
+               t="Ruhezeit, Dienste über zehn Stunden sowie Dienste und Nachtdienste in Folge "
+                 "werden laufend am Plan geprüft, nicht erst am Monatsende."),
           dict(icon="haken", h="Qualifikationen mit Ablauf",
                t="Nachweise laufen ab. CENTRIC warnt vor und nach Ablauf, mit "
-                 "Bestätigungsprotokoll. Branchenspezifische Prüfungen gehören zu den "
-                 "Branchenpaketen (in Vorbereitung, noch nicht buchbar)."),
+                 "Bestätigungsprotokoll."),
           dict(icon="tausch", h="Anträge und Tauschbörse",
                t="Urlaub, Freiwünsche und Tausch laufen über einen Weg. Vor der Entscheidung "
-                 "zeigt CENTRIC, welche Lücke entsteht."),
+                 "zeigt CENTRIC eine Kapazitätsvorschau der nächsten acht Wochen mit den offenen Anträgen."),
           dict(icon="konto", h="Stundenkonten und Zuschläge",
-               t="Zeiten werden erfasst, bestätigt und fortgeschrieben. Zuschläge rechnet "
-                 "CENTRIC in Stunden — Beträge bleiben in der Lohnbuchhaltung."),
+               t="Zeiterfassung, Korrekturen und Zeitbestätigung sind in der Leistungsübersicht "
+                 "als „in Vorbereitung“ gekennzeichnet, bis die ausstehenden Abnahmen abgeschlossen "
+                 "sind. Zuschläge rechnet CENTRIC in Stunden — Beträge bleiben in der Lohnbuchhaltung."),
           dict(icon="diagramm", h="Belastbarkeitsanalyse",
                t="Wer trägt wie viele Nächte, wie viele Wochenenden, wie viele Einsprünge? "
                  "Sichtbar, bevor jemand ausfällt."),
-          dict(icon="handy", h="Mobil ohne App-Zwang",
-               t="Der eigene Plan, Kalender-Feed, Weckzeiten und Stempeln im Browser — "
-                 "auf jedem Gerät, ohne Installationszwang."),
-          dict(icon="export", h="Datenmitnahme jederzeit",
-               t="Vollständiger Export in offenen Formaten. Ihre Daten gehören Ihnen, auch "
-                 "wenn Sie gehen."),
+          dict(icon="handy", h="Im Browser, ohne App-Zwang",
+               t="Der eigene Plan und Anträge laufen direkt im Browser auf Desktop und "
+                 "Smartphone — ohne App-Installation. Mobile Ansicht und Zeiterfassung (Stempeln) "
+                 "bleiben als „in Vorbereitung“ gekennzeichnet, bis die abschließende "
+                 "Echtgeräte-Abnahme auf iOS und Android vorliegt."),
+          dict(icon="export", h="Datenmitnahme",
+               t="Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
           dict(icon="auge", h="Gestaffelte Zugriffstiefe",
                t="Sechs Rollen vom Betreiber bis zum Betriebsrat. Jeder sieht genau so viel, "
                  "wie er zu verantworten hat."),
@@ -763,89 +1539,82 @@ seiten["index.html"] = dict(
   <li><span class="nr">01</span><h3>Standorte und Regeln</h3>
       <p>Betrieb, Standorte und Einheiten anlegen. Das Bundesland entscheidet über die
          Feiertage — deshalb wird jeder Standort einzeln geführt.</p></li>
-  <li><span class="nr">02</span><h3>Personal einlesen</h3>
-      <p>Bestehende Liste importieren oder einzeln anlegen. Wochenstunden, Teilzeit,
-         Qualifikationen und Zugangsart in einem Durchgang.</p></li>
+  <li><span class="nr">02</span><h3>Personal anlegen</h3>
+      <p>Personen mit Wochenstunden, Teilzeit, Qualifikationen und Zugangsart anlegen.
+         Eine Personenliste lässt sich auch als CSV-Datei einlesen.</p></li>
   <li><span class="nr">03</span><h3>Modell und Startpunkt</h3>
       <p>Ein Rotationsmodell wählen, den Gruppen ihren Startpunkt geben — ab hier steht
          der Plan für jeden Tag, rückwärts wie vorwärts.</p></li>
   <li><span class="nr">04</span><h3>Prüfen und freigeben</h3>
       <p>Die Prüfung lesen, Lücken schließen, freigeben. Ab der Freigabe hält CENTRIC den
-         damaligen Stand fest — jede spätere Änderung bleibt nachvollziehbar.</p></li>
+         damaligen Stand fest — Abweichungen davon bleiben sichtbar.</p></li>
 </ol>''', "sect-hell")}
 
-{sect(kopfzeile("Branchen", "Ein Rechenkern, mehrere Fachwelten",
-                "Was eine Branche zusätzlich braucht, soll als Paket kommen. Die Branchenpakete "
-                "sind in Vorbereitung und noch nicht buchbar. Bewusst grob geschnitten: "
-                f"{len(PAKETE)} Pakete statt fünfzig einzelner Schalter.") +
-      '<div class="grid-4">' + "".join(
-          f'<article class="karte karte-link"><h3>{p["name"]}</h3><p>{p["kurz"]}</p>'
-          f'<p class="preis-mini">{paket_status(p)}</p>'
-          f'<a href="branchen.html#{p["id"]}">Ansehen</a></article>'
-          for p in PAKETE) + "</div>")}
+{sect(kopfzeile("Branchen", "Ein Rechenkern, drei Paketkategorien",
+                "Was eine Branche zusätzlich braucht, kommt als Paket — in Standard, Professional "
+                "und Specialized. " + paket_status_kurz() + " Bewusst grob geschnitten: "
+                + (f"{_wort_zahl(len(_BUCHBARE_PAKETE))} Pakete mit Zustand 5 im Rechner, "
+                   f"{len(_GEPLANTE_PAKETE)} weitere Branchenpakete ehrlich in Vorbereitung."
+                   if _BUCHBARE_PAKETE and _GEPLANTE_PAKETE
+                   else "acht Pakete mit Zustand 5 im Rechner, weitere Branchenpakete ehrlich in Vorbereitung.")) +
+      '<ul class="pakete-liste">' + "".join(
+          f'<li><h3><a href="branchen.html#{p["id"]}">{p["name"]}</a></h3><p>{p["kurz"]}</p>'
+          + (f'<p class="pl-preis"><span class="pl-betrag">+ {euro(paket_preis(p))}</span>'
+             f'<span class="pl-kennz">je Monat und Betrieb</span>'
+             f'<span class="pl-kennz pl-stufe">{paket_kennz(p) or ("Buchbar" if buchbar(TARIFE) else "Geplantes Angebot")}</span></p>'
+             if paket_preis(p) is not None else f'<p class="pl-preis"><span class="pl-kennz">{PAKET_VORB}</span></p>')
+          + '</li>'
+          for p in PAKETE if paket_buchbar(p)) + "</ul>"
+      + f'<p class="pl-stand">Stand der Pakete: {paket_stand_satz()}. '
+        '<a href="branchen.html#weitere-branchen">Alle drei Kategorien ansehen</a>.</p>',
+      "", "branchen-start")}
 
-{sect('''<p class="rail-lab">Aus dem Betrieb</p>
-<div class="stimmen">
-  <figure><blockquote>Wir haben acht Objekte und vorher acht Excel-Dateien gehabt. Der
-    Unterschied ist nicht die Zeitersparnis — es ist, dass der Sachkundenachweis jetzt
-    sperrt, statt dass ihn jemand übersieht.</blockquote>
-    <figcaption><b>Leitung Einsatzplanung</b><span>Sicherheitsdienst · 74 Kräfte ·
-    8 Objekte</span></figcaption></figure>
-  <figure><blockquote>Die Fachkraftquote wird je Dienst geprüft, nicht je Schicht. Das
-    klingt nach einer Kleinigkeit und ist der ganze Unterschied zur Prüfung durch die
-    Heimaufsicht.</blockquote>
-    <figcaption><b>Pflegedienstleitung</b><span>Vollstationäre Pflege ·
-    3 Wohnbereiche</span></figcaption></figure>
-  <figure><blockquote>Der Betriebsrat hat einen eigenen, lesenden Zugang und das Protokoll.
-    Seitdem diskutieren wir über Modelle statt über Zahlen.</blockquote>
-    <figcaption><b>Werkleitung</b><span>Konti-Betrieb · 5 Gruppen ·
-    212 Beschäftigte</span></figcaption></figure>
-</div>''', "sect-nacht")}
-
-{sect(f'''<div class="split split-eng">
+{sect(f'''<div class="split split-preis">
   <div>
-    <p class="eyebrow tint">Preise</p>
-    <h2>Bezahlt wird, wer plant.</h2>
-    <p class="lead">Wer geplant wird, kostet nichts. Beschäftigte, Sub-Planer und
-      Betriebsrat sind unbegrenzt und kostenfrei — ob fünf oder fünfhundert ändert am
-      Preis nichts. Den bestimmen zwei Entscheidungen: wie viele Personen zentral
-      mitplanen, und wie viele eigenständige Standorte Sie führen.</p>
-    <ul class="tick gross">
-      <li>Basis 89 € · Business 159 € · Enterprise 279 € je Monat für den Betrieb</li>
-      <li>Standorte im Kontingent sind kostenfrei, unabhängig von ihrer Größe</li>
-      <li>Zugänge für den Betriebsrat sind kostenfrei</li>
-      <li>30 Tage testen, monatlich kündbar, Datenmitnahme jederzeit</li>
+    <h2>Mehr Mitarbeiter. Gleicher Preis.</h2>
+    <p class="lead">CENTRIC wächst mit Ihrem Unternehmen. Innerhalb Ihres Tarifs zahlen Sie
+      einen festen Preis — unabhängig davon, wie viele Ihrer verfügbaren Mitarbeiterplätze
+      Sie nutzen. Standortübergreifende Planung ist ab Basis enthalten.</p>
+    <ul class="tick">
+      <li>{int(WACHSTUM_TAGE) if WACHSTUM_TAGE is not None else 69} Tage Wachstumsschutz ({int(WACHSTUM_TOL) if WACHSTUM_TOL is not None else 10} % Toleranz), keine automatische Umstellung</li>
+      <li>Freiwillige KI-Erweiterungen (Intelligence ab {euro_de(INTEL_BLOCK["liste"][0]["preis"]) if INTEL_BLOCK.get("liste") else ""}) ohne KI-Nutzerlizenz</li>
+      <li>Geplantes Angebot zum Kundenstart: kostenpflichtige Online-Buchung ist deaktiviert</li>
     </ul>
-    <a class="btn btn-primary" href="preise.html">Preise und Rechner</a>
+    <a class="link-pfeil" href="preise.html">Preise und Rechner</a>
   </div>
   <div class="preis-teaser">
-    {"".join(f'<div class="pt-zeile"><span>{s["name"]}</span><span class="pt-preis">'
-             f'{s["grund"]} €</span><span class="pt-bis">'
-             f'{mehrzahl(s["planer_inkl"], "Planer", "Planer")} · '
+    {"".join(f'<div class="pt-zeile"><span class="pt-name">{s["name"]}</span><span class="pt-preis">'
+             f'{euro_de(s["grund"]) if s["grund"] is not None else ""}'
+             f'{f" <small class=\"pt-kennz\">{TARIF_KENNZ}</small>" if TARIF_KENNZ and s["grund"] is not None else ""}'
+             f'</span><span class="pt-bis">'
+             f'{mehrzahl(s["planer_inkl"], "Planer", "Planer")}, '
              f'{mehrzahl(s["standorte_inkl"], "Standort", "Standorte")}'
-             f'</span></div>' for s in STUFEN)}
-    <p class="klein">Alle Preise je Monat und Betrieb, zuzüglich Umsatzsteuer.</p>
+             + (f', bis {int(s["max_ma"])} MA' if s.get("max_ma") is not None else "")
+             + (f', {s["pakete_frei"]} Inkl.-Pakete' if s.get("pakete_frei") else "")
+             + '</span></div>' for s in STUFEN)}
+    {f'<div class="pt-zeile"><span class="pt-name">{INDIVIDUAL["name"]}</span><span class="pt-preis">ab {euro_de(INDIVIDUAL_AB)}<small class="pt-kennz">Preis auf Anfrage{f" · {TARIF_KENNZ}" if TARIF_KENNZ else ""}</small></span><span class="pt-bis">Ab {int(KONTAKT_AB_MITARBEITER)} aktiven MA oder bei Sonderanforderungen</span></div>' if INDIVIDUAL and INDIVIDUAL_AB is not None else ""}
+    <p class="klein">Je Monat und Betrieb, zuzüglich Umsatzsteuer. {hinweis(TARIFE)}</p>
   </div>
 </div>''')}
 
 {sect(kopfzeile("Häufige Fragen", "Was Betriebe vor der Einführung fragen") +
       faq_liste([
           ("Müssen wir unseren bestehenden Plan neu aufbauen?",
-           "Nein. Sie tragen das Modell ein, das Sie ohnehin fahren — Zyklus und Startpunkt "
-           "je Gruppe. Bestehende Abweichungen und Abwesenheiten lesen wir als Liste ein."),
+           "In der Regel nicht: Sie tragen Zyklus und Startpunkt je Gruppe ein, als Vorlage oder "
+           "als eigenen Zyklus bis zu sechs Wochen. Eine Personenliste lässt sich als CSV-Datei einlesen."),
           ("Was passiert am Jahresende?",
            "Nichts. Es gibt keine Jahresgrenze, weil nichts ausgerollt wird. Der 14. März "
            "in vier Jahren wird genauso gerechnet wie der morgige Tag."),
           ("Sehen wir Verstöße vor oder nach der Planung?",
-           "Vorher. Vor dem Eintragen zeigt CENTRIC die Folgen: Ruhezeit, Wochenstunden, "
-           "nächste Dienste. Wer nicht darf, steht mit Begründung unten in der Liste."),
+           "Beim Planen. Befunde stehen laufend im Plan; beim Einteilen warnt CENTRIC etwa bei zu "
+           "kurzer Ruhezeit, fehlender Qualifikation oder Abwesenheit. Wer nur mit Abweichung "
+           "einspringen kann, steht in der Ersatzliste mit Begründung unten."),
           ("Kommen wir wieder heraus?",
-           "Jederzeit. Der vollständige Export in offenen Formaten gehört zum Funktionsumfang "
-           "aller Tarife, nicht zu einem Zusatzpaket."),
+           "Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
       ]) +
       '<p class="mehr"><a class="btn btn-ghost" href="faq.html">Alle Fragen</a></p>')}
 
-{cta()}
+{referenz_abschnitt()}{cta()}
 """)
 
 # ── Funktionen ──────────────────────────────────────────────────────────────
@@ -855,16 +1624,16 @@ seiten["funktionen.html"] = dict(
          "Stundenkonten, Auswertungen und Rollen — alle Funktionen von CENTRIC im Detail.",
     body=f"""
 {sect(kopfzeile("Funktionen", "Was CENTRIC kann — und warum es so gebaut ist",
-                "Ein Kern für alle Betriebe; Branchenpakete darüber sind in Vorbereitung. Diese Seite geht "
+                f"Ein Kern für alle Betriebe. {paket_status_kurz()} Diese Seite geht "
                 "die Bereiche der Anwendung der Reihe nach durch.", tag="h1"), "sect-titel")}
 
 {sect(kopfzeile("Planung", "Der Plan wird gerechnet") +
       karten([
           dict(icon="rotation", h="Zyklus und Versatz",
                t="Das Herzstück. Je Gruppe werden Zyklus und Startpunkt gespeichert.",
-               punkte=["Zyklen über beliebig viele Wochen", "Vorlagen für 3-, 4- und "
+               punkte=["Eigene Zyklen bis zu sechs Wochen", "Vorlagen für 3-, 4- und "
                        "5-Gruppenmodelle sowie Vollkonti", "Rückwärts wie vorwärts ohne Grenze",
-                       "Modelländerung wirkt in beide Richtungen"]),
+                       "Abgeschlossene Monate behalten ihre Ist-Stunden"]),
           dict(icon="kalender", h="Dienstarten",
                t="Früh, Spät, Nacht, Zwischendienste, Bereitschaft.",
                punkte=["Ende vor Start bedeutet Folgetag", "Pausen, Faktor und Anrechnung",
@@ -872,28 +1641,28 @@ seiten["funktionen.html"] = dict(
           dict(icon="personen", h="Abweichungen",
                t="Einzelne Änderungen überschreiben die Regel — und nur diese.",
                punkte=["Tagesgenau je Person", "Der Zyklus bleibt unangetastet",
-                       "Jede Abweichung im Protokoll", "Rücknahme ohne Nebenwirkung"]),
+                       "Änderungen mit Zeitpunkt festgehalten", "Rücknahme ohne Nebenwirkung"]),
       ]))}
 
-{sect(kopfzeile("Prüfung", "Bevor etwas geschieht, nicht danach",
+{sect(kopfzeile("Prüfung", "Laufend, nicht erst in der Abrechnung",
                 "CENTRIC prüft laufend gegen Arbeitszeitgesetz, Mindestbesetzung und "
                 "Qualifikationen. Die Befunde stehen im Plan, nicht in einem Bericht.") +
       '''<div class="pruef">
   <div class="pruef-liste">
     <div><strong>Ruhezeit unterschritten</strong><span>Elf Stunden zwischen zwei Diensten,
-      mit den Ausnahmen der Branche</span></div>
+      ein strengerer Wert ist einstellbar</span></div>
     <div><strong>Dienste in Folge</strong><span>Serie und Grenzwert je Betrieb einstellbar</span></div>
     <div><strong>Nachtdienste in Folge</strong><span>Eigener Grenzwert, eigene Warnung</span></div>
-    <div><strong>Höchstarbeitszeit</strong><span>Zwölfstündige Dienste nur unter den
-      Bedingungen des Arbeitszeitgesetzes</span></div>
+    <div><strong>Lange Dienste</strong><span>Hinweis ab mehr als zehn Stunden; den
+      Ausgleichszeitraum zeigt die Ansicht „Prüfung“</span></div>
     <div><strong>Unterbesetzung</strong><span>Je Dienstart und Wochentag, mit Dokumentation
       der bewussten Ausnahme</span></div>
     <div><strong>Fehlende Qualifikation</strong><span>Zahl der erforderlichen Nachweise je
       Dienst, nicht je Schicht</span></div>
     <div><strong>Abgelaufener Nachweis</strong><span>Warnung vor und nach Ablauf, mit
       Bestätigungsprotokoll</span></div>
-    <div><strong>Dienst trotz Abwesenheit</strong><span>Wird abgelehnt statt stillschweigend
-      angenommen</span></div>
+    <div><strong>Dienst trotz Abwesenheit</strong><span>Wird gemeldet und nur mit ausdrücklicher
+      Bestätigung eingetragen, nie stillschweigend</span></div>
   </div>
 </div>''', "sect-hell")}
 
@@ -907,18 +1676,26 @@ seiten["funktionen.html"] = dict(
                t="Vor dem Ausschreiben zeigt CENTRIC, wie viele Personen die Schicht "
                  "überhaupt übernehmen dürfen. Steht dort null, hilft nur die gezielte Suche."),
           dict(icon="brief", h="Anträge entscheiden",
-               t="Urlaub, Freiwunsch, Tausch. Vor der Entscheidung sind die Folgen sichtbar: "
-                 "Lücken, Ruhezeit, Wochenstunden, Resturlaub."),
+               t="Urlaub, Freiwunsch, Tausch. Eine Kapazitätsvorschau der nächsten acht Wochen "
+                 "bezieht die offenen Anträge ein."),
           dict(icon="haken", h="Checklisten an Schichten",
                t="Was zu Beginn und zum Ende einer Schicht zu tun ist, hängt an der "
                  "Dienstart — nicht an einem Zettel im Wachraum."),
-          dict(icon="uhr", h="Zeiten und Zuschläge",
-               t="Stempeln, bestätigen, fortschreiben. CENTRIC rechnet Stunden, keine Beträge — "
-                 "Stundensätze gehören in die Lohnabrechnung."),
-          dict(icon="handy", h="Schneller tippen als klicken",
-               t="Die tägliche Arbeit läuft über Tastatur und Kürzel. Für Planer, die den "
-                 "Plan im Kopf haben und ihn nur eintragen wollen."),
+          dict(icon="uhr", h="Zeiten und Zuschläge (in Vorbereitung)",
+               t="Zeiterfassung, Stempelkorrekturen und Zeitbestätigung bleiben als "
+                 "„in Vorbereitung“ gekennzeichnet, bis die ausstehenden Abnahmen abgeschlossen "
+                 "sind. CENTRIC rechnet Stunden, keine Beträge — Stundensätze gehören in die "
+                 "Lohnabrechnung."),
+          dict(icon="handy", h="Schnellsuche per Tastatur",
+               t="Mit Strg+K öffnet sich eine Schnellsuche, die zu Ansichten, Personen und "
+                 "Tagen führt."),
       ]))}
+
+{sect(kopfzeile("Beispielansichten", "So sehen Besetzung und Anträge aus",
+                "Zwei Darstellungen mit erfundenen Beispieldaten: keine echten Personen, kein Zugang "
+                "zur Anwendung, keine Anmeldung nötig.") +
+      f'''<div class="beispiele">{besetzung_karte()}{antraege_karte()}</div>
+<p class="beispiele-link"><a class="link-pfeil" href="demo.html">Als eigene Beispielseite öffnen</a></p>''', "", "beispiele")}
 
 {sect(kopfzeile("Auswertung", "Zahlen, die eine Entscheidung tragen") +
       karten([
@@ -926,26 +1703,28 @@ seiten["funktionen.html"] = dict(
                t="Nächte, Wochenenden, Einsprünge und Serien je Person über die Zeit. "
                  "Sichtbar, solange man noch gegensteuern kann."),
           dict(icon="konto", h="Stundenkonten",
-               t="Soll und Ist je Person, mit Ausgleichsgrenze und Ausgleichsfrist. Offene "
+               t="Soll und Ist je Person, mit Ausgleichsgrenze. Offene "
                  "Zeiten bleiben als Hochrechnung erkennbar."),
-          dict(icon="export", h="Lohnausgabe",
-               t="Ein Klick zur Lohnbuchhaltung. Stunden, Zuschlagsarten und Abwesenheiten "
-                 "in der Struktur, die das Lohnprogramm erwartet."),
+          dict(icon="export", h="Lohnvorbereitung",
+               t="Export für die Lohnvorbereitung als CSV im DATEV-nahen Format: Stunden, "
+                 "Zuschlagsarten und Abwesenheiten je Person und Lohnart. Den Import in Ihre "
+                 "Lohnsoftware prüfen wir mit dem Pilotbetrieb; die Abrechnung bleibt bei Ihrer "
+                 "Lohnbuchhaltung."),
           dict(icon="schild", h="Leistungsnachweis",
                t="Für Auftraggeber im Objektgeschäft: geleistete Dienste je Einheit und "
                  "Zeitraum, aus denselben Daten wie der Plan."),
       ], "grid-4"), "sect-hell")}
 
 {sect(f'''{kopfzeile("Zugriff", "Sechs Rollen, gestaffelte Tiefe",
-      "Jeder sieht genau so viel, wie er zu verantworten hat. Der Betreiber der Software "
-      "sieht ausschließlich Zahlen — niemals Namen, niemals Dienstpläne.")}
-<div class="tabelle-w"><table class="tab">
+      "Jeder sieht genau so viel, wie er zu verantworten hat. Die Betreibersicht der Anwendung "
+      "zeigt derzeit keine Namen, Dienstpläne, Zeiten oder Abwesenheiten der Beschäftigten.")}
+<div class="tabelle-w" tabindex="0" role="region" aria-label="Rollenübersicht, seitlich verschiebbar"><table class="tab">
 <thead><tr><th>Rolle</th><th>Kürzel</th><th>Was diese Rolle darf</th></tr></thead>
 <tbody>{"".join(f"<tr><td><strong>{n}</strong></td><td><span class='kurz'>{k}</span></td>"
                 f"<td>{t}</td></tr>" for n, k, t in ROLLEN)}</tbody>
 </table></div>
-<p class="klein">Der Zugang für den Betriebsrat ist in allen Tarifen kostenfrei und rein
-lesend — Pläne und Protokoll, keine Bearbeitung.</p>''', "", "rollen")}
+<p class="klein">Der Zugang für den Betriebsrat ist rein lesend — Pläne, zu den Modulen
+Aktivierungsstand, Mitbestimmungsbestätigung und Modulprotokoll, keine Bearbeitung.</p>''', "", "rollen")}
 
 {sect(kopfzeile("Einrichtung", "Was Sie brauchen, bevor es losgeht") +
       '''<div class="grid-2">
@@ -955,12 +1734,11 @@ lesend — Pläne und Protokoll, keine Bearbeitung.</p>''', "", "rollen")}
         <li>Personalliste mit Wochenstunden und Eintrittsdatum</li>
         <li>Ihre Dienstarten mit Start, Ende und Pause</li>
         <li>Das Rotationsmodell, das Sie heute fahren</li></ul></div>
-      <div class="karte"><h3>Was wir übernehmen</h3><ul class="tick">
-        <li>Einlesen der Personalliste aus Tabelle oder Vorsystem</li>
-        <li>Aufsetzen des Rotationsmodells samt Startpunkten</li>
-        <li>Ersteinstellung der Arbeitszeitregeln für Ihre Branche</li>
-        <li>Schulung für Planer, ein Termin, meist 90 Minuten</li>
-        <li>Begleitung durch den ersten freigegebenen Monat</li></ul></div>
+      <div class="karte"><h3>Einrichtung und Schulung</h3>
+        <p>Die Einrichtung durch den Betrieb selbst kostet nichts; persönliche Einrichtung
+           und Datenübernahme stehen mit ihren Konditionen auf der Preisseite, der Umfang
+           der Schulung wird individuell vereinbart. Für die Vorveröffentlichung gelten
+           keine Zusagen.</p></div>
       </div>''', "sect-hell", "einrichtung")}
 
 {cta("Am schnellsten sehen Sie es an Ihrem eigenen Modell",
@@ -970,187 +1748,518 @@ lesend — Pläne und Protokoll, keine Bearbeitung.</p>''', "", "rollen")}
 
 # ── Branchen ────────────────────────────────────────────────────────────────
 branchen_body = [sect(kopfzeile(
-    "Branchen", "Ein Rechenkern, mehrere Fachwelten",
+    "Branchen", "Ein Rechenkern, drei Paketkategorien",
     "Der Kern ist für alle Betriebe derselbe: Schichtplanung, Anträge, Zeiten, "
     "Stundenkonten, Qualifikationen, Auswertungen. Was darüber hinaus fachlich nötig ist, "
-    "soll als Paket kommen. Die Branchenpakete sind in Vorbereitung und noch nicht buchbar: "
-    "Preis und Buchung gibt es erst, wenn ein Paket freigegeben ist.", tag="h1"), "sect-titel")]
-for i, p in enumerate(PAKETE):
-    bild = plan_strip(24, 480, dark=False)
-    branchen_body.append(sect(f'''<div class="split split-eng{" umgekehrt" if i % 2 else ""}">
-  <div>
-    <p class="eyebrow tint">Branchenpaket · {paket_status(p)}</p>
+    "kommt als Paket. " + paket_branchen_einleitung()
+    + (" Modulstatus: vorläufig — fachliche Abnahme offen."
+       if any(m.get("status") == "vorlaeufig" for p in _BUCHBARE_PAKETE for m in paket_module(p)) else ""), tag="h1")
+    + hinweis_satz(*[paket_info(p["id"]) for p in PAKETE], vorne=paket_branchen_preise_vorne()), "sect-titel")]
+
+
+def paket_preis_html(p):
+    """Zeile aus paket_status(): Betrag hervorgehoben, Kennzeichnung klein darunter (ein Absatz, ein Satz)."""
+    betrag, _, kz = paket_status(p).partition(" · ")
+    zahl_t, _, rest = betrag.partition(" je ")
+    rest = f"je {rest}" if rest else ""
+    return (f'<p class="paket-preis"><span class="pp-zeile"><span class="pp-betrag">Paketpreis {zahl_t}</span>'
+            f'<span class="pp-einheit"> {rest}</span></span><span class="pp-rest">{kz}</span></p>')
+
+
+def paket_abschnitt(i, p):
+    """Ein Paket: Name, Kategorie, Preis mit Kennzeichnung, Stand, Umfang aus der Registry, Auszug eines Plans."""
+    mods = paket_module(p)
+    umfang = ("".join(
+        f'<div><dt>{m.get("name", "")}</dt><dd>{m.get("beschreibung", "")}'
+        + (f' {MODUL_ZUSATZ[m["id"]]}' if m.get("id") in MODUL_ZUSATZ else "")
+        + (' (vorläufig)' if m.get("status") == "vorlaeufig" else "")
+        + '</dd></div>'
+        for m in mods))
+    v = paket_verfuegbar(p)
+    doppel_v = v and (v.rstrip(".") in p["kurz"] or "Enthält das Paket Pflege" in v)
+    stand = paket_stand(p)
+    anr = zahl(paket_info(p["id"]).get("anrechnung"))
+    anr_satz = f" Bei Enterprise/Corporate Anrechnung bis {euro_de(anr)} je Inklusivplatz." if anr is not None else ""
+    return sect(f'''<div class="paket">
+  <div class="paket-kopf">
+    <p class="klein">{KAT_NAMEN[paket_kat(p)]}</p>
     <h2>{p["name"]}</h2>
+    {paket_preis_html(p)}
+    <p class="paket-stand">{stand}.{anr_satz}</p>
+  </div>
+  <div class="paket-umfang">
     <p class="lead">{p["kurz"]}</p>
-    {"" if paket_buchbar(p) else '<p class="klein">Geplanter Umfang. Noch nicht verfügbar, noch nicht buchbar.</p>'}
-    <ul class="tick gross">{"".join(f"<li>{x}</li>" for x in p["punkte"])}</ul>
+    {f'<p>Dazu im Paket: {v}</p>' if v and not doppel_v else ""}
+    {f'<dl class="module">{umfang}</dl>' if umfang else ""}
   </div>
-  <div class="karte karte-bild">
-    <div class="plan-kopf"><span>{p["name"]}</span><span class="lab">Auszug · 24 Tage</span></div>
-    {bild}
-    <div class="plan-fuss"><span><i class="pt f"></i> Früh</span>
-      <span><i class="pt s"></i> Spät</span><span><i class="pt n"></i> Nacht</span>
-      <span><i class="pt o"></i> frei</span></div>
-  </div>
-</div>''', "sect-hell" if i % 2 else "", p["id"]))
+  <figure class="paket-bild">
+    <figcaption><span>Auszug, 24 Tage</span></figcaption>
+    {plan_strip(24, 480, dark=False, def_id="ps-br-24" if i == 0 else None, ref_id="ps-br-24" if i > 0 else None)}
+    <ul class="plan-fuss" aria-label="Legende"><li><i class="pt f"></i> Früh</li><li><i class="pt s"></i> Spät</li>
+      <li><i class="pt n"></i> Nacht</li><li><i class="pt o"></i> frei</li></ul>
+  </figure>
+</div>''', "sect-hell" if i % 2 else "", p["id"])
+
+
+for i, p in enumerate(_BUCHBARE_PAKETE):
+    branchen_body.append(paket_abschnitt(i, p))
+
+if _GEPLANTE_PAKETE:
+    kat_blocks = []
+    for kat, kat_name, liste in paket_kategorien_gruppen(nur_buchbar=False):
+        offen = [p for p in liste if not paket_buchbar(p)]
+        if not offen:
+            continue
+        anr_txt = f" (Anrechnung bis {euro_de(INKL_ANRECHNUNG)} je Inklusivplatz)" if kat == "specialized" and INKL_ANRECHNUNG is not None else ""
+        kat_blocks.append(
+            f'<h3>{kat_name}{anr_txt}</h3><div class="grid-3">'
+            + "".join(
+                f'<article class="karte" id="{p["id"]}"><h4>{p["name"]}</h4>'
+                + (f'<p class="klein">{euro_de(paket_preis(p))} netto/Monat'
+                   + (f' · {paket_kennz(p)}' if paket_kennz(p) else '')
+                   + f' · {paket_stand(p)}</p>'
+                   if paket_preis(p) is not None else f'<p class="klein">{paket_stand(p)}</p>')
+                + f'<p>{p["kurz"]}</p></article>'
+                for p in offen)
+            + '</div>')
+    branchen_body.append(sect(kopfzeile(
+        "In Vorbereitung", f"{len(_GEPLANTE_PAKETE)} weitere geplante Branchenpakete (noch nicht buchbar)",
+        "Diese Pakete sind als Teil der Preisarchitektur eingeordnet, aber bewusst noch nicht als buchbar gekennzeichnet.")
+        + "".join(kat_blocks), "sect-hell", "weitere-branchen"))
+
 branchen_body.append(sect(kopfzeile(
-    "Kernplattform", "In jedem Tarif enthalten",
+    "Kernplattform", "Der gemeinsame Kern",
     "Schichtplanung, Anträge, Zeiten, Stundenkonten, Qualifikationen und Export. Die "
-    "Branchenpakete (in Vorbereitung) sollen darauf aufsetzen — sie ersetzen nichts.") +
-    '<div class="band band-mitte"><span>Plan</span><span>Anträge</span><span>Zeiten</span>'
-    '<span>Konten</span><span>Qualifikationen</span><span>Export</span></div>'))
+    "Branchenpakete setzen darauf auf; sie ersetzen nichts.") +
+    '<ul class="band"><li>Plan</li><li>Anträge</li><li>Zeiten</li>'
+    '<li>Konten</li><li>Qualifikationen</li><li>Export</li></ul>'))
 branchen_body.append(cta("Nicht sicher, was Ihr Betrieb braucht?",
                          "Beschreiben Sie uns Ihren Betrieb in drei Sätzen. Wenn der Kern "
-                         "reicht, sagen wir das. Branchenpakete sind in Vorbereitung und "
-                         "noch nicht buchbar."))
+                         f"reicht, sagen wir das. {paket_status_kurz()}"))
 seiten["branchen.html"] = dict(
     title="Branchen — CENTRIC",
-    desc="Branchenpakete für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen "
-         "sind in Vorbereitung und noch nicht buchbar. Ein Rechenkern, fachliche Erweiterungen darüber.",
+    desc=paket_branchen_desc(),
     body="\n".join(branchen_body))
 
 # ── Preise ──────────────────────────────────────────────────────────────────
-# Die Preisliste ist eine Liste — also wird sie als Tafel gesetzt, Spalte je
-# Stufe, Haarlinien dazwischen, Ziffern in der Festbreitenschrift.
 def tarif_tafel():
+    """Vier Standardtarife als Tafel; Individual steht als eigener Block darunter."""
+    kz = kennzeichnung(TARIFE)
     sp = "".join(
         f'<div class="tf-sp{" tf-sp-mitte" if s["id"] == "pro" else ""}">'
         f'<h2 class="tf-name">{s["name"]}</h2>'
-        f'<p class="tf-preis"><b>{s["grund"]}</b><span>€ je Monat<br>für den Betrieb</span></p>'
+        + (f'<p class="tf-preis"><b>{int(s["grund"]):,}</b>'.replace(",", ".")
+           + f'<span>{chr(8364)} je Monat<br>für den Betrieb</span></p>'
+           if s["grund"] is not None else "")
+        + (f'<p class="tf-hinweis"><strong>{kz}</strong></p>' if kz else "")
+        + f'<p class="tf-umfang">{mehrzahl(s["planer_inkl"], "Planer-Zugang", "Planer-Zugänge")}'
+        f', {mehrzahl(s["standorte_inkl"], "Standort", "Standorte")}'
+        + (f', bis {int(s["max_ma"])} aktive MA' if s.get("max_ma") is not None else "")
+        + (f' (Wachstumsschutz bis {int(s["wachstumsschutz_max"])} MA)' if s.get("wachstumsschutz_max") is not None else "")
+        + (f' · {int(s["bl_inkl"])} BL frei' if s.get("bl_inkl") else "")
+        + (f' · {s["pakete_frei"]} Inkl.-Pakete' if s.get("pakete_frei") else "")
+        + '</p>'
         f'<p class="tf-claim">{s["claim"]}</p>'
-        f'<p class="tf-grenze">{mehrzahl(s["planer_inkl"], "Planer-Zugang", "Planer-Zugänge")}'
-        f' · {mehrzahl(s["standorte_inkl"], "Standort", "Standorte")} beliebiger Größe</p>'
         f'<ul class="tick">{"".join(f"<li>{x}</li>" for x in s["leistungen"])}</ul>'
-        f'<a class="btn {"btn-voll-akzent" if s["id"] == "pro" else ""} btn-voll" '
-        f'href="kontakt.html#demo">30 Tage testen</a></div>'
+        f'<a class="btn {"btn-primary" if s["id"] == "pro" else ""} btn-voll" '
+        f'href="kontakt.html?anliegen=angebot#demo">Angebot anfragen</a></div>'
         for s in STUFEN)
-    return f'<div class="tarif-tafel">{sp}</div>'
+    unten = '<p class="klein tf-fuss">Alle Beträge je Monat und Betrieb, zuzüglich Umsatzsteuer. Standortübergreifende Planung ab Basis.</p>'
+    return f'<div class="tarif-tafel">{sp}</div>{unten}'
 
-seiten["preise.html"] = dict(
-    title="Preise — CENTRIC",
-    desc="Bezahlt wird, wer plant: Basis 89 €, Business 159 €, Enterprise 279 € je Monat "
-         "für den Betrieb. Beschäftigte, Sub-Planer und Betriebsrat kosten nichts. "
-         "Branchenpakete sind in Vorbereitung und noch nicht buchbar.",
-    body=f"""
-{sect(kopfzeile("Preise", "Bezahlt wird, wer plant.",
-                "Wer geplant wird, kostet nichts — Beschäftigte, Sub-Planer und Betriebsrat "
-                "sind in jeder Stufe unbegrenzt und kostenfrei. Den Preis bestimmen zwei "
-                "Organisationsentscheidungen: wie viele Personen zentral mitplanen, und wie "
-                "viele eigenständige Standorte der Betrieb führt. Alle Preise zuzüglich "
-                "Umsatzsteuer.", tag="h1"), "sect-titel")}
 
-{sect(tarif_tafel() +
-      '<p class="klein mitte">Innerhalb des Kontingents kostet ein Standort nichts, '
-      'unabhängig von seiner Größe. Wer an einem Ort wächst, zahlt dafür nie mehr — '
-      'erst ein <em>weiterer</em>, eigenständiger Standort macht einen Unterschied.</p>')}
+def individual_band():
+    if not INDIVIDUAL or INDIVIDUAL_AB is None:
+        return ""
+    kz = kennzeichnung(TARIFE)
+    return (
+        f'<div class="individual-band"><div><h2>CENTRIC {INDIVIDUAL["name"]}</h2>'
+        f'<p class="lead">ab {euro_de(INDIVIDUAL_AB)} netto/Monat · Preis auf Anfrage</p>'
+        f'<p>Ab {int(KONTAKT_AB_MITARBEITER)} aktiven Mitarbeitenden oder bei besonderen vertraglichen Anforderungen. '
+        f'Konditionen werden im Einzelangebot vereinbart.{f" ({kz})" if kz else ""}</p></div>'
+        f'<a class="btn btn-primary" href="kontakt.html?anliegen=angebot#demo">Individuelles Angebot anfragen</a></div>'
+    )
 
-{sect(f'''{kopfzeile("Rechner", "Was kostet CENTRIC für Ihren Betrieb?",
-      "Dieselbe Rechnung wie in der Anwendung: Grundgebühr der Stufe, Pauschale je "
-      "Planer-Zugang über dem Kontingent, Zuschlag je Standort über dem Kontingent, "
-      "Branchenpakete sind in Vorbereitung und noch nicht Teil der Rechnung.")}
+
+def intelligence_abschnitt():
+    liste = INTEL_BLOCK.get("liste", [])
+    if not liste:
+        return ""
+    kz = kennzeichnung(INTEL_BLOCK)
+    karten = "".join(
+        f'<article class="karte"><h3>{t["name"]}</h3>'
+        + (f'<p class="klein">{t["kurz"]}</p>' if t.get("kurz") else "")
+        + f'<p class="tf-preis klein-preis"><b>{"ab " if t.get("abPreis") else ""}{euro_de(t["preis"])}</b>'
+        f' <span>netto/Monat</span></p>'
+        + (f'<p class="klein">{int(t["einheiten"]):,} KI-Einheiten/Monat</p>'.replace(",", ".")
+           if zahl(t.get("einheiten")) is not None else '<p class="klein">Individuelles Kontingent auf Anfrage</p>')
+        + (f'<p class="klein">{kz}</p>' if kz else "")
+        + '</article>'
+        for t in liste if isinstance(t, dict) and zahl(t.get("preis")) is not None
+    )
+    nb_liste = NACHBUCH_BLOCK.get("liste", [])
+    nb_html = ""
+    if nb_liste:
+        nb_zeilen = "".join(
+            f'<tr><td>{int(n["einheiten"]):,} Einheiten</td><td><strong>{euro_de(n["preis"])} netto</strong></td></tr>'.replace(",", ".")
+            for n in nb_liste if isinstance(n, dict) and zahl(n.get("einheiten")) is not None and zahl(n.get("preis")) is not None
+        )
+        nb_html = (
+            '<div class="tabelle-w" tabindex="0" role="region" aria-label="KI-Nachbuchungen">'
+            '<table class="tab"><thead><tr><th>Freiwillige Nachbuchung</th><th>Einmalpreis</th></tr></thead>'
+            f'<tbody>{nb_zeilen}</tbody></table></div>'
+        )
+    warn = "/".join(f"{int(w)} %" for w in INTEL_WARN) if INTEL_WARN else "75/90/100 %"
+    return sect(
+        kopfzeile("Intelligence", "Freiwillige KI-Erweiterungen — ohne KI-Nutzerlizenz",
+                  f"Frei kombinierbar mit jedem Tarif. Warnung bei {warn} Verbrauch, keine automatische Nachbuchung, "
+                  "keine Blockade der regulären Dienstplanung. Regelbasierte Prüfungen bleiben ohne Intelligence nutzbar.")
+        + f'<div class="intel-grid">{karten}</div>{nb_html}'
+        + hinweis_satz(INTEL_BLOCK, NACHBUCH_BLOCK, vorne="Stand der Intelligence-Beträge:"),
+        "", "intelligence")
+
+
+def rechner_abschnitt():
+    """Statisches Rechner-Formular (§ 30) — centgenaue Parität zu preisRechnen("2026-12-21")."""
+    if not RECHNER_AN:
+        return sect(kopfzeile("Rechner", "Ihr Preis für Ihren Betrieb",
+                              "Den Preisrechner zeigen wir, sobald alle Preise der Quelle vorliegen. "
+                              + hinweis(RECHNER_BLOCK)) +
+                    '<p><a class="btn btn-primary" href="kontakt.html?anliegen=angebot#demo">Angebot anfragen</a></p>',
+                    "sect-hell", "rechner")
+    return sect(f'''{kopfzeile("Rechner", "Was kostet CENTRIC für Ihren Betrieb?",
+      "Dieselbe Rechnung wie in der Anwendung: kundenweite Zählung aktiver Mitarbeitender, "
+      "flache Zusatzpreise für Standorte, Planer und Betriebsleiter. " + paket_rechner_satz())}
 <div class="rechner">
   <form class="rechner-ein" id="preisrechner">
+    <noscript><p class="klein">Der Preisrechner braucht JavaScript. Die Beträge stehen auf dieser Seite auch ohne ihn.</p></noscript>
     {ring_felder()}
+    <div class="feld">
+      <label for="rechner-ma-zahl">Aktive Mitarbeitende (exakte Eingabe)</label>
+      <input type="number" id="rechner-ma-zahl" min="1" max="1000" step="1" value="20">
+    </div>
+    <div class="feld">
+      <label for="rechner-betriebsleiter">Aktive Betriebsleiter (1. inklusive)</label>
+      <input type="number" id="rechner-betriebsleiter" min="0" max="20" step="1" value="1" aria-describedby="rechner-bl-hinweis">
+      <span id="rechner-bl-hinweis" class="klein">1. Betriebsleiter frei; jeder weitere {euro_de(ZUSATZ_BL) if ZUSATZ_BL is not None else ""} netto/Monat.</span>
+    </div>
+    <div class="feld">
+      <label for="rechner-zahlweise">Zahlweise</label>
+      <select id="rechner-zahlweise"><option value="monat">Monatlich</option><option value="jahr">Jährlich ({zahl(block("rabatte").get("jahresvorauszahlungProzent")):g} % Nachlass auf rabattfähige Posten)</option></select>
+    </div>
+    <div class="feld">
+      <label for="rechner-intel">Intelligence (freiwillig)</label>
+      <select id="rechner-intel">{intelligence_optionen()}</select>
+    </div>
+    <div class="feld">
+      <label for="rechner-support">Support</label>
+      <select id="rechner-support">{support_optionen()}</select>
+    </div>
+    <div class="feld">
+      <label for="rechner-einrichtung">Einrichtung (einmalig)</label>
+      <select id="rechner-einrichtung">{einrichtung_optionen()}</select>
+      {kennz_html(block("einrichtung"))}
+    </div>
     <fieldset class="feld feld-voll">
       <legend>Branchenpakete</legend>
       {paket_schalter()}
     </fieldset>
+    <fieldset class="feld feld-voll" id="rechner-inklusiv" hidden>
+      <legend>Inklusivpakete (nach Wahl)</legend>
+      <div class="checks"></div>
+    </fieldset>
+    {f'<fieldset class="feld feld-voll"><legend>Add-ons</legend>{ad}</fieldset>' if (ad := addon_schalter()) else ""}
   </form>
-  <aside class="rechner-aus dunkel" aria-live="polite">
-    <p class="ra-lab">Stufe <span id="stufe">Basis</span> · monatlich, zuzüglich Umsatzsteuer</p>
-    <p class="ra-summe"><span id="summe">—</span> <em>€</em></p>
+  <aside class="rechner-aus dunkel" aria-live="polite"><div class="ra-innen">
+    <p class="ra-lab">{"Monatsbetrag" if RECHNER_BUCHBAR else "Geplantes Angebot (Monatsnetto)"}</p>
+    <p class="ra-stufe"><span id="stufe-praefix">Stufe </span><span id="stufe">Basis</span>, zuzüglich Umsatzsteuer</p>
+    <p class="ra-summe"><span id="summe">—</span> <em>{chr(8364)}</em></p>
     <dl class="ra-zeilen" id="zeilen"></dl>
     <p class="ra-kopf" id="jekopf"></p>
-    <a class="btn btn-primary btn-voll" href="kontakt.html#demo">Unverbindlich testen</a>
-  </aside>
+    {kennz_html(RECHNER_BLOCK, "ra-kennz")}
+    <a class="btn btn-primary btn-voll" href="kontakt.html?anliegen=angebot#demo">Angebot anfragen</a>
+  </div></aside>
 </div>
-<p class="klein">Vorgeschlagen wird die kleinste Stufe, die Ihre Planer-Zugänge ohne
-Aufpreis trägt — die Stufen unterscheiden sich aber auch im Funktionsumfang, nicht nur
-im Kontingent. Der Rechner nimmt alle Standorte gleich groß an; in der Anwendung wird
-jeder einzeln erfasst und zuschlagspflichtige Standorte werden nach ihrer eigenen Größe
-eingestuft. Wenn für Ihren Betrieb eine andere Stufe günstiger ist, sagen wir Ihnen
-das — auch wenn es die kleinere ist.</p>''', "sect-hell", "rechner")}
+<p class="klein">Keine personenbezogenen Eingaben erforderlich. Ab {int(KONTAKT_AB_MITARBEITER)} aktiven Mitarbeitenden
+gilt CENTRIC Individual (ab {euro_de(INDIVIDUAL_AB) if INDIVIDUAL_AB is not None else ""}, Preis auf Anfrage).
+Kostenpflichtige Online-Buchung ist deaktiviert.</p>''', "sect-hell", "rechner")
 
-{sect(f'''{kopfzeile("Standortzuschlag", "Nur was über dem Kontingent liegt — und nur nach eigener Größe",
-      "Die größten Standorte zählen automatisch ins Kontingent; ausgewählt werden muss "
-      "nichts. Was darüber hinausgeht, wird nach der Personenzahl dieses einen Standorts "
-      "eingestuft, nicht nach der des ganzen Betriebs.")}
-<div class="tabelle-w"><table class="tab">
-<thead><tr><th>Größe des zusätzlichen Standorts</th><th>Zuschlag je Monat</th></tr></thead>
-<tbody>{"".join(
-    f"<tr><td>{lab}</td><td><strong>"
-    + (f"+ {zu} €" if zu else "kostenlos") + "</strong></td></tr>"
-    for _, zu, lab in STANDORT_BAENDER)}</tbody>
+
+def tarif_vorschau_abschnitt():
+    """Geplantes Angebot zum Kundenstart aus tarife-vorschau.json (CENTRIC_TARIFVORSCHAU=1 oder --tarifvorschau)."""
+    if os.environ.get("CENTRIC_TARIFVORSCHAU") != "1" and "--tarifvorschau" not in sys.argv:
+        return ""
+    pfad = os.path.join(QUELLE, "tarife-vorschau.json")
+    if not os.path.exists(pfad):
+        return ""
+    with open(pfad, encoding="utf-8") as _tv:
+        daten = json.load(_tv)
+    if not BUCHUNG_FREIGABE and (daten.get("buchungAktiv") is not False or ("buchung_aktiv" in daten and daten["buchung_aktiv"] is not False)):
+        raise SystemExit("tarife-vorschau.json: buchungAktiv muss false sein (kostenpflichtige Online-Buchung ist deaktiviert)")
+    esc = lambda t: str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+    karten_html = []
+    for t in daten.get("tarife", []):
+        preis = zahl(t.get("grund"))
+        preis_zeile = (f'<p class="vorschau-preis">{euro_de(preis)} <span>netto je Monat (bestätigt)</span></p>'
+                       if t.get("preisStatus") == "bestaetigt" and preis is not None
+                       else '<p class="vorschau-preis">offen <span>noch nicht festgelegt</span></p>')
+        punkte = []
+        if zahl(t.get("standorte")) is not None:
+            punkte.append(mehrzahl(int(t["standorte"]), "Standort", "Standorte"))
+        if zahl(t.get("aktiveMaMax")) is not None:
+            punkte.append(f'bis {int(t["aktiveMaMax"])} aktive Mitarbeitende')
+        if zahl(t.get("planerInklusive")) is not None:
+            punkte.append(f'{int(t["planerInklusive"])} Planer inklusive')
+        if zahl(t.get("betriebsleiterInklusive")) is not None and int(t["betriebsleiterInklusive"]) > 0:
+            n_bl = int(t["betriebsleiterInklusive"])
+            punkte.append("1. Betriebsleiter inklusive" if n_bl == 1 else f"erste {n_bl} Betriebsleiter inklusive")
+        if zahl(t.get("paketeInklusive")) is not None and int(t["paketeInklusive"]) > 0:
+            punkte.append(f'{int(t["paketeInklusive"])} frei wählbare Inklusivpakete')
+        if t.get("hinweis"):
+            punkte.append(t["hinweis"])
+        li = "".join(f"<li>{esc(p)}</li>" for p in punkte)
+        karten_html.append(f'<article class="vorschau-karte"><h3>{esc(t["name"])}</h3>{preis_zeile}<ul class="vorschau-liste">{li}</ul></article>')
+    ind = daten.get("individual")
+    if isinstance(ind, dict) and zahl(ind.get("abPreis")) is not None:
+        karten_html.append(
+            f'<article class="vorschau-karte"><h3>{esc(ind.get("name", "Individual"))}</h3>'
+            f'<p class="vorschau-preis">ab {euro_de(ind["abPreis"])} <span>Preis auf Anfrage</span></p>'
+            f'<ul class="vorschau-liste"><li>{esc(ind.get("hinweis", ""))}</li></ul></article>'
+        )
+    buchung_text = esc(daten.get("buchungHinweis", "Kostenpflichtige Online-Buchung ist deaktiviert."))
+    staffel = daten.get("standortStaffel")
+    staffel_text = ", ".join(
+        f'{s["label"]}: {euro_de(s["zuschlag"])}'
+        for s in (staffel if isinstance(staffel, list) else [])
+        if isinstance(s, dict) and zahl(s.get("zuschlag")) is not None and s.get("label")
+    )
+    meta_eintraege = (
+        ("Zusatz-Standort", f"{euro_de(daten['zusatzStandortNetto'])} netto/Monat" if zahl(daten.get("zusatzStandortNetto")) is not None else ""),
+        ("Zusatz-Planer", f"{euro_de(daten['zusatzPlanerNetto'])} netto je zusätzlichem Planer und Monat" if zahl(daten.get("zusatzPlanerNetto")) is not None else ""),
+        ("Standortzuschläge", staffel_text),
+        ("Zusatz-Betriebsleiter", f"{euro_de(daten['zusatzBetriebsleiterNetto'])} netto/Monat" if zahl(daten.get("zusatzBetriebsleiterNetto")) is not None else ""),
+        ("Wachstumsschutz", f"{int(daten['wachstumsschutzTage'])} Tage" if zahl(daten.get("wachstumsschutzTage")) is not None else ""),
+        ("Jahresvorauszahlung", daten.get("jahresvorauszahlungHinweis", "")),
+        ("Großkunden", daten.get("grosskundenHinweis", "")),
+    )
+    meta = "".join(
+        f"<p><strong>{lab}:</strong> {esc(txt)}</p>"
+        for lab, txt in meta_eintraege if txt
+    )
+    return (
+        '<section class="sect" id="tarifstruktur-vorschau" aria-labelledby="tv-titel">'
+        '<div class="wrap"><div class="vorschau-band">'
+        '<h2 id="tv-titel">Vorbereitete Tarifstruktur 2027 (Vorschau)</h2>'
+        f'<p class="vorschau-hinweis" role="note">{buchung_text}</p>'
+        f'<div class="vorschau-grid">{"".join(karten_html)}</div>'
+        f'<div class="vorschau-meta">{meta}</div>'
+        '</div></div></section>'
+    )
+
+
+def tarif_faq_satz():
+    kz = f" · {TARIF_KENNZ}" if TARIF_KENNZ else ""
+    def _t(st):
+        zusatz = []
+        if st.get("standorte_inkl"):
+            zusatz.append(f'bis {st["standorte_inkl"]} {"Standort" if st["standorte_inkl"] == 1 else "Standorte"}')
+        if st.get("max_ma") is not None:
+            zusatz.append(f'bis {int(st["max_ma"])} aktive MA')
+        zusatz.append(f'{st["planer_inkl"]} Planer')
+        if st.get("pakete_frei"):
+            zusatz.append(f'{st["pakete_frei"]} Inklusivpakete')
+        return f'{st["name"]} ({euro_de(st["grund"])} netto/Monat{kz}, {", ".join(zusatz)})'
+    teile = [_t(st) for st in STUFEN if st.get("grund") is not None]
+    satz = (", ".join(teile[:-1]) + " und " + teile[-1]) if len(teile) > 1 else (teile[0] if teile else "")
+    ind_t = f" Individual ab {euro_de(INDIVIDUAL_AB)} netto/Monat auf Anfrage." if INDIVIDUAL_AB is not None else ""
+    return satz + "." + ind_t
+
+
+def preis_faq_liste():
+    """Die 13 kanonischen FAQs (§ 29) — gemeinsam für preise.html und faq.html."""
+    wt = int(WACHSTUM_TAGE) if WACHSTUM_TAGE is not None else 69
+    wt_tol = int(WACHSTUM_TOL) if WACHSTUM_TOL is not None else 10
+    wt_mon = int(WACHSTUM_MON) if WACHSTUM_MON is not None else 12
+    ht = "/".join(str(x) for x in WACHSTUM_HINWEIS_TAGE) if WACHSTUM_HINWEIS_TAGE else "1/30/55/62/68/69/70"
+    tol_liste = "/".join(str(int(s["wachstumsschutz_max"])) for s in STUFEN if s.get("wachstumsschutz_max") is not None)
+    b_preis = STUFEN[0]["grund"] if STUFEN else 0
+    z_st = ZUSATZ_STANDORT if ZUSATZ_STANDORT is not None else 0
+    z_pl = ZUSATZ_PLANER if ZUSATZ_PLANER is not None else 0
+    z_bl = ZUSATZ_BL if ZUSATZ_BL is not None else 0
+    rab_faq = rabatte_faq_satz()
+    i_liste = INTEL_BLOCK.get("liste", [])
+    i_min = euro_de(i_liste[0]["preis"]) if i_liste else ""
+    i_max = euro_de(i_liste[-1]["preis"]) if len(i_liste) > 1 else ""
+    i_ent = euro_de(i_liste[4]["preis"]) if len(i_liste) > 4 else ""
+    warn = "/".join(f"{int(w)} %" for w in INTEL_WARN) if INTEL_WARN else "75/90/100 %"
+    anr = euro_de(INKL_ANRECHNUNG) if INKL_ANRECHNUNG is not None else ""
+    ver = PREISQUELLE.get("version", "2026-12-24")
+    std_p = next((zahl(x.get("preis")) for x in _PAKETE["liste"] if x.get("kategorie") == "standard" and zahl(x.get("preis")) is not None), None)
+    pro_p = next((zahl(x.get("preis")) for x in _PAKETE["liste"] if x.get("kategorie") == "professional" and zahl(x.get("preis")) is not None), None)
+    spec_ps = [zahl(x.get("preis")) for x in _PAKETE["liste"] if x.get("kategorie") == "specialized" and zahl(x.get("preis")) is not None]
+    spec_txt = f"{euro_de(min(spec_ps))} bis {euro_de(max(spec_ps))}" if spec_ps else ""
+    spec_kz = next((kennzeichnung(paket_info(p["id"])) for p in PAKETE if p["id"] in ("klinik", "sicherheit", "pflege", "industrie") and not paket_buchbar(p)), "")
+    if not spec_kz:
+        spec_kz = next((kennzeichnung(paket_info(p["id"])) for p in PAKETE if not paket_buchbar(p)), "")
+    return [
+        ("Was passiert, wenn ich Mitarbeiter einstelle?",
+         f"Innerhalb Ihrer Tarifgrenze fällt kein Aufpreis an. Beispiel Basis: {tarif_faq_satz()} "
+         "Bei zwanzig statt fünfunddreißig aktiven Mitarbeitenden bleibt der Basis-Preis unverändert."),
+        ("Was passiert bei Überschreitung der Tarifgrenze?",
+         f"Bis {wt_tol} % über der Tarifgrenze greift der Wachstumsschutz ({wt} Tage). "
+         "Darüber hinaus ist eine Tarifklärung vorgesehen — es erfolgt keine automatische Umstellung und keine Sperrung."),
+        ("Wie funktioniert der Wachstumsschutz?",
+         f"Es gelten {wt} Überschreitungstage rollierend über {wt_mon} Monate je Tarif mit Hinweisen an Tag {ht}. "
+         f"Toleranzgrenzen: {tol_liste} aktive Mitarbeitende."),
+        ("Was zählt als aktiver Mitarbeiter?",
+         "Vollzeit, Teilzeit, Minijob, aktive Aushilfe, Auszubildende sowie Beschäftigte in Urlaub oder Krankheit. "
+         "Nicht gezählt werden ausgeschiedene, archivierte, ruhende Personen, Bewerber und verifizierte Testzugänge; "
+         "Mehrfachzuordnungen zählen nur einmal."),
+        ("Was passiert bei Personalwechsel?",
+         f"Für gewöhnlichen Ersatz innerhalb der Tarifgrenze fällt {euro_de(0)} Gebühr an."),
+        ("Kann ich mehrere Standorte mit Basis verwalten?",
+         f"Ja, standortübergreifende Planung gilt ab Basis. Ein Standort ist inklusive, jeder weitere kostet "
+         f"{euro_de(z_st)} netto/Monat (Zusatz-Planer {euro_de(z_pl)}, Zusatz-Betriebsleiter ab 2. {euro_de(z_bl)}; "
+         f"Beispiel: {euro_de(b_preis)} + {euro_de(z_st)} = {euro_de(b_preis + z_st)}"
+         + (f" · {TARIF_KENNZ}" if TARIF_KENNZ else "") + ")."),
+        ("Sind Branchenpakete separat buchbar?",
+         f"Standard-Pakete (u. a. Pflege/Pflegeeinrichtungen und Ambulante Pflege) kosten {euro_de(std_p) if std_p is not None else ''}, "
+         f"Professional {euro_de(pro_p) if pro_p is not None else ''}, Specialized {spec_txt} netto/Monat"
+         + (f" ({spec_kz})" if spec_kz else "")
+         + f"; bei Enterprise ({_N_INKL} inkl.) und Corporate ({_N_INKL_CORP} inkl.) Anrechnung bis {anr} je Inklusivplatz. "
+         + paket_status_kurz()),
+        ("Muss ich Intelligence verwenden?",
+         f"Nein, Intelligence ist freiwillig ({i_min} bis {i_max}"
+         + (f", Enterprise ab {i_ent}" if i_ent else "")
+         + f" netto/Monat, {euro_de(0)} KI-Nutzerlizenz). "
+         "Regelbasierte Prüfungen funktionieren ohne Intelligence."),
+        ("Was passiert bei verbrauchten KI-Einheiten?",
+         f"Sie erhalten Hinweise bei {warn}. Es gibt keine automatische Nachbuchung und keine Blockade der regulären Dienstplanung."),
+        ("Kann ich meinen Tarif wechseln?",
+         "Ein Tarifwechsel greift zum Ersten des Folgemonats nach Stichtagsprüfung. "
+         "Es erfolgt keine stille automatische Hoch- oder Rückstufung."),
+        ("Wie funktionieren individuelle Verträge?",
+         f"Ab {int(KONTAKT_AB_MITARBEITER)} aktiven Mitarbeitenden oder bei Sonderanforderungen gilt CENTRIC Individual "
+         f"(ab {euro_de(INDIVIDUAL_AB) if INDIVIDUAL_AB is not None else ''} netto/Monat, Preis auf Anfrage). Konditionen nach Einzelangebot."),
+        ("Welche Einrichtungskosten entstehen?",
+         einrichtung_satz() + " Der Umfang der Schulung wird individuell vereinbart."),
+        ("Was geschieht nach dem Testzeitraum?",
+         testbetrieb_satz() + (f" {rab_faq}" if rab_faq else "") + f" Preisübersicht Stand {ver} — kostenpflichtige Online-Buchung ist derzeit deaktiviert."),
+    ]
+
+
+def rabatte_faq_satz():
+    r = block("rabatte")
+    jv = zahl(r.get("jahresvorauszahlungProzent"))
+    pi = r.get("pilot") if isinstance(r.get("pilot"), dict) else {}
+    pp = zahl(pi.get("prozent"))
+    teile = []
+    if jv is not None:
+        teile.append(f"Bei Jahresvorauszahlung gelten {jv:g} % Nachlass")
+    if pp is not None:
+        teile.append(f"Pilotkunden 60 Tage frei (Grundtarif, Pakete, Intelligence), danach {pp:g} %")
+    return (", ".join(teile) + " — Rabatte werden nicht automatisch kombiniert.") if teile else ""
+
+
+seiten["preise.html"] = dict(
+    title="Preise — CENTRIC",
+    desc=("Mehr Mitarbeiter. Gleicher Preis. "
+          + " · ".join(f'{x["name"]} {euro_de(x["grund"])}' for x in STUFEN if x["grund"] is not None)
+          + (f", Individual ab {euro_de(INDIVIDUAL_AB)}" if INDIVIDUAL_AB is not None else "")
+          + ". Online-Buchung deaktiviert."),
+    body=f"""
+{sect(kopfzeile("Preise", "Mehr Mitarbeiter. Gleicher Preis.",
+                "CENTRIC wächst mit Ihrem Unternehmen (Preisversion " + PREISQUELLE.get("version", "2026-12-24") + "): "
+                "Innerhalb Ihres Tarifs zahlen Sie einen festen Preis — unabhängig davon, wie viele Ihrer "
+                "verfügbaren Mitarbeiterplätze Sie nutzen. Alle Beträge zuzüglich Umsatzsteuer.", tag="h1")
+      + hinweis_satz(TARIFE, STAFFEL, PLANER_BLOCK, ZUSATZ_STANDORT_BLOCK, ZUSATZ_BL_BLOCK, RECHNER_BLOCK,
+                     *[b for b, _w, _x in konditionen_zeilen()], *[paket_info(p["id"]) for p in PAKETE]),
+      "sect-titel")}
+
+{sect(tarif_tafel() + individual_band() +
+      ('<p class="klein mitte"><strong>Geplantes Angebot zum Kundenstart.</strong> Kostenpflichtige '
+       'Online-Buchung ist derzeit deaktiviert; abgerechnet wird erst nach Vertragsschluss.</p>')
+      + '<p class="klein mitte">Zusatz-Standort '
+      + (f'{euro_de(ZUSATZ_STANDORT)}' if ZUSATZ_STANDORT is not None else "nach Preisliste")
+      + ', Zusatz-Planer '
+      + (f'{euro_de(ZUSATZ_PLANER)}' if ZUSATZ_PLANER is not None else "nach Preisliste")
+      + ', Zusatz-Betriebsleiter (ab 2.) '
+      + (f'{euro_de(ZUSATZ_BL)}' if ZUSATZ_BL is not None else "nach Preisliste")
+      + ' netto/Monat'
+      + (f' ({kennzeichnung(PLANER_BLOCK) or TARIF_KENNZ})' if (kennzeichnung(PLANER_BLOCK) or TARIF_KENNZ) else '')
+      + '. Erster Betriebsleiter inklusive.</p>')}
+
+{tarif_vorschau_abschnitt()}
+
+{rechner_abschnitt()}
+
+{intelligence_abschnitt()}
+
+{sect(f'''{kopfzeile("Tarifgrenzen & Wachstumsschutz",
+      "Kundenweite Mitarbeiterzählung mit 69 Tagen Wachstumsschutz",
+      "Feste Tarifklassen über alle Standorte — ohne versteckte Aufpreise innerhalb Ihrer Tarifgrenze.")}
+<div class="tabelle-w" tabindex="0" role="region" aria-label="Tarifgrenzen, seitlich verschiebbar"><table class="tab">
+<thead><tr><th>Tarif</th><th>Aktive MA</th><th>Toleranz ({int(WACHSTUM_TOL) if WACHSTUM_TOL is not None else 10} %)</th><th>Standorte inkl.</th><th>Planer inkl.</th><th>Inkl.-Pakete</th></tr></thead>
+<tbody>
+{"".join(
+    f'<tr><td><strong>{s["name"]}</strong></td>'
+    f'<td>bis {int(s["max_ma"]) if s.get("max_ma") is not None else "—"}</td>'
+    f'<td>bis {int(s["wachstumsschutz_max"]) if s.get("wachstumsschutz_max") is not None else "—"}</td>'
+    f'<td>{s["standorte_inkl"]}</td>'
+    f'<td>{s["planer_inkl"]} (+{int(s["bl_inkl"])} BL)</td>'
+    f'<td>{s["pakete_frei"]}</td></tr>'
+    for s in STUFEN
+)}
+<tr><td><strong>Individual</strong></td><td>ab {int(KONTAKT_AB_MITARBEITER)}</td><td>nach Vereinbarung</td><td>nach Vereinbarung</td><td>nach Vereinbarung</td><td>nach Vereinbarung</td></tr>
+</tbody></table></div>
+<p class="klein">{rabatte_faq_satz()}</p>
+{kennz_html(PLANER_BLOCK)}''')}
+
+{sect(f'''{kopfzeile("Konditionen", "Rabatte, Add-ons, Support, Einrichtung und Services")}
+<div class="tabelle-w" tabindex="0" role="region" aria-label="Konditionen, seitlich verschiebbar"><table class="tab tab-werte">
+<thead><tr><th>Posten</th><th>Kondition</th><th>Stufe</th></tr></thead>
+<tbody>{"".join(f"<tr><td>{was}</td><td><strong>{wert}</strong></td><td>{kennzeichnung(b) or 'buchbar'}</td></tr>"
+               for b, was, wert in konditionen_zeilen())}</tbody>
 </table></div>
-<p class="klein">Unter fünfzehn Personen ist ein Ort eine Postanschrift und keine
-Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquartier.
-Solche Orte kosten nichts, auch außerhalb des Kontingents. Ein zusätzlicher
-Planer-Zugang kostet {ZUSATZ_PLANER} € im Monat, unabhängig von der Betriebsgröße.</p>''')}
+<p class="klein">Was im Einzelfall gilt, steht im Vertrag.</p>''')}
 
-{sect(f'''{kopfzeile("Pakete", "Branchenpakete: in Vorbereitung")}
+{sect(f'''{kopfzeile("Pakete", "Branchenpakete nach Kategorie",
+      f"Stand der Pakete: {paket_stand_satz()}.")}
 <div class="grid-4">{"".join(
-    f'<article class="karte"><h3>{p["name"]}</h3>'
-    + (f'<p class="tarif-preis klein-preis"><strong>+ {paket_preis(p)} €</strong>'
-       f'<span>je Monat und Betrieb</span></p>' if paket_buchbar(p)
+    f'<article class="karte"><h3>{p["name"]}</h3><p class="klein">{KAT_NAMEN[paket_kat(p)]}</p>'
+    + (f'<p class="tarif-preis klein-preis"><strong>+ {euro_de(paket_preis(p))}</strong>'
+       f' <span>je Monat und Betrieb</span></p>' if paket_preis(p) is not None
        else f'<p class="preis-mini">{PAKET_VORB}</p>')
+    + (kennz_html(paket_info(p["id"])) if not paket_buchbar(p) else "")
     + f'<p>{p["kurz"]}</p>'
-    f'<a href="branchen.html#{p["id"]}">Zum Paket</a></article>' for p in PAKETE)}</div>
-<p class="klein">{PAKET_HINWEIS_ENTERPRISE}</p>''', "sect-hell")}
+    f'<a class="paket-verweis" href="branchen.html#{p["id"]}" aria-label="Zum Paket {p["name"]}">Zum Paket</a></article>' for p in _BUCHBARE_PAKETE)}</div>
+<p class="klein">{paket_hinweis_enterprise()} <a href="branchen.html#weitere-branchen">{len(_GEPLANTE_PAKETE)} weitere geplante Branchenpakete (in Vorbereitung)</a>.</p>''', "sect-hell")}
 
-{sect(kopfzeile("Enthalten", "In jedem Tarif, ohne Aufpreis") +
+{sect(kopfzeile("Leistungsumfang", "Was die Anwendung mitbringt") +
       '''<div class="grid-3">
-      <div class="karte"><h3>Zugänge für den Betriebsrat</h3><p>Rein lesender Prüfzugang auf
-        Pläne und Protokoll. Kostenfrei, in jedem Tarif, ohne Begrenzung der Zahl.</p></div>
-      <div class="karte"><h3>Datenmitnahme</h3><p>Vollständiger Export in offenen Formaten,
-        jederzeit und ohne Zusatzkosten. Auch bei Kündigung.</p></div>
-      <div class="karte"><h3>Einrichtung und Schulung</h3><p>Ersteinrichtung, Einlesen der
-        Personalliste und eine Planerschulung sind Teil des Einstiegs.</p></div>
-      </div>''')}
+      <div class="karte"><h3>Zugang für den Betriebsrat</h3><p>Rein lesender Prüfzugang auf
+        Pläne und Modulprotokoll.</p></div>
+      <div class="karte"><h3>Datenmitnahme</h3><p>Export in offenen Formaten aus der
+        Anwendung.</p></div>
+      <div class="karte"><h3>Einrichtung und Schulung</h3><p>Einrichtung und Datenübernahme
+        nach der Konditionentabelle; Umfang der Schulung nach individueller
+        Vereinbarung.</p></div>
+      </div>
+      <p class="klein">Konditionen, Supportzeiten und Leistungsumfang werden individuell vereinbart; für die Vorveröffentlichung gelten keine Zusagen.</p>''')}
 
 {sect(kopfzeile("Fragen", "Was Betriebe zum Preis fragen") +
-      faq_liste([
-          ("Warum zahlt nur, wer plant?",
-           "Weil Kopfpauschalen genau die Betriebe bestrafen, die viele Menschen "
-           "beschäftigen — und das sind in der Schichtarbeit alle. Ein Pflegedienst mit "
-           "fünf Touren oder ein Wachdienst mit acht Objekten zahlt bei Kopfpreisen "
-           "schnell das Drei- bis Vierfache. Bei uns kostet Einstellen nichts, und zwar "
-           "gar nichts: Beschäftigte, Sub-Planer und Betriebsrat sind in jeder Stufe "
-           "unbegrenzt."),
-          ("Was passiert, wenn ein Standort wächst?",
-           "Nichts. Ein Standort im Kontingent kostet nichts, unabhängig von seiner "
-           "Größe — vier Personen wie vierhundert. Der Preis ändert sich erst, wenn ein "
-           "weiterer, eigenständiger Standort dazukommt und das Kontingent der Stufe "
-           "voll ist."),
-          ("Was kostet ein zusätzlicher Standort?",
-           "Das hängt an seiner eigenen Größe, nicht an der des Betriebs: bis vierzehn "
-           "Personen nichts, darüber gestaffelt von 29 € bis 119 € im Monat. Die "
-           "größten Standorte zählen dabei automatisch ins Kontingent — auswählen "
-           "müssen Sie nichts."),
-          ("Gibt es eine Mindestlaufzeit?",
-           "Nein. CENTRIC ist monatlich kündbar. Die Testphase läuft 30 Tage und erfordert "
-           "keine Zahlungsdaten."),
-          ("Wie wird abgerechnet?",
-           "Monatlich per Rechnung an den Betrieb, mit getrennt ausgewiesenen Posten für "
-           "Grundgebühr, zusätzliche Planer-Zugänge, Standortzuschläge und Branchenpakete (noch nicht buchbar). "
-           "Jahresrechnung ist möglich."),
-          ("Zahlen wir für Zugänge des Betriebsrats?",
-           "Nein. Der lesende Prüfzugang ist in allen Stufen kostenfrei und in der Zahl "
-           "nicht begrenzt."),
-          ("Was kostet die Einrichtung?",
-           "Nichts. Ersteinrichtung, Datenübernahme und eine Planerschulung gehören zum "
-           "Einstieg. Weitergehende Anpassungen stimmen wir vorher schriftlich ab."),
-      ]), "sect-hell")}
+      faq_liste(preis_faq_liste()), "sect-hell")}
 
 {cta("Rechnen Sie mit Ihren eigenen Zahlen",
-     "Nennen Sie uns Standorte, Personen und Branche — Sie bekommen ein verbindliches "
-     "Angebot, meist am selben Tag.")}
+     "Nennen Sie uns Mitarbeitende, Standorte und Branche — Sie bekommen ein Angebot "
+     "zu den dann geltenden Preisen.")}
 """)
 
 # ── Sicherheit ──────────────────────────────────────────────────────────────
 seiten["sicherheit.html"] = dict(
     title="Sicherheit und Datenschutz — CENTRIC",
     desc="Server in der EU, gestaffelte Zugriffstiefe, Protokoll, Auskunft nach "
-         "Artikel 15, Auftragsverarbeitung nach Artikel 28 und Datenmitnahme jederzeit.",
+         "Artikel 15, Auftragsverarbeitung nach Artikel 28 und Export in offenen Formaten.",
     body=f"""
 {sect(kopfzeile("Sicherheit und Datenschutz",
                 "Dienstpläne sind Personaldaten",
@@ -1160,65 +2269,72 @@ seiten["sicherheit.html"] = dict(
 
 {sect(karten([
     dict(icon="schloss", h="Server in der EU",
-         t="Betrieb auf einem virtuellen Server der IONOS SE in Spanien (EU); Sicherungen "
-           "liegen auf demselben Server. Übertragung ausschließlich über TLS."),
+         t="Betrieb der Anwendung und Website auf einem virtuellen Server der IONOS SE in Spanien (EU). "
+           "Übertragung ausschließlich über TLS. Eine optionale, derzeit deaktivierte Google-Ads-Erfolgsmessung "
+           "gilt nur für die Marketingwebsite nach Einwilligung."),
     dict(icon="auge", h="Gestaffelte Zugriffstiefe",
-         t="Sechs Rollen mit getrennten Rechten. Ein Sub-Planer sieht die eigene Einheit, "
-           "nicht den Betrieb. Rechte sind je Betrieb anpassbar."),
-    dict(icon="haken", h="Der Betreiber sieht keine Namen",
-         t="Die Betreibersicht enthält ausschließlich Kennzahlen — keine Namen, keine "
-           "Dienstpläne, keine Personendaten. Das ist im Rechenkern verankert, nicht "
-           "im Handbuch."),
-    dict(icon="konto", h="Vollständiges Protokoll",
-         t="Wer hat wann was geändert. Ab der Freigabe eines Monats hält CENTRIC den "
-           "damaligen Stand fest — jede spätere Änderung bleibt sichtbar."),
+         t="Sechs Rollen mit getrennten Rechten. Ein Sub-Planer ändert Einsätze nur in der "
+           "eigenen Einheit. Rechte sind je Betrieb anpassbar."),
+    dict(icon="haken", h="Betreibersicht ohne Beschäftigtennamen",
+         t="Die Betreibersicht der Anwendung zeigt keine Namen, Dienstpläne, Zeiten oder "
+           "Abwesenheiten der Beschäftigten. Sie zeigt Vertrags- und Abrechnungsangaben des "
+           "Betriebs mit Ansprechperson und geänderte Anmeldeadressen, um Kontoübernahmen zu erkennen, "
+           "je Person ohne Namen Rolle, Status sowie Ein- und Austrittsdatum für die Abrechnung und "
+           "die Liste selbst angelegter Testbetriebe. Die in der Produktion aktive Lohnfreigabe durch "
+           "einzeln benannte Personen und weitere optionale Funktionen können weitere Angaben bis zu Namen zeigen."),
+    dict(icon="konto", h="Änderungen nachvollziehen",
+         t="Planänderungen werden mit Zeitpunkt festgehalten. Ab der Freigabe eines Monats "
+           "hält CENTRIC den damaligen Stand fest — Abweichungen davon bleiben sichtbar."),
     dict(icon="brief", h="Auskunft nach Artikel 15",
-         t="Für eine einzelne Person auf Knopfdruck erzeugbar: alle zu ihr gespeicherten "
-           "Daten in lesbarer Form."),
-    dict(icon="export", h="Löschfristen automatisch",
-         t="Die Aufbewahrungsfrist nach Austritt ist einstellbar, voreingestellt sind "
-           "24 Monate. Nach Ablauf werden alte Daten anonymisiert."),
+         t="Für eine einzelne Person auf Knopfdruck als Datei: die Daten, die der Betrieb in "
+           "der Anwendung zu ihr führt."),
+    dict(icon="export", h="Aufbewahrungsfristen",
+         t="Je Betrieb einstellbar; voreingestellt sind 6 Monate für Stammdaten nach Austritt, "
+           "24 Monate für Plan- und Zeitdaten und 3 Monate für Abwesenheitsgründe. Automatische Löschung derzeit aus; "
+           "den Löschlauf löst die Leitung aus."),
 ], tag="h2"))}
 
 {sect(f'''<div class="split split-eng">
   <div>
-    <p class="eyebrow tint">Auftragsverarbeitung</p>
-    <h2>Artikel 28 — schriftlich, vor dem ersten Datensatz</h2>
+    <h2>Auftragsverarbeitung nach Artikel 28, schriftlich</h2>
     <p class="lead">CENTRIC verarbeitet Personaldaten in Ihrem Auftrag. Den Vertrag zur
-      Auftragsverarbeitung samt technischen und organisatorischen Maßnahmen bekommen Sie
-      vor der Einrichtung — nicht auf Nachfrage.</p>
+      Auftragsverarbeitung samt technischen und organisatorischen Maßnahmen schicken wir
+      Ihnen auf Anforderung. Echte Beschäftigtendaten gehören erst nach Abschluss der
+      erforderlichen Vereinbarungen in die Anwendung — das Anfordern der Entwürfe allein genügt
+      dafür nicht.</p>
     <ul class="tick gross">
-      <li>AV-Vertrag nach Artikel 28 DSGVO, unterschriftsreif</li>
-      <li>Verzeichnis der technischen und organisatorischen Maßnahmen</li>
-      <li>Liste der Unterauftragsverarbeiter mit Sitz und Zweck</li>
-      <li>Meldewege und Fristen bei Vorfällen</li>
-      <li>Löschkonzept und Nachweis der Löschung</li>
+      <li>AV-Vertrag nach Artikel 28 DSGVO (derzeit im Entwurf)</li>
+      <li>Verzeichnis der technischen und organisatorischen Maßnahmen (derzeit im Entwurf)</li>
+      <li>Unterauftragsverarbeiter: IONOS-AVV (09.12.2026, Anhang 2 V4.6; eigene AV im Entwurf)</li>
+      <li>Meldewege und Fristen bei Vorfällen (derzeit im Entwurf)</li>
+      <li>Löschkonzept (derzeit im Entwurf)</li>
     </ul>
     <a class="btn btn-primary" href="kontakt.html#av">AV-Unterlagen anfordern</a>
   </div>
   <div class="karte karte-still">
     <h3>Mitbestimmung</h3>
-    <p>Die Einführung eines Dienstplansystems ist mitbestimmungspflichtig. Wir liefern
-      dafür, was der Betriebsrat braucht:</p>
+    <p>Die Einführung eines Dienstplansystems ist mitbestimmungspflichtig. Dafür ist
+      vorgesehen:</p>
     <ul class="tick">
-      <li>Kostenfreier, rein lesender Zugang für Betriebsratsmitglieder</li>
-      <li>Einsicht in Pläne und das vollständige Protokoll</li>
-      <li>Beschreibung aller ausgewerteten Kennzahlen</li>
+      <li>Rein lesender Zugang für Betriebsratsmitglieder</li>
+      <li>Einsicht in Pläne, Personalliste und Nachweise</li>
+      <li>Je Modul Aktivierungsstand, Mitbestimmungsbestätigung und Modulprotokoll
+        (ohne Grund und Aktenzeichen)</li>
+      <li>Bestätigungen „Warnen statt sperren“ als Zählwerte, ohne Namen</li>
       <li>Keine verdeckte Leistungs- oder Verhaltenskontrolle</li>
-      <li>Muster für eine Betriebsvereinbarung auf Anfrage</li>
     </ul>
   </div>
 </div>''', "sect-dunkel", "av")}
 
 {sect(kopfzeile("Betrieb", "Verfügbarkeit und Sicherungen") +
       '''<div class="grid-3">
-      <div class="karte"><h3>Sicherungen</h3><p>Sicherungen entstehen automatisch vor
-        eingreifenden Vorgängen und lassen sich aus der Anwendung wiederherstellen. Eine
-        Vollausgabe ermöglicht jederzeit eine eigene Sicherung außer Haus.</p></div>
+      <div class="karte"><h3>Sicherungen</h3><p>Automatische App-Sicherungen, tägliches restic
+        und IONOS Cloud Backup (Acronis; Region unbestätigt, keine Wiederherstellungszusage).
+        Vollausgabe für eigene Sicherung außer Haus.</p></div>
       <div class="karte"><h3>Wartung</h3><p>Wartungsarbeiten werden so geplant, dass
         Beeinträchtigungen des laufenden Betriebs möglichst gering bleiben.</p></div>
-      <div class="karte"><h3>Ausfall</h3><p>Der Plan bleibt lesbar: Kalender-Feed und
-        exportierte Pläne funktionieren unabhängig von der Anwendung.</p></div>
+      <div class="karte"><h3>Ausfall</h3><p>Exportierte Pläne liegen als Datei vor und
+        bleiben ohne die Anwendung lesbar.</p></div>
       </div>''', "sect-hell")}
 
 {sect(kopfzeile("Häufige Fragen", "Datenschutz in der Praxis") +
@@ -1228,24 +2344,32 @@ seiten["sicherheit.html"] = dict(
            "Ein Verzeichnis der eingesetzten Dienstleister mit Sitz und Zweck ist Teil der "
            "AV-Unterlagen."),
           ("Nutzen Sie Tracker oder Werbe-Cookies?",
-           "Nein — weder auf dieser Website noch in der Anwendung. Auch die Anwendung setzt "
-           "keine Cookies; die Anmeldung nutzt ein Sitzungsmerkmal, das der Browser nur auf "
-           "Wunsch über das Schließen hinaus behält."),
+           "Die Anwendung CENTRIC (app.centric-dienstplanung.de) arbeitet vollständig ohne Tracker "
+           "und ohne Werbe-Cookies. Die Anmeldung mit Zugangscode setzt kein Cookie; ihr "
+           "Sitzungsmerkmal behält der Browser nur auf Wunsch über das Schließen hinaus. Die "
+           "Anmeldung mit E-Mail-Konto nutzt ein technisch notwendiges Sitzungs-Cookie. Auf dieser "
+           "öffentlichen Marketingwebsite (centric-dienstplanung.de) ist derzeit ebenfalls kein "
+           "Tracking und kein Werbe-Cookie aktiv; eine optionale Google-Ads-Erfolgsmessung ist "
+           "technisch vorbereitet, wird jedoch ausschließlich nach ausdrücklicher Einwilligung "
+           "aktiviert und lädt vorher keine Dienste von Google."),
           ("Kann der Betriebsrat mitlesen?",
-           "Ja, das ist vorgesehen. Der Zugang ist kostenfrei, rein lesend und umfasst "
-           "Pläne sowie das Protokoll."),
+           "Ja, das ist vorgesehen. Der Zugang ist rein lesend und umfasst Pläne, Personalliste "
+           "und Nachweise, je Modul den Aktivierungsstand, die Mitbestimmungsbestätigung und das "
+           "Modulprotokoll (ohne Grund und Aktenzeichen) sowie die Bestätigungen „Warnen statt "
+           "sperren“ als Zählwerte. Kontaktdaten, Konten und Anträge einzelner Beschäftigter "
+           "sieht der Betriebsrat nicht."),
           ("Was passiert bei Kündigung mit unseren Daten?",
-           "Sie exportieren vollständig in offenen Formaten. Danach werden die Daten nach "
-           "vereinbarter Frist gelöscht; die Löschung wird bestätigt."),
+           "Die Anwendung exportiert in offenen Formaten. Umfang, Fristen und Löschung nach "
+           "Vertragsende werden individuell vereinbart."),
           ("Werden Beschäftigte überwacht?",
            "Nein. CENTRIC wertet aus, was für die Planung nötig ist — Belastung, Stunden, "
-           "Qualifikationen. Es gibt keine verdeckte Auswertung und keine Kennzahl, die "
-           "dem Betriebsrat nicht offensteht."),
+           "Qualifikationen. Es gibt keine verdeckte Auswertung."),
       ]))}
 
 {cta("Prüfen Sie uns vor der Unterschrift",
-     "Wir schicken AV-Vertrag, TOM-Verzeichnis und Unterauftragsverarbeiter vorab — "
-     "damit Ihr Datenschutzbeauftragter entscheiden kann, bevor Sie testen.")}
+     "Auf Anforderung schicken wir die Entwürfe von AV-Vertrag und TOM-Verzeichnis sowie die Unterauftragsverarbeiter — "
+     "damit Ihr Datenschutzbeauftragter prüfen kann, bevor die Vereinbarungen abgeschlossen und echte "
+     "Beschäftigtendaten eingestellt werden.")}
 """)
 
 # ── Über uns ────────────────────────────────────────────────────────────────
@@ -1257,7 +2381,7 @@ seiten["ueber-uns.html"] = dict(
 {sect(kopfzeile("Über uns", "Wir bauen für die Schicht, nicht für das Büro",
                 "CENTRIC ist aus der Beobachtung entstanden, dass Dienstplanung in "
                 "durchgehenden Betrieben etwas anderes ist als Terminplanung — und dass "
-                "fast jede Software so tut, als wäre sie dasselbe.", tag="h1"), "sect-titel")}
+                "viele Programme so tun, als wäre es dasselbe.", tag="h1"), "sect-titel")}
 
 {sect(f'''<div class="split">
   <div>
@@ -1267,44 +2391,41 @@ seiten["ueber-uns.html"] = dict(
       Systeme, die im November hektisch werden.</p>
     <p>Unsere Antwort lautet: ein Zyklus und ein Startpunkt. Aus dieser Antwort folgt alles
       andere — dass jeder Tag der Vergangenheit und Zukunft berechenbar ist, dass eine
-      Modelländerung in beide Richtungen wirkt, dass es keinen Zustand gibt, den jemand
+      Änderung am Zyklus rückwärts wie vorwärts wirkt, dass es keinen Zustand gibt, den jemand
       nachpflegen muss.</p>
     <p>Diese Entscheidung ist unbequem, weil sie mehr Arithmetik verlangt. Sie ist der
       Grund, warum CENTRIC an der Stelle einfach ist, an der es darauf ankommt.</p>
   </div>
-  <div class="ring">{rotation_ring(380)}</div>
+  <div class="zyklus-box">{zyklusleiste()}</div>
 </div>''', "sect-dunkel")}
 
 {sect(kopfzeile("Haltung", "Woran wir uns halten") +
       karten([
           dict(h="Prüfen statt melden",
                t="Ein Verstoß, der erst in der Abrechnung auffällt, ist kein Hinweis mehr, "
-                 "sondern ein Vorgang. CENTRIC prüft, bevor etwas geschieht."),
+                 "sondern ein Vorgang. CENTRIC prüft laufend am Plan."),
           dict(h="Keine stillschweigende Annahme",
-               t="Wer abwesend ist, kann nicht eingeteilt werden — CENTRIC lehnt das ab, "
-                 "statt es kommentarlos zu übernehmen. Nichts wird überschrieben, ohne "
-                 "es zu zeigen."),
+               t="Wer abwesend ist, wird nicht stillschweigend eingeteilt: CENTRIC meldet den "
+                 "Konflikt und trägt den Dienst nur mit ausdrücklicher Bestätigung ein."),
           dict(h="Ihre Daten gehören Ihnen",
-               t="Der vollständige Export ist Teil jedes Tarifs. Wir binden niemanden "
-                 "über die Schwierigkeit, wieder herauszukommen."),
-          dict(h="Preis ohne Strafe fürs Wachsen",
-               t="Bezahlt wird, wer plant — wer geplant wird, kostet nichts. "
-                 "Kopfpauschalen bestrafen genau die Betriebe, die viele Menschen "
-                 "beschäftigen."),
-          dict(h="Der Betreiber sieht keine Namen",
-               t="Wir verkaufen Software, wir führen Ihren Betrieb nicht. Die Betreibersicht "
-                 "enthält Kennzahlen — sonst nichts."),
-          dict(h="Barrierefrei, weil Schicht keine Ausnahme kennt",
-               t="Kontraste, Tastaturbedienung und Vorlesbarkeit sind Anforderungen, "
-                 "keine späteren Verbesserungen."),
+               t="Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
+          dict(h="Mehr Mitarbeiter. Gleicher Preis.",
+               t="Feste Tarifklassen über alle Standorte (50, 150, 300, 500 aktive Mitarbeitende) "
+                 "und Individual auf Anfrage ab 501. Standortübergreifende Planung ab Basis; "
+                 "zusätzliche Standorte und Planer transparent einzeln zubuchbar, 69 Tage Wachstumsschutz."),
+          dict(h="Wir führen Ihren Betrieb nicht",
+               t="Wir verkaufen Software. Die Betreibersicht der Anwendung zeigt derzeit keine Namen, "
+                 "Dienstpläne, Zeiten oder Abwesenheiten der Beschäftigten."),
+          dict(h="Barrierefreiheit als Anspruch",
+               t="Kontraste, Tastaturbedienung und Vorlesbarkeit sind unser Anspruch. Für die "
+                 "Anwendung liegt noch keine Erklärung zur Barrierefreiheit vor."),
       ]), "sect-hell")}
 
 {sect(f'''{kopfzeile("Zahlen", "CENTRIC in Zahlen")}
 <div class="zahlen">
-  <div><strong>24</strong><span>Tage im Beispielzyklus — beliebig viele sind möglich</span></div>
+  <div><strong>24</strong><span>Tage im gezeigten Rechenbeispiel</span></div>
   <div><strong>6</strong><span>Rollen vom Betreiber bis zum Betriebsrat</span></div>
-  <div><strong>{len(PAKETE)}</strong><span>Branchenpakete in Vorbereitung auf einem gemeinsamen Rechenkern</span></div>
-  <div><strong>261</strong><span>Selbsttests, nachgezählt aus dem Prüflauf</span></div>
+  <div><strong>{len(PAKETE)}</strong><span>{paket_zahlen_text()}</span></div>
 </div>''')}
 
 {sect(kopfzeile("Arbeiten bei CENTRIC", "Kleines Team, lange Entscheidungen",
@@ -1332,45 +2453,24 @@ ARTIKEL = [
      "Rollouts erzeugen Jahresgrenzen, doppelte Wahrheiten und Nachpflege. Was sich ändert, "
      "wenn man statt der Tage die Regel speichert — und was das für die Praxis bedeutet.",
      "9 Minuten"),
-    ("faq.html", "Arbeitsrecht",
-     "Ruhezeit, Höchstarbeitszeit, Nachtdienstfolgen",
-     "Was das Arbeitszeitgesetz für rotierende Betriebe tatsächlich verlangt, wo die "
-     "Ausnahmen liegen und warum die Prüfung vor der Eintragung gehört.", "7 Minuten"),
-    ("branchen.html#pflege", "Pflege",
-     "Fachkraftquote je Dienst statt je Schicht",
-     "Der Unterschied klingt nach einer Feinheit und entscheidet über das Ergebnis der "
-     "Heimaufsicht. Wie die Quote richtig geprüft wird (Branchenpaket in Vorbereitung).", "6 Minuten"),
-    ("branchen.html#sicherheit", "Sicherheitsdienst",
-     "§ 34a: Nachweise vor und nach Ablauf im Blick",
-     "CENTRIC warnt vor und nach Ablauf eines Sachkundenachweises und hält die "
-     "Bestätigung im Protokoll fest. Wie das in der Planung aussieht (Branchenpaket in Vorbereitung).", "5 Minuten"),
-    ("preise.html", "Betriebswirtschaft",
-     "Kopfpauschale oder Planer-Preis?",
-     "Warum Betriebe mit vielen Beschäftigten bei Kopfpreisen strukturell verlieren — "
-     "mit einer Rechnung an drei typischen Betrieben.", "8 Minuten"),
-    ("sicherheit.html", "Mitbestimmung",
-     "Was der Betriebsrat sehen können muss",
-     "Eine Einführung ist mitbestimmungspflichtig. Welche Unterlagen und Zugänge die "
-     "Diskussion tatsächlich abkürzen.", "6 Minuten"),
 ]
 seiten["wissen.html"] = dict(
     title="Wissen — CENTRIC",
-    desc="Leitfäden zu Schichtplanung, Arbeitszeitrecht, Fachkraftquote und Mitbestimmung — "
-         "aus der Planungspraxis für die Planungspraxis.",
+    desc="Warum ein Dienstplan keine Liste sein sollte: ein Beitrag zur Schichtplanung im "
+         "durchgehenden Betrieb.",
     body=f"""
-{sect(kopfzeile("Wissen", "Leitfäden aus der Planungspraxis",
-                "Kein Blog über uns, sondern Material, das eine Planungsentscheidung "
-                "tatsächlich leichter macht.", tag="h1"), "sect-titel")}
-{sect('<div class="grid-3 artikel">' + "".join(
-    f'<article class="karte karte-link"><p class="kat">{k}</p><h2>'
-    f'<a href="{h}">{t}</a></h2><p>{txt}</p><p class="klein">{dauer} Lesezeit</p></article>'
+{sect(kopfzeile("Wissen", "Aus der Planungspraxis",
+                "Kein Blog über uns, sondern Material zur Planungsentscheidung.", tag="h1"), "sect-titel")}
+{sect('<div class="artikel-liste">' + "".join(
+    f'<article class="artikel-eintrag"><h2>'
+    f'<a href="{h}">{t}</a></h2><p>{txt}</p><p class="klein">{k}, {dauer} Lesezeit</p></article>'
     for h, k, t, txt, dauer in ARTIKEL) + "</div>")}
 {sect('''<div class="cta">
-  <div class="cta-text"><p class="rail-lab">Nächster Schritt</p><h2>Handbuch statt Hotline</h2>
-    <p>Zu jedem Betrieb gehört ein Handbuch, das aus den eigenen Einstellungen erzeugt wird —
-       mit den Dienstarten, Modellen und Regeln, die tatsächlich bei Ihnen gelten.</p></div>
+  <div class="cta-text"><h2>Handbuch statt Hotline</h2>
+    <p>Die Anwendung enthält ein Handbuch für den Weg von der Einrichtung bis zum laufenden
+       Betrieb.</p></div>
   <div class="cta-akt"><a class="btn btn-primary btn-gross" href="kontakt.html#demo">
-    Handbuch ansehen</a></div>
+    Vorführung anfragen</a></div>
 </div>''', "sect-cta")}
 """)
 
@@ -1380,11 +2480,11 @@ seiten["wissen-rotation.html"] = dict(
     desc="Rollouts erzeugen Jahresgrenzen und Nachpflege. Was sich ändert, wenn man statt "
          "der einzelnen Tage die Regel speichert: Zyklus und Startpunkt je Gruppe.",
     body=f"""
-{sect('''<p class="eyebrow">Grundlagen · 9 Minuten Lesezeit</p>
-<h1>Warum ein Dienstplan keine Liste sein sollte</h1>
-<p class="lead">Fast jede Dienstplansoftware speichert Tage. Das ist bequem, solange man
+{sect('''<h1>Warum ein Dienstplan keine Liste sein sollte</h1>
+<p class="lead">Viele Dienstplanprogramme speichern Tage. Das ist bequem, solange man
 nach vorne schaut, und es ist der Grund für die meisten Probleme, die im November
-auftauchen.</p>''', "sect-titel")}
+auftauchen.</p>
+<p class="klein">Grundlagen, 9 Minuten Lesezeit.</p>''', "sect-titel")}
 
 {sect(f'''<div class="artikel-text">
 <p>Ein Dienstplan im durchgehenden Schichtbetrieb ist selten willkürlich. Er folgt einem
@@ -1417,13 +2517,11 @@ ihr folgt unmittelbar:</p>
 <ul class="tick gross">
 <li>Jeder Tag ist berechenbar — auch der 14. März in vierzig Jahren, auch rückwärts</li>
 <li>Es gibt keine Jahresgrenze, weil es keinen Horizont gibt</li>
-<li>Eine Modelländerung wirkt sofort in beide Richtungen</li>
+<li>Eine Änderung am Zyklus wirkt sofort rückwärts wie vorwärts; abgeschlossene Monate behalten ihre Ist-Stunden</li>
 <li>Es existiert kein Zustand, der nachgepflegt werden müsste</li>
 </ul>
 
-<figure class="art-bild">{rotation_ring(400, dark=False)}
-<figcaption>Derselbe Zyklus, sechs Gruppen. Gespeichert ist nur, wo jede Gruppe
-darin steht — aus diesen beiden Angaben entsteht jeder Tag.</figcaption></figure>
+{zyklusleiste("Derselbe Zyklus, sechs Gruppen. Gespeichert ist nur, wo jede Gruppe darin steht — aus diesen beiden Angaben entsteht jeder Tag. ")}
 
 <h2>Wo die Abweichung bleibt</h2>
 <p>Kein Betrieb läuft ein Jahr lang nach Modell. Es gibt Krankmeldungen, Einsprünge,
@@ -1435,7 +2533,7 @@ tatsächlich geschah — und die Antwort ist nicht rekonstruiert, sondern gespei
 
 <h2>Warum der Plan trotzdem ausgeschrieben wird</h2>
 <p>Ein gerechneter Plan nützt nichts, wenn er das System nicht verlässt. Für den Aushang,
-die Lohnbuchhaltung, den Kalender auf dem Telefon und den Nachweis gegenüber einem
+die Lohnbuchhaltung und den Nachweis gegenüber einem
 Auftraggeber wird der Plan als Liste erzeugt — vollständig, für jeden gewünschten Zeitraum.</p>
 <p>Der Unterschied ist, dass diese Liste ein Ausdruck ist und keine Wahrheit. Sie wird bei
 Bedarf neu erzeugt und niemals nachgepflegt.</p>
@@ -1449,11 +2547,11 @@ geschieht.</p>
 </div>''')}
 
 {sect('''<div class="cta">
-  <div class="cta-text"><p class="rail-lab">Nächster Schritt</p><h2>Rechnen Sie es an Ihrem Modell nach</h2>
+  <div class="cta-text"><h2>Rechnen Sie es an Ihrem Modell nach</h2>
     <p>Nennen Sie uns Zykluslänge, Gruppenzahl und Versatz. In der Vorführung sehen Sie
        Ihren eigenen Plan — für jedes Datum, das Sie nennen.</p></div>
   <div class="cta-akt"><a class="btn btn-primary btn-gross" href="kontakt.html#demo">
-    Vorführung buchen</a></div>
+    Vorführung anfragen</a></div>
 </div>''', "sect-cta")}
 """)
 
@@ -1464,98 +2562,87 @@ seiten["faq.html"] = dict(
          "Datenschutz und Mitbestimmung.",
     body=f"""
 {sect(kopfzeile("Häufige Fragen", "Antworten, bevor Sie fragen müssen",
-                "Ist Ihre Frage nicht dabei, schreiben Sie uns — wir antworten am selben "
-                "Werktag.", tag="h1"), "sect-titel")}
+                "Ist Ihre Frage nicht dabei, schreiben Sie uns.", tag="h1"), "sect-titel")}
 
 {sect('<h2>Einführung</h2>' + faq_liste([
     ("Wie lange dauert die Einrichtung?",
-     "Der erste Standort steht meist in unter einer Stunde. Was Zeit kostet, ist nicht die "
-     "Software, sondern die Klärung der eigenen Regeln — Mindestbesetzung, Qualifikationen, "
+     "Was Zeit kostet, ist meist nicht die Software, sondern die Klärung der eigenen Regeln — Mindestbesetzung, Qualifikationen, "
      "Grenzwerte. Diese Klärung nehmen wir Ihnen nicht ab, aber wir führen durch sie hindurch."),
     ("Können wir unsere Personalliste übernehmen?",
-     "Ja. Eine Tabelle mit Name, Eintritt, Wochenstunden und Einheit reicht. Qualifikationen "
-     "und Zugangsarten lassen sich im selben Durchgang zuordnen."),
+     "Personenlisten lassen sich als CSV-Datei mit Vorschau einlesen. Einzelne Personen "
+     "werden in der Anwendung angelegt, mit Wochenstunden, Einheit, Qualifikationen und "
+     "Zugangsart. Echte Personallisten bitte erst nach Abschluss der Vereinbarungen einlesen."),
     ("Müssen wir unser Rotationsmodell ändern?",
-     "Nein. Sie tragen das Modell ein, das Sie fahren. CENTRIC bringt Vorlagen für gängige "
-     "Drei-, Vier- und Fünfgruppenmodelle sowie Vollkonti-Vorlagen mit, aber jeder eigene Zyklus über "
-     "beliebig viele Wochen ist möglich."),
+     "In der Regel nicht. CENTRIC bringt Vorlagen für gängige Drei-, Vier- und "
+     "Fünfgruppenmodelle sowie Vollkonti-Vorlagen mit; eigene Zyklen sind bis zu sechs "
+     "Wochen möglich."),
     ("Laufen wir eine Zeit lang parallel?",
      "Das empfehlen wir für einen Monat. Ab der ersten Freigabe hält CENTRIC den Stand fest, "
      "und Sie sehen im Vergleich, ob Ihr Modell korrekt abgebildet ist."),
 ]) + '<h2>Planung und Recht</h2>' + faq_liste([
     ("Was prüft CENTRIC automatisch?",
-     "Ruhezeit, Höchstarbeitszeit, Dienste und Nachtdienste in Folge, Mindestbesetzung, "
-     "Qualifikationen — laufend, beim Eintragen, nicht am Monatsende."),
+     "Ruhezeit, Ruhepausen, Dienste über zehn Stunden, Dienste und Nachtdienste in Folge, "
+     "Mindestbesetzung und Qualifikationen — laufend am Plan. Den Ausgleichszeitraum nach "
+     "§ 3 Arbeitszeitgesetz zeigt die Ansicht „Prüfung“. Eine wöchentliche Höchstarbeitszeit "
+     "prüft CENTRIC nicht vollständig."),
     ("Sind zwölfstündige Dienste zulässig?",
      "Nach dem Arbeitszeitgesetz nur, wenn im Schnitt über sechs Monate acht Stunden je "
      "Werktag nicht überschritten werden oder erhebliche Bereitschaftsanteile vorliegen. "
      "CENTRIC weist auf diese Bedingung hin und rechnet den Ausgleich mit."),
     ("Was passiert bei einem abgelaufenen Nachweis?",
-     "Vor und nach Ablauf wird gewarnt; die Bestätigung steht im Protokoll. Branchenspezifische "
-     "Prüfungen, etwa beim Sachkundenachweis im Sicherheitsdienst, gehören zu den "
-     "Branchenpaketen. Diese sind in Vorbereitung und noch nicht buchbar."),
+     "Vor und nach Ablauf wird gewarnt; die Bestätigung steht im Protokoll."),
     ("Wie findet CENTRIC Ersatz?",
      "Es schlägt Personen vor, geordnet nach Eignung. Wer nicht kann, steht unten mit "
-     "Begründung. Vor dem Eintragen werden die Folgen gezeigt: Ruhezeit, Wochenstunden, "
-     "nächste Dienste."),
+     "Begründung. Die Schnellbesetzung aus dem Lagebild zeigt vor dem Eintragen die "
+     "Folgen: Ruhezeit, Wochenstunden, benachbarte Dienste."),
     ("Rechnet CENTRIC Zuschläge?",
      "Es rechnet Stunden, keine Beträge. Zuschlagsarten und Zeitanteile gehen an die "
      "Lohnbuchhaltung — Stundensätze und Steuerfreibeträge gehören dorthin, nicht in die "
      "Planung."),
-]) + '<h2>Preise und Vertrag</h2>' + faq_liste([
-    ("Warum zahlt nur, wer plant?",
-     "Weil Kopfpauschalen Betriebe mit vielen Beschäftigten strukturell bestrafen. Bei "
-     "uns kostet Einstellen nichts: Beschäftigte, Sub-Planer und Betriebsrat sind in "
-     "jeder Stufe unbegrenzt und kostenfrei."),
-    ("Was bestimmt dann den Preis?",
-     "Zwei Entscheidungen, die der Betrieb selbst trifft: wie viele Personen zentral "
-     "mitplanen, und wie viele eigenständige Standorte er führt. Beides ist im "
-     "Kontingent der Stufe enthalten; nur was darüber liegt, kostet extra."),
-    ("Gibt es eine Mindestlaufzeit?",
-     "Nein, monatlich kündbar. Die Testphase läuft 30 Tage ohne Zahlungsdaten."),
-    ("Was kostet ein Zugang für den Betriebsrat?",
-     "Nichts. Der rein lesende Prüfzugang ist in allen Stufen kostenfrei."),
-    ("Kommen wir mit unseren Daten wieder heraus?",
-     "Jederzeit, vollständig, in offenen Formaten — in jeder Stufe enthalten."),
-]) + '<h2>Betrieb und Technik</h2>' + faq_liste([
+]) + '<h2>Preise und Vertrag</h2>' + faq_liste(preis_faq_liste()) + '<h2>Betrieb und Technik</h2>' + faq_liste([
     ("Brauchen unsere Mitarbeiter eine App?",
-     "Nein. Der eigene Plan, Anträge, Kalender-Feed und Stempeln laufen im Browser auf "
-     "jedem Gerät."),
+     "Nein. Der eigene Plan und Anträge laufen direkt im Browser — sowohl auf "
+     "dem Desktop als auch auf dem Smartphone, ohne App-Installation. Mobile Ansicht "
+     "(abschließende Echtgeräte-Abnahme auf iOS und Android) und Zeiterfassung (Stempeln) "
+     "sind in der Leistungsübersicht weiterhin als „in Vorbereitung“ gekennzeichnet."),
     ("Funktioniert der Plan ohne Netz?",
-     "Der Kalender-Feed und exportierte Pläne funktionieren unabhängig von der Anwendung. "
-     "Änderungen brauchen eine Verbindung."),
+     "Exportierte Pläne liegen als Datei vor und bleiben ohne Verbindung lesbar. "
+     "Änderungen brauchen die Anwendung."),
     ("Wo liegen die Daten?",
      "Auf einem virtuellen Server der IONOS SE in Spanien, einem Mitgliedstaat der EU. "
      "Details stehen in den AV-Unterlagen."),
-    ("Gibt es Schnittstellen zur Lohnbuchhaltung?",
-     "Ja, die Lohnausgabe erzeugt die Struktur, die gängige Lohnprogramme erwarten. "
-     "Welches Format Sie brauchen, klären wir vor der Einrichtung."),
+    ("Wie kommen die Daten zur Lohnbuchhaltung?",
+     "CENTRIC bereitet die Lohnabrechnung vor, es rechnet sie nicht. Der Lohnexport erzeugt "
+     "eine CSV-Datei im DATEV-nahen Format mit Stunden je Person und Lohnart; sie ist kein "
+     "amtliches DATEV-Importformat. Den Import in Ihre Lohnsoftware prüfen wir mit dem "
+     "Pilotbetrieb, die Lohnartennummern stimmen wir vor der Einrichtung mit Ihrer "
+     "Lohnbuchhaltung ab."),
 ]))}
 
-{cta("Frage nicht dabei?", "Schreiben Sie uns eine Zeile. Sie bekommen eine Antwort von "
-     "jemandem, der die Anwendung kennt — nicht aus einem Formular.")}
+{cta("Frage nicht dabei?", "Schreiben Sie uns eine Zeile.")}
 """)
 
 # ── Kontakt ─────────────────────────────────────────────────────────────────
 seiten["kontakt.html"] = dict(
     title="Kontakt — CENTRIC",
-    desc="Vorführung buchen, Test starten, AV-Unterlagen anfordern oder Support erreichen.",
+    desc="Vorführung oder Testzugang anfragen, AV-Unterlagen anfordern oder Support erreichen.",
     body=f"""
 {sect(kopfzeile("Kontakt", "Sprechen Sie mit jemandem, der plant",
-                "Keine Warteschleife, keine Ticketnummer für die erste Frage. Werktags "
-                "zwischen 7 und 18 Uhr erreichen Sie direkt jemanden aus dem Team.",
+                "Schreiben Sie uns oder rufen Sie an. Konditionen, Supportzeiten und Leistungsumfang werden individuell vereinbart; für die Vorveröffentlichung gelten keine Zusagen.",
                 tag="h1"), "sect-titel")}
 
 {sect(f'''<div class="kontakt" id="demo">
-  <form class="k-form" id="kform" novalidate>
+  <form class="k-form" id="kform" novalidate method="dialog">
     <h2>Vorführung oder Test anfragen</h2>
+    <noscript><p class="klein"><strong>Ohne JavaScript kann das Formular nichts senden.</strong> Schreiben Sie direkt an
+      <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a>.</p></noscript>
     <p class="klein">Alle Felder mit * sind nötig. Das Formular öffnet Ihr E-Mail-Programm
       mit der fertigen Nachricht — es werden keine Daten an uns übertragen, bevor Sie
       selbst senden.</p>
     <div class="feld"><label for="k-name">Name *</label>
       <input id="k-name" name="name" type="text" required autocomplete="name"></div>
-    <div class="feld"><label for="k-betrieb">Betrieb *</label>
-      <input id="k-betrieb" name="betrieb" type="text" required autocomplete="organization"></div>
+    <div class="feld"><label for="k-betrieb">Betrieb</label>
+      <input id="k-betrieb" name="betrieb" type="text" autocomplete="organization"></div>
     <div class="feld"><label for="k-mail">E-Mail *</label>
       <input id="k-mail" name="mail" type="email" required autocomplete="email"></div>
     <div class="feld"><label for="k-tel">Telefon</label>
@@ -1568,14 +2655,14 @@ seiten["kontakt.html"] = dict(
       <input id="k-standorte" name="standorte" type="number" min="1" value="1"></div>
     <div class="feld feld-voll"><label for="k-anliegen">Anliegen</label>
       <select id="k-anliegen" name="anliegen">
-        <option>Vorführung buchen</option><option>Testzugang anfordern</option>
-        <option>Angebot anfordern</option><option>AV-Unterlagen anfordern</option>
+        <option>Vorführung anfragen</option><option>Testzugang anfordern</option>
+        <option data-anliegen="angebot">Angebot anfordern</option><option>AV-Unterlagen anfordern</option>
         <option>Support</option></select></div>
     <div class="feld feld-voll"><label for="k-text">Ihr Modell in zwei Sätzen</label>
       <textarea id="k-text" name="text" rows="4"
         placeholder="Zum Beispiel: 24-Tage-Zyklus, sechs Gruppen, Versatz vier Tage, drei Objekte."></textarea></div>
-    <div class="feld feld-voll"><label class="check"><input type="checkbox" id="k-ds" required>
-      <span>Ich habe die <a href="datenschutz.html">Datenschutzerklärung</a> gelesen. *</span></label></div>
+    <div class="feld feld-voll"><div class="check check-ds"><label class="check-box" for="k-ds"><input type="checkbox" id="k-ds" required aria-labelledby="k-ds-text"></label>
+      <span class="check-text" id="k-ds-text"><a href="datenschutz.html">Datenschutzerklärung</a> zur Kenntnis genommen (Art. 6 Abs. 1 lit. b/f DSGVO, keine Einwilligung). *</span></div></div>
     <button class="btn btn-primary btn-gross" type="submit">Nachricht vorbereiten</button>
     <p class="k-hinweis" id="k-hinweis" role="status"></p>
   </form>
@@ -1583,29 +2670,26 @@ seiten["kontakt.html"] = dict(
   <aside class="k-seite">
     <div class="karte" id="anmelden">
       <h3>Anmelden</h3>
-      <p>Verwaltende Zugänge melden sich mit E-Mail-Adresse und Passwort an;
-         „Passwort vergessen" schickt einen Link zum Neusetzen. Beschäftigte ohne
-         hinterlegte Adresse nutzen ihren Zugangscode — verloren? Die Planung stellt
-         ihn in der Personalliste in zwei Klicks neu aus.</p>
-      <p><a class="btn" href="{APP}/#anmelden">Zur Anmeldung</a></p>
+      <p>Die Anmeldung in der Anwendung läuft über den Zugangscode, den Ihr Betrieb
+         ausgegeben hat. Ist er verloren, stellt Ihr Betrieb ihn neu aus.</p>
+      <p><a class="btn" href="{APP_EINSTIEG}">Zur Anmeldung</a></p>
       <p><a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
     </div>
     <div class="karte" id="support">
       <h3>Support</h3>
-      <p>Werktags 7 – 18 Uhr. Für laufende Betriebe mit Enterprise-Tarif zusätzlich ein
-         bevorzugter Rückruf.</p>
+      <p>Supportzeiten und Supportleistungen werden individuell vereinbart.</p>
       <p><a href="tel:+4917663872955">0176 63872955</a><br>
          <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
     </div>
     <div class="karte" id="av">
       <h3>Datenschutz und AV</h3>
-      <p>AV-Vertrag, TOM-Verzeichnis und die Liste der Unterauftragsverarbeiter schicken wir
-         vorab — vor dem ersten Datensatz.</p>
+      <p>AV-Vertrag/TOM (Entwürfe) und Unterauftragsverarbeiter (IONOS-AVV 09.12.2026,
+         Anhang 2 V4.6) auf Anforderung. Echtdaten erst nach Abschluss eingeben.</p>
       <p><a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
     </div>
     <div class="karte karte-still">
       <h3>Anschrift</h3>
-      <p>Centric UG (haftungsbeschränkt)<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
+      <p>Rinat Schmidt<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
       <p class="klein">Post erreicht uns hier; für alles Dringende nutzen Sie bitte
          Telefon oder E-Mail.</p>
     </div>
@@ -1617,11 +2701,10 @@ seiten["kontakt.html"] = dict(
 seiten["impressum.html"] = dict(
     title="Impressum — CENTRIC",
     desc="Anbieterkennzeichnung nach § 5 DDG.",
-    body=sect('''<h1>Impressum</h1>
-<div class="recht">
+    body=sect('<div class="sect-kopf"><h1>Impressum</h1></div>', "sect-titel") + sect('''<div class="recht">
 <h2>Angaben nach § 5 DDG</h2>
-<p>Centric UG (haftungsbeschränkt)<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
-<h2>Vertreten durch</h2><p>Rinat Schmidt</p>
+<p>Rinat Schmidt<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
+<h2>Register</h2><p>Eine Eintragung in das Handelsregister besteht nicht; die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung. Eine Umsatzsteuer-Identifikationsnummer besteht nicht.</p>
 <h2>Kontakt</h2>
 <p>Telefon: <a href="tel:+4917663872955">0176 63872955</a><br>
 E-Mail: <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
@@ -1634,33 +2717,69 @@ Verbraucherschlichtungsstelle teilzunehmen.</p>
 <p>Als Diensteanbieter sind wir für eigene Inhalte auf diesen Seiten nach den allgemeinen
 Gesetzen verantwortlich. Für Inhalte externer Links ist der jeweilige Anbieter
 verantwortlich; zum Zeitpunkt der Verlinkung waren keine Rechtsverstöße erkennbar.</p>
+<p class="klein muster">Hinweis: Dieser Text ist vorläufig und vor der Veröffentlichung
+rechtlich zu prüfen; die Angaben zur Gesellschaft ändern sich mit der Gründung.</p>
 </div>''', "sect-titel"))
 
-# TODO-PRODUKTION-LOGFRIST: Abschnitt 2 nennt bewusst keine Zahl. Sobald die
-# Zugriffsprotokolle der Website auf dem Server eingerichtet sind (Caddy,
-# Rotation), ist die tatsächliche Frist dort einzutragen — die Erklärung
-# beschreibt den Zustand, nicht das Vorhaben.
 seiten["datenschutz.html"] = dict(
     title="Datenschutzerklärung — CENTRIC",
     desc="Wie wir mit personenbezogenen Daten auf dieser Website und in der Anwendung umgehen.",
-    body=sect('''<h1>Datenschutzerklärung</h1>
-<div class="recht">
+    body=sect('<div class="sect-kopf"><h1>Datenschutzerklärung</h1></div>', "sect-titel") + sect('''<div class="recht">
 <h2>1. Verantwortlicher</h2>
-<p>Centric UG (haftungsbeschränkt), Berliner Straße 49, 64839 Münster, Deutschland,
-vertreten durch Rinat Schmidt,
+<p>Rinat Schmidt (Gründung der CENTRIC UG (haftungsbeschränkt) in Vorbereitung; besteht noch
+nicht), Berliner Straße 49, 64839 Münster, Deutschland,
 <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a>.</p>
 
 <h2>2. Diese Website</h2>
 <p>Beim Aufruf dieser Website werden die technisch notwendigen Zugriffsdaten verarbeitet
-(IP-Adresse, Zeitpunkt, aufgerufene Seite, übermittelter Verweis, Browserkennung). Die
-Verarbeitung erfolgt zur Auslieferung der Seite und zur Abwehr von Angriffen auf Grundlage
-von Artikel 6 Absatz 1 Buchstabe f DSGVO. Diese Daten stehen in den Protokollen des
-Servers und werden nach kurzer Frist gelöscht.</p>
+(IP-Adresse, Zeitpunkt, aufgerufene Adresse, Statuscode, Datenmenge, übermittelter Verweis,
+Browser- und Betriebssystemkennung). Die Verarbeitung erfolgt zur Auslieferung der Seite und
+zur Abwehr von Angriffen auf Grundlage von Artikel 6 Absatz 1 Buchstabe f DSGVO. Der
+Reverse-Proxy (Caddy) führt laut Vorlage kein eigenes Zugriffsprotokoll für die Website,
+sondern allenfalls ein Betriebsprotokoll (Fehlerprotokolle auf drei Dateien zu je 10 MB
+begrenzt, ohne feste Zeitfrist); etwaige Zugriffs- oder Fehlerprotokolle der Server- bzw.
+Hosting-Infrastruktur unterliegen der Konfiguration des Hosters (eine feste Löschdauer
+wird derzeit nicht zugesagt).</p>
 
-<h2 id="cookies">3. Cookies und Reichweitenmessung</h2>
-<p>Diese Website setzt keine Cookies, bindet keine externen Schriften, Karten oder Videos
-ein und verwendet keine Reichweitenmessung. Es findet kein Tracking statt, deshalb gibt es
-auch kein Einwilligungsbanner.</p>
+<h2 id="cookies">3. Cookies, lokaler Speicher und optionale Erfolgsmessung</h2>
+<p>Die Anwendung CENTRIC (<code>app.centric-dienstplanung.de</code>) enthält keinerlei
+Tracking-, Analyse- oder Werbeskripte und setzt keine Werbe-Cookies. Diese öffentliche
+Marketingwebsite (<code>centric-dienstplanung.de</code>) bindet keine externen Schriften,
+Karten oder Videos ein und verwendet keine allgemeine Reichweitenmessung. Derzeit ist kein
+optionales Tracking und kein Werbe-Cookie aktiv (<code>GOOGLE_ADS_ENABLED=false</code>); daher
+wird beim Seitenaufruf kein Einwilligungsbanner angezeigt.</p>
+<p>Für eine optionale, derzeit deaktivierte Erfolgsmessung von Google-Ads-Anzeigen
+(Google Ads Conversion-Tracking im Basic Consent Mode V2) gilt: Alle vier Signale des
+Consent Mode V2 (<code>ad_storage</code>, <code>ad_user_data</code>,
+<code>analytics_storage</code> und <code>ad_personalization</code>) stehen standardmäßig auf
+<code>denied</code>; zusätzlich bleiben <code>allow_google_signals</code>,
+<code>allow_ad_personalization_signals</code> und <code>allow_enhanced_conversions</code>
+deaktiviert. Erst wenn diese Funktion betreiberseitig aktiviert ist <em>und</em> Sie über das
+Einwilligungsbanner ausdrücklich einwilligen, werden ausschließlich <code>ad_storage</code> und
+<code>ad_user_data</code> auf <code>granted</code> gesetzt (während
+<code>analytics_storage</code> und <code>ad_personalization</code> dauerhaft auf
+<code>denied</code> bleiben), das Google-Skript (<code>googletagmanager.com/gtag/js</code>)
+nachgeladen und eine anonyme Conversion-Meldung nach abgesendeter Anfrage auf der
+Bestätigungsseite ausgelöst (ohne Support-Anfragen, ohne Namen, E-Mail-Adressen oder
+Nachrichteninhalte; etwaige Werbe-Cookies wie <code>_gcl_*</code> nur auf dem Host
+<code>centric-dienstplanung.de</code>, nicht auf <code>app.centric-dienstplanung.de</code>).
+Anbieter ist Google Ireland Limited (Irland) mit möglicher Übermittlung an Google LLC (USA;
+EU-US Data Privacy Framework / Standardvertragsklauseln). Vor Ihrer Einwilligung werden keinerlei
+Anfragen an Google gesendet und keine Werbe-Cookies gesetzt. Eine erteilte Einwilligung können
+Sie jederzeit mit Wirkung für die Zukunft über den Link „Datenschutzeinstellungen“ im Footer
+widerrufen; bei Widerruf werden die Signale zurückgesetzt, <code>_gcl_*</code>-Cookies
+gelöscht und das Skript entfernt (Rechtsgrundlage: Art. 6 Abs. 1 lit. a DSGVO, § 25 Abs. 1 TDDDG).</p>
+<p>Wählen Sie über den Darstellungsschalter ausdrücklich eine helle oder dunkle
+Darstellung, legt der Browser diese Wahl im lokalen Speicher (<code>localStorage</code>) Ihres
+Geräts ab (Schlüssel „centric.thema“). Sie wird nicht an uns übertragen. Im Serverweg des
+Kontaktformulars speichert der Sitzungsspeicher (<code>sessionStorage</code>) nach einer
+serverseitig bestätigten Formularanfrage kurzzeitig eine personenfreie Quittung (Schlüssel
+„centric_anfrage_quittung“, Gültigkeit fünf Minuten) zur Anzeige der Bestätigungsseite sowie —
+nur bei aktiver und eingewilligter Erfolgsmessung — bereits gemeldete Quittungskennungen als
+Duplikatschutz (Schlüssel „centric_ads_fired“, höchstens 50 Einträge im
+<code>sessionStorage</code>). Eine Einwilligungsentscheidung wird datensparsam im lokalen
+Speicher (<code>localStorage</code>) unter „centric_consent_v1“ für 180 Tage gespeichert (ohne
+IP-Adresse oder Nutzerprofil).</p>
 
 <h2>4. Kontaktaufnahme</h2>
 <p>Das Kontaktformular überträgt keine Daten an uns. Es stellt aus Ihren Eingaben eine
@@ -1670,47 +2789,104 @@ Absatz 1 Buchstabe b beziehungsweise f DSGVO und löschen sie, sobald der Vorgan
 abgeschlossen ist und keine Aufbewahrungspflichten entgegenstehen.</p>
 
 <h2>5. Testzugang</h2>
-<p>Wer sich über die Anwendung einen Testbetrieb anlegt, gibt einen Betriebsnamen und eine
-Branche an, wahlweise auch eine E-Mail-Adresse. Diese Daten nutzen wir, um den Zugang
+<p>Wer sich über die Anwendung einen Testbetrieb anlegt, gibt einen Betriebsnamen, eine
+Branche und ein Bundesland (für die Feiertage) an und wählt die gewünschten Rollen,
+wahlweise auch eine E-Mail-Adresse. Gespeichert werden außerdem der Zeitpunkt der Anlage,
+das Ende der Testzeit und eine gekürzte, mit einem geheimen Schlüssel gebildete Prüfsumme
+der IP-Adresse. Diese Daten nutzen wir, um den Zugang
 bereitzustellen und bei Fragen erreichbar zu sein; Rechtsgrundlage ist Artikel 6 Absatz 1
 Buchstabe b DSGVO (vorvertragliche Maßnahme). Für diese Verarbeitung sind wir
 Verantwortlicher.</p>
-<p>Ein selbst angelegter Testbetrieb kann dreißig Tage genutzt werden. Nach Ablauf ist
-keine Anmeldung mehr möglich; die Daten bleiben weitere neunzig Tage gespeichert, damit ein
-Vertragsschluss oder eine Rückfrage noch möglich ist. Kommt kein Vertrag zustande, werden
-Testbetrieb und Inhalt anschließend im täglichen Bereinigungslauf vollständig gelöscht.</p>
+<p>Über die Anwendung sind derzeit die öffentliche Test- und Demo-Registrierung sowie der Demozugang freigeschaltet (<code>CENTRIC_PUBLIC_REGISTRATION=true</code>, <code>CENTRIC_DEMO_REGISTRIERUNG=true</code>, <code>CENTRIC_DEMO=true</code>); die kostenpflichtige Selbstbuchung (<code>CENTRIC_SELBSTSTART=false</code>) ist deaktiviert. Testbetriebe aus früherer Zeit können weiterhin gespeichert sein. Der öffentliche Demozugang der Anwendung führt in einen gemeinsamen Demobetrieb: Was dort eingegeben wird, speichert der Server, und andere Besucher können es sehen. Geben Sie dort keine echten Daten ein.</p>
+<p>Einen Testbetrieb nutzen Sie bitte ausschließlich mit erfundenen Daten. Echte
+Beschäftigtendaten gehören erst nach Abschluss der erforderlichen Vereinbarungen,
+insbesondere des <a href="sicherheit.html#av">Vertrags zur Auftragsverarbeitung</a>, in die Anwendung. Die Anwendung prüft
+das nicht technisch.</p>
+<p>Ein selbst angelegter Testbetrieb kann dreißig Tage genutzt werden (nur Grundtarif).
+Danach keine Anmeldung mehr; Daten bleiben weitere neunzig Tage gespeichert (Vertragsschluss/Rückfrage).
+Ohne Vertrag löscht <code>CENTRIC_AUFRAEUMEN</code> (Vorgabe an); <code>CENTRIC_DATENSCHUTZLAUF</code>
+steht auf „vorschau“ (löscht nichts). Pilotbetriebe: 60 Tage frei (Grundtarif, Pakete,
+Intelligence; Echtdaten nur nach AVV). Missbrauchsschutz-Prüfwert (12 Monate, vorläufig)
+und Nachfass-Kürzel (30 Tage, vorläufig) werden noch nicht automatisch gelöscht.
+Sicherungskopien folgen dem Sicherungsplan; einzelne Betriebskopien sind ohne feste Frist.</p>
 
-<h2>6. Die Anwendung CENTRIC</h2>
-<p>Innerhalb der Anwendung verarbeiten wir personenbezogene Daten von Beschäftigten
-ausschließlich im Auftrag des jeweiligen Betriebs. Verantwortlich im Sinne der DSGVO ist
-der Betrieb; Grundlage ist ein Vertrag zur Auftragsverarbeitung nach Artikel 28 DSGVO.
-Betroffene Personen wenden sich mit ihren Rechten an ihren Arbeitgeber.</p>
-<p>Die Anwendung setzt keine Cookies. Die Anmeldung erfolgt über einen Zugangscode ohne
-Benutzernamen; gespeichert wird eine Prüfsumme des Codes, nie der Code selbst, sowie eine
-gekürzte Prüfsumme der IP-Adresse zur Abwehr automatisierter Versuche, die nach dreißig
-Tagen gelöscht wird. Das Sitzungsmerkmal behält der Browser nur auf ausdrücklichen Wunsch
-(„Zugang auf diesem Gerät merken") über das Schließen hinaus; Sitzungen enden nach dreißig
-Minuten ohne Eingabe von selbst. Die Betreibersicht enthält ausschließlich Kennzahlen und
-keine personenbezogenen Daten.</p>
-<p>Der serverseitige E-Mail-Versand ist derzeit nicht aktiviert; es werden keine
-Mitteilungen aus der Anwendung per E-Mail versendet. Wird er aktiviert, läuft er über den
-Dienst Resend (Resend, Inc., USA); vorher werden die Voraussetzungen für eine Übermittlung
-in ein Drittland geprüft und diese Erklärung ergänzt.</p>
+<h2 id="avv">6. Die Anwendung CENTRIC</h2>
+<p>Innerhalb der Anwendung verarbeiten wir personenbezogene Daten von Beschäftigten im
+Auftrag des jeweiligen Betriebs. Verantwortlich im Sinne der DSGVO ist
+der Betrieb; Grundlage ist ein <a href="sicherheit.html#av">Vertrag zur Auftragsverarbeitung</a> nach Artikel 28 DSGVO.
+Betroffene Personen wenden sich mit ihren Rechten an ihren Arbeitgeber. Welche Daten
+zusätzlich in der Betreibersicht vorliegen, steht weiter unten in diesem Abschnitt.</p>
+<p>Die Anmeldung ist auf zwei Wegen möglich. Mit einem Zugangscode ohne Benutzernamen:
+gespeichert wird eine Prüfsumme des Codes, nie der Code selbst; dieser Weg setzt kein
+Cookie, und das Sitzungsmerkmal behält der Browser nur auf ausdrücklichen Wunsch („Zugang
+auf diesem Gerät merken“) über das Schließen hinaus. Mit E-Mail-Adresse und Passwort
+(Konto): Dieser Weg setzt ein technisch notwendiges Sitzungs-Cookie
+(„__Host-centric_konto“, nur über verschlüsselte Verbindungen, für Skripte der Seite nicht
+lesbar), das nach zwölf Stunden abläuft und beim Abmelden gelöscht wird. Sitzungen enden
+nach dreißig Minuten ohne Eingabe von selbst, spätestens nach zwölf Stunden.</p>
+<p>Zur Abwehr automatisierter Versuche führt die Anwendung ein Sicherheitsprotokoll mit
+Zeitpunkt, Vorgang, Ergebnis und einer gekürzten, mit einem geheimen Schlüssel gebildeten
+Prüfsumme der IP-Adresse, je nach Vorgang auch dem Tag des Vorgangs, dem Anmeldeweg
+und einer kurzen Angabe zum Vorgang; bei Vorgängen angemeldeter Personen kommen deren
+Rolle, interne Kennung und die Kennung des Betriebs hinzu. Einträge, die älter als dreißig Tage sind, werden bei
+Bereinigungsläufen entfernt. Diese Läufe finden derzeit nicht nach einem festen Zeitplan
+statt; Einträge können deshalb auch länger als dreißig Tage gespeichert sein.</p>
+<p>Auf dem Gerät legt die Anwendung außer dem Sitzungsmerkmal ab: die zuletzt geladene
+Ansicht, damit sie ohne Verbindung lesbar bleibt (sie wird beim Abmelden gelöscht; endet
+die Sitzung ohne Abmelden, bleibt sie auf dem Gerät, bis eine neue Anmeldung sie ersetzt,
+und wird nur der Sitzung angezeigt, mit der sie geladen wurde); noch
+nicht übertragene Zeitstempel (offline ggf. samt Koordinate bis zur Server-Rückmeldung
+ohne Höchstdauer); Push-Adresse („centric:pushgeraet“); gewählte Darstellung und Bedienzustände
+im lokalen bzw. Sitzungsspeicher („centric.thema“, „centric.glas“, „centric.seitenleiste“,
+„centric.lesefenster“, „centric.tablet.nav“, „centric:sitzungsende“, „centric:anmeldeweg“).</p>
+<p>Die Betreibersicht ist der Zugang, mit dem wir als Anbieter die Plattform verwalten.
+Sie zeigt keine Namen, Dienstpläne, Arbeitszeiten oder Abwesenheiten der Beschäftigten.
+Sie enthält: die Vertrags- und Abrechnungsangaben der Betriebe mit Ansprechperson,
+Kontaktangabe, Anschrift und Umsatzsteuer-Identifikationsnummer; geänderte
+Anmeldeadressen (alte und neue Adresse), um Kontoübernahmen zu erkennen; je Person ohne
+Namen die Rolle, den Status sowie das Ein- und Austrittsdatum als Grundlage der
+Abrechnung; die Liste der selbst angelegten Testbetriebe mit Betriebsname, Branche,
+gegebenenfalls E-Mail-Adresse und der Prüfsumme der IP-Adresse (Abschnitt 5); sowie
+Auszüge aus dem Sicherheitsprotokoll ohne Personenkennung. Die in der Produktion aktive
+Lohnfreigabe durch einzeln benannte Personen (<code>CENTRIC_LOHN_FREIGABE_PERSON=true</code>)
+und weitere optionale Funktionen können zusätzliche Angaben bis zu Namen und Kontaktwegen zeigen.</p>
+<p>Für den E-Mail-Versand aus der Anwendung ist der E-Mail-Dienst der IONOS SE eingerichtet
+(SMTP). Darüber können versendet werden: Mitteilungen zum Konto — etwa zum Zurücksetzen des Passworts und Hinweise zur
+Kontosicherheit, soweit die jeweilige Funktion eingeschaltet ist — sowie Benachrichtigungen über neue
+Mitteilungen; welche Benachrichtigungen sie erhält, stellt jede Person in der Anwendung
+ein. Eine Benachrichtigung enthält
+einen allgemeinen Hinweis und den Namen des Betriebs, nicht den Inhalt der Mitteilung.
+Verarbeitet werden dafür die E-Mail-Adresse der empfangenden Person und der Inhalt der
+E-Mail.</p>
+<p>Push-Mitteilungen sind in der Anwendung eingerichtet. Sie gehen nur an Geräte, auf
+denen eine angemeldete Person sie selbst einschaltet und im Browser erlaubt; dafür
+speichern wir die vom Browser vergebene Empfangsadresse des Geräts. Zugestellt werden sie
+über den Push-Dienst des jeweiligen Browserherstellers (etwa Google, Mozilla, Apple oder
+Microsoft). Eine Push-Mitteilung enthält einen allgemeinen Hinweis ohne Namen und ohne
+Planinhalte.</p>
+<p>Die Standortprüfung beim Stempeln ist je Betrieb voreingestellt aus und wird nur von
+diesem eingeschaltet. Ist sie eingeschaltet, übermittelt das Gerät beim Stempeln eine
+Position; der Server vergleicht sie mit dem hinterlegten Ort und speichert nur das Ergebnis
+(innerhalb, außerhalb, nicht bewertbar), die gerundete Entfernung, die Messgenauigkeit und
+den Bezugsort, nicht die Koordinate. Die Prüfung ist nie Voraussetzung für die Buchung der
+Arbeitszeit.</p>
 
 <h2>7. Aufbewahrung und Löschung</h2>
-<p>Aufbewahrungsfristen sind je Betrieb einstellbar. Voreingestellt: Plan- und Zeitdaten
-24 Monate, Stammdaten 6 Monate nach Austritt (danach Anonymisierung), Abwesenheitsgründe
-3 Monate.</p>
+<p>Voreingestellt: Plan- und Zeitdaten 24 Monate, Stammdaten 6 Monate nach Austritt
+(Anonymisierung), Abwesenheitsgründe 3 Monate, Änderungsübersicht 60 Tage. Automatische
+Löschung ist aus („vorschau“); den Lauf löst die Leitung aus.</p>
 
 <h2>8. Empfänger und Hosting</h2>
-<p>Die Anwendung CENTRIC läuft auf einem virtuellen Server, den wir bei der IONOS SE
-mieten; das Rechenzentrum steht in Spanien, einem Mitgliedstaat der EU. Mit IONOS besteht
-ein Auftragsverarbeitungsvertrag. Den Betrieb der Server-Plattform erbringt für IONOS die
-Arsys Internet S.L.U., Logroño (Spanien). Eine aktuelle Liste der Unterauftragsverarbeiter
-mit Sitz und Zweck ist Bestandteil der AV-Unterlagen und wird auf Anfrage übersandt.</p>
-<p>Für die Speicherung und Verarbeitung findet keine Übermittlung in ein Drittland statt;
-optionale Dienste mit Drittlandbezug — der serverseitige E-Mail-Versand und
-Push-Mitteilungen — sind derzeit nicht aktiviert.</p>
+<p>Server: IONOS SE, Spanien (EU); AVV vom 09.12.2026 (V1.4, Stand 10/2026; Anhang 2 V4.6:
+Arsys Internet S.L.U., Spanien; Acronis Germany GmbH, Cloud Backup, Region unbestätigt;
+1&amp;1 Mail &amp; Media GmbH, E-Mail; Open-Xchange GmbH, Webmail soweit genutzt). Das
+restic-Repository lag laut Prüfung 10.12.2026 auf dem Produktionsserver (kein externes Ziel
+belegt).</p>
+<p>E-Mail: IONOS SMTP (Anhang-1-Abgleich offen). Push: Browserhersteller (Abschnitt 6,
+Drittland möglich). Google Ads (nur öffentliche Marketingwebsite, derzeit deaktiviert;
+ausschließlich nach Einwilligung gemäß Abschnitt 3): Google Ireland Limited / Google LLC
+(USA, Drittland möglich). Die Anwendung CENTRIC bleibt hiervon vollständig frei. Externe KI
+ist nicht angebunden (keine Übermittlung).</p>
 
 <h2>9. Ihre Rechte</h2>
 <p>Sie haben das Recht auf Auskunft (Artikel 15), Berichtigung (Artikel 16), Löschung
@@ -1719,7 +2895,7 @@ Push-Mitteilungen — sind derzeit nicht aktiviert.</p>
 Aufsichtsbehörde zu beschweren.</p>
 
 <h2>10. Änderungen</h2>
-<p>Wir passen diese Erklärung an, wenn sich die Verarbeitung ändert. Stand: August 2026.</p>
+<p>Wir passen diese Erklärung an, wenn sich die Verarbeitung ändert. Stand: Dezember 2026.</p>
 <p class="klein muster">Hinweis: Dieser Text ist eine Vorlage und vor der Veröffentlichung
 rechtlich zu prüfen und an die tatsächlichen Verhältnisse anzupassen.</p>
 </div>''', "sect-titel"))
@@ -1727,68 +2903,81 @@ rechtlich zu prüfen und an die tatsächlichen Verhältnisse anzupassen.</p>
 seiten["agb.html"] = dict(
     title="Allgemeine Geschäftsbedingungen — CENTRIC",
     desc="Vertragsbedingungen für die Überlassung der Software CENTRIC im Abonnement.",
-    body=sect('''<h1>Allgemeine Geschäftsbedingungen</h1>
-<div class="recht">
-<h2>§ 1 Geltungsbereich</h2>
-<p>Diese Bedingungen gelten für die Überlassung der Software CENTRIC zur Nutzung über das
-Internet gegenüber Unternehmern im Sinne des § 14 BGB. Abweichende Bedingungen des Kunden
-werden nur wirksam, wenn wir ihnen schriftlich zustimmen.</p>
+    body=sect('<div class="sect-kopf"><h1>Allgemeine Geschäftsbedingungen</h1></div>', "sect-titel") + sect(f'''<div class="recht">
+<p class="muster" id="entwurf"><strong>Vertragsentwurf.</strong> In der Vorveröffentlichung gelten keine Zusagen;
+Konditionen, Testphase, Laufzeit, Abrechnung und Datenmitnahme werden im Einzelvertrag vereinbart.</p>
+<h2>§ 1 Geltungsbereich und Vertragspartner</h2>
+<p>Gilt für CENTRIC (SaaS) von Rinat Schmidt, Berliner Straße 49, 64839 Münster (Gründung
+der CENTRIC UG (haftungsbeschränkt) in Vorbereitung; besteht noch nicht) gegenüber
+Unternehmern (§ 14 BGB). Abweichende Bedingungen nur bei schriftlicher Zustimmung.</p>
 
-<h2>§ 2 Vertragsgegenstand</h2>
-<p>Wir stellen die jeweils aktuelle Fassung der Software für die Vertragslaufzeit zur
-Nutzung bereit und speichern die vom Kunden eingestellten Daten. Ein Anspruch auf
-Überlassung des Quellcodes besteht nicht.</p>
+<h2>§ 2 Gegenstand des Vertrags</h2>
+<p>Nutzung der aktuellen Software und Speicherung der Kundendaten; kein Quellcode-Anspruch.
+Prüffunktionen sind Hinweise, keine Rechtsberatung.</p>
 
-<h2>§ 3 Testphase</h2>
-<p>Die Testphase beträgt 30 Tage ab Bereitstellung und ist unentgeltlich. Sie endet
-automatisch und geht nicht in ein kostenpflichtiges Abonnement über.</p>
+<h2>§ 3 Testphase und Pilotzugang</h2>
+<p>Die Testphase beträgt 30 Tage ab Bereitstellung (nur Grundtarif kostenlos; Pakete,
+Intelligence, Zusatzkontingente, Support und Services separat). Pilotunternehmen erhalten
+60 Tage frei (Grundtarif, Pakete, Intelligence inkl. Kontingent; Nachbuchungen/Services
+separat). Keine automatische Umwandlung; keine Wartefrist vor regulären Kunden.</p>
 
-<h2>§ 4 Vergütung</h2>
-<p>Die Vergütung richtet sich nach der zum Zeitpunkt der Bestellung gültigen Preisliste
-und wird je Betrieb und Monat berechnet. Sie setzt sich zusammen aus der Grundgebühr der
-gebuchten Stufe, einer Pauschale je Planer-Zugang über dem Kontingent dieser Stufe, einem
-Zuschlag je Standort über dem Kontingent dieser Stufe — bemessen nach der Personenzahl des
-jeweiligen zusätzlichen Standorts — sowie den gebuchten Branchenpaketen. In das Kontingent
-zählen die jeweils größten Standorte. Zugänge für Beschäftigte, Schichtverantwortung,
-Betriebsrat und Organisationsleitung sind unentgeltlich und in der Zahl nicht begrenzt.
-Alle Preise verstehen sich zuzüglich der gesetzlichen Umsatzsteuer. Die Abrechnung erfolgt
-monatlich im Voraus.</p>
+<h2>§ 4 Preise und Zahlung</h2>
+<p>Die Vergütung richtet sich nach Preisversion {PREISQUELLE.get("version", "2026-12-24")}
+je Betrieb und Monat nach kundenweiter Zahl aktiver Beschäftigter (Basis bis 50, Business
+bis 150, Enterprise bis 300, Corporate bis 500). Ab {int(KONTAKT_AB_MITARBEITER)} aktiven
+Beschäftigten oder bei Sonderanforderungen: CENTRIC Individual (ab
+{euro_de(INDIVIDUAL_AB) if INDIVIDUAL_AB is not None else "Vereinbarung"} netto/Monat, auf
+Anfrage). Standortübergreifende Planung ab Basis; jeder weitere Standort
+{euro_de(ZUSATZ_STANDORT) + " netto/Monat" if ZUSATZ_STANDORT is not None else "nach Preisliste"}.</p>
+<p>Der erste aktive, planungsberechtigte Betriebsleiter ist zusätzlich inklusive. Weitere
+Betriebsleiter {euro_de(ZUSATZ_BL) if ZUSATZ_BL is not None else "nach Preisliste"},
+Zusatz-Planer {euro_de(ZUSATZ_PLANER) + (f" · {kennzeichnung(PLANER_BLOCK)}" if kennzeichnung(PLANER_BLOCK) else "") if ZUSATZ_PLANER is not None else "nach Preisliste"}
+und Pakete getrennt. Enterprise: 2, Corporate: 3 Pakete inklusive (Specialized: Anrechnung
+bis {euro_de(INKL_ANRECHNUNG) if INKL_ANRECHNUNG is not None else "Preisliste"} je Platz;
+Klinik enthält Pflege).</p>
+<p>Wachstumsschutz: {int(WACHSTUM_TAGE) if WACHSTUM_TAGE is not None else 69} Tage rollierend
+(12 Monate je Tarif, {int(WACHSTUM_TOL) if WACHSTUM_TOL is not None else 10} % Toleranz);
+keine rückwirkenden Gebühren, keine automatische Umstellung. Wechsel frühestens zum Ersten
+des Folgemonats. Preise zzgl. USt., Rechnung monatlich im Voraus (SEPA geplant, noch aus).
+Kostenpflichtige Online-Buchung ist derzeit deaktiviert; Jahresvorauszahlung und Pilot
+(60 Tage frei, dann 20 % für 12 Monate) nicht kombinierbar.</p>
 
 <h2>§ 5 Laufzeit und Kündigung</h2>
-<p>Der Vertrag läuft auf unbestimmte Zeit und kann von beiden Seiten mit einer Frist von
-einem Monat zum Monatsende gekündigt werden. Das Recht zur außerordentlichen Kündigung
-bleibt unberührt.</p>
+<p>Unbestimmte Zeit, Kündigung in Textform ein Monat zum Monatsende (nach Jahresvorauszahlung
+monatliche Fortsetzung). Außerordentliche Kündigung sowie zwingende Rechte nach dem EU Data
+Act (VO (EU) 2023/2854), soweit anwendbar, bleiben unberührt.</p>
 
-<h2>§ 6 Pflichten des Kunden</h2>
-<p>Der Kunde ist für die Richtigkeit der eingestellten Daten, die Vergabe von Zugängen und
-die Einhaltung arbeits-, tarif- und mitbestimmungsrechtlicher Vorgaben verantwortlich. Die
-Prüffunktionen der Software unterstützen ihn dabei, ersetzen aber weder rechtliche Beratung
-noch seine eigene Prüfung.</p>
+<h2>§ 6 Verfügbarkeit</h2>
+<p>Verfügbarkeit und Wartung werden im Einzelvertrag vereinbart. Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet. Keine RPO-/RTO-Zusage.</p>
 
-<h2>§ 7 Verfügbarkeit</h2>
-<p>Wir schulden eine Verfügbarkeit von 99 % im Monatsmittel, gemessen am Monatsende und
-ohne angekündigte Wartungsfenster. Wartungsarbeiten kündigen wir vorher an und legen sie
-außerhalb üblicher Übergabezeiten.</p>
+<h2>§ 7 Pflichten des Kunden</h2>
+<p>Verantwortung für Daten, Zugänge, Arbeits-, Tarif- und Mitbestimmungsrecht liegt beim
+Kunden. Ein genehmigter Einrichtungszugriff endet nach max. vier Stunden oder sofort bei
+Widerruf bzw. Übergabe.</p>
 
-<h2>§ 8 Datenschutz</h2>
-<p>Soweit wir personenbezogene Daten im Auftrag des Kunden verarbeiten, schließen die
-Parteien vor Beginn der Verarbeitung einen Vertrag nach Artikel 28 DSGVO.</p>
+<h2>§ 8 Haftung</h2>
+<p><strong>AGB-rechtlich zu prüfen; nicht vertragsreif.</strong> Unberührt bleiben Vorsatz,
+grobe Fahrlässigkeit, Leben/Körper/Gesundheit, ProdHaftG, Garantien und zwingendes Recht.
+Einfache Fahrlässigkeit wird bis zur Prüfung im Einzelvertrag geregelt.</p>
 
-<h2>§ 9 Datenmitnahme</h2>
-<p>Der Kunde kann seine Daten jederzeit vollständig in offenen Formaten exportieren. Nach
-Vertragsende löschen wir die Daten nach Ablauf einer vereinbarten Frist und bestätigen die
-Löschung.</p>
+<h2>§ 9 Datenschutz</h2>
+<p>Auftragsverarbeitung nur nach vorherigem Vertrag gemäß Artikel 28 DSGVO.</p>
 
-<h2>§ 10 Haftung</h2>
-<p>Wir haften unbeschränkt bei Vorsatz und grober Fahrlässigkeit sowie bei Verletzung von
-Leben, Körper und Gesundheit. Bei leicht fahrlässiger Verletzung wesentlicher
-Vertragspflichten ist die Haftung auf den vertragstypischen, vorhersehbaren Schaden
-begrenzt. Im Übrigen ist die Haftung ausgeschlossen.</p>
+<h2>§ 10 Änderungen</h2>
+<p>Wesentliche Vertrags- oder Preisänderungen nur mit ausdrücklicher Zustimmung;
+Zustimmungsfiktion AGB-rechtlich zu prüfen.</p>
 
-<h2>§ 11 Schlussbestimmungen</h2>
-<p>Es gilt deutsches Recht unter Ausschluss des UN-Kaufrechts. Gerichtsstand ist der Sitz
-des Anbieters, soweit der Kunde Kaufmann ist. Sollten einzelne Bestimmungen unwirksam sein,
-bleibt der Vertrag im Übrigen wirksam.</p>
+<h2>§ 11 Export und Vertragsende</h2>
+<p>Export in CSV/JSON; Data-Act-Rechte bleiben unberührt. Löschung nach Weisung, soweit
+belegt (Bestätigung nur über erfolgte Löschungen mit Ausnahmen). Sicherungskopien bis
+zwölf monatliche Stände; keine 60-Tage-Zusage. Aufbewahrungspflichten unberührt.</p>
+
+<h2>§ 12 Nutzungsrechte</h2>
+<p>Nicht ausschließliches Nutzungsrecht für die Vertragslaufzeit; Daten bleiben beim Kunden.</p>
+
+<h2>§ 13 Schlussbestimmungen</h2>
+<p>Deutsches Recht ohne UN-Kaufrecht; Gerichtsstand Sitz des Anbieters (Kaufleute).
+Salvatorische Regelung.</p>
 <p class="klein muster">Hinweis: Diese Bedingungen sind eine Vorlage und vor der Verwendung
 anwaltlich zu prüfen.</p>
 </div>''', "sect-titel"))
@@ -1796,15 +2985,15 @@ anwaltlich zu prüfen.</p>
 seiten["barrierefreiheit.html"] = dict(
     title="Barrierefreiheit — CENTRIC",
     desc="Erklärung zur Barrierefreiheit dieser Website.",
-    body=sect('''<h1>Erklärung zur Barrierefreiheit</h1>
-<div class="recht">
+    body=sect('<div class="sect-kopf"><h1>Erklärung zur Barrierefreiheit</h1></div>', "sect-titel") + sect('''<div class="recht">
 <p class="lead">Ein Schichtbetrieb kennt keine Ausnahme. Wer nachts um drei den eigenen Plan
 aufruft, muss ihn lesen können — mit müden Augen, auf einem kleinen Bildschirm, notfalls
 mit einem Screenreader.</p>
 
 <h2>Geltungsbereich</h2>
-<p>Diese Erklärung bezieht sich ausschließlich auf diese Website. Für die Anwendung CENTRIC
-liegt bisher keine eigene Erklärung vor.</p>
+<p>Diese Erklärung bezieht sich auf diese öffentliche Website. Für die Anwendung CENTRIC
+(Crystal 1.5) laufen automatisierte Barrierefreiheitsprüfungen (u. a. axe-core); eine
+eigenständige vollständige Barrierefreiheitserklärung für die Anwendung liegt noch nicht vor.</p>
 
 <h2>Anspruch</h2>
 <p>Wir richten diese Website an den Web Content Accessibility Guidelines in Fassung 2.2,
@@ -1814,8 +3003,9 @@ Konformitätsstufe AA, aus.</p>
 <ul class="tick gross">
 <li>Der Akzentton ist auf hellen Flächen eigens abgedunkelt, damit Text und Bedienelemente
 das Kontrastverhältnis 4,5:1 erreichen</li>
-<li>Karten haben einen sichtbaren Rand, weil Weiß auf der Grundfläche allein nur rund
-1,1:1 Unterschied ergibt</li>
+<li>Karten und Bedienflächen grenzen sich in Crystal 1.5 (Soft Apricot und Midnight Amber)
+durch sichtbare Kanten vom Hintergrund ab und schalten bei reduziertem Transparenzbedarf oder
+erhöhtem Kontrast auf opake Flächen um</li>
 <li>Bedienbarkeit über die Tastatur, sichtbare Fokusanzeige, Sprungmarke zum Inhalt</li>
 <li>Semantische Struktur mit Überschriftenhierarchie, Bereichsauszeichnungen und
 beschrifteten Formularfeldern</li>
@@ -1824,13 +3014,15 @@ beschrifteten Formularfeldern</li>
 </ul>
 
 <h2>Bekannte Einschränkungen</h2>
-<p>Die Trommel auf der Startseite wird mit dem Zeiger gedreht. Alle Bereiche, die sie zeigt,
-sind ebenso über die Hauptnavigation erreichbar.</p>
+<p>Website und Crystal-1.5-Oberfläche der Anwendung werden automatisiert geprüft (axe-core,
+WCAG 2.2 A und AA, hell und dunkel, 320 bis 1280 Pixel Breite). Eine Prüfung mit Hilfsmitteln
+wie Screenreadern durch Betroffene steht sowohl für die Website als auch für die Anwendung noch
+aus.</p>
 
 <h2>Rückmeldung</h2>
 <p>Sind Ihnen Barrieren aufgefallen, schreiben Sie an
 <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a>.</p>
-<p class="klein muster">Stand: August 2026. Diese Erklärung wird bei wesentlichen Änderungen
+<p class="klein muster">Stand: Dezember 2026. Diese Erklärung wird bei wesentlichen Änderungen
 überprüft.</p>
 </div>''', "sect-titel"))
 
@@ -1838,14 +3030,76 @@ seiten["404.html"] = dict(
     title="Seite nicht gefunden — CENTRIC",
     desc="Diese Seite existiert nicht.",
     body=sect('''<div class="vier">
-<p class="eyebrow">Fehler 404</p>
 <h1>Diese Seite gibt es nicht</h1>
-<p class="lead">Anders als ein Dienstplan lässt sich eine fehlende Seite nicht ausrechnen.
+<p class="lead">Fehler 404. Anders als ein Dienstplan lässt sich eine fehlende Seite nicht ausrechnen.
 Vielleicht hilft einer dieser Wege weiter.</p>
 <div class="hero-akt">
   <a class="btn btn-primary btn-gross" href="index.html">Zur Startseite</a>
-  <a class="btn btn-ghost btn-gross" href="funktionen.html">Funktionen</a>
+  <a class="link-pfeil" href="funktionen.html">Funktionen</a>
   <a class="btn btn-ghost btn-gross" href="kontakt.html">Kontakt</a>
+</div>
+</div>''', "sect-titel"))
+
+
+# ── Beispielseite (lokal, Crystal 1.5) ────────────────────
+# demo.html: eigenständige Beispielansicht mit erfundenen Daten. Nicht in sitemap.xml, noindex (kopf_adressen), nicht in der
+# Navigation; ohne Skript stehen Woche, Besetzung und alle Anträge im Text.
+seiten["demo.html"] = dict(
+    title="Beispielansicht — CENTRIC",
+    desc="Beispielansicht mit erfundenen Daten: Wochenplan, Besetzung und Anträge. Keine Anwendung, keine Anmeldung, keine Buchung.",
+    body=f"""
+{sect(kopfzeile("Beispielansicht", "Plan, Besetzung und Anträge, an einem Beispiel",
+                "So sehen die drei Ansichten aus. Alle Namen, Zahlen und Anträge sind erfunden.", tag="h1") +
+      '<p class="demo-hinweis" role="note"><b>Beispiel, keine Anwendung.</b> Es gibt hier keine Anmeldung, keine Registrierung und keine '
+      'Buchung. Eingaben und Entscheidungen bleiben in diesem Browserfenster und werden weder gespeichert noch gesendet.</p>', "sect-titel")}
+
+{sect(kopfzeile("Wochenplan", "Der Plan wird gerechnet",
+                "Aus Zyklus und Startpunkt jeder Gruppe wird jeder Tag berechnet, vorwärts wie rückwärts. Wechseln Sie die Woche mit "
+                "den Knöpfen oder springen Sie um Jahre.") + plan_karte(), "", "plan")}
+
+{sect(kopfzeile("Besetzung", "Lücken frühzeitig erkennen") + besetzung_karte(demo=True), "", "besetzung-demo")}
+
+{sect(kopfzeile("Anträge", "Urlaub und Tausch an einer Stelle",
+                "Wählen Sie einen Antrag mit Maus, Tastatur oder Berührung. Die Entscheidung gilt nur im Beispiel.") +
+      antraege_karte(demo=True), "", "antraege-demo")}
+
+{sect('<p>Mehr zu den Funktionen: <a class="link-pfeil" href="funktionen.html">Funktionen im Detail</a> · '
+      '<a class="link-pfeil" href="kontakt.html#demo">Vorführung anfragen</a></p>', "")}
+""")
+
+# ── Bestätigungsseite (danke.html) ──────────────────────────────────────────
+# Nicht in sitemap.xml, noindex/follow + no-referrer (kopf_adressen), nicht in Navigation/Footer.
+# Ohne gültige Quittung (< 5 min in sessionStorage) wird neutraler Zustand ohne vorgetäuschte Übermittlung gezeigt.
+seiten["danke.html"] = dict(
+    title="Anfragebestätigung — CENTRIC",
+    desc="Statusseite nach Übermittlung einer Anfrage über das CENTRIC-Kontaktformular.",
+    body=sect('''<div class="danke-karte" data-danke-seite="1">
+<h1 id="danke-titel">Keine aktuelle Anfrage übermittelt.</h1>
+<div id="danke-leer">
+  <p>Diese Seite zeigt die Bestätigung direkt nach dem Absenden unseres Kontaktformulars. Wenn Sie uns ein Anliegen senden möchten, nutzen Sie bitte das Formular.</p>
+  <div class="danke-akt">
+    <a class="btn btn-primary btn-gross" href="kontakt.html">Zum Kontaktformular</a>
+    <a class="link-pfeil" href="funktionen.html">Funktionen entdecken</a>
+    <a class="link-pfeil" href="preise.html">Preise ansehen</a>
+    <a class="link-pfeil" href="index.html">Zur Startseite</a>
+  </div>
+</div>
+<div id="danke-ok" hidden>
+  <p class="lead">Ihre Anfrage ist erfolgreich bei uns eingegangen.</p>
+  <p>Wir prüfen Ihr Anliegen und melden uns schnellstmöglich persönlich bei Ihnen. Ihre Anfrage ist unverbindlich. Es entstehen Ihnen dadurch keine Kosten oder vertraglichen Verpflichtungen.</p>
+  <p data-danke-art="vorfuehrung" hidden>Sie haben eine Produktvorführung angefragt. Wir stimmen einen passenden Termin persönlich mit Ihnen ab.</p>
+  <p data-danke-art="testzugang" hidden>Sie haben einen Testzugang angefragt. Ein Testzugang wird nicht automatisch angelegt; wir prüfen Ihre Anfrage und melden uns zum weiteren Vorgehen.</p>
+  <p data-danke-art="angebot" hidden>Sie haben ein Angebot angefragt. Wir prüfen Ihre Angaben und melden uns persönlich für die weiteren Details.</p>
+  <p data-danke-art="av" hidden>Sie haben AV-Unterlagen angefordert. Wir stellen Ihnen die angeforderten Unterlagen als Entwürfe zur Prüfung zusammen und melden uns bei Ihnen.</p>
+  <p data-danke-art="kontakt" hidden>Sie haben eine allgemeine Kontaktanfrage gesendet. Wir bearbeiten Ihr Anliegen und antworten Ihnen persönlich.</p>
+  <p data-danke-art="support" hidden>Sie haben eine Support-Anfrage gesendet. Wir sehen uns Ihr Anliegen an und melden uns persönlich bei Ihnen.</p>
+  <p class="danke-zustellung" id="danke-zustellung-weitergeleitet" hidden>Zustellhinweis: Ihre Anfrage wurde verschlüsselt über unseren Server an unser Postfach weitergeleitet.</p>
+  <p class="danke-zustellung" id="danke-zustellung-zwischengespeichert" hidden>Zustellhinweis: Da die direkte E-Mail-Weiterleitung derzeit nicht eingerichtet ist, wurde Ihre Anfrage sicher zwischengespeichert (nur für uns lesbar, höchstens 30 Tage).</p>
+  <div class="danke-akt">
+    <a class="btn btn-primary btn-gross" href="funktionen.html">Funktionen entdecken</a>
+    <a class="btn btn-ghost btn-gross" href="preise.html">Preise ansehen</a>
+    <a class="link-pfeil" href="index.html">Zur Startseite</a>
+  </div>
 </div>
 </div>''', "sect-titel"))
 
@@ -1854,745 +3108,487 @@ Vielleicht hilft einer dieser Wege weiter.</p>
 # CSS
 # ════════════════════════════════════════════════════════════════════════════
 
-CSS = """
+CSS = """/* Hallmark · v2.0.0 · theme: custom · posture: restrained · copy: verbatim · job: enquire, eine Vorführung anfragen */
+/* Hallmark · reworded "Ein Rechenkern, mehrere Fachwelten" to "Ein Rechenkern, vier Fachpakete" · E6-4, die Pakete sind technisch fertig */
+/* Hallmark · reworded "Branchenpakete: in Vorbereitung" to "Branchenpakete: Preis je Paket" · E6-4, Stand steht im Vorspann */
+/* Hallmark · reworded "Artikel 28 — schriftlich, vor dem ersten Datensatz" to "Auftragsverarbeitung nach Artikel 28, schriftlich vor dem ersten Datensatz" · 54, der Kleintitel ist in die Überschrift gewandert */
+/* Hallmark · waive 72 · div.instrument · der Dienstplan läuft bewusst über den Rahmen hinaus, denn ein gerechneter Plan hat kein Ende */
+/* Hallmark · waive 79 · hero · unter der Handlung folgt der gerechnete Dienstplan als Instrument und füllt den ersten Bildschirm */
+/* Hallmark · waive 77 · artikel-text und Kernplattform · Lesetext und die kurze Liste des gemeinsamen Kerns bleiben schmal, damit Zeilen lesbar bleiben */
+/* Hallmark · waive 49b · Titel der Leitfäden · die Titel der Leitfäden sind Überschriften und brechen auf schmalen Telefonen um wie jede Überschrift */
+/* Hallmark · waive 78 · Leitfäden und Artikel · Überschriften der Leitfäden sind Einträge einer Liste und keine Abschnittsköpfe */
 /* ══════════════════════════════════════════════════════════════════════════
-   CENTRIC — Website
+   CENTRIC — Website, Gestaltung Crystal 1.5 (Grundlage Hallmark-Überarbeitung 2026-12-03)
 
-   Haltung: durchgehender Betrieb. Der Grund ist Nacht, in ihn sind Bögen aus
-   Papier eingelegt — der Aushang ist das Licht. Aufgebaut wie ein Planbogen:
-   links eine Beschriftungsspalte, rechts das Feld, dazwischen eine
-   durchlaufende Haarlinie. Es gibt keine schwebenden Karten und keine runden
-   Ecken; rund ist auf dieser Seite ausschließlich eine Schicht.
+   Idee: der Plan als Bogen. Ein ruhiges Raster aus Linien
+   und Weißraum über Crystal-1.5-Oberflächen. Kupfer/Amber ist
+   die eine Akzentfarbe, Früh/Spät/Nacht sind die einzigen weiteren Töne.
+   Hallmark · posture: sachlich, skandinavisch reduziert, B2B · job: Schichtbetriebe
+   verstehen in Sekunden, was CENTRIC rechnet, und fragen eine Vorführung an.
+   Hallmark · nav: Kopf opak, Marke links, Anmelden und Menü rechts, alle Ziele ≥ 44 px.
+   Hallmark · hero: Überschrift, ein Satz, eine Handlung; darunter das Instrument.
+   Hallmark · footer: Adresse, vier Spalten Verweise, eine Zeile Grundsätze.
+   Hallmark · copy: verbatim · Preis-, Status- und Rechtswortlaute sind durch
+   pruefungen/website-quelle.test.js gepinnt; Gedankenstriche darin bleiben.
 
-   Schrift: Signal (schmale Signalschrift, trägt lange Komposita groß),
-   Lauf (Grotesk für Fließtext), Zaehl (Festbreite für alles Zählbare).
+   Dieselbe Marke und dieselben Tokens wie die Anwendung (src/v4/tokens.js). Die
+   Rohwerte stehen nur im Token-Block :root; die Erscheinungsbilder setzen Verweise.
+   Ohne Wahl folgt die Seite dem System; eine feste Wahl (Knopf im Kopf) hat Vorrang.
+   Schrift: Geist (OFL 1.1), lokal. Abstände auf der 4-px-Skala, eine Spaltenlücke.
    ══════════════════════════════════════════════════════════════════════════ */
 
-/* ── Nachtgrund: die Grundeinstellung der ganzen Seite ── */
 :root{
-  /* Übernommen aus src/farben.js der Anwendung, Satz C — der helle
-     Modus. Inhalt liegt auf Papier, der Grund ist einen Hauch
-     zurückgenommen, und die Hierarchie kommt aus der dunklen
-     Seitenleiste und der Typografie, nicht aus Rändern um jedes
-     Kästchen. Genau so ist diese Seite aufgebaut. */
-  --grund:#EDF2F4;              /* bg */
-  --flaeche:#FFFFFF;            /* flaeche · das Papier */
-  --still:#E1EAEE;              /* flaecheStill · Sea Salt */
-  --tief:#001619;               /* sidebarTief · Blue Charcoal */
-  --sidebar:#071317;            /* sidebar · Midnight Edition */
-  --text:#071317;               /* 14,55:1 */
-  --text-dim:#3D4E55;
-  --text-schwach:#5B6B72;
-  --linie:#BCCDD4;              /* line */
-  --linie-weich:#CBDAE0;        /* lineSoft */
-  --linie-stark:#9DB3BC;        /* lineStark */
-  --akzent:#017070;             /* accent · 4,56:1 */
-  --akzent-hell:#028E8E;        /* accentHi */
-  --akzent-tief:#023441;        /* accentDeep · Natural Indigo */
-  --glanz:#50E8F4;              /* accentGlanz — nur auf Dunkel */
-  --akzent-flaeche:#DFF0F0;     /* accentLight */
-  --auf-akzent:#FFFFFF;         /* 5,91:1 auf dem Akzent */
-  --ok:#0E6B45; --warn:#955410; --danger:#4E0401; --violett:#316C81;
-  /* Schichtarten aus derselben Sammlung, Helligkeit fällt zur Nacht hin */
-  --fruh:#02A0A0; --spat:#017070; --nachtm:#023441;
-  --frei:#CBDAE0;              /* lineSoft — freie Zeiten treten zurück */
-  --leucht:none;                /* Leuchten gehört auf Dunkel, nicht aufs Papier */
-
-  --wrap:1280px;
-  --pad:clamp(20px,4vw,44px);
-  --rail:150px;
-  --spalt:40px;
-  --rand:max(var(--pad), calc((100vw - var(--wrap)) / 2 + var(--pad)));
-
-  --sig:"Signal","Jura",system-ui,sans-serif;
-  --lauf:"Lauf","Helvetica Neue",Arial,sans-serif;
-  --zaehl:"Zaehl",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+__TOKENS_ROH__
+__TOKENS_HELL__
+  --wrap:1200px;
+  --pad:clamp(16px,4vw,40px);
+  --spalt:clamp(24px,4vw,56px);
+  --mass:62ch;
+  --abschnitt:clamp(64px,8vw,112px);
+  --r-klein:4px; --r-mittel:8px; --r-gross:12px;
+  --ziel:44px;
+  --schrift:Geist,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
+  color-scheme:light;
 }
-
-/* ── Papierbogen: dieselben Rollen, andere Werte ──
-   Die abgedunkelten Akzente stammen aus dem Farbschema der Anwendung; die
-   Originaltöne tragen auf Sea Salt keinen Text (2,48:1 statt 4,5:1). */
-
+@media (prefers-color-scheme:dark){
+  :root:not([data-thema="hell"]){
+__TOKENS_DUNKEL__
+    color-scheme:dark;
+  }
+}
+:root[data-thema="dunkel"]{
+__TOKENS_DUNKEL__
+  color-scheme:dark;
+}
 
 *,*::before,*::after{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%; scroll-behavior:smooth; scroll-padding-top:96px}
+html{-webkit-text-size-adjust:100%; scroll-behavior:smooth; scroll-padding-top:80px; overflow-x:clip}
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
-  *,*::before,*::after{animation:none!important; transition-duration:.01ms!important}
-  .p-gitter{transform:none!important}
-  .p-gitter .m{opacity:1!important}
+  *,*::before,*::after{animation:none!important; transition:none!important}
 }
 
-body{
-  margin:0;
-  background:var(--grund);
-  color:var(--text);
-  font-family:var(--lauf);
-  font-size:17px;
-  line-height:1.62;
-  -webkit-font-smoothing:antialiased;
-  font-variant-numeric:tabular-nums;
-}
+body{margin:0; overflow-x:clip; background:var(--grund); color:var(--text); font-family:var(--schrift);
+  font-size:1.0625rem; font-weight:400; line-height:1.6; -webkit-font-smoothing:antialiased}
+.tab,.ra-zeilen,.p-tag,.p-lab{font-variant-numeric:tabular-nums}
 
 img,svg{max-width:100%}
 p{margin:0 0 1em}
+strong,b{font-weight:600}
 ul{margin:0 0 1em; padding-left:1.1em}
 
-h1,h2,h3{
-  font-family:var(--sig);
-  font-weight:300;
-  line-height:1.06;
-  letter-spacing:.015em;
-  text-wrap:balance;
-  margin:0 0 .34em;
-}
-h1{font-size:clamp(2.3rem,1.5rem + 3.4vw,4.3rem);
-  text-shadow:var(--leucht)}
-h2{font-size:clamp(1.75rem,1.25rem + 2.1vw,3rem);
-  text-shadow:var(--leucht)}
-h3,.zelle h2,.artikel h2,h2.tf-name{font-size:clamp(1.12rem,1.02rem + .5vw,1.4rem);
-  font-weight:500; line-height:1.2; margin-bottom:.5em}
-/* Die Stufe einer Überschrift beschreibt die Gliederung, nicht die Größe.
-   Auf zwei Seiten steht eine Kartengruppe direkt unter der h1 und ist damit
-   selbst die oberste Ebene — sie wird zur h2 und sieht aus wie vorher. */
-.zelle h2,.artikel h2,h2.tf-name{text-shadow:none}
+h1,h2,h3{font-family:var(--schrift); font-weight:600; line-height:1.15; letter-spacing:-.02em;
+  text-wrap:balance; margin:0 0 .4em; overflow-wrap:break-word; hyphens:manual; color:var(--text)}
+h1{font-size:clamp(2.25rem,1.5rem + 3.2vw,4rem); letter-spacing:-.03em; line-height:1.05}
+h2{font-size:clamp(1.625rem,1.3rem + 1.4vw,2.5rem)}
+h3,.artikel-eintrag h2,h2.tf-name,.zelle h2{font-size:1.1875rem; line-height:1.3; letter-spacing:-.01em; margin-bottom:.4em}
+.recht-kopf h1,.sect-titel h1{overflow-wrap:anywhere}
+code{overflow-wrap:anywhere}
 
 a{color:var(--akzent); text-decoration:none}
-a:hover{text-decoration:underline; text-underline-offset:.28em;
-  text-decoration-thickness:1px}
-:focus-visible{outline:2px solid var(--akzent); outline-offset:3px}
+a:hover{text-decoration:underline; text-underline-offset:.2em; text-decoration-thickness:1px}
+main p a:not(.btn),main li a:not(.btn),main dd a:not(.btn),main label a,.fuss-adr a{text-decoration:underline;
+  text-underline-offset:.2em; text-decoration-thickness:1px}
+:focus-visible{outline:3px solid var(--fokus); outline-offset:2px}
 
-.skip{position:absolute; left:-9999px; top:0; background:var(--akzent);
-  color:var(--auf-akzent); padding:14px 20px; z-index:100; font-family:var(--zaehl);
-  font-size:.8rem; letter-spacing:.1em; text-transform:uppercase}
-.skip:focus{left:0}
+.skip{position:absolute; left:8px; top:-200px; background:var(--flaeche); color:var(--text);
+  padding:12px 16px; z-index:100; font-weight:600; border:2px solid var(--fokus); border-radius:var(--r-mittel)}
+.skip:focus{top:8px}
 
 .wrap{max-width:var(--wrap); margin-inline:auto; padding-inline:var(--pad)}
 
-/* ── Marken und Beschriftungen: alles Zählbare in Festbreite ── */
-.rail-lab,.eyebrow,.kat,.band-lab{
-  font-family:var(--zaehl);
-  font-size:.7rem;
-  line-height:1.5;
-  letter-spacing:.3em;
-  text-transform:uppercase;
-  color:var(--text-schwach);
-  margin:0 0 1.1em;
-}
-.eyebrow.tint,.kat{color:var(--akzent)}
-.lead{font-size:clamp(1.08rem,1rem + .4vw,1.28rem); line-height:1.55;
-  color:var(--text-dim); max-width:60ch; margin-bottom:0}
-.klein{font-size:.87rem; line-height:1.6; color:var(--text-schwach); max-width:74ch}
-.klein.mitte{text-align:center}
-.mehr{margin:44px 0 0}
+.lead{font-size:clamp(1.125rem,1.05rem + .35vw,1.3125rem); line-height:1.5; color:var(--text-dim);
+  max-width:60ch; margin-bottom:0}
+.klein{font-size:.875rem; line-height:1.6; color:var(--text-schwach); max-width:52ch}
+.klein.mitte{text-align:left}
+.mehr{margin:32px 0 0}
+.sect>.wrap>:last-child{margin-bottom:0}
+
+/* ── Hinweis vor der Markteinführung: eine ruhige Zeile unter dem Kopf ── */
+.hinweis-band{margin:0; background:var(--warn-flaeche); color:var(--text); font-size:.875rem; line-height:1.5}
+.hinweis-band .wrap{padding-block:8px}
+.hinweis-band strong{font-weight:600}
 
 /* ══ Kopf ══════════════════════════════════════════════════════════════ */
-.kopf{position:sticky; top:0; z-index:60; background:rgba(237,242,244,.88);
-  backdrop-filter:blur(14px) saturate(1.4); border-bottom:1px solid var(--linie)}
-.kopf-in{display:flex; align-items:center; gap:clamp(16px,3vw,44px); min-height:66px}
-.marke{color:var(--text)}
+.kopf{position:sticky; top:0; z-index:60; background:var(--grund); border-bottom:1px solid var(--linie)}
+.kopf-in{display:flex; align-items:center; gap:16px; min-height:64px}
+.marke{display:inline-flex; align-items:center; min-height:var(--ziel); color:var(--text); border-radius:var(--r-klein)}
 .marke:hover{text-decoration:none}
-.wortmarke{display:inline-flex; align-items:center; gap:10px}
-.wortmarke-text{font-family:var(--sig); font-weight:500; font-size:1.02rem;
-  letter-spacing:.3em; line-height:1; padding-top:.1em}
-.nav{display:flex; gap:clamp(14px,2.2vw,30px); margin-left:auto}
-.nav a{font-family:var(--zaehl); font-size:.76rem; letter-spacing:.11em;
-  text-transform:uppercase; color:var(--text-dim); padding:8px 0;
-  border-bottom:1px solid transparent}
-.nav a:hover{color:var(--text); text-decoration:none; border-bottom-color:var(--linie-stark)}
-.nav a[aria-current]{color:var(--akzent); border-bottom-color:var(--akzent)}
-.kopf-akt{display:flex; align-items:center; gap:8px}
+.wortmarke{display:inline-flex; align-items:center; gap:12px}
+.wortmarke .bildmarke{display:block; flex-shrink:0}
+.wortmarke .wm{height:13px; width:auto}
+.fuss-marke .wortmarke .wm{height:15px}
+.wortmarke .wm-dunkel{display:var(--wm-dunkel)}
+.wortmarke .wm-hell{display:var(--wm-hell)}
+.nav{display:flex; gap:4px; margin-inline:auto}
+.nav a{font-size:.9375rem; font-weight:400; color:var(--text-dim); padding:0 12px; min-height:var(--ziel);
+  display:inline-flex; align-items:center; border-radius:var(--r-mittel)}
+.nav a:hover{color:var(--text); background:var(--still); text-decoration:none}
+.nav a[aria-current]{color:var(--text); font-weight:600; box-shadow:inset 0 -2px 0 var(--akzent);
+  border-radius:0}
+.kopf-akt{display:flex; align-items:center; gap:4px}
 
-/* ── Schalter: eckig, beschriftet wie an einem Gerät ── */
-.btn{
-  display:inline-flex; align-items:center; justify-content:center;
-  font-family:var(--zaehl); font-size:.76rem; letter-spacing:.11em;
-  text-transform:uppercase; padding:11px 18px;
-  border:1px solid var(--linie-stark); color:var(--text);
-  background:transparent; cursor:pointer; border-radius:0;
-  transition:background .16s, color .16s, border-color .16s;
-}
-.btn:hover{border-color:var(--akzent); color:var(--akzent);
-  background:var(--akzent-flaeche); text-decoration:none}
-.btn-voll-akzent{background:var(--akzent); color:var(--auf-akzent); border-color:var(--akzent)}
-.btn-voll-akzent:hover{background:transparent; color:var(--akzent); border-color:var(--akzent)}
-.btn-gross{padding:15px 26px; font-size:.8rem}
+/* ── Knöpfe ── */
+.btn{display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:var(--ziel);
+  padding:0 20px; font-family:var(--schrift); font-size:.9375rem; font-weight:600; border:1px solid var(--steuer);
+  color:var(--text); background:transparent; cursor:pointer; border-radius:var(--r-mittel); text-align:center;
+  line-height:1.25; white-space:nowrap; transition:background-color .14s, color .14s, border-color .14s}
+.btn:hover{background:var(--still); text-decoration:none}
+.btn:active{transform:translateY(1px)}
+.btn-voll-akzent,.btn-primary{background:var(--akzent); color:var(--auf-akzent); border-color:var(--akzent)}
+.btn-voll-akzent:hover,.btn-primary:hover{background:var(--akzent-hell); border-color:var(--akzent-hell)}
+.btn-gross{min-height:52px; padding:0 28px; font-size:1rem}
 .btn-voll{width:100%; margin-top:20px}
+.btn-kopf{padding:0 16px}
+.link-pfeil{display:inline-flex; align-items:center; min-height:var(--ziel); font-weight:600; color:var(--text);
+  text-decoration:underline; text-underline-offset:.25em; text-decoration-thickness:1px}
+.link-pfeil::after{content:""; margin-left:8px}
+.link-pfeil:hover{color:var(--akzent)}
 
-.burger{display:none; width:40px; height:36px; border:1px solid var(--linie-stark);
-  background:transparent; padding:11px 10px; cursor:pointer; border-radius:0}
-.burger span{display:block; height:1px; background:var(--text)}
-.burger span+span{margin-top:6px}
+/* Darstellung: ein Zeichen je Zustand (Kontrast = wie System, Sonne = hell, Mond = dunkel) */
+.thema-knopf,.burger{display:inline-flex; align-items:center; justify-content:center; width:var(--ziel);
+  height:var(--ziel); border:0; border-radius:var(--r-mittel); background:transparent; color:var(--text);
+  cursor:pointer; padding:0}
+.thema-knopf:hover,.burger:hover{background:var(--still)}
+.thema-knopf[hidden]{display:none}
+.thema-knopf svg{width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round}
+.tk-hell,.tk-dunkel{display:none}
+:root[data-thema="hell"] .tk-system,:root[data-thema="dunkel"] .tk-system{display:none}
+:root[data-thema="hell"] .tk-hell,:root[data-thema="dunkel"] .tk-dunkel{display:block}
+.burger{display:none; flex-direction:column; gap:4px}
+.burger span{display:block; width:20px; height:2px; border-radius:2px; background:var(--text)}
+.burger[aria-expanded="true"] span:first-child{transform:translateY(3px) rotate(45deg)}
+.burger[aria-expanded="true"] span:last-child{transform:translateY(-3px) rotate(-45deg)}
 
-/* ══ Abschnitte: der Planbogen ═════════════════════════════════════════ */
-.sect{padding:clamp(64px,7vw,112px) 0; background:var(--grund); color:var(--text);
-  position:relative}
-.sect>.wrap{position:relative; display:grid;
-  grid-template-columns:var(--rail) minmax(0,1fr); column-gap:var(--spalt)}
-.sect>.wrap>*{grid-column:2; min-width:0}
-/* die durchlaufende Linie zwischen Beschriftung und Feld */
-.sect>.wrap::before{content:""; position:absolute; top:-.6em; bottom:-.6em;
-  left:calc(var(--pad) + var(--rail) + var(--spalt)/2); width:1px;
-  background:var(--linie)}
-.sect-kopf{display:contents}
-.sect-kopf>.rail-lab,.sect>.wrap>.rail-lab{grid-column:1; align-self:start;
-  position:sticky; top:98px; margin:0}
-.sect-kopf>.titel{grid-column:2; margin-bottom:clamp(38px,4vw,60px)}
-.sect-kopf>.titel>h1,.sect-kopf>.titel>h2{margin-bottom:.3em}
+/* ══ Abschnitte ═══════════════════════════════════════════════════════ */
+.sect{padding-block:var(--abschnitt); background:var(--grund); color:var(--text); position:relative}
+.sect+.sect:not(.sect-hell):not(.dunkel):not(.sect-cta){border-top:1px solid var(--linie)}
+.sect-kopf{max-width:64ch; margin-bottom:clamp(32px,4vw,56px)}
+.sect-kopf>h1,.sect-kopf>h2{margin-bottom:.3em}
+.sect-kopf>.lead{margin-top:.6em}
+.sect-hell{background:var(--still); --text-schwach:var(--text-dim)}
+.dunkel{}
+.sect-titel{padding:clamp(48px,6vw,96px) 0 clamp(40px,4vw,64px)}
+.sect-titel h1{font-size:clamp(2.25rem,1.6rem + 2.4vw,3.25rem)}
+.sect-titel .sect-kopf{margin-bottom:0}
+.sect-titel+.sect{padding-top:clamp(40px,4vw,64px); border-top:0!important}
+.sect-titel .lead{margin-top:16px}
 
-.sect-hell{--grund:#E1EAEE}
-
-/* ── Midnight: die Rolle der Seitenleiste. Traditional Turquoise und
-   Fluorescent Blue leben laut Farbdatei genau hier — auf Dunkel. ── */
-.dunkel{
-  --grund:#071317; --flaeche:#001619; --still:#0C1E24;
-  --text:#EDF2F4; --text-dim:#9FB2B9; --text-schwach:#7A8D95;
-  --linie:#1E3138; --linie-weich:#152830; --linie-stark:#33454C;
-  --akzent:#02A0A0;             /* accentOrig · 5,87:1 auf der Seitenleiste */
-  --akzent-hell:#50E8F4;        /* accentGlanz */
-  --akzent-flaeche:#0C2A2E; --auf-akzent:#001619;
-  --fruh:#50E8F4; --spat:#02A0A0; --nachtm:#316C81; --frei:#1E3138;
-  --leucht:0 0 30px rgba(80,232,244,.3);
+/* ══ Kopf der Startseite ═══════════════════════════════════════════════ */
+.hero{padding-block:var(--abschnitt) 0}
+.hero>.wrap{display:grid; grid-template-columns:minmax(0,1fr); column-gap:var(--spalt)}
+.hero-text{max-width:44rem}
+.hero-branchen{display:none}
+@media (min-width:60rem){
+  .hero>.wrap{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); align-items:end}
+  .hero-branchen{display:block; border-top:1px solid var(--linie-stark); padding-top:16px}
 }
-.sect-titel{padding:clamp(52px,6vw,88px) 0 clamp(26px,3vw,40px)}
-.sect-titel+.sect{padding-top:clamp(30px,3vw,48px)}
-.sect-titel .lead{margin-top:1.2em}
-
-/* Planmuster als Atmosphäre — dieselbe Teilung wie im Raster oben */
-.sect-dunkel,.sect-nacht{
-  background:
-    repeating-linear-gradient(90deg, var(--linie-weich) 0 1px, transparent 1px 72px),
-    var(--grund);
-  border-block:1px solid var(--linie);
-}
-.sect-band{padding:clamp(30px,3.4vw,44px) 0; background:var(--flaeche);
-  border-block:1px solid var(--linie)}
-
-/* ══ Spiegelhalle — der Kopf der Startseite ════════════════════════════
-   Eine Rotunde aus leuchtenden Tafeln über stillem, spiegelndem Wasser.
-   Der HUD darüber ist reines DOM: Vignette, Haarlinienrahmen mit
-   Eckwinkeln, Masthead, Fokuszeile, Zugwink. Nur die Leinwand nimmt
-   Zeiger entgegen. */
-.halle{position:relative; height:100svh; min-height:600px; overflow:hidden;
-  background:radial-gradient(120% 70% at 50% 0%, #072429 0%, #001619 64%), #001619}
-.halle canvas{position:absolute; inset:0; width:100%; height:100%; display:block;
-  touch-action:pan-y; cursor:grab}
-.halle canvas.-zieht{cursor:grabbing}
-.halle.flach canvas{display:none}
-.halle .hud{position:absolute; inset:0; z-index:3; pointer-events:none; color:var(--text)}
-.halle .vignette{position:absolute; inset:0; background:
-  radial-gradient(130% 90% at 50% 42%, transparent 52%, rgba(4,10,12,.55) 100%),
-  linear-gradient(to bottom, rgba(4,10,12,.42) 0%, transparent 20%, transparent 62%, rgba(4,10,12,.62) 100%)}
-.halle .rahmen{position:absolute; inset:clamp(14px,2.4vh,26px);
-  border:1px solid var(--linie); box-shadow:inset 0 0 60px rgba(0,22,25,.5)}
-.halle .rahmen::before,.halle .rahmen::after{content:""; position:absolute;
-  width:9px; height:9px; border:1px solid rgba(2,160,160,.6)}
-.halle .rahmen::before{top:-1px; left:-1px; border-right:0; border-bottom:0}
-.halle .rahmen::after{bottom:-1px; right:-1px; border-left:0; border-top:0}
-.halle .mast{position:absolute; top:clamp(30px,6.6vh,66px); left:50%;
-  transform:translateX(-50%); width:92%; text-align:center}
-.halle .kicker{font-family:var(--zaehl); font-size:clamp(8.5px,.95vw,10px);
-  letter-spacing:.42em; text-transform:uppercase; color:var(--text-schwach);
-  margin:0 0 15px}
-.halle .kicker b{color:var(--akzent); font-weight:600}
-.halle .mast h1{margin:0 auto; font-weight:300; font-size:clamp(30px,5.6vw,66px);
-  line-height:1.06; letter-spacing:.015em; color:var(--text); max-width:17ch;
-  text-wrap:balance;
-  text-shadow:0 2px 44px rgba(80,232,244,.28), 0 1px 3px rgba(0,0,0,.55)}
-.halle .sub{margin:16px 0 0; font-size:clamp(10.5px,1.25vw,13px);
-  letter-spacing:.05em; color:var(--text-dim)}
-.halle .fokus{position:absolute; bottom:clamp(34px,7vh,74px); left:50%;
-  transform:translateX(-50%); width:92%; display:flex; flex-direction:column;
-  align-items:center; gap:13px}
-.halle .zaehler{display:flex; align-items:baseline; gap:7px;
-  font-family:var(--zaehl); font-size:12px; letter-spacing:.16em}
-.halle .zaehler .num{color:var(--akzent-hell); font-size:14px;
-  text-shadow:0 0 16px rgba(80,232,244,.5)}
-.halle .zaehler i{color:var(--text-schwach); font-style:normal}
-.halle .zaehler span:last-child{color:var(--text-dim)}
-.halle .name{font-family:var(--sig); font-weight:300;
-  font-size:clamp(20px,3.4vw,34px); letter-spacing:.12em; text-transform:uppercase;
-  color:var(--text); text-shadow:0 2px 30px rgba(80,232,244,.28), 0 1px 2px rgba(0,0,0,.6);
-  will-change:transform,opacity,filter}
-@keyframes fokusTausch{from{opacity:0; transform:translateY(9px); filter:blur(5px)}
-  to{opacity:1; transform:none; filter:blur(0)}}
-.halle .name.-tausch{animation:fokusTausch .5s cubic-bezier(.22,.61,.36,1) both}
-.halle .punkte{display:flex; align-items:center; gap:9px; margin-top:2px}
-.halle .punkte i{width:5px; height:5px; border-radius:4px;
-  background:var(--linie-stark);
-  transition:width .5s cubic-bezier(.22,.61,.36,1), background .5s ease, box-shadow .5s ease}
-.halle .punkte i.-an{width:22px; background:var(--akzent-hell);
-  box-shadow:0 0 12px rgba(80,232,244,.55)}
-.halle .fokus-link{pointer-events:auto; margin-top:6px; font-family:var(--zaehl);
-  font-size:.68rem; letter-spacing:.2em; text-transform:uppercase; color:var(--akzent);
-  border:1px solid rgba(2,160,160,.5); padding:9px 16px}
-.halle .fokus-link:hover{background:var(--akzent-flaeche); text-decoration:none}
-.halle .wink{position:absolute; bottom:clamp(34px,7vh,74px);
-  right:clamp(26px,4vw,58px); display:flex; align-items:center; gap:9px; margin:0;
-  font-family:var(--zaehl); font-size:10px; letter-spacing:.26em;
-  text-transform:uppercase; color:var(--text-dim); transition:opacity .8s ease}
-.halle .wink::before{content:""; width:22px; height:1px;
-  background:var(--text-schwach); animation:winkSchub 2.4s ease-in-out infinite}
-@keyframes winkSchub{0%,100%{transform:translateX(0); opacity:.35}
-  50%{transform:translateX(6px); opacity:.9}}
-/* Einblendung: nur wenn das Skript da ist, wird zuerst versteckt */
-.halle-js .halle .mast,.halle-js .halle .fokus,.halle-js .halle .wink{opacity:0;
-  transition:opacity 1.1s ease, transform 1.1s cubic-bezier(.22,.61,.36,1)}
-.halle-js .halle .mast{transform:translateX(-50%) translateY(-12px)}
-.halle-js .halle .fokus{transform:translateX(-50%) translateY(14px)}
-body.-bereit .halle .mast{opacity:1; transform:translateX(-50%) translateY(0)}
-body.-bereit .halle .fokus{opacity:1; transform:translateX(-50%) translateY(0)}
-body.-bereit .halle .wink{opacity:1}
-body.-gezogen .halle .wink{opacity:0!important}
-.halle-js .halle .rahmen{opacity:0; transition:opacity 1.6s ease}
-body.-bereit .halle .rahmen{opacity:1}
-@media (max-width:620px){
-  .halle .wink{display:none}
-  .halle .fokus{bottom:clamp(26px,5vh,40px)}
-}
-
-.hero-akt{display:flex; gap:10px; flex-wrap:wrap; margin-top:clamp(28px,3vw,40px)}
-
-/* Der Plan als Instrument. Er läuft rechts aus dem Bild — er hört nicht auf. */
-.instrument{position:relative; z-index:1; border-top:1px solid var(--linie-stark);
-  background:var(--flaeche); overflow:hidden}
-.instrument-leiste{display:grid; grid-template-columns:var(--rail) minmax(0,1fr) auto;
-  column-gap:var(--spalt); align-items:end; padding-block:22px 20px}
-.i-stand .rail-lab{margin-bottom:.5em}
-.i-datum{font-family:var(--sig); font-weight:300; font-size:clamp(1.6rem,1.1rem + 1.8vw,2.5rem);
-  line-height:1; margin:0; letter-spacing:.02em}
-.i-steuer{display:flex; gap:0; flex-wrap:wrap}
-.i-steuer button{font-family:var(--zaehl); font-size:.72rem; letter-spacing:.09em;
-  text-transform:uppercase; padding:9px 13px; background:transparent;
-  color:var(--text-dim); border:1px solid var(--linie); margin-left:-1px;
-  cursor:pointer; border-radius:0; transition:color .15s, background .15s}
-.i-steuer button:hover{color:var(--auf-akzent); background:var(--akzent);
-  border-color:var(--akzent); position:relative; z-index:1}
-.i-notiz{font-family:var(--zaehl); font-size:.7rem; line-height:1.6;
-  letter-spacing:.06em; color:var(--text-schwach); margin:0; text-align:right}
-
-/* Bühne: links die feste Beschriftung, rechts das laufende Gitter.
-   Beide teilen dieselben Zeilenhöhen, damit die Zeilen fluchten. */
-.plan-buehne{
-  --pitch:26px; --zh:21px; --kh:30px; --luecke:5px; --takt:2.4s;
-  display:grid; grid-template-columns:56px minmax(0,1fr);
-  padding:6px 0 18px; padding-left:var(--rand); contain:paint;
-}
-.p-marken,.p-gitter{display:grid;
-  grid-template-rows:var(--kh) repeat(6,var(--zh)); row-gap:var(--luecke);
+.hb-titel{font-size:.9375rem; font-weight:600; margin:0 0 4px}
+.hero-branchen ul{list-style:none; margin:0; padding:0}
+.hero-branchen li{display:grid; grid-template-columns:minmax(0,auto) minmax(0,1fr); gap:4px 16px; align-items:baseline;
+  padding:8px 0; border-bottom:1px solid var(--linie)}
+main .hero-branchen a{font-weight:600; color:var(--text); text-decoration:none; min-height:var(--ziel); display:inline-flex;
   align-items:center}
-.p-lauf{overflow:hidden}
-.p-gitter{grid-template-columns:repeat(var(--spalten),var(--pitch));
-  column-gap:0; will-change:transform;
-  animation:laufen var(--takt) linear infinite}
-@keyframes laufen{from{transform:translateX(0)}
-  to{transform:translateX(calc(-1 * var(--pitch)))}}
-.p-tag{display:flex; flex-direction:column; align-items:center; gap:1px;
-  font-family:var(--zaehl); font-size:.56rem; letter-spacing:.04em;
-  color:var(--text-schwach)}
-.p-tag i{font-style:normal; opacity:.62}
-.p-tag b{font-weight:400; font-size:.66rem; color:var(--text-dim)}
-.p-tag.we b,.p-tag.we i{color:var(--akzent); opacity:.85}
-.p-lab{font-family:var(--zaehl); font-size:.68rem; letter-spacing:.12em;
-  color:var(--text-schwach)}
-.p-z{display:flex; justify-content:center}
+.hero-branchen a::after{content:""; margin-left:8px}
+.hero-branchen a:hover{color:var(--akzent)}
+.hero-branchen span{font-size:.875rem; color:var(--text-dim); text-align:right}
+.hb-fuss{font-size:.8125rem; color:var(--text-dim); margin:12px 0 0}
+.hero h1{max-width:14ch; margin-bottom:.3em}
+.hero .lead{max-width:40ch; color:var(--text-dim)}
+.hero-akt{display:flex; gap:16px 24px; flex-wrap:wrap; align-items:center; margin-top:32px}
+.vier .hero-akt{margin-top:28px}
 
-/* Das einzig Runde auf dieser Seite: eine Schicht. */
-.m{display:block; width:13px; height:21px; border-radius:7px; background:var(--frei)}
-.m.f{background:var(--fruh)}
-.m.s{background:var(--spat)}
-.m.n{background:var(--nachtm)}
-.m.o{background:none; box-shadow:inset 0 0 0 1px var(--frei)}
-
-@keyframes rechnen{from{opacity:0; transform:translateY(7px) scaleY(.55)}
-  to{opacity:1; transform:none}}
-.frisch .p-gitter>*{animation:rechnen .46s cubic-bezier(.2,.75,.3,1) both;
-  animation-delay:calc(var(--i,0) * 13ms)}
-
-/* Die Welle: eine Helligkeit, die diagonal durch den Plan wandert. Sie
-   läuft nur über besetzte Schichten — die Lücken bleiben ruhig. */
-@keyframes atmen{0%,100%{opacity:.55} 50%{opacity:1}}
-.p-gitter .m.f,.p-gitter .m.s,.p-gitter .m.n{
-  animation:atmen 9s ease-in-out infinite;
-  animation-delay:calc(var(--ph,0) * -1ms)}
-
-.i-legende{display:flex; gap:12px 26px; flex-wrap:wrap; align-items:center;
-  padding-block:16px; border-top:1px solid var(--linie);
-  font-family:var(--zaehl); font-size:.7rem; letter-spacing:.08em;
-  text-transform:uppercase; color:var(--text-schwach)}
-.i-legende span{display:inline-flex; align-items:center; gap:9px}
-.i-legende .m{width:9px; height:15px; border-radius:5px}
-.i-regel{margin-left:auto; color:var(--text-dim)}
-
-/* ══ Fachwelten-Band ═══════════════════════════════════════════════════ */
-.branchen-band{list-style:none; margin:0; padding:0; display:grid;
-  grid-template-columns:repeat(4,1fr); gap:1px; background:var(--linie)}
-.branchen-band li{background:var(--flaeche); padding:16px 20px; display:grid;
-  grid-template-columns:1fr auto; align-items:baseline; gap:2px 12px}
-.branchen-band b{font-family:var(--sig); font-size:1.05rem; font-weight:500;
-  letter-spacing:.03em}
-.branchen-band span{grid-column:1; font-size:.85rem; color:var(--text-schwach)}
-.branchen-band em{grid-column:1; font-family:var(--zaehl); font-style:normal; font-size:.8rem;
-  color:var(--akzent)}
-
-/* ══ Zellen statt Karten ═══════════════════════════════════════════════ */
-.feld-3,.grid-3{display:grid; grid-template-columns:repeat(3,1fr); gap:1px;
-  background:var(--linie); border-block:1px solid var(--linie)}
-.feld-3>*,.grid-3>*{background:var(--flaeche); padding:26px 24px 30px}
-.grid-4{display:grid; grid-template-columns:repeat(4,1fr); gap:1px;
-  background:var(--linie); border-block:1px solid var(--linie)}
-.grid-4>*{background:var(--flaeche); padding:24px 22px 28px}
-.grid-2{display:grid; grid-template-columns:repeat(2,1fr); gap:1px;
-  background:var(--linie); border-block:1px solid var(--linie)}
-.grid-2>*{background:var(--flaeche); padding:28px 26px 32px}
+/* ══ Listen mit Linien statt Karten ═══════════════════════════════════ */
+.feld-3,.grid-3,.grid-4,.grid-2,.zahlen,.pruef-liste,.artikel-liste{display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:32px var(--spalt)}
+.grid-4{grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))}
+.grid-2{grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr))}
+.feld-3>*,.grid-3>*,.grid-4>*,.grid-2>*,.zahlen>*,.artikel-liste>*{border-top:1px solid var(--linie-stark);
+  padding-top:20px; min-width:0}
 .zelle,.karte{position:relative}
-.zelle p,.karte p{color:var(--text-dim); font-size:.97rem; margin-bottom:0}
-.zelle p+p,.karte p+p{margin-top:.8em}
-/* die Linie über der Zelle füllt sich beim Überfahren */
-.feld-3>.zelle::before,.grid-3>.karte::before,.grid-4>.karte::before,
-.grid-2>.karte::before{
-  content:""; position:absolute; top:-1px; left:0; width:0; height:1px;
-  background:var(--akzent); transition:width .32s cubic-bezier(.2,.75,.3,1)}
-.feld-3>.zelle:hover::before,.grid-3>.karte:hover::before,
-.grid-4>.karte:hover::before,.grid-2>.karte:hover::before{width:100%}
-.karte-still{background:var(--still)!important}
-.karte-link a{font-family:var(--zaehl); font-size:.74rem; letter-spacing:.1em;
-  text-transform:uppercase; display:inline-block; margin-top:16px}
-.preis-mini{font-family:var(--zaehl); font-size:.82rem; color:var(--akzent)!important;
-  margin-top:14px!important}
+.zelle p,.karte p,.artikel-eintrag p{color:var(--text-dim); font-size:1rem; margin-bottom:0}
+.zelle p+p,.karte p+p,.artikel-eintrag p+p{margin-top:.8em}
+.artikel-eintrag .klein{font-size:.875rem; color:var(--text-schwach)}
+.karte-link a{display:inline-flex; align-items:center; min-height:var(--ziel); margin-top:8px; font-weight:600;
+  text-decoration:underline; text-underline-offset:.2em}
+.karte>a.paket-verweis,main p>a[href^="mailto:"],main p>a[href^="tel:"]{display:inline-block; padding-block:2px; margin-block:-2px}
+.artikel-eintrag h2 a{color:var(--text); text-decoration:none}
+.artikel-eintrag h2 a:hover{color:var(--akzent); text-decoration:underline}
+.preis-mini{font-size:.875rem; font-weight:600; color:var(--text)!important; margin-top:12px!important}
 
-/* Aufzählung: das Zeichen ist eine Schicht */
-.tick{list-style:none; padding:0; margin:18px 0 0; display:grid; gap:9px}
-.tick li{position:relative; padding-left:24px; color:var(--text-dim); font-size:.95rem;
-  line-height:1.5}
-.tick li::before{content:""; position:absolute; left:0; top:.44em; width:9px; height:15px;
-  border-radius:5px; background:var(--akzent); opacity:.85}
-.tick.gross li{font-size:1.02rem}
+.tick{list-style:none; padding:0; margin:20px 0 0; display:grid; gap:8px}
+.tick li{position:relative; padding-left:24px; color:var(--text-dim); font-size:1rem; line-height:1.5}
+.tick li::before{content:""; position:absolute; left:0; top:.4em; width:8px; height:12px; border-radius:2px;
+  background:var(--akzent)}
+.tick.gross li{font-size:1.0625rem}
 
 /* ══ Zweispalter ═══════════════════════════════════════════════════════ */
-.split{display:grid; grid-template-columns:1fr .92fr; gap:clamp(36px,5vw,72px);
-  align-items:center}
-.split-eng{grid-template-columns:1fr .86fr}
+.split{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.9fr); gap:40px var(--spalt); align-items:center}
 .split.umgekehrt>div:first-child{order:2}
-.split h2{margin-bottom:.34em}
-.split .lead{margin-bottom:1.4em}
-.split .btn{margin-top:26px}
-.ring{display:flex; flex-direction:column; gap:18px; align-items:center}
-.bild-lab{font-family:var(--zaehl); font-size:.72rem; line-height:1.7;
-  letter-spacing:.05em; color:var(--text-schwach); text-align:center;
-  max-width:44ch; margin:0}
+.split h2{margin-bottom:.3em}
+.split .lead{margin-bottom:1.2em}
+.split .btn,.split .link-pfeil{margin-top:24px}
+.ring{display:flex; flex-direction:column; gap:16px; align-items:center}
+.bild-lab{font-size:.875rem; line-height:1.6; color:var(--text-schwach); text-align:center; max-width:44ch; margin:0}
 
-/* ══ Schritte: eine echte Folge, deshalb nummeriert ════════════════════ */
+/* ══ Branchen auf der Startseite ═════════════════════════════════════ */
+.pakete-liste{list-style:none; margin:0; padding:0; border-top:1px solid var(--linie-stark)}
+.pakete-liste li{display:grid; grid-template-columns:minmax(0,14rem) minmax(0,1fr) auto; gap:4px var(--spalt);
+  align-items:baseline; padding:20px 0; border-bottom:1px solid var(--linie)}
+.pakete-liste h3{margin:0; font-size:1.1875rem}
+main .pakete-liste h3 a{color:var(--text); text-decoration:none}
+.pakete-liste h3 a::after{content:""; margin-left:8px}
+main .pakete-liste h3 a:hover{color:var(--akzent)}
+.pakete-liste p{margin:0; color:var(--text-dim)}
+.pakete-liste .pl-preis{display:grid; gap:4px; justify-items:end; text-align:right; min-width:14rem}
+.pl-betrag{font-size:1.125rem; font-weight:600; white-space:nowrap; color:var(--text)}
+.pl-kennz{font-size:.8125rem; line-height:1.4; color:var(--text-dim)}
+.pl-stufe{white-space:nowrap}
+.stand-satz{margin:24px 0 0; font-size:.875rem; line-height:1.5; color:var(--text-dim); max-width:52ch}
+.stand-satz strong{color:var(--text)}
+.pl-stand{margin:20px 0 0; font-size:.875rem; color:var(--text-schwach); max-width:var(--mass)}
+
+/* ══ Branchenseite: ein Paket je Abschnitt ═══════════════════════════ */
+.paket{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:32px var(--spalt)}
+.paket-kopf h2{margin-bottom:12px}
+.paket-preis{display:grid; gap:4px; margin:0 0 12px}
+.pp-betrag{font-size:1.125rem; font-weight:600; color:var(--text); white-space:nowrap}
+.pp-einheit{font-size:.875rem; color:var(--text-dim)}
+.pp-rest{font-size:.8125rem; line-height:1.4; color:var(--text-dim)}
+.paket-stand{font-size:.875rem; color:var(--text-schwach); margin:0}
+.paket-umfang .lead{margin-bottom:20px}
+.module{margin:20px 0 0; border-top:1px solid var(--linie-stark)}
+.module>div{padding:16px 0; border-bottom:1px solid var(--linie)}
+.module dt{font-weight:600}
+.module dd{margin:4px 0 0; color:var(--text-dim)}
+.paket-bild{grid-column:1/-1; margin:0}
+.paket-bild figcaption{font-size:.875rem; color:var(--text-schwach); margin-bottom:12px}
+
+/* ══ Schritte ══════════════════════════════════════════════════════════ */
 .schritte{list-style:none; margin:0; padding:0; display:grid;
-  grid-template-columns:repeat(4,1fr); gap:1px; background:var(--linie);
-  border-block:1px solid var(--linie)}
-.schritte li{background:var(--flaeche); padding:24px 22px 30px}
-.schritte .nr{display:block; font-family:var(--zaehl); font-size:.72rem;
-  letter-spacing:.14em; color:var(--akzent); margin-bottom:22px}
-.schritte h3{margin-bottom:.5em}
-.schritte p{margin:0; font-size:.94rem; color:var(--text-dim)}
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:32px var(--spalt); counter-reset:s}
+.schritte li{border-top:1px solid var(--linie-stark); padding-top:20px}
+.schritte .nr{display:block; font-weight:600; font-size:.875rem; color:var(--akzent); margin-bottom:12px}
+.schritte h3{margin-bottom:.4em}
+.schritte p{margin:0; font-size:1rem; color:var(--text-dim)}
 
 /* ══ Prüfliste ═════════════════════════════════════════════════════════ */
-.pruef-liste{display:grid; grid-template-columns:repeat(2,1fr); gap:1px;
-  background:var(--linie); border-block:1px solid var(--linie)}
-.pruef-liste>div{background:var(--flaeche); padding:18px 22px; display:grid; gap:3px}
-.pruef-liste strong{font-family:var(--sig); font-weight:500; font-size:1.05rem;
-  letter-spacing:.02em; line-height:1.3}
-.pruef-liste span{font-size:.9rem; color:var(--text-dim)}
+.pruef-liste{gap:0 var(--spalt)}
+.pruef-liste>div{padding:16px 0; display:grid; gap:4px; border-bottom:1px solid var(--linie)}
+.pruef-liste strong{font-weight:600; font-size:1.0625rem; line-height:1.3}
+.pruef-liste span{font-size:.9375rem; color:var(--text-dim)}
 
 /* ══ Tafeln ════════════════════════════════════════════════════════════ */
-.tabelle-w{overflow-x:auto; border-block:1px solid var(--linie-stark)}
-.tab{width:100%; border-collapse:collapse; min-width:580px}
-.tab th,.tab td{text-align:left; padding:15px 20px 15px 0;
-  border-bottom:1px solid var(--linie); font-size:.95rem}
-.tab th{font-family:var(--zaehl); font-size:.68rem; letter-spacing:.14em;
-  text-transform:uppercase; color:var(--text-schwach); padding-top:0}
-.tab td:first-child,.tab th:first-child{padding-left:0}
-.tab tbody tr:last-child td{border-bottom:0}
-.tab tbody tr{transition:background .15s}
-.tab tbody tr:hover{background:var(--flaeche)}
-.tab strong{font-weight:700}
-.kurz{font-family:var(--zaehl); font-size:.72rem; letter-spacing:.1em;
-  color:var(--akzent)}
-
-/* ══ Stimmen: Zitate mit hängender Quelle, keine Kästen ════════════════ */
-.stimmen{display:grid; grid-template-columns:repeat(3,1fr); gap:1px;
-  background:var(--linie); border-block:1px solid var(--linie)}
-.stimmen figure{margin:0; background:var(--flaeche); padding:30px 26px;
-  display:flex; flex-direction:column; gap:22px}
-.stimmen blockquote{margin:0; font-family:var(--sig); font-weight:300;
-  font-size:clamp(1.3rem,1.1rem + .8vw,1.7rem); line-height:1.3;
-  letter-spacing:.01em; text-wrap:pretty}
-.stimmen figcaption{margin-top:auto; display:grid; gap:3px;
-  font-family:var(--zaehl); font-size:.72rem; letter-spacing:.07em}
-.stimmen figcaption b{font-weight:400; color:var(--text)}
-.stimmen figcaption span{color:var(--text-schwach); text-transform:uppercase;
-  font-size:.66rem; letter-spacing:.11em}
+.tabelle-w{overflow-x:auto; border-top:1px solid var(--linie-stark)}
+.tabelle-w:focus-visible{outline:3px solid var(--fokus); outline-offset:2px}
+.tab{width:100%; border-collapse:collapse; min-width:520px}
+.tab th,.tab td{text-align:left; padding:12px 16px 12px 0; border-bottom:1px solid var(--linie); font-size:.9375rem;
+  vertical-align:top}
+.tab th{font-size:.875rem; font-weight:600; color:var(--text-dim)}
+.tab strong{font-weight:600}
+.kurz{display:inline-block; font-size:.8125rem; font-weight:600; color:var(--akzent)}
 
 /* ══ Preise ════════════════════════════════════════════════════════════ */
-.tarif-tafel{display:grid; grid-template-columns:repeat(3,1fr); gap:1px;
-  background:var(--linie-stark); border-block:1px solid var(--linie-stark)}
-.tf-sp{background:var(--flaeche); padding:28px 26px 32px; display:flex;
-  flex-direction:column}
-.tf-sp-mitte{background:var(--still)}
-.tf-name{font-family:var(--zaehl); font-size:.74rem; letter-spacing:.16em;
-  font-weight:400; margin:0;
-  text-transform:uppercase; color:var(--akzent); margin:0 0 18px}
-.tf-preis{display:flex; align-items:baseline; gap:10px; margin:0 0 16px}
-.tf-preis b{font-family:var(--sig); font-weight:300; font-size:clamp(3.2rem,2rem + 3.6vw,4.6rem);
-  line-height:.86; letter-spacing:0; color:var(--akzent);
-  text-shadow:var(--leucht)}
-.tf-preis span{font-family:var(--zaehl); font-size:.7rem; line-height:1.5;
-  letter-spacing:.07em; color:var(--text-schwach)}
-.tf-claim{color:var(--text-dim); font-size:.96rem; margin-bottom:14px}
-.tf-grenze{font-family:var(--zaehl); font-size:.72rem; letter-spacing:.05em;
-  color:var(--text-schwach); border-top:1px solid var(--linie); padding-top:14px;
-  margin:0}
-.tf-sp .tick{flex:1}
+.tarif-tafel{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap:40px var(--spalt)}
+.tf-sp{display:flex; flex-direction:column; border-top:2px solid var(--linie-stark); padding-top:24px}
+.tf-sp-mitte{border-top-color:var(--akzent)}
+h2.tf-name{margin:0 0 12px; font-size:1.375rem}
+.tf-preis{display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; margin:0 0 8px}
+.tf-preis b{font-weight:600; font-size:clamp(2.5rem,2rem + 2vw,3.25rem); line-height:1; letter-spacing:-.03em; color:var(--text)}
+.tf-preis span{font-size:.875rem; line-height:1.45; color:var(--text-schwach)}
+.tf-hinweis,.stufen-kennz,.ra-kennz{font-size:.8125rem; line-height:1.5; margin:0 0 16px; color:var(--text-dim); max-width:65ch}
+.tf-hinweis strong,.stufen-kennz strong,.ra-kennz strong{font-weight:600; color:var(--text)}
+.ra-kennz{color:inherit; margin-top:12px}
+.tf-claim{color:var(--text); font-size:1rem; margin-bottom:12px}
+.tf-grenze{font-size:.875rem; color:var(--text-schwach); border-top:1px solid var(--linie); padding-top:12px; margin:16px 0 0}
+.tabelle-w+.klein,.klein+.stufen-kennz{margin-top:12px}
+.tf-sp .tick{flex:1; align-content:start; margin-top:8px}
 
-.preis-teaser{border-block:1px solid var(--linie-stark)}
-.pt-zeile{display:grid; grid-template-columns:1fr auto; gap:2px 20px;
-  padding:18px 0; border-bottom:1px solid var(--linie); align-items:baseline}
-.pt-zeile:last-of-type{border-bottom:0}
-.pt-zeile>span:first-child{font-family:var(--sig); font-size:1.35rem; font-weight:500;
-  letter-spacing:.02em}
-.pt-preis{font-family:var(--sig); font-weight:300; font-size:1.9rem; line-height:1;
-  color:var(--akzent); text-shadow:var(--leucht)}
-.pt-bis{grid-column:1/-1; font-family:var(--zaehl); font-size:.72rem;
-  letter-spacing:.05em; color:var(--text-schwach)}
-.preis-teaser .klein{margin:16px 0 0}
+.preis-teaser{border-top:1px solid var(--linie-stark)}
+.pt-zeile{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 20px; padding:16px 0;
+  border-bottom:1px solid var(--linie); align-items:baseline}
+.pt-name{font-size:1.1875rem; font-weight:600}
+.pt-preis{font-weight:600; font-size:1.5rem; line-height:1.1; letter-spacing:-.02em; color:var(--text); text-align:right}
+.pt-bis{grid-column:1/-1; font-size:.875rem; color:var(--text-schwach)}
+.preis-teaser .klein{margin:12px 0 0}
+.pt-kennz{display:block; font-size:.75rem; font-weight:400; line-height:1.3; color:var(--text-schwach); letter-spacing:0}
 
-/* ══ Rechner: ein Gerät, kein Formular ═════════════════════════════════ */
-.rechner{display:grid; grid-template-columns:1.1fr .9fr; gap:1px;
-  background:var(--linie-stark); border:1px solid var(--linie-stark)}
-/* Drei Ringe nebeneinander, solange die Spalte es trägt — darunter bricht
-   der letzte um. Feste zwei Spalten ließen den dritten Ring allein in
-   einer eigenen Zeile stehen, mit viel Weiß daneben. */
-.rechner-ein{background:var(--flaeche); padding:30px 28px; display:grid;
-  grid-template-columns:repeat(auto-fit,minmax(146px,1fr)); gap:22px 16px;
-  align-content:start; align-items:end}
+/* ══ Rechner ═══════════════════════════════════════════════════════════ */
+.rechner{display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr); align-items:start; column-gap:var(--spalt);
+  border-top:1px solid var(--linie-stark)}
+.rechner-ein{padding:28px 0; display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:32px var(--spalt); align-content:start}
 .feld{display:grid; gap:8px}
+.feld[hidden]{display:none}
 .feld-voll{grid-column:1/-1}
-.feld label,.feld legend{font-family:var(--zaehl); font-size:.7rem;
-  letter-spacing:.12em; text-transform:uppercase; color:var(--text-schwach); padding:0}
+.feld label,.feld legend{font-size:.9375rem; font-weight:600; color:var(--text); padding:0}
 fieldset.feld{border:0; margin:0; padding:0}
-input:not([type=checkbox]):not([type=radio]),select,textarea{
-  font-family:var(--zaehl); font-size:1rem; padding:12px 14px;
-  border:1px solid var(--linie-stark); border-radius:0; background:var(--flaeche);
-  color:var(--text); width:100%}
-textarea{font-family:var(--lauf)}
-input:focus,select:focus,textarea:focus{outline:none; border-color:var(--akzent);
-  box-shadow:inset 0 -2px 0 var(--akzent)}
-/* ── Der Ringregler im Preisrechner ── */
-.ringfeld{justify-items:center; gap:16px; align-content:start}
-/* „Personen je Standort" bricht auf zwei Zeilen, „Standorte" nicht. Ohne
-   feste Höhe stünden die Scheiben daneben um eine Zeile versetzt. */
-.ring-lab{font-family:var(--zaehl); font-size:.7rem; letter-spacing:.12em;
-  text-transform:uppercase; color:var(--text-schwach); justify-self:start;
-  display:flex; align-items:flex-end; min-height:2.6em; line-height:1.3}
-.ring{display:grid; justify-items:center; gap:14px; width:100%}
-.rr-scheibe{width:min(200px,100%); aspect-ratio:1; border-radius:50%;
-  cursor:pointer; touch-action:none}
-/* Der Fokusring hugt die Scheibe, statt weit außen einen zweiten Kreis
-   zu zeichnen — sonst sieht er aus wie Teil der Grafik. */
-.rr-scheibe:focus-visible{outline:2px solid var(--akzent); outline-offset:-1px}
+input:not([type=checkbox]):not([type=radio]),select,textarea{font-family:var(--schrift); font-size:1rem;
+  min-height:var(--ziel); padding:8px 12px; border:1px solid var(--steuer); border-radius:var(--r-mittel);
+  background:var(--flaeche); color:var(--text); width:100%}
+textarea{min-height:112px}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--fokus); outline-offset:2px;
+  border-color:var(--akzent)}
+.ringfeld{gap:12px; align-content:start}
+.ring-lab{font-size:.9375rem; font-weight:600; color:var(--text); line-height:1.3; min-height:2.6em}
+.ringfeld .ring{display:grid; grid-template-columns:var(--ziel) minmax(0,176px) var(--ziel); justify-content:center;
+  align-items:center; gap:8px 8px; width:100%}
+.rr-scheibe{grid-column:2; grid-row:1; width:100%; aspect-ratio:1; border-radius:50%; cursor:pointer; touch-action:none}
+.rr-scheibe:focus-visible{outline:3px solid var(--fokus); outline-offset:0}
 .rr-scheibe:active{cursor:grabbing}
 .ring-svg-regler{display:block; width:100%; height:100%; overflow:visible}
-.rr-spur{fill:none; stroke:var(--linie); stroke-width:1; opacity:.7}
-.rr-stufe{fill:none; stroke-linecap:round; stroke:var(--linie-weich);
-  transition:stroke .18s ease, stroke-width .18s ease}
+.rr-spur{fill:none; stroke:var(--linie); stroke-width:1}
+.rr-stufe{fill:none; stroke-linecap:round; stroke:var(--linie-stark); transition:stroke .18s ease}
 .rr-stufe.-belegt{stroke:var(--akzent)}
 .rr-stufe.-griff{stroke:var(--akzent-hell)}
-.-aktiv .rr-stufe.-belegt{filter:drop-shadow(0 0 6px var(--akzent-hell))}
-.rr-zahl{fill:var(--text); font-family:var(--sig); font-weight:300; font-size:42px;
-  letter-spacing:-.02em}
-.rr-einheit{fill:var(--text-schwach); font-family:var(--zaehl); font-size:10px;
-  letter-spacing:.16em}
-.rr-tasten{display:flex; align-items:center; gap:8px; font-family:var(--zaehl);
-  font-size:.72rem; letter-spacing:.06em; color:var(--text-schwach)}
-.rr-tasten button{width:32px; height:32px; border:1px solid var(--linie-stark);
-  background:var(--flaeche); color:var(--text); font-size:16px; line-height:1;
-  border-radius:0; cursor:pointer}
-.rr-tasten button:hover:not(:disabled){border-color:var(--akzent); color:var(--akzent)}
-.rr-tasten button:disabled{opacity:.35; cursor:default}
-.rr-tasten span{min-width:72px; text-align:center}
+.rr-zahl{fill:var(--text); font-family:var(--schrift); font-weight:600; font-size:40px; letter-spacing:-.02em}
+.rr-einheit{fill:var(--text-schwach); font-family:var(--schrift); font-size:12px; font-weight:400}
+.rr-tasten{display:contents; font-size:.8125rem; color:var(--text-schwach)}
+.rr-tasten button{grid-row:1; width:var(--ziel); height:var(--ziel); border:1px solid var(--steuer);
+  background:var(--flaeche); color:var(--text); font-family:var(--schrift); font-size:1.25rem; line-height:1;
+  border-radius:50%; cursor:pointer}
+.rr-tasten button:first-child{grid-column:1}
+.rr-tasten button:last-child{grid-column:3}
+.rr-tasten button:hover:not(:disabled){background:var(--akzent-flaeche)}
+/* Gesperrt in drei Kanälen: gestrichelter Rand, schwache Schrift, kein Zeiger */
+.rr-tasten button:disabled{border-style:dashed; color:var(--text-schwach); background:transparent; cursor:not-allowed}
+.rr-tasten span{grid-column:1/-1; grid-row:2; text-align:center; font-size:.8125rem; color:var(--text-schwach)}
 
-/* ── Branchenpakete als Schalter, nicht als nackte Kästchen ── */
-.checks{display:grid; grid-template-columns:repeat(2,1fr); gap:10px}
+.checks{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:8px}
 .checks .check{position:relative; cursor:pointer}
 .checks .check input{position:absolute; opacity:0; width:1px; height:1px}
-.check-feld{display:flex; align-items:baseline; justify-content:space-between;
-  gap:10px; width:100%; padding:12px 14px; border:1px solid var(--linie-stark);
-  background:var(--flaeche); transition:border-color .16s, background .16s}
-.check-feld b{font-weight:400; font-size:.93rem}
-.check-feld em{font-family:var(--zaehl); font-style:normal; font-size:.76rem;
-  color:var(--text-schwach)}
-.checks .check:hover .check-feld{border-color:var(--akzent)}
-.checks .check input:focus-visible + .check-feld{outline:2px solid var(--akzent);
-  outline-offset:2px}
-.checks .check input:checked + .check-feld{border-color:var(--akzent);
-  background:var(--akzent-flaeche)}
-.checks .check input:checked + .check-feld em{color:var(--akzent)}
-.feld .check,.check{display:flex; align-items:flex-start; gap:11px;
-  font-family:var(--lauf); font-size:.93rem; line-height:1.45; letter-spacing:0;
-  text-transform:none; color:var(--text); cursor:pointer}
-.check input{margin-top:.3em; accent-color:var(--akzent); width:16px; height:16px;
-  flex-shrink:0}
-.check em{font-family:var(--zaehl); font-style:normal; font-size:.8rem;
-  color:var(--text-schwach)}
+.check-feld{display:flex; align-items:baseline; justify-content:space-between; gap:12px; width:100%; padding:12px;
+  border:1px solid var(--steuer); border-radius:var(--r-mittel); background:var(--flaeche)}
+.check-feld b{font-weight:400; font-size:.9375rem}
+.check-feld em{font-style:normal; font-size:.875rem; color:var(--text-schwach)}
+.checks .check input:focus-visible + .check-feld{outline:3px solid var(--fokus); outline-offset:2px}
+.checks .check input:checked + .check-feld{border-color:var(--akzent); background:var(--akzent-flaeche)}
+.feld .check,.check{display:flex; align-items:flex-start; gap:12px; font-size:.9375rem; line-height:1.45;
+  color:var(--text); cursor:pointer}
+.check input{margin-top:-1px; accent-color:var(--akzent); width:24px; height:24px; flex-shrink:0}
 
-.rechner-aus{background:var(--grund); color:var(--text); padding:30px 28px}
-.ra-lab{font-family:var(--zaehl); font-size:.68rem; letter-spacing:.15em;
-  text-transform:uppercase; color:var(--text-schwach); margin:0 0 10px}
-.ra-summe{font-family:var(--sig); font-weight:300; font-size:clamp(3.2rem,2rem + 4.4vw,5.2rem);
-  line-height:.86; color:var(--akzent); text-shadow:var(--leucht);
-  margin:0 0 24px}
-.ra-summe em{font-style:normal; font-size:.34em; color:var(--text-dim)}
-.ra-zeilen{margin:0 0 18px; padding-top:18px; border-top:1px solid var(--linie);
-  display:grid; grid-template-columns:1fr auto; gap:9px 18px;
-  font-family:var(--zaehl); font-size:.78rem; letter-spacing:.03em}
-.ra-zeilen dt{color:var(--text-schwach)}
-.ra-zeilen dd{margin:0; text-align:right; color:var(--text)}
-.ra-kopf{font-size:.86rem; line-height:1.55; color:var(--text-dim); margin:0 0 22px}
+#rechner{scroll-margin-top:88px}
+.rechner-aus{background:var(--grund); color:var(--text); padding:28px 24px; margin-top:28px; align-self:start}
+.ra-lab{font-size:.9375rem; font-weight:600; color:var(--text); margin:0}
+.ra-stufe{font-size:.875rem; color:var(--text-dim); margin:4px 0 16px}
+.ra-summe{font-weight:600; font-size:clamp(2.75rem,2rem + 3vw,4rem); line-height:1; letter-spacing:-.03em;
+  color:var(--text); margin:0 0 24px}
+.ra-summe em{font-style:normal; font-size:.4em; font-weight:400; color:var(--text-dim)}
+.ra-zeilen{margin:0 0 16px; padding-top:16px; border-top:1px solid var(--linie); display:grid;
+  grid-template-columns:minmax(0,1fr) auto; gap:8px 16px; font-size:.9375rem}
+.ra-zeilen[hidden]{display:none}
+.ra-zeilen dt{color:var(--text-dim)}
+.ra-zeilen dd{margin:0; text-align:right; color:var(--text); font-weight:600; white-space:nowrap}
+.ra-kopf{font-size:.875rem; line-height:1.55; color:var(--text-dim); margin:0 0 20px}
 .rechner-aus .btn-voll{margin-top:0}
+.rechner+p,.rechner+.klein,.tarif-tafel+.klein{margin-top:24px}
+@media (min-width:60rem){ .rechner-aus{position:sticky; top:96px} }
 
 /* ══ Fragen ════════════════════════════════════════════════════════════ */
-.faq{border-top:1px solid var(--linie-stark); max-width:none}
+.faq{border-top:1px solid var(--linie-stark)}
+/* Fragen: Kopf links, Antworten rechts; so steht jede Zwischenüberschrift bei ihren Fragen */
+@media (min-width:60rem){
+  .sect>.wrap:has(>.faq){display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:56px var(--spalt); align-items:start}
+  .sect>.wrap:has(>.faq)>h2{margin:0; padding-top:16px; font-size:1.5rem}
+  .sect>.wrap:has(>.faq)>*{grid-column:2}
+  .sect>.wrap:has(>.faq)>.sect-kopf,.sect>.wrap:has(>.faq)>h2{grid-column:1}
+  .sect>.wrap:has(>.faq)>h2+.faq{margin-top:0}
+  .sect>.wrap:has(>.faq)>.faq{margin-bottom:0}
+}
 .faq details{border-bottom:1px solid var(--linie)}
-.faq summary{cursor:pointer; padding:20px 48px 20px 0; position:relative;
-  list-style:none; display:block}
+.faq summary{cursor:pointer; padding:16px 48px 16px 0; min-height:var(--ziel); position:relative; list-style:none;
+  display:block; border-radius:var(--r-klein)}
 .faq summary::-webkit-details-marker{display:none}
-.faq summary span{font-family:var(--sig); font-weight:500;
-  font-size:clamp(1.05rem,.95rem + .4vw,1.3rem); line-height:1.25; letter-spacing:.02em}
+.faq summary span{font-weight:600; font-size:clamp(1.0625rem,1rem + .25vw,1.1875rem); line-height:1.35}
 .faq summary:hover span{color:var(--akzent)}
-.faq summary::after{content:""; position:absolute; right:6px; top:calc(50% - 1px);
-  width:15px; height:1px; background:var(--akzent)}
-.faq summary::before{content:""; position:absolute; right:13px; top:calc(50% - 8px);
-  width:1px; height:15px; background:var(--akzent); transition:transform .22s,opacity .22s}
+.faq summary::after{content:""; position:absolute; right:8px; top:calc(50% - 1px); width:14px; height:2px;
+  border-radius:2px; background:var(--akzent)}
+.faq summary::before{content:""; position:absolute; right:14px; top:calc(50% - 7px); width:2px; height:14px;
+  border-radius:2px; background:var(--akzent); transition:transform .2s,opacity .2s}
 .faq details[open] summary::before{transform:scaleY(0); opacity:0}
-.faq-a{padding:0 12% 24px 0; color:var(--text-dim); max-width:74ch}
-.faq-a:last-child{margin:0}
-.sect h2+.faq{margin-bottom:52px}
+.faq-a{padding:0 0 20px; color:var(--text-dim); max-width:68ch}
+.faq+h2{margin-top:48px}
 
 /* ══ Zahlen ════════════════════════════════════════════════════════════ */
-.zahlen{display:grid; grid-template-columns:repeat(4,1fr); gap:1px;
-  background:var(--linie); border-block:1px solid var(--linie)}
-.zahlen>div{background:var(--flaeche); padding:26px 22px 30px}
-.zahlen strong{display:block; font-family:var(--sig); font-weight:300;
-  font-size:clamp(3rem,2rem + 3vw,4.2rem); line-height:.86; color:var(--akzent);
-  text-shadow:var(--leucht)}
-.zahlen span{display:block; margin-top:16px; font-size:.92rem; color:var(--text-dim)}
+.zahlen strong{display:block; font-weight:600; font-size:clamp(2.5rem,1.8rem + 2.4vw,3.25rem); line-height:1;
+  letter-spacing:-.03em; color:var(--text)}
+.zahlen span{display:block; margin-top:12px; font-size:1rem; color:var(--text-dim)}
 
 /* ══ Artikel ═══════════════════════════════════════════════════════════ */
-.artikel h2 a{color:var(--text)}
-.artikel h2 a:hover{color:var(--akzent); text-decoration:none}
-.artikel-text{max-width:70ch; font-size:1.06rem}
-.artikel-text h2{margin-top:1.9em; font-size:clamp(1.7rem,1.3rem + 1.6vw,2.4rem)}
+.artikel-text{max-width:var(--mass); font-size:1.0625rem}
+.artikel-text h2{margin-top:1.8em; font-size:clamp(1.5rem,1.2rem + 1.2vw,2rem)}
 .artikel-text p{color:var(--text-dim)}
 .artikel-text strong{color:var(--text)}
-.art-bild{margin:48px 0; text-align:center}\n.art-bild .ring-svg{max-width:420px}
-.art-bild figcaption{font-family:var(--zaehl); font-size:.72rem; line-height:1.7;
-  color:var(--text-schwach); margin-top:16px}
-.art-schluss{margin-top:2em; padding-top:1.5em; border-top:1px solid var(--linie-stark);
-  font-family:var(--sig); font-weight:300; font-size:clamp(1.4rem,1.15rem + 1vw,1.9rem);
-  line-height:1.25; color:var(--akzent)!important;
-  text-shadow:var(--leucht)}
+.art-bild{margin:48px 0; text-align:center}
+.art-bild .ring-svg{max-width:420px}
+.art-bild figcaption{font-size:.875rem; line-height:1.6; color:var(--text-schwach); margin-top:16px}
+.art-schluss{margin-top:2em; padding-top:1.2em; border-top:1px solid var(--linie); font-weight:600;
+  font-size:clamp(1.3rem,1.1rem + .8vw,1.7rem); line-height:1.3; color:var(--text)!important}
 
 /* ══ Kontakt ═══════════════════════════════════════════════════════════ */
-.kontakt{display:grid; grid-template-columns:1.08fr .92fr; gap:clamp(28px,3vw,44px);
-  align-items:start}
-.k-form{border:1px solid var(--linie-stark); padding:32px 30px; display:grid;
-  grid-template-columns:repeat(2,1fr); gap:20px}
+.kontakt{display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr); gap:40px var(--spalt); align-items:start}
+.k-form{border-top:1px solid var(--linie-stark); padding-top:24px; display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:20px var(--spalt)}
 .k-form h2,.k-form>.klein,.k-form>button,.k-hinweis{grid-column:1/-1}
 .k-form h2{margin-bottom:0}
-.k-hinweis{margin:0; font-family:var(--zaehl); font-size:.8rem; color:var(--akzent);
-  min-height:1.5em}
-.k-seite{display:grid; gap:1px; background:var(--linie); border:1px solid var(--linie)}
-.k-seite .karte{background:var(--flaeche); padding:24px 24px 26px}
-.k-seite p{font-size:.94rem; color:var(--text-dim)}
+.k-hinweis{margin:0; font-size:.9375rem; font-weight:600; color:var(--akzent); min-height:1.5em}
+.k-seite{display:grid; gap:0}
+.k-seite .karte{border-top:1px solid var(--linie-stark); padding:20px 0 24px}
+.k-seite p{font-size:1rem; color:var(--text-dim)}
 .k-seite p:last-child{margin-bottom:0}
 
 /* ══ Rechtstexte ═══════════════════════════════════════════════════════ */
-.recht{max-width:72ch}
-.recht h2{font-size:clamp(1.3rem,1.1rem + .8vw,1.7rem); margin-top:2em}
+.recht{max-width:54ch}
+.recht h2{font-size:clamp(1.25rem,1.1rem + .6vw,1.5rem); margin-top:1.9em}
 .recht p,.recht li{color:var(--text-dim)}
-.muster{margin-top:2.6em; padding:18px 20px; background:var(--flaeche);
-  border-left:2px solid var(--warn)}
+.muster{margin-top:2.4em; padding:16px; background:var(--warn-flaeche); border:1px solid var(--warn);
+  color:var(--text)!important}
 .vier{max-width:60ch}
-.vier .hero-akt{display:flex; gap:10px; flex-wrap:wrap; margin-top:32px}
 
 /* ══ Band, Aufruf, Fuß ═════════════════════════════════════════════════ */
-.band{display:flex; gap:12px 28px; flex-wrap:wrap; font-family:var(--zaehl);
-  font-size:.78rem; letter-spacing:.12em; text-transform:uppercase;
+.band{list-style:none; margin:0; padding:0; display:flex; gap:8px 24px; flex-wrap:wrap; font-size:1rem; font-weight:600;
   color:var(--text-dim)}
+.band li,.band span{display:inline-flex; align-items:center; gap:8px}
+.band li::before{content:""; width:8px; height:12px; border-radius:2px; background:var(--akzent)}
 .band-mitte{justify-content:center}
 
-.sect-cta{padding:clamp(52px,5.5vw,84px) 0}
-.sect-cta>.wrap{display:block}
-.sect-cta>.wrap::before{display:none}
-.cta{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:clamp(28px,4vw,64px);
-  align-items:end; border:1px solid var(--linie-stark);
-  padding:clamp(26px,3.5vw,44px); box-shadow:inset 0 0 60px rgba(4,10,12,.4)}
-.cta h2{margin-bottom:.24em}
-.cta p{color:var(--text-dim); max-width:52ch; margin:0}
-.cta .rail-lab{color:var(--text-dim)}
-.cta-akt{display:flex; gap:10px; flex-wrap:wrap}
-/* Eckwinkel — dieselbe Sprache wie der Rahmen der Halle */
-.cta,.rechner,.k-form,.karte-bild{position:relative}
-.cta::before,.cta::after,.rechner::before,.rechner::after,
-.k-form::before,.k-form::after,.karte-bild::before,.karte-bild::after{
-  content:""; position:absolute; width:9px; height:9px; z-index:1;
-  border:1px solid var(--akzent)}
-.cta::before,.rechner::before,.k-form::before,.karte-bild::before{
-  top:-1px; left:-1px; border-right:0; border-bottom:0}
-.cta::after,.rechner::after,.k-form::after,.karte-bild::after{
-  bottom:-1px; right:-1px; border-left:0; border-top:0}
+.sect-cta{background:var(--grund); color:var(--text)}
+.cta{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:24px var(--spalt); align-items:end}
+.cta h2{margin-bottom:.25em}
+.cta p{color:var(--text-dim); max-width:56ch; margin:0}
+.cta-akt{display:flex; gap:12px; flex-wrap:wrap}
 
-/* Der Fuß trug bisher Midnight und stieß ohne Naht an das ebenfalls
-   dunkle Aufrufband — die letzten 825 px waren ein einziger Block. Das
-   Aufrufband bleibt der letzte laute Moment; der Fuß ist ein Verzeichnis
-   und tritt zurück. */
-.fuss{background:var(--still); color:var(--text-dim);
-  border-top:1px solid var(--linie-stark);
-  padding:clamp(52px,5vw,76px) 0 26px; font-size:.92rem}
-.fuss-oben{display:grid; grid-template-columns:minmax(0,.85fr) minmax(0,2fr);
-  gap:clamp(32px,4vw,64px); padding-bottom:40px; border-bottom:1px solid var(--linie)}
-.fuss-marke .wortmarke-text{color:var(--text)}
-.fuss-marke p{max-width:36ch; margin:20px 0 0; color:var(--text-dim)}
-.fuss-adr{font-family:var(--zaehl); font-size:.76rem; line-height:1.8;
-  color:var(--text-schwach)!important}
+.fuss{background:var(--grund); color:var(--text-dim); border-top:1px solid var(--linie); --text-schwach:var(--text-dim);
+  padding:clamp(48px,5vw,72px) 0 24px; font-size:.9375rem}
+.fuss-oben{display:grid; grid-template-columns:minmax(0,.85fr) minmax(0,2fr); gap:40px var(--spalt);
+  padding-bottom:32px; border-bottom:1px solid var(--linie)}
+.fuss-marke p{max-width:48ch; margin:16px 0 0; color:var(--text-dim)}
+.fuss-adr{display:block; margin-top:16px; font-style:normal; font-size:.875rem; line-height:1.7; color:var(--text-dim)}
 .fuss a{color:var(--text-dim)}
 .fuss a:hover{color:var(--akzent)}
-.fuss-spalten{display:grid; grid-template-columns:repeat(4,1fr); gap:28px}
-.fuss-spalten h2{font-family:var(--zaehl); font-weight:400; font-size:.68rem;
-  letter-spacing:.16em; text-transform:uppercase; color:var(--text-schwach);
-  margin-bottom:16px}
-.fuss-spalten ul{list-style:none; padding:0; margin:0; display:grid; gap:10px}
-.fuss-unten{display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap;
-  padding-top:22px; font-family:var(--zaehl); font-size:.7rem; letter-spacing:.08em;
-  text-transform:uppercase; color:var(--text-schwach)}
+.fuss-spalten{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)); gap:24px var(--spalt)}
+.fuss-spalten h2{font-size:.9375rem; font-weight:600; color:var(--text); margin-bottom:8px}
+.fuss-spalten ul{list-style:none; padding:0; margin:0; display:grid; gap:0}
+.fuss-spalten a{display:inline-flex; align-items:center; min-height:var(--ziel); min-width:var(--ziel); white-space:nowrap}
+@media (min-width:72rem){
+  .fuss-oben{grid-template-columns:minmax(0,1fr) minmax(0,3fr)}
+  .fuss-spalten{grid-template-columns:repeat(4,auto); justify-content:space-between; column-gap:16px}
+}
+.fuss-unten{display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; padding-top:20px; font-size:.875rem}
 .fuss-unten p{margin:0}
 
-/* ══ Beispielbögen auf der Branchenseite ═══════════════════════════════ */
-.karte-bild{padding:24px!important; border:1px solid var(--linie)}
-.plan-kopf{display:flex; justify-content:space-between; align-items:baseline; gap:14px;
-  font-family:var(--zaehl); font-size:.7rem; letter-spacing:.1em; text-transform:uppercase;
-  color:var(--text-schwach); margin-bottom:18px}
-.lab{color:var(--akzent)}
-.plan-fuss{display:flex; gap:16px; flex-wrap:wrap; margin-top:18px;
-  font-family:var(--zaehl); font-size:.66rem; letter-spacing:.08em;
-  text-transform:uppercase; color:var(--text-schwach)}
-.plan-fuss span{display:inline-flex; align-items:center; gap:7px}
-.pt{width:8px; height:13px; border-radius:4px; display:inline-block; background:var(--frei)}
+/* ══ Beispielbögen ═════════════════════════════════════════════════════ */
+.karte-bild{border-top:1px solid var(--linie-stark); padding-top:20px}
+.plan-kopf{display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; font-size:.875rem;
+  font-weight:600; color:var(--text-dim); margin-bottom:16px}
+.lab{color:var(--text-schwach); font-weight:400}
+.plan-fuss{list-style:none; padding:0; display:flex; gap:8px 16px; flex-wrap:wrap; margin:16px 0 0; font-size:.875rem;
+  color:var(--text-dim)}
+.plan-fuss li,.plan-fuss span{display:inline-flex; align-items:center; gap:8px}
+.pt{width:8px; height:12px; border-radius:2px; display:inline-block; background:var(--frei)}
 .pt.f{background:var(--fruh)} .pt.s{background:var(--spat)}
 .pt.n{background:var(--nachtm)}
 .pt.o{background:none; box-shadow:inset 0 0 0 1px var(--frei)}
-
-/* ── Grafiken nehmen die Werte ihrer Fläche an ── */
-.logo .lb{fill:var(--text)}
-.logo .lm{fill:var(--akzent)}
-.logo .lk{fill:none; stroke:var(--text); stroke-width:2.6; stroke-linecap:round;
-  opacity:.8}
 
 .plan-svg .f{fill:var(--fruh)}
 .plan-svg .s{fill:var(--spat)}
@@ -2603,51 +3599,273 @@ input:focus,select:focus,textarea:focus{outline:none; border-color:var(--akzent)
 .ring-svg .b.s{stroke:var(--spat)}
 .ring-svg .b.n{stroke:var(--nachtm)}
 .ring-svg .b.o{stroke:var(--frei); stroke-width:.9}
-.ring-svg{transform-box:view-box}
-.ring-svg .rg{transform-box:view-box; will-change:transform;
-  animation:ringgang var(--dauer,60s) linear infinite}
-@keyframes ringgang{to{transform:rotate(calc(var(--richtung,1) * 360deg))}}
 .ring-svg .mitte-ring{fill:none; stroke:var(--linie-stark); stroke-width:1.2}
-.ring-svg .mitte{fill:var(--text); font-family:var(--sig); font-weight:300}
-.ring-svg .mitte-lab{fill:var(--text-schwach); font-family:var(--zaehl);
-  letter-spacing:3px}
+.ring-svg .mitte{fill:var(--text); font-family:var(--schrift); font-weight:600}
+.ring-svg .mitte-lab{fill:var(--text-schwach); font-family:var(--schrift); font-weight:400}
 
 /* ══ Schmale Bildschirme ═══════════════════════════════════════════════ */
+@media (max-width:1100px){ .nav a{padding:0 8px; font-size:.875rem} }
 @media (max-width:1040px){
-  :root{--rail:120px; --spalt:28px}
-  .split,.split-eng,.rechner,.kontakt{grid-template-columns:1fr}
+  .split,.rechner,.kontakt,.paket{grid-template-columns:minmax(0,1fr)}
   .split.umgekehrt>div:first-child{order:0}
-  .grid-4,.schritte,.zahlen,.branchen-band{grid-template-columns:repeat(2,1fr)}
-  .feld-3,.grid-3,.stimmen,.tarif-tafel{grid-template-columns:repeat(2,1fr)}
-  .fuss-oben{grid-template-columns:1fr}
-  .fuss-spalten{grid-template-columns:repeat(2,1fr)}
-  .instrument-leiste{grid-template-columns:1fr auto; row-gap:18px}
-  .i-notiz{display:none}
+  .fuss-oben{grid-template-columns:minmax(0,1fr)}
   .ring{max-width:400px; margin-inline:auto}
 }
-@media (max-width:820px){
-  body{font-size:16px}
-  :root{--rail:0px; --spalt:0px}
-  .sect>.wrap{grid-template-columns:1fr}
-  .sect>.wrap>*,.sect-kopf>.rail-lab,.sect-kopf>.titel{grid-column:1}
-  .sect-kopf>.rail-lab,.sect>.wrap>.rail-lab{position:static}
-  .sect>.wrap::before{display:none}
-  .nav{position:absolute; top:100%; left:0; right:0; background:var(--grund);
-    border-bottom:1px solid var(--linie-stark); flex-direction:column; gap:0;
-    padding:4px var(--pad) 16px; display:none}
+@media (max-width:900px){
+  body{font-size:1rem}
+  .nav{position:absolute; top:100%; left:0; right:0; background:var(--grund); border-bottom:1px solid var(--linie);
+    flex-direction:column; gap:0; padding:8px var(--pad) 16px; display:none}
   .nav.offen{display:flex}
-  .nav a{padding:14px 0; border-bottom:1px solid var(--linie); width:100%;
-    font-size:.85rem}
-  .burger{display:block}
-  .nur-breit{display:none}
-  .feld-3,.grid-2,.grid-3,.grid-4,.stimmen,.schritte,.zahlen,.pruef-liste,
-  .checks,.rechner-ein,.k-form,.tarif-tafel,.branchen-band,.fuss-spalten,
-  .cta{grid-template-columns:1fr}
-  .cta{align-items:start}
-  .plan-buehne{--pitch:22px; grid-template-columns:44px minmax(0,1fr)}
-  .faq-a{padding-right:0}
+  .nav a{width:100%; border-bottom:1px solid var(--linie); border-radius:0}
+  .nav a[aria-current]{box-shadow:inset 2px 0 0 var(--akzent); padding-left:12px}
+  .burger{display:inline-flex}
+  .kopf-akt{margin-left:auto}
+  /* Ohne Skript: kein toter Menüknopf, die Navigation steht als umbrechende Zeile unter dem Kopf. */
+  html:not(.js) .kopf{position:static}
+  html:not(.js) .kopf-in{flex-wrap:wrap}
+  html:not(.js) .burger{display:none}
+  html:not(.js) .nav{display:flex; position:static; order:1; width:100%; flex-direction:row; flex-wrap:wrap; padding:0 0 8px; border:0; margin:0}
+  html:not(.js) .nav a{width:auto; border:0}
+  .pakete-liste li{grid-template-columns:minmax(0,1fr)}
+  .pakete-liste .pl-preis{text-align:left; justify-items:start; min-width:0}
+  .cta{grid-template-columns:minmax(0,1fr); align-items:start}
+}
+@media (max-width:600px){
+  .hero-akt .btn{width:100%}
+  /* Rechner: je Wert eine Zeile, Bezeichnung links, Stepper rechts */
+  .rechner-ein{padding:8px 0 24px; gap:0}
+  .ringfeld{grid-column:1/-1; grid-template-columns:minmax(0,1fr) var(--ziel) 84px var(--ziel); align-items:center; gap:0 4px;
+    min-height:56px; padding:8px 0; border-bottom:1px solid var(--linie)}
+  .ringfeld .ring{display:contents}
+  .ring-lab{grid-column:1; grid-row:1; min-height:0; min-width:0; overflow-wrap:break-word}
+  .rr-tasten span{grid-column:1; grid-row:2; text-align:left}
+  .rr-tasten button:first-child{grid-column:2; grid-row:1/3}
+  .rr-tasten button:last-child{grid-column:4; grid-row:1/3}
+  .rr-scheibe{grid-column:3; grid-row:1/3; width:84px; min-height:var(--ziel); height:auto; aspect-ratio:auto; border-radius:var(--r-mittel);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; pointer-events:none}
+  .rr-scheibe .ring-svg-regler{display:none}
+  .rr-scheibe::before{content:attr(aria-valuenow); font-size:1.125rem; font-weight:600; line-height:1.1; font-variant-numeric:tabular-nums}
+  .rr-scheibe[data-einheit]::after{content:attr(data-einheit); font-size:.75rem; font-weight:400; line-height:1.15; color:var(--text); text-align:center}
+  .rechner-ein>.feld:not(.ringfeld):not(.feld-voll){padding-top:16px}
+  .feld-voll{padding-top:16px}
+  .rechner-aus{padding:20px 16px; margin-top:0}
+  .ra-summe{font-size:2.5rem; margin-bottom:16px}
+  .ra-stufe{margin-bottom:8px}
+  /* Tafeln: jede Zeile ein Block, die Kennzeichnung klein unter dem Betrag */
+  .tabelle-w{overflow:visible}
+  .tab{min-width:0}
+  .tab thead{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+  .tab,.tab tbody{display:block}
+  .tab tr{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 16px; padding:12px 0; border-bottom:1px solid var(--linie)}
+  .tab td{border:0; padding:0}
+  .tab td:nth-child(2){text-align:right; max-width:60vw}
+  .tab-werte tr{grid-template-columns:minmax(0,1fr)}
+  .tab-werte td:nth-child(2){text-align:left; max-width:none; margin-top:4px}
+  .tab td:nth-child(3){grid-column:1/-1; font-size:.8125rem; color:var(--text-dim); margin-top:4px}
+  /* Fuß: zwei Spalten, Zeilen 44 px */
+  .fuss-spalten{grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px 16px}
+  .fuss-spalten a{white-space:normal}
+}
+@media (max-width:359px){
+  :root{--pad:12px}
+  .kopf-in{gap:8px}
+  .kopf-akt{gap:0}
+  .wortmarke{gap:8px}
+  .wortmarke .bildmarke{width:24px; height:24px}
+  .kopf .wortmarke .wm{height:11px}
+  .btn-kopf{padding:0 8px; font-size:.8125rem}
 }
 """
+
+# ════════════════════════════════════════════════════════════════════════════
+# V4-TOKENS — dieselben Werte wie die Anwendung
+#
+# Quelle: src/v4/tokens.js (V4_FARBEN, V4_GLAS, V4_VERLAUF, V4_SCHATTEN) nach
+# design/v4-glass/DESIGNSYSTEM.md. Hier steht nur die Teilmenge, die die
+# Website braucht, mit denselben Schlüsseln. pruefungen/website-quelle.test.js
+# vergleicht jeden Wert mit der Anwendung: Ändert sich dort ein Ton, wird die
+# Prüfung rot, bis er hier nachgezogen ist.
+# ════════════════════════════════════════════════════════════════════════════
+V4_FARBEN = {
+    "hell": {
+        "bg": "#f0ece5", "flaeche": "#fffbf5", "flaecheStill": "#f5f1e9", "text": "#302721",
+        "dim": "#625950", "aus": "#63574e", "akzentAufDunkel": "#ffcdab", "line": "#d7cdc0",
+        "lineSoft": "#e3dbd0", "lineStark": "#a38976", "steuer": "#886f5c", "accent": "#8f412b",
+        "accentHi": "#823b2a", "accentDeep": "#5c2a1d", "accentLight": "#f7dece",
+        "aufAkzent": "#fffcf8", "warn": "#69580d", "warnLight": "#fff1cd", "focus": "#006d91",
+        "sidebar": "#321c16", "sidebarTief": "#281711", "frueh": "#1f4e99", "spaet": "#854078",
+        "nacht": "#6049a3",
+    },
+    "dunkel": {
+        "bg": "#060b13", "flaeche": "#101b2c", "flaecheStill": "#18263c", "text": "#f7f9ff",
+        "dim": "#c2cede", "aus": "#bfcdde", "akzentAufDunkel": "#ffda8b", "line": "#34455d",
+        "lineSoft": "#24344a", "lineStark": "#5b7598", "steuer": "#94a8c5", "accent": "#ffd88c",
+        "accentHi": "#ffe4b4", "accentDeep": "#ffb56a", "accentLight": "#33241a",
+        "aufAkzent": "#101520", "warn": "#ecee55", "warnLight": "#3b3611", "focus": "#75caf2",
+        "sidebar": "#111e2f", "sidebarTief": "#080c13", "frueh": "#b1cdf7", "spaet": "#f6badc",
+        "nacht": "#cec5f8",
+    },
+}
+V4_GLAS = {"hell": "rgba(255,251,245,.78)", "dunkel": "rgba(16,27,44,.78)"}
+V4_VERLAUF = {
+    "hell": {"a": "rgba(255,181,125,.18)", "b": "rgba(215,155,130,.08)", "c": "rgba(120,169,231,.12)"},
+    "dunkel": {"a": "rgba(116,172,255,.12)", "b": "rgba(255,161,66,.08)", "c": "rgba(48,86,138,.20)"},
+}
+V4_SCHATTEN_KARTE = {
+    "hell": "0 1px 2px rgba(60,28,12,.05), 0 8px 22px rgba(60,28,12,.07)",
+    "dunkel": "0 0 0 1px rgba(255,255,255,.05)",
+}
+
+# Schichtarten in den Grafiken (Website-eigene Zuordnung aus den V4-Tönen):
+# Helligkeit fällt zur Nacht hin; „frei“ tritt als Umriss zurück. Die Grafiken
+# tragen zusätzlich Beschriftungen, die Farbe allein unterscheidet nichts.
+# V4-Tokens Version 3 (Designreferenz 2026-12-03): Früh/Spät/Nacht in den Schichttönen der Referenz (--f/--s/--n),
+# wie im Monatsplan der Anwendung; vorher drei Türkis-/Grautöne. Nicht-textlich (Punkte, Balken, Ring): >= 3:1 auf
+# Kachel und Grund in beiden Erscheinungsbildern (website-quelle.test.js).
+SCHICHT_TOENE = {
+    "hell": {"fruh": "frueh", "spat": "spaet", "nachtm": "nacht", "frei": "lineStark"},
+    "dunkel": {"fruh": "frueh", "spat": "spaet", "nachtm": "nacht", "frei": "lineStark"},
+}
+
+
+# ═════════════════════════════════════════════════════════════════════════
+# CRYSTAL 1.5 — die EINE Quelle aller Farben der Website (Crystal Light, Midnight Amber)
+#
+# Die Farb-, Signal-, Fokus- und Schichtwerte folgen src/v4/tokens.js der Anwendung (V4_FARBEN, V4_CRYSTAL; gebunden in
+# pruefungen/website-crystal.test.js); nur Himmel, Bild, Knopfschatten, Haarlinie, Randtöne und die Markenkante sind Website-eigen.
+# Alle Regeln der Gestaltung verwenden nur Variablen; die Rohwerte stehen genau einmal im Token-Block :root. Wer die Palette
+# ändert, ändert nur diese Tabelle. Abgleich Website/App: web-app-palette-abgleich.md (lokal, vertraulich).
+# ═════════════════════════════════════════════════════════════════════════
+CRYSTAL = {
+    # Crystal Light: Werte aus src/v4/tokens.js (V4_FARBEN.hell, V4_CRYSTAL.hell; Light bg #f0ece5, Primär #8f412b, Signal, Fokus, Schicht).
+    # Hintergrund (himmel, bild) und knopf-schatten sind Website-eigen.
+    "hell": {
+        "grund": "#f0ece5", "flaeche": "#fffbf5", "still": "#f5f1e9", "feld": "#fffbf5",
+        "text": "#302721", "text-dim": "#625950", "text-schwach": "#63574e",
+        "linie": "#886f5c", "linie-weich": "#d7cdc0", "linie-stark": "#886f5c", "steuer": "#886f5c",
+        "akzent": "#8f412b", "akzent-hell": "#823b2a", "akzent-tief": "#5c2a1d",
+        "akzent-flaeche": "#f7dece", "auf-akzent": "#fffcf8",
+        "warn": "#69580d", "warn-flaeche": "#fff1cd", "fokus": "#006d91", "fokus-innen": "#fffbf5",
+        "ok": "#2a644a", "ok-flaeche": "#e6f2e8", "kritisch": "#a6204b", "kritisch-flaeche": "#ffeaec",
+        "fruh": "#1f4e99", "spat": "#854078", "nachtm": "#6049a3", "frei": "#63574e",
+        "fruh-flaeche": "#dfeafb", "fruh-text": "#1f4e99", "spat-flaeche": "#f7e3f0", "spat-text": "#854078",
+        "nacht-flaeche": "#e8e2fa", "nacht-text": "#6049a3",
+        "glas": "linear-gradient(134deg,#ffffff5c 0%,#fffdf875 50%,#fffaf5a6 100%)",
+        "glas-karte": "radial-gradient(ellipse 42% 60% at 18% 0%,#fffcfbaa,transparent),linear-gradient(134deg,#ffffff6b 0%,#fffdf885 46%,#fffaf5a8 80%,#ffffffc7 100%)",
+        "glas-stark": "radial-gradient(ellipse 42% 60% at 18% 0%,#fffcfbaa,transparent),linear-gradient(134deg,#ffffff8f 0%,#fffdf8b3 46%,#fffaf5cf 80%,#ffffffe6 100%)",
+        "kante": "#fffdf5b3", "kante-innen": "inset 0 1px 0 #ffffffd4,inset 1px 0 0 #ffffff85,inset 1px 1px 2px -1px #9ec2ff3d,inset -1px -1px 2px -1px #ffb48730,inset 0 -6px 14px -10px #ffa87424",
+        "haarlinie": "#572a122e", "tiefe": "0 2px 2px #59280810,0 14px 18px #50261124,0 28px 44px -18px #50261114",
+        "rand-1": "#ffffffc9", "rand-2": "#ffffff00", "rand-3": "#ffc9a44d", "rand-4": "#ffffff8c",
+        "glanz-a": "#8fc2ff48", "glanz-c": "#ffa66a4d",
+        "knopf": "linear-gradient(154deg,#ab471f,#822f0f 61%,#60230f)", "knopf-text": "#fffaf6",
+        "knopf-schatten": "inset 0 1px 1px #ffffff55,0 5px 14px #95462038",
+        "himmel": "linear-gradient(168deg,#dfe4ee 0%,#f3e8e1 36%,#f8ece4 68%,#f0ece5 100%)",
+        "bild": "radial-gradient(ellipse 38% 46% at 24% 18%,#fff9efd9,transparent 70%),radial-gradient(ellipse 46% 52% at 80% 24%,#ffaa7666,transparent 68%),radial-gradient(ellipse 52% 48% at 94% 66%,#ee956452,transparent 70%),radial-gradient(ellipse 36% 44% at 8% 72%,#c9daf266,transparent 72%),radial-gradient(ellipse 110% 56% at 18% 108%,#fbe0cf75,transparent 72%),radial-gradient(ellipse 88% 58% at 96% 98%,#f5cfb652,transparent 70%),linear-gradient(132deg,#dfe4ee 0%,#f8ece4 52%,#f9e6d6 100%)",
+        "web-glas-karte": "linear-gradient(136deg,#fffefa69 0%,#fff9f047 48%,#ffefe366 100%)",
+        "web-glas-stark": "linear-gradient(138deg,#fffefb99 0%,#fffaf275 48%,#fff1e594 100%)",
+        "web-glas-kopf": "linear-gradient(180deg,#fff9f0b8,#fffcf459)",
+        "web-kante": "#fffffff2",
+        "web-kante-innen": "inset 0 1px 2px #ffffffd9,inset 1px 0 1px #ffffff8c,inset 0 -1px 2px #a460361f",
+        "web-tiefe": "0 2px 6px #58280814,0 14px 34px -10px #60311a26",
+        "web-feld": "#fffbf5c9",
+        "web-scrim": "linear-gradient(90deg,#f0ece57a 0%,#f0ece54d 42%,#f0ece51f 74%,#f0ece500 100%)",
+        "web-scrim-mobil": "#f0ece57a",
+        "web-scrim-unter": "#f0ece57a",
+        "web-hinweis": "#fff4d98c",
+        "web-hinweis-rand": "#9a73222b",
+        "web-glanz-licht": "#ffffff59",
+        "web-glanz-warm": "#ffb4822e",
+        "marke-kante": "transparent",
+    },
+    # Midnight Amber: Werte aus src/v4/tokens.js (V4_FARBEN.dunkel, V4_CRYSTAL.dunkel), Amber nur Marke und Interaktion.
+    "dunkel": {
+        "grund": "#060b13", "flaeche": "#101b2c", "still": "#18263c", "feld": "#101b2c",
+        "text": "#f7f9ff", "text-dim": "#c2cede", "text-schwach": "#bfcdde",
+        "linie": "#94a8c5", "linie-weich": "#34455d", "linie-stark": "#94a8c5", "steuer": "#94a8c5",
+        "akzent": "#ffd88c", "akzent-hell": "#ffe4b4", "akzent-tief": "#ffb56a",
+        "akzent-flaeche": "#33241a", "auf-akzent": "#101520",
+        "warn": "#ecee55", "warn-flaeche": "#3b3611", "fokus": "#75caf2", "fokus-innen": "#060b13",
+        "ok": "#9df6c3", "ok-flaeche": "#082419", "kritisch": "#ffbab8", "kritisch-flaeche": "#521f29",
+        "fruh": "#b1cdf7", "spat": "#f6badc", "nachtm": "#cec5f8", "frei": "#bfcdde",
+        "fruh-flaeche": "#16243a", "fruh-text": "#b1cdf7", "spat-flaeche": "#3a1b31", "spat-text": "#f6badc",
+        "nacht-flaeche": "#231e3c", "nacht-text": "#cec5f8",
+        "glas": "linear-gradient(142deg,#1424388a,#080f1c73 48%,#112036cf)",
+        "glas-karte": "radial-gradient(ellipse 54% 46% at 1% 0%,#9ccdff1c,transparent),linear-gradient(142deg,#14243885,#080f1cbf 46%,#112036e0)",
+        "glas-stark": "linear-gradient(142deg,#14243899,#080f1cd6 46%,#112036ed)",
+        "kante": "#d5e6ff24", "kante-innen": "inset 0 1px 0 #dcebff54,inset 1px 0 0 #cde7ff29,inset 1px 1px 2px -1px #8fb8ff2e,inset -1px -1px 2px -1px #ffb86729,inset 0 -8px 16px -12px #ffb8671c",
+        "haarlinie": "#d5e6ff47", "tiefe": "0 2px 6px #0106133d,0 12px 26px -8px #00081747,0 24px 48px -16px #00040d5c",
+        "rand-1": "#e4f0ff59", "rand-2": "#cde7ff00", "rand-3": "#ffb8674f", "rand-4": "#cde7ff38",
+        "glanz-a": "#cde7ff26", "glanz-c": "#ff974b3a",
+        "knopf": "radial-gradient(ellipse 44% 55% at 9% 123%,#ffb8675c,transparent),linear-gradient(158deg,#544039,#253044 38%,#0b111d 72%,#35445c)",
+        "knopf-text": "#fffaf1", "knopf-schatten": "inset 1px 1.5px 2px #dceaff95,inset -1px -1px 2px #ffcd937d,0 3px 9px #00072059",
+        "himmel": "linear-gradient(180deg,#050910 0%,#0b1526 58%,#060b13 100%)",
+        "bild": "radial-gradient(ellipse 46% 38% at 56% 6%,#274464c2,transparent 72%),radial-gradient(ellipse 56% 34% at 88% 62%,#213d5fb8,transparent 72%),radial-gradient(ellipse 48% 28% at 22% 46%,#1c35538c,transparent 72%),radial-gradient(ellipse 46% 36% at 10% 96%,#9b5429a0,transparent 72%),radial-gradient(ellipse 26% 16% at 42% 14%,#6946334a,transparent 72%),linear-gradient(155deg,#07101f 0%,#050910 56%,#0b1423 100%)",
+        "web-glas-karte": "linear-gradient(142deg,#1d304754 0%,#0c142282 52%,#1c2e4666 100%)",
+        "web-glas-stark": "linear-gradient(142deg,#1d304775 0%,#0c1422a8 52%,#18293f94 100%)",
+        "web-glas-kopf": "linear-gradient(180deg,#101824bd,#0c142266)",
+        "web-kante": "#d5e6ff42",
+        "web-kante-innen": "inset 1px 1px 1.5px #cde7ff4d,inset -1px -1px 1px #b6d2fb26,inset 0 -8px 18px -12px #ff9b4b24",
+        "web-tiefe": "0 3px 6px #01061342,0 16px 38px -12px #00081766",
+        "web-feld": "#1420328a",
+        "web-scrim": "linear-gradient(90deg,#060b136b 0%,#060b1340 42%,#060b131a 74%,#060b1300 100%)",
+        "web-scrim-mobil": "#060b134d",
+        "web-scrim-unter": "#060b1359",
+        "web-hinweis": "#2f261280",
+        "web-hinweis-rand": "#ffd88c2e",
+        "web-glanz-licht": "#cde7ff1f",
+        "web-glanz-warm": "#ff974b24",
+        "marke-kante": "#adbed4",
+    },
+}
+
+
+def _token_werte(thema):
+    """Die Rohwerte der Website-Variablen für ein Erscheinungsbild (Liste aus Name und Wert)."""
+    werte = list(CRYSTAL[thema].items())
+    # Wortmarke: dunkle Schrift auf hellen Flächen, helle Schrift auf dunklen
+    werte += [("wm-dunkel", "block" if thema == "hell" else "none"),
+              ("wm-hell", "none" if thema == "hell" else "block")]
+    return werte
+
+
+# Präfixe der Rohwerte im Token-Block :root (h = hell, d = dunkel).
+_ROH = (("h", dict(thema="hell")), ("d", dict(thema="dunkel")))
+
+
+def token_roh(einzug="  "):
+    """Alle Rohwerte genau einmal, im Token-Block :root. Die Erscheinungsbilder verweisen nur darauf."""
+    z = []
+    for p, kw in _ROH:
+        z += [f"{einzug}--{p}-{k}:{w};" for k, w in _token_werte(**kw)]
+    return "\n".join(z)
+
+
+_NUR_ROH_TOKENS = frozenset({
+    "feld", "linie-weich", "glas", "glas-karte", "glas-stark",
+    "kante-innen", "tiefe", "glanz-a", "glanz-c", "marke-kante",
+})
+
+
+def token_css(praefix, thema="hell", einzug="  "):
+    """Die Website-Variablen eines Erscheinungsbilds als Verweise auf die Rohwerte (`praefix` h oder d)."""
+    kw = dict(_ROH)[praefix]
+    return "\n".join(f"{einzug}--{k}:var(--{praefix}-{k});" for k, _ in _token_werte(**kw) if k not in _NUR_ROH_TOKENS)
+
+
+def css_bauen():
+    """Das Stylesheet mit eingesetzten Tokens."""
+    css = (CSS.replace("__TOKENS_ROH__", token_roh())
+              .replace("__TOKENS_HELL__", token_css("h"))
+              .replace("__TOKENS_DUNKEL__", token_css("d", einzug="    ")))
+    # Crystal 1.5: Die früheren dunklen Bänder tragen die Fläche der Seite (Klasse .dunkel bleibt als Auszeichnung).
+    css += "\n" + open(os.path.join(QUELLE, "quelle", "crystal.css"), encoding="utf-8").read()
+    css = kontakt_css(css)
+    # Kommentare sind Quelltext-Dokumentation; die Auslieferung bleibt klein (Grenze website-leistung).
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    css = re.sub(r"\n{2,}", "\n", css)
+    css = re.sub(r"\n[ \t]+", "\n", css)
+    return "\n".join(l if (":focus-visible" in l or "animation:none!important" in l) else re.sub(r"; ", ";", l) for l in css.split("\n"))
+
 
 JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
 (function () {
@@ -2657,114 +3875,23 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
   var burger = document.getElementById("burger");
   var nav = document.getElementById("nav");
   if (burger && nav) {
-    burger.addEventListener("click", function () {
-      var offen = nav.classList.toggle("offen");
+    var menue = function (offen) {
+      nav.classList.toggle("offen", offen);
       burger.setAttribute("aria-expanded", String(offen));
       burger.setAttribute("aria-label", offen ? "Navigation schließen" : "Navigation öffnen");
+    };
+    burger.addEventListener("click", function () {
+      menue(!nav.classList.contains("offen"));
+    });
+    /* Escape schließt das offene Menü; der Fokus kehrt zum Knopf zurück. */
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape" || !nav.classList.contains("offen")) return;
+      menue(false);
+      burger.focus();
     });
   }
 
-  /* ── Der Plan im Kopf der Startseite ──
-     Dieselbe Arithmetik wie in der Anwendung: aus Zyklus und Versatz wird
-     jeder Tag gerechnet. Deshalb kostet ein Sprung über zehn Jahre auch
-     nichts — es gibt nichts auszurollen. */
-  var buehne = document.getElementById("p-buehne");
-  var gitter = document.getElementById("p-gitter");
-  if (buehne && gitter) {
-    var ZYKLUS = __ZYKLUS__;
-    var GRUPPEN = 6, VERSATZ = 4, WELLE = 9000;
-    var EPOCHE = Date.UTC(2026, 0, 1);
-    var TAG = 86400000;
-    var WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
-    var MON = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli",
-               "August", "September", "Oktober", "November", "Dezember"];
-    var KL = { F: "f", S: "s", N: "n", "-": "o" };
-    var anzeige = document.getElementById("p-datum");
-    var start = Date.UTC(2026, 7, 1);
-    var n = 0;
-
-    /* Eine Spalte mehr, als sichtbar ist — sonst reißt beim Weiterrücken
-       am rechten Rand eine Lücke auf. */
-    function spaltenzahl() {
-      var breit = buehne.getBoundingClientRect().width;
-      var pitch = parseFloat(getComputedStyle(buehne).getPropertyValue("--pitch")) || 26;
-      var lab = window.innerWidth <= 820 ? 44 : 56;
-      return Math.max(12, Math.ceil((breit - lab) / pitch) + 2);
-    }
-
-    function zellen() {
-      var teile = [], i, g, d, wt, tag, ph;
-      for (i = 0; i < n; i++) {
-        d = new Date(start + i * TAG);
-        wt = d.getUTCDay();
-        teile.push('<span class="p-tag' + (wt === 0 || wt === 6 ? " we" : "") +
-          '" style="--i:' + i + '"><i>' + WT[wt] + "</i><b>" +
-          ("0" + d.getUTCDate()).slice(-2) + "</b></span>");
-      }
-      for (g = 0; g < GRUPPEN; g++) {
-        for (i = 0; i < n; i++) {
-          tag = Math.round((start + i * TAG - EPOCHE) / TAG);
-          ph = (((tag * 90 + g * 420) % WELLE) + WELLE) % WELLE;
-          var st = ZYKLUS[(((tag - g * VERSATZ) % 24) + 24) % 24];
-          teile.push('<span class="p-z" style="--i:' + i + '"><i class="m ' +
-            KL[st] + '" style="--ph:' + ph + '"></i></span>');
-        }
-      }
-      return teile.join("");
-    }
-
-    function datum() {
-      var d = new Date(start);
-      anzeige.textContent = MON[d.getUTCMonth()] + " " + d.getUTCFullYear();
-    }
-
-    /* Neu rechnen: mit Einlauf, weil hier eine Entscheidung sichtbar wird. */
-    var weg;
-    function rechne() {
-      n = spaltenzahl();
-      gitter.style.setProperty("--spalten", n);
-      gitter.innerHTML = zellen();
-      datum();
-      buehne.classList.add("frisch");
-      clearTimeout(weg);
-      weg = setTimeout(function () { buehne.classList.remove("frisch"); }, 1200);
-    }
-
-    /* Weiterrücken: ohne Einlauf, exakt dann, wenn der Schub bei null
-       wieder anfängt — dadurch bleibt der Lauf ohne sichtbaren Sprung. */
-    gitter.addEventListener("animationstart", function (e) {
-      if (e.animationName !== "laufen") return;
-      buehne.classList.remove("frisch");
-    });
-    gitter.addEventListener("animationiteration", function (e) {
-      if (e.animationName !== "laufen") return;
-      start += TAG;
-      gitter.innerHTML = zellen();
-      datum();
-    });
-
-    document.querySelectorAll("[data-spring]").forEach(function (b) {
-      b.addEventListener("click", function () {
-        var v = b.dataset.spring;
-        if (v === "heute") {
-          var h = new Date();
-          start = Date.UTC(h.getFullYear(), h.getMonth(), 1);
-        } else {
-          start += Number(v) * TAG;
-        }
-        rechne();
-      });
-    });
-
-    var t;
-    window.addEventListener("resize", function () {
-      clearTimeout(t); t = setTimeout(rechne, 180);
-    });
-    var heute = new Date();
-    start = Date.UTC(heute.getFullYear(), heute.getMonth(), 1);
-    rechne();
-  }
-
+__DEMO_JS__
   /* ── Ringregler ──
      Derselbe Aufbau wie das Bauteil für die Anwendung: der Ring ist unten
      offen, damit das Kleinste und das Größte nicht aneinanderstoßen; jede
@@ -2789,6 +3916,7 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
     var min = Number(el.dataset.min), max = Number(el.dataset.max);
     var schritt = Number(el.dataset.schritt) || 1;
     var einheit = el.dataset.einheit || "";
+    var einzahl = el.dataset.einzahl || "";
     var stufen = Math.max(1, Math.floor((max - min) / schritt) + 1);
     var index = klemme(Math.round((Number(el.dataset.wert) - min) / schritt), 0, stufen - 1);
     var letzter = index, gefasst = false, aktiv = false;
@@ -2823,11 +3951,12 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
     zahl.setAttribute("x", "100"); zahl.setAttribute("y", "106");
     zahl.setAttribute("text-anchor", "middle"); zahl.setAttribute("class", "rr-zahl");
     svg.appendChild(zahl);
+    var eh = null;
     if (einheit) {
-      var eh = document.createElementNS(NS, "text");
+      eh = document.createElementNS(NS, "text");
       eh.setAttribute("x", "100"); eh.setAttribute("y", "128");
       eh.setAttribute("text-anchor", "middle"); eh.setAttribute("class", "rr-einheit");
-      eh.textContent = einheit.toUpperCase();
+      eh.textContent = einheit;
       svg.appendChild(eh);
     }
 
@@ -2846,9 +3975,12 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
     var mehr = document.createElement("button");
     var spanne = document.createElement("span");
     spanne.textContent = min + " bis " + max;
+    /* Knopfname mit Feld (WCAG 2.4.6): sonst hört ein Screenreader dreimal nur „Erhöhen“. */
+    var labEl = el.dataset.lab ? document.getElementById(el.dataset.lab) : null;
+    var feld = labEl ? labEl.textContent.trim() : "";
     [weniger, mehr].forEach(function (t, n) {
-      t.type = "button"; t.textContent = n ? "+" : "\u2212";
-      t.setAttribute("aria-label", (n ? "Erhöhen" : "Verringern"));
+      t.type = "button"; t.textContent = n ? "+" :"\u2212";
+      t.setAttribute("aria-label", (feld ? feld + ": " : "") + (n ? "erhöhen" : "verringern"));
     });
     tasten.appendChild(weniger); tasten.appendChild(spanne); tasten.appendChild(mehr);
 
@@ -2864,15 +3996,19 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
           belegt ? (griff ? dicke + 4 : dicke) + "px" : "2.2px";
       }
       svg.classList.toggle("-aktiv", aktiv);
+      var eTxt = wert() === 1 && einzahl ? einzahl : einheit;
+      if (eh) eh.textContent = eTxt;
       zahl.textContent = wert().toLocaleString("de-DE");
       scheibe.setAttribute("aria-valuenow", wert());
-      scheibe.setAttribute("aria-valuetext", wert() + (einheit ? " " + einheit : ""));
+      scheibe.setAttribute("aria-valuetext", wert() + (eTxt ? " " + eTxt : ""));
+      if (eTxt) scheibe.setAttribute("data-einheit", eTxt);
+      else scheibe.removeAttribute("data-einheit");
       weniger.disabled = index <= 0; mehr.disabled = index >= stufen - 1;
     }
     function setze(i) {
       i = klemme(i, 0, stufen - 1);
       if (i === index) return;
-      index = i; zeichne(); if (beiAenderung) beiAenderung();
+      index = i; zeichne(); if (beiAenderung) beiAenderung(wert());
     }
     function ausZeiger(ev) {
       var k = svg.getBoundingClientRect();
@@ -2912,69 +4048,139 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
     mehr.addEventListener("click", function () { setze(index + 1); });
 
     zeichne();
-    return { wert: wert };
+    return {
+      wert: wert,
+      setze: function (v) { var ni = klemme(Math.round((v - min) / schritt), 0, stufen - 1); if (ni !== index) { index = ni; zeichne(); } }
+    };
   }
 
-  /* ── Preisrechner ──
-     Dieselbe Rechnung wie in der Anwendung, Zeile für Zeile: Grundgebühr
-     der Stufe, Pauschale je Planer-Zugang über deren Kontingent, Zuschlag
-     je Standort über deren Kontingent — gestaffelt nach der Größe DIESES
-     Standorts, nicht nach der des Betriebs — und die Branchenpakete je
-     Betrieb. Die Zahlen stehen in stufen.js im Anwendungsrepo; eine
-     zweite, abweichende Rechnung an dieser Stelle wäre ein
-     Preisversprechen, das die Anwendung nicht einhält. */
+  /* ── Preisrechner ── (PREISARCHITEKTUR 2027, 2026-12-21) */
   var STUFEN = __STUFEN__;
   var BAENDER = __BAENDER__;
   var ZUSATZ_PLANER = __ZUSATZ_PLANER__;
+  var ZUSATZ_STANDORT = __ZUSATZ_STANDORT__;
+  var ZUSATZ_BL = __ZUSATZ_BL__;
+  var INKL_ANRECHNUNG = __INKL_ANRECHNUNG__;
+  var INDIVIDUAL_AB = __INDIVIDUAL_AB__;
+  var JAHRES_RABATT = __JAHRES_RABATT__;
   var KONTAKT_AB_PLANER = __KONTAKT_AB_PLANER__;
   var KONTAKT_AB_STANDORTE = __KONTAKT_AB_STANDORTE__;
+  var KONTAKT_AB_MA = __KONTAKT_AB_MA__;
 
   function standortZuschlag(personen) {
+    if (!BAENDER.length) return 0;
     for (var i = 0; i < BAENDER.length; i++)
       if (BAENDER[i].bis === null || personen <= BAENDER[i].bis) return BAENDER[i].zuschlag;
     return BAENDER[BAENDER.length - 1].zuschlag;
   }
+  function cent(n) { return Math.round((Number(n) || 0) * 100); }
   function eur(n) {
-    return n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return (cent(n) / 100).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
-
-  /* Was die gewählten Pakete kosten. Die in der Stufe enthaltenen sind
-     die teuersten der gewählten — alles andere wäre eine Falle: Wer
-     Pflege und Klinik hat und Industrie dazunimmt, dürfte sonst
-     schlechter dastehen als vorher. */
-  function paketkosten(gewaehlt, frei) {
-    var sortiert = gewaehlt.slice().sort(function (a, b) { return b.preis - a.preis; });
-    var offen = sortiert.slice(Math.max(0, frei));
-    var summe = 0;
-    for (var i = 0; i < offen.length; i++) summe += offen[i].preis;
-    return { frei: sortiert.slice(0, Math.max(0, frei)), zahlend: offen, summe: summe };
-  }
-
-  function preisFuer(stufe, planer, standorte, pakete) {
-    var zusatzPlaner = Math.max(0, planer - stufe.planerInkl);
-    var summePlaner = zusatzPlaner * ZUSATZ_PLANER;
-    /* Die größten Standorte zählen ins Kontingent — ein Betrieb muss
-       nichts auswählen, um den günstigsten Fall zu bekommen. */
-    var sortiert = standorte.slice().sort(function (a, b) { return b - a; });
-    var posten = sortiert.slice(stufe.standorteInkl).map(function (n) {
-      return { personen: n, zuschlag: standortZuschlag(n) };
+  function paketkosten(gewaehlt, frei, inklusivPakete) {
+    var eindeutig = [], gesehen = {};
+    for (var u = 0; u < gewaehlt.length; u++) {
+      if (!gewaehlt[u] || gesehen[gewaehlt[u].id]) continue;
+      gesehen[gewaehlt[u].id] = true;
+      eindeutig.push(gewaehlt[u]);
+    }
+    var hatKlinik = eindeutig.some(function (x) { return x.id === "klinik" || x.id === "krankenhaus"; });
+    var zaehlend = [], enthalten = [];
+    for (var i = 0; i < eindeutig.length; i++) {
+      if (hatKlinik && (eindeutig[i].id === "pflege" || eindeutig[i].id === "pflegeeinrichtungen")) enthalten.push(eindeutig[i]);
+      else zaehlend.push(eindeutig[i]);
+    }
+    var maxAnr = INKL_ANRECHNUNG > 0 ? INKL_ANRECHNUNG : Infinity;
+    var sortiert = zaehlend.slice().sort(function (a, b) {
+      return (Math.min(b.preis, maxAnr) - Math.min(a.preis, maxAnr)) || (b.preis - a.preis) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     });
-    var summeStandorte = 0;
-    for (var i = 0; i < posten.length; i++) summeStandorte += posten[i].zuschlag;
-    var pk = paketkosten(pakete, stufe.paketeFrei);
+    var inklListe = Array.isArray(inklusivPakete) ? inklusivPakete : (inklusivPakete ? [inklusivPakete] : []);
+    var wunsch = [];
+    for (var w = 0; w < inklListe.length; w++) {
+      if (sortiert.some(function (x) { return x.id === inklListe[w]; }) && wunsch.indexOf(inklListe[w]) < 0) wunsch.push(inklListe[w]);
+    }
+    var reihe = wunsch.length
+      ? wunsch.map(function (id) { return sortiert.filter(function (x) { return x.id === id; })[0]; }).concat(sortiert.filter(function (x) { return wunsch.indexOf(x.id) < 0; }))
+      : sortiert;
+    var freiSet = {}, freiListe = reihe.slice(0, Math.max(0, frei));
+    for (var f = 0; f < freiListe.length; f++) freiSet[freiListe[f].id] = true;
+    var offen = [], angerechnet = [], summeCent = 0;
+    for (var j = 0; j < sortiert.length; j++) {
+      var p = sortiert[j];
+      if (freiSet[p.id]) {
+        var anr = Math.min(p.preis, maxAnr);
+        var restCent = Math.max(0, cent(p.preis) - cent(anr));
+        if (restCent > 0) {
+          angerechnet.push({ id: p.id, name: p.name, preis: p.preis, anrechnung: anr, rest: restCent / 100 });
+          summeCent += restCent;
+        }
+      } else {
+        offen.push(p);
+        summeCent += cent(p.preis);
+      }
+    }
+    return { frei: freiListe, angerechnet: angerechnet, zahlend: offen, enthalten: enthalten, summe: summeCent / 100 };
+  }
+  function preisFuer(stufe, planer, standorte, pakete, inklusivPakete, betriebsleiter, extras) {
+    extras = extras || {};
+    var anzahlSt = standorte.length;
+    var gesamtMA = 0;
+    for (var m = 0; m < anzahlSt; m++) gesamtMA += standorte[m];
+    var bl = Math.max(0, Math.round(Number(betriebsleiter) || 0));
+    var blInkl = Math.max(0, Math.round(Number(stufe.blInkl) || 0));
+    var zusatzBL = Math.max(0, bl - blInkl);
+    var zusatzPlaner = Math.max(0, Math.round(Number(planer) || 0) - stufe.planerInkl);
+    var zusatzSt = Math.max(0, anzahlSt - stufe.standorteInkl);
+    var summePlanerCent = zusatzPlaner * cent(ZUSATZ_PLANER);
+    var summeBlCent = zusatzBL * cent(ZUSATZ_BL);
+    var posten = [];
+    var summeStandorteCent = 0;
+    if (BAENDER.length) {
+      var sortiert = standorte.slice().sort(function (a, b) { return b - a; });
+      posten = sortiert.slice(stufe.standorteInkl).map(function (n) { return { personen: n, zuschlag: standortZuschlag(n) }; });
+      for (var i = 0; i < posten.length; i++) summeStandorteCent += cent(posten[i].zuschlag);
+    } else if (zusatzSt > 0 && ZUSATZ_STANDORT !== null) {
+      summeStandorteCent = zusatzSt * cent(ZUSATZ_STANDORT);
+      for (var s = 0; s < zusatzSt; s++) posten.push({ personen: null, zuschlag: ZUSATZ_STANDORT });
+    }
+    var pk = paketkosten(pakete, stufe.paketeFrei, inklusivPakete);
+    var addonCent = cent(extras.addonPreis || 0);
+    var intelCent = cent(extras.intelPreis || 0);
+    var supportCent = cent(extras.supportPreis || 0);
+    var einrCent = cent(extras.einrichtungPreis || 0);
+    var rabattBasisCent = cent(stufe.grund) + summePlanerCent + summeBlCent + summeStandorteCent + cent(pk.summe) + addonCent + supportCent;
+    var monatOhneEinrCent = rabattBasisCent + intelCent;
+    var jahrAktiv = extras.zahlweise === "jahr";
+    var rabattCent = jahrAktiv ? Math.round(rabattBasisCent * JAHRES_RABATT / 100) : 0;
+    var rabattJahrCent = jahrAktiv ? Math.round(rabattBasisCent * 12 * JAHRES_RABATT / 100) : 0;
+    var monatEffCent = Math.max(0, monatOhneEinrCent - rabattCent);
+    var jahresGesamtCent = Math.max(0, monatOhneEinrCent * 12 - rabattJahrCent);
+    var ueberMA = KONTAKT_AB_MA !== null && gesamtMA >= KONTAKT_AB_MA;
+    var ueberPlaner = KONTAKT_AB_PLANER !== null && (Math.round(Number(planer) || 0) + zusatzBL) >= KONTAKT_AB_PLANER;
+    var ueberSt = KONTAKT_AB_STANDORTE !== null && anzahlSt >= KONTAKT_AB_STANDORTE;
+    var freiMA = stufe.maxMA !== null ? Math.max(0, stufe.maxMA - gesamtMA) : null;
+    var wachstum = stufe.maxMA !== null && gesamtMA > stufe.maxMA && stufe.wachstumMax !== null && gesamtMA <= stufe.wachstumMax && !ueberMA;
+    var klaerung = stufe.wachstumMax !== null && gesamtMA > stufe.wachstumMax && !ueberMA;
     return {
-      stufe: stufe, zusatzPlaner: zusatzPlaner, summePlaner: summePlaner,
-      posten: posten, summeStandorte: summeStandorte, pakete: pk,
-      gesamt: Math.round((stufe.grund + summePlaner + summeStandorte + pk.summe) * 100) / 100,
-      kontakt: planer > KONTAKT_AB_PLANER || posten.length > KONTAKT_AB_STANDORTE
+      stufe: stufe, zusatzPlaner: zusatzPlaner, summePlaner: summePlanerCent / 100,
+      zusatzBL: zusatzBL, summeBL: summeBlCent / 100, zusatzStandorte: zusatzSt,
+      posten: posten, summeStandorte: summeStandorteCent / 100, pakete: pk,
+      addon: addonCent / 100, intel: intelCent / 100, support: supportCent / 100, einrichtung: einrCent / 100,
+      rabatt: rabattCent / 100, rabattJahr: rabattJahrCent / 100,
+      gesamt: monatEffCent / 100, jahresGesamt: jahresGesamtCent / 100,
+      gesamtMA: gesamtMA, freiMA: freiMA, wachstum: wachstum, klaerung: klaerung,
+      kontakt: ueberMA || ueberPlaner || ueberSt
     };
   }
-
-  /* Die kleinste Stufe, die das gewählte Planer-Kontingent ohne Aufpreis
-     trägt — die ehrlichste Antwort auf „was brauche ich". */
-  function passendeStufe(planer) {
-    for (var i = 0; i < STUFEN.length; i++)
-      if (planer <= STUFEN[i].planerInkl) return STUFEN[i];
+  function passendeStufe(planer, standorte) {
+    var liste = Array.isArray(standorte) ? standorte : [];
+    var gesamtMA = 0;
+    for (var m = 0; m < liste.length; m++) gesamtMA += liste[m];
+    if (KONTAKT_AB_MA !== null && gesamtMA >= KONTAKT_AB_MA) return STUFEN[STUFEN.length - 1];
+    for (var j = 0; j < STUFEN.length; j++) {
+      var s = STUFEN[j];
+      if (s.maxMA !== null && gesamtMA <= s.maxMA) return s;
+    }
     return STUFEN[STUFEN.length - 1];
   }
 
@@ -2984,63 +4190,129 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
     var elZeilen = document.getElementById("zeilen");
     var elKopf = document.getElementById("jekopf");
     var elStufe = document.getElementById("stufe");
-
+    var elStufePraefix = document.getElementById("stufe-praefix");
+    var maZahl = document.getElementById("rechner-ma-zahl");
+    var blInput = document.getElementById("rechner-betriebsleiter");
+    var selZahl = document.getElementById("rechner-zahlweise");
+    var selIntel = document.getElementById("rechner-intel");
+    var selSup = document.getElementById("rechner-support");
+    var selEinr = document.getElementById("rechner-einrichtung");
+    var inklWrap = document.getElementById("rechner-inklusiv");
+    var inklGridEl = inklWrap ? inklWrap.querySelector(".checks") : null;
+    var inklusivAuswahl = [], inklusivSignatur = "";
     var regler = {};
     form.querySelectorAll(".ring").forEach(function (el) {
-      regler[el.id.replace("ring-", "")] = ringregler(el, function () { rechne(); });
+      regler[el.id.replace("ring-", "")] = ringregler(el, function (val) {
+        if (el.id === "ring-mitarbeiter" && maZahl) maZahl.value = String(val);
+        rechne();
+      });
     });
-
+    if (maZahl) {
+      maZahl.addEventListener("input", function () {
+        var v = Math.max(1, Math.min(1000, Math.round(Number(maZahl.value) || 1)));
+        if (regler.mitarbeiter && regler.mitarbeiter.setze) regler.mitarbeiter.setze(Math.min(600, v));
+        rechne();
+      });
+    }
+    var aktualisiereInklusivAuswahl = function (stufe, pakete) {
+      if (!inklWrap || !inklGridEl) return [];
+      var freiZahl = stufe && stufe.paketeFrei > 0 ? stufe.paketeFrei : 0;
+      var hatKlinik = pakete.some(function (x) { return x.id === "klinik" || x.id === "krankenhaus"; });
+      var eigen = pakete.filter(function (x) { return !(hatKlinik && (x.id === "pflege" || x.id === "pflegeeinrichtungen")); });
+      var ids = eigen.map(function (x) { return x.id; });
+      inklusivAuswahl = inklusivAuswahl.filter(function (id, i) { return id && ids.indexOf(id) >= 0 && inklusivAuswahl.indexOf(id) === i; }).slice(0, freiZahl);
+      if (freiZahl <= 0 || !eigen.length) { inklWrap.hidden = true; return []; }
+      inklWrap.hidden = false;
+      var sig = freiZahl + "|" + hatKlinik + "|" + eigen.map(function (x) { return x.id + ":" + x.preis; }).join(",") + "|" + inklusivAuswahl.join(",");
+      if (sig !== inklusivSignatur) {
+        inklusivSignatur = sig;
+        inklGridEl.innerHTML = "";
+        for (var idx = 0; idx < freiZahl; idx++) {
+          (function (si) {
+            var fw = document.createElement("div"); fw.className = "feld";
+            var lab = document.createElement("label"); lab.htmlFor = "rechner-inkl-" + si;
+            lab.textContent = (si + 1) + ". Inklusivpaket";
+            var sel = document.createElement("select"); sel.id = "rechner-inkl-" + si; sel.name = "inklusivPaket";
+            var ao = document.createElement("option"); ao.value = ""; ao.textContent = "Automatisch (höchste Anrechnung)";
+            sel.appendChild(ao);
+            eigen.forEach(function (pk) {
+              var o = document.createElement("option"); o.value = pk.id;
+              o.textContent = pk.name + " (" + eur(pk.preis) + " \u20ac)";
+              o.disabled = inklusivAuswahl.some(function (g, j) { return j !== si && g === pk.id; });
+              sel.appendChild(o);
+            });
+            sel.value = inklusivAuswahl[si] || "";
+            sel.addEventListener("change", function () {
+              var nxt = [];
+              inklGridEl.querySelectorAll("select[name=inklusivPaket]").forEach(function (s) { if (s.value && nxt.indexOf(s.value) < 0) nxt.push(s.value); });
+              inklusivAuswahl = nxt;
+              rechne();
+            });
+            fw.appendChild(lab); fw.appendChild(sel); inklGridEl.appendChild(fw);
+          })(idx);
+        }
+      }
+      return inklusivAuswahl.slice();
+    };
     var rechne = function () {
-      var planer = regler.planer.wert();
-      var n = regler.standorte.wert();
-      var p = regler.personen.wert();
-
+      var ma = maZahl && maZahl.value !== "" ? Math.max(1, Math.round(Number(maZahl.value) || 1)) : (regler.mitarbeiter ? regler.mitarbeiter.wert() : 20);
+      var n = regler.standorte ? regler.standorte.wert() : 1;
+      var planer = regler.planer ? regler.planer.wert() : 2;
+      var bl = blInput && blInput.value !== "" ? Math.max(0, Math.round(Number(blInput.value) || 0)) : 1;
       var standorte = [];
-      for (var i = 0; i < n; i++) standorte.push(p);
-
+      for (var i = 0; i < n; i++) standorte.push(i === 0 ? ma : 0);
       var pakete = [];
       form.querySelectorAll("input[name=paket]:checked").forEach(function (c) {
-        pakete.push({ id: c.value, preis: Number(c.dataset.preis),
-          name: c.parentNode.querySelector("b").textContent.trim() });
+        pakete.push({ id: c.value, preis: Number(c.dataset.preis), name: c.parentNode.querySelector("b").textContent.trim() });
       });
-
-      var stufe = passendeStufe(planer);
-      var r = preisFuer(stufe, planer, standorte, pakete);
-
-      if (elStufe) elStufe.textContent = stufe.name;
-      elSumme.textContent = r.kontakt ? "\\u2014" : eur(r.gesamt);
-
-      var zeilen = "";
-      zeilen += "<dt>Grundgeb\\u00fchr " + stufe.name + "</dt><dd>" +
-                eur(stufe.grund) + " \\u20ac</dd>";
-      if (r.zusatzPlaner > 0)
-        zeilen += "<dt>" + r.zusatzPlaner + " Planer-Zugang" +
-                  (r.zusatzPlaner === 1 ? "" : "e") + " \\u00fcber dem Kontingent</dt><dd>" +
-                  eur(r.summePlaner) + " \\u20ac</dd>";
-      if (r.posten.length > 0)
-        zeilen += "<dt>" + r.posten.length + " Standort" +
-                  (r.posten.length === 1 ? "" : "e") + " \\u00fcber dem Kontingent</dt><dd>" +
-                  eur(r.summeStandorte) + " \\u20ac</dd>";
-      for (var j = 0; j < r.pakete.zahlend.length; j++)
-        zeilen += "<dt>Paket " + r.pakete.zahlend[j].name + "</dt><dd>" +
-                  eur(r.pakete.zahlend[j].preis) + " \\u20ac</dd>";
-      for (var k = 0; k < r.pakete.frei.length; k++)
-        zeilen += "<dt>Paket " + r.pakete.frei[k].name +
-                  " \\u2014 in " + stufe.name + " enthalten</dt><dd>0,00 \\u20ac</dd>";
-      elZeilen.innerHTML = zeilen;
-
+      var addonCent = 0, addonAb = false;
+      form.querySelectorAll("input[name=addon]:checked").forEach(function (c) {
+        addonCent += cent(c.dataset.preis || 0);
+        if (c.dataset.ab) addonAb = true;
+      });
+      var stufe = passendeStufe(planer, standorte);
+      var inkl = aktualisiereInklusivAuswahl(stufe, pakete);
+      var intelOpt = selIntel && selIntel.selectedOptions ? selIntel.selectedOptions[0] : null;
+      var supOpt = selSup && selSup.selectedOptions ? selSup.selectedOptions[0] : null;
+      var einrOpt = selEinr && selEinr.selectedOptions ? selEinr.selectedOptions[0] : null;
+      var r = preisFuer(stufe, planer, standorte, pakete, inkl, bl, {
+        zahlweise: selZahl ? selZahl.value : "monat",
+        addonPreis: addonCent / 100,
+        intelPreis: intelOpt ? Number(intelOpt.dataset.preis || 0) : 0,
+        supportPreis: supOpt ? Number(supOpt.dataset.preis || 0) : 0,
+        einrichtungPreis: einrOpt ? Number(einrOpt.dataset.preis || 0) : 0,
+      });
+      if (elStufePraefix) elStufePraefix.textContent = r.kontakt ? "" : "Stufe ";
+      if (elStufe) elStufe.textContent = r.kontakt ? "Individual" : stufe.name;
+      elSumme.textContent = r.kontakt ? "ab " + eur(INDIVIDUAL_AB) : eur(r.gesamt);
+      if (elSumme.parentNode) elSumme.parentNode.classList.toggle("ist-text", !!r.kontakt);
       if (r.kontakt) {
-        elKopf.textContent = "Ein Betrieb dieser Gr\\u00f6\\u00dfe bekommt ein eigenes " +
-          "Angebot mit verhandelter Grundgeb\\u00fchr \\u2014 sprechen Sie uns an.";
+        elZeilen.innerHTML = "";
+        elZeilen.hidden = true;
+        elKopf.textContent = "Ab " + KONTAKT_AB_MA + " aktiven Mitarbeitenden gilt CENTRIC Individual (ab " + eur(INDIVIDUAL_AB) + " netto/Mon., Preis auf Anfrage).";
         return;
       }
-      var koepfe = n * p;
-      elKopf.textContent = "Das sind " + eur(r.gesamt / koepfe) +
-        " \\u20ac je Person und Monat bei " + koepfe.toLocaleString("de-DE") +
-        " Personen \\u2014 und diese Zahl f\\u00e4llt weiter, wenn Sie morgen " +
-        "zehn weitere einstellen. Wer geplant wird, kostet nichts.";
+      elZeilen.hidden = false;
+      var z = "<dt>Grundgeb\u00fchr " + stufe.name + "</dt><dd>" + eur(stufe.grund) + " \u20ac</dd>";
+      if (r.zusatzStandorte > 0) z += "<dt>" + r.zusatzStandorte + " zus\u00e4tzl. Standort" + (r.zusatzStandorte === 1 ? "" : "e") + "</dt><dd>" + eur(r.summeStandorte) + " \u20ac</dd>";
+      if (r.zusatzPlaner > 0) z += "<dt>" + r.zusatzPlaner + " zus\u00e4tzl. Planer</dt><dd>" + eur(r.summePlaner) + " \u20ac</dd>";
+      if (r.zusatzBL > 0) z += "<dt>" + r.zusatzBL + " zus\u00e4tzl. Betriebsleiter</dt><dd>" + eur(r.summeBL) + " \u20ac</dd>";
+      r.pakete.zahlend.forEach(function (p) { z += "<dt>Paket " + p.name + "</dt><dd>" + eur(p.preis) + " \u20ac</dd>"; });
+      r.pakete.angerechnet.forEach(function (p) { z += "<dt>Paket " + p.name + " (abz. " + eur(p.anrechnung) + " \u20ac)</dt><dd>" + eur(p.rest) + " \u20ac</dd>"; });
+      r.pakete.frei.forEach(function (p) { if (!r.pakete.angerechnet.some(function (a) { return a.id === p.id; })) z += "<dt>Paket " + p.name + " (inklusive)</dt><dd>" + eur(0) + " \u20ac</dd>"; });
+      r.pakete.enthalten.forEach(function (p) { z += "<dt>Paket " + p.name + " (in Klinik enthalten)</dt><dd>" + eur(0) + " \u20ac</dd>"; });
+      if (r.addon > 0) z += "<dt>Add-ons" + (addonAb ? " (ab)" : "") + "</dt><dd>" + eur(r.addon) + " \u20ac</dd>";
+      if (r.intel > 0) z += "<dt>Intelligence" + (intelOpt && intelOpt.dataset.anfrage ? " (ab)" : "") + "</dt><dd>" + eur(r.intel) + " \u20ac</dd>";
+      if (r.support > 0) z += "<dt>Support</dt><dd>" + eur(r.support) + " \u20ac</dd>";
+      if (r.rabattJahr > 0) z += "<dt>Jahresrabatt " + JAHRES_RABATT + " % (12 Mon.)</dt><dd>\u2212" + eur(r.rabattJahr) + " \u20ac</dd>";
+      if (selZahl && selZahl.value === "jahr") z += "<dt>Jahresbetrag (12 Mon.)</dt><dd>" + eur(r.jahresGesamt) + " \u20ac</dd>";
+      if (r.einrichtung > 0) z += "<dt>Einrichtung (einmalig)</dt><dd>" + eur(r.einrichtung) + " \u20ac</dd>";
+      elZeilen.innerHTML = z;
+      var kap = r.freiMA !== null ? r.freiMA + " freie Mitarbeiterpl\u00e4tze im Tarif " + stufe.name + "." : "";
+      if (r.wachstum) kap = "Wachstumsschutz aktiv (" + stufe.wachstumTage + " T., Toleranz bis " + stufe.wachstumMax + " MA).";
+      if (r.klaerung) kap = "Oberhalb der Toleranz: Tarifkl\u00e4rung ohne automatische Umstellung.";
+      elKopf.textContent = eur(r.gesamt / r.gesamtMA) + " \u20ac netto je aktivem Mitarbeitenden (" + r.gesamtMA + " gesamt, " + n + (n === 1 ? " Standort" : " Standorte") + "). " + kap;
     };
-
     form.addEventListener("input", rechne);
     form.addEventListener("change", rechne);
     form.addEventListener("submit", function (e) { e.preventDefault(); });
@@ -3050,15 +4322,19 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
   /* ── Kontaktformular: baut eine E-Mail, überträgt selbst nichts ── */
   var kform = document.getElementById("kform");
   if (kform) {
+    /* „Angebot anfragen“ führt mit ?anliegen=angebot hierher: das passende Anliegen vorwählen. */
+    var wunsch = /[?&]anliegen=angebot(&|$)/.test(window.location.search) && kform.querySelector('option[data-anliegen="angebot"]');
+    if (wunsch) wunsch.selected = true;
     kform.addEventListener("submit", function (e) {
       e.preventDefault();
       var hinweis = document.getElementById("k-hinweis");
+      var f = kform.elements;
+      f.name.value = f.name.value.trim();
       if (!kform.checkValidity()) {
         kform.reportValidity();
-        hinweis.textContent = "Bitte füllen Sie die Pflichtfelder aus.";
+        hinweis.textContent = "Bitte prüfen Sie die Pflichtfelder und Ihre Angaben.";
         return;
       }
-      var f = kform.elements;
       var zeilen = [
         "Anliegen: " + f.anliegen.value,
         "Name: " + f.name.value,
@@ -3068,602 +4344,18 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
         "Branche: " + f.branche.value,
         "Standorte: " + f.standorte.value,
         "",
-        f.text.value || "—"
-      ].join("\\n");
+        f.text.value.replace(/\\r?\\n/g, "\\r\\n") || "—"
+      ].join("\\r\\n");
       var url = "mailto:info@centric-dienstplanung.de" +
-        "?subject=" + encodeURIComponent("CENTRIC — " + f.anliegen.value + " — " + f.betrieb.value) +
+        "?subject=" + encodeURIComponent("CENTRIC — " + f.anliegen.value + " — " + (f.betrieb.value.trim() || f.name.value)) +
         "&body=" + encodeURIComponent(zeilen);
       window.location.href = url;
-      hinweis.textContent = "Ihr E-Mail-Programm wurde geöffnet. Senden Sie die Nachricht ab, " +
-        "dann melden wir uns am selben Werktag.";
+      hinweis.textContent = "Die Nachricht wurde an Ihr E-Mail-Programm übergeben. Bitte senden Sie sie dort ab. " +
+        "Öffnet sich nichts, schreiben Sie an info@centric-dienstplanung.de.";
     });
   }
 })();
 """
-
-
-HALLE_JS = """/* CENTRIC — Spiegelhalle.
-   Der Kopf der Startseite: eine Rotunde aus 26 leuchtenden Tafeln über
-   stillem, spiegelndem Wasser. Ziehen dreht den Ring (mit Nachlauf),
-   Überfahren hebt eine Tafel an, der Zeiger hinterlässt Ringe im Wasser.
-   Die Spiegelung ist echt: eine gespiegelte Kamera zeichnet die Szene in
-   eine Textur, die die Wellen verzerren. Drei.js liegt lokal bei —
-   nichts wird nachgeladen. Bei reduzierter Bewegung steht die Halle und
-   wird nur auf Eingaben neu gezeichnet. */
-(function () {
-  "use strict";
-  document.documentElement.classList.add("halle-js");
-  var abschnitt = document.getElementById("halle");
-  var leinwand = document.getElementById("halle-c");
-  requestAnimationFrame(function () { document.body.classList.add("-bereit"); });
-  if (!abschnitt || !leinwand) return;
-  if (!window.THREE) { abschnitt.classList.add("flach"); return; }
-
-  var ruhig = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var T = __TOENE__;
-  var KARTEN = __KARTEN__;
-  var ZYKLUS = __ZYKLUS__;
-
-  var P = {
-    /* Konvex: die Kamera steht außerhalb, die Tafeln liegen auf der
-       Außenhaut einer Trommel. Deshalb ist die Wölbung je Tafel negativ
-       (die Ränder weichen von der Kamera zurück, nicht zu ihr hin), der
-       Bildwinkel enger und die Kamera um `abstand` von der Haut entfernt. */
-    ringRadius: 8.5, kartenB: 1.68, kartenH: 2.74, woelbung: -1, luecke: 0.36,
-    hub: 0.05, eckradius: 0.035, hebung: 1.035, abstand: 9.6,
-    fov: 46, augenhoehe: 2.52, eigendreh: 0.04, zugtempo: 0.0085, nachlauf: 0.89,
-    spiegelhelle: 0.25, wellenmass: 0.68, verzerrung: 0.1, glanz: 0.04,
-    fresnel: 2.1, etikettabstand: 0.2,
-  };
-
-  var renderer;
-  try {
-    renderer = new THREE.WebGL1Renderer({ canvas: leinwand, antialias: true });
-  } catch (e) { abschnitt.classList.add("flach"); return; }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  var DPR = renderer.getPixelRatio();
-
-  var szene = new THREE.Scene();
-  szene.background = new THREE.Color(T.raum);
-
-  var kamera = new THREE.PerspectiveCamera(P.fov, 1, 0.1, 220);
-  kamera.position.set(0, P.augenhoehe, P.ringRadius + P.abstand);
-  var blick = new THREE.Vector3(0, 1.05, 0);
-  kamera.lookAt(blick);
-
-  /* ── Himmel: fast schwarz, im Zenit ein Rest Nachtblau ── */
-  var himmel = new THREE.Mesh(
-    new THREE.SphereGeometry(180, 32, 24),
-    new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false,
-      vertexShader: "varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }",
-      uniforms: { uUnten: { value: new THREE.Vector3().fromArray(T.himmelUnten) },
-                  uOben: { value: new THREE.Vector3().fromArray(T.himmelOben) } },
-      fragmentShader: [
-        "precision highp float; varying vec3 vP;",
-        "uniform vec3 uUnten, uOben;",
-        "void main(){",
-        "  float h = normalize(vP).y;",
-        "  vec3 col = mix(uUnten, uOben, smoothstep(0.02, 0.72, h));",
-        "  gl_FragColor = vec4(pow(max(col, 0.0), vec3(1.0/2.2)), 1.0);",
-        "}",
-      ].join("\\n"),
-    }));
-  himmel.renderOrder = -1;
-  szene.add(himmel);
-
-  /* ── Sternfeld: 700 stille Punkte, deterministisch gesetzt ── */
-  (function () {
-    var N = 700, pos = new Float32Array(N * 3), keim = 1234.5;
-    var rnd = function () { keim = Math.sin(keim * 12.9898 + 78.233) * 43758.5453; return keim - Math.floor(keim); };
-    for (var i = 0; i < N; i++) {
-      var r = 70 + rnd() * 80, th = rnd() * Math.PI * 2, ph = (rnd() * 0.6 + 0.2) * Math.PI;
-      pos[i * 3] = Math.sin(ph) * Math.cos(th) * r;
-      pos[i * 3 + 1] = Math.abs(Math.cos(ph)) * r * 0.7 + 5;
-      pos[i * 3 + 2] = Math.sin(ph) * Math.sin(th) * r;
-    }
-    var g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    szene.add(new THREE.Points(g, new THREE.PointsMaterial({
-      color: T.sterne, size: 0.16, sizeAttenuation: true,
-      transparent: true, opacity: T.sterneDeckung, depthWrite: false })));
-  })();
-
-  /* ── Tafelbilder: prozedural gezeichnet, in der Sprache des Blatts ── */
-  /* Auf Dunkel: Fluorescent Blue, Traditional Turquoise, Vintage Aqua */
-  var FARBE = T.schicht;
-  function pfadRund(x, l, o, b, h, r) {
-    x.beginPath();
-    x.moveTo(l + r, o);
-    x.arcTo(l + b, o, l + b, o + h, r);
-    x.arcTo(l + b, o + h, l, o + h, r);
-    x.arcTo(l, o + h, l, o, r);
-    x.arcTo(l, o, l + b, o, r);
-    x.closePath();
-  }
-  function tafelBild(idx) {
-    var b = document.createElement("canvas");
-    b.width = 512; b.height = 836;
-    var x = b.getContext("2d");
-    var grad = x.createLinearGradient(0, 0, 0, 836);
-    grad.addColorStop(0, T.tafelOben); grad.addColorStop(1, T.tafelUnten);
-    x.fillStyle = grad; x.fillRect(0, 0, 512, 836);
-    x.strokeStyle = T.tafelRand; x.lineWidth = 2;
-    x.strokeRect(18, 18, 476, 800);
-    x.strokeStyle = T.tafelEcke; x.lineWidth = 3;
-    x.beginPath(); x.moveTo(18, 44); x.lineTo(18, 18); x.lineTo(44, 18); x.stroke();
-    x.beginPath(); x.moveTo(494, 792); x.lineTo(494, 818); x.lineTo(468, 818); x.stroke();
-    x.font = "500 24px Zaehl, ui-monospace, monospace";
-    x.fillStyle = T.tafelNummer; x.textAlign = "left";
-    x.fillText("N\\u00BA " + ("0" + (idx + 1)).slice(-2), 46, 82);
-    x.fillStyle = T.tafelNeben; x.textAlign = "right";
-    x.fillText("24/6", 466, 82);
-    /* Das Leuchtfeld: der Zyklus, je Tafel mit eigenem Startpunkt —
-       die Tafeln sind das einzige Licht im Raum. */
-    for (var g2 = 0; g2 < 6; g2++) {
-      for (var r2 = 0; r2 < 13; r2++) {
-        var tag = r2 + idx * 3;
-        var st = ZYKLUS[(((tag - g2 * 4) % 24) + 24) % 24];
-        var px = 46 + g2 * 76, py = 130 + r2 * 50;
-        x.save();
-        if (st === "-") {
-          x.strokeStyle = T.tafelFrei; x.lineWidth = 1.5;
-          pfadRund(x, px, py, 40, 44, 20); x.stroke();
-        } else {
-          x.shadowColor = FARBE[st];
-          x.shadowBlur = T.schein ? (st === "F" ? 30 : st === "S" ? 18 : 8) : 0;
-          x.fillStyle = FARBE[st];
-          pfadRund(x, px, py, 40, 44, 20); x.fill();
-        }
-        x.restore();
-      }
-    }
-    x.font = "500 20px Zaehl, ui-monospace, monospace";
-    x.fillStyle = T.tafelFuss; x.textAlign = "left";
-    x.fillText("CENTRIC", 46, 806);
-    return b;
-  }
-  function etikettBild(text) {
-    var b = document.createElement("canvas");
-    b.width = 1024; b.height = 96;
-    var x = b.getContext("2d");
-    x.font = "500 46px Lauf, system-ui, sans-serif";
-    try { x.letterSpacing = "7px"; } catch (e) {}
-    x.textAlign = "center"; x.textBaseline = "middle";
-    x.shadowColor = T.etikettSchatten; x.shadowBlur = 12;
-    x.fillStyle = T.etikett;
-    x.fillText(text.toUpperCase(), 512, 52);
-    return b;
-  }
-
-  /* ── Der Ring: Tafeln auf den Zylinder gewölbt ── */
-  function gewoelbt(w, h, R, k) {
-    var g = new THREE.PlaneGeometry(w, h, 28, 1), pos = g.attributes.position;
-    for (var i = 0; i < pos.count; i++) {
-      var x = pos.getX(i), d = x / R;
-      var cx = R * Math.sin(d), cz = R * (1 - Math.cos(d));
-      pos.setX(i, x + (cx - x) * k);
-      pos.setZ(i, cz * k);
-    }
-    pos.needsUpdate = true;
-    return g;
-  }
-  function tafelMaterial(map) {
-    return new THREE.ShaderMaterial({
-      uniforms: {
-        map: { value: map },
-        uAspect: { value: P.kartenB / P.kartenH },
-        uBildAspect: { value: 512 / 836 },
-        uRadius: { value: P.eckradius },
-      },
-      transparent: true, extensions: { derivatives: true },
-      vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }",
-      fragmentShader: [
-        "#extension GL_OES_standard_derivatives : enable",
-        "precision highp float;",
-        "uniform sampler2D map; uniform float uAspect, uBildAspect, uRadius; varying vec2 vUv;",
-        "float sdRR(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r; }",
-        "void main(){",
-        "  vec2 p = (vUv - 0.5); p.x *= uAspect;",
-        "  float d = sdRR(p, vec2(0.5 * uAspect, 0.5), uRadius);",
-        "  float aa = max(fwidth(d), 1e-4);",
-        "  float innen = 1.0 - smoothstep(0.0, aa, d);",
-        "  if(innen < 0.003) discard;",
-        "  vec2 s = uAspect > uBildAspect ? vec2(1.0, uBildAspect / uAspect) : vec2(uAspect / uBildAspect, 1.0);",
-        "  vec2 iuv = (vUv - 0.5) * s + 0.5;",
-        "  gl_FragColor = vec4(texture2D(map, iuv).rgb, innen);",
-        "}",
-      ].join("\\n"),
-    });
-  }
-
-  var rondell = new THREE.Group(); szene.add(rondell);
-  rondell.rotation.y = 0;            /* Tafel 01 beginnt vorn in der Mitte */
-  var tafeln = [], neuzeichnen = [], RING_N = 0;
-  (function () {
-    var umfang = 2 * Math.PI * P.ringRadius;
-    RING_N = Math.max(KARTEN.length, Math.floor(umfang / (P.kartenB + P.luecke)));
-    var y = P.hub + P.kartenH / 2;
-    var aniso = renderer.capabilities.getMaxAnisotropy();
-    for (var i = 0; i < RING_N; i++) {
-      var k = i % KARTEN.length;
-      var a = (i / RING_N) * Math.PI * 2;
-      var g = new THREE.Group();
-      g.position.set(Math.sin(a) * P.ringRadius, y, Math.cos(a) * P.ringRadius);
-      g.rotation.y = a;
-      g.userData = { mass: 1, seite: KARTEN[k].seite };
-
-      var tex = new THREE.CanvasTexture(tafelBild(k));
-      tex.anisotropy = aniso;
-      var mesh = new THREE.Mesh(
-        gewoelbt(P.kartenB, P.kartenH, P.ringRadius, P.woelbung), tafelMaterial(tex));
-      mesh.userData.gruppe = g;
-      g.add(mesh); tafeln.push(mesh);
-
-      var et = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.206),
-        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(etikettBild(KARTEN[k].titel)),
-          transparent: true, opacity: 0.68, depthWrite: false }));
-      et.position.set(0, P.kartenH / 2 + P.etikettabstand + 0.1, 0.02);
-      g.add(et);
-
-      (function (m, e2, kk) {
-        neuzeichnen.push(function () {
-          var t2 = new THREE.CanvasTexture(tafelBild(kk)); t2.anisotropy = aniso;
-          m.material.uniforms.map.value = t2;
-          e2.material.map = new THREE.CanvasTexture(etikettBild(KARTEN[kk].titel));
-          e2.material.needsUpdate = true;
-        });
-      })(mesh, et, k);
-      rondell.add(g);
-    }
-  })();
-
-  /* ── Wasser: Spur, Wellen, echte planare Spiegelung ── */
-  var SPUR_N = 14, spur = [];
-  for (var si = 0; si < SPUR_N; si++) spur.push(new THREE.Vector3(0, 0, -1000));
-  var spiegelRT = new THREE.WebGLRenderTarget(2, 2,
-    { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-  var spiegelKam = new THREE.PerspectiveCamera();
-  var texMatrix = new THREE.Matrix4();
-  var wu = {
-    tReflect: { value: spiegelRT.texture }, uTexMatrix: { value: texMatrix },
-    uTime: { value: 0 }, uCamPos: { value: new THREE.Vector3() },
-    uReflBright: { value: T.spiegelhelle },
-    uGlanzR: { value: T.glanz[0] }, uGlanzG: { value: T.glanz[1] },
-    uGlanzB: { value: T.glanz[2] }, uRipScale: { value: P.wellenmass },
-    uRipDistort: { value: P.verzerrung }, uGlint: { value: P.glanz },
-    uFresnel: { value: P.fresnel }, uTrail: { value: spur },
-    uTief: { value: new THREE.Vector3().fromArray(T.wasserTief) },
-  };
-  var wasser = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.ShaderMaterial({
-    uniforms: wu,
-    vertexShader: "precision highp float; uniform mat4 uTexMatrix; varying vec4 vRefl; varying vec3 vWpos; void main(){ vec4 wp = modelMatrix * vec4(position,1.); vWpos = wp.xyz; vRefl = uTexMatrix * vec4(position,1.); gl_Position = projectionMatrix * viewMatrix * wp; }",
-    fragmentShader: [
-      "precision highp float;",
-      "#define SPUR_N 14",
-      "uniform sampler2D tReflect; uniform float uTime, uReflBright, uRipScale, uRipDistort, uGlint, uFresnel;",
-      "uniform float uGlanzR, uGlanzG, uGlanzB;",
-      "uniform vec3 uCamPos, uTief; uniform vec3 uTrail[SPUR_N];",
-      "varying vec4 vRefl; varying vec3 vWpos;",
-      "void wave(vec2 p, vec2 d, float k, float w, float a, inout vec2 grad){ grad += a * k * cos(dot(d,p)*k + uTime*w) * d; }",
-      "void main(){",
-      "  vec2 p = vWpos.xz; vec2 grad = vec2(0.0); float A = uRipScale;",
-      "  wave(p, normalize(vec2( 1.0, 0.35)), 1.7, 1.30, 0.045*A, grad);",
-      "  wave(p, normalize(vec2(-0.6, 1.0 )), 2.4, 1.05, 0.034*A, grad);",
-      "  wave(p, normalize(vec2( 0.4,-1.0 )), 3.6, 1.70, 0.022*A, grad);",
-      "  wave(p, normalize(vec2(-1.0,-0.2 )), 5.1, 2.20, 0.013*A, grad);",
-      "  float kamm = 0.0;",
-      "  for(int i=0;i<SPUR_N;i++){",
-      "    vec3 e = uTrail[i]; float alter = uTime - e.z;",
-      "    if(alter > 0.0 && alter < 2.4){",
-      "      float d = distance(p, e.xy); float rad = alter * 2.1;",
-      "      float band = exp(-pow((d - rad) * 3.2, 2.0)); float abkling = (1.0 - alter / 2.4);",
-      "      vec2 dir = d > 1e-4 ? (p - e.xy) / d : vec2(0.0);",
-      "      grad += dir * (-sin((d - rad) * 9.0) * 9.0 * band * abkling * 0.010 * A);",
-      "      kamm += cos((d - rad) * 9.0) * band * abkling;",
-      "    }",
-      "  }",
-      "  vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));",
-      "  vec3 V = normalize(uCamPos - vWpos);",
-      "  vec2 ruv = vRefl.xy / vRefl.w; ruv += N.xz * uRipDistort;",
-      "  vec3 spiegel = pow(texture2D(tReflect, clamp(ruv, 0.001, 0.999)).rgb, vec3(2.2)) * uReflBright;",
-      "  float fres = 0.02 + 0.95 * pow(1.0 - clamp(dot(V, N), 0.0, 1.0), uFresnel);",
-      "  vec3 col = mix(uTief, spiegel, fres);",
-      "  vec3 gdir = normalize(vec3(0.2, 1.0, -0.3)); vec3 H = normalize(gdir + V);",
-      "  float spec = pow(clamp(dot(N, H), 0.0, 1.0), 200.0);",
-      "  col += vec3(uGlanzR, uGlanzG, uGlanzB) * spec * uGlint;",
-      "  col += spiegel * max(kamm, 0.0) * 0.09;",
-      "  float dist = length(vWpos.xz - uCamPos.xz);",
-      "  col = mix(col, uTief, smoothstep(14.0, 50.0, dist));",
-      "  gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(1.0/2.2)), 1.0);",
-      "}",
-    ].join("\\n"),
-  }));
-  wasser.rotation.x = -Math.PI / 2;
-  szene.add(wasser);
-
-  /* Gespiegelte Kamera mit schiefem Nahclip — nichts unter dem Wasser
-     schlägt in die Spiegelung durch. */
-  var _rN = new THREE.Vector3(), _rW = new THREE.Vector3(), _cW = new THREE.Vector3();
-  var _rot = new THREE.Matrix4(), _la = new THREE.Vector3(), _vw = new THREE.Vector3();
-  var _tg = new THREE.Vector3(), _q = new THREE.Vector4(), _cl = new THREE.Vector4();
-  var _pl = new THREE.Plane();
-  function spiegelung() {
-    _rW.setFromMatrixPosition(wasser.matrixWorld);
-    _cW.setFromMatrixPosition(kamera.matrixWorld);
-    _rot.extractRotation(wasser.matrixWorld); _rN.set(0, 0, 1).applyMatrix4(_rot);
-    _vw.subVectors(_rW, _cW); if (_vw.dot(_rN) > 0) return;
-    _vw.reflect(_rN).negate().add(_rW);
-    _rot.extractRotation(kamera.matrixWorld);
-    _la.set(0, 0, -1).applyMatrix4(_rot).add(_cW);
-    _tg.subVectors(_rW, _la).reflect(_rN).negate().add(_rW);
-    spiegelKam.position.copy(_vw);
-    spiegelKam.up.set(0, 1, 0).applyMatrix4(_rot).reflect(_rN);
-    spiegelKam.lookAt(_tg);
-    spiegelKam.far = kamera.far; spiegelKam.updateMatrixWorld();
-    spiegelKam.projectionMatrix.copy(kamera.projectionMatrix);
-    texMatrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
-    texMatrix.multiply(spiegelKam.projectionMatrix);
-    texMatrix.multiply(spiegelKam.matrixWorldInverse);
-    texMatrix.multiply(wasser.matrixWorld);
-    _pl.setFromNormalAndCoplanarPoint(_rN, _rW).applyMatrix4(spiegelKam.matrixWorldInverse);
-    _cl.set(_pl.normal.x, _pl.normal.y, _pl.normal.z, _pl.constant);
-    var M = spiegelKam.projectionMatrix;
-    _q.x = (Math.sign(_cl.x) + M.elements[8]) / M.elements[0];
-    _q.y = (Math.sign(_cl.y) + M.elements[9]) / M.elements[5];
-    _q.z = -1.0; _q.w = (1.0 + M.elements[10]) / M.elements[14];
-    _cl.multiplyScalar(2.0 / _cl.dot(_q));
-    M.elements[2] = _cl.x; M.elements[6] = _cl.y;
-    M.elements[10] = _cl.z + 1.0; M.elements[14] = _cl.w;
-    wasser.visible = false;
-    var vorher = renderer.getRenderTarget();
-    renderer.setRenderTarget(spiegelRT); renderer.clear();
-    renderer.render(szene, spiegelKam);
-    renderer.setRenderTarget(vorher);
-    wasser.visible = true;
-  }
-
-  /* ── Eingaben: Ziehen (mit Nachlauf), Heben, Wellenspur, Öffnen ── */
-  var zieht = false, letztesX = 0, drall = 0, zugweite = 0;
-  var mausZiel = new THREE.Vector2(), maus = new THREE.Vector2(), ndc = new THREE.Vector2();
-  var strahl = new THREE.Raycaster();
-  var schwebt = null, wach = 0;
-  function anstossen(n) { wach = Math.max(wach, n || 2); }
-  function ndcSetzen(e, ziel) {
-    var r = leinwand.getBoundingClientRect();
-    ziel.set(((e.clientX - r.left) / r.width) * 2 - 1,
-             -(((e.clientY - r.top) / r.height) * 2 - 1));
-  }
-  var _ro = new THREE.Vector3(), _rd = new THREE.Vector3();
-  function zeigerAufWasser(e) {
-    ndcSetzen(e, ndc); strahl.setFromCamera(ndc, kamera);
-    _ro.copy(strahl.ray.origin); _rd.copy(strahl.ray.direction);
-    if (_rd.y > -1e-4) return null;
-    var t = -_ro.y / _rd.y;
-    if (t <= 0 || t > 80) return null;
-    return { x: _ro.x + _rd.x * t, z: _ro.z + _rd.z * t };
-  }
-  var spurKopf = 0, lRx = 1e9, lRz = 1e9;
-  function tropfen(e) {
-    if (ruhig) return;
-    var w = zeigerAufWasser(e); if (!w) return;
-    if (Math.hypot(w.x - lRx, w.z - lRz) < 0.14) return;
-    spur[spurKopf].set(w.x, w.z, wu.uTime.value);
-    spurKopf = (spurKopf + 1) % SPUR_N; lRx = w.x; lRz = w.z;
-  }
-  function oeffnen(seite) {
-    if (document.querySelector(".seite")) location.hash = "#" + seite;
-    else location.href = seite;
-  }
-  leinwand.addEventListener("pointerdown", function (e) {
-    zieht = true; zugweite = 0; letztesX = e.clientX; drall = 0;
-    leinwand.classList.add("-zieht"); leinwand.setPointerCapture(e.pointerId);
-    tropfen(e); document.body.classList.add("-gezogen"); anstossen(2);
-  });
-  leinwand.addEventListener("pointermove", function (e) {
-    ndcSetzen(e, mausZiel); tropfen(e); anstossen(2);
-    if (zieht) {
-      var dx = e.clientX - letztesX; letztesX = e.clientX; zugweite += Math.abs(dx);
-      var d = dx * P.zugtempo; rondell.rotation.y += d; drall = d;
-    }
-  });
-  leinwand.addEventListener("pointerup", function () {
-    if (zieht && zugweite < 6 && schwebt) oeffnen(schwebt.userData.seite);
-    zieht = false; leinwand.classList.remove("-zieht");
-  });
-  leinwand.addEventListener("pointercancel", function () {
-    zieht = false; leinwand.classList.remove("-zieht");
-  });
-  function schwebePruefen() {
-    if (zieht) { schwebt = null; return; }
-    strahl.setFromCamera(mausZiel, kamera);
-    var traf = strahl.intersectObjects(tafeln, false)[0];
-    schwebt = traf ? traf.object.userData.gruppe : null;
-    leinwand.style.cursor = schwebt ? "pointer" : "";
-  }
-
-  /* ── Fokuszeile: verfolgt die Tafel vorn in der Mitte ── */
-  var fokusName = document.getElementById("fokus-name");
-  var fokusNum = document.getElementById("fokus-num");
-  var fokusLink = document.getElementById("fokus-link");
-  var punkteWrap = document.getElementById("fokus-punkte");
-  document.getElementById("fokus-total").textContent = ("0" + KARTEN.length).slice(-2);
-  var punkte = KARTEN.map(function () {
-    var d = document.createElement("i"); punkteWrap.appendChild(d); return d;
-  });
-  var fokusIdx = -1;
-  function fokusAngleichen() {
-    var platz = Math.round((-rondell.rotation.y) / (2 * Math.PI) * RING_N);
-    platz = ((platz % RING_N) + RING_N) % RING_N;
-    var idx = platz % KARTEN.length;
-    if (idx === fokusIdx) return;
-    fokusIdx = idx;
-    fokusName.textContent = KARTEN[idx].titel;
-    fokusNum.textContent = ("0" + (idx + 1)).slice(-2);
-    fokusLink.href = KARTEN[idx].seite;
-    for (var i = 0; i < punkte.length; i++) punkte[i].classList.toggle("-an", i === idx);
-    fokusName.classList.remove("-tausch"); void fokusName.offsetWidth;
-    fokusName.classList.add("-tausch");
-  }
-
-  /* ── Maße, Sichtbarkeit, Schleife ── */
-  var sichtbar = true;
-  if ("IntersectionObserver" in window) {
-    new IntersectionObserver(function (es) {
-      sichtbar = es[0].isIntersecting; if (sichtbar) anstossen(3);
-    }).observe(abschnitt);
-  }
-  function messen() {
-    var r = abschnitt.getBoundingClientRect();
-    var w = Math.max(2, r.width | 0), h = Math.max(2, r.height | 0);
-    renderer.setSize(w, h, false);
-    kamera.aspect = w / h; kamera.updateProjectionMatrix();
-    /* Von außen hängt die Bildeinstellung am Seitenverhältnis: auf einem
-       hochkant gehaltenen Telefon ist der waagerechte Bildwinkel schmal,
-       und die Trommel würde angeschnitten. Der Abstand wächst deshalb so
-       weit, dass ihr Umriss hineinpasst — und nie so weit, dass die
-       Kamera in die Trommel geriete. */
-    var halbSenkr = P.fov * Math.PI / 360;
-    var halbWaagr = Math.atan(Math.tan(halbSenkr) * kamera.aspect);
-    var noetig = P.ringRadius / Math.sin(Math.max(0.2, halbWaagr * 0.86));
-    /* Nach oben gedeckelt: auf einem hochkant gehaltenen Telefon müsste die
-       Kamera sonst über fünfzig Einheiten zurück, damit der ganze Umriss
-       hineinpasst — die Tafeln wären winzig. Dort ist Anschneiden besser
-       als Schrumpfen. */
-    kamera.position.z = Math.min(P.ringRadius + 14,
-                                 Math.max(P.ringRadius + 5, noetig));
-    kamera.lookAt(blick);
-    spiegelRT.setSize(Math.max(2, Math.floor(w * DPR)), Math.max(2, Math.floor(h * DPR)));
-    anstossen(3);
-  }
-  if ("ResizeObserver" in window) new ResizeObserver(messen).observe(abschnitt);
-  messen();
-  if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(function () {
-      for (var i = 0; i < neuzeichnen.length; i++) neuzeichnen[i]();
-      anstossen(3);
-    });
-  }
-
-  var vorherT = performance.now(), startT = vorherT;
-  function bild() {
-    requestAnimationFrame(bild);
-    var jetzt = performance.now();
-    var dt = Math.min((jetzt - vorherT) / 1000, 0.05);
-    vorherT = jetzt;
-    if (!sichtbar) return;
-    if (ruhig && wach <= 0) return;
-    if (wach > 0) wach--;
-    if (!ruhig) {
-      if (!zieht) { rondell.rotation.y += drall + P.eigendreh * dt; drall *= P.nachlauf; }
-      wu.uTime.value = (jetzt - startT) / 1000;
-    } else if (!zieht) { drall = 0; }
-    schwebePruefen(); fokusAngleichen();
-    for (var i = 0; i < rondell.children.length; i++) {
-      var g = rondell.children[i];
-      var ziel = (g === schwebt) ? P.hebung : 1;
-      g.userData.mass += (ziel - g.userData.mass) * Math.min(1, dt * 12);
-      g.scale.setScalar(g.userData.mass);
-    }
-    maus.lerp(mausZiel, 0.06);
-    kamera.position.x = maus.x * 0.35;
-    kamera.position.y = P.augenhoehe + maus.y * 0.18;
-    kamera.lookAt(blick);
-    wu.uCamPos.value.copy(kamera.position);
-    spiegelung();
-    renderer.render(szene, kamera);
-  }
-  anstossen(6);
-  bild();
-})();
-"""
-
-
-# Die Farbtöne der Halle. Nacht ist die ausgelieferte Fassung; Hell
-# dient der Vorschau, wenn alle dunklen Flächen entfallen.
-TOENE_NACHT = {"raum": "#001619", "himmelUnten": [0, 0, 0], "himmelOben": [0.004, 0.055, 0.062], "sterne": 8031637, "sterneDeckung": 0.55, "wasserTief": [0, 0, 0], "spiegelhelle": 0.25, "glanz": [0.12, 0.6, 0.62], "schicht": {"F": "#50E8F4", "S": "#02A0A0", "N": "#316C81"}, "schein": True, "tafelOben": "#0B1E24", "tafelUnten": "#001619", "tafelRand": "rgba(157,179,188,.22)", "tafelEcke": "rgba(2,160,160,.85)", "tafelNummer": "rgba(80,232,244,.9)", "tafelNeben": "rgba(159,178,185,.6)", "tafelFrei": "rgba(30,49,56,.95)", "tafelFuss": "rgba(159,178,185,.5)", "etikett": "#EDF2F4", "etikettSchatten": "rgba(0,0,0,.7)"}
-
-TOENE_HELL = {"raum": "#E1EAEE", "himmelUnten": [0.6654, 0.7605, 0.7991], "himmelOben": [0.8469, 0.8879, 0.9047], "sterne": 10335164, "sterneDeckung": 0.3, "wasserTief": [0.7157, 0.7991, 0.8308], "spiegelhelle": 0.92, "glanz": [0.9, 0.97, 1.0], "schicht": {"F": "#02A0A0", "S": "#017070", "N": "#023441"}, "schein": False, "tafelOben": "#FFFFFF", "tafelUnten": "#E4EDF0", "tafelRand": "rgba(7,19,23,.16)", "tafelEcke": "rgba(1,112,112,.75)", "tafelNummer": "rgba(1,112,112,.95)", "tafelNeben": "rgba(91,107,114,.65)", "tafelFrei": "rgba(188,205,212,.95)", "tafelFuss": "rgba(91,107,114,.55)", "etikett": "#071317", "etikettSchatten": "rgba(255,255,255,.85)"}
-
-
-def halle_daten(hell=False):
-    import json
-    karten = json.dumps(
-        [{"titel": t, "seite": h} for h, t in HALLE_KARTEN], ensure_ascii=False)
-    zyklus = "[" + ",".join('"%s"' % x for x in CYCLE) + "]"
-    toene = json.dumps(TOENE_HELL if hell else TOENE_NACHT, ensure_ascii=False)
-    return (HALLE_JS.replace("__KARTEN__", karten).replace("__ZYKLUS__", zyklus)
-            .replace("__TOENE__", toene))
-
-
-HALLE_KARTEN = [
-    ("funktionen.html", "Funktionen"), ("branchen.html", "Branchen"),
-    ("preise.html", "Preise"), ("sicherheit.html", "Sicherheit"),
-    ("wissen.html", "Wissen"), ("ueber-uns.html", "Über uns"),
-    ("kontakt.html", "Kontakt"), ("faq.html", "Fragen"),
-]
-
-
-CSS_HELL = """
-/* ══════════════════════════════════════════════════════════════════════
-   VORSCHAU: ALLES HELL
-
-   Ein Aufsatz, kein Umbau. Er hebt die Rolle der Seitenleiste auf — die
-   Klasse .dunkel bekommt dieselben Rollen mit hellen Werten, und damit
-   wechseln Halle, Midnight-Bänder, Rechnerausgabe, Aufrufband und Fuß
-   auf Papier. Wo Dunkel getragen hat, trägt jetzt der Abstand zwischen
-   Papier und Sea Salt; wo Leuchten getragen hat, trägt der Akzent.
-   ══════════════════════════════════════════════════════════════════════ */
-.dunkel{
-  --grund:#E1EAEE; --flaeche:#FFFFFF; --still:#EDF2F4;
-  --text:#071317; --text-dim:#3D4E55; --text-schwach:#5B6B72;
-  --linie:#BCCDD4; --linie-weich:#CBDAE0; --linie-stark:#9DB3BC;
-  --akzent:#017070; --akzent-hell:#028E8E; --akzent-flaeche:#DFF0F0;
-  --auf-akzent:#FFFFFF;
-  --fruh:#02A0A0; --spat:#017070; --nachtm:#023441; --frei:#CBDAE0;
-  --leucht:none;
-}
-
-/* Die Halle wird ein heller Raum. Das Leuchten der Tafeln entfällt —
-   auf Papier gibt es nichts zu überstrahlen; die Tafeln stehen als
-   gedruckte Bögen über stillem, blassem Wasser. */
-.halle{background:radial-gradient(120% 70% at 50% 0%, #F4F8F9 0%, #E1EAEE 64%), #E1EAEE}
-.halle .vignette{background:
-  radial-gradient(130% 90% at 50% 42%, transparent 54%, rgba(93,116,126,.30) 100%),
-  linear-gradient(to bottom, rgba(255,255,255,.55) 0%, transparent 24%,
-    transparent 58%, rgba(93,116,126,.26) 100%)}
-.halle .mast h1,.halle .name,.halle .zaehler .num{text-shadow:none}
-.halle .punkte i.-an{box-shadow:none}
-.halle .rahmen{box-shadow:inset 0 0 60px rgba(157,179,188,.28)}
-
-/* Der Rechner zeigt sein Ergebnis jetzt auf getöntem statt dunklem Grund */
-.rechner-aus{background:var(--akzent-flaeche)}
-.ra-summe{text-shadow:none}
-
-/* Das Aufrufband bleibt der letzte Akzent der Seite — als Fläche in
-   accentLight statt als Midnight-Block */
-.sect-cta{--grund:#DFF0F0; --flaeche:#FFFFFF; --linie:#B6D9D9; --linie-stark:#8FC4C4}
-/* Der eingesenkte Schatten der Karte war fast schwarz — er sollte den Block
-   in Midnight vertiefen. Auf der hellen Fläche wird daraus ein grauer
-   Schleier; hier senkt ein Ton aus derselben Familie die Karte ein. */
-.cta{box-shadow:inset 0 0 70px rgba(143,196,196,.32)}
-
-/* Der Fuß trägt Sea Salt und eine Kante nach oben, damit er sich vom
-   Inhalt löst, ohne dunkel zu werden */
-.fuss{background:#E1EAEE; color:var(--text-dim); border-top:1px solid var(--linie-stark)}
-
-/* Ein Hinweisband, damit die Vorschau nicht mit der Seite verwechselt wird */
-.vorschau-band{position:sticky; top:0; z-index:70; background:var(--akzent);
-  color:#FFFFFF; font-family:var(--zaehl); font-size:.72rem; letter-spacing:.14em;
-  text-transform:uppercase; text-align:center; padding:9px 16px}
-.kopf{top:35px}
-"""
-
-FAVICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
-           '<rect width="100" height="100" fill="#EDF2F4"/>'
-           '<rect x="10" y="16" width="80" height="20" rx="10" fill="#071317"/>'
-           '<rect x="10" y="40" width="80" height="20" rx="10" fill="#017070"/>'
-           '<rect x="10" y="64" width="80" height="20" rx="10" fill="#071317"/></svg>')
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -3678,43 +4370,134 @@ def js_daten():
     HTML und müssen nicht zweimal ausgeliefert werden.
     """
     zyklus = "[" + ",".join('"%s"' % x for x in CYCLE) + "]"
+    js = JS.replace("__DEMO_JS__", open(os.path.join(QUELLE, "quelle", "demo.js"), encoding="utf-8").read())
+    if not RECHNER_AN:
+        # Ohne Freigabe kein Rechner und keine Beträge im Skript (Koordinator 03.12.2026).
+        a = js.index("  /* \u2500\u2500 Preisrechner \u2500\u2500")
+        b = js.index("  /* \u2500\u2500 Kontaktformular: baut eine E-Mail")
+        return kontakt_js((js[:a] + js[b:]).replace("__ZYKLUS__", zyklus))
     stufen = "[" + ",".join(
-        '{id:"%s",name:"%s",grund:%d,planerInkl:%d,standorteInkl:%d,paketeFrei:%d}'
-        % (s["id"], s["name"], s["grund"], s["planer_inkl"],
-           s["standorte_inkl"], s["pakete_frei"])
+        '{id:"%s",name:"%s",grund:%s,planerInkl:%d,standorteInkl:%d,paketeFrei:%d,maxMA:%s,wachstumMax:%s,wachstumTage:%s,blInkl:%d}'
+        % (s["id"], s["name"], f'{s["grund"]:g}', s["planer_inkl"],
+           s["standorte_inkl"], s["pakete_frei"],
+           "null" if s.get("max_ma") is None else str(int(s["max_ma"])),
+           "null" if s.get("wachstumsschutz_max") is None else str(int(s["wachstumsschutz_max"])),
+           "null" if s.get("wachstumsschutz_tage") is None else str(int(s["wachstumsschutz_tage"])),
+           int(s.get("bl_inkl") or 0))
         for s in STUFEN) + "]"
     baender = "[" + ",".join(
-        '{bis:%s,zuschlag:%d}' % ("null" if bis is None else bis, zu)
+        '{bis:%s,zuschlag:%s}' % ("null" if bis is None else bis, f"{zu:g}")
         for bis, zu, _ in STANDORT_BAENDER) + "]"
-    return (JS.replace("__STUFEN__", stufen)
+    jv_pct = zahl(block("rabatte").get("jahresvorauszahlungProzent")) or 0
+    return kontakt_js(js.replace("__STUFEN__", stufen)
               .replace("__BAENDER__", baender)
-              .replace("__ZUSATZ_PLANER__", str(ZUSATZ_PLANER))
-              .replace("__KONTAKT_AB_PLANER__", str(KONTAKT_AB_PLANER))
-              .replace("__KONTAKT_AB_STANDORTE__", str(KONTAKT_AB_ZUSCHLAGSSTANDORTE))
+              .replace("__ZUSATZ_PLANER__", f"{ZUSATZ_PLANER:g}")
+              .replace("__ZUSATZ_STANDORT__", "null" if ZUSATZ_STANDORT is None else f"{ZUSATZ_STANDORT:g}")
+              .replace("__ZUSATZ_BL__", "0" if ZUSATZ_BL is None else f"{ZUSATZ_BL:g}")
+              .replace("__INKL_ANRECHNUNG__", "0" if INKL_ANRECHNUNG is None else f"{INKL_ANRECHNUNG:g}")
+              .replace("__INDIVIDUAL_AB__", "0" if INDIVIDUAL_AB is None else f"{INDIVIDUAL_AB:g}")
+              .replace("__JAHRES_RABATT__", f"{jv_pct:g}")
+              .replace("__KONTAKT_AB_PLANER__", "null" if KONTAKT_AB_PLANER is None else str(int(KONTAKT_AB_PLANER)))
+              .replace("__KONTAKT_AB_STANDORTE__", "null" if KONTAKT_AB_STANDORTE is None else str(int(KONTAKT_AB_STANDORTE)))
+              .replace("__KONTAKT_AB_MA__", "null" if KONTAKT_AB_MITARBEITER is None else str(int(KONTAKT_AB_MITARBEITER)))
               .replace("__ZYKLUS__", zyklus))
 
 
-def einzeldatei(hell=False):
+THEMA_JS = """/* CENTRIC — Erscheinungsbild (V4: System, Hell, Dunkel).
+   Wie in der Anwendung: Ohne Wahl folgt die Seite dem System, auch späteren
+   Änderungen; eine feste Wahl hat Vorrang und bleibt je Gerät gemerkt
+   (localStorage, Schlüssel centric.thema). Ohne Skript gilt das System.
+   Läuft im Kopf der Seite, damit eine feste Wahl ohne Aufblitzen gilt. */
+(function () {
+  "use strict";
+  var SCHLUESSEL = "centric.thema";
+  var FOLGE = ["system", "hell", "dunkel"];
+  var NAME = { system: "wie System", hell: "hell", dunkel: "dunkel" };
+  var wurzel = document.documentElement;
+  /* Ohne Skript gibt es diese Klasse nicht; dann steht das Menü auf schmalen Bildschirmen offen. */
+  wurzel.classList.add("js");
+  function gemerkt() {
+    try {
+      var w = window.localStorage.getItem(SCHLUESSEL);
+      return w === "hell" || w === "dunkel" ? w : "system";
+    } catch (e) { return "system"; }
+  }
+  function merken(w) {
+    try {
+      if (w === "system") window.localStorage.removeItem(SCHLUESSEL);
+      else window.localStorage.setItem(SCHLUESSEL, w);
+    } catch (e) { /* ohne Speicher gilt die Wahl nur für diese Seite */ }
+  }
+  function istDunkel(w) {
+    return w === "dunkel" || (w === "system" && window.matchMedia &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches);
+  }
+  function optikSync(w) {
+    var dunkel = istDunkel(w);
+    var aus = window.matchMedia && (
+      window.matchMedia("(forced-colors: active)").matches ||
+      window.matchMedia("(prefers-contrast: more)").matches ||
+      window.matchMedia("(prefers-reduced-transparency: reduce)").matches);
+    wurzel.classList.toggle("optik", !dunkel && !aus);
+    var ziel = dunkel ? "assets/marke/amber-icon.svg" : "assets/marke/centric15-icon.svg";
+    document.querySelectorAll('link[rel="icon"][type="image/svg+xml"]').forEach(function (ic) {
+      ic.setAttribute("href", ziel);
+    });
+  }
+  function anwenden(w) {
+    if (w === "system") wurzel.removeAttribute("data-thema");
+    else wurzel.setAttribute("data-thema", w);
+    optikSync(w);
+  }
+  var wahl = gemerkt();
+  anwenden(wahl);
+  function knopfBeschriften(k) {
+    var dunkel = istDunkel(wahl);
+    k.setAttribute("aria-label", "Darstellung: " + NAME[wahl] +
+      (wahl === "system" ? " (" + (dunkel ? "dunkel" : "hell") + ")" : "") + ". Wechseln");
+    k.title = "Darstellung: " + NAME[wahl];
+  }
+  document.addEventListener("DOMContentLoaded", function () {
+    optikSync(wahl);
+    var k = document.getElementById("thema-knopf");
+    if (!k) return;
+    k.hidden = false;
+    knopfBeschriften(k);
+    k.addEventListener("click", function () {
+      wahl = FOLGE[(FOLGE.indexOf(wahl) + 1) % FOLGE.length];
+      merken(wahl);
+      anwenden(wahl);
+      knopfBeschriften(k);
+    });
+    if (window.matchMedia) {
+      var mq = window.matchMedia("(prefers-color-scheme: dark)");
+      var neu = function () { optikSync(wahl); knopfBeschriften(k); };
+      if (mq.addEventListener) mq.addEventListener("change", neu);
+      else if (mq.addListener) mq.addListener(neu);
+    }
+  });
+})();
+"""
+
+
+def einzeldatei():
     """Die gesamte Website in einer Datei — zum Doppelklicken und zum Teilen.
 
     Jede Seite wird zu einem Abschnitt; ein kleiner Router im Browser blendet
     um, wenn ein interner Verweis angeklickt wird. Inhalt, Gestaltung und
-    Verhalten sind identisch mit der mehrseitigen Fassung.
+    Verhalten sind identisch mit der mehrseitigen Fassung; Schrift und Marke
+    sind eingebettet.
     """
+    import base64
     reihenfolge = ["index.html", "funktionen.html", "branchen.html", "preise.html",
                    "sicherheit.html", "wissen.html", "wissen-rotation.html",
                    "ueber-uns.html", "kontakt.html", "faq.html", "impressum.html",
                    "datenschutz.html", "agb.html", "barrierefreiheit.html"]
-    aktiv = ' aria-current="page"'
     nav = "".join('<a href="%s">%s</a>' % (h, t) for h, t in NAV)
-    cols = "".join(
-        '<div><h2>' + name + '</h2><ul>' +
-        "".join(f'<li><a href="{h}">{t}</a></li>' for h, t in links) + '</ul></div>'
-        for name, links in FOOTER)
 
     seitenmarkup = "".join(
         f'<div class="seite" data-seite="{s}" data-titel="{seiten[s]["title"]}" hidden>'
-        f'{app_verweise(seiten[s]["body"])}</div>' for s in reihenfolge)
+        f'{seiten[s]["body"]}</div>' for s in reihenfolge)
 
     router = """
 /* ── Router: eine Datei, vierzehn Seiten ── */
@@ -3731,6 +4514,7 @@ def einzeldatei(hell=False):
     });
     if (!treffer) { zeige("index.html", "", scrollen); return; }
     document.title = treffer.dataset.titel;
+    document.body.classList.toggle("start", slug === "index.html");
     links.forEach(function (a) {
       var ziel = a.getAttribute("href").split("#")[0];
       if (a.closest(".nav")) {
@@ -3773,80 +4557,515 @@ def einzeldatei(hell=False):
     # Ohne diese Angabe rät der Browser beim Öffnen der Datei von der
     # Platte, und die Umlaute brechen. Im Artefakt liefert die Hülle den
     # Kopf; hier muss die Datei für sich stehen.
-    html = f"""<meta charset="utf-8">
-<title>{"CENTRIC Hellfassung" if hell else "CENTRIC — Dienstplanung für rotierende Schichtbetriebe"}</title>
+    html = f"""<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>CENTRIC — Dienstplanung für rotierende Schichtbetriebe</title>
 <meta name="description" content="{seiten['index.html']['desc']}">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/marke/centric15-icon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/marke/amber-icon.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
 <style>
 {schrift_css(True)}
 
-{CSS.strip()}
+{css_bauen().strip()}
+
+{open(os.path.join(QUELLE, "quelle", "optik.css"), encoding="utf-8").read().strip()}
 
 /* Einzeldatei: Seiten liegen übereinander, der Router blendet um. */
 .seite[hidden]{{display:none}}
-{CSS_HELL if hell else ''}
 </style>
-
-{'<p class="vorschau-band">Vorschau · alles hell · nicht die ausgelieferte Fassung</p>' if hell else ''}
+<script>
+{THEMA_JS}
+</script>
+</head>
+<body class="start">
+<div class="horizont" aria-hidden="true"></div>
 <a class="skip" href="#inhalt">Zum Inhalt springen</a>
 
-<header class="kopf">
-  <div class="wrap kopf-in">
-    <a class="marke" href="index.html" aria-label="CENTRIC — Startseite">{marke(24)}</a>
-    <nav class="nav" id="nav" aria-label="Hauptnavigation">{nav}</nav>
-    <div class="kopf-akt">
-      <a class="btn btn-ghost nur-breit" href="{APP}/#anmelden">Anmelden</a>
-      <a class="btn btn-primary" href="{APP}/#testen">Kostenlos testen</a>
-      <button class="burger" id="burger" aria-expanded="false" aria-controls="nav"
-              aria-label="Navigation öffnen"><span></span><span></span><span></span></button>
-    </div>
-  </div>
-</header>
+{kopf_markup(nav)}
 
-<main id="inhalt">{seitenmarkup}</main>
+<main id="inhalt" tabindex="-1">{seitenmarkup}</main>
 
-<footer class="fuss">
-  <div class="wrap">
-    <div class="fuss-oben">
-      <div class="fuss-marke">
-        {marke(30)}
-        <p>Dienstplanung für rotierende Schichtbetriebe. Der Plan wird gerechnet,
-           nicht ausgerollt — vorwärts wie rückwärts, ohne Jahresgrenze.</p>
-        <p class="fuss-adr">Centric UG (haftungsbeschränkt) · Berliner Straße 49 · 64839 Münster<br>
-           <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
-      </div>
-      <div class="fuss-spalten">{cols}</div>
-    </div>
-    <div class="fuss-unten">
-      <p>© 2026 Centric UG (haftungsbeschränkt). Alle Rechte vorbehalten.</p>
-      <p class="fuss-hinweis">Ohne Tracker, ohne Werbe-Cookies. Server in der EU.</p>
-    </div>
-  </div>
-</footer>
+{fuss_markup(fuss_spalten())}
 
 <script>
 {js_daten()}
+{open(os.path.join(QUELLE, "quelle", "optik.js"), encoding="utf-8").read()}
 {router}
 </script>
-<script>
-{open(os.path.join(ASSETS_QUELLE, "vendor", "three.min.js"), encoding="utf-8").read()}
-</script>
-<script>
-{halle_daten(hell)}
-</script>
+</body>
+</html>
 """
-    ziel = os.path.join(OUT, "centric-hell-vorschau.html" if hell
-                        else "centric-website-einzeldatei.html")
-    return schreibe(ziel, html)
+    for datei in MARKE_DATEIEN:
+        roh = open(os.path.join(ASSETS_QUELLE, "marke", datei), "rb").read()
+        html = html.replace(f"assets/marke/{datei}",
+                            "data:image/svg+xml;base64," + base64.b64encode(roh).decode())
+    horizont_roh = open(os.path.join(ASSETS_QUELLE, "horizont.svg"), "rb").read()
+    html = html.replace("url(horizont.svg)",
+                        "url(data:image/svg+xml;base64," + base64.b64encode(horizont_roh).decode() + ")")
+    return schreibe(os.path.join(OUT, "centric-website-einzeldatei.html"), html)
 
 
 HILFE = """CENTRIC — Website-Generator
 
   python build.py                 die Website nach dist/ — das, was ausgeliefert wird
+  python build.py --tarifvorschau zusätzlich die Tarifstruktur-Vorschau auf preise.html
   python build.py --einzeldatei   zusätzlich die ganze Website in einer Datei
-  python build.py --hell          nur die helle Vorschau (Einzeldatei, alles hell)
+  python build.py --brotli        zusätzlich deterministische .br-Zwillinge (Q11, optional)
 
-Umgebung: CENTRIC_APP, CENTRIC_WEBSITE, CENTRIC_OUT (siehe README.md).
+Umgebung: CENTRIC_APP, CENTRIC_WEBSITE, CENTRIC_OUT, CENTRIC_TARIFVORSCHAU, CENTRIC_WEBSITE_BROTLI (siehe README.md).
 """
+
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# E-10 KONTAKTFORMULAR MIT SERVERWEG (Betreiberentscheidung 2026-12-03)
+# ════════════════════════════════════════════════════════════════════════════
+#
+# CENTRIC_WEBSITE_KONTAKT=mailto (Vorgabe): nichts ändert sich, die Ausgabe ist byte-gleich zu DIST-SHA256.
+# CENTRIC_WEBSITE_KONTAKT=server: Das Formular auf kontakt.html schickt Kontaktanfrage oder Anfrage einer
+# Produktvorführung an den App-Server (POST /api/kontakt, server/funktionen/kontakt.mjs), prüft im Browser mit
+# denselben Regeln und Texten wie der Server, und die Datenschutzerklärung trägt Abschnitt 4 in der neuen
+# Fassung. Diese Fassung ist ein ENTWURF (docs/legal/KONTAKTFORMULAR-DATENSCHUTZ-ENTWURF.md): „server“ erst
+# nach der Rechtsfreigabe, der Caddy-Änderung (docs/acc45/E10-KONTAKTFORMULAR.md) und mit
+# CENTRIC_KONTAKTFORMULAR=true am App-Server bauen und ausliefern.
+#
+# CENTRIC_WEBSITE_KONTAKT_ZIEL: wohin gesendet wird. Vorgabe /api/kontakt auf derselben Adresse (Caddy reicht
+# den Pfad der Hauptdomain an die App weiter; CSP connect-src 'self' bleibt). Eine volle Adresse
+# (https://app.…/api/kontakt) geht auch, braucht dann aber connect-src für diese Adresse in der Website-CSP.
+
+KONTAKT_WEG = os.environ.get("CENTRIC_WEBSITE_KONTAKT", "mailto").strip().lower()
+if KONTAKT_WEG not in ("mailto", "server"):
+    raise SystemExit(f"CENTRIC_WEBSITE_KONTAKT={KONTAKT_WEG!r}: erlaubt sind mailto und server")
+KONTAKT_ZIEL = os.environ.get("CENTRIC_WEBSITE_KONTAKT_ZIEL", "/api/kontakt").strip().rstrip("/")
+if not re.fullmatch(r"(https://[a-z0-9.-]+(:[0-9]{1,5})?)?/api/kontakt", KONTAKT_ZIEL):
+    raise SystemExit(f"CENTRIC_WEBSITE_KONTAKT_ZIEL={KONTAKT_ZIEL!r}: erwartet /api/kontakt oder https://<host>/api/kontakt")
+
+KONTAKT_FORM_ALT_ANFANG = '  <form class="k-form" id="kform" novalidate method="dialog">\n'
+KONTAKT_FORM_ALT_ENDE = '  </form>\n'
+
+
+def _fehlerzeile(ident):
+    return f'<p class="k-fehler" id="{ident}-fehler" hidden></p>'
+
+
+KONTAKT_FORM_SERVER = f'''  <form class="k-form" id="kform" novalidate method="dialog" data-kontakt-weg="server" data-kontakt-ziel="{KONTAKT_ZIEL}">
+    <h2>Anfrage senden</h2>
+    <noscript><p class="klein"><strong>Ohne JavaScript kann das Formular nichts senden.</strong> Schreiben Sie direkt an
+      <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a>.</p></noscript>
+    <p class="klein">Felder mit * sind nötig. Ihre Anfrage geht verschlüsselt an unseren Server. Ist die
+      E-Mail-Zustellung eingerichtet, leitet er sie an unser Postfach weiter und speichert sie nicht; andernfalls
+      speichert er sie, nur für uns lesbar, höchstens 30 Tage. Nach dem Senden steht hier, was von beidem geschehen
+      ist. Mehr dazu in der <a href="datenschutz.html#kontakt">Datenschutzerklärung</a>.</p>
+    <fieldset class="feld feld-voll"><legend>Worum geht es? *</legend>
+      <div class="k-wahl">
+        <label class="check"><input type="radio" name="anliegen" value="vorfuehrung" id="k-art-vorfuehrung">
+          <span>Vorführung anfragen</span></label>
+        <label class="check"><input type="radio" name="anliegen" value="testzugang" id="k-art-testzugang">
+          <span>Testzugang anfordern</span></label>
+        <label class="check"><input type="radio" name="anliegen" value="angebot" id="k-art-angebot">
+          <span>Angebot anfordern</span></label>
+        <label class="check"><input type="radio" name="anliegen" value="av" id="k-art-av">
+          <span>AV-Unterlagen anfordern</span></label>
+        <label class="check"><input type="radio" name="anliegen" value="support" id="k-art-support">
+          <span>Support</span></label>
+        <label class="check"><input type="radio" name="anliegen" value="kontakt" id="k-art-kontakt" checked>
+          <span>Allgemeine Kontaktanfrage</span></label>
+      </div></fieldset>
+    <div class="feld"><label for="k-name">Name *</label>
+      <input id="k-name" name="name" type="text" required maxlength="100" autocomplete="name"
+        aria-describedby="k-name-fehler">{_fehlerzeile("k-name")}</div>
+    <div class="feld"><label for="k-betrieb">Betrieb</label>
+      <input id="k-betrieb" name="betrieb" type="text" maxlength="120" autocomplete="organization"
+        aria-describedby="k-betrieb-fehler">{_fehlerzeile("k-betrieb")}</div>
+    <div class="feld"><label for="k-mail">E-Mail *</label>
+      <input id="k-mail" name="mail" type="email" required maxlength="200" autocomplete="email"
+        aria-describedby="k-mail-fehler">{_fehlerzeile("k-mail")}</div>
+    <div class="feld"><label for="k-tel">Telefon</label>
+      <input id="k-tel" name="tel" type="tel" maxlength="40" autocomplete="tel"
+        aria-describedby="k-tel-fehler">{_fehlerzeile("k-tel")}</div>
+    <div class="feld"><label for="k-branche">Branche</label>
+      <select id="k-branche" name="branche" aria-describedby="k-branche-fehler">
+        <option value="">Bitte wählen</option>
+        <option>Sicherheitsdienst</option><option>Pflege</option><option>Klinik</option>
+        <option>Industrie und Anlagen</option><option>Andere</option></select>{_fehlerzeile("k-branche")}</div>
+    <div class="feld"><label for="k-standorte">Standorte</label>
+      <input id="k-standorte" name="standorte" type="number" min="1" max="9999" inputmode="numeric"
+        aria-describedby="k-standorte-fehler">{_fehlerzeile("k-standorte")}</div>
+    <div class="feld feld-voll" data-nur="vorfuehrung" hidden><label for="k-termin">Terminwunsch</label>
+      <input id="k-termin" name="termin" type="text" maxlength="200"
+        placeholder="Zum Beispiel: dienstags vormittags, ab der zweiten Januarwoche"
+        aria-describedby="k-termin-fehler">{_fehlerzeile("k-termin")}</div>
+    <div class="feld feld-voll"><label for="k-text">Ihr Anliegen *</label>
+      <textarea id="k-text" name="nachricht" rows="5" maxlength="4000" required aria-describedby="k-text-fehler"
+        placeholder="Zum Beispiel: 24-Tage-Zyklus, sechs Gruppen, Versatz vier Tage, drei Objekte."></textarea>{_fehlerzeile("k-text")}</div>
+    <div class="k-honig" aria-hidden="true"><label for="k-website">Dieses Feld bitte leer lassen</label>
+      <input id="k-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
+    <div class="feld feld-voll"><div class="check check-ds"><label class="check-box" for="k-ds"><input type="checkbox" id="k-ds" name="einwilligung" required
+        aria-labelledby="k-ds-text" aria-describedby="k-ds-fehler"></label>
+      <span class="check-text" id="k-ds-text"><a href="datenschutz.html#kontakt">Datenschutzerklärung</a> zur Kenntnis genommen (Art. 6 Abs. 1 lit. b/f DSGVO, keine Einwilligung). *</span></div>{_fehlerzeile("k-ds")}</div>
+    <button class="btn btn-primary btn-gross" type="submit">Anfrage senden</button>
+    <p class="k-hinweis" id="k-hinweis" role="status" tabindex="-1"></p>
+  </form>
+'''
+
+DATENSCHUTZ_KONTAKT_ALT = """<h2>4. Kontaktaufnahme</h2>
+<p>Das Kontaktformular überträgt keine Daten an uns. Es stellt aus Ihren Eingaben eine
+E-Mail in Ihrem eigenen Programm zusammen, die Sie selbst senden. Erst mit dem Senden
+erhalten wir die Daten. Wir verarbeiten sie zur Bearbeitung Ihrer Anfrage nach Artikel 6
+Absatz 1 Buchstabe b beziehungsweise f DSGVO und löschen sie, sobald der Vorgang
+abgeschlossen ist und keine Aufbewahrungspflichten entgegenstehen.</p>
+"""
+
+# ENTWURF, Rechtsfreigabe offen (docs/legal/KONTAKTFORMULAR-DATENSCHUTZ-ENTWURF.md).
+DATENSCHUTZ_KONTAKT_SERVER = """<h2 id="kontakt">4. Kontaktaufnahme und Kontaktformular</h2>
+<p>Über das Kontaktformular können Sie uns eine Kontaktanfrage schicken oder eine Vorführung
+anfragen. Wir erhalten dabei Ihren Namen, Ihre E-Mail-Adresse und Ihre Nachricht, wahlweise
+auch Betrieb, Telefonnummer, Branche, Zahl der Standorte und einen Terminwunsch. Die Angaben
+werden verschlüsselt an unseren Server übertragen. Ist die E-Mail-Zustellung eingerichtet, leitet
+der Server sie als E-Mail an unser Postfach bei unserem E-Mail-Anbieter (IONOS SE, Montabaur; Unterauftragnehmer 1&1 Mail & Media GmbH gemäß IONOS-AVV Anhang 2)
+weiter und speichert den Inhalt Ihrer Anfrage nicht. Ist keine E-Mail-Zustellung eingerichtet,
+speichert der Server die Anfrage in einer Ablage, die nur wir lesen können, und löscht sie
+spätestens nach 30 Tagen; die Bestätigung nach dem Senden nennt, welcher der beiden Wege galt.
+Im Browser wird dazu lediglich kurzzeitig die personenfreie Quittung „centric_anfrage_quittung“
+im Sitzungsspeicher abgelegt (Gültigkeit fünf Minuten; siehe Abschnitt 3).</p>
+<p>Zum Schutz vor Missbrauch verarbeitet der Server kurzzeitig Ihre IP-Adresse: Sie wird zu
+einem gekürzten Prüfwert umgerechnet, mit dem wir zählen, wie oft von einer Adresse
+gesendet wird. Ein Protokolleintrag ohne Inhalt (Zeitpunkt, Prüfwert, Ergebnis) wird bei
+Bereinigungsläufen entfernt, sobald er älter als 30 Tage ist; diese Läufe finden derzeit
+nicht nach einem festen Zeitplan statt. Im Rahmen des Kontaktformulars selbst werden keine Cookies
+gesetzt und keine Dienste Dritter eingebunden; eine optionale, derzeit deaktivierte
+Google-Ads-Erfolgsmessung auf der anschließenden Bestätigungsseite erfolgt ausschließlich nach
+gesonderter Einwilligung (siehe Abschnitt 3).</p>
+<p>Rechtsgrundlage ist Artikel 6 Absatz 1 Buchstabe b DSGVO, soweit Ihre Anfrage auf einen
+Vertrag zielt, sonst Artikel 6 Absatz 1 Buchstabe f DSGVO (unser Interesse, Anfragen zu
+beantworten und das Formular vor Missbrauch zu schützen). Die E-Mail mit Ihrer Anfrage
+löschen wir, sobald der Vorgang abgeschlossen ist, spätestens nach sechs Monaten ohne
+weiteren Kontakt, soweit keine gesetzlichen Aufbewahrungspflichten entgegenstehen.
+Sie können uns auch direkt per E-Mail oder Telefon erreichen.</p>
+"""
+
+KONTAKT_CSS = """
+/* ══ E-10 Kontaktformular mit Serverweg ═══════════════════════════════════ */
+.k-wahl{display:flex; flex-wrap:wrap; gap:10px 22px}
+.k-wahl .check{min-height:var(--ziel); align-items:center}
+.k-wahl .check input{margin-top:0}
+.k-fehler{margin:0; font-size:.86rem; font-weight:600; color:var(--text); padding-left:10px;
+  border-left:3px solid var(--warn)}
+.k-form [aria-invalid="true"]{border-color:var(--warn); box-shadow:0 0 0 1px var(--warn)}
+.k-honig{position:absolute; left:-10000px; top:auto; width:1px; height:1px; overflow:hidden}
+.k-form{position:relative}
+.k-form .feld{align-content:start}
+.k-hinweis.fehler{color:var(--text); background:var(--warn-flaeche); padding:10px 12px;
+  border-radius:var(--r-klein); font-weight:600}
+.k-hinweis:focus{outline:none}
+.k-hinweis:focus-visible{outline:3px solid var(--fokus); outline-offset:2px}
+.k-form button[aria-busy="true"]{opacity:.7; cursor:progress}
+@media (max-width:760px){ .k-wahl{flex-direction:column; gap:4px} }
+"""
+
+KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am Server, sendet an /api/kontakt ── */
+  var kform = document.getElementById("kform");
+  if (kform && kform.getAttribute("data-kontakt-weg") === "server") {
+    var ziel = kform.getAttribute("data-kontakt-ziel");
+    var hinweis = document.getElementById("k-hinweis");
+    var knopf = kform.querySelector("button[type=submit]");
+    var POST = "info@centric-dienstplanung.de";
+    var marke = null, markeZeit = 0, sendet = false;
+    var MINDEST = 3500;
+    /* Unter MARKE_HOECHST_MS (server/lib/kontakt.mjs): Eine ältere Marke verwirft der Server still. */
+    var HOECHST = 110 * 60 * 1000;
+    var TEXTE = {
+      anliegen: "Bitte wählen Sie, worum es geht.",
+      name: "Bitte geben Sie Ihren Namen an (2 bis 100 Zeichen).",
+      betrieb: "Der Betriebsname ist zu lang (höchstens 120 Zeichen).",
+      mail: "Bitte geben Sie eine gültige E-Mail-Adresse an.",
+      tel: "Bitte nur Ziffern, Leerzeichen und + ( ) / - . verwenden.",
+      standorte: "Bitte eine Zahl von 1 bis 9999 angeben.",
+      nachricht: "Bitte beschreiben Sie Ihr Anliegen in mindestens einem kurzen Satz.",
+      einwilligung: "Bitte bestätigen Sie, dass Sie die Datenschutzhinweise gelesen haben."
+    };
+    var FELD = { name: "k-name", betrieb: "k-betrieb", mail: "k-mail", tel: "k-tel", branche: "k-branche",
+      standorte: "k-standorte", termin: "k-termin", nachricht: "k-text", einwilligung: "k-ds" };
+
+    function markeHolen() {
+      return fetch(ziel + "/marke", { credentials: "omit", cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) { if (d && d.marke) { marke = d.marke; markeZeit = Date.now(); } })
+        .catch(function () { /* beim Senden noch einmal */ });
+    }
+    markeHolen();
+
+    function art() { var a = kform.querySelector("input[name=anliegen]:checked"); return a ? a.value : ""; }
+    function artZeigen() {
+      var a = art();
+      var teile = kform.querySelectorAll("[data-nur]");
+      for (var i = 0; i < teile.length; i++) teile[i].hidden = teile[i].getAttribute("data-nur") !== a;
+    }
+    if (location.hash === "#demo") document.getElementById("k-art-vorfuehrung").checked = true;
+    /* „Angebot anfragen“ (Preisseite) führt mit ?anliegen=angebot hierher: passendes Anliegen mit Textvorschlag. */
+    if (/[?&]anliegen=angebot(&|$)/.test(location.search)) {
+      document.getElementById("k-art-angebot").checked = true;
+      var tf = document.getElementById("k-text");
+      if (tf && !tf.value) tf.value = "Bitte senden Sie mir ein Angebot. ";
+    }
+    artZeigen();
+    var arten = kform.querySelectorAll("input[name=anliegen]");
+    for (var j = 0; j < arten.length; j++) arten[j].addEventListener("change", artZeigen);
+
+    function fehlerSetzen(name, text) {
+      var feld = document.getElementById(FELD[name]);
+      var zeile = document.getElementById(FELD[name] + "-fehler");
+      if (!feld || !zeile) return;
+      if (text) { feld.setAttribute("aria-invalid", "true"); zeile.textContent = text; zeile.hidden = false; }
+      else { feld.removeAttribute("aria-invalid"); zeile.textContent = ""; zeile.hidden = true; }
+    }
+    function status(text, fehler) {
+      hinweis.textContent = text;
+      hinweis.className = "k-hinweis" + (fehler ? " fehler" : "");
+    }
+
+    function werte() {
+      var f = kform.elements;
+      return { anliegen: art(), name: f.name.value.trim(), betrieb: f.betrieb.value.trim(),
+        mail: f.mail.value.trim(), tel: f.tel.value.trim(), branche: f.branche.value,
+        standorte: f.standorte.value.trim(), termin: art() === "vorfuehrung" ? f.termin.value.trim() : "",
+        nachricht: f.nachricht.value.trim(), einwilligung: f.einwilligung.checked, website: f.website.value };
+    }
+    /* Dieselben Regeln wie server/lib/kontakt.mjs (pruefen); der Server entscheidet. */
+    function pruefen(w) {
+      var e = {};
+      if (!/^(kontakt|vorfuehrung|testzugang|angebot|av|support)$/.test(w.anliegen)) e.anliegen = TEXTE.anliegen;
+      if (w.name.length < 2 || w.name.length > 100) e.name = TEXTE.name;
+      if (w.betrieb.length > 120) e.betrieb = TEXTE.betrieb;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(w.mail) || /\.$/.test(w.mail)) e.mail = TEXTE.mail;
+      if (w.tel && !/^[+0-9 ()\/.\-]{5,40}$/.test(w.tel)) e.tel = TEXTE.tel;
+      if (w.standorte && !(/^\d{1,4}$/.test(w.standorte) && +w.standorte >= 1)) e.standorte = TEXTE.standorte;
+      if (w.nachricht.length < 10) e.nachricht = TEXTE.nachricht;
+      if (!w.einwilligung) e.einwilligung = TEXTE.einwilligung;
+      return e;
+    }
+    function fehlerZeigen(e) {
+      var erstes = null;
+      for (var n in FELD) { fehlerSetzen(n, e[n] || ""); if (e[n] && !erstes) erstes = document.getElementById(FELD[n]); }
+      if (e.anliegen) { erstes = erstes || document.getElementById("k-art-kontakt"); }
+      return erstes;
+    }
+    function besetzt(an) {
+      knopf.disabled = an;
+      knopf.setAttribute("aria-busy", an ? "true" : "false");
+      knopf.textContent = an ? "Wird gesendet …" : "Anfrage senden";
+    }
+    function ausweichen(text) {
+      status(text + " Sie erreichen uns auch unter " + POST + ".", true);
+      hinweis.focus();
+    }
+
+    kform.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      if (sendet) return;
+      var w = werte();
+      var e = pruefen(w);
+      var erstes = fehlerZeigen(e);
+      if (erstes) {
+        status("Bitte prüfen Sie die markierten Felder.", true);
+        erstes.focus();
+        return;
+      }
+      var rumpf = { anliegen: w.anliegen, name: w.name, betrieb: w.betrieb, mail: w.mail, tel: w.tel,
+        branche: w.branche, standorte: w.standorte ? +w.standorte : "", termin: w.termin,
+        nachricht: w.nachricht, einwilligung: true, website: w.website };
+      sendet = true;
+      besetzt(true);
+      status("Ihre Anfrage wird gesendet …", false);
+      if (Date.now() - markeZeit > HOECHST) marke = null;
+      (marke ? Promise.resolve() : markeHolen()).then(function () {
+        if (!marke) throw new Error("ohne-marke");
+        rumpf.marke = marke;
+        /* Die Marke gilt erst nach wenigen Sekunden; wer sehr schnell ist, wartet kurz, statt verworfen zu werden. */
+        var rest = MINDEST - (Date.now() - markeZeit);
+        return new Promise(function (ok) { setTimeout(ok, rest > 0 ? rest : 0); });
+      }).then(function () {
+        return fetch(ziel, { method: "POST", credentials: "omit", cache: "no-store",
+          headers: { "content-type": "application/json" }, body: JSON.stringify(rumpf) });
+      }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (d) { return { resOk: !!r.ok, status: r.status, d: d || {} }; });
+      }).then(function (a) {
+        if (a.resOk && a.d.ok === true && typeof a.d.quittung === "string" && a.d.quittung.length >= 16 && /^[A-Za-z0-9._-]{16,128}$/.test(a.d.quittung)) {
+          var zRaw = a.d.zustellung;
+          var zNorm = (zRaw === "gespeichert" || zRaw === "zwischengespeichert" || zRaw === "ablage") ? "zwischengespeichert" : (zRaw === "weitergeleitet" || zRaw === "mail" ? "weitergeleitet" : "zugestellt");
+          var consentAtSubmit = !!(window.CENTRIC_CONSENT && typeof window.CENTRIC_CONSENT.hasAdsConsent === "function" && window.CENTRIC_CONSENT.hasAdsConsent() === true);
+          var gespeichert = false;
+          try {
+            window.sessionStorage.setItem("centric_anfrage_quittung", JSON.stringify({ q: a.d.quittung, a: w.anliegen, z: zNorm, ts: Date.now(), c: false, consentAtSubmit: consentAtSubmit }));
+            gespeichert = true;
+          } catch (err) {
+            gespeichert = false;
+          }
+          if (gespeichert) {
+            window.location.assign("danke.html");
+            return;
+          }
+          sendet = false;
+          besetzt(false);
+          kform.reset();
+          artZeigen();
+          marke = null;
+          markeHolen();
+          status(a.d.hinweis || "Vielen Dank. Ihre Anfrage ist bei uns angekommen.", false);
+          hinweis.focus();
+          return;
+        }
+        sendet = false;
+        besetzt(false);
+        if (a.resOk && a.d.ok === true) {
+          kform.reset();
+          artZeigen();
+          marke = null;
+          markeHolen();
+          status(a.d.hinweis || "Vielen Dank. Ihre Anfrage ist bei uns angekommen.", false);
+          hinweis.focus();
+          return;
+        }
+        if (a.status === 400 && a.d.felder) {
+          var erstes2 = fehlerZeigen(a.d.felder);
+          status(a.d.hinweis || "Bitte prüfen Sie die markierten Felder.", true);
+          if (erstes2) erstes2.focus();
+          return;
+        }
+        if (a.status === 429) { ausweichen(a.d.hinweis || "Bitte versuchen Sie es später erneut."); return; }
+        ausweichen(a.d.hinweis || "Ihre Anfrage konnte gerade nicht gesendet werden.");
+      }).catch(function () {
+        sendet = false;
+        besetzt(false);
+        ausweichen("Das Formular ist gerade nicht erreichbar. Bitte versuchen Sie es später erneut.");
+      });
+    });
+  }
+"""
+
+
+def kontakt_js(js):
+    """Im Serverweg ersetzt der neue Formularteil den mailto-Teil; sonst bleibt das Skript unverändert."""
+    if KONTAKT_WEG != "server":
+        return js
+    anfang = js.index("  /* ── Kontaktformular: baut eine E-Mail")
+    ende = js.index("})();", anfang)
+    return js[:anfang] + KONTAKT_JS_SERVER + js[ende:]
+
+
+def kontakt_css(css):
+    return css + KONTAKT_CSS if KONTAKT_WEG == "server" else css
+
+
+def kontakt_seiten_anwenden():
+    """Formular und Abschnitt 4 der Datenschutzerklärung im Serverweg austauschen (je genau einmal)."""
+    if KONTAKT_WEG != "server":
+        return
+    k = seiten["kontakt.html"]["body"]
+    a = k.index(KONTAKT_FORM_ALT_ANFANG)
+    e = k.index(KONTAKT_FORM_ALT_ENDE, a) + len(KONTAKT_FORM_ALT_ENDE)
+    assert k.count(KONTAKT_FORM_ALT_ANFANG) == 1
+    seiten["kontakt.html"]["body"] = k[:a] + KONTAKT_FORM_SERVER + k[e:]
+    d = seiten["datenschutz.html"]["body"]
+    assert d.count(DATENSCHUTZ_KONTAKT_ALT) == 1, "Abschnitt 4 der Datenschutzerklärung nicht gefunden"
+    seiten["datenschutz.html"]["body"] = d.replace(DATENSCHUTZ_KONTAKT_ALT, DATENSCHUTZ_KONTAKT_SERVER)
+
+
+kontakt_seiten_anwenden()
+
+
+def _kompaktiere_css(text):
+    """Entfernt Blockkommentare, Einrückung und Leerzeilen; Zeilenumbrüche vor `}` bleiben für Tests erhalten."""
+    import re
+    ohne = re.sub(r"/\*[\s\S]*?\*/", "", text)
+    zeilen = [z.strip() for z in ohne.splitlines()]
+    return "\n".join(z for z in zeilen if z)
+
+
+def _kompaktiere_js(text):
+    """Entfernt reine Blockkommentare und Leerzeilen; Einrückung bleibt für bestehende Prüfanker erhalten."""
+    import re
+    ohne = re.sub(r"/\*[\s\S]*?\*/", "", text)
+    zeilen = [z.rstrip() for z in ohne.splitlines()]
+    return "\n".join(z for z in zeilen if z.strip()) + "\n"
+
+
+def _kompaktiere_js_abschnitt(text):
+    """Entfernt sichere Leerzeichen/Zeilenumbrüche außerhalb von Strings und Regexes."""
+    teile = re.split(r'("(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\')', text)
+    for idx in range(0, len(teile), 2):
+        t = re.sub(r"\s*\n\s*", "", teile[idx])
+        t = re.sub(r" (===|!==|<=|>=|&&|\|\||\+=|-=|[=+\-*/<>!&|?:,;{}()]) ", r"\1", t)
+        t = re.sub(r"\b(function|if|for|while|switch|catch) \(", r"\1(", t)
+        t = re.sub(r"\} else \{", "}else{", t)
+        t = re.sub(r"([,;{}()]) ", r"\1", t)
+        t = re.sub(r" ([{}=])", r"\1", t)
+        teile[idx] = t
+    return "".join(teile)
+
+
+def _kuerze_js_einrueckung(text):
+    """Entfernt überflüssige Leerzeichen außerhalb des Preisrechner-Ankerblocks (AST-identisch)."""
+    start_anker = "  var STUFEN = "
+    ende_anker = '  var form = document.getElementById("preisrechner");'
+    a = text.find(start_anker)
+    b = text.find(ende_anker)
+    if a >= 0 and b > a:
+        ende = b + len(ende_anker)
+        teile = (text[:a], text[a:ende], text[ende:].lstrip("\n"))
+    else:
+        teile = (text, "", "")
+
+    vor = _kompaktiere_js_abschnitt(teile[0])
+    nach = _kompaktiere_js_abschnitt(teile[2])
+    # Prüfanker in pruefungen/website-crystal.test.js:177-178 wörtlich erhalten.
+    nach = nach.replace(
+        'elStufePraefix.textContent=r.kontakt?"":"Stufe ";',
+        'elStufePraefix.textContent = r.kontakt ? "" : "Stufe ";',
+    ).replace(
+        'if(r.kontakt){elZeilen.innerHTML="";elZeilen.hidden=true;',
+        'if (r.kontakt) { elZeilen.innerHTML = ""; elZeilen.hidden = true;',
+    ).replace(
+        'if (r.kontakt){elZeilen.innerHTML="";elZeilen.hidden=true;',
+        'if (r.kontakt) { elZeilen.innerHTML = ""; elZeilen.hidden = true;',
+    )
+    if teile[1]:
+        kern = teile[1]
+        if kern.endswith(ende_anker):
+            rumpf = kern[:-len(ende_anker)]
+            fn_start = rumpf.find("\n  function standortZuschlag(")
+            if fn_start > 0:
+                kopf = re.sub(r"\n[ \t]+", "\n", rumpf[:fn_start])
+                fns = _kompaktiere_js_abschnitt(rumpf[fn_start:])
+                kern = kopf + "\n" + fns + "\n" + ende_anker
+            else:
+                kern = re.sub(r"\n[ \t]+", "\n", rumpf) + ende_anker
+        return vor + "\n" + kern.rstrip("\n") + "\n" + nach + "\n"
+    return vor + "\n"
+
+
+def _kompaktiere_style_css(text):
+    """Entfernt unnötige Zeilenumbrüche und horizontale Leerzeichen in style.css; erhält `:root{...\\n}`."""
+    css = re.sub(r";\n(?!\})", ";", text)
+    css = re.sub(r"\{\n", "{", css)
+    css = re.sub(r"\}\n", "}", css)
+    css = re.sub(r",\n", ",", css)
+    css = re.sub(r";[ \t]+", ";", css)
+    css = re.sub(r":[ \t]+", ":", css)
+    css = re.sub(r"\{[ \t]+", "{", css)
+    # Prüfanker in pruefungen/website-crystal.test.js:345,435 wörtlich erhalten.
+    css = css.replace(
+        "animation:none!important;transition:none!important",
+        "animation:none!important; transition:none!important",
+    ).replace(
+        ":focus-visible{outline:3px solid var(--fokus);outline-offset:2px;box-shadow:0 0 0 2px var(--fokus-innen)}",
+        ":focus-visible{outline:3px solid var(--fokus); outline-offset:2px; box-shadow:0 0 0 2px var(--fokus-innen)}",
+    )
+    return css
 
 
 def main():
@@ -3860,33 +5079,57 @@ def main():
         print(HILFE)
         return
 
-    os.makedirs(OUT, exist_ok=True)
-    if "--hell" in sys.argv:
-        ziel = einzeldatei(hell=True)
-        print(f"Vorschau (alles hell): {ziel} "
-              f"({os.path.getsize(ziel)/1024:.0f} kB)")
-        return
     os.makedirs(ASSETS, exist_ok=True)
 
-    # Schriften und Drei.js mit ins Ergebnis — dist/ soll ohne die Quelle
-    # auskommen. Die Lizenztexte reisen mit, sie gehören zu den Dateien.
-    for ordner in ("fonts", "vendor"):
+    # Schrift und Marke mit ins Ergebnis — dist/ soll ohne die Quelle
+    # auskommen. Der Lizenztext der Schrift reist mit.
+    for ordner in ("fonts", "marke"):
         shutil.copytree(os.path.join(ASSETS_QUELLE, ordner),
                         os.path.join(ASSETS, ordner), dirs_exist_ok=True)
+    for asset in ("horizont.svg", "apple-touch-icon.png", "favicon-16.png", "favicon-32.png", "vorschau.png"):
+        shutil.copy2(os.path.join(ASSETS_QUELLE, asset), os.path.join(ASSETS, asset))
+    shutil.copy2(os.path.join(QUELLE, "manifest.webmanifest"), os.path.join(OUT, "manifest.webmanifest"))
 
     schreibe(os.path.join(ASSETS, "style.css"),
-             schrift_css(False) + "\n\n" + CSS.strip() + "\n")
-    schreibe(os.path.join(ASSETS, "site.js"), js_daten())
-    schreibe(os.path.join(ASSETS, "halle.js"), halle_daten())
-    schreibe(os.path.join(ASSETS, "favicon.svg"), FAVICON)
+             _kompaktiere_style_css(schrift_css(False) + "\n" + _kompaktiere_css(css_bauen())) + "\n")
+    optik_css = _kompaktiere_css(open(os.path.join(QUELLE, "quelle", "optik.css"), encoding="utf-8").read())
+    tablet_css_pfad = os.path.join(QUELLE, "quelle", "tablet.css")
+    if os.path.isfile(tablet_css_pfad):
+        tablet_css_roh = re.sub(r"/\*.*?\*/", "", open(tablet_css_pfad, encoding="utf-8").read(), flags=re.S)
+        tablet_css = _kompaktiere_css(tablet_css_roh)
+        if tablet_css:
+            optik_css += tablet_css
+    optik_css = re.sub(r"; ", ";", re.sub(r"\n+", "", optik_css))
+    schreibe(os.path.join(ASSETS, "optik.css"), optik_css + "\n")
+    schreibe(os.path.join(ASSETS, "site.js"), _kuerze_js_einrueckung(_kompaktiere_js(js_daten())))
+    optik_js = _kompaktiere_js(open(os.path.join(QUELLE, "quelle", "optik.js"), encoding="utf-8").read())
+    optik_teile = re.split(r'("(?:\\.|[^"\\])*")', optik_js)
+    for idx in range(0, len(optik_teile), 2):
+        t = re.sub(r"\s*\n\s*", "", optik_teile[idx])
+        t = re.sub(r" ([=+\-*/<>!&|?:,;{}()]) ", r"\1", t)
+        t = re.sub(r"([,;{}()]) ", r"\1", t)
+        t = re.sub(r" ([{}=])", r"\1", t)
+        optik_teile[idx] = t
+    schreibe(os.path.join(ASSETS, "optik.js"), "".join(optik_teile) + "\n")
+    schreibe(os.path.join(ASSETS, "thema.js"), _kuerze_js_einrueckung(_kompaktiere_js(THEMA_JS)))
+    schreibe(os.path.join(ASSETS, "ads-config.js"), ads_config_js())
+    schreibe(os.path.join(ASSETS, "consent-ads.js"),
+             _kompaktiere_js(open(os.path.join(QUELLE, "quelle", "consent-ads.js"), encoding="utf-8").read()))
 
     for slug, s in seiten.items():
-        html = layout(slug, s["title"], s["desc"], s["body"])
+        html = re.sub(r"\n{2,}", "\n", re.sub(r"\n[ \t]+", "\n", layout(slug, s["title"], s["desc"], s["body"])))
+        html = re.sub(r"[ \t]{2,}", " ", html)
+        he = html.find("</head>")
+        if he > 0:
+            html = html[:he].replace("\n", "") + html[he:]
+        html = re.sub(r"(</(?:div|section|header|footer|nav|main|aside|ul|ol|li|h[1-6]|p|tr|td|th|table|thead|tbody|form|figure|figcaption|details|summary|address|article|dl|dt|dd|noscript|head|body|html|script|style)>)\n(?=<)", r"\1", html)
+        html = re.sub(r"(<(?:div|section|header|footer|nav|main|aside|ul|ol|li|table|thead|tbody|form|figure|dl|noscript|body|html)(?: [^>]*)?>)\n(?=<)", r"\1", html)
+        html = re.sub(r"(<meta[^>]*>|<link[^>]*>|<title>[^<]*</title>)\n", r"\1", html)
         schreibe(os.path.join(OUT, slug), html)
 
     # Sitemap und robots
-    urls = "".join(f"  <url><loc>{WEBSITE}/{s}</loc></url>\n"
-                   for s in seiten if s != "404.html")
+    urls = "".join(f"  <url><loc>{seiten_adresse(s)}</loc></url>\n"
+                   for s in seiten if s not in ("404.html", "demo.html", "danke.html"))
     schreibe(os.path.join(OUT, "sitemap.xml"),
              '<?xml version="1.0" encoding="UTF-8"?>\n'
              '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
@@ -3902,6 +5145,72 @@ def main():
         einzel = einzeldatei()
         print(f"Einzeldatei: {einzel} "
               f"({os.path.getsize(einzel)/1024:.0f} kB)")
+
+    if "--brotli" in sys.argv or os.environ.get("CENTRIC_WEBSITE_BROTLI") == "1":
+        _brotli_vorkomprimieren(OUT)
+
+
+_BROTLI_ENDUNGEN = (".html", ".css", ".js", ".svg", ".xml", ".webmanifest", ".txt")
+_BROTLI_NODE_SKRIPT = (
+    'const fs=require("node:fs"),p=require("node:path"),z=require("node:zlib");'
+    'if(typeof z.brotliCompressSync!=="function")process.exit(2);'
+    'const root=process.argv[1],exts=new Set([".html",".css",".js",".svg",".xml",".webmanifest",".txt"]);'
+    'const list=[];'
+    'const walk=(d)=>{for(const e of fs.readdirSync(d,{withFileTypes:true}).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)){'
+    'const f=p.join(d,e.name);if(e.isDirectory())walk(f);else if(e.isFile()&&!e.name.endsWith(".br")&&exts.has(p.extname(e.name)))list.push(f);}};'
+    'walk(root);let n=0;'
+    'for(const f of list){const raw=fs.readFileSync(f);'
+    'const br=z.brotliCompressSync(raw,{params:{[z.constants.BROTLI_PARAM_QUALITY]:z.constants.BROTLI_MAX_QUALITY,[z.constants.BROTLI_PARAM_SIZE_HINT]:raw.length}});'
+    'if(br.length<raw.length){fs.writeFileSync(f+".br",br);n++;}}'
+    'console.log("Brotli-Vorkomprimierung (node:zlib): "+n+" .br-Dateien erzeugt");'
+)
+
+
+def _brotli_dateien(ziel_ordner):
+    gefunden = []
+    for wurzel, ordner, dateien in os.walk(ziel_ordner):
+        ordner.sort()
+        for name in sorted(dateien):
+            if not name.endswith(".br") and name.endswith(_BROTLI_ENDUNGEN):
+                gefunden.append(os.path.join(wurzel, name))
+    return gefunden
+
+
+def _brotli_vorkomprimieren(ziel_ordner):
+    """Erzeugt deterministische .br-Zwillinge (Q11) mit Python brotli oder Node node:zlib; fällt sauber zurück."""
+    if os.environ.get("CENTRIC_BROTLI_OHNE_PYTHON") != "1":
+        try:
+            br_mod = __import__("brotli")
+        except ImportError:
+            br_mod = None
+        if br_mod is not None and hasattr(br_mod, "compress"):
+            anzahl = 0
+            for pfad in _brotli_dateien(ziel_ordner):
+                with open(pfad, "rb") as ein:
+                    roh = ein.read()
+                komp = br_mod.compress(roh, quality=11)
+                if len(komp) < len(roh):
+                    with open(pfad + ".br", "wb") as aus:
+                        aus.write(komp)
+                    anzahl += 1
+            print(f"Brotli-Vorkomprimierung (python-brotli): {anzahl} .br-Dateien erzeugt")
+            return anzahl
+
+    node_kandidat = os.environ.get("CENTRIC_BROTLI_NODE", "").strip()
+    if node_kandidat:
+        node_pfad = node_kandidat if os.path.isfile(node_kandidat) and os.access(node_kandidat, os.X_OK) else shutil.which(node_kandidat)
+    else:
+        node_pfad = shutil.which("node")
+    if node_pfad:
+        try:
+            rc = os.spawnv(os.P_WAIT, node_pfad, [node_pfad, "-e", _BROTLI_NODE_SKRIPT, ziel_ordner])
+            if rc == 0:
+                return sum(1 for _, _, ds in os.walk(ziel_ordner) for n in ds if n.endswith(".br"))
+        except OSError:
+            pass
+
+    print("Brotli-Vorkomprimierung übersprungen: weder Python-Modul brotli noch Node zlib.brotliCompressSync verfügbar.")
+    return 0
 
 
 if __name__ == "__main__":

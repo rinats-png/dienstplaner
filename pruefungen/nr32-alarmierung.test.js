@@ -1,0 +1,160 @@
+/* Nr. 32/33/50: Ereignishistorie (Entprellung, Bündelung, Quittung), Eskalation, Tagesübersicht, Datenschutzvorfall,
+   Kanäle, Kapazitätsschwellen und der Weg POST /lage. Feste Uhr, kein Netz. */
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { historieNormal, historieFuehrer, eskalationen, tagesuebersicht, quittieren, vorfallAnlegen, vorfallStand,
+  SCHLUESSEL, AUFBEWAHRUNG_MS } from "../server/lib/alarm-historie.mjs";
+import { kanaeleSender, meldungsText, alarmMailAdresse } from "../server/lib/alarm-kanaele.mjs";
+import { historienTakt } from "../server/lib/gesund.mjs";
+import { kapazitaetBewerten, containerGrenze, BESTAND_WARNUNG_BYTES, BESTAND_KRITISCH_BYTES } from "../server/lib/kapazitaet.mjs";
+import { MeldungenInhalt, meldungName } from "../src/ansichten/betreibermeldungen.jsx";
+
+const T0 = Date.parse("2026-12-14T03:00:00Z"), MIN = 60000, STD = 60 * MIN;
+const schlecht = (stufe = "kritisch", ursachen) => ({ stufe, pruefungen: { ablage: { stufe, ...(ursachen ? { ursachen } : {}) }, platz: { stufe: "ok" } } });
+const gut = { stufe: "ok", pruefungen: { ablage: { stufe: "ok" } } };
+const speicher = () => {
+  const d = new Map();
+  return { d, get: async (k) => (d.has(k) ? JSON.parse(d.get(k)) : null), setJSON: async (k, v) => { d.set(k, JSON.stringify(v)); } };
+};
+const offen = (h, takt, jetzt = T0) => { takt(h, schlecht(), jetzt); takt(h, schlecht(), jetzt + 2 * MIN); };
+
+describe("Ereignishistorie", () => {
+  it("entsteht erst nach der Entprellung, endet entprellt und bündelt die Wiederkehr", () => {
+    const h = historieNormal(null), takt = historieFuehrer({ entprellungMs: 2 * MIN });
+    takt(h, schlecht(), T0);
+    expect(h.ereignisse).toEqual([]);
+    takt(h, schlecht(), T0 + 2 * MIN);
+    expect(h.ereignisse).toHaveLength(1);
+    expect(h.ereignisse[0]).toMatchObject({ kennung: "ablage", stufe: "kritisch", anzahl: 1, ende: null, quittiert: null });
+    takt(h, gut, T0 + 3 * MIN);
+    expect(h.ereignisse[0].ende).toBeNull();
+    takt(h, gut, T0 + 5 * MIN);
+    expect(h.ereignisse[0].ende).not.toBeNull();
+    offen(h, takt, T0 + STD);
+    expect(h.ereignisse).toHaveLength(1);
+    expect(h.ereignisse[0]).toMatchObject({ anzahl: 2, ende: null });
+  });
+  it("Verschärfung hebt die Quittung auf; Ursachen zählen getrennt; Erledigtes fällt nach der Frist weg", () => {
+    const h = historieNormal(null), takt = historieFuehrer({ entprellungMs: 0 });
+    takt(h, schlecht("warnung", ["5xx"]), T0);
+    expect(h.ereignisse[0].kennung).toBe("ablage:5xx");
+    expect(quittieren(h, h.ereignisse[0].id, T0 + MIN)).toBe(true);
+    expect(quittieren(h, "fremd", T0)).toBe(false);
+    takt(h, schlecht("kritisch", ["5xx"]), T0 + 2 * MIN);
+    expect(h.ereignisse[0]).toMatchObject({ stufe: "kritisch", quittiert: null });
+    takt(h, gut, T0 + 3 * MIN);
+    takt(h, gut, T0 + 3 * MIN + AUFBEWAHRUNG_MS);
+    expect(h.ereignisse).toEqual([]);
+  });
+});
+
+describe("Eskalation und Tagesübersicht", () => {
+  it("eskaliert nur unbestätigte kritische Ereignisse, höchstens dreimal", () => {
+    const h = historieNormal(null);
+    offen(h, historieFuehrer({ entprellungMs: MIN }));
+    const bei = (min) => eskalationen(h, T0 + min * MIN, { nachMs: 30 * MIN });
+    expect(bei(20)).toEqual([]);
+    expect(bei(32)).toMatchObject([{ art: "eskalation", stufe: "kritisch", betroffen: ["ablage"] }]);
+    expect(bei(40)).toEqual([]);
+    expect(bei(62)).toHaveLength(1);
+    expect(bei(92)).toHaveLength(1);
+    expect(bei(200)).toEqual([]);
+    h.ereignisse[0].eskaliert = 0;
+    quittieren(h, h.ereignisse[0].id, T0 + 201 * MIN);
+    expect(bei(300)).toEqual([]);
+  });
+  it("Übersicht einmal je Tag ab 7 Uhr Berlin und nur, wenn etwas vorliegt", () => {
+    const h = historieNormal(null);
+    expect(tagesuebersicht(h, T0 + 4 * STD)).toBeNull();          // nichts vorhanden
+    offen(h, historieFuehrer({ entprellungMs: MIN }), T0 + 24 * STD);
+    expect(tagesuebersicht(h, T0 + 26 * STD)).toBeNull();         // 06:00 Berlin
+    expect(tagesuebersicht(h, T0 + 27 * STD + 5 * MIN)).toMatchObject({ art: "tagesuebersicht", stufe: "kritisch",
+      zahlen: { offen: 1, unbestaetigt: 1, neu: 1, datenschutzvorfaelle: 0 } });
+    expect(tagesuebersicht(h, T0 + 28 * STD)).toBeNull();
+  });
+});
+
+describe("Datenschutzvorfall", () => {
+  it("hat eigene Schritte und erinnert 24 h vor Fristende und bei Ablauf je einmal", () => {
+    const h = historieNormal(null);
+    expect(vorfallAnlegen(h, "morgen", T0)).toHaveProperty("fehler");
+    expect(vorfallAnlegen(h, new Date(T0 + STD).toISOString(), T0)).toHaveProperty("fehler");
+    const { id } = /** @type {{id: string}} */ (vorfallAnlegen(h, undefined, T0));
+    const bei = (std) => eskalationen(h, T0 + std * STD, { nachMs: STD }).map((n) => n.art);
+    expect(bei(1)).toEqual([]);
+    expect(bei(49)).toEqual(["datenschutz-frist"]);
+    expect(bei(50)).toEqual([]);
+    expect(bei(73)).toEqual(["datenschutz-frist-abgelaufen"]);
+    expect(vorfallStand(h, id, "abgeschlossen", T0)).toBe(false);
+    for (const s of ["bewertet", "gemeldet", "abgeschlossen"]) expect(vorfallStand(h, id, s, T0)).toBe(true);
+    expect(bei(100)).toEqual([]);
+  });
+});
+
+describe("Kanäle und Takt", () => {
+  const n = { dienst: "CENTRIC", art: "alarm", stufe: "kritisch", betroffen: ["ablage"], zeit: new Date(T0).toISOString() };
+  afterEach(() => { vi.restoreAllMocks(); });
+  it("Mail nur mit Adresse; Push nur an angemeldete Geräte; erloschene fallen weg; ein Kanalfehler stört nicht", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const store = speicher();
+    await store.setJSON(SCHLUESSEL, { push: [{ endpoint: "a" }, { endpoint: "b" }] });
+    const mail = vi.fn(async () => ({ ok: true }));
+    const push = vi.fn(async (g) => (g.endpoint === "a" ? { ok: false, erloschen: true } : { ok: true }));
+    await kanaeleSender({ store, mail, push })(n);
+    expect(mail).not.toHaveBeenCalled();
+    expect((await store.get(SCHLUESSEL)).push).toEqual([{ endpoint: "b" }]);
+    expect(alarmMailAdresse("a@b.de, c@d.de")).toBe("");
+    await store.setJSON(SCHLUESSEL, { push: [{ endpoint: "b" }], mail: "betrieb@example.invalid" });
+    await kanaeleSender({ store, mail, push, webhook: async () => { throw new Error("weg"); } })(n);
+    expect(mail).toHaveBeenCalledWith("betrieb@example.invalid", "CENTRIC alarm: kritisch", expect.stringContaining("Betroffen: ablage"));
+    expect(meldungsText({ ...n, zahlen: { offen: 1, unbestaetigt: 2, neu: 3, datenschutzvorfaelle: 0 } }).text).toContain("Offen: 1");
+  });
+  it("der Takt schreibt die Historie und sendet die Eskalation", async () => {
+    const store = speicher(), senden = vi.fn(async () => {});
+    const takt = historienTakt({ store, fuehren: historieFuehrer({ entprellungMs: MIN }), senden, eskalationMs: 30 * MIN });
+    await takt(schlecht(), T0);
+    await takt(schlecht(), T0 + MIN);
+    await takt(schlecht(), T0 + 40 * MIN);
+    expect((await store.get(SCHLUESSEL)).ereignisse).toHaveLength(1);
+    expect(senden.mock.calls.map((c) => c[0].art)).toContain("eskalation");
+  });
+});
+
+describe("Kapazität", () => {
+  it("Schwellen für Bestand, Heap und Containerspeicher", () => {
+    expect(kapazitaetBewerten({ groesstesByte: 0 })).toMatchObject({ stufe: "ok", ursachen: [], heapProzent: null, speicherProzent: null });
+    expect(kapazitaetBewerten({ groesstesByte: BESTAND_WARNUNG_BYTES })).toMatchObject({ stufe: "warnung", ursachen: ["bestand"] });
+    expect(kapazitaetBewerten({ groesstesByte: BESTAND_KRITISCH_BYTES }).stufe).toBe("kritisch");
+    expect(kapazitaetBewerten({ groesstesByte: 0, heapBelegt: 80, heapGrenze: 100, rss: 81, grenze: 100 }))
+      .toMatchObject({ stufe: "warnung", ursachen: ["heap", "speicher"], heapProzent: 80, speicherProzent: 81 });
+    expect(containerGrenze(() => "max\n")).toBeNull();
+    expect(containerGrenze(() => "536870912\n")).toBe(536870912);
+  });
+});
+
+describe("Konsole", () => {
+  beforeEach(() => vi.useRealTimers());
+  it("zeigt Quittung nur bei Unbestätigtem, Vorfallschritte und Kanäle", () => {
+    const h = historieNormal(null);
+    offen(h, historieFuehrer({ entprellungMs: MIN }));
+    vorfallAnlegen(h, undefined, T0);
+    const bild = renderToStaticMarkup(React.createElement(MeldungenInhalt, { handeln: () => {}, pushAn: () => {}, laeuft: false,
+      m: { ...h, kapazitaet: kapazitaetBewerten({ groesstesByte: 17 * 1048576 }), kanaele: { mail: null, webhook: false, pushGeraete: 0, vapid: null } } }));
+    expect(bild).toContain("Bestätigen");
+    expect(bild).toContain("Als bewertet vermerken");
+    expect(bild).toContain("17 MB");
+    expect(bild).not.toContain("Push auf diesem Gerät");
+    expect(meldungName("fehler:5xx")).toBe("Fehlerhäufung (5xx)");
+    expect(meldungName("loeschbuch")).toBe("Löschbuch");
+    expect(meldungName("loeschbuch:nachtrag")).toBe("Löschbuch (nachtrag)");
+    expect(meldungName("zugangseintraege")).toBe("Zugangseinträge");
+    expect(meldungName("zugangseintraege:fehler")).toBe("Zugangseinträge (fehler)");
+    const bildZugang = renderToStaticMarkup(React.createElement(MeldungenInhalt, { handeln: () => {}, pushAn: () => {}, laeuft: false,
+      m: { ereignisse: [{ id: "e-z", kennung: "zugangseintraege", stufe: "warnung", beginn: new Date(T0).toISOString(), ende: null, quittiert: null, anzahl: 1 }],
+        vorfaelle: [], kapazitaet: null, kanaele: { mail: null, webhook: false, pushGeraete: 0, vapid: null } } }));
+    expect(bildZugang).toContain("Zugangseinträge");
+    expect(bildZugang).not.toContain("zugangseintraege");
+  });
+});

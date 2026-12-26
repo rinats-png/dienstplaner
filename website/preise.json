@@ -1,0 +1,975 @@
+{
+  "_hinweis": "Erzeugt mit node werkzeug/website-preise.mjs aus server/lib/preise.mjs (websitePreise, FREIGABE_STAND, Paketzustand, Leistungszeilen) und dem Paketumfang der Registry. Nicht von Hand ändern.",
+  "version": "2026-12-24",
+  "gueltigAb": "2026-12-24",
+  "tarife": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "liste": [
+      {
+        "id": "basis",
+        "name": "Basis",
+        "grund": 89,
+        "grundCent": 8900,
+        "maxMitarbeiter": 50,
+        "wachstumsschutzToleranzProzent": 10,
+        "wachstumsschutzMaxMitarbeiter": 55,
+        "planerInklusive": 2,
+        "standorteInklusive": 1,
+        "kostenloseBetriebsleiter": 1,
+        "paketeInklusive": 0,
+        "standortuebergreifend": true,
+        "testTage": 30,
+        "wachstumsschutzTage": 69,
+        "selbsteinrichtungKostenlos": true
+      },
+      {
+        "id": "pro",
+        "name": "Business",
+        "grund": 249,
+        "grundCent": 24900,
+        "maxMitarbeiter": 150,
+        "wachstumsschutzToleranzProzent": 10,
+        "wachstumsschutzMaxMitarbeiter": 165,
+        "planerInklusive": 3,
+        "standorteInklusive": 2,
+        "kostenloseBetriebsleiter": 1,
+        "paketeInklusive": 0,
+        "standortuebergreifend": true,
+        "testTage": 30,
+        "wachstumsschutzTage": 69,
+        "selbsteinrichtungKostenlos": true
+      },
+      {
+        "id": "enterprise",
+        "name": "Enterprise",
+        "grund": 599,
+        "grundCent": 59900,
+        "maxMitarbeiter": 300,
+        "wachstumsschutzToleranzProzent": 10,
+        "wachstumsschutzMaxMitarbeiter": 330,
+        "planerInklusive": 6,
+        "standorteInklusive": 4,
+        "kostenloseBetriebsleiter": 1,
+        "paketeInklusive": 2,
+        "standortuebergreifend": true,
+        "testTage": 30,
+        "wachstumsschutzTage": 69,
+        "selbsteinrichtungKostenlos": true
+      },
+      {
+        "id": "corporate",
+        "name": "Corporate",
+        "grund": 999,
+        "grundCent": 99900,
+        "maxMitarbeiter": 500,
+        "wachstumsschutzToleranzProzent": 10,
+        "wachstumsschutzMaxMitarbeiter": 550,
+        "planerInklusive": 10,
+        "standorteInklusive": 6,
+        "kostenloseBetriebsleiter": 1,
+        "paketeInklusive": 3,
+        "standortuebergreifend": true,
+        "testTage": 30,
+        "wachstumsschutzTage": 69,
+        "selbsteinrichtungKostenlos": true
+      }
+    ]
+  },
+  "individual": {
+    "id": "individual",
+    "name": "Individual",
+    "grund": 1299,
+    "abPreis": true,
+    "aufAnfrage": true,
+    "text": "ab 1.299 €/Mon., Preis auf Anfrage"
+  },
+  "leistungen": {
+    "basis": [
+      {
+        "text": "Dienstplanung mit Rotationsmodellen",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Anträge und Tauschbörse",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Arbeitszeit- und Ruhezeitgrundprüfung",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Kalender-Feed und Weckzeiten",
+        "inVorbereitung": true
+      },
+      {
+        "text": "Mobile Ansicht",
+        "inVorbereitung": true
+      },
+      {
+        "text": "Export in offenen Formaten",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Auftragsverarbeitungsvertrag nach Art. 28 DSGVO",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Zeiterfassung (Ein- und Ausstempeln, Puffer, Offline-Erfassung, Standortprüfung)",
+        "inVorbereitung": true
+      },
+      {
+        "text": "Stempelkorrekturen, Korrekturanträge und Zeitbestätigung",
+        "inVorbereitung": true
+      }
+    ],
+    "pro": [
+      {
+        "text": "Alles aus Basis",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Qualifikationen mit Ablauf",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Belastbarkeitsanalyse",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Lohnexport als CSV für die Lohnvorbereitung",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Betriebsmittelverwaltung",
+        "inVorbereitung": false
+      }
+    ],
+    "enterprise": [
+      {
+        "text": "Alles aus Business",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Zwei Branchenpakete nach Wahl inklusive",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Leistungsnachweis für Auftraggeber",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Supportleistungen nach Vereinbarung",
+        "inVorbereitung": false
+      }
+    ],
+    "corporate": [
+      {
+        "text": "Alles aus Enterprise",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Drei Branchenpakete nach Wahl inklusive",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Zentrale Mehrstandortverwaltung",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Konsolidierte Unternehmensauswertungen",
+        "inVorbereitung": false
+      }
+    ]
+  },
+  "pakete": {
+    "liste": [
+      {
+        "stufe": "geplant",
+        "alsPreis": false,
+        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+        "id": "gastronomie",
+        "preis": 49,
+        "kategorie": "standard",
+        "anrechnung": null,
+        "enthaelt": []
+      },
+      {
+        "stufe": "geplant",
+        "alsPreis": false,
+        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+        "id": "hotellerie",
+        "preis": 49,
+        "kategorie": "standard",
+        "anrechnung": null,
+        "enthaelt": []
+      },
+      {
+        "stufe": "geplant",
+        "alsPreis": false,
+        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+        "id": "einzelhandel",
+        "preis": 49,
+        "kategorie": "standard",
+        "anrechnung": null,
+        "enthaelt": []
+      },
+      {
+        "stufe": "geplant",
+        "alsPreis": false,
+        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+        "id": "reinigung",
+        "preis": 49,
+        "kategorie": "standard",
+        "anrechnung": null,
+        "enthaelt": []
+      },
+      {
+        "stufe": "geplant",
+        "alsPreis": false,
+        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+        "id": "veranstaltung",
+        "preis": 49,
+        "kategorie": "standard",
+        "anrechnung": null,
+        "enthaelt": []
+      },
+      {
+        "stufe": "geplant",
+        "alsPreis": false,
+        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+        "id": "freizeit_sport",
+        "preis": 49,
+        "kategorie": "standard",
+        "anrechnung": null,
+        "enthaelt": []
+      },
+      {
+        "stufe": "buchbar",
+        "alsPreis": true,
+        "id": "pflegeeinrichtungen",
+        "preis": 49,
+        "kategorie": "standard",
+        "anrechnung": null,
+        "enthaelt": [],
+        "aliasVon": "pflege",
+        "umfang": {
+          "verfuegbar": "Übergabeprotokoll.",
+          "module": [
+            {
+              "id": "bereichsplan",
+              "name": "Bereichs- und Wachabteilungsplanung",
+              "beschreibung": "Zuordnung der Personen eines Dienstes zu Bereichen (Tageseinsatzplan) mit Besetzung je Bereich.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "pflegequal",
+              "name": "Pflegequalifikationen",
+              "beschreibung": "Qualifikationsniveaus und Betreuungskräfte nach § 43b SGB XI in der Besetzung je Dienst.",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
+      },
+      {
+        "stufe": "buchbar",
+        "alsPreis": true,
+        "id": "ambulante_pflege",
+        "preis": 49,
+        "kategorie": "standard",
+        "anrechnung": null,
+        "enthaelt": [],
+        "umfang": {
+          "verfuegbar": "Übergabeprotokoll.",
+          "module": [
+            {
+              "id": "pflegequal",
+              "name": "Pflegequalifikationen",
+              "beschreibung": "Qualifikationsniveaus und Betreuungskräfte nach § 43b SGB XI in der Besetzung je Dienst.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "geteilterdienst",
+              "name": "Geteilte Dienste",
+              "beschreibung": "Dienste mit zwei Abschnitten: zweiter Abschnitt je Dienstart, Ruhezeit ab Ende des zweiten Abschnitts (Hinweis). Eine Höchstspanne stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "tourenplan",
+              "name": "Tourenplan (Ambulante Pflege)",
+              "beschreibung": "Tourenplanung für ambulante Pflegedienste (ohne Patienten-Klardaten): Versorgungsgebiete, Zeitfenster, Fahrzeitpuffer, Sollbesetzung und Pflichtqualifikationen.",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
+      },
+      {
+        "stufe": "buchbar",
+        "alsPreis": true,
+        "id": "pflege",
+        "preis": 49,
+        "kategorie": "standard",
+        "anrechnung": null,
+        "enthaelt": [],
+        "aliasFuer": "pflegeeinrichtungen",
+        "umfang": {
+          "verfuegbar": "Übergabeprotokoll.",
+          "module": [
+            {
+              "id": "bereichsplan",
+              "name": "Bereichs- und Wachabteilungsplanung",
+              "beschreibung": "Zuordnung der Personen eines Dienstes zu Bereichen (Tageseinsatzplan) mit Besetzung je Bereich.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "pflegequal",
+              "name": "Pflegequalifikationen",
+              "beschreibung": "Qualifikationsniveaus und Betreuungskräfte nach § 43b SGB XI in der Besetzung je Dienst.",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
+      },
+      {
+        "stufe": "buchbar",
+        "alsPreis": true,
+        "id": "sicherheit",
+        "preis": 99,
+        "kategorie": "professional",
+        "anrechnung": null,
+        "enthaelt": [],
+        "umfang": {
+          "verfuegbar": "",
+          "module": [
+            {
+              "id": "posten",
+              "name": "Objektbezogene Posten",
+              "beschreibung": "Objekte mit Posten, Sollbesetzung und Anforderungen je Posten; Einteilung auf Posten.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "wachbuch",
+              "name": "Wachbuch",
+              "beschreibung": "Fortlaufende Einträge je Objekt mit Datum und Uhrzeit (Vorkommnisse, Kontrollgänge, Übergaben, Hinweise); gespeicherte Einträge bleiben unverändert.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "objektbericht",
+              "name": "Objektbericht",
+              "beschreibung": "Bericht je Objekt und Zeitraum für den Auftraggeber: Soll- und Ist-Besetzung der Posten und die Wachbuchereignisse mit Datum, Uhrzeit und Art (ohne Text, ohne Namen).",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
+      },
+      {
+        "stufe": "buchbar",
+        "alsPreis": true,
+        "id": "industrie",
+        "preis": 99,
+        "kategorie": "professional",
+        "anrechnung": null,
+        "enthaelt": [],
+        "umfang": {
+          "verfuegbar": "",
+          "module": [
+            {
+              "id": "anlagen",
+              "name": "Anlagenbindung",
+              "beschreibung": "Anlagen als Einsatzort mit Mindestbesetzung und Laufzeitkalender.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "maschinenqual",
+              "name": "Maschinenqualifikationen",
+              "beschreibung": "Qualifikationsmatrix Person × Anlage mit Ablauf und Unterweisung.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "kontimodelle",
+              "name": "Kontischichtmodelle mit Stufenversatz",
+              "beschreibung": "Assistent für Schichtgruppen, Versatz und Jahresarbeitszeit im kontinuierlichen Betrieb.",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
+      },
+      {
+        "stufe": "buchbar",
+        "alsPreis": true,
+        "id": "logistik",
+        "preis": 99,
+        "kategorie": "professional",
+        "anrechnung": null,
+        "enthaelt": [],
+        "umfang": {
+          "verfuegbar": "",
+          "module": [
+            {
+              "id": "anlagen",
+              "name": "Anlagenbindung",
+              "beschreibung": "Anlagen als Einsatzort mit Mindestbesetzung und Laufzeitkalender.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "maschinenqual",
+              "name": "Maschinenqualifikationen",
+              "beschreibung": "Qualifikationsmatrix Person × Anlage mit Ablauf und Unterweisung.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "kontimodelle",
+              "name": "Kontischichtmodelle mit Stufenversatz",
+              "beschreibung": "Assistent für Schichtgruppen, Versatz und Jahresarbeitszeit im kontinuierlichen Betrieb.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "lagerwellen",
+              "name": "Lager- und Verladewellenplanung",
+              "beschreibung": "Lagerbereiche mit Rampen-/Tore-Kapazität, Verladewellen mit Sollbesetzung und Nachweisen (z. B. Flurförderzeug, ADR Gefahrgut, Ladungssicherung) sowie nicht-überlappende Welleneinteilungen.",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
+      },
+      {
+        "stufe": "geplant",
+        "alsPreis": false,
+        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+        "id": "transport_verkehr",
+        "preis": 99,
+        "kategorie": "professional",
+        "anrechnung": null,
+        "enthaelt": []
+      },
+      {
+        "stufe": "buchbar",
+        "alsPreis": true,
+        "id": "werk_objektschutz",
+        "preis": 99,
+        "kategorie": "professional",
+        "anrechnung": null,
+        "enthaelt": [],
+        "umfang": {
+          "verfuegbar": "",
+          "module": [
+            {
+              "id": "posten",
+              "name": "Objektbezogene Posten",
+              "beschreibung": "Objekte mit Posten, Sollbesetzung und Anforderungen je Posten; Einteilung auf Posten.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "wachbuch",
+              "name": "Wachbuch",
+              "beschreibung": "Fortlaufende Einträge je Objekt mit Datum und Uhrzeit (Vorkommnisse, Kontrollgänge, Übergaben, Hinweise); gespeicherte Einträge bleiben unverändert.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "objektbericht",
+              "name": "Objektbericht",
+              "beschreibung": "Bericht je Objekt und Zeitraum für den Auftraggeber: Soll- und Ist-Besetzung der Posten und die Wachbuchereignisse mit Datum, Uhrzeit und Art (ohne Text, ohne Namen).",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "revierkontrolle",
+              "name": "Revierkontrolle & Werkschutz",
+              "beschreibung": "Reviere mit Werk-/Tor-Bezeichnung, Pflicht-Kontrollpunkten, Kontrollintervall (15–1440 Min.), Sollbesetzung und Qualifikationen; Einteilung je Person und Tag oder in überschneidungsfreien Kontrollgang-Abschnitten.",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
+      },
+      {
+        "stufe": "buchbar",
+        "alsPreis": true,
+        "id": "komplexe_wechselschicht",
+        "preis": 99,
+        "kategorie": "professional",
+        "anrechnung": null,
+        "enthaelt": [],
+        "umfang": {
+          "verfuegbar": "",
+          "module": [
+            {
+              "id": "bereitschaftsdienst",
+              "name": "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
+              "beschreibung": "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Eine wöchentliche Höchstarbeitszeit einschließlich Bereitschaft stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein; sie wird in der Planprüfung als Hinweis geprüft. Die Anrechnung wird berechnet und neben dem Ist angezeigt; eine Anrechnung im Stundenkonto ist je Betrieb mit Grundlage konfigurierbar (Standard: aus).",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "rotation",
+              "name": "Rotationen",
+              "beschreibung": "Geplante Wechsel von Personen zwischen Einheiten über Zeiträume (Einsatzrotation).",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "kontimodelle",
+              "name": "Kontischichtmodelle mit Stufenversatz",
+              "beschreibung": "Assistent für Schichtgruppen, Versatz und Jahresarbeitszeit im kontinuierlichen Betrieb.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "wechselschicht",
+              "name": "Komplexe Wechselschichtmodelle",
+              "beschreibung": "4-, 5-, 6-Schicht- und individuelle Wechselgruppen mit Rotationsprüfung, betrieblicher Nachtblock-Vorgabe, Gruppen-Besetzungshinweis und Wochenendquote.",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
+      },
+      {
+        "stufe": "buchbar",
+        "alsPreis": true,
+        "id": "krankenhaus",
+        "preis": 149,
+        "kategorie": "specialized",
+        "anrechnung": 99,
+        "enthaelt": [
+          "pflegeeinrichtungen",
+          "pflege"
+        ],
+        "aliasVon": "klinik",
+        "umfang": {
+          "verfuegbar": "Enthält das Paket Pflege ohne Doppelberechnung. Übergabeprotokoll.",
+          "module": [
+            {
+              "id": "bereichsplan",
+              "name": "Bereichs- und Wachabteilungsplanung",
+              "beschreibung": "Zuordnung der Personen eines Dienstes zu Bereichen (Tageseinsatzplan) mit Besetzung je Bereich.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "pflegequal",
+              "name": "Pflegequalifikationen",
+              "beschreibung": "Qualifikationsniveaus und Betreuungskräfte nach § 43b SGB XI in der Besetzung je Dienst.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "bereitschaftsdienst",
+              "name": "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
+              "beschreibung": "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Eine wöchentliche Höchstarbeitszeit einschließlich Bereitschaft stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein; sie wird in der Planprüfung als Hinweis geprüft. Die Anrechnung wird berechnet und neben dem Ist angezeigt; eine Anrechnung im Stundenkonto ist je Betrieb mit Grundlage konfigurierbar (Standard: aus).",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "geteilterdienst",
+              "name": "Geteilte Dienste",
+              "beschreibung": "Dienste mit zwei Abschnitten: zweiter Abschnitt je Dienstart, Ruhezeit ab Ende des zweiten Abschnitts (Hinweis). Eine Höchstspanne stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "funktionsdienst",
+              "name": "Funktionsdienste",
+              "beschreibung": "Funktionsbereiche (etwa OP, Anästhesie, Endoskopie) mit eigener Soll-Besetzung. Bei eingetragener Soll-Besetzung zeigt die Prüfung fehlende Besetzung und fehlende Qualifikationen je Bereich als Hinweis an, nie als Sperre.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "rotation",
+              "name": "Rotationen",
+              "beschreibung": "Geplante Wechsel von Personen zwischen Einheiten über Zeiträume (Einsatzrotation).",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
+      },
+      {
+        "stufe": "buchbar",
+        "alsPreis": true,
+        "id": "klinik",
+        "preis": 149,
+        "kategorie": "specialized",
+        "anrechnung": 99,
+        "enthaelt": [
+          "pflegeeinrichtungen",
+          "pflege"
+        ],
+        "aliasFuer": "krankenhaus",
+        "umfang": {
+          "verfuegbar": "Enthält das Paket Pflege ohne Doppelberechnung. Übergabeprotokoll.",
+          "module": [
+            {
+              "id": "bereichsplan",
+              "name": "Bereichs- und Wachabteilungsplanung",
+              "beschreibung": "Zuordnung der Personen eines Dienstes zu Bereichen (Tageseinsatzplan) mit Besetzung je Bereich.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "pflegequal",
+              "name": "Pflegequalifikationen",
+              "beschreibung": "Qualifikationsniveaus und Betreuungskräfte nach § 43b SGB XI in der Besetzung je Dienst.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "bereitschaftsdienst",
+              "name": "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
+              "beschreibung": "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Eine wöchentliche Höchstarbeitszeit einschließlich Bereitschaft stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein; sie wird in der Planprüfung als Hinweis geprüft. Die Anrechnung wird berechnet und neben dem Ist angezeigt; eine Anrechnung im Stundenkonto ist je Betrieb mit Grundlage konfigurierbar (Standard: aus).",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "geteilterdienst",
+              "name": "Geteilte Dienste",
+              "beschreibung": "Dienste mit zwei Abschnitten: zweiter Abschnitt je Dienstart, Ruhezeit ab Ende des zweiten Abschnitts (Hinweis). Eine Höchstspanne stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "funktionsdienst",
+              "name": "Funktionsdienste",
+              "beschreibung": "Funktionsbereiche (etwa OP, Anästhesie, Endoskopie) mit eigener Soll-Besetzung. Bei eingetragener Soll-Besetzung zeigt die Prüfung fehlende Besetzung und fehlende Qualifikationen je Bereich als Hinweis an, nie als Sperre.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "rotation",
+              "name": "Rotationen",
+              "beschreibung": "Geplante Wechsel von Personen zwischen Einheiten über Zeiträume (Einsatzrotation).",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
+      },
+      {
+        "stufe": "geplant",
+        "alsPreis": false,
+        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+        "id": "feuerwehr",
+        "preis": 149,
+        "kategorie": "specialized",
+        "anrechnung": 99,
+        "enthaelt": []
+      },
+      {
+        "stufe": "geplant",
+        "alsPreis": false,
+        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+        "id": "krankentransport",
+        "preis": 149,
+        "kategorie": "specialized",
+        "anrechnung": 99,
+        "enthaelt": []
+      },
+      {
+        "stufe": "geplant",
+        "alsPreis": false,
+        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+        "id": "leitstellen",
+        "preis": 199,
+        "kategorie": "specialized",
+        "anrechnung": 99,
+        "enthaelt": []
+      },
+      {
+        "stufe": "geplant",
+        "alsPreis": false,
+        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+        "id": "rettungsdienst",
+        "preis": 199,
+        "kategorie": "specialized",
+        "anrechnung": 99,
+        "enthaelt": []
+      },
+      {
+        "stufe": "geplant",
+        "alsPreis": false,
+        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+        "id": "luftrettung",
+        "preis": 249,
+        "kategorie": "specialized",
+        "anrechnung": 99,
+        "enthaelt": []
+      },
+      {
+        "stufe": "geplant",
+        "alsPreis": false,
+        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+        "id": "komplexe_bos",
+        "preis": 249,
+        "kategorie": "specialized",
+        "anrechnung": 99,
+        "enthaelt": []
+      }
+    ]
+  },
+  "zusatzPlaner": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "preis": 29
+  },
+  "zusatzStandort": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "preis": 49
+  },
+  "zusatzBetriebsleiter": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "preis": 39
+  },
+  "standortStaffel": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "liste": []
+  },
+  "addons": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "branding": {
+      "id": "branding",
+      "name": "Individuelles Unternehmensbranding",
+      "preis": 49,
+      "intervall": "monatlich"
+    },
+    "spezialberichte": {
+      "id": "spezialberichte",
+      "name": "Zusätzliche Spezialberichte",
+      "preis": 49,
+      "intervall": "monatlich"
+    },
+    "sso": {
+      "id": "sso",
+      "name": "Single Sign-On (SSO)",
+      "preis": 99,
+      "abPreis": true,
+      "intervall": "monatlich"
+    },
+    "dediziert": {
+      "id": "dediziert",
+      "name": "Dedizierte Serverumgebung",
+      "preis": null,
+      "nachAngebot": true,
+      "intervall": "monatlich"
+    }
+  },
+  "support": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "liste": [
+      {
+        "id": "standard",
+        "name": "Standard",
+        "preis": 0,
+        "reaktionsziel": "2 Werktage",
+        "aktiv": true
+      },
+      {
+        "id": "premium",
+        "name": "Premium",
+        "preis": 149,
+        "reaktionsziel": "1 Werktag",
+        "aktiv": true
+      },
+      {
+        "id": "priority",
+        "name": "Priority",
+        "preis": 349,
+        "reaktionsziel": "4 Geschäftsstunden",
+        "aktiv": false
+      }
+    ]
+  },
+  "individuellAb": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "aktiveMitarbeiter": 501,
+    "planer": 16,
+    "standorte": null,
+    "zuschlagspflichtigeStandorte": null
+  },
+  "wachstumsschutz": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "tage": 69,
+    "toleranzProzent": 10,
+    "rollierendeMonate": 12,
+    "jeTarif": true,
+    "hinweisTage": [
+      1,
+      30,
+      55,
+      62,
+      68,
+      69,
+      70
+    ]
+  },
+  "intelligence": {
+    "stufe": "geplant",
+    "alsPreis": false,
+    "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+    "liste": [
+      {
+        "id": "intelligence",
+        "name": "Intelligence",
+        "preis": 19,
+        "einheiten": 1000,
+        "credits": 1000
+      },
+      {
+        "id": "plus",
+        "name": "Intelligence Plus",
+        "preis": 39,
+        "einheiten": 2500,
+        "credits": 2500
+      },
+      {
+        "id": "max",
+        "name": "Intelligence Max",
+        "preis": 89,
+        "einheiten": 5000,
+        "credits": 5000
+      }
+    ]
+  },
+  "creditZusatzpaket": {
+    "stufe": "geplant",
+    "alsPreis": false,
+    "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+    "id": "zusatz_500",
+    "einheiten": 500,
+    "credits": 500,
+    "preis": 15
+  },
+  "creditNachbuchungen": {
+    "stufe": "geplant",
+    "alsPreis": false,
+    "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+    "liste": [
+      {
+        "id": "zusatz_500",
+        "einheiten": 500,
+        "credits": 500,
+        "preis": 15
+      }
+    ]
+  },
+  "intelligenceWarnstufen": [
+    75,
+    90,
+    100
+  ],
+  "rabatte": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "jahresvorauszahlungProzent": 10,
+    "pilot": {
+      "prozent": 20,
+      "monate": 12
+    },
+    "kumulierbar": false
+  },
+  "einrichtung": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "selbst": 0,
+    "basis": 199,
+    "business": 499,
+    "enterpriseAb": 1499,
+    "corporateAb": 2499,
+    "individualAb": 3999,
+    "konzern": "nach Angebot",
+    "persoenlichAb": 199,
+    "migration": "nach Angebot"
+  },
+  "services": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "liste": [
+      {
+        "id": "csv_selbstimport",
+        "name": "CSV-Selbstimport",
+        "preis": 0,
+        "abPreis": false,
+        "einheit": "pauschal"
+      },
+      {
+        "id": "begleiteter_import",
+        "name": "Begleiteter Datenimport",
+        "preis": 299,
+        "abPreis": true,
+        "einheit": "pauschal"
+      },
+      {
+        "id": "fremdsystem_migration",
+        "name": "Datenmigration aus Fremdsystem",
+        "preis": 799,
+        "abPreis": true,
+        "einheit": "pauschal"
+      },
+      {
+        "id": "historische_plaene",
+        "name": "Migration historischer Dienstpläne",
+        "preis": 999,
+        "abPreis": true,
+        "einheit": "pauschal"
+      },
+      {
+        "id": "komplexe_migration",
+        "name": "Komplexe Datenmigration",
+        "preis": 1999,
+        "abPreis": true,
+        "einheit": "pauschal"
+      },
+      {
+        "id": "anpassung_stunde",
+        "name": "Individuelle Softwareanpassungen",
+        "preis": 149,
+        "abPreis": false,
+        "einheit": "Stunde"
+      },
+      {
+        "id": "beratung_stunde",
+        "name": "Beratung und Konfiguration",
+        "preis": 119,
+        "abPreis": false,
+        "einheit": "Stunde"
+      },
+      {
+        "id": "schulung_2h",
+        "name": "Online-Schulung bis 2 Stunden",
+        "preis": 249,
+        "abPreis": false,
+        "einheit": "Termin"
+      },
+      {
+        "id": "schulung_halbtag",
+        "name": "Halbtagsschulung",
+        "preis": 599,
+        "abPreis": false,
+        "einheit": "Termin"
+      },
+      {
+        "id": "schulung_ganztag",
+        "name": "Ganztagsschulung",
+        "preis": 1099,
+        "abPreis": false,
+        "einheit": "Termin"
+      },
+      {
+        "id": "schulung_vorort",
+        "name": "Vor-Ort-Schulung",
+        "preis": null,
+        "zusatz": "zzgl. Reisekosten",
+        "nachAngebot": true
+      }
+    ]
+  },
+  "testbetrieb": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "tage": 30,
+    "zahlungsdaten": false,
+    "automatischeVerlaengerung": false,
+    "kosten": 0
+  }
+}

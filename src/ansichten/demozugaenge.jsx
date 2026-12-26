@@ -36,10 +36,10 @@ export function Demozugaenge() {
 
   const laden = async () => {
     setFehler(null); setKontenFehler(null);
-    try { setListe(await SP.demos()); }
-    catch (e) { setFehler(e.message); setListe([]); }
-    try { setKonten(await SP.zugaengeUebersicht()); }
-    catch (e) { setKontenFehler(e.message); setKonten({ zugaenge: [] }); }
+    try { const d = await SP.demosStreng(); setListe(Array.isArray(d) ? d : []); }
+    catch (e) { setFehler(e?.message || "Demozugänge konnten nicht geladen werden."); setListe([]); }
+    try { const k = await SP.zugaengeUebersicht(); setKonten(k && typeof k === "object" ? k : { zugaenge: [] }); }
+    catch (e) { setKontenFehler(e?.message || "Konten konnten nicht geladen werden."); setKonten({ zugaenge: [] }); }
   };
   useEffect(() => { laden(); }, []);
 
@@ -55,10 +55,10 @@ export function Demozugaenge() {
     setLaeuft(z.kennung); setFehler(null); setHinweis(null);
     try {
       const r = await SP.zugangSperren({ kennung: z.kennung });
-      if (!r.gesperrt) { setFehler("Kein Zugang gesperrt — vielleicht war er schon gesperrt."); return; }
+      if (!r?.gesperrt) { setFehler("Kein Zugang gesperrt — vielleicht war er schon gesperrt."); return; }
       setHinweis(`Zugang ${z.kennung} (${rolle}) gesperrt · ${r.sitzungenBeendet || 0} Sitzungen beendet.`);
       await laden();
-    } catch (e) { setFehler(e.message); }
+    } catch (e) { await laden(); setFehler(e.message); }   // Liste zeigt, was wirklich gilt
     finally { setLaeuft(null); }
   };
 
@@ -71,24 +71,26 @@ export function Demozugaenge() {
     setLaeuft(d.id); setFehler(null); setHinweis(null);
     try {
       const r = await SP.zugangSperren({ id: d.id });
-      if (!r.gesperrt) { setFehler("Kein Zugang gesperrt — vielleicht war er schon zurückgezogen."); return; }
+      if (!r?.gesperrt) { setFehler("Kein Zugang gesperrt — vielleicht war er schon zurückgezogen."); return; }
       setListe((l) => (l || []).filter((x) => x.id !== d.id));
       /* Die Kontenliste kennt keinen Zwischenspeicher — sie darf neu laden. */
       SP.zugaengeUebersicht().then(setKonten).catch(() => {});
       setHinweis(`${d.name} (${d.id}) zurückgezogen · ${r.sitzungenBeendet || 0} Sitzungen beendet. `
         + "Die Startseite zeigt es innerhalb einer Minute.");
-    } catch (e) { setFehler(e.message); }
+    } catch (e) { await laden(); setFehler(e.message); }
     finally { setLaeuft(null); }
   };
 
   /* Nach Gruppen, wie auf der Startseite — so erkennt man Doppelte sofort. */
+  const demos = Array.isArray(liste) ? liste.filter((d) => d && typeof d === "object") : [];
+  const kontenListe = Array.isArray(konten?.zugaenge) ? konten.zugaenge.filter((z) => z && typeof z === "object") : [];
   const gruppen = {};
-  for (const d of liste || []) (gruppen[d.gruppe || "Weitere"] = gruppen[d.gruppe || "Weitere"] || []).push(d);
+  for (const d of demos) (gruppen[d.gruppe || "Weitere"] = gruppen[d.gruppe || "Weitere"] || []).push(d);
   /* Doppelte markieren: gleicher Raum, gleicher Betrieb, gleiche Rolle. */
   const schluessel = (d) => `${d.bestand}·${d.betrieb ?? 0}·${d.rolle}`;
   const zaehl = {};
-  for (const d of liste || []) zaehl[schluessel(d)] = (zaehl[schluessel(d)] || 0) + 1;
-  const doppelte = (liste || []).filter((d) => zaehl[schluessel(d)] > 1).length;
+  for (const d of demos) zaehl[schluessel(d)] = (zaehl[schluessel(d)] || 0) + 1;
+  const doppelte = demos.filter((d) => zaehl[schluessel(d)] > 1).length;
 
   return (
     <div>
@@ -116,7 +118,7 @@ export function Demozugaenge() {
 
       {liste === null ? (
         <Card><Laden zeilen={3} text="Demozugänge werden geladen …" /></Card>
-      ) : liste.length === 0 ? (
+      ) : demos.length === 0 ? (!fehler &&
         <Card><Leer titel="Keine Demozugänge"
           text="Auf der Startseite steht derzeit nichts ohne Code offen. Demozugänge legt das Bereitstellungsskript werkzeug/zugaenge-anlegen.sh an." /></Card>
       ) : Object.entries(gruppen).map(([gruppe, eintraege]) => (
@@ -155,7 +157,7 @@ export function Demozugaenge() {
           und bereits gesperrte Einträge. Hier findet sich ein zweiter
           Betreibercode, den ein doppelter Skriptlauf hinterlassen hat. */}
       <Card style={{ marginTop: 26 }}>
-        <CardHead right={konten && <Lab>{zahl((konten.zugaenge || []).length)} Konten
+        <CardHead right={konten && !kontenFehler && <Lab>{zahl(kontenListe.length)} Konten
           {konten.bestand ? ` · Raum ${konten.bestand}` : ""}</Lab>}>
           Zugänge des Demoraums</CardHead>
         <div style={{ padding: "14px var(--pad-x)", fontSize: 13, color: C.dim, lineHeight: 1.55,
@@ -168,9 +170,9 @@ export function Demozugaenge() {
           <div style={{ padding: "14px var(--pad-x)", color: C.danger, fontSize: 14 }}>{kontenFehler}</div>)}
         {konten === null ? (
           <Laden zeilen={3} text="Konten werden geladen …" />
-        ) : (konten.zugaenge || []).length === 0 ? (
+        ) : kontenListe.length === 0 ? (!kontenFehler &&
           <Leer titel="Keine Konten" text="In diesem Raum gibt es keine Zugänge." />
-        ) : (konten.zugaenge || []).map((z, i, alle) => {
+        ) : kontenListe.map((z, i, alle) => {
           const rolle = ROLLEN.find((r) => r.id === z.rolle)?.label || z.rolle;
           return (
             <div key={z.kennung} style={{ padding: "13px var(--pad-x)", display: "flex", gap: 14,

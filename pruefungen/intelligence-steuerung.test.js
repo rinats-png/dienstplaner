@@ -103,14 +103,15 @@ describe("intelligenceErlaubt: fail closed", () => {
     expect(intelligenceErlaubt(b, "F3", "leitung", null)).toBe(false);
     expect(intelligenceEntscheidung(b, "F3", "leitung").code).toBe("KI_AUS");
   });
-  it("jede Funktion einzeln: nur die eingeschaltete; unbekannte, F7B, __proto__ nie; F7A bleibt gesperrt", () => {
+  it("jede Funktion einzeln: nur die eingeschaltete; unbekannte, F7B, __proto__ nie; F7A ist einschaltbar (Sperre aufgehoben)", () => {
     const b = bereit().mandanten[0];
     expect(intelligenceErlaubt(b, "F15", "leitung", AN)).toBe(true);
     expect(intelligenceErlaubt(b, "F6", "leitung", AN)).toBe(false);
     for (const f of ["F7B", "F99", "__proto__", "toString", "f3", ""]) expect(intelligenceErlaubt(b, f, "leitung", AN), f).toBe(false);
     expect(intelligenceEntscheidung(b, "F7B", "leitung", AN).code).toBe("KI_FUNKTION");
     const r = schreibe("leitung", setze({ funktionen: { F7A: { an: true } } }), bestand(betrieb()));
-    expect(r.abgewiesen).toBe(true);
+    expect(r.abgewiesen).toBeFalsy();
+    expect(r.m.einstellungen.kiSteuerung.funktionen.F7A.an).toBe(true);
   });
   it("kaputte gespeicherte Werte heißen aus (Hauptschalter, Funktion, Frage) — nie an", () => {
     const gut = bereit().mandanten[0];
@@ -585,19 +586,19 @@ describe("Betriebsrat-Pause", () => {
     expect(KI(r4.bestand).pause.aktiv).toBe(true);
     expect(intelligenceErlaubt(r4.m, "F3", "leitung", AN)).toBe(false);
   });
-  it("Schalter CENTRIC_KI_BR_PAUSE: Vorgabe aus, nur genau „true“ schaltet ein; aus = Betriebsrat schreibt nirgends (403 wie bisher)", () => {
-    ohneSchalter(undefined, () => expect(kiBetriebsratPauseAn()).toBe(false));
-    for (const w of ["", "1", "TRUE", "True", "yes", "ja", "an", " true", "true "]) ohneSchalter(w, () => expect(kiBetriebsratPauseAn(), w).toBe(false));
-    ohneSchalter("true", () => expect(kiBetriebsratPauseAn()).toBe(true));
+  it("Schalter CENTRIC_KI_BR_PAUSE: Vorgabe an (19.12.2026), nur genau „aus“ schaltet ab (dann 403 wie bisher)", () => {
+    ohneSchalter(undefined, () => expect(kiBetriebsratPauseAn()).toBe(true));
+    for (const w of ["", "1", "TRUE", "True", "yes", "ja", "an", "true", " aus", "aus "]) ohneSchalter(w, () => expect(kiBetriebsratPauseAn(), w).toBe(true));
+    ohneSchalter("aus", () => expect(kiBetriebsratPauseAn()).toBe(false));
     const b = bereit();
-    for (const w of [undefined, "", "TRUE", "1"]) ohneSchalter(w, () => {
+    ohneSchalter("aus", () => {
       const r = schreibe("betriebsrat", setze({ pause: { aktiv: true } }), b);
-      expect(r.abgewiesen, String(w)).toBe(true);
+      expect(r.abgewiesen, "aus").toBe(true);
       expect(KI(r.bestand).pause).toBeUndefined();
       const neu = kopie(b); neu.mandanten[0].einstellungen.kiSteuerung.pause = { aktiv: true };
-      expect(zusammenfuehren(b, neu, SITZ.betriebsrat), String(w)).toBeNull();
+      expect(zusammenfuehren(b, neu, SITZ.betriebsrat), "aus").toBeNull();
     });
-    ohneSchalter(undefined, () => {
+    ohneSchalter("aus", () => {
       const ja = schreibe("leitung", setze({ betriebsratFrage: { antwort: "ja" } }), b);
       expect(KI(ja.bestand).leitungPause.aktiv).toBe(true);
       expect(KI(ja.bestand).pause).toBeUndefined();

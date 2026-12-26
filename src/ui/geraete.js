@@ -32,9 +32,18 @@ export const SEITENLEISTE_SCHLIESSEN = "Navigation schließen";
  *  „Für Tablet und Rechner ausgelegt“ erscheinen. Eine Ansicht kommt nur hinein, wenn ihre Kernaufgaben mit
  *  pruefungen/browser/geraete-wp21-ablaeufe.mjs an allen acht Viewports bestanden haben; der Beleg steht in
  *  docs/acc45/WP-21-GERAETEMATRIX.md, Abschnitt 9 (ein Test prüft, dass jede Kennung dort steht). */
-export const TELEFON_ANSICHTEN = Object.freeze(["meine", "plan", "antraege", "lage", "hilfe", "rechtliches", "boerse", "pruef"]);
+export const TELEFON_ANSICHTEN = Object.freeze(["meine", "plan", "antraege", "lage", "hilfe", "rechtliches", "boerse", "pruef",
+  /* WP-21 Teil 6 (Abschnitt 12 der Matrix): Schichtverantwortung und Beschäftigte, Planung und Leitung im Alltag, übrige */
+  "uebergabe", "zeitachse", "einsatz", "jahr", "bereitschaft", "notrufe", "offene", "aushang", "wuensche", "selbstplan", "sonder", "planstand",
+  "untergrenzen", "belastung", "mittel", "buch", "einstellungen", "quals", "nachweise",
+  "personal", "kompetenzen", "einarbeitung", "verteilung", "abrechnung", "dienste", "datenschutz", "mitnahme", "nachweis", "belastbarkeit",
+  "start", "ablauf", "handbuch", "folge", "lenkzeiten", "brauswertung",
+  /* WP-21 Teil 7 (Abschnitt 12.7 der Matrix): Betrieb und die drei Ansichten der Branchenmodule */
+  "betrieb", "module", "modulplan", "brmodule", "einrichtung"]);
 /** Dasselbe für die Betreiberkonsole (eigene Kennungen). */
-export const TELEFON_ANSICHTEN_BETREIBER = Object.freeze([]);
+export const TELEFON_ANSICHTEN_BETREIBER = Object.freeze(["mandanten", "neu", "rechnungen", "zweifaktor",
+  /* WP-21 Teil 8 (Abschnitt 12.8 der Matrix): die übrigen acht Ansichten der Betreiberkonsole */
+  "selbststarts", "demos", "adressen", "tarife", "rechner", "grosskunden", "rabatte", "einrichtungszugriff", "pakete", "meldungen", "sicherungen", "datenschutzbetreiber", "loeschbuch", "rueckmeldungen", "dienstmodelle"]);
 /** Zeigt die Ansicht ohne den Hinweis „Für Tablet und Rechner ausgelegt“? */
 export function telefonTauglich(ansicht, istBetreiber) {
   return (istBetreiber ? TELEFON_ANSICHTEN_BETREIBER : TELEFON_ANSICHTEN).includes(ansicht);
@@ -113,11 +122,81 @@ export function geraeteStil() {
    den fuenften Filter hinter dem Rand verschwinden. Reflow nach WCAG 1.4.10; ab ${UMBRUCH.telefon + 1} px passt die Reihe in eine Zeile. */
 @media (max-width: ${UMBRUCH.telefon}px){ .reiterreihe-umbruch{flex-wrap:wrap; overflow-x:visible;} }
 
-/* WP-21 Teil 2: Schalter (Ein/Aus) waren 40x23 px gross (gemessen im Monatsplan bei 932x430); auf Telefon und Tablet 24 px hoch. */
-@media (max-width: ${UMBRUCH.seitenleiste}px){ .schalter{height:24px;} .schalter i{top:3px;} }
+/* WP-21 Teil 2: Schalter (Ein/Aus) waren 40x23 px gross (gemessen im Monatsplan bei 932x430); auf Telefon und Tablet 24 px hoch; seit Zwischenabnahme B-3 in jeder Breite (WCAG 2.5.8, 24 px). */
+.schalter{height:24px;} .schalter i{top:3px;}
 
 /* WP-21: Auswahlkaestchen in Listen (Sammelentscheidung ueber Antraege) waren 15 px gross; auf Telefon und Tablet mindestens ZIEL_MINDEST. */
 @media (max-width: ${UMBRUCH.seitenleiste}px){ .ziel-haken{width:${ZIEL_MINDEST}px !important; height:${ZIEL_MINDEST}px !important;} }
+
+/* WP-21 Teil 6 (Telefonfreigabe weiterer Ansichten): gemeinsame Regeln, die die Ansichten bis 820 px ohne Querscrollen und mit Daumenzielen bedienbar machen.
+   Umschaltgruppen (.seg) brechen um statt innen zu scrollen (eine abgeschnittene Reihe versteckt Optionen, WCAG 1.4.10);
+   Auswahl- und Eingabefelder, Filterchips und kleine Knoepfe sind auf dem Telefon mindestens 40 bis 44 px hoch (Daumen; WCAG 2.5.8 verlangt 24 px);
+   Auswahlkaestchen und Auswahlpunkte in der Ansicht mindestens ZIEL_MINDEST. */
+/* Zeitachse der Woche: die Karte liegt im benannten Scrollbereich und ist so breit wie ihr Inhalt (Datumsspalte klebt links). */
+.scrollbereich > .uv-za{overflow:visible; min-width:max-content;}
+@media (max-width: ${UMBRUCH.schmal}px){
+  .seg{flex-wrap:wrap; overflow-x:visible;}
+  /* Adressänderungen (Betreiberkonsole): eine Adresse ohne Trennstelle verbreiterte die Seite; die rechte Spalte umbricht überall. */
+  main div[style*="text-align: right"][style*="min-width: 0"]{overflow-wrap:anywhere;}
+  /* Untergrenzen-Raster (Pruefung, Lagebild): die Namensspalte nahm bei langen Dienstnamen fast die ganze Breite, die Tageszellen wurden 12 px breit. */
+  .uv-raster{grid-template-columns:minmax(40px, 15%) repeat(7, minmax(0, 1fr)) !important; gap:4px !important;}
+}
+@media (max-width: ${UMBRUCH.seitenleiste}px){
+  main input[type="checkbox"], main input[type="radio"], [role=dialog] input[type="checkbox"], [role=dialog] input[type="radio"]{width:${ZIEL_MINDEST}px; height:${ZIEL_MINDEST}px; flex:none;}
+  main summary, [role=dialog] summary{min-height:32px; box-sizing:border-box; padding-top:6px; padding-bottom:6px; cursor:pointer;}
+}
+@media (max-width: ${UMBRUCH.telefon}px){
+  main .chip, main .uv-pill, main .uv-knopf.klein, main .st-bereich-knopf{min-height:40px;}
+  main .st-pfeil{min-width:44px; min-height:44px;}
+  main .inp, main .sel{min-height:44px !important;}
+  main select, main textarea, main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]){min-height:44px;}
+  main .uv-welle-wahl button{min-height:40px;}
+  main button[aria-label^="Als erledigt markieren"], main button[aria-label^="Als ungelesen markieren"]{width:40px !important; height:40px !important;}
+  /* WP-21 Teil 8 (Betreiberkonsole): Einzelschritte der Ringregler im Rechner (34 px, Inline-Stil) die E-Mail-Adresse in der Liste der Selbststarts (16 px hoch) und die Zusammenfassungen (32 px) auf Daumengröße. */
+  main button[aria-label$=" erhöhen"], main button[aria-label$=" verringern"]{width:44px !important; height:44px !important;}
+  main a[href^="mailto:"][style*="display: inline-block"]{display:inline-flex; align-items:center; min-height:44px; box-sizing:border-box;}
+  main summary{min-height:44px; padding-top:13px; padding-bottom:13px;}
+  /* Personaleinsatz: je Person eine Karte mit dem Monat als Kalender (sieben Spalten) statt 31 Spalten neben der Namensspalte. */
+  table.einsatz-stapel, table.einsatz-stapel tbody, table.einsatz-stapel tr{display:block; min-width:0 !important; width:100%;}
+  table.einsatz-stapel thead{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0);}
+  table.einsatz-stapel tr{display:flex; flex-wrap:wrap; padding:6px 4px 10px; border-bottom:1px solid ${C.line};}
+  table.einsatz-stapel td{display:block; border-bottom:0 !important; border-left:0 !important;}
+  table.einsatz-stapel td.einsatz-name{position:static !important; flex:0 0 100%; padding:8px 10px 6px !important;}
+  table.einsatz-stapel td.einsatz-tag:nth-child(2){margin-left:calc(14.2857% * var(--einsatz-versatz, 0));}
+  table.einsatz-stapel td.einsatz-tag{flex:0 0 14.2857%; box-sizing:border-box; min-height:52px; padding:2px 0 !important; text-align:center;}
+  table.einsatz-stapel td.einsatz-tag::before{content:attr(data-tag); display:block; white-space:pre-line; font-size:11px; line-height:1.15; color:${C.dim}; margin-bottom:3px;}
+  table.einsatz-stapel td.einsatz-summe{flex:0 0 100%; padding:8px 10px 0 !important; white-space:normal !important;}
+}
+
+/* WP-21 Teil 7 (Betrieb am Telefon): Die Matrix "Rollen und Rechte" (780 px breit) wird bis 820 px zur Karte je Recht: Bezeichnung oben, darunter die fuenf Rollen als
+   Schalter mit Kurzname (44 px); die Kopfzeile bleibt als Legende mit der Zahl der Rechte je Rolle. Die Kurznamen (OL, PL, SP, MA, BR) stehen in ROLLEN (src/lib/rollen.js)
+   in der Reihenfolge der Spalten. Startsalden und Vorschau des Jahreswechsel stehen bis 480 px als gestapelte Zeilen (raster-stapel) ohne eigenen Scrollbereich. */
+@media (max-width: ${UMBRUCH.schmal}px){
+${(() => { const M = '.scrollbereich > table[style*="min-width: 780px"]:has(button[aria-pressed])'; return [
+  `${M}{min-width:0 !important; display:block; margin-top:8px !important;}`,
+  `${M} thead, ${M} tbody{display:block;}`,
+  `${M} tbody tr{display:block;}`,
+  `${M} thead tr, ${M} tbody tr.row{display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:2px 4px; padding:8px;}`,
+  `${M} tbody tr.row{padding:10px 8px 12px; border-bottom:1px solid ${C.line};}`,
+  `${M} th, ${M} td{display:block; min-width:0 !important; padding:0 !important; border-bottom:0 !important;}`,
+  `${M} th:first-child{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0);}`,
+  `${M} tbody td:first-child{grid-column:1 / -1; padding:2px 6px 8px !important;}`,
+  `${M} tbody td[colspan]{padding:13px 6px 6px !important;}`,
+  `${M} tbody td:not(:first-child){display:flex; flex-direction:column; align-items:center; gap:4px;}`,
+  `${M} tbody td:not(:first-child)::before{font-size:11.5px; font-weight:600; letter-spacing:.04em; color:${C.dim};}`,
+  ...["OL", "PL", "SP", "MA", "BR"].map((k, i) => `${M} tbody td:nth-child(${i + 2})::before{content:"${k}";}`),
+  `${M} button{width:44px !important; height:44px !important;}`,
+].join("\n"); })()}
+}
+@media (max-width: ${UMBRUCH.schmal}px){
+  /* Schrittleiste des Mandantenassistenten (724 px): umbrechen statt innen zu scrollen; die Verbindungslinien entfallen, wenn die Schritte untereinander stehen. */
+  .reiterreihe:has(> div > span[style*="height: 1.5px"]){flex-wrap:wrap; overflow-x:visible;}
+  .reiterreihe > div > span[style*="height: 1.5px"]{display:none;}
+}
+@media (max-width: 480px){
+  table.raster-stapel td[colspan]::before{content:none;}
+  .tabellenbereich{max-height:none !important; overflow-y:visible !important;}
+}
 
 /* WP-19.13 (Befund B2): Schaltflaechen, Auswahl- und Eingabefelder und Auswahlkaestchen der Branchenmodule (src/module/kern.jsx) waren
    unformatierte Standardelemente (Browservorgabe unter 24 px). Jetzt in jeder Breite mindestens ZIEL_MINDEST (WCAG 2.5.8). */

@@ -1,0 +1,298 @@
+import { getStore } from "../lib/ablage.mjs";
+import { bremse, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { bestandLesen, bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
+import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
+import { darf, wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
+import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { unterRaumsperre } from "../lib/raumsperre.mjs";
+import {
+  ARBZG_HARTE_GRENZEN,
+  BRANCHENREGELWERK_SCHEMA_VERSION,
+  BRANCHENREGELWERK_VORLAGEN,
+  MAX_IMPORT_BYTES,
+  MAX_REGELWERKE_JE_MANDANT,
+  berechneRegelwerkPruefsumme,
+  bereinigeBranchenregelwerkVorlaeufig,
+  branchenregelwerkeSchluessel,
+  erkenneRegelwerkKonflikte,
+  exportiereBranchenregelwerk,
+  importiereBranchenregelwerk,
+  pruefePlanMitBranchenregelwerk,
+  validiereBranchenregelwerk,
+} from "../lib/branchenregelwerke.mjs";
+import { PEBEM_STANDARD_VERSIONEN, PEBEM_VERSORGUNGSFORMEN } from "../lib/modul-pebem.mjs";
+
+/* ==========================================================================
+   HTTP-ENDPUNKT: BRANCHENREGELWERKE (BDSW & AVR Diakonie)
+
+     GET  /api/branchenregelwerke[?mandantId=...]
+          Lesen für leitung, planer und betriebsrat (eigener Betrieb).
+     POST /api/branchenregelwerke
+          { aktion: "pruefen" | "speichern" | "importieren" | "exportieren" | "loeschen", ... }
+          Ausschließlich Leitung (org.edit), kein Demo-Schreiben.
+
+   Schutz:
+     - Arbeitssitzung + sitzungsRaumTor + 2FA-Pflichtcheck (fail-closed)
+     - Herkunftsprüfung (CSRF) auf POST
+     - Rate-Limit (`bremse("lesen"|"schreiben")`)
+     - Strenge Mandantenisolation (eigenerMandant; fremde mandantId -> 404)
+     - Persistenz getrennt je Betrieb (`branchenregelwerke:<raum>:<Hash>`)
+   ========================================================================== */
+
+const PFAD = "/api/branchenregelwerke";
+const RUMPF_MAX = MAX_IMPORT_BYTES + 16 * 1024;
+const LESE_ROLLEN = new Set(["leitung", "planer", "betriebsrat"]);
+const FREMD = (s) => s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const PEBEM_STANDARD = PEBEM_STANDARD_VERSIONEN[0];
+const PEBEM_UEBERSICHT = Object.freeze({
+  rechtsgrundlage: "§ 113c SGB XI (PeBeM)",
+  schreibbar: false,
+  sperrt: false,
+  pruefstatus: PEBEM_STANDARD ? PEBEM_STANDARD.pruefstatus : "vorlaeufig",
+  versorgungsformen: PEBEM_VERSORGUNGSFORMEN,
+  standardVersionen: PEBEM_STANDARD_VERSIONEN,
+  hinweis: "Nur lesende Übersicht: Konkrete § 113c-Anhaltswerte, Fachkraft-Zielanteile und Landesrahmenverträge sind extern zu prüfen; unbestätigte Felder bleiben null bzw. vorläufig.",
+});
+
+const store = () => getStore({ name: "centric", consistency: "strong" });
+
+const antwort = (daten, status = 200, extraKopf = {}) => new Response(JSON.stringify(daten), {
+  status,
+  headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    ...extraKopf,
+  },
+});
+
+const verboten = (text = "Keine Berechtigung.") => antwort({ ok: false, fehler: text }, 403);
+const nichtGefunden = () => antwort({ ok: false, fehler: "Gibt es nicht." }, 404);
+
+function eintragBereinigen(regelwerk, pruefsumme, gespeichertAm, durchRolle) {
+  return {
+    id: regelwerk.id,
+    familie: regelwerk.familie,
+    name: regelwerk.name,
+    pruefstatus: "vorlaeufig",
+    pruefsumme,
+    gespeichertAm,
+    geaendertDurchRolle: durchRolle,
+    regelwerk: { ...regelwerk, pruefstatus: "vorlaeufig", grundgeruest: true },
+  };
+}
+
+export default async function branchenregelwerke(req) {
+  const url = new URL(req.url);
+  if (url.pathname !== PFAD) return nichtGefunden();
+  if (req.method !== "GET" && req.method !== "POST") {
+    return antwort({ ok: false, fehler: "Methode nicht erlaubt." }, 405, { allow: "GET, POST" });
+  }
+  if (req.method === "POST" && !herkunftErlaubt(req)) {
+    return antwort({ ok: false, code: "HERKUNFT_ABGEWIESEN", fehler: "Anfrage stammt nicht von der Anwendung." }, 403);
+  }
+
+  try {
+    const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
+    if (!s) return antwort({ ok: false, fehler: "Nicht angemeldet." }, 401);
+    const tor = await sitzungsRaumTor(store(), s);
+    if (tor) return tor;
+    if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || FREMD(s)) {
+      return verboten();
+    }
+    if (req.method === "POST" && s.demo === true) {
+      return verboten("Im Demobetrieb ist das Ändern von Branchenregelwerken gesperrt.");
+    }
+
+    const bz = await bremse(req.method === "POST" ? "schreiben" : "lesen", kennungPerson(s));
+    if (!bz.frei) return zuVielAntwort(bz.wartet);
+
+    if (req.method === "GET") {
+      const gelesen = await bestandLesen(store(), s.bestand);
+      const bestand = gelesen && gelesen.bestand;
+      const rolle = wirksameRolle(s, bestand);
+      if (rollenSitzungOhneFaktor(s, rolle)) {
+        await sitzungBeenden(merkmalAus(req));
+        return antwort({ ok: false, fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+      }
+      if (!LESE_ROLLEN.has(rolle)) return verboten();
+      const mandant = eigenerMandant(bestand, s);
+      if (!mandant) return nichtGefunden();
+      const queryMandant = url.searchParams.get("mandantId");
+      if (queryMandant !== null && String(queryMandant) !== String(mandant.id)) {
+        return nichtGefunden();
+      }
+      const key = branchenregelwerkeSchluessel(s.bestand, mandant.id);
+      const abl = await store().get(key, { type: "json" });
+      const liste = abl && Array.isArray(abl.regelwerke) ? abl.regelwerke : [];
+      await protokoll("lesen", kennung(req, s), "branchenregelwerke", `Liste: ${liste.length}`, { rolle, person: s.person, mandantId: mandant.id }).catch(() => {});
+      return antwort({
+        ok: true,
+        schemaVersion: BRANCHENREGELWERK_SCHEMA_VERSION,
+        arbzgGrenzen: ARBZG_HARTE_GRENZEN,
+        vorlagen: BRANCHENREGELWERK_VORLAGEN,
+        regelwerke: liste,
+        pebem: PEBEM_UEBERSICHT,
+        darfSchreiben: rolle === "leitung" && darf(rolle, "org.edit") && s.demo !== true,
+      }, 200);
+    }
+
+    /* POST: Größe, JSON und Tiefe vor Raumsperre prüfen */
+    const cl = Number(req.headers.get("content-length") || 0);
+    if (Number.isFinite(cl) && cl > RUMPF_MAX) {
+      return antwort({ ok: false, code: "ZU_GROSS", fehler: "Anfrage überschreitet die erlaubte Größe." }, 413);
+    }
+    const roh = await req.text();
+    if (Buffer.byteLength(roh, "utf8") > RUMPF_MAX) {
+      return antwort({ ok: false, code: "ZU_GROSS", fehler: "Anfrage überschreitet die erlaubte Größe." }, 413);
+    }
+    let rumpf;
+    try {
+      rumpf = JSON.parse(roh || "{}");
+    } catch {
+      return antwort({ ok: false, code: "UNGUELTIGES_JSON", fehler: "Ungültiges JSON." }, 400);
+    }
+    if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf)) {
+      return antwort({ ok: false, code: "UNGUELTIGES_JSON", fehler: "JSON-Objekt erwartet." }, 400);
+    }
+    if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
+    if (hat(rumpf, "raum") || hat(rumpf, "bestand")) return nichtGefunden();
+
+    return await unterRaumsperre(s.bestand, async () => {
+      const frisch = await bestandLesenStreng(store(), s.bestand);
+      const bestandFrisch = frisch && frisch.bestand;
+      const rolleFrisch = wirksameRolle(s, bestandFrisch);
+      if (rollenSitzungOhneFaktor(s, rolleFrisch)) {
+        await sitzungBeenden(merkmalAus(req));
+        return antwort({ ok: false, fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+      }
+      if (rolleFrisch !== "leitung" || !darf(rolleFrisch, "org.edit")) {
+        return verboten("Nur die Leitung darf Branchenregelwerke speichern, importieren oder prüfen.");
+      }
+      const mandant = eigenerMandant(bestandFrisch, s);
+      if (!mandant) return nichtGefunden();
+      if (hat(rumpf, "mandantId") && String(rumpf.mandantId) !== String(mandant.id)) {
+        return nichtGefunden();
+      }
+
+      const key = branchenregelwerkeSchluessel(s.bestand, mandant.id);
+      const abl = await store().get(key, { type: "json" });
+      const bisher = abl && Array.isArray(abl.regelwerke) ? abl.regelwerke : [];
+      const spur = { rolle: rolleFrisch, person: s.person, mandantId: mandant.id };
+      const aktion = String(rumpf.aktion || "");
+      const jetztIso = new Date().toISOString();
+
+      if (aktion === "pruefen") {
+        const val = validiereBranchenregelwerk(rumpf.regelwerk);
+        const konflikte = erkenneRegelwerkKonflikte(rumpf.regelwerk, mandant);
+        const planpruefung = rumpf.kontext && typeof rumpf.kontext === "object" && !Array.isArray(rumpf.kontext)
+          ? pruefePlanMitBranchenregelwerk(rumpf.regelwerk, { ...rumpf.kontext, mandant })
+          : null;
+        const status = val.arbzgVerstoesse.length > 0 || !val.ok ? 422 : 200;
+        const code = val.arbzgVerstoesse.length > 0 ? "ARBZG_VERLETZUNG" : val.ok ? "OK" : "SCHEMA_UNGUELTIG";
+        return antwort({
+          ok: val.ok && (!planpruefung || planpruefung.status !== "verletzt"),
+          code,
+          validierung: val,
+          konflikte,
+          offenePflegefelder: val.offenePflegefelder,
+          planpruefung,
+        }, status);
+      }
+
+      if (aktion === "exportieren") {
+        const ziel = typeof rumpf.id === "string"
+          ? bisher.find((e) => e && e.id === rumpf.id)?.regelwerk
+          : rumpf.regelwerk;
+        if (!ziel) return nichtGefunden();
+        const exp = exportiereBranchenregelwerk(ziel, { exportiertAm: jetztIso });
+        if (!exp.ok) return antwort({ ok: false, code: exp.code, fehler: exp.fehler[0] || "Export fehlgeschlagen.", fehlerListe: exp.fehler }, 422);
+        return antwort({ ok: true, json: exp.json, pruefsumme: exp.pruefsumme }, 200);
+      }
+
+      if (aktion === "speichern") {
+        const val = validiereBranchenregelwerk(rumpf.regelwerk);
+        if (!val.ok) {
+          const code = val.arbzgVerstoesse.length > 0 ? "ARBZG_VERLETZUNG" : "SCHEMA_UNGUELTIG";
+          await protokoll("schreiben", kennung(req, s), "abgewiesen", `Branchenregelwerk: ${code}`, spur).catch(() => {});
+          return antwort({ ok: false, code, fehler: val.fehler[0], validierung: val, konflikte: erkenneRegelwerkKonflikte(rumpf.regelwerk, mandant) }, 422);
+        }
+        const bereinigt = bereinigeBranchenregelwerkVorlaeufig(rumpf.regelwerk);
+        const pruefsumme = berechneRegelwerkPruefsumme(bereinigt);
+        const eintrag = eintragBereinigen(bereinigt, pruefsumme, jetztIso, rolleFrisch);
+        const idx = bisher.findIndex((e) => e && e.id === bereinigt.id);
+        if (idx < 0 && bisher.length >= MAX_REGELWERKE_JE_MANDANT) {
+          return antwort({ ok: false, code: "LIMIT", fehler: `Höchstens ${MAX_REGELWERKE_JE_MANDANT} Regelwerke je Betrieb.` }, 422);
+        }
+        const neu = idx >= 0 ? bisher.map((e, i) => (i === idx ? eintrag : e)) : [...bisher, eintrag];
+        await store().setJSON(key, { v: 1, mandantId: mandant.id, regelwerke: neu });
+        await protokoll("schreiben", kennung(req, s), "branchenregelwerke", `speichern · ${bereinigt.id} · ${bereinigt.familie}`, spur).catch(() => {});
+        return antwort({
+          ok: true,
+          eintrag,
+          regelwerk: eintrag.regelwerk,
+          pruefsumme,
+          validierung: val,
+          konflikte: erkenneRegelwerkKonflikte(bereinigt, mandant),
+          offenePflegefelder: val.offenePflegefelder,
+        }, 200);
+      }
+
+      if (aktion === "importieren") {
+        const imp = importiereBranchenregelwerk(rumpf.paket);
+        if (!imp.ok) {
+          await protokoll("schreiben", kennung(req, s), "abgewiesen", `Branchenregelwerk-Import: ${imp.code}`, spur).catch(() => {});
+          return antwort({ ok: false, code: imp.code, fehler: imp.fehler[0] || "Import fehlgeschlagen.", fehlerListe: imp.fehler }, 422);
+        }
+        const eintrag = eintragBereinigen(imp.regelwerk, imp.pruefsumme, jetztIso, rolleFrisch);
+        const konflikte = erkenneRegelwerkKonflikte(imp.regelwerk, mandant);
+        if (rumpf.uebernehmen !== false) {
+          const idx = bisher.findIndex((e) => e && e.id === imp.regelwerk.id);
+          if (idx < 0 && bisher.length >= MAX_REGELWERKE_JE_MANDANT) {
+            return antwort({ ok: false, code: "LIMIT", fehler: `Höchstens ${MAX_REGELWERKE_JE_MANDANT} Regelwerke je Betrieb.` }, 422);
+          }
+          const neu = idx >= 0 ? bisher.map((e, i) => (i === idx ? eintrag : e)) : [...bisher, eintrag];
+          await store().setJSON(key, { v: 1, mandantId: mandant.id, regelwerke: neu });
+          await protokoll("schreiben", kennung(req, s), "branchenregelwerke", `importieren · ${imp.regelwerk.id} · ${imp.regelwerk.familie}`, spur).catch(() => {});
+        }
+        return antwort({
+          ok: true,
+          eintrag,
+          regelwerk: eintrag.regelwerk,
+          pruefsumme: imp.pruefsumme,
+          validierung: imp.validierung,
+          konflikte,
+          offenePflegefelder: imp.validierung.offenePflegefelder,
+        }, 200);
+      }
+
+      if (aktion === "loeschen") {
+        const id = typeof rumpf.id === "string" ? rumpf.id.trim() : "";
+        if (!id) return antwort({ ok: false, code: "ID_FEHLT", fehler: "Regelwerkskennung fehlt." }, 422);
+        const neu = bisher.filter((e) => e && e.id !== id);
+        if (neu.length === bisher.length) return nichtGefunden();
+        await store().setJSON(key, { v: 1, mandantId: mandant.id, regelwerke: neu });
+        await protokoll("schreiben", kennung(req, s), "branchenregelwerke", `loeschen · ${id}`, spur).catch(() => {});
+        return antwort({ ok: true, geloescht: id }, 200);
+      }
+
+      return antwort({ ok: false, code: "AKTION_UNGUELTIG", fehler: "Unbekannte Aktion." }, 422);
+    });
+  } catch (e) {
+    if (voruebergehend(e)) {
+      return antwort({ ok: false, fehler: "Gerade nicht verfügbar. Bitte gleich noch einmal versuchen." }, 503);
+    }
+    await protokoll("fehler", kennungPerson(null), "branchenregelwerke", "Fehler im Branchenregelwerke-Endpunkt").catch(() => {});
+    return antwort({ ok: false, fehler: "Serverfehler." }, 500);
+  }
+}
+
+export const config = {
+  path: "/api/branchenregelwerke",
+  rumpfMax: RUMPF_MAX,
+  lesegrenze: true,
+};

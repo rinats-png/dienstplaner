@@ -2,7 +2,7 @@
    PLANVORSCHLAG ÜBERNEHMEN UND ZURÜCKNEHMEN (WP-I7 Stufe 3, Oberfläche für Leitung und Planung)
 
    Ablauf (jeder Schritt ein ausdrücklicher Klick, nie automatisch, auch nicht im Modus „Automatisch“):
-   1. „Vorschlag erstellen“ (Server: POST /api/planer-vorschlag). Ohne Freigabe des Planers (PLANER_AN bleibt AUS) ist der Knopf aus und
+   1. „Vorschlag erstellen“ (Server: POST /api/planer-vorschlag). Ist der Planer per Notschalter gesperrt (PLANER_AN = false; seit 30.11.2026 true), ist der Knopf aus und
       sagt warum; ein Vorschlag entsteht dann nicht.
    2. Die vorgeschlagenen Einteilungen stehen als Liste mit je einer Auswahl (Namen nur hier, aus dem eigenen Bestand; die Antwort des
       Servers trägt nur Kennungen). Ausgewählt ist anfangs nichts. Offene Lücken und die Gründe abgelehnter Einteilungen stehen dabei.
@@ -21,16 +21,17 @@
    Bestätigung (Übernahme, Rücknahme) bekommt die Ergebnisüberschrift den Fokus, weil der Knopf mit der Bestätigung verschwindet.
    Monatswechsel: ein Ergebnis gilt nur für den Monat, in dem die Anfrage gestartet wurde (ymRef); es wird nie in einen anderen Monat
    geschrieben. Eine bestätigte Übernahme oder Rücknahme, die erst nach dem Wechsel antwortet, wird ehrlich als solche gemeldet.
-   Erfüllungsbericht (WP-I8): Die Antwort des Servers trägt zum Vorschlag einen Bericht (Zählwerte je Kategorie, offene Stellen mit Wo, Warum,
-   Wegen; src/lib/planer-bericht.js). Er steht über der Liste, gehört zum Vorschlag und wird mit ihm verworfen (auch beim Monatswechsel); ohne
-   Bericht steht der Grund da. „Erfüllt“ bei Gesetz, Muss und Soll heißt nur: keine Befunde in den vorgeschlagenen Einteilungen.
+   Erfüllungsbericht (WP-I8): Die Antwort trägt zum Vorschlag einen Bericht (Zählwerte, offene Stellen; src/lib/planer-bericht.js). Er steht über der Liste,
+   gehört zum Vorschlag und wird mit ihm verworfen (auch beim Monatswechsel); ohne Bericht steht der Grund da. „Erfüllt“ heißt: keine Befunde in den Einteilungen.
    ========================================================================== */
 import { useState, useMemo, useEffect, useRef } from "react";
 import { Card, Btn, Feldfehler } from "../ui/bausteine.jsx";
 import { fKurz, DOW } from "../lib/datum.js";
 import { dow } from "../regelwerk.js";
-import { planerRechte, planerZustand, vorschlagErstellenGrund, vorschlagZeilen, ablehnungen, unterbesetztAnzeige, andererMonatHinweis, planerLaufText } from "../lib/planer-oberflaeche.js";
-import { berichtAnzeige, BERICHT_TEXTE } from "../lib/planer-bericht.js";
+import { planerRechte, planerZustand, vorschlagErstellenGrund, vorschlagZeilen, ablehnungen, unterbesetztAnzeige, andererMonatHinweis, planerLaufText, VORSCHLAG_SPRINGER_IN } from "../lib/planer-oberflaeche.js";
+import { berichtAnzeige, BERICHT_TEXTE, vorgabeErfuellungJeMonat, variantenVergleich } from "../lib/planer-bericht.js";
+import { PlanerAbschnittHinweis, PlanerAbschnittFortsetzung, abschnittAusAntwort, abschnittVorschlagText, abschnittFortsetzungText } from "../komponenten/planer-abschnitt-hinweis.jsx";
+import { PlanerBerichtKonflikte, PlanerVorgabenMonat, PlanerVariantenVergleich } from "../komponenten/planer-bericht-helfer.js";
 import * as SP from "../speicher.js";
 
 export const VORSCHLAG_TEXTE = Object.freeze({
@@ -40,6 +41,8 @@ export const VORSCHLAG_TEXTE = Object.freeze({
   schliessen: "Planvorschlag ausblenden",
   erstellen: "Vorschlag erstellen",
   erstellenLaeuft: "Vorschlag wird erstellt …",
+  erstellenVarianten: "Vorschlag mit Variantenvergleich erstellen",
+  variantenHinweis: "Der Vergleich berechnet zwei weitere Varianten (wunschnah, möglichst stabil) nur zum Ansehen. Übernommen wird immer der Vorschlag selbst.",
   keiner: "Der Planer hat für diesen Monat keine Einteilung vorgeschlagen.",
   liste: "Vorgeschlagene Einteilungen",
   gesamt: "Einteilungen vorgeschlagen",
@@ -107,7 +110,7 @@ function Besetzung({ u, m }) {
   if (a.zustand === "keine") return <p>{T.keineLuecke}</p>;
   return <><p><strong>{T.luecken}:</strong></p>
     <ul aria-label={T.luecken}>
-      {a.zeilen.map((z) => <li key={`${z.datum}|${z.dienstName}`}>{tagText(z.datum)} · {z.dienstName}: {z.fehlt > 0 ? `${z.fehlt} ${T.fehlt}` : ""}{z.fehlt > 0 && z.qualFehlt ? ", " : ""}{z.qualFehlt ? T.qualFehlt : ""}</li>)}
+      {a.zeilen.map((z) => <li key={`${z.datum}|${z.dienstName}`}>{tagText(z.datum)} · {z.dienstName}: {[z.fehlt > 0 ? `${z.fehlt} ${T.fehlt}` : "", z.qualFehlt ? T.qualFehlt : "", z.quoteFehlt > 0 ? (z.quoteFehlt === 1 ? "1 Fachkraft fehlt zur Quote" : `${z.quoteFehlt} Fachkräfte fehlen zur Quote`) : ""].filter(Boolean).join(", ")}</li>)}
     </ul></>;
 }
 
@@ -117,7 +120,7 @@ function Erfuellungsbericht({ b }) {
   return <section aria-labelledby="planer-bericht-titel" data-testid="planer-bericht">
     <h3 id="planer-bericht-titel">{T.titel}</h3>
     {!b.verfuegbar ? <p>{b.text}</p> : <>
-      <p>{T.hinweis}</p>
+      <p>{T.hinweis}</p>{Array.isArray(b.erklaerung) && b.erklaerung.length > 0 && <ul data-testid="planer-erklaerung">{b.erklaerung.map((s, i) => <li key={i}>{String(s)}</li>)}</ul>}
       {b.massgeblich && <p><strong>{T.massgeblich}: {b.massgeblich.name} ({b.massgeblich.statusText})</strong></p>}
       <p><strong>{b.erstesProblem ? `${T.erstesProblem}: ${b.erstesProblem.name} (${b.erstesProblem.statusText})` : T.keinProblem}</strong></p>
       <h4>{T.kategorienTitel}</h4>
@@ -130,15 +133,14 @@ function Erfuellungsbericht({ b }) {
       </ol>
       <h4>{T.konflikteTitel}</h4>
       {b.notizen.map((n, i) => <p key={i}>{n}</p>)}
-      {b.konflikte.length === 0 ? <p>{T.keineKonflikte}</p> : <>
-        <p>{T.wegeHinweis}</p>
-        <ul aria-label={T.konflikteTitel}>
-          {b.konflikte.map((x) => <li key={x.key}>
-            <strong>{x.wo}</strong>{x.was ? `: ${x.was}` : ""}
-            <p>{T.warum}: {x.warum.join(" ")}</p>
-            {x.wege.length > 0 ? <><p>{T.wege}:</p><ul aria-label={`${T.wege}: ${x.wo}`}>{x.wege.map((w, i) => <li key={i}>{w}</li>)}</ul></> : <p>{T.wege}: {x.wegeText}</p>}
-          </li>)}
-        </ul></>}
+      {b.konflikte.length === 0 ? (
+        <p>{T.keineKonflikte}</p>
+      ) : (
+        <PlanerBerichtKonflikte
+          konflikte={b.konflikte}
+          texte={T}
+        />
+      )}
     </>}
   </section>;
 }
@@ -155,7 +157,7 @@ function Erfuellungsbericht({ b }) {
 export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {}, erstellenGrund = null, beschaeftigt = false,
   vorschlag = null, bericht = null, auswahl = [], geprueft = null, abgelehnt = [], ergebnis = null, rueckErgebnis = null,
   liste = { zustand: "laden", eintraege: [], text: "" }, rueck = null, status = null, ansageArt = null, ergebnisRef = null, rueckRef = null,
-  onErstellen = () => {}, onToggle = () => {}, onAlle = () => {}, onKeine = () => {}, onPruefen = () => {}, onBestaetigen = () => {}, onVerwerfen = () => {},
+  onErstellen = () => {}, onErstellenVarianten = null, vorgaben = null, varianten = null, onToggle = () => {}, onAlle = () => {}, onKeine = () => {}, onPruefen = () => {}, onBestaetigen = () => {}, onVerwerfen = () => {},
   onListeNeu = () => {}, onRueckPruefen = () => {}, onRueckBestaetigen = () => {}, onRueckAbbrechen = () => {}, lauf = null, onBerechnungAbbrechen = () => {} }) {
   const T = VORSCHLAG_TEXTE;
   const monat = `${ym.slice(5, 7)}/${ym.slice(0, 4)}`;
@@ -170,11 +172,11 @@ export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {
   const fristSatz = ergebnis && ergebnis.rueckgaengigBis ? `Zurücknehmen ist möglich bis ${datumLang(ergebnis.rueckgaengigBis)}.` : "";
   const rueckPSatz = rueck ? `${T.rueckPruefung}: ${einteilungen(rueck.anzahl)} werden auf den Stand vor der Übernahme zurückgesetzt. Bisher wurde nichts geändert.` : "";
   const rueckESatz = rueckErgebnis ? `${T.rueckErgebnisTitel}: ${einteilungen(rueckErgebnis.anzahl)}${zeitraumText(rueckErgebnis.zeitraum) ? ` (${zeitraumText(rueckErgebnis.zeitraum)})` : ""}.` : "";
-  const ansage = ({ vorschlag: `${vorSatz} ${offenSatz}`, geprueft: gepSatz, ergebnis: `${fristSatz} ${mitteilung}`, status: status && status.ok ? status.text : "",
+  const ansage = ({ vorschlag: `${abschnittVorschlagText(vorschlag && vorschlag.abschnitt)}${vorSatz} ${offenSatz}`, geprueft: gepSatz, ergebnis: `${fristSatz} ${mitteilung}${abschnittFortsetzungText(ergebnis)}`, status: status && status.ok ? status.text : "",
     rueckPruefung: `${rueckPSatz} ${rueck ? besetzungSatz(rueck.unterbesetzt, m) : ""}`,
     rueckErgebnis: `Beschäftigte wurden dabei nicht benachrichtigt. ${rueckErgebnis ? besetzungSatz(rueckErgebnis.unterbesetzt, m) : ""}` })[ansageArt] || "";
   return (
-    <Card still data-testid="planer-vorschlag" role="region" aria-label={`${T.titel}, ${monat}`}>
+    <Card still className="planer-panel" data-testid="planer-vorschlag" role="region" aria-label={`${T.titel}, ${monat}`}>
       <h2 className="abschnitt-titel" id="planer-vorschlag-titel">{T.titel}</h2>
       <div className="nurLeser" role="status" aria-live="polite" aria-atomic="true" data-testid="planer-vorschlag-ansage">{ansage.replace(/\s+/g, " ").trim()}</div>
       <p>{T.hinweis}</p>
@@ -182,13 +184,17 @@ export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {
       {offen && <div id="planer-vorschlag-inhalt">
         <section aria-label={T.erstellen}>
           <Btn kind="primary" disabled={!!erstellenGrund || beschaeftigt} onClick={onErstellen}>{beschaeftigt ? T.laeuft : T.erstellen}</Btn>
+          {onErstellenVarianten && <>{" "}<Btn size="sm" kind="quiet" disabled={!!erstellenGrund || beschaeftigt} onClick={onErstellenVarianten}>{T.erstellenVarianten}</Btn></>}
+          {onErstellenVarianten && <p>{T.variantenHinweis}</p>}
           {erstellenGrund && <p>{erstellenGrund}</p>}
           {lauf && <p role="status" data-testid="planer-vorschlag-lauf">{lauf}{" "}<Btn size="sm" kind="quiet" onClick={onBerechnungAbbrechen}>{T.berechnungAbbrechen}</Btn></p>}
         </section>
 
         {bericht && <Erfuellungsbericht b={bericht} />}
+        {bericht && bericht.verfuegbar && vorgaben && <PlanerVorgabenMonat modell={vorgaben} />}
+        {varianten && <PlanerVariantenVergleich vergleich={varianten} />}
 
-        {vorschlag && <section aria-label={T.liste}>
+        {vorschlag && <section aria-label={T.liste}><PlanerAbschnittHinweis abschnitt={vorschlag.abschnitt} />
           <p><strong>{vorSatz}</strong>{" "}{offenSatz}</p>
           <p>{T.verfall}</p>
           <p><Btn size="sm" kind="quiet" disabled={beschaeftigt} onClick={onAlle}>{T.alle}</Btn>{" "}
@@ -196,7 +202,7 @@ export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {
             {auswahl.length} von {vorschlag.zeilen.length} ausgewählt</p>
           <ul aria-label={T.liste}>
             {vorschlag.zeilen.map((z) => <li key={z.index}>
-              {tagText(z.datum)} · {z.personName}: {z.dienstName}{" "}
+              {tagText(z.datum)} · {z.personName}: {z.dienstName}{z.einheitName ? ` (${VORSCHLAG_SPRINGER_IN} ${z.einheitName})` : ""}{" "}
               <Btn size="sm" kind={gewaehlt.has(z.index) ? "primary" : "quiet"} aria-pressed={gewaehlt.has(z.index)} disabled={beschaeftigt}
                 aria-label={`${gewaehlt.has(z.index) ? T.gewaehlt : T.waehlen} (${T.waehlenName}): ${z.personName}, ${tagText(z.datum)}, ${z.dienstName}`} onClick={() => onToggle(z.index)}>
                 {gewaehlt.has(z.index) ? T.gewaehlt : T.waehlen}</Btn>
@@ -218,7 +224,7 @@ export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {
           <p>{fristSatz}</p>
           <p>{mitteilung}</p>
           {ergebnis.planFreigegeben === true && <p>{T.monatFreigegeben}</p>}
-          {ergebnis.verdraengt > 0 && <p>{T.verdraengt}</p>}
+          {ergebnis.verdraengt > 0 && <p>{T.verdraengt}</p>}<PlanerAbschnittFortsetzung ergebnis={ergebnis} disabled={beschaeftigt || !!erstellenGrund} onNaechster={onErstellen} />
         </section>}
 
         {status && (status.ok ? <p>{status.text}</p> : <Feldfehler text={status.text} />)}
@@ -318,7 +324,12 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
 
   const zeilen = useMemo(() => (vorschlag ? vorschlagZeilen(m, vorschlag.eintraege) : []), [vorschlag, m]);
   const berichtRoh = vorschlag ? vorschlag.bericht : (status && status.bericht) || null;   // Bericht und Vorschlag haben dieselbe Lebensdauer
-  const berichtModell = useMemo(() => (berichtRoh ? berichtAnzeige(berichtRoh.bericht, berichtRoh.grund, m, ym) : null), [berichtRoh, m, ym]);
+  const berichtModell = useMemo(() => (berichtRoh ? berichtAnzeige(berichtRoh.bericht, berichtRoh.grund, m, ym, vorschlag ? vorschlag.eintraege : null) : null), [berichtRoh, m, ym, vorschlag]);
+  /* 54-F13: Erfüllung je Vorgabe und Monat sowie der Variantenvergleich — nur aus dem Bericht dieses Vorschlags (und seiner Varianten), nur Zählwerte. */
+  const vorgabenModell = useMemo(() => (berichtRoh && berichtRoh.bericht ? vorgabeErfuellungJeMonat(berichtRoh.bericht, m, ym) : null), [berichtRoh, m, ym]);
+  const variantenModell = useMemo(() => (berichtRoh && berichtRoh.bericht && Array.isArray(berichtRoh.varianten) && berichtRoh.varianten.length
+    ? variantenVergleich([{ schluessel: "ausgewogen", bericht: berichtRoh.bericht, grund: berichtRoh.grund },
+      ...berichtRoh.varianten.map((v) => ({ schluessel: v && v.schluessel, bericht: v && v.bericht, grund: v && v.berichtGrund }))], m, ym) : null), [berichtRoh, m, ym]);
   if (!zeigen) return null;
   const sortiert = [...auswahl].sort((a, b) => a - b);
   const schluessel = sortiert.join(",");
@@ -338,24 +349,24 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
   };
   const planerAktion = () => aktRef.current;
 
-  const erstellen = () => ausfuehren(async (monat, gilt) => {
+  const erstellen = (mitVarianten = false) => ausfuehren(async (monat, gilt) => {
     setErgebnis(null); setRueckErgebnis(null); setGeprueft(null); setAbgelehnt([]); setRueck(null);
     rechnetHier.current = true;
     let r;
-    try { r = await planerAktion().planerVorschlagErzeugen(monat, { fortschritt: (f) => { if (gilt()) setLauf(planerLaufText(f)); } }); }
+    try { r = await planerAktion().planerVorschlagErzeugen(monat, { fortschritt: (f) => { if (gilt()) setLauf(planerLaufText(f)); }, ...(mitVarianten === true ? { varianten: true } : {}) }); }
     finally { rechnetHier.current = false; setLauf(null); }
     if (!gilt()) return;   // anderer Monat: am Plan hat sich nichts geändert, der Vorschlag verfällt am Server
     if (!r.ok) { setVorschlag(null); setAuswahl([]); setStatus(statusAus(r)); return; }
     const d = r.daten;
     const n = Array.isArray(d.eintraege) ? d.eintraege.length : 0;
-    const bericht = { bericht: d.bericht, grund: d.berichtGrund };   // gehört zu diesem Vorschlag und fällt mit ihm weg
+    const bericht = { bericht: d.bericht, grund: d.berichtGrund, erklaerung: d.erklaerung, varianten: Array.isArray(d.varianten) ? d.varianten : null };   // gehört zu diesem Vorschlag und fällt mit ihm weg
     if (!d.vorschlag || n === 0) {
       setVorschlag(null); setAuswahl([]);
       setAnsageArt("status");
-      setStatus({ ok: true, text: `${VORSCHLAG_TEXTE.keiner} ${Number.isInteger(d.offen) ? `${VORSCHLAG_TEXTE.offeneLuecken}: ${d.offen}.` : VORSCHLAG_TEXTE.offeneLueckenUnbekannt + "."}`, bericht });
+      setStatus({ ok: true, text: `${abschnittVorschlagText(abschnittAusAntwort(d))}${VORSCHLAG_TEXTE.keiner} ${Number.isInteger(d.offen) ? `${VORSCHLAG_TEXTE.offeneLuecken}: ${d.offen}.` : VORSCHLAG_TEXTE.offeneLueckenUnbekannt + "."}`, bericht });
       return;
     }
-    setVorschlag({ id: d.vorschlag, eintraege: d.eintraege, offen: Number.isInteger(d.offen) ? d.offen : null, bericht });
+    setVorschlag({ id: d.vorschlag, eintraege: d.eintraege, offen: Number.isInteger(d.offen) ? d.offen : null, bericht, abschnitt: abschnittAusAntwort(d) });
     setAuswahl([]); setAnsageArt("vorschlag");
   });
   const waehle = (neu) => { setAuswahl(neu); setGeprueft(null); setAbgelehnt([]); setStatus(null); setAnsageArt(null); };
@@ -377,7 +388,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
     if (r.ok) {
       const d = r.daten, mt = d.mitteilungen && typeof d.mitteilungen === "object" ? d.mitteilungen : {};
       setErgebnis({ anzahl: Number.isInteger(d.anzahl) ? d.anzahl : sortiert.length, zeitraum: d.zeitraum, rueckgaengigBis: typeof d.rueckgaengigBis === "string" ? d.rueckgaengigBis : null,
-        verdraengt: Number.isInteger(d.rueckgaengigVerdraengt) ? d.rueckgaengigVerdraengt : 0, versandt: mt.versandt, planFreigegeben: mt.planFreigegeben === true });
+        verdraengt: Number.isInteger(d.rueckgaengigVerdraengt) ? d.rueckgaengigVerdraengt : 0, versandt: mt.versandt, planFreigegeben: mt.planFreigegeben === true, fortsetzung: !!(vorschlag.abschnitt && vorschlag.abschnitt.fortsetzungMoeglich) });
       setVorschlag(null); setAuswahl([]); setGeprueft(null); setAbgelehnt([]); setRueckErgebnis(null); setAnsageArt("ergebnis");
     } else {
       if (r.code !== "schreiben-fehlgeschlagen") setGeprueft(null);   // nur nach „nichts geschrieben, später noch einmal“ bleibt die Prüfung stehen
@@ -410,10 +421,10 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
 
   const z = planerZustand(m.einstellungen, { freigegeben });
   return <PlanerVorschlagAnsicht m={m} ym={ym} offen={offen} onOffen={() => setOffen((o) => !o)} erstellenGrund={vorschlagErstellenGrund(z)} beschaeftigt={beschaeftigt}
-    vorschlag={vorschlag ? { zeilen, offen: vorschlag.offen } : null} bericht={berichtModell} auswahl={auswahl} geprueft={geprueft && geprueft.schluessel === schluessel ? geprueft : null}
+    vorschlag={vorschlag ? { zeilen, offen: vorschlag.offen, abschnitt: vorschlag.abschnitt } : null} bericht={berichtModell && { ...berichtModell, erklaerung: berichtRoh.erklaerung }} auswahl={auswahl} geprueft={geprueft && geprueft.schluessel === schluessel ? geprueft : null}
     abgelehnt={abgelehnt} ergebnis={ergebnis} rueckErgebnis={rueckErgebnis} liste={liste} rueck={rueck} status={status}
     ansageArt={ansageArt} ergebnisRef={ergebnisKopf} rueckRef={rueckKopf} lauf={lauf} onBerechnungAbbrechen={abbrechenHier}
-    onErstellen={erstellen} onToggle={umschalten} onAlle={() => waehle(zeilen.map((x) => x.index))} onKeine={() => waehle([])} onPruefen={pruefen}
+    onErstellen={() => erstellen(false)} onErstellenVarianten={() => erstellen(true)} vorgaben={vorgabenModell} varianten={variantenModell} onToggle={umschalten} onAlle={() => waehle(zeilen.map((x) => x.index))} onKeine={() => waehle([])} onPruefen={pruefen}
     onBestaetigen={bestaetigen} onVerwerfen={() => { setVorschlag(null); setAuswahl([]); setGeprueft(null); setAbgelehnt([]); setStatus(null); setAnsageArt(null); }}
     onListeNeu={() => ladeListe(ym)} onRueckPruefen={rueckPruefen} onRueckBestaetigen={rueckBestaetigen} onRueckAbbrechen={() => setRueck(null)} />;
 }

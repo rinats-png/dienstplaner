@@ -24,9 +24,10 @@ const ktx = (extra = {}) => ({ darfOrgEdit: true, person: "l1", tarif: "pro", je
 const V = (id, status, extra = {}) => ({ id, name: `Vorgabe ${id}`, beschreibung: "GEHEIMER-TEXT", regelart: "grenzregel",
   parameter: { groesse: "Überstunden im Monat", hoechstens: 10 }, geltung: { art: "betrieb" }, bezug: "monat", staerke: "muss", prioritaet: 1,
   grundlage: { art: "hausregel" }, status, ...extra });
-/* Gültig, aber ohne Beispielfälle: der Test kann nicht bestehen. */
+/* Gültig, aber ohne Beispielfälle: der Test kann nicht bestehen. W67 (R10): „quoteMit“ hat seitdem Beispielfälle;
+   die Vorlage nimmt deshalb „verhaeltnis“ (weiter ohne Beispiel) — die Abweisung selbst bleibt unverändert geprüft. */
 const OHNE_TEST = (id, status, extra = {}) => V(id, status, { regelart: "besetzungsregel",
-  parameter: { anforderungen: [{ art: "quoteMit", merkmal: "fachkraft", min: 0.5 }] }, ...extra });
+  parameter: { anforderungen: [{ art: "verhaeltnis", zaehler: "fachkraft", nenner: "hilfskraft", min: 0.5 }] }, ...extra });
 const protokoll = (res) => (res.mandant && res.mandant.einstellungen && res.mandant.einstellungen.modulprotokoll) || [];
 const gespeichert = (vorgaben, einstellungen) => ({ vorgaben, ...(einstellungen ? { einstellungen } : {}), personen: [], einheiten: [] });
 
@@ -171,17 +172,17 @@ describe("1.2 Betriebsrat: Lesesicht hinter einem Schalter (Vorgabe AUS)", () =>
     { art: "eingeschaltet", modul: "pflege", am: "2026-11-01T00:00:00.000Z", von: "x1" },
     { art: "vorgabe-aktiviert", modul: "vorgaben", regelId: "VORGABE-A", am: "2026-11-02T00:00:00.000Z", von: "PERSON-MARKE", version: 3 }] } });
   const BR = { rolle: "betriebsrat", person: "b1" };
-  it("der Schalter steht auf AUS", () => { expect(VORGABEN_BETRIEBSRAT_LESEN).toBe(false); });
-  it("AUS: der Betriebsrat bekommt weder Vorgaben noch Protokolleinträge der Vorgaben", () => {
-    expect(vorgabenBetriebsratSicht(liste)).toEqual([]);
-    const s = betriebSicht(betrieb(), BR);
+  it("der Schalter steht auf AN (Betreiberentscheidung 19.12.2026)", () => { expect(VORGABEN_BETRIEBSRAT_LESEN).toBe(true); });
+  it("explizit AUS (nur im Test): der Betriebsrat bekommt weder Vorgaben noch Protokolleinträge der Vorgaben", () => {
+    expect(vorgabenBetriebsratSicht(liste, false)).toEqual([]);
+    const s = betriebSicht(betrieb(), BR, { vorgabenBetriebsrat: false });
     expect(s.vorgaben || []).toEqual([]);
     const j = JSON.stringify(s);
     for (const marke of ["PERSON-MARKE", "Vorgabe a", "VORGABE-A", "vorgabe-aktiviert"]) expect(j, marke).not.toContain(marke);
     expect(j).toContain("eingeschaltet");
   });
-  it("EIN (nur im Test): Zahl und Text ohne Personenbezug, Protokoll ohne Person", () => {
-    const s = betriebSicht(betrieb(), BR, { vorgabenBetriebsrat: true });
+  it("Vorgabe AN: Zahl und Text ohne Personenbezug, Protokoll ohne Person", () => {
+    const s = betriebSicht(betrieb(), BR);
     expect(s.vorgaben).toHaveLength(1);
     expect(s.vorgaben[0]).toMatchObject({ id: "a", name: "Vorgabe a", regelart: "grenzregel", staerke: "muss", prioritaet: 1, status: "aktiv", version: 3 });
     expect(s.vorgaben[0].parameter).toEqual({ groesse: "Überstunden im Monat", hoechstens: 10 });
@@ -198,8 +199,10 @@ describe("1.2 Betriebsrat: Lesesicht hinter einem Schalter (Vorgabe AUS)", () =>
 });
 
 describe("1.4 Stufengrenzen zentral", () => {
-  it("5/25/unbegrenzt stehen in genau einer Tabelle; die Oberfläche und stufen.js lesen sie von dort", () => {
-    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: Infinity });
+  /* Nachtrag W192 (F8, 05.12.2026): Enterprise 50 statt unbegrenzt (gleich der Wirkgrenze im Plan); die Tabelle bleibt die einzige Quelle. */
+  it("5/25/50 stehen in genau einer Tabelle; die Oberfläche und stufen.js lesen sie von dort", () => {
+    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: 50, corporate: 50, individual: 50 });
+    expect(readFileSync(new URL("../src/ansichten/vorgaben.jsx", import.meta.url), "utf8")).not.toMatch(/:\s*50\b|=\s*50\b/);
     expect(vorgabenGrenze("pro")).toBe(25);
     const lies = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
     expect(lies("../src/stufen.js")).toContain('export { VORGABEN_STUFENGRENZE, vorgabenGrenze } from "../server/lib/vorgaben.mjs";');

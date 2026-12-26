@@ -149,6 +149,7 @@
    wandert nach `.vor-wiederherstellung-<UTC>/` im Ziel.
    ========================================================================== */
 
+import { loeschbuchLesen, loeschbuchSchreiben, LOESCHBUCH_ANKER } from "../server/lib/loeschbuch.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { lstat, mkdir, open, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
@@ -156,7 +157,7 @@ import { hostname } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BINDUNG_SCHLUESSEL, epocheDateiErneuern, ueberlappen } from "../server/lib/schluesselepoche.mjs";
 import { haltAnfordern } from "../server/lib/schreibhalt.mjs";
-import { dateiname } from "../server/lib/ablage.mjs";
+import { dateiname, getStore } from "../server/lib/ablage.mjs";
 import { ANKER_SCHLUESSEL, MARKE_PRAEFIX, VERWALTER_PRAEFIX, buchLesen, buchNeu, buchSchreiben, einsammeln, nachzuziehen,
   verwalterNachzuziehen, markenNachzuziehen, markeZerlegen, gesperrtesKonto, NACHTRAG_SCHLUESSEL, nachtragSchluessel,
   REGIME_PRAEFIX, regimeNachzuziehen, BESTAND_PRAEFIXE, bestandRaum, bestandBetriebe }
@@ -165,8 +166,9 @@ import { SPERRDATEI, VERALTET_MS } from "../server/lib/prozesssperre.mjs";
 import { KONTOBUCH_ANKER, KONTOBUCH_NACHTRAG, ACCOUNT_PRAEFIX, MITGLIED_PRAEFIX, MITGLIEDLAUF_PRAEFIX, kontobuchLesen,
   kontobuchNeu, kontobuchSchreiben, kontobuchEinsammeln, kontobuchNormalisieren, kontoFaktorSchluessel,
   faktorZahlen, passwortZahlen } from "../server/lib/kontowiderrufbuch.mjs";
-import { BUECHER, vereinen as vereinenNach, fehlendeEintraege, eintragZahl, gemeinsameHerkunft }
+import { BUECHER, HOECHSTSTAND, vereinen as vereinenNach, fehlendeEintraege, eintragZahl, gemeinsameHerkunft }
   from "../server/lib/widerrufbuchsicherung.mjs";
+import { PROJEKTIONSARTEN, veroeffentlichen, veroeffentlichtPruefen } from "../server/lib/sicherungsstatus.mjs";
 
 /** Dieselbe Fassung wie server/lib/ablage.mjs (FASSUNG). */
 const ABLAGE_FASSUNG = 1;
@@ -552,20 +554,50 @@ export async function pruefen(sicherung) {
   let manifest;
   try { manifest = JSON.parse(manifestText.toString("utf8")); }
   catch { return { ok: false, manifest: null, fehler: [...fehler, "MANIFEST.json ist kein gültiges JSON."] }; }
+  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest))
+    return { ok: false, manifest: null, fehler: [...fehler, "MANIFEST.json ist kein JSON-Objekt."] };
   if (manifest.format !== FORMAT) fehler.push(`Unbekanntes Format ${manifest.format}.`);
   if (!Array.isArray(manifest.dateien)) return { ok: false, manifest, fehler: [...fehler, "Manifest ohne Dateiliste."] };
+  if (!manifest.stores || typeof manifest.stores !== "object" || Array.isArray(manifest.stores))
+    return { ok: false, manifest, fehler: [...fehler, "Manifest ohne gültige Store-Liste."] };
+  for (const s of Object.keys(manifest.stores)) {
+    if (!Object.hasOwn(STORES, s)) fehler.push(`Unzulässiger Store im Manifest: ${s}`);
+  }
   if (fehler.length) return { ok: false, manifest, fehler };
+
+  const ERLAUBT_WURZEL = new Set(["FERTIG", "MANIFEST.json", "MANIFEST.sha256", "daten"]);
+  try {
+    for (const e of await readdir(sicherung, { withFileTypes: true })) {
+      if (!ERLAUBT_WURZEL.has(e.name)) { fehler.push(`Nicht im Manifest: ${e.name}`); continue; }
+      if (e.isSymbolicLink()) { fehler.push(`Symbolischer Link in Sicherung: ${e.name}`); continue; }
+      if (e.name === "daten" ? !e.isDirectory() : !e.isFile()) fehler.push(`Unerwartet in Sicherung: ${e.name}`);
+    }
+  } catch { fehler.push("Sicherungsverzeichnis nicht lesbar."); }
 
   const erwartet = new Set();
   let bytes = 0;
   for (const d of manifest.dateien) {
-    if (typeof d.pfad !== "string" || !/^[a-z0-9-]+\/[A-Za-z0-9_%-]+\.json$/.test(d.pfad)
+    if (!d || typeof d !== "object" || Array.isArray(d)
+      || typeof d.pfad !== "string" || !/^[a-z0-9-]+\/[A-Za-z0-9_%-]+\.json$/.test(d.pfad)
       || !Object.hasOwn(STORES, d.pfad.split("/")[0])) {
-      fehler.push(`Unzulässiger Pfad im Manifest: ${String(d.pfad)}`); continue;
+      fehler.push(`Unzulässiger Pfad im Manifest: ${String(d && d.pfad)}`); continue;
+    }
+    if (!Object.hasOwn(manifest.stores, d.pfad.split("/")[0])) {
+      fehler.push(`Store fehlt im Manifest: ${d.pfad}`); continue;
+    }
+    if (erwartet.has(d.pfad)) {
+      fehler.push(`Doppelter Pfad im Manifest: ${d.pfad}`); continue;
     }
     erwartet.add(d.pfad);
+    const dateiPfad = path.join(sicherung, "daten", d.pfad);
+    let st;
+    try { st = await lstat(dateiPfad); }
+    catch { fehler.push(`Fehlt: ${d.pfad}`); continue; }
+    if (st.isSymbolicLink() || !st.isFile()) {
+      fehler.push(`Keine reguläre Datei: ${d.pfad}`); continue;
+    }
     let inhalt;
-    try { inhalt = await readFile(path.join(sicherung, "daten", d.pfad)); }
+    try { inhalt = await readFile(dateiPfad); }
     catch { fehler.push(`Fehlt: ${d.pfad}`); continue; }
     if (inhalt.length !== d.bytes) fehler.push(`Größe weicht ab: ${d.pfad}`);
     if (sha256(inhalt) !== d.sha256) fehler.push(`Prüfsumme weicht ab: ${d.pfad}`);
@@ -575,12 +607,15 @@ export async function pruefen(sicherung) {
   // Nichts darf dabeiliegen, was das Manifest nicht kennt.
   try {
     for (const s of await readdir(path.join(sicherung, "daten"), { withFileTypes: true })) {
-      if (!s.isDirectory()) { fehler.push(`Unerwartet in daten/: ${s.name}`); continue; }
-      for (const f of await readdir(path.join(sicherung, "daten", s.name)))
-        if (!erwartet.has(`${s.name}/${f}`)) fehler.push(`Nicht im Manifest: ${s.name}/${f}`);
+      if (s.isSymbolicLink() || !s.isDirectory()) { fehler.push(`Unerwartet in daten/: ${s.name}`); continue; }
+      if (!Object.hasOwn(manifest.stores, s.name)) { fehler.push(`Nicht im Manifest: daten/${s.name}`); continue; }
+      for (const f of await readdir(path.join(sicherung, "daten", s.name), { withFileTypes: true }))
+        if (f.isSymbolicLink() || !f.isFile() || !erwartet.has(`${s.name}/${f.name}`))
+          fehler.push(`Nicht im Manifest: ${s.name}/${f.name}`);
     }
   } catch { fehler.push("Verzeichnis daten/ fehlt oder ist nicht lesbar."); }
-  if (manifest.summe && (manifest.summe.dateien !== manifest.dateien.length || manifest.summe.bytes !== bytes))
+  if (!manifest.summe || typeof manifest.summe !== "object"
+    || manifest.summe.dateien !== manifest.dateien.length || manifest.summe.bytes !== bytes)
     fehler.push("Summen im Manifest stimmen nicht.");
   return { ok: fehler.length === 0, fehler, manifest };
 }
@@ -662,12 +697,15 @@ function zustandOrtPruefen(/** @type {string} */ zustand, /** @type {string} */ 
  * @param {{zustand: string, daten?: string, serverUrl?: string, serverPruefen?: boolean}} o
  */
 export async function schluesselErneuern({ zustand, daten, serverUrl, serverPruefen = true }) {
-  const z = zustandOrtPruefen(zustand, path.resolve(daten || process.env.CENTRIC_DATEN || "/data"));
+  const d = path.resolve(daten || process.env.CENTRIC_DATEN || "/data");
+  const z = zustandOrtPruefen(zustand, d);
   if (serverPruefen) {
     const url = serverUrl || `http://127.0.0.1:${process.env.PORT || 3000}/gesund`;
     if (await serverLaeuft(url))
       throw new SicherungsFehler(`Unter ${url} antwortet ein Server. Erst stoppen, dann die Schlüsselepoche erneuern. Nichts wurde angefasst.`);
   }
+  if (await ablageBelegt(d))
+    throw new SicherungsFehler("Die Ablage ist in Benutzung (Prozesssperre .prozess: ein Server läuft). Erst stoppen, dann die Schlüsselepoche erneuern. Nichts wurde angefasst.");
   try { return await epocheDateiErneuern(z, "von-hand-nach-wiederherstellung"); }
   catch (e) { throw new SicherungsFehler(`Schlüsselepoche nicht erneuert: ${/** @type {Error} */ (e).message}`); }
 }
@@ -784,17 +822,18 @@ export async function ablageBelegt(daten) {
  * vermerken, Buch schreiben. Wirft bei jedem Zweifel (dann wird nichts getauscht).
  * @param {{zustandsVerz: string, stufe: string, ziel: string, manifest: any, jetzt: Date}} o
  */
-export async function widerrufbuchVorbereiten({ zustandsVerz, stufe, ziel, manifest, jetzt }) {
+export async function widerrufbuchVorbereiten({ zustandsVerz, stufe, ziel, manifest, jetzt, verlustErlaubt = false }) {
   const buchVorher = await buchLesen(zustandsVerz);
   const ankerDatei = path.join(stufe, "centric", dateiname(ANKER_SCHLUESSEL));
   const anker = await umschlagDaten(ankerDatei).catch(() => { throw new SicherungsFehler("Der Anker des Widerrufbuchs in der Sicherung ist beschädigt. Nichts wurde angefasst.", 2); });
-  if (!buchVorher && anker)
+  if (!buchVorher && anker && !verlustErlaubt)
     throw new SicherungsFehler(`Das Widerrufbuch fehlt in ${zustandsVerz}, die Sicherung kennt aber eines. Ohne es lebten `
       + "widerrufene Zugangscodes wieder auf. Erst die Kopie des Widerrufbuchs zurücklegen (BEREITSTELLUNG.md §5.4) "
       + "oder bewusst `widerrufbuch-neu` aufrufen. Nichts wurde angefasst.", 2);
   if (buchVorher && anker && !buchVorher.ids.includes(anker.id))
     throw new SicherungsFehler("Die Sicherung gehört zu einem anderen Widerrufbuch (andere Umgebung?). Nichts wurde angefasst.", 2);
   const buch = buchVorher ? structuredClone(buchVorher) : buchNeu();
+  if (!buchVorher && anker && /^[0-9a-f]{32}$/.test(anker.id)) buch.ids.push(anker.id);
   /* Was die bisherige Ablage gesperrt oder abgeschlossen kennt (auch aus einem älteren Bild, das das Buch nicht schrieb). */
   const jetzigeAblage = await kontenImOrdner(path.join(ziel, "centric"));
   const eingesammelt = einsammeln(buch, jetzigeAblage.konten, jetzigeAblage);
@@ -821,6 +860,463 @@ export async function widerrufbuchVorbereiten({ zustandsVerz, stufe, ziel, manif
   await buchSchreiben(zustandsVerz, buch);
   return { eintraege: Object.keys(buch.eintraege).length + Object.keys(buch.verwalter || {}).length, eingesammelt,
     nachgezogen: offen.length + vOffen.length, marken: mOffen.length, regime: rOffen.length };
+}
+
+/* ---------------------------------------------------------------------------
+   Widerrufstand (S1): Stand der Bücher, Verlässlichkeit, Protokoll
+   --------------------------------------------------------------------------- */
+
+export const WIDERRUFSTAND_PROTOKOLL = "widerrufstand-protokoll.jsonl";
+const AKTENZEICHEN = /^[A-Za-z0-9ÄÖÜäöü][A-Za-z0-9ÄÖÜäöü ._/-]{2,63}$/;
+
+function aktenzeichenPruefen(wert, schalter) {
+  if (typeof wert !== "string" || !AKTENZEICHEN.test(wert))
+    throw new SicherungsFehler(`${schalter} braucht ein Aktenzeichen (3 bis 64 Zeichen) zum Nachweis der Entscheidung. Nichts wurde angefasst.`, 2);
+  return wert;
+}
+
+/** Die drei Bücher eines Zustandsverzeichnisses (fehlend: null; beschädigt: wirft). */
+async function buecherLesen(z) {
+  const aus = /** @type {Record<string, any>} */ ({});
+  for (const art of Object.keys(BUECHER)) {
+    try { aus[art] = await BUCH_LESER[art](z); }
+    catch (e) { throw new SicherungsFehler(`${BUECHER[art]} ist nicht in Ordnung (${/** @type {Error} */ (e).message}) Nichts wurde angefasst.`, 2); }
+  }
+  return /** @type {{codes: any, konten: any, loeschungen: any}} */ (aus);
+}
+
+/**
+ * `widerrufstand`: Marke und Anzahlen des Stands, ohne etwas zu ändern. Getrennt vom Server festhalten; die
+ * Wiederherstellung auf einem neuen Server verlangt sie (BETRIEBSHANDBUCH.md).
+ * @param {{zustand: string}} o
+ */
+export async function widerrufstand({ zustand }) {
+  pfefferPflicht();
+  const { widerrufstandMarke } = await import("../server/lib/widerrufstand.mjs");
+  const b = await buecherLesen(path.resolve(zustand));
+  if (!b.codes || !b.konten)
+    throw new SicherungsFehler(`In ${zustand} fehlt ein Widerrufbuch — es gibt keinen vollständigen Widerrufstand.`, 2);
+  return widerrufstandMarke(b);
+}
+
+/**
+ * Eine Zeile ans Protokoll anfügen. Endet die Datei ohne Zeilenende (Abriss bei einem früheren Schreiben), beginnt die
+ * neue Zeile auf einer eigenen: Sonst klebte sie an dem Rest und wäre selbst unlesbar. Der Rest bleibt unverändert
+ * stehen und gilt als beschädigte Zeile (server/lib/widerrufprotokoll.mjs; Reparatur: BETRIEBSHANDBUCH.md §5.2a).
+ */
+export async function protokollieren(zustandsVerz, eintrag) {
+  await mkdir(zustandsVerz, { recursive: true, mode: 0o700 });
+  const fh = await open(path.join(zustandsVerz, WIDERRUFSTAND_PROTOKOLL), "a+", 0o600);
+  try {
+    const { size } = await fh.stat();
+    let vor = "";
+    if (size > 0) {
+      const letztes = Buffer.alloc(1);
+      await fh.read(letztes, 0, 1, size - 1);
+      if (letztes[0] !== 0x0a) vor = "\n";
+    }
+    await fh.appendFile(`${vor}${JSON.stringify(eintrag)}\n`);
+    await fh.sync();
+  } finally { await fh.close(); }
+}
+
+/** Gehören die Bücher zum bisherigen Stand des Ziels und sind sie nicht kürzer als dort je gesehen? */
+async function buecherSindAktuell(buecher, ziel) {
+  const lesen = (/** @type {string} */ s) => umschlagDaten(path.join(ziel, "centric", dateiname(s))).catch(() => null);
+  for (const art of ["codes", "konten"]) {
+    const anker = await lesen(BUCH_ANKER[art]);
+    if (!anker || !buecher[art] || !buecher[art].ids.includes(anker.id)) return false;
+  }
+  const hoechst = await lesen(HOECHSTSTAND);
+  return !hoechst || Object.keys(BUECHER).every((art) =>
+    !(Number.isInteger(hoechst[art]) && hoechst[art] > eintragZahl(buecher[art], /** @type {any} */ (art))));
+}
+
+/** Trägt das Zustandsverzeichnis nichts vom Widerrufstand (Bücher, Höchststand-Spiegel, Sperre, Referenzen, Protokoll, Epoche)? */
+async function zustandIstNeu(z) {
+  const W = await import("../server/lib/widerrufstand.mjs");
+  const { PROTOKOLL_DATEI } = await import("../server/lib/widerrufprotokoll.mjs");
+  const { EPOCHE_DATEI } = await import("../server/lib/schluesselepoche.mjs");
+  /* Delta-Review: auch Protokoll und Schlüsselepoche belegen einen benutzten Zustand. */
+  const namen = [...Object.values(BUECHER), W.HOECHST_SPIEGEL, W.SPERRE_DATEI, W.SPERRE_REFERENZ, PROTOKOLL_DATEI, EPOCHE_DATEI];
+  for (const n of namen) if (await lstat(path.join(z, n)).then(() => true, (e) => e.code !== "ENOENT")) return false;
+  return true;
+}
+
+/** Trägt die Sicherung überhaupt etwas, das ein veralteter Stand wieder öffnen könnte? (Betreiberkonten und benannte
+ * Verwalterschlüssel zählen hier nicht mit.) */
+async function hatAlteZugaenge(stufe) {
+  if ((await aufOrdnern(stufe, null, raeumeMitZugaengen)).size) return true;
+  const { konten } = await kontenImOrdner(path.join(stufe, "centric"));
+  return Object.values(konten).some((k) => k && !k.gesperrt && k.rolle !== "betreiber");
+}
+
+/**
+ * Darf zurückgespielt werden, und wie? Verlässlich ist der Stand, wenn er die vom Betreiber festgehaltene Marke trägt
+ * oder zum bisherigen Stand dieses Ziels gehört. Sonst nur ausdrücklich ohne ihn (dann gilt kein alter Zugang).
+ * Vor jedem Schreiben in die Bücher aufrufen.
+ */
+async function widerrufstandBeurteilen({ zustandsVerz, ziel, stufe, erwartet, ohne }) {
+  const { widerrufstandMarke } = await import("../server/lib/widerrufstand.mjs");
+  const buecher = await buecherLesen(zustandsVerz);
+  const { marke, zahlen } = widerrufstandMarke(buecher);
+  if (erwartet) {
+    if (erwartet !== marke || !buecher.codes || !buecher.konten)
+      throw new SicherungsFehler(`Der Widerrufstand stimmt nicht: Die Bücher in ${zustandsVerz} tragen die Marke ${marke}, erwartet `
+        + `ist ${erwartet} (älterer oder anderer Stand). Die jüngste Kopie mit --widerrufbuch-kopie einbringen. Es wurde nichts zurückgespielt.`, 2);
+    return { weg: ohne ? "ohne" : "marke", marke, zahlen };
+  }
+  if (ohne) return { weg: "ohne", marke, zahlen };
+  if (await buecherSindAktuell(buecher, ziel)) return { weg: "bisheriger-stand", marke, zahlen };
+  if (!(await hatAlteZugaenge(stufe))) return { weg: "keine-alten-zugaenge", marke, zahlen };
+  throw new SicherungsFehler("Kein verlässlicher Widerrufstand: Ob die Bücher im Zustandsverzeichnis aktuell sind, ist an diesem Ziel "
+    + "nicht erkennbar (neuer Server, leeres Ziel oder älterer Zustand). Entweder --widerrufstand <Marke> (vom bisherigen Server "
+    + "bzw. aus der getrennten Verwahrung) oder --ohne-widerrufstand <Aktenzeichen> (Daten zurück, kein alter Zugang gilt, "
+    + `Freigabe je Person). ${OHNE_ENDGUELTIG} BETRIEBSHANDBUCH.md, Widerrufstand. Es wurde nichts zurückgespielt.`, 2);
+}
+
+/* ---------------------------------------------------------------------------
+   P0: Sperre nach Rücksprung (server/lib/widerrufstand.mjs) — kontrollierte Freigabe
+   --------------------------------------------------------------------------- */
+const MARKE_GESPERRT = "Widerrufstand über die Marke: Sie belegt nur, dass die Bücher dem festgehaltenen Stand gleichen, nicht, "
+  + "dass er der jüngste ist. Der Server startet deshalb GESPERRT (nur der Betreiberzugang gilt). Freigabe: "
+  + "`widerrufstand-freigeben --zustand <Ordner> --aktenzeichen <AZ> --kopie <jüngste Buchkopie außer Haus>` "
+  + "(vorher ggf. widerrufbuch-vereinen mit dieser Kopie).";
+
+/**
+ * Höchststand (Ablage `store` und Spiegel in `z`) nach dem Stand der Bücher in `z` nachziehen — nie kleiner; eine andere
+ * Linie bleibt unverändert (der Server meldet sie), außer für `neueLinie`. Unlesbar: Abbruch.
+ * @param {{z: string, store: any, neueLinie?: string[]}} o
+ */
+async function hoechstWerkzeug({ z, store, neueLinie = [] }) {
+  const W = await import("../server/lib/widerrufstand.mjs");
+  const buecher = await buecherLesen(z);
+  const ha = await W.hoechstAblageLesen(store), hz = await W.hoechstSpiegelLesen(z);
+  if (ha.lage === "unlesbar" || hz.lage === "unlesbar")
+    throw new SicherungsFehler("Höchststand des Widerrufstands nicht lesbar (Ablage oder Zustand). Nichts weiter geschrieben.", 2);
+  const { wert } = W.hoechstVereinen([ha.wert, hz.wert]);
+  await W.hoechstSchreiben(store, z, W.hoechstNachziehen(wert, buecher, eintragZahl, neueLinie), { ablage: ha.wert, spiegel: hz.wert });
+}
+
+/**
+ * `widerrufstand-freigeben`: die Sperre nach einem Rücksprung aufheben — bei stehendem Server, nur wenn die Bücher
+ * nachweislich vollständig sind (Review B1: jeder Zweifel weist ab, nie Freigabe):
+ *   `daten` ist die Ablage dieses Zustands (Anker beider Bücher vorhanden und passend);
+ *   Höchststand lesbar (Ablage und Spiegel), dieselbe Buchlinie, Zahlen erreicht — fehlt er an beiden Orten, nur mit
+ *   `ohneHoechststand`; eine abweichende Linie nur mit `linieUebernehmen` (dann mit Kopie);
+ *   jede festgehaltene Referenz und jede angegebene Kopie ganz enthalten; ohne vollständige Referenz Kopien zu beiden
+ *   Zugangsbüchern Pflicht.
+ * Hängt an keiner Anmeldung: Prozess auf dem Host mit CENTRIC_PFEFFER.
+ * @param {{zustand: string, daten: string, kopien?: string[], aktenzeichen: string, serverUrl?: string,
+ *          serverPruefen?: boolean, jetzt?: Date, ohneHoechststand?: boolean, linieUebernehmen?: boolean}} o
+ */
+export async function widerrufstandFreigeben({ zustand, daten, kopien = [], aktenzeichen, serverUrl, serverPruefen = true,
+  jetzt = new Date(), ohneHoechststand = false, linieUebernehmen = false }) {
+  pfefferPflicht();
+  const az = aktenzeichenPruefen(aktenzeichen, "--aktenzeichen");
+  if (typeof daten !== "string" || !daten.trim())
+    throw new SicherungsFehler("--daten fehlt (und CENTRIC_DATEN ist leer): Die Ablage muss ausdrücklich genannt sein. Die Sperre bleibt.", 2);
+  const d = path.resolve(daten);
+  const z = zustandOrtPruefen(zustand, d);
+  if (serverPruefen) {
+    const url = serverUrl || `http://127.0.0.1:${process.env.PORT || 3000}/gesund`;
+    if (await serverLaeuft(url)) throw new SicherungsFehler(`Unter ${url} antwortet ein Server. Erst stoppen. Nichts wurde angefasst.`);
+  }
+  if (await ablageBelegt(d))
+    throw new SicherungsFehler("Die Ablage ist in Benutzung (Prozesssperre .prozess: ein Server läuft). Erst stoppen. Nichts wurde angefasst.");
+  const W = await import("../server/lib/widerrufstand.mjs");
+  const bleibt = "Die Sperre bleibt; nichts wurde geschrieben.";
+  const s = await W.sperreLesen(z);
+  const vermerk = await aufOrdnern(d, z, (st) => W.sperrvermerkLesen(st));
+  if ((!s || !s.offen) && !vermerk.da) return { freigegeben: false, grund: s ? "schon freigegeben" : "keine Sperre" };
+  const buecher = await buecherLesen(z);
+  for (const art of ["codes", "konten"]) {
+    if (!buecher[art]) throw new SicherungsFehler(`${BUECHER[art]} fehlt. ${bleibt}`, 2);
+    const anker = await umschlagDaten(path.join(d, "centric", dateiname(BUCH_ANKER[art])))
+      .catch(() => { throw new SicherungsFehler(`Der Anker von ${BUECHER[art]} in der Ablage ist beschädigt. ${bleibt}`, 2); });
+    if (!anker || typeof anker.id !== "string")
+      throw new SicherungsFehler(`In ${d} fehlt der Anker von ${BUECHER[art]}: keine (oder nicht diese) Ablage. ${bleibt}`, 2);
+    if (!buecher[art].ids.includes(anker.id))
+      throw new SicherungsFehler(`${BUECHER[art]} gehört nicht zur Ablage ${d}. ${bleibt}`, 2);
+  }
+  /* Höchststand: lesbar, Linie, Zahlen. */
+  const ha = await aufOrdnern(d, z, (st) => W.hoechstAblageLesen(st)), hz = await W.hoechstSpiegelLesen(z);
+  if (ha.lage === "unlesbar" || hz.lage === "unlesbar")
+    throw new SicherungsFehler(`Höchststand nicht lesbar (Ablage: ${ha.lage}, Zustand: ${hz.lage}). Vollständigkeit nicht prüfbar. ${bleibt}`, 2);
+  if (ha.lage === "fehlt" && hz.lage === "fehlt" && !ohneHoechststand)
+    throw new SicherungsFehler("Höchststand fehlt in Ablage und Zustand: Vollständigkeit nicht prüfbar. Nur bewusst mit "
+      + `--ohne-hoechststand (Aktenzeichen ist Pflicht). ${bleibt}`, 2);
+  const { wert, konflikt } = W.hoechstVereinen([ha.wert, hz.wert]);
+  const p = W.hoechstPruefen(wert, buecher, eintragZahl, BUECHER);
+  const abweichend = [...new Set([...konflikt.map((a) => BUECHER[a]), ...p.linie])];
+  if (abweichend.length && !linieUebernehmen)
+    throw new SicherungsFehler(`Buchlinie weicht vom Vermerk ab (${abweichend.join(", ")}): ein älteres oder fremdes Buch? Nur bewusst mit `
+      + `--linie-uebernehmen und Kopie. ${bleibt}`, 2);
+  if (p.fehlend > 0)
+    throw new SicherungsFehler(`${p.fehlend} Einträge fehlen gegenüber dem Höchststand (${p.buecher.join(", ")}), und keine Kopie trägt sie. `
+      + "Vollständigkeit nicht nachweisbar: jüngere Kopie beschaffen und vereinigen. Sonst bleibt nur wiederherstellen "
+      + `--ohne-widerrufstand (endgültige Folgen). ${bleibt}`, 2);
+  /* Referenzen und Kopien. */
+  const erkennungen = s && !s.beschaedigt ? /** @type {any[]} */ (s.inhalt.erkennungen) : [];
+  const referenzen = erkennungen.filter((e) => typeof e.referenz === "string").map((e) => path.join(z, e.referenz));
+  const kopiePflicht = !s || s.beschaedigt || !erkennungen.length || erkennungen.some((e) => typeof e.referenz !== "string")
+    || abweichend.length > 0;
+  if (kopiePflicht && !kopien.length)
+    throw new SicherungsFehler("Zu dieser Sperre gibt es keine vollständige Referenz: Kopien beider Bücher angeben "
+      + `(--kopie, die jüngste außer Haus). ${bleibt}`, 2);
+  let gelesen = 0;
+  /** @type {Set<string>} */ const kopieArten = new Set();
+  /** @type {Array<{art: string, id: string, zahl: number}>} */ const kopieLinien = [];
+  /** @type {Array<{art: string, datei: string, geaendert: string}>} */ const herkunft = [];
+  for (const [quelle, istKopie] of [...referenzen.map((r) => [r, false]), ...kopien.map((k) => [k, true])]) {
+    for (const k of await kopienFinden([/** @type {string} */ (quelle)])) {
+      const alt = await kopieLesen(k);
+      gelesen++;
+      if (istKopie) {
+        kopieArten.add(k.art);
+        if (alt && typeof alt.id === "string") kopieLinien.push({ art: k.art, id: alt.id, zahl: eintragZahl(alt, /** @type {any} */ (k.art)) });
+        herkunft.push({ art: k.art, datei: k.datei, geaendert: (await stat(k.datei)).mtime.toISOString() });
+      }
+      if (buecher[k.art] && k.art !== "loeschungen" && !gemeinsameHerkunft(buecher[k.art], alt))
+        throw new SicherungsFehler(`Die Kopie ${k.datei} stammt aus einer anderen Umgebung. ${bleibt}`, 2);
+      const f = fehlendeEintraege(buecher[k.art], alt, /** @type {any} */ (k.art));
+      if (f > 0)
+        throw new SicherungsFehler(`${f} Einträge aus ${k.datei} fehlen in ${BUECHER[k.art]}: Erst widerrufbuch-vereinen --kopie `
+          + `${quelle}. ${bleibt}`, 2);
+    }
+  }
+  if (kopiePflicht && !(kopieArten.has("codes") && kopieArten.has("konten")))
+    throw new SicherungsFehler(`Kopien müssen beide Zugangsbücher (${BUECHER.codes}, ${BUECHER.konten}) enthalten. ${bleibt}`, 2);
+  /* Review R2: Eine Linie übernehmen nur mit einer Kopie der VERMERKTEN Linie, die im vorliegenden Buch ganz enthalten ist
+     (oben geprüft) — eine alte Kopie der zurückgelegten alten Linie belegt nichts. */
+  for (const art of ["codes", "konten"].filter((a) => abweichend.includes(BUECHER[a]))) {
+    const vermerkt = [ha.wert, hz.wert].map((h) => (h && h.buch && typeof h.buch[art] === "string" ? h.buch[art] : null)).filter(Boolean);
+    /* Nachprüfung S1: Die Kopie muss auch den vermerkten Höchststand ihrer Linie erreichen (eine veraltete belegt nichts). */
+    const soll = (/** @type {string} */ id) => Math.max(0, ...[ha.wert, hz.wert]
+      .filter((h) => h && h.buch && h.buch[art] === id && Number.isInteger(h[art])).map((h) => h[art]));
+    const passend = kopieLinien.filter((k) => k.art === art && vermerkt.includes(k.id));
+    if (passend.length && !passend.some((k) => k.zahl >= soll(k.id)))
+      throw new SicherungsFehler(`--linie-uebernehmen: Die Kopie von ${BUECHER[art]} trägt weniger Einträge als der vermerkte Höchststand `
+        + `ihrer Linie (${Math.max(...passend.map((k) => k.zahl))} < ${soll(passend[0].id)}): veraltet. Die jüngste Kopie vorlegen. ${bleibt}`, 2);
+    if (!passend.length)
+      throw new SicherungsFehler(`--linie-uebernehmen: Keine Kopie von ${BUECHER[art]} aus der vermerkten (jüngsten) Linie. Eine Kopie `
+        + `der zurückgelegten Linie belegt nicht, dass nichts fehlt. Die jüngste Kopie zurücklegen bzw. vereinigen, sonst nur `
+        + `wiederherstellen --ohne-widerrufstand. ${bleibt}`, 2);
+  }
+  const { marke } = W.widerrufstandMarke(/** @type {any} */ (buecher));
+  const neueLinie = linieUebernehmen ? ["codes", "konten"].filter((a) => abweichend.includes(BUECHER[a])) : [];
+  await protokollieren(z, { zeit: jetzt.toISOString(), befehl: "widerrufstand-freigeben", aktenzeichen: az, marke,
+    kopien: gelesen, herkunft, ...(ohneHoechststand ? { ohneHoechststand: true } : {}), ...(neueLinie.length ? { neueLinie } : {}),
+    erkennungen: erkennungen.map((e) => ({ zeit: e.zeit, quelle: e.quelle, fehlend: e.fehlend })) });
+  await aufOrdnern(d, z, async (st) => {
+    await W.hoechstSchreiben(st, z, W.hoechstNachziehen(wert, buecher, eintragZahl, neueLinie), { ablage: ha.wert, spiegel: hz.wert });
+    await W.sperreFreigeben(z, { aktenzeichen: az, marke, kopien: gelesen, zeit: jetzt.toISOString() }, st);
+  });
+  return { freigegeben: true, marke, kopien: gelesen, erkennungen: erkennungen.length };
+}
+
+/* „ohne" ist eine dauerhafte Entscheidung, kein Ersatz für die vorübergehende Sperre (Betreiberentscheidung S1). */
+const OHNE_ENDGUELTIG = "Achtung, „--ohne-widerrufstand“ ersetzt nicht die vorübergehende Sperre: Codes ohne Person und "
+  + "Verwalterschlüssel sind danach endgültig gesperrt, offene Einladungen beendet, Kalender-Feeds neu einzurichten. "
+  + "Solange eine Kopie der Widerrufbücher beschaffbar ist, erst diese holen.";
+
+/** Die Zeile zu `alleZugaengeRuhen` — nur Anzahlen. */
+const ruhenMeldung = (az, n) => `Ohne verlässlichen Widerrufstand (${az}): ${n.personen} Personen mit Zugang ruhen, ${n.codes} `
+  + `Zugangscodes ohne Person und ${n.verwalter} Verwalterschlüssel gesperrt, ${n.einladungen} offene Einladungen beendet. `
+  + `${n.betreiber} Betreiberzugänge bleiben — vor dem Start prüfen. Frühere Zugänge werden nicht wieder freigegeben: Leitungen `
+  + "erhalten neue durch die Neuerteilung im Betreiberwerkzeug, andere durch eine Einladung der Leitung.";
+
+/**
+ * Bewusster Neuanfang eines verlorenen Buchs: Was darin stand, ist unbekannt. Der Betreiber entscheidet ausdrücklich,
+ * ob die alten Zugänge ruhen oder (auf seine Verantwortung) gelten.
+ */
+function entscheidungBeiVerlust({ ohneWiderrufstand, alteZugaengeFreigeben }) {
+  if (!!ohneWiderrufstand === !!alteZugaengeFreigeben)
+    throw new SicherungsFehler("Die Ablage kennt ein Widerrufbuch, das fehlt — was darin stand, ist unbekannt. Genau eines angeben: "
+      + "--ohne-widerrufstand <Aktenzeichen> (kein alter Zugang gilt, Freigabe je Person) oder "
+      + "--alte-zugaenge-freigeben <Aktenzeichen> (alte Zugänge gelten wieder, auch inzwischen widerrufene). "
+      + `${OHNE_ENDGUELTIG} Nichts wurde angefasst.`, 2);
+  return ohneWiderrufstand
+    ? { weg: "ohne", aktenzeichen: aktenzeichenPruefen(ohneWiderrufstand, "--ohne-widerrufstand") }
+    : { weg: "freigegeben", aktenzeichen: aktenzeichenPruefen(alteZugaengeFreigeben, "--alte-zugaenge-freigeben") };
+}
+
+/**
+ * „Ohne verlässlichen Widerrufstand": zuerst alle alten Zugänge ruhend setzen bzw. sperren — BEVOR das neue Buch
+ * entsteht. Das Buch ist der letzte Schritt: Bricht der Lauf davor ab, fehlt es weiter (der Server lässt dann nichts
+ * gelten), und derselbe Aufruf vollendet ihn. Nie erst das Buch und dann die Sperren.
+ */
+async function ruhenVorDemBuch({ z, daten, entscheidung }) {
+  if (entscheidung?.weg !== "ohne") return null;
+  const { alleZugaengeRuhen } = await import("../server/lib/widerrufstand.mjs");
+  const n = await aufOrdnern(daten, z, (st) => alleZugaengeRuhen(st));
+  if (n.unlesbar)
+    throw new SicherungsFehler(`${n.unlesbar} Raum/Räume nicht lesbar: Die Personen dort ruhen nicht. Kein Buch geschrieben. `
+      + "Ursache beheben und denselben Aufruf wiederholen (BETRIEBSHANDBUCH.md, Widerrufstand).", 2);
+  return n;
+}
+
+/** Entscheidung festhalten — vor dem Schreiben des Buchs. */
+async function entscheidungVermerken({ z, befehl, entscheidung, ruhend }) {
+  if (entscheidung) await protokollieren(z, { zeit: new Date().toISOString(), befehl, ...entscheidung, ...(ruhend ? { zahlen: ruhend } : {}) });
+}
+
+/* ---------------------------------------------------------------------------
+   Austritte nach dem Sicherungsstand (S1)
+   --------------------------------------------------------------------------- */
+
+/** Die Ablage- und Zustandsbibliothek für die Dauer von `arbeit` auf andere Ordner richten (nur im Werkzeugprozess). */
+async function aufOrdnern(daten, zustand, arbeit) {
+  const vorher = { CENTRIC_DATEN: process.env.CENTRIC_DATEN, CENTRIC_ZUSTAND: process.env.CENTRIC_ZUSTAND };
+  process.env.CENTRIC_DATEN = daten;
+  if (zustand) process.env.CENTRIC_ZUSTAND = zustand;
+  try { return await arbeit(getStore({ name: "centric", consistency: "strong" })); }
+  finally {
+    for (const [k, v] of Object.entries(vorher)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+}
+
+/* Räume, in denen Zugänge an Personen hängen und offen sind (Codes, Konto-Mitgliedschaften). */
+async function raeumeMitZugaengen(store) {
+  const { alleKontenStreng, dauerhaftUnlesbar } = await import("../server/lib/konten.mjs");
+  const aus = new Set();
+  const person = (x) => x && x.person !== undefined && x.person !== null && x.person !== "";
+  for (const k of Object.values(await alleKontenStreng(store, { beschaedigt: new Set() })))
+    if (person(k) && !k.gesperrt && k.rolle !== "betreiber") aus.add(k.bestand);
+  for (const b of (await store.list({ prefix: "mitglied:" })).blobs) {
+    let m;
+    try { m = await store.get(b.key, { type: "json" }); }
+    catch (e) { if (dauerhaftUnlesbar(e)) continue; throw e; }
+    if (person(m) && m.status !== "entzogen") aus.add(m.raum);
+  }
+  return aus;
+}
+
+const raeumeIn = async (store) => {
+  const aus = new Set();
+  for (const praefix of BESTAND_PRAEFIXE)
+    for (const b of (await store.list({ prefix: praefix })).blobs) aus.add(b.key.slice(praefix.length));
+  return aus;
+};
+
+/**
+ * Ein Austritt sperrt nichts; ein älterer Stand ließe die Person wieder gelten und damit ihre Zugänge. Wer laut der
+ * BISHERIGEN Ablage ausgeschieden, anonymisiert oder entfernt ist, laut Sicherung aber gilt, ist ein Rückkehrer
+ * (dieselbe Regel wie beim Speichern): seine Zugänge enden in der Stufe, mit Eintrag in die Widerrufbücher, bevor
+ * getauscht wird. Wer bisher nur deaktiviert ist oder ruht, ruht auch im zurückgespielten Stand (`zugangRuht`). Ohne bisherigen Stand
+ * (neuer Rechner) ist das nicht erkennbar; dann wird es gemeldet.
+ * @param {{ziel: string, stufe: string, zustandsVerz: string|null, jetzt: Date,
+ *   meldung: (s: string) => void}} o
+ */
+export async function austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, meldung, ungeprueftErlaubt = false }) {
+  /* Erst hier geladen: Die übrigen Befehle des Werkzeugs brauchen nichts davon. */
+  const [{ bestandKernLesenStreng, betriebsfolgeNachtragen, ruheNachtragen }, { rueckkehrer, ruheFortschreiben },
+    { betriebstag }, { frueherVerwendet },
+    { zugaengeDerPersonenZurueckziehen, BETRIEB_ENTFERNT }, { betriebsfolgeNachRuecksprung }] = await Promise.all([import("../server/lib/bestand.mjs"),
+    import("../server/lib/rueckkehr.mjs"), import("../server/lib/betriebszeit.mjs"),
+    import("../server/lib/fruehere-kennungen.mjs"), import("../server/lib/wiedereintritt-zugaenge.mjs"),
+    import("../server/lib/betriebsfolge.mjs")]);
+  const heute = betriebstag(jetzt);
+  /** @type {Map<string, {mandantId: string, personId: string, betriebEntfernt?: boolean}[]>} */ const jeRaum = new Map();
+  /** @type {string[]} */ const unklar = [];
+  /** @type {Map<string, any>} Raum → Verlauf der Betriebsliste */ const folgen = new Map();
+  /** @type {Map<string, {mandantId: string, personId: string}[]>} */ const ruhende = new Map();
+  /** @type {string[]} */ const ohneVermerk = [];
+  let fehlend = 0, entfernte = 0;
+  const bisher = await aufOrdnern(ziel, null, raeumeIn);
+  const inSicherung = await aufOrdnern(stufe, null, raeumeIn);
+  /* Kein bisheriger Stand, aber noch offene Zugänge (Ablageschaden, beiseitegelegter Raum): Wer seither ausgeschieden
+     ist, lässt sich nicht erkennen. Das Zurückspielen öffnete ihn wieder — nur auf ausdrückliche Anweisung. */
+  const mitZugang = await aufOrdnern(ziel, null, raeumeMitZugaengen);
+  const blind = [...inSicherung].filter((raum) => !bisher.has(raum) && mitZugang.has(raum));
+  if (blind.length) {
+    const liste = `${blind.length} Raum/Räume ohne bisherigen Stand, aber mit offenen Zugängen (${blind.slice(0, 3).join(", ")})`;
+    if (!ungeprueftErlaubt)
+      throw new SicherungsFehler(`Austrittsabgleich: ${liste}. Austritte nach dem Sicherungsstand sind dort nicht erkennbar. `
+        + "Trotzdem zurückspielen: --austritte-ungeprueft, dann vor dem Start die Zugänge prüfen (RESTORE-ANLEITUNG.md). "
+        + "Nichts wurde angefasst.", 2);
+    meldung(`Austrittsabgleich: ${liste} — NICHT abgeglichen (--austritte-ungeprueft). Vor dem Start die Zugänge prüfen.`);
+  }
+  if (!bisher.size) {
+    meldung("Austrittsabgleich: Es gibt keinen bisherigen Stand. Austritte NACH dem Sicherungsstand sind nicht erkennbar — "
+      + "vor dem Start des Servers die betroffenen Zugänge prüfen (RESTORE-ANLEITUNG.md).");
+    return { personen: 0 };
+  }
+  for (const raum of inSicherung) {
+    if (!bisher.has(raum)) { fehlend++; continue; }
+    try {
+      /* Personen stehen im Kern; eine beschädigte Monatsdatei hält den Abgleich nicht auf. */
+      const alt = await aufOrdnern(ziel, null, (st) => bestandKernLesenStreng(st, raum));
+      const neu = await aufOrdnern(stufe, null, (st) => bestandKernLesenStreng(st, raum));
+      /* Nie still übergehen: Ohne lesbaren Stand lässt sich nichts vergleichen. */
+      if (!alt || !neu) { unklar.push(raum); continue; }
+      let zurueck = rueckkehrer(alt.bestand, neu.bestand, heute);
+      const ruht = (ruheFortschreiben(alt.bestand, neu.bestand, heute).mandanten || []).flatMap((m) =>
+        (m && Array.isArray(m.personen) ? m.personen : []).filter((p) => p && p.zugangRuht)
+          .map((p) => ({ mandantId: m.id, personId: String(p.id) })));
+      if (ruht.length) ruhende.set(raum, ruht);
+      const unbekannt = zurueck.filter((x) => x.unbekannt);
+      if (unbekannt.length) zurueck = [...zurueck.filter((x) => !x.unbekannt),
+        ...await aufOrdnern(ziel, null, (st) => frueherVerwendet(st, raum, unbekannt))];
+      /* Betriebe, die seit der Sicherung entfernt wurden: Der Verlauf geht mit, ihre Zugänge enden. */
+      const f = betriebsfolgeNachRuecksprung(alt.bestand, neu.bestand);
+      if (f.aendert) folgen.set(raum, f.folge);
+      const heutige = new Set((alt.bestand.mandanten || []).map((m) => m && m.id));
+      const weg = new Set(f.seither);
+      for (const m of neu.bestand.mandanten || []) {
+        if (!m || typeof m.id !== "string" || !m.id) continue;
+        if (!weg.has(m.id)) { if (!heutige.has(m.id)) ohneVermerk.push(`${raum}/${m.id}`); continue; }
+        entfernte++;
+        for (const p of Array.isArray(m.personen) ? m.personen : [])
+          if (p && p.id !== undefined && p.id !== null && p.id !== ""
+            && !zurueck.some((x) => x.mandantId === m.id && x.personId === String(p.id)))
+            zurueck.push({ mandantId: m.id, personId: String(p.id), unbekannt: false, betriebEntfernt: true });
+      }
+      if (zurueck.length) jeRaum.set(raum, zurueck);
+    } catch { unklar.push(raum); }
+  }
+  if (unklar.length)
+    throw new SicherungsFehler(`Austrittsabgleich: ${unklar.length} Raum/Räume nicht lesbar (${unklar.slice(0, 3).join(", ")}). `
+      + "Ohne sie lassen sich Austritte nach dem Sicherungsstand nicht erkennen. Nichts wurde angefasst.", 2);
+  if (ohneVermerk.length) {
+    const liste = `${ohneVermerk.length} Betrieb(e) der Sicherung fehlen im bisherigen Stand ohne Vermerk einer Entfernung `
+      + `(${ohneVermerk.slice(0, 3).join(", ")})`;
+    if (!ungeprueftErlaubt)
+      throw new SicherungsFehler(`Austrittsabgleich: ${liste}. Ob ihre Zugänge wieder gelten dürfen, ist nicht erkennbar. `
+        + "Trotzdem zurückspielen: --austritte-ungeprueft, dann vor dem Start die Zugänge prüfen (RESTORE-ANLEITUNG.md). "
+        + "Nichts wurde angefasst.", 2);
+    meldung(`Austrittsabgleich: ${liste} — NICHT abgeglichen (--austritte-ungeprueft). Vor dem Start die Zugänge prüfen.`);
+  }
+  if (fehlend)
+    meldung(`Austrittsabgleich: ${fehlend} Raum/Räume der Sicherung haben keinen bisherigen Stand (gelöscht oder beiseitegelegt) `
+      + "und sind nicht abgeglichen.");
+  if (ruhende.size) await aufOrdnern(stufe, null, async (st) => {
+    for (const [raum, liste] of ruhende) await ruheNachtragen(st, raum, liste);
+  });
+  if (!jeRaum.size && !folgen.size) return { personen: 0 };
+  if (!zustandsVerz)
+    throw new SicherungsFehler("Die Sicherung ließe ausgeschiedene Personen wieder gelten. Ihre Zugänge zu beenden braucht "
+      + "--zustand (Widerrufbücher). Nichts wurde angefasst.", 2);
+  let personen = 0, codes = 0, konten = 0;
+  await aufOrdnern(stufe, zustandsVerz, async (st) => {
+    for (const [raum, liste] of jeRaum) {
+      /* Entfernte Betriebe zuerst und mit eigenem Grund: Ein Code ohne Betrieb, der zu beidem passt, bleibt gesperrt. */
+      for (const [durch, gruppe] of [[BETRIEB_ENTFERNT, liste.filter((x) => x.betriebEntfernt)],
+        ["Rückkehr der Person", liste.filter((x) => !x.betriebEntfernt)]]) {
+        if (!gruppe.length) continue;
+        const r = await zugaengeDerPersonenZurueckziehen(st, { raum, personen: gruppe, durch });
+        codes += r.codes; konten += r.konten;
+      }
+      personen += liste.length;
+    }
+    for (const [raum, folge] of folgen) await betriebsfolgeNachtragen(st, raum, folge);
+  });
+  if (entfernte) meldung(`Austrittsabgleich: ${entfernte} Betrieb(e) wurden nach der Sicherung entfernt. Sie stehen wieder in den `
+    + "Daten; ihre bisherigen Zugänge bleiben beendet.");
+  if (!jeRaum.size) return { personen: 0 };
+  meldung(`Austrittsabgleich: ${personen} Person(en) gelten in der Sicherung, aber nicht im bisherigen Stand. Ihre Zugänge `
+    + `bleiben beendet: ${codes} Codes gesperrt, ${konten} Konto-Zuordnungen entzogen.`);
+  return { personen };
 }
 
 /* ---------------------------------------------------------------------------
@@ -869,11 +1365,11 @@ async function kontoStandImOrdner(dir) {
  * Anker der Sicherung. Wirft SicherungsFehler oder KontoWiderrufbuchFehler.
  * @param {{zustandsVerz: string, stufe: string}} o
  */
-export async function kontobuchVorpruefen({ zustandsVerz, stufe }) {
+export async function kontobuchVorpruefen({ zustandsVerz, stufe, verlustErlaubt = false }) {
   const buchVorher = await kontobuchLesen(zustandsVerz);
   const ankerDatei = path.join(stufe, "centric", dateiname(KONTOBUCH_ANKER));
   const anker = await umschlagDaten(ankerDatei).catch(() => { throw new SicherungsFehler("Der Anker des Konto-Widerrufbuchs in der Sicherung ist beschädigt. Nichts wurde angefasst.", 2); });
-  if (!buchVorher && anker)
+  if (!buchVorher && anker && !verlustErlaubt)
     throw new SicherungsFehler(`Das Konto-Widerrufbuch fehlt in ${zustandsVerz}, die Sicherung kennt aber eines. Ohne es lebten `
       + "gesperrte Konten und entzogene Mitgliedschaften wieder auf. Erst die Kopie des Konto-Widerrufbuchs zurücklegen "
       + "(BEREITSTELLUNG.md §5.4) oder bewusst `kontowiderrufbuch-neu` aufrufen. Nichts wurde angefasst.", 2);
@@ -888,9 +1384,10 @@ export async function kontobuchVorpruefen({ zustandsVerz, stufe }) {
  * vermerken, Buch schreiben. Wirft bei jedem Zweifel (dann wird nichts getauscht).
  * @param {{zustandsVerz: string, stufe: string, ziel: string, manifest: any, jetzt: Date}} o
  */
-export async function kontobuchVorbereiten({ zustandsVerz, stufe, ziel, manifest, jetzt }) {
-  const { buchVorher, anker, ankerDatei } = await kontobuchVorpruefen({ zustandsVerz, stufe });
+export async function kontobuchVorbereiten({ zustandsVerz, stufe, ziel, manifest, jetzt, verlustErlaubt = false }) {
+  const { buchVorher, anker, ankerDatei } = await kontobuchVorpruefen({ zustandsVerz, stufe, verlustErlaubt });
   const buch = buchVorher ? structuredClone(buchVorher) : kontobuchNeu();
+  if (!buchVorher && anker && /^[0-9a-f]{32}$/.test(anker.id)) buch.ids.push(anker.id);
   const eingesammelt = kontobuchEinsammeln(buch, await kontoStandImOrdner(path.join(ziel, "centric")));
   const stufeStand = await kontoStandImOrdner(path.join(stufe, "centric"));
   kontobuchEinsammeln(buch, stufeStand);
@@ -915,7 +1412,8 @@ export async function kontobuchVorbereiten({ zustandsVerz, stufe, ziel, manifest
  * Buch stand, ist danach nicht mehr geschützt (Restrisiko, BE-3).
  * @param {{zustand: string, daten: string, serverUrl?: string, serverPruefen?: boolean}} o
  */
-export async function kontowiderrufbuchNeu({ zustand, daten, serverUrl, serverPruefen = true }) {
+export async function kontowiderrufbuchNeu({ zustand, daten, serverUrl, serverPruefen = true,
+  ohneWiderrufstand = null, alteZugaengeFreigeben = null }) {
   const z = zustandOrtPruefen(zustand, path.resolve(daten));
   if (serverPruefen) {
     const url = serverUrl || `http://127.0.0.1:${process.env.PORT || 3000}/gesund`;
@@ -928,10 +1426,20 @@ export async function kontowiderrufbuchNeu({ zustand, daten, serverUrl, serverPr
     throw new SicherungsFehler("Die Ablage ist in Benutzung (Prozesssperre .prozess: ein Server läuft). Erst stoppen. Nichts wurde angefasst.");
   const buch = kontobuchNeu();
   const ankerAlt = await umschlagDaten(path.join(path.resolve(daten), "centric", dateiname(KONTOBUCH_ANKER))).catch(() => null);
+  const entscheidung = ankerAlt ? entscheidungBeiVerlust({ ohneWiderrufstand, alteZugaengeFreigeben }) : null;
   if (ankerAlt && /^[0-9a-f]{32}$/.test(ankerAlt.id)) buch.ids.push(ankerAlt.id);
+  const ruhend = await ruhenVorDemBuch({ z, daten: path.resolve(daten), entscheidung });
   const n = kontobuchEinsammeln(buch, await kontoStandImOrdner(path.join(path.resolve(daten), "centric")));
+  if (ruhend) {
+    /* Die Ruhe steht schon beim Entstehen im Buch (ein Schreibvorgang). */
+    const { einschraenkungenLesen, einschraenkungenInsBuch } = await import("../server/lib/widerrufstand.mjs");
+    einschraenkungenInsBuch(buch, await aufOrdnern(path.resolve(daten), z, einschraenkungenLesen));
+  }
+  await entscheidungVermerken({ z, befehl: "kontowiderrufbuch-neu", entscheidung, ruhend });
   await kontobuchSchreiben(z, buch);
-  return { eintraege: n };
+  /* P0 (Review B3): neue Buchlinie mit Vermerk im Höchststand. */
+  await aufOrdnern(path.resolve(daten), z, (st) => hoechstWerkzeug({ z, store: st, neueLinie: ["konten"] }));
+  return { eintraege: n, meldung: ruhend ? ruhenMeldung(entscheidung.aktenzeichen, ruhend) : null };
 }
 
 /**
@@ -940,7 +1448,8 @@ export async function kontowiderrufbuchNeu({ zustand, daten, serverUrl, serverPr
  * was nur im verlorenen Buch stand, ist damit nicht mehr geschützt (Restrisiko, BEREITSTELLUNG.md §5.4).
  * @param {{zustand: string, daten: string, serverUrl?: string, serverPruefen?: boolean}} o
  */
-export async function widerrufbuchNeu({ zustand, daten, serverUrl, serverPruefen = true }) {
+export async function widerrufbuchNeu({ zustand, daten, serverUrl, serverPruefen = true,
+  ohneWiderrufstand = null, alteZugaengeFreigeben = null }) {
   const z = zustandOrtPruefen(zustand, path.resolve(daten));
   if (serverPruefen) {
     const url = serverUrl || `http://127.0.0.1:${process.env.PORT || 3000}/gesund`;
@@ -954,10 +1463,21 @@ export async function widerrufbuchNeu({ zustand, daten, serverUrl, serverPruefen
   if (ankerAlt && /^[0-9a-f]{32}$/.test(ankerAlt.id)) buch.ids.push(ankerAlt.id);
   if (await ablageBelegt(path.resolve(daten)))
     throw new SicherungsFehler("Die Ablage ist in Benutzung (Prozesssperre .prozess: ein Server läuft). Erst stoppen. Nichts wurde angefasst.");
+  const entscheidung = ankerAlt ? entscheidungBeiVerlust({ ohneWiderrufstand, alteZugaengeFreigeben }) : null;
+  const ruhend = await ruhenVorDemBuch({ z, daten: path.resolve(daten), entscheidung });
+  if (ruhend && await kontobuchLesen(z)) {
+    /* Gibt es das Konto-Buch, steht die Ruhe auch darin; sonst sammelt sie dessen Neuanfang bzw. der Serverstart ein. */
+    const { einschraenkungenLesen, einschraenkungenNachtragen } = await import("../server/lib/widerrufstand.mjs");
+    await aufOrdnern(path.resolve(daten), z, async (st) => einschraenkungenNachtragen(st, await einschraenkungenLesen(st)));
+  }
+  /* Erst jetzt einsammeln: Die eben gesperrten Codes und Verwalterschlüssel gehören ins neue Buch. */
   const a = await kontenImOrdner(path.join(path.resolve(daten), "centric"));
   const n = einsammeln(buch, a.konten, a);
+  await entscheidungVermerken({ z, befehl: "widerrufbuch-neu", entscheidung, ruhend });
   await buchSchreiben(z, buch);
-  return { eintraege: n };
+  /* P0 (Review B3): Eine neue Buchlinie beginnt nur hier — mit Vermerk im Höchststand (Ablage und Spiegel). */
+  await aufOrdnern(path.resolve(daten), z, (st) => hoechstWerkzeug({ z, store: st, neueLinie: ["codes"] }));
+  return { eintraege: n, meldung: ruhend ? ruhenMeldung(entscheidung.aktenzeichen, ruhend) : null };
 }
 
 /* ---------------------------------------------------------------------------
@@ -968,10 +1488,13 @@ export async function widerrufbuchNeu({ zustand, daten, serverUrl, serverPruefen
 /** Art eines Buchs nach seinem Dateinamen. */
 const ART_VON_DATEI = Object.fromEntries(Object.entries(BUECHER).map(([art, datei]) => [datei, art]));
 /** @type {Record<string, (verz: string) => Promise<any>>} */
-const BUCH_LESER = { codes: (verz) => buchLesen(verz), konten: (verz) => kontobuchLesen(verz) };
+const BUCH_LESER = { codes: (verz) => buchLesen(verz), konten: (verz) => kontobuchLesen(verz),
+  loeschungen: (verz) => loeschbuchLesen(verz) };
 /** @type {Record<string, (verz: string, b: any) => Promise<any>>} */
-const BUCH_SCHREIBER = { codes: (verz, b) => buchSchreiben(verz, b), konten: (verz, b) => kontobuchSchreiben(verz, b) };
-const BUCH_ANKER = { codes: ANKER_SCHLUESSEL, konten: KONTOBUCH_ANKER };
+const BUCH_SCHREIBER = { codes: (verz, b) => buchSchreiben(verz, b), konten: (verz, b) => kontobuchSchreiben(verz, b),
+  loeschungen: (verz, b) => loeschbuchSchreiben(verz, b) };
+/* S-4: das Löschbuch (loeschungen.json) geht denselben Weg — eigene Sicherung, Vereinigen nur als Fortsetzung der Kette. */
+const BUCH_ANKER = { codes: ANKER_SCHLUESSEL, konten: KONTOBUCH_ANKER, loeschungen: LOESCHBUCH_ANKER };
 /** Unterordner des Zustandsverzeichnisses mit den Eingaben jeder Vereinigung (nie gelöscht). */
 export const VEREINEN_SICHERUNG = "vereinen-sicherung";
 
@@ -1043,7 +1566,7 @@ export async function widerrufbuchPruefen({ zustand, vorher = null }) {
       const alt = await kopieLesen(k);
       if (aktuell[k.art] && !gemeinsameHerkunft(aktuell[k.art], alt))
         throw new SicherungsFehler(`Die Kopie ${k.datei} stammt aus einer anderen Umgebung (keine gemeinsame Kennung).`, 2);
-      fehlend += fehlendeEintraege(aktuell[k.art], alt, /** @type {"codes"|"konten"} */ (k.art));
+      fehlend += fehlendeEintraege(aktuell[k.art], alt, /** @type {any} */ (k.art));
     }
   }
   return { ergebnis: fehlend ? "ruecksprung" : "ok", buecher: Object.values(aktuell).filter(Boolean).length,
@@ -1085,7 +1608,7 @@ async function vereinenKern({ z, kopien, anker, jetzt }) {
     for (const q of quellen) neu += vereinenNach(art, ergebnis, q.buch);
     /* Nie etwas verlieren: Jede Eingabe muss im Ergebnis vollständig enthalten sein. */
     for (const e of [aktuell, ...quellen.map((q) => q.buch)])
-      if (e && fehlendeEintraege(ergebnis, e, /** @type {"codes"|"konten"} */ (art)))
+      if (e && fehlendeEintraege(ergebnis, e, /** @type {any} */ (art)))
         throw new SicherungsFehler("Vereinigung unvollständig (interner Fehler). Nichts wurde angefasst.");
     plan.push({ art, aktuell, quellen, ergebnis, neu, schreiben: !aktuell || neu > 0 });
   }
@@ -1128,7 +1651,7 @@ export async function widerrufbuchVereinen({ zustand, kopien, daten, serverUrl, 
   }
   if (await ablageBelegt(d))
     throw new SicherungsFehler("Die Ablage ist in Benutzung (Prozesssperre .prozess: ein Server läuft). Erst stoppen. Nichts wurde angefasst.");
-  /** @type {Record<string, string[]>} */ const anker = { codes: [], konten: [] };
+  /** @type {Record<string, string[]>} */ const anker = { codes: [], konten: [], loeschungen: [] };
   for (const [art, schluessel] of Object.entries(BUCH_ANKER)) {
     const a = await umschlagDaten(path.join(d, "centric", dateiname(schluessel)))
       .catch(() => { throw new SicherungsFehler(`Der Anker von ${BUECHER[art]} in der Ablage ist beschädigt. Nichts wurde angefasst.`, 2); });
@@ -1151,11 +1674,20 @@ function vereinenMeldung(/** @type {Awaited<ReturnType<typeof vereinenKern>>} */
  *          widerrufbuchKopien?: string[]}} o
  *   `zustand`: Zustandsverzeichnis (CENTRIC_ZUSTAND) — dann wird die Schlüsselepoche vor dem Tausch erneuert.
  *   `widerrufbuchKopien` (BE-3): Kopien der Widerrufbücher, die VOR dem Tausch mit dem Buch vereinigt werden.
+ *   S1: `widerrufstand` (Marke, die die Bücher tragen müssen) bzw. `ohneWiderrufstand` (Aktenzeichen: ohne verlässlichen
+ *   Stand zurückspielen, kein alter Zugang gilt). Beides nur mit `zustand`.
  */
 export async function wiederherstellen({ sicherung, ziel, ersetzen = false, serverUrl,
-  serverPruefen = true, jetzt = new Date(), meldung = () => {}, zustand = null, widerrufbuchKopien = [] }) {
+  serverPruefen = true, jetzt = new Date(), meldung = () => {}, zustand = null, widerrufbuchKopien = [],
+  austritteUngeprueft = false, widerrufstand: erwartet = null, ohneWiderrufstand = null }) {
   sicherung = path.resolve(sicherung); ziel = path.resolve(ziel);
+  if (ohneWiderrufstand !== null) aktenzeichenPruefen(ohneWiderrufstand, "--ohne-widerrufstand");
+  if ((erwartet !== null || ohneWiderrufstand !== null) && !zustand)
+    throw new SicherungsFehler("--widerrufstand und --ohne-widerrufstand brauchen --zustand. Nichts wurde angefasst.", 2);
   const zustandsVerz = zustand ? zustandOrtPruefen(zustand, ziel) : null;
+  /* Nachprüfung S2: War das Zustandsverzeichnis vor diesem Lauf wirklich neu (keine Bücher, kein Höchststand-Spiegel, keine
+     Sperre)? Nur dann darf der Weg „keine alten Zugänge“ den Höchststand neu begründen. */
+  const zustandWarNeu = zustandsVerz ? await zustandIstNeu(zustandsVerz) : false;
   if (widerrufbuchKopien.length && !zustandsVerz)
     throw new SicherungsFehler("--widerrufbuch-kopie braucht --zustand (das Zustandsverzeichnis mit den Widerrufbüchern). Nichts wurde angefasst.", 2);
 
@@ -1243,7 +1775,7 @@ export async function wiederherstellen({ sicherung, ziel, ersetzen = false, serv
      die Widerrufe zurück, die nur die Kopie kennt. Herkunft: Anker der Sicherung und der bisherigen Ablage. */
   if (zustandsVerz && widerrufbuchKopien.length) {
     try {
-      /** @type {Record<string, string[]>} */ const anker = { codes: [], konten: [] };
+      /** @type {Record<string, string[]>} */ const anker = { codes: [], konten: [], loeschungen: [] };
       for (const [art, schluessel] of Object.entries(BUCH_ANKER))
         for (const wurzel of [stufe, ziel]) {
           const a = await umschlagDaten(path.join(wurzel, "centric", dateiname(schluessel)))
@@ -1258,17 +1790,35 @@ export async function wiederherstellen({ sicherung, ziel, ersetzen = false, serv
     }
   }
 
+  /* 1c-1. S1: Ist der Widerrufstand verlässlich? Vor jedem Schreiben in die Bücher. Fehlt ein Buch, das die Sicherung
+     kennt, meldet das die Vorprüfung darunter (außer im ausdrücklichen Weg ohne Stand). */
+  const verlustErlaubt = ohneWiderrufstand !== null;
+  let stand = null;
+  if (zustandsVerz) {
+    try {
+      const fehlt = !(await buchLesen(zustandsVerz).catch(() => true)) || !(await kontobuchLesen(zustandsVerz).catch(() => true));
+      const bekannt = await umschlagDaten(path.join(stufe, "centric", dateiname(ANKER_SCHLUESSEL))).catch(() => true)
+        || await umschlagDaten(path.join(stufe, "centric", dateiname(KONTOBUCH_ANKER))).catch(() => true);
+      if (!(fehlt && bekannt) || verlustErlaubt || erwartet !== null)
+        stand = await widerrufstandBeurteilen({ zustandsVerz, ziel, stufe, erwartet, ohne: ohneWiderrufstand !== null });
+    } catch (e) {
+      await rm(stufe, { recursive: true, force: true });
+      throw e instanceof SicherungsFehler ? e
+        : new SicherungsFehler(`Widerrufstand: ${/** @type {Error} */ (e).message} Nichts wurde angefasst.`, 2);
+    }
+  }
+
   if (zustandsVerz) {
     /* BE-1: Das Konto-Widerrufbuch wird VOR jedem Schreiben geprüft — ein Zweifel dort soll auch das Buch der Codes
        unberührt lassen (kein Vermerk einer Wiederherstellung, die nicht stattfand). */
-    try { await kontobuchVorpruefen({ zustandsVerz, stufe }); }
+    try { await kontobuchVorpruefen({ zustandsVerz, stufe, verlustErlaubt }); }
     catch (e) {
       await rm(stufe, { recursive: true, force: true });
       throw e instanceof SicherungsFehler ? e
         : new SicherungsFehler(`Konto-Widerrufbuch: ${/** @type {Error} */ (e).message} Nichts wurde angefasst.`, 2);
     }
     try {
-      const w = await widerrufbuchVorbereiten({ zustandsVerz, stufe, ziel, manifest, jetzt });
+      const w = await widerrufbuchVorbereiten({ zustandsVerz, stufe, ziel, manifest, jetzt, verlustErlaubt });
       meldung(`Widerrufbuch: ${w.eintraege} widerrufene Zugänge, ${w.eingesammelt} aus der bisherigen Ablage übernommen, `
         + `${w.nachgezogen} in der Sicherung gesperrt, ${w.marken} Marken der Ersteinrichtung und ${w.regime} Regime-Marken wiederhergestellt.`);
     } catch (e) {
@@ -1286,7 +1836,7 @@ export async function wiederherstellen({ sicherung, ziel, ersetzen = false, serv
      gesperrt, Lauf angehoben, Mitgliedschaft entzogen). Jeder Zweifel bricht ab, bevor etwas getauscht ist. */
   if (zustandsVerz) {
     try {
-      const w = await kontobuchVorbereiten({ zustandsVerz, stufe, ziel, manifest, jetzt });
+      const w = await kontobuchVorbereiten({ zustandsVerz, stufe, ziel, manifest, jetzt, verlustErlaubt });
       meldung(`Konto-Widerrufbuch: ${w.konten} gesperrte Konten, ${w.mitglieder} entzogene Beziehungen, ${w.eingesammelt} `
         + `aus der bisherigen Ablage übernommen, ${w.nachgezogen} in der Sicherung nachgezogen, ${w.laeufe} Läufe angehoben.`);
       /* BE-2 A1: nur Anzahlen. */
@@ -1308,6 +1858,63 @@ export async function wiederherstellen({ sicherung, ziel, ersetzen = false, serv
   } else {
     meldung("Hinweis: Kein Zustandsverzeichnis angegeben. Gesperrte Konten und entzogene Mitgliedschaften zieht erst der "
       + "Server dieser Fassung beim Start nach — vor einem Rücksprung auf ein älteres Bild mit --zustand wiederherstellen.");
+  }
+
+  /* 1e. S1: Austritte nach dem Sicherungsstand. Nach den Büchern (deren Anker stehen dann in der Stufe). */
+  try { await austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, meldung, ungeprueftErlaubt: austritteUngeprueft }); }
+  catch (e) {
+    await rm(stufe, { recursive: true, force: true });
+    throw e instanceof SicherungsFehler ? e
+      : new SicherungsFehler(`Austrittsabgleich: ${/** @type {Error} */ (e).message} Nichts wurde angefasst.`, 2);
+  }
+
+  /* 1f. S1: Ruhe und Austritt aus dem Widerrufstand (widerrufstand.mjs). Zuerst, was der bisherige Stand an
+     Einschränkungen trägt, ins Buch; dann das Buch auf die Kopie anwenden. */
+  let ruhend = null;
+  if (zustandsVerz) {
+    try {
+      const W = await import("../server/lib/widerrufstand.mjs");
+      const bisher = await aufOrdnern(ziel, null, W.einschraenkungenLesen);
+      await aufOrdnern(stufe, zustandsVerz, async (st) => {
+        await W.einschraenkungenNachtragen(st, bisher);
+        const n = await W.widerrufstandAnwenden(st, { jetzt });
+        if (n.ruht || n.beendet) meldung(`Widerrufstand: ${n.ruht} Zugänge ruhend gesetzt, ${n.beendet} Personen mit Austritt beendet.`);
+        if (ohneWiderrufstand !== null) {
+          ruhend = await W.alleZugaengeRuhen(st, { jetzt });
+          meldung(ruhenMeldung(ohneWiderrufstand, ruhend));
+        }
+        await W.einschraenkungenNachtragen(st, await W.einschraenkungenLesen(st));
+      });
+      if (stand) {
+        meldung(`Widerrufstand: Marke ${stand.marke} (Codes ${stand.zahlen.codes}, Konten ${stand.zahlen.konten}, Löschungen `
+          + `${stand.zahlen.loeschungen}), Grundlage: ${stand.weg}.`);
+        await protokollieren(zustandsVerz, { zeit: jetzt.toISOString(), befehl: "wiederherstellen", weg: stand.weg,
+          ...(ohneWiderrufstand !== null ? { aktenzeichen: ohneWiderrufstand } : {}), marke: stand.marke,
+          sicherungErstellt: manifest.erstellt, ...(ruhend ? { zahlen: ruhend } : {}) });
+        /* P0 (Betreiberentscheidung 3, 15.12.2026): Die Marke belegt nur Gleichheit, nicht, dass dieser Stand der jüngste
+           ist. Ein älterer Stand wird nicht stillschweigend angenommen: Der Server startet gesperrt (Betreiber
+           ausgenommen), bis `widerrufstand-freigeben` die Bücher gegen die jüngste Kopie außer Haus geprüft hat. */
+        if (stand.weg === "marke") {
+          const { sperreFesthalten } = await import("../server/lib/widerrufstand.mjs");
+          await aufOrdnern(stufe, zustandsVerz, (st) =>
+            sperreFesthalten(zustandsVerz, { quelle: "wiederherstellung-marke", buecher: [], fehlend: 0 }, null, st));
+          meldung(MARKE_GESPERRT);
+        }
+      }
+      /* P0 (Review B3): „ohne Widerrufstand“ beginnt neue Buchlinien — nur das Werkzeug vermerkt sie im Höchststand (Ablage
+         und Spiegel). Sonst bleibt die Ablage wie gesichert; der Server führt beim Start Ablage- und Spiegelwert zusammen. */
+      /* Review R5 / Nachprüfung S2: Ohne alte Kunden-Zugänge in der Sicherung UND in ein wirklich neues Zustandsverzeichnis
+         begründet das Werkzeug den Höchststand neu mit den Büchern (sonst sperrte der Start wegen des Höchststands der
+         Sicherung ohne Spiegel). Trug der Zustand schon Bücher, Spiegel oder Sperre, bleibt der Höchststand, wie er ist —
+         der Server prüft beim Start dagegen (kein zweistufiges Umgehen). Betreiberkonten und benannte Verwalterschlüssel
+         zählt „keine alten Zugänge“ nicht; ihr Widerruf aus einem verlorenen Buch ist damit nicht belegt. */
+      if (ohneWiderrufstand !== null || (stand && stand.weg === "keine-alten-zugaenge" && zustandWarNeu))
+        await aufOrdnern(stufe, zustandsVerz, (st) => hoechstWerkzeug({ z: zustandsVerz, store: st, neueLinie: ["codes", "konten"] }));
+    } catch (e) {
+      await rm(stufe, { recursive: true, force: true });
+      throw e instanceof SicherungsFehler ? e
+        : new SicherungsFehler(`Widerrufstand: ${/** @type {Error} */ (e).message} Es wurde nichts zurückgespielt.`, 2);
+    }
   }
 
   // 2. alten Inhalt beiseite, neuen an seinen Platz — Umbenennen, nichts löschen
@@ -1367,7 +1974,7 @@ function argumente(/** @type {string[]} */ a) {
   for (let i = 0; i < a.length; i++) {
     if (!a[i].startsWith("--")) throw new SicherungsFehler(`Unerwartetes Argument: ${a[i]}`, 2);
     const k = a[i].slice(2);
-    if (["ersetzen", "ohne-serverpruefung"].includes(k)) o[k] = true;
+    if (["ersetzen", "ohne-serverpruefung", "austritte-ungeprueft", "ohne-hoechststand", "linie-uebernehmen"].includes(k)) o[k] = true;
     else if (i + 1 < a.length && !a[i + 1].startsWith("--")) {
       if (MEHRFACH.includes(k)) (mehr[k] ||= []).push(a[++i]);
       else o[k] = a[++i];
@@ -1382,13 +1989,21 @@ const HILFE = `Aufruf:
   ablage-sicherung.mjs pruefen          --sicherung <Ordner>
   ablage-sicherung.mjs wiederherstellen --sicherung <Ordner> [--ziel /data] [--ersetzen]
                                         [--server-url <URL>] [--ohne-serverpruefung] [--zustand <Ordner>]
-                                        [--widerrufbuch-kopie <Datei|Ordner> …]
+                                        [--widerrufbuch-kopie <Datei|Ordner> …] [--austritte-ungeprueft]
+                                        [--widerrufstand <Marke> | --ohne-widerrufstand <Aktenzeichen>]
+  ablage-sicherung.mjs widerrufstand    --zustand <Ordner>
   ablage-sicherung.mjs schluessel-erneuern --zustand <Ordner> [--daten /data] [--server-url <URL>] [--ohne-serverpruefung]
   ablage-sicherung.mjs widerrufbuch-neu --zustand <Ordner> [--daten /data] [--server-url <URL>] [--ohne-serverpruefung]
-  ablage-sicherung.mjs kontowiderrufbuch-neu --zustand <Ordner> [--daten /data] [--server-url <URL>] [--ohne-serverpruefung]
+                                        [--ohne-widerrufstand <Aktenzeichen> | --alte-zugaenge-freigeben <Aktenzeichen>]
+  ablage-sicherung.mjs kontowiderrufbuch-neu (wie widerrufbuch-neu)
   ablage-sicherung.mjs widerrufbuch-pruefen --zustand <Ordner> [--vorher <Datei|Ordner>]
   ablage-sicherung.mjs widerrufbuch-vereinen --zustand <Ordner> --kopie <Datei|Ordner> [--kopie …] [--daten /data]
-                                        [--server-url <URL>] [--ohne-serverpruefung]`;
+                                        [--server-url <URL>] [--ohne-serverpruefung]
+  ablage-sicherung.mjs sicherungsstatus-veroeffentlichen --art <widerrufbuch|widerrufbuch-probe> --eingabe <Statusdatei>
+                                        --ziel <Ordner> [--kopien <Ordner mit den Büchern>]      (Host, Pfeffer aus der Umgebung)
+  ablage-sicherung.mjs sicherungsstatus-pruefen --ziel <Ordner>                                (so lesen wie der Dienst; Exit 0/1)
+  ablage-sicherung.mjs widerrufstand-freigeben --zustand <Ordner> --daten <Ablage> --aktenzeichen <AZ> [--kopie <Datei|Ordner> …]
+                                        [--ohne-hoechststand] [--linie-uebernehmen] [--server-url <URL>] [--ohne-serverpruefung]`;
 
 export async function main(/** @type {string[]} */ argv) {
   const [befehl, ...rest] = argv;
@@ -1406,12 +2021,57 @@ export async function main(/** @type {string[]} */ argv) {
           + "`widerrufbuch-vereinen` mit der Kopie ausführen (BEREITSTELLUNG.md §5.4).");
       return r.ergebnis === "ok" ? 0 : 3;
     }
+    if (befehl === "sicherungsstatus-veroeffentlichen") {
+      if (typeof o.art !== "string" || !PROJEKTIONSARTEN.includes(o.art) || typeof o.eingabe !== "string" || typeof o.ziel !== "string")
+        throw new SicherungsFehler(HILFE, 2);
+      const pfeffer = process.env.CENTRIC_PFEFFER;
+      if (!String(pfeffer || "").trim()) throw new SicherungsFehler("CENTRIC_PFEFFER fehlt — ohne Pfeffer kann der Status nicht beglaubigt werden.", 2);
+      let r;
+      try { r = await veroeffentlichen({ art: o.art, eingabe: o.eingabe, ziel: o.ziel, buecher: Object.values(BUECHER), pfeffer,
+        kopien: typeof o.kopien === "string" ? o.kopien : null }); }
+      catch (e) { throw new SicherungsFehler(`Statusbereitstellung gescheitert: ${/** @type {Error} */ (e).message}`, 1); }
+      const g = await veroeffentlichtPruefen({ ziel: o.ziel, buecher: Object.values(BUECHER) });
+      /* Gegenprobe wie der Dienst: ein Status, den der Dienst nicht annähme, gilt nicht als veröffentlicht. */
+      const diese = o.art === "widerrufbuch-probe" ? g.probe : g.job;
+      console.log(`SICHERUNGSSTATUS veroeffentlicht=${r.datei} kopien=${r.kopien} lesbar=${diese === "ok" ? "ja" : "nein"} kopienstand=${g.kopien === "ok" ? "ok" : "nein"}`);
+      if (diese !== "ok" || (typeof o.kopien === "string" && g.kopien !== "ok"))
+        throw new SicherungsFehler("Der Dienst würde die veröffentlichte Projektion nicht annehmen (Pfeffer verschieden?).", 1);
+      return 0;
+    }
+    if (befehl === "sicherungsstatus-pruefen") {
+      if (typeof o.ziel !== "string") throw new SicherungsFehler(HILFE, 2);
+      const g = await veroeffentlichtPruefen({ ziel: o.ziel, buecher: Object.values(BUECHER) });
+      console.log(`SICHERUNGSSTATUS-PRUEFUNG job=${g.job} probe=${g.probe} kopien=${g.kopien} bereit=${g.ok ? "ja" : "nein"}`);
+      return g.ok ? 0 : 1;
+    }
+    if (befehl === "widerrufstand") {
+      const zustand = typeof o.zustand === "string" ? o.zustand : process.env.CENTRIC_ZUSTAND;
+      if (!zustand) throw new SicherungsFehler(HILFE, 2);
+      const r = await widerrufstand({ zustand });
+      console.log(`WIDERRUFSTAND marke=${r.marke} codes=${r.zahlen.codes} konten=${r.zahlen.konten} loeschungen=${r.zahlen.loeschungen}`);
+      return 0;
+    }
     if (befehl === "widerrufbuch-vereinen") {
       const zustand = typeof o.zustand === "string" ? o.zustand : process.env.CENTRIC_ZUSTAND;
       if (!zustand || !(mehr.kopie || []).length) throw new SicherungsFehler(HILFE, 2);
       const r = await widerrufbuchVereinen({ zustand, kopien: mehr.kopie, daten: String(o.daten || process.env.CENTRIC_DATEN || "/data"),
         serverUrl: typeof o["server-url"] === "string" ? o["server-url"] : undefined, serverPruefen: !o["ohne-serverpruefung"] });
       console.log(vereinenMeldung(r));
+      return 0;
+    }
+    if (befehl === "widerrufstand-freigeben") {
+      const zustand = typeof o.zustand === "string" ? o.zustand : process.env.CENTRIC_ZUSTAND;
+      if (!zustand) throw new SicherungsFehler(HILFE, 2);
+      /* Review B1: kein stiller Standard /data — die Ablage muss genannt sein. */
+      const r = await widerrufstandFreigeben({ zustand, kopien: mehr.kopie || [],
+        daten: typeof o.daten === "string" ? o.daten : (process.env.CENTRIC_DATEN || ""),
+        aktenzeichen: typeof o.aktenzeichen === "string" ? o.aktenzeichen : "",
+        ohneHoechststand: !!o["ohne-hoechststand"], linieUebernehmen: !!o["linie-uebernehmen"],
+        serverUrl: typeof o["server-url"] === "string" ? o["server-url"] : undefined, serverPruefen: !o["ohne-serverpruefung"] });
+      if (!r.freigegeben) { console.log(`WIDERRUFSTAND-FREIGABE nichts zu tun (${r.grund})`); return 0; }
+      console.log(`WIDERRUFSTAND-FREIGABE ergebnis=freigegeben marke=${r.marke} kopien=${r.kopien} erkennungen=${r.erkennungen}`);
+      say("Freigegeben: Beim nächsten Start gilt der Widerrufstand wieder. Widerrufe, die jünger sind als die jüngste geprüfte Kopie, "
+        + "sind damit nicht belegt — seit deren Zeitpunkt entzogene Zugänge erneut entziehen lassen.");
       return 0;
     }
     if (befehl === "sichern") {
@@ -1449,7 +2109,9 @@ export async function main(/** @type {string[]} */ argv) {
         serverUrl: typeof o["server-url"] === "string" ? o["server-url"] : undefined,
         serverPruefen: !o["ohne-serverpruefung"], meldung: say,
         zustand: typeof o.zustand === "string" ? o.zustand : (process.env.CENTRIC_ZUSTAND || null),
-        widerrufbuchKopien: mehr["widerrufbuch-kopie"] || [] });
+        widerrufbuchKopien: mehr["widerrufbuch-kopie"] || [], austritteUngeprueft: !!o["austritte-ungeprueft"],
+        widerrufstand: typeof o.widerrufstand === "string" ? o.widerrufstand : null,
+        ohneWiderrufstand: typeof o["ohne-widerrufstand"] === "string" ? o["ohne-widerrufstand"] : null });
       console.log(`Wiederhergestellt: ${r.dateien} Dateien nach ${r.ziel}`);
       console.log("Sicherungsschlüssel: Alle früheren sind ungültig. Eine Leitung legt in der App neue an; Automatisierungen danach kontrolliert umstellen.");
       if (r.beiseite) console.log(`Alter Inhalt liegt in ${r.beiseite} — nach erfolgreichem Start prüfen und dann von Hand entfernen.`);
@@ -1468,7 +2130,10 @@ export async function main(/** @type {string[]} */ argv) {
       const zustand = typeof o.zustand === "string" ? o.zustand : process.env.CENTRIC_ZUSTAND;
       if (!zustand) throw new SicherungsFehler(HILFE, 2);
       const r = await widerrufbuchNeu({ zustand, daten: String(o.daten || process.env.CENTRIC_DATEN || "/data"),
-        serverUrl: typeof o["server-url"] === "string" ? o["server-url"] : undefined, serverPruefen: !o["ohne-serverpruefung"] });
+        serverUrl: typeof o["server-url"] === "string" ? o["server-url"] : undefined, serverPruefen: !o["ohne-serverpruefung"],
+        ohneWiderrufstand: typeof o["ohne-widerrufstand"] === "string" ? o["ohne-widerrufstand"] : null,
+        alteZugaengeFreigeben: typeof o["alte-zugaenge-freigeben"] === "string" ? o["alte-zugaenge-freigeben"] : null });
+      if (r.meldung) say(r.meldung);
       console.log(`Widerrufbuch neu angelegt: ${r.eintraege} gesperrte Zugänge aus der Ablage übernommen. Was nur im verlorenen Buch stand, ist nicht mehr geschützt.`);
       return 0;
     }
@@ -1476,7 +2141,10 @@ export async function main(/** @type {string[]} */ argv) {
       const zustand = typeof o.zustand === "string" ? o.zustand : process.env.CENTRIC_ZUSTAND;
       if (!zustand) throw new SicherungsFehler(HILFE, 2);
       const r = await kontowiderrufbuchNeu({ zustand, daten: String(o.daten || process.env.CENTRIC_DATEN || "/data"),
-        serverUrl: typeof o["server-url"] === "string" ? o["server-url"] : undefined, serverPruefen: !o["ohne-serverpruefung"] });
+        serverUrl: typeof o["server-url"] === "string" ? o["server-url"] : undefined, serverPruefen: !o["ohne-serverpruefung"],
+        ohneWiderrufstand: typeof o["ohne-widerrufstand"] === "string" ? o["ohne-widerrufstand"] : null,
+        alteZugaengeFreigeben: typeof o["alte-zugaenge-freigeben"] === "string" ? o["alte-zugaenge-freigeben"] : null });
+      if (r.meldung) say(r.meldung);
       console.log(`Konto-Widerrufbuch neu angelegt: ${r.eintraege} Sperren und Entzüge aus der Ablage übernommen. Was nur im verlorenen Buch stand, ist nicht mehr geschützt.`);
       return 0;
     }

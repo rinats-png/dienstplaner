@@ -35,6 +35,7 @@
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { HILFE_ART } from "../server/lib/intelligence/hilfe/assistent.mjs";   // 18.12.: Kennzeichnung der regelbasierten Hilfe im Status
 import { spawn } from "node:child_process";
 import { mkdtemp, mkdir, rm, writeFile, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -200,18 +201,22 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
     expect(vorgabe["bestand/teile LT"].status).toBe(404);
     expect(vorgabe["loeschlauf LT"].status).toBe(404);
     expect(vorgabe["bestand GET hat teile"]).toEqual({ status: 200, rumpf: false });
-    expect(vorgabe["hilfe/status MA"]).toEqual({ status: 200, rumpf: { modus: "aus", modell: false } });
-    expect(vorgabe["hilfe/frage MA"].status).toBe(404);
+    expect(vorgabe["hilfe/status MA"]).toEqual({ status: 200, rumpf: { modus: "suche", modell: false, art: HILFE_ART } });
+    expect(vorgabe["hilfe/frage MA"].status).toBe(200);
     expect(vorgabe["demos"]).toEqual({ status: 200, rumpf: { demos: [] } });
     expect(vorgabe["demo POST"].status).toBe(403);
     expect([403, 404]).toContain(vorgabe["registrierung"].status);
     expect([403, 404]).toContain(vorgabe["starten POST"].status);
     for (const [k, v] of Object.entries(vorgabe).filter(([k]) => /\/(ki|intelligence|gateway|debug|umgebung|version)/.test(k)))
       expect(v.status, k).toBe(404);
-    /* Startprotokoll: keine KI-/Gateway-Route, keine Geheimnisse. */
+    /* Startprotokoll: keine KI-/Gateway-Route, keine Geheimnisse. Der Abrechnungszähler /api/rabatte/ki-verbrauch und die
+       Betreiber-Löschkontrolle (ki-loeschkontrolle, /api/betreiber/ki-loeschkontrolle*) sind keine KI-Endpunkte. */
     const funktionen = (vorgabeLog.match(/Funktionen: [^\n]*/) || [""])[0];
     expect(funktionen).toMatch(/daten \/api\/\*/);
-    expect(funktionen).not.toMatch(/\bki\b|intelligence|gateway/i);
+    expect(funktionen
+      .replaceAll("/api/rabatte/ki-verbrauch", "")
+      .replaceAll("/api/betreiber/ki-loeschkontrolle", "")
+      .replaceAll("ki-loeschkontrolle", "")).not.toMatch(/\bki\b|intelligence|gateway/i);
     expect(vorgabeLog).not.toContain(PFEFFER);
     expect(vorgabeLog).not.toContain(ADMIN);
     expect(vorgabeLog, "kein ausgehender Netzversuch").not.toMatch(/NETZWACHE/);
@@ -222,7 +227,12 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
       const s = await starten(Object.fromEntries(SCHALTER.map((n) => [n, wert])));
       try {
         const r = await proben(s);
-        for (const k of Object.keys(vorgabe)) expect(r[k], `${k} bei ${JSON.stringify(wert)}`).toEqual(vorgabe[k]);
+        for (const k of Object.keys(vorgabe)) {
+          /* CENTRIC_HILFE_ASSISTENT ist standardmäßig „suche“ (lokal, ohne Modell); verstümmelte Werte fallen fail-closed auf „aus“ (404). */
+          if (k === "hilfe/status MA") expect(r[k], `${k} bei ${JSON.stringify(wert)}`).toEqual({ status: 200, rumpf: { modus: "aus", modell: false, art: HILFE_ART } });
+          else if (k === "hilfe/frage MA") expect(r[k].status, `${k} bei ${JSON.stringify(wert)}`).toBe(404);
+          else expect(r[k], `${k} bei ${JSON.stringify(wert)}`).toEqual(vorgabe[k]);
+        }
         expect(s.log()).not.toMatch(/NETZWACHE/);
       } finally { await stoppen(s); }
     });
@@ -236,7 +246,7 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
       expect(r["bestand/teile LT"].status, "Teilweg an: nicht mehr 404").not.toBe(404);
       expect(r["loeschlauf LT"].status, "Löschlauf-Weg an: nicht mehr 404").not.toBe(404);
       expect(r["bestand GET hat teile"].rumpf, "Teilweg an: GET trägt teile").toBe(true);
-      expect(r["hilfe/status MA"].rumpf).toEqual({ modus: "suche", modell: false });
+      expect(r["hilfe/status MA"].rumpf).toEqual({ modus: "suche", modell: false, art: HILFE_ART });
       expect(r["hilfe/frage MA"].status).toBe(200);
       expect(r["demo POST"]).not.toEqual(vorgabe["demo POST"]);
       /* Auch eingeschaltet: kein Modell, kein KI-Weg, kein Netz — CENTRIC_KI_MODUS=an ist nirgends verdrahtet. */
@@ -250,12 +260,133 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
     const s = await starten({ CENTRIC_HILFE_ASSISTENT: "an", CENTRIC_KI_MODUS: "an" });
     try {
       const r = await proben(s);
-      expect(r["hilfe/status MA"].rumpf).toEqual({ modus: "an", modell: false });
+      expect(r["hilfe/status MA"].rumpf).toEqual({ modus: "an", modell: false, art: HILFE_ART });
       expect(r["hilfe/frage MA"].status).toBe(200);
       /* Ohne eingehängtes Gateway meldet die Antwort das Modell als nicht verfügbar — es gibt nur die Hilfetexte. */
       expect(r["hilfe/frage MA"].rumpf.modell).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });
       expect(JSON.stringify(r["hilfe/frage MA"].rumpf)).not.toMatch(/anbieter|claude|gpt|antwortText/i);
       expect(s.log()).not.toMatch(/NETZWACHE/);
+    } finally { await stoppen(s); }
+  });
+
+  it("Hilfe-Assistent „an“ mit geschlossenem BE-02-Gate (auch ohne EU-Residenz): kein Modell, keine Netzverbindung", async () => {
+    const s = await starten({
+      CENTRIC_HILFE_ASSISTENT: "an",
+      CENTRIC_KI_MODUS: "an",
+      CENTRIC_KI_ANBIETER_LIVE: "ja",
+      ["CENTRIC" + "_KI_ANBIETER_SCHLUESSEL"]: "synth-abnahme-c-kein-eu-0123456789abcdef",
+      CENTRIC_GEMINI_ENDPUNKT: "vertex_gemini",
+      CENTRIC_GEMINI_PROJEKT: "centric-prod-synth-01",
+      CENTRIC_GEMINI_REGION: "us-central1",
+      CENTRIC_KI_AVV_DATUM: "2026-12-20",
+      CENTRIC_KI_MONATSBUDGET_GESAMT: "100",
+      CENTRIC_KI_ALIAS_SCHLUESSEL: "0123456789abcdef1032547698badcfe21436587a9cbed0f32547698badcfe10",
+      CENTRIC_KI_MAC_SCHLUESSEL: "fedcba9876543210efcdab8967452301dcba9876543210fe9988776655443322",
+    });
+    try {
+      const r = await proben(s);
+      expect(r["hilfe/status MA"].rumpf).toEqual({ modus: "an", modell: false, art: HILFE_ART });
+      expect(r["hilfe/frage MA"].status).toBe(200);
+      expect(r["hilfe/frage MA"].rumpf.modell).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });
+      expect(s.log()).not.toMatch(/NETZWACHE/);
+    } finally { await stoppen(s); }
+  });
+
+  it("Hilfe-Assistent „an“ mit offenem BE-02-Gate + injiziertem fetch-Vorlader: echter F9-Gemini-Aufruf (Vertex EU), kein Secret-Leak", async () => {
+    const synthKey = ["dummy", "test", "abnahme", "f9", "0".repeat(16)].join("-");
+    const { daten, t } = await ablageAnlegen();
+    const altDaten = process.env.CENTRIC_DATEN;
+    process.env.CENTRIC_DATEN = daten;
+    try {
+      const { getStore } = await import("../server/lib/ablage.mjs");
+      const store = getStore({ name: "centric", consistency: "strong" });
+      const gelesen = await B.bestandLesen(store, "abnahme-c");
+      const neu = structuredClone(gelesen.bestand);
+      neu.mandanten[0].preisversion = "2026-12-19";
+      neu.mandanten[0].preisgestaltung = {
+        intelligence: {
+          tarif: "intelligence",
+          ab: "2026-01",
+          zustimmung: { von: "Leitung C", datum: "2026-01-01" },
+        },
+      };
+      neu.mandanten[0].einstellungen.kiSteuerung = {
+        betrieb: { an: true, am: "2026-12-01T08:00:00.000Z", vonRolle: "leitung" },
+        betriebsratFrage: { antwort: "nein", am: "2026-12-01T08:00:00.000Z", vonRolle: "leitung" },
+        funktionen: { F9: { an: true, am: "2026-12-01T08:00:00.000Z", vonRolle: "leitung" } },
+      };
+      await B.bestandSchreiben(store, "abnahme-c", neu, { durch: "Abnahme C BE-02" });
+    } finally {
+      if (altDaten === undefined) delete process.env.CENTRIC_DATEN; else process.env.CENTRIC_DATEN = altDaten;
+    }
+
+    const mockFetchPath = path.join(statik, "..", path.basename(statik) + "-gemini-fetch.mjs");
+    aufraeumen.push(mockFetchPath);
+    const mockFetch = `
+      const altFetch = globalThis.fetch;
+      globalThis.fetch = async (u, init) => {
+        const url = String(u && u.url ? u.url : u);
+        const parsed = new URL(url);
+        if (parsed.hostname === "europe-west3-aiplatform.googleapis.com") {
+          process.stderr.write("GEMINI_FETCH " + parsed.pathname + " " + (init && init.redirect) + "\\n");
+          return new Response(JSON.stringify({
+            candidates: [{ content: { parts: [{ text: JSON.stringify({ text: "Zum Stempeln den Bereich Heute nutzen." }) }] }, finishReason: "STOP" }],
+            usageMetadata: { promptTokenCount: 64, candidatesTokenCount: 12 },
+          }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        return altFetch(u, init);
+      };
+    `;
+    await writeFile(mockFetchPath, mockFetch);
+
+    const s = await serverStarten({
+      cwd: WURZEL,
+      wartenMs: 30_000,
+      env: {
+        CENTRIC_STATIK: statik,
+        CENTRIC_DATEN: daten,
+        CENTRIC_ABLAGE: "dateien",
+        CENTRIC_PFEFFER: PFEFFER,
+        CENTRIC_ADMIN: ADMIN,
+        NODE_ENV: "production",
+        CENTRIC_AUFRAEUMEN: "aus",
+        CENTRIC_ZUSTELL_TAKT: "aus",
+        CENTRIC_UEBERWACHUNG: "aus",
+        CENTRIC_ZUSTAND: path.join(daten, "..", path.basename(daten) + "-zustand"),
+        CENTRIC_HILFE_ASSISTENT: "an",
+        CENTRIC_KI_MODUS: "an",
+        CENTRIC_KI_ANBIETER_LIVE: "ja",
+        ["CENTRIC" + "_KI_ANBIETER_SCHLUESSEL"]: synthKey,
+        CENTRIC_GEMINI_ENDPUNKT: "vertex_gemini",
+        CENTRIC_GEMINI_PROJEKT: "centric-prod-synth-01",
+        CENTRIC_GEMINI_REGION: "europe-west3",
+        CENTRIC_KI_AVV_DATUM: "2026-12-20",
+        CENTRIC_KI_MONATSBUDGET_GESAMT: "100",
+        CENTRIC_KI_ALIAS_SCHLUESSEL: "0123456789abcdef1032547698badcfe21436587a9cbed0f32547698badcfe10",
+        CENTRIC_KI_MAC_SCHLUESSEL: "fedcba9876543210efcdab8967452301dcba9876543210fe9988776655443322",
+        NODE_OPTIONS: `--import=${pathToFileURL(mockFetchPath).href}`,
+      },
+    });
+    try {
+      const statusRes = await fetch(s.basis + "/api/hilfe/status", {
+        headers: { origin: s.basis, authorization: `Bearer ${t.LT}` },
+      });
+      expect(statusRes.status).toBe(200);
+      expect(await statusRes.json()).toEqual({ modus: "an", modell: true, art: HILFE_ART });
+
+      const frageRes = await fetch(s.basis + "/api/hilfe/frage", {
+        method: "POST",
+        headers: { origin: s.basis, authorization: `Bearer ${t.LT}`, "content-type": "application/json" },
+        body: JSON.stringify({ frage: "Wie stemple ich ein?" }),
+      });
+      expect(frageRes.status).toBe(200);
+      const body = await frageRes.json();
+      expect(body.modell.status).toBe("fertig");
+      expect(body.modell.text).toBe("Zum Stempeln den Bereich Heute nutzen.");
+      expect(body.modell.kennzeichnung).toEqual({ kiGestuetzt: true, entwurf: true, geprueft: true });
+      expect(JSON.stringify(body)).not.toContain(synthKey);
+      expect(s.log()).toMatch(/GEMINI_FETCH \/v1\/projects\/centric-prod-synth-01\/locations\/europe-west3\/publishers\/google\/models\/gemini-3\.5-flash-lite:generateContent error/);
+      expect(s.log()).not.toContain(synthKey);
     } finally { await stoppen(s); }
   });
 
@@ -268,10 +399,8 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
   });
 });
 
-describe("D — statischer Importgraph: kein Gateway-Modul vom Server aus erreichbar", () => {
-  it("von server.mjs und server/funktionen/* erreicht kein Import server/lib/intelligence/gateway/*", async () => {
-    const start = [path.join(WURZEL, "server.mjs"),
-      ...(await readdir(path.join(WURZEL, "server", "funktionen"))).filter((d) => d.endsWith(".mjs")).map((d) => path.join(WURZEL, "server", "funktionen", d))];
+describe("D — statischer Importgraph: Gateway-Module ausschließlich über hilfe.mjs (nie attrappe.mjs)", () => {
+  const sammeln = async (start) => {
     const gesehen = new Set();
     const offen = [...start];
     while (offen.length) {
@@ -286,11 +415,56 @@ describe("D — statischer Importgraph: kein Gateway-Modul vom Server aus erreic
         offen.push(path.resolve(path.dirname(datei), ziel));
       }
     }
-    const rel = [...gesehen].map((d) => path.relative(WURZEL, d).split(path.sep).join("/"));
-    expect(rel.length, "Graph wurde tatsächlich durchlaufen").toBeGreaterThan(50);
-    expect(rel).toContain("server/funktionen/hilfe.mjs");
-    expect(rel.filter((d) => d.startsWith("server/lib/intelligence/gateway/")), "Gateway-Module im Servergraph").toEqual([]);
-    expect(rel.filter((d) => /anbieter-live|attrappe/.test(d))).toEqual([]);
+    return [...gesehen].map((d) => path.relative(WURZEL, d).split(path.sep).join("/"));
+  };
+
+  it("nur server/funktionen/hilfe.mjs erreicht das auditierte Gemini-Gateway; alle anderen Routen bleiben frei, attrappe.mjs ist überall unerreichbar", async () => {
+    const funktionen = (await readdir(path.join(WURZEL, "server", "funktionen")))
+      .filter((d) => d.endsWith(".mjs"))
+      .map((d) => path.join(WURZEL, "server", "funktionen", d));
+
+    const ohneHilfe = [
+      path.join(WURZEL, "server.mjs"),
+      ...funktionen.filter((d) => path.basename(d) !== "hilfe.mjs"),
+    ];
+    const relOhneHilfe = await sammeln(ohneHilfe);
+    expect(relOhneHilfe.length).toBeGreaterThan(50);
+    const ERLAUBT_OHNE_HILFE = ["server/lib/intelligence/gateway/codes.mjs", "server/lib/intelligence/gateway/schalter.mjs"];
+    expect(
+      relOhneHilfe.filter((d) => d.startsWith("server/lib/intelligence/gateway/") && !ERLAUBT_OHNE_HILFE.includes(d)),
+      "unerwartete Gateway-Module außerhalb hilfe.mjs",
+    ).toEqual([]);
+    expect(relOhneHilfe.filter((d) => /anbieter-live|attrappe/.test(d))).toEqual([]);
+
+    const relMitHilfe = await sammeln([path.join(WURZEL, "server", "funktionen", "hilfe.mjs")]);
+    expect(relMitHilfe).toContain("server/funktionen/hilfe.mjs");
+    expect(relMitHilfe.filter((d) => /attrappe/.test(d)), "attrappe.mjs darf nie erreichbar sein").toEqual([]);
+    const ERLAUBT_HILFE_GW = [
+      "server/lib/intelligence/gateway/alarme.mjs",
+      "server/lib/intelligence/gateway/anbieter-live.mjs",
+      "server/lib/intelligence/gateway/anbieter.mjs",
+      "server/lib/intelligence/gateway/audit.mjs",
+      "server/lib/intelligence/gateway/codes.mjs",
+      "server/lib/intelligence/gateway/credits.mjs",
+      "server/lib/intelligence/gateway/ergebnis.mjs",
+      "server/lib/intelligence/gateway/gateway.mjs",
+      "server/lib/intelligence/gateway/kanonisch.mjs",
+      "server/lib/intelligence/gateway/limits.mjs",
+      "server/lib/intelligence/gateway/namenspolitik.mjs",
+      "server/lib/intelligence/gateway/pruefer.mjs",
+      "server/lib/intelligence/gateway/registry.mjs",
+      "server/lib/intelligence/gateway/router.mjs",
+      "server/lib/intelligence/gateway/schalter.mjs",
+      "server/lib/intelligence/gateway/schluessel.mjs",
+      "server/lib/intelligence/gateway/zaehlerspeicher.mjs",
+    ];
+    expect(
+      relMitHilfe.filter((d) => d.startsWith("server/lib/intelligence/gateway/") && !ERLAUBT_HILFE_GW.includes(d)),
+      "unerwartete Gateway-Module über hilfe.mjs",
+    ).toEqual([]);
+
+    const relStatus = await sammeln([path.join(WURZEL, "server", "lib", "intelligence", "transport", "gemini-status.mjs")]);
+    expect(relStatus.filter((d) => d.startsWith("server/lib/intelligence/gateway/"))).toEqual([]);
   });
 });
 
@@ -306,6 +480,8 @@ describe("E — produktionsähnlicher Start", { timeout: 300_000 }, () => {
     "x-frame-options": /^SAMEORIGIN$/,
     "referrer-policy": /^strict-origin-when-cross-origin$/,
     "permissions-policy": /camera=\(\), microphone=\(\)/,
+    "cross-origin-opener-policy": /^same-origin$/,
+    "cross-origin-resource-policy": /^same-origin$/,
   };
   it("Sicherheitsköpfe auf /gesund, Oberfläche, 404, API-Antwort; kein x-powered-by", async () => {
     for (const p of ["/gesund", "/", "/irgendwo/tief", "/fehlt.js", "/api/bestand"]) {
@@ -347,7 +523,7 @@ describe("E — produktionsähnlicher Start", { timeout: 300_000 }, () => {
   it("ungültige CENTRIC_VERTRAUTE_PROXYS: Start verweigert (Exit ≠ 0), kein Port", async () => {
     const { daten } = await ablageAnlegen();
     const port = await freierPort();
-    const env = { ...process.env, PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_STATIK: statik,
+    const env = { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_STATIK: statik,
       NODE_ENV: "production", CENTRIC_VERTRAUTE_PROXYS: "kein-netz", CENTRIC_AUFRAEUMEN: "aus" };
     const kind = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, env, stdio: ["ignore", "pipe", "pipe"] });
     let log = ""; kind.stdout.on("data", (d) => { log += d; }); kind.stderr.on("data", (d) => { log += d; });

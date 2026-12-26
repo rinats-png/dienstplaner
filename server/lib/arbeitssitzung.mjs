@@ -11,13 +11,17 @@ import { BESTAND_UNLESBAR, bestandLesen, voruebergehend } from "./bestand.mjs";
 import { eigenerMandant, wirksameRolle } from "./rechte.mjs";
 import { erstleitungStreng } from "./erstleitung.mjs";
 import { kontoLesenStreng } from "./konten.mjs";
-import { mandantPruefen } from "./erstbefuellung.mjs";
+import { mandantPruefen, ohneKennungEindeutig, stelleDerKennung } from "./erstbefuellung.mjs";
+import { bindungEntwertet, bindungSeit } from "./betriebsfolge.mjs";
 import { sitzungBeenden, sitzungBeendenPerId, sitzungLesen, merkmalAus, sicherungsSchluessel } from "./sitzungen.mjs";
 import { grundAusPruefung, schluesselWiderrufen, widerrufsVermerk } from "./sicherungsschluessel.mjs";
 import { schluesselEpoche } from "./schluesselepoche.mjs";
 import { rollenSitzungOhneFaktor, zweifaktorRolle } from "./betreiber-zweifaktor.mjs";
 import { kontoFaktorAktiv } from "./kontofaktor.mjs";
 import { istWiderrufen } from "./widerrufbuch.mjs";
+import { widerrufstandZuFuer, TOR_GRUND } from "./widerrufstand-tor.mjs";
+import { wirkungsRaumMerken } from "./wirkungsraum.mjs";
+import { anwendungsFolgeJetzt, leseFolgeMerken } from "./anwendungsfolge.mjs";
 import { kontoFaktorPflichtImBuch, kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
 
 /* ==========================================================================
@@ -199,8 +203,9 @@ export async function arbeitssitzungLesen(req,
   const merkmal = merkmalAus(req);
   const keine = () => ({ sitzung: null, abgewiesen: false, grund: null, mitMerkmal: !!merkmal });
   if (!merkmal) return keine();
+  const leseFolge = anwendungsFolgeJetzt();   // Löschbuch: vor jedem Lesen von Sitzung und Bestand merken (siehe anwendungsfolge.mjs)
 
-  const s0 = await sitzungLesen(req);
+  let s0 = await sitzungLesen(req);
   if (!s0) {
     /* SI-P1: Ein widerrufener Sicherungsschlüssel bekommt eine erkennbare Absage statt des stummen „unbekannt",
        damit eine Sicherungsautomatisierung nicht ohne Fehlermeldung ausfällt. Gefunden wird der Vermerk nur über den
@@ -228,6 +233,8 @@ export async function arbeitssitzungLesen(req,
     return { sitzung: null, abgewiesen: true, mitMerkmal: true,
       grund: "grund" in fachlich ? fachlich.grund : "unbekannt", ...(widerruf ? { widerruf } : {}) };
   }
+  /* W225: Sicherungsschlüssel mit verschobener Stelle — ab hier die jetzige Stelle seiner Kennung (oben geprüft). */
+  if (s0.nurSicherung && "betrieb" in fachlich && Number.isInteger(fachlich.betrieb)) s0 = { ...s0, betrieb: fachlich.betrieb };
   /* SI-P1: Ein Sicherungsschlüssel gilt nur, solange sein Ersteller noch die Leitung dieses Betriebs ist. */
   if (s0.nurSicherung) {
     const e = await sicherungsschluesselPruefen(ablage, s0,
@@ -254,6 +261,8 @@ export async function arbeitssitzungLesen(req,
   /* WP-48.3: eine Kennung genau dieser Sitzung (Hashwert, nie das Merkmal selbst) — für Vermerke, die an der
      Sitzung hängen (Wiederholschutz der Teilspeicherung). Doppelt gehasht, also nicht der Ablageschlüssel `t:`. */
   const sitzungsKennung = createHash("sha256").update(`sitzung|${createHash("sha256").update(String(merkmal)).digest("hex")}`).digest("hex").slice(0, 40);
+  if (!s0.nurSicherung) wirkungsRaumMerken(s0.bestand);   // W71: Raum der Anfrage für die Planwirkung (wirkungsraum.mjs)
+  leseFolgeMerken(s0, leseFolge);
   return { sitzung: s0, abgewiesen: false, grund: null, mitMerkmal: true, sitzungsKennung };
 }
 
@@ -343,6 +352,8 @@ export async function sicherungsschluesselPruefen(store, sk, { bestandLader = nu
   const nein = (grund, endgueltig = true) => ({ ok: false, grund, endgueltig });
   const unklar = (grund) => nein(grund, false);
   if (!sk || typeof sk !== "object") return nein("sk-keine-sitzung");
+  /* Widerrufstand für diesen Raum nicht angewandt: vor jedem Grund, der den Schlüssel entfernte. */
+  if (widerrufstandZuFuer(sk.bestand)) return unklar("sk-widerrufstand");
   const e = sk.ersteller;
   if (e === undefined || e === null) return nein("sk-ersteller-fehlt");
   if (!erstellerBrauchbar(e)) return nein("sk-ersteller-form");
@@ -425,6 +436,8 @@ export async function sicherungsschluesselPruefen(store, sk, { bestandLader = nu
   if (!bestand) return nein("sk-bestand-fehlt");
   const grundM = mandantPruefen(bestand, sk.betrieb, sk.mandantId);
   if (grundM) return nein(`sk-${grundM}`);
+  const entSk = bindungEntwertet(bestand, sk.mandantId, sk.angelegt);
+  if (entSk) return nein(`sk-${entSk}`);
   if (e.person !== null) {
     /* Dieselbe strenge Regel wie bei der Code-Sitzung (SI-P2, personengueltig.mjs): genau einmal im Betrieb, nicht
        anonymisiert, aktiv, nicht ausgetreten. Ein Schlüssel einer ausgetretenen Leitung macht keine Vollausgabe. */
@@ -481,14 +494,15 @@ export function sitzungPersonGilt(bestand, sitzung, heute = heuteBerlin()) {
  * einzeln unter `konto:<Prüfsumme>`, ältere im Sammelblob `konten`.
  * @param {object} store  Ablage „centric"
  * @param {string} schluessel  die Prüfsumme des Zugangs (`sitzung.konto`)
+ * @param {unknown} raum  der Raum der Sitzung
  * @returns {Promise<boolean>}
  */
-async function zugangGesperrt(store, schluessel) {
+async function zugangGesperrt(store, schluessel, raum) {
   /* Dem Vermerk `ersetztDurch` (Umschlüsselung beim Einführen des Pfeffers) wird gefolgt wie im Kalenderfeed
      (feedherkunft.mjs): Die Sitzung trägt den alten Schlüssel, gesperrt wird aber der neue. Gesperrt an irgendeiner
      Stelle der Kette heißt gesperrt; ein fehlender Nachfolger ist keine Absage. Tiefe und Kreise sind begrenzt. */
   const gesehen = new Set();
-  let blob;
+  let blob, betreiber = false;
   for (let tiefe = 0; typeof schluessel === "string" && schluessel && tiefe < 5 && !gesehen.has(schluessel); tiefe++) {
     gesehen.add(schluessel);
     let z;
@@ -507,6 +521,7 @@ async function zugangGesperrt(store, schluessel) {
     }
     if (!z) break;
     if (z.gesperrt) return true;
+    if (tiefe === 0) betreiber = z.rolle === "betreiber";
     schluessel = z.ersetztDurch;
   }
   /* E-M6 (Review, Befund 4): Steht ein Glied der Kette im Widerrufbuch (außerhalb der gesicherten Ablage), gilt die
@@ -514,7 +529,7 @@ async function zugangGesperrt(store, schluessel) {
      gilt sie ebenso wenig wie eine Anmeldung mit dem Code: vorübergehend (→ 503), keine Absage und kein 401. Kosten:
      ein stat je Prüfung, das Buch selbst liegt im Speicher (widerrufbuch.mjs, buchGeprueft). */
   let widerrufen;
-  try { widerrufen = await istWiderrufen(store, [...gesehen]); }
+  try { widerrufen = await istWiderrufen(store, [...gesehen], { betreiber, raum }); }
   catch (e) {
     const f = /** @type {Error & {code?: string}} */ (new Error(`Widerrufbuch nicht prüfbar (${String(e && e.message || e)})`));
     f.code = BESTAND_UNLESBAR;
@@ -567,11 +582,20 @@ export async function arbeitssitzungenBeenden(accountSitzungsId, { kontoAblage =
  *   hängt nicht daran. `bestandLader` gibt einen schon gelesenen Bestand
  *   weiter (Rückgabe wie `bestandLesen`), damit er nicht zweimal gelesen wird.
  *   `kontoAblage` und `jetzt` nur für Prüfungen.
- * @returns {Promise<{ok: true, art: string}|{ok: false, grund: string}>}
+ * @returns {Promise<{ok: true, art: string, betrieb?: number}|{ok: false, grund: string}>}
  */
 export async function arbeitssitzungPruefen(store, sitzung,
   { merkmal = null, bestandLader = null, kontoAblage = null, jetzt = Date.now } = {}) {
   if (!sitzung || typeof sitzung !== "object") return { ok: false, grund: "keine-sitzung" };
+
+  /* Widerrufstand für diesen Raum nicht angewandt (widerrufstand-tor.mjs): VOR jedem Zweig, der die Sitzung oder einen
+     Schlüssel wegräumt — vorübergehend (→ 503), nichts wird entfernt. Ausgenommen der eigene Zugang des Betreibers. */
+  const betreibersitzung = sitzung.rolle === "betreiber" && !hatHerkunft(sitzung) && !sitzung.nurSicherung;
+  if (!betreibersitzung && widerrufstandZuFuer(sitzung.bestand)) {
+    const f = /** @type {Error & {code?: string}} */ (new Error(`${TOR_GRUND}.`));
+    f.code = BESTAND_UNLESBAR;
+    throw f;
+  }
 
   /* Kein Anker: eine Sitzung aus einem Zugangscode oder ein
      Sicherungsschlüssel. Hier endet die Prüfung, ohne einen Account
@@ -584,7 +608,7 @@ export async function arbeitssitzungPruefen(store, sitzung,
        Zugang. */
     if (!sitzung.nurSicherung && typeof sitzung.konto === "string" && sitzung.konto) {
       let gesperrt;
-      gesperrt = await zugangGesperrt(store, sitzung.konto);
+      gesperrt = await zugangGesperrt(store, sitzung.konto, sitzung.bestand);
       if (gesperrt) {
         if (merkmal) await sitzungBeenden(merkmal).catch(() => false);
         return { ok: false, grund: "zugang-gesperrt" };
@@ -607,9 +631,16 @@ export async function arbeitssitzungPruefen(store, sitzung,
     /* Seit Oktober 2026 trägt ein Zugangscode die Kennung seines Betriebs,
        und die Sitzung mit ihm. Zeigt die Position nicht mehr auf genau
        diesen Betrieb, gilt sie nicht — dieselbe Prüfung wie unten in
-       Schritt 5 für Sitzungen aus einem Konto. Codes ohne Kennung bleiben
-       wie bisher (erstbefuellung.mjs, codeBindung). */
-    if ((typeof sitzung.mandantId === "string" && sitzung.mandantId) || personGebunden) {
+       Schritt 5 für Sitzungen aus einem Konto. Codes ohne Kennung: siehe
+       W225 unten (erstbefuellung.mjs, codeBindung). */
+    const mitKennung = typeof sitzung.mandantId === "string" && sitzung.mandantId !== "";
+    /* W225: Eine Code- oder Demositzung OHNE Kennung gilt nur, solange ihr Betrieb eindeutig ist — genau ein Betrieb im
+       Raum, Stelle 0 (erstbefuellung.mjs, ohneKennungEindeutig; dieselbe Regel wie codeBindung beim Anmelden). Bis W225
+       lebte sie über die Position weiter, ohne den Bestand je zu lesen: Wurden Betriebe angelegt, gelöscht oder
+       umsortiert, öffnete sie einen anderen Betrieb desselben Raums. Betreiber und Sicherungsschlüssel haben keinen
+       Betrieb in diesem Sinn. */
+    const ohneKennung = !sitzung.nurSicherung && sitzung.rolle !== "betreiber" && !mitKennung;
+    if (mitKennung || personGebunden || ohneKennung) {
       let gelesen;
       try {
         gelesen = bestandLader ? await bestandLader() : await bestandLesen(store, sitzung.bestand);
@@ -619,17 +650,38 @@ export async function arbeitssitzungPruefen(store, sitzung,
         return { ok: false, grund: "bestand-fehler" };
       }
       const bestand = gelesen && gelesen.bestand;
-      const grund = bestand && typeof sitzung.mandantId === "string" && sitzung.mandantId
-        ? mandantPruefen(bestand, sitzung.betrieb, sitzung.mandantId) : null;
+      /* W225 (Betreibervorgabe 07.12.): Ein Sicherungsschlüssel ist an die Kennung gebunden wie ein Code — er „meldet
+         sich“ bei jeder Anfrage an und nimmt dabei die JETZIGE Stelle seiner Kennung (Löschen/Umsortieren davor). Vorher
+         wurde er nach jeder Verschiebung endgültig widerrufen. Doppelt oder fehlend: keine Stelle (fail-closed). */
+      const stelleSk = sitzung.nurSicherung && bestand && mitKennung ? stelleDerKennung(bestand, sitzung.mandantId) : null;
+      const grund = bestand && mitKennung
+        ? (sitzung.nurSicherung
+          ? (stelleSk === null ? (bestand.mandanten || []).some((x) => x && x.id === sitzung.mandantId) ? "mandant-doppelt" : "mandant-fehlt" : null)
+          : mandantPruefen(bestand, sitzung.betrieb, sitzung.mandantId))
+        : null;
       if (grund) {
         if (merkmal) await sitzungBeenden(merkmal).catch(() => false);
         return { ok: false, grund };
+      }
+      if (bestand && ohneKennung && !ohneKennungEindeutig(bestand, sitzung.betrieb)) {
+        if (merkmal) await sitzungBeenden(merkmal).catch(() => false);
+        return { ok: false, grund: "ohne-kennung-mehrdeutig" };
+      }
+      /* W225 (Betreibervorgabe 07.12.): Wurde der Betrieb dieser Sitzung nach ihrem Beginn entfernt (auch wenn er wieder
+         eingefügt ist), oder hat sich bei einer Sitzung ohne Kennung die Betriebsliste geändert, gilt sie nicht mehr
+         (betriebsfolge.mjs). */
+      const entwertet = bestand && (mitKennung || ohneKennung)
+        ? bindungEntwertet(bestand, mitKennung ? sitzung.mandantId : null, bindungSeit(sitzung)) : null;
+      if (entwertet) {
+        if (merkmal) await sitzungBeenden(merkmal).catch(() => false);
+        return { ok: false, grund: entwertet };
       }
       /* Ohne gelesenen Bestand (Raum noch nicht angelegt) gibt es keine Personalliste, die etwas widerriefe. */
       if (bestand && personGebunden && !sitzungPersonGilt(bestand, sitzung, heuteBerlin(new Date(jetzt())))) {
         if (merkmal) await sitzungBeenden(merkmal).catch(() => false);
         return { ok: false, grund: "person-fort" };
       }
+      if (stelleSk !== null && stelleSk !== sitzung.betrieb) return { ok: true, art: "legacy", betrieb: stelleSk };
     }
     return { ok: true, art: "legacy" };
   }
@@ -737,6 +789,9 @@ export async function arbeitssitzungPruefen(store, sitzung,
   if (!bestand) return absage("bestand-fehlt");
   const grundM = mandantPruefen(bestand, sitzung.betrieb, m.mandantId);
   if (grundM) return absage(grundM);
+  /* W225: Betrieb nach dem Entstehen der Mitgliedschaft entfernt (auch wieder eingefügt): sie gilt nicht mehr. */
+  const entM = bindungEntwertet(bestand, m.mandantId, m.eingeladenAm);
+  if (entM) return absage(entM);
   /* Trägt die Sitzung eine Betriebskennung (betriebsauswahl.mjs, kennungZulaessig), muss es die der Mitgliedschaft
      sein. Sitzungen ohne Kennung bleiben, wie sie sind. */
   if (Object.prototype.hasOwnProperty.call(sitzung, "mandantId") && sitzung.mandantId !== undefined

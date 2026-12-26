@@ -1051,9 +1051,16 @@ describe("9. Planbefunde im Assistenten und im Planer (Nachtdienste in Folge, §
     const r1 = planeVorschlag(m, YM, { freigabe: true });
     expect(r1.status).toBe("ok");
     expect(r1.aufwand.ausgeschoepft).toBe(false);
-    /* Genau der Verbrauch an Personenprüfungen (+ 1000) reicht für dasselbe Ergebnis; Planbefunde (je Aufruf Tausende Personentage) dürfen
-       dieses Budget nicht belasten. */
-    const r2 = planeVorschlag(m, YM, { freigabe: true, aufwand: r1.aufwand.verbraucht + 1000 });
+    /* Genau der Verbrauch an Personenprüfungen (+ 1000; plus einmalig `reserve(n)`, falls `verbessern()` mangels besserer Züge kein
+       abschließendes `bewerten(v)` aufgerufen hat — die Sicherheitsreserve wird während `verbessern()` als Untergrenze gehalten).
+       Planbefunde (hier mehrere Mio. Personentage) dürfen dieses Budget nicht belasten. */
+    const P = m.personen.length;
+    const mf = Number(m.einstellungen && m.einstellungen.maxFolge);
+    const W = mf > 0 ? Math.ceil(mf) : 0;
+    const reserve = r1.verbessert > 0 ? 0 : r1.gesetzt.length * (P + 1 + 2 * W) + 3 * TAGE.length * P;
+    const r2Budget = r1.aufwand.verbraucht + reserve + 1000;
+    expect(r2Budget, "Personenprüfungs-Budget bleibt weit unter den Planbefunden").toBeLessThan(r1.aufwand.planbefund.verbraucht / 10);
+    const r2 = planeVorschlag(m, YM, { freigabe: true, aufwand: r2Budget });
     expect(r2.aufwand.ausgeschoepft).toBe(false);
     expect(schluessel(r2.gesetzt)).toEqual(schluessel(r1.gesetzt));
     const knapp = planeVorschlag(m, YM, { freigabe: true, planbefundAufwand: Math.floor(r1.aufwand.planbefund.verbraucht / 3) });
@@ -1105,7 +1112,7 @@ describe("9. Planbefunde im Assistenten und im Planer (Nachtdienste in Folge, §
     expect(f).toContain("planbefundeNeu(arbeit, x.person, d, da, planLeisten)");
     expect(f).toContain("planbefundeNeu(vorher, v.person, d, daN, planLeisten, stand)");
     const pl = readFileSync("server/lib/engine/planer.mjs", "utf8");
-    expect(pl).toContain("planbefundeNeu(vorher, p, d, da, leistenPlan, stand)");
+    expect(pl).toContain("planbefundeNeu(vorher, p, d, da, leistenPlan, stand, merk)");   // merk: Zwischenergebnisse des Aufrufers, dieselbe Funktion
     const e = readFileSync("server/lib/engine/einsatz.mjs", "utf8");
     for (const x of ["ersatzruhetage(", "freieSonntage(", "nl === "]) { expect(e).not.toContain(x); expect(pl).not.toContain(x); expect(f).not.toContain(x); }
     /* Nachtlauf durch d (Review #588 B-2): eigene kleine Regel, Nachtdienst-Kriterium aus befunde.mjs (istNachtdienst), keine Kopie. */
@@ -1113,7 +1120,7 @@ describe("9. Planbefunde im Assistenten und im Planer (Nachtdienste in Folge, §
     expect(e).not.toContain("nachtschwelle(st.einstellungen)");
     const b = readFileSync("server/lib/engine/befunde.mjs", "utf8");
     const pr = b.slice(b.indexOf("export function pruefen("), b.indexOf("export function nachtfolgeBefunde("));
-    for (const x of ["nachtfolgeBefunde(m, p, von, bis, vor)", "ersatzruheMonatsweise(m, p, von, bis, arbeitet)", "sonntagsfreiBefund(m, p, von, bis, arbeitet)"]) expect(pr).toContain(x);
+    for (const x of ["nachtfolgeBefunde(m, p, von, bis, vor, tagVon)", "ersatzruheMonatsweise(m, p, von, bis, arbeitet)", "sonntagsfreiBefund(m, p, von, bis, arbeitet)"]) expect(pr).toContain(x);
     for (const x of ["ersatzruhetage(", "freieSonntage(", "maxNachtFolge + 1"]) expect(pr).not.toContain(x);
   });
 });

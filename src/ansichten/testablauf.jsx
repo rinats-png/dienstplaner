@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { pISO } from "../regelwerk.js";
+import { tagNr } from "../../server/lib/schutzpruefung.mjs";
 import { heute, fDatum } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { Btn } from "../ui/bausteine.jsx";
@@ -25,7 +25,9 @@ export function Testablauf({ mandant, darfEinrichten }) {
   if (!ende || m.status === "aktiv") return null;
 
   const tag = String(ende).slice(0, 10);
-  const rest = Math.ceil((pISO(tag).getTime() - pISO(heute()).getTime()) / 86400000);
+  /* Bestandsbetriebe tragen aus der früheren Anlage noch die Zahl 1: kein Datum, also kein angekündigtes Ende. */
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tag)) return null;
+  const rest = tagNr(tag) - tagNr(heute());
   /* Vorher nicht stören. Zwei Wochen sind genug, um zu entscheiden, und
      wenig genug, dass die Leiste nicht zum Hintergrundrauschen wird. */
   if (rest > 14) return null;
@@ -49,8 +51,8 @@ export function Testablauf({ mandant, darfEinrichten }) {
         <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6 }}>
           {abgelaufen
             ? "Die Zugänge werden abgewiesen, sobald die Sitzung endet. Der Betrieb "
-              + "bleibt vollständig erhalten und ist sofort wieder da, wenn der Zugang "
-              + "verlängert wird — es geht nichts verloren."
+              + "bleibt nach Ablauf 90 Tage gespeichert und kann in dieser Frist verlängert "
+              + "werden; danach wird er automatisch gelöscht."
             : `Bis zum ${fDatum(tag)} ist alles unverändert nutzbar. Danach werden die `
               + "Zugänge abgewiesen; der Betrieb bleibt gespeichert. "
               + (darfEinrichten

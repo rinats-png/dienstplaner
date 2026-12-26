@@ -15,6 +15,7 @@
  * @returns {string}
  */
 export const csvFeld = (v) => {
+  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
   const s = String(v == null ? "" : v);
   return /[";\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
@@ -34,7 +35,11 @@ export const csvFeld = (v) => {
  * @returns {string}
  */
 export const csvText = (v) => {
+  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
   const s = String(v == null ? "" : v);
-  const t = /^[\t\r]|^\s*[=+\-@]/.test(s) ? `'${s}` : s;
+  const t = /^(?:[\s\u0000\p{Cf}]*[=+\-@]|[ \u00A0\u0000\p{Cf}]*[\t\r])/u.test(s) ? `'${s}` : s; // eslint-disable-line no-control-regex
   return /[,\t]/.test(t) ? `"${t.replace(/"/g, '""')}"` : csvFeld(t);
 };
+
+/** Zeilen → Dateiinhalt: BOM und CRLF, sonst zeigt Excel Umlaute zerlegt („SÃ¼d“). @param {string[]} zeilen */
+export const csvDatei = (zeilen) => "\uFEFF" + zeilen.join("\r\n");

@@ -112,8 +112,21 @@ afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
 beforeEach(() => { gw.gateway = null; delete process.env.CENTRIC_HILFE_ASSISTENT; });
 afterEach(() => { delete process.env.CENTRIC_HILFE_ASSISTENT; vi.restoreAllMocks(); });
 
-describe("S1 Schalter aus (Vorgabe)", () => {
-  it("/frage antwortet 404, /status meldet aus; kein Treffer, kein Gateway-Aufruf", async () => {
+describe("S1 Schalter-Vorgabe suche (§ 6.7) und explizites aus", () => {
+  it("Vorgabe (unbelegt): /status meldet suche ohne Modell, /frage liefert feste Hilfetexte ohne Gateway-Aufruf", async () => {
+    const g = gw.gateway = spion(FERTIG);
+    const s = await status(T.ma);
+    expect(s.status).toBe(200);
+    expect(s.modus).toBe("suche");
+    expect(s.modell).toBe(false);
+    const r = await frage(T.ma, "Wie stemple ich ein?");
+    expect(r.status).toBe(200);
+    expect(ids(r)).toContain("h-stempeln");
+    expect(r.modell).toEqual({ status: "aus" });
+    expect(g.aufrufe).toHaveLength(0);
+  });
+  it("explizites aus: /frage antwortet 404, /status meldet aus; kein Treffer, kein Gateway-Aufruf", async () => {
+    process.env.CENTRIC_HILFE_ASSISTENT = "aus";
     const g = gw.gateway = spion(FERTIG);
     const r = await frage(T.ma, "Wie stemple ich ein?");
     expect(r.status).toBe(404);
@@ -546,5 +559,80 @@ describe("S8 die Suche ist deterministisch", () => {
       const k = korpus.korpusFuerRolle(rolle);
       for (const t of k) expect(suche.suchen(t.titel, k)[0].id, `${rolle}: ${t.titel}`).toBe(t.id);
     }
+  });
+});
+
+describe("S9 Betreiber-Notschalter CENTRIC_KI_NOTSCHALTER (WP-I16): nur das Modell fällt weg, die Suche bleibt", () => {
+  afterEach(() => { delete process.env.CENTRIC_KI_NOTSCHALTER; });
+  it("alle oder dieser Betrieb: kein Gateway-Aufruf, Status ohne Modell, Hilfetexte unverändert; fremder Betrieb und false lassen das Modell", async () => {
+    process.env.CENTRIC_HILFE_ASSISTENT = "an";
+    const g = gw.gateway = spion(FERTIG);
+    const ohne = await frage(T.ma, "Wie kann ich ein- und ausstempeln?");
+    expect(ohne.modell.status).toBe("fertig");
+    for (const wert of ["true", "hil/m-a", "Tippfehler"]) {
+      process.env.CENTRIC_KI_NOTSCHALTER = wert;
+      const r = await frage(T.ma, "Wie kann ich ein- und ausstempeln?");
+      expect(r.status, wert).toBe(200);
+      expect(r.modell, wert).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });
+      expect(r.passagen, wert).toEqual(ohne.passagen);
+      expect((await status(T.ma)).modell, wert).toBe(false);
+    }
+    expect(g.aufrufe).toHaveLength(1);
+    for (const wert of ["false", "hil/m-b", "anderer/m-a"]) {
+      process.env.CENTRIC_KI_NOTSCHALTER = wert;
+      expect((await frage(T.ma, "Wie kann ich ein- und ausstempeln?")).modell.status, wert).toBe("fertig");
+      expect((await status(T.ma)).modell, wert).toBe(true);
+    }
+  });
+  it("im Servergraph hängt nur hilfe.mjs ein Gateway ein, und nur hinter dem Notschalter", async () => {
+    const dir = new URL("../server/funktionen/", import.meta.url);
+    const mit = [];
+    for (const f of await readdir(dir)) {
+      const q = await readFile(new URL(f, dir), "utf8");
+      if (/hilfeGateway\(|erzeugeGateway|erzeugeBatchLauf|erzeugeKiPort|gateway:\s*(?!null)/.test(q)) mit.push(f);
+    }
+    expect(mit).toEqual(["hilfe.mjs"]);
+    const q = await readFile(new URL("hilfe.mjs", dir), "utf8");
+    expect(q).toContain("gateway: notschalter(bestand) ? null : hilfeGateway()");
+  });
+});
+
+/* F9-Rest: die ganze Kette Handler → Assistent → ECHTES Gateway (WP-I13) → Attrappe. Kein Anbieter, keine Übermittlung. */
+describe("S9 Kette mit echtem Gateway und Attrappe", () => {
+  let bauen;
+  beforeAll(async () => {
+    const { erzeugeGateway } = await import("../server/lib/intelligence/gateway/gateway.mjs");
+    const { erzeugeAttrappe } = await import("../server/lib/intelligence/gateway/attrappe.mjs");
+    const { erzeugeAudit } = await import("../server/lib/intelligence/gateway/audit.mjs");
+    const F = await import("./intelligence-gateway-fixture.mjs");
+    bauen = (o = {}) => {
+      const anbieter = erzeugeAttrappe();
+      const g = erzeugeGateway({ ...F.KOSTEN_TEST, anbieter, ladeBestand: async () => (await B.bestandLesen(laden(), "hil")).bestand,
+        schluesselbund: F.schluesselbundTest(), registry: F.registryTest(), versionen: F.VERSIONEN,
+        limits: F.testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 }),
+        audit: erzeugeAudit({ senke: () => {} }), schalter: { prozess: () => "an", laufzeit: () => "an" }, betriebAktiv: () => true,
+        funktionenFreigegeben: ["F9"], namenspolitik: F.NAMENSPOLITIK_TEST, zeiten: { stufeMs: 5000, deadlineMs: 20000 }, ...o });
+      return { g, anbieter };
+    };
+  });
+  it("Leitung und Planung: gekennzeichneter Entwurf; die Attrappe bekommt nur Frage und Hilfetexte", async () => {
+    process.env.CENTRIC_HILFE_ASSISTENT = "an";
+    for (const rolle of ["lt", "pl"]) {
+      const t = bauen(); gw.gateway = t.g;
+      const r = await frage(T[rolle], "Wie stemple ich ein?");
+      expect(r.status, rolle).toBe(200);
+      expect(r.modell.status, rolle).toBe("fertig");
+      expect(r.modell.kennzeichnung).toMatchObject({ kiGestuetzt: true, entwurf: true });
+      expect(t.anbieter.aufrufe.length).toBe(1);
+      expect(JSON.stringify(t.anbieter.aufrufe[0])).not.toMatch(/Vlt|Nlt|Vpl|Npl/);
+    }
+  });
+  it("Beschäftigte: ohne festgelegtes Limit sperrt das Gateway — „nicht verfügbar“, Hilfetexte bleiben, kein Aufruf", async () => {
+    process.env.CENTRIC_HILFE_ASSISTENT = "an";
+    const t = bauen(); gw.gateway = t.g;
+    const r = await frage(T.ma, "Wie stemple ich ein?");
+    expect(r.modell.status).toBe("nicht_verfuegbar");
+    expect(r.passagen.length).toBeGreaterThan(0);
+    expect(t.anbieter.aufrufe.length).toBe(0);
   });
 });

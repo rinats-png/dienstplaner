@@ -2,24 +2,36 @@
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { n1, sgn } from "../lib/format.js";
+import { kontoStandText, kontoVerlaufImJahr } from "../lib/kontostand.js";
+import { kontoGrenzen } from "../../server/lib/kontogrenzen.mjs";
 
 /**
  * Stundenkonto im skandinavischen Zuschnitt: eine große Zahl, eine dünne Linie,
  * viel Weißraum. Keine Gitternetze, keine Achsenbeschriftung, keine Farbflächen —
  * der Verlauf trägt die Aussage, alles andere tritt zurück.
  */
-export function Kontoblatt({ m, verlauf, jetzt, trend }) {
-  /* Fehlt das Konto (Datenschutz E1, neue Person ohne Ist-Zeiten), gibt es
+export function Kontoblatt({ m, p, verlauf: roh }) {
+  /* ANW-T01-1: Monate vor dem Kontobeginn haben kein Konto, und ein Jahr kann mit Grenze oder Neustart beginnen — Linie und Trend
+     nur über die Monate mit Konto im Jahr des letzten; der Trend nennt, seit wann. Die Zeile darunter sagt, ab wann
+     und bis wann gerechnet wird. */
+  const verlauf = kontoVerlaufImJahr(roh);
+  const zuletzt = Array.isArray(roh) && roh.length ? roh[roh.length - 1] : null;
+  /* Ohne Person (Telefon, mobil.jsx gibt sie nicht mit): Beginn des Betriebs, ohne Eintritt und Übertrag. */
+  const standText = zuletzt && zuletzt.ym && m.personen ? kontoStandText(m, p || null, zuletzt.ym) : "";
+  /* Fehlt das Konto (Datenschutz E1, neue Person ohne Ist-Zeiten, Monat vor dem Kontobeginn), gibt es
      nichts zu zeichnen: ehrlicher Hinweis statt NaN-Linie oder Absturz. */
-  if (!Array.isArray(verlauf) || !verlauf.length || !verlauf.every((x) => Number.isFinite(x.kto))
-    || !Number.isFinite(jetzt) || !Number.isFinite(trend)) {
+  if (!verlauf.length || !zuletzt || !Number.isFinite(zuletzt.kto)) {
     return (
       <div style={{ background: C.flaeche, borderRadius: "var(--v4-r-gross)", padding: "24px 26px",
         border: `1px solid ${C.line}`, marginBottom: 12, color: C.dim, fontSize: 14.5, lineHeight: 1.5 }}>
         Für dein Stundenkonto liegen noch keine Werte vor.
+        {standText && <div style={{ fontSize: 12.5, marginTop: 6 }}>{standText}.</div>}
       </div>);
   }
-  const grenze = m.einstellungen.ausgleichGrenze || 40;
+  const jetzt = verlauf[verlauf.length - 1].kto;
+  const trend = verlauf.length > 1 ? jetzt - verlauf[0].kto : 0;
+  /* Warnschwelle (Hinweis) und, falls hinterlegt, harte Grenze (Überschreitung in der Gefahrenfarbe): server/lib/kontogrenzen.mjs. */
+  const grenze = m.einstellungen.ausgleichGrenze || 40, hart = kontoGrenzen(m).hart, hartUeber = hart !== null && jetzt > hart;
   const werte = verlauf.map((x) => x.kto);
   const min = Math.min(...werte, 0), max = Math.max(...werte, 0);
   const spanne = (max - min) || 1;
@@ -32,24 +44,26 @@ export function Kontoblatt({ m, verlauf, jetzt, trend }) {
   const richtung = Math.abs(trend) < 3 ? "gleichbleibend" : trend > 0 ? "aufbauend" : "abbauend";
 
   return (
-    <div style={{ background: C.flaeche, borderRadius: "var(--v4-r-gross)", padding: "30px 26px 26px",
+    <div className="kb-kompakt" style={{ background: C.flaeche, borderRadius: "var(--v4-r-gross)", padding: "30px 26px 26px",
       border: `1px solid ${C.line}`, marginBottom: 12 }}>
       {/* Die Zahl trägt alles */}
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16 }}>
+      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
         <div>
           <div style={{ fontSize: 44, fontWeight: 300, letterSpacing: "-.045em", lineHeight: 1,
-            color: ueber ? C.warn : C.text, ...NUM }}>
+            color: hartUeber ? C.danger : ueber ? C.warn : C.text, ...NUM }}>
             {jetzt >= 0 ? "+" : "−"}{n1(Math.abs(jetzt))}
             <span style={{ fontSize: 19, fontWeight: 400, color: C.dimmer, marginLeft: 6 }}>h</span>
           </div>
           <div style={{ fontSize: 13.5, color: C.dim, marginTop: 9 }}>
-            {richtung}{Math.abs(trend) >= 3 ? ` · ${sgn(trend)} h in ${verlauf.length} Monaten` : ""}
+            {richtung}{Math.abs(trend) >= 3 ? ` · ${sgn(trend)} h seit ${verlauf[0].label}` : ""}
           </div>
+          {standText && <div style={{ fontSize: 12, color: C.dimmer, marginTop: 5 }}>{standText}</div>}
         </div>
         <div style={{ textAlign: "right", paddingTop: 5 }}>
           <div style={{ fontSize: 11, color: C.dimmer, letterSpacing: ".09em", textTransform: "uppercase" }}>
             Grenze</div>
           <div style={{ fontSize: 15, color: C.dim, marginTop: 4, ...NUM }}>± {n1(grenze)} h</div>
+          {hart !== null && <div style={{ fontSize: 12, color: hartUeber ? C.danger : C.dimmer, marginTop: 3, ...NUM }}>{hartUeber ? "über der harten Grenze" : "harte Grenze"} {n1(hart)} h</div>}
         </div>
       </div>
 
@@ -80,7 +94,10 @@ export function Kontoblatt({ m, verlauf, jetzt, trend }) {
       {ueber && (
         <div style={{ marginTop: 20, paddingTop: 18, borderTop: `1px solid ${C.line}`,
           fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
-          Dein Konto liegt über der vereinbarten Grenze. Sprich mit der Planung über Freizeitausgleich.
+          {/* W29-B1: Die Grenze gilt in beide Richtungen; Freizeitausgleich baut nur Plusstunden ab. */}
+          {jetzt > 0
+            ? "Dein Konto liegt über der vereinbarten Grenze. Sprich mit der Planung über Freizeitausgleich."
+            : "Dein Konto liegt unter der vereinbarten Grenze (Minusstunden). Sprich mit der Planung darüber, wie du sie ausgleichst."}
         </div>)}
     </div>);
 }

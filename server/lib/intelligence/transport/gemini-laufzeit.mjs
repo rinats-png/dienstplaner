@@ -1,0 +1,216 @@
+/* ==========================================================================
+   INTELLIGENCE — ZENTRALE PRODUKTIVE GOOGLE-GEMINI-LAUFZEIT (BE-02)
+
+   Verdrahtet `gemini-katalog.mjs`, `http-transport.mjs`, `erzeugeLiveAnbieter`,
+   `Limits`, `erzeugeGateway` und `erzeugeHilfeEinhaengung` (F9) zu einer
+   einzigen, zentral wartbaren, mandantengetrennten Laufzeit-Factory.
+
+   Invarianten:
+   - Liest NIE `process.env` selbst (erhält `env` als Argument — wie `anbieter-live.mjs`).
+   - Strikt fail-closed: ohne gesetztes `CENTRIC_KI_ANBIETER_LIVE=ja`, gültiges
+     `CENTRIC_KI_AVV_DATUM`, gültigen Schlüssel, gültiges Monatsbudget und
+     (bei Vertex AI) Projekt/Region wird kein Live-Aufruf ausgeführt.
+   - Verbindliche §-2-Tarifdeckel je Kundenbetrieb (0 Querfinanzierung,
+     0 Auto-Nachbuchung, atomare Reservierung über `Limits`).
+   - Keine Schlüssel in Statusausgaben, Fehlermeldungen oder Protokollen.
+   ========================================================================== */
+
+import { erzeugeLiveAnbieter } from "../gateway/anbieter-live.mjs";
+import { erzeugeGateway } from "../gateway/gateway.mjs";
+import { Limits } from "../gateway/limits.mjs";
+import { erzeugeHilfeEinhaengung } from "../funktionen/hilfe-einhaengung.mjs";
+import { MIKRO_JE_EURO } from "../credits-vorgaben.mjs";
+import {
+  GEMINI_PREISFAKTOREN,
+  geminiKatalogFuerProfil,
+  geminiRegistryAusKatalog,
+  erzeugeGeminiKostenrechner,
+} from "./gemini-katalog.mjs";
+import { erzeugeHttpTransport } from "./http-transport.mjs";
+import {
+  GEMINI_ENV_NAMEN,
+  mandantenBudgetGrenzen,
+  endpunktAusEnv,
+  geminiLaufzeitStatus,
+} from "./gemini-status.mjs";
+
+export { GEMINI_ENV_NAMEN, mandantenBudgetGrenzen, geminiLaufzeitStatus };
+
+/**
+ * Baut die vollständige, mandantengetrennte Gemini-Gateway-Laufzeit (inkl. F9-Einhängung).
+ * @param {{
+ *   env?: Record<string, string | undefined>,
+ *   ladeBestand: (raum: string) => any | Promise<any>,
+ *   schluesselbund: any,
+ *   audit: any,
+ *   versionen: { engine: string, regelstand: string, tarifstand: string },
+ *   tarifFuer: (betrieb: string) => "intelligence"|"plus"|"max"|null,
+ *   zusatzpaketeFuer?: (betrieb: string) => number,
+ *   funktionenFreigegeben?: Iterable<string>,
+ *   schalter?: { prozess: () => unknown, laufzeit: () => unknown },
+ *   betriebAktiv?: (sitzung: any) => boolean | Promise<boolean>,
+ *   namenspolitik?: any,
+ *   senke?: any,
+ *   startStand?: { betriebe: Record<string, any>, gesamt: { tag?: string, credits?: number, kostenTag?: number } },
+ *   gesamtTagesCredits?: number,
+ *   gesamtHartTagesCredits?: number,
+ *   gesamtHartTagesKostenMikroEuro?: number,
+ *   gesamtHartMonatsKostenMikroEuro?: number,
+ *   personJeStunde?: Record<string, number>,
+ *   personJeTag?: Record<string, number>,
+ *   parallelJeBetrieb?: number,
+ *   gleicheAnfrageJe10Min?: number,
+ *   tageslimitAnteil?: number,
+ *   tageslimitMinCredits?: number,
+ *   ausgabeTokenMax?: number,
+ *   fristMs?: number,
+ *   zeiten?: Record<string, any>,
+ *   schlafen?: (ms: number) => Promise<void>,
+ *   alarmHaken?: (alarme: any[]) => void,
+ *   bausteinKatalog?: Record<string, any>,
+ *   faktenquelle?: Function,
+ *   gegenrechnung?: (a: { ausgabe: any, paket: any }) => { ok: boolean },
+ *   hoechsteStufe?: 1|2|3,
+ *   fetchFn?: typeof fetch,
+ *   jetzt?: () => number,
+ *   katalog?: Record<string, any>,
+ * }} deps
+ */
+export function erzeugeGeminiLaufzeit(deps) {
+  const env = deps && deps.env && typeof deps.env === "object" ? deps.env : {};
+  const jetztFn = deps && typeof deps.jetzt === "function" ? deps.jetzt : Date.now;
+  const e = endpunktAusEnv(env, jetztFn);
+  const status = geminiLaufzeitStatus(env, jetztFn);
+  const euResidenzOk = e.euResidenz === true;
+  const residenzGateOk = euResidenzOk || e.globalFreigabe === true;
+  const gateOffen = status.bereit && residenzGateOk;
+  const katalog = deps.katalog ?? geminiKatalogFuerProfil(e.profil);
+  const registry = geminiRegistryAusKatalog({ katalog });
+  const ausgabeTokenMax = deps.ausgabeTokenMax ?? 8_000;
+  const fristMsEff = deps.fristMs !== undefined ? deps.fristMs : (e.profil === "qualitaet" ? 60_000 : undefined);
+  const kostenrechner = erzeugeGeminiKostenrechner({
+    registry,
+    katalog,
+    ausgabeTokenMax,
+    aufschlag: euResidenzOk ? GEMINI_PREISFAKTOREN.datenresidenzEu.faktor : GEMINI_PREISFAKTOREN.global.faktor,
+    euroJeUsd: e.eurJeUsd,
+  });
+
+  const zusatzFn = typeof deps.zusatzpaketeFuer === "function" ? deps.zusatzpaketeFuer : () => 0;
+  const grenzenFuer = (betrieb) => {
+    const tarifId = deps.tarifFuer(betrieb);
+    if (!tarifId) return null;
+    const g = mandantenBudgetGrenzen({ tarifId, zusatzpakete: zusatzFn(betrieb) });
+    return g ? { credits: g.credits, budgetMikroEuro: g.budgetMikroEuro } : null;
+  };
+
+  const monatsKostenDach = Number.isSafeInteger(deps.gesamtHartMonatsKostenMikroEuro) && deps.gesamtHartMonatsKostenMikroEuro > 0
+    ? deps.gesamtHartMonatsKostenMikroEuro
+    : Math.max(1, e.budgetFehler ? 1 : Math.floor(e.effektivesMonatsBudgetEuro * MIKRO_JE_EURO));
+  const tagesKostenDach = Number.isSafeInteger(deps.gesamtHartTagesKostenMikroEuro) && deps.gesamtHartTagesKostenMikroEuro > 0
+    ? deps.gesamtHartTagesKostenMikroEuro
+    : Math.max(1, e.budgetFehler ? 1 : Math.floor(e.effektivesTagesBudgetEuro * MIKRO_JE_EURO));
+  const zeitenEff = e.profil === "qualitaet"
+    ? { stufeMs: 60_000, ...(deps.zeiten && typeof deps.zeiten === "object" ? deps.zeiten : {}) }
+    : deps.zeiten;
+
+  const limits = new Limits({
+    jetzt: deps.jetzt,
+    tarifFuer: deps.tarifFuer,
+    grenzenFuer,
+    gesamtTagesCredits: deps.gesamtTagesCredits ?? 50_000,
+    gesamtHartTagesCredits: deps.gesamtHartTagesCredits ?? 100_000,
+    gesamtHartTagesKostenMikroEuro: tagesKostenDach,
+    gesamtHartMonatsKostenMikroEuro: monatsKostenDach,
+    ...(deps.personJeStunde !== undefined ? { personJeStunde: deps.personJeStunde } : {}),
+    ...(deps.personJeTag !== undefined ? { personJeTag: deps.personJeTag } : {}),
+    ...(deps.parallelJeBetrieb !== undefined ? { parallelJeBetrieb: deps.parallelJeBetrieb } : {}),
+    ...(deps.gleicheAnfrageJe10Min !== undefined ? { gleicheAnfrageJe10Min: deps.gleicheAnfrageJe10Min } : {}),
+    ...(deps.tageslimitAnteil !== undefined ? { tageslimitAnteil: deps.tageslimitAnteil } : {}),
+    ...(deps.tageslimitMinCredits !== undefined ? { tageslimitMinCredits: deps.tageslimitMinCredits } : {}),
+    senke: deps.senke,
+  });
+  if (deps.startStand !== undefined) limits.ladeStand(deps.startStand);
+
+  let transport = null;
+  if (e.urlOk && e.vertexOk && residenzGateOk && (typeof deps.fetchFn === "function" || status.bereit)) {
+    transport = erzeugeHttpTransport({
+      basisUrl: e.basisUrl,
+      protokoll: e.protokoll,
+      projekt: e.protokoll === "vertex_gemini" ? e.projekt : undefined,
+      region: e.protokoll === "vertex_gemini" ? e.region : undefined,
+      ...(fristMsEff !== undefined ? { fristMs: fristMsEff } : {}),
+      fetchFn: deps.fetchFn,
+      netzFreigabe: gateOffen,
+    });
+  }
+
+  const anbieter = erzeugeLiveAnbieter({
+    env,
+    konfig: {
+      freigabe: gateOffen,
+      monatsbudget: e.effektivesMonatsBudgetEuro,
+      avv: e.avvOk ? { status: "bestaetigt", datum: e.avvDatum } : undefined,
+    },
+    transport: transport || undefined,
+    jetzt: deps.jetzt,
+  });
+
+  const gateway = erzeugeGateway({
+    anbieter,
+    ladeBestand: deps.ladeBestand,
+    schluesselbund: deps.schluesselbund,
+    registry,
+    ausgabeTokenMax,
+    versionen: deps.versionen,
+    limits,
+    audit: deps.audit,
+    schalter: deps.schalter,
+    betriebAktiv: deps.betriebAktiv,
+    funktionenFreigegeben: deps.funktionenFreigegeben,
+    namenspolitik: deps.namenspolitik,
+    ...(zeitenEff !== undefined ? { zeiten: zeitenEff } : {}),
+    ...(deps.schlafen !== undefined ? { schlafen: deps.schlafen } : {}),
+    ...(deps.alarmHaken !== undefined ? { alarmHaken: deps.alarmHaken } : {}),
+    ...(deps.bausteinKatalog !== undefined ? { bausteinKatalog: deps.bausteinKatalog } : {}),
+    ...(deps.faktenquelle !== undefined ? { faktenquelle: deps.faktenquelle } : {}),
+    ...(deps.gegenrechnung !== undefined ? { gegenrechnung: deps.gegenrechnung } : {}),
+    ...(deps.hoechsteStufe !== undefined ? { hoechsteStufe: deps.hoechsteStufe } : {}),
+    jetzt: deps.jetzt,
+    requireHartTagesKosten: true,
+    kostenMaxJeStufe: (stufe) => kostenrechner.kostenMaxJeStufe(stufe),
+    kostenIst: (stufe, nutzung) => kostenrechner.kostenIst(stufe, nutzung),
+  });
+
+  const hilfeEinhaengung = erzeugeHilfeEinhaengung({
+    anbieter,
+    ladeBestand: deps.ladeBestand,
+    schluesselbund: deps.schluesselbund,
+    registry,
+    ausgabeTokenMax,
+    versionen: deps.versionen,
+    limits,
+    audit: deps.audit,
+    schalter: deps.schalter,
+    betriebAktiv: deps.betriebAktiv,
+    namenspolitik: deps.namenspolitik,
+    ...(zeitenEff !== undefined ? { zeiten: zeitenEff } : {}),
+    ...(deps.schlafen !== undefined ? { schlafen: deps.schlafen } : {}),
+    jetzt: deps.jetzt,
+    requireHartTagesKosten: true,
+    kostenMaxJeStufe: (stufe) => kostenrechner.kostenMaxJeStufe(stufe),
+    kostenIst: (stufe, nutzung) => kostenrechner.kostenIst(stufe, nutzung),
+  });
+
+  return Object.freeze({
+    status,
+    euResidenzOk,
+    gateOffen,
+    registry,
+    kostenrechner,
+    anbieter,
+    limits,
+    gateway,
+    hilfeGateway: hilfeEinhaengung.hilfeGateway,
+  });
+}

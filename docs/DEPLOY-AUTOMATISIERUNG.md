@@ -5,6 +5,9 @@ Secrets, SSH-Schlüssel und die Dateien auf dem VPS legt der Inhaber an; bis
 dahin gilt BEREITSTELLUNG.md Schritt 3 (von Hand, per Digest). Dieses Paket
 hatte keinen Zugriff auf VPS, Repository-Einstellungen oder Secrets.
 
+> **Überholt seit E-DEPLOY-1a (08.12.2026):** Der Job `vps` und seine Eingaben sind aus `deploy.yml` entfernt.
+> Der Workflow baut nur noch Bilder (von `main`). Der Weg unten über GitHub Actions besteht nicht mehr.
+
 ## 1. Weg
 
     GitHub Actions „Auslieferung“ (workflow_dispatch)
@@ -20,7 +23,7 @@ hatte keinen Zugriff auf VPS, Repository-Einstellungen oder Secrets.
 | 2 | `docker pull` **nur** `ghcr.io/rinats-png/dienstplaner@<digest>`, falls nicht lokal; dann `digest-pruefen.sh` (Bild-ID, Revision-Label) | Abbruch, nichts verändert |
 | 3 | lesende Probe: kennt das Bild `CENTRIC_VERTRAUTE_PROXYS`? (nur Vermerk; die Liste ist nach 1 ohnehin Pflicht) | — |
 | 4 | `compose stop`, Ablage sichern (`werkzeug/ablage-sicherung.mjs` im neuen Bild, Daten read-only, ohne Netz) nach `deploy-sicherungen/`, Sicherung prüfen | alter Stand wird wieder gestartet, nichts gewechselt |
-| 5 | `.env` kopieren (`.env.vor-deploy-<UTC>`), **nur** `IMAGE_DIGEST` ersetzen | R0 bzw. Rücksprung |
+| 5 | `.env` kopieren (`.env.vor-deploy-<UTC>`; mit `CENTRIC_KOPIEN_SCHLUESSEL` verschlüsselt als `….tar.gpg`, S-6, BETRIEB-SICHERUNG.md 2.10), **nur** `IMAGE_DIGEST` ersetzen | R0 bzw. Rücksprung |
 | 6 | `docker compose up -d --pull never centric-dp-web` | R0 bzw. Rücksprung |
 | 7 | warten auf healthy, höchstens `CENTRIC_WARTEZEIT` (Vorgabe 150 s, **mindestens 90 s** — nach einem harten Ende des Vorgängers übernimmt die Prozesssperre erst nach bis zu ~50 s, docs/acc45/wp45-nachweis.md); laufende Bild-ID = Ziel | R0 bzw. Rücksprung |
 | 8 | Smoke im Container (`deploy-smoke.mjs` per `docker exec`): `/gesund` 200; `GET`/`PUT /api/bestand` und `POST /api/stempeln` ohne Sitzung 401; Sicherheitsköpfe; Bundle lädt | R0 bzw. Rücksprung |
@@ -33,6 +36,28 @@ Rücksprung (`ruecksprung.sh`) nur mit `--bei-fehler=ruecksprung` **und** nur,
 wenn es einen Eintrag `vorherig` gibt, der nicht gesperrt und nicht das eben
 gescheiterte Bild ist; scheitert der Rücksprung, R0. Exit 8 heißt: auch R0
 nicht sicher erreicht — sofort von Hand nachsehen.
+
+**Prüfung vor der Auslieferung (Rücksprungschutz, 15.12.2026):** `deploy.sh` fragt vor
+jeder Handlung am Bestand `ruecksprung.sh --pruefen=vorab|ausliefern` (vor dem
+Pull, vor Verzeichnissen, Anhalten, Sicherung und `.env`; auch mit `--trocken` und
+`--bei-fehler=ruecksprung`). Geprüft werden die fest eingebaute Sperre für Abbilder
+vor dem Rücksprungschutz und die Rücksprungsperre: Ein Ziel vor dem Rücksprungschutz des
+Widerrufstands (kein `widerrufstand.mjs` im Abbild) wird nur bei sauberem, eindeutig
+lesbarem Zustand ausgeliefert; bei Spuren des neueren Stands in `data/` oder `zustand/`
+oder unklarem Zustand endet `deploy.sh` mit Exit 3 und ändert nichts. Ein Ziel mit
+P0-Schutz (jede reguläre Erstinstallation, Wiederherstellung, jeder Folgestand) wird
+nie aufgehalten. Jeder Ausgang von `ruecksprung.sh` außer 0 heißt: nicht ausliefern;
+fehlt das Skript neben `deploy.sh`, endet `deploy.sh` mit Exit 4. Der Neustart des
+bisherigen Stands bei einem Fehler vor dem Wechsel läuft über dieselbe Prüfung auf
+Spuren und Zustand (ohne eingebaute Namenssperre); bei Spuren oder unklarem Zustand und einem
+bisherigen Abbild vor dem Rücksprungschutz gilt R0. Die Hinweiszeile am Ende der Auslieferung empfiehlt ein bisheriges
+Abbild nur als `vorherig`, wenn es den Rücksprungschutz trägt; sonst lautet der Hinweis,
+es auf `gesperrt` zu setzen. Zusätzlich gilt die **Sperrliste** (Betriebsregel): Abbilder
+vor dem Rücksprungschutz stehen in `FREIGEGEBENE-IMAGES.md` auf `gesperrt` (Status-Zelle,
+Grund Pflicht, Einträge nie löschen), dann endet auch `digest-pruefen.sh` mit Exit 3.
+Der Eintrag für das laufende Abbild folgt unmittelbar nach der Auslieferung des Kandidaten
+(die Auslieferung über das Tor verlangt ein nicht gesperrtes Rückwegbild). Format,
+Kontrollbefehle und Reihenfolge: BETRIEBSHANDBUCH.md §4.
 
 **Trockenlauf** (`--trocken` bzw. Eingabe `trocken`): Schritte 1–3 ohne Pull,
 dann der Plan. Kein Stop, keine Sicherung, keine `.env`, kein Protokoll.
@@ -69,6 +94,10 @@ Sicherungsverzeichnis mindestens das Doppelte der Daten frei ist. Nach einer
 geprüften neuen Sicherung bleiben die jüngsten `CENTRIC_DEPLOY_BEHALTEN`
 (Vorgabe 5) vollständigen Sicherungen, die neue immer; unvollständige
 (ohne `FERTIG`) werden nicht angefasst.
+Mit `CENTRIC_DEPLOY_HOECHSTALTER_TAGE` (Vorgabe leer = aus; W13 D-2, Konzept S-1: 14) fällt zusätzlich jede
+vollständige Sicherung, die älter ist — auch unter den jüngsten; nur die Sicherung des laufenden Deployments bleibt.
+Die geschützte fällt nie in einem noch nicht erfolgreichen Lauf (auch nicht nach einem Vorwärtssprung der Uhr), sondern
+erst in Schritt 11, nachdem die neue Marke geschrieben ist (W13 M-1). Durchgesetzt wird das nur bei einem Deployment.
 
 **Geschützte Sicherung (WP-31b):** Am Ende jeder erfolgreichen Auslieferung
 schreibt `deploy.sh` die Marke `deploy-sicherungen/.letzte-erfolgreiche` mit
@@ -158,8 +187,10 @@ nur `contents: read`.
 ## 4. Ablauf einer Auslieferung
 
 1. Bild bauen (Auslieferung mit `bauen`), abnehmen, Digest in
-   `FREIGEGEBENE-IMAGES.md` als `aktiv` (bisheriges → `vorherig`) eintragen,
-   die Liste auf den VPS kopieren.
+   `FREIGEGEBENE-IMAGES.md` als `aktiv` eintragen, das bisherige `aktiv` und
+   `vorherig`, soweit vor dem Rücksprungschutz, nach der Auslieferung auf `gesperrt` setzen (Sperrliste,
+   nicht `vorherig`; BETRIEBSHANDBUCH.md §4), die Liste auf den VPS kopieren und mit
+   `./deploy.sh sha256:<alt> --trocken` (muss Exit 3 liefern) kontrollieren.
 2. Auslieferung starten: `bauen` aus, `ausliefern` an, `digest`, erst
    `trocken` an. Freigabe in der Umgebung erteilen. Log lesen.
 3. Dasselbe ohne `trocken`. Bei Fehler steht der Dienst (R0) — Ursache klären,

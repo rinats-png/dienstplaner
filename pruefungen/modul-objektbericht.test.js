@@ -29,10 +29,10 @@ const dienstzeit = (datum, dienst) => (dienst === "F" ? ["pers-anna-7x", "pers-b
 const bericht = (extra = {}) => objektberichtDaten(M, { objektId: "o1", von: TAG, bis: TAG, zugriff: "voll", dienstzeit, ...extra });
 
 describe("Registry (keine eigenen Betriebsfelder)", () => {
-  it("Modul „geplant“, nach Posten abhängig, ohne Datenfelder; Registry stimmig", () => {
-    expect(modulVon("objektbericht")).toMatchObject({ pakete: ["sicherheit"], status: "geplant", abhaengigVon: ["posten"], datenfelder: [] });
+  it("Modul „vorlaeufig“ (Live-Aktivierung), nach Posten abhängig, ohne Datenfelder; Registry stimmig", () => {
+    expect(modulVon("objektbericht")).toMatchObject({ pakete: ["sicherheit", "werk_objektschutz"], status: "vorlaeufig", abhaengigVon: ["posten"], datenfelder: [] });
     expect(pruefeModulRegistry()).toEqual([]);
-    expect(BRANCHENMODULE.length).toBe(12);
+    expect(BRANCHENMODULE.length).toBe(16);
   });
 });
 
@@ -85,6 +85,12 @@ describe("Datenschutz: keine Namen, keine Personenkennungen, kein Freitext (O1 a
   it("Ereignisse nur mit Datum, Uhrzeit und Art, nur des Objekts im Zeitraum", () => {
     const { ereignisse } = bericht();
     expect(ereignisse).toEqual([{ datum: TAG, uhrzeit: "08:15", art: "kontrollgang" }]);
+  });
+  it("ein Nachtrag ist kein weiteres Ereignis: er ergänzt den Ursprungseintrag und zählt im Bericht nicht doppelt (Nutzerablauf Wachbuch)", () => {
+    const mitNachtrag = { ...M, wachbuch: K([WB({ id: "w1" }), WB({ id: "w3", uhrzeit: "10:05", art: "hinweis", nachtragZu: "w1", text: "Ergänzung" })]) };
+        const c = objektberichtDaten(mitNachtrag, { objektId: "o1", von: TAG, bis: TAG, zugriff: "voll", dienstzeit });
+    expect(c.ereignisse, "nur der Ursprungseintrag").toEqual([{ datum: TAG, uhrzeit: "08:15", art: "kontrollgang" }]);
+    expect(objektberichtCsv(c)).not.toContain("10:05");
   });
 });
 

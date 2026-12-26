@@ -18,7 +18,7 @@ import path from "node:path";
 /* Gezielte Störungen der Ablage. Die echte Ablage bleibt darunter; nur wenn
    `stoerung` für eine Methode und einen Schlüssel ja sagt, wirft der Aufruf
    wie ein Plattenfehler (EIO). */
-const { stoerung } = vi.hoisted(() => ({ stoerung: { wirft: null } }));
+const { stoerung } = vi.hoisted(() => ({ stoerung: { wirft: null, nach: null } }));
 vi.mock("../server/lib/ablage.mjs", async (original) => {
   const echt = await original();
   return {
@@ -30,15 +30,17 @@ vi.mock("../server/lib/ablage.mjs", async (original) => {
         get(ziel, name) {
           const wert = ziel[name];
           if (typeof wert !== "function") return wert;
-          return (...args) => {
+          return async (...args) => {
             const key = typeof args[0] === "string" ? args[0]
               : args[0] && args[0].prefix !== undefined ? args[0].prefix : "";
             if (stoerung.wirft && stoerung.wirft(String(name), key, ablage)) {
               const e = new Error(`EIO: gestört (${String(name)} ${key})`);
               /** @type {any} */ (e).code = "EIO";
-              return Promise.reject(e);
+              throw e;
             }
-            return wert.apply(ziel, args);
+            const res = await wert.apply(ziel, args);
+            if (stoerung.nach) await stoerung.nach(String(name), key, ablage);
+            return res;
           };
         },
       });
@@ -46,7 +48,7 @@ vi.mock("../server/lib/ablage.mjs", async (original) => {
   };
 });
 
-let wurzel, bremse, entlasten, GRENZEN, notbremse, NOTGRENZEN;
+let wurzel, bremse, entlasten, gesamtGrenze, zuVielAntwort, GRENZEN, WEITERE, GLEICHZEITIG_DICHT, notbremse, NOTGRENZEN;
 
 /* Jeder Bremsaufruf geht mehrfach auf die Platte; auf einem belasteten
    Rechner dauert eine Reihe von hundert Aufrufen mehr als fünf Sekunden. */
@@ -57,11 +59,13 @@ beforeAll(async () => {
   process.env.CENTRIC_DATEN = wurzel;
   process.env.CENTRIC_ABLAGE = "dateien";
   delete process.env.REDIS_REST_URL;
-  ({ bremse, entlasten, GRENZEN, notbremse, NOTGRENZEN } = await import("../server/lib/schutz.mjs"));
+  ({ bremse, entlasten, gesamtGrenze, zuVielAntwort, GRENZEN, WEITERE, GLEICHZEITIG_DICHT, notbremse, NOTGRENZEN } =
+    await import("../server/lib/schutz.mjs"));
 });
 
 afterEach(() => {
   stoerung.wirft = null;
+  stoerung.nach = null;
   vi.useRealTimers();
 });
 
@@ -432,4 +436,113 @@ describe("/api/anmelden", () => {
     expect(e.status, JSON.stringify(e)).toBe(429);
     expect(Number(e.wartet)).toBeGreaterThan(0);
   }, 60000);
+});
+
+/* ==========================================================================
+   GLEICHZEITIG_DICHT (ABN-A2-Folge)
+
+   Ziel- und Gesamtgrenzen zählen schwebende Vermerke synchron mit (ohne
+   Doppeltzählung bereits sichtbarer Schlüssel), und eine ausgelöste lokale
+   Sperre verhindert Durchschlupf sowie doppeltes Hochstufen der Sperre.
+   ========================================================================== */
+describe("GLEICHZEITIG_DICHT: Ziel-, Gesamt- und Herkunftsgrenzen unter Nebenläufigkeit", () => {
+  it("deckt alle Arten in WEITERE ab", () => {
+    for (const art of Object.keys(WEITERE)) {
+      expect(GLEICHZEITIG_DICHT.has(art), art).toBe(true);
+    }
+  });
+
+  it("anmelden, anmelden-konto, registrierung: genau die Grenze kommt gleichzeitig durch, keine vorzeitige Sperre und keine mehrfache Hochstufung", async () => {
+    for (const art of ["anmelden", "anmelden-konto", "registrierung"]) {
+      const g = GRENZEN[art].versuche;
+      const k = `a:gl-${art}`;
+      const erg = await Promise.all(Array.from({ length: g + 25 }, () => bremse(art, k)));
+      expect(erg.filter((r) => r.frei).length, `${art}: exakt ${g} frei`).toBe(g);
+      const gesperrt = erg.filter((r) => !r.frei);
+      expect(gesperrt.length, `${art}: Rest gebremst`).toBe(25);
+      expect(gesperrt.every((r) => r.wartet > 0), art).toBe(true);
+      /* Genau einmal Stufe 0 ausgelöst — kein paralleler Wettlauf erhöht die Stufe auf 1+. */
+      const { getStore } = await import("../server/lib/ablage.mjs");
+      const stufe = await getStore({ name: "centric-takt" }).get(`stufe:${art}:${k}`, { type: "json" });
+      expect(stufe && stufe.n, `${art}: Stufe nur einmal erhöht`).toBe(1);
+    }
+  });
+
+  it("Zielgrenze registrierung (5/3600 s): 30 parallele Anfragen aus verschiedenen Herkünften lassen exakt 5 durch", async () => {
+    const ziel = "ziel-race-reg";
+    const erg = await Promise.all(Array.from({ length: 30 }, (_, i) => bremse("registrierung", `a:reg-z-${i}`, ziel)));
+    expect(erg.filter((r) => r.frei).length).toBe(WEITERE.registrierung.ziel.versuche);
+    const zu = erg.filter((r) => !r.frei);
+    expect(zu.length).toBe(25);
+    expect(zu.every((r) => r.dimension === "ziel" && r.wartet > 0)).toBe(true);
+  });
+
+  it("gestaffelt ohne Doppeltzählung: sichtbarer schwebender Vermerk wird nur einmal gezählt", async () => {
+    const art = "registrierung";
+    const ziel = "ziel-gestaffelt-reg";
+    const grenze = WEITERE[art].ziel.versuche;
+    /* (grenze - 2) Vermerke vorab: zusammen mit dem schwebenden (Nummer grenze - 1) bleibt exakt 1 Platz frei. */
+    for (let i = 0; i < grenze - 2; i++) {
+      expect((await bremse(art, `a:gest-vor-${i}`, ziel)).frei).toBe(true);
+    }
+    let geschrieben = false;
+    let freigeben;
+    const warte = new Promise((r) => { freigeben = r; });
+    stoerung.nach = async (methode, key, ablage) => {
+      if (!geschrieben && ablage === "centric-takt" && methode === "setJSON"
+        && key.startsWith(`v:${art}:ziel:${ziel}:`)) {
+        geschrieben = true;
+        await warte;
+      }
+    };
+    try {
+      const halte = bremse(art, "a:gest-mitte-a", ziel);
+      for (let i = 0; i < 200 && !geschrieben; i++) await new Promise((r) => setTimeout(r, 5));
+      expect(geschrieben, "Vermerk liegt schon auf der Platte").toBe(true);
+      /* Der nächste Aufruf liest ihn auf der Platte UND sieht ihn noch in schwebend: darf nicht doppelt zählen. */
+      const letzter = await bremse(art, "a:gest-mitte-b", ziel);
+      expect(letzter.frei, "darf nicht doppelt gezählt werden").toBe(true);
+      freigeben();
+      expect((await halte).frei).toBe(true);
+      expect((await bremse(art, "a:gest-ueber", ziel)).frei).toBe(false);
+    } finally {
+      freigeben();
+      stoerung.nach = null;
+    }
+  });
+
+  it("gesamtGrenze (einrichten, 20/600 s): 45 parallele Aufrufe lassen exakt 20 durch", async () => {
+    const erg = await Promise.all(Array.from({ length: 45 }, () => gesamtGrenze("einrichten")));
+    expect(erg.filter((r) => r.frei).length).toBe(WEITERE.einrichten.gesamt.versuche);
+    const zu = erg.filter((r) => !r.frei);
+    expect(zu.length).toBe(25);
+    expect(zu.every((r) => r.dimension === "gesamt" && r.wartet > 0)).toBe(true);
+  });
+
+  it("Abweisung an der Gesamtgrenze verbraucht keinen Zielvermerk (Rollback)", async () => {
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const takt = getStore({ name: "centric-takt" });
+    const bisher = (await takt.list({ prefix: "v:anmelden-konto:gesamt:" })).blobs.length;
+    const alt = WEITERE["anmelden-konto"].gesamt.versuche;
+    WEITERE["anmelden-konto"].gesamt.versuche = bisher + 1;
+    try {
+      expect((await bremse("anmelden-konto", "a:rb-1", "ziel-rb-a")).frei).toBe(true);
+      const zu = await bremse("anmelden-konto", "a:rb-2", "ziel-rb-b");
+      expect(zu.frei).toBe(false);
+      expect(zu.dimension).toBe("gesamt");
+    } finally {
+      WEITERE["anmelden-konto"].gesamt.versuche = alt;
+    }
+    const { blobs } = await takt.list({ prefix: "v:anmelden-konto:ziel:ziel-rb-b:" });
+    expect(blobs.length).toBe(0);
+  });
+
+  it("zuVielAntwort normalisiert Retry-After immer auf eine positive ganze Zahl", () => {
+    for (const wert of [0, -5, NaN, undefined, 1.2]) {
+      const a = zuVielAntwort(wert);
+      expect(a.status).toBe(429);
+      const ra = Number(a.headers.get("retry-after"));
+      expect(Number.isInteger(ra) && ra >= 1, String(wert)).toBe(true);
+    }
+  });
 });

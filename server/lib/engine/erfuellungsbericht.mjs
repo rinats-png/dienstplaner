@@ -45,13 +45,21 @@
    Nicht verdrahtet: keine Route, keine Oberfläche (späterer Schritt, siehe docs/acc45/WP-I8-nachweis.md).
    ========================================================================== */
 import { besetzung } from "./plan.mjs";
+import { fachkraftQuoteDienste, fachkraftQuoteLuecke } from "./befunde.mjs";
+import { dim_, maxFolgeLage } from "../regelwerk.mjs";
 import { lueckenUrsache, budgetNeu, LUECKEN_MAX } from "./luckenursache.mjs";
-import { nachpruefen, PLANER_GRENZE } from "./planer.mjs";
-import { planbefundAufwandHoechst, PLANBEFUND_GRENZE } from "./einsatz.mjs";
+import { nachpruefen, PLANER_GRENZE, PLANER_STANDARD } from "./planer.mjs";
+import { einheitenPartitionPruefen, teilBetriebBauen } from "./planer-partition.mjs";
+import { anheftungenLesen } from "./anheften.mjs";
+import { planbefundAufwandMonat, PLANBEFUND_GRENZE } from "./einsatz.mjs";
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen } from "./verteilung.mjs";
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 import { aktiveVorgaben } from "../vorgaben.mjs";
-import { KLEINGRUPPE_K } from "../kleingruppe.mjs";
+import { KLEINGRUPPE_K, kleingruppeK } from "../kleingruppe.mjs";
+import { wunschAufwand, wunschVorbereiten, wunschBewerten, tageswunschAufwand, tageswunschVorbereiten, tageswunschZaehlwerte } from "./wunsch.mjs";
+import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
+import { einheitenRechner, mitZuordnungen } from "./planer-einheit.mjs";
+import { einsatzZurechnungAm, bereichsEinheiten, einheitHatBedarf } from "./bereich.mjs";
 
 /** Kategorien in der Rangfolge (kleinerer Index geht vor). */
 export const BERICHT_RANGFOLGE = Object.freeze(["gesetz", "qualifikation", "besetzung", "muss", "soll", "verteilung", "wunsch"]);
@@ -72,7 +80,7 @@ export const BERICHT_GRENZE = Object.freeze({ personenTage: 200000, stellen: 200
 export const VERTEILUNG_MINDESTGRUPPE = KLEINGRUPPE_K;
 /** Werteliste der Ursachen (luckenursache.mjs) und der Gründe offener Stellen (planer.mjs, Planbefunde einsatz.mjs). */
 export const BERICHT_URSACHEN = Object.freeze(["besetzt", "direktMoeglich", "hindernisse", "keinPersonal", "unvollstaendig", "qualifikationFehlt"]);
-export const BERICHT_GRUENDE = Object.freeze(["aufwand", "vorgabe", "verdraengung", "folgeVorwaerts", "nachtfolge", "ersatzruhe", "sonntagsfrei", "unbekannt"]);
+export const BERICHT_GRUENDE = Object.freeze(["aufwand", "vorgabe", "verdraengung", "folgeVorwaerts", "nachtfolge", "ersatzruhe", "sonntagsfrei", "hoechstzahl", "fachkraftquote", "einheit", "unbekannt"]);
 /** Kennungsmuster für Regeln und Vorgaben (kein Freitext, kein Name). */
 const KENNUNG = /^[A-Za-z0-9_.-]{1,64}$/;
 const istKennung = (x) => typeof x === "string" && KENNUNG.test(x);
@@ -83,6 +91,8 @@ const schlechter = (a, b) => (SCHWERE[b] > SCHWERE[a] ? b : a);
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const zahlOk = (x) => typeof x === "number" && Number.isInteger(x) && x >= 0;
+/** Woher die verwendete Mehrarbeit stammt (Werteliste). */
+export const MEHRARBEIT_QUELLEN = Object.freeze(["standard", "einstellung", "aufruf"]);
 const pad2 = (n) => String(n).padStart(2, "0");
 const schaltjahr = (j) => (j % 4 === 0 && j % 100 !== 0) || j % 400 === 0;
 const tageImMonat = (j, mo) => (mo === 2 ? (schaltjahr(j) ? 29 : 28) : [4, 6, 9, 11].includes(mo) ? 30 : 31);
@@ -103,8 +113,22 @@ const betriebOk = (m) => istObjekt(m) && Array.isArray(m.personen) && Array.isAr
 const rangOk = (r) => istObjekt(r) && ["gesetz", "besetzung", "muss", "soll", "verteilung", "stabilitaet"]
   .every((k) => r[k] === null || (typeof r[k] === "number" && Number.isFinite(r[k]) && r[k] >= 0));
 
-/** Anzahl aktiver Vorgaben einer Stärke (ohne Verteilungsvorgaben; die stehen unter „verteilung“). Ohne Geltungsbereich gezählt. */
-const vorgabenZahl = (m, staerke) => aktiveVorgaben(m.vorgaben).filter((v) => v.staerke === staerke && v.regelart !== "verteilungsregel").length;
+/** Gilt die Vorgabe an mindestens einem Tag des Monats (gültig ab/bis, Ausnahmezeiträume; leer = unbegrenzt, wie
+    vorgabenwirkung.mjs)? Sonst zählt sie nicht: „erfüllt“ braucht eine Vorgabe, die im Monat gilt (C3). */
+function giltImMonat(v, ym) {
+  const z = istObjekt(v.ausnahmen) && Array.isArray(v.ausnahmen.zeitraeume) ? v.ausnahmen.zeitraeume : [];
+  const letzter = dim_(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1);
+  for (let t = 1; t <= letzter; t++) {
+    const d = `${ym}-${String(t).padStart(2, "0")}`;
+    if ((v.gueltigAb && d < v.gueltigAb) || (v.gueltigBis && d > v.gueltigBis)) continue;
+    if (!z.some((x) => istObjekt(x) && d >= x.von && d <= x.bis)) return true;
+  }
+  return false;
+}
+/** Anzahl der im Monat gültigen aktiven Vorgaben einer Stärke (ohne Verteilungsvorgaben; die stehen unter „verteilung“). Ohne
+    Geltungsbereich gezählt. */
+const vorgabenZahl = (m, staerke, ym) => aktiveVorgaben(m.vorgaben)
+  .filter((v) => v.staerke === staerke && v.regelart !== "verteilungsregel" && giltImMonat(v, ym)).length;
 
 /**
  * Kategorie aus der eigenen Nachprüfung (Gesetz, Muss, Soll): verletzt bei einem Befund (bei bestandener Nachprüfung nur Soll möglich;
@@ -165,6 +189,51 @@ function verteilungKategorie(m, v) {
 }
 
 /**
+ * Wunschtage je Vorgabe auf dem fertigen Stand (dieselben Funktionen wie der Planer, wunsch.mjs): nur Kennungen und Zählwerte;
+ * unter der Mindestgruppe des Betriebs keine Zahlen zu Wunschtagen. Nicht Bewertetes nie „erfüllt“.
+ */
+function wunschKategorie(m, stand, tage) {
+  const k = { kategorie: "wunsch", rang: BERICHT_RANGFOLGE.indexOf("wunsch") };
+  const aufwand = wunschAufwand(m, tage);
+  const vw = aufwand ? wunschVorbereiten(m, tage, aufwand <= BERICHT_GRENZE.verteilung) : null;
+  const tageswuensche = tageswunschAngabe(m, stand, tage);
+  if (!vw && !tageswuensche) return { ...k, status: "nicht-bewertbar", grund: "keine_vorgabe", vorgaben: [] };
+  if (!vw) return { ...k, status: tageswuensche.status, ...(tageswuensche.status === "nicht-bewertbar" ? { grund: "wunsch_nicht_vollstaendig" } : {}), vorgaben: [], tageswuensche };
+  const mindest = kleingruppeK(m);
+  const vorgaben = wunschBewerten(vw, stand).regeln.map((r) => {
+    const n = zahlOk(r.personen) ? r.personen : 0, klein = n > 0 && n < mindest, bewertet = r.status === "bewertet";
+    const status = bewertet && r.nichtErfuellt > 0 ? "verletzt" : bewertet && !r.unbekannt ? "erfuellt" : "nicht-bewertbar";
+    const zahl = (x) => (klein ? null : zahlOk(x) ? x : 0);
+    return { vorgabeId: istKennung(String(r.vorgabeId)) ? String(r.vorgabeId) : null, staerke: istKennung(r.staerke) ? r.staerke : null, status,
+      ...(istKennung(r.grund) ? { grund: r.grund } : {}), erfuellt: zahl(r.erfuellt), nichtErfuellt: zahl(r.nichtErfuellt), unbekannt: zahl(r.unbekannt),
+      ...(klein ? { kleineGruppe: true } : {}), personen: n };
+  }).slice(0, VORGABEN_WIRKUNG_GRENZE.aktive);
+  let status = vorgaben.length ? "erfuellt" : "nicht-bewertbar";
+  for (const x of vorgaben) status = schlechter(status, x.status);
+  if (tageswuensche) status = schlechter(status, tageswuensche.status);
+  return { ...k, status, ...(status === "nicht-bewertbar" ? { grund: "wunsch_nicht_vollstaendig" } : {}), vorgaben, ...(tageswuensche ? { tageswuensche } : {}) };
+}
+
+/**
+ * Tageswünsche der Beschäftigten (m.wuensche) auf dem fertigen Stand — dieselbe Rechnung wie der Planer (wunsch.mjs), selbst nachgerechnet:
+ * nur Zählwerte über den Betrieb (erfüllt, nicht erfüllt, nicht bewertbar; je Wunschart), keine Person, kein Tag, kein Gewicht. Haben weniger
+ * Personen als die Mindestgruppe des Betriebs einen Wunsch im Monat, werden keine Zahlen genannt (sie deuteten auf einzelne Personen).
+ * null: kein Tageswunsch im Monat. Ein nicht erfüllter Wunsch heißt „verletzt“ wie bei den Wunschvorgaben; nicht Bewertetes nie „erfüllt“.
+ */
+function tageswunschAngabe(m, stand, tage) {
+  const aufwand = tageswunschAufwand(m, tage);
+  const tw = aufwand ? tageswunschVorbereiten(m, tage, aufwand <= BERICHT_GRENZE.verteilung) : null;
+  if (!tw) return null;
+  /* Eine Form für Bericht, „Plan verbessern“ und Planungsassistent: wunsch.mjs tageswunschZaehlwerte. */
+  return tageswunschZaehlwerte(tw, stand, kleingruppeK(m));
+}
+
+/** Aktive Vorgaben ohne Wirkung im Plan (vorgabenNichtImPlan des Planers): nur Kennungen. */
+const nichtImPlanListe = (l) => (Array.isArray(l) ? l : [])
+  .filter((x) => istObjekt(x) && ["vorgabeId", "regelart", "staerke", "grund"].every((f) => istKennung(x[f])))
+  .slice(0, VORGABEN_WIRKUNG_GRENZE.aktive).map((x) => ({ vorgabeId: x.vorgabeId, regelart: x.regelart, staerke: x.staerke, grund: x.grund }));
+
+/**
  * Erfüllungsbericht zu einem Planvorschlag. Rein, deterministisch, wirft nie.
  * @param {any} m Bestand vor dem Planer (derselbe, mit dem planeVorschlag gerechnet hat)
  * @param {any} ergebnis Ergebnis von planeVorschlag (Status „ok“)
@@ -172,19 +241,19 @@ function verteilungKategorie(m, v) {
  *   massgeblich: { kategorie: string, status: string }, erstesProblem: { kategorie: string, status: string } | null,
  *   zusammenfassung: any, kategorien: any[], konflikte: any[] }}
  */
-export function erfuellungsbericht(m, ergebnis) {
+export function erfuellungsbericht(m, ergebnis, opt = {}) {
   try {
-    return berichtRechnen(m, ergebnis);
+    return berichtRechnen(m, ergebnis, opt && opt.wunsch === true);
   } catch {
     return nein("fehler");
   }
 }
 
 /** @param {any} m @param {any} e @returns {any} geprüfte Form: siehe erfuellungsbericht */
-function berichtRechnen(m, e) {
+function berichtRechnen(m, e, mitWunsch) {
   if (!betriebOk(m)) return nein("betrieb_ungueltig");
   if (!istObjekt(e)) return nein("ergebnis_ungueltig");
-  if (e.status !== "ok") return { ok: false, grund: "kein_vorschlag", status: typeof e.status === "string" ? e.status : "unbekannt" };
+  if (e.status !== "ok" && e.status !== "teilplan") return { ok: false, grund: "kein_vorschlag", status: typeof e.status === "string" ? e.status : "unbekannt" };
   if (typeof e.ym !== "string" || !/^\d{4}-\d{2}$/.test(e.ym)) return nein("monat_ungueltig");
   const j = Number(e.ym.slice(0, 4)), mo = Number(e.ym.slice(5, 7));
   if (mo < 1 || mo > 12 || j < 2000 || j > 2100) return nein("monat_ungueltig");
@@ -193,15 +262,56 @@ function berichtRechnen(m, e) {
   const P = Math.max(1, m.personen.length);
   /* Aufwand vorab: Besetzung je Tag liest jede Person einmal (Personentage), Stellen = Tage × Dienste. */
   if (P * nTage > BERICHT_GRENZE.personenTage || m.dienstarten.length * nTage > BERICHT_GRENZE.stellen) return nein("aufwand");
-  /* … Nachprüfung der eigenen Einteilungen: je Einteilung eine Einsatzprüfung (P + 1) und die Vorwärtsprüfung (2 je Folgetag), je Tag
-     die Bestandspersonen (2 P) — dieselbe Rechnung wie die Reserve des Planers; Planbefunde je Einteilung höchstens planbefundAufwandHoechst. */
-  const n = e.gesetzt.length;
-  const mf = Number(m.einstellungen.maxFolge);
-  const W = mf > 0 ? Math.ceil(mf) : 0;
-  if (n * (P + 1 + 2 * W) + 2 * nTage * P > BERICHT_GRENZE.nachpruefung) return nein("aufwand");
-  if (n * planbefundAufwandHoechst(m, j) > BERICHT_GRENZE.planbefund) return nein("aufwand");
   const tage = [];
   for (let t = 1; t <= nTage; t++) tage.push(`${e.ym}-${pad2(t)}`);
+  /* P1: Ist der Betrieb unabhängig nach Einheiten zerlegbar (nie blind auf e.partition vertrauen), gilt die exakte
+     Summe der disjunkten Teil-Nachprüfungen gegen dieselbe Obergrenze BERICHT_GRENZE.nachpruefung. */
+  const angeboten = m.dienstarten.filter((x) => !(x && x.archiviert === true));
+  const part = istObjekt(e.partition) && e.partition.art === "einheiten" && anheftungenLesen(m).ok
+    ? einheitenPartitionPruefen(m, e.ym, tage, { einheitenPartition: true }, angeboten, PLANER_STANDARD.aufwand)
+    : null;
+  /** @type {any[][] | null} */
+  let gesetztJeTeil = null;
+  if (part) {
+    /* Review P2: Schlüssel als Zeichenkette (wie teilBetriebBauen: String(p.id)) — eine Zahl- und eine Text-Kennung derselben Person
+       fallen sonst auseinander; verschachtelte Schleifen statt `break` in forEach (endet sofort bei der ersten Doppelung). */
+    const personZuTeil = new Map();
+    let eindeutig = true;
+    teileSchleife: for (let idx = 0; idx < part.teile.length; idx++) {
+      for (const p of part.teile[idx].personen) {
+        const pid = String(p.id);
+        if (personZuTeil.has(pid)) { eindeutig = false; break teileSchleife; }
+        personZuTeil.set(pid, idx);
+      }
+    }
+    if (eindeutig) {
+      gesetztJeTeil = part.teile.map(() => []);
+      for (const g of e.gesetzt) {
+        const idx = istObjekt(g) && g.personId !== undefined && g.personId !== null ? personZuTeil.get(String(g.personId)) : undefined;
+        if (idx === undefined) { gesetztJeTeil = null; break; }
+        gesetztJeTeil[idx].push(g);
+      }
+    }
+  }
+  /* … Nachprüfung der eigenen Einteilungen: je Einteilung eine Einsatzprüfung (P + 1) und die Vorwärtsprüfung (2 je Folgetag), je Tag
+     die Bestandspersonen (2 P) — dieselbe Rechnung wie die Reserve des Planers (bei entkoppelten Einheiten je Teilbetrieb summiert). */
+  const n = e.gesetzt.length;
+  const mfLage = maxFolgeLage(m.einstellungen.maxFolge);
+  const W = mfLage.gueltig ? /** @type {number} */ (mfLage.wert) : 0;
+  if (gesetztJeTeil && part) {
+    let npAufwand = 0;
+    for (let i = 0; i < part.teile.length; i++) {
+      const ni = gesetztJeTeil[i].length;
+      if (!ni) continue;
+      const Pi = Math.max(1, part.teile[i].personen.length);
+      npAufwand += ni * (Pi + 1 + 2 * W) + 2 * nTage * Pi;
+    }
+    if (npAufwand > BERICHT_GRENZE.nachpruefung) return nein("aufwand");
+  } else if (n * (P + 1 + 2 * W) + 2 * nTage * P > BERICHT_GRENZE.nachpruefung) return nein("aufwand");
+  /* Planbefunde: die Nachprüfung rechnet den fertigen Plan je Person einmal (Zwischenergebnisse, planer.mjs nachpruefen) — je Einteilung
+     der Teil ohne sie, je Person der Teil des Plans, genau für diesen Monat (planbefundAufwandMonat; nie über planbefundAufwandHoechst). */
+  const pb = planbefundAufwandMonat(m, e.ym);
+  if (n * pb.jeEinteilung + Math.min(n, P) * pb.jePerson > BERICHT_GRENZE.planbefund) return nein("aufwand");
 
   /* Abgleich Bestand ↔ Vorschlag (O(|Abweichungen|)): Jede eigene Einteilung einmal, bekannte Person und bekannter Dienst, im Monat,
      im Stand gesetzt und dort anders als im Bestand; jeder Schlüssel, in dem sich Vorschlag und Bestand unterscheiden (Wert oder
@@ -236,6 +346,8 @@ function berichtRechnen(m, e) {
   /* Besetzung nachrechnen: Stellen, Bedarf, Qualifikation; offene Stellen wie der Planer (diff < 0 oder Qualifikation fehlt). */
   const dIndex = new Map(m.dienstarten.map((d, i) => [d.id, i]));
   let stellen = 0, voll = 0, offenB = 0, bedarfOffen = 0, bedarf = 0, fehltSumme = 0, qualStellen = 0, qualOffen = 0;
+  /* Fachkraftquote (nur mit wirkendem Modul): wie der Planer — eine Quote unter dem Mindestanteil macht die Stelle offen; Teil der Kategorie „Qualifikation“. */
+  const quoteInfo = fachkraftQuoteDienste(m);
   const offenFrisch = new Map();
   for (const d of tage) {
     const bes = besetzung(stand, d);
@@ -248,14 +360,34 @@ function berichtRechnen(m, e) {
         stellen++; bedarf += soll;
         if (b.diff >= 0) voll++; else { offenB++; fehltSumme += -b.diff; }
       }
-      if (Array.isArray(b.qual) && b.qual.length) { qualStellen++; if (b.qualFehlt) qualOffen++; }
-      if (b.diff < 0 || b.qualFehlt) {
-        offenFrisch.set(`${d}#${da.id}`, { datum: d, dienstId: da.id, fehlt: Math.max(0, -b.diff), qualFehlt: !!b.qualFehlt,
+      const qf = quoteInfo.size > 0 && fachkraftQuoteLuecke(m, b, quoteInfo.get(da.id)) > 0;
+      if ((Array.isArray(b.qual) && b.qual.length) || quoteInfo.has(da.id)) { qualStellen++; if (b.qualFehlt || qf) qualOffen++; }
+      if (b.diff < 0 || b.qualFehlt || qf) {
+        offenFrisch.set(`${d}#${da.id}`, { datum: d, dienstId: da.id, fehlt: Math.max(0, -b.diff), qualFehlt: !!b.qualFehlt, quoteFehlt: qf,
           fehlendeQualifikationen: (b.qual || []).filter((q) => !q.ok).map((q) => ({ qid: String(q.qid), noetig: q.noetig, ist: q.ist })),
           bedarfOffen: !!b.bedarfOffen });
       }
     }
   }
+
+  /* Bedarf je Einheit (planer-einheit.mjs, nur wenn Einheiten einen Bedarf tragen): Konto der Einheiten auf dem fertigen Stand, hier frisch
+     gerechnet (nicht aus dem Ergebnis übernommen). Nur Summen über die Einheiten, keine Person. */
+  /* Tageszuordnungen der Springerdienste (Ergebnis `tageszuordnungen`, planer-einheit.mjs Regel 3a): gezählt wird nur, was zu einer eigenen Einteilung
+     gehört, einen Springer im Pool trifft und eine Einheit mit Bedarf nennt — der Rest bleibt unbeachtet. Das Konto rechnet mit ihnen (wie der
+     Planer und die Übernahme); ohne Zuordnung bleibt es wie bisher. */
+  const bedarfEinheiten = new Set(bereichsEinheiten(m).filter((x) => einheitHatBedarf(m, x.id)).map((x) => String(x.id)));
+  const personVon = new Map(m.personen.map((p) => [p.id, p]));
+  const zuordnungen = new Map();
+  for (const z of Array.isArray(e.tageszuordnungen) ? e.tageszuordnungen : []) {
+    if (!istObjekt(z) || typeof z.einheitId !== "string" || !bedarfEinheiten.has(z.einheitId)) continue;
+    const k = `${z.personId}|${z.datum}`;
+    const p = personVon.get(z.personId);
+    if (!eigeneSchl.has(k) || zuordnungen.has(k) || !p || einsatzZurechnungAm(m, p, z.datum).art !== "pool") continue;
+    zuordnungen.set(k, z.einheitId);
+  }
+  /** @type {any} */
+  const einheitenR = einheitenRechner(zuordnungen.size ? mitZuordnungen(m, zuordnungen) : m, quoteInfo);
+  const einheitenKonto = einheitenR.an ? einheitenR.konto(stand, tage, m.dienstarten.filter((x) => !(x && x.archiviert === true))) : null;
 
   /* Abgleich mit den offenen Stellen des Vorschlags (gleiche Menge, gleiche Zahlen); sonst kein Bericht. */
   if (e.offen.length !== offenFrisch.size) return passtNicht("offen");
@@ -263,7 +395,7 @@ function berichtRechnen(m, e) {
   for (const x of e.offen) {
     const k = `${x.datum}#${x.dienstId}`;
     const f = offenFrisch.get(k);
-    if (!f || vomPlaner.has(k) || x.fehlt !== f.fehlt || !!x.qualFehlt !== f.qualFehlt) return passtNicht("offen");
+    if (!f || vomPlaner.has(k) || x.fehlt !== f.fehlt || !!x.qualFehlt !== f.qualFehlt || !!x.quoteFehlt !== f.quoteFehlt) return passtNicht("offen");
     vomPlaner.set(k, x);
   }
 
@@ -271,7 +403,27 @@ function berichtRechnen(m, e) {
      (auch nach dem Planen ergänzte Vorgaben), eigenes Budget der Vorgaben, Automatik. Nicht bestanden oder andere Zahlen als der
      Rang ⇒ kein Bericht. Soll: hat der Planer null (Budget der Vorgaben im Lauf geteilt), gilt die eigene Zahl; ist die eigene null,
      ist Soll nicht bewertbar. */
-  const np = nachpruefen(m, stand, e.gesetzt, neuesVorgabenBudget());
+  /** @type {any} */
+  let np;
+  if (gesetztJeTeil && part) {
+    np = { durch: true, gesetz: 0, muss: 0, soll: 0, offenV: 0, verdraengte: 0 };
+    for (let i = 0; i < part.teile.length; i++) {
+      const gTeil = gesetztJeTeil[i];
+      if (!gTeil.length) continue;
+      const mTeil = teilBetriebBauen(m, part, i);
+      const abwTeil = { ...(mTeil.abweichungen || {}) };
+      for (const g of gTeil) abwTeil[`${g.personId}|${g.datum}`] = g.dienstId;
+      const rTeil = nachpruefen(mTeil, { ...mTeil, abweichungen: abwTeil }, gTeil, neuesVorgabenBudget());
+      if (!rTeil.durch) { np.durch = false; break; }
+      np.gesetz += rTeil.gesetz;
+      np.muss += rTeil.muss;
+      np.soll += rTeil.soll;
+      np.offenV += rTeil.offenV;
+      np.verdraengte += rTeil.verdraengte;
+    }
+  } else {
+    np = nachpruefen(m, stand, e.gesetzt, neuesVorgabenBudget());
+  }
   if (!np.durch) return passtNicht("nachpruefung");
   const sollNeu = np.offenV ? null : np.soll;
   if (np.gesetz !== e.rang.gesetz || np.muss !== e.rang.muss || (sollNeu !== null && e.rang.soll !== null && sollNeu !== e.rang.soll)) return passtNicht("nachpruefung");
@@ -306,7 +458,7 @@ function berichtRechnen(m, e) {
       if (nachgerechnet < LUECKEN_MAX) {
         nachgerechnet++;
         /** @type {any} */
-        const r = lueckenUrsache(stand, f.datum, f.dienstId, { budget, vorgabenBudget });
+        const r = lueckenUrsache(stand, f.datum, f.dienstId, { budget, vorgabenBudget, nurSchichtdienst: true });
         const gleich = r && r.ok !== false && r.ursache === "hindernisse" && !r.unvollstaendig && r.kleinste
           && r.kleinste.regeln.length === regeln.length && r.kleinste.regeln.every((x, i) => String(x) === regeln[i]);
         if (gleich) { wege = r.wege.map((w) => ({ regeln: w.regeln.map(String), personen: w.personen, deckt: w.deckt })); wegeStatus = "berechnet"; }
@@ -316,8 +468,8 @@ function berichtRechnen(m, e) {
     if (wegeStatus === "unvollstaendig") wegeUnvollstaendig++;
     konflikte.push({
       datum: f.datum, dienstId: f.dienstId,
-      art: f.fehlt > 0 && f.qualFehlt ? "besetzung_und_qualifikation" : f.fehlt > 0 ? "besetzung" : "qualifikation",
-      fehlt: f.fehlt, qualFehlt: f.qualFehlt, fehlendeQualifikationen: f.fehlendeQualifikationen,
+      art: f.fehlt > 0 && f.qualFehlt ? "besetzung_und_qualifikation" : f.fehlt > 0 ? "besetzung" : f.qualFehlt ? "qualifikation" : "fachkraftquote",
+      fehlt: f.fehlt, qualFehlt: f.qualFehlt, ...(f.quoteFehlt ? { quoteFehlt: true } : {}), fehlendeQualifikationen: f.fehlendeQualifikationen,
       ...(f.bedarfOffen ? { bedarfOffen: true } : {}),
       ursache, regeln, ...(typeof p.grund === "string" ? { grund: p.grund } : {}), ...(p.vorgabenUnvollstaendig ? { vorgabenUnvollstaendig: true } : {}),
       wegeStatus, wege,
@@ -335,10 +487,10 @@ function berichtRechnen(m, e) {
     ausNachpruefung("gesetz", np.gesetz, n),
     qualifikation,
     besetzungK,
-    ausNachpruefung("muss", np.muss, n, vorgabenZahl(m, "muss")),
-    ausNachpruefung("soll", sollNeu, n, vorgabenZahl(m, "soll")),
+    ausNachpruefung("muss", np.muss, n, vorgabenZahl(m, "muss", e.ym)),
+    ausNachpruefung("soll", sollNeu, n, vorgabenZahl(m, "soll", e.ym)),
     verteilungKategorie(m, verteilung),
-    { kategorie: "wunsch", rang: 6, status: "nicht-bewertbar", grund: "nicht_bewertet", vorgaben: vorgabenZahl(m, "wunsch") },
+    mitWunsch ? wunschKategorie(m, stand, tage) : { kategorie: "wunsch", rang: 6, status: "nicht-bewertbar", grund: "nicht_bewertet", vorgaben: vorgabenZahl(m, "wunsch", e.ym) },
   ];
   /* Maßgeblich: ranghöchste nicht erfüllte Kategorie. Wunsch ist nie bewertet, daher gibt es sie immer (letzte als Rückfall).
      Erstes Problem: ranghöchste Kategorie mit „verletzt“ oder „offen“ (null: keine; nicht bewertbare zählen hier nicht). */
@@ -347,6 +499,7 @@ function berichtRechnen(m, e) {
   const zaehl = (f) => kategorien.filter(f).length;
   return {
     ok: true, ym: e.ym, startwert: zahlOk(e.startwert) ? e.startwert : null,
+    ...(e.status === "teilplan" ? { teilplan: true } : {}),
     massgeblich: { kategorie: massgeblichK.kategorie, status: massgeblichK.status },
     erstesProblem: problemK ? { kategorie: problemK.kategorie, status: problemK.status } : null,
     zusammenfassung: {
@@ -355,6 +508,27 @@ function berichtRechnen(m, e) {
       stellen: { gesamt: stellen, voll, offen: offenB, bedarfOffen },
       qualifikation: { stellen: qualStellen, offen: qualOffen },
       eigeneEinteilungen: n,
+      /* Bedarf je Einheit: fehlende und überzählige Besetzungen der Einheiten, Dienste mit verfehlter Quote in einer Einheit, Dienste von
+         Springern ohne Tageszuordnung und die Lücke, die danach bleibt (`netto`); `springerZugeordnet`: Springerdienste, die der Vorschlag einer
+         Einheit zuordnet (nur mit Zuordnung; das Konto rechnet mit ihnen). */
+      ...(einheitenKonto ? { einheiten: { fehlt: einheitenKonto.fehlt, ueber: einheitenKonto.ueber, quoteFehlt: einheitenKonto.quoteFehlt,
+        springerOhneZuordnung: einheitenKonto.springerOhneZuordnung, netto: einheitenKonto.netto,
+        ...(zuordnungen.size ? { springerZugeordnet: zuordnungen.size } : {}) } } : {}),
+      /* Personalkapazität (Planer, Option sollOrientiert): Summen über den Betrieb, vom Planer übernommen und nur der Form nach geprüft
+         (ganze Zahlen ≥ 0, alle drei vorhanden); sonst fehlt die Angabe. Keine Werte je Person. */
+      ...(istObjekt(e.kapazitaet) && ["fehltVorher", "bisSoll", "hoechstens"].every((k) => zahlOk(e.kapazitaet[k]))
+        ? { kapazitaet: { fehltVorher: e.kapazitaet.fehltVorher, bisSoll: e.kapazitaet.bisSoll, hoechstens: e.kapazitaet.hoechstens } } : {}),
+      /* Verwendete Mehrarbeit (Planer, Einstellung des Betriebs; planer-mehrarbeit.mjs): Zahl der Dienste über dem Monatssoll, ihre Quelle,
+         die Ausgleichsgrenze des Stundenkontos (null: wirkt nicht) und die Zahl der Personen, deren Mehrarbeit sie kürzt. Nur der Form nach geprüft, nur
+         Summen; sonst fehlt die Angabe. */
+      ...(istObjekt(e.mehrarbeit) && zahlOk(e.mehrarbeit.dienste) && e.mehrarbeit.dienste <= 31 && MEHRARBEIT_QUELLEN.includes(e.mehrarbeit.quelle)
+        && (e.mehrarbeit.kontoGrenze === null || (typeof e.mehrarbeit.kontoGrenze === "number" && Number.isFinite(e.mehrarbeit.kontoGrenze) && e.mehrarbeit.kontoGrenze >= 0)) && zahlOk(e.mehrarbeit.kontoGekuerzt)
+        ? { mehrarbeit: { dienste: e.mehrarbeit.dienste, quelle: e.mehrarbeit.quelle, kontoGrenze: e.mehrarbeit.kontoGrenze, kontoGekuerzt: e.mehrarbeit.kontoGekuerzt,
+          /* Harte Grenze des Stundenkontos (kontogrenzen.mjs): nur vollständig und der Form nach gültig, sonst fehlen die drei Angaben. */
+          ...(e.mehrarbeit.kontoArt === "hart" && typeof e.mehrarbeit.kontoGrenze === "number" && typeof e.mehrarbeit.kontoWarnschwelle === "number"
+            && Number.isFinite(e.mehrarbeit.kontoWarnschwelle) && e.mehrarbeit.kontoWarnschwelle >= 0 && zahlOk(e.mehrarbeit.kontoUeberWarnung)
+            ? { kontoArt: "hart", kontoWarnschwelle: e.mehrarbeit.kontoWarnschwelle, kontoUeberWarnung: e.mehrarbeit.kontoUeberWarnung } : {}) } } : {}),
+      ...(mitWunsch ? { getauscht: zahlOk(e.getauscht) ? e.getauscht : 0, vorgabenNichtImPlan: nichtImPlanListe(e.vorgabenNichtImPlan) } : {}),
       konflikte: { gesamt: offenFrisch.size, gelistet: konflikte.length, abgeschnitten: offenFrisch.size > konflikte.length,
         mitWegen, wegeUnvollstaendig, ursacheUnvollstaendig },
     },

@@ -3,10 +3,28 @@
 import { AUFGABEN_PFLBG } from "../../regelwerk.js";
 import { uid } from "../../lib/format.js";
 import { heute } from "../../lib/datum.js";
+import * as SP from "../../speicher.js";
 
 export function aktionenBranchen(k) {
-  const { mUpd, sitz } = k;
+  const { mUpd, melde, sitz, serverstandNachladen } = k;
   return {
+      /* --- Wachbuch (WB-1): eigener Schreibweg POST /api/wachbuch ---
+         Nicht über den lokalen Stand und das gewöhnliche Speichern: Der Server setzt Verfasser und Erfassungszeit. Danach wird der
+         Serverstand nachgeladen; geht das nicht (ungespeicherte Arbeit), übernimmt die Oberfläche GENAU den gespeicherten Eintrag
+         der Antwort — so schickt das nächste Speichern ihn byte-gleich mit und wird nicht abgewiesen. Wirft bei jeder Absage. */
+      wachbuchEintragen: async (angabe) => {
+        const erg = await SP.wachbuchEintragen(angabe);
+        if (typeof serverstandNachladen === "function") {
+          await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => (m.id !== (s2.session || {}).mandantId ? m
+            : { ...m, wachbuch: { ...(m.wachbuch || {}), [erg.schluessel]: erg.eintrag } })) }));
+        }
+        return erg;
+      },
+      /* Nach eigenem Modul-Schreibweg (/api/tourenplan, /api/lagerwellen, /api/revierkontrolle, /api/wechselschicht):
+         gespeicherten Stand samt ETag nachladen, damit Oberfläche und nächstes Speichern synchron bleiben. */
+      modulStandNachladen: async (spiegeln = null) => {
+        if (typeof serverstandNachladen === "function") await serverstandNachladen(spiegeln);
+      },
       /* --- PPP-RL: therapeutisches Personal je Woche --- */
       setzeTherapie: (einheitId, woche, feld, wert) => mUpd((m) => {
         const k = `${einheitId}|${woche}`;
@@ -14,7 +32,7 @@ export function aktionenBranchen(k) {
         const neu = { ...alt, minuten: { ...(alt.minuten || {}) } };
         const roh = String(wert).trim();
         const zahl = roh === "" ? null : Number(roh);
-        if (roh !== "" && (!Number.isFinite(zahl) || zahl < 0)) return m;
+        if (roh !== "" && (!Number.isFinite(zahl) || zahl < 0)) { melde("Nicht gespeichert: Bitte eine Zahl ab 0 eingeben."); return m; }
         if (feld === "patienten") {
           if (roh === "") delete neu.patienten; else neu.patienten = Math.round(zahl * 10) / 10;
         } else if (roh === "") delete neu.minuten[feld];
@@ -58,6 +76,7 @@ export function aktionenBranchen(k) {
           mindestens: Math.max(1, Number(a.mindestens) || 1),
           dienstarten: a.dienstarten || [],
         };
+        if (!rein.name) return m;
         const liste = m.aufgaben || [];
         return { ...m, aufgaben: liste.some((x) => x.id === rein.id)
           ? liste.map((x) => (x.id === rein.id ? rein : x)) : [...liste, rein] };
@@ -79,7 +98,7 @@ export function aktionenBranchen(k) {
         if (roh === "") delete b[k];
         else {
           const n = Number(roh);
-          if (!Number.isFinite(n) || n < 0) return m;
+          if (!Number.isFinite(n) || n < 0) { melde("Nicht gespeichert: Bitte eine Zahl ab 0 eingeben."); return m; }
           b[k] = { patienten: Math.round(n) };
         }
         return { ...m, belegung: b };
@@ -97,8 +116,18 @@ export function aktionenBranchen(k) {
          Bei einer Prüfung ist das der Unterschied zwischen „war nie da" und
          „wurde entzogen". */
       speichereKompetenz: (k) => mUpd((m) => {
+        if (!k || typeof k !== "object") return m;
+        const liste = m.kompetenzen || [];
+        const id = k.id || uid("kp");
+        const vorher = liste.find((x) => x && x.id === id);
+        const hatBefaehigt = Object.prototype.hasOwnProperty.call(k, "befaehigtePerson");
+        const befaehigtRoh = hatBefaehigt ? k.befaehigtePerson : vorher && vorher.befaehigtePerson;
+        if (befaehigtRoh !== undefined && befaehigtRoh !== null && typeof befaehigtRoh !== "boolean") {
+          melde("Nicht gespeichert: „befähigte Person“ ist Ja oder Nein.");
+          return m;
+        }
         const rein = {
-          id: k.id || uid("kp"),
+          id,
           name: String(k.name || "").trim(),
           art: k.art || "taetigkeit",
           betriebsmittelId: k.art === "geraet" ? (k.betriebsmittelId || null) : null,
@@ -108,8 +137,9 @@ export function aktionenBranchen(k) {
           grundlage: String(k.grundlage || "").trim(),
           pflichtFuer: k.pflichtFuer || [],
           zugedacht: k.zugedacht || [],
+          ...(typeof befaehigtRoh === "boolean" ? { befaehigtePerson: befaehigtRoh } : {}),
         };
-        const liste = m.kompetenzen || [];
+        if (!rein.name) return m;
         return { ...m, kompetenzen: liste.some((x) => x.id === rein.id)
           ? liste.map((x) => (x.id === rein.id ? rein : x)) : [...liste, rein] };
       }, "Kompetenz gespeichert"),
@@ -124,16 +154,15 @@ export function aktionenBranchen(k) {
         personen: m.personen.map((p) => {
           if (p.id !== pid) return p;
           const liste = (p.kompetenzNachweise || []).filter((x) => x.kompetenzId !== kid);
+          const durch = sitz && sitz.person ? `${sitz.person.vorname || ""} ${sitz.person.nachname || ""}`.trim() : "";
           if (!erteilen) {
             const vorher = (p.kompetenzNachweise || []).find((x) => x.kompetenzId === kid);
             if (!vorher) return { ...p, kompetenzNachweise: liste };
             return { ...p, kompetenzNachweise: [...liste,
-              { ...vorher, zurueckgenommen: heute(),
-                durch: `${sitz.person.vorname} ${sitz.person.nachname}` }] };
+              { ...vorher, zurueckgenommen: heute(), durch }] };
           }
           return { ...p, kompetenzNachweise: [...liste,
-            { kompetenzId: kid, ab: heute(), bis: null, zurueckgenommen: null,
-              durch: `${sitz.person.vorname} ${sitz.person.nachname}` }] };
+            { kompetenzId: kid, ab: heute(), bis: null, zurueckgenommen: null, durch }] };
         }),
       }), "Kompetenz erteilt oder zurückgenommen"),
 
@@ -147,12 +176,34 @@ export function aktionenBranchen(k) {
       loescheAushang: (id) => mUpd((m) => ({ ...m, aushang: (m.aushang || []).filter((x) => x.id !== id) }), "Aushang abgenommen"),
 
       /* --- Betriebsmittel --- */
-      neuesMittel: (f) => mUpd((m) => ({ ...m, betriebsmittel: [...(m.betriebsmittel || []),
-        { id: uid("bm"), art: f.art, name: f.name, kennung: f.kennung,
-          personId: f.personId || null, seit: f.personId ? heute() : null }] }), "Betriebsmittel angelegt"),
-      setzeMittel: (id, k, v) => mUpd((m) => ({ ...m, betriebsmittel: (m.betriebsmittel || []).map((x) =>
-        x.id === id ? { ...x, [k]: v, seit: k === "personId" ? (v ? heute() : null) : x.seit } : x) }), null),
-      loescheMittel: (id) => mUpd((m) => ({ ...m, betriebsmittel: (m.betriebsmittel || []).filter((x) => x.id !== id) }), "Betriebsmittel gelöscht"),
+      neuesMittel: (f) => {
+        if (!f || typeof f !== "object") return;
+        const name = typeof f.name === "string" ? f.name.trim() : "";
+        const art = typeof f.art === "string" ? f.art : "";
+        if (!name || !["schluessel", "fahrzeug", "geraet", "kleidung", "sonstiges"].includes(art)) return;
+        const kennung = typeof f.kennung === "string" ? f.kennung.trim() : "";
+        const personId = f.personId || null;
+        return mUpd((m) => ({ ...m, betriebsmittel: [...(m.betriebsmittel || []),
+          { id: uid("bm"), art, name, kennung,
+            personId, seit: personId ? heute() : null }] }), "Betriebsmittel angelegt");
+      },
+      setzeMittel: (id, k, v) => {
+        if (!id || !["personId", "name", "kennung", "art"].includes(k)) return;
+        if (k === "art" && !["schluessel", "fahrzeug", "geraet", "kleidung", "sonstiges"].includes(v)) return;
+        const wert = k === "personId" ? (v || null) : (typeof v === "string" ? v.trim() : v);
+        if (k === "name" && !wert) return;
+        return mUpd((m) => ({ ...m, betriebsmittel: (m.betriebsmittel || []).map((x) => {
+          if (x.id !== id) return x;
+          const seit = k === "personId"
+            ? (wert ? (x.personId === wert && x.seit ? x.seit : heute()) : null)
+            : x.seit;
+          return { ...x, [k]: wert, seit };
+        }) }), null);
+      },
+      loescheMittel: (id) => {
+        if (!id) return;
+        return mUpd((m) => ({ ...m, betriebsmittel: (m.betriebsmittel || []).filter((x) => x.id !== id) }), "Betriebsmittel gelöscht");
+      },
 
   };
 }

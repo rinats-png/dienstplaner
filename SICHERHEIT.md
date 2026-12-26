@@ -25,7 +25,7 @@
 > der Durchschnitt von acht Stunden über sechs Monate (§ 3 Satz 2 ArbZG) wird nicht je Einteilung geprüft; Tage
 > jenseits von 120 prüft die Planprüfung. Nachweis: `docs/acc45/wp22-nachweis.md`.
 > Nachprüfung WP-11: Jugendliche ab 16 sperrt der Server nur für 23–6 Uhr (20–23 Uhr „Achtung" oder, mit der per
-> `org.edit` oder `pattern.edit` schaltbaren Einstellung `jugendschutz.mehrschichtig`, ein Hinweis); eine noch verwendete Dienstart lässt
+> nur mit `org.edit` (Leitung; seit 06.12.2026, N-08 b) schaltbaren Einstellung `jugendschutz.mehrschichtig`, ein Hinweis); eine noch verwendete Dienstart lässt
 > sich nicht löschen. Die Laufzeit jeder Nachrechnung gibt der Server ohne Personenbezug aus.
 
 Diese Datei ist das Gegenstück zu zwei Prüfvorlagen: der „Security
@@ -65,7 +65,7 @@ was er nicht auch mit der ehrlichen Oberfläche dürfte.
 | **Selbstpflege** | Was eine beschäftigte Person an der eigenen Person ändern darf, steht als Positivliste (`SELBST_FELDER`): Erreichbarkeit, Zustellwege, Verfügbarkeit, Darstellungsvorlieben. Qualifikationen, Nachweise, Kompetenzen, Vertrag und Einschränkungen bleiben, wie die Leitung sie eingetragen hat. | `rechte.mjs` |
 | **Rollen** | Rollen serverseitig; die Rolle einer Sitzung ergibt sich aus der Person im Betrieb, nicht aus dem Code (`wirksameRolle`). Rollenwechsel nur nach Rang (`rollenvergabe.mjs`), Selbstbeförderung wird verworfen. Beschäftigten-Codes ohne Person entstehen nicht. | `rechte.mjs`, `rollenvergabe.mjs`, `einrichten.mjs` |
 | **Privilegierte Aktionen** | Zugänge sperren, Sicherungsschlüssel anlegen, Wiederherstellen, Datenraum löschen verlangen eine Anmeldung, die jünger als 20 Minuten ist (`frisch`). Betreibersitzungen laufen nach 2 h ab und werden nie im Browser gemerkt. | `daten.mjs`, `speicher.js` |
-| **Anmeldung** | Kein Kennwort, ein Zugangscode mit ~9,5·10¹⁶ Möglichkeiten. Abgelegt als HMAC-SHA256 mit Pfeffer aus der Umgebung (`CENTRIC_PFEFFER`); ohne Pfeffer als SHA-256 (Übergang). Zeitkonstanter Vergleich, gleichlange Antwortzeit für falsche Codes, keine Kontenauflistung. | `codes.mjs`, `daten.mjs` |
+| **Anmeldung** | Kein Kennwort, ein Zugangscode mit ~9,5·10¹⁶ Möglichkeiten. Abgelegt als HMAC-SHA256 mit Pfeffer aus der Umgebung (`CENTRIC_PFEFFER`); in der Auslieferung (`NODE_ENV=production`) startet der Server ohne Pfeffer nicht (ABN-C1); der ungesalzene SHA-256-Weg bleibt nur Entwicklung und Test. Zeitkonstanter Vergleich, gleichlange Antwortzeit für falsche Codes, keine Kontenauflistung. | `codes.mjs`, `daten.mjs` |
 | **Brute Force** | Bremse in drei Dimensionen (Herkunft, Zielbetrieb, Gesamt) mit steigender Sperre; optional atomar über Redis (`REDIS_REST_URL`). Anmelden 8/5 min (Fehlversuche; gelungene Anmeldungen werden bei Ziel und Gesamt zurückgenommen, WP-47), Einrichten 5/10 min, Selbststart 3/h. Lastgrenzen für ehrliche Spitzen: Stempeln 10/min je Person und Raumdeckel nach Betriebsgröße, gelungene Anmeldungen 1000/5 min je Betrieb — jede Abweisung mit `Retry-After`. | `schutz.mjs` |
 | **Sitzungen** | Zufälliges 256-Bit-Merkmal, nur der Hash liegt im Speicher. 12 h absolut, 30 min Untätigkeit, Betreiber 2 h. Abmelden löscht serverseitig; Sperren eines Zugangs beendet dessen Sitzungen. Merkmal im `sessionStorage`, nur auf Wunsch im `localStorage` (nie für Betreiber). | `daten.mjs`, `speicher.js` |
 | **Datenablage** | Dateien unter `/data` im Container (Bind-Mount, Rechte 700, Dateien 600), nur über die Funktionen erreichbar, kein Port, kein Fremddienst. Kein SQL, also keine Injektion; Schlüssel werden zu Dateinamen kodiert (kein Zeichen außer `A–Z a–z 0–9 _ -` bleibt roh, kein Schlüssel verlässt sein Verzeichnis) und aus Sitzungsdaten gebaut, nie aus freiem Text (Ausnahme: Raumname des Betreibers, geprüft gegen `^[a-z0-9][a-z0-9_-]{2,79}$`). Schreiben ist atomar (Zwischendatei, fsync, umbenennen). Form des Bestands wird vor dem Schreiben geprüft (`pruefeGestalt`); Schrumpfung über 34 % löst eine Sicherung aus. | `ablage.mjs`, `bestand.mjs`, `gestalt.mjs` |
@@ -150,6 +150,27 @@ Das Cookie heißt `__Host-centric_konto` und trägt `HttpOnly`, `Secure`,
 jedem Kopf: Über eine ungesicherte Verbindung ist es damit nicht nutzbar — das
 ist Absicht und setzt voraus, dass Caddy TLS beendet.
 
+## Zweiter Faktor: Anzeige und Sicherung der Einrichtungswerte (Geführte Einrichtung, Nr. 47)
+
+Die Prüfung im Server ist unverändert: Das Geheimnis und die zehn Wiederherstellungscodes liefert er je Einrichtung genau einmal.
+Die Oberfläche (`src/komponenten/faktor-assistent.jsx`) hat dafür bewusst mehr Wege als die reine Anzeige:
+
+- **QR-Code.** Er entsteht im Browser (`src/lib/qr.js`), ohne Dienst im Netz; die Adresse mit dem Geheimnis wird nicht gesendet,
+  gespeichert oder protokolliert.
+- **Schlüssel kopieren.** Der Kopierknopf legt das Geheimnis in die Zwischenablage des Geräts, damit die Einrichtung auf demselben
+  Smartphone ohne Abtippen geht. Wer die Zwischenablage lesen kann (andere Apps, Zwischenablageverlauf des Systems), sieht es dort;
+  die Anwendung löscht sie nicht und weist darauf hin.
+- **Wiederherstellungscodes: Textdatei und „Alle kopieren“.** Das ist eine Lockerung der reinen Anzeige, damit sich die Codes
+  ausdrucken oder in einem Passwortverwalter ablegen lassen. Die Datei landet im Download-Ordner des Geräts, die Kopie in der
+  Zwischenablage; beides liegt danach außerhalb der Anwendung, das Löschen obliegt der Person (die Oberfläche sagt es).
+  Die Anwendung selbst hält die Codes nur, bis die Person den Haken „abgelegt“ gesetzt und „Weiter“ gewählt hat; danach sind sie aus
+  dem Zustand der Seite entfernt (geprüft in `pruefungen/faktor-assistent-ablauf.test.js`). Eine zweite Anzeige gibt es weiterhin nicht.
+- **Uhrzeitprüfung.** Der Knopf „Uhr dieses Geräts prüfen“ ruft `GET /api/account/sitzung` ohne Cookie auf und liest nur den Kopf
+  `Date`. Der Aufruf zählt in der Bremse `konto-sitzung` mit.
+
+Offen bleibt, was die Anwendung nicht beherrscht: Verhalten von Browser, Betriebssystem und Authenticator-Apps im Umgang mit Zwischenablage
+und Dateien. Die Oberfläche verspricht dazu nichts.
+
 ## Verbleibende Risiken
 
 1. **Bremse unter echter Gleichzeitigkeit.** Ohne Redis kommen bei
@@ -171,6 +192,47 @@ ist Absicht und setzt voraus, dass Caddy TLS beendet.
 5. **Branch-Schutz** auf GitHub ist Einstellungssache des Kontos und
    nicht aus dem Repository heraus erzwingbar. Empfohlen: `main` nur
    über Pull Request mit grüner Prüfung.
+6. **Raten von Zugangscodes im ungünstigsten Fall (W120).** Ausgewertet
+   wird jeder Fehlversuch über die Bremse `anmelden` und jede Anfrage
+   während einer Sperre, solange die Durchlässigkeit gilt.
+   - **Je Herkunft** (IPv4-Adresse bzw. /64) sind das höchstens 17
+     Rateversuche je Sperre (W123 berichtigt): 8 frei, dann 9
+     Sperrversuche. Der auslösende Versuch ist schon Sperrversuch Nr. 1;
+     hart wird die Sperre erst mit Nr. 9, und dessen Code ist da schon
+     ausgewertet. Die Sperre verdoppelt sich von 300 s bis 7200 s (Sperren
+     ab 0, 300, 900 und 2100 s). Das ergibt höchstens 68 in der ersten
+     Stunde und danach 8,5 je Stunde.
+   - **Im ganzen Dienst** gelten 400 Fehlversuche je 5 min (genau
+     gezählt, seit W118) und 1201 Sperrversuche je festem Fenster (5 min):
+     Der Deckel von 1200 greift erst nach dem 1201., und dessen Code ist
+     schon ausgewertet. Die Sperrversuche zählen gewichtet, je festem
+     Fenster aber nicht mehr. Zusammen sind das höchstens 19 212
+     Rateversuche je Stunde (12 · (400 + 1201)).
+   - **Bei voller Dienstgrenze (W125):** Weist die Bremse über `ziel` oder
+     `gesamt` oder die Notbremse ab, meldet sie nur eine kurze Wartezeit
+     (ab 1 s). Die gezählte Sperre der Herkunft endet trotzdem frühestens
+     nach `GRENZEN.anmelden.sperre` (300 s). Eine einzelne Herkunft wertet
+     dann höchstens 9 Sperrversuche je Sperre aus und reißt den
+     Dienst-Deckel nicht (W123 hatte das Gegenteil belegt, W124/W125
+     prüfen es am Anmeldeweg). Den Deckel reißen weiter nur viele
+     Herkünfte (rund 134); dann laufen gültige Codes über die Bremse.
+     NAT bzw. Firmen-WLAN bei voller Gesamtgrenze: hart nach 9 statt 17
+     eigenen Tippfehlern, höchstens 300 s. Ohne eigene Fehlversuche wird
+     niemand gesperrt.
+   - **Je Raum** gibt es für das Raten keine eigene Grenze, und es braucht
+     keine: Ein falscher Code gehört zu keinem Raum, jeder Versuch rät
+     gegen alle Codes zugleich.
+
+   Bei 26¹² ≈ 9,5 · 10¹⁶ möglichen Codes (rund 56 Bit) ergibt das im Jahr
+   etwa 1,8 · 10⁻⁹ je gültigem Code (19 212 · 8760 / 26¹²). Bei 10 000
+   gültigen Codes ist im ungünstigsten Dauerangriff mit rund
+   1,8 · 10⁻⁵ Treffern im Jahr zu rechnen.
+
+   Die Lastbremse `anmelden-code` (20 je 5 min) greift erst nach einem
+   gültigen Code und begrenzt nur die Anmeldungen mit einem bekannten
+   Code. Dass sie gewichtet zählt (bis knapp das Doppelte im gleitenden
+   Fenster), ist deshalb kein Raterisiko und bleibt so. Dasselbe gilt für
+   `anmelden-erfolg`, `stempeln` und `stempeln-raum`.
 
 ## Vor jeder Auslieferung
 

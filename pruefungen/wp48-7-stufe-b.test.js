@@ -614,7 +614,7 @@ describe("Schnappschuss: nie ein gemischter Stand", { timeout: 120000 }, () => {
       getWithMetadata: (k, o) => laden().getWithMetadata(k, o), list: (o) => laden().list(o) };
     expect(await B.bestandSchnappschussAuswahl(journal, raum, waehle)).toBeNull();
     const kaputt = { ...laden(), get: async (k, o) => { if (String(k).startsWith(`scherbe:${raum}:`)) throw new Error("EIO"); return laden().get(k, o); },
-      getWithMetadata: (k, o) => laden().getWithMetadata(k, o), list: (o) => laden().list(o) };
+      getWithMetadata: async (k, o) => { if (String(k).startsWith(`scherbe:${raum}:`)) throw new Error("EIO"); return laden().getWithMetadata(k, o); }, list: (o) => laden().list(o) };
     expect(await B.bestandSchnappschussAuswahl(kaputt, raum, waehle)).toBeNull();
   });
   it("standUnveraendert: nur unter der Sperre; Stand, Epoche, Journal", async () => {

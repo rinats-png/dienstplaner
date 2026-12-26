@@ -234,7 +234,11 @@ function altAnfragenZusammen(alt, neu, ich) {
   const aus = [];
   for (const a of neueNachId.values()) {
     const vorher = alteNachId.get(a.id);
-    if (eigenerEintrag(a, ich)) {
+    /* Review W10 H-3 (bewusste Änderung, nachgezogen): eine eigene Einsatzanfrage legen Beschäftigte nicht an und ändern
+       sie nicht — die gespeicherte bleibt, eine neue fällt weg. */
+    if (eigenerEintrag(a, ich) && (a.typ === "einsatz" || (vorher && vorher.typ === "einsatz"))) {
+      if (vorher) aus.push(vorher);
+    } else if (eigenerEintrag(a, ich)) {
       const status = ANTRAGSTATUS_SELBST.includes(a.status) ? a.status
         : (vorher ? vorher.status : "offen");
       aus.push(vorher
@@ -250,7 +254,7 @@ function altAnfragenZusammen(alt, neu, ich) {
     }
   }
   for (const v of alteNachId.values())
-    if (!neueNachId.has(v.id) && !eigenerEintrag(v, ich)) aus.push(v);
+    if (!neueNachId.has(v.id) && (!eigenerEintrag(v, ich) || v.typ === "einsatz")) aus.push(v);   // Review W10 Info 3 (nachgezogen)
   return aus;
 }
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -316,6 +320,10 @@ function altSchichtAnfragen(a, n, { eigen, imBereich, fremdText, ichId, meinName
   }
   return { ok: true, anfragen: ergebnis };
 }
+
+/** Der Tausch mit festem Partner trägt seit der Gegenseite-Zustimmung `partnerAntwort`/`partnerAntwortZeit` (server/lib/tausch-gegenseite.mjs,
+ *  geprüft in tausch-gegenseite.test.js). Die alten Fassungen unten kennen sie nicht: verglichen wird ohne diese zwei Felder. */
+const ohnePartnerAntwort = (x) => { if (!x || typeof x !== "object") return x; const { partnerAntwort, partnerAntwortZeit, ...rest } = x; return rest; };
 
 /** Fester Startwert (mulberry32) — wiederholbar. */
 function zufall(start) {
@@ -406,7 +414,7 @@ describe("Review #361 A1: gemischte Schreibweisen im Altbestand (fremd 5, eigen 
         else neu = veraendern(z, neu, ich, alt.filter((x) => x.personId !== ich).map((x) => x.id));
       }
       const vorher = anfragen24242(alt, neu, ich).map((x) => JSON.stringify(x));
-      const jetzt = eigenesZusammen({ anfragen: alt }, { anfragen: neu }, ich).anfragen.map((x) => JSON.stringify(x));
+      const jetzt = eigenesZusammen({ anfragen: alt }, { anfragen: neu }, ich).anfragen.map((x) => JSON.stringify(ohnePartnerAntwort(x)));
       for (const f of alt.filter((x) => x.personId !== ich)) {
         const s = JSON.stringify(f);
         if (vorher.includes(s)) expect(jetzt.includes(s), `Lauf ${lauf}: ${s}`).toBe(true);
@@ -415,7 +423,7 @@ describe("Review #361 A1: gemischte Schreibweisen im Altbestand (fremd 5, eigen 
          (Altbestand mit doppelter genauer Kennung fremd+eigen: wie bisher) */
       for (const x of eigenesZusammen({ anfragen: alt }, { anfragen: neu }, ich).anfragen.filter((y) => y.personId === ich))
         if (x.antwort !== undefined && !alt.some((g) => g.personId === ich && g.antwort === x.antwort))
-          expect(vorher.includes(JSON.stringify(x)), `Lauf ${lauf}`).toBe(true);
+          expect(vorher.includes(JSON.stringify(ohnePartnerAntwort(x))), `Lauf ${lauf}`).toBe(true);
     }
     expect(gemischt).toBeGreaterThan(1000);
   });
@@ -454,6 +462,7 @@ describe("Differenztest alt/neu: Beschäftigte (eigenesZusammen)", () => {
       const gespeichert = { anfragen: alt, wuensche: wAlt, einspruenge: wAlt, urlaubsrunde: { frist: "x", wuensche: wAlt } };
       const geschickt = { anfragen: neu, wuensche: wNeu, einspruenge: wNeu, urlaubsrunde: { frist: "x", wuensche: wNeu } };
       const n = eigenesZusammen(gespeichert, geschickt, ich);
+      n.anfragen = n.anfragen.map(ohnePartnerAntwort);
       const a = { anfragen: altAnfragenZusammen(alt, neu, ich), wuensche: altEigeneEintraege(wAlt, wNeu, ich) };
 
       /* Kapern-Fälle: ein „eigener" Eintrag unter einer gespeicherten fremden Kennung, ohne eigenen gleicher Kennung. */
@@ -514,7 +523,7 @@ describe("Differenztest alt/neu: Schichtverantwortung (einheitZusammen, anfragen
   };
   const verborgen = (h, v) => !h.eigen(v.personId) && !h.imBereich(v.personId, v.von)
     && !(v.typ === "tausch" && v.status === "offen" && !v.partnerId);
-  const urteil = (e) => (e.ok ? { ok: true, anfragen: e.mandant ? e.mandant.anfragen : e.anfragen } : { ok: false, grund: e.grund });
+  const urteil = (e) => (e.ok ? { ok: true, anfragen: (e.mandant ? e.mandant.anfragen : e.anfragen).map(ohnePartnerAntwort) } : { ok: false, grund: e.grund });
 
   it("3000 Zufallsbestände: gleich, außer bei geänderten verborgenen Anträgen — dort Antwort wie unbekannte Kennung, Antrag byte-gleich", () => {
     const z = zufall(4711);

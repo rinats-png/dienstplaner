@@ -1,0 +1,114 @@
+{
+ "src/ansichten/betriebsmittel.jsx": [
+  [
+   "import { useEntwurf } from \"../ui/dialogfokus.js\";\n",
+   ""
+  ],
+  [
+   "  const [f, setF, leeren] = useEntwurf({ art: \"schluessel\", name: \"\", kennung: \"\", personId: \"\" });\n",
+   "  const [f, setF] = useState({ art: \"schluessel\", name: \"\", kennung: \"\", personId: \"\" });\n"
+  ],
+  [
+   "      <Sheet open={neu} onClose={() => setNeu(false)} titel=\"Betriebsmittel anlegen\" width={520}\n        onVerwerfen={() => { leeren(); setNeu(false); }}>\n",
+   "      <Sheet open={neu} onClose={() => setNeu(false)} titel=\"Betriebsmittel anlegen\" width={520}>\n"
+  ]
+ ],
+ "src/ansichten/einarbeitung.jsx": [
+  [
+   "import { useEntwurf } from \"../ui/dialogfokus.js\";\n",
+   ""
+  ],
+  [
+   "  const [f, setF, leeren] = useEntwurf(() => ({ personId: \"\", mentorId: \"\", von: heute(), bis: addDays(heute(), 56), ziel: \"\" }));\n",
+   "  const [f, setF] = useState({ personId: \"\", mentorId: \"\", von: heute(), bis: addDays(heute(), 56), ziel: \"\" });\n"
+  ],
+  [
+   "      <Sheet open={neu} onClose={() => setNeu(false)} titel=\"Einarbeitung anlegen\" width={560}\n        onVerwerfen={() => { leeren(); setNeu(false); }}>\n",
+   "      <Sheet open={neu} onClose={() => setNeu(false)} titel=\"Einarbeitung anlegen\" width={560}>\n"
+  ]
+ ],
+ "src/ansichten/import-datei.jsx": [
+  [
+   "    <Sheet open onClose={schliessen} titel=\"Personal aus Datei importieren\" width={900} erledigt={z.schritt === \"fertig\"}>\n",
+   "    <Sheet open onClose={schliessen} titel=\"Personal aus Datei importieren\" width={900}>\n"
+  ]
+ ],
+ "src/ansichten/notizen.jsx": [
+  [
+   "    <Sheet open onClose={onClose} titel={titel} width={540} erledigt={!text.trim()}>\n",
+   "    <Sheet open onClose={onClose} titel={titel} width={540}>\n"
+  ]
+ ],
+ "src/ansichten/personal.jsx": [
+  [
+   "import { useEntwurf } from \"../ui/dialogfokus.js\";\n",
+   ""
+  ],
+  [
+   "  const [f, setF, leeren] = useEntwurf(() => neuePersonFormular(m));\n",
+   "  const [f, setF] = useState(() => neuePersonFormular(m));\n"
+  ],
+  [
+   "      <Sheet open={neu} onClose={() => { setNeu(false); setNeuFehler(null); }} titel=\"Person hinzufügen\" width={580}\n        onVerwerfen={() => { leeren(); setNeu(false); setNeuFehler(null); }}>\n",
+   "      <Sheet open={neu} onClose={() => { setNeu(false); setNeuFehler(null); }} titel=\"Person hinzufügen\" width={580}>\n"
+  ]
+ ],
+ "src/ansichten/personalakte.jsx": [
+  [
+   "\n/** Steht in einem Feld mit eigenem Knopf etwas noch nicht Gespeichertes? Gespeichert ist, was im Bestand steht — auch\n    nach der Rückfrage zu Einteilungen; wird sie abgebrochen, bleibt es ein Entwurf. */\nexport function akteEntwurfOffen(m, p, { form, vers, eintrittRoh }, d0) {\n  const abwesenheit = (form.art !== \"urlaub\" || form.von !== d0 || form.bis !== d0)\n    && !m.abwesenheiten.some((a) => a.personId === p.id && a.art === form.art && a.von === form.von && a.bis === form.bis);\n  const versetzung = (vers.einheitId !== \"\" || vers.ab !== d0)\n    && !p.zugehoerigkeit.some((z) => z.einheitId === vers.einheitId && z.ab === vers.ab);\n  return abwesenheit || versetzung || (eintrittRoh !== \"\" && eintrittRoh !== p.eintritt);\n}\n",
+   ""
+  ],
+  [
+   "    <Sheet open onClose={onClose} titel={`${p.vorname} ${p.nachname}`} width={800} sofort\n      erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh }, d0)}>\n",
+   "    <Sheet open onClose={onClose} titel={`${p.vorname} ${p.nachname}`} width={800} sofort>\n"
+  ]
+ ],
+ "src/ansichten/schwarzesbrett.jsx": [
+  [
+   "import { useEntwurf } from \"../ui/dialogfokus.js\";\n",
+   ""
+  ],
+  [
+   "  const [f, setF, leeren] = useEntwurf({ titel: \"\", text: \"\", wichtig: false, bis: \"\" });\n",
+   "  const [f, setF] = useState({ titel: \"\", text: \"\", wichtig: false, bis: \"\" });\n"
+  ],
+  [
+   "      <Sheet open={neu} onClose={() => setNeu(false)} titel=\"Aushang verfassen\" width={580}\n        onVerwerfen={() => { leeren(); setNeu(false); }}>\n",
+   "      <Sheet open={neu} onClose={() => setNeu(false)} titel=\"Aushang verfassen\" width={580}>\n"
+  ]
+ ],
+ "src/ansichten/selbstplanung.jsx": [
+  [
+   "import { useEntwurf } from \"../ui/dialogfokus.js\";\n",
+   ""
+  ],
+  [
+   "  const [monat, setMonat, leereMonat] = useEntwurf(() => addDays(heute(), 40).slice(0, 7));\n  const [tage, setTage, leereTage] = useEntwurf(7);\n",
+   "  const [monat, setMonat] = useState(addDays(heute(), 40).slice(0, 7));\n  const [tage, setTage] = useState(7);\n"
+  ],
+  [
+   "        <Sheet open onClose={() => setNeu(false)} titel=\"Selbstplanung öffnen\" width={520}\n          onVerwerfen={() => { leereMonat(); leereTage(); setNeu(false); }}>\n",
+   "        <Sheet open onClose={() => setNeu(false)} titel=\"Selbstplanung öffnen\" width={520}>\n"
+  ]
+ ],
+ "src/ansichten/tauschboerse.jsx": [
+  [
+   "import { useEntwurf } from \"../ui/dialogfokus.js\";\n",
+   ""
+  ],
+  [
+   "  const [f, setF, leeren] = useEntwurf({ datum: \"\", partnerId: \"\", text: \"\" });\n",
+   "  const [f, setF] = useState({ datum: \"\", partnerId: \"\", text: \"\" });\n"
+  ],
+  [
+   "      <Sheet open={neu} onClose={() => setNeu(false)} titel=\"Tauschgesuch einstellen\" width={560}\n        onVerwerfen={() => { leeren(); setNeu(false); }}>\n",
+   "      <Sheet open={neu} onClose={() => setNeu(false)} titel=\"Tauschgesuch einstellen\" width={560}>\n"
+  ]
+ ],
+ "src/ui/dialogfokus.js": [
+  [
+   "/* Formularzustand eines Blatts, der außerhalb des Blatts liegt (er überlebt das Schließen): Mit dem dritten Wert setzt\n   „Verwerfen“ ihn auf den Anfang zurück, sonst stehen die Eingaben beim nächsten Öffnen wieder da. */\nexport function useEntwurf(anfang) {\n  const [wert, setWert] = useState(anfang);\n  return [wert, setWert, () => setWert(anfang)];\n}\n\n",
+   ""
+  ]
+ ]
+}

@@ -1,0 +1,421 @@
+/* ==========================================================================
+   § 19 — KUNDEN-TRANSPARENZ: ZEITBEGRENZTER SUPPORT-LESEZUGRIFF
+   Crystal 1.5 konform (0 Hex-Farben, 0 Inline-Radius-Literale).
+
+   Funktionen für die Kunden-Leitung:
+   - Übersicht über aktive und vergangene Support-Freigaben
+   - Erteilen einer zeitbegrenzten Nur-Lesen-Freigabe (Positivliste + 2FA)
+   - Sofortiger Widerruf jederzeit möglich
+   - Vollständiges, unveränderliches Zugriffs-Audit-Protokoll
+   ========================================================================== */
+
+import { useCallback, useEffect, useState } from "react";
+import { C } from "../farben.js";
+import {
+  Abschnitt,
+  Btn,
+  Card,
+  CardHead,
+  Feldfehler,
+  Field,
+  Filterleiste,
+  H1,
+  Inp,
+  Kpi,
+  KpiRow,
+  Laden,
+  Leer,
+  Pill,
+  Sel,
+} from "../ui/bausteine.jsx";
+import { NUM } from "../ui/thema.js";
+import { sitzungsKopf, zugangsdaten } from "../speicher.js";
+
+const UMFAENGE = [
+  { id: "konfiguration", label: "Konfiguration", beschreibung: "Betriebseinstellungen, Tarifstand und aktive Modulschalter (ohne Geheimnisse)." },
+  { id: "planstruktur", label: "Planstruktur", beschreibung: "Einheiten, Standorte, Dienstarten und Schichtmodelle (ohne Personendaten)." },
+  { id: "protokoll_meta", label: "Protokoll-Metadaten", beschreibung: "Zeitstempel, Ereignisart und Bereich (ohne Freitexte oder Personen)." },
+];
+
+const DAUER_OPTIONEN = [
+  { wert: "60", label: "1 Stunde" },
+  { wert: "240", label: "4 Stunden (Standard)" },
+  { wert: "480", label: "8 Stunden" },
+  { wert: "1440", label: "24 Stunden (Maximum)" },
+];
+
+const STATUS_META = {
+  aktiv: { label: "Aktiv (nur lesend)", ton: "ok" },
+  widerrufen: { label: "Widerrufen", ton: "danger" },
+  abgelaufen: { label: "Abgelaufen", ton: "warn" },
+  entzogen: { label: "Automatisch entzogen", ton: "danger" },
+};
+
+const EREIGNIS_LABEL = {
+  erteilt: "Freigabe erteilt",
+  zugriff: "Lesezugriff erfolgt",
+  abgewiesen: "Zugriff abgewiesen",
+  widerrufen: "Freigabe widerrufen",
+  abgelaufen: "Frist abgelaufen",
+  entzogen: "Automatisch entzogen",
+};
+
+function zeitFormat(iso) {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" });
+  } catch {
+    return String(iso);
+  }
+}
+
+async function standardAbruf(pfad, init = {}) {
+  const headers = sitzungsKopf(init.headers || null);
+  if (!init.body && headers["content-type"] && !(init.headers && init.headers["content-type"])) {
+    delete headers["content-type"];
+  }
+  const antwort = await fetch(pfad, { ...init, headers });
+  let daten = {};
+  try {
+    daten = await antwort.json();
+  } catch {
+    daten = {};
+  }
+  if (!antwort.ok || daten.ok === false) {
+    throw new Error(daten.fehler || `Anfrage fehlgeschlagen (${antwort.status}).`);
+  }
+  return daten;
+}
+
+export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false, demo = false, sitz = null }) {
+  const istDemo = demo === true || !!(sitz && sitz.demo === true)
+    || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
+  const [grants, setGrants] = useState([]);
+  const [audit, setAudit] = useState([]);
+  const [laedt, setLaedt] = useState(!istDemo);
+  const [aktionLaeuft, setAktionLaeuft] = useState(false);
+  const [fehler, setFehler] = useState("");
+  const [meldung, setMeldung] = useState("");
+
+  const [supportfallId, setSupportfallId] = useState("");
+  const [berechtigung, setBerechtigung] = useState("");
+  const [zweck, setZweck] = useState("");
+  const [umfang, setUmfang] = useState(["konfiguration"]);
+  const [dauerMinuten, setDauerMinuten] = useState("240");
+  const [zweifaktor, setZweifaktor] = useState("");
+  const [formFehler, setFormFehler] = useState("");
+
+  const laden = useCallback(async () => {
+    if (istDemo) {
+      setGrants([]);
+      setAudit([]);
+      setFehler("");
+      setLaedt(false);
+      return;
+    }
+    setLaedt(true);
+    setFehler("");
+    try {
+      const res = await apiAufruf("/api/support-freigabe", { method: "GET" });
+      setGrants(Array.isArray(res.grants) ? res.grants : []);
+      setAudit(Array.isArray(res.audit) ? res.audit : []);
+    } catch (e) {
+      setFehler(String((e && e.message) || e));
+    } finally {
+      setLaedt(false);
+    }
+  }, [apiAufruf, istDemo]);
+
+  useEffect(() => {
+    laden();
+  }, [laden]);
+
+  const bereichUmschalten = (id) => {
+    setUmfang((alt) => (alt.includes(id) ? alt.filter((x) => x !== id) : [...alt, id]));
+  };
+
+  const erstellen = async () => {
+    if (istDemo) return;
+    setFormFehler("");
+    setMeldung("");
+    if (supportfallId.trim().length < 3) {
+      setFormFehler("Bitte eine gültige Supportfall-ID angeben.");
+      return;
+    }
+    if (berechtigung.trim().length < 4) {
+      setFormFehler("Bitte die konkrete Support-/Betreiberkennung angeben.");
+      return;
+    }
+    if (zweck.trim().length < 10) {
+      setFormFehler("Bitte den Zweck konkret beschreiben (ohne Gesundheitsdaten).");
+      return;
+    }
+    if (!umfang.length) {
+      setFormFehler("Bitte mindestens einen erlaubten Bereich auswählen.");
+      return;
+    }
+    if (!/^\d{6}$/.test(zweifaktor.replace(/\s+/g, ""))) {
+      setFormFehler("Bitte den aktuellen 6-stelligen Code aus der Authenticator-App eingeben.");
+      return;
+    }
+    setAktionLaeuft(true);
+    try {
+      await apiAufruf("/api/support-freigabe", {
+        method: "POST",
+        body: JSON.stringify({
+          supportfallId: supportfallId.trim(),
+          berechtigung: berechtigung.trim(),
+          zweck: zweck.trim(),
+          umfang,
+          dauerMinuten: Number(dauerMinuten),
+          zweifaktor: zweifaktor.replace(/\s+/g, ""),
+        }),
+      });
+      setSupportfallId("");
+      setBerechtigung("");
+      setZweck("");
+      setZweifaktor("");
+      setMeldung("Support-Lesezugriff wurde zeitbegrenzt freigegeben und protokolliert.");
+      await laden();
+    } catch (e) {
+      setFormFehler(String((e && e.message) || e));
+    } finally {
+      setAktionLaeuft(false);
+    }
+  };
+
+  const widerrufen = async (grantId) => {
+    if (istDemo) return;
+    setFehler("");
+    setMeldung("");
+    setAktionLaeuft(true);
+    try {
+      await apiAufruf("/api/support-freigabe/widerrufen", {
+        method: "POST",
+        body: JSON.stringify({ grantId }),
+      });
+      setMeldung("Support-Freigabe wurde sofort widerrufen.");
+      await laden();
+    } catch (e) {
+      setFehler(String((e && e.message) || e));
+    } finally {
+      setAktionLaeuft(false);
+    }
+  };
+
+  const aktiveGrants = grants.filter((g) => g.status === "aktiv");
+  const beendeteGrants = grants.filter((g) => g.status !== "aktiv");
+  const leseZugriffe = audit.filter((a) => a.ereignis === "zugriff").length;
+
+  if (istDemo && eingebettet) return null;
+
+  return (
+    <section aria-label="Zeitbegrenzter Support-Lesezugriff">
+      {eingebettet ? (
+        <>
+          <Abschnitt sub="Ohne Ihre ausdrückliche Freigabe hat der Support keinen Lesezugriff. Gesundheits-, Lohn- und Bankdaten sind technisch dauerhaft ausgeschlossen.">
+            Support-Lesezugriff
+          </Abschnitt>
+          <Filterleiste
+            rechts={
+              <Btn kind="plain" size="sm" onClick={laden} disabled={laedt || aktionLaeuft}>
+                Aktualisieren
+              </Btn>
+            }
+          />
+        </>
+      ) : (
+        <H1
+          rubrik="Transparenz & Datenschutz (§ 19)"
+          sub="Ohne Ihre ausdrückliche Freigabe hat der Support keinen Lesezugriff. Gesundheits-, Lohn- und Bankdaten sind technisch dauerhaft ausgeschlossen."
+          right={
+            <Btn kind="plain" size="sm" onClick={laden} disabled={laedt || aktionLaeuft}>
+              Aktualisieren
+            </Btn>
+          }
+        >
+          Support-Lesezugriff
+        </H1>
+      )}
+
+      <KpiRow min={180}>
+        <Kpi label="Aktive Freigaben" value={aktiveGrants.length} tone={aktiveGrants.length ? "ok" : "text"} />
+        <Kpi label="Vergangene / widerrufene" value={beendeteGrants.length} />
+        <Kpi label="Protokollierte Lesezugriffe" value={leseZugriffe} tone={leseZugriffe ? "accent" : "text"} />
+      </KpiRow>
+
+      {fehler && (
+        <div role="alert" style={{ marginTop: 16 }}>
+          <Feldfehler text={fehler} />
+        </div>
+      )}
+      {meldung && (
+        <Card still style={{ marginTop: 16, padding: "12px 16px", borderLeft: `3px solid ${C.ok}` }}>
+          <div role="status" style={{ fontSize: 13.5, color: C.text }}>{meldung}</div>
+        </Card>
+      )}
+
+      <Abschnitt sub="Erfordert eine frische Anmeldung (max. 5 Minuten) und einen aktuellen 6-stelligen Code aus Ihrer Authenticator-App.">
+        Neue Nur-Lesen-Freigabe erteilen
+      </Abschnitt>
+      <Card>
+        <CardHead>Freigabe anlegen (streng nur lesend, max. 24 Stunden)</CardHead>
+        <div style={{ padding: 20, display: "grid", gap: 16 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>
+            <Field label="Supportfall-ID" hint="z. B. SUP-2026-0412 (ohne Personennamen)">
+              <Inp value={supportfallId} onChange={(e) => setSupportfallId(e.target.value)} placeholder="SUP-2026-0001" />
+            </Field>
+            <Field label="Berechtigte Support-Kennung" hint="Exakte Kennung der freigegebenen Stelle (nie allgemein)">
+              <Inp value={berechtigung} onChange={(e) => setBerechtigung(e.target.value)} placeholder="betreiber:…" />
+            </Field>
+            <Field label="Maximale Dauer">
+              <Sel value={dauerMinuten} onChange={(e) => setDauerMinuten(e.target.value)}>
+                {DAUER_OPTIONEN.map((o) => (
+                  <option key={o.wert} value={o.wert}>{o.label}</option>
+                ))}
+              </Sel>
+            </Field>
+          </div>
+
+          <Field label="Zweck der Einsicht" hint="Keine Gesundheits-, Krankheits-, Lohn- oder Bankdaten eintragen.">
+            <Inp value={zweck} onChange={(e) => setZweck(e.target.value)} placeholder="Prüfung der Schichtmodell-Konfiguration" />
+          </Field>
+
+          <fieldset style={{ border: `1px solid ${C.lineSoft}`, borderRadius: "var(--v4-r-mittel)", padding: 14, margin: 0 }}>
+            <legend style={{ fontSize: 12.5, fontWeight: 600, color: C.dim, padding: "0 6px" }}>
+              Erlaubte Bereiche (Positivliste)
+            </legend>
+            <div style={{ display: "grid", gap: 10 }}>
+              {UMFAENGE.map((b) => (
+                <label key={b.id} style={{ display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={umfang.includes(b.id)}
+                    onChange={() => bereichUmschalten(b.id)}
+                    style={{ marginTop: 3 }}
+                  />
+                  <span>
+                    <span style={{ display: "block", fontSize: 13.5, fontWeight: 600, color: C.text }}>{b.label}</span>
+                    <span style={{ display: "block", fontSize: 12, color: C.dim }}>{b.beschreibung}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "flex-end" }}>
+            <Field label="Bestätigungscode (2FA)" hint="6 Ziffern aus Ihrer Authenticator-App" style={{ minWidth: 220 }}>
+              <Inp
+                value={zweifaktor}
+                onChange={(e) => setZweifaktor(e.target.value)}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="123456"
+              />
+            </Field>
+            <Btn kind="primary" onClick={erstellen} disabled={aktionLaeuft}>
+              Zeitbegrenzte Freigabe erteilen
+            </Btn>
+          </div>
+          {formFehler && <Feldfehler text={formFehler} />}
+        </div>
+      </Card>
+
+      <Abschnitt sub="Sie können jede aktive Freigabe jederzeit mit sofortiger Wirkung widerrufen.">
+        Aktive und vergangene Freigaben
+      </Abschnitt>
+      <Card>
+        {laedt ? (
+          <Laden text="Freigaben werden geladen …" zeilen={4} />
+        ) : grants.length === 0 ? (
+          <Leer
+            titel="Keine Support-Freigaben vorhanden"
+            text="Der Support hat aktuell keinen Zugriff auf die Daten Ihres Betriebs."
+          />
+        ) : (
+          <div style={{ display: "grid" }}>
+            {grants.map((g, idx) => {
+              const meta = STATUS_META[g.status] || { label: g.status, ton: "neutral" };
+              return (
+                <div
+                  key={g.id}
+                  style={{
+                    padding: "16px 20px",
+                    borderTop: idx === 0 ? "none" : `1px solid ${C.lineSoft}`,
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "flex-start",
+                    gap: 16,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div style={{ minWidth: 240, flex: "1 1 320px", display: "grid", gap: 6 }}>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                      <strong style={{ fontSize: 14.5, color: C.text }}>{g.supportfallId}</strong>
+                      <Pill ton={meta.ton}>{meta.label}</Pill>
+                      <span style={{ fontSize: 12, color: C.dim, ...NUM }}>{g.zugriffsZaehler || 0} Abruf(e)</span>
+                    </div>
+                    <div style={{ fontSize: 13.5, color: C.text }}>{g.zweck}</div>
+                    <div style={{ fontSize: 12, color: C.dim, display: "flex", gap: 12, flexWrap: "wrap" }}>
+                      <span>Berechtigung: {g.berechtigung}</span>
+                      <span>Gültig: {zeitFormat(g.beginnIso)} – {zeitFormat(g.ablaufIso)}</span>
+                      {g.entzugGrund && <span>Grund: {g.entzugGrund}</span>}
+                    </div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {(g.umfang || []).map((u) => (
+                        <Pill key={u} ton="neutral">{u}</Pill>
+                      ))}
+                    </div>
+                  </div>
+                  {g.status === "aktiv" && (
+                    <Btn kind="danger" size="sm" onClick={() => widerrufen(g.id)} disabled={aktionLaeuft}>
+                      Sofort widerrufen
+                    </Btn>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      <Abschnitt sub="Unveränderliches externes Protokoll aller Erteilungen, Lesezugriffe, Abläufe und Widerrufe.">
+        Zugriffsprotokoll
+      </Abschnitt>
+      <Card>
+        {laedt ? (
+          <Laden text="Protokoll wird geladen …" zeilen={3} />
+        ) : audit.length === 0 ? (
+          <Leer titel="Keine Einträge im Zugriffsprotokoll" text="Bisher wurden keine Support-Freigaben oder Lesezugriffe protokolliert." />
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+              <thead>
+                <tr style={{ borderBottom: `1px solid ${C.lineSoft}`, textAlign: "left", color: C.dim }}>
+                  <th style={{ padding: "10px 14px" }}>Zeitpunkt</th>
+                  <th style={{ padding: "10px 14px" }}>Ereignis</th>
+                  <th style={{ padding: "10px 14px" }}>Supportfall</th>
+                  <th style={{ padding: "10px 14px" }}>Umfang</th>
+                  <th style={{ padding: "10px 14px" }}>Akteur</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...audit].reverse().map((e) => (
+                  <tr key={`${e.nr}-${e.grantId}`} style={{ borderBottom: `1px solid ${C.lineSoft}` }}>
+                    <td style={{ padding: "10px 14px", whiteSpace: "nowrap", ...NUM }}>{zeitFormat(e.zeit)}</td>
+                    <td style={{ padding: "10px 14px" }}>{EREIGNIS_LABEL[e.ereignis] || e.ereignis}</td>
+                    <td style={{ padding: "10px 14px" }}>{e.supportfallId || "—"}</td>
+                    <td style={{ padding: "10px 14px" }}>{Array.isArray(e.umfang) && e.umfang.length ? e.umfang.join(", ") : "—"}</td>
+                    <td style={{ padding: "10px 14px", color: C.dim }}>
+                      {e.akteur ? `${e.akteur.art} (${e.akteur.kennung})` : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </section>
+  );
+}

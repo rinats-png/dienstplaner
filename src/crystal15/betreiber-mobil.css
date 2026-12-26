@@ -1,0 +1,481 @@
+/* Crystal 1.5 Struktur-CSS für Mobil-/Telefon-Optimierung der Betreiber- und
+   Einrichtungsansichten (W69-TELEFON-BETREIBER-WP21: grosskunden,
+   einrichtungszugriff, einrichtung).
+   0 Farb-Literale: ausschließlich --v4-* und --c15-* Tokens. */
+
+.c15-gk-seite,
+.c15-einr-seite {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.c15-gk-seite .karte,
+.c15-einr-seite .karte,
+.c15-gk-seite .karte-still,
+.c15-einr-seite .karte-still {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.c15-gk-seite .sel,
+.c15-gk-seite .inp,
+.c15-einr-seite .sel,
+.c15-einr-seite .inp {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+/* Einrichtungszugriff (Betreiber & Kunde) */
+.c15-einr-seite input[type="file"] {
+  max-width: 100%;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.c15-einr-anfrage-grid {
+  padding: 18px 24px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+
+.c15-einr-anfrage-grid > * {
+  min-width: 0;
+}
+
+.c15-einr-uploads {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+
+.c15-einr-uploads > * {
+  min-width: 0;
+}
+
+.c15-einr-flex {
+  flex: 1 1 min(100%, 240px);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.c15-einr-schritte {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.c15-einr-tabelle td,
+.c15-einr-tabelle th {
+  overflow-wrap: anywhere;
+}
+
+.c15-einr-tabelle .sel {
+  min-width: 128px;
+}
+
+/* Großkunden & Angebote */
+.c15-gk-seg-wrap {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: visible;
+}
+
+.c15-gk-sel-pos {
+  max-width: 240px;
+}
+
+.c15-gk-btn-icon {
+  padding: 4px 8px;
+  min-width: 28px;
+}
+
+.c15-gk-pos-aktionen {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.c15-gk-calc-zeile {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.c15-gk-calc-zeile > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  flex: 1 1 min(100%, 180px);
+}
+
+.c15-gk-calc-zeile > :last-child {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.c15-gk-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--v4-bg);
+  padding: 12px;
+}
+
+.c15-gk-seite label:has(> input[type="checkbox"]),
+.c15-einr-seite label:has(> input[type="checkbox"]) {
+  min-width: 0;
+}
+
+@media (max-width: 768px) {
+  .c15-gk-seite .seg,
+  .c15-einr-seite .seg {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  .c15-gk-sel-pos {
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .c15-einr-anfrage-grid {
+    padding: 14px 16px;
+  }
+}
+
+@media (max-width: 560px) {
+  .c15-gk-seite .btn,
+  .c15-gk-seite .btn-sm,
+  .c15-gk-seite .seg button,
+  .c15-einr-seite .btn,
+  .c15-einr-seite .btn-sm {
+    min-height: 44px;
+  }
+
+  .c15-gk-btn-icon {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 4px 10px;
+  }
+
+  .c15-gk-seite label:has(> input[type="checkbox"]),
+  .c15-einr-seite label:has(> input[type="checkbox"]) {
+    min-height: 44px;
+  }
+
+  .c15-einr-anfrage-grid {
+    padding: 14px;
+    grid-template-columns: 1fr;
+  }
+
+  .c15-einr-uploads {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Tarifwechsel-Karte (W63) & QA-Testausgang-Karte (W68) */
+.c15-tw-karte,
+.c15-qa-karte {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.c15-tw-body {
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.c15-tw-grid-ausl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 16px;
+  min-width: 0;
+}
+
+.c15-tw-grid-jahr {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.c15-tw-grid-ausl > *,
+.c15-tw-grid-jahr > * {
+  min-width: 0;
+}
+
+.c15-tw-karte li > span,
+.c15-qa-karte [role="alert"],
+.c15-qa-karte [role="status"],
+.c15-qa-tabelle td,
+.c15-qa-tabelle th {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+  .c15-tw-karte .btn,
+  .c15-tw-karte .btn-sm,
+  .c15-qa-karte .btn,
+  .c15-qa-karte .btn-sm {
+    min-height: 44px;
+  }
+
+  .c15-tw-body {
+    padding: 14px;
+    gap: 16px;
+  }
+
+  .c15-tw-grid-ausl,
+  .c15-tw-grid-jahr {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Crystal-1.5-Flächenhärtung (R6): keine harten Doppelkanten oder doppelte Glas-Ebenen
+   in verschachtelten Betreiber-, Einrichtungs- und Tarifwechsel-Karten (0 Farb-Literale). */
+.c15-gk-seite .karte .karte,
+.c15-einr-seite .karte .karte,
+.c15-tw-karte .karte,
+.c15-qa-karte .karte,
+.c15-gk-seite .karte-still,
+.c15-einr-seite .karte-still {
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  border-color: var(--v4-line-soft);
+}
+
+.c15-gk-seite [role="alert"],
+.c15-gk-seite [role="status"],
+.c15-einr-seite [role="alert"],
+.c15-einr-seite [role="status"],
+.c15-tw-karte [role="alert"],
+.c15-tw-karte [role="status"] {
+  border-left-width: 3px;
+}
+
+.c15-gk-modal-body {
+  background-color: var(--v4-bg);
+  background-image: var(--c15-glas-stark);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .c15-gk-modal-body {
+    background-image: none;
+    background-color: var(--v4-glas-grund);
+  }
+}
+
+@media (prefers-contrast: more) {
+  .c15-gk-seite .karte .karte,
+  .c15-einr-seite .karte .karte,
+  .c15-tw-karte .karte,
+  .c15-qa-karte .karte,
+  .c15-gk-seite .karte-still,
+  .c15-einr-seite .karte-still {
+    border-color: var(--v4-line-stark);
+  }
+  .c15-gk-modal-body {
+    background-image: none;
+    background-color: var(--v4-flaeche);
+  }
+}
+
+.c15-gk-inkl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.c15-pg-zusammenfassung {
+  background: var(--v4-bg);
+  border: 1px solid var(--v4-line-soft);
+  border-radius: var(--v4-r-mittel);
+  padding: 14px;
+  display: grid;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  min-width: 0;
+}
+
+/* Betreiber-Mandanten & einzeilige, scrollbar erreichbare 19-Punkt-Unterleiste (CR-05-VIS-FIX / VISB7-F05, 0 Farb-Literale) */
+.c15-bm-seite,
+.c15-bm-kpis {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.c15-bm-kpis > .karte > div {
+  min-width: 0;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+
+html[data-v4-app] .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"] {
+  gap: 3px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 4px;
+  padding-left: 32px;
+  padding-right: 48px;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 32px 48px;
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, var(--v4-text) 24px, var(--v4-text) calc(100% - 36px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, var(--v4-text) 24px, var(--v4-text) calc(100% - 36px), transparent 100%);
+}
+
+/* W20 (D2-06): In Chromium 121+ unterdrückt scrollbar-width das sichtbare ::-webkit-scrollbar-Styling. */
+@supports not selector(::-webkit-scrollbar) {
+  html[data-v4-app] .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"] {
+    scrollbar-width: thin;
+    scrollbar-color: var(--v4-steuer) transparent;
+  }
+}
+
+@property --c15-ul-fade-l {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --c15-ul-fade-r {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 36px;
+}
+
+@keyframes c15-ul-scroll-fade {
+  0% { --c15-ul-fade-l: 0px; --c15-ul-fade-r: 36px; }
+  8% { --c15-ul-fade-l: 24px; --c15-ul-fade-r: 36px; }
+  92% { --c15-ul-fade-l: 24px; --c15-ul-fade-r: 36px; }
+  100% { --c15-ul-fade-l: 24px; --c15-ul-fade-r: 0px; }
+}
+
+@supports (animation-timeline: scroll(self inline)) {
+  html[data-v4-app] .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"] {
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, var(--v4-text) var(--c15-ul-fade-l), var(--v4-text) calc(100% - var(--c15-ul-fade-r)), transparent 100%);
+    mask-image: linear-gradient(90deg, transparent 0, var(--v4-text) var(--c15-ul-fade-l), var(--v4-text) calc(100% - var(--c15-ul-fade-r)), transparent 100%);
+    animation: c15-ul-scroll-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+
+html[data-v4-app] .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"]::-webkit-scrollbar {
+  display: block;
+  height: 7px;
+}
+
+html[data-v4-app] .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"]::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html[data-v4-app] .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"]::-webkit-scrollbar-thumb {
+  background: var(--v4-steuer);
+  border-radius: var(--v4-r-pille);
+}
+
+html[data-v4-app] .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"]::-webkit-scrollbar-thumb:hover {
+  background: var(--v4-dim);
+}
+
+.unterleiste nav[aria-label="Ansichten in Betreiberkonsole"] .utab {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  html[data-v4-app] .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"] {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+@media (forced-colors: active) {
+  html[data-v4-app] .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"] {
+    scrollbar-color: CanvasText Canvas;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+@media print {
+  html[data-v4-app] .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"] {
+    overflow: visible;
+    flex-wrap: wrap;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+.c15-gk-schwelle {
+  color: var(--v4-text);
+}
+
+@media (max-width: 1024px) {
+  .c15-bm-seite {
+    padding-bottom: calc(92px + env(safe-area-inset-bottom));
+  }
+}
+
+/* VISB7-F04 / W15-CR-REST-2: Aufgeklapptes TarifwechselFormular als eigene Zeile über die volle Breite unter der Aktionszeile ausrichten. */
+.c15-bm-seite .karte > div:first-child > div:last-child:has(> section[aria-label^="Tarifwechsel "]) {
+  flex: 1 0 100%;
+  width: 100%;
+  min-width: 0;
+}
+
+.c15-bm-seite .karte > div:first-child > div:last-child > section[aria-label^="Tarifwechsel "] {
+  flex: 1 0 100%;
+  width: 100%;
+  max-width: 100% !important;
+  min-width: 0;
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--v4-line-soft);
+  order: 10;
+  box-sizing: border-box;
+}
+
+.c15-bm-seite .karte > div:first-child > div:last-child > section[aria-label^="Tarifwechsel "] > * {
+  min-width: 0;
+}
+
+.c15-bm-seite .karte > div:first-child > div:last-child > section[aria-label^="Tarifwechsel "] :is(.inp, .sel) {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+@media (min-width: 768px) {
+  .c15-bm-seite .karte > div:first-child > div:last-child > section[aria-label^="Tarifwechsel "] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .c15-bm-seite .karte > div:first-child > div:last-child > section[aria-label^="Tarifwechsel "] > [role="alert"],
+  .c15-bm-seite .karte > div:first-child > div:last-child > section[aria-label^="Tarifwechsel "] > div:last-child {
+    grid-column: 1 / -1;
+  }
+}

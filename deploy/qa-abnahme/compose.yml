@@ -1,0 +1,84 @@
+# =====================================================================
+#  CENTRIC Dienstplanung — Isolierte QA-Abnahmeumgebung (20.12.2026)
+#  Stand: 7 zurücksetzbare Testbetriebe, 10 Rollen, Preisversion 2026-12-19.
+#  Ort auf srv-prod-01: /opt/apps/centric-qa/compose.yml
+#
+#  Vollständig isoliert von der Produktion:
+#  - eigener Container: centric-qa-web
+#  - eigenes Netz: qa-intern (172.31.0.0/24)
+#  - eigenes Datenverzeichnis: /opt/apps/centric-qa/data (KEIN Mount zu
+#    /opt/apps/centric-dienstplanung!)
+#  - kein echter SMTP-/Push-/Zahlungsanbieter (isolierter Testausgang)
+#  - eigene, synthetische Geheimnisse in /opt/apps/centric-qa/.env (0600)
+#  - Bild nur per Digest (kein Tag, kein latest)
+#
+#  Start / Stop ausschließlich über ./qa-starten.sh und ./qa-abschalten.sh.
+# =====================================================================
+name: centric-qa
+
+services:
+  centric-qa-web:
+    image: ghcr.io/rinats-png/dienstplaner@${IMAGE_DIGEST:?IMAGE_DIGEST fehlt - nur sha256-Digest, kein Tag}
+    pull_policy: never
+    container_name: centric-qa-web
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      CENTRIC_DATEN: /data
+      CENTRIC_ABLAGE: dateien
+      CENTRIC_ZUSTAND: /zustand
+      CENTRIC_VERTRAUTE_PROXYS: 172.31.0.0/24
+      # Isolierter Testausgang: niemals echte Mails/Pushs/Zahlungen auslösen.
+      # CENTRIC_QA_MODUS=1 schaltet ausschließlich im isolierten QA-Container
+      # /api/qa/testausgang frei (NIEMALS in der Produktion setzen!).
+      # Wird ausschließlich über env_file (.env, vgl. env.qa.beispiel) aktiviert;
+      # ohne .env-Eintrag bleibt /api/qa/testausgang fail-closed (404).
+      CENTRIC_TESTRAUM_MAIL: "nein"
+      SMTP_HOST: ""
+      VAPID_PUBLIC_KEY: ""
+      VAPID_PRIVATE_KEY: ""
+      STRIPE_SECRET_KEY: ""
+      STRIPE_WEBHOOK_SECRET: ""
+    # Kein öffentlich veröffentlichter Port; Zugriff nur über Caddy/Loopback-Tunnel.
+    ports:
+      - "127.0.0.1:3099:3000"
+    networks:
+      qa-intern:
+        ipv4_address: 172.31.0.10
+    volumes:
+      - /opt/apps/centric-qa/data:/data
+      - /opt/apps/centric-qa/zustand:/zustand
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+          cpus: "1.5"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/gesund').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  qa-intern:
+    name: centric-qa-intern
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.31.0.0/24

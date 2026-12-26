@@ -18,8 +18,16 @@
 import { aufbewahrungFehler, aufbewahrungGeaendert } from "./aufbewahrung.mjs";
 import { kalendertagEcht, UNGUELTIGER_KALENDERTAG } from "./betriebszeit.mjs";
 import { FAELLE_TAGESFELDER } from "./krankmeldung.mjs";
-import { pauseAngabe, PAUSE_MAX } from "./zeiterfassung.mjs";
+import { pauseAngabe, PAUSE_MAX, istZweiterAbschnittFehler } from "./zeiterfassung.mjs";
 import { pauseZuLang } from "./zeitregeln.mjs";
+import { einheitenBedarfFehler } from "./einheitsbedarf.mjs";
+import { einsatzbereicheBestandFehler } from "./einsatzbereiche.mjs";
+import { synchron, TAKT } from "./nachgeben.mjs";
+import { S34A_ARTEN } from "./s34a.mjs";
+
+/* W131 (Häppchen, lib/nachgeben.mjs): Die Prüfungen über alle Einträge sind auch als Schritte-Generator da (`…Schritte`);
+   `yield` bietet alle TAKT Schritte eine Pause an. Die bisherigen Funktionen laufen dieselben Schritte ohne Pause. */
+const MASKE = TAKT - 1;
 
 /** Felder, die ein Bestand haben muss, um überhaupt einer zu sein. */
 const PFLICHT = ["mandanten"];
@@ -247,6 +255,18 @@ export function dienstartenAngleichen(bestand, vorher = null) {
   return n;
 }
 
+/** Uhrzeiten einer Dienstart: Beginn 00:00–23:59, Ende zusätzlich 24:00. */
+export const DIENSTART_BEGINN = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const DIENSTART_ENDE = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
+/** @type {Array<[string, RegExp, string]>} */
+const DIENSTART_ZEITEN = [["start", DIENSTART_BEGINN, "der Beginn"], ["ende", DIENSTART_ENDE, "das Ende"]];
+/** Leer oder fehlend ist erlaubt (wie bisher); sonst nur eine Zeichenkette in der Form des Musters. */
+const dienstartZeitGueltig = (wert, muster) => wert === undefined || wert === null || wert === ""
+  || (typeof wert === "string" && muster.test(wert));
+/** § 34a GewO-Einordnung an einer Dienstart: leer/fehlend = noch nicht eingeordnet, sonst nur ein gültiger Schlüssel aus S34A_ARTEN. */
+const dienstartS34aGueltig = (wert) => wert === undefined || wert === null || wert === ""
+  || (typeof wert === "string" && Object.prototype.hasOwnProperty.call(S34A_ARTEN, wert));
+
 /**
  * Prüft neue und in `mindest` geänderte Dienstarten. Gibt null oder { grund, feld } zurück.
  * Eine gespeicherte Dienstart mit unverändertem `mindest` (auch einem fehlenden oder alten) wird nicht geprüft.
@@ -257,6 +277,17 @@ export function dienstartenFehler(bestand, vorher = null) {
   for (const { i, j, d, gespeichert } of dienstartenZuordnen(bestand, vorher)) {
     if (!d || typeof d !== "object" || Array.isArray(d))
       return { grund: "Eine Dienstart ist kein Objekt.", feld: `mandanten[${i}].dienstarten[${j}]` };
+    /* Beginn und Ende: Uhrzeit SS:MM (Ende auch 24:00). Nur neue oder geänderte Werte; ein gespeicherter Wert bleibt
+       unverändert speicherbar. Fehlt die Angabe (leer, null), bleibt es wie bisher. */
+    for (const [feldName, muster, wort] of DIENSTART_ZEITEN) {
+      if (gespeichert && gespeichert[feldName] === d[feldName]) continue;
+      if (!dienstartZeitGueltig(d[feldName], muster))
+        return { grund: `Bei Dienstart ${d.name || d.id || j} ist ${wort} keine Uhrzeit (SS:MM).`,
+          feld: `mandanten[${i}].dienstarten[${j}].${feldName}` };
+    }
+    if (!(gespeichert && gespeichert.s34a === d.s34a) && !dienstartS34aGueltig(d.s34a))
+      return { grund: `Bei Dienstart ${d.name || d.id || j} ist die Einordnung nach § 34a GewO ungültig.`,
+        feld: `mandanten[${i}].dienstarten[${j}].s34a` };
     if (gespeichert && mindestGleich(gespeichert.mindest, d.mindest)) continue;
     const f = mindestFehler(d.mindest);
     if (f) return { grund: `Bei Dienstart ${d.name || d.id || j} ${f}.`, feld: `mandanten[${i}].dienstarten[${j}].mindest` };
@@ -281,7 +312,7 @@ const TAG_LOSE = /^\d{1,4}-\d{1,2}-\d{1,2}(?!\d)/;
 const KALENDERTAG_FELDER = ["erfassung", "abweichungen"];
 
 /** Beginnt `s` mit einem Tag, den es nicht gibt (JJJJ-MM-TT unecht) oder der nicht die Form JJJJ-MM-TT hat (2026-2-3)? */
-const unechterTag = (s) => typeof s === "string" && (TAG_VORN.test(s) ? !kalendertagEcht(s.slice(0, 10)) : TAG_LOSE.test(s));
+export const unechterTag = (s) => typeof s === "string" && (TAG_VORN.test(s) ? !kalendertagEcht(s.slice(0, 10)) : TAG_LOSE.test(s));
 /** Der Tag am Anfang von `s` für die Meldung. */
 const tagText = (s) => { const t = String(s); const m = TAG_VORN.exec(t) || TAG_LOSE.exec(t); return m ? m[0] : t.slice(0, 10); };
 
@@ -318,6 +349,11 @@ const KALENDERTAG_LISTEN = [
  * @param {any} [vorher] der gespeicherte Stand (null: alles ist neu)
  */
 export function kalendertagFehler(bestand, vorher = null) {
+  return synchron(kalendertagFehlerSchritte(bestand, vorher));
+}
+
+/** Dieselbe Prüfung als Schritte (W131). */
+export function* kalendertagFehlerSchritte(bestand, vorher = null) {
   const mandanten = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
   const altNachId = new Map((vorher && Array.isArray(vorher.mandanten) ? vorher.mandanten : [])
     .filter((x) => x && typeof x === "object").map((x) => [x.id, x]));
@@ -332,8 +368,15 @@ export function kalendertagFehler(bestand, vorher = null) {
       const w = m[f];
       if (!w || typeof w !== "object" || Array.isArray(w)) continue;
       const a = alt && alt[f] && typeof alt[f] === "object" && !Array.isArray(alt[f]) ? alt[f] : null;
-      for (const k of Object.keys(w)) {
-        const tag = String(k).split("|")[1] || "";
+      if (a === w) continue;
+      const ks = Object.keys(w);
+      for (let z = 0; z < ks.length; z++) {
+        if ((z & MASKE) === MASKE) yield;
+        const k = ks[z];
+        if (a && Object.hasOwn(a, k) && a[k] === w[k]) continue;   // Alteintrag, identische Referenz
+        const pipe = k.indexOf("|");
+        const p2 = pipe < 0 ? -1 : k.indexOf("|", pipe + 1);
+        const tag = pipe < 0 ? "" : (p2 < 0 ? k.slice(pipe + 1) : k.slice(pipe + 1, p2));
         if (!unechterTag(tag)) continue;
         if (a && Object.hasOwn(a, k) && stabil(a[k]) === stabil(w[k])) continue;   // Alteintrag, unverändert
         return fehler(`mandanten[${i}].${f}`, tag);
@@ -388,6 +431,11 @@ const UHR_ERFASSUNG = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
  * @param {any} [vorher] der gespeicherte Stand (null: alles ist neu)
  */
 export function erfassungPauseFehler(bestand, vorher = null) {
+  return synchron(erfassungPauseFehlerSchritte(bestand, vorher));
+}
+
+/** Dieselbe Prüfung als Schritte (W131). */
+export function* erfassungPauseFehlerSchritte(bestand, vorher = null) {
   const mandanten = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
   const altNachId = new Map((vorher && Array.isArray(vorher.mandanten) ? vorher.mandanten : [])
     .filter((x) => x && typeof x === "object").map((x) => [x.id, x]));
@@ -396,18 +444,79 @@ export function erfassungPauseFehler(bestand, vorher = null) {
     if (!m || typeof m !== "object" || !m.erfassung || typeof m.erfassung !== "object" || Array.isArray(m.erfassung)) continue;
     const alt = altNachId.get(m.id) || null;
     const a = alt && alt.erfassung && typeof alt.erfassung === "object" && !Array.isArray(alt.erfassung) ? alt.erfassung : null;
-    for (const [k, e] of Object.entries(m.erfassung)) {
+    const mE = m.erfassung;
+    if (a === mE) continue;
+    const ks = Object.keys(mE);
+    for (let z = 0; z < ks.length; z++) {
+      if ((z & MASKE) === MASKE) yield;
+      const k = ks[z], e = mE[k];
       if (!e || typeof e !== "object" || Array.isArray(e)) continue;
       if (e.pause === undefined || e.pause === null) continue;                             // keine Angabe: Pause der Dienstart
-      if (a && Object.hasOwn(a, k) && stabil(a[k]) === stabil(e)) continue;                  // Alteintrag, unverändert
+      /* Dasselbe Objekt wie gespeichert ist unverändert, ohne den Text zu bauen (der Vergleich darunter ergäbe gleich). */
+      if (a && Object.hasOwn(a, k) && (a[k] === e || stabil(a[k]) === stabil(e))) continue;  // Alteintrag, unverändert
       const tag = String(k).split("|")[1] || "";
       const pause = pauseAngabe(e.pause);
+      /* N-14c-3: Eine Uhrzeit, die keine HH:MM ist (\"8:00\"), ließ pauseZuLang unten stillschweigend aus; mit Pausenangabe nicht mehr.
+         Leer, null oder fehlend heißt weiter „wie geplant“ (Zeiten der Dienstart). */
+      const uhrFalsch = (/** @type {any} */ u) => u !== undefined && u !== null && u !== "" && !UHR_ERFASSUNG.test(String(u));
+      if (uhrFalsch(e.start) || uhrFalsch(e.ende))
+        return { code: PAUSE_UNGUELTIG, feld: `mandanten[${i}].erfassung`,
+          grund: `Beginn und Ende einer Ist-Zeit (${tag}) als Uhrzeit HH:MM angeben, wenn eine Pause angegeben ist.` };
       if (pause === null || pause === undefined)
         return { code: PAUSE_UNGUELTIG, feld: `mandanten[${i}].erfassung`,
           grund: `Die Pause einer Ist-Zeit (${tag}) in ganzen Minuten angeben (0 bis ${PAUSE_MAX}).` };
-      if (UHR_ERFASSUNG.test(String(e.start)) && UHR_ERFASSUNG.test(String(e.ende)) && pauseZuLang(e.start, e.ende, pause, tag))
+      if (UHR_ERFASSUNG.test(String(e.start)) && UHR_ERFASSUNG.test(String(e.ende)) && pauseZuLang(e.start, e.ende, pause, tag, e.zweiterAbschnitt))
         return { code: PAUSE_UNGUELTIG, feld: `mandanten[${i}].erfassung`,
           grund: `Die Pause einer Ist-Zeit (${tag}) muss kürzer sein als die Anwesenheit von ${e.start} bis ${e.ende} Uhr.` };
+    }
+  }
+  return null;
+}
+
+/* --- GD2: zweiter Abschnitt einer Ist-Zeit im allgemeinen Speichern ---
+   Die Leitung trägt einen fehlenden zweiten Abschnitt über das allgemeine Speichern nach (Aktion bestaetigeZeit); Lage
+   prüfte dort nur die Oberfläche. Ein NEU geschriebener oder GEÄNDERTER zweiter Abschnitt — auch: geänderte Zeiten des
+   ersten daneben — folgt denselben Regeln wie beim Antrag (istZweiterAbschnittFehler), sonst 422. Die Pause prüft
+   erfassungPauseFehler, abgeschlossene Monate abschlussWiderspruch. Stehen Beginn, Ende und zweiter Abschnitt wie
+   gespeichert, wird nichts geprüft; Einträge ohne zweiten Abschnitt (auch null: nicht gearbeitet) bleiben außer Betracht. */
+export const ZWEITER_ABSCHNITT_UNGUELTIG = "ZWEITER_ABSCHNITT_UNGUELTIG";
+
+/**
+ * Gibt null oder { grund, feld, code } zurück.
+ * @param {any} bestand  der zu schreibende Stand
+ * @param {any} [vorher] der gespeicherte Stand (null: alles ist neu)
+ */
+export function erfassungZweiterAbschnittFehler(bestand, vorher = null) {
+  return synchron(erfassungZweiterAbschnittFehlerSchritte(bestand, vorher));
+}
+
+/** Dieselbe Prüfung als Schritte (W16B-1): Object.keys, ===-Fastpath und inHaeppchen. */
+export function* erfassungZweiterAbschnittFehlerSchritte(bestand, vorher = null) {
+  const mandanten = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
+  const altNachId = new Map((vorher && Array.isArray(vorher.mandanten) ? vorher.mandanten : [])
+    .filter((x) => x && typeof x === "object").map((x) => [x.id, x]));
+  for (let i = 0; i < mandanten.length; i++) {
+    const m = mandanten[i];
+    if (!m || typeof m !== "object" || !m.erfassung || typeof m.erfassung !== "object" || Array.isArray(m.erfassung)) continue;
+    const aRoh = altNachId.get(m.id)?.erfassung;
+    const a = aRoh && typeof aRoh === "object" ? aRoh : null;
+    const mE = m.erfassung;
+    if (a === mE) continue;
+    const ks = Object.keys(mE);
+    for (let z = 0; z < ks.length; z++) {
+      if ((z & MASKE) === MASKE) yield;
+      const k = ks[z], e = mE[k];
+      if (!e || typeof e !== "object" || e.zweiterAbschnitt === undefined || e.zweiterAbschnitt === null) continue;
+      const alt = a && Object.hasOwn(a, k) ? a[k] : null;
+      if (alt === e) continue;                                                                   // unverändert
+      const zeiten = (/** @type {any} */ x) => stabil([x.start ?? null, x.ende ?? null, x.zweiterAbschnitt ?? null]);
+      if (alt && typeof alt === "object" && zeiten(alt) === zeiten(e)) continue;                 // unverändert
+      const pipe = k.indexOf("|");
+      const personId = pipe < 0 ? k : k.slice(0, pipe);
+      const p2 = pipe < 0 ? -1 : k.indexOf("|", pipe + 1);
+      const tag = pipe < 0 ? "" : (p2 < 0 ? k.slice(pipe + 1) : k.slice(pipe + 1, p2));
+      const grund = istZweiterAbschnittFehler(m, personId, tag, e);
+      if (grund) return { code: ZWEITER_ABSCHNITT_UNGUELTIG, feld: `mandanten[${i}].erfassung`, grund: `${grund} (Ist-Zeit ${tag})` };
     }
   }
   return null;
@@ -421,6 +530,38 @@ export function erfassungPauseFehler(bestand, vorher = null) {
  *   werden dann nur bei Betrieben geprüft, die sie ändern oder neu sind.
  */
 export function pruefeGestalt(bestand, { vorher = null } = {}) {
+  return synchron(pruefeGestaltSchritte(bestand, { vorher }));
+}
+
+/** Zulässige Vertragsstatuswerte eines Mandanten (`mandanten[].status`, gleichlautend zu `src/lib/fachlogik.js` `STATUS`). */
+export const MANDANT_STATUS = Object.freeze(["test", "aktiv", "gekuendigt", "gesperrt"]);
+const MANDANT_STATUS_SET = new Set(MANDANT_STATUS);
+
+/**
+ * Validiert `mandanten[].status` fail-closed bei neuen oder geänderten Werten.
+ * Ein unveränderter gespeicherter Altwert blockiert keine Änderung anderer Felder.
+ * @param {any} m
+ * @param {any} alt
+ * @returns {string|null}
+ */
+export function mandantStatusFehler(m, alt) {
+  if (!m || typeof m !== "object" || Array.isArray(m)) return "Ungültiger Mandanteneintrag.";
+  const hatNeu = Object.prototype.hasOwnProperty.call(m, "status");
+  if (alt && typeof alt === "object" && !Array.isArray(alt)) {
+    const hatAlt = Object.prototype.hasOwnProperty.call(alt, "status");
+    if (hatNeu === hatAlt && m.status === alt.status) return null;
+    if (!hatNeu) return null;
+  } else if (!hatNeu) {
+    return null;
+  }
+  if (!MANDANT_STATUS_SET.has(m.status)) {
+    return `Ungültiger Mandantenstatus. Erlaubt sind: ${MANDANT_STATUS.join(", ")}.`;
+  }
+  return null;
+}
+
+/** Dieselbe Prüfung als Schritte (W131): für inHaeppchen (lib/nachgeben.mjs). */
+export function* pruefeGestaltSchritte(bestand, { vorher = null } = {}) {
   if (!bestand || typeof bestand !== "object" || Array.isArray(bestand))
     return { ok: false, grund: "Kein Bestandsobjekt." };
 
@@ -440,8 +581,12 @@ export function pruefeGestalt(bestand, { vorher = null } = {}) {
   const ids = mandantenKennungenGeprueft(bestand.mandanten);
   if (ids) return ids;
   const geaendert = aufbewahrungGeaendert(vorher);
+  const altNachId = new Map((vorher && Array.isArray(vorher.mandanten) ? vorher.mandanten : [])
+    .filter((x) => !!x && typeof x === "object" && !Array.isArray(x)).map((x) => [x.id, x]));
 
   for (const m of bestand.mandanten) {
+    const statusErr = mandantStatusFehler(m, altNachId.get(m.id) || null);
+    if (statusErr) return { ok: false, grund: statusErr, feld: "status" };
     for (const liste of LISTEN) {
       if (liste in m && !Array.isArray(m[liste]))
         return { ok: false, grund: `${m.id}.${liste} ist keine Liste.`, feld: liste };
@@ -472,8 +617,16 @@ export function pruefeGestalt(bestand, { vorher = null } = {}) {
     if (frist) return { ok: false, grund: `${m.id}: ${frist}`, feld: "aufbewahrung" };
   }
 
-  const uferlos = laengeGeprueft(bestand);
+  const uferlos = yield* laengeGeprueftSchritte(bestand);
   if (uferlos) return uferlos;
+
+  /* Bedarf je Einheit (E-15): neu oder geändert streng, gespeicherte Altstände unberührt — auf jedem Weg, der
+     hier vorbeikommt (PUT voll/Einheit, Teilweg, Wiederherstellen, Anlegen, Import, Serveraktionen). */
+  const bedarf = einheitenBedarfFehler(bestand, vorher);
+  if (bedarf) return { ok: false, grund: bedarf.grund, feld: bedarf.feld };
+  /* Tageszuordnung zum Einsatzbereich (E-15 Schritt 3): neu oder geändert streng. */
+  const einsatz = einsatzbereicheBestandFehler(bestand, vorher);
+  if (einsatz) return { ok: false, grund: einsatz.grund, feld: einsatz.feld };
 
   return { ok: true };
 }
@@ -551,30 +704,127 @@ function mengeGeprueft(m) {
  * mit begrenzter Tiefe: Ein zyklisch verschachteltes Objekt darf diese
  * Prüfung nicht in eine Endlosschleife schicken.
  */
-function laengeGeprueft(wert, tiefe = 0, pfad = "") {
-  if (tiefe > 12) return null;
-  if (typeof wert === "string")
-    return wert.length > TEXT_MAX
-      ? { ok: false, feld: pfad || "text",
-          grund: `Ein Feld trägt ${wert.length} Zeichen — höchstens ${TEXT_MAX} sind vorgesehen.` }
-      : null;
-  if (Array.isArray(wert)) {
-    /* Nur die ersten Tausend je Liste — die Prüfung darf nicht teurer
-       werden als das Schreiben selbst. */
-    for (let i = 0; i < Math.min(wert.length, 1000); i++) {
-      const f = laengeGeprueft(wert[i], tiefe + 1, `${pfad}[${i}]`);
-      if (f) return f;
-    }
+/* W131: Dieselbe Suche ohne Rekursion, in Schritten — Tiefensuche in derselben Reihenfolge (Kinder in umgekehrter
+   Folge auf den Stapel), derselbe Pfadtext, derselbe erste Befund. Statt Object.entries je Objekt Object.keys und der
+   Wert beim Besuch (gleiche eigene Schlüssel, gleiche Reihenfolge; niemand ändert den Bestand während der Prüfung). */
+/* W16B-3: Tief eingefrorene, bereits fehlerfrei geprüfte Objekte mit der kleinsten Tiefe, ab der sie
+   vollständig geprüft wurden (nur Datenwerte aus JSON/GETEILT; ein tieferer Aufruf hat bereits alle Ebenen
+   bis tiefe 12 abgedeckt). WeakMap gibt Speicher automatisch frei, sobald ein Objekt verdrängt wird. */
+const GEPRUEFT_TIEFE = new WeakMap();
+
+/** Pfadtext nur bei einem tatsächlichen Befund aus der Elternkette bauen (keine Allokation auf Blättern). */
+function pfadVon(node, schluessel, istArray) {
+  const segs = [];
+  if (schluessel !== null) segs.push([schluessel, istArray]);
+  let cur = node;
+  while (cur && cur.key !== null) {
+    segs.push([cur.key, cur.isArr]);
+    cur = cur.parent;
+  }
+  let p = "";
+  for (let i = segs.length - 1; i >= 0; i--) {
+    const [k, arr] = segs[i];
+    p = arr ? `${p}[${k}]` : (p ? `${p}.${k}` : k);
+  }
+  return p;
+}
+
+function* laengeGeprueftSchritte(wurzel) {
+  if (typeof wurzel === "string") {
+    if (wurzel.length > TEXT_MAX)
+      return { ok: false, feld: "text",
+        grund: `Ein Feld trägt ${wurzel.length} Zeichen — höchstens ${TEXT_MAX} sind vorgesehen.` };
     return null;
   }
-  if (wert && typeof wert === "object") {
-    for (const [k, v] of Object.entries(wert)) {
-      const f = laengeGeprueft(v, tiefe + 1, pfad ? `${pfad}.${k}` : k);
-      if (f) return f;
+  if (!wurzel || typeof wurzel !== "object") return null;
+  /** @type {Array<{wert?: any, tiefe?: number, node?: any, key?: any, isArr?: boolean, abschliessen?: any}>} */
+  const stapel = [{ wert: wurzel, tiefe: 0, node: null, key: null, isArr: false }];
+  let z = 0;
+  while (stapel.length) {
+    if ((++z & MASKE) === 0) yield;
+    const eintrag = /** @type {any} */ (stapel.pop());
+    if (eintrag.abschliessen) {
+      const done = eintrag.abschliessen;
+      if (done.fest) {
+        const prev = GEPRUEFT_TIEFE.get(done.obj);
+        if (prev === undefined || done.tiefe < prev) GEPRUEFT_TIEFE.set(done.obj, done.tiefe);
+      }
+      continue;
+    }
+    const { wert, tiefe, node, key, isArr } = eintrag;
+    if (tiefe > 12) continue;
+    if (typeof wert === "string") {
+      if (wert.length > TEXT_MAX) {
+        const pfad = pfadVon(node, key, isArr);
+        return { ok: false, feld: pfad || "text",
+          grund: `Ein Feld trägt ${wert.length} Zeichen — höchstens ${TEXT_MAX} sind vorgesehen.` };
+      }
+      continue;
+    }
+    if (!wert || typeof wert !== "object" || tiefe === 12) continue;
+    const schon = GEPRUEFT_TIEFE.get(wert);
+    if (schon !== undefined && schon <= tiefe) continue;
+    const wertFest = Object.isFrozen(wert);
+    const kindNode = { obj: wert, tiefe, key, isArr, parent: node || { parent: undefined, key: null, fest: true }, fest: wertFest };
+    if (!wertFest) {
+      let cur = kindNode.parent;
+      while (cur && cur.fest) { cur.fest = false; cur = cur.parent; }
+    }
+    const naechsteTiefe = tiefe + 1;
+    const istListe = Array.isArray(wert);
+    const startLen = stapel.length;
+    if (wertFest) stapel.push({ abschliessen: kindNode });
+    const kinderStart = stapel.length;
+    if (istListe) {
+      for (let i = Math.min(wert.length, 1000) - 1; i >= 0; i--) {
+        if ((++z & MASKE) === 0) yield;
+        const v = wert[i];
+        if (typeof v === "string") {
+          if (v.length > TEXT_MAX) stapel.push({ wert: v, tiefe: naechsteTiefe, node: kindNode, key: i, isArr: true });
+        } else if (v && typeof v === "object") {
+          if (naechsteTiefe < 12) {
+            const s = GEPRUEFT_TIEFE.get(v);
+            if (s === undefined || s > naechsteTiefe) stapel.push({ wert: v, tiefe: naechsteTiefe, node: kindNode, key: i, isArr: true });
+          } else if (kindNode.fest && !Object.isFrozen(v)) {
+            let cur = kindNode;
+            while (cur && cur.fest) { cur.fest = false; cur = cur.parent; }
+          }
+        }
+      }
+    } else {
+      const ks = Object.keys(wert);
+      for (let i = ks.length - 1; i >= 0; i--) {
+        if ((++z & MASKE) === 0) yield;
+        const k = ks[i];
+        const v = wert[k];
+        if (typeof v === "string") {
+          if (v.length > TEXT_MAX) stapel.push({ wert: v, tiefe: naechsteTiefe, node: kindNode, key: k, isArr: false });
+        } else if (v && typeof v === "object") {
+          if (naechsteTiefe < 12) {
+            const s = GEPRUEFT_TIEFE.get(v);
+            if (s === undefined || s > naechsteTiefe) stapel.push({ wert: v, tiefe: naechsteTiefe, node: kindNode, key: k, isArr: false });
+          } else if (kindNode.fest && !Object.isFrozen(v)) {
+            let cur = kindNode;
+            while (cur && cur.fest) { cur.fest = false; cur = cur.parent; }
+          }
+        }
+      }
+    }
+    /* Blatt-Objekt ohne ungelöste Kinder sofort abschließen (spart Marker-Pop). */
+    if (wertFest && stapel.length === kinderStart) {
+      stapel.length = startLen;
+      if (kindNode.fest) {
+        const prev = GEPRUEFT_TIEFE.get(wert);
+        if (prev === undefined || tiefe < prev) GEPRUEFT_TIEFE.set(wert, tiefe);
+      }
     }
   }
   return null;
 }
+/** Überlange Texte in einem Wert (auch für den Hinweislauf, altfehler-hinweis.mjs): null oder { ok: false, grund, feld }. */
+export const laengeFehlerSchritte = laengeGeprueftSchritte;
+/** Nur für die Prüfung (W131: Vergleich mit der bisherigen, rekursiven Fassung in pruefungen/w131-*.test.js). */
+export const laengeGeprueftSchritteFuerPruefung = laengeGeprueftSchritte;
 
 /**
  * Wie stark schrumpft der Bestand? Gibt den Anteil zurück, der wegfällt.

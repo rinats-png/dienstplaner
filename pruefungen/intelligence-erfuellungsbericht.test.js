@@ -580,3 +580,102 @@ describe("E7: rein, Kalender, Grenzen", () => {
     expect(/Date\.now|new Date|Math\.random|process\.|require\(|fetch\(|writeFile|localStorage/.test(code)).toBe(false);
   });
 });
+
+describe("C3: gezählt werden nur Vorgaben, die im Monat gelten", () => {
+  const mit = (extra) => () => ({ ...gruen(), vorgaben: [{ ...Z("v-muss", "N", "muss"), ...extra }] });
+  const muss = (extra) => { const { m, r } = lauf(mit(extra), "2026-12"); return kat(erfuellungsbericht(m, r), "muss"); };
+
+  it("abgelaufen, noch nicht gültig oder den ganzen Monat ausgenommen: keine Vorgabe, nie „erfüllt“", () => {
+    for (const extra of [{ gueltigBis: "2026-11-30" }, { gueltigAb: "2027-01-01" },
+      { ausnahmen: { zeitraeume: [{ von: "2026-11-15", bis: "2027-01-15" }] } }])
+      expect(muss(extra), JSON.stringify(extra)).toMatchObject({ status: "nicht-bewertbar", grund: "keine_vorgabe", vorgaben: 0 });
+  });
+
+  it("an mindestens einem Tag des Monats gültig: zählt", () => {
+    for (const extra of [{}, { gueltigBis: "2026-12-01" }, { gueltigAb: "2026-12-31" },
+      { ausnahmen: { zeitraeume: [{ von: "2026-12-01", bis: "2026-12-30" }] } }])
+      expect(muss(extra), JSON.stringify(extra)).toMatchObject({ status: "erfuellt", vorgaben: 1 });
+  });
+});
+
+describe("P1: partitionierter Lauf (Einheitenbedarf, Quote, >= 300 MA, fail-closed)", () => {
+  function partBetrieb(einheitenAnzahl, jeEinheit, { mitQuote = false, mitPosten = false } = {}) {
+    const m = betrieb(0);
+    m.einheiten = Array.from({ length: einheitenAnzahl }, (_, i) => ({
+      id: `E${String(i + 1).padStart(2, "0")}`,
+      name: `Bereich ${i + 1}`,
+      bedarf: { F: TAEGLICH(2), S: TAEGLICH(1) },
+    }));
+    const personen = [];
+    for (let i = 0; i < einheitenAnzahl * jeEinheit; i++) {
+      const eid = m.einheiten[i % einheitenAnzahl].id;
+      personen.push({
+        id: `tp-${2000 + i}`, vorname: "Testvorname", nachname: NACHNAMEN[i % NACHNAMEN.length],
+        geburtstag: "1985-05-05", eintritt: "2020-01-01", bereich: eid,
+        zugehoerigkeit: [{ einheitId: eid, ab: "2020-01-01" }], wochenstunden: 40,
+        status: "aktiv", imSchichtdienst: true, qualifikationen: i % 2 === 0 ? ["qt"] : [],
+      });
+    }
+    m.personen = personen;
+    const [F, S] = m.dienstarten;
+    F.mindest = TAEGLICH(2 * einheitenAnzahl);
+    F.mindestQual = { qt: Math.max(1, Math.floor(einheitenAnzahl / 2)) };
+    if (mitQuote) F.fachkraftQuote = 0.5;
+    if (mitPosten) F.posten = true;
+    S.mindest = TAEGLICH(einheitenAnzahl);
+    return m;
+  }
+
+  it("gleicht offene Stellen bei partitioniertem Lauf betriebsweit ab (kein ergebnis_passt_nicht/offen)", () => {
+    const m = partBetrieb(15, 10, { mitQuote: true });
+    /* Überhang in E01, Lücke in E02 und Quote-Ausgleich über Einheiten hinweg erzeugen */
+    m.abweichungen["tp-2000|2026-11-02"] = "F";
+    m.abweichungen["tp-2015|2026-11-02"] = "F";
+    m.abweichungen["tp-2030|2026-11-02"] = "F";
+    const r = planeVorschlag(kopie(m), "2026-11", { freigabe: true, sollOrientiert: true });
+    expect(r.status).toBe("ok");
+    expect(r.partition).toEqual({ art: "einheiten", teile: 15, personen: 150 });
+    const b = erfuellungsbericht(m, r);
+    expect(b.ok).toBe(true);
+    expect(b.zusammenfassung.einheiten).toBeDefined();
+    const json = JSON.stringify(b);
+    for (const p of m.personen) expect(json.includes(`"${p.id}"`)).toBe(false);
+    expect(/\|\d{4}-\d{2}-\d{2}/.test(json)).toBe(false);
+    expect(/%|prozent|score|punkte|gesamtnote/i.test(json)).toBe(false);
+    expect(schluessel(b).has("personId")).toBe(false);
+  });
+
+  it("prüft disjunkte Partitionen ab 500 MA innerhalb von BERICHT_GRENZE.nachpruefung und bleibt bei Kopplung fail-closed", () => {
+    const m = partBetrieb(25, 20);
+    const tage = Array.from({ length: 30 }, (_, i) => `2026-11-${String(i + 1).padStart(2, "0")}`);
+    const gesetzt = [];
+    const abweichungen = {};
+    /* 1.800 gültige Einteilungen (3 je Person): monolithisch 1800 * (500 + 1 + 12) + 60 * 500 = 953.400, mit 2.000 > 1 Mio */
+    for (let i = 0; i < 500; i++) {
+      for (const d of [tage[0], tage[3], tage[6], tage[9]]) {
+        const pid = m.personen[i].id;
+        gesetzt.push({ personId: pid, datum: d, dienstId: "F" });
+        abweichungen[`${pid}|${d}`] = "F";
+      }
+    }
+    const stand = { ...m, abweichungen };
+    const offen = [];
+    for (const d of tage) {
+      const fIst = gesetzt.filter((g) => g.datum === d).length;
+      if (fIst < 50) offen.push({ datum: d, dienstId: "F", fehlt: 50 - fIst, qualFehlt: true, grund: "aufwand" });
+      offen.push({ datum: d, dienstId: "S", fehlt: 25, qualFehlt: false, grund: "aufwand" });
+    }
+    const erg = {
+      status: "ok", ym: "2026-11", startwert: 1, gesetzt, offen, abweichungen,
+      rang: { gesetz: 0, besetzung: 0, muss: 0, soll: 0, verteilung: null, wunsch: null, stabilitaet: gesetzt.length },
+      partition: { art: "einheiten", teile: 25, personen: 500 },
+    };
+    expect(gesetzt.length).toBe(2000);
+    expect(erfuellungsbericht(m, erg).ok).toBe(true);
+    /* Ohne Partitionierung oder mit Kopplung (posten) greift die strenge monolithische Grenze weiter (fail closed). */
+    expect(erfuellungsbericht(m, { ...erg, partition: undefined })).toEqual({ ok: false, grund: "aufwand" });
+    const mPosten = partBetrieb(25, 20, { mitPosten: true });
+    expect(erfuellungsbericht(mPosten, erg)).toEqual({ ok: false, grund: "aufwand" });
+    expect(stand.personen.length).toBe(500);
+  });
+});

@@ -12,8 +12,8 @@ eingerichtet (Freigabe des Betreibers, §6); im Repository stehen nur Vorlagen m
 
 ## 1. Ausgangslage
 
-Die beiden Bücher `zustand/zugang-widerrufe.json` (Codes, E-M6) und `zustand/konto-widerrufe.json` (Konten, BE-1/
-BE-2 A1) liegen bewusst außerhalb der Ablagesicherung — sie dürfen nie mit `data/` zurückrollen. Bisher gab es nur
+Die Bücher `zustand/zugang-widerrufe.json` (Codes, E-M6), `zustand/konto-widerrufe.json` (Konten, BE-1/
+BE-2 A1) und `zustand/loeschungen.json` (Löschbuch, S-4; der Job kopiert, prüft und sichert es mit, fehlt es, nur ein Hinweis im Log) liegen bewusst außerhalb der Ablagesicherung — sie dürfen nie mit `data/` zurückrollen. Bisher gab es nur
 eine Handkopie. Folgen (Vorlage §3.1): **3a Hostverlust** → Buch weg, alle Code- und Konto-Zugänge 503 bis zur
 Entscheidung, danach `widerrufbuch-neu` mit Verlust aller Widerrufe, die nur im Buch standen; **3b älterer, gültig
 gesiegelter Stand** über `data/` und `zustand/` (Restrisiko R-1 aus E-M6) → nicht erkennbar.
@@ -61,6 +61,7 @@ prüft `restic version` vorab und endet bei älterer oder unklarer Version mit E
 |---|---|---|
 | 0 | gesichert, Nachweis vollständig | `ok` |
 | 1 | sonstiger Fehler (Kopieren, Prüfwerkzeug, Rückholung weicht ab) | `fehler` |
+| 2 | Prüfung der Bücher scheitert (beschädigt, falsches Siegel, Vergleichskopie aus anderer Umgebung); der Code des Prüfwerkzeugs wird unverändert weitergegeben, Schritt `pruefen` bzw. `rueckholung-siegel`; `/gesund` nennt „Code 2 (Buch beschädigt oder fremd)“ — nichts gesichert | `fehler` |
 | 3 | **nur** Rücksprung erkannt — nichts gesichert | `ruecksprung` |
 | 4 | restic gescheitert — jeder Code von restic, auch dessen eigener Exit 3 („Snapshot unvollständig“), und die restic-Zeitgrenze; der restic-Code steht im Log | `fehler` |
 | 5 | Vergleichsstand fehlt (siehe unten) — nichts gesichert | `vergleich-fehlt` |

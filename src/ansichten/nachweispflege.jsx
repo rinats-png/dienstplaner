@@ -28,9 +28,9 @@ export function NachweisPflege({ sitz, akt, personId, qualId, onClose }) {
             Für diesen Nachweis wird nur erfasst, ob er vorliegt. Datum, Datei oder Grund
             gehören nicht in die Dienstplanung{q.grundlage ? ` (${q.grundlage})` : ""}.
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <Btn kind={vorhanden ? "ok" : "plain"} onClick={() => setVorhanden(true)}>Liegt vor</Btn>
-            <Btn kind={!vorhanden ? "danger" : "plain"} onClick={() => setVorhanden(false)}>Liegt nicht vor</Btn>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Btn kind={vorhanden ? "ok" : "plain"} aria-pressed={vorhanden} onClick={() => setVorhanden(true)}>Liegt vor</Btn>
+            <Btn kind={!vorhanden ? "danger" : "plain"} aria-pressed={!vorhanden} onClick={() => setVorhanden(false)}>Liegt nicht vor</Btn>
           </div>
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 6 }}>
             <Btn kind="quiet" onClick={onClose}>Abbrechen</Btn>
@@ -44,7 +44,7 @@ export function NachweisPflege({ sitz, akt, personId, qualId, onClose }) {
   return (
     <Sheet open onClose={onClose} titel={`${q.name} · ${p.vorname} ${p.nachname}`} width={520}>
       {st && st.stand === "abgelaufen" && (
-        <div style={{ padding: 14, borderRadius: "var(--v4-r-mittel)", background: C.dangerLight, color: C.danger,
+        <div role="alert" style={{ padding: 14, borderRadius: "var(--v4-r-mittel)", background: C.dangerLight, color: C.danger,
           fontSize: 13.5, marginBottom: 20, lineHeight: 1.5 }}>
           Seit {fDatum(st.ablauf)} ungültig. Solange kein neuer Nachweis vorliegt, zählt diese Qualifikation
           nicht für die Mindestbesetzung.

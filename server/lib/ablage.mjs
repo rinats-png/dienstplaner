@@ -4,7 +4,8 @@
    Die Anwendung ruft an sieben Stellen `getStore()` auf und benutzt davon
    genau sieben Methoden: get, getWithMetadata, getMetadata, set, setJSON,
    delete, list — dazu setJSONWennNeu für den Versand (Commit 4): anlegen
-   nur, wenn der Schlüssel noch fehlt, atomar. Diese Datei stellt diese Schnittstelle bereit und legt die
+   nur, wenn der Schlüssel noch fehlt, atomar; getWithMetadata liest auf Wunsch
+   geteilt (wiederholtes Lesen großer Werte, unten). Diese Datei stellt diese Schnittstelle bereit und legt die
    Werte als Dateien auf dem eigenen Server ab — keine Datenbank, kein
    Fremddienst, kein offener Port.
 
@@ -40,7 +41,9 @@
 import { link, mkdir, open, readdir, readFile, rename, stat, unlink } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
+import v8 from "node:v8";
 import { schreibvorgang, FREMDE_TMP_ALTER_MS } from "./schreibhalt.mjs";
+import { inHaeppchen, tiefEinfrierenSchritte } from "./nachgeben.mjs";
 
 const STORE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const FASSUNG = 1;
@@ -97,6 +100,7 @@ function schluesselAus(name) {
    --------------------------------------------------------------------------- */
 
 const angelegt = new Set();
+const ANGELEGT_MAX = 5000;
 /** Verzeichnisse, deren Anlegen gerade läuft — ein Promise je Verzeichnis. */
 const imGang = new Map();
 
@@ -135,7 +139,10 @@ function sicherstellen(verzeichnis) {
   let lauf = imGang.get(verzeichnis);
   if (!lauf) {
     lauf = anlegen(verzeichnis)
-      .then(() => { angelegt.add(verzeichnis); })
+      .then(() => {
+        while (angelegt.size >= ANGELEGT_MAX) angelegt.delete(angelegt.values().next().value);
+        angelegt.add(verzeichnis);
+      })
       .finally(() => { imGang.delete(verzeichnis); });
     imGang.set(verzeichnis, lauf);
   }
@@ -183,12 +190,20 @@ async function umbenennen(von, nach) {
   }
 }
 
+async function verzeichnisSync(dir) {
+  try {
+    const dh = await open(dir, "r");
+    try { await dh.sync(); } finally { await dh.close(); }
+  } catch { /* nicht jedes Dateisystem erlaubt das; dann ohne */ }
+}
+
 /**
  * Schreibt erst daneben, dann um. Niemand sieht eine halbe Datei.
  * @param {string} ziel
  * @param {string} inhalt
+ * @param {boolean} [ohneDirSync]  Nur intern für Sammel-Sync vor Journal-Löschung (P42); fh.sync() läuft immer.
  */
-async function atomarSchreiben(ziel, inhalt) {
+async function atomarSchreiben(ziel, inhalt, ohneDirSync = false) {
   const tmp = `${ziel}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
   const fh = await open(tmp, "w", 0o600);
   try {
@@ -205,10 +220,7 @@ async function atomarSchreiben(ziel, inhalt) {
   }
   /* Auch das Verzeichnis auf die Platte — sonst kann nach einem Stromausfall
      die Datei da sein, der Eintrag im Verzeichnis aber nicht. */
-  try {
-    const dh = await open(path.dirname(ziel), "r");
-    try { await dh.sync(); } finally { await dh.close(); }
-  } catch { /* nicht jedes Dateisystem erlaubt das; dann ohne */ }
+  if (!ohneDirSync) await verzeichnisSync(path.dirname(ziel));
 }
 
 /**
@@ -258,6 +270,11 @@ async function umschlagLesen(datei) {
     if (e && e.code === "ENOENT") return null;
     throw e;
   }
+  return umschlagAusText(text, datei);
+}
+
+/** @param {string} text @param {string} datei */
+function umschlagAusText(text, datei) {
   let u;
   try {
     u = JSON.parse(text);
@@ -266,6 +283,83 @@ async function umschlagLesen(datei) {
   }
   if (!u || u.fassung !== FASSUNG) throw new Error(`Ablage: unbekannte Fassung in ${datei}`);
   return u;
+}
+
+/* ---------------------------------------------------------------------------
+   Geteiltes Lesen (getWithMetadata mit { type: "json", geteilt: true })
+
+   Wer denselben großen Wert immer wieder liest (die Monate eines Betriebs bei
+   jedem Laden), deutete bisher jedes Mal denselben JSON-Text neu. Geteilt
+   wird die Datei bei JEDEM Aufruf gelesen und ihr Inhalt (SHA-256 der
+   gelesenen Bytes) mit dem zuletzt gedeuteten verglichen: Ist er gleich, kommt
+   dasselbe Objekt zurück; sonst wird gedeutet wie bisher. Es gibt damit keinen
+   veralteten Treffer — nicht nach einem Schreiben an der Ablage vorbei, nicht
+   nach einem Wiederherstellen, nicht bei gleicher Größe oder Zeit.
+
+   Das Objekt ist tief eingefroren: Es gehört allen, die es lesen. Wer es
+   verändern wollte, scheitert laut. Wer einen eigenen, veränderbaren Wert
+   braucht, liest ohne die Angabe wie bisher.
+
+   Begrenzt auf einen Anteil der Heapgrenze (Größe der Dateien); der am längsten
+   unbenutzte Eintrag fällt heraus, ein Wert über der halben Grenze wird nicht
+   gemerkt. Nur JSON-Werte.
+   --------------------------------------------------------------------------- */
+
+/** Stellschrauben; nur für Prüfungen verstellbar. */
+export const GETEILT = {
+  /** Anteil der Heapgrenze für gemerkte Werte, gemessen an der Dateigröße (gedeutet belegt ein Wert knapp das Doppelte). */
+  anteil: 0.05,
+  /** Nur für Prüfungen: Grenze in Bytes statt anteil × Heapgrenze. */
+  grenzeBytes: /** @type {number | null} */ (null),
+};
+/** datei → { inhalt, bytes, umschlag } in der Reihenfolge der letzten Benutzung. */
+const geteilt = new Map();
+let geteiltBytes = 0;
+let geteiltTreffer = 0;
+const geteiltGrenze = () => GETEILT.grenzeBytes ?? Math.round(v8.getHeapStatistics().heap_size_limit * GETEILT.anteil);
+/** Die Grenze in Bytes (Größe auf der Platte) — auch für den geteilten Stand in bestand.mjs. */
+export const geteiltGrenzeBytes = geteiltGrenze;
+const geteiltVergessen = (datei) => {
+  const e = geteilt.get(datei);
+  if (e) { geteilt.delete(datei); geteiltBytes -= e.bytes; }
+};
+/** Nur für Prüfungen und Messung: Zahlen, nie Inhalte. */
+export const geteiltStand = () => ({ eintraege: geteilt.size, bytes: geteiltBytes, treffer: geteiltTreffer });
+/** Nur für Prüfungen: alles vergessen. */
+export function geteiltLeeren() { geteilt.clear(); geteiltBytes = 0; geteiltTreffer = 0; }
+
+/**
+ * @param {string} datei
+ * @returns {Promise<{umschlag: any, inhalt: string, bytes: number}|null>}
+ */
+async function umschlagLesenGeteilt(datei) {
+  let roh;
+  try {
+    roh = await readFile(datei);
+  } catch (e) {
+    if (e && e.code === "ENOENT") { geteiltVergessen(datei); return null; }
+    throw e;
+  }
+  const inhalt = createHash("sha256").update(roh).digest("hex");
+  const alt = geteilt.get(datei);
+  if (alt && alt.inhalt === inhalt) {
+    geteilt.delete(datei);
+    geteilt.set(datei, alt);
+    geteiltTreffer += 1;
+    return alt;
+  }
+  geteiltVergessen(datei);
+  const umschlag = umschlagAusText(roh.toString("utf8"), datei);
+  if (umschlag.typ !== "json") return { umschlag, inhalt, bytes: roh.length };
+  await inHaeppchen(tiefEinfrierenSchritte(umschlag));
+  const eintrag = { inhalt, bytes: roh.length, umschlag };
+  const grenze = geteiltGrenze();
+  if (roh.length * 2 > grenze) return eintrag;
+  geteiltVergessen(datei);
+  while (geteiltBytes + roh.length > grenze && geteilt.size) geteiltVergessen(geteilt.keys().next().value);
+  geteilt.set(datei, eintrag);
+  geteiltBytes += roh.length;
+  return eintrag;
 }
 
 /** @param {string} serialisiert */
@@ -313,29 +407,38 @@ function dateiStore(name) {
    * @param {string} schluessel
    * @param {"json"|"text"} typ
    * @param {any} daten
-   * @param {{metadata?: object}|undefined} opts
-   * @param {(ziel: string, inhalt: string) => Promise<any>} art
+   * @param {{metadata?: object, rohJson?: string, rohJsonVon?: any, etag?: string, ohneDirSync?: boolean}|undefined} opts
+   * @param {(ziel: string, inhalt: string, ohneDirSync?: boolean) => Promise<any>} art
    */
   const schreibenJetzt = async (schluessel, typ, daten, opts, art) => {
     await sicherstellen(verzeichnis);
     const metadata = opts && opts.metadata && typeof opts.metadata === "object" ? opts.metadata : {};
-    const serialisiert = typ === "json" ? JSON.stringify(daten) : String(daten);
+    /* P42: Vorserialisiertes JSON gilt nur für genau das Objekt, aus dem es entstand (Identität). Kommt ein anderer
+       Wert an (z. B. über eine Hülle um setJSON), zählt der übergebene Wert — nie still abweichende Bytes. */
+    const rohGilt = typ === "json" && !!opts && typeof opts.rohJson === "string"
+      && daten !== null && typeof daten === "object" && opts.rohJsonVon === daten;
+    const serialisiert = typ === "json"
+      ? (rohGilt ? opts.rohJson : JSON.stringify(daten))
+      : String(daten);
     if (serialisiert === undefined) throw new TypeError("Ablage: Wert lässt sich nicht als JSON ablegen");
-    const umschlag = { fassung: FASSUNG, etag: etagFuer(serialisiert), typ, metadata,
-      daten: typ === "json" ? daten : serialisiert };
-    const inhalt = JSON.stringify(umschlag);
+    const etag = rohGilt && typeof opts.etag === "string" ? opts.etag : etagFuer(serialisiert);
+    const ohneDirSync = !!(opts && opts.ohneDirSync === true && art === atomarSchreiben);
+    /* P2027-W2: Doppeltes JSON.stringify(daten) vermeiden — byte-identischer Umschlag. */
+    const inhalt = typ === "json"
+      ? `{"fassung":${FASSUNG},"etag":${JSON.stringify(etag)},"typ":"json","metadata":${JSON.stringify(metadata)},"daten":${serialisiert}}`
+      : JSON.stringify({ fassung: FASSUNG, etag, typ, metadata, daten: serialisiert });
     try {
-      return await art(pfad(schluessel), inhalt);
+      return await art(pfad(schluessel), inhalt, ohneDirSync);
     } catch (e) {
       /* Verzeichnis unter uns weggeräumt? Einmal neu anlegen, dann nochmal. */
       if (!e || e.code !== "ENOENT") throw e;
       angelegt.delete(verzeichnis);
       await sicherstellen(verzeichnis);
-      return await art(pfad(schluessel), inhalt);
+      return await art(pfad(schluessel), inhalt, ohneDirSync);
     }
   };
 
-  return {
+  const store = {
     /**
      * @param {string} schluessel
      * @param {{type?: string}} [opts]
@@ -346,11 +449,20 @@ function dateiStore(name) {
     },
 
     /**
+     * Mit { type: "json", geteilt: true } geteilt gelesen (siehe oben): bei unverändertem Inhalt der Datei dasselbe, tief
+     * eingefrorene Objekt, dazu `inhalt` (SHA-256 der gelesenen Bytes; gleich = gleicher Wert samt Metadaten) und `bytes`
+     * (Größe der Datei). Ohne die Angabe wie bisher ein eigener, veränderbarer Wert.
      * @param {string} schluessel
-     * @param {{type?: string}} [opts]
-     * @returns {Promise<{data:any, metadata:object, etag:string}|null>}
+     * @param {{type?: string, geteilt?: boolean}} [opts]
+     * @returns {Promise<{data:any, metadata:object, etag:string, inhalt?:string, bytes?:number}|null>}
      */
     async getWithMetadata(schluessel, opts) {
+      if (opts && opts.geteilt === true && opts.type === "json") {
+        const g = await umschlagLesenGeteilt(pfad(schluessel));
+        if (!g) return null;
+        const ug = g.umschlag;
+        return { data: inForm(ug, opts), metadata: ug.metadata || {}, etag: ug.etag, inhalt: g.inhalt, bytes: g.bytes };
+      }
       const u = await umschlagLesen(pfad(schluessel));
       return u ? { data: inForm(u, opts), metadata: u.metadata || {}, etag: u.etag } : null;
     },
@@ -416,6 +528,23 @@ function dateiStore(name) {
      * @param {{prefix?: string}} [opts]
      * @returns {Promise<{blobs: Array<{key: string}>, directories: string[]}>}
      */
+    /**
+     * Summe der Dateigrößen (Bytes) aller Schlüssel mit diesem Anfang (genau: nur dieser Schlüssel) — ohne Inhalt zu
+     * lesen. Für die Schätzung in lib/lesegrenze.mjs.
+     * @param {{prefix: string, genau?: boolean}} opts
+     */
+    async bytes({ prefix, genau = false }) {
+      let namen;
+      try { namen = await readdir(verzeichnis); } catch (e) { if (e && e.code === "ENOENT") return 0; throw e; }
+      let n = 0;
+      for (const name of namen) {
+        if (name.endsWith(".tmp")) continue;
+        const key = schluesselAus(name);
+        if (key === null || (genau ? key !== prefix : !key.startsWith(prefix))) continue;
+        try { n += (await stat(path.join(verzeichnis, name))).size; } catch { /* gerade ersetzt */ }
+      }
+      return n;
+    },
     async list(opts) {
       const prefix = opts && opts.prefix ? String(opts.prefix) : "";
       let namen;
@@ -435,6 +564,17 @@ function dateiStore(name) {
       return { blobs, directories: [] };
     },
   };
+  STORE_VERZEICHNIS.set(store, verzeichnis);
+  return store;
+}
+
+const STORE_VERZEICHNIS = new WeakMap();
+/** true, wenn dieser Store ein echter dateiStore ist und Sammel-Verzeichnis-Sync unterstützt (P42). */
+export const kannSammelSync = (store) => !!store && STORE_VERZEICHNIS.has(store);
+/** Synchronisiert das Verzeichnis dieses dateiStore einmalig auf die Platte (P42: vor Journal-Löschung). */
+export async function verzeichnisSynchronisieren(store) {
+  const dir = store ? STORE_VERZEICHNIS.get(store) : null;
+  if (dir) await verzeichnisSync(dir);
 }
 
 /**

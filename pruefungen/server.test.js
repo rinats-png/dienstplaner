@@ -46,7 +46,8 @@ beforeAll(async () => {
   const s = await serverStarten({
     cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
     env: { CENTRIC_STATIK: statik, CENTRIC_DATEN: daten,
-      CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: "probe-geheim", NODE_ENV: "production" },
+      CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: "probe-geheim", NODE_ENV: "production",
+      CENTRIC_PFEFFER: "pfeffer-nur-zum-pruefen-0123456789" },
   });
   ({ kind, port: PORT, basis: B } = s);
   ausgabe = s.log;
@@ -83,6 +84,8 @@ describe("Ausliefern", () => {
     expect(r.headers.get("x-frame-options")).toBe("SAMEORIGIN");
     expect(r.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
     expect(r.headers.get("permissions-policy")).toContain("camera=()");
+    expect(r.headers.get("cross-origin-opener-policy")).toBe("same-origin");
+    expect(r.headers.get("cross-origin-resource-policy")).toBe("same-origin");
     expect(await r.text()).toContain("CENTRIC Probe");
   });
 
@@ -113,7 +116,7 @@ describe("Ausliefern", () => {
     const cc = async (p) => (await fetch(`${B}${p}`)).headers.get("cache-control");
     expect(await cc("/assets/app-abc123.js")).toBe("public, max-age=31536000, immutable");
     expect(await cc("/icon-192.png")).toBe("public, max-age=31536000, immutable");
-    expect(await cc("/manifest.webmanifest")).toBe("public, max-age=3600");
+    expect(await cc("/manifest.webmanifest")).toBe("no-cache");
     expect(await cc("/sw.js")).toBe("no-cache");
     expect(await cc("/index.html")).toBe("no-cache");
     expect((await fetch(`${B}/manifest.webmanifest`)).headers.get("content-type"))

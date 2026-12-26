@@ -8,6 +8,10 @@ import { Card, Lab, Btn, Sel, Kpi, KpiRow, Pill } from "../ui/bausteine.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { IMPORT_ENDUNGEN_ANGEBOT } from "../../server/lib/import/formate.mjs";
 import { erzeugeAblauf, aktionenFuer, AKTION_TEXT, dublettenText, istNamensVorschlag, unbestaetigteAktualisierungen, qualifikationenText } from "../lib/import-ablauf.js";
+import { dateiHinweiseText } from "../lib/import-ablauf.js";
+import { IMPORT_AUS_TEXT } from "../lib/import-schnittstelle.js";
+import { auswertungAn } from "../lib/auswertung-schalter.js";
+import { ImportVorlage } from "../komponenten/import-vorlage.jsx";
 
 /** Dateidialog: genau die Formate, die der Parser liest (server/lib/import/formate.mjs). */
 export const IMPORT_ACCEPT = IMPORT_ENDUNGEN_ANGEBOT.map((e) => "." + e).join(",");
@@ -23,7 +27,7 @@ const zelle = { padding: "9px 14px", borderBottom: `1px solid ${C.lineSoft}`, fo
 function Meldung({ z }) {
   if (!z.fehler) return null;
   return <div role="alert" style={{ padding: "10px 14px", borderRadius: "var(--v4-r-klein)", marginBottom: 14, fontSize: 13.5,
-    background: "rgba(179,38,30,.10)", color: C.danger }}>{z.fehler}</div>;
+    background: C.dangerLight, color: C.danger }}>{z.fehler}</div>;
 }
 
 function Wahl({ z, a }) {
@@ -33,7 +37,7 @@ function Wahl({ z, a }) {
       <div style={{ fontSize: 14, color: C.dim, lineHeight: 1.55 }}>
         Excel-Datei (.xlsx, .xls) oder CSV/TSV-Datei auswählen (höchstens 10 MB). Die Datei wird nur zum Lesen an den Server gesendet
         und nicht gespeichert; die Inhalte werden nach der Übernahme, beim Abbrechen oder nach 30 Minuten ohne Aktivität gelöscht.
-        Nichts wird übernommen, bevor Sie die Vorschau ausdrücklich bestätigt haben.
+        Nichts wird übernommen, bevor du die Vorschau ausdrücklich bestätigt hast.
       </div>
       <label style={{ display: "grid", gap: 6 }}>
         <Lab>Datei</Lab>
@@ -41,6 +45,7 @@ function Wahl({ z, a }) {
           onChange={(e) => { const d = e.target.files && e.target.files[0]; if (d) a.hochladen(d); }} />
       </label>
       {z.laeuft && <div style={{ fontSize: 13, color: C.dim }}>Datei wird gelesen …</div>}
+      <ImportVorlage />
     </div>);
 }
 
@@ -125,8 +130,11 @@ function Pruefen({ z, a }) {
   const klaeren = Object.values(z.entscheidungen).filter((x) => x === "klaeren").length;
   const mehrEinheiten = z.datensaetze.some((d) => (d.konflikte || []).some((k) => k.art === "einheit-unbekannt" || k.art === "standort-unbekannt" || k.art === "qualifikation-unbekannt"));
   const pflichtFehlt = z.fehlendePflicht.length > 0;
+  const dateiHinweise = dateiHinweiseText(z.dateiHinweise, z.format);
   return (<>
     <Meldung z={z} />
+    {dateiHinweise.length > 0 && <ul aria-label="Hinweise zur Datei" style={{ margin: "0 0 14px", paddingLeft: 18, fontSize: 13, color: C.warn, lineHeight: 1.55 }}>
+      {dateiHinweise.map((t) => <li key={t}>{t}</li>)}</ul>}
     <Spalten z={z} a={a} />
     {pflichtFehlt && <div role="alert" style={{ color: C.danger, fontSize: 13.5, marginBottom: 12 }}>
       Es fehlt eine Zuordnung: {z.fehlendePflicht.map((f) => FELD_NAME[f] || f).join(", ")}.</div>}
@@ -183,6 +191,7 @@ function Vorschau({ z, a }) {
       {neu.length === 0 ? <div style={{ fontSize: 13, color: C.dim, marginTop: 6 }}>Keine.</div> : (
         <ul style={{ margin: "8px 0 0", paddingLeft: 18, fontSize: 13 }}>{neu.map((n) => (
           <li key={n.datensatz}>{wert(n.nachname)}, {wert(n.vorname)} · {wert(n.einheit)} · {n.personalnummer ? `Nr. ${n.personalnummer}` : "ohne Personalnummer"}
+            <div style={{ color: C.dim }}>Eintritt: {wert(n.eintrittAnzeige)} · Wochenstunden: {wert(n.wochenstunden).replace(".", ",")}{n.wochenstundenVorgabe ? " (Vorgabe des Betriebs)" : ""} · Funktion: {wert(n.funktion)}{n.funktionVorgabe ? " (Vorgabe)" : ""}</div>
             {(n.qualifikationen || []).length > 0 && <div style={{ color: n.qualifikationen.some((q) => q.fachkraft || q.nachweisPflicht || q.harteSperre) ? C.warn : C.dim }}>
               Qualifikationen: {qualifikationenText(n.qualifikationen)}</div>}</li>))}</ul>)}
     </Card>
@@ -211,7 +220,7 @@ function Fertig({ z, nachUebernahme, onClose }) {
   const e = z.ergebnis || {};
   return (
     <div style={{ display: "grid", gap: 16 }}>
-      <div role="status" style={{ fontSize: 15 }}>Der Import ist abgeschlossen: {e.neu || 0} neu angelegt, {e.aktualisiert || 0} aktualisiert, {e.uebersprungen || 0} übersprungen.</div>
+      <div role="status" style={{ fontSize: 15 }}>Der Import ist abgeschlossen: {e.neu || 0} neu angelegt, {e.aktualisiert || 0} aktualisiert, {e.uebersprungen || 0} übersprungen.{e.planFristNichtUebernommen ? ` ${e.planFristNichtUebernommen} Einträge vor dem Beginn der Aufbewahrungsfrist wurden wegen der Plandatenfrist nicht übernommen.` : ""}</div>
       <div style={{ display: "flex", justifyContent: "flex-end" }}>
         <Btn kind="primary" onClick={() => { if (nachUebernahme) nachUebernahme(e); onClose(); }}>Fertig</Btn>
       </div>
@@ -228,16 +237,30 @@ export function ImportDateiAnsicht({ z, a, onClose, nachUebernahme }) {
   </>);
 }
 
+/** Fußzeile der Importblätter. Eine laufende Übernahme lässt sich nicht abbrechen — dann wird das auch nicht angeboten. */
+export function ImportFuss({ z, onSchliessen }) {
+  if (z.schritt === "fertig") return null;
+  return (<>
+    {z.uebernimmt && <p role="status">Die Übernahme läuft auf dem Server und lässt sich nicht mehr abbrechen. Bitte auf das Ergebnis warten.</p>}
+    <p><Btn kind="quiet" disabled={!!z.uebernimmt} onClick={onSchliessen}>
+      {z.ausgangOffen && !z.uebernimmt ? "Schließen und Stand neu laden" : "Abbrechen"}</Btn></p>
+  </>);
+}
+
 /** Blatt mit Ablauf. `schnittstelle` kommt aus erzeugeImportSchnittstelle() (im Test: Testdouble). */
 export function ImportDatei({ schnittstelle, onClose, nachUebernahme }) {
   const a = useMemo(() => erzeugeAblauf(schnittstelle), [schnittstelle]);
   const [z, setZ] = useState(a.zustand());
   useEffect(() => a.abonnieren(setZ), [a]);
-  const schliessen = () => { a.verwerfen(); onClose(); };
+  const schliessen = () => { const r = a.beenden(); if (!r.zu) return; onClose(); if (r.neuLaden && nachUebernahme) nachUebernahme(); };
+  if (!auswertungAn("importAktiv"))
+    return <Sheet open onClose={onClose} titel="Personal aus Datei importieren" width={900}>
+      <p role="status">{IMPORT_AUS_TEXT}</p>
+      <p><Btn kind="quiet" onClick={onClose}>Schließen</Btn></p>
+    </Sheet>;
   return (
-    <Sheet open onClose={schliessen} titel="Personal aus Datei importieren" width={900}>
+    <Sheet open onClose={schliessen} titel="Personal aus Datei importieren" width={900} erledigt={z.schritt === "fertig"}>
       <ImportDateiAnsicht z={z} a={a} onClose={onClose} nachUebernahme={nachUebernahme} />
-      {z.schritt !== "fertig" && <div style={{ display: "flex", justifyContent: "flex-start", marginTop: 16 }}>
-        <Btn kind="quiet" onClick={schliessen}>Abbrechen</Btn></div>}
+      <ImportFuss z={z} onSchliessen={schliessen} />
     </Sheet>);
 }

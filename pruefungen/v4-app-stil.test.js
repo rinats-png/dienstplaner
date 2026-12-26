@@ -118,7 +118,11 @@ describe("V4 Regel: nie weiße Schrift auf dem Akzent", () => {
   });
   it("kein color: \"#fff\" in Abhängigkeit von der Auswahl auf accent (Schnellwahl)", () => {
     expect(app).not.toMatch(/color: schnell === id \? "#fff"/);
-    expect(app).toContain("color: schnell === id ? C.aufAkzent : C.dim");
+    /* W3 (W4-Abnahme 44): Die Schnellwahl in „Mein Plan“ ist jetzt die Klasse m-filter (start-stil.js); die gewählte Pille
+       trägt dort var(--v4-auf-akzent) auf var(--v4-accent), nie #fff. */
+    expect(app).toContain('className={`m-filter${schnell === id ? " an" : ""}`}');
+    expect(lies("src/app/start-stil.js"))
+      .toMatch(/\.m-filter\.an\{background:var\(--v4-accent\); border-color:var\(--v4-accent\); color:var\(--v4-auf-akzent\)/);
   });
   it("Knöpfe mit accent-Hintergrund und #fff in zwei Zeilen: BE-Kachel, Übernehmen, Push", () => {
     expect(app).not.toMatch(/background: C\.accent, color: "#fff"/);
@@ -344,8 +348,14 @@ describe("V4-2c: Seitenleisten-Einträge (.slink) – Kontrast je Zustand, Thema
     { tag: "div", klassen: ["huelle"], attrs: {}, zustaende: [] },
     { tag: "aside", id: "seitenleiste", klassen: breite < 1025 ? ["seitenleiste", "offen"] : ["seitenleiste"],
       attrs: { "aria-label": "Hauptnavigation" }, zustaende: [] },
-    { tag: "nav", klassen: ["snav"], attrs: {}, zustaende: [] },
-    { tag: "button", klassen: an ? ["slink", "on"] : ["slink"], attrs: an ? { "aria-current": "page" } : {}, zustaende },
+    /* Crystal 1.5 (Schale): bis 1024 px die Schublade (nav.snav > button.slink, alle Ansichten), ab 1025 px die feste
+       Seitenleiste mit den Bereichen (div.snav > nav.bereiche > button.bpille) — dieselbe Fläche, dieselben Schwellen. */
+    ...(breite < 1025
+      ? [{ tag: "nav", klassen: ["snav"], attrs: {}, zustaende: [] },
+        { tag: "button", klassen: an ? ["slink", "on"] : ["slink"], attrs: an ? { "aria-current": "page" } : {}, zustaende }]
+      : [{ tag: "div", klassen: ["snav"], attrs: {}, zustaende: [] },
+        { tag: "nav", klassen: ["bereiche"], attrs: { "aria-label": "Bereiche" }, zustaende: [] },
+        { tag: "button", klassen: an ? ["bpille", "on"] : ["bpille"], attrs: an ? { "aria-current": "page" } : {}, zustaende }]),
   ];
   const LAYOUTS = [["Schublade", 390], ["Seitenleiste", 1280]];
   const FOKUS = ["focus", "focus-visible"];
@@ -366,13 +376,14 @@ describe("V4-2c: Seitenleisten-Einträge (.slink) – Kontrast je Zustand, Thema
       fokus: ring ? { gegenDaneben: verh(mische(ring, daneben), daneben), gegenEintrag: verh(mische(ring, flaeche), flaeche) } : null };
   };
 
-  it("Vorbedingung: App-Stil gerendert, Seitenleiste opak in der Tokenfarbe, ab 1025 px ausgeblendet", () => {
+  it("Vorbedingung: App-Stil gerendert, Seitenleiste opak in der Tokenfarbe, in beiden Layouts sichtbar (ab 1025 px fest, darunter Schublade)", () => {
     expect(appCss).toContain("html[data-v4-app] .slink");
     for (const thema of ["hell", "dunkel"]) {
       for (const [, breite] of LAYOUTS) {
         const { st, daneben } = messen(thema, breite, {});
         expect(alsText(daneben), `${thema} ${breite}`).toBe(alsText(farbeLesen(V4_FARBEN[thema].sidebar).slice(0, 3)));
-        expect(st[4].display === "none", `${thema} ${breite}: .seitenleiste display`).toBe(breite >= 1025);
+        /* Bis Crystal 1.5 war sie ab 1025 px ausgeblendet (display:none); jetzt steht sie dort fest (Bereiche, einklappbar). */
+        expect(st[4].display === "none", `${thema} ${breite}: .seitenleiste display`).toBe(false);
       }
     }
   });

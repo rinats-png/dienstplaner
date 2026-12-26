@@ -185,7 +185,7 @@ export function Checkliste({ punkte }) {
         return (
           <li key={i} className={p.erledigt ? "erledigt" : ""}>
             {p.onClick
-              ? <button type="button" onClick={p.onClick} className="menue-punkt" style={{ padding: 0, minHeight: 0 }}>{inhalt}</button>
+              ? <button type="button" onClick={p.onClick} className="menue-punkt" style={{ padding: 0 }}>{inhalt}</button>
               : inhalt}
           </li>);
       })}

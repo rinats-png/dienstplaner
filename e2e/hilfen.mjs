@@ -13,19 +13,22 @@ import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AXE_GATE, AXE_TAGS, ZUGAENGE_VAR, ZUGANG_POOL, E2E_MODUS, BASIS } from "./umgebung.mjs";
+import { AXE_GATE, AXE_TAGS, ZUGAENGE_VAR, ZUGANG_POOL, E2E_MODUS, BASIS, e2eAxeDir } from "./umgebung.mjs";
 import { uhrVersetzen, versatzMs } from "./zeitbasis.mjs";
+import { tourLeisteSchliessen } from "./tour-helfer.mjs";
 
 const HIER = path.dirname(fileURLToPath(import.meta.url));
 const AXE_QUELLE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 export const AUSNAHMEN = JSON.parse(readFileSync(path.join(HIER, "axe-ausnahmen.json"), "utf8")).ausnahmen;
-const ERGEBNISSE = path.join(HIER, "ergebnisse", "axe");
+const ERGEBNISSE = path.resolve(HIER, "..", e2eAxeDir(process.env));
 
 /** Läuft in der Seite vor jedem Skript der Anwendung (addInitScript, vom CSP nicht erfasst): axe-Kette und Streifenbeobachter. */
 function seitenBeobachter(tags) {
   window.__axeKette = Promise.resolve();
   window.__axeLauf = (ziel) => (window.__axeKette = window.__axeKette.catch(() => {}).then(() =>
-    window.axe.run(ziel, { runOnly: { type: "tag", values: tags }, resultTypes: ["violations"] })));
+    (ziel.isConnected
+      ? window.axe.run(ziel, { runOnly: { type: "tag", values: tags }, resultTypes: ["violations"] })
+      : null)));
   window.__meldungen = [];
   window.__meldungenOffen = 0;
   const gesehen = new WeakSet();
@@ -38,9 +41,12 @@ function seitenBeobachter(tags) {
       setTimeout(() => {
         const text = (t.innerText || t.textContent || "").replace(/\s+/g, " ").trim().slice(0, 80);
         if (!t.isConnected) { window.__meldungen.push({ text, verpasst: true }); window.__meldungenOffen--; return; }
-        window.__axeLauf(t).then((r) => window.__meldungen.push({ text, verstoesse: r.violations.map((v) => ({ regel: v.id, schwere: v.impact,
-          hilfe: v.help, ziele: v.nodes.slice(0, 10).map((n) => n.target.join(" ")), anzahl: v.nodes.length,
-          knoten: v.nodes.slice(0, 5).map((n) => ({ html: String(n.html || "").slice(0, 240), warum: String(n.failureSummary || "").slice(0, 400) })) })) }))
+        window.__axeLauf(t).then((r) => {
+          if (r === null) { window.__meldungen.push({ text, verpasst: true }); return; }
+          window.__meldungen.push({ text, verstoesse: r.violations.map((v) => ({ regel: v.id, schwere: v.impact,
+            hilfe: v.help, ziele: v.nodes.slice(0, 10).map((n) => n.target.join(" ")), anzahl: v.nodes.length,
+            knoten: v.nodes.slice(0, 5).map((n) => ({ html: String(n.html || "").slice(0, 240), warum: String(n.failureSummary || "").slice(0, 400) })) })) });
+        })
           .catch((e) => window.__meldungen.push({ text, fehler: String(e && e.message || e) }))
           .finally(() => { window.__meldungenOffen--; });
       }, 250);
@@ -119,41 +125,95 @@ export function zugangscode(rolle) {
 }
 const code = zugangscode;
 
-async function tourZu(page) {
-  for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
-    const t = page.locator(zu).first();
-    if (await t.count()) await t.click().catch(() => {});
-  }
+export async function tourZu(page) {
+  await tourLeisteSchliessen(page);
+}
+
+/** Wartet darauf, dass ein aktiver Startbildschirm endet; ist keiner vorhanden, sofort fertig; hängt er fest, harter Fehler. */
+export async function startbildAbwarten(page, timeout = 15000) {
+  await expect(page.locator('[aria-label="CENTRIC wird gestartet"]'), "Startbildschirm (CENTRIC wird gestartet) muss verschwinden")
+    .toHaveCount(0, { timeout });
 }
 
 /** Bis das Netz ruht (Laden, automatische Läufe nach der Anmeldung) und zwei Bilder gezeichnet sind. */
 async function ruhe(page) {
+  await startbildAbwarten(page);
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   await page.waitForTimeout(300);
 }
 
 /** Anmeldung über die echte Anmeldeseite mit dem synthetischen Zugang der Rolle. */
-export async function anmelden(page, rolle) {
-  await anmeldenMitCode(page, code(rolle));
+export async function anmelden(page, rolle, opts = {}) {
+  await anmeldenMitCode(page, code(rolle), opts);
+}
+
+/** Selektor für die geladene Anwendungsschale über alle Geräteklassen (Telefon, Desktop, Tablet). */
+export const APP_SCHALE_SELEKTOR = ".m-tabs, .kopfleiste, .tc-kopf";
+
+/** Wartet auf die geladene Anwendungsschale (Telefon `.m-tabs`, Desktop `.kopfleiste` oder Tablet `.tc-kopf`). */
+export function warteAufAppSchale(page, opts = { timeout: 30000 }) {
+  return page.waitForSelector(APP_SCHALE_SELEKTOR, opts);
 }
 
 /** Dieselbe Anmeldung mit einem gegebenen synthetischen Code (Testumgebung des Planers, e2e/planer-testumgebung.mjs). */
-export async function anmeldenMitCode(page, zugang) {
+export async function anmeldenMitCode(page, zugang, { merken = false } = {}) {
   await page.goto("/", { waitUntil: "load" });
   await zugangEintragen(page.locator("input").first(), zugang, { timeout: 30000 });  // ohne Wert in Fehlertexten (echtserver.mjs)
+  if (merken) await page.getByLabel(/Zugang auf diesem Gerät merken/i).check();
   await page.getByRole("button", { name: /anmelden/i }).first().click();
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await warteAufAppSchale(page, { timeout: 30000 });
+  await startbildAbwarten(page);
   await ruhe(page);
   await tourZu(page);
 }
 
 /** In eine Ansicht wechseln: Reiter unten (Telefonansicht) oder Menütaste und Seitenleiste. */
 export async function geheZu(page, name) {
+  /* Die Zweige unten prüfen einmalig, was da ist. Ohne gerenderte Schale (nach einem Neuladen unter Last) fiele die Wahl
+     auf den Seitenleisten-Zweig ohne Menütaste — der Eintrag existiert dann, bleibt aber unsichtbar. */
+  await warteAufAppSchale(page, { timeout: 30000 });
+  await startbildAbwarten(page);
   if (await page.locator(".m-tabs button:visible").count()) {
-    const t = page.locator(".m-tabs button", { hasText: name }).first();
+    /* Nach dem zugänglichen Namen, nicht nach dem Text: „Mein Plan“ steht als aria-label am Reiter (sichtbar „Plan“, d70f2496),
+       am Reiter „Mehr“ kann die Zahl ungelesener Mitteilungen folgen („Mehr 2 ungelesen“). Verankert: genau dieser Name,
+       höchstens mit Zahl (und „ungelesen“) dahinter — kein Teiltreffer wie „Plan“ in „Mein Plan“. */
+    const re = new RegExp("^\\s*" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?:\\s+\\d+(?:\\s+ungelesen)?)?\\s*$");
+    const t = page.locator(".m-tabs").getByRole("button", { name: re }).first();
     await expect(t, `Reiter ${name}`).toHaveCount(1);
     await t.click();
+  } else if (await page.locator(".tc-shell:visible").count()) {
+    /* TabletNavigation (600–1279 px): entweder vertikale Rail (.tc-nav-rail) oder Schublade (.tc-nav-schublade). */
+    const rail = page.locator(".tc-nav-rail:visible").first();
+    const re = new RegExp("^\\s*" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?:\\s+\\d+\\s+Hinweise)?\\s*$");
+    if (await rail.count()) {
+      const ziel = rail.getByRole("button", { name: re }).first();
+      await expect(ziel, `Tablet-Navigationseintrag ${name}`).toHaveCount(1);
+      await ziel.click();
+    } else {
+      if (!(await page.locator(".tc-nav-schublade:visible").count())) {
+        await page.locator(".tc-kopf-knopf[aria-controls]:visible").first().click();
+        await page.locator(".tc-nav-schublade:visible").first().waitFor({ state: "visible", timeout: 5000 });
+      }
+      const ziel = page.locator(".tc-nav-schublade").getByRole("button", { name: re }).first();
+      await expect(ziel, `Tablet-Navigationseintrag ${name}`).toHaveCount(1);
+      await ziel.click();
+    }
+  } else if (await page.getByRole("navigation", { name: "Bereiche" }).isVisible().catch(() => false) && !(await page.locator(".seitenleiste .slink:visible").count())) {
+    /* Ab 1025 px steht die Navigation in der Kopfzeile (Bereiche) mit Unterleiste (Ansichten), ohne Seitenleiste (Zwischenabnahme 11.12.2026,
+       Viewport 1280x800): Bereiche der Reihe nach öffnen, bis die Ansicht in der Unterleiste steht. */
+    const kopf = page.getByRole("navigation", { name: "Bereiche" });
+    const re = new RegExp("^\\s*" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\d*\\s*$");
+    const anzahl = await kopf.getByRole("button").count();
+    let gefunden = false;
+    for (let i = 0; i < anzahl && !gefunden; i++) {
+      await kopf.getByRole("button").nth(i).click();
+      const unter = page.getByRole("navigation", { name: /^Ansichten in/ });
+      await unter.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+      const ziel = unter.getByRole("button").filter({ hasText: re });
+      if (await ziel.count()) { await ziel.first().click(); gefunden = true; }
+    }
+    expect(gefunden, `Navigationseintrag ${name} (Kopfzeile)`).toBe(true);
   } else {
     const menue = page.locator(".kopf-menue:visible").first();
     if (await menue.count() && !(await page.locator(".seitenleiste.offen").count())) { await menue.click(); await page.waitForTimeout(300); }

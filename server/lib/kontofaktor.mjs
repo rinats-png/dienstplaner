@@ -27,13 +27,16 @@
    Protokoll (das gehört dem Endpunkt, funktionen/anmeldung.mjs), kein
    Abschalten und kein Zurücksetzen (Verlustfall ist WR-3 bis WR-9). Neu
    erzeugen lassen sich nur die Wiederherstellungscodes (WR-2), mit frischem
-   Code aus der App.
+   Code aus der App, und — E-16 — das Gerät wechseln: mit frischem Code des
+   alten Geräts ein neues Geheimnis vormerken, mit dem ersten Code des neuen
+   bestätigen; bis dahin gilt der alte Faktor unverändert.
    ========================================================================== */
 
 import { createHash } from "node:crypto";
 import {
   zweifaktorStand, zweifaktorBeginnen, zweifaktorBestaetigenVorpruefen,
   zweifaktorBestaetigen, zweifaktorPruefen, wiederherstellungNeu,
+  zweifaktorWechselBeginnen, zweifaktorWechselBestaetigen, zweifaktorWechselVorpruefen, zweifaktorUebergabeNeu,
 } from "./zweifaktor.mjs";
 import { kontoFaktorPflichtVermerken, whCodeImBuch, whCodeVerbrauchVermerken } from "./kontowiderrufbuch.mjs";
 
@@ -70,12 +73,18 @@ export async function kontoFaktorAktiv(store, accountId) {
  * @param {any} store  Ablage „centric"
  * @param {string} accountId
  * `ruecksprungSperre` (BE-2 A1): der gesperrte Platzhalter eines nach einem Rücksprung fehlenden Pflicht-Faktors.
- * @returns {Promise<{aktiv: boolean, ausstehend: boolean, ruecksprungSperre: boolean}>}
+ * `uebergeben` (Entscheidung 4, Option A): offline vom Betreiber übergeben — bis zum Gerätewechsel nur der Wechselweg.
+ * `wiederherstellungUebrig` / `wiederherstellungNeuNoetig` (OPT-4/Z22): reine Zähler/Kennzeichen ohne Geheimnis.
+ * @returns {Promise<{aktiv: boolean, ausstehend: boolean, ruecksprungSperre: boolean, uebergeben: boolean,
+ *   wiederherstellungUebrig: number, wiederherstellungNeuNoetig: boolean}>}
  */
 export async function kontoFaktorStand(store, accountId) {
   if (!brauchbar(accountId)) throw new Error("kontokennung");
   const s = await zweifaktorStand(store, kontoFaktorId(accountId));
-  return { aktiv: s.aktiv === true, ausstehend: s.ausstehend === true, ruecksprungSperre: s.ruecksprungSperre === true };
+  return { aktiv: s.aktiv === true, ausstehend: s.ausstehend === true, ruecksprungSperre: s.ruecksprungSperre === true,
+    uebergeben: s.uebergeben === true,
+    wiederherstellungUebrig: s.aktiv === true ? s.wiederherstellungUebrig : 0,
+    wiederherstellungNeuNoetig: s.wiederherstellungNeuNoetig === true };
 }
 
 /**
@@ -162,4 +171,53 @@ export async function kontoWiederherstellungNeu(store, accountId, code) {
   const r = await wiederherstellungNeu(store, kontoFaktorId(accountId), c);
   if (!r.ok) return { ok: false, grund: r.fehler || "code" };
   return { ok: true, wiederherstellung: /** @type {string[]} */ (r.wiederherstellung) };
+}
+
+/**
+ * E-16, Gerätewechsel beginnen: nur mit einem frischen Code aus der JETZIGEN App (sechs Ziffern). Adresse und Passwort
+ * prüft der Aufrufer. Das neue Geheimnis verlässt den Server genau hier, einmal; der alte Faktor gilt weiter.
+ * @returns {Promise<{ok: true, geheimnis: string, otpauth: string}|{ok: false, grund: string}>}
+ */
+export async function kontoFaktorWechselBeginnen(store, accountId, code) {
+  if (!brauchbar(accountId)) return { ok: false, grund: "kontokennung" };
+  const c = typeof code === "string" ? code.replace(/\s/g, "") : "";
+  if (!/^\d{6}$/.test(c)) return { ok: false, grund: "nur-totp" };
+  const r = await zweifaktorWechselBeginnen(store, kontoFaktorId(accountId), "Konto", c);
+  return r.ok ? r : { ok: false, grund: /** @type {{fehler: string}} */ (r).fehler || "code" };
+}
+
+/**
+ * E-16, Gerätewechsel bestätigen: erster Code aus der NEUEN App. Danach gilt nur das neue Gerät; neue
+ * Wiederherstellungscodes (einmal), keiner der alten gilt mehr. „Faktor ist Pflicht" steht schon im Konto-Widerrufbuch
+ * (aus der Ersteinrichtung); es wird hier noch einmal vermerkt (idempotent), falls der Nachtrag offen war.
+ * @returns {Promise<{ok: true, wiederherstellung: string[]}|{ok: false, grund: string}>}
+ */
+export async function kontoFaktorWechselBestaetigen(store, accountId, code) {
+  if (!brauchbar(accountId)) return { ok: false, grund: "kontokennung" };
+  const r = await zweifaktorWechselBestaetigen(store, kontoFaktorId(accountId), String(code || ""));
+  if (!r.ok) return { ok: false, grund: /** @type {{fehler: string}} */ (r).fehler || "code" };
+  await kontoFaktorPflichtVermerken(store, accountId).catch(() => null);
+  return { ok: true, wiederherstellung: r.wiederherstellung };
+}
+
+/**
+ * E-16 (L-13): Würde dieser Code den offenen Gerätewechsel bestätigen? Speichert nichts.
+ * @returns {Promise<{ok: boolean, grund?: string}>}
+ */
+export async function kontoFaktorWechselVorpruefen(store, accountId, code) {
+  if (!brauchbar(accountId)) return { ok: false, grund: "kontokennung" };
+  const v = await zweifaktorWechselVorpruefen(store, kontoFaktorId(accountId), String(code || ""));
+  return v.ok ? { ok: true } : { ok: false, grund: v.fehler || "code" };
+}
+
+/**
+ * Entscheidung (4), Option A: neuen Faktor offline übergeben (zweifaktor.mjs, zweifaktorUebergabeNeu). Kein Eintrag im
+ * Konto-Widerrufbuch nötig: Die Pflicht steht schon dort (BE-2 A1) oder entsteht nicht neu — der Aufrufer verlangt
+ * einen Faktor, der aktiv war oder als Pflicht im Buch steht.
+ * @param {any} store @param {string} accountId @param {string} [konto]  Anzeigename für die App
+ */
+export async function kontoFaktorUebergeben(store, accountId, konto = "Konto") {
+  if (!brauchbar(accountId)) return { ok: false, grund: "kontokennung" };
+  const r = await zweifaktorUebergabeNeu(store, kontoFaktorId(accountId), konto);
+  return r.ok ? r : { ok: false, grund: ("fehler" in r && r.fehler) || "abgelehnt" };
 }

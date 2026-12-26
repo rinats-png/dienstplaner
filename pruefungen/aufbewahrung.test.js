@@ -12,9 +12,13 @@
 import { describe, it, expect } from "vitest";
 import {
   minusMonate, fristen, stichtage, vorschau, raeumen, anonymisiere,
-  berichtstext, VORGABE, PLANDATEN_MINDEST,
+  berichtstext, VORGABE, PLANDATEN_MINDEST, UEBERGABEN_AUFBEWAHRUNG,
 } from "../src/aufbewahrung.js";
 import { BRANCHENMODULE, MODULDATEN_AUFBEWAHRUNG, BEWACHV_FRISTTYPEN, BEWACHV_FRISTTYPEN_BERECHENBAR } from "../server/lib/branchenmodule.mjs";
+import { LOESCHREGELN, gesperrteArten, vorlaeufigeRegeln, regelStatus } from "../server/lib/loeschregeln.mjs";
+import { LOESCHWIRKUNG_FREIGEGEBEN, REGELREGISTER_WIRKSAM, wirksameRegeln } from "../server/lib/regelregister.mjs";
+import { FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
+import { loeschlaufSperre } from "../server/lib/loeschlauf-sperre.mjs";
 
 const HEUTE = "2026-08-14";
 
@@ -179,6 +183,38 @@ describe("anonymisiere", () => {
     expect(p.rolle).toBe("mitarbeiter");
   });
   it("setzt das Kennzeichen", () => { expect(p.anonym).toBe(true); });
+  it("entfernt Art.-9-, Kontakt-, Lohn-ID- und Geheimnisfelder vollständig, erhält Plan-/Buchungsstruktur", () => {
+    const voll = anonymisiere({
+      id: "p42", vorname: "Eva", nachname: "Muster", email: "e@m.de", emailVorher: "alt@m.de",
+      emailGeaendert: "2026-01-01", telefon: "0171", mobil: "0172", anschrift: "Weg 1",
+      geburtstag: "1990-01-01", geburtsdatum: "1990-01-01", personalnummer: "42",
+      frueherePersonalnummern: ["41"], notiz: "intern", notizen: [{ text: "geheim" }],
+      notfallkontakt: { name: "A" }, notfall: "0173",
+      mutterschutz: { bis: "2026-06-01" }, mutterschutzEinwilligungen: [{ art: "nacht" }],
+      schwerbehindert: true, nachtvorsorge: "2026-05-01",
+      iban: "DE00123", steuerId: "12345678901", sozialversicherung: "12010190M123",
+      pushSchluessel: { endpoint: "https://p" }, kalenderVerweis: "kv", kalenderGeheim: "kg",
+      kalenderStand: "2026-01-02", zustellung: { kanal: "email" },
+      schutz: { aktiv: true }, zusatzurlaubSbv: 5, urlaubVorarbeitgeber: 3,
+      einschraenkungen: { keineNacht: true },
+      wochenstunden: 38.5, rolle: "mitarbeiter", bereich: "A",
+      kontobuchungen: [{ id: "b1", wert: 2, grund: "Sonderleistung" }],
+    });
+    for (const k of [
+      "mutterschutz", "mutterschutzEinwilligungen", "schwerbehindert", "nachtvorsorge",
+      "mobil", "geburtsdatum", "emailVorher", "emailGeaendert", "notfallkontakt", "notfall", "notizen",
+      "iban", "steuerId", "sozialversicherung",
+      "pushSchluessel", "kalenderVerweis", "kalenderGeheim", "kalenderStand", "zustellung",
+      "frueherePersonalnummern", "schutz", "zusatzurlaubSbv", "urlaubVorarbeitgeber",
+    ]) {
+      expect(k in voll, `Feld ${k} muss fehlen`).toBe(false);
+    }
+    expect(voll.wochenstunden).toBe(38.5);
+    expect(voll.bereich).toBe("A");
+    expect(voll.kontobuchungen).toEqual([{ id: "b1", wert: 2, grund: "" }]);
+    expect(voll.anonym).toBe(true);
+    expect(voll.nachname).toBe("Ausgeschieden p42");
+  });
 });
 
 describe("raeumen", () => {
@@ -266,7 +302,7 @@ describe("T-08: BewachV-Fristtyp vor Löschung von Wachbuch-/Objektberichtsdaten
 
   it("die Sicherheitsmodule sind als BewachV-gebunden markiert, andere nicht", () => {
     const markiert = BRANCHENMODULE.filter((x) => x.bewachvFrist).map((x) => x.id).sort();
-    expect(markiert).toEqual(["objektbericht", "wachbuch"]);
+    expect(markiert).toEqual(["objektbericht", "revierkontrolle", "wachbuch"]);
     expect(BEWACHV_FRISTTYPEN).toEqual(["ereignis", "vertragsende", "beschaeftigungsende"]);
   });
   it("RET-002: geprüfte Regel ohne Fristtyp löscht das Wachbuch nicht, zählt es als zurückgehalten", () => {
@@ -313,5 +349,156 @@ describe("T-08: BewachV-Fristtyp vor Löschung von Wachbuch-/Objektberichtsdaten
     expect(v.bewachvZurueckgehalten).toBe(0);
     expect(v.pruefhinweis).toMatch(/nicht geprüft/);
     expect(raeumen(m0(), HEUTE_T8).mandant.wachbuch).toEqual(m0().wachbuch);
+  });
+});
+
+describe("B-13 / S3: Datenschutz-Gates, 9 vorläufige Regeln, Art.-9-Freitext und Datumsprüfung", () => {
+  it("hält alle 3 Datenschutz-Gates strikt geschlossen und alle 9 vorläufigen Regeln wirkungslos", () => {
+    expect(LOESCHWIRKUNG_FREIGEGEBEN).toBe(false);
+    expect(REGELREGISTER_WIRKSAM).toBe(false);
+    expect(FREIGEGEBENER_STAND).toBeNull();
+    expect(wirksameRegeln(LOESCHREGELN, null, HEUTE)).toBe(LOESCHREGELN);
+
+    const vorlaeufig = vorlaeufigeRegeln(LOESCHREGELN, HEUTE);
+    expect(vorlaeufig).toEqual([
+      "inAppSicherungen", "lohnunterlagen", "moduldaten", "modulprotokoll",
+      "planerRueckgaengig", "selbststartHerkunft", "spur", "testanspruch", "uebergaben",
+    ]);
+    for (const name of vorlaeufig) expect(regelStatus(LOESCHREGELN[name], HEUTE), name).toBe("vorlaeufig");
+
+    const m = betrieb({
+      abwesenheiten: [],
+      abweichungen: {},
+      erfassung: {},
+      einstempeln: {},
+      aenderungen: [],
+      personen: [],
+      planerRueckgaengig: [{ id: `pu-${"c".repeat(32)}`, ym: "2024-01", daten: {} }],
+      uebergaben: [{ id: "u-alt", datum: "2022-01-01", text: "Synthetische Übergabe" }],
+      dienstbuch: [{ id: "d-alt", datum: "2022-01-02", text: "Synthetischer Eintrag" }],
+      istEingefroren: { "p1|2022-01": { std: 8 } },
+      monatsabschluss: { "2022-01": { abgeschlossen: true, lohnexportiert: true } },
+    });
+    const gesperrt = gesperrteArten(LOESCHREGELN, HEUTE);
+    const v = vorschau(m, HEUTE, { gesperrt });
+    expect(v.gesamt).toBe(0);
+    expect(v.planerRueckgaengig).toBe(0);
+    expect(v.uebergaben).toBe(0);
+    expect(v.uebergabenZurueckgehalten).toBe(2);
+    expect(v.lohnunterlagenZurueckgehalten).toBe(1);
+    expect(v.pruefhinweis).toContain("AUFB-UEBERGABE-01");
+    expect(berichtstext(v)).toContain("AUFB-UEBERGABE-01");
+    expect(berichtstext(v)).not.toBe("Nichts fällig — alle Fristen eingehalten.");
+
+    const r = raeumen(m, HEUTE, { gesperrt });
+    expect(r.mandant.planerRueckgaengig).toEqual(m.planerRueckgaengig);
+    expect(r.mandant.uebergaben).toEqual(m.uebergaben);
+    expect(r.mandant.dienstbuch).toEqual(m.dienstbuch);
+    expect(r.mandant.istEingefroren).toEqual(m.istEingefroren);
+  });
+
+  it("zählt und entfernt abgelaufenes grund auch dann, wenn notiz nur Leerzeichen enthält", () => {
+    const m = {
+      id: "m-grund",
+      personen: [],
+      abwesenheiten: [
+        { id: "a-ws", personId: "p1", art: "krank", von: "2026-01-05", bis: "2026-01-06", notiz: "   ", grund: "Synthetische Diagnose" },
+        { id: "a-leer", personId: "p1", art: "krank", von: "2026-01-05", bis: "2026-01-06", notiz: "   ", grund: "  " },
+      ],
+      aufbewahrung: { plandatenMonate: 24, stammdatenMonate: 6, gruendeMonate: 3 },
+    };
+    const v = vorschau(m, HEUTE);
+    expect(v.gruende).toBe(1);
+    const { mandant } = raeumen(m, HEUTE);
+    const ws = mandant.abwesenheiten.find((a) => a.id === "a-ws");
+    const leer = mandant.abwesenheiten.find((a) => a.id === "a-leer");
+    expect(ws).toMatchObject({ notiz: "", grund: "", grundGeloescht: HEUTE });
+    expect(leer.grundGeloescht).toBeUndefined();
+  });
+
+  it("weist ungültige Übergabe-/Dienstbuchdaten fail-closed ab und meldet vorläufige Rückhaltung im Berichtstext", () => {
+    const geprueft = {
+      ...UEBERGABEN_AUFBEWAHRUNG,
+      pruefstatus: "geprueft",
+      quelle: "Testquelle (synthetisch)",
+      fundstelle: "§ 0",
+      fassung: "1",
+      gueltigAb: "2026-01-01",
+      geprueftAm: "2026-08-01T00:00:00.000Z",
+    };
+    const m = {
+      id: "m-ueb",
+      personen: [],
+      uebergaben: [
+        { id: "u-ok", datum: "2023-05-10", text: "gültig alt" },
+        { id: "u-kaputt1", datum: "2023-99-99", text: "ungültig" },
+        { id: "u-kaputt2", datum: "2023-02-31", text: "ungültig" },
+        { id: "u-suffix", datum: "2023-01-01abc", text: "ungültig" },
+        { id: "u-ts", datum: "2023-05-10T08:30:00.000Z", text: "Zeitstempel alt" },
+      ],
+      dienstbuch: [{ id: "d-jung", datum: "2026-08-01", text: "jung" }],
+    };
+    const vVorl = vorschau(m, HEUTE);
+    expect(vVorl.uebergaben).toBe(0);
+    expect(vVorl.uebergabenZurueckgehalten).toBe(2);
+    expect(vVorl.pruefhinweis).toContain("AUFB-UEBERGABE-01");
+    expect(berichtstext(vVorl)).toContain("AUFB-UEBERGABE-01");
+    expect(raeumen(m, HEUTE).mandant.uebergaben).toHaveLength(5);
+
+    const vGepr = vorschau(m, HEUTE, { regeln: { uebergaben: geprueft } });
+    expect(vGepr.uebergaben).toBe(2);
+    expect(raeumen(m, HEUTE, { regeln: { uebergaben: geprueft } }).mandant.uebergaben.map((e) => e.id))
+      .toEqual(["u-kaputt1", "u-kaputt2", "u-suffix"]);
+  });
+
+  it("S3: loeschlaufSperre formuliert gesperrte Standort-Ergebnisse als fällig statt bereits entfernt", () => {
+    const m = {
+      id: "m-s3",
+      personen: [],
+      einstempeln: {
+        "p1|2026-04-01": { start: "06:00", ende: "14:00", quelle: "app", ortStart: "Werk", geprueftStart: true, innerhalbStart: true },
+      },
+      aufbewahrung: { plandatenMonate: 24, stammdatenMonate: 6, gruendeMonate: 3 },
+    };
+    const plan = vorschau(m, HEUTE);
+    const geraeumt = raeumen(m, HEUTE).mandant;
+    expect(plan.standort).toBe(1);
+    expect(berichtstext(plan, { faellig: true })).toBe("1 Standort-Ergebnis zu entfernen.");
+
+    /* Fehlender Bericht → automatisch mit { faellig: true }. */
+    const spOhneBericht = loeschlaufSperre(m, geraeumt, HEUTE, plan, undefined);
+    expect(spOhneBericht).not.toBeNull();
+    expect(spOhneBericht.bericht).toContain("1 Standort-Ergebnis zu entfernen.");
+    expect(spOhneBericht.bericht).not.toContain("1 Standort-Ergebnis entfernt");
+    expect(spOhneBericht.warnung).toContain("Stempel-Unveränderlichkeit");
+
+    /* Ausdrückliches faellig: true überschreibt ebenfalls auf fällige Formulierung. */
+    const spFaelligOpt = loeschlaufSperre(m, geraeumt, HEUTE, plan, berichtstext(plan), { faellig: true });
+    expect(spFaelligOpt.bericht).toContain("1 Standort-Ergebnis zu entfernen.");
+
+    /* Ausdrücklich übergebener eigener Bericht wird NICHT still verworfen. */
+    const spEigen = loeschlaufSperre(m, geraeumt, HEUTE, plan, "Eigener Berichtstext.");
+    expect(spEigen.bericht).toContain("Eigener Berichtstext.");
+    expect(spEigen.bericht).not.toContain("1 Standort-Ergebnis zu entfernen.");
+
+    /* Fallback ohne plan.personen nutzt den übergebenen Bericht. */
+    const spFallback = loeschlaufSperre(m, geraeumt, HEUTE, { stichtage: plan.stichtage }, "Fallback-Bericht.");
+    expect(spFallback.bericht).toContain("Fallback-Bericht.");
+
+    /* Kettenzweig (kette.roh): abgeschlossener Monat sperrt ohne Stempeländerung. */
+    const mKette = {
+      id: "m-s3-kette",
+      personen: [{ id: "p1", vorname: "A", nachname: "B", austritt: "2020-01-15" }],
+      monatsabschluss: { "2020-01": { abgeschlossen: true, am: "2020-02-01T08:00:00.000Z", wer: "l1", lohnexportiert: true } },
+      istEingefroren: { "p1|2020-01": { d: "F", std: 7.5, e: 1, nm: ["p1", "B", "A"] } },
+      aufbewahrung: { plandatenMonate: 24, stammdatenMonate: 6, gruendeMonate: 3 },
+    };
+    const planKette = vorschau(mKette, HEUTE);
+    const spKette = loeschlaufSperre(mKette, raeumen(mKette, HEUTE).mandant, HEUTE, planKette, undefined, { roh: mKette });
+    expect(spKette).not.toBeNull();
+    expect(spKette.gesperrt).toBe(1);
+    expect(spKette.bericht).toContain("MONAT_ABGESCHLOSSEN");
+    expect(spKette.bericht).toContain("zu anonymisieren");
+    expect(spKette.bericht).not.toContain("anonymisiert.");
   });
 });

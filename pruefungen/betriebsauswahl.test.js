@@ -1108,3 +1108,45 @@ describe("SI-P4 Delta-Auflage 2: Betrieb aus der Konto-Provisionierung unter Pfl
     expect(e.daten.rolle).toBe("leitung");
   }, LIMIT);
 });
+
+describe("FC-FIX-S2406-RACE: einheitlicher Zeitstempel bei betriebWaehlen", () => {
+  it("lässt gueltigBis bei vorwärts laufender jetzt-Uhr nie über das Ende der Account-Sitzung hinauslaufen", async () => {
+    const ACS = await import("../server/lib/accountsitzungen.mjs");
+    const S = await import("../server/lib/sitzungen.mjs");
+    const k = await konto(adresse("race-uhr"));
+    const raum = await arbeitsbereich(k.id, "race-uhr", { rolle: "leitung" });
+
+    const start = 1797770040641;
+    const asBis = start + 5000;
+    const as = await ACS.accountSitzungAnlegen({ accountId: k.id, epoche: k.epoche }, { jetzt: () => start });
+    if (!as.ok) throw new Error("Account-Sitzung nicht angelegt");
+    const asId = ACS.accountSitzungsId(as.token);
+
+    let tick = start;
+    const vorwaerts = () => ++tick;
+    const w = await BA.betriebWaehlen(laden(), {
+      accountId: k.id,
+      raum,
+      kontoSitzung: { id: asId, bis: asBis },
+      jetzt: vorwaerts,
+    });
+    expect(w.ok).toBe(true);
+    if (!w.ok) return;
+
+    // gueltigBis darf selbst bei zwischen jedem Aufruf fortschreitender Uhr nie > asBis sein
+    expect(w.gueltigBis).toBeLessThanOrEqual(asBis);
+
+    const arbeitsSchluessel = S.sitzungsSchluessel(w.token);
+    const arbeitsId = arbeitsSchluessel.slice(2);
+    const sitzung = await S.sitzungsSpeicher().get(arbeitsSchluessel, { type: "json" });
+    const marker = await ACS.accountSitzungsSpeicher().get(ACS.markerSchluessel(asId, arbeitsId), { type: "json" });
+
+    expect(sitzung).toBeTruthy();
+    expect(marker).toBeTruthy();
+    expect(sitzung.bis).toBe(w.gueltigBis);
+    expect(sitzung.bis).toBeLessThanOrEqual(asBis);
+    expect(sitzung.zuletzt).toBe(sitzung.seit);
+    expect(marker.seit).toBe(sitzung.seit);
+    expect(marker.bis).toBe(sitzung.bis);
+  }, LIMIT);
+});

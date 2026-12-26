@@ -1,6 +1,8 @@
 {
  "erzeugtMit": "bda8b68 src/lib/fachlogik.js",
  "uhr": "2026-11-06T10:00:00.000Z",
+ "nachtrag": "W79 F7 (Betreiberentscheidung 04.12.2026 15:00): planKennzahlen nennt zusaetzlich ohneBedarf (Dienste ohne festgelegten Bedarf, nie als erfuellt gezaehlt). In allen vier Betrieben 0; alle Hashes und uebrigen Werte unveraendert.",
+ "nachtragMonatssoll": "17.12.2026, Betreiberentscheidung Planer Nr. 3 (Monatssoll nach Arbeitszeit- und Schichtmodell, server/lib/monatssoll.mjs): In den drei Demobetrieben (Personen mit Schichtfolge) aendern sich soll, sollWerte, konto und kontoWerte; leerer Betrieb und alle uebrigen Messwerte (Befunde, Besetzung, personTag, ist, Nachttage, Fachkraft, Verteilung, Kennzahlen) unveraendert.",
  "betriebe": {
   "leer": {
    "personen": 0,
@@ -27,6 +29,7 @@
     "schwer": 0,
     "unterbesetzt": 0,
     "ueberbesetzt": 0,
+    "ohneBedarf": 0,
     "dienste": 0,
     "stunden": 0,
     "spanne": 0,
@@ -37,94 +40,96 @@
    "personen": 86,
    "dienstarten": 5,
    "pruefen": {
-    "anzahl": 1473,
+    "anzahl": 161,
     "arten": {
-     "pause": 1315,
+     "arbeitszeitverteilung": 3,
      "schutz": 81,
      "regelsatz": 1,
      "vorsorge": 76
     },
-    "sha": "2cbd2533de813745"
+    "sha": "324dcefd3fba41b5"
    },
-   "besetzung": "3b27e98572263e5b",
-   "personTag": "68fc13e0d925ebe4",
-   "soll": "f64a703c52a56666",
-   "ist": "8f155b9b3b83d792",
-   "konto": "0cb7415989c96655",
-   "nachtTage": "ff06619d35fc3755",
+   "besetzung": "7672df5e736a3da6",
+   "personTag": "d329563e0214c206",
+   "soll": "3440ce267dcb81c0",
+   "ist": "de4f7d70d077154e",
+   "konto": "8c4bb9c56509c6f7",
+   "nachtTage": "895c70accedca4c7",
    "kontoWerte": [
-    -1936,
-    -1.7,
-    6.6,
-    26.8,
-    22.4,
-    -25.8
+    -1797.4,
+    -31.6,
+    -23.8,
+    -3.1,
+    -7.5,
+    -23.3
    ],
    "sollWerte": [
-    172.2,
-    172.2,
-    172.2,
-    172.2,
-    172.2,
-    86.1
+    159.6,
+    171.9,
+    171.9,
+    171.9,
+    171.9,
+    81.43
    ],
    "fachkraft": "3f71510b152e5ceb",
-   "verteilung": "2a6e26d54f070040",
+   "verteilung": "b9c2c50238725a58",
    "kennzahlen": {
-    "befunde": 1473,
-    "schwer": 1315,
+    "befunde": 161,
+    "schwer": 0,
     "unterbesetzt": 0,
-    "ueberbesetzt": 89,
-    "dienste": 1315,
-    "stunden": 12851,
+    "ueberbesetzt": 88,
+    "ohneBedarf": 0,
+    "dienste": 1313,
+    "stunden": 11847,
     "spanne": 2,
-    "wochenenden": 385
+    "wochenenden": 383
    }
   },
   "demo2-pflege": {
    "personen": 57,
    "dienstarten": 3,
    "pruefen": {
-    "anzahl": 1180,
+    "anzahl": 147,
     "arten": {
-     "pause": 1036,
+     "arbeitszeitverteilung": 3,
      "schutz": 53,
      "sonntagsfrei": 42,
      "vorsorge": 49
     },
-    "sha": "5fcece23258d8e45"
+    "sha": "bdc5a90ff93a50df"
    },
-   "besetzung": "1da4c9a899ed1689",
+   "besetzung": "35d8d41af8eae4cd",
    "personTag": "3d10dfd98d7b7b29",
-   "soll": "1e8e145f7f712dcf",
-   "ist": "5d055c9fcca83453",
-   "konto": "1ad2f50c83522009",
+   "soll": "b2da6df6f3d0d861",
+   "ist": "151d180e578de03f",
+   "konto": "3b7f21b22962e827",
    "nachtTage": "ba4779540a4a4aba",
    "kontoWerte": [
     -1795.5,
-    210.5,
-    181.4,
-    187.2,
-    214.4,
-    62.4
+    66.5,
+    37.4,
+    43.2,
+    70.4,
+    4.6
    ],
    "sollWerte": [
     161.7,
-    161.7,
-    161.7,
-    161.7,
-    161.7,
-    81.9
+    161.33,
+    161.33,
+    161.33,
+    161.33,
+    80.67
    ],
    "fachkraft": "09568c0b19c6f1b9",
    "verteilung": "e90911c26c97f30d",
    "kennzahlen": {
-    "befunde": 1180,
-    "schwer": 1036,
+    "befunde": 147,
+    "schwer": 0,
     "unterbesetzt": 0,
     "ueberbesetzt": 90,
+    "ohneBedarf": 0,
     "dienste": 1036,
-    "stunden": 8288,
+    "stunden": 7770,
     "spanne": 3,
     "wochenenden": 302
    }
@@ -133,51 +138,55 @@
    "personen": 48,
    "dienstarten": 3,
    "pruefen": {
-    "anzahl": 988,
+    "anzahl": 144,
     "arten": {
-     "pause": 846,
      "sperre": 23,
+     "arbeitszeitverteilung": 2,
      "schutz": 44,
      "regelsatz": 1,
      "sonntagsfrei": 34,
      "vorsorge": 40
     },
-    "sha": "86c8dcb600672ef9"
+    "sha": "11235412eed23d49"
    },
-   "besetzung": "26efd3d37aed229e",
+   "besetzung": "2c301a7fbf920b3c",
    "personTag": "a9f1d5eedf8497ec",
-   "soll": "c099602caeed3838",
-   "ist": "eb904969cc93a520",
-   "konto": "f188435360ba9d2d",
+   "soll": "ff091e51d9b607f6",
+   "ist": "75bcbd28cfdfadae",
+   "konto": "19b21e9e65076b9c",
    "nachtTage": "8938aed5a79df576",
    "kontoWerte": [
     -1673.6,
-    342,
-    371,
-    355.4,
-    370.9,
-    161
+    199.3,
+    228.3,
+    212.7,
+    228.2,
+    100.7
    ],
    "sollWerte": [
     147,
-    147,
-    147,
-    147,
-    147,
-    73.5
+    146.67,
+    146.67,
+    146.67,
+    146.67,
+    73.33
    ],
    "fachkraft": "d66b20beb97c8c2d",
    "verteilung": "ae4552177781c99e",
    "kennzahlen": {
-    "befunde": 988,
-    "schwer": 869,
+    "befunde": 144,
+    "schwer": 23,
     "unterbesetzt": 0,
     "ueberbesetzt": 90,
+    "ohneBedarf": 0,
     "dienste": 846,
-    "stunden": 6768,
+    "stunden": 6345,
     "spanne": 3,
     "wochenenden": 252
    }
   }
- }
+ },
+ "nachtrag2": "Arbeitszeitverteilung (Betreiberentscheidung 12.12.2026 Nr. 1): bezahlte Abwesenheit ohne Schichtfolge und ohne hinterlegte Verteilung wird gekennzeichnet (istStunden.verteilungOffen) und als Befund arbeitszeitverteilung gemeldet. Demobetriebe: 3, 3 und 2 neue Befunde; ist-Hash nur wegen des Kennzeichens, Stunden und Konten unveraendert.",
+ "nachtrag3": "Demo-Pausen (17.12.2026): Die Dienstarten der Vorführbetriebe tragen jetzt die gesetzliche Ruhepause nach § 4 ArbZG (Nordwacht 45 min, Posten und Frühdienste je nach Dauer; Lindenhof und Steinbach 30 min bei 8 h) statt 0 min. Folge in den drei Demobetrieben: keine Pausenbefunde mehr (pruefen.anzahl/arten/sha, kennzahlen.befunde und schwer), kuerzere bezahlte Ist-Zeit (ist, konto, kontoWerte, kennzahlen.stunden, besetzung). Nordwacht: Wochenstunden 41 -> 38 (Nettoarbeitszeit der Vorlage v5 mit 45 min Pause: 37,8 h), damit die Stundenkonten nicht um rund 150 h ins Minus laufen; dadurch auch soll, sollWerte, personTag, nachtTage, verteilung der Nordwacht neu. Der leere Betrieb ist unveraendert. Die Engine selbst ist nicht geaendert.",
+ "nachtrag4": "17.12.2026, Betreiberentscheidung 15.12.2026 (Abwesenheitsgutschrift nach dem gemeinsamen Arbeitszeitmodell, server/lib/monatssoll.mjs gutschriftTag): Bezahlte Abwesenheit schreibt in der Schichtfolge das Tagessoll des Tags gut (Wochenstunden durch die Arbeitstage der Folge je Woche) statt pauschal Wochenstunden / 5 je Plantag, am Feiertag ohne Soll nichts. In den drei Demobetrieben aendern sich deshalb genau ist, konto und kontoWerte (z. B. Sicherheit, sechste Person, Teilzeit mit Quote: Konto -39 -> -23,3, weil ein Abwesenheitstag jetzt das volle Tagessoll statt eines Fuenftels der Teilzeit-Wochenstunden gutschreibt); soll, sollWerte, Befunde, Besetzung, personTag, Nachttage, Fachkraft, Verteilung und Kennzahlen sowie der leere Betrieb sind unveraendert."
 }

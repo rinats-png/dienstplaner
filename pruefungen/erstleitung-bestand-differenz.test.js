@@ -14,8 +14,13 @@
      gleich  Statuscodes, Antwortrümpfe, angelegte/geänderte/entfernte
              Ablagedateien (Bestand, Zugänge, Sitzungen, Protokoll, Marken,
              Sicherungen) müssen der Basis entsprechen — bis auf die unten
-             einzeln benannten, dokumentierten Abweichungen (B-1, B-2, B-4;
-             B-4 = Fachprüfungsbericht der Wiederherstellung, P2-21/PR #419).
+             einzeln benannten, dokumentierten Abweichungen (B-1, B-2, B-4, B-5, B-6, B-8, B-11, B-12;
+             B-4 = Fachprüfungsbericht der Wiederherstellung, P2-21/PR #419;
+             B-5 = Preisversion neuer Betriebe, Preisentscheidung 03.12.2026;
+             B-11 = Höchststand des Widerrufstands als eigene Ablagedatei (P0, Rücksprungerkennung);
+             B-12 = Crystal-1.5 Standard-Einheitsfarbe `#1D4ED8` statt `#017070` (CR-12, leerbetrieb.mjs);
+             B-6 = Serverstempel `angelegtAm` neuer Personen, W52 Nacharbeit 2
+             Befund 2, Bericht 04.12. 09:00 Nr. 1 — fail-closed, ohne Schalter).
      kipp    die Vorgänge, die einen Betrieb auf das strenge Regime stellen,
              werden ausdrücklich geprüft (Marke, Wirkung).
    Dazu B-3 (Oberfläche, ohne Server): der bisherige Ablauf für die erste
@@ -25,13 +30,19 @@
 
    Aufruf: npx vitest run pruefungen/erstleitung-bestand-differenz.test.js --testTimeout=600000 --hookTimeout=900000
    ========================================================================== */
-import { describe, it, expect, beforeAll } from "vitest";
+import "./hilfen/ohne-produktschalter.mjs";   // Zustand „Schalter aus“ unabhängig von der Umgebung (Lohn, Tarifwechsel, Selbststart)
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { lauf, SCHALTER, uhrgetrieben } from "./hilfen/erstleitung-bestand-szenarien.mjs";
 import { sitzungAltweg } from "../src/app/zugangssitzung.js";
 import { ROLLENBEZEICHNUNG } from "../src/lib/rollen.js";
+import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
+
+/* Zeitgrenze nur als Schutz gegen Hänger, keine Aussage der Prüfung: echte Prozesse bzw. große Abläufe brauchen unter
+   Last mehr als die Vorgabe von 5 s (die pruefung:*-Skripte setzen dafür eigene Werte, der Gesamtlauf nicht). */
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const GOLDEN = JSON.parse(readFileSync(new URL("./fixtures/erstleitung-bestand-differenz.golden.json", import.meta.url), "utf8"));
@@ -39,7 +50,7 @@ const kopie = (x) => JSON.parse(JSON.stringify(x));
 const NAMEN = Object.keys(GOLDEN.szenarien);
 const GLEICH = NAMEN.filter((k) => GOLDEN.szenarien[k].klasse === "gleich");
 const kipp = (praefix) => { const n = NAMEN.find((k) => k.startsWith(praefix)); if (!n) throw new Error(`Szenario ${praefix} fehlt`); return n; };
-const OHNE_PERSON = "Ihr Zugang ist keiner Person zugeordnet.";
+const OHNE_PERSON = "Dein Zugang ist keiner Person zugeordnet.";
 
 /* --------------------------------------------------------------------------
    BEKANNTE, DOKUMENTIERTE ABWEICHUNGEN (Bericht, Abschnitt „Befunde“).
@@ -92,16 +103,229 @@ function fachpruefungsbericht(szenario, x) {
   /* … und genau ein Zusatz in der Erfolgszeile je Wiederherstellung. Der Zusatz am Protokolleintrag erscheint in jeder
      Kopie des Betriebs (Ablage, spätere Antworten) und wird darum oben nur in Form und Vorhandensein geprüft. */
   expect(p.erfolgszeilen || [], `${szenario}: B-4 Erfolgszeilen`).toEqual(Array.from({ length: erfolgreich }, () => " · Fachprüfung: keine neuen Befunde"));
+  /* B-6 (W94/W96 F13): je erfolgreicher Wiederherstellung genau eine Angabe der Ist-Zeiten — aus dem jetzigen Stand, hier
+     ohne Unterschied zur Sicherung (die Szenarien ändern keine Ist-Zeiten). */
+  expect(p.istZeiten || [], `${szenario}: B-6 Ist-Zeiten`).toEqual(Array.from({ length: erfolgreich }, () => ({ quelle: "jetzt", anzahl: 0 })));
+  expect(p.istZeilen || [], `${szenario}: B-6 Serverprotokoll`).toEqual(Array.from({ length: erfolgreich }, () => " · Ist-Zeiten aus dem jetzigen Stand: 0 behalten"));
   if (!erfolgreich) expect(p.zusaetze, `${szenario}: B-4 ohne Wiederherstellung kein Zusatz`).toEqual([]);
   else expect(p.zusaetze.length, `${szenario}: B-4 Zusatz im gespeicherten Betrieb`).toBeGreaterThan(0);
   delete x.p21;
 }
 
+/** B-5 (Preisentscheidung 03.12.2026 P-7, W14 M-2): Ein neu angelegter Betrieb trägt die Serverfelder `preisversion`
+ *  (aktuelle Version) und `preisversionZustimmungen` (leer). Der Lauf nimmt beide vor dem Maskieren heraus
+ *  (preisfelderHerausnehmen); hier wird geprüft, dass es GENAU diese Werte waren — nie eine andere Version, nie eine
+ *  Zustimmung, die der Server nicht selbst geschrieben hätte. */
+/** Genau zwei Formen: der gespeicherte Betrieb und die Sicht mit Preisgrundlage (Betreiber, Leitung) tragen beide Werte;
+ *  die Sicht ohne Preisgrundlage (Planung, Beschäftigte, Betriebsrat …) bekommt nach der Katalogregel WEG nur die leere
+ *  Liste und keine Version (sicht.mjs, wie die übrigen Vertragslisten). Jede andere Form oder ein anderer Wert ist rot. */
+const B5_VOLL = { preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] };
+const B5_WEG = { preisversionZustimmungen: [] };   // nach der Kopie (JSON) ohne den Schlüssel preisversion
+function preisfelder(szenario, x) {
+  for (const f of x.b5 || []) {
+    const form = f.preisversion === undefined ? B5_WEG : B5_VOLL;
+    expect(f, `${szenario}: B-5 Preisfelder`).toStrictEqual(form);
+  }
+  delete x.b5;
+}
+
+/** B-6 (W52 Nacharbeit 2, Befund 2; Bericht 04.12. 09:00 Nr. 1): Jede neue Person trägt den Serverstempel `angelegtAm`
+ *  (immer, ohne Schalter — fail-closed für das Mindestalter der Lohnfreigabe). Der Lauf nimmt genau dieses Feld der
+ *  Personen vor dem Maskieren heraus (personenstempelHerausnehmen); hier wird geprüft, dass jeder Wert eine ISO-Zeit
+ *  des Servers aus diesem Lauf ist und dass das Feld sonst nirgends mehr steht. Der Rest bleibt byte-gleich zur Basis. */
+const ISO_ZEIT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+// zeit-ok: B-6 prüft, dass der Serverstempel aus diesem Lauf stammt (echte Serveruhr, Klammer Laufbeginn…jetzt).
+const LAUF_BEGINN = Date.now();
+function personenstempel(szenario, x) {
+  for (const v of x.b6 || []) {
+    expect(v, `${szenario}: B-6 Form`).toMatch(ISO_ZEIT);
+    const t = Date.parse(v);
+    expect(t >= LAUF_BEGINN - 60_000 && t <= Date.now(), `${szenario}: B-6 Serverzeit dieses Laufs (${v})`).toBe(true);
+  }
+  delete x.b6;
+  expect(JSON.stringify(x), `${szenario}: B-6 nur an Personen`).not.toContain("\"angelegtAm\"");
+}
+
+/** B-7 (Betreiberentscheidung 12.12.2026): Die Anmeldung einer Leitung vermerkt `angemeldetAm` an ihrem Code
+ *  (lib/eigensperre.mjs). Genau dieses Feld an Leitungscodes fällt aus dem Vergleich; anderswo darf es nicht stehen. */
+function anmeldevermerk(szenario, x) {
+  const gehe = (o) => {
+    if (!o || typeof o !== "object") return;
+    if (o.rolle === "leitung") delete o.angemeldetAm;
+    Object.values(o).forEach(gehe);
+  };
+  gehe(x.ablage);
+  expect(JSON.stringify(x), `${szenario}: B-7 nur an Leitungscodes`).not.toContain("\"angemeldetAm\"");
+}
+
+/** B-8 (Nr. 46, 13.12.2026): Sicherungsschlüssel tragen Umfang und Zweck; ohne Angabe enthält ein neuer Schlüssel keine
+ *  Personaldaten (Inhalt „leitung“ statt „sicherung“, Kopffeld `personaldaten`). Genau diese Werte fallen aus dem Vergleich;
+ *  jeder andere Wert ist rot. */
+function schluesselumfang(szenario, x) {
+  const nimm = (o, feld, soll) => { if (o && o[feld] !== undefined) { expect(o[feld], `${szenario}: B-8 ${feld}`).toBe(soll); delete o[feld]; } };
+  for (const s of x.schritte || []) {
+    if (s.schritt === "Sicherungsschlüssel anlegen" && s.status === 200) { nimm(s.rumpf, "umfang", "betrieb"); nimm(s.rumpf, "zweck", "datensicherung"); }
+    if (/^Vollausgabe/.test(s.schritt) && s.status === 200 && s.rumpf) {
+      nimm(s.rumpf, "personaldaten", false); nimm(s.rumpf, "zweck", "datensicherung");
+      if (s.schritt === "Vollausgabe mit Sicherungsschlüssel") { expect(s.rumpf.inhalt, `${szenario}: B-8 Inhalt`).toBe("leitung"); s.rumpf.inhalt = "sicherung"; }
+    }
+  }
+  /* Ablage: dieselben Angaben am gespeicherten Schlüssel und in den zwei Protokollzeilen. */
+  for (const e of x.ablage || []) {
+    const d = e && e.wert && e.wert.daten; const w = e && e.wert;
+    for (const k of [w, d]) if (k && k.nurSicherung === true) { nimm(k, "umfang", "betrieb"); nimm(k, "zweck", "datensicherung"); }
+    for (const k of [w, d]) if (k && typeof k.zusatz === "string") k.zusatz = k.zusatz.replace(" · betrieb · datensicherung", "");
+  }
+}
+
+/** B-7 (W14, 14.12.2026): Die Löschung braucht die Vorschau. Im Protokoll steht dafür GENAU eine Zeile „vorschau“, und die
+ *  Erfolgszeile nennt zusätzlich die Art des Raums. Beides fällt aus dem Vergleich; gelöscht und geantwortet wird wie in der Basis. */
+const B7_SZENARIO = "Raum löschen (Bestandsraum)";
+function loeschvorschau(szenario, x) {
+  const spur = (a) => (/^centric-spur\/.*\/loeschen\//.test(a.schluessel) && a.wert && a.wert.daten) || null;
+  const vorschauen = x.ablage.filter((a) => spur(a) && spur(a).ausgang === "vorschau");
+  if (szenario !== B7_SZENARIO) { expect(vorschauen, `${szenario}: B-7 keine Vorschau`).toEqual([]); return; }
+  expect(vorschauen.map((a) => spur(a).zusatz), "B-7: Protokoll der Vorschau").toEqual(["bd-loesch: kunde"]);
+  x.ablage = x.ablage.filter((a) => !vorschauen.includes(a));
+  const erfolg = x.ablage.filter((a) => spur(a) && spur(a).ausgang === "erfolg" && String(spur(a).zusatz).startsWith("bd-loesch: "));
+  expect(erfolg.map((a) => /^bd-loesch: kunde, \d+ Einträge$/.test(spur(a).zusatz)), "B-7: Erfolgszeile").toEqual([true]);
+  spur(erfolg[0]).zusatz = spur(erfolg[0]).zusatz.replace("kunde, ", "");
+}
+
+/** B-9 (Betreiberentscheidung 14.12.2026): Ein neu ausgestellter Leitungscode trägt die Frist für die erste Anmeldung
+ *  (lib/codes.mjs; der Wert selbst ist in leitungscode-frist-s1.test.js geprüft). Genau dieses Feld an Leitungscodes fällt
+ *  aus dem Vergleich; anderswo darf es nicht stehen. */
+function erstanmeldefrist(szenario, x) {
+  const gehe = (o) => {
+    if (!o || typeof o !== "object") return;
+    if (o.rolle === "leitung" && o.erstanmeldungBis !== undefined) {
+      expect(o.erstanmeldungBis, `${szenario}: B-9 ist eine Zeit`).toBe("<ZEIT>");
+      delete o.erstanmeldungBis;
+    }
+    Object.values(o).forEach(gehe);
+  };
+  gehe(x.ablage);
+  expect(JSON.stringify(x), `${szenario}: B-9 nur an Leitungscodes`).not.toContain("\"erstanmeldungBis\"");
+}
+
+/** B-10 (Betreiberentscheidung 15.12.2026 Nr. 9): Höchstlaufzeit eines Sicherungsschlüssels zur Datensicherung 180 statt
+ *  365 Tage (lib/sicherungsschluessel.mjs; geprüft in sicherungsschluessel-laufzeit.test.js). Genau dieser Wert in der
+ *  Antwort beim Anlegen fällt aus dem Vergleich; jeder andere Wert ist rot. */
+function sicherungslaufzeit(szenario, x) {
+  for (const s of x.schritte || []) {
+    if (s.schritt === "Sicherungsschlüssel anlegen" && s.status === 200 && s.rumpf && s.rumpf.hoechstTage !== undefined) {
+      expect(s.rumpf.hoechstTage, `${szenario}: B-10 hoechstTage`).toBe(180);
+      s.rumpf.hoechstTage = 365;
+    }
+  }
+}
+
+/** B-11 (P0, Rücksprung des Widerrufstands): Der Server führt den Höchststand der Widerrufbücher als eigene Ablagedatei
+ *  `centric/widerrufbuch:hoechststand` und zieht ihn bei jeder Änderung eines Buches nach (Zugang, Konto, Sitzung). Die
+ *  Basis vor P0 kannte die Datei nicht. Sie ist reiner Betriebszustand: Statuscodes, Antwortrümpfe und alle übrigen
+ *  Ablagedateien müssen weiter der Basis gleichen. Herausgenommen wird NUR diese eine Datei, und nur in dieser Form:
+ *  höchstens ein Eintrag je Szenario, Art „neu“ oder „geaendert“, nur die Felder buch/codes/konten, die Zähler ganze Zahlen
+ *  ab 0, die Buchkennungen Zeichenketten. Jede andere Form (weitere Felder, anderer Typ, Zähler als Text) bleibt rot. */
+const HOECHSTSTAND_SCHLUESSEL = "centric/widerrufbuch:hoechststand";
+function hoechststand(szenario, x) {
+  const treffer = x.ablage.filter((a) => a.schluessel === HOECHSTSTAND_SCHLUESSEL);
+  expect(treffer.length, `${szenario}: B-11 höchstens ein Höchststand`).toBeLessThanOrEqual(1);
+  for (const t of treffer) {
+    expect(["neu", "geaendert"], `${szenario}: B-11 Art`).toContain(t.art);
+    const d = t.wert && t.wert.daten;
+    expect(d && typeof d === "object" && !Array.isArray(d), `${szenario}: B-11 Form`).toBe(true);
+    expect(Object.keys(d).filter((k) => !["buch", "codes", "konten"].includes(k)), `${szenario}: B-11 fremde Felder`).toEqual([]);
+    for (const k of ["codes", "konten"]) if (k in d) expect(Number.isInteger(d[k]) && d[k] >= 0, `${szenario}: B-11 Zähler ${k}`).toBe(true);
+    for (const v of Object.values(d.buch || {})) expect(typeof v, `${szenario}: B-11 Buchkennung`).toBe("string");
+  }
+  x.ablage = x.ablage.filter((a) => a.schluessel !== HOECHSTSTAND_SCHLUESSEL);
+}
+
+/** 18.12.2026 (Planhistorie freigegeben, server/lib/planhistorie.mjs): Die Sitzungsantwort der Leitung trägt das Angebotsfeld
+ *  planhistorieArchiv (nur mit Wert true, nur Leitung mit Person). Genau dieses Feld fällt aus dem Vergleich mit dem Altbestand;
+ *  jeder andere Unterschied bleibt Befund. */
+function planhistorieAngebot(x) {
+  const gehe = (o) => {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) { o.forEach(gehe); return; }
+    if ("planhistorieArchiv" in o) { expect(o.planhistorieArchiv, "Angebotsfeld nur mit true").toBe(true); delete o.planhistorieArchiv; }
+    Object.values(o).forEach(gehe);
+  };
+  gehe(x.schritte);
+}
+
+/** 19.12.2026 (W69/W212, CENTRIC_KLAERUNGSBERICHT Vorgabe an): Die Sitzungsantwort meldet das Angebotsfeld
+ *  klaerungsbericht (nur mit Wert true) statt HTTP-400-Probe. Genau dieses Feld fällt aus dem Vergleich mit dem Altbestand;
+ *  jeder andere Unterschied bleibt Befund. */
+function klaerungsberichtAngebot(x) {
+  const gehe = (o) => {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) { o.forEach(gehe); return; }
+    if ("klaerungsbericht" in o) { expect(o.klaerungsbericht, "Angebotsfeld nur mit true").toBe(true); delete o.klaerungsbericht; }
+    Object.values(o).forEach(gehe);
+  };
+  gehe(x.schritte);
+}
+
+/** 25.12.2026 (W26/18.02, server/funktionen/daten.mjs): GET /api/bestand meldet kiNotschalterAktiv (im Normalbetrieb false)
+ *  für Leitung/Planer/Betriebsrat ohne Demo. Genau dieses neue boolesche Feld (nur mit Wert false) fällt aus dem Vergleich
+ *  mit dem Altbestand; jeder andere Wert lässt die Prüfung scheitern. */
+function kiNotschalterAngebot(x) {
+  const gehe = (o) => {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) { o.forEach(gehe); return; }
+    if ("kiNotschalterAktiv" in o) { expect(o.kiNotschalterAktiv, "W26/18.02 Normalbetrieb false").toBe(false); delete o.kiNotschalterAktiv; }
+    Object.values(o).forEach(gehe);
+  };
+  gehe(x.schritte);
+}
+
+/** 18.12.2026 (T-04/T-05, server/lib/teilweg.mjs + daten.mjs): Die Teilweg-Fähigkeiten melden `eintraege: ["personen"]`
+ *  und (für Rollen mit Vollschreibrecht) `anhaengen: ["protokoll"]`. Genau diese beiden neuen Felder in `rumpf.teile` fallen
+ *  aus dem Vergleich mit dem Altbestand; jeder andere Unterschied bleibt Befund. */
+const TEILE_ANHANG_ROLLEN = new Set(["leitung", "planer", "kunde"]);
+function teilwegFaehigkeiten(szenario, x) {
+  for (const s of x.schritte || []) {
+    const r = s && s.rumpf;
+    if (!r || !r.teile || typeof r.teile !== "object") continue;
+    if ("eintraege" in r.teile) {
+      expect(r.teile.eintraege, `${szenario}: T-05 eintraege`).toEqual(["personen"]);
+      delete r.teile.eintraege;
+    }
+    if ("anhaengen" in r.teile) {
+      expect(TEILE_ANHANG_ROLLEN.has(r.rolle), `${szenario}: T-04 Rolle ${r.rolle}`).toBe(true);
+      expect(r.teile.anhaengen, `${szenario}: T-04 anhaengen`).toEqual(["protokoll"]);
+      delete r.teile.anhaengen;
+    }
+  }
+}
+
+/** B-12 (CR-12, Crystal-1.5 Standard-Einheitsfarbe in server/lib/leerbetrieb.mjs): `baueLeerenBetrieb` setzt
+ *  `einheiten[id="e1"].farbe` auf `#1D4ED8` statt Alt-Petrol `#017070`. Genau dieser Wert wird vor verdichten()
+ *  auf `#017070` zurückgestellt; jeder andere Wert lässt die Prüfung scheitern. */
+function einheitFarbeCR12(szenario, x) {
+  for (const v of x.b12 || []) expect(v, `${szenario}: B-12 CR-12 Einheitsfarbe`).toBe("#1D4ED8");
+  delete x.b12;
+}
+
 function bereinigt(szenario, ist) {
   const x = kopie(ist);
+  planhistorieAngebot(x);
+  klaerungsberichtAngebot(x);
+  kiNotschalterAngebot(x);
+  teilwegFaehigkeiten(szenario, x);
+  personenstempel(szenario, x);
+  preisfelder(szenario, x);
+  einheitFarbeCR12(szenario, x);
   ohneStrengAngabe(szenario, x);
   bindungBeimUmschluesseln(szenario, x);
   fachpruefungsbericht(szenario, x);
+  anmeldevermerk(szenario, x);
+  erstanmeldefrist(szenario, x);
+  schluesselumfang(szenario, x);
+  sicherungslaufzeit(szenario, x);
+  loeschvorschau(szenario, x);
+  hoechststand(szenario, x);
   return x;
 }
 
@@ -110,7 +334,13 @@ const schritt = (e, name) => { const s = e.schritte.find((x) => x.schritt === na
 /** Für die Kipp-Szenarien: die bekannte Marke, Vermerk und Kennzeichen herausnehmen — der Rest muss der Basis gleichen. */
 function ohneRegime(x) {
   const y = kopie(x);
+  kiNotschalterAngebot(y);
+  personenstempel("kipp", y);
+  preisfelder("kipp", y);
+  einheitFarbeCR12("kipp", y);
   fachpruefungsbericht("kipp", y);                                          // B-4: in den Kipp-Szenarien ohne Wiederherstellung leer
+  erstanmeldefrist("kipp", y);
+  hoechststand("kipp", y);                                                  // B-11: Höchststand des Widerrufstands (P0)
   y.ablage = y.ablage.filter((a) => !/^centric\/erstleitung-regime:/.test(a.schluessel)).map((a) => {
     if (a.wert && a.wert.daten && a.wert.daten.erstleitung) { const c = kopie(a); delete c.wert.daten.erstleitung; return c; }
     return a;
@@ -118,6 +348,7 @@ function ohneRegime(x) {
   for (const s of y.schritte) if (s.rumpf && Array.isArray(s.rumpf.zugaenge))
     for (const z of s.rumpf.zugaenge) delete z.erstanmeldung;
   ohneStrengAngabe("kipp", y);
+  anmeldevermerk("kipp", y);
   return y;
 }
 

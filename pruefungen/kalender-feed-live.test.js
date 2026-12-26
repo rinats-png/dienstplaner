@@ -390,9 +390,9 @@ describe("Entwurfsregel des Feeds = Sicht (planfreigabe.mjs)", () => {
   const TAGE = 204;                                                           // 205 Tage: heute bis heute + 204
   const ROLLEN = ["mitarbeiter", "betriebsrat", "subplaner", "planer", "leitung", undefined];
 
-  it("Quelle: kalenderfeed.mjs nimmt planFreigabeAktiv/istEntwurfstag aus planfreigabe.mjs und führt keine eigene Fassung", async () => {
+  it("Quelle: kalenderfeed.mjs nimmt entwurfVerbergenFuer/istEntwurfstag aus planfreigabe.mjs und führt keine eigene Fassung", async () => {
     const quelle = await readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "server", "lib", "kalenderfeed.mjs"), "utf8");
-    expect(quelle).toMatch(/import \{[^}]*\bplanFreigabeAktiv\b[^}]*\bistEntwurfstag\b[^}]*\} from "\.\/planfreigabe\.mjs"/);
+    expect(quelle).toMatch(/import \{(?=[^}]*\bentwurfVerbergenFuer\b)(?=[^}]*\bistEntwurfstag\b)[^}]*\} from "\.\/planfreigabe\.mjs"/);
     expect(quelle.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/freigaben|planFreigabePflicht|MONAT_FORM/);
   });
 
@@ -680,4 +680,143 @@ describe("Befund 9: das Feed-Geheimnis landet nicht in der Konsole", () => {
     for (const l of fehlerzeilen) expect(l, l).not.toMatch(/\$\{\s*req\.url\s*\}/);
     expect(quelle).toMatch(/console\.error\(`[^`]*\$\{adresseFuersProtokoll\(req\.url\)\}/);
   });
+});
+
+describe("Datumsgrenzen: Schaltjahr, Monatsgrenzen, Jahreswechsel, Mitternacht/TZ", () => {
+  const mMitDiensten = (abw) => betrieb([person("p_1", "Rina", "Schmitt")], {
+    zyklus: { tage: [] },
+    dienstarten: [
+      { id: "N", name: "Nachtdienst", start: "22:00", ende: "06:00" },
+      { id: "S24", name: "Spät bis 24", start: "16:00", ende: "24:00" },
+      { id: "N0", name: "Nacht bis 00", start: "20:00", ende: "00:00" },
+    ],
+    abweichungen: abw,
+  }).mandanten[0];
+
+  it("Schaltjahr 2028 (28.02. → 29.02. → 01.03.) vs. Gemeinjahr 2027 (28.02. → 01.03.)", () => {
+    const m28 = mMitDiensten({ "p_1|2028-02-28": "N", "p_1|2028-02-29": "S24" });
+    const t28 = feedTermine(m28, "p_1", "2028-02-28", 3);
+    const n28 = t28.find((t) => t.datum === "2028-02-28");
+    const s29 = t28.find((t) => t.datum === "2028-02-29");
+    expect(n28).toMatchObject({ datum: "2028-02-28", endDatum: "2028-02-29", von: "22:00", bisZeit: "06:00" });
+    expect(s29).toMatchObject({ datum: "2028-02-29", endDatum: "2028-02-29", von: "16:00", bisZeit: "24:00" });
+    const ics28 = baueICS("Haus", t28, new Date("2028-02-28T00:00:00Z"));
+    expect(ics28).toContain("DTEND;TZID=Europe/Berlin:20280229T060000");
+    expect(ics28).toContain("DTEND;TZID=Europe/Berlin:20280301T000000");
+
+    const m27 = mMitDiensten({ "p_1|2027-02-28": "N" });
+    const t27 = feedTermine(m27, "p_1", "2027-02-28", 2);
+    expect(t27.find((t) => t.datum === "2027-02-28")).toMatchObject({ endDatum: "2027-03-01" });
+    expect(baueICS("Haus", t27, new Date("2027-02-28T00:00:00Z"))).toContain("DTEND;TZID=Europe/Berlin:20270301T060000");
+  });
+
+  it("Monatsgrenzen, Jahreswechsel und Mitternacht (00:00 / 24:00)", () => {
+    const m = mMitDiensten({ "p_1|2026-12-31": "N", "p_1|2027-01-31": "N0", "p_1|2027-04-30": "S24" });
+    const t = feedTermine(m, "p_1", "2026-12-31", 130);
+    expect(t.find((x) => x.datum === "2026-12-31")).toMatchObject({ endDatum: "2027-01-01", bisZeit: "06:00" });
+    expect(t.find((x) => x.datum === "2027-01-31")).toMatchObject({ endDatum: "2027-02-01", bisZeit: "00:00" });
+    expect(t.find((x) => x.datum === "2027-04-30")).toMatchObject({ endDatum: "2027-04-30", bisZeit: "24:00" });
+    const ics = baueICS("Haus", t, new Date("2026-12-31T00:00:00Z"));
+    expect(ics).toContain("DTEND;TZID=Europe/Berlin:20270101T060000");
+    expect(ics).toContain("DTEND;TZID=Europe/Berlin:20270201T000000");
+    expect(ics).toContain("DTEND;TZID=Europe/Berlin:20270501T000000");
+    /* Gestern-Filter: Nachtdienst bis heute 06:00 bleibt, Dienst bis 24:00 gestern ist vorbei */
+    const mGestern = mMitDiensten({ "p_1|2026-12-31": "N" });
+    expect(feedTermine(mGestern, "p_1", "2027-01-01", 1).map((x) => x.datum)).toEqual(["2026-12-31"]);
+    const mEnde24 = mMitDiensten({ "p_1|2026-12-31": "S24" });
+    expect(feedTermine(mEnde24, "p_1", "2027-01-01", 1)).toEqual([]);
+  });
+
+  it("Zeitumstellung (März/Oktober) und heuteBerlin rund um UTC-Mitternacht", () => {
+    const m = mMitDiensten({ "p_1|2026-03-28": "N", "p_1|2026-10-24": "N" });
+    const tSommer = feedTermine(m, "p_1", "2026-03-28", 2);
+    const tWinter = feedTermine(m, "p_1", "2026-10-24", 2);
+    expect(tSommer[0]).toMatchObject({ datum: "2026-03-28", endDatum: "2026-03-29", von: "22:00", bisZeit: "06:00" });
+    expect(tWinter[0]).toMatchObject({ datum: "2026-10-24", endDatum: "2026-10-25", von: "22:00", bisZeit: "06:00" });
+    const ics = baueICS("Haus", [...tSommer, ...tWinter], new Date("2026-03-28T00:00:00Z"));
+    expect(ics).toContain("DTSTART;TZID=Europe/Berlin:20260328T220000");
+    expect(ics).toContain("DTEND;TZID=Europe/Berlin:20260329T060000");
+    expect(ics).toContain("DTSTART;TZID=Europe/Berlin:20261024T220000");
+    expect(ics).toContain("DTEND;TZID=Europe/Berlin:20261025T060000");
+    expect(ics).toContain("BEGIN:VTIMEZONE");
+    expect(ics).toContain("RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU");
+    expect(ics).toContain("RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU");
+    /* Winterzeit CET (+01:00): 2026-12-31T23:30Z ist in Berlin schon 2027-01-01 */
+    expect(heuteBerlin(new Date("2026-12-31T22:30:00Z"))).toBe("2026-12-31");
+    expect(heuteBerlin(new Date("2026-12-31T23:30:00Z"))).toBe("2027-01-01");
+    /* Sommerzeit CEST (+02:00): 2026-06-30T22:30Z ist in Berlin schon 2026-07-01 */
+    expect(heuteBerlin(new Date("2026-06-30T21:30:00Z"))).toBe("2026-06-30");
+    expect(heuteBerlin(new Date("2026-06-30T22:30:00Z"))).toBe("2026-07-01");
+  });
+});
+
+describe("PB-41 (E-21): Passwortwechsel und Sicherheitsreset widerrufen Kalender-Feeds", () => {
+  it("feedHerkunftAus bindet gültige Epoche und weist fehlerhafte Epoche fail-closed ab", () => {
+    expect(feedHerkunftAus({ herkunft: { art: "account", accountId: "a", generation: 2, epoche: 3 } }))
+      .toEqual({ art: "account", accountId: "a", generation: 2, epoche: 3 });
+    expect(feedHerkunftAus({ herkunft: { art: "account", accountId: "a", generation: 2, epoche: 0 } })).toBeNull();
+    expect(feedHerkunftAus({ herkunft: { art: "account", accountId: "a", generation: 2, epoche: "3" } })).toBeNull();
+    expect(feedHerkunftAus({ herkunft: { art: "account", accountId: "a", generation: 2, epoche: null } })).toBeNull();
+  });
+
+  it("passwortSetzen (Änderung) widerruft eigenen Live-Feed und Indizes; fremder Code-Feed bleibt; Erstanlage widerruft nichts", async () => {
+    const ich = await aktiv("pw-wechsel", "leitung");
+    const g = await einrichten(ich.token);
+    const e = await Z.laden().get(`feed:${hash(g)}`, { type: "json" });
+    expect(e.herkunft.epoche).toBe(Number(ich.k.epoche) || 1);
+    await Z.laden().setJSON(`feeddaten:${hash(g)}`, { alt: true });
+
+    const code = "PB41-KOLLEGE-0001";
+    await codeAnlegen(ich.raum, code);
+    const gCode = await einrichten(await mitCode(code));
+    expect((await feed(g)).status).toBe(200);
+    expect((await feed(gCode)).status).toBe(200);
+
+    const { passwortAblegen } = await import("../server/lib/passwoerter.mjs");
+    const neuHash = await passwortAblegen("Neues-Sicheres-Passwort-2027!");
+    const erg = await Z.A.passwortSetzen(Z.laden(), ich.k.id, neuHash);
+    expect(erg.ok, JSON.stringify(erg)).toBe(true);
+    expect(erg.kalenderFeeds.widerrufen).toBe(1);
+    expect(await Z.laden().get(`feed:${hash(g)}`, { type: "json" })).toBeNull();
+    expect(await Z.laden().get(`feeddaten:${hash(g)}`, { type: "json" })).toBeNull();
+    expect(await Z.laden().get(`feedperson:${ich.raum}:m1:p_1`, { type: "json" })).toBeNull();
+    expect((await feed(g)).status).toBe(404);
+    expect((await feed(gCode)).status).toBe(200);
+
+    /* Erstanlage (vorher passwort: null) lässt bestehenden Feed unangetastet. */
+    const erst = await aktiv("pw-erst", "leitung");
+    const gErst = await einrichten(erst.token);
+    await Z.A.accountAendern(Z.laden(), erst.k.id, { passwort: null });
+    const erstErg = await Z.A.passwortSetzen(Z.laden(), erst.k.id, neuHash);
+    expect(erstErg.ok).toBe(true);
+    expect(erstErg.kalenderFeeds).toBeUndefined();
+    expect(await Z.laden().get(`feed:${hash(gErst)}`, { type: "json" })).toBeTruthy();
+  }, LIMIT);
+
+  it("epocheErhoehen widerruft Kontofeed und Altfeed; feedHerkunftGilt sperrt überholte oder defekte Epoche zusätzlich beim Abruf", async () => {
+    const ich = await aktiv("epoche-reset", "leitung");
+    const g = await einrichten(ich.token);
+    const altEintrag = await Z.laden().get(`feed:${hash(g)}`, { type: "json" });
+    expect((await feed(g)).status).toBe(200);
+
+    const erg = await Z.A.epocheErhoehen(Z.laden(), ich.k.id);
+    expect(erg.ok).toBe(true);
+    expect(erg.kalenderFeeds.widerrufen).toBe(1);
+    expect(await Z.laden().get(`feed:${hash(g)}`, { type: "json" })).toBeNull();
+    expect((await feed(g)).status).toBe(404);
+
+    /* Tiefenverteidigung: Selbst wenn ein zurückgespielter Feed-Eintrag noch liegt, weist feedHerkunftGilt die alte/kaputte Epoche ab. */
+    const { feedHerkunftGilt } = await import("../server/lib/feedherkunft.mjs");
+    expect(await feedHerkunftGilt(Z.laden(), altEintrag)).toEqual({ gilt: false, grund: "epoche" });
+    expect(await feedHerkunftGilt(Z.laden(), { ...altEintrag, herkunft: { ...altEintrag.herkunft, epoche: 0 } })).toEqual({ gilt: false, grund: "epoche" });
+
+    /* Altfeed ohne Herkunft der gebundenen Person wird bei epocheErhoehen ebenfalls widerrufen. */
+    const ichAlt = await aktiv("epoche-altfeed", "leitung");
+    const gAlt = await einrichten(ichAlt.token);
+    await zumAltfeed(gAlt);
+    const ergAlt = await Z.A.epocheErhoehen(Z.laden(), ichAlt.k.id);
+    expect(ergAlt.ok).toBe(true);
+    expect(ergAlt.kalenderFeeds.widerrufen).toBe(1);
+    expect((await feed(gAlt)).status).toBe(404);
+  }, LIMIT);
 });

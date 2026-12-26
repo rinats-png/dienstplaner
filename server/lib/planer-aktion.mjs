@@ -7,7 +7,8 @@
                                                                        Antwort 202 { auftragId }; gerechnet im Faden (planer-auftrag.mjs),
                                                                        der Datensatz unten steht im Auftrag (GET /api/planer-auftrag/<id>)
      /api/planer-uebernahme   { vorschlag, auswahl: [Index], bestaetigt } → ohne `bestaetigt: true` nur Prüfung (nichts geschrieben);
-                                                                       mit: Patch nur auf `abweichungen`, ein Schreibvorgang
+                                                                       mit: Patch auf `abweichungen` (und, für Springerdienste mit Einheit, die
+                                                                       Tageszuordnung `einsatzbereiche` derselben Schlüssel), ein Schreibvorgang
      /api/planer-rueckgaengig { uebernahme, bestaetigt }            → ohne `bestaetigt: true` nur Prüfung; mit: Vorwerte zurück,
                                                                        Rückgängig-Datensatz entwertet (einmalig)
 
@@ -27,7 +28,7 @@
      `planfreigabe`); unlesbare Freigabedaten `betrieb-ungueltig`. Dieselbe Prüfung wie der Verbessern-Weg (sichtbarGrund), nach Rolle, Besitz
      und Mandant, nichts gerechnet oder geschrieben.
    - Übernahme nie über zusammenfuehren / PUT /api/bestand / anheftenZusammen: Rohstand unter der Raumsperre lesen, uebernahmeAnwenden auf
-     genau diesem Stand, patchAnwenden allein auf `abweichungen`, dann EIN bestandSchreiben mit erwartetem Stand (Journal: alles oder
+     genau diesem Stand, patchAnwenden allein auf `abweichungen` (samt Tageszuordnung derselben Schlüssel), dann EIN bestandSchreiben mit erwartetem Stand (Journal: alles oder
      nichts) — Patch, Änderungseinträge, Modulprotokoll und Rückgängig-Datensatz zusammen. 409 bei Konflikt; der nächste Versuch rechnet
      aus dem frisch gelesenen Stand neu (nie ein alter Patch auf neuem Stand).
    - Erfüllungsbericht (WP-I8): Die Antwort von /api/planer-vorschlag trägt zusätzlich `bericht` (erfuellungsbericht zum selben Ergebnis, nur Kennungen und Zahlen,
@@ -40,7 +41,7 @@
    ========================================================================== */
 import { randomBytes } from "node:crypto";
 import { PLANER_AN } from "./engine/planer.mjs";
-import { auftragStarten } from "./planer-auftrag.mjs";
+import { auftragStarten, bestandZuGrossFuerAuftrag } from "./planer-auftrag.mjs";
 import { erfuellungsbericht, BERICHT_RANGFOLGE, BERICHT_GRENZE } from "./engine/erfuellungsbericht.mjs";
 import { WEGE_MAX } from "./engine/luckenursache.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "./vorgaben.mjs";
@@ -48,6 +49,7 @@ import { vorschlagBasis, uebernahmePruefen, uebernahmeAnwenden, rueckgaengigPrue
   UEBERNAHME_GRENZE } from "./engine/planer-uebernahme.mjs";
 import { mitTagesdatum } from "./engine/zeit.mjs";
 import { besetzung } from "./engine/plan.mjs";
+import { fachkraftQuoteDienste, fachkraftQuoteLuecke } from "./engine/befunde.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { eigenerMandant } from "./rechte.mjs";
@@ -56,6 +58,12 @@ import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { freigegebeneMonate, planFreigabeAktiv, istEntwurfstag } from "./planfreigabe.mjs";
 import { pruefeGestalt } from "./gestalt.mjs";
 import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, RUECKGAENGIG_ID, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
+import { entwurfsziel, entwurfVorbereiten, patchInEntwurf, rueckgaengigZiel, entwurfHashVon, KI_HERKUNFT, ZIEL_ENTWURF } from "./planer-entwurfsziel.mjs";
+import { personDerSitzung } from "./platzhalter.mjs";
+import { planerRechenstandAus } from "./planer-berichtigung.mjs";
+import { modulBerichtigungAn, berichtWunschAn, kiNotschalterGreift } from "./schalter.mjs";
+import { kiBetriebsEntscheidung } from "./ki-steuerung.mjs";
+import { PLANERTEXT_AN, vorschlagText } from "./planer-erklaerung.mjs";
 
 /** Die Wege dieser Aktion (Pfad nach „/api/“). */
 export const PLANER_WEGE = Object.freeze(["planer-vorschlag", "planer-uebernahme", "planer-rueckgaengig", "planer-rueckgaengig-liste"]);
@@ -74,8 +82,8 @@ export const VORSCHLAG_HOECHST = Object.freeze({ jeBesitzer: 5, jeRaum: 30, jeRa
 
 /** Nur für Prüfungen (Fehler- und Konfliktinjektion). Wirkt ausschließlich unter vitest (process.env.VITEST); im Betrieb wird es nie
     gelesen, auch wenn jemand es setzt. `freigabe` gibt es bewusst nicht. */
-export const _pruefhaken = Object.seal({ ablage: null, vorSchreiben: null, nachlesen: null, hoechst: null, bericht: null });
-const KEINE_HAKEN = Object.freeze({ ablage: null, vorSchreiben: null, nachlesen: null, hoechst: null, bericht: null });
+export const _pruefhaken = Object.seal({ ablage: null, vorSchreiben: null, nachlesen: null, hoechst: null, bericht: null, erklaerung: null });
+const KEINE_HAKEN = Object.freeze({ ablage: null, vorSchreiben: null, nachlesen: null, hoechst: null, bericht: null, erklaerung: null });
 const haken = () => (typeof process !== "undefined" && process.env && process.env.VITEST ? _pruefhaken : KEINE_HAKEN);
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -88,7 +96,7 @@ const planerFrei = () => /** @type {boolean} */ (PLANER_AN) === true;
 /** Statuscode je Kennung (Fehlertexte kommen später aus der Oberfläche). */
 const STATUS = Object.freeze({
   "anfrage-ungueltig": 400, "monat-ungueltig": 400, "auswahl-ungueltig": 400, "auswahl-leer": 400, "auswahl-doppelt": 400,
-  "auswahl-nicht-im-vorschlag": 400, "auswahl-zu-gross": 413, "vorschlag-zu-gross": 413,
+  "auswahl-nicht-im-vorschlag": 400, "auswahl-zu-gross": 413, "vorschlag-zu-gross": 413, "planer-bestand-zu-gross": 413,
   "keine-berechtigung": 403,
   "vorschlag-unbekannt": 404, "rueckgaengig-unbekannt": 404, "betrieb-unbekannt": 404,
   "vorschlag-abgelaufen": 410, "rueckgaengig-abgelaufen": 410,
@@ -99,7 +107,7 @@ const STATUS = Object.freeze({
   "schreiben-fehlgeschlagen": 503, "planer-geschlossen": 503,
   /* Zustand (409): Planer-Freigabe und -Schalter, Zeit/Abschluss, Mehrfachklick, Konflikt, Grenze des Protokolls. */
   "planer-nicht-freigegeben": 409, "planer-pausiert": 409, "planer-im-betrieb-aus": 409, "vergangen": 409, "monat-abgeschlossen": 409,
-  "monat-veroeffentlicht": 409, "plan-sichtbar": 409,
+  "monat-veroeffentlicht": 409, "plan-sichtbar": 409, "benutzerkennung-fehlt": 409, "entwurf-unstimmig": 409,
   "bereits-uebernommen": 409, "uebernahme-laeuft": 409, "seit-vorschlag-geaendert": 409, "konflikt": 409, "protokoll-voll": 409,
   "bereits-rueckgaengig": 409, "seit-uebernahme-geaendert": 409, "bestaetigung-fehlt": 409, "anheftungen-unlesbar": 409, "zeit-ungueltig": 409,
 });
@@ -164,6 +172,14 @@ export const _vorschlaege = { anzahl: () => VORSCHLAEGE.size, leeren: () => VORS
 setInterval(() => vorschlaegeAufraeumen(), 10 * 60 * 1000).unref();
 
 /* ------------------------------------- Hilfen ------------------------------------- */
+/**
+ * W98 (Betreiberauftrag Nr. 15): der Stand, mit dem Planer, Verbessern und Übernahme rechnen — mit CENTRIC_BERICHTIGUNG_NACHTRAG die
+ * wirkenden Nachträge nach Art. 16 in `postenPlan`/`bereichsPlan` (wie die Anzeige), sonst derselbe Betrieb. Nur zum Rechnen: geschrieben
+ * wird auf den Rohstand (`m` bzw. `ev.roh`). `nachtraege` bindet Vorschlag und Liste an den Stand der Nachträge (planer-berichtigung.mjs).
+ * @param {any} m @returns {{ m: any, nachtraege: string | null }}
+ */
+export const planerRechenstand = (m) => planerRechenstandAus(m, { an: modulBerichtigungAn() });
+
 /** Den eigenen Betrieb aus dem Rohstand (nie die Sicht). */
 function eigener(mit, sitzung) {
   const m = mit && mit.bestand ? eigenerMandant(mit.bestand, sitzung) : null;
@@ -179,19 +195,23 @@ function mitProtokoll(m, eintrag, heute, immer) {
 }
 /** Änderungseinträge anhängen. */
 const mitAenderungen = (m, neu) => ({ ...m, aenderungen: [...(Array.isArray(m.aenderungen) ? m.aenderungen : []), ...neu] });
-/** Unterbesetzung nach einer Rücknahme (vorhandene Besetzungslogik, ohne Personen): je betroffenem Tag und Dienst die Lücke. */
+/** Unterbesetzung nach einer Rücknahme (vorhandene Besetzungslogik, ohne Personen): je betroffenem Tag und Dienst die Lücke.
+    Mit wirkender Fachkraftquote (befunde.mjs fachkraftQuoteDienste) zählt auch eine verfehlte Quote bei voller Kopfzahl als Lücke:
+    `quoteFehlt` nennt die fehlenden Fachkräfte (nur dann im Eintrag; ohne wirkende Quote ist das Ergebnis wie bisher). */
 function unterbesetztNach(m, eintraege, heute) {
   try {
     return mitTagesdatum(heute, () => {
       const aus = [];
       const gesehen = new Set();
+      const quote = fachkraftQuoteDienste(m);
       for (const e of eintraege) {
         const datum = e.schluessel.slice(-10);
         const k = `${datum}|${e.nachher}`;
         if (gesehen.has(k)) continue;
         gesehen.add(k);
         const b = besetzung(m, datum)[e.nachher];
-        if (b && (b.diff < 0 || b.qualFehlt)) aus.push({ datum, dienstId: e.nachher, fehlt: Math.max(0, -b.diff), qualFehlt: !!b.qualFehlt });
+        const quoteFehlt = b && quote.size ? fachkraftQuoteLuecke(m, b, quote.get(e.nachher)) : 0;
+        if (b && (b.diff < 0 || b.qualFehlt || quoteFehlt > 0)) aus.push({ datum, dienstId: e.nachher, fehlt: Math.max(0, -b.diff), qualFehlt: !!b.qualFehlt, ...(quoteFehlt > 0 ? { quoteFehlt } : {}) });
       }
       return aus.sort((a, b) => a.datum.localeCompare(b.datum) || String(a.dienstId).localeCompare(String(b.dienstId)));
     });
@@ -270,6 +290,8 @@ export { schreiben as planerSchreiben, mitProtokoll as planerProtokoll, mitAende
 
 /* ------------------------------ Erfüllungsbericht (WP-I8) ------------------------------ */
 /** Die festen Kennungen, wenn es keinen Bericht gibt (die Oberfläche setzt den Text; nie ein Fehlertext des Kerns). */
+/** Erlaubte Schlüssel der Varianten neben dem Vorschlag selbst (Plan 7.4; planer.mjs VARIANTEN_SCHLUESSEL). */
+const VARIANTEN_ERLAUBT = Object.freeze(["wunschnah", "stabil"]);
 export const BERICHT_FEHLER = Object.freeze(["aufwand", "ergebnis_passt_nicht", "fehler", "bericht_ungueltig"]);
 
 /* Schema der Antwort: Typ JE SCHLÜSSEL (nicht nur Schlüsselliste). Zählwerte sind ganze Zahlen ≥ 0, nie Listen (der Kern hält Personen-Kennungen als Listen
@@ -284,27 +306,36 @@ const L = (el, max) => ({ el, max });
 const J = (je) => ({ je });
 const SCH_PROBLEM = O({ kategorie: TYP.kennung, status: TYP.kennung });
 const SCH_VORGABE = O({ vorgabeId: TYP.kennungNull, staerke: TYP.kennungNull, groesse: TYP.kennungNull, status: TYP.kennung, grund: TYP.kennung, maxAbweichung: TYP.massNull,
-  spannweite: TYP.massNull, ueberschreitung: TYP.massNull, kleineGruppe: TYP.wahr, personen: TYP.zahl, nichtBewertbar: TYP.zahl, ausserhalb: TYP.zahl });
-const SCH_KATEGORIE = O({ kategorie: TYP.kennung, rang: TYP.zahl, umfang: TYP.kennung, bestandGeprueft: TYP.wahr, geprueft: TYP.zahl, verletzt: TYP.zahl,
+  spannweite: TYP.massNull, ueberschreitung: TYP.massNull, kleineGruppe: TYP.wahr, personen: TYP.zahl, nichtBewertbar: TYP.zahl, ausserhalb: TYP.zahl,
+  erfuellt: TYP.zahlNull, nichtErfuellt: TYP.zahlNull, unbekannt: TYP.zahlNull });   // Wunschvorgaben (CENTRIC_BERICHT_WUNSCH)
+/* Tageswünsche der Beschäftigten (erfuellungsbericht.mjs tageswunschAngabe): nur Zählwerte über den Betrieb, null unter der Mindestgruppe. */
+const SCH_WUNSCHART = O({ erfuellt: TYP.zahlNull, nichtErfuellt: TYP.zahlNull, unbekannt: TYP.zahlNull });
+const SCH_TAGESWUENSCHE = O({ status: TYP.kennung, grund: TYP.kennung, personen: TYP.zahl, kleineGruppe: TYP.wahr, erfuellt: TYP.zahlNull, nichtErfuellt: TYP.zahlNull,
+  unbekannt: TYP.zahlNull, moechte: SCH_WUNSCHART, lieberNicht: SCH_WUNSCHART });
+const SCH_KATEGORIE = O({ tageswuensche: SCH_TAGESWUENSCHE, kategorie: TYP.kennung, rang: TYP.zahl, umfang: TYP.kennung, bestandGeprueft: TYP.wahr, geprueft: TYP.zahl, verletzt: TYP.zahl,
   vorgaben: J((x) => (Array.isArray(x) ? L(SCH_VORGABE, VORGABEN_WIRKUNG_GRENZE.aktive) : TYP.zahl)), status: TYP.kennung, grund: TYP.kennung, aussage: TYP.kennung,
   stellen: TYP.zahl, offen: TYP.zahl, voll: TYP.zahl, bedarf: TYP.zahl, fehlt: TYP.zahl, bedarfOffen: TYP.zahl, nachgelagert: TYP.wahr, summeUeberschreitung: TYP.massNull,
   erfuellt: TYP.zahl, nichtBewertbar: TYP.zahl });
 const SCH_WEG = O({ regeln: L(TYP.kennung, 20), personen: TYP.zahl, deckt: TYP.zahl });
 const FEHLENDE_QUAL_MAX = 50;
-const SCH_KONFLIKT = O({ datum: TYP.tag, dienstId: TYP.dienst, art: TYP.kennung, fehlt: TYP.zahl, qualFehlt: TYP.wahr, bedarfOffen: TYP.wahr, ursache: TYP.kennung, regeln: L(TYP.kennung, 20),
+const SCH_KONFLIKT = O({ datum: TYP.tag, dienstId: TYP.dienst, art: TYP.kennung, fehlt: TYP.zahl, qualFehlt: TYP.wahr, quoteFehlt: TYP.wahr, bedarfOffen: TYP.wahr, ursache: TYP.kennung, regeln: L(TYP.kennung, 20),
   grund: TYP.kennung, vorgabenUnvollstaendig: TYP.wahr, wegeStatus: TYP.kennung, wege: L(SCH_WEG, WEGE_MAX),
   fehlendeQualifikationen: L(O({ qid: TYP.qual, noetig: TYP.zahl, ist: TYP.zahl }), FEHLENDE_QUAL_MAX) });
 const SCH_BERICHT = O({ ok: TYP.wahr, ym: TYP.kennung, startwert: TYP.zahlNull, massgeblich: SCH_PROBLEM, erstesProblem: J((x) => (x === null ? TYP.leer : SCH_PROBLEM)),
   zusammenfassung: O({
     kategorien: O({ erfuellt: TYP.zahl, erfuelltImVorschlag: TYP.zahl, verletzt: TYP.zahl, offen: TYP.zahl, nichtBewertbar: TYP.zahl }),
     stellen: O({ gesamt: TYP.zahl, voll: TYP.zahl, offen: TYP.zahl, bedarfOffen: TYP.zahl }), qualifikation: O({ stellen: TYP.zahl, offen: TYP.zahl }),
-    eigeneEinteilungen: TYP.zahl,
+    eigeneEinteilungen: TYP.zahl, getauscht: TYP.zahl,
+    einheiten: O({ fehlt: TYP.zahl, ueber: TYP.zahl, quoteFehlt: TYP.zahl, springerOhneZuordnung: TYP.zahl, netto: TYP.zahl, springerZugeordnet: TYP.zahl }), kapazitaet: O({ fehltVorher: TYP.zahl, bisSoll: TYP.zahl, hoechstens: TYP.zahl }),
+    mehrarbeit: O({ dienste: TYP.zahl, quelle: TYP.kennung, kontoGrenze: TYP.massNull, kontoGekuerzt: TYP.zahl,
+      kontoArt: TYP.kennung, kontoWarnschwelle: TYP.mass, kontoUeberWarnung: TYP.zahl }),
+    vorgabenNichtImPlan: L(O({ vorgabeId: TYP.kennung, regelart: TYP.kennung, staerke: TYP.kennung, grund: TYP.kennung }), VORGABEN_WIRKUNG_GRENZE.aktive),
     konflikte: O({ gesamt: TYP.zahl, gelistet: TYP.zahl, abgeschnitten: TYP.wahr, mitWegen: TYP.zahl, wegeUnvollstaendig: TYP.zahl, ursacheUnvollstaendig: TYP.zahl }) }),
   kategorien: L(SCH_KATEGORIE, BERICHT_RANGFOLGE.length), konflikte: L(SCH_KONFLIKT, BERICHT_GRENZE.konflikte) });
 /** Obergrenze der Knoten (Werte, Listen, Objekte) eines Berichts, aus den Obergrenzen des Kerns abgeleitet: je Konflikt 10 Werte, 20 Regeln, 50 fehlende Qualifikationen
-    mit je 4 Knoten, höchstens WEGE_MAX Wege mit je 24 Knoten; dazu Kategorien (7 × 25 Knoten, höchstens 50 Verteilungsvorgaben mit je 14) und die Zusammenfassung. */
+    mit je 4 Knoten, höchstens WEGE_MAX Wege mit je 24 Knoten; dazu Kategorien (7 × 25 Knoten, höchstens 50 Verteilungsvorgaben mit je 14), die Zählwerte der Tageswünsche (16) und die Zusammenfassung. */
 const KNOTEN_JE_KONFLIKT = 10 + (1 + 20) + (1 + FEHLENDE_QUAL_MAX * 4) + (1 + WEGE_MAX * 24) + 1;
-export const BERICHT_KNOTEN_MAX = BERICHT_GRENZE.konflikte * KNOTEN_JE_KONFLIKT + BERICHT_RANGFOLGE.length * 25 + VORGABEN_WIRKUNG_GRENZE.aktive * 14 + 100;
+export const BERICHT_KNOTEN_MAX = BERICHT_GRENZE.konflikte * KNOTEN_JE_KONFLIKT + BERICHT_RANGFOLGE.length * 25 + VORGABEN_WIRKUNG_GRENZE.aktive * 14 * 2 + VORGABEN_WIRKUNG_GRENZE.aktive * 5 + 100 + 16;
 
 /** Kopie von `x` nach Schema `s`, oder undefined (ungültig). Zählt die Knoten; über der Grenze ctx.zuGross. @param {any} s @param {any} x @param {any} ctx */
 function berichtKopie(s, x, ctx) {
@@ -378,18 +409,25 @@ export async function vorschlagErzeugen({ store, sitzung, rumpf, jetzt }) {
   const kontext = kontextAus(sitzung, jetzt);
   if (!planerAktionErlaubt(sitzung)) return nein("keine-berechtigung");
   if (!kontext.freigabe) return nein("planer-nicht-freigegeben");
-  if (!rumpfNur(rumpf, ["ym"])) return nein("anfrage-ungueltig");
+  if (!rumpfNur(rumpf, ["ym", "varianten"])) return nein("anfrage-ungueltig");
   if (typeof rumpf.ym !== "string" || !MONAT.test(rumpf.ym)) return nein("monat-ungueltig");
+  /* 54-F13: Variantenvergleich nur auf ausdrückliche Anfrage (ausdrücklich true oder false); es kostet zwei weitere Planläufe im Faden. */
+  if (rumpf.varianten !== undefined && typeof rumpf.varianten !== "boolean") return nein("anfrage-ungueltig");
   const ym = rumpf.ym;
   const heute = betriebstag(jetzt);
   if (ym < heute.slice(0, 7)) return nein("vergangen");
+  if (await bestandZuGrossFuerAuftrag(store, sitzung.bestand)) return nein("planer-bestand-zu-gross");
   const v = await vorschlagVorpruefen(store, sitzung, ym, heute, jetzt);
   if (v.absage) return v.absage;
   /* B-4 Schritt 2: gerechnet wird im Faden (planer-auftrag.mjs), nie hier. Antwort 202 mit der Auftragskennung; den Vorschlag baut der
      Abschluss unten auf frisch gelesenem Stand (bisheriger Datensatz, gehalten wie bisher). */
   const s = sitzungKopie(sitzung);
-  const st = auftragStarten({ art: "vorschlag", besitz: v.besitz, m: v.m, ym, heute, basis: v.basis, optionen: { freigabe: kontext.freigabe },
-    abschluss: (erg) => vorschlagAbschliessen({ store, sitzung: s, ym, heute, jetzt, basis: v.basis, startBesitz: v.besitz, ergebnis: erg }) });
+  const st = auftragStarten({ art: "vorschlag", besitz: v.besitz, m: v.m, ym, heute, basis: v.basis,
+    /* sollOrientiert (planer.mjs, Kopf): Höchstzahl je Person nach dem Monatssoll statt pauschal — der Vorschlag füllt auch einen Monat ohne
+       Schichtfolge und schont Teilzeit; jede Einteilung besteht dieselbe Einsatzprüfung wie bisher. */
+    optionen: { freigabe: kontext.freigabe, sollOrientiert: true, ...(rumpf.varianten === true ? { alternativen: true } : {}), ...(berichtWunschAn() ? { berichtWunsch: true } : {}) },   // CENTRIC_BERICHT_WUNSCH: der Faden liest keine Schalter
+    abschluss: (erg) => vorschlagAbschliessen({ store, sitzung: s, ym, heute, jetzt, basis: v.basis, entwurf: v.entwurf, nachtraege: v.nachtraege,
+      startBesitz: v.besitz, ergebnis: erg }) });
   if (!st.ok) return nein(st.code, st.grund ? { grund: st.grund } : {});
   return { status: 202, ausgang: "erfolg", spur: "Planvorschlag: Auftrag angenommen", daten: { ok: true, auftragId: st.auftragId, zustand: st.zustand, ym } };
 }
@@ -403,11 +441,21 @@ export const sitzungKopie = (s) => Object.freeze({ bestand: s.bestand, betrieb: 
  */
 async function vorschlagVorpruefen(store, sitzung, ym, heute, jetzt) {
   const mit = await bestandLesenStreng(store, sitzung.bestand);
-  const m = eigener(mit, sitzung);
-  if (!m) return { absage: nein("betrieb-unbekannt") };
-  if (monatAbgeschlossen(m, ym)) return { absage: nein("monat-abgeschlossen") };
-  /* Sichtbarkeitssperre (T0): kein Vorschlag für einen Monat, dessen künftige Tage Beschäftigte schon sehen — nichts gerechnet. */
-  const sichtbar = sichtbarAbsage(m, tageDes(ym), heute);
+  const roh = eigener(mit, sitzung);
+  if (!roh) return { absage: nein("betrieb-unbekannt") };
+  if (monatAbgeschlossen(roh, ym)) return { absage: nein("monat-abgeschlossen") };
+  /* P18-12: im Monat mit Version (Entwurfsmodell) gerechnet auf „veröffentlicht ⊕ Entwurf“; sonst die Sichtbarkeitssperre (T0): kein Vorschlag
+     für einen Monat, dessen künftige Tage Beschäftigte schon sehen — nichts gerechnet. */
+  const ziel = entwurfsziel(roh, ym);
+  const ev = ziel ? entwurfVorbereiten(roh, ym, [], heute, personDerSitzung(sitzung)) : null;
+  if (ev && ev.grund) return { absage: nein(ev.grund) };
+  /* W98: gerechnet (Faden, Basis, Bericht) mit den wirkenden Nachträgen nach Art. 16; ohne Schalter derselbe Stand. */
+  const rechen = planerRechenstand(ev ? ev.sicht : roh);
+  const m = rechen.m;
+  const nachtraege = rechen.nachtraege;
+  /* Der Vorschlag ist auch an den Entwurf gebunden (Hash des Kopfes; Basis-Fingerprint um entwuerfe[ym].entwurf, P18-12). */
+  const entwurf = ev ? entwurfHashVon(ev.roh, ym) : null;
+  const sichtbar = ev ? null : sichtbarAbsage(m, tageDes(ym), heute);
   if (sichtbar) return { absage: sichtbar };
   const besitz = besitzAus(sitzung, m.id);
   const jetztMs = jetzt.getTime();
@@ -427,31 +475,34 @@ async function vorschlagVorpruefen(store, sitzung, ym, heute, jetzt) {
   if (bleibt.length >= G.gesamt || imRaum.length >= G.jeRaum) return { absage: nein("zu-viele-vorschlaege") };
   const basis = vorschlagBasis(m, ym);
   if (!basis) return { absage: nein("betrieb-ungueltig") };
-  return { m, besitz, basis, ersetzt, weg, bleibt, imRaum, G, jetztMs };
+  return { m, besitz, basis, entwurf, nachtraege, ersetzt, weg, bleibt, imRaum, G, jetztMs };
 }
 
 /**
  * Abschluss eines Vorschlag-Auftrags im Hauptfaden (B-4 Schritt 2): frisch lesen, dieselben Prüfungen wie vor dem Einreihen, Planungsgrundlage
  * vergleichen (abweichend ⇒ `veraltet`, nichts gehalten), dann der bisherige Datensatz. Die Planer-Freigabe gilt weiter (Notschalter PLANER_AN = false ⇒ abgelehnt).
  * Der Betrieb muss derselbe sein wie beim Start (startBesitz.mandantId; sonst `betrieb-unbekannt`, nichts gehalten).
- * @param {{ store: any, sitzung: any, ym: string, heute: string, jetzt: Date, basis: string, startBesitz: any, ergebnis: any }} e
+ * @param {{ store: any, sitzung: any, ym: string, heute: string, jetzt: Date, basis: string, entwurf: (string|null), nachtraege?: (string|null), startBesitz: any, ergebnis: any }} e
  * @returns {Promise<{ zustand: string, code?: string | null, status: number, daten: any }>}
  */
-async function vorschlagAbschliessen({ store, sitzung, ym, heute, jetzt, basis, startBesitz, ergebnis }) {
+async function vorschlagAbschliessen({ store, sitzung, ym, heute, jetzt, basis, entwurf, nachtraege = null, startBesitz, ergebnis }) {
   const fertig = (x) => ({ zustand: x.daten.ok === true ? "fertig" : "fehlgeschlagen", code: x.daten.ok === true ? null : x.daten.code, status: x.status, daten: x.daten });
   if (!planerFrei()) return fertig(nein("planer-nicht-freigegeben"));
   const v = await vorschlagVorpruefen(store, sitzung, ym, heute, jetzt);
   if (v.absage) return fertig(v.absage);
   if (v.besitz.mandantId !== startBesitz.mandantId) return fertig(nein("betrieb-unbekannt"));
-  if (v.basis !== basis) return { zustand: "veraltet", code: "seit-vorschlag-geaendert", status: 409, daten: null };
+  /* W98: auch ein Nachtrag nach Art. 16 seit dem Start macht das Gerechnete veraltet. */
+  if (v.basis !== basis || v.entwurf !== entwurf || v.nachtraege !== nachtraege)
+    return { zustand: "veraltet", code: "seit-vorschlag-geaendert", status: 409, daten: null };
   const { m, besitz, ersetzt, weg, bleibt, imRaum, G, jetztMs } = v;
   const r = istObjekt(ergebnis) ? ergebnis.planer : null;
-  return fertig(vorschlagEintragen({ m, ym, heute, jetztMs, besitz, basis, ersetzt, weg, bleibt, imRaum, G, r,
-    bericht: () => { if (ergebnis.berichtFehler === true) throw new Error("bericht"); return ergebnis.bericht; } }));
+  return fertig(vorschlagEintragen({ m, ym, heute, jetztMs, besitz, basis, entwurf, nachtraege, ersetzt, weg, bleibt, imRaum, G, r,
+    bericht: () => { if (ergebnis.berichtFehler === true) throw new Error("bericht"); return ergebnis.bericht; },
+    varianten: istObjekt(ergebnis) && Array.isArray(ergebnis.varianten) ? ergebnis.varianten : null }));
 }
 
 /** Der bisherige Datensatz zu einem gerechneten Vorschlag (synchron, ohne await: kein Wettlauf zwischen Prüfung der Grenzen und Eintragen). */
-function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, ersetzt, weg, bleibt, imRaum, G, r, bericht: berichtAusFaden }) {
+function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, entwurf = null, nachtraege = null, ersetzt, weg, bleibt, imRaum, G, r, bericht: berichtAusFaden, varianten = null }) {
   if (!r || r.status !== "ok") {
     const st = r && r.status;
     if (st === "pausiert") return nein("planer-pausiert");
@@ -461,24 +512,67 @@ function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, ersetzt, weg
     return nein("vorschlag-ungueltig");
   }
   const gesetzt = (Array.isArray(r.gesetzt) ? r.gesetzt : []).map((g) => Object.freeze({ personId: g.personId, datum: g.datum, dienstId: g.dienstId, art: g.art }));
+  /* Tageszuordnungen der Springerdienste (`tageszuordnungen` des Planers, planer-einheit.mjs Regel 3a): die Einheit, deren Lücke der Springer
+     füllt — eine Kennung des Betriebs wie `dienstId`, kein Personenfeld. Gehalten am Vorschlag (die Übernahme liest sie nur von dort) und in
+     der Antwort als `einheitId` am Eintrag. Nur Zuordnungen zu gesetzten Schlüsseln, je Schlüssel eine. */
+  const gesetztSchl = new Set(gesetzt.map((g) => `${g.personId}|${g.datum}`));
+  const zuMerk = new Map();
+  for (const z of Array.isArray(r.tageszuordnungen) ? r.tageszuordnungen : []) {
+    const k = istObjekt(z) ? `${z.personId}|${z.datum}` : "";
+    if (gesetztSchl.has(k) && !zuMerk.has(k) && typeof z.einheitId === "string" && z.einheitId.length > 0 && z.einheitId.length <= 120) zuMerk.set(k, z.einheitId);
+  }
+  const tageszuordnungen = gesetzt.filter((g) => zuMerk.has(`${g.personId}|${g.datum}`)).map((g) => Object.freeze({ personId: g.personId, datum: g.datum, einheitId: zuMerk.get(`${g.personId}|${g.datum}`) }));
+  const mitEinheit = (g) => (zuMerk.has(`${g.personId}|${g.datum}`) ? { einheitId: zuMerk.get(`${g.personId}|${g.datum}`) } : {});
   if (gesetzt.length > UEBERNAHME_GRENZE.eintraege) return nein("vorschlag-zu-gross");
   if (imRaum.reduce((s, v) => s + groesse(v), 0) + gesetzt.length > G.jeRaumEintraege) return nein("zu-viele-vorschlaege");   // Größe je Raum
   if (bleibt.reduce((s, v) => s + groesse(v), 0) + gesetzt.length > G.gesamtEintraege) return nein("zu-viele-vorschlaege");
   const offenAnzahl = Array.isArray(r.offen) ? r.offen.length : 0;
+  /* Abschnittsweise Planung (PR #809): ausdrücklich und nie vom Client — nur aus dem Planergebnis, nur Zahlen und Wahrheitswerte. */
+  const abschnittsAngaben = abschnittAus(r);
   /* Erfüllungsbericht (WP-I8) zum selben Ergebnis, kein zweiter Planlauf: gerechnet im Faden (B-4), hier nur gegen das Schema geprüft und kopiert.
      Er steht nur in der Antwort (am Server wird er nicht gehalten) und kommt nie vom Client. Kein Bericht verwirft den Vorschlag nicht. */
   const { bericht, berichtGrund } = mitTagesdatum(heute, () => berichtFuerAntwort(m, r, haken().bericht || berichtAusFaden));
+  /* F13 (WP-I34): Erklärtext nur bei Konstante UND freigegebener Funktion des Betriebs; sonst fehlt das Feld ganz. */
+  const erklaert = (PLANERTEXT_AN === true || haken().erklaerung === true) && !kiNotschalterGreift(besitz.raum, besitz.mandantId)
+    && kiBetriebsEntscheidung(m.einstellungen, "F13") === "OK" ? { erklaerung: vorschlagText(bericht) } : {};
+  /* 54-F13 Variantenvergleich (nur auf Anfrage): je Variante der Bericht gegen dasselbe Schema, nur Kennung der Variante und Zählwerte. Die Varianten
+     werden nicht gehalten und nicht übernommen (nur der Vorschlag selbst); ein fehlender Bericht verwirft weder sie noch den Vorschlag. */
+  const variantenAntwort = Array.isArray(varianten)
+    ? { varianten: varianten.filter((v) => istObjekt(v) && VARIANTEN_ERLAUBT.includes(v.schluessel)).slice(0, VARIANTEN_ERLAUBT.length).map((v) => {
+      const e = mitTagesdatum(heute, () => berichtFuerAntwort(m, r, haken().bericht || (() => { if (v.berichtFehler === true) throw new Error("bericht"); return v.bericht; })));
+      return { schluessel: v.schluessel, bericht: e.bericht, berichtGrund: e.berichtGrund };
+    }) } : {};
   if (ersetzt) VORSCHLAEGE.delete(ersetzt.id);
   if (gesetzt.length) for (const v of weg) VORSCHLAEGE.delete(v.id);   // nur wenn wirklich ein neuer Vorschlag eingetragen wird
   if (!gesetzt.length) return { status: 200, ausgang: "erfolg", spur: "Planvorschlag erzeugt: 0 Einteilungen",
-    daten: { ok: true, vorschlag: null, ym, modus: r.modus, eintraege: [], offen: offenAnzahl, bericht, berichtGrund } };
+    daten: { ok: true, vorschlag: null, ym, modus: r.modus, eintraege: [], offen: offenAnzahl, bericht, berichtGrund, ...variantenAntwort, ...abschnittsAngaben, ...erklaert } };
   const id = `pv-${randomBytes(16).toString("hex")}`;
   const gueltigBisMs = jetztMs + VORSCHLAG_FRIST.hoechstMs;
-  VORSCHLAEGE.set(id, { id, besitz, ym, angelegt: jetztMs, gueltigBisMs, zustand: "offen", laeuft: false,
-    vorschlag: Object.freeze({ status: "ok", ym, gesetzt: Object.freeze(gesetzt), basis }) });
+  VORSCHLAEGE.set(id, { id, besitz, ym, angelegt: jetztMs, gueltigBisMs, zustand: "offen", laeuft: false, entwurf, nachtraege,
+    vorschlag: Object.freeze({ status: "ok", ym, gesetzt: Object.freeze(gesetzt), basis, ...(tageszuordnungen.length ? { tageszuordnungen: Object.freeze(tageszuordnungen) } : {}) }) });
   return { status: 201, ausgang: "erfolg", spur: `Planvorschlag erzeugt: ${gesetzt.length} Einteilungen`,
     daten: { ok: true, vorschlag: id, ym, modus: r.modus, gueltigBis: new Date(gueltigBisMs).toISOString(),
-      eintraege: gesetzt.map((g, index) => ({ index, personId: g.personId, datum: g.datum, dienstId: g.dienstId, art: g.art })), offen: offenAnzahl, bericht, berichtGrund } };
+      eintraege: gesetzt.map((g, index) => ({ index, personId: g.personId, datum: g.datum, dienstId: g.dienstId, art: g.art, ...mitEinheit(g) })), offen: offenAnzahl, bericht, berichtGrund, ...variantenAntwort, ...abschnittsAngaben, ...erklaert } };
+}
+
+/** Nicht-negative ganze Zahl oder 0 (nie ein Wert vom Client; nur aus dem Planergebnis). */
+const zahl0 = (x) => (Number.isInteger(x) && x >= 0 ? x : 0);
+/**
+ * Abschnittsweise Planung (PR #809): `teilvorschlag` (auch bei `partition.gekappt`), `fortsetzungMoeglich` und `abschnitt` (nur Zahlen).
+ * Nur bei einem echten Teilvorschlag (`teilvorschlag === true`) ausgegeben; im normalen Ein-Abschnitt-Lauf fehlen die drei Felder
+ * vollständig (100 % abwärtskompatibler API-Vertrag; fehlendes `teilvorschlag` heißt `false`).
+ * @param {any} r Planergebnis
+ */
+export function abschnittAus(r) {
+  const teilvorschlag = !!r && (r.teilvorschlag === true || (istObjekt(r.partition) && r.partition.gekappt === true));
+  if (!teilvorschlag) return {};
+  const fortsetzungMoeglich = r.fortsetzungMoeglich !== false;
+  const a = istObjekt(r) && istObjekt(r.abschnitt) ? r.abschnitt : null;
+  const anzahl = Array.isArray(r && r.gesetzt) ? r.gesetzt.length : 0;
+  const einheitenGesamt = a ? zahl0(a.einheitenGesamt) : 1;
+  const einheitenGeplant = a ? Math.min(zahl0(a.einheitenGeplant), einheitenGesamt) : 0;
+  return { teilvorschlag: true, fortsetzungMoeglich,
+    abschnitt: { einheitenGeplant, einheitenGesamt, einheitenOffen: Math.max(0, einheitenGesamt - einheitenGeplant), einteilungen: anzahl } };
 }
 
 /** Auswahl aus dem Rumpf: Indizes in den gehaltenen Vorschlag (ganze Zahlen, eindeutig). { auswahl } oder { code }. */
@@ -531,10 +625,23 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
       if (monatAbgeschlossen(m, v.ym)) return nein("monat-abgeschlossen");
       /* Sichtbarkeitssperre (T0) — nach Rolle, Besitz und Mandant, vor jeder Prüfung des Kerns; auch die Prüfung ohne Bestätigung. Auf dem frisch
          gelesenen Stand: ein seit dem Vorschlag freigegebener Monat sperrt tagesgenau. Der Vorschlag bleibt gehalten (nichts verbraucht). */
-      const sichtbar = sichtbarAbsage(m, a.auswahl.map((x) => x.datum), heute);
+      /* P18-12: im Monat mit Version schreibt die Übernahme in den Entwurf (gerechnet auf „veröffentlicht ⊕ Entwurf“); sonst die Sperre. */
+      const ziel = entwurfsziel(m, v.ym);
+      const ev = ziel ? entwurfVorbereiten(m, v.ym, a.auswahl.map((x) => x.datum), heute, personDerSitzung(sitzung)) : null;
+      if (ev && ev.grund) return nein(ev.grund);
+      /* Der Entwurf hat sich seit dem Vorschlag geändert: verbraucht (wie eine geänderte Basis). */
+      if (ev && (v.entwurf || null) !== entwurfHashVon(ev.roh, v.ym)) { VORSCHLAEGE.delete(v.id); return nein("seit-vorschlag-geaendert"); }
+      const sichtbar = ziel ? null : sichtbarAbsage(m, a.auswahl.map((x) => x.datum), heute);
       if (sichtbar) return sichtbar;
+      /* W98: geprüft mit den wirkenden Nachträgen (wie gerechnet); geschrieben unten auf `m` bzw. `ev.roh`. Ein Nachtrag seit dem
+         Vorschlag: verbraucht (wie eine geänderte Basis). */
+      const rechen = planerRechenstand(ev ? ev.sicht : m);
+      if ((v.nachtraege || null) !== rechen.nachtraege) { VORSCHLAEGE.delete(v.id); return nein("seit-vorschlag-geaendert"); }
+      const mr = rechen.m;
+      /* Tageszuordnung der Springerdienste (planer-uebernahme.mjs, Kopf): im Entwurfsweg steht sie als `einheit` an der Entwurfszelle und gilt
+         erst mit der Veröffentlichung (planer-entwurfsziel.mjs); `einsatzbereiche` des veröffentlichten Stands bleibt unberührt. */
       if (!bestaetigt) {
-        const p = /** @type {any} */ (uebernahmePruefen(m, v.ym, v.vorschlag, a.auswahl, kontext));
+        const p = /** @type {any} */ (uebernahmePruefen(mr, v.ym, v.vorschlag, a.auswahl, kontext));
         if (!p.ok) {
           if (p.grund === "seit-vorschlag-geaendert") VORSCHLAEGE.delete(v.id);
           return nein(p.grund, abgelehntAus(p));
@@ -542,17 +649,26 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
         return { status: 200, ausgang: "erfolg", spur: `Planvorschlag geprüft: ${p.eintraege.length} Einteilungen`,
           daten: { ok: true, geprueft: true, geschrieben: false, anzahl: p.eintraege.length } };
       }
-      const r = /** @type {any} */ (uebernahmeAnwenden(m, v.ym, v.vorschlag, a.auswahl, kontext));
+      const r = /** @type {any} */ (uebernahmeAnwenden(mr, v.ym, v.vorschlag, a.auswahl, kontext));
       if (!r.ok) {
         /* Der Stand hat sich seit dem Vorschlag geändert: der Vorschlag ist verbraucht, ein neuer muss gerechnet werden. */
         if (r.grund === "seit-vorschlag-geaendert") VORSCHLAEGE.delete(v.id);
         return nein(r.grund, abgelehntAus(r));
       }
-      const pa = patchAnwenden(m, r.patch);
-      if (!pa.ok) return nein("anwendung-fehlgeschlagen");
       const id = `pu-${randomBytes(16).toString("hex")}`;
-      const satz = { id, vorschlag: v.id, ...r.rueckgaengig, aufbewahrenBis: aufbewahrenBis(v.ym) };
-      let neuM = mitAenderungen(pa.mandant, r.aenderungen);
+      let neuM, satz;
+      if (ev) {
+        /* Entwurf: Zellen mit der Herkunft des Servers, nie `abweichungen`; keine Änderungseinträge (sichtbar wird erst die Veröffentlichung). */
+        const pe = patchInEntwurf(ev.roh, v.ym, r.patch, { herkunft: KI_HERKUNFT.vorschlag, am: kontext.jetzt, von: ev.von, version: ziel.version, heute });
+        if (!pe.ok) return nein(pe.grund);
+        neuM = pe.mandant;
+        satz = { id, vorschlag: v.id, ...r.rueckgaengig, ziel: ZIEL_ENTWURF, version: ziel.version, entwurfVorher: pe.vorher, aufbewahrenBis: aufbewahrenBis(v.ym) };
+      } else {
+        const pa = patchAnwenden(m, r.patch);
+        if (!pa.ok) return nein("anwendung-fehlgeschlagen");
+        neuM = mitAenderungen(pa.mandant, r.aenderungen);
+        satz = { id, vorschlag: v.id, ...r.rueckgaengig, aufbewahrenBis: aufbewahrenBis(v.ym) };
+      }
       neuM = mitProtokoll(neuM, r.protokoll, heute, false);
       if (!neuM) return nein("protokoll-voll");
       const rest = rueckgaengigFaellig(neuM, heute, { abgeschlossen: (ym) => monatAbgeschlossen(neuM, ym) }).rest;
@@ -596,21 +712,36 @@ export async function rueckgaengigAusfuehren({ store, sitzung, rumpf, jetzt }) {
     const gilt = rueckgaengigFaellig({ [RUECKGAENGIG_FELD]: [satz] }, heute, { abgeschlossen: (ym) => monatAbgeschlossen(m, ym) }).rest.length === 1;
     if (!gilt) return nein(monatAbgeschlossen(m, satz.ym) ? "monat-abgeschlossen" : "rueckgaengig-abgelaufen");
     /* Sichtbarkeitssperre (T0) wie beim Verbessern: auch die Rücknahme ändert keinen Tag, den Beschäftigte schon sehen (Prüfung und Ausführung). */
-    const sichtbar = sichtbarAbsage(m, tageDesSatzes(satz), heute, "rueckgaengig-ungueltig");
+    /* P18-12: Ziel des Datensatzes. Entwurf nur bei derselben Version; nach einer Veröffentlichung (oder ein Datensatz ohne Ziel in einem Monat
+       mit Version) nie — das schriebe den veröffentlichten Stand. */
+    const rz = rueckgaengigZiel(m, satz);
+    if ("grund" in rz) return nein(rz.grund, { hinweis: "entwurfsweg" });
+    const ev = rz.ziel ? entwurfVorbereiten(m, satz.ym, tageDesSatzes(satz), heute, personDerSitzung(sitzung)) : null;
+    if (ev && ev.grund) return nein(ev.grund);
+    const sichtbar = rz.ziel ? null : sichtbarAbsage(m, tageDesSatzes(satz), heute, "rueckgaengig-ungueltig");
     if (sichtbar) return sichtbar;
+    const mr = ev ? ev.sicht : m;
     if (!bestaetigt) {
-      const p = /** @type {any} */ (rueckgaengigPruefen(m, satz.ym, satz, kontext));
+      const p = /** @type {any} */ (rueckgaengigPruefen(mr, satz.ym, satz, kontext));
       if (!p.ok) return nein(p.grund, abgelehntAus(p));
-      const probe = patchAnwenden(m, { abweichungen: Object.fromEntries(p.eintraege.map((e) => [e.schluessel, e.vorher])) });
+      const probe = patchAnwenden(mr, { abweichungen: Object.fromEntries(p.eintraege.map((e) => [e.schluessel, e.vorher])) });
       return { status: 200, ausgang: "erfolg", spur: `Planvorschlag Rücknahme geprüft: ${p.eintraege.length} Einteilungen`,
         daten: { ok: true, geprueft: true, geschrieben: false, anzahl: p.eintraege.length,
           unterbesetzt: probe.ok ? unterbesetztNach(probe.mandant, p.eintraege, heute) : null } };
     }
-    const r = /** @type {any} */ (rueckgaengigAnwenden(m, satz.ym, satz, kontext));
+    const r = /** @type {any} */ (rueckgaengigAnwenden(mr, satz.ym, satz, kontext));
     if (!r.ok) return nein(r.grund, abgelehntAus(r));
-    const pa = patchAnwenden(m, r.patch);
-    if (!pa.ok) return nein("anwendung-fehlgeschlagen");
-    let neuM = mitProtokoll(mitAenderungen(pa.mandant, r.aenderungen), r.protokoll, heute, true);
+    let neuM;
+    if (ev) {
+      const pe = patchInEntwurf(ev.roh, satz.ym, r.patch, { herkunft: KI_HERKUNFT.vorschlag, am: kontext.jetzt, von: ev.von, version: rz.ziel.version, heute,
+        zurueck: istObjekt(satz.entwurfVorher) ? satz.entwurfVorher : null });
+      if (!pe.ok) return nein(pe.grund);
+      neuM = mitProtokoll(pe.mandant, r.protokoll, heute, true);
+    } else {
+      const pa = patchAnwenden(m, r.patch);
+      if (!pa.ok) return nein("anwendung-fehlgeschlagen");
+      neuM = mitProtokoll(mitAenderungen(pa.mandant, r.aenderungen), r.protokoll, heute, true);
+    }
     const rest = rueckgaengigFaellig(neuM, heute, { abgeschlossen: (ym) => monatAbgeschlossen(neuM, ym) }).rest.filter((s) => s.id !== satz.id);
     const { [RUECKGAENGIG_FELD]: _weg, ...ohne } = neuM; // eslint-disable-line no-unused-vars
     neuM = rest.length ? { ...ohne, [RUECKGAENGIG_FELD]: rest } : ohne;
@@ -620,7 +751,7 @@ export async function rueckgaengigAusfuehren({ store, sitzung, rumpf, jetzt }) {
     if (!w.ok) return nein(w.code);
     return { status: 200, ausgang: "erfolg", spur: `Planvorschlag zurückgenommen: ${r.protokoll.anzahl} Einteilungen`,
       daten: { ok: true, geschrieben: true, anzahl: r.protokoll.anzahl, zeitraum: r.protokoll.zeitraum,
-        unterbesetzt: unterbesetztNach(neuM, eintraege, heute), etag: w.stand } };
+        unterbesetzt: unterbesetztNach(ev ? entwurfVorbereiten(neuM, satz.ym, [], heute, personDerSitzung(sitzung)).sicht || neuM : neuM, eintraege, heute), etag: w.stand } };
   });
 }
 

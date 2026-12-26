@@ -10,7 +10,9 @@
    öffnen). Bremsen-Bilanz: 1 Anmeldung als Leitung je Lauf (nur Projekt 390x844; Breitenwechsel ohne neue Anmeldung).
    Code und Herkunft je Test aus dem Zugangspool (hilfen.mjs anmelden, e2e/herkunft.mjs). Zeitgrenze 150 s. */
 import { test, expect, anmelden, geheZu } from "./hilfen.mjs";
-import { V4_RADIEN } from "../src/v4/tokens.js";
+import { V4_RADIEN, V4_RADIUS_MIKRO } from "../src/v4/tokens.js";
+
+const ERLAUBTE_STUFEN = { ...V4_RADIEN, mikro: V4_RADIUS_MIKRO };
 
 const PROJEKT = "390x844";
 const BREITEN = [{ width: 390, height: 844 }, { width: 1024, height: 768 }];
@@ -26,8 +28,8 @@ async function pruefeStufen(page, wurzel, min, wo) {
     .toBeGreaterThanOrEqual(min);
   const alle = await tokenRadien(page, wurzel);
   for (const r of alle) {
-    expect(Object.keys(V4_RADIEN), `${wo}: Stufe ${r.stufe}`).toContain(r.stufe);
-    expect(r.oben, `${wo}: --v4-r-${r.stufe}`).toBe(V4_RADIEN[r.stufe]);
+    expect(Object.keys(ERLAUBTE_STUFEN), `${wo}: Stufe ${r.stufe}`).toContain(r.stufe);
+    expect(r.oben, `${wo}: --v4-r-${r.stufe}`).toBe(ERLAUBTE_STUFEN[r.stufe]);
   }
   return alle;
 }
@@ -41,7 +43,7 @@ test.describe("V4-3b: Zeit/Abrechnung mit Radiusstufen aus den Tokens", () => {
     for (const breite of BREITEN) {
       await page.setViewportSize(breite);
       await page.reload({ waitUntil: "load" });
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
 
       await geheZu(page, "Anträge");
       /* Urlaubsplanung: acht Wochen, je Zeile (klein) und Auslastungsbalken (klein). */
@@ -50,8 +52,8 @@ test.describe("V4-3b: Zeit/Abrechnung mit Radiusstufen aus den Tokens", () => {
 
       await geheZu(page, "Belastbarkeit");
       const b = await pruefeStufen(page, "main", 1, `${breite.width} px Belastbarkeit`);
-      expect(new Set(b.map((r) => r.stufe)), `${breite.width} px Belastbarkeit: Wochenzeile und Dienstbalken`)
-        .toEqual(new Set(["mittel", "klein"]));
+      expect(new Set(b.map((r) => r.stufe)), `${breite.width} px Belastbarkeit: Wochenzeile, Dienstbalken und Legendenfeld (mikro)`)
+        .toEqual(new Set(["mittel", "klein", "mikro"]));
       const legende = await page.evaluate(() => [...document.querySelectorAll("main span")]
         .filter((e) => e.style.width === "26px" && e.style.height === "16px")
         .map((e) => getComputedStyle(e).borderTopLeftRadius));

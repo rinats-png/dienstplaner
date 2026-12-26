@@ -33,6 +33,7 @@ function betrieb(anzahl = 12) {
     ],
     abwesenheiten: [{ id: "a1", personId: "p00", art: "urlaub", von: "2026-12-07", bis: "2026-12-11" }],
     freigaben: {},
+    einstellungen: { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4 },
     vorgaben: [{ id: "V1", typ: "blockregel", parameter: { wochentage: [5, 6] } }],
   };
 }

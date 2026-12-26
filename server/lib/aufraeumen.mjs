@@ -12,12 +12,15 @@
    drei Regeln:
 
    Nur, was eindeutig ein abgelaufener Testbetrieb ist. Erkannt wird ein
-   Raum am Kern (kern:t-…), nie an der Nachfassliste — die ist gekappt und
-   nur Anzeige. Gelöscht wird ausschließlich mit Präfix „t-", selbstAngelegt,
-   status „test" und einem Ablaufdatum, das plus Aufbewahrung hinter uns
-   liegt. Ein Betrieb, den jemand auf „aktiv" gesetzt hat, wird nie
-   angefasst — das ist der Riegel für eine spätere Übernahme in einen
-   echten Vertrag.
+   Raum am Kern (kern:t-…, samt noch offenem Schreibjournal), nie an der
+   Nachfassliste — die ist gekappt und nur Anzeige. Gelöscht wird
+   ausschließlich mit Präfix „t-" und nur, wenn JEDER Betrieb darin
+   selbstAngelegt, status „test" und ein Ablaufdatum hat, das plus
+   Aufbewahrung hinter uns liegt. Ein Betrieb ohne Status, mit anderem Status
+   oder in unbekannter Form hält den ganzen Raum fest; ein solcher Raum geht
+   nur noch von Hand (Löschvorschau). Ein Betrieb, den jemand auf „aktiv"
+   gesetzt hat, wird nie angefasst — das ist der Riegel für eine spätere
+   Übernahme in einen echten Vertrag.
 
    Und nur, was der Server selbst so angelegt hat. Den Kern schreibt der
    Betrieb mit jedem Speichern zurück; die Vertragsfelder darin sind zwar
@@ -26,7 +29,8 @@
    selbstAngelegt und laeuftAb seit /starten und werden nie vom Client
    berührt. Solange es sie gibt, muss eines davon die Merkmale tragen — was
    auch immer der Kern behauptet. Gezählt wird das späteste Ablaufdatum aus
-   Kern und Konten; im Zweifel wartet der Lauf.
+   allen Betrieben und allen Konten des Raums; ein unbrauchbares Ablaufdatum
+   an einem Konto hält den Raum fest. Im Zweifel wartet der Lauf.
 
    Für einen Raum, der überhaupt keinen Zugangscode mehr hat, kann diese
    Bedingung nicht mehr greifen. Das wird der Normalfall, sobald die
@@ -69,21 +73,35 @@ import { protokoll } from "./schutz.mjs";
 import { raumLoeschen } from "./raumloeschung.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
 import { sitzungenAufraeumen } from "./sitzungsaufraeumen.mjs";
+import { bestandKernLesenStreng } from "./bestand.mjs";
+import { tokenAufraeumen } from "./token.mjs";
+import { unbestaetigteSelbstregistrierungenLoeschen } from "./accounts.mjs";
+import { registrierungVortag } from "./registrierung-lage.mjs";
+import { standBereinigen } from "./aenderungsstand.mjs";
+import { raumFreigabe } from "./loeschbuch.mjs";
 
-export const TESTTAGE = 30;
+/* Laufzeit des Testbetriebs: eine Quelle für Server, Preisquelle und Oberfläche (server/lib/testbetrieb.mjs). */
+import { TESTTAGE } from "./testbetrieb.mjs";
+import { vermerkBereinigen } from "./fehlertext.mjs";
+export { TESTTAGE };
 export const AUFBEWAHRUNG_TAGE = 90;
 const SPERRE = "aufraeumen:sperre";
 export const LOESCHMARKE = (raum) => `loeschung:${raum}`;
 const VERMERK = "aufraeumen:letzter";
 const SPERRE_ALT_MS = 60 * 60 * 1000;
 const TAG_MS = 86400000;
+let aufraeumenLaeuft = false;
 
 /** Ein gültiger Zeitpunkt aus laeuftAb — oder null. */
 const ablaufVon = (wert) => {
-  if (wert === null || wert === undefined || wert === "") return null;
+  if (typeof wert !== "string" || wert === "") return null;
   const ms = new Date(wert).getTime();
   return Number.isFinite(ms) ? ms : null;
 };
+
+/** Ablauf eines selbst angelegten Betriebs in der Testphase — null für alles andere (hält den Raum fest). */
+const testAblauf = (m) => (m && typeof m === "object" && !Array.isArray(m)
+  && m.selbstAngelegt === true && m.status === "test" ? ablaufVon(m.laeuftAb) : null);
 
 /**
  * Welche Räume dürfen weg? Reine Funktion, ohne Ablage.
@@ -104,17 +122,23 @@ const ablaufVon = (wert) => {
 export function zuLoeschendeTestraeume(kerne, jetzt, { aufbewahrungTage = AUFBEWAHRUNG_TAGE, konten = [], begonnen = [], kontenUnvollstaendig = false } = {}) {
   const angefangen = new Set(begonnen || []);
   const t = jetzt instanceof Date ? jetzt.getTime() : Number(jetzt);
+  const fristTage = Number(aufbewahrungTage);
+  if (!Number.isFinite(t) || !Number.isFinite(fristTage) || fristTage < 0) return [];
   const aus = [];
   for (const { raum, kern } of kerne || []) {
     if (typeof raum !== "string" || !raum.startsWith("t-")) continue;
-    /* Der Kern: irgendein Betrieb darin muss der selbst angelegte sein —
-       nicht zwingend der erste, ein Client kann die Reihenfolge ändern. Ein
-       eingeschleuster Betrieb trägt keine Vertragsfelder (rechte.mjs). */
-    const m = kern && Array.isArray(kern.mandanten)
-      ? kern.mandanten.find((x) => x && x.selbstAngelegt === true) : null;
-    if (!m || m.status !== "test") continue;
-    const kernAblauf = ablaufVon(m.laeuftAb);
-    if (kernAblauf === null) continue;
+    /* Der Kern: JEDER Betrieb darin muss ein selbst angelegter Testbetrieb mit
+       Ablaufdatum sein. Ein Betrieb ohne Status, mit anderem Status oder in
+       unbekannter Form hält den Raum fest — auch ein eingeschleuster. */
+    const betriebe = kern && Array.isArray(kern.mandanten) ? kern.mandanten : [];
+    const kernAblaeufe = betriebe.map(testAblauf);
+    if (!kernAblaeufe.length || kernAblaeufe.includes(null)) continue;
+    /* Die Ablaufdaten aller Konten des Raums zählen mit, auch ohne
+       Selbststart-Merkmal. Ohne Ablaufdatum sagt ein Konto nichts; ein
+       unbrauchbares hält den Raum fest. */
+    const kontoAblaeufe = (konten || []).filter((k) => k && k.bestand === raum
+      && k.laeuftAb !== undefined && k.laeuftAb !== null && k.laeuftAb !== "").map((k) => ablaufVon(k.laeuftAb));
+    if (kontoAblaeufe.includes(null)) continue;
     /* Die Konten: mindestens eines des Raums muss die Selbststart-Merkmale
        tragen, die nur /starten schreibt. */
     const eigene = (konten || []).filter((k) => k && k.bestand === raum
@@ -137,8 +161,8 @@ export function zuLoeschendeTestraeume(kerne, jetzt, { aufbewahrungTage = AUFBEW
     const nochCodes = (konten || []).some((k) => k && k.bestand === raum);
     const ohneCodes = !nochCodes && !kontenUnvollstaendig;
     if (!eigene.length && !angefangen.has(raum) && !ohneCodes) continue;
-    const ablauf = Math.max(kernAblauf, ...eigene.map((k) => ablaufVon(k.laeuftAb)));
-    if (t >= ablauf + aufbewahrungTage * TAG_MS) aus.push(raum);
+    const ablauf = Math.max(...kernAblaeufe, ...kontoAblaeufe);
+    if (t >= ablauf + fristTage * TAG_MS) aus.push(raum);
   }
   return aus;
 }
@@ -169,6 +193,13 @@ async function kontenLesen(store, fehler) {
       fehler.push({ raum: null, grund: `Konto nicht lesbar: ${String(e && e.message || e).slice(0, 120)}` });
     }
   }
+  /* Auch der alte Sammelblob (konten.mjs): Ein Code darin ist ein Code. */
+  try {
+    aus.push(...Object.values((await store.get("konten", { type: "json" })) || {}).filter(Boolean));
+  } catch (e) {
+    unvollstaendig = true;
+    fehler.push({ raum: null, grund: `Sammelblob nicht lesbar: ${String(e && e.message || e).slice(0, 120)}` });
+  }
   return { konten: aus, unvollstaendig };
 }
 
@@ -177,24 +208,45 @@ async function kontenLesen(store, fehler) {
  *
  * @param {object} store      Store „centric"
  * @param {object} sitzungen  Store „centric-sitzungen"
- * @param {{ jetzt?: Date|number, aufbewahrungTage?: number }} [o]
+ * @param {{ jetzt?: Date|number, aufbewahrungTage?: number, abbruch?: () => boolean }} [o]
  */
-export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Date(), aufbewahrungTage = AUFBEWAHRUNG_TAGE } = {}) {
+export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Date(), aufbewahrungTage = AUFBEWAHRUNG_TAGE, abbruch = () => false } = {}) {
   const t = jetzt instanceof Date ? jetzt.getTime() : Number(jetzt);
+  if (!Number.isFinite(t)) {
+    return { zeit: "", geprueft: 0, geloescht: [], fehler: [{ raum: null, grund: "Ungültiger Zeitstempel" }], uebersprungen: true };
+  }
   /** @type {{zeit: string, geprueft: number, geloescht: string[], fehler: any[],
-   *   uebersprungen: boolean, sitzungen?: any}} */
+   *   uebersprungen: boolean, abgebrochen?: boolean, sitzungen?: any, token?: number, unbestaetigt?: number, registrierung?: any, aenderungsstand?: any, einrichtungszugriff?: any}} */
   const vermerk = { zeit: new Date(t).toISOString(), geprueft: 0, geloescht: [], fehler: [],
     uebersprungen: false };
+
+  /* Prozessinterne Doppel-Start-Sperre synchron vor dem ersten await (verhindert TOCTOU-Rennen). */
+  if (aufraeumenLaeuft) {
+    vermerk.uebersprungen = true;
+    return vermerk;
+  }
+  aufraeumenLaeuft = true;
 
   /* Sperre: steht eine frische, läuft schon einer. */
   try {
     const sperre = await store.get(SPERRE, { type: "json" }).catch(() => null);
     if (sperre && Number.isFinite(sperre.seit) && t - sperre.seit < SPERRE_ALT_MS) {
+      aufraeumenLaeuft = false;
       vermerk.uebersprungen = true;
       return vermerk;
     }
-    await store.setJSON(SPERRE, { seit: t });
+    if (!sperre && typeof store.setJSONWennNeu === "function") {
+      const belegt = await store.setJSONWennNeu(SPERRE, { seit: t });
+      if (!belegt) {
+        aufraeumenLaeuft = false;
+        vermerk.uebersprungen = true;
+        return vermerk;
+      }
+    } else {
+      await store.setJSON(SPERRE, { seit: t });
+    }
   } catch (e) {
+    aufraeumenLaeuft = false;
     vermerk.fehler.push({ raum: null, grund: `Sperre: ${String(e && e.message || e).slice(0, 120)}` });
     await vermerkSchreiben(store, vermerk);
     return vermerk;
@@ -210,7 +262,9 @@ export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Dat
       const raum = b.key.slice("kern:".length);
       vermerk.geprueft++;
       let kern;
-      try { kern = await store.get(`kern:${raum}`, { type: "json" }); }
+      /* Streng und samt offenem Schreibjournal: Nach einem Abbruch steht der neue Stand (etwa ein weiterer,
+         aktiver Betrieb) womöglich erst dort. */
+      try { kern = (await bestandKernLesenStreng(store, raum))?.bestand; }
       catch (e) {
         const grund = `Kern nicht lesbar: ${String(e && e.message || e).slice(0, 120)}`;
         vermerk.fehler.push({ raum, grund });
@@ -225,8 +279,17 @@ export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Dat
 
     for (const raum of zuLoeschendeTestraeume(kerne, t, { aufbewahrungTage, konten, begonnen,
       kontenUnvollstaendig: unvollstaendig })) {
+      if (abbruch()) { vermerk.abgebrochen = true; break; }
       let ergebnis;
       try {
+        /* W20: Vor jeder löschenden Verarbeitung die Löschbuch-Raumsperre prüfen (fail-closed überspringen). */
+        const freigabe = await raumFreigabe(store, raum, { ms: t });
+        if (freigabe.frei === false) {
+          const grund = `Löschbuch-Raumsperre (${freigabe.grund}) — übersprungen`;
+          vermerk.fehler.push({ raum, grund });
+          await protokoll("loeschlauf", "system", "fehler", `${raum}: ${grund}`);
+          continue;
+        }
         /* Erst die Marke, dann löschen — sonst wäre ein Teilabbruch nach
            den Konten beim nächsten Lauf nicht mehr als Löschung erkennbar. */
         await store.setJSON(LOESCHMARKE(raum), { begonnen: new Date(t).toISOString() });
@@ -261,14 +324,68 @@ export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Dat
     } catch (e) {
       vermerk.fehler.push({ raum: null, grund: `Sitzungen: ${String(e && e.message || e).slice(0, 120)}` });
     }
+    /* W6e (Bedingung 2): unbestätigte Selbstregistrierungen nach der Frist (accounts.mjs) — VOR den Token, damit deren
+       abgelaufene Token im selben Lauf mitgehen. Protokoll nur die Anzahl, keine Adresse, keine Kennung. */
+    try {
+      const u = await unbestaetigteSelbstregistrierungenLoeschen(store, { jetzt: () => t });
+      vermerk.unbestaetigt = u.geloescht;
+      if (u.geloescht > 0) await protokoll("loeschlauf", "system", "erfolg",
+        `${u.geloescht} unbestätigte Selbstregistrierung(en) gelöscht`);
+      if (u.fehler) vermerk.fehler.push({ raum: null, grund: `Unbestätigte Konten: ${u.fehler} nicht geprüft/gelöscht` });
+    } catch (e) {
+      vermerk.fehler.push({ raum: null, grund: `Unbestätigte Konten: ${String(e && e.message || e).slice(0, 120)}` });
+    }
+    /* W6d R3: abgelaufene Token (Bestätigung, Einladung, Rücksetzen, Einrichten) samt Code- und Sperrvermerken —
+       nur, was laut `bis` abgelaufen ist; ein abgelaufener Eintrag lässt ohnehin niemanden herein. Ohne diesen
+       Aufruf wuchs die Ablage mit jeder Registrierung. */
+    try {
+      vermerk.token = await tokenAufraeumen(store, { jetzt: () => t });
+      if (vermerk.token > 0) await protokoll("loeschlauf", "system", "erfolg", `Token: ${vermerk.token} abgelaufene entfernt`);
+    } catch (e) {
+      vermerk.fehler.push({ raum: null, grund: `Token: ${String(e && e.message || e).slice(0, 120)}` });
+    }
+    /* W6f: Überwachung der öffentlichen Registrierung — Zahlen des Vortags (nur Zahlen, keine Kennung) in den Vermerk,
+       bei einer Warnung eine Zeile ins Protokoll (registrierung-lage.mjs). Zählt nur, löscht nichts. */
+    try {
+      vermerk.registrierung = await registrierungVortag(store, t);
+    } catch (e) {
+      vermerk.fehler.push({ raum: null, grund: `Registrierungslage: ${String(e && e.message || e).slice(0, 120)}` });
+    }
+    /* WP-I24: Abgelaufene (älter als 60 Tage) und unlesbare „Seit-letztem-Besuch“-Stände der Änderungsübersicht
+       (aenderungsstand:…, aenderungsstand.mjs). Protokoll nur die Anzahl; ein Lesefehler löscht nie. */
+    try {
+      const b = await standBereinigen(store, null, t);
+      vermerk.aenderungsstand = { geloescht: b.geloescht, fehler: b.fehler };
+      if (b.geloescht > 0) await protokoll("loeschlauf", "system", "erfolg", `Änderungsstände: ${b.geloescht} abgelaufene entfernt`);
+      if (b.fehler) vermerk.fehler.push({ raum: null, grund: `Änderungsstände: ${b.fehler} nicht geprüft/gelöscht` });
+    } catch (e) {
+      vermerk.fehler.push({ raum: null, grund: `Änderungsstände: ${String(e && e.message || e).slice(0, 120)}` });
+    }
+    /* W20: 30-Tage-Aufbewahrungsprüfung für beendete Einrichtungsvorgänge (Vorschaumodus solange LOESCHWIRKUNG_FREIGEGEBEN=false). */
+    try {
+      const { einrichtungsAufbewahrungPruefen } = await import("../funktionen/einrichtungszugriff.mjs");
+      const ez = await einrichtungsAufbewahrungPruefen(store, { ms: t });
+      vermerk.einrichtungszugriff = {
+        modus: ez.modus,
+        loeschwirkungFreigegeben: ez.loeschwirkungFreigegeben,
+        geprueft: ez.geprueft,
+        kandidaten: ez.kandidaten.length,
+        geloescht: ez.geloescht,
+      };
+      if (ez.geloescht > 0) await protokoll("loeschlauf", "system", "erfolg", `Einrichtungszugriffe: ${ez.geloescht} bereinigt`);
+      else if (ez.kandidaten.length > 0) await protokoll("loeschlauf", "system", "vorschau", `Einrichtungszugriffe: ${ez.kandidaten.length} Kandidaten zur Bereinigung (${ez.modus})`);
+    } catch (e) {
+      vermerk.fehler.push({ raum: null, grund: `Einrichtungszugriffe: ${String(e && e.message || e).slice(0, 120)}` });
+    }
     await vermerkSchreiben(store, vermerk);
     await store.delete(SPERRE).catch(() => {});
+    aufraeumenLaeuft = false;
   }
   return vermerk;
 }
 
 async function vermerkSchreiben(store, vermerk) {
-  try { await store.setJSON(VERMERK, vermerk); } catch { /* der Lauf darf daran nicht scheitern */ }
+  try { await store.setJSON(VERMERK, vermerkBereinigen(vermerk)); } catch { /* der Lauf darf daran nicht scheitern */ }   // I13: Fehlertexte ohne Inhaltsausschnitt
 }
 
 /** Der letzte Vermerk — für Konsole und Betriebslage. */

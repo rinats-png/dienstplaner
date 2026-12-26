@@ -50,17 +50,40 @@
    sondern nur über die bestehende serverseitige Prüfung auf frisch gelesenem
    Stand (vorschlagBasis-Vergleich, uebernahmePruefen, verbesserungNachrechnen).
 
-   Grenzen: vorläufig, FREIGABE OFFEN — endgültige Werte erst nach Messung auf
-   produktionsnaher Umgebung (docs/acc45/WP-I7-nachweis.md, „B-4
-   Berechnungsarchitektur“, Messplan).
+   Grenzen: vorläufig, FREIGABE OFFEN — Teilnachweis WP-I9 auf IONOS-VPS App #123
+   (2026-12-26, 400 Personen Szenario typisch: planeVorschlag 972 ms, planVerbessern
+   307 ms, planerEinstieg 1127 ms, RSS-Spitze 167.8 MB) liegt vor; für die endgültige
+   Freigabe gemäß B-4-Messplan (docs/acc45/WP-I7-nachweis.md, „B-4 Berechnungsarchitektur“,
+   RELEASE-PROZESS.md) fehlen noch Szenario „viele“ im Worker-Faden unter Containerlimit
+   2048m (192/24 MB), parallele Anfragelatenz unter 0/1/2 laufenden Fäden sowie die
+   formale Betreiberfreigabe der Endwerte.
    ========================================================================== */
 import { Worker } from "node:worker_threads";
 import { randomBytes, createHash } from "node:crypto";
 import { vorschlagBasis } from "./engine/planer-uebernahme.mjs";
 import { RECHENWORKER_MARKE } from "./planer-rechenworker.mjs";
 
-/** Kennzeichen aller Grenzwerte dieses Moduls. */
+/** Kennzeichen aller Grenzwerte dieses Moduls (bleibt ehrlich offen bis alle B-4-Kriterien erfüllt sind). */
 export const RECHENPOOL_FREIGABE = "vorläufig, FREIGABE OFFEN";
+
+/** Verifizierter WP-I9-Teilnachweis auf Zielhardware (IONOS-VPS App #123, 2026-12-26) samt offenen B-4-Restkriterien (19.02). */
+export const RECHENPOOL_WPI9_IONOS_NACHWEIS = Object.freeze({
+  datum: "2026-12-26",
+  umgebung: "IONOS-VPS App #123",
+  personenMax: 400,
+  szenario: "typisch",
+  planeVorschlagMs: 972,
+  planVerbessernMs: 307,
+  planerEinstiegMs: 1127,
+  erfuellungsberichtMs: 79,
+  uebernahmeAnwendenMs: 371,
+  rssSpitzeMb: 167.8,
+  offeneKriterien: Object.freeze([
+    "SZENARIO_VIELE_UND_FADENLIMIT_2048M",
+    "PARALLELE_ANFRAGELATENZ_0_1_2_FAEDEN",
+    "BETREIBERFREIGABE_ENDWERTE",
+  ]),
+});
 
 /**
  * Vorgabewerte (vorläufig, FREIGABE OFFEN). Referenz Entwicklungslaptop (docs/acc45/MESSUNG-LAST-PLANER.md): Planer synchron 7,9 s bei
@@ -106,11 +129,12 @@ const FADEN_CODES = new Set([C.rechenfehler, C.ungueltig, C.speicherUnwirksam]);
 /** Höchste Heap-Grenze eines Fadens in MB, die als wirksame Speichergrenze gilt (V8: Old Space + 1,5 × Young, dazu Spielraum). */
 export const speicherHoechstMb = (/** @type {{ speicherMb: number, jungMb: number }} */ g) => g.speicherMb + 1.5 * g.jungMb + 8;
 
-/** Erlaubte Optionen je Art (Werte nur boolean oder ganze Zahl; alles andere: ungültig). */
+/** Erlaubte Optionen je Art (Werte boolean, ganze Zahl oder für `gewichte` ein geprüftes Gewichtsobjekt; alles andere: ungültig). */
 export const RECHENARTEN = Object.freeze({
-  vorschlag: Object.freeze(["freigabe", "bericht", "startwert", "zuege", "aufwand", "maxProPerson", "vorgabenAufwand", "planbefundAufwand", "aggregate", "bloecke"]),
+  vorschlag: Object.freeze(["freigabe", "bericht", "berichtWunsch", "startwert", "zuege", "aufwand", "maxProPerson", "sollOrientiert", "vorgabenAufwand", "planbefundAufwand", "aggregate", "bloecke", "knopf", "teilplan", "alternativen", "gewichte"]),
   verbessern: Object.freeze(["startwert", "aufwand", "planbefundAufwand", "vorgabenAufwand"]),
 });
+const GEWICHT_KEYS = Object.freeze(["besetzung", "sollTreue", "fairness", "wunsch", "stabilitaet", "mehrarbeitScheu"]);
 
 /** Schalter, die die Engine-Importkette des Fadens liest und die der Faden je Auftrag erhält — sonst nichts (keine Geheimnisse; Drift-Prüfung). */
 export const UMGEBUNG_ERLAUBT = Object.freeze(["CENTRIC_KETTE_AUS", "CENTRIC_DATENSCHUTZLAUF", "CENTRIC_NOTRUF_JE_STUNDE"]);
@@ -122,6 +146,17 @@ const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const ZUSTAENDE = Object.freeze({ wartet: "wartet", laeuft: "laeuft", fertig: "fertig", fehler: "fehler", abgebrochen: "abgebrochen" });
 const istObjekt = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const textOk = (x) => typeof x === "string" && x.length > 0 && x.length <= 200;
+/** W71: Planwirkung ohne Angabe = AUS. */
+export const PLANWIRKUNG_AUS = Object.freeze({ an: false, raum: null, betrieb: null, stichtag: null });
+/** W71: Form der mitgegebenen Planwirkung { an, raum, betrieb, stichtag } (Daten, kein Schalter); fehlt sie: AUS; falsche Form: null. */
+export function planwirkungForm(/** @type {any} */ w) {
+  if (w === undefined) return PLANWIRKUNG_AUS;
+  if (!istObjekt(w) || typeof w.an !== "boolean") return null;
+  const raum = w.raum ?? null, betrieb = w.betrieb ?? null, stichtag = w.stichtag ?? null;
+  if (!(raum === null || textOk(raum)) || !(betrieb === null || textOk(betrieb))
+    || !(stichtag === null || stichtag === false || (typeof stichtag === "string" && TAG.test(stichtag)))) return null;
+  return Object.freeze({ an: w.an, raum, betrieb, stichtag });
+}
 
 /**
  * Grenzen aus Rohwerten: je Schlüssel eine ganze Zahl im Bereich, sonst der Vorgabewert. Unbekannte Schlüssel zählen nicht.
@@ -137,6 +172,103 @@ export function rechenpoolGrenzen(roh = {}) {
   if (g.wiederverwendenMs > g.haltenMs) g.wiederverwendenMs = g.haltenMs;
   if (g.ergebnisMb > g.gehaltenMb) g.ergebnisMb = g.gehaltenMb;
   return /** @type {any} */ (Object.freeze(g));
+}
+
+/**
+ * Reine Vorprüfung der Rechenpool-Grenzen ohne Änderung von `RECHENPOOL_FREIGABE`
+ * oder `RECHENPOOL_VORGABEN` (19.02). Bewertet Bereichsverstöße, Kappungen,
+ * das kumulierte Faden-Heap-Budget (Referenz: Containerlimit 2048 MB) sowie
+ * offene Zielsystem-Messung und Betreiberfreigabe.
+ * @param {Record<string, any>} [roh]
+ * @param {{ messungVorhanden?: boolean, betreiberFreigabe?: boolean, fadenBudgetMaxMb?: number }} [opt]
+ */
+export function rechenpoolVorpruefung(roh = {}, {
+  messungVorhanden = false,
+  betreiberFreigabe = false,
+  fadenBudgetMaxMb = 1536,
+} = {}) {
+  const g = rechenpoolGrenzen(roh);
+  const abgelehnt = [];
+  if (istObjekt(roh)) {
+    for (const [k, w] of Object.entries(roh)) {
+      if (!Object.prototype.hasOwnProperty.call(RECHENPOOL_BEREICH, k)) {
+        abgelehnt.push(k);
+        continue;
+      }
+      const [min, max] = RECHENPOOL_BEREICH[k];
+      if (!Number.isInteger(w) || w < min || w > max) abgelehnt.push(k);
+    }
+  }
+  const gekappt = [];
+  if (istObjekt(roh)) {
+    const rawW = Number.isInteger(roh.wiederverwendenMs) ? roh.wiederverwendenMs : RECHENPOOL_VORGABEN.wiederverwendenMs;
+    const rawH = Number.isInteger(roh.haltenMs) ? roh.haltenMs : RECHENPOOL_VORGABEN.haltenMs;
+    if (rawW > rawH && RECHENPOOL_BEREICH.wiederverwendenMs[0] <= rawW && rawW <= RECHENPOOL_BEREICH.wiederverwendenMs[1]) {
+      gekappt.push("wiederverwendenMs");
+    }
+    const rawE = Number.isInteger(roh.ergebnisMb) ? roh.ergebnisMb : RECHENPOOL_VORGABEN.ergebnisMb;
+    const rawG = Number.isInteger(roh.gehaltenMb) ? roh.gehaltenMb : RECHENPOOL_VORGABEN.gehaltenMb;
+    if (rawE > rawG && RECHENPOOL_BEREICH.ergebnisMb[0] <= rawE && rawE <= RECHENPOOL_BEREICH.ergebnisMb[1]) {
+      gekappt.push("ergebnisMb");
+    }
+  }
+  const fadenHeapHoechstMb = speicherHoechstMb(g);
+  const gesamtFadenHeapMb = g.worker * fadenHeapHoechstMb;
+  const budgetMax = Number.isFinite(fadenBudgetMaxMb) && fadenBudgetMaxMb > 0 ? fadenBudgetMaxMb : 1536;
+  const fehlend = [];
+  if (abgelehnt.length > 0) fehlend.push("GRENZEN_UNGUELTIG");
+  if (gesamtFadenHeapMb > budgetMax) fehlend.push("SPEICHER_LIMIT_RISIKO");
+  if (messungVorhanden !== true) fehlend.push("MESSUNG_ZIELSYSTEM_OFFEN");
+  if (betreiberFreigabe !== true) fehlend.push("BETREIBERFREIGABE_FEHLT");
+  return Object.freeze({
+    bereit: fehlend.length === 0,
+    freigabe: RECHENPOOL_FREIGABE,
+    grenzen: g,
+    fadenHeapHoechstMb,
+    gesamtFadenHeapMb,
+    abgelehnt: Object.freeze(abgelehnt),
+    gekappt: Object.freeze(gekappt),
+    fehlend: Object.freeze(fehlend),
+  });
+}
+
+/**
+ * Detaillierter Fail-Closed-Freigabebericht für 19.02 / B-4 anhand des gemessenen
+ * WP-I9-IONOS-Teilnachweises (400 Personen, Szenario typisch) und der drei noch
+ * offenen B-4-Messplan-/Betreiberkriterien. Öffnet keinerlei Schranke.
+ * @param {Record<string, any>} [roh]
+ * @param {{ szenarioVieleFaden2048m?: boolean, paralleleAnfragelatenz?: boolean, betreiberFreigabe?: boolean, fadenBudgetMaxMb?: number }} [opt]
+ */
+export function rechenpoolFreigabeBericht(roh = {}, opt = {}) {
+  const o = istObjekt(opt) ? opt : {};
+  const vieleOk = o.szenarioVieleFaden2048m === true;
+  const latenzOk = o.paralleleAnfragelatenz === true;
+  const betreiberOk = o.betreiberFreigabe === true;
+  const vorpruefung = rechenpoolVorpruefung(roh, {
+    messungVorhanden: vieleOk && latenzOk,
+    betreiberFreigabe: betreiberOk,
+    fadenBudgetMaxMb: o.fadenBudgetMaxMb,
+  });
+  const restNachweise = [];
+  if (vorpruefung.abgelehnt.length > 0) restNachweise.push("GRENZEN_UNGUELTIG");
+  if (vorpruefung.fehlend.includes("SPEICHER_LIMIT_RISIKO")) restNachweise.push("SPEICHER_LIMIT_RISIKO");
+  if (vorpruefung.grenzen.laufzeitMs <= RECHENPOOL_WPI9_IONOS_NACHWEIS.planerEinstiegMs) {
+    restNachweise.push("LAUFZEIT_UNTER_WPI9_MESSWERT");
+  }
+  if (vorpruefung.fadenHeapHoechstMb <= RECHENPOOL_WPI9_IONOS_NACHWEIS.rssSpitzeMb) {
+    restNachweise.push("FADEN_HEAP_UNTER_WPI9_RSS");
+  }
+  if (!vieleOk) restNachweise.push("SZENARIO_VIELE_UND_FADENLIMIT_2048M");
+  if (!latenzOk) restNachweise.push("PARALLELE_ANFRAGELATENZ_0_1_2_FAEDEN");
+  if (!betreiberOk) restNachweise.push("BETREIBERFREIGABE_ENDWERTE");
+  return Object.freeze({
+    freigabe: RECHENPOOL_FREIGABE,
+    freigabeOffen: RECHENPOOL_FREIGABE === "vorläufig, FREIGABE OFFEN",
+    bereitFuerFreigabe: restNachweise.length === 0,
+    nachweis: RECHENPOOL_WPI9_IONOS_NACHWEIS,
+    vorpruefung,
+    restNachweise: Object.freeze(restNachweise),
+  });
 }
 
 /**
@@ -221,6 +353,18 @@ function optionenPruefen(art, roh, arten) {
   const o = {};
   for (const [k, v] of Object.entries(roh)) {
     if (!erlaubt.includes(k)) return null;
+    if (k === "gewichte") {
+      if (!istObjekt(v)) return null;
+      /** @type {Record<string, number>} */
+      const gw = {};
+      for (const [gk, gv] of Object.entries(v)) {
+        if (!GEWICHT_KEYS.includes(gk)) return null;
+        if (!Number.isSafeInteger(gv) || gv < (gk === "besetzung" ? 1 : 0) || gv > 100) return null;
+        gw[gk] = gv;
+      }
+      o[k] = gw;
+      continue;
+    }
     if (typeof v !== "boolean" && !Number.isSafeInteger(v)) return null;
     o[k] = v;
   }
@@ -296,12 +440,14 @@ export function rechenpoolErzeugen(einst = {}) {
     return best;
   }
 
-  /** Nächster wartender Auftrag: Raum mit der ältesten letzten Bedienung, darin Betrieb mit der ältesten letzten Bedienung, dann Ankunft. */
+  /** Nächster wartender Auftrag: interaktive vor autonomen Hintergrund-Aufträgen, dann Raum/Betrieb mit ältester Bedienung, dann Ankunft. */
   function naechsterIndex(liste, nrRaum, nr) {
     if (!liste.length) return -1;
-    const raum = liste[aeltester(liste, (a) => a.raumKey, nrRaum)].raumKey;
-    const imRaum = [];
-    for (let i = 0; i < liste.length; i++) if (liste[i].raumKey === raum) imRaum.push(i);
+    const hatInteraktiv = liste.some((a) => a.prioritaet !== "auto");
+    const berechtigt = [];
+    for (let i = 0; i < liste.length; i++) if (!hatInteraktiv || liste[i].prioritaet !== "auto") berechtigt.push(i);
+    const raum = liste[berechtigt[aeltester(berechtigt.map((i) => liste[i]), (a) => a.raumKey, nrRaum)]].raumKey;
+    const imRaum = berechtigt.filter((i) => liste[i].raumKey === raum);
     return imRaum[aeltester(imRaum.map((i) => liste[i]), (a) => a.mandantKey, nr)];
   }
 
@@ -425,7 +571,7 @@ export function rechenpoolErzeugen(einst = {}) {
       a.zeitgeber = setTimeout(() => { if (fz.auftrag === a) { fz.auftrag = null; beenden(a, ZUSTAENDE.fehler, C.zeit); fadenWeg(fz); verteilen(); } }, G.laufzeitMs);
       a.zeitgeber.unref();
       try {
-        f.worker.postMessage({ typ: "rechnen", id: a.id, art: a.art, bestand: a.bestand, ym: a.ym, heute: a.heute, optionen: a.optionen, umgebung: a.umgebung,
+        f.worker.postMessage({ typ: "rechnen", id: a.id, art: a.art, bestand: a.bestand, ym: a.ym, heute: a.heute, optionen: a.optionen, umgebung: a.umgebung, wirkung: a.wirkung,
           speicherHoechstMb: speicherHoechstMb(G) });
       } catch {
         f.auftrag = null; beenden(a, ZUSTAENDE.fehler, C.ausfall); fadenWeg(f); continue;
@@ -444,7 +590,8 @@ export function rechenpoolErzeugen(einst = {}) {
     grenzen: G,
     /**
      * Auftrag einreihen. Rechte prüft der Aufrufer vorher. Der Bestand wird sofort kopiert (spätere Änderungen wirken nicht).
-     * @param {{ art: string, besitz: { raum: string, mandantId: string, wer: string }, bestand: any, ym: string, heute: string, optionen?: Record<string, any> }} e
+     * @param {{ art: string, besitz: { raum: string, mandantId: string, wer: string }, bestand: any, ym: string, heute: string, optionen?: Record<string, any>,
+     *   wirkung?: any, prioritaet?: string }} e  wirkung: W71, Planwirkung als Daten (planwirkungForm); fehlt sie: AUS
      * @returns {{ ok: true, auftragId: string, basis: string, wiederverwendet: null | "laufend" | "fertig" } | { ok: false, code: string, grund?: string }}
      */
     einreihen(e) {
@@ -455,6 +602,8 @@ export function rechenpoolErzeugen(einst = {}) {
         return { ok: false, code: C.ungueltig };
       const optionen = optionenPruefen(e.art, e.optionen, arten);
       if (!optionen) return { ok: false, code: C.ungueltig, grund: "optionen" };
+      const wirkung = planwirkungForm(e.wirkung);
+      if (!wirkung) return { ok: false, code: C.ungueltig, grund: "wirkung" };
       aufraeumen();
       /* C1: Größe der Kopie VOR dem Kopieren schätzen (obere Schranke, höchstens O(Grenze)); passt sie nicht in den Rest der Bytegrenze der
          Warteschlange, wird unten abgewiesen (nach dem Teilen eines laufenden gleichen Auftrags, der keine Kopie braucht). */
@@ -465,7 +614,7 @@ export function rechenpoolErzeugen(einst = {}) {
       if (!basis) return { ok: false, code: C.ungueltig, grund: "basis" };
       const besitz = Object.freeze({ raum: b.raum, mandantId: b.mandantId, wer: b.wer });
       const u = umgebung();
-      const fp = createHash("sha256").update(stabil({ art: e.art, ym: e.ym, heute: e.heute, basis, optionen, umgebung: u })).digest("hex");
+      const fp = createHash("sha256").update(stabil({ art: e.art, ym: e.ym, heute: e.heute, basis, optionen, umgebung: u, wirkung })).digest("hex");
       const schluessel = `${besitzKey(besitz)}\u0000${fp}`;
       const laufend = aktivNach.get(schluessel);
       if (laufend) { zaehler.wiederverwendet++; return { ok: true, auftragId: laufend.id, basis, wiederverwendet: "laufend" }; }
@@ -479,8 +628,9 @@ export function rechenpoolErzeugen(einst = {}) {
           : akt.filter((a) => a.besitzKey === bk).length >= G.jeBesitzer ? "besitzer"
             : bestandByte === Infinity || warteByte() + bestandByte > G.warteschlangeMb * 1048576 ? "speicher" : null;
       if (grund) { zaehler.abgelehnt++; if (grund === "speicher") zaehler.abgelehntSpeicher++; return { ok: false, code: C.ausgelastet, grund }; }
+      const prioritaet = e.prioritaet === "auto" ? "auto" : "interaktiv";
       const a = {
-        id: `pa-${randomBytes(16).toString("hex")}`, art: e.art, besitzKey: bk, mandantKey: mk, raumKey: rk, schluessel, ym: e.ym, heute: e.heute, optionen, umgebung: u,
+        id: `pa-${randomBytes(16).toString("hex")}`, art: e.art, besitzKey: bk, mandantKey: mk, raumKey: rk, schluessel, ym: e.ym, heute: e.heute, optionen, umgebung: u, wirkung, prioritaet,
         basis, bestand: kopie, bestandByte, zustand: ZUSTAENDE.wartet, code: null, ergebnis: null, groesse: 0, fortschritt: null, startNr: null, endeMs: null, zeitgeber: null,
         /** @type {((x: any) => void)[]} */ wartende: [],
       };

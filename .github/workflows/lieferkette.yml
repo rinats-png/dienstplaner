@@ -23,11 +23,18 @@ name: Lieferkette
 
 on:
   push:
-    branches: ["**"]
+    branches: ["main", "integration/**", "acc45/**"]
   pull_request:
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
+
+# N-13 (06.12.2026): Veraltete Läufe auf Arbeitszweigen werden beim nächsten Push abgebrochen. Nie abgebrochen werden `main`, `integration/**`,
+# `acc45/**` und jeder Lauf ohne push/pull_request (eigene Gruppe je Lauf). Festes Präfix statt `github.workflow`: Im per `workflow_call` aufgerufenen
+# Workflow nennt `github.workflow` den Aufrufer, die Gruppen von Prüfung und Sicherheit würden sich in der Auslieferung sonst teilen. Die Pflicht-Checks der Rulesets bleiben unverändert.
+concurrency:
+  group: lieferkette-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/integration/') && !startsWith(github.ref, 'refs/heads/acc45/') }}
 
 permissions:
   contents: read
@@ -42,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: caddy validate
@@ -60,16 +67,16 @@ jobs:
       TRIVY_BILD: ghcr.io/aquasecurity/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e
       TRIVY_CACHE: /tmp/trivy-cache
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # Dasselbe Dockerfile wie in pruefung.yml und deploy.yml, nur geladen,
       # nie geschoben.
       - name: Bild bauen (lokal)
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true

@@ -97,6 +97,52 @@ Ausgabe nur als Anzahlen und Zeilennummern. Der Zwischenspeicher bezieht Tag, Mo
 dieser Zuordnungen vorbei. Das ist **nur hinnehmbar, solange die Zuordnungen keine Wirkung auf die Planrechnung haben**; vor dem
 Einschalten der Wirkung muss das Wiederherstellen die Zuordnungen wie die Ist-Daten abgeschlossener Monate behandeln.
 
+**Stand 2026-12-03 (Branch `w2/server`): P2-26 Variante A gebaut** (Betreiberentscheidung 2026-11-25, „P2-21/26 B′/A“):
+keine Sperre, aber `wiederherstellungZuordnungen` (`server/lib/schichtzuordnung.mjs`) zählt die Personen, deren anzuwendendes
+Modell sich an geschützten Tagen ändert (Regeln wie `historischeSperre`), Anzahl in der Antwort (`schichtzuordnungBericht.personenGeschuetzt`, nur wenn > 0)
+und im Eintrag „wiederhergestellt“ des Betriebsprotokolls; je Modell-/Zuordnungsänderung eine Zeile im Serverprotokoll (Ausgang
+`schichtmodell`, nur Kennungen). Prüfung: `pruefungen/p2-26-wiederherstellen-zuordnungen.test.js`. Variante B (geschützte
+Abschnitte aus dem jetzigen Stand behalten) **gebaut in W78 P6 (5)** (dunkel: nur mit wirksamer Planwirkung des Betriebs):
+`wiederherstellungGrenze`, `wiederherstellungGeschuetztBehalten` (`server/lib/schichtzuordnung.mjs`), Ausnahmeweg
+`POST /einrichten/datenrettung` (Verwalter, zweiter Faktor, Grund, 1 h, einmalig), Wirkungsbeginn und Nachweis bleiben;
+Prüfung `pruefungen/w78-p6-restore.test.js`, Betrieb: `docs/BETRIEBSHANDBUCH.md` Abschnitt 8. Grenzen: eine Grenze statt
+einzelner Abschnitte (ein offener Monat zwischen geschützten bleibt beim jetzigen Stand); Personen, die nur in einem Stand
+stehen, und die Betriebsfolge (`zyklus`, Einheiten) folgen weiter der Sicherung.
+
+**Auskunft (P2-25, Betreiberentscheidung 2026-11-25: Variante C, gebaut 2026-12-03, `w2/server`):** `server/lib/auskunft.mjs`
+gibt die Definition der Modelle der eigenen Zuordnungen mit (`schichtmodelle`: Kennung, Name, Zyklustage; wie
+`MODELL_FELDER_EIGEN`). In der eigenen Auskunft steht an einer Zuordnung statt `geaendertVon` nur `geaendertVonRolle` (Rolle
+aus dem Personendatensatz; unbekannt: weggelassen). Die Auskunft durch die Leitung bleibt beim gespeicherten Datensatz.
+Prüfung: `pruefungen/imp6-planwirkung.test.js` Q7.
+
+**Auskunft und Fassungen (W202, 05.12.2026, nur geprüft, nicht gebaut):** Seit P2-24 (b) kann ein Modell Fassungen mit
+Gültigkeitsbeginn tragen (`schichtmodellFassungen` auf Betriebsebene, Pflege in `src/ansichten/schichtmodelle.jsx`). Die
+Selbstauskunft (`auskunft.mjs`, `schichtmodelleDerPerson`) gibt heute nur die Grundfassung der eigenen Modelle aus
+(`MODELL_FELDER_EIGEN`: Kennung, Name, Zyklustage), keine Fassung. Befund:
+- Mit Planwirkung (`CENTRIC_SCHICHTMODELL_WIRKUNG` samt Stichtag) bestimmt ab `gueltigAb` die Fassung den Dienst der Person
+  (`fachpruefung.mjs` über `modellTageAm`). Die Auskunft zeigte dann eine Folge, die nicht mehr gilt. Nach dem Maßstab von
+  Variante C („ohne sie ist die Zuordnung nicht verständlich“) gehören die Fassungen der eigenen Modelle dazu.
+- Ohne Planwirkung (heute, Vorgabe aus) wirken Fassungen nicht auf den Plan der Person; die Lücke ist dann nur eine der
+  Vollständigkeit der Modelldefinition, keine falsche Angabe über ihre Dienste.
+- Personenbezug: Fassungen sind Betriebskonfiguration; personenbezogen sind nur die Stempel (`geaendertVon` = handelnde
+  Person der Leitung/Planung). Sie gehörten nicht in die Auskunft der Beschäftigten (wie `geaendertVonRolle` bei P2-25).
+- Spannung zur Sicht: `sicht.mjs` gibt Beschäftigten die Fassungen nicht (vorläufig, `[WEG, WEG]`). Eine Auskunft mit
+  Fassungen ginge weiter als die Lesesicht; das ist bei Art. 15 zulässig, sollte aber bewusst entschieden werden.
+Empfehlung (Betreiberentscheidung nötig, Kategorie C): vor dem Einschalten der Planwirkung die Fassungen der Modelle der
+eigenen Zuordnungen in die Selbstauskunft aufnehmen (nur `gueltigAb` und `tage`, ohne Stempel), gleich für die Auskunft
+durch die Leitung. Aufwand klein (eine Funktion in `auskunft.mjs`, eine Prüfung in `imp6-planwirkung` Q7). Ohne Entscheidung
+bleibt die Auskunft wie heute; solange die Planwirkung aus ist, entsteht keine falsche Angabe.
+
+**Stichtag (P2-27, Betreiberentscheidung 2026-11-25: Variante B, gebaut 2026-12-03, `w2/server`):** `CENTRIC_SCHICHTMODELL_WIRKUNG_AB`
+(JJJJ-MM-TT, `server/lib/schalter.mjs`). Ohne gültigen Stichtag wirkt `CENTRIC_SCHICHTMODELL_WIRKUNG=true` nicht
+(`schichtmodellWirkungWirksam`, fail-closed; Warnung in `/einrichten/umgebung`). Die Planrechnung fragt je Tag
+`schichtmodellWirkungAm(d)` (`server/lib/fachpruefung.mjs`): vor dem Stichtag wörtlich wie AUS — `planDienst`, `schichtfolgeAm`,
+`abweichendVomBetriebsmodell`, Postenbesetzung (`isteinfrieren.mjs`), Schutzrechnung (`schutzdurchsetzung.mjs`), Ersatzvorschlag
+(`engine/einsatz.mjs`), Serverdienst und Schreibweg der Teilrollen (`schichtfolge-teilrollen.mjs`). Die Oberfläche bekommt den
+Stichtag mit `schichtmodellWirkung` als `schichtmodellWirkungAb` im GET und schaltet ohne ihn nicht ein (`src/speicher.js`).
+Grenze: `wirkungsVorpruefung` und die Klärungsliste rechnen weiter ohne Stichtag (Bericht, keine Planrechnung). Prüfung:
+`imp6-planwirkung` ST, `imp6-verdrahtung` W1/C1, `imp6-mehrfachmodelle` 10, `imp6-offline-merker` O5.
+
 ## Offene Fragen an den Betreiber
 
 1. Gilt „ab morgen“ als frühester Wechsel, oder darf ein Wechsel für **heute** gelten (laufende Schichten)?
@@ -153,6 +199,8 @@ eigene Entsprechung (sie steht in der SSOT-Notiz zu IMP-7 als Punkt (e)).
 | 6 | Wirkung auf die Planrechnung einschalten (`dienstAm`/Oberfläche): ja, und wann? | **offen**, nicht entschieden |
 | 7 | Art. 15 DSGVO: Auskunft/`LUECKEN_SELBST` für `schichtmodellZuordnungen` (rechtliche Einschätzung, gehört zu Frage 4) | **offen**, rechtliche Einschätzung nötig |
 | 8 | `/api/wiederherstellen` umgeht den historischen Schutz; hingenommen nur, solange die Zuordnungen keine Planwirkung haben | **offen**, Voraussetzung vor Frage 6 |
+
+> Stand 2026-12-12: Die Zeilen 6 bis 8 sind überholt. Die Fragen sind entschieden und hinter Schalter gebaut (`ENTSCHEIDUNGSLISTE.md` P2-25 bis P2-31); die Schalter bleiben aus.
 
 ## Oberfläche: Pflege für Planung, Leitung, Kundenrolle (Branch `acc45/imp/imp-6-ui`, 2026-11-20)
 
@@ -309,6 +357,10 @@ entschieden sind:
    weiter mit den Modellen, bis er wieder online liest. Vor AN klären: gemerkte Antwort nicht als Quelle des Merkers nehmen
    (oder beim Abschalten den Speicher verwerfen). Gilt ebenso für `schichtfolgeServer` (Teilrollen, unten): `lies` übernimmt
    es wie den Merker auch aus der gemerkten Antwort — bewusst gleich behandelt, die Lösung gehört zu diesem Punkt.
+   **Erledigt (2026-12-03, Branch `w2/server`):** `lies` übernimmt beide Angaben nur noch aus einer echten Antwort
+   (`!ausSpeicher`); eine gemerkte Antwort ändert nichts, Kaltstart offline = aus. Ohne Serverdienst fehlt das Kennzeichen
+   beim Schreiben, der Server nimmt die Betriebsfolge als gesehenen Plan (`abweichungenTeilrollen`). Prüfung:
+   `pruefungen/imp6-offline-merker.test.js`.
 
 ## Teilrollen: vom Server gerechneter Dienst (Vorbedingung 1, Branch `acc45/imp6/teilrollen-serverdienst`, 2026-11-20)
 
@@ -333,7 +385,8 @@ wie die Personensicht der Schichtverantwortung. Wert: `null` = an diesem Tag Bet
   des Fensters nicht still das Betriebsmodell zeigt. Laut Review #436 (B2) ist das vermeidbar und keine Kategorie B: offene
   Entscheidung **P2-29** vor AN.
 - Entwurfstage der Beschäftigten: `personTag` zeigt dort wie bisher keinen Plan (`sichtEntwuerfe`); die Angabe filtert sie aber
-  nicht (offene Entscheidung **P2-31**).
+  nicht (offene Entscheidung **P2-31**). W71: Variante B gebaut — Beschäftigte (Rolle `mitarbeiter`) bekommen Entwurfstage als
+  `null` (`istEntwurfstag`, wie `planOhneEntwurf`); Schichtverantwortung und Betriebsrat unverändert. Opus-Review offen.
 
 **Oberfläche.** `src/speicher.js` (`lies`) setzt die Angabe allein aus der Antwort (`schichtfolgeServerSetzen`, ungültige Form
 = keine Angabe). `planDienst` und `schichtfolgeAm` (`fachpruefung.mjs`) lesen sie nur im AUS-Zweig der eigenen Rechnung:
@@ -380,7 +433,8 @@ entschiedenen Stand. Volle Rollen: unverändert (sie rechnen selbst mit allen Zu
 4. **Ersatzvorschlag** an Lücken-/Klärungstagen und an „offenen“ Tagen (außerhalb des Fensters): Teilrollen bekommen nur den Dienst,
    nicht die Art der Lage; der neutrale Grund „kein Schichtmodell an diesem Tag“ erscheint nur bei vollen Rollen (Teilrollen: wie
    ein Tag ohne Dienst der Folge gewertet, Grund „in der Dienstphase“, +8). Nur Rangfolge eines Vorschlags, kein Schreibweg.
-   Offene Entscheidung vor AN: **P2-30**.
+   Offene Entscheidung vor AN: **P2-30** — entschieden und gebaut (W71 P6 (7), Variante B: Lage-Art je Tag für Teilrollen,
+   neutrale Bewertung; docs/acc45/W71-TEILWEISE.md).
 6. **Mitteilung „eigene Zuordnung“** (Review #436 B2): siehe Abschnitt „Sicht“; vermeidbar, offene Entscheidung vor AN **P2-29**
    (Datenschutzbeauftragter/Betreiber; datensparsame Alternative dort).
 7. **Entwurfstage** (B4): `schichtfolgeServer` filtert Entwurfstage nicht (Beschäftigte sehen dort in der Oberfläche weiter keinen

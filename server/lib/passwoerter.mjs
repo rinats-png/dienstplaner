@@ -50,12 +50,16 @@
    ========================================================================== */
 
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { hatSteuerzeichen } from "./adressen.mjs";
 
-/* Kennwerte der Ablage. N = 2^15 heißt rund 32 MB je Prüfung — spürbar
-   für einen Angreifer mit Millionen Versuchen, tragbar für eine einzelne
-   Anmeldung. Die Werte stehen im Ablageformat, damit sie sich später
-   anheben lassen, ohne bestehende Einträge zu brechen. */
-const N = 32768, R = 8, P = 1, LAENGE = 32;
+/* Kennwerte der Ablage. N = 2^17 heißt rund 128 MB je Prüfung (OWASP-
+   Empfehlung, SI-P14) — teuer für einen Angreifer mit Millionen Versuchen,
+   tragbar für eine einzelne Anmeldung. Die Werte stehen im Ablageformat,
+   damit ältere Prüfwerte (z. B. N = 32768) weiterhin über passwortPruefen
+   verifiziert und per veraltet() transparent erneuert werden können. */
+const N = 131072, R = 8, P = 1, LAENGE = 32;
+
+export const SCRYPT_KENNWERTE = Object.freeze({ N, R, P, LAENGE });
 
 /** Die Kennung des Verfahrens im Ablageformat. `a1` bliebe für argon2 frei. */
 const VERFAHREN = "s1";
@@ -181,6 +185,10 @@ export function pruefeRegel(passwort, verboten = []) {
     return { ok: false, grund: `Mindestens ${MINDESTLAENGE} Zeichen — gern eine Wortfolge mit Leerzeichen.` };
   if (zeichen > HOECHSTLAENGE)
     return { ok: false, grund: `Höchstens ${HOECHSTLAENGE} Zeichen.` };
+  if (p.trim().length === 0)
+    return { ok: false, grund: "Das Passwort darf nicht nur aus Leerzeichen bestehen." };
+  if (hatSteuerzeichen(p))
+    return { ok: false, grund: "Das Passwort enthält unzulässige Steuer- oder unsichtbare Zeichen." };
 
   const g = glatt(p);
   if (SPERRLISTE.has(g))

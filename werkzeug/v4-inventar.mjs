@@ -49,10 +49,50 @@ export const FAMILIEN = {
 
 /**
  * Familie und Zweck je Datei. Zuordnung ist ein Urteil (Dateiname, Exporte, Navigation), keine Messung.
- * Fehlt eine Datei hier, bekommt sie die Familie „offen“; der Test warnt, `--streng` endet mit Exit 1.
+ * Fehlt eine Datei hier, bekommt sie die Familie „offen“; der Test (pruefungen/v4-inventar.test.js) wird rot (seit W107), `--streng` endet mit Exit 1.
  */
 export const ZUORDNUNG = {
+  "src/ansichten/AltplanUploadPanel.jsx": ["querschnitt", "Lokaler Altplan-Upload, Strukturprüfung und Schwärzungsvorschau (F7B)"],
+  "src/ansichten/BranchenregelwerkeEditor.jsx": ["querschnitt", "Branchenbezogene Regelwerke BDSW und AVR Diakonie (PB-35)"],
+  "src/ui/rueckfrage.jsx": ["querschnitt", "Bestätigungs- und Eingabedialoge (Crystal 1.5)"],
   "src/App.jsx": ["querschnitt", "Anwendungsschale: Navigation, Ansichtswahl, Dialogblock, Stil"],
+  /* W107 (Regel des Koordinators, 04.12.2026): Jede bisher nicht zugeordnete Datei gehört zur Hauptansicht, über die sie in
+     src/app/navigation.js bzw. im Routing erreichbar ist; bei mehreren Wegen gilt der erste Navigationsweg; reine Bausteine
+     bleiben Querschnitt. Alle elf sind nach der Basis ihrer Zeile entstanden bzw. dort unverändert (schichtmodelle.jsx).
+     Datei → Hauptansicht ← Beleg (erster Weg):
+       anheftungen.jsx           → Plan/Dienstplan     ← Heute › Meine Schichten (meineschichten.jsx; auch Monatsplan, Telefon)
+       monatsplan-personen.jsx   → Plan/Dienstplan     ← Planen › Monatsplan (monatsplan.jsx)
+       planer-steuerung.jsx      → Plan/Dienstplan     ← Planen › Monatsplan (monatsplan.jsx; später Verwaltung › Einstellungen)
+       planer-vorschlag.jsx      → Plan/Dienstplan     ← Planen › Monatsplan (monatsplan.jsx)
+       schichtmodelle.jsx        → Plan/Dienstplan     ← Planen › Schichtfolge (schichtfolge.jsx)
+       zugangsuebergang.jsx      → Personal            ← Team › Personal (App.jsx, aktiveView "personal", nur Leitung)
+       import-schicht.jsx        → Import              ← Import (import.jsx, Schichtzyklus-Zweig)
+       ki-steuerung.jsx          → Einstellungen/Verw. ← Verwaltung › Einstellungen (einstellungen.jsx)
+       lohnfreigabe-freigaben.jsx → Betreiberkonsole   ← Betreiber › Selbststarts (selbststarts.jsx)
+       konto.jsx                 → Einstieg            ← Einstieg vor der App (main.jsx: Konto-Anmeldung, Verifizieren, Zurücksetzen)
+       resturlaub-hinweise.jsx   → Einstellungen/Verw. ← Verwaltung › Betrieb (ResturlaubSchalter, App.jsx Betrieb); das Band über jeder
+                                                         Ansicht ist kein Navigationsweg */
+  "src/konto.jsx": ["einstellung", "Konto-Anmeldung, Verifizieren, Zurücksetzen (Einstieg)"],
+  "src/ansichten/anheftungen.jsx": ["plan", "Planer: Anheftungen"],
+  "src/ansichten/monatsplan-personen.jsx": ["plan", "Monatsplan: Personenzeilen"],
+  "src/ansichten/planer-steuerung.jsx": ["plan", "Planer-Steuerung und Verteilung"],
+  "src/ansichten/planer-vorschlag.jsx": ["plan", "Planer: Vorschlag übernehmen und zurücknehmen"],
+  "src/ansichten/schichtmodelle.jsx": ["plan", "Schichtmodelle und Zuordnungen je Person"],
+  "src/ansichten/zugangsuebergang.jsx": ["personal", "Gemeinsame Zugangscodes (B3-2)"],
+  "src/ansichten/import-schicht.jsx": ["personal", "Import Schichtzyklus"],
+  "src/ansichten/ki-steuerung.jsx": ["einstellung", "KI-Steuerung, Betriebsrat-Pause"],
+  "src/ansichten/entwurfsmodell-steuerung.jsx": ["einstellung", "Freigabemodell mit Entwurf: Nachweis, Einschalten, Migration"],
+  "src/ansichten/automatisierung/AusfallketteLeitstand.jsx": ["lage", "Ausfallmanagement und laufende Nachbesetzungsketten (P0-C)"],
+  "src/ansichten/automatisierung/AutomatikEinstellungen.jsx": ["einstellung", "Automatisierungseinstellungen (Opt-in, P0-A/P0-C)"],
+  "src/ansichten/automatisierung/EinsatzangeboteKarte.jsx": ["standort", "Anonymisierte Einsatzangebote (P0-C)"],
+  "src/ansichten/automatisierung/Modellvergleich.jsx": ["plan", "Dienstmodell-Vergleich und Stresstest (P0-B)"],
+  "src/ansichten/automatisierung/PlanungsreifeKarte.jsx": ["plan", "Planungsreife-Karte mit Sprungzielen (P0-A)"],
+  "src/ansichten/betreibermeldungen.jsx": ["betreiber", "Meldungen der Überwachung"],
+  "src/ansichten/betreiber-governance.jsx": ["betreiber", "Sicherungen, Datenschutz und Löschbuch (FB6-14)"],
+  "src/ansichten/betreiber-ki-loeschkontrolle.jsx": ["betreiber", "Datenschutz und KI-Löschkontrolle (§ 6, W10)"],
+  "src/ansichten/betreiberdienstmodelle.jsx": ["betreiber", "Dienstmodellvergleich und -übernahme je Mandant (P0-B, FB6-08)"],
+  "src/ansichten/lohnfreigabe-freigaben.jsx": ["betreiber", "Betreiberfreigabe des Lohnfreigaberechts"],
+  "src/ansichten/resturlaub-hinweise.jsx": ["einstellung", "Resturlaub-Hinweise: Schalter in Betrieb, Band der Anwendungsschale"],
   "src/betreiber-2fa.jsx": ["einstellung", "Zwei-Faktor für Betreiber und Zugänge"],
   "src/main.jsx": ["einstellung", "Einstieg: Anmeldung, Registrierung, Fehlerseiten vor der App"],
   "src/marke.jsx": ["querschnitt", "C-Bildmarke (SVG/Canvas)"],
@@ -73,6 +113,7 @@ export const ZUORDNUNG = {
   "src/ansichten/auftraggeberbericht.jsx": ["auswertung", "Leistungsnachweis für Auftraggeber"],
   "src/ansichten/ausgleichplanen.jsx": ["plan", "Ausgleich planen"],
   "src/ansichten/belastbarkeit.jsx": ["auswertung", "Belastbarkeit des Plans"],
+  "src/ansichten/personalansatz.jsx": ["auswertung", "Belastbarkeit: Personalansatz und Ausfallannahme (F10/F14, nur Enterprise)"],
   "src/ansichten/belastung.jsx": ["auswertung", "Belastung je Person"],
   "src/ansichten/bereitschaft.jsx": ["plan", "Bereitschaftsplan"],
   "src/ansichten/bestaetigungsfrage.jsx": ["querschnitt", "Bestätigungsdialog"],
@@ -80,6 +121,9 @@ export const ZUORDNUNG = {
   "src/ansichten/betreiber-tarife.jsx": ["betreiber", "Tarife"],
   "src/ansichten/betreiberdetail.jsx": ["betreiber", "Mandantendetail"],
   "src/ansichten/betreibermandanten.jsx": ["betreiber", "Mandantenliste"],
+  "src/ansichten/betreiberrabatte.jsx": ["betreiber", "Rabatte, Aktionen und KI-Guthaben"],
+  "src/ansichten/betreibergrosskunden.jsx": ["betreiber", "Großkunden, Preisliste, Angebotsrechner und Wiedervorlagen"],
+  "src/ansichten/einrichtungszugriff.jsx": ["betreiber", "Kundengenehmigter Einrichtungszugriff (Betreiber und Leitung)"],
   "src/ansichten/betreiberrechnungen.jsx": ["betreiber", "Rechnungen"],
   "src/ansichten/betriebsmittel.jsx": ["standort", "Betriebsmittel"],
   "src/ansichten/datenmitnahme.jsx": ["auswertung", "Datenmitnahme (Export)"],
@@ -91,6 +135,8 @@ export const ZUORDNUNG = {
   "src/ansichten/einarbeitung.jsx": ["personal", "Einarbeitung"],
   "src/ansichten/einheitwahl.jsx": ["querschnitt", "Einheitenwahl"],
   "src/ansichten/einladungen.jsx": ["einstellung", "Einladungen und Zugänge"],
+  "src/ansichten/einladungen-stapel.jsx": ["einstellung", "Stapeleinladung der Leitung (Teil der Einladungsmaske)"],
+  "src/ansichten/eigenzugang.jsx": ["personal", "Eigenen Zugang sperren"],
   "src/ansichten/einsatzorte.jsx": ["standort", "Einsatzorte mit Koordinaten"],
   "src/ansichten/einsatzplan.jsx": ["plan", "Personaleinsatz"],
   "src/ansichten/einsatzregelliste.jsx": ["pruefung", "Einsatzregeln"],
@@ -104,6 +150,8 @@ export const ZUORDNUNG = {
   "src/ansichten/handbuch.jsx": ["querschnitt", "Handbuch"],
   "src/ansichten/hilfe-frage.jsx": ["querschnitt", "Hilfe: Frage stellen"],
   "src/ansichten/hilfe.jsx": ["querschnitt", "Hilfe"],
+  "src/ansichten/monatsklaerung.jsx": ["querschnitt", "Monatsklärung der Leitung (Abrechnungsdaten, Lohnklärung)"],
+  "src/ansichten/rueckmeldungen.jsx": ["querschnitt", "Hilfe, Startseite, Betreiber: Rückmeldungen und Support (Beschlüsse 106/107)"],
   "src/ansichten/import-datei.jsx": ["personal", "Personalimport aus Datei"],
   "src/ansichten/import.jsx": ["personal", "Import"],
   "src/ansichten/jahresansicht.jsx": ["plan", "Jahresansicht"],
@@ -141,6 +189,10 @@ export const ZUORDNUNG = {
   "src/ansichten/pakete.jsx": ["betreiber", "Pakete"],
   "src/ansichten/personal.jsx": ["personal", "Personal"],
   "src/ansichten/personalakte.jsx": ["personal", "Personalakte"],
+  "src/ansichten/arbeitszeitverteilung.jsx": ["personal", "Personalakte: Arbeitszeitverteilung (Entscheidung 2026-12-12)"],
+  "src/ansichten/urlaubsanspruch.jsx": ["personal", "Personalakte: Urlaubsanspruch berechnen (Entscheidung 2026-12-12, 19:00)"],
+  "src/ansichten/urlaubsfristen.jsx": ["personal", "Personal und Personalakte: Resturlaub und Fristen (Betreiberauftrag 13.12.)"],
+  "src/ansichten/s34a.jsx": ["personal", "Nachweise: Bewachung nach § 34a GewO (Entscheidung 2026-12-12)"],
   "src/ansichten/planfreigabeschalter.jsx": ["einstellung", "Schalter Planfreigabe"],
   "src/ansichten/planstand.jsx": ["plan", "Planstand"],
   "src/ansichten/planungsreife.jsx": ["pruefung", "Planungsreife (Prüfliste vor dem Planen)"],
@@ -159,6 +211,7 @@ export const ZUORDNUNG = {
   "src/ansichten/selbststarts.jsx": ["betreiber", "Selbststarts"],
   "src/ansichten/sicherungausserhaus.jsx": ["einstellung", "Sicherung außer Haus"],
   "src/ansichten/sicherungenverwalten.jsx": ["einstellung", "Sicherungen verwalten"],
+  "src/ansichten/supportzugriff.jsx": ["einstellung", "Zeitbegrenzter Support-Lesezugriff (§ 19, W13)"],
   "src/ansichten/sondereinsaetze.jsx": ["plan", "Sondereinsätze"],
   "src/ansichten/speicherlage.jsx": ["querschnitt", "Speicher-, Offline- und Konfliktzustand"],
   "src/ansichten/standorte.jsx": ["standort", "Standorte"],
@@ -186,6 +239,12 @@ export const ZUORDNUNG = {
   "src/ansichten/wunschdienste.jsx": ["zeit", "Wunschdienste"],
   "src/ansichten/zeitachse.jsx": ["lage", "Zeitachse"],
   "src/ansichten/intelligence/Aenderungsuebersicht.jsx": ["plan", "KI: Änderungsübersicht"],
+  "src/ansichten/intelligence/Erklaerer.jsx": ["plan", "KI: Plan- und Regel-Erklärer"],
+  "src/ansichten/intelligence/Governance.jsx": ["plan", "KI: Erklär- und Änderungsblatt"],
+  "src/ansichten/intelligence/Gutachten.jsx": ["plan", "KI: Plan-Gutachten"],
+  "src/ansichten/intelligence/AusfallVorschlag.jsx": ["plan", "KI: Ausfall-Vorschlag"],
+  "src/ansichten/intelligence/NachrichtenWerkstatt.jsx": ["plan", "KI: Nachrichten-Werkstatt"],
+  "src/ansichten/intelligence/FragenAnDaten.jsx": ["plan", "KI: Fragen an Daten"],
   "src/ansichten/intelligence/KiAntwort.jsx": ["querschnitt", "KI: Antwort"],
   "src/ansichten/intelligence/KiEntwurf.jsx": ["plan", "KI: Planentwurf"],
   "src/module/anlagen.jsx": ["standort", "Branchenmodul Anlagen"],
@@ -201,6 +260,10 @@ export const ZUORDNUNG = {
   "src/module/posten.jsx": ["standort", "Branchenmodul Posten"],
   "src/module/rotation.jsx": ["plan", "Branchenmodul Rotation"],
   "src/module/wachbuch.jsx": ["lage", "Branchenmodul Wachbuch"],
+  "src/module/LagerwellenAnsicht.jsx": ["plan", "Branchenmodul Lagerwellen (BE-12 Z3)"],
+  "src/module/RevierkontrolleAnsicht.jsx": ["standort", "Branchenmodul Revierkontrolle (BE-12 Z3)"],
+  "src/module/TourenplanAnsicht.jsx": ["plan", "Branchenmodul Tourenplan (BE-12 Z3)"],
+  "src/module/WechselschichtAnsicht.jsx": ["plan", "Branchenmodul komplexe Wechselschicht (BE-12 Z3)"],
   "src/ui/bausteine.jsx": ["querschnitt", "Grundbausteine: Card, Btn, Inp, Field, Leer, Laden …"],
   "src/ui/diagramme.jsx": ["querschnitt", "Diagramme"],
   "src/ui/dialogfokus.js": ["querschnitt", "Fokusführung in Dialogen"],
@@ -408,10 +471,11 @@ export const formErreicht = (stufe) => FORM_ERREICHT.has(stufe);
  */
 export const HAUPTANSICHT_DATEIEN = {
   Einstieg: ["src/main.jsx", "src/startbild.jsx", "src/verlustweg.jsx", "src/betreiber-2fa.jsx", "src/rechtstexte.jsx",
-    "src/marke.jsx", "src/ansichten/anmeldung.jsx", "src/ansichten/mailbestaetigung.jsx", "src/ansichten/ladefehler.jsx"],
+    "src/marke.jsx", "src/ansichten/anmeldung.jsx", "src/ansichten/mailbestaetigung.jsx", "src/ansichten/ladefehler.jsx",
+    "src/konto.jsx"], /* W107 */
   Telefonschale: ["src/ansichten/mobil.jsx"],
   Speicherlage: ["src/ansichten/speicherlage.jsx", "src/ansichten/teilkonflikt.jsx"],
-  Import: ["src/ansichten/import.jsx", "src/ansichten/import-datei.jsx"],
+  Import: ["src/ansichten/import.jsx", "src/ansichten/import-datei.jsx", "src/ansichten/import-schicht.jsx"], /* W107 */
   Selbsttest: ["src/pruefung.jsx", "src/ansichten/testablauf.jsx"],
 };
 export const HAUPTANSICHTEN = ["Einstieg", "Plan/Dienstplan", "Personal", "Zeit/Abrechnung", "Import",

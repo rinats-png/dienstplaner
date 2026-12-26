@@ -1,0 +1,289 @@
+/* Crystal 1.5 Struktur-CSS für Zahlungsstatus, Rücklastschrift & Testrechnung (W63-ZAHLUNG-RECHNUNG).
+   0 Farb-Literale: ausschließlich --v4-* und --c15-* Tokens (Crystal Light + Midnight Amber). */
+
+.c15-zahl-karte {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.c15-zahl-karte .sel,
+.c15-zahl-karte .inp {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.c15-zahl-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px var(--pad-x, 20px);
+}
+
+.c15-zahl-kopf > *,
+.c15-zahl-filter > *,
+.c15-zahl-form-reihe > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.c15-zahl-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.c15-zahl-form {
+  display: grid;
+  gap: 12px;
+  padding: 14px var(--pad-x, 20px) 18px;
+  border-top: 1px solid var(--v4-line);
+  min-width: 0;
+}
+
+.c15-zahl-form-reihe {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.c15-zahl-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  align-items: center;
+}
+
+@media screen and (forced-colors: none) {
+  :root[data-v4-app] .c15-zahl-aktionen .btn-primary:not(:disabled) {
+    background-color: var(--v4-accent);
+    background-image: none;
+    color: var(--v4-auf-akzent);
+    border-color: var(--v4-accent);
+    box-shadow: none;
+  }
+
+  :root[data-v4-app] .c15-zahl-aktionen .btn-primary:hover:not(:disabled) {
+    background-color: var(--v4-accent-hi);
+    background-image: none;
+    color: var(--v4-auf-akzent);
+    border-color: var(--v4-accent-hi);
+    filter: none;
+  }
+
+  :root[data-v4-app] .c15-zahl-aktionen .btn-primary:focus-visible:not(:disabled) {
+    outline: var(--v4-fokus-breite) solid var(--v4-focus);
+    outline-offset: var(--v4-fokus-abstand);
+    box-shadow: 0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen);
+  }
+}
+
+.c15-zahl-liste {
+  display: grid;
+}
+
+.c15-zahl-zeile {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 14px var(--pad-x, 20px);
+  border-top: 1px solid var(--v4-line);
+  font-size: 13.5px;
+  min-width: 0;
+}
+
+.c15-zahl-info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 min(100%, 240px);
+}
+
+.c15-zahl-zeile-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.c15-zahl-titel {
+  font-weight: 600;
+  color: var(--v4-text);
+  overflow-wrap: anywhere;
+}
+
+.c15-zahl-meta {
+  font-size: 12.5px;
+  color: var(--v4-dim);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.c15-zahl-betrag {
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--v4-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.c15-zahl-warnung {
+  padding: 8px 12px;
+  border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  border-left: 3px solid var(--v4-danger);
+  box-shadow: var(--c15-kante);
+  background: var(--v4-danger-light);
+  color: var(--v4-danger);
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.c15-zahl-ok {
+  padding: 10px 14px;
+  margin: 12px var(--pad-x, 20px) 0;
+  border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  border-left: 3px solid var(--v4-ok);
+  box-shadow: var(--c15-kante);
+  background: var(--v4-ok-light);
+  color: var(--v4-ok);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.c15-zahl-fehler {
+  padding: 10px 14px;
+  margin: 12px var(--pad-x, 20px) 0;
+  border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  border-left: 3px solid var(--v4-danger);
+  box-shadow: var(--c15-kante);
+  background: var(--v4-danger-light);
+  color: var(--v4-danger);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.c15-zahl-leer {
+  padding: 16px var(--pad-x, 20px);
+  color: var(--v4-dim);
+  font-size: 13.5px;
+}
+
+.c15-zahl-rl-box {
+  box-sizing: border-box;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  margin-top: 8px;
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
+  background: var(--v4-flaeche-still);
+  box-shadow: var(--c15-kante);
+  width: 100%;
+  min-width: 0;
+}
+
+.c15-zahl-steuern {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.c15-zahl-check {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13.5px;
+  color: var(--v4-text);
+}
+
+.c15-zahl-abgleich {
+  display: grid;
+  border-top: 1px solid var(--v4-line);
+  min-width: 0;
+}
+
+.c15-zahl-abgleich-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px var(--pad-x, 20px);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--v4-text);
+}
+
+.c15-zahl-hinweis {
+  font-size: 12.5px;
+  color: var(--v4-dim);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px) {
+  .c15-zahl-filter {
+    width: 100%;
+  }
+
+  .c15-zahl-filter > div {
+    flex: 1 1 min(100%, 220px);
+  }
+}
+
+@media (max-width: 560px) {
+  .c15-zahl-karte .btn,
+  .c15-zahl-karte .btn-sm,
+  .c15-zahl-check {
+    min-height: 44px;
+  }
+
+  .c15-zahl-filter > div {
+    flex: 1 1 100%;
+  }
+
+  .c15-zahl-kopf .btn,
+  .c15-zahl-steuern .btn,
+  .c15-zahl-aktionen .btn {
+    flex: 1 1 auto;
+  }
+
+  .c15-zahl-betrag {
+    flex: 1 1 100%;
+  }
+
+  .c15-zahl-kopf,
+  .c15-zahl-form,
+  .c15-zahl-zeile {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .c15-zahl-ok,
+  .c15-zahl-fehler {
+    margin-left: 14px;
+    margin-right: 14px;
+  }
+
+  .c15-zahl-form-reihe {
+    grid-template-columns: 1fr;
+  }
+
+  .c15-zahl-steuern {
+    width: 100%;
+  }
+}

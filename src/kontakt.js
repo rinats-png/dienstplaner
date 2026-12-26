@@ -10,17 +10,16 @@
    Hilfebereich, im Hinweis zum Testablauf, in den Fehlermeldungen.
 
    Der Wert kommt bevorzugt aus der Umgebung (VITE_KONTAKT_MAIL), damit ein
-   eigener Betrieb ihn setzen kann, ohne den Quelltext anzufassen. Die
-   Voreinstellung ist der Platzhalter aus den Rechtstexten — sie steht als
-   solcher erkennbar da und nicht als erfundene, echt aussehende Adresse.
+   eigener Betrieb ihn setzen kann, ohne den Quelltext anzufassen. Ohne Angabe
+   gilt dieselbe öffentliche Kontaktadresse wie in server/lib/kontakt.mjs.
    ========================================================================== */
 
 const ausUmgebung = (schluessel) => {
   try { return (import.meta.env || {})[schluessel] || null; } catch { return null; }
 };
 
-/** Adresse für Rückfragen. Siehe rechtliches/PLATZHALTER.md. */
-export const HILFE_MAIL = ausUmgebung("VITE_KONTAKT_MAIL") || "kontakt@example.org";
+/** Adresse für Rückfragen (dieselbe Vorgabe wie server/lib/kontakt.mjs). */
+export const HILFE_MAIL = ausUmgebung("VITE_KONTAKT_MAIL") || "info@centric-dienstplanung.de";
 
 /** Telefon, falls hinterlegt. Ohne Wert erscheint die Zeile gar nicht. */
 export const HILFE_TELEFON = ausUmgebung("VITE_KONTAKT_TELEFON") || null;
@@ -29,7 +28,7 @@ export const HILFE_TELEFON = ausUmgebung("VITE_KONTAKT_TELEFON") || null;
 export const HILFE_ZEITEN = ausUmgebung("VITE_KONTAKT_ZEITEN")
   || "Werktags 8 bis 18 Uhr. Außerhalb dieser Zeiten per E-Mail.";
 
-/** Ist die Adresse noch der Platzhalter? Dann muss die Oberfläche das sagen. */
+/** Ist die Adresse noch der frühere Platzhalter? Dann muss die Oberfläche das sagen. */
 export const KONTAKT_UNGESETZT = HILFE_MAIL === "kontakt@example.org";
 
 /**

@@ -9,7 +9,7 @@
    ========================================================================== */
 import { bereitschaftAnrechnung } from "../../server/lib/modul-bereitschaftsdienst.mjs";
 
-const stunden = (min) => `${Math.round(min / 6) / 10} h`;
+const stunden = (min) => `${(Math.round(min / 6) / 10).toLocaleString("de-DE")} h`;
 
 /** @param {{ m: any, datum: string, personen?: Record<string, string> }} props  personen: Kennung → Anzeigename */
 export function BereitschaftsUebersicht({ m, datum, personen = {} }) {
@@ -24,7 +24,7 @@ export function BereitschaftsUebersicht({ m, datum, personen = {} }) {
       {dienste.map(({ pid, e, stufe }) => {
         const a = bereitschaftAnrechnung(e, stufe);
         return (
-          <article key={pid} style={{ border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere" }}>
+          <article key={pid} style={{ border: "1px solid var(--v4-line-soft)", background: "var(--v4-flaeche-still)", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere" }}>
             <h3 style={{ margin: 0, fontSize: 15 }}>{personen[pid] || "Person"}</h3>
             <p style={{ margin: "6px 0 0" }}>
               {stufe.name} ({stufe.art === "rufbereitschaft" ? "Rufbereitschaft" : "Bereitschaft"}) · {e.beginn}–{e.ende}

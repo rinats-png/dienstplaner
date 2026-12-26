@@ -23,14 +23,16 @@ export const alsZeit = (min) => {
  * Fall, bei einer Nachtschicht um 00:30 sehr wohl.
  */
 export function weckzeit(m, personId, datum) {
-  const p = m.personen.find((x) => x.id === personId);
+  const personen = Array.isArray(m && m.personen) ? m.personen : [];
+  const dienstarten = Array.isArray(m && m.dienstarten) ? m.dienstarten : [];
+  const p = personen.find((x) => x && x.id === personId);
   if (!p) return null;
   const w = { ...WECK_STD, ...(p.weckzeit || {}) };
   if (!w.aktiv) return null;
   if (!imDienst(p, datum) || abwesenheitAm(m, p.id, datum)) return null;
   const t = personTag(m, p, datum);
   if (!t || !t.dienstId) return null;
-  const da = m.dienstarten.find((x) => x.id === t.dienstId);
+  const da = dienstarten.find((x) => x && x.id === t.dienstId);
   if (!da) return null;
   if (w.nurWerktags && [0, 6].includes(pISO(datum).getDay())) return null;
 
@@ -63,7 +65,9 @@ export function kommendeWeckzeiten(m, personId, tage) {
    -------------------------------------------------------------------------- */
 
 export function verfuegbarkeitsBild(m, personId, tage) {
-  const p = m.personen.find((x) => x.id === personId);
+  const personen = Array.isArray(m && m.personen) ? m.personen : [];
+  const dienstarten = Array.isArray(m && m.dienstarten) ? m.dienstarten : [];
+  const p = personen.find((x) => x && x.id === personId);
   if (!p) return [];
   const out = [];
   for (let i = 0; i < (tage || 14); i++) {
@@ -71,7 +75,7 @@ export function verfuegbarkeitsBild(m, personId, tage) {
     if (!imDienst(p, d)) { out.push({ datum: d, frei: true }); continue; }
     if (abwesenheitAm(m, p.id, d)) { out.push({ datum: d, frei: true }); continue; }
     const t = personTag(m, p, d);
-    const da = t && t.dienstId ? m.dienstarten.find((x) => x.id === t.dienstId) : null;
+    const da = t && t.dienstId ? dienstarten.find((x) => x && x.id === t.dienstId) : null;
     out.push(da
       /* Nur die grobe Lage — vormittags, nachmittags, nachts. Das reicht
          zum Verabreden und verrät nichts über den Betrieb. */

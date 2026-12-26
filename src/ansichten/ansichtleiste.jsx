@@ -29,7 +29,7 @@ export function AnsichtLeiste({ sitz, akt, bereich, aktuell, anwenden }) {
         <div style={{ display: "flex", gap: 7, alignItems: "center" }}>
           <Inp value={name} placeholder="Name der Ansicht" autoFocus style={{ width: 180 }}
             onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && name.trim()) {
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && name.trim()) {
               akt.speichereAnsicht(bereich, name, aktuell); setName(""); setNeu(false); } }} />
           <Btn size="sm" kind="primary" disabled={!name.trim()}
             onClick={() => { akt.speichereAnsicht(bereich, name, aktuell); setName(""); setNeu(false); }}>

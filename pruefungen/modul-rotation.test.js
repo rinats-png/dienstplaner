@@ -17,11 +17,15 @@ import { REGELN_BRANCHEN, pruefeBranchenkatalog } from "../server/lib/branchenka
 import { BETRIEB } from "../server/lib/sicht.mjs";
 import { pruefeRegister } from "../src/regelregister.js";
 import { RotationUebersicht } from "../src/module/rotation.jsx";
+import { rotationEintragen, RotationPflege } from "../src/module/rotation-pflege.js";
+import { bestandFuerAntwort, zusammenfuehren } from "../server/lib/rechte.mjs";
+import { branchenBefunde } from "../server/lib/branchenbefunde.mjs";
 
 const EINHEITEN = [{ id: "ch", name: "Chirurgie" }, { id: "in", name: "Innere" }, { id: "nt", name: "Notaufnahme" }];
 const K = (liste) => Object.fromEntries(liste.map((e) => [`${e.id}|${e.von}`, e]));
 const EIN = (extra = {}) => ({ id: "r1", personId: "pers-anna", art: "einsatz", einheitId: "in", von: "2026-11-02", bis: "2026-11-10", ...extra });
-const ZUG = (extra = {}) => ({ id: "z1", personId: "pers-anna", art: "zugehoerigkeit", einheitId: "ch", von: "2026-01-01", bis: null, ...extra });
+const ZUG = (extra = {}) => ({ id: "z1", personId: "pers-anna", art: "zugehoerigkeit", einheitId: "ch", von: "2026-01-01", bis: null,
+  bestaetigt: "2025-12-20", vermerk: "Bestätigt durch die Leitung", ...extra });
 const AKTIV = BRANCHENMODULE.map((x) => (x.id === "rotation" ? { ...x, status: "vorlaeufig" } : x));
 const betrieb = ({ an = true, rot = [] } = {}) => ({
   id: "b1", pakete: ["klinik"], einheiten: EINHEITEN, rotationen: K(rot),
@@ -29,8 +33,8 @@ const betrieb = ({ an = true, rot = [] } = {}) => ({
 });
 
 describe("Registry, Katalog und Felder", () => {
-  it("Modul „geplant“, Klinik, Personenfeld, Regel; Registry stimmig", () => {
-    expect(modulVon("rotation")).toMatchObject({ pakete: ["klinik"], status: "geplant", datenfelder: ["rotationen"], personenfelder: ["rotationen"],
+  it("Modul „vorlaeufig“ (Live-Aktivierung), Klinik, Personenfeld, Regel; Registry stimmig", () => {
+    expect(modulVon("rotation")).toMatchObject({ pakete: ["klinik", "komplexe_wechselschicht"], status: "vorlaeufig", datenfelder: ["rotationen"], personenfelder: ["rotationen"],
       regelIds: ["ROTATION-UEBERSCHNEIDUNG-01"] });
     expect(pruefeModulRegistry()).toEqual([]);
     expect(pruefeBranchenkatalog()).toEqual([]);
@@ -110,6 +114,35 @@ describe("Überschneidungen (X2): Hinweis, kein stiller Eingriff", () => {
     expect(JSON.stringify(b)).not.toMatch(/pers-anna/);
     expect(rotationBefunde(betrieb({ an: false, rot: [EIN(), EIN({ id: "r2", einheitId: "nt" })] }))).toEqual([]);
   });
+  it("FB3-06: filtert nach Person und Tag und meldet nichts an fremden Zellen über branchenBefunde", () => {
+    const m = betrieb({ rot: [EIN(), EIN({ id: "r2", einheitId: "nt", von: "2026-11-08", bis: "2026-11-12" })] });
+    // Fremde Person am Tag der Überschneidung
+    expect(rotationBefunde(m, { module: AKTIV, personId: "pers-ben", tag: "2026-11-08" })).toEqual([]);
+    // Betroffene Person außerhalb der Überlappung (2026-11-08..2026-11-10)
+    expect(rotationBefunde(m, { module: AKTIV, personId: "pers-anna", tag: "2026-11-07" })).toEqual([]);
+    expect(rotationBefunde(m, { module: AKTIV, personId: "pers-anna", tag: "2026-11-11" })).toEqual([]);
+    // Betroffene Person an Start-, Mittel- und Endtag der Überlappung
+    for (const tag of ["2026-11-08", "2026-11-09", "2026-11-10"]) {
+      const b = rotationBefunde(m, { module: AKTIV, personId: "pers-anna", tag });
+      expect(b).toHaveLength(1);
+      expect(b[0].text).toContain(tag);
+      expect(JSON.stringify(b)).not.toMatch(/pers-anna/);
+    }
+    // explizites null / fehlender Tag-Typ → fail-closed leer
+    expect(rotationBefunde(m, { module: AKTIV, personId: null, tag: "2026-11-08" })).toEqual([]);
+    expect(rotationBefunde(m, { module: AKTIV, personId: "pers-anna", tag: null })).toEqual([]);
+    // Einbindung in branchenBefunde
+    const da = { id: "F" };
+    expect(branchenBefunde(m, da, "2026-11-09", { personenImDienst: () => [{ id: "pers-ben" }], person: { id: "pers-ben" }, heute: "2026-11-09", module: AKTIV })).toEqual([]);
+    expect(branchenBefunde(m, da, "2026-11-05", { personenImDienst: () => [{ id: "pers-anna" }], person: { id: "pers-anna" }, heute: "2026-11-05", module: AKTIV })).toEqual([]);
+    expect(branchenBefunde(m, da, "2026-11-09", { personenImDienst: () => [], heute: "2026-11-09", module: AKTIV })).toEqual([]);
+    expect(branchenBefunde(m, da, undefined, { personenImDienst: () => [{ id: "pers-anna" }], person: { id: "pers-anna" }, module: AKTIV })).toEqual([]);
+    const treffer = branchenBefunde(m, da, "2026-11-09", { personenImDienst: () => [{ id: "pers-anna" }], person: { id: "pers-anna" }, heute: "2026-11-09", module: AKTIV });
+    expect(treffer).toHaveLength(1);
+    expect(treffer[0]).toMatchObject({ regelId: "ROTATION-UEBERSCHNEIDUNG-01", stufe: "hinweis", art: "branche" });
+    expect(treffer[0].text).toContain("2026-11-09");
+    expect(JSON.stringify(treffer)).not.toMatch(/pers-anna/);
+  });
 });
 
 describe("Ziele als Checkliste (X3 b)", () => {
@@ -148,5 +181,53 @@ describe("Darstellung", () => {
   });
   it("ohne Rotation: Leerhinweis", () => {
     expect(renderToStaticMarkup(h(RotationUebersicht, { m: {}, datum: "2026-11-05", heute: "2026-11-06" }))).toMatch(/Noch keine Rotation/);
+  });
+});
+
+/* V14 / P11 (Betreiberentscheidung 2026-12-14): Eigene Einträge sind dem berechtigten Ersteller (Leitung, org.edit) unmittelbar
+   sichtbar; Veröffentlichung, Freigabe und Planwirkung bleiben getrennt. Echter Schreibweg, nur synthetische Daten. */
+describe("P11: eigene Einträge sind dem Ersteller sofort sichtbar", () => {
+  const LEITUNG = { rolle: "leitung", person: "l1", betrieb: 0 };
+  const person = (id, vorname, rolle) => ({ id, vorname, nachname: "Probe", rolle, bereich: "ch", status: "aktiv",
+    zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "ch" }] });
+  const bestand = () => ({ version: 3, stand: 1, session: null, mandanten: [{ ...betrieb(), name: "Haus",
+    dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00" }],
+    personen: [person("l1", "Lea", "leitung"), person("p1", "Pia", "planer"), person("ae", "Anna", "mitarbeiter")],
+    abweichungen: { "ae|2026-11-03": "F" }, freigaben: {}, planstaende: {}, nachrichten: [], protokoll: [] }] });
+  const sicht = (g, s = LEITUNG) => JSON.parse(JSON.stringify(bestandFuerAntwort(g, s))).mandanten[0];
+  const maske = (m) => renderToStaticMarkup(h(RotationPflege, { m, heute: "2026-11-02", schreibe: () => {} }));
+  const FAELLE = [
+    ["einsatz", { bis: "2026-11-10" }, "Anna Probe: Einsatz (befristet) Innere ab 2026-11-02 bis 2026-11-10"],
+    ["zugehoerigkeit", { bis: "" }, "Anna Probe: Wechsel der Zugehörigkeit Innere ab 2026-11-02"],
+    ["ziel", { bis: "" }, "Anna Probe: Ziel (Pflichtstation) Innere ab 2026-11-02 (Pflicht)"],
+  ];
+
+  it.each(FAELLE)("%s: sofort in der Maske, nach dem Speichern in der Antwort; Plan und Freigaben unverändert", (art, extra, zeile) => {
+    const g = bestand();
+    const gelesen = sicht(g);
+    const r = rotationEintragen(gelesen, { person: "ae", art, einheit: "in", von: "2026-11-02", pflicht: true, ...extra });
+    expect(r.grund).toBeUndefined();
+    /* Schon vor der Antwort des Servers (die Oberfläche übernimmt das Feld sofort). */
+    expect(maske({ ...gelesen, rotationen: r.rotationen })).toContain(zeile);
+    const gesendet = { ...bestandFuerAntwort(g, LEITUNG), mandanten: [{ ...gelesen, rotationen: r.rotationen }] };
+    const e = zusammenfuehren(g, JSON.parse(JSON.stringify(gesendet)), LEITUNG);
+    expect(e.verweigert).toBeFalsy();
+    const nachher = sicht(e);
+    expect(nachher.rotationen).toEqual(r.rotationen);
+    expect(maske(nachher)).toContain(zeile);
+    /* Getrennt: Das Eintragen veröffentlicht und gibt nichts frei, ändert keinen Plan und keine Zugehörigkeit. */
+    const [alt, neu] = [g.mandanten[0], e.mandanten[0]];
+    for (const feld of ["abweichungen", "freigaben", "planstaende", "nachrichten"]) expect(neu[feld], feld).toEqual(alt[feld]);
+    expect(neu.personen.find((p) => p.id === "ae").zugehoerigkeit).toEqual([{ ab: "2020-01-01", einheitId: "ch" }]);
+    /* Wirkung je Art wie beschlossen (X2, RO-3): Einsatz sofort, Wechsel erst nach Bestätigung, Ziel nie. */
+    expect(einheitAm(neu.rotationen, "ae", "2026-11-05")).toBe(art === "einsatz" ? "in" : null);
+  });
+
+  it("die Planung darf nicht eintragen (keine zusätzlichen Rechte)", () => {
+    const g = bestand();
+    const s = { rolle: "planer", person: "p1", betrieb: 0 };
+    const gelesen = JSON.parse(JSON.stringify(bestandFuerAntwort(g, s)));
+    gelesen.mandanten[0].rotationen = K([EIN({ personId: "ae" })]);
+    expect(zusammenfuehren(g, gelesen, s).verweigert).toMatch(/Organisationsleitung/);
   });
 });

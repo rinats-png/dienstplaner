@@ -55,6 +55,13 @@ describe("Stufen", () => {
     expect(G.oeffentlich(e)).toEqual({ status: 200, inhalt: { status: "ok" } });
   });
 
+  it("Probecontainer (W14 M-1): nur mit CENTRIC_PROBECONTAINER=ja meldet /gesund probecontainer: true; sonst unverändert", async () => {
+    const e = await G.zustand({ frisch: true });
+    expect(G.oeffentlich(e, { CENTRIC_PROBECONTAINER: "ja" })).toEqual({ status: 200, inhalt: { status: "ok", probecontainer: true } });
+    for (const w of [undefined, "", "true", "JA", "1", "nein"])
+      expect(G.oeffentlich(e, { CENTRIC_PROBECONTAINER: w }), String(w)).toEqual({ status: 200, inhalt: { status: "ok" } });
+  });
+
   it("Platz: Warnschwelle → warnung; Kritisch-Schwelle → Alarmstufe kritisch, nach außen aber warnung/200 (N1)", async () => {
     process.env.CENTRIC_GESUND_PLATZ_WARNUNG_PROZENT = "101";
     let e = await G.zustand({ frisch: true });
@@ -336,6 +343,44 @@ describe("Alarm", () => {
     expect(gesendet[0].zeit <= new Date(1_000_000 + 5 * 60000).toISOString()).toBe(true);
   });
 
+  /* W174 (Betreiberentscheidung F24): Warnungen nach Ursache und Identität. Eine bekannte Dauerwarnung (beschädigte
+     Scherbe: fehler mit Ursache „unlesbar“) verdeckt keine neue gleichrangige Warnung; neue Ursachen lösen sofort aus,
+     Wiederholungen derselben Warnung nicht (nur die Erinnerung nach wiederholungMs). */
+  const mitUrsache = (stufe, betroffen, ursachen = {}) => {
+    const e = ergebnis(stufe, betroffen);
+    for (const [n, u] of Object.entries(ursachen)) e.pruefungen[n] = { ...e.pruefungen[n], ursachen: u };
+    return e;
+  };
+  it("F24: Dauerwarnung „unlesbar“ verdeckt keine neue Warnung derselben Stufe (sicherung, dann 5xx) — sofort Alarm, Wiederholung nicht", async () => {
+    const gesendet = [];
+    const g = G.alarmGeber({ entprellungMs: 120000, wiederholungMs: 6 * 3600000, senden: async (n) => { gesendet.push(n); } });
+    let t = 1_000_000;
+    const schritt = (e) => { t += 60000; return g.beobachten(e, t); };
+    const scherbe = () => mitUrsache("warnung", ["fehler"], { fehler: ["unlesbar"] });
+    await schritt(scherbe()); await schritt(scherbe());
+    expect(await schritt(scherbe())).toBe("alarm");
+    for (let i = 0; i < 10; i++) expect(await schritt(scherbe())).toBeNull();          // dieselbe Warnung: begrenzt
+    /* Neue Ursache derselben Stufe in einer anderen Prüfung: sofort, ohne neue Entprellung. */
+    const mitSicherung = () => mitUrsache("warnung", ["fehler", "sicherung"], { fehler: ["unlesbar"] });
+    expect(await schritt(mitSicherung())).toBe("alarm");
+    expect(gesendet.at(-1)).toMatchObject({ art: "alarm", stufe: "warnung", betroffen: ["fehler", "sicherung"] });
+    for (let i = 0; i < 5; i++) expect(await schritt(mitSicherung())).toBeNull();
+    /* Neue Ursache in derselben Prüfung (5xx neben unlesbar): ebenfalls sofort. */
+    expect(await schritt(mitUrsache("warnung", ["fehler", "sicherung"], { fehler: ["5xx", "unlesbar"] }))).toBe("alarm");
+    expect(await schritt(mitUrsache("warnung", ["fehler", "sicherung"], { fehler: ["5xx", "unlesbar"] }))).toBeNull();
+    /* Eine bekannte Ursache, die kurz verschwand und wiederkommt, ist keine neue (in derselben Störung). */
+    expect(await schritt(scherbe())).toBeNull();
+    expect(await schritt(mitSicherung())).toBeNull();
+    /* Schwerer: wie bisher sofort. */
+    expect(await schritt(mitUrsache("kritisch", ["ablage", "fehler"], { fehler: ["unlesbar"] }))).toBe("alarm");
+    expect(gesendet.map((n) => n.art)).toEqual(["alarm", "alarm", "alarm", "alarm"]);
+    for (const n of gesendet) expect(Object.keys(n).sort()).toEqual(["art", "betroffen", "dienst", "stufe", "zeit"]);
+  });
+  it("F24: fehlerPruefen nennt die Ursachen (nur Zählernamen, keine Werte darüber hinaus)", async () => {
+    const t0 = Date.UTC(2026, 10, 3, 9, 0, 0);
+    expect((await G.zustand({ frisch: true, jetzt: t0 })).pruefungen.fehler.ursachen).toEqual([]);
+  });
+
   it("R1: Pendeln ok ↔ kritisch jede Minute alarmiert (Hysterese), binnen 5 min", async () => {
     const gesendet = [];
     const g = G.alarmGeber({ entprellungMs: 120000, wiederholungMs: 6 * 3600000, senden: async (n) => { gesendet.push(n); } });
@@ -378,12 +423,13 @@ describe("Alarm", () => {
     const empfangen = [];
     const srv = createServer((q, a) => { let t = ""; q.on("data", (d) => { t += d; }); q.on("end", () => { empfangen.push({ m: q.method, t }); a.end("ok"); }); });
     await new Promise((f) => srv.listen(0, "127.0.0.1", f));
+    const lokalErlaubt = { urlPruefen: (u) => ({ ok: true, url: u }) };
     try {
-      await G.webhookSender(`http://127.0.0.1:${srv.address().port}/haken`)({ dienst: "CENTRIC", art: "alarm" });
+      await G.webhookSender(`http://127.0.0.1:${srv.address().port}/haken`, lokalErlaubt)({ dienst: "CENTRIC", art: "alarm" });
       expect(empfangen).toHaveLength(1);
       expect(empfangen[0].m).toBe("POST");
       expect(JSON.parse(empfangen[0].t)).toEqual({ dienst: "CENTRIC", art: "alarm" });
-      await G.webhookSender("http://127.0.0.1:1/nix")({ a: 1 });   // wirft nicht
+      await G.webhookSender("http://127.0.0.1:1/nix", lokalErlaubt)({ a: 1 });   // wirft nicht
     } finally { await new Promise((f) => srv.close(f)); }
   });
 
@@ -394,8 +440,9 @@ describe("Alarm", () => {
     await new Promise((f) => ziel.listen(0, "127.0.0.1", f));
     const umleiter = createServer((_q, a) => { a.writeHead(307, { location: `http://127.0.0.1:${ziel.address().port}/x` }); a.end(); });
     await new Promise((f) => umleiter.listen(0, "127.0.0.1", f));
+    const lokalErlaubt = { urlPruefen: (u) => ({ ok: true, url: u }) };
     try {
-      await G.webhookSender(`http://127.0.0.1:${umleiter.address().port}/haken`)({ dienst: "CENTRIC" });
+      await G.webhookSender(`http://127.0.0.1:${umleiter.address().port}/haken`, lokalErlaubt)({ dienst: "CENTRIC" });
       expect(umgeleitetErreicht).toBe(0);
     } finally {
       await new Promise((f) => ziel.close(f));
@@ -449,6 +496,9 @@ describe("server.mjs: /gesund und Healthcheck", () => {
     const d = await (await fetch(`http://127.0.0.1:${port}/gesund?detail=1`)).json();
     expect(d.stufe).toBe("ok");
     expect(Object.keys(d.pruefungen)).toContain("platz");
+    /* BL-K1-15: die Erfolgskontrolle der Auslieferung liest die Zugangssperre aus dem Detail (nur lokal, nie nach außen) */
+    expect(d.zugangssperre).toEqual({ geschlossen: false, arten: [], raeume: 0 });
+    expect(Object.keys(d.pruefungen)).not.toContain("zugangssperre");
     const ueberProxy = await (await fetch(`http://127.0.0.1:${port}/gesund?detail=1`,
       { headers: { "x-forwarded-for": "203.0.113.9" } })).json();
     expect(ueberProxy).toEqual({ status: "ok" });

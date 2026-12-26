@@ -272,8 +272,8 @@ describe("P1 — Altbestand ohne qualifikationen", () => {
     }
     return m;
   };
-  it("Gegenprobe ohne Angleichen: die Startseite stürzt ab (der bisherige Fehler)", () => {
-    expect(() => prio(kaputt(), "leitung", { angleichen: false })).toThrow();
+  it("Gegenprobe ohne Angleichen: die Beschäftigtenansicht stürzt weiter ab; die Startseite ist seit W11 (Array.isArray) zusätzlich geschützt", () => {
+    expect(() => prio(kaputt(), "leitung", { angleichen: false })).not.toThrow();
     expect(() => mHeuteRoh(kaputt())).toThrow();
   });
   it("Mit dem Angleichen beim Lesen: Startseiten aller Rollen und die Beschäftigtenansicht rendern", () => {
@@ -591,11 +591,13 @@ describe("A-4 Nachtrag — Besetzungsanzeige: fehlender Bedarf heißt „Bedarf 
       expect(html).toContain(OFFEN);
     }
   });
-  it("besetzung und tagesband: bedarfOffen nur ohne festgelegten Bedarf; soll, diff und status wie bisher", () => {
+  it("besetzung und tagesband: bedarfOffen nur ohne festgelegten Bedarf; soll und diff wie bisher, status „offen“ (Nachtrag W79 F7)", () => {
     const m = mit("fehlt"), id = m.dienstarten[0].id;
     const b = FL.besetzung(m, FREITAG)[id];
     expect(b.bedarfOffen).toBe(true);
-    expect([b.soll, b.diff, b.status]).toEqual([0, b.anzahl, "ok"]);
+    /* Nachtrag W79 F7 (Betreiberentscheidung 04.12.2026 15:00): Bis W79 stand hier status „ok“. Nicht festgelegter Bedarf darf
+       nicht als erfüllt erscheinen — der Status ist jetzt der neutrale „offen“ (grau); soll und diff bleiben unverändert. */
+    expect([b.soll, b.diff, b.status]).toEqual([0, b.anzahl, "offen"]);
     expect(FL.tagesband(m, FREITAG).find((s) => s.da.id === id).bedarfOffen).toBe(true);
     const t = mit("teil"), tid = t.dienstarten[0].id;
     expect(FL.besetzung(t, FREITAG)[tid].bedarfOffen).toBe(true);

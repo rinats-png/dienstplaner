@@ -86,16 +86,17 @@ export function normalisieren(s, o = {}) {
     .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
-/** Zeichen außerhalb von Latin/Latin-1 (nach NFC) — außer üblicher deutscher
-    Typografie (Anführungen, Striche, Auslassung, Euro). Steuerzeichen C1 zählen
-    als fremd. Fail closed: kyrillische, griechische, CJK-, Vollbreiten-,
-    mathematische Zeichen, Emoji verwerfen das Paket (Review F2). */
+/** Zeichen außerhalb von Latin/Latin-1/Latin Extended-A (inkl. deutschem Groß-ẞ
+    U+1E9E, nach NFC) — außer üblicher deutscher Typografie (Anführungen, Striche,
+    Auslassung, Euro). Steuerzeichen C1 (U+0080–U+009F) zählen als fremd. Fail
+    closed: kyrillische, griechische, arabische, CJK-, Vollbreiten-, mathematische
+    Zeichen, BiDi-Steuerzeichen und Emoji verwerfen das Paket (Review F2). */
 const TYPOGRAFIE = new Set([0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2015, 0x2018, 0x2019, 0x201a, 0x201b, 0x201c, 0x201d,
   0x201e, 0x201f, 0x2020, 0x2021, 0x2022, 0x2026, 0x2030, 0x2032, 0x2033, 0x202f, 0x20ac, 0x2212]);
 function fremdeSchrift(s) {
   for (const c of s.normalize("NFC")) {
     const cp = /** @type {number} */ (c.codePointAt(0));
-    if (cp <= 0x7f || (cp >= 0xa0 && cp <= 0xff) || TYPOGRAFIE.has(cp)) continue;
+    if (cp <= 0x7f || (cp >= 0xa0 && cp <= 0x17f) || cp === 0x1e9e || TYPOGRAFIE.has(cp)) continue;
     return true;
   }
   return false;
@@ -114,6 +115,18 @@ const GATTUNG = new Set(["haus", "station", "wohnbereich", "bereich", "team", "g
 const NAMENSFELDER = ["vorname", "nachname", "name", "kuerzel", "kurz", "kurzname", "rufname", "geburtsname", "anzeigename"];
 const KONTAKTFELDER = ["email", "emailVorher", "emailGeaendert", "telefon", "mobil", "handy", "telefonPrivat"];
 const TIEFE_TEXTE = ["anschrift", "notfallkontakt", "notfall", "adresse"];
+const NOTFALL_STOPPWORT = new Set(["ehefrau", "ehemann", "ehepartner", "ehepartnerin", "partner", "partnerin",
+  "lebensgefaehrte", "lebensgefaehrtin", "lebensgefahrte", "lebensgefahrtin", "mutter", "vater", "eltern", "sohn",
+  "tochter", "kind", "kinder", "bruder", "schwester", "geschwister", "oma", "opa", "onkel", "tante", "nachbar",
+  "nachbarin", "freund", "freundin", "betreuer", "betreuerin", "vormund", "angehoerige", "angehoeriger", "angehoerigen",
+  "angehorige", "angehoriger", "angehorigen", "tel", "telefon", "mobil", "handy", "privat", "arbeit", "dienstlich",
+  "festnetz", "nummer", "notfall", "notfallkontakt", "kontakt", "anschrift", "adresse", "strasse", "str", "weg", "platz",
+  "allee", "gasse", "ring", "damm", "ufer", "wohnung", "etage", "stock", "links", "rechts", "mitte", "nord", "sued",
+  "sud", "ost", "west", "stadt", "ort", "plz", "und", "oder", "nur", "bei", "von", "aus", "mit", "fuer", "fur", "ueber",
+  "uber", "unter", "nach", "vor", "bis", "seit", "abends", "morgens", "tagsueber", "tagsuber", "nachts", "immer",
+  "bitte", "anrufen", "erreichen", "erreichbar", "frau", "herr", "herrn", "intern", "extern", "buro"]);
+const NOTFALL_NICHT_NAME = new Set(["adresse", "anschrift", "strasse", "plz", "ort", "telefon", "mobil", "handy",
+  "telefonprivat", "email", "mail"]);
 const NUMMERNFELDER = ["personalnummer", "steuerId", "sozialversicherung", "iban"];
 const DATUMSFELDER = ["geburtsdatum", "geburtstag"];
 const liste = (w) => (Array.isArray(w) ? w : []);
@@ -123,6 +136,17 @@ function texteIn(w, aus, tiefe = 0) {
   if (typeof w === "string" || typeof w === "number") { aus.push(String(w)); return; }
   if (Array.isArray(w)) { for (const x of w) texteIn(x, aus, tiefe + 1); return; }
   if (typeof w === "object") for (const v of Object.values(w)) texteIn(v, aus, tiefe + 1);
+}
+
+function notfallNamenTexte(w, aus, tiefe = 0) {
+  if (tiefe > 4 || w === null || w === undefined) return;
+  if (typeof w === "string") { aus.push(w); return; }
+  if (Array.isArray(w)) { for (const x of w) notfallNamenTexte(x, aus, tiefe + 1); return; }
+  if (typeof w === "object") {
+    for (const [k, v] of Object.entries(w)) {
+      if (!NOTFALL_NICHT_NAME.has(k.toLowerCase())) notfallNamenTexte(v, aus, tiefe + 1);
+    }
+  }
 }
 
 /**
@@ -174,7 +198,20 @@ export function sperrlisteBilden(betrieb, { raum }) {
       for (const x of t) {
         const n = normalisieren(x);
         if (n.length >= 4) kontakte.add(kompakt(n));
+        const ohneKlammer = normalisieren(String(x).replace(/\([^)]*\)/g, " "));
+        if (ohneKlammer.length >= 4) kontakte.add(kompakt(ohneKlammer));
         if (ziffern(x).length >= 6) telefone.add(ziffern(x));
+      }
+      if (f === "notfallkontakt" || f === "notfall") {
+        const nt = [];
+        notfallNamenTexte(p[f], nt);
+        for (const x of nt) {
+          for (const n of [normalisieren(x), normalisieren(x, { umlautKurz: true })]) {
+            for (const w of n.split(" ")) {
+              if (w.length >= 3 && !/\d/.test(w) && !GATTUNG.has(w) && !NOTFALL_STOPPWORT.has(w)) namen.add(w);
+            }
+          }
+        }
       }
     }
     for (const f of NUMMERNFELDER) if (p[f] !== undefined && p[f] !== null && String(p[f]).trim()) {
@@ -246,12 +283,28 @@ const BERUF_AUSNAHME = /(?:kinder)?krankenpfleg(?:er|erin|erinnen|ehelfer|ehelfe
    die Eingabe vorab zerlegt (Leerraum, dann „@“): gleiche Bedeutung — vor dem
    „@“ mindestens ein Zeichen, dahinter ein Punkt mit zwei Buchstaben —, linear. */
 const DOMAIN_ENDE = /.\.[a-z]{2}/i;
+const DOMAIN_TOKEN = /^[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?(?:\.[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?)*\.[a-z]{2,24}$/iu;
+const LOKAL_ZEICHEN = /[\p{L}\p{N}]/u;
+const KLAMMER_RAND = new Set([..."()<>[]{}\"',;:!?."]);
+function istDomainToken(tok) {
+  if (tok.length > 260) return false;
+  let a = 0, b = tok.length;
+  while (a < b && KLAMMER_RAND.has(tok[a]) && tok[a] !== ".") a++;
+  while (b > a && KLAMMER_RAND.has(tok[b - 1])) b--;
+  const rein = tok.slice(a, b);
+  return rein.length >= 4 && rein.length <= 253 && DOMAIN_TOKEN.test(rein);
+}
 function hatEmail(s) {
   if (!s.includes("@")) return false;
-  for (const t of s.split(/\s+/)) {
+  const teileWs = s.trim().split(/\s+/);
+  for (let k = 0; k < teileWs.length; k++) {
+    const t = teileWs[k];
     if (!t.includes("@")) continue;
     const teile = t.split("@");
     for (let i = 0; i + 1 < teile.length; i++) if (teile[i].length && DOMAIN_ENDE.test(teile[i + 1])) return true;
+    if (t === "@" && k > 0 && k + 1 < teileWs.length && LOKAL_ZEICHEN.test(teileWs[k - 1]) && istDomainToken(teileWs[k + 1])) return true;
+    if (t.length > 1 && t.endsWith("@") && k + 1 < teileWs.length && LOKAL_ZEICHEN.test(t.slice(0, -1)) && istDomainToken(teileWs[k + 1])) return true;
+    if (t.length > 1 && t.startsWith("@") && k > 0 && LOKAL_ZEICHEN.test(teileWs[k - 1]) && istDomainToken(t.slice(1))) return true;
   }
   return false;
 }
@@ -261,22 +314,78 @@ const DATUM_DE = /\b(\d{1,2})[./](\d{1,2})[./](\d{4}|\d{2})\b/g;
 const DRITTE = /(?:^|[^\p{L}])(?:Herrn?|Frau|Hr\.|Fr\.|Dr\.|Prof\.|Bewohner(?:in)?|Patient(?:in)?|Klient(?:in)?|Angehörige[rn]?)\s+(?:Dr\.\s+)?[A-ZÄÖÜ][\p{L}'’-]+/u;
 const AT_ERSATZ = /[([{]\s*(at|ät)\s*[)\]}]/i;
 const SCHEMA_ADRESSE = /\b(https?|webcal|mailto|tel|ftp):|www\./i;
-const DATUM_ODER_ZEIT = /\d{4}-\d{2}-\d{2}|\b\d{1,2}:\d{2}\b/g;
-const TELEFON = /(?:\+|\b00)?\d(?:[\s/().-]?\d){6,}/;
-/* Auch mit Dezimalkomma („53,07516 / 8,80777“, Review F7). */
-const GEO_PAAR = /-?\d{1,3}[.,]\d{3,}\s*[,;/ ]\s*-?\d{1,3}[.,]\d{3,}/;
+const DATUM_ODER_ZEIT = /(?<!\d)[12]\d{3}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:T[0-2]\d:[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?(?:Z|[+-][0-2]\d:?[0-5]\d)?)?(?!\d)|(?<![:\d])\d{1,3}:[0-5]\d(?::[0-5]\d)?(?![:\d])/g;
+const TELEFON = /(?:\+|\b00)?\d(?:[\s/().:-]?\d){6,}/;
+/* Auch mit Dezimalkomma („53,07516 / 8,80777“, Review F7) — disjunkte Trenner-Alternativen ohne ReDoS. */
+const GEO_PAAR = /-?\d{1,3}[.,]\d{3,}(?:\s*[,;/]\s*|\s+)-?\d{1,3}[.,]\d{3,}/;
 /* \d{1,3} statt \d+: sonst quadratisch auf langen Ziffernläufen (Review F9, Nachmessung). */
 const GRAD = /\d{1,3}\s*°/;
 const JWT = /eyJ[\w-]{5,}\.[\w-]{5,}/;
 const HEX = /\b[0-9a-f]{32,}\b/i;
 const SCHLUESSEL_BLOCK = /-----BEGIN|\bbearer\s+\S|\b(sk|pk|rk)[-_][A-Za-z0-9_-]{10,}|\bgh[pousr]_[A-Za-z0-9]{10,}|\bxox[abprs]-/i;
 const LAUF = /[A-Za-z0-9+/_=-]{20,}/g;
-const IBAN = /[A-Z]{2}\d{2}[A-Z0-9]{11,30}/;
+const IBAN_START = /(?<![A-Za-z0-9])([A-Za-z]{2})(\d{2})([A-Za-z0-9]*)/g;
+const IBAN_FOLGE = /^(?:\s*[:./-]\s*|\s+)([A-Za-z0-9]+)(?![A-Za-z0-9])/;
+function ziffernAnzahl(t) {
+  let n = 0;
+  for (let i = 0; i < t.length; i++) if (t.charCodeAt(i) >= 48 && t.charCodeAt(i) <= 57) n++;
+  return n;
+}
+function hatIban(s) {
+  IBAN_START.lastIndex = 0;
+  let m;
+  while ((m = IBAN_START.exec(s)) !== null) {
+    const istGross = m[1] === m[1].toUpperCase();
+    const istKlein = m[1] === m[1].toLowerCase();
+    if (!istGross && !istKlein) continue;
+    const rest0 = m[3];
+    if (rest0 && (istGross ? rest0 !== rest0.toUpperCase() : rest0 !== rest0.toLowerCase())) continue;
+    let len = 4 + rest0.length;
+    let ziff = 2 + ziffernAnzahl(rest0);
+    if (len >= 15 && len <= 34 && ziff >= 10) return true;
+    if (len > 34) continue;
+    let pos = m.index + m[0].length;
+    while (len < 34 && pos < s.length) {
+      const fm = IBAN_FOLGE.exec(s.slice(pos, pos + 48));
+      if (!fm) break;
+      const seg = fm[1];
+      const segZiff = ziffernAnzahl(seg);
+      if (seg.length > 30) break;
+      if (istGross ? seg !== seg.toUpperCase() : seg !== seg.toLowerCase()) break;
+      if (segZiff === 0 && seg.length > 4) break;
+      len += seg.length;
+      ziff += segZiff;
+      if (len >= 15 && len <= 34 && ziff >= 10) return true;
+      pos += fm[0].length;
+    }
+  }
+  return false;
+}
+const STRASSE_HAUSNR = /\b(?:[\p{L}][\p{L}-]{1,40}(?:straße|strasse|str\.|gasse|allee|chaussee)|[A-ZÄÖÜŚĆŹŻŁ][\p{L}-]{2,30}[ \t]+(?:Straße|Strasse|Str\.|Allee|Gasse|Chaussee))[ \t]+\d{1,4}[a-zA-Z]?(?![\p{L}\d])/u;
+const PLZ_ORT_VORAB = /\b\d{5}[ \t]+[A-ZÄÖÜŚĆŹŻŁ][\p{L}-]{1,40}\b/u;
+const ADRESSE_MIT_PLZ = /\b([A-ZÄÖÜŚĆŹŻŁ][\p{L}.-]{1,40}(?:[ \t]+[\p{L}.-]{1,30}){0,3})[ \t]+\d{1,4}[a-zA-Z]?(?:[ \t]*[-/][ \t]*\d{1,4}[a-zA-Z]?)?(?:[ \t]*[,;/][ \t]*|[ \t]+)\d{5}[ \t]+([A-ZÄÖÜŚĆŹŻŁ][\p{L}-]{1,40})\b/gu;
+const PLZ_VOR_ADRESSE = /\b\d{5}[ \t]+([A-ZÄÖÜŚĆŹŻŁ][\p{L}-]{1,40})[ \t]*[,;/][ \t]*([A-ZÄÖÜŚĆŹŻŁ][\p{L}.-]{1,40}(?:[ \t]+[\p{L}.-]{1,30}){0,3})[ \t]+\d{1,4}[a-zA-Z]?(?![\p{L}\d])/gu;
+const KEIN_ORT = new Set(["stunden", "minuten", "sekunden", "tage", "tagen", "wochen", "monate", "monaten", "jahre",
+  "jahren", "euro", "cent", "prozent", "punkte", "punkten", "dienste", "diensten", "schichten", "personen",
+  "mitarbeiter", "stellen", "einheiten", "zeichen", "bytes", "tokens", "credits", "schritte", "zeilen"]);
+const KEINE_STRASSE = new Set(["variante", "gruppe", "stufe", "option", "zeile", "spalte", "phase", "runde", "woche",
+  "monat", "tag", "block", "teil", "fall", "punkt", "regel", "faktor", "saldo", "konto", "wert", "soll", "ist"]);
+function hatStrassenadresse(s) {
+  if (STRASSE_HAUSNR.test(s)) return true;
+  if (!PLZ_ORT_VORAB.test(s)) return false;
+  for (const m of s.matchAll(ADRESSE_MIT_PLZ)) {
+    if (!KEIN_ORT.has(m[2].toLowerCase()) && !KEINE_STRASSE.has(m[1].trim().toLowerCase())) return true;
+  }
+  for (const m of s.matchAll(PLZ_VOR_ADRESSE)) {
+    if (!KEIN_ORT.has(m[1].toLowerCase()) && !KEINE_STRASSE.has(m[2].trim().toLowerCase())) return true;
+  }
+  return false;
+}
 
 const VERBOTENE_SCHLUESSEL = new Set(["vorname", "nachname", "name", "kuerzel", "email", "mail", "telefon", "mobil", "handy",
   "anschrift", "adresse", "strasse", "plz", "geburtstag", "geburtsdatum", "personalnummer", "iban", "bic", "steuerid",
   "sozialversicherung", "notiz", "notizen", "bemerkung", "anmerkung", "kommentar", "grund", "begruendung", "diagnose",
-  "mutterschutz", "schwerbehindert", "einwilligungen", "mutterschutzeinwilligungen", "einschraenkungen",
+  "mutterschutz", "schwerbehindert", "zusatzurlaubsbv", "urlaubvorarbeitgeber", "einwilligungen", "mutterschutzeinwilligungen", "einschraenkungen",
   "planungsregeln", "pushschluessel", "kalendergeheim", "kalenderverweis", "zustellung", "token", "passwort", "code",
   "lat", "lng", "lon", "latitude", "longitude", "koordinaten", "radius", "raum", "betrieb", "mandant", "mandanten",
   "aliaskarte", "karte", "eintraege", "personid", "person", "sitzung", "session", "schluessel"]);
@@ -287,28 +396,29 @@ const VOKABULAR = new Set([...ZUSTAENDE, ...FAKT_ARTEN, ...EINHEITEN, ...PRUEFST
 
 function textBefunde(s, sp, befunde, pfad) {
   const add = (k) => { if (!befunde.some((b) => b.kategorie === k && b.pfad === pfad)) befunde.push({ kategorie: k, pfad }); };
+  const roh = s.replace(/\p{Cf}+/gu, "");
   const n = normalisieren(s);
   const k = kompakt(n);
   const woerter = n ? n.split(" ") : [];
   const wortSet = new Set(woerter);
 
-  /* Kontakt, Zugang, Geo, IBAN — auf dem Rohtext. */
-  if (hatEmail(s) || AT_ERSATZ.test(s) || SCHEMA_ADRESSE.test(s)) add("KONTAKT");
-  const ohneDatum = s.replace(DATUM_ODER_ZEIT, " ");
+  /* Kontakt, Zugang, Geo, IBAN — auf dem von Formatzeichen (\p{Cf}, z. B. U+00AD) bereinigten Rohtext. */
+  if (hatEmail(roh) || AT_ERSATZ.test(roh) || SCHEMA_ADRESSE.test(roh) || hatStrassenadresse(roh)) add("KONTAKT");
+  const ohneDatum = roh.replace(DATUM_ODER_ZEIT, " ");
   if (TELEFON.test(ohneDatum)) add("KONTAKT");
-  if (IBAN.test(s.replace(/\s+/g, "").toUpperCase())) add("IBAN");
-  if (GEO_PAAR.test(s) || GRAD.test(s)) add("GEO");
-  if (JWT.test(s) || HEX.test(s) || SCHLUESSEL_BLOCK.test(s)) add("ZUGANG");
-  for (const lauf of s.match(LAUF) || []) {
+  if (hatIban(ohneDatum)) add("IBAN");
+  if (GEO_PAAR.test(roh) || GRAD.test(roh)) add("GEO");
+  if (JWT.test(roh) || HEX.test(roh) || SCHLUESSEL_BLOCK.test(roh)) add("ZUGANG");
+  for (const lauf of roh.match(LAUF) || []) {
     const z = (lauf.match(/\d/g) || []).length;
     const b = (lauf.match(/[A-Za-z]/g) || []).length;
     if (z >= 3 && b >= 3) { add("ZUGANG"); break; }
   }
 
-  /* Fremde Schrift (Review F2): nach NFC nur Latin/Latin-1 und deutsche Typografie. */
+  /* Fremde Schrift (Review F2): auf dem ungefilterten Text s prüfen (damit z. B. \u200B weiter SCHRIFT meldet). */
   if (fremdeSchrift(s)) add("SCHRIFT");
-  /* Dritte mit Anrede und Namen (Review F7) — auf dem Rohtext, Großschreibung zählt. */
-  if (DRITTE.test(s)) add("DRITTE");
+  /* Dritte mit Anrede und Namen (Review F7) — Großschreibung zählt, weiche Trennzeichen vorher entfernt. */
+  if (DRITTE.test(roh)) add("DRITTE");
 
   /* Gesundheit und Schutzmerkmale. */
   const kGesundheit = k.replace(BERUF_AUSNAHME, " ");
@@ -344,9 +454,9 @@ function textBefunde(s, sp, befunde, pfad) {
     if ((/^\d+$/.test(nr) && nr.length >= 4 && zf.includes(nr)) || (!/^\d+$/.test(nr) && k.includes(nr))
       || wortSet.has(nr)) { add("PERSONALNUMMER"); break; }
   }
-  for (const d of sp.daten) if (s.includes(d)) { add("GEBURTSDATUM"); break; }
+  for (const d of sp.daten) if (roh.includes(d)) { add("GEBURTSDATUM"); break; }
   if (sp.daten.size) {
-    for (const m of s.matchAll(DATUM_DE)) {
+    for (const m of roh.matchAll(DATUM_DE)) {
       const tag = m[1].padStart(2, "0"); const monat = m[2].padStart(2, "0");
       const jahre = m[3].length === 4 ? [m[3]] : [`19${m[3]}`, `20${m[3]}`];
       if (jahre.some((j) => sp.daten.has(`${j}-${monat}-${tag}`))) { add("GEBURTSDATUM"); break; }
@@ -395,8 +505,10 @@ export function leckPruefen(wert, sperrliste) {
       if (typeof w === "number") {
         if (!Number.isFinite(w)) { befunde.push({ kategorie: "STRUKTUR", pfad }); return; }
         const z = String(Math.abs(w)).replace(/\D/g, "");
-        if (z.length >= 4 && [...sperrliste.nummern].some((nr) => nr === z)) befunde.push({ kategorie: "PERSONALNUMMER", pfad });
-        if (z.length >= 6 && [...sperrliste.telefone].some((t) => t === z)) befunde.push({ kategorie: "KONTAKT", pfad });
+        if (z.length >= 4 && [...sperrliste.nummern].some((nr) => nr === z || (/^\d+$/.test(nr) && nr.replace(/^0+/, "") === z)))
+          befunde.push({ kategorie: "PERSONALNUMMER", pfad });
+        if (z.length >= 6 && [...sperrliste.telefone].some((t) => t === z || t.replace(/^0+/, "") === z))
+          befunde.push({ kategorie: "KONTAKT", pfad });
         return;
       }
       if (typeof w !== "object") { befunde.push({ kategorie: "STRUKTUR", pfad }); return; }

@@ -20,6 +20,64 @@ export const pISO = (s) => { const [y, m, d] = s.split("-").map(Number); return 
     (Nachprüfung WP-11, N1: `new Date(j, m, t)` kostet unter Windows je Aufruf
     eine Zeitzonenauflösung, die Nachrechnung rief es zehntausendfach). */
 const UTC_SPEICHER = new Map();
+const NR_SPEICHER = new Map();
+const AUS_SPEICHER = new Map();
+const TAG_MS = 86400000;
+const ziff = (c) => c >= 48 && c <= 57;
+const zwei = (x) => (x < 10 ? `0${x}` : String(x));
+const MONATSTAGE = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const tageImMonat = (j, mo) => (mo === 2 && ((j % 4 === 0 && j % 100 !== 0) || j % 400 === 0) ? 29 : MONATSTAGE[mo]);
+/** Tagesnummer (Tage seit 1970-01-01 UTC) ohne Date-Objekt für echte gregorianische Tage JJJJ-MM-TT (ab Jahr 0100). */
+const KEIN_TAG_CACHE = Symbol("keinTagCache");
+/** @type {any} */
+let lastTagNrS = KEIN_TAG_CACHE;
+let lastTagNrV = 0;
+export function tagNr(s) {
+  if (s === lastTagNrS) return lastTagNrV;
+  let v = NR_SPEICHER.get(s);
+  if (v !== undefined) { lastTagNrS = s; lastTagNrV = v; return v; }
+  if (typeof s === "string" && s.length === 10 && s.charCodeAt(4) === 45 && s.charCodeAt(7) === 45
+    && ziff(s.charCodeAt(0)) && ziff(s.charCodeAt(1)) && ziff(s.charCodeAt(2)) && ziff(s.charCodeAt(3))
+    && ziff(s.charCodeAt(5)) && ziff(s.charCodeAt(6)) && ziff(s.charCodeAt(8)) && ziff(s.charCodeAt(9))) {
+    const j = (s.charCodeAt(0) - 48) * 1000 + (s.charCodeAt(1) - 48) * 100 + (s.charCodeAt(2) - 48) * 10 + (s.charCodeAt(3) - 48);
+    const mo = (s.charCodeAt(5) - 48) * 10 + (s.charCodeAt(6) - 48);
+    const t = (s.charCodeAt(8) - 48) * 10 + (s.charCodeAt(9) - 48);
+    /* Gregorianische Tage-seit-Epoch (Howard Hinnant): nur für echte Kalendertage — nie unvalidiertes `s` cachen! */
+    if (j >= 100 && mo >= 1 && mo <= 12 && t >= 1 && t <= tageImMonat(j, mo)) {
+      const y = j - (mo <= 2 ? 1 : 0);
+      const era = Math.floor(y / 400);
+      const yoe = y - era * 400;
+      const doy = Math.floor((153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5) + t - 1;
+      const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+      v = era * 146097 + doe - 719468;
+      if (NR_SPEICHER.size > 20000) NR_SPEICHER.clear();
+      NR_SPEICHER.set(s, v);
+      if (AUS_SPEICHER.size <= 20000 && !AUS_SPEICHER.has(v)) AUS_SPEICHER.set(v, s);
+      lastTagNrS = s;
+      lastTagNrV = v;
+      return v;
+    }
+  }
+  return Math.floor(tagUTC(s) / TAG_MS);
+}
+/** ISO-Datum JJJJ-MM-TT aus einer Ganzzahl-Tagesnummer (reine Ganzzahlrechnung, ohne Date). */
+export function tagAus(n) {
+  let s = AUS_SPEICHER.get(n);
+  if (s !== undefined) return s;
+  const z = n + 719468;
+  const era = Math.floor(z / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const m = mp + (mp < 10 ? 3 : -9);
+  const y = yoe + era * 400 + (m <= 2 ? 1 : 0);
+  s = `${y < 1000 ? String(y).padStart(4, "0") : y}-${zwei(m)}-${zwei(d)}`;
+  if (AUS_SPEICHER.size > 20000) AUS_SPEICHER.clear();
+  AUS_SPEICHER.set(n, s);
+  return s;
+}
 export const tagUTC = (s) => {
   let v = UTC_SPEICHER.get(s);
   if (v === undefined) {
@@ -30,56 +88,134 @@ export const tagUTC = (s) => {
   }
   return v;
 };
-/** n Kalendertage weiter — in UTC gerechnet, dasselbe Ergebnis wie über die
-    Ortszeit; zwischengespeichert, weil die Prüfungen dieselben Tage immer
-    wieder verschieben (WP-22). */
+/** n Kalendertage weiter — direkter (s,n)-Cache mit reiner Ganzzahl-Tagesarithmetik im Miss-Fall (ohne Date/toISOString). */
 const TAGE_SPEICHER = new Map();
+const DOW = new Map();
+let lastAddS = "";
+let lastAdd1 = "";
 export const addDays = (s, n) => {
+  if (n === 1 && s === lastAddS) return lastAdd1;
   let je = TAGE_SPEICHER.get(s);
   if (!je) { if (TAGE_SPEICHER.size > 20000) TAGE_SPEICHER.clear(); je = new Map(); TAGE_SPEICHER.set(s, je); }
   let v = je.get(n);
-  if (v === undefined) { v = new Date(tagUTC(s) + n * 86400000).toISOString().slice(0, 10); je.set(n, v); }
+  if (v === undefined) {
+    if (Number.isInteger(n)) {
+      const base = tagNr(s);
+      v = Number.isInteger(base) ? tagAus(base + n) : new Date(tagUTC(s) + n * TAG_MS).toISOString().slice(0, 10);
+    } else {
+      v = new Date(tagUTC(s) + n * TAG_MS).toISOString().slice(0, 10);
+    }
+    if (je.size > 2000) je.clear();
+    je.set(n, v);
+  }
+  if (n === 1) { lastAddS = s; lastAdd1 = v; }
   return v;
 };
 /** Montag ist 0 — im deutschen Arbeitsrecht beginnt die Woche dort. */
-const DOW = new Map();
 export const dow = (s) => {
   let w = DOW.get(s);
-  if (w === undefined) { w = (new Date(tagUTC(s)).getUTCDay() + 6) % 7; if (DOW.size > 10000) DOW.clear(); DOW.set(s, w); }
+  if (w === undefined) {
+    const n = tagNr(s);
+    w = Number.isInteger(n) ? ((((n + 3) % 7) + 7) % 7) : ((new Date(tagUTC(s)).getUTCDay() + 6) % 7);
+    if (DOW.size > 10000) DOW.clear();
+    DOW.set(s, w);
+  }
   return w;
 };
 
 /* „HH:MM" ohne Zwischenzeichenketten (WP-22, Laufzeit); alles andere wie bisher. */
 const ziffer = (c) => c >= 48 && c <= 57;
 export const toMin = (t) => {
+  if (typeof t !== "string") return 0;          // fehlt ganz: wie ein leerer Wert, kein Absturz
   const a = t.charCodeAt(0), b = t.charCodeAt(1), c = t.charCodeAt(3), d = t.charCodeAt(4);
   if (t.charCodeAt(2) === 58 && ziffer(a) && ziffer(b) && ziffer(c) && ziffer(d)) return (a - 48) * 600 + (b - 48) * 60 + (c - 48) * 10 + (d - 48);
   return Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 };
 
-/** Bezahlte Stunden eines Dienstes, Pause abgezogen. */
+/* Eine Dienstart darf ohne Uhrzeiten gespeichert sein (gestalt.mjs dienstartenFehler). Fehlen BEIDE, gibt es keine
+   Anwesenheit: Dauer, Nacht und Ruhezeit rechnen nichts (sonst zählte 00:00–00:00 als 24 Stunden). Fehlt nur EINE,
+   gilt für sie wie bisher 00:00 — so entfällt keine Regel, die an der hinterlegten Zeit hängt. */
+const hatZeit = (t) => typeof t === "string" && t !== "";
+export const ohneZeiten = (d) => !hatZeit(d.start) && !hatZeit(d.ende);
+export const ZEITEN_FEHLEN_TEXT = "Bei dieser Dienstart fehlen Beginn oder Ende. Dauer, Ruhezeit und Nachteinsatz lassen sich nicht "
+  + "vollständig prüfen — bitte die Uhrzeiten bei der Dienstart eintragen.";
+
+const UHRZEIT_HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/**
+ * Die EINE Gültigkeitsregel eines geteilten Dienstes (Branchenmodul geteilterdienst, Feld
+ * `zweiterAbschnitt: { start, ende }`; W10 L-9). modul-geteilterdienst.mjs (pruefeGeteiltenDienst,
+ * Schreibweg und Befund) und die Dauerrechnung (dauer, dauerAm, Zuschläge) lesen beide nur sie.
+ *   null                      kein geteilter Dienst (kein zweiter Abschnitt)
+ *   { fehler }                form (nicht { start, ende }), zeit (keine Uhrzeit HH:MM), gleich (Beginn = Ende),
+ *                             luecke (zweiter beginnt nicht nach einer Lücke), ueber24 (zusammen über 24 Stunden)
+ *   { abschnitte: [a1, a2] }  Minuten ab Mitternacht des Diensttages; der zweite kann hinter 1440 liegen
+ * @param {any} d Dienstart
+ * @returns {null | { fehler: "form" | "zeit" | "gleich" | "luecke" | "ueber24" } | { abschnitte: { von: number, bis: number }[] }}
+ */
+export function geteilteAbschnitte(d) {
+  if (!d || typeof d !== "object" || !d.zweiterAbschnitt) return null;
+  const z = d.zweiterAbschnitt;
+  if (typeof z !== "object" || Array.isArray(z) || Object.keys(z).some((k) => k !== "start" && k !== "ende")) return { fehler: "form" };
+  const ok = (s) => typeof s === "string" && UHRZEIT_HHMM.test(s);
+  if (![d.start, d.ende, z.start, z.ende].every(ok)) return { fehler: "zeit" };
+  const s1 = toMin(d.start); let e1 = toMin(d.ende); if (e1 <= s1) e1 += 1440;
+  let s2 = toMin(z.start); if (s2 < s1) s2 += 1440;
+  let e2 = toMin(z.ende); if (e2 <= s2) e2 += 1440;
+  if (d.start === d.ende || z.start === z.ende) return { fehler: "gleich" };
+  if (s2 <= e1) return { fehler: "luecke" };
+  if (e2 - s1 > 1440) return { fehler: "ueber24" };
+  return { abschnitte: [{ von: s1, bis: e1 }, { von: s2, bis: e2 }] };
+}
+
+/**
+ * Lage des gültigen zweiten Abschnitts in Minuten ab Mitternacht des Diensttages, sonst null —
+ * ein ungültiger zählt nirgends (der Befund kommt aus dem Modul).
+ * @param {any} d Dienstart
+ * @returns {{ von: number, bis: number } | null}
+ */
+export function zweiterAbschnittLage(d) {
+  const g = geteilteAbschnitte(d);
+  return g && "abschnitte" in g ? g.abschnitte[1] : null;
+}
+
+/** Bezahlte Stunden eines Dienstes, Pause abgezogen. Ein geteilter Dienst zählt beide Abschnitte
+    (E-6 D-1); die Lücke dazwischen ist keine Arbeitszeit, die Pause wird einmal abgezogen. */
 export function dauer(d) {
+  if (ohneZeiten(d)) return 0;
+  let pause = 0;
+  if (d.pause !== undefined && d.pause !== null && d.pause !== "") {
+    if (typeof d.pause !== "number" || !Number.isFinite(d.pause) || d.pause < 0) return NaN;
+    pause = d.pause;
+  }
   let x = toMin(d.ende) - toMin(d.start);
   if (x <= 0) x += 1440;                     // Ende vor Start heißt Folgetag
-  return Math.round((x / 60 - (d.pause || 0) / 60) * 100) / 100;
+  const z = zweiterAbschnittLage(d);
+  if (z) x += z.bis - z.von;
+  return Math.round((x / 60 - pause / 60) * 100) / 100;
 }
 
 export const NACHT_VON = 23 * 60;
 export const NACHT_BIS = 6 * 60;
 
-/** Minuten eines Dienstes, die in die Nachtzeit fallen. */
+/** Minuten eines Dienstes, die in die Nachtzeit fallen. Ein geteilter Dienst zählt beide Abschnitte (§ 6, W56 Review Nr. 6). */
 export function nachtMinuten(d) {
+  if (ohneZeiten(d)) return 0;
   const s = toMin(d.start);
   let e = toMin(d.ende);
   if (e <= s) e += 1440;
-  let summe = 0;
   /* Zwei Abschnitte, weil die Nachtzeit über Mitternacht läuft: 23–24 Uhr
      des Vortags reicht als 1380–1440 herein, 0–6 Uhr als 0–360, und für
      Dienste, die über Mitternacht gehen, noch einmal 1440+ */
-  for (const [a, b] of [[0, NACHT_BIS], [NACHT_VON, 1440 + NACHT_BIS], [1440 + NACHT_VON, 2880]]) {
-    summe += Math.max(0, Math.min(e, b) - Math.max(s, a));
-  }
-  return Math.min(summe, e - s);
+  const im = (von, bis) => {
+    let summe = 0;
+    for (const [a, b] of [[0, NACHT_BIS], [NACHT_VON, 1440 + NACHT_BIS], [1440 + NACHT_VON, 2880]]) {
+      summe += Math.max(0, Math.min(bis, b) - Math.max(von, a));
+    }
+    return Math.min(summe, bis - von);
+  };
+  const z = zweiterAbschnittLage(d);
+  return im(s, e) + (z ? im(z.von, z.bis) : 0);
 }
 
 /* Nachtfenster des Betriebs (Einstellungen nachtVon/nachtBis, Schwelle
@@ -93,17 +229,27 @@ export const nachtFenster = (einst) => ({
 });
 /** Ab wie vielen Stunden Nachtarbeit gilt eine Schicht als Nachtschicht? */
 export const nachtschwelle = (einst) => (einst && einst.nachtschichtAbStunden) || 2;
-/** Nachtstunden eines Dienstes im Fenster des Betriebs; ohne Einstellungen gilt das Gesetz. */
-export function nachtAnteil(d, einst) {
+/** Nachtminuten (ungerundet) eines Dienstes im Fenster des Betriebs; ohne Einstellungen gilt das Gesetz. */
+export function nachtAnteilMinuten(d, einst) {
+  if (ohneZeiten(d)) return 0;
   const f = nachtFenster(einst);
   const von = toMin(f.von), bis = toMin(f.bis);
+  if (von === bis) return 0;
   const s = toMin(d.start); let e = toMin(d.ende); if (e <= s) e += 1440;
-  /* Das Fenster läuft über Mitternacht. Auf der Achse ab Dienstbeginn wird
-     es deshalb zweimal ausgelegt — für den laufenden und den nächsten Tag. */
-  const fenster2 = [[0, bis], [von, 1440], [1440, 1440 + bis], [1440 + von, 2880]];
+  /* Über-Mitternacht-Fenster zweimal auslegen; Tagfenster (von < bis) nicht in [0, bis] ∪ [von, 1440] spalten. */
+  const fenster2 = von > bis
+    ? [[0, bis], [von, 1440], [1440, 1440 + bis], [1440 + von, 2880]]
+    : [[von, bis], [1440 + von, 1440 + bis]];
   let sum = 0;
   for (const [a, b] of fenster2) sum += Math.max(0, Math.min(e, b) - Math.max(s, a));
-  return Math.round(sum / 60 * 100) / 100;
+  /* Geteilter Dienst (§ 6, W56 Review Nr. 6): auch der zweite Abschnitt, auf derselben Achse ab Mitternacht des Diensttags. */
+  const z = zweiterAbschnittLage(d);
+  if (z) for (const [a, b] of fenster2) sum += Math.max(0, Math.min(z.bis, b) - Math.max(z.von, a));
+  return sum;
+}
+/** Nachtstunden eines Dienstes im Fenster des Betriebs; ohne Einstellungen gilt das Gesetz. */
+export function nachtAnteil(d, einst) {
+  return Math.round(nachtAnteilMinuten(d, einst) / 60 * 100) / 100;
 }
 
 /** Ist das ein Nachtdienst im Sinne des § 2 Abs. 4? */
@@ -160,6 +306,7 @@ export function einwilligungAm(person, art, datum) {
 
 /** Überschneidet der Dienst eines der Fenster (Minuten ab Mitternacht des Dienstbeginns)? */
 function ueberschneidet(d, fenster) {
+  if (ohneZeiten(d)) return false;
   const s = toMin(d.start);
   let e = toMin(d.ende);
   if (e <= s) e += 1440;
@@ -253,7 +400,7 @@ export function schutzBefunde(person, dienstart, datum, einst) {
      das Gesetz gilt. Das ist „nicht bewertbar" — kein Verstoß, aber auch nicht
      stillschweigend zulässig. Gemeldet wird nur, wo es darauf ankäme: bei einem
      Dienst, den eine minderjährige Person nicht leisten dürfte. */
-  if (alter === null && (imNachtfenster20bis6(dienstart) || dauer(dienstart) > 8.5))
+  if (alter === null && (imNachtfenster20bis6(dienstart) || !(dauer(dienstart) <= 8.5)))
     aus.push({ regel: "JArbSchG (Geburtsdatum)", hart: false, offen: true,
       text: "Das Geburtsdatum fehlt oder ist ungültig. Ob das Jugendarbeitsschutzgesetz gilt, lässt sich nicht prüfen — "
         + "für Jugendliche wäre dieser Dienst nicht zulässig (zwischen 20 und 6 Uhr oder über acht Stunden)." });
@@ -269,7 +416,7 @@ export function schutzBefunde(person, dienstart, datum, einst) {
     else if (nacht === "hinweis")
       aus.push({ regel: "JArbSchG § 14 Abs. 2", hart: false, hinweis: true,
         text: "Bis 23 Uhr zulässig: Der Betrieb ist als mehrschichtig hinterlegt (Ausnahme für Jugendliche ab 16 Jahren)." });
-    if (dauer(dienstart) > 8.5)
+    if (!(dauer(dienstart) <= 8.5))
       aus.push({ regel: "JArbSchG § 8", hart: true,
         text: "Für Jugendliche gelten höchstens acht Stunden täglich." });
     if (dow(datum) >= 5)
@@ -303,7 +450,7 @@ export function schutzBefunde(person, dienstart, datum, einst) {
   }
 
   /* --- Schwerbehinderung --- */
-  if (person.schwerbehindert && dauer(dienstart) > 8)
+  if (person.schwerbehindert && !(dauer(dienstart) <= 8))
     aus.push({ regel: "SGB IX § 207", hart: false,
       text: "Schwerbehinderte Menschen sind auf Verlangen von Mehrarbeit über acht Stunden freizustellen." });
 
@@ -399,7 +546,7 @@ export function regelBefunde(planungsregeln, dienstart, datum, einst) {
         else if (n === "hinweis") aus.push({ regel: "nachtSpaetPruefen", hart: false, hinweis: true, text: EINSATZREGEL_TEXTE.nachtSpaetAusnahme });
         break;
       }
-      case "hoechstens8hTag": treffer(dauer(dienstart) > 8.5); break;
+      case "hoechstens8hTag": treffer(!(dauer(dienstart) <= 8.5)); break;
       case "wochenendePruefen": treffer(dow(datum) >= 5); break;
       case "sonntagNurMitFreigabe": treffer(dow(datum) === 6); break;
       /* Mit hinterlegter Einwilligung (Nutzerentscheidung, WP-11): dieselbe
@@ -416,13 +563,13 @@ export function regelBefunde(planungsregeln, dienstart, datum, einst) {
       case "sonntagFreigegeben":
         if (dow(datum) === 6) aus.push({ regel: "sonntagMitFreigabe", hart: false, hinweis: true, text: EINSATZREGEL_TEXTE.sonntagMitFreigabe });
         break;
-      case "ueber8hNurAbsprache": treffer(dauer(dienstart) > 8); break;
+      case "ueber8hNurAbsprache": treffer(!(dauer(dienstart) <= 8)); break;
       case "stundengrenzeWoche": break;
       /* Geburtsdatum fehlt (planungsregeln.mjs): nicht bewertbar — ein
          Hinweis bei den Diensten, die für Jugendliche unzulässig wären,
          wie schutzBefunde mit Rohdaten (WP-11). */
       case "alterNichtBewertbar":
-        if (imNachtfenster20bis6(dienstart) || dauer(dienstart) > 8.5)
+        if (imNachtfenster20bis6(dienstart) || !(dauer(dienstart) <= 8.5))
           aus.push({ regel: r.regel, hart: false, offen: true, text: EINSATZREGEL_TEXTE.alterNichtBewertbar });
         break;
       default: aus.push({ regel: "unbekannt", hart: true, text: EINSATZREGEL_TEXTE.unbekannt });
@@ -439,9 +586,18 @@ export function regelBefunde(planungsregeln, dienstart, datum, einst) {
  * - die Sicht erwartet planungsregeln (sichtbereich Bereich oder Pool), sie
  *   fehlen: ein sperrender Befund — ohne Daten ist niemand frei planbar;
  * - sonst die Rohdaten: schutzBefunde, mit Fundstelle.
+ * Fehlen der Dienstart Uhrzeiten, kommt auf jedem Weg ein „nicht bewertbar“ dazu (offen, sperrt nicht); die Regeln,
+ * die nur am Datum hängen (Wochenende, Sonntag), gelten unverändert.
  * @returns Liste von Befunden: { regel, text, hart, neutral? }
  */
 export function schutzBefundeFuer(person, dienstart, datum, einst) {
+  const aus = befundeNachDaten(person, dienstart, datum, einst);
+  if (!hatZeit(dienstart.start) || !hatZeit(dienstart.ende))
+    aus.push({ regel: "dienstzeitenFehlen", hart: false, offen: true, neutral: true, text: ZEITEN_FEHLEN_TEXT });
+  return aus;
+}
+
+function befundeNachDaten(person, dienstart, datum, einst) {
   if (Array.isArray(person.planungsregeln))
     return regelBefunde(person.planungsregeln, dienstart, datum, einst).map((b) => ({ ...b, neutral: true }));
   if (person.sichtbereich === "bereich" || person.sichtbereich === "pool")

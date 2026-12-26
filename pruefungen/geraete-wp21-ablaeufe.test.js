@@ -52,17 +52,19 @@ describe("WP-21 Teil 2: Abwesenheitsantrag prueft vor dem Absenden (Telefon und 
 
 describe("WP-21 Teil 2: Meldungen und Zielgroesse", () => {
   it("die Meldung der Telefonansicht liegt in einer Live-Region, die immer im Dokument steht", () => {
-    expect(app).toMatch(/<div role="status" aria-live="polite">\n\s+\{hinweis && <div style=\{\{ position: "fixed", bottom: 104/);
+    expect(app).toMatch(/<div role="status" aria-live="polite">\n\s+\{hinweis && <div className="toast-hinweis" style=\{\{ position: "fixed", bottom: "calc\(104px \+ env\(safe-area-inset-bottom\)\)"/);
   });
   it("Schaltflaechen im Meldungsstreifen (Rueckgaengig) sind mindestens 24 px, auf Telefon und Tablet 36 px", () => {
     expect(css).toMatch(/\.toast button\{min-height:24px; min-width:24px; padding:4px 8px;\}/);
     expect(css).toContain(`@media (max-width: ${UMBRUCH.seitenleiste}px){ .toast button{min-height:36px; padding:6px 10px;} }`);
   });
-  it("Schalter (Ein/Aus) sind auf Telefon und Tablet 24 px hoch (waren 23); die Rechneransicht behaelt 23", () => {
-    const regel = `@media (max-width: ${UMBRUCH.seitenleiste}px){ .schalter{height:24px;} .schalter i{top:3px;} }`;
+  it("Schalter (Ein/Aus) sind in jeder Breite 24 px hoch (waren 23; Rechneransicht seit der Zwischenabnahme B-3, WCAG 2.5.8)", () => {
+    const regel = ".schalter{height:24px;} .schalter i{top:3px;}";
     expect(css).toContain(regel);
     expect(css.replace(regel, "")).not.toMatch(/\.schalter/);
+    /* Die Grundregel in App.jsx bleibt (Breite 40, Knopf 18 px); die Hoehe 24 px kommt aus geraete.js und steht danach (geraeteStil() nach den Grundregeln). */
     expect(app).toMatch(/\.schalter\{width:40px; height:23px;/);
+    expect(app.indexOf(".schalter{width:40px")).toBeLessThan(app.indexOf("${geraeteStil()}"));
   });
   it("der Meldungsstreifen der Telefonansicht nimmt keine Eingaben an und verdeckt im Querformat keine Schaltflaeche", () => {
     expect(app).toMatch(/textAlign: "center",\n[\s\S]{0,260}?pointerEvents: "none" \}\}>\n\s+\{hinweis\}<\/div>\}/);
@@ -142,9 +144,12 @@ describe("WP-21 Teil 2: Ansichten ohne Tablet-Hinweis", () => {
     for (const v of TELEFON_ANSICHTEN) expect(telefonTauglich(v, false), v).toBe(true);
     for (const v of TELEFON_ANSICHTEN_BETREIBER) expect(telefonTauglich(v, true), v).toBe(true);
     expect(telefonTauglich("plan", true)).toBe(false);                    /* Betreiber hat keinen Monatsplan */
-    expect(telefonTauglich("mandanten", false)).toBe(false);              /* und die Betriebe keine Mandantenliste */
-    expect(telefonTauglich("abrechnung", false)).toBe(false);             /* nicht gemessen: Hinweis bleibt */
-    expect(telefonTauglich("betrieb", false)).toBe(false);
+    expect(telefonTauglich("mandanten", false)).toBe(false);              /* und die Betriebe keine Mandantenliste (die Betreiberliste gilt nur für die Konsole) */
+    expect(telefonTauglich("abrechnung", false)).toBe(true);              /* Teil 6 (Abschnitt 12): Abrechnungsdaten gemessen, ohne Querscroll am Telefon */
+    for (const v of ["betrieb", "module", "modulplan", "brmodule"]) expect(telefonTauglich(v, false), v).toBe(true);   /* Teil 7 (Abschnitt 12.7): Kernaufgaben an acht Viewports gemessen */
+    for (const v of ["mandanten", "neu", "rechnungen", "zweifaktor"]) expect(telefonTauglich(v, true), v).toBe(true);
+    for (const v of ["selbststarts", "demos", "adressen", "tarife", "rechner", "pakete", "meldungen", "rueckmeldungen"]) expect(telefonTauglich(v, true), v).toBe(true);   /* Teil 8 (Abschnitt 12.8): Aktionen je Ansicht an den Viewports gemessen */
+    expect(telefonTauglich("selbststarts", false)).toBe(false);           /* die Betreiberkennungen gelten nur für die Konsole */
     expect(telefonTauglich(undefined, false)).toBe(false);
   });
   it("die Anwendung entscheidet ueber den Hinweis mit telefonTauglich, nicht mehr mit einer eigenen Liste", () => {
@@ -158,7 +163,8 @@ describe("WP-21 Teil 2: Ansichten ohne Tablet-Hinweis", () => {
     const teil2 = doc.slice(doc.indexOf("## 9 "));
     expect(teil2.length).toBeGreaterThan(500);
     const neue = [...TELEFON_ANSICHTEN, ...TELEFON_ANSICHTEN_BETREIBER].filter((v) => !TEIL1.includes(v));
-    expect(neue).toEqual(["boerse", "pruef"]);                            /* Tauschboerse und Pruefung: Aufgaben bestanden, siehe 9.6 */
+    /* Teil 2 (9.6): Tauschboerse und Pruefung; Teil 6 (Abschnitt 12) ergaenzt die dort belegten Ansichten, getrennt geprueft in telefon-freigabe.test.js */
+    expect(neue.slice(0, 2)).toEqual(["boerse", "pruef"]);
     for (const v of neue) expect(teil2, v).toContain("`" + v + "`");
     /* der Beleg nennt die Zahlen der Messung: Abschnitt 9.6 fuehrt Tauschboerse und Pruefung mit "8 von 8" */
     expect(teil2.slice(teil2.indexOf("### 9.6"))).toMatch(/\x60boerse\x60[^\n]*8 von 8/);

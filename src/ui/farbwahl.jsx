@@ -21,7 +21,7 @@ export function Farbwahl({ wert, onChange }) {
         <button key={c} type="button" onClick={() => onChange(c)}
           aria-pressed={wert === c} title={PALETTE_NAMEN[i] || c}
           style={{ width: 25, height: 25, borderRadius: "var(--v4-r-klein)", background: c, cursor: "pointer",
-            border: wert === c ? "3px solid #fff" : "1px solid rgba(0,0,0,.12)",
+            border: wert === c ? "3px solid var(--v4-flaeche)" : "1px solid var(--v4-line-stark)",
             boxShadow: wert === c ? `0 0 0 2px ${c}` : "none" }} />))}
     </div>);
 }
@@ -51,7 +51,7 @@ export function Farbpunkt({ wert, onChange, titel = "Farbe ändern" }) {
       {offen && (
         <div style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 20,
           background: C.flaeche, border: `1px solid ${C.line}`, borderRadius: "var(--v4-r-mittel)",
-          padding: 10, boxShadow: "0 10px 28px -10px rgba(7,19,23,.28)" }}>
+          padding: 10, boxShadow: "var(--v4-schatten-blatt)" }}>
           <Farbwahl wert={wert} onChange={(c) => { onChange(c); setOffen(false); }} />
         </div>)}
     </div>);

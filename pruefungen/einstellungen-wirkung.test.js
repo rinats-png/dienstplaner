@@ -8,7 +8,12 @@
    Jetzt ist die Einstellung der Person die Quelle: Sie speist den Zustand
    (Effekt auf sitz.person.dichte), und das Kopfmenü schreibt sie zurück.
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { aktionenEinstellungen } from "../src/app/aktionen/einstellungen.js";
+import { Einstellungen } from "../src/ansichten/einstellungen.jsx";
+import { BEREICHE, ansichtErlaubt } from "../src/app/navigation.js";
 import { appQuelle } from "./app-quelle.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,13 +32,13 @@ describe("Dichte", () => {
     expect(app).toContain('akt.setzeMeineEinstellung("dichte", an ? "kompakt" : "komfortabel")');
   });
   it("die Klasse dicht hängt am Zustand", () => {
-    expect(app).toContain('`sw-root${dicht ? " dicht" : ""}');
+    expect(app).toContain('`sw-root c15-hintergrund${dicht ? " dicht" : ""}');
   });
 });
 
 describe("Fehlerzustände sind für Screenreader erreichbar", () => {
   it("der Ladefehler-Bildschirm meldet Titel und Text als Hinweis (role=alert)", () => {
-    expect(app).toMatch(/<div role="alert">\s*<div style=\{\{ fontSize: 19, fontWeight: 650, marginBottom: 10 \}\}>\{f\.titel\}<\/div>/);
+    expect(app).toMatch(/<div role="alert">\s*<h1 style=\{\{ fontSize: 19, fontWeight: 650, margin: "0 0 10px" \}\}>\{f\.titel\}<\/h1>/);
   });
   it("das Lade-Gerüst meldet den Zustand (role=status)", () => {
     expect(app).toContain('role="status" aria-live="polite">CENTRIC wird geladen');
@@ -84,5 +89,110 @@ describe("Beschäftigtenoberfläche (Mehr)", () => {
   it("Kennzahlen zeigen einen Strich statt „null“, wenn kein Wert vorliegt", () => {
     expect(app).toContain('ausl.pct == null ? "–" : `${ausl.pct} %`');
     expect(app).toContain('return r == null ? "–" : `${r} Tage`;');
+  });
+});
+
+describe("W46: Anmeldeadresse (#ein-mail) kontrolliert und erfolgsabhängig", () => {
+  it("kontrollierter State mit useEffect-Sync und Meldung nur bei === true", () => {
+    const q = readFileSync(join(process.cwd(), "src/ansichten/einstellungen.jsx"), "utf8");
+    expect(q).toContain('useState(p.email || "")');
+    expect(q).toContain('useEffect(() => { setMail(p.email || ""); }, [p.id, p.email]);');
+    expect(q).toContain('value={mail} onChange={(e) => setMail(e.target.value)} id="ein-mail"');
+    expect(q).not.toContain('defaultValue={p.email || ""} id="ein-mail"');
+    expect(q).toContain('if ((await akt.setzeAnmeldeadresse(wert)) === true) melde("Adresse geändert.");');
+  });
+
+  it("SSR rendert den aktuellen Adresswert im kontrollierten Eingabefeld", () => {
+    const html = renderToStaticMarkup(h(Einstellungen, {
+      sitz: {
+        rolle: "kunde",
+        mandant: { id: "m1", name: "Test", personen: [], dienstarten: [], standorte: [], einheiten: [] },
+        person: { id: "p1", rolle: "mitarbeiter", vorname: "Ada", nachname: "Test", email: "ada@example.invalid" },
+      },
+      akt: {},
+      gehZu: () => {},
+    }));
+    expect(html).toContain('id="ein-mail"');
+    expect(html).toContain('value="ada@example.invalid"');
+  });
+
+  it("setzeAnmeldeadresse liefert true nur bei echter Änderung", () => {
+    const mUpd = vi.fn((fn) => fn({ personen: [{ id: "p1", email: "alt@example.invalid" }], adressAenderungen: [] }));
+    const sitzOk = { mandant: { id: "m1" }, person: { id: "p1", email: "alt@example.invalid" } };
+    const akt = aktionenEinstellungen({ mUpd, melde: vi.fn(), ref: { current: null }, sitz: sitzOk });
+    expect(akt.setzeAnmeldeadresse("alt@example.invalid")).toBe(false);
+    expect(mUpd).not.toHaveBeenCalled();
+    expect(akt.setzeAnmeldeadresse("neu@example.invalid")).toBe(true);
+    expect(mUpd).toHaveBeenCalledTimes(1);
+    const aktOhne = aktionenEinstellungen({ mUpd: vi.fn(), melde: vi.fn(), ref: { current: null }, sitz: { mandant: null, person: null } });
+    expect(aktOhne.setzeAnmeldeadresse("x@example.invalid")).toBe(false);
+    const aktGleich = aktionenEinstellungen({
+      mUpd: vi.fn(),
+      melde: vi.fn(),
+      ref: { current: { mandanten: [{ id: "m1", personen: [{ id: "p1", email: "neu@example.invalid" }] }] } },
+      sitz: sitzOk,
+    });
+    expect(aktGleich.setzeAnmeldeadresse("neu@example.invalid")).toBe(false);
+  });
+});
+
+describe("W-OP-51: Einstellungen Startansicht & Betriebsrat-Schreibgrenzen", () => {
+  const basisMandant = () => ({ id: "m1", name: "Test", personen: [], dienstarten: [], standorte: [], einheiten: [], abwesenheiten: [], einstellungen: {} });
+  const renderEinst = (person) => renderToStaticMarkup(h(Einstellungen, {
+    sitz: { rolle: "kunde", zugangRolle: person.rolle, mandant: basisMandant(), person },
+    akt: {},
+    gehZu: () => {},
+  }));
+
+  it("Startansicht listet alle per ansichtErlaubt freigegebenen Ansichten nach BEREICHE gruppiert (kein .slice(0, 12))", () => {
+    const leitung = { id: "l1", rolle: "leitung", vorname: "Lea", nachname: "Leitung", bereich: "ALLE", imSchichtdienst: true };
+    const htmlLeitung = renderEinst(leitung);
+    const startSel = htmlLeitung.match(/<select[^>]*aria-label="Startansicht"[^>]*>([\s\S]*?)<\/select>/);
+    expect(startSel).toBeTruthy();
+    const selHtml = startSel[1];
+    const sitzL = { rolle: "kunde", zugangRolle: "leitung", mandant: basisMandant(), person: leitung };
+    for (const bereich of BEREICHE) {
+      const erlaubte = bereich.views.filter((v) => ansichtErlaubt(sitzL, v[2]));
+      if (!erlaubte.length) continue;
+      expect(selHtml, `optgroup ${bereich.label}`).toContain(`<optgroup label="${bereich.label}">`);
+      for (const [id, label] of erlaubte) {
+        const labelEsc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/&/g, "&amp;");
+        expect(selHtml, `option ${id}`).toMatch(new RegExp(`<option value="${id}"(?: selected="")?>${labelEsc}</option>`));
+      }
+    }
+    /* Default "start" ist als Option vorhanden und vorausgewählt. */
+    expect(selHtml).toContain('<option value="start" selected="">Start</option>');
+    /* Späte Einträge jenseits Index 12 sind wählbar. */
+    expect(selHtml).toContain('<option value="abrechnung">Abrechnungsdaten</option>');
+    expect(selHtml).toContain('<option value="einstellungen">Einstellungen</option>');
+    expect(selHtml).toContain('<option value="rechtliches">Rechtliches</option>');
+
+    /* Beschäftigte sehen nur ihre erlaubten Ansichten und keine leeren optgroups. */
+    const ma = { id: "m1", rolle: "mitarbeiter", vorname: "Max", nachname: "Muster", imSchichtdienst: true };
+    const selMa = renderEinst(ma).match(/<select[^>]*aria-label="Startansicht"[^>]*>([\s\S]*?)<\/select>/)[1];
+    expect(selMa).not.toContain('value="abrechnung"');
+    expect(selMa).not.toContain('value="datenschutz"');
+    expect(selMa).toContain('<option value="rechtliches">Rechtliches</option>');
+  });
+
+  it("Betriebsrat sieht keine Schreib-UI für Anmeldeadresse, Kalender/Weckruf oder Benachrichtigungen", () => {
+    const br = { id: "b1", rolle: "betriebsrat", vorname: "Bea", nachname: "Rat", imSchichtdienst: true, email: "br@example.invalid" };
+    const htmlBr = renderEinst(br);
+    expect(htmlBr).toContain("Darstellung");
+    expect(htmlBr).toContain('aria-label="Startansicht"');
+    expect(htmlBr).toContain("Rolle");
+    expect(htmlBr).not.toContain('id="ein-mail"');
+    expect(htmlBr).not.toContain("Anmeldeadresse");
+    expect(htmlBr).not.toContain("Kalender und Weckzeiten");
+    expect(htmlBr).not.toContain("Weckruf zur Schicht");
+    expect(htmlBr).not.toContain("Benachrichtigungen");
+    expect(htmlBr).not.toContain("E-Mail insgesamt");
+    expect(htmlBr).not.toContain("Gerätemitteilungen insgesamt");
+
+    const ma = { id: "m1", rolle: "mitarbeiter", vorname: "Max", nachname: "Muster", imSchichtdienst: true, email: "ma@example.invalid" };
+    const htmlMa = renderEinst(ma);
+    expect(htmlMa).toContain('id="ein-mail"');
+    expect(htmlMa).toContain("Kalender und Weckzeiten");
+    expect(htmlMa).toContain("Benachrichtigungen");
   });
 });

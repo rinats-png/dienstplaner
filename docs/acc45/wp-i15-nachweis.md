@@ -92,3 +92,16 @@ Tests: `intelligence-gateway-review2.test.js` (Zähler-Teil) und die korrigierte
 - **Betriebsvoraussetzung Single-Instance (Befund 11)**: Die Zähler im Prozessspeicher sind pro Prozess maßgeblich; der persistierte Stand wird nur beim Start geladen (`ladeStand`). **Mehrere gleichzeitige Prozesse/Instanzen dürften jeweils das volle Kontingent verbrauchen** und sind deshalb nicht zulässig (das Produktionsbild ist ein Node-Prozess in einem Container). Wer das ändert, muss vor jeder Nicht-A-Buchung den persistierten Stand einbeziehen (Rollup lesen und Ereignisse addieren, unter der Raumsperre) — das ist bewusst nicht gebaut, weil es die Buchung auf den Ablagezugriff serialisiert; siehe `wpI-offene-fragen.md` Nr. 25.
 
 - Runde 3 (e6d1fc5): Z8 strenger Rollup, Z9 Rückbuchung nur nach dauerhafter Buchung, E9 Löschlauf nur bei erfolgreichem Lesen, G16 Schalter-Takt ohne Überlappung; Einzelheiten und Lease-Idee in `wp-i13-nachweis.md` (Abschnitt Runde 3).
+
+## Nachtrag Stufe 1 (Credits, 03.12.2026)
+
+Die IE-Regeln oben (B2, B4, B6, Z4, `ueberKontingent`, `*IE`-Schlüssel) sind durch die Credits ersetzt (Betreiberentscheidung 03.12.2026, I-2/I-3; Koordination „B4 streng“):
+
+- **B4 streng:** Geschäftslimits (Credits, €-Budget, Tagesanteil, Stundenobergrenze, Plattform-Tagesbudget, hartes Tagesdach) sperren **jede** Klasse, auch A. Frei bleiben nur lokale Funktionen (0 Credits, 0 €). `ueberKontingent` entfällt.
+- **Z4/B9 streng:** Ist die Buchung nicht dauerhaft (Speicherausfall, hängender Speicher), wird jede Klasse abgelehnt (`KI_LIMIT`), vor dem Anbieteraufruf.
+- **B2:** Gezählt werden die Credits der höchsten versuchten Stufe (1 / 8 / 40), einmal je Aktion; eskaliert wird nur bis zur Freigabe `creditsFreigabe` der Anfrage, ab 8 Credits ist die Freigabe Pflicht (`KI_BESTAETIGUNG`).
+- **B6:** `Limits` verlangt `tarifFuer`, `gesamtTagesCredits`, `gesamtHartTagesCredits`; die alten IE-Schlüssel werden abgelehnt. `betriebJeStundeIE` heißt `betriebJeStundeCredits`.
+- **Zähler v2:** Ereignisse tragen `cr` (Credits) und `k` (Mikroeuro); Rollup v1 und Ereignisse v1 werden mit 1 IE = 1 Credit, 0 € übernommen.
+- **Alarme:** `CREDITS_70/90/100` und `BUDGET_70/90/100` je Betrieb (einmal je Monat und Stufe), Plattform `GESAMT_80/100/HART`, `KOSTEN_DREIFACH`; keine 110-%-Stufe.
+
+Nachweis: `pruefungen/intelligence-credits.test.js`; inhaltlich geänderte Erwartungen in den älteren Tests sind mit „Nachtrag Stufe 1“ kommentiert (reine Umbenennungen IE → Credits nicht).

@@ -11,6 +11,11 @@
    Schreibt in den Raum "sicht-pl".
    ========================================================================== */
 
+import { LOHNARTEN_STD } from "../server/lib/lohnrechnung.mjs";
+
+/* W60: Seit W14 I-4 prüft bestand-anlegen die Lohnarten wie der Editor (vollständiges Objekt mit Quelle); die alte
+   Listenform wies der Server mit 422 ab, und der Raum entstand nicht. */
+const LOHNARTEN_PRUEF = Object.fromEntries(Object.entries(LOHNARTEN_STD).map(([k, e]) => [k, { ...e, quelle: "Prüfdaten (synthetisch)" }]));
 const BASIS = process.env.CENTRIC_BASIS || "http://localhost:5173";
 const GEHEIM = process.env.CENTRIC_ADMIN || "testgeheim";
 const HERKUNFT = process.env.CENTRIC_HERKUNFT || "10.1.1.";
@@ -64,7 +69,7 @@ const start = { version: 9, stand: 1, session: null,
     personen: [person("l1", "leitung"), person("p1", "planer"), person("a1", "mitarbeiter")],
     abweichungen: {}, anfragen: [], nachrichten: [], notrufe: [],
     preisgestaltung: { sonder: 10 }, kontakt: "kontakt@kunde.de", anschrift: "Kundenweg 1", ustId: "DE123",
-    notiz: "interne Betreibernotiz", lohnarten: [{ id: "lz", nr: "100" }], neuesGeheimesFeld: "darf-nicht-raus" },
+    notiz: "interne Betreibernotiz", lohnarten: LOHNARTEN_PRUEF, neuesGeheimesFeld: "darf-nicht-raus" },
   { id: "m-zwei", name: "Haus Zwei", einheiten: [{ id: "e1" }], personen: [person("f1", "leitung")] }] };
 
 const tB = await anmelden(await zugang("betreiber", null));
@@ -86,7 +91,7 @@ for (const [name, , ich] of FAELLE) {
     "BETREIBER-IBAN", "rg-fremd", "rg-eigen", "interne Betreibernotiz", "Kundenweg", "DE123", "t-1"].filter((s) => text.includes(s));
   pruef(`${name}: keine Geheimnisse, Lohn-/Bankfelder, Notfallkontakte, Betreiber- und Rechnungsdaten`, lecks.length === 0, lecks.join(", "));
   pruef(`${name}: personalnummer und lohnarten bleiben`, a.personalnummer === "PN-a1"
-    && JSON.stringify(r.bestand.mandanten[0].lohnarten) === JSON.stringify([{ id: "lz", nr: "100" }]));
+    && JSON.stringify(r.bestand.mandanten[0].lohnarten) === JSON.stringify(LOHNARTEN_PRUEF));
   /* Bis Commit 4 (Übergang) waren alle drei vorhanden. */
   pruef(`${name}: Commit 4 — pushSchluessel und zustellung fremder Personen nicht mehr, email bleibt`,
     a.email === "a1@x.de" && a.pushSchluessel === undefined && a.zustellung === undefined);

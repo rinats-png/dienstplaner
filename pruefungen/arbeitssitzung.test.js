@@ -645,8 +645,37 @@ describe("Jeder produktive Zugriffspfad prüft mit", () => {
     /* einladung.mjs (WP-18): Einladung ausstellen braucht die Sitzung der Leitung.
        import.mjs (IMP-3): Der Importendpunkt liest die Sitzung über arbeitssitzungLesen (technisch und fachlich). */
     /* hilfe.mjs (WP-I23): Hilfe-Assistent; liest die Sitzung über arbeitssitzungLesen vor dem Rumpf (Sonde: hilfe-assistent-i23.test.js, S1). */
-    expect(leser.sort()).toEqual(["daten.mjs", "einladung.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "lage.mjs",
-      "zustellung.mjs"]);
+    /* vertretung.mjs (E7-W, dunkel hinter CENTRIC_KONTOWIEDERHERSTELLUNG): Benennen, Rückrufweg bestätigen und Gegenzeichnen
+       lesen die Sitzung der Leitung über arbeitssitzungLesen; kein alter Weg (geprüft 04.12.). */
+    /* planaenderungen.mjs (WP-I24, dunkel hinter der Konstante AENDERUNGEN_AN): Beschäftigten- und Planungssicht der Änderungsübersicht;
+       liest die Sitzung über arbeitssitzungLesen vor dem Rumpf, kein alter Weg (kein sitzungLesen, kein t:-Schlüssel; Sonde:
+       intelligence-aenderungen-http.test.js, H3). */
+    /* ausfallvorschlag.mjs (WP-I20, dunkel hinter der Konstante AUSFALL_AN): Ausfall-Vorschlag für Leitung und Planung; liest die Sitzung
+       über arbeitssitzungLesen vor dem Rumpf, kein alter Weg (Sonde: intelligence-ausfall-http.test.js, A3). */
+    /* nachrichtenwerkstatt.mjs (WP-I30) und fragendaten.mjs (WP-I31, beide dunkel hinter einer Code-Konstante): Leitung und Planung; lesen die Sitzung
+       über arbeitssitzungLesen vor dem Rumpf, kein alter Weg (Sonde: intelligence-werkstatt-http.test.js, W3). */
+    /* altplan.mjs (WP-I19, dunkel hinter CENTRIC_ALTPLAN_VORSCHAU): Vorschau für die Leitung; liest die Sitzung über arbeitssitzungLesen vor
+       dem Rumpf, kein alter Weg (Sonde: intelligence-altplan-http.test.js, H2). */
+    /* einsatzauswertung.mjs (N08C): liest die Sitzung der Leitung über arbeitssitzungLesen (Sonde: einsatz-auswertung-n08c.test.js). */
+    /* planhistorie.mjs (1B, Speichern dunkel hinter PLANHISTORIE_FREIGEGEBEN): nur Leitung; liest die Sitzung über arbeitssitzungLesen vor dem
+       Rumpf, kein alter Weg (Sonde: planhistorie-1b.test.js). */
+    /* rueckmeldung.mjs (Beschlüsse 106/107, nur Pilotbetriebe): liest die Sitzung über arbeitssitzungLesen vor dem Rumpf, kein alter Weg
+       (Sonde: rueckmeldungen-106-107.test.js). */
+    /* W62-W68 (19.12.2026): einrichtungszugriff.mjs, grosskunden.mjs, qa-testausgang.mjs, rabatte.mjs, tarifwechsel.mjs, zahlungsstatus.mjs
+       lesen alle über arbeitssitzungLesen (kein sitzungLesen, kein t:-Schlüssel). */
+    /* P0-B (19./20.12.2026): dienstmodell.mjs liest die Sitzung über arbeitssitzungLesen. */
+    /* P27-2 (21.12.2026): preisverwaltung.mjs liest die Sitzung über arbeitssitzungLesen. */
+    /* M22 W10+W13 (22.12.2026): ki-loeschkontrolle.mjs und supportzugriff.mjs lesen über arbeitssitzungLesen. */
+    /* 54-F8 / W-OP-59 (23.12.2026): schichtmodell-analyse.mjs liest die Sitzung über arbeitssitzungLesen. */
+    /* 54-F16/F17 / W-OP-63 (24.12.2026): regel-erklaerer.mjs liest die Sitzung über arbeitssitzungLesen. */
+    /* PB-29 (24.12.2026): mitbestimmung.mjs liest die Sitzung über arbeitssitzungLesen. */
+    /* BE-12 / F7B (24.12.2026): altplan-upload.mjs, lagerwellen.mjs, revierkontrolle.mjs, tourenplan.mjs und wechselschicht.mjs lesen über arbeitssitzungLesen. */
+    /* PB-35 (25.12.2026): branchenregelwerke.mjs liest die Sitzung über arbeitssitzungLesen. */
+    expect(leser.sort()).toEqual(["altplan-upload.mjs", "altplan.mjs", "ausfallvorschlag.mjs", "branchenregelwerke.mjs", "daten.mjs", "dienstmodell.mjs", "einladung-stapel.mjs", "einladung.mjs",
+      "einrichtungszugriff.mjs", "einsatzauswertung.mjs", "erklaerer.mjs", "fragendaten.mjs", "governance.mjs", "grosskunden.mjs",
+      "gutachten.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "ki-loeschkontrolle.mjs", "lage.mjs", "lagerwellen.mjs", "mitbestimmung.mjs", "nachrichtenwerkstatt.mjs", "personalansatz.mjs", "planaenderungen.mjs",
+      "planhistorie.mjs", "preisverwaltung.mjs", "qa-testausgang.mjs", "rabatte.mjs", "regel-erklaerer.mjs", "revierkontrolle.mjs", "rueckmeldung.mjs", "schichtmodell-analyse.mjs", "supportzugriff.mjs", "tarifwechsel.mjs", "tourenplan.mjs", "vertretung.mjs",
+      "wechselschicht.mjs", "zahlungsstatus.mjs", "zustellung.mjs"]);
     expect(roh, "Dateien, die eine Sitzung auf dem alten Weg lesen").toEqual([]);
     /* Und die Primitive gibt es genau einmal. */
     const modul = await readFile(new URL("../server/lib/arbeitssitzung.mjs",

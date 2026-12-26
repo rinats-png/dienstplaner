@@ -5,7 +5,7 @@ import { C, avatarToene } from "../farben.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { Pille, Trend } from "../gestalt/bausteine.jsx";
 import { kontrastVon } from "../gestalt/lesbar.js";
-import { istDunkel, lesbar, NUM } from "./thema.js";
+import { istDunkel, lesbar, NUM } from "./thema.js"; import { schichtTon, schichtFlaeche } from "../lib/abdunkeln.js";
 
 /** Einheitlicher Leerzustand — mit Symbol, Erklärung und optionalem Weg. */
 export const Leer = ({ titel, text, symbol = "kreis-leer", aktion }) => (
@@ -24,14 +24,14 @@ export const Laden = ({ zeilen = 5, text }) => (
   <div style={{ padding: 20 }} aria-busy="true" aria-live="polite">
     {text && <div style={{ fontSize: 13, color: C.dim, marginBottom: 14 }}>{text}</div>}
     {Array.from({ length: zeilen }, (_, i) => (
-      <div key={i} style={{ height: 14, borderRadius: 5, marginBottom: 10,
+      <div key={i} style={{ height: 14, borderRadius: "var(--v4-r-mikro)", marginBottom: 10,
         width: `${100 - (i % 3) * 14}%`, background: C.bg,
         animation: "pulsieren 1.4s ease-in-out infinite", animationDelay: `${i * .08}s` }} />))}
   </div>);
 
 /** Fehlerhinweis am Feld statt irgendwo im Formular. */
-export const Feldfehler = ({ text }) => text ? (
-  <div role="alert" style={{ display: "flex", alignItems: "flex-start", gap: 7, marginTop: 6,
+export const Feldfehler = ({ id, text }) => text ? (
+  <div id={id} role="alert" style={{ display: "flex", alignItems: "flex-start", gap: 7, marginTop: 6,
     fontSize: 12.5, color: C.danger, lineHeight: 1.45 }}>
     <span aria-hidden="true" style={{ fontWeight: 700 }}>!</span><span>{text}</span>
   </div>) : null;
@@ -94,9 +94,9 @@ export const CardHead = ({ children, right }) => (
   </div>);
 export const Lab = ({ children, style }) => (<div style={{ fontSize: 12, fontWeight: 500, color: C.dim, ...style }}>{children}</div>);
 export const Rubrik = ({ children, style }) => (<div className="rubrik" style={style}>{children}</div>);
-export const Schalter = ({ an, onChange, label }) => (
-  <button type="button" className={`schalter${an ? " on" : ""}`} onClick={() => onChange(!an)}
-    role="switch" aria-checked={!!an} aria-label={label}><i /></button>);
+export const Schalter = ({ an, onChange, label, disabled = false }) => (
+  <button type="button" className={`schalter${an ? " on" : ""}`} onClick={() => { if (!disabled) onChange(!an); }}
+    disabled={disabled} role="switch" aria-checked={!!an} aria-label={label}><i /></button>);
 export const Haken = ({ punkte }) => (
   <ul className="hakenliste">{punkte.map((p, i) => <li key={i}>{p}</li>)}</ul>);
 export const Fussleiste = ({ children }) => <div className="fussleiste noprint">{children}</div>;
@@ -141,11 +141,11 @@ export const Planzelle = ({ da, unten, aktiv, ausfall, onClick, title }) => {
      Vorlesesoftware nur „Schaltfläche" und lässt offen, wofür. */
   if (!da) return (
     <div {...klickbar(onClick, title || "Freie Zelle besetzen")} title={title} className="planzelle"
-      style={{ background: C.bg, cursor: onClick ? "pointer" : "default", minHeight: 34 }} />);
+      style={{ background: C.flaecheStill, cursor: onClick ? "pointer" : "default", minHeight: 34 }} />);
   return (
     <div {...klickbar(onClick, title || `${da.name}${unten ? ` · ${unten}` : ""}`)}
       title={title || `${da.name}${unten ? ` · ${unten}` : ""}`} className="planzelle"
-      style={{ background: `${da.farbe}1C`, color: planzellenSchrift(da.farbe, 5.4), cursor: onClick ? "pointer" : "default",
+      style={{ background: schichtFlaeche(da.farbe), color: planzellenSchrift(schichtTon(da.farbe), 5.4), cursor: onClick ? "pointer" : "default",
         minHeight: 34, outline: aktiv ? `2px solid ${C.accent}` : "none",
         textDecoration: ausfall ? "line-through" : "none", opacity: ausfall ? .5 : 1 }}>
       <div className="oben">{da.kurz}</div>
@@ -194,15 +194,17 @@ export const Sel = ({ children, ...p }) => <select {...p} className={`sel ${p.cl
  * stehen, trägt sie nicht mehr. Die ausdrückliche Zuordnung über id hält
  * in beiden Fällen.
  */
-export const Field = ({ label, hint, children, style }) => {
+export const Field = ({ label, hint, fehler, children, style }) => {
   const eigen = useId();
   const istElement = React.isValidElement(children);
   const feldId = istElement ? (children.props.id || eigen) : undefined;
   const hinweisId = hint ? `${eigen}-hinweis` : undefined;
+  const fehlerId = fehler ? `${eigen}-fehler` : undefined;
   const feld = istElement
     ? React.cloneElement(children, {
       id: feldId,
-      "aria-describedby": [children.props["aria-describedby"], hinweisId]
+      ...(fehler ? { "aria-invalid": "true" } : {}),
+      "aria-describedby": [children.props["aria-describedby"], hinweisId, fehlerId]
         .filter(Boolean).join(" ") || undefined,
     })
     : children;
@@ -213,15 +215,41 @@ export const Field = ({ label, hint, children, style }) => {
       {feld}
       {hint && <span id={hinweisId} style={{ display: "block", fontSize: 12, color: C.dim,
         marginTop: 5, lineHeight: 1.45 }}>{hint}</span>}
+      {fehler && <Feldfehler id={fehlerId} text={fehler} />}
     </div>);
 };
 
-export const Seg = ({ value, onChange, options }) => (
-  <div className="seg" role="tablist">
-    {options.map((o) => (
-      <button key={o.id} type="button" role="tab" aria-selected={value === o.id}
-        className={value === o.id ? "on" : ""} onClick={() => onChange(o.id)}>{o.label}</button>))}
-  </div>);
+export const Seg = ({ value, onChange, options, disabled = false, panelId, gruppe = false, label }) => {
+  const taste = (e, idx) => {
+    if (disabled || !options.length) return;
+    let ziel = null;
+    if (e.key === "ArrowRight") ziel = (idx + 1) % options.length;
+    else if (e.key === "ArrowLeft") ziel = (idx - 1 + options.length) % options.length;
+    else if (e.key === "Home") ziel = 0;
+    else if (e.key === "End") ziel = options.length - 1;
+    if (ziel === null) return;
+    e.preventDefault();
+    onChange(options[ziel].id);
+    const k = e.currentTarget.parentElement?.querySelectorAll(gruppe ? "button" : '[role="tab"]')[ziel];
+    if (k && typeof k.focus === "function") k.focus();
+  };
+  const hatAktiv = options.some((o) => o.id === value);
+  return (
+    <div className="seg" role={gruppe ? "group" : "tablist"} aria-label={label || undefined}>
+      {options.map((o, idx) => {
+        const aktiv = value === o.id;
+        const steuert = o.controls || panelId;
+        const rolleProps = gruppe
+          ? { "aria-pressed": aktiv }
+          : { role: "tab", "aria-selected": aktiv, "aria-controls": steuert || undefined,
+            tabIndex: aktiv || (!hatAktiv && idx === 0) ? 0 : -1 };
+        return (
+          <button key={o.id} type="button" {...rolleProps} disabled={disabled}
+            className={aktiv ? "on" : ""} onKeyDown={(e) => taste(e, idx)}
+            onClick={() => { if (!disabled) onChange(o.id); }}>{o.label}</button>);
+      })}
+    </div>);
+};
 
 export const H1 = ({ children, rubrik, sub, right, style }) => (
   <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between",

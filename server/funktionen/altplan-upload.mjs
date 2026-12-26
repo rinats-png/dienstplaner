@@ -1,0 +1,870 @@
+/* ==========================================================================
+   ALTPLAN-UPLOAD (F7B, WP-I27 / W-P0A-F7B) — FAIL-CLOSED HTTP-ROUTEN
+
+     GET    /api/altplan-upload/status   Authentifiziert (org.edit / plan.edit.all),
+                                         mandantenisoliert; liefert nur Booleans und
+                                         feste Statuscodes (keine Pfade, Secrets, Fremddaten).
+     POST   /api/altplan-upload          Schalter-Gate (Vorgabe AUS → 404), Rolle,
+                                         Herkunft, Rate-Limit, 503 ohne Scanner/DSFA,
+                                         strikte Content-Length / Magic-Bytes / PDF-Aktiv-Sperre
+                                         über upload/dienst.mjs (0 Ausführung ohne Tore).
+     GET    /api/altplan-upload/:id      Nur eigene Mandanten-Quarantäne-ID (sonst 404),
+                                         nur Metadaten, niemals Dateibytes.
+     DELETE /api/altplan-upload/:id      Sicheres Verwerfen (Bytes sofort null, sonst 404).
+     POST   /api/altplan-upload/:id/freigeben
+                                         Explizite Freigabe `geprueft` → `freigegeben`
+                                         (fail-closed 404/405/403/401/409/503; nur Metadaten).
+     POST   /api/altplan-upload/:id/uebernommen
+                                         Bestätigte Übernahme `freigegeben` → `verworfen`
+                                         (`grund: "uebernommen"`, Bytes sofort null; nur Metadaten).
+
+   Keine Aufhebung externer Tore:
+   - ALTPLAN_UPLOAD_AN bleibt fest `false` (Vorgabe AUS, 404 außer `/status`); nur der
+     Dev-/Test-Opt-in `CENTRIC_ALTPLAN_UPLOAD_LOKAL=true` öffnet den lokalen 0-€-Verarbeitungsweg
+     ohne externe Anbieter (vgl. `RECHTEMATRIX.md`).
+   - Schadsoftware-Scanner-Adapter ist standardmäßig `nicht_verbunden`.
+   - DSFA (E-26) ist fest `false`.
+   - OCR-/Vision-Pipeline bleibt `nicht_verbunden` und hart an BE-02 + Klarnamen-Gate gebunden.
+   - Kein Test-Adapter und keine Test-Attrappe werden hier importiert oder verdrahtet.
+   - Kein Dateisystem-Schreiben vor DSFA/E-26: Quarantäne bleibt im Prozessspeicher.
+   ========================================================================== */
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
+import net from "node:net";
+import { getStore } from "../lib/ablage.mjs";
+import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
+import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant, darf } from "../lib/rechte.mjs";
+import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { kiNotschalterGreift } from "../lib/schalter.mjs";
+import { erzeugeUploadDienst, UPLOAD_ROLLEN, UploadFehler } from "../lib/intelligence/upload/dienst.mjs";
+import { UPLOAD_GRENZEN, DATEITYPEN } from "../lib/intelligence/upload/grenzen.mjs";
+import {
+  erzeugeStandardMalwareScannerAdapter,
+  istMalwareScannerBereit,
+  erzeugeOcrPipelineAdapter,
+  EXTERN_GATES_F7B,
+} from "../lib/intelligence/upload/adapter.mjs";
+import {
+  erzeugeLokalenVerarbeitungsAdapter,
+  erzeugeLokalenMalwarePruefer,
+  pruefeLokaleTabelle,
+  verarbeiteAltplanDokumentLokal,
+  LOKAL_DATEITYPEN,
+  PRUEFART_LOKAL_STRUKTUR,
+  SIDECAR_KONFIG_ENV,
+  SIDECAR_CODES,
+  SIDECAR_RUECKFALL_HINWEIS,
+  leseSidecarKonfig,
+  erzeugeSidecarAdapterHook,
+  erkenneTabellenStruktur,
+  zuordnenDienstplanEntwurf,
+  pruefeAltplanPlausibilitaet,
+  LokaleVerarbeitungFehler,
+} from "../lib/intelligence/lokal-dokument/pipeline.mjs";
+import { erzeugeSpeicherAttrappe } from "../lib/intelligence/quarantaene/speicher.mjs";
+
+/** Harte Freigabekonstante für das alte externe Upload-Tor: Vorgabe AUS (404). */
+export const ALTPLAN_UPLOAD_AN = false;
+
+/** Expliziter Laufzeitschalter für die lokale 0-€-Verarbeitung (ohne externen KI-Anbieter). */
+export const LOKAL_MODUS_SCHALTER = "CENTRIC_ALTPLAN_UPLOAD_LOKAL";
+export const istAltplanUploadLokalAktiv = () => process.env.CENTRIC_ALTPLAN_UPLOAD_LOKAL === "true";
+
+/** Transparenter Vorbehaltshinweis im lokalen Vorschaumodus ohne technisch hinterlegte DSFA-Freigabe (O-5). */
+export const DSFA_LOKAL_VORBEHALT_HINWEIS =
+  "Lokaler Vorschaumodus ohne hinterlegte DSFA-Freigabe (E-26): Produktiveinsatz mit Echtdaten erfordert eine unterzeichnete DSFA.";
+
+const BASIS_PFAD = "/api/altplan-upload";
+const STATUS_PFAD = "/api/altplan-upload/status";
+const OBJEKT_PFAD_MUSTER = /^\/api\/altplan-upload\/([^/]+)$/;
+const AKTION_PFAD_MUSTER = /^\/api\/altplan-upload\/([^/]+)\/(freigeben|uebernommen)$/;
+const OBJEKT_ID_MUSTER = /^[A-Za-z0-9_-]{16,64}$/;
+
+const ANTWORT_KOEPFE = Object.freeze({
+  "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+});
+
+const antwort = (daten, status = 200, extra = {}) =>
+  new Response(JSON.stringify(daten), { status, headers: { ...ANTWORT_KOEPFE, ...extra } });
+
+const NICHT_GEFUNDEN = (code = "UPLOAD_NICHT_GEFUNDEN") =>
+  antwort({ fehler: "Gibt es nicht.", code }, 404);
+
+const AUS = () => antwort({ fehler: "Gibt es nicht.", code: "UPLOAD_AUS" }, 404);
+
+const rolleErlaubt = (rolle) =>
+  UPLOAD_ROLLEN.includes(rolle) && (darf(rolle, "org.edit") || darf(rolle, "plan.edit.all"));
+
+function mimeAusHeader(req, lokalAktiv = false) {
+  const roh = req.headers.get("content-type");
+  if (typeof roh !== "string" || !roh.trim()) return "";
+  const basis = roh.split(";")[0].trim().toLowerCase();
+  const erlaubt = lokalAktiv ? LOKAL_DATEITYPEN : DATEITYPEN;
+  return Object.hasOwn(erlaubt, basis) ? basis : "";
+}
+
+function contentLengthPruefen(req, bytesMax) {
+  const roh = req.headers.get("content-length");
+  if (roh === null) return { ok: true, erwartet: null };
+  const sauber = roh.trim();
+  if (!/^[0-9]+$/.test(sauber)) return { ok: false, status: 400, code: "UPLOAD_EINGABE" };
+  const wert = Number(sauber);
+  if (!Number.isSafeInteger(wert) || wert < 1) return { ok: false, status: 400, code: "UPLOAD_GROESSE" };
+  if (wert > bytesMax) return { ok: false, status: 413, code: "UPLOAD_GROESSE" };
+  return { ok: true, erwartet: wert };
+}
+
+function uploadFehlerAntwort(e, lokalModus = false) {
+  const c = e instanceof UploadFehler || (e && typeof e.code === "string") ? e.code : "UPLOAD_INTERN";
+  switch (c) {
+    case "UPLOAD_AUS": return AUS();
+    case "UPLOAD_ROLLE": return antwort({ fehler: "Keine Berechtigung.", code: c }, 403);
+    case "UPLOAD_EINGABE": return antwort({ fehler: "Ungültige Eingabe.", code: c }, 400);
+    case "UPLOAD_GROESSE": return antwort({ fehler: "Datei ist zu groß oder leer.", code: c }, 413);
+    case "UPLOAD_TYP": return antwort({ fehler: "Dateityp wird nicht unterstützt.", code: c }, 415);
+    case "UPLOAD_AKTIV":
+      return antwort(
+        lokalModus
+          ? { fehler: "Aktive PDF-Inhalte sind gesperrt.", code: c, pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false }
+          : { fehler: "Aktive PDF-Inhalte sind gesperrt.", code: c },
+        422,
+      );
+    case "UPLOAD_SEITEN": return antwort({ fehler: "PDF-Seitengrenze überschritten oder ungültig.", code: c }, 422);
+    case "UPLOAD_LIMIT": return antwort({ fehler: "Upload-Limit erreicht.", code: c }, 429);
+    case "UPLOAD_NICHT_GEFUNDEN": return NICHT_GEFUNDEN(c);
+    case "UPLOAD_ZUSTAND": return antwort({ fehler: "Übergang im aktuellen Zustand nicht erlaubt.", code: c }, 409);
+    case "SCANNER_NICHT_KONFIGURIERT":
+    case "SCHWAERZUNG_NICHT_KONFIGURIERT":
+    case "UPLOAD_AUDIT":
+      return antwort({ fehler: "Upload ist derzeit nicht verfügbar.", code: c }, 503);
+    default:
+      return antwort({ fehler: "Upload nicht möglich.", code: "UPLOAD_INTERN" }, 500);
+  }
+}
+
+const standardAudit = async (ereignis) => {
+  const art = typeof ereignis.art === "string" ? ereignis.art : "f7b.ereignis";
+  const zusatz = [ereignis.zustand, ereignis.typ, ereignis.code, ereignis.anlass]
+    .filter((x) => typeof x === "string" && x.length > 0)
+    .join(" ");
+  await protokoll("info", String(ereignis.betrieb || "unbekannt"), art, zusatz || "ok");
+};
+
+const standardStore = () => getStore({ name: "centric", consistency: "strong" });
+
+const SIDECAR_SONDE_FRIST_MS = 500;
+const SIDECAR_PING_MAX_BYTES = 64;
+const ERLAUBTE_SIDECAR_CODES = new Set(Object.values(SIDECAR_CODES));
+
+const sidecarCodeSauber = (code) =>
+  (typeof code === "string" && ERLAUBTE_SIDECAR_CODES.has(code) ? code : null);
+
+function revalidiereSidecarKonfig(konfig) {
+  if (!konfig || typeof konfig !== "object" || Array.isArray(konfig)) {
+    return leseSidecarKonfig({});
+  }
+  const env = {};
+  if (konfig.clamavHost !== null && konfig.clamavHost !== undefined && String(konfig.clamavHost).trim()) {
+    env[SIDECAR_KONFIG_ENV.clamavHost] = String(konfig.clamavHost);
+  }
+  if (konfig.clamavPort !== null && konfig.clamavPort !== undefined && String(konfig.clamavPort).trim()) {
+    env[SIDECAR_KONFIG_ENV.clamavPort] = String(konfig.clamavPort);
+  }
+  if (konfig.ocrUrl !== null && konfig.ocrUrl !== undefined && String(konfig.ocrUrl).trim()) {
+    env[SIDECAR_KONFIG_ENV.ocrUrl] = String(konfig.ocrUrl);
+  }
+  return leseSidecarKonfig(env);
+}
+
+/** Nur lesender TCP-PING gegen den intern validierten ClamAV-Sidecar (kurze Frist, keine Rohdaten). */
+function tcpClamavPing({ host, port, fristMs }) {
+  return new Promise((resolve) => {
+    let abgeschlossen = false;
+    const teile = [];
+    let summe = 0;
+    let socket = null;
+    const timer = setTimeout(() => beende(false, SIDECAR_CODES.FRIST), fristMs);
+    if (typeof timer.unref === "function") timer.unref();
+
+    const beende = (erreichbar, code) => {
+      if (abgeschlossen) return;
+      abgeschlossen = true;
+      clearTimeout(timer);
+      if (socket) socket.destroy();
+      resolve(Object.freeze({ erreichbar, code }));
+    };
+
+    try {
+      socket = net.createConnection({ host, port });
+    } catch {
+      beende(false, SIDECAR_CODES.NICHT_ERREICHBAR);
+      return;
+    }
+    socket.setTimeout(fristMs);
+    socket.on("timeout", () => beende(false, SIDECAR_CODES.FRIST));
+    socket.on("error", () => beende(false, SIDECAR_CODES.NICHT_ERREICHBAR));
+    socket.on("close", () => beende(false, SIDECAR_CODES.NICHT_ERREICHBAR));
+    socket.on("connect", () => {
+      if (abgeschlossen) return;
+      try { socket.write("zPING\0"); } catch { beende(false, SIDECAR_CODES.NICHT_ERREICHBAR); }
+    });
+    socket.on("data", (chunk) => {
+      if (abgeschlossen) return;
+      summe += chunk.length;
+      if (summe > SIDECAR_PING_MAX_BYTES) {
+        beende(false, SIDECAR_CODES.FEHLER);
+        return;
+      }
+      teile.push(chunk);
+      const roh = Buffer.concat(teile).toString("utf8");
+      if (roh.includes("\0") || roh.includes("\n")) {
+        const sauber = roh.replace(/\0/g, "").trim();
+        beende(/^PONG$/i.test(sauber), /^PONG$/i.test(sauber) ? null : SIDECAR_CODES.FEHLER);
+      }
+    });
+    socket.on("end", () => {
+      const sauber = Buffer.concat(teile).toString("utf8").replace(/\0/g, "").trim();
+      beende(/^PONG$/i.test(sauber), /^PONG$/i.test(sauber) ? null : SIDECAR_CODES.NICHT_ERREICHBAR);
+    });
+  });
+}
+
+/** Nur lesender TCP-Erreichbarkeitstest gegen die intern validierte OCR-Sidecar-Adresse. */
+function tcpErreichbarProbe({ host, port, fristMs }) {
+  return new Promise((resolve) => {
+    let abgeschlossen = false;
+    let socket = null;
+    const timer = setTimeout(() => beende(false, SIDECAR_CODES.FRIST), fristMs);
+    if (typeof timer.unref === "function") timer.unref();
+
+    const beende = (erreichbar, code) => {
+      if (abgeschlossen) return;
+      abgeschlossen = true;
+      clearTimeout(timer);
+      if (socket) socket.destroy();
+      resolve(Object.freeze({ erreichbar, code }));
+    };
+
+    try {
+      socket = net.createConnection({ host, port });
+    } catch {
+      beende(false, SIDECAR_CODES.NICHT_ERREICHBAR);
+      return;
+    }
+    socket.setTimeout(fristMs);
+    socket.on("timeout", () => beende(false, SIDECAR_CODES.FRIST));
+    socket.on("error", () => beende(false, SIDECAR_CODES.NICHT_ERREICHBAR));
+    socket.on("close", () => beende(false, SIDECAR_CODES.NICHT_ERREICHBAR));
+    socket.on("connect", () => beende(true, null));
+  });
+}
+
+/**
+ * Erzeugt eine rein lesende Standard-Statussonde für die konfigurierten Sidecars.
+ * Liefert ausschließlich Booleans, feste Codes (`SIDECAR_CODES`) und den festen
+ * Rückfallhinweis — keine Host-Pfade, keine Binärversionen, keine Secrets.
+ */
+function erzeugeSidecarStatusProbe(konfig, fristMs = SIDECAR_SONDE_FRIST_MS) {
+  const k = konfig || leseSidecarKonfig({});
+  return async function sidecarStatusSonde() {
+    const clamTask = k.clamavKonfiguriert
+      ? tcpClamavPing({ host: k.clamavHost, port: k.clamavPort, fristMs })
+      : Promise.resolve(Object.freeze({
+        erreichbar: false,
+        code: k.clamavFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : SIDECAR_CODES.NICHT_KONFIGURIERT,
+      }));
+    let ocrZiel = null;
+    if (k.ocrKonfiguriert && k.ocrUrl) {
+      try {
+        const parsed = new URL(k.ocrUrl);
+        ocrZiel = { host: parsed.hostname, port: parsed.port ? Number(parsed.port) : 80 };
+      } catch {
+        ocrZiel = null;
+      }
+    }
+    const ocrTask = ocrZiel
+      ? tcpErreichbarProbe({ host: ocrZiel.host, port: ocrZiel.port, fristMs })
+      : Promise.resolve(Object.freeze({
+        erreichbar: false,
+        code: k.ocrKonfiguriert ? SIDECAR_CODES.UNGUELTIGES_ZIEL
+          : (k.ocrFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : SIDECAR_CODES.NICHT_KONFIGURIERT),
+      }));
+    const [clam, ocr] = await Promise.all([clamTask, ocrTask]);
+    const fehlend = [...new Set([clam.code, ocr.code].filter(Boolean))];
+    return Object.freeze({
+      uploadBereit: clam.erreichbar,
+      auswertungBereit: clam.erreichbar && ocr.erreichbar,
+      fehlend: Object.freeze(fehlend),
+      meldungen: Object.freeze(fehlend.length > 0 ? [SIDECAR_RUECKFALL_HINWEIS] : []),
+      clamavErreichbar: clam.erreichbar,
+      ocrErreichbar: ocr.erreichbar,
+      clamavCode: clam.code,
+      ocrCode: ocr.code,
+    });
+  };
+}
+
+function sidecarStatusSicherLesen(sidecarAdapter) {
+  if (!sidecarAdapter || typeof sidecarAdapter.pruefeStatus !== "function") return null;
+  try {
+    const st = sidecarAdapter.pruefeStatus();
+    return st && typeof st === "object" && !Array.isArray(st) ? st : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Passt `sidecarAdapter.pruefeDokument()` strikt an den `scan.mjs`-Vertrag an. */
+function erzeugeSidecarScannerAdapter(sidecarAdapter, scanKontext) {
+  const statusLesen = () => sidecarStatusSicherLesen(sidecarAdapter) || Object.freeze({
+    zustand: "bereit",
+    pruefart: PRUEFART_LOKAL_STRUKTUR,
+    clamavAktiv: false,
+    hinweis: SIDECAR_RUECKFALL_HINWEIS,
+  });
+
+  async function pruefe(bytes, opts = {}) {
+    if (!(bytes instanceof Uint8Array) || bytes.length < 1) {
+      throw new Error("SCAN_EINGABE_UNGUELTIG");
+    }
+    const kontext = scanKontext.getStore();
+    const mime = kontext && typeof kontext.mime === "string" ? kontext.mime : "";
+    if (!mime) throw new Error("SCAN_EINGABE_UNGUELTIG");
+    const sollHash = createHash("sha256").update(bytes).digest("hex");
+    let res;
+    try {
+      res = await sidecarAdapter.pruefeDokument({
+        mime,
+        bytes,
+        signal: opts && typeof opts === "object" ? opts.signal : undefined,
+      });
+    } catch {
+      if (kontext) kontext.ergebnis = null;
+      throw new Error("SCAN_FEHLER");
+    }
+    if (!res || typeof res !== "object" || (res.urteil !== "sauber" && res.urteil !== "befall")) {
+      if (kontext) kontext.ergebnis = null;
+      throw new Error("SCAN_FEHLER");
+    }
+    if (typeof res.sha256 !== "string" || res.sha256 !== sollHash) {
+      if (kontext) kontext.ergebnis = null;
+      throw new Error("SCAN_HASH_ABWEICHUNG");
+    }
+    if (kontext) kontext.ergebnis = res;
+    const pruefart = typeof res.pruefart === "string" ? res.pruefart : PRUEFART_LOKAL_STRUKTUR;
+    const clamavAktiv = res.clamavAktiv === true;
+    const befundCodes = Array.isArray(res.befundCodes)
+      ? res.befundCodes.filter((c) => typeof c === "string")
+      : undefined;
+    /* scan.mjs erlaubt nur `<name>Aktiv: false`; `clamavAktiv: true` bleibt in kontext.ergebnis. */
+    return Object.freeze({
+      urteil: res.urteil,
+      sha256: sollHash,
+      pruefart,
+      ...(befundCodes ? { befundCodes: Object.freeze(befundCodes) } : {}),
+      ...(clamavAktiv ? {} : { clamavAktiv: false }),
+    });
+  }
+
+  return Object.freeze({
+    art: "malwareScanner",
+    name: "sidecar-hook",
+    pruefart: PRUEFART_LOKAL_STRUKTUR,
+    clamavAktiv: false,
+    zustand: "bereit",
+    verbunden: true,
+    grund: null,
+    pruefe,
+    status: statusLesen,
+    pruefeStatus: statusLesen,
+  });
+}
+
+function sidecarMetadatenAusErgebnis(erg) {
+  if (!erg || typeof erg !== "object") {
+    return Object.freeze({
+      pruefart: PRUEFART_LOKAL_STRUKTUR,
+      clamavAktiv: false,
+      sidecarVerwendet: false,
+      sidecarRueckfall: true,
+      sidecarCode: SIDECAR_CODES.FEHLER,
+      sidecarHinweis: SIDECAR_RUECKFALL_HINWEIS,
+    });
+  }
+  const clamavAktiv = erg.clamavAktiv === true;
+  const sidecarVerwendet = erg.sidecarVerwendet === true;
+  const sidecarRueckfall = erg.rueckfall !== false;
+  const pruefart = erg.pruefart === "clamav_sidecar" && clamavAktiv
+    ? "clamav_sidecar"
+    : PRUEFART_LOKAL_STRUKTUR;
+  const sidecarCode = sidecarCodeSauber(erg.sidecarCode);
+  const sidecarHinweis = sidecarRueckfall || typeof erg.hinweis === "string"
+    ? (erg.hinweis === SIDECAR_RUECKFALL_HINWEIS || sidecarRueckfall ? SIDECAR_RUECKFALL_HINWEIS : null)
+    : null;
+  return Object.freeze({
+    pruefart,
+    clamavAktiv,
+    sidecarVerwendet,
+    sidecarRueckfall,
+    sidecarCode,
+    sidecarHinweis,
+  });
+}
+
+/**
+ * Erzeugt den HTTP-Handler für `/api/altplan-upload*`.
+ * Produktion nutzt ausschließlich die fail-closed Vorgaben (Schalter AUS, Scanner `nicht_verbunden`,
+ * OCR `nicht_verbunden` an BE-02/Klarnamen-Gate gebunden, DSFA `false`).
+ */
+export function erzeugeAltplanUploadHandler(o = {}) {
+  const storeHolen = typeof o.store === "function" ? o.store : standardStore;
+  const erzwingeDsfaLokal = o.erzwingeDsfaLokal === true;
+  const nutztUmgebungsLokalModus = typeof o.schalter !== "function"
+    && o.lokalModus !== false
+    && !o.scannerAdapter
+    && (erzwingeDsfaLokal || !("dsfaFreigabe" in o));
+  const explizitLokalModus = o.lokalModus === true;
+  const istLokalAktiv = () => explizitLokalModus || (nutztUmgebungsLokalModus && istAltplanUploadLokalAktiv());
+  const schalterFn = typeof o.schalter === "function"
+    ? o.schalter
+    : () => (ALTPLAN_UPLOAD_AN === true || istLokalAktiv());
+  const scannerAdapter = o.scannerAdapter || erzeugeStandardMalwareScannerAdapter();
+  const scannerBereit = istMalwareScannerBereit(scannerAdapter);
+  const dsfaFreigabe = o.dsfaFreigabe === true;
+  const ocrAdapter = o.ocrAdapter || erzeugeOcrPipelineAdapter({
+    dsfaFreigabe: false,
+  });
+  const lokalAdapter = o.lokalAdapter || erzeugeLokalenVerarbeitungsAdapter({
+    scannerBereit,
+    dsfaFreigabe: false,
+    netzwerkIsoliert: false,
+  });
+  const speicher = o.speicher || erzeugeSpeicherAttrappe();
+  const auditFn = typeof o.audit === "function" ? o.audit : standardAudit;
+  const grenzen = o.grenzen ? { ...UPLOAD_GRENZEN, ...o.grenzen } : UPLOAD_GRENZEN;
+  const lokalerPruefer = (nutztUmgebungsLokalModus || explizitLokalModus)
+    ? erzeugeLokalenMalwarePruefer({ bytesMax: grenzen.bytesMax, seitenMax: grenzen.seitenMax })
+    : null;
+  const hatInjiziertenSidecar = Boolean(
+    o.sidecarAdapter && typeof o.sidecarAdapter === "object" && typeof o.sidecarAdapter.pruefeDokument === "function",
+  );
+  const sidecarAdapter = hatInjiziertenSidecar
+    ? o.sidecarAdapter
+    : erzeugeSidecarAdapterHook({
+      env: process.env,
+      bytesMax: grenzen.bytesMax,
+      rueckfallPruefer: lokalerPruefer || undefined,
+    });
+  const sidecarKonfigFuerProbe = hatInjiziertenSidecar
+    ? (sidecarAdapter.konfig ? revalidiereSidecarKonfig(sidecarAdapter.konfig) : null)
+    : leseSidecarKonfig(process.env);
+  const standardWerkzeugProbe = sidecarKonfigFuerProbe
+    ? erzeugeSidecarStatusProbe(sidecarKonfigFuerProbe)
+    : async () => {
+      const st = sidecarStatusSicherLesen(sidecarAdapter);
+      const clamCode = st && st.clamavFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : SIDECAR_CODES.NICHT_KONFIGURIERT;
+      const ocrCode = st && st.ocrFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : SIDECAR_CODES.NICHT_KONFIGURIERT;
+      const fehlend = [...new Set([clamCode, ocrCode])];
+      return Object.freeze({
+        uploadBereit: false,
+        auswertungBereit: false,
+        fehlend: Object.freeze(fehlend),
+        meldungen: Object.freeze([SIDECAR_RUECKFALL_HINWEIS]),
+        clamavErreichbar: false,
+        ocrErreichbar: false,
+        clamavCode: clamCode,
+        ocrCode,
+      });
+    };
+  const werkzeugProbe = o.werkzeugProbe === null
+    ? null
+    : (typeof o.werkzeugProbe === "function" ? o.werkzeugProbe : standardWerkzeugProbe);
+  const scanKontext = new AsyncLocalStorage();
+
+  const dienst = erzeugeUploadDienst({
+    schalter: schalterFn,
+    speicher,
+    scanner: scannerBereit ? scannerAdapter : null,
+    schwaerzer: o.schwaerzer || null,
+    audit: auditFn,
+    jetzt: o.jetzt,
+    zufallId: o.zufallId,
+    fristen: o.fristen,
+    grenzen,
+  });
+
+  const dienstLokal = lokalerPruefer
+    ? erzeugeUploadDienst({
+      schalter: schalterFn,
+      speicher,
+      scanner: erzeugeSidecarScannerAdapter(sidecarAdapter, scanKontext),
+      schwaerzer: o.schwaerzer || null,
+      erlaubeLokalTabellen: true,
+      tabellenPruefer: pruefeLokaleTabelle,
+      audit: auditFn,
+      jetzt: o.jetzt,
+      zufallId: o.zufallId,
+      fristen: o.fristen,
+      grenzen,
+    })
+    : null;
+
+  const istSchalterAn = () => {
+    try { return schalterFn() === true; } catch { return false; }
+  };
+
+  async function sitzungPruefen(req, store) {
+    const lese = await arbeitssitzungLesen(req, { store });
+    const s = lese && lese.sitzung;
+    if (!s) return { fehlerAntwort: antwort({ fehler: "Nicht angemeldet." }, 401) };
+    const tor = await sitzungsRaumTor(store, s);
+    if (tor) return { fehlerAntwort: tor };
+    if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle)
+      || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true
+      || (typeof s.person !== "string" && typeof s.person !== "number")) {
+      return { fehlerAntwort: antwort({ fehler: "Keine Berechtigung.", code: "UPLOAD_ROLLE" }, 403) };
+    }
+    const gelesen = await bestandLesen(store, s.bestand);
+    const bestand = gelesen && gelesen.bestand;
+    const rolleWirksam = wirksameRolle(s, bestand);
+    if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
+      await sitzungBeenden(merkmalAus(req));
+      return {
+        fehlerAntwort: antwort(
+          { fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" },
+          401,
+        ),
+      };
+    }
+    if (!rolleErlaubt(rolleWirksam)) {
+      return { fehlerAntwort: antwort({ fehler: "Keine Berechtigung.", code: "UPLOAD_ROLLE" }, 403) };
+    }
+    const mandant = eigenerMandant(bestand, s);
+    if (!mandant) return { fehlerAntwort: NICHT_GEFUNDEN() };
+    const notschalterAktiv = kiNotschalterGreift(s.bestand, mandant.id);
+    const sitzungKern = {
+      bestand: String(s.bestand),
+      betrieb: mandant.id,
+      person: String(s.person),
+      rolle: rolleWirksam,
+    };
+    return { s, mandant, sitzungKern, notschalterAktiv };
+  }
+
+  return async function altplanUploadBehandeln(req) {
+    const url = new URL(req.url);
+    const pfad = url.pathname;
+    const istStatus = pfad === STATUS_PFAD;
+    const istUpload = pfad === BASIS_PFAD;
+    const objektMatch = !istStatus && !istUpload ? OBJEKT_PFAD_MUSTER.exec(pfad) : null;
+    const aktionMatch = !istStatus && !istUpload && !objektMatch ? AKTION_PFAD_MUSTER.exec(pfad) : null;
+    if (!istStatus && !istUpload && !objektMatch && !aktionMatch) return NICHT_GEFUNDEN();
+    if (!istStatus && !istSchalterAn()) return AUS();
+    if (objektMatch && !OBJEKT_ID_MUSTER.test(objektMatch[1])) return NICHT_GEFUNDEN();
+    if (aktionMatch && !OBJEKT_ID_MUSTER.test(aktionMatch[1])) return NICHT_GEFUNDEN();
+
+    const method = req.method.toUpperCase();
+    if (istStatus && method !== "GET") {
+      return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "GET" });
+    }
+    if (istUpload && method !== "POST") {
+      return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "POST" });
+    }
+    if (objektMatch && method !== "GET" && method !== "DELETE") {
+      return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "GET, DELETE" });
+    }
+    if (aktionMatch && method !== "POST") {
+      return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "POST" });
+    }
+
+    if ((method === "POST" || method === "DELETE") && !herkunftErlaubt(req)) {
+      return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+    }
+
+    try {
+      const store = storeHolen();
+      const auth = await sitzungPruefen(req, store);
+      if (auth.fehlerAntwort) return auth.fehlerAntwort;
+      const { s, mandant, sitzungKern, notschalterAktiv } = auth;
+
+      const bz = await bremse("altplanupload", kennungPerson(s));
+      if (!bz.frei) return zuVielAntwort(bz.wartet);
+
+      if (istStatus) {
+        const lokalModus = istLokalAktiv();
+        const aktiverDienst = lokalModus && dienstLokal ? dienstLokal : dienst;
+        const dienstSt = aktiverDienst.statusFuerSitzung(sitzungKern);
+        const scanSt = scannerAdapter.pruefeStatus();
+        const ocrSt = ocrAdapter.pruefeStatus();
+        const lokalSt = lokalAdapter.pruefeStatus();
+        const aktiviert = dienstSt.schalterAn && !notschalterAktiv;
+        const dsfaLokalErlaubt = !erzwingeDsfaLokal || dsfaFreigabe;
+        const dsfaLokalVorbehalt = Boolean(lokalModus && !dsfaFreigabe && !erzwingeDsfaLokal);
+        const dsfaHinweis = (!dsfaFreigabe && lokalModus) ? DSFA_LOKAL_VORBEHALT_HINWEIS : null;
+        const uploadBereit = lokalModus
+          ? (aktiviert && dsfaLokalErlaubt)
+          : (aktiviert && scannerBereit && dsfaFreigabe);
+        const ocrBereit = aktiviert && ocrSt.bereit === true;
+        const lokalBereit = lokalModus
+          ? (aktiviert && dsfaLokalErlaubt)
+          : (aktiviert && lokalSt.bereit === true);
+        let lokaleWerkzeuge = null;
+        let rohProbe = null;
+        if (werkzeugProbe) {
+          try {
+            const w = await werkzeugProbe();
+            if (w && typeof w === "object") {
+              rohProbe = w;
+              lokaleWerkzeuge = {
+                uploadBereit: w.uploadBereit === true,
+                auswertungBereit: w.auswertungBereit === true,
+                fehlend: Array.isArray(w.fehlend) ? w.fehlend.filter((c) => typeof c === "string") : [],
+                meldungen: Array.isArray(w.meldungen) ? w.meldungen.filter((m) => typeof m === "string") : [],
+              };
+            }
+          } catch {
+            lokaleWerkzeuge = { uploadBereit: false, auswertungBereit: false, fehlend: ["SONDE_FEHLER"], meldungen: [] };
+          }
+        }
+        const sidecarSt = sidecarStatusSicherLesen(sidecarAdapter);
+        const sidecarKonfiguriert = Boolean(sidecarSt && sidecarSt.konfiguriert === true);
+        const clamavKonfiguriert = Boolean(sidecarSt && sidecarSt.clamavKonfiguriert === true);
+        const ocrKonfiguriert = Boolean(sidecarSt && sidecarSt.ocrKonfiguriert === true);
+        const clamavFehler = Boolean(sidecarSt && sidecarSt.clamavFehler === true);
+        const ocrFehler = Boolean(sidecarSt && sidecarSt.ocrFehler === true);
+        const clamavErreichbar = Boolean(rohProbe && rohProbe.clamavErreichbar === true);
+        const ocrErreichbar = Boolean(rohProbe && rohProbe.ocrErreichbar === true);
+        const clamavCode = rohProbe && Object.hasOwn(rohProbe, "clamavCode")
+          ? sidecarCodeSauber(rohProbe.clamavCode)
+          : (clamavFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : (clamavKonfiguriert ? null : SIDECAR_CODES.NICHT_KONFIGURIERT));
+        const ocrCode = rohProbe && Object.hasOwn(rohProbe, "ocrCode")
+          ? sidecarCodeSauber(rohProbe.ocrCode)
+          : (ocrFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : (ocrKonfiguriert ? null : SIDECAR_CODES.NICHT_KONFIGURIERT));
+        const sidecar = {
+          konfiguriert: sidecarKonfiguriert,
+          clamavKonfiguriert,
+          ocrKonfiguriert,
+          clamavFehler,
+          ocrFehler,
+          rueckfallPruefart: PRUEFART_LOKAL_STRUKTUR,
+          clamavAktiv: false,
+          clamavErreichbar,
+          ocrErreichbar,
+          clamavCode,
+          ocrCode,
+          hinweis: (sidecarKonfiguriert && clamavErreichbar && ocrErreichbar) ? null : SIDECAR_RUECKFALL_HINWEIS,
+        };
+        const offeneTore = [];
+        if (!dienstSt.schalterAn) offeneTore.push("schalter_aus");
+        if (notschalterAktiv) offeneTore.push("ki_notschalter");
+        if (!scannerBereit) offeneTore.push(EXTERN_GATES_F7B.malwareScanner);
+        if (!dsfaFreigabe) offeneTore.push(EXTERN_GATES_F7B.dsfa);
+        if (!ocrBereit && !lokalBereit) offeneTore.push(EXTERN_GATES_F7B.visionBe02);
+        const pruefart = lokalModus
+          ? PRUEFART_LOKAL_STRUKTUR
+          : (scannerBereit ? "daemon" : "nicht_verbunden");
+        const lokaleVerarbeitungInfo = lokalModus
+          ? {
+            ...lokalSt,
+            verarbeitungsweg: "lokal_0eur",
+            keineExterneUebertragung: true,
+            monatsbudget: 0,
+            zustand: aktiviert ? "bereit" : "gesperrt",
+            bereit: aktiviert,
+            pruefart: PRUEFART_LOKAL_STRUKTUR,
+            clamavAktiv: false,
+            externeKi: false,
+          }
+          : lokalSt;
+        return antwort({
+          aktiviert,
+          bereit: uploadBereit && (ocrBereit || lokalBereit),
+          uploadBereit,
+          ocrBereit,
+          lokalBereit,
+          lokalModusSchalter: lokalModus,
+          verarbeitungsweg: lokalModus ? "lokal_0eur" : null,
+          keineExterneUebertragung: true,
+          monatsbudget: 0,
+          pruefart,
+          clamavAktiv: false,
+          erlaubteTypen: Object.keys(lokalModus ? LOKAL_DATEITYPEN : DATEITYPEN),
+          maxBytes: grenzen.bytesMax,
+          schalterAn: dienstSt.schalterAn,
+          notschalterAktiv,
+          dsfaFreigabe,
+          dsfaPflichtLokal: erzwingeDsfaLokal,
+          dsfaLokalVorbehalt,
+          dsfaHinweis,
+          scannerKonfiguriert: lokalModus ? true : (dienstSt.scannerKonfiguriert && scannerBereit),
+          scannerStatus: lokalModus ? PRUEFART_LOKAL_STRUKTUR : scanSt.zustand,
+          schwaerzerKonfiguriert: lokalModus ? true : dienstSt.schwaerzerKonfiguriert,
+          schwaerzerStatus: lokalModus ? "lokal_text" : dienstSt.schwaerzerStatus,
+          ocrStatus: ocrSt.zustand,
+          ocrGates: ocrSt.gates,
+          lokaleVerarbeitung: lokaleVerarbeitungInfo,
+          lokaleWerkzeuge,
+          sidecar,
+          offeneTore,
+        });
+      }
+
+      if (notschalterAktiv) return AUS();
+      const lokalModus = istLokalAktiv();
+      const aktiverDienst = lokalModus && dienstLokal ? dienstLokal : dienst;
+
+      if (istUpload) {
+        if (!lokalModus && (!scannerBereit || !dsfaFreigabe)) {
+          return antwort({
+            fehler: "Upload ist derzeit nicht freigegeben.",
+            code: !scannerBereit ? "SCANNER_NICHT_KONFIGURIERT" : "UPLOAD_DSFA_AUSSTEHEND",
+            scannerStatus: scannerAdapter.pruefeStatus().zustand,
+            dsfaFreigabe,
+          }, 503);
+        }
+        if (lokalModus && erzwingeDsfaLokal && !dsfaFreigabe) {
+          return antwort({
+            fehler: "Upload ist derzeit nicht freigegeben.",
+            code: "UPLOAD_DSFA_AUSSTEHEND",
+            dsfaFreigabe,
+          }, 503);
+        }
+        const mime = mimeAusHeader(req, lokalModus);
+        if (!mime) return antwort({ fehler: "Dateityp wird nicht unterstützt.", code: "UPLOAD_TYP" }, 415);
+        const laenge = contentLengthPruefen(req, grenzen.bytesMax);
+        if (!laenge.ok) {
+          return antwort({ fehler: laenge.status === 413 ? "Datei ist zu groß." : "Ungültige Inhaltslänge.", code: laenge.code }, laenge.status);
+        }
+        let ab;
+        try { ab = await req.arrayBuffer(); } catch { return antwort({ fehler: "Upload nicht lesbar.", code: "UPLOAD_EINGABE" }, 400); }
+        if (ab.byteLength < 1) return antwort({ fehler: "Leere Datei.", code: "UPLOAD_GROESSE" }, 400);
+        if (ab.byteLength > grenzen.bytesMax) return antwort({ fehler: "Datei ist zu groß.", code: "UPLOAD_GROESSE" }, 413);
+        if (laenge.erwartet !== null && ab.byteLength !== laenge.erwartet) {
+          return antwort({ fehler: "Ungültige Inhaltslänge.", code: "UPLOAD_EINGABE" }, 400);
+        }
+        const bytes = Buffer.from(ab);
+        const eintrag = await aktiverDienst.hochladen(sitzungKern, { mime, bytes });
+        if (lokalModus) {
+          const kontext = { mime, ergebnis: null };
+          const geprueft = await scanKontext.run(kontext, () => aktiverDienst.pruefen(sitzungKern, eintrag.id));
+          const sidecarMeta = sidecarMetadatenAusErgebnis(kontext.ergebnis);
+          if (geprueft.zustand !== "geprueft") {
+            const befall = geprueft.grund === "scan_befall";
+            return antwort({
+              fehler: befall
+                ? (sidecarMeta.clamavAktiv
+                  ? "Datei wurde durch die Sicherheitsprüfung abgewiesen."
+                  : "Datei wurde durch die lokale Strukturprüfung abgewiesen.")
+                : "Lokale Sicherheitsprüfung nicht abgeschlossen.",
+              code: befall ? "UPLOAD_AKTIV" : "UPLOAD_INTERN",
+              id: geprueft.id,
+              zustand: geprueft.zustand,
+              grund: geprueft.grund,
+              ...sidecarMeta,
+            }, befall ? 422 : 503);
+          }
+          const monatHeader = (req.headers.get("x-altplan-monat") || "").trim();
+          const monat = /^\d{4}-(0[1-9]|1[0-2])$/.test(monatHeader) ? monatHeader : null;
+          const lokaleAuswertung = verarbeiteAltplanDokumentLokal({ mime, bytes, mandant, monat });
+          return antwort({
+            ...geprueft,
+            scanStatus: "geprueft",
+            ...sidecarMeta,
+            verarbeitungsweg: "lokal_0eur",
+            keineExterneUebertragung: true,
+            monatsbudget: 0,
+            uebernahmeModus: "nur_vorschau",
+            ueberschreibtProduktivplan: false,
+            dsfaLokalVorbehalt: !dsfaFreigabe,
+            dsfaHinweis: dsfaFreigabe ? null : DSFA_LOKAL_VORBEHALT_HINWEIS,
+            lokaleAuswertung,
+          }, 201);
+        }
+        const antwortDaten = { ...eintrag, scanStatus: "ausstehend" };
+        if (lokalAdapter && lokalAdapter.bereit === true) {
+          const lokalMandant = /^[0-9a-f]{12,64}$/.test(sitzungKern.betrieb)
+            ? sitzungKern.betrieb
+            : createHash("sha256").update(String(sitzungKern.betrieb)).digest("hex").slice(0, 24);
+          const monatHeader = (req.headers.get("x-altplan-monat") || "").trim();
+          const monat = /^\d{4}-(0[1-9]|1[0-2])$/.test(monatHeader) ? monatHeader : null;
+          let lokalErg;
+          try {
+            lokalErg = await lokalAdapter.auswerten({ mime, bytes, mandant: lokalMandant });
+          } catch (e) {
+            const code = e instanceof LokaleVerarbeitungFehler ? e.code : "LOKAL_FEHLER";
+            return antwort({
+              fehler: "Lokale Dokumentenverarbeitung derzeit nicht verfügbar.",
+              code,
+            }, 503);
+          }
+          const tabelle = erkenneTabellenStruktur(lokalErg);
+          const entwurf = zuordnenDienstplanEntwurf(tabelle, mandant, { monat });
+          const plausibilitaet = pruefeAltplanPlausibilitaet(entwurf, mandant);
+          antwortDaten.lokaleAuswertung = {
+            verarbeitungsweg: "lokal_0eur",
+            quelle: lokalErg && typeof lokalErg.quelle === "string" ? lokalErg.quelle : null,
+            format: tabelle.format,
+            spaltenAnzahl: tabelle.spaltenAnzahl,
+            vorschauHash: entwurf.vorschauHash,
+            zuordnungenAnzahl: entwurf.zuordnungen.length,
+            unbekanntePersonenAnzahl: entwurf.unbekanntePersonen.length,
+            unbekannteDiensteAnzahl: entwurf.unbekannteDienste.length,
+            plausibel: plausibilitaet.plausibel,
+            fehlerAnzahl: plausibilitaet.fehler.length,
+            warnungenAnzahl: plausibilitaet.warnungen.length,
+          };
+        }
+        return antwort(antwortDaten, 201);
+      }
+
+      if (aktionMatch) {
+        const id = aktionMatch[1];
+        const aktion = aktionMatch[2];
+        const ergebnis = aktion === "freigeben"
+          ? await aktiverDienst.freigeben(sitzungKern, id)
+          : await aktiverDienst.uebernommen(sitzungKern, id);
+        return antwort({
+          id: ergebnis.id,
+          zustand: ergebnis.zustand,
+          typ: ergebnis.typ,
+          groesse: ergebnis.groesse,
+          grund: ergebnis.grund,
+          ablauf: ergebnis.ablauf,
+        });
+      }
+
+      const id = objektMatch[1];
+      if (method === "GET") {
+        const eintrag = await aktiverDienst.lesen(sitzungKern, id);
+        return antwort(eintrag);
+      }
+      const verworfen = await aktiverDienst.verwerfen(sitzungKern, id);
+      return antwort(verworfen);
+    } catch (e) {
+      if (e instanceof UploadFehler) return uploadFehlerAntwort(e, istLokalAktiv());
+      if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal." }, 503);
+      await protokoll("fehler", "altplanupload", "altplanupload", "Fehler im Altplan-Upload").catch(() => {});
+      return antwort({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
+    }
+  };
+}
+
+export default erzeugeAltplanUploadHandler();
+
+export const config = {
+  path: ["/api/altplan-upload/status", "/api/altplan-upload", "/api/altplan-upload/*"],
+  rumpfMaxJeWeg: {
+    [STATUS_PFAD]: 4 * 1024,
+    [BASIS_PFAD]: UPLOAD_GRENZEN.bytesMax,
+    "/api/altplan-upload/*": 4 * 1024,
+  },
+  ohneSitzungMax: 4 * 1024,
+  lesegrenze: true,
+  aktiv: (pfad) => (pfad === STATUS_PFAD ? true : (ALTPLAN_UPLOAD_AN === true || istAltplanUploadLokalAktiv())),
+};

@@ -12,6 +12,7 @@ import { C } from "../farben.js";
 import { fKurz } from "../lib/datum.js";
 import { KRANK_STATUS, krankSchrittErlaubt, fallOffen, meldendePerson, svZustaendig } from "../../server/lib/krankmeldung.mjs";
 import { krankRolle } from "../lib/berechtigung.js";
+import { OhneGutschriftHinweis } from "./arbeitszeitverteilung.jsx";
 import { sollAnzeige, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { KLAERUNG_ROLLEN, ERSATZ_ROLLEN, KLAERUNG_HINWEIS, VORSCHLAG_HINWEIS, ersatzVorbereiten, klaerungAktuell, klaerungGekuerzt } from "../../server/lib/klaerung.mjs";
 
@@ -106,9 +107,14 @@ export function KrankmeldungenOffen({ sitz, akt, oeffneTag }) {
   };
   const schritt = async (fall, s) => {
     setFehler(null); setLaeuft(`${fall.id}|${s}`);
-    const ok = await akt.krankBestaetigen(fall.id, s);
-    setLaeuft(null);
-    if (!ok) setFehler({ id: fall.id, text: "Der Schritt wurde nicht gespeichert. Die Meldung oben nennt den Grund." });
+    try {
+      const ok = await akt.krankBestaetigen(fall.id, s);
+      if (!ok) setFehler({ id: fall.id, text: "Der Schritt wurde nicht gespeichert. Die Meldung oben nennt den Grund." });
+    } catch (e) {
+      setFehler({ id: fall.id, text: (e && e.message) || "Der Schritt wurde nicht gespeichert. Die Meldung oben nennt den Grund." });
+    } finally {
+      setLaeuft(null);
+    }
   };
   return (
     <Card style={{ marginBottom: 18 }} aria-labelledby="km-offen-kopf">
@@ -142,6 +148,7 @@ export function KrankmeldungenOffen({ sitz, akt, oeffneTag }) {
               {angebot.includes("zurueckziehen") && (
                 <Btn kind="quiet" onClick={() => schritt(f, "zurueckziehen")} disabled={!!laeuft}
                   aria-label={`Krankmeldung von ${name(f.personId)} zurückziehen`}>Zurückziehen</Btn>)}
+              <OhneGutschriftHinweis sitz={sitz} m={m} p={(m.personen || []).find((x) => String(x.id) === String(f.personId))} art="krank" von={f.von} />
               {klaerung.some((k) => k.fallId === String(f.id)) && (
                 <div style={{ flexBasis: "100%", fontSize: 12.5, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
                   <Pill tone="warn">{KLAERUNG_HINWEIS}</Pill>
@@ -149,7 +156,7 @@ export function KrankmeldungenOffen({ sitz, akt, oeffneTag }) {
                     .map((k) => `${fKurz(k.datum)} ${dienstName(k.dienstId)}`).join(" · ")}</span>
                   {ersatzErlaubt && (
                     <Btn size="sm" onClick={() => setErsatzFall(ersatzFall === f.id ? null : f.id)} aria-expanded={ersatzFall === f.id}
-                      aria-label={`Ersatz für ${name(f.personId)} vorbereiten`}>{ersatzFall === f.id ? "Vorschlag ausblenden" : "Ersatz vorbereiten"}</Btn>)}
+                      aria-label={`${ersatzFall === f.id ? "Vorschlag ausblenden" : "Ersatz vorbereiten"}: ${name(f.personId)}`}>{ersatzFall === f.id ? "Vorschlag ausblenden" : "Ersatz vorbereiten"}</Btn>)}
                 </div>)}
               {ersatzErlaubt && ersatzFall === f.id && (
                 <div style={{ flexBasis: "100%" }}>

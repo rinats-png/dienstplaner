@@ -2,7 +2,8 @@
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { addDays, between } from "../regelwerk.js";
 import { heute } from "./datum.js";
-import { personTag, stundenkonto, hindernisBefunde, auslastung, wunschAm, rangGruende } from "./fachlogik.js";
+import { personTag, kontoPrognose, hindernisBefunde, auslastung, wunschAm, rangGruende } from "./fachlogik.js";
+import { hindertVorschlag } from "../../server/lib/engine/einsatz.mjs";
 
 
 /* ==========================================================================
@@ -65,15 +66,49 @@ export function darfSichBewerben(m, personId, a) {
   const bef = da ? hindernisBefunde(m, p, a.datum, da) : [];
   const sperre = bef.find((b) => b.sperrt);
   if (sperre) return { darf: false, grund: sperre.text, hindernisse: [sperre.text] };
+  /* Die Höchstzahl bindet auch die eigene Bewerbung; überschreiten kann nur die Leitung beim Einteilen. */
+  const hoechstzahl = bef.find((b) => b.regel === "maxDiensteWocheBetrieb");
+  if (hoechstzahl) return { darf: false, grund: hoechstzahl.text, hindernisse: [hoechstzahl.text] };
   const h = bef.map((b) => b.text);
-  return h.length ? { darf: true, hinweise: h } : { darf: true };
+  /* Dieselbe Vorschlagsschwelle wie ersatzVorschlaege: reine Prüfhinweise (z. B. fehlendes Geburtsdatum /
+     schutzOffen) bleiben sichtbar, schließen eine Ausschreibung aber nicht still aus. */
+  const ohneWarnung = !bef.some(hindertVorschlag);
+  return h.length ? { darf: true, hinweise: h, ohneWarnung } : { darf: true, ohneWarnung: true };
 }
 
-/** Darf sich bewerben, und nichts spricht dagegen — wer so steht, wird benachrichtigt. */
+/** Darf sich bewerben (im Schichtdienst) ohne warnenden/sperrenden Befund (wie ersatzVorschlaege.moeglich). */
 export const bewerbbarOhneHinweis = (m, personId, a) => {
+  const p = (m.personen || []).find((x) => x.id === personId);
+  if (!p || p.imSchichtdienst === false) return false;
   const r = darfSichBewerben(m, personId, a);
-  return r.darf && !(r.hinweise || []).length;
+  return r.darf && r.ohneWarnung === true;
 };
+
+/**
+ * Zählt die Personen im Schichtdienst für eine Ausschreibung nach derselben Quelle wie
+ * ersatzVorschlaege und darfSichBewerben:
+ *   - moeglich: ohne warnenden/sperrenden Befund (inkl. mitPruefhinweis bei stufe "hinweis")
+ *   - mitPruefhinweis: Teilmenge von moeglich mit offenem Prüfhinweis (z. B. schutzOffen)
+ *   - mitWarnung: darf sich melden, hat aber mindestens eine Warnung (stufe >= achtung / geteilt)
+ */
+export function ausschreibungKandidaten(m, a) {
+  const probe = { ...a, status: "offen", bewerbungen: [] };
+  let moeglich = 0;
+  let mitPruefhinweis = 0;
+  let mitWarnung = 0;
+  for (const p of m.personen || []) {
+    if (!imDienst(p, a.datum) || p.imSchichtdienst === false) continue;
+    const r = darfSichBewerben(m, p.id, probe);
+    if (!r.darf) continue;
+    if (r.ohneWarnung) {
+      moeglich += 1;
+      if ((r.hinweise || []).length > 0) mitPruefhinweis += 1;
+    } else {
+      mitWarnung += 1;
+    }
+  }
+  return { moeglich, mitPruefhinweis, mitWarnung };
+}
 
 /** Die Ausschreibungen, die einer Person offenstehen. */
 export const meineOffenenSchichten = (m, personId) =>
@@ -99,9 +134,9 @@ export function bewerbungenGeordnet(m, a) {
 export function bewerbungsPunkte(m, p, a) {
   const ym = a.datum.slice(0, 7);
   let punkte = 0;
-  const konto = stundenkonto(m, p, ym);
+  const konto = kontoPrognose(m, p, ym);
   const alle = m.personen.filter((x) => imDienst(x, a.datum) && x.imSchichtdienst !== false);
-  const konten = alle.map((x) => stundenkonto(m, x, ym)).filter((k) => k !== null);
+  const konten = alle.map((x) => kontoPrognose(m, x, ym)).filter((k) => k !== null);
   const mittel = konten.reduce((s, k) => s + k, 0) / (konten.length || 1);
   /* Wer unter dem Mittel liegt, hat Vorrang — das gleicht die Konten aus.
      Ohne Ist-Daten (Rollenschutz) zählt das Konto nicht. */
@@ -125,10 +160,18 @@ export function bewerbungsPunkte(m, p, a) {
 /** Wie steht es um eine Ausschreibung? Für die Übersicht der Planung. */
 export function ausschreibungLage(m, a) {
   const bew = bewerbungenGeordnet(m, a);
-  const moeglich = m.personen.filter((p) => imDienst(p, a.datum)
-    && bewerbbarOhneHinweis(m, p.id, { ...a, bewerbungen: [] })).length;
+  const { moeglich, mitPruefhinweis, mitWarnung } = ausschreibungKandidaten(m, a);
   const tage = between(heute(), a.datum);
-  return { bewerbungen: bew, anzahl: bew.length, moeglich, tage,
+  return { bewerbungen: bew, anzahl: bew.length, moeglich, mitPruefhinweis, mitWarnung, tage,
     dringend: tage <= 2 && !bew.length,
     beste: bew[0] || null };
 }
+
+/** Offene Ausschreibungen ab heute, auf die sich jemand gemeldet hat: Sie warten auf die Vergabe (Zähler an „Offene Schichten“). */
+export const wartendeVergaben = (m, ab) => (m.ausschreibungen || [])
+  .filter((a) => a.status === "offen" && a.datum >= ab && (a.bewerbungen || []).length > 0).length;
+
+/** Satz unter der eigenen Meldung. Wer nicht vergibt, bekommt vom Server nur die eigene Meldung (sicht.mjs): Aus der Zahl 1
+    folgt also nicht, dass sich sonst niemand gemeldet hat. */
+export const meldungsStand = (anzahl) => anzahl > 1
+  ? `${anzahl} haben sich gemeldet. Die Planung entscheidet.` : "Deine Meldung ist eingegangen. Die Planung entscheidet.";

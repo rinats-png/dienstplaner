@@ -98,4 +98,22 @@ uebernehmeSelbstauskunft: (pid, d, erg) => upd((s2) => ({ ...s2, mandanten: s2.m
 ## Offen / nicht Teil von WP-15
 
 Benachrichtigung der Leitung (wie WP-14), Auto-Freigabe bei „wie geplant“ ohne Abweichung (Produktentscheidung F15-1),
-Selbstfreigabe für Einpersonenbetriebe (F15-2), E2E im Browser (die Einhängepunkte oben fehlen noch).
+Selbstfreigabe für Einpersonenbetriebe (F15-2). Die E2E im Browser liegt seit 2026-12-10 vor (Abschnitt „Browser-E2E“).
+
+## Browser-E2E (2026-12-10)
+
+`e2e/selbstauskunft-freigabe.spec.mjs` (Playwright, echter Server auf 127.0.0.1, je Projekt eigener Betrieb mit erfundenen Personen;
+Aufruf nur über `werkzeug/isoliert.sh`). Belegt im Browser bzw. gegen den echten Server:
+
+- **Gutweg** (Telefon 390 px und Tablet 1024 px): „Wie geplant“ stellt einen Antrag („offen — zählt noch nicht“), Ist bleibt leer; axe 0.
+- **Abweichung markiert**: Der Server markiert Ende und Dauer; die Freigabekarte der Leitung zeigt „Abweichung vom Plan“ und den Stempelabgleich; axe 0.
+- **Freigabe** setzt erst Ist (`bestaetigt`), danach zeigt die Beschäftigte „freigegeben“.
+- **Ablehnung** mit Begründung: Der Tag wird in „Zeiten bestätigen“ wieder angeboten (`offeneErfassung`), Ist bleibt leer.
+- **Vier-Augen**: Die Karte bietet der Planung für die eigene Selbstauskunft weder Freigeben noch Ablehnen an; der Server antwortet 403.
+  Eine andere, neu eingerichtete Leitung entscheidet sie nicht (403 `ENTSCHEIDENDE_NEU`, gewollte Sperre W78 F4).
+- **Monatsabschluss**: Ein offener Antrag sperrt den Abschluss (409 `ABSCHLUSS_ANTRAEGE_OFFEN`).
+- **Mutationsprobe**: Ohne die Vier-Augen-Prüfung in `selbstauskunftEntscheiden` wird der Test S5 rot.
+
+Nicht im Browser belegt: „Abweichend“ der Beschäftigten (die Telefon- und Tabletschale bietet nur „Wie geplant“; der Antrag geht hier über die API
+der App), gestempelter Tag und offener Vortag (Stempel entstehen nur über die Stempeluhr am laufenden Tag; Abweisung geprüft in
+`pruefungen/selbstauskunft.test.js`) und Monatsabschluss über die Schaltfläche.

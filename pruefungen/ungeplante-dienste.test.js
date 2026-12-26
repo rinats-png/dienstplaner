@@ -153,7 +153,7 @@ describe("Server: /api/stempeln ohne Plan (Ereignisweg) und Bestätigung durch d
     expect(e1.erfassung).toMatchObject({ start: "06:00", ende: "14:00", bestaetigt: false, ungeplant: true });
     expect(e1.erfassung.grund).toMatch(/^UNGEPLANT: 8 Stunden/);
     const e2 = await anfrage("/api/stempeln", { token: await sitzung("a2", "mitarbeiter"), rumpf: { art: "ende" } });
-    expect(e2.erfassung).toEqual({ start: "06:00", ende: "14:00", bestaetigt: true, grund: "" });
+    expect(e2.erfassung).toEqual({ start: "06:00", ende: "14:00", bestaetigt: true, grund: "", pruefstand: "automatisch" });
     const m = await mandant();
     expect(m.erfassung[`a1|${TAG}`]).toEqual(e1.erfassung);
     expect(m.einstempeln[`a1|${TAG}`]).toMatchObject({ start: "06:00", ende: "14:00" });
@@ -174,7 +174,7 @@ describe("Server: /api/stempeln ohne Plan (Ereignisweg) und Bestätigung durch d
   it("Schichtverantwortung (H8+): Ist-Zeit des Bereichs mit Marke ungeplant, ohne Grund, ohne fremden Stempel", async () => {
     const r = await anfrage("/api/bestand", { methode: "GET", token: await sitzung("s1", "subplaner") });
     const m = r.bestand.mandanten[0];
-    expect(m.erfassung[`a1|${TAG}`]).toEqual({ start: "06:00", ende: "14:00", bestaetigt: false, ungeplant: true });
+    expect(m.erfassung[`a1|${TAG}`]).toEqual({ start: "06:00", ende: "14:00", bestaetigt: false, ungeplant: true, pruefstand: "zur_pruefung" });
     expect((m.einstempeln || {})[`a1|${TAG}`]).toBeUndefined();
     expect(r.roh).not.toMatch(/UNGEPLANT: 8 Stunden/);
   });
@@ -292,9 +292,16 @@ describe("Oberfläche: der gestempelte Dienst ohne Plan (UI)", () => {
     expect(t).not.toContain("Heute frei");
   });
   it("MHeute: bestätigt — 8 h und „zählt im Stundenkonto“", () => {
-    const t = text(h(A.MHeute, { sitz: sitzFuer(betrieb({ [`a1|${HEUTE}`]: erfassungUngeplant({ bestaetigt: true }) })), akt, setTab() {}, oeffnen() {} }));
+    /* Die Bestätigung eines gestempelten Tages läuft über die Stempelkorrektur: Sie setzt `korrigiert`. */
+    const t = text(h(A.MHeute, { sitz: sitzFuer(betrieb({ [`a1|${HEUTE}`]: erfassungUngeplant({ bestaetigt: true, korrigiert: true }) })), akt, setTab() {}, oeffnen() {} }));
     expect(t).toContain("06:00–14:00 · 8,0 h");
     expect(t).toContain("Von der Leitung bestätigt — zählt im Stundenkonto.");
+  });
+  it("MHeute: Alteintrag ohne Prüfangabe — zählt wie bisher, heißt nicht „bestätigt“", () => {
+    const t = text(h(A.MHeute, { sitz: sitzFuer(betrieb({ [`a1|${HEUTE}`]: erfassungUngeplant({ bestaetigt: true }) })), akt, setTab() {}, oeffnen() {} }));
+    expect(t).toContain("06:00–14:00 · 8,0 h");
+    expect(t).toContain("Ohne Prüfangabe — zählt im Stundenkonto.");
+    expect(t).not.toContain("Von der Leitung bestätigt");
   });
   it("Tagesstart (Rechner): dieselbe Aussage", () => {
     const t = text(h(A.Tagesstart, { sitz: sitzFuer(betrieb({ [`a1|${HEUTE}`]: erfassungUngeplant() })), akt, gehZu() {}, oeffneTag() {} }));
@@ -344,6 +351,6 @@ describe("Oberfläche: der gestempelte Dienst ohne Plan (UI)", () => {
   it("Stempelbefunde: der Prüffall hat seinen eigenen Text und „Bestätigen“ für die Leitung", async () => {
     const app = appQuelle();
     expect(app).toMatch(/istUngeplant\(erfassung\) \? MARKIERUNG_TEXT\.UNGEPLANT_PRUEFUNG : MARKIERUNG_TEXT\.LANGER_DIENST/);
-    expect(app).toMatch(/const da = t\.dienstId \? m\.dienstarten\.find\(\(x\) => x\.id === t\.dienstId\) : ungeplantAm\(m, p, d\);/);
+    expect(app).toMatch(/const da = t\.dienstId \? daByIdFuer\(m\)\.get\(t\.dienstId\) : ungeplantAm\(m, p, d\);/);
   });
 });

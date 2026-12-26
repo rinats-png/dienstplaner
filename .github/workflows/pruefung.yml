@@ -1,1028 +1,698 @@
-# Läuft bei jedem Push und jedem Pull Request.
+# Läuft bei jedem Push und jedem Pull Request (CI-Phase-2: parallele Zielarchitektur).
 #
-# Bis August 2026 gab es keine Automatisierung: Ein Rechtefehler wäre
-# unbemerkt live gegangen, und ein undefinierter Bezeichner ebenso — der
-# Linter fand beim ersten Lauf fünf davon.
+# Aufbau (18 Jobs, Peak <= 20 Standard-Runner, 0 EUR Zusatzkosten):
+#   - Fast-Fail Gruppe A: lint, typen, verdrahtung, ci-abdeckung, sammelpruefung,
+#     actions-pins, build (+ dist/-Artefakt)
+#   - 8 global balancierte Vitest-Shards (vitest-1..8, Worst-Case-LPT auf Basis PR #755 + Historie, Intelligence 3-Wege-Split)
+#   - 1 Container-Lane (pruefen-c-container, lädt dist/ aus gruppe-a-fastfail)
+#   - 8 Playwright-Shards (browser-shards, werkzeug/ci/playwright-shards.mjs, E2E_WORKERS=4, Chromium-Cache)
+#   - 1 WCAG-Matrix-Lane (wcag-matrix-lauf, Chromium-Cache)
+#   - 1 Einzel-Config-Matrix (einzelconfigs-e2e, 8 Specs mit eigener playwright.*.config.mjs, max-parallel: 2, --workers=1)
+#   - 5 stabile Aggregatoren (pruefen-a/b/c, browser-abnahme, wcag-matrix) mit if: always() fail-closed
+#
+# Alle fremden Actions sind per 40-stelligem Commit-SHA gepinnt (SI-P8).
+# Keine continue-on-error-Unterdrückung.
 name: Prüfung
-
 on:
   push:
-    branches: ["**"]
+    branches: ["main", "integration/**", "acc45/**"]
   pull_request:
-  # Auslieferung (deploy.yml) ruft dieses Gate auf, bevor sie ein Bild baut.
   workflow_call:
-
-# SI-P9: Vorgabe für alle Jobs: nur lesen (der Bau bleibt lokal, ohne Push).
+concurrency:
+  group: pruefung-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/integration/') && !startsWith(github.ref, 'refs/heads/acc45/') }}
 permissions:
   contents: read
-
 jobs:
-  # Pilot f1 (QS-CI-AUFTEILUNG-PILOT-2026-11-24.md): der frühere Job `pruefen` in drei Jobs, nach gemessener
-  # Schrittdauer geteilt, Reihenfolge innerhalb jedes Teils unverändert. Jeder Schritt steht in genau einem Teil
-  # (pruefungen/ci-aufteilung.test.js). Teil a: Lint, Verdrahtung, CI-Abdeckung, Fach- und Rücksprungprüfungen.
-  pruefen-a:
+  gruppe-a-fastfail:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
-
       - run: npm ci
-
-      # Findet undefinierte Bezeichner und Verstöße gegen die Hook-Regeln.
       - name: Linter
         run: npm run lint
-
-      # Verdrahtung: jede Prüfdatei unter pruefungen/ muss in package.json oder hier vorkommen (Ausnahmen mit Grund in pruefungen/verdrahtung-ausnahmen.json).
-      - name: Verdrahtung der Prüfdateien
-        run: npm run pruefung:verdrahtung
-
-      # CI-Abdeckung: jedes Skript der Sammelprüfung `pruefung` läuft hier oder ist in pruefungen/ci-abdeckung-ausnahmen.json begründet ausgenommen (docs/acc45/CI-ABDECKUNG.md).
-      - name: CI-Abdeckung der Sammelprüfung
-        run: npm run pruefung:ci-abdeckung
-
-      # Sammelpruefung: Kette 'pruefung' lesen, gegen package.json und diesen Workflow abgleichen, Laufwerkzeug testen (WP-33). Der volle Lauf aller Glieder ist `npm run sammelpruefung` (lokal).
-      - name: Sammelprüfung (Kette und Laufwerkzeug)
-        run: npm run pruefung:sammelpruefung
-
-      - name: Koordination (atomare Lease)
-        run: npm run pruefung:koordination
-
-      - name: G9-Nachträge, Verkauf, Preisgestaltung, Stufen
-        run: npm run pruefung:g9
-
-      - name: Rechtstexte, Social-Vorschau, Art.-9-Katalog
-        run: npm run pruefung:rechtstexte
-
-      - name: Selbstauskunft und Einbindung
-        run: npm run pruefung:selbstauskunft-ui
-
-      - name: Nachträge und Folgebefunde einzelner Pakete
-        run: npm run pruefung:wp-nachtraege
-
-      - name: WP-16c Messung des Korrekturpfads (kleiner Maßstab)
-        run: npm run pruefung:wp16c-messung
-
-      - name: Querschnittsprüfungen (bisher nicht verdrahtet)
-        run: npm run pruefung:querschnitt
-
-      # WP-35 (Abrechnungsdaten ohne Querscrollen) und WP-21 (Telefon/Tablet:
-      # Seitenleiste, Zielgrößen, Scrollbereiche). Beide liefen bisher nur in der
-      # Sammelkette, nicht in der CI.
-      - name: Darstellung Telefon und Tablet (WP-35, WP-21)
-        run: npm run pruefung:darstellung && npm run pruefung:geraete
-
-      # WP-21 Teil 2: Bedienabläufe, Querformat, Fokus der Seitenleiste (Vertragsprüfung
-      # ohne Browser; die Messung selbst läuft von Hand: pruefung:geraete-ablaeufe-browser).
-      - name: Telefon und Tablet, Bedienabläufe (WP-21 Teil 2)
-        run: npm run pruefung:geraete-ablaeufe
-
-      # WP-21 Teil 3: dieselben Abläufe gerendert, je Viewport mit den echten Stilregeln und Rollen.
-      - name: Telefon und Tablet, Abläufe gerendert (WP-21 Teil 3)
-        run: npm run pruefung:geraete-ablaeufe-render
-
-      # WP-21-SV: Uebergabe und Krankmeldung der Schichtverantwortung (Absturz bei offenem Nachtdienst von gestern).
-      - name: Telefon, Schichtverantwortung Uebergabe und Krankmeldung (WP-21-SV)
-        run: npm run pruefung:geraete-sv-uebergabe
-
-      # Nachtdienst von gestern ohne Einstempeln: Dienstende-Pfad durch den echten Handler (nach #213).
-      - name: Nachtdienst ohne Einstempeln, Dienstende stempeln
-        run: npm run pruefung:nachtdienst-ohne-einstempeln
-
-      # Intelligence-Oberfläche browserfähig: KiAntwort und Bytezählung ohne Buffer.
-      - name: Intelligence-Oberfläche ohne Node-APIs (Browser)
-        run: npm run pruefung:intelligence-browser
-
-      # WP-19.13 Teil: Abnahmematrix der zwölf Branchenmodule (Rollen, Prüfmodus nur im Test, Oberflächen je Viewport; Status bleibt geplant).
-      - name: Branchenmodule, Abnahmematrix im Prüfmodus (WP-19.13 Teil)
-        run: npm run pruefung:modulabnahme
-
-      # WP-19 B1: Schreibwege der fünf älteren Module bei Status „geplant“ geschlossen (echte Handler, alle Rollen, voller PUT und Teilweg).
-      - name: Branchenmodule, Schreibweg geschlossen bei „geplant“ (WP-19 B1)
-        run: npm run pruefung:modul-b1
-
-      # WP-19 B4: modulAktiv nur für Status der Allowlist (vorlaeufig, freigegeben) — unbekannt/unsinnig fail-closed, alle zwölf Module.
-      - name: Branchenmodule, modulAktiv nur Allowlist-Status (WP-19 B4)
-        run: npm run pruefung:modulaktiv
-
-      # WP-19 B5: Ansichten Betriebsmittel und Kompetenzen zeigen für Module im Status geplant keine aktive Schreibaktion (Server: 403).
-      - name: Branchenmodule, Oberfläche ohne Schreibaktionen bei Status geplant (WP-19 B5)
-        run: npm run pruefung:modul-altwege-oberflaeche
-
-      # Abnahme V4 Strang B: Wiederholung kritischer Vorgänge (Doppelstempel, Krankmeldung zweistufig, Monatsabschluss, veralteter ETag) über die echten Handler.
-      - name: Abnahme V4 Strang B, Wiederholung kritischer Vorgänge
-        run: npm run pruefung:abnahme-b
-
-      # Erkennung gestrandeter Betriebe (M1–M6, unklar): nur lesendes Skript gegen synthetische Sicherungen;
-      # Eingabe bytegleich, Ausgabe ohne Personendaten, Ablehnung benutzter Ablagen.
-      - name: Erkennung gestrandeter Betriebe, nur lesend, synthetische Sicherungen
-        run: npm run pruefung:erkennung
-
-      # Prozess: Rechenfunktionen des Durchsatz-Dashboards (ohne Netz) und Wächter gegen wiederkehrende Fehlerklassen
-      # (Kettenreihenfolge, Zeilenenden, freie Uhr und Kurzliterale in neuen Tests).
-      - name: Durchsatz-Werkzeug und Prozess-Wächter
-        run: npm run pruefung:durchsatz
-
-      # E-M6 (Betreiberentscheidung 2026-11-13): widerrufene und ersetzte Zugangscodes bleiben nach jedem Rücksprung
-      # ungültig — echte Serverprozesse, echtes Sicherungswerkzeug, Neustart, Altbilder (Merge-Basis, 274bfa0) auf neuen
-      # Daten (öffentlicher Abruf der beiden Altstände per git fetch), Manipulation fail-closed.
-      - name: E-M6, widerrufene Zugangscodes nach Rücksprung ungültig
-        run: npm run pruefung:em6-rollback-codes
-
-      # BE-1 (Betreiberentscheidung 2026-11-14, Option A): Kontosperren und entzogene Mitgliedschaften bleiben nach jedem
-      # Rücksprung wirksam — eigenes, gesiegeltes Konto-Widerrufbuch; echte Server, echtes Werkzeug, harter Abbruch
-      # zwischen Ablage und Buch, Altbild vor BE-1 (git fetch), Manipulation fail-closed, keine mandantenübergreifende Sperre.
-      - name: BE-1, Kontosperren und entzogene Mitgliedschaften nach Rücksprung wirksam
-        run: npm run pruefung:be1-konto-widerrufbuch
-
-      # BE-2 Stufe A1 (Betreiberentscheidung 2026-11-14): ein einmal aktiver Konto-Faktor verschwindet durch keinen
-      # Rücksprung (Platzhalter, 403), eingelöste Wiederherstellungscodes bleiben verbraucht — Abschnitte im
-      # Konto-Widerrufbuch; echte Server, echtes Werkzeug, harter Abbruch zwischen Ablage und Buch, Altbild vor A1.
-      - name: BE-2 A1, Pflicht-Faktor und verbrauchte Wiederherstellungscodes nach Rücksprung
-        run: npm run pruefung:be2-a1-zweiter-faktor
-
-      # BE-3 (Betreiberentscheidung 2026-11-14, Option A): eigener Sicherungsjob der Widerrufbücher (Stub-restic und
-      # Stub-docker, lokales Repository, kein Netz), Nachweis, Rücksprung über Ablage UND Zustand erkannt, Vereinigung
-      # statt Ersetzen (Siegel, Herkunft, idempotent, SIGKILL), Alterswarnung in /gesund ohne Anmeldesperre, 503 bei unklarem Buch.
-      - name: BE-3, Sicherung und Vereinigung der Widerrufbücher
-        run: npm run pruefung:be3-widerrufbuch-sicherung
-
-      # WP-ZEIT, ZEIT-E / E6 (Befund Z47): Sonn-/Feiertags-/Samstagsanteile in den Umstellungsnächten mit wirklichen
-      # Minuten (Europe/Berlin) für offene Monate; abgeschlossene Monate bytegleich (Freeze, DATEV-Datei).
-      - name: ZEIT-E, Zuschläge in den Umstellungsnächten
-        run: npm run pruefung:zeit-e
-
-      # QS-ZEIT (docs/acc45/QS-ZEITABHAENGIGKEIT.md): B8 der Browserabnahme auf fester Zeitbasis, Ruhezeit-Gegenprobe
-      # sperrend; geo.test.js zusätzlich unter den Grenzuhren 23:59:50 und 00:30 Berlin (TZ=UTC).
-      - name: QS-ZEIT, feste Zeitbasis und Grenzuhren
-        run: npm run pruefung:qs-zeitbasis && npm run pruefung:geo-uhren
-
-      # WP-ZEIT-Rest (QS-ZEITABHAENGIGKEIT.md § 3): lokale Berlin-Tagesformeln in erstleitung/paketstand/planfreigabe/
-      # zeiterfassung über betriebszeit.mjs; Differenzialtest alt gegen neu (Umstellungsnächte, Mitternachten, Zonenmatrix).
-      - name: WP-ZEIT, Berlin-Tagesformeln über die zentrale Zeitbasis
-        run: npm run pruefung:zeit-tagesformeln
-
-      # Staging O2 (C1/C2): Offline-Prüfung von deploy/staging-o2/ und dem Staging-Gate-Workflow
-      # (Compose, Platzhalter, Caddyfile, Betriebsskript, Gate nur per Hand und nur lesend; kein Docker, kein Netz).
-      - name: Staging O2, Vorbereitung offline
-        run: npm run pruefung:staging-o2
-
-      # WP-33 Rest: Vertrag der axe-Flächen der Playwright-Suite (Navigationseinträge, Rollen, Ausnahmen; ohne Browser).
-      - name: WP-33 Rest, axe-Flächen der Browserabnahme
-        run: npm run pruefung:e2e-flaechen
-
-      # WP-40: Bewertungslogik der Browser-Abnahme und Fehlertext-Verknüpfung (ohne Browser;
-      # die Messung selbst läuft von Hand, siehe pruefungen/browser/wcag-wp40.mjs).
-      - name: Barrierefreiheit WP-40, Browser-Abnahme ohne Browser
-        run: npm run pruefung:wcag-wp40
-
-      # Personalimport: serverseitiger Schalter CENTRIC_IMPORT_AKTIV (Vorgabe aus, fail-closed, 404 vor dem Rumpf).
-      - name: Personalimport Serverschalter aus (CENTRIC_IMPORT_AKTIV)
-        run: npm run pruefung:import-schalter
-
-      - name: Personalimport (IMP-1)
-        run: npm run pruefung:import-bestand
-
-      - name: Personalimport Organisationseinheiten nur mit org.edit (IMP-5)
-        run: npm run pruefung:import-org
-
-      - name: Import KI-Schnittstelle ohne Aktivierung (IMP-9)
-        run: npm run pruefung:import-ki
-
-      - name: Schichtmodelle und Schichtzyklen (IMP-6)
-        run: npm run pruefung:import-schichtmodelle
-
-      - name: Schichtmodell-Vorschau im Import, ohne Schreiben (IMP-6)
-        run: npm run pruefung:import-schichtmodell-vorschau
-
-      - name: Schichtmodell-Ergebnis je Vorgang zwischengespeichert (IMP-6)
-        run: npm run pruefung:import-analyse-cache
-
-      # IMP-6 Teil 2: mehrere Schichtmodelle je Person (serverseitig, ohne Aktivierung) — Klärung statt stiller Auflösung,
-      # historischer Schutz, Rollen mit manipulierten Rümpfen, Teilweg, Protokoll, Importvorschau.
-      - name: Mehrere Schichtmodelle je Person (IMP-6 Teil 2)
-        run: npm run pruefung:imp6-mehrfachmodelle
-
-      # Abnahme V4 Strang A (lokale Integrationsabnahme): ein Ablauf über den echten Server — Betreiber legt zwei Betriebe an,
-      # Leitung richtet ein, lädt ein, Personal, Schichtmodell (IMP-6), Plan, Freigabe (plan.publish), Mandantentrennung.
-      - name: Abnahme V4 Strang A, Geschäftsablauf über zwei Betriebe
-        run: npm run pruefung:abnahme-a-ablauf
-
-      # A-3: Die Erstanmeldung der Leitung legt die erste Leitungsperson serverseitig, atomar und dauerhaft an (echter Server).
-      # E-D1/E-D2/E-Mail (Betreiberentscheidungen 2026-11-13) und echter Prozessabbruch (SIGKILL, Vorladehilfe) mit Neustart.
-      # Differenzgarantie Bestandsbetriebe: Szenarienkatalog gegen die Golden-Aufzeichnung der Basis ohne #281, Schalter
-      # ungesetzt und verbogen (pruefungen/erstleitung-bestand-differenz.test.js).
-      - name: Erstanmeldung der Leitung im leeren Betrieb (A-3, serverseitig)
-        run: npm run pruefung:erstleitung
-
-      - name: Import Oberfläche, Parser und Vertrag stimmen überein (IMP-11)
-        run: npm run pruefung:import-abweichungen
-
-      - name: Objektbericht-Dienstzeit aus der bestätigten Ist-Zeit (WP-19.3, OB-2)
-        run: npm run pruefung:objektbericht-dienstzeit
-
-      - name: Synthetische Testdateien und Testmatrix des Imports (IMP-8)
-        run: npm run pruefung:imp8-testmatrix
-
-  # Teil b: Fortsetzung der vitest-/Node-Prüfungen in der bisherigen Reihenfolge.
-  pruefen-b:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: "22"
-          cache: npm
-
-      - run: npm ci
-
-      - name: Teilspeicherung je Segment mit Versionen (WP-48.3)
-        run: npm run pruefung:wp48-teilweg
-
-      # WP-48.7 Stufe a: Abschluss/Wiederöffnen/Lohnexport segmentweise (Schalter) gegen den vollen Weg, Zugriff unter der Sperre.
-      - name: Monatsabschluss segmentweise (WP-48.7)
-        run: npm run pruefung:wp48-abschluss
-
-      # WP-48-GB: Öffnen ohne Eingabe schreibt nicht; zwei Sitzungen (Leitung, Planung) gegen den echten Handler.
-      - name: Öffnen des Plans schreibt nicht (WP-48-GB)
-        run: npm run pruefung:wp48-gb-oeffnen
-
-      - name: Hilfe-Assistent (WP-I23, Schalter aus, Rollen, Datenschutz)
-        run: npm run pruefung:hilfe-assistent
-
-      - name: Eintrittsdatum ohne stille Ersetzung
-        run: npm run pruefung:person-eintritt
-
-      - name: Live-Prüfung Schichtfolge-Editor (WP-I2)
-        run: npm run pruefung:schichtfolge-live
-
-      # Bewertungsfunktionen der lokalen Browser-Abnahme (ohne Browser). Das Skript
-      # selbst (npm run abnahme:browser-v4) läuft nur lokal mit Chromium.
-      - name: Browser-Abnahme V4, reine Bewertung
-        run: npm run pruefung:browser-abnahme-kern
-
-      # Bisher nicht verdrahtete Skripte der Sammelprüfung `pruefung` (docs/acc45/CI-ABDECKUNG.md).
-      # Alle laufen ohne Browser, Netz und Geheimnisse (eigene Wegwerf-Ablagen, ggf. eigener Server auf 127.0.0.1).
-      - name: Design-Tokens V4
-        run: npm run pruefung:v4-tokens
-
-      # WP-39: App und alle Aktionsfabriken rendern nach der Aufteilung von App.jsx weiter.
-      - name: Aufbau der Anwendung (WP-39)
-        run: npm run pruefung:app-aufbau
-
-      # Personalimport: Parser (IMP-2, ZIP-Bombe, Makros), Endpunkt (IMP-3) und Oberfläche samt Ende-zu-Ende (IMP-4).
-      - name: Personalimport, Parser
-        run: npm run pruefung:import-parser
-
-      - name: Personalimport, Endpunkt
-        run: npm run pruefung:import-endpunkt
-
-      - name: Personalimport, Oberfläche
-        run: npm run pruefung:import-oberflaeche
-
-      # Der Schreibhalt hält die Ablage für Sicherungen an, ohne Schreiber zu verlieren; die Last-Probe
-      # läuft allein, weil sie neben anderen Dateien zu wenig Durchsatz misst.
-      - name: Schreibhalt unter Last
-        run: npm run pruefung:schreibhalt-last
-
-      - name: Konto-Wiederherstellung, Kern
-        run: npm run pruefung:konto-wiederherstellung
-
-      # Staging-Abnahme 3.1-3.4: ohne Ziel reine Abdeckung, mit Ziel nur lesende Proben gegen einen
-      # frischen lokalen Server (Port 3917, Wegwerf-Ablage, nichts wird geschrieben).
-      - name: Staging-Abnahme 3, Proben
-        run: npm run pruefung:staging-abnahme-3
-
-      - name: Pilot-Tagesbericht
-        run: npm run pruefung:pilot-tagesbericht
-
-      # Synthetische Seeds SD-P/SD-S: Erzeugung, Schutz des Laders (nur Testumgebung), Rechenkern darüber.
-      - name: Pilot-Seeds
-        run: npm run pruefung:pilot-seeds
-
-      # Typprüfung ohne TypeScript. Deckt die reinen Kernmodule und die
-      # Serverbausteine ab — dort, wo ein vertippter Feldname rechtliche
-      # Folgen hat. App.jsx bleibt außen vor.
       - name: Typen
         run: npm run pruefung:typen
-
-      # Der Regelkern: Ruhezeiten, Ausgleichszeitraum, Schutzvorschriften.
-      # Läuft ohne Server in Millisekunden.
-      - name: Regelwerk
-        run: npm run pruefung:regeln
-
-      # E1: Stempel und Ist-Zeiten nur für die eigene Person, Betriebsrat keine; keine Planzeit als Ist-Zeit.
-      - name: Stempel- und Ist-Daten unter Rollenschutz
-        run: npm run pruefung:stempeldaten && npm run pruefung:istdaten
-
-      # Geo V1: Standortprüfung beim Stempeln — drei Zustände, Genauigkeit, gerundete Entfernung, Schalter (Vorgabe aus).
-      - name: Standortprüfung beim Stempeln
-        run: npm run pruefung:geo
-      # Warnen statt sperren: Stufen (Hinweis, Achtung, Rechtsverstoß),
-      # Bestätigungsprotokoll, Sicht des Betriebsrats.
-      - name: Warnstufen
-        run: npm run pruefung:warnen
-
-      # Regelregister: Kennung, Quelle, Fundstelle, Prüfstatus, Gültigkeit.
-      # Die Rechtsquellen-Tabelle muss mit der früheren übereinstimmen, und
-      # eine vorläufige Regel darf höchstens einen Hinweis erzeugen.
-      - name: Regelregister
-        run: npm run pruefung:register
-
-      # Regelbaukasten: Zähl-, Grenz-, Besetzungs- und Paarregel. Fehlende
-      # Daten sind „offen", nie „erfüllt".
-      - name: Regelbaukasten
-        run: npm run pruefung:baukasten
-
-      # Beschäftigungsmodelle und Abwesenheitsarten: Bestandsdaten ohne das
-      # neue Feld bleiben gültig, ungeklärtes Entgelt wird nie gutgeschrieben.
-      - name: Beschäftigungsmodelle
-        run: npm run pruefung:beschaeftigung
-
-      # Planprüfung und Warndialog sagen über dieselbe Person dasselbe;
-      # „nicht bewertbar" geht nie als „erfüllt" durch.
-      - name: Konsistenz
-        run: npm run pruefung:konsistenz
-
-      # Prüfstatus der Quelle ist nicht die Laufzeit eines Bestandsrechners:
-      # Fahrzeit, PPP-RL und Tarife werden nicht herabgestuft.
-      - name: Laufzeit
-        run: npm run pruefung:laufzeit
-
-      # Schutzmerkmale (Mutterschutz, Schwerbehinderung) bei fremden Personen
-      # und im Betriebsratsprotokoll.
-      - name: Schutzdaten
-        run: npm run pruefung:schutzdaten
-      # Auslieferung: Entwürfe, Marketing und Dokumente bleiben aus dem Produkt.
-      - name: Auslieferung ohne Entwürfe
-        run: npm run pruefung:auslieferung
-
-      # Genau eine Schutzprüfung im Code, und der Server setzt sie durch (WP-11).
-      - name: Eine Schutzprüfung
-        run: npm run pruefung:schutz-eine
-
-      # Fachprüfungen auf dem Server: Qualifikation, Ruhezeit, Tagesgrenze, Mindestbesetzung, Dienstarten nur mit org.edit (WP-22).
-      - name: Fachprüfungen Server
-        run: npm run pruefung:fachpruefung
-
-      # Auswertung für den Betriebsrat: nur Aggregate, Mindestgruppe 3 (WP-27).
-      - name: Betriebsrat-Auswertung
-        run: npm run pruefung:br-auswertung
-
-      # Kontrast nach WCAG 2.1: Ein Farbwert, der in beiden Paletten gut
-      # aussieht, kann trotzdem unter 4,5:1 liegen. Die Messung fand fünf
-      # Paarungen, darunter weiße Schrift auf Türkis mit 2,23:1.
-      - name: Kontrast
-        run: npm run pruefung:kontrast
-
-      # Gestalt: keine externen Ressourcen, Icons aus dem Satz, und keine
-      # neuen harten Hexwerte in der Oberfläche.
-      - name: Gestalt
-        run: npm run pruefung:gestalt
-
-      # Branchenprofile: Kataloge, Rechtsgrundlagen, Paketzuordnung.
-      - name: Branchenprofile
-        run: npm run pruefung:branchen
-
-      # Branchenmodule (WP-19): Registry, Aktivierung je Betrieb, Rechte,
-      # Katalog-Erweiterungspunkt — Vertrag zwischen Kern und Modul; dazu
-      # jede Modulprüfung pruefungen/modul-<id>.test.js (Filter „modul-“).
-      - name: Branchenmodule
-        run: npm run pruefung:branchenmodule
-
-      # Pflegepersonaluntergrenzen: Verhältniszahlen, Hilfskraftanteil,
-      # und der Unterschied zwischen „eingehalten" und „nicht bewertbar".
-      - name: Untergrenzen
-        run: npm run pruefung:ppugv
-
-      # PPP-RL: Minuten je Patient und Woche, Mindesterfüllung.
-      - name: Psychiatrie-Personalvorgaben
-        run: npm run pruefung:ppprl
-
-      # Lenk- und Ruhezeiten: die Ausnahmen sind die Fallstricke.
-      - name: Lenkzeiten
-        run: npm run pruefung:fahrzeit
-
-      # Der Löschlauf nach Artikel 17 DSGVO. Ein Fehler hier löscht zu viel
-      # oder zu wenig — beides ist nicht zurückzunehmen.
-      - name: Aufbewahrung
-        run: npm run pruefung:aufbewahrung
-
-      # WP-26: Auskunft nach Art. 15 serverseitig (vollständig, Rechte geprüft),
-      # Löschlauf nach Aufbewahrungsfristen auf dem Server, Sicherungen und Spur
-      # nach festem Plan.
-      - name: DSGVO serverseitig
-        run: npm run pruefung:dsgvo-server
-
-      # Läuft ohne Server: Schlüsselwechsel der Zugangscodes.
-      - name: Zugangscodes
-        run: npm run pruefung:codes
-
-      # Zerlegung in Monatsscherben und das Zusammenführen.
-      - name: Scherben
-        run: npm run pruefung:scherben
-
-      # Der Dateispeicher hinter getStore(): Formen, Präfixe, Verzeichnis,
-      # gleichzeitiges Schreiben ohne halbe Dateien.
-      - name: Ablage
-        run: npm run pruefung:ablage
-
-      # Abgelaufene Testbetriebe: Kandidatenwahl an der Tagesgrenze, der Lauf
-      # gegen eine echte Dateiablage mit allen Schlüsselarten, Idempotenz,
-      # und ein Fehler, der den Kern stehen lässt statt Waisen zu hinterlassen.
-      - name: Aufräumen
-        run: npm run pruefung:aufraeumen
-
-      # entlasten() nimmt nach einem Erfolg auch den Speicherzähler zurück —
-      # sonst sperrt ein dauerhafter Prozess eine Station nach acht richtigen
-      # Anmeldungen aus.
-      - name: Bremse im Prozess
-        run: npm run pruefung:bremse-lokal
-
-      # WP-47: Bremsenkonzept für den Echtbetrieb — Schichtwechsel (130 Stempel in
-      # einem Betrieb), Anmeldewelle (gelungene Anmeldungen zählen nicht gegen
-      # Ziel/Gesamt), Fehlversuche weiter streng, Lastgrenzen mit Retry-After,
-      # Wiederholung der Oberfläche bei 429.
-      - name: Bremsen im Echtbetrieb (WP-47)
-        run: npm run pruefung:bremse-wp47
-
-      # SI-P7: Anmeldesperre. Gültige Codes kommen trotz gesperrter Herkunft durch, Fehlversuche
-      # bleiben begrenzt (auch bei Code-Rotation), IPv6 zählt je /64, parallele Anfragen.
-      - name: Anmeldesperre (SI-P7)
-        run: npm run pruefung:anmeldesperre
-
-      # Der eigene Server: Ausliefern, Rückfall, Routing,
-      # 6-MB-Grenze, kaputte Anfragen, sauberes Beenden.
-      - name: Server
-        run: npm run pruefung:server
-
-      # Das Bereitstellungsskript, zweimal gegen denselben Server: genau ein
-      # Betreiber, drei Demozugänge, ein Testbetrieb — und die Ausgabedatei
-      # des ersten Laufs unangetastet. Braucht bash, curl und jq.
-      - name: Bereitstellungsskript
-        run: npm run pruefung:zugaenge
-
-      # WP-18: Leitung lädt ein → Einlösen → Anmeldung mit richtiger Rolle; ein Code = eine Person.
-      - name: Einladungen
-        run: npm run pruefung:einladungen
-
-      # Die Rechtetabellen in Oberfläche und Server dürfen nicht driften.
-      - name: Rechtetabellen vergleichen
-        run: npm run pruefung:matrix
-
-      # Was Beschäftigte und Betriebsrat von anderen Personen lesen: keine
-      # fremden Mitteilungen, Notrufe, Zustellwege oder Kalender-Geheimnisse.
-      - name: Leserechte
-        run: npm run pruefung:leserechte
-
-      # Das View-Modell für Beschäftigte und Betriebsrat: Jedes Feld braucht
-      # eine Entscheidung im Katalog (server/lib/sicht.mjs).
-      - name: Sicht der Beschäftigten
-        run: npm run pruefung:sicht
-
-      # Intelligence-Faktenpaket (WP-I11): Datenverträge, Positivliste je
-      # Funktion (Abdruck), Alias (keyed HMAC), Leck-Prüfung fail closed,
-      # Mandantentrennung, Property-Tests. Kein Modellaufruf, kein Netz.
-      - name: Intelligence-Faktenpaket (Positivliste, Alias, Leck-Prüfung)
-        run: npm run pruefung:intelligence
-
-      # Krankmeldung, Selbstplanung und Notruf von Beschäftigten: genau der
-      # vorgesehene Vorgang wird gespeichert, sonst nichts.
-      - name: Selbstservice der Beschäftigten
-        run: npm run pruefung:selbstservice
-
-      # Die Oberfläche benutzt den Selbstservice richtig und verspricht keine
-      # Zustellung, die es nicht gibt (Quelltextprüfung, kein Browser).
-      - name: Oberfläche Selbstservice
-        run: npm run pruefung:oberflaeche
-
-      # Gerenderte Ansichten (react-dom/server, echte Komponenten): ohne
-      # Ist-Daten kein Absturz und keine 0 (F1); ein offener Beginn bleibt
-      # unabhängig vom Plan sichtbar und beendbar (F2).
-      - name: Oberfläche gerendert
-        run: npm run pruefung:render
-
-      # WP-23: Entwürfe (nicht freigegebene Monate) gehen nicht an Beschäftigte.
-      - name: Entwürfe nicht an Beschäftigte
-        run: npm run pruefung:entwuerfe
-
-      # RB-1 (Betreiberentscheidung 2026-11-11): Dienstpläne verbindlich freigeben nur Leitung und Planung.
-      - name: Planfreigabe nur Leitung und Planung (RB-1)
-        run: npm run pruefung:rb1-plan-publish
-
-      # WP-25: Sicherungen in der Oberfläche (Regeln, Rendern, Server-Handler, ETag).
-      - name: Sicherungen in der Oberfläche
-        run: npm run pruefung:wiederherstellen-ui
-
-      # SI-P1/P2: Sicherungsschlüssel überleben weder Ersteller noch Wiederherstellung;
-      # Code-Sitzung endet mit dem Betrieb. Enthält den SIGTERM-Test (nur Linux).
-      - name: Sicherungsschlüssel und Code-Sitzung
-        run: npm run pruefung:sicherungsschluessel
-
-      # SI-P6: POST /api/zugaenge nur mit frischer Anmeldung und frischem zweiten Faktor;
-      # Leitung-Code nicht in Räumen mit wirksamer Leitung. Enthält den Lauf gegen einen
-      # echten Server im Produktionsmodus (Vorlauf).
-      - name: Zugangsanlage mit frischem Faktor und Kundenraumschutz
-        run: npm run pruefung:zugaenge-faktor
-
-      # Personen ohne gültige qualifikationen-Liste: fehlend/null wird [],
-      # ein falscher Typ in einer Eingabe 422; ein Altbestand wird beim
-      # Lesen nur in der Antwort angeglichen (gestalt.mjs).
-      - name: Personendaten
-        run: npm run pruefung:personendaten
-
-      # Mandantenstruktur beim Schreiben: genau ein Betrieb, der eigene, an
-      # seiner Stelle. Doppelte und ungültige Kennungen werden abgewiesen.
-      - name: Mandanten-Integrität
-        run: npm run pruefung:mandanten
-
-      # Sicherung, Vollausgabe und Wiederherstellung: nur der eigene Betrieb,
-      # getrennte Kontingente, sicheres Zurückspielen.
-      - name: Sicherungen
-        run: npm run pruefung:sicherungen
-
-      # Wiederherstellen mit derselben Grenze wie Speichern: Betreiberstamm, verborgene Personen- und Betriebsfelder aus dem jetzigen Stand.
-      - name: Wiederherstellung schützt Verborgenes
-        run: npm run pruefung:wiederherstellung-schutz
-
-      # WP-12: Kette A + B zusammen über die Schnittstelle und die Dateiablage (Rundreise je Rolle × Feld).
-      - name: Integrationsabnahme Kette A + B
-        run: npm run pruefung:abnahme-ab
-
-      # Abnahme V4 Strang C: echter Server — SIGKILL mitten im Schreiben und Wiederanlauf, Sicherung → Schaden →
-      # Wiederherstellung byteweise, SIGTERM (nur Linux); Branchenmodule über PUT je Rolle nicht einschaltbar;
-      # Import/KI/Teilweg/Hilfe/Demo/Registrierung bei verstümmelten Schaltern aus, kein ausgehender Netzverkehr.
-      - name: Abnahme V4 Strang C (Sicherung, Fehlerzustände, Module, KI/Import aus)
-        run: npm run pruefung:abnahme-c
-
-      # Preisanzeige: Leitung mit korrekter Preisgrundlage, Planung ohne Preise (B2).
-      - name: Preisanzeige nach Rolle
-        run: npm run pruefung:preisanzeige
-
-      # Leere Räume richtet nur der Betreiber ein (Demo mit fester Gestalt);
-      # Zugangscodes tragen die Kennung ihres Betriebs, alte werden gebunden.
-      - name: Erstbefüllung
-        run: npm run pruefung:erstbefuellung
-
-      # Die Schichtverantwortung schreibt nur in ihrem Bereich: Plan, Anträge,
-      # Krankmeldungen; Protokoll und Änderungen nur anhängend; keine
-      # Stempelzeiten, keine Zeiterfassung, kein Dienstbuch.
-      - name: Schichtverantwortung
-        run: npm run pruefung:schichtverantwortung
-
-      # Zeiten: Selbstauskunft nur neu, vergangen, mit geplantem Dienst;
-      # Stempeluhr nur heute oder gestern mit Nachtdienstbezug.
-      - name: Zeiterfassung
-        run: npm run pruefung:zeiterfassung
-
-      # WP-02: Schreiben unter der Sperre je Raum. Gleichzeitige Stempel und
-      # Speichervorgänge verlieren nichts; ein Konflikt endet in 409, nie in
-      # einem stillen „ok". Unlesbares wird nie überschrieben oder gelöscht
-      # (503), ein Abbruch mitten im Schreiben heilt beim nächsten Schreiben,
-      # Löschungen und Sicherungen laufen unter derselben Sperre.
-      # Dazu die Prozesssperre: ein Prozess je Ablage.
-      - name: Datenintegrität bei gleichzeitigem Schreiben
-        run: npm run pruefung:datenintegritaet
-      - name: Prozesssperre der Ablage
-        run: npm run pruefung:prozesssperre
-      # WP-28c: Schreib-Halt für die Sicherung unter Last (Drain, Frist,
-      # Wiedereintritt, Dateikanal), Mess-Skript in Kurzfassung (0 Schnitte
-      # mitten in einer Transaktion, 100 % Erfolg, >= 50 Schreibvorgänge/s)
-      # und die Sicherung unter parallelen Schreibvorgängen (WP-28b).
-      - name: Schreib-Halt und Sicherung unter Last
-        run: npm run pruefung:schreibhalt
-      # ACC45-Werkzeuge: Backlog-Unterbefehle, Vorprüfung, test-kurz (Exit-Code).
-      # Die Vorprüfung legt dafür ein Wegwerf-Git-Repo an.
-      - name: ACC45-Werkzeuge
-        run: npm run pruefung:acc45-werkzeuge
-
-      # ACC45-Status (eine Quelle): work-packages.json gültig, STATUS/DEPENDENCIES/
-      # GESAMTPLAN/ROADMAP-Zahlen aus der Quelle erzeugt, keine Statusschönung.
-      - name: ACC45-Status aus einer Quelle
-        run: npm run pruefung:acc45-status
-
-      # PWA (WP-37): Verknüpfungen, Fassung des Dienstarbeiters aus dem Bau,
-      # Zwischenspeicher je Sitzung und nach Anmeldung leer.
-      - name: PWA (Verknüpfungen, Dienstarbeiter, Zwischenspeicher)
-        run: npm run pruefung:pwa
-
-      # Personen in der Sicht der Schichtverantwortung: eigene Person, eigener
-      # Bereich, Springer-Pool, fremd — Positivliste, Rückfüllung beim Schreiben.
-      - name: Sicht der Schichtverantwortung
-        run: npm run pruefung:sicht-schicht
-
-      # Betreiberfelder oben und im Betrieb: für alle außer dem Betreiber
-      # wirkungslos; Notruf-Mitteilungen nur mit eigenem Notruf.
-      - name: Betreiberfelder
-        run: npm run pruefung:betreiberfelder
-
-      # Planung und Leitung: Positivkatalog, keine Geheimnisse fremder Personen,
-      # keine Betreiber- und Rechnungsdaten; Zustellfelder bis Commit 4.
-      - name: Sicht von Planung und Leitung
-        run: npm run pruefung:sicht-pl
-
-      # Vollausgabe: Umfang Leitung und Sicherungsschlüssel, keine Geheimnisse,
-      # keine Betreiberinterna.
-      - name: Vollausgabe
-        run: npm run pruefung:vollausgabe
-
-      # Sicherungsschlüssel und Zugang sperren: nur der eigene Betrieb.
-      - name: Verwaltungswege
-        run: npm run pruefung:verwaltungswege
-
-      # Rechtematrix: jede Datenklasse je Rolle und Lesepfad (RECHTEMATRIX.md).
-      - name: Rechtematrix
-        run: npm run pruefung:rechtematrix
-
-      # Kalender: nur die eigene Person, Rotation, keine Wirkung fremder Geheimnisse.
-      - name: Kalender-Rechte
-        run: npm run pruefung:kalender-rechte
-
-      # Versand und Zustellung auf dem Server: Rollen, Mandanten, kein Orakel,
-      # Notruf und Tausch vom Server, genau einmal je Kanal (Commit 4).
-      - name: Zustellung-Rechte
-        run: npm run pruefung:zustellung-rechte
-
-      # WP-30 Mail und Push in Produktion: Warteschlange mit Backoff, keine Doppelzustellung, Bounce,
-      # Abos (410, SSRF-Schutz, Logout, Löschung), Inhalte ohne Personendaten, Entwurfsregel, Bremsen.
-      # Alles gegen Attrappen: nichts geht hinaus, keine Schlüssel.
-      - name: Mail und Push (WP-30)
-        run: npm run pruefung:mail-push-produktion && npm run pruefung:mail-push-anbieter && npm run pruefung:mail-push-handler
-
-      # SI-P3: keine Mail aus Test- und Demoräumen ohne Freigabe (CENTRIC_TESTRAUM_MAIL),
-      # mit Freigabe Tagesobergrenze je Raum; HTTP-Sonde über /zustellung/senden. Gegen Attrappen.
-      - name: Mail aus Testräumen (SI-P3)
-        run: npm run pruefung:testraum-mail
-
-      # Ausschreibungen: verantwortende Einheit, Bewerbungen nur bei eigener Einheit (C1).
-      - name: Bereich Ausschreibungen
-        run: npm run pruefung:bereich-ausschreibungen
-
-      # Dienstbuch und Übergaben: nur die eigene Einheit, Übergabe je Tag, Dienst und Einheit (C2).
-      - name: Bereich Dienstbuch und Übergaben
-        run: npm run pruefung:bereich-dienstbuch-uebergaben
-
-      # Tagesnotizen: nur die eigene Einheit, Rückfüllung je Tagesliste (C3).
-      - name: Bereich Tagesnotizen
-        run: npm run pruefung:bereich-tagesnotizen
-
-      # Schutzmerkmale: Einsatzregeln statt Rohdaten für die Schichtverantwortung (S1).
-      - name: Schutzmerkmale Sicht
-        run: npm run pruefung:schutzmerkmale-sicht
-
-      # Ersatzsuche: harte Schutzregeln sperren, auf Rohdaten und Einsatzregeln (S2).
-      - name: Schutzregeln Ersatzsuche
-        run: npm run pruefung:schutzregeln-ersatzsuche
-
-      # Betreiber: Positivliste statt des ganzen Raums, keine Personaldaten (D1).
-      - name: Betreibersicht
-        run: npm run pruefung:betreiber-sicht
-
-      # session ganz oben ist kein Bestandsfeld: verworfen, null für jede Rolle, Altbestand bereinigt (D1b).
-      - name: Session-Kanal
-        run: npm run pruefung:session-kanal
-
-      # session am Betrieb ebenso: nie ausgeliefert, verworfen, Altbestand bereinigt — auch Vollausgabe, Wiederherstellung (D1c).
-      - name: Session am Betrieb
-        run: npm run pruefung:mandanten-session
-
-      # Unbekannte Rolle: kein Bestand, 403 außer Abmelden; /einrichten nur bekannte Rollen (D1d).
-      - name: Unbekannte Rollen
-        run: npm run pruefung:rollen-failclosed
-
-      # Unbekannte Rolle schon an den Eintrittspunkten: keine Sitzung; Kalender und Zustellung 403 (D1e).
-      - name: Unbekannte Rollen an Eintrittspunkten
-        run: npm run pruefung:rollen-eintritt
-
-      # Kalenderfeed: bei jedem Abruf Raum, Betrieb, Person, Status und Rolle prüfen; Altfeeds widerrufen (D1f, #14).
-      - name: Kalenderfeed-Autorität
-        run: npm run pruefung:kalender-feed-autoritaet
-
-      # Kalenderfeed live aus dem Bestand, nur eigene Dienste, Herkunft (Konto/Mitgliedschaft/Code), DTSTAMP, raumLoeschen, Entwürfe (WP-24).
-      - name: Kalenderfeed live und gebunden
-        run: npm run pruefung:kalender-feed-live
-
-      # Das Fundament der persönlichen Konten. Fünf Module, die noch kein
-      # Endpunkt aufruft — geprüft werden sie trotzdem hier und nicht erst,
-      # wenn sie in Betrieb gehen: Was an Passwortablage und Tokenmechanik
-      # falsch ist, fällt hinterher niemandem mehr auf, und die Normalform
-      # eines Passworts lässt sich nach dem ersten Prüfwert nicht mehr
-      # ändern.
-      - name: E-Mail-Adressen
-        run: npm run pruefung:adressen
-
-      # scrypt-Ablage und die Regel; darin die Normalform (NFC), das
-      # Ausbleiben eines trim und acht Hashvorgänge nebeneinander.
-      - name: Passwörter
-        run: npm run pruefung:passwoerter
-
-      # Einladung, Verifizierung, Zurücksetzen: Fristen, Einmaligkeit,
-      # getrennte Laufnummern je Zweck, Aktivierungscode — und dass bei
-      # gleichzeitigen Einlösungen genau eine gewinnt.
-      - name: Einmal-Token
-        run: npm run pruefung:token
-
-      # WP-32: Zweiter Faktor (TOTP, RFC 6238) für Verwalterschlüssel —
-      # Referenzvektoren, Fenster ±1, keine Wiederverwendung, Bremse,
-      # Pflicht, Abschalten nur mit Code, kein Geheimnis in Antworten.
-      - name: Zwei-Faktor für Verwalterschlüssel
-        run: npm run pruefung:zweifaktor
-
-      # WP-05: /gesund-Stufen, Fehlerzählung, Alarm-Entprellung,
-      # Healthcheck-Kompatibilität.
-      - name: Überwachung (/gesund, Alarm)
-        run: npm run pruefung:gesund
-
-      # WP-41: Verweise der Betriebs- und Nutzerdokumentation, jede
-      # Umgebungsvariable im Betriebshandbuch, keine Geheimnisse.
-      - name: Dokumentation
-        run: npm run pruefung:doku
-
-      # WP-32b (B-XFF-1): X-Forwarded-For nur von vertrauten Proxys, von
-      # rechts gelesen; gefälschter Kopf ändert die Herkunft nicht.
-      - name: Herkunft und X-Forwarded-For
-        run: npm run pruefung:herkunft
-
-      # WP-32b: Zweiter Faktor für die Anmeldung mit Betreibercode.
-      - name: Zwei-Faktor für Betreibercodes
-        run: npm run pruefung:betreiber-zweifaktor
-
-  # Teil c: letzte vitest-/Node-Prüfungen, Gate-Proben gegen frischen Server (Port 3000), Übersetzen, Bild
-  # bauen und alle Prüfungen gegen das gebaute Bild. Gate-Proben laufen vor dem Container-Teil, der Port 3000 danach belegt.
-  pruefen-c:
+      - name: Verdrahtung der Prüfdateien
+        run: npm run pruefung:verdrahtung
+      - name: CI-Abdeckung der Sammelprüfung
+        run: npm run pruefung:ci-abdeckung
+      - name: Sammelprüfung (Kette und Laufwerkzeug)
+        run: npm run pruefung:sammelpruefung
+      - name: Actions-SHA-Pins prüfen (Schnellcheck)
+        run: node werkzeug/sicherheit/actions-pins.mjs
+      - name: Übersetzen
+        run: npm run build
+      - name: Frontend-Artefakt (dist/) bereitstellen
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-build
+          path: dist
+          retention-days: 1
+          if-no-files-found: error
+  vitest-1:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    env:
-      # Das Bild, gegen das die serverseitigen Prüfungen laufen (siehe unten).
-      BILD: centric-pruefung:${{ github.sha }}
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
-
       - run: npm ci
-
-      # Die aus daten.mjs herausgezogene Sitzungslogik, unverändert im
-      # Verhalten: Fristen, Untätigkeit, Drosselung, Sicherungsschlüssel.
       - name: Sitzungen
         run: npm run pruefung:sitzungen
-
-      # Der Versand im Trockenlauf — und die Schranke, die ein Geheimnis
-      # in einer Auslieferung nie in eine Antwort schreiben lässt.
-      - name: Mailversand
-        run: npm run pruefung:post
-
-      # Accounts und Mitgliedschaften: der Speicher, der die Identität eines
-      # Menschen von seiner Berechtigung in einem Betrieb trennt. Geprüft
-      # werden hier vor allem die Fälle, die man nicht von Hand nachstellt:
-      # gleichzeitige Anlageversuche derselben Adresse, gleichzeitige
-      # Mitgliedschaften, die vier Fehlerfälle des zweiten Schreibvorgangs —
-      # und die Isolation. Ein Rückfall in der Mitgliedschaftsprüfung wäre
-      # ein Weg von einem Betrieb in einen anderen; genau darauf zielt der
-      # letzte dieser Tests.
-      - name: Accounts und Mitgliedschaften
-        run: npm run pruefung:accounts
-
-      # Die Grenzen desselben Speichers: Was er niemals tun darf.
-      - name: Account-Isolation
-        run: npm run pruefung:account-isolation
-
-      # Der Weg von einer Adresse zu einem nutzbaren Konto — und die
-      # Abkürzungen, die es dabei nicht geben darf.
-      - name: Registrierung
-        run: npm run pruefung:registrierung
-
-      # Das heutige Verhalten von POST /starten, Zeile für Zeile festgehalten:
-      # Der gemeinsame Provisionierungskern wird daran gemessen.
-      - name: Selbststart
-        run: npm run pruefung:starten
-
-      # Raum, Leitungsperson, Mitgliedschaft und der einmalige Anspruch —
-      # und was nach einem Fehler übrig bleiben darf: nichts.
-      - name: Provisionierung
-        run: npm run pruefung:provisionierung
-
-      # Die erste öffentliche Tür zum neuen Konto: zwei Endpunkte, und beide
-      # dürfen nicht verraten, ob eine Adresse schon vergeben ist.
-      - name: Registrierung über HTTP
-        run: npm run pruefung:registrierung-http
-
-      # Die Selbstregistrierung ist bis zum Account-Onboarding abgeschaltet:
-      # ohne CENTRIC_PUBLIC_REGISTRATION=true keine Datei, kein Token, keine Mail.
-      - name: Schalter der öffentlichen Registrierung
-        run: npm run pruefung:registrierung-schalter
-
-      # Der Selbststart (/starten) ist ab Werk aus: ohne CENTRIC_SELBSTSTART=true
-      # keine Datei, kein Raum, kein Konto, kein Bremsenzähler.
-      - name: Schalter des Selbststarts
-        run: npm run pruefung:selbststart-schalter
-
-      # Der Demozugang (/api/demo, /api/demos) ist ab Werk aus: ohne
-      # CENTRIC_DEMO=true keine Sitzung, keine Datei, leere Liste.
-      - name: Schalter des Demozugangs
-        run: npm run pruefung:demo-schalter
-
-      # Das erste Passwort: ein Nachweis, einmal, fünfzehn Minuten — und ein
-      # falsches Passwort verbrennt ihn nicht.
-      - name: Erstes Passwort über HTTP
-        run: npm run pruefung:passwort-http
-
-      # Eine Account-Sitzung belegt eine Identität und sonst nichts: kein
-      # Betrieb, keine Rolle, kein Recht — und sie stirbt mit der Epoche.
-      - name: Account-Anmeldung
-        run: npm run pruefung:accountanmeldung
-
-      # Drei Endpunkte, ein HttpOnly-Cookie, Origin-Pflicht: Die Prüfung hält
-      # fest, dass das Cookie eine Identität belegt und keinen Betrieb öffnet.
-      - name: Account-Anmeldung über HTTP
-        run: npm run pruefung:anmeldung-http
-
-      # Vom Konto in einen Betrieb: Der Browser nennt einen Raum, alles
-      # übrige — Mitgliedschaft, Person, Rolle — holt der Server aus der Ablage.
-      - name: Betriebsauswahl
-        run: npm run pruefung:betriebsauswahl
-
-      # OPT-1-F: Leitungskonto nach der Ersteinrichtung — Passwort plus zweiter
-      # Faktor am Konto, Sitzung mit Faktor, Fehlversuchs-Sperre; verbrauchte
-      # Einrichtungscodes wirken nie als Anmeldung.
-      - name: Konto-Anmeldeweg mit zweitem Faktor
-        run: npm run pruefung:konto-anmeldeweg
-
-      # OPT-4: Faktorpflicht je Konto (nur setzbar, nie entfernbar) gilt in der
-      # Betriebsauswahl und bei jeder Arbeitssitzung, auch nach Rollenwechsel.
-      - name: Faktorpflicht je Konto (OPT-4)
-        run: npm run pruefung:konto-faktor-pflicht
-
-      # WR-2: Neugenerierung der Wiederherstellungscodes über alle Eingänge nur
-      # mit frischem Faktor, ein Schritt unter einer Sperre, Schlüsselepoche.
-      - name: Wiederherstellungscodes neu erzeugen (WR-2)
-        run: npm run pruefung:wiederherstellung-neu
-
-      # WR-3: Verlustfall mit Vier-Augen-Freigabe — 24 h Antrag, Token 15 min,
-      # frischer TOTP je Freigabe, nur Leitung desselben Mandanten, keine
-      # Selbstfreigabe, Einheitsregel, Gleichzeitigkeit, Schlüsselepoche.
-      - name: Kontowiederherstellung Verlustfall (WR-3)
-        run: npm run pruefung:kontowiederherstellung-verlust
-
-      # WR-6: Oberfläche zum Verlustweg (Antrag, Freigabe, Codeanzeige) ohne Browser; die
-      # Messung am Telefon läuft von Hand: pruefung:verlustweg-browser.
-      - name: Kontowiederherstellung Oberfläche (WR-6)
-        run: npm run pruefung:verlustweg-oberflaeche
-
-      # RB-2 (Betreiberentscheidung 2026-11-11): Krankmeldung in zwei Stufen — vorläufig Schichtverantwortung, endgültig Planung/Leitung.
-      - name: Krankmeldung zweistufig (RB-2)
-        run: npm run pruefung:rb2-krankmeldung
-
-      # RB-3 (Betreiberentscheidung 2026-11-11, Ergänzung): Altrolle „kunde" ohne plan.publish und ohne
-      # endgültige Krankmeldungsbestätigung; Demo nur über ausdrücklich zugewiesene Rollen.
-      - name: Kundenrolle ohne Freigabe und endgültige Krankmeldung (RB-3)
-        run: npm run pruefung:rb3-kunde-ohne-publish
-
-      # RB-4 (Betreiberentscheidung 2026-11-11): Benachrichtigung bei Eingang einer Krankmeldung — Planung, Leitung,
-      # Schichtverantwortung nur bei Dienst im Bereich; Push und E-Mail ohne Gesundheitsangaben.
-      - name: Krankmeldung Benachrichtigung (RB-4)
-        run: npm run pruefung:rb4-krankmeldung-benachrichtigung
-
-      # RB-5 (Betreiberentscheidung 2026-11-11): offener Fall — Plan unverändert, interne Markierung
-      # „Besetzung klärungsbedürftig“, Ersatz nur vorbereitet (nie geschrieben).
-      - name: Klärungsbedürftige Besetzung (RB-5)
-        run: npm run pruefung:rb5-klaerung
-
-      # SI-P4: Passwortfelder im Betreiber-2FA-Block (wie WR-6), ohne Browser.
-      - name: Betreiber-Passwortfelder (SI-P4)
-        run: npm run pruefung:betreiber-passwortfelder
-
-      # Smoke: Tageswechsel zwischen Skript und Server (Berlin-Tag, kein eingefrorener Tag).
       - name: Smoke-Tageswechsel
         run: npm run pruefung:smoke-tageswechsel
-
-      # Die Generation einer Account-Raum-Beziehung: Sie zählt beim Entzug
-      # weiter, damit nichts Altes zu einer neuen Mitgliedschaft passt.
-      - name: Mitgliedschaftsgeneration
-        run: npm run pruefung:generation
-
-      # Die Bindung der Arbeitssitzung: Entzug, Sperre, Epoche und
-      # Personenwechsel wirken beim nächsten Zugriff — an allen vier Pfaden.
-      - name: Arbeitssitzungsbindung
-        run: npm run pruefung:arbeitssitzung
-
-      # Phase A.1: Abmelden, Bindung, Rennen, Aufräumen.
-      #
-      # Die Ablaufregel der Sitzungen als reine Funktionen — dieselbe für den
-      # Zugriff und für den Aufräumlauf.
-      - name: Lebendigkeit der Sitzungen
-        run: npm run pruefung:lebendigkeit
-
-      # Eine Arbeitssitzung aus einem Konto hängt an der Anmeldung, aus der sie
-      # entstand: Abmelden, Entzug, Sperre und Epoche wirken an allen neun Pfaden
-      # (auch denen vor dem Hauptpfad in daten.mjs); ein zweites Gerät bleibt
-      # angemeldet; Aktivität hält den Login-Kontext am Leben.
-      - name: Sitzungsbindung
-        run: npm run pruefung:sitzungsbindung
-
-      # Deterministische Rennen (Schreibtor, keine Sleeps): Ein verspäteter
-      # Schreibvorgang darf nach Logout, Sperre oder Löschung weder as: noch t:
-      # wiederbeleben; Autoritätsdatensätze werden nur einmal geschrieben.
-      - name: Rennen um die Verlängerung
-        run: npm run pruefung:sitzungsrennen
-
-      # Wer darf Bearer, t:, sk:, as: und die Sitzungsspeicher ansprechen —
-      # eine neue Lesestelle lässt den Test scheitern.
-      - name: Inventar der Sitzungszugriffe
-        run: npm run pruefung:sitzungsinventar
-
-      # Der Aufräumlauf: Eindeutiges raus, Gültiges, Sicherungsschlüssel,
-      # Protokoll und stufe: bleiben, ein Fehler stoppt den Lauf nicht.
-      - name: Aufräumen von Sitzungen und Bremszählern
-        run: npm run pruefung:sitzungsaufraeumen
-
-      # Kalender-Feed: Termine werden beim Speichern geprüft, ein Fehler im
-      # Handler landet im Protokoll statt spurlos als 500.
-      - name: Kalender-Feed
-        run: npm run pruefung:kalender
-
-      # Bisher nur lokal gelaufen, obwohl in package.json angelegt. Ab jetzt
-      # Teil des Gates: Wer sie nicht erfüllt, liefert nicht aus.
-      - name: Tarifwerke
-        run: npm run pruefung:tarife
-
-      - name: Betreiberrechte
-        run: npm run pruefung:betreiber
-
-      - name: Rollenvergabe
-        run: npm run pruefung:rollen
-
-      - name: Standorte
-        run: npm run pruefung:standorte
-
-      # Die Zusicherungen aus src/pruefung.jsx, ohne Oberfläche aufgerufen.
-      # Enthält eine Zeitgrenze („Erster Aufbau unter 500 ms"), die auf
-      # langsamen Rechnern kippen kann — rot heißt dann: messen, nicht
-      # die Grenze verschieben.
-      - name: Selbsttest der Anwendung
-        run: npm run pruefung:selbst
-
-      # pruefung:serverlauf (dieselben fünf serverbasierten Prüfungen gegen
-      # `node server.mjs` mit Wegwerfordner) läuft hier bewusst NICHT:
-      # Dieselben fünf laufen unten gegen das Docker-Bild — das ist die
-      # Auslieferung, nicht ihr Stellvertreter. Das Skript bleibt die
-      # Abkürzung für die Entwicklung ohne Docker.
-
-      # Sicherung und Wiederherstellung der gesamten Ablage, gegen eine
-      # echte Ablage: Konten, Mitgliedschaften, Betriebe — und danach
-      # Anmeldung und Betriebsauswahl.
+      - name: Anmeldesperre (SI-P7)
+        run: npm run pruefung:anmeldesperre
+      - name: BE-1, Kontosperren und entzogene Mitgliedschaften nach Rücksprung wirksam
+        run: npm run pruefung:be1-konto-widerrufbuch
+      - name: G9-Nachträge, Verkauf, Preisgestaltung, Stufen
+        run: npm run pruefung:g9
       - name: Sicherung und Wiederherstellung
         run: npm run pruefung:sicherung-ablage
-
-      # Die festen Gate-Proben (werkzeug/staging-*.mjs) gegen einen frisch
-      # gestarteten Server auf 127.0.0.1:3000 mit leerer Ablage: Smoke, Geo,
-      # Aufräumen samt Nachweis in der Ablage, Altlasten-Abbruch, Schutz
-      # fremder und namensähnlicher Räume, kein untergeschobenes Ziel.
-      # Läuft vor dem Container-Teil, der Port 3000 danach belegt.
+      - name: Schichtmodell-Vorschau im Import, ohne Schreiben (IMP-6)
+        run: npm run pruefung:import-schichtmodell-vorschau
+      - name: Synthetische Testdateien und Testmatrix des Imports (IMP-8)
+        run: npm run pruefung:imp8-testmatrix
+      - name: Erkennung gestrandeter Betriebe, nur lesend, synthetische Sicherungen
+        run: npm run pruefung:erkennung
+      - name: Fachprüfungen Server
+        run: npm run pruefung:fachpruefung
+      - name: Selbststart
+        run: npm run pruefung:starten
+      - name: Provisionierung
+        run: npm run pruefung:provisionierung
+      - name: Sicherungen in der Oberfläche
+        run: npm run pruefung:wiederherstellen-ui
+      - name: Erstbefüllung
+        run: npm run pruefung:erstbefuellung
+      - name: Design-Tokens V4
+        run: npm run pruefung:v4-tokens
+      - name: Klärungsbedürftige Besetzung (RB-5)
+        run: npm run pruefung:rb5-klaerung
+      - name: Schalter des Demozugangs
+        run: npm run pruefung:demo-schalter
+      - name: Verwaltungswege
+        run: npm run pruefung:verwaltungswege
+      - name: Preisparität 2026-12-19 (W72)
+        run: npm run pruefung:w72-preisparitaet
+      - name: W62 Einrichtungszugriff
+        run: npm run pruefung:w62-einrichtungszugriff
+      - name: W73 Kundenweg-Vollregression
+        run: npm run pruefung:w73-kundenweg
+      - name: Wiederherstellung schützt Verborgenes
+        run: npm run pruefung:wiederherstellung-schutz
+      - name: E-Mail-Adressen
+        run: npm run pruefung:adressen
+      - name: Lenkzeiten
+        run: npm run pruefung:fahrzeit
+      - name: Schichtmodelle und Schichtzyklen (IMP-6)
+        run: npm run pruefung:import-schichtmodelle
+      - name: W66 Pilot-Fixtures
+        run: npm run pruefung:w66-pilot-fixtures
+      - name: Scherben
+        run: npm run pruefung:scherben
+      - name: Zugangscodes
+        run: npm run pruefung:codes
+      - name: Skill centric-crystal (Designbestandsschutz & Guard)
+        run: npm run pruefung:centric-crystal
+  vitest-2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Registrierung über HTTP
+        run: npm run pruefung:registrierung-http
+      - name: Teilspeicherung je Segment mit Versionen (WP-48.3)
+        run: npm run pruefung:wp48-teilweg
+      - name: Mail und Push (WP-30)
+        run: npm run pruefung:mail-push-produktion && npm run pruefung:mail-push-anbieter && npm run pruefung:mail-push-handler
+      - name: Mehrere Schichtmodelle je Person (IMP-6 Teil 2)
+        run: npm run pruefung:imp6-mehrfachmodelle
+      - name: Bremsen im Echtbetrieb (WP-47)
+        run: npm run pruefung:bremse-wp47
+      - name: Selbsttest der Anwendung
+        run: npm run pruefung:selbst
+      - name: Account-Anmeldung
+        run: npm run pruefung:accountanmeldung
+      - name: Schichtverantwortung
+        run: npm run pruefung:schichtverantwortung
+      - name: Betriebsauswahl
+        run: npm run pruefung:betriebsauswahl
+      - name: Personalimport, Endpunkt
+        run: npm run pruefung:import-endpunkt
+      - name: Branchenprofile
+        run: npm run pruefung:branchen
+      - name: WP-16c Messung des Korrekturpfads (kleiner Maßstab)
+        run: npm run pruefung:wp16c-messung
+      - name: E-15 Bereiche
+        run: npm run pruefung:e15-bereiche
+      - name: Krankmeldung Benachrichtigung (RB-4)
+        run: npm run pruefung:rb4-krankmeldung-benachrichtigung
+      - name: Zustellung-Rechte
+        run: npm run pruefung:zustellung-rechte
+      - name: Kalenderfeed-Autorität
+        run: npm run pruefung:kalender-feed-autoritaet
+      - name: Prozesssperre der Ablage
+        run: npm run pruefung:prozesssperre
+      - name: Rollenvergabe
+        run: npm run pruefung:rollen
+      - name: Stempel- und Ist-Daten unter Rollenschutz
+        run: npm run pruefung:stempeldaten && npm run pruefung:istdaten
+      - name: Fehlerzustände der Oberfläche
+        run: npm run pruefung:fehlerzustaende-ui
+      - name: Personalimport (IMP-1)
+        run: npm run pruefung:import-bestand
+      - name: Unbekannte Rollen
+        run: npm run pruefung:rollen-failclosed
+      - name: Account-Isolation
+        run: npm run pruefung:account-isolation
+      - name: Barrierefreiheit WP-40, Browser-Abnahme ohne Browser
+        run: npm run pruefung:wcag-wp40
+      - name: Einmal-Token
+        run: npm run pruefung:token
+      - name: Leserechte
+        run: npm run pruefung:leserechte
+      - name: Schutzmerkmale Sicht
+        run: npm run pruefung:schutzmerkmale-sicht
+      - name: W67 Performance Bereitschaft
+        run: npm run pruefung:w67-perf-bereitschaft
+  vitest-3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Querschnittsprüfungen (bisher nicht verdrahtet)
+        run: npm run pruefung:querschnitt
+      - name: Branchenmodule
+        run: npm run pruefung:branchenmodule
+      - name: Erstanmeldung der Leitung im leeren Betrieb (A-3, serverseitig)
+        run: npm run pruefung:erstleitung
+      - name: E-M6, widerrufene Zugangscodes nach Rücksprung ungültig
+        run: npm run pruefung:em6-rollback-codes
+      - name: Datenintegrität bei gleichzeitigem Schreiben
+        run: npm run pruefung:datenintegritaet
+      - name: Branchenmodule, Abnahmematrix im Prüfmodus (WP-19.13 Teil)
+        run: npm run pruefung:modulabnahme
+      - name: Selbstservice der Beschäftigten
+        run: npm run pruefung:selbstservice
+      - name: Personalimport, Oberfläche
+        run: npm run pruefung:import-oberflaeche
+      - name: Oberfläche Selbstservice
+        run: npm run pruefung:oberflaeche
+      - name: W69 Qualitäts- und Sicherheitsprüfungen
+        run: npm run pruefung:w69-gesamt
+      - name: Aufbewahrung
+        run: npm run pruefung:aufbewahrung
+      - name: Standortprüfung beim Stempeln
+        run: npm run pruefung:geo
+      - name: Erstes Passwort über HTTP
+        run: npm run pruefung:passwort-http
+      - name: Schichtmodell-Ergebnis je Vorgang zwischengespeichert (IMP-6)
+        run: npm run pruefung:import-analyse-cache
+      - name: Krankmeldung zweistufig (RB-2)
+        run: npm run pruefung:rb2-krankmeldung
+      - name: PERFORMANCE 2027 Phase 1-3 Prüfungen
+        run: npm run pruefung:p2027-gesamt
+      - name: Bremse im Prozess
+        run: npm run pruefung:bremse-lokal
+      - name: Kalender-Rechte
+        run: npm run pruefung:kalender-rechte
+      - name: Rechtstexte, Social-Vorschau, Art.-9-Katalog
+        run: npm run pruefung:rechtstexte
+      - name: W62 QA-Seed
+        run: npm run pruefung:w62-qa-seed
+      - name: Ablage
+        run: npm run pruefung:ablage
+      - name: Accounts und Mitgliedschaften
+        run: npm run pruefung:accounts
+      - name: Bereich Ausschreibungen
+        run: npm run pruefung:bereich-ausschreibungen
+      - name: Gestalt
+        run: npm run pruefung:gestalt
+      - name: Pilot-Tagesbericht
+        run: npm run pruefung:pilot-tagesbericht
+      - name: Standorte
+        run: npm run pruefung:standorte
+      - name: W71 Betreiber-, Abrechnungs- und Perf-Prüfungen
+        run: npm run pruefung:w71-gesamt
+  vitest-4:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: BE-2 A1, Pflicht-Faktor und verbrauchte Wiederherstellungscodes nach Rücksprung
+        run: npm run pruefung:be2-a1-zweiter-faktor
+      - name: Intelligence Planer-Kern (planer-kern, testumgebung, rechenpool)
+        run: npm run pruefung:intelligence-planer-kern
+      - name: Monatsabschluss segmentweise (WP-48.7)
+        run: npm run pruefung:wp48-abschluss
+      - name: ACC45-Werkzeuge
+        run: npm run pruefung:acc45-werkzeuge
+      - name: Konto-Anmeldeweg mit zweitem Faktor
+        run: npm run pruefung:konto-anmeldeweg
+      - name: Öffnen des Plans schreibt nicht (WP-48-GB)
+        run: npm run pruefung:wp48-gb-oeffnen
+      - name: Rennen um die Verlängerung
+        run: npm run pruefung:sitzungsrennen
+      - name: Bereitstellungsskript
+        run: npm run pruefung:zugaenge
+      - name: Herkunft und X-Forwarded-For
+        run: npm run pruefung:herkunft
+      - name: Aufbau der Anwendung (WP-39)
+        run: npm run pruefung:app-aufbau
+      - name: Objektbericht-Dienstzeit aus der bestätigten Ist-Zeit (WP-19.3, OB-2)
+        run: npm run pruefung:objektbericht-dienstzeit
+      - name: ACC45-Status aus einer Quelle
+        run: npm run pruefung:acc45-status
+      - name: Abnahme V4 Strang A, Geschäftsablauf über zwei Betriebe
+        run: npm run pruefung:abnahme-a-ablauf
+      - name: Nachtdienst ohne Einstempeln, Dienstende stempeln
+        run: npm run pruefung:nachtdienst-ohne-einstempeln
+      - name: Schreibhalt unter Last
+        run: npm run pruefung:schreibhalt-last
+      - name: Session am Betrieb
+        run: npm run pruefung:mandanten-session
+      - name: Mail aus Testräumen (SI-P3)
+        run: npm run pruefung:testraum-mail
+      - name: Beschäftigungsmodelle
+        run: npm run pruefung:beschaeftigung
+      - name: Betreiberrechte
+        run: npm run pruefung:betreiber
+      - name: Schalter der öffentlichen Registrierung
+        run: npm run pruefung:registrierung-schalter
+      - name: Sicht der Beschäftigten
+        run: npm run pruefung:sicht
+      - name: W62 Rabatte & Aktionen
+        run: npm run pruefung:w62-rabatte-aktionen
+      - name: Bereich Tagesnotizen
+        run: npm run pruefung:bereich-tagesnotizen
+      - name: Import KI-Schnittstelle ohne Aktivierung (IMP-9)
+        run: npm run pruefung:import-ki
+      - name: Preisanzeige nach Rolle
+        run: npm run pruefung:preisanzeige
+      - name: Tarifwerke
+        run: npm run pruefung:tarife
+      - name: W73-W09 Backend-Performance & Parität
+        run: npm run pruefung:w73-w09-backend-perf
+      - name: EGM-P1b Cold-Start-Preiscache (starten, zahlungsstatus, einrichtungszugriff)
+        run: npm run pruefung:egm-p1b-rest-routes
+  vitest-5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Mandanten-Integrität
+        run: npm run pruefung:mandanten
+      - name: Einladungen
+        run: npm run pruefung:einladungen
+      - name: Intelligence Sonstige (übrige intelligence-* + 6 Begleitdateien)
+        run: npm run pruefung:intelligence-sonstige
+      - name: Zeiterfassung
+        run: npm run pruefung:zeiterfassung
+      - name: Faktorpflicht je Konto (OPT-4)
+        run: npm run pruefung:konto-faktor-pflicht
+      - name: Zugangsanlage mit frischem Faktor und Kundenraumschutz
+        run: npm run pruefung:zugaenge-faktor
+      - name: Entwürfe nicht an Beschäftigte
+        run: npm run pruefung:entwuerfe
+      - name: Abnahme V4 Strang C (Sicherung, Fehlerzustände, Module, KI/Import aus)
+        run: npm run pruefung:abnahme-c
+      - name: Kalenderfeed live und gebunden
+        run: npm run pruefung:kalender-feed-live
+      - name: Konto-Wiederherstellung, Kern
+        run: npm run pruefung:konto-wiederherstellung
+      - name: Sitzungsbindung
+        run: npm run pruefung:sitzungsbindung
+      - name: B-3 Zugänge
+        run: npm run pruefung:b3-zugaenge
+      - name: Pilot-Seeds
+        run: npm run pruefung:pilot-seeds
+      - name: Branchenmodule, Oberfläche ohne Schreibaktionen bei Status geplant (WP-19 B5)
+        run: npm run pruefung:modul-altwege-oberflaeche
+      - name: Eintrittsdatum ohne stille Ersetzung
+        run: npm run pruefung:person-eintritt
+      - name: PWA (Verknüpfungen, Dienstarbeiter, Zwischenspeicher)
+        run: npm run pruefung:pwa
+      - name: Sicht der Schichtverantwortung
+        run: npm run pruefung:sicht-schicht
+      - name: Sicherungen
+        run: npm run pruefung:sicherungen
+      - name: Passwörter
+        run: npm run pruefung:passwoerter
+      - name: Betreiberfelder
+        run: npm run pruefung:betreiberfelder
+      - name: CI-Phase-2 Parität, Sharding und Verhaltensprüfung
+        run: npm run pruefung:ci-phase2
+      - name: Schutzregeln Ersatzsuche
+        run: npm run pruefung:schutzregeln-ersatzsuche
+      - name: W63 Zahlungsstatus & Testrechnung
+        run: npm run pruefung:w63-zahlung-rechnung
+      - name: Import Oberfläche, Parser und Vertrag stimmen überein (IMP-11)
+        run: npm run pruefung:import-abweichungen
+      - name: Betreibersicht
+        run: npm run pruefung:betreiber-sicht
+      - name: Konsistenz
+        run: npm run pruefung:konsistenz
+      - name: Psychiatrie-Personalvorgaben
+        run: npm run pruefung:ppprl
+      - name: Untergrenzen
+        run: npm run pruefung:ppugv
+      - name: Betreiber-Passwortfelder (SI-P4)
+        run: npm run pruefung:betreiber-passwortfelder
+  vitest-6:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Intelligence Planer-Rest (übrige intelligence-planer-*)
+        run: npm run pruefung:intelligence-planer-rest
+      - name: Auslieferung ohne Entwürfe
+        run: npm run pruefung:auslieferung
+      - name: WP-ZEIT, Berlin-Tagesformeln über die zentrale Zeitbasis
+        run: npm run pruefung:zeit-tagesformeln
+      - name: DSGVO serverseitig
+        run: npm run pruefung:dsgvo-server
+      - name: Lohnvorbereitung
+        run: npm run pruefung:lohnvorbereitung
+      - name: Betriebsrat-Auswertung
+        run: npm run pruefung:br-auswertung
+      - name: Account-Anmeldung über HTTP
+        run: npm run pruefung:anmeldung-http
+      - name: Schalter des Selbststarts
+        run: npm run pruefung:selbststart-schalter
+      - name: QS-ZEIT, feste Zeitbasis und Grenzuhren
+        run: npm run pruefung:qs-zeitbasis && npm run pruefung:geo-uhren
+      - name: Sicherung, Alarm
+        run: npm run pruefung:sicherung-alarm
+      - name: Arbeitssitzungsbindung
+        run: npm run pruefung:arbeitssitzung
+      - name: Telefon, Schichtverantwortung Uebergabe und Krankmeldung (WP-21-SV)
+        run: npm run pruefung:geraete-sv-uebergabe
+      - name: Dokumentation
+        run: npm run pruefung:doku
+      - name: ZEIT-E, Zuschläge in den Umstellungsnächten
+        run: npm run pruefung:zeit-e
+      - name: Regelregister
+        run: npm run pruefung:register
+      - name: Crystal 1.5 R8 Runde-1 Prüfungen
+        run: npm run pruefung:crystal15-r8-runde1
+      - name: Kundenrolle ohne Freigabe und endgültige Krankmeldung (RB-3)
+        run: npm run pruefung:rb3-kunde-ohne-publish
+      - name: Staging-Abnahme 3, Proben
+        run: npm run pruefung:staging-abnahme-3
+      - name: Personalimport Organisationseinheiten nur mit org.edit (IMP-5)
+        run: npm run pruefung:import-org
+      - name: Darstellung Telefon und Tablet (WP-35, WP-21)
+        run: npm run pruefung:darstellung && npm run pruefung:geraete
+      - name: Session-Kanal
+        run: npm run pruefung:session-kanal
+      - name: W67 Performance Enterprise Start
+        run: npm run pruefung:w67-perf-enterprise-start
+      - name: Intelligence-Oberfläche ohne Node-APIs (Browser)
+        run: npm run pruefung:intelligence-browser
+      - name: Branch-Schutz (Prüfwerkzeug)
+        run: npm run pruefung:branchschutz
+      - name: Kontrast
+        run: npm run pruefung:kontrast
+      - name: Rechtetabellen vergleichen
+        run: npm run pruefung:matrix
+      - name: Vollausgabe
+        run: npm run pruefung:vollausgabe
+      - name: Inventar der Sitzungszugriffe
+        run: npm run pruefung:sitzungsinventar
+      - name: P0-A/B Automatisierung & 12 Branchenmodule
+        run: npm run pruefung:p0-automatisierung
+      - name: P0-C Ausfallkette & Härtung
+        run: npm run pruefung:p0-ausfallkette
+      - name: Tablet Crystal 1.5 (Kernansichten, Monatsplan, A11y)
+        run: npm run pruefung:tablet-gesamt
+      - name: P0-ABRECHNUNG-01/-02 Parität
+        run: npm run pruefung:p0-abrechnung-paritaet
+  vitest-7:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Modulprüfung (zwölf Branchenmodule, synthetische Prüfbetriebe, lokal)
+        run: npm run pruefung:modulpruefung
+      - name: Kontowiederherstellung Verlustfall (WR-3)
+        run: npm run pruefung:kontowiederherstellung-verlust
+      - name: Sicherungsschlüssel und Code-Sitzung
+        run: npm run pruefung:sicherungsschluessel
+      - name: Wiederherstellungscodes neu erzeugen (WR-2)
+        run: npm run pruefung:wiederherstellung-neu
+      - name: Nachträge und Folgebefunde einzelner Pakete
+        run: npm run pruefung:wp-nachtraege
+      - name: Überwachung (/gesund, Alarm)
+        run: npm run pruefung:gesund
+      - name: Branchenmodule, modulAktiv nur Allowlist-Status (WP-19 B4)
+        run: npm run pruefung:modulaktiv
+      - name: Oberfläche gerendert
+        run: npm run pruefung:render
+      - name: Server
+        run: npm run pruefung:server
+      - name: Schreib-Halt und Sicherung unter Last
+        run: npm run pruefung:schreibhalt
+      - name: Personendaten
+        run: npm run pruefung:personendaten
+      - name: MU2, Kern
+        run: npm run pruefung:mu2-kern
+      - name: Rechtematrix
+        run: npm run pruefung:rechtematrix
+      - name: Registrierung
+        run: npm run pruefung:registrierung
+      - name: Aufräumen
+        run: npm run pruefung:aufraeumen
+      - name: Abnahme V4 Strang B, Wiederholung kritischer Vorgänge
+        run: npm run pruefung:abnahme-b
+      - name: Planfreigabe nur Leitung und Planung (RB-1)
+        run: npm run pruefung:rb1-plan-publish
+      - name: Unbekannte Rollen an Eintrittspunkten
+        run: npm run pruefung:rollen-eintritt
+      - name: Aufräumen von Sitzungen und Bremszählern
+        run: npm run pruefung:sitzungsaufraeumen
+      - name: W67 QA-Testausgang
+        run: npm run pruefung:w67-qa-testausgang
+      - name: Bereich Dienstbuch und Übergaben
+        run: npm run pruefung:bereich-dienstbuch-uebergaben
+      - name: Mitgliedschaftsgeneration
+        run: npm run pruefung:generation
+      - name: Warnstufen
+        run: npm run pruefung:warnen
+      - name: Browser-Abnahme V4, reine Bewertung
+        run: npm run pruefung:browser-abnahme-kern
+      - name: Laufzeit
+        run: npm run pruefung:laufzeit
+      - name: Regelbaukasten
+        run: npm run pruefung:baukasten
+      - name: W63 QA-Dokumente
+        run: npm run pruefung:w63-qa-doks
+      - name: Mailversand
+        run: npm run pruefung:post
+  vitest-8:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Staging O2, Vorbereitung offline
+        run: npm run pruefung:staging-o2
+      - name: BE-3, Sicherung und Vereinigung der Widerrufbücher
+        run: npm run pruefung:be3-widerrufbuch-sicherung
+      - name: Personalimport, Parser
+        run: npm run pruefung:import-parser
+      - name: Zwei-Faktor für Betreibercodes
+        run: npm run pruefung:betreiber-zweifaktor
+      - name: Branchenmodule, Schreibweg geschlossen bei „geplant“ (WP-19 B1)
+        run: npm run pruefung:modul-b1
+      - name: Selbstauskunft und Einbindung
+        run: npm run pruefung:selbstauskunft-ui
+      - name: Eine Schutzprüfung
+        run: npm run pruefung:schutz-eine
+      - name: Zwei-Faktor für Verwalterschlüssel
+        run: npm run pruefung:zweifaktor
+      - name: Hilfe-Assistent (WP-I23, Schalter aus, Rollen, Datenschutz)
+        run: npm run pruefung:hilfe-assistent
+      - name: WP-33 Rest, axe-Flächen der Browserabnahme
+        run: npm run pruefung:e2e-flaechen
+      - name: Kalender-Feed
+        run: npm run pruefung:kalender
+      - name: Live-Prüfung Schichtfolge-Editor (WP-I2)
+        run: npm run pruefung:schichtfolge-live
+      - name: W70 Qualitäts-, Sicherheits- und Perf-Prüfungen
+        run: npm run pruefung:w70-gesamt
+      - name: Integrationsabnahme Kette A + B
+        run: npm run pruefung:abnahme-ab
+      - name: Personalimport Serverschalter aus (CENTRIC_IMPORT_AKTIV)
+        run: npm run pruefung:import-schalter
+      - name: Telefon und Tablet, Abläufe gerendert (WP-21 Teil 3)
+        run: npm run pruefung:geraete-ablaeufe-render
+      - name: Schutzdaten
+        run: npm run pruefung:schutzdaten
+      - name: Kontowiederherstellung Oberfläche (WR-6)
+        run: npm run pruefung:verlustweg-oberflaeche
+      - name: Telefon und Tablet, Bedienabläufe (WP-21 Teil 2)
+        run: npm run pruefung:geraete-ablaeufe
+      - name: W69 Website SEO, A11y und Tarif-Helfer
+        run: npm run pruefung:website-w69
+      - name: Sicht von Planung und Leitung
+        run: npm run pruefung:sicht-pl
+      - name: Durchsatz-Werkzeug und Prozess-Wächter
+        run: npm run pruefung:durchsatz
+      - name: Lebendigkeit der Sitzungen
+        run: npm run pruefung:lebendigkeit
+      - name: Regelwerk
+        run: npm run pruefung:regeln
+      - name: W66 Performance 499 MA
+        run: npm run pruefung:w66-perf-499ma
+      - name: PR #809 Abschnittsplanung (> 2.000 Einteilungen)
+        run: npm run pruefung:pr809-abschnittsplanung
+      - name: W68 QA-Testausgang-Karte
+        run: npm run pruefung:w68-qa-testausgang-karte
+      - name: W6 Funktionale Abnahmenachweise (16 Master-Restlisten-IDs)
+        run: npm run pruefung:fn-abnahme-belege
+      - name: W17A CR425-Niedrig-Minimalfixes und Doku-Abgleich
+        run: npm run pruefung:w17a-cr-niedrig-doku
+      - name: W20 Defensive Integrity (NIGHT-E2/D2)
+        run: npm run pruefung:w20-defensive-integrity
+      - name: W-GB2 Sicherheit PUT /api/bestand & Tarifdurchsetzung
+        run: npm run pruefung:gb2-put-tarif
+      - name: V4-03-A Gründungs-Gate, Status entwurf/pausiert und Vertragskennungen
+        run: npm run pruefung:v4-kata-gruendung-id
+      - name: QA-Abnahme-Matrix-Lücken (Abschnitt 10)
+        run: npm run pruefung:qa-abnahme-luecken
+      - name: B-10 D-03 KI-Lücken Härtung
+        run: npm run pruefung:b10-d03-rest
+      - name: P2/P3 Härtung 13-Uhr-Funde
+        run: npm run pruefung:p2-haertung-13uhr
+      - name: V4-09-A Vertragsannahme Hash-Anker
+        run: npm run pruefung:v4-09a-vertragsanker
+      - name: Fachliche Abnahmen 1-6 (synthetisch)
+        run: npm run pruefung:fachabnahme-1-6
+      - name: Fachliche Abnahmen 7-12 (synthetisch)
+        run: npm run pruefung:fachabnahme-7-12
+      - name: P29 Härtungen (W01-W16)
+        run: npm run pruefung:p29-gesamt
+      - name: P30 Härtungen (W01-W12)
+        run: npm run pruefung:p30-gesamt
+      - name: P31/P32 Härtungen
+        run: npm run pruefung:p31-gesamt
+      - name: P34 Härtungen (F7B Sidecar/OCR, RO-3)
+        run: npm run pruefung:p34-gesamt
+      - name: P35 Härtungen (F7B Freigabe/Übernommen)
+        run: npm run pruefung:p35-gesamt
+      - name: P36 Härtungen (Live-Demo 25.02, F7B Hygiene/Client-Gate)
+        run: npm run pruefung:p36-gesamt
+      - name: P37 Härtungen (TOTP-Fenstergrenze & Nicht-Demo-Flags)
+        run: npm run pruefung:p37-gesamt
+      - name: P38 Härtungen (RO-1/RO-2 § 99 BetrVG, Sidecar-TCP & Klinik)
+        run: npm run pruefung:p38-gesamt
+      - name: P39 Gemini Developer API (Qualitätsprofil, global_pseudonymisiert & Monatsbudget-Deckel)
+        run: npm run pruefung:p39-gesamt
+      - name: P40 WP-48.9 Perf-Härtung (Parität, plandaten-frist O(N), abdruecke:false)
+        run: npm run pruefung:p40-gesamt
+      - name: P41 WP-48.9 Stream-/JSON-Bytes- & Integer-Index-IstEinfrieren-Parität
+        run: npm run pruefung:p41-gesamt
+      - name: Surge B1 Regressionen (W01/W02/W03/W10/W12/W13/W14/W25/W26)
+        run: npm run pruefung:surge-b1
+      - name: Surge B2 P0/P42/DSGVO/Security/DATEV
+        run: npm run pruefung:surge-b2
+      - name: Surge W2a Regressionen (W35–W63)
+        run: npm run pruefung:surge-w2a
+      - name: Surge W2b Regressionen (W66–W105)
+        run: npm run pruefung:surge-w2b
+  pruefen-c-container:
+    needs:
+      - gruppe-a-fastfail
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BILD: centric-pruefung:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
       - name: Gate-Proben gegen frischen Server
         run: npm run pruefung:staging-proben
-
-      - name: Übersetzen
-        run: npm run build
-
-      # Die serverseitigen Prüfungen laufen gegen das Bild, das später
-      # ausgeliefert wird — nicht gegen den Entwicklungsserver. Der Aufbau
-      # ist derselbe wie in deploy.yml: bauen, gehärtet starten, /gesund
-      # abwarten. Das Bild bleibt hier; nach GHCR lädt nur deploy.yml.
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-
+      - name: Gebautes Frontend (dist/) aus gruppe-a-fastfail laden
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist-build
+          path: dist
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Bild bauen (lokal, für die Prüfung)
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
           tags: ${{ env.BILD }}
           cache-from: type=gha
           cache-to: type=gha,mode=max,ignore-error=true
-
-      # Jede Prüfung bekommt einen frischen Container mit leerer Ablage.
-      #
-      # Die Bremse in schutz.mjs zählt für /einrichten auch ein
-      # Gesamtaufkommen — 20 Aufrufe je zehn Minuten, über alle Herkünfte
-      # hinweg — und dieser Zähler liegt in /data. Die Rechteprüfung braucht
-      # 19 Aufrufe, die Verwalterprüfung 18, die Demoprüfung 4: Ab dem 21.
-      # antwortet der Dienst mit 429. Im Container bleibt der Stand stehen,
-      # bis der Container geht — deshalb je Prüfung ein frischer.
       - name: Container-Start bereitlegen
         run: |
           cat > "$RUNNER_TEMP/container-neu.sh" <<'SKRIPT'
@@ -1062,23 +732,16 @@ jobs:
           echo "CENTRIC_ZWEIFAKTOR_GEHEIMNIS=$GEHEIMNIS" >> "$GITHUB_ENV"
           SKRIPT
           chmod +x "$RUNNER_TEMP/container-neu.sh"
-
       - name: Container starten
-        run: "$RUNNER_TEMP/container-neu.sh"
-
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Rechteprüfung
         run: npm run pruefung:rechte
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.9.8.9
-
-      # Dieselben Gate-Proben im gebauten Bild, so aufgerufen wie später auf
-      # Staging: docker exec, gehärteter Container (read-only, 1000:1000),
-      # eigener frischer Container — die Rechteprüfung hat das Kontingent
-      # für /einrichten gerade verbraucht.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Gate-Proben im Bild (docker exec)
         run: |
           # Der Nachweis kommt aus dem Start des Containers (CENTRIC_ZWEIFAKTOR_NACHWEIS in der Umgebung dieses Schritts).
@@ -1093,227 +756,170 @@ jobs:
           if docker exec centric-pruefung test -e /app/pruefungen; then
             echo "pruefungen/ im Bild"; exit 1; fi
           docker exec centric-pruefung ls /app/werkzeug
-
-      # Rückweg bei unlesbarer Datei (WP-45b, B3): ablage-pruefen und
-      # journal-pruefen im Bild, aufgerufen wie in BETRIEB-SICHERUNG §4a
-      # (docker run, uid 1000, ohne Netz) — eigenes Wegwerf-Volume.
       - name: Rückweg-Werkzeuge im Bild
         run: bash pruefungen/werkzeuge-im-bild.sh "$BILD"
-
-      # Doppelter Betrieb und Reihenfolge im Raum mit drei Betrieben — gegen
-      # den echten Anfrageweg, im eigenen frischen Container.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Mandanten-Integrität (HTTP)
         run: npm run pruefung:mandanten-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.9.8.6
-
-      # Rollen, Umfang, Bremse, Konfliktschutz und Protokoll von Sicherung und
-      # Wiederherstellung — im eigenen frischen Container.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Sicherungen (HTTP)
         run: npm run pruefung:sicherungen-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.9.7.
-
-      # Kein Code für Kundenrollen im leeren Raum, kein PUT auf den leeren
-      # Raum, Demo-Prüfung und Bindung an die Kennung — im frischen Container.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Erstbefüllung (HTTP)
         run: npm run pruefung:erstbefuellung-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.9.6.
-
-      # Zwei Bereiche, echte Schreibwege, Nachlesen als Leitung.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Schichtverantwortung (HTTP)
         run: npm run pruefung:schichtverantwortung-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.9.5.
-
-      # Selbstauskunft und Stempeln über die echten Wege, Angriffe per PUT.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Zeiterfassung (HTTP)
         run: npm run pruefung:zeiterfassung-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.9.4.
-
-      # Lesen als Schichtverantwortung, Rundweg der gekürzten Sicht, Nachlesen als Leitung.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Sicht der Schichtverantwortung (HTTP)
         run: npm run pruefung:sicht-schicht-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.9.3.
-
-      # Planung und Leitung schicken veränderte Betreiberfelder; der Betreiber liest nach.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Betreiberfelder (HTTP)
         run: npm run pruefung:betreiberfelder-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.9.2.
-
-      # Lesen als Planung und Leitung, Rundweg, Nachlesen als Betreiber.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Sicht von Planung und Leitung (HTTP)
         run: npm run pruefung:sicht-pl-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.9.1.
-
-      # Leitung und Sicherungsschlüssel holen die Vollausgabe; der Betreiber liest nach.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Vollausgabe (HTTP)
         run: npm run pruefung:vollausgabe-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.9.0.
-
-      # Zwei Betriebe in einem Raum: A greift nicht in B ein.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Verwaltungswege (HTTP)
         run: npm run pruefung:verwaltungswege-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.8.9.
-
-      # Kalender über echte Anmeldung: zwei Betriebe, fremde Geheimnisse, Rotation.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Kalender-Rechte (HTTP)
         run: npm run pruefung:kalender-rechte-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.8.8.
-
-      # Versand über echte Anmeldung: zwei Betriebe, Notruf, Tausch, Sichten.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Zustellung-Rechte (HTTP)
         run: npm run pruefung:zustellung-rechte-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.8.7.
-
-      # Ausschreibungen über echte Anmeldung: Sicht, Anlegen, Vergeben, Rundweg.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Bereich Ausschreibungen (HTTP)
         run: npm run pruefung:bereich-ausschreibungen-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.8.6.
-
-      # Dienstbuch und Übergaben über echte Anmeldung.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Bereich Dienstbuch und Übergaben (HTTP)
         run: npm run pruefung:bereich-dienstbuch-uebergaben-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.8.5.
-
-      # Tagesnotizen über echte Anmeldung.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Bereich Tagesnotizen (HTTP)
         run: npm run pruefung:bereich-tagesnotizen-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.8.4.
-
-      # Schutzmerkmale über echte Anmeldung: Sicht, Rundweg, Manipulation.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Schutzmerkmale Sicht (HTTP)
         run: npm run pruefung:schutzmerkmale-sicht-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.8.3.
-
-      # Fachprüfungen über echte Anmeldung: 403, 409 mit Befundliste, Bestätigung, org.edit (WP-22).
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Fachprüfungen Server (HTTP)
         run: npm run pruefung:fachpruefung-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.7.1.
-
-      # Betreibersicht über echte Anmeldung: GET, 409, Rundweg, Anlegen und Löschen.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Betreibersicht (HTTP)
         run: npm run pruefung:betreiber-sicht-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.8.2.
-
-      # session ganz oben: Betrieb A schreibt, B und Betreiber sehen nichts; 409 ebenso (D1b).
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Session-Kanal (HTTP)
         run: npm run pruefung:session-kanal-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.8.1.
-
-      # Geo V1 über HTTP: Schalter mit Bestätigung, drei Zustände, Standortvalidierung, keine Rohkoordinate.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Standortprüfung beim Stempeln (HTTP)
         run: npm run pruefung:geo-http
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.8.0.
-
-      # Der Sicherungsschlüssel lebt außerhalb des Browsers und muss genau
-      # eines können. Die Prüfung fand hier eine Lücke, die es fast in den
-      # Betrieb geschafft hätte.
-      # Benannte Verwalterkonten statt eines Geheimnisses für alle.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
-      # Die Verwalterprüfung legt ein benanntes Konto an, dessen zweiten Faktor der Vorlauf einrichten muss; das
-      # allein sprengte über die API die Gesamtgrenze von /einrichten (20 je 10 Minuten, die Prüfung braucht 18).
-      # Deshalb läuft sie über serverlauf.mjs: frischer Server (NODE_ENV=production, eigene Wegwerfablage), der Vorlauf
-      # richtet den Faktor direkt in dieser Ablage ein. Die Bremse bleibt unverändert; der Container-Nachweis der
-      # vorigen Schritte gehört nicht hierher.
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Verwalterkonten
         run: node pruefungen/serverlauf.mjs verwalter
         env:
@@ -1322,76 +928,272 @@ jobs:
           CENTRIC_HERKUNFT: 10.9.8.8
           CENTRIC_ZWEIFAKTOR_NACHWEIS: ""
           CENTRIC_ZWEIFAKTOR_GEHEIMNIS: ""
-
-      # Ein Demozugang steht ohne Code offen. Das Zurückziehen muss deshalb
-      # sofort wirken — es wirkte nicht: Die Sperre stand im Datensatz und
-      # wurde auf den beiden Demopfaden nicht gelesen.
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Demozugänge
         run: npm run pruefung:demo
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.9.8.7
-
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Sicherung außer Haus
         run: npm run pruefung:sicherung
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
           CENTRIC_HERKUNFT: 10.9.9.9
-
       - name: Container frisch starten
-        run: "$RUNNER_TEMP/container-neu.sh"
+        run: $RUNNER_TEMP/container-neu.sh
       - name: Bremse
         run: npm run pruefung:bremse
         env:
           CENTRIC_BASIS: http://127.0.0.1:3000
-
-      # Bei einem Fehler wird kein weiterer Container gestartet — die Logs
-      # gehören also immer zu der Prüfung, die gescheitert ist.
       - name: Container-Logs (bei Fehler)
         if: failure()
         run: docker logs centric-pruefung
-
-  # WP-33 Teil 3: Browserabnahme mit Playwright und axe-core (WCAG 2.2 AA) an den acht
-  # Viewports der Gerätematrix WP-21 (src/ui/geraete.js). Eigener Job neben `pruefen-a/b/c`,
-  # damit die vitest-Kette unverändert bleibt. Keine Geheimnisse: Server, Verwalterschlüssel
-  # und Zugänge entstehen zufällig je Lauf in e2e/global-setup.mjs (Demo-Bestand, erfundene
-  # Personen). Chromium kommt in der zur gepinnten @playwright/test-Fassung passenden Version
-  # (Lockfile), nur in diesem Job. Anleitung: docs/acc45/WP-33-PLAYWRIGHT-AXE.md.
-  browser-abnahme:
+  browser-shards:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 1
+          - 2
+          - 3
+          - 4
+          - 5
+          - 6
+          - 7
+          - 8
+    env:
+      E2E_WORKERS: "4"
+      E2E_SHARD_TOTAL: "8"
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
-
       - run: npm ci
-
-      - name: Chromium für Playwright installieren
-        run: npx --no-install playwright install --with-deps chromium
-
-      - name: Browserabnahme (Playwright, axe, 8 Viewports)
-        run: npm run e2e
-
-      # Vollständige axe-Befunde je Fläche und Viewport (alle Schweregrade) und der JSON-Bericht.
-      # Keine Bildschirmfotos, Spuren oder Videos (playwright.config.mjs).
+      - name: Playwright-Chromium-Cache
+        id: pw-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+      - name: Chromium für Playwright installieren (mit System-Deps bei Cache-Hit)
+        run: if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then npx --no-install playwright install-deps chromium; else npx --no-install playwright install --with-deps chromium; fi
+      - name: Browserabnahme Shard ${{ matrix.shard }}/8 (Playwright, axe, 8 Viewports)
+        run: |-
+          set -euo pipefail
+          node werkzeug/ci/playwright-shards.mjs plan --suite browser-abnahme --shards 8 --weights werkzeug/ci/playwright-weights.json --out "$RUNNER_TEMP/shard-plan.json"
+          SPECS="$(node werkzeug/ci/playwright-shards.mjs select --plan "$RUNNER_TEMP/shard-plan.json" --shard "${{ matrix.shard }}" --format specs)"
+          ENV_OUT="$(node werkzeug/ci/playwright-shards.mjs select --plan "$RUNNER_TEMP/shard-plan.json" --shard "${{ matrix.shard }}" --format env)"
+          while IFS='=' read -r k v; do [ -n "$k" ] && export "$k=$v"; done <<< "$ENV_OUT"
+          PW_EXIT=0
+          if npx playwright test $SPECS --grep-invert "wcag-matrix\.spec"; then PW_EXIT=0; else PW_EXIT=$?; fi
+          if [ -f "${E2E_ERGEBNIS:-e2e/ergebnisse/ergebnis.json}" ]; then
+            node werkzeug/ci/playwright-shards.mjs manifest --plan "$RUNNER_TEMP/shard-plan.json" --shard "${{ matrix.shard }}" --report "${E2E_ERGEBNIS:-e2e/ergebnisse/ergebnis.json}" --out "e2e/ergebnisse/shards/shard-${{ matrix.shard }}-von-8/manifest.json"
+          fi
+          exit "$PW_EXIT"
+      - name: Shard-Befunde als Artefakt
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-abnahme-shard-${{ matrix.shard }}-von-8
+          path: |
+            e2e/ergebnisse/shards/shard-${{ matrix.shard }}-von-8
+          retention-days: 7
+          if-no-files-found: warn
+  wcag-matrix-lauf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Playwright-Chromium-Cache
+        id: pw-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+      - name: Chromium für Playwright installieren (mit System-Deps bei Cache-Hit)
+        run: if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then npx --no-install playwright install-deps chromium; else npx --no-install playwright install --with-deps chromium; fi
+      - name: WCAG-Matrix (Rollen × Ansichten × Breiten × Thema)
+        run: npm run e2e:wcag-matrix
       - name: Befunde als Artefakt
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: browser-abnahme
+          name: wcag-matrix
           path: |
             e2e/ergebnisse/axe
             e2e/ergebnisse/ergebnis.json
           retention-days: 14
           if-no-files-found: warn
+  einzelconfigs-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - id: s24-23
+            skript: e2e:s24-23
+          - id: s24-22
+            skript: e2e:s24-22
+          - id: s24-20
+            skript: e2e:s24-20
+          - id: s24-21
+            skript: e2e:s24-21
+          - id: p0c
+            skript: e2e:p0c
+          - id: intelligence-karten
+            skript: e2e:intelligence-karten
+          - id: w3b-e2e2-a11y
+            skript: e2e:w3b-e2e2-a11y
+          - id: w3b-e2e2
+            skript: e2e:w3b-e2e2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Playwright-Chromium-Cache
+        id: pw-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+      - name: Chromium für Playwright installieren (mit System-Deps bei Cache-Hit)
+        run: if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then npx --no-install playwright install-deps chromium; else npx --no-install playwright install --with-deps chromium; fi
+      - name: Frontend für Einzel-Config-E2E übersetzen
+        run: npm run build
+      - name: Einzel-Config E2E ${{ matrix.id }} (${{ matrix.skript }})
+        env:
+          SKRIPT: ${{ matrix.skript }}
+        run: npm run "$SKRIPT"
+      - name: Befunde als Artefakt
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: einzelconfigs-e2e-${{ matrix.id }}
+          path: |
+            e2e/ergebnisse/ergebnis-${{ matrix.id }}-*.json
+          retention-days: 7
+          if-no-files-found: ignore
+  pruefen-a:
+    needs:
+      - gruppe-a-fastfail
+      - vitest-1
+      - vitest-2
+      - vitest-3
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Pflichtcheck pruefen-a aggregieren (fail-closed)
+        run: |-
+          set -euo pipefail
+          fehl=0
+          echo "  gruppe-a-fastfail: ${{ needs.gruppe-a-fastfail.result }}"; [ "${{ needs.gruppe-a-fastfail.result }}" = "success" ] || fehl=1
+          echo "  vitest-1: ${{ needs.vitest-1.result }}"; [ "${{ needs.vitest-1.result }}" = "success" ] || fehl=1
+          echo "  vitest-2: ${{ needs.vitest-2.result }}"; [ "${{ needs.vitest-2.result }}" = "success" ] || fehl=1
+          echo "  vitest-3: ${{ needs.vitest-3.result }}"; [ "${{ needs.vitest-3.result }}" = "success" ] || fehl=1
+          if [ "$fehl" -ne 0 ]; then
+            echo "::error::Mindestens ein Upstream-Job war nicht success (fail-closed)"
+            exit 1
+          fi
+  pruefen-b:
+    needs:
+      - vitest-4
+      - vitest-5
+      - vitest-6
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Pflichtcheck pruefen-b aggregieren (fail-closed)
+        run: |-
+          set -euo pipefail
+          fehl=0
+          echo "  vitest-4: ${{ needs.vitest-4.result }}"; [ "${{ needs.vitest-4.result }}" = "success" ] || fehl=1
+          echo "  vitest-5: ${{ needs.vitest-5.result }}"; [ "${{ needs.vitest-5.result }}" = "success" ] || fehl=1
+          echo "  vitest-6: ${{ needs.vitest-6.result }}"; [ "${{ needs.vitest-6.result }}" = "success" ] || fehl=1
+          if [ "$fehl" -ne 0 ]; then
+            echo "::error::Mindestens ein Upstream-Job war nicht success (fail-closed)"
+            exit 1
+          fi
+  pruefen-c:
+    needs:
+      - vitest-7
+      - vitest-8
+      - pruefen-c-container
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Pflichtcheck pruefen-c aggregieren (fail-closed)
+        run: |-
+          set -euo pipefail
+          fehl=0
+          echo "  vitest-7: ${{ needs.vitest-7.result }}"; [ "${{ needs.vitest-7.result }}" = "success" ] || fehl=1
+          echo "  vitest-8: ${{ needs.vitest-8.result }}"; [ "${{ needs.vitest-8.result }}" = "success" ] || fehl=1
+          echo "  pruefen-c-container: ${{ needs.pruefen-c-container.result }}"; [ "${{ needs.pruefen-c-container.result }}" = "success" ] || fehl=1
+          if [ "$fehl" -ne 0 ]; then
+            echo "::error::Mindestens ein Upstream-Job war nicht success (fail-closed)"
+            exit 1
+          fi
+  browser-abnahme:
+    needs:
+      - browser-shards
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Pflichtcheck browser-abnahme aggregieren (fail-closed)
+        run: |-
+          set -euo pipefail
+          fehl=0
+          echo "  browser-shards: ${{ needs.browser-shards.result }}"; [ "${{ needs.browser-shards.result }}" = "success" ] || fehl=1
+          if [ "$fehl" -ne 0 ]; then
+            echo "::error::Mindestens ein Upstream-Job war nicht success (fail-closed)"
+            exit 1
+          fi
+  wcag-matrix:
+    needs:
+      - wcag-matrix-lauf
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Pflichtcheck wcag-matrix aggregieren (fail-closed)
+        run: |-
+          set -euo pipefail
+          fehl=0
+          echo "  wcag-matrix-lauf: ${{ needs.wcag-matrix-lauf.result }}"; [ "${{ needs.wcag-matrix-lauf.result }}" = "success" ] || fehl=1
+          if [ "$fehl" -ne 0 ]; then
+            echo "::error::Mindestens ein Upstream-Job war nicht success (fail-closed)"
+            exit 1
+          fi

@@ -90,6 +90,12 @@ Umsetzung: `server/lib/import/schichtcache.mjs`, Aufruf über `schichtVorschauMi
 - Oberfläche: Die Import-Ansicht kennt die Art `schichtzyklus` nicht (nur Personal); keine Anzeige der Modellvorschau, die Oberfläche bleibt aus (`IMPORT_DATEI_AKTIV`).
 - Vor jedem Einschalten ist die Prüfung nach § 13 (IMP-9) nötig.
 
+**Nachtrag 2026-11-30 (A2, Branch `acc45/import-schichtzyklus`):** Die drei ersten Punkte sind erledigt bzw. überholt: Datenmodell
+entschieden (2026-11-13, `IMP-6-MEHRFACHMODELLE.md`); die Prüfung hängt mit Zeitraum am Endpunkt (`vorschau` mit `von`/`bis`, im eigenen
+Faden, nicht im Anfragefaden); die Übernahme schreibt Modelle und Zuordnungen (`schichtuebernahme.mjs`). Die Oberflächen-Schicht ist gebaut
+(`src/lib/import-schicht-ablauf.js`, `src/ansichten/import-schicht.jsx`), der Einhängepunkt in der gepinnten `import.jsx` steht aus
+(Pin-Antrag). Vertrag: `IMPORT-VERTRAG.md` §9a „Übernahme der Schichtmodelle (A2)“. §13 bleibt erfüllt: kein KI-Aufruf auf diesem Weg.
+
 ## Nachtrag 2026-11-20: Oberfläche (Pflege mehrerer Modelle je Person)
 
 Branch `acc45/imp/imp-6-ui` (PR gegen `integration/release-v4`, nicht gemergt). Beschreibung: `IMP-6-MEHRFACHMODELLE.md`, Abschnitt
@@ -334,3 +340,44 @@ E3 verlangt, dass nur `src/ansichten/schichtmodelle.jsx` und `src/app/aktionen/p
   B1d (nur Schichtverantwortung) rot L4; B5 rot S3; H3 rot W10; W3 rot L2/L5; V1, V2, V3, S1 weiter rot. R1 (Rollenfilter der
   Bibliothek) überlebt jetzt: gleichwertig, weil die neue Prüfung „nur Schichtverantwortung“ volle Rollen schon ausschließt (B1d rot).
   S4 als Zeichenkette entfallen; die Stufe in `daten.mjs` sichert S3 (Quelltext, um den Betreiber erweitert). Ohne Mutation 31/31.
+
+## Nachtrag 2026-12-11: Stand gegen die Registerzeile, offene Punkte (Zweig `import/buendel-1112`)
+
+Gegenüber der Registerzeile (Akzeptanz: „Keine feste Zykluslänge; arbeitszeitrechtliche Prüfung mit den Dienstarten des Betriebs; Nachtschicht über Mitternacht“) ist der Code vollständig; die Notiz im Register endet beim Stand 2026-11-20 und nennt die Folgearbeiten (W71 bis W209, E-9) nicht. Belege (Tests grün am 2026-12-11, Kopf `acc45/steuerung-archiv` 3ffb37a0):
+
+| Anforderung | Beleg |
+|---|---|
+| keine feste Zykluslänge (1 bis 1000, mehrere Modelle je Betrieb und je Person) | `import-schichtmodelle-imp6.test.js` („Zykluslänge ist die höchste Tagesnummer“, „jedes Modell mit eigener Periode“), `imp6-zyklen-grenzfaelle.test.js` |
+| arbeitszeitrechtliche Prüfung mit den Dienstarten des Betriebs | `schichtpruefung.mjs` über `engine/befunde.mjs`, `import-schichtmodelle-imp6.test.js` (Ruhezeit, Folge, Nachtfolge, Merkmale der Person), `import-schichtzyklus-uebernahme.test.js` (Prüfung im Faden, Differenz Faden = direkt) |
+| Nachtschicht über Mitternacht, Zeitumstellung | `import-schichtmodelle-imp6.test.js` („Nachtschicht endet am Folgetag, auch über den Monatswechsel“, „Oktobernacht 9 h, Märznacht 7 h“) |
+| Schreiben der Modelle und Zuordnungen, historischer Schutz, Protokoll | `import-schichtzyklus-uebernahme.test.js`, `imp6-mehrfachmodelle.test.js` |
+| Oberfläche, Planwirkung (aus), Teilrollen, Selbstauskunft, Wiederherstellen, Fassungen | `imp6-oberflaeche`, `imp6-planwirkung`, `imp6-teilrollen`, `w201-p2-29-teilrollen`, `w202-fassungen-ui`, `e9-schichtmodell-wirkungsbeginn`, `ABSCHLUSS-ABGLEICH.md` (P2-24 bis P2-31) |
+
+Läufe 2026-12-11 (`--maxWorkers=2`): 11 Dateien der Kette `pruefung:imp6-mehrfachmodelle` plus `import-schichtzyklus-uebernahme` 494 Tests grün; `import-schichtmodelle-imp6`, `import-schichtmodell-vorschau-imp6`, `import-analyse-cache-imp6`, `import-schicht-einhaengen`, `import-schicht-oberflaeche` 77 Tests grün. Kein Code in diesem Paket geändert; es wurde nichts erfunden.
+
+**Offen, keine Technik:** (1) Review (Opus) und Abnahme der Planwirkung, Staging und fachliche Freigabe (Register: `reviewt`, `stagingGeprueft`, `fachlichFreigegeben` false); (2) Einschalten der Planwirkung (`CENTRIC_SCHICHTMODELL_WIRKUNG`, Stichtag, Prüfbetrieb A) nur mit Betreiberfreigabe; (3) Restkanal am Fensterrand der Teilrollen und Datenschutzbeauftragter vor dem Einschalten (P2-29); (4) Datenrettung (`/einrichten/datenrettung`): Freigabe durch Betreiber/Verwalter statt „Leitung, Grund, Protokoll“ ist zu bestätigen (`ABSCHLUSS-ABGLEICH.md`); (5) Entscheidung des Koordinators, ob IMP-6 danach `INTEGRATED` wird. IMP-7 (nur Analyse) hängt nicht davon ab, siehe `IMP-7-PLANHISTORIE.md`.
+
+## Nachtrag 2026-12-24: Belegte Git-Commit-Referenzen (T11 / IMP-6)
+
+Nachzug der fehlenden Merge- und Folge-Commits (alle direkt aus der Git-Historie geprüft; die datierten Abschnitte oben bleiben unverändert):
+
+- `2dd947c19` (2026-11-10): Merge PR #185 (`feature/imp-6-schichtmodelle`).
+- `0b3c3ab77` (2026-11-12): Merge PR #240 (`feature/imp-6-vorschau`).
+- `fef481b2d` (2026-11-12): Merge PR #251 (`fix/imp-6-analyse-cache`).
+- `ca25fea9c` (2026-11-13): Merge PR #263 (`feature/imp-6-mehrere-modelle`).
+- `8200976ae` (2026-11-19): Merge PR #369 (`feat/imp6-schichtmodelle-zyklen`).
+- `c581f9031` (2026-11-19): Merge PR #372 (`feat/imp6-eigenes-modell`).
+- `7c9d275f6` (2026-11-20): Merge PR #423 (`acc45/imp/imp-6-ui`).
+- `e0ffa6fa4` (2026-11-30): A2 Import-Schichtzyklus (Prüfung im Faden, Plan, Übernahme, Oberflächen-Schicht).
+- `36e39560f` (2026-11-30): Review #690 (Veraltet-Schutz der Schicht-Vorschau, `nurGeplant`).
+- `a90204c14` (2026-11-30): Merge PR #690 (`acc45/import-schichtzyklus`).
+- `2075b53bb` (2026-12-04): `W78 P6 (5)` Restore Variante B und Ausnahmeweg Datenrettung.
+- `de3d72e1f` (2026-12-05): `W189 (F31 a)` Archivieren gesperrt, solange ein Schichtmodell die Dienstart nennt.
+- `f9fa1a4c4` (2026-12-05): `W202` Doku Selbstauskunft und Fassungen.
+- `d569c60b2` (2026-12-11): `IMP-7` Analyse historischer Dienstpläne (`CENTRIC_IMPORT_PLANMUSTER`).
+- `a8455ef6d` (2026-12-17): Telefonbreite (`T2`), Schicht-Dialog `E9–E12` im Browser gelaufen, `E13`.
+- `1d9d24ac4` (2026-12-19): `schichtmodellWirkungAn()` auf `!== "aus"` (`standard-an`) umgestellt; die wirksame Planwirkung je Betrieb bleibt weiterhin fail-closed an `CENTRIC_SCHICHTMODELL_WIRKUNG_AB` und die Betriebsfreigabe gebunden.
+- `257e8fc8e` (2026-12-21): `W13` FN-Abnahme `S3`, `S5`, `Z10`, `T11` (`docs/acc45/fn-abnahme-w13-s3-s5-z10-t11.md`).
+- `7563e1f28` (2026-12-21): `W17A` Doku-Abgleich (inkl. Bereinigung Kommentar `server/lib/schalter.mjs:470`).
+- `25323cb84` (2026-12-23): E2E-Fix in `e2e/import-schichtzyklus.spec.mjs` (Warten auf entprellte Tour-Speicherung).
+

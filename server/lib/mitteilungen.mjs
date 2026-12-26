@@ -28,12 +28,20 @@
    Diese Datei ist rein: keine Ablage, kein Versand.
    ========================================================================== */
 
+import { hatPartner, tauschPlanungEmpfaenger } from "./tausch-gegenseite.mjs";
+
 /* Die Arten und ihre Vorgaben — dieselben wie ZUSTELLARTEN in src/App.jsx.
    Eine gemeinsame Quelle gibt es nicht (der Server lädt nichts aus src/);
    pruefungen/zustellung-rechte.test.js vergleicht beide Listen. */
 export const ZUSTELLARTEN = {
   antragEntschieden: { mail: true, push: true, dringend: false },
   planGeaendert: { mail: true, push: true, dringend: true },
+  /* E-13 (Betreiberentscheidung 03.12.2026): Planänderung einer Rolle ohne Planfreigaberecht — Mail und Push wie
+     planGeaendert (kein Verlust ohne PWA, Review W10 M-4), aber nicht dringend; fester Titel und Text (alsVorlaeufig),
+     damit sie keine unveröffentlichte Planung offenlegt. Nach außen geht nur der neutrale Hinweistitel (zustellregeln.mjs). */
+  planVorlaeufig: { mail: true, push: true, dringend: false },
+  /* E-13: Aufgabe für Rollen mit Planfreigaberecht, eine vorläufige Planänderung zu bestätigen (plan-vorlaeufig.mjs). Nur vom Server. */
+  planBestaetigen: { mail: false, push: false, dringend: false },
   planFreigegeben: { mail: true, push: true, dringend: false },
   einspringen: { mail: true, push: true, dringend: true },
   offeneSchicht: { mail: false, push: true, dringend: false },
@@ -46,6 +54,12 @@ export const ZUSTELLARTEN = {
   /* RB-4: Eingang einer Krankmeldung an Planung, Leitung und — wo sachlich erforderlich — die
      Schichtverantwortung (server/lib/krankmeldung.mjs, krankmeldungMitteilungen). Nur vom Server. */
   krankmeldungEingegangen: { mail: true, push: true, dringend: false },
+  /* Review W10 L-27: Zusage auf ein Einsatzangebot, an die anbietende Planung (einsatz-zusagen.mjs). Nicht dringend,
+     normales Versandlimit. Nur vom Server (Kennung n-einsatz-…). */
+  einsatzZugesagt: { mail: true, push: true, dringend: false },
+  /* A-6 (Betreiberentscheidung 03.12.2026): Die Arbeitnehmervertretung verlangt die Pausierung der Intelligence-Funktionen; an jede
+     aktive Leitung des Betriebs (ki-steuerung.mjs, Kennung n-kipause-…). Nur vom Server; nach außen nur der neutrale Hinweistitel. */
+  kiPauseVerlangt: { mail: true, push: true, dringend: false },
 };
 
 export const TITEL_MAX = 120;
@@ -88,10 +102,22 @@ export const istNotruf = (n) => istObjekt(n) && istObjekt(n.quelle) && n.quelle.
     „n-schutzentfernt-…", „n-schutzkonflikt-…", „n-bestaetigung-…"). Vorher konnte ein Client eine Mitteilung mit
     einer solchen Kennung vorab anlegen und damit die Mitteilung an die Leitung unterdrücken (die Erzeuger überspringen
     vorhandene Kennungen) — etwa die zu einem bewusst bestätigten Rechtsverstoß — und am nächsten Abruf ablesen, ob es
-    sie schon gibt. Der Server erzeugt sie erst nach dieser Vorfilterung. */
+    sie schon gibt. Der Server erzeugt sie erst nach dieser Vorfilterung.
+    P18-5 (Review W6b L-2): ebenso „n-pub-…" (Mitteilungen der Veröffentlichung, plan-mitteilungen.mjs) — die Kennung ist
+    reserviert; die Ersetzung einer gleichnamigen gespeicherten Mitteilung beim Veröffentlichen bleibt als zweite Schicht.
+    Review W10 I-e: ebenso „n-einsatz-…" (Mitteilung einer Zusage an die Planung, einsatz-zusagen.mjs).
+    W52-Review: ebenso „n-lohnrecht-…" und die Art lohnfreigabeRecht (Vergabe und Entzug des Einzelrechts, nur in der App).
+    W52: ebenso „n-lohnstd-…" und die Art lohnStandardAngekuendigt (Vorankündigung des Lohn-Standards an die Leitungen,
+    lohn-standard.mjs) — nur in der App; die Art steht bewusst nicht in ZUSTELLARTEN (keine Mail, kein Push).
+    W57 (B-3 b): ebenso „n-b3uebergang-…" und die Art `zugangUebergang` (Hinweis ab Tag 61, b3-uebergang.mjs).
+    Nr. 46: ebenso „n-pexport-…" und die Art `personalexportEingerichtet` (sk-exportmeldung.mjs, nur in der App).
+    § 19: ebenso „n-support-…" und die Art `supportEinsicht` (supportzugriff.mjs, nur in der App).
+    W12: ebenso „n-ausfall-…" (Mitteilungen der automatischen Ausfallkette, ausfallkette.mjs / ausfallkette-takt.mjs). */
 export function nurVomServer(n) {
   return istObjekt(n) && (n.ziel === "notruf" || n.art === "tauschAngebot" || n.art === "krankmeldungEingegangen"
-    || n.quelle !== undefined || /^n-(notruf|tausch|krank|protokoll80|schutzentfernt|schutzkonflikt|bestaetigung)-/.test(String(n.id)));
+    || n.art === "planBestaetigen" || n.art === "kiPauseVerlangt" || n.art === "lohnStandardAngekuendigt" || n.art === "lohnfreigabeRecht"
+    || n.art === "zugangUebergang" || n.art === "personalexportEingerichtet" || n.art === "supportEinsicht"
+    || n.quelle !== undefined || /^n-(notruf|tausch|krank|protokoll80|schutzentfernt|schutzkonflikt|bestaetigung|pub|vorl|bestaetigt|einsatz|ausfall|kipause|lohnstd|lohnrecht|b3uebergang|pexport|support)-/.test(String(n.id)));
 }
 
 /**
@@ -104,13 +130,31 @@ export function nurVomServer(n) {
  * - bestehende: wege/zugestellt/quelle aus dem gespeicherten Stand; eine
  *   Mitteilung des Servers bleibt bis auf `gelesen` unverändert.
  * Fehlt `nachrichten` in der Übermittlung, bleibt sie unangetastet.
- * @returns {{mandant?: any, grund?: string}}
+ * @returns {{mandant?: any, grund?: string, vorlaeufig?: Array<{id: string, personId: any, titel: any, text: any, tag: any}>}}
  */
-export function mitteilungenVorfiltern(altM, neuM, { grenzenPruefen = true, planFreigegebenErlaubt = false } = {}) {
+/* E-13: Titel und Text einer vorläufigen Planänderung. Fest, damit weder Tag noch Dienst noch Zeit aus einem
+   nicht veröffentlichten Plan in der Mitteilung stehen; Einzelheiten zeigt die Anwendung nach ihren Sichtregeln. */
+export const VORLAEUFIG_TITEL = "Dienstplan geändert (vorläufig)";
+/* Review W10 M-4: Die Änderung gilt schon — kein Eindruck, der Dienst sei noch nicht anzutreten. */
+export const VORLAEUFIG_TEXT = "Die Schichtverantwortung hat deinen Dienst geändert. Die Änderung gilt bereits; die Planung bestätigt sie noch.";
+
+/** E-13: Eine Planänderungsmitteilung als vorläufige Form (Art `planVorlaeufig`, fester Titel und Text, nie dringend).
+    Person, Ziel, Tag (Entwurfsregel, zustellregeln.mjs) und Kennung bleiben. Auch für Server-Erzeuger (W7). */
+export function alsVorlaeufig(n) {
+  const v = { ...n, art: "planVorlaeufig", titel: VORLAEUFIG_TITEL, text: VORLAEUFIG_TEXT };
+  delete v.dringend;
+  return v;
+}
+
+export function mitteilungenVorfiltern(altM, neuM, { grenzenPruefen = true, planFreigegebenErlaubt = false,
+  planGeaendertVerbindlich = false } = {}) {
   if (!istObjekt(neuM) || !Array.isArray(neuM.nachrichten)) return { mandant: neuM };
   const alt = new Map((Array.isArray(altM && altM.nachrichten) ? altM.nachrichten : [])
     .filter(istObjekt).map((n) => [String(n.id), n]));
   const liste = [];
+  /* E-13: herabgestufte planGeaendert mit ihrem ursprünglichen Inhalt — für die Bestätigungsaufgabe (plan-vorlaeufig.mjs). */
+  const vorlaeufig = [];
+  const original = (n) => ({ id: String(n.id), personId: n.personId, titel: n.titel, text: n.text, tag: n.tag });
   for (const n of neuM.nachrichten) {
     if (!istObjekt(n)) { liste.push(n); continue; }
     const vorher = alt.get(String(n.id));
@@ -122,6 +166,15 @@ export function mitteilungenVorfiltern(altM, neuM, { grenzenPruefen = true, plan
       const aus = ohne(n, NUR_SERVER);
       if (JSON.stringify(aus) === JSON.stringify(ohne(vorher, NUR_SERVER))) { liste.push(vorher); continue; }
       for (const f of NUR_SERVER) if (vorher[f] !== undefined) aus[f] = vorher[f];
+      /* RB-1 und E-13 auch für gespeicherte Mitteilungen: keine nachträgliche Umwidmung zu planFreigegeben ohne Recht,
+         keine zu planGeaendert ohne Planfreigaberecht, und eine vorläufige Mitteilung behält Titel und Text. */
+      if (aus.art === "planFreigegeben" && vorher.art !== "planFreigegeben" && !planFreigegebenErlaubt) aus.art = vorher.art;
+      if (!planGeaendertVerbindlich && ((aus.art === "planGeaendert" && vorher.art !== "planGeaendert")
+        || vorher.art === "planVorlaeufig")) {
+        if (aus.art === "planGeaendert" && vorher.art !== "planVorlaeufig") vorlaeufig.push(original(aus));
+        liste.push(alsVorlaeufig(aus));
+        continue;
+      }
       liste.push(aus);
       continue;
     }
@@ -135,9 +188,16 @@ export function mitteilungenVorfiltern(altM, neuM, { grenzenPruefen = true, plan
       if (n.text !== undefined && n.text !== null && (typeof n.text !== "string" || n.text.length > TEXT_MAX))
         return { grund: `Der Text einer Mitteilung hat höchstens ${TEXT_MAX} Zeichen.` };
     }
+    /* E-13: Verbindlich und dringend („Dienst geändert“) nur mit Planfreigaberecht (darfPlanFreigeben). Alle anderen
+       verlieren die Mitteilung nicht; sie wird vorläufig (nicht dringend, ohne Plandetails). Ohne Angabe: vorläufig. */
+    if ((n.art === "planGeaendert" && !planGeaendertVerbindlich) || n.art === "planVorlaeufig") {
+      if (n.art === "planGeaendert") vorlaeufig.push(original(n));
+      liste.push(alsVorlaeufig(ohne(n, NUR_SERVER)));
+      continue;
+    }
     liste.push(ohne(n, NUR_SERVER));
   }
-  return { mandant: { ...neuM, nachrichten: liste } };
+  return { mandant: { ...neuM, nachrichten: liste }, vorlaeufig };
 }
 
 /** Name einer Person für Texte. */
@@ -247,6 +307,64 @@ export function mitteilungenErzeugen(altM, neuM, ich) {
       titel: "Meldung auf dein Tauschgesuch",
       text: `${name(ichP)} bietet an, den Dienst${tag ? ` am ${tag}` : ""} zu übernehmen.`,
       ziel: "tausch", quelle: { art: "tausch", id: vorher.id, von: ichP.id }, tag: vorher.von }));
+  }
+
+  /* Tausch mit festem Partner (tausch-gegenseite.mjs): die Anfrage an die Gegenseite und deren Antwort an die Person des Antrags. */
+  for (const a of Array.isArray(aus.anfragen) ? aus.anfragen : []) {
+    if (!istObjekt(a) || a.typ !== "tausch" || !hatPartner(a)) continue;
+    const vorher = istObjekt(a) ? alteAnfragen.get(String(a.id)) : null;
+    const tag = typeof a.von === "string" && /^\d{4}-\d{2}-\d{2}$/.test(a.von) ? `${a.von.slice(8, 10)}.${a.von.slice(5, 7)}.` : "";
+    if (!vorher) {
+      if (a.status !== "offen" || !gleichId(a.personId, ich) || gleichId(a.partnerId, ich) || !person(a.partnerId)) continue;
+      dazu(mitteilung({ id: `n-tauschanfrage-${a.id}`, personId: a.partnerId, art: "tauschAngebot",
+        titel: "Tauschanfrage an dich",
+        text: `${name(ichP)} möchte${tag ? ` am ${tag}` : ""} mit dir Dienste tauschen. Bitte in der Tauschbörse zu- oder absagen.`,
+        ziel: "tausch", quelle: { art: "tausch", id: a.id, von: ichP.id }, tag: a.von }));
+      continue;
+    }
+    if (!hatPartner(vorher) || !gleichId(vorher.partnerId, ich) || !person(vorher.personId)) continue;
+    const frueher = vorher.partnerAntwort;
+    if ((frueher !== undefined && frueher !== "offen") || (a.partnerAntwort !== "zugestimmt" && a.partnerAntwort !== "abgelehnt")) continue;
+    const ja = a.partnerAntwort === "zugestimmt";
+    dazu(mitteilung({ id: `n-tauschantwort-${a.id}`, personId: vorher.personId, art: "tauschAngebot",
+      titel: ja ? "Tausch: Zustimmung erhalten" : "Tausch: Absage erhalten",
+      text: ja ? `${name(ichP)} stimmt dem Tausch${tag ? ` am ${tag}` : ""} zu. Die Planung entscheidet.`
+        : `${name(ichP)} lehnt den Tausch${tag ? ` am ${tag}` : ""} ab.`,
+      ziel: "tausch", quelle: { art: "tausch", id: a.id, von: ichP.id }, tag: a.von }));
+    /* Auch die Planung erfährt es: nach der Zustimmung wartet der Antrag auf ihre Entscheidung (Anträge), eine Absage
+       beendet ihn. Ohne diese Mitteilung läge ein zugestimmter Antrag unbemerkt in der Liste. */
+    const antragPerson = person(vorher.personId);
+    for (const e of tauschPlanungEmpfaenger(aus, vorher, ich))
+      dazu(mitteilung({ id: `n-tauschplanung-${a.id}-${e.id}`, personId: e.id, art: "tauschAngebot",
+        titel: ja ? "Tauschantrag: Gegenseite hat zugestimmt" : "Tauschantrag: Gegenseite hat abgelehnt",
+        text: ja ? `${name(ichP)} hat dem Tausch mit ${name(antragPerson)}${tag ? ` am ${tag}` : ""} zugestimmt. Der Antrag wartet in den Anträgen auf die Entscheidung der Planung.`
+          : `${name(ichP)} hat den Tausch mit ${name(antragPerson)}${tag ? ` am ${tag}` : ""} abgelehnt. Der Antrag ist beendet.`,
+        ziel: "antraege", quelle: { art: "tausch", id: a.id, von: ichP.id }, tag: a.von }));
+  }
+
+  /* Zurückgezogener Tausch mit festem Partner: Die Person des Antrags nimmt ihn zurück (der Antrag entfällt oder steht auf
+     „zurückgezogen“) — die Gegenseite erfährt es, damit sie nicht auf eine Anfrage wartet, die es nicht mehr gibt. Nur für den
+     eigenen, noch offenen Antrag; ein entschiedener Antrag wird nicht zurückgezogen. */
+  const neueNachId = new Map((Array.isArray(aus.anfragen) ? aus.anfragen : []).filter(istObjekt).map((a) => [String(a.id), a]));
+  for (const vorher of alteAnfragen.values()) {
+    if (vorher.typ !== "tausch" || vorher.status !== "offen" || !hatPartner(vorher)) continue;
+    if (!gleichId(vorher.personId, ich) || gleichId(vorher.partnerId, ich) || !person(vorher.partnerId)) continue;
+    const jetztA = neueNachId.get(String(vorher.id));
+    if (jetztA && jetztA.status !== "zurueckgezogen") continue;
+    const tag = typeof vorher.von === "string" && /^\d{4}-\d{2}-\d{2}$/.test(vorher.von) ? `${vorher.von.slice(8, 10)}.${vorher.von.slice(5, 7)}.` : "";
+    dazu(mitteilung({ id: `n-tauschzurueck-${vorher.id}`, personId: vorher.partnerId, art: "tauschAngebot",
+      titel: "Tauschanfrage zurückgezogen",
+      text: `${name(ichP)} hat die Tauschanfrage${tag ? ` für den ${tag}` : ""} an dich zurückgezogen. Du musst nichts tun.`,
+      ziel: "tausch", quelle: { art: "tausch", id: vorher.id, von: ichP.id }, tag: vorher.von }));
+    /* Hat die Gegenseite schon zugestimmt, wartet der Antrag aus Sicht der Planung auf ihre Entscheidung (Mitteilung
+       „Gegenseite hat zugestimmt“): auch die Rücknahme erfährt sie, sonst bliebe diese Mitteilung ohne Gegenstück. */
+    if (vorher.partnerAntwort !== "zugestimmt") continue;
+    const antragPerson = person(vorher.personId);
+    for (const e of tauschPlanungEmpfaenger(aus, vorher, ich))
+      dazu(mitteilung({ id: `n-tauschplanungzurueck-${vorher.id}-${e.id}`, personId: e.id, art: "tauschAngebot",
+        titel: "Tauschantrag zurückgezogen",
+        text: `${name(antragPerson)} hat den Tauschantrag${tag ? ` für den ${tag}` : ""} mit ${name(person(vorher.partnerId))} nach der Zustimmung der Gegenseite zurückgezogen. In den Anträgen ist nichts mehr zu entscheiden.`,
+        ziel: "antraege", quelle: { art: "tausch", id: vorher.id, von: ichP.id }, tag: vorher.von }));
   }
 
   if (!neue.length) return aus;

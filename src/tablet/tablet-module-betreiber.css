@@ -1,0 +1,717 @@
+/* ==========================================================================
+   TABLET-10..13 — Crystal 1.5 Responsive-Schicht (600–1200 px)
+   Bereiche:
+     1. Alle 12 Branchenmodule (Sicherheit, Pflege, Klinik, Industrie)
+     2. Betreiberkonsole (Tab-Leiste, Großkunden, Rabatte, Einrichtung,
+        Zahlungsstatus, Tarife, Rechnungen, Pakete, Sicherung)
+     3. Zeiterfassung, Stempeluhr, Korrekturen, Monatsabschluss, DATEV,
+        Abwesenheiten & Tauschbörse
+     4. Crystal Light & Midnight Amber, A11y- & Druck-Rückfälle
+
+   Schutzregeln:
+   - 0 Farb-Literale: ausschließlich var(--v4-*), var(--c15-*), var(--c-*) Tokens.
+   - Touch-Ziele ≥ 44 px (WCAG 2.2 / § 14 Tablet-Matrix 600×960..1200×1800).
+   - 0 horizontale Seitenüberläufe (overflow-x: auto nur in lokalen Containern).
+   - Keine Änderung an Fachlogik, Rechten, Preisen oder Buchungssperren.
+   - Kein outline: none/0; Fokusringe bleiben vollständig sichtbar.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   0. Tablet-Grundschutz (600–1200 px): Überlauf-Schutz & Touch-Scroll
+   -------------------------------------------------------------------------- */
+@media (min-width: 600px) and (max-width: 1200px) {
+  html[data-v4-app] .sw-root,
+  html[data-v4-app] .huelle,
+  html[data-v4-app] .inhalt,
+  html[data-v4-app] main.bereich {
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  html[data-v4-app] main.bereich {
+    overflow-x: clip;
+  }
+
+  /* Scroll-Polster für feste untere Leiste bis 1024 px */
+  html[data-v4-app]:has(.tabbar) main.bereich {
+    padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+
+  /* Touch-Optimierung für Eingaben (kein iOS-Auto-Zoom, ≥ 44 px) */
+  html[data-v4-app] main.bereich :is(.inp, .sel),
+  html[data-v4-app] main.bereich textarea {
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   1. Alle 12 Branchenmodule
+      Sicherheit: posten, wachbuch, objektbericht
+      Pflege:     bereichsplan, pflegequal
+      Klinik:     bereitschaftsdienst, geteilterdienst, funktionsdienst, rotation
+      Industrie:  anlagen, maschinenqual, kontimodelle
+   -------------------------------------------------------------------------- */
+@media (min-width: 600px) and (max-width: 1200px) {
+  html[data-v4-app] section[aria-label="Branchenmodule"] {
+    padding: clamp(16px, 2.4vw, 24px);
+    gap: 14px;
+    border-color: var(--c15-licht);
+    background-color: var(--v4-glas-grund);
+    background-image: var(--c15-glas-mittel);
+    -webkit-backdrop-filter: var(--c15-filter);
+    backdrop-filter: var(--c15-filter);
+    box-shadow: var(--c15-kante), var(--c15-tiefe);
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  /* Einheitliche Touch-Ziele ≥ 44 px für alle nativen Modul-Steuerelemente */
+  html[data-v4-app] section[aria-label="Branchenmodule"] button:not([class]),
+  html[data-v4-app] section[aria-label="Branchenmodule"] .btn,
+  html[data-v4-app] section[aria-label="Branchenmodule"] .btn-sm,
+  html[data-v4-app] section[aria-label="Branchenmodule"] summary,
+  html[data-v4-app] section[aria-label="Branchenmodule"] :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):not([class]) {
+    min-height: 44px;
+    box-sizing: border-box;
+    max-width: 100%;
+  }
+
+  /* Checkbox-/Radio-Labels ≥ 44 px Touch-Fläche */
+  html[data-v4-app] section[aria-label="Branchenmodule"] label:has(> input[type="checkbox"]),
+  html[data-v4-app] section[aria-label="Branchenmodule"] label:has(> input[type="radio"]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding-block: 4px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  html[data-v4-app] section[aria-label="Branchenmodule"] input[type="checkbox"],
+  html[data-v4-app] section[aria-label="Branchenmodule"] input[type="radio"] {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+
+  /* Lange Posten-, Qualifikations-, Funktionsbereichs-, Anlagen- und Rotationsnamen */
+  html[data-v4-app] section[aria-label="Branchenmodule"] :is(h2, h3, h4, p, li, legend, dt, dd, label, button) {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+
+  /* Innere Modul-Karten (alle 12 Module) ohne harte Doppelkanten */
+  html[data-v4-app] section[aria-label="Branchenmodule"] > section,
+  html[data-v4-app] section[aria-label="Branchenmodule"] article {
+    border-color: var(--v4-line-soft);
+    background: var(--v4-flaeche-still);
+    border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
+    padding: clamp(12px, 2vw, 18px);
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  /* Verschachtelte Fieldsets (Posten-Qualis, Funktionsbereiche, Pflegeniveaus, Anlagen, geteilter Dienst) */
+  html[data-v4-app] section[aria-label="Branchenmodule"] fieldset {
+    min-width: 0;
+    max-width: 100%;
+    padding: 12px 14px;
+    border-color: var(--v4-line-soft);
+    background: var(--v4-flaeche);
+  }
+
+  /* Tabellen in Modulen (Wachbuch, Objektbericht, Kontimodelle, Rotationen): lokal scrollbar */
+  html[data-v4-app] section[aria-label="Branchenmodule"] table {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+
+  /* Sicherheit: Posten, Wachbuch, Objektbericht */
+  html[data-v4-app] section[aria-label^="Wachbuch"],
+  html[data-v4-app] section[aria-label^="Objekte und Posten"],
+  html[data-v4-app] section[aria-label^="Vorschau "] {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  html[data-v4-app] section[aria-label^="Wachbuch"] ol {
+    padding-left: 20px;
+    gap: 10px;
+  }
+
+  /* Pflege: Bereiche & Pflegeniveaus */
+  html[data-v4-app] section[aria-label="Bereiche pflegen"],
+  html[data-v4-app] section[aria-label="Pflegeniveaus pflegen"],
+  html[data-v4-app] section[aria-label="Änderungsprotokoll der Zuordnungen"] {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Klinik: Bereitschaft, Funktionsbereiche, Rotationen, geteilter Dienst */
+  html[data-v4-app] section[aria-label^="Bereitschaft eintragen"],
+  html[data-v4-app] section[aria-label="Bereitschaftsstufen pflegen"],
+  html[data-v4-app] section[aria-label="Funktionsbereiche pflegen"],
+  html[data-v4-app] section[aria-label="Rotation eintragen"] {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Industrie: Anlagen, Qualifikationen je Anlage, Kontischicht-Assistent */
+  html[data-v4-app] section[aria-label="Anlagen pflegen"],
+  html[data-v4-app] section[aria-label="Qualifikationen je Anlage anlegen"],
+  html[data-v4-app] section[aria-label="Branchenmodule"] article[aria-label^="Anlage "],
+  html[data-v4-app] section[aria-label="Branchenmodule"] article[aria-label^="Qualifikationen "] {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Aktionszeilen innerhalb von Modulen umbrechen sauber */
+  html[data-v4-app] section[aria-label="Branchenmodule"] [style*="display: flex"] {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+}
+
+/* Branchenmodule Hochformat (600–899 px): klare Einzelspalte, volle Feldbreite */
+@media (min-width: 600px) and (max-width: 899px) {
+  html[data-v4-app] section[aria-label="Branchenmodule"] :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):not([class]) {
+    width: 100%;
+  }
+
+  html[data-v4-app] section[aria-label="Branchenmodule"] button:not([class]) {
+    flex: 1 1 auto;
+  }
+}
+
+/* Branchenmodule Querformat (900–1200 px): ausgewogenes 2-Spalten-Kartenraster */
+@media (min-width: 900px) and (max-width: 1200px) {
+  html[data-v4-app] section[aria-label="Branchenmodule"] > section:is(
+    [aria-label="Objekte und Posten pflegen"],
+    [aria-label="Bereiche pflegen"],
+    [aria-label="Bereitschaftsstufen pflegen"],
+    [aria-label="Funktionsbereiche pflegen"],
+    [aria-label="Pflegeniveaus pflegen"],
+    [aria-label="Anlagen pflegen"],
+    [aria-label="Qualifikationen je Anlage anlegen"]
+  ) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+    gap: 14px;
+    align-items: start;
+  }
+
+  html[data-v4-app] section[aria-label="Branchenmodule"] > section:is(
+    [aria-label="Objekte und Posten pflegen"],
+    [aria-label="Bereiche pflegen"],
+    [aria-label="Bereitschaftsstufen pflegen"],
+    [aria-label="Funktionsbereiche pflegen"],
+    [aria-label="Pflegeniveaus pflegen"],
+    [aria-label="Anlagen pflegen"],
+    [aria-label="Qualifikationen je Anlage anlegen"]
+  ) > :is(h3, h4, p, [role="status"], [role="alert"]) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   2. Betreiberkonsole — Tab-Leiste, Schublade & alle 15 Bereiche + Sicherung
+   -------------------------------------------------------------------------- */
+@media (min-width: 600px) and (max-width: 1200px) {
+  /* Scrollbare, einrastende Unterleiste (Querformat ≥ 1025 px) für alle Betreiber-Reiter */
+  html[data-v4-app] .unterleiste {
+    height: auto;
+    min-height: 48px;
+  }
+
+  html[data-v4-app] .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"],
+  html[data-v4-app] .unterleiste nav {
+    gap: 6px;
+    padding: 4px 40px 4px var(--luft, 20px);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: none;
+    scroll-padding-inline: 32px 48px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--v4-line-stark) transparent;
+    -webkit-mask-image: linear-gradient(90deg, var(--v4-text) calc(100% - 36px), transparent);
+    mask-image: linear-gradient(90deg, var(--v4-text) calc(100% - 36px), transparent);
+  }
+
+  html[data-v4-app] .unterleiste .utab {
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: var(--v4-r-pille) var(--v4-r-pille) 0 0;
+    scroll-snap-align: none;
+    align-items: center;
+    white-space: nowrap;
+  }
+
+  html[data-v4-app] .unterleiste .utab.on {
+    background: var(--v4-accent-light);
+    color: var(--v4-accent);
+    border-bottom: 2px solid var(--v4-accent);
+  }
+
+  html[data-v4-app] .unterleiste .utab:focus-visible {
+    outline: var(--v4-fokus-breite) solid var(--v4-focus);
+    outline-offset: -3px;
+  }
+
+  /* Seitenleiste / Schublade (≤ 1024 px): alle 15 Betreiber-Punkte ≥ 44 px, scrollbar */
+  html[data-v4-app] .seitenleiste .snav {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+
+  html[data-v4-app] .seitenleiste .slink {
+    min-height: 44px;
+    padding-block: 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+
+  /* Touch-Ziele ≥ 44 px in Kopfzeile (Menü, Suche, Glocke, Konto) */
+  html[data-v4-app] .kopfblock :is(.leiste-knopf, .kopf-menue, .suchknopf, .ikn, .avatarknopf) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Touch-Ziele ≥ 44 px in allen Betreiber-Modulen (bisher erst ab ≤ 560 px!) */
+  html[data-v4-app] :is(.c15-gk-seite, .c15-einr-seite, .c15-rab-seite, .c15-zahl-karte, .c15-tw-karte, .c15-qa-karte)
+    :is(.btn, .btn-sm, .seg button, .inp, .sel, summary) {
+    min-height: 44px;
+    box-sizing: border-box;
+  }
+
+  html[data-v4-app] .c15-gk-btn-icon {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 10px;
+  }
+
+  html[data-v4-app] :is(.c15-gk-seite, .c15-einr-seite, .c15-rab-seite, .c15-zahl-karte)
+    label:has(> input[type="checkbox"]),
+  html[data-v4-app] :is(.c15-gk-seite, .c15-einr-seite, .c15-rab-seite, .c15-zahl-karte)
+    label:has(> input[type="radio"]),
+  html[data-v4-app] .c15-zahl-check {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* Segmented Controls in Großkunden, Einrichtung & Betreiberansichten: überlauffrei */
+  html[data-v4-app] :is(.c15-gk-seite, .c15-einr-seite, main[data-ansicht="pakete"], main[data-ansicht="mandanten"], main[data-ansicht="rechnungen"]) .seg {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    flex-wrap: nowrap;
+  }
+
+  html[data-v4-app] :is(.c15-gk-seite, .c15-einr-seite) .seg button {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  /* Alle Betreiber-Tabellen: intern scrollbar ohne Seitenüberlauf */
+  html[data-v4-app] :is(
+    main[data-ansicht="mandanten"],
+    main[data-ansicht="rechnungen"],
+    main[data-ansicht="selbststarts"],
+    main[data-ansicht="demos"],
+    main[data-ansicht="adressen"],
+    main[data-ansicht="rabatte"],
+    main[data-ansicht="tarife"],
+    main[data-ansicht="rechner"],
+    main[data-ansicht="grosskunden"],
+    main[data-ansicht="pakete"],
+    main[data-ansicht="einrichtungszugriff"],
+    main[data-ansicht="meldungen"],
+    main[data-ansicht="rueckmeldungen"],
+    main[data-ansicht="zweifaktor"]
+  ) {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  html[data-v4-app] main[data-ansicht="rechnungen"] .karte:has(table),
+  html[data-v4-app] main[data-ansicht="mandanten"] .karte:has(table),
+  html[data-v4-app] main[data-ansicht="selbststarts"] .karte:has(table),
+  html[data-v4-app] main[data-ansicht="demos"] .karte:has(table),
+  html[data-v4-app] main[data-ansicht="adressen"] .karte:has(table),
+  html[data-v4-app] .c15-einr-tabelle {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+
+  /* Rechnungen: feste minWidth: 860 auf Tablet-Hochformat sauber als scroll-/stapelbare Karte */
+  html[data-v4-app] main[data-ansicht="rechnungen"] table.raster-stapel {
+    min-width: min(100%, 720px);
+  }
+
+  /* Tarife: Karten ohne starres min-width-Überlaufen */
+  html[data-v4-app] main[data-ansicht="tarife"] .karte {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  /* Großkunden & Rabatte: zweispaltiges Grid im Tablet-Hochformat sauber umbrechen */
+  html[data-v4-app] .c15-rab-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  }
+
+  html[data-v4-app] .c15-einr-anfrage-grid {
+    padding: clamp(14px, 2vw, 20px);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  }
+
+  /* Sicherung außer Haus & Sicherungen verwalten */
+  html[data-v4-app] [data-sk-inhalt],
+  html[data-v4-app] [data-sk-faktor-anleitung],
+  html[data-v4-app] [data-sk-zweck-folge],
+  html[data-v4-app] [data-sicherung] {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  html[data-v4-app] [data-sicherung] {
+    flex-wrap: wrap;
+    gap: 10px 14px;
+  }
+
+  html[data-v4-app] [data-sicherung] :is(.btn, .btn-sm) {
+    min-height: 44px;
+  }
+
+  html[data-v4-app] pre[aria-label="Befehl für das Skript"] {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+}
+
+/* Betreiber Hochformat (600–899 px): Zweispaltiges (z. B. Pakete) & breite Rechnungstabelle stapeln */
+@media (min-width: 600px) and (max-width: 899px) {
+  html[data-v4-app] main[data-ansicht="pakete"] .zweispaltig {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  html[data-v4-app] main[data-ansicht="rechnungen"] table.raster-stapel {
+    min-width: 0 !important;
+  }
+
+  html[data-v4-app] :is(.c15-gk-seite, .c15-einr-seite) .seg {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  html[data-v4-app] .c15-gk-sel-pos {
+    max-width: 100%;
+    width: 100%;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   3. Zeiterfassung, Stempeluhr, Korrekturen, Monatsabschluss, DATEV,
+      Abwesenheiten (Anträge) & Tauschbörse
+   -------------------------------------------------------------------------- */
+@media (min-width: 600px) and (max-width: 1200px) {
+  /* Einheitliche Touch-Ziele ≥ 44 px in Zeit, Abschluss, DATEV, Anträgen & Börse */
+  html[data-v4-app] :is(
+    main[data-ansicht="meine"],
+    main[data-ansicht="abrechnung"],
+    main[data-ansicht="antraege"],
+    main[data-ansicht="boerse"],
+    main[data-ansicht="wuensche"],
+    main[data-ansicht="offene"],
+    main[data-ansicht="nachweis"],
+    [data-zeitkonten],
+    [data-konto-verlauf],
+    [data-zeitnachweis],
+    [data-klaerungsbericht],
+    [data-lohn-dateiformat],
+    [data-lohnfreigabe-freigaben],
+    [data-lohnfreigabe-recht-editor]
+  ) :is(.btn, .btn-sm, .seg button, .inp, .sel, summary) {
+    min-height: 44px;
+    box-sizing: border-box;
+  }
+
+  /* Stempeluhr: Eingabe für Pausenminuten & Statuszeilen sauber lesbar */
+  html[data-v4-app] input[aria-label="Pause in Minuten"],
+  html[data-v4-app] input[aria-label="Pause des Tages in Minuten"] {
+    min-height: 44px;
+    min-width: 88px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Korrekturen & Stempel-Befunde: Hinweise & Tabelle überlauffrei */
+  html[data-v4-app] .plaus-hinweis {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+
+  html[data-v4-app] table.raster.raster-stapel {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  /* Monatsabschluss: Vermerke, Befunde, Begründungs- & Wiederöffnen-Leisten umbrechen sauber */
+  html[data-v4-app] :is([data-vermerk], [data-befund], [data-zuschlag-grundlage], [data-lohn-zwischenstand]) {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+  }
+
+  html[data-v4-app] :is(
+    input[aria-label="Begründung für den Lohnexport trotz Vormonat"],
+    input[aria-label="Grund für das Wiederöffnen"],
+    select[aria-label="Kategorie der Begründung"]
+  ) {
+    min-height: 44px;
+    min-width: 0;
+    max-width: 100%;
+    flex: 1 1 min(100%, 220px);
+  }
+
+  /* DATEV, Zeitkonten, Klärungsbericht & Lohnfreigabe: lokal horizontal scrollen */
+  html[data-v4-app] :is(
+    [data-zeitkonten],
+    [data-konto-verlauf],
+    [data-zeitnachweis],
+    [data-klaerungsbericht],
+    [data-lohn-dateiformat],
+    [data-lohn-vorschau],
+    [data-lohnfreigabe-freigaben],
+    [data-lohnfreigabe-recht-editor]
+  ) {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  html[data-v4-app] :is(
+    [data-zeitkonten],
+    [data-konto-verlauf],
+    [data-zeitnachweis],
+    [data-klaerungsbericht],
+    [data-lohnfreigabe-freigaben],
+    [data-lohnfreigabe-recht-editor]
+  ) table.raster {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+
+  /* Tabellen im Scrollbereich behalten table-Layout und 100 % Breite; der Container scrollt horizontal.
+     lohn-editor-tabelle bleibt ausgenommen, da sie unter <= 1180 px zweispaltig stapelt (crystal.css). */
+  html[data-v4-app] .scrollbereich > table.raster:not(.lohn-editor-tabelle) {
+    display: table;
+    width: 100%;
+  }
+
+  html[data-v4-app] [data-lohn-vorschau] {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+
+  /* Abwesenheiten / Anträge (Master-Detail) */
+  html[data-v4-app] main[data-ansicht="antraege"] .seg-umbruch {
+    max-width: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  html[data-v4-app] main[data-ansicht="antraege"] .seg-umbruch .seg {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  html[data-v4-app] [data-c15-liste] {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+  }
+
+  html[data-v4-app] .c15-antrag {
+    min-height: 48px;
+    padding-block: 10px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  html[data-v4-app] .c15-antrag .ziel-haken {
+    width: 24px !important;
+    height: 24px !important;
+  }
+
+  /* Tauschbörse: Kartenraster, Warnfelder, Aktionsknöpfe & Zeilenkacheln */
+  html[data-v4-app] main[data-ansicht="boerse"] .kartenraster {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    gap: 14px;
+    min-width: 0;
+  }
+
+  html[data-v4-app] main[data-ansicht="boerse"] .kachel-karte {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  html[data-v4-app] main[data-ansicht="boerse"] .th-aktion {
+    min-height: 44px;
+    padding-inline: 16px;
+  }
+
+  html[data-v4-app] main[data-ansicht="boerse"] .th-frage {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+  }
+
+  html[data-v4-app] main[data-ansicht="boerse"] .zeilenkachel {
+    min-height: 48px;
+    flex-wrap: wrap;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  /* Wunschdienste-Kalender: Touch-Ziele ≥ 44 px */
+  html[data-v4-app] .wunschtag {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+/* Anträge & Korrekturen Hochformat (600–860 px): einspaltiges Layout */
+@media (min-width: 600px) and (max-width: 860px) {
+  html[data-v4-app] main[data-ansicht="antraege"] .zweispaltig {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  html[data-v4-app] main[data-ansicht="antraege"] [data-c15-liste] {
+    max-height: 48dvh !important;
+  }
+}
+
+/* Querformat mit geringer Höhe (z. B. 960×600, 1024×600, 1133×744) */
+@media (min-width: 600px) and (max-width: 1200px) and (orientation: landscape) and (max-height: 760px) {
+  html[data-v4-app] main[data-ansicht="antraege"] [data-c15-liste] {
+    max-height: calc(100dvh - 200px) !important;
+  }
+
+  html[data-v4-app] .unterleiste .utab {
+    min-height: 44px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   4. Crystal Light & Midnight Amber — Barrierefreie Rückfälle & Druck
+   -------------------------------------------------------------------------- */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html[data-v4-app] section[aria-label="Branchenmodule"] {
+    background-color: var(--v4-flaeche);
+    background-image: none;
+    box-shadow: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  html[data-v4-app] section[aria-label="Branchenmodule"] {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: var(--v4-flaeche);
+    background-image: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  html[data-v4-app] section[aria-label="Branchenmodule"],
+  html[data-v4-app] section[aria-label="Branchenmodule"] > section,
+  html[data-v4-app] section[aria-label="Branchenmodule"] article {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: var(--v4-flaeche);
+    background-image: none;
+    border-color: var(--v4-line-stark);
+    box-shadow: none;
+  }
+
+  html[data-v4-app] .unterleiste .utab.on {
+    border-bottom-width: 3px;
+  }
+}
+
+.sw-root.feldmodus section[aria-label="Branchenmodule"],
+.sw-root.feldmodus section[aria-label="Branchenmodule"] > section,
+.sw-root.feldmodus section[aria-label="Branchenmodule"] article {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: var(--v4-flaeche);
+  background-image: none;
+  border-color: var(--v4-line-stark);
+  box-shadow: none;
+}
+
+@media (forced-colors: active) {
+  html[data-v4-app] section[aria-label="Branchenmodule"],
+  html[data-v4-app] section[aria-label="Branchenmodule"] > section,
+  html[data-v4-app] section[aria-label="Branchenmodule"] article {
+    background: Canvas;
+    color: CanvasText;
+    border-color: ButtonBorder;
+    box-shadow: none;
+  }
+
+  html[data-v4-app] .unterleiste .utab.on {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-v4-app] .unterleiste nav,
+  html[data-v4-app] section[aria-label="Branchenmodule"] table,
+  html[data-v4-app] [data-c15-liste] {
+    scroll-behavior: auto;
+  }
+}
+
+@media print {
+  html[data-v4-app] section[aria-label="Branchenmodule"] {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+  }
+}

@@ -29,12 +29,15 @@
    `nachpruefen` nach jedem Fehler aus bestandSchreiben.
    ========================================================================== */
 
+import { bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../branchenmodule.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "../bestand.mjs";
+import { planFristZaehler } from "../plandaten-frist.mjs";
 import { bestandFuerRolle, zusammenfuehren, eigenerMandant, fachpruefungOffen } from "../rechte.mjs";
 import { fachpruefungUebermittlungAsync } from "../schutzdurchsetzung.mjs";
 import { pruefeGestalt, personenAngleichen, uebergabenAngleichen } from "../gestalt.mjs";
-import { bestandStandorteFehler, bestandDienstartOrtFehler } from "../geo.mjs";
+import { bestandStandorteFehler, bestandDienstartOrtFehler, bestandEinsatzortAmFehler } from "../geo.mjs";
+import { austrittProtokollZeilen } from "../austritt.mjs";
 import { analysieren, planen, anwenden } from "./personen.mjs";
 
 /** Wiederholschutz je Datei und Betrieb: 30 Tage (wie die Betriebsspur, schutz.mjs). */
@@ -115,10 +118,16 @@ export function uebernehmen({ store: storeRoh, sitzung, vorgang, bestaetigung, m
 
     /* Wiederholschutz über den Dateiinhalt (je Betrieb), unter derselben Sperre wie das Schreiben. */
     const sErl = erledigtSchluessel(raum, vorgang.besitz.mandantId, m.dateiHash);
-    const erl = await storeRoh.get(sErl, { type: "json" }).catch(() => null);
-    if (erl && Date.parse(erl.zeit) + ERLEDIGT_FRIST_MS > Date.now())
+    let erl;
+    try { erl = await storeRoh.get(sErl, { type: "json" }); }
+    catch {
+      await protokolliere("fehler", "Wiederholschutz unlesbar");
+      return nein(503, "WIEDERHOLSCHUTZ_UNLESBAR", "Der Wiederholschutz ist gerade nicht lesbar. Es wurde nichts übernommen. Bitte später erneut versuchen.");
+    }
+    const erlZeit = erl && typeof erl.zeit === "string" ? Date.parse(erl.zeit) : NaN;
+    if (erl && (!Number.isFinite(erlZeit) || erlZeit + ERLEDIGT_FRIST_MS > Date.now()))
       return nein(409, "DATEI_BEREITS_UEBERNOMMEN", "Diese Datei wurde für diesen Betrieb bereits übernommen. Es wurde nichts geändert.",
-        { frueher: { zeit: erl.zeit, zaehler: erl.zaehler } });
+        { frueher: { zeit: typeof erl.zeit === "string" ? erl.zeit : null, zaehler: erl.zaehler } });
 
     /* Der Plan aus dem aktuellen Stand und der Momentaufnahme — muss genau die bestätigte Vorschau sein. */
     const analyse = analysieren({ mandant: eigener, zeilen: m.zeilen, zuordnung: m.zuordnung, heute });
@@ -166,8 +175,10 @@ export function uebernehmen({ store: storeRoh, sitzung, vorgang, bestaetigung, m
       await protokolliere("abgewiesen", "Änderung außerhalb des Plans");
       return nein(500, "INTERNE_PRUEFUNG", "Die Übernahme wurde aus Sicherheitsgründen nicht ausgeführt. Es wurde nichts geändert.");
     }
-    if (bestandStandorteFehler(jetzt.bestand, zuSchreiben) || bestandDienstartOrtFehler(jetzt.bestand, zuSchreiben))
+    if (bestandStandorteFehler(jetzt.bestand, zuSchreiben) || bestandDienstartOrtFehler(jetzt.bestand, zuSchreiben) || bestandEinsatzortAmFehler(jetzt.bestand, zuSchreiben))
       return nein(422, "STANDORT_UNGUELTIG", "Eine Standortangabe ist ungültig. Es wurde nichts geändert.");
+    /* E-3: betriebliche Arbeitszeitgrenzen (unverändert blockiert nie; die Übernahme ändert sie nicht). */
+    if (bestandGrenzenFehler(jetzt.bestand, zuSchreiben)) return nein(422, GRENZE_UNGUELTIG_CODE, "Eine betriebliche Grenze ist ohne gültige Grundlage oder über dem Gesetz. Es wurde nichts geändert.");
     const form = pruefeGestalt(zuSchreiben, { vorher: jetzt.bestand });
     if (!form.ok) return nein(422, "GESTALT", "Der neue Stand wäre unvollständig. Es wurde nichts geändert.");
 
@@ -185,13 +196,16 @@ export function uebernehmen({ store: storeRoh, sitzung, vorgang, bestaetigung, m
       void e;
     }
     if (!erg.ok) return nein(409, "KONFLIKT", "Jemand anderes hat inzwischen gespeichert. Bitte die Vorschau neu erstellen. Es wurde nichts geändert.");
+    /* W250: Der Personenimport setzt heute keinen Austritt; täte er es, stünde es hier im Protokoll. */
+    for (const z of austrittProtokollZeilen(jetzt.bestand, zuSchreiben)) await protokolliere("austritt", z.zusatz);
 
     const zaehler = { neu: p.zaehler.neu, aktualisiert: p.zaehler.aktualisiert, uebersprungen: p.zaehler.uebersprungen,
       neueEinheiten: p.zaehler.neueEinheiten, neueStandorte: p.zaehler.neueStandorte,
       neueQualifikationen: p.zaehler.neueQualifikationen };
+    const zaehlerMitFrist = planFristZaehler(zaehler, erg);   // X2: wegen der Plandatenfrist nicht übernommen
     const zeit = new Date().toISOString();
-    await storeRoh.setJSON(sErl, { zeit, person: sitzung.person ?? null, zaehler }).catch(() => {});
-    return { ok: true, zaehler, stand: erg.stand, zeit };
+    await storeRoh.setJSON(sErl, { zeit, person: sitzung.person ?? null, zaehler: zaehlerMitFrist }).catch(() => {});
+    return { ok: true, zaehler: zaehlerMitFrist, stand: erg.stand, zeit };
   });
 }
 
@@ -206,7 +220,8 @@ export async function erledigteAufraeumen(store, raum, jetzt = Date.now()) {
     const { blobs } = await store.list({ prefix: `${ERLEDIGT_PRAEFIX}${raum}:` });
     for (const b of blobs) {
       const v = await store.get(b.key, { type: "json" }).catch(() => null);
-      if (!v || !(Date.parse(v.zeit) + ERLEDIGT_FRIST_MS > jetzt)) await store.delete(b.key).catch(() => {});
+      const vZeit = v && typeof v.zeit === "string" ? Date.parse(v.zeit) : NaN;
+      if (!v || (Number.isFinite(vZeit) && vZeit + ERLEDIGT_FRIST_MS <= jetzt)) await store.delete(b.key).catch(() => {});
     }
   } catch { /* nur Aufräumen */ }
 }

@@ -1,0 +1,694 @@
+/* Crystal 1.5 — Sekundäre produktive Arbeitsflächen (Runde 1b, V3 § 9)
+   Bereiche: Zeiterfassung, Zeitkonten, Monatsabschluss, Lohnvorbereitung/Lohnfreigabe,
+   DATEV/Dateiformat, Import/Export, Schichttausch/Börse, Notrufe, Aushang, Übergaben, Wünsche.
+   Streng 0 Farb-Literale (ausschließlich var(--v4-*) / var(--c15-*)), keine Funktions-/Rechteänderung. */
+
+/* --- 1. Verschachtelte Doppelkanten & Doppel-Blur in Arbeitskarten auflösen --- */
+:root[data-v4-app] .karte .karte-still,
+:root[data-v4-app] .wunsch-kalender .karte-still,
+:root[data-v4-app] .uv-ueb-felder .karte-still,
+:root[data-v4-app] [data-lohn-dateiformat] .karte-still,
+:root[data-v4-app] [data-klaerungsbericht] .karte-still,
+:root[data-v4-app] [data-lohnfreigabe-freigaben] .karte-still,
+:root[data-v4-app] [data-lohnfreigabe-recht-editor] .karte-still,
+:root[data-v4-app] [data-selbstbuchung] .karte-still,
+:root[data-v4-app] [data-vertragsunterlagen] .karte-still,
+:root[data-v4-app] [data-vertragsdaten] .karte-still,
+:root[data-v4-app] [data-regelregister] .karte-still,
+:root[data-v4-app] [data-identitaetsklaerung] .karte-still,
+:root[data-v4-app] [aria-label="Erkannte Schichtmodelle"] .karte-still {
+  border-color: var(--v4-line-soft);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: var(--v4-flaeche-still);
+}
+
+:root[data-v4-app] .karte .zeilenkacheln .zeilenkachel,
+:root[data-v4-app] .karte-alarm .zeilenkacheln .zeilenkachel,
+:root[data-v4-app] .zeilenkacheln .zeilenkachel {
+  border: 0;
+  border-bottom: 1px solid var(--v4-line-soft);
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: transparent;
+}
+
+:root[data-v4-app] .zeilenkacheln .zeilenkachel:last-child {
+  border-bottom: 0;
+}
+
+/* --- 2. Tabellen in Zeitkonten, Monatsabschluss, Lohn, DATEV & Import (nur waagerechte Trennlinien) --- */
+:root[data-v4-app] [data-zeitkonten] table.raster,
+:root[data-v4-app] [data-konto-verlauf] table.raster,
+:root[data-v4-app] [data-zeitnachweis] table.raster,
+:root[data-v4-app] [data-klaerungsbericht] table.raster,
+:root[data-v4-app] [data-lohnfreigabe-freigaben] table.raster,
+:root[data-v4-app] [data-lohnfreigabe-recht-editor] table.raster,
+:root[data-v4-app] [data-vertragsunterlagen] table.raster,
+:root[data-v4-app] [data-vertragsdaten] table.raster,
+:root[data-v4-app] [data-regelregister] table.raster,
+:root[data-v4-app] [data-identitaetsklaerung] table.raster,
+:root[data-v4-app] [aria-label="Lohnarten des Betriebs"],
+:root[data-v4-app] [aria-label="Einzelrecht Lohnfreigabe"],
+:root[data-v4-app] [aria-label="Arbeitszeitkonten des Monats"],
+:root[data-v4-app] [aria-label="Stundenkonto, Monatswerte"],
+:root[data-v4-app] [aria-label="Zeitnachweis des Monats"] {
+  border-collapse: collapse;
+  border: 0;
+  box-shadow: none;
+}
+
+:root[data-v4-app] [data-zeitkonten] table.raster th,
+:root[data-v4-app] [data-zeitkonten] table.raster td,
+:root[data-v4-app] [data-konto-verlauf] table.raster th,
+:root[data-v4-app] [data-konto-verlauf] table.raster td,
+:root[data-v4-app] [data-zeitnachweis] table.raster th,
+:root[data-v4-app] [data-zeitnachweis] table.raster td,
+:root[data-v4-app] [data-klaerungsbericht] table.raster th,
+:root[data-v4-app] [data-klaerungsbericht] table.raster td,
+:root[data-v4-app] [data-lohnfreigabe-freigaben] table.raster th,
+:root[data-v4-app] [data-lohnfreigabe-freigaben] table.raster td,
+:root[data-v4-app] [data-lohnfreigabe-recht-editor] table.raster th,
+:root[data-v4-app] [data-lohnfreigabe-recht-editor] table.raster td,
+:root[data-v4-app] [aria-label="Lohnarten des Betriebs"] th,
+:root[data-v4-app] [aria-label="Lohnarten des Betriebs"] td,
+:root[data-v4-app] [aria-label="Einzelrecht Lohnfreigabe"] th,
+:root[data-v4-app] [aria-label="Einzelrecht Lohnfreigabe"] td {
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 1px solid var(--v4-line-soft);
+}
+
+:root[data-v4-app] [data-zeitkonten] table.raster tr:last-child td,
+:root[data-v4-app] [data-konto-verlauf] table.raster tr:last-child td,
+:root[data-v4-app] [data-zeitnachweis] table.raster tr:last-child td,
+:root[data-v4-app] [data-klaerungsbericht] table.raster tr:last-child td,
+:root[data-v4-app] [data-lohnfreigabe-freigaben] table.raster tr:last-child td,
+:root[data-v4-app] [data-lohnfreigabe-recht-editor] table.raster tr:last-child td {
+  border-bottom: 0;
+}
+
+/* --- 3. Weiche Hinweise, Vermerke, Befunde, Alert/Status-Flächen statt harter 4-Seiten-Rahmen --- */
+:root[data-v4-app] [data-vermerk],
+:root[data-v4-app] [data-befund],
+:root[data-v4-app] [data-nachweis-ruhe],
+:root[data-v4-app] [data-lohn-pruefung] {
+  border-left: 3px solid var(--v4-warn);
+  padding-left: 10px;
+  border-radius: 0 var(--v4-r-klein) var(--v4-r-klein) 0;
+}
+
+:root[data-v4-app] [data-vermerk="klaerung"] {
+  border-left-color: var(--v4-accent);
+  border-bottom: 1px solid var(--v4-line-soft);
+  border-radius: 0;
+}
+
+:root[data-v4-app] [data-zuschlag-grundlage],
+:root[data-v4-app] [data-lohn-zwischenstand] {
+  border-left: 3px solid var(--v4-line-stark);
+  padding-left: 12px;
+  margin-left: 8px;
+  border-radius: 0 var(--v4-r-klein) var(--v4-r-klein) 0;
+}
+
+:root[data-v4-app] [data-lohn-dateiformat] [role="alert"],
+:root[data-v4-app] [data-lohnfreigabe-freigaben] [role="alert"],
+:root[data-v4-app] [data-lohnfreigabe-recht-editor] [role="alert"],
+:root[data-v4-app] [data-selbstbuchung] [role="alert"],
+:root[data-v4-app] [data-vertragsunterlagen] [role="alert"],
+:root[data-v4-app] [data-vertragsdaten] [role="alert"],
+:root[data-v4-app] [data-regelregister] [role="alert"],
+:root[data-v4-app] [data-identitaetsklaerung] [role="alert"],
+:root[data-v4-app] [aria-label="Erkannte Schichtmodelle"] [role="alert"] {
+  border: 1px solid var(--v4-line-soft);
+  border-left: 3px solid var(--v4-danger);
+  border-radius: var(--v4-r-klein);
+  box-shadow: none;
+  padding: 8px 12px;
+  background: var(--v4-danger-light);
+}
+
+:root[data-v4-app] [data-lohn-vorschau] {
+  border-top: 1px solid var(--v4-line-soft);
+  border-bottom: 1px solid var(--v4-line-soft);
+  background: var(--v4-flaeche-still);
+  border-radius: 0;
+  overflow-x: auto;
+}
+
+/* --- 4. Tauschbörse, Warn-Hinweise & Bestätigungsfragen --- */
+:root[data-v4-app] .hinweisfeld.warn,
+:root[data-v4-app] .th-frage {
+  border: 1px solid var(--c15-licht);
+  border-left: 3px solid var(--v4-warn);
+  border-radius: var(--v4-r-klein);
+  box-shadow: none;
+}
+
+:root[data-v4-app] .th-frage[role="alert"] {
+  border-left-color: var(--v4-danger);
+  background: var(--v4-danger-light);
+}
+
+:root[data-v4-app] .kartenraster .kachel-karte {
+  border-color: var(--c15-licht);
+  box-shadow: var(--c15-kante);
+}
+
+/* --- 5. Notrufe (weiche Alarmkante statt hartem 4-Seiten-Plastikrahmen) --- */
+:root[data-v4-app] .karte-alarm {
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  border-left: 3px solid var(--v4-danger);
+  box-shadow: var(--c15-kante), var(--c15-tiefe);
+}
+
+/* --- 6. Aushang (Schwarzes Brett) --- */
+:root[data-v4-app] .aushangraster .aushang {
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  box-shadow: var(--c15-kante);
+  background: var(--v4-glas-grund);
+  border-radius: var(--v4-r-mittel);
+}
+
+:root[data-v4-app] .aushangraster .aushang.wichtig {
+  border-left: 3px solid var(--v4-warn);
+}
+
+:root[data-v4-app] .aushang-neu {
+  border-color: var(--v4-line-soft);
+  border-style: dashed;
+  border-radius: var(--v4-r-mittel);
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-v4-app] .aushang-neu:focus-visible {
+  outline: 2px solid var(--v4-accent);
+  outline-offset: 2px;
+}
+
+/* --- 7. Wünsche (Wunschdienste-Kalender) --- */
+:root[data-v4-app] .wunsch-kalender {
+  border-color: var(--c15-licht);
+  box-shadow: var(--c15-kante), var(--c15-tiefe);
+}
+
+:root[data-v4-app] .wunschtag {
+  border: 1px solid var(--v4-line-soft);
+  box-shadow: none;
+  background: var(--v4-flaeche-still);
+}
+
+:root[data-v4-app] .wunschtag:hover:not(:disabled) {
+  border-color: var(--v4-accent);
+  background: var(--v4-accent-light);
+}
+
+:root[data-v4-app] .wunschtag:focus-visible {
+  outline: 2px solid var(--v4-accent);
+  outline-offset: 2px;
+}
+
+:root[data-v4-app] .wunschtag:disabled {
+  border-color: var(--v4-line-soft);
+  background: transparent;
+  color: var(--v4-aus);
+  cursor: not-allowed;
+}
+
+/* --- 8. Übergaben (Schichtübergabe) --- */
+:root[data-v4-app] .uv-ueb-fuss {
+  border-top: 1px solid var(--v4-line-soft);
+}
+
+/* --- 9. Einheitliche Lade-, Leer- & Deaktiviert-Zustände in sekundären Arbeitsflächen --- */
+:root[data-v4-app] [data-zeitkonten] [aria-busy="true"],
+:root[data-v4-app] [data-zeitnachweis] [aria-busy="true"],
+:root[data-v4-app] [data-klaerungsbericht] [aria-busy="true"],
+:root[data-v4-app] [data-lohnfreigabe-freigaben] [aria-busy="true"],
+:root[data-v4-app] [data-lohn-dateiformat] [aria-busy="true"],
+:root[data-v4-app] [data-selbstbuchung] [aria-busy="true"],
+:root[data-v4-app] [data-vertragsunterlagen] [aria-busy="true"],
+:root[data-v4-app] [aria-label="Erkannte Schichtmodelle"] [aria-busy="true"] {
+  opacity: 0.72;
+  cursor: progress;
+}
+
+:root[data-v4-app] [data-lohn-dateiformat] button:disabled,
+:root[data-v4-app] [data-lohnfreigabe-freigaben] button:disabled,
+:root[data-v4-app] [data-lohnfreigabe-recht-editor] button:disabled,
+:root[data-v4-app] [data-selbstbuchung] button:disabled,
+:root[data-v4-app] [data-vertragsunterlagen] button:disabled,
+:root[data-v4-app] [aria-label="Erkannte Schichtmodelle"] button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* --- 10. Kontrast-, Feldmodus-, Transparenz- & Druck-Rückfälle (Runde 1b) --- */
+.sw-root.feldmodus .karte-alarm,
+.sw-root.feldmodus .aushangraster .aushang,
+.sw-root.feldmodus .wunsch-kalender,
+.sw-root.feldmodus .wunschtag,
+.sw-root.feldmodus .hinweisfeld.warn,
+.sw-root.feldmodus .th-frage,
+.sw-root.feldmodus .menue,
+.sw-root.feldmodus [role="menu"],
+.sw-root.feldmodus [role="listbox"],
+.sw-root.feldmodus [role="tooltip"],
+.sw-root.feldmodus .toast,
+.sw-root.feldmodus [role="dialog"],
+.sw-root.feldmodus .blatt {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: var(--v4-flaeche);
+  border-color: var(--v4-line-stark);
+  box-shadow: none;
+}
+
+/* --- 11. Dialoge / Blätter / Modal-Overlays (Runde 1c) --- */
+:root[data-v4-app] [role="dialog"],
+:root[data-v4-app] .blatt,
+:root .v4-dialog {
+  border-color: var(--c15-licht);
+  box-shadow: var(--c15-kante), var(--c15-tiefe);
+}
+
+:root[data-v4-app] [role="dialog"] .karte,
+:root[data-v4-app] [role="dialog"] .karte-still,
+:root[data-v4-app] .blatt .karte,
+:root[data-v4-app] .blatt .karte-still,
+:root .v4-dialog .karte-still {
+  border-color: var(--v4-line-soft);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: var(--v4-flaeche-still);
+}
+
+:root[data-v4-app] [role="dialog"] .zeilenkachel,
+:root[data-v4-app] .blatt .zeilenkachel {
+  border: 0;
+  border-bottom: 1px solid var(--v4-line-soft);
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+:root[data-v4-app] [role="dialog"] .zeilenkachel:last-child,
+:root[data-v4-app] .blatt .zeilenkachel:last-child {
+  border-bottom: 0;
+}
+
+/* --- 12. Menüs / Dropdowns (Runde 1c + R7 Cross-Review Fix) --- */
+:root[data-v4-app] .menue,
+:root[data-v4-app] [role="menu"],
+:root[data-v4-app] [role="listbox"] {
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  background-color: var(--v4-glas-grund);
+  background-image: var(--c15-glas-stark);
+  backdrop-filter: var(--c15-filter);
+  -webkit-backdrop-filter: var(--c15-filter);
+  box-shadow: var(--c15-kante), var(--c15-tiefe);
+}
+
+:root[data-v4-app] .menue-punkt {
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+:root[data-v4-app] .menue-punkt:hover:not(:disabled),
+:root[data-v4-app] [role="option"]:hover:not([aria-disabled="true"]) {
+  background: var(--v4-accent-light);
+}
+
+:root[data-v4-app] .menue-trenner {
+  background: var(--v4-line-soft);
+}
+
+/* --- 13. Tooltips (Runde 1c + R7 Cross-Review Fix) --- */
+:root[data-v4-app] [role="tooltip"] {
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  background-color: var(--v4-glas-grund);
+  background-image: var(--c15-glas-stark);
+  backdrop-filter: var(--c15-filter);
+  -webkit-backdrop-filter: var(--c15-filter);
+  color: var(--v4-text);
+  border-radius: var(--v4-r-klein);
+  box-shadow: var(--c15-kante), var(--c15-tiefe);
+}
+
+/* --- 14. Toasts (Runde 1c) --- */
+:root[data-v4-app] .toast,
+:root[data-v4-app][data-thema="dunkel"] .toast {
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  box-shadow: var(--c15-kante), var(--c15-tiefe);
+  backdrop-filter: var(--c15-filter);
+  -webkit-backdrop-filter: var(--c15-filter);
+}
+
+:root[data-v4-app] .toast button:focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+}
+
+/* VISB7-F03: Auf Mobil-/Tablet-Breiten über der schwebenden Tableiste (.tabbar/.m-tabs) halten. */
+@media (max-width: 1024px) {
+  :root[data-v4-app]:has(.tabbar) .toast,
+  :root[data-v4-app]:has(.m-tabs) .toast {
+    bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+  :root[data-v4-app] .toast-hinweis {
+    border-radius: var(--v4-r-mittel) !important;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  :root[data-v4-app]:has(.tabbar) .toast,
+  :root[data-v4-app]:has(.m-tabs) .toast {
+    bottom: calc(68px + env(safe-area-inset-bottom));
+  }
+}
+
+/* VISB7-F06: Abstand zwischen Karten/Blöcken und gerahmte Crystal-Aktionsknöpfe in Importblättern. */
+:root[data-v4-app] .blatt[aria-label="Personal aus Datei importieren"] > div:last-child,
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] > div:last-child,
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] > div:last-child {
+  display: grid;
+  gap: 14px;
+}
+
+:root[data-v4-app] .blatt[aria-label="Personal aus Datei importieren"] > div:last-child > p,
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] > div:last-child > p,
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] > div:last-child > p {
+  margin: 0;
+}
+
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] section,
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] section {
+  display: grid;
+  gap: 12px;
+}
+
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] section > p,
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] section > p {
+  margin: 0;
+}
+
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] .karte,
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] .karte {
+  display: grid;
+  gap: 10px;
+  padding-bottom: 14px;
+}
+
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] .karte > :not(:first-child),
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] .karte > :not(:first-child) {
+  margin: 0;
+  padding-inline: 20px;
+}
+
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] .karte > ul,
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] .karte > ul {
+  padding-left: 38px;
+}
+
+:root[data-v4-app] .blatt[aria-label="Personal aus Datei importieren"] > div:last-child .btn-quiet,
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] > div:last-child .btn-quiet,
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] > div:last-child .btn-quiet {
+  background: var(--v4-flaeche-still);
+  border-color: var(--v4-steuer);
+  color: var(--v4-text);
+}
+
+:root[data-v4-app] .blatt[aria-label="Personal aus Datei importieren"] > div:last-child .btn-quiet:hover:not(:disabled),
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] > div:last-child .btn-quiet:hover:not(:disabled),
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] > div:last-child .btn-quiet:hover:not(:disabled) {
+  background: var(--v4-accent-light);
+  border-color: var(--v4-accent);
+  color: var(--v4-text);
+}
+
+/* --- 15. Akkordeons (details / summary, Runde 1c) --- */
+:root[data-v4-app] details {
+  border-bottom: 1px solid var(--v4-line-soft);
+}
+
+:root[data-v4-app] details > summary {
+  cursor: pointer;
+  padding: 10px 4px;
+  border-radius: var(--v4-r-klein);
+  color: var(--v4-text);
+  transition: background-color 140ms ease;
+}
+
+:root[data-v4-app] details > summary:hover {
+  background: var(--v4-flaeche-still);
+}
+
+:root[data-v4-app] details[open] > summary {
+  border-bottom: 1px solid var(--v4-line-soft);
+  border-radius: var(--v4-r-klein) var(--v4-r-klein) 0 0;
+}
+
+/* --- 16. Einheitliche Fokus-, Lade- & Deaktiviert-Zustände (Runde 1c) --- */
+:root[data-v4-app] details > summary:focus-visible,
+:root[data-v4-app] .menue-punkt:focus-visible,
+:root[data-v4-app] [role="menuitem"]:focus-visible,
+:root[data-v4-app] [role="option"]:focus-visible,
+:root[data-v4-app] [aria-label="Verteilung je Person, blätterbar"]:focus-visible,
+:root[data-v4-app] [aria-label="Wochenendnächte je Person, blätterbar"]:focus-visible,
+:root[data-v4-app] #mittel-liste:focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+}
+
+:root[data-v4-app] [aria-busy="true"][aria-live="polite"] {
+  opacity: 0.78;
+}
+
+:root[data-v4-app] .menue-punkt:disabled,
+:root[data-v4-app] [role="menuitem"][aria-disabled="true"],
+:root[data-v4-app] [role="option"][aria-disabled="true"] {
+  color: var(--v4-aus);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* --- 17. Sekundäre Verwaltungs- & Auswertungsansichten (Runde 1c) --- */
+:root[data-v4-app] .kachel-karte-leer {
+  border: 1px dashed var(--v4-line-stark);
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-v4-app] .kategorieraster .kachel-karte {
+  border-color: var(--c15-licht);
+  box-shadow: var(--c15-kante);
+}
+
+:root[data-v4-app] .kachel-karte .zeilenkachel {
+  border: 0;
+  border-bottom: 1px solid var(--v4-line-soft);
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: transparent;
+}
+
+:root[data-v4-app] .kachel-karte .zeilenkachel:last-child {
+  border-bottom: 0;
+}
+
+:root[data-v4-app] [aria-label="Verteilung je Person, blätterbar"] table.raster-stapel,
+:root[data-v4-app] [aria-label="Auswertung für den Betriebsrat, Tabelle je Monat und Einheit"] table {
+  border-collapse: collapse;
+  border: 0;
+  box-shadow: none;
+}
+
+:root[data-v4-app] [aria-label="Verteilung je Person, blätterbar"] table.raster-stapel th,
+:root[data-v4-app] [aria-label="Verteilung je Person, blätterbar"] table.raster-stapel td,
+:root[data-v4-app] [aria-label="Auswertung für den Betriebsrat, Tabelle je Monat und Einheit"] table th,
+:root[data-v4-app] [aria-label="Auswertung für den Betriebsrat, Tabelle je Monat und Einheit"] table td {
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 1px solid var(--v4-line-soft);
+}
+
+:root[data-v4-app] [aria-label="Verteilung je Person, blätterbar"] table.raster-stapel tr:last-child td,
+:root[data-v4-app] [aria-label="Auswertung für den Betriebsrat, Tabelle je Monat und Einheit"] table tr:last-child td {
+  border-bottom: 0;
+}
+
+:root[data-v4-app] [data-zuschlag-herkunft] {
+  color: var(--v4-dim);
+}
+
+/* --- 18. Transparenz-, Kontrast-, Zwangsfarben- & Druck-Rückfälle (Runde 1b + 1c + R7 Cross-Review Fix) --- */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root[data-v4-app] .aushangraster .aushang,
+  :root[data-v4-app] .karte-alarm,
+  :root[data-v4-app] .wunsch-kalender,
+  :root[data-v4-app] [role="dialog"],
+  :root[data-v4-app] .blatt,
+  :root[data-v4-app] .menue,
+  :root[data-v4-app] [role="menu"],
+  :root[data-v4-app] [role="listbox"],
+  :root[data-v4-app] [role="tooltip"],
+  :root[data-v4-app] .toast {
+    background-color: var(--v4-flaeche);
+    background-image: none;
+    box-shadow: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-v4-app] .aushangraster .aushang,
+  :root[data-v4-app] .karte-alarm,
+  :root[data-v4-app] .wunsch-kalender,
+  :root[data-v4-app] [role="dialog"],
+  :root[data-v4-app] .blatt,
+  :root[data-v4-app] .menue,
+  :root[data-v4-app] [role="menu"],
+  :root[data-v4-app] [role="listbox"],
+  :root[data-v4-app] [role="tooltip"],
+  :root[data-v4-app] .toast {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background-color: var(--v4-flaeche);
+    background-image: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root[data-v4-app] .karte-alarm,
+  :root[data-v4-app] .aushangraster .aushang,
+  :root[data-v4-app] .wunsch-kalender,
+  :root[data-v4-app] .wunschtag,
+  :root[data-v4-app] .hinweisfeld.warn,
+  :root[data-v4-app] .th-frage,
+  :root[data-v4-app] [data-lohn-dateiformat] [role="alert"],
+  :root[data-v4-app] [data-lohnfreigabe-freigaben] [role="alert"],
+  :root[data-v4-app] [role="dialog"],
+  :root[data-v4-app] .blatt,
+  :root[data-v4-app] .menue,
+  :root[data-v4-app] [role="menu"],
+  :root[data-v4-app] [role="listbox"],
+  :root[data-v4-app] [role="tooltip"],
+  :root[data-v4-app] .toast,
+  :root[data-v4-app] .kachel-karte-leer {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background-color: var(--v4-flaeche);
+    background-image: none;
+    border-color: var(--v4-text);
+    box-shadow: none;
+  }
+}
+
+@media (forced-colors: active) {
+  :root[data-v4-app] .karte-alarm,
+  :root[data-v4-app] .aushangraster .aushang,
+  :root[data-v4-app] .wunsch-kalender,
+  :root[data-v4-app] .wunschtag,
+  :root[data-v4-app] .hinweisfeld.warn,
+  :root[data-v4-app] .th-frage,
+  :root[data-v4-app] [data-vermerk],
+  :root[data-v4-app] [data-befund],
+  :root[data-v4-app] [role="dialog"],
+  :root[data-v4-app] .blatt,
+  :root[data-v4-app] .menue,
+  :root[data-v4-app] [role="menu"],
+  :root[data-v4-app] [role="listbox"],
+  :root[data-v4-app] [role="tooltip"],
+  :root[data-v4-app] .toast,
+  :root[data-v4-app] .kachel-karte-leer {
+    background: Canvas;
+    color: CanvasText;
+    border-color: ButtonBorder;
+    box-shadow: none;
+  }
+}
+
+@media print {
+  :root[data-v4-app] .karte-alarm,
+  :root[data-v4-app] .aushangraster .aushang,
+  :root[data-v4-app] .wunsch-kalender,
+  :root[data-v4-app] .kartenraster .kachel-karte,
+  :root[data-v4-app] .kategorieraster .kachel-karte,
+  :root[data-v4-app] .toast,
+  :root[data-v4-app] .menue,
+  :root[data-v4-app] [role="tooltip"] {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+/* --- 19. W17B-CR-NIEDRIG-REST: Innenabstände & Knopfzeilen (0 Farbliterale, 0 Radien) --- */
+:root[data-v4-app] [data-lohnfreigabe-recht-editor] > p.leise:first-of-type {
+  margin: 0;
+  padding: 12px var(--pad-x) 0;
+}
+
+:root[data-v4-app] [data-lohnfreigabe-recht-editor] > p.leise:not([role="alert"]):not(:first-of-type) {
+  margin: 8px 0 0;
+  padding: 0 var(--pad-x);
+}
+
+:root[data-v4-app] [data-lohnfreigabe-recht-editor] > p.leise:not([role="alert"]):last-child {
+  padding-bottom: 14px;
+}
+
+:root[data-v4-app] [data-lohnfreigabe-recht-editor] > [role="alert"] {
+  margin: 10px var(--pad-x) 0;
+}
+
+:root[data-v4-app] [data-lohnfreigabe-recht-editor] > .scrollbereich {
+  margin-top: 10px;
+}
+
+:root[data-v4-app] .c15-planer-liste {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+:root[data-v4-app] .c15-planer-modus-zeile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  line-height: 1.45;
+}
+
+:root[data-v4-app] .c15-planer-modus-zeile > .btn {
+  flex-shrink: 0;
+}
+
+:root[data-v4-app] .c15-planer-modus-zeile > span {
+  flex: 1 1 min(100%, 220px);
+  min-width: 0;
+  color: var(--v4-dim);
+  font-size: 13px;
+}
+
+:root[data-v4-app] .c15-planer-werte {
+  list-style: none;
+  margin: 10px 0 12px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

@@ -24,13 +24,13 @@ Rechtsquellen: § 34a GewO, BewachV, ArbZG, Landes- und Auftraggeberanforderunge
 - WB-2: Der Auftraggeber ist keine Rolle der Anwendung (extern, ohne Zugang). Weitergabe von Wachbuch- und Objektberichtsinhalten nur nach Zweck-, Vertrags- und Datenschutzprüfung.
 - WB-3: Berichtigung und Anonymisierung ohne Vernichtung relevanter Belege und ohne Identifizierbarkeit über Kennungen oder Verlauf.
 - WB-4: Bereitschaftsdienst und Rufbereitschaft trennen; Bereitschaftsdienst gilt grundsätzlich als Arbeitszeit, bei Rufbereitschaft Inanspruchnahmen und Ruhezeit gesondert rechnen. [aus Dossier]
-- WB-5: Keine Tarifwerte (z. B. Verbandstarife) als bundesweit gesetzlich behaupten.
+- WB-5: Keine Tarifwerte (z. B. Verbandstarife) als bundesweit gesetzlich behaupten. Geplante Tarifvorlagen ohne bestätigte Werte im Bereich Sicherheitsdienst (z. B. BDSW Sicherheitsdienst — im aktuellen Quellstand noch nicht enthalten) sind ausschließlich als **`wert: null`-Grundgerüste** im Status `vorlaeufig` zu kennzeichnen, bis Kunde bzw. Rechtsprüfung die konkreten Werte befüllt.
 
 ## 3. Pflege, Klinik, Rettung
 
 Rechtsquellen: § 113c SGB XI (vollstationäre Pflege), Landesrecht, gegebenenfalls Pflegepersonaluntergrenzen-Verordnung und PPP-RL, § 7 Abs. 2 ArbZG, Tarif- und AVR-Werke.
 
-- § 113c SGB XI (**geprüft**): regelt die Personalbemessung in vollstationären Pflegeeinrichtungen für Pflegesatzvereinbarungen mit Anhaltswerten in Vollzeitäquivalenten je Pflegebedürftigen des Pflegegrads 1 bis 5, getrennt nach Hilfskräften, Hilfskräften mit einjähriger Ausbildung und Fachkräften. Daraus ist **keine einheitliche Schichtmindestbesetzung** ableitbar; Einrichtungstyp, Pflegesatzvereinbarung und Landesrahmen sind maßgeblich.
+- § 113c SGB XI (**geprüft**): regelt die Personalbemessung in vollstationären Pflegeeinrichtungen für Pflegesatzvereinbarungen mit Anhaltswerten in Vollzeitäquivalenten je Pflegebedürftigen des Pflegegrads 1 bis 5, getrennt nach Hilfskräften, Hilfskräften mit einjähriger Ausbildung und Fachkräften. Daraus ist **keine einheitliche Schichtmindestbesetzung** ableitbar; Einrichtungstyp, Pflegesatzvereinbarung und Landesrahmen sind maßgeblich. Geplante Vorlagen ohne bestätigte Werte (z. B. AVR Diakonie, §-113c-PeBeM-Anhaltswerte — im aktuellen Quellstand noch nicht enthalten) sind ausschließlich als **`wert: null` / `anhaltswerte: null`-Grundgerüste** im Status `vorlaeufig` zu kennzeichnen, bis Kunde bzw. Rechtsprüfung die konkreten Werte befüllt.
 - Pflegeassistenz und Fachkraft sind nicht synonym; landesrechtliche Qualifikation festhalten.
 - Bereitschaft, Inanspruchnahme während Rufbereitschaft und Ruhezeitausgleich nach § 7 ArbZG nur mit echter Tarif- oder Rechtsgrundlage rechnen.
 - Gesundheits- und Schutzdaten rollenrestriktiv und datensparsam.

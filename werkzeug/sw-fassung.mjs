@@ -12,10 +12,12 @@
    alte, feste Fassung wäre genau der Fehler, den diese Datei beseitigt.
    ========================================================================== */
 import { createHash } from "node:crypto";
-import { readdir, readFile, writeFile, stat } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 export const PLATZHALTER = "__CENTRIC_BUILD__";
+export const BAUTEILE_PLATZHALTER = "/* __CENTRIC_BAUTEILE__ */ []";
+const ZUSATZ_BAUTEIL = /^assets\/(?:App-[^/]+\.(?:js|css)|[^/]+\.woff2)$/;
 
 async function dateien(wurzel, rel = "") {
   const aus = [];
@@ -35,12 +37,19 @@ export async function swStempeln(dist) {
     throw new Error(`sw.js: Platzhalter ${PLATZHALTER} fehlt — die Fassung muss aus dem Bau kommen.`);
   const h = createHash("sha256");
   h.update(quelle);
+  const bauteile = [];
   for (const rel of await dateien(dist)) {
     if (rel === "sw.js") continue;
-    h.update(`\n${rel}:${(await stat(path.join(dist, rel))).size}`);
-    if (/^(index\.html|manifest\.webmanifest)$/.test(rel)) h.update(await readFile(path.join(dist, rel)));
+    if (ZUSATZ_BAUTEIL.test(rel)) bauteile.push(`/${rel}`);
+    const inhalt = await readFile(path.join(dist, rel));
+    h.update(`\n${rel}:${inhalt.length}:`);
+    h.update(inhalt);
   }
   const fassung = h.digest("hex").slice(0, 12);
-  await writeFile(swPfad, quelle.split(`"${PLATZHALTER}"`).join(`"${fassung}"`));
+  let ziel = quelle.split(`"${PLATZHALTER}"`).join(`"${fassung}"`);
+  if (ziel.includes(BAUTEILE_PLATZHALTER)) {
+    ziel = ziel.split(BAUTEILE_PLATZHALTER).join(JSON.stringify(bauteile));
+  }
+  await writeFile(swPfad, ziel);
   return fassung;
 }

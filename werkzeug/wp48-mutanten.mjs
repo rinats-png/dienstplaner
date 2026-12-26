@@ -30,10 +30,20 @@ import { fileURLToPath } from "node:url";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const KERN = ["pruefungen/wp48-speicherkern.test.js"];
+const VC_AUSWAHL = ["pruefungen/varc-c1-auswahl.test.js"];
+const VC_KETTE = ["pruefungen/varc-c2-kette.test.js"];
+const VC_PARITAET = ["pruefungen/varc-c5-paritaet.test.js"];
+const VC_WAHL = "server/lib/teilweg-auswahl.mjs";
 const RUNDWEG = ["pruefungen/wp48-rundweg.test.js"];
 const TEILWEG = ["pruefungen/wp48-teilweg.test.js"];
 const ABSCHLUSS = ["pruefungen/wp48-7-abschluss-segmentweise.test.js"];
 const AKTIV = ["pruefungen/wp48-9-aktiver-weg.test.js"];
+const KONFLIKT_MODELL = ["pruefungen/wp48-konflikt-differenziert.test.js"];
+const KONFLIKT_ECHT = ["pruefungen/wp48-konflikt-differenziert-echt.test.js"];
+const ANZEIGE = ["pruefungen/anzeige-einstellungen-sicht.test.js"];
+const MATRIX_ZEILEN = ["pruefungen/rechtematrix-zeilen.test.js"];
+const WIRKUNG = ["pruefungen/persoenliche-wirkung.test.js"];
+const LESECACHE_W139 = ["pruefungen/w139-abschluss-haeppchen.test.js", "-t", "Lesecache in Häppchen"];
 
 /** @type {Array<{id: string, was: string, datei: string, ersetzungen: Array<[string, string]>, pruefungen: string[]}>} */
 export const MUTANTEN = [
@@ -57,22 +67,45 @@ export const MUTANTEN = [
     ersetzungen: [["if (vorher && marke !== null && vorher.marke === marke)", "if (vorher)"],
       ["function lesecacheLeeren(raum) {\n  const k = sperrKontext(raum);", "function lesecacheLeeren(raum) {\n  const k = null && sperrKontext(raum);"]], pruefungen: KERN },
   { id: "K9", was: "Lesecache gibt das gemerkte Objekt selbst heraus (keine Kopie)", datei: "server/lib/bestand.mjs",
-    ersetzungen: [["jeAblage.set(store, { marke, wert: structuredClone(erg) });", "jeAblage.set(store, { marke, wert: erg });"],
-      ["return structuredClone(vorher.wert);", "return vorher.wert;"]], pruefungen: KERN },
+    /* W139: Die Kopien laufen in Häppchen (tiefKopieSchritte); der Mutant gibt das Objekt selbst weiter bzw. merkt es. */
+    ersetzungen: [["const wert = await inHaeppchen(tiefKopieSchritte(erg));", "const wert = erg;"],
+      ["const wert = await inHaeppchen(tiefKopieSchritte(vorher.wert));", "const wert = vorher.wert;"]], pruefungen: KERN },
+  /* W142 (Opus zu W139): die Nachprüfungen nach der Kopie in Häppchen. */
+  { id: "K9a", was: "Treffer ohne Nachprüfung nach der Kopie (gilt(vorher) und Marke entfernt)", datei: "server/lib/bestand.mjs",
+    ersetzungen: [["if (gilt(vorher) && marke === await markeJetzt()) return wert;", "return wert;"]], pruefungen: LESECACHE_W139 },
+  { id: "K9b", was: "Vorratskopie ohne Nachprüfung vor jeAblage.set gemerkt", datei: "server/lib/bestand.mjs",
+    ersetzungen: [["if (gilt(undefined) && marke === await markeJetzt()) jeAblage.set(store, { marke, wert });", "jeAblage.set(store, { marke, wert });"]], pruefungen: LESECACHE_W139 },
+  { id: "K10m", was: "W142: Segmentschreiber ohne compare-and-set, gemessen am Teil-PUT mitten im Abschluss (Stufe b)", datei: "server/lib/bestand.mjs",
+    ersetzungen: [["  if (String(erwarteterStand) !== String(stand)) return { ok: false, grund: \"konflikt\"", "  if (false) return { ok: false, grund: \"konflikt\""]],
+    pruefungen: ["pruefungen/w139-abschluss-haeppchen.test.js", "-t", "W142"] },
+  { id: "ST1", was: "W142: Konflikt auf dem Segmentweg des Stempels immer als echter Konflikt (fremder Monat zählt als Versuch)", datei: "server/funktionen/daten.mjs",
+    ersetzungen: [["if (!frisch || !isDeepStrictEqual(frisch.bestand.mandanten, bestand.mandanten)) return e;", "return e;"]],
+    pruefungen: ["pruefungen/w142-stempeln-schalter-an.test.js"] },
+  { id: "ST2", was: "W142: mildes Lesen übergeht eine unlesbare Scherbe ohne Zählung (/gesund bleibt still)", datei: "server/lib/bestand.mjs",
+    ersetzungen: [["      ereignis(\"unlesbar\");\n      return ersatz;", "      return ersatz;"]], pruefungen: ["pruefungen/lesefehler.test.js"] },
   /* --- Segmentschreiber (48.2) --- */
   { id: "K10", was: "Segmentschreiber ohne compare-and-set", datei: "server/lib/bestand.mjs",
     ersetzungen: [["  if (String(erwarteterStand) !== String(stand)) return { ok: false, grund: \"konflikt\"", "  if (false) return { ok: false, grund: \"konflikt\""]], pruefungen: KERN },
   { id: "K11", was: "Segmentschreiber ignoriert die Epoche", datei: "server/lib/bestand.mjs",
     ersetzungen: [["  if (erwarteteEpoche !== epoche)\n", "  if (false)\n"]], pruefungen: KERN },
   { id: "K12", was: "Schlüssel eines fremden Monats in einer Scherbe zugelassen", datei: "server/lib/bestand.mjs",
-    ersetzungen: [["if (monatVon(k) !== s.monat) throw", "if (monatVon(k) === null) throw"]], pruefungen: KERN },
+    ersetzungen: [[
+      "        if (p < 0 || k.length < p + 8\n"
+      + "          || k.charCodeAt(p + 1) !== m0 || k.charCodeAt(p + 2) !== m1\n"
+      + "          || k.charCodeAt(p + 3) !== m2 || k.charCodeAt(p + 4) !== m3\n"
+      + "          || k.charCodeAt(p + 5) !== 45 || k.charCodeAt(p + 6) !== m5\n"
+      + "          || k.charCodeAt(p + 7) !== m6)\n"
+      + "          throw teileFehler(\"Schlüssel außerhalb des Monats\");",
+      "        if (monatVon(k) === null)\n"
+      + "          throw teileFehler(\"Schlüssel außerhalb des Monats\");",
+    ]], pruefungen: KERN },
   { id: "K13", was: "Kern mit Monatsdaten zugelassen", datei: "server/lib/bestand.mjs",
-    ersetzungen: [["if (zerlegen(k).scherben.size) throw", "if (false) throw"]], pruefungen: KERN },
+    ersetzungen: [["if (kernHatDatierteSchluessel(k)) throw", "if (false) throw"]], pruefungen: KERN },
   { id: "K14", was: "unbekanntes Feld in einer Scherbe zugelassen (z. B. Freeze/Protokoll)", datei: "server/lib/bestand.mjs",
     ersetzungen: [["Object.keys(s.felder).some((f) => !MONATSFELDER.includes(f))", "false"]], pruefungen: KERN },
   { id: "K15", was: "Segmentschreiber ohne Journal (Schritte direkt)", datei: "server/lib/bestand.mjs",
-    ersetzungen: [["  await festschreiben(store, raum, schritte, neuerStand, zeit);\n  return { ok: true, stand: String(neuerStand), geschrieben, epoche };",
-      "  await schritteAusfuehren(store, schritte);\n  return { ok: true, stand: String(neuerStand), geschrieben, epoche };"]], pruefungen: KERN },
+    ersetzungen: [["  await festschreiben(store, raum, schritte, neuerStand, zeit);\n  await einschraenkungenFesthalten(store, raum, kernRoh.data, kernNeu);\n  return { ok: true, stand: String(neuerStand), geschrieben, epoche };",
+      "  await schritteAusfuehren(store, schritte);\n  await einschraenkungenFesthalten(store, raum, kernRoh.data, kernNeu);\n  return { ok: true, stand: String(neuerStand), geschrieben, epoche };"]], pruefungen: KERN },
   { id: "K16", was: "unberührte Abdrücke nicht aus dem Vermerk übernommen", datei: "server/lib/bestand.mjs",
     ersetzungen: [["const abdNeu = { ...abd, kern: kernAbdruck(kernNeu) };", "const abdNeu = { kern: kernAbdruck(kernNeu) };"]], pruefungen: KERN },
   { id: "K17", was: "leere Scherbe wird geschrieben statt entfernt", datei: "server/lib/bestand.mjs",
@@ -87,8 +120,8 @@ export const MUTANTEN = [
   { id: "K21", was: "Wiederanlauf ohne neue Epoche", datei: "server/lib/bestand.mjs",
     ersetzungen: [["    epoche = neueEpoche();\n    wiederanlauf = true;", "    wiederanlauf = true;"]], pruefungen: KERN },
   { id: "K22", was: "Epoche nur im Kern, nicht im Zeiger", datei: "server/lib/bestand.mjs",
-    ersetzungen: [["wert: { nr: neuerStand, zeit, epoche } });\n\n  await festschreiben(store, raum, schritte, neuerStand, zeit, opt.aufraeumenVoll);",
-      "wert: { nr: neuerStand, zeit } });\n\n  await festschreiben(store, raum, schritte, neuerStand, zeit, opt.aufraeumenVoll);"]], pruefungen: KERN },
+    ersetzungen: [["wert: { nr: neuerStand, zeit, epoche } });\n\n  schreiberMerken(raum, neuerStand, zeit);\n  await festschreiben(store, raum, schritte, neuerStand, zeit, opt.aufraeumenVoll);",
+      "wert: { nr: neuerStand, zeit } });\n\n  schreiberMerken(raum, neuerStand, zeit);\n  await festschreiben(store, raum, schritte, neuerStand, zeit, opt.aufraeumenVoll);"]], pruefungen: KERN },
   /* --- Integration mit WP-16 und Review-Auflagen --- */
   { id: "S1", was: "Segmentschreiber speichert die Sitzung im Kern (kein Entfernen)", datei: "server/lib/bestand.mjs",
     ersetzungen: [["const k = ohneSitzung(teile.kern);", "const k = teile.kern;"]], pruefungen: KERN },
@@ -101,7 +134,7 @@ export const MUTANTEN = [
   { id: "S4", was: "leeres spätes Feld (istEingefroren) im Abdrucktext", datei: "server/lib/scherben.mjs",
     ersetzungen: [["if (!schluessel.length && SPAETE_FELDER.has(feld)) continue;", ""]], pruefungen: KERN },
   { id: "S5", was: "Schlüssel im Abdrucktext ohne Maskierung (M4)", datei: "server/lib/scherben.mjs",
-    ersetzungen: [["return sicher ? k : ", "return k; // "]], pruefungen: KERN },
+    ersetzungen: [["  if (k.length > 0 && k.charCodeAt(0) === 126) return `~${JSON.stringify(k)}`;", "  return k;\n  if (k.length > 0 && k.charCodeAt(0) === 126) return `~${JSON.stringify(k)}`;"]], pruefungen: KERN },
   { id: "S6", was: "Text zwischen WP-16 und WP-48 (leeres spätes Feld) nicht übersetzt", datei: "server/lib/scherben.mjs",
     ersetzungen: [["wert.replace(/\\|istEingefroren:0:$/, \"\")", "wert"]], pruefungen: KERN },
   { id: "S7", was: "doppelte Betriebskennung im Kern zugelassen", datei: "server/lib/bestand.mjs",
@@ -123,7 +156,7 @@ export const MUTANTEN = [
   { id: "T4", was: "ungültiges Datum im Zellschlüssel zugelassen", datei: "server/lib/teilweg.mjs",
     ersetzungen: [["if (!m || !datumGueltig(m[2], m[3], m[4]))", "if (!m)"]], pruefungen: TEILWEG },
   { id: "T5", was: "Versionen über ungefilterte Daten (Seitenkanal)", datei: "server/funktionen/daten.mjs",
-    ersetzungen: [["versionen: teileVersionen(sichtG, roh.id) }", "versionen: teileVersionen(angeglichenG, roh.id) }"]], pruefungen: TEILWEG },
+    ersetzungen: [["versionen: await inHaeppchen(teileVersionenSchritte(teileSichtG, roh.id)),", "versionen: await inHaeppchen(teileVersionenSchritte(angeglichenG0, roh.id)),"]], pruefungen: TEILWEG },
   { id: "T6", was: "Epoche ignoriert", datei: "server/funktionen/daten.mjs",
     ersetzungen: [["|| jetzt.epoche !== rumpf.epoche) {", ") {"]], pruefungen: TEILWEG },
   { id: "T7", was: "Kernfeld null als Löschung zugelassen", datei: "server/lib/teilweg.mjs",
@@ -131,7 +164,7 @@ export const MUTANTEN = [
   { id: "T8", was: "Idempotenz doppelt angewandt (Anfragekennung nicht gemerkt)", datei: "server/funktionen/daten.mjs",
     ersetzungen: [["if (\"gleich\" in schon && schon.gleich) return { wiederholt: schon.antwort };", "if (false) return { wiederholt: schon.antwort };"]], pruefungen: TEILWEG },
   { id: "T9", was: "Konflikt nicht alles oder nichts (nicht streitige Teile trotzdem geschrieben)", datei: "server/lib/teilweg.mjs",
-    ersetzungen: [["  if (konfliktKern.length || konfliktZellen.length) return { konflikt:", "  if (false) return { konflikt:"]], pruefungen: TEILWEG },
+    ersetzungen: [["  if (konfliktKern.length || konfliktZellen.length || konfliktEintraege.length)\n    return { konflikt:", "  if (false)\n    return { konflikt:"]], pruefungen: TEILWEG },
   { id: "T10", was: "Befund §7: abgeleitete Felder im gespeicherten Stand nicht entfernt", datei: "server/lib/rechte.mjs",
     ersetzungen: [["zusammenfuehrenKern(ohneBetriebsSession(abgeleiteteEntfernen(gespeichert)),", "zusammenfuehrenKern(ohneBetriebsSession(gespeichert),"]], pruefungen: TEILWEG },
   { id: "T11", was: "Kernfeld-Basisversion nicht geprüft", datei: "server/lib/teilweg.mjs",
@@ -158,23 +191,48 @@ export const MUTANTEN = [
   { id: "A3", was: "kein Rückfall auf den vollen Weg bei laufender Korrekturrevision", datei: "server/funktionen/daten.mjs",
     ersetzungen: [["        if (teilM && teilM.bestand.mandanten.some(hatLaufendeKorrektur)) teilM = null;\n", ""]], pruefungen: ABSCHLUSS },
   { id: "A4", was: "unlesbare gewählte Scherbe übergangen statt Abbruch (fail-open)", datei: "server/lib/bestand.mjs",
-    ersetzungen: [["    const s = await streng(`Scherbe ${b.key}`, () => store.get(b.key, { type: \"json\" }));\n    if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, \"verschwunden oder leer\");",
-      "    const s = await store.get(b.key, { type: \"json\" }).catch(() => null);\n    if (!s) continue;"]], pruefungen: ABSCHLUSS },
+    ersetzungen: [[
+      "    if (mitEtag) {\n"
+      + "      const r = await streng(`Scherbe ${b.key}`, () => store.getWithMetadata(b.key, GETEILT_LESEN));\n"
+      + "      const s = r ? r.data : null;\n"
+      + "      if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, \"verschwunden oder leer\");\n"
+      + "      return { s, kennung, etag: typeof r.etag === \"string\" && r.etag ? r.etag : null,\n"
+      + "        inhalt: typeof r.inhalt === \"string\" && r.inhalt ? r.inhalt : null };\n"
+      + "    }\n"
+      + "    const s = await streng(`Scherbe ${b.key}`, () => store.get(b.key, { type: \"json\" }));\n"
+      + "    if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, \"verschwunden oder leer\");\n"
+      + "    return { s, kennung, etag: null, inhalt: null };",
+      "    if (mitEtag) {\n"
+      + "      const r = await store.getWithMetadata(b.key, GETEILT_LESEN).catch(() => null);\n"
+      + "      const s = r ? r.data : null;\n"
+      + "      if (s === undefined || s === null) return null;\n"
+      + "      return { s, kennung, etag: typeof r.etag === \"string\" && r.etag ? r.etag : null,\n"
+      + "        inhalt: typeof r.inhalt === \"string\" && r.inhalt ? r.inhalt : null };\n"
+      + "    }\n"
+      + "    const s = await store.get(b.key, { type: \"json\" }).catch(() => null);\n"
+      + "    if (s === undefined || s === null) return null;\n"
+      + "    return { s, kennung, etag: null, inhalt: null };",
+    ],
+    ["    for (const { s, kennung, etag, inhalt } of rohListe) {", "    for (const { s, kennung, etag, inhalt } of rohListe.filter(Boolean)) {"],
+    ["    for (const { s } of rohListe) liste.push(s);", "    for (const { s } of rohListe.filter(Boolean)) liste.push(s);"]], pruefungen: ABSCHLUSS },
   { id: "A5", was: "Scherbe des Monats nicht aus dem Ergebnis übernommen (leer geschrieben)", datei: "server/lib/abschluss-segmentweise.mjs",
-    ersetzungen: [["  const s = z.scherben.get(id);", "  const s = id && undefined;"]], pruefungen: ABSCHLUSS },
+    ersetzungen: [[
+      "  return { kern: { ...gelesen, mandanten }, scherben: [{ mandantId: mAlt.id, monat, felder: scherbeFelder }] };",
+      "  return { kern: { ...gelesen, mandanten }, scherben: [{ mandantId: mAlt.id, monat, felder: Object.fromEntries(MONATSFELDER.map((f) => [f, {}])) }] };",
+    ]], pruefungen: ABSCHLUSS },
   { id: "A6", was: "Schalter immer an", datei: "server/lib/schalter.mjs",
     ersetzungen: [["export const abschlussSegmentweiseAn = () => process.env.CENTRIC_ABSCHLUSS_SEGMENTWEISE === \"true\";", "export const abschlussSegmentweiseAn = () => true;"]], pruefungen: ABSCHLUSS },
   { id: "A7", was: "Auswahl-Lesen ohne gehaltene Raumsperre erlaubt", datei: "server/lib/bestand.mjs",
     ersetzungen: [["  if (!sperreGehalten(raum)) throw new Error(\"bestandLesenAuswahlStreng: nur unter der Raumsperre\");\n", ""]], pruefungen: ABSCHLUSS },
   { id: "A8", was: "Auswahl ignoriert: alle Scherben unter der Sperre gelesen", datei: "server/lib/bestand.mjs",
-    ersetzungen: [["    if (!wahl.has(scherbenKennung(raum, b.key))) continue;\n", ""]], pruefungen: ABSCHLUSS },
+    ersetzungen: [["blobs.filter((b) => wahl.has(scherbenKennung(raum, b.key)))", "blobs"]], pruefungen: ABSCHLUSS },
   { id: "A9", was: "Rückfall entfernt: abschlussTeile null schreibt den Teilbestand über den vollen Schreiber", datei: "server/funktionen/daten.mjs",
     ersetzungen: [["        if (teilM && !(\"status\" in r) && !teileM) {", "        if (false && teilM && !(\"status\" in r) && !teileM) {"]], pruefungen: ABSCHLUSS },
   { id: "A10", was: "Eindeutigkeit nur der eigenen Betriebskennung geprüft (zwei Betriebe ohne Kennung → 500)", datei: "server/lib/abschluss-segmentweise.mjs",
     ersetzungen: [["    if (new Set(ids).size !== ids.length) return null;", "    if (ids.filter((x) => x === m.id).length !== 1) return null;"]], pruefungen: ABSCHLUSS },
   /* --- WP-48.9: aktiver Weg ohne Schalter (Voll-PUT, zusammenfuehren, Kette) --- */
   { id: "W1", was: "Voll-PUT: Stempel-Integrität nicht geprüft", datei: "server/funktionen/daten.mjs",
-    ersetzungen: [["const w = stempelWiderspruch(altNachId.get(id) || null, gesendet,", "const w = false && stempelWiderspruch(altNachId.get(id) || null, gesendet,"]], pruefungen: AKTIV },
+    ersetzungen: [["const w = await inHaeppchen(stempelWiderspruchSchritte(altNachId.get(id) || null, gesendet,", "const w = false && await inHaeppchen(stempelWiderspruchSchritte(altNachId.get(id) || null, gesendet,"]], pruefungen: AKTIV },
   { id: "W2", was: "Voll-PUT: Monatsabschluss-Sperre nicht geprüft", datei: "server/funktionen/daten.mjs",
     ersetzungen: [["const wa = abschlussWiderspruch(altNachId.get(id) || null, gesendet, stempelO);", "const wa = false && abschlussWiderspruch(altNachId.get(id) || null, gesendet, stempelO);"]], pruefungen: AKTIV },
   { id: "W3", was: "Voll-PUT: ohne ETag auf vorhandenem Bestand erlaubt (stilles Überschreiben)", datei: "server/funktionen/daten.mjs",
@@ -190,6 +248,101 @@ export const MUTANTEN = [
   /* W8 (rechte.mjs: nicht ausgelieferte Betriebe bleiben bestehen) lebt für Leitung/Planung/Kunde: zweite Schutzschicht (Ersetzen am Fundort, rechte.mjs ~1826) — äquivalent, kein Mutant. */
   { id: "W9", was: "Teilweg-Schalter immer an (Vorgabe aus verletzt)", datei: "server/lib/schalter.mjs",
     ersetzungen: [["export const teilwegAn = () => process.env.CENTRIC_TEILSPEICHERUNG === \"true\";", "export const teilwegAn = () => true;"]], pruefungen: AKTIV },
+  /* --- B-TW1: differenzierte Konfliktauflösung (docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md 10.5) --- */
+  { id: "KD1", was: "keine Zusammenführung (MISCHBAR leer): Frage je Kernfeld, „meins“ überschreibt Fremdes (B-TW1)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["export const MISCHBAR = Object.freeze([\"personen\"]);", "export const MISCHBAR = Object.freeze([]);"]], pruefungen: KONFLIKT_ECHT },
+  { id: "KD2", was: "Eigenschaft: eigener unveränderter Wert gewinnt gegen fremde Änderung (stilles Überschreiben)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["    else if (gleich(mv, av) && !vp) nimmMeins = false;", "    else if (gleich(mv, av) && !vp) nimmMeins = true;"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD3", was: "Eigenschaft: echter Widerspruch ohne Frage (still entschieden)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["    else {\n      fragen.push({ eintrag: id, prop: p,", "    else if (false) {\n      fragen.push({ eintrag: id, prop: p,"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD4", was: "Eintrag: Löschung gegen Änderung ohne Frage (fremde Änderung bzw. Löschung still überschrieben)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["    if (gleich(f, a) && !v) { if (m !== undefined) ergebnis.set(id, m); continue; }", "    if (!v) { if (m !== undefined) ergebnis.set(id, m); continue; }"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD5", was: "vorsichtiges Mischen nach unklarer Sendung aus (ABA)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["vorsichtig: zustand.unklar.includes(kernId(f.feld)) ? { gesendet: delta.kern[f.feld].wert } : false });", "vorsichtig: false });"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD6", was: "neuAufsetzen: offene Eintragsfrage nicht vorsichtig (wird still „meins“)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [[": true) : offeneE.size ? offeneE : false;", ": true) : false;"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD7", was: "„Fremdes übernehmen“ für eine Eintragsfrage wirkungslos", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["      neu[f.feld] = eintragFremdSetzen(neu[f.feld], f, zustand.basis[f.feld]);", "      neu[f.feld] = neu[f.feld];"]], pruefungen: KONFLIKT_ECHT },
+  { id: "KD8", was: "Senden trotz vorgemerkter, nicht angewandter Zusammenführung", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["  if (Array.isArray(zustand.mischen) && zustand.mischen.length) return { gesperrt: \"mischen-offen\" };", "  if (false) return { gesperrt: \"mischen-offen\" };"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD9", was: "Zusammenführung auf dem gesendeten statt dem jüngsten lokalen Stand (Eingaben während des Sendens verloren)", datei: "src/app/teilweg-steuerung.js",
+    ersetzungen: [["      const jetzt = neuester();\n      const mm = T.mischungAnwenden", "      const jetzt = bestand;\n      const mm = T.mischungAnwenden"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD10", was: "eigene Umsortierung als zusammenführbar behandelt", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["  if (gemA.length !== gemM.length || gemA.some((k, i) => k !== gemM[i])) return { unmischbar: \"reihenfolge\" };", ""]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD11", was: "fremd angelegte Einträge fallen beim Mischen weg", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["      if (m === undefined || !v) { if (f !== undefined) ergebnis.set(id, f); continue; }", "      if (m === undefined || !v) { if (f !== undefined && m !== undefined) ergebnis.set(id, f); continue; }"]], pruefungen: KONFLIKT_ECHT },
+  /* Nachtrag nach dem unabhängigen Review (HOCH-1, MITTEL-3) */
+  { id: "KD12", was: "HOCH-1: Vorsicht nicht vor „nur fremd geändert“ (Rücknahme nach unklarer Sendung still verloren)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["    else if (gleich(mv, av) && !vp) nimmMeins = false;", "    else if (gleich(mv, av)) nimmMeins = false;"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD13", was: "vollVorbereiten mischt personen nicht (Frage je Kernfeld)", datei: "src/app/teilweg-steuerung.js",
+    ersetzungen: [["const r = T.MISCHBAR.includes(feld) ? T.eintraegeMischen(", "const r = false && T.MISCHBAR.includes(feld) ? T.eintraegeMischen("]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD14", was: "Mischen ohne Version im 409 (Basiswert und Basisversion passen nicht zusammen)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["if (MISCHBAR.includes(f.feld) && typeof f.version === \"string\"", "if (MISCHBAR.includes(f.feld)"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD15", was: "„Fremdes übernehmen“ setzt einen entfernten Eintrag an falscher Stelle ein", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["    if (k >= 0) { pos = k + 1; break; }", "    if (k >= 0) { pos = 0; break; }"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD16", was: "unklar bleibt nach dem Mischen stehen (k:personen nicht erledigt)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["    erledigt.add(kernId(x.feld));", ""]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD17", was: "Anlage/Anlage mit gleicher Kennung still verschmolzen", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["      if (a === undefined) { frage(id, m, f); continue; }", ""]], pruefungen: KONFLIKT_MODELL },
+  /* Folgearbeit Review C (NIEDRIG-7): gezielte Prüfung N7 für die Sperre des Voll-PUT in src/speicher.js */
+  { id: "KD18", was: "NIEDRIG-7: Zusammenführung nach 409 (ohne ETag) hebt die Sperre des Voll-PUT auf", datei: "src/speicher.js",
+    ersetzungen: [["        if (e !== undefined) { vollSperre = false; if (e !== null) etag = e; }",
+      "        { vollSperre = false; if (e !== undefined && e !== null) etag = e; }"]], pruefungen: KONFLIKT_ECHT },
+  { id: "KD19", was: "Nebenbefund 12.1: startansicht/wenigerBewegung nicht in SELBST_FELDER (Beschäftigte verworfen, Schichtverantwortung 403)",
+    datei: "server/lib/rechte.mjs",
+    ersetzungen: [["\"handbuch\", \"startansicht\", \"wenigerBewegung\",\n", "\"handbuch\",\n"]], pruefungen: KONFLIKT_ECHT },
+  /* Betreiberentscheidung 2026-12-01: persönliche Einstellungen (ARCHITEKTUR 12.2 Option B, 12.4) */
+  { id: "KD20", was: "weckzeit/benachrichtigung nicht in SELBST_FELDER (eigene Erinnerung verworfen bzw. 403)", datei: "server/lib/rechte.mjs",
+    ersetzungen: [["  \"weckzeit\", \"benachrichtigung\",\n];", "];"]], pruefungen: ANZEIGE },
+  { id: "KD21", was: "Option B zurückgenommen: persönliche Einstellungen fremder Personen wieder bei Planung/Leitung (lesen, überschreiben, Export)",
+    datei: "server/lib/sicht.mjs", ersetzungen: [["  \"notfallkontakt\", \"notfall\",\n  ...EIGENE_EINSTELLUNGEN];", "  \"notfallkontakt\", \"notfall\"];"]], pruefungen: ANZEIGE },
+  { id: "KD22", was: "wie KD21, gemessen an der Rechtematrix (Zelle PL/LT/VA-LT und Rundreise)", datei: "server/lib/sicht.mjs",
+    ersetzungen: [["  \"notfallkontakt\", \"notfall\",\n  ...EIGENE_EINSTELLUNGEN];", "  \"notfallkontakt\", \"notfall\"];"]], pruefungen: MATRIX_ZEILEN },
+  /* Pin App.jsx (2026-12-01, ARCHITEKTUR 12.5): Wirkung von Startansicht und „Bewegung reduzieren“ */
+  { id: "KD23", was: "Startansicht ohne Erlaubnisprüfung (gesperrte oder veraltete Ansicht öffnet)", datei: "src/app/persoenliche-wirkung.js",
+    ersetzungen: [["  try { return ansichtErlaubt(sitz, eintrag[2]) ? eintrag[0] : null; } catch { return null; }",
+      "  return eintrag[0];"]], pruefungen: WIRKUNG },
+  { id: "KD24", was: "Startansicht bei jedem Neuzeichnen statt einmal je Anmeldung", datei: "src/app/persoenliche-wirkung.js",
+    ersetzungen: [["    if (pid === null || pid === undefined || erledigtFuer.current === pid) return;",
+      "    if (pid === null || pid === undefined) return;"], ["  }, [pid, setView]);", "  });"]], pruefungen: WIRKUNG },
+  /* --- Variante C (Plan §6 Nr. 4) --- */
+  { id: "VC1", was: "Nachbarmonat fehlt (Umfeld 0 Tage)", datei: VC_WAHL,
+    ersetzungen: [["export const RAND_TAGE = 65;", "export const RAND_TAGE = 0;"]], pruefungen: VC_KETTE },
+  { id: "VC2", was: "Strukturhorizont fehlt", datei: VC_WAHL,
+    ersetzungen: [["    for (const mon of monateZwischen(tagPlus(heute, -HORIZONT_VOR), tagPlus(heute, HORIZONT_NACH))) monate.add(mon);", "    monate.size;"]], pruefungen: VC_AUSWAHL },
+  { id: "VC3", was: "Horizont nur bei Strukturänderung (Abwesenheitsänderung ohne Horizont)", datei: VC_WAHL,
+    ersetzungen: [["if (Object.keys(kern).some((f) => !KERN_OHNE_FACHWIRKUNG.includes(f)))", "if (Object.keys(kern).some((f) => f !== \"abwesenheiten\" && !KERN_OHNE_FACHWIRKUNG.includes(f)))"]], pruefungen: VC_AUSWAHL },
+  { id: "VC4", was: "leer gewordene Scherbe nicht an den Segmentschreiber übergeben", datei: VC_WAHL,
+    ersetzungen: [["return { kern: z.kern, scherben: wahl.map(", "return { kern: z.kern, scherben: [...z.scherben.values()], alle: wahl.map("]], pruefungen: VC_KETTE },
+  { id: "VC5", was: "Startsaldo ohne Rückfall (Personenänderung auf der Auswahl)", datei: VC_WAHL,
+    ersetzungen: [["Object.keys(rumpf.kern).length)) return \"kern\";", "Object.keys(rumpf.kern).some((f) => f !== \"personen\"))) return \"kern\";"]], pruefungen: VC_KETTE },
+  { id: "VC6", was: "Grenzmonat fehlt", datei: VC_WAHL,
+    ersetzungen: [["new Set([...r.monate, ...grenze])", "new Set([...r.monate])"]], pruefungen: VC_AUSWAHL },
+  { id: "VC7", was: "Auswahl nur auf einer Seite (I4): virtueller Rumpf aus dem ganzen Bestand", datei: "server/funktionen/daten.mjs",
+    ersetzungen: [["const angeglichenT = personenAngleichen(jetzt.bestand);", "const angeglichenT = personenAngleichen((c ? await bestandLesenStreng(store, s.bestand) : jetzt).bestand);"]], pruefungen: VC_KETTE },
+  { id: "VC8", was: "Scherben des anderen Betriebs in der Auswahl (I2)", datei: VC_WAHL,
+    ersetzungen: [["return monate.map((mon) => `${m.id}::${mon}`);", "return kern.mandanten.flatMap((x) => monate.map((mon) => `${x.id}::${mon}`));"]], pruefungen: VC_AUSWAHL },
+  { id: "VC9", was: "F36 auf dem C-Weg ausgelassen (I6)", datei: "server/lib/bestand.mjs",
+    ersetzungen: [["const f = await plandatenFristSichern(scherbeLesen, raum, kernAlt, b);", "const f = { bestand: b, verworfen: 0 };"]], pruefungen: VC_PARITAET },
+  { id: "VC10", was: "Löschbuch und Nebenspuren auf dem C-Weg ausgelassen (I6)", datei: "server/lib/bestand.mjs",
+    ersetzungen: [["await nebenspurenNachSchreiben(store, raum, r, merk, {", "void ((..._a) => 0)(store, raum, r, merk, {"]], pruefungen: VC_PARITAET },
+  { id: "VC11", was: "Rückfall „abgleich\" ausgelassen (Konflikt nur mit den Monaten der Auswahl)", datei: "server/funktionen/daten.mjs",
+    ersetzungen: [["if (c && (a.fehlt || a.konflikt)) return { stufe1: \"abgleich\" };", ""]], pruefungen: VC_KETTE },
+  { id: "VC12", was: "Rückfall „anheftung\" ausgelassen", datei: VC_WAHL,
+    ersetzungen: [["if (anheftungAusserhalb(m, monate)) return nein(\"anheftung\");", ""]], pruefungen: VC_KETTE },
+  { id: "VC13", was: "Rückfall „schrumpfung\" ausgelassen (Sicherung aus der Teilmenge)", datei: "server/funktionen/daten.mjs",
+    ersetzungen: [["if (c) return { stufe1: \"schrumpfung\" };", ""]], pruefungen: VC_KETTE },
+  { id: "VC14", was: "Rückfall „kern\" ausgelassen", datei: VC_WAHL,
+    ersetzungen: [["Object.keys(rumpf.kern).length)) return \"kern\";", "false)) return \"kern\";"]], pruefungen: VC_KETTE },
+  /* C5 (Rest): Rückfälle in der Kette */
+  { id: "VC15", was: "Rückfall „anonym\" ausgelassen (fällige Anonymisierung beim Speichern auf der Auswahl)", datei: "server/funktionen/daten.mjs",
+    ersetzungen: [["if (c && speicherwegAnonym(eigenerMandant(angeglichenT, s), s, heuteBerlin())) return { stufe1: \"anonym\" };", ""]], pruefungen: VC_KETTE },
+  { id: "VC16", was: "Rückfall „struktur\" ausgelassen (Strukturänderung ohne Horizont)", datei: "server/funktionen/daten.mjs",
+    ersetzungen: [["if (c) return { stufe1: \"struktur\" };", ""]], pruefungen: VC_KETTE },
+  { id: "VC17", was: "Rückfall „ausserhalb\" ausgelassen (Teilbestand über bestandSchreiben)", datei: "server/funktionen/daten.mjs",
+    ersetzungen: [["if (c && !cTeile) return { stufe1: \"ausserhalb\" };", ""]], pruefungen: VC_KETTE },
+  { id: "VC18", was: "Rückfall „veraltet\" ausgelassen (konfliktAntwort mit Teilbestand)", datei: "server/funktionen/daten.mjs",
+    ersetzungen: [["if (c) return { stufe1: \"veraltet\" };", ""]], pruefungen: VC_KETTE },
 ];
 
 function argWert(name) {
@@ -216,12 +369,16 @@ async function main() {
   }
   if (!auswahl.length) { console.error("Keine Mutanten ausgewählt."); return 2; }
 
-  /* Vorab: Jede Ersetzung muss passen — sonst nichts anfassen. */
+  /* Vorab: Jede Ersetzung muss passen und gültiges ECMAScript ergeben — sonst nichts anfassen. */
   const original = new Map();
   for (const m of auswahl) {
     const datei = path.join(WURZEL, m.datei);
     if (!original.has(datei)) original.set(datei, readFileSync(datei, "utf8"));
-    anwenden(original.get(datei), m.ersetzungen, m.id);
+    const mutiert = anwenden(original.get(datei), m.ersetzungen, m.id);
+    const syn = spawnSync(process.execPath, ["--input-type=module", "--check"], { input: mutiert, encoding: "utf8" });
+    if (syn.status !== 0) {
+      throw new Error(`${m.id} (${m.datei}): Syntaxfehler im Mutanten:\n${(syn.stderr || "").trim()}`);
+    }
   }
   if (process.argv.includes("--pruefen")) { console.log(`${auswahl.length} Mutanten anwendbar.`); return 0; }
   const wiederherstellen = () => { for (const [d, t] of original) writeFileSync(d, t); };
@@ -234,7 +391,7 @@ async function main() {
       writeFileSync(datei, anwenden(original.get(datei), m.ersetzungen, m.id));
       const a = Date.now();
       const r = spawnSync(process.execPath, [path.join(WURZEL, "node_modules", "vitest", "vitest.mjs"), "run", ...m.pruefungen,
-        "--bail=1", "--testTimeout=120000", "--hookTimeout=120000"], { cwd: WURZEL, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+        "--bail=1", "--maxWorkers=1", "--testTimeout=180000", "--hookTimeout=120000"], { cwd: WURZEL, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
       writeFileSync(datei, original.get(datei));
       const rot = r.status !== 0;
       const zeile = (`${r.stdout || ""}\n${r.stderr || ""}`).split("\n").find((z) => /^\s*×/.test(z)) || "";

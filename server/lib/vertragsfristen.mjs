@@ -1,0 +1,38 @@
+/* ==========================================================================
+   FRISTEN NACH VERTRAGSENDE (Betreiberbeschluss 11.12.2026 Nr. 70, B-20 Option B+) — BIBLIOTHEK, dunkel, nur Anzeige
+
+   Die Fristen sind „Implementierungsziele“. Vor einer vertraglichen Zusage sind Durchsetzbarkeit und Rechtslage (auch EU Data
+   Act) zu prüfen. Deshalb rechnet dieses Modul nur Termine: Es sperrt nichts, löscht nichts, versendet nichts und wird von
+   keinem Zugriffs-, Export- oder Löschweg gelesen. Tag 0 ist das Vertragsende. Rein: keine Ablage, keine Uhr.
+   ========================================================================== */
+
+export const FRISTEN_HINWEIS = "Ungeprüfter Entwurf: Implementierungsziele. Nichts wird automatisch gesperrt, gelöscht oder versendet.";
+export const EXPORT_BIS_TAG = 30;
+export const VERTRAGSENDE_TERMINE = Object.freeze([
+  [0, "Reguläre Nutzung endet; Lesen und Export vorgesehen"],
+  [14, "Erste Erinnerung an die Datenmitnahme"],
+  [25, "Zweite Erinnerung an die Datenmitnahme"],
+  [30, "Regulärer Exportzugriff endet"],
+  [55, "Letzte Benachrichtigung vor der vorgesehenen Löschung"],
+  [60, "Vorgesehene Löschung aktiver Kundendaten, soweit rechtlich zulässig"],
+].map(([tag, text]) => Object.freeze({ tag: /** @type {number} */ (tag), text: /** @type {string} */ (text) })));
+
+const TAG = /^\d{4}-\d{2}-\d{2}$/;
+const zeit = (t) => (typeof t === "string" && TAG.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
+  && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t ? Date.parse(`${t}T00:00:00Z`) : null);
+
+/**
+ * Termine und Lage zum Stichtag. `erreicht` sagt nur, dass der Tag gekommen ist, nicht dass etwas geschehen wäre.
+ * @param {string} vertragsendeAm @param {string} heute
+ * @returns {{tageSeitEnde: number, lage: "vor_ende"|"export_vorgesehen"|"export_beendet"|"loeschpruefung",
+ *   termine: {tag: number, datum: string, text: string, erreicht: boolean}[], hinweis: string} | null}
+ */
+export function vertragsendeFristen(vertragsendeAm, heute) {
+  const ende = zeit(vertragsendeAm), jetzt = zeit(heute);
+  if (ende === null || jetzt === null) return null;
+  if (new Date(ende + VERTRAGSENDE_TERMINE[VERTRAGSENDE_TERMINE.length - 1].tag * 86400000).getUTCFullYear() > 9999) return null;
+  const tageSeitEnde = Math.round((jetzt - ende) / 86400000);
+  const lage = tageSeitEnde < 0 ? "vor_ende" : tageSeitEnde < EXPORT_BIS_TAG ? "export_vorgesehen" : tageSeitEnde < 60 ? "export_beendet" : "loeschpruefung";
+  const termine = VERTRAGSENDE_TERMINE.map((t) => ({ ...t, datum: new Date(ende + t.tag * 86400000).toISOString().slice(0, 10), erreicht: tageSeitEnde >= t.tag }));
+  return { tageSeitEnde, lage, termine, hinweis: FRISTEN_HINWEIS };
+}

@@ -12,19 +12,27 @@
    - Besitz: Raum, Betrieb und Person der Sitzung (ohne Person: die Rolle — wie die gehaltenen Vorschläge seit WP-I7). Fremd oder unbekannt:
      404 `auftrag-unbekannt` (kein Existenzorakel). Der Zustand des Pools (status()) geht an keinen Betrieb.
    - Der Faden erhält nur eine Projektion des EIGENEN Betriebs (projektionFuerFaden): Positivliste der Felder, die die Rechenkette liest,
-     Personen ohne BASIS_OHNE_PERSONENFELDER, Einstellungen ohne Modulprotokoll — nie andere Betriebe, Nachrichten, Kontakt- oder Protokolldaten.
+     Personen nur mit der Positivliste PLANER_PERSONENFELDER (nie Bank-, Steuer-, Lohn-, Notiz- oder Kontaktangaben, Personalnummer),
+     das eingefrorene Ist ohne `nm` (Personalnummer/Name) und `la` (IST_EINGEFROREN_OHNE), ohne Stempelereignisse und Lohnarten,
+     Einstellungen ohne Modulprotokoll, Monatsabschluss, Ist-Erfassung, Abwesenheiten, Unterschreitungen, Einsprüche und Freigaben nur
+     mit den gelesenen Schlüsseln (FADEN_FORMEN, Review B-3) — nie andere Betriebe, Nachrichten, Kontakt- oder Protokolldaten.
    - Alles liegt nur im Arbeitsspeicher dieses Prozesses (wie die Vorschläge). Ein Neustart verwirft Warteschlange, laufende und fertige
      Aufträge: der Abruf meldet dann `auftrag-unbekannt`, die Oberfläche bietet „neu starten“ an. Nichts wird über den Neustart gehalten.
    Grenzen vorläufig, FREIGABE OFFEN (Messung auf Zielhardware, docs/acc45/WP-I7-nachweis.md „B-4 Schritt 2“).
    ========================================================================== */
 import { rechenpoolErzeugen, rechenpoolGrenzen, speicherHoechstMb, ergebnisGroesse, RECHENPOOL_VORGABEN, RECHENPOOL_BEREICH, RECHENPOOL_CODES } from "./planer-rechenpool.mjs";
-import { BASIS_OHNE_PERSONENFELDER } from "./engine/planer-uebernahme.mjs";
+import { personenFuerPlaner, abwesenheitenFuerPlaner, einstellungenFuerPlaner, schichtmodellFeldFuerPlaner, rotationenFuerPlaner, einsatzbereicheFuerPlaner } from "./engine/planer-uebernahme.mjs";
 import { ANGEHEFTET_FELD } from "./engine/anheften.mjs";
+import { TAGESWUNSCH_ARTEN } from "./engine/wunsch.mjs";
 import { ABSCHLUSS_FELD } from "./monatsabschluss.mjs";
 import { IST_EINGEFROREN } from "./isteinfrieren.mjs";
 import { bestandLesenStreng } from "./bestand.mjs";
+import { raumGroesse } from "./lesegrenze.mjs";
 import { eigenerMandant } from "./rechte.mjs";
 import { planerLageAnmelden } from "./gesund.mjs";
+import { schichtmodellWirkungWirksam } from "./schalter.mjs";
+import { wirkungsbeginnServer, wirkungsRaum } from "./schichtmodell-sperre.mjs";
+import { BETRIEBSMITTEL_OHNE, ANLAGE_GRUNDLAGE_KENNUNG, betriebsmittelFuerPlaner } from "./planer-modulfelder.mjs";
 
 /** Standardwerte im Betrieb (vorläufig, FREIGABE OFFEN). Sie passen mit zwei Fäden in das Containerlimit 2048m (SPEICHER_BUDGET, Betreiberentscheidung 2026-11-30).
     Laufzeit: gemessen 31,5 s (Median, Maximum 35,4 s) bei 160 Personen und 28–40 s ab 250 Personen, wenn das Aufwandsbudget endet
@@ -98,14 +106,126 @@ export function planerPoolKonfiguration(env = process.env) {
 /** Felder des Betriebs, die die Rechenkette des Fadens liest (statisch aus der Importkette von planer-rechenworker.mjs ermittelt, Lesezugriffe
     in Prüfungen aufgezeichnet; Drift: pruefungen/intelligence-planer-auftrag.test.js). Dazu jedes Feld, dessen Name „schichtmodell“ enthält
     (wie vorschlagBasis). NICHT im Faden: Name, Kontakt, Anschrift, Nachrichten, Anfragen, Änderungs- und Modulprotokoll, Krankmeldungen,
-    Rechte-Tabelle, Dienstbuch, Rückgängig-Datensätze, Fahrzeiten — und jedes unbekannte Feld. */
+    Rechte-Tabelle, Dienstbuch, Rückgängig-Datensätze, Fahrzeiten — und jedes unbekannte Feld.
+    Korrektur nach Review (PR #687, C-3): `einstempeln` (Stempelereignisse) und `lohnarten` liest kein Rechenweg des Fadens — ihre Leser im
+    Importbaum (Monatsabschluss, Korrektur, Aufbewahrung, Stempelziel, Lohnausgabe/Prüfhinweis, das Einfrieren selbst) ruft die Rechenkette
+    nicht auf (Proxy-Aufzeichnung und Drift-Wächter der Lesermodule in pruefungen/intelligence-planer-projektion.test.js, Abschnitt 5) ⇒ nicht mehr im Faden. Bewusst im Faden:
+    `erfassung` (die Planrechnung liest die Ist-Zeit je Personentag: istdaten.mjs über engine/plan.mjs — Stundenkonto, ungeplanter Dienst,
+    Befunde), `istEingefroren` (Vorschlag liest das eingefrorene Ist abgeschlossener Monate), `sichtIstDaten`/`sichtEntwuerfe` (nur als
+    Vorhandensein-Wächter: planer-uebernahme/planer-verbessern weisen einen sichtprojizierten Bestand ab; der gespeicherte Bestand trägt sie nie).
+    Korrektur nach Review (PR #687, B-3, generisch): `bestaetigungen` (Bestätigungsprotokoll mit Name `durch` und Freitext `grund`),
+    `paketGrundlage` (Vertragsnotiz, `von`) und `paketZustimmungen` (`von`) liest kein Rechenweg des Fadens (befüllt aufgezeichnet; Leser nur
+    Abrechnung/Rechnungsausgang, Protokoll, Sicht) ⇒ nicht mehr im Faden. Die übrigen Felder mit Personen- oder Freitextanteil gehen nur
+    projiziert hinaus (FADEN_FORMEN unten).
+    Folgepunkt C-1: Die Liste steht als feste Liste in pruefungen/intelligence-planer-projektion.test.js Abschnitt 7 — ein neues Feld macht
+    die Prüfung rot. Dort ist auch gemessen, an welchen Stellen ein KÜNFTIGES Feld unverändert mitginge (durchgereichte Strukturen, Liste
+    `DURCHGEREICHT` mit Begründung): wer ein Feld mit Personen- oder Freitextanteil einführt, entscheidet dort oder in FADEN_FORMEN. */
 export const FADEN_FELDER = Object.freeze(["id", "branche", "bundesland", "anker", "zyklus", "personen", "abwesenheiten", "abweichungen", ANGEHEFTET_FELD,
-  ABSCHLUSS_FELD, IST_EINGEFROREN, "aufgaben", "bereichsPlan", "bestaetigungen", "betriebsmittel", "dienstarten", "einheiten", "einspruenge", "einstellungen",
-  "einstempeln", "erfassung", "freigaben", "funktionsbereiche", "kompetenzen", "lohnarten", "objekte", "pakete", "paketGrundlage", "paketZustimmungen",
-  "postenPlan", "qualifikationen", "sichtEntwuerfe", "sichtIstDaten", "standorte", "unterschreitungen", "vorgaben", "zuschlaege", "belegung"]);
+  ABSCHLUSS_FELD, IST_EINGEFROREN, "aufgaben", "bereichsPlan", "betriebsmittel", "dienstarten", "einheiten", "einspruenge", "einstellungen",
+  "erfassung", "freigaben", "funktionsbereiche", "kompetenzen", "objekte", "pakete",
+  "postenPlan", "qualifikationen", "sichtEntwuerfe", "sichtIstDaten", "standorte", "unterschreitungen", "vorgaben", "zuschlaege", "belegung", "wuensche",
+  /* Bedarf je Einheit (engine/planer-einheit.mjs): Der Planer rechnet, in welcher Einheit eine Person an einem Tag zählt (bereich.mjs
+     einsatzZurechnungAm) — aus der Tageszuordnung `einsatzbereiche` ({ "Person|Tag": Einheit }, dieselbe Art Angabe wie `abweichungen`), der
+     Rotation (nur die gerechneten Schlüssel, ohne Vermerk: rotationenFuerPlaner) und der Zugehörigkeit; Tageszuordnungen nur in ihrer Form
+     (einsatzbereicheFuerPlaner). Ohne sie rechnete der Faden eine
+     andere Einheit als die Bereichsansicht. */
+  "einsatzbereiche", "rotationen"]);
 const FELD = new Set(FADEN_FELDER);
-const OHNE_PERSON = new Set(BASIS_OHNE_PERSONENFELDER);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+/**
+ * Einträge des eingefrorenen Ist (`istEingefroren`), die NICHT an den Faden gehen: `nm` = [Personalnummer, Nachname, Vorname] je Person und
+ * Monat und `la` = die beim Abschluss wirksamen Lohnarten im Betriebseintrag „*|JJJJ-MM“ (isteinfrieren.mjs istEinfrieren) — beide nur für
+ * Lohnausgabe/DATEV (datevAusFreeze, datevHinweise) und Aufbewahrung; kein Rechenweg des Fadens liest sie (tiefe Proxy-Aufzeichnung in
+ * pruefungen/intelligence-planer-projektion.test.js). Korrektur nach Review (PR #687, B-2): vorher erreichte die Personalnummer den Faden über
+ * `nm` (Betreibervorgabe: nie die Personalnummer); `la` folgt C-3 (Lohnarten nicht im Faden).
+ */
+export const IST_EINGEFROREN_OHNE = Object.freeze(["nm", "la"]);
+/** `istEingefroren` ohne die Einträge von IST_EINGEFROREN_OHNE (je Schlüssel; alles andere unverändert; Unlesbares bleibt). Rein. */
+function istEingefrorenFuerFaden(v) {
+  if (!istObjekt(v)) return v;
+  return Object.fromEntries(Object.entries(v).map(([s, e]) => [s, istObjekt(e) && IST_EINGEFROREN_OHNE.some((f) => f in e)
+    ? Object.fromEntries(Object.entries(e).filter(([f]) => !IST_EINGEFROREN_OHNE.includes(f))) : e]));
+}
+
+/**
+ * Schlüssel je Monat des Monatsabschlusses (`monatsabschluss`), die an den Faden gehen — genau die, die die Rechenkette liest
+ * (monatAbgeschlossen: `abgeschlossen`; freezeStatus über engine/plan.mjs: `schema` und nur das VORHANDENSEIN von `lohnexport`, daher als
+ * leeres Objekt). Tiefe Proxy-Aufzeichnung aller Faden-Einstiege (Vorschlag mit Bericht, mit Aggregaten, Verbessern) über abgeschlossene,
+ * exportierte und in Korrektur befindliche Monate: pruefungen/intelligence-planer-projektion.test.js, Abschnitt 6.
+ * Korrektur nach Review (PR #687, B-3): vorher ging der Abschluss unprojiziert an den Faden — mit `revisionen[*].zeilen`
+ * ([Personalnummer, Lohnart, Stunden]) und `bez` nach bestätigtem Lohnexport und Korrekturbeginn, `verlauf[].grund` (Freitext),
+ * `wer.name` (Namen Handelnder), `abgewiesen` (Stempel mit Person und Tag), Prüfsummen und Stände. Nichts davon liest ein Rechenweg.
+ */
+export const ABSCHLUSS_FADEN_FELDER = Object.freeze(["abgeschlossen", "schema", "lohnexport"]);
+/** `monatsabschluss` je Monat nur mit ABSCHLUSS_FADEN_FELDER (`lohnexport` als `{}`, wenn vorhanden und ein Objekt). Unlesbares bleibt. Rein. */
+function abschlussFuerFaden(v) {
+  if (!istObjekt(v)) return v;
+  return Object.fromEntries(Object.entries(v).map(([mon, e]) => [mon, istObjekt(e)
+    ? Object.fromEntries(ABSCHLUSS_FADEN_FELDER.filter((f) => Object.prototype.hasOwnProperty.call(e, f) && (f !== "lohnexport" || istObjekt(e[f])))
+      .map((f) => [f, f === "lohnexport" ? {} : e[f]]))
+    : e]));
+}
+
+/** Kennungen am Anfang von `erfassung[].grund`, nach denen die Ist-Rechnung fragt (istdaten.mjs zurPruefung, ohnePlanDauerNull,
+    nurKorrekturGrund: nur `startsWith`; Drift geprüft). Der Rest des Grundes ist Freitext und geht nicht an den Faden. */
+export const ERFASSUNG_GRUND_KENNUNGEN = Object.freeze(["LANGER_DIENST", "OFFLINE_PRUEFEN", "DAUER_NULL", "ZEITUMSTELLUNG", "PAUSE_ZU_LANG", "GETEILT_PRUEFEN"]);
+/** Schlüssel je Ist-Erfassung, die an den Faden gehen (wie die Bereichssicht der Schichtverantwortung, sicht.mjs schichtErfassung), dazu
+    `grund` NUR als Kennung (ERFASSUNG_GRUND_KENNUNGEN). Nicht: Freitext-Grund, `selbstauskunft` (Namen, Begründungen), `korrigiert`. */
+export const ERFASSUNG_FADEN_FELDER = Object.freeze(["start", "ende", "bestaetigt", "pause", "ungeplant"]);
+const nurFelder = (e, felder) => Object.fromEntries(felder.filter((f) => Object.prototype.hasOwnProperty.call(e, f)).map((f) => [f, e[f]]));
+const jeEintrag = (f) => (v) => (Array.isArray(v) ? v.map((e) => (istObjekt(e) ? f(e) : e)) : v);
+const jeSchluessel = (f) => (v) => (istObjekt(v) ? Object.fromEntries(Object.entries(v).map(([k, e]) => [k, istObjekt(e) ? f(e) : e])) : v);
+function erfassungFuerFaden(e) {
+  const aus = nurFelder(e, ERFASSUNG_FADEN_FELDER);
+  /* Der Schlüssel bleibt, wenn er da ist (gelesen wird `typeof grund === "string" && grund.startsWith(…)`): Text mit Kennung ⇒ die Kennung,
+     anderer Text ⇒ "", kein Text ⇒ null — für jede Abfrage der Ist-Rechnung gleichwertig, ohne den Freitext. */
+  if (Object.prototype.hasOwnProperty.call(e, "grund"))
+    aus.grund = typeof e.grund === "string" ? ERFASSUNG_GRUND_KENNUNGEN.find((k) => e.grund.startsWith(k)) || "" : null;
+  return aus;
+}
+/** Schlüssel je Betriebsmittel, die nicht an den Faden gehen: `personId` (wer Schlüssel/Fahrzeug/Gerät trägt — die Sicht zeigt das nur
+    der eigenen Person bzw. dem Bereich, sicht.mjs betriebsmittelEigen) und `kennung` (Schlüssel-/Kennzeichen-/Seriennummer). Kein Rechenweg
+    liest sie (tiefe Proxy-Aufzeichnung mit wirksamer Geräteeinweisung: gelesen werden `id`, `name`; Abschnitt 7 der Projektionsprüfung). */
+export { BETRIEBSMITTEL_OHNE, ANLAGE_GRUNDLAGE_KENNUNG };
+/**
+ * Formen der Faden-Felder mit Personen- oder Freitextanteil (Korrektur nach Review PR #687, B-3 — systemisch statt Einzelloch; drittes Leck
+ * nach `nm` und `istEingefroren`). Je Feld bleibt genau, was die Rechenkette liest (tiefe Proxy-Aufzeichnung aller Faden-Einstiege auf einem
+ * MAXIMAL befüllten Betrieb, Ergebnisgleichheit, generischer Nie-Wächter: pruefungen/intelligence-planer-projektion.test.js, Abschnitt 6):
+ *   personen          Positivliste PLANER_PERSONENFELDER, verschachtelte Einträge ohne Namen Handelnder/Freitext (wie vorschlagBasis)
+ *   abwesenheiten     ohne Art.-9-Freitexte/Nachweise (PLANER_ABWESENHEIT_OHNE; wie vorschlagBasis)
+ *   einstellungen     ohne Modulprotokoll; Mitbestimmungsgrundlage der Branchenmodule nur als Kennung (einstellungenFuerPlaner, Review C-3)
+ *   betriebsmittel    ohne BETRIEBSMITTEL_OHNE (Review C-3)
+ *   istEingefroren    ohne `nm` (Personalnummer, Name) und `la` (Review B-2)
+ *   monatsabschluss   je Monat nur ABSCHLUSS_FADEN_FELDER (Review B-3)
+ *   erfassung         je Personentag nur ERFASSUNG_FADEN_FELDER und die Grund-KENNUNG
+ *   unterschreitungen nur `datum`, `dienstId`, `grund` — der Grund steht im Befundtext der Ausgabe („begründet: …“, engine/befunde.mjs) und
+ *                     bleibt darum; ohne Namen `durch` und Zeitpunkt
+ *   einspruenge       nur `personId` (gezählt je Person, engine/planer.mjs, einsatz.mjs)
+ *   freigaben         je Monat nur das Vorhandensein (`{}`; engine/planungsreife.mjs fragt nur danach) — ohne Namen `durch`
+ *   wuensche          Tageswünsche der Beschäftigten (engine/wunsch.mjs, weiches Ziel des Planers): je Eintrag nur WUENSCHE_FADEN_FELDER
+ *                     (`personId`, `datum`, `art`) — Positivliste, kein Freitext, keine Kennung des Eintrags; Unlesbares geht nicht mit.
+ *                     Nicht im Fingerabdruck vorschlagBasis: ein Wunsch ändert nie, was zulässig ist (die Übernahme prüft jede Einteilung
+ *                     neu); ein nach dem Vorschlag eingetragener Wunsch verbraucht den Vorschlag darum nicht.
+ */
+export const WUENSCHE_FADEN_FELDER = Object.freeze(["personId", "datum", "art"]);
+/** Nur Einträge in der Form, die der Planer liest: Personenkennung, Tag JJJJ-MM-TT, bekannte Wunschart — nie ein Text an Stelle eines Werts. */
+const wunschLesbar = (e) => istObjekt(e) && (typeof e.personId === "string" || typeof e.personId === "number")
+  && typeof e.datum === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.datum) && TAGESWUNSCH_ARTEN.includes(e.art);
+export const FADEN_FORMEN = Object.freeze({
+  personen: (v) => personenFuerPlaner(v),
+  abwesenheiten: abwesenheitenFuerPlaner,
+  rotationen: rotationenFuerPlaner,
+  einsatzbereiche: einsatzbereicheFuerPlaner,
+  einstellungen: einstellungenFuerPlaner,
+  betriebsmittel: betriebsmittelFuerPlaner,
+  [IST_EINGEFROREN]: istEingefrorenFuerFaden,
+  [ABSCHLUSS_FELD]: abschlussFuerFaden,
+  erfassung: jeSchluessel(erfassungFuerFaden),
+  unterschreitungen: jeEintrag((e) => nurFelder(e, ["datum", "dienstId", "grund"])),
+  einspruenge: jeEintrag((e) => nurFelder(e, ["personId"])),
+  freigaben: (v) => (istObjekt(v) ? Object.fromEntries(Object.entries(v).map(([k, e]) => [k, e ? {} : e])) : v),
+  wuensche: (v) => (Array.isArray(v) ? v.filter(wunschLesbar).map((e) => nurFelder(e, WUENSCHE_FADEN_FELDER)) : []),
+});
 
 /**
  * Minimierte Projektion des eigenen Betriebs für den Faden (flach; der Pool kopiert beim Einreihen). vorschlagBasis bleibt gleich (geprüft).
@@ -116,11 +236,9 @@ export function projektionFuerFaden(m) {
   /** @type {Record<string, any>} */
   const aus = {};
   for (const k of Object.keys(m)) {
-    if (!FELD.has(k) && !/schichtmodell/i.test(k)) continue;
+    if (!FELD.has(k) && !schichtmodellFeldFuerPlaner(k)) continue;   // ohne Nachweis des Wirkungsbeginns (wie vorschlagBasis)
     const v = m[k];
-    if (k === "personen" && Array.isArray(v)) aus[k] = v.map((p) => (istObjekt(p) ? Object.fromEntries(Object.entries(p).filter(([f]) => !OHNE_PERSON.has(f))) : p));
-    else if (k === "einstellungen" && istObjekt(v)) aus[k] = Object.fromEntries(Object.entries(v).filter(([f]) => f !== "modulprotokoll"));
-    else aus[k] = v;
+    aus[k] = Object.prototype.hasOwnProperty.call(FADEN_FORMEN, k) ? FADEN_FORMEN[k](v) : v;
   }
   return aus;
 }
@@ -201,14 +319,46 @@ function ende(a, zustand, code, status = null, daten = null) {
   const byte = daten === null ? 0 : ergebnisGroesse(daten, ergebnisseByte());
   if (byte === Infinity) { zustand = "fehlgeschlagen"; code = C.zuGross; status = null; daten = null; }
   a.zustand = zustand; a.code = code; a.ergebnisStatus = status; a.ergebnis = daten; a.endeMs = Date.now(); a.byte = byte === Infinity ? 0 : byte;
+  /* Ausgang fürs Protokoll, genau einmal je Auftrag; ein Fehler dort ändert am Ergebnis nichts. */
+  try { a.amEnde?.({ zustand, code, daten }); } catch { /* nur Protokoll */ }
   aufraeumen();
+}
+
+/**
+ * W71 [S]: der wirksame Zustand der Planwirkung für diesen Betrieb, ermittelt im Hauptprozess unter dem Raum der Anfrage — als Daten für
+ * den Faden (der weder Schalter noch Raum kennt). Schalter aus: AUS. An: der Stichtag des Betriebs (wirkungsbeginnServer: Raum UND
+ * Betrieb freigegeben, festgeschrieben) — nur, wenn der Raum der Anfrage der Raum des Auftrags ist; sonst gesperrt (false).
+ * @param {any} m @param {any} raum @returns {Readonly<{ an: boolean, raum: string | null, betrieb: string | null, stichtag: string | false | null }>}
+ */
+export function planwirkungFuerFaden(m, raum) {
+  if (!schichtmodellWirkungWirksam()) return Object.freeze({ an: false, raum: null, betrieb: null, stichtag: null });
+  const r = typeof raum === "string" && raum ? raum : null;
+  const betrieb = m && typeof m === "object" && typeof m.id === "string" ? m.id : null;
+  let stichtag = /** @type {string | false} */ (false);
+  try {
+    const st = r !== null && r === wirkungsRaum() ? wirkungsbeginnServer(m) : false;
+    stichtag = typeof st === "string" ? st : false;
+  } catch { stichtag = false; }
+  return Object.freeze({ an: true, raum: r, betrieb, stichtag });
+}
+
+/** Größter Raumbestand (Bytes auf der Platte), für den ein Planer-Auftrag aufgebaut wird. Die Grenze liegt am geprüften
+    Bestand, ohne Spielraum darüber. Nur für Prüfungen verstellbar. */
+export const AUFTRAG_BESTAND = { maxBytes: 34_000_000 };
+/** VOR dem ersten Lesen des Bestands aufrufen: nur Dateigrößen (lib/lesegrenze.mjs). Unbekannte Größe sperrt nicht.
+    @param {any} store @param {any} raum @returns {Promise<boolean>} */
+export async function bestandZuGrossFuerAuftrag(store, raum) {
+  const bytes = await raumGroesse(store, String(raum));
+  return bytes !== null && bytes > AUFTRAG_BESTAND.maxBytes;
 }
 
 /**
  * Auftrag einreihen. Rechte, Freigabe, Besitz, Mandant, Abschluss und Sichtbarkeit hat der Aufrufer VORHER geprüft.
  * `abschluss(ergebnis)` baut nach dem Rechnen im Hauptfaden den Datensatz: { zustand: "fertig"|"fehlgeschlagen"|"veraltet", code?, status, daten }.
  * @param {{ art: "vorschlag" | "verbessern", besitz: any, m: any, ym: string, heute: string, basis: string, optionen?: Record<string, any>,
- *   abschluss: (ergebnis: any) => Promise<{ zustand: string, code?: string | null, status: number, daten: any }> }} e
+ *   prioritaet?: "interaktiv" | "auto",
+ *   abschluss: (ergebnis: any) => Promise<{ zustand: string, code?: string | null, status: number, daten: any }>,
+ *   amEnde?: (ausgang: { zustand: string, code: string | null, daten: any }) => void }} e
  * @returns {{ ok: boolean, auftragId?: string, zustand?: string, code?: string, grund?: string }}
  */
 export function auftragStarten(e) {
@@ -216,7 +366,9 @@ export function auftragStarten(e) {
   const aktiv = [...AUFTRAEGE.values()].filter((a) => a.endeMs === null).length;
   if (aktiv >= AUFTRAG_HOECHST.gesamt) return { ok: false, code: "planer-ausgelastet", grund: "gesamt" };
   const p = pool();
-  const r = p.einreihen({ art: e.art, besitz: e.besitz, bestand: projektionFuerFaden(e.m), ym: e.ym, heute: e.heute, optionen: e.optionen });
+  const r = p.einreihen({ art: e.art, besitz: e.besitz, bestand: projektionFuerFaden(e.m), ym: e.ym, heute: e.heute, optionen: e.optionen,
+    prioritaet: e.prioritaet === "auto" ? "auto" : "interaktiv",
+    wirkung: planwirkungFuerFaden(e.m, e.besitz && e.besitz.raum) });
   if (!r.ok) return { ok: false, code: r.code === C.ausgelastet ? "planer-ausgelastet" : r.code === C.geschlossen ? "planer-geschlossen" : "pruefung-fehlgeschlagen",
     ...(r.code === C.ausgelastet && r.grund ? { grund: r.grund } : {}) };
   /* Die Projektion muss dieselbe Planungsgrundlage haben wie der volle Betrieb — sonst fail closed (nichts rechnen). */
@@ -224,7 +376,7 @@ export function auftragStarten(e) {
   const vorhanden = AUFTRAEGE.get(r.auftragId);
   if (vorhanden) return { ok: true, auftragId: r.auftragId, zustand: zustandVon(vorhanden).zustand };   // derselbe laufende Auftrag (Mehrfachklick)
   const a = { id: r.auftragId, art: e.art, ym: e.ym, besitz: e.besitz, angelegtMs: Date.now(), endeMs: null, zustand: null, code: null, ergebnis: null,
-    ergebnisStatus: null, abschlussLaeuft: false, byte: 0, abgeholtMs: null };
+    ergebnisStatus: null, abschlussLaeuft: false, byte: 0, abgeholtMs: null, amEnde: e.amEnde || null };
   AUFTRAEGE.set(a.id, a);
   p.warten(a.id, e.besitz).then(async (bild) => {
     if (!bild) return ende(a, "fehlgeschlagen", C.unbekannt);

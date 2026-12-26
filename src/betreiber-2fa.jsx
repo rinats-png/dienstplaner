@@ -22,12 +22,18 @@
 import { useState, createContext, useContext } from "react";
 import { VerlustWeg } from "./verlustweg.jsx";
 import { CODEFELD, AUSWEISFELD } from "./lib/eingabefelder.js";
+import { C } from "./farben.js";
+import { FaktorEinfuehrung, FaktorSchrittleiste, FaktorSchluessel, FaktorCodeHilfe, FaktorCodesVerwahren, FaktorNachEinrichtung }
+  from "./komponenten/faktor-assistent.jsx";
 
 async function antwortLesen(r) {
   let d = {};
   try { d = await r.json(); } catch { /* leer */ }
   return { status: r.status, ...d };
 }
+
+/** Die Meldung zu einer Absage — bei 429 mit der Wartezeit aus `text` statt nur „zu viele Anfragen“. */
+export const absageText = (a) => (a.status === 429 && a.text ? `Zu viele Versuche. ${a.text}` : a.fehler || a.text || `Fehler ${a.status}`);
 
 /** Verwalterschlüssel: /einrichten/zweifaktor. */
 async function verwalterRufen(aktion, schluessel, code) {
@@ -50,68 +56,143 @@ async function betreiberRufen(aktion, zugangscode, code) {
       ...(code ? { zweifaktor: code } : {}) }) }));
 }
 
-function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText }) {
+const FAKTOR_FEHLT_TEXT = "Für diesen Zugang ist ein zweiter Faktor Pflicht und noch nicht eingerichtet. "
+  + "Unten einrichten: Code eingeben, „Stand abfragen“, „Einrichten“, das Geheimnis in die Authenticator-App übernehmen und mit dem "
+  + "ersten Code bestätigen. Danach hier mit dem nächsten Code aus der App anmelden.";
+
+/** Nach bestätigter Einrichtung stimmt „noch nicht eingerichtet“ nicht mehr — dieser Text verschwindet, jeder andere bleibt. */
+export const fehlerNachEinrichtung = (text) => (text === FAKTOR_FEHLT_TEXT ? null : text);
+
+/**
+ * Was die Anmeldemaske nach einer Absage mit zweitem Faktor zeigt (W3, 2026-12-03). `zweifaktor: "einrichten"` heißt: Pflicht, aber
+ * noch nicht eingerichtet — dann gibt es keinen Code aus der App; die Einrichtung wird aufgeklappt und der Text erklärt die Schritte
+ * (der Servertext nennt Parameter der Schnittstelle). Jede andere Angabe (erforderlich, falsch, wiederholt …): Codefeld wie bisher.
+ * @param {any} fehler  der Fehler aus SP.anmelden (message, zweifaktor)
+ * @returns {{ codeFeld: boolean, einrichtungOffen: boolean, text: string }}
+ */
+export function anmeldeFaktorLage(fehler) {
+  const text = fehler && typeof fehler.message === "string" ? fehler.message : "";
+  if (!fehler || !fehler.zweifaktor) return { codeFeld: false, einrichtungOffen: false, text };
+  if (fehler.zweifaktor === "einrichten")
+    return { codeFeld: false, einrichtungOffen: true, text: FAKTOR_FEHLT_TEXT };
+  return { codeFeld: true, einrichtungOffen: false, text };
+}
+
+/** Stand nach „Mit Code bestätigen“: aktiv, und die eben ausgegebenen Wiederherstellungscodes zählen (vorher stand „0 übrig“). */
+export function standNachBestaetigung(stand, antwort) {
+  const codes = antwort && Array.isArray(antwort.wiederherstellung) ? antwort.wiederherstellung.length : 0;
+  return { ...(stand || {}), aktiv: true, ausstehend: false, wiederherstellungUebrig: codes };
+}
+
+/* Geführte Einrichtung (Nr. 47): `art` bestimmt die Sätze zur künftigen Anmeldung, zum Gerätewechsel und zum Verlust
+   (betreiber | verwalter | zugang); `F` sind die Farben der Bausteine (Konsole: die Palette der Anwendung). */
+function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText, erneuern = false, art = "zugang", F = C, onEingerichtet = null }) {
   const [ausweis, setAusweis] = useState("");
   const [code, setCode] = useState("");
   const [stand, setStand] = useState(null);
   const [einrichtung, setEinrichtung] = useState(null);
   const [wiederherstellung, setWiederherstellung] = useState(null);
   const [meldung, setMeldung] = useState("");
+  const [fehler, setFehler] = useState(false);
   const [laeuft, setLaeuft] = useState(false);
+  const [abgelegt, setAbgelegt] = useState(false);
+  const [fertig, setFertig] = useState(false);   // Einrichtung abgeschlossen, Wiederherstellungscodes abgelegt
+  const [neu, setNeu] = useState(false);          // die Codes stammen aus einer Ersteinrichtung (nicht aus „Neue Wiederherstellungscodes“)
 
   const schritt = (aktion, nachher) => async () => {
-    setLaeuft(true); setMeldung("");
+    setLaeuft(true); setMeldung(""); setFehler(false);
     try {
       const a = await rufen(aktion, ausweis, code.trim() || undefined);
-      if (a.status === 200) nachher(a); else setMeldung(a.fehler || a.text || `Fehler ${a.status}`);
-    } catch { setMeldung("Keine Verbindung zum Server."); }
+      if (a.status === 200) nachher(a); else { setFehler(true); setMeldung(absageText(a)); }
+    } catch { setFehler(true); setMeldung("Keine Verbindung zum Server."); }
     finally { setLaeuft(false); setCode(""); }
   };
   const pruefen = schritt("stand", setStand);
-  const beginnen = schritt("beginnen", (a) => { setEinrichtung({ geheimnis: a.geheimnis, otpauth: a.otpauth }); setWiederherstellung(null); });
+  const beginnen = schritt("beginnen", (a) => { setEinrichtung({ geheimnis: a.geheimnis, otpauth: a.otpauth }); setWiederherstellung(null); setFertig(false); });
   const bestaetigen = schritt("bestaetigen", (a) => {
-    setEinrichtung(null); setWiederherstellung(a.wiederherstellung || []);
-    setStand((s) => ({ ...(s || {}), aktiv: true, ausstehend: false }));
+    setEinrichtung(null); setWiederherstellung(a.wiederherstellung || []); setAbgelegt(false); setNeu(true);
+    setStand((s) => standNachBestaetigung(s, a));
+    if (onEingerichtet) onEingerichtet();
   });
+  const neueCodes = schritt("wiederherstellung-neu", (a) => {
+    if (!Array.isArray(a.wiederherstellung) || a.wiederherstellung.length === 0) {
+      setFehler(true);
+      setMeldung("Der Server hat keine neuen Wiederherstellungscodes geliefert. Bitte Stand erneut abfragen.");
+      return;
+    }
+    setWiederherstellung(a.wiederherstellung); setAbgelegt(false); setNeu(false);
+    setStand((s) => standNachBestaetigung(s, a));
+    setMeldung("Neue Wiederherstellungscodes erzeugt; die alten gelten nicht mehr. Bitte lege sie jetzt sicher ab.");
+  });
+  const codesWeiter = () => {
+    setWiederherstellung(null); setAbgelegt(false);
+    if (neu) setFertig(true);
+    else { setFehler(false); setMeldung("Neue Wiederherstellungscodes bestätigt; die alten gelten nicht mehr."); }
+  };
+  /* Welcher Schritt der geführten Einrichtung gerade gilt (keiner, solange nichts begonnen ist oder nur neue Codes erzeugt werden). */
+  const mitCodes = !!(wiederherstellung && wiederherstellung.length > 0);
+  const schrittNr = einrichtung ? "app" : neu && mitCodes ? "codes" : fertig && !wiederherstellung ? "fertig"
+    : stand && !stand.aktiv && !wiederherstellung ? "vorbereiten" : null;
   const abschalten = schritt("abschalten", () => {
     setStand((s) => ({ ...(s || {}), aktiv: false })); setWiederherstellung(null); setMeldung("Zweiter Faktor abgeschaltet.");
   });
 
-  const mono = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", wordBreak: "break-all" };
   return (
     <ui.Card>
       <ui.CardHead>{titel}</ui.CardHead>
-      <div style={{ padding: 22, display: "grid", gap: 13, maxWidth: 560 }}>
+      <div style={{ padding: "20px var(--pad-x, 20px)", display: "grid", gap: 13, maxWidth: 560, minWidth: 0 }}>
+        {!(stand && stand.aktiv) && !einrichtung && !wiederherstellung && <FaktorEinfuehrung F={F} offen={!!stand} />}
+        {schrittNr && <FaktorSchrittleiste F={F} schritt={schrittNr} />}
         <ui.Field label={feld} hint={feldHinweis}>
           <ui.Inp {...AUSWEISFELD} value={ausweis} onChange={(e) => setAusweis(e.target.value)} /></ui.Field>
         <ui.Field label="Code aus der App" hint="Sechs Ziffern — oder ein Wiederherstellungscode. Jeder Code gilt einmal.">
           <ui.Inp {...CODEFELD} value={code} onChange={(e) => setCode(e.target.value)} /></ui.Field>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }} aria-busy={laeuft ? "true" : undefined}>
           <ui.Btn onClick={pruefen} disabled={laeuft || !ausweis}>Stand abfragen</ui.Btn>
           {stand && !stand.aktiv && !einrichtung &&
             <ui.Btn kind="primary" onClick={beginnen} disabled={laeuft || !ausweis}>Einrichten</ui.Btn>}
           {einrichtung &&
             <ui.Btn kind="primary" onClick={bestaetigen} disabled={laeuft || !code}>Mit Code bestätigen</ui.Btn>}
+          {stand && stand.aktiv && erneuern &&
+            <ui.Btn onClick={neueCodes} disabled={laeuft || !ausweis || !code}>Neue Wiederherstellungscodes</ui.Btn>}
           {stand && stand.aktiv &&
             <ui.Btn onClick={abschalten} disabled={laeuft || !code}>Abschalten</ui.Btn>}
         </div>
-        {meldung && <div role="status">{meldung}</div>}
+        {meldung && <div role={fehler ? "alert" : "status"} aria-live={fehler ? undefined : "polite"}
+          style={{ fontSize: 13.5, lineHeight: 1.5, fontWeight: 600,
+            color: fehler ? `var(--v4-danger, ${F.danger || F.text})` : `var(--v4-ok, ${F.ok || F.text})` }}>
+          {fehler ? "Fehler: " : ""}{meldung}
+        </div>}
         {stand && <div>
           Stand: {stand.aktiv ? "eingerichtet" : stand.ausstehend ? "begonnen, nicht bestätigt" : "nicht eingerichtet"}
           {stand.aktiv && typeof stand.wiederherstellungUebrig === "number" && ` · ${stand.wiederherstellungUebrig} Wiederherstellungscodes übrig`}
           {stand.pflicht && pflichtText}
         </div>}
+        {stand && stand.aktiv && erneuern && <div style={{ fontSize: 13, lineHeight: 1.5 }}>
+          {art === "betreiber"
+            ? "Gerätewechsel oder Verlust des Authenticators: Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten. "
+              + "Der Serverbetreiber setzt ihn offline zurück (Werkzeug betreiber-2fa-zuruecksetzen, Ablauf in der Betreiberanleitung); danach richtest du "
+              + "ihn hier oder an der Anmeldemaske neu ein. "
+            : art === "verwalter"
+              ? "Gerätewechsel oder Verlust des Authenticators: Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten. "
+                + "Der Serverbetreiber setzt ihn offline zurück (Werkzeug betreiber-2fa-zuruecksetzen) oder erneuert den Verwalterschlüssel; danach richtest du "
+                + "ihn hier neu ein. "
+              : "Gerätewechsel oder Verlust des Authenticators: Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten. "
+                + "Nutze bei Verlust den Weg „Zugang verloren“ unten oder bitte die Leitung bzw. den Betreiber um einen neuen Zugangscode. "}
+          Mit dem aktuellen sechsstelligen Code aus der App (kein Wiederherstellungscode) kannst du hier neue Wiederherstellungscodes erzeugen;
+          alle bisherigen Codes gelten danach sofort nicht mehr.
+        </div>}
         {einrichtung && <div style={{ display: "grid", gap: 8 }}>
-          <div>In der App erfassen (erscheint nur dieses eine Mal):</div>
-          <div style={mono}>{einrichtung.geheimnis}</div>
-          <div style={{ ...mono, fontSize: 12 }}>{einrichtung.otpauth}</div>
+          <div>Füge CENTRIC in deiner Authenticator-App hinzu (erscheint nur dieses eine Mal):</div>
+          <FaktorSchluessel F={F} geheimnis={einrichtung.geheimnis} otpauth={einrichtung.otpauth} />
+          <FaktorCodeHilfe F={F} fehler={meldung} />
         </div>}
-        {wiederherstellung && wiederherstellung.length > 0 && <div style={{ display: "grid", gap: 6 }}>
+        {mitCodes && <div style={{ display: "grid", gap: 6 }}>
           <div>Wiederherstellungscodes — jetzt sicher ablegen, sie erscheinen nur dieses eine Mal:</div>
-          <div style={{ ...mono, display: "grid", gridTemplateColumns: "repeat(2, max-content)", gap: "4px 24px" }}>
-            {wiederherstellung.map((w) => <span key={w}>{w}</span>)}
-          </div>
+          <FaktorCodesVerwahren F={F} codes={wiederherstellung} abgelegt={abgelegt} setAbgelegt={setAbgelegt} />
+          <div><ui.Btn kind="primary" onClick={codesWeiter} disabled={!abgelegt}>Weiter</ui.Btn></div>
         </div>}
+        {fertig && !einrichtung && !wiederherstellung && <FaktorNachEinrichtung F={F} art={art} />}
       </div>
     </ui.Card>
   );
@@ -126,10 +207,10 @@ export default function BetreiberZweifaktor({ ui }) {
       <div style={{ display: "grid", gap: 18 }}>
         <Abschnitt ui={ui} titel="Betreibercode (Anmeldung an der Konsole)" feld="Betreibercode"
           feldHinweis="Der Zugangscode, mit dem du dich hier angemeldet hast. Wird nirgends gespeichert."
-          rufen={betreiberRufen} pflichtText="" />
+          rufen={betreiberRufen} pflichtText="" erneuern art="betreiber" />
         <Abschnitt ui={ui} titel="Verwalterschlüssel (/einrichten)" feld="Schlüssel"
           feldHinweis="Bleibt nur in dieser Ansicht und wird nirgends gespeichert."
-          rufen={verwalterRufen} pflichtText=" · Pflicht für alle Verwalterschlüssel" />
+          rufen={verwalterRufen} pflichtText=" · Pflicht für alle Verwalterschlüssel" erneuern art="verwalter" />
       </div>
     </div>
   );
@@ -146,10 +227,10 @@ export default function BetreiberZweifaktor({ ui }) {
 const FarbenKontext = createContext(/** @type {any} */ ({}));
 function ZCard({ children }) {
   const F = useContext(FarbenKontext);
-  return <div style={{ marginTop: 18, border: `1px solid ${F.line}`, borderRadius: "var(--v4-r-mittel)", background: F.bg, color: F.text }}>{children}</div>;
+  return <div style={{ marginTop: 18, border: `1px solid var(--v4-line-soft, ${F.lineSoft})`, borderRadius: "var(--v4-r-mittel)", background: `var(--v4-flaeche-still, ${F.flaecheStill || F.bg})`, color: `var(--v4-text, ${F.text})`, minWidth: 0, boxSizing: "border-box" }}>{children}</div>;
 }
 function ZCardHead({ children }) {
-  return <div style={{ padding: "16px 22px 0", fontSize: 15, fontWeight: 600 }}>{children}</div>;
+  return <div style={{ padding: "16px var(--pad-x, 20px) 0", fontSize: 15, fontWeight: 600 }}>{children}</div>;
 }
 function ZField({ label, hint, children }) {
   const F = useContext(FarbenKontext);
@@ -160,31 +241,39 @@ function ZField({ label, hint, children }) {
 }
 function ZInp(p) {
   const F = useContext(FarbenKontext);
-  return <input {...p} style={{ padding: "11px 13px", fontSize: 15, borderRadius: "var(--v4-r-mittel)", border: `1px solid ${F.line}`,
-    background: F.bg, color: F.text, fontFamily: "inherit", boxSizing: "border-box", width: "100%" }} />;
+  return <input {...p} style={{ padding: "11px 13px", fontSize: 15, borderRadius: "var(--v4-r-mittel)", border: `1px solid var(--v4-line, ${F.line})`,
+    background: `var(--v4-flaeche, ${F.bg})`, color: `var(--v4-text, ${F.text})`, fontFamily: "inherit", boxSizing: "border-box", width: "100%" }} />;
 }
-function ZBtn({ kind, children, ...p }) {
+function ZBtn({ kind, children, type = "button", ...p }) {
   const F = useContext(FarbenKontext);
   const primaer = kind === "primary";
-  return <button {...p} style={{ padding: "9px 16px", fontSize: 14, fontWeight: 600, borderRadius: "var(--v4-r-pille)", fontFamily: "inherit",
-    cursor: p.disabled ? "default" : "pointer", border: primaer ? "none" : `1px solid ${F.line}`,
-    background: primaer ? F.accent : "transparent", color: primaer ? F.aufAkzent : F.text, opacity: p.disabled ? 0.55 : 1 }}>{children}</button>;
+  const aus = !!p.disabled;
+  return <button type={type} {...p} style={{ padding: "9px 16px", minHeight: 44, fontSize: 14, fontWeight: 600, borderRadius: "var(--v4-r-pille)", fontFamily: "inherit",
+    cursor: aus ? "default" : "pointer",
+    border: aus ? `1px solid var(--v4-line, ${F.line})` : primaer ? "none" : `1px solid var(--v4-steuer, ${F.line})`,
+    background: aus ? `var(--v4-flaeche-still, ${F.flaecheStill || F.bg})` : primaer ? `var(--v4-accent, ${F.accent})` : `var(--v4-flaeche-still, transparent)`,
+    color: aus ? `var(--v4-dim, ${F.dim})` : primaer ? `var(--v4-auf-akzent, ${F.aufAkzent})` : `var(--v4-text, ${F.text})`,
+    opacity: 1 }}>{children}</button>;
 }
 const ZUI = { Card: ZCard, CardHead: ZCardHead, Field: ZField, Inp: ZInp, Btn: ZBtn };
 
 /** Zweiter Faktor für den eigenen Zugangscode (Anmeldemaske, SI-P4). `F`: Farben der Maske.
  *  `verlustStart` (WR-6): den Weg „Zugang verloren" gleich aufgeklappt zeigen (Verweis aus dem Feld für den Code aus der App). */
-export function ZugangZweifaktor({ F, verlustStart = false }) {
+export function ZugangZweifaktor({ F, verlustStart = false, betreiber = false, onEingerichtet = null }) {
   return (
     <FarbenKontext.Provider value={F}>
-      <Abschnitt ui={ZUI} titel="Zweiter Faktor für deinen Zugangscode" feld="Zugangscode"
-        feldHinweis="Für Leitung, Planung und Kunde. Der Code wird nirgends gespeichert; es entsteht keine Anmeldung."
-        rufen={betreiberRufen} pflichtText=" · Pflicht für diesen Zugang" />
-      <ZCard>
-        <div style={{ padding: 22, display: "grid", gap: 13, maxWidth: 560 }}>
+      <Abschnitt ui={ZUI} titel={betreiber ? "Zweiter Faktor für deinen Betreibercode" : "Zweiter Faktor für deinen Zugangscode"}
+        feld={betreiber ? "Betreibercode" : "Zugangscode"}
+        feldHinweis={betreiber
+          ? "Erstmalige Einrichtung des Authenticators für die Betreiberkonsole: Code eingeben, „Einrichten“, Geheimnis in die App übernehmen, mit dem ersten Code bestätigen. Der Code wird nirgends gespeichert; es entsteht keine Anmeldung."
+          : "Für Leitung, Planung und Kunde. Der Code wird nirgends gespeichert; es entsteht keine Anmeldung."}
+        rufen={betreiberRufen} pflichtText=" · Pflicht für diesen Zugang" erneuern art={betreiber ? "betreiber" : "zugang"} F={F}
+        onEingerichtet={onEingerichtet} />
+      {!betreiber && <ZCard>
+        <div style={{ padding: "20px var(--pad-x, 20px)", display: "grid", gap: 13, maxWidth: 560, minWidth: 0 }}>
           <VerlustWeg ui={ZUI} start={verlustStart ? "traeger" : null} />
         </div>
-      </ZCard>
+      </ZCard>}
     </FarbenKontext.Provider>);
 }
 
@@ -199,11 +288,11 @@ export function ZweifaktorFeld({ wert, setWert, senden, F }) {
         color: F.dim, marginBottom: 7 }}>Code aus der Authenticator-App</label>
       <input id="zweifaktor" {...CODEFELD} value={wert} autoFocus
         onChange={(e) => setWert(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && senden()}
+        onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && senden()}
         placeholder="123456"
         style={{ width: "100%", padding: "13px 15px", fontSize: 17, borderRadius: "var(--v4-r-mittel)",
-          border: `1px solid ${F.line}`, fontFamily: "inherit", letterSpacing: ".06em",
-          fontVariantNumeric: "tabular-nums", boxSizing: "border-box", background: F.bg, color: F.text }} />
+          border: `1px solid var(--v4-line, ${F.line})`, fontFamily: "inherit", letterSpacing: ".06em",
+          fontVariantNumeric: "tabular-nums", boxSizing: "border-box", background: `var(--v4-flaeche, ${F.bg})`, color: `var(--v4-text, ${F.text})` }} />
     </div>
   );
 }

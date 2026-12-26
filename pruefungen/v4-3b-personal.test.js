@@ -26,6 +26,8 @@ import { inventar, jeHauptansicht, hauptansicht, ohneKommentare } from "../werkz
 import { v4AlsAltePalette } from "../src/v4/tokens.js";
 import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe } from "./v4-radiusstufen.mjs";
+import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
+import { ohneWCrystalB } from "./w-crystal-b-nachtrag.mjs";   // W-CRYSTAL-B: CR12-119 (verfuegbarkeit.jsx)
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Personalakte } from "../src/ansichten/personalakte.jsx";
@@ -37,10 +39,8 @@ import { n1 } from "../src/lib/format.js";
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
 
-/** Begründete Ausnahme (kein passender Token): Legendenquadrate 15×15 px mit Radius 5 in der Verfügbarkeit. Sie
- *  bilden die gerundeten Rasterzellen (46 px hoch) ab; die kleinste Stufe (8 px) ist >= halbe Kante und machte sie
- *  zu Kreisen — das wäre Neugestaltung. Folgepaket V4-3d. */
-const AUSNAHMEN = { "src/ansichten/verfuegbarkeit.jsx": 2 };
+/** W-CRYSTAL-B: CR12-119 Legendenquadrate in verfuegbarkeit.jsx jetzt auf var(--v4-r-klein); 0 Ausnahmen in dieser Zeile. */
+const AUSNAHMEN = {};
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); kante = kleinere Kante, falls fest. */
 const PERSONAL_ZUORDNUNG = {
@@ -80,19 +80,22 @@ describe("V4-3b Personal: Messung", () => {
 
   it("feste Tabelle: jede Stelle trägt genau die Stufe der Zuordnungsregel (Review #440)", async () => {
     const inv = await inventar();
-    const dateien = inv.eintraege.filter((e) => hauptansicht(e) === "Personal").map((e) => e.datei).sort();
+    const dateien = ohneNeuW107("Personal", inv.eintraege.filter((e) => hauptansicht(e) === "Personal").map((e) => e.datei).sort());
+    /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): zugangsuebergang.jsx (Team › Personal) hat keine Basis (kein alter Wert); streng geprüft in befundeNeuW107. */
+    expect(neuW107("Personal")).toEqual(["src/ansichten/arbeitszeitverteilung.jsx", "src/ansichten/eigenzugang.jsx", "src/ansichten/s34a.jsx", "src/ansichten/urlaubsanspruch.jsx", "src/ansichten/urlaubsfristen.jsx", "src/ansichten/zugangsuebergang.jsx"]); /* Urlaubsfristen 13.12.: +urlaubsfristen.jsx. */ /* Urlaubsanspruch 12.12.: +urlaubsanspruch.jsx. */ /* § 34a 12.12.: +s34a.jsx. */ /* Eigensperre 12.12.: +eigenzugang.jsx (Karte, ohne Form-/Farbliterale) */
+    expect(befundeNeuW107("Personal", inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
     expect(Object.keys(PERSONAL_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(PERSONAL_ZUORDNUNG)) {
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);
-      expect(stufenIn(lies(datei)), datei).toEqual(stellen.map((s) => s.stufe));
+      expect(stufenIn(ohneWCrystalB(datei, lies(datei))), datei).toEqual(stellen.map((s) => s.stufe));
     }
     expect(Object.values(PERSONAL_ZUORDNUNG).flat()).toHaveLength(9);
   }, 60000);
 
-  it("Ausnahme bleibt begründet: Legendenquadrat 15 px mit kleinster Stufe wäre ein Kreis", () => {
-    expect(parseFloat("8px")).toBeGreaterThanOrEqual(15 / 2);
+  it("W-CRYSTAL-B: Legendenquadrate nutzen var(--v4-r-mikro) (4 px) statt Literal 5 px", () => {
     const q = ohneKommentare(lies("src/ansichten/verfuegbarkeit.jsx"));
-    expect(q.match(/width: 15, height: 15, borderRadius: 5\b/g)).toHaveLength(2);
+    expect(q.match(/width: 15, height: 15, borderRadius: "var\(--v4-r-mikro\)"/g)).toHaveLength(2);
+    expect(q).not.toMatch(/width: 15, height: 15, borderRadius: 5\b/);
   });
 
   it("kein neuer Übergang (V4-2d)", () => {
@@ -109,7 +112,7 @@ describe("V4-3b Personal: Messung", () => {
   it("Tabellenwerte alt/kante stimmen mit der Basis überein, ohne Git aus der Fixture (Review #442 B2, #443 B1)", () => {
     const fx = ladeBasisFixture(WURZEL);
     expect(fx.schnitte.Personal.basis.startsWith(BASIS)).toBe(true);
-    expect(abgleichMitFixture(fx, "Personal", PERSONAL_ZUORDNUNG, lies)).toEqual([]);
+    expect(abgleichMitFixture(fx, "Personal", PERSONAL_ZUORDNUNG, (d) => ohneWCrystalB(d, lies(d)))).toEqual([]);
   });
 
   it("Gegenprobe: Fixture gleich dem Basis-Quelltext (git show); ohne Git-Verlauf sichtbar übersprungen", (ctx) => {
@@ -168,7 +171,7 @@ describe("V4-3b Personal: Farbe der Personalakte", () => {
    (aktionenStammdaten.toggleWochentag), die der Knopf aufruft. Keine Uhr im Test, kein Netz.
    ========================================================================== */
 describe("A11Y-1: Arbeitstage und Nachtbalken der Personalakte", () => {
-  const HAKEN = 'd="m4.6 12.4 4.8 4.8L19.4 6.6"';
+  const HAKEN = 'd="M5 12l5 5l10 -10"';
   const q = () => ohneKommentare(lies("src/ansichten/personalakte.jsx"));
 
   /** Bestand mit Leitung (staff.edit) und einer Person in Teilzeit „feste Wochentage“. */
@@ -230,8 +233,11 @@ describe("A11Y-1: Arbeitstage und Nachtbalken der Personalakte", () => {
       expect(balken, `${thema}: Nachtbalken`).toBeGreaterThanOrEqual(3);
       werte[thema] = { haken: Math.round(haken * 100) / 100, balken: Math.round(balken * 100) / 100 };
     }
-    /* Festgeschrieben (Stand A11Y-1); vorher Nachtbalken 2,25 hell / 2,07 dunkel (C.lineStark). */
-    expect(werte).toEqual({ hell: { haken: 10.61, balken: 4.14 }, dunkel: { haken: 10.79, balken: 4.41 } });
+    /* Festgeschrieben (Stand A11Y-1); vorher Nachtbalken 2,25 hell / 2,07 dunkel (C.lineStark).
+       V4-Tokens Version 2 (Designreferenz 2026-12-03): neu festgeschrieben, Schwellen unverändert erfüllt;
+       Stand A11Y-1 war hell 10,61/4,14, dunkel 10,79/4,41. */
+    /* Version 4 (Crystal 1.5) + R1 (20.12.2026): Balken-Kontrast steigt (hell 4,04->4,55, dunkel 5,93->7,13). */
+    expect(werte).toEqual({ hell: { haken: 10.65, balken: 4.55 }, dunkel: { haken: 11.98, balken: 7.13 } });
   });
 });
 
@@ -342,10 +348,13 @@ describe("A11Y-2: Nachtbalken der Personalakte", () => {
       for (const k of ["balken", "aktuell", "marker", "buchstabe"]) expect(w[k], `${thema}: ${k}`).toBeGreaterThanOrEqual(3);
       werte[thema] = w;
     }
-    /* aktuellGegenBalken bleibt unter 3:1 (1,78/2,50); deshalb das Merkmal ohne Farbe (Buchstabe fett, unterstrichen). */
+    /* aktuellGegenBalken bleibt unter 3:1 (1,52/1,66); deshalb das Merkmal ohne Farbe (Buchstabe fett, unterstrichen).
+       V4-Tokens Version 2 (Designreferenz 2026-12-03): neu festgeschrieben, alle Schwellen erfüllt; Stand A11Y-2 war
+       hell 4,14/7,36/14,74/7,55/1,78, dunkel 4,41/11,03/12,98/8,71/2,5. */
     expect(werte).toEqual({
-      hell: { balken: 4.14, aktuell: 7.36, marker: 14.74, buchstabe: 7.55, aktuellGegenBalken: 1.78 },
-      dunkel: { balken: 4.41, aktuell: 11.03, marker: 12.98, buchstabe: 8.71, aktuellGegenBalken: 2.5 },
+      /* Version 4 (Crystal 1.5) + R1/Q5 (20.12.2026): hell accent #90432d->#8f412b (balken 4,55 unverändert, aktuell 6,73->6,88, aktuellGegenBalken 1,48->1,51). */
+      hell: { balken: 4.55, aktuell: 6.88, marker: 14.17, buchstabe: 6.65, aktuellGegenBalken: 1.51 },
+      dunkel: { balken: 7.13, aktuell: 12.72, marker: 16.42, buchstabe: 10.84, aktuellGegenBalken: 1.78 },
     });
   });
 

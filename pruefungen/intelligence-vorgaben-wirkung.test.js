@@ -248,7 +248,8 @@ describe("4. Einbindung: Befundkatalog, Selbstplanung, Betriebsrat, Bestätigung
   it("Betriebsrat: Bestätigungen zu Vorgaben erscheinen nur als „sonstiges“, nie mit der Vorgabe-Kennung (Entscheidung 1.2)", () => {
     const eintrag = (regel) => ({ datum: `${TAG}`, stufe: "achtung", befunde: [{ regel, stufe: "achtung" }] });
     const w = [1, 2, 3].map(() => eintrag("vorgabeMuss"));
-    const z = bestaetigungenBetriebsrat(w);
+    /* W211 (G1): Zähler nur im Sichtkontext mit abgeschlossenem Monat und abgelaufener Frist. */
+    const z = bestaetigungenBetriebsrat(w, { betrieb: { einstellungen: {}, monatsabschluss: { [TAG.slice(0, 7)]: { abgeschlossen: true, verlauf: [{ art: "abschluss" }] } } }, laufenderTag: "2099-01-01" });
     expect(z.map((x) => x.regel)).toEqual(["sonstiges"]);
     expect(JSON.stringify(z)).not.toMatch(/vorgabe/i);
   });

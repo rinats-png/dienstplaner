@@ -10,8 +10,9 @@
    Was der Server dennoch abweist, zeigt „Nicht gespeichert“ mit seinem Text (src/speicher.js, Lage „schichtmodell“).
 
    Sichtbar nur für Rollen, die heute Schichtfolge und Personal pflegen (wie der Server: (org.edit oder pattern.edit)
-   und staff.edit). Keine Anzeige „Mein Schichtmodell“ für Beschäftigte (ENTSCHEIDUNGSLISTE P2-19 (d)) und keine
-   Wirkung auf die Planrechnung (P2-4 Punkt 6): Der Hinweis oben sagt das ausdrücklich.
+   und staff.edit). Keine Anzeige „Mein Schichtmodell“ für Beschäftigte (ENTSCHEIDUNGSLISTE P2-19 (d)). Der Hinweis
+   oben sagt, ob die Modelle auf die Planrechnung wirken (P2-4 Punkt 6): „noch ohne Wirkung“ oder — meldet der Server die
+   Wirkung für diesen Betrieb — „wirkt ab/seit“ dem festgeschriebenen Beginn.
    ========================================================================== */
 import { useMemo, useState } from "react";
 import { Btn, Card, CardHead, Field, Inp, Sel, Lab, Feldfehler } from "../ui/bausteine.jsx";
@@ -19,12 +20,14 @@ import { Hinweisband, Fehlerband } from "../gestalt/ansichten.jsx";
 import { Zelle } from "../ui/leisten.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
-import { heute as heuteBetrieb } from "../lib/datum.js";
+import { heute as heuteBetrieb, MON, fDatum } from "../lib/datum.js";
+import { schichtmodellWirkungAktiv, schichtmodellStichtag } from "../../server/lib/fachpruefung.mjs";
 import { schichtmodellPflegeAn } from "../lib/schichtmodell-schalter.js";
 import {
   BETRIEB_MODELL, SCHICHTMODELL_GRENZEN, FREI, folgeLesen, folgeText, unbekannteKennungen, zykluslaengeText,
   neueKennung, alleZuordnungsKennungen, nutzerDesModells, entwurfPruefen, mitModellen, mitZuordnungen, modelleVon,
   zuordnungenDerPerson, personName, lageAm, zeitraumText, zuordnungBegonnen, plusTage, darfSchichtmodelle, wirksamePerson,
+  fassungsMonate, fassungenDesModells, fassungStand, mitFassungen, fassungAbsage, FASSUNGEN_JE_MODELL,
 } from "../lib/schichtmodelle-pflege.js";
 
 /* Rechte wie der Server (feste Matrix, Review zu PR 423 A1): src/lib/schichtmodelle-pflege.js. */
@@ -43,6 +46,85 @@ function FolgeVorschau({ tage, map }) {
       {zu.map((t, i) => <Zelle key={i} da={map[t]} size={18} blass />)}
       {tage.length > VORSCHAU_TAGE && <span style={{ fontSize: 12, color: C.dim, alignSelf: "center", marginLeft: 4 }}>
         … +{tage.length - VORSCHAU_TAGE}</span>}
+    </div>);
+}
+
+/* ------------------------------ Fassungen (W202) ------------------------------ */
+/* A-3 P2-24 (b), Entscheidung 03.12.2026: versionierte Fassungen eines Modells mit Gültigkeitsbeginn. Der Server ist
+   fertig (Kern der Schichtmodelle und Prüfung der Fassungen auf dem Server); hier nur die Pflege. Neu nur zu einem
+   Monatsersten nach heute; begonnene Fassungen bleiben sichtbar und unverändert (Historie). Vorprüfung wie der Server
+   (entwurfPruefen); was der Server dennoch abweist, zeigt „Nicht gespeichert“ (Lage „schichtmodell“). Nur bestehende
+   Bausteine und Klassen (raster, stitel, ssub, filterleiste) — keine eigenen Inline-Stile (W109). */
+const monatName = (d) => `${MON[Number(String(d).slice(5, 7)) - 1]} ${String(d).slice(0, 4)}`;
+const STAND_TEXT = { abgeloest: () => "abgelöst", gilt: (d) => `gilt seit ${monatName(d)}`, geplant: (d) => `geplant ab ${monatName(d)}` };
+
+export function FassungenPflege({ m, modellId, heute, akt, onSchliessen }) {
+  const modell = modelleVon(m).find((x) => x.id === modellId) || null;
+  const liste = fassungenDesModells(m, modellId);
+  const belegt = new Set(liste.map((f) => f.gueltigAb));
+  const monate = fassungsMonate(heute).filter((d) => !belegt.has(d));
+  const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
+  /** Die Tage, die an einem Tag gälten: letzte Fassung bis dahin, sonst die Grundfassung. */
+  const tageAm = (d) => { let t = modell ? modell.tage : []; for (const f of liste) if (f.gueltigAb <= d && Array.isArray(f.tage)) t = f.tage; return t; };
+  const [ab, setAbRoh] = useState(monate[0] || "");
+  const [folge, setFolge] = useState(folgeText(tageAm(monate[0] || "")));
+  const [fehler, setFehler] = useState(/** @type {{ titel: string, text: string } | null} */ (null));
+  if (!modell) return null;
+  const tage = folgeLesen(folge);
+  const unbekannt = unbekannteKennungen(tage, m.dienstarten);
+  const text = (t) => (Array.isArray(t) ? t.map((x) => (x === FREI ? "frei" : map[x] ? map[x].kurz : x)).join(" ") : "");
+  const setAb = (d) => { setAbRoh(d); setFolge(folgeText(tageAm(d))); setFehler(null); };
+  const schreiben = (neu, meldung) => {
+    const f = entwurfPruefen(m, mitFassungen(m, modellId, neu), heute);
+    if (f) { setFehler(fassungAbsage(f)); return; }
+    setFehler(null);
+    akt.setzeSchichtmodellFassungen(modellId, neu, meldung);
+  };
+  const begonnen = liste.some((f) => f.gueltigAb <= heute);
+  return (
+    <div data-testid="fassungen-pflege">
+      <h3 className="stitel">Fassungen: {modell.name}</h3>
+      <p className="ssub">Eine Fassung ändert die Dienste je Zyklustag ab einem Monatsersten, nicht die Zykluslänge
+        ({zykluslaengeText(modell.tage.length)}). Neue Fassungen gelten frühestens ab dem nächsten Monatsersten; begonnene
+        bleiben, wie sie sind.</p>
+      <table className="raster">
+        <thead><tr><th>Gültig</th><th>Folge</th><th>Stand</th><th>Aktion</th></tr></thead>
+        <tbody>
+          <tr><td>Grundfassung</td><td>{text(modell.tage)}</td><td>{begonnen ? "abgelöst" : "gilt"}</td><td /></tr>
+          {liste.map((f) => {
+            const stand = fassungStand(f, liste, heute);
+            return (
+              <tr key={f.gueltigAb}>
+                <td>ab {monatName(f.gueltigAb)}</td>
+                <td>{text(f.tage)}</td>
+                <td>{STAND_TEXT[stand](f.gueltigAb)}</td>
+                <td>{stand === "geplant" && <Btn size="sm" kind="quiet" aria-label={`Fassung ab ${monatName(f.gueltigAb)} entfernen`}
+                  onClick={() => schreiben(liste.filter((x) => x !== f), `Fassung ab ${monatName(f.gueltigAb)} von „${modell.name}“ entfernt`)}>
+                  Entfernen</Btn>}</td>
+              </tr>);
+          })}
+        </tbody>
+      </table>
+      {monate.length > 0 && liste.length < FASSUNGEN_JE_MODELL && <div>
+        <Field label="Gültig ab (Monatserster)">
+          <Sel value={ab} aria-label="Gültig ab (Monatserster)" onChange={(e) => setAb(e.target.value)}>
+            {monate.map((d) => <option key={d} value={d}>{monatName(d)}</option>)}
+          </Sel>
+        </Field>
+        <Field label="Folge der Zyklustage dieser Fassung"
+          hint={`${zykluslaengeText(modell.tage.length)} wie das Modell; Kürzel der Dienstarten getrennt durch Leerzeichen, „-“ oder „frei“ für einen freien Tag.`}>
+          <Inp value={folge} spellCheck={false} aria-invalid={unbekannt.length ? "true" : undefined}
+            onChange={(e) => { setFolge(e.target.value); setFehler(null); }} />
+        </Field>
+        <Feldfehler text={unbekannt.length ? `Unbekannte Kürzel: ${unbekannt.join(", ")}. Erlaubt sind die Dienstarten des Betriebs und „-“.` : null} />
+      </div>}
+      {fehler && <Fehlerband><b>{fehler.titel}.</b> {fehler.text}</Fehlerband>}
+      <div className="filterleiste">
+        {monate.length > 0 && liste.length < FASSUNGEN_JE_MODELL && <Btn kind="primary" size="sm" disabled={!ab || !tage.length || unbekannt.length > 0}
+          onClick={() => schreiben([...liste, { gueltigAb: ab, tage }], `Fassung ab ${monatName(ab)} für „${modell.name}“ angelegt`)}>
+          Fassung anlegen</Btn>}
+        <Btn kind="quiet" size="sm" onClick={onSchliessen}>Schließen</Btn>
+      </div>
     </div>);
 }
 
@@ -104,6 +186,7 @@ function ModellEditor({ m, start, heute, onUebernehmen, onAbbrechen }) {
 function ModellListe({ m, heute, akt }) {
   const [bearbeitet, setBearbeitet] = useState(/** @type {any} */ (null));
   const [fehler, setFehler] = useState(null);
+  const [fassungenFuer, setFassungenFuer] = useState(/** @type {string | null} */ (null));
   const modelle = modelleVon(m);
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const neu = () => setBearbeitet({ id: neueKennung("sm", modelle.map((x) => x.id)), name: "", tage: [] });
@@ -126,23 +209,29 @@ function ModellListe({ m, heute, akt }) {
           Noch kein eigenes Schichtmodell. Ohne Zuordnung gilt für jede Person die Schichtfolge des Betriebs.</p>}
         {modelle.map((x) => {
           const nutzer = nutzerDesModells(m, x.id);
+          const geplant = fassungenDesModells(m, x.id).filter((f) => f.gueltigAb > heute).length;
           return (
             <div key={x.id} className="karte" style={{ padding: 16, marginBottom: 13 }} data-testid="schichtmodell-eintrag">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 14.5, fontWeight: 600, overflowWrap: "anywhere" }}>{x.name}</div>
                   <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4, ...NUM }}>
-                    {zykluslaengeText(x.tage.length)} · {nutzer.length === 1 ? "1 Person zugeordnet" : `${nutzer.length} Personen zugeordnet`}</div>
+                    {zykluslaengeText(x.tage.length)} · {nutzer.length === 1 ? "1 Person zugeordnet" : `${nutzer.length} Personen zugeordnet`}
+                    {geplant > 0 && ` · ${geplant === 1 ? "1 Fassung geplant" : `${geplant} Fassungen geplant`}`}</div>
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   <Btn size="sm" disabled={!!bearbeitet} onClick={() => { setFehler(null); setBearbeitet(kopie(x)); }}
                     aria-label={`Schichtmodell ${x.name} bearbeiten`}>Bearbeiten</Btn>
+                  <Btn size="sm" disabled={!!bearbeitet} aria-expanded={fassungenFuer === x.id}
+                    onClick={() => setFassungenFuer(fassungenFuer === x.id ? null : x.id)}
+                    aria-label={`Fassungen des Schichtmodells ${x.name}`}>Fassungen</Btn>
                   <Btn size="sm" kind="quiet" disabled={!!bearbeitet || nutzer.length > 0} onClick={() => entfernen(x)}
                     aria-label={`Schichtmodell ${x.name} entfernen`}
                     title={nutzer.length ? "Noch zugeordnet — zuerst die Zuordnungen ändern." : undefined}>Entfernen</Btn>
                 </div>
               </div>
               <FolgeVorschau tage={x.tage} map={map} />
+              {fassungenFuer === x.id && <FassungenPflege m={m} modellId={x.id} heute={heute} akt={akt} onSchliessen={() => setFassungenFuer(null)} />}
             </div>);
         })}
       </div>
@@ -277,6 +366,21 @@ function ZuordnungenJePerson({ m, heute, akt }) {
     </Card>);
 }
 
+/**
+ * Der Hinweis oben: Meldet der Server die Planwirkung für diesen Betrieb samt Beginn (schichtmodellWirkung und
+ * schichtmodellWirkungAb der Antwort, src/speicher.js), sagt er das mit dem Datum; sonst „noch ohne Wirkung“ (auch für
+ * einen Betrieb, der noch nicht freigegeben ist — der Server meldet dann keinen Beginn).
+ * @param {any} m Betrieb @param {string} heute Betriebstag
+ */
+export function wirkungHinweis(m, heute) {
+  const ab = schichtmodellWirkungAktiv() ? schichtmodellStichtag(m) : null;
+  if (!ab) return { titel: "Noch ohne Wirkung auf den Dienstplan",
+    text: "Eigene Schichtmodelle und ihre Zuordnungen werden gespeichert, geprüft und protokolliert. Der Dienstplan rechnet bis zur Freigabe weiter mit der Schichtfolge des Betriebs (oben)." };
+  const seit = heute >= ab;
+  return { titel: `Wirkt auf den Dienstplan ${seit ? "seit" : "ab"} ${fDatum(ab)}`,
+    text: `Der Dienstplan rechnet Dienst, Soll und Urlaubstage je Person ${seit ? "" : "ab diesem Tag "}nach den Zuordnungen unten; vor dem ${fDatum(ab)} gilt die Schichtfolge des Betriebs (oben).` };
+}
+
 /* ------------------------------ Ansicht ------------------------------ */
 /**
  * @param {{ sitz: any, akt: any, heuteTag?: string }} props heuteTag nur für Prüfungen (sonst der Betriebstag)
@@ -287,12 +391,12 @@ export function Schichtmodelle({ sitz, akt, heuteTag }) {
   if (!schichtmodellPflegeAn() || !darfSchichtmodelle(sitz)) return null;
   const m = sitz.mandant;
   const heute = heuteTag || heuteBetrieb();
+  const hinweis = wirkungHinweis(m, heute);
   return (
     <section aria-labelledby="schichtmodelle-titel" style={{ marginTop: 28 }} data-testid="schichtmodell-pflege">
       <h2 id="schichtmodelle-titel" style={{ fontSize: 18, fontWeight: 650, margin: "0 0 12px" }}>Schichtmodelle je Person</h2>
-      <Hinweisband ton="accent" titel="Noch ohne Wirkung auf den Dienstplan" role="note">
-        Eigene Schichtmodelle und ihre Zuordnungen werden gespeichert, geprüft und protokolliert. Der Dienstplan rechnet
-        bis zur Freigabe weiter mit der Schichtfolge des Betriebs (oben). Änderungen gelten frühestens ab morgen;
+      <Hinweisband ton="accent" titel={hinweis.titel} role="note">
+        {hinweis.text} Änderungen gelten frühestens ab morgen;
         vergangene, abgeschlossene und freigegebene Monate bleiben unverändert.
       </Hinweisband>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,360px),1fr))", gap: 16 }}>

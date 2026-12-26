@@ -28,6 +28,37 @@ import { inventar, jeHauptansicht, hauptansicht, ohneKommentare, HAUPTANSICHT_DA
 import { NichtGespeichert, Offlineleiste, SPEICHERLAGE } from "../src/ansichten/speicherlage.jsx";
 import { TeilwegLeiste } from "../src/ansichten/teilkonflikt.jsx";
 import { V4_RADIEN } from "../src/v4/tokens.js";
+import { ohneW2Nachtrag } from "./w2-nachtrag.mjs";
+import { ohneZugangstoer } from "./zugangstoer-nachtrag.mjs";
+import { ohneLuecken1212 } from "./luecken-1212-nachtrag.mjs";   // 12.12.: kleine Lücken aus den Browserdurchgängen, Kommentar dort
+import { ohneSpeicherfaelle } from "./speicherfaelle-nachtrag.mjs";
+import { ohnePlanung1213 } from "./planung-1213-nachtrag.mjs";
+import { ohneKonflikt409 } from "./konflikt409-nachtrag.mjs";   // Konfliktfenster: nicht Übernommenes nennen
+import { ohneFehlerzustaende1215 } from "./fehlerzustaende-1215-nachtrag.mjs";   // 15.12.: Lagen „sperre“ und „monatAbgeschlossen“ (jüngster Nachtrag, zuerst zurück)
+import { ohneAnwT031 } from "./anw-t03-1-nachtrag.mjs";   // ANW-T03-1: Absage rückt ins Bild (Kommentar dort)   // W2 Befund 5 (Lage „regel“), bewusste Abweichung
+/** Bewusste Abweichung (W3, W1-Livelauf 2026-12-03, Auftrag des Koordinators wie W2-Befund 5): genau ein Eintrag
+ *  „eintragFest“ in SPEICHERLAGE (403 UEBERGABE_UNVERAENDERLICH / DIENSTBUCH_…: der Eintrag ist fest, nicht die Rolle), dazu
+ *  (W1-Livelauf, zweites Paar) genau ein Eintrag „modulAus“ (403 MODUL_WIRKT_NICHT: das Modul wirkt nicht, nicht die Rolle).
+ *  Reine Daten (Titel, Text, verwerfen), kein Markup, kein Stil. Das Paar [neu, alt] wird vor dem W2-Nachtrag wörtlich
+ *  zurückgenommen (genau einmal). Inhalt: pruefungen/bereich-dienstbuch-uebergaben.test.js.
+ *  P18-10c (Koordinator 2026-12-03, W23): drei Paare am Ende — Import von standHinweis (angehängt), Props m und ym der
+ *  Offlineleiste und der Zusatz „Veröffentlichter Plan: Stand vom … (Version N).“ im vorhandenen Text; Zeilenzahl gleich,
+ *  kein Stil. Ohne ENTWURFSMODELL_AN null (Darstellung gleich). Inhalt: pruefungen/entwuerfe-p18-10c-beschaeftigte.test.js. */
+const NACHTRAG_W3_LAGE = JSON.parse(readFileSync(new URL("./fixtures/speicherlage-w3-nachtrag.json", import.meta.url), "utf8"));
+const ohneW3Lage = (datei, t) => (datei !== "src/ansichten/speicherlage.jsx" ? t : NACHTRAG_W3_LAGE.reduce((x, [neu, alt]) => {
+  if (x.split(neu).length !== 2) throw new Error(`W3-Nachtrag in ${datei} nicht genau einmal`);
+  return x.replace(neu, () => alt);
+}, t));
+import { ohneLesbarkeit } from "./lesbarkeit-nachtrag.mjs";   // Lage „nachtrag“ in SPEICHERLAGE (17.12., Kommentar dort)
+import { ohneW4bUxTeilweg } from "./w4b-ux-teilweg-1218-nachtrag.mjs";   // W4-B (18.12.): Einzelliste in teilkonflikt.jsx, Wechsel-Rückfrage in speicherlage.jsx
+import { ohneFb703Dialogfokus } from "./fb703-dialogfokus-nachtrag.mjs";   // FB7-03 (20.12.): Konfliktfenster nutzt useDialogFokus
+import { ohneVisFix1 } from "./w-vis-fix-1-nachtrag.mjs";
+import { ohneWCrystalASpeicherlage } from "./w-crystal-a-speicherlage-nachtrag.mjs";   // W-VIS-FIX-1: noprint-Klasse auf Offlineleiste
+import { ohneW16CrHighLever } from "./w16-cr-high-lever-nachtrag.mjs";   // W16-B-SPEICHERLAGE-STICKY: scrollMarginTop, Waise „ein.“, Pill „Uns schreiben“
+import { ohneW19PinFixes } from "./w19-pin-fixes-nachtrag.mjs";   // W19-PIN-FIXES: kein Doppeltext bei lage.text === lage.grund
+import { ohneW20bCrystalD1 } from "./w20b-crystal-d1-nachtrag.mjs";   // W20B-CRYSTAL-D1: BlattHinweis.Provider value={null} in UebernahmeRest
+import { ohneCr425LandscapePolish } from "./cr425-landscape-polish-nachtrag.mjs";   // CR425-LANDSCAPE-POLISH: Fehlertext-/ISO-Datumsanzeige, kein Doppel-Toast bei fremd
+import { ohneP29W10Dialogfokus } from "./p29-w10-dialogfokus-nachtrag.mjs";   // P29-W10: Teilkonfliktfenster mit inert, Escape-Capture & Fokusfalle
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE }
   from "./v4-radiusstufen.mjs";
 
@@ -64,7 +95,7 @@ const ATTRIBUTE_BASIS = {
 function rueckgerechnet(datei, tabelle = SPEICHERLAGE_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  const text = lies(datei).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const text = ohneW2Nachtrag(datei, ohneW3Lage(datei, ohneAnwT031(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneSpeicherfaelle(datei, ohnePlanung1213(datei, ohneKonflikt409(datei, ohneFehlerzustaende1215(datei, ohneLesbarkeit(datei, ohneW4bUxTeilweg(datei, ohneFb703Dialogfokus(datei, ohneVisFix1(datei, ohneWCrystalASpeicherlage(datei, ohneW16CrHighLever(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneCr425LandscapePolish(datei, ohneP29W10Dialogfokus(datei, lies(datei)))))))))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const st = stellen[i++];
     return st && st.stufe === stufe ? `borderRadius: ${st.alt}` : m;   // Fehler fällt über die Prüfsumme auf
   });
@@ -87,7 +118,7 @@ describe("V4-3b Speicherlage: Messung", () => {
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 49, V4-3d). */
     expect(e.voll).toBe(2);
     expect(e.inlineStil).toBe(49);
-    expect(e.dialog).toBe(3);
+    expect(e.dialog).toBe(4);   /* W-CRYSTAL-A: +1 <Fenster> statt window.confirm in Konfliktfenster */
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort())
       .toEqual([...HAUPTANSICHT_DATEIEN.Speicherlage].sort());
   }, 60000);
@@ -130,7 +161,7 @@ describe("V4-3b Speicherlage: Messung", () => {
 
   it("Feld- und ARIA-Attribute (role, aria-*, Codefeld) in Reihenfolge wie auf der Basis", () => {
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(lies(d));
+      const a = attributeIn(ohneW3Lage(d, ohneAnwT031(d, ohneZugangstoer(d, ohneSpeicherfaelle(d, ohnePlanung1213(d, ohneKonflikt409(d, ohneFehlerzustaende1215(d, ohneW4bUxTeilweg(d, ohneFb703Dialogfokus(d, ohneWCrystalASpeicherlage(d, ohneW16CrHighLever(d, ohneW19PinFixes(d, ohneW20bCrystalD1(d, ohneCr425LandscapePolish(d, ohneP29W10Dialogfokus(d, lies(d)))))))))))))))));   // W3-Nachtrag (u. a. IME-sicheres Enter am Codefeld) genau einmal zurück
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }
@@ -192,7 +223,7 @@ describe("V4-3b Speicherlage: Darstellung", () => {
   });
 
   it("Quelltext: die Stufe steht im selben Stilobjekt wie vorher", () => {
-    const q = ohneKommentare(lies(LAGE));
+    const q = ohneKommentare(ohneAnwT031(LAGE, ohneSpeicherfaelle(LAGE, ohnePlanung1213(LAGE, ohneKonflikt409(LAGE, ohneFehlerzustaende1215(LAGE, ohneFb703Dialogfokus(LAGE, ohneVisFix1(LAGE, ohneWCrystalASpeicherlage(LAGE, ohneW16CrHighLever(LAGE, ohneW19PinFixes(LAGE, ohneW20bCrystalD1(LAGE, ohneCr425LandscapePolish(LAGE, lies(LAGE))))))))))))));
     expect(q).toContain('<div role="alert" style={{ padding: "16px 20px", borderRadius: "var(--v4-r-mittel)", marginBottom: 20,\n      background: C.dangerLight, border: `1px solid ${C.danger}44` }}>');
     expect(q).toContain('<div role="status" style={{ padding: "12px 18px", borderRadius: "var(--v4-r-mittel)", marginBottom: 20,\n      background: C.warnLight, border: `1px solid ${C.warn}33`,');
     expect(ohneKommentare(lies(TEIL))).toContain('<div role="alert" style={{ padding: "12px 18px", borderRadius: "var(--v4-r-mittel)", marginBottom: 20, background: C.warnLight,');

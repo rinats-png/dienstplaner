@@ -15,7 +15,7 @@ nicht gebaut; geändert sind nur Auswahl, Anzeige, automatische Buchung und Bere
 |---|---|---|
 | 1 | geplant | mindestens ein Registry-Modul des Pakets ist `geplant` |
 | 2 | technisch implementiert | kein Modul `geplant`, aber Statusvertrag `pruefeModulStatus` verletzt (Abnahme `{ datum, nachweis }` fehlt, WP-19.13) |
-| 3 | getestet und abgenommen | alle Module des Pakets mit gültigem Abnahmenachweis, keine Betreiberfreigabe |
+| 3 | technisch fertig, im Testbetrieb freischaltbar – fachliche Abnahme offen (bis 2026-12-03: „getestet und abgenommen“; umbenannt in E-6 E6-2, weil der Nachweis `ABNAHME_LIVE` keine fachliche Abnahme ist) | alle Module des Pakets mit gültigem Abnahmenachweis, keine Betreiberfreigabe |
 | 4 | für Kunden freigegeben | + `PAKET_FREIGABEN[paket].stufe = "kunden"` (mit `datum`, `von`, `nachweis`) |
 | 5 | buchbar und abrechenbar | + `PAKET_FREIGABEN[paket].stufe = "buchbar"` |
 
@@ -118,6 +118,10 @@ ist nicht angefasst. Neue Datei `src/paketlogik.js` (reine Entscheidungslogik), 
 | (4) Pilot nie automatisch, nur gesonderte protokollierte Betreiberentscheidung mit Pflichtgrund | `pilotAktiv` verlangt `{ seit, von, grund }`; `setzePilot` fragt den Grund (Pflicht), `pilotSetzen` ohne Grund liefert null; `bLog` nennt den Grund; kein Selbststart-/Migrationspfad setzt Pilot (Test über `leerbetrieb.mjs`, `migration.js`, `erstbefuellung.mjs`) |
 | (5) Berechnung nur bei Zustand 5 UND Abrechnungsgrund | `abrechnungsGrund` (a: `m.paketZustimmungen[]` mit Paket, Preis, Intervall `monatlich`, Datum, Bestätiger; b: `m.paketGrundlage[]` je Paket mit Preis, Intervall, Datum, Betreiberkennung, Notiz — seit Nachtrag 2, siehe 7.5); einziger Rechenweg `mandantPaketkosten` (`paketlogik.js`) übergibt den Grund an `paketkosten`; ohne Grund: nicht berechnet, `ohneGrund` für den Hinweis; Betreiberkonsole: „Zustimmung festhalten“ (Bestätigungsdialog mit Paket, Preis, wiederkehrenden Kosten) und „Vertragsgrundlage festhalten“ |
 | (6) Eine verbindliche Freigabequelle | `PAKET_FREIGABEN` steht nur in `server/lib/paketstand.mjs`; `rechte.mjs`, `leerbetrieb.mjs`, `stufen.js`, `paketlogik.js` (und darüber `App.jsx`, `main.jsx`, `pruefung.jsx`) lesen sie von dort; Test prüft jeden Pfad auf Eigenkopien und das Verhalten mit injizierter Freigabe; Laufzeitschalter bleibt Folgepaket mit eigenem Rechte-/Auditkonzept |
+
+Seit 17.12.2026 kommt ein sechster `kann`-Aufrufer dazu: `src/ansichten/dienstarten.jsx` (Feld „Mindestanteil Fachkräfte“ je Dienstart nur bei wirkendem Merkmal `fachkraftquote`); er verändert keine Nutzungsrechte.
+
+Ebenfalls seit 17.12.2026 der siebte: `server/lib/engine/befunde.mjs` (`fachKraftQuoteDienste`, Fachkraftquote je Dienstart für den Planer, nur bei wirkendem Merkmal); er liest nur und verändert keine Nutzungsrechte.
 
 ### 7.2 Auflagen
 

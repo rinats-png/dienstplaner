@@ -19,8 +19,53 @@
     "vorlaeufig": true
   },
   {
+    "skript": "pruefung:k4-bericht",
+    "grund": "K4-P1: Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen der Betreiber gebündelt macht (Patch-Vorschlag in der PR-Beschreibung); danach diesen Eintrag entfernen.",
+    "vorlaeufig": true
+  },
+  {
+    "skript": "pruefung:import-planmuster",
+    "grund": "IMP-7: Analyse historischer Dienstpläne (nur lesend, Schalter CENTRIC_IMPORT_PLANMUSTER aus). Ein eigener Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen der Betreiber gebündelt macht; danach diesen Eintrag entfernen.",
+    "vorlaeufig": true
+  },
+  {
     "skript": "pruefung:rst5-migrationsprobe",
     "grund": "RST-5: lokaler Skriptlauf der synthetischen Migrationsprobe (echter Server, ≈ 2 min). Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen der Betreiber gebündelt macht (Patch-Vorschlag docs/acc45/workflow-patches/rst-5/README.md); danach diesen Eintrag entfernen.",
+    "vorlaeufig": true
+  },
+  {
+    "skript": "pruefung:gesamtlauf-lokal",
+    "grund": "Stabilisierung 15.12.2026 (S1): Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen nur mit ausdrücklicher Betreiberfreigabe erfolgen (geschützter Pfad); bis dahin läuft das Skript lokal als Teil von npm run pruefung. Nach dem Einbau diesen Eintrag entfernen.",
+    "vorlaeufig": true
+  },
+  {
+    "skript": "pruefung:ruecksprungsperre",
+    "grund": "S3 (Stabilisierung 15.12.2026): Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen nur mit ausdrücklicher Betreiberfreigabe erfolgen (geschützter Pfad); bis dahin läuft das Skript lokal als Teil von npm run pruefung. Nach dem Einbau diesen Eintrag entfernen.",
+    "vorlaeufig": true
+  },
+  {
+    "skript": "pruefung:wiederherstellungsprobe-abgrenzung",
+    "grund": "Stabilisierung 15.12.2026 (Entscheidung 5 Option B): Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen nur mit ausdrücklicher Betreiberfreigabe erfolgen (geschützter Pfad); bis dahin läuft das Skript lokal als Teil von npm run pruefung. Nach dem Einbau diesen Eintrag entfernen.",
+    "vorlaeufig": true
+  },
+  {
+    "skript": "pruefung:crystal-plan",
+    "grund": "Crystal 1.5 (Paket Start und Planung, 16.12.2026): Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen nur mit ausdrücklicher Betreiberfreigabe erfolgen (geschützter Pfad); bis dahin läuft das Skript lokal als Teil von npm run pruefung. Nach dem Einbau diesen Eintrag entfernen.",
+    "vorlaeufig": true
+  },
+  {
+    "skript": "pruefung:crystal-schale",
+    "grund": "Crystal 1.5, Paket Schale (16.12.2026): Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen nur mit ausdrücklicher Betreiberfreigabe erfolgen (geschützter Pfad); bis dahin läuft das Skript lokal als Teil von npm run pruefung. Nach dem Einbau diesen Eintrag entfernen.",
+    "vorlaeufig": true
+  },
+  {
+    "skript": "pruefung:crystal-qa",
+    "grund": "Crystal 1.5, QA-Werkzeug (16.12.2026): Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen nur mit ausdrücklicher Betreiberfreigabe erfolgen (geschützter Pfad); bis dahin läuft das Skript lokal als Teil von npm run pruefung. Nach dem Einbau diesen Eintrag entfernen.",
+    "vorlaeufig": true
+  },
+  {
+    "skript": "pruefung:crystal-designsystem",
+    "grund": "Crystal 1.5, Paket Designsystem (16.12.2026): Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen nur mit ausdrücklicher Betreiberfreigabe erfolgen (geschützter Pfad); bis dahin läuft das Skript lokal als Teil von npm run pruefung. Nach dem Einbau diesen Eintrag entfernen.",
     "vorlaeufig": true
   }
 ]

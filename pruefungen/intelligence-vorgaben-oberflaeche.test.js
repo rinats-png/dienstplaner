@@ -29,8 +29,10 @@ describe("Oberfläche", () => {
     expect(t).toContain("Neue Vorgabe");
     expect(t).toContain("0 von 5 aktiv");
   });
-  it("Enterprise zeigt keine Obergrenze, Business 25", () => {
-    expect(render(sitz([], "enterprise"))).not.toContain(" von ");
+  /* Nachtrag W192 (F8, 05.12.2026): Enterprise zeigt jetzt die Grenze 50 (gleich der Wirkgrenze im Plan), statt keine Obergrenze;
+     gezählt werden dort gleichzeitig wirksame Vorgaben (Nachbesserung nach Opus-Freigabe). */
+  it("Enterprise zeigt die Grenze 50 (F8), Business 25", () => {
+    expect(render(sitz([], "enterprise"))).toContain("0 von 50 wirksam");
     expect(render(sitz([V("a", "aktiv")], "pro"))).toContain("1 von 25 aktiv");
   });
   it("Liste: Name, Status, Stärke, Priorität, Grundlage; Aktivieren ist ohne Test gesperrt", () => {
@@ -39,10 +41,14 @@ describe("Oberfläche", () => {
     expect(t).toMatch(/<button[^>]*disabled=""[^>]*>Aktivieren<\/button>/);
     expect(t).toContain("Zuerst testen.");
   });
-  it("Schichtverantwortung, Beschäftigte und Betriebsrat bekommen den Abschnitt nicht (kein Markup, auch nicht bei vorhandenen Vorgaben)", () => {
-    for (const rolle of ["subplaner", "mitarbeiter", "betriebsrat"]) expect(render(sitz([V("a", "aktiv")], "basis", rolle)), rolle).toBe("");
-    /* Ohne das Feld (der Server liefert es nicht): nichts, auch nicht für die Planung. */
+  it("Schichtverantwortung und Beschäftigte bekommen den Abschnitt nicht; Betriebsrat liest ohne Schreibknöpfe (br-rechte=JA, 19.12.2026)", () => {
+    for (const rolle of ["subplaner", "mitarbeiter"]) expect(render(sitz([V("a", "aktiv")], "basis", rolle)), rolle).toBe("");
+    const br = render(sitz([V("a", "entwurf"), V("b", "aktiv")], null, "betriebsrat"));
+    for (const x of ["Interne Vorgaben", "Vorgabe a", "Vorgabe b", "1 aktiv", "nur die Leitung"]) expect(br, x).toContain(x);
+    for (const x of ["Bearbeiten", "Testen", "Aktivieren", "Deaktivieren", "Löschen", "Neue Vorgabe", "von 5"]) expect(br, x).not.toContain(x);
+    /* Ohne das Feld (der Server liefert es nicht): nichts, auch nicht für Planung oder Betriebsrat. */
     expect(render(sitz(undefined, "basis", "planer"))).toBe("");
+    expect(render(sitz(undefined, "basis", "betriebsrat"))).toBe("");
     expect(render({ ...sitz([V("a", "aktiv")]), rolle: "betreiber", person: { id: "b", rolle: "betreiber" } })).toBe("");
   });
   it("Leitung und Kundenrolle (org.edit) bekommen ihn; der Hinweis auf die Mitbestimmung nennt keine Sicht des Betriebsrats", () => {
@@ -69,7 +75,7 @@ describe("Oberfläche", () => {
     expect(m).not.toContain("Wirkt im Plan noch nicht");
   });
   it("Stufengrenzen aus stufen.js entsprechen dem Server", () => {
-    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: Infinity });
+    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: 50, corporate: 50, individual: 50 });   // Nachtrag W192 (F8) + P27-1 (corporate/individual): vorher Infinity
     expect(vorgabenGrenze("pro")).toBe(25);
   });
 });
@@ -102,7 +108,7 @@ describe("Einhängung in die Einstellungen", () => {
   it("die Einstellungen binden den Abschnitt hinter org.edit ein; die Betriebsverwaltung nicht", () => {
     const q = lies("../src/ansichten/einstellungen.jsx");
     expect(q).toContain('import { InterneVorgaben } from "./vorgaben.jsx";');
-    expect(q).toContain('{sitz.mandant && <InterneVorgaben sitz={sitz} akt={akt} />}');
+    expect(q).toContain('{sitz.mandant && <div id="einstellungen-vorgaben" className="p0-anker"><InterneVorgaben sitz={sitz} akt={akt} /></div>}');
     expect(lies("../src/App.jsx")).not.toContain("InterneVorgaben");
   });
   it("Aktionen stehen in der Einstellungs-Fabrik (keine 13. Fabrik) und gehen über mUpd (der Server prüft)", () => {

@@ -53,13 +53,14 @@
    ========================================================================== */
 
 import { randomBytes } from "node:crypto";
-import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
+import { mailNormieren, mailBrauchbar, hatSteuerzeichen } from "./adressen.mjs";
 import { neuHash, altHash } from "./codes.mjs";
 import { RANG } from "./rollenvergabe.mjs";
-import { herkunftsloseFeedsWiderrufen } from "./feedwiderruf.mjs";
+import { accountFeedsWiderrufen, herkunftsloseFeedsWiderrufen } from "./feedwiderruf.mjs";
 import { schluesselDesKontos, schluesselWiderrufenWenn } from "./sicherungsschluessel.mjs";
 import { vorgang } from "./schreibhalt.mjs";
-import { kontoSperreVermerken, mitgliedEntzugVermerken, passwortAbloesungVermerken } from "./kontowiderrufbuch.mjs";
+import { kontoSperreVermerken, mitgliedEntzugVermerken, passwortAbloesungVermerken, passwortAbloesungVormerken,
+  vormerkVerwerfen } from "./kontowiderrufbuch.mjs";
 
 /** Sicherungsschlüssel eines Kontos endgültig widerrufen (SI-P1). Ein Fehler lässt den Anlass nicht scheitern: Die
     Prüfung beim Gebrauch widerruft ohnehin. Das Ergebnis steht in der Antwort, damit ein Fehler nicht unsichtbar bleibt. */
@@ -235,15 +236,8 @@ const zeitOderNull = (w) => (typeof w === "string" && w ? w : null);
    jede dieser Ausgaben. Gezählt wird in Zeichen, nicht in Bytes. */
 const NAME_MAX = 80;
 const BETRIEB_MIN = 3;
-/* Steuer- und Zeilentrennzeichen, geprüft über den Codepoint statt über
-   einen Ausdruck mit Escapefolgen: In einem Regexliteral sind sie
-   unlesbar, und unlesbare Zeichenklassen sind die, die jemand später
-   falsch erweitert. */
-const hatSteuerzeichen = (s) => [...s].some((z) => {
-  const c = z.codePointAt(0);
-  return c < 0x20 || (c >= 0x7f && c <= 0x9f) || c === 0x2028 || c === 0x2029;
-});
-
+/* Steuer-, Bidi- und unsichtbare Formatierungszeichen werden zentral in
+   adressen.mjs (hatSteuerzeichen) geprüft. */
 const laenge = (s) => [...s].length;
 
 /**
@@ -330,12 +324,12 @@ class AblageFehler extends Error {
  *
  * @param {{email?: string, status?: string, passwort?: (string|null),
  *          emailVerifiziertAm?: (string|null), profil?: (object|null),
- *          selbstbedienung?: boolean}} o
+ *          selbstbedienung?: boolean, einwilligung?: (object|null)}} o
  * @returns {Promise<{ok: true, account: object}|{ok: false, grund: string}>}
  */
 export async function accountAnlegen(store, { email, status = "eingeladen",
   passwort = null, emailVerifiziertAm = null, profil = null,
-  selbstbedienung = false } = {}) {
+  selbstbedienung = false, einwilligung = null } = {}) {
   const emailNorm = mailNormieren(email);
   if (!mailBrauchbar(emailNorm)) return { ok: false, grund: "adresse" };
   if (!ACCOUNT_STATUS.includes(status)) return { ok: false, grund: "status" };
@@ -379,6 +373,10 @@ export async function accountAnlegen(store, { email, status = "eingeladen",
          Versuch genau diesen Raum wieder auf statt einen zweiten anzulegen
          (provisionierung.mjs). */
       testbetriebRaum: null,
+      /* SELBSTSTART-1: Nachweis der Zustimmung zu den Rechtstexten bei der Selbstregistrierung (einwilligung.mjs:
+         Stand, Textkennungen, Zeitpunkt). Nur mit selbstbedienung; sonst fehlt das Feld. */
+      ...(selbstbedienung && einwilligung ? { einwilligung: {
+        stand: String(einwilligung.stand), texte: [...einwilligung.texte].map(String), am: String(einwilligung.am) } } : {}),
     };
 
     /* Zwei Schreibvorgänge, und die Ablage kennt keine Transaktion. Die
@@ -415,6 +413,91 @@ export async function accountAnlegen(store, { email, status = "eingeladen",
 }
 
 /* --------------------------------------------------------------------------
+   UNBESTÄTIGTE SELBSTREGISTRIERUNGEN LÖSCHEN (W6e, Bedingung 2 aus dem Review W6d)
+
+   Eine Registrierung legt sofort ein Konto mit Name und Betriebsname an —
+   auch für eine fremde Adresse, die nie bestätigt wird. Ohne Frist blieben
+   diese Angaben für immer liegen (Speicherbegrenzung, Art. 5 Abs. 1 lit. e
+   DSGVO) und die Ablage wüchse mit jeder Registrierung. Gelöscht wird nur
+   Eindeutiges:
+
+     - selbst registriert (testbetriebOffenSeit), Status „eingeladen",
+     - Adresse nicht bestätigt, kein Passwort, kein begonnener oder
+       verbrauchter Testbetrieb,
+     - keine Mitgliedschaft und auch kein Generationsanker einer früheren
+       (mitglied:, mitgliedlauf:),
+     - seit UNBESTAETIGT_LOESCHEN_TAGE (Vorgabe 7) nicht angefasst
+       (`aktualisiert`; ein erneut angeforderter Link setzt die Frist neu).
+
+   Weg sind danach der Datensatz, sein Kennungszeiger und das Versandbuch
+   (regversand:). Seine Token sind dann längst abgelaufen (Bestätigung 24 h)
+   und gehen im selben Lauf mit tokenAufraeumen. Die Bremszähler der Adresse
+   (gepfefferter Prüfwert) laufen im Fenster ab und räumt sitzungsaufraeumen.
+   Ein eingeladenes Konto (ohne testbetriebOffenSeit) fasst dieser Lauf nie an.
+   -------------------------------------------------------------------------- */
+
+/** Vorgabe der Frist in Tagen. */
+export const UNBESTAETIGT_LOESCHEN_TAGE = 7;
+
+/** Die geltende Frist: ganze Zahl ≥ 1 aus CENTRIC_UNBESTAETIGT_LOESCHEN_TAGE, sonst die Vorgabe. */
+export function unbestaetigtLoeschenTage(env = process.env) {
+  const roh = String(env.CENTRIC_UNBESTAETIGT_LOESCHEN_TAGE ?? "").trim();
+  if (!/^\d+$/.test(roh) || Number(roh) < 1) return UNBESTAETIGT_LOESCHEN_TAGE;
+  return Number(roh);
+}
+
+const unbestaetigtLoeschbar = (a, grenzeMs) => !!a && typeof a === "object" && typeof a.id === "string"
+  && !!a.testbetriebOffenSeit && a.status === "eingeladen" && !a.emailVerifiziertAm && !a.passwort
+  && !a.testbetriebRaum && !a.testbetriebVerbrauchtAm
+  && Number.isFinite(Date.parse(a.aktualisiert || a.erstellt)) && Date.parse(a.aktualisiert || a.erstellt) <= grenzeMs;
+
+async function hatMitgliedschaftsspur(store, accountId) {
+  for (const praefix of [`${MITGLIED}${accountId}:`, `${MITGLIEDLAUF}${accountId}:`]) {
+    const { blobs } = await store.list({ prefix: praefix });
+    if (blobs.length) return true;
+  }
+  return false;
+}
+
+/**
+ * Ein Lauf. Wirft nicht; ein einzelnes Konto, das sich nicht prüfen oder löschen lässt, bleibt liegen (fehler++).
+ * @param {object} store
+ * @param {{jetzt?: () => number, tage?: number}} [o]
+ * @returns {Promise<{geloescht: number, fehler: number}>}
+ */
+export async function unbestaetigteSelbstregistrierungenLoeschen(store, { jetzt = Date.now,
+  tage = unbestaetigtLoeschenTage() } = {}) {
+  const grenze = jetzt() - tage * 24 * 60 * 60 * 1000;
+  let geloescht = 0, fehler = 0;
+  /** @type {string[]} */ const geloeschteIds = [];
+  let blobs;
+  try { ({ blobs } = await store.list({ prefix: ACCOUNT })); } catch { return { geloescht, fehler: 1 }; }
+  for (const b of blobs) {
+    try {
+      const vorab = await store.get(b.key, { type: "json" });
+      if (!unbestaetigtLoeschbar(vorab, grenze)) continue;
+      const weg = await nacheinander(b.key, async () => {
+        const a = await store.get(b.key, { type: "json" });
+        if (!unbestaetigtLoeschbar(a, grenze)) return false;
+        if (await hatMitgliedschaftsspur(store, a.id)) return false;
+        await store.delete(b.key);
+        const zeiger = await store.get(kontoIdSchluessel(a.id), { type: "json" }).catch(() => null);
+        if (zeiger && zeiger.schluessel === b.key) await store.delete(kontoIdSchluessel(a.id)).catch(() => {});
+        await store.delete(`regversand:${a.id}`).catch(() => {});
+        return true;
+      });
+      if (weg) { geloescht++; geloeschteIds.push(String(vorab.id)); }
+    } catch { fehler++; }
+  }
+  /* S-4 (loeschbuch.mjs): gelöschte Konten ins Löschbuch — eine ältere Sicherung bringt sie nie zurück. */
+  if (geloeschteIds.length) {
+    const { erfassungAn, loeschungenVermerken } = await import("./loeschbuch.mjs");
+    if (erfassungAn()) await loeschungenVermerken(store, geloeschteIds.map((accountId) => ({ art: "konto", accountId })));
+  }
+  return { geloescht, fehler };
+}
+
+/* --------------------------------------------------------------------------
    ACCOUNT LESEN
    -------------------------------------------------------------------------- */
 
@@ -433,6 +516,19 @@ export async function accountLesenPerMail(store, email) {
     if (a) return a;
   }
   const a = await store.get(ACCOUNT + altHash(m), { type: "json" }).catch(() => null);
+  return a || null;
+}
+
+/** Wie accountLesenPerMail, reicht aber Ablagefehler weiter (damit Anmeldung 503 statt 401 liefert). */
+export async function accountLesenPerMailStreng(store, email) {
+  const m = mailNormieren(email);
+  if (!mailBrauchbar(m)) return null;
+  const neu = neuHash(m);
+  if (neu) {
+    const a = await store.get(ACCOUNT + neu, { type: "json" });
+    if (a) return a;
+  }
+  const a = await store.get(ACCOUNT + altHash(m), { type: "json" });
   return a || null;
 }
 
@@ -532,9 +628,17 @@ export async function accountAendern(store, accountId, felder) {
     neu.erstellt = stand.erstellt;
     neu.email = stand.email;
     neu.emailNorm = stand.emailNorm;
+    /* BE-1 (Review W13): zweiphasig wie E7-1 — ein abzulösender Prüfwert wird VOR dem Schreiben der Ablage vorgemerkt
+       (kontowiderrufbuch.mjs); scheitert die Ablage, wird die Vormerkung verworfen (niemand ausgesperrt). */
+    const passwortAbgeloest = "passwort" in felder && typeof stand.passwort === "string" && stand.passwort.startsWith("s1$")
+      && stand.passwort !== neu.passwort;
+    const marke = passwortAbgeloest
+      ? await passwortAbloesungVormerken(store, stand.id, stand.passwort, typeof neu.passwort === "string" ? neu.passwort : null)
+      : null;
     try {
       await store.setJSON(accountSchluessel(stand.emailNorm), neu);
     } catch (e) {
+      if (marke) await vormerkVerwerfen(store, marke, 1);
       throw new AblageFehler(`Account konnte nicht geändert werden: ${e && e.message}`, e);
     }
     /* BE-1 Rest (kontowiderrufbuch.mjs): Wird ein vorhandener Prüfwert ABGELÖST (anderer Wert oder null), kommt seine
@@ -543,13 +647,19 @@ export async function accountAendern(store, accountId, felder) {
        Scheitert das Buch, bleibt die Änderung wirksam: `kontobuch.geschrieben: false` („Widerruf wirksam,
        Widerrufbuch nicht beschrieben“), Nachtrag, /gesund-Warnung, der nächste Eintrag oder Start holt nach. Das erste
        Passwort (vorher keins) trägt nichts ein. Weder Prüfwert noch Kennung gehen in das Ergebnis. */
-    if ("passwort" in felder && typeof stand.passwort === "string" && stand.passwort.startsWith("s1$")
-        && stand.passwort !== neu.passwort) {
+    if (passwortAbgeloest) {
       const kontobuch = await passwortAbloesungVermerken(store, stand.id, stand.passwort);
       return { ok: true, account: neu, kontobuch, ...(kontobuch.geschrieben ? {} : { widerrufWirksam: true }) };
     }
     return { ok: true, account: neu };
   });
+}
+
+/** Personenbindungen eines Kontos über alle Mitgliedschaften (für den Feed-Widerruf). */
+async function accountFeedBindungen(store, accountId) {
+  return (await mitgliedschaftenDesAccounts(store, accountId))
+    .filter((m) => m && m.person !== null && m.person !== undefined && typeof m.mandantId === "string")
+    .map((m) => ({ raum: m.raum, mandantId: m.mandantId, personId: String(m.person) }));
 }
 
 /** Passwort setzen: Prüfwert ablegen, Zeitpunkt vermerken, Sitzungen der
@@ -564,13 +674,60 @@ export async function passwortSetzen(store, accountId, prueftext) {
     ...(a.status === "eingeladen" ? { status: "aktiv" } : {}),
   });
   /* SI-P1: Eine ÄNDERUNG des Passworts (es gab schon eins) beendet die Sicherungsschlüssel des Kontos dauerhaft.
-     Das erste Passwort ändert nichts: Es gibt noch keine Schlüssel. Vor der Änderung muss die Warnung erscheinen
+     PB-41 (E-21): Außerdem werden die eigenen Kalender-Feeds (und herkunftslose Altfeeds der gebundenen Personen)
+     widerrufen; das erste Passwort ändert nichts. Vor der Änderung muss die Warnung erscheinen
      (sicherungsschluessel.mjs, SK_WARNUNG_PASSWORT, schluesselDesKontosZaehlen). */
   if (erg && erg.ok && a.passwort) {
     const sk = await schluesselDesKontosWiderrufen(accountId, "passwort-geaendert");
-    return { ...erg, sicherungsschluessel: sk };
+    const kalenderFeeds = await accountFeedBindungen(store, accountId)
+      .then((bindungen) => accountFeedsWiderrufen(store, accountId, bindungen))
+      .catch(() => ({ widerrufen: 0, fehler: 1 }));
+    return { ...erg, sicherungsschluessel: sk, kalenderFeeds };
   }
   return erg;
+}
+
+/**
+ * Erneuert ausschließlich den gespeicherten Passwort-Prüfwert eines aktiven
+ * Kontos (transparentes scrypt-Rehash auf höhere Kennwerte, SI-P14).
+ * CAS-geschützt: läuft nur, wenn `stand.passwort` noch exakt `alterPrueftext`
+ * ist. `epoche`, `passwortGeaendert`, Sicherungsschlüssel und Kalender-Feeds
+ * bleiben bewusst unverändert; der abgelöste Prüfwert wird wie bei jeder
+ * Ersetzung im Konto-Widerrufbuch vermerkt (BE-1).
+ * @param {object} store
+ * @param {string} accountId
+ * @param {string} alterPrueftext
+ * @param {string} neuerPrueftext
+ * @returns {Promise<{ok: true, account: object, kontobuch?: object, widerrufWirksam?: boolean}|{ok: false, grund: string}>}
+ */
+export async function passwortPruefwertErneuern(store, accountId, alterPrueftext, neuerPrueftext) {
+  if (typeof alterPrueftext !== "string" || !alterPrueftext) return { ok: false, grund: "geaendert" };
+  if (typeof neuerPrueftext !== "string" || !neuerPrueftext.startsWith("s1$")) return { ok: false, grund: "ungueltig" };
+  if (neuerPrueftext === alterPrueftext) return { ok: false, grund: "unveraendert" };
+  const alt = await accountLesenPerId(store, accountId);
+  if (!alt || alt.status !== "aktiv") return { ok: false, grund: "unbekannt" };
+  return nacheinander(accountSchluessel(alt.emailNorm), async () => {
+    const stand = await accountLesenPerId(store, accountId);
+    if (!stand || stand.status !== "aktiv") return { ok: false, grund: "unbekannt" };
+    if (stand.passwort !== alterPrueftext) return { ok: false, grund: "geaendert" };
+    const neu = { ...stand, passwort: neuerPrueftext, aktualisiert: jetztISO() };
+    const passwortAbgeloest = typeof stand.passwort === "string" && stand.passwort.startsWith("s1$")
+      && stand.passwort !== neu.passwort;
+    const marke = passwortAbgeloest
+      ? await passwortAbloesungVormerken(store, stand.id, stand.passwort, neuerPrueftext)
+      : null;
+    try {
+      await store.setJSON(accountSchluessel(stand.emailNorm), neu);
+    } catch (e) {
+      if (marke) await vormerkVerwerfen(store, marke, 1);
+      throw new AblageFehler(`Passwort-Prüfwert konnte nicht erneuert werden: ${e && e.message}`, e);
+    }
+    if (passwortAbgeloest) {
+      const kontobuch = await passwortAbloesungVermerken(store, stand.id, stand.passwort);
+      return { ok: true, account: neu, kontobuch, ...(kontobuch.geschrieben ? {} : { widerrufWirksam: true }) };
+    }
+    return { ok: true, account: neu };
+  });
 }
 
 /** Die Adresse ist als erreichbar bestätigt. */
@@ -586,8 +743,14 @@ export async function epocheErhoehen(store, accountId) {
   const a = await accountLesenPerId(store, accountId);
   if (!a) return { ok: false, grund: "unbekannt" };
   const erg = await accountAendern(store, accountId, { epoche: (Number(a.epoche) || 1) + 1 });
-  /* SI-P1: Ein Sicherheitsreset beendet die Sicherungsschlüssel des Kontos dauerhaft (wie eine Passwortänderung). */
-  if (erg && erg.ok) return { ...erg, sicherungsschluessel: await schluesselDesKontosWiderrufen(accountId, "sicherheitsreset") };
+  /* SI-P1 / PB-41 (E-21): Ein Sicherheitsreset beendet die Sicherungsschlüssel und die eigenen Kalender-Feeds dauerhaft. */
+  if (erg && erg.ok) {
+    const sk = await schluesselDesKontosWiderrufen(accountId, "sicherheitsreset");
+    const kalenderFeeds = await accountFeedBindungen(store, accountId)
+      .then((bindungen) => accountFeedsWiderrufen(store, accountId, bindungen))
+      .catch(() => ({ widerrufen: 0, fehler: 1 }));
+    return { ...erg, sicherungsschluessel: sk, kalenderFeeds };
+  }
   return erg;
 }
 
@@ -666,10 +829,7 @@ export async function accountSperren(store, accountId) {
     /* SI-P1: Die Sperre beendet die Sicherungsschlüssel dieses Kontos dauerhaft; eine spätere Entsperrung belebt sie nicht. */
     sk = await schluesselDesKontosWiderrufen(accountId, "konto-gesperrt");
     try {
-      const bindungen = (await mitgliedschaftenDesAccounts(store, accountId))
-        .filter((m) => m && m.person !== null && m.person !== undefined && typeof m.mandantId === "string")
-        .map((m) => ({ raum: m.raum, mandantId: m.mandantId, personId: String(m.person) }));
-      await herkunftsloseFeedsWiderrufen(store, bindungen);
+      await herkunftsloseFeedsWiderrufen(store, await accountFeedBindungen(store, accountId));
     } catch { /* die Sperre gilt; der Altfeed bleibt bis zur Prüfung der Person */ }
     /* BE-1 (kontowiderrufbuch.mjs): ZUERST die Ablage (oben, wirkt sofort), DANN das Konto-Widerrufbuch, damit die
        Sperre jeden Rücksprung überlebt. Scheitert das Buch, bleibt die Sperre wirksam: `kontobuch.geschrieben: false`
@@ -912,12 +1072,12 @@ export async function mitgliedschaftGenerationNachtragen(store, accountId, raum)
  * @param {{accountId?: string, raum?: string, betrieb?: number,
  *          mandantId?: string, person?: (string|null), rolle?: string,
  *          einheit?: (string|null), status?: string,
- *          eingeladenVon?: (string|null)}} o
+ *          eingeladenVon?: (string|null), ersetztEntzogene?: boolean}} o
  * @returns {Promise<{ok: true, mitgliedschaft: object}|{ok: false, grund: string}>}
  */
 export async function mitgliedschaftAnlegen(store, { accountId, raum, betrieb = 0,
   mandantId, person = null, rolle, einheit = null, status = "eingeladen",
-  eingeladenVon = null } = {}) {
+  eingeladenVon = null, ersetztEntzogene = false } = {}) {
   if (!accountId || typeof accountId !== "string") return { ok: false, grund: "accountId" };
   if (!raumErlaubt(raum))
     return { ok: false, grund: DEMO.test(String(raum)) ? "demoraum" : "raum" };
@@ -940,7 +1100,12 @@ export async function mitgliedschaftAnlegen(store, { accountId, raum, betrieb = 
     /* Auch eine entzogene Mitgliedschaft steht im Weg: Sie ist der Beleg,
        dass es sie gab. Eine Wiederaufnahme ist ein eigener Vorgang — sie
        soll den Grabstein nicht stillschweigend überschreiben. */
-    if (vorhanden) return { ok: false, grund: "vorhanden" };
+    /* Dieser eigene Vorgang ist nur das Betreiberwerkzeug (betreiber-wiedererteilung.mjs): derselbe Grabstein, dieselbe
+       Person im selben Betrieb; der entzogene Stand bleibt als Vorgeschichte im Datensatz. */
+    const grabstein = vorhanden && ersetztEntzogene === true && vorhanden.status === "entzogen"
+      && vorhanden.accountId === accountId && vorhanden.raum === raum && vorhanden.mandantId === mandantId.trim()
+      && vorhanden.person === person ? vorhanden : null;
+    if (vorhanden && !grabstein) return { ok: false, grund: "vorhanden" };
 
     /* Die Generation dieser Beziehung. Beim ersten Mal entsteht der Lauf
        mit 1; nach einem Entzug steht dort schon eine höhere Zahl, und die
@@ -958,6 +1123,8 @@ export async function mitgliedschaftAnlegen(store, { accountId, raum, betrieb = 
       eingeladenAm: nun,
       aktiviertAm: status === "aktiv" ? nun : null,
       entzogenAm: null,
+      ...(grabstein ? { fruehere: [...(Array.isArray(grabstein.fruehere) ? grabstein.fruehere : []),
+        { generation: grabstein.generation, rolle: grabstein.rolle, entzogenAm: grabstein.entzogenAm }] } : {}),
     };
 
     /* Wie beim Account: erst die Wahrheit, dann der Zeiger. Bleibt der
@@ -974,7 +1141,7 @@ export async function mitgliedschaftAnlegen(store, { accountId, raum, betrieb = 
       await store.setJSON(raummitgliedSchluessel(raum, accountId), { accountId, raum });
     } catch (e) {
       let zurueck = "zurückgenommen";
-      try { await store.delete(schluessel); }
+      try { if (grabstein) await store.setJSON(schluessel, grabstein); else await store.delete(schluessel); }
       catch (e2) { zurueck = `NICHT zurückgenommen (${e2 && e2.message})`; }
       throw new AblageFehler(
         `Raumzeiger konnte nicht abgelegt werden: ${e && e.message} — Mitgliedschaft ${zurueck}`, e);
@@ -1041,11 +1208,13 @@ export async function mitgliedschaftenDesAccounts(store, accountId, wahl = {}) {
  * wird übersprungen — der Index darf keine zweite Wahrheit erzählen.
  * @param {object} store
  * @param {string} raum
- * @param {{nurAktive?: boolean}} [wahl]
+ * @param {{nurAktive?: boolean, streng?: boolean}} [wahl]
  * @returns {Promise<object[]>}
  */
 export async function mitgliedschaftenDesRaums(store, raum, wahl = {}) {
-  const { nurAktive = false } = wahl;
+  /* `streng`: ein Lesefehler der Liste wird weitergereicht statt als „keine Mitgliedschaften" zu gelten
+     (Zugangsliste der Leitung: lieber 503 als eine stille Lücke). */
+  const { nurAktive = false, streng = false } = wahl;
   if (typeof raum !== "string" || !raum) return [];
   const aus = [];
   try {
@@ -1057,7 +1226,7 @@ export async function mitgliedschaftenDesRaums(store, raum, wahl = {}) {
       if (nurAktive && m.status !== "aktiv") continue;
       aus.push(m);
     }
-  } catch { /* keine Mitgliedschaften */ }
+  } catch (e) { if (streng) throw e; /* sonst: keine Mitgliedschaften */ }
   return aus.sort((a, b) => String(a.accountId).localeCompare(String(b.accountId)));
 }
 
@@ -1118,8 +1287,9 @@ export const mitgliedschaftAktivieren = (store, accountId, raum) =>
   statusSetzen(store, accountId, raum, "aktiv", { aktiviertAm: jetztISO() });
 
 /** Eingeladen oder aktiv → entzogen. Der Datensatz bleibt. */
-export const mitgliedschaftEntziehen = async (store, accountId, raum) => {
-  const erg = await statusSetzen(store, accountId, raum, "entzogen", { entzogenAm: jetztISO() },
+export const mitgliedschaftEntziehen = async (store, accountId, raum, { grund = "" } = {}) => {
+  /* `entzugsGrund` nur, wo der Entzug kein bewusster Einzelakt war (S1: Rückkehr); sonst fällt ein alter Wert weg. */
+  const erg = await statusSetzen(store, accountId, raum, "entzogen", { entzogenAm: jetztISO(), entzugsGrund: grund || undefined },
     { laufWeiterZaehlen: true });
   /* SI-P1: Mit der Mitgliedschaft enden die Sicherungsschlüssel, die dieses Konto für diesen Raum angelegt hat. */
   if (erg && erg.ok) {

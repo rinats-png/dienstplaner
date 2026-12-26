@@ -1,0 +1,1415 @@
+/* Crystal 1.5 — Editor für branchenbezogene Regelwerke (BDSW & AVR Diakonie)
+   Ausschließlich Tokens über automatisierung-ui.css & CrystalFormen.jsx:
+   0 Inline-Stile, 0 Farb-Literale, 0 Versionslabels, 44-px-Touch-Ziele, vollständige ARIA-Auszeichnung. */
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { CrystalKarte, CrystalEinlass, CrystalHinweisKompakt } from "../crystal15/CrystalFormen.jsx";
+import { H1, Btn, Pill, Sel, Inp, Field } from "../ui/bausteine.jsx";
+import { sitzungsKopf, zugangsdaten } from "../speicher.js";
+import {
+  AKTIVE_Z5_BRANCHENPAKETE,
+  ARBZG_HARTE_GRENZEN,
+  BRANCHENREGELWERK_VORLAGEN,
+  BUNDESLAENDER,
+  MAX_IMPORT_BYTES,
+  QUELLE_BETRIEBLICH,
+  Z5_BRANCHENPAKET_PROFILE,
+  berechneRegelwerkPruefsumme,
+  erkenneRegelwerkKonflikte,
+  exportiereBranchenregelwerk,
+  importiereBranchenregelwerk,
+  istRegelwerkGrundgeruest,
+  offenePflegefelderZaehlen,
+  pruefePflegePersonalquoteS113c,
+  regelwerkWirkungStatus,
+  validiereBranchenregelwerk,
+  vorlageFuerBranchenpaket,
+  vorlageKlonen,
+} from "../../server/lib/branchenregelwerke.mjs";
+import "../crystal15/automatisierung-ui.css";
+
+const ENDPOINT = "/api/branchenregelwerke";
+
+const FELD_LABELS = Object.freeze({
+  pauseAb6hMinuten: "Mindestpause ab 6 Std.",
+  pauseAb9hMinuten: "Mindestpause ab 9 Std.",
+  ruhezeitMinStunden: "Mindestruhezeit",
+  betrieblichePauseAb6hMinuten: "Betriebliche Pause ab 6 Std.",
+  betrieblichePauseAb9hMinuten: "Betriebliche Pause ab 9 Std.",
+  betrieblicheRuhezeitStunden: "Betriebliche Ruhezeit",
+  gesetzlichMaxTagOhneAusgleichStunden: "Tägliche Höchstarbeitszeit ohne Ausgleich",
+  gesetzlichMaxTagMitAusgleichStunden: "Tägliche Höchstarbeitszeit mit Ausgleich",
+  gesetzlichAusgleichWochenMax: "Max. Ausgleichszeitraum",
+  betrieblichMaxSchichtStunden: "Betriebliche Höchstschichtdauer",
+  minSchichtStunden: "Mindestschichtdauer",
+  maxNachtschichtenFolge: "Max. aufeinanderfolgende Nachtschichten",
+  nachtfensterVon: "Nachtfenster Beginn",
+  nachtfensterBis: "Nachtfenster Ende",
+  wochenstunden: "Wochenarbeitszeit",
+  optOutMaxWochenstunden: "Opt-out-Obergrenze Woche",
+  pauschaleWerktagFaktor: "Pauschale Werktag",
+  pauschaleWochenendeFaktor: "Pauschale Wochenende/Feiertag",
+  inanspruchnahmeMindestMinuten: "Mindestanrechnung je Einsatz",
+  wegezeitAnrechnung: "Wegezeit anrechnen",
+  ruhezeitNachEinsatzStunden: "Ruhezeit nach Einsatzende",
+  ersatzruhetagSonntagTage: "Ersatzruhetag Sonntag (Frist)",
+  ersatzruhetagFeiertagWochen: "Ersatzruhetag Feiertag (Frist)", mindestSonntageFreiImJahr: "Beschäftigungsfreie Sonntage je Jahr",
+  feiertagsausgleichTage: "Feiertagsausgleich (Zeitraum)",
+  wochenendausgleichMindestFreiImMonat: "Freie Wochenenden je Monat",
+  freizeitausgleichVorVerguetung: "Freizeitausgleich vor Vergütung",
+  ueberstundenFaktor: "Überstunden-Faktor",
+  urlaubstageBasis: "Jahresurlaub (Basis)",
+  zusatzurlaubWechselschichtTage: "Zusatzurlaub Wechselschicht",
+});
+
+const feldLabel = (key, feld) => (feld && typeof feld.bezeichnung === "string" && feld.bezeichnung) || FELD_LABELS[key] || key;
+
+function wertZuEingabe(feld) {
+  if (!feld || feld.wert === null || feld.wert === undefined) return "";
+  if (typeof feld.wert === "boolean") return feld.wert ? "ja" : "nein";
+  return String(feld.wert);
+}
+
+function eingabeZuWert(roh, einheit) {
+  const t = String(roh ?? "").trim();
+  if (t === "") return null;
+  if (einheit === "uhrzeit") return t;
+  if (einheit === "boolean") return t === "ja" ? true : t === "nein" ? false : null;
+  const norm = t.replace(",", ".");
+  const n = Number(norm);
+  return Number.isFinite(n) ? n : Number.NaN;
+}
+
+function statusTon(offen, fehler) {
+  if (fehler) return "danger";
+  if (offen) return "warn";
+  return "ok";
+}
+
+function feldEinheitLabel(einheit) {
+  switch (einheit) {
+    case "prozent": return "%";
+    case "eur_je_stunde": return "€/Std.";
+    case "stunden": return "Std.";
+    case "minuten": return "Min.";
+    case "tage": return "Tage";
+    case "wochen": return "Wochen";
+    case "faktor": return "Faktor";
+    case "uhrzeit": return "HH:MM";
+    default: return "";
+  }
+}
+
+const UHRZEIT_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const PERSONENMERKMAL_RE = /krank|gesund|fehlzeit|leistung|zuverl|verhalten|diagnos|schwanger|behinder|disziplin/i;
+
+function httpsUrlGueltig(url) {
+  if (typeof url !== "string" || !url.startsWith("https:") || url[6] !== "/" || url[7] !== "/" || url.length <= 8 || url[8] === "/") return false;
+  for (let i = 0; i < url.length; i++) {
+    const c = url.charCodeAt(i);
+    if (c <= 0x20 || c === 0x7F) return false;
+  }
+  if (/\s/.test(url)) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" && Boolean(parsed.hostname) && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
+function pebemZahlAusEingabe(roh) {
+  const t = String(roh ?? "").trim();
+  if (t === "") return undefined;
+  const n = Number(t.replace(",", "."));
+  return Number.isFinite(n) ? n : Number.NaN;
+}
+
+function kloneRegelwerk(rw) {
+  return JSON.parse(JSON.stringify(rw));
+}
+
+function feldGrenzen(gruppe, schluessel, feld) {
+  if (gruppe === "zuschlaege") {
+    const max = feld?.einheit === "eur_je_stunde" ? 1000 : feld?.einheit === "faktor" ? 10 : 500;
+    return { min: 0, max };
+  }
+  if (gruppe === "pausenUndRuhezeit") {
+    if (schluessel === "betrieblicheRuhezeitStunden") return { min: ARBZG_HARTE_GRENZEN.ruhezeitMinStunden, max: 48, arbzg: "Mindestruhezeit nach § 5 Abs. 1 ArbZG" };
+    if (schluessel === "betrieblichePauseAb6hMinuten") return { min: ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten, max: 240, arbzg: "Mindestpause ab 6 Std. nach § 4 Satz 1 ArbZG" };
+    if (schluessel === "betrieblichePauseAb9hMinuten") return { min: ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten, max: 240, arbzg: "Mindestpause ab 9 Std. nach § 4 Satz 1 ArbZG" };
+    return { min: 0, max: 240 };
+  }
+  if (gruppe === "schichtKorridore") {
+    if (schluessel === "betrieblichMaxSchichtStunden") return { min: 0.25, max: ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden, arbzg: "Höchstarbeitszeit nach § 3 Satz 2 ArbZG" };
+    if (schluessel === "minSchichtStunden") return { min: 0.25, max: ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden, arbzg: "Höchstarbeitszeit nach § 3 Satz 2 ArbZG" };
+    if (schluessel === "maxNachtschichtenFolge") return { min: 1, max: 31 };
+    if (schluessel === "wochenstunden" || schluessel === "optOutMaxWochenstunden") return { min: 1, max: 60 };
+    return { min: 0, max: 104 };
+  }
+  if (gruppe === "rufbereitschaft") {
+    if (schluessel === "ruhezeitNachEinsatzStunden") return { min: ARBZG_HARTE_GRENZEN.ruhezeitMinStunden, max: 48, arbzg: "Mindestruhezeit nach § 5 Abs. 1 ArbZG" };
+    if (schluessel === "inanspruchnahmeMindestMinuten") return { min: 0, max: 480 };
+    return { min: 0, max: 5 };
+  }
+  if (gruppe === "bereitschaftsdienstStufen") {
+    if (schluessel === "bewertungsFaktor") return { min: 0, max: 1 };
+    return { min: 0, max: 100 };
+  }
+  if (gruppe === "ausgleich") {
+    return { min: 0, max: feld?.einheit === "faktor" ? 10 : 366 };
+  }
+  return { min: 0, max: 10000 };
+}
+
+function feldFehlerText(feld, gruppe, schluessel, rohWert = undefined) {
+  if (!feld || typeof feld !== "object") return "";
+  if (feld.hart === true) return "";
+  const hatRoh = rohWert !== undefined;
+  const text = hatRoh ? String(rohWert).trim() : null;
+  if (feld.wert === null) {
+    if (feld.aktiv === true) return "Ein Zuschlag ohne eingetragenen Wert darf nicht aktiv sein.";
+    if (feld.quelle === QUELLE_BETRIEBLICH && feld.pruefstatus === "geprueft") {
+      return "Ein offenes Feld ohne Wert darf nicht als geprüft gelten.";
+    }
+    return "";
+  }
+  if (feld.einheit === "uhrzeit") {
+    if (typeof feld.wert !== "string" || !UHRZEIT_RE.test(feld.wert)) {
+      return "Bitte eine gültige Uhrzeit im Format HH:MM eingeben (z. B. 22:00).";
+    }
+    return "";
+  }
+  if (feld.einheit === "boolean") {
+    return typeof feld.wert === "boolean" ? "" : "Bitte „Ja“, „Nein“ oder „noch zu pflegen“ wählen.";
+  }
+  if (typeof feld.wert !== "number" || !Number.isFinite(feld.wert)) {
+    return text ? `„${text}“ ist keine gültige Zahl.` : "Bitte eine gültige Zahl eingeben oder leer lassen.";
+  }
+  const { min, max, arbzg } = feldGrenzen(gruppe, schluessel, feld);
+  if (feld.wert < min) {
+    return arbzg
+      ? `Unterschreitet die gesetzliche Untergrenze (${min}) — ${arbzg}.`
+      : `Der Wert muss mindestens ${min} sein.`;
+  }
+  if (feld.wert > max) {
+    return arbzg
+      ? `Überschreitet die gesetzliche Obergrenze (${max}) — ${arbzg}.`
+      : `Der Wert darf höchstens ${max} sein.`;
+  }
+  return "";
+}
+
+function RegelFeldZeile({
+  label,
+  feld,
+  pfadId,
+  disabled,
+  readOnly = false,
+  rohWert = undefined,
+  fehlerText = "",
+  onWertChange,
+  onFundstelleChange,
+}) {
+  const offen = feld.wert === null && feld.quelle === QUELLE_BETRIEBLICH;
+  const gesetzlich = feld.quelle === "gesetzlich_arbzg";
+  const ohneFundstelle = !gesetzlich && !offen && !fehlerText && !String(feld.fundstelle || "").trim();
+  const einheit = feldEinheitLabel(feld.einheit);
+  const inputId = `${pfadId}-wert`;
+  const hintId = `${pfadId}-hinweis`;
+  const errId = `${pfadId}-fehler`;
+  const fundstelleId = `${pfadId}-fundstelle`;
+  const beschreibung = [hintId, fehlerText ? errId : null].filter(Boolean).join(" ");
+  const anzeigeWert = rohWert !== undefined ? rohWert : wertZuEingabe(feld);
+
+  return (
+    <li className="p0-reife-zeile" data-prio={fehlerText ? "kritisch" : gesetzlich ? undefined : (offen || ohneFundstelle) ? "hoch" : undefined}>
+      <div className="p0-reife-text">
+        <div className="p0-auto-pills">
+          <label htmlFor={inputId}><b>{label}{einheit ? ` (${einheit})` : ""}</b></label>
+          {gesetzlich && <Pill size="sm" tone="accent">Gesetzlich (nicht abschwächbar)</Pill>}
+          {offen && !fehlerText && <Pill size="sm" tone="warn">noch zu pflegen</Pill>}
+          {ohneFundstelle && <Pill size="sm" tone="warn">ohne Fundstelle</Pill>}
+          {fehlerText && <Pill size="sm" tone="danger">ungültig</Pill>}
+          {!gesetzlich && !offen && !ohneFundstelle && !fehlerText && <Pill size="sm" tone="ok">eingetragen</Pill>}
+        </div>
+        <small id={hintId}>{feld.hinweis}</small>
+        {ohneFundstelle && <small>Primärquelle bzw. Fundstelle bitte ergänzen, bevor dieser Wert verwendet wird.</small>}
+        {feld.fundstelle && <small>Fundstelle: {feld.fundstelle}</small>}{httpsUrlGueltig(feld.quellenUrl) && <small> <a href={feld.quellenUrl} target="_blank" rel="noopener noreferrer">Gesetzliche Quelle</a></small>}
+        {fehlerText && <small id={errId} role="alert" className="p0-regel-hinweis">{fehlerText}</small>}
+      </div>
+      <div className="p0-zeile-aktion">
+        {feld.einheit === "boolean" ? (
+          <Sel
+            id={inputId}
+            aria-describedby={beschreibung}
+            aria-invalid={fehlerText ? "true" : undefined}
+            value={anzeigeWert}
+            disabled={disabled || readOnly}
+            onChange={(e) => onWertChange(e.target.value)}
+          >
+            <option value="">noch zu pflegen</option>
+            <option value="ja">Ja</option>
+            <option value="nein">Nein</option>
+          </Sel>
+        ) : (
+          <Inp
+            id={inputId}
+            type={feld.einheit === "uhrzeit" ? "text" : "number"}
+            step={feld.einheit === "tage" || feld.einheit === "wochen" || feld.einheit === "minuten" ? "1" : "0.01"}
+            inputMode={feld.einheit === "uhrzeit" ? "text" : "decimal"}
+            aria-describedby={beschreibung}
+            aria-invalid={fehlerText ? "true" : undefined}
+            placeholder={offen ? "noch zu pflegen" : ""}
+            value={anzeigeWert}
+            readOnly={readOnly}
+            disabled={disabled || readOnly}
+            onChange={(e) => onWertChange(e.target.value)}
+          />
+        )}
+        {!gesetzlich && onFundstelleChange && (
+          <Inp
+            id={fundstelleId}
+            type="text"
+            aria-label={`Fundstelle für ${label}`}
+            placeholder="Fundstelle / Quelle"
+            value={feld.fundstelle || ""}
+            disabled={disabled}
+            onChange={(e) => onFundstelleChange(e.target.value)}
+          />
+        )}
+      </div>
+    </li>
+  );
+}
+
+export function BranchenregelwerkeEditor({
+  sitz = null,
+  apiFetch = null,
+  initialVorlageId = "bdsw-wach-sicherheit",
+  initialRegelwerk = null,
+  initialRegelwerke = null,
+  darfSchreibenOverride = null,
+  eingebettet = false,
+}) {
+  const uid = useId();
+  const z = zugangsdaten();
+  const istDemo = !!(sitz && sitz.demo === true) || !!(z && z.demo === true);
+  const rolle = sitz && sitz.person ? sitz.person.rolle : (sitz ? sitz.rolle : null);
+  const rolleDarfLesen = !sitz || ["leitung", "planer", "betriebsrat"].includes(rolle);
+  const [darfSchreibenServer, setDarfSchreibenServer] = useState(null);
+  const darfSchreiben = darfSchreibenOverride !== null
+    ? !!darfSchreibenOverride
+    : (darfSchreibenServer !== null ? (darfSchreibenServer && !istDemo) : (rolle === "leitung" && !istDemo));
+
+  const [vorlagen, setVorlagen] = useState(BRANCHENREGELWERK_VORLAGEN);
+  const [gespeicherte, setGespeicherte] = useState(Array.isArray(initialRegelwerke) ? initialRegelwerke : []);
+  const startRegelwerk = () => (
+    initialRegelwerk
+      ? kloneRegelwerk(initialRegelwerk)
+      : (vorlageKlonen(initialVorlageId) || vorlageFuerBranchenpaket(initialVorlageId) || vorlageKlonen("bdsw-wach-sicherheit"))
+  );
+  const [basisRegelwerk, setBasisRegelwerk] = useState(startRegelwerk);
+  const [regelwerk, setRegelwerk] = useState(startRegelwerk);
+  const [roheingaben, setRoheingaben] = useState({});
+  const [paketAuswahl, setPaketAuswahl] = useState(() => (
+    AKTIVE_Z5_BRANCHENPAKETE.includes(initialVorlageId) ? initialVorlageId : AKTIVE_Z5_BRANCHENPAKETE[0]
+  ));
+  const [bestaetigung, setBestaetigung] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+  const [meldung, setMeldung] = useState(null);
+  const [importText, setImportText] = useState("");
+  const [exportJson, setExportJson] = useState("");
+  const [exportSumme, setExportSumme] = useState("");
+  const [pebemEingabe, setPebemEingabe] = useState(() => {
+    const start = startRegelwerk();
+    const istAmb = Array.isArray(start?.branchen) && start.branchen.includes("ambulante_pflege");
+    return {
+      versorgungsform: istAmb ? "ambulant" : (start?.pflegePersonalbemessungS113c?.versorgungsform || ""),
+      fachkraefte: "",
+      pflegekraefte: "",
+      assistenten: "",
+      betreuung: "",
+      pg1: "",
+      pg2: "",
+      pg3: "",
+      pg4: "",
+      pg5: "",
+    };
+  });
+  const fileRef = useRef(null);
+  const panelId = `${uid}-tabpanel`;
+
+  const fetcher = apiFetch || (typeof fetch === "function" ? fetch : null);
+
+  useEffect(() => {
+    if (!fetcher || !sitz || !rolleDarfLesen || istDemo || Array.isArray(initialRegelwerke)) return undefined;
+    let abgebrochen = false;
+    fetcher(ENDPOINT, {
+      method: "GET",
+      credentials: "same-origin",
+      headers: sitzungsKopf(),
+    })
+      .then(async (r) => {
+        if (!r.ok) return;
+        const d = await r.json().catch(() => null);
+        if (abgebrochen || !d || !d.ok) return;
+        if (Array.isArray(d.vorlagen) && d.vorlagen.length) setVorlagen(d.vorlagen);
+        if (Array.isArray(d.regelwerke)) setGespeicherte(d.regelwerke);
+        if (typeof d.darfSchreiben === "boolean") setDarfSchreibenServer(d.darfSchreiben);
+      })
+      .catch(() => {});
+    return () => { abgebrochen = true; };
+  }, [fetcher, sitz, rolleDarfLesen, istDemo, initialRegelwerke]);
+
+  const validierung = useMemo(() => validiereBranchenregelwerk(regelwerk), [regelwerk]);
+  const konflikte = useMemo(
+    () => erkenneRegelwerkKonflikte(regelwerk, sitz && sitz.mandant ? sitz.mandant : null),
+    [regelwerk, sitz],
+  );
+  const offene = useMemo(() => offenePflegefelderZaehlen(regelwerk), [regelwerk]);
+  const istGrundgeruest = useMemo(() => istRegelwerkGrundgeruest(regelwerk), [regelwerk]);
+  const wirkung = useMemo(() => regelwerkWirkungStatus(regelwerk), [regelwerk]);
+  const istGeaendert = useMemo(() => {
+    if (Object.keys(roheingaben).length > 0) return true;
+    try {
+      return berechneRegelwerkPruefsumme(regelwerk) !== berechneRegelwerkPruefsumme(basisRegelwerk);
+    } catch {
+      return true;
+    }
+  }, [regelwerk, basisRegelwerk, roheingaben]);
+  const nameFehler = useMemo(() => {
+    const n = String(regelwerk?.name || "").trim();
+    if (!n) return "Bitte eine Bezeichnung eingeben.";
+    if (n.length > 120) return "Die Bezeichnung darf höchstens 120 Zeichen lang sein.";
+    if (PERSONENMERKMAL_RE.test(n)) return "Die Bezeichnung darf kein Personenmerkmal (Gesundheit, Leistung, Fehlzeit, Verhalten) nennen.";
+    return "";
+  }, [regelwerk?.name]);
+
+  const setzeZustand = (neu, text = null, ton = "accent") => {
+    const klon = kloneRegelwerk(neu);
+    setRegelwerk(klon);
+    setBasisRegelwerk(klon);
+    setRoheingaben({});
+    setExportJson("");
+    setExportSumme("");
+    setBestaetigung(null);
+    const istAmb = Array.isArray(klon?.branchen) && klon.branchen.includes("ambulante_pflege");
+    setPebemEingabe((prev) => ({
+      ...prev,
+      versorgungsform: istAmb ? "ambulant" : (klon?.pflegePersonalbemessungS113c?.versorgungsform || ""),
+    }));
+    if (text) setMeldung({ ton, text });
+  };
+
+  const mitVerwerfenSchutz = (label, ausfuehren) => {
+    if (!istGeaendert) {
+      ausfuehren();
+      return;
+    }
+    setBestaetigung({ label, ausfuehren });
+  };
+
+  const waehleVorlage = (id) => {
+    const neu = vorlageKlonen(id);
+    if (!neu) return;
+    mitVerwerfenSchutz(
+      `Ungespeicherte Änderungen verwerfen und Vorlage „${neu.name}“ laden?`,
+      () => setzeZustand(neu, `Vorlage „${neu.name}“ geladen. Nicht belegte Tarifwerte bleiben bewusst leer („noch zu pflegen“).`),
+    );
+  };
+
+  const ladeBranchenpaket = (paketId) => {
+    const neu = vorlageFuerBranchenpaket(paketId);
+    if (!neu) return;
+    mitVerwerfenSchutz(
+      `Ungespeicherte Änderungen verwerfen und Grundgerüst für „${Z5_BRANCHENPAKET_PROFILE[paketId]?.label || paketId}“ laden?`,
+      () => setzeZustand(neu, `Grundgerüst „${neu.name}“ geladen. Nicht belegte Tarifwerte bleiben bewusst leer („noch zu pflegen“).`),
+    );
+  };
+
+  const aenderungenVerwerfenAnfragen = () => {
+    if (!istGeaendert) return;
+    setBestaetigung({
+      label: "Alle ungespeicherten Änderungen verwerfen und den letzten Stand wiederherstellen?",
+      ausfuehren: () => setzeZustand(basisRegelwerk, "Ungespeicherte Änderungen verworfen.", "ok"),
+    });
+  };
+
+  const aufGrundgeruestZuruecksetzen = () => {
+    const paketId = Array.isArray(regelwerk.branchen) && regelwerk.branchen.length === 1
+      ? regelwerk.branchen[0]
+      : null;
+    const ziel = (paketId && regelwerk.id === `paket-${paketId.replace(/_/g, "-")}` && vorlageFuerBranchenpaket(paketId))
+      || vorlageKlonen(regelwerk.id)
+      || (regelwerk.familie === "avr-diakonie" ? vorlageKlonen("avr-diakonie-rahmen") : vorlageKlonen("bdsw-wach-sicherheit"));
+    if (!ziel) return;
+    mitVerwerfenSchutz(
+      `Regelwerk auf das leere Grundgerüst „${ziel.name}“ zurücksetzen? Alle eingetragenen Werte gehen dabei verloren.`,
+      () => setzeZustand(ziel, `Auf Grundgerüst „${ziel.name}“ zurückgesetzt. Alle Tarifwerte stehen wieder auf „noch zu pflegen“.`, "ok"),
+    );
+  };
+
+  const tabTaste = (e, idx) => {
+    if (!vorlagen.length) return;
+    let ziel = null;
+    if (e.key === "ArrowRight") ziel = (idx + 1) % vorlagen.length;
+    else if (e.key === "ArrowLeft") ziel = (idx - 1 + vorlagen.length) % vorlagen.length;
+    else if (e.key === "Home") ziel = 0;
+    else if (e.key === "End") ziel = vorlagen.length - 1;
+    if (ziel === null) return;
+    e.preventDefault();
+    const zielVorlage = vorlagen[ziel];
+    if (zielVorlage) waehleVorlage(zielVorlage.id);
+    const tabs = e.currentTarget.parentElement?.querySelectorAll('[role="tab"]');
+    if (tabs && tabs[ziel] && typeof tabs[ziel].focus === "function") {
+      tabs[ziel].focus();
+    }
+  };
+
+  const aktualisiereGeltung = (schluessel, wert) => {
+    setRegelwerk((prev) => ({
+      ...prev,
+      pruefstatus: "vorlaeufig",
+      grundgeruest: true,
+      geltung: { ...prev.geltung, [schluessel]: wert === "" ? null : wert },
+    }));
+  };
+
+  const merkeRoheingabe = (key, rohWert, wert) => {
+    setRoheingaben((prev) => {
+      if (typeof wert === "number" && Number.isNaN(wert)) {
+        return { ...prev, [key]: String(rohWert ?? "") };
+      }
+      if (!Object.prototype.hasOwnProperty.call(prev, key)) return prev;
+      const kopie = { ...prev };
+      delete kopie[key];
+      return kopie;
+    });
+  };
+
+  const aktualisiereGruppenFeld = (gruppe, schluessel, rohWert, fundstelle = undefined) => {
+    const rohKey = `${gruppe}.${schluessel}`;
+    const zielFeld = regelwerk?.[gruppe]?.[schluessel];
+    if (rohWert !== undefined && zielFeld) {
+      const w = eingabeZuWert(rohWert, zielFeld.einheit);
+      merkeRoheingabe(rohKey, rohWert, w);
+    }
+    setRegelwerk((prev) => {
+      const altFeld = prev[gruppe][schluessel];
+      const nextFeld = { ...altFeld };
+      if (rohWert !== undefined) {
+        const w = eingabeZuWert(rohWert, altFeld.einheit);
+        nextFeld.wert = w;
+        if (gruppe === "zuschlaege") nextFeld.aktiv = w !== null && !Number.isNaN(w);
+      }
+      if (fundstelle !== undefined) {
+        nextFeld.fundstelle = fundstelle.trim() === "" ? null : fundstelle;
+      }
+      nextFeld.pruefstatus = "vorlaeufig";
+      return {
+        ...prev,
+        pruefstatus: "vorlaeufig",
+        grundgeruest: true,
+        [gruppe]: { ...prev[gruppe], [schluessel]: nextFeld },
+      };
+    });
+  };
+
+  const aktualisiereBereitschaft = (idx, schluessel, rohWert, fundstelle = undefined) => {
+    const rohKey = `bd.${idx}.${schluessel}`;
+    const zielFeld = regelwerk?.bereitschaftsdienstStufen?.[idx]?.[schluessel];
+    if (rohWert !== undefined && zielFeld) {
+      const w = eingabeZuWert(rohWert, zielFeld.einheit);
+      merkeRoheingabe(rohKey, rohWert, w);
+    }
+    setRegelwerk((prev) => {
+      const stufen = prev.bereitschaftsdienstStufen.map((s, i) => {
+        if (i !== idx) return s;
+        const altFeld = s[schluessel];
+        const nextFeld = { ...altFeld };
+        if (rohWert !== undefined) {
+          nextFeld.wert = eingabeZuWert(rohWert, altFeld.einheit);
+        }
+        if (fundstelle !== undefined) {
+          nextFeld.fundstelle = fundstelle.trim() === "" ? null : fundstelle;
+        }
+        nextFeld.pruefstatus = "vorlaeufig";
+        return { ...s, [schluessel]: nextFeld };
+      });
+      return { ...prev, pruefstatus: "vorlaeufig", grundgeruest: true, bereitschaftsdienstStufen: stufen };
+    });
+  };
+
+  const aktualisiereS34aAktiv = (rohWert, fundstelle = undefined) => {
+    setRegelwerk((prev) => {
+      const altFeld = prev.qualifikationS34a.pruefungAktivieren;
+      const nextFeld = { ...altFeld };
+      if (rohWert !== undefined) nextFeld.wert = eingabeZuWert(rohWert, "boolean");
+      if (fundstelle !== undefined) nextFeld.fundstelle = fundstelle.trim() === "" ? null : fundstelle;
+      nextFeld.pruefstatus = "vorlaeufig";
+      return {
+        ...prev,
+        pruefstatus: "vorlaeufig",
+        grundgeruest: true,
+        qualifikationS34a: {
+          ...prev.qualifikationS34a,
+          pruefungAktivieren: nextFeld,
+        },
+      };
+    });
+  };
+
+  const serverAktion = async (aktion, extra = {}) => {
+    if (istDemo || !darfSchreiben) {
+      setMeldung({ ton: "warn", text: "Im Nur-Lesen- oder Demobetrieb sind Änderungen gesperrt." });
+      return;
+    }
+    if (!fetcher) {
+      setMeldung({ ton: "warn", text: "Keine Serververbindung verfügbar." });
+      return;
+    }
+    setLaeuft(true);
+    setMeldung(null);
+    try {
+      const r = await fetcher(ENDPOINT, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: sitzungsKopf(),
+        body: JSON.stringify({ aktion, ...extra }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) {
+        setMeldung({ ton: "danger", text: d.fehler || "Die Aktion wurde abgewiesen." });
+        return;
+      }
+      if (aktion === "pruefen") {
+        setMeldung({ ton: "ok", text: `Prüfung abgeschlossen. Offene Pflegefelder: ${d.offenePflegefelder ? d.offenePflegefelder.anzahl : offene.anzahl}.` });
+      } else if (aktion === "speichern" || aktion === "importieren") {
+        if (d.eintrag) {
+          setGespeicherte((prev) => {
+            const idx = prev.findIndex((e) => e && e.id === d.eintrag.id);
+            return idx >= 0 ? prev.map((e, i) => (i === idx ? d.eintrag : e)) : [...prev, d.eintrag];
+          });
+        }
+        if (d.regelwerk) {
+          const klon = kloneRegelwerk(d.regelwerk);
+          setRegelwerk(klon);
+          setBasisRegelwerk(klon);
+          setRoheingaben({});
+        }
+        setMeldung({ ton: "ok", text: aktion === "speichern" ? "Branchenregelwerk gespeichert (Prüfstatus: vorläufig)." : "Regelwerk importiert und gespeichert (Prüfstatus: vorläufig)." });
+      }
+    } catch {
+      setMeldung({ ton: "danger", text: "Server derzeit nicht erreichbar." });
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const exportieren = () => {
+    const erg = exportiereBranchenregelwerk(regelwerk, { exportiertAm: new Date().toISOString() });
+    if (!erg.ok) {
+      setMeldung({ ton: "danger", text: erg.fehler[0] || "Export nicht möglich." });
+      return;
+    }
+    setExportJson(erg.json);
+    setExportSumme(erg.pruefsumme);
+    setMeldung({ ton: "ok", text: "JSON-Export mit Prüfsumme erstellt." });
+    if (typeof Blob !== "undefined" && typeof URL !== "undefined" && typeof document !== "undefined") {
+      try {
+        const blob = new Blob([erg.json], { type: "application/json;charset=utf-8" });
+        const href = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = href;
+        a.download = `${regelwerk.id}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(href);
+      } catch {
+        /* Fallback-Textfeld bleibt sichtbar */
+      }
+    }
+  };
+
+  const importAusText = async (rohText) => {
+    if (!String(rohText ?? "").trim()) {
+      setMeldung({ ton: "warn", text: "Bitte zuerst ein JSON-Exportpaket einfügen oder eine Datei wählen." });
+      return;
+    }
+    const imp = importiereBranchenregelwerk(rohText);
+    if (!imp.ok) {
+      setMeldung({ ton: "danger", text: `Import abgewiesen: ${imp.fehler[0]}` });
+      return;
+    }
+    if (darfSchreiben && fetcher && sitz) {
+      let paketObj = null;
+      try { paketObj = JSON.parse(rohText); } catch { paketObj = null; }
+      if (paketObj) {
+        await serverAktion("importieren", { paket: paketObj });
+        return;
+      }
+    }
+    setRegelwerk(imp.regelwerk);
+    setRoheingaben({});
+    setExportJson("");
+    setExportSumme(imp.pruefsumme);
+    setBestaetigung(null);
+    setMeldung({ ton: "warn", text: "Import geprüft (lokale Vorschau — noch nicht gespeichert, Prüfstatus: vorläufig, Grundgerüst)." });
+  };
+
+  const dateiGewaehlt = (e) => {
+    const inputEl = e.target;
+    const datei = inputEl.files && inputEl.files[0];
+    if (!datei) return;
+    if (typeof datei.size === "number" && datei.size > MAX_IMPORT_BYTES) {
+      inputEl.value = "";
+      setMeldung({ ton: "danger", text: `Import abgewiesen: Datei überschreitet das Größenlimit von ${MAX_IMPORT_BYTES} Bytes.` });
+      return;
+    }
+    if (typeof datei.text !== "function") {
+      inputEl.value = "";
+      setMeldung({ ton: "danger", text: "Dateilesen wird in dieser Umgebung nicht unterstützt." });
+      return;
+    }
+    datei.text()
+      .then((inhalt) => {
+        setImportText(inhalt);
+        return importAusText(inhalt);
+      })
+      .catch(() => setMeldung({ ton: "danger", text: "Datei konnte nicht gelesen werden." }))
+      .finally(() => {
+        inputEl.value = "";
+      });
+  };
+
+  const istBdsw = regelwerk.familie === "bdsw";
+  const istGesetzlich = regelwerk.familie === "gesetzlich";
+  const zeigePebem = !istBdsw && !istGesetzlich && !!regelwerk.pflegePersonalbemessungS113c;
+  const pebemPruefung = useMemo(() => {
+    if (!zeigePebem) return null;
+    const pg = {};
+    for (const k of ["pg1", "pg2", "pg3", "pg4", "pg5"]) {
+      const w = pebemZahlAusEingabe(pebemEingabe[k]);
+      if (w !== undefined) pg[k] = w;
+    }
+    const einheit = {
+      versorgungsform: pebemEingabe.versorgungsform || null,
+      fachkraefte: pebemZahlAusEingabe(pebemEingabe.fachkraefte),
+      pflegekraefte: pebemZahlAusEingabe(pebemEingabe.pflegekraefte),
+      assistenten: pebemZahlAusEingabe(pebemEingabe.assistenten),
+      betreuung: pebemZahlAusEingabe(pebemEingabe.betreuung),
+      bewohnerNachPflegegrad: Object.keys(pg).length > 0 ? pg : undefined,
+    };
+    return pruefePflegePersonalquoteS113c(regelwerk, {
+      einheit,
+      mandant: sitz && sitz.mandant ? sitz.mandant : null,
+    });
+  }, [zeigePebem, pebemEingabe, regelwerk, sitz]);
+  const zuschlagEintraege = Object.entries(regelwerk.zuschlaege || {});
+  const pausenEintraege = Object.entries(regelwerk.pausenUndRuhezeit || {});
+  const schichtEintraege = Object.entries(regelwerk.schichtKorridore || {});
+  const ausgleichEintraege = Object.entries(regelwerk.ausgleich || {});
+  const aktiverTabId = vorlagen.some((v) => v.id === regelwerk.id) ? `${uid}-tab-${regelwerk.id}` : undefined;
+  const aktuellesPaketProfil = Z5_BRANCHENPAKET_PROFILE[paketAuswahl] || null;
+
+  if (!rolleDarfLesen) return null;
+
+  return (
+    <div data-branchenregelwerke="">
+      {eingebettet ? (
+        <CrystalKarte className="p0-karte">
+          <div className="p0-kopf">
+            <div className="p0-titelgruppe">
+              <h2 className="p0-titel">Branchenregelwerke</h2>
+              <p className="p0-unter">
+                Branchenbezogene Regelwerke für BDSW und AVR Diakonie mit zwingenden ArbZG-Grenzen und ehrlicher Pflegekennzeichnung.
+              </p>
+            </div>
+          </div>
+        </CrystalKarte>
+      ) : (
+        <H1
+          rubrik="Betrieb"
+          sub="Branchenbezogene Regelwerke für BDSW und AVR Diakonie mit zwingenden ArbZG-Grenzen und ehrlicher Pflegekennzeichnung."
+        >
+          Branchenregelwerke
+        </H1>
+      )}
+
+      <CrystalKarte className="p0-karte">
+        <div className="p0-kopf">
+          <div className="p0-titelgruppe">
+            <h2 className="p0-titel">Vorlage und Status</h2>
+            <p className="p0-unter">
+              Regionale Tarifwerte werden niemals vorgegeben oder geschätzt. Offene Felder bleiben ausdrücklich leer („noch zu pflegen“).
+            </p>
+          </div>
+          <div className="p0-auto-pills">
+            <Pill size="sm" tone={statusTon(offene.anzahl > 0, !validierung.ok)}>
+              {!validierung.ok ? `${validierung.fehler.length} Fehler` : offene.anzahl > 0 ? `${offene.anzahl} noch zu pflegen` : "vollständig"}
+            </Pill>
+            {istGrundgeruest && <Pill size="sm" tone="warn">Grundgerüst</Pill>}
+            <Pill size="sm" tone={wirkung.darfProduktivAktivieren ? "ok" : "warn"}>
+              {wirkung.regelregisterWirksam && !istGrundgeruest ? "eingeschränkt aktiv" : "nur ArbZG-Grenzen aktiv"}
+            </Pill>
+            <Pill size="sm" tone={regelwerk.pruefstatus === "geprueft" && !istGrundgeruest ? "ok" : "warn"}>
+              {regelwerk.pruefstatus === "geprueft" && !istGrundgeruest ? "geprüft" : "vorläufig"}
+            </Pill>
+            {istGeaendert && <Pill size="sm" tone="accent">ungespeicherte Änderungen</Pill>}
+          </div>
+        </div>
+
+        {(istGrundgeruest || offene.anzahl > 0 || !wirkung.regelregisterWirksam) && (
+          <div role="note" className="p0-auto-bestaetigung">
+            <b>Hinweis: Ungeprüftes Grundgerüst — nicht produktiv wirksam</b>
+            <p className="p0-hinweis">
+              {offene.anzahl > 0
+                ? `${offene.anzahl} Feld(er) sind noch leer („noch zu pflegen“). `
+                : ""}
+              {wirkung.grund}
+            </p>
+          </div>
+        )}
+
+        <div className="p0-aktionen" role="tablist" aria-label="Branchenvorlage wählen">
+          {vorlagen.map((v, idx) => {
+            const ausgewaehlt = regelwerk.id === v.id;
+            const hatAuswahl = vorlagen.some((x) => x.id === regelwerk.id);
+            return (
+              <Btn
+                key={v.id}
+                id={`${uid}-tab-${v.id}`}
+                role="tab"
+                aria-selected={ausgewaehlt}
+                aria-controls={panelId}
+                tabIndex={ausgewaehlt || (!hatAuswahl && idx === 0) ? 0 : -1}
+                kind={ausgewaehlt ? "primary" : "plain"}
+                disabled={laeuft}
+                onKeyDown={(e) => tabTaste(e, idx)}
+                onClick={() => waehleVorlage(v.id)}
+              >
+                {v.name}
+              </Btn>
+            );
+          })}
+        </div>
+
+        <CrystalEinlass className="p0-einlass">
+          <div className="p0-raster">
+            <Field
+              label="Branchenpaket (Grundgerüst)"
+              hint={aktuellesPaketProfil ? aktuellesPaketProfil.hinweis : "Wählen Sie ein Branchenpaket, um ein ehrliches Grundgerüst ohne erfundene Tarifwerte zu laden."}
+            >
+              <Sel
+                value={paketAuswahl}
+                disabled={laeuft}
+                onChange={(e) => setPaketAuswahl(e.target.value)}
+              >
+                {AKTIVE_Z5_BRANCHENPAKETE.map((pid) => {
+                  const p = Z5_BRANCHENPAKET_PROFILE[pid];
+                  return <option key={pid} value={pid}>{p ? p.label : pid}</option>;
+                })}
+              </Sel>
+            </Field>
+            <div className="p0-aktionen">
+              <Btn kind="plain" disabled={laeuft} onClick={() => ladeBranchenpaket(paketAuswahl)}>
+                Paket-Grundgerüst laden
+              </Btn>
+            </div>
+          </div>
+        </CrystalEinlass>
+
+        {gespeicherte.length > 0 && (
+          <div className="p0-einlass">
+            <p className="p0-feldtag">Gespeicherte Regelwerke im Betrieb</p>
+            <div className="p0-aktionen">
+              {gespeicherte.map((e) => (
+                <Btn
+                  key={e.id}
+                  size="sm"
+                  kind={regelwerk.id === e.id ? "primary" : "plain"}
+                  disabled={laeuft}
+                  onClick={() => e.regelwerk && mitVerwerfenSchutz(
+                    `Ungespeicherte Änderungen verwerfen und „${e.name}“ öffnen?`,
+                    () => setzeZustand(e.regelwerk, `Gespeichertes Regelwerk „${e.name}“ geladen.`),
+                  )}
+                >
+                  {e.name}
+                </Btn>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="p0-kennzahlen">
+          <div className="p0-wert">
+            <small>Noch zu pflegende Felder</small>
+            <b>{offene.anzahl}</b>
+          </div>
+          <div className="p0-wert">
+            <small>Validierungsfehler / Konflikte</small>
+            <b>{validierung.fehler.length + konflikte.length}</b>
+          </div>
+        </div>
+
+        {!darfSchreiben && (
+          <p className="p0-zeile-rechtehinweis">
+            Nur-Lesen-Ansicht: Speichern, Importieren und Freigeben sind ausschließlich der Leitung vorbehalten.
+          </p>
+        )}
+
+        {meldung && (
+          <div
+            role={meldung.ton === "danger" ? "alert" : "status"}
+            aria-live={meldung.ton === "danger" ? "assertive" : "polite"}
+            className="p0-auto-bestaetigung"
+          >
+            {meldung.text}
+          </div>
+        )}
+
+        {!validierung.ok && (
+          <div role="alert" className="p0-auto-bestaetigung">
+            <b>Validierungsfehler ({validierung.fehler.length})</b>
+            <ul className="p0-liste">
+              {validierung.fehler.map((f, i) => (
+                <li key={i} className="p0-zeile" data-prio="kritisch">{f}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {konflikte.length > 0 && (
+          <div role="status" aria-live="polite" className="p0-einlass">
+            <p className="p0-feldtag">Hinweise und Konflikte ({konflikte.length})</p>
+            <ul className="p0-liste">
+              {konflikte.map((k, i) => (
+                <li key={i} className="p0-zeile" data-prio={k.schwere === "fehler" ? "kritisch" : "hoch"}>
+                  {k.text}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {bestaetigung && (
+          <div role="region" aria-label="Änderungen verwerfen bestätigen" className="p0-auto-bestaetigung">
+            <p className="p0-hinweis">{bestaetigung.label}</p>
+            <div className="p0-aktionen">
+              <Btn kind="primary" disabled={laeuft} onClick={bestaetigung.ausfuehren}>
+                Ja, verwerfen
+              </Btn>
+              <Btn kind="plain" disabled={laeuft} onClick={() => setBestaetigung(null)}>
+                Abbrechen
+              </Btn>
+            </div>
+          </div>
+        )}
+
+        <div className="p0-aktionen">
+          <Btn kind="plain" disabled={laeuft} onClick={() => serverAktion("pruefen", { regelwerk })}>
+            Gegen Server prüfen
+          </Btn>
+          <Btn kind="primary" disabled={laeuft || !darfSchreiben || !validierung.ok} onClick={() => serverAktion("speichern", { regelwerk })}>
+            Speichern
+          </Btn>
+          <Btn kind="plain" disabled={laeuft || !istGeaendert} onClick={aenderungenVerwerfenAnfragen}>
+            Änderungen verwerfen
+          </Btn>
+          {darfSchreiben && (
+            <Btn kind="plain" disabled={laeuft} onClick={aufGrundgeruestZuruecksetzen}>
+              Auf Grundgerüst zurücksetzen
+            </Btn>
+          )}
+          <Btn kind="plain" disabled={laeuft || !validierung.ok} onClick={exportieren}>
+            Als JSON exportieren
+          </Btn>
+        </div>
+      </CrystalKarte>
+
+      <div id={panelId} role="tabpanel" aria-labelledby={aktiverTabId}>
+      <CrystalKarte className="p0-karte">
+        <div className="p0-kopf">
+          <div className="p0-titelgruppe">
+            <h2 className="p0-titel">Geltungsbereich</h2>
+            <p className="p0-unter">
+              {istBdsw
+                ? "Bundesland, Tarifgebiet und Sparte des BDSW-Regelwerks zuordnen."
+                : istGesetzlich
+                  ? "Bundesland, Tarifgebiet und betrieblichen Geltungsbereich zuordnen."
+                  : "Träger, Regionalverband und zutreffende Bereichsanlage festlegen."}
+            </p>
+          </div>
+        </div>
+        <div className="p0-raster">
+          <Field label="Bezeichnung" fehler={nameFehler || undefined}>
+            <Inp
+              value={regelwerk.name || ""}
+              disabled={!darfSchreiben || laeuft}
+              onChange={(e) => setRegelwerk((prev) => ({ ...prev, name: e.target.value, pruefstatus: "vorlaeufig", grundgeruest: true }))}
+            />
+          </Field>
+          {istBdsw ? (
+            <>
+              <Field label="Bundesland" hint="Regionalstruktur ohne vorgegebene Tarifwerte.">
+                <Sel
+                  aria-label="Bundesland"
+                  value={regelwerk.geltung?.bundesland || ""}
+                  disabled={!darfSchreiben || laeuft}
+                  onChange={(e) => aktualisiereGeltung("bundesland", e.target.value)}
+                >
+                  <option value="">noch zu pflegen</option>
+                  {BUNDESLAENDER.map((b) => (
+                    <option key={b.code} value={b.code}>{b.name} ({b.code})</option>
+                  ))}
+                </Sel>
+              </Field>
+              <Field label="Tarifgebiet">
+                <Inp
+                  placeholder="noch zu pflegen"
+                  value={regelwerk.geltung?.tarifgebiet || ""}
+                  disabled={!darfSchreiben || laeuft}
+                  onChange={(e) => aktualisiereGeltung("tarifgebiet", e.target.value)}
+                />
+              </Field>
+              <Field label="Sparte">
+                <Inp
+                  placeholder="z. B. Objektschutz, Revierdienst"
+                  value={regelwerk.geltung?.sparte || ""}
+                  disabled={!darfSchreiben || laeuft}
+                  onChange={(e) => aktualisiereGeltung("sparte", e.target.value)}
+                />
+              </Field>
+            </>
+          ) : istGesetzlich ? (
+            <>
+              <Field label="Bundesland" hint="Optionaler Bezug — keine Tarifwerte hinterlegt.">
+                <Sel
+                  aria-label="Bundesland"
+                  value={regelwerk.geltung?.bundesland || ""}
+                  disabled={!darfSchreiben || laeuft}
+                  onChange={(e) => aktualisiereGeltung("bundesland", e.target.value)}
+                >
+                  <option value="">noch zu pflegen</option>
+                  {BUNDESLAENDER.map((b) => (
+                    <option key={b.code} value={b.code}>{b.name} ({b.code})</option>
+                  ))}
+                </Sel>
+              </Field>
+              <Field label="Tarifgebiet / Tarifvertrag">
+                <Inp
+                  placeholder="noch zu pflegen"
+                  value={regelwerk.geltung?.tarifgebiet || ""}
+                  disabled={!darfSchreiben || laeuft}
+                  onChange={(e) => aktualisiereGeltung("tarifgebiet", e.target.value)}
+                />
+              </Field>
+              <Field label="Betrieblicher Bereich">
+                <Inp
+                  placeholder="z. B. Werk, Lager, Schichtgruppe"
+                  value={regelwerk.geltung?.sparte || ""}
+                  disabled={!darfSchreiben || laeuft}
+                  onChange={(e) => aktualisiereGeltung("sparte", e.target.value)}
+                />
+              </Field>
+            </>
+          ) : (
+            <>
+              <Field label="Regionalverband / Kommission">
+                <Inp
+                  placeholder="noch zu pflegen"
+                  value={regelwerk.geltung?.regionalverband || ""}
+                  disabled={!darfSchreiben || laeuft}
+                  onChange={(e) => aktualisiereGeltung("regionalverband", e.target.value)}
+                />
+              </Field>
+              <Field label="Träger">
+                <Inp
+                  placeholder="noch zu pflegen"
+                  value={regelwerk.geltung?.traeger || ""}
+                  disabled={!darfSchreiben || laeuft}
+                  onChange={(e) => aktualisiereGeltung("traeger", e.target.value)}
+                />
+              </Field>
+              <Field label="Anlage / Bereichsbezug">
+                <Inp
+                  placeholder="noch zu pflegen"
+                  value={regelwerk.geltung?.anlage || ""}
+                  disabled={!darfSchreiben || laeuft}
+                  onChange={(e) => aktualisiereGeltung("anlage", e.target.value)}
+                />
+              </Field>
+            </>
+          )}
+        </div>
+      </CrystalKarte>
+
+      <CrystalKarte className="p0-karte">
+        <div className="p0-kopf">
+          <div className="p0-titelgruppe">
+            <h2 className="p0-titel">Zuschläge</h2>
+            <p className="p0-unter">Offene Zuschlagssätze sind mit „noch zu pflegen“ markiert. Ohne eingetragenen Wert bleibt ein Zuschlag inaktiv.</p>
+          </div>
+        </div>
+        <ul className="p0-reife-liste">
+          {zuschlagEintraege.map(([k, f]) => (
+            <RegelFeldZeile
+              key={k}
+              label={f.bezeichnung || k}
+              feld={f}
+              pfadId={`${uid}-z-${k}`}
+              disabled={!darfSchreiben || laeuft}
+              rohWert={roheingaben[`zuschlaege.${k}`]}
+              fehlerText={feldFehlerText(f, "zuschlaege", k, roheingaben[`zuschlaege.${k}`])}
+              onWertChange={(v) => aktualisiereGruppenFeld("zuschlaege", k, v)}
+              onFundstelleChange={(fs) => aktualisiereGruppenFeld("zuschlaege", k, undefined, fs)}
+            />
+          ))}
+        </ul>
+      </CrystalKarte>
+
+      <CrystalKarte className="p0-karte">
+        <div className="p0-kopf">
+          <div className="p0-titelgruppe">
+            <h2 className="p0-titel">Schichtkorridore, Pausen und Ruhezeiten</h2>
+            <p className="p0-unter">Gesetzliche ArbZG-Unter- und Obergrenzen sind schreibgeschützt und niemals abschwächbar.</p>
+          </div>
+        </div>
+        <ul className="p0-reife-liste">
+          {pausenEintraege.map(([k, f]) => (
+            <RegelFeldZeile
+              key={k}
+              label={feldLabel(k, f)}
+              feld={f}
+              pfadId={`${uid}-p-${k}`}
+              disabled={!darfSchreiben || laeuft}
+              readOnly={f.hart === true}
+              rohWert={roheingaben[`pausenUndRuhezeit.${k}`]}
+              fehlerText={feldFehlerText(f, "pausenUndRuhezeit", k, roheingaben[`pausenUndRuhezeit.${k}`])}
+              onWertChange={(v) => aktualisiereGruppenFeld("pausenUndRuhezeit", k, v)}
+              onFundstelleChange={f.hart === true ? null : (fs) => aktualisiereGruppenFeld("pausenUndRuhezeit", k, undefined, fs)}
+            />
+          ))}
+          {schichtEintraege.map(([k, f]) => (
+            <RegelFeldZeile
+              key={k}
+              label={feldLabel(k, f)}
+              feld={f}
+              pfadId={`${uid}-s-${k}`}
+              disabled={!darfSchreiben || laeuft}
+              readOnly={f.hart === true}
+              rohWert={roheingaben[`schichtKorridore.${k}`]}
+              fehlerText={feldFehlerText(f, "schichtKorridore", k, roheingaben[`schichtKorridore.${k}`])}
+              onWertChange={(v) => aktualisiereGruppenFeld("schichtKorridore", k, v)}
+              onFundstelleChange={f.hart === true ? null : (fs) => aktualisiereGruppenFeld("schichtKorridore", k, undefined, fs)}
+            />
+          ))}
+        </ul>
+      </CrystalKarte>
+
+      {!istBdsw && Array.isArray(regelwerk.bereitschaftsdienstStufen) && regelwerk.bereitschaftsdienstStufen.length > 0 && (
+        <CrystalKarte className="p0-karte">
+          <div className="p0-kopf">
+            <div className="p0-titelgruppe">
+              <h2 className="p0-titel">Bereitschaftsdienststufen I bis III</h2>
+              <p className="p0-unter">Reine Schablonen ohne vorgegebene Faktoren — aktive Stufen des Betriebs bleiben unverändert.</p>
+            </div>
+          </div>
+          {regelwerk.bereitschaftsdienstStufen.map((s, idx) => (
+            <CrystalEinlass key={s.stufe} className="p0-einlass">
+              <p className="p0-feldtag">{s.bezeichnung}</p>
+              <ul className="p0-reife-liste">
+                <RegelFeldZeile
+                  label={`Stufe ${s.stufe} Einsatzanteil von`}
+                  feld={s.einsatzanteilVonProzent}
+                  pfadId={`${uid}-bd-${s.stufe}-von`}
+                  disabled={!darfSchreiben || laeuft}
+                  rohWert={roheingaben[`bd.${idx}.einsatzanteilVonProzent`]}
+                  fehlerText={feldFehlerText(s.einsatzanteilVonProzent, "bereitschaftsdienstStufen", "einsatzanteilVonProzent", roheingaben[`bd.${idx}.einsatzanteilVonProzent`])}
+                  onWertChange={(v) => aktualisiereBereitschaft(idx, "einsatzanteilVonProzent", v)}
+                  onFundstelleChange={(fs) => aktualisiereBereitschaft(idx, "einsatzanteilVonProzent", undefined, fs)}
+                />
+                <RegelFeldZeile
+                  label={`Stufe ${s.stufe} Einsatzanteil bis`}
+                  feld={s.einsatzanteilBisProzent}
+                  pfadId={`${uid}-bd-${s.stufe}-bis`}
+                  disabled={!darfSchreiben || laeuft}
+                  rohWert={roheingaben[`bd.${idx}.einsatzanteilBisProzent`]}
+                  fehlerText={feldFehlerText(s.einsatzanteilBisProzent, "bereitschaftsdienstStufen", "einsatzanteilBisProzent", roheingaben[`bd.${idx}.einsatzanteilBisProzent`])}
+                  onWertChange={(v) => aktualisiereBereitschaft(idx, "einsatzanteilBisProzent", v)}
+                  onFundstelleChange={(fs) => aktualisiereBereitschaft(idx, "einsatzanteilBisProzent", undefined, fs)}
+                />
+                <RegelFeldZeile
+                  label={`Stufe ${s.stufe} Bewertungsfaktor`}
+                  feld={s.bewertungsFaktor}
+                  pfadId={`${uid}-bd-${s.stufe}-fak`}
+                  disabled={!darfSchreiben || laeuft}
+                  rohWert={roheingaben[`bd.${idx}.bewertungsFaktor`]}
+                  fehlerText={feldFehlerText(s.bewertungsFaktor, "bereitschaftsdienstStufen", "bewertungsFaktor", roheingaben[`bd.${idx}.bewertungsFaktor`])}
+                  onWertChange={(v) => aktualisiereBereitschaft(idx, "bewertungsFaktor", v)}
+                  onFundstelleChange={(fs) => aktualisiereBereitschaft(idx, "bewertungsFaktor", undefined, fs)}
+                />
+              </ul>
+            </CrystalEinlass>
+          ))}
+        </CrystalKarte>
+      )}
+
+      {!istBdsw && regelwerk.rufbereitschaft && (
+        <CrystalKarte className="p0-karte">
+          <div className="p0-kopf">
+            <div className="p0-titelgruppe">
+              <h2 className="p0-titel">Rufbereitschaft</h2>
+              <p className="p0-unter">Faktoren, Mindestanrechnung und Ruhezeit nach Einsatz betrieblich pflegen.</p>
+            </div>
+          </div>
+          <ul className="p0-reife-liste">
+            {Object.entries(regelwerk.rufbereitschaft).map(([k, f]) => (
+              <RegelFeldZeile
+                key={k}
+                label={feldLabel(k, f)}
+                feld={f}
+                pfadId={`${uid}-rb-${k}`}
+                disabled={!darfSchreiben || laeuft}
+                rohWert={roheingaben[`rufbereitschaft.${k}`]}
+                fehlerText={feldFehlerText(f, "rufbereitschaft", k, roheingaben[`rufbereitschaft.${k}`])}
+                onWertChange={(v) => aktualisiereGruppenFeld("rufbereitschaft", k, v)}
+                onFundstelleChange={(fs) => aktualisiereGruppenFeld("rufbereitschaft", k, undefined, fs)}
+              />
+            ))}
+          </ul>
+        </CrystalKarte>
+      )}
+
+      {zeigePebem && pebemPruefung && (
+        <CrystalKarte className="p0-karte">
+          <div className="p0-kopf">
+            <div className="p0-titelgruppe">
+              <h2 className="p0-titel">Personalbemessung (§ 113c SGB XI)</h2>
+              <p className="p0-unter">
+                Rein hinweisgebende Quote ohne vorgegebene Richtwerte. Betreuungskräfte nach § 43b SGB XI werden strikt getrennt geführt.
+              </p>
+            </div>
+            <div className="p0-auto-pills">
+              <Pill size="sm" tone="accent">nur Hinweis (keine Sperre)</Pill>
+              <Pill size="sm" tone="warn">vorläufig</Pill>
+              {pebemPruefung.zustand === "nicht_anwendbar" && <Pill size="sm" tone="warn">nicht anwendbar</Pill>}
+              {(regelwerk.pflegePersonalbemessungS113c.anhaltswerte === null || regelwerk.pflegePersonalbemessungS113c.fachkraftAnteilZiel === null) && (
+                <Pill size="sm" tone="warn">Richtwerte offen</Pill>
+              )}
+            </div>
+          </div>
+          <p className="p0-hinweis">
+            {regelwerk.pflegePersonalbemessungS113c.hinweis}{" "}
+            {httpsUrlGueltig(regelwerk.pflegePersonalbemessungS113c.quellenUrl) && (
+              <a href={regelwerk.pflegePersonalbemessungS113c.quellenUrl} target="_blank" rel="noopener noreferrer">
+                Gesetzliche Quelle (§ 113c SGB XI)
+              </a>
+            )}
+          </p>
+          <div className="p0-raster">
+            <Field label="Versorgungsform (Prüfkontext)" hint="Nur vollstationäre Pflege unterliegt § 113c SGB XI; ambulante Pflege richtet sich nach dem Landesrahmenvertrag.">
+              <Sel
+                value={pebemEingabe.versorgungsform}
+                disabled={laeuft}
+                onChange={(e) => setPebemEingabe((prev) => ({ ...prev, versorgungsform: e.target.value }))}
+              >
+                <option value="">bitte wählen</option>
+                <option value="vollstationaer">vollstationär</option>
+                <option value="ambulant">ambulant (getrennt / Landesrahmenvertrag)</option>
+                <option value="gemischt">gemischt (nicht vermischbar)</option>
+              </Sel>
+            </Field>
+            <Field label="Fachkräfte (Anzahl)">
+              <Inp
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="optional"
+                value={pebemEingabe.fachkraefte}
+                disabled={laeuft}
+                onChange={(e) => setPebemEingabe((prev) => ({ ...prev, fachkraefte: e.target.value }))}
+              />
+            </Field>
+            <Field label="Pflegekräfte gesamt (Anzahl)">
+              <Inp
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="optional"
+                value={pebemEingabe.pflegekraefte}
+                disabled={laeuft}
+                onChange={(e) => setPebemEingabe((prev) => ({ ...prev, pflegekraefte: e.target.value }))}
+              />
+            </Field>
+            <Field label="Assistenten (Anzahl)">
+              <Inp
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="optional"
+                value={pebemEingabe.assistenten}
+                disabled={laeuft}
+                onChange={(e) => setPebemEingabe((prev) => ({ ...prev, assistenten: e.target.value }))}
+              />
+            </Field>
+            <Field label="Betreuung § 43b SGB XI (getrennt)">
+              <Inp
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="getrennt gezählt"
+                value={pebemEingabe.betreuung}
+                disabled={laeuft}
+                onChange={(e) => setPebemEingabe((prev) => ({ ...prev, betreuung: e.target.value }))}
+              />
+            </Field>
+          </div>
+          <CrystalEinlass className="p0-einlass">
+            <div className="p0-kennzahlen">
+              <div className="p0-wert">
+                <small>Fachkraftanteil (Ist)</small>
+                <b>{pebemPruefung.kennzahlen && typeof pebemPruefung.kennzahlen.fachkraftAnteilIst === "number"
+                  ? `${(pebemPruefung.kennzahlen.fachkraftAnteilIst * 100).toFixed(1)} %`
+                  : "offen"}</b>
+              </div>
+              <div className="p0-wert">
+                <small>Zielanteil</small>
+                <b>{pebemPruefung.kennzahlen && typeof pebemPruefung.kennzahlen.fachkraftAnteilZiel === "number"
+                  ? `${(pebemPruefung.kennzahlen.fachkraftAnteilZiel * 100).toFixed(1)} %`
+                  : "noch zu pflegen"}</b>
+              </div>
+            </div>
+            {!pebemPruefung.ok && pebemPruefung.fehler.length > 0 && (
+              <div role="alert" className="p0-auto-bestaetigung">
+                <ul className="p0-liste">
+                  {pebemPruefung.fehler.map((f, i) => (
+                    <li key={i} className="p0-zeile" data-prio="kritisch">{f}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {pebemPruefung.warnungen.length > 0 && (
+              <ul className="p0-liste">
+                {pebemPruefung.warnungen.map((w, i) => (
+                  <li key={i} className="p0-zeile" data-prio="hoch">{w}</li>
+                ))}
+              </ul>
+            )}
+          </CrystalEinlass>
+        </CrystalKarte>
+      )}
+
+      {istBdsw && regelwerk.qualifikationS34a && (
+        <CrystalKarte className="p0-karte">
+          <div className="p0-kopf">
+            <div className="p0-titelgruppe">
+              <h2 className="p0-titel">Qualifikationsverknüpfung (§ 34a GewO)</h2>
+              <p className="p0-unter">Verknüpfung mit der tätigkeitsbezogenen Nachweisprüfung im Betrieb.</p>
+            </div>
+          </div>
+          <ul className="p0-reife-liste">
+            <RegelFeldZeile
+              label="§ 34a-Prüfprofil vorsehen"
+              feld={regelwerk.qualifikationS34a.pruefungAktivieren}
+              pfadId={`${uid}-s34a`}
+              disabled={!darfSchreiben || laeuft}
+              onWertChange={(v) => aktualisiereS34aAktiv(v)}
+              onFundstelleChange={(fs) => aktualisiereS34aAktiv(undefined, fs)}
+            />
+          </ul>
+          <CrystalHinweisKompakt titel="Sachkundepflichtige Tätigkeiten (§ 34a Abs. 1a Satz 2 GewO)" detailsLabel="Anzeigen">
+            <ul className="p0-liste">
+              {regelwerk.qualifikationS34a.sachkundeTaetigkeiten.map((t, i) => (
+                <li key={i}>{t}</li>
+              ))}
+            </ul>
+          </CrystalHinweisKompakt>
+        </CrystalKarte>
+      )}
+
+      <CrystalKarte className="p0-karte">
+        <div className="p0-kopf">
+          <div className="p0-titelgruppe">
+            <h2 className="p0-titel">Ausgleich, Überstunden und Urlaub</h2>
+            <p className="p0-unter">Gesetzliche Ersatzruhetage bleiben zwingend; weitergehende Ausgleichs- und Urlaubswerte pflegt der Betrieb.</p>
+          </div>
+        </div>
+        <ul className="p0-reife-liste">
+          {ausgleichEintraege.map(([k, f]) => (
+            <RegelFeldZeile
+              key={k}
+              label={feldLabel(k, f)}
+              feld={f}
+              pfadId={`${uid}-a-${k}`}
+              disabled={!darfSchreiben || laeuft}
+              readOnly={f.hart === true}
+              rohWert={roheingaben[`ausgleich.${k}`]}
+              fehlerText={feldFehlerText(f, "ausgleich", k, roheingaben[`ausgleich.${k}`])}
+              onWertChange={(v) => aktualisiereGruppenFeld("ausgleich", k, v)}
+              onFundstelleChange={f.hart === true ? null : (fs) => aktualisiereGruppenFeld("ausgleich", k, undefined, fs)}
+            />
+          ))}
+        </ul>
+      </CrystalKarte>
+      </div>
+
+      <CrystalKarte className="p0-karte">
+        <div className="p0-kopf">
+          <div className="p0-titelgruppe">
+            <h2 className="p0-titel">Import und Export (JSON mit Prüfsumme)</h2>
+            <p className="p0-unter">Importe werden auf Größe, Tiefe, Schlüssel, Prüfsumme und ArbZG-Grenzen geprüft und stets als „vorläufig“ übernommen.</p>
+          </div>
+        </div>
+        <div className="p0-aktionen">
+          <Btn kind="plain" disabled={laeuft || !validierung.ok} onClick={exportieren}>
+            JSON-Export erstellen
+          </Btn>
+          <Btn kind="plain" disabled={laeuft || !darfSchreiben || !importText.trim()} onClick={() => importAusText(importText)}>
+            JSON-Text importieren
+          </Btn>
+          {importText && (
+            <Btn kind="plain" disabled={laeuft} onClick={() => setImportText("")}>
+              Importtext leeren
+            </Btn>
+          )}
+          <Btn kind="plain" disabled={laeuft || !darfSchreiben} onClick={() => fileRef.current && fileRef.current.click()}>
+            JSON-Datei wählen
+          </Btn>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            aria-label="Branchenregelwerk-JSON-Datei importieren"
+            hidden
+            onChange={dateiGewaehlt}
+          />
+        </div>
+        <Field label="JSON einfügen (Import)" hint="Nur gültige Exportpakete mit passender Prüfsumme werden akzeptiert.">
+          <textarea
+            className="inp"
+            rows={5}
+            aria-label="JSON für Import"
+            value={importText}
+            disabled={!darfSchreiben || laeuft}
+            onChange={(e) => setImportText(e.target.value)}
+          />
+        </Field>
+        {exportJson && (
+          <Field label="Erstellter JSON-Export" hint={exportSumme ? `Prüfsumme: ${exportSumme}` : undefined}>
+            <textarea
+              className="inp"
+              rows={6}
+              readOnly
+              aria-label="Exportiertes JSON"
+              value={exportJson}
+            />
+          </Field>
+        )}
+      </CrystalKarte>
+    </div>
+  );
+}
+
+export default BranchenregelwerkeEditor;

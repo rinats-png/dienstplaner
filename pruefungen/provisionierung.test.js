@@ -221,8 +221,9 @@ describe("Ein vollständiger Selbsteintritt bekommt seinen Betrieb", () => {
     const nachher = Date.now();
     expect(e.ok, e.grund).toBe(true);
 
-    /* Genau ein Raum, aus dem Betriebsnamen gebildet. */
-    expect(e.raum).toMatch(/^t-wachdienst-nordlicht-[acdefghjkmnpqrtuvwxy34679]{5}$/);
+    /* Genau ein Raum. S-7 (Betreiberentscheidung 03.12.): Raumkennungen sind zufällig und ohne Namensteil (raumkennung.mjs). */
+    expect(e.raum).toMatch(/^t-[acdefghjkmnpqrtuvwxy34679]{16}$/);
+    expect(e.raum).not.toMatch(/wachdienst|nordlicht/);
     expect((await s.list({ prefix: "kern:" })).blobs.length).toBe(1);
 
     const { bestandLesen } = await import("../server/lib/bestand.mjs");
@@ -373,7 +374,7 @@ describe("Ein vollständiger Selbsteintritt bekommt seinen Betrieb", () => {
     expect((await A.testbetriebOeffnen(s, konto.id)).ok).toBe(true);
     const e = await anlegen(s, konto.id);
     expect(e.ok, e.grund).toBe(true);
-    expect(e.raum).toMatch(/^t-eigener-betrieb-/);
+    expect(e.raum).toMatch(/^t-[acdefghjkmnpqrtuvwxy34679]{16}$/); /* S-7 (Betreiberentscheidung 03.12.): Raumkennungen sind zufällig und ohne Namensteil (raumkennung.mjs) */
     expect((await A.mitgliedschaftLesen(s, konto.id, e.raum)).rolle).toBe("leitung");
     /* Und danach ist auch sein Anspruch verbraucht. */
     expect((await anlegen(s, konto.id)).grund).toBe("verbraucht");
@@ -693,7 +694,9 @@ describe("Der gemeinsame Kern", () => {
     const a = P.raumKennung("Gleicher Name");
     const b = P.raumKennung("Gleicher Name");
     expect(a).not.toBe(b);
-    expect(a.slice(0, -5)).toBe(b.slice(0, -5));
+    /* S-7 (Betreiberentscheidung 03.12.): Raumkennungen sind zufällig und ohne Namensteil (raumkennung.mjs): kein gemeinsamer lesbarer Anteil mehr. */
+    expect(a).toMatch(/^t-[acdefghjkmnpqrtuvwxy34679]{16}$/);
+    expect(b).toMatch(/^t-[acdefghjkmnpqrtuvwxy34679]{16}$/);
   });
 
   it("kennt keine HTTP-Schicht und keine Sitzung", async () => {

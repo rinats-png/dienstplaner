@@ -23,7 +23,8 @@ import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs
 import { Limits } from "../server/lib/intelligence/gateway/limits.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
 import { AliasKarte } from "../server/lib/intelligence/alias.mjs";
-import { SCHLUESSEL, VERSIONEN, ZR, bestand, S, vollQuelle, fold, schluesselbundTest, registryTest } from "./intelligence-gateway-fixture.mjs";
+import { SCHLUESSEL, VERSIONEN, ZR, bestand, S, vollQuelle, fold, schluesselbundTest, registryTest, KOSTEN_TEST, testLimits } from "./intelligence-gateway-fixture.mjs";
+/* Nachtrag I-a/I-b (Review W10): Gateways nur mit Kostenrechner (KOSTEN_TEST) und bereiten Limits (testLimits: Senke + geladener Stand). */
 
 const GW = "../server/lib/intelligence/gateway/";
 const laden = (n) => import(`${GW}${n}.mjs`);
@@ -41,31 +42,33 @@ let nr = 0;
 function bauen(o = {}) {
   const ereignisse = [];
   const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.modus || "ok", skript: o.skript });
-  const limits = new Limits({ betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000 });
+  const limits = testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 });
   const extra = {};
   if ("namenspolitik" in o) extra.namenspolitik = o.namenspolitik;
   extra.registry = "registry" in o ? o.registry : registryTest();   // WP-I18: Registry Pflicht
-  const gw = erzeugeGateway({
+  const gw = erzeugeGateway({ ...KOSTEN_TEST,
     anbieter, ladeBestand: () => bestand(), schluesselbund: o.schluesselbund || schluesselbundTest(), versionen: VERSIONEN, limits,
     audit: erzeugeAudit({ senke: (e) => ereignisse.push(e) }), schalter: AN, betriebAktiv: () => true,
     funktionenFreigegeben: o.freigegeben || ["F1", "F2", "F3", "F5", "F6", "F7A", "F9", "F16"], faktenquelle: vollQuelle,
-    hoechsteStufe: o.hoechste, zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0 },
+    /* Vorgabefristen großzügig (wie intelligence-gateway-kern, 45ced93a): Der Gateway misst mit echter Uhr; 250 ms je Stufe
+       konnten unter Volllast reißen. Tests, die Zeitüberschreitung prüfen, setzen ihre Fristen selbst. */
+    hoechsteStufe: o.hoechste, zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0, ...(o.zeiten || {}) },
     schlafen: () => Promise.resolve(), zufallId: o.zufallId || (() => `Testauftrag${String(++nr).padStart(6, "0")}`), ...extra,
   });
   return { gw, anbieter, limits, ereignisse };
 }
 
-describe("Bedingung 5: F7A bleibt gesperrt — auch ohne Fremdtext und auch, wenn sie freigegeben wäre", () => {
-  it("F7A freigegeben, ohne Fremdtext, mit gültiger Namenspolitik → KI_FUNKTION, kein Anbieteraufruf, kein Verbrauch", async () => {
+describe("Bedingung 5: F7A erlaubt nur freigegebene Aufrufe ohne unmaskierten Fremdtext (Maskierungspflicht)", () => {
+  it("F7A explizit freigegeben, ohne Fremdtext, mit gültiger Namenspolitik → ok gegen die Attrappe", async () => {
     const t = bauen({ namenspolitik: POLITIK, freigegeben: ["F7A"] });
-    expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F7A")))).toBe("KI_FUNKTION");
-    expect(t.anbieter.aufrufe.length).toBe(0);
-    expect(t.limits.stand("raum-a|0").ieMonat).toBe(0);
+    expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F7A")))).toBe("ok");
+    expect(t.anbieter.aufrufe.length).toBe(1);
   });
-  it("Kontrolle: F7A mit Fremdtext bleibt KI_FUNKTION", async () => {
-    const t = bauen({ namenspolitik: POLITIK });
+  it("Kontrolle: F7A mit unmaskiertem Fremdtext bleibt strikt KI_FUNKTION (kein Anbieteraufruf)", async () => {
+    const t = bauen({ namenspolitik: POLITIK, freigegeben: ["F7A"] });
     expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F7A", { fremdtext: ["Spalte Früh"] })))).toBe("KI_FUNKTION");
     expect(t.anbieter.aufrufe.length).toBe(0);
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
   });
 });
 
@@ -74,7 +77,7 @@ describe("Bedingung 6: Namenspolitik vor Freitext-Funktionen", () => {
     const t = bauen();
     expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F5", { fremdtext: ["Entwurf einer kurzen Nachricht bitte"] })))).toBe("KI_FUNKTION");
     expect(t.anbieter.aufrufe.length).toBe(0);
-    expect(t.limits.stand("raum-a|0").ieMonat).toBe(0);
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
     expect(t.ereignisse.some((e) => e.art === "ki.abgelehnt" && e.grund === "namenspolitik")).toBe(true);
   });
   it("ohne Namenspolitik: jede Freitext-Funktion (F5, F6, F9, F16) wird vor dem Anbieter verweigert", async () => {
@@ -239,7 +242,8 @@ describe("Bedingung 2: getrennte Schlüssel (Alias, MAC der Karte) mit Rotation"
 describe("Kette gegen die Attrappe (deterministisch; Bedingungen 3 und 4)", () => {
   const lauf = async (o) => {
     const t = bauen({ namenspolitik: POLITIK, ...o });
-    const r = await t.gw.ausfuehren(S.leitung, anfrage("F2"));
+    /* Nachtrag Stufe 1 (Credits): Eskalation nur bis zur ausdrücklichen Credit-Freigabe (C3); die Kette gibt 40 frei. */
+    const r = await t.gw.ausfuehren(S.leitung, { ...anfrage("F2"), creditsFreigabe: 40 });
     return { r, stufen: t.anbieter.aufrufe.map((e) => e.stufe), t };
   };
   it("ok → fertig, gekennzeichnet als Entwurf, nicht veröffentlicht; gleicher Auftragskontext → gleiche Antwort", async () => {
@@ -251,7 +255,7 @@ describe("Kette gegen die Attrappe (deterministisch; Bedingungen 3 und 4)", () =
   });
   it("fehler → Rückfall KI_ANBIETER; Zeitüberschreitung → Rückfall KI_ZEIT (keine Ausnahme nach außen)", async () => {
     expect((await lauf({ modus: "fehler" })).r.rueckfall.code).toBe("KI_ANBIETER");
-    expect((await lauf({ modus: "zeitueberschreitung" })).r.rueckfall.code).toBe("KI_ZEIT");
+    expect((await lauf({ modus: "zeitueberschreitung", zeiten: { stufeMs: 250, deadlineMs: 2000 } })).r.rueckfall.code).toBe("KI_ZEIT");   // Frist bewusst knapp, wie bisher
   });
   it("falsche Zahl → Prüfer verwirft auf jeder Stufe, Eskalation nur aufwärts 1→2→3, dann Rückfall KI_PRUEFER", async () => {
     const { r, stufen } = await lauf({ modus: "falsche_zahl" });
@@ -275,5 +279,73 @@ describe("Kette gegen die Attrappe (deterministisch; Bedingungen 3 und 4)", () =
     const { r } = await lauf({ modus: "fremdes_feld" });
     expect(r.status === "rueckfall" || !("plan" in (r.ergebnis || {}))).toBe(true);
     expect(JSON.stringify(r)).not.toContain("schreibe");
+  });
+});
+
+describe("F18 Startstufe 2 — bleibt fail-closed hinter allen Gates", () => {
+  const f18Anfrage = (extra = {}) => ({ funktion: "F18", eingabe: { zeitraum: ZR }, ...extra });
+  const bauF18 = async (o = {}) => {
+    const { erzeugeLiveAnbieter } = await laden("anbieter-live");
+    const { SCHALTER_AUS } = await laden("schalter");
+    const anbieter = o.anbieter || erzeugeAttrappe({ modus: "ok" });
+    const limits = o.limits || testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, tageslimitAnteil: 1 });
+    const gw = erzeugeGateway({ ...KOSTEN_TEST,
+      anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,
+      audit: erzeugeAudit({ senke: () => {} }), schalter: "schalter" in o ? o.schalter : AN,
+      betriebAktiv: "betriebAktiv" in o ? o.betriebAktiv : () => true,
+      funktionenFreigegeben: "freigegeben" in o ? o.freigegeben : ["F18"],
+      faktenquelle: vollQuelle,
+      zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 },
+      schlafen: () => Promise.resolve(), zufallId: () => `F18Test${String(++nr).padStart(6, "0")}`,
+    });
+    return { gw, anbieter, erzeugeLiveAnbieter, SCHALTER_AUS };
+  };
+
+  it("Schalter aus, nicht freigegeben, pausiert oder fehlende Credits-Freigabe (< 8) verweigern ohne Anbieteraufruf", async () => {
+    const { SCHALTER_AUS } = await laden("schalter");
+    const aus = await bauF18({ schalter: SCHALTER_AUS });
+    expect(await code(aus.gw.ausfuehren(S.leitung, f18Anfrage({ creditsFreigabe: 8 })))).toBe("KI_AUS");
+    expect(aus.anbieter.aufrufe).toHaveLength(0);
+
+    const ohneFreigabe = await bauF18({ freigegeben: [] });
+    expect(await code(ohneFreigabe.gw.ausfuehren(S.leitung, f18Anfrage({ creditsFreigabe: 8 })))).toBe("KI_FUNKTION");
+    expect(ohneFreigabe.anbieter.aufrufe).toHaveLength(0);
+
+    const pausiert = await bauF18({ betriebAktiv: () => false });
+    expect(await code(pausiert.gw.ausfuehren(S.leitung, f18Anfrage({ creditsFreigabe: 8 })))).toBe("KI_PAUSIERT");
+    expect(pausiert.anbieter.aufrufe).toHaveLength(0);
+
+    const ohneCredits = await bauF18();
+    expect(await code(ohneCredits.gw.ausfuehren(S.leitung, f18Anfrage()))).toBe("KI_BESTAETIGUNG");
+    expect(await code(ohneCredits.gw.ausfuehren(S.leitung, f18Anfrage({ creditsFreigabe: 7 })))).toBe("KI_BESTAETIGUNG");
+    expect(ohneCredits.anbieter.aufrufe).toHaveLength(0);
+  });
+
+  it("ohne BE-02 (Live-Gate geschlossen & TARIFE_2027 budgetMikroEuro === null) kein Transportaufruf", async () => {
+    const { erzeugeLiveAnbieter } = await laden("anbieter-live");
+    const { TARIFE_2027 } = await import("../server/lib/intelligence/credits-vorgaben.mjs");
+    let transportAufrufe = 0;
+    const live = erzeugeLiveAnbieter({
+      env: {},
+      konfig: { freigabe: false, monatsbudget: 0, avv: { status: "beantragt", datum: "2026-01-01" } },
+      transport: async () => { transportAufrufe++; return { status: 200, daten: { ausgabe: { text: "x" } } }; },
+    });
+    const limits = testLimits({
+      tarifFuer: () => null,
+      grenzenFuer: () => ({ credits: TARIFE_2027.assist.credits, budgetMikroEuro: TARIFE_2027.assist.budgetMikroEuro }),
+      gesamtTagesCredits: 1000,
+      gesamtHartTagesCredits: 2000,
+    });
+    const t = await bauF18({ anbieter: live, limits });
+    expect(await code(t.gw.ausfuehren(S.leitung, f18Anfrage({ creditsFreigabe: 8 })))).toBe("KI_KONTINGENT");
+    expect(transportAufrufe).toBe(0);
+  });
+
+  it("mit Attrappe und creditsFreigabe: 8 startet F18 auf Stufe 2 (nie Stufe 1)", async () => {
+    const t = await bauF18();
+    const r = await t.gw.ausfuehren(S.leitung, f18Anfrage({ creditsFreigabe: 8 }));
+    expect(r.status).toBe("fertig");
+    expect(t.anbieter.aufrufe).toHaveLength(1);
+    expect(t.anbieter.aufrufe[0].modellKennung).toBe("platzhalter-stufe-2");
   });
 });

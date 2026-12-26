@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { heute, fLang, DOW, fKurz } from "../lib/datum.js";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { besetzung, befundeFuer, pruefen, simulation, aktive, abwesenheitAm, kontoSichtbar, stundenkonto, darfEinheit, personTag, sollAnzeige, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { addDays, dow, pad, pISO } from "../regelwerk.js";
 import { zeitraumBisMonat, istVerfuegbar, ISTDATEN_TEXT } from "../istdaten.js";
@@ -9,21 +9,65 @@ import { schichtmodellHinweis } from "../lib/schichtmodell-schalter.js";
 import { H1, Btn, klickbar, Pill, Avatar, Card, CardHead } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { Abschnittskopf, Leitraster, Seitenkarte, Namenschip, Punkt, Kennzahlen } from "../gestalt/ansichten.jsx";
-import { Zelle, Balken } from "../ui/leisten.jsx";
+import { Zelle } from "../ui/leisten.jsx";
 import { NUM, lesbar } from "../ui/thema.js";
 import { C } from "../farben.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { mehrzahl } from "../lib/rollen.js";
-import { n2, n1 } from "../lib/format.js";
+import { n2, n1, zweiterZeiten } from "../lib/format.js";
 import { darf } from "../lib/berechtigung.js";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
+import { LeitstandHinweise } from "../komponenten/leitstand-hinweise.jsx";
+import { AltplanVorschau } from "../komponenten/altplan-vorschau.jsx";
+import { AltplanUploadPanel, standardStatusLaden } from "./AltplanUploadPanel.jsx";
+import { zugangsdaten } from "../speicher.js";
+import { SchichtRing } from "../komponenten/uebersichten-2.jsx";
+import { StartBereich, bereichsAuswahl, bereichAusWahl, KeinBereich } from "../komponenten/startkacheln.jsx";
+import "../crystal15/crystal-formen.css";
+import { besetzungsVerlaufEinheit, pruefenEinheit, einheitVon } from "../../server/lib/engine/bereich.mjs";
+import { kontoGrenzen } from "../../server/lib/kontogrenzen.mjs";
+import { AusfallketteLeitstand } from "./automatisierung/AusfallketteLeitstand.jsx";
+import { TabletNachbesetzung } from "../tablet/TabletNachbesetzung.jsx";
+
+/** Befunde eines Zeitraums für die Sitzung — mit Einheit (E-15) die Bereichsprüfung, sonst wie bisher; ohne gültigen
+ *  eigenen Bereich (W14 L-3) keine. */
+export function befundeImBereich(sitz, m, einheit, von, bis, { ohneBereich = false } = {}) {
+  if (ohneBereich) return [];
+  return befundeFuer(sitz, einheit ? pruefenEinheit(m, einheit, von, bis) : pruefen(m, von, bis));
+}
+
+/** Besetzungsverlauf einer Einheit (E-15): je Tag Ist gegen den Bedarf der Einheit; ohne Bedarf „kein Bedarf hinterlegt“. */
+export function BereichsVerlauf({ m, einheit, d0, tage = 14 }) {
+  const e = einheitVon(m, einheit);
+  const name = (e && e.name) || einheit;
+  const v = besetzungsVerlaufEinheit(m, einheit, d0, tage);
+  return (
+    <Seitenkarte titel={`Besetzungsverlauf ${name}`} sub="Nur Bedarf und Besetzung dieses Bereichs, Einsatzbereich am Tag.">
+      <table aria-label={`Besetzungsverlauf ${name}`} style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, ...NUM }}>
+        <thead><tr><th scope="col" style={{ textAlign: "left" }}>Tag</th><th scope="col" style={{ textAlign: "left" }}>Besetzt</th><th scope="col" style={{ textAlign: "left" }}>Lücken</th></tr></thead>
+        <tbody>
+          {v.map((x) => (
+            <tr key={x.datum}>
+              <td style={{ padding: "4px 0" }}>{DOW[dow(x.datum)]} {fKurz(x.datum)}</td>
+              <td>{x.soll === null ? <span className="leise">kein Bedarf hinterlegt ({x.ist} eingeteilt)</span> : `${x.ist} von ${x.soll}`}</td>
+              <td>{x.soll === null ? "–" : x.luecken ? <Pill size="sm" tone="danger">{x.luecken}</Pill> : "keine"}</td>
+            </tr>))}
+        </tbody>
+      </table>
+    </Seitenkarte>);
+}
 
 /* ============================== LAGEBILD ================================= */
-export function Lagebild({ sitz, oeffneTag, akt }) {
+export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
   const m = sitz.mandant;
   const d0 = heute();
   const bes = useMemo(() => besetzung(m, d0), [m]);
-  const kommend = useMemo(() => befundeFuer(sitz, pruefen(m, d0, addDays(d0, 13))), [m, sitz]);
+  /* Bereichsumschalter (E-15): wie auf der Startseite. */
+  const auswahl = bereichsAuswahl(sitz);
+  const [bereichWahl, setBereich] = useState(null);
+  const bereich = bereichAusWahl(auswahl, bereichWahl);
+  const ohneBereich = !!(auswahl && auswahl.ohneBereich);
+  const kommend = useMemo(() => befundeImBereich(sitz, m, bereich, d0, addDays(d0, 13), { ohneBereich }), [m, sitz, bereich, ohneBereich]);
   const sim = useMemo(() => simulation(m), [m]);
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const aktiv = aktive(m, d0);
@@ -41,8 +85,37 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
   const kontenHoch = kontenMit.length && kontenOhneIst === kontenMit.length ? null
     /* stundenkonto ist für nicht verfügbare Konten null und zählt damit nicht mit. */
     : aktiv.filter((p) => kontoSichtbar(sitz, p) && stundenkonto(m, p, d0.slice(0, 7)) > (m.einstellungen.ausgleichGrenze || 40)).length;
+  /* Harte Grenze (server/lib/kontogrenzen.mjs): Konten darüber eigens gezählt — eine Überschreitung, kein bloßer Hinweis. */
+  const hartGrenze = kontoGrenzen(m).hart;
+  const kontenHart = kontenHoch === null || hartGrenze === null ? 0 : aktiv.filter((p) => kontoSichtbar(sitz, p) && stundenkonto(m, p, d0.slice(0, 7)) > hartGrenze).length;
   const woche = Array.from({ length: 14 }, (_, i) => addDays(d0, i));
   const darfBesetzen = darfEinheit(sitz, sitz.person.bereich);
+  const istDemo = sitz?.demo === true || zugangsdaten()?.demo === true;
+  const darfAltplanUpload = !istDemo && !!sitz?.person && ["leitung", "planer"].includes(sitz.person.rolle);
+  const [altplanUploadStatus, setAltplanUploadStatus] = useState(null);
+  const [altplanVorschauBestaetigt, setAltplanVorschauBestaetigt] = useState(null);
+  const bestaetigeAltplanVorschau = (payload) => {
+    if (!payload || payload.bestaetigt !== true || typeof payload.id !== "string" || !payload.id.trim()) return;
+    const hash = typeof payload.vorschauHash === "string" && /^[0-9a-f]{64}$/.test(payload.vorschauHash)
+      ? payload.vorschauHash
+      : null;
+    setAltplanVorschauBestaetigt({ id: payload.id.trim(), vorschauHash: hash });
+  };
+  const verwerfeAltplanVorschau = (id) => {
+    setAltplanVorschauBestaetigt((alt) => (alt && alt.id === id ? null : alt));
+  };
+  useEffect(() => {
+    if (!darfAltplanUpload) return undefined;
+    let aktiv = true;
+    standardStatusLaden()
+      .then((d) => {
+        if (!aktiv) return;
+        if (d && typeof d === "object" && (d.lokalBereit === true || d.bereit === true)) setAltplanUploadStatus(d);
+        else { setAltplanUploadStatus(null); setAltplanVorschauBestaetigt(null); }
+      })
+      .catch(() => { if (aktiv) { setAltplanUploadStatus(null); setAltplanVorschauBestaetigt(null); } });
+    return () => { aktiv = false; };
+  }, [darfAltplanUpload]);
 
   /* Wer heute eingeteilt ist, nach Einheit. Dieselbe Antwort wie im Plan
      (personTag), nur nach Einheiten gruppiert; eine Uhrzeit wird nicht
@@ -61,12 +134,38 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
   }, [m]);
   const summeImDienst = imDienstHeute.reduce((a, g) => a + g.personen.length, 0);
 
+  /* W14 L-3: ohne gültige eigene Einheit weder betriebsweite Besetzung noch Ausblick (wie die Startseite, W14 L-1). */
+  if (ohneBereich) return (
+    <div>
+      <H1 sub={fLang(d0)}>Lagebild</H1>
+      <KrankmeldungenOffen sitz={sitz} akt={akt} oeffneTag={oeffneTag} />
+      <KeinBereich was="Das Lagebild" />
+    </div>);
+
   return (
     <div>
       <H1 sub={fLang(d0)} right={darfEinheit(sitz, sitz.person.bereich) &&
-        <Btn kind="danger" onClick={() => akt.oeffneKrankmeldung(null)}>Krankmeldung erfassen</Btn>}>Lagebild</H1>
+        <Btn kind="primary" className="kopf-akzent" onClick={() => akt.oeffneKrankmeldung(null)}>Krankmeldung erfassen</Btn>}>Lagebild</H1>
       {/* RB-2: eingegangene und vorläufig bestätigte Krankmeldungen mit dem Schritt, den diese Rolle gehen darf. */}
       <KrankmeldungenOffen sitz={sitz} akt={akt} oeffneTag={oeffneTag} />
+      <LeitstandHinweise sitz={sitz} />
+      <AltplanVorschau sitz={sitz} />
+      {darfAltplanUpload && altplanUploadStatus && (<>
+        <AltplanUploadPanel initialStatus={altplanUploadStatus} monat={d0.slice(0, 7)}
+          onZuordnungBestaetigen={bestaetigeAltplanVorschau}
+          onVerworfen={verwerfeAltplanVorschau} />
+        {altplanVorschauBestaetigt && (
+          <div role="status" aria-live="polite" style={{ marginTop: 8, fontSize: 13, color: C.dim }}>
+            Vorschau ausdrücklich bestätigt (nur Vorschau, kein Produktivplan geändert)
+            {altplanVorschauBestaetigt.vorschauHash
+              ? ` · Prüfsumme ${altplanVorschauBestaetigt.vorschauHash.slice(0, 12)}`
+              : ""}
+            .
+          </div>
+        )}
+      </>)}
+      <StartBereich auswahl={auswahl} wert={bereich} setWert={setBereich} />
+      {bereich && <BereichsVerlauf m={m} einheit={bereich} d0={d0} />}
 
       <Abschnittskopf titel="Besetzung heute"
         rechts={<Btn size="sm" onClick={() => oeffneTag(d0)}>Tag öffnen</Btn>} />
@@ -76,25 +175,21 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
           const e = m.einheiten.find((x) => einheitDienst(m, x.id, d0) === (d.posten ? d.quelle : d.id));
           const luecke = b.diff < 0 || b.qualFehlt;
           return (
-            <div key={d.id} className={`karte schichtkarte${luecke ? " luecke" : ""}`}
+            <div key={d.id} className={`karte c15f-karte c15f-asym schichtkarte${luecke ? " luecke" : ""}`}
               {...klickbar(() => (luecke) && darfBesetzen
                 ? akt.oeffneSchnellbesetzung(d0, d.id) : oeffneTag(d0))}>
-              <div className="kopf">
+              <div className="kopf" style={{ flexWrap: "wrap", alignItems: "flex-start", gap: "8px 10px" }}>
                 <Zelle da={d} size={24} />
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div className="name">{d.name}</div>
-                  <div className="zeit" style={NUM}>{d.start}–{d.ende}</div>
+                <div style={{ minWidth: 0, flex: "1 1 130px" }}>
+                  <div className="name" style={{ overflowWrap: "break-word" }}>{d.name}</div>
+                  <div className="zeit" style={NUM}>{d.start}–{d.ende}{zweiterZeiten(d)}</div>
                 </div>
                 {b.soll > 0 && (b.diff < 0
-                  ? <Pill size="sm" tone={b.status === "danger" ? "danger" : "warn"}>{Math.abs(b.diff)} offen</Pill>
-                  : <Pill size="sm" tone="ok">vollständig</Pill>)}
+                  ? <Pill size="sm" tone={b.status === "danger" ? "danger" : "warn"} style={{ flexShrink: 0, marginLeft: "auto" }}>{Math.abs(b.diff)} offen</Pill>
+                  : <Pill size="sm" tone="ok" style={{ flexShrink: 0, marginLeft: "auto" }}>vollständig</Pill>)}
               </div>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 5, marginTop: 14 }}>
-                <span style={{ fontSize: 32, fontWeight: 450, letterSpacing: "-.035em",
-                  color: b.diff < 0 ? C.danger : C.text, ...NUM }}>{b.anzahl}</span>
-                <span style={{ fontSize: 14, color: C.dim, ...NUM }}>/ {sollAnzeige(b)}</span></div>
-              {b.bedarfOffen && <div style={{ fontSize: 12, color: C.warn, marginTop: 4 }}>{BEDARF_OFFEN_TEXT}</div>}
-              <div style={{ marginTop: 10 }}><Balken ist={b.anzahl} soll={b.bedarfOffen ? 0 : b.soll} tone={b.status} /></div>
+              <SchichtRing b={b} sollText={sollAnzeige(b)} name={d.name} />
+              {b.bedarfOffen && <div style={{ fontSize: 12, color: C.dim, marginTop: 4 }}>{BEDARF_OFFEN_TEXT}</div>}
               <div style={{ fontSize: 12, color: C.dim, marginTop: 10 }}>{e ? `${e.name} im Regeldienst` : "aus Abweichungen besetzt"}</div>
               {/* IMP-6 Planwirkung (Vorgabe aus): „im Regeldienst“ meint die Folge der Einheit (Betriebsmodell). */}
               {(() => { const t = e && schichtmodellHinweis(abweichendVomBetriebsmodell(m, e.id, [d0]));
@@ -123,7 +218,7 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
                     </div>
                     <div className="chips">
                       {g.personen.map(({ person: p, da }) => (
-                        <Namenschip key={p.id} title={da ? `${da.name} ${da.start}–${da.ende}` : undefined}
+                        <Namenschip key={p.id} title={da ? `${da.name} ${da.start}–${da.ende}${zweiterZeiten(da)}` : undefined}
                           avatar={<Avatar person={p} size="sm" style={{ width: 24, height: 24, fontSize: 10 }} />}
                           rechts={da ? <span className="kurz">{da.kurz}</span> : null}>
                           {p.nachname}, {(p.vorname || " ").slice(0, 1)}.</Namenschip>))}
@@ -132,12 +227,12 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
               </div>
             </Seitenkarte>)}
 
-          <Card>
+          <Card className="c15f-karte">
             <CardHead>Schichtfolge der kommenden zwei Wochen</CardHead>
             <Scrollbereich label="Schichtfolge der kommenden zwei Wochen" style={{ padding: 22 }}>
               <table style={{ borderCollapse: "collapse" }}>
-                <thead><tr><th />{woche.map((d) => (
-                  <th key={d} style={{ padding: "0 4px 11px", minWidth: 40 }}>
+                <thead><tr><th scope="col"><span className="nurLeser">Einheit</span></th>{woche.map((d) => (
+                  <th key={d} scope="col" style={{ padding: "0 4px 11px", minWidth: 40 }}>
                     <div style={{ fontSize: 10.5, color: feiertag(d, m.bundesland) ? C.danger : C.dim }}>{DOW[dow(d)]}</div>
                     <div style={{ fontSize: 12, color: d === d0 ? C.accent : C.dim, fontWeight: 500, ...NUM }}>{pad(pISO(d).getDate())}</div>
                   </th>))}</tr></thead>
@@ -156,19 +251,19 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
         </>}
         seite={
           <Seitenkarte titel="Nächste 14 Tage"
-            rechts={<Pill size="sm" tone={kritisch ? "danger" : kommend.length ? "warn" : "ok"}>{kommend.length} Befunde</Pill>}
+            rechts={<Pill size="sm" tone={kritisch ? "danger" : kommend.length ? (kommend.some((b) => b.schwere !== "info") ? "warn" : "accent") : "ok"}>{kommend.length} {kommend.length === 1 ? "Befund" : "Befunde"}</Pill>}
             className="achtung">
             <div style={{ maxHeight: 420, overflowY: "auto" }}>
               {kommend.length === 0 && <div style={{ padding: "4px 0 8px", fontSize: 13.5, color: C.ok }}>
                 Keine Befunde. Besetzung, Qualifikationen, Ruhezeiten und Urlaubsgrenzen sind eingehalten.</div>}
               {kommend.slice(0, 40).map((b, i) => (
-                <div key={b.id + i} className="achtungszeile"
+                <div key={b.id + i} className="achtungszeile c15f-einlass c15f-achtung-zeile"
                   {...klickbar(() => (b.art === "besetzung" || b.art === "qualifikation") && b.ref && darfEinheit(sitz, sitz.person.bereich)
                     ? akt.oeffneSchnellbesetzung(b.datum, String(b.ref).split("|")[0]) : oeffneTag(b.datum))}>
                   {/* WP-40 (WCAG 2.5.3): kein eigener Name; die Zeile heißt, was sichtbar in ihr steht (Titel, Datum). */}
-                  <Punkt ton={b.schwere === "danger" ? "danger" : "warn"} />
+                  <Punkt ton={b.schwere === "danger" ? "danger" : b.schwere === "info" ? "info" : "warn"} />
                   <span className="t">{b.titel}</span>
-                  <span className="d" style={NUM}>{fKurz(b.datum)}</span>
+                  <span className="d" style={{ ...NUM, flexShrink: 0 }}>{fKurz(b.datum)}</span>
                 </div>))}
             </div>
           </Seitenkarte>} />
@@ -181,8 +276,17 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
            liefert der Server nur Rollen, die sie bearbeiten (sicht.mjs). */
         darf(sitz, "req.approve.unit") && { label: "Offene Anträge", wert: offen, ton: offen ? "warn" : "ok" },
         darf(sitz, "account.view.all") && { label: "Konten über Grenze", wert: kontenHoch === null ? "–" : kontenHoch,
-          ton: kontenHoch === null ? undefined : kontenHoch ? "warn" : "ok",
-          sub: kontenHoch === null ? ISTDATEN_TEXT : `ab ${n1(m.einstellungen.ausgleichGrenze || 40)} h · Freizeitausgleich`
+          ton: kontenHoch === null ? undefined : kontenHart ? "danger" : kontenHoch ? "warn" : "ok",
+          sub: kontenHoch === null ? ISTDATEN_TEXT : `ab ${n1(m.einstellungen.ausgleichGrenze || 40)} h · Freizeitausgleich${kontenHart ? ` · ${kontenHart} über der harten Grenze (${n1(hartGrenze)} h)` : ""}`
             + (kontenOhneIst ? ` · ohne ${kontenOhneIst} ${kontenOhneIst === 1 ? "Konto" : "Konten"} (Ist-Daten nicht verfügbar)` : "") }]} />
+      {istTablet ? (
+        <TabletNachbesetzung
+          sitz={sitz}
+          akt={akt}
+          onManuellBesetzen={(k) => k && k.datum && k.dienstId && akt.oeffneSchnellbesetzung && akt.oeffneSchnellbesetzung(k.datum, k.dienstId)}
+        />
+      ) : (
+        <AusfallketteLeitstand sitz={sitz} akt={akt} />
+      )}
     </div>);
 }

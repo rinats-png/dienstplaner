@@ -6,9 +6,14 @@
    darf (Rolle für Rolle), dass fremde Betriebe nichts sehen und nichts ändern, dass die
    Auskunft und der Ausnahmeweg die neuen Personenfelder abdecken, und dass die strengen
    Vorgaben gelten, wo die Entscheidungen offen sind (docs/acc45/wp19-offene-fragen-agent.md,
-   Abschnitt „Rechte“). Alle Module bleiben „geplant“.
+   Abschnitt „Rechte“). Alle Module stehen seit der Live-Aktivierung 2026-12-02 auf „vorlaeufig“;
+   „geplant“ (fail-closed) wird über Registry-Kopien (GEPLANT) geprüft.
+
+   W130: Feste Uhr (wie W129 in modul-arbeitsplatz): WTAG = betriebstag() und TAG hingen an der echten Uhr. Fest auf
+   Donnerstag, 03.12.2026, Mittag; Gegenprobe über W130_FESTER_TAG (Wochenende, Monats- und Jahresgrenze).
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { betriebstag } from "../server/lib/betriebszeit.mjs";
+import { describe, it, expect, vi } from "vitest";
 import { BRANCHENMODULE, MODULDATEN_AUFBEWAHRUNG, modulVon, pruefeModulStatus } from "../server/lib/branchenmodule.mjs";
 import { MODUL_SCHREIBWEGE, pruefeModulSchreibwege, moduldatenZusammen, loeschvermerkHash, modulSchreibwegeAnwenden } from "../server/lib/modulschreibwege.mjs";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
@@ -26,8 +31,12 @@ const ROLLEN = ["PL", "LT", "KD", "SV", "MA", "BR"];
 const GEPRUEFT = (r) => ({ ...r, pruefstatus: "geprueft", geprueftAm: "2026-11-01T00:00:00.000Z", gueltigAb: "2026-01-01" });
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+vi.useFakeTimers({ toFake: ["Date"] });
+vi.setSystemTime(new Date(`${process.env.W130_FESTER_TAG || "2026-12-03"}T11:00:00.000Z`));
 const tagPlus = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 const TAG = tagPlus(3);
+/* Wachbuch: neue Einträge nur heute oder gestern (Serveruhr, Europe/Berlin; wachbuchTagGrund) — der Betriebstag, nicht TAG. */
+const WTAG = betriebstag();
 
 /* ------------------------------------------------------------------------ gültige Beispieldaten je Feld */
 const OBJEKTE = [{ id: "o1", name: "Objekt Nord", standortId: null, posten: [{ id: "po1", name: "Pforte", soll: { F: 1 }, qualifikationen: [] }] }];
@@ -59,22 +68,24 @@ const vorab = (feld) => { const g = grund(); if (feld === "bereitschaft") g.mand
 const wirkt = (res, feld, wert) => !!res && !res.verweigert && gleich(res.mandanten[0][feld], wert);
 
 describe("Einhängung und Status", () => {
-  it("fünf Schreibwege eingehängt, Vertrag erfüllt; der Objektbericht hat kein Betriebsfeld", () => {
-    expect(MODUL_SCHREIBWEGE.map((w) => w.modul).sort()).toEqual(["bereitschaftsdienst", "funktionsdienst", "pflegequal", "rotation", "wachbuch"]);
+  it("neun Schreibwege eingehängt, Vertrag erfüllt; der Objektbericht hat kein Betriebsfeld", () => {
+    expect(MODUL_SCHREIBWEGE.map((w) => w.modul).sort()).toEqual(["bereitschaftsdienst", "funktionsdienst", "lagerwellen", "pflegequal", "revierkontrolle", "rotation", "tourenplan", "wachbuch", "wechselschicht"]);
     expect(pruefeModulSchreibwege(MODUL_SCHREIBWEGE, BRANCHENMODULE)).toEqual([]);
     expect(modulVon("objektbericht").datenfelder).toEqual([]);
   });
-  it("alle sechs Module bleiben „geplant“, ohne Abnahme", () => {
+  it("alle sechs Module stehen auf „vorlaeufig“ mit Abnahme der Live-Aktivierung (2026-12-02)", () => {
     for (const id of ["wachbuch", "objektbericht", "bereitschaftsdienst", "funktionsdienst", "rotation", "pflegequal"]) {
-      expect(modulVon(id).status, id).toBe("geplant");
-      expect(modulVon(id).abnahme, id).toBeUndefined();
+      expect(modulVon(id).status, id).toBe("vorlaeufig");
+      expect(modulVon(id).abnahme, id).toMatchObject({ datum: "2026-12-02" });
     }
     expect(pruefeModulStatus()).toEqual([]);
   });
 });
 
-/* Wirkende Module (Status „vorlaeufig“ nur in diesem Test; in der Registry bleiben alle „geplant“) und der Schreibweg direkt
-   (modulSchreibwegeAnwenden) — der echte Schreibweg lässt solange nichts durch, wie die Module „geplant“ sind. */
+/* Wirkende Module (Registry-Kopie, mitbestimmung hier aus, damit die Schreibmatrix ohne Bestätigung läuft; die Registry selbst steht
+   seit 2026-12-02 auf „vorlaeufig“) und der Schreibweg direkt (modulSchreibwegeAnwenden). GEPLANT: Kopie, in der alle Module
+   „geplant“ sind — der fail-closed-Pfad (WIRKSAME_STATUS) bleibt ein echter Codepfad. */
+const GEPLANT = BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" }));
 const LISTE = BRANCHENMODULE.map((x) => (["wachbuch", "bereitschaftsdienst", "funktionsdienst", "rotation", "pflegequal"].includes(x.id)
   ? { ...x, status: "vorlaeufig", mitbestimmung: false } : x));
 const KTX = {
@@ -150,10 +161,18 @@ describe("Schreibmatrix je Rolle (Module wirkend)", () => {
 });
 
 describe("Aktivität (R-9): ohne wirkendes Modul keine Änderung", () => {
-  it("geplante Module (Registry): kein Speichern, auch nicht von der Leitung — über den echten Schreibweg", () => {
+  it("Status „geplant“ (Fixture): kein Speichern, auch nicht von der Leitung — über den echten Schreibweg", () => {
     for (const [feld, wert] of Object.entries(FELDER)) {
-      const res = schreibeAls(wirkend(vorab(feld)), "LT", (m) => { m[feld] = kopie(wert); });
+      const res = schreibeAls(wirkend(vorab(feld)), "LT", (m) => { m[feld] = kopie(wert); }, { liste: GEPLANT });
       expect(res && res.verweigert, feld).toMatch(/wirkt in diesem Betrieb nicht/);
+    }
+  });
+  it("echte Registry („vorlaeufig“): Speichern nur mit Paket und Schalter des Betriebs — über den echten Schreibweg", () => {
+    for (const [feld, wert] of Object.entries(FELDER)) {
+      const mit = schreibeAls(wirkend(vorab(feld)), "LT", (m) => { m[feld] = kopie(wert); });
+      expect(mit && mit.verweigert, `${feld} mit Schalter`).toBeFalsy();
+      const ohne = schreibeAls(vorab(feld), "LT", (m) => { m[feld] = kopie(wert); });
+      expect(ohne && ohne.verweigert, `${feld} ohne Schalter`).toMatch(/wirkt in diesem Betrieb nicht/);
     }
   });
   it("ausgeschaltet, ohne Paket oder ohne Schalter: abgewiesen; wirkend: erlaubt", () => {
@@ -186,16 +205,17 @@ describe("Verweise der Schreibwege", () => {
 });
 
 describe("Wachbuch: nur anhängen, nur eingeteilt", () => {
-  const eintrag = (extra = {}) => ({ id: "w1", datum: TAG, uhrzeit: "08:15", objektId: "o1", art: "vorkommnis", text: "Tor klemmt", einheitId: "e1", ...extra });
-  const mitPosten = (g, person) => { g.mandanten[0].objekte = kopie(OBJEKTE); g.mandanten[0].postenPlan = { [`${person}|${TAG}`]: "po1" }; return wirkend(g); };
+  /* E-1 (2026-12-03): Die Einheit setzt nur der Server — ein neuer Eintrag kommt ohne einheitId. */
+  const eintrag = (extra = {}) => ({ id: "w1", datum: WTAG, uhrzeit: "08:15", objektId: "o1", art: "vorkommnis", text: "Tor klemmt", ...extra });
+  const mitPosten = (g, person) => { g.mandanten[0].objekte = kopie(OBJEKTE); g.mandanten[0].postenPlan = { [`${person}|${WTAG}`]: "po1" }; return wirkend(g); };
   it("Planung und Leitung tragen nur ein, wenn sie am Tag auf einem Posten des Objekts stehen; Verfasser und Zeit setzt der Server", () => {
     for (const [r, person] of [["LT", "l1"], ["PL", "p1"]]) {
       const ohne = wirkend(grund()); ohne.mandanten[0].objekte = kopie(OBJEKTE);
-      const a = direkt(ohne, r, (m) => { m.wachbuch = { [`w1|${TAG}`]: eintrag({ vonId: "x" }) }; });
+      const a = direkt(ohne, r, (m) => { m.wachbuch = { [`w1|${WTAG}`]: eintrag({ vonId: "x" }) }; });
       expect(a.grund, `${r} ohne Einteilung`).toMatch(/im Dienst/);
-      const b = direkt(mitPosten(grund(), person), r, (m) => { m.wachbuch = { [`w1|${TAG}`]: eintrag({ vonId: "x", erfasst: "1999-01-01T00:00:00.000Z" }) }; });
+      const b = direkt(mitPosten(grund(), person), r, (m) => { m.wachbuch = { [`w1|${WTAG}`]: eintrag({ vonId: "x", erfasst: "1999-01-01T00:00:00.000Z" }) }; });
       expect(b.grund, r).toBeUndefined();
-      const e = b.mandant.wachbuch[`w1|${TAG}`];
+      const e = b.mandant.wachbuch[`w1|${WTAG}`];
       expect(e.vonId, "Verfasser vom Server").toBe(person);
       expect(e.erfasst, "Erfassungszeit vom Server").not.toBe("1999-01-01T00:00:00.000Z");
     }
@@ -205,22 +225,25 @@ describe("Wachbuch: nur anhängen, nur eingeteilt", () => {
     /* Seit WP-19 B1 fragt auch der Postenplan das Register: hier wirkt Posten (Prüfmodus nur im Test), damit allein der Wachbuchweg urteilt. */
     g.mandanten[0].einstellungen.branchenmodule.posten = { an: true };
     const liste = LISTE.map((x) => (x.id === "posten" ? { ...x, status: "vorlaeufig" } : x));
-    const res = direkt(g, "LT", (m) => { m.postenPlan = { [`l1|${TAG}`]: "po1" }; m.wachbuch = { [`w1|${TAG}`]: eintrag() }; }, { liste });
+    const res = direkt(g, "LT", (m) => { m.postenPlan = { [`l1|${WTAG}`]: "po1" }; m.wachbuch = { [`w1|${WTAG}`]: eintrag() }; }, { liste });
     expect(res.grund).toMatch(/im Dienst/);
-    /* Bei „geplant“ (Registry echt für Posten) weist schon der Postenplan ab. */
-    expect(direkt(g, "LT", (m) => { m.postenPlan = { [`l1|${TAG}`]: "po1" }; m.wachbuch = { [`w1|${TAG}`]: eintrag() }; }).grund).toMatch(/posten wirkt in diesem Betrieb nicht/);
+    /* Bei Status „geplant“ für Posten (Fixture) weist schon der Postenplan ab. */
+    const postenGeplant = LISTE.map((x) => (x.id === "posten" ? { ...x, status: "geplant" } : x));
+    expect(direkt(g, "LT", (m) => { m.postenPlan = { [`l1|${WTAG}`]: "po1" }; m.wachbuch = { [`w1|${WTAG}`]: eintrag() }; }, { liste: postenGeplant }).grund).toMatch(/posten wirkt in diesem Betrieb nicht/);
   });
-  it("Befund 2: die Einheit des Eintrags muss eine Einheit des Betriebs sein", () => {
-    const res = direkt(mitPosten(grund(), "l1"), "LT", (m) => { m.wachbuch = { [`w1|${TAG}`]: eintrag({ einheitId: "gibt-es-nicht" }) }; });
-    expect(res.grund).toMatch(/Einheit unbekannt/);
+  it("Befund 2 / E-1: eine mitgeschickte Einheit wird abgewiesen — bekannt oder nicht (die Einheit leitet der Server ab)", () => {
+    for (const einheitId of ["gibt-es-nicht", "e1"]) {
+      const res = direkt(mitPosten(grund(), "l1"), "LT", (m) => { m.wachbuch = { [`w1|${WTAG}`]: eintrag({ einheitId }) }; });
+      expect(res.grund, einheitId).toMatch(/Einheit leitet der Server/);
+    }
   });
   it("ein gespeicherter Eintrag wird nie geändert, ersetzt oder entfernt — auch nicht durch Weglassen des Felds", () => {
     const g = mitPosten(grund(), "l1");
-    g.mandanten[0].wachbuch = { [`w1|${TAG}`]: eintrag({ vonId: "l1", erfasst: "2026-11-02T08:20:00.000Z" }) };
+    g.mandanten[0].wachbuch = { [`w1|${WTAG}`]: eintrag({ vonId: "l1", erfasst: "2026-11-02T08:20:00.000Z" }) };
     const gespeichert = kopie(g.mandanten[0].wachbuch);
     for (const r of ["LT", "PL", "KD"]) {
-      expect(direkt(g, r, (m) => { m.wachbuch[`w1|${TAG}`].text = "anders"; }).grund, `${r} ändern`).toBeTruthy();
-      expect(direkt(g, r, (m) => { delete m.wachbuch[`w1|${TAG}`]; }).grund, `${r} entfernen`).toBeTruthy();
+      expect(direkt(g, r, (m) => { m.wachbuch[`w1|${WTAG}`].text = "anders"; }).grund, `${r} ändern`).toBeTruthy();
+      expect(direkt(g, r, (m) => { delete m.wachbuch[`w1|${WTAG}`]; }).grund, `${r} entfernen`).toBeTruthy();
       expect(direkt(g, r, (m) => { delete m.wachbuch; }).grund, `${r} Feld weglassen`).toBeTruthy();
       expect(direkt(g, r, (m) => { m.wachbuch = {}; }).grund, `${r} leeren`).toBeTruthy();
     }
@@ -230,22 +253,22 @@ describe("Wachbuch: nur anhängen, nur eingeteilt", () => {
   });
   it("Nachtrag statt Änderung: ein Nachtrag zu einem vorhandenen Eintrag wird angenommen, das Original bleibt", () => {
     const g = mitPosten(grund(), "l1");
-    g.mandanten[0].wachbuch = { [`w1|${TAG}`]: eintrag({ vonId: "l1", erfasst: "2026-11-02T08:20:00.000Z" }) };
-    const res = direkt(g, "LT", (m) => { m.wachbuch[`w2|${TAG}`] = eintrag({ id: "w2", text: "Nachtrag", nachtragZu: "w1" }); });
+    g.mandanten[0].wachbuch = { [`w1|${WTAG}`]: eintrag({ vonId: "l1", erfasst: "2026-11-02T08:20:00.000Z" }) };
+    const res = direkt(g, "LT", (m) => { m.wachbuch[`w2|${WTAG}`] = eintrag({ id: "w2", text: "Nachtrag", nachtragZu: "w1" }); });
     expect(res.grund).toBeUndefined();
-    expect(res.mandant.wachbuch[`w1|${TAG}`].text).toBe("Tor klemmt");
-    expect(res.mandant.wachbuch[`w2|${TAG}`].nachtragZu).toBe("w1");
+    expect(res.mandant.wachbuch[`w1|${WTAG}`].text).toBe("Tor klemmt");
+    expect(res.mandant.wachbuch[`w2|${WTAG}`].nachtragZu).toBe("w1");
   });
   it("Schichtverantwortung, Beschäftigte, Betriebsrat tragen nicht ein", () => {
-    expect(direkt(mitPosten(grund(), "s1"), "SV", (m) => { m.wachbuch = { [`w1|${TAG}`]: eintrag() }; }).grund).toBeTruthy();
+    expect(direkt(mitPosten(grund(), "s1"), "SV", (m) => { m.wachbuch = { [`w1|${WTAG}`]: eintrag() }; }).grund).toBeTruthy();
     for (const [r, person] of [["MA", "a1"], ["BR", "b1"]]) {
-      const res = schreibeAls(mitPosten(grund(), person), r, (m) => { m.wachbuch = { [`w1|${TAG}`]: eintrag() }; });
+      const res = schreibeAls(mitPosten(grund(), person), r, (m) => { m.wachbuch = { [`w1|${WTAG}`]: eintrag() }; });
       const gespeichert = res && !res.verweigert && res.mandanten[0].wachbuch;
       expect(res === null || !!res.verweigert || !gespeichert || Object.keys(gespeichert).length === 0, r).toBe(true);
     }
   });
   describe("Befund 1: Löschung nach Art. 17 über den Ausnahmeweg, end-to-end durch zusammenfuehren", () => {
-    const KEY = `w1|${TAG}`, KEY2 = `w2|${TAG}`;
+    const KEY = `w1|${WTAG}`, KEY2 = `w2|${WTAG}`;
     const bestehend = (an = true) => {
       const g = grund(); const m = g.mandanten[0];
       m.objekte = kopie(OBJEKTE);
@@ -269,7 +292,7 @@ describe("Wachbuch: nur anhängen, nur eingeteilt", () => {
         "Änderung statt Löschung": (m) => { m.wachbuch[KEY].text = "anders"; m.moduldatenAusnahme = ausn(); },
         "zusätzlich ein unbenannter Eintrag entfernt": (m) => { delete m.wachbuch[KEY]; delete m.wachbuch[KEY2]; m.moduldatenAusnahme = ausn(); },
         "Berichtigung": (m) => { delete m.wachbuch[KEY]; m.moduldatenAusnahme = ausn({ art: "berichtigung", grund: "art16" }); },
-        "Neues im selben Speichern": (m) => { delete m.wachbuch[KEY]; m.wachbuch[`w3|${TAG}`] = eintrag({ id: "w3" }); m.moduldatenAusnahme = ausn(); },
+        "Neues im selben Speichern": (m) => { delete m.wachbuch[KEY]; m.wachbuch[`w3|${WTAG}`] = eintrag({ id: "w3" }); m.moduldatenAusnahme = ausn(); },
         "ohne Ausnahmeangabe": (m) => { delete m.wachbuch[KEY]; },
       };
       for (const [name, f] of Object.entries(faelle)) {

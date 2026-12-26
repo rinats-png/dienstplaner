@@ -27,6 +27,8 @@
         Zahlungsziel). Mitgeschickte `lfd`/`erstellt` sind 422.
      4. Paketpositionen (G9): eine Position mit `paketId` nur für ein buchbares
         Paket (Zustand 5), mit Abrechnungsgrund und ohne Pilot im Monat. Eine
+        als enthalten markierte Position (`frei`) braucht keinen Grund, darf aber
+        in `einzel` und `betrag` keinen Betrag nennen. Eine
         Position „Branchenpaket …“ ohne `paketId` ist 422. Heute ist kein Paket
         buchbar, also wird jede Paketposition abgewiesen.
      5. Storno nur als neue Gegenbuchung (`art: "storno"`, `bezug` = Nummer einer
@@ -40,9 +42,9 @@
    `jetzt` kommen vom Aufrufer.
    ========================================================================== */
 import { addDays } from "./schutzpruefung.mjs";
-import { tagGueltig, paketBekannt, paketBuchbar, abrechnungsGrund, pilotImZeitraum, PAKET_FREIGABEN } from "./paketstand.mjs";
+import { tagGueltig, kanonischesPaket, paketBekannt, paketBuchbar, abrechnungsGrund, pilotImZeitraum, PAKET_FREIGABEN } from "./paketstand.mjs";
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
-import { PAKETE_ROH } from "./paketliste.mjs";
+import { preisversion, preisversionFuer, preisversionImMonat, tarifImMonat, enthaltendePaketeImMonat, inklusivPaketeVon, istHistorischePreisversion, paketIstGekuendigt } from "./preise.mjs";
 
 export const RECHNUNG_CODE = Object.freeze({
   FORM: "RECHNUNG_FORM",
@@ -71,7 +73,15 @@ export const SERVERFELDER = Object.freeze(["lfd", "erstellt", "datum", "faellig"
 const RECHNUNG_FELDER = new Set(["nummer", "art", "bezug", "datum", "faellig", "zeitraum", "monat", "mandantId", "mandant",
   "anschrift", "betreiber", "positionen", "netto", "rabattBetrag", "rabattText", "steuersatz", "steuer", "brutto",
   "standorte", "personen", "tarif"]);
-const BETREIBER_FELDER = new Set(["firma", "anschrift", "ustId", "iban", "steuersatz", "zahlungsziel"]);
+const BETREIBER_FELDER = new Set([
+  "firma", "anschrift", "ustId", "iban", "steuersatz", "zahlungsziel",
+  "rechtsform", "gruendungsstatus", "geschaeftsfuehrung", "registergericht", "registernummer",
+  "steuernummer", "wirtschaftsIdNr", "kleinunternehmer",
+  "bankname", "bic", "glaeubigerId",
+  "email", "telefon", "website", "meldewegSicherheit", "gerichtsstand",
+  "kulanzTage", "kuendigungsfristTage", "kuendigungsfristText", "waehrung",
+]);
+const GRUENDUNGSSTATUS = new Set(["offen", "in_vorbereitung", "gegruendet"]);
 const POSITION_FELDER = new Set(["text", "menge", "einzel", "betrag", "paketId", "frei"]);
 const NUMMER = /^[A-Za-z0-9][A-Za-z0-9-]{0,39}$/;
 const MONAT = /^(\d{4})-(\d{2})$/;
@@ -107,8 +117,18 @@ function tageZwischen(a, b) {
 
 /** Ist das ein Betrag in Euro mit höchstens zwei Nachkommastellen (Rundungsrest erlaubt)? */
 const betrag = (x) => zahl(x) && Math.abs(x) <= RECHNUNG_GRENZEN.betrag && Math.abs(Math.round(x * 100) - x * 100) < 1e-6;
+const steuersatzGueltig = (x) => zahl(x) && x >= 0 && x <= 100 && Math.abs(Math.round(x * 100) - x * 100) < 1e-6;
 const ganz = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
-const fast = (a, b) => Math.abs(a - b) < 0.011;
+const fast = (a, b) => Math.round(a * 100) === Math.round(b * 100);
+const rundeSteuer = (netto, satz) => {
+  const vz = netto < 0 ? -1 : 1;
+  const nettoCent = BigInt(Math.round(Math.abs(netto) * 100));
+  const satzHundertstel = BigInt(Math.round(satz * 100));
+  const steuerCent = Number((nettoCent * satzHundertstel + 5000n) / 10000n);
+  return steuerCent === 0 ? 0 : (vz * steuerCent) / 100;
+};
+/** Positionsangabe ohne Betrag: fehlt, leer oder eine Null („0,00 €“, auch mit geschütztem Leerzeichen). */
+const ohneBetrag = (x) => x === undefined || /^(0([.,]0{1,2})?\s?€?)?$/.test(x);
 
 /** Unbekannte Schlüssel eines Objekts (eigene Schlüssel, auch „__proto__“ aus JSON). */
 const unbekannt = (o, erlaubt) => Object.keys(o).find((k) => !erlaubt.has(k));
@@ -117,14 +137,26 @@ function betreiberFehler(b, feld) {
   if (!schlicht(b)) return fehler(RECHNUNG_CODE.FORM, "Die Betreiberangaben sind kein Objekt.", feld);
   const u = unbekannt(b, BETREIBER_FELDER);
   if (u !== undefined) return fehler(RECHNUNG_CODE.FORM, "Die Betreiberangaben enthalten ein unbekanntes Feld.", feld);
-  for (const k of ["firma", "ustId", "iban"])
+  for (const k of ["firma", "ustId", "iban", "rechtsform", "geschaeftsfuehrung", "registergericht", "registernummer",
+    "steuernummer", "wirtschaftsIdNr", "bankname", "bic", "glaeubigerId", "email", "telefon", "website",
+    "meldewegSicherheit", "gerichtsstand", "kuendigungsfristText"])
     if (b[k] !== undefined && !text(b[k], RECHNUNG_GRENZEN.text)) return fehler(RECHNUNG_CODE.FORM, "Eine Betreiberangabe ist kein gültiger Text.", `${feld}.${k}`);
   if (b.anschrift !== undefined && !text(b.anschrift, RECHNUNG_GRENZEN.anschrift))
     return fehler(RECHNUNG_CODE.FORM, "Eine Betreiberangabe ist kein gültiger Text.", `${feld}.anschrift`);
-  if (b.steuersatz !== undefined && b.steuersatz !== null && !(zahl(b.steuersatz) && b.steuersatz >= 0 && b.steuersatz <= 100))
+  if (b.gruendungsstatus !== undefined && b.gruendungsstatus !== null && !GRUENDUNGSSTATUS.has(b.gruendungsstatus))
+    return fehler(RECHNUNG_CODE.FORM, "Der Gründungsstatus ist ungültig.", `${feld}.gruendungsstatus`);
+  if (b.kleinunternehmer !== undefined && b.kleinunternehmer !== null && typeof b.kleinunternehmer !== "boolean")
+    return fehler(RECHNUNG_CODE.FORM, "Die Kleinunternehmerregelung muss ein Wahrheitswert sein.", `${feld}.kleinunternehmer`);
+  if (b.waehrung !== undefined && b.waehrung !== null && !(typeof b.waehrung === "string" && /^[A-Z]{3}$/.test(b.waehrung)))
+    return fehler(RECHNUNG_CODE.FORM, "Die Währung muss ein 3-stelliger ISO-Code sein.", `${feld}.waehrung`);
+  if (b.steuersatz !== undefined && b.steuersatz !== null && !steuersatzGueltig(b.steuersatz))
     return fehler(RECHNUNG_CODE.FORM, "Der Steuersatz liegt außerhalb von 0 bis 100.", `${feld}.steuersatz`);
   if (b.zahlungsziel !== undefined && b.zahlungsziel !== null && !ganz(b.zahlungsziel, RECHNUNG_GRENZEN.zahlungsziel))
     return fehler(RECHNUNG_CODE.FORM, "Das Zahlungsziel liegt außerhalb von 0 bis 365 Tagen.", `${feld}.zahlungsziel`);
+  if (b.kulanzTage !== undefined && b.kulanzTage !== null && !ganz(b.kulanzTage, 365))
+    return fehler(RECHNUNG_CODE.FORM, "Die Kulanzzeit liegt außerhalb von 0 bis 365 Tagen.", `${feld}.kulanzTage`);
+  if (b.kuendigungsfristTage !== undefined && b.kuendigungsfristTage !== null && !ganz(b.kuendigungsfristTage, 3650))
+    return fehler(RECHNUNG_CODE.FORM, "Die Kündigungsfrist liegt außerhalb von 0 bis 3650 Tagen.", `${feld}.kuendigungsfristTage`);
   return null;
 }
 
@@ -148,7 +180,7 @@ function schemaFehler(r, feld, heute) {
     return fehler(RECHNUNG_CODE.SERVERFELD, "Laufende Nummer und Erstellungszeit setzt der Server.", feld);
   if (unbekannt(r, RECHNUNG_FELDER) !== undefined)
     return fehler(RECHNUNG_CODE.FORM, "Die Rechnung enthält ein unbekanntes Feld.", feld);
-  if (stabil(r).length > RECHNUNG_GRENZEN.bytes) return fehler(RECHNUNG_CODE.FORM, "Die Rechnung ist zu groß.", feld);
+  if (Buffer.byteLength(stabil(r), "utf8") > RECHNUNG_GRENZEN.bytes) return fehler(RECHNUNG_CODE.FORM, "Die Rechnung ist zu groß.", feld);
   if (typeof r.nummer !== "string" || !NUMMER.test(r.nummer))
     return fehler(RECHNUNG_CODE.FORM, "Die Rechnungsnummer fehlt oder hat keine gültige Form.", `${feld}.nummer`);
   const art = r.art === undefined ? "rechnung" : r.art;
@@ -184,31 +216,122 @@ function schemaFehler(r, feld, heute) {
   const vorzeichenFalsch = art === "rechnung" ? ["netto", "steuer", "brutto"].some((k) => r[k] < 0) : ["netto", "steuer", "brutto"].some((k) => r[k] > 0);
   if (vorzeichenFalsch)
     return fehler(RECHNUNG_CODE.FORM, art === "rechnung" ? "Eine Rechnung hat keine negativen Beträge (Storno nur als Gegenbuchung)." : "Ein Storno hat keine positiven Beträge.", feld);
-  if (!(zahl(r.steuersatz) && r.steuersatz >= 0 && r.steuersatz <= 100))
+  if (!steuersatzGueltig(r.steuersatz))
     return fehler(RECHNUNG_CODE.FORM, "Der Steuersatz liegt außerhalb von 0 bis 100.", `${feld}.steuersatz`);
-  if (!fast(r.brutto, r.netto + r.steuer) || !fast(r.steuer, Math.round(r.netto * r.steuersatz) / 100))
+  if (!fast(r.brutto, r.netto + r.steuer) || !fast(r.steuer, rundeSteuer(r.netto, r.steuersatz)))
     return fehler(RECHNUNG_CODE.FORM, "Netto, Steuer und Brutto passen nicht zusammen.", feld);
   for (const k of ["standorte", "personen"])
     if (r[k] !== undefined && !ganz(r[k], RECHNUNG_GRENZEN.zahl)) return fehler(RECHNUNG_CODE.FORM, "Eine Anzahl ist keine ganze Zahl im erlaubten Bereich.", `${feld}.${k}`);
   return null;
 }
 
-/** Paketpositionen (G9): nur buchbar, mit Abrechnungsgrund, ohne Pilot im Monat. */
+/**
+ * Die Pakete eines Betriebs im Monat (Review L1, für P-4): nutzt `enthaltendePaketeImMonat` aus `preise.mjs`
+ * (inkl. `tarif.paketeInklusive`, `abrechnungsGrund`, `inklusivPakete` und verdrängungsfreier L1-Inklusion).
+ */
+function paketeImMonat(mandant, monat, o) {
+  const v = preisversion(preisversionImMonat(mandant, monat));
+  const stichtag = `${monat}-01`;
+  const gebucht = [...new Set((Array.isArray(mandant.pakete) ? mandant.pakete : [])
+    .filter((id) => typeof id === "string" && id !== "kern" && Object.hasOwn(v.pakete, id)
+      && paketBuchbar(id, o.liste, o.freigaben) && !paketIstGekuendigt(mandant, id, v, stichtag)))];
+  /* W85 F2: der Tarif des Rechnungsmonats aus dem Tarifverlauf (ohne Verlauf der vereinbarte, wie bisher). */
+  const tarif = v.tarife.find((t) => t.id === tarifImMonat(mandant, monat));
+  const inklusivPakete = inklusivPaketeVon(mandant);
+  return enthaltendePaketeImMonat(v, gebucht, {
+    inklusive: tarif ? Math.max(0, tarif.paketeInklusive || 0) : 0,
+    berechenbar: (id) => abrechnungsGrund(mandant, id, stichtag, v.pakete[id]) !== null,
+    inklusivPakete,
+  });
+}
+
+const GRUNDTARIF_TEXT_RE = /^(?:(?:grundgebühr|grundgebuehr|grundtarif|grundpreis)(?:$|\s+(?:basis|business|pro|enterprise|corporate|individual)\b|\s*\()|tarif\s+(?:basis|business|pro|enterprise|corporate|individual)\b)/i;
+const INTELLIGENCE_TEXT_RE = /^intelligence(?:$|\s+(?:assist|smart|pro|intel_pro|advanced|enterprise|plus|max)\b|\s*\()/i;
+const PILOT_ZUSATZ_TEXT_RE = /^(?:(?:\d+\s+)?zusätzliche[rn]?\s+(?:planer(?:-zugang|-zugänge)?|betriebsleiter|standorte?)\b|standort\s+über\s+dem\s+kontingent\b)/i;
+
+/** Paket- und § 11 D-07-Positionsprüfung: nur buchbar, mit Abrechnungsgrund, ohne Pilot/Test-Grundtarif. */
 function paketFehler(r, feld, mandant, o) {
+  const istStorno = r.art === "storno";
+  const pvId = r.monat !== undefined ? preisversionImMonat(mandant, r.monat) : preisversionFuer(mandant);
+  const d07Aktiv = !istStorno && !istHistorischePreisversion(pvId);
+  const stichtagAllgemein = r.monat !== undefined ? `${r.monat}-01` : undefined;
+  const pilotD07 = d07Aktiv && pilotImZeitraum(mandant, stichtagAllgemein);
+  const regulaerTestD07 = d07Aktiv && !pilotD07 && mandant.status === "test";
+  let posIndex = null;
+  let enthaelt = null;
+  let enthaltend = null;
+  let pvMonat = null;
+  let oPaketeMap = null;
   for (let j = 0; j < r.positionen.length; j++) {
     const p = r.positionen[j];
     const pf = `${feld}.positionen[${j}]`;
     if (p.paketId === undefined) {
       if (/branchenpaket/i.test(p.text)) return fehler(RECHNUNG_CODE.PAKET, "Eine Paketposition braucht die Paketkennung.", pf);
+      if ((pilotD07 || regulaerTestD07) && (!ohneBetrag(p.betrag) || !ohneBetrag(p.einzel))) {
+        const bereinigt = String(p.text || "").trim();
+        if (pilotD07 && (GRUNDTARIF_TEXT_RE.test(bereinigt) || INTELLIGENCE_TEXT_RE.test(bereinigt) || PILOT_ZUSATZ_TEXT_RE.test(bereinigt))) {
+          return fehler(RECHNUNG_CODE.PAKET, "Im Pilotzeitraum werden Grundtarif, Intelligence-Paket, Zusatzplaner, Zusatzbetriebsleiter und Zusatzstandorte nicht berechnet.", pf);
+        }
+        if (regulaerTestD07 && GRUNDTARIF_TEXT_RE.test(bereinigt)) {
+          return fehler(RECHNUNG_CODE.PAKET, "In der regulären Testphase wird kein Grundtarif berechnet.", pf);
+        }
+      }
       continue;
     }
     if (p.paketId === "kern" || !paketBuchbar(p.paketId, o.liste, o.freigaben))
       return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket ist nicht buchbar und wird nicht berechnet.", pf);
+    if (istStorno) continue;
     if (r.monat === undefined) return fehler(RECHNUNG_CODE.PAKET, "Eine Paketposition braucht den Monat der Rechnung.", `${feld}.monat`);
     const stichtag = `${r.monat}-01`;
     if (pilotImZeitraum(mandant, stichtag)) return fehler(RECHNUNG_CODE.PAKET, "Im Pilotzeitraum wird kein Paket berechnet.", pf);
-    if (p.frei === true) continue;   // in der Stufe enthalten: buchbar und ohne Pilot genügt, kein Preis
-    const preis = (o.pakete.find((x) => x.id === p.paketId) || {}).aufpreis;
+    if (!pvMonat) pvMonat = preisversion(preisversionImMonat(mandant, r.monat));
+    if (paketIstGekuendigt(mandant, p.paketId, pvMonat, stichtag))
+      return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket ist zum Rechnungsmonat gekündigt und wird nicht berechnet.", pf);
+    if (p.frei === true) {   // in der Stufe enthalten: buchbar und ohne Pilot genügt, kein Preis
+      if (!ohneBetrag(p.einzel) || !ohneBetrag(p.betrag))
+        return fehler(RECHNUNG_CODE.PAKET, "Eine als enthalten markierte Paketposition nennt keinen Betrag.", pf);
+      continue;
+    }
+    if (posIndex === null) {
+      posIndex = new Map();
+      for (let k = 0; k < r.positionen.length; k++) {
+        const q = r.positionen[k];
+        if (!q || q.paketId === undefined) continue;
+        const kId = kanonischesPaket(q.paketId);
+        let info = posIndex.get(kId);
+        if (!info) { info = { ersteNichtFrei: Infinity, hatFrei: false }; posIndex.set(kId, info); }
+        if (q.frei === true) info.hatFrei = true;
+        else if (k < info.ersteNichtFrei) info.ersteNichtFrei = k;
+      }
+      enthaelt = pvMonat.paketEnthaelt || {};
+      enthaltend = [...new Set([...r.positionen.filter((q) => q && q.paketId !== undefined).map((q) => q.paketId), ...paketeImMonat(mandant, r.monat, o)])];
+      if (Array.isArray(o.pakete)) {
+        oPaketeMap = new Map();
+        for (const x of o.pakete) if (x && !oPaketeMap.has(x.id)) oPaketeMap.set(x.id, x.aufpreis);
+      }
+    }
+    /* Doppelte Paketposition in derselben Rechnung (inkl. Alias-Paare; nicht-frei gegen früheres nicht-frei oder beliebiges frei). */
+    const pKanon = kanonischesPaket(p.paketId);
+    const info = posIndex.get(pKanon);
+    if (info && (info.hatFrei || info.ersteNichtFrei < j))
+      return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket steht mehrfach in der Rechnung und wird nicht doppelt berechnet.", pf);
+    /* P-4 serverseitig (W14 M-1, Review L1): ein Paket, das ein anderes Paket nach der Version im Monat enthält (Klinik
+       enthält Pflege), wird nicht zusätzlich berechnet — geprüft gegen die Pakete derselben Rechnung UND gegen die Pakete
+       des Betriebs im Monat (in der Stufe frei enthalten oder mit Abrechnungsgrund), nicht nur gegen diese Rechnung.
+       Alias-Schlüssel in `enthaelt` werden wie in `preise.mjs:paketPosten` bidirektional aufgelöst. */
+    const enthaeltListe = (g) => {
+      const gk = kanonischesPaket(g);
+      const out = [];
+      for (const [ek, liste] of Object.entries(enthaelt)) {
+        if (Array.isArray(liste) && kanonischesPaket(ek) === gk) out.push(...liste);
+      }
+      return out;
+    };
+    if (enthaltend.some((g) => typeof g === "string" && kanonischesPaket(g) !== pKanon
+      && enthaeltListe(g).some((u) => u === p.paketId || kanonischesPaket(u) === pKanon)))
+      return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket ist in einem anderen Paket des Betriebs enthalten und wird nicht zusätzlich berechnet.", pf);
+    /* Preis aus der Preisversion des Vertrags im Rechnungsmonat (P-7, W14 L-4); eine übergebene Liste (Prüfung) geht vor. */
+    const preis = oPaketeMap ? oPaketeMap.get(p.paketId) : preisversion(preisversionImMonat(mandant, r.monat)).pakete[p.paketId];
     if (!abrechnungsGrund(mandant, p.paketId, stichtag, preis))
       return fehler(RECHNUNG_CODE.PAKET, "Für dieses Paket liegt kein Abrechnungsgrund vor.", pf);
   }
@@ -256,7 +379,7 @@ export function altformFehler(x) {
  * @returns {{ fehler: { code: string, grund: string, feld: string } } | { rechnungen: any[], neu: number, lfdVon: number|null, lfdBis: number|null, geaendert: boolean }}
  */
 export function rechnungenPruefen(neu, alt, o) {
-  const opt = { liste: BRANCHENMODULE, freigaben: PAKET_FREIGABEN, pakete: PAKETE_ROH, mandanten: [], ...o };
+  const opt = { liste: BRANCHENMODULE, freigaben: PAKET_FREIGABEN, pakete: null, mandanten: [], ...o };
   const gespeichert = Array.isArray(alt) ? alt : [];
   if (neu === undefined) return { rechnungen: gespeichert, neu: 0, lfdVon: null, lfdBis: null, geaendert: false };
   if (!Array.isArray(neu)) return { fehler: fehler(RECHNUNG_CODE.FORM, "Rechnungen sind keine Liste.", "rechnungen") };
@@ -274,14 +397,28 @@ export function rechnungenPruefen(neu, alt, o) {
     vorhanden.add(treffer.shift());
   }
 
-  /* 2. Neue Einträge: Schema, Eindeutigkeit, Betrieb, Pakete, Storno. */
-  const nummern = new Set(gespeichert.filter(istObjekt).map((x) => x.nummer).filter((x) => typeof x === "string"));
-  const storniert = new Set(gespeichert.filter((x) => istObjekt(x) && x.art === "storno").map((x) => x.bezug));
-  const nachNummer = new Map(gespeichert.filter(istObjekt).filter((x) => typeof x.nummer === "string").map((x) => [x.nummer, x]));
-  const betriebe = new Map((Array.isArray(opt.mandanten) ? opt.mandanten : []).filter(istObjekt).map((m) => [m.id, m]));
-  /* Review #542 A1: der Zähler nur aus Rechnungen in Schemaform (nummer und positionen) mit sicherer ganzer Zahl —
-     eine Altform mit lfd (Lücke) oder lfd 2^53 (immer dieselbe Nummer) zählt nicht. */
-  let lfd = gespeichert.reduce((a, x) => (schemaform(x) && Number.isSafeInteger(x.lfd) && x.lfd > a && x.lfd <= LFD_MAX ? x.lfd : a), 0);
+  /* 2. Neue Einträge: Schema, Eindeutigkeit, Betrieb, Pakete, Storno (ein Durchlauf über gespeichert). */
+  const nummern = new Set();
+  const storniert = new Set();
+  const nachNummer = new Map();
+  let lfd = 0;
+  for (let i = 0; i < gespeichert.length; i++) {
+    const x = gespeichert[i];
+    if (!istObjekt(x)) continue;
+    if (typeof x.nummer === "string") {
+      nummern.add(x.nummer.toLowerCase());
+      nachNummer.set(x.nummer, x);
+    }
+    if (x.art === "storno") storniert.add(x.bezug);
+    if (schemaform(x) && Number.isSafeInteger(x.lfd) && x.lfd > lfd && x.lfd <= LFD_MAX) lfd = x.lfd;
+  }
+  const betriebe = new Map();
+  if (Array.isArray(opt.mandanten)) {
+    for (let i = 0; i < opt.mandanten.length; i++) {
+      const m = opt.mandanten[i];
+      if (istObjekt(m)) betriebe.set(m.id, m);
+    }
+  }
   const lfdVon = lfd + 1;
   const angehaengt = [];
   for (let i = 0; i < neu.length; i++) {
@@ -290,7 +427,7 @@ export function rechnungenPruefen(neu, alt, o) {
     const feld = `rechnungen[${i}]`;
     const sf = schemaFehler(r, feld, opt.heute);
     if (sf) return { fehler: sf };
-    if (nummern.has(r.nummer)) return { fehler: fehler(RECHNUNG_CODE.UNVERAENDERLICH, "Diese Rechnungsnummer ist schon vergeben.", `${feld}.nummer`) };
+    if (nummern.has(r.nummer.toLowerCase())) return { fehler: fehler(RECHNUNG_CODE.UNVERAENDERLICH, "Diese Rechnungsnummer ist schon vergeben.", `${feld}.nummer`) };
     const mandant = betriebe.get(r.mandantId);
     if (!mandant) return { fehler: fehler(RECHNUNG_CODE.FORM, "Die Rechnung gehört zu keinem Betrieb dieses Raums.", `${feld}.mandantId`) };
     const pf = paketFehler(r, feld, mandant, opt);
@@ -303,7 +440,7 @@ export function rechnungenPruefen(neu, alt, o) {
         return { fehler: fehler(RECHNUNG_CODE.STORNO, "Ein Storno bezieht sich auf genau eine gespeicherte, nicht stornierte Rechnung desselben Betriebs und kehrt ihre Beträge genau um.", `${feld}.bezug`) };
       storniert.add(r.bezug);
     }
-    nummern.add(r.nummer);
+    nummern.add(r.nummer.toLowerCase());
     /* 3. Serverfelder: Tag und Fälligkeit vom Server (das Zahlungsziel des Clients bleibt erhalten, 0–365 Tage). */
     const ziel = tagGueltig(r.datum) && tagGueltig(r.faellig) ? tageZwischen(r.datum, r.faellig) : 0;
     const tage = ziel >= 0 && ziel <= RECHNUNG_GRENZEN.zahlungsziel ? ziel : 0;

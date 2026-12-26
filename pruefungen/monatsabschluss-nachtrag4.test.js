@@ -204,7 +204,7 @@ describe("A-2: Rückfrage nennt die Vormonate, Oberfläche überträgt die Über
   });
   it("Oberfläche: Bestätigen schickt die Überstimmung; speicher.js überträgt sie; Fehler tragen die Vormonate", async () => {
     const app = appQuelle();
-    expect(app).toMatch(/SP\.monatsabschluss\("lohnexport", monat, \{ exportStand, trotzVormonat \}\)/);
+    expect(app).toMatch(/SP\.monatsabschluss\("lohnexport", monat, \{ exportStand, trotzVormonat, ohneZweiteFreigabe \}\)/);
     const sp = await readFile(path.join(process.cwd(), "src/speicher.js"), "utf8");
     expect(sp).toMatch(/trotzVormonat: true, vormonatKategorie: trotzVormonat\.kategorie, vormonatGrund: trotzVormonat\.grund/);
     expect(sp).toMatch(/f\.vormonate = d\.vormonate \|\| null/);
@@ -287,7 +287,16 @@ describe("A-3: bestätigte Zeilen-Prüfsumme verglichen; gelöschter Freeze hei�
       bestaetigt: m.monatsabschluss[OKT].lohnexport.zeilen });
     expect(A.freezeZeilen(anonym, OKT).join("\n")).toMatch(/weicht von der bestätigten Ausgabe ab \(Anonymisierung\/Softwarestand\)/);
     expect(A.lohnausgabeText(anonym, OKT)).toMatch(/weicht von der bestätigten Ausgabe ab/);
-    const weg = AUF.raeumen(m, "2031-01-01").mandant;
+    /* W9-Lohn 1: Der Freeze eines exportierten Monats ist Lohnunterlage — ohne rechtlich bestätigte Frist bleibt er. */
+    const bleibt = AUF.raeumen(m, "2031-01-01").mandant;
+    expect(IE.freezeStatus(bleibt, OKT)).not.toMatchObject({ unbekannt: true });
+    expect(Object.keys(bleibt.istEingefroren).filter((k) => k.endsWith(`|${OKT}`)))
+      .toEqual(Object.keys(m.istEingefroren).filter((k) => k.endsWith(`|${OKT}`)));
+    /* Mit geprüfter Regel (nur im Test) und Frist des Betriebs geht er — dann gilt der Weg „nach Frist gelöscht“. */
+    const geprueft = { ...AUF.LOHNUNTERLAGEN_AUFBEWAHRUNG, pruefstatus: "geprueft", quelle: "Testquelle (erfunden)",
+      fundstelle: "Testfundstelle (erfunden)", fassung: "Test", gueltigAb: "2026-01-01", geprueftAm: "2026-11-01T00:00:00.000Z" };
+    const weg = AUF.raeumen({ ...m, aufbewahrung: { ...m.aufbewahrung, lohnunterlagenMonate: 24 } }, "2031-01-01",
+      { regeln: { lohnunterlagen: geprueft } }).mandant;
     expect(IE.freezeStatus(weg, OKT)).toMatchObject({ unbekannt: true, grund: "geloescht" });
     expect(IE.datevHinweise(weg, OKT)).toMatchObject({ unbekannt: true, geloescht: true });
     expect(MA.lohnexportVergleich(weg, OKT, A.datevSaetze(weg, OKT))).toMatchObject({ status: "geloescht" });
@@ -370,9 +379,9 @@ describe("A-6: Mehrarbeit als Kontostand bezeichnet", { timeout: 120000 }, () =>
 
 /* ------------------------------------------------------------------------ */
 describe("N-1 / U10: Bereitschaft und Ruf aus dem Ist (Sommerzeit, erfasste Zeit)", { timeout: 120000 }, () => {
-  it("R5: Bereitschaft 21–06 in der Nacht 24./25.10. = 10 h, Ruf erfasst 20–06 = 10 h (geplant 12); offen = eingefroren; Rechenstand 3 (N-1 kam mit 2, ZEIT-E/Z47 hebt auf 3)", async () => {
+  it("R5: Bereitschaft 21–06 in der Nacht 24./25.10. = 10 h, Ruf erfasst 20–06 = 10 h (geplant 12); offen = eingefroren; Rechenstand 4 (N-1 kam mit 2, ZEIT-E/Z47 hebt auf 3, E-6 D-1c auf 4)", async () => {
     const L = await import("../server/lib/lohnrechnung.mjs");
-    expect(L.RECHEN_STAND).toBe(3);
+    expect(L.RECHEN_STAND).toBe(5);
     const roh = mitBereitschaft();
     const m = zu(roh);
     expect(m.istEingefroren["a1|2026-10-24"].std).toBe(10);
@@ -380,7 +389,7 @@ describe("N-1 / U10: Bereitschaft und Ruf aus dem Ist (Sommerzeit, erfasste Zeit
     const zeilen = (x) => A.datevSaetze(x, OKT).filter((z) => z.personalnummer === "P1" && ["1500", "1510"].includes(z.lohnart));
     expect(zeilen(m).map((z) => [z.lohnart, z.stunden])).toEqual([["1500", 10], ["1510", 10]]);
     expect(zeilen(roh)).toEqual(zeilen(m));
-    expect(m.istEingefroren[`*|${OKT}`].rv).toBe(3);
+    expect(m.istEingefroren[`*|${OKT}`].rv).toBe(5);
   });
   /* P5 (Betreiberentscheidung 2026-11-29, PR #645): Rufstunden (Lohnart 1510) nur bei Form „ruf“ — ein Merker allein
      (Altdaten: rufbereitschaft/ruhezeitNeutral ohne Form „ruf“) macht keine Rufstunden, weder offen
@@ -465,7 +474,10 @@ describe("N-3: Prüfungen gegen überlebende Mutanten", { timeout: 120000 }, () 
     const s3 = zu(roh);
     for (const q of roh.personen) {
       for (const [name, x] of [["Schema 1", s1], ["Schema 3", s3]]) {
-        expect(A.istStunden(x, p(x, q.id), OKT), `${name} ${q.id}`).toEqual(A.istStunden(roh, q, OKT));
+        /* Arbeitszeitverteilung (2026-12-12): Das Kennzeichen „ungeklärt“ (verteilungOffen) halten erst neue Abschlüsse fest;
+           ein Altabschluss (Schema 1) kennt es nicht — die Stunden sind gleich. */
+        const { verteilungOffen: _vo, ...ohneKennzeichen } = A.istStunden(roh, q, OKT); void _vo;
+        expect(A.istStunden(x, p(x, q.id), OKT), `${name} ${q.id}`).toEqual(name === "Schema 1" ? ohneKennzeichen : A.istStunden(roh, q, OKT));
         expect(A.stundenkonto(x, p(x, q.id), OKT), `${name} ${q.id}`).toBe(A.stundenkonto(roh, q, OKT));
         /* ZEIT-E / E6 (Z47): Schema 1 (Abschluss ohne eingefrorene Zuschläge, vor Rechenstand 3) wird nicht neu
            gerechnet — die Bereitschaft von a1 in der Umstellungsnacht 24./25.10. zählt dort 1 h Sonntag weniger

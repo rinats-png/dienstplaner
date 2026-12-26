@@ -130,9 +130,11 @@ Die Anwendung **läuft auch ohne die optionalen Variablen**. Was fehlt:
 | `VAPID_PUBLIC`, `VAPID_PRIVATE` | Keine Push-Mitteilungen. |
 | `VITE_KONTAKT_MAIL` (Bauzeit) | Hilfe und Impressum zeigen `kontakt@example.org` mit sichtbarem Hinweis. |
 
-**Zu `CENTRIC_PFEFFER`:** Ohne ihn liegen die Zugangscodes als ungesalzenes
-SHA-256 im Speicher — bei drei Blöcken aus einem Alphabet von sechsundzwanzig
-Zeichen ist das mit einer Wortliste zurückrechenbar. Einmal setzen und **nie
+**Zu `CENTRIC_PFEFFER`:** In der Auslieferung (`NODE_ENV=production`) startet
+der Server ohne ihn nicht (Exit 1 mit Meldung, ABN-C1; `deploy.sh` bricht schon
+vorher ab). Ungesalzenes SHA-256 der Zugangscodes — bei drei Blöcken aus einem
+Alphabet von sechsundzwanzig Zeichen mit einer Wortliste zurückrechenbar — gibt
+es nur noch in Entwicklung und Test (`NODE_ENV` `development`/`test`). Einmal setzen und **nie
 wieder ändern**: `umschluesseln()` in `server/lib/codes.mjs` schlüsselt jeden
 Code beim nächsten Anmelden auf den neuen Hashwert um, und ohne denselben
 Pfeffer gilt danach keiner mehr.
@@ -220,6 +222,16 @@ Im Verzeichnis `/opt/apps/centric-dienstplanung`, Digest aus dem Lauf
     # in .env: IMAGE_DIGEST=sha256:<digest>   (Editor; Rechte 600 bleiben)
     docker compose up -d --pull never centric-dp-web
     docker compose ps            # centric-dp-web … (healthy)
+
+Compose lädt im App-Verzeichnis `compose.override.yml` ohne `-f` von selbst. Für das gebündelte Deploy nach E-8 gilt der
+ausdrückliche Aufruf aus [ABLAUF-E8-DEPLOY.md](docs/acc45/ABLAUF-E8-DEPLOY.md) (W77):
+`docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web`.
+
+**Rücksprungschutz und Sperrliste (ab 15.12.2026):** `deploy.sh` und `ruecksprung.sh` prüfen vor jeder Handlung, dass ein Ziel vor dem
+Rücksprungschutz des Widerrufstands nur bei sauberem, eindeutig lesbarem Zustand gestartet wird, und kennen eine fest eingebaute Sperre für
+Abbilder vor dem Rücksprungschutz (`docs/BETRIEBSHANDBUCH.md` §4). Zusätzlich führt `FREIGEGEBENE-IMAGES.md` solche Abbilder auf `gesperrt`
+(Sperrliste, Betriebsregel). Die Handschritte dieses Abschnitts (`.env` und `docker compose up`) durchlaufen kein Skript: Vor dem Start muss
+`./ruecksprung.sh --pruefen=ausliefern sha256:<Digest>` mit Exit 0 enden.
 
 `digest-pruefen.sh` prüft Format, Eintrag und Status in der Liste, Sperre (auch
 per Präfix und auf die Bild-ID), ob das Bild lokal liegt, und ob das Label
@@ -409,7 +421,9 @@ Rechten `600` — jeder erscheint genau einmal. Es ist **wiederholbar**: Vor
 jedem Schritt fragt es über `GET /einrichten/uebersicht?bestand=demo-schau`
 nach, was es schon gibt, überspringt Vorhandenes und meldet am Ende
 „n angelegt, m übersprungen". Ausgabedateien tragen die Uhrzeit und werden
-nie überschrieben. Es braucht `curl` und `jq`; `SITE` zeigt in der Vorgabe
+nie überschrieben. Die Demobetriebe ordnet es über Name und Kennung aus
+`GET /einrichten/bindung` zu, nie über eine feste Stelle; bei einer
+Abweichung bricht es ohne Änderung ab. Es braucht `curl` und `jq`; `SITE` zeigt in der Vorgabe
 auf `https://app.centric-dienstplanung.de`. Die Variable heißt aus
 historischen Gründen `CENTRIC_ADMIN` — ein benannter `V-`-Schlüssel tut es
 genauso.
@@ -524,9 +538,10 @@ jünger als zwanzig Minuten ist.
     curl -X POST https://app.centric-dienstplanung.de/einrichten/verwalter \
       -H "content-type: application/json" \
       -H "authorization: Bearer <CENTRIC_ADMIN>" \
-      -d '{"neuerName":"<Vor- und Nachname>","email":"<E-Mail>","tage":365}'
+      -d '{"neuerName":"<Vor- und Nachname>","email":"<E-Mail>","tage":90}'
 
-Der zurückgegebene Schlüssel erscheint **genau einmal**. Danach
+Neu ausgestellte Verwalterschlüssel gelten höchstens 90 Tage (W55; ein größerer Wert wird auf 90 begrenzt,
+`laeuftAb` steht in der Antwort). Der zurückgegebene Schlüssel erscheint **genau einmal**. Danach
 `CENTRIC_ADMIN` aus der `.env` entfernen und `docker compose up -d` — ab dann
 ist jede Handlung einer Person zuzuordnen und einzeln widerrufbar
 (`DELETE /einrichten/verwalter {"kennung":"<8 Zeichen>"}`; der eigene Zugang
@@ -545,7 +560,7 @@ wie ein falscher: `401`. Sicherer ist der Weg über die Zwischenablage:
 
     const v = await (await fetch("/einrichten/verwalter", { method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer <CENTRIC_ADMIN>" },
-      body: JSON.stringify({ neuerName: "<Name>", email: "<E-Mail>", tage: 365 }) })).json();
+      body: JSON.stringify({ neuerName: "<Name>", email: "<E-Mail>", tage: 90 }) })).json();
     await navigator.clipboard.writeText(v.schluessel);
     console.log("Laenge:", v.schluessel.length);   // muss 25 sein
 
@@ -585,7 +600,54 @@ Sicherungsschlüssel anlegen, dann auf einem eigenen Rechner täglich
 Der Schlüssel darf ausschließlich lesen. Er kann nichts ändern, nichts
 löschen und sich nicht anmelden. Er ist an den Betrieb gebunden, für den er angelegt
 wurde, und die Ausgabe enthält nur diesen Betrieb (Fassung 2). Ältere Schlüssel
-ohne Bindung gelten nur in einem Raum mit genau einem Betrieb. Unabhängig davon gehört `/data` auf dem
+ohne Bindung gelten nur in einem Raum mit genau einem Betrieb.
+
+**Umfang und Zweck des Schlüssels.** Beim Anlegen (`POST /api/sicherungsschluessel`) wählt die Leitung den Umfang:
+
+- `umfang: "betrieb"` (Vorgabe, wenn nichts angegeben ist; Zweck `datensicherung`, höchstens 180 Tage): die Ausgabe im
+  Umfang der Leitung, **ohne** Bank-, Steuer-, Sozialversicherungs- und Lohnangaben.
+- `umfang: "personal"`: zusätzlich die Personaldaten. Nur mit Exportrecht der Leitung, einem Zweck und einem frischen
+  Code aus der Authenticator-App (`zweifaktor`; eine Bestätigung gilt fünf Minuten für dieselbe Sitzung und denselben
+  Zweck). Zwecke: `lohnabrechnung` (regelmäßig, höchstens 90 Tage), `anbieterwechsel` (einmalig, höchstens 14 Tage) und
+  `einzelfall` (einmalig, höchstens 7 Tage; der Anlass in `anmerkung` ist Pflicht). Bei einmaligen Zwecken erhalten die
+  Beschäftigten des Betriebs eine Mitteilung in der App (ohne Dateninhalte). Zweck und Umfang stehen in der
+  Schlüsselliste und im Protokoll jedes Abrufs.
+
+**Laufzeit, Vorwarnung und Erneuerung (Betreiberentscheidung 9, 15.12.2026).** Höchstlaufzeit der Datensicherung
+180 statt 365 Tage, des Einzelfalls 7 statt 14 Tage; Standard (90), Lohnabrechnung (90) und Anbieterwechsel (14) bleiben.
+Die Verkürzung gilt nur für **neue** Schlüssel. Ein früher angelegter behält seinen Ablauf (Übergang, höchstens ein
+Jahr nach Anlage, also spätestens bis Mitte Dezember 2027); die Liste weist ihn nicht aus, die Ablaufüberwachung
+(`server/lib/sicherungsschluessel-ablauf.mjs`, Feld `ueberlang`) schon. Nichts wird beim Auflisten, Anlegen oder
+Starten verkürzt oder widerrufen.
+
+Erneuerung, ohne die Sicherungskette zu unterbrechen (Datensicherung: spätestens 30 Tage vor Ablauf beginnen,
+Lohnabrechnung 21 Tage; ein Schlüssel ist nur so lange gültig, wie sein Ersteller Leitung ist):
+
+1. Die Leitung legt **vor** dem Ablauf einen neuen Schlüssel desselben Zwecks an. Der alte bleibt gültig; je Betrieb sind
+   fünf aktive möglich, zwei Zwecke mit je alt und neu brauchen vier.
+2. In der Automatisierung den neuen Schlüssel eintragen und einen Lauf **von Hand** machen; Ausgabe auf Vollständigkeit
+   prüfen (`personaldaten` bei Lohnabrechnung beachten). Erst wenn das gelungen ist: Schritt 3.
+3. Den alten Eintrag im Skript löschen. Der alte Schlüssel kann auslaufen; ihn vorzeitig zu widerrufen ist nicht nötig
+   (und endgültig; ein Werkzeug dafür gibt es nicht, `altschluesselPlan`/`altschluesselWiderrufen` haben keinen Aufrufer).
+4. Ergebnis mit Kennung (acht Zeichen aus der Liste) und Datum festhalten.
+
+Vorwarnung: `sicherungsschluesselAblauf()` (`server/lib/sicherungsschluessel-ablauf.mjs`) liefert je Betrieb und Zweck
+die Stufe `ok`, `hinweis`, `bald` (Datensicherung 30 Tage, Lohnabrechnung 21 Tage vor Ablauf), `dringend` (7 Tage)
+oder `unterbrochen` (kein wirksamer Schlüssel mehr; nach 30 Tagen `ruhend`) samt Meldungen mit fester `id` für das
+Begrenzen von Wiederholungen. Sie liest nur, versendet nichts und nennt nur die achtstellige Kennung. Der Dienst für die
+Alarmierung ruft sie auf: das Werkzeug `werkzeug/sicherung-alarm.mjs` (docs/BETRIEB-SICHERUNGSALARM.md) mit `--schluessel-modul`, nur lesend.
+**Die Vorwarnung wirkt erst, wenn dieser Alarmlauf auf dem Server eingerichtet ist** (Betreiberentscheidung 8; Einrichtung nur mit Freigabe,
+Schalter `ALARM_SCHLUESSEL=ja`). Bis dahin gibt es **keine automatische Vorwarnung**: Dann den Ablauf in der
+Liste der Leitung (`gueltigBis`) im Kalender führen und die Verkürzung nicht ohne diesen Anschluss in Betrieb nehmen. Ist die Ablage nicht lesbar, ein Schlüssel unlesbar oder sein Ablauf unbrauchbar, ist der Status `unbekannt`, nicht `ok`. Sind schon fünf
+Schlüssel aktiv und einer in der Warnzone, meldet sie zusätzlich `sk-erneuerung-blockiert` (das Anlegen würde 409 liefern; erst einen
+nicht mehr benötigten widerrufen). Widerrufsvermerke werden je Zweck ausgewertet: Ein Systemgrund bei der Datensicherung bleibt
+sichtbar, auch wenn die Lohnabrechnung noch einen wirksamen Schlüssel hat.
+Nach einer Wiederherstellung sind alle Schlüssel ungültig (siehe unten); der Status zeigt das als `unterbrochen`, bis
+eine Leitung neue angelegt hat.
+
+**Skripte prüfen den Umfang.** Die Ausgabe trägt `inhalt` (`"leitung"` oder `"sicherung"`), `personaldaten`
+(`true`/`false`) und beim Schlüssel `zweck`. Wer Personaldaten erwartet (etwa für die Lohnabrechnung), prüft
+`personaldaten == true` und bricht sonst ab, statt eine unvollständige Datei weiterzugeben. Unabhängig davon gehört `/data` auf dem
 VPS in die Sicherung des Servers — es ist der einzige Ort, an dem die Daten
 liegen.
 
@@ -598,7 +660,7 @@ mit `werkzeug/ablage-sicherung.mjs` (5.4). Die Ausgabe trägt im Feld
 (`server/lib/sicherungen.mjs`), ein neues Feld geht erst hinaus, wenn es dort
 eingetragen ist:
 
-| | Leitung (angemeldet, `inhalt: "leitung"`) | Sicherungsschlüssel (`inhalt: "sicherung"`) |
+| | Leitung angemeldet oder Schlüssel `umfang: "betrieb"` (`inhalt: "leitung"`, `personaldaten: false`) | Schlüssel `umfang: "personal"` (`inhalt: "sicherung"`, `personaldaten: true`) |
 |---|---|---|
 | Plan, Regelwerk, Sammlungen (Abwesenheiten, Anträge, Nachrichten, Dienstbuch, Übergaben, Notizen, Ausschreibungen, Zeiterfassung …) | vollständig | vollständig |
 | Personen: Plan-, Qualifikations-, Kontakt- und Planungsangaben, Personalnummer | ja | ja |
@@ -607,8 +669,10 @@ eingetragen ist:
 | Betreiberinterna: Konditionen, Vertrag, Rechnungsangaben, interne Notiz, Raumkennung, Preisliste, Rechnungen, Betreiberstamm | **nie** | **nie** |
 | andere Betriebe des Raums | nie | nie |
 
-**Den Sicherungsschlüssel besonders schützen.** Seine Ausgabe enthält
-Personaldaten (Bank, Steuer, Sozialversicherung, Lohn, Notfallkontakte). Die
+Felder des Entwurfsmodells gehen nur an die angemeldete Leitung hinaus, nie über einen Schlüssel.
+
+**Den Sicherungsschlüssel besonders schützen.** Die Ausgabe eines Schlüssels mit Personaldaten enthält
+Bank, Steuer, Sozialversicherung, Lohn und Notfallkontakte. Die
 Datei gehört auf einen verschlüsselten Datenträger, der Schlüssel in einen
 Passwortspeicher; ein Schlüssel, der im Klartext in einem Skript oder Chat
 stand, wird zurückgezogen. Die rechtliche Einordnung des Exports erfolgt
@@ -630,7 +694,7 @@ darin eine Datei je Schlüssel.
 | Klasse | Store | Inhalt |
 |---|---|---|
 | A, zwingend | `centric` | Betriebe, Bestände, Monatsscherben, Stände, betriebsinterne Sicherungen, Accounts, Mitgliedschaften samt Generation, Zugangscodes, Verwalter, Kalender-Feeds, Push-Anmeldungen |
-| B, sinnvoll | `centric-sitzungen`, nur `sk:` | Sicherungsschlüssel für die Sicherung außer Haus (gelten bis zu einem Jahr; ohne den Eintrag gälte der Schlüssel im Skript der Sicherung außer Haus nicht mehr, und der Klartext lässt sich nicht neu erzeugen) |
+| B, sinnvoll | `centric-sitzungen`, nur `sk:` | Sicherungsschlüssel für die Sicherung außer Haus (gelten bis zu 180 Tage, vor dem 15.12.2026 angelegte bis zu einem Jahr; ohne den Eintrag gälte der Schlüssel im Skript der Sicherung außer Haus nicht mehr, und der Klartext lässt sich nicht neu erzeugen) |
 | B, sinnvoll | `centric-spur` | Protokoll |
 
 **Was bewusst nicht gesichert wird (C, flüchtig):** Account- und Arbeitssitzungen
@@ -849,6 +913,12 @@ Startprotokoll `Passwörter: n abgelöste im Buch, m in der Ablage zurückgesetz
 
 - **Immer mit `--zustand` wiederherstellen.** Ohne `--zustand` gibt das Werkzeug nur einen Hinweis aus und bricht
   **nicht** ab; die Widerrufe aus dem Buch werden dann erst vom nächsten Serverstart nachgezogen.
+- **Widerrufstand angeben (Weg 1, leeres `data/`, neuer Server):** Das Werkzeug kann an einem leeren Ziel nicht
+  erkennen, ob die Bücher aktuell sind, und bricht dann ab. Vorher bei gestopptem Dienst
+  `… ablage-sicherung.mjs widerrufstand --zustand /zustand` aufrufen (bzw. die getrennt festgehaltene Marke nehmen) und
+  beim Wiederherstellen `--widerrufstand <Marke>` angeben. Ohne verlässlichen Stand: `--ohne-widerrufstand
+  <Aktenzeichen>` — dann gilt kein alter Zugang (BETRIEBSHANDBUCH.md §5.2a). Nach `--widerrufstand` startet der
+  Server gesperrt bis `widerrufstand-freigeben` mit der jüngsten Kopie außer Haus (BETRIEBSHANDBUCH.md §5.2a).
 - **Mit `--zustand` wiederherstellen** (Weg 2 über `docker compose run` sieht
   `CENTRIC_ZUSTAND=/zustand` von selbst; bei Weg 1 `-v "$PWD/zustand:/zustand"
   -e CENTRIC_ZUSTAND=/zustand` ergänzen). Das Werkzeug übernimmt dann vor dem Tausch alles,
@@ -864,6 +934,9 @@ Startprotokoll `Passwörter: n abgelöste im Buch, m in der Ablage zurückgesetz
   diese Fassung einmal starten), **erst dann** auf das ältere Bild zurück. Nie mit dem
   Werkzeug eines älteren Bildes wiederherstellen und gleich das ältere Bild starten — dann
   lebt ein widerrufener Code wieder auf (Gegenprobe im Test).
+  **Widerrufstand-Sperre (P0):** Bei offener Sperre (`ALARM Widerrufstand`, `zustand/widerrufstand-sperre.json` ohne
+  `freigabe`) gilt: **kein Zurückrollen auf ein Abbild vor dem Rücksprungschutz**; erst freigeben (BETRIEBSHANDBUCH.md §5.2a).
+  Betrieben wird nur mit einem Abbild, das den Rücksprungschutz trägt.
 - **Widerruf und Buch:** Ein Widerruf wirkt sofort in `data/` (Sperre, Sitzungen enden),
   erst danach wird das Buch geschrieben. Antwortet die App mit „Widerruf wirksam,
   Widerrufbuch nicht beschrieben“ oder meldet `/gesund` die Prüfung `widerrufbuch`:
@@ -881,16 +954,32 @@ Startprotokoll `Passwörter: n abgelöste im Buch, m in der Ablage zurückgesetz
   Kontoanmeldung und der Ursprungsschlüssel bleiben. Sagt die Warnung dagegen „Das Buch ist
   prüfbar … Die Ablage ist aber NICHT nachgezogen“, bleibt abgewiesen, was im Buch steht;
   vor einem Rücksprung auf ein älteres Bild die Ursache beheben und neu starten.
-- **Sichern (BE-3, 2026-11-14):** `zustand/zugang-widerrufe.json` und `zustand/konto-widerrufe.json` sind bewusst
+- **Sichern (BE-3, 2026-11-14):** `zustand/zugang-widerrufe.json`, `zustand/konto-widerrufe.json` und `zustand/loeschungen.json` (Löschbuch, S-4) sind bewusst
   NICHT in der Ablagesicherung. Sie sichert ein **eigener, stündlicher Job**
   (`deploy/sicherung/widerrufbuch-sicherung.sh`, eigene Konfiguration `widerrufbuch.env`, eigenes restic-Repository,
-  eigene Sperre; Einrichtung `docs/BETRIEB-SICHERUNG.md` §7). Er prüft vor jeder Sicherung beide Siegel und ob das
+  eigene Sperre; Einrichtung `docs/BETRIEB-SICHERUNG.md` §7). Er prüft vor jeder Sicherung die Siegel der Bücher (Codes, Konten, Löschbuch) und ob das
   Buch alles enthält, was die letzte Sicherung kannte; danach `restic check`, Snapshot-Liste und Rückholung
   (bytegleich, Siegel gültig). Ergebnis in `widerrufbuch-status.json` (keine Geheimnisse); `/gesund` warnt
   (Prüfung `widerrufbuchsicherung`, `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS`) bei gescheitertem Lauf, älter als
   3 Stunden, ungesicherter Änderung nach 90 Minuten oder erkanntem Rücksprung — **nur Warnung, keine
   Anmeldesperre**. Das produktive Speicherziel, seine Zugangsdaten und ein kostenpflichtiger Dienst brauchen die
   Freigabe des Betreibers; bis dahin gilt die Handkopie wie bisher (nach jedem Widerruf, mindestens täglich).
+- **Ablösebuch einschalten (`CENTRIC_ABLOESEBUCH=true`, Review W13 B1/B2) — PFLICHT vorher:**
+  `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS=/zustand/sicherung-status/widerrufbuch-status.json` in der `.env` (**kein** zusätzlicher Mount:
+  die Härtung erlaubt nur `data` und `zustand`; „Statusbereitstellung“ unten), und der Job `widerrufbuch-sicherung.sh` ist mindestens
+  einmal gelaufen (er legt die Projektion und `widerrufbuch-letzte/` im Zustandsverzeichnis ab). Fehlt die Variable,
+  fehlt die Kopie oder ist sie nicht prüfbar, antwortet das Ablösebuch **503** (kein Zweitfaktor-Login, keine
+  Faktoränderung) und `/gesund` meldet `widerrufbuchsicherung` kritisch — nie ein stilles Durchlassen. Zusätzlich merkt
+  sich der Server die höchste gesehene Eintragszahl je Buch in der Ablage (`widerrufbuch:hoechststand`); ein Zustand
+  mit weniger Einträgen gilt als Rücksprung.
+- **Statusbereitstellung (18.12.2026):** Job (`widerrufbuch-sicherung.sh`) und Probe (`widerrufbuch-probe.sh`) veröffentlichen nach jedem Lauf
+  eine **gesiegelte Projektion** ihres Status in `zustand/sicherung-status/` (`widerrufbuch-status.json`, `widerrufbuch-probe-status.json`,
+  `widerrufbuch-letzte/` mit den Kopien der Bücher und `kopien.json`). Die Projektion enthält nur Zeitstempel, Ergebnis, Schritt, Code,
+  Snapshot-Kennung, Zähler und die Kennung des Repositorys; kein Host, kein Bild, keine Pfade. Das Siegel (HMAC, Schlüssel aus
+  `CENTRIC_PFEFFER`) setzt das Werkzeug des Produktionsbildes. In der Auslieferung zählt nur, was gültig gesiegelt ist; fehlt, veraltet oder
+  verändert: fail-closed (Ablösebuch und Verlustweg 503, `/gesund` warnt mit Grund `status-siegel`, `probe-siegel`, `status-alt` …). Voraussetzung auf
+  dem Host: `CENTRIC_PROD_IMAGE` in `widerrufbuch.env` auf das Bild mit diesem Werkzeug stellen, die Skripte aktualisieren. Grenzen und
+  Ablauf: `docs/acc45/ABLOESEBUCH-STATUSBEREITSTELLUNG-1218.md`.
 - **Zurücklegen heißt VEREINIGEN, nie ersetzen.** Eine Kopie wird nie über `zustand/` kopiert, sondern bei
   gestopptem Dienst vereinigt — die Bücher enthalten nur Einschränkungen, mehr Einträge heißen nie mehr Zugang:
 
@@ -909,7 +998,12 @@ Startprotokoll `Passwörter: n abgelöste im Buch, m in der Ablage zurückgesetz
 - **Kein Buch mehr vorhanden** (Server neu, keine Kopie): bei gestopptem Dienst bewusst
 
       docker compose run -T --rm --no-deps centric-dp-web \
-        node werkzeug/ablage-sicherung.mjs widerrufbuch-neu --zustand /zustand --daten /data
+        node werkzeug/ablage-sicherung.mjs widerrufbuch-neu --zustand /zustand --daten /data \
+        --ohne-widerrufstand <Aktenzeichen>
+
+  Genau eine Entscheidung ist anzugeben: `--ohne-widerrufstand` (kein alter Zugang gilt, Freigabe je Person) oder
+  `--alte-zugaenge-freigeben` (alte Zugänge gelten wieder). BETRIEBSHANDBUCH.md §5.2a. Für einen neuen Server ist der
+  Weg `wiederherstellen … --zustand /zustand --ohne-widerrufstand <Aktenzeichen>`.
 
   Das übernimmt alles in `data/` Gesperrte; was **nur** im verlorenen Buch stand
   (Widerruf nach der Sicherung), ist danach nicht mehr geschützt → diese Codes und
@@ -924,7 +1018,7 @@ Startprotokoll `Passwörter: n abgelöste im Buch, m in der Ablage zurückgesetz
   **kein Konto-Zugang** (Anmeldung mit Passwort, Betriebsauswahl, Konto-Sitzungen, Feeds aus
   Konten: 503), Zugangscodes bleiben. Getrennt sichern wie das Buch der Codes (derselbe BE-3-Job). Verloren und
   keine Kopie: bei gestopptem Dienst `node werkzeug/ablage-sicherung.mjs kontowiderrufbuch-neu
-  --zustand /zustand --daten /data` (sammelt aus `data/`; was nur im verlorenen Buch stand,
+  --zustand /zustand --daten /data --ohne-widerrufstand <Aktenzeichen>` (sammelt aus `data/`; was nur im verlorenen Buch stand,
   danach von Hand erneut sperren bzw. entziehen).
 - **Zweiter Faktor von Konten (BE-2 A1):** Im selben Konto-Widerrufbuch stehen (nur als HMAC-Kennung) Konten, deren
   Faktor einmal **aktiv** war, und eingelöste Wiederherstellungscodes. Fehlt einem solchen Konto nach dem Rücksprung der
@@ -953,7 +1047,8 @@ Ordner zurückspielen (nicht in `data/`) und dort ansehen.
       -v "$PWD/sicherungen:/sicherungen:ro" -v "$PWD/restore-test:/restore" centric-dp-web \
       node werkzeug/ablage-sicherung.mjs wiederherstellen \
       --sicherung /sicherungen/centric-sicherung-<Zeit> --ziel /restore --ohne-serverpruefung
-    # BE-1: Kopien (nie die Originale) beider Widerrufbücher (Konto und Codes) für den Test-Server
+    # BE-1: Kopien (nie die Originale) der beiden Widerrufbücher (Konto und Codes) für den Test-Server;
+    # das Löschbuch zustand/loeschungen.json kopiert dieser Test NICHT mit (der Befehl hier ist so gewollt belassen; wer das Löschbuch im Test braucht, kopiert es zusätzlich)
     mkdir -p restore-test-zustand && sudo cp -p zustand/konto-widerrufe.json zustand/zugang-widerrufe.json restore-test-zustand/ \
       && sudo chown -R 1000:1000 restore-test-zustand && sudo chmod 700 restore-test-zustand
     docker run --rm -p 127.0.0.1:3001:3000 --env-file .env \
@@ -1114,22 +1209,24 @@ ausgibt — Letzterer hat seit `CENTRIC_SELBSTSTART` einen eigenen Schalter (Vor
 Das ist keine technische Liste, und sie lässt sich nicht durch eine
 Auslieferung erledigen.
 
-1. **Rechtstexte nachführen.** Der Bestand liegt auf dem eigenen VPS bei
-   IONOS; AV-Vertrag, Verarbeitungsverzeichnis und Datenschutzhinweise in
-   `rechtliches/` beschreiben noch den früheren Hoster und müssen Hoster,
-   Standort des Rechenzentrums und Unterauftragsverarbeiter (Resend, falls
-   E-Mail-Versand aktiv) nennen. Sie beschreiben den Zustand, nicht das
-   Vorhaben — also am Tag der Änderung, mit Beleg.
+1. **Rechtstexte gegen den Produktivstand prüfen und freigeben.** Der Bestand
+   liegt auf dem eigenen VPS bei IONOS (Spanien/EU); AV-Vertrag,
+   Verarbeitungsverzeichnis und Datenschutzhinweise in `rechtliches/` nennen
+   IONOS SE samt Unterauftragsverarbeitern nach Anhang 2 (Arsys, Acronis,
+   1&1 Mail & Media, Open-Xchange) sowie den eingerichteten SMTP-Mailweg über
+   IONOS (Resend als „nicht eingesetzt“ markiert). Sie beschreiben den Zustand,
+   nicht das Vorhaben — vor Echtdaten sind die Angaben gegen die aktuelle
+   Produktivkonfiguration mit Beleg abzugleichen (u. a. `B-02`).
 2. **Rechtstexte anwaltlich prüfen lassen** und die `[BEISPIEL-…]`-Angaben
    ersetzen — siehe `rechtliches/PLATZHALTER.md`.
 3. **Betriebsrat beteiligen** nach § 87 Abs. 1 Nr. 6 BetrVG. Das betrifft
    vor allem Zeiterfassung und Standortprüfung beim Stempeln.
 4. **AV-Vertrag mit jedem Kunden schließen**, bevor dieser echte
    Beschäftigtendaten einspielt.
-5. **Entscheiden, ob der Vorrat öffentlich bleiben soll.**
-   `rinats-png/dienstplaner` steht auf `visibility: public`. Ein Geheimnis
-   liegt nicht darin — alle Werte kommen aus der Umgebung, und der
-   Secret-Scan läuft bei jedem Push. Öffentlich ist aber auch die
+5. **Sichtbarkeit des Vorrats (verbindlicher Stand: öffentlich).**
+   `rinats-png/dienstplaner` steht auf `visibility: public` und bleibt öffentlich.
+   Ein Geheimnis liegt nicht darin — alle Werte kommen aus der Umgebung, und der
+   Secret-Scan läuft bei jedem Push. Öffentlich ist damit auch die
    Sicherheitsarchitektur lesbar: Bremsschwellen, Sitzungsdauern,
-   Rechtetabellen. Das ist eine Entscheidung, keine Panne — sie sollte nur
-   bewusst getroffen sein.
+   Rechtetabellen. Das ist eine bewusste Entscheidung, keine Panne (Stand
+   App #36 / Website #22 @ `ec47db332`).

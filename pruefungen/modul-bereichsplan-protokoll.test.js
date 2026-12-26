@@ -9,7 +9,7 @@
      P4  Atomar/fail-closed: jede Absage lässt Zuordnung UND Protokoll unverändert; Grenze erreicht → kein Speichern.
      P5  Lesen: Leitung und Planung; nicht Schichtverantwortung, Beschäftigte, Betriebsrat; Auskunft nur Positivkatalog.
      P6  Modul geplant/aus: nichts geöffnet. P7 Mandantentrennung.
-   Schreibfälle im Prüfmodus (Registry-Kopie „vorlaeufig“ nur im Test), das Geschlossene mit der echten Registry.
+   Schreibfälle mit Registry-Kopie „vorlaeufig“ (echt seit 2026-12-02 ebenso), das Geschlossene (geplant) mit einer Registry-Kopie „geplant“.
    Teil B über die echten Handler (PUT /api/bestand und POST /api/bestand/teile).
    ========================================================================== */
 // zeit-ok: Der Server stempelt den Eintrag mit der echten Uhr (geprüft wird nur „nicht vor Testbeginn“), und das Tagesfenster des
@@ -31,10 +31,12 @@ import { vorgabenZusammen } from "../server/lib/vorgaben.mjs";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
 import { auskunftBauen } from "../server/lib/auskunft.mjs";
 import { branchenbestand, schreibeAls as schreibeAlsEcht, SITZUNGEN } from "./hilfen/branchenbetrieb.mjs";
-import { BereichsProtokoll, BereichsErgaenzung } from "../src/module/bereichsplan-pflege.js";
+import { BereichsProtokoll, BereichsErgaenzung, archivHinweis } from "../src/module/bereichsplan-pflege.js";
 
 const MO = "2026-11-02", DI = "2026-11-03";
 const AKTIV = BRANCHENMODULE.map((x) => (x.id === "bereichsplan" ? { ...x, status: "vorlaeufig" } : x));
+/* Der inerte Fall: Registry-Kopie mit „geplant“ (echt ist das Modul seit 2026-12-02 „vorlaeufig“; der Codepfad bleibt fail-closed). */
+const GEPLANT = BRANCHENMODULE.map((x) => (x.id === "bereichsplan" ? { ...x, status: "geplant" } : x));
 const schreibeAls = (g, r, aendern) => schreibeAlsEcht(g, r, aendern, { liste: AKTIV });
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 const ALTEINTRAG = Object.freeze({ art: "eingeschaltet", modul: "bereichsplan", am: "2026-10-01T08:00:00.000Z", von: "l1" });
@@ -186,10 +188,13 @@ describe("Teil A — Schreibweg der Schichtverantwortung (zusammenfuehren)", () 
     expect(schreibeAls(bestand(), "SV", (m) => { eigene(m); m.bereichsPlan = { [`a1|${MO}`]: "b1" }; }).verweigert).toMatch(/einstellungen sind der Leitung vorbehalten/);
   });
 
-  it("P6: Registry echt (Modul „geplant“) → abgewiesen, kein Protokoll; Modul im Betrieb aus → ebenso", () => {
+  it("P6: Registry-Kopie „geplant“ → abgewiesen, kein Protokoll; Modul im Betrieb aus → ebenso; echte Registry (vorlaeufig) lässt die SV schreiben", () => {
     const g = bestand();
-    const r = schreibeAlsEcht(g, "SV", (m) => { m.bereichsPlan = { [`a1|${MO}`]: "b1" }; });
+    const r = schreibeAlsEcht(g, "SV", (m) => { m.bereichsPlan = { [`a1|${MO}`]: "b1" }; }, { liste: GEPLANT });
     expect(r.verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
+    const echt = schreibeAlsEcht(g, "SV", (m) => { m.bereichsPlan = { [`a1|${MO}`]: "b1" }; });
+    expect(echt.verweigert).toBeFalsy();
+    expect(echt.mandanten[0].bereichsPlan).toEqual({ [`a1|${MO}`]: "b1" });
     const aus = bestand();
     aus.mandanten[0].einstellungen.branchenmodule = { bereichsplan: { an: false, eingeschaltetAm: "2026-10-01T08:00:00.000Z" } };
     expect(schreibeAls(aus, "SV", (m) => { m.bereichsPlan = { [`a1|${MO}`]: "b1" }; }).verweigert).toBeTruthy();
@@ -380,11 +385,17 @@ describe("Teil E1 — Leitung und Planung (Betreiberentscheidung 2026-11-26; Inv
     const liste = bereichsprotokollEintrag(g.mandanten[0].bereichsPlan, r.mandanten[0].bereichsPlan, { am: "x", von: "l1", einheit: null }).zuordnungen;
     expect(e.pruefsumme).toBe(createHash("sha256").update(JSON.stringify(liste), "utf8").digest("hex"));
     expect(JSON.stringify(e)).not.toMatch(/a1\||"tag"|"zuordnungen"|"vorher"/);
-    /* Alles gelöscht (die Leitung lässt bereichsPlan weg, Modul wirkt): eine Änderung je Zuordnung, verdichtet. */
-    const weg = schreibeAls(r, "PL", (m) => { delete m.bereichsPlan; });
+    /* Alles gelöscht (die Planung leert bereichsPlan ausdrücklich, Modul wirkt): eine Änderung je Zuordnung, verdichtet.
+       H-2 (aebd42e8): Im Vollweg heißt ein weggelassenes Feld „unverändert“ — gelöscht wird nur ausdrücklich mit {}. */
+    const weg = schreibeAls(r, "PL", (m) => { m.bereichsPlan = {}; });
     expect(weg.verweigert).toBeFalsy();
-    expect(weg.mandanten[0].bereichsPlan).toBeUndefined();
+    expect(weg.mandanten[0].bereichsPlan).toEqual({});
     expect(vollEintraege(weg).at(-1)).toMatchObject({ rolle: "planung", anzahl: J + 1, verdichtet: true });
+    /* Weglassen = unverändert: der gespeicherte Plan bleibt, kein neuer Protokolleintrag. */
+    const ohne = schreibeAls(r, "PL", (m) => { delete m.bereichsPlan; });
+    expect(ohne.verweigert).toBeFalsy();
+    expect(ohne.mandanten[0].bereichsPlan).toEqual(r.mandanten[0].bereichsPlan);
+    expect(vollEintraege(ohne)).toEqual(vollEintraege(r));
   });
 
   it("L6: SV-Art voll (2000 SV-Einträge) → SV abgewiesen, Leitung und Planung speichern und protokollieren weiter", () => {
@@ -468,11 +479,11 @@ describe("Teil E1 — Leitung und Planung (Betreiberentscheidung 2026-11-26; Inv
     }
   });
 
-  it("L8: Modul geplant (echte Registry) oder aus → Leitung/Planung abgewiesen, kein Eintrag; Ausnahmeweg Art. 17 → kein Zuordnungseintrag, eigene Spur", () => {
+  it("L8: Modul geplant (Registry-Kopie) oder aus → Leitung/Planung abgewiesen, kein Eintrag; Ausnahmeweg Art. 17 → kein Zuordnungseintrag, eigene Spur", () => {
     for (const r of ["LT", "PL"]) {
       const g = bestand();
       const vorher = kopie(g);
-      expect(schreibeAlsEcht(g, r, (m) => { m.bereichsPlan = { [`a1|${MO}`]: "b1" }; }).verweigert, r).toMatch(/wirkt in diesem Betrieb nicht/);
+      expect(schreibeAlsEcht(g, r, (m) => { m.bereichsPlan = { [`a1|${MO}`]: "b1" }; }, { liste: GEPLANT }).verweigert, r).toMatch(/wirkt in diesem Betrieb nicht/);
       expect(g).toEqual(vorher);
     }
     const EIN = "2026-10-01T08:00:00.000Z";
@@ -540,7 +551,7 @@ describe("Teil E1 — Leitung und Planung (Betreiberentscheidung 2026-11-26; Inv
     const ex = bereichsprotokollExport(e);
     expect(ex.eintraege.map((x) => x.rolle ?? "sv")).toEqual(["sv", "leitung", "planung"]);
     const r = await bereichsprotokollArchivieren(e, { anzahl: 3, bytes: ex.bytes, pruefsumme: await bereichsprotokollPruefsumme(ex.text), exportGespeichert: true },
-      { am: "2026-11-26T10:00:00.000Z", von: "l1" });
+      { am: "2026-11-26T10:00:00.000Z", von: "l1", freigegeben: true });
     expect(r).not.toHaveProperty("status");
     expect(r.einstellungen.modulprotokoll.filter((x) => x.art === BEREICH_PROTOKOLL_ART)).toEqual([]);
     expect(r.einstellungen.modulprotokoll[0]).toEqual(ALTEINTRAG);
@@ -633,7 +644,7 @@ describe("Review #590 B-2 — Lückenvermerk bei erschöpftem Kontingent", () =>
     expect(bereichsprotokollExport(e).eintraege.some((x) => x.art === BEREICH_LUECKE_ART)).toBe(false);
     const ex = bereichsprotokollExport(e, { anzahl: 1 });
     const a = await bereichsprotokollArchivieren(e, { anzahl: 1, bytes: ex.bytes, pruefsumme: await bereichsprotokollPruefsumme(ex.text), exportGespeichert: true },
-      { am: "2026-11-26T11:00:00.000Z", von: "l1" });
+      { am: "2026-11-26T11:00:00.000Z", von: "l1", freigegeben: true });
     expect(a).not.toHaveProperty("status");
     const g2 = kopie(w1); g2.mandanten[0].einstellungen = a.einstellungen;
     expect(luecken(g2)).toEqual(luecken(w1));                                          // Vermerk bleibt als Nachweis
@@ -711,7 +722,9 @@ describe("Review #590 B-2 — Lückenvermerk bei erschöpftem Kontingent", () =>
     for (const einheitId of ["e1", "e2"]) {
       const html = renderToStaticMarkup(h(BereichsProtokoll, { m: w.mandanten[0], einheitId }));
       expect(html).toContain("Kontingent erschöpft – Änderungen von Leitung und Planung ab ");
-      expect(html).toContain("ohne Einzelnachweis, bitte archivieren.");
+      /* W7-6: Der Handlungshinweis hängt an der Archiv-Freigabe (archivHinweis, bereichsplan-pflege.js). Ohne Freigabe stand hier
+         „bitte archivieren“, obwohl Archivieren gesperrt ist; geprüft wird jetzt der Hinweis der Freigabelage. */
+      expect(html).toContain(`ohne Einzelnachweis. ${archivHinweis()}`);
     }
     const m = kopie(w.mandanten[0]);
     m.einstellungen.modulprotokoll.push(fuellVoll(1)[0]);

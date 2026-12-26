@@ -1,8 +1,8 @@
 # Betrieb: Überwachung und Alarme (WP-05)
 
-Stand 2026-11-03. Code und Doku. **Nichts davon ist extern eingerichtet:**
-kein Uptime-Dienst, kein Alarmkanal, keine Änderung am VPS. Was der
-Betreiber entscheidet und einrichtet, steht in Abschnitt 5.
+Stand 2026-11-03 · D-14-Nachtrag 2026-12-23. Code und Doku. **Die externe Überwachung ist noch nicht eingerichtet:**
+kein externer Uptime-Dienst, kein Alarm-Webhook, kein Healthchecks-Konto. Strategisch entschieden ist das **`0 €`-Konzept (`D-14`)**
+auf der bestehenden IONOS-Infrastruktur mit **`0` Kundendaten / `0` Beschäftigtendaten**; offene Einrichtungshandlungen stehen in Abschnitt 5.
 
 ## 1. /gesund
 
@@ -13,9 +13,9 @@ Zahlen oder Fehlertexte:
 |---|---|---|---|
 | `{"status":"ok"}` | 200 | alles in Ordnung | healthy |
 | `{"status":"warnung"}` | 200 | Aufmerksamkeit nötig, der Dienst arbeitet | healthy |
-| `{"status":"kritisch"}` | 503 | Sperre oder Ablage kritisch: arbeitet nicht verlässlich | unhealthy |
+| `{"status":"kritisch"}` | 503 | Sperre, Ablage oder Zustandsverzeichnis kritisch: arbeitet nicht verlässlich | unhealthy |
 
-Nur eine **kritische Sperre oder Ablage** macht /gesund 503 und den Container
+Nur eine **kritische Sperre, Ablage oder ein unbrauchbares Zustandsverzeichnis** macht /gesund 503 und den Container
 unhealthy (Healthcheck im Dockerfile und in `deploy/compose.yml`: `r.ok`).
 **Kritisch wenig Platz** löst die Alarmstufe „kritisch“ aus (Alarm, Detail),
 nach außen steht aber `{"status":"warnung"}` mit 200: Ein Neustart schafft
@@ -31,11 +31,15 @@ Alte Sicherung oder gehäufte Fehler sind Warnungen.
 |---|---|---|
 | `sperre` — Raumsperre, Schreibstopp (raumsperre.mjs) | — | hängende Schreibarbeit oder Schreibstopp |
 | `ablage` — Probe schreiben, synchronisieren, zurücklesen, löschen in `<Daten>/.gesund/` mit eigenem Dateinamen je Lauf (keine Kundendaten, keine Raumsperre, kein Store — daher kein Konflikt mit WP-02 und keiner mit älteren Fassungen von `ablage-sicherung`, die Punkt-Ordner überspringen); vor „kritisch“ einmal wiederholt | — | Probe scheitert zweimal |
+| `zustand` — Zustandsverzeichnis `CENTRIC_ZUSTAND` (Schlüsselepoche, Widerrufbücher) lesbar und schreibbar; fehlt es, muss der Elternordner schreibbar sein; nie in der Ablage. Ohne es gilt kein Zugangscode, kein Konto-Zugang und kein Bestätigungslink (fail-closed) — Befund 2026-12-03: Probecontainer ohne `/zustand`-Mount meldete vorher 200 und verschickte unbrauchbare Registrierungslinks | — | nicht schreibbar, fehlt und nicht anlegbar, liegt in der Ablage |
 | `platz` — freier Platz unter `CENTRIC_DATEN` | < `CENTRIC_GESUND_PLATZ_WARNUNG_PROZENT` (15) | < `CENTRIC_GESUND_PLATZ_KRITISCH_PROZENT` (3) oder < `CENTRIC_GESUND_PLATZ_KRITISCH_MB` (200) — nur Alarmstufe, nach außen „warnung“ |
 | `sicherung` — Alter der letzten erfolgreichen Sicherung außer Haus (WP-04) | älter als `CENTRIC_GESUND_SICHERUNG_WARNUNG_STUNDEN` (26) oder Statusdatei unlesbar | — |
 | `zustellung` — Mail und Push (WP-30), gleitend über 60 min: je Kanal zugestellt / zurückgestellt / endgültig fehlgeschlagen / Konfiguration abgelehnt; dazu `konfiguriert` ja/nein je Kanal (nie ein Wert, nie ein Empfänger, nie ein Text) | ein Kanal mit ≥ `CENTRIC_GESUND_ZUSTELLUNG_WARNUNG` (3) endgültigen Fehlschlägen **und** mehr Fehlschlägen als Zustellungen, oder eine Ablehnung von Schlüssel/Absender (401/403) | — |
+| `widerrufbuchsicherung` — Sicherung der Widerrufbücher (BE-3) und Rücksprung des Zustands (W13) | Lauf gescheitert/veraltet, Rücksprung erkannt (Schalter aus) | mit `CENTRIC_ABLOESEBUCH=true`: Variable `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS` fehlt, Kopie der letzten Buchsicherung fehlt oder nicht prüfbar — Ablösebuch und K-Buch antworten 503; nur Alarmstufe, nach außen „warnung“ (200). Der interne Alarm (§3) greift auf diese Stufe, der externe Check nur über das Schlüsselwort (§4) |
 | `loeschlauf` — letzter Lauf des Löschlaufs (`aufraeumen:letzter`) | älter als `CENTRIC_GESUND_LOESCHLAUF_WARNUNG_STUNDEN` (26) oder mit Fehlern | — |
+| `kapazitaet` — Bestandsgröße, Heap, Containerspeicher (lib/kapazitaet.mjs) | ≥ 16 MB Bestand, Heap oder Containerspeicher ≥ 80 % | ≥ 40 MB Bestand |
 | `fehler` — gleitend über 15 min: 5xx-Antworten, unlesbare Räume, Journal-Wiederanläufe, Bremse fail-closed, `429-last` (Lastgrenze lehnte ehrliche Anfragen ab) | 5xx ≥ `CENTRIC_GESUND_5XX_WARNUNG` (10) oder `429-last` ≥ `CENTRIC_GESUND_429_WARNUNG` (20) oder eines der anderen ≥ 1 | — |
+| `anmeldebremse` — nur mit `CENTRIC_ALARM_ANMELDEBREMSE=true` (`ABN-S2 S2-d`), gleitend über 15 min: Abweisung an der Gesamtgrenze bei Anmeldung mit Zugangscode oder Einlösung | Abweisungen ≥ 1 (nur Name `anmeldebremse`, ändert keine Bremsgrenze) | — |
 
 `sicherung` braucht den Pfad zur Statusdatei der Sicherung
 (`STATUS_VERZEICHNIS/letzte-erfolgreiche.json`, WP-04) im Container: in
@@ -116,33 +120,58 @@ Benachrichtigungen an Beschäftigte hat dagegen ihre eigene Prüfung `zustellung
 Grenze: Der Alarm läuft **im** Dienst. Steht der Container, alarmiert er
 nicht — dafür ist der externe Check da (4).
 
-## 4. Externer Check (nur dokumentiert)
+### Meldungen in der Konsole, Eskalation, weitere Kanäle
 
-Ein Uptime-Dienst außerhalb des VPS fragt `https://app.centric-dienstplanung.de/gesund`
-im Abstand von höchstens einer Minute ab:
+Der Takt führt eine Ereignisliste (`alarm:historie`, `server/lib/alarm-historie.mjs`), sichtbar unter „Meldungen“ in der
+Betreiberkonsole: Wiederkehr binnen 24 h wird gebündelt, jede Meldung ist bestätigbar, unbestätigte kritische werden
+erneut gesendet, ab 7 Uhr gibt es höchstens eine Tagesübersicht. Datenschutzvorfälle stehen getrennt (nur Zeitpunkt und
+Stand, 72-h-Erinnerung). Kanäle: Webhook, eine in der Konsole hinterlegte Mailadresse (eingerichteter Mailweg), Push an in der Konsole angemeldete Geräte (braucht VAPID).
+Alle laufen im Anwendungsprozess; bei Ausfall von Anwendung oder Server meldet nur die Überwachung von außen.
 
-- Alarm, wenn **nicht 200** oder **keine Antwort** in 10 s (deckt „kritisch“,
-  Container tot, Caddy tot, VPS tot ab);
-- optional Schlüsselwort: Alarm, wenn der Inhalt nicht `"status":"ok"` ist
-  (deckt zusätzlich „warnung“ ab);
-- Bestätigung erst nach 2 Fehlschlägen (Entprellung), damit bleibt der Alarm
-  unter 5 min.
+Prüfung `kapazitaet` (`server/lib/kapazitaet.mjs`): größter Bestand ab 16 MB Warnung, ab 40 MB kritisch; Heap und
+Containerspeicher ab 80 % Warnung. Herkunft der Werte: Kommentar im Modul. Keine zugesicherte Kapazität.
 
-Keine Anmeldung bei einem Dienst in diesem Paket — Auswahl und Konto sind
-Entscheidung des Betreibers. Die Sicherung außer Haus (WP-04) meldet sich
-zusätzlich über ihren eigenen Ping (`ALARM_PING_URL`, docs/BETRIEB-SICHERUNG.md).
+## 4. Externer Check & `D-14`-Zielarchitektur (`0 €`, `0` PII)
+
+Nach Betreiberbeschluss **`D-14`** (`11.12.2026` / `22.12.2026` § 3, Doku-Stand `23.12.2026`) bleibt die bestehende **IONOS-Infrastruktur** erhalten; die Überwachung erfolgt durch eine **kostenfreie kombinierte 4-Ebenen-Lösung (`0 €` laufende Zusatzkosten, keine kostenpflichtigen Zusatzserver, `0` Kundendaten / `0` Beschäftigtendaten)**:
+
+1. **Ebene 1 — IONOS-Server-Monitoring (`0 €` inklusive):** Host-Erreichbarkeit, CPU, Storage-I/O und Netzwerk auf Virtualisierungsebene beim Hoster.
+2. **Ebene 2 — Anwendung & Host (`0 €`):** `/gesund` (`60 s` Takt, `120 s` Hysterese, `CENTRIC_ALARM_WEBHOOK`) sowie Host-Skript `deploy/alarm/alarm.sh` (`5-min`-Cron, `docs/BETRIEB-ALARMIERUNG.md`) und Sicherungsalarm (`docs/BETRIEB-SICHERUNGSALARM.md` über IONOS-SMTP).
+3. **Ebene 3 — Kostenloser externer Uptime- & Keyword-Monitor (`0 €`):**
+   - **UptimeRobot Free** (`0 €`, bis zu `50` Monitore, `5-Minuten-Takt`, HTTP(S) + Keyword; kommerzielle Nutzung laut Preisseite zulässig) **oder ergänzend HetrixTools Free** (`0 €`, `15` Monitore, `1-Minuten-Takt`, HTTP(S) + Keyword + integrierte SSL-/TLS-Ablaufprüfung; Hinweis: Login mindestens alle `90 Tage` erforderlich, sonst Pause). *Nicht empfohlen:* Better Stack Free („Free for personal use“).
+   - **Überwachte Endpunkte (`0` PII):**
+     - `https://centric-dienstplanung.de/` (HTTP `200`)
+     - `https://app.centric-dienstplanung.de/` (HTTP `200`)
+     - `https://app.centric-dienstplanung.de/gesund` (HTTP `200` **und** Keyword `"status":"ok"` — deckt `503 kritisch` und `200 {"status":"warnung"}` ab; Bestätigung nach `2` Fehlschlägen).
+4. **Ebene 4 — Kostenloser Totmannschalter / Dead-Man-Switch (`0 €`):** **Healthchecks.io Free** (`0 €`, bis zu `20` Checks, nur anonyme UUID-Pings):
+   - `ALARM_LEBENSZEICHEN_URL` (`alarm.sh`, Takt `5 min`, Karenz `15 min` — meldet Ausfall von Host-Monitor, Cron, Netz oder Server)
+   - `ALARM_PING_URL` (`sicherung-ausser-haus.sh`, Takt `1 Tag`, Karenz `3 h`)
+   - `PROBE_PING_URL` (`wiederherstellung-probe.sh`, monatlich am `3.`, Karenz `24 h`)
+   - `widerrufbuch-sicherung.sh` (stündlich `:17`, Karenz `2 h`, sobald `BE-3` aktiv).
+
+**Abdeckung der 12 Überwachungspunkte (`D-14` § 3):** Website (1), Anwendung (2), API `/gesund` mit Keyword (3), Server-Erreichbarkeit über IONOS + extern + `alarm.sh` (4), TLS-Ablaufprüfung `14–21 Tage` vorab (5), Speicherplatz über `/gesund` `platz` + `alarm.sh` `df` + IONOS (6), Backup über `/gesund` + `alarm.sh` + Healthchecks.io (7), Fehlereskalation/Hysterese (8), Betreiber-Benachrichtigung — **wichtige Betriebsregel:** Notfall-Zieladresse beim externen Monitor/Healthchecks.io **nicht ausschließlich** auf derselben IONOS-Domain, damit ein IONOS-Mail-Ausfall nicht die eigene Alarmierung blockiert (9), Wiederanlaufmeldungen (10), Protokollierung in `alarm:historie`, `~/centric-alarm/`, `~/sicherung/log/` und externem Incident-Verlauf (11) sowie Ausfall-Alarmierung der Überwachung selbst über `ALARM_LEBENSZEICHEN_URL` (12).
 
 ## 5. Entscheidungen und Einrichtung (Betreiber)
 
-1. Alarmkanal wählen (Webhook-Ziel; z. B. derselbe Dienst wie der externe
-   Check) und `CENTRIC_ALARM_WEBHOOK=https://…` in die `.env` — die URL ist
-   ein Geheimnis, gehört nie ins Repository.
-2. Externen Check einrichten (4).
-3. Nach WP-04: in `deploy/compose.yml` `CENTRIC_SICHERUNG_STATUS` und den
-   Mount einkommentieren.
+1. Alarmkanal wählen (`CENTRIC_ALARM_WEBHOOK=https://…` in `.env` — die URL ist ein Geheimnis, gehört nie ins Repository) und in `alarm.env` die kostenfreie Benachrichtigung/Totmann-URL ohne Resend (`docs/BETRIEB-ALARMIERUNG.md`) prüfen.
+2. Externen Uptime-/Keyword-Monitor (UptimeRobot Free / HetrixTools Free inkl. TLS-Ablaufcheck), IONOS-Server-Benachrichtigungen und Healthchecks.io Free einrichten (Abschnitt 4; Notfall-Empfängeradresse getrennt von der IONOS-Domain; Einordnung als rein technische `0-PII`-Meldung in der Rechts-/DSE-Prüfung `BE-03`).
+3. **Statusdatei der Sicherung in `deploy/compose.yml`:** Ein zusätzlicher Bind-Mount `/sicherung-status:ro` für `CENTRIC_SICHERUNG_STATUS` verstößt aktuell gegen `deploy/haertung-soll.json` (zulässig sind genau `data` und `zustand`) und bleibt ohne bewusste Freigabe einer Härtungsänderung auskommentiert (`docs/betrieb/D23-BE05-WARTUNGSPLAN-RUNBOOK.md` Abschnitt 2). Für die Widerrufbuch-Sicherung (`BE-3`) nutzt `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS` dagegen `/zustand/sicherung-status/widerrufbuch-status.json` ohne weiteren Mount.
 4. Schwellen nur bei Bedarf ändern (Variablen oben, `.env.example`).
+5. **Nach Gesellschaftsgründung (`D-13`):** Kontoinhaber-/Kontaktadresse der kostenfreien Monitoring- und Healthchecks-Konten gemeinsam mit dem IONOS-Vertrag/AVV auf die gegründete Gesellschaft (`UG`/`GmbH`) umschreiben.
 
 Probe ohne echten Kanal: Detailansicht (1) im Container lesen; für einen
 Probealarm `CENTRIC_GESUND_PLATZ_WARNUNG_PROZENT=101` setzen — nach rund drei
 Minuten erscheint der Alarm im Log bzw. beim Kanal, danach den Wert wieder
 entfernen.
+
+**Probealarm ohne künstliche Störung (W74, B8):** `werkzeug/alarm-probe.mjs` liegt im Bild und liest
+`CENTRIC_ALARM_WEBHOOK` aus der Umgebung des Dienstes.
+
+    docker exec centric-dp-web node /app/werkzeug/alarm-probe.mjs            # Trockenlauf, sendet nichts
+    docker exec centric-dp-web node /app/werkzeug/alarm-probe.mjs --senden   # genau eine Probenachricht
+
+Vorgabe ist der Trockenlauf: Ausgabe nur Ziel-Host (ohne Pfad, Abfrage, Zugangsdaten) und Nutzlast. Gesendet wird nur mit
+`--senden` und nur nach Absprache mit dem Betreiber; die Nachricht trägt `"art":"probe"`, `"stufe":"ok"`, keine betroffenen
+Prüfungen und den Text „PROBEALARM – kein Störfall …“. URL, Pfad oder Token erscheinen in keiner Ausgabe (Fehler nur mit
+Fehlernamen). Rückgabe 0 = Erfolg bzw. Trockenlauf, 1 = Kanal ohne Erfolg/nicht erreichbar, 2 = kein bzw. kein
+https-Kanal oder falscher Aufruf. Prüfung: `pruefungen/w74-alarm-probe.test.js`.

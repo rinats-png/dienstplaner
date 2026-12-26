@@ -48,7 +48,7 @@ dateimodus_pruefen() {
 # Erlaubte Schlüssel. Zugangsdaten für S3-kompatible Ziele (AWS_*) und
 # Backblaze (B2_*) gehen nur an restic, über die Umgebung, nie als Argument.
 # CENTRIC_ZUSTAND_PFAD liest nur widerrufbuch-sicherung.sh (BE-3).
-readonly KONFIG_ERLAUBT='^(CENTRIC_PROD_IMAGE|CENTRIC_DATEN_PFAD|CENTRIC_SCHREIBHALT_PFAD|CENTRIC_ZUSTAND_PFAD|CENTRIC_ENV_DATEI|RESTIC_REPOSITORY|RESTIC_PASSWORD_FILE|RESTIC_HOST|RESTIC_BIN|RESTIC_CACHE_DIR|RESTIC_COMPRESSION|RESTIC_PACK_SIZE|DOCKER_BIN|ALARM_PING_URL|PROBE_PING_URL|LOKAL_BEHALTEN|LOKAL_ZIEL|STATUS_VERZEICHNIS|PROBE_ARBEITSORDNER|SPERRDATEI|CHECK_ANTEIL|SCHWUND_GRENZE_PROZENT|ZEITGRENZE_RESTIC|ZEITGRENZE_CONTAINER|AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_DEFAULT_REGION|AWS_SESSION_TOKEN|B2_ACCOUNT_ID|B2_ACCOUNT_KEY)$'
+readonly KONFIG_ERLAUBT='^(CENTRIC_PROD_IMAGE|CENTRIC_DATEN_PFAD|CENTRIC_SCHREIBHALT_PFAD|CENTRIC_ZUSTAND_PFAD|CENTRIC_ENV_DATEI|RESTIC_REPOSITORY|RESTIC_PASSWORD_FILE|RESTIC_HOST|RESTIC_BIN|RESTIC_CACHE_DIR|RESTIC_COMPRESSION|RESTIC_PACK_SIZE|DOCKER_BIN|ALARM_PING_URL|PROBE_PING_URL|LOKAL_BEHALTEN|LOKAL_HOECHSTALTER_TAGE|RUECKWEG_VERZ|RUECKWEG_HOECHSTALTER_TAGE|RUECKWEG_BEHALTEN|LOKAL_ZIEL|STATUS_VERZEICHNIS|PROBE_ARBEITSORDNER|SPERRDATEI|CHECK_ANTEIL|SCHWUND_GRENZE_PROZENT|ZEITGRENZE_RESTIC|ZEITGRENZE_CONTAINER|LOKAL_VERSCHLUESSELN|KOPIEN_SCHLUESSEL|RESTIC_AUFBEWAHRUNG|RESTIC_HOECHSTALTER_TAGE|RESTIC_TAEGLICH_TAGE|AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_DEFAULT_REGION|AWS_SESSION_TOKEN|B2_ACCOUNT_ID|B2_ACCOUNT_KEY)$'
 # Nur diese gehen in die Umgebung (für restic); alles andere bleibt
 # Shell-Variable — insbesondere die Ping-URLs.
 readonly EXPORT_MUSTER='^(RESTIC_REPOSITORY|RESTIC_PASSWORD_FILE|RESTIC_CACHE_DIR|RESTIC_COMPRESSION|RESTIC_PACK_SIZE|AWS_[A-Z_]+|B2_[A-Z_]+)$'
@@ -97,6 +97,14 @@ konfig_laden() {
   : "${ZEITGRENZE_CONTAINER:=900}"
   : "${ALARM_PING_URL:=}"
   : "${PROBE_PING_URL:=$ALARM_PING_URL}"
+  # S-6: lokale Kopie nach dem restic-Lauf verschlüsseln (kopien-verschluesseln.sh); Vorgabe nein = bisheriges Verhalten.
+  : "${LOKAL_VERSCHLUESSELN:=nein}"
+  : "${KOPIEN_SCHLUESSEL:=$HOME/.config/centric-sicherung/kopien.schluessel}"
+  # S-2: Aufbewahrung im Repository. ist = heutige Regel (7 täglich, 4 wöchentlich, 12 monatlich, bis ~12 Monate);
+  # hoechstalter = Höchstalter statt Anzahl (Umstellung erst nach Freigabe der Löschvorschau, restic-loeschvorschau.sh).
+  : "${RESTIC_AUFBEWAHRUNG:=ist}"
+  : "${RESTIC_HOECHSTALTER_TAGE:=60}"
+  : "${RESTIC_TAEGLICH_TAGE:=14}"
   export RESTIC_REPOSITORY RESTIC_PASSWORD_FILE
 }
 
@@ -114,6 +122,24 @@ konfig_pruefen() {
   dateimodus_pruefen "$RESTIC_PASSWORD_FILE" "RESTIC_PASSWORD_FILE"
   [[ -s "$RESTIC_PASSWORD_FILE" ]] || abbruch_konfig "RESTIC_PASSWORD_FILE ist leer"
   [[ "$LOKAL_BEHALTEN" =~ ^[1-9][0-9]*$ ]] || abbruch_konfig "LOKAL_BEHALTEN muss eine Zahl ≥ 1 sein"
+  # W13 K-2: hartes Höchstalter der lokalen Kopien (leer = aus, nur LOKAL_BEHALTEN).
+  [[ -z "${LOKAL_HOECHSTALTER_TAGE:-}" || "$LOKAL_HOECHSTALTER_TAGE" =~ ^[1-9][0-9]{0,2}$ ]] ||
+    abbruch_konfig "LOKAL_HOECHSTALTER_TAGE muss leer oder eine Zahl von 1 bis 999 sein"
+  # W13 D-1: verschlüsselte Rückwegkopien (*.vor-*.tar.gpg) im Anwendungsverzeichnis täglich nach hartem Alter (leer = aus).
+  if [[ -n "${RUECKWEG_HOECHSTALTER_TAGE:-}" ]]; then
+    [[ "$RUECKWEG_HOECHSTALTER_TAGE" =~ ^[1-9][0-9]{0,2}$ ]] ||
+      abbruch_konfig "RUECKWEG_HOECHSTALTER_TAGE muss leer oder eine Zahl von 1 bis 999 sein"
+    [[ -n "${RUECKWEG_VERZ:-}" && -d "$RUECKWEG_VERZ" ]] ||
+      abbruch_konfig "RUECKWEG_HOECHSTALTER_TAGE gesetzt, aber RUECKWEG_VERZ ist kein Verzeichnis: ${RUECKWEG_VERZ:-leer}"
+    [[ "${RUECKWEG_BEHALTEN:-3}" =~ ^[1-9][0-9]*$ ]] || abbruch_konfig "RUECKWEG_BEHALTEN muss eine Zahl ≥ 1 sein"
+  fi
+  case "$LOKAL_VERSCHLUESSELN" in
+    nein) ;;
+    ja)
+      dateimodus_pruefen "$KOPIEN_SCHLUESSEL" "KOPIEN_SCHLUESSEL"
+      command -v gpg >/dev/null || abbruch_konfig "gpg nicht gefunden (LOKAL_VERSCHLUESSELN=ja)" ;;
+    *) abbruch_konfig "LOKAL_VERSCHLUESSELN muss ja oder nein sein" ;;
+  esac
   [[ "$CHECK_ANTEIL" =~ ^[0-9]+(\.[0-9]+)?%$ ]] || abbruch_konfig "CHECK_ANTEIL muss ein Prozentwert sein (z. B. 5%)"
   [[ "$SCHWUND_GRENZE_PROZENT" =~ ^[0-9]+$ && "$SCHWUND_GRENZE_PROZENT" -le 100 ]] ||
     abbruch_konfig "SCHWUND_GRENZE_PROZENT muss 0–100 sein (100 = Prüfung aus)"
@@ -140,6 +166,27 @@ konfig_pruefen() {
   done
   mkdir -p "$STATUS_VERZEICHNIS" "$LOKAL_ZIEL" "$PROBE_ARBEITSORDNER" "$STATUS_VERZEICHNIS/log"
   chmod 700 "$STATUS_VERZEICHNIS" "$LOKAL_ZIEL" "$PROBE_ARBEITSORDNER" "$STATUS_VERZEICHNIS/log"
+}
+
+# S-2: Optionen für `restic forget` aus RESTIC_AUFBEWAHRUNG → AUFBEWAHRUNG_OPTS (global; nicht in einer Subshell rufen).
+#   ist          --keep-daily 7 --keep-weekly 4 --keep-monthly 12
+#   hoechstalter --keep-within-daily <RESTIC_TAEGLICH_TAGE>d --keep-within-weekly <RESTIC_HOECHSTALTER_TAGE>d
+# keep-within zählt vom JÜNGSTEN Snapshot aus, nicht von heute: Bleiben die Sicherungen aus, fällt kein Punkt weg.
+# Gesamthöchstalter (docs/BETRIEB-SICHERUNG-KONZEPT.md): RESTIC_HOECHSTALTER_TAGE + Höchstalter der In-App-Sicherungen
+# in der Ablage + Aufbewahrung alter Objektversionen im Speicher (Versionierung) ≤ 60 Tage.
+AUFBEWAHRUNG_OPTS=()
+aufbewahrung_optionen() {
+  case "$RESTIC_AUFBEWAHRUNG" in
+    ist) AUFBEWAHRUNG_OPTS=(--keep-daily 7 --keep-weekly 4 --keep-monthly 12) ;;
+    hoechstalter)
+      # Höchstens drei Ziffern (W13 L-1): längere Zahlen liefen in der Bash-Arithmetik über (2^64+1 → 1).
+      [[ "$RESTIC_HOECHSTALTER_TAGE" =~ ^[1-9][0-9]{0,2}$ && "$RESTIC_HOECHSTALTER_TAGE" -le 400 ]] ||
+        abbruch_konfig "RESTIC_HOECHSTALTER_TAGE muss 1–400 (Tage, ohne Einheit) sein"
+      [[ "$RESTIC_TAEGLICH_TAGE" =~ ^[1-9][0-9]{0,2}$ && "$RESTIC_TAEGLICH_TAGE" -le "$RESTIC_HOECHSTALTER_TAGE" ]] ||
+        abbruch_konfig "RESTIC_TAEGLICH_TAGE muss 1 bis RESTIC_HOECHSTALTER_TAGE sein"
+      AUFBEWAHRUNG_OPTS=(--keep-within-daily "${RESTIC_TAEGLICH_TAGE}d" --keep-within-weekly "${RESTIC_HOECHSTALTER_TAGE}d") ;;
+    *) abbruch_konfig "RESTIC_AUFBEWAHRUNG muss ist oder hoechstalter sein" ;;
+  esac
 }
 
 # Gefilterte Env-Datei für die Container: nur CENTRIC_PFEFFER, Anführungs-
@@ -266,9 +313,42 @@ im_bild() {
   return "$rc"
 }
 
+# --- Statusbereitstellung für den Dienst (kein weiterer Mount) -----------------------
+# Der Container hängt nur data und zustand ein (deploy/haertung-soll.json). Job und Probe legen deshalb eine MINIMALE,
+# gesiegelte Projektion ihres Status in <Zustandsverzeichnis>/sicherung-status/ ab (Zeitstempel, Ergebnis, Snapshot-Kennung,
+# Zähler — keine Pfade, keine Geheimnisse; mit dem Job zusätzlich die Kopien der Bücher samt Beglaubigung). Das Siegel setzt das
+# Werkzeug im Produktionsbild (sicherungsstatus-veroeffentlichen, Schlüssel aus CENTRIC_PFEFFER); der Dienst liest nur, was
+# gültig gesiegelt ist (server/lib/sicherungsstatus.mjs). Aufruf: status_veroeffentlichen <art> <Statusdatei> [<Ordner mit den Büchern>]
+# Braucht ZUSTAND_ECHT und einen angelegten Pfeffer (pfeffer_env_anlegen).
+status_veroeffentlichen() {
+  local art="$1" eingabe="$2" kopien="${3:-}" ziel="${ZUSTAND_ECHT:-}/sicherung-status"
+  if [[ -z "${ZUSTAND_ECHT:-}" ]]; then
+    log "Statusbereitstellung nicht möglich: Zustandsverzeichnis unbekannt" >&2
+    return 1
+  fi
+  if [[ -z "$PFEFFER_ENV" || ! -f "$PFEFFER_ENV" ]]; then
+    log "Statusbereitstellung nicht möglich: kein Pfeffer für das Siegel verfügbar" >&2
+    return 1
+  fi
+  [[ -d "$ziel" ]] || mkdir -m 700 -- "$ziel" || return 1
+  local vol=(-v "$eingabe:/eingabe/status.json:ro" -v "$ziel:/ziel")
+  local args=(--art "$art" --eingabe /eingabe/status.json --ziel /ziel)
+  if [[ -n "$kopien" ]]; then
+    vol+=(-v "$kopien:/buch:ro")
+    args+=(--kopien /buch)
+  fi
+  im_bild "${vol[@]}" -- werkzeug/ablage-sicherung.mjs sicherungsstatus-veroeffentlichen "${args[@]}"
+}
+
 # Erste Zahl hinter "schluessel": in einer JSON-Zeile.
 json_zahl() { grep -o "\"$1\":[0-9]*" | head -n1 | cut -d: -f2; }
 json_text() { grep -o "\"$1\":\"[^\"]*\"" | head -n1 | cut -d'"' -f4; }
+# Kennung des Repositorys für Statusdateien (W51, Z10-Nachweis): die ersten 16 Hex der sha256 von RESTIC_REPOSITORY —
+# Job und Probe müssen dasselbe Repository nennen, ohne Ziel oder Zugangsdaten preiszugeben. Leer ohne Repository.
+repo_kennung() {
+  [[ -n "${RESTIC_REPOSITORY:-}" ]] || return 0
+  printf '%s' "$RESTIC_REPOSITORY" | sha256sum | cut -c1-16
+}
 
 # Statusdatei atomar schreiben (Inhalt kommt als Argument, ist kein Geheimnis).
 status_ablegen() {
@@ -301,4 +381,100 @@ logs_ausduennen() {
     tail -n 5000 "$cron" >"$cron.kurz" && cat "$cron.kurz" >"$cron"
     rm -f "$cron.kurz"
   fi
+}
+
+# --- W63: Widerrufbuch-Sicherung getrennt von der Ablage ------------------
+# Betreiberentscheidung 04.12. 09:00 Nr. 3: eigenes restic-Repository UND
+# eigenes Passwort. Genutzt von widerrufbuch-sicherung.sh, widerrufbuch-probe.sh
+# und widerrufbuch-init.sh. Ergebnis in GETRENNT (steht in beiden Statusdateien,
+# der Z10-Nachweis verlangt „repo+passwort“):
+#   repo+passwort  Repository UND Passwort mit der Konfiguration der Ablage
+#                  verglichen und verschieden
+#   ungeprueft     keine (lesbare) Konfiguration der Ablage oder dort keine
+#                  lesbare Passwortdatei — Hinweis, Z10 bleibt geschlossen
+# Gleich → Abbruch (Code 78). Weder Repository-Angabe noch Passwort kommen ins
+# Log; verglichen wird nur in der Shell, nichts davon geht in eine Datei.
+GETRENNT="ungeprueft"
+
+# Repository-Angabe vergleichbar machen: Anführungszeichen, ~/, „local:“ und
+# Schrägstriche am Ende entfernen; lokale Pfade auflösen.
+repo_norm() {
+  local r="$1"
+  r="${r%$'\r'}"
+  if [[ "$r" =~ $DOPPELT_MUSTER || "$r" =~ $EINFACH_MUSTER ]]; then r="${BASH_REMATCH[1]}"; fi
+  case "$r" in \~/*) r="$HOME/${r#\~/}" ;; esac
+  r="${r#local:}"
+  while [[ "$r" == */ && "$r" != / ]]; do r="${r%/}"; done
+  if [[ "$r" == /* ]]; then r="$(realpath -m -- "$r")"; fi
+  printf '%s' "$r"
+}
+
+# Wert eines Schlüssels aus einer fremden Konfiguration (letzte Zeile), ohne sie
+# zu laden; Anführungszeichen und ~/ wie konfig_laden. Leer, wenn nicht gesetzt.
+fremd_wert() {
+  local zeile wert
+  zeile="$(grep -E "^$2=" "$1" | tail -n1 || true)"
+  [[ -n "$zeile" ]] || return 0
+  wert="${zeile#"$2"=}"
+  wert="${wert%$'\r'}"
+  if [[ "$wert" =~ $DOPPELT_MUSTER || "$wert" =~ $EINFACH_MUSTER ]]; then wert="${BASH_REMATCH[1]}"; fi
+  case "$wert" in \~/*) wert="$HOME/${wert#\~/}" ;; esac
+  printf '%s' "$wert"
+}
+
+# Gleicher Inhalt zweier Geheimnisdateien (ohne Zeilenende am Schluss)? Der
+# Vergleich bleibt in der Shell; nichts wird ausgegeben.
+gleiches_geheimnis() {
+  [[ -f "$1" && -r "$1" && -f "$2" && -r "$2" ]] || return 1
+  [[ "$(<"$1")" == "$(<"$2")" ]]
+}
+
+# PFLICHT eigenes Repository und eigenes Passwort: Repository, Passwortdatei und
+# Passwort der Sicherung der Ablage (ihre Konfiguration `env` neben KONFIG bzw.
+# am Vorgabeort) dürfen nicht dieselben sein; das Passwort auch nicht der
+# Kopienschlüssel K (S-6). Aufruf: eigenes_repository_pruefen KONFIG
+eigenes_repository_pruefen() {
+  local konfig="$1" eigen kandidat datei fremd gesehen=" " geprueft=0 pw_geprueft=0 selbst fpw k
+  eigen="$(repo_norm "$RESTIC_REPOSITORY")"
+  selbst="$(realpath -e -- "$konfig")"
+  for kandidat in "$(dirname "$konfig")/env" "$HOME/.config/centric-sicherung/env"; do
+    [[ -f "$kandidat" ]] || continue
+    datei="$(realpath -e -- "$kandidat")"
+    [[ "$gesehen" == *" $datei "* ]] && continue
+    gesehen+="$datei "
+    [[ "$datei" != "$selbst" ]] ||
+      abbruch_konfig "Die Konfiguration der Ablage ($kandidat) ist zugleich die der Widerrufbücher — eigene widerrufbuch.env mit eigenem Repository ist Pflicht"
+    [[ -r "$datei" ]] || { log "Hinweis: Konfiguration der Ablage $kandidat nicht lesbar — Repository-Vergleich übersprungen"; continue; }
+    fremd="$(fremd_wert "$datei" RESTIC_REPOSITORY)"
+    if [[ -n "$fremd" ]]; then
+      fremd="$(repo_norm "$fremd")"
+      geprueft=$((geprueft + 1))
+      [[ "$fremd" != "$eigen" ]] ||
+        abbruch_konfig "RESTIC_REPOSITORY ist dasselbe Repository wie die Sicherung der Ablage ($kandidat). Pflicht ist ein EIGENES Repository: das stündliche forget --prune/check sperrt es exklusiv und ließe die tägliche Sicherung scheitern (docs/BETRIEB-SICHERUNG.md §7)"
+    fi
+    fpw="$(fremd_wert "$datei" RESTIC_PASSWORD_FILE)"
+    if [[ -n "$fpw" && -f "$fpw" && -r "$fpw" ]]; then
+      [[ "$(realpath -e -- "$fpw")" != "$(realpath -e -- "$RESTIC_PASSWORD_FILE")" ]] ||
+        abbruch_konfig "RESTIC_PASSWORD_FILE ist dieselbe Datei wie die der Sicherung der Ablage ($kandidat) — eigenes Passwort ist Pflicht (W)"
+      ! gleiches_geheimnis "$fpw" "$RESTIC_PASSWORD_FILE" ||
+        abbruch_konfig "Das Passwort der Widerrufbücher gleicht dem der Sicherung der Ablage ($kandidat) — eigenes Passwort ist Pflicht (W)"
+      pw_geprueft=$((pw_geprueft + 1))
+    fi
+    k="$(fremd_wert "$datei" KOPIEN_SCHLUESSEL)"
+    : "${k:=$HOME/.config/centric-sicherung/kopien.schluessel}"
+    ! gleiches_geheimnis "$k" "$RESTIC_PASSWORD_FILE" ||
+      abbruch_konfig "Das Passwort der Widerrufbücher gleicht dem Kopienschlüssel K — eigenes Passwort ist Pflicht (W)"
+  done
+  if ((geprueft > 0)); then
+    log "Eigenes Repository: verschieden von dem der Sicherung der Ablage"
+  else
+    log "Hinweis: keine Konfiguration der Ablage gefunden (env neben $konfig oder ~/.config/centric-sicherung/env) — eigenes Repository bleibt Pflicht des Betreibers"
+  fi
+  if ((pw_geprueft > 0)); then
+    log "Eigenes Passwort: verschieden von dem der Sicherung der Ablage"
+  else
+    log "Hinweis: Passwort der Ablage nicht vergleichbar (keine lesbare RESTIC_PASSWORD_FILE in deren Konfiguration)"
+  fi
+  if ((geprueft > 0 && pw_geprueft > 0)); then GETRENNT="repo+passwort"; else GETRENNT="ungeprueft"; fi
+  return 0
 }

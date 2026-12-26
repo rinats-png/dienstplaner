@@ -1060,3 +1060,88 @@ describe("Nachtrag 2 F2: der Takt kann nicht dauerhaft hängen", () => {
     expect(post.mails).toHaveLength(2);
   });
 });
+
+/* Stabilisierung V13: Wer im Betrieb nicht mehr gilt (personengueltig.mjs, geltendePerson), bekommt keine
+   Mitteilung an Adresse oder Gerät — auch ohne `zugangRuht` (der Austrittstag verstreicht ohne Schreibvorgang). */
+describe("Ausgeschiedene, deaktivierte und ruhende Personen", () => {
+  const gestern = "2026-12-09", heute = "2026-12-10", morgen = "2026-12-11";
+  const mitStand = (extra) => betrieb({ personen: [person("a1", "mitarbeiter", extra)],
+    nachrichten: [mitteilung("s1", "a1", { art: "planFreigegeben" })] });
+
+  it.each([
+    ["ausgetreten vor heute", { austritt: gestern }],
+    ["Status ausgeschieden", { status: "ausgeschieden" }],
+    ["Status ausgetreten", { status: "ausgetreten" }],
+    ["deaktiviert ohne Ruhemarke", { status: "inaktiv" }],
+    ["ruhend, obwohl wieder aktiv", { status: "aktiv", zugangRuht: true }],
+  ])("%s: weder Mail noch Push", async (_name, extra) => {
+    const m = mitStand(extra);
+    await abo(m, "a1");
+    expect((await stelleZu(m, ["s1"])).get("s1")).toBe("erledigt");
+    expect(post.mails).toEqual([]);
+    expect(post.pushes).toEqual([]);
+    for (const kanal of ["mail", "push"])
+      expect(await status(m, "s1", kanal)).toMatchObject({ status: "uebersprungen", grund: "keinWeg" });
+  });
+
+  it.each([
+    ["Austritt heute (letzter Tag)", { austritt: heute }],
+    ["Austritt morgen", { austritt: morgen }],
+    ["Status aktiv", { status: "aktiv" }],
+  ])("%s: Mail und Push gehen hinaus", async (_name, extra) => {
+    const m = mitStand(extra);
+    await abo(m, "a1");
+    await stelleZu(m, ["s1"]);
+    expect(post.mails).toHaveLength(1);
+    expect(post.pushes).toHaveLength(1);
+  });
+
+  it("die Wiederholung nach einem Fehler geht nicht mehr hinaus, wenn die Person inzwischen ausgeschieden ist", async () => {
+    process.env.CENTRIC_ZUSTELL_BACKOFF = "60";
+    const m = mitStand({});
+    await B.bestandSchreiben(store, RAUM, { version: 9, mandanten: [m] }, { durch: "Pruefung" });
+    post.mailAntworten.push({ ok: false, klasse: "temporaer", status: 500 });
+    await stelleZu(m, ["s1"]);
+    expect(post.mails).toHaveLength(1);
+    await B.bestandSchreiben(store, RAUM, { version: 9, mandanten: [{ ...m,
+      personen: [{ ...m.personen[0], austritt: gestern }] }] }, { durch: "Pruefung" });
+    await V.nachfassen(store, { jetzt: JETZT + 61_000 });
+    expect(post.mails).toHaveLength(1);
+    expect(await status(m, "s1", "mail")).toMatchObject({ status: "uebersprungen", grund: "keinWeg" });
+  });
+});
+
+/* Stabilisierung V13: Ein entfernter und wieder eingefügter Betrieb erbt keine Push-Anmeldung (betriebsfolge.mjs). */
+describe("Push nach Entfernen und Wiedereinfügen eines Betriebs", () => {
+  const ENTFERNT = "2026-12-05T00:00:00.000Z";
+  const zustelle = (m) => V.zustellen(store, { raum: RAUM, m, ids: [m.nachrichten[0].id], jetzt: JETZT,
+    bestand: { mandanten: [m], betriebsfolge: { geaendert: ENTFERNT, entfernt: { "m-a": ENTFERNT } } } });
+  const nurPush = (nid) => betrieb({ nachrichten: [mitteilung(nid, "a1", { art: "offeneSchicht" })] });
+  const anmeldung = (endpoint) => ({ endpoint, keys: { p256dh: "k", auth: "a" } });
+  const gespeichert = (zeit, schluessel) => store.setJSON(schluessel, anmeldung("https://push.example/alt"),
+    zeit ? { metadata: { zeit } } : undefined);
+
+  it.each([["vor der Entfernung angemeldet", "2026-12-01T00:00:00.000Z"], ["ohne Zeitangabe", null]])(
+    "%s: nichts geht an das Gerät", async (_name, zeit) => {
+      const m = nurPush("b1");
+      await gespeichert(zeit, V.pushSchluessel(RAUM, m.id, "a1"));
+      await zustelle(m);
+      expect(post.pushes).toEqual([]);
+      expect(await status(m, "b1", "push")).toMatchObject({ status: "uebersprungen", grund: "keinWeg" });
+    });
+
+  it("alter Schlüssel ohne Betrieb aus der Zeit davor wird nicht übernommen", async () => {
+    const m = nurPush("b2");
+    await gespeichert("2026-12-01T00:00:00.000Z", `push:${RAUM}:a1`);
+    await zustelle(m);
+    expect(post.pushes).toEqual([]);
+    expect(await store.getMetadata(V.pushSchluessel(RAUM, m.id, "a1"))).toBeNull();
+  });
+
+  it("nach der Entfernung neu angemeldet: Push geht hinaus", async () => {
+    const m = nurPush("b3");
+    await gespeichert("2026-12-06T00:00:00.000Z", V.pushSchluessel(RAUM, m.id, "a1"));
+    await zustelle(m);
+    expect(post.pushes).toHaveLength(1);
+  });
+});

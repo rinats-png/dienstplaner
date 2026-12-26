@@ -46,6 +46,8 @@ import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { V4_RADIEN, v4AlsAltePalette } from "../src/v4/tokens.js";
 import { regelStufe, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE, ansichtVon }
   from "./v4-radiusstufen.mjs";
+import { fruehereOhneW107 } from "./w107-nachtrag.mjs";   // W107: Verschiebung von schichtmodelle.jsx in der Fixture, genau zurückgenommen
+import { ohneW20Nachtrag } from "./w20-nachtrag.mjs";   // W20: DST-Kalendertagsdifferenz über tagNr() in testablauf.jsx
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -69,9 +71,69 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  Ruhezeit-Befund und Rufstunden der Selbsttest-Kopie nehmen nur noch Form „ruf“ aus bzw. zählen nur sie (zwei
  *  Zeilen ersetzt, wie ruhezeitAusgenommen in server/lib/regelwerk.mjs und fachlogik.js; Zeilenzahl unverändert,
  *  zeilenMehr -18 bleibt); Prüfsumme a2508984… → 2787a399….
+ *  Fünfte bewusste Abweichung, zwei Teile: (a) W3 2026-12-03: die Kopie des Schnellsuche-Befehls „Prüfung öffnen“ zielt auf
+ *  „pruef“ statt „pruefung“ (ein Wort); (b) V4-Tokens Version 2 (Designreferenz 2026-12-03): drei Farbzusicherungen folgen der
+ *  neuen Palette (Grundfläche #d9e4e8; Kartenrand gegen die Kartenfläche; Hover-Akzent dunkler, geprüft Unterscheidbarkeit und
+ *  Schrift >= 4,5:1). Zeilenzahl unverändert, zeilenMehr -18 bleibt; Prüfsumme 2787a399… → 43f3bde6… (beide Teile zusammen).
+ *  Sechste bewusste Abweichung (V4-Tokens Version 3, Auftrag Koordinator 2026-12-03, Inter-Reste): die Schriftfamilie der
+ *  Selbsttest-Oberfläche (FONT) und der Druckstil der Handbuch-Kopie nennen 'Instrument Sans' statt Inter (zwei Zeilen
+ *  ersetzt, Zeilenzahl unverändert, zeilenMehr -18 bleibt); Prüfsumme 43f3bde6… → 8016ad1a….
+ *  Siebte bewusste Abweichung (Betreiberentscheidung 04.12.2026 Nr. 13, W44): „sperreEigen“ ist kein Merkmal des Pakets
+ *  Sicherheit mehr. sperreWirkt der Kopie lässt eigene Vorgaben in jeder Stufe wirken (E-21), das Sicherheitskapitel der
+ *  Handbuch-Kopie hängt am gebuchten Paket statt am Merkmal (ohne Modulabfrage, G10), die Zusicherung „Sicherheitsbetrieb
+ *  setzt eigene Vorgaben durch“ wird zu zwei Zusicherungen (kein Paketmerkmal mehr; wirkt ohne Paket). +5 Zeilen
+ *  (7755 → 7760), zeilenMehr -18 → -13; Prüfsumme 8016ad1a… → 865776f1….
+ *  Achte bewusste Abweichung (W80 F7, Betreiberentscheidung 04.12.2026 15:00 F7): die besetzung() der Selbsttest-Kopie
+ *  erkennt nicht festgelegten Bedarf (mindestTagOffen aus server/lib/isteinfrieren.mjs, kein Absturz an fehlendem mindest)
+ *  und urteilt über besetzungUrteil (server/lib/engine/plan.mjs): Status „offen“, nie „ok“; zwei Imports, Export
+ *  besetzungSelbsttest für pruefungen/w80-f7-rest.test.js. +9 Zeilen (7760 → 7769), zeilenMehr -13 → -4;
+ *  Prüfsumme 865776f1… → f746605a….
+ *  Neunte bewusste Abweichung (Textabgleich Preisarchitektur, 11.12.2026, Beschluss 03.12. P-1/P-5): die Tour- und Handbuch-Kopien
+ *  und die Kennzeichnung des Preismodells der Testkopie nennen nicht mehr „gerechnet wird je Standort“, Hochstufung und Mengenstaffel,
+ *  sondern Grundpreis je Betrieb, Zusatzplaner und Zusatzstandorte (nur Zeichenketten und ein Kommentar; Zeilenzahl unverändert,
+ *  zeilenMehr -4 bleibt); Prüfsumme f746605a… → 7b94ab96….
+ *  Zehnte bewusste Abweichung (Betreiberentscheidung 12.12.2026 19:00 Nr. 6): die Handbuch-Kopie nennt bei der
+ *  Organisationsleitung nicht mehr „Genau eine je Betrieb“, sondern mehrere gleichberechtigte Leitungspersonen und die
+ *  Zugangsliste (eine Zeichenkette; Zeilenzahl unverändert, zeilenMehr -4 bleibt); Prüfsumme 7b94ab96… → 881d2939….
+ *  Elfte bewusste Abweichung (Nachtrag Variante A, 12.12.2026): dieselbe Zeichenkette nennt die Identitätsklärung durch den
+ *  Betreiber für die Zustimmung einer weiteren Leitung (Zeilenzahl unverändert); Prüfsumme 881d2939… → 30eb30e3….
+ *  Zwölfte bewusste Abweichung (WP-19.R, 13.12.2026): paketeFuerBranche schlägt dem Rettungsdienst wie der Server das Paket
+ *  „pflege“ vor (eine Zeichenkette; Zeilenzahl unverändert); Prüfsumme 30eb30e3… → 4d7a269b….
+ *  Dreizehnte bewusste Abweichung (Betreiberentscheidung 15.12.2026, „alte Soll-Kopie in src/pruefung.jsx beseitigen“): die eigene
+ *  Soll-Rechnung der Selbsttest-Kopie (Wochenstunden / 5 je Werktag Mo–Fr) und ihre Gutschrift (Wochenstunden / 5 je Plantag) entfallen;
+ *  sollStunden und istStunden der Kopie lesen sollMonat und gutschriftTag aus server/lib/monatssoll.mjs (ein Import, ein Kommentar,
+ *  sechs Zeilen Rechnung weniger). -2 Zeilen (7769 → 7767), zeilenMehr -4 → -6; Prüfsumme 4d7a269b… → b5c66863….
+ *  Vierzehnte bewusste Abweichung (W35-ENTERPRISE-EINHEIT, 19.12.2026): PDF- und HTML-Rechnungserzeugung der Selbsttest-Kopie
+ *  (WINANSI mit „−“, PDF_ERSATZ für →/≥/≤, bauePDFOps/bauePDFSeiten, pdfUmbruch, mehrseitiges rechnungPDF, escHtml in rechnungHTML;
+ *  exakt 9 Hex-Farben unverändert, mandantPaketkosten-Aufruf für g9-verkauf.test.js unverändert) mit src/lib/fachlogik.js abgeglichen.
+ *  +91 Zeilen (7767 → 7858), zeilenMehr -6 → 85; Prüfsumme b5c66863… → 9a892d39….
+ *  Fünfzehnte bewusste Abweichung (W45-PARITAET-CLEANUP, 19.12.2026): rechnungPDF sichert rg.betreiber.anschrift mit
+ *  `|| ""` ab (2 Stellen), baueRechnung nutzt exportiertes rechnungsIdHash aus src/lib/fachlogik.js statt m.id.slice(-4).
+ *  Zeilenzahl unverändert (7858), zeilenMehr 85 bleibt; Prüfsumme 9a892d39… → 5a3f6a02….
+ *  Sechzehnte bewusste Abweichung (W54-CRYSTAL15-CORE-PORT, Crystal 1.5 Designsystem Stufe b): die Soll-Grundfläche der Prüfung
+ *  „Die helle Grundflaeche ist die V4-Grundflaeche“ ist der neue Token V4_FARBEN.hell.bg (#f0ece5 statt #d9e4e8; ein Farbliteral in
+ *  src/pruefung.jsx, Zeilenzahl unverändert 7858, zeilenMehr 85 bleibt; die Prüfung bleibt gleich streng); Prüfsumme 5a3f6a02… → 58965995….
+ *  Siebzehnte bewusste Abweichung (W69-DATEV-UND-RECHNUNG-AUDIT, 19.12.2026): rechnungPDF bricht lange Firmen-, Mandanten- und
+ *  Anschriftenzeilen über pdfUmbruch um und kürzt die Fußzeile vor „Seite i / n“ mit Auslassungspunkten (Parität mit
+ *  src/lib/fachlogik.js, 0 neue Farb-/Formliterale). +8 Zeilen (7858 → 7866), zeilenMehr 85 → 93; Prüfsumme 58965995… → b26d52e8….
+ *  Achtzehnte bewusste Abweichung (P0-ABRECHNUNG-01, 20.12.2026, Pin-Neubasierung PR #757): src/pruefung.jsx:207 übergibt die
+ *  kanonische Inklusivpaket-Zahl an branchenpaketeZeile(undefined, undefined, 2) (0 neue Farb-/Formliterale, 0 Attributänderungen).
+ *  Zeilenzahl unverändert (7866), zeilenMehr 93 bleibt; Prüfsumme b26d52e8… → 39c9f28a….
+ *  Neunzehnte bewusste Abweichung (CR-10-FIX, 20.12.2026): Druckdokument-Kopien rechnungHTML (9 Hex-Literale unverändert)
+ *  und handbuchDruck (12 Hex-Literale unverändert, Geist statt Instrument Sans) in src/pruefung.jsx auf Crystal-1.5-Tokens
+ *  (#302721, #625950, #8f412b, #d7cdc0, #e3dbd0, #e6f2e8, #2a644a) angeglichen (Parität zu src/lib/fachlogik.js und
+ *  src/lib/handbuch.js, 0 neue Farb-/Formliterale, 0 Attributänderungen). Zeilenzahl unverändert (7866), zeilenMehr 93 bleibt;
+ *  Prüfsumme 39c9f28a… → dbb29358….
+ *  Zwanzigste bewusste Abweichung (W3-SYNC / D-18, 22.12.2026): Zwei veraltete DATEV-Hinweistexte in src/pruefung.jsx:3093,3709
+ *  auf „CSV im DATEV-nahen Format (kein amtliches/herstellerzertifiziertes Importformat)“ angeglichen (0 neue Farb-/Formliterale,
+ *  0 Attributänderungen, Zeilenzahl unverändert 7866, zeilenMehr 93 bleibt); Prüfsumme dbb29358… → 02dda394….
+ *  Einundzwanzigste bewusste Abweichung (SI-P13 / Bundle-V, 24.12.2026): pdfText in src/pruefung.jsx bereinigt
+ *  null/undefined, \r/\n/\t, \u202f und C0/DEL/C1-Steuerzeichen außerhalb von WINANSI; personenAus maskiert
+ *  RegExp-Metazeichen via escRe (Parität mit src/lib/fachlogik.js, 0 neue Farb-/Formliterale, 0 Attributänderungen).
+ *  +5 Zeilen (7866 → 7871), zeilenMehr 93 → 98; Prüfsumme 02dda394… → 31297764….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "2787a3994bd681d075ee0530da3c48f408f70f3a7ade95855331de8f6c691a8d", zeilenMehr: -18 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "312977645fce4e0ed3e62a8b10b594ed91f0f56dbea032e722687672e238e984", zeilenMehr: 98 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */
@@ -133,11 +195,32 @@ const ATTRIBUTE_BASIS = {
 /** Inline-Stufen (borderRadius: "var(--v4-r-…)") im Quelltext ohne Kommentare. */
 const inlineStufen = (text) => [...ohneKommentare(text).matchAll(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g)].map((m) => m[1]);
 
+/* Erststart 12.12.2026: testablauf.jsx zeigt ohne gültiges Datum nichts (stichtag 1 → „Noch NaN Tage“). Zwei Zeilen,
+   wörtlich zurückgenommen (genau einmal, sonst Fehler). */
+const ERSTSTART_ZEILEN = "  /* Bestandsbetriebe tragen aus der früheren Anlage noch die Zahl 1: kein Datum, also kein angekündigtes Ende. */\n"
+  + "  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(tag)) return null;\n";
+const P272_TESTABLAUF_NEU = "              + \"bleibt nach Ablauf 90 Tage gespeichert und kann in dieser Frist verlängert \"\n"
+  + "              + \"werden; danach wird er automatisch gelöscht.\"\n";
+const P272_TESTABLAUF_ALT = "              + \"bleibt vollständig erhalten und ist sofort wieder da, wenn der Zugang \"\n"
+  + "              + \"verlängert wird — es geht nichts verloren.\"\n";
+const ohneP272Testablauf = (datei, text) => {
+  if (datei !== ABLAUF) return text;
+  if (text.split(P272_TESTABLAUF_NEU).length !== 2) throw new Error("P27-2 90-Tage-Hinweis in testablauf.jsx nicht genau einmal");
+  return text.replace(P272_TESTABLAUF_NEU, () => P272_TESTABLAUF_ALT);
+};
+
+const ohneErststart = (datei, text) => {
+  if (datei !== ABLAUF) return text;
+  const ohneP272 = ohneP272Testablauf(datei, text);
+  if (ohneP272.split(ERSTSTART_ZEILEN).length !== 2) throw new Error("Erststart-Nachtrag in testablauf.jsx nicht genau einmal");
+  return ohneP272.replace(ERSTSTART_ZEILEN, "");
+};
+
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabelle zurückgesetzt. */
 function rueckgerechnet(datei, tabelle = SELBSTTEST_ZUORDNUNG, text = lies(datei)) {
   const stellen = tabelle[datei] || [];
   let i = 0, ersetzt = 0;
-  const aus = text.replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const aus = ohneW20Nachtrag(datei, ohneErststart(datei, text)).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     if (!stellen.length) return m;
     const st = stellen[i++];
     if (!(st && st.stufe === stufe)) return m;   // Fehler fällt über die Prüfsumme auf
@@ -160,7 +243,7 @@ describe("V4-3b Selbsttest: Messung", () => {
   it("Zeile: Form-Literale 1 → 0, Farbliterale 77 (alle pruefung.jsx), Form 1/2, „voll V4“ 0/2 → 1/2; Inline-Stile 5", async () => {
     const inv = await inventar();
     const e = jeHauptansicht(inv)[ZEILE];
-    expect([e.dateien, e.sichtbar, e.zeilen]).toEqual([2, 2, 7843 + NACHTRAG_QS2[PRUEF].zeilenMehr]);
+    expect([e.dateien, e.sichtbar, e.zeilen]).toEqual([2, 2, 7843 + NACHTRAG_QS2[PRUEF].zeilenMehr + 2]);
     expect(HAUPTANSICHT_DATEIEN[ZEILE]).toEqual([PRUEF, ABLAUF]);
     expect(e.formLiterale).toBe(0);
     expect(e.farbLiterale).toBe(77);
@@ -176,15 +259,16 @@ describe("V4-3b Selbsttest: Messung", () => {
       .toEqual([[0, 0, 77, 0], [0, 0, 0, 5]]);
     /* Gesamt ohne src/v4: Form-Literale 19 → 18 (Dateien 14 → 13), Form erreicht 146, „voll“ 127 → 128 (von 159). */
     const z = zusammenfassung(inv).ohneV4;
-    expect([z.formLiterale, z.mitFormLiteralen, z.formErreicht, z.sichtbarVoll, z.sichtbar]).toEqual([18, 13, 150, 132, 163]); /* WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 149/131/162); WP-I16: +ki-steuerung.jsx, Form erreicht (vorher 146/128/159); WP-I7 Teil 6: +anheftungen.jsx (vorher 147/129/160); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher 148/130/161) */
+    expect([z.formLiterale, z.mitFormLiteralen, z.formErreicht, z.sichtbarVoll, z.sichtbar]).toEqual([8, 4, 192, 186, 205]); /* W25-UI (25.12.2026): +AltplanUploadPanel.jsx, +BranchenregelwerkeEditor.jsx (0/0/+2/+2/+2; vorher 190, 184, 203). */ /* BE-12 Bundle-S (24.12.2026): +4 Branchenmodul-Ansichten (Tourenplan/Lagerwellen/Revierkontrolle/Wechselschicht, 0 Form-/Farbliterale; vorher 186, 180, 199). */ /* M22 W10+W13 (22.12.2026): +betreiber-ki-loeschkontrolle.jsx, +supportzugriff.jsx (0/0/+2/+2/+2; vorher 184, 178, 197). */ /* W-CRYSTAL-A (20.12.2026): +src/ui/rueckfrage.jsx (0/0/+1/+1/+1, Querschnitt/Bausteine) */ /* FB6-14 (20.12.2026): +betreiber-governance.jsx (0/0/+1/+1/+1) */ /* W-CRYSTAL-B (20.12.2026): CR12-115/117/118/119/120/122/123/124 (-9 Formliterale, -8 Dateien, +7 voll V4; vorher 17, 12, 182, 169, 195). */ /* CR-12-APP-FIX + FB6-08 (20.12.2026): CR-12 (-1/-1/0/+5/0) + FB6-08 betreiberdienstmodelle.jsx (0/0/+1/+1/+1; Basis 18, 13, 181, 163, 194). */ /* PR #756 (20.12.2026): +5 src/ansichten/automatisierung/*.jsx (0 Form-/Farbliterale, V4-Overlay über CrystalKarte, zugeordnet lage/einstellung/standort/plan; vorher 176, 158, 189). */ /* W62-W65 Sammelintegration (19.12.2026): +betreibergrosskunden.jsx, +betreiberrabatte.jsx, +einrichtungszugriff.jsx (+3/+3; vorher 173, 155, 186). */ /* Stapeleinladung 18.12.: +src/ansichten/einladungen-stapel.jsx (ohne Inline-Stile und Form-/Farbliterale, zugeordnet Einstellungen/Verwaltung). */ /* WP-I34: +intelligence/Gutachten.jsx (ohne Inline-Stile und Form-/Farbliterale, plan). */ /* WP-I36: +src/ansichten/intelligence/Governance.jsx (ohne Form-/Farbliterale, zugeordnet plan). */ /* WP-I22: +intelligence/Erklaerer.jsx. */ /* F10/F14 13.12.: +personalansatz.jsx (ohne Literale). */ /* Rückmeldungen 13.12.: +rueckmeldungen.jsx. */ /* Meldungen 13.12.: +betreibermeldungen.jsx (ohne Form-/Farbliterale). */ /* Urlaubsfristen 13.12.: +urlaubsfristen.jsx (ohne Form-/Farbliterale). */ /* Urlaubsanspruch 12.12.: +urlaubsanspruch.jsx (Karte, ohne Form-/Farbliterale). */ /* § 34a 12.12.: +src/ansichten/s34a.jsx (Karte, ohne Form-/Farbliterale). */ /* Eigensperre 12.12.: +src/ansichten/eigenzugang.jsx (Karte, ohne Form-/Farbliterale); vorher 159, 141, 172. */ /* WP-I30/I31 Rest: +src/ansichten/intelligence/NachrichtenWerkstatt.jsx und FragenAnDaten.jsx (Karten, Token direkt, ohne Form-/Farbliterale; zugeordnet plan, werkzeug/v4-inventar.mjs): Form erreicht +2, sichtbar +2 */ /* WP-I20 Rest (Koordinator 10.12.2026): +src/ansichten/intelligence/AusfallVorschlag.jsx (Karte Ausfall-Vorschlag, Token direkt, ohne Form-/Farbliterale; vorher 18, 13, 156, 138, 169); W72 (Koordinator 04.12.2026, Betreiberfreigabe des Lohnfreigaberechts; Nachtrag in pruefungen/v4-3b-betreiber.test.js NACHTRAG_W72): +src/ansichten/lohnfreigabe-freigaben.jsx (144 Zeilen mit der Nacharbeit, 22 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale); vorher 18, 13, 155, 137, 168. */ /* W61 B3-2 (Betreiberentscheidung 04.12. 11:00 Nr. 4, Koordinator; pruefungen/w61-nachtrag.mjs): +src/ansichten/zugangsuebergang.jsx (Leseansicht gemeinsame Zugangscodes, 112 Zeilen, 15 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale) und +4 Zeilen App.jsx (Import, Einhängung); (vorher 154, 136, 167); W3 Design-Abgleich 08 (Koordinator 2026-12-03): +src/ansichten/monatsplan-personen.jsx (Personenzeilen, Token direkt, voll V4; vorher 153, 135, 166); E-14 W8 Resturlaub-Hinweise: +src/ansichten/resturlaub-hinweise.jsx (Band und Betriebsschalter, 53 Zeilen, ohne Form-/Farbliterale, Farben über C.*); Form erreicht, voll V4 (vorher 152, 134, 165); W5: +src/konto.jsx, Form erreicht (vorher 151/133/164);  A2: +import-schicht.jsx (vorher 150/132/163);  WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 149/131/162); WP-I16: +ki-steuerung.jsx, Form erreicht (vorher 146/128/159); WP-I7 Teil 6: +anheftungen.jsx (vorher 147/129/160); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher 148/130/161) */
   }, 60000);
 
   it("Nicht alle Hauptansichten haben Form 100 %: offene Zeilen ausgewiesen (V4-3b bleibt offen)", async () => {
     const zeilen = jeHauptansicht(await inventar());
     const offen = Object.entries(zeilen).filter(([, x]) => x.formErreicht < x.sichtbar)
       .map(([n, x]) => `${n} ${x.formErreicht}/${x.sichtbar}`);
-    expect(offen).toEqual(["Einstieg 7/9", "Zeit/Abrechnung 22/23", "Einstellungen/Verwaltung 20/21", "Branchenmodule 8/13",
-      "Querschnitt/Bausteine 25/28", "Selbsttest 1/2"]); /* WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 24/27); WP-I7 Teil 6: +anheftungen.jsx (vorher 22/25); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher 23/26) */
+    /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs): die elf Dateien von NEU_SEIT_BASIS_W107 wechseln in ihre Zeilen (Plan 5, Einstellungen 2, Personal, Import, Betreiber, Einstieg je 1); vorher Einstieg 7/9, Einstellungen/Verwaltung 20/21, Querschnitt/Bausteine 31/34. */
+    expect(offen).toEqual(["Einstieg 8/10", "Zeit/Abrechnung 23/24", "Einstellungen/Verwaltung 26/27", "Branchenmodule 12/17",
+      "Querschnitt/Bausteine 25/28", "Selbsttest 1/2"]); /* W25-UI: +AltplanUploadPanel.jsx, +BranchenregelwerkeEditor.jsx (vorher 23/26). */ /* BE-12 Bundle-S (24.12.2026): +4 Branchenmodul-Ansichten (vorher 8/13). */ /* M22 W13 (22.12.2026): +supportzugriff.jsx in Einstellungen/Verwaltung (vorher 25/26). */ /* W-CRYSTAL-A (20.12.2026): +src/ui/rueckfrage.jsx in Querschnitt/Bausteine (vorher 22/25). */ /* PR #756 (20.12.2026): +AutomatikEinstellungen.jsx in Einstellungen/Verwaltung (vorher 24/25). */ /* W72 (Koordinator 04.12.2026, Betreiberfreigabe des Lohnfreigaberechts; Nachtrag in pruefungen/v4-3b-betreiber.test.js NACHTRAG_W72): +src/ansichten/lohnfreigabe-freigaben.jsx (144 Zeilen mit der Nacharbeit, 22 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale); vorher Querschnitt/Bausteine 30/33. */ /* W61 B3-2 (Betreiberentscheidung 04.12. 11:00 Nr. 4, Koordinator; pruefungen/w61-nachtrag.mjs): +src/ansichten/zugangsuebergang.jsx (Leseansicht gemeinsame Zugangscodes, 112 Zeilen, 15 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale) und +4 Zeilen App.jsx (Import, Einhängung); (vorher 29/32); W3 Design-Abgleich 08 (Koordinator 2026-12-03): +src/ansichten/monatsplan-personen.jsx (Personenzeilen, Token direkt, voll V4; vorher 28/31); E-14 W8 Resturlaub-Hinweise: +src/ansichten/resturlaub-hinweise.jsx (Band und Betriebsschalter, 53 Zeilen, ohne Form-/Farbliterale, Farben über C.*); (vorher 27/30); W5: +src/konto.jsx (vorher 26/29);  A2: +import-schicht.jsx (vorher 25/28);  WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 24/27); WP-I7 Teil 6: +anheftungen.jsx (vorher 22/25); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher 23/26) */
   }, 60000);
 
   it("feste Tabelle: die Stelle trägt genau die Stufe der Zuordnungsregel; keine sichtbare Änderung (12 px → 12 px)", () => {
@@ -205,7 +289,10 @@ describe("V4-3b Selbsttest: Messung", () => {
     expect(Object.keys(fx.schnitte)).toEqual(Object.keys(SCHNITTE));
     expect(FRUEHERE_SCHNITTE).toHaveLength(13);
     const frueher = Object.fromEntries(FRUEHERE_SCHNITTE.map((s) => [s, fx.schnitte[s]]));
-    expect(sha256(JSON.stringify(frueher)), "frühere Schnitte gleich der Fixture auf fd9dea35").toBe(FRUEHERE_SCHNITTE_SHA256);
+    /* W107: schichtmodelle.jsx von den Querschnitt-Schnitten nach Plan/Dienstplan verschoben (Eintrag byte-gleich); die
+       Rückrechnung nimmt genau diese Verschiebung zurück, die Prüfsumme bleibt die alte. Ohne Rückrechnung weicht sie ab. */
+    expect(sha256(JSON.stringify(frueher))).not.toBe(FRUEHERE_SCHNITTE_SHA256);
+    expect(sha256(JSON.stringify(fruehereOhneW107(frueher))), "frühere Schnitte gleich der Fixture auf fd9dea35").toBe(FRUEHERE_SCHNITTE_SHA256);
     const inv = await inventar();
     const alle = inv.eintraege.filter((x) => x.gruppe !== "V4" && hauptansicht(x) === ZEILE).map((x) => x.datei).sort();
     expect(Object.keys(fx.schnitte[SCHNITT].dateien).sort()).toEqual(alle);
@@ -274,7 +361,7 @@ describe("V4-3b Selbsttest: Messung", () => {
     /* Ein veränderter früherer Schnitt fällt über die Prüfsumme auf. */
     const frueher = Object.fromEntries(FRUEHERE_SCHNITTE.map((s) => [s, fx.schnitte[s]]));
     frueher.Personal = { ...frueher.Personal, basis: frueher.Personal.basis.replace(/^./, "0") };
-    expect(sha256(JSON.stringify(frueher))).not.toBe(FRUEHERE_SCHNITTE_SHA256);
+    expect(sha256(JSON.stringify(fruehereOhneW107(frueher)))).not.toBe(FRUEHERE_SCHNITTE_SHA256);   // W107: auch nach der Rückrechnung
     /* Regel: 12 ohne Kante → mittel; 12 bei Kante 24 → pille (Kapsel); 14 → mittel. */
     expect([regelStufe(12), regelStufe(12, 24), regelStufe(14)]).toEqual(["mittel", "pille", "mittel"]);
   });
@@ -332,7 +419,9 @@ describe("V4-3b Selbsttest: Farbliterale (Messgrenze/Referenzpalette, keine Umst
     /* Die Prüfaussagen nennen ausdrücklich Weiß, Schwarz und die Soll-Grundfläche: eben diese Werte werden geprüft. */
     const sel = deklaration(lies(PRUEF), "selbsttest");
     expect(sel).toContain('ok("Weisser Text auf Akzentflaeche", true, kon("#FFFFFF", C.accent) >= 4.5);');
-    expect(sel).toContain('ok("Die helle Grundflaeche ist die V4-Grundflaeche", "#f0f3ed", C_HELL.bg);');
+    /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Soll-Grundfläche #d9e4e8 (vorher #f0f3ed), Fünfte Abweichung oben. */
+    /* Version 4 (Crystal 1.5): Soll-Grundfläche #f0ece5 (V4_FARBEN.hell.bg); dieselbe Prüfung gegen denselben Token. */
+    expect(sel).toContain('ok("Die helle Grundflaeche ist die V4-Grundflaeche", "#f0ece5", C_HELL.bg);');
   });
 });
 

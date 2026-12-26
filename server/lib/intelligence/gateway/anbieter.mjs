@@ -52,18 +52,21 @@ const WIEDERHOLBAR = new Set(["begrenzt", "nicht_verfuegbar"]);
 export const ANBIETER_ID_MUSTER = /^[a-z0-9][a-z0-9_.:-]{0,39}$/;
 
 export class AnbieterFehler extends Error {
-  /** @param {string} klasse @param {string} [meldung] */
-  constructor(klasse, meldung = "Anbieterfehler") {
+  /** @param {string} klasse @param {string} [meldung] @param {{ vorTransport?: boolean }} [optionen] */
+  constructor(klasse, meldung = "Anbieterfehler", optionen = {}) {
     super(meldung);
     this.name = "AnbieterFehler";
     this.klasse = ANBIETER_FEHLERKLASSEN.includes(klasse) ? klasse : "nicht_verfuegbar";
+    this.vorTransport = this.klasse === "nicht_freigegeben" && optionen?.vorTransport === true;
   }
   get wiederholbar() { return WIEDERHOLBAR.has(this.klasse); }
 }
 
 /** Jeder andere Fehler wird zu einer Klasse ohne seinen Text (A3). */
 export function alsAnbieterFehler(e) {
-  if (e instanceof AnbieterFehler) return new AnbieterFehler(e.klasse, "Anbieterfehler");
+  if (e instanceof AnbieterFehler) {
+    return new AnbieterFehler(e.klasse, "Anbieterfehler", { vorTransport: e.vorTransport === true });
+  }
   return new AnbieterFehler("nicht_verfuegbar", "Anbieterfehler");
 }
 

@@ -9,9 +9,12 @@ import { Sheet } from "../ui/leisten.jsx";
 import { importParsen, importZuordnen, importPruefen, IMPORT_BEISPIEL } from "../lib/fachlogik.js";
 import { rolle } from "../lib/rollen.js";
 import { darf } from "../lib/berechtigung.js";
-/* IMP-4: Dateiimport über den Import-Endpunkt (IMP-3). IMPORT_DATEI_AKTIV bleibt false, bis der Import freigegeben ist. */
+/* IMP-4: Dateiimport über den Import-Endpunkt (IMP-3). IMPORT_DATEI_AKTIV ist seit 2026-11-29 true; maßgeblich bleibt CENTRIC_IMPORT_AKTIV. */
 import { IMPORT_DATEI_AKTIV, erzeugeImportSchnittstelle } from "../lib/import-schnittstelle.js";
 import { ImportDatei } from "./import-datei.jsx";
+import { ImportSchicht } from "./import-schicht.jsx";
+import { verknuepfungsAdresse } from "../verknuepfung.js";
+import { schichtImportErlaubt } from "../lib/import-recht.js";
 
 
 /* ===================== ABRECHNUNGSDATEN: ZUSCHLÄGE UND KONTEN ============ */
@@ -23,11 +26,13 @@ import { ImportDatei } from "./import-datei.jsx";
 export function Import({ sitz, akt, onClose }) {
   const m = sitz.mandant;
   const [text, setText] = useState("");
+  const [leerHinweis, setLeerHinweis] = useState(null);
   const [pruef, setPruef] = useState(null);
   /* B-I1: Anlegen nur auf ausdrücklichen Wunsch (Vorgabe aus, wie im Dateiimport) und nur mit org.edit (Leitung). */
   const [anlegen, setAnlegen] = useState(false);
   const darfAnlegen = darf(sitz, "org.edit");
   const [datei, setDatei] = useState(false);
+  const [schicht, setSchicht] = useState(false);
   const schnittstelle = useMemo(() => (IMPORT_DATEI_AKTIV ? erzeugeImportSchnittstelle() : null), []);
   /* IMP-1 Review: Die Rollenprüfung rechnet mit der Rolle des Anwenders, nicht mit der Vorgabe „planer“
      (sonst wäre eine Leitung fälschlich gesperrt). sitz.rolle ist hier stets „kunde“ (Mandantensitzung);
@@ -37,7 +42,8 @@ export function Import({ sitz, akt, onClose }) {
 
   const analysieren = () => {
     const { kopf, daten } = importParsen(text);
-    if (!daten.length) return;
+    if (!daten.length) { setLeerHinweis("Bitte mindestens eine Datenzeile unterhalb der Überschrift einfügen."); return; }
+    setLeerHinweis(null);
     const { zu, herkunft } = importZuordnen(kopf, daten);
     setPruef({ ...importPruefen(m, kopf, daten, zu, {}, optionen), kopf, zu, herkunft, daten });
   };
@@ -56,8 +62,11 @@ export function Import({ sitz, akt, onClose }) {
       zu, herkunft: { ...pruef.herkunft, [feld]: "hand" }, daten: pruef.daten });
   };
 
+  /* W5: Der Server hat übernommen; neu laden — und wieder bei „Personal“ landen, nicht auf „Start“ (Verknüpfung, src/verknuepfung.js). */
+  const nachUebernahme = () => window.location.assign(verknuepfungsAdresse("personal"));
   if (datei && schnittstelle)
-    return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={() => window.location.reload()} />;
+    return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} />;
+  if (schicht && schnittstelle) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} personen={m.personen} />;
 
   return (
     <Sheet open onClose={onClose} titel="Personal importieren" width={860}>
@@ -69,12 +78,15 @@ export function Import({ sitz, akt, onClose }) {
             Erkannt werden Nachname, Vorname, Einheit, Funktion, Wochenstunden, Urlaub, Eintritt,
             Zugangsart, Qualifikationen und Teilzeit.
           </div>
-          <textarea className="inp" rows={11} value={text} onChange={(e) => setText(e.target.value)}
+          <textarea className="inp" rows={11} value={text} aria-label="Tabelleninhalt für den Personalimport"
+            onChange={(e) => { setText(e.target.value); if (leerHinweis) setLeerHinweis(null); }}
             placeholder={IMPORT_BEISPIEL} style={{ fontFamily: "ui-monospace, monospace", fontSize: 12.5 }} />
+          {leerHinweis && <div role="alert">{leerHinweis}</div>}
           <div style={{ display: "flex", gap: 10, justifyContent: "space-between", flexWrap: "wrap" }}>
             <div style={{ display: "flex", gap: 10 }}>
               <Btn kind="quiet" onClick={() => setText(IMPORT_BEISPIEL)}>Beispiel einfügen</Btn>
               {schnittstelle && <Btn kind="quiet" onClick={() => setDatei(true)}>Datei hochladen</Btn>}
+              {schnittstelle && schichtImportErlaubt(sitz) && <Btn kind="quiet" onClick={() => setSchicht(true)}>Schichtmodelle aus Datei</Btn>}
             </div>
             <div style={{ display: "flex", gap: 10 }}>
               <Btn kind="quiet" onClick={onClose}>Abbrechen</Btn>
@@ -110,7 +122,7 @@ export function Import({ sitz, akt, onClose }) {
                       {h === "genau" ? "sicher" : h === "hand" ? "von Hand"
                         : h === "aehnlich" ? "ähnlich" : "aus dem Inhalt"}</Pill>}
                   </div>
-                  <Sel value={idx === undefined ? "" : idx}
+                  <Sel value={idx === undefined ? "" : idx} aria-label={`Spalte für ${label}`}
                     onChange={(e) => setzeSpalte(feld, e.target.value)}
                     style={{ borderColor: pflicht && idx === undefined ? C.danger : undefined }}>
                     <option value="">— nicht vorhanden —</option>
@@ -159,7 +171,7 @@ export function Import({ sitz, akt, onClose }) {
                 <td style={{ padding: "9px 14px", borderBottom: `1px solid ${C.lineSoft}` }}>
                   <span style={{ width: 20, height: 20, borderRadius: "var(--v4-r-pille)", display: "flex", alignItems: "center",
                     justifyContent: "center", fontSize: 11, fontWeight: 700,
-                    background: z.ok ? C.okLight : "rgba(179,38,30,.12)",
+                    background: z.ok ? C.okLight : C.dangerLight,
                     color: z.ok ? C.ok : C.danger }}>{z.ok ? <><Icon n="haken" size={13} strokeWidth={2.4} /><span className="nurLeser">ja</span></> : <><Icon n="x" size={13} strokeWidth={2.4} /><span className="nurLeser">nein</span></>}</span></td>
                 <td style={{ padding: "9px 14px", borderBottom: `1px solid ${C.lineSoft}`, fontSize: 13 }}>
                   {z.nachname}, {z.vorname}{z.teilzeit && <Pill size="sm" style={{ marginLeft: 6 }}>TZ</Pill>}</td>

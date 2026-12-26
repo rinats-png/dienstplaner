@@ -81,6 +81,16 @@ export const gestaltStil = () => `
 .kopfblock{position:sticky; top:0; z-index:30; background:var(--c-kopf-grund);
   backdrop-filter:saturate(160%) blur(12px); -webkit-backdrop-filter:saturate(160%) blur(12px);
   border-bottom:1px solid ${C.line};}
+/* W110: Wie die Referenz (.kopf und .unter ohne Hintergrund, der Verlauf liegt ab oben dahinter) ist der Kopf am
+   Seitenanfang durchsichtig; sobald die Seite scrollt, trägt er das Glas wie bisher (scroll-getrieben, ohne Skript).
+   Ohne diese Unterstützung, ohne Weichzeichner und bei reduzierter Transparenz bleibt es beim Glas bzw. der Fläche.
+   Grund ist durchsichtig, die Animation legt den Glasgrund auf: Eine Seite, die nicht scrollt (Zeitleiste inaktiv),
+   bleibt durchsichtig. Der Weichzeichner der Grundregel bleibt stehen. */
+@keyframes kopfblock-glas{to{background:var(--c-kopf-grund);}}
+@supports (animation-timeline: scroll()){
+  .kopfblock{background:transparent; animation:kopfblock-glas linear both; animation-timeline:scroll(root block);
+    animation-range:0 24px;}
+}
 .fokus .bereiche, .fokus .unterleiste{display:none;}
 
 .kopf-marke{display:flex; align-items:center; gap:9px; flex:0 1 auto; min-width:0;}
@@ -143,7 +153,7 @@ export const gestaltStil = () => `
      ≥ 1500  Marke, Wortmarke, Betriebsname (kürzt sich), alles
      ≥ 1400  ohne Betriebsname
      ≥ 1200  ohne Wortmarke, Suche nur als Icon
-     ≥ 1025  zusätzlich Bereiche ohne Icon, engerer Abstand
+     ≥ 1025  engerer Abstand, Bereiche behalten ihre Icons (auch eingeklappt!)
      ≤ 1024  Schublade statt Bereiche und Unterleiste */
 .kopf-marke .wort{flex-shrink:0;}
 @media (max-width: 1499px){ .kopf-marke .trenner, .kopf-marke .betrieb{display:none;} }
@@ -155,7 +165,6 @@ export const gestaltStil = () => `
 @media (min-width: 1025px) and (max-width: 1199px){
   .kopfleiste{gap:8px;}
   .bpille{padding:0 9px; gap:6px;}
-  .bpille svg{display:none !important;}
 }
 @media (max-width: 900px){ .kopf-marke .wort{display:none;} }
 @media (max-width: 560px){
@@ -210,8 +219,13 @@ button.kachel{cursor:pointer; display:block; width:100%;}
 .kachel-wert .einheit{font-size:13.5px; font-weight:500; color:${C.dim};}
 .kachel-sub{font-size:12.5px; color:${C.dim}; margin-top:6px; line-height:1.45;}
 .kachel-bild{margin-top:14px;}
-.kachel.hervor-warn{border-color:color-mix(in srgb, var(--c-warn) 42%, var(--c-line));}
-.kachel.hervor-danger{border-color:color-mix(in srgb, var(--c-danger) 42%, var(--c-line));}
+/* Deckende Rückfälle ohne color-mix() (z. B. Safari < 16.2): bewahren den Signalrand. */
+.kachel.hervor-warn{border-color:var(--v4-warn);}
+.kachel.hervor-danger{border-color:var(--v4-danger);}
+@supports (color: color-mix(in srgb, red 50%, blue)){
+  .kachel.hervor-warn{border-color:color-mix(in srgb, var(--v4-warn) 42%, var(--v4-line));}
+  .kachel.hervor-danger{border-color:color-mix(in srgb, var(--v4-danger) 42%, var(--v4-line));}
+}
 
 .leitraster{display:grid; grid-template-columns:minmax(0,1fr) var(--seite,360px); gap:16px; align-items:start;}
 .leitraster > .haupt, .leitraster > .seite{min-width:0; display:flex; flex-direction:column; gap:16px;}
@@ -268,6 +282,10 @@ button.kachel{cursor:pointer; display:block; width:100%;}
 .listenzeile:last-child{border-bottom:0;}
 .listenzeile.klick{cursor:pointer; transition:background .14s;}
 .listenzeile.klick:hover{background:${C.bg};}
+/* Lange Befundliste (Prüfung, weit über 1 000 Zeilen): Zeilen außerhalb des Bildes nicht gestalten und umbrechen.
+   Sie bleiben im DOM (Tastatur, Vorlesesoftware, Seitensuche); gedruckt wird alles. */
+.listenzeile.befund-zeile{content-visibility:auto; contain-intrinsic-size:auto 90px;}
+@media print{ .listenzeile.befund-zeile{content-visibility:visible;} }
 .zeit-ziffern{font-variant-numeric:tabular-nums;}
 
 /* Startseite: Einrichtung und Untergrenzen nebeneinander */
@@ -278,7 +296,11 @@ button.kachel{cursor:pointer; display:block; width:100%;}
 .schichtkarte{padding:calc(var(--pad-y) + 6px) calc(var(--pad-x) + 2px); cursor:pointer; min-width:0;
   transition:box-shadow .16s, border-color .16s;}
 .schichtkarte:hover{box-shadow:var(--schatten-hoch); border-color:${C.lineStark};}
-.schichtkarte.luecke{border-color:color-mix(in srgb, var(--c-danger) 40%, var(--c-line));}
+/* Deckender Rückfall ohne color-mix() (z. B. Safari < 16.2): bewahrt den Lücken-Signalrand. */
+.schichtkarte.luecke{border-color:var(--v4-danger);}
+@supports (color: color-mix(in srgb, red 50%, blue)){
+  .schichtkarte.luecke{border-color:color-mix(in srgb, var(--v4-danger) 40%, var(--v4-line));}
+}
 .schichtkarte .kopf{display:flex; align-items:center; gap:10px;}
 .schichtkarte .name{font-size:14.5px; font-weight:620;}
 .schichtkarte .zeit{font-size:12px; color:${C.dim};}
@@ -296,6 +318,9 @@ button.kachel{cursor:pointer; display:block; width:100%;}
 .achtungszeile .punkt{align-self:center;}
 .achtungszeile .t{flex:1; min-width:0; font-size:13.5px; line-height:1.4;}
 .achtungszeile .d{font-size:12px; color:${C.dim}; white-space:nowrap;}
+@media (pointer: coarse), (max-width: 1024px){
+  .achtungszeile{min-height:44px; align-items:center; box-sizing:border-box;}
+}
 
 /* ------------------- 6. Arbeitsebene (A) und Formulare (F) ------------------
    Die Raster selbst (table.raster, Planzelle, TON) bleiben, wie sie sind. Hier
@@ -386,7 +411,6 @@ button.kachel{cursor:pointer; display:block; width:100%;}
 .m-kopf{position:sticky; top:0; z-index:40; padding:10px 18px; display:flex; align-items:center; gap:12px;
   background:var(--c-kopf-grund); backdrop-filter:saturate(160%) blur(12px);
   -webkit-backdrop-filter:saturate(160%) blur(12px); border-bottom:1px solid ${C.line};}
-.m-wort{flex:1; display:flex; align-items:center; font-size:15.5px; font-weight:700; letter-spacing:.14em; color:${C.text};}
 .m-postknopf{position:relative; width:46px; height:46px; border:1px solid ${C.line}; border-radius:50%;
   background:${C.flaeche}; color:${C.dim}; cursor:pointer; display:flex; align-items:center; justify-content:center;}
 .m-zahl{position:absolute; top:-4px; right:-4px; min-width:19px; height:19px; padding:0 4px; border-radius:var(--v4-r-pille);
@@ -419,10 +443,12 @@ html:has(.m-tabs){scroll-padding-top:76px; scroll-padding-bottom:calc(92px + env
    verliert nur den Weichzeichner; die Abdunklung bleibt. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
   .kopfblock, .tabbar, .m-kopf, .m-tabs{background:var(--c-flaeche);}
+  .kopfblock{animation:none;}
 }
 @media (prefers-reduced-transparency: reduce){
   .kopfblock, .tabbar, .m-kopf, .m-tabs{background:var(--c-flaeche);
     backdrop-filter:none; -webkit-backdrop-filter:none;}
+  .kopfblock{animation:none;}
   .m-blattrahmen{backdrop-filter:none; -webkit-backdrop-filter:none;}
 }
 `;

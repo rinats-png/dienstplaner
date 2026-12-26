@@ -390,7 +390,7 @@ describe("Datenschutz: Abschlussdetails nur für Planung und Leitung", { timeout
 });
 
 describe("Wiederherstellen: Abschlussstand und Ist abgeschlossener Monate bleiben", { timeout: 120000 }, () => {
-  it("Sicherung vor dem Abschluss zurückspielen: Oktober bleibt abgeschlossen, die korrigierte Ist-Zeit bleibt; offene Monate kommen aus der Sicherung", async () => {
+  it("Sicherung vor dem Abschluss zurückspielen: Oktober bleibt abgeschlossen, die korrigierte Ist-Zeit bleibt; Ist-Zeiten offener Monate bleiben auch (W94 F13)", async () => {
     const raum = "wp16-wieder";
     await raumAnlegen(raum, { monatsabschluss: {} });
     const t = await token("l1", raum);
@@ -411,7 +411,8 @@ describe("Wiederherstellen: Abschlussstand und Ist abgeschlossener Monate bleibe
     expect(n.monatsabschluss["2026-10"].abgeschlossen).toBe(true);
     expect(n.erfassung["a1|2026-10-27"]).toMatchObject({ ende: "15:30", grund: "korrigiert vor Abschluss" });
     expect(n.erfassung["a1|2026-10-29"]).toMatchObject({ grund: "nachgetragen vor Abschluss" });
-    expect(n.erfassung["a1|2026-11-04"]).toBeUndefined();                     // offener Monat: aus der Sicherung
+    /* W94 F13 (ENTSCHEIDUNG-1900): Ist-Zeiten kommen nie still aus der Sicherung, auch im offenen Monat (nur Datenrettung). */
+    expect(n.erfassung["a1|2026-11-04"]).toMatchObject({ ende: "14:00", grund: "nach der Sicherung" });
   });
 });
 

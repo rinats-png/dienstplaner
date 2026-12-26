@@ -24,8 +24,10 @@
      transport({ modell, maxAusgabeTokens, funktion, stufe, schemaVersion, paket, fremdtext, schluessel, signal })
        → { status: number, daten?: { ausgabe, nutzung?: { eingabeToken, ausgabeToken }, abbruch?: "laenge" } }
    Abbildung auf Fehlerklassen (anbieter.mjs; im Gateway jede → fester Rückfall, G22):
-     Abbruchsignal / Frist                 → zeit
+     Abbruchsignal / Frist / AbortError / TimeoutError / 408 → zeit
+     413                                   → zu_gross
      429                                   → begrenzt
+     4xx (außer 408/413/429), SyntaxError  → ungueltig (nicht wiederholbar)
      5xx, Transportfehler, sonstiger Status → nicht_verfuegbar
      daten fehlt / kein Objekt              → ungueltig
      ausgabe verletzt das Schema            → schema
@@ -53,6 +55,7 @@ export const LIVE_SCHLUESSEL_NAME = "CENTRIC" + "_KI_ANBIETER_SCHLUESSEL";
 
 const DATUM = /^(\d{4})-(\d{2})-(\d{2})$/;
 const KENNUNG = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const BAUSTEIN_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const TEXT_MAX = 20_000;
 
 const eigen = (o, n) => (o && typeof o === "object" && Object.hasOwn(o, n) ? o[n] : undefined);   // nie über die Prototypkette
@@ -95,19 +98,45 @@ export function freigabeGate(konfig, jetzt = Date.now) {
   return Object.freeze({ freigabe, budget, avv, offen: freigabe && budget && avv });
 }
 
-/** Formprüfung der Ausgabe (Schema): nur text (Zeichenkette) und/oder bausteine (Liste), nichts sonst. */
+/**
+ * Optionales Klarnamen-Gate für den Live-Adapter (`np-kn-1`):
+ * `zeroTraining: true` und `loeschfristTage` als ganze Zahl 0..7 (ZDR 0 bevorzugt).
+ * @param {unknown} konfig
+ * @returns {Readonly<{ zeroTraining: boolean, loeschfristTage: number | null, offen: boolean }>}
+ */
+export function klarnamenLiveGate(konfig) {
+  const zeroTraining = eigen(konfig, "zeroTraining") === true;
+  const f = eigen(konfig, "loeschfristTage");
+  const fristOk = typeof f === "number" && Number.isInteger(f) && f >= 0 && f <= 7;
+  const pruefe = eigen(konfig, "pruefeFreigabe");
+  const pruefeOk = pruefe === undefined || typeof pruefe === "function";
+  return Object.freeze({
+    zeroTraining,
+    loeschfristTage: fristOk ? f : null,
+    offen: zeroTraining && fristOk && pruefeOk,
+  });
+}
+
+/** Formprüfung der Ausgabe (Schema): nur text (nicht leer, Zeichenkette) und/oder bausteine (Liste gültiger Baustein-Objekte), nichts sonst. */
 function ausgabeSchemaOk(a) {
   if (!a || typeof a !== "object" || Array.isArray(a) || Object.getPrototypeOf(a) !== Object.prototype) return false;
   const k = Object.keys(a);
   if (!k.length || !k.every((x) => x === "text" || x === "bausteine")) return false;
-  if ("text" in a && (typeof a.text !== "string" || a.text.length > TEXT_MAX)) return false;
-  if ("bausteine" in a && !Array.isArray(a.bausteine)) return false;
+  if ("text" in a && (typeof a.text !== "string" || a.text.trim().length === 0 || a.text.length > TEXT_MAX)) return false;
+  if ("bausteine" in a) {
+    if (!Array.isArray(a.bausteine)) return false;
+    if (!("text" in a) && a.bausteine.length === 0) return false;
+    if (a.bausteine.some((b) => !b || typeof b !== "object" || Array.isArray(b) || typeof b.id !== "string" || !BAUSTEIN_ID.test(b.id)
+      || (b.parameter !== undefined && (!Array.isArray(b.parameter)
+        || b.parameter.some((p) => !p || typeof p !== "object" || Array.isArray(p) || typeof p.name !== "string" || !p.name || !Object.hasOwn(p, "wert")))))) return false;
+  }
   return true;
 }
 
 /**
  * @param {{ env?: Record<string, string|undefined>, konfig?: { freigabe?: boolean, monatsbudget?: number,
- *   avv?: { status?: string, datum?: string } }, transport?: Function, jetzt?: () => number }} [o]
+ *   avv?: { status?: string, datum?: string } }, transport?: Function, jetzt?: () => number,
+ *   klarnamenGate?: { zeroTraining?: boolean, loeschfristTage?: number, pruefeFreigabe?: Function } }} [o]
  */
 export function erzeugeLiveAnbieter(o = {}) {
   const env = o && o.env && typeof o.env === "object" ? o.env : {};
@@ -115,36 +144,90 @@ export function erzeugeLiveAnbieter(o = {}) {
   const schlussDa = schluesselBrauchbar(schluessel, env);
   const schalterAn = eigen(env, LIVE_SCHALTER_NAME) === "ja";
   const gate = freigabeGate(o && o.konfig, o && typeof o.jetzt === "function" ? o.jetzt : Date.now);
+  const mitKlarnamenGate = o && Object.hasOwn(o, "klarnamenGate") && o.klarnamenGate !== undefined;
+  const knGate = mitKlarnamenGate ? klarnamenLiveGate(o.klarnamenGate) : null;
+  const knPruefe = mitKlarnamenGate && typeof eigen(o.klarnamenGate, "pruefeFreigabe") === "function"
+    ? eigen(o.klarnamenGate, "pruefeFreigabe")
+    : null;
+  const knFristRoh = mitKlarnamenGate ? eigen(o.klarnamenGate, "fristMs") : undefined;
+  const knFristOk = knFristRoh === undefined || (Number.isInteger(knFristRoh) && knFristRoh >= 1 && knFristRoh <= 30_000);
+  const knFristMs = knFristRoh === undefined ? 1_000 : knFristRoh;
   const transport = o && typeof o.transport === "function" ? o.transport : null;
-  const offen = schlussDa && schalterAn && gate.offen && transport !== null;
+  const offen = schlussDa && schalterAn && gate.offen && transport !== null && (!mitKlarnamenGate || (knGate.offen && knFristOk));
 
   return Object.freeze({
     id: "live",
     modellOrt: /** @type {const} */ ("extern"),
     async erzeuge(eingabe) {
       /* Zwei Meldungen ohne Inhalt: Umgebung nicht gesetzt — oder gesetzt, aber Freigabe-Gate/Transport fehlt. */
-      if (!(schlussDa && schalterAn)) throw new AnbieterFehler("nicht_freigegeben", "nicht freigegeben");
-      if (!offen) throw new AnbieterFehler("nicht_freigegeben", "nicht freigegeben (Freigabe-Gate WP-I18 geschlossen)");
+      if (!(schlussDa && schalterAn)) throw new AnbieterFehler("nicht_freigegeben", "nicht freigegeben", { vorTransport: true });
+      if (!offen) throw new AnbieterFehler("nicht_freigegeben", "nicht freigegeben (Freigabe-Gate WP-I18 geschlossen)", { vorTransport: true });
       const e = eingabe && typeof eingabe === "object" ? eingabe : {};
       /* L5: Modell und Ausgabegrenze nur aus der Gateway-Eingabe. */
       if (typeof e.modellKennung !== "string" || !KENNUNG.test(e.modellKennung) || !Number.isInteger(e.maxAusgabeTokens) || e.maxAusgabeTokens <= 0)
         throw new AnbieterFehler("ungueltig", "Eingabe unvollständig");
       const signal = e.signal;
+      if (signal && signal.aborted) throw new AnbieterFehler("zeit", "abgebrochen");
+      if (knPruefe) {
+        let erlaubt = false;
+        let frist;
+        let abhoeren;
+        try {
+          const abbruch = new Promise((r) => {
+            if (!signal) return;
+            const ab = () => r("__aborted__");
+            if (signal.aborted) ab();
+            else {
+              signal.addEventListener("abort", ab, { once: true });
+              abhoeren = () => signal.removeEventListener("abort", ab);
+            }
+          });
+          const erg = await Promise.race([
+            Promise.resolve().then(() => knPruefe({ funktion: e.funktion, enthaeltKlarnamen: true })),
+            new Promise((r) => { frist = setTimeout(() => r(false), knFristMs); if (frist.unref) frist.unref(); }),
+            abbruch,
+          ]);
+          if (erg === "__aborted__" || (signal && signal.aborted)) throw new AnbieterFehler("zeit", "abgebrochen");
+          erlaubt = erg === true || (!!erg && typeof erg === "object" && erg.erlaubt === true);
+        } catch (err) {
+          if (err instanceof AnbieterFehler && err.klasse === "zeit") throw err;
+          erlaubt = false;
+        } finally {
+          clearTimeout(frist);
+          if (abhoeren) abhoeren();
+        }
+        if (signal && signal.aborted) throw new AnbieterFehler("zeit", "abgebrochen");
+        if (!erlaubt) throw new AnbieterFehler("nicht_freigegeben", "nicht freigegeben (Klarnamen-Gate pausiert)", { vorTransport: true });
+      }
       let r;
       try {
-        r = await transport({ modell: e.modellKennung, maxAusgabeTokens: e.maxAusgabeTokens, funktion: e.funktion, stufe: e.stufe,
-          schemaVersion: e.schemaVersion, paket: e.paket, fremdtext: e.fremdtext ?? null, schluessel, signal });
-      } catch {
-        if (signal && signal.aborted) throw new AnbieterFehler("zeit", "abgebrochen");
+        const transportEingabe = {
+          modell: e.modellKennung, maxAusgabeTokens: e.maxAusgabeTokens, funktion: e.funktion, stufe: e.stufe,
+          schemaVersion: e.schemaVersion, paket: e.paket, fremdtext: e.fremdtext ?? null, schluessel, signal,
+        };
+        if (knGate) {
+          transportEingabe.zeroTraining = knGate.zeroTraining;
+          transportEingabe.loeschfristTage = knGate.loeschfristTage;
+        }
+        r = await transport(transportEingabe);
+      } catch (err) {
+        if ((signal && signal.aborted) || (err && typeof err === "object" && (err.name === "AbortError" || err.name === "TimeoutError")))
+          throw new AnbieterFehler("zeit", "abgebrochen");
+        if (err instanceof SyntaxError) throw new AnbieterFehler("ungueltig", "Antwort nicht lesbar");
         throw new AnbieterFehler("nicht_verfuegbar", "Transportfehler");
       }
       if (signal && signal.aborted) throw new AnbieterFehler("zeit", "abgebrochen");
       const status = r && typeof r === "object" ? r.status : undefined;
+      if (status === 408) throw new AnbieterFehler("zeit", "Zeitüberschreitung");
+      if (status === 413) throw new AnbieterFehler("zu_gross", "Eingabegrenze");
       if (status === 429) throw new AnbieterFehler("begrenzt", "Ratenbegrenzung");
+      if (Number.isInteger(status) && status >= 400 && status < 500) throw new AnbieterFehler("ungueltig", "Status");
       if (!Number.isInteger(status) || status < 200 || status > 299) throw new AnbieterFehler("nicht_verfuegbar", "Status");
       const d = r.daten;
       if (!d || typeof d !== "object" || Array.isArray(d)) throw new AnbieterFehler("ungueltig", "leer");
       if (d.abbruch === "laenge") throw new AnbieterFehler("zu_gross", "Ausgabegrenze");
+      if (d.abbruch !== undefined && d.abbruch !== null && d.abbruch !== "ende" && d.abbruch !== "stop")
+        throw new AnbieterFehler("ungueltig", "Abbruch");
       if (!ausgabeSchemaOk(d.ausgabe)) throw new AnbieterFehler("schema", "Schema");
       const n = d.nutzung && typeof d.nutzung === "object" ? d.nutzung : {};
       return { ausgabe: d.ausgabe, nutzung: { eingabeToken: n.eingabeToken, ausgabeToken: n.ausgabeToken } };

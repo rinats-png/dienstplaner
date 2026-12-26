@@ -1,21 +1,38 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
-import { einheitAm, einheitDienst, imDienst, schichtfolgeAm, schichtfolgeOffen } from "../../../server/lib/fachpruefung.mjs";
-import { darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, EXPORT_STAND, lohnexportRueckfrage, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen } from "../../lib/fachlogik.js";
-import { uid } from "../../lib/format.js";
+import { ruhezeitVermerk } from "../../../server/lib/ruhezeit-freigabe.mjs";
+import { einheitAm, einheitDienst, imDienst, schichtfolgeAm, schichtfolgeOffen, planDienst } from "../../../server/lib/fachpruefung.mjs";
+import { neuVergebenText, NEU_VERGEBEN_LEITUNG } from "../../lib/zugangstexte.js";
+import { darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, planstaendeBegrenzen, EXPORT_STAND, lohnexportRueckfrage, ungepruefteIstZeiten, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen, eintrittVerlegung } from "../../lib/fachlogik.js";
+import { uid, zweiterZeiten } from "../../lib/format.js";
 import { REGELSTAND, addDays } from "../../regelwerk.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz, heute, MON } from "../../lib/datum.js";
+import { bestaetigeDialog, rueckfrageVerfuegbar, mitBestaetigung } from "../../ui/rueckfrage.jsx";
 import * as SP from "../../speicher.js";
+import { sofortOderKlassisch } from "../../lib/sofortweg.js";
+import { genehmigungVeraltet, abwesenheitHinweis, eintragHinweis, bewusstBestaetigt } from "../../lib/veraltet.js";
+import { einsatzBeantworten, zelleSetzen } from "../../lib/entwurfsweg.js";
+import { einteilungenImZeitraum, mitFreigabeSchreiben, vorGestern, HINDERNIS_TEXT } from "../../lib/abwesenheit-einteilungen.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
+import { austrittWertFehler, austrittWeitZurueck } from "../../../server/lib/austritt.mjs";
+import { aktuellerBeginn } from "../../../server/lib/beschaeftigung.mjs";
 import { monatText } from "../../../server/lib/monatsabschluss.mjs";
+import { klaerungenImMonat, KLAERUNGSFRIST_HINWEIS_LOHN } from "../../../server/lib/korrektur-klaerungsfrist.mjs";
 
 import { nurKorrekturGrund, bestaetigungsGrund } from "../../istdaten.js";
+import { PRUEFSTAND } from "../../../server/lib/pruefstand.mjs";
 import { rolle } from "../../lib/rollen.js";
 import { krankSchrittErlaubt } from "../../../server/lib/krankmeldung.mjs";
 import { krankRolle } from "../../lib/berechtigung.js";
-import { mitModellen, mitZuordnungen, modelleMitDienstart, darfSchichtmodelle } from "../../lib/schichtmodelle-pflege.js";
+import { mitModellen, mitZuordnungen, mitFassungen, modelleMitDienstart, darfSchichtmodelle } from "../../lib/schichtmodelle-pflege.js";
 import { schichtmodellPflegeAn } from "../../lib/schichtmodell-schalter.js";
+import { nurVergangenVerwendet } from "../../lib/dienstart-archiv.js";
+import { darfHoechstzahlUeberschreiten } from "../../../server/lib/bestaetigungen.mjs";
+import { behalten } from "../../lib/mitteilungsliste.js";
+import { tauschEntscheidungMitteilungen } from "../../lib/tauschgesuche.js";
+import { tauschKonflikte } from "../../lib/tausch-konflikte.js";
+import { personalnummerFehler } from "../../lib/stammdaten-person.js";
 
 /** Datenreview PR #130 (5): Zugehörigkeit null-sicher sortieren — ab null/leer („von Anfang an“) vor jedem
  *  Datum, gleiche Werte in der bisherigen Reihenfolge (stabile Sortierung, deterministisch). Nicht exportiert:
@@ -24,18 +41,43 @@ const abSchluessel = (z) => (z && typeof z.ab === "string" ? z.ab : "");
 const zugehoerigkeitSortiert = (liste) => [...liste]
   .sort((a, b) => (abSchluessel(a) < abSchluessel(b) ? -1 : abSchluessel(a) > abSchluessel(b) ? 1 : 0));
 
+/* Der erneute Versuch nach einem Fehler trägt dieselbe clientEventId (war die erste Meldung doch gespeichert, kommt
+   derselbe Fall zurück statt eines zweiten); erst der Erfolg verbraucht sie. Nur im Speicher des Reiters. */
+const krankKennungen = new Map();
+
+/* Anträge, deren Speichern noch nicht bestätigt ist (nur im Speicher des Reiters). */
+const antragLaeufe = new Map();
+const ANTRAG_OFFEN = "Noch nicht gespeichert — die Angaben bleiben hier stehen. Bitte erneut senden.";
+/* Spätestens dann ist der Knopf wieder frei (länger als SCHREIBEN_ZEITGRENZE). */
+const ANTRAG_WARTEN_MAX = 60000;
+/** Antwort des nächsten Sendeversuchs: true oder { fehler }. */
+const antragAntwort = (lauf) => new Promise((ja) => {
+  let uhr = null;
+  const f = (r) => { clearTimeout(uhr); lauf.warten.delete(f); ja(r); };
+  uhr = setTimeout(() => f({ fehler: ANTRAG_OFFEN }), ANTRAG_WARTEN_MAX);
+  lauf.warten.add(f);
+});
+const antragMelden = (lauf, r) => { for (const f of [...lauf.warten]) f(r); };
+
 export function aktionenPlan(k) {
-  const { jetzt, mUpd, melde, ref, serverstandNachladen, setKrank, setView, setVorbelegung, sitz, upd, wer } = k;
+  const { jetzt, mUpd, melde, ref, serverstandNachladen, setKrank, setView, setVorbelegung, sitz, wer } = k;
   /* `akt` ist beim Aufbau noch nicht fertig: Glieder erst beim Aufruf aus k lesen. */
   const akt = { get stempelKorrigieren() { return k.akt.stempelKorrigieren; } };
+  /* „genehmigt“, „abgelehnt“, „freigegeben“ erst, wenn der Server den Stand mit der Änderung angenommen hat. Bis dahin
+     meldet bei einem Fehlschlag nur die Leiste „Nicht gespeichert“; gelingt ein erneutes Senden, folgt die Meldung. */
+  const meldeNachSpeichern = (text, mid, erkennt) => SP.bestaetigungErwarten(
+    (b) => (b.mandanten || []).some((m) => m.id === mid && erkennt(m)), () => melde(text), () => {});
   /* RB-2: Krankmeldung ohne Recht zur endgültigen Bestätigung — über den Server, Status „eingegangen“. */
   const krankMeldenServer = async (pid, von, bis, notiz) => {
+    /* clientEventId (Review RB-2, L1): eine Netzwiederholung liefert denselben Fall statt eines zweiten. */
+    const angabe = JSON.stringify([sitz.mandant.id, sitz.person && sitz.person.id, pid, von, bis, notiz || ""]);
+    if (!krankKennungen.has(angabe)) krankKennungen.set(angabe, uid("km"));
     try {
-      /* clientEventId (Review RB-2, L1): eine Netzwiederholung liefert denselben Fall statt eines zweiten. */
-      const erg = await SP.krankmeldung("melden", { personId: pid, von, bis, ...(notiz ? { notiz } : {}), clientEventId: uid("km") });
+      const erg = await SP.krankmeldung("melden", { personId: pid, von, bis, ...(notiz ? { notiz } : {}), clientEventId: krankKennungen.get(angabe) });
+      krankKennungen.delete(angabe);
       await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
         : { ...m, krankmeldungen: [{ id: erg.fall.id, personId: pid, von, bis, ...(notiz ? { notiz } : {}), status: erg.fall.status },
-          ...(m.krankmeldungen || [])] }) }));
+          ...(m.krankmeldungen || []).filter((f) => !f || f.id !== erg.fall.id)] }) }));
       melde("Krankmeldung eingegangen · wirksam, sobald Planung oder Leitung sie endgültig bestätigt.");
       return true;
     } catch (e) {
@@ -43,14 +85,34 @@ export function aktionenPlan(k) {
       return false;
     }
   };
+  /* Der Betrieb, wie er gerade im Zustand steht (ohne ref: der der Sitzung). */
+  const stand = () => {
+    const s = ref && ref.current;
+    return (s && (s.mandanten || []).find((x) => x.id === s.session.mandantId)) || sitz.mandant;
+  };
+  /* Stehen im Zeitraum ausdrückliche Einteilungen und ist noch nichts gewählt, wird erst gefragt (true: nichts schreiben).
+     Dieselbe Frage steht nur einmal an (Doppelklick, Taste „G“). */
+  const erstFragen = (f) => {
+    const m = stand();
+    const zellen = einteilungenImZeitraum(sitz, m, f.pid, f.von, f.bis);
+    if (!zellen.length) return false;
+    const frage = { ...f, zellen, mandantId: m.id, schluessel: f.antragId || `${f.pid}|${f.art}|${f.von}|${f.bis}` };
+    k.setEinteilungsfragen((q) => (q.some((x) => x.schluessel === frage.schluessel) ? q : [...q, frage]));
+    return true;
+  };
+  /* Die Wahl der Rückfrage; Mitternacht dazwischen: was inzwischen vor gestern liegt, bleibt stehen. */
+  const gewaehlt = (wahl) => ((wahl && wahl.freigeben) || []).filter((z) => !vorGestern(z.tag));
   return {
       /* --- Plan --- */
-      setzeAbweichung: (pid, d, dienstId) => mUpd((m) => {
+      /* ANW-T03-1: `best` aus dem Warndialog (Tagesfenster) — die Bestätigungen gehen mit derselben Änderung zum Server
+         (bisheriger Weg und Sofortweg); der Entwurf prüft erst bei der Veröffentlichung. */
+      setzeAbweichung: (pid, d, dienstId, best) => zelleSetzen(k, { pid, d, wert: dienstId, ...(best ? { best } : {}) }, () => mUpd((m) => {
         const p = m.personen.find((x) => x.id === pid); if (!p) return m;
         const eid = einheitAm(p, d);
         if (!darfEinheit({ db: ref.current, mandant: m, person: sitz.person, rolle: "kunde" }, eid)) { melde("Keine Berechtigung für diesen Bereich."); return m; }
-        /* IMP-6 Planwirkung (Vorgabe aus): bei AN der Plan nach dem Modell der Person; aus wörtlich wie bisher. */
-        const plan = schichtfolgeAm(m, p, d, () => (eid ? einheitDienst(m, eid, d) : null));
+        /* Review W10 L-22: der Plan der Person (planDienst: Planwirkung, Springer, nicht im Schichtdienst, Teilzeit) — vorher
+           die rohe Gruppenfolge, sodass „F“ für einen Springer die Abweichung löschte und die Person frei hatte. */
+        const plan = planDienst(m, p, d, eid);
         const ab = { ...m.abweichungen }, key = `${pid}|${d}`;
         const vorher = ab[key] !== undefined ? ab[key] : plan;
         /* Teilrollen: außerhalb des Fensters des Servers ist der Plan unbekannt — ausdrücklich speichern, der Server entscheidet. */
@@ -58,17 +120,51 @@ export function aktionenPlan(k) {
         const nachher = ab[key] !== undefined ? ab[key] : plan;
         let next = { ...m, abweichungen: ab };
         if (vorher !== nachher) {
+          if (best) next = bestaetigungVermerken(next, best, wer(), "plan");
           const vl = vorlauf(d);
           next = { ...next, aenderungen: [{ id: uid("c"), personId: pid, datum: d, von: vorher || "-",
             nach: nachher || "-", zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), regelstand: REGELSTAND.version, vorlauf: vl }, ...(next.aenderungen || [])].slice(0, 800) };
           if (istFreigegeben(m, d.slice(0, 7))) {
             const nam = (x) => x === "-" || !x ? "frei" : (m.dienstarten.find((y) => y.id === x) || {}).name || x;
             next = { ...next, nachrichten: [baueMitteilung(next, pid, "planGeaendert", `Dienst am ${fKurz(d)} geändert`,
-              `${nam(vorher)} → ${nam(nachher)}${vl < 14 ? ` · ${vl} Tage Vorlauf` : ""}`, "meine", d), ...(next.nachrichten || [])].slice(0, 400) };
+              `${nam(vorher)} → ${nam(nachher)}${vl < 14 ? ` · ${vl} Tage Vorlauf` : ""}`, "meine", d), ...(next.nachrichten || [])].filter(behalten) };
           }
         }
         return next;
-      }, null),
+      }, null)),
+
+      /* ANW-T03-1 (B2, Review): Eine abgewiesene Einteilung zurücknehmen = die Zelle auf den Stand setzen, den der Server
+         gespeichert hat — frisch gelesen (liesZumVergleich: kein ETag, kein Übernehmen des Bestands), nie aus dem
+         Änderungsprotokoll geraten (das fehlt etwa nach rundeUebernehmen, und nach A gespeichert → B → C abgewiesen
+         nennt es B). Ist der Stand nicht sicher bekannt (Lesen gescheitert, Betrieb oder Feld fehlt), ändert sich nichts.
+         Mitgenommen: lokale Protokoll- und Mitteilungseinträge genau dieser Zelle, die der Server nicht kennt.
+         @returns {Promise<boolean>} zurückgenommen */
+      zelleAufServerstand: async (pid, d) => {
+        const mid = ((ref.current || {}).session || {}).mandantId;
+        let ms = null;
+        try {
+          const srv = await SP.liesZumVergleich();
+          ms = (Array.isArray(srv && srv.mandanten) ? srv.mandanten : []).find((x) => x && x.id === mid) || null;
+        } catch { ms = null; }
+        if (!ms || !ms.abweichungen || typeof ms.abweichungen !== "object") {
+          melde("Der gespeicherte Stand ließ sich nicht sicher lesen — nichts geändert. Bitte erneut versuchen oder die Seite neu laden.");
+          return false;
+        }
+        const key = `${pid}|${d}`;
+        const hat = Object.prototype.hasOwnProperty.call(ms.abweichungen, key);
+        const wert = ms.abweichungen[key];
+        const aendBekannt = new Set((ms.aenderungen || []).map((a) => a && a.id));
+        const nachrBekannt = new Set((ms.nachrichten || []).map((n) => n && n.id));
+        mUpd((m) => {
+          const ab = { ...m.abweichungen };
+          if (hat) ab[key] = wert; else delete ab[key];
+          return { ...m, abweichungen: ab,
+            aenderungen: (m.aenderungen || []).filter((a) => !(a && String(a.personId) === String(pid) && a.datum === d && !aendBekannt.has(a.id))),
+            nachrichten: (m.nachrichten || []).filter((n) => !(n && n.art === "planGeaendert" && String(n.personId) === String(pid)
+              && n.tag === d && !nachrBekannt.has(n.id))) };
+        }, "Einteilung auf den gespeicherten Stand zurückgenommen");
+        return true;
+      },
 
       /* --- Krankmeldung, Ersatz, Freigabe, Zeiten, Einschränkungen --- */
       oeffneKrankmeldung: (pid, von, bis) => setKrank({ pid: pid || "",
@@ -101,21 +197,23 @@ export function aktionenPlan(k) {
         const p = m.personen.find((x) => x.id === pid);
         const betroffen = [];
         for (let d = von; d <= bis; d = addDays(d, 1)) if (personTag(m, p, d).dienstId) betroffen.push(d);
-        const plan = m.personen.filter((x) => ["leitung", "planer"].includes(x.rolle)
-          || (x.rolle === "subplaner" && x.bereich === einheitAm(p, von)));
+        /* Nicht an Ausgeschiedene, Gesperrte oder Anonymisierte (wie krankEmpfaenger am Server). */
+        const plan = m.personen.filter((x) => imDienst(x, heute()) && !x.anonym && (["leitung", "planer"].includes(x.rolle)
+          || (x.rolle === "subplaner" && x.bereich === einheitAm(p, von))));
         const nachr = plan.map((x) => baueMitteilung(m, x.id, "planGeaendert",
           `Krankmeldung: ${p.vorname} ${p.nachname}`,
           `${fKurz(von)} bis ${fKurz(bis)} · ${betroffen.length} betroffene Dienste${notiz ? ` · ${notiz}` : ""}`,
           "lage")).filter(Boolean);
         melde(`Krankmeldung erfasst · ${betroffen.length} betroffene Dienste.`);
         return { ...m, abwesenheiten: [...m.abwesenheiten, { id: uid("a"), personId: pid, art: "krank", von, bis, notiz }],
-          nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Krankmeldung erfasst"),
-      setzeEinsprung: (pid, d, dienstId, best) => mUpd((m0) => {
+      setzeEinsprung: (pid, d, dienstId, best) => sofortOderKlassisch(k, "einsprung", { pid, d, dienstId, best }, () => mUpd((m0) => {
         let m = m0;
         const p = m.personen.find((x) => x.id === pid);
         const da = m.dienstarten.find((x) => x.id === dienstId);
         if (!p) { melde("Person nicht gefunden."); return m; }
+        if (!imDienst(p, d)) { melde(`${p.vorname} ${p.nachname} ist am ${fKurz(d)} nicht beschäftigt. Nichts geändert.`); return m; }
         const sperre = schutzSperre(m, p, d, da);
         if (sperre) { melde(`Nicht möglich: ${sperre.text}.`); return m; }
         /* Eine bestehende Abwesenheit schlägt jede Einteilung — sonst wird
@@ -145,29 +243,35 @@ export function aktionenPlan(k) {
             ? `${p.vorname} ${p.nachname} für ${fKurz(d)} umgeteilt.`
             : `${p.vorname} ${p.nachname} für ${fKurz(d)} eingeteilt.`);
         m = bestaetigungVermerken(m, best, wer(), "einsprung");
-        if (nachrAbw.length) m = { ...m, nachrichten: [...nachrAbw, ...(m.nachrichten || [])].slice(0, 400) };
+        if (nachrAbw.length) m = { ...m, nachrichten: [...nachrAbw, ...(m.nachrichten || [])].filter(behalten) };
         return { ...m,
           abweichungen: { ...m.abweichungen, [`${pid}|${d}`]: dienstId },
           einspruenge: [{ id: uid("s"), personId: pid, datum: d, dienstId, zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) }, ...(m.einspruenge || [])].slice(0, 500),
           aenderungen: [{ id: uid("c"), personId: pid, datum: d, von: "-", nach: dienstId,
             zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), regelstand: REGELSTAND.version, vorlauf: vorlauf(d) }, ...(m.aenderungen || [])].slice(0, 800),
           nachrichten: [baueMitteilung(m, pid, "planGeaendert", `Zusätzlicher Dienst am ${fKurz(d)}`,
-            `${da ? da.name : dienstId} · ${da ? `${da.start}–${da.ende}` : ""} · als Ersatz eingeteilt`, "meine", d), ...(m.nachrichten || [])].slice(0, 400) };
-      }, "Ersatz eingeteilt"),
+            `${da ? da.name : dienstId} · ${da ? `${da.start}–${da.ende}${zweiterZeiten(da)}` : ""} · als Ersatz eingeteilt`, "meine", d), ...(m.nachrichten || [])].filter(behalten) };
+      }, "Ersatz eingeteilt")),
       freigeben: (ym2) => mUpd((m) => {
+        const zeit = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
         const alt = freigabeStand(m, ym2);
         const stand = (alt ? alt.stand : 0) + 1;
         const wer = `${sitz.person.vorname} ${sitz.person.nachname}`;
-        const nachr = m.personen.filter((p) => imDienst(p, heute())).map((p) =>
+        const nachr = m.personen.filter((p) => imDienst(p, heute()) && !p.anonym).map((p) =>
           baueMitteilung(m, p.id, "planFreigegeben",
             `Dienstplan ${MON[Number(ym2.slice(5)) - 1]} ${ym2.slice(0, 4)} freigegeben`,
             stand === 1 ? "Der Plan ist ab sofort verbindlich."
               : `Stand ${stand} — der Plan wurde nach Änderungen erneut freigegeben.`,
             "meine")).filter(Boolean);
-        melde(`Plan freigegeben · Stand ${stand}.`);
-        return { ...m, freigaben: { ...(m.freigaben || {}), [ym2]: { stand, zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), durch: wer } },
-          planstaende: { ...(m.planstaende || {}), [ym2]: planAbbild(m, ym2) },
-          nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+        meldeNachSpeichern(`Plan freigegeben · Stand ${stand}.`, m.id, (x) => {
+          const f = (x.freigaben || {})[ym2];
+          return !!f && f.stand === stand && f.zeit === zeit && f.durch === wer; });
+        /* § 5 ArbZG: derselbe Vermerk, den der Server setzt (seiner zählt) — sonst fehlte der Hinweis an der Freigabe bis zum Neuladen. */
+        const ruhe = ruhezeitVermerk(m, ym2);
+        return { ...m, freigaben: { ...(m.freigaben || {}), [ym2]: { stand, zeit, durch: wer,
+          ...(ruhe.unterschreitungen || ruhe.ausnahmenAbs2 ? { ruhezeit: ruhe } : {}) } },
+          planstaende: { ...planstaendeBegrenzen(m.planstaende, ym2, heute()), [ym2]: planAbbild(m, ym2) },
+          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Plan freigegeben"),
       /* Die eigene Zeit bestätigt der Server über einen eigenen Weg und sagt,
          ob es geklappt hat; erst dann wird hier nachgezogen. Vorher verschwand
@@ -179,11 +283,13 @@ export function aktionenPlan(k) {
       /* Stempelkorrektur (WP-06): Die Ist-Zeit eines gestempelten Tages
          ändert nur der Server, als Ereignis mit Grund am Stempel — das
          Original bleibt. Übernommen wird, was er gespeichert hat. */
-      stempelKorrigieren: async (pid, d, start, ende, grund, pause) => {
+      /* Vom Server geschrieben (Korrektur, Antrag, Entscheidung, Bestätigung): über serverstandNachladen übernehmen — kein
+         „Rückgängig“-Schritt, der alte Stand ließe sich nicht zurückschreiben (Konfliktdialog). */
+      stempelKorrigieren: async (pid, d, start, ende, grund, pause, zweiterAbschnitt) => {
         try {
-          const erg = await SP.stempelKorrektur(pid, d, start, ende, grund, pause);
+          const erg = await SP.stempelKorrektur(pid, d, start, ende, grund, pause, zweiterAbschnitt);
           const k = `${pid}|${d}`;
-          upd((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
+          await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: erg.eintrag },
               erfassung: { ...(m.erfassung || {}), [k]: erg.erfassung } }) }));
           melde(korrekturMeldung(erg));
@@ -198,22 +304,37 @@ export function aktionenPlan(k) {
       /* Monatsabschluss (WP-16): Abschließen (Leitung, Planung) und Wiederöffnen (nur Leitung, mit Grund)
          laufen über den Server; übernommen wird der Eintrag, den er gespeichert hat. Offene Prüffälle:
          einmal nachfragen, dann ausdrücklich „trotzdem“. */
-      monatAbschliessen: async (monat) => {
+      monatAbschliessen: async (monat, extra = {}) => {
+        /* W152 (TEILPUT-STUFE2.md Abschnitt 11): 503 SPEICHERN_BELEGT heißt, der Abschluss stand länger als 15 s hinter
+           anderen Schreibvorgängen (meist Stempel zum Schichtwechsel). Der Server hat nichts geschrieben, der Monat ist
+           offen. Das soll die Meldung so sagen, mit einer Wartezeit, nach der sich ein neuer Versuch lohnt. */
+        const zusatz = extra && extra.ohneZweiteFreigabe && typeof extra.ohneZweiteFreigabe.grund === "string"
+          ? { ohneZweiteFreigabe: { grund: extra.ohneZweiteFreigabe.grund } } : {};
+        const ausnahmeText = zusatz.ohneZweiteFreigabe ? " (ohne zweite Freigabe — Begründung steht im Verlauf)" : "";
+        const fehlerText = (e) => (e && e.code === "SPEICHERN_BELEGT"
+          ? "Der Monat ist nicht abgeschlossen: Gerade wird sehr viel gespeichert (etwa viele Stempel zum Schichtwechsel). "
+            + "Es wurde nichts geändert. Bitte in ein bis zwei Minuten noch einmal abschließen."
+          : (e && e.message) || "Der Monat ließ sich nicht abschließen.");
         const uebernehmen = (erg) => serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
           : { ...m, monatsabschluss: { ...(m.monatsabschluss || {}), [monat]: erg.eintrag } }) }));
         try {
-          await uebernehmen(await SP.monatsabschluss("abschliessen", monat));
-          melde("Monat abgeschlossen — Ist-Zeiten, Stempel, Korrekturen und Anträge dieses Monats sind gesperrt.");
+          const erg = await SP.monatsabschluss("abschliessen", monat, zusatz); await uebernehmen(erg);
+          /* W9-Lohn 7: Hinweise des Servers (nur mit Schalter, z. B. „Übertrag ins Folgejahr prüfen (Δ … h)“) anhängen. */
+          melde(`Monat abgeschlossen${ausnahmeText} — Ist-Zeiten, Stempel, Korrekturen und Anträge dieses Monats sind gesperrt.`
+            + (erg && Array.isArray(erg.hinweise) && erg.hinweise.length ? ` Hinweis: ${erg.hinweise.join(" · ")}` : ""));
           return true;
         } catch (e) {
-          if (e && e.code === "ABSCHLUSS_PRUEFFAELLE" && typeof window !== "undefined" && window.confirm(e.message)) {
+          if (e && e.code === "ABSCHLUSS_PRUEFFAELLE"
+            && rueckfrageVerfuegbar()
+            && await bestaetigeDialog(e.message, { titel: "Trotz Prüffällen abschließen?", jaText: "Trotzdem abschließen", neinText: "Abbrechen", gefahr: true })) {
             try {
-              await uebernehmen(await SP.monatsabschluss("abschliessen", monat, { trotzPrueffaellen: true }));
-              melde("Monat abgeschlossen — die offenen Prüffälle stehen im Verlauf.");
+              const erg = await SP.monatsabschluss("abschliessen", monat, { trotzPrueffaellen: true, ...zusatz }); await uebernehmen(erg);
+              melde(`Monat abgeschlossen${ausnahmeText} — die offenen Prüffälle stehen im Verlauf.`
+                + (erg && Array.isArray(erg.hinweise) && erg.hinweise.length ? ` Hinweis: ${erg.hinweise.join(" · ")}` : ""));
               return true;
-            } catch (e2) { melde(e2.message || "Der Monat ließ sich nicht abschließen."); return false; }
+            } catch (e2) { melde(fehlerText(e2)); return false; }
           }
-          melde((e && e.message) || "Der Monat ließ sich nicht abschließen.");
+          melde(fehlerText(e));
           return false;
         }
       },
@@ -230,7 +351,7 @@ export function aktionenPlan(k) {
         }
       },
       /* Lohnexport bestätigen (WP-16 Nachtrag, Betreiberentscheidung 2026-11-03): Wann, Wer, Prüfsumme — sperrt einfaches Wiederöffnen. */
-      lohnexportBestaetigen: async (monat, trotzVormonat = null) => {
+      lohnexportBestaetigen: async (monat, trotzVormonat = null, ohneZweiteFreigabe = null) => {
         /* Bestätigt wird genau die ausgegebene Datei (WP-16, Nachtrag dritter Review H-2): Prüfsumme, Abschluss, Revision
            und Zeilen-Prüfsumme des Standes, aus dem sie entstand. Der Server vergleicht mit dem heutigen Abschluss.
            Der ausgegebene Stand gilt nur in dieser Sitzung — nach dem Neuladen erst die Lohnausgabe neu erzeugen
@@ -242,11 +363,18 @@ export function aktionenPlan(k) {
            (Kategorie und Begründung aus dem Monatsabschluss) bestätigt der Server nicht. */
         const rf = lohnexportRueckfrage(sitz.mandant, monat);
         if (rf.vormonate && !trotzVormonat) { melde(`${rf.text} Bestätigen nur mit Kategorie und Begründung.`); return false; }
-        if (!window.confirm(`Lohnexport für ${monatText(monat)} bestätigen (Revision ${exportStand.revision}, Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?`
+        /* W193 (F12 C): ungeklärte Anträge in eigener Sache — nur solche mit Frist (der Server setzt sie nur mit Schalter). */
+        const klaerungK = klaerungenImMonat(sitz.mandant, monat, { nurMitFrist: true });
+        const ug = ungepruefteIstZeiten(sitz.mandant, monat);   // Entscheidung 14.12.2026 Nr. 6
+        if (!(await bestaetigeDialog(`Lohnexport für ${monatText(monat)} bestätigen (Revision ${exportStand.revision}, Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?`
+          + (ug ? `\n\n${ug.text}` : "")
+          + (klaerungK.offen ? `\n\n${KLAERUNGSFRIST_HINWEIS_LOHN(klaerungK)}` : "")
           + (rf.vormonate ? `\n\n${rf.text}\nBegründung: ${trotzVormonat.grund}` : "")
-          + "\n\nDanach lässt sich der Monat nicht mehr einfach wiederöffnen — Änderungen brauchen den Korrekturprozess.")) return false;
+          + (ohneZweiteFreigabe ? `\n\nOhne zweite Freigabe (einzige freigabeberechtigte Person). Begründung: ${ohneZweiteFreigabe.grund}` : "")
+          + "\n\nDanach lässt sich der Monat nicht mehr einfach wiederöffnen — Änderungen brauchen den Korrekturprozess.",
+        { titel: "Lohnexport bestätigen", jaText: "Lohnexport bestätigen", neinText: "Abbrechen", gefahr: true }))) return false;
         try {
-          const erg = await SP.monatsabschluss("lohnexport", monat, { exportStand, trotzVormonat });
+          const erg = await SP.monatsabschluss("lohnexport", monat, { exportStand, trotzVormonat, ohneZweiteFreigabe });
           EXPORT_STAND.delete(schluessel);
           await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, monatsabschluss: { ...(m.monatsabschluss || {}), [monat]: erg.eintrag } }) }));
@@ -258,6 +386,28 @@ export function aktionenPlan(k) {
           return false;
         }
       },
+      /* W9-Lohn 5 (CENTRIC_LOHN_ZWEITE_FREIGABE): den ausgegebenen Stand des ersten Lohnexports freigeben — bestätigen muss
+         danach eine andere Person. Der Stand bleibt in der Sitzung, die Freigabe bindet der Server an Prüfsumme und Zeilen. */
+      lohnexportFreigeben: async (monat) => {
+        const exportStand = EXPORT_STAND.get(`${sitz.mandant.id}|${monat}`);
+        if (!exportStand) { melde(`Bitte zuerst die Lohnausgabe für ${monatText(monat)} erzeugen — freigegeben wird genau die ausgegebene Datei.`); return false; }
+        const klaerungF = klaerungenImMonat(sitz.mandant, monat, { nurMitFrist: true });   // W193 (F12 C), wie beim Bestätigen
+        const ug = ungepruefteIstZeiten(sitz.mandant, monat);
+        if (!(await bestaetigeDialog(`Lohnexport für ${monatText(monat)} freigeben (Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?\n\nBestätigen muss danach eine andere Person.`
+          + (ug ? `\n\n${ug.text}` : "")
+          + (klaerungF.offen ? `\n\n${KLAERUNGSFRIST_HINWEIS_LOHN(klaerungF)}` : ""),
+        { titel: "Lohnexport freigeben", jaText: "Lohnexport freigeben", neinText: "Abbrechen" }))) return false;
+        try {
+          const erg = await SP.monatsabschluss("lohnexport-freigeben", monat, { exportStand });
+          await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
+            : { ...m, monatsabschluss: { ...(m.monatsabschluss || {}), [monat]: erg.eintrag } }) }));
+          melde("Lohnexport freigegeben — bestätigen muss eine andere Person.");
+          return true;
+        } catch (e) {
+          melde((e && e.message) || "Der Lohnexport ließ sich nicht freigeben.");
+          return false;
+        }
+      },
       /* WP-16c: Korrekturrevision nach bestätigtem Lohnexport (der Server entscheidet; die Differenz kommt mit dem Fehler). */
       monatKorrektur: async (aktion, monat, extra = {}) => {
         try {
@@ -266,7 +416,10 @@ export function aktionenPlan(k) {
           await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, monatsabschluss: { ...(m.monatsabschluss || {}), [monat]: erg.eintrag } }) }));
           melde(aktion === "korrektur-beginnen" ? "Korrektur begonnen — der exportierte Stand ist als Revision abgelegt."
-            : aktion === "korrektur-verwerfen" ? "Korrektur verworfen." : "Freigabe gespeichert.");
+            : aktion === "korrektur-verwerfen" ? "Korrektur verworfen."
+            : aktion === "klaerung-oeffnen" ? "Klärungsvorgang eröffnet — es werden keine Werte ergänzt."
+            : aktion === "klaerung-vermerken" ? "Vermerk gespeichert."
+            : aktion === "klaerung-schliessen" ? "Klärungsvorgang geschlossen." : "Freigabe gespeichert.");
           return { ok: true, ...erg };
         } catch (e) {
           if (e && e.code === "KORREKTUR_DIFFERENZ_FEHLT" && e.differenz) return { ok: false, differenz: e.differenz };
@@ -282,20 +435,23 @@ export function aktionenPlan(k) {
         try {
           const erg = await SP.korrekturAntrag(datum, start, ende, pause, grund);
           const k = `${sitz.person.id}|${datum}`;
-          upd((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
+          await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: erg.eintrag } }) }));
-          melde("Antrag gestellt — die Leitung entscheidet. Dein Stempel bleibt unverändert.");
+          /* W193 Nacharbeit (Lücke 3): den Hinweis des Servers zeigen (Klärungsfall, Frist), sonst den festen Text. */
+          melde(erg && typeof erg.hinweis === "string" && erg.hinweis ? erg.hinweis : "Antrag gestellt — die Leitung entscheidet. Dein Stempel bleibt unverändert.");
           return true;
         } catch (e) {
-          melde(e.message || "Der Antrag ließ sich nicht stellen.");
-          return false;
+          /* W9-B6: die Begründung auch zurück ins Formular (am Feld), nicht nur in die Statuszeile. */
+          const fehler = (e && e.message) || "Der Antrag ließ sich nicht stellen.";
+          melde(fehler);
+          return { fehler };
         }
       },
-      korrekturEntscheiden: async (pid, datum, antragId, entscheidung, begruendung) => {
+      korrekturEntscheiden: async (pid, datum, antragId, entscheidung, begruendung, nachklaerung) => {
         try {
-          const erg = await SP.korrekturEntscheiden(pid, datum, antragId, entscheidung, begruendung);
+          const erg = await SP.korrekturEntscheiden(pid, datum, antragId, entscheidung, begruendung, nachklaerung);
           const k = `${pid}|${datum}`;
-          upd((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
+          await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: erg.eintrag },
               ...(erg.erfassung ? { erfassung: { ...(m.erfassung || {}), [k]: erg.erfassung } } : {}) }) }));
           melde(entscheidung === "genehmigt" ? korrekturMeldung(erg)
@@ -303,7 +459,58 @@ export function aktionenPlan(k) {
           return true;
         } catch (e) {
           melde(e.message || "Die Entscheidung ließ sich nicht speichern.");
-          return false;
+          /* W193 (F12 C): Klärungsfrist abgelaufen — die Ansicht bietet den nachträglichen Klärungsweg mit Begründung an. */
+          return e && e.code === "KLAERUNGSFRIST_ABGELAUFEN" ? { nachklaerung: true } : false;
+        }
+      },
+      /* W8-A: Einzelrecht „Lohnfreigabe“ erteilen/entziehen (POST /api/lohnfreigabe-recht); danach Bestand samt ETag, Verlauf und Nachrichten neu laden. */
+      lohnfreigabeRechtSetzen: async (personId, erteilen) => {
+        try {
+          const erg = await SP.lohnfreigabeRecht({ personId, erteilen });
+          const spiegeln = (s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => {
+            if (m.id !== (s2.session || {}).mandantId || !erg || !erg.ereignis) return m;
+            const ev = erg.ereignis;
+            const personen = (Array.isArray(m.personen) ? m.personen : []).map((p) => {
+              if (String(p.id) !== String(ev.person)) return p;
+              if (ev.aktion === "erteilt") {
+                return { ...p, lohnfreigabe: { am: ev.am, von: ev.von, rolle: p.rolle, kennung: ev.kennung,
+                  ...(ev.betreiberFreigabe === "ausstehend" ? { betreiberFreigabe: { status: "ausstehend", seit: ev.am } } : {}) } };
+              }
+              const { lohnfreigabe: _weg, ...rest } = p;
+              return rest;
+            });
+            const verlauf = [...(Array.isArray(m.lohnfreigabeVerlauf) ? m.lohnfreigabeVerlauf : []), ev];
+            return { ...m, personen, lohnfreigabeVerlauf: verlauf };
+          }) });
+          if (typeof serverstandNachladen === "function") await serverstandNachladen(spiegeln);
+          melde(erteilen
+            ? (erg && erg.hinweis ? `Lohnfreigaberecht erteilt — ${erg.hinweis}` : "Lohnfreigaberecht erteilt.")
+            : "Lohnfreigaberecht entzogen.");
+          return { ok: true, ...erg };
+        } catch (e) {
+          const fehler = (e && e.message) || "Das Lohnfreigaberecht ließ sich nicht ändern.";
+          melde(fehler);
+          return { ok: false, fehler, code: e && e.code, status: e && e.status };
+        }
+      },
+      /* W8-A: Datenrettungsauftrag an einem offenen Klärungsfall (POST /api/korrektur-datenrettungsauftrag); danach Bestand neu laden. */
+      datenrettungBeauftragen: async ({ art = "antrag", personId, datum, antragId, grund }) => {
+        try {
+          const erg = await SP.korrekturDatenrettungsauftrag({ art, personId, datum, antragId, grund });
+          const schluessel = `${personId}|${datum}`;
+          const spiegeln = (s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => {
+            if (m.id !== (s2.session || {}).mandantId || !erg || !erg.eintrag) return m;
+            return art === "selbstauskunft"
+              ? { ...m, erfassung: { ...(m.erfassung || {}), [schluessel]: erg.eintrag } }
+              : { ...m, einstempeln: { ...(m.einstempeln || {}), [schluessel]: erg.eintrag } };
+          }) });
+          if (typeof serverstandNachladen === "function") await serverstandNachladen(spiegeln);
+          melde("Datenrettungsauftrag vermerkt — der Fall bleibt offen.");
+          return { ok: true, ...erg };
+        } catch (e) {
+          const fehler = (e && e.message) || "Der Datenrettungsauftrag ließ sich nicht speichern.";
+          melde(fehler);
+          return { ok: false, fehler, code: e && e.code, status: e && e.status };
         }
       },
       /* Lange Dienste zur Prüfung (WP-17, W1): Die Leitung bestätigt die
@@ -314,29 +521,65 @@ export function aktionenPlan(k) {
         if (!e || nurKorrekturGrund(e.grund)) return;      // WP-14b: Herbstnacht ebenso
         return akt.stempelKorrigieren(pid, d, e.start, e.ende, bestaetigungsGrund(e));
       },
-      bestaetigeZeit: async (pid, d, start, ende, grund) => {
+      bestaetigeZeit: async (pid, d, start, ende, grund, zweiterAbschnitt, pause) => {
         if (!sitz.person || pid !== sitz.person.id) {
           /* Gestempelter Tag: nur als Korrektur (WP-06). */
           if ((sitz.mandant.einstempeln || {})[`${pid}|${d}`])
-            return akt.stempelKorrigieren(pid, d, start, ende, grund || "Zeit durch die Leitung bestätigt");
-          mUpd((m) => ({ ...m,
-            erfassung: { ...(m.erfassung || {}), [`${pid}|${d}`]: { start, ende, bestaetigt: true, grund: grund || "" } } }), null);
+            return akt.stempelKorrigieren(pid, d, start, ende, grund || "Zeit durch die Leitung bestätigt", pause, zweiterAbschnitt);
+          mUpd((m) => {
+            /* Freigegebene Selbstauskunft: Der Antrag bleibt am Eintrag (der Server lässt ihn nicht entfernen), die Korrektur
+               ist als solche gekennzeichnet; Pause und „ungeplant“ bleiben, soweit nicht neu angegeben. */
+            const alt = (m.erfassung || {})[`${pid}|${d}`] || {};
+            const bleibt = alt.selbstauskunft ? { selbstauskunft: alt.selbstauskunft, korrigiert: true,
+              ...(alt.pause !== undefined ? { pause: alt.pause } : {}), ...(alt.ungeplant === true ? { ungeplant: true } : {}) } : {};
+            return { ...m, erfassung: { ...(m.erfassung || {}), [`${pid}|${d}`]: { ...bleibt, start, ende, bestaetigt: true, grund: grund || "", pruefstand: PRUEFSTAND.PERSON,
+              ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }),
+              ...(zweiterAbschnitt ? { zweiterAbschnitt } : {}) } } };
+          }, null);
           return;
         }
         try {
-          const erg = await SP.zeitBestaetigen(d, start, ende, grund);
-          upd((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
+          const erg = await SP.zeitBestaetigen(d, start, ende, grund, pause, zweiterAbschnitt);
+          await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, erfassung: { ...(m.erfassung || {}), [`${pid}|${d}`]: erg.eintrag } }) }));
-          melde("Zeit beantragt — sie zählt nach der Freigabe durch die Leitung (WP-15).");
+          /* W193 Nacharbeit: den Hinweis des Servers zeigen (Klärungsfall, Frist), sonst den festen Text. */
+          melde(erg && typeof erg.hinweis === "string" && erg.hinweis ? erg.hinweis : "Zeit beantragt — sie zählt nach der Freigabe durch die Leitung.");
+          return true;
         } catch (e) {
           melde(e.message || "Die Zeit ließ sich nicht bestätigen.");
+          /* Der Grund auch zurück ins Blatt „Tatsächliche Zeit“, damit die Angaben dort stehen bleiben. */
+          return { fehler: e.message || "Die Zeit ließ sich nicht bestätigen." };
         }
       },
-      setzeEinschraenkung: (pid, k, v) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid
-        ? { ...p, einschraenkungen: { ...(p.einschraenkungen || {}), [k]: v } } : p) }), "Einsatzeinschränkung geändert"),
+      setzeEinschraenkung: (pid, k, v) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => {
+        if (p.id !== pid) return p;
+        const e = { ...(p.einschraenkungen || {}), [k]: v };
+        /* Das Kennzeichen „rein betrieblich“ gehört zur Zahl: ohne Zahl oder bei neuer Zahl ohne Leitung fällt es weg. */
+        if (k === "maxDiensteWoche" && (!v || !darfHoechstzahlUeberschreiten(krankRolle(sitz)))) delete e.maxDiensteWocheBetrieblich;
+        return { ...p, einschraenkungen: e };
+      }) }), "Einsatzeinschränkung geändert"),
+      /* E-13: Bestätigungsaufgabe zu einer vorläufigen Planänderung (Server: plan-vorlaeufig.mjs). „verwerfen“ verwirft nur
+         die Mitteilung, nie die Planänderung. Danach den gespeicherten Stand nachladen (eigener Serverweg). */
+      planMitteilungEntscheiden: async (id, entscheidung) => {
+        try {
+          const { status, daten } = await SP.planMitteilungEntscheiden(id, entscheidung);
+          if (status === 200) {
+            melde(entscheidung === "bestaetigen" ? "Bestätigt – die verbindliche Mitteilung ist verschickt."
+              : "Mitteilung verworfen. Die Planänderung selbst bleibt; bitte ggf. im Plan korrigieren.");
+            if (typeof serverstandNachladen === "function") await serverstandNachladen((s2) => s2);
+          } else {
+            melde(daten.meldung || (status === 409 ? "Diese Aufgabe ist schon erledigt." : status === 403 ? "Nur Leitung und Planung bestätigen Planänderungen."
+              : "Die Aufgabe ließ sich nicht erledigen."));
+          }
+        } catch (e) {
+          melde((e && e.message) || "Die Aufgabe ließ sich nicht erledigen.");
+        }
+      },
+      /* Postfach: Sprung zur betroffenen Ansicht (nur Ziele aus mitteilungsSprung, also aus der eigenen Navigation). */
+      mitteilungAnsehen: (ansicht) => { setView(ansicht); k.setDetail(null); },
       alleGelesen: () => mUpd((m) => ({ ...m, nachrichten: (m.nachrichten || []).map((n) =>
         n.personId === sitz.person.id ? { ...n, gelesen: true } : n) }), null),
-      loescheAbweichung: (pid, d) => mUpd((m) => { const ab = { ...m.abweichungen }; delete ab[`${pid}|${d}`]; return { ...m, abweichungen: ab }; }, null),
+      loescheAbweichung: (pid, d) => zelleSetzen(k, { pid, d, zurueck: true }, () => mUpd((m) => { const ab = { ...m.abweichungen }; delete ab[`${pid}|${d}`]; return { ...m, abweichungen: ab }; }, null)),
       setzeZyklusTag: (i, v) => mUpd((m) => ({ ...m, zyklus: { ...m.zyklus, tage: m.zyklus.tage.map((d, k) => (k === i ? v : d)), vorlage: null } }), "Schichtfolge geändert"),
       setzeZyklusWochen: (w) => mUpd((m) => ({ ...m, zyklus: { ...m.zyklus, wochen: w,
         tage: Array.from({ length: w * 7 }, (_, i) => m.zyklus.tage[i] || "-"), vorlage: null } }), "Zykluslänge geändert"),
@@ -351,16 +594,34 @@ export function aktionenPlan(k) {
          Bibliothek wie der Server geprüft; Wann/Wer/Version setzt der Server. Keine Wirkung auf die Planrechnung. */
       setzeSchichtmodelle: (liste, text) => mUpd((m) => mitModellen(m, liste), text || "Schichtmodelle geändert"),
       setzeSchichtmodellZuordnungen: (pid, liste, text) => mUpd((m) => mitZuordnungen(m, pid, liste), text || "Schichtmodell-Zuordnung geändert"),
+      /* W202 (P2-24 (b)): Fassungen eines Modells mit Gültigkeitsbeginn; geprüft wie oben, Wann/Wer/Version vom Server. */
+      setzeSchichtmodellFassungen: (modellId, liste, text) => mUpd((m) => mitFassungen(m, modellId, liste), text || "Fassungen des Schichtmodells geändert"),
 
       /* --- Dienstarten --- */
       neueDienstart: (f) => mUpd((m) => {
         const id = f.kurz && !m.dienstarten.some((d) => d.id === f.kurz) ? f.kurz : uid("d").toUpperCase().slice(-4);
         return { ...m, dienstarten: [...m.dienstarten, { ...f, id }] };
       }, `Dienstart „${f.name}" angelegt`),
-      aendereDienstart: (id, f) => mUpd((m) => ({ ...m, dienstarten: m.dienstarten.map((d) => d.id === id ? { ...f, id } : d) }), `Dienstart „${f.name}" geändert`),
+      /* W189 (F31 a): Archivstand und Verlauf bleiben beim Bearbeiten erhalten (das Formular kennt sie nicht). */
+      aendereDienstart: (id, f) => mUpd((m) => ({ ...m, dienstarten: m.dienstarten.map((d) => d.id === id ? { ...f, id,
+        ...(d.archiviert === true ? { archiviert: true } : {}), ...(Array.isArray(d.archivVerlauf) ? { archivVerlauf: d.archivVerlauf } : {}) } : d) }), `Dienstart „${f.name}" geändert`),
+      /* W189 (F31 a): archivieren bzw. reaktivieren — nur Leitung und Planung (der Server prüft org.edit/pattern.edit und
+         setzt den Verlauf). Archiviert: für neue Einteilungen nicht mehr angeboten, die Historie bleibt. */
+      archiviereDienstart: (id, an) => mUpd((m) => ({ ...m, dienstarten: m.dienstarten.map((d) => {
+        if (d.id !== id) return d;
+        if (an) return { ...d, archiviert: true };
+        const { archiviert: _weg, ...rest } = d;
+        return rest;
+      }) }), an ? "Dienstart archiviert" : "Dienstart reaktiviert"),
+      /* E-15: Bedarf je Einheit ({} = kein Bedarf hinterlegt; der Server prüft Form und Recht, einheitsbedarf.mjs). */
+      setzeEinheitBedarf: (eid, bedarf) => mUpd((m) => ({ ...m, einheiten: (m.einheiten || []).map((e) => (e && e.id === eid ? { ...e, bedarf } : e)) }),
+        "Bedarf je Einheit geändert"),
       loescheDienstart: (id) => mUpd((m) => {
         const n = m.zyklus.tage.filter((t) => t === id).length + Object.values(m.abweichungen).filter((v) => v === id).length;
-        if (n > 0) { melde(`Dienstart wird noch ${n}× verwendet.`); return m; }
+        if (n > 0) {
+          /* W189 (F31 a): Nur noch vergangene Dienste? Dann ist Archivieren der Weg (Server: DIENSTART_VERWENDET, archivierbar). */
+          melde(nurVergangenVerwendet(m, id, heute()) ? `Dienstart wird noch ${n}× in vergangenen Diensten verwendet. Stattdessen archivieren: Dann wird sie für neue Einteilungen nicht mehr angeboten.`
+            : `Dienstart wird noch ${n}× verwendet.`); return m; }
         /* IMP-6: Ein Schichtmodell, das die Dienstart nennt, sperrt das Löschen (Server: 403 DIENSTART_VERWENDET). */
         const sm = modelleMitDienstart(m, id);
         /* Review #423 H3: Den Weg nur nennen, wenn diese Sitzung ihn hat (Schalter an und Pflegerecht wie der Server). */
@@ -375,30 +636,74 @@ export function aktionenPlan(k) {
         /* Datenreview PR #130 (4): ein geleertes Datumsfeld speichert null (nicht ""), ein ungültiges wird
            abgewiesen — vor dem Speichern, damit kein Protokolleintrag „angelegt“ ohne Person entsteht. */
         const e = eintrittPruefen(f.eintritt);
-        if (!e.ok) { melde(e.fehler); return; }
+        if (!e.ok) { melde(e.fehler); return { fehler: e.fehler }; }
+        /* Personalnummer (optional): dieselbe Prüfung wie bei den Stammdaten; der Server weist ein Doppel ohnehin ab. */
+        const nummer = String(f.personalnummer ?? "").trim();
+        const nrFehler = nummer ? personalnummerFehler(sitz && sitz.mandant, {}, nummer) : null;
+        if (nrFehler) { melde(nrFehler); return { fehler: nrFehler }; }
         mUpd((m) => ({ ...m, personen: [...m.personen, {
         id: uid("p"), vorname: f.vorname, nachname: f.nachname, funktion: f.funktion || "",
+        ...(nummer ? { personalnummer: nummer } : {}),
         /* IMP-1 Review: keine erfundene Adresse — ohne Angabe bleibt die E-Mail leer. */
         email: f.email || "",
         zugehoerigkeit: [{ ab: e.wert, einheitId: f.einheitId }], eintritt: e.wert, austritt: null,
         wochenstunden: f.wochenstunden, urlaubsanspruch: f.urlaubsanspruch, urlaubsuebertrag: 0, stundenuebertrag: 0,
         qualifikationen: [], einfuehrung: { erledigt: false, schritt: 0 }, rolle: f.rolle,
-        bereich: ["leitung", "planer", "betriebsrat"].includes(f.rolle) ? "ALLE" : f.einheitId, status: "aktiv" }] }),
+        bereich: ["leitung", "planer", "betriebsrat"].includes(f.rolle) ? "ALLE" : f.einheitId, status: "aktiv",
+        /* Entscheidung 2026-12-12: gewählte Arbeitstage als Arbeitszeitverteilung ab Eintritt (ohne Eintritt ab heute). */
+        ...(Array.isArray(f.arbeitstage) && f.arbeitstage.length ? { arbeitszeitverteilung: [{ ab: e.wert || heute(), tage: [...f.arbeitstage] }] } : {}) }] }),
         `${f.vorname} ${f.nachname} angelegt als ${rolle(f.rolle).label}`);
+        /* ANW-T03-2: sichtbare Bestätigung, mit der Folge für die Planung. */
+        melde(`${f.vorname} ${f.nachname} wurde angelegt.${e.wert === null ? " Eintritt fehlt: noch nicht planbar."
+          : e.wert > heute() ? ` Planbar ab ${e.wert.split("-").reverse().join(".")}.` : ""}`);
+        return true;
       },
       /* Datenreview PR #130 (2): Eintritt bearbeiten — leer behält das bestehende Datum, gültig wird übernommen,
          ungültig ist ein Fehler (eintrittUebernehmen). */
-      setzeEintritt: (pid, roh) => mUpd((m) => {
-        const p = m.personen.find((x) => x.id === pid); if (!p) return m;
-        const r = eintrittUebernehmen(p, roh);
-        if (!r.ok) { melde(r.fehler); return m; }
-        if (r.wert === (p.eintritt === undefined ? null : p.eintritt)) return m;
-        return { ...m, personen: m.personen.map((x) => (x.id === pid ? { ...x, eintritt: r.wert } : x)) };
-      }, "Eintritt geändert"),
+      setzeEintritt: (pid, roh) => {
+        /* Review W14 L-1: Reicht die Verlegung der ersten Zugehörigkeit in einen Monat mit freigegebenem Plan, wird zuerst
+           nachgefragt (Dienste dieser Monate ändern sich). Ohne Zusage bleibt alles, wie es war. */
+        const vorher = sitz && sitz.mandant && Array.isArray(sitz.mandant.personen) ? sitz.mandant.personen.find((x) => x.id === pid) : null;
+        const rv = vorher ? eintrittUebernehmen(vorher, roh) : null;
+        const plan = rv && rv.ok ? eintrittVerlegung(vorher, rv.wert, sitz.mandant.freigaben) : null;
+        const ausfuehren = (freigabeBestaetigt) => mUpd((m) => {
+          const p = m.personen.find((x) => x.id === pid); if (!p) return m;
+          const r = eintrittUebernehmen(p, roh);
+          if (!r.ok) { melde(r.fehler); return m; }
+          if (r.wert === (p.eintritt === undefined ? null : p.eintritt)) return m;
+          /* W9-B3: Ein vorverlegter Eintritt verlegt den Beginn der ersten Zugehörigkeit mit, wenn sie später begann — sonst gehört die
+             Person dazwischen keiner Schichtgruppe an (Selbststart: Zugehörigkeit ab Starttag). Spätere Abschnitte bleiben. */
+          const v = eintrittVerlegung(p, r.wert, m.freigaben);
+          /* Fail-safe: Ohne Zusage nie in einen freigegebenen Monat verlegen (etwa wenn der Stand sich inzwischen geändert hat). */
+          if (v && v.freigegeben.length && !freigabeBestaetigt) {
+            melde("Eintritt nicht geändert: Die Verlegung reicht in einen freigegebenen Monat."); return m; }
+          const zug = Array.isArray(p.zugehoerigkeit) ? p.zugehoerigkeit : null;
+          const erste = v && zug ? zug.find((z) => z.ab === v.von) : null;
+          const zugehoerigkeit = erste ? zug.map((z) => (z === erste ? { ...z, ab: r.wert } : z)) : p.zugehoerigkeit;
+          /* L-1: nicht still — der Hinweis nennt die Verlegung und ab wann die Dienste neu berechnet werden. */
+          if (v) melde(`${`${p.vorname || ""} ${p.nachname || ""}`.trim() || "Person"}: Eintritt ${fKurz(r.wert)} — erste Zugehörigkeit von `
+            + `${fKurz(v.von)} auf ${fKurz(v.auf)} verlegt, Dienste ab ${fKurz(v.auf)} neu berechnet.`);
+          return { ...m, personen: m.personen.map((x) => (x.id === pid ? { ...x, eintritt: r.wert, ...(zug ? { zugehoerigkeit } : {}) } : x)) };
+        }, "Eintritt geändert");
+        if (plan && plan.freigegeben.length) {
+          const monate = plan.freigegeben.map((ym) => monatText(ym)).join(", ");
+          const frage = `Der Eintritt verlegt die erste Zugehörigkeit von ${fKurz(plan.von)} auf ${fKurz(plan.auf)}. Davon ist der freigegebene Plan `
+            + `für ${monate} betroffen: Dienste ab ${fKurz(plan.auf)} werden neu berechnet. Trotzdem ändern?`;
+          return mitBestaetigung(frage,
+            { titel: "Eintritt ändern?", jaText: "Trotzdem ändern", neinText: "Abbrechen", gefahr: true },
+            () => ausfuehren(true),
+            undefined,
+            () => melde("Eintritt nicht geändert: Die Verlegung reicht in einen freigegebenen Monat."));
+        }
+        ausfuehren(false);
+      },
       setzeRolle: (pid, r) => mUpd((m) => {
-        const p = m.personen.find((x) => x.id === pid);
-        const leitungen = m.personen.filter((x) => x.rolle === "leitung" && x.status === "aktiv" && !x.austritt);
-        if (p.rolle === "leitung" && r !== "leitung" && leitungen.length <= 1) {
+        const p = (m.personen || []).find((x) => x.id === pid);
+        if (!p) return m;
+        const aktivL = (x) => x.rolle === "leitung" && (x.status === undefined || x.status === null || x.status === "aktiv")
+          && !x.anonym && !x.austritt && !x.zugangRuht;
+        const leitungen = (m.personen || []).filter(aktivL);
+        if (aktivL(p) && r !== "leitung" && leitungen.length <= 1) {
           melde("Der letzte Zugang mit Organisationsleitung kann nicht umgestellt werden."); return m; }
         melde(`${p.vorname} ${p.nachname}: ${rolle(r).label}. Die Kosten wurden angepasst.`);
         return { ...m, personen: m.personen.map((x) => x.id === pid ? { ...x, rolle: r, rolleSeit: heute(),
@@ -407,12 +712,65 @@ export function aktionenPlan(k) {
       }, "Zugangsart geändert"),
       versetze: (pid, eid, ab) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid
         ? { ...p, zugehoerigkeit: zugehoerigkeitSortiert([...p.zugehoerigkeit.filter((z) => z.ab !== ab), { ab, einheitId: eid }]) } : p) }), "Versetzung eingetragen"),
-      setzeAustritt: (pid, d) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid ? { ...p, austritt: d } : p) }),
-        d ? "Austritt eingetragen" : "Austritt zurückgenommen"),
+      /* W250: erst prüfen und bei weiter Rückdatierung nachfragen — vor dem Speichern, sonst entstünde ein Protokolleintrag ohne Wirkung. */
+      setzeAustritt: (pid, roh) => {
+        const d = roh ? String(roh).trim() || null : null;
+        const vorher = ref.current.mandanten.find((x) => x.id === ref.current.session.mandantId)?.personen.find((x) => x.id === pid);
+        if (typeof roh === "string" && !d && (!vorher || !vorher.austritt)) return;
+        const ausfuehren = () => {
+          /* S1: War der Austritt schon wirksam, hebt seine Rücknahme oder Verschiebung die Sperre des Zugangs nicht auf. */
+          if (vorher && vorher.austritt && vorher.austritt < heute() && (!d || d >= heute()))
+            melde(`Ein früherer Zugang bleibt gesperrt. ${neuVergebenText(vorher.rolle)}`);
+          mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid ? { ...p, austritt: d } : p) }),
+            d ? "Austritt eingetragen" : "Austritt zurückgenommen");
+        };
+        if (d) {
+          const p = vorher;
+          const fehler = austrittWertFehler(d, p && aktuellerBeginn(p));
+          if (fehler) { melde(fehler); return; }
+          /* Wie beim Rollenwechsel: Ohne eine verbleibende Organisationsleitung käme niemand mehr in die Verwaltung. */
+          const alle = ref.current.mandanten.find((x) => x.id === ref.current.session.mandantId)?.personen || [];
+          const aktivL = (x) => x.rolle === "leitung" && (x.status === undefined || x.status === null || x.status === "aktiv")
+            && !x.anonym && !x.austritt && !x.zugangRuht;
+          if (p && p.rolle === "leitung" && !alle.some((x) => x.id !== pid && aktivL(x))) {
+            melde("Für die letzte Organisationsleitung kann kein Austritt eingetragen werden. Erst eine Nachfolge bestimmen."); return; }
+          /* S1: Ein schon wirksamer Austritt beendet den Zugang; bei einer Leitung kann ihn danach niemand neu vergeben. */
+          const endet = p && p.rolle === "leitung" && d < heute() && !(p.austritt && p.austritt < heute());
+          const weit = austrittWeitZurueck(d, heute());
+          const tagText = d.split("-").reverse().join(".");
+          if (weit || endet) {
+            const frage = [weit ? `Der Austritt ${tagText} liegt mehr als 12 Monate zurück.` : `Austritt zum ${tagText} eintragen?`,
+              "Der Zugang endet damit sofort und bleibt auch nach einer Rücknahme gesperrt.",
+              p && p.rolle === "leitung" ? NEU_VERGEBEN_LEITUNG : "",
+              weit ? "Der nächste Löschlauf kann die Person unwiderruflich anonymisieren. Trotzdem eintragen?" : ""].filter(Boolean).join(" ");
+            return mitBestaetigung(frage,
+              { titel: "Austritt eintragen?", jaText: "Austritt eintragen", neinText: "Abbrechen", gefahr: true },
+              ausfuehren);
+          }
+        }
+        ausfuehren();
+      },
       toggleQual: (pid, qid) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid
         ? { ...p, qualifikationen: p.qualifikationen.includes(qid) ? p.qualifikationen.filter((x) => x !== qid) : [...p.qualifikationen, qid] } : p) }), null),
-      neueAbwesenheit: (pid, art, von, bis) => { mUpd((m) => ({ ...m, abwesenheiten: [...m.abwesenheiten,
-        { id: uid("a"), personId: pid, art, von, bis, notiz: "" }] }), "Abwesenheit eingetragen"); melde("Abwesenheit eingetragen."); },
+      /* `wahl` kommt aus der Rückfrage (einteilungsfrage.jsx): `freigeben` = die freizugebenden Einteilungen, [] = stehen lassen. */
+      neueAbwesenheit: (pid, art, von, bis, wahl) => {
+        /* Doppelabwesenheit nur bewusst; mit `wahl` ist die Frage schon beantwortet. */
+        const hinweis = !wahl && eintragHinweis(stand(), [pid], art, von, bis);
+        if (hinweis && !bewusstBestaetigt(hinweis)) { melde("Abwesenheit nicht eingetragen."); return; }
+        if (!wahl && erstFragen({ pid, art, von, bis })) return;
+        mitFreigabeSchreiben(k, (m) => ({ ...m, abwesenheiten: [...m.abwesenheiten,
+          { id: uid("a"), personId: pid, art, von, bis, notiz: "" }] }), gewaehlt(wahl), "Abwesenheit eingetragen");
+        melde("Abwesenheit eingetragen.");
+      },
+      /* Am Befund „Dienst trotz Abwesenheit“. */
+      dienstFreigeben: (pid, d) => {
+        const z = einteilungenImZeitraum(sitz, stand(), pid, d, d, { amBefund: true })[0];
+        if (!z) { melde("An diesem Tag steht keine Einteilung mehr."); return; }
+        if (z.hindernis) { melde(`Nicht freigegeben: ${HINDERNIS_TEXT[z.hindernis]}.`); return; }
+        mitFreigabeSchreiben(k, null, [z], "Dienst freigegeben");
+        /* Vor gestern kann der Server einen Plan-Nachtrag verlangen — dann ist noch nichts gespeichert. */
+        if (!vorGestern(d)) melde(`Dienst am ${fKurz(d)} freigegeben.`);
+      },
       loescheAbwesenheit: (aid) => mUpd((m) => ({ ...m, abwesenheiten: m.abwesenheiten.filter((a) => a.id !== aid) }), "Abwesenheit gelöscht"),
 
       /* --- Anträge --- */
@@ -425,54 +783,129 @@ export function aktionenPlan(k) {
 
          Gefunden wird über Person, Art und Zeitraum, nicht über die
          Kennung: Die ist bei jedem Klick eine neue. */
+      /* „Antrag abgesendet.“ erst, wenn der Server den Stand mit dem Antrag angenommen hat. Liefert true oder { fehler }.
+         Erneutes Senden eines noch nicht gespeicherten Antrags legt keinen zweiten an, sondern sendet ihn noch einmal. */
       stelleAntrag: (a) => {
-        const schonDa = (sitz.mandant.anfragen || []).some((x) => x.personId === sitz.person.id
-          && x.status === "offen" && (x.typ || "abwesenheit") === (a.typ || "abwesenheit")
-          && x.art === a.art && x.von === a.von && x.bis === a.bis);
-        if (schonDa) { melde("Dieser Antrag liegt bereits offen vor."); return; }
-        mUpd((m) => ({ ...m, anfragen: [{ id: uid("r"), personId: sitz.person.id, status: "offen",
-          erstellt: jetzt(), antwort: "", ...a }, ...m.anfragen] }), "Antrag gestellt");
-        melde("Antrag abgesendet."); },
-      zieheAntragZurueck: (id) => mUpd((m) => ({ ...m, anfragen: m.anfragen.filter((a) => a.id !== id) }), "Antrag zurückgezogen"),
-      beantworteEinsatz: (id, ja) => mUpd((m) => {
-        const a = m.anfragen.find((x) => x.id === id); if (!a) return m;
-        let next = { ...m, anfragen: m.anfragen.map((x) => x.id === id ? { ...x, status: ja ? "genehmigt" : "abgelehnt" } : x) };
-        if (ja) {
-          next = { ...next, abweichungen: { ...next.abweichungen, [`${a.personId}|${a.von}`]: a.dienstId },
-            einspruenge: [{ id: uid("s"), personId: a.personId, datum: a.von, dienstId: a.dienstId,
-              zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) }, ...(next.einspruenge || [])] };
-          // Übrige Anfragen für dieselbe Lücke verfallen
-          next = { ...next, anfragen: next.anfragen.map((x) => (x.typ === "einsatz" && x.von === a.von
-            && x.dienstId === a.dienstId && x.id !== id && x.status === "offen") ? { ...x, status: "abgelehnt", antwort: "anderweitig besetzt" } : x) };
+        const mid = sitz.mandant.id;
+        const typ = a.typ || "abwesenheit";
+        const tauschPartner = (x) => (x.partnerId === null || x.partnerId === undefined || x.partnerId === "" ? "" : String(x.partnerId));
+        const tauschDienst = (x) => (x.dienstId === null || x.dienstId === undefined || x.dienstId === "" ? "" : String(x.dienstId));
+        const schluessel = JSON.stringify(typ === "tausch"
+          ? [mid, sitz.person.id, typ, a.art, a.von, a.bis, tauschPartner(a), tauschDienst(a)]
+          : [mid, sitz.person.id, typ, a.art, a.von, a.bis]);
+        const schonDa = (stand().anfragen || []).find((x) => x.personId === sitz.person.id
+          && x.status === "offen" && (x.typ || "abwesenheit") === typ
+          && x.art === a.art && x.von === a.von && x.bis === a.bis
+          && (typ !== "tausch" || (tauschPartner(x) === tauschPartner(a) && tauschDienst(x) === tauschDienst(a))));
+        const wartend = antragLaeufe.get(schluessel);
+        if (schonDa) {
+          if (!wartend || wartend.id !== schonDa.id) { melde("Dieser Antrag liegt bereits offen vor."); return Promise.resolve(true); }
+          const antwort = antragAntwort(wartend);
+          const nichts = () => antragMelden(wartend, { fehler: ANTRAG_OFFEN });
+          if (Object.keys(a).some((f) => JSON.stringify(a[f]) !== JSON.stringify(schonDa[f])))
+            mUpd((m) => ({ ...m, anfragen: m.anfragen.map((x) => (x.id === wartend.id ? { ...x, ...a } : x)) }), null);
+          else if (SP.ausstehend()) SP.nochmalSchreiben().then((r) => { if (r && (r.nichts || r.gesperrt || r.fremd)) nichts(); }, nichts);
+          else if (!SP.schreibenAusstehend()) nichts();
+          return antwort;
         }
-        melde(ja ? "Zusage erfasst, du bist eingeteilt." : "Absage erfasst.");
-        return next;
-      }, "Einsatzanfrage beantwortet"),
-      entscheideAntrag: (id, ja, text) => mUpd((m) => {
-        const a = m.anfragen.find((x) => x.id === id); if (!a) return m;
+        const lauf = { id: uid("r"), warten: new Set() };
+        antragLaeufe.set(schluessel, lauf);
+        const antwort = antragAntwort(lauf);
+        SP.bestaetigungErwarten((b) => (b.mandanten || []).some((m) => m.id === mid && (m.anfragen || []).some((x) => x.id === lauf.id)),
+          () => { if (antragLaeufe.get(schluessel) === lauf) antragLaeufe.delete(schluessel); melde("Antrag abgesendet."); antragMelden(lauf, true); },
+          () => antragMelden(lauf, { fehler: ANTRAG_OFFEN }));
+        /* Tausch mit festem Partner: beginnt „offen“ — die Zusage gibt die Gegenseite (der Server setzt den Wert ohnehin). */
+        mUpd((m) => ({ ...m, anfragen: [{ id: lauf.id, personId: sitz.person.id, status: "offen",
+          erstellt: jetzt(), antwort: "", ...a, ...(a.typ === "tausch" && a.partnerId ? { partnerAntwort: "offen" } : {}) }, ...m.anfragen] }), "Antrag gestellt");
+        return antwort; },
+      zieheAntragZurueck: (id) => mUpd((m) => ({ ...m, anfragen: m.anfragen.filter((a) => a.id !== id) }), "Antrag zurückgezogen"),
+      /* Review W10 M-12 (a): Zusage und Absage über den Server (POST /api/einsatz-zusagen bzw. -absagen), nie über den
+         PUT — der verwarf sie für Beschäftigte still. Status, Abweichung und Einspringer-Eintrag setzt der Server. */
+      beantworteEinsatz: (id, ja) => einsatzBeantworten(k, id, ja === true),
+      /* Die gewählte Gegenseite eines Tauschs sagt zu oder ab (server/lib/tausch-gegenseite.mjs). Zusage und Absage setzt nur sie
+         selbst; eine Absage beendet den Antrag, die Zusage geht zur Entscheidung an die Planung. Die Mitteilung erzeugt der Server. */
+      tauschAntworten: (id, ja) => {
+        const a0 = (stand().anfragen || []).find((x) => x.id === id);
+        if (!a0 || a0.typ !== "tausch" || a0.status !== "offen" || a0.partnerId === null || a0.partnerId === undefined || a0.partnerId === ""
+          || String(a0.partnerId) !== String(sitz.person.id) || (a0.partnerAntwort && a0.partnerAntwort !== "offen")) {
+          melde("Diese Tauschanfrage ist nicht mehr offen. Nichts geändert."); return;
+        }
+        const mid = sitz.mandant.id, wunsch = ja ? "zugestimmt" : "abgelehnt";
+        SP.bestaetigungErwarten((b) => (b.mandanten || []).some((x) => x.id === mid && (x.anfragen || []).some((y) => y.id === id && y.partnerAntwort === wunsch)),
+          () => melde(ja ? "Zustimmung gespeichert. Die Planung entscheidet." : "Absage gespeichert. Der Tausch findet nicht statt."), () => {});
+        mUpd((m) => {
+          const cur = (m.anfragen || []).find((x) => x.id === id);
+          if (!cur || cur.typ !== "tausch" || cur.status !== "offen" || cur.partnerId === null || cur.partnerId === undefined || cur.partnerId === ""
+            || String(cur.partnerId) !== String(sitz.person.id) || (cur.partnerAntwort && cur.partnerAntwort !== "offen")) return m;
+          return { ...m, anfragen: m.anfragen.map((x) => (x.id === id ? { ...x, partnerAntwort: wunsch } : x)) };
+        }, ja ? "Tausch zugestimmt" : "Tausch abgelehnt");
+      },
+      /* Die Planung nimmt eine offene Einsatzanfrage („Wer kann einspringen?“) zurück. Zusage und Absage gibt nur die angefragte
+         Person (beantworteEinsatz); „Genehmigen“ und „Ablehnen“ der Anträge passen hier nicht (falscher Text an die Person). */
+      einsatzanfrageZurueckziehen: (id) => {
+        const a0 = (stand().anfragen || []).find((x) => x.id === id);
+        if (!a0 || a0.typ !== "einsatz" || a0.status !== "offen") { melde("Die Anfrage ist inzwischen beantwortet. Nichts geändert."); return; }
         const wer = `${sitz.person.vorname} ${sitz.person.nachname}`;
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
+        mUpd((m) => {
+          const a = m.anfragen.find((x) => x.id === id); if (!a || a.status !== "offen") return m;
+          melde("Einsatzanfrage zurückgezogen.");
+          return { ...m, anfragen: m.anfragen.map((x) => (x.id === id
+            ? { ...x, status: "abgelehnt", antwort: "Von der Planung zurückgezogen", entschieden: jetzt, durch: wer } : x)),
+            nachrichten: [baueMitteilung(m, a.personId, "antragEntschieden", `Einsatzanfrage für ${fKurz(a.von)} zurückgezogen`,
+              "Die Planung hat die Anfrage zurückgezogen. Du musst nichts tun.", "meine"), ...(m.nachrichten || [])].filter(behalten) };
+        }, "Einsatzanfrage zurückgezogen");
+      },
+      entscheideAntrag: (id, ja, text, wahl) => {
+        /* Erst die letzte Stufe trägt die Abwesenheit ein — nur dann wird nach Einteilungen gefragt. */
+        const m0 = stand();
+        const a0 = (m0.anfragen || []).find((x) => x.id === id);
+        /* Entschieden wird nur ein offener Antrag: ein zweites Mal (Sammelauswahl, Rückfrage offen) trüge die Abwesenheit
+           doppelt ein, tauschte Dienste zurück oder ließe sie trotz „abgelehnt“ stehen. */
+        if (!a0 || a0.status !== "offen") { melde("Der Antrag ist inzwischen entschieden. Nichts geändert."); return; }
+        const veraltet = ja ? genehmigungVeraltet(m0, a0) : null;
+        if (veraltet) { melde(veraltet); return; }
+        /* Harte Schutzbefunde sperren auch hier (wie beim Zuteilen in der Tauschbörse, Kette B), für beide Seiten des Tauschs. */
+        const konflikte = ja && a0.typ === "tausch" ? tauschKonflikte(m0, a0) : null;
+        if (konflikte && konflikte.sperre) { melde(`Nicht möglich: ${konflikte.sperre}. Nichts geändert.`); return; }
+        if (ja && !wahl && a0.typ === "abwesenheit"
+          && genehmigungsStand(m0, { ...a0, freigaben: [...(a0.freigaben || []), {}] }).fertig) {
+          const hinweis = abwesenheitHinweis(m0, a0);
+          if (hinweis && !bewusstBestaetigt(hinweis)) { melde("Nicht genehmigt, der Antrag bleibt offen."); return; }
+          if (erstFragen({ antragId: id, pid: a0.personId, art: a0.art, von: a0.von, bis: a0.bis, text })) return;
+        }
+        mitFreigabeSchreiben(k, (m) => {
+        const a = m.anfragen.find((x) => x.id === id); if (!a || a.status !== "offen") return m;
+        const wer = `${sitz.person.vorname} ${sitz.person.nachname}`;
+        const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
+        const entschieden = (status) => (x) => (x.anfragen || []).some((y) => y.id === id && y.status === status
+          && y.entschieden === jetzt && y.durch === wer);
         // Mehrstufige Genehmigung: erst wenn alle Stufen erteilt sind, gilt der
         // Antrag als genehmigt. Eine Ablehnung beendet den Vorgang sofort.
         if (ja) {
           const freigaben = [...(a.freigaben || []), { von: wer, zeit: jetzt }];
           const st = genehmigungsStand(m, { ...a, freigaben });
           if (!st.fertig) {
-            melde(`Mitgezeichnet. Es fehlt noch ${st.offen === 1 ? "eine Freigabe" : `${st.offen} Freigaben`} durch ${st.naechste}.`);
+            meldeNachSpeichern(`Mitgezeichnet. Es fehlt noch ${st.offen === 1 ? "eine Freigabe" : `${st.offen} Freigaben`} durch ${st.naechste}.`,
+              m.id, (x) => (x.anfragen || []).some((y) => y.id === id && (y.freigaben || []).some((f) => f.von === wer && f.zeit === jetzt)));
             return { ...m, anfragen: m.anfragen.map((x) => x.id === id ? { ...x, freigaben } : x) };
           }
           const erg = antragUmsetzen(m, a);
-          melde(`Antrag genehmigt${(a.freigaben || []).length ? " — alle Stufen erteilt" : ""}.`);
+          meldeNachSpeichern(`Antrag genehmigt${(a.freigaben || []).length ? " — alle Stufen erteilt" : ""}.`, m.id, entschieden("genehmigt"));
           return { ...erg, anfragen: erg.anfragen.map((x) => x.id === id
             ? { ...x, status: "genehmigt", freigaben, entschieden: jetzt, durch: wer, antwort: text || "" } : x),
-            nachrichten: [baueMitteilung(m, a.personId, "antragEntschieden", "Antrag genehmigt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde genehmigt.`, "meine"),
-              ...(erg.nachrichten || [])].slice(0, 400) };
+            nachrichten: [...(a.typ === "tausch" ? tauschEntscheidungMitteilungen(m, a, true, text, baueMitteilung, fKurz)
+              : [baueMitteilung(m, a.personId, "antragEntschieden", "Antrag genehmigt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde genehmigt.${text ? " " + text : ""}`, "meine")]),
+              ...(erg.nachrichten || [])].filter(behalten) };
         }
-        melde("Antrag abgelehnt.");
+        meldeNachSpeichern("Antrag abgelehnt.", m.id, entschieden("abgelehnt"));
         return { ...m, anfragen: m.anfragen.map((x) => x.id === id
           ? { ...x, status: "abgelehnt", entschieden: jetzt, durch: wer, antwort: text || "" } : x),
-          nachrichten: [baueMitteilung(m, a.personId, "planGeaendert", "Antrag abgelehnt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde abgelehnt.${text ? " " + text : ""}`, "meine"),
-            ...(m.nachrichten || [])].slice(0, 400) };
-      }, "Antrag entschieden"),
+          /* W8 (2026-12-03): wie die Genehmigung antragEntschieden — nicht planGeaendert (dringend, Betreff „Dienstplan geändert“, E-13). */
+          nachrichten: [...(a.typ === "tausch" ? tauschEntscheidungMitteilungen(m, a, false, text, baueMitteilung, fKurz)
+            : [baueMitteilung(m, a.personId, "antragEntschieden", "Antrag abgelehnt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde abgelehnt.${text ? " " + text : ""}`, "meine")]),
+            ...(m.nachrichten || [])].filter(behalten) };
+        }, gewaehlt(wahl), "Antrag entschieden");
+      },
   };
 }

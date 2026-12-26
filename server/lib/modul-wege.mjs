@@ -18,9 +18,9 @@
        Funktionsbereiche, Pflegeniveaus und Rotationen (Versetzung ist
        mitbestimmungsrelevant, X2/B2).
      - Wachbuch: nur anhängen (W2 a); eintragen darf nur, wer an dem Tag auf einem
-       Posten des Objekts eingeteilt ist (Postenplan). Beschäftigte haben keinen
-       Schreibweg, also bleibt das Eintragen hier geschlossen, bis ein eigener
-       Endpunkt entschieden ist (WB-1).
+       Posten des Objekts eingeteilt ist (Postenplan). Beschäftigte schreiben hier
+       nicht; ihr Weg ist der eigene Endpunkt POST /api/wachbuch (WB-1,
+       server/lib/modul-wachbuchweg.mjs, nutzt darfEintragen von hier).
 
    Rein: keine Ablage. Uhren: der Zeitpunkt der Erfassung im Wachbuch und der Prüftag des
    Bereitschaftsdienstes (betriebstag der Serveruhr, M-BD2/N-BD3; das Modul selbst liest keine Uhr).
@@ -30,9 +30,15 @@ import { bereitschaftZusammen } from "./modul-bereitschaftsdienst.mjs";
 import { funktionsZusammen } from "./modul-funktionsdienst.mjs";
 import { rotationZusammen } from "./modul-rotation.mjs";
 import { pflegeZusammen, pflegeQualAenderung } from "./modul-pflegequal.mjs";
+import { tourenplanZusammen } from "./modul-tourenplan.mjs";
+import { lagerwellenZusammen } from "./modul-lagerwellen.mjs";
+import { revierkontrolleZusammen } from "./modul-revierkontrolle.mjs";
+import { wechselschichtZusammen } from "./modul-wechselschicht.mjs";
 import { BRANCHENMODULE, modulAktiv, gleich } from "./branchenmodule.mjs";
 import { postenIdsVon } from "./modul-posten.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
+import { aktivePerson } from "./personengueltig.mjs";
+import { MODUL_WIRKT_NICHT_CODE } from "./regelwerk.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 /* AU-3 (Review #491): `gleich` ist unabhängig von der Schlüsselreihenfolge — ein unverändert, nur umsortiert gesendetes
@@ -62,10 +68,11 @@ function weg(modul, rechte, pruefen) {
       const feld = Object.keys(rechte).filter((f) => geaendert(altM, neuM, f));
       if (!feld.length) return { mandant: neuM };
       /* Eine Änderung braucht ein wirkendes Modul (gebucht, eingeschaltet, nicht „geplant“, Mitbestimmung bestätigt). Einzige Ausnahme:
-         die vom Ausnahmeweg geprüfte Löschung (Art. 17), die der Leitung auch nach dem Abschalten bleibt. */
+         die vom Ausnahmeweg geprüfte Löschung/Berichtigung (Art. 16/17), die der Leitung auch nach dem Abschalten bleibt. */
+      const ausnahme = ausnahmeWeg(ktx, modul);
       const loesch = loeschung(ktx, modul);
-      if (!loesch && !modulAktiv({ ...neuM, pakete: istObjekt(altM) ? altM.pakete : undefined }, modul, ktx.liste || BRANCHENMODULE))
-        return { grund: `Branchenmodul ${modul} wirkt in diesem Betrieb nicht (nicht gebucht, aus, in Vorbereitung oder ohne Mitbestimmungsbestätigung) — seine Daten sind nicht änderbar.` };
+      if (!ausnahme && !modulAktiv({ ...neuM, pakete: istObjekt(altM) ? altM.pakete : undefined }, modul, ktx.liste || BRANCHENMODULE))
+        return { grund: `Branchenmodul ${modul} wirkt in diesem Betrieb nicht (nicht gebucht, aus, in Vorbereitung oder ohne Mitbestimmungsbestätigung) — seine Daten sind nicht änderbar.`, code: MODUL_WIRKT_NICHT_CODE };
       for (const f of feld) {
         if (rechte[f] === "leitung" ? !leitung(ktx) : !planung(ktx))
           return { grund: text(rechte[f] === "leitung" ? NUR_LEITUNG : NUR_PLANUNG, f) };
@@ -80,6 +87,12 @@ function weg(modul, rechte, pruefen) {
 function loeschung(ktx, modul) {
   const a = ktx && ktx.ausnahme;
   return istObjekt(a) && a.modul === modul && a.art === "loeschung" && istObjekt(a.eintraege) ? a : null;
+}
+
+/** Die Löschung oder Berichtigung des Ausnahmewegs (Art. 16/17, analog modul-altwege.mjs) oder null. */
+function ausnahmeWeg(ktx, modul) {
+  const a = ktx && ktx.ausnahme;
+  return istObjekt(a) && a.modul === modul && (a.art === "loeschung" || a.art === "berichtigung") ? a : null;
 }
 
 /** Wer an dem Tag auf einem Posten des Objekts eingeteilt ist (Postenplan „Person|Tag“ → Posten-Kennung).
@@ -100,8 +113,11 @@ const wachbuchWeg = weg("wachbuch", { wachbuch: "planung" }, (altM, neuM, ktx) =
   if (person === undefined || person === null || person === "") return { grund: "Wachbuch: ohne angemeldete Person kein Eintrag." };
   /* Ein gespeicherter Eintrag wird nie entfernt: Fehlt das Feld in der Übermittlung, gilt es als leer (→ Abweisung). */
   const vorlage = neuM.wachbuch === undefined && !leer(altM && altM.wachbuch) ? { ...neuM, wachbuch: {} } : neuM;
+  const heute = betriebstag();
   const r = wachbuchZusammen(altM, vorlage, { person: String(person), jetzt: new Date().toISOString(), darfEintragen: darfEintragen(altM),
-    geloescht: ktx.geloescht, einheiten: Array.isArray(vorlage.einheiten) ? vorlage.einheiten : [] });
+    geloescht: ktx.geloescht, einheiten: Array.isArray(vorlage.einheiten) ? vorlage.einheiten : [],
+    heute, rolle: ktx.sitzung && ktx.sitzung.rolle,
+    demo: !!(ktx.sitzung && ktx.sitzung.demo), personAktiv: !!aktivePerson(altM, person, heute) });
   return r.grund ? { grund: r.grund } : { mandant: r.mandant === vorlage ? neuM : r.mandant };
 });
 
@@ -111,7 +127,9 @@ const bereitschaftWeg = weg("bereitschaftsdienst", { bereitschaftStufen: "leitun
   (altM, neuM) => bereitschaftZusammen(neuM, altM, { heute: betriebstag() }));
 
 const funktionsWeg = weg("funktionsdienst", { funktionsbereiche: "leitung", funktionsPlan: "planung" },
-  (altM, neuM) => funktionsZusammen(neuM, altM));
+  /* Waisenschutz (M-UI-4) außer bei der geprüften LÖSCHUNG des Ausnahmewegs dieses Moduls (Art. 17; Sachfeld und Einteilung je eigens,
+     wie bisher). Eine Berichtigung (Art. 16) entfernt keinen Bereich und bleibt unter dem Waisenschutz (Review #723 C). */
+  (altM, neuM, ktx) => funktionsZusammen(neuM, altM, { waisen: !loeschung(ktx, "funktionsdienst") }));
 
 const rotationWeg = weg("rotation", { rotationen: "leitung" }, (_altM, neuM) => rotationZusammen(neuM));
 
@@ -134,5 +152,43 @@ const pflegeWeg = Object.freeze({
   },
 });
 
-/** Die Schreibwege der sechs Module (der Objektbericht hat keine Betriebsfelder). */
-export const MODULWEGE_WP19 = Object.freeze([wachbuchWeg, bereitschaftWeg, funktionsWeg, rotationWeg, pflegeWeg]);
+const tourenplanWeg = weg("tourenplan", { touren: "leitung", tourenPlan: "planung" }, (altM, neuM, ktx) => {
+  const r = tourenplanZusammen(altM, neuM, {
+    rolle: ktx.sitzung && ktx.sitzung.rolle,
+    demo: !!(ktx.sitzung && ktx.sitzung.demo),
+    darf: (recht) => (recht === "org.edit" ? leitung(ktx) : planung(ktx)),
+  }, { waisen: !loeschung(ktx, "tourenplan"), module: ausnahmeWeg(ktx, "tourenplan") ? undefined : (ktx.liste || BRANCHENMODULE) });
+  if (!r.ok) return { grund: r.grund };
+  const mandant = { ...neuM };
+  if (r.touren !== undefined) mandant.touren = r.touren;
+  if (r.tourenPlan !== undefined) mandant.tourenPlan = r.tourenPlan;
+  return { mandant };
+});
+
+const lagerwellenWeg = weg("lagerwellen", { lagerbereiche: "leitung", wellenPlan: "planung" }, (altM, neuM, ktx) =>
+  lagerwellenZusammen(altM, neuM, { orgEdit: leitung(ktx), planEdit: planung(ktx) },
+    { waisen: !loeschung(ktx, "lagerwellen"), heute: betriebstag() }));
+
+const revierkontrolleWeg = weg("revierkontrolle", { reviere: "leitung", revierPlan: "planung" }, (altM, neuM, ktx) =>
+  revierkontrolleZusammen(altM, neuM, {
+    rolle: ktx.sitzung && ktx.sitzung.rolle,
+    darfOrgEdit: leitung(ktx),
+    umfang: ktx.umfang,
+    demo: !!(ktx.sitzung && ktx.sitzung.demo),
+  }, { waisen: !loeschung(ktx, "revierkontrolle"), module: ktx.liste || BRANCHENMODULE, ausnahme: ktx.ausnahme }));
+
+const wechselschichtWeg = weg("wechselschicht", { wechselgruppen: "leitung", wechselPlan: "planung" }, (altM, neuM, ktx) => {
+  const r = wechselschichtZusammen(altM, neuM, {
+    demo: !!(ktx.sitzung && ktx.sitzung.demo),
+    darfOrgEdit: leitung(ktx),
+    darfPlanEditAll: planung(ktx),
+  }, { waisen: !loeschung(ktx, "wechselschicht") });
+  if (r.ok) return { mandant: neuM };
+  return { grund: "grund" in r ? r.grund : "Änderung abgelehnt." };
+});
+
+/** Die Schreibwege der Module (Objektbericht hat keine Betriebsfelder). */
+export const MODULWEGE_WP19 = Object.freeze([
+  wachbuchWeg, bereitschaftWeg, funktionsWeg, rotationWeg, pflegeWeg,
+  tourenplanWeg, lagerwellenWeg, revierkontrolleWeg, wechselschichtWeg,
+]);

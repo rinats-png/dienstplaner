@@ -1,0 +1,438 @@
+/* ═════════════════════════════════════════════════════════════════════════════════════════════════════════
+   CRYSTAL 1.5 — Gestaltungsschicht der Website (Crystal Light und Midnight Amber)
+
+   Alle Farben kommen als Variablen aus dem Token-Block (Quelle: CRYSTAL in build.py); in diesen Regeln steht kein
+   Farbwert (Wächter pruefungen/website-crystal.test.js). Aufbau: Hintergrund (Himmel, Berge, Wasser aus CSS) getrennt
+   vom Glas davor; Glasflächen mit Lichtkante und dezenten Reflexen; kontinuierliche Rundungen (corner-shape: squircle,
+   Rückfall border-radius); keine selbstlaufende Bewegung. Rückfälle ohne backdrop-filter, bei
+   prefers-reduced-transparency, prefers-contrast: more und forced-colors sind opak.
+   Die beiden einzigen Asymmetrien: der Absatz am Wochenplan (.plan) und die seitliche Aussparung am Antrag (.antr-liste).
+   ═════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+:root{
+  --blur:blur(22px) saturate(1.18);
+  --r-klein:10px; --r-mittel:16px; --r-gross:28px; --r-karte:30px; --r-pille:999px;
+  --kantenbreite:1px;
+  --knopf-grund:var(--akzent-tief);
+  --pfeil-maske:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 8h11M9 3.5 13.5 8 9 12.5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+@media (prefers-color-scheme:dark){:root:not([data-thema="hell"]){--knopf-grund:var(--still)}}
+:root[data-thema="dunkel"]{--knopf-grund:var(--still)}
+.wrap{padding-inline:max(var(--pad),env(safe-area-inset-left)) max(var(--pad),env(safe-area-inset-right))}
+html{background:var(--grund); scroll-padding-top:84px}
+a,button,input,select,textarea,summary,[tabindex]:not([tabindex="-1"]){scroll-margin-top:84px}
+body{background:transparent; position:relative; font-feature-settings:"ss01" 0; letter-spacing:-.006em}
+h1,h2,h3{letter-spacing:-.035em; font-weight:620}
+h1{letter-spacing:-.05em; font-weight:640}
+.sr{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+
+/* ── Hintergrund: reiner Crystal-1.5-CSS-Verlauf (--bild mit sunrise15-/midnightSky-Anmutung) über --himmel;
+   keine Rasterbilder, bewegt sich nicht. Dezente Tönung (--web-scrim*) wahrt WCAG 2.2 AA ohne die Tiefe zu ersticken. ── */
+.horizont{position:absolute; inset:0 0 auto; height:clamp(620px,68vw,960px); z-index:-1; overflow:hidden; pointer-events:none;
+  background:var(--bild), var(--himmel);
+  mask-image:linear-gradient(180deg,CanvasText 76%,transparent); -webkit-mask-image:linear-gradient(180deg,CanvasText 76%,transparent)}
+.horizont::after{content:""; position:absolute; inset:0; background:var(--web-scrim)}
+@media (max-width:1023.98px){.horizont::after{background:var(--web-scrim-mobil)}}
+body:not(.start) .horizont{height:clamp(340px,38vw,520px)}
+body:not(.start) .horizont::after{background:var(--web-scrim-unter)}
+
+/* Kleingedrucktes unter Kartenreihen: Abstand, damit es nicht im Schatten der Karten liegt (Lesbarkeit, Kontrast) */
+:is(.feld-3,.grid-2,.grid-3,.grid-4,.tabelle-w,.faq,.zahlen)+.klein{margin-top:24px}
+
+/* Auszug im Paket: Glaskarte mit Innenabstand; Beschriftung und Legende in Fließtextfarbe (Spiegelreflex oben links, darunter Bild) */
+.paket-bild{padding:20px 22px}
+.paket-bild figcaption{color:var(--text-dim)}
+
+/* ── Glas: Basis für Karten, Kopf, Streifen ── */
+.sect,.sect-hell,.sect-cta,.hinweis-band,.fuss{background:transparent}
+.sect+.sect:not(.sect-hell):not(.dunkel):not(.sect-cta){border-top:1px solid var(--haarlinie)}
+.sect-hell{background:color-mix(in srgb,var(--still) 62%,transparent)}
+.zelle,.karte,.artikel-eintrag,.tf-sp,.rechner-aus,.k-form,.karte-bild,.module>div,.pruef-liste>div,.zahlen>*,
+.faq,.kern,.paket-bild,.tabelle-w,.pakete-liste li,.preis-teaser,.schritte li,.feld-3>*,.grid-3>*,.grid-4>*,.grid-2>*,
+.artikel-liste>*,.k-seite .karte,.formkarte,.cycle,.zyklus{
+  background:var(--web-glas-karte); border:var(--kantenbreite) solid var(--web-kante); border-radius:var(--r-karte);
+  box-shadow:var(--web-kante-innen),var(--web-tiefe); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
+  position:relative}
+.feld-3>*,.grid-3>*,.grid-4>*,.grid-2>*,.artikel-liste>*,.zahlen>*,.schritte li,.k-seite .karte,.zelle,.karte,
+.artikel-eintrag,.tf-sp,.karte-bild,.pruef-liste>div{padding:24px 26px}
+.module>div{padding:16px 20px; margin-bottom:10px}
+.module{border-top:0}
+.pakete-liste{border-top:0; display:grid; gap:12px}
+.pakete-liste li{padding:20px 24px; border-bottom:var(--kantenbreite) solid var(--web-kante)}
+.pruef-liste{gap:12px var(--spalt)}
+.preis-teaser{border-top:var(--kantenbreite) solid var(--web-kante); padding:8px 24px}
+.pt-zeile:last-of-type{border-bottom:0}
+.tf-sp,.tf-sp-mitte{border-top:var(--kantenbreite) solid var(--web-kante)}
+.tf-sp-mitte{box-shadow:inset 0 0 0 2px var(--akzent),var(--web-tiefe)}
+.tabelle-w{border-top:var(--kantenbreite) solid var(--web-kante); padding:6px 14px; background:var(--web-glas-stark)}
+.tab th,.tab td{border-bottom-color:var(--haarlinie)}
+.faq{padding:4px 26px; border-top:var(--kantenbreite) solid var(--web-kante)}
+.faq details{border-bottom-color:var(--haarlinie)}
+.faq details:last-child{border-bottom:0}
+.rechner{border-top:0; gap:24px var(--spalt)}
+@media (min-width:601px){.rechner-ein{padding:24px 0}}
+.rechner-aus{padding:28px 26px; margin-top:24px; background:var(--web-glas-stark)}
+.k-form{padding:28px 26px; align-self:start; align-content:start}
+.k-hinweis:empty{display:none}
+.k-seite{gap:12px}
+.k-seite .karte{border-top:var(--kantenbreite) solid var(--web-kante)}
+.ra-zeilen{border-top-color:var(--haarlinie)}
+.module>div,.pt-zeile,.pakete-liste li{border-color:var(--haarlinie)}
+.fuss{background:var(--web-glas-karte); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
+  border-top:var(--kantenbreite) solid var(--web-kante); border-radius:var(--r-karte) var(--r-karte) 0 0}
+.fuss-oben,.fuss-unten{border-color:var(--haarlinie)}
+.hinweis-band{background:var(--web-hinweis); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
+  border-bottom:var(--kantenbreite) solid var(--web-hinweis-rand); box-shadow:var(--web-kante-innen)}
+.cta{background:var(--web-glas-karte); border:var(--kantenbreite) solid var(--web-kante); border-radius:var(--r-karte);
+  padding:clamp(24px,4vw,44px); box-shadow:var(--web-kante-innen),var(--web-tiefe); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur)}
+
+/* Reflexe: unregelmäßig verteilt, dezent; je Karte eine andere Lage (nth-child), nur Verlauf, kein Leuchten */
+.zelle::after,.karte::after,.tf-sp::after,.formkarte::after,.cta::after,.zahlen>*::after{content:""; position:absolute; inset:0;
+  border-radius:inherit; pointer-events:none; opacity:.42;
+  background:radial-gradient(ellipse 128px 68px at 86% 0%, var(--web-glanz-licht), transparent 72%)}
+.zelle:nth-child(3n+2)::after,.karte:nth-child(3n+2)::after{background:radial-gradient(ellipse 104px 58px at 8% 98%, var(--web-glanz-warm), transparent 74%)}
+.zelle:nth-child(3n)::after,.karte:nth-child(3n)::after{background:radial-gradient(ellipse 146px 62px at 50% 0%, var(--web-glanz-licht), transparent 74%)}
+
+/* ── Kopf ── */
+.kopf{background:var(--web-glas-kopf); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
+  border-bottom:var(--kantenbreite) solid var(--web-kante); box-shadow:var(--web-tiefe)}
+.nav a{border-radius:var(--r-pille); color:var(--text-dim); font-weight:520}
+.nav a:hover{background:var(--akzent-flaeche); color:var(--text)}
+.nav a[aria-current]{box-shadow:inset 0 0 0 1.5px var(--akzent); background:var(--akzent-flaeche); color:var(--akzent); font-weight:640; border-radius:var(--r-pille)}
+.nav a[aria-current]:focus-visible{box-shadow:inset 0 0 0 1.5px var(--akzent),0 0 0 2px var(--fokus-innen)}
+.wortmarke .bildmarke{border-radius:23%}
+/* Crystal 1.5 Original-SVGs tragen ihre eigene Glaskante; kein Zusatzrahmen und kein CSS-Filter. */
+
+/* Pfeil an Verweisen: gezeichnet statt als Zeichen, weil Geist den Pfeil (U+2192) nicht enthält und die Systemschrift ihn je nach Gerät
+   in anderer Breite und Stärke liefert. Die Form ist eine Maske, die Farbe die Akzentfarbe (erzwungene Farben: Schriftfarbe). */
+.link-pfeil::after,.hero-branchen a::after,.pakete-liste h3 a::after{content:""; width:1em; height:1em; flex:none; background:var(--akzent);
+  -webkit-mask:var(--pfeil-maske) center/contain no-repeat;
+  mask:var(--pfeil-maske) center/contain no-repeat}
+.hero-branchen a::after,.pakete-liste h3 a::after{display:inline-block; vertical-align:-.15em}
+
+/* ── Knöpfe ── */
+.btn{border-radius:var(--r-pille); border:var(--kantenbreite) solid var(--web-kante); background:var(--web-glas-karte);
+  box-shadow:var(--web-kante-innen),var(--web-tiefe); color:var(--text)}
+.btn:hover{background:var(--web-glas-stark)}
+button.on,.btn.on{min-height:var(--ziel); padding:0 14px; border-radius:var(--r-pille); border:var(--kantenbreite) solid var(--akzent); font:inherit; font-weight:600; cursor:pointer}
+.btn-primary,.btn-voll-akzent,button.on,.btn.on{background:var(--knopf) var(--knopf-grund); color:var(--knopf-text); border-color:var(--akzent); box-shadow:var(--knopf-schatten)}
+.btn-primary:hover,.btn-voll-akzent:hover,button.on:hover,.btn.on:hover{background:var(--knopf) var(--knopf-grund); border-color:var(--akzent-hell); filter:brightness(1.07)}
+.btn-glas{background:var(--web-glas-karte)}
+.btn-klein{min-height:var(--ziel); padding:0 14px; font-size:.875rem}
+.rund{width:var(--ziel); height:var(--ziel); display:inline-grid; place-items:center; border-radius:50%; cursor:pointer;
+  color:var(--text); background:var(--web-glas-karte); border:var(--kantenbreite) solid var(--web-kante); box-shadow:var(--web-kante-innen),var(--web-tiefe)}
+.rund:hover{background:var(--web-glas-stark)}
+.thema-knopf,.burger{border-radius:var(--r-pille); background:var(--web-glas-karte); border:var(--kantenbreite) solid var(--web-kante);
+  box-shadow:var(--web-kante-innen)}
+.thema-knopf:hover,.burger:hover{background:var(--web-glas-stark)}
+
+/* ── Menüknopf ohne Drehung: zwei feste Striche und das Wort; geöffnet steht „Schließen“ ── */
+.burger{width:auto; min-width:var(--ziel); padding:0 14px; gap:8px; flex-direction:row; flex-wrap:wrap}
+.burger span{display:none}
+.burger::after{content:"Menü"; font-size:.875rem; font-weight:600; color:var(--text)}
+.burger[aria-expanded="true"]::after{content:"Schließen"}
+@media (max-width:900px){
+  .nav{background:var(--flaeche);
+    border:var(--kantenbreite) solid var(--web-kante); border-radius:var(--r-karte); margin:8px var(--pad) 0; top:100%;
+    box-shadow:var(--web-tiefe)}
+  /* W15: .kopf spannt einen Backdrop-Root auf; der geöffnete Drawer darf nicht transparent darüber liegen. */
+  .nav.offen{background:var(--flaeche); -webkit-backdrop-filter:none; backdrop-filter:none}
+  .nav a{border-bottom-color:var(--haarlinie); border-radius:var(--r-mittel)}
+  .nav a[aria-current]{box-shadow:inset 0 0 0 1.5px var(--akzent)}
+}
+
+/* ── Formulare ── */
+input:not([type=checkbox]):not([type=radio]),select,textarea{background:var(--web-feld); border-radius:var(--r-mittel)}
+select{appearance:none; -webkit-appearance:none; padding-right:38px;
+  background-image:linear-gradient(45deg,transparent 50%,var(--text-dim) 50%),linear-gradient(135deg,var(--text-dim) 50%,transparent 50%);
+  background-position:calc(100% - 20px) 50%,calc(100% - 14px) 50%; background-size:6px 6px,6px 6px; background-repeat:no-repeat}
+#rechner-betriebsleiter{max-width:10rem; justify-self:start}
+.ra-summe.ist-text{font-size:clamp(1.85rem,1.45rem + 1.5vw,2.5rem); letter-spacing:-.025em; line-height:1.15}
+.ra-summe.ist-text em{display:none}
+.check-feld{border-radius:var(--r-mittel); background:var(--web-feld)}
+.karte>a.paket-verweis,.paket-verweis{display:inline-flex; align-items:center; min-height:44px}
+.check-ds{align-items:center; cursor:default}
+.check-box{display:inline-grid; place-items:center; min-width:44px; min-height:44px; margin-block:-10px; margin-inline:-10px 0; cursor:pointer; flex:none}
+.check-box input{margin:0}
+main .check a{text-decoration:underline; text-underline-offset:.2em; text-decoration-thickness:1px}
+.check-ds a{display:inline-block; padding-block:4px; margin-block:-4px}
+.rr-tasten button{background:var(--web-feld)}
+:focus-visible{outline-offset:3px}
+
+/* ── Startseite: Hero mit Wochenplan ── */
+.hero{padding-block:clamp(32px,4vw,64px) clamp(24px,4vw,56px)}
+.hero>.wrap{grid-template-columns:minmax(0,1fr); gap:32px var(--spalt)}
+.hero h1{max-width:12ch; font-size:clamp(2.75rem,2rem + 3.6vw,5rem); line-height:1.03}
+.hero .lead{color:var(--text-dim)}
+@media (min-width:60rem){
+  .hero>.wrap{grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr); align-items:start}
+  .hero-text{grid-column:1; grid-row:1}
+  .hero-branchen{grid-column:1; grid-row:2; align-self:end}
+  .plan{grid-column:2; grid-row:1/3}
+  .streifen{grid-column:1/-1}
+}
+.hero-branchen{border-top:0; background:var(--web-glas-karte); border:var(--kantenbreite) solid var(--web-kante);
+  border-radius:var(--r-karte); padding:16px 22px; box-shadow:var(--web-kante-innen),var(--web-tiefe)}
+.hero-branchen li{border-bottom-color:var(--haarlinie)}
+.hero-branchen li:last-child{border-bottom:0}
+
+/* Platte: Glas und Umriss als eigene Ebene hinter dem Inhalt (räumliche Trennung vom Hintergrund) */
+.formkarte{background:transparent; border:0; box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none; isolation:isolate}
+.formkarte::after{display:none}
+.formkarte>.platte{position:absolute; inset:0; z-index:-1; border-radius:var(--r-karte); background:var(--web-glas-stark);
+  border:var(--kantenbreite) solid var(--web-kante); box-shadow:var(--web-kante-innen),var(--web-tiefe);
+  -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur)}
+.formkarte>.platte svg{position:absolute; inset:0; display:block}
+.platte svg .r1{stop-color:var(--rand-1)}
+.platte svg .r2{stop-color:var(--rand-2)}
+.platte svg .r3{stop-color:var(--rand-3)}
+.platte svg .r4{stop-color:var(--rand-4)}
+.formkarte>.platte:has(svg){border:0; box-shadow:none}
+@supports (corner-shape:squircle){
+  .formkarte>.platte,.btn,.zelle,.karte,.tf-sp,.cta,.kopf,.faq,.tabelle-w,.rund,.chip,.avatar,.medaille,.antrag{corner-shape:squircle}
+  :root{--r-karte:44px; --r-mittel:22px; --r-pille:999px}
+}
+
+.plan{padding:clamp(16px,2.4vw,24px); padding-top:clamp(16px,2vw,22px); min-width:0; text-align:left}
+.plan-kopf{display:flex; justify-content:flex-start; align-items:center; gap:14px; padding-right:140px; min-height:64px; margin-bottom:0}
+.plan-titel{min-width:0}
+.medaille{display:inline-grid; place-items:center; width:48px; height:48px; border-radius:var(--r-mittel); color:var(--akzent);
+  background:var(--web-glas-stark); border:var(--kantenbreite) solid var(--web-kante); flex-shrink:0}
+.plan-name{margin:0; font-size:1.375rem; font-weight:640; letter-spacing:-.03em; line-height:1.15}
+.plan-bereich{margin:2px 0 0; font-size:.9375rem; color:var(--text-dim)}
+.plan-wechsel{position:absolute; top:6px; right:8px; display:flex; gap:10px}
+.plan-wechsel[hidden],.plan-sprung[hidden]{display:none}
+.plan-tab{overflow-x:auto; margin-top:12px; scrollbar-width:thin; border-radius:var(--r-mittel)}
+.plan-tab:focus-visible{outline:3px solid var(--fokus); outline-offset:2px}
+.plan-tab table{width:100%; border-collapse:collapse; min-width:0; font-variant-numeric:tabular-nums}
+.plan-tab th,.plan-tab td{padding:5px 3px; text-align:center; font-weight:400; font-size:.9375rem}
+.plan-tab thead th{font-weight:640; color:var(--text); line-height:1.25}
+.plan-tab thead th span{display:block; font-size:.75rem; font-weight:400; color:var(--text-schwach)}
+.plan-tab thead th:first-child,.plan-tab tbody th{text-align:left}
+.plan-tab tbody th{font-weight:600; white-space:nowrap; color:var(--text-dim); padding-right:10px}
+.plan-tab tbody tr{border-top:1px solid var(--haarlinie)}
+.g{display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:8px; background:var(--text-schwach)}
+.g1{background:var(--fruh)} .g2{background:var(--nachtm)} .g3{background:var(--ok)} .g4{background:var(--spat)}
+.g5{background:var(--akzent)} .g6{background:var(--frei)}
+.chip{display:inline-grid; place-items:center; min-width:34px; min-height:28px; height:auto; padding:0 6px; border-radius:11px; font-weight:640;
+  font-size:.875rem; line-height:1}
+.chip.sF{background:var(--fruh-flaeche); color:var(--fruh-text)}
+.chip.sS{background:var(--spat-flaeche); color:var(--spat-text)}
+.chip.sN{background:var(--nacht-flaeche); color:var(--nacht-text)}
+.chip.s-{background:transparent; color:var(--text-schwach); font-weight:400}
+.legende{list-style:none; display:flex; flex-wrap:wrap; gap:8px 20px; margin:12px 0 0; padding:12px 0 0; border-top:1px solid var(--haarlinie);
+  font-size:.875rem; color:var(--text-dim)}
+.legende li{display:inline-flex; align-items:center; gap:8px}
+.legende .chip{min-width:26px; min-height:24px; height:auto; border-radius:9px; font-size:.8125rem}
+.plan-hinweis{margin:12px 0 0; max-width:none}
+.plan-sprung{display:flex; flex-wrap:wrap; gap:8px; margin-top:14px}
+
+.streifen{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:8px 12px}
+.streifen a{display:flex; align-items:center; gap:14px; padding:14px 16px; min-height:var(--ziel); color:var(--text); border-radius:var(--r-mittel); text-decoration:none}
+.streifen a>span:nth-child(2){flex:1; display:grid; gap:2px}
+.streifen a b{font-weight:640; font-size:1.0625rem}
+.streifen a small{font-size:.875rem; color:var(--text-dim)}
+.streifen a:hover{background:var(--akzent-flaeche); text-decoration:none}
+.streifen a svg:last-child{color:var(--text-schwach)}
+@media (max-width:60rem){ .streifen{grid-template-columns:minmax(0,1fr)} }
+
+/* ── Zyklusleiste (Text statt Ring) ── */
+.zyklus-box{display:grid; gap:12px; align-content:center}
+.zyklus{margin:0; padding:20px 22px}
+.zyklus-leiste{list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:6px; min-height:48px}
+.zyklus-leiste li{flex:1 1 4.6rem; display:grid; place-items:center; min-width:0; border-radius:12px; font-weight:600; font-size:.8125rem; padding:6px 2px;
+  text-align:center; line-height:1.2}
+.zyklus-leiste .n2{flex-grow:2}
+.zyklus-leiste .n5{flex-grow:5}
+.zyklus-leiste .zF{background:var(--fruh-flaeche); color:var(--fruh-text)}
+.zyklus-leiste .zS{background:var(--spat-flaeche); color:var(--spat-text)}
+.zyklus-leiste .zN{background:var(--nacht-flaeche); color:var(--nacht-text)}
+.zyklus-leiste .z-{background:transparent; color:var(--text-dim); box-shadow:inset 0 0 0 1px var(--frei); font-weight:400}
+.zyklus figcaption{margin-top:12px; font-size:.875rem; color:var(--text-dim)}
+.art-bild{margin:40px 0; text-align:left}
+
+/* ── Beispielansichten: Besetzung und Anträge ── */
+.beispiele{display:grid; grid-template-columns:minmax(0,1fr); gap:28px var(--spalt); align-items:start}
+.besetzung{padding:24px 26px}
+.besetzung h3,.antraege h3{margin:0 0 4px; font-size:1.375rem}
+.besetzung .tabelle-w{margin:12px 0; padding:4px 10px; background:transparent; border:0; box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none}
+.besetzung-tab{width:100%; border-collapse:collapse; min-width:440px; font-variant-numeric:tabular-nums}
+.besetzung-tab th,.besetzung-tab td{padding:10px 8px; text-align:left; vertical-align:top; border-bottom:1px solid var(--haarlinie); font-size:.9375rem}
+.besetzung-tab thead th{font-size:.8125rem; color:var(--text-dim); font-weight:600}
+.besetzung-tab .zahl{display:block; font-weight:640; font-size:1.125rem; letter-spacing:-.02em}
+.status{display:inline-flex; align-items:center; gap:5px; margin-top:4px; padding:2px 9px 2px 7px; border-radius:var(--r-pille); font-size:.8125rem; font-weight:600; line-height:1.4}
+.status.ok{background:var(--ok-flaeche); color:var(--ok)}
+.status.kritisch{background:var(--kritisch-flaeche); color:var(--kritisch)}
+.antraege .klein{margin:0 0 14px}
+.antr-raster{display:grid; gap:20px; grid-template-columns:minmax(0,1fr)}
+.antr-liste{padding:10px 12px}
+.antr-liste ul{list-style:none; margin:0; padding:0; display:grid; gap:2px}
+.antrag{display:flex; align-items:center; gap:12px; width:100%; min-height:64px; padding:10px 74px 10px 10px; text-align:left;
+  color:var(--text); background:transparent; border:0; border-radius:var(--r-mittel); cursor:pointer; font:inherit}
+.antrag .antrag-text{flex:1; display:grid; gap:1px; min-width:0}
+.antrag small{font-size:.8125rem; color:var(--text-dim)}
+.antrag svg:last-child{color:var(--text-schwach); flex-shrink:0}
+.antrag:hover{background:var(--akzent-flaeche)}
+.antrag[aria-pressed="true"]{background:var(--akzent-flaeche)}
+.avatar{display:grid; place-items:center; width:42px; height:42px; border-radius:50%; font-weight:640; font-size:.8125rem; flex-shrink:0;
+  background:var(--web-glas-stark); border:var(--kantenbreite) solid var(--web-kante); color:var(--akzent)}
+.antr-pfeil{display:none; position:absolute; right:3px; top:calc(var(--pos,0px) - 20px); width:40px; height:40px; border-radius:50%;
+  place-items:center; color:var(--knopf-text); background:var(--knopf) var(--knopf-grund); box-shadow:var(--knopf-schatten); pointer-events:none}
+.antraege.aktiv .antr-pfeil{display:grid}
+.antr-details{padding:4px 2px}
+.antrag-detail h4{margin:0 0 .3em; font-size:1.25rem; letter-spacing:-.025em}
+.antrag-detail p{margin:0 0 .7em; color:var(--text-dim)}
+.antrag-detail[hidden]{display:none}
+html:not(.js) .antrag-detail[data-spaeter]{display:block}
+html:not(.js) .antrag{cursor:default}
+@media (max-width:600px){
+  .besetzung .tabelle-w{overflow:visible}
+  .besetzung-tab{min-width:0}
+  .besetzung-tab,.besetzung-tab tbody{display:block}
+  .besetzung-tab thead{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+  .besetzung-tab tr{display:grid; grid-template-columns:minmax(0,1fr); gap:6px 0; padding:12px 0; border-bottom:1px solid var(--haarlinie)}
+  .besetzung-tab th,.besetzung-tab td{display:block; border:0; padding:0}
+  .besetzung-tab th{font-weight:640; font-size:1rem}
+  .besetzung-tab td{display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:32px}
+  .besetzung-tab td::before{content:attr(data-label); font-weight:600; color:var(--text-dim); font-size:.875rem; min-width:3.6rem}
+  .besetzung-tab .zahl{display:inline; font-size:1rem; margin-right:auto}
+  .besetzung-tab .status{margin-top:0}
+}
+@media (min-width:44rem){ .antr-raster{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr); align-items:start} }
+
+/* ── Rückfälle: opak, wo Transparenz nicht trägt ── */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .zelle,.karte,.artikel-eintrag,.tf-sp,.rechner-aus,.k-form,.karte-bild,.formkarte>.platte,.kopf,.fuss,.cta,.btn:not(.btn-primary):not(.btn-voll-akzent),.rund,
+  .nav,.hero-branchen,.faq,.tabelle-w,.zyklus,.streifen,.vorschau-band,.vorschau-karte,input:not([type=checkbox]):not([type=radio]),select,textarea{background:var(--flaeche)}
+  button.on,.btn.on,.btn-primary,.btn-voll-akzent{background:var(--akzent); color:var(--auf-akzent); border-color:var(--akzent)}
+  .hinweis-band{background:var(--warn-flaeche)}
+}
+@media (prefers-reduced-transparency:reduce){
+  *,*::before,*::after{-webkit-backdrop-filter:none!important; backdrop-filter:none!important}
+  .zelle,.karte,.artikel-eintrag,.tf-sp,.rechner-aus,.k-form,.karte-bild,.formkarte>.platte,.kopf,.fuss,.cta,.btn:not(.btn-primary):not(.btn-voll-akzent),.rund,
+  .nav,.hero-branchen,.faq,.tabelle-w,.zyklus,.streifen,.pakete-liste li,.preis-teaser,.module>div,.feld-3>*,.grid-3>*,.grid-4>*,.grid-2>*,
+  .artikel-liste>*,.zahlen>*,.schritte li,.k-seite .karte,.pruef-liste>div,.paket-bild,.besetzung,.antr-liste,.vorschau-band,.vorschau-karte,
+  input:not([type=checkbox]):not([type=radio]),select,textarea{background:var(--flaeche)}
+  button.on,.btn.on,.btn-primary,.btn-voll-akzent{background:var(--akzent); color:var(--auf-akzent); border-color:var(--akzent)}
+  .hinweis-band{background:var(--warn-flaeche)}
+  .horizont::after{background:var(--grund)}
+}
+@media (prefers-contrast:more){
+  :root{--kante:var(--steuer); --web-kante:var(--steuer); --haarlinie:var(--steuer)}
+  .zelle,.karte,.artikel-eintrag,.tf-sp,.rechner-aus,.k-form,.formkarte>.platte,.kopf,.fuss,.cta,.btn:not(.btn-primary):not(.btn-voll-akzent),.rund,.nav,.faq,.tabelle-w,.zyklus,.streifen,.vorschau-band,.vorschau-karte,
+  input:not([type=checkbox]):not([type=radio]),select,textarea{
+    background:var(--flaeche); -webkit-backdrop-filter:none; backdrop-filter:none}
+  button.on,.btn.on,.btn-primary,.btn-voll-akzent{background:var(--akzent); color:var(--auf-akzent); border-color:var(--akzent)}
+  .hinweis-band{background:var(--warn-flaeche); -webkit-backdrop-filter:none; backdrop-filter:none}
+  .horizont{display:none}
+}
+@media (forced-colors:active){
+  .horizont{display:none}
+  .link-pfeil::after,.hero-branchen a::after,.pakete-liste h3 a::after{background:CanvasText; forced-color-adjust:none}
+  .zelle,.karte,.artikel-eintrag,.tf-sp,.rechner-aus,.k-form,.formkarte>.platte,.kopf,.fuss,.cta,.btn,.rund,.nav,.faq,.tabelle-w,.zyklus,.streifen,.antrag,.chip,.status,.medaille{
+    border:1px solid CanvasText; background:Canvas; forced-color-adjust:auto; -webkit-backdrop-filter:none; backdrop-filter:none; box-shadow:none}
+  button.on,.btn.on{background:Highlight; color:HighlightText; border:1px solid CanvasText; box-shadow:none}
+  .antrag[aria-pressed="true"]{outline:2px solid Highlight}
+  .chip{border:1px solid CanvasText}
+  select{appearance:auto; background-image:none; padding-right:12px}
+}
+@media (prefers-reduced-motion:reduce){ .btn:hover,.btn:active{transform:none} }
+@media print{ .horizont{display:none} .kopf{position:static} }
+
+@media (max-width:30rem){
+  .plan-kopf{padding-right:0; gap:10px 14px}
+  .plan-kopf .medaille{margin-right:140px}
+  .plan-titel{flex:1 1 100%}
+  .plan-wechsel{top:6px; right:4px; gap:8px}
+  .plan-tab th,.plan-tab td{padding:5px 0}
+  .plan-tab tbody th{white-space:nowrap; padding-right:6px; font-size:.8125rem; line-height:1.2; width:auto}
+  .plan-tab tbody th .g{margin-right:6px; vertical-align:middle}
+  .plan-tab .chip{min-width:26px; min-height:26px; height:auto; font-size:.8125rem}
+}
+
+/* Beispielseite demo.html */
+.demo-hinweis{margin:16px 0 0; padding:12px 16px; border-radius:var(--r-mittel); background:var(--akzent-flaeche); color:var(--text);
+  border:1px solid var(--haarlinie); max-width:46rem}
+.besetzung-filter{margin:6px 0 10px}
+.besetzung-filter label{display:inline-flex; align-items:center; gap:10px; min-height:44px; min-width:44px; padding-inline:0 12px; cursor:pointer}
+.besetzung-filter input{width:24px; height:24px; margin:10px; flex:none; accent-color:var(--akzent)}
+.antrag-aktion{display:flex; flex-wrap:wrap; gap:10px; margin:14px 0 4px}
+.antrag-aktion[hidden]{display:none}
+.antrag-status{min-height:1.5em}
+.beispiele-link{margin:20px 0 0}
+
+/* Vorbereitete Tarifstruktur-Vorschau (CENTRIC_TARIFVORSCHAU=1; nur Variablen, kein Farbwert) */
+.vorschau-band{margin-top:28px; padding:22px 24px; border-radius:var(--r-karte); border:var(--kantenbreite) solid var(--web-kante);
+  background:var(--web-glas-stark); box-shadow:var(--web-kante-innen),var(--web-tiefe); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur)}
+.vorschau-band h2{margin:0 0 .35em; font-size:clamp(1.35rem,1.15rem + .8vw,1.8rem)}
+.vorschau-hinweis{margin:0 0 18px; padding:12px 16px; border-radius:var(--r-mittel); background:var(--warn-flaeche);
+  color:var(--warn); border:1px solid var(--haarlinie); font-size:.9375rem; font-weight:600}
+.vorschau-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:16px}
+.vorschau-karte{padding:20px 22px; border-radius:var(--r-gross); background:var(--web-glas-karte); border:1px solid var(--haarlinie)}
+.vorschau-karte h3{margin:0 0 .25em; font-size:1.2rem}
+.vorschau-preis{margin:0 0 12px; font-size:1.5rem; font-weight:640; letter-spacing:-.03em}
+.vorschau-preis span{display:block; font-size:.875rem; font-weight:400; color:var(--text-dim); letter-spacing:0}
+.vorschau-liste{margin:0; padding-left:18px; display:grid; gap:6px; font-size:.9375rem; color:var(--text-dim)}
+.vorschau-meta{margin:16px 0 0; display:grid; gap:6px; font-size:.9375rem; color:var(--text-dim)}
+.vorschau-meta strong{color:var(--text)}
+
+/* Fokus (DS-F1 A der Anwendung): blauer Ring außen, zweiter Innenring in --fokus-innen; auf Glas, Akzent und Bild erkennbar */
+:focus-visible{outline:3px solid var(--fokus); outline-offset:2px; box-shadow:0 0 0 2px var(--fokus-innen)}
+.rr-scheibe:focus-visible{outline-offset:0; box-shadow:none}
+@media (forced-colors:active){ :focus-visible{box-shadow:none} }
+
+/* ── Bestätigungsseite (danke.html), Footer-Einstellungen & Consent-UI (nur Variablen, kein Farbwert) ── */
+.fuss-unten{align-items:center}
+.fuss-einstellungen{display:inline-flex; align-items:center; min-height:var(--ziel); color:var(--text-dim); font-size:.875rem;
+  font-weight:520; text-decoration:underline; text-underline-offset:3px}
+.fuss-einstellungen:hover{color:var(--text)}
+.danke-karte{max-width:46rem; padding:clamp(24px,4vw,38px); border-radius:var(--r-karte); border:var(--kantenbreite) solid var(--web-kante);
+  background:var(--web-glas-stark); box-shadow:var(--web-kante-innen),var(--web-tiefe); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur)}
+.danke-karte h1{margin:0 0 .45em; font-size:clamp(1.9rem,1.4rem + 2vw,2.75rem); line-height:1.1}
+.danke-karte .lead{margin:0 0 14px; color:var(--text); font-weight:560}
+.danke-karte p{margin:0 0 12px; color:var(--text-dim)}
+.danke-zustellung{margin:16px 0 0; padding:12px 16px; border-radius:var(--r-mittel); background:var(--akzent-flaeche);
+  color:var(--text); border:1px solid var(--haarlinie); font-size:.9375rem}
+.danke-akt{display:flex; flex-wrap:wrap; gap:12px; margin-top:24px; align-items:center}
+.consent-banner{position:fixed; left:16px; right:16px; bottom:16px; z-index:40; max-width:72rem; margin-inline:auto;
+  padding:18px 20px; border-radius:var(--r-gross); border:1px solid var(--steuer); background:var(--flaeche);
+  color:var(--text); box-shadow:var(--web-kante-innen),var(--web-tiefe)}
+.consent-banner-in{display:flex; flex-wrap:wrap; gap:14px 24px; align-items:center; justify-content:space-between}
+.consent-text{flex:1 1 24rem; min-width:0}
+.consent-titel{margin:0 0 4px; font-weight:640; font-size:1rem; color:var(--text)}
+.consent-text p{margin:0; font-size:.875rem; line-height:1.45; color:var(--text-dim)}
+.consent-links a{color:var(--akzent); text-decoration:underline; text-underline-offset:2px}
+.consent-actions{display:flex; flex-wrap:wrap; gap:10px; align-items:center}
+.consent-btn{min-height:var(--ziel); padding:0 18px; border-radius:var(--r-pille); border:1px solid var(--steuer);
+  background:var(--flaeche); color:var(--text); font:inherit; font-size:.875rem; font-weight:600; cursor:pointer}
+.consent-btn:hover{background:var(--akzent-flaeche); border-color:var(--akzent)}
+.consent-backdrop{position:fixed; inset:0; z-index:50; display:grid; place-items:center; padding:16px;
+  background:color-mix(in srgb,var(--grund) 72%,transparent); overflow-y:auto}
+.consent-dialog{width:100%; max-width:44rem; max-height:calc(100dvh - 32px); overflow-y:auto; overscroll-behavior:contain;
+  padding:clamp(20px,3vw,28px); border-radius:var(--r-gross); border:1px solid var(--steuer);
+  background:var(--flaeche); color:var(--text); box-shadow:var(--web-kante-innen),var(--web-tiefe)}
+.consent-dlg-kopf h2{margin:0 0 10px; font-size:1.375rem}
+.consent-dialog p{margin:0 0 12px; color:var(--text-dim)}
+.consent-kat{margin:14px 0; padding:14px 16px; border-radius:var(--r-mittel); border:1px solid var(--haarlinie); background:var(--still)}
+.consent-check{display:flex; align-items:center; gap:10px; min-height:var(--ziel); font-weight:600; color:var(--text); cursor:pointer}
+.consent-check input{width:24px; height:24px; margin:0; flex:none; accent-color:var(--akzent)}
+.consent-info{display:grid; grid-template-columns:minmax(0,1fr); gap:4px 12px; margin:10px 0 12px}
+.consent-info dt{font-weight:600; color:var(--text); margin-top:6px}
+.consent-info dd{margin:0; color:var(--text-dim)}
+.consent-dialog .consent-actions{margin-top:18px; justify-content:flex-end}
+@media (max-width:600px){
+  .consent-banner{left:8px; right:8px; bottom:8px; padding:14px 16px}
+  .consent-actions{width:100%}
+  .consent-btn{flex:1 1 100%; justify-content:center}
+  .consent-dialog .consent-actions{justify-content:stretch}
+}
+@media (prefers-reduced-transparency:reduce){
+  .danke-karte,.consent-banner,.consent-dialog{background:var(--flaeche)}
+}
+@media (prefers-contrast:more){
+  .danke-karte,.consent-banner,.consent-dialog{background:var(--flaeche); -webkit-backdrop-filter:none; backdrop-filter:none}
+}
+@media (forced-colors:active){
+  .danke-karte,.consent-banner,.consent-dialog,.consent-btn,.consent-kat{border:1px solid CanvasText; background:Canvas; box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none}
+  .consent-backdrop{background:Canvas}
+}

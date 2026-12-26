@@ -15,7 +15,7 @@ import {
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (p) => readFileSync(path.join(WURZEL, p), "utf8");
-const SEITEN = ["404.html", "agb.html", "barrierefreiheit.html", "branchen.html", "datenschutz.html", "faq.html", "funktionen.html",
+const SEITEN = ["404.html", "agb.html", "barrierefreiheit.html", "branchen.html", "danke.html", "datenschutz.html", "demo.html", "faq.html", "funktionen.html",
   "impressum.html", "index.html", "kontakt.html", "preise.html", "sicherheit.html", "ueber-uns.html", "wissen-rotation.html", "wissen.html"];
 
 describe("A2: Python fehlt in der CI, kein stilles Überspringen", () => {

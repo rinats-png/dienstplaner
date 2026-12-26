@@ -68,21 +68,26 @@
    Betrieb beweist nichts und wird hier nie gelesen.
    ========================================================================== */
 
+import { selbststartJeTag } from "./selbststart-grenze.mjs";
 import { randomBytes } from "node:crypto";
+import { neueRaumKennung } from "./raumkennung.mjs";
 import { baueLeerenBetrieb } from "./leerbetrieb.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { bestandSchreiben, bestandLesen, raumBelegt, voruebergehend } from "./bestand.mjs";
 import { raumLoeschen } from "./raumloeschung.mjs";
-import { unterRaumsperre } from "./raumsperre.mjs";
+import { unterRaumsperre, SELBSTSTARTS_SPERRE } from "./raumsperre.mjs";
 import { TESTTAGE } from "./aufraeumen.mjs";
 import {
   accountLesenPerId, accountAendern, testbetriebOffen, testbetriebVerbrauchen,
   profilPruefen, mitgliedschaftAnlegen, mitgliedschaftLesen,
-  raummitgliedSchluessel,
+  raummitgliedSchluessel, accountSchluessel,
 } from "./accounts.mjs";
+import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
 import { vorgang } from "./schreibhalt.mjs";
 import { ersteinrichtungscodeAnlegen } from "./zugangscode-ersteinrichtung.mjs";
 import { erstleitungRegimeVermerken } from "./erstleitung.mjs";
+import { istDemoStand } from "./einwilligung.mjs";
+import { BRANCHEN } from "./branchen.mjs";
 
 const TAG_MS = 86400000;
 
@@ -94,26 +99,15 @@ const grundVon = (e) => (e && "grund" in e ? String(e.grund) : "");
 /* --------------------------------------------------------------------------
    RAUMKENNUNG
 
-   Wortwörtlich aus starten.mjs hierher gezogen, damit beide Wege dieselbe
-   Kennung bilden. Lesbarer Anteil aus dem Betriebsnamen, damit ein
-   Betreiber in seiner Konsole erkennt, wovon er spricht; danach fünf
-   Zeichen aus dem verwechslungsarmen Alphabet.
-
-   Der Zufallsanhang ist kein Geheimnis und soll keines sein: Ein Raumname
-   allein öffnet nichts. Er verhindert Kollisionen und macht den Namen nicht
-   erratbar genug, um ihn durchzuprobieren.
+   S-7 (Betreiberentscheidung 03.12.): Die Kennung eines neuen Selbststart-Raums ist zufällig und enthält keinen Teil
+   des Betriebsnamens (raumkennung.mjs). Bis dahin stand ein lesbarer Anteil aus dem Namen darin; bestehende Räume
+   behalten ihre Kennung. Die Vorsilbe „t-“ bleibt, weil testraum.mjs und kundenraumschutz.mjs Selbststart-Räume an
+   ihr erkennen. Der Betreiber erkennt den Raum an dem Namen, den die Konsole neben der Kennung zeigt.
    -------------------------------------------------------------------------- */
 
-const RAUM_ALPHABET = "acdefghjkmnpqrtuvwxy34679";
-
-/** Ein lesbarer Raumname aus dem Betriebsnamen, mit Zufallsanhang. */
+/** Die Kennung eines neuen Selbststart-Raums; `name` wird nur gemieden, nie verwendet. */
 export function raumKennung(name) {
-  const rein = String(name || "betrieb").toLowerCase()
-    .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
-    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28) || "betrieb";
-  const anhang = Array.from(randomBytes(5))
-    .map((b) => RAUM_ALPHABET[b % RAUM_ALPHABET.length]).join("");
-  return `t-${rein}-${anhang}`;
+  return neueRaumKennung("t", name);
 }
 
 /** Eine Personenkennung nach dem Muster der Anwendung — aber aus dem
@@ -161,11 +155,16 @@ export async function testbetriebAnlegen(store, { name, branche, email, land,
     name: /** @type {string} */ (name), branche,
     email: /** @type {string} */ (email), land,
     raum: kennung, laeuftAb: laeuftAb.toISOString(), selbstAngelegt: true,
+    tarif: "basis",
   });
+  /* ANW-T01-1: Das Stundenkonto eines neuen Betriebs beginnt mit der Anlage — kein Soll für die Zeit davor
+     (stundenkonto-beginn.mjs). Verschieben kann es die Leitung (rechte.mjs kontobeginnZusammen). Hier und nicht in
+     leerbetrieb.mjs, dessen Ausgabe für Bestandsvergleiche byte-genau gepinnt ist. */
+  leer.mandanten[0].einstellungen = { ...leer.mandanten[0].einstellungen, kontobeginn: betriebstag(start) };
   const personen = personenBauen ? personenBauen(leer.mandanten[0]) : null;
   if (personen && personen.length) leer.mandanten[0].personen = personen;
 
-  /* Bei fünf Zufallszeichen praktisch ausgeschlossen, aber geprüft wird
+  /* Bei 16 Zufallszeichen (raumkennung.mjs) praktisch ausgeschlossen, aber geprüft wird
      trotzdem — und ein belegter Raum wird niemals überschrieben. Prüfung
      und Anlegen unter einer Sperre (raumsperre.mjs): Zwei gleichzeitige
      Anlagen desselben Raums sahen sonst beide einen freien Raum, und die
@@ -241,6 +240,59 @@ export function leitungsperson(profil, einheitId) {
 }
 
 /* --------------------------------------------------------------------------
+   PERSONEN HINTER DEN SELBSTSTART-CODES (Befund W1-L1, Live-Prüfung 2026-12-03)
+
+   Der öffentliche Selbststart (funktionen/starten.mjs) gibt Codes für Leitung,
+   Planung und auf Wunsch Schichtverantwortung, Beschäftigte, Betriebsrat aus.
+   Bis 2026-12 trug nur der Leitungscode eine Person (als Erstanmeldecode,
+   erstleitung.mjs); die übrigen öffneten in der Oberfläche nichts („Ihr Zugang
+   ist keiner Person zugeordnet“). Jetzt entsteht je Code eine Person — im
+   selben Schreibvorgang wie der Betrieb, wie die Leitungsperson des
+   Accountwegs oben.
+
+   Datenschutz: keine erfundenen Klarnamen. Nachname ist eine feste
+   Bezeichnung der Rolle („… (bitte umbenennen)“), Vorname und E-Mail bleiben
+   leer; die Kontaktadresse des Betriebs wird nie übernommen. Die Leitung
+   benennt die Personen unter „Personal“ um oder ersetzt sie. Platzhalter
+   stehen nicht im Schichtdienst, damit kein Plan sie verplant — außer den
+   Beschäftigten (Telefonansicht, siehe unten).
+   -------------------------------------------------------------------------- */
+
+/** Feste Bezeichnung je Rolle — der Leitung ohne Zusatz, wie die Erstanmeldung (erstleitung.mjs, BEZEICHNUNG). */
+export const SELBSTSTART_BEZEICHNUNG = Object.freeze({
+  leitung: "Organisationsleitung",
+  planer: "Planung (bitte umbenennen)",
+  subplaner: "Schichtverantwortung (bitte umbenennen)",
+  mitarbeiter: "Beschäftigte (bitte umbenennen)",
+  betriebsrat: "Betriebsrat (bitte umbenennen)",
+});
+
+/**
+ * Je Rolle eine Person für den neuen Betrieb, in der Reihenfolge der Rollen. Unbekannte Rollen: keine Person.
+ * Bereich: Leitung, Planung und Betriebsrat „ALLE“ (wie die Oberfläche sie vergibt), Schichtverantwortung und
+ * Beschäftigte die einzige Einheit (rechte.mjs, eigeneEinheit: „ALLE“ zählt dort nicht als Bereich).
+ * @param {string} einheitId
+ * @param {string[]} rollen
+ */
+export function selbststartPersonen(einheitId, rollen) {
+  const vergeben = new Set();
+  return rollen.filter((r) => Object.prototype.hasOwnProperty.call(SELBSTSTART_BEZEICHNUNG, r)).map((rolle) => {
+    /* Ohne `einfuehrung`: wie die Person der bisherigen Erstanmeldung (erstleitung.mjs, erstleitungPerson) — die
+       Oberfläche öffnet sonst bei jeder Rolle den Einführungsassistenten der Leitung über der Anwendung. */
+    const p = leitungsperson({ vorname: "", nachname: SELBSTSTART_BEZEICHNUNG[rolle] }, einheitId);
+    delete p.einfuehrung;
+    /* Doppelte Kennungen sind bei 28 Bit Zufall unwahrscheinlich — ausgeschlossen werden sie trotzdem. */
+    while (vergeben.has(p.id)) p.id = neuePersonId();
+    vergeben.add(p.id);
+    const funktion = rolle === "leitung" ? p.funktion : SELBSTSTART_BEZEICHNUNG[rolle];
+    const bereich = rolle === "subplaner" || rolle === "mitarbeiter" ? einheitId : "ALLE";
+    /* Befund W1-L3 (Live-Prüfung 2026-12-03): Beschäftigte im Schichtdienst — nur so öffnet die Oberfläche ihnen die
+       Telefonansicht mit Reitern (App.jsx, nurMitarbeiter); wer sie anlegt, will genau diese Sicht ausprobieren. */
+    return { ...p, funktion, rolle, bereich, imSchichtdienst: rolle === "mitarbeiter" };
+  });
+}
+
+/* --------------------------------------------------------------------------
    EINE REIHE JE ACCOUNT
 
    Achte Aufrufe für denselben Menschen dürfen nicht acht Betriebe ergeben.
@@ -298,6 +350,199 @@ export async function zurueckrollen(store, sitzungen, accountId, raum) {
   return fehler ? { ok: false, grund: fehler } : { ok: true };
 }
 
+/** Höchstzahl der Einträge in der Nachfassliste (die neuesten bleiben). */
+export const SELBSTSTARTS_MAX = 500;
+
+/**
+ * Vermerk in der Betreiber-Nachfassliste `selbststarts` — für den öffentlichen
+ * Selbststart (funktionen/starten.mjs) und den Testbetrieb über ein Konto
+ * (funktionen/anmeldung.mjs), mit genau denselben Feldern. Keine Zugangscodes,
+ * keine Kontokennung, kein Name einer Person; `email` nur, wenn der
+ * Selbststart sie ausdrücklich angegeben hat (sonst null), `herkunft` ist die
+ * gehashte Kennung der Herkunft (schutz.mjs, kennung).
+ * @param {any} store  Ablage „centric"
+ * @param {{raum: string, name: unknown, branche: string, email?: unknown, zugaenge: number,
+ *   angelegt: string, laeuftAb: string, herkunft: string, einwilligung?: {stand: string, texte: string[], am: string}|null, demo?: boolean}} e
+ */
+export async function selbststartVermerken(store, { raum, name, branche, email = null, zugaenge, angelegt, laeuftAb, herkunft, einwilligung = null, demo = false }) {
+  await unterRaumsperre(SELBSTSTARTS_SPERRE, async () => {
+    const liste = (await store.get("selbststarts", { type: "json" })) || [];
+    liste.unshift({
+      raum, name: String(name).trim(), branche,
+      email: email ? String(email).trim() : null,
+      zugaenge, angelegt,
+      laeuftAb, herkunft,
+      /* Nachweis der Zustimmung zu den Rechtstexten (einwilligung.mjs): Stand, Textkennungen, Zeitpunkt — kein Personenbezug. */
+      ...(einwilligung ? { einwilligung } : {}),
+      /* B1 (18.12.2026): ein Betrieb der Demo-Registrierung ist als solcher gekennzeichnet (Betreiberliste). */
+      ...(demo ? { demo: true } : {}),
+    });
+    await store.setJSON("selbststarts", liste.slice(0, SELBSTSTARTS_MAX));
+  });
+}
+
+/* --------------------------------------------------------------------------
+   W6e (Bedingung 3 aus dem Review W6d): EIN ANSPRUCH JE POSTFACH, UND EINE TAGESGRENZE
+
+   Der Anspruch hing am Konto, das Konto an der Adresse — und „max+1@…",
+   „max+2@…" sind für den Mailanbieter dasselbe Postfach, für CENTRIC drei
+   Konten mit drei Testbetrieben. Deshalb zählt der Anspruch je
+   Anspruchsadresse: kleingeschrieben, ohne +tag; bei gmail.com und
+   googlemail.com zusätzlich ohne Punkte im lokalen Teil (Google stellt
+   „m.a.x@gmail.com" an „max@gmail.com" zu, dokumentiert; ohne diese Regel
+   ergäbe eine Gmail-Adresse Hunderte Varianten). Bei anderen Anbietern
+   bleiben Punkte: Dort sind „m.a.x" und „max" verschiedene Menschen, und
+   eine Zusammenlegung nähme dem zweiten seinen Anspruch.
+
+   Vermerkt wird `testanspruch:<gepfefferter Prüfwert>` mit der Kontokennung —
+   nie die Adresse. Dasselbe Konto darf einen abgebrochenen Vorgang erneut
+   versuchen; ein anderes Konto derselben Anspruchsadresse nicht.
+
+   Dazu eine Tagesobergrenze (UTC) für Konto-Testbetriebe insgesamt:
+   KONTO_TESTBETRIEBE_JE_TAG, änderbar über CENTRIC_KONTO_TESTBETRIEBE_JE_TAG.
+   Catch-all-Domänen liefern beliebig viele echte Postfächer; die Grenze
+   deckelt, was daraus an Räumen entsteht. Fail-closed: Ist der Zähler nicht
+   lesbar oder nicht schreibbar, entsteht kein Betrieb.
+   -------------------------------------------------------------------------- */
+
+/** Vorgabe: Konto-Testbetriebe je Tag (UTC), insgesamt. */
+export const KONTO_TESTBETRIEBE_JE_TAG = 50;
+
+/** Die geltende Tagesgrenze. Nur ganze Zahlen ≥ 0; alles andere gilt als Vorgabe. */
+export function kontoTestbetriebeJeTag(env = process.env) {
+  const roh = env.CENTRIC_KONTO_TESTBETRIEBE_JE_TAG;
+  if (roh === undefined || roh === "" || !/^\d+$/.test(String(roh).trim())) return KONTO_TESTBETRIEBE_JE_TAG;
+  return Number(String(roh).trim());
+}
+
+/* --------------------------------------------------------------------------
+   SELBSTSTART-1 (Option B): TAGESGRENZE FÜR DEN ÖFFENTLICHEN SELBSTSTART
+
+   POST /starten bremst je Herkunft (3 je Stunde) und insgesamt (60 je Stunde). Ein verteilter, langsamer Ansturm
+   bliebe darunter und legte über Tage beliebig viele Räume an. Deshalb eine Tagesobergrenze (UTC) insgesamt, wie bei
+   den Konto-Testbetrieben: SELBSTSTART_JE_TAG. Der Wert 50 ist ein Platzhalter bis zur Betreiberentscheidung
+   (SELBSTSTART-R3); er steht im Code, nicht in der Umgebung (kein neuer Umgebungsname vor der Freigabe, deploy/ bleibt
+   unberührt) und ändert sich mit der Entscheidung per Commit. Fail-closed: Ist der Zähler
+   nicht lesbar oder nicht schreibbar, entsteht kein Betrieb. Gezählt wird, bevor angelegt wird; ein später
+   scheiternder Versuch gibt den Platz nicht zurück (so kann man die Grenze nicht durch Fehlversuche umgehen).
+   -------------------------------------------------------------------------- */
+/** Schlüssel des Tageszählers des Selbststarts für einen UTC-Tag (JJJJ-MM-TT). */
+export const selbststartTagSchluessel = (tag) => `selbststart-tag:${tag}`;
+
+/**
+ * Einen Platz der Tagesgrenze belegen.
+ * @param {any} store
+ * @param {{jetzt?: () => number}} [o]
+ * @returns {Promise<{ok: true}|{ok: false, grund: "tagesgrenze"|"tagesgrenze-nicht-pruefbar"}>}
+ */
+export async function selbststartTagReservieren(store, { jetzt = Date.now } = {}) {
+  return nacheinander("selbststart-tag", async () => {
+    const ts = selbststartTagSchluessel(new Date(jetzt()).toISOString().slice(0, 10));
+    let z;
+    try { z = await store.get(ts, { type: "json" }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
+    /* Fail-closed (C1): Fehlt der Zähler ganz (null/undefined), beginnt der Tag bei 0. Ist er da, aber unlesbar oder falsch
+       typisiert (kein Objekt mit nichtnegativer ganzer Zahl n), ist die Grenze nicht prüfbar: kein Betrieb, der Zähler bleibt. */
+    if (z !== null && z !== undefined && !(typeof z === "object" && Number.isSafeInteger(z.n) && z.n >= 0))
+      return { ok: false, grund: "tagesgrenze-nicht-pruefbar" };
+    const n = z ? z.n : 0;
+    if (n >= selbststartJeTag()) return { ok: false, grund: "tagesgrenze" };
+    try { await store.setJSON(ts, { n: n + 1 }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
+    return { ok: true };
+  });
+}
+
+const GMAIL = new Set(["gmail.com", "googlemail.com"]);
+
+/**
+ * Die Adresse, an der der Testbetrieb-Anspruch hängt; null bei unbrauchbarer Adresse.
+ * @param {unknown} email
+ * @returns {string|null}
+ */
+export function anspruchsAdresse(email) {
+  const m = mailNormieren(email);
+  if (!mailBrauchbar(m)) return null;
+  let [lokal, domain] = m.split("@");
+  const plus = lokal.indexOf("+");
+  if (plus > 0) lokal = lokal.slice(0, plus);
+  if (GMAIL.has(domain)) { domain = "gmail.com"; lokal = lokal.replace(/\./g, "") || lokal; }
+  return `${lokal}@${domain}`;
+}
+
+const anspruchSchluessel = (adresse) => `testanspruch:${accountSchluessel(adresse).slice("account:".length)}`;
+/** Schlüssel des Tageszählers der Konto-Testbetriebe für einen UTC-Tag (JJJJ-MM-TT); auch für die Überwachung. */
+export const testbetriebeTagSchluessel = (tag) => `testbetriebe-tag:${tag}`;
+const tagSchluessel = (ms) => testbetriebeTagSchluessel(new Date(ms).toISOString().slice(0, 10));
+
+/* W205 (A-8 „Missbrauchsschutz Testbetriebe minimiert 12 Monate“): Der Vermerk hält nur Kontokennung und Zeit. Nach
+   TESTANSPRUCH_MONATE geht er im Datenschutzlauf (datenschutzlauf.mjs) — an der Regel `testanspruch` der Löschtafel
+   (loeschregeln.mjs, S-8), heute VORLÄUFIG: gezählt und zurückgehalten, gelöscht erst nach Bestätigung durch den
+   Betreiber und nur im Modus „an“. Ein Vermerk ohne lesbare Zeit bleibt (fail-closed). Danach kann dieselbe
+   Adresse wieder einen Testbetrieb bekommen — der alte Raum ist dann längst gelöscht (30 + 90 Tage, aufraeumen.mjs). */
+export const TESTANSPRUCH_MONATE = 12;
+
+/**
+ * Abgelaufene Anspruchsvermerke zählen (Vorschau, zurückgehalten) oder löschen. Wirft nie; Fehler stehen im Vermerk.
+ * @param {any} store @param {{jetzt: Date, loeschen: boolean, zurueckhalten?: boolean, vermerk: any}} o
+ */
+export async function testansprueche(store, { jetzt, loeschen, zurueckhalten = false, vermerk }) {
+  const grenze = new Date(jetzt.getTime());
+  grenze.setUTCMonth(grenze.getUTCMonth() - TESTANSPRUCH_MONATE);
+  const fehler = (e) => vermerk.fehler.push({ raum: null, grund: `testanspruch: ${String((e && e.message) || e).slice(0, 160)}` });
+  let schluessel;
+  try { schluessel = (await store.list({ prefix: "testanspruch:" })).blobs.map((/** @type {any} */ b) => b.key); }
+  catch (e) { fehler(e); return; }
+  const abgelaufen = (v) => {
+    const t = v && typeof v.zeit === "string" ? Date.parse(v.zeit) : NaN;
+    return Number.isFinite(t) && t < grenze.getTime();
+  };
+  for (const k of schluessel) {
+    try {
+      if (!abgelaufen(await store.get(k, { type: "json" }))) continue;
+      vermerk.testanspruchFaellig += 1;
+      if (!loeschen) { if (zurueckhalten) vermerk.testanspruchZurueckgehalten += 1; continue; }
+      /* Unter derselben Folge wie die Reservierung: erneut lesen, erst dann löschen. */
+      const weg = await nacheinander(k, async () => {
+        if (!abgelaufen(await store.get(k, { type: "json" }))) return false;
+        await store.delete(k);
+        return true;
+      });
+      if (weg) vermerk.testanspruchGeloescht += 1;
+    } catch (e) { fehler(e); }
+  }
+}
+
+/**
+ * Anspruch je Anspruchsadresse prüfen und die Tagesgrenze zählen — beides, bevor irgendetwas angelegt wird.
+ * @returns {Promise<{ok: true}|{ok: false, grund: string}>}
+ */
+async function anspruchReservieren(store, konto, jetzt) {
+  const adresse = anspruchsAdresse(konto.emailNorm || konto.email);
+  if (!adresse) return { ok: false, grund: "kein-vorgang" };
+  const schl = anspruchSchluessel(adresse);
+  return nacheinander(schl, async () => {
+    let vermerk;
+    try { vermerk = await store.get(schl, { type: "json" }); } catch { return { ok: false, grund: "anspruch-nicht-pruefbar" }; }
+    if (vermerk && vermerk.accountId !== konto.id) return { ok: false, grund: "verbraucht" };
+    if (vermerk) return { ok: true };
+    const tag = await nacheinander("testbetriebe-tag", async () => {
+      const ts = tagSchluessel(jetzt());
+      let z;
+      try { z = await store.get(ts, { type: "json" }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
+      /* Fail-closed wie selbststartTagReservieren: Ein beschädigter Zähler setzt nie still auf 0 zurück. */
+      if (z !== null && z !== undefined && !(typeof z === "object" && !Array.isArray(z) && Number.isSafeInteger(z.n) && z.n >= 0))
+        return { ok: false, grund: "tagesgrenze-nicht-pruefbar" };
+      const n = z ? z.n : 0;
+      if (n >= kontoTestbetriebeJeTag()) return { ok: false, grund: "tagesgrenze" };
+      try { await store.setJSON(ts, { n: n + 1 }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
+      return { ok: true };
+    });
+    if (!tag.ok) return tag;
+    try { await store.setJSON(schl, { accountId: konto.id, zeit: new Date(jetzt()).toISOString() }); }
+    catch { return { ok: false, grund: "anspruch-nicht-pruefbar" }; }
+    return { ok: true };
+  });
+}
+
 /**
  * Gibt dem Account seinen einen kostenlosen Testbetrieb.
  *
@@ -312,13 +557,16 @@ export async function zurueckrollen(store, sitzungen, accountId, raum) {
  *
  * @param {object} store      Ablage „centric"
  * @param {object} sitzungen  Ablage „centric-sitzungen" — nur für ein Rollback
- * @param {{accountId?: unknown, jetzt?: () => number, ersteinrichtung?: boolean}} [o]
+ * `branche` (B1, Demo-Registrierung): die gewählte Branche; nur eine bekannte Kennung gilt, sonst „sonstige“ wie bisher.
+ * Das Ergebnis trägt `demo: true`, wenn die Zustimmung des Kontos den Demo-Stand betraf (einwilligung.mjs).
+ *
+ * @param {{accountId?: unknown, jetzt?: () => number, ersteinrichtung?: boolean, branche?: unknown}} [o]
  * @returns {Promise<{ok: boolean, grund?: string, raum?: string,
  *   mitgliedschaft?: object, person?: string, wiederaufgenommen?: boolean,
- *   rollback?: string, ersteinrichtung?: {code: string, bis: string}}>}
+ *   rollback?: string, ersteinrichtung?: {code: string, bis: string}, demo?: boolean, branche?: string}>}
  */
 export async function testbetriebFuerAccountAnlegen(store, sitzungen,
-  { accountId, jetzt = Date.now, ersteinrichtung = false } = {}) {
+  { accountId, jetzt = Date.now, ersteinrichtung = false, branche = undefined } = {}) {
   if (!accountId || typeof accountId !== "string") return { ok: false, grund: "konto" };
 
   /* Vor der Reihe: Wer offensichtlich nicht berechtigt ist, wartet nicht
@@ -340,6 +588,8 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
     const gepruef = profilPruefen(konto.profil);
     if (!gepruef.ok) return { ok: false, grund: `profil:${gepruef.grund}` };
     const profil = gepruef.profil;
+    const wahl = typeof branche === "string" && BRANCHEN.some((b) => b.id === branche) ? branche : "sonstige";
+    const demo = !!(konto.einwilligung && istDemoStand(konto.einwilligung.stand));
 
     /* Ein begonnener Vorgang? Dann diesen zu Ende bringen, nicht einen
        zweiten anfangen. */
@@ -347,6 +597,10 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
       const wieder = await wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung, jetzt });
       if (wieder) return wieder;
     }
+
+    /* W6e: ein Anspruch je Anspruchsadresse und die Tagesgrenze — vor allem anderen, was schreibt. */
+    const reserviert = await anspruchReservieren(store, konto, jetzt);
+    if (!reserviert.ok) return reserviert;
 
     /* Die Kennung entsteht hier, damit sie vermerkt werden kann, bevor
        irgendetwas geschrieben ist. */
@@ -365,7 +619,7 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
     let erstellt;
     try {
       erstellt = await testbetriebAnlegen(store, {
-        name: profil.betriebsname, branche: "sonstige", email: null, land: null,
+        name: profil.betriebsname, branche: wahl, email: null, land: null,
         raum, durch: "Selbstregistrierung", jetzt,
         personenBauen: (m) => [leitungsperson(profil, m.einheiten[0].id)],
       });
@@ -453,7 +707,8 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
 
     return { ok: true, raum, mitgliedschaft: nachgelesen, person: person.id,
       mandantId: erstellt.mandantId, betrieb: erstellt.betrieb,
-      laeuftAb: erstellt.laeuftAb,
+      laeuftAb: erstellt.laeuftAb, branche: wahl,
+      ...(demo ? { demo: true } : {}),
       ...(ersteinrichtungCode ? { ersteinrichtung: ersteinrichtungCode } : {}) };
   });
 }

@@ -20,10 +20,18 @@
    server/lib/kontowiederherstellung.mjs und zweifaktorNachVerlustNeu fehlen.
    ========================================================================== */
 
-import { describe, it, expect, beforeAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 const PFEFFER = "pfeffer-wr-3-kern-0123456789abcdef";
 process.env.CENTRIC_PFEFFER = PFEFFER;
+/* O1 (verlustbuch.mjs): Mit gebundener Epoche vermerkt das Einlösen den Fall im Zustandsverzeichnis — eigenes, leeres. */
+const TMP = mkdtempSync(path.join(tmpdir(), "centric-wr3-kern-"));
+process.env.CENTRIC_DATEN = path.join(TMP, "daten");
+process.env.CENTRIC_ZUSTAND = path.join(TMP, "zustand");
+afterAll(() => rmSync(TMP, { recursive: true, force: true }));
 
 let KW, ZF;
 beforeAll(async () => {
@@ -55,8 +63,10 @@ const H = 60 * MIN;
 
 const TRAEGER = { id: "traeger-id-1", kennung: "k-traeger", schluessel: "s-traeger", person: "t1", raum: "r1",
   mandantId: "m1", betrieb: 0, rolle: "leitung" };
+/** H1 (W6): Der Faktor der Freigebenden besteht seit langem (vor jeder Eröffnung in diesen Prüfungen). */
+const LANGE_VORHER = Date.UTC(2026, 0, 1);
 const leitung = (n, extra = {}) => ({ kennung: `k-l${n}`, schluessel: `s-l${n}`, person: `l${n}`, raum: "r1",
-  mandantId: "m1", betrieb: 0, rolle: "leitung", einheiten: [`e${n}`], ...extra });
+  mandantId: "m1", betrieb: 0, rolle: "leitung", einheiten: [`e${n}`], faktorAktiviertMs: LANGE_VORHER, ...extra });
 const immerGueltig = async () => true;
 const passt = async () => true;
 
@@ -173,7 +183,7 @@ describe("WR-3 Kern: Wer darf freigeben", () => {
     const fall = await eroeffnet(s);
     for (const w of [leitung(1, { rolle: "planer" }), leitung(1, { rolle: "subplaner" }), leitung(1, { rolle: "mitarbeiter" }),
       leitung(1, { rolle: "kunde" }), leitung(1, { rolle: "betreiber" }), leitung(1, { mandantId: "m2" }),
-      leitung(1, { raum: "r2" }), leitung(1, { betrieb: 1 }), leitung(1, { mandantId: null }), leitung(1, { person: null })]) {
+      leitung(1, { raum: "r2" }), leitung(1, { mandantId: "" }), leitung(1, { mandantId: null }), leitung(1, { person: null })]) {
       expect((await versuch(s, fall, w)).ok, JSON.stringify(w)).toBe(false);
     }
     /* Fremder Mandant: dieselbe Auskunft wie ein unbekannter Fall. */
@@ -448,5 +458,95 @@ describe("WR-3 Kern: Faktor nach dem Einlösen (zweifaktorNachVerlustNeu)", () =
     s.fehler = () => false;
     expect(s.m.get("zweifaktor:id-b")).toBe(vorher);
     expect((await ZF.zweifaktorStand(s, "id-b")).aktiv).toBe(true);
+  });
+
+  it("W6-H1: der Stand nennt den Aktivierungszeitpunkt des aktiven Faktors, sonst null", async () => {
+    const s = speicher();
+    await aktiverFaktor(s, "id-c");
+    const st = await ZF.zweifaktorStand(s, "id-c");
+    expect(st.aktiviertMs).toBe(Date.parse(JSON.parse(s.m.get("zweifaktor:id-c")).aktiviert));
+    await ZF.zweifaktorNachVerlustNeu(s, "id-c", "Probe", { erwartet: st.faktorKennung, fall: "F-AAAAAAAAAAAAAAAA" });
+    expect((await ZF.zweifaktorStand(s, "id-c")).aktiviertMs).toBeNull();
+  });
+});
+
+describe("WR-3 Kern: W6-H1 — nur Faktoren, die vor der Eröffnung aktiviert wurden", () => {
+  const frei = (s, fall, w, ms, nochGueltig = immerGueltig) =>
+    KW.fallFreigeben(s, { fall, freigebender: w, verfahren: "persoenlich", ms, nochGueltig, identitaetPassend: passt });
+
+  it("Faktor nach (oder genau bei) der Eröffnung aktiviert oder unbekannt: keine Freigabe, Fall unverändert", async () => {
+    const s = speicher();
+    const fall = await eroeffnet(s, T0);
+    for (const faktorAktiviertMs of [T0, T0 + 1, undefined, null, Number.NaN, "2026-01-01"]) {
+      expect(await frei(s, fall, leitung(1, { faktorAktiviertMs }), T0 + MIN), String(faktorAktiviertMs))
+        .toEqual({ ok: false, grund: "faktor-nach-eroeffnung" });
+    }
+    const f = JSON.parse(s.m.get(`verlustfall:${fall}`));
+    expect(f.stand).toBe("offen");
+    expect(f.freigaben).toEqual([]);
+    expect((await frei(s, fall, leitung(1, { faktorAktiviertMs: T0 - 1 }), T0 + MIN)).stand).toBe("teilfreigegeben");
+    expect(JSON.parse(s.m.get(`verlustfall:${fall}`)).freigaben[0].faktorAktiviertMs).toBe(T0 - 1);
+  });
+
+  it("frühere Freigabe verfällt, wenn die Prüfung einen danach aktivierten Faktor meldet (kein Token)", async () => {
+    const s = speicher();
+    const fall = await eroeffnet(s, T0);
+    expect((await frei(s, fall, leitung(1), T0 + MIN)).stand).toBe("teilfreigegeben");
+    const neuEingerichtet = async (fr) => (fr.person === "l1" ? { einheiten: ["e1"], faktorAktiviertMs: T0 + 2 * MIN } : true);
+    const b = await frei(s, fall, leitung(2), T0 + 3 * MIN, neuEingerichtet);
+    expect(b).toMatchObject({ ok: true, stand: "teilfreigegeben", verfallen: 1 });
+    expect(b.token).toBeUndefined();
+  });
+
+  it("eine gespeicherte Freigabe ohne Faktorzeit (Fall von vor W6-H1) zählt nicht mehr", async () => {
+    const s = speicher();
+    const fall = await eroeffnet(s, T0);
+    await frei(s, fall, leitung(1), T0 + MIN);
+    const f = JSON.parse(s.m.get(`verlustfall:${fall}`));
+    delete f.freigaben[0].faktorAktiviertMs;
+    s.m.set(`verlustfall:${fall}`, JSON.stringify(f));
+    expect(await frei(s, fall, leitung(2), T0 + 2 * MIN)).toMatchObject({ ok: true, stand: "teilfreigegeben", verfallen: 1 });
+  });
+
+  it("I.11: der Fall trägt die Kanäle der Eröffnung; die Freigabe meldet, ob der Träger benachrichtigt wurde", async () => {
+    const s = speicher();
+    const ohne = await KW.fallEroeffnen(s, { traeger: TRAEGER, faktorKennung: "g:gen1:x", ms: T0, benachrichtigung: [] });
+    expect((await frei(s, ohne.fall, leitung(1), T0 + MIN)).traegerBenachrichtigt).toBe(false);
+    const s2 = speicher();
+    const mit = await KW.fallEroeffnen(s2, { traeger: TRAEGER, faktorKennung: "g:gen1:x", ms: T0, benachrichtigung: ["mail"] });
+    /* G-3 (2026-12-03): ein bekannter Kanal allein ist keine Benachrichtigung, erst die vermerkte Zustellung. */
+    const s3 = speicher();
+    const nurKanal = await KW.fallEroeffnen(s3, { traeger: TRAEGER, faktorKennung: "g:gen1:x", ms: T0, benachrichtigung: ["mail"] });
+    expect((await frei(s3, nurKanal.fall, leitung(1), T0 + MIN)).traegerBenachrichtigt).toBe(false);
+    expect(await KW.fallZustellungVermerken(s2, { traegerId: TRAEGER.id, fall: mit.fall, kanaele: ["mail"] })).toEqual({ ok: true });
+    expect((await frei(s2, mit.fall, leitung(1), T0 + MIN)).traegerBenachrichtigt).toBe(true);
+    expect(await frei(s2, mit.fall, leitung(2), T0 + 2 * MIN)).toMatchObject({ stand: "freigegeben", traegerBenachrichtigt: true });
+  });
+
+  it("WR7-2: fallAblehnen() verwirft Ablehnungen aus fremder Schlüsselepoche und ohne Person", async () => {
+    let epoche = "epoche-b";
+    ZF.wiederherstellungEpocheQuelle(async () => epoche);
+    const s = speicher();
+    const fallNeu1 = await eroeffnet(s, T0 + 2 * MIN);
+    /* Nach dem Eröffnen liegen am Träger-Verweis Alt-/Rest-Einträge (fremde Epoche und ohne person);
+       fallAblehnen() selbst muss denselben Filter wie juengereAblehnungen() anwenden. */
+    const z0 = JSON.parse(s.m.get(`verlustfall-traeger:${TRAEGER.id}`));
+    z0.ablehnungen = [
+      { person: "l1", kennung: "k-l1", zeitMs: T0 + MIN, epoche: "epoche-a" },
+      { person: "", kennung: "k-leer", zeitMs: T0 + MIN, epoche: "epoche-b" },
+    ];
+    s.m.set(`verlustfall-traeger:${TRAEGER.id}`, JSON.stringify(z0));
+
+    expect(await KW.fallAblehnen(s, { fall: fallNeu1, freigebender: leitung(2), grund: "sonstiges",
+      ms: T0 + 3 * MIN, identitaetPassend: passt })).toEqual({ ok: true, stand: "abgelehnt" });
+    const z1 = JSON.parse(s.m.get(`verlustfall-traeger:${TRAEGER.id}`));
+    expect(z1.ablehnungen).toEqual([{ person: "l2", kennung: "k-l2", zeitMs: T0 + 3 * MIN, epoche: "epoche-b" }]);
+
+    /* Gegenprobe: Ablehnung derselben Epoche im Zeitfenster bleibt erhalten. */
+    const fallNeu2 = await eroeffnet(s, T0 + 4 * MIN);
+    expect(await KW.fallAblehnen(s, { fall: fallNeu2, freigebender: leitung(3), grund: "sonstiges",
+      ms: T0 + 5 * MIN, identitaetPassend: passt })).toEqual({ ok: true, stand: "abgelehnt" });
+    const z2 = JSON.parse(s.m.get(`verlustfall-traeger:${TRAEGER.id}`));
+    expect(z2.ablehnungen.map((a) => `${a.person}:${a.epoche}`)).toEqual(["l2:epoche-b", "l3:epoche-b"]);
   });
 });

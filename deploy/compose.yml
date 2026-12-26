@@ -24,7 +24,7 @@ name: centric-dienstplanung
 
 services:
   centric-dp-web:
-    image: ghcr.io/rinats-png/dienstplaner@${IMAGE_DIGEST:?IMAGE_DIGEST fehlt – nur verifizierte Digests (FREIGEGEBENE-IMAGES.md)}
+    image: ghcr.io/rinats-png/dienstplaner@${IMAGE_DIGEST:?IMAGE_DIGEST fehlt – nur freigegebene Bilder (FREIGEGEBENE-IMAGES.md); lokal gebaut ist nicht registry-verifiziert (F14a)}
     # Nie selbst ziehen: das Bild muss lokal liegen und vorher mit
     # ./digest-pruefen.sh geprüft sein (docker pull nur bewusst, per Digest).
     pull_policy: never
@@ -50,20 +50,26 @@ services:
       # (docs/SELBSTSTART-SCHALTER.md).
       # CENTRIC_DEMO (öffentlicher Demozugang /api/demo, /api/demos) ebenso
       # NICHT hier: Vorgabe ist AUS (docs/DEMO-SCHALTER.md).
-      # Überwachung (WP-05, docs/BETRIEB-UEBERWACHUNG.md): Alter der letzten
-      # Sicherung außer Haus. Erst einschalten, wenn die Sicherung (WP-04)
-      # eingerichtet ist — dann auch den Mount unten.
-      # CENTRIC_SICHERUNG_STATUS: /sicherung-status/letzte-erfolgreiche.json
-      # BE-3: Sicherung der Widerrufbücher (stündlicher Job, gleicher Mount):
-      # CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: /sicherung-status/widerrufbuch-status.json
+      # Überwachung (WP-05, W57 P2-3, docs/BETRIEB-UEBERWACHUNG.md): Alter der letzten
+      # Sicherung außer Haus. Die Statusdatei kommt OHNE dritten Bind-Mount: der Host-Job
+      # schreibt eine minimale, atomare Projektion (werkzeug/sicherung-status-projektion.mjs)
+      # nach /zustand/sicherung-status/letzte-erfolgreiche.json (deploy/haertung-soll.json
+      # erlaubt genau data und zustand). Einschalten, sobald die Projektion geschrieben wurde:
+      # CENTRIC_SICHERUNG_STATUS: /zustand/sicherung-status/letzte-erfolgreiche.json
+      # BE-3: Sicherung der Widerrufbücher (stündlicher Job). Die Statusdatei kommt OHNE weiteren Mount: der Job legt eine
+      # gesiegelte Projektion seines Status im Zustandsverzeichnis ab (/zustand/sicherung-status/, Härtung: nur data und zustand).
+      # PFLICHT, sobald CENTRIC_ABLOESEBUCH=true (Review W13 B1): ohne diese Variable ist die Rücksprungprüfung des Zustands aus,
+      # das Ablösebuch antwortet dann 503 und /gesund meldet einen Fehler (BEREITSTELLUNG.md, „Statusbereitstellung“):
+      # CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: /zustand/sicherung-status/widerrufbuch-status.json
 
     networks:
       - proxy
 
     volumes:
       - ./data:/data                          # persistent, überlebt Neuerstellung
-      - ./zustand:/zustand                    # Schlüsselepoche, NICHT in Sicherung/restic
-      # - /home/admin/sicherung:/sicherung-status:ro   # WP-05, nur lesen (STATUS_VERZEICHNIS)
+      - ./zustand:/zustand                    # Schlüsselepoche und sicherung-status/, NICHT in Sicherung/restic
+      # Kein dritter Bind-Mount (deploy/haertung-soll.json erlaubt genau data und zustand);
+      # Sicherungsstatus liegt als Projektion unter /zustand/sicherung-status/.
 
     # --- Härtung ---
     user: "1000:1000"                         # = admin auf dem Host, = node im Image

@@ -31,17 +31,39 @@ import { BranchenModule } from "../src/module/kern.jsx";
 import { MODUL_OBERFLAECHEN } from "../src/module/index.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { V4_RADIEN } from "../src/v4/tokens.js";
+import { ohneW2E3Nachtrag, W2_E3_KERN_STUECKE, W2_E3_KERN_ZEILEN } from "./w2-e3-nachtrag.mjs";
+import { ohneW20aNachtrag, W20A_KERN_ZEILEN, W20A_KERN_INLINE } from "./w20a-kern-nachtrag.mjs";
+import { ohneW7bW17aNachtrag, W7B_W17A_KERN_ZEILEN, W7B_W17A_KERN_INLINE } from "./w7b-w17a-nachtrag.mjs";
+import { ohneFb312Nachtrag, FB312_KERN_ZEILEN, FB312_KERN_INLINE } from "./fb312-kern-nachtrag.mjs";
+import { ohneW205 } from "./w205-nachtrag.mjs";
+import { ohneModul1213 } from "./modul1213-nachtrag.mjs";
+import { ohneVisFix2 } from "./w-vis-fix-2-nachtrag.mjs";
+import { ohneW12VisB7B9 } from "./w12-vis-b7-b9-nachtrag.mjs";
+import { ohneW19PinFixes } from "./w19-pin-fixes-nachtrag.mjs";
+import { ohneW20Kontimodelle, W20_KONTI_ZEILEN } from "./w20-kontimodelle-nachtrag.mjs";
+import { ohneW4W5Kern, W4W5_KERN_ZEILEN } from "./w4w5-kern-nachtrag.mjs";
 import { ROLLEN, PRUEF_LISTE, betriebMitDaten, sitzungFuerOberflaeche, darfRolle } from "./hilfen/modulabnahme.mjs";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE }
   from "./v4-radiusstufen.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
+/* E-3 (Betreiberentscheidung 2026-12-03, w2-e3-nachtrag.mjs): Die Einstellungsmaske der betrieblichen Grenzen in kern.jsx
+   wird vor jedem Vergleich mit der Basis exakt zurückgerechnet — nur sie; fehlt sie oder steht sie anders da, wirft der Nachtrag. */
+/* W205 (P2-34 HI-1, w205-nachtrag.mjs): eindeutiger Key in pflegequal.jsx, vor dem Vergleich zurückgerechnet. */
+/* W7-B (6d9c7a2aa) und W17-A (w7b-w17a-nachtrag.mjs): Art.-16-Nachtrag-Hinweis und dienstId/einheitId-Rückfall in kern.jsx. */
+/* FB3-12 (fb312-kern-nachtrag.mjs): stale Formularstand und Entfernen der letzten Grenze in kern.jsx, vor dem Vergleich zurückgerechnet. */
+const lies = (d) => ohneW2E3Nachtrag(d, ohneW20aNachtrag(d, ohneW205(d, ohneModul1213(d, ohneVisFix2(d, ohneW12VisB7B9(d, ohneW7bW17aNachtrag(d, ohneFb312Nachtrag(d, ohneW19PinFixes(d, ohneW20Kontimodelle(d, ohneW4W5Kern(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n"))))))))))));
+/** Inline-Stile der E-3-Maske (für den Zähler des Inventars, das die Dateien selbst liest). */
+const E3_INLINE = W2_E3_KERN_STUECKE.reduce((n, [neu, alt]) => n + (neu.match(/style=\{\{/g) || []).length - (alt.match(/style=\{\{/g) || []).length, 0);
 
 /** Basis des Schnitts (origin/integration/release-v4 mit V4-3b Plan bis Speicherlage, #463). */
 const BASIS = "bb782c44";
 const SCHNITT = "Branchenmodule";
 const M = (n) => `src/module/${n}.jsx`;
+/** BE-12 (24.12.2026): 4 neue Z3-Branchenmodul-Oberflächen (0 Form-/Farbliterale), nicht in der historischen Basis-Fixture. */
+const BE12_Z3_DATEIEN = ["LagerwellenAnsicht", "RevierkontrolleAnsicht", "TourenplanAnsicht", "WechselschichtAnsicht"].map(M);
+const BE12_Z3_MODULE = Object.freeze(["tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"]);
+const escHtml = (t) => t.replaceAll("&", "&amp;");
 /** Alle Dateien der Zeile (Inventar, Gruppe Branchenmodul), sortiert. */
 const DATEIEN = ["anlagen", "bereichsplan", "bereitschaftsdienst", "funktionsdienst", "geteilterdienst", "kern",
   "kontimodelle", "maschinenqual", "objektbericht", "pflegequal", "posten", "rotation", "wachbuch"].map(M);
@@ -83,6 +105,93 @@ const WP191_RUECK = {
     ["function Oberflaechen({ m, sitz, darf, kontext, liste, akt }) {", "function Oberflaechen({ m, sitz, darf, kontext, liste }) {"],
     ["const basis = { m, heute: heuteTag(), darf, akt,\n", "const basis = { m, heute: heuteTag(), darf,\n"],
     ["<Oberflaechen m={m} sitz={sitz} darf={darf} kontext={kontext} liste={liste} akt={akt} />", "<Oberflaechen m={m} sitz={sitz} darf={darf} kontext={kontext} liste={liste} />"],
+    /* Bewusste Abweichung M-UI-1 (Pin kern.jsx, Betreiberentscheidung 2026-11-30, ausdrücklich genehmigt): Der Modulschalter nutzt die
+       Aktion branchenmoduleSetzen (src/app/aktionen/betrieb.js: speichern, dann Serverstand übernehmen), sonst wie bisher
+       setzeEinstellung. Eine Zeile, Zeilenzahl unverändert; Basis-Fixture unverändert. */
+    ["  const setze = (id, wert) => (akt.branchenmoduleSetzen || ((v) => akt.setzeEinstellung(\"branchenmodule\", v)))({ ...(e.branchenmodule || {}), [id]: wert });",
+      "  const setze = (id, wert) => akt.setzeEinstellung(\"branchenmodule\", { ...(e.branchenmodule || {}), [id]: wert });"],
+    /* Bewusste Abweichung W7-1 (2026-12-03, Modulprüfung, pruefungen/ausnahmeweg-beschriftung.test.js): Der Ausnahmeweg Art. 17 zeigte
+       bei Objektwerten (Wachbuch, Bereitschaft, Rotation) nur die interne Kennung; die Leitung konnte den Datensatz der antragstellenden
+       Person nicht erkennen. Die Beschriftung kommt jetzt aus ausnahmeweg.js (datensatzObjektText). Zwei Zeilen (Import und Aufruf),
+       Zeilenzahl unverändert; Fachlogik, Rollen, Namen und Attribute unverändert; Basis-Fixture unverändert. */
+    ["import { AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, ausnahmeAngabe, eintraegeListe, leeresFormular, datensatzObjektText } from \"./ausnahmeweg.js\";",
+      "import { AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, ausnahmeAngabe, eintraegeListe, leeresFormular } from \"./ausnahmeweg.js\";"],
+    ["  if (x.wert && typeof x.wert === \"object\") return datensatzObjektText(m, x, nameVon, datum);",
+      "  if (x.wert && typeof x.wert === \"object\") return String(x.wert.name || x.wert.titel || x.schluessel);"],
+    /* Bewusste Abweichung W7-4 (2026-12-03, Textprüfung, pruefungen/modul-doku-drift.test.js): Zwei Erklärtexte stimmten nicht mit
+       dem Verhalten überein. (1) Nach dem Ausschalten hieß es, der Löschlauf entferne Einträge hinter der Plandatenfrist; tatsächlich
+       löscht er Moduldaten nur nach einer geprüften Aufbewahrungsregel und Wachbuch/Objektbericht vorerst gar nicht (aufbewahrung.mjs,
+       T-08); Art. 18 fehlte. (2) Der Aktenzeichen-Hinweis verlangte Großbuchstaben, das Muster lässt sie weg (AKTENZEICHEN_MUSTER).
+       Nur Text, Zeilenzahl unverändert; Fachlogik, Rollen, Namen und Attribute unverändert; Basis-Fixture unverändert. */
+    ["          auf Planung und Prüfungen. Einträge mit Personenbezug löscht der Löschlauf erst nach einer geprüften Aufbewahrungsregel (Wachbuch\n          und Objektbericht vorerst gar nicht); Anträge nach Art. 16, 17 oder 18 DSGVO bearbeitet die Leitung über den Ausnahmeweg.</p>)}",
+      "          auf Planung und Prüfungen. Der Löschlauf entfernt Zuordnungen ausgeschiedener Personen und Einträge hinter der\n          Plandatenfrist; Berichtigung und Löschung nach Art. 16/17 DSGVO veranlasst die Leitung über den Ausnahmeweg.</p>)}"],
+    ["Aktenzeichen (optional — keine Namen; Ziffern, wahlweise mit 2 bis 5 Großbuchstaben davor, z. B. DS-2026-014)",
+      "Aktenzeichen (optional — keine Namen; 2 bis 5 Großbuchstaben, dann Ziffern, z. B. DS-2026-014)"],
+    /* Bewusste Abweichung WP-19.13 (e2e/modul-bedienung.spec.mjs): Ein geleertes Datumsfeld „Tag“ reichte ein leeres Datum an alle
+       Tagesoberflächen (Bereitschaft eintragbar „am “ ohne Datum, Anlagen „steht“). Jetzt bleibt der letzte Tag, mit Hinweis.
+       Drei Zeilen, Zeilenzahl unverändert; Rollen, Attribute und Inline-Stile unverändert; Basis-Fixture unverändert. */
+    ["  const [{ feld, tag }, setTagWahl] = useState(() => ({ feld: heuteTag(), tag: heuteTag() }));   // geleertes Datumsfeld: letzter Tag bleibt (keine Masken ohne Datum)\n",
+      "  const [tag, setTag] = useState(heuteTag());\n"],
+    ["<input type=\"date\" value={feld} onChange={(e) => { const v = e.target.value; setTagWahl((w) => ({ feld: v, tag: v || w.tag })); }} />",
+      "<input type=\"date\" value={tag} onChange={(e) => setTag(e.target.value)} />"],
+    ["          </div>{!feld && <p>Kein Tag gewählt — angezeigt wird weiter der {datum(tag)}.</p>}\n", "          </div>\n"],
+    /* Bewusste Abweichung 2026-12-12 (Störungsprüfung, pruefungen/stoerung-module.test.js): Der Ausnahmeweg meldete „ausgeführt“,
+       bevor der Server gespeichert hatte (auch bei 403/409/500). Die Meldung kommt jetzt aus ausnahmeAusfuehren (modul-pflege.js).
+       Drei Zeilen, Zeilenzahl unverändert; Rollen, Attribute und Inline-Stile unverändert; Basis-Fixture unverändert. */
+    ["import { useState } from \"react\"; import { ausnahmeAusfuehren } from \"./modul-pflege.js\";\n",
+      "import { useState } from \"react\";\n"],
+    ["if (erledigt) return <p role=\"status\" style={{ margin: \"8px 0 0\" }}>{erledigt}</p>;",
+      "if (erledigt) return <p role=\"status\" style={{ margin: \"8px 0 0\" }}>Ausnahmeweg ausgeführt — wird gespeichert. Der Server prüft und protokolliert ihn.</p>;"],
+    ["<button type=\"button\" onClick={() => ausnahmeAusfuehren(m, angabe, onAusfuehren, setErledigt)}>",
+      "<button type=\"button\" onClick={() => { onAusfuehren(angabe.ausnahme, angabe.aendern, angabe.erkennt); setErledigt(true); }}>"],
+  ],
+  /* Bewusste Abweichung E6-6 (2026-12-03, W15, docs/acc45/E6-MODULSTAND.md, pruefungen/modul-e6-anlagen-text.test.js): Der leere
+     Zustand verwies auf „Betriebsmittel der Art Anlage anlegen“; die Betriebsmittelansicht bietet die Art nicht an (MITTEL_ARTEN).
+     Angelegt wird in der Maske „Anlagen pflegen“ (anlagen-pflege.js). Ein Satz und eine Kommentarzeile, Zeilenzahl unverändert;
+     Fachlogik, Rollen, Namen und Attribute unverändert; Basis-Fixture unverändert. */
+  [M("anlagen")]: [
+    ["Noch keine Anlagen erfasst. Angelegt werden sie unter „Anlagen pflegen“ (Leitung und Planung).",
+      "Noch keine Anlagen erfasst. Lege sie als Betriebsmittel der Art „Anlage“ an."],
+    ["   Maske „Anlagen pflegen“; eingehängt wird diese Übersicht, wenn das Modul",
+      "   Betriebsmittelansicht; eingehängt wird diese Übersicht, wenn das Modul"],
+  ],
+  /* Bewusste Abweichung W5 675fef98 (2026-12-03): Kopfkommentar von wachbuch.jsx nach dem Freischalten des Schreibwegs WB-1
+     berichtigt. Nur Kommentar, Zeilenzahl unverändert; Fachlogik, Rollen, Namen und Attribute unverändert; Basis-Fixture unverändert. */
+  [M("wachbuch")]: [
+    ["   die Ausgabe (wachbuchAusgabe). Eintragen läuft über den eigenen Schreibweg\n   (WB-1, POST /api/wachbuch, Rechte in RECHTEMATRIX.md); das Formular steht in\n   wachbuch-eintrag.js, nicht hier. Keine feste Breite (360 px).",
+      "   die Ausgabe (wachbuchAusgabe). Eintragen ist noch nicht freigeschaltet:\n   der Schreibweg und die Zeile in RECHTEMATRIX.md sind offen, deshalb steht\n   hier kein Formular. Keine feste Breite (360 px)."],
+  ],
+  /* Bewusste Abweichung W-VIS-FIX-2 (2026-12-20): B4 Grammatik (Singular/Plural „es fehlt 1 Person“ / „es fehlen n Personen“)
+     sowie kompaktere Geteilter-Dienst-Kennzahlen (maxWidth 420, tabular-nums, rechtsbündig). Keine Farb-/Formliterale, Basis-Fixture unverändert. */
+  [M("bereichsplan")]: [
+    ["? <>{x.ist.length} von {x.soll} besetzt{x.fehlt > 0 ? ` — ${x.fehlt === 1 ? \"es fehlt 1 Person\" : `es fehlen ${x.fehlt} Personen`}` : \"\"}",
+      "? <>{x.ist.length} von {x.soll} besetzt{x.fehlt > 0 ? ` — es fehlt ${x.fehlt === 1 ? \"eine Person\" : `${x.fehlt} Personen`}` : \"\"}"],
+  ],
+  [M("funktionsdienst")]: [
+    [": `${x.ist.length} von ${x.soll} besetzt${x.fehlt > 0 ? ` — ${x.fehlt === 1 ? \"es fehlt 1 Person\" : `es fehlen ${x.fehlt} Personen`}` : \"\"}`}",
+      ": `${x.ist.length} von ${x.soll} besetzt${x.fehlt > 0 ? ` — es fehlt ${x.fehlt === 1 ? \"eine Person\" : `${x.fehlt} Personen`}` : \"\"}`}"],
+  ],
+  [M("posten")]: [
+    ["? <>{x.ist.length} von {x.soll} besetzt{x.fehlt > 0 ? ` — ${x.fehlt === 1 ? \"es fehlt 1 Person\" : `es fehlen ${x.fehlt} Personen`}` : \"\"}",
+      "? <>{x.ist.length} von {x.soll} besetzt{x.fehlt > 0 ? ` — es fehlt ${x.fehlt === 1 ? \"eine Person\" : `${x.fehlt} Personen`}` : \"\"}"],
+  ],
+  [M("objektbericht")]: [
+    ["`${z.ist} von ${z.soll} besetzt${z.fehlt > 0 ? `, ${z.fehlt === 1 ? \"es fehlt 1 Person\" : `es fehlen ${z.fehlt} Personen`}` : \"\"}`",
+      "`${z.ist} von ${z.soll} besetzt${z.fehlt > 0 ? `, es fehlt ${z.fehlt}` : \"\"}`"],
+  ],
+  [M("geteilterdienst")]: [
+    ["<dl aria-label={`Abschnitte von ${da.name}`} style={{ display: \"grid\", gridTemplateColumns: \"minmax(0,1fr) auto\", gap: \"5px 16px\", margin: 0, width: \"100%\", maxWidth: 420, fontVariantNumeric: \"tabular-nums\" }}>\n"
+      + "      <dt>Erster Abschnitt</dt><dd style={{ margin: 0, textAlign: \"right\" }}>{da.start}–{da.ende}</dd>\n"
+      + "      <dt>Zweiter Abschnitt</dt><dd style={{ margin: 0, textAlign: \"right\" }}>{da.zweiterAbschnitt.start}–{da.zweiterAbschnitt.ende}</dd>\n"
+      + "      <dt>Arbeitszeit</dt><dd style={{ margin: 0, textAlign: \"right\" }}>{zahl(z.arbeitH)} Std.</dd>\n"
+      + "      <dt>Lücke (keine Arbeitszeit)</dt><dd style={{ margin: 0, textAlign: \"right\" }}>{zahl(z.lueckeH)} Std.</dd>\n"
+      + "      <dt>Spanne</dt><dd style={{ margin: 0, textAlign: \"right\" }}>{zahl(z.spanneH)} Std.</dd>",
+      "<dl aria-label={`Abschnitte von ${da.name}`} style={{ display: \"grid\", gridTemplateColumns: \"minmax(0,1fr) auto\", gap: \"4px 12px\", margin: 0 }}>\n"
+      + "      <dt>Erster Abschnitt</dt><dd style={{ margin: 0 }}>{da.start}–{da.ende}</dd>\n"
+      + "      <dt>Zweiter Abschnitt</dt><dd style={{ margin: 0 }}>{da.zweiterAbschnitt.start}–{da.zweiterAbschnitt.ende}</dd>\n"
+      + "      <dt>Arbeitszeit</dt><dd style={{ margin: 0 }}>{zahl(z.arbeitH)} Std.</dd>\n"
+      + "      <dt>Lücke (keine Arbeitszeit)</dt><dd style={{ margin: 0 }}>{zahl(z.lueckeH)} Std.</dd>\n"
+      + "      <dt>Spanne</dt><dd style={{ margin: 0 }}>{zahl(z.spanneH)} Std.</dd>"],
   ],
 };
 /** Setzt die WP-19.1-Stellen zurück; jede muss genau einmal vorkommen (sonst bleibt der Text, die Prüfsumme fällt auf). */
@@ -126,24 +235,25 @@ const region = (s, name) => {
 };
 
 describe("V4-3b Branchenmodule: Messung", () => {
-  it("Form-Literale 8 → 0, Farbliterale 0; Form 0/13 → 8/13, „voll V4“ 0/13 → 8/13; Inline-Stile 115 und Dialog 1 unverändert", async () => {
+  it("Form-Literale 8 → 0, Farbliterale 0; Form 0/13 → 12/17, „voll V4“ 0/13 → 12/17; Inline-Stile und Dialog unverändert", async () => {
     const inv = await inventar();
     const e = jeHauptansicht(inv)[SCHNITT];
-    expect(e.dateien).toBe(13);
-    expect(e.sichtbar).toBe(13);
-    expect(e.zeilen).toBe(876);
+    expect(e.dateien).toBe(13 + BE12_Z3_DATEIEN.length);
+    expect(e.sichtbar).toBe(13 + BE12_Z3_DATEIEN.length);
+    expect(e.zeilen).toBe(876 + W2_E3_KERN_ZEILEN + W7B_W17A_KERN_ZEILEN + W20A_KERN_ZEILEN + FB312_KERN_ZEILEN + W20_KONTI_ZEILEN + W4W5_KERN_ZEILEN + 2030);   // BE-12 Bundle-S: +1797 (4 neue *Ansicht.jsx) + Bundle-V: +17 + Bundle-W: +213 + W08: +3 (WechselschichtAnsicht darfGruppen RBAC-Split)
     expect(e.formLiterale).toBe(0);
     expect(e.farbLiterale).toBe(0);
-    expect(e.farbrein).toBe(13);
-    expect(e.formErreicht).toBe(8);
-    expect(e.tokenDirekt).toBe(8);
+    expect(e.farbrein).toBe(13 + BE12_Z3_DATEIEN.length);
+    expect(e.formErreicht).toBe(8 + BE12_Z3_DATEIEN.length);
+    expect(e.overlayDirekt).toBe(2);   /* W19-PIN-FIXES: kern.jsx btn btn-danger + BE-12: WechselschichtAnsicht.jsx .karte */
+    expect(e.tokenDirekt).toBe(10);    /* 7 Basis + 3 BE-12 (*Ansicht.jsx) */
     /* Ohne eigene Form bleiben die fünf Dateien ohne Radius (keine Neugestaltung). */
     expect(e.ohneForm).toEqual(OHNE_FORM);
-    /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 115, V4-3d). */
-    expect(e.voll).toBe(8);
-    expect(e.inlineStil).toBe(115);
+    /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht. */
+    expect(e.voll).toBe(8 + BE12_Z3_DATEIEN.length);
+    expect(e.inlineStil).toBe(115 + E3_INLINE + W7B_W17A_KERN_INLINE + W20A_KERN_INLINE + FB312_KERN_INLINE + 185);   // BE-12 Bundle-S: +185 (43+58+32+52)
     expect(e.dialog).toBe(1);
-    expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort()).toEqual(DATEIEN);
+    expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort()).toEqual([...DATEIEN, ...BE12_Z3_DATEIEN].sort());
   }, 60000);
 
   it("feste Tabelle: jede Stelle trägt genau die Stufe der Zuordnungsregel; Dateien der Tabelle in der Zeile", async () => {
@@ -228,18 +338,50 @@ describe("V4-3b Branchenmodule: Darstellung (echte Komponente BranchenModule)", 
   it("Leitung mit Prüfliste: alle Radien im Markup sind var(--v4-r-klein), keiner ist 8px; Farbe currentColor bleibt", () => {
     const s = rendere();
     const r = radien(s);
-    /* 12 Modulzeilen + 12 Rahmen der Oberflächen + 8 Karten in den Oberflächen des Prüfbetriebs. */
-    expect(r.length).toBe(BRANCHENMODULE.length + MODUL_OBERFLAECHEN.length + 8);
-    expect([...new Set(r)]).toEqual(["var(--v4-r-klein)"]);
+    /* 12 Modulzeilen + 12 Rahmen der Oberflächen + 8 Karten in den Oberflächen des Prüfbetriebs.
+       Nachtrag E6-3 (2026-12-03, W15): + 1 Rahmen der Moduleinstellungen in der Oberfläche der Kontimodelle
+       (src/module/parameter-pflege.js, RAHMEN aus modul-pflege.js, ebenfalls var(--v4-r-klein); keine der 13 Basisdateien geändert).
+       Nachtrag E-3 (W2, übernommen in W56 2026-12-04): + 2 Masken der betrieblichen Grenzen (Bereitschaftsdienst und geteilte
+       Dienste sind im Prüfbetrieb an; RAHMEN, var(--v4-r-klein)).
+       Nachtrag W56 W5-b (2026-12-04, Review Nr. 4): + 1 Rahmen der Moduleinstellungen in der Oberfläche des Wachbuchs
+       (dieselbe Maske parameter-pflege.js, RAHMEN, var(--v4-r-klein); keine der 13 Basisdateien geändert).
+       Nachtrag W21-P (2026-12-19, Q3 b): + 1 Rahmen der Moduleinstellungen in der Oberfläche der Pflegequalifikation
+       (dieselbe Maske parameter-pflege.js, RAHMEN, var(--v4-r-klein); keine der 13 Basisdateien geändert).
+       Nachtrag W23-UI (2026-12-19): + 1 Rahmen der Auswahlmaske für kontoModus (AuswahlGrenzeEinstellung, RAHMEN,
+       var(--v4-r-klein), 0 neue Inline-Stile/Farbliterale; über w20a-kern-nachtrag.mjs exakt zurückgerechnet).
+       Nachtrag W25-KLINIK/W26-KERN (2026-12-19): + 1 Rahmen der E-3-Maske für ausgleichsWochen (bereitschaftsdienst,
+       GrenzeEinstellung mit RAHMEN, var(--v4-r-klein), 0 neue Inline-Stile/Farbliterale).
+       Nachtrag W32-SK-Z5 (2026-12-19): + 1 Rahmen der Moduleinstellungen in der Oberfläche des Bereitschaftsdiensts
+       (ruhezeitNachEinsatzStunden über parameter-pflege.js, RAHMEN, var(--v4-r-klein); 0 neue Inline-Stile/Farbliterale)
+       + 1 Rahmen der E-3-Maske für ausgleichsKalendermonate (bereitschaftsdienst, GrenzeEinstellung mit RAHMEN,
+       var(--v4-r-klein); 0 neue Inline-Stile/Farbliterale; src/module/kern.jsx unverändert).
+       Nachtrag Bundle-W (2026-12-24): + 3 V4-Token-Radien (RevierkontrolleAnsicht/WechselschichtAnsicht Zuordnungsformulare;
+       0 Pixel-Literale, 0 neue Farb-/Formliterale, 0 neue Inline-Stile).
+       Nachtrag Bundle-Z (2026-12-24): + 1 Rahmen der E-3-Maske für optOutHoechstArbeitszeitStunden (bereitschaftsdienst,
+       GrenzeEinstellung mit RAHMEN, var(--v4-r-klein); 0 Pixel-Literale, 0 neue Farb-/Formliterale, 0 neue Inline-Stile). */
+    /* betriebMitDaten() bucht alle 8 aktiven Pakete (16 Oberflächen); alle Radien sind ausschließlich V4-Tokens (kein Pixel-Literal). */
+    expect(r.length).toBe(102);
+    expect([...new Set(r)].sort()).toEqual(["var(--v4-r-klein)", "var(--v4-r-mittel)", "var(--v4-r-pille)"]);
     expect(s).not.toMatch(/border-radius:\d/);
     expect(s).toContain("border:1px solid currentColor;border-radius:var(--v4-r-klein);padding:12px");
   });
 
-  it("Modulzeilen (Registry „geplant“, wie im Betrieb sichtbar): je Modul ein article mit Stufe klein, Texte unverändert", () => {
+  it("Modulzeilen (echte Registry, alle Module vorläufig aktiviert, Stand 2026-12-02): je Modul ein article mit Stufe klein; keine Zeile „in Vorbereitung“", () => {
     const s = rendere(BRANCHENMODULE);
-    expect(s).toContain("Keine Moduloberfläche: Kein Branchenmodul wirkt in diesem Betrieb.");
     for (const mod of BRANCHENMODULE) {
-      const a = new RegExp(`<article style="([^"]*)" aria-label="${alsRe(mod.name)}">`).exec(s);
+      const a = new RegExp(`<article style="([^"]*)" aria-label="${alsRe(escHtml(mod.name))}">`).exec(s);
+      expect(a, mod.name).not.toBeNull();
+      expect(a[1], mod.name).toContain("border-radius:var(--v4-r-klein)");
+    }
+    expect(s).not.toContain("in Vorbereitung — noch nicht einschaltbar");
+  });
+
+  it("Modulzeilen (Fixture: alle Module „geplant“, Registry-Stand vor 2026-12-02): je Modul ein article mit Stufe klein, Texte unverändert", () => {
+    const geplant = BRANCHENMODULE.map((m) => { const { abnahme, ...rest } = m; return { ...rest, status: "geplant" }; });
+    const s = rendere(geplant);
+    expect(s).toContain("Keine Moduloberfläche: Kein Branchenmodul wirkt in diesem Betrieb.");
+    for (const mod of geplant) {
+      const a = new RegExp(`<article style="([^"]*)" aria-label="${alsRe(escHtml(mod.name))}">`).exec(s);
       expect(a, mod.name).not.toBeNull();
       expect(a[1], mod.name).toContain("border-radius:var(--v4-r-klein)");
     }
@@ -250,9 +392,15 @@ describe("V4-3b Branchenmodule: Darstellung (echte Komponente BranchenModule)", 
     const s = rendere();
     let karten = 0;
     for (const o of MODUL_OBERFLAECHEN) {
-      const x = region(s, o.titel);
+      const x = region(s, escHtml(o.titel));
       expect(x, o.titel).not.toBe("");
       expect(x.slice(0, x.indexOf(">")), `${o.titel}: Rahmen`).toContain("border-radius:var(--v4-r-klein)");
+      if (BE12_Z3_MODULE.includes(o.modul)) {
+        for (const m of x.matchAll(/border-radius:([^;"]*)/g)) {
+          expect(["var(--v4-r-klein)", "var(--v4-r-mittel)", "var(--v4-r-pille)"], o.titel).toContain(m[1]);
+        }
+        continue;
+      }
       for (const m of x.matchAll(/<article style="([^"]*)"/g)) { karten++; expect(m[1], o.titel).toContain("border-radius:var(--v4-r-klein)"); }
     }
     /* Karten (article) der sieben Oberflächen mit eigener Karte im Prüfbetrieb (betriebMitDaten). */

@@ -22,7 +22,7 @@
    (das Personenfeld `notfall` ging hinaus; siehe docs/acc45/wp43-nachweis.md).
    ========================================================================== */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,6 +34,7 @@ import { vollausgabeBetrieb } from "../server/lib/sicherungen.mjs";
 import { PERSONENFELDER } from "../server/lib/sicht.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "../server/lib/planungsregeln.mjs";
 import { heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
+import { EINSATZ_ANDERE } from "../server/lib/einsatzbereiche.mjs";
 
 const HEUTE = heuteBerlin();
 const tag = (n) => tagePlus(HEUTE, n);
@@ -73,7 +74,7 @@ const EIGENE_ZUORDNUNG = (x) => ({ id: `z-${x}`, modellId: `sm-${x}`, gueltigAb:
 
 /* b1 (Bereich e2) ist für jede Rolle eine fremde Person aus einem anderen Bereich. */
 const B1 = () => person("b1", "mitarbeiter", "e2", {
-  nachname: M("NACHNAME-B1"), funktion: M("FUNKTION-B1"), rolleSeit: M("ROLLESEIT-B1"), eintritt: M("EINTRITT-B1"),
+  nachname: M("NACHNAME-B1"), funktion: M("FUNKTION-B1"), rolleSeit: M("ROLLESEIT-B1"), eintritt: M("EINTRITT-B1"), unterbrechungen: M("LUECKE-B1"),
   rolleVerlauf: [{ ab: "2020-01-01", rolle: M("ROLLEVERLAUF-B1") }],
   telefon: M("TELEFON-B1"), mobil: M("MOBIL-B1"), anschrift: M("ANSCHRIFT-B1"), email: `${M("EMAIL-B1")}@x.de`,
   notfallkontakt: M("NOTFALLKONTAKT-B1"), notfall: M("NOTFALL-B1"),
@@ -82,25 +83,29 @@ const B1 = () => person("b1", "mitarbeiter", "e2", {
   mutterschutz: M("MUTTERSCHUTZ-B1"), schwerbehindert: M("SCHWERBEHINDERT-B1"), geburtstag: M("GEBURTSTAG-B1"),
   geburtsdatum: M("GEBURTSDATUM-B1"), nachtvorsorge: M("NACHTVORSORGE-B1"), schutz: M("SCHUTZ-B1"),
   mutterschutzEinwilligungen: [{ art: "nacht", ab: "2026-01-01", bis: null, geaendertVon: M("EINWILLIGUNG-B1") }],
+  bereitschaftOptOut: { erteilt: true, schriftlich: true, seit: "2026-01-01", widerrufenAm: null, wirksamBis: null },
   einschraenkungen: { wiedereingliederung: M("WIEDEREINGLIEDERUNG-B1") },
   qualifikationen: ["pfk", "masern"],
   kalenderGeheim: M("KALGEHEIM-B1"), kalenderVerweis: M("KALVERWEIS-B1"), kalenderStand: M("KALSTAND-B1"),
   pushSchluessel: { endpoint: M("PUSH-B1") }, zustellung: { planGeaendert: { mail: M("ZUSTELLUNG-B1") } },
   notiz: M("LEITUNGSNOTIZ-B1"), unbekanntesPersonenfeld: M("UNBEKANNT-PERSON"),
   /* Auflage B3: jedes übrige Feld aus PERSONENFELDER, damit jede Zuordnung geprüft wird. */
-  vorname: M("VORNAME-B1"), imSchichtdienst: true, springer: false, teilzeit: false, wochenstunden: 38.5, anonym: false,
+  vorname: M("VORNAME-B1"), imSchichtdienst: true, schichtdienstAb: "2020-01-01", springer: false, teilzeit: false, wochenstunden: 38.5, anonym: false,
   austritt: M("AUSTRITT-B1"),
   qualNachweise: [{ qualId: "pfk", ablauf: "2030-01-01", datei: M("DATEI-B1") }, { qualId: "masern", vorhanden: true }],
   kompetenzNachweise: [{ id: M("KOMPETENZ-B1") }], verfuegbarkeit: { aktiv: M("VERFUEGBARKEIT-B1") },
-  wunschfrei: [M("WUNSCHFREI-B1")], stundenuebertrag: M("STUNDEN-B1"), urlaubsanspruch: M("URLAUB-B1"),
-  urlaubsuebertrag: M("URLAUBSUEBERTRAG-B1"), einarbeitung: { bis: M("EINARBEITUNG-B1") },
-  notizen: [{ text: M("NOTIZEN-AN-B1") }], urlaubshinweis: M("URLAUBSHINWEIS-B1"), personalnummer: M("PERSONALNUMMER-B1"),
-  zuschlaege: [{ art: M("ZUSCHLAG-B1") }], nachweise: [M("NACHWEISE-B1")], neuerZugang: M("NEUERZUGANG-B1"),
+  wunschfrei: [M("WUNSCHFREI-B1")], stundenuebertrag: M("STUNDEN-B1"), startsaldo: { ab: "2026-11-01", stunden: 5, am: M("STARTSALDO-B1"), von: "l1" }, kontobuchungen: [{ id: M("BUCHUNG-B1"), datum: "2026-11-02", art: "korrektur", stunden: 1, grund: "Probe", am: "2026-11-02T00:00:00.000Z", von: "l1" }], urlaubsanspruch: M("URLAUB-B1"), urlaubsanspruchJahr: { 2099: M("URLAUBJAHR-B1") },
+  zusatzurlaubSbv: { ab: M("SBV-B1") }, urlaubVorarbeitgeber: { 2099: M("VORURLAUB-B1") },
+  urlaubFrueher: M("URLAUBFRUEHER-B1"), urlaubsuebertrag: M("URLAUBSUEBERTRAG-B1"), einarbeitung: { bis: M("EINARBEITUNG-B1") },
+  /* Arbeitszeitverteilung (Entscheidung 2026-12-12): gültige Form, sonst wiese der Server das Schreiben ab (422). */
+  arbeitszeitverteilung: [{ ab: "2026-01-01", tage: [0, 1, 2] }],
+  notizen: [{ text: M("NOTIZEN-AN-B1") }], urlaubshinweis: M("URLAUBSHINWEIS-B1"), personalnummer: M("PERSONALNUMMER-B1"), frueherePersonalnummern: [M("FRUEHERE-NR-B1")],
+  zuschlaege: [{ art: M("ZUSCHLAG-B1") }], nachweise: [M("NACHWEISE-B1")], neuerZugang: M("NEUERZUGANG-B1"), s34aRuht: M("S34ARUHT-B1"),
   anonymSeit: M("ANONYMSEIT-B1"),
   beschaeftigungsmodell: M("MODELL-B1"), stundenGrenzeMonat: M("MONATSGRENZE-B1"),
   /* IMP-6 Teil 2: Zuordnungen zu Schichtmodellen (Kennungen als Marker). */
   schichtmodellZuordnungen: [{ id: "z1", modellId: "sm1", gueltigAb: "2026-01-01", gueltigBis: null, geaendertVon: M("SMZ-VON-B1") }],
-  ...Object.fromEntries(["weckzeit", "benachrichtigung", "thema", "dichte", "kontrastmodus", "feldmodus", "tour",
+  ...Object.fromEntries(["weckzeit", "benachrichtigung", "thema", "glasIntensitaet", "dichte", "kontrastmodus", "feldmodus", "tour",
     "einfuehrung", "handbuch", "startansicht", "wenigerBewegung"].map((f) => [f, M(`EINSTELLUNG-${f}-B1`)])),
 });
 /* a1 im Bereich der Schichtverantwortung (e1): echte Schutzmerkmale, aus denen Einsatzregeln entstehen. */
@@ -123,7 +128,10 @@ const bestand = () => ({
   protokoll: [{ id: "bp", zeit: "1", text: M("BETREIBERPROTOKOLL") }], selbststarts: [{ raum: M("SELBSTSTART") }],
   unbekanntOben: M("UNBEKANNT-OBEN"),
   mandanten: [{
-    id: "m1", name: "Haus", einheiten: [{ id: "e1", bereiche: [{ id: "be1", name: M("BEREICH-NAME-E1"), soll: { F: 1 } }] }, { id: "e2" }, { id: "pool", pool: true }],
+    id: "m1", name: "Haus", einheiten: [{ id: "e1", bereiche: [{ id: "be1", name: M("BEREICH-NAME-E1"), soll: { F: 1 } }],
+      /* E-15: Bedarf je Einheit — die Dienstart-Kennung trägt den Marker (e1 = Einheit der Schichtverantwortung). */
+      bedarf: { [M("BEDARF-E1")]: { mo_do: 1, fr: 1, sa: 1, so: 1 } } },
+    { id: "e2", bedarf: { [M("BEDARF-E2")]: { mo_do: 2, fr: 2, sa: 2, so: 2 } } }, { id: "pool", pool: true }],
     /* Branchenmodule (WP-19): Objekte mit Posten, Einteilung auf Posten, Zuordnung zu Bereichen. m0 (e1), a1 (e1), b1 (e2). */
     objekte: [
       { id: "ob1", name: M("OBJEKT-EIGEN-M0"), posten: [{ id: "po1", name: "Pforte", soll: { F: 2 }, qualifikationen: ["pfk"] }] },
@@ -132,6 +140,8 @@ const bestand = () => ({
       { id: "ob4", name: M("OBJEKT-OHNE-EINTEILUNG"), posten: [] }],
     postenPlan: { [`m0|${tag(1)}`]: "po1", [`b1|${tag(1)}`]: "po2", [`a1|${tag(1)}`]: "po3" },
     bereichsPlan: { [`m0|${tag(1)}`]: "be1", [`b1|${tag(1)}`]: "be9", [`a1|${tag(1)}`]: "be1" },
+    /* E-15: Tageszuordnung zum Einsatzbereich — m0 in die Einheit der Schichtverantwortung (e1), a1 (e1) und b1 nach e2. */
+    einsatzbereiche: { [`m0|${tag(1)}`]: "e1", [`a1|${tag(1)}`]: "e2", [`b1|${tag(1)}`]: "e2", [`sp1|${tag(1)}`]: "e2" },
     /* Branchenmodule (WP-19, Rechte): Wachbuch, Bereitschaft, Funktionsdienst, Rotation, Pflegeniveaus. s1 ist die Schichtverantwortung (e1). */
     wachbuch: {
       [`w-m0|${tag(1)}`]: { id: "w-m0", vonId: "m0", einheitId: "e1", text: M("WACHBUCH-EIGEN-M0") },
@@ -350,7 +360,7 @@ const ZEILEN = {
   "frühere Anmeldeadresse": { sonden: [mk("EMAILVORHER-B1"), mk("EMAILGEAENDERT-B1")] },
   "Gesundheits-/Schutzmerkmale (fremder Bereich)": {
     sonden: [mk("MUTTERSCHUTZ-B1"), mk("SCHWERBEHINDERT-B1"), mk("GEBURTSTAG-B1"), mk("GEBURTSDATUM-B1"),
-      mk("NACHTVORSORGE-B1"), mk("SCHUTZ-B1"), mk("WIEDEREINGLIEDERUNG-B1"), mk("EINWILLIGUNG-B1")] },
+      mk("NACHTVORSORGE-B1"), mk("SCHUTZ-B1"), mk("WIEDEREINGLIEDERUNG-B1"), mk("EINWILLIGUNG-B1"), feld("b1", "bereitschaftOptOut")] },
   "Gesundheits-/Schutzmerkmale (eigener Bereich der SV)": {
     sonden: [feld("a1", "mutterschutz"), feld("a1", "schwerbehindert"), feld("a1", "geburtstag"),
       feld("a1", "nachtvorsorge"), wiedereingliederung("a1")],
@@ -372,16 +382,18 @@ const ZEILEN = {
   "Kompetenznachweise (`kompetenzNachweise`)": { sonden: [mk("KOMPETENZ-B1")] },
   "Zuständigkeitsbereich, Verfügbarkeit, operative Einschränkungen (`bereich`, `verfuegbarkeit`, `einschraenkungen` ohne Wiedereingliederung)": {
     sonden: [mk("VERFUEGBARKEIT-B1")] },
-  "Konten, Wünsche, Einarbeitung (`stundenuebertrag`, `urlaubsanspruch`, `urlaubsuebertrag`, `wunschfrei`, `einarbeitung`)": {
-    sonden: [mk("STUNDEN-B1"), mk("URLAUB-B1"), mk("URLAUBSUEBERTRAG-B1"), mk("WUNSCHFREI-B1"), mk("EINARBEITUNG-B1")] },
+  "Konten, Wünsche, Einarbeitung (`stundenuebertrag`, `startsaldo`, `kontobuchungen` – deren Grund nur LT/KD und die Person, `urlaubsanspruch`, `urlaubsanspruchJahr`, `urlaubsuebertrag`, `arbeitszeitverteilung`, `wunschfrei`, `einarbeitung`)": {
+    sonden: [mk("STUNDEN-B1"), mk("STARTSALDO-B1"), mk("BUCHUNG-B1"), mk("URLAUB-B1"), mk("URLAUBJAHR-B1"), mk("URLAUBSUEBERTRAG-B1"), mk("WUNSCHFREI-B1"), mk("EINARBEITUNG-B1")] },
+  "Zeitraum Schwerbehinderung für den Zusatzurlaub und Urlaub vom früheren Arbeitgeber (`zusatzurlaubSbv`, `urlaubVorarbeitgeber`; lesen und schreiben nur LT, eigene Daten über die Auskunft nach Art. 15)": {
+    sonden: [mk("SBV-B1"), mk("VORURLAUB-B1")] },
   "Beschäftigungsmodell und Monatsstundengrenze (`beschaeftigungsmodell`, `stundenGrenzeMonat`)": {
     sonden: [mk("MODELL-B1"), mk("MONATSGRENZE-B1")] },
-  "Personalnummer (`personalnummer`, Lohnexport)": { sonden: [mk("PERSONALNUMMER-B1")] },
-  "Zuschläge an der Person (`zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?)": { sonden: [mk("ZUSCHLAG-B1")] },
-  "Verwaltungsangaben zur Person (`nachweise`, `urlaubshinweis`, `neuerZugang`, `anonymSeit`)": {
-    sonden: [mk("NACHWEISE-B1"), mk("URLAUBSHINWEIS-B1"), mk("NEUERZUGANG-B1"), mk("ANONYMSEIT-B1")] },
-  "Einstellungen der Anwendung an der Person (`weckzeit`, `benachrichtigung`, `thema`, `dichte`, `kontrastmodus`, `feldmodus`, `tour`, `einfuehrung`, `handbuch`, `startansicht`, `wenigerBewegung`)": {
-    sonden: [mk("EINSTELLUNG-weckzeit-B1"), mk("EINSTELLUNG-wenigerBewegung-B1")] },
+  "Personalnummer (`personalnummer`, Lohnexport)": { sonden: [mk("PERSONALNUMMER-B1"), mk("FRUEHERE-NR-B1")] },
+  "Zuschläge an der Person (`personen[].zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?); nicht die Zuschlagsregeln des Betriebs (`zuschlaege` am Betrieb; schreiben nur mit `org.edit`, sonst 403 — `pruefungen/client-sperren-server.test.js`)": { sonden: [mk("ZUSCHLAG-B1")] },
+  "Verwaltungsangaben zur Person (`nachweise`, `urlaubshinweis`, `neuerZugang`, `anonymSeit`, `s34aRuht`)": {
+    sonden: [mk("NACHWEISE-B1"), mk("URLAUBSHINWEIS-B1"), mk("NEUERZUGANG-B1"), mk("ANONYMSEIT-B1"), mk("S34ARUHT-B1")] },
+  "Einstellungen der Anwendung an der Person (`weckzeit`, `benachrichtigung`, `thema`, `glasIntensitaet`, `dichte`, `kontrastmodus`, `feldmodus`, `tour`, `einfuehrung`, `handbuch`, `startansicht`, `wenigerBewegung`)": {
+    sonden: [mk("EINSTELLUNG-weckzeit-B1"), mk("EINSTELLUNG-glasIntensitaet-B1"), mk("EINSTELLUNG-wenigerBewegung-B1")] },
   "Zeiterfassung (fremd; Grund)": { sonden: [mk("ERF-ZEIT-B1"), mk("ERF-GRUND-B1")] },
   "Stempeldaten, Ortsurteil (seit Geo V1 `geoStart`/`geoEnde`: Status, gerundete Entfernung, Genauigkeit, Referenzstandort; nie Koordinaten)": {
     sonden: [mk("ORTSURTEIL-B1"), mk("GEO-B1")] },
@@ -446,6 +458,12 @@ const ZEILEN = {
       expect(mk("NOTRUF-BEREICH")(s), "aus dem Bereich").toBe(true);
     } } },
   "Bereiche an der Einheit (`einheiten[].bereiche`: Name, Soll je Dienstart; Branchenmodul Bereichsplan)": { sonden: [mk("BEREICH-NAME-E1")] },
+  "Bedarf je Einheit (`einheiten[].bedarf`: Tageswerte je Dienstart; E-15, `server/lib/einheitsbedarf.mjs`)": {
+    sonden: [mk("BEDARF-E1"), mk("BEDARF-E2")],
+    bedingt: { "nur eigene Einheit": (s) => {
+      expect(mk("BEDARF-E1")(s), "eigene Einheit").toBe(true);
+      expect(mk("BEDARF-E2")(s), "fremde Einheit").toBe(false);
+    } } },
   "Objekte und Posten (`objekte`: Name, Sollbesetzung, verlangte Qualifikationen; Branchenmodul Posten) — Sicht der Beschäftigten fachlich offen": {
     sonden: [mk("OBJEKT-EIGEN-M0"), mk("OBJEKT-FREMD-B1"), mk("OBJEKT-BEREICH-A1"), mk("OBJEKT-OHNE-EINTEILUNG")],
     bedingt: {
@@ -461,6 +479,21 @@ const ZEILEN = {
     } },
   "Einteilung auf Posten (`postenPlan`; Branchenmodul Posten)": planZeile("postenPlan"),
   "Zuordnung zu Bereichen (`bereichsPlan`; Branchenmodul Bereichsplan)": planZeile("bereichsPlan"),
+  "Tageszuordnung zum Einsatzbereich (`einsatzbereiche`: Person und Tag → Einheit; E-15, außerhalb des Entwurfsmodells)": (() => {
+    const z = planZeile("einsatzbereiche");
+    const b1 = z.sonden[2];
+    const wert = (s, k) => (s.betrieb.einsatzbereiche || {})[`${k}|${tag(1)}`];
+    return { sonden: z.sonden, bedingt: { "nur eigene": z.bedingt["nur eigene"],
+      /* W13 M-1, Fall B: Kollegin aus dem eigenen Bereich (und Springer), anderswo eingesetzt, nur als Marker — nie die fremde Einheit. */
+      "eigene Einheit; eigener Bereich und Springer anderswo ohne Einheit": (s) => {
+        expect(wert(s, "m0"), "in die eigene Einheit").toBe("e1");
+        expect(wert(s, "a1"), "Kollegin, anderswo eingesetzt").toBe(EINSATZ_ANDERE);
+        /* W14 L-2: Fall B — der Springer aus dem Pool, anderswo eingesetzt, ebenfalls nur als Marker. */
+        expect(wert(s, "sp1"), "Springer, anderswo eingesetzt").toBe(EINSATZ_ANDERE);
+        expect(b1(s), "fremd").toBe(false);
+        expect(JSON.stringify(s.betrieb.einsatzbereiche || {}), "fremde Einheit").not.toContain('"e2"');
+      } } };
+  })(),
   /* WP-19 Rechte: Wachbuch, Bereitschaft, Funktionsdienst, Rotation, Pflegeniveaus. */
   "Wachbuch (`wachbuch`: Einträge mit Objekt, Uhrzeit, Art, Text; Branchenmodul Wachbuch) — Sicht fachlich offen (WB-2)": {
     sonden: [mk("WACHBUCH-EIGEN-M0"), mk("WACHBUCH-BEREICH-A1"), mk("WACHBUCH-FREMD-B1"), mk("WACHBUCH-OHNE-EINHEIT")],
@@ -490,7 +523,14 @@ const ZEILEN = {
       "nur die eigene Person": (s) => { expect(mk("ROTATION-S1")(s), "eigene").toBe(true); for (const x of ["M0", "A1", "B1"]) expect(mk(`ROTATION-${x}`)(s), x).toBe(false); },
     } },
   "Interne Vorgaben (`vorgaben`: Name, Beschreibung, Regelart und Parameter, Geltung, Zeitraum, Stärke, Priorität, Grundlage, Ausnahmen, Status, Wann/Wer/Version; WP-I4)": {
-    sonden: [mk("VORGABE-NAME"), mk("VORGABE-PERSON"), mk("VORGABE-PARAMETER"), mk("VORGABE-AUSNAHME"), mk("VORGABE-VON")] },
+    sonden: [mk("VORGABE-NAME"), mk("VORGABE-PERSON"), mk("VORGABE-PARAMETER"), mk("VORGABE-AUSNAHME"), mk("VORGABE-VON")],
+    bedingt: {
+      "ohne Personenbezug und Wer": (s) => {
+        expect(mk("VORGABE-NAME")(s), "Name").toBe(true);
+        expect(mk("VORGABE-PARAMETER")(s), "Parameter").toBe(true);
+        for (const x of ["PERSON", "AUSNAHME", "VON"]) expect(mk(`VORGABE-${x}`)(s), x).toBe(false);
+      },
+    } },
   "Anheftungen (`angeheftet`: Einteilung je Person und Tag, Wann, Rolle, Aufhebe-Vermerk; WP-I7)": {
     sonden: [mk("ANH-AM-M0"), mk("ANH-ROLLE-M0"), mk("ANH-AM-B1"), mk("ANH-ROLLE-B1")],
     bedingt: {
@@ -586,8 +626,16 @@ const ZEILEN = {
       "nur Zählwerte je Monat, Regel und Stufe": (s) => {
         /* Nachprüfung WP-10 (M1-Rest): keine Einträge — nur Zählwerte, unter 5
            als „<5“ (k = 5 seit 2026-11-29, vorher „<3“); keine Kennung, keine Aktion, keine Rolle, kein Wortlaut. */
-        const monat = tag(1).slice(0, 7);
-        expect(s.betrieb.bestaetigungen).toEqual([
+        /* W211 (N-09 b/c, Betreiberentscheidung 06.12.2026): Zähler gibt es nur für abschließende Monate (abgeschlossen, Frist vorbei,
+           nie wiedergeöffnet); im Probebestand ist kein Monat abgeschlossen, also keine Zeile — und erst recht keine Kennung, Aktion,
+           Rolle oder Wortlaut. Das Zählformat und die „<5“-Grenze pinnen datenschutz-schutz.test.js und w211-bestaetigungszaehler.test.js. */
+        expect(s.betrieb.bestaetigungen || []).toEqual([]);
+        /* G2 (Opus W211): Mit abgeschlossenem Monat und abgelaufener Frist stehen die Zählwerte wieder, unter 5 als „<5“. */
+        const monat = tag(1).slice(0, 7), g = bestand();
+        g.mandanten[0].monatsabschluss[monat] = { abgeschlossen: true, am: "2026-01-02T00:00:00.000Z", verlauf: [{ art: "abschluss" }] };
+        vi.useFakeTimers({ now: new Date(`${tagePlus(HEUTE, 120)}T10:00:00Z`), toFake: ["Date"] });
+        let z; try { z = bestandFuerRolle(g, SITZ.BR).mandanten[0].bestaetigungen; } finally { vi.useRealTimers(); }
+        expect(z).toEqual([
           { monat, regel: "schutz", stufe: "recht", anzahl: "<5" },
           { monat, regel: "sonstiges", stufe: "achtung", anzahl: "<5" },
           { monat, regel: "sonstiges", stufe: "recht", anzahl: "<5" }]);
@@ -608,15 +656,16 @@ const ZEILEN = {
   /* Dazu die eingefrorenen Lohnarten im Verzeichnis „*|JJJJ-MM“ (`la`, WP-16 Nachtrag vierter Review N-4). */
   "Lohnarten": { sonden: [mk("LOHNART"), mk("FREEZE-LA")] },
   "Betriebsprotokoll": { sonden: [mk("BETRIEBSPROTOKOLL")] },
-  "Billing: Preisgrundlage des eigenen Betriebs (`tarif`, `preisgestaltung`, `rabattGrund`; oben nur der eigene Tarifeintrag) — nur lesend, für die Kostenanzeige (B2)": {
-    sonden: [mk("KONDITION"), mk("RABATTGRUND"), mk("PREISLISTE-EIGEN"),
+  "Billing: Preisgrundlage des eigenen Betriebs (`tarif`, `preisgestaltung`, `rabattGrund`, `preisversion`, `preisversionZustimmungen`; keine Tarifkopie, W14 I-1) — nur lesend, für die Kostenanzeige (B2)": {
+    sonden: [mk("KONDITION"), mk("RABATTGRUND"),
       Object.assign((s) => hat(s.betrieb, "tarif"), { titel: "tarif" })] },
   "Billing: Zustimmungen und Grundlagen zu Paketen (`paketZustimmungen`, `paketGrundlage`) — nur Betreiber; Leitung und Kundenrolle bekommen vom Pilot nur `seit`/`bis`": {
     sonden: [mk("ZUSTIMMUNG-VON"), mk("GRUNDLAGE-NOTIZ"), mk("PILOT-GRUND"), mk("PILOT-VON")] },
   "Billing: übriger Vertrag, Rechnungsangaben, USt-ID": {
     sonden: [mk("USTID"), mk("KONTAKT"), mk("KONTAKTNAME"), mk("FIRMENANSCHRIFT")] },
   "Betreiberfelder: Raumkennung, Firmenstamm, Preisliste, Selbststarts": {
-    sonden: [mk("RAUMKENNUNG"), mk("BETREIBERSTAMM"), mk("PREISLISTE-ANDERE"), mk("SELBSTSTART")] },
+    /* W14 I-1: auch der Eintrag des eigenen Tarifs geht nur noch an den Betreiber (die Kopie bestimmt keinen Preis). */
+    sonden: [mk("RAUMKENNUNG"), mk("BETREIBERSTAMM"), mk("PREISLISTE-ANDERE"), mk("PREISLISTE-EIGEN"), mk("SELBSTSTART")] },
   "Betriebsnotiz `notiz` (keine Oberfläche liest sie)": { sonden: [mk("BETRIEBSNOTIZ")] },
   "`session` ganz oben im Bestand — Legacy-Feld, kein Bestandsfeld mehr": { sonden: [mk("SESSION-OBEN")] },
   "`session` am Betrieb (`mandanten[].session`) — Legacy-Feld, kein Bestandsfeld mehr": { sonden: [mk("SESSION-BETRIEB")] },
@@ -665,7 +714,7 @@ function einheitZeile(name) {
    ------------------------------------------------------------------------ */
 const FELD_ZEILE = {
   "Personendaten für den Plan (Name, Zugehörigkeit, Rolle, Qualifikationen …)":
-    ["vorname", "nachname", "funktion", "imSchichtdienst", "springer", "teilzeit", "wochenstunden", "anonym"],
+    ["vorname", "nachname", "funktion", "imSchichtdienst", "schichtdienstAb", "springer", "teilzeit", "wochenstunden", "anonym", "unterbrechungen"],
   "Personengerüst für die Betreiberabrechnung (Rolle auch im Verlauf, Status, Ein-/Austritt, Zugehörigkeit)":
     ["id", "rolle", "status", "eintritt", "austritt", "zugehoerigkeit", "rolleSeit", "rolleVerlauf"],
   "Kontakt: Telefon, Anschrift": ["telefon", "mobil", "anschrift"],
@@ -674,22 +723,22 @@ const FELD_ZEILE = {
   "Bank, Steuer, Sozialversicherung, Lohn/Gehalt": ["iban", "steuerId", "sozialversicherung", "lohn", "gehalt"],
   "frühere Anmeldeadresse": ["emailVorher", "emailGeaendert"],
   "Gesundheits-/Schutzmerkmale (fremder Bereich)":
-    ["mutterschutz", "schwerbehindert", "geburtstag", "geburtsdatum", "nachtvorsorge", "schutz", "mutterschutzEinwilligungen"],
+    ["mutterschutz", "schwerbehindert", "geburtstag", "geburtsdatum", "nachtvorsorge", "schutz", "mutterschutzEinwilligungen", "bereitschaftOptOut"],
   "Qualifikationen": ["qualifikationen"],
   "Qualifikationsnachweise (`qualNachweise`: Datei, Status-Nachweise)": ["qualNachweise"],
   "Kompetenznachweise (`kompetenzNachweise`)": ["kompetenzNachweise"],
   "Zuständigkeitsbereich, Verfügbarkeit, operative Einschränkungen (`bereich`, `verfuegbarkeit`, `einschraenkungen` ohne Wiedereingliederung)":
     ["bereich", "verfuegbarkeit", "einschraenkungen"],
-  "Konten, Wünsche, Einarbeitung (`stundenuebertrag`, `urlaubsanspruch`, `urlaubsuebertrag`, `wunschfrei`, `einarbeitung`)":
-    ["stundenuebertrag", "urlaubsanspruch", "urlaubsuebertrag", "wunschfrei", "einarbeitung"],
+  "Konten, Wünsche, Einarbeitung (`stundenuebertrag`, `startsaldo`, `kontobuchungen` – deren Grund nur LT/KD und die Person, `urlaubsanspruch`, `urlaubsanspruchJahr`, `urlaubsuebertrag`, `arbeitszeitverteilung`, `wunschfrei`, `einarbeitung`)":
+    ["stundenuebertrag", "startsaldo", "kontobuchungen", "urlaubsanspruch", "urlaubsanspruchJahr", "urlaubsuebertrag", "urlaubFrueher", "arbeitszeitverteilung", "wunschfrei", "einarbeitung"],
   "Beschäftigungsmodell und Monatsstundengrenze (`beschaeftigungsmodell`, `stundenGrenzeMonat`)":
     ["beschaeftigungsmodell", "stundenGrenzeMonat"],
-  "Personalnummer (`personalnummer`, Lohnexport)": ["personalnummer"],
-  "Zuschläge an der Person (`zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?)": ["zuschlaege"],
-  "Verwaltungsangaben zur Person (`nachweise`, `urlaubshinweis`, `neuerZugang`, `anonymSeit`)":
-    ["nachweise", "urlaubshinweis", "neuerZugang", "anonymSeit"],
-  "Einstellungen der Anwendung an der Person (`weckzeit`, `benachrichtigung`, `thema`, `dichte`, `kontrastmodus`, `feldmodus`, `tour`, `einfuehrung`, `handbuch`, `startansicht`, `wenigerBewegung`)":
-    ["weckzeit", "benachrichtigung", "thema", "dichte", "kontrastmodus", "feldmodus", "tour", "einfuehrung", "handbuch",
+  "Personalnummer (`personalnummer`, Lohnexport)": ["personalnummer", "frueherePersonalnummern"],   // W204: frühere Nummern (Serverfeld) wie die Nummer
+  "Zuschläge an der Person (`personen[].zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?); nicht die Zuschlagsregeln des Betriebs (`zuschlaege` am Betrieb; schreiben nur mit `org.edit`, sonst 403 — `pruefungen/client-sperren-server.test.js`)": ["zuschlaege"],
+  "Verwaltungsangaben zur Person (`nachweise`, `urlaubshinweis`, `neuerZugang`, `anonymSeit`, `s34aRuht`)":
+    ["nachweise", "urlaubshinweis", "neuerZugang", "anonymSeit", "s34aRuht"],
+  "Einstellungen der Anwendung an der Person (`weckzeit`, `benachrichtigung`, `thema`, `glasIntensitaet`, `dichte`, `kontrastmodus`, `feldmodus`, `tour`, `einfuehrung`, `handbuch`, `startansicht`, `wenigerBewegung`)":
+    ["weckzeit", "benachrichtigung", "thema", "glasIntensitaet", "dichte", "kontrastmodus", "feldmodus", "tour", "einfuehrung", "handbuch",
       "startansicht", "wenigerBewegung"],
   "Personennotizen (`notizen` „person|…\"; Notiz der Leitung `notiz` an der Person)": ["notiz", "notizen"],
   "Kalendergeheimnis, -verweis, -stand": ["kalenderGeheim", "kalenderVerweis", "kalenderStand"],
@@ -821,6 +870,16 @@ describe("RECHTEMATRIX.md, Fußnoten", () => {
     expect(sichten.BR.betrieb.sichtIstDaten).toEqual({ umfang: "keine" });
     expect(sichten.MA.betrieb.sichtIstDaten).toEqual({ umfang: "eigene", person: "m0" });
   });
+  it("³³ persönliche Einstellungen: an fremden Personen nur in der Vollausgabe mit Sicherungsschlüssel; die eigene Person sieht ihre in jeder Rolle", () => {
+    const felder = ["weckzeit", "benachrichtigung", "thema", "glasIntensitaet", "dichte", "kontrastmodus", "feldmodus", "tour", "einfuehrung", "handbuch",
+      "startansicht", "wenigerBewegung"];
+    for (const k of ["MA", "BR", "SV", "PL", "LT", "KU", "BT", "VA-LT"])
+      for (const f of felder) expect(mk(`EINSTELLUNG-${f}-B1`)(sichten[k]), `${k} b1.${f}`).toBe(false);
+    for (const f of felder) expect(mk(`EINSTELLUNG-${f}-B1`)(sichten["VA-SK"]), `VA-SK b1.${f}`).toBe(true);
+    /* Die eigene Person (b1 als Planung angemeldet) sieht alle ihre Einstellungen. */
+    const eigen = bestandFuerRolle(bestand(), { rolle: "planer", person: "b1", betrieb: 0 }).mandanten[0];
+    for (const f of felder) expect(hat(personIn(eigen, "b1"), f), `eigene b1.${f}`).toBe(true);
+  });
   it("oben: alle Rollen außer dem Betreiber nur Zähler, Sitzungsmarke und genau den eigenen Betrieb", () => {
     for (const k of ["MA", "BR", "SV", "PL", "LT", "KU"]) {
       const v = JSON.parse(sichten[k].json);
@@ -871,6 +930,10 @@ describe("Rundreise: gefilterte Sicht zurück — nichts verloren, nichts Verbor
     "Notfallangabe (notfall)": anB1("notfall", "ANGRIFF"),
     "Notfallkontakt": anB1("notfallkontakt", "ANGRIFF"),
     "Kalendergeheimnis": anB1("kalenderGeheim", "ANGRIFF"),
+    /* Fußnote ³³ (2026-12-01): persönliche Anzeige- und Benachrichtigungseinstellungen fremder Personen. */
+    "Anzeigeeinstellung (thema)": anB1("thema", "ANGRIFF"),
+    "Barrierefreiheit (wenigerBewegung)": anB1("wenigerBewegung", "ANGRIFF"),
+    "Weckruf (weckzeit)": anB1("weckzeit", { aktiv: "ANGRIFF" }),
     "frühere Anmeldeadresse": anB1("emailVorher", "angriff@x.de"),
     "Betriebsnotiz": (m) => { m.notiz = "ANGRIFF"; return true; },
   };

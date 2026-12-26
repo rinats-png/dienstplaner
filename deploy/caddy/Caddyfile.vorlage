@@ -17,6 +17,8 @@
 # Hier nur als Kommentar, damit die Entscheidung dokumentiert ist:
 #
 #   {
+#       # Admin-API im Betrieb deaktivieren, sofern nicht lokal benötigt:
+#       admin off
 #       servers {
 #           # KEIN trusted_proxies.
 #           #
@@ -39,6 +41,11 @@ app.centric-dienstplanung.de {
 
 	encode zstd gzip
 
+	# Maximale Anfragegröße analog server.mjs (RUMPF_HOECHST = 16 MB).
+	request_body {
+		max_size 16MB
+	}
+
 	# Sicherheitsköpfe. Der Anwendungsserver setzt sie bereits auf jede
 	# Antwort (server.mjs, SICHERHEIT) — einschließlich einer CSP, die nur
 	# er kennt. Caddy ergänzt nur, was fehlt (`?`), damit kein Kopf doppelt
@@ -51,6 +58,8 @@ app.centric-dienstplanung.de {
 		?X-Frame-Options "SAMEORIGIN"
 		?Referrer-Policy "strict-origin-when-cross-origin"
 		?Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=()"
+		?Cross-Origin-Opener-Policy "same-origin"
+		?Cross-Origin-Resource-Policy "same-origin"
 		-Server
 		-X-Powered-By
 	}

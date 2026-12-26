@@ -80,6 +80,7 @@ const FEHLER = Object.freeze({
   fall: "Bitte die Fallnummer eingeben (F- und 16 Zeichen).",
   verfahren: "Bitte das Verfahren der Identitätsprüfung wählen.",
   aktenzeichen: "Das Aktenzeichen darf nur Buchstaben, Ziffern und . _ / - enthalten (höchstens 40 Zeichen).",
+  rueckrufweg: "Die Kennung des Rückrufwegs ist zu lang (höchstens 40 Zeichen).",
   personalnummer: "Bitte die Personalnummer der geprüften Person eingeben.",
   grund: "Bitte einen Grund wählen.",
   token: "Bitte das Abschlusstoken so eingeben, wie du es erhalten hast (43 Zeichen).",
@@ -120,7 +121,10 @@ export function verlustAnfrage(aktion, f = {}) {
   if (!VERFAHREN.some((v) => v.wert === f.verfahren)) return nein("verfahren");
   const aktenzeichen = leer(f.aktenzeichen) ? null : String(f.aktenzeichen).trim();
   if (aktenzeichen !== null && !AKTENZEICHEN_MUSTER.test(aktenzeichen)) return nein("aktenzeichen");
-  return { ok: true, koerper: { ...ziel, verfahren: f.verfahren, ...(aktenzeichen ? { aktenzeichen } : {}) } };
+  const rueckrufweg = f.verfahren === "rueckruf" && !leer(f.rueckrufweg) ? String(f.rueckrufweg).trim() : null;
+  if (rueckrufweg !== null && rueckrufweg.length > 40) return nein("rueckrufweg");
+  return { ok: true, koerper: { ...ziel, verfahren: f.verfahren, ...(aktenzeichen ? { aktenzeichen } : {}),
+    ...(rueckrufweg ? { rueckrufweg } : {}) } };
 }
 
 /** Nur diese drei Angaben zur Person zeigt die Oberfläche, und nur, wenn der Server sie nach Erfolg liefert. */
@@ -143,14 +147,18 @@ export function verlustAntwort(aktion, status, d) {
   if (status === 200 && r.ok === true) {
     if (aktion === AKTION.melden)
       return { art: "ok", daten: { stufe: "gemeldet", fall: typeof r.fall === "string" ? r.fall : null,
-        gueltigBis: typeof r.gueltigBis === "string" ? r.gueltigBis : null } };
+        gueltigBis: typeof r.gueltigBis === "string" ? r.gueltigBis : null,
+        ...(r.vertretung === true ? { vertretung: true } : {}) } };
     if (aktion === AKTION.zurueckziehen) return { art: "ok", daten: { stufe: "zurueckgezogen" } };
     if (aktion === AKTION.ablehnen) return { art: "ok", daten: { stufe: "abgelehnt", traeger: traegerAnzeige(r.traeger) } };
     if (aktion === AKTION.freigeben) {
+      /* W6 I.11: Konnte der Träger nicht benachrichtigt werden, sieht es die Freigebende (nur bei ausdrücklichem false). */
+      const nb = r.traegerBenachrichtigt === false
+        ? { nichtBenachrichtigt: true, ...(r.altfall === true ? { altfall: true } : {}) } : {};
       if (r.stand === "freigegeben" && typeof r.freigabe === "string" && r.freigabe)
         return { art: "ok", daten: { stufe: "freigegeben", traeger: traegerAnzeige(r.traeger), freigabe: r.freigabe,
-          gueltigBis: typeof r.gueltigBis === "string" ? r.gueltigBis : null } };
-      return { art: "ok", daten: { stufe: "teilfreigegeben", traeger: traegerAnzeige(r.traeger) } };
+          gueltigBis: typeof r.gueltigBis === "string" ? r.gueltigBis : null, ...nb } };
+      return { art: "ok", daten: { stufe: "teilfreigegeben", traeger: traegerAnzeige(r.traeger), ...nb } };
     }
     if (aktion === AKTION.einloesen) {
       if (typeof r.geheimnis !== "string" || !r.geheimnis) return { art: "fehler", text: TEXT_ALLGEMEIN };
@@ -160,6 +168,12 @@ export function verlustAntwort(aktion, status, d) {
   }
   if (status === 200 && aktion === AKTION.bestaetigen && Array.isArray(r.wiederherstellung))
     return { art: "ok", daten: { stufe: "bestaetigt", wiederherstellung: r.wiederherstellung.filter((x) => typeof x === "string") } };
+  /* G-3/I-2 und E7-W: fachliche 403-Absagen der Freigabe zeigen den Text des Servers, nicht „nicht verfügbar“. */
+  if (status === 403 && aktion === AKTION.freigeben && (r.verlust === "verfahren" || r.verlust === "rueckruf-ohne-weg" || r.verlust === "wartefrist")) {
+    const ab = r.verlust === "wartefrist" ? zeitText(r.ab) : "";
+    const text = neutral(r.fehler);
+    return { art: "fehler", text: ab ? `${text} (ab ${ab})` : text };
+  }
   /* Verlust-Weg ausgeschaltet oder für diesen Zugang gesperrt: 403 ohne das allgemeine „nein" einer Freigabe. */
   if (status === 403 && aktion !== AKTION.bestaetigen && r.verlust !== NEIN_MARKER)
     return { art: "nicht-verfuegbar", text: TEXT_NICHT_VERFUEGBAR };

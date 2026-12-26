@@ -60,7 +60,10 @@ describe("IMP-11 Texte", () => {
 
 describe("IMP-11 Vertrag §9 (Endpunkt)", () => {
   const doku = lies("docs/acc45/IMPORT-VERTRAG.md");
-  const handler = lies("server/funktionen/import.mjs") + lies("server/lib/import/uebernahme.mjs") + lies("server/lib/import/personen.mjs") + lies("server/lib/import/org.mjs");
+  /* A2 (2026-11-30): die Übernahme der Schichtmodelle (schichtuebernahme.mjs) gehört mit zum Endpunkt; die Codes der Prüfung im
+     Faden stehen als Schlüssel der Tabelle PRUEF_FEHLER in import.mjs (unten mitgezählt). */
+  const handler = lies("server/funktionen/import.mjs") + lies("server/lib/import/uebernahme.mjs") + lies("server/lib/import/personen.mjs") + lies("server/lib/import/org.mjs")
+    + lies("server/lib/import/schichtuebernahme.mjs");
   const abschnitt = doku.slice(doku.indexOf("### 9a"), doku.indexOf("## 10."));
   it("der Abschnitt 9a existiert und nennt den Schalter", () => {
     expect(abschnitt.length).toBeGreaterThan(200);
@@ -70,6 +73,8 @@ describe("IMP-11 Vertrag §9 (Endpunkt)", () => {
     const codes = new Set();
     for (const m of handler.matchAll(/(?:fehlerAntwort|nein)\((?:\d{3}, ?)?"?(\d{3})?"?,? ?"([A-Z_]{4,})"/g)) codes.add(m[2]);
     for (const m of handler.matchAll(/code: "([A-Z_]{4,})"/g)) codes.add(m[1]);
+    for (const m of handler.matchAll(/^\s+(PRUEFUNG_[A-Z_]+): \[\d{3},/gm)) codes.add(m[1]);
+    expect([...codes].filter((c) => c.startsWith("PRUEFUNG_")).length).toBeGreaterThanOrEqual(4);
     codes.delete("ZIEL_FEHLT");   // interne Ausnahme, nie nach außen
     expect(codes.size).toBeGreaterThan(15);
     for (const c of codes) expect(abschnitt, c).toContain(c);

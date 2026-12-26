@@ -20,6 +20,7 @@
    ========================================================================== */
 
 import { pushEndpunktErlaubt } from "./pushziel.mjs";
+import { pushBetriebBeobachten } from "./push-betrieb.mjs";
 
 /* Die Positivliste der Push-Dienste hat genau eine Quelle: ./pushziel.mjs
    (SI-01 + WP-30 + Parser-Gleichlauf S1). Hier nur weitergereicht, damit
@@ -67,6 +68,9 @@ async function pushBibliothek() {
  * @returns {Promise<{ok: boolean, trocken?: boolean, erloschen?: boolean, klasse?: string, status?: number, fehler?: string}>}
  */
 export async function sendePush(anmeldung, titel, text, ziel, opt = {}) {
+  /* PUSH-1: Sicherheitsabschaltung — kein Web Push verlässt den Server, für keinen Aufrufer (lib/push-betrieb.mjs).
+     Kein Netz, keine Bibliothek; „gesperrt“ ist weder Trockenlauf noch Zustellung. */
+  if (pushBetriebBeobachten().zustellungGesperrt) return { ok: false, erloschen: false, klasse: "gesperrt", fehler: "push-gesperrt" };
   const oeff = process.env.VAPID_PUBLIC, priv = process.env.VAPID_PRIVATE;
   if (!oeff || !priv) return { ok: true, trocken: true };
   /* Nie einen Host ansprechen, der kein Push-Dienst ist (SI-01) — auch nicht
@@ -78,16 +82,25 @@ export async function sendePush(anmeldung, titel, text, ziel, opt = {}) {
   if (!bib) return { ok: false, erloschen: false, klasse: "konfiguration", fehler: "push-modul" };
   /** @type {any} */
   let wecker;
+  /* W5: setVapidDetails prüft Kontakt (mailto:/https:) und Schlüssellängen und wirft vor jeder Verbindung.
+     Ein solcher Fehler liegt an der .env, nicht am Netz: Konfiguration, ohne den Text der Bibliothek. */
   try {
     bib.setVapidDetails(
       process.env.VAPID_KONTAKT || "mailto:kein-kontakt@example.invalid", oeff, priv);
+  } catch {
+    return { ok: false, erloschen: false, klasse: "konfiguration", fehler: "vapid" };
+  }
+  try {
     const zeitUm = new Promise((_, nein) => {
       wecker = setTimeout(() => nein(Object.assign(new Error("zeitueberschreitung"), { zeitUm: true })), PUSH_FRIST_MS + 1000);
+      if (wecker && typeof wecker.unref === "function") wecker.unref();
     });
-    await Promise.race([bib.sendNotification(anmeldung,
+    const sendP = Promise.resolve().then(() => bib.sendNotification(anmeldung,
       JSON.stringify({ titel, text, ziel }),
       { TTL: 24 * 60 * 60, urgency: opt.dringend ? "high" : "normal", timeout: PUSH_FRIST_MS,
-        ...(opt.topic ? { topic: opt.topic } : {}) }), zeitUm]);
+        ...(opt.topic ? { topic: opt.topic } : {}) }));
+    sendP.catch(() => {});
+    await Promise.race([sendP, zeitUm]);
     return { ok: true };
   } catch (e) {
     const status = e && Number.isInteger(e.statusCode) ? e.statusCode : undefined;

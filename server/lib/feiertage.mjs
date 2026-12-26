@@ -17,11 +17,23 @@ export function ostern(y) {
   return iso(new Date(y, mo - 1, da));
 }
 function bubettag(y) { let d = `${y}-11-22`; while (dow(d) !== 2) d = addDays(d, -1); return d; }
-const fCache = {};
+const fCache = new Map();
+const fLandCache = new Map();
+const FCACHE_MAX = 2000;
+let lastLand = null;
+let lastYear = -1;
+let lastMap = null;
 /** Alle Feiertage eines Jahres in einem Land: { "JJJJ-MM-TT": Name }. */
 export function feiertage(y, land) {
-  const k = `${y}|${land}`;
-  if (fCache[k]) return fCache[k];
+  if (land === lastLand && y === lastYear && lastMap) return lastMap;
+  let jeJahr = fLandCache.get(land);
+  if (jeJahr) {
+    const hit = jeJahr.get(y);
+    if (hit) {
+      lastLand = land; lastYear = y; lastMap = hit;
+      return hit;
+    }
+  }
   const e = ostern(y);
   const h = { [`${y}-01-01`]: "Neujahr", [addDays(e, -2)]: "Karfreitag", [addDays(e, 1)]: "Ostermontag",
     [`${y}-05-01`]: "Tag der Arbeit", [addDays(e, 39)]: "Christi Himmelfahrt", [addDays(e, 50)]: "Pfingstmontag",
@@ -35,7 +47,29 @@ export function feiertage(y, land) {
   add(["BB","HB","HH","MV","NI","SN","ST","SH","TH"].includes(land), `${y}-10-31`, "Reformationstag");
   add(["BW","BY","NW","RP","SL"].includes(land), `${y}-11-01`, "Allerheiligen");
   add(land === "SN", bubettag(y), "Buß- und Bettag");
-  fCache[k] = h; return h;
+  const k = `${y}|${land}`;
+  while (fCache.size >= FCACHE_MAX) {
+    const aeltest = fCache.keys().next().value;
+    const alt = fCache.get(aeltest);
+    fCache.delete(aeltest);
+    if (alt && alt.m) {
+      const lm = fLandCache.get(alt.land);
+      if (lm) { lm.delete(alt.y); if (!lm.size) fLandCache.delete(alt.land); }
+    }
+    if (alt && alt.land === lastLand && alt.y === lastYear) { lastLand = null; lastYear = -1; lastMap = null; }
+  }
+  fCache.set(k, { land, y, m: h });
+  if (!jeJahr) { jeJahr = new Map(); fLandCache.set(land, jeJahr); }
+  jeJahr.set(y, h);
+  lastLand = land; lastYear = y; lastMap = h;
+  return h;
 }
 /** Der Feiertag eines Tages in einem Land — oder null. */
-export const feiertag = (d, land) => feiertage(Number(d.slice(0, 4)), land)[d] || null;
+const ziff = (c) => c >= 48 && c <= 57;
+export const feiertag = (d, land) => {
+  if (typeof d !== "string" || d.length !== 10 || d.charCodeAt(4) !== 45 || d.charCodeAt(7) !== 45
+    || !ziff(d.charCodeAt(0)) || !ziff(d.charCodeAt(1)) || !ziff(d.charCodeAt(2)) || !ziff(d.charCodeAt(3))
+    || !ziff(d.charCodeAt(5)) || !ziff(d.charCodeAt(6)) || !ziff(d.charCodeAt(8)) || !ziff(d.charCodeAt(9))) return null;
+  const y = (d.charCodeAt(0) - 48) * 1000 + (d.charCodeAt(1) - 48) * 100 + (d.charCodeAt(2) - 48) * 10 + (d.charCodeAt(3) - 48);
+  return feiertage(y, land)[d] || null;
+};

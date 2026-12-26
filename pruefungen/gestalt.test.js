@@ -49,12 +49,15 @@ describe("Keine externen Ressourcen", () => {
        Pfeil (data:-URI, lädt nichts) und der Teilen-Verweis auf wa.me, den
        nur ein Klick öffnet. Alles andere wäre eine Ressource, die die CSP
        ohnehin abweist. */
-    const ERLAUBT_DATEI = ["src/kontakt.js", "src/tarifwerke.js", "src/rechtstexte.jsx",
+    const ERLAUBT_DATEI = ["src/kontakt.js", "src/tarifwerke.js", "src/rechtstexte.jsx", "src/lib/demo-rechtstexte.js",
       "src/handbuch-inhalt.js", "src/tour-inhalt.js",
       /* Regelmodule nennen ihre Rechtsquellen im Kopfkommentar */
       "src/fahrzeit.js", "src/ppprl.js", "src/ppugv.js",
       /* Regelregister: `quellenURL` je Regel (amtliche Fundstelle, reine Datenangabe, wird nie geladen) */
-      "src/regelregister.js"];
+      "src/regelregister.js",
+      /* Geführte 2FA-Einrichtung: offizielle Bezugsquellen der Authenticator-Apps (Play Store, App Store) als reine Verweise,
+         die nur ein Klick öffnet; die Anwendung lädt nichts davon (pruefungen/faktor-assistent-inhalt.test.js). */
+      "src/lib/faktor-assistent.js"];
     const funde = [];
     for (const p of QUELLEN) {
       if (ERLAUBT_DATEI.includes(rel(p))) continue;

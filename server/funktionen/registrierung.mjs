@@ -1,12 +1,17 @@
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { accountSchluessel } from "../lib/accounts.mjs";
-import { mailNormieren } from "../lib/adressen.mjs";
+import { mailNormieren, mailBrauchbar } from "../lib/adressen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import {
   registrierungStarten, emailVerifizieren, passwortMitNachweisSetzen,
-  HINWEIS_GENERISCH, HINWEISE_PROFIL,
+  HINWEIS_GENERISCH, HINWEISE_PROFIL, versandNachAntwort, START_MINDESTDAUER_MS,
 } from "../lib/registrierung.mjs";
+import { einwilligungPruefen, rechtstextStand, einwilligungHinweis, pflichtTexte, demoStandAktiv } from "../lib/einwilligung.mjs";
+import { oeffentlicheRegistrierungAn, oeffentlicheRegistrierungOffen } from "../lib/registrierung-schalter.mjs";
+export { oeffentlicheRegistrierungAn, oeffentlicheRegistrierungOffen };
+import { markeAusstellen, markePruefen, markeEinloesen, markeFreigeben } from "../lib/kontakt.mjs";
+import { DEMO_MARKE_ZWECK, demoMailwegBereit, demoTagesplatz, demoTagesplatzZurueck } from "../lib/demo-registrierung.mjs";
 
 /* ==========================================================================
    REGISTRIERUNG — die beiden ersten Schritte, öffentlich erreichbar
@@ -57,25 +62,9 @@ import {
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 
-/* --------------------------------------------------------------------------
-   SCHALTER: ÖFFENTLICHE SELBSTREGISTRIERUNG — Vorgabe AUS
-
-   Die Oberfläche nutzt diese Pfade noch nicht, und ohne Mailversand lässt
-   sich eine Registrierung nicht abschließen: Sie hinterließe Konten und
-   Token, die niemand einlösen kann. Bis das Onboarding steht, antworten alle
-   drei Pfade deshalb mit derselben Absage — vor der Herkunftsprüfung, vor
-   dem Rumpf, vor der Bremse, vor dem Protokoll. Kein Zählerstand, keine
-   Datei, kein Token, keine Mail.
-
-   An ist der Schalter nur bei genau `CENTRIC_PUBLIC_REGISTRATION=true`.
-   „1", „yes", „TRUE" und alles andere bleiben aus: Ein Schalter, der eine
-   öffentliche Fläche öffnet, soll nicht aus Versehen umfallen.
-
-   Gelesen wird bei jeder Anfrage, nicht beim Laden — so gilt, was gerade in
-   der Umgebung steht, und die Prüfungen können beide Zustände anfahren.
-   -------------------------------------------------------------------------- */
-export const oeffentlicheRegistrierungAn = () =>
-  process.env.CENTRIC_PUBLIC_REGISTRATION === "true";
+/* SELBSTSTART-1 (Option B): oeffentlicheRegistrierungAn / oeffentlicheRegistrierungOffen kommen aus
+   ../lib/registrierung-schalter.mjs und werden oben unverändert re-exportiert (Vorgabe AUS, nur mit
+   CENTRIC_PUBLIC_REGISTRATION=true und freigegebenem Rechtstextstand offen). */
 
 const ABGESCHALTET = { ok: false, fehler: "nicht-verfuegbar",
   hinweis: "Die Registrierung ist derzeit nicht verfügbar." };
@@ -109,7 +98,7 @@ async function rumpfLesen(req) {
     return { ok: false, antwort: antwort({ ok: false, fehler: "zu-gross" }, 413) };
   let text;
   try { text = await req.text(); } catch { text = ""; }
-  if (text.length > RUMPF_MAX)
+  if (Buffer.byteLength(text, "utf8") > RUMPF_MAX)
     return { ok: false, antwort: antwort({ ok: false, fehler: "zu-gross" }, 413) };
   if (!text.trim()) return { ok: true, daten: {} };
   try {
@@ -147,6 +136,12 @@ function eingabefehler(grund, hinweis) {
     hinweis: hinweis || HINWEISE_PROFIL[grund] || "Bitte prüfe deine Angaben." }, 400);
 }
 
+/** B1 (Demo-Registrierung): ehrliche Absagen, die nichts über Adressen verraten. */
+const HINWEIS_KEIN_MAILWEG = "Die Demo-Registrierung ist gerade nicht möglich: Es ist kein E-Mail-Versand eingerichtet, "
+  + "deshalb könnte die Bestätigung nicht zugestellt werden. Schreib an info@centric-dienstplanung.de.";
+const HINWEIS_FORMULAR = "Das Formular ist abgelaufen oder wurde zu früh gesendet. Bitte lade die Seite neu und versuche es noch einmal.";
+const HINWEIS_TAGESGRENZE = "Heute sind keine weiteren Demo-Registrierungen mehr möglich. Bitte versuch es morgen noch einmal.";
+
 /** Die immer gleiche Absage eines Bestätigungslinks. */
 const LINK_ABSAGE = {
   ok: false,
@@ -157,15 +152,29 @@ const LINK_ABSAGE = {
 export default async (req) => {
   /* Zuerst der Schalter: Ohne ihn geschieht hier nichts, nicht einmal ein
      Lesevorgang. */
-  if (!oeffentlicheRegistrierungAn()) return antwort(ABGESCHALTET, 404);
+  if (!oeffentlicheRegistrierungOffen()) return antwort(ABGESCHALTET, 404);
 
   const url = new URL(req.url);
   const pfad = url.pathname.replace(/\/+$/, "");
 
   /* Zustandsändernde Anfragen nur von der eigenen Seite — dieselbe Prüfung
-     wie überall sonst (schutz.mjs), nicht strenger und nicht lockerer. */
-  if (!herkunftErlaubt(req))
+     wie überall sonst (schutz.mjs); Origin: null (z. B. Sandbox-iframe) wird
+     auf schreibenden Methoden zusätzlich ausdrücklich abgewiesen. */
+  if (!herkunftErlaubt(req)
+    || (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS" && req.headers.get("origin") === "null"))
     return antwort({ ok: false, fehler: "fremde-herkunft" }, 403);
+
+  /* SELBSTSTART-1: Was die Oberfläche vor dem Anzeigen des Formulars wissen muss — nur lesend, ohne Bremse, ohne
+     Datei. Ist kein Rechtstextstand freigegeben, ist die Anlage geschlossen und der Weg antwortet wie bei „aus“. */
+  if (pfad === "/api/registrierung/angebot") {
+    if (req.method !== "GET") return antwort({ ok: false, fehler: "nur-get" }, 405);
+    /* B1 (18.12.2026): Im Demo-Stand sagt das Angebot das ausdrücklich (`demo`), ob der Mailweg da ist (`mailweg`) und
+       gibt die Zeitmarke für das Formular mit. Sonst unverändert. */
+    if (demoStandAktiv())
+      return antwort({ ok: true, rechtstextStand: rechtstextStand(), rechtstexte: pflichtTexte(), demo: true,
+        mailweg: demoMailwegBereit(), marke: markeAusstellen(Date.now(), DEMO_MARKE_ZWECK) });
+    return antwort({ ok: true, rechtstextStand: rechtstextStand(), rechtstexte: pflichtTexte() });
+  }
 
   const PFADE = ["/api/registrierung", "/api/registrierung/verifizieren",
     "/api/registrierung/passwort"];
@@ -177,7 +186,14 @@ export default async (req) => {
   const k = kennung(req, null);
 
   try {
-    if (pfad === "/api/registrierung") return await starten(req, k);
+    if (pfad === "/api/registrierung") {
+      /* W6d R1: Jede Startantwort — neu, wartend, aktiv, gesperrt, Eingabefehler, Bremse — dauert mindestens
+         START_MINDESTDAUER_MS. Die Mail geht nach der Antwort (versandNachAntwort); was bleibt, sind Ablagezugriffe
+         von wenigen Millisekunden, und die verdeckt die Mindestdauer. */
+      const bis = Date.now() + START_MINDESTDAUER_MS;
+      try { return await starten(req, k); }
+      finally { const rest = bis - Date.now(); if (rest > 0) await new Promise((r) => setTimeout(r, rest)); }
+    }
     if (pfad === "/api/registrierung/verifizieren") return await verifizieren(req, k);
     return await erstesPasswort(req, k);
   } catch {
@@ -194,15 +210,21 @@ export default async (req) => {
 
 async function starten(req, k) {
   const gelesen = await rumpfLesen(req);
-  if (!gelesen.ok) return gelesen.antwort;
-  const { email, vorname, nachname, betriebsname } = gelesen.daten;
+  if (!gelesen.ok) return /** @type {{ ok: false, antwort: Response }} */ (gelesen).antwort;
+  const { email, vorname, nachname, betriebsname, einwilligung } = gelesen.daten;
+  const demo = demoStandAktiv();
 
   /* Zwei Dimensionen: die Herkunft und die Adresse. Dieselbe Adresse aus
      hundert Herkünften ist ein Angriff auf ein Postfach — gezählt wird ihr
      Prüfwert, nie sie selbst. Ohne brauchbare Adresse gibt es kein Ziel,
      dann zählt die Herkunft allein. */
-  const norm = mailNormieren(email);
-  const ziel = norm ? accountSchluessel(norm) : null;
+  /* E-Mail konsistent auf RFC-5321-Grenze (254 Zeichen, wie MAIL_MAX in lib/adressen.mjs) prüfen:
+     niemals auf 200 Zeichen abschneiden, damit Rate-Limit-Schlüssel (`ziel`) und Adressprüfung immer
+     denselben Wert sehen. Überlange Eingaben bleiben sicher > 254 (→ 400 adresse). */
+  const EMAIL_MAX = 254;
+  const emailWert = typeof email === "string" ? email.trim().slice(0, EMAIL_MAX + 1) : email;
+  const norm = typeof emailWert === "string" && emailWert.length <= EMAIL_MAX ? mailNormieren(emailWert) : "";
+  const ziel = mailBrauchbar(norm) ? accountSchluessel(norm) : null;
   const b = await bremse("registrierung", k, ziel);
   if (!b.frei) {
     /* Die Bremsantwort ist dieselbe, ob die Adresse bekannt ist oder nicht. */
@@ -210,11 +232,70 @@ async function starten(req, k) {
     return zuVielAntwort(b.wartet);
   }
 
-  const e = await registrierungStarten(store(), {
-    email: feld(email), vorname: feld(vorname), nachname: feld(nachname),
-    betriebsname: feld(betriebsname),
-  });
+  /* B1: Demo-Registrierung — Honigtopf (still wie ein Erfolg), Mailweg (ehrlich), Zeitmarke (nur prüfen; eingelöst wird
+     erst unten, damit ein Fehler im Formular sie nicht verbraucht). Alles vor jedem Lesen des Bestands. */
+  let marke = null;
+  if (demo) {
+    const falle = gelesen.daten.website;
+    const honig = falle !== undefined && falle !== null && !(typeof falle === "string" && falle.trim() === "");
+    if (honig) {
+      await protokoll("registrierung", k, "abgewiesen", "Honigtopf");
+      return antwort({ ok: true, hinweis: HINWEIS_GENERISCH });
+    }
+    if (!demoMailwegBereit()) {
+      await protokoll("registrierung", k, "abgewiesen", "Demo: kein Mailweg");
+      return antwort({ ok: false, fehler: "kein-mailweg", hinweis: HINWEIS_KEIN_MAILWEG }, 503);
+    }
+    marke = gelesen.daten.marke;
+    if (markePruefen(marke, Date.now(), DEMO_MARKE_ZWECK) !== "gut") {
+      await protokoll("registrierung", k, "abgewiesen", "Demo: Marke");
+      return antwort({ ok: false, fehler: "formular", hinweis: HINWEIS_FORMULAR }, 400);
+    }
+  }
 
+  /* SELBSTSTART-1: Zustimmung zu den freigegebenen Rechtstexten, vor jeder Anlage und vor jedem Lesen des Bestands.
+     Das ist eine Aussage über die Eingabe und fällt für bekannte und unbekannte Adressen gleich aus. Ohne
+     freigegebenen Stand ist die Anlage geschlossen (wie „aus“). */
+  const ew = einwilligungPruefen(einwilligung);
+  if (!ew.ok) {
+    const ewGrund = /** @type {{ ok: false, grund: "fehlt" | "stand" | "geschlossen" | "unvollstaendig" }} */ (ew).grund;
+    await protokoll("registrierung", k, "abgewiesen", `Einwilligung: ${ewGrund}`);
+    if (ewGrund === "geschlossen") return antwort(ABGESCHALTET, 404);
+    return antwort({ ok: false, fehler: "einwilligung", hinweis: einwilligungHinweis(ewGrund) },
+      ewGrund === "stand" ? 409 : 400);
+  }
+
+  /* B1: Marke einlösen (genau einmal) und einen Platz der Tagesgrenze nehmen — erst jetzt, nach allen Prüfungen. */
+  if (demo) {
+    if (!markeEinloesen(marke)) return antwort({ ok: false, fehler: "formular", hinweis: HINWEIS_FORMULAR }, 400);
+    const platz = await demoTagesplatz(store());
+    if (!platz.ok) {
+      markeFreigeben(marke);
+      const platzGrund = /** @type {{ ok: false, grund: "tagesgrenze" | "nicht-pruefbar" }} */ (platz).grund;
+      await protokoll("registrierung", k, "abgewiesen", `Demo: ${platzGrund}`);
+      return platzGrund === "tagesgrenze"
+        ? antwort({ ok: false, fehler: "tagesgrenze", hinweis: HINWEIS_TAGESGRENZE }, 429, { "retry-after": "3600" })
+        : antwort({ ok: false, fehler: "nicht-moeglich", hinweis: "Das hat nicht geklappt. Bitte versuch es später noch einmal." }, 503);
+    }
+  }
+
+  let e;
+  try {
+    e = await registrierungStarten(store(), {
+      einwilligung: ew.nachweis,
+      email: emailWert, vorname: feld(vorname), nachname: feld(nachname),
+      betriebsname: feld(betriebsname),
+      /* R1: Versand nach der Antwort; ein Fehlschlag steht nur im Protokoll. */
+      versand: versandNachAntwort((f) => protokoll("registrierung", k, "fehler",
+        `Versand: ${String((f && (f.klasse || f.fehler)) || "unbekannt").slice(0, 40)}`)),
+    });
+  } catch (err) {
+    /* W28: Bei einer Ausnahme nach der Reservierung Marke und Tagesplatz zurückgeben, sonst lecken beide. */
+    if (demo) { markeFreigeben(marke); await demoTagesplatzZurueck(store()); }
+    throw err;
+  }
+
+  if (!e.ok && demo) { markeFreigeben(marke); await demoTagesplatzZurueck(store()); }
   if (!e.ok) {
     /* Ein Versandfehler ist kein Eingabefehler: Das Konto steht, die Mail
        kam nicht weg. Der Mensch soll es erneut versuchen können, und der
@@ -236,7 +317,7 @@ async function starten(req, k) {
 
 async function verifizieren(req, k) {
   const gelesen = await rumpfLesen(req);
-  if (!gelesen.ok) return gelesen.antwort;
+  if (!gelesen.ok) return /** @type {{ ok: false, antwort: Response }} */ (gelesen).antwort;
   const { token } = gelesen.daten;
 
   const b = await bremse("verifizieren", k);
@@ -284,7 +365,7 @@ async function verifizieren(req, k) {
 
 async function erstesPasswort(req, k) {
   const gelesen = await rumpfLesen(req);
-  if (!gelesen.ok) return gelesen.antwort;
+  if (!gelesen.ok) return /** @type {{ ok: false, antwort: Response }} */ (gelesen).antwort;
   const { fortsetzung, passwort } = gelesen.daten;
 
   /* Gebremst wird, weil jeder Versuch einen scrypt-Durchlauf kostet. Der
@@ -325,5 +406,6 @@ async function erstesPasswort(req, k) {
 
 export const config = {
   path: ["/api/registrierung", "/api/registrierung/verifizieren",
-    "/api/registrierung/passwort"],
+    "/api/registrierung/passwort", "/api/registrierung/angebot"],
+  rumpfMax: RUMPF_MAX,
 };

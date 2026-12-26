@@ -17,10 +17,12 @@
    ========================================================================== */
 
 import { MATRIX } from "./rechte.mjs";
+import { s34aBranche, s34aEinrichten } from "./s34a.mjs";
 import { brancheVon, einheitLabel, qualifikationenFuer, dienstartenFuer, quoteFuer, paketFuer }
   from "./branchen.mjs";
 import { paketFuerNeubuchung } from "./paketstand.mjs";
 import { montagDerWoche, betriebstag } from "./betriebszeit.mjs";
+import { AKTUELLE_PREISVERSION } from "./preise.mjs";
 
 /* Muss zu VERSION in src/migration.js passen. Weicht es ab, zieht die
    Migration den Bestand beim ersten Öffnen hoch — unschön, aber harmlos. */
@@ -49,12 +51,13 @@ export function ankerMontag(jetzt) {
  * @param {string} [o.land]    Bundesland-Kürzel für die Feiertage
  * @param {string} [o.raum]    Raumname, wird zur Betriebskennung
  * @param {string} [o.laeuftAb] Ende des Testzeitraums
+ * @param {string} [o.tarif]    Optionale Tarifkennung (Standard: "pro")
  * @param {boolean} [o.selbstAngelegt] nur der Selbstanlegeweg (/starten,
  *   Registrierung: provisionierung.mjs testbetriebAnlegen) setzt true. Betreiber-
  *   Vorlagen „leer“/„test“ nicht — sonst gälte ein vom Betreiber eingerichteter Kundenbetrieb als Testraum
  *   und bekäme keine Mail (SI-P3, lib/testraum.mjs).
  */
-export function baueLeerenBetrieb({ name, branche, email, land, raum, laeuftAb, selbstAngelegt = false }) {
+export function baueLeerenBetrieb({ name, branche, email, land, raum, laeuftAb, selbstAngelegt = false, tarif = "pro" }) {
   const jetzt = new Date();
   const profil = brancheVon(branche);
   const br = profil.id;
@@ -64,7 +67,7 @@ export function baueLeerenBetrieb({ name, branche, email, land, raum, laeuftAb, 
   const einheiten = [{
     id: "e1",
     name: `${label} 1`,
-    farbe: "#017070",
+    farbe: "#1D4ED8",
     versatz: 0,
     pool: false,
     standortId: "st1",
@@ -76,7 +79,10 @@ export function baueLeerenBetrieb({ name, branche, email, land, raum, laeuftAb, 
     branche: br,
     einheitLabel: label,
     bundesland: land || "HE",
-    tarif: "pro",
+    tarif,
+    /* Preisversion (W14 M-2): neuer Vertrag, aktuelle Version, keine Wechsel. */
+    preisversion: AKTUELLE_PREISVERSION,
+    preisversionZustimmungen: [],
     status: "test",
     seit: betriebstag(jetzt),
     stichtag: laeuftAb ? String(laeuftAb).slice(0, 10) : null,
@@ -186,7 +192,8 @@ export function baueLeerenBetrieb({ name, branche, email, land, raum, laeuftAb, 
     tarife: [],
     rechnungen: [],
     protokoll: [],
-    mandanten: [mandant],
+    /* § 34a GewO (Betreiberentscheidung 12.12.2026): neue Sicherheitsbetriebe prüfen Bewachungsaufgaben verbindlich. */
+    mandanten: [s34aBranche(br) ? s34aEinrichten(mandant, { seit: betriebstag(jetzt), von: "anlage" }) : mandant],
     /* Ohne Sitzung landet der Zugang auf der Rollenauswahl; die Anmeldung
        setzt sie anhand der Rolle im Zugangscode. */
     session: null,

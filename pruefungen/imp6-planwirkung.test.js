@@ -206,6 +206,18 @@ describe("L. Lücke, Überschneidung, ungültige Zuordnung: nie still ein Modell
     const m = betrieb([person("a1", [zu("a", "len7", "2027-11-01", "2027-11-03", 0)]), person("a2", null)]);
     expect(FP.schichtmodellKlaerungen(m, "2027-10-01", "2027-12-31")).toEqual({ faelle: [], begrenzt: false });
   });
+  it("P2-27 Stichtag: die Klärungsliste beginnt frühestens am Stichtag (Option ab oder gesetzter Stichtag)", () => {
+    const m = betrieb([person("a1", [zu("x", "len5", "2027-11-01", "2027-11-30", 0), zu("y", "frueh1", "2027-11-15", null, 0)])]);
+    expect(FP.schichtmodellKlaerungen(m, "2027-11-01", "2027-12-05").faelle.length).toBe(16);
+    const k = FP.schichtmodellKlaerungen(m, "2027-11-01", "2027-12-05", 500, "2027-11-25");
+    expect(k.faelle.map((f) => f.datum)).toEqual(tageVon("2027-11-25", "2027-11-30"));
+    expect(FP.schichtmodellKlaerungen(m, "2027-11-01", "2027-12-05", 500, "2027-12-01")).toEqual({ faelle: [], begrenzt: false });
+    FP.schichtmodellStichtagSetzen("2027-11-29");
+    try { expect(FP.schichtmodellKlaerungen(m, "2027-11-01", "2027-12-05").faelle.length).toBe(2); }
+    finally { FP.schichtmodellStichtagSetzen(null); }
+    /* ungültiger Stichtag: keine Grenze */
+    expect(FP.schichtmodellKlaerungen(m, "2027-11-01", "2027-12-05", 500, "2027-11-31").faelle.length).toBe(16);
+  });
   it("Klärungsliste mit unbegrenztem Zeitraum rechnet nicht endlos (Tagesgrenze je Person)", () => {
     const m = betrieb([person("a1", [zu("a", "len7", "2027-11-01", null, 0)])]);
     expect(FP.schichtmodellKlaerungen(m, "2000-01-01", "2099-12-31")).toEqual({ faelle: [], begrenzt: true });
@@ -274,16 +286,14 @@ describe("N. Nachtschicht über Mitternacht am Wechseltag, Ruhezeit, Zeitumstell
 
 /* ======================================================================== */
 describe("T. Teilzeit", () => {
-  it("Quote 50 % im eigenen Modell: genau die Hälfte der Modell-Dienste über viele Zyklen (± 1), nur an Modell-Diensttagen", () => {
+  it("Quote 50 % im eigenen Modell (P2-28 Variante B, E-9): keine zusätzliche Ausdünnung — alle Modell-Dienste, gleich der Referenz", () => {
     const p = person("a1", [zu("a", "fsn", "2027-01-01", null, 0)], { wochenstunden: 20, teilzeit: { aktiv: true, modus: "quote" } });
     const m = betrieb([p], { einstellungen: { ruhezeit: 11, sollWochenstunden: 40 } });
     an();
     const tage = tageVon("2027-01-01", tagNach("2027-01-01", 8 * 30 - 1));                  // 30 Zyklen à 8 Tage, 6 Dienste
     const dienste = tage.map((d) => FP.dienstAm(m, p, d));
-    const voll = tage.map((d) => referenz(m, p, d).dienst);
-    expect(dienste.every((x, i) => x === null || x === voll[i])).toBe(true);
-    const n = dienste.filter(Boolean).length;
-    expect(Math.abs(n - 90)).toBeLessThanOrEqual(1);
+    expect(dienste).toEqual(tage.map((d) => referenz(m, p, d).dienst));
+    expect(dienste.filter(Boolean).length).toBe(180);
     for (const d of tage) gleichDrei(m, p, d, FP.dienstAm(m, p, d), d);
   });
   it("Wochentage-Modus: nur an den genannten Wochentagen, sonst frei", () => {
@@ -515,6 +525,25 @@ describe("V. Vorprüfung vor dem Einschalten", () => {
     expect(v.personen).toHaveLength(1);
     expect(v.personen[0].von).toBe("2027-11-06");
   });
+  it("P2-27 Stichtag: nur Tage ab dem Stichtag zählen (Option ab oder gesetzter Stichtag); vergangene Tage davor nie", () => {
+    const m = betrieb([
+      person("vergangen", [zu("a", "betrieb", null, "2027-11-09"), zu("b", "frueh1", "2027-11-10", null, 0)]),
+      person("freigabe", [zu("a", "betrieb", null, "2027-12-14"), zu("b", "nacht1", "2027-12-15", null, 0)]),
+    ], { freigaben: { "2027-12": true } });
+    /* Stichtag nach dem freigegebenen Monat: nichts Geschütztes ab dem Stichtag → leer. */
+    expect(SZ.wirkungsVorpruefung(m, "2027-11-20", { ab: "2028-01-01" })).toEqual({ personen: [], begrenzt: false });
+    /* Stichtag am Tag nach heute: Vergangenheit fällt weg, der freigegebene Dezember bleibt gemeldet. */
+    const v = SZ.wirkungsVorpruefung(m, "2027-11-20", { ab: "2027-11-21" });
+    const nach = Object.fromEntries(v.personen.map((x) => [x.personId, x]));
+    expect(Object.keys(nach).sort()).toEqual(["freigabe", "vergangen"]);
+    expect(nach.vergangen).toMatchObject({ vergangen: 0, freigegeben: ["2027-12"] });
+    expect(nach.vergangen.von >= "2027-12-01").toBe(true);
+    /* Vorgabe: der gesetzte Stichtag der Planrechnung (ohne: alle Tage wie bisher). */
+    FP.schichtmodellStichtagSetzen("2028-01-01");
+    try { expect(SZ.wirkungsVorpruefung(m, "2027-11-20").personen).toEqual([]); }
+    finally { FP.schichtmodellStichtagSetzen(null); }
+    expect(SZ.wirkungsVorpruefung(m, "2027-11-20").personen.length).toBe(2);
+  });
 });
 
 /* ======================================================================== */
@@ -595,22 +624,22 @@ describe("F. Zufallsmuster gegen die Referenz (feste Startwerte)", () => {
 });
 
 /* ======================================================================== */
-describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AUS; PR 2: verbunden, Wächter mit Positivliste)", () => {
+describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AN § 7.3; nur aus schaltet ab; Wächter mit Positivliste)", () => {
   const wurzel = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const dateien = (rel) => readdirSync(path.join(wurzel, rel)).flatMap((n) => {
     const r = `${rel}/${n}`;
     return statSync(path.join(wurzel, r)).isDirectory() ? dateien(r) : /\.(mjs|js|jsx)$/.test(n) ? [r] : [];
   });
-  it("nur genau „true“ schaltet ein", async () => {
+  it("Vorgabe an; nur genau „aus“ schaltet ab", async () => {
     const S = await import("../server/lib/schalter.mjs");
     const vorher = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG;
     try {
-      for (const w of [undefined, "", "1", "TRUE", "yes", " true", "true ", "an"]) {
+      for (const w of [undefined, "", "1", "TRUE", "yes", " true", "true ", "an", "true"]) {
         if (w === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = w;
-        expect(S.schichtmodellWirkungAn(), String(w)).toBe(false);
+        expect(S.schichtmodellWirkungAn(), String(w)).toBe(true);
       }
-      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true";
-      expect(S.schichtmodellWirkungAn()).toBe(true);
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "aus";
+      expect(S.schichtmodellWirkungAn()).toBe(false);
       /* Die Planrechnung liest die Umgebung nie selbst: ohne den Server-Einstieg (server/lib/schichtmodell-wirkung.mjs,
          geprüft in imp6-verdrahtung W) bleibt sie aus — diese Datei bindet ihn nicht ein. */
       expect(FP.schichtmodellWirkungAktiv()).toBe(false);
@@ -629,12 +658,28 @@ describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AUS; PR 2: verbunde
     /* PR 1 verlangte hier „kein Weg“. PR 2 stellt bewusst um: der Server setzt die Quelle aus CENTRIC_SCHICHTMODELL_WIRKUNG
        (schichtmodell-wirkung.mjs, bei jedem Aufruf gelesen), daten.mjs meldet sie der Oberfläche (nur Rollen mit voller
        Sicht), src/speicher.js setzt den Merker allein aus dieser Antwort. Jede weitere Stelle macht diese Prüfung rot. */
-    const treffer = [...dateien("server"), ...dateien("src")].filter((r) => /schichtmodellWirkungSetzen|schichtmodellWirkungAn\s*\(/.test(readFileSync(path.join(wurzel, r), "utf8")));
-    expect(treffer.sort()).toEqual(["server/funktionen/daten.mjs", "server/lib/fachpruefung.mjs", "server/lib/schichtmodell-wirkung.mjs", "src/speicher.js"]);
-    expect(readFileSync(path.join(wurzel, "server/lib/schalter.mjs"), "utf8")).toContain("export const schichtmodellWirkungAn = () => process.env.CENTRIC_SCHICHTMODELL_WIRKUNG === \"true\"");
+    /* P2-27 (bewusst eingeordnet): der Server fragt schichtmodellWirkungWirksam (Schalter UND Stichtag); schalter.mjs
+       definiert es aus schichtmodellWirkungAn, einrichten.mjs liest den Schalter nur für die Warnung „Stichtag fehlt“. */
+    /* E-9/M-6 (bewusst eingeordnet): schichtmodell-sperre.mjs fragt schichtmodellWirkungWirksam nur, um den Wirkungsbeginn
+       je Betrieb festzuschreiben und für /einrichten anzuzeigen — sie setzt die Quelle nicht (kein schichtmodellWirkungSetzen). */
+    /* W71 (bewusst eingeordnet): planer-auftrag.mjs fragt schichtmodellWirkungWirksam nur, um den Zustand je Betrieb für den
+       Planer-Faden als DATEN zu ermitteln (planwirkungFuerFaden) — sie setzt die Quelle nicht. Der Faden rechnet damit über
+       mitPlanwirkung (fachpruefung.mjs, nur für die Dauer eines Laufs); diesen Weg ruft im Server-Code allein der Faden. */
+    /* W209 (N-10, bewusst eingeordnet): auskunft.mjs fragt schichtmodellWirkungAn nur, um die Fassungen der EIGENEN Modelle in die
+       Auskunft aufzunehmen (fassungenDerPerson, dunkel mit den Schichtmodell-Schaltern) — sie setzt die Quelle nicht. */
+    const treffer = [...dateien("server"), ...dateien("src")].filter((r) => /schichtmodellWirkungSetzen|schichtmodellWirkung(An|Wirksam)\s*\(/.test(readFileSync(path.join(wurzel, r), "utf8")));
+    expect(treffer.sort()).toEqual(["server/funktionen/daten.mjs", "server/funktionen/einrichten.mjs", "server/lib/auskunft.mjs", "server/lib/fachpruefung.mjs",
+      "server/lib/planer-auftrag.mjs", "server/lib/schalter.mjs", "server/lib/schichtmodell-sperre.mjs", "server/lib/schichtmodell-wirkung.mjs", "src/speicher.js"]);
+    expect(readFileSync(path.join(wurzel, "server/lib/planer-auftrag.mjs"), "utf8")).not.toMatch(/schichtmodellWirkungSetzen|schichtmodellStichtagSetzen|mitPlanwirkung/);
+    const mitPw = [...dateien("server"), ...dateien("src")].filter((r) => /mitPlanwirkung\s*\(/.test(readFileSync(path.join(wurzel, r), "utf8")));
+    expect(mitPw.sort()).toEqual(["server/lib/fachpruefung.mjs", "server/lib/planer-rechenworker.mjs"]);
+    expect(readFileSync(path.join(wurzel, "server/lib/planer-rechenworker.mjs"), "utf8").match(/mitPlanwirkung\(([^,)]*)/g)).toEqual(["mitPlanwirkung(a.wirkung"]);
+    expect(readFileSync(path.join(wurzel, "server/lib/schichtmodell-sperre.mjs"), "utf8")).not.toMatch(/schichtmodellWirkungSetzen/);
+    expect(readFileSync(path.join(wurzel, "server/lib/schalter.mjs"), "utf8")).toContain("export const schichtmodellWirkungAn = () => process.env.CENTRIC_SCHICHTMODELL_WIRKUNG !== \"aus\"");
     expect(readFileSync(path.join(wurzel, "server/lib/fachpruefung.mjs"), "utf8").match(/schichtmodellWirkungSetzen\(/g)).toHaveLength(1);
     expect(readFileSync(path.join(wurzel, "server/lib/schichtmodell-wirkung.mjs"), "utf8").match(/schichtmodellWirkungSetzen\(/g)).toEqual(["schichtmodellWirkungSetzen("]);
-    expect(readFileSync(path.join(wurzel, "src/speicher.js"), "utf8")).toMatch(/schichtmodellWirkungSetzen\(daten\.schichtmodellWirkung === true\)/);
+    expect(readFileSync(path.join(wurzel, "src/speicher.js"), "utf8")).toMatch(/schichtmodellWirkungSetzen\(daten\.schichtmodellWirkung === true && ab !== null\)/);
+    expect(readFileSync(path.join(wurzel, "server/funktionen/einrichten.mjs"), "utf8")).not.toMatch(/schichtmodellWirkungSetzen/);
     /* nie fest eingeschaltet */
     for (const r of treffer) expect(readFileSync(path.join(wurzel, r), "utf8"), r).not.toMatch(/schichtmodellWirkungSetzen\(\s*(true|\(\) => true)/);
   });
@@ -645,14 +690,13 @@ describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AUS; PR 2: verbunde
        bewusst das Betriebsmodell und nennen bei AN die Zahl der Personen mit eigenem Modell. Eine neue Fundstelle oder eine
        geänderte Anzahl macht diese Prüfung rot — dann bewusst einordnen. Grenze: erkennt nur den Aufruf im Quelltext. */
     const POSITIV = {
-      "server/lib/fachpruefung.mjs": 3,                 // Definition, planDienst AUS-Zweig, schichtmodellLageAm (Betriebsmodell)
+      "server/lib/fachpruefung.mjs": 4,                 // Definition, planDienst AUS-Zweig, schichtmodellLageAm (Betriebsmodell); W201 P2-29 B: abweichendVomBetriebsmodell der Teilrollen vergleicht den Dienst des Servers mit der Folge der Einheit (nur eine Zahl je Einheit)
       "server/lib/engine/einsatz.mjs": 1,               // Ersatzvorschlag: alter Ausdruck in schichtfolgeAm
-      "server/lib/isteinfrieren.mjs": 1,                // AUS-Zweig Postenbesetzung
+      "server/lib/isteinfrieren.mjs": 2,                // AUS-Zweig Postenbesetzung; P41 einheitDienstMonat im AUS-Zweig planTagSchnell (!schichtmodellWirkungAm && !hatServerFolge)
+      "server/lib/schichtmodell-analyse.mjs": 2,        // F8: bewertet das Betriebsmodell der Einheit (slots + branchenmodulAnalyse/Bereitschaft), nur Summen; keine Route (13.12.)
       "server/lib/schutzdurchsetzung.mjs": 1,           // AUS-Zweig folgeAm (Zwischenspeicher je Einheit)
       "server/lib/schichtzuordnung.mjs": 2,             // modellDienstAm (Betriebsmodell), wirkungsVorpruefung (bisherige Folge)
-      "server/lib/schichtfolge-teilrollen.mjs": 1,      // Schreibweg der Teilrollen: Plan, den ein Client ohne Server-Dienst sah (nur bei AN, nur Tage mit eigenem Modell)
-      "src/app/aktionen/plan.js": 1,                    // setzeAbweichung: alter Ausdruck in schichtfolgeAm
-      "src/app/aktionen/begleitung.js": 1,              // mehrfachDienst: alter Ausdruck in schichtfolgeAm
+      "server/lib/schichtfolge-teilrollen.mjs": 2,      // Schreibweg der Teilrollen: Plan, den ein Client ohne Server-Dienst sah (nur bei AN, nur Tage mit eigenem Modell); W201 P2-29 B: GET-Angabe an Tagen mit Betriebsmodell bzw. vor dem Stichtag (derselbe Ausdruck wie die Oberfläche, nur bei AN)
       "src/lib/fachlogik.js": 2,                        // urlaubskonto, planVergleich: alter Ausdruck in schichtfolgeAm
       "src/lib/aushang.js": 1,                          // Folge der Einheit (Betriebsmodell), Hinweis bei AN
       "src/ansichten/monatsplan.jsx": 1,                // Zeile je Einheit (Betriebsmodell), Hinweis bei AN
@@ -666,7 +710,7 @@ describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AUS; PR 2: verbunde
     }
     expect(gefunden).toEqual(POSITIV);
     /* Personenbezogene Stellen der Oberfläche: nur als alter Ausdruck innerhalb von schichtfolgeAm (AUS wörtlich wie bisher). */
-    for (const r of ["src/app/aktionen/plan.js", "src/app/aktionen/begleitung.js", "src/lib/fachlogik.js", "server/lib/engine/einsatz.mjs"]) {
+    for (const r of ["src/app/aktionen/plan.js", "src/app/aktionen/begleitung.js", "src/lib/entwurfsweg.js", "src/lib/fachlogik.js", "server/lib/engine/einsatz.mjs"]) {
       const q = readFileSync(path.join(wurzel, r), "utf8");
       const zeilen = q.split("\n").filter((z) => z.includes("einheitDienst("));
       for (const z of zeilen) expect(z, r).toMatch(/schichtfolgeAm\(m, p, d, \(\) => .*einheitDienst\(m, eid, d\)/);
@@ -678,19 +722,141 @@ describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AUS; PR 2: verbunde
 });
 
 /* ======================================================================== */
-describe("Q7. Selbstauskunft (Art. 15 DSGVO) für schichtmodellZuordnungen — festgehaltener Stand", () => {
-  it("die eigene Auskunft enthält die Zuordnungen vollständig (mit Wann/Wer/Version), nicht aber die Modelldefinition", async () => {
+describe("ST. Stichtag der Planwirkung (P2-27 Variante B, Betreiberentscheidung 2026-11-25)", () => {
+  const AB = "2027-01-10";
+  afterEach(() => { if (FP) FP.schichtmodellStichtagSetzen(null); });
+  const mitModell = () => { const p = person("a1", [zu("z0", "betrieb", null, "2026-12-31"), zu("z1", "fsn", "2027-01-01", null, 2)]); return { p, m: betrieb([p]) }; };
+  const ohneModell = (m) => ({ ...m, personen: m.personen.map((x) => { const { schichtmodellZuordnungen, ...r } = x; return r; }) });
+
+  it("vor dem Stichtag rechnen alle drei Planrechnungen wie AUS (Betriebsfolge), ab ihm nach dem Modell", () => {
+    const { p, m } = mitModell();
+    const tage = tageVon("2026-12-25", "2027-01-25");
+    aus();
+    const bisher = Object.fromEntries(tage.map((d) => [d, drei(m, p, d)]));
+    an(); FP.schichtmodellStichtagSetzen(AB);
+    for (const d of tage) {
+      const r = drei(m, p, d);
+      if (d < AB) expect(r, d).toEqual(bisher[d]);
+      else { const ref = referenz(m, p, d).dienst; expect(r, d).toEqual({ oberflaeche: ref, server: ref, einfrieren: ref }); }
+    }
+    /* Gegenprobe: ohne Stichtag wirkt das Modell schon ab dem 01.01. — dort unterscheidet sich mindestens ein Tag. */
+    FP.schichtmodellStichtagSetzen(null);
+    expect(tage.filter((d) => d < AB).some((d) => drei(m, p, d).server !== bisher[d].server)).toBe(true);
+  });
+  it("schichtfolgeAm, Hinweis je Einheit und Ersatzlage folgen dem Stichtag", () => {
+    const { p, m } = mitModell();
+    an(); FP.schichtmodellStichtagSetzen(AB);
+    const alt = () => "ALT";
+    expect(FP.schichtfolgeAm(m, p, "2027-01-05", alt)).toBe("ALT");
+    expect(FP.schichtfolgeAm(m, p, "2027-01-10", alt)).not.toBe("ALT");
+    expect(FP.abweichendVomBetriebsmodell(m, "e1", tageVon("2027-01-01", "2027-01-09"))).toBe(0);
+    expect(FP.abweichendVomBetriebsmodell(m, "e1", tageVon("2027-01-01", "2027-01-10"))).toBe(1);
+  });
+  /* W201 (P2-29 B, Betreiberentscheidung 03.12. A-3): vorher stand vor dem Stichtag null (Marke „Betriebsfolge“). Diese Marke
+     verriet mit der Schlüsselmenge, wer eine eigene Zuordnung hat; jetzt steht dort einheitlich der Dienst der Betriebsfolge
+     (derselbe Wert, den die Oberfläche selbst rechnete). Geprüft bleibt der Kern: vor dem Stichtag die Betriebsfolge, ab ihm
+     das Modell. */
+  it("Teilrollen: der Serverdienst nennt vor dem Stichtag die Betriebsfolge, ab ihm den Modelldienst", async () => {
+    const T = await import("../server/lib/schichtfolge-teilrollen.mjs");
+    const { p, m } = mitModell();
+    an(); FP.schichtmodellStichtagSetzen(AB);
+    const f = T.schichtfolgeFuerSicht(m, m, "2027-01-08");
+    const reihe = f.personen[p.id];
+    const am = (d) => reihe[tageVon(f.von, d).length - 1];
+    const folge = (d) => FP.einheitDienst(m, FP.einheitAm(p, d), d) || "-";
+    for (const d of ["2027-01-05", "2027-01-09"]) {
+      expect(am(d), d).not.toBeNull();
+      expect(am(d), d).toEqual(folge(d));
+    }
+    expect(am("2027-01-10")).not.toBeNull();
+    expect(am("2027-01-10")).toEqual(FP.planDienst(m, p, "2027-01-10") || "-");
+  });
+  it("Schutzrechnung des Servers (planerSchutz… via schutzdurchsetzung) und Einfrieren: vor dem Stichtag byte-gleich zu AUS", () => {
+    const { p, m } = mitModell();
+    const d = "2027-01-05";
+    aus();
+    const vorher = JSON.stringify([IE.planTag(m, p, d), FP.dienstAm(m, p, d), PL.personTag(m, p, d)]);
+    an(); FP.schichtmodellStichtagSetzen(AB);
+    expect(JSON.stringify([IE.planTag(m, p, d), FP.dienstAm(m, p, d), PL.personTag(m, p, d)])).toBe(vorher);
+    /* Person ohne Modell: an allen Tagen wie AUS (AN = AUS ohne eigenes Modell, unverändert durch den Stichtag). */
+    const m0 = ohneModell(m);
+    for (const t of ["2027-01-05", "2027-01-15"]) { aus(); const a = FP.dienstAm(m0, m0.personen[0], t); an(); expect(FP.dienstAm(m0, m0.personen[0], t), t).toBe(a); }
+  });
+  it("Stichtag: nur Kalendertage; ungültige oder werfende Quelle = kein Stichtag; Wirkung AUS = nie", () => {
+    for (const w of ["2027-02-29", "2027-13-01", "2027-1-10", "", null, 20270110, "2027-01-10 "]) { FP.schichtmodellStichtagSetzen(w); expect(FP.schichtmodellStichtag(), String(w)).toBeNull(); }
+    FP.schichtmodellStichtagSetzen("2028-02-29");
+    expect(FP.schichtmodellStichtag()).toBe("2028-02-29");
+    FP.schichtmodellStichtagSetzen(() => { throw new Error("x"); });
+    expect(FP.schichtmodellStichtag()).toBeNull();
+    FP.schichtmodellStichtagSetzen(AB);
+    aus();
+    expect(FP.schichtmodellWirkungAm("2030-01-01")).toBe(false);
+    an();
+    expect(FP.schichtmodellWirkungAm("2027-01-09")).toBe(false);
+    expect(FP.schichtmodellWirkungAm("2027-01-10")).toBe(true);
+    expect(FP.schichtmodellWirkungAm(undefined)).toBe(false);
+  });
+  it("Schalter am Server: CENTRIC_SCHICHTMODELL_WIRKUNG_AB, wirksam nur mit Schalter UND gültigem Stichtag", async () => {
+    const S = await import("../server/lib/schalter.mjs");
+    const v = { w: process.env.CENTRIC_SCHICHTMODELL_WIRKUNG, ab: process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB };
+    try {
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true";
+      /* E-9 (2026-12-03): nur der Erste eines Monats, frühestens 2027-01-01 (pruefungen/e9-schichtmodell-wirkungsbeginn.test.js). */
+      for (const ab of [undefined, "", "2027-02-30", "10.01.2027", "2027-01-10T00:00:00Z", AB, "2026-12-01"]) {
+        if (ab === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = ab;
+        expect(S.schichtmodellWirkungAb(), String(ab)).toBeNull();
+        expect(S.schichtmodellWirkungWirksam(), String(ab)).toBe(false);
+      }
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = " 2027-02-01\n";
+      expect(S.schichtmodellWirkungAb()).toBe("2027-02-01");
+      expect(S.schichtmodellWirkungWirksam()).toBe(true);
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "aus";
+      expect(S.schichtmodellWirkungWirksam()).toBe(false);
+    } finally {
+      for (const [k, x] of [["CENTRIC_SCHICHTMODELL_WIRKUNG", v.w], ["CENTRIC_SCHICHTMODELL_WIRKUNG_AB", v.ab]])
+        if (x === undefined) delete process.env[k]; else process.env[k] = x;
+    }
+  });
+});
+
+/* ======================================================================== */
+describe("Q7. Selbstauskunft (Art. 15 DSGVO) für schichtmodellZuordnungen — P2-25 Variante C (Betreiberentscheidung 2026-11-25)", () => {
+  const stempel = { geaendertAm: "2026-12-01T00:00:00.000Z", geaendertVon: "l1", version: 3 };
+  const mitLeitung = (p) => betrieb([p, person("l1", null, { rolle: "leitung" }), person("x9", [{ ...zu("zx", "len5", "2027-01-01"), ...stempel }])]);
+  it("eigene Auskunft: Zuordnungen vollständig, Modelldefinition (Kennung, Name, Zyklustage) dabei, statt der Kennung der handelnden Person nur deren Rolle", async () => {
     const { auskunftBauen } = await import("../server/lib/auskunft.mjs");
-    const p = person("a1", [{ ...zu("z1", "fsn", "2027-01-01", null, 2), geaendertAm: "2026-12-01T00:00:00.000Z", geaendertVon: "l1", version: 3 }]);
-    const m = betrieb([p]);
+    const p = person("a1", [{ ...zu("z1", "fsn", "2027-01-01", null, 2), ...stempel }, zu("z0", "betrieb", null, "2026-12-31")]);
+    const m = mitLeitung(p);
     const a = auskunftBauen(m, p, { raum: "r", erstellt: "2027-01-10T10:00:00.000Z", umfang: "selbst" });
-    expect(a.person.schichtmodellZuordnungen).toEqual(p.schichtmodellZuordnungen);
-    expect(JSON.stringify(a.person.schichtmodellZuordnungen)).toContain("geaendertVon");
-    expect("schichtmodelle" in a).toBe(false);
-    expect(JSON.stringify(a)).not.toContain("FSN frei");                 // Name und Zyklustage des Modells fehlen
+    expect(a.person.schichtmodellZuordnungen).toEqual([
+      { ...zu("z1", "fsn", "2027-01-01", null, 2), geaendertAm: stempel.geaendertAm, version: 3, geaendertVonRolle: "leitung" },
+      zu("z0", "betrieb", null, "2026-12-31")]);
+    expect(JSON.stringify(a.person)).not.toContain("geaendertVon\"");
+    expect(JSON.stringify(a)).not.toMatch(/"l1"/);
+    /* nur die eigenen Modelle (nicht len5 einer anderen Person, nicht das Betriebsmodell), ohne Stempel */
+    expect(a.schichtmodelle).toEqual([{ id: "fsn", name: "FSN frei", tage: ["F", "F", "S", "S", "N", "N", "-", "-"] }]);
+    /* gespeicherter Datensatz unverändert */
+    expect(p.schichtmodellZuordnungen[0].geaendertVon).toBe("l1");
     /* Der Plan der Auskunft folgt der Planrechnung: mit Wirkung das Modell (fsn ab Index 2: S am 01.01.2027). */
     an();
     const mit = auskunftBauen(m, p, { raum: "r", erstellt: "2027-01-10T10:00:00.000Z", umfang: "selbst" });
     expect(mit.plan.find((x) => x.datum === "2027-01-01")).toEqual({ datum: "2027-01-01", dienst: "S" });
   });
+  it("unbekannte handelnde Person: keine Rolle, keine Kennung; ohne Zuordnungen kein Feld schichtmodelle", async () => {
+    const { auskunftBauen } = await import("../server/lib/auskunft.mjs");
+    const p = person("a1", [{ ...zu("z1", "fsn", "2027-01-01"), ...stempel, geaendertVon: "weg" }]);
+    const a = auskunftBauen(betrieb([p]), p, { raum: "r", erstellt: "2027-01-10T10:00:00.000Z", umfang: "selbst" });
+    expect(a.person.schichtmodellZuordnungen[0]).not.toHaveProperty("geaendertVon");
+    expect(a.person.schichtmodellZuordnungen[0]).not.toHaveProperty("geaendertVonRolle");
+    const q = person("a2", null);
+    expect("schichtmodelle" in auskunftBauen(betrieb([q]), q, { raum: "r", erstellt: "2027-01-10T10:00:00.000Z", umfang: "selbst" })).toBe(false);
+  });
+  it("Auskunft durch die Leitung: Zuordnungen wie gespeichert (die Leitung sieht sie ohnehin), Modelldefinition dabei", async () => {
+    const { auskunftBauen } = await import("../server/lib/auskunft.mjs");
+    const p = person("a1", [{ ...zu("z1", "fsn", "2027-01-01"), ...stempel }]);
+    const a = auskunftBauen(mitLeitung(p), p, { raum: "r", erstellt: "2027-01-10T10:00:00.000Z", umfang: "leitung" });
+    expect(a.person.schichtmodellZuordnungen).toEqual(p.schichtmodellZuordnungen);
+    expect(a.schichtmodelle.map((x) => x.id)).toEqual(["fsn"]);
+  });
 });
+

@@ -3,19 +3,40 @@
    Keine Spuren, keine Videos, keine Bildschirmfotos (Zugangscodes stehen im Anmeldefeld). Anleitung:
    docs/acc45/WP-33-PLAYWRIGHT-AXE.md. Aufruf: npm run e2e (vorher einmal: npx playwright install chromium). */
 import { defineConfig } from "@playwright/test";
-import { BASIS, E2E_MODUS, VIEWPORTS, RAEUME_HOECHSTENS } from "./e2e/umgebung.mjs";
+import { freierPortBlock } from "./e2e/freie-ports.mjs";
 import { ZONEN_PROJEKTE, ZONEN_SPEC, ZONEN_VIEWPORT } from "./e2e/zonen.mjs";
 import { WEBSITE_SPEC } from "./e2e/website.mjs";
 import { VISUELL_SPEC } from "./e2e/v4-visuell.mjs";
+import { EIGENSERVER_SPECS, EINZELCONFIG_SPECS, HL07_SPEC } from "./e2e/eigenserver.mjs";
+
+/* W36-PLAYWRIGHT-ISOLATION: Bei E2E_PORT=auto vor dem Import von umgebung.mjs einen freien 10er-Block
+   (PORT .. PORT + 8 für global-setup.mjs) auf 127.0.0.1 bestimmen; alle Kindprozesse erben ihn.
+   Bei ungesetztem E2E_PORT bleibt der Standard zwingend 3231. */
+if (process.env.E2E_PORT === "auto") {
+  process.env.E2E_PORT = String(await freierPortBlock(10));
+}
+/* CI-2: Optionale E2E_LAUF_ID vor umgebung.mjs normieren und an Kindprozesse/Worker vererben.
+   Bei ungesetzter E2E_LAUF_ID bleiben alle lokalen Standardpfade (artefakte, ergebnis.json, axe) unverändert. */
+if (process.env.E2E_LAUF_ID) {
+  process.env.E2E_LAUF_ID = String(process.env.E2E_LAUF_ID).replace(/[^a-zA-Z0-9._-]+/g, "-");
+}
+const { BASIS, E2E_MODUS, VIEWPORTS, RAEUME_HOECHSTENS, e2eAusgabePfade, e2eAxeDir } = await import("./e2e/umgebung.mjs");
+const { outputDir, ergebnisDatei } = e2eAusgabePfade(process.env);
+if (process.env.E2E_LAUF_ID && !process.env.E2E_AXE_DIR) {
+  process.env.E2E_AXE_DIR = e2eAxeDir(process.env);
+}
 
 /* Der Standard bleibt lokal. Der Echtserver-Modus (E2E_BASIS_URL, bestätigt) läuft nur über `npm run e2e:echtserver`
    (playwright.echtserver.config.mjs); hier verweigert, damit die volle Suite nie gegen einen echten Server startet. */
 if (E2E_MODUS !== "lokal") throw new Error("E2E_BASIS_URL gesetzt: Der Echtserver-Modus läuft nur über npm run e2e:echtserver, nicht über npm run e2e.");
 
+/* W247: Jeder Prüfserver dieser Suite lauscht nur auf loopback (vererbt an globalSetup und Arbeiter). */
+process.env.CENTRIC_LAUSCHADRESSE = "127.0.0.1";
+
 export default defineConfig({
   testDir: "./e2e",
   testMatch: "**/*.spec.mjs",
-  outputDir: "./e2e/ergebnisse/artefakte",
+  outputDir,
   globalSetup: "./e2e/global-setup.mjs",
   /* WP-48-GB: Mehrere Arbeiter, JE ARBEITER EIN EIGENER RAUM (e2e/global-setup.mjs, e2e/umgebung.mjs arbeiterRaumWaehlen).
      Früher workers: 1 als Notlösung: Parallel geöffnete Sitzungen lösten den Dialog „Gleichzeitig bearbeitet“ aus. Das
@@ -32,7 +53,7 @@ export default defineConfig({
   retries: 0,
   forbidOnly: !!process.env.CI,
   timeout: 90_000,
-  reporter: [["list"], ["json", { outputFile: "e2e/ergebnisse/ergebnis.json" }]],
+  reporter: [["list"], ["json", { outputFile: ergebnisDatei }]],
   use: {
     baseURL: BASIS,
     headless: true,
@@ -48,7 +69,8 @@ export default defineConfig({
   projects: [
     ...VIEWPORTS.map((v) => ({
       name: v.id,
-      testIgnore: [ZONEN_SPEC, WEBSITE_SPEC, VISUELL_SPEC],
+      /* W15-CI-8SPECS: Die 8 selbststartenden Einzel-Config-Specs laufen über eigene playwright.*.config.mjs (Job einzelconfigs-e2e). */
+      testIgnore: [ZONEN_SPEC, WEBSITE_SPEC, VISUELL_SPEC, EIGENSERVER_SPECS, HL07_SPEC, EINZELCONFIG_SPECS],
       use: { browserName: "chromium", viewport: { width: v.w, height: v.h }, hasTouch: v.w < 1000 },
     })),
     ...ZONEN_PROJEKTE.map((z) => ({

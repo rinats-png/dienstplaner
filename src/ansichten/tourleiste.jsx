@@ -4,7 +4,7 @@ import { C } from "../farben.js";
 import { Btn } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { Icon } from "../gestalt/icons.jsx";
-import { _tour, tourKapitel, tourLaden, tourStand } from "../lib/tour.js";
+import { _tour, tourKapitel, tourLaden, tourStand, ohnePersonenbezug } from "../lib/tour.js";
 
 
 /**
@@ -65,9 +65,11 @@ export function TourLeiste({ sitz, akt, gehZu }) {
   const punkt = st.alle[st.idx];
   const t = (tour || {})[rolleId] || (tour || {}).mitarbeiter;
   if (!tour || !punkt || !t) return null;
+  /* W197 (B4): ohne Personenbezug kein Selbststart; nur ausdrücklich gestartet (Einstellungen, offen in dieser Sitzung). */
+  if (ohnePersonenbezug(sitz) && !(p.tour || {}).offen) return null;
 
   const kapitel = tourKapitel(tour, rolleId, st.gesehen);
-  const jetzt = kapitel.find((k) => st.idx >= k.von && st.idx <= k.bis) || kapitel[0];
+  const jetzt = kapitel.find((k) => k && st.idx >= k.von && st.idx <= k.bis) || kapitel[0];
   const imKapitel = jetzt ? st.idx - jetzt.von + 1 : 1;
   /* Steht der nächste Schritt in einem anderen Kapitel? Dann ist hier ein
      natürlicher Halt — und der gehört angeboten, statt stillschweigend
@@ -91,7 +93,7 @@ export function TourLeiste({ sitz, akt, gehZu }) {
   /* Auf dem Telefon beginnt die Tour eingeklappt: aufgeklappt deckt sie bis zu 85 % der Fläche
      (Browserprobe 320 px). Wer sie ausdrücklich aufklappt, behält sie aufgeklappt. */
   const schmalerSchirm = typeof window !== "undefined" && typeof window.matchMedia === "function"
-    && window.matchMedia("(max-width: 560px)").matches;
+    && window.matchMedia("(max-width: 768px), (max-height: 540px)").matches;
   const eingeklappt = (p.tour || {}).eingeklappt === undefined ? schmalerSchirm : !!(p.tour || {}).eingeklappt;
 
   /* Gemeinsamer Rahmen beider Größen: eine schwebende Karte über dem
@@ -100,7 +102,7 @@ export function TourLeiste({ sitz, akt, gehZu }) {
     position: "fixed", left: 16, right: 16, bottom: 16, zIndex: 900,
     maxWidth: eingeklappt ? 560 : 940, margin: "0 auto",
     background: C.flaeche, border: `1px solid ${C.lineStark}`, borderRadius: "var(--r-gross)",
-    overflow: "hidden", boxShadow: "var(--schatten-blatt)",
+    overflowX: "hidden", overflowY: "auto", maxHeight: "calc(100dvh - 110px)", boxShadow: "var(--schatten-blatt)",
     /* Nur ausgeblendet, nicht abgebaut: Schritt und Zustand bleiben, die Tour
        erscheint nach dem Schließen des Dialogs an derselben Stelle. */
     display: dialogOffen ? "none" : undefined,
@@ -111,12 +113,12 @@ export function TourLeiste({ sitz, akt, gehZu }) {
      weitergeht — alles Übrige ist einen Klick entfernt. */
   if (eingeklappt) {
     return (
-      <div role="dialog" aria-label="Geführte Tour, eingeklappt" className="tourleiste" style={rahmen}>
+      <div role="dialog" aria-label="Geführte Tour, eingeklappt" className="tourleiste noprint" style={rahmen}>
         <div style={{ height: 3, background: C.bg }}>
           <div style={{ width: `${((st.idx + 1) / st.gesamt) * 100}%`, height: "100%",
             background: C.accent, transition: "width .25s" }} /></div>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px 10px 16px" }}>
-          <span style={{ minWidth: 0, flex: 1 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px 6px 12px" }}>
+          <span className="tour-titel" style={{ minWidth: 0, flex: 1 }}>
             <span style={{ display: "block", fontSize: 11, fontWeight: 700, letterSpacing: ".1em",
               textTransform: "uppercase", color: C.accent, whiteSpace: "nowrap",
               overflow: "hidden", textOverflow: "ellipsis" }}>{punkt.kapitel}</span>
@@ -138,7 +140,7 @@ export function TourLeiste({ sitz, akt, gehZu }) {
   }
 
   return (
-    <div role="dialog" aria-label="Geführte Tour" className="tourleiste" style={rahmen}>
+    <div role="dialog" aria-label="Geführte Tour" className="tourleiste noprint" style={rahmen}>
 
       {/* Fortschritt als dünner Balken ganz oben */}
       <div style={{ height: 3, background: C.bg }}>
@@ -230,7 +232,7 @@ export function TourLeiste({ sitz, akt, gehZu }) {
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, minHeight: 24,
             color: C.dim, cursor: "pointer" }}>
             <input type="checkbox" onChange={(e) => { if (e.target.checked) akt.tourSchliessen(true); }}
-              style={{ width: 16, height: 16, accentColor: C.accent, cursor: "pointer" }} />
+              style={{ width: 24, height: 24, accentColor: C.accent, cursor: "pointer" }} />
             Nächstes Mal nicht mehr anzeigen
           </label>
         </div>

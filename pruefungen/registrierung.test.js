@@ -819,10 +819,18 @@ describe("Die Grenzen des Moduls", () => {
     for (const d of ["../server.mjs", "../server/funktionen/daten.mjs",
       "../server/funktionen/starten.mjs", "../server/funktionen/zustellung.mjs",
       "../server/lib/rechte.mjs", "../server/lib/sitzungen.mjs",
-      "../server/lib/raumloeschung.mjs", "../server/lib/aufraeumen.mjs"]) {
+      "../server/lib/raumloeschung.mjs"]) {
       const text = await readFile(new URL(d, import.meta.url), "utf8");
       expect(einbindung(text), d).toBe(false);
     }
+    /* W6e (Bedingung 2, Auftrag des Koordinators): Der tägliche Lauf löscht unbestätigte Selbstregistrierungen. Dafür
+       bindet aufraeumen.mjs genau EINE Funktion aus accounts.mjs ein — nichts, was Berechtigungen erzeugt, und nie
+       registrierung.mjs. */
+    const auf = await readFile(new URL("../server/lib/aufraeumen.mjs", import.meta.url), "utf8");
+    expect(/from\s*["'][^"']*registrierung\.mjs/.test(auf)).toBe(false);
+    expect([...auf.matchAll(/import\s*\{([^}]*)\}\s*from\s*["'][^"']*accounts\.mjs["']/g)].map((m) => m[1].trim()))
+      .toEqual(["unbestaetigteSelbstregistrierungenLoeschen"]);
+    expect(/import\s*\(\s*["'][^"']*accounts\.mjs/.test(auf)).toBe(false);
   });
 
   it("verlangt von der Endpunktschicht ausdrücklich eine Bremse", () => {

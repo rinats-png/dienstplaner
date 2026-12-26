@@ -1,0 +1,13 @@
+/* Negativ-Fixture CC-M12: @keyframes ohne prefers-reduced-motion: reduce */
+@keyframes drehung {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ladekreis {
+  animation: drehung 1s linear infinite;
+}

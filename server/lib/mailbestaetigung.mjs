@@ -51,6 +51,7 @@ import { sendeMail, anwendungsAdresse } from "./post.mjs";
 import { gleich } from "./codes.mjs";
 import { kontingentTag } from "./zustellregeln.mjs";
 import { istTestOderDemoraum, testraumMailFrei, testraumMailTagMax, testraumMailGesamtMax } from "./testraum.mjs";
+import { unterRaumsperre } from "./raumsperre.mjs";
 
 export const CODE_FRIST_MS = 30 * 60 * 1000;
 export const NEU_FRUEHESTENS_MS = 60 * 1000;
@@ -63,6 +64,8 @@ const CODE_LAENGE = 12;
 
 const h = (s) => createHash("sha256").update(String(s)).digest("hex").slice(0, 24);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const bisherFehlversuche = (c) => (c.fehlversuche === undefined ? 0
+  : Number.isInteger(c.fehlversuche) && c.fehlversuche >= 0 ? c.fehlversuche : FEHLVERSUCHE_MAX);
 
 /** Der eingestellte Wert von CENTRIC_MAILBESTAETIGUNG: „angebot“ oder „pflicht“; alles andere ist „aus“. */
 export function mailbestaetigungEingestellt() {
@@ -106,7 +109,7 @@ export function mailbestaetigungWarnung() {
 /** Die Adresse der Person nach derselben Regel wie der Versand (versand.mjs, mailAdresse). */
 export function personAdresse(p) {
   const a = istObjekt(p) && typeof p.email === "string" ? p.email.trim() : "";
-  return a.includes("@") && a.length <= 254 ? a : null;
+  return a.includes("@") && a.length <= 254 && !/[\r\n\0]/.test(a) ? a : null;
 }
 
 /** HMAC der Adresse (siehe Kopf). @returns {string|null} */
@@ -150,7 +153,7 @@ export async function bestaetigtAm(store, raum, mandantId, p) {
   const wert = an ? adressWert(an) : null;
   if (!wert) return null;
   const b = await store.get(bestaetigtSchluessel(raum, mandantId, p.id), { type: "json" }).catch(() => null);
-  return istObjekt(b) && b.adresse === wert && typeof b.am === "string" ? b.am : null;
+  return istObjekt(b) && typeof b.adresse === "string" && gleich(b.adresse, wert) && typeof b.am === "string" ? b.am : null;
 }
 
 export const QUOTE_FRIST_MS = 60 * 1000;
@@ -218,7 +221,8 @@ export async function bestaetigungStand(store, { raum, m, p, jetzt = Date.now() 
   const bestaetigt = await adresseBestaetigt(store, raum, m.id, p.id, an).catch(() => false);
   const c = await store.get(codeSchluessel(raum, m.id, p.id), { type: "json" }).catch(() => null);
   const wert = adressWert(an);
-  const ausstehend = !bestaetigt && istObjekt(c) && wert !== null && c.adresse === wert && Date.parse(c.ablauf || "") > jetzt;
+  const ausstehend = !bestaetigt && istObjekt(c) && wert !== null && typeof c.adresse === "string" && gleich(c.adresse, wert)
+    && Date.parse(c.ablauf || "") > jetzt && bisherFehlversuche(c) < FEHLVERSUCHE_MAX;
   return { adresse: true, bestaetigt, ausstehend };
 }
 
@@ -249,42 +253,62 @@ function mailText(code) {
   };
 }
 
+/** Laufende Anforderungen je Person (ein Serverprozess). */
+const laufend = new Set();
+
 /**
  * Bestätigungscode anfordern und per Mail an die gespeicherte Adresse der Person senden.
  * @returns {Promise<{ok: true, trocken?: boolean}|{ok: false, grund: string}>}
  *   grund: keineAdresse · bestaetigt · nichtEingerichtet · testraum · warten · kontingent · versand
  */
 export async function bestaetigungAnfordern(store, { raum, m, p, jetzt = Date.now() }) {
+  /* Gleichzeitige Anforderungen läsen alle „noch kein Code“: mehrere Mails, nur der letzte Code gälte. */
+  const k = codeSchluessel(raum, m.id, p.id);
+  if (laufend.has(k)) return { ok: false, grund: "warten" };
+  laufend.add(k);
+  try { return await codeSenden(store, { raum, m, p, jetzt }); } finally { laufend.delete(k); }
+}
+
+/** @returns {Promise<{ok: true, trocken?: boolean}|{ok: false, grund: string}>} */
+async function codeSenden(store, { raum, m, p, jetzt }) {
   const an = personAdresse(p);
-  if (!an) return { ok: false, grund: "keineAdresse" };
+  if (!an || (istObjekt(p) && p.anonym === true)) return { ok: false, grund: "keineAdresse" };
   const wert = adressWert(an);
   if (!wert) return { ok: false, grund: "nichtEingerichtet" };
-  if (await adresseBestaetigt(store, raum, m.id, p.id, an)) return { ok: false, grund: "bestaetigt" };
-  const testraum = istTestOderDemoraum(raum, m);
-  if (testraum && !testraumMailFrei()) return { ok: false, grund: "testraum" };
   const ck = codeSchluessel(raum, m.id, p.id);
-  const alt = await store.get(ck, { type: "json" });
-  if (istObjekt(alt) && jetzt - Date.parse(alt.angefordert || "") < NEU_FRUEHESTENS_MS) return { ok: false, grund: "warten" };
+  const vorab = /** @type {{ok: true, code: string, hash: string}|{ok: false, grund: string}} */ (await unterRaumsperre(`@mailbest:${ck}`, async () => {
+    if (await adresseBestaetigt(store, raum, m.id, p.id, an)) return { ok: false, grund: "bestaetigt" };
+    const testraum = istTestOderDemoraum(raum, m);
+    if (testraum && !testraumMailFrei()) return { ok: false, grund: "testraum" };
+    const alt = await store.get(ck, { type: "json" });
+    if (istObjekt(alt) && jetzt - Date.parse(alt.angefordert || "") < NEU_FRUEHESTENS_MS) return { ok: false, grund: "warten" };
 
-  /* Kontingente: belegt bleibt belegt, auch wenn der Versand scheitert (strenger, nie großzügiger). */
-  const tag = kontingentTag(jetzt);
-  const grenzen = [
-    [`zustellquote:${raum}:${m.id}:${tag}:mailbest:p-${h(p.id)}:`, TAG_JE_PERSON],
-    [`zustellquote:_mailbest:alle:${tag}:a-${adressWert(bremsAdresse(an))}:`, TAG_JE_ADRESSE],
-    [`zustellquote:${raum}:${m.id}:${tag}:mailbest:b:`, TAG_JE_BETRIEB],
-    ...(testraum ? [[`zustellquote:${raum}:raum:${tag}:mail:testraum:`, testraumMailTagMax()],
-      [`zustellquote:_testraeume:alle:${tag}:mail:testraum:`, testraumMailGesamtMax()]] : []),
-  ];
-  for (const [praefix, limit] of grenzen) if (!(await platz(store, praefix, limit))) return { ok: false, grund: "kontingent" };
+    /* Kontingente: belegt bleibt belegt, auch wenn der Versand scheitert (strenger, nie großzügiger). */
+    const tag = kontingentTag(jetzt);
+    const grenzen = [
+      [`zustellquote:${raum}:${m.id}:${tag}:mailbest:p-${h(p.id)}:`, TAG_JE_PERSON],
+      [`zustellquote:_mailbest:alle:${tag}:a-${adressWert(bremsAdresse(an))}:`, TAG_JE_ADRESSE],
+      [`zustellquote:${raum}:${m.id}:${tag}:mailbest:b:`, TAG_JE_BETRIEB],
+      ...(testraum ? [[`zustellquote:${raum}:raum:${tag}:mail:testraum:`, testraumMailTagMax()],
+        [`zustellquote:_testraeume:alle:${tag}:mail:testraum:`, testraumMailGesamtMax()]] : []),
+    ];
+    for (const [praefix, limit] of grenzen) if (!(await platz(store, praefix, limit))) return { ok: false, grund: "kontingent" };
 
-  const code = neuerCode();
-  await store.setJSON(ck, { hash: codeHash(raum, m.id, p.id, code), adresse: wert,
-    ablauf: new Date(jetzt + CODE_FRIST_MS).toISOString(), angefordert: new Date(jetzt).toISOString(), fehlversuche: 0 });
-  const { betreff, text } = mailText(code);
-  const r = /** @type {any} */ (await sendeMail(an, betreff, text, { idempotenz: `mailbest-${h(code)}` })
+    const code = neuerCode();
+    const hash = codeHash(raum, m.id, p.id, code);
+    await store.setJSON(ck, { hash, adresse: wert,
+      ablauf: new Date(jetzt + CODE_FRIST_MS).toISOString(), angefordert: new Date(jetzt).toISOString(), fehlversuche: 0 });
+    return { ok: true, code, hash };
+  }));
+  if (!vorab.ok) return vorab;
+  const { betreff, text } = mailText(vorab.code);
+  const r = /** @type {any} */ (await sendeMail(an, betreff, text, { idempotenz: `mailbest-${h(vorab.code)}` })
     .catch(() => ({ ok: false })));
   if (!r || !r.ok) {
-    await store.delete(ck).catch(() => {});
+    await unterRaumsperre(`@mailbest:${ck}`, async () => {
+      const cur = await store.get(ck, { type: "json" }).catch(() => null);
+      if (istObjekt(cur) && cur.hash === vorab.hash) await store.delete(ck).catch(() => {});
+    });
     return { ok: false, grund: "versand" };
   }
   return r.trocken ? { ok: true, trocken: true } : { ok: true };
@@ -295,34 +319,48 @@ export async function bestaetigungAnfordern(store, { raum, m, p, jetzt = Date.no
  * @returns {Promise<{ok: true}|{ok: false, grund: "ungueltig"}>}
  */
 export async function bestaetigen(store, { raum, m, p, code, jetzt = Date.now() }) {
-  const nein = { ok: false, grund: /** @type {"ungueltig"} */ ("ungueltig") };
   const ck = codeSchluessel(raum, m.id, p.id);
-  const c = await store.get(ck, { type: "json" });
-  if (!istObjekt(c)) return nein;
-  const an = personAdresse(p);
-  const wert = an ? adressWert(an) : null;
-  if (!wert || c.adresse !== wert || !(Date.parse(c.ablauf || "") > jetzt)) {
-    await store.delete(ck).catch(() => {});                 // abgelaufen oder Adresse geändert: verbraucht
-    return nein;
-  }
-  const eingabe = codeNorm(code);
-  const passt = eingabe.length === CODE_LAENGE && gleich(codeHash(raum, m.id, p.id, eingabe), String(c.hash || ""));
-  if (!passt) {
-    const fehl = (Number.isInteger(c.fehlversuche) ? c.fehlversuche : 0) + 1;
-    if (fehl >= FEHLVERSUCHE_MAX) await store.delete(ck).catch(() => {});
-    else await store.setJSON(ck, { ...c, fehlversuche: fehl });
-    return nein;
-  }
-  /* Erst den Code verbrauchen, dann bestätigen: Ein zweites Einlösen findet keinen Code mehr. */
-  await store.delete(ck);
-  await store.setJSON(bestaetigtSchluessel(raum, m.id, p.id), { adresse: wert, am: new Date(jetzt).toISOString() });
-  quoteVergessen(raum, m.id);
-  return { ok: true };
+  /* Gleichzeitige Versuche derselben Person nacheinander: sonst lesen alle denselben Fehlversuchsstand
+     und umgehen FEHLVERSUCHE_MAX, oder lösen denselben Code doppelt ein (FB5-09). */
+  return unterRaumsperre(`@mailbest:${ck}`, async () => {
+    const nein = { ok: false, grund: /** @type {"ungueltig"} */ ("ungueltig") };
+    const c = await store.get(ck, { type: "json" });
+    if (!istObjekt(c)) return nein;
+    const an = personAdresse(p);
+    if (!an || (istObjekt(p) && p.anonym === true)) {
+      await store.delete(ck).catch(() => {});
+      return nein;
+    }
+    const wert = adressWert(an);
+    if (!wert) return nein;                                     // fehlender Pfeffer in Produktion: fail-closed ohne Codeverlust
+    const bisherFehl = bisherFehlversuche(c);
+    if (bisherFehl >= FEHLVERSUCHE_MAX || typeof c.adresse !== "string" || !gleich(c.adresse, wert) || !(Date.parse(c.ablauf || "") > jetzt)) {
+      await store.delete(ck).catch(() => {});                 // erschoepft, abgelaufen oder Adresse geändert: verbraucht
+      return nein;
+    }
+    const eingabe = codeNorm(code);
+    const passt = eingabe.length === CODE_LAENGE && gleich(codeHash(raum, m.id, p.id, eingabe), String(c.hash || ""));
+    if (!passt) {
+      const fehl = bisherFehl + 1;
+      if (fehl >= FEHLVERSUCHE_MAX) {
+        try { await store.delete(ck); }
+        catch { await store.setJSON(ck, { ...c, fehlversuche: FEHLVERSUCHE_MAX }).catch(() => {}); }
+      } else await store.setJSON(ck, { ...c, fehlversuche: fehl });
+      return nein;
+    }
+    /* Erst den Code verbrauchen, dann bestätigen: Ein zweites Einlösen findet keinen Code mehr. */
+    await store.delete(ck);
+    await store.setJSON(bestaetigtSchluessel(raum, m.id, p.id), { adresse: wert, am: new Date(jetzt).toISOString() });
+    quoteVergessen(raum, m.id);
+    return { ok: true };
+  });
 }
 
 /** Alles zur Bestätigung einer Person entfernen (Person gelöscht/anonymisiert, Art. 17). */
 export async function bestaetigungEntfernen(store, raum, mandantId, personId) {
-  await store.delete(bestaetigtSchluessel(raum, mandantId, personId)).catch(() => {});
-  await store.delete(codeSchluessel(raum, mandantId, personId)).catch(() => {});
+  let fehler = 0;
+  await store.delete(bestaetigtSchluessel(raum, mandantId, personId)).catch(() => { fehler++; });
+  await store.delete(codeSchluessel(raum, mandantId, personId)).catch(() => { fehler++; });
   quoteVergessen(raum, mandantId);
+  return { fehler };
 }

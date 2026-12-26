@@ -30,7 +30,7 @@
    Beide Datenfelder stehen im Positivkatalog (server/lib/sicht.mjs).
    Befunde nur bei aktivem Modul. Rein: keine Ablage, keine Uhr.
    ========================================================================== */
-import { modulAktiv, BRANCHENMODULE } from "./branchenmodule.mjs";
+import { modulAktiv, modulNurLesen, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 
 export const POSTEN_GRENZEN = Object.freeze({ objekte: 500, postenJeObjekt: 100, planEintraege: 200_000, tageSpanne: 731, sollMax: 99, textMax: 120, idMax: 60,
@@ -40,17 +40,33 @@ export const POSTEN_GRENZEN = Object.freeze({ objekte: 500, postenJeObjekt: 100,
 export const POSTENWECHSEL_ROLLEN = Object.freeze(["leitung", "planer"]);
 
 /** Felder eines Postens. `alleinarbeit` (P4) und der Verweis auf die Gefährdungsbeurteilung sind Sachangaben, keine Personendaten. */
-const POSTEN_FELDER = Object.freeze(["id", "name", "soll", "qualifikationen", "alleinarbeit", "gefaehrdungsbeurteilung"]);
+const POSTEN_FELDER = Object.freeze(["id", "name", "soll", "qualifikationen", "alleinarbeit", "gefaehrdungsbeurteilung", "einheitId"]);
+/** Felder eines Objekts; `einheitId` (E-1, 2026-12-03): Einheitenzuordnung für das Wachbuch (Posten-Zuordnung geht vor). */
+const OBJEKT_FELDER = Object.freeze(["id", "name", "standortId", "posten", "einheitId"]);
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const liste = (w) => (Array.isArray(w) ? w.filter((x) => x && typeof x === "object") : []);
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
-const echterTag = (s) => { if (!TAG.test(s)) return false; const t = new Date(`${s}T12:00:00Z`); return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s; };
+const ECHTER_TAG_CACHE = new Map();
+const echterTag = (s) => {
+  if (typeof s !== "string") return false;
+  const hit = ECHTER_TAG_CACHE.get(s);
+  if (hit !== undefined) return hit;
+  let ok = false;
+  if (TAG.test(s)) {
+    const t = new Date(`${s}T12:00:00Z`);
+    ok = !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s;
+  }
+  if (ECHTER_TAG_CACHE.size > 4096) ECHTER_TAG_CACHE.clear();
+  ECHTER_TAG_CACHE.set(s, ok);
+  return ok;
+};
 /** Liegt der Tag im plausiblen Bereich (zwei Jahre vor und nach heute)? */
 const imFenster = (s, jetzt = Date.now()) => Math.abs(new Date(`${s}T12:00:00Z`).getTime() - jetzt) <= POSTEN_GRENZEN.tageSpanne * 86400000 + 43200000;
-const idOk = (s) => typeof s === "string" && s.length >= 1 && s.length <= POSTEN_GRENZEN.idMax;
+const idOk = (s) => typeof s === "string" && s.trim().length >= 1 && s.length <= POSTEN_GRENZEN.idMax;
+const idSchluessel = (id) => (typeof id === "string" ? (id.trim().length >= 1 ? id : null) : typeof id === "number" && Number.isFinite(id) ? String(id) : null);
 const UHRZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
 const minuten = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
 const uhr = (n) => { const x = ((n % 1440) + 1440) % 1440; return `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`; };
@@ -70,8 +86,10 @@ function wechselFehler(w) {
   for (let i = 0; i < w.length; i += 1) {
     const a = w[i];
     if (!istObjekt(a)) return "Postenwechsel: jeder Abschnitt ist ein Datensatz.";
-    const felder = Object.keys(a).sort().join(",");
-    if (i === 0 ? felder !== "posten" : felder !== "ab,posten") return i === 0
+    const keys = Object.keys(a);
+    const ok = i === 0 ? (keys.length === 1 && keys[0] === "posten")
+      : (keys.length === 2 && ((keys[0] === "ab" && keys[1] === "posten") || (keys[0] === "posten" && keys[1] === "ab")));
+    if (!ok) return i === 0
       ? "Postenwechsel: der erste Abschnitt beginnt mit dem Dienst und hat nur einen Posten."
       : "Postenwechsel: jeder weitere Abschnitt hat genau Beginn (ab) und Posten.";
     if (!idOk(a.posten)) return "Postenwechsel: der Posten ist eine Kennung.";
@@ -96,6 +114,44 @@ export function postenAbschnitte(wert) {
   if (typeof wert === "string") return idOk(wert) ? [{ posten: wert, ab: null }] : null;
   if (wechselFehler(wert)) return null;
   return wert.map((a, i) => ({ posten: a.posten, ab: i === 0 ? null : a.ab }));
+}
+
+/**
+ * Textform eines Eintrags im Postenplan für die Berichtigung über den Ausnahmeweg (Art. 16 DSGVO, R2 posten):
+ * Kennung → „po1“; Postenwechsel → „po1; 14:00 po2; 18:00 po1“ (erster Abschnitt ohne Uhrzeit, jeder weitere
+ * „HH:MM Kennung“). Unlesbar (W5) → null. Rein.
+ * @param {any} wert
+ * @returns {string | null}
+ */
+export function postenWertText(wert) {
+  const a = postenAbschnitte(wert);
+  if (!a) return null;
+  return a.map((x, i) => (i === 0 ? x.posten : `${x.ab} ${x.posten}`)).join("; ");
+}
+
+/**
+ * Umkehrung von postenWertText: „po1“ → "po1"; „po1; 14:00 po2“ → [{ posten: "po1" }, { ab: "14:00", posten: "po2" }].
+ * Liefert den Wert nur, wenn er die Form des Postenplans hat (Kennung ohne Leerraum oder gültiger Wechsel nach
+ * wechselFehler); sonst null. Ob die Posten im Betrieb bekannt sind und der Wechsel zum Dienst passt, prüft das nicht
+ * (Wertschema der Registry und PW-4 auf dem Server). Rein.
+ * @param {any} text
+ * @returns {string | { posten: string, ab?: string }[] | null}
+ */
+export function postenWertAusText(text) {
+  if (typeof text !== "string") return null;
+  const teile = text.split(";").map((t) => t.trim());
+  if (teile.some((t) => !t)) return null;
+  const kennung = (t) => idOk(t) && !/\s/.test(t);
+  if (teile.length === 1) return kennung(teile[0]) ? teile[0] : null;
+  if (!kennung(teile[0])) return null;
+  /** @type {{ posten: string, ab?: string }[]} */
+  const aus = [{ posten: teile[0] }];
+  for (const t of teile.slice(1)) {
+    const z = /^(\d{2}:\d{2})\s+(\S+)$/.exec(t);
+    if (!z) return null;
+    aus.push({ ab: z[1], posten: z[2] });
+  }
+  return wechselFehler(aus) ? null : aus;
 }
 
 /** Alle Posten-Kennungen eines Eintrags (ohne Doppelte); unlesbar → keine. @param {any} wert @returns {string[]} */
@@ -171,10 +227,11 @@ export function pruefeObjekte(objekte) {
   for (const o of objekte) {
     if (!istObjekt(o)) return "Objekt: erwartet wird ein Datensatz.";
     const wo = `Objekt ${String(o.name || o.id || "").slice(0, 40)}`.trim();
-    if (Object.keys(o).some((k) => !["id", "name", "standortId", "posten"].includes(k))) return `${wo}: unbekannte Felder.`;
+    if (Object.keys(o).some((k) => !OBJEKT_FELDER.includes(k))) return `${wo}: unbekannte Felder.`;
     if (!idOk(o.id)) return `${wo}: Kennung fehlt oder ist zu lang.`;
     if (typeof o.name !== "string" || !o.name.trim() || o.name.length > POSTEN_GRENZEN.textMax) return `${wo}: Name fehlt oder ist zu lang.`;
     if (o.standortId !== undefined && o.standortId !== null && !idOk(o.standortId)) return `${wo}: Standort ungültig.`;
+    if (o.einheitId !== undefined && o.einheitId !== null && !idOk(o.einheitId)) return `${wo}: Einheit ungültig.`;
     const d = neu(o.id, wo); if (d) return d;
     if (!Array.isArray(o.posten)) return `${wo}: Posten als Liste erwartet.`;
     if (o.posten.length > POSTEN_GRENZEN.postenJeObjekt) return `${wo}: höchstens ${POSTEN_GRENZEN.postenJeObjekt} Posten.`;
@@ -187,6 +244,7 @@ export function pruefeObjekte(objekte) {
         && (typeof p.gefaehrdungsbeurteilung !== "string" || p.gefaehrdungsbeurteilung.length > POSTEN_GRENZEN.textMax))
         return `${pw}: Verweis auf die Gefährdungsbeurteilung ist ein Text mit höchstens ${POSTEN_GRENZEN.textMax} Zeichen.`;
       if (!idOk(p.id)) return `${pw}: Kennung fehlt oder ist zu lang.`;
+      if (p.einheitId !== undefined && p.einheitId !== null && !idOk(p.einheitId)) return `${pw}: Einheit ungültig.`;
       if (typeof p.name !== "string" || !p.name.trim() || p.name.length > POSTEN_GRENZEN.textMax) return `${pw}: Name fehlt oder ist zu lang.`;
       const dp = neu(p.id, pw); if (dp) return dp;
       if (p.soll !== undefined && p.soll !== null) {
@@ -201,6 +259,53 @@ export function pruefeObjekte(objekte) {
     }
   }
   return null;
+}
+
+/** Verweise der Objekte und Posten auf Einheiten (E-1) und Standorte: nur auf Einträge des Betriebs. Rein. @param {any} m @returns {string | null} */
+function objektEinheitenVerweis(m) {
+  const einheiten = new Set((Array.isArray(m && m.einheiten) ? m.einheiten : []).filter(istObjekt).map((e) => idSchluessel(e.id)).filter((x) => x !== null));
+  const standorte = Array.isArray(m && m.standorte)
+    ? new Set(m.standorte.filter(istObjekt).map((s) => idSchluessel(s.id)).filter((x) => x !== null))
+    : null;
+  for (const o of Array.isArray(m && m.objekte) ? m.objekte : []) {
+    if (!istObjekt(o)) continue;
+    const wo = `Objekt ${String(o.name || o.id || "").slice(0, 40)}`.trim();
+    if (o.standortId !== undefined && o.standortId !== null && standorte) {
+      const sid = idSchluessel(o.standortId);
+      if (sid === null || !standorte.has(sid)) return `${wo}: Standort unbekannt.`;
+    }
+    if (o.einheitId !== undefined && o.einheitId !== null) {
+      const oid = idSchluessel(o.einheitId);
+      if (oid === null || !einheiten.has(oid)) return `${wo}: Einheit unbekannt.`;
+    }
+    for (const p of Array.isArray(o.posten) ? o.posten : [])
+      if (istObjekt(p) && p.einheitId !== undefined && p.einheitId !== null) {
+        const pid = idSchluessel(p.einheitId);
+        if (pid === null || !einheiten.has(pid)) return `${wo}, Posten ${String(p.name || p.id || "").slice(0, 40)}: Einheit unbekannt.`;
+      }
+  }
+  return null;
+}
+
+/**
+ * Löschschutz der Einheiten (E-1, wie rotationEinheitenSchutz): keine Einheit entfernen, der ein Objekt oder Posten zugeordnet ist —
+ * erst die Zuordnung lösen. Die Objekte zählen aus der Übermittlung (sonst aus dem gespeicherten Stand). Rein.
+ * @param {any} neuM @param {any} altM
+ * @returns {{ grund?: string }}
+ */
+export function objektEinheitenSchutz(neuM, altM) {
+  if (!istObjekt(neuM) || !Array.isArray(neuM.einheiten) || !istObjekt(altM) || !Array.isArray(altM.einheiten)) return {};
+  const bleibt = new Set(neuM.einheiten.filter(istObjekt).map((e) => idSchluessel(e.id)).filter((x) => x !== null));
+  const objekte = Array.isArray(neuM.objekte) ? neuM.objekte : Array.isArray(altM.objekte) ? altM.objekte : [];
+  const verweise = (id) => objekte.filter(istObjekt).reduce((n, o) => n + (idSchluessel(o.einheitId) === id ? 1 : 0)
+    + (Array.isArray(o.posten) ? o.posten.filter((p) => istObjekt(p) && idSchluessel(p.einheitId) === id).length : 0), 0);
+  for (const e of altM.einheiten.filter(istObjekt)) {
+    const id = idSchluessel(e.id);
+    if (id === null || bleibt.has(id)) continue;
+    const n = verweise(id);
+    if (n) return { grund: `Einheit ${String(e.name || e.id).slice(0, 60)}: ${n === 1 ? "Ein Objekt oder Posten ist" : `${n} Objekte oder Posten sind`} ihr zugeordnet — erst die Zuordnung lösen.` };
+  }
+  return {};
 }
 
 /**
@@ -221,7 +326,7 @@ export function pruefePostenPlan(plan, alt, bekannt = null) {
     /* Altbestand nach Wert (ein Postenwechsel ist eine Liste, also nie referenzgleich), W4. */
     if (hat(vorher, k) && (vorher[k] === plan[k] || (Array.isArray(plan[k]) && gleich(vorher[k], plan[k])))) continue;
     const i = k.lastIndexOf("|");
-    if (i < 1 || i > POSTEN_GRENZEN.idMax || !echterTag(k.slice(i + 1))) return "Postenplan: Schlüssel haben die Form „Person|JJJJ-MM-TT“.";
+    if (i < 1 || i > POSTEN_GRENZEN.idMax || !k.slice(0, i).trim() || !echterTag(k.slice(i + 1))) return "Postenplan: Schlüssel haben die Form „Person|JJJJ-MM-TT“.";
     if (!imFenster(k.slice(i + 1))) return "Postenplan: der Tag liegt mehr als zwei Jahre von heute entfernt.";
     if (Array.isArray(plan[k])) {
       const f = wechselFehler(plan[k]);
@@ -236,11 +341,54 @@ export function pruefePostenPlan(plan, alt, bekannt = null) {
 /** Alle Posten eines Betriebs nach Kennung. @param {any} m @returns {Map<string, { objekt: any, posten: any }>} */
 export function postenIndex(m) {
   const ix = new Map();
-  for (const o of liste(m && m.objekte)) for (const p of liste(o.posten)) ix.set(p.id, { objekt: o, posten: p });
+  const objs = Array.isArray(m && m.objekte) ? m.objekte : [];
+  for (let i = 0; i < objs.length; i += 1) {
+    const o = objs[i];
+    if (!istObjekt(o) || !Array.isArray(o.posten)) continue;
+    const ps = o.posten;
+    for (let j = 0; j < ps.length; j += 1) {
+      const p = ps[j];
+      if (istObjekt(p) && idSchluessel(p.id) !== null) ix.set(p.id, { objekt: o, posten: p });
+    }
+  }
   return ix;
 }
 
-const postenDerPerson = (m, pid, d) => (istObjekt(m && m.postenPlan) ? m.postenPlan[`${pid}|${d}`] : undefined);
+/**
+ * Einmaliger Index für Posten-Prüfungen (wie bereitschaftIndex in W67).
+ * Nur für unveränderte Bestands-Schnappschüsse verwenden.
+ * @param {any} m
+ */
+export function postenPlanIndex(m) {
+  const posten = postenIndex(m);
+  const dienstarten = new Map();
+  const rawDa = Array.isArray(m && m.dienstarten) ? m.dienstarten : [];
+  for (let i = 0; i < rawDa.length; i += 1) {
+    const d = rawDa[i];
+    if (istObjekt(d)) dienstarten.set(d.id, d);
+  }
+  const qualifikationen = new Map();
+  const rawQ = Array.isArray(m && m.qualifikationen) ? m.qualifikationen : [];
+  for (let i = 0; i < rawQ.length; i += 1) {
+    const q = rawQ[i];
+    if (istObjekt(q)) qualifikationen.set(q.id, q);
+  }
+  return {
+    posten,
+    dienstarten,
+    qualifikationen,
+    plan: istObjekt(m && m.postenPlan) ? m.postenPlan : null,
+    idSetCache: new WeakMap(),
+    besetzungCache: new WeakMap(),
+    besetzungBefundCache: new WeakMap(),
+    wechselCache: new WeakMap(),
+    zeitraeumeCache: new WeakMap(),
+    rbCache: new Map(),
+    qualRegelCache: new Map(),
+    qualEvalCache: new Map(),
+    qualMissingCache: new Map(),
+  };
+}
 
 /**
  * Besetzung je Posten in einem Dienst an einem Tag, zeitanteilig ohne Doppelzählung (W6): Jede Person zählt zu jedem
@@ -254,46 +402,115 @@ const postenDerPerson = (m, pid, d) => (istObjekt(m && m.postenPlan) ? m.postenP
  * @param {any} da Dienstart oder deren Kennung
  * @param {any[]} personenImDienst
  */
-export function postenBesetzung(m, datum, da, personenImDienst) {
+export function postenBesetzung(m, datum, da, personenImDienst, zeitraeumeCache = null) {
   const dienst = dienstartVon(m, da);
   const f = dienstFenster(dienst);
   const ende = f ? f.dauer : 1;
-  /** @type {Map<string, { person: any, von: number, bis: number, teil: boolean }[]>} */
+  const dienstId = dienst && dienst.id !== undefined ? dienst.id : (istObjekt(da) ? da.id : da);
+  const plan = istObjekt(m && m.postenPlan) ? m.postenPlan : null;
+  /** @type {Map<string, { person: any, rang: number, von: number, bis: number, teil: boolean }[]>} */
   const segmente = new Map();
-  const personen = [];
+  /** @type {Map<string, boolean>} */
+  const hatTeilMap = new Map();
+  let pIdx = 0;
   const nichtBewertbar = [];
-  for (const x of liste(personenImDienst)) {
-    const w = postenDerPerson(m, x.id, datum);
-    if (w === undefined) continue;
-    personen.push(x.id);
-    const z = postenZeitraeume(w, dienst);
-    if (!z) { nichtBewertbar.push({ person: x.id, posten: postenIdsVon(w) }); continue; }
-    const teil = z.length > 1;
-    for (const s of z) {
-      const l = segmente.get(s.posten);
-      const e = { person: x.id, von: s.von, bis: Math.min(s.bis, ende), teil };
-      if (l) l.push(e); else segmente.set(s.posten, [e]);
+  if (plan && echterTag(datum) && Array.isArray(personenImDienst)) {
+    for (let i = 0; i < personenImDienst.length; i += 1) {
+      const x = personenImDienst[i];
+      if (!istObjekt(x) || idSchluessel(x.id) === null) continue;
+      const pk = `${x.id}|${datum}`;
+      if (!hat(plan, pk)) continue;
+      const w = plan[pk];
+      if (w === undefined) continue;
+      const rang = pIdx++;
+      if (typeof w === "string") {
+        if (!idOk(w)) { nichtBewertbar.push({ person: x.id, posten: [] }); continue; }
+        let l = segmente.get(w);
+        const e = { person: x.id, rang, von: 0, bis: ende, teil: false };
+        if (l) l.push(e); else { segmente.set(w, [e]); hatTeilMap.set(w, false); }
+        continue;
+      }
+      let z;
+      if (zeitraeumeCache && Array.isArray(w)) {
+        let byDienst = zeitraeumeCache.get(w);
+        if (!byDienst) { byDienst = new Map(); zeitraeumeCache.set(w, byDienst); }
+        z = byDienst.get(dienstId);
+        if (z === undefined) { z = postenZeitraeume(w, dienst); byDienst.set(dienstId, z); }
+      } else {
+        z = postenZeitraeume(w, dienst);
+      }
+      if (!z) { nichtBewertbar.push({ person: x.id, posten: postenIdsVon(w) }); continue; }
+      const teil = z.length > 1;
+      for (let j = 0; j < z.length; j += 1) {
+        const s = z[j];
+        const bis = s.bis < ende ? s.bis : ende;
+        let l = segmente.get(s.posten);
+        const e = { person: x.id, rang, von: s.von, bis, teil };
+        if (l) { l.push(e); if (teil) hatTeilMap.set(s.posten, true); }
+        else { segmente.set(s.posten, [e]); hatTeilMap.set(s.posten, teil); }
+      }
     }
   }
-  const rang = new Map(personen.map((p, i) => [p, i]));
-  const nachRang = (a, b) => rang.get(a) - rang.get(b);
   /** @type {Map<string, { ist: any[], min: number, alle: any[], einzeln: boolean, abschnitte: { person: any, von: string, bis: string }[] }>} */
   const aus = new Map();
   for (const [posten, segs] of segmente) {
-    const grenzen = [...new Set([0, ende, ...segs.flatMap((s) => [s.von, s.bis])])].filter((t) => t >= 0 && t <= ende).sort((a, b) => a - b);
+    if (!hatTeilMap.get(posten)) {
+      /* Schneller Exaktpfad: kein Postenwechsel auf diesem Posten — jeder Abschnitt deckt [0, ende). */
+      const ist = [];
+      const seen = segs.length > 8 ? new Set() : null;
+      for (let i = 0; i < segs.length; i += 1) {
+        const pid = segs[i].person;
+        if (seen) {
+          if (seen.has(pid)) continue;
+          seen.add(pid);
+          ist.push(pid);
+        } else {
+          let dup = false;
+          for (let j = 0; j < ist.length; j += 1) if (ist[j] === pid) { dup = true; break; }
+          if (!dup) ist.push(pid);
+        }
+      }
+      aus.set(posten, { ist, min: ist.length, alle: ist.slice(), einzeln: ist.length === 1, abschnitte: [] });
+      continue;
+    }
+    const gRaw = [0, ende];
     const delta = new Map();
-    for (const s of segs) { delta.set(s.von, (delta.get(s.von) || 0) + 1); delta.set(s.bis, (delta.get(s.bis) || 0) - 1); }
+    for (let i = 0; i < segs.length; i += 1) {
+      const s = segs[i];
+      if (s.von >= 0 && s.von <= ende) gRaw.push(s.von);
+      if (s.bis >= 0 && s.bis <= ende) gRaw.push(s.bis);
+      delta.set(s.von, (delta.get(s.von) || 0) + 1);
+      delta.set(s.bis, (delta.get(s.bis) || 0) - 1);
+    }
+    gRaw.sort((a, b) => a - b);
+    let gLen = 1;
+    for (let i = 1; i < gRaw.length; i += 1) {
+      if (gRaw[i] !== gRaw[gLen - 1]) gRaw[gLen++] = gRaw[i];
+    }
     let n = 0, min = Infinity, wo = 0, einzeln = false;
-    for (let i = 0; i + 1 < grenzen.length; i += 1) {
-      n += delta.get(grenzen[i]) || 0;
-      if (n < min) { min = n; wo = grenzen[i]; }
+    for (let i = 0; i + 1 < gLen; i += 1) {
+      n += delta.get(gRaw[i]) || 0;
+      if (n < min) { min = n; wo = gRaw[i]; }
       if (n === 1) einzeln = true;
     }
-    if (!Number.isFinite(min)) min = 0;
-    const ist = [...new Set(segs.filter((s) => s.von <= wo && s.bis > wo).map((s) => s.person))].sort(nachRang);
-    const alle = [...new Set(segs.map((s) => s.person))].sort(nachRang);
-    const abschnitte = segs.filter((s) => s.teil).sort((a, b) => a.von - b.von || nachRang(a.person, b.person))
-      .map((s) => ({ person: s.person, von: uhr(/** @type {any} */ (f).start + s.von), bis: uhr(/** @type {any} */ (f).start + s.bis) }));
+    const istSet = new Map();
+    const alleSet = new Map();
+    const teilSegs = [];
+    for (let i = 0; i < segs.length; i += 1) {
+      const s = segs[i];
+      if (!alleSet.has(s.person)) alleSet.set(s.person, s.rang);
+      if (s.von <= wo && s.bis > wo && !istSet.has(s.person)) istSet.set(s.person, s.rang);
+      if (s.teil) teilSegs.push(s);
+    }
+    const ist = [...istSet.keys()];
+    const alle = [...alleSet.keys()];
+    teilSegs.sort((a, b) => a.von - b.von || a.rang - b.rang);
+    const fStart = /** @type {any} */ (f).start;
+    const abschnitte = new Array(teilSegs.length);
+    for (let i = 0; i < teilSegs.length; i += 1) {
+      const s = teilSegs[i];
+      abschnitte[i] = { person: s.person, von: uhr(fStart + s.von), bis: uhr(fStart + s.bis) };
+    }
     aus.set(posten, { ist, min: ist.length, alle, einzeln, abschnitte });
   }
   return { nachPosten: aus, nichtBewertbar };
@@ -340,9 +557,14 @@ export function alleinarbeitHinweis(posten, anzahl) {
   return `Alleinarbeit: eine Person allein auf dem Posten. Schutzanforderungen laut Gefährdungsbeurteilung des Betriebs prüfen${ref}.`;
 }
 
+const REGEL_CACHE = new Map();
 const regelNach = (id) => {
-  const r = REGELN_BRANCHEN.find((x) => x.id === id);
-  if (!r) throw new Error(`${id} fehlt im Branchenkatalog.`);
+  let r = REGEL_CACHE.get(id);
+  if (!r) {
+    r = REGELN_BRANCHEN.find((x) => x.id === id);
+    if (!r) throw new Error(`${id} fehlt im Branchenkatalog.`);
+    REGEL_CACHE.set(id, r);
+  }
   return r;
 };
 
@@ -350,65 +572,211 @@ const regelNach = (id) => {
  * Befunde zur Einteilung einer Person auf einen Posten: Unterbesetzung des
  * Postens und fehlende Qualifikation der Person. Inaktives Modul → keine.
  * @param {any} m
- * @param {{ id: any }} da Dienstart
+ * @param {{ id: any, start?: string, ende?: string, zweiterAbschnitt?: any }} da Dienstart
  * @param {string} d Tag
  * @param {any} person die geprüfte Person
  * @param {any[]} personen alle im Dienst (mit der geprüften)
- * @param {{ auswerten: (r: any, k: any) => any, qualGueltig: (m: any, p: any, qid: string, heute: string) => boolean, heute: string, module?: readonly any[] }} o
+ * @param {{ auswerten: (r: any, k: any) => any, qualGueltig: (m: any, p: any, qid: string, heute: string) => boolean, heute: string, module?: readonly any[], index?: ReturnType<typeof postenPlanIndex> | null }} o
  */
-export function postenBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE }) {
-  if (!person || !da || !modulAktiv(m, "posten", module)) return [];
-  const wert = postenDerPerson(m, person.id, d);
+export function postenBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE, index = null } = /** @type {any} */ ({})) {
+  if (!istObjekt(person) || idSchluessel(person.id) === null || !da || !echterTag(d) || !modulAktiv(m, "posten", module)) return [];
+  const plan = index ? index.plan : (istObjekt(m && m.postenPlan) ? m.postenPlan : null);
+  const pk = `${person.id}|${d}`;
+  const wert = plan && hat(plan, pk) ? plan[pk] : undefined;
   if (wert === undefined) return [];
-  const ix = postenIndex(m);
-  const sollVon = (e) => (e && e.posten.soll && Number.isInteger(e.posten.soll[da.id]) ? e.posten.soll[da.id] : 0);
-  const dienst = dienstartVon(m, da);
-  const eigene = postenZeitraeume(wert, dienst);
+  const ix = index ? index.posten : postenIndex(m);
+  const daId = istObjekt(da) ? da.id : da;
+  const sollVon = (e) => (e && istObjekt(e.posten.soll) && hat(e.posten.soll, daId) && Number.isInteger(e.posten.soll[daId]) ? e.posten.soll[daId] : 0);
+  const dienst = istObjekt(da) && typeof da.start === "string"
+    ? da
+    : (index ? (index.dienstarten.get(daId) || null) : dienstartVon(m, da));
+  let eigeneOk;
+  let pids;
+  if (typeof wert === "string") {
+    eigeneOk = idOk(wert);
+    pids = eigeneOk ? [wert] : [];
+  } else if (index && Array.isArray(wert)) {
+    let byDienst = index.wechselCache.get(wert);
+    if (!byDienst) {
+      byDienst = new Map();
+      index.wechselCache.set(wert, byDienst);
+    }
+    let hit = byDienst.get(daId);
+    if (!hit) {
+      hit = { ok: !!postenZeitraeume(wert, dienst), pids: postenIdsVon(wert) };
+      byDienst.set(daId, hit);
+    }
+    eigeneOk = hit.ok;
+    pids = hit.pids;
+  } else {
+    eigeneOk = !!postenZeitraeume(wert, dienst);
+    pids = postenIdsVon(wert);
+  }
   /* Posten der Person mit Soll in diesem Dienst (beim Wechsel jeder Abschnitt einmal, W6). */
-  const betroffen = postenIdsVon(wert).map((pid) => ix.get(pid)).filter((e) => sollVon(e) > 0);
+  const betroffen = [];
+  for (let i = 0; i < pids.length; i += 1) {
+    const e = ix.get(pids[i]);
+    if (sollVon(e) > 0) betroffen.push(e);
+  }
   if (!betroffen.length) return [];
   if (typeof auswerten !== "function" || typeof qualGueltig !== "function") throw new Error("postenBefunde: Auswertung oder Qualifikationsprüfung fehlt.");
   const aus = [];
   const rbBasis = regelNach("POSTEN-BESETZUNG-01");
   /* W5: Ein Postenwechsel, der sich nicht dem Dienst zuordnen lässt, ist nicht bewertbar — nie „besetzt“, nie still. */
-  if (!eigene) {
-    for (const e of betroffen) {
+  if (!eigeneOk) {
+    for (let i = 0; i < betroffen.length; i += 1) {
+      const e = betroffen[i];
       const b = alsEinteilungsBefund({ ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: sollVon(e) }] } },
         { zustand: "offen", text: `Posten ${e.posten.name} (${e.objekt.name}): Postenwechsel passt nicht zu den Zeiten des Dienstes — nicht bewertbar` });
       if (b) aus.push(b);
     }
     return aus;
   }
-  const mitPerson = liste(personen).some((x) => x.id === person.id) ? liste(personen) : [...liste(personen), person];
-  const { nachPosten } = postenBesetzung(m, d, dienst || da, mitPerson);
-  for (const eintrag of betroffen) {
+  let besetzungsErgebnis;
+  let besCacheKey = null;
+  let bBefundMap = null;
+  if (index && Array.isArray(personen)) {
+    let nachTagDienst = index.besetzungCache.get(personen);
+    if (!nachTagDienst) {
+      nachTagDienst = new Map();
+      index.besetzungCache.set(personen, nachTagDienst);
+    }
+    besCacheKey = `${d}|${daId}`;
+    let idSet = index.idSetCache.get(personen);
+    if (!idSet) {
+      idSet = new Set();
+      for (let i = 0; i < personen.length; i += 1) {
+        const x = personen[i];
+        if (istObjekt(x)) idSet.add(x.id);
+      }
+      index.idSetCache.set(personen, idSet);
+    }
+    let cached = nachTagDienst.get(besCacheKey);
+    if (!cached) {
+      cached = { idSet, bes: postenBesetzung(m, d, dienst || da, personen, index.zeitraeumeCache) };
+      nachTagDienst.set(besCacheKey, cached);
+    }
+    if (cached.idSet.has(person.id)) {
+      besetzungsErgebnis = cached.bes;
+      let nachTag = index.besetzungBefundCache.get(personen);
+      if (!nachTag) {
+        nachTag = new Map();
+        index.besetzungBefundCache.set(personen, nachTag);
+      }
+      bBefundMap = nachTag.get(besCacheKey);
+      if (!bBefundMap) {
+        bBefundMap = new Map();
+        nachTag.set(besCacheKey, bBefundMap);
+      }
+    } else {
+      besetzungsErgebnis = postenBesetzung(m, d, dienst || da, [...liste(personen), person]);
+    }
+  } else {
+    const pListe = liste(personen);
+    let hatPerson = false;
+    for (let i = 0; i < pListe.length; i += 1) {
+      if (pListe[i].id === person.id) { hatPerson = true; break; }
+    }
+    const mitPerson = hatPerson ? pListe : [...pListe, person];
+    besetzungsErgebnis = postenBesetzung(m, d, dienst || da, mitPerson);
+  }
+  const { nachPosten } = besetzungsErgebnis;
+  const rqBasis = regelNach("POSTEN-QUAL-01");
+  const qualMap = index ? index.qualifikationen : null;
+  const rawQuals = qualMap ? null : liste(m.qualifikationen);
+  for (let i = 0; i < betroffen.length; i += 1) {
+    const eintrag = betroffen[i];
     const soll = sollVon(eintrag);
     const wo = `Posten ${eintrag.posten.name} (${eintrag.objekt.name})`;
-    const bes = nachPosten.get(eintrag.posten.id);
-    const ist = bes ? bes.ist : [];
-    const rb = { ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } };
-    const eb = auswerten(rb, { personen: ist.map((id) => ({ id })), datum: d });
-    if (eb.status === "verletzt") {
-      const zeit = bes && bes.abschnitte.length ? " (knappster Zeitpunkt)" : "";
-      const b = alsEinteilungsBefund(rb, { ...eb, text: `${wo}: ${ist.length} von ${soll} besetzt${zeit}` });
-      if (b) aus.push(b);
+    if (bBefundMap) {
+      const bHit = bBefundMap.get(eintrag.posten.id);
+      if (bHit && bHit.auswerten === auswerten) {
+        if (bHit.befund) aus.push(bHit.befund);
+      } else {
+        const bes = nachPosten.get(eintrag.posten.id);
+        const ist = bes ? bes.ist : [];
+        let rb = index.rbCache.get(soll);
+        if (!rb) { rb = { ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } }; index.rbCache.set(soll, rb); }
+        const istObjs = new Array(ist.length);
+        for (let k = 0; k < ist.length; k += 1) istObjs[k] = { id: ist[k] };
+        const eb = auswerten(rb, { personen: istObjs, datum: d });
+        let b = null;
+        if (eb.status === "verletzt") {
+          const zeit = bes && bes.abschnitte.length ? " (knappster Zeitpunkt)" : "";
+          b = alsEinteilungsBefund(rb, { ...eb, text: `${wo}: ${ist.length} von ${soll} besetzt${zeit}` });
+          if (b) aus.push(b);
+        }
+        bBefundMap.set(eintrag.posten.id, { auswerten, befund: b });
+      }
+    } else {
+      const bes = nachPosten.get(eintrag.posten.id);
+      const ist = bes ? bes.ist : [];
+      const rb = { ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } };
+      const istObjs = new Array(ist.length);
+      for (let k = 0; k < ist.length; k += 1) istObjs[k] = { id: ist[k] };
+      const eb = auswerten(rb, { personen: istObjs, datum: d });
+      if (eb.status === "verletzt") {
+        const zeit = bes && bes.abschnitte.length ? " (knappster Zeitpunkt)" : "";
+        const b = alsEinteilungsBefund(rb, { ...eb, text: `${wo}: ${ist.length} von ${soll} besetzt${zeit}` });
+        if (b) aus.push(b);
+      }
     }
 
     const quals = Array.isArray(eintrag.posten.qualifikationen) ? eintrag.posten.qualifikationen : [];
-    for (const qid of quals) {
-      const q = liste(m.qualifikationen).find((x) => x.id === qid);
-      const rq = { ...regelNach("POSTEN-QUAL-01"), bezeichnung: `Qualifikation für ${wo}`,
-        parameter: { anforderungen: [{ art: "anzahlMit", merkmal: `qual:${qid}`, min: 1 }] } };
-      if (!q) {
-        const b = alsEinteilungsBefund(rq, { zustand: "offen", text: `${wo}: Qualifikation „${String(qid).slice(0, 30)}" ist nicht bekannt — nicht bewertbar` });
-        if (b) aus.push(b);
+    const istStandardAuswerten = Boolean(index && typeof auswerten === "function" && /** @type {any} */ (auswerten).istStandardRegelpruefung === true);
+    for (let j = 0; j < quals.length; j += 1) {
+      const qid = quals[j];
+      const q = idSchluessel(qid) === null ? null : (qualMap ? qualMap.get(qid) : rawQuals.find((x) => x.id === qid));
+      let rq;
+      const rk = index ? `${eintrag.posten.id}|${qid}` : "";
+      if (index) {
+        rq = index.qualRegelCache.get(rk);
+        if (!rq) {
+          rq = { ...rqBasis, bezeichnung: `Qualifikation für ${wo}`,
+            parameter: { anforderungen: [{ art: "anzahlMit", merkmal: `qual:${qid}`, min: 1 }] } };
+          index.qualRegelCache.set(rk, rq);
+        }
+      } else {
+        rq = { ...rqBasis, bezeichnung: `Qualifikation für ${wo}`,
+          parameter: { anforderungen: [{ art: "anzahlMit", merkmal: `qual:${qid}`, min: 1 }] } };
+      }
+      if (!q || !echterTag(heute)) {
+        if (!q && index) {
+          let mb = index.qualMissingCache.get(rk);
+          if (mb === undefined) {
+            mb = alsEinteilungsBefund(rq, { zustand: "offen", text: `${wo}: Qualifikation „${String(qid).slice(0, 30)}" ist nicht bekannt — nicht bewertbar` });
+            index.qualMissingCache.set(rk, mb);
+          }
+          if (mb) aus.push(mb);
+        } else {
+          const text = !q
+            ? `${wo}: Qualifikation „${String(qid).slice(0, 30)}" ist nicht bekannt — nicht bewertbar`
+            : `${wo}: Stichtag ungültig — Qualifikation „${String(q.name || qid).slice(0, 30)}" nicht bewertbar`;
+          const b = alsEinteilungsBefund(rq, { zustand: "offen", text });
+          if (b) aus.push(b);
+        }
         continue;
       }
-      const merkmale = qualGueltig(m, person, qid, heute) ? [`qual:${qid}`] : [];
-      const eq = auswerten(rq, { personen: [{ id: person.id, merkmale }], datum: d });
-      if (eq.status === "verletzt") {
-        const b = alsEinteilungsBefund(rq, { ...eq, text: `${q.name} fehlt oder ist abgelaufen — verlangt für ${wo}` });
-        if (b) aus.push(b);
+      const hatQual = !!qualGueltig(m, person, qid, heute);
+      if (istStandardAuswerten) {
+        const ek = `${rk}|${d}|${hatQual ? 1 : 0}`;
+        let eb = index.qualEvalCache.get(ek);
+        if (eb === undefined) {
+          const merkmale = hatQual ? [`qual:${qid}`] : [];
+          const eq = auswerten(rq, { personen: [{ id: person.id, merkmale }], datum: d });
+          eb = eq.status === "verletzt"
+            ? alsEinteilungsBefund(rq, { ...eq, text: `${q.name} fehlt oder ist abgelaufen — verlangt für ${wo}` })
+            : null;
+          index.qualEvalCache.set(ek, eb);
+        }
+        if (eb) aus.push(eb);
+      } else {
+        const merkmale = hatQual ? [`qual:${qid}`] : [];
+        const eq = auswerten(rq, { personen: [{ id: person.id, merkmale }], datum: d });
+        if (eq.status === "verletzt") {
+          const b = alsEinteilungsBefund(rq, { ...eq, text: `${q.name} fehlt oder ist abgelaufen — verlangt für ${wo}` });
+          if (b) aus.push(b);
+        }
       }
     }
   }
@@ -416,35 +784,66 @@ export function postenBefunde(m, da, d, person, personen, { auswerten, qualGuelt
 }
 
 /**
+ * Welche Prüfungen von postenZusammen auf dem Ausnahmeweg Art. 16/17 gelten (R2, Betreiberentscheidung 2026-11-30, Option A).
+ * Ohne Angabe für `posten`: alle (Vorgabe). Mit Angabe:
+ *   bekannt  aus — das Wertschema der Berichtigung prüft gegen den gespeicherten Betrieb (F6), bei Löschung gibt es nichts Neues;
+ *   dienst   nur bei einer Berichtigung an — eine berichtigte Abschnittsliste muss zum Dienst passen wie jede andere (PW-4);
+ *   waisen   an, solange das Modul nicht nur lesbar ist (Löschweg bei wirkendem Modul über ausnahmeUi: kein entfernter Posten mit
+ *            Einteilungen). Nur lesbar (ausgeschaltet) bleibt der dokumentierte Stand: Objekte sind löschbar, ihre Zuordnungen
+ *            eigens (docs/acc45/wp19-modul-rest-nachweis.md §2, §2a).
+ * Der Schalterstand kommt aus der Übermittlung (nach branchenmoduleZusammen geprüft), Pakete aus dem gespeicherten Betrieb —
+ * wie im Nur-Lesen des Modulschreibwegs (modulschreibwege.mjs). Rein.
+ * @param {any} neuM übermittelter Betrieb
+ * @param {any} altM gespeicherter Betrieb
+ * @param {any} ausnahme die Ausnahmeangabe, nur wenn sie `posten` betrifft; sonst undefined
+ * @param {readonly any[]} [liste] Registry (Prüfmodus nur in Tests)
+ * @returns {{ bekannt: boolean, dienst: boolean, waisen: boolean }}
+ */
+export function postenAusnahmePruefungen(neuM, altM, ausnahme, liste = BRANCHENMODULE) {
+  if (!istObjekt(ausnahme)) return { bekannt: true, dienst: true, waisen: true };
+  const alt = istObjekt(altM) ? altM : {};
+  const stand = { ...alt, einstellungen: istObjekt(neuM) && istObjekt(neuM.einstellungen) ? neuM.einstellungen : alt.einstellungen };
+  return { bekannt: false, dienst: ausnahme.art === "berichtigung", waisen: !modulNurLesen(stand, "posten", liste) };
+}
+
+/**
  * Schreibweg: prüft Objekte und Postenplan. Mit `altM` nur Geändertes streng
  * (ein alter fehlerhafter Eintrag blockiert nicht den ganzen Betrieb).
  * @param {any} neuM
  * @param {any} [altM]
- * @param {{ bekannt?: boolean, dienstAm?: (m: any, p: any, d: string) => any }} [o] bekannt: false auf dem Ausnahmeweg Art. 16/17 (dort prüft das Wertschema der Berichtigung, F6);
+ * @param {{ bekannt?: boolean, dienst?: boolean, waisen?: boolean, dienstAm?: (m: any, p: any, d: string) => any }} [o]
+ *   bekannt: false auf dem Ausnahmeweg Art. 16/17 (dort prüft das Wertschema der Berichtigung, F6);
+ *   dienst: PW-4-Prüfung neuer oder geänderter Wechsel gegen den Dienst (Vorgabe wie `bekannt`). Der Schreibweg schaltet sie
+ *   auf dem Ausnahmeweg für eine Berichtigung ein: eine berichtigte Abschnittsliste muss zum Dienst passen wie jede andere (R2);
+ *   waisen: ein entfernter Posten darf keine Einteilung zurücklassen (Vorgabe wie `bekannt`). Der Schreibweg schaltet sie auf
+ *   dem Ausnahmeweg ein, solange das Modul nicht nur lesbar ist (Löschweg bei wirkendem Modul, ausnahmeUi, R2);
  *   dienstAm: Dienst einer Person an einem Tag (PW-4); ohne diese Funktion keine Dienstprüfung
  * @returns {{ grund?: string }}
  */
-export function postenZusammen(neuM, altM, { bekannt = true, dienstAm = undefined } = {}) {
+export function postenZusammen(neuM, altM, { bekannt = true, dienst = bekannt, waisen = bekannt, dienstAm = undefined } = {}) {
   if (!neuM || typeof neuM !== "object") return {};
   if (!(altM && gleich(neuM.objekte, altM.objekte))) {
     const f = pruefeObjekte(neuM.objekte);
     if (f) return { grund: f };
+    const fe = objektEinheitenVerweis(neuM);
+    if (fe) return { grund: fe };
   }
   /* Neue oder geänderte Einteilungen müssen auf einen Posten der (neuen) Objekte zeigen; Altbestand blockiert nicht. */
   const f2 = pruefePostenPlan(neuM.postenPlan, altM && altM.postenPlan, bekannt ? new Set(postenIndex(neuM).keys()) : null);
   if (f2) return { grund: f2 };
-  /* PW-4: neue oder geänderte Wechsel müssen zum Dienst der Person an dem Tag passen (nicht auf dem Ausnahmeweg Art. 16/17). */
-  if (bekannt) {
+  /* PW-4: neue oder geänderte Wechsel müssen zum Dienst der Person an dem Tag passen (auf dem Ausnahmeweg nur bei Berichtigung). */
+  if (dienst) {
     const f3 = postenWechselImDienst(neuM, altM, dienstAm);
     if (f3) return { grund: f3 };
   }
   /* Ein Posten, der aus den Objekten verschwindet, darf keine Einteilung zurücklassen (verwaiste Einteilung). */
-  if (bekannt && altM && istObjekt(neuM.postenPlan)) {
+  const planFuerWaisen = istObjekt(neuM.postenPlan) ? neuM.postenPlan : (altM && istObjekt(altM.postenPlan) ? altM.postenPlan : null);
+  if (waisen && altM && planFuerWaisen) {
     const jetzt = postenIndex(neuM);
     const entfernt = [...postenIndex(altM).keys()].filter((id) => !jetzt.has(id));
     if (entfernt.length) {
       const weg = new Set(entfernt);
-      if (Object.values(neuM.postenPlan).some((v) => postenIdsVon(v).some((x) => weg.has(x)))) return { grund: "Postenplan: ein entfernter Posten hat noch Einteilungen — erst die Einteilungen lösen." };
+      if (Object.values(planFuerWaisen).some((v) => postenIdsVon(v).some((x) => weg.has(x)))) return { grund: "Postenplan: ein entfernter Posten hat noch Einteilungen — erst die Einteilungen lösen." };
     }
   }
   return {};
@@ -473,8 +872,8 @@ export function postenWechselImDienst(neuM, altM, dienstAm) {
   const indexVon = () => {
     if (index) return index;
     const nachId = new Map(), abwNachPerson = new Map();
-    for (const x of liste(neuM.personen)) { const id = String(x.id); if (!nachId.has(id)) nachId.set(id, x); }
-    for (const a of liste(neuM.abwesenheiten)) { const id = String(a.personId); const l = abwNachPerson.get(id); if (l) l.push(a); else abwNachPerson.set(id, [a]); }
+    for (const x of liste(neuM.personen)) { const id = idSchluessel(x.id); if (id !== null && !nachId.has(id)) nachId.set(id, x); }
+    for (const a of liste(neuM.abwesenheiten)) { const id = idSchluessel(a.personId); if (id === null) continue; const l = abwNachPerson.get(id); if (l) l.push(a); else abwNachPerson.set(id, [a]); }
     index = { nachId, abwNachPerson };
     return index;
   };
@@ -495,8 +894,9 @@ export function postenWechselImDienst(neuM, altM, dienstAm) {
     const da = dienstartVon(neuM, dienst);
     if (!postenZeitraeume(v, da)) {
       const f = dienstFenster(da);
+      const z = f && istObjekt(da.zweiterAbschnitt) ? da.zweiterAbschnitt : null;   // geteilter Dienst: beide Abschnitte nennen
       return f && f.dauer <= 1440
-        ? `Postenwechsel am ${tag}: die Zeitpunkte liegen nicht innerhalb des Dienstes (${da.start}–${da.ende} Uhr).`
+        ? `Postenwechsel am ${tag}: die Zeitpunkte liegen nicht innerhalb des Dienstes (${da.start}–${da.ende}${z ? ` · ${z.start}–${z.ende}` : ""} Uhr).`
         : `Postenwechsel am ${tag}: Beginn und Ende des Dienstes sind nicht bekannt — kein Wechsel möglich.`;
     }
   }
@@ -566,7 +966,7 @@ export function objektEntfernen(m, objektId) {
  * @returns {{ plan: Record<string, string> } | { grund: string }}
  */
 export function einteilungSetzen(m, personId, tag, postenId) {
-  if (typeof personId !== "string" || !personId || personId.includes("|") || personId.length > POSTEN_GRENZEN.idMax) return { grund: "Person ungültig." };
+  if (typeof personId !== "string" || !personId.trim() || personId.includes("|") || personId.length > POSTEN_GRENZEN.idMax) return { grund: "Person ungültig." };
   if (typeof tag !== "string" || !echterTag(tag)) return { grund: "Tag ungültig (JJJJ-MM-TT)." };
   const alt = istObjekt(m && m.postenPlan) ? m.postenPlan : {};
   const plan = { ...alt };
@@ -580,7 +980,7 @@ export function einteilungSetzen(m, personId, tag, postenId) {
 }
 
 const einteilungOk = (personId, tag) => {
-  if (typeof personId !== "string" || !personId || personId.includes("|") || personId.length > POSTEN_GRENZEN.idMax) return "Person ungültig.";
+  if (typeof personId !== "string" || !personId.trim() || personId.includes("|") || personId.length > POSTEN_GRENZEN.idMax) return "Person ungültig.";
   if (typeof tag !== "string" || !echterTag(tag)) return "Tag ungültig (JJJJ-MM-TT).";
   return null;
 };

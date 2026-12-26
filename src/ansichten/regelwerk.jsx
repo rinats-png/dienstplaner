@@ -2,12 +2,17 @@
 import { useMemo, useRef, useState, useId, useEffect } from "react";
 import { pad, dim_, ruhezeitWirksam, RUHEZEIT_GESETZ, RUHEZEIT_EINSTELLUNG_MAX } from "../regelwerk.js";
 import { C } from "../farben.js";
-import { Card, CardHead, Lab, Inp, Field, Feldfehler } from "../ui/bausteine.jsx";
+import { Card, CardHead, Lab, Inp, Sel, Field, Feldfehler } from "../ui/bausteine.jsx";
 import { ruhezeitBestandHinweis, ruhezeitEingabeFehler, ruhezeitEingabeWert } from "../lib/ruhezeit-hinweis.js";
 import { MON, heute } from "../lib/datum.js";
 import { zahl } from "../lib/format.js";
 import { Sprung } from "../ui/leisten.jsx";
 import { pruefen } from "../lib/fachlogik.js";
+import { kleingruppeK, kleingruppeEingabe, KLEINGRUPPE_K, KLEINGRUPPE_K_MAX } from "../../server/lib/kleingruppe.mjs";
+import { kontoGrenzen, kontoGrenzeHartFehler, KONTOGRENZE } from "../../server/lib/kontogrenzen.mjs";
+import { feiertagsregelVon, FEIERTAGSREGEL_FELD } from "../../server/lib/monatssoll.mjs";
+import { regelFeldBestandHinweis } from "../lib/planungsreife-konfig.js";
+import "../crystal15/automatisierung-ui.css";
 
 
 export const REGELFELDER = [
@@ -38,7 +43,7 @@ export function RuhezeitFeld({ label, wert, setze }) {
   const fehler = beruehrt ? ruhezeitEingabeFehler(roh) : null;
   const hinweis = ruhezeitBestandHinweis(wert);
   return (
-    <div>
+    <div id="regel-ruhezeit" className="p0-anker">
       <Field label={label} hint={`Erlaubt sind ${RUHEZEIT_GESETZ} bis ${RUHEZEIT_EINSTELLUNG_MAX} Stunden.`}>
         <Inp type="number" step="0.5" min={RUHEZEIT_GESETZ} max={RUHEZEIT_EINSTELLUNG_MAX} value={roh}
           aria-invalid={fehler ? "true" : undefined}
@@ -55,6 +60,119 @@ export function RuhezeitFeld({ label, wert, setze }) {
           <strong>{hinweis.titel}.</strong> {hinweis.text}
         </div>)}
     </div>);
+}
+
+/* Kleinster sinnvoller Wert je Zahlenfeld. */
+export const REGEL_MIN = { maxFolge: 1, maxNachtFolge: 0, maxUrlaubJeEinheit: 0, sollWochenstunden: 1 };
+/** Eingabe eines Zahlenfelds: null = nicht übernehmen (leer, keine Zahl, unter dem Kleinstwert). */
+export const regelEingabeWert = (k, roh) => (String(roh).trim() !== "" && Number.isFinite(Number(roh)) && Number(roh) >= REGEL_MIN[k]
+  ? Number(roh) : null);
+
+/* Ein leeres Feld ist keine 0: Beim Überschreiben ging sonst sofort „0 Dienste in Folge“ in den Bestand, ebenso ein negativer Wert. */
+export function RegelZahlFeld({ k, label, wert, setze }) {
+  const [roh, setRoh] = useState(null);   // null: kein eigener Entwurf, das Feld zeigt den gespeicherten Wert
+  const fehlerId = useId(), hinweisId = useId();
+  const fehler = roh !== null && regelEingabeWert(k, roh) === null;
+  const bestandHinweis = regelFeldBestandHinweis(k, wert);
+  const ankerId = k === "maxFolge" || k === "maxNachtFolge" ? `regel-${k}` : undefined;
+  return (
+    <div id={ankerId} className={ankerId ? "p0-anker" : undefined}>
+      <Field label={label}>
+        <Inp type="number" step="0.5" min={REGEL_MIN[k]} value={roh ?? wert ?? ""}
+          aria-invalid={fehler ? "true" : undefined}
+          aria-describedby={[fehler ? fehlerId : null, bestandHinweis ? hinweisId : null].filter(Boolean).join(" ") || undefined}
+          onBlur={() => { if (!fehler) setRoh(null); }}
+          onChange={(e) => {
+            const r = e.target.value, v = regelEingabeWert(k, r);
+            setRoh(r);
+            if (v !== null) setze(v);
+          }} />
+      </Field>
+      {fehler && <div id={fehlerId}><Feldfehler text={`Bitte eine Zahl ab ${REGEL_MIN[k]} eingeben. Nicht übernommen.`} /></div>}
+      {bestandHinweis && (
+        <div id={hinweisId} role="status" className="p0-regel-hinweis">
+          <strong>Planungsgrenze unvollständig oder ungültig.</strong> {bestandHinweis}
+        </div>)}
+    </div>);
+}
+
+/* W200 (Entscheidung 03.12.2026 A-6): „Mindestgruppe 5 als technischer Schutzwert (nicht als gesetzliche Grenze
+   bezeichnen), je Betrieb erhöhbar“. Dieselbe Regel wie die Schreibprüfung (kleingruppe.mjs); eine ungültige Eingabe wird
+   nicht übernommen, sondern am Feld erklärt. Leer: Vorgabe 5. Wirksam zeigt den Wert, mit dem gerechnet wird. */
+export function MindestgruppeFeld({ wert, setze }) {
+  const [roh, setRoh] = useState(wert === undefined || wert === null ? "" : String(wert));
+  const fehlerId = useId();
+  const fehler = kleingruppeEingabe(roh).fehler;
+  const wirksam = kleingruppeK({ einstellungen: { kleingruppeK: wert } });
+  return (
+    <div>
+      <Field label="Mindestgruppe für Auswertungen (Personen)"
+        hint={`Technischer Schutzwert: Gruppen unter dieser Größe werden in Auswertungen nicht einzeln gezeigt. Vorgabe ${KLEINGRUPPE_K}; je Betrieb nur erhöhen (bis ${KLEINGRUPPE_K_MAX}). Wirksam: ${wirksam}.`}>
+        <Inp type="number" step="1" min={KLEINGRUPPE_K} max={KLEINGRUPPE_K_MAX} value={roh} placeholder={String(KLEINGRUPPE_K)}
+          aria-invalid={fehler ? "true" : undefined} aria-describedby={fehler ? fehlerId : undefined}
+          onChange={(e) => {
+            const r = e.target.value;
+            setRoh(r);
+            const ein = kleingruppeEingabe(r);
+            if (!ein.fehler) setze(ein.wert);
+          }} />
+      </Field>
+      {fehler && <div id={fehlerId}><Feldfehler text={`${fehler} Nicht übernommen.`} /></div>}
+    </div>);
+}
+
+/* Harte Grenze des Stundenkontos und Feiertagsregel des Solls (Betreiberentscheidung 15.12.2026). Dieselben Regeln wie der
+   Schreibweg des Servers (server/lib/kontogrenzen.mjs, server/lib/monatssoll.mjs); eine ungültige Eingabe wird nicht übernommen,
+   sondern am Feld erklärt. Leer bzw. „Standard“: nichts hinterlegt — es gilt das bisherige Verhalten. */
+/** Eingabe der harten Grenze: leer = keine (null), sonst die Zahl; `fehler` bei ungültiger Eingabe. @param {string} roh */
+export function kontoGrenzeHartEingabe(roh) {
+  const t = String(roh ?? "").trim().replace(",", ".");
+  if (t === "") return { wert: null, fehler: null };
+  const z = Number(t);
+  const fehler = Number.isFinite(z) ? kontoGrenzeHartFehler(z) : `Bitte eine Zahl über 0 und höchstens ${KONTOGRENZE.hartMax} eingeben, oder das Feld leeren.`;
+  return fehler ? { wert: undefined, fehler } : { wert: z, fehler: null };
+}
+
+export const FEIERTAG_DIENSTTAG_TEXT = Object.freeze({ "soll-entfaellt": "Soll entfällt (Standard)", "soll-bleibt": "Soll bleibt: gewöhnlicher Arbeitstag der Schichtfolge" });
+export const FEIERTAG_FREI_TEXT = Object.freeze({ keine: "keine Wirkung (Standard)", minderung: "mindert das Soll um ein Tagessoll (nur Schichtfolge, Montag bis Samstag)" });
+
+export function KontoregelnFelder({ m, setze }) {
+  const g = kontoGrenzen(m);
+  const [roh, setRoh] = useState(g.hart === null ? "" : String(g.hart));
+  const fehlerId = useId();
+  const fehler = kontoGrenzeHartEingabe(roh).fehler;
+  const regel = feiertagsregelVon(m);
+  const regelSetzen = (k, v) => {
+    const neu = { diensttag: regel.diensttag, freierTag: regel.freierTag, [k]: v };
+    setze(FEIERTAGSREGEL_FELD, neu.diensttag === "soll-entfaellt" && neu.freierTag === "keine" ? null : neu);
+  };
+  return (<>
+    <div>
+      <Field label="Harte Grenze des Stundenkontos in Stunden"
+        hint={`Leer: keine harte Grenze. Der Planvorschlag plant keine Mehrarbeit, die ein Konto am Monatsende darüber höbe; ein Konto darüber wird als Überschreitung gezeigt. Die Ausgleichsgrenze (${String(g.warn).replace(".", ",")} h) bleibt ein Hinweis ohne Sperre. Geleistete Arbeit wird immer gezählt.`}>
+        <Inp type="number" step="0.5" min="0.5" max={KONTOGRENZE.hartMax} value={roh} placeholder="keine"
+          aria-invalid={fehler ? "true" : undefined} aria-describedby={fehler ? fehlerId : undefined}
+          onChange={(e) => {
+            const r = e.target.value;
+            setRoh(r);
+            const ein = kontoGrenzeHartEingabe(r);
+            if (!ein.fehler) setze("kontoGrenzeHart", ein.wert);
+          }} />
+      </Field>
+      {fehler && <div id={fehlerId}><Feldfehler text={`${fehler} Nicht übernommen.`} /></div>}
+    </div>
+    <Field label="Feiertag an einem Arbeitstag der Schichtfolge oder Arbeitszeitverteilung"
+      hint="Gilt für offene Monate; abgeschlossene Monate bleiben unverändert. Abwesenheit am Feiertag schreibt nie zusätzlich zum entfallenen Soll gut.">
+      <Sel value={regel.diensttag} onChange={(e) => regelSetzen("diensttag", e.target.value)}>
+        {Object.entries(FEIERTAG_DIENSTTAG_TEXT).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+      </Sel>
+    </Field>
+    <Field label="Feiertag an einem freien Tag der Schichtfolge">
+      <Sel value={regel.freierTag} onChange={(e) => regelSetzen("freierTag", e.target.value)}>
+        {Object.entries(FEIERTAG_FREI_TEXT).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+      </Sel>
+    </Field>
+  </>);
 }
 
 export function Regelwerk({ m, akt }) {
@@ -90,14 +208,15 @@ export function Regelwerk({ m, akt }) {
   }, null);
 
   return (
-    <Card>
+    <Card id="betrieb-regelwerk" className="p0-anker">
       <CardHead>Regelwerk</CardHead>
       <div style={{ padding: 22, display: "grid", gap: 14 }}>
         {REGELFELDER.map(([k, l]) => (k === "ruhezeit"
           ? <RuhezeitFeld key={k} label={l} wert={m.einstellungen[k]} setze={(v) => akt.setzeEinstellung(k, v)} />
-          : <Field key={k} label={l || `Gleichzeitige Urlaube je ${m.einheitLabel}`}>
-            <Inp type="number" step="0.5" value={m.einstellungen[k]}
-              onChange={(e) => akt.setzeEinstellung(k, Number(e.target.value))} /></Field>))}
+          : <RegelZahlFeld key={k} k={k} label={l || `Gleichzeitige Urlaube je ${m.einheitLabel}`} wert={m.einstellungen[k]}
+            setze={(v) => akt.setzeEinstellung(k, v)} />))}
+        <MindestgruppeFeld wert={m.einstellungen.kleingruppeK} setze={(v) => akt.setzeEinstellung("kleingruppeK", v)} />
+        <KontoregelnFelder m={m} setze={(k, v) => akt.setzeEinstellung(k, v)} />
 
         <div style={{ borderTop: `1px solid ${C.lineSoft}`, paddingTop: 16, marginTop: 2 }}>
           <Lab style={{ marginBottom: 9 }}>Was das für {MON[mo - 1]} bedeutet</Lab>

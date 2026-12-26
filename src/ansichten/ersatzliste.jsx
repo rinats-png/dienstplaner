@@ -1,4 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { zweiterZeiten } from "../lib/format.js";
 import { useState, useMemo } from "react";
 import { besetzung, ersatzVorschlaege, rangGruende, sollAnzeige, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { Zelle } from "../ui/leisten.jsx";
@@ -6,6 +7,7 @@ import { fKurz } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { Pill, Lab, Btn } from "../ui/bausteine.jsx";
+import { Icon } from "../gestalt/icons.jsx";
 
 /* ==========================================================================
    KRANKMELDUNG UND ERSATZSUCHE
@@ -16,12 +18,13 @@ export function Ersatzliste({ sitz, datum, dienstId, akt, onFertig }) {
   const [alle, setAlle] = useState(false);
   const [alleGesperrt, setAlleGesperrt] = useState(false);
   const [begruendung, setBegruendung] = useState(null);
-  const da = m.dienstarten.find((x) => x.id === dienstId);
-  const b = besetzung(m, datum)[dienstId];
-  const liste = useMemo(() => ersatzVorschlaege(m, datum, dienstId), [m, datum, dienstId]);
+  const da = (m.dienstarten || []).find((x) => x.id === dienstId);
+  const b = (besetzung(m, datum) || {})[dienstId];
+  const liste = useMemo(() => (da && b ? ersatzVorschlaege(m, datum, dienstId) : []), [m, datum, dienstId, da, b]);
   const moeglich = liste.filter((x) => x.moeglich);
   const gesperrt = liste.filter((x) => !x.moeglich);
   const gezeigt = alle ? moeglich : moeglich.slice(0, 6);
+  if (!da || !b) return <div role="status">Für diesen Dienst liegen keine Daten vor.</div>;
 
   return (
     <div>
@@ -30,19 +33,19 @@ export function Ersatzliste({ sitz, datum, dienstId, akt, onFertig }) {
         <Zelle da={da} size={38} />
         <div style={{ flex: 1, minWidth: 160 }}>
           <div style={{ fontSize: 15, fontWeight: 600 }}>{da.name} · {fKurz(datum)}</div>
-          <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende} · {da.ort}</div>
+          <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende}{zweiterZeiten(da)}{da.ort ? ` · ${da.ort}` : ""}</div>
         </div>
         <div style={{ textAlign: "right" }}>
-          <div style={{ fontSize: 22, fontWeight: 650, color: b.diff < 0 ? C.danger : C.ok, ...NUM }}>
+          <div style={{ fontSize: 22, fontWeight: 650, color: b.bedarfOffen ? C.dim : b.diff < 0 ? C.danger : C.ok, ...NUM }}>
             {b.anzahl}<span style={{ fontSize: 13, color: C.dimmer, fontWeight: 500 }}>/{sollAnzeige(b)}</span></div>
-          <div style={{ fontSize: 11.5, color: b.bedarfOffen ? C.warn : C.dimmer }}>{b.bedarfOffen ? BEDARF_OFFEN_TEXT
+          <div style={{ fontSize: 11.5, color: C.dimmer }}>{b.bedarfOffen ? BEDARF_OFFEN_TEXT
             : b.diff < 0 ? `${Math.abs(b.diff)} fehlen` : "gedeckt"}</div>
         </div>
       </div>
       {b.qual && b.qual.filter((q) => !q.ok).length > 0 && (
         <div style={{ display: "flex", gap: 7, marginBottom: 14, flexWrap: "wrap" }}>
           {b.qual.filter((q) => !q.ok).map((q) => {
-            const qn = m.qualifikationen.find((x) => x.id === q.qid);
+            const qn = (m.qualifikationen || []).find((x) => x.id === q.qid);
             return <Pill key={q.qid} size="sm" tone="danger">fehlt: {qn ? qn.name : q.qid} ({q.ist}/{q.noetig})</Pill>; })}
         </div>)}
 
@@ -64,10 +67,11 @@ export function Ersatzliste({ sitz, datum, dienstId, akt, onFertig }) {
               eintraege: [{ personId: x.person.id, datum, dienstId }], knopf: "Einteilen",
               ausfuehren: (best) => { akt.setzeEinsprung(x.person.id, datum, dienstId, best); if (onFertig) onFertig(); } })}>
             Einteilen</Btn>
-          <button onClick={() => setBegruendung(begruendung === x.person.id ? null : x.person.id)}
+          <button type="button" aria-expanded={begruendung === x.person.id}
+            onClick={() => setBegruendung(begruendung === x.person.id ? null : x.person.id)}
             aria-label="Warum steht diese Person hier?"
             style={{ border: "none", background: "transparent", color: C.dim, cursor: "pointer",
-              fontSize: 13, padding: "0 6px" }}>{begruendung === x.person.id ? "▴" : "warum?"}</button>
+              fontSize: 13, padding: "0 6px", display: "inline-flex", alignItems: "center" }}>{begruendung === x.person.id ? <Icon n="chevron-oben" size={14} /> : "warum?"}</button>
         </div>
         {begruendung === x.person.id && (
           <div style={{ padding: "0 14px 14px", borderTop: `1px solid ${C.lineSoft}`, marginTop: 2 }}>
@@ -107,7 +111,7 @@ export function Ersatzliste({ sitz, datum, dienstId, akt, onFertig }) {
         <div style={{ marginTop: 20, paddingTop: 16, borderTop: `1px solid ${C.lineSoft}` }}>
           <Lab style={{ marginBottom: 6 }}>Nur mit Abweichung · {gesperrt.length}</Lab>
           <div style={{ fontSize: 12, color: C.dimmer, marginBottom: 8, lineHeight: 1.45 }}>
-            CENTRIC sperrt niemanden. Wer hier steht, verletzt eine Regel; vor dem Einteilen zeigt der Warndialog, welche.</div>
+            Wer hier steht, verletzt eine Regel; vor dem Einteilen zeigt der Warndialog, welche. Manche Regeln, etwa Schutzvorschriften, gesetzliche Qualifikation oder Ruhezeit unter 11 Stunden, lassen sich nicht bestätigen.</div>
           {(alleGesperrt ? gesperrt : gesperrt.slice(0, 5)).map((x) => (
             <div key={x.person.id} style={{ display: "flex", gap: 10, padding: "6px 0", fontSize: 12.5, alignItems: "center", flexWrap: "wrap" }}>
               <span style={{ color: C.dim, minWidth: 150 }}>{x.person.nachname}, {x.person.vorname}</span>

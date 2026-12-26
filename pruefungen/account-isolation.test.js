@@ -688,11 +688,14 @@ describe("Der Demoweg weiß noch nichts von Accounts", () => {
     const einbindung = /(?:^|[^*\s])\s*(?:import[^;]*from\s*["'][^"']*accounts\.mjs|import\s*\(\s*["'][^"']*accounts\.mjs|require\s*\(\s*["'][^"']*accounts\.mjs)/m;
     for (const d of ["../server.mjs", "../server/funktionen/daten.mjs",
       "../server/lib/rechte.mjs", "../server/lib/sitzungen.mjs",
-      "../server/lib/konten.mjs", "../server/lib/raumloeschung.mjs",
-      "../server/lib/aufraeumen.mjs"]) {
+      "../server/lib/konten.mjs", "../server/lib/raumloeschung.mjs"]) {
       const text = await readFile(new URL(d, import.meta.url), "utf8");
       expect(einbindung.test(text), d).toBe(false);
     }
+    /* W6e (Bedingung 2): aufraeumen.mjs bindet genau die Löschung unbestätigter Selbstregistrierungen ein, sonst nichts. */
+    const auf = await readFile(new URL("../server/lib/aufraeumen.mjs", import.meta.url), "utf8");
+    expect([...auf.matchAll(/import\s*\{([^}]*)\}\s*from\s*["'][^"']*accounts\.mjs["']/g)].map((m) => m[1].trim()))
+      .toEqual(["unbestaetigteSelbstregistrierungenLoeschen"]);
     /* Und die Gegenprobe: In dieser Prüfdatei erkennt das Muster die
        Einbindung tatsächlich. */
     expect(einbindung.test('import { x } from "../server/lib/accounts.mjs";')).toBe(true);

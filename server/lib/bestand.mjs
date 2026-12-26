@@ -32,15 +32,37 @@
    sich beide nicht, wird zusammengeführt.
    ========================================================================== */
 
-import { zerlegen, zusammensetzen, abdruck, kernAbdruck, abdruckNormal, monatVon, MONATSFELDER,
-  kernSchluessel, scherbenSchluessel, scherbenKennungen, gleicheEintraege } from "./scherben.mjs";
+import { erfassungAn, loeschungenAusSchreiben, loeschungenVermerken } from "./loeschbuch.mjs";
+import { loeschwegKontrolliertAn } from "./schalter.mjs";
+import { zerlegen, kernAbdruck, abdruckNormal, monatVon, MONATSFELDER,
+  kernSchluessel, scherbenSchluessel, gleicheEintraege,
+  zerlegenSchritte, zusammensetzenSchritte, abdruckSchritte, scherbenKennungenSchritte } from "./scherben.mjs";
+import { inHaeppchen, haeppchenUhr, tiefKopieSchritte, tiefEinfrierenSchritte, jsonBytesSchritte, monatsTeileMerken, monatsTeileMap, hatMonatsTeile, TAKT } from "./nachgeben.mjs";
 import { ketteAn } from "./kette.mjs";
 import { ereignis } from "./gesund-zaehler.mjs";
 import { protokoll } from "./schutz.mjs";
+import { verknuepfungenMerken } from "./personenverknuepfung.mjs";
 import { unterRaumsperre, sperreGehalten, sperrKontext, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT } from "./raumsperre.mjs";
+import { LESEN_BELEGT, LESEGRENZE, raumGroesse } from "./lesegrenze.mjs";
 import { createHash, randomBytes } from "node:crypto";
+import { geteiltGrenzeBytes, kannSammelSync, verzeichnisSynchronisieren } from "./ablage.mjs";
+import { festMerken, istFest } from "./fest.mjs";
+import v8 from "node:v8";
 import { schreibKontext } from "./schreibkontext.mjs";
-import { korrekturFingerabdruck, korrekturMitwirkendeEintragen, hatLaufendeKorrektur, laufendeKorrekturMonate } from "./monatsabschluss.mjs";
+import { wirkungsbeginnFestschreiben } from "./schichtmodell-sperre.mjs";
+/* F36 (W188): Plandaten jenseits der Frist kommen auf keinem Schreibweg zurück. */
+import { plandatenFristSichern, FRIST_SCHERBENFELDER } from "./plandaten-frist.mjs";
+import { loeschStichtag } from "./stempelintegritaet.mjs";
+import { betriebsfolgeFortschreiben } from "./betriebsfolge.mjs";
+import { berichtigungenAbgleichen } from "./modul-berichtigung.mjs";
+import { rueckkehrer, entfernteKennungen, neuRuhende, ruheFortschreiben, ruheSchluessel, ZUGANG_NICHT_BEENDET } from "./rueckkehr.mjs";
+import { geltendePerson } from "./personengueltig.mjs";
+import { kennungenMerken, frueherVerwendet } from "./fruehere-kennungen.mjs";
+import { betriebstag } from "./betriebszeit.mjs";
+import { einschraenkungenFesthalten } from "./widerrufstand.mjs";
+import { korrekturFingerabdruck, korrekturMitwirkendeEintragen, hatLaufendeKorrektur, laufendeKorrekturMonate, sha256FunktionSetzen } from "./monatsabschluss.mjs";
+
+sha256FunktionSetzen((text) => createHash("sha256").update(text).digest("hex"));
 
 /* Für Endpunkte, die Lesen, Prüfen und Schreiben gemeinsam schützen müssen
    (Stempeln, PUT, Wiederherstellen …): dieselbe Sperre, dieselbe Reihe. */
@@ -103,8 +125,9 @@ const epocheGueltig = (e) => typeof e === "string" && /^[0-9a-f]{8,64}$/.test(e)
    - für dieselbe Ablage (WeakMap je Ablageobjekt),
    - solange kein Journal liegt und Kern-Stand, Kern-Zeit, Epoche und das
      Verzeichnis der Scherben unverändert sind (geprüft bei jedem Treffer),
-   - als Kopie (structuredClone) — ein Aufrufer, der das Gelesene verändert,
-     verändert nicht, was der nächste liest.
+   - als Kopie (seit W139 tiefKopieSchritte in Häppchen, dasselbe Ergebnis wie
+     structuredClone) — ein Aufrufer, der das Gelesene verändert, verändert
+     nicht, was der nächste liest.
    Jeder Schreibvorgang dieser Datei leert das Gedächtnis des Raums.
    --------------------------------------------------------------------------- */
 
@@ -158,6 +181,91 @@ async function lesemarke(store, raum) {
 
 /** Ergebnis eines strengen Lesens → Map(„betriebId::JJJJ-MM" → { s: gelesene Scherbe, h: ihr Abdruck }). */
 const GELESEN = new WeakMap();
+/** W16B-3: Ergebnis eines strengen Lesens ohne Journal-Überlagerung → { bestand, ids } für unveraenderteScherben. */
+const SCHERBEN_IDS = new WeakMap();
+/** Tief eingefrorene Scherbe → { ids: Set<string>, rein: boolean } (WeakMap gibt bei Verdrängung frei). */
+const SCHERBE_KENNUNGEN = new WeakMap();
+
+function scherbeEintragVon(s) {
+  if (!s || typeof s !== "object" || !s.felder || typeof s.felder !== "object") return null;
+  const gemerkt = SCHERBE_KENNUNGEN.get(s);
+  if (gemerkt) return gemerkt;
+  const ids = new Set();
+  let rein = typeof s.monat === "string" && MONAT.test(s.monat);
+  const m0 = rein ? s.monat.charCodeAt(0) : -1;
+  const m1 = rein ? s.monat.charCodeAt(1) : -1;
+  const m2 = rein ? s.monat.charCodeAt(2) : -1;
+  const m3 = rein ? s.monat.charCodeAt(3) : -1;
+  const m5 = rein ? s.monat.charCodeAt(5) : -1;
+  const m6 = rein ? s.monat.charCodeAt(6) : -1;
+  let hatEigen = false;
+  for (const feld of MONATSFELDER) {
+    const inhalt = s.felder[feld];
+    if (!inhalt || typeof inhalt !== "object") continue;
+    const ks = Object.keys(inhalt);
+    for (let i = 0; i < ks.length; i++) {
+      const k = ks[i];
+      if (m0 >= 0) {
+        const p = k.indexOf("|");
+        if (p >= 0 && k.length >= p + 8
+          && k.charCodeAt(p + 1) === m0 && k.charCodeAt(p + 2) === m1
+          && k.charCodeAt(p + 3) === m2 && k.charCodeAt(p + 4) === m3
+          && k.charCodeAt(p + 5) === 45
+          && k.charCodeAt(p + 6) === m5 && k.charCodeAt(p + 7) === m6) {
+          hatEigen = true;
+          continue;
+        }
+      }
+      const mon = monatVon(k);
+      if (mon) {
+        ids.add(`${s.mandantId}::${mon}`);
+        if (mon !== s.monat) rein = false;
+      } else {
+        rein = false;
+      }
+    }
+  }
+  if (hatEigen) ids.add(`${s.mandantId}::${s.monat}`);
+  const eintrag = { ids, rein };
+  if (Object.isFrozen(s)) SCHERBE_KENNUNGEN.set(s, eintrag);
+  return eintrag;
+}
+
+function scherbeKennungenVon(s) {
+  const e = scherbeEintragVon(s);
+  return e ? e.ids : null;
+}
+
+function scherbeIstRein(s) {
+  const e = scherbeEintragVon(s);
+  return !!(e && e.rein);
+}
+
+function kernHatMonatsdaten(kern) {
+  if (!kern || !Array.isArray(kern.mandanten)) return true;
+  for (const m of kern.mandanten) {
+    if (!m || typeof m !== "object") continue;
+    for (const feld of MONATSFELDER) {
+      const inhalt = m[feld];
+      if (inhalt && typeof inhalt === "object" && Object.keys(inhalt).length > 0) return true;
+    }
+  }
+  return false;
+}
+
+function scherbenIdsMerken(erg, kern, liste) {
+  if (!erg || !kern || kernHatMonatsdaten(kern)) return;
+  const mIds = new Set((Array.isArray(kern.mandanten) ? kern.mandanten : [])
+    .filter((m) => m && typeof m === "object").map((m) => m.id));
+  const ids = new Set();
+  for (const s of liste) {
+    if (!s || !s.mandantId || !mIds.has(s.mandantId)) continue;
+    const eigen = scherbeKennungenVon(s);
+    if (!eigen) return;
+    for (const id of eigen) ids.add(id);
+  }
+  SCHERBEN_IDS.set(erg, { bestand: erg.bestand, ids });
+}
 /** ETag (Inhalt) → Abdruck. Begrenzt (der Server läuft auf einem kleinen VPS): höchstens ABDRUCK_SPEICHER_MAX
     Einträge, beim Überlauf fällt der zuerst eingetragene heraus (FIFO, kein LRU: ein Treffer frischt nicht auf). Nur ein Zwischenspeicher — ein fehlender Eintrag heißt rechnen. */
 const ABDRUCK_JE_ETAG = new Map();
@@ -170,10 +278,15 @@ function abdruckSpeicherGrenze() {
 /** Wie viele Abdrücke gerade gemerkt sind (nur lesend, für die Prüfung). */
 export const abdruckSpeicherGroesse = () => ABDRUCK_JE_ETAG.size;
 
-function abdruckZumEtag(etag, s) {
+/* W131: Abdruck, Abdrücke und Zerlegen in Häppchen (lib/nachgeben.mjs) — dieselben Werte wie abdruck/zerlegen
+   (scherben.mjs abdruckSchritte/zerlegenSchritte), die Ereignisschleife bleibt dazwischen frei. */
+const abdruckH = (s) => inHaeppchen(abdruckSchritte(s));
+const zerlegenH = (b) => inHaeppchen(zerlegenSchritte(b));
+
+async function abdruckZumEtag(etag, s) {
   let h = ABDRUCK_JE_ETAG.get(etag);
   if (h === undefined) {
-    h = abdruck(s);
+    h = await abdruckH(s);
     const grenze = abdruckSpeicherGrenze();
     while (ABDRUCK_JE_ETAG.size >= grenze) ABDRUCK_JE_ETAG.delete(ABDRUCK_JE_ETAG.keys().next().value);
     ABDRUCK_JE_ETAG.set(etag, h);
@@ -181,20 +294,23 @@ function abdruckZumEtag(etag, s) {
   return h;
 }
 
-/** Tief einfrieren (gelesenes JSON: keine Zyklen). Schon Eingefrorenes wird übersprungen. */
-function tiefEinfrieren(x) {
-  if (!x || typeof x !== "object" || Object.isFrozen(x)) return;
-  Object.freeze(x);
-  for (const k of Object.keys(x)) tiefEinfrieren(x[k]);
+async function gelesenerAbdruck(g) {
+  if (g.h === null && g.etag) g.h = await abdruckZumEtag(g.etag, g.s);
+  return g.h;
 }
 
+/** Tief einfrieren (gelesenes JSON: keine Zyklen), kooperativ in Häppchen (P42). Schon Eingefrorenes wird übersprungen. */
+const tiefEinfrierenH = (x) => inHaeppchen(tiefEinfrierenSchritte(x));
+
 /** Abdrücke eines zerlegten Bestands — unveränderte Scherben aus dem Lesen (siehe oben), sonst gerechnet. */
-function abdrueckeVon(zerlegt, info) {
+async function abdrueckeVon(zerlegt, info) {
   if (!info || !ketteAn()) return abdruecke(zerlegt);
   const aus = { kern: kernAbdruck(zerlegt.kern) };
+  const weiter = haeppchenUhr();
   for (const [id, s] of zerlegt.scherben) {
+    await weiter();
     const g = info.get(id);
-    aus[id] = g && gleicheEintraege(s, g.s) ? g.h : abdruck(s);
+    aus[id] = g && gleicheEintraege(s, g.s) ? await gelesenerAbdruck(g) : await abdruckH(s);
   }
   return aus;
 }
@@ -286,6 +402,44 @@ export const journalSchluessel = JOURNAL;
 
 const pruefsummeVon = (schritte) => createHash("sha256").update(JSON.stringify(schritte)).digest("hex");
 
+/**
+ * P42: Serialisiert jeden Schritt-Wert einmalig für pruefsumme, journal:<raum> und schritteAusfuehren.
+ * Byte-identisch zu JSON.stringify(schritte) — bei unerwarteter Schrittform direkter Rückfall auf JSON.stringify.
+ */
+function schritteVorbereiten(schritte) {
+  const wertJson = new Array(schritte.length);
+  const teile = new Array(schritte.length);
+  let komplett = true;
+  for (let i = 0; i < schritte.length; i++) {
+    const s = schritte[i];
+    if (s && s.art === "setzen" && typeof s.schluessel === "string") {
+      const ks = Object.keys(s);
+      const genauOhneMeta = ks.length === 3 && ks[0] === "art" && ks[1] === "schluessel" && ks[2] === "wert";
+      const genauMitMeta = ks.length === 4 && ks[0] === "art" && ks[1] === "schluessel" && ks[2] === "wert" && ks[3] === "metadata";
+      if (genauOhneMeta || genauMitMeta) {
+        const w = JSON.stringify(s.wert);
+        if (w !== undefined) {
+          wertJson[i] = w;
+          if (genauOhneMeta) {
+            teile[i] = `{"art":"setzen","schluessel":${JSON.stringify(s.schluessel)},"wert":${w}}`;
+          } else {
+            const m = JSON.stringify(s.metadata);
+            teile[i] = m === undefined
+              ? `{"art":"setzen","schluessel":${JSON.stringify(s.schluessel)},"wert":${w}}`
+              : `{"art":"setzen","schluessel":${JSON.stringify(s.schluessel)},"wert":${w},"metadata":${m}}`;
+          }
+          continue;
+        }
+      }
+    }
+    komplett = false;
+    teile[i] = JSON.stringify(s);
+  }
+  const schritteJson = komplett ? `[${teile.join(",")}]` : JSON.stringify(schritte);
+  const pruefsumme = createHash("sha256").update(schritteJson).digest("hex");
+  return { schritteJson, pruefsumme, wertJson };
+}
+
 /** Das Journal lesen — null, wenn keines liegt. Unlesbar oder falsche Prüfsumme: Fehler. */
 async function journalLesen(store, raum) {
   const j = await store.get(JOURNAL(raum), { type: "json" });
@@ -327,11 +481,69 @@ async function journalAbschliessen(store, raum) {
   return true;
 }
 
-async function schritteAusfuehren(store, schritte) {
-  for (const s of schritte) {
-    if (s.art === "setzen") await store.setJSON(s.schluessel, s.wert, s.metadata ? { metadata: s.metadata } : undefined);
-    else if (s.art === "loeschen") await store.delete(s.schluessel);
+async function schritteAusfuehren(store, schritte, wertJson = null) {
+  const sammel = kannSammelSync(store);
+  for (let i = 0; i < schritte.length; i++) {
+    const s = schritte[i];
+    if (s.art === "setzen") {
+      if (sammel) {
+        const rohJson = wertJson && typeof wertJson[i] === "string" ? wertJson[i] : undefined;
+        if (wertJson) wertJson[i] = undefined;
+        await store.setJSON(s.schluessel, s.wert, {
+          ...(s.metadata ? { metadata: s.metadata } : {}),
+          ...(rohJson !== undefined ? { rohJson, rohJsonVon: s.wert } : {}),
+          ohneDirSync: true,
+        });
+      } else {
+        await store.setJSON(s.schluessel, s.wert, s.metadata ? { metadata: s.metadata } : undefined);
+      }
+    } else if (s.art === "loeschen") {
+      await store.delete(s.schluessel);
+    }
   }
+  /* P42: Alle Zieldateien (jeweils mit fh.sync() + rename()) und Löschungen im gemeinsamen Verzeichnis einmalig
+     auf die Platte synchronisieren, BEVOR der Aufrufer das Schreibjournal löscht. */
+  if (sammel && schritte.length > 0) await verzeichnisSynchronisieren(store);
+}
+
+/* ---------------------------------------------------------------------------
+   W150: Scherben eines Lesens gleichzeitig lesen (docs/acc45/TEILPUT-STUFE2.md Abschnitt 8, Abhilfe 1)
+
+   Nacheinander kostete jede Scherbe eine eigene Runde der Ereignisschleife. Unter Last wartete ein anderer Betrieb
+   bei jedem Lesen Dutzende Runden, beim Teil-PUT eines kleinen Betriebs viele weitere. Jetzt laufen höchstens
+   SCHERBEN_LESEN.gleichzeitig Lesungen zugleich. Die Grenze hält Dateideskriptoren und den Speicher der gerade
+   geparsten Scherben klein.
+   - Das Ergebnis steht in der Reihenfolge der Liste, wie vorher.
+   - Wirft eine Lesung, beginnt keine weitere. Die laufenden werden abgewartet, es bleibt also keine offene Lesung
+     und keine unbehandelte Ablehnung. Geworfen wird der Fehler mit dem kleinsten Index, derselbe wie beim Lesen
+     nacheinander.
+   Vergleich alt (Grenze 1) gegen neu: pruefungen/w150-scherben-parallel.test.js.
+   --------------------------------------------------------------------------- */
+
+/** Höchstzahl gleichzeitiger Scherbenlesungen je Lesen. Nur für Prüfungen verstellbar (1 = nacheinander wie vor W150). */
+export const SCHERBEN_LESEN = { gleichzeitig: 6 };
+
+/**
+ * `arbeit` für jedes Element der Liste, höchstens SCHERBEN_LESEN.gleichzeitig zugleich; Ergebnisse in Listenfolge.
+ * @template T, R @param {T[]} liste @param {(x: T) => Promise<R>} arbeit @returns {Promise<R[]>}
+ */
+async function begrenztGleichzeitig(liste, arbeit) {
+  const grenze = Math.max(1, Math.floor(Number(SCHERBEN_LESEN.gleichzeitig)) || 1);
+  /** @type {any[]} */
+  const ergebnisse = new Array(liste.length);
+  let naechster = 0, fehlerIndex = -1;
+  /** @type {any} */
+  let fehler = null;
+  const arbeiter = async () => {
+    while (fehlerIndex < 0 && naechster < liste.length) {
+      const i = naechster++;
+      try { ergebnisse[i] = await arbeit(liste[i]); }
+      catch (e) { if (fehlerIndex < 0 || i < fehlerIndex) { fehlerIndex = i; fehler = e; } }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(grenze, liste.length) }, arbeiter));
+  if (fehlerIndex >= 0) throw fehler;
+  return ergebnisse;
 }
 
 /** Kern, Altbestand und Scherben so lesen, wie sie gerade auf der Platte liegen.
@@ -348,16 +560,23 @@ async function rohLesen(store, raum, versuch, kritisch, mitEtag = false, nurKern
   if (kern && !nurKern) {
     const { blobs } = await versuch("Verzeichnis der Scherben",
       () => store.list({ prefix: `scherbe:${raum}:` }), { blobs: [] });
-    for (const b of blobs) {
-      let s;
+    /* W150: gleichzeitig, begrenzt; eingetragen in der Reihenfolge des Verzeichnisses wie vorher. */
+    const gelesen = await begrenztGleichzeitig(blobs, async (b) => {
       if (mitEtag) {
-        const r = await versuch(`Scherbe ${b.key}`, () => store.getWithMetadata(b.key, { type: "json" }), null);
-        s = r ? r.data : null;
-        if (s && r && typeof r.etag === "string" && r.etag) etags.set(s, r.etag);
-      } else s = await versuch(`Scherbe ${b.key}`, () => store.get(b.key, { type: "json" }), null);
+        /* Geteilt (ablage.mjs): derselbe Wert und ETag; bei unverändertem Inhalt der Datei ohne erneutes Deuten.
+           In diesem Modus werden die gelesenen Scherben ohnehin tief eingefroren (zusammenbauen). */
+        const r = await versuch(`Scherbe ${b.key}`, () => store.getWithMetadata(b.key, GETEILT_LESEN), null);
+        const s = r ? r.data : null;
+        return { s, etag: s && r && typeof r.etag === "string" && r.etag ? r.etag : null };
+      }
+      return { s: await versuch(`Scherbe ${b.key}`, () => store.get(b.key, { type: "json" }), null), etag: null };
+    });
+    blobs.forEach((b, i) => {
+      const { s, etag } = gelesen[i];
+      if (s && etag) etags.set(s, etag);
       if (s) scherben.set(b.key, s);
       else scherben.set(b.key, undefined);           // gelistet, aber nicht (mehr) da
-    }
+    });
   }
   return { kern, alt, scherben, etags };
 }
@@ -387,7 +606,13 @@ async function lesen(store, raum, streng, opt = {}) {
      aber nur bei einer einzelnen Scherbe oder ihrem Verzeichnis. */
   const versuch = async (was, arbeit, ersatz) => {
     try { return await arbeit(); }
-    catch (e) { if (streng) throw unlesbar(raum, was, e); return ersatz; }
+    catch (e) {
+      if (streng) throw unlesbar(raum, was, e);
+      /* W142 (STEMPEL-SCHALTER-VORLAGE (b)): Auch die übergangene Lücke zählt für /gesund (ohne Raumnamen) — sonst
+         bliebe eine beschädigte Scherbe unbemerkt, solange nur der Segmentweg (Stempel) schreibt. */
+      ereignis("unlesbar");
+      return ersatz;
+    }
   };
   /* Journal, Kern und Altbestand sind in beiden Arten kritisch: Ein Fehler
      beim Lesen heißt „unbekannt", nie „nicht da". Bis November 2026 machte
@@ -406,7 +631,7 @@ async function lesen(store, raum, streng, opt = {}) {
   const einmal = async () => {
     const j = await journal();
     const roh = await rohLesen(store, raum, versuch, kritisch, segmente, nurKern);
-    return zusammenbauen(ohneScherben(j ? ueberlagern(roh, raum, j) : roh), raum, streng, segmente);
+    return await zusammenbauen(ohneScherben(j ? ueberlagern(roh, raum, j) : roh), raum, streng, segmente, !j);
   };
   if (sperreGehalten(raum)) return streng && merken ? mitLesecache(store, raum, einmal) : einmal();
 
@@ -433,10 +658,10 @@ async function lesen(store, raum, streng, opt = {}) {
       const k2 = await kernStand();
       fehler = null;
       if ((j1 && j1.id) !== (j2 && j2.id)) continue;            // ein Schreibvorgang begann oder endete
-      if (j1) return zusammenbauen(ohneScherben(ueberlagern(roh, raum, j1)), raum, streng);
+      if (j1) return await zusammenbauen(ohneScherben(ueberlagern(roh, raum, j1)), raum, streng);
       const kRoh = roh.kern ? roh.kern.metadata?.stand ?? null : null;
       if (k1 !== k2 || kRoh !== k2) continue;                    // ein ganzer lief durch
-      return zusammenbauen(roh, raum, streng);
+      return await zusammenbauen(roh, raum, streng);
     } catch (e) {
       if (!e || e.code !== BESTAND_UNLESBAR) throw e;
       fehler = e;
@@ -458,14 +683,298 @@ async function mitLesecache(store, raum, einmal) {
      den gewöhnlichen Weg und meldet einen Fehler dort, wie bisher. */
   const markeJetzt = () => lesemarke(store, raum).catch(() => null);
   const marke = await markeJetzt();
-  if (vorher && marke !== null && vorher.marke === marke) return structuredClone(vorher.wert);
+  /* W139: Die Kopien laufen in Häppchen (tiefKopieSchritte, dasselbe Ergebnis wie structuredClone) — bei großen
+     Beständen blockierte structuredClone die Ereignisschleife lange am Stück. Zwischen zwei Häppchen kann im selben
+     Sperrkontext ein anderer Leser oder ein Schreiber laufen. Deshalb gilt eine Kopie erst, wenn danach noch alles
+     stimmt: derselbe Eintrag im Gedächtnis (kein Schreiben hat es geleert) und dieselbe Marke der Platte. Sonst wird
+     frisch gelesen bzw. nichts gemerkt. Gemerkt wird erst die fertige Kopie; einen Halbzustand sieht niemand. */
+  const gilt = (eintrag) => LESECACHE.get(kontext) === jeAblage && jeAblage.get(store) === eintrag;
+  if (vorher && marke !== null && vorher.marke === marke) {
+    const wert = await inHaeppchen(tiefKopieSchritte(vorher.wert));
+    if (gilt(vorher) && marke === await markeJetzt()) return wert;
+  }
   jeAblage.delete(store);
   const erg = await einmal();
   /* Gemerkt wird nur ein zerlegter Bestand, ohne liegendes Journal, und nur,
-     wenn sich die Platte während des Lesens nicht bewegt hat. */
-  if (erg && !erg.unzerlegt && marke !== null && marke === await markeJetzt())
-    jeAblage.set(store, { marke, wert: structuredClone(erg) });
+     wenn sich die Platte während des Lesens und der Kopie nicht bewegt hat. */
+  if (erg && !erg.unzerlegt && marke !== null) {
+    const wert = await inHaeppchen(tiefKopieSchritte(erg));
+    if (gilt(undefined) && marke === await markeJetzt()) jeAblage.set(store, { marke, wert });
+  }
   return erg;
+}
+
+/* ---------------------------------------------------------------------------
+   Geteilter Stand zum Lesen (bestandLesenGeteilt)
+
+   Das Laden der Oberfläche las bei jedem Aufruf Kern und alle Monate neu und
+   deutete sie neu — je Anfrage die Arbeit für den ganzen Bestand, auch wenn
+   sich seit dem letzten Aufruf nichts geändert hat. Hier wird bei JEDEM
+   Aufruf die Platte gelesen (ablage.mjs, geteilt: Inhalt je Datei als
+   SHA-256 geprüft); sind Kern und alle Monate inhaltsgleich mit dem zuletzt
+   zusammengesetzten Stand dieses Raums, kommt dasselbe Ergebnis zurück.
+
+   - Dieselbe Klammer wie das strenge Lesen ohne Sperre (lesen): Kern,
+     Journal, Inhalt, Journal, Kern. Statt der Standnummer wird der ganze
+     Inhalt des Kerns verglichen (Stand und Zeit stehen darin) — strenger,
+     nie schwächer.
+   - Alles Ungewöhnliche geht den bisherigen Weg (lesen, streng) mit seinen
+     Ergebnissen und Fehlern: liegendes Journal, Altform, kein Raum, eine
+     verschwundene oder unlesbare Datei, ein Kern, der sich bewegt, eine
+     Ablage ohne geteiltes Lesen.
+   - Das Ergebnis ist tief eingefroren und gehört allen Lesern. Nur für Wege,
+     die nichts daran verändern (die Antwort von GET /api/bestand).
+   - Begrenzt wie das geteilte Lesen der Ablage (Größe auf der Platte); der am
+     längsten unbenutzte Stand fällt heraus.
+   --------------------------------------------------------------------------- */
+
+/** So liest die Ablage geteilt (ablage.mjs). Eine Ablage, die das nicht kennt, liefert kein `inhalt` — dann gilt der bisherige Weg. */
+const GETEILT_LESEN = Object.freeze({ type: "json", geteilt: true });
+const geteiltGelesen = (g) => !!g && typeof g.inhalt === "string" && Number.isFinite(g.bytes) && !!g.data;
+/** raum → { marke, erg, bytes }, in der Reihenfolge der letzten Benutzung. */
+const GETEILTER_STAND = new Map();
+let geteilterStandBytes = 0;
+const geteilterStandVergessen = (raum) => {
+  const e = GETEILTER_STAND.get(raum);
+  if (e) { GETEILTER_STAND.delete(raum); geteilterStandBytes -= e.bytes; }
+};
+/** Nur für Prüfungen. */
+export function geteilterStandLeeren() { GETEILTER_STAND.clear(); geteilterStandBytes = 0; }
+/** Nur für Prüfungen und Messung: Zahl der gemerkten Stände. */
+export const geteilterStandZahl = () => GETEILTER_STAND.size;
+
+/** Ein Durchgang; null = nicht auf diesem Weg (der Aufrufer liest wie bisher), "nochmal" = der Kern hat sich bewegt. */
+async function geteiltEinmal(store, raum) {
+  const kernLesen = () => store.getWithMetadata(kernSchluessel(raum), GETEILT_LESEN);
+  const k1 = await kernLesen();
+  if (!geteiltGelesen(k1) || await journalLesen(store, raum)) return null;
+  const kern = await kernLesen();
+  if (!geteiltGelesen(kern)) return null;
+  const { blobs } = await store.list({ prefix: `scherbe:${raum}:` });
+  const gelesen = await begrenztGleichzeitig(blobs, (b) => store.getWithMetadata(b.key, GETEILT_LESEN));
+  if (gelesen.some((g) => !geteiltGelesen(g))) return null;
+  if (await journalLesen(store, raum)) return null;
+  const k2 = await kernLesen();
+  if (!geteiltGelesen(k2)) return null;
+  if (k1.inhalt !== kern.inhalt || kern.inhalt !== k2.inhalt) return "nochmal";
+  const marke = createHash("sha256").update(JSON.stringify([kern.inhalt, blobs.map((b, i) => [b.key, gelesen[i].inhalt])])).digest("hex");
+  const alt = GETEILTER_STAND.get(raum);
+  if (alt && alt.marke === marke) {
+    GETEILTER_STAND.delete(raum);
+    GETEILTER_STAND.set(raum, alt);
+    return alt.erg;
+  }
+  geteilterStandVergessen(raum);
+  const erg = await zusammenbauen({ kern, alt: null, scherben: new Map(blobs.map((b, i) => [b.key, gelesen[i].data])), etags: null }, raum, true);
+  const teile = monatsfelderUebernehmen(erg, kern.data, gelesen.map((g) => g.data), alt ? alt.teile : null);
+  await tiefEinfrierenH(erg);
+  /* Fest (lib/fest.mjs): jeder Betrieb und seine Feldwerte — Sicht und Versionen dürfen sich dazu Ergebnisse merken. */
+  for (const m of Array.isArray(erg.bestand?.mandanten) ? erg.bestand.mandanten : []) {
+    if (!m || typeof m !== "object") continue;
+    festMerken(m);
+    for (const w of Object.values(m)) festMerken(w);
+  }
+  /* P42: Für saubere, disjunkte Monatsscherben ohne Kernbeitrag die eingefrorenen Scherbenfelder je Monat merken,
+     damit jsonBytesFestSchritte (bytesMerkenH) und monatsTexte unveränderte Monate in O(1) wiederverwenden. */
+  for (const t of teile.values()) {
+    const ms = new Map();
+    let rein = t.scherben.length > 0;
+    for (const sch of t.scherben) {
+      if (!sch || typeof sch.monat !== "string" || ms.has(sch.monat) || !scherbeIstRein(sch)) { rein = false; break; }
+      ms.set(sch.monat, sch);
+    }
+    if (!rein) continue;
+    for (const feld of MONATSFELDER) {
+      if (!t.leer.has(feld)) continue;
+      const feldObj = t.felder[feld];
+      if (!feldObj || hatMonatsTeile(feldObj)) continue;
+      const nachMonat = new Map();
+      for (const [mon, sch] of ms) {
+        const f = sch.felder && sch.felder[feld];
+        if (f && typeof f === "object" && !Array.isArray(f) && Object.keys(f).length > 0) nachMonat.set(mon, f);
+      }
+      monatsTeileMerken(feldObj, nachMonat);
+    }
+  }
+  const bytes = kern.bytes + gelesen.reduce((a, g) => a + g.bytes, 0);
+  const grenze = geteiltGrenzeBytes();
+  if (bytes > grenze) return erg;
+  geteilterStandVergessen(raum);
+  while (geteilterStandBytes + bytes > grenze && GETEILTER_STAND.size) geteilterStandVergessen(GETEILTER_STAND.keys().next().value);
+  GETEILTER_STAND.set(raum, { marke, erg, bytes, teile });
+  geteilterStandBytes += bytes;
+  return erg;
+}
+
+/* Ein neuer Stand, in dem sich nur der Kern oder einzelne Monate geändert haben: Die zusammengesetzten Monatsfelder eines
+   Betriebs (zusammensetzen: Kernanteil des Felds, darüber die Scherben des Betriebs in ihrer Folge) hängen nur an diesen
+   Eingaben. Sind die Scherben des Betriebs DIESELBEN Objekte wie beim vorigen Stand (geteilt gelesen: gleicher Inhalt der
+   Datei) und trägt der Kern in dem Feld beide Male nichts bei, ist das Ergebnis inhaltsgleich — dann wird das vorige
+   (feste) Objekt übernommen, und was sich Sicht und Versionen dazu gemerkt haben, gilt weiter. Sonst bleibt das neu
+   zusammengesetzte. Vor dem Einfrieren aufrufen. Ergebnis: die Angaben dieses Stands für den nächsten Vergleich. */
+function monatsfelderUebernehmen(erg, kernDaten, scherbenListe, vorher) {
+  const teile = new Map();
+  const neu = erg && erg.bestand && Array.isArray(erg.bestand.mandanten) ? erg.bestand.mandanten : [];
+  const imKern = kernDaten && Array.isArray(kernDaten.mandanten) ? kernDaten.mandanten : [];
+  const ohneBeitrag = (w) => w === undefined || w === null
+    || (typeof w === "object" && !Array.isArray(w) && Object.keys(w).length === 0);
+  for (let i = 0; i < neu.length; i++) {
+    const m = neu[i], k = imKern[i];
+    /* Nur ein Betrieb mit eigener, im Raum eindeutiger Kennung, den zusammensetzen neu gebaut hat (m !== k). */
+    if (!m || typeof m !== "object" || !k || typeof k !== "object" || m === k || typeof m.id !== "string" || !m.id || teile.has(m.id)
+      || neu.some((x, j) => j !== i && x && typeof x === "object" && x.id === m.id)) continue;
+    const scherben = scherbenListe.filter((sch) => sch && sch.mandantId === m.id);
+    const leer = new Set(MONATSFELDER.filter((feld) => ohneBeitrag(k[feld])));
+    const alt = vorher ? vorher.get(m.id) : null;
+    const gleicheScherben = !!alt && alt.scherben.length === scherben.length && scherben.every((sch, j) => sch === alt.scherben[j]);
+    const felder = {};
+    for (const feld of MONATSFELDER) {
+      const w = m[feld];
+      if (!Object.hasOwn(m, feld) || !w || typeof w !== "object" || Array.isArray(w)) continue;
+      if (gleicheScherben && leer.has(feld) && alt.leer.has(feld) && alt.felder[feld]) m[feld] = alt.felder[feld];
+      felder[feld] = m[feld];
+    }
+    teile.set(m.id, { scherben, leer, felder });
+  }
+  return teile;
+}
+
+/**
+ * Buffer.byteLength(JSON.stringify(bestand), "utf8") — dieselbe Zahl. Für einen geteilten Stand (feste Betriebe und
+ * Feldwerte, lib/fest.mjs) aus den je Feldwert gemerkten Größen zusammengezählt, statt bei jedem neuen Stand den ganzen
+ * Text zu bauen; alles andere wird gerechnet wie bisher.
+ * @param {any} bestand @returns {number}
+ */
+export function jsonBytes(bestand) {
+  const ganz = () => Buffer.byteLength(JSON.stringify(bestand), "utf8");
+  if (!bestand || typeof bestand !== "object" || Array.isArray(bestand) || !Array.isArray(bestand.mandanten)
+    || !bestand.mandanten.length || !bestand.mandanten.every(istFest)) return ganz();
+  const text = (x) => Buffer.byteLength(JSON.stringify(x), "utf8");
+  /* Ein fester Wert stammt aus gelesenem JSON: keine fehlenden Werte, keine Funktionen, kein toJSON. */
+  const wert = (x) => {
+    if (!istFest(x)) return text(x);
+    let n = JSON_BYTES.get(x);
+    if (n !== undefined) return n;
+    const teile = monatsTeileMap(x);
+    if (teile) {
+      let sum = 0, anzahl = 0;
+      for (const t of teile.values()) {
+        let tn = JSON_BYTES.get(t);
+        if (tn === undefined) { tn = text(t); JSON_BYTES.set(t, tn); }
+        sum += tn;
+        anzahl++;
+      }
+      n = anzahl === 0 ? 2 : sum - (anzahl - 1);
+      JSON_BYTES.set(x, n);
+      return n;
+    }
+    n = text(x);
+    JSON_BYTES.set(x, n);
+    return n;
+  };
+  /* Objekt als JSON: Klammern, je Eintrag Schlüssel, Doppelpunkt und Wert, dazwischen Kommas. */
+  const objekt = (o, jeWert) => {
+    const ks = Object.keys(o);
+    let n = 2 + Math.max(0, ks.length - 1);
+    for (const k of ks) n += text(k) + 1 + jeWert(o[k], k);
+    return n;
+  };
+  for (const [k, v] of Object.entries(bestand)) if (k !== "mandanten" && (v === undefined || typeof v === "function" || typeof v === "symbol")) return ganz();
+  return objekt(bestand, (v, k) => (k === "mandanten"
+    ? 2 + Math.max(0, v.length - 1) + v.reduce((a, m) => a + objekt(m, wert), 0) : text(v)));
+}
+const JSON_BYTES = new WeakMap();
+
+/**
+ * Wie jsonBytes(bestand), aber kooperativ als Schritte-Generator für CENTRIC_BESTAND_STROM (P42, bytesMerkenH):
+ * nutzt JSON_BYTES auf festen Teilbäumen und disjunkten Monatsscherben (monatsTeileMap) und zählt nur unbekannte
+ * Teilbäume per jsonBytesSchritte. Byte-identisch zu Buffer.byteLength(JSON.stringify(bestand), "utf8").
+ * @param {any} bestand @returns {Generator<void, number, void>}
+ */
+export function* jsonBytesFestSchritte(bestand) {
+  if (!bestand || typeof bestand !== "object" || Array.isArray(bestand) || typeof bestand.toJSON === "function"
+    || !Array.isArray(bestand.mandanten) || typeof bestand.mandanten.toJSON === "function"
+    || !bestand.mandanten.length || !bestand.mandanten.every(istFest)) {
+    return yield* jsonBytesSchritte(bestand);
+  }
+  const topKs = Object.keys(bestand);
+  for (let i = 0; i < topKs.length; i++) {
+    const k = topKs[i];
+    if (k === "mandanten") continue;
+    const v = bestand[k];
+    if (v === undefined || typeof v === "function" || typeof v === "symbol") return yield* jsonBytesSchritte(bestand);
+  }
+  const text = (x) => Buffer.byteLength(JSON.stringify(x), "utf8");
+  let gesamt = 2 + Math.max(0, topKs.length - 1);
+  for (let i = 0; i < topKs.length; i++) {
+    const k = topKs[i];
+    gesamt += text(k) + 1;
+    if (k !== "mandanten") {
+      const v = bestand[k];
+      gesamt += v !== null && typeof v === "object" ? yield* jsonBytesSchritte(v) : text(v);
+      continue;
+    }
+    const ms = bestand.mandanten;
+    gesamt += 2 + Math.max(0, ms.length - 1);
+    for (let mi = 0; mi < ms.length; mi++) {
+      const m = ms[mi];
+      if (typeof m.toJSON === "function") return yield* jsonBytesSchritte(bestand);
+      const mks = Object.keys(m);
+      gesamt += 2 + Math.max(0, mks.length - 1);
+      for (let ki = 0; ki < mks.length; ki++) {
+        const mk = mks[ki];
+        const mv = m[mk];
+        if (mv === undefined || typeof mv === "function" || typeof mv === "symbol") return yield* jsonBytesSchritte(bestand);
+        gesamt += text(mk) + 1;
+        if (mv === null || typeof mv !== "object") {
+          gesamt += text(mv);
+        } else if (istFest(mv)) {
+          let bn = JSON_BYTES.get(mv);
+          if (bn === undefined) {
+            const teile = monatsTeileMap(mv);
+            if (teile) {
+              let sum = 0, anzahl = 0;
+              for (const t of teile.values()) {
+                let tn = JSON_BYTES.get(t);
+                if (tn === undefined) {
+                  tn = yield* jsonBytesSchritte(t);
+                  JSON_BYTES.set(t, tn);
+                }
+                sum += tn;
+                anzahl++;
+              }
+              bn = anzahl === 0 ? 2 : sum - (anzahl - 1);
+            } else {
+              bn = yield* jsonBytesSchritte(mv);
+            }
+            JSON_BYTES.set(mv, bn);
+          }
+          gesamt += bn;
+        } else {
+          gesamt += yield* jsonBytesSchritte(mv);
+        }
+        yield;
+      }
+    }
+  }
+  return gesamt;
+}
+
+/**
+ * Der vollständige Bestand, streng gelesen, als geteiltes, tief eingefrorenes Ergebnis (siehe oben). Inhalt, Stand,
+ * Zeit, Urheber und Epoche wie bestandLesenStreng; wo der geteilte Weg nicht gilt, dessen (veränderbares) Ergebnis.
+ * @returns {Promise<object|null>}
+ */
+export async function bestandLesenGeteilt(store, raum) {
+  if (store && typeof store.getWithMetadata === "function" && !sperreGehalten(raum)) {
+    try {
+      for (let n = 0; n < 3; n++) {
+        const erg = await geteiltEinmal(store, raum);
+        if (erg !== "nochmal") { if (erg) return erg; break; }
+      }
+    } catch { /* der bisherige Weg meldet den Fehler in seiner Form */ }
+  }
+  return lesen(store, raum, true);
 }
 
 /**
@@ -476,10 +985,10 @@ async function mitLesecache(store, raum, einmal) {
  * eine 503, und nichts wird auf Grund einer Lücke entschieden.
  */
 export function voruebergehend(e) {
-  return !!e && [BESTAND_UNLESBAR, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT].includes(/** @type {any} */ (e).code);
+  return !!e && VORUEBERGEHEND_CODES.includes(/** @type {any} */ (e).code);
 }
 
-function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segmente = false) {
+async function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segmente = false, ohneJournal = false) {
   if (!kern) {
     /* Noch nicht zerlegt? Dann liegt der Betrieb als ein Blob vor. Er wird
        hier gelesen, aber nicht angefasst — das Zerlegen geschieht beim
@@ -503,24 +1012,29 @@ function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segmente = 
   let info = null;
   if (segmente && etags) {
     info = new Map();
+    const weiter = haeppchenUhr();   // W131
     for (const s of liste) {
+      await weiter();
       const etag = etags.get(s);
       if (!etag || !s || typeof s !== "object" || typeof s.monat !== "string") continue;
-      const h = abdruckZumEtag(etag, s);
+      const h = await abdruckZumEtag(etag, s);
       /* Nach dem Abdruck, bevor ein Aufrufer die Einträge sieht: Veränderung an Ort und Stelle scheitert laut. */
-      tiefEinfrieren(s);
+      await tiefEinfrierenH(s);
       info.set(`${s.mandantId}::${s.monat}`, { s, h });
     }
   }
   const erg = {
-    bestand: zusammensetzen(kern.data, liste),
+    bestand: await inHaeppchen(zusammensetzenSchritte(kern.data, liste)),
     stand: String(kern.metadata?.stand ?? 0),
     zeit: kern.metadata?.zeit || null,
     durch: kern.metadata?.durch || null,
     /* WP-48.2: null bei einem Bestand, den zuletzt ein Server ohne Epoche schrieb. */
     epoche: epocheGueltig(kern.metadata?.epoche) ? kern.metadata.epoche : null,
   };
-  if (info) GELESEN.set(erg, info);
+  if (info) {
+    GELESEN.set(erg, { raum, info });
+    if (ohneJournal && info.size === liste.length) scherbenIdsMerken(erg, kern.data, liste);
+  }
   return erg;
 }
 
@@ -528,11 +1042,152 @@ function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segmente = 
    Schreiben
    --------------------------------------------------------------------------- */
 
+/** Fehlercode: Der Speicher reicht für die Rechnung der Mitwirkenden nicht. Nichts geschrieben (→ 503). */
+export const KORREKTUR_SPEICHER = "KORREKTUR_SPEICHER";
+/** Zulässige Fehlercodes für vorübergehende 503-Antworten (Positivliste gegen Weitergabe roher Systemfehlercodes). */
+export const VORUEBERGEHEND_CODES = Object.freeze([BESTAND_UNLESBAR, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, LESEN_BELEGT, KORREKTUR_SPEICHER]);
+/** Was die Rechnung der Mitwirkenden an Heap noch braucht, je Byte Bestand auf der Platte (Schätzung aus Messungen). */
+export const MITWIRKENDE_FAKTOR = 0.4;
+
+/** Ganz lesen und wieder schreiben: so viel Heapgrenze braucht es mindestens je Byte Bestand (Schätzung aus Messungen). */
+export const GANZER_STAND_FAKTOR = 2.1;
+
+/**
+ * Vor dem Lesen des ganzen Bestands: Passt er grundsätzlich nicht in den Heap, wird abgesagt (nichts gelesen, nichts
+ * geschrieben). Verglichen wird mit der Grenze, nicht mit dem belegten Heap — noch nicht geräumter Müll führt so zu
+ * keiner Absage.
+ * `faktor` (BE-E6, nur für den lokalen Vergleich 2,1 gegen 2,3 in Prüfungen und werkzeug/speicherfaktor-vergleich.mjs): Die
+ * Vorgabe ist GANZER_STAND_FAKTOR; die Handler übergeben nichts, am Verhalten ändert sich nichts.
+ */
+export async function platzFuerGanzenStand(store, raum, { faktor = GANZER_STAND_FAKTOR } = {}) {
+  const h = LESEGRENZE.heap ? LESEGRENZE.heap() : v8.getHeapStatistics();
+  const bytes = await raumGroesse(store, raum);
+  /* P1-A1: Ein ungültiger Faktor (0, negativ, NaN, null, Text) darf die Absage nie abschalten (fail-open): dann gilt die Vorgabe.
+     Opus-Review A4: Auch ein gültiger Faktor darf die Bremse nur verschärfen, nie lockern (kleiner als die Vorgabe zählt als Vorgabe). */
+  const f = typeof faktor === "number" && Number.isFinite(faktor) && faktor > 0 ? Math.max(faktor, GANZER_STAND_FAKTOR) : GANZER_STAND_FAKTOR;
+  if (!bytes || bytes * f <= h.heap_size_limit) return;
+  /* zuGross: dauerhafte Bedingung (Größe gegen Grenze), kein vorübergehender Engpass — ein neuer Versuch hilft nicht. */
+  throw Object.assign(new Error(`${raum}: Bestand zu groß für den Speicher`), { code: KORREKTUR_SPEICHER, zuGross: true });
+}
+
+/** Ab diesem Anteil der Heapgrenze (Bestand auf der Platte) liest die Sitzungsprüfung einer Abschlussaktion nur den Kern. */
+export const KERN_SITZUNG_ANTEIL = 0.25;
+
+/**
+ * Ist der Bestand so groß, dass er nicht zweimal gleichzeitig im Heap liegen soll (einmal für die Sitzungsprüfung, einmal
+ * unter der Raumsperre)? Dann liest die Sitzungsprüfung nur den Kern. Kleine Bestände lesen wie bisher.
+ */
+export async function bestandGrossFuerZweimal(store, raum) {
+  const h = LESEGRENZE.heap ? LESEGRENZE.heap() : v8.getHeapStatistics();
+  const bytes = await raumGroesse(store, raum);
+  return !!bytes && bytes > h.heap_size_limit * KERN_SITZUNG_ANTEIL;
+}
+
+/** Vor der Rechnung: Reicht der Heap dafür voraussichtlich nicht, wird abgesagt, bevor etwas geschrieben ist. */
+async function platzFuerMitwirkende(store, raum) {
+  const h = LESEGRENZE.heap ? LESEGRENZE.heap() : v8.getHeapStatistics();
+  const bytes = await raumGroesse(store, raum);
+  if (!bytes || h.used_heap_size + bytes * MITWIRKENDE_FAKTOR <= h.heap_size_limit) return;
+  throw Object.assign(new Error(`${raum}: zu wenig Speicher für die Mitwirkenden der Korrektur`), { code: KORREKTUR_SPEICHER });
+}
+
+/**
+ * Der gespeicherte Stand, mit dem die Mitwirkenden verglichen werden — ohne ihn ein zweites Mal ganz zu lesen (das
+ * spart Speicher). Ein Monat mit unverändertem Abdruck hat denselben
+ * Inhalt wie im neuen Stand; von der Platte kommen nur der Kern und die geänderten oder entfallenden Monate, so streng
+ * gelesen wie bisher. Eine Monatstabelle, in der sich nichts unterscheidet, wird vom neuen Stand mitbenutzt, sonst
+ * kopiert und auf den gespeicherten Inhalt zurückgesetzt. Nur unter der Raumsperre; das Ergebnis wird nur gelesen.
+ */
+async function gespeicherterStand(store, raum, neuerBestand, zNeu, abdNeu, abdAlt) {
+  const kern = ohneSitzung(await store.get(kernSchluessel(raum), { type: "json" }));
+  if (!kern) throw new Error("Kern fehlt");
+  const geaendert = [];
+  for (const id of abweichende(abdAlt, abdNeu)) {
+    if (id === "kern") continue;
+    const alt = id in abdAlt ? await store.get(scherbenSchluesselAus(raum, id), { type: "json" }) : null;
+    geaendert.push({ id, alt, neu: zNeu.scherben.get(id) });
+  }
+  const jeId = (liste) => new Map((liste || []).filter(Boolean).map((m) => [m.id, m]));
+  const neu = jeId(neuerBestand.mandanten), kernNeu = jeId(zNeu.kern.mandanten);
+  const leer = (x) => !x || Object.keys(x).length === 0;
+  const gleich = (a = {}, b = {}) => Object.keys(a).length === Object.keys(b).length
+    && Object.keys(a).every((k) => Object.prototype.hasOwnProperty.call(b, k) && JSON.stringify(a[k]) === JSON.stringify(b[k]));
+  const weiter = haeppchenUhr();
+  const mandanten = [];
+  for (const m of kern.mandanten) {
+    const n = m && neu.get(m.id);
+    if (!n) { mandanten.push(m); continue; }
+    const monate = geaendert.filter((g) => g.id.startsWith(`${m.id}::`));
+    const aus = { ...m };
+    for (const feld of MONATSFELDER) {
+      await weiter();
+      const ohneDatum = kernNeu.get(m.id)?.[feld];
+      if (leer(m[feld]) && leer(ohneDatum) && monate.every((g) => gleich(g.alt?.felder?.[feld], g.neu?.felder?.[feld]))) {
+        if (n[feld] !== undefined) aus[feld] = n[feld];
+        continue;
+      }
+      const tafel = { ...n[feld] };
+      for (const k of Object.keys(ohneDatum || {})) delete tafel[k];
+      for (const g of monate) for (const k of Object.keys(g.neu?.felder?.[feld] || {})) delete tafel[k];
+      Object.assign(tafel, m[feld]);
+      for (const g of monate) Object.assign(tafel, g.alt?.felder?.[feld]);
+      aus[feld] = tafel;
+    }
+    mandanten.push(aus);
+  }
+  return { ...kern, mandanten };
+}
+
 /** Fingerabdrücke aller Scherben eines zerlegten Bestands. */
-function abdruecke(zerlegt) {
+async function abdruecke(zerlegt) {
   const aus = { kern: kernAbdruck(zerlegt.kern) };
-  for (const [id, s] of zerlegt.scherben) aus[id] = abdruck(s);
+  for (const [id, s] of zerlegt.scherben) aus[id] = await abdruckH(s);
   return aus;
+}
+
+/**
+ * S1, nur für das Zurückspielen einer Sicherung (Server steht): den Verlauf der Betriebsliste in den zurückgespielten
+ * Stand übernehmen, samt Abdruck im Standvermerk. Kein anderes Feld ändert sich; kein Scherbenlesen.
+ * @param {any} store @param {string} raum @param {{geaendert: (string|null), entfernt: Record<string, string>}} folge
+ */
+export async function betriebsfolgeNachtragen(store, raum, folge) {
+  await kernNachtragen(store, raum, "den Verlauf der Betriebsliste", (kern) => ({ ...kern, betriebsfolge: folge }));
+}
+
+/**
+ * S1, nur bei stehendem Server bzw. vor dem ersten Anfrageweg: einen Zugang einschränken (nie lockern). Ohne weitere
+ * Angabe `zugangRuht`; `ruht: false` setzt keine Ruhe; `austritt` übernimmt ein früheres Austrittsdatum.
+ * @param {any} store @param {string} raum @param {{mandantId: string, personId: string, ruht?: boolean, austritt?: string}[]} personen
+ */
+export async function ruheNachtragen(store, raum, personen) {
+  const ziel = new Map(personen.map((x) => [ruheSchluessel(x.mandantId, x.personId), x]));
+  const einschraenken = (p, x) => {
+    const aus = x.ruht === false ? { ...p } : { ...p, zugangRuht: true };
+    if (x.austritt && (!p.austritt || String(p.austritt) > x.austritt)) aus.austritt = x.austritt;
+    return aus;
+  };
+  await kernNachtragen(store, raum, "die Ruhe der Zugänge", (kern) => ({ ...kern,
+    mandanten: kern.mandanten.map((m) => (!m || !Array.isArray(m.personen) ? m : { ...m,
+      personen: m.personen.map((p) => { const x = p && ziel.get(ruheSchluessel(m.id, String(p.id))); return x ? einschraenken(p, x) : p; }) })) }));
+}
+
+/** Kern (oder Altbestand) eines ruhenden Stands ändern, samt Abdruck im Standvermerk. Kein Scherbenlesen. */
+async function kernNachtragen(store, raum, was, aendern) {
+  await journalAbschliessen(store, raum);
+  const roh = await store.getWithMetadata(kernSchluessel(raum), { type: "json" });
+  if (!roh) {
+    const alt = await store.get(ALT(raum), { type: "json" });
+    if (!alt) throw new Error(`${raum}: kein Stand für ${was}`);
+    await store.setJSON(ALT(raum), aendern(alt));
+  } else {
+    const kern = aendern(roh.data);
+    await store.setJSON(kernSchluessel(raum), kern, { metadata: roh.metadata });
+    const stand = Number(roh.metadata?.stand);
+    const vermerk = Number.isFinite(stand) ? await store.get(STAND(raum, stand), { type: "json" }) : null;
+    if (vermerk && vermerk.abdruecke) await store.setJSON(STAND(raum, stand),
+      { ...vermerk, abdruecke: { ...vermerk.abdruecke, kern: kernAbdruck(kern) } });
+  }
+  lesecacheLeeren(raum);
 }
 
 /** Welche Kennungen unterscheiden sich zwischen zwei Abdruckmengen? */
@@ -581,16 +1236,119 @@ export function bestandSchreiben(store, raum, neuerBestandRoh, opt = {}) {
      eine solche gesperrte Arbeit bestandSchreiben nie nebeneinander
      aufrufen (Promise.all), sondern nur nacheinander: Der Wiedereintritt
      lässt beide sofort durch, und sie liefen gegeneinander. */
-  return unterRaumsperre(raum, () => bestandSchreibenGesperrt(store, raum, neuerBestandRoh, opt));
+  return unterRaumsperre(raum, async () => {
+    /** @type {{alt: any, planVerworfen?: number}} */ const merk = { alt: null };
+    const r = await bestandSchreibenGesperrt(store, raum, neuerBestandRoh, opt, merk);
+    await nebenspurenNachSchreiben(store, raum, r, merk, neuerBestandRoh, opt);
+    return r;
+  });
+}
+
+/**
+ * Die Ruhe der Zugänge dieser Personen ausdrücklich aufheben (rueckkehr.mjs). Nur für das Betreiberwerkzeug und die neue
+ * Einladung der Leitung; beide prüfen die Berechtigung und beenden vorher, was nicht wieder gelten darf. Am frischen Stand
+ * unter der Raumsperre; gilt eine Person nicht (deaktiviert, ausgetreten), bleibt alles, wie es ist.
+ * @param {any} store @param {string} raum @param {{mandantId: string, personId: string}[]} personen
+ * @param {{durch: string}} o @returns {Promise<{ok: boolean}>}
+ */
+export function ruheAufheben(store, raum, personen, { durch }) {
+  return unterRaumsperre(raum, async () => {
+    const g = await bestandLesenStreng(store, raum);
+    const mandanten = g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : [];
+    if (!personen.every((x) => geltendePerson(mandanten.find((m) => m && m.id === x.mandantId), x.personId, betriebstag())))
+      return { ok: false };
+    const r = await bestandSchreiben(store, raum, g.bestand, { erwarteterStand: g.stand, durch, ruheAufheben: personen });
+    return { ok: !!r && r.ok !== false };
+  });
+}
+
+/**
+ * Nebenspuren nach einem gelungenen Schreibvorgang — für bestandSchreiben und den Segmentschreiber mit Parität
+ * (Variante C, C5): Protokollzeile F36, Löschbuch, Personenverknüpfungen. Nur unter der Raumsperre aufrufen.
+ * @param {any} r Ergebnis des Schreibers @param {{alt: any, planVerworfen?: number}} merk
+ * @param {any} neuerBestandRoh der übergebene Stand (Löschbuch und Verknüpfungen lesen nur Kernfelder)
+ */
+async function nebenspurenNachSchreiben(store, raum, r, merk, neuerBestandRoh, opt) {
+  /* F36 (W188): wie viele Plandaten jenseits der Frist nicht übernommen wurden (plandaten-frist.mjs). */
+  if (r && r.ok && merk.planVerworfen) {
+    r.planVerworfen = merk.planVerworfen;
+    /* X2 (Opus-Prüfung W188): die Protokollzeile für JEDEN Weg, hier zentral — nur Anzahl und Weg, keine Person|Tag-Schlüssel.
+       Der Voll-PUT/Teilweg gibt Kennung und Sitzung mit (opt.planProtokoll), sonst Systemzeile mit dem Weg (`durch`). */
+    const pp = opt.planProtokoll && typeof opt.planProtokoll === "object" ? opt.planProtokoll : null;
+    await protokoll("schreiben", pp ? pp.kennung : "system", "plan-verworfen",
+      `${pp ? "" : `${raum}: `}${merk.planVerworfen} Plandaten jenseits der Aufbewahrungsfrist nicht übernommen`,
+      pp ? pp.wer : { weg: String(opt.durch || "unbekannt").slice(0, 60) });
+  }
+  /* S-4 (loeschbuch.mjs): Was dieser Schreibvorgang dokumentiert löscht (Person neu anonym, Löschlauf), steht danach
+     im Löschbuch — für JEDEN Schreibweg, NACH der Ablage (wirkt sofort; ein gescheitertes Buch wird nachgetragen). */
+  if (r && r.ok && merk.alt && erfassungAn()) {
+    /* F23 (d), Korrektur X: Sperrmenge (`ohne`) nur vom Serverweg (opt.sperrVermerk: Löschlauf der Leitung,
+       Datenschutzlauf) und nur mit CENTRIC_LOESCHWEG_KONTROLLIERT — sonst jeder Eintrag in der bisherigen Form. */
+    const liste = loeschungenAusSchreiben(merk.alt, neuerBestandRoh, { ohne: opt.sperrVermerk === true && loeschwegKontrolliertAn() })
+      .map((e) => ({ ...e, raum }));
+    if (liste.length) await loeschungenVermerken(store, liste);
+  }
+  /* Variante A (Entscheidung 12.12.2026 19:00 Nr. 6): Verknüpfungen gleicher Personalnummer aus dem gespeicherten UND dem
+     neuen Stand festhalten (personenverknuepfung.mjs) — für JEDEN Schreibweg; eine entfernte Nummer löst sie nicht. */
+  if (r && r.ok) {
+    try { await verknuepfungenMerken(store, raum, merk.alt, neuerBestandRoh); }
+    catch { await protokoll("schreiben", "system", "fehler", `${raum}: Personenverknüpfung nicht festgehalten`, { weg: "bestand" }); }
+  }
+}
+
+/**
+ * S1 (rueckkehr.mjs): Gilt mit diesem Schreibvorgang eine Person wieder, enden vorher alle früheren Zugänge ihrer Kennung.
+ * Unmittelbar vor dem Festschreiben aufrufen (nach Konflikt- und Teileprüfung). Scheitert es, wird nicht geschrieben.
+ */
+async function zugaengeVorRueckkehrBeenden(store, raum, alterStand, neuerStand) {
+  const entfernt = entfernteKennungen(alterStand, neuerStand);
+  let zurueck = rueckkehrer(alterStand, neuerStand, betriebstag());
+  const ruhend = neuRuhende(alterStand, neuerStand);
+  /* Ruhe (rueckkehr.mjs): Sitzungen und was ohne Anmeldung öffnet, enden jetzt. Das hält die Sperre selbst nie auf —
+     sie wirkt über die Person; wer sie aufhebt, räumt noch einmal und vollständig. */
+  if (ruhend.length) {
+    try {
+      const { sitzungenDerPersonenBeenden } = await import("./wiedereintritt-zugaenge.mjs");
+      await sitzungenDerPersonenBeenden(store, { raum, personen: ruhend });
+    } catch {
+      await protokoll("schreiben", "system", "fehler", `${raum}: Sitzungen beim Sperren nicht vollständig beendet`, { weg: "bestand" });
+    }
+  }
+  if (!entfernt.length && !zurueck.length) return;
+  const kontext = schreibKontext.getStore();
+  let r;
+  try {
+    if (entfernt.length) await kennungenMerken(store, raum, entfernt);
+    /* Eine unbekannte Kennung ohne Vorgeschichte ist eine neue Person: kein Zugang wird dafür gelesen. */
+    const unbekannt = zurueck.filter((x) => x.unbekannt);
+    if (unbekannt.length) zurueck = [...zurueck.filter((x) => !x.unbekannt), ...await frueherVerwendet(store, raum, unbekannt)];
+    if (!zurueck.length) return;
+    /* Erst bei Bedarf geladen: Konten, Einladungen und Sitzungen gehören sonst nicht zur Ablage. */
+    const { zugaengeDerPersonenZurueckziehen } = await import("./wiedereintritt-zugaenge.mjs");
+    r = await zugaengeDerPersonenZurueckziehen(store, { raum, personen: zurueck, durch: "Rückkehr der Person" });
+  } catch (e) {
+    const f = new Error(`${raum}: frühere Zugänge nicht beendet, nicht gespeichert (${String(e && /** @type {any} */ (e).message || e).slice(0, 120)})`);
+    /** @type {any} */ (f).code = ZUGANG_NICHT_BEENDET;
+    throw f;
+  }
+  for (const x of r.betroffen)
+    await protokoll("schreiben", "system", "zugang-beendet",
+      `Rückkehr: früherer Zugang bleibt gesperrt · Person ${x.personId.replace(/[^A-Za-z0-9_.@-]/g, "").slice(0, 40)}`,
+      { mandantId: x.mandantId, person: kontext ? kontext.person : null, weg: "bestand" });
 }
 
 /** Der eigentliche Schreibvorgang — nur unter der Sperre des Raums aufrufen. */
 async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
-  erwarteterStand = null, durch = "unbekannt", neueEpoche: epocheWechseln = false, gelesen = null,
-} = {}) {
+  erwarteterStand = null, durch = "unbekannt", neueEpoche: epocheWechseln = false, gelesen = null, nachweisDurch = undefined,
+  ruheAufheben = null,
+} = {}, merk = /** @type {{alt: any, planVerworfen?: number}} */ ({ alt: null })) {
+  /* Opus-Review W71 (P6 (3)): Der Nachweis des Wirkungsbeginns nennt, wer am Server schreibt. `durch` kann aus der Anfrage
+     stammen (PUT: Rumpf); der Aufrufer gibt dann `nachweisDurch` aus der Sitzung mit. Sonst ist `durch` serverseitig gesetzt. */
+  const nachweisWer = typeof nachweisDurch === "string" && nachweisDurch ? nachweisDurch : durch;
   /* WP-48.6: Abdrücke unveränderter Scherben aus dem strengen Lesen des Aufrufers (bestandLesenStreng mit
      segmente: true, unter derselben Sperre) — siehe „Abdrücke aus dem Lesen“. Ohne: alles gerechnet wie bisher. */
-  const info = gelesen && typeof gelesen === "object" ? GELESEN.get(gelesen) || null : null;
+  const gelesenerEintrag = gelesen && typeof gelesen === "object" ? GELESEN.get(gelesen) || null : null;
+  const info = gelesenerEintrag && gelesenerEintrag.raum === raum ? gelesenerEintrag.info : null;
   /* session ist kein Bestandsfeld (Commit D1b): Die Sitzung lebt im Browser
      und auf dem Server getrennt vom Bestand. Ganz oben gespeichert war sie
      ein Kanal, über den eine Rolle in Betrieb A Daten ablegen konnte, die
@@ -599,6 +1357,10 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
      wird sie verworfen; ein Altinhalt verschwindet beim nächsten Schreiben.
      Ebenso session am Betrieb (Commit D1c). */
   let neuerBestand = ohneSitzung(neuerBestandRoh);
+  /* Opus-Nachtrag W86 (F9): Nachträge nach Art. 16, deren Datensatz sich gegenüber dem Original geändert hat, dauerhaft als
+     überholt vermerken — auf jedem Schreibweg (Schalter aus, Ausnahmeweg, Import, Wiederherstellen). Ohne Nachträge unverändert. */
+  if (neuerBestand && Array.isArray(neuerBestand.mandanten) && neuerBestand.mandanten.some((x) => x && Array.isArray(x.modulBerichtigungen)))
+    neuerBestand = { ...neuerBestand, mandanten: neuerBestand.mandanten.map(berichtigungenAbgleichen) };
 
   /* Alles, was hier über den gespeicherten Stand gelesen wird, wird streng
      gelesen: Ein unlesbarer Zeiger, Kern oder Vermerk bricht ab, statt als
@@ -622,13 +1384,44 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   /* Korrekturrevision (WP-16c): Für JEDEN Schreibweg — hat der Schreibvorgang in einem Monat mit offener Korrektur etwas
      Lohnrelevantes geändert, wird die handelnde Person (Schreibkontext) als Mitwirkende vermerkt. Nur mit Kontext (Anfrage)
      und nur, wenn eine offene Korrektur existiert; sonst kein zusätzliches Lesen. */
-  let zNeu = zerlegen(neuerBestand);
-  let abdNeu = abdrueckeVon(zNeu, info);
+  /* Wirkungsbeginn der Schichtmodelle je Betrieb (E-9, schichtmodell-sperre.mjs): aus dem GESPEICHERTEN Stand
+     übernommen oder, falls noch nicht beobachtet (M-6, wirkungsbeginnBeobachten), beim ersten Schreiben unter Wirkung
+     aus ihm und dem heutigen Tag festgeschrieben — für JEDEN Schreibweg, was immer die
+     Anfrage mitbringt. Der gespeicherte Kern trägt alle dafür nötigen Felder (Abschluss, Freigaben, Veröffentlichung).
+     Bewusst frisch aus der Ablage gelesen, nie aus dem `gelesen` des Aufrufers (den er verändert haben könnte). */
+  if (kernMeta && neuerBestand && Array.isArray(neuerBestand.mandanten)) {
+    const kernAlt = await streng("Kern", () => store.get(kernSchluessel(raum), { type: "json" }));
+    merk.alt = kernAlt;
+    neuerBestand = wirkungsbeginnFestschreiben(kernAlt, neuerBestand, { durch: nachweisWer, raum });
+    /* F36 (W188): Plandaten vor dem Stichtag der Plandatenfrist, die gespeichert nicht (mehr) da sind, werden nicht
+       übernommen — für jeden Schreibweg außer dem Wiederherstellen (neue Epoche: Datenrettung; das Nachspielen des
+       Löschbuchs räumt danach ab). Gespeichertes bleibt, wie die Übermittlung es bringt (plandaten-frist.mjs). */
+    if (!epocheWechseln) {
+      const f = await plandatenFristSichern((k) => streng("Scherbe", () => store.get(k, { type: "json" })), raum, kernAlt, neuerBestand);
+      neuerBestand = f.bestand;
+      merk.planVerworfen = f.verworfen;
+    }
+    /* W225: Verlauf der Betriebsliste (betriebsfolge.mjs) — aus dem gespeicherten Stand, unter der Raumsperre. */
+    neuerBestand = betriebsfolgeFortschreiben(kernAlt, neuerBestand);
+    /* S1 (rueckkehr.mjs): `zugangRuht` kommt nie aus der Übermittlung. */
+    neuerBestand = ruheFortschreiben(kernAlt, neuerBestand, betriebstag(),
+      Array.isArray(ruheAufheben) ? new Set(ruheAufheben.map((x) => ruheSchluessel(x.mandantId, x.personId))) : null);
+  } else {
+    /* L-16 (W10): Ohne Kern kann ein unzerlegter Altbestand (bestand:<raum>) liegen — er ist dann der gespeicherte Stand.
+       Nur ein wirklich leerer Raum (Rücksicherung, erstes Anlegen) behält einen gültigen mitgebrachten Wert. */
+    const altbestand = await streng("Altbestand", () => store.get(ALT(raum), { type: "json" }));
+    merk.alt = altbestand;
+    neuerBestand = wirkungsbeginnFestschreiben(altbestand || null, neuerBestand, { durch: nachweisWer, raum });
+    neuerBestand = betriebsfolgeFortschreiben(altbestand || null, neuerBestand);
+    neuerBestand = ruheFortschreiben(altbestand || null, neuerBestand, betriebstag());
+  }
+  let zNeu = await zerlegenH(neuerBestand);
+  let abdNeu = await abdrueckeVon(zNeu, info);
 
   /* --- Erster Schreibvorgang oder Übernahme eines unzerlegten Betriebs --- */
   if (!kernMeta) {
     return schreibeAlles(store, raum, zNeu, abdNeu, (zeiger ?? 0) + 1, durch,
-      { neuAngelegt: true, abdVorher: null, epoche: neueEpoche() });
+      { neuAngelegt: true, abdVorher: null, epoche: neueEpoche(), vorher: merk.alt });
   }
 
   /* --- Wiederanlauf nach einem Abbruch ---
@@ -667,8 +1460,8 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
       || !abdAktuell || unbekannt) {
     if (aktuellerStand === 0) aktuellerStand = 1;
     const ist = await bestandLesenStreng(store, raum);
-    const zIst = zerlegen(ohneSitzung(ist.bestand));
-    abdAktuell = abdruecke(zIst);
+    const zIst = await zerlegenH(ohneSitzung(ist.bestand));
+    abdAktuell = await abdruecke(zIst);
     const zeit = new Date().toISOString();
     /* Nach einem Wiederanlauf beginnt eine neue Epoche (WP-48.2): Wer auf
        Erwartungswerten von vorher arbeitet, lädt neu. */
@@ -687,7 +1480,7 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
 
   /* --- Mitwirkende an einer laufenden Korrekturrevision (WP-16c) ---
      Für JEDEN Schreibweg. Schnellpfad: ohne Anfragekontext oder ohne laufende Korrektur geschieht nichts (kein Lesen, kein
-     Rechnen). Sonst nur, wenn sich eine Scherbe des Jahres bis zum Korrekturmonat oder der Kern gegenüber der Grundlage
+     Rechnen). Sonst nur, wenn sich eine Scherbe bis zum Korrekturmonat (ohne Jahresgrenze) oder der Kern gegenüber der Grundlage
      des Schreibers geändert hat (Hash-Vergleich); bei aktuellem Stand zusätzlich der Eingabe-Fingerabdruck (dieselbe
      Rechnung wie die Differenz) — nur was die Differenz verändert, macht zum Mitwirkenden. Bei veraltetem Stand ist die
      Grundlage die Basis des Schreibers (nur seine Änderungen zählen), verglichen auf Hash-Ebene. */
@@ -706,13 +1499,16 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
         if (!x || !hatLaufendeKorrektur(x)) continue;
         const monate = [];
         for (const mon of laufendeKorrekturMonate(x)) {
-          const jahr = mon.slice(0, 4);
-          const beruehrt = geaendert.has("kern") || [...geaendert].some((id) => id.startsWith(`${x.id}::`) && id.slice(String(x.id).length + 2).slice(0, 4) === jahr
+          /* Alle Monatsscherben des Betriebs bis einschließlich des Korrekturmonats, ohne Jahresgrenze (das Konto hängt am Vorjahr);
+             was davon die Differenz verändert, entscheidet der Fingerabdruck. */
+          const beruehrt = geaendert.has("kern") || [...geaendert].some((id) => id.startsWith(`${x.id}::`)
             && id.slice(String(x.id).length + 2) <= mon);
           if (!beruehrt) continue;
           if (veraltet) { monate.push(mon); continue; }
-          alt = alt || await streng("Bestand für die Mitwirkenden", () => bestandLesenStreng(store, raum));
-          const altX = ((alt && alt.bestand && alt.bestand.mandanten) || []).find((y) => y && y.id === x.id);
+          if (!alt) await platzFuerMitwirkende(store, raum);
+          alt = alt || await streng("Bestand für die Mitwirkenden",
+            () => gespeicherterStand(store, raum, neuerBestand, zNeu, abdNeu, abdAktuell));
+          const altX = ((alt && alt.mandanten) || []).find((y) => y && y.id === x.id);
           /* Der Übergang selbst (Beginn der Korrektur) ist keine Mitwirkung: war die Korrektur vorher nicht im Gang, nichts eintragen. */
           if (altX && !laufendeKorrekturMonate(altX).includes(mon)) continue;
           const a = altX ? korrekturFingerabdruck(altX, mon) : null, b = korrekturFingerabdruck(x, mon);
@@ -723,8 +1519,8 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
       if (eintragen.size) {
         neuerBestand = { ...neuerBestand, mandanten: neuerBestand.mandanten.map((x) => (eintragen.has(x)
           ? korrekturMitwirkendeEintragen(x, kontext.person, eintragen.get(x)) : x)) };
-        zNeu = zerlegen(neuerBestand);
-        abdNeu = abdrueckeVon(zNeu, info);
+        zNeu = await zerlegenH(neuerBestand);
+        abdNeu = await abdrueckeVon(zNeu, info);
       }
     }
   }
@@ -733,7 +1529,7 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   if (erwarteterStand === null || erwarteterStand === undefined
       || String(erwarteterStand) === String(aktuellerStand)) {
     return schreibeAlles(store, raum, zNeu, abdNeu, aktuellerStand + 1, durch,
-      { nurDiese: abweichende(abdAktuell, abdNeu), abdVorher: abdAktuell, epoche, aufraeumenVoll: wiederanlauf });
+      { nurDiese: abweichende(abdAktuell, abdNeu), abdVorher: abdAktuell, epoche, aufraeumenVoll: wiederanlauf, vorher: merk.alt });
   }
 
   /* --- Der Stand ist veraltet: Drei-Wege-Abgleich --- */
@@ -770,7 +1566,7 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
      Stand ist die Grundlage, die eigenen Änderungen kommen obendrauf. */
   /* Auch der übernommene aktuelle Kern verliert einen Altinhalt in session
      (D1b, D1c) — sonst bliebe er stehen, wenn nur andere den Kern geändert haben. */
-  const zAktuell = zerlegen(ohneSitzung(jetzt.bestand));
+  const zAktuell = await zerlegenH(ohneSitzung(jetzt.bestand));
   const kernNimmt = meine.has("kern") ? zNeu.kern : zAktuell.kern;
   const scherben = new Map(zAktuell.scherben);
   for (const id of meine) {
@@ -780,10 +1576,10 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   }
 
   const zusammen = { kern: kernNimmt, scherben };
-  const abdZusammen = abdruecke(zusammen);
+  const abdZusammen = await abdruecke(zusammen);
   const erg = await schreibeAlles(store, raum, zusammen, abdZusammen,
     aktuellerStand + 1, durch, { nurDiese: abweichende(abdAktuell, abdZusammen), abdVorher: abdAktuell,
-      epoche, aufraeumenVoll: wiederanlauf });
+      epoche, aufraeumenVoll: wiederanlauf, vorher: jetzt.bestand });
   return { ...erg, zusammengefuehrt: [...meine].map(monatAusKennung) };
 }
 
@@ -799,6 +1595,23 @@ function scherbenSchluesselAus(raum, id) {
   const i = id.lastIndexOf("::");
   return scherbenSchluessel(raum, id.slice(0, i), id.slice(i + 2));
 }
+
+/* Aus welchem Betrieb der jetzige Stand stammt — nur im Arbeitsspeicher, kein Datenformat. Raum → { marke, betrieb };
+   die Marke ist Stand und Zeit, wie sie im Kern stehen. Nach einem Neustart unbekannt, bis wieder gespeichert wird. */
+const SCHREIBER = new Map();
+/** Vor dem Festschreiben aufrufen: Ein Leser sieht den neuen Stand nie mit der Angabe zum alten. */
+function schreiberMerken(raum, stand, zeit) {
+  const betrieb = schreibKontext.getStore()?.betrieb;
+  if (betrieb) SCHREIBER.set(raum, { marke: `${stand}|${zeit}`, betrieb });
+  else SCHREIBER.delete(raum);
+}
+/** @param {string} raum @param {{stand?: (string|number), zeit?: (string|null)}} gelesen @returns {string|null} */
+export function schreiberBetrieb(raum, gelesen) {
+  const e = SCHREIBER.get(raum);
+  return e && e.marke === `${gelesen.stand}|${gelesen.zeit}` ? e.betrieb : null;
+}
+/* Von hier bezogen, damit Schreibpunkt und Handler sicher denselben Kontext meinen. */
+export { schreibKontext };
 
 /** Schreibt Kern und Scherben. `nurDiese` begrenzt auf das Geänderte. */
 async function schreibeAlles(store, raum, zerlegt, abd, neuerStand, durch, opt = {}) {
@@ -833,6 +1646,8 @@ async function schreibeAlles(store, raum, zerlegt, abd, neuerStand, durch, opt =
     }
   }
 
+  await zugaengeVorRueckkehrBeenden(store, raum, opt.vorher, zerlegt.kern);
+
   /* Alles, was dieser Schreibvorgang ändert, als eine Liste von Schritten —
      erst vollständig ins Journal, dann ausgeführt (siehe „Das
      Schreibjournal" oben). Auch wenn der Kern unverändert bleibt, wird er
@@ -851,7 +1666,9 @@ async function schreibeAlles(store, raum, zerlegt, abd, neuerStand, durch, opt =
   schritte.push({ art: "setzen", schluessel: STAND(raum, neuerStand), wert: { abdruecke: abd, zeit, durch } });
   schritte.push({ art: "setzen", schluessel: STAND_ZEIGER(raum), wert: { nr: neuerStand, zeit, epoche } });
 
+  schreiberMerken(raum, neuerStand, zeit);
   await festschreiben(store, raum, schritte, neuerStand, zeit, opt.aufraeumenVoll);
+  await einschraenkungenFesthalten(store, raum, opt.vorher, zerlegt.kern);
 
   /* Der unzerlegte Altbestand hat ausgedient, sobald der Kern steht. Er
      bleibt als Sicherung liegen, wird aber nicht mehr gelesen.
@@ -902,9 +1719,22 @@ async function altbestandSichern(store, raum, alt, zeit) {
  */
 async function festschreiben(store, raum, schritte, neuerStand, zeit, aufraeumenVoll = false) {
   lesecacheLeeren(raum);
-  await store.setJSON(JOURNAL(raum), { id: randomBytes(8).toString("hex"), stand: neuerStand, zeit,
-    schritte, pruefsumme: pruefsummeVon(schritte) });
-  await schritteAusfuehren(store, schritte);
+  const sammel = kannSammelSync(store);
+  const id = randomBytes(8).toString("hex");
+  let wertJson = null;
+  if (sammel && schritte.length <= 4) {
+    const prep = schritteVorbereiten(schritte);
+    wertJson = prep.wertJson;
+    const journalObj = { id, stand: neuerStand, zeit, schritte, pruefsumme: prep.pruefsumme };
+    const journalJson = `{"id":${JSON.stringify(id)},"stand":${JSON.stringify(neuerStand)},"zeit":${JSON.stringify(zeit)},"schritte":${prep.schritteJson},"pruefsumme":${JSON.stringify(prep.pruefsumme)}}`;
+    /* Festschreibepunkt: das Journal bekommt immer sein eigenes fh.sync() + dh.sync(). */
+    await store.setJSON(JOURNAL(raum), journalObj, { rohJson: journalJson, rohJsonVon: journalObj });
+  } else {
+    /* Große Mehrfach-Scherben-Schreibungen: kein doppelter wertJson[]+journalJson-RAM-Peak. */
+    await store.setJSON(JOURNAL(raum), { id, stand: neuerStand, zeit, schritte, pruefsumme: pruefsummeVon(schritte) });
+  }
+  await schritteAusfuehren(store, schritte, wertJson);
+  wertJson = null;
   await store.delete(JOURNAL(raum));
   lesecacheLeeren(raum);
 
@@ -969,8 +1799,21 @@ function teileFehler(text) {
     scherbe:Raum:Betrieb:Monat bliebe sonst mehrdeutig). */
 const betriebIdGueltig = (id) => typeof id === "string" && id.length > 0 && !id.includes(":");
 
+function kernHatDatierteSchluessel(k) {
+  if (!istObjekt(k) || !Array.isArray(k.mandanten)) return false;
+  for (const m of k.mandanten) {
+    if (!istObjekt(m)) continue;
+    for (const feld of MONATSFELDER) {
+      const inhalt = m[feld];
+      if (!istObjekt(inhalt)) continue;
+      for (const key of Object.keys(inhalt)) if (monatVon(key)) return true;
+    }
+  }
+  return false;
+}
+
 /** Form der Teile prüfen und in die gespeicherte Gestalt bringen. */
-function teileGeprueft(teile, kernAlt) {
+async function teileGeprueft(teile, kernAlt, info = null) {
   if (!istObjekt(teile)) throw teileFehler("keine Teile");
   const mandantenIds = (k) => (Array.isArray(k.mandanten) ? k.mandanten : [])
     .map((m) => (istObjekt(m) ? m.id : undefined));
@@ -979,7 +1822,7 @@ function teileGeprueft(teile, kernAlt) {
     /* session ist kein Bestandsfeld (D1b/D1c): wie im vollen Weg entfernt, nicht gespeichert und nicht verglichen. */
     const k = ohneSitzung(teile.kern);
     if (!istObjekt(k) || !Array.isArray(k.mandanten)) throw teileFehler("Kern ohne Betriebsliste");
-    if (zerlegen(k).scherben.size) throw teileFehler("Kern mit Monatsdaten");
+    if (kernHatDatierteSchluessel(k)) throw teileFehler("Kern mit Monatsdaten");
     if (JSON.stringify(mandantenIds(k)) !== JSON.stringify(mandantenIds(kernAlt)))
       throw teileFehler("Kern mit anderen Betrieben");
     kern = k;
@@ -992,21 +1835,43 @@ function teileGeprueft(teile, kernAlt) {
   if (new Set(ids).size !== ids.length) throw teileFehler("Betriebskennung doppelt");
   const bekannt = new Set(ids.filter(betriebIdGueltig));
   const scherben = new Map();
+  const weiter = haeppchenUhr();
+  let zaehler = 0;
   for (const s of scherbenRoh) {
     if (!istObjekt(s) || !betriebIdGueltig(s.mandantId) || !bekannt.has(s.mandantId))
       throw teileFehler("Scherbe eines unbekannten Betriebs");
     if (typeof s.monat !== "string" || !MONAT.test(s.monat)) throw teileFehler("Monat ungültig");
     if (!istObjekt(s.felder) || Object.keys(s.felder).some((f) => !MONATSFELDER.includes(f)))
       throw teileFehler("unbekanntes Feld in einer Scherbe");
+    const id = `${s.mandantId}::${s.monat}`;
+    if (scherben.has(id)) throw teileFehler("Scherbe doppelt");
+    const g = info ? info.get(id) : null;
+    const gRein = !!(g && g.s && g.s.felder && scherbeIstRein(g.s));
+    const m0 = s.monat.charCodeAt(0), m1 = s.monat.charCodeAt(1), m2 = s.monat.charCodeAt(2),
+      m3 = s.monat.charCodeAt(3), m5 = s.monat.charCodeAt(5), m6 = s.monat.charCodeAt(6);
     const felder = {};
     for (const f of MONATSFELDER) {
       const w = s.felder[f] === undefined ? {} : s.felder[f];
       if (!istObjekt(w)) throw teileFehler(`${f} ist kein Objekt`);
-      for (const k of Object.keys(w)) if (monatVon(k) !== s.monat) throw teileFehler("Schlüssel außerhalb des Monats");
+      /* P42: Unverändertes, tief eingefrorenes und bereits geprüftes Scherbenfeld aus GELESEN ohne Neu-Scan und Klon durchreichen. */
+      if (gRein && Object.isFrozen(w) && w === g.s.felder[f]) {
+        felder[f] = w;
+        continue;
+      }
+      const ks = Object.keys(w);
+      for (let j = 0; j < ks.length; j++) {
+        if ((++zaehler & (TAKT - 1)) === 0) await weiter();
+        const k = ks[j];
+        const p = k.indexOf("|");
+        if (p < 0 || k.length < p + 8
+          || k.charCodeAt(p + 1) !== m0 || k.charCodeAt(p + 2) !== m1
+          || k.charCodeAt(p + 3) !== m2 || k.charCodeAt(p + 4) !== m3
+          || k.charCodeAt(p + 5) !== 45 || k.charCodeAt(p + 6) !== m5
+          || k.charCodeAt(p + 7) !== m6)
+          throw teileFehler("Schlüssel außerhalb des Monats");
+      }
       felder[f] = { ...w };
     }
-    const id = `${s.mandantId}::${s.monat}`;
-    if (scherben.has(id)) throw teileFehler("Scherbe doppelt");
     scherben.set(id, { mandantId: s.mandantId, monat: s.monat, felder });
   }
   return { kern, scherben };
@@ -1018,8 +1883,11 @@ function teileGeprueft(teile, kernAlt) {
  * @param {{ kern?: object, scherben?: Array<{mandantId: string, monat: string, felder: object}> }} teile
  *   kern: der ganze Kern in zerlegter Form (ohne Monatsdaten); fehlt er, bleibt der gespeicherte.
  *   scherben: je Monat der ganze neue Inhalt der Scherbe; alle Felder leer = Scherbe entfernen.
- * @param {{ erwarteterStand: string|number, erwarteteEpoche: string, durch?: string }} opt
+ * @param {{ erwarteterStand: string|number, erwarteteEpoche: string, durch?: string, paritaet?: boolean, planProtokoll?: object, gelesen?: object }} opt
  *   erwarteterStand und erwarteteEpoche sind Pflicht (ohne sie: Fehler, nichts geschrieben).
+ *   paritaet (Variante C, C5): Plan-Invarianten und Nebenspuren wie bestandSchreiben; Ergebnis dann auch mit planVerworfen.
+ *   Dazu wie dort (C2): `nachweisDurch` nennt im Nachweis des Wirkungsbeginns die Sitzung statt `durch`, und
+ *   `geschrieben` zählt eine entfernte Scherbe nicht mit (schreibeAlles).
  * @returns {Promise<object>} { ok: true, stand, geschrieben, epoche } oder
  *   { ok: false, grund: "konflikt" | "epoche" | "unbestimmt", stand?, epoche? }
  */
@@ -1030,10 +1898,132 @@ export function teileSchreiben(store, raum, teile, opt = /** @type {any} */ ({})
   /* Die Epoche ist Pflicht (Design 2.3): Wer sie nicht kennt, hat nicht neu geladen. */
   if (!epocheGueltig(erwarteteEpoche))
     return Promise.reject(new Error("teileSchreiben: erwarteteEpoche fehlt"));
-  return unterRaumsperre(raum, () => teileSchreibenGesperrt(store, raum, teile, opt));
+  if (opt.paritaet !== true) return unterRaumsperre(raum, () => teileSchreibenGesperrt(store, raum, teile, opt));
+  /* Variante C (C5): mit `paritaet` stellt der Segmentschreiber die Plan-Invarianten von bestandSchreiben her
+     (Art.-16-Nachträge, F36 samt Protokollzeile, Löschbuch, Personenverknüpfungen); siehe paritaetHerstellen.
+     Ohne die Option (Stempeln, Abschluss, Wirkungsbeginn) unverändert. */
+  return unterRaumsperre(raum, async () => {
+    /** @type {{alt: any, planVerworfen?: number}} */ const merk = { alt: null };
+    const r = await teileSchreibenGesperrt(store, raum, teile, opt, merk);
+    await nebenspurenNachSchreiben(store, raum, r, merk, { mandanten: (istObjekt(teile.kern) ? teile.kern : merk.alt || {}).mandanten }, opt);
+    return r;
+  });
 }
 
-async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erwarteteEpoche, durch = "unbekannt" }) {
+/**
+ * Variante C (C5): die Plan-Invarianten von bestandSchreiben auf Kern und übergebenen Scherben — in derselben Reihenfolge
+ * wie dort (Nachträge, dann F36; Wirkungsbeginn und Betriebsfolge folgen im Segmentschreiber). Gerechnet auf dem aus Kern
+ * und Scherben zusammengesetzten Stand; zurück kommen der Kern und je übergebener Scherbe ihr neuer Inhalt (leer
+ * gewordene als leere Scherbe, die der Segmentschreiber entfernt). null = nicht gleichwertig herstellbar (fail-closed,
+ * der Aufrufer schreibt nicht): ein Nachtrag auf einem Monatsfeld (er läse Monate außerhalb der Auswahl) oder eine
+ * Scherbe, die erst durch die Rechnung entstünde.
+ * @param {(schluessel: string) => Promise<any>} scherbeLesen
+ * @param {any} kernAlt gespeicherter Kern @param {any} kern neuer Kern oder null @param {Map<string, any>} scherben
+ */
+async function paritaetHerstellen(scherbeLesen, raum, kernAlt, kern, scherben, info = null) {
+  const kernBasis = kern || kernAlt;
+  const ms = Array.isArray(kernBasis?.mandanten) ? kernBasis.mandanten : [];
+  if (ms.some((x) => istObjekt(x) && Array.isArray(x.modulBerichtigungen)
+    && x.modulBerichtigungen.some((n) => istObjekt(n) && MONATSFELDER.includes(n.feld)))) return null;
+  const hatBerichtigungen = ms.some((x) => istObjekt(x) && Array.isArray(x.modulBerichtigungen));
+  if (!hatBerichtigungen && !kernHatMonatsdaten(kernBasis)) {
+    const heute = betriebstag();
+    const stichJeMandant = new Map();
+    if (Array.isArray(kernAlt?.mandanten)) {
+      for (const a of kernAlt.mandanten) {
+        if (istObjekt(a) && a.id !== undefined) stichJeMandant.set(String(a.id), loeschStichtag(a, heute));
+      }
+    }
+    const fKern = await plandatenFristSichern(scherbeLesen, raum, kernAlt, kernBasis, heute);
+    let verworfen = fKern.verworfen;
+    let ausScherben = null;
+    const weiter = haeppchenUhr();
+    let z = 0;
+    for (const [id, s] of scherben) {
+      const stich = stichJeMandant.get(String(s.mandantId));
+      if (!stich || s.monat > stich.slice(0, 7)) continue;
+      const g = info ? info.get(id) : null;
+      if (g && gleicheEintraege(s, g.s)) continue;
+      let kandidatenJeFeld = null;
+      for (const feld of FRIST_SCHERBENFELDER) {
+        const w = s.felder[feld];
+        if (!istObjekt(w)) continue;
+        const ks = Object.keys(w);
+        let liste = null;
+        for (let i = 0; i < ks.length; i++) {
+          if ((++z & (TAKT - 1)) === 0) await weiter();
+          const k = ks[i];
+          const p = k.indexOf("|");
+          const t = p >= 0 && monatVon(k) ? k.slice(p + 1, p + 11) : null;
+          if (t && t < stich) {
+            if (!liste) liste = [];
+            liste.push(k);
+          }
+        }
+        if (liste) {
+          if (!kandidatenJeFeld) kandidatenJeFeld = [];
+          kandidatenJeFeld.push([feld, w, liste]);
+        }
+      }
+      if (!kandidatenJeFeld) continue;
+      const altS = await scherbeLesen(scherbenSchluessel(raum, s.mandantId, s.monat));
+      let neueFelder = null;
+      for (const [feld, w, liste] of kandidatenJeFeld) {
+        const gespeichert = istObjekt(altS) && istObjekt(altS.felder) && istObjekt(altS.felder[feld]) ? altS.felder[feld] : {};
+        let neuW = null;
+        for (let i = 0; i < liste.length; i++) {
+          const k = liste[i];
+          if (!Object.prototype.hasOwnProperty.call(gespeichert, k)) {
+            if (!neuW) neuW = { ...w };
+            delete neuW[k];
+            verworfen++;
+          }
+        }
+        if (neuW) {
+          if (!neueFelder) neueFelder = { ...s.felder };
+          neueFelder[feld] = neuW;
+        }
+      }
+      if (neueFelder) {
+        if (!ausScherben) ausScherben = new Map(scherben);
+        ausScherben.set(id, { mandantId: s.mandantId, monat: s.monat, felder: neueFelder });
+      }
+    }
+    return { kern: fKern.bestand === kernBasis ? kern : fKern.bestand, scherben: ausScherben || scherben, verworfen };
+  }
+  let b = await inHaeppchen(zusammensetzenSchritte(kernBasis, [...scherben.values()]));
+  if (hatBerichtigungen)
+    b = { ...b, mandanten: b.mandanten.map(berichtigungenAbgleichen) };
+  const f = await plandatenFristSichern(scherbeLesen, raum, kernAlt, b);
+  const z = await zerlegenH(f.bestand);
+  if ([...z.scherben.keys()].some((id) => !scherben.has(id))) return null;
+  const aus = new Map();
+  for (const [id, s] of scherben) aus.set(id, z.scherben.get(id)
+    || { mandantId: s.mandantId, monat: s.monat, felder: Object.fromEntries(MONATSFELDER.map((x) => [x, {}])) });
+  return { kern: z.kern, scherben: aus, verworfen: f.verworfen };
+}
+
+/**
+ * M-6 (E-9, schichtmodell-sperre.mjs): Die erste Beobachtung der Planwirkung schreibt den Wirkungsbeginn je Betrieb
+ * fest — ohne sonst etwas zu ändern (Teilweg mit dem gespeicherten Kern, neuer Stand). Hat jeder Betrieb seinen Wert,
+ * oder wirkt die Planwirkung nicht, wird nichts geschrieben. Kein Kern (Altbestand), liegendes Journal oder ein
+ * unpassender Zeiger: nichts geschrieben (der Betrieb bleibt gesperrt, bis ein Schreibvorgang ihn festschreibt).
+ * @returns {Promise<{ geschrieben: boolean, stand?: string, offen?: boolean }>} offen: nötig, aber nicht geschrieben
+ */
+export function wirkungsbeginnBeobachten(store, raum) {
+  return unterRaumsperre(raum, async () => {
+    let kernRoh;
+    try { kernRoh = await store.getWithMetadata(kernSchluessel(raum), { type: "json" }); } catch (e) { throw unlesbar(raum, "Kern", e); }
+    if (!kernRoh || !istObjekt(kernRoh.data)) return { geschrieben: false };
+    if (wirkungsbeginnFestschreiben(kernRoh.data, kernRoh.data, { raum }) === kernRoh.data) return { geschrieben: false };
+    const r = await teileSchreibenGesperrt(store, raum, {}, { erwarteterStand: kernRoh.metadata?.stand,
+      erwarteteEpoche: kernRoh.metadata?.epoche, durch: "Wirkungsbeginn der Schichtmodelle (erste Beobachtung)" });
+    return r && r.ok ? { geschrieben: true, stand: r.stand } : { geschrieben: false, offen: true };
+  });
+}
+
+async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erwarteteEpoche, durch = "unbekannt", nachweisDurch = undefined, gelesen = undefined },
+  merk = /** @type {{alt: any, planVerworfen?: number} | null} */ (null)) {
   const streng = async (was, arbeit) => {
     try { return await arbeit(); } catch (e) { throw unlesbar(raum, was, e); }
   };
@@ -1061,16 +2051,37 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
     return { ok: false, grund: "epoche", epoche, stand: String(stand) };
   if (String(erwarteterStand) !== String(stand)) return { ok: false, grund: "konflikt", stand: String(stand), epoche };
 
-  const { kern, scherben } = teileGeprueft(teile, kernRoh.data);
+  const gelesenerEintrag = ketteAn() && gelesen && String(gelesen.stand) === String(stand) && gelesen.epoche === epoche
+    ? GELESEN.get(gelesen) || null : null;
+  const info = gelesenerEintrag && gelesenerEintrag.raum === raum ? gelesenerEintrag.info : null;
+  let { kern, scherben } = await teileGeprueft(teile, kernRoh.data, info);
+  if (merk) {
+    /* Variante C (C5): Parität mit bestandSchreiben (paritaetHerstellen); bereits gelesene Scherben aus info. */
+    const scherbeLesen = (k) => {
+      const g = info ? info.get(scherbenKennung(raum, k)) : null;
+      return g ? Promise.resolve(g.s) : streng("Scherbe", () => store.get(k, { type: "json" }));
+    };
+    const p = await paritaetHerstellen(scherbeLesen, raum, kernRoh.data, kern, scherben, info);
+    if (!p) return unbestimmt;
+    ({ kern, scherben } = p);
+    merk.alt = kernRoh.data;
+    merk.planVerworfen = p.verworfen;
+  }
   const neuerStand = stand + 1;
   const zeit = new Date().toISOString();
-  const kernNeu = kern || kernRoh.data;
+  /* Wirkungsbeginn je Betrieb (E-9): wie im vollen Weg aus dem gespeicherten Kern übernommen oder festgeschrieben. */
+  const kernNeu = ruheFortschreiben(kernRoh.data, betriebsfolgeFortschreiben(kernRoh.data,
+    wirkungsbeginnFestschreiben(kernRoh.data, kern || kernRoh.data,
+      { durch: merk && typeof nachweisDurch === "string" && nachweisDurch ? nachweisDurch : durch, jetzt: zeit, raum })),
+  betriebstag());
   const abdNeu = { ...abd, kern: kernAbdruck(kernNeu) };
   let geschrieben = abdNeu.kern !== abd.kern ? 1 : 0;
   /** @type {Array<{art: "setzen"|"loeschen", schluessel: string, wert?: any, metadata?: object}>} */
   const schritte = [{ art: "setzen", schluessel: kernSchluessel(raum), wert: kernNeu,
     metadata: { zeit, durch, stand: neuerStand, epoche } }];
+  const weiter = haeppchenUhr();
   for (const [id, s] of scherben) {
+    await weiter();
     const leer = MONATSFELDER.every((f) => Object.keys(s.felder[f]).length === 0);
     const schluessel = scherbenSchluessel(raum, s.mandantId, s.monat);
     if (leer) {
@@ -1079,10 +2090,11 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
       await streng(`Scherbe ${schluessel}`, () => store.get(schluessel, { type: "json" }));
       delete abdNeu[id];
       schritte.push({ art: "loeschen", schluessel });
-      geschrieben++;
+      if (!merk) geschrieben++;
       continue;
     }
-    const a = abdruck(s);
+    const g = info ? info.get(id) : null;
+    const a = g && gleicheEintraege(s, g.s) ? await gelesenerAbdruck(g) : await abdruckH(s);
     if (abd[id] === a) continue;
     abdNeu[id] = a;
     schritte.push({ art: "setzen", schluessel, wert: s });
@@ -1090,7 +2102,10 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   }
   schritte.push({ art: "setzen", schluessel: STAND(raum, neuerStand), wert: { abdruecke: abdNeu, zeit, durch } });
   schritte.push({ art: "setzen", schluessel: STAND_ZEIGER(raum), wert: { nr: neuerStand, zeit, epoche } });
+  await zugaengeVorRueckkehrBeenden(store, raum, kernRoh.data, kernNeu);
+  schreiberMerken(raum, neuerStand, zeit);
   await festschreiben(store, raum, schritte, neuerStand, zeit);
+  await einschraenkungenFesthalten(store, raum, kernRoh.data, kernNeu);
   return { ok: true, stand: String(neuerStand), geschrieben, epoche };
 }
 
@@ -1144,17 +2159,86 @@ async function auswahlLesen(store, raum, waehle) {
   const gewaehlt = waehle(kernRoh.data);
   if (!Array.isArray(gewaehlt)) return null;
   const wahl = new Set(gewaehlt);
-  const liste = [];
   /* In der Reihenfolge des Verzeichnisses — wie bestandLesenStreng, damit der zusammengesetzte Betrieb dieselbe
-     Schlüsselfolge trägt wie im vollen Weg. */
-  for (const b of blobs) {
-    if (!wahl.has(scherbenKennung(raum, b.key))) continue;
+     Schlüsselfolge trägt wie im vollen Weg. W150: gleichzeitig, begrenzt; Ergebnis und erster Fehler wie nacheinander.
+     W16B-2: mit getWithMetadata(GETEILT_LESEN) geteilt und tief eingefroren (bestehende GETEILT- und ABDRUCK_JE_ETAG-Grenzen
+     bleiben unverändert), Abdrücke in GELESEN für teileSchreiben({ gelesen }). */
+  const mitEtag = !!(ketteAn() && store && typeof store.getWithMetadata === "function");
+  const rohListe = await begrenztGleichzeitig(blobs.filter((b) => wahl.has(scherbenKennung(raum, b.key))), async (b) => {
+    const kennung = scherbenKennung(raum, b.key);
+    if (mitEtag) {
+      const r = await streng(`Scherbe ${b.key}`, () => store.getWithMetadata(b.key, GETEILT_LESEN));
+      const s = r ? r.data : null;
+      if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, "verschwunden oder leer");
+      return { s, kennung, etag: typeof r.etag === "string" && r.etag ? r.etag : null,
+        inhalt: typeof r.inhalt === "string" && r.inhalt ? r.inhalt : null };
+    }
     const s = await streng(`Scherbe ${b.key}`, () => store.get(b.key, { type: "json" }));
     if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, "verschwunden oder leer");
-    liste.push(s);
+    return { s, kennung, etag: null, inhalt: null };
+  });
+  const liste = [];
+  let info = null;
+  if (mitEtag) {
+    info = new Map();
+    const weiter = haeppchenUhr();
+    for (const { s, kennung, etag, inhalt } of rohListe) {
+      await weiter();
+      liste.push(s);
+      if ((!inhalt && !etag) || !s || typeof s !== "object" || typeof s.monat !== "string") continue;
+      if (`${s.mandantId}::${s.monat}` !== kennung) continue;
+      await tiefEinfrierenH(s);
+      info.set(kennung, { s, etag: inhalt || etag, h: null });
+    }
+  } else {
+    for (const { s } of rohListe) liste.push(s);
   }
-  return { bestand: zusammensetzen(kernRoh.data, liste), stand: String(stand), epoche,
+  /* W139: in Häppchen (dasselbe Ergebnis wie zusammensetzen). */
+  const erg = { bestand: await inHaeppchen(zusammensetzenSchritte(kernRoh.data, liste)), stand: String(stand), epoche,
     zeit: kernRoh.metadata?.zeit || null, durch: kernRoh.metadata?.durch || null };
+  if (info) {
+    GELESEN.set(erg, { raum, info });
+    if (info.size === liste.length) {
+      scherbenIdsMerken(erg, kernRoh.data, liste);
+      if (!kernHatMonatsdaten(kernRoh.data) && Array.isArray(erg.bestand?.mandanten)) {
+        const jeMandant = new Map();
+        const unrein = new Set();
+        for (const s of liste) {
+          if (!s || typeof s.mandantId !== "string" || typeof s.monat !== "string") continue;
+          if (!scherbeIstRein(s)) { unrein.add(s.mandantId); continue; }
+          let ms = jeMandant.get(s.mandantId);
+          if (!ms) { ms = new Map(); jeMandant.set(s.mandantId, ms); }
+          if (ms.has(s.monat)) { unrein.add(s.mandantId); continue; }
+          ms.set(s.monat, s);
+        }
+        /* W58 F-06: Eine doppelt vergebene Betriebskennung im Raum wird nicht zusammengesetzt (wie monatsfelderUebernehmen). */
+        const gesehenIds = new Set();
+        const doppelteIds = new Set();
+        for (const m of erg.bestand.mandanten) {
+          if (m && typeof m === "object" && typeof m.id === "string") {
+            if (gesehenIds.has(m.id)) doppelteIds.add(m.id); else gesehenIds.add(m.id);
+          }
+        }
+        for (const m of erg.bestand.mandanten) {
+          if (!m || typeof m !== "object" || typeof m.id !== "string" || unrein.has(m.id) || doppelteIds.has(m.id)) continue;
+          const ms = jeMandant.get(m.id);
+          if (!ms || !ms.size) continue;
+          for (const feld of MONATSFELDER) {
+            const feldObj = m[feld];
+            if (!feldObj || typeof feldObj !== "object" || Array.isArray(feldObj)) continue;
+            const nachMonat = new Map();
+            for (const [mon, s] of ms) {
+              const f = s.felder && s.felder[feld];
+              if (f && typeof f === "object" && !Array.isArray(f) && Object.keys(f).length > 0) nachMonat.set(mon, f);
+            }
+            Object.freeze(feldObj);
+            monatsTeileMerken(feldObj, nachMonat);
+          }
+        }
+      }
+    }
+  }
+  return erg;
 }
 
 /**
@@ -1172,8 +2256,14 @@ export async function unveraenderteScherben(store, raum, erwarteterStand, aktuel
   /* WP-48.6: Mit aktuellem Stand (oder ohne) zählen nur die Kennungen — dieselben, die zerlegen bildet;
      kein Abdruck nötig. Sonst die Abdrücke, unveränderte aus dem Lesen (segmente: true). */
   if (ketteAn() && (erwarteterStand === null || erwarteterStand === undefined
-      || String(erwarteterStand) === String(aktuell.stand))) return scherbenKennungen(ohneSitzung(aktuell.bestand));
-  const abd = abdrueckeVon(zerlegen(ohneSitzung(aktuell.bestand)), GELESEN.get(aktuell) || null);
+      || String(erwarteterStand) === String(aktuell.stand))) {
+    const gemerkt = SCHERBEN_IDS.get(aktuell);
+    if (gemerkt && gemerkt.bestand === aktuell.bestand) return new Set(gemerkt.ids);
+    return inHaeppchen(scherbenKennungenSchritte(ohneSitzung(aktuell.bestand)));
+  }
+  const gelesenerEintrag = GELESEN.get(aktuell) || null;
+  const abd = await abdrueckeVon(await zerlegenH(ohneSitzung(aktuell.bestand)),
+    gelesenerEintrag && gelesenerEintrag.raum === raum ? gelesenerEintrag.info : null);
   const ids = Object.keys(abd).filter((id) => id !== "kern");
   if (erwarteterStand === null || erwarteterStand === undefined
       || String(erwarteterStand) === String(aktuell.stand)) return new Set(ids);

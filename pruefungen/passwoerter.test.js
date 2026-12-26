@@ -17,8 +17,9 @@
    ========================================================================== */
 
 import { describe, it, expect } from "vitest";
+import { randomBytes, scrypt as nodeScrypt } from "node:crypto";
 import { passwortAblegen, passwortPruefen, pruefeRegel, veraltet, normalform,
-  MINDESTLAENGE, HOECHSTLAENGE } from "../server/lib/passwoerter.mjs";
+  MINDESTLAENGE, HOECHSTLAENGE, SCRYPT_KENNWERTE } from "../server/lib/passwoerter.mjs";
 
 /* Dieselbe Bedeutung, zwei Schreibweisen: „café" mit fertigem é (U+00E9)
    und mit angehängtem Akzent (U+0065 U+0301). Was ein Gerät liefert,
@@ -94,7 +95,8 @@ describe("Die Ablage", () => {
     const teile = a.split("$");
     expect(teile).toHaveLength(6);
     expect(teile[0]).toBe("s1");
-    expect(Number(teile[1])).toBe(32768);
+    expect(Number(teile[1])).toBe(131072);
+    expect(SCRYPT_KENNWERTE.N).toBe(131072);
     expect(Number(teile[2])).toBe(8);
     expect(Number(teile[3])).toBe(1);
     expect(Buffer.from(teile[4], "base64")).toHaveLength(16);   // Salz
@@ -136,9 +138,23 @@ describe("Die Ablage", () => {
   it("erkennt veraltete Kennwerte", async () => {
     const a = await passwortAblegen("drei kleine hunde am strand");
     expect(veraltet(a)).toBe(false);
+    expect(veraltet("s1$32768$8$1$AAAA$BBBB")).toBe(true);
     expect(veraltet("s1$16384$8$1$AAAA$BBBB")).toBe(true);
-    expect(veraltet("s0$32768$8$1$AAAA$BBBB")).toBe(true);
+    expect(veraltet("s0$131072$8$1$AAAA$BBBB")).toBe(true);
     expect(veraltet("")).toBe(true);
+  }, 30000);
+
+  it("verifiziert weiterhin echte Alt-Prüfwerte mit N=32768 und markiert sie als veraltet", async () => {
+    const klar = "alte wortfolge mit bestand 2026";
+    const salz = randomBytes(16);
+    const altHash = await new Promise((resolve, reject) => {
+      nodeScrypt(normalform(klar), salz, 32, { N: 32768, r: 8, p: 1, maxmem: 128 * 32768 * 8 * 2 },
+        (err, buf) => (err ? reject(err) : resolve(buf)));
+    });
+    const altAblage = `s1$32768$8$1$${salz.toString("base64")}$${altHash.toString("base64")}`;
+    expect(veraltet(altAblage)).toBe(true);
+    expect(await passwortPruefen(klar, altAblage)).toBe(true);
+    expect(await passwortPruefen("falsches passwort hier", altAblage)).toBe(false);
   }, 30000);
 });
 

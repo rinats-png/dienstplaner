@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { lage, geschuetzte, main as naechstesPaket } from "../werkzeug/naechstes-paket.mjs";
 
 vi.setConfig({ testTimeout: 60000 });
 
@@ -129,65 +130,6 @@ describe("acc45-backlog: bereit, brief, fortschritt", () => {
   it("das erzeugte JSON im Repo enthält keine lokalen Felder", async () => {
     const json = await readFile(path.join(REPO, "docs", "acc45", "work-packages.json"), "utf8");
     for (const f of BL.LOKALE_FELDER) expect(json).not.toContain(`"${f}"`);
-  });
-});
-
-describe("naechstes-paket: die ersten ausführbaren Pakete, nur lesend", () => {
-  let NP;
-  beforeAll(async () => { NP = await import("../werkzeug/naechstes-paket.mjs"); });
-  /* Feste Daten: Rang nach Priorität, dann offenem Aufwand, dann ID; nur READY/IN_PROGRESS mit erfüllten Abhängigkeiten. */
-  const basis = () => BL.paketeAus(FIXTURE);
-  const mit = (id, teil) => (liste) => liste.map((p) => (p.id === id ? { ...p, ...teil } : p));
-  const bau = () => [
-    mit("WP-10", { prio: "P2", aufwandPT: { min: 1, max: 1 } }),
-    mit("WP-13", { prio: "P0", aufwandPT: { min: 4, max: 4 }, konfliktzonen: ["App.jsx"], notiz: "Rest laut Plan" }),
-    mit("WP-02", { prio: "P1", aufwandPT: { min: 2, max: 2 } }),
-    mit("WP-09", { prio: "P1", aufwandPT: { min: 2, max: 2 } }),
-  ].reduce((l, f) => f(l), basis());
-
-  it("Rang: P0 vor P1 vor P2, dann kleinerer offener Aufwand, dann ID; BLOCKED und unerfüllte Abhängigkeiten fehlen", () => {
-    const l = NP.naechste(bau());
-    expect(l.map((x) => x.id)).toEqual(["WP-13", "WP-02", "WP-09", "WP-10"]);
-    expect(l.map((x) => x.id)).not.toContain("WP-11");
-    expect(l.map((x) => x.id)).not.toContain("WP-12");
-    expect(NP.naechste(bau(), 2).map((x) => x.id)).toEqual(["WP-13", "WP-02"]);
-    expect(l[0]).toMatchObject({ status: "IN_PROGRESS", konfliktzonen: ["App.jsx"], notiz: "Rest laut Plan" });
-  });
-
-  it("extern und bedingt werden nie vorgeschlagen", () => {
-    const l = bau().map((p) => (p.id === "WP-13" ? { ...p, strang: "extern", wartezeitAT: { min: 1, max: 1 } } : p.id === "WP-02" ? { ...p, bedingt: true } : p));
-    expect(NP.naechste(l).map((x) => x.id)).toEqual(["WP-09", "WP-10"]);
-  });
-
-  it("main: Text mit Konfliktzonen-Hinweis und Exit 0; --json ist gültig; Exit 1 ohne Paket; Exit 2 bei falschem Aufruf", () => {
-    const s = sammeln();
-    expect(NP.main([], s.say, bau())).toBe(0);
-    expect(s.text()).toMatch(/^1\. WP-13 {2}P0 .*IN_PROGRESS/);
-    expect(s.text()).toContain("Konfliktzonen: App.jsx (ein Schreiber zur Zeit, docs/acc45/AGENTS.md)");
-    expect(s.text()).toContain("Konfliktzonen: keine");
-    const j = sammeln();
-    expect(NP.main(["--json", "--anzahl", "2"], j.say, bau())).toBe(0);
-    expect(JSON.parse(j.text()).map((x) => x.id)).toEqual(["WP-13", "WP-02"]);
-    const leer = BL.paketeAus(FIXTURE).filter((p) => ["WP-01", "WP-03", "WP-15", "WP-11"].includes(p.id));
-    const k = sammeln();
-    expect(NP.main([], k.say, leer)).toBe(1);
-    expect(k.text()).toMatch(/Kein ausführbares Paket/);
-    expect(JSON.parse((() => { const x = sammeln(); NP.main(["--json"], x.say, leer); return x.text(); })())).toEqual([]);
-    expect(NP.main(["--json"], () => {}, leer)).toBe(1);
-    expect(NP.main(["--anzahl", "0"], () => {}, bau())).toBe(2);
-    expect(NP.main(["--bogus"], () => {}, bau())).toBe(2);
-  });
-
-  it("schreibt nichts: Quelltext enthält keinen Schreib- oder Netzaufruf", async () => {
-    const q = await readFile(path.join(REPO, "werkzeug", "naechstes-paket.mjs"), "utf8");
-    expect(q).not.toMatch(/writeFile|appendFile|execFile|spawn|fetch\(|child_process/);
-  });
-
-  it("auf dem lebenden Backlog: Exit 0 oder 1, nie ein BLOCKED- oder externes Paket", () => {
-    const s = sammeln();
-    const exit = NP.main(["--json", "--anzahl", "50"], s.say);
-    expect([0, 1]).toContain(exit);
-    for (const x of JSON.parse(s.text())) { expect(x.status).not.toBe("BLOCKED"); expect(x.strang).not.toBe("extern"); }
   });
 });
 
@@ -440,5 +382,92 @@ describe("test-kurz: Zusammenfassung, Exit-Code genau, Sperre, keine Befehlsinje
     let lebt = true;
     try { process.kill(kindPid, 0); } catch { lebt = false; }
     expect(lebt).toBe(false);
+  });
+});
+
+/* W229: Paketwahl aus der SSOT (werkzeug/naechstes-paket.mjs). */
+describe("naechstes-paket: Lage bereit / blockiert / Schreibkonflikt", () => {
+  const paket = (id, status, { abh = [], zonen = [], ...s } = {}) => ({
+    id, titel: id, strang: "acc45", prio: "P2", aufwandPT: { min: 1, max: 1 }, abhaengigkeiten: abh, status,
+    konfliktzonen: zonen, pr: [],
+    stufen: status === "INTEGRATED" ? { integriert: { wert: true, beleg: "Merge x" } } : {},
+    steuerung: { stand: "2026-12-07", pruefung: "sonnet", ...s },
+  });
+  const ids = (liste) => liste.map((e) => e.id);
+
+  it("Abschluss einer Abhängigkeit macht ein BLOCKED-Paket ohne Handarbeit bereit", () => {
+    const vorher = [paket("A", "REVIEW"), paket("B", "BLOCKED", { abh: ["A"] })];
+    expect(ids(lage(BL.paketeAus(vorher)).blockiert)).toEqual(["B"]);
+    const nachher = lage(BL.paketeAus([paket("A", "INTEGRATED"), vorher[1]]));
+    expect(ids(nachher.bereit)).toEqual(["B"]);
+  });
+
+  it("Blockadegrund, Schreibkonflikt (Datei, Ordner, Zone), Rang, historisch und Altbestand", () => {
+    const alt = { ...paket("ALT", "READY"), steuerung: undefined };
+    const l = lage(BL.paketeAus([
+      paket("LAEUFT", "IN_PROGRESS", { schreibbereich: ["src/a.js", "deploy/"], zonen: ["daten.mjs"] }),
+      paket("DATEI", "READY", { schreibbereich: ["src/a.js"] }),
+      paket("ORDNER", "READY", { schreibbereich: ["deploy/x.sh"] }),
+      paket("ZONE", "READY", { zonen: ["daten.mjs"] }),
+      paket("SPAET", "READY", { schreibbereich: ["src/b.js"] }),
+      paket("ZUERST", "READY", { schreibbereich: ["src/b.js"], rang: 1 }),
+      paket("GESPERRT", "IN_PROGRESS", { blockade: "Betreiber", schreibbereich: ["src/c.js"] }),
+      paket("C", "READY", { schreibbereich: ["src/c.js"] }),
+      paket("WEG", "READY", { historisch: "gebaut" }),
+      alt,
+    ]));
+    expect(ids(l.offen)).toEqual([]); // LAEUFT schreibt in deploy/ ohne Freigabe
+    expect(ids(l.bereit)).toEqual(["ZUERST", "C"]);
+    expect(ids(l.konflikt).sort()).toEqual(["DATEI", "SPAET", "ZONE"]);
+    expect(ids(l.blockiert).sort()).toEqual(["GESPERRT", "LAEUFT", "ORDNER"]);
+    expect(l.altbestand).toBe(1);
+  });
+
+  it("geschützte Pfade: ohne eingetragene Freigabe weder startbar noch abschließbar", () => {
+    for (const x of ["deploy/", "deploy", "deploy/a/b.sh", "Dockerfile", ".github/", ".github/workflows/x.yml", "tor/tor.sh"])
+      expect(geschuetzte([x]), x).toEqual([x]);
+    for (const x of ["deployment.md", "docs/Dockerfile.md", ".github/CODEOWNERS", "server/tor.mjs"]) expect(geschuetzte([x]), x).toEqual([]);
+    const bau = (extra) => lage(BL.paketeAus(["READY", "REVIEW", "IN_PROGRESS"].map((st) =>
+      paket(st, st, { schreibbereich: [`deploy/${st}`], ...extra }))));
+    const ohne = bau({});
+    expect([...ohne.bereit, ...ohne.offen, ...ohne.konflikt]).toEqual([]);
+    expect(ohne.blockiert).toHaveLength(3);
+    const mit = bau({ freigabe: "Betreiber 07.12." });
+    expect(ids(mit.bereit)).toEqual(["READY"]);
+    expect(ids(mit.offen).sort()).toEqual(["IN_PROGRESS", "REVIEW"]);
+    expect(BL.pruefeQuelle(BL.paketeAus([paket("X", "READY", { schreibbereich: ["./deploy/x"] })]))).toHaveLength(1);
+  });
+
+  it("BLOCKED ohne Grund und Abhängigkeit: Quellfehler, nie bereit", () => {
+    const p = BL.paketeAus([paket("X", "BLOCKED")]);
+    expect(BL.pruefeQuelle(p)).toEqual(["X: BLOCKED ohne Blockadegrund und ohne Abhängigkeit"]);
+    expect(lage(p).bereit).toEqual([]);
+    expect(ids(lage(p).blockiert)).toEqual(["X"]);
+    expect(naechstesPaket([], () => {}, p)).toBe(2);
+  });
+
+  it("Repository-Stand: nichts Geschütztes ohne Freigabe ist startbar oder abschließbar; W226 wartet auf den Betreiber", () => {
+    const pakete = BL.paketeAus();
+    const l = lage(pakete);
+    for (const e of [...l.bereit, ...l.offen, ...l.konflikt]) {
+      const s = pakete.find((p) => p.id === e.id).steuerung;
+      if (!s.freigabe) expect(geschuetzte(s.schreibbereich), e.id).toEqual([]);
+    }
+    const w226 = pakete.find((p) => p.id === "W226");
+    if (!BL.ERLEDIGT.includes(w226.status)) expect(l.blockiert.find((e) => e.id === "W226").gruende.join()).toMatch(/Betreiberfreigabe/);
+  });
+
+  it("ungültige Steuerangaben: pruefen meldet sie, die Ausgabe endet mit 2", () => {
+    const p = BL.paketeAus([paket("X", "READY", { pruefung: "haiku", blockade: " " })]);
+    expect(BL.pruefeQuelle(p)).toHaveLength(2);
+    expect(naechstesPaket([], () => {}, p)).toBe(2);
+  });
+
+  it("Repository-Stand: Quelle gültig, kein überholtes Paket wird vorgeschlagen", () => {
+    const zeilen = [];
+    expect([0, 1]).toContain(naechstesPaket(["--json"], (s) => zeilen.push(s)));
+    const l = JSON.parse(zeilen.join("\n"));
+    const alle = [...l.offen, ...l.bereit, ...l.konflikt, ...l.blockiert].map((e) => e.id);
+    for (const id of ["RST-3", "WEBSITE-W3b", "ABN-S2-de", "WP-I9"]) expect(alle).not.toContain(id);
   });
 });

@@ -318,3 +318,70 @@ Erster Lauf (Kopf d50499ea, Serie): M1–M17, 16 getötet, 1 überlebend (M13, g
 - **Rechte:** Wege nur über `planerAktionErlaubt` (daten.mjs und Aktion); Benutzerkennung aus `sitzung.person` — Annahme, dass die Personenkennung stabil und namensfrei ist; Leitung ohne Person kann Verbessern nicht nutzen (gewollt, fail closed).
 - **Datenintegrität:** Rücknahme verlangt alle Schlüssel exakt; der Datensatz liegt am Betrieb und wird nur von dieser Aktion geschrieben (NUR_SERVER, `bestand-anlegen` verwirft, PUT füllt zurück); die Wiederherstellung verwirft ihn jetzt auch für Planvorschlag-Datensätze (Verhaltensänderung gegenüber #614). Zwischen Liste und Übernahme schützt der Basis-Fingerprint (Monat ± 31 Tage); `freigaben` ist nicht Teil der Basis, darum eigene Prüfung.
 - **Veröffentlichung:** Prüfung über `freigegebeneMonate` je Weg; der Entwurfsweg ist die bestehende Rücknahme der Freigabe (Kehrseite oben). Die Rangregel in der Nachrechnung ist wie B5-M1 in PR-A in allen gebauten Fällen durch „Befund weg“ und „kein neuer Befund“ schon erfüllt (siehe Mutation M13).
+
+## PR-C (Teil 1) Oberfläche: Aktionen, Liste der Rücknahmen, Komponente (eingehängt in Teil 2, siehe unten)
+
+Stand von Teil 1: Komponente und Aktionen waren fertig und geprüft, aber noch NICHT in eine Ansicht eingehängt (eingehängt in Teil 2). Das Einhängen verändert gepinnte Dateien (`src/ansichten/planer-vorschlag.jsx`, `monatsplan.jsx`) und braucht eine ausdrückliche Pin-Freigabe des Betreibers.
+
+| Teil | Datei | Inhalt |
+|---|---|---|
+| Server | `server/lib/planer-verbessern-aktion.mjs`, `server/funktionen/daten.mjs` | neuer Weg `POST /api/planer-verbessern-rueckgaengig-liste { ym }` (nur lesen, Leitung/Planung, Bremse „lesen“): offene Verbessern-Datensätze des Monats im eigenen Betrieb; je Eintrag Kennung, Monat, Zahl, Zeitraum, Frist und `gesperrt` (T0-Sichtbarkeitssperre je Eintrag, dieselbe Prüfung wie die Rücknahme); nie Person|Tag, Namen, Vorwerte, Zeitpunkt; Planvorschlag-Datensätze erscheinen nicht (und die Planvorschlag-Liste zeigt keine Verbessern-Datensätze) |
+| Client | `src/lib/planer-aktionen.js`, `src/speicher.js` | sieben Aktionen `planerVerbessernErzeugen` (Hintergrundauftrag mit Abfrage, Fortschritt, Abbruch), `…Pruefen`, `…Uebernehmen` (sendet `nichtBewertetBestaetigt` nur auf ausdrückliche Meldung), `…Ablehnen`, `…RueckgaengigListe`, `…RueckgaengigPruefen`, `…RueckgaengigAusfuehren`; Wege-Positivliste des Clients um die fünf Wege erweitert |
+| Texte | `src/lib/planer-oberflaeche.js` | Kennung `angeheftet` ergänzt; `bereits-abgelehnt` macht die gehaltene Liste unbrauchbar; Anzeigehilfen `verbessernZeilen`, `verbessernWirkungText`, `verbessernWarnungAnzeige`, `verbessernNichtBewertetTexte` |
+| Komponente | `src/komponenten/planer-verbessern.jsx` (`PlanerVerbessern`, `PlanerVerbessernAnsicht`) | Liste mit Auswahl, Prüfen, Nicht-Bewertetes ausdrücklich bestätigen (Pflicht aus Review #623 C6), Übernehmen, Alle ablehnen, Liste der Rücknahmen (gesperrte Einträge aus, mit Grund und Folge, C7), Rücknahme-Prüfung mit Warnung, Bestätigung; Lade-, Fehler-, Leerzustand; Monatsbindung; nur Leitung/Planung |
+| Prüfungen | `pruefungen/intelligence-planer-verbessern-rueckliste.test.js` (Server), `…-aktionen.test.js` (Client), `…-ui.test.js` (Komponente) | Rollen, Rumpf, Inhalt ohne Personendaten, Trennung der Listen und Betriebe, T0-Sperre, Frist; Wege/Felder/Fehlerfälle 409/410/422/429/503, Hintergrundauftrag; Ablauf, Fehler, Rücknahme, Monatswechsel, Mehrfachklick |
+
+Ablage: Die Komponente liegt bewusst in `src/komponenten/` und nicht in `src/ansichten/`: Eine neue Datei unter `src/ansichten/` würde die Kennzahlen der V4-Wächter (`v4-3b-querschnitt-1/-2`: Dateien 37, Zeilen 7266, farbrein 23, …) ändern. Beim Einhängen entscheidet der Betreiber, ob die Datei dorthin umzieht und die Pins folgen.
+
+## PR-C (Teil 2) Einhängen im Monatsplan (Branch `acc45/verbessern-einhaengen`)
+
+**Pin-Freigabe:** vom Betreiber genehmigt 30.11.2026 13:13: `src/ansichten/monatsplan.jsx` 225 → 227 Zeilen, nur für das Einhängen (ein Import, eine Einsatzzeile), nichts sonst. `src/ansichten/planer-vorschlag.jsx` bleibt 419 Zeilen (Querschnitt 7266 unverändert, die Komponente liegt weiter unter `src/komponenten/`). Die Fixture `pruefungen/fixtures/v4-radiusstufen-basis.json` bleibt unverändert: sie hält die Basis (git show) der Radius-Literale, nicht den aktuellen Stand (die Zeilenzahl 225 steht in keiner Fixture; die neue Prüfung hält jetzt 227).
+
+| Teil | Datei | Inhalt |
+|---|---|---|
+| Einsatz | `src/ansichten/monatsplan.jsx` | `import { PlanerVerbessern } from "../komponenten/planer-verbessern.jsx";` und `{PLANER_AN && <PlanerVerbessern m={m} ym={ym} sitz={sitz} akt={akt} />}` unter dem Planvorschlag; ohne Freigabe des Planers (`PLANER_AN`) keine Fläche; Leitung und Planung (nicht Demo, nicht ohne Aktion) sehen sie geschlossen; es wird erst nach „Verbessern anzeigen“ und „Plan begutachten“ gerechnet |
+| Prüfung | `pruefungen/intelligence-planer-verbessern-einbindung.test.js` | Quelltext (ein Import, eine Zeile, hinter `PLANER_AN`, Pins 227/419), gerenderter Monatsplan je Rolle (Leitung/Planung ja; Schichtverantwortung, Betriebsrat, Beschäftigte, Demo, fehlende Aktion nein; Planvorschlag bleibt), Flächennamen der Browserprobe |
+| Browser | `e2e/intelligence-planer-verbessern.spec.mjs` | Testumgebung wie `intelligence-planer.spec.mjs`: geschlossene Fläche (axe), „Plan begutachten“ → 202 → Ergebnis, nichts übernommen (axe), Tastatur, Rollen ohne Fläche, dunkles Thema (axe); Flächen `verbessern-geschlossen`, `verbessern-begutachtet`, `verbessern-dunkel-offen`, keine Ausnahmen |
+
+**Nicht Teil dieses PR:** Übernahme und Rücknahme im Browser gegen den Testserver (nur Komponententest `…-ui.test.js` und Servertests); fachliche Abnahme der Verbesserungen; die Karte der Intelligence-Steuerung (Hauptschalter, Frage) bleibt wie bei B1.
+
+## PR-C (Teil 3) Ziel der Übernahme: Entwurf oder Plan, Oberfläche nennt es (Branch `i9/verbessern-oberflaeche`)
+
+Nur hinter dem bestehenden Planer-Schalter (`PLANER_AN`) und dem Entwurfsmodell (`ENTWURFSMODELL_AN`, Marke je Betrieb); in Produktion bleibt alles AUS. Keine Datei unter `server/lib/engine/`, `deploy/`, `.github/workflows/` berührt. Nur synthetische Daten.
+
+**Lücke:** Seit P18-12 schreibt die Übernahme im Monat mit Version in den Entwurf, die Oberfläche sagte aber nur „Übernahme gespeichert“ und (bei `planFreigegeben`) „Beschäftigte sehen die Änderung“. Das Ziel stand nirgends in der Antwort.
+
+| Teil | Datei | Inhalt |
+|---|---|---|
+| Server (additiv) | `server/lib/planer-verbessern-aktion.mjs` | Feld `ziel` (`entwurf` oder `plan`, nur diese zwei Werte, EINE Quelle `entwurfsziel`) in der Antwort von `planer-verbessern` (Liste), `planer-verbessern-uebernahme` (Prüfung und Schreiben), `planer-verbessern-rueckgaengig` (Prüfung und Schreiben) und je Eintrag von `planer-verbessern-rueckgaengig-liste` (dort das Ziel des Datensatzes, auch wenn gesperrt). Wechselt das Ziel zwischen Start und Abschluss der Berechnung, gilt die Liste als veraltet (`seit-vorschlag-geaendert`). Absagen tragen kein `ziel`. Keine Änderung an Rechten, Rumpf, Sperren, Mitteilungen (`versandt: false` unverändert) |
+| Oberfläche | `src/komponenten/planer-verbessern.jsx` | Liste nennt das Ziel („nichts automatisch veröffentlicht“, Veröffentlichen ist der eigene Schritt „Veröffentlichen …“ im Monatsplan); Bestätigungshinweis, Ergebnis („Übernahme im Entwurf gespeichert“, „veröffentlichter Plan unverändert“), Eintrag der Rücknahme-Liste („im Entwurf“) und Rücknahme-Hinweis je Ziel; Weg „eigenen Plan behalten/trotzdem“ spricht im Entwurf von „Veröffentlichen …“ (der Wortlaut aus W67 bleibt unverändert und gepinnt). Unbekanntes oder fehlendes Ziel: keine Aussage zum Ziel, nie die Behauptung „Entwurf“; der Satz „Beschäftigte sehen die Änderung“ entfällt im Entwurf |
+| Tests | `pruefungen/intelligence-planer-verbessern-ui.test.js` (Abschnitt 7, 6 Tests), `pruefungen/entwuerfe-p18-12-ki-herkunft.test.js` (3 Tests: Ziel je Weg, gesperrter Eintrag, Negativ Betriebsrat/Kunde/Beschäftigte/Schichtleitung 403 ohne `ziel` und fremder Betrieb `vorschlag-unbekannt`), angepasst `…-aktion.test.js`, `…-rueckliste.test.js` | Mutationen UI: M1 Ziel immer „entwurf“, M2 Ergebnis ohne Ziel, M3 `planFreigegeben` im Entwurf, M4 Rücknahme-Hinweis, M5 Liste ohne Ziel, M7 Bestätigungshinweis: alle rot; M6 (Ziel je Eintrag nicht durch `zielVon` gereicht): gleichwertig, weil `...e` das Feld ohnehin trägt und nur der exakte Wert `entwurf` ausgewertet wird |
+| Browser | `e2e/intelligence-planer-verbessern-uebernahme.spec.mjs` | zusätzlich: Ziel-Absatz sichtbar, Ziel `plan` und `versandt: false` vom Server, Fokus auf der Ergebnisüberschrift, Tastatur auf „Übernahme bestätigen“, axe auf „geprüft“, „übernommen“ und „Rücknahme geprüft“ (`verbessern-geprueft`, `verbessern-uebernommen`, `verbessern-rueck-geprueft`); 8 Viewports einschließlich 360×740, 390×844, 430×932, isoliert grün |
+
+### Konservative Annahme und was die Entscheidungen später ändern
+
+Gebaut ist der konservative Weg: Übernahme nur als Entwurf bzw. nur in nicht sichtbare Tage, keine automatische Veröffentlichung, keine Mitteilung, Rücknahme nur bis zur Veröffentlichung, persönliche Benutzerkennung Pflicht. Jede der offenen Entscheidungen ändert genau einen Schalter oder Parameter, die Oberfläche folgt dem `ziel` des Servers und braucht keine Änderung:
+
+- **B-1 (Option C, getrennter Entwurf):** `ENTWURFSMODELL_AN` (Code-Konstante) plus Marke im Betrieb. Aus: Verbessern nur in nie sichtbare Monate (`monat-veroeffentlicht`/`plan-sichtbar`, `ziel: plan`). An: Übernahme im Monat mit Version schreibt in den Entwurf (`ziel: entwurf`).
+- **B-2 (Migration/Aktivierung je Betrieb):** Marke im Betrieb (`betriebMarkiert`); ohne sie bleibt der Betrieb bei der Sichtbarkeitssperre.
+- **B-3 (persönliche Benutzerkennung):** `benutzerAus` (Personenkennung der Sitzung, sonst `benutzerkennung-fehlt`); die Übergangsfrist ist Sache der Zugangsverwaltung, nicht dieses Pfads.
+- **B-4 (Lastgrenzwerte):** `VERBESSERN_GRENZE`, `PLANER_STANDARD.aufwand` und die Grenzen des Auftragswegs; die Oberfläche meldet die Aufwandsgrenze bereits („weitere Verbesserungen möglich“).
+
+### Offen
+
+- **Varianten (WP-I8):** nicht gebaut (Begründung im Nachweis WP-I8: wunschnah braucht Wunschbewertung, stabil ein Stabilitätsgewicht im Planer-Kern; Betreiberentscheidung 3 offen).
+- **Mitteilungen bei tatsächlicher Veröffentlichung:** nicht Teil dieses Pfads (Veröffentlichen und Mitteilungen liegen in `plan-veroeffentlichen.mjs`/`plan-mitteilungen.mjs`); der Hinweis auf die Mitwirkung von CENTRIC bleibt wie dort ausgeschaltet (externe Bestätigung offen).
+- **Planvorschlag (`planer-aktion.mjs`):** gleiches `ziel` und gleiche Texte in der Übernahme-Oberfläche wären sinnvoll; nicht angefasst (Datei im Schreibbereich des Planer-Kerns, WP-I7-Rest).
+- Browserprobe des Entwurfswegs (`ziel: entwurf`) ist in der Testumgebung nicht möglich: der Schalter ist eine Code-Konstante und wirkt nur unter Vitest. Abgedeckt sind Server (Vitest, Prüfhaken) und Oberfläche (Komponententest).
+
+## Nachtrag 2026-12-13: Tauschen, Verschieben, Posten mit Pool
+
+Ersetzt Entscheidung 1 („nur Ersetzen“) und 13 (C9). Die Abschnitte davor beschreiben den früheren Stand.
+
+- **Zweiter Durchgang** nur für Konflikte ohne Ersetzung; die Ersetzungen und ihr Budget bleiben unverändert. Höchstens 3 Versuche je Konflikt und Art.
+- **Tauschen:** zwei Personen, derselbe Tag, zwei verschiedene eingetragene Dienste. Keine Einteilung aus der Schichtfolge als Gegenseite.
+- **Verschieben:** dieselbe Person und derselbe Dienst, von einem überbesetzten Tag (Bedarf festgelegt und größer 0) auf eine offene Stelle an einem freien Tag derselben Kalenderwoche und desselben Monats. Abwesende Einteilungen werden nicht verschoben.
+- Beide bestehen dieselben Prüfungen wie Ersetzen (Nachprüfung, kein neuer Befund, Rang strikt besser, Vorgaben beim Entfernen, Ersatzruhe); zusätzlich wird an keinem Tag ein Dienst schlechter besetzt. Übernahme, Sichtbarkeitssperre und Rücknahme prüfen beide Tage.
+- **Posten mit Pool:** Ersetzen ist möglich, wenn sich außer den beiden Personen niemand ändert.
+- **Offen (Betreiber):** A1, feinere Blockregel beim Entfernen (heute pauschal fail closed). Kein neuer Schalter; es gilt `PLANER_AN`.
+- Nicht gelaufen: Browserprobe mit den neuen Typen; Laufzeit an einem großen Betrieb ungemessen.

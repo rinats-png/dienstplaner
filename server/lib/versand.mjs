@@ -73,7 +73,12 @@
    gehört, das sich abmeldet (gleicher Endpunkt); ohne Angabe zum Gerät
    (ältere Oberfläche) wie bisher immer. Der alte Schlüssel push:<raum>:<personId> trug keinen
    Betrieb; er wird nur übernommen, wenn die Kennung im Raum in genau einem
-   Betrieb vorkommt — sonst bleibt er liegen und wird nie benutzt.
+   Betrieb vorkommt — sonst bleibt er liegen und wird nie benutzt. Eine
+   Anmeldung von vor dem Entfernen des Betriebs erbt ein wieder eingefügter
+   nicht (betriebsfolge.mjs).
+
+   Empfänger ist nur, wer im Betrieb gilt und dessen Zugänge nicht ruhen
+   (personengueltig.mjs, aktivePerson) — geprüft bei jedem Versuch.
    ========================================================================== */
 
 import { createHash, createHmac } from "node:crypto";
@@ -81,13 +86,19 @@ import { istProduktion } from "./umgebung.mjs";
 import { sendeMail, anwendungsAdresse } from "./post.mjs";
 import { smtpStatus } from "./post-smtp.mjs";
 import { sendePush } from "./webpush.mjs";
+import { pushBetriebBeobachten } from "./push-betrieb.mjs";
 import { ZUSTELLARTEN, istNotruf } from "./mitteilungen.mjs";
 import { bestandLesenStreng as bestandLesen } from "./bestand.mjs";
 import { hinweis, pushZiel, betrifftEntwurf, backoffPlan, versucheMax, naechsterVersuch,
   kontingente, kontingentTag, naechsterKontingentTag, kanalAus, einzeilig } from "./zustellregeln.mjs";
 import { zustellEreignis } from "./zustellzaehler.mjs";
+import { resturlaubHinweisNieHinaus } from "./resturlaub-hinweise.mjs";
 import { istTestOderDemoraum, testraumMailFrei, testraumMailTagMax, testraumMailGesamtMax } from "./testraum.mjs";
 import { mailbestaetigungModus, adresseBestaetigt, bestaetigungEntfernen } from "./mailbestaetigung.mjs";
+import { aktivePerson } from "./personengueltig.mjs";
+import { ohneKennungEindeutig } from "./erstbefuellung.mjs";
+import { bindungEntwertet } from "./betriebsfolge.mjs";
+import { widerrufstandZuFuer } from "./widerrufstand-tor.mjs";
 
 export const KANAELE = ["mail", "push"];
 const ENDGUELTIG = ["gesendet", "uebersprungen", "gescheitert"];
@@ -129,11 +140,16 @@ export function eindeutigImRaum(bestand, personId) {
 
 /** Die Push-Anmeldung der Person — mit Übernahme des alten Schlüssels. */
 export async function pushAnmeldung(store, raum, bestand, mandantId, personId) {
+  /* Ohne Zeitangabe gilt eine Anmeldung nach einem Entfernen des Betriebs als älter (fail-closed). */
+  const gilt = async (schluessel) => {
+    const meta = await store.getMetadata(schluessel).catch(() => null);
+    return !bindungEntwertet(bestand, mandantId, meta && meta.metadata && meta.metadata.zeit);
+  };
   const neu = await store.get(pushSchluessel(raum, mandantId, personId), { type: "json" }).catch(() => null);
-  if (neu) return neu;
+  if (neu) return (await gilt(pushSchluessel(raum, mandantId, personId))) ? neu : null;
   if (!eindeutigImRaum(bestand, personId)) return null;
   const alt = await store.get(altPushSchluessel(raum, personId), { type: "json" }).catch(() => null);
-  if (!alt) return null;
+  if (!alt || !(await gilt(altPushSchluessel(raum, personId)))) return null;
   await store.setJSON(pushSchluessel(raum, mandantId, personId), alt,
     { metadata: { zeit: new Date().toISOString(), uebernommen: "ja" } });
   await store.delete(altPushSchluessel(raum, personId)).catch(() => {});
@@ -202,6 +218,35 @@ export async function pushAbmelden(store, raum, bestand, mandantId, personId, ge
     await store.delete(altPushSchluessel(raum, personId)).catch(() => {});
 }
 
+/**
+ * AU-3 (Audit 15.12.2026): Wird der Zugangscode einer Person gesperrt, endet auch die Push-Anmeldung der Person — sonst
+ * ginge jede Mitteilung weiter an das Gerät des gesperrten Zugangs. Es gilt die Anmeldung der Person (je Person ein Gerät,
+ * keine Zuordnung zum Code); sie wird wie beim Abmelden entfernt (neuer und, wenn die Kennung im Raum eindeutig ist,
+ * alter Schlüssel). Wer weiter einen anderen gültigen Zugang hat, meldet das Gerät neu an (strenger, nie weiter).
+ * Konten ohne Person bleiben unberührt; der Betrieb kommt aus `mandantId`, ohne Kennung nur bei eindeutiger Stelle (ohneKennungEindeutig).
+ * @param {any} store
+ * @param {any[]} konten  die gesperrten Konten (Raum `bestand`, Betrieb, Person)
+ * @param {(raum: string) => Promise<any>} bestandVon  liefert den Bestand des Raums (oder null)
+ * @returns {Promise<number>} wie vielen Personen die Anmeldung entzogen wurde
+ */
+export async function pushDerGesperrtenEntfernen(store, konten, bestandVon) {
+  const raeume = new Map();
+  let n = 0;
+  for (const k of konten) {
+    if (!istObjekt(k) || typeof k.bestand !== "string" || !k.bestand || k.person === null || k.person === undefined || k.person === "") continue;
+    if (!raeume.has(k.bestand)) raeume.set(k.bestand, await Promise.resolve(bestandVon(k.bestand)).catch(() => null));
+    const bestand = raeume.get(k.bestand);
+    const ms = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
+    /* Ohne Kennung nur nach der Bindungsregel (W243/W225): genau ein Betrieb an Stelle 0, sonst wird nichts geraten. */
+    const mandantId = typeof k.mandantId === "string" && k.mandantId ? k.mandantId
+      : (ohneKennungEindeutig(bestand, k.betrieb) ? ms[0].id : null);
+    if (typeof mandantId !== "string" || !mandantId) continue;
+    await pushAbmelden(store, k.bestand, bestand, mandantId, String(k.person));
+    n += 1;
+  }
+  return n;
+}
+
 /** Was die Person für diese Art bekommen möchte (ohne Prüfung der Wege). */
 export function gewuenscht(person, art) {
   const v = ZUSTELLARTEN[art];
@@ -212,7 +257,7 @@ export function gewuenscht(person, art) {
 
 const mailAdresse = (p) => {
   const a = typeof p.email === "string" ? p.email.trim() : "";
-  return a.includes("@") && a.length <= 254 ? a : null;
+  return a.includes("@") && a.length <= 254 && !/[\r\n\0]/.test(a) ? a : null;
 };
 
 /** Der Adresswert einer Sperre: HMAC mit dem Server-Schlüssel (CENTRIC_PFEFFER,
@@ -263,11 +308,15 @@ const platzGrenze = new Map();
  * fail-closed).
  * @returns {Promise<{schluessel: string, praefix?: string, k?: number}|null>}
  */
-async function platzBeanspruchen(store, praefix, limit) {
+export async function platzBeanspruchen(store, praefix, limit) {
   if (limit <= 0) return null;
   let k = Math.max(1, platzGrenze.get(praefix) || 1);
   while (k <= limit) {
-    if (await store.setJSONWennNeu(`${praefix}${k}`, { k })) { platzGrenze.set(praefix, k + 1); return { schluessel: `${praefix}${k}`, praefix, k }; }
+    if (await store.setJSONWennNeu(`${praefix}${k}`, { k })) {
+      if (platzGrenze.size > 5000) platzGrenze.clear();
+      platzGrenze.set(praefix, k + 1);
+      return { schluessel: `${praefix}${k}`, praefix, k };
+    }
     k += 1;
   }
   platzGrenze.set(praefix, limit + 1);
@@ -466,8 +515,18 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
   const erstellt = Date.parse(n.erstellt || "");
   if (!Number.isFinite(erstellt) || jetzt - erstellt > ALTER_MAX_MS) return status("uebersprungen", { grund: "alt" });
   if (!gewuenscht(p, n.art)[kanal] || kanalAus(p, kanal)) return status("uebersprungen", { grund: "aus" });
-  if (p.anonym === true) return status("uebersprungen", { grund: "keinWeg" });
+  /* S1: Nichts geht an Geräte oder Adressen von Personen, die nicht (mehr) gelten — ausgeschieden, deaktiviert,
+     anonymisiert — oder deren Zugang nach einer Sperre ruht. Der Austrittstag zählt noch. */
+  if (!aktivePerson(m, p.id, kontingentTag(jetzt))) return status("uebersprungen", { grund: "keinWeg" });
   if (betrifftEntwurf(m, n, p)) return status("uebersprungen", { grund: "entwurf" });
+  /* E-14: Resturlaub-Hinweise aus Demo- und Prüfbetrieben gehen nie hinaus (Mail und Push), auch nicht mit
+     CENTRIC_TESTRAUM_MAIL — keine Nachricht an echte Personen (resturlaub-hinweise.mjs). */
+  if (resturlaubHinweisNieHinaus(raum, m, n)) return status("uebersprungen", { grund: "testraum" });
+
+  /* PUSH-1: Zustellung an Geräte gesperrt (Sicherheitsabschaltung): endgültig übersprungen, kein Versuch, keine
+     Wiederholung und kein Nachholen nach der Aufhebung (sonst käme danach ein Schwall alter Hinweise). Die Mitteilung
+     bleibt in der Anwendung; Mail ist nicht betroffen. */
+  if (kanal === "push" && pushBetriebBeobachten().zustellungGesperrt) return status("uebersprungen", { grund: "push-gesperrt" });
 
   let an = null, anmeldung = null;
   if (kanal === "mail") {
@@ -605,18 +664,26 @@ export async function zustellen(store, { raum, bestand, m, ids, erlaubt = () => 
  * Zusammen mit den Fristen bei Mail und Push (post.mjs, webpush.mjs) endet
  * jeder Durchgang.
  * @param {any} store
- * @param {{jetzt?: number, max?: number, durchsicht?: number, bis?: number}} [opt]
+ * @param {{jetzt?: number, max?: number, durchsicht?: number, bis?: number, abbruch?: () => boolean}} [opt]
  * @returns {Promise<{geprueft: number, angestossen: number, entfallen: number, fehler: number}>}
  */
-export async function nachfassen(store, { jetzt = Date.now(), max = 100, durchsicht = 5000, bis = undefined } = {}) {
+export async function nachfassen(store, { jetzt = Date.now(), max = 100, durchsicht = 5000, bis = undefined, abbruch = () => false } = {}) {
   const anfang = Date.now();
   const uhr = () => jetzt + (Date.now() - anfang);
+  const stoppen = () => abbruch() || (Number.isFinite(bis) && Date.now() >= bis);
   const aus = { geprueft: 0, angestossen: 0, entfallen: 0, fehler: 0 };
+  if (stoppen()) return aus;
   const { blobs } = await store.list({ prefix: "zustellwarte:" });
   const faellig = [];
   for (const b of blobs.slice(0, durchsicht)) {
+    if (stoppen()) break;
     const w = await store.get(b.key, { type: "json" }).catch(() => null);
-    if (!istObjekt(w)) { await store.delete(b.key).catch(() => {}); continue; }
+    if (!istObjekt(w) || typeof w.raum !== "string" || !w.raum || w.mandantId === undefined || w.mandantId === null
+      || w.nid === undefined || w.nid === null || !KANAELE.includes(w.kanal)) {
+      if (istObjekt(w)) aus.fehler += 1;
+      await store.delete(b.key).catch(() => {});
+      continue;
+    }
     aus.geprueft += 1;
     const z = Date.parse(w.naechster || "");
     if (Number.isFinite(z) && z <= jetzt) faellig.push({ key: b.key, z, ...w });
@@ -634,8 +701,10 @@ export async function nachfassen(store, { jetzt = Date.now(), max = 100, durchsi
   };
   const staende = new Map();
   for (const w of faellig.slice(0, max)) {
-    if (Number.isFinite(bis) && Date.now() >= bis) break;
+    if (stoppen()) break;
     try {
+      /* Widerrufstand für diesen Raum nicht angewandt: nichts hinaus und nichts entfallen lassen, später erneut. */
+      if (widerrufstandZuFuer(w.raum)) { await zurueckstellen(w); continue; }
       if (!staende.has(w.raum)) {
         const g = await bestandLesen(store, w.raum).catch(() => null);
         staende.set(w.raum, g && g.bestand ? g.bestand : null);
@@ -700,9 +769,10 @@ export async function zustellStatusEigene(store, raum, m, personId) {
 /** Wie ist der Versand eingerichtet? Nur ja/nein — nie ein Wert. */
 export function zustellKonfiguration() {
   const gesetzt = (x) => !!(process.env[x] || "").trim();
+  const smtp = smtpStatus();
   return {
-    mail: (gesetzt("RESEND_API_KEY") && gesetzt("CENTRIC_ABSENDER") && !/@resend\.dev\b/i.test(process.env.CENTRIC_ABSENDER || ""))
-      || smtpStatus() === "konfiguriert",
+    mail: smtp === "konfiguriert"
+      || (smtp === "aus" && gesetzt("RESEND_API_KEY") && gesetzt("CENTRIC_ABSENDER") && !/@resend\.dev\b/i.test(process.env.CENTRIC_ABSENDER || "")),
     push: gesetzt("VAPID_PUBLIC") && gesetzt("VAPID_PRIVATE"),
   };
 }
@@ -766,14 +836,17 @@ export async function geraetAbmelden(store, raum, bestand, mandantId, personId, 
  * Mit `trocken` wird nur gezählt (Vorschau-Modus des Datenschutzlaufs, WP-26).
  * @returns {Promise<{protokoll: number, kontingent: number, waisen: number, sperren: number, fehler: number}>}
  */
-export async function zustellungAufraeumen(store, { jetzt = Date.now(), tage = 30, trocken = false, sperrenAufheben = false } = {}) {
+export async function zustellungAufraeumen(store, { jetzt = Date.now(), tage = 30, trocken = false, sperrenAufheben = false, bis = undefined, abbruch = /** @type {() => boolean} */ (() => false) } = {}) {
   const aus = { protokoll: 0, kontingent: 0, waisen: 0, sperren: 0, fehler: 0 };
   const grenze = jetzt - tage * 24 * 3600 * 1000;
+  const stoppen = () => abbruch() || (Number.isFinite(bis) && Date.now() >= bis);
   const weg = async (k) => { if (!trocken) await store.delete(k).catch(() => { aus.fehler += 1; }); };
 
+  if (stoppen()) return aus;
   try {
     const { blobs } = await store.list({ prefix: "zustellung:" });
     for (const b of blobs) {
+      if (stoppen()) break;
       const st = await store.get(b.key, { type: "json" }).catch(() => null);
       if (!istObjekt(st)) { aus.fehler += 1; continue; }
       const z = Date.parse(st.zeit || "");
@@ -789,16 +862,19 @@ export async function zustellungAufraeumen(store, { jetzt = Date.now(), tage = 3
     }
   } catch { aus.fehler += 1; }
 
+  if (stoppen()) return aus;
   try {
     const heute = kontingentTag(jetzt);
     const { blobs } = await store.list({ prefix: "zustellquote:" });
     for (const b of blobs) {
+      if (stoppen()) break;
       const tag = /:(\d{4}-\d{2}-\d{2}):/.exec(b.key);
       if (tag && tag[1] < heute) { aus.kontingent += 1; await weg(b.key); }
     }
-    platzGrenze.clear();
+    if (!trocken) platzGrenze.clear();
   } catch { aus.fehler += 1; }
 
+  if (stoppen()) return aus;
   try {
     const stande = new Map();
     const stand = async (raum) => {
@@ -810,8 +886,10 @@ export async function zustellungAufraeumen(store, { jetzt = Date.now(), tage = 3
     };
     /* E-9: Bestätigungen und offene Codes (mailbest…) wie Sperren: Schlüssel mit h(person). */
     for (const praefix of ["push:", "unzustellbar:", "mailbest:", "mailbestcode:"]) {
+      if (stoppen()) break;
       const { blobs } = await store.list({ prefix: praefix });
       for (const b of blobs) {
+        if (stoppen()) break;
         const t = b.key.split(":");
         if (t.length !== 4) continue;                                 // push: alter Schlüssel — nie benutzt, bleibt
         if (praefix === "mailbestcode:") {                            // abgelaufener Code: weg
@@ -828,9 +906,11 @@ export async function zustellungAufraeumen(store, { jetzt = Date.now(), tage = 3
     }
   } catch { aus.fehler += 1; }
 
+  if (stoppen()) return aus;
   try {
     const { blobs } = await store.list({ prefix: "unzustellbar:" });
     for (const b of blobs) {
+      if (stoppen()) break;
       if (!(await store.getMetadata(b.key).catch(() => null))) continue;            // schon als Waise entfernt
       const sp = await store.get(b.key, { type: "json" }).catch(() => undefined);
       if (sp === undefined) { aus.fehler += 1; continue; }                          // nicht lesbar: nichts folgern

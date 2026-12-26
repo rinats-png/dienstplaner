@@ -1,0 +1,78 @@
+{
+  "version": "1.0.0",
+  "authoritative_standard": "CENTRIC Crystal 1.5 (Light & Midnight Amber)",
+  "v4_tokens_version": 4,
+  "rejected_versions": [
+    "Crystal 1.6"
+  ],
+  "protected_paths": [
+    "DESIGN.md",
+    "CLAUDE.md",
+    "src/v4/tokens.js",
+    "src/v4/stil.js",
+    "src/v4/thema.js",
+    "src/v4/app-stil.js",
+    "src/crystal15/crystal.css",
+    "src/crystal15/Glas.jsx",
+    "src/crystal15/GlasSchicht.jsx",
+    "src/crystal15/glas-renderer.js",
+    "src/crystal15/reflex.js",
+    "src/crystal15/Geist.woff2",
+    "src/crystal15/Geist-OFL.txt",
+    "src/icons/register.js",
+    "src/icons/tabler-map.js",
+    "src/app/rahmen-stil.js",
+    "src/app/start-stil.js",
+    "src/ui/geraete.js",
+    "src/schrift.css",
+    "public/marke/centric15-logo.svg",
+    "public/marke/centric15-icon.svg",
+    "public/marke/centric15-inverse.svg",
+    "public/marke/amber-icon.svg",
+    "public/marke/amber-inverse.svg",
+    "public/icon.svg",
+    "website/assets/marke/centric15-logo.svg",
+    "website/assets/marke/centric15-icon.svg",
+    "website/assets/marke/centric15-inverse.svg",
+    "website/assets/marke/amber-icon.svg",
+    "website/assets/marke/amber-inverse.svg",
+    "pruefungen/cr14-crystal-waechter.test.js",
+    "pruefungen/crystal15-designsystem.test.js",
+    "pruefungen/v4-tokens.test.js"
+  ],
+  "canonical_brand_svgs": [
+    "centric15-logo.svg",
+    "centric15-icon.svg",
+    "centric15-inverse.svg",
+    "amber-icon.svg",
+    "amber-inverse.svg"
+  ],
+  "prohibited_changes": [
+    "Keine Rückstufung oder Änderung von V4_TOKENS_VERSION (muss 4 bleiben ohne ausdrückliche Betreiberfreigabe).",
+    "Keine Aktivierung, Übernahme oder Mischung mit Crystal 1.6.",
+    "Keine Änderung an Crystal 1.5 Light (hell) oder Midnight Amber (dunkel) Palettenwerten ohne Betreiberentscheidung.",
+    "Keine Ersetzung der selbst gehosteten Geist-WOFF2-Typografie durch Google Fonts oder andere externe CDNs.",
+    "Keine Einführung von Tailwind CSS, tw-animate-css oder fremden Icon-Bibliotheken.",
+    "Keine Veränderung der 5 kanonischen Marken-SVGs oder Wiedereinführung von centric-(bildmarke|logo|wortmarke)*.svg.",
+    "Keine Entfernung der 5 Opak-Rückfälle (kein backdrop-filter, prefers-reduced-transparency, feldmodus/prefers-contrast, forced-colors, print).",
+    "Keine Entfernung des globalen prefers-reduced-motion-Kill-Switch in src/App.jsx:650-657.",
+    "Keine eigenmächtige Auflösung der offenen Konflikte E1 bis E7 (status: ungeklaert)."
+  ],
+  "density_protection": {
+    "high_density_views": [
+      "Monatsplan (.mp-kompakt)",
+      "Einsatzplan (.ep-kompakt)",
+      "Jahresansicht (.ja-kompakt)",
+      "Dichtemodus (.sw-root.dicht)"
+    ],
+    "wcag_258_dense_grid_min_px": 24,
+    "touch_target_min_px": 44,
+    "protected_semantic_palettes": [
+      "schicht (frueh, spaet, nacht + *Flaeche)",
+      "signal (ok, warn, danger, info + *Light)",
+      "kachel (akzent1..akzent5)"
+    ],
+    "high_frequency_motion_ms": 0,
+    "static_glass_and_gradients_preserved": true
+  }
+}

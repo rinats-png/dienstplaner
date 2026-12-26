@@ -205,9 +205,17 @@ describe("B  Kein Leser zählt einen nicht endgültigen Fall", () => {
     const erlaubt = new Set(["server/lib/krankmeldung.mjs", "server/lib/rechte.mjs", "server/lib/sicht.mjs", "server/lib/auskunft.mjs",
       "server/lib/aufbewahrung.mjs", "server/funktionen/daten.mjs", "src/ansichten/krankmeldungen-offen.jsx", "src/app/aktionen/plan.js",
       "src/lib/fachlogik.js", "src/ansichten/krankmeldung.jsx", "src/speicher.js",
+      /* 18.12.: zeigt nur die Zählung „Abwesenheitsgründe und Standort-Ergebnisse“ der Löschvorschau (server/lib/aufbewahrung.mjs); liest keinen Fall für Plan, Lohn oder Auswertung. */
+      "src/komponenten/datenschutz-zusatz.jsx",
+      /* 20.12.: zeigt in Z. 230 ausschließlich den Löschvorschau-Zähler v.krankmeldungen (server/lib/aufbewahrung.mjs), analog datenschutz-zusatz.jsx. */
+      "src/ansichten/datenschutz.jsx",
       /* RB-5: leitet die Markierung „Besetzung klärungsbedürftig“ aus offenen Fällen ab — schreibt nichts, zählt
          keinen Fall als Abwesenheit (pruefungen/rb5-klaerung.test.js). */
-      "server/lib/klaerung.mjs"]);
+      "server/lib/klaerung.mjs",
+      /* W13 (§ 19): nennt "krankmeldungen" ausschließlich in GESPERRTE_UMFAENGE zur expliziten Abweisung. */
+      "server/lib/supportzugriff.mjs",
+      /* 25.12. (P33-W04): erzeugt ausschließlich einen synthetischen offenen Demo-Fall (25.02); liest keinen Fall als Abwesenheit für Plan, Lohn oder Auswertung. */
+      "server/lib/demo-klinik.mjs"]);
     const treffer = [];
     const lauf = async (dir) => {
       for (const e of await readdir(path.join(WURZEL, dir), { withFileTypes: true })) {
@@ -236,8 +244,10 @@ describe("B  Kein Leser zählt einen nicht endgültigen Fall", () => {
   it("Tagesaufgabe in fachlogik.js zählt nur offene Fälle, nie als Abwesenheit", async () => {
     const q = await readFile(path.join(WURZEL, "src/lib/fachlogik.js"), "utf8");
     const stellen = q.split("\n").filter((z) => z.includes("krankmeldungen"));
-    expect(stellen).toHaveLength(1);
-    expect(stellen[0]).toMatch(/\(m\.krankmeldungen \|\| \[\]\)\.filter/);
+    expect(stellen).toHaveLength(2);
+    /* 25.12. (P33-W04): Zeile 1 setzt in demoOffeneKrankmeldung() ausschließlich einen synthetischen offenen Fall (25.02). */
+    expect(stellen[0]).toBe("  return { ...m, krankmeldungen: [fall] };");
+    expect(stellen[1]).toMatch(/\(m\.krankmeldungen \|\| \[\]\)\.filter/);
   });
 });
 

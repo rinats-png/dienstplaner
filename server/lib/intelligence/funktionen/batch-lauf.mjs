@@ -13,7 +13,8 @@
       Rolle ist leitung oder planer (Batch ist ein Planungswerkzeug), Funktion freigegeben → KI_FUNKTION/KI_ROLLE.
    4  Idempotenz: gleicher Schlüssel + gleiche Spec (im selben Bestand/Betrieb/Person) → derselbe Auftrag, keine
       zweite Ausführung; gleicher Schlüssel + andere Spec → KI_EINGABE.
-   5  Kontingent VOR dem Start: reicht der Rest des Monats-/Tageskontingents für die Mindestkosten (1 IE je Eintrag)
+   5  Kontingent VOR dem Start: reicht der Rest der Monats-Credits, des Tagesanteils je Betrieb, des Plattform-Tagesbudgets
+      und des €-Budgets (kostenMaxJeStufe(1) je Eintrag, Pflicht) für die Mindestkosten (1 Credit je Eintrag)
       nicht, startet nichts (status "kontingent_zu_knapp", null Gateway-Aufrufe); ebenso vor JEDEM Eintrag.
    6  Ausführung: Einträge in Reihenfolge, höchstens `parallel` gleichzeitig. Jeder Eintrag läuft für sich: sein
       Fehler landet nur in seinem Ergebnis (Fehlercode, nie Text), nie in einem anderen.
@@ -38,15 +39,16 @@ import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { kanonisch } from "../gateway/kanonisch.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
 import { KiFehler } from "../fehler.mjs";
+import { erzeugeGeminiFunktionsDispatcher } from "../transport/gemini-dispatcher.mjs";
 
 export const BATCH_GRENZEN = Object.freeze({
-  eintraege: 50, bytes: 64 * 1024, parallel: 2, maxIE: 500, fristMinMs: 1_000, fristMaxMs: 600_000, fristVorgabeMs: 120_000,
+  eintraege: 50, bytes: 64 * 1024, parallel: 2, maxCredits: 500, fristMinMs: 1_000, fristMaxMs: 600_000, fristVorgabeMs: 120_000,
   auftraege: 200, jeBetrieb: 10, jePerson: 5, ttlMs: 3_600_000, schluesselMuster: /^[A-Za-z0-9_-]{8,64}$/,
 });
 /** Rollen, die Batch-Aufträge starten dürfen (zusätzlich zur Positivliste je Funktion). */
 export const BATCH_ROLLEN = Object.freeze(["leitung", "planer"]);
-/** Mindestkosten je Eintrag in IE (Größenklasse „klein“, limits.mjs IE_JE_GROESSE.klein). */
-export const MIN_IE_JE_EINTRAG = 1;
+/** Mindestkosten je Eintrag in Credits (Stufe 1 „einfach“, credits.mjs; die IE gibt es nicht mehr). */
+export const MIN_CREDITS_JE_EINTRAG = 1;
 
 export const BATCH_STATUS = Object.freeze(["laeuft", "fertig", "abgebrochen", "frist_abgelaufen", "kontingent_erreicht",
   "kontingent_zu_knapp", "limit_erreicht", "ausgeschaltet", "nicht_mehr_berechtigt"]);
@@ -63,10 +65,10 @@ const hash = (w) => createHash("sha256").update(kanonisch(w)).digest("hex");
 
 /** Streng prüfen, nichts übernehmen, was nicht im Schema steht. Wirft KI_EINGABE. */
 export function batchSpecLesen(spec) {
-  if (!istObj(spec) || !nurSchluessel(spec, ["schluessel", "eintraege", "maxIE", "fristMs", "parallel"])) throw eingabeFehler();
+  if (!istObj(spec) || !nurSchluessel(spec, ["schluessel", "eintraege", "maxCredits", "fristMs", "parallel"])) throw eingabeFehler();
   if (typeof spec.schluessel !== "string" || !BATCH_GRENZEN.schluesselMuster.test(spec.schluessel)) throw eingabeFehler();
   if (!Array.isArray(spec.eintraege) || spec.eintraege.length < 1 || spec.eintraege.length > BATCH_GRENZEN.eintraege) throw eingabeFehler();
-  if (spec.maxIE !== undefined && !ganz(spec.maxIE, 1, BATCH_GRENZEN.maxIE)) throw eingabeFehler();
+  if (spec.maxCredits !== undefined && !ganz(spec.maxCredits, 1, BATCH_GRENZEN.maxCredits)) throw eingabeFehler();
   if (spec.fristMs !== undefined && !ganz(spec.fristMs, BATCH_GRENZEN.fristMinMs, BATCH_GRENZEN.fristMaxMs)) throw eingabeFehler();
   if (spec.parallel !== undefined && !ganz(spec.parallel, 1, BATCH_GRENZEN.parallel)) throw eingabeFehler();
   let groesse;
@@ -78,23 +80,76 @@ export function batchSpecLesen(spec) {
     if (!pruefeAnfrage(anfrage).ok) throw eingabeFehler();
     return anfrage;
   });
-  return { schluessel: spec.schluessel, eintraege, maxIE: spec.maxIE ?? null, fristMs: spec.fristMs ?? BATCH_GRENZEN.fristVorgabeMs,
+  return { schluessel: spec.schluessel, eintraege, maxCredits: spec.maxCredits ?? null, fristMs: spec.fristMs ?? BATCH_GRENZEN.fristVorgabeMs,
     parallel: spec.parallel ?? 1 };
+}
+
+/**
+ * Adaptiert einen Funktions-Dispatcher (erzeugeGeminiFunktionsDispatcher) auf das Gateway-Interface des Batch-Laufs.
+ * Geschlossenes Gate → Rückfall mit KI_AUS (0 Aufrufe); Abbruchcodes werden unverändert weitergereicht.
+ * @param {{ status: () => any, ausfuehren: Function }} dispatcher
+ */
+export function erzeugeBatchDispatcherAdapter(dispatcher) {
+  if (!dispatcher || typeof dispatcher.status !== "function" || typeof dispatcher.ausfuehren !== "function") return null;
+  return Object.freeze({
+    async ausfuehren(sitzung, anfrage) {
+      try {
+        const st = dispatcher.status();
+        if (!st || st.bereit !== true) return { status: "rueckfall", rueckfall: { code: "KI_AUS" } };
+        const r = await dispatcher.ausfuehren({ funktion: anfrage && anfrage.funktion, sitzung, anfrage });
+        if (r && r.ok === true && r.modus === "gemini_gateway") {
+          if (istObj(r.ergebnis)) {
+            const g = r.ergebnis;
+            if (g.status === "rueckfall") return g;
+            if (g.status === "fertig" && istObj(g.ergebnis) && istObj(g.kennzeichnung)) {
+              const k = g.kennzeichnung;
+              const felderOk = Object.keys(g.ergebnis).every((f) => f === "text" || f === "bausteine");
+              const textOk = !("text" in g.ergebnis) || (typeof g.ergebnis.text === "string" && g.ergebnis.text.trim().length > 0 && [...g.ergebnis.text].length <= 4000);
+              if (felderOk && textOk && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false) {
+                return g;
+              }
+            }
+          }
+          return { status: "rueckfall", rueckfall: { code: "KI_PRUEFER" } };
+        }
+        const roh = r && typeof r.grund === "string" ? r.grund : r && typeof r.code === "string" ? r.code : "";
+        const code = roh === "GATE_GESCHLOSSEN" ? "KI_AUS"
+          : roh === "FUNKTION_NICHT_IM_BE02_KATALOG" ? "KI_FUNKTION"
+            : FEHLER_CODES.has(roh) ? roh : "KI_ANBIETER";
+        return { status: "rueckfall", rueckfall: { code } };
+      } catch (e) {
+        const roh = e && typeof e.code === "string" ? e.code : "";
+        return { status: "rueckfall", rueckfall: { code: FEHLER_CODES.has(roh) ? roh : "KI_ANBIETER" } };
+      }
+    },
+  });
 }
 
 /**
  * @param {{
  *   gateway?: { ausfuehren: (sitzung: any, anfrage: any) => Promise<any> },   // fehlt = Anbieter aus: jeder Eintrag "nicht_verfuegbar"
+ *   dispatcher?: { status: () => any, ausfuehren: Function },
+ *   dispatcherDeps?: any,
  *   limits?: { konfig: () => any, stand: (betrieb: string) => any, gesamtStand: () => any },  // fehlt = kein Kontingentwissen: nichts läuft
  *   schalter?: { prozess: () => unknown, laufzeit: () => unknown },
  *   funktionenFreigegeben?: Iterable<string>,
+ *   kostenMaxJeStufe?: (stufe: number) => number,
  *   sitzungGueltig?: (sitzung: any) => boolean | Promise<boolean>,   // aktuelle Rolle/Sitzung je Eintrag neu prüfen (F4); false/Wurf = Stopp
  *   jetzt?: () => number,
  *   zufallId?: () => string,
  * }} o
  */
 export function erzeugeBatchLauf(o = {}) {
-  const gateway = o.gateway && typeof o.gateway.ausfuehren === "function" ? o.gateway : null;
+  const aktiverDispatcher = !o.gateway && o.dispatcher
+    ? o.dispatcher
+    : !o.gateway && o.dispatcherDeps
+      ? erzeugeGeminiFunktionsDispatcher(o.dispatcherDeps)
+      : null;
+  const gateway = o.gateway && typeof o.gateway.ausfuehren === "function"
+    ? o.gateway
+    : aktiverDispatcher
+      ? erzeugeBatchDispatcherAdapter(aktiverDispatcher)
+      : null;
   const limits = o.limits || null;
   const schalter = o.schalter || SCHALTER_AUS;
   const freigegeben = new Set(o.funktionenFreigegeben || []);
@@ -110,17 +165,29 @@ export function erzeugeBatchLauf(o = {}) {
   const mandant = (s) => hash([s.bestand, String(s.betrieb ?? "")]);
   const person = (s) => hash([s.bestand, String(s.betrieb ?? ""), s.person]);
 
-  /** Verbleibende IE nach nominellem Monats- und Tageskontingent (strenger als die 1,1-Toleranz des Gateways). */
-  function restIE(s) {
+  /** Stufe 2: Mindestkosten je Eintrag in Mikroeuro = kostenMaxJeStufe(1) (Pflicht wie im Gateway); unbrauchbar → null. */
+  const kostenJeEintrag = () => {
+    if (typeof o.kostenMaxJeStufe !== "function") return null;
+    let v;
+    try { v = o.kostenMaxJeStufe(1); } catch { return null; }
+    return Number.isInteger(v) && v >= 0 ? v : null;
+  };
+  /** Verbleibende Credits nach Monatskontingent, Tagesanteil je Betrieb, €-Restbudget und Plattform-Tagesbudget
+      (streng, keine Überschreitung; fehlt ein Wert → 0). */
+  function restCredits(s) {
     try {
       const k = limits.konfig();
       const st = limits.stand(betriebKey(s));
       const g = limits.gesamtStand();
-      const werte = [k.kontingentIE - st.ieMonat, k.tagesIE - g.ieTag];
-      return werte.every(Number.isFinite) ? Math.min(...werte) : 0;
+      const kosten = kostenJeEintrag();
+      const budget = st.budget && st.budget.restMikroEuro;
+      if (kosten === null || !Number.isFinite(budget)) return 0;
+      const nachBudget = kosten === 0 ? Infinity : Math.floor(budget / kosten) * MIN_CREDITS_JE_EINTRAG;
+      const werte = [st.credits.rest, st.tagesRest, k.tagesCredits - g.creditsTag];   // Stufe 2: auch der Tagesanteil je Betrieb
+      return werte.every(Number.isFinite) ? Math.min(...werte, nachBudget) : 0;
     } catch { return 0; }     // fail closed
   }
-  const verbrauchtMonat = (s) => { try { const v = limits.stand(betriebKey(s)).ieMonat; return Number.isFinite(v) ? v : null; } catch { return null; } };
+  const verbrauchtMonat = (s) => { try { const v = limits.stand(betriebKey(s)).credits.verbraucht; return Number.isFinite(v) ? v : null; } catch { return null; } };
 
   /** Abgelaufene Ergebnisse entfernen (TTL); laufende nie. */
   function ablaufen() {
@@ -171,10 +238,10 @@ export function erzeugeBatchLauf(o = {}) {
         const i = naechster;
         if (i >= a.eintraege.length) return;
         /* Kontingent vor JEDEM Eintrag (laufende Einträge sind schon gebucht, aber noch nicht abgerechnet: Reserve). */
-        if (restIE(s) - a.laufend * MIN_IE_JE_EINTRAG < MIN_IE_JE_EINTRAG) { stoppen("kontingent_erreicht", "KI_KONTINGENT"); return; }
-        if (a.spec.maxIE !== null) {
+        if (restCredits(s) - a.laufend * MIN_CREDITS_JE_EINTRAG < MIN_CREDITS_JE_EINTRAG) { stoppen("kontingent_erreicht", "KI_KONTINGENT"); return; }
+        if (a.spec.maxCredits !== null) {
           const v = verbrauchtMonat(s);
-          if (v === null || v - a.vorher + (a.laufend + 1) * MIN_IE_JE_EINTRAG > a.spec.maxIE) { stoppen("kontingent_erreicht", "auftragsbudget"); return; }
+          if (v === null || v - a.vorher + (a.laufend + 1) * MIN_CREDITS_JE_EINTRAG > a.spec.maxCredits) { stoppen("kontingent_erreicht", "auftragsbudget"); return; }
         }
         naechster += 1;
         a.laufend += 1;
@@ -182,7 +249,7 @@ export function erzeugeBatchLauf(o = {}) {
           a.ergebnisse[i] = await eintragAusfuehren(a.eintraege[i], i, s);
         } finally { a.laufend -= 1; }
         const e = a.ergebnisse[i];
-        if (e.status === "fehler" && ENDE_GRUND_CODES.has(e.code)) {
+        if ((e.status === "fehler" || e.status === "nicht_verfuegbar") && ENDE_GRUND_CODES.has(e.code)) {
           if (e.code === "KI_KONTINGENT") stoppen("kontingent_erreicht", e.code);
           else if (e.code === "KI_LIMIT") stoppen("limit_erreicht", e.code);
           else stoppen("ausgeschaltet", e.code);
@@ -232,7 +299,7 @@ export function erzeugeBatchLauf(o = {}) {
       if (!freigegeben.has(e.funktion)) throw new KiFehler("KI_FUNKTION", "Diese Funktion ist nicht freigeschaltet.");
     }
     const key = hash([bereich(sitzung), spec.schluessel]);
-    const inhalt = hash([spec.eintraege, spec.maxIE, spec.fristMs, spec.parallel]);
+    const inhalt = hash([spec.eintraege, spec.maxCredits, spec.fristMs, spec.parallel]);
     ablaufen();
     const vorhanden = nachSchluessel.get(key);
     if (vorhanden) {
@@ -241,9 +308,9 @@ export function erzeugeBatchLauf(o = {}) {
     }
     /* Kontingent VOR dem Start: ohne Kontingentwissen oder bei zu wenig Rest läuft nichts. Ablehnungen werden NICHT gespeichert
        (kein Platz, kein Idempotenz-Schlüssel): ein späterer Versuch nach dem Zurücksetzen des Kontingents läuft neu. */
-    const rest = limits ? restIE(sitzung) : 0;
-    const braucht = spec.eintraege.length * MIN_IE_JE_EINTRAG;
-    if (!limits || rest < braucht || (spec.maxIE !== null && braucht > spec.maxIE)) {
+    const rest = limits ? restCredits(sitzung) : 0;
+    const braucht = spec.eintraege.length * MIN_CREDITS_JE_EINTRAG;
+    if (!limits || rest < braucht || (spec.maxCredits !== null && braucht > spec.maxCredits)) {
       const eintraegeAbgelehnt = spec.eintraege.map((e, i) => ({ index: i, funktion: e.funktion, status: "nicht_ausgefuehrt", code: "KI_KONTINGENT" }));
       return Object.freeze({ id: null, status: "kontingent_zu_knapp", grund: "KI_KONTINGENT", idempotenzSchluessel: spec.schluessel, neu: true,
         fortschritt: Object.freeze({ gesamt: spec.eintraege.length, fertig: 0, nicht_verfuegbar: 0, fehler: 0, nicht_ausgefuehrt: spec.eintraege.length, laufend: 0 }),

@@ -57,14 +57,14 @@ export const ablageSchluessel = (code) => neuHash(code) || altHash(code);
  * fort. So wandert der Bestand ohne Sammelvorgang hinüber.
  */
 export function findeKonto(konten, code) {
-  if (!code) return { eintrag: null, schluessel: null, umschluesseln: false };
+  if (!code || !konten || typeof konten !== "object") return { eintrag: null, schluessel: null, umschluesseln: false };
 
   const neu = neuHash(code);
-  if (neu && konten[neu])
+  if (neu && Object.hasOwn(konten, neu) && konten[neu])
     return { eintrag: konten[neu], schluessel: neu, umschluesseln: false };
 
   const alt = altHash(code);
-  if (konten[alt])
+  if (Object.hasOwn(konten, alt) && konten[alt])
     return { eintrag: konten[alt], schluessel: alt, umschluesseln: !!neu };
 
   return { eintrag: null, schluessel: null, umschluesseln: false };
@@ -76,7 +76,8 @@ export function findeKonto(konten, code) {
  */
 export function umschluesseln(konten, code, altSchluessel) {
   const neu = neuHash(code);
-  if (!neu || !konten[altSchluessel]) return false;
+  if (!neu || !konten || typeof konten !== "object" || typeof altSchluessel !== "string") return false;
+  if (!Object.hasOwn(konten, altSchluessel) || !konten[altSchluessel]) return false;
   konten[neu] = { ...konten[altSchluessel], umgeschluesselt: new Date().toISOString() };
   delete konten[altSchluessel];
   return true;
@@ -99,4 +100,21 @@ export function gleich(a, b) {
     return false;
   }
   return timingSafeEqual(x, y);
+}
+
+/* Stabilisierung S1 (Betreiberentscheidung 14.12.): Ein neuer Leitungscode muss binnen 72 Stunden erstmals benutzt
+   werden, sonst wird neu erteilt. Die Frist endet mit der ersten Anmeldung (`angemeldetAm`) bzw. dem eingerichteten
+   Faktor; die Laufzeit des Zugangs (`laeuftAb`) bleibt davon unberührt. */
+export const LEITUNGSCODE_FRIST_STUNDEN = 72;
+
+/** Die Felder, die ein neuer Code dieser Rolle mitbekommt. @param {unknown} rolle @param {number} [jetzt] */
+export function erstanmeldefrist(rolle, jetzt = Date.now()) {
+  return rolle === "leitung" ? { erstanmeldungBis: new Date(jetzt + LEITUNGSCODE_FRIST_STUNDEN * 3600000).toISOString() } : {};
+}
+
+/** Frist verstrichen, ohne dass der Code je benutzt wurde? Eine unlesbare Zeit gilt als verstrichen. @param {any} k */
+export function erstanmeldefristVersaeumt(k, jetzt = Date.now()) {
+  if (!k || k.erstanmeldungBis === undefined || k.erstanmeldungBis === null) return false;
+  if (k.angemeldetAm || k.zweiterFaktor === true) return false;
+  return !(Date.parse(k.erstanmeldungBis) >= jetzt);
 }

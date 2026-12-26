@@ -17,10 +17,12 @@
    Absage des Servers an, statt „Das hat nicht geklappt" zu behaupten.
    ========================================================================== */
 
+import "./hilfen/ohne-produktschalter.mjs";   // Zustand „Schalter aus“ unabhängig von der Umgebung (Lohn, Tarifwechsel, Selbststart)
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { mitEinw } from "./hilfen/einwilligung.mjs";
 
 let wurzel, handler, schalterAn;
 
@@ -60,7 +62,7 @@ async function anfrage(pfad, rumpf = GUELTIG, { methode = "POST", roh = null } =
   const req = new Request(`http://127.0.0.1:3000${pfad}`, {
     method: methode,
     headers: { "content-type": "application/json", "x-forwarded-for": HERKUNFT },
-    ...(methode === "GET" ? {} : { body: roh !== null ? roh : JSON.stringify(rumpf) }),
+    ...(methode === "GET" ? {} : { body: roh !== null ? roh : JSON.stringify(mitEinw(rumpf)) }),
   });
   const antwort = await handler(req);
   const text = await antwort.text();

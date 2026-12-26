@@ -71,7 +71,7 @@ export const FUNKTIONEN = deepFreeze({
   F7A: { name: "Altplan-Übernahme (Tabelle)", klasse: "D", zweck: "Spaltenköpfe und maskierte Beispiele → Dienstarten; Klarnamen bleiben lokal",
     rollen: PLANUNG, personenbezug: false, fremdtext: true, felder: [...DIENSTART, "qualifikation.vorhanden"] },
   F8: { name: "Schichtmodell-Analyse", klasse: "C", zweck: "Schichtfolge und Dienstarten bewerten, ohne Personen",
-    rollen: PLANUNG, personenbezug: false, fremdtext: false,
+    rollen: ["leitung"], personenbezug: false, fremdtext: false,
     felder: [...DIENSTART, "zyklus.tag", "kennzahl.wert", "einheit.vorhanden"] },
   F9: { name: "Hilfe-Assistent", klasse: "B", zweck: "Antwort nur aus dem Handbuch; keine Betriebsdaten",
     rollen: ["leitung", "planer", "mitarbeiter"], personenbezug: false, fremdtext: true, felder: [] },
@@ -109,11 +109,19 @@ export const FUNKTIONEN = deepFreeze({
 /** Funktionen, die (mit Fremdtext) NICHT freigeschaltet werden dürfen, bis
     die genannte Voraussetzung gebaut ist. Der Bildner verweigert ihren
     Fremdtext mit KI_FUNKTION; die Freischaltung (I13/I16) darf sie nicht
-    anbieten. F7A: Spaltenköpfe und Beispiele einer fremden Tabelle tragen
-    Klarnamen in beliebiger Form — die Leck-Prüfung allein genügt nicht
-    (Review F7). */
-export const FREISCHALTUNG_GESPERRT = deepFreeze({
-  F7A: "serverseitige Maskierung der Tabelle vor der Leck-Prüfung fehlt",
+    anbieten. Aktuell leer: die frühere Sperre von F7A (Spaltenköpfe und
+    Beispiele einer fremden Tabelle tragen Klarnamen in beliebiger Form,
+    Review F7) ist aufgehoben, seit die serverseitige Maskierung
+    (funktionen/altplan-maskierung.mjs) existiert UND der Bildner für F7A
+    ausschließlich ihr Ergebnis annimmt (FREMDTEXT_NUR_MASKIERT). */
+export const FREISCHALTUNG_GESPERRT = deepFreeze({});
+
+/** Funktionen, deren Fremdtext nur in streng geprüfter, serverseitig maskierter Form zugelassen ist. Der
+    Faktenpaket-Bildner prüft jeden Block gegen den benannten Prüfer (faktenpaket.mjs); rohe Zellen, freie
+    Überschriften oder fremdes JSON werden mit KI_FUNKTION verweigert. Das hebt weder Leck-Prüfung noch
+    Rollen-, Namenspolitik- oder Budget-Tore auf. */
+export const FREMDTEXT_NUR_MASKIERT = deepFreeze({
+  F7A: "nur das serverseitig maskierte Tabellenpaket (altplan-maskierung.mjs, f7aPaketPruefen)",
 });
 
 /**

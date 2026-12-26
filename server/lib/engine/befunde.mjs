@@ -5,16 +5,25 @@
    unverändert herausgelöst. Die Frage „ist dieses Merkmal gebucht und nutzbar?“ (Pakete) steht in server/lib/paketliste.mjs; der
    Rechenkern nutzt sie als Vorgabe und lässt sie über einen Haken ersetzen (merkmalPruefungSetzen / mitMerkmalen).
    ========================================================================== */
-import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, fenster, uhrversatz, alterAm, pauseGenuegt, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ } from "../regelwerk.mjs";
+import { istAbs2Verkuerzung, abs2Lage, abs2Heute, abs2PersonAusgeschlossen, ABS2_ZUSTAENDE } from "../ruhezeit-ausnahme.mjs";
+import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterAm, pauseGenuegt, pausenAnwesenheitAm, pausenLuecke, tagesgrenzeVerletzt, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauerAm, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ, ruhezeitStunden, between, NACHT_TAGE_SCHWELLE, maxFolgeLage, maxNachtFolgeLage } from "../regelwerk.mjs";
 import { kannMerkmal } from "../paketliste.mjs";
-import { addMonate } from "../regelbaukasten.mjs";
+import { geteiltInaktivZusammenfassung, geteiltSpanneBefund } from "../modul-geteilterdienst.mjs";
+import { regelwertAnwenden } from "../branchenmodule.mjs";
+import { bereitschaftIndex, bereitschaftWochenBefunde, bereitschaftRuheBefunde } from "../modul-bereitschaftsdienst.mjs";
+import { anlagenIndex, anlagenPruefBefunde } from "../modul-anlagen.mjs";
+import { addMonate, pruefeRegel } from "../regelbaukasten.mjs";
 import { n1 } from "./textformat.mjs";
+import { jugendfreizeitAn, JUGEND_FREIZEIT_STUNDEN } from "../jarbschg13.mjs";
 import { fKurz } from "./textformat.mjs";
-import { nachtAnteil, nachtschwelle, sperreWirkt, landFuerEinheit, einheitAm, imDienst } from "../fachpruefung.mjs";
-import { eingefrorenerTag, feiertagFuer } from "../isteinfrieren.mjs";
+import { imDienst, landFuerEinheit, einheitAm, nachtAnteil, nachtschwelle, sperreWirkt, qualGueltig as qualGueltigAm, schichtmodellWirkungAm, hatServerFolge } from "../fachpruefung.mjs";
+import { eingefrorenerTag, feiertagFuer, freezeStatus } from "../isteinfrieren.mjs";
+import { feiertage } from "../feiertage.mjs";
+import { tagNr, tagAus } from "../schutzpruefung.mjs";
 import { pruefZeitFuer, ISTDATEN_TEXT } from "../istdaten.mjs";
 import { sperrtBefund as sperrtArt } from "../bestaetigungen.mjs";
-import { memo, besetzung, qualGueltig, istStunden, absIdx, personTag, abwesenheitAm, abwArt, istTag, istDauer, nachtTageImJahr, nachweisStand, aktive } from "./plan.mjs";
+import { s34aAktiv, s34aFehlt } from "../s34a.mjs";
+import { cache, daByIdFuer, memo, besetzung, qualGueltig, istStunden, absIdx, personTag, abwesenheitAm, abwArt, istTag, istDauer, nachtTageImJahr, nachweisStand } from "./plan.mjs";
 
 /* Merkmalsprüfung (Pakete): Ist ein Merkmal für diesen Betrieb gebucht und nutzbar? Die Paketliste und die
    Prüfung stehen seit WP-I12b in server/lib/paketliste.mjs (gemeinsame Quelle mit dem Client); Vorgabe ist
@@ -37,6 +46,7 @@ const kann = (m, merkmal) => merkmalHaken(m, merkmal) === true;
 export function pruefen(m, von, bis) {
   return memo(m, `pr|${von}|${bis}`, () => {
     const out = []; const push = (o) => out.push({ id: `${o.art}|${o.datum}|${o.ref || ""}`, ...o });
+    const aIndex = anlagenIndex(m);
     for (let d = von; d <= bis; d = addDays(d, 1)) {
       const b = besetzung(m, d);
       for (const k of Object.keys(b)) {
@@ -72,65 +82,224 @@ export function pruefen(m, von, bis) {
           push({ art: "aufgabe", schwere, datum: d, ref: `${k}|${a.id}`,
             titel: u.offen ? `${e.da.name}: ${a.name} nicht prüfbar` : `${e.da.name}: ${a.name} nicht abgedeckt`, text: u.text });
         }
+        /* Branchenspezifische Besetzungshinweise (über das zuständige Modul; sperren nie, Rollen ohne Daten erhalten nichts). */
+        for (const br of anlagenPruefBefunde(m, d, k, e.da.name, e.personen, { auswerten: pruefeRegel, index: aIndex })) push(br);
       }
     }
     /* Abwesenheiten, deren Entgeltstatus nicht geklärt ist: Das Stundenkonto
-       schreibt dafür nichts gut — und sagt es, statt still zu kürzen. */
+       schreibt dafür nichts gut — und sagt es, statt still zu kürzen.
+       Hebel 2 (P2027 Phase 4): abwByPerson und abwMonate einmal je Mandantenschnappschuss via memo() indizieren. */
+    const { abwByPerson, abwMonate } = memo(m, "prAbwIndex", () => {
+      const abwMap = m.abweichungen;
+      const byPerson = new Map();
+      const monateSet = new Set();
+      if (abwMap && typeof abwMap === "object") {
+        for (const k in abwMap) {
+          if (!Object.prototype.hasOwnProperty.call(abwMap, k)) continue;
+          const sep = k.lastIndexOf("|");
+          if (sep <= 0) continue;
+          const pid = k.slice(0, sep);
+          const tag = k.slice(sep + 1);
+          let pm = byPerson.get(pid);
+          if (!pm) { pm = new Map(); byPerson.set(pid, pm); }
+          pm.set(tag, abwMap[k]);
+          monateSet.add(`${pid}|${tag.slice(0, 7)}`);
+        }
+      }
+      return { abwByPerson: byPerson, abwMonate: monateSet };
+    });
+    const absMap = absIdx(m);
+    const istOpt = { abwMonate };
+    const monate = [];
+    const hatFreezeIn = new Map();
+    for (let ym = von.slice(0, 7); ym <= bis.slice(0, 7); ym = addMonate(ym + "-01", 1).slice(0, 7)) {
+      monate.push({ ym, start: `${ym}-01`, ende: `${ym}-31` });
+      if (!hatFreezeIn.has(ym)) hatFreezeIn.set(ym, !!freezeStatus(m, ym));
+    }
+    /* Hebel 1 (P2027 Phase 4): ungeklaert/verteilungOffen können in istStunden() nur bei einer Abwesenheit im Monat
+       auftreten (bzw. bei eingefrorenem Monat aus fz.a). Ohne beides entfällt der teure Monatsdurchlauf exakt verlustfrei. */
     for (const p of m.personen) {
-      for (let ym = von.slice(0, 7); ym <= bis.slice(0, 7); ym = addMonate(ym + "-01", 1).slice(0, 7)) {
-        const n = istStunden(m, p, ym).ungeklaert;
+      const pAbs = absMap.get(p.id);
+      for (let mi = 0; mi < monate.length; mi++) {
+        const { ym, start, ende } = monate[mi];
+        if (!hatFreezeIn.get(ym)) {
+          if (!pAbs) continue;
+          let hatAbw = false;
+          for (let ai = 0; ai < pAbs.length; ai++) {
+            const a = pAbs[ai];
+            if (a && a.von <= ende && a.bis >= start) { hatAbw = true; break; }
+          }
+          if (!hatAbw) continue;
+        }
+        const istRes = istStunden(m, p, ym, istOpt);
+        const n = istRes.ungeklaert;
         if (n > 0)
           push({ art: "entgelt", schwere: "warn", datum: `${ym}-01`, ref: `${p.id}|${ym}`, personId: p.id,
             titel: `${p.nachname}: Entgeltstatus der Abwesenheit nicht geklärt`,
             text: `${n} geplante Abwesenheitstag(e) im ${ym} haben keinen geprüften Entgeltstatus. Das Stundenkonto schreibt dafür nichts gut; bitte Lohnbuchhaltung oder Tarif klären.` });
+        /* Entscheidung 2026-12-12 Nr. 1: ohne Schichtfolge und ohne Arbeitszeitverteilung keine stillen 0 h, sondern ein Befund
+           mit dem Konfigurationsweg (Personalakte → Arbeitszeitverteilung). */
+        const vo = istRes.verteilungOffen;
+        if (vo > 0)
+          push({ art: "arbeitszeitverteilung", schwere: "warn", datum: `${ym}-01`, ref: `${p.id}|${ym}|verteilung`, personId: p.id,
+            titel: `${p.nachname}: Arbeitszeitverteilung nicht hinterlegt`,
+            text: `${vo} Abwesenheitstag(e) im ${ym} ohne Schichtfolge: Ohne hinterlegte Arbeitstage ist offen, ob und wie viele Stunden gutzuschreiben sind. Bitte in der Personalakte unter „Arbeitszeitverteilung“ hinterlegen.` });
       }
     }
     const vor = addDays(von, -10);
     /* Grenze der Ruhezeit: nie unter 11 h, fehlend oder ungültig 11 h (ruhezeitLage, Betreiberentscheidung 2026-11-29). */
     const ruheLage = ruhezeitLage((m.einstellungen || {}).ruhezeit);
     const ruheHinweis = ruheLage.hinweis ? ` — ${ruheLage.hinweis}` : "";
+    /* Personen mit Bereitschaftseintrag und einmaliger O(E)-Index (W20, Höchstarbeitszeit & Ruhezeit). */
+    const bIndex = bereitschaftIndex(m);
+    const bereitschaftPersonen = bIndex.nachPerson;
+    const daById = daByIdFuer(m);
+    const cPlan = cache(m);
+    const hatPosten = Array.isArray(m.dienstarten) && m.dienstarten.some((x) => x && x.posten && x.quelle);
+    const s34aAn = s34aAktiv(m);
+    const bisPlus2 = addDays(bis, 2);
+    const fensterTage = [];
+    for (let d = von; d <= bis; d = addDays(d, 1)) fensterTage.push(d);
+    const vorBis2Tage = [];
+    for (let d = vor; d <= bisPlus2; d = addDays(d, 1)) vorBis2Tage.push(d);
+    const quals = Array.isArray(m.qualifikationen) ? m.qualifikationen : [];
+    const qualById = new Map();
+    const harteSperren = [];
+    for (let i = 0; i < quals.length; i += 1) {
+      const q = quals[i];
+      if (q && !qualById.has(q.id)) qualById.set(q.id, q);
+      if (q && q.harteSperre) harteSperren.push(q);
+    }
+    const mfLage = maxFolgeLage(m && m.einstellungen ? m.einstellungen.maxFolge : undefined);
+    if (!mfLage.gueltig) {
+      push({ art: "folge", schwere: "warn", datum: von, ref: "einstellungen|maxFolge",
+        titel: "Dienste in Folge nicht bewertbar", text: mfLage.hinweis });
+    }
+    const maxFolgePlus1 = mfLage.gueltig ? /** @type {number} */ (mfLage.wert) + 1 : null;
+    const mnfLage = maxNachtFolgeLage(m && m.einstellungen ? m.einstellungen.maxNachtFolge : undefined);
+    if (!mnfLage.gueltig) {
+      push({ art: "nachtfolge", schwere: "warn", datum: von, ref: "einstellungen|maxNachtFolge",
+        titel: "Nachtdienste in Folge nicht bewertbar", text: mnfLage.hinweis });
+    }
+    const hatFolge = !!(m.zyklus && Array.isArray(m.zyklus.tage) && m.zyklus.tage.length && typeof m.anker === "string");
+    const hatWirkung = schichtmodellWirkungAm(`${addDays(von, -60).slice(0, 4)}-01-01`, m) || schichtmodellWirkungAm(`${addDays(bis, 60).slice(0, 4)}-12-31`, m);
+    const sichtEntwurf = m.sichtEntwuerfe || null;
+    let hatGeteilteDA = false;
+    for (const da of daById.values()) if (da && da.zweiterAbschnitt) { hatGeteilteDA = true; break; }
+    for (let ti = 0; ti < vorBis2Tage.length; ti += 1) {
+      const mon = vorBis2Tage[ti].slice(0, 7);
+      if (!hatFreezeIn.has(mon)) hatFreezeIn.set(mon, !!freezeStatus(m, mon));
+    }
+    const hatEingefroren = (p, d) => (hatFreezeIn.get(d.slice(0, 7)) ? eingefrorenerTag(m, p, d) : undefined);
+    const EXTERN_FAST = Object.freeze({ dienstId: null, plan: null, abweichung: null, abwesenheit: null, quelle: "extern" });
+    const LEER_FAST = Object.freeze({ dienstId: null, plan: null, abweichung: null, abwesenheit: null, quelle: "plan" });
+    const fastOhneFolge = !hatPosten && !hatFolge && !hatWirkung && !sichtEntwurf;
     for (const p of m.personen) {
+      /* Je Person jeden Tag nur einmal rechnen: Ruhezeit, Folge, Pausen, Sonntage, Einschränkungen u. a. fragen dieselben
+         Tage mehrfach. Gilt nur während dieses Aufrufs (m ändert sich darin nicht). */
+      const tage = new Map();
+      const abwVonP = abwByPerson.get(String(p.id)) || null;
+      const pAbsAlle = absMap.get(p.id) || null;
+      const hatZug = Array.isArray(p.zugehoerigkeit) && p.zugehoerigkeit.length > 0;
+      const kannFast = !hatPosten && !sichtEntwurf && !hatServerFolge(p) && (fastOhneFolge || (!hatWirkung && !hatZug));
+      const tagVon = (d) => {
+        let t = tage.get(d);
+        if (!t) {
+          if (kannFast) {
+            if (!imDienst(p, d)) t = EXTERN_FAST;
+            else {
+              let abw = null;
+              if (pAbsAlle) {
+                for (let i = 0; i < pAbsAlle.length; i += 1) {
+                  const a = pAbsAlle[i];
+                  if (a.von <= d && a.bis >= d && (!abw || abwArt(a.art).rang > abwArt(abw.art).rang)) abw = a;
+                }
+              }
+              const ab = abwVonP ? abwVonP.get(d) : undefined;
+              if (ab === undefined && !abw) t = LEER_FAST;
+              else {
+                const basis = ab !== undefined ? (ab === "-" ? null : ab) : null;
+                t = { dienstId: abw ? null : basis, plan: null, abweichung: ab !== undefined ? ab : null, abwesenheit: abw,
+                  quelle: ab !== undefined ? "abweichung" : "plan" };
+              }
+            }
+          } else {
+            t = personTag(m, p, d);
+          }
+          tage.set(d, t);
+        }
+        return t;
+      };
       const reihe = [];
-      for (let d = vor; d <= addDays(bis, 2); d = addDays(d, 1)) {
-        const t = personTag(m, p, d);
-        if (t.dienstId) { const da = m.dienstarten.find((x) => x.id === t.dienstId);
+      for (let ti = 0; ti < vorBis2Tage.length; ti += 1) {
+        const d = vorBis2Tage[ti];
+        const t = tagVon(d);
+        if (t.dienstId) { const da = daById.get(t.dienstId);
           /* Rufbereitschaft (nur form „ruf"; ein Merker allein nicht, P5 2026-11-29) ist ausgenommen — dieselbe Funktion
              wie die Einsatzprüfung (ruhezeitAusgenommen, regelwerk.mjs); bis 2026-11-29 hier zuerst nur ruhezeitNeutral. */
           if (da && !ruhezeitAusgenommen(da)) reihe.push({ d, da }); }
       }
       for (let i = 1; i < reihe.length; i++) {
-        const [, e1] = fenster(reihe[i - 1].d, reihe[i - 1].da); const [s2] = fenster(reihe[i].d, reihe[i].da);
-        /* Über die Zeitumstellung hinweg ist die Ruhezeit eine Stunde kürzer
+        /* § 5 Abs. 1 ArbZG: Die Ruhezeit beginnt am Ende der täglichen Arbeitszeit — beim geteilten Dienst am Ende des letzten
+           Abschnitts, sie endet mit dem Beginn des ersten (ruhezeitStunden, wie die Ist-Zeit-Hinweise). Im abgeschlossenen
+           Monat bleibt die Prüfung, wie sie war (nur erster Abschnitt).
+           Über die Zeitumstellung hinweg ist die Ruhezeit eine Stunde kürzer
            oder länger, als die Uhr zeigt. Im März wurden aus elf Stunden auf
            dem Plan zehn in Wirklichkeit — ein Verstoß gegen § 5 Abs. 1 ArbZG,
            den die Prüfung nicht sah. */
-        const ruhe = (s2 - e1 + uhrversatz(e1, s2)) / 60;
-        if (ruhe < ruheLage.stunden && reihe[i].d >= von && reihe[i].d <= bis)
+        const davor = hatEingefroren(p, reihe[i].d) === undefined ? reihe[i - 1].da : { ...reihe[i - 1].da, zweiterAbschnitt: null };
+        const ruhe = ruhezeitStunden(reihe[i - 1].d, davor, reihe[i].da, between(reihe[i - 1].d, reihe[i].d));
+        /* Negierter >=-Vergleich: NaN gilt fail-closed als unterschritten, Infinity (ohneZeiten) bleibt ausgenommen. */
+        if (!(ruhe >= ruheLage.stunden) && reihe[i].d >= von && reihe[i].d <= bis)
           /* Schwere = Rechtsstufe der Einsatzprüfung (ruhezeitStufe): unter 11 h gesetzlich → „danger" (die Einteilung sperrt,
              ruhezeitGesetz); ab 11 h unter einer strengeren Betriebsgrenze → „warn" (ruhezeitBetrieb, sperrt nicht). Bis
              2026-11-29 war erst unter 8 h „danger" — 8 bis unter 11 h erschienen als Warnung, obwohl sie sperrten. */
-          push({ art: "ruhezeit", schwere: ruhe < RUHEZEIT_GESETZ ? "danger" : "warn", datum: reihe[i].d, ref: p.id, personId: p.id,
+        {
+          /* § 5 Abs. 2 ArbZG (Entscheidung 12.12.2026 ab 19:00, Abschnitt 2): Zustand des Ausgleichs sichtbar. Trägt die
+             Ausnahme (erfüllt oder geplant) → Warnung; offen oder versäumt bleibt Rechtsverstoß. „geplant“ heißt nie erfüllt. */
+          const lage = ruhe < RUHEZEIT_GESETZ && istAbs2Verkuerzung(ruhe) && !abs2PersonAusgeschlossen(p, reihe[i].d)
+            ? abs2Lage(m.einstellungen, (t) => tagVon(t).dienstId || null, (id) => daById.get(id), reihe[i].d, abs2Heute()) : null;
+          const abs2Text = lage && lage.zustand ? ` — § 5 Abs. 2 ArbZG: Ausgleich ${ABS2_ZUSTAENDE[lage.zustand]}${lage.ausgleich ? ` (Ruhe bis ${fKurz(lage.ausgleich)})` : ` (Frist bis ${fKurz(/** @type {string} */ (lage.fristende))})`}` : "";
+          push({ art: "ruhezeit", schwere: ruhe < RUHEZEIT_GESETZ && !(lage && lage.erfuellt) ? "danger" : "warn", datum: reihe[i].d, ref: p.id, personId: p.id,
             titel: `Ruhezeit unterschritten — ${p.nachname}`,
-            text: `${n1(ruhe)} h zwischen ${reihe[i - 1].da.kurz} am ${fKurz(reihe[i - 1].d)} und ${reihe[i].da.kurz}${ruheHinweis}` });
+            text: `${n1(ruhe)} h zwischen ${reihe[i - 1].da.kurz} am ${fKurz(reihe[i - 1].d)} und ${reihe[i].da.kurz}${ruheHinweis}${abs2Text}`,
+            ...(lage && lage.zustand ? { abs2: lage.zustand } : {}) });
+        }
+        /* W205 (A-7, § 13 JArbSchG, dunkel: CENTRIC_JARBSCHG13_HINWEIS): Jugendliche brauchen 12 h Freizeit. Nur ein
+           Hinweis (info) — hart oder Hinweis ist nicht entschieden. Unter der Ruhezeitgrenze meldet schon der Befund oben. */
+        else if (ruhe < JUGEND_FREIZEIT_STUNDEN && reihe[i].d >= von && reihe[i].d <= bis && jugendfreizeitAn()) {
+          const alter = alterAm(p.geburtstag || p.geburtsdatum, reihe[i].d);
+          if (alter !== null && alter < 18)
+            push({ art: "schutz", schwere: "info", datum: reihe[i].d, ref: `${p.id}|jarbschg13`, personId: p.id,
+              titel: `Freizeit unter 12 h (Jugendliche, § 13 JArbSchG) — ${p.nachname}`,
+              text: `${n1(ruhe)} h zwischen ${reihe[i - 1].da.kurz} am ${fKurz(reihe[i - 1].d)} und ${reihe[i].da.kurz}. Hinweis (keine Sperre): Jugendliche brauchen nach der täglichen Arbeitszeit mindestens ${JUGEND_FREIZEIT_STUNDEN} Stunden ununterbrochene Freizeit. Ob dies als harte Sperre gilt, ist rechtlich noch offen.` });
+        }
       }
-      /* Nachtdienste in Folge: nachtfolgeBefunde (unten, dieselbe Rechnung wie zuvor hier; gemeinsam mit dem Planungsassistenten),
-         an derselben Stelle der Ausgabe wie bisher (nach „folge“ desselben Tags). */
-      const nf = new Map(nachtfolgeBefunde(m, p, von, bis, vor).map((b) => [b.datum, b]));
-      let lauf = 0, ab = null;
-      for (let d = vor; d <= addDays(bis, 2); d = addDays(d, 1)) {
-        const t = personTag(m, p, d);
-        if (t.dienstId) {
-          if (!lauf) ab = d; lauf++;
-          if (lauf === m.einstellungen.maxFolge + 1 && d >= von && d <= bis)
-            push({ art: "folge", schwere: "warn", datum: d, ref: p.id, personId: p.id,
-              titel: `${lauf} Dienste in Folge — ${p.nachname}`, text: `Serie ab ${fKurz(ab)}, Grenzwert ${m.einstellungen.maxFolge}` });
-          if (nf.has(d)) push(nf.get(d));
-        } else { lauf = 0; }
+      /* Dienste in Folge; Nachtdienste in Folge über nachtfolgeBefunde (gemeinsame Quelle mit dem Planungsassistenten). */
+      if (maxFolgePlus1 !== null) {
+        let lauf = 0, ab = null;
+        for (let ti = 0; ti < vorBis2Tage.length; ti += 1) {
+          const d = vorBis2Tage[ti];
+          const t = tagVon(d);
+          if (t.dienstId) {
+            if (!lauf) ab = d; lauf++;
+            if (lauf === maxFolgePlus1 && d >= von && d <= bis)
+              push({ art: "folge", schwere: "warn", datum: d, ref: p.id, personId: p.id,
+                titel: `${lauf} Dienste in Folge — ${p.nachname}`, text: `Serie ab ${fKurz(ab)}, Grenzwert ${mfLage.wert}` });
+          } else lauf = 0;
+        }
       }
-      for (let d = von; d <= bis; d = addDays(d, 1)) {
-        const a = m.abweichungen[`${p.id}|${d}`], w = abwesenheitAm(m, p.id, d);
-        if (a && a !== "-" && w) push({ art: "abwesend", schwere: "danger", datum: d, ref: p.id, personId: p.id,
-          titel: `Dienst trotz ${abwArt(w.art).label} — ${p.nachname}`, text: `Eingetragen: ${a}. Abwesend bis ${fKurz(w.bis)}` });
+      if (mnfLage.gueltig) for (const b of nachtfolgeBefunde(m, p, von, bis, vor, tagVon)) push(b);
+      const pAbw = pAbsAlle;
+      if (pAbw && abwVonP) {
+        for (let ti = 0; ti < fensterTage.length; ti += 1) {
+          const d = fensterTage[ti];
+          const a = abwVonP.get(d);
+          if (!a || a === "-") continue;
+          const w = abwesenheitAm(m, p.id, d);
+          if (w) push({ art: "abwesend", schwere: "danger", datum: d, ref: p.id, personId: p.id,
+            titel: `Dienst trotz ${abwArt(w.art).label} — ${p.nachname}`, text: `Eingetragen: ${a}. Abwesend bis ${fKurz(w.bis)}` });
+        }
       }
 
       /* --- § 4 ArbZG Ruhepausen und § 3 ArbZG Tagesgrenze ---
@@ -139,16 +308,17 @@ export function pruefen(m, von, bis) {
          aber nie auf einen Plan angewendet: In App.jsx hingen sie als tote
          Importe. Ein Dienst über zehn Stunden und ein Dienst ohne
          ausreichende Pause liefen deshalb ohne Befund durch. */
-      for (let d = von; d <= bis; d = addDays(d, 1)) {
+      for (let ti = 0; ti < fensterTage.length; ti += 1) {
+        const d = fensterTage[ti];
         /* Abgeschlossener Monat (WP-16, Review H1): der eingefrorene Dienst und seine Ist-Dauer. Geprüft
            werden wie bisher nur geplante Dienste, kein ungeplanter. */
-        const tz = eingefrorenerTag(m, p, d) !== undefined ? istTag(m, p, d) : null;
+        const tz = hatEingefroren(p, d) !== undefined ? istTag(m, p, d) : null;
         let da;
         if (tz) da = tz.da && !tz.da.ungeplant ? tz.da : null;
         else {
-          const t = personTag(m, p, d);
+          const t = tagVon(d);
           if (t.abwesenheit || !t.dienstId) continue;
-          da = m.dienstarten.find((x) => x.id === t.dienstId);
+          da = daById.get(t.dienstId);
         }
         if (!da || da.form === "ruf") continue;
 
@@ -167,13 +337,17 @@ export function pruefen(m, von, bis) {
         }
 
         /* Jugendliche: § 11 JArbSchG (WP-16) — dieselbe Rechnung wie Stempeln und Korrektur. */
-        const jungAm = alterAm(p.geburtstag, d) !== null && alterAm(p.geburtstag, d) < 18;
-        if (!pauseGenuegt(ist, jungAm)) {
-          const anwesend = bruttoAm(d, ist);
+        const alterAmTag = alterAm(p.geburtstag || p.geburtsdatum, d);
+        const jungAm = alterAmTag !== null && alterAmTag < 18;
+        if (!pauseGenuegt(ist, jungAm, d)) {
+          /* W13 L-2 + W14-2: dieselbe Anwesenheit wie pauseGenuegt (beide Abschnitte eines geteilten Dienstes + Sommerzeit).
+             Eine Lücke ab 15 min zählt als Pause und wird genannt. */
+          const anwesend = pausenAnwesenheitAm(d, ist);
+          const luecke = pausenLuecke(ist);
           const noetig = pausePflicht(anwesend - (ist.pause || 0) / 60, jungAm);
           push({ art: "pause", schwere: "danger", datum: d, ref: `${p.id}|pause`, personId: p.id,
             titel: `Ruhepause zu kurz — ${p.nachname}`,
-            text: `${da.name}: ${ist.pause || 0} min eingetragen, nötig sind ${noetig} min bei ${n1(anwesend)} h Anwesenheit` });
+            text: `${da.name}: ${ist.pause || 0} min eingetragen${luecke ? ` und ${luecke} min Lücke` : ""}, nötig sind ${noetig} min bei ${n1(anwesend)} h Anwesenheit` });
         }
 
         const std = tz ? tz.idn.std : istDauer(m, p, d, da).std;
@@ -201,7 +375,7 @@ export function pruefen(m, von, bis) {
       /* Rechnung in ersatzruheBefunde und sonntagsfreiBefund (unten; gemeinsam mit dem Planungsassistenten), Ausgabe wie bisher.
          Ersatzruhe je Kalendermonat (ersatzruheMonatsweise): jede Ansicht, auch das 14-Tage-Lagebild, sagt für denselben Tag
          dasselbe wie die Monatsansicht (WP-I7 Teil 5, Review #588). */
-      const arbeitet = sonntagsArbeit(m, p);
+      const arbeitet = sonntagsArbeit(m, p, tagVon);
       for (const b of ersatzruheMonatsweise(m, p, von, bis, arbeitet)) push(b);
 
       const so = sonntagsfreiBefund(m, p, von, bis, arbeitet);
@@ -215,16 +389,18 @@ export function pruefen(m, von, bis) {
            Ein Anspruch der Beschäftigten, keine Pflicht. Der Befund sagt dem
            Betrieb, dass das Angebot fällig ist — er sperrt nie einen Einsatz,
            denn wer nicht untersucht werden will, muss nicht. */
+        /* Erst die billige Frage: Wäre das Angebot für einen Nachtarbeitnehmer überhaupt fällig? Nur dann die Nachtdienste
+           des Jahres zählen (und nur bis zur Schwelle) — 365 Tage je Person waren der größte Posten nach jeder Planänderung. */
         const vs = vorsorgeFaellig({
-          nachtTage: nachtTageImJahr(m, p, jahr),
-          alter: alterAm(p.geburtstag, letzterSo),
+          nachtTage: NACHT_TAGE_SCHWELLE,
+          alter: alterAm(p.geburtstag || p.geburtsdatum, letzterSo),
           letzte: p.nachtvorsorge || null,
           stichtag: letzterSo,
         });
         /* Ohne Rohdaten (Sicht der Schichtverantwortung, Commit S1) gibt es
            weder Untersuchungsdatum noch Alter — und die Pflicht liegt bei
            Planung und Leitung. Kein Befund statt eines falschen. */
-        if (vs.nachtarbeitnehmer && vs.faellig && !("sichtbereich" in p))
+        if (vs.faellig && !("sichtbereich" in p) && nachtTageImJahr(m, p, jahr, NACHT_TAGE_SCHWELLE, abwVonP) >= NACHT_TAGE_SCHWELLE)
           push({ art: "vorsorge", schwere: "warn", datum: letzterSo, ref: `${p.id}|vs${jahr}`, personId: p.id,
             titel: `Arbeitsmedizinische Untersuchung anzubieten — ${p.nachname}`,
             text: vs.letzte
@@ -233,55 +409,83 @@ export function pruefen(m, von, bis) {
       }
       // Personenbezogene Einschränkungen
       const ein = p.einschraenkungen || {};
-      for (let d = von; d <= bis; d = addDays(d, 1)) {
-        const t = personTag(m, p, d);
-        if (!t.dienstId) continue;
-        const da = m.dienstarten.find((x) => x.id === t.dienstId);
-        if (!da) continue;
-        if (ein.keineNacht && nachtAnteil(da, m.einstellungen) >= nachtschwelle(m.einstellungen))
-          push({ art: "einschraenkung", schwere: EINSCHRAENKUNG_BEWERTUNG.keineNacht.schwere, datum: d, ref: p.id, personId: p.id,
-            titel: `Nachtdienst trotz Einschränkung — ${p.nachname}`,
-            text: `${da.name} eingeteilt, obwohl keine Nachtdienste zugelassen sind` });
-        if (ein.keinAlleindienst) {
-          const mit = besetzung(m, d)[t.dienstId].personen.filter((x) => x.id !== p.id && !(x.einschraenkungen || {}).keinAlleindienst);
-          if (mit.length === 0)
-            push({ art: "einschraenkung", schwere: EINSCHRAENKUNG_BEWERTUNG.keinAlleindienst.schwere, datum: d, ref: p.id, personId: p.id,
-              titel: `Alleindienst nicht zulässig — ${p.nachname}`,
-              text: `${da.name}: keine weitere eingewiesene Person eingeteilt` });
-        }
-        /* Ohne Rohdaten kommt die Grenze neutral aus planungsregeln (S1). */
-        const wNeutral = !ein.wiedereingliederung ? stundengrenzeAusRegeln(p.planungsregeln) : null;
-        const w = ein.wiedereingliederung || wNeutral;
-        if (w && w.von <= d && w.bis >= d && dow(d) === 0) {
-          let std = 0;
-          for (let i = 0; i < 7; i++) { const tt = personTag(m, p, addDays(d, i));
-            if (!tt.dienstId) continue; const xx = m.dienstarten.find((y) => y.id === tt.dienstId); if (xx) std += dauer(xx); }
-          if (std > w.maxStundenWoche)
-            push({ art: "einschraenkung", schwere: "warn", datum: d, ref: p.id, personId: p.id, neutral: !!wNeutral,
-              titel: wNeutral ? `Wochenstundengrenze überschritten — ${p.nachname}` : `Wiedereingliederung überschritten — ${p.nachname}`,
-              text: `${n1(std)} h geplant, zulässig sind ${n1(w.maxStundenWoche)} h je Woche` });
+      const hatEinschraenkung = !!(ein.keineNacht || ein.keinAlleindienst);
+      if (hatEinschraenkung) {
+        for (let ti = 0; ti < fensterTage.length; ti += 1) {
+          const d = fensterTage[ti];
+          const t = tagVon(d);
+          if (!t.dienstId) continue;
+          const da = daById.get(t.dienstId);
+          if (!da) continue;
+          if (ein.keineNacht && nachtAnteil(da, m.einstellungen) >= nachtschwelle(m.einstellungen))
+            push({ art: "einschraenkung", schwere: EINSCHRAENKUNG_BEWERTUNG.keineNacht.schwere, datum: d, ref: p.id, personId: p.id,
+              titel: `Nachtdienst trotz Einschränkung — ${p.nachname}`,
+              text: `${da.name} eingeteilt, obwohl keine Nachtdienste zugelassen sind` });
+          if (ein.keinAlleindienst) {
+            const mit = besetzung(m, d)[t.dienstId].personen.filter((x) => x.id !== p.id && !(x.einschraenkungen || {}).keinAlleindienst);
+            if (mit.length === 0)
+              push({ art: "einschraenkung", schwere: EINSCHRAENKUNG_BEWERTUNG.keinAlleindienst.schwere, datum: d, ref: p.id, personId: p.id,
+                titel: `Alleindienst nicht zulässig — ${p.nachname}`,
+                text: `${da.name}: keine weitere eingewiesene Person eingeteilt` });
+          }
         }
       }
-      if (ein.maxDiensteWoche) {
+      /* Ohne Rohdaten kommt die Grenze neutral aus planungsregeln (S1).
+         Wochenweise wie maxDiensteWoche (W14-4), damit KW 53 über den Jahreswechsel und Wochen mit freiem Montag geprüft werden. */
+      const wNeutral = !ein.wiedereingliederung ? stundengrenzeAusRegeln(p.planungsregeln) : null;
+      const w = ein.wiedereingliederung || wNeutral;
+      if (w && w.von && w.bis) {
         for (let d = montag(von); d <= bis; d = addDays(d, 7)) {
-          let n = 0;
-          for (let i = 0; i < 7; i++) if (personTag(m, p, addDays(d, i)).dienstId) n++;
-          if (n > ein.maxDiensteWoche)
-            push({ art: "einschraenkung", schwere: EINSCHRAENKUNG_BEWERTUNG.maxDiensteWoche.schwere, datum: d < von ? von : d, ref: `${p.id}|w`, personId: p.id,
-              titel: `${n} Dienste in der Woche — ${p.nachname}`,
-              text: `vereinbart sind höchstens ${ein.maxDiensteWoche}` });
+          const wocheEnde = addDays(d, 6);
+          const wVon = d < von ? von : d;
+          const wBis = wocheEnde > bis ? bis : wocheEnde;
+          if (!(w.von <= wBis && w.bis >= wVon)) continue;
+          let std = 0;
+          for (let i = 0; i < 7; i++) {
+            const tag = addDays(d, i);
+            const tt = tagVon(tag);
+            if (!tt.dienstId) continue;
+            const xx = daById.get(tt.dienstId);
+            if (xx) std += dauerAm(tag, xx);
+          }
+          const gueltig = typeof w.maxStundenWoche === "number" && Number.isFinite(w.maxStundenWoche) && w.maxStundenWoche >= 0;
+          if (!(gueltig && Number.isFinite(std) && std <= w.maxStundenWoche))
+            push({ art: "einschraenkung", schwere: "warn", datum: w.von > wVon ? w.von : wVon, ref: p.id, personId: p.id, neutral: !!wNeutral,
+              titel: wNeutral ? `Wochenstundengrenze überschritten — ${p.nachname}` : `Wiedereingliederung überschritten — ${p.nachname}`,
+              text: gueltig
+                ? `${n1(std)} h geplant, zulässig sind ${n1(w.maxStundenWoche)} h je Woche`
+                : "Grenzwert der Wochenstundengrenze ungültig (nicht bewertbar)" });
+        }
+      }
+      if (ein.maxDiensteWoche !== undefined && ein.maxDiensteWoche !== null) {
+        const betrieblich = ein.maxDiensteWocheBetrieblich === true;
+        const schw = betrieblich ? "warn" : EINSCHRAENKUNG_BEWERTUNG.maxDiensteWoche.schwere;
+        if (typeof ein.maxDiensteWoche !== "number" || !Number.isInteger(ein.maxDiensteWoche) || ein.maxDiensteWoche < 1 || ein.maxDiensteWoche > 7) {
+          push({ art: "einschraenkung", schwere: schw, datum: von, ref: `${p.id}|w`, personId: p.id,
+            titel: `Höchstzahl Dienste je Woche nicht bewertbar — ${p.nachname}`,
+            text: "Grenzwert für Dienste je Woche ungültig (nicht bewertbar; erlaubt: ganze Zahl 1 bis 7)" });
+        } else {
+          for (let d = montag(von); d <= bis; d = addDays(d, 7)) {
+            let n = 0;
+            for (let i = 0; i < 7; i++) if (tagVon(addDays(d, i)).dienstId) n++;
+            if (n > ein.maxDiensteWoche)
+              push({ art: "einschraenkung", schwere: schw, datum: d < von ? von : d, ref: `${p.id}|w`, personId: p.id,
+                titel: `${n} Dienste in der Woche — ${p.nachname}`,
+                text: betrieblich ? `betriebliche Höchstzahl ${ein.maxDiensteWoche} überschritten` : `vereinbart sind höchstens ${ein.maxDiensteWoche}` });
+          }
         }
       }
       // Dienst mit abgelaufenem Pflichtnachweis
-      for (const qid of p.qualifikationen) {
-        const q = m.qualifikationen.find((x) => x.id === qid);
+      for (const qid of (Array.isArray(p.qualifikationen) ? p.qualifikationen : [])) {
+        const q = qualById.get(qid);
         if (!q || !q.nachweisPflicht) continue;
         const st = nachweisStand(m, p, qid);
         if (st.stand !== "abgelaufen") continue;
-        for (let d = von; d <= bis; d = addDays(d, 1)) {
-          const t2 = personTag(m, p, d);
+        for (let ti = 0; ti < fensterTage.length; ti += 1) {
+          const d = fensterTage[ti];
+          const t2 = tagVon(d);
           if (!t2.dienstId) continue;
-          const da2 = m.dienstarten.find((x) => x.id === t2.dienstId);
+          const da2 = daById.get(t2.dienstId);
           if (!da2 || !(da2.mindestQual || {})[qid]) continue;
           push({ art: "nachweis", schwere: "danger", datum: d, ref: `${p.id}|${qid}`, personId: p.id,
             titel: `Nachweis abgelaufen — ${p.nachname}`,
@@ -290,24 +494,14 @@ export function pruefen(m, von, bis) {
         }
       }
       /* Harte Sperre: eine zwingende Qualifikation gilt für jeden Dienst,
-         nicht nur dort, wo sie als Mindestbesetzung genannt ist.
-
-         Der Wortlaut folgt jetzt der Ebene. Vorher stand unter jeder Sperre
-         „Der Einsatz ist unzulässig" — auch dann, wenn dahinter nur eine
-         betriebliche Festlegung stand. Eine Anwendung, die Gesetzeskraft
-         behauptet, wo keine ist, richtet mehr Schaden an als eine, die
-         schweigt.
-
-         Und Landesrecht wirkt nur dort, wo es gilt: Eine Anforderung, die
-         Nordrhein-Westfalen stellt, sperrt keinen Dienst am bayerischen
-         Standort desselben Betriebs. */
-      {
-        for (const q of m.qualifikationen) {
-          if (!q.harteSperre) continue;
-          for (let d = von; d <= bis; d = addDays(d, 1)) {
-            const t2 = personTag(m, p, d);
+         nicht nur dort, wo sie als Mindestbesetzung genannt ist. */
+      if (harteSperren.length) {
+        for (const q of harteSperren) {
+          for (let ti = 0; ti < fensterTage.length; ti += 1) {
+            const d = fensterTage[ti];
+            const t2 = tagVon(d);
             if (!t2.dienstId) continue;
-            const da2 = m.dienstarten.find((x) => x.id === t2.dienstId);
+            const da2 = daById.get(t2.dienstId);
             if (!da2 || da2.form === "ruf") continue;
             if (qualGueltig(m, p, q.id)) continue;
             const v = sperreWirkt(m, q, landFuerEinheit(m, einheitAm(p, d)));
@@ -321,19 +515,94 @@ export function pruefen(m, von, bis) {
               titel: `Einsatz ohne ${q.name} — ${p.nachname}`,
               text: `${woher} Der Einsatz am ${fKurz(d)} ist ${v.wort}`
                 + (v.gesetzlich ? "." : ` — ${v.label}, kein gesetzliches Verbot.`),
-              /* Die Fundstelle kommt aus der Qualifikation selbst, nicht aus
-                 der festen Tabelle: Was hier gilt, hat der Betrieb hinterlegt. */
               quelle: q.grundlage || null, ebene: v.ebene });
             break;
           }
         }
       }
-      const l = (absIdx(m).get(p.id) || []).filter((a) => a.bis >= von && a.von <= bis);
-      for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++)
-        if (l[i].von <= l[j].bis && l[j].von <= l[i].bis)
-          push({ art: "ueberlappung", schwere: "danger", datum: l[j].von > von ? l[j].von : von, ref: `${p.id}|${i}|${j}`, personId: p.id,
-            titel: `Überlappende Abwesenheiten — ${p.nachname}`,
-            text: `${abwArt(l[i].art).label} und ${abwArt(l[j].art).label} überschneiden sich` });
+      /* § 34a GewO (nur wirksam mit einstellungen.s34a.aktiv): Bewachungsaufgabe ohne Nachweis — je Person der erste Tag. */
+      if (s34aAn) for (let ti = 0; ti < fensterTage.length; ti += 1) {
+        const d = fensterTage[ti];
+        const t2 = tagVon(d);
+        const da2 = t2.dienstId && daById.get(t2.dienstId);
+        const f = da2 && s34aFehlt(m, p, da2, (qid) => qualGueltigAm(m, p, qid, d));
+        if (!f) continue;
+        push({ art: "sperre", schwere: "danger", datum: d, ref: `${p.id}|s34a`, personId: p.id,
+          titel: `Bewachungsaufgabe ohne Nachweis nach § 34a GewO — ${p.nachname}`,
+          text: `${da2.name} am ${fKurz(d)}: es fehlt ${f.fehlt.join("; ")}${f.offen ? ". Die Dienstart ist noch nicht eingeordnet und gilt als Bewachungsaufgabe" : ""}.`,
+          quelle: "§ 34a Abs. 1a GewO", ebene: "bund" });
+        break;
+      }
+      const pAbs = absMap.get(p.id);
+      if (pAbs && pAbs.length > 1) {
+        const l = pAbs.filter((a) => a.bis >= von && a.von <= bis);
+        for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++)
+          if (l[i].von <= l[j].bis && l[j].von <= l[i].bis)
+            push({ art: "ueberlappung", schwere: "danger", datum: l[j].von > von ? l[j].von : von, ref: `${p.id}|${i}|${j}`, personId: p.id,
+              titel: `Überlappende Abwesenheiten — ${p.nachname}`,
+              text: `${abwArt(l[i].art).label} und ${abwArt(l[j].art).label} überschneiden sich` });
+      }
+      /* Geteilter Dienst ohne wirkendes Modul (W13 M-1 c): ein Hinweis je Person und Zeitraum, nicht je Tag. */
+      const gi = geteiltInaktivZusammenfassung(m, p, von, bis, (_x, t) => tagVon(t).dienstId || null);
+      if (gi) push({ art: "geteilt", schwere: "info", datum: gi.erster, ref: `${p.id}|geteilt`, personId: p.id,
+        titel: `Geteilter Dienst ohne wirkendes Modul — ${p.nachname}`, text: gi.text });
+      /* Höchstspanne geteilter Dienste (W251): derselbe Befund wie bei der Einteilung, Hinweis, nie Sperre; nur bei wirkendem
+         Modul. Überschreitungen je Tag, „nicht geprüft“ einmal je Person und Zeitraum. */
+      if (hatGeteilteDA) {
+        let spanneOffen = false;
+        for (let ti = 0; ti < fensterTage.length; ti += 1) {
+          const d = fensterTage[ti];
+          const tz = hatEingefroren(p, d) !== undefined ? istTag(m, p, d) : null;
+          let da = null;
+          if (tz) da = tz.da && !tz.da.ungeplant ? tz.da : null;
+          else {
+            const t = tagVon(d);
+            if (!t.abwesenheit && t.dienstId) da = daById.get(t.dienstId);
+          }
+          const roh = da && geteiltSpanneBefund(m, da, d, { auswerten: pruefeRegel });
+          if (!roh || (roh.offen && spanneOffen)) continue;
+          if (roh.offen) spanneOffen = true;
+          const b = regelwertAnwenden(m, roh, d);
+          push({ art: "geteilt", schwere: b.stufe === "achtung" ? "warn" : "info", datum: d, ref: `${p.id}|spanne`, personId: p.id,
+            titel: `Höchstspanne ${roh.offen ? "nicht geprüft" : "überschritten"} — ${p.nachname}`, text: `${da.name}: ${b.text}`,
+            quelle: roh.offen ? null : roh.quelle, ebene: "betrieb" });
+        }
+      }
+      /* Höchstarbeitszeit je Woche einschließlich Bereitschaft (E-3, W20): nur bei wirkendem Modul und eingetragener Grenze mit
+         Grundlage; Hinweis, nie Sperre. Wochen mit Bereitschaftseintrag der Person, die den Zeitraum berühren; reguläre Dienste
+         (ohne Rufbereitschaft) der Woche zählen mit. */
+      if (bereitschaftPersonen.has(String(p.id))) {
+        const regulaerTag = (_pid, tag) => {
+          const tt = tagVon(tag);
+          if (!tt.dienstId) return 0;
+          const xx = daById.get(tt.dienstId);
+          return xx && !ruhezeitAusgenommen(xx) ? Math.round(dauerAm(tag, xx) * 60) : 0;
+        };
+        const regulaer = (_pid, mo) => { let min = 0;
+          for (let i = 0; i < 7; i++) min += regulaerTag(_pid, addDays(mo, i));
+          return min; };
+        for (const w of bereitschaftWochenBefunde(m, { personId: String(p.id), von, bis, regulaerMinuten: regulaer, regulaerTagMinuten: regulaerTag, index: bIndex })) {
+          const b = regelwertAnwenden(m, w.befund, w.montag);
+          push({ art: "bereitschaft", schwere: b.stufe === "achtung" ? "warn" : "info", datum: w.montag < von ? von : w.montag,
+            ref: w.ausgleichsOffen ? `${p.id}|bereit-ausgleich|${w.montag}` : `${p.id}|bereit|${w.montag}`, personId: p.id,
+            titel: w.ausgleichsOffen ? `Ausgleichszeitraum nicht angewendet — ${p.nachname}`
+              : `Höchstarbeitszeit ${w.zustand === "offen" ? "nicht geprüft" : "überschritten"} — ${p.nachname}`, text: b.text,
+            quelle: w.zustand === "offen" ? null : w.befund.quelle, ebene: "betrieb" });
+        }
+        /* Ruhezeit nach Inanspruchnahme (R4, W20-A2): betrieblich konfigurierbarer Hinweis (0 = aus), nie Sperre. */
+        const dienstStart = (tag) => {
+          const tt = tagVon(tag);
+          if (tt.abwesenheit || !tt.dienstId) return null;
+          const xx = daById.get(tt.dienstId);
+          return xx && xx.form !== "ruf" && typeof xx.start === "string" ? xx.start : null;
+        };
+        for (const r of bereitschaftRuheBefunde(m, { personId: String(p.id), von, bis, dienstStart, index: bIndex })) {
+          push({ art: "bereitschaft", schwere: "info", datum: r.tag, ref: `${p.id}|bereit-ruhe|${r.tag}`, personId: p.id,
+            titel: `Ruhezeit nach Inanspruchnahme unterschritten — ${p.nachname}`, text: r.text,
+            quelle: null, ebene: "betrieb" });
+        }
+      }
+      if (!hatPosten) cPlan.ptag.delete(p);
     }
     /* --- Besondere Personengruppen ---
 
@@ -369,7 +638,7 @@ export function pruefen(m, von, bis) {
       for (let d = von; d <= bis; d = addDays(d, 1)) {
         const t = personTag(m, p, d);
         if (t.abwesenheit || !t.dienstId) continue;
-        const da = m.dienstarten.find((x) => x.id === t.dienstId);
+        const da = daById.get(t.dienstId);
         if (!da) continue;
         /* Die eine Schutzprüfung (schutzEinsatz), wie im Warndialog. */
         for (const b of schutzEinsatz(p, da, d, m.einstellungen)) {
@@ -393,18 +662,39 @@ export function pruefen(m, von, bis) {
 
        Der Befund hängt am ersten Tag des Zeitraums: Er gilt für den Betrieb,
        nicht für einen Tag. */
-    for (const q of m.qualifikationen) {
+    for (const q of Array.isArray(m.qualifikationen) ? m.qualifikationen : []) {
       for (const mangel of regelMaengel(q)) {
         push({ art: "regelsatz", schwere: mangel.schwere, datum: von, ref: `q|${q.id}|${mangel.art}`,
           titel: `Regel prüfen: ${q.name}`, text: mangel.text });
       }
     }
 
-    for (let d = von; d <= bis; d = addDays(d, 1)) for (const e of m.einheiten) {
-      const n = aktive(m, d).filter((p) => einheitAm(p, d) === e.id && (abwesenheitAm(m, p.id, d) || {}).art === "urlaub").length;
-      if (n > m.einstellungen.maxUrlaubJeEinheit)
-        push({ art: "urlaub", schwere: "warn", datum: d, ref: e.id, titel: `${e.name}: ${n} gleichzeitig im Urlaub`,
-          text: `Obergrenze ${m.einstellungen.maxUrlaubJeEinheit}` });
+    const maxUrlaub = m && m.einstellungen ? m.einstellungen.maxUrlaubJeEinheit : undefined;
+    if (maxUrlaub !== undefined && (typeof maxUrlaub !== "number" || !Number.isInteger(maxUrlaub) || maxUrlaub < 0)) {
+      push({ art: "urlaub", schwere: "warn", datum: von, ref: "einstellungen|maxUrlaubJeEinheit",
+        titel: "Urlaubsobergrenze nicht bewertbar",
+        text: "Die Einstellung „maxUrlaubJeEinheit“ ist ungültig (erlaubt: ganze Zahl ab 0)." });
+    } else if (maxUrlaub !== undefined) {
+      const personenMitAbw = m.personen.filter((p) => absMap.has(p.id));
+      for (let ti = 0; ti < fensterTage.length; ti += 1) {
+        const d = fensterTage[ti];
+        const urlaubJeEinheit = new Map();
+        for (let pi = 0; pi < personenMitAbw.length; pi += 1) {
+          const p = personenMitAbw[pi];
+          if (!imDienst(p, d)) continue;
+          const abw = abwesenheitAm(m, p.id, d);
+          if (abw && abw.art === "urlaub") {
+            const eid = einheitAm(p, d);
+            urlaubJeEinheit.set(eid, (urlaubJeEinheit.get(eid) || 0) + 1);
+          }
+        }
+        for (const e of m.einheiten) {
+          const n = urlaubJeEinheit.get(e.id) || 0;
+          if (n > maxUrlaub)
+            push({ art: "urlaub", schwere: "warn", datum: d, ref: e.id, titel: `${e.name}: ${n} gleichzeitig im Urlaub`,
+              text: `Obergrenze ${maxUrlaub}` });
+        }
+      }
     }
     out.sort((a, b) => a.datum === b.datum ? (a.schwere === b.schwere ? 0 : a.schwere === "danger" ? -1 : 1) : (a.datum < b.datum ? -1 : 1));
     return out;
@@ -423,29 +713,43 @@ export const istNachtdienst = (m, da) => !!da && nachtAnteil(da, m.einstellungen
  * überschreitet, wenn er in `von` … `bis` liegt. Gezählt wird ab `vor` (pruefen: zehn Tage vor `von`); ein Dienst ohne Nachtanteil über
  * der Schwelle oder ein dienstfreier Tag beendet den Lauf.
  */
-export function nachtfolgeBefunde(m, p, von, bis, vor = addDays(von, -10)) {
+export function nachtfolgeBefunde(m, p, von, bis, vor = addDays(von, -10), tagVon = (d) => personTag(m, p, d)) {
   const out = [];
+  const mnfLage = maxNachtFolgeLage(m && m.einstellungen ? m.einstellungen.maxNachtFolge : undefined);
+  if (!mnfLage.gueltig) {
+    return [{ art: "nachtfolge", schwere: "warn", datum: von, ref: `${p.id}|nachtfolge`, personId: p.id,
+      titel: `Nachtdienste in Folge nicht bewertbar — ${p.nachname}`, text: mnfLage.hinweis }];
+  }
+  const daById = daByIdFuer(m);
+  const nachtCache = new Map();
+  const grenze = /** @type {number} */ (mnfLage.wert);
+  const bisPlus2 = addDays(bis, 2);
   let nl = 0;
-  for (let d = vor; d <= addDays(bis, 2); d = addDays(d, 1)) {
-    const t = personTag(m, p, d);
+  for (let d = vor; d <= bisPlus2; d = addDays(d, 1)) {
+    const t = tagVon(d);
     if (t.dienstId) {
-      const da = m.dienstarten.find((x) => x.id === t.dienstId);
-      nl = istNachtdienst(m, da) ? nl + 1 : 0;
-      if (nl === m.einstellungen.maxNachtFolge + 1 && d >= von && d <= bis)
+      let istNacht = nachtCache.get(t.dienstId);
+      if (istNacht === undefined) {
+        istNacht = istNachtdienst(m, daById.get(t.dienstId));
+        nachtCache.set(t.dienstId, istNacht);
+      }
+      nl = istNacht ? nl + 1 : 0;
+      if (nl === grenze + 1 && d >= von && d <= bis)
         out.push({ art: "nachtfolge", schwere: "warn", datum: d, ref: p.id, personId: p.id,
-          titel: `${nl} Nachtdienste in Folge — ${p.nachname}`, text: `Grenzwert ${m.einstellungen.maxNachtFolge}` });
+          titel: `${nl} Nachtdienste in Folge — ${p.nachname}`, text: `Grenzwert ${grenze}` });
     } else nl = 0;
   }
   return out;
 }
 
 /** Arbeitet die Person an diesem Tag im Sinne von § 11 ArbZG (Dienst, nicht abwesend, keine Rufbereitschaft)? Zwischenspeicher je Aufruf. */
-export function sonntagsArbeit(m, p) {
+export function sonntagsArbeit(m, p, tagVon = (d) => personTag(m, p, d)) {
   const ARBEITET = new Map();
+  const daById = daByIdFuer(m);
   return (d) => {
     if (ARBEITET.has(d)) return ARBEITET.get(d);
-    const t = personTag(m, p, d);
-    const da = t.dienstId ? m.dienstarten.find((x) => x.id === t.dienstId) : null;
+    const t = tagVon(d);
+    const da = t.dienstId ? daById.get(t.dienstId) : null;
     const v = !t.abwesenheit && !!da && da.form !== "ruf";
     ARBEITET.set(d, v);
     return v;
@@ -456,24 +760,94 @@ export function sonntagsArbeit(m, p) {
  * § 11 Abs. 3 ArbZG: Sonn- und Feiertagsdienste in `von` … `bis` ohne zugeordneten Ersatzruhetag. Zugeordnet wird über den Zeitraum
  * hinaus (je Seite 56 Tage, die längere Frist); gemeldet nur, was mit dem ganzen Fenster beurteilt ist.
  */
-export function ersatzruheBefunde(m, p, von, bis, arbeitet = sonntagsArbeit(m, p)) {
+export function ersatzruheBefunde(m, p, von, bis, arbeitet = undefined) {
+  const eigenerArbeitet = arbeitet === undefined;
+  const cPlan = eigenerArbeitet ? cache(m) : null;
+  const hattePtag = eigenerArbeitet && p && typeof p === "object" ? cPlan.ptag.has(p) : true;
   const out = [];
-  const istFei = (d) => !!feiertagFuer(m, d, p);
   const RAND = 56;                       // die längere Frist, § 11 Abs. 3 Satz 2
   const weitVon = addDays(von, -RAND), weitBis = addDays(bis, RAND);
-  const er = ersatzruhetage(arbeitet, istFei, weitVon, weitBis);
-  for (const o of er.offen) {
-    if (o.datum < von || o.datum > bis) continue;
-    /* Nur melden, wenn das ganze Fenster betrachtet wurde. */
-    if (addDays(o.datum, -(o.frist - 1)) < weitVon) continue;
-    if (addDays(o.datum, o.frist - 1) > weitBis) continue;
-    out.push({ art: "ersatzruhe", schwere: "warn", datum: o.datum, ref: `${p.id}|er`, personId: p.id,
-      titel: `Ersatzruhetag fehlt — ${p.nachname}`,
-      text: o.art === "sonntag"
-        ? `Dienst am Sonntag, ${fKurz(o.datum)}. Innerhalb von zwei Wochen steht kein freier Werktag zur Verfügung.`
-        : `Dienst am Feiertag, ${fKurz(o.datum)}. Innerhalb von acht Wochen steht kein freier Werktag zur Verfügung.` });
+  const einLand = memo(m, "erEinLand", () => {
+    const l0 = m && m.bundesland;
+    if (!Array.isArray(m && m.standorte) || m.standorte.length === 0) return l0;
+    for (const s of m.standorte) if (s && s.bundesland && s.bundesland !== l0) return null;
+    return l0;
+  });
+  const hatPosten = eigenerArbeitet
+    ? memo(m, "erHatPosten", () => Array.isArray(m && m.dienstarten) && m.dienstarten.some((x) => x && x.posten && x.quelle))
+    : false;
+  try {
+    let istFei;
+    let istFeiNr;
+    if (einLand) {
+      const y1 = (weitVon.charCodeAt(0) - 48) * 1000 + (weitVon.charCodeAt(1) - 48) * 100 + (weitVon.charCodeAt(2) - 48) * 10 + (weitVon.charCodeAt(3) - 48);
+      const y2 = (weitBis.charCodeAt(0) - 48) * 1000 + (weitBis.charCodeAt(1) - 48) * 100 + (weitBis.charCodeAt(2) - 48) * 10 + (weitBis.charCodeAt(3) - 48);
+      const ft1 = feiertage(y1, einLand);
+      const feiNrSet = (y, ft) => memo(m, `erFeiNr|${einLand}|${y}`, () => {
+        const s = new Set();
+        for (const k of Object.keys(ft)) s.add(tagNr(k));
+        return s;
+      });
+      if (y1 === y2) {
+        const s1 = feiNrSet(y1, ft1);
+        istFei = (d) => !!ft1[d];
+        istFeiNr = (nr) => s1.has(nr);
+      } else if (y2 === y1 + 1) {
+        const ft2 = feiertage(y2, einLand);
+        const y1Str = String(y1);
+        const s1 = feiNrSet(y1, ft1);
+        const s2 = feiNrSet(y2, ft2);
+        istFei = (d) => (d.startsWith(y1Str) ? !!ft1[d] : !!ft2[d]);
+        istFeiNr = (nr) => s1.has(nr) || s2.has(nr);
+      } else if (Number.isInteger(y1) && Number.isInteger(y2) && y2 >= y1 && y2 - y1 <= 200) {
+        const ftByJahr = new Map();
+        for (let y = y1; y <= y2; y++) ftByJahr.set(y, feiertage(y, einLand));
+        istFei = (d) => {
+          const y = (d.charCodeAt(0) - 48) * 1000 + (d.charCodeAt(1) - 48) * 100 + (d.charCodeAt(2) - 48) * 10 + (d.charCodeAt(3) - 48);
+          const ft = ftByJahr.get(y);
+          return ft ? !!ft[d] : !!feiertagFuer(m, d, p);
+        };
+      } else {
+        istFei = (d) => !!feiertagFuer(m, d, p);
+      }
+    } else {
+      istFei = (d) => !!feiertagFuer(m, d, p);
+    }
+    let arbeitFn = arbeitet;
+    if (eigenerArbeitet) {
+      const nWeitVon = tagNr(weitVon);
+      const nWeitBis = tagNr(weitBis);
+      const nutztScratch = Number.isInteger(nWeitVon) && Number.isInteger(nWeitBis) && nWeitBis >= nWeitVon && nWeitBis - nWeitVon + 1 <= 4000;
+      if (nutztScratch) {
+        const daById = daByIdFuer(m);
+        arbeitFn = (d) => {
+          const t = personTag(m, p, d);
+          const da = t.dienstId ? daById.get(t.dienstId) : null;
+          return !t.abwesenheit && !!da && da.form !== "ruf";
+        };
+      } else {
+        arbeitFn = sonntagsArbeit(m, p);
+      }
+    }
+    const hatDienstNr = typeof /** @type {any} */ (arbeitFn).nr === "function" ? /** @type {any} */ (arbeitFn).nr : undefined;
+    const er = hatDienstNr || istFeiNr
+      ? ersatzruhetage(arbeitFn, istFei, weitVon, weitBis, { hatDienstNr, istFeiertagNr: istFeiNr })
+      : ersatzruhetage(arbeitFn, istFei, weitVon, weitBis);
+    for (const o of er.offen) {
+      if (o.datum < von || o.datum > bis) continue;
+      /* Nur melden, wenn das ganze Fenster betrachtet wurde. */
+      if (addDays(o.datum, -(o.frist - 1)) < weitVon) continue;
+      if (addDays(o.datum, o.frist - 1) > weitBis) continue;
+      out.push({ art: "ersatzruhe", schwere: "warn", datum: o.datum, ref: `${p.id}|er`, personId: p.id,
+        titel: `Ersatzruhetag fehlt — ${p.nachname}`,
+        text: o.art === "sonntag"
+          ? `Dienst am Sonntag, ${fKurz(o.datum)}. Innerhalb von zwei Wochen steht kein freier Werktag zur Verfügung.`
+          : `Dienst am Feiertag, ${fKurz(o.datum)}. Innerhalb von acht Wochen steht kein freier Werktag zur Verfügung.` });
+    }
+    return out;
+  } finally {
+    if (eigenerArbeitet && !hattePtag && !hatPosten) cPlan.ptag.delete(p);
   }
-  return out;
 }
 
 /**
@@ -503,7 +877,17 @@ export function sonntagsfreiBefund(m, p, von, bis, arbeitet = sonntagsArbeit(m, 
      irgendwo erscheint — und sie meldet erst dann einen Verstoß, wenn
      selbst alle noch offenen Sonntage die fünfzehn nicht mehr retten. */
   let letzterSo = null;
-  for (let d = von; d <= bis; d = addDays(d, 1)) if (dow(d) === 6) letzterSo = d;
+  const nVon = typeof von === "string" && von.length === 10 ? tagNr(von) : NaN;
+  const nBis = typeof bis === "string" && bis.length === 10 ? tagNr(bis) : NaN;
+  if (Number.isInteger(nVon) && Number.isInteger(nBis) && tagAus(nVon) === von && tagAus(nBis) === bis) {
+    if (nVon <= nBis) {
+      const wBis = (((nBis + 3) % 7) + 7) % 7;
+      const cand = nBis - ((wBis + 1) % 7);
+      if (cand >= nVon) letzterSo = tagAus(cand);
+    }
+  } else {
+    for (let d = von; d <= bis; d = addDays(d, 1)) if (dow(d) === 6) letzterSo = d;
+  }
   if (!letzterSo) return { letzterSo, befund: null };
   const jahr = Number(letzterSo.slice(0, 4));
   const fs = freieSonntage(arbeitet, jahr, letzterSo);
@@ -530,7 +914,12 @@ export const EINSCHRAENKUNG_BEWERTUNG = Object.fromEntries(["keineNacht", "keinA
 export function fachkraftLage(m, datum, dienstId) {
   if (!kann(m, "fachkraftquote")) return null;
   const da = m.dienstarten.find((x) => x.id === dienstId);
-  if (!da || !da.fachkraftQuote) return null;
+  if (!da || da.fachkraftQuote === undefined || da.fachkraftQuote === null || da.fachkraftQuote === 0) return null;
+  if (typeof da.fachkraftQuote !== "number" || !Number.isFinite(da.fachkraftQuote) || da.fachkraftQuote < 0 || da.fachkraftQuote > 1) {
+    const b0 = besetzung(m, datum)[dienstId];
+    const gesamt = b0 ? b0.anzahl : 0;
+    return { fk: 0, gesamt, ist: 0, soll: 0, noetig: 0, fehlt: 0, erfuellt: false, ungueltig: true };
+  }
   const b = besetzung(m, datum)[dienstId];
   const fkQuals = m.qualifikationen.filter((q) => q.fachkraft).map((q) => q.id);
   if (!fkQuals.length) return null;
@@ -539,4 +928,34 @@ export function fachkraftLage(m, datum, dienstId) {
   const noetig = Math.ceil(b.anzahl * da.fachkraftQuote);
   return { fk, gesamt: b.anzahl, ist: Math.round(ist * 100), soll: Math.round(da.fachkraftQuote * 100),
     noetig, fehlt: Math.max(0, noetig - fk), erfuellt: fk >= noetig };
+}
+
+/**
+ * Dienstarten, an denen die Fachkraftquote WIRKT (Planer): Map Kennung → { quote, quals }. Leer, wenn das Modul nicht wirkt (`kann`), keine
+ * Qualifikation als Fachkraft gekennzeichnet ist oder keine Dienstart eine gültige Quote trägt — dann rechnet der Planer wie ohne Quote.
+ * Dieselbe Rechnung wie fachkraftLage (nur einmal je Betrieb statt je Tag und Dienst); eine ungültige Quote (außerhalb 0 bis 1) wirkt nicht,
+ * archivierte Dienstarten bietet der Planer nicht an.
+ * @param {any} m @returns {Map<any, { quote: number, quals: string[] }>}
+ */
+export function fachkraftQuoteDienste(m) {
+  const aus = new Map();
+  if (!m || !Array.isArray(m.dienstarten) || !Array.isArray(m.qualifikationen) || !kann(m, "fachkraftquote")) return aus;
+  const quals = m.qualifikationen.filter((q) => q && q.fachkraft).map((q) => q.id);
+  if (!quals.length) return aus;
+  for (const da of m.dienstarten) {
+    if (da && da.archiviert !== true && typeof da.fachkraftQuote === "number" && Number.isFinite(da.fachkraftQuote) && da.fachkraftQuote > 0 && da.fachkraftQuote <= 1) aus.set(da.id, { quote: da.fachkraftQuote, quals });
+  }
+  return aus;
+}
+/** Ist die Person Fachkraft im Sinne der Quote (gültige Nachweise einer gekennzeichneten Qualifikation)? @param {any} m @param {any} p @param {{ quals: string[] }} info */
+export const istFachkraftQuote = (m, p, info) => info.quals.some((q) => qualGueltig(m, p, q));
+/**
+ * Wie viele Fachkräfte der Besetzung `b` (Eintrag aus besetzung) zur Quote fehlen; 0 ohne wirkende Quote. Rechnung wie fachkraftLage
+ * (noetig = aufrunden(Besetzung × Quote)).
+ * @param {any} m @param {any} b @param {{ quote: number, quals: string[] } | undefined} info
+ */
+export function fachkraftQuoteLuecke(m, b, info) {
+  if (!info || !b) return 0;
+  const fk = b.personen.filter((p) => istFachkraftQuote(m, p, info)).length;
+  return Math.max(0, Math.ceil(b.anzahl * info.quote) - fk);
 }

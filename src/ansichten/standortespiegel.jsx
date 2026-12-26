@@ -42,18 +42,20 @@ export function StandorteSpiegel({ m, p }) {
           return (
             <div key={a.standort.id} style={{ display: "flex", alignItems: "center", gap: 12,
               background: C.bg, borderRadius: "var(--v4-r-mittel)", padding: "12px 14px", flexWrap: "wrap" }}>
-              <div style={{ minWidth: 0, flex: "1 1 160px" }}>
-                <div style={{ fontSize: 13.5, fontWeight: 550 }}>{a.standort.name}</div>
+              <div style={{ minWidth: 0, flex: "1 1 180px" }}>
+                <div style={{ fontSize: 13.5, fontWeight: 550, overflowWrap: "anywhere" }}>{a.standort.name}</div>
                 <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>
                   {zahl(a.einheiten)} {mehrzahl(m.einheitLabel)} · {zahl(a.personen)} Personen
                   {a.standort.bundesland ? ` · ${a.standort.bundesland}` : ""}
                 </div>
               </div>
-              <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center",
+                flex: "0 1 auto", minWidth: 0, maxWidth: "100%" }}>
                 {Object.entries(a.rollen).filter(([, n]) => n > 0).map(([r, n]) => (
                   <Pill key={r} size="sm">{n}× {rollenName(m, r)}</Pill>))}
               </div>
-              <span style={{ fontSize: 13, width: 110, textAlign: "right",
+              <span style={{ fontSize: 13, minWidth: 104, textAlign: "right", whiteSpace: "nowrap",
+                flexShrink: 0, marginLeft: "auto",
                 color: zuschlag > 0 ? C.warn : C.dimmer, fontWeight: zuschlag > 0 ? 600 : 400, ...NUM }}>
                 {inklusive ? "im Kontingent" : zuschlag > 0 ? `+${eur(zuschlag)}` : "unter Schwelle"}</span>
             </div>);

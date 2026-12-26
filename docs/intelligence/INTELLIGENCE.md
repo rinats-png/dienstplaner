@@ -1,8 +1,8 @@
 # CENTRIC Intelligence – Weg und Stand
 
 **Stand:** 11.10.2026 · **Maßgebliche Fachspezifikation:** [`CENTRIC-Intelligence-Spezifikation-1-0.docx`](CENTRIC-Intelligence-Spezifikation-1-0.docx) (Stand 01.10.2026). Dieses Dokument hält fest, was seitdem entschieden wurde, und hat bei Widerspruch Vorrang.
-**Status:** Planung. Es gibt keinen Intelligence-Code. Umsetzung erst ab dem Zeitpunkt in Abschnitt 6.
-**Gesamtdokument:** [`CENTRIC-INTELLIGENCE.md`](CENTRIC-INTELLIGENCE.md) (Fassung 6, 15.10.2026) fasst alles zusammen und hat Vorrang. Dort u. a.: Stufenkette Haiku 5.5 → Sonnet 5.5 → Opus 5.5 (E-6), Kostenschutz in fünf Ebenen mit getrennten Business- und Security-Limits (E-7, E-14), Leitregel „Qualität vor Tokenersparnis“ (E-8), Decision Fingerprint, degradierter Modus und Architecture Freeze (E-11 bis E-18). Die EU-KI-Verordnung ist intern vorgeprüft; die externe Bestätigung steht vor dem Produktivbetrieb aus (E-17).
+**Status:** Historische Planungsgrundlage (Stand 11.10.2026). **Ist-Stand im Code (12/2026):** Lokale, deterministische Intelligence-Module sind umgesetzt und teilweise per Code-Konstante aktiviert (`ERKLAERER_AN`, `FRAGENDATEN_AN`, `GOVERNANCE_AN`, `GUTACHTEN_AN`, `NACHRICHTENWERKSTATT_AN`, `PLANER_AN` = `true`; `CENTRIC_HILFE_ASSISTENT` Vorgabe `suche`). Kein externer KI-Modellanbieter ist genehmigt oder angebunden (AVV/Anlage 2 und externe Prüfung nach EU-KI-Verordnung E-17 offen).
+**Gesamtdokument:** [`CENTRIC-INTELLIGENCE.md`](CENTRIC-INTELLIGENCE.md) (Fassung 7, 16.10.2026 — erweitert Fassung 6 um Entscheidungen E-19 bis E-21: interne Vorgaben, Planvorschlag F13, Regel-Übersetzer F16, Regel-Konflikte F17, Plan-Gutachten F18) fasst alles zusammen und hat Vorrang. Dort u. a.: Stufenkette Haiku 5.5 → Sonnet 5.5 → Opus 5.5 (E-6), Kostenschutz in fünf Ebenen mit getrennten Business- und Security-Limits (E-7, E-14), Leitregel „Qualität vor Tokenersparnis“ (E-8), Decision Fingerprint, degradierter Modus und Architecture Freeze (E-11 bis E-18). Die EU-KI-Verordnung ist intern vorgeprüft; die externe Bestätigung steht vor dem Produktivbetrieb aus (E-17).
 
 ---
 
@@ -29,7 +29,7 @@
 
 Standardmäßig an ist nur zulässig, wenn diese vier Dinge vorher stehen:
 
-1. **Auftragsverarbeitung:** Anthropic steht von Anfang an als Unterauftragsverarbeiter in AVV, Anlage 2, mit Verarbeitungsort, Drittlandgrundlage und der Zusage „kein Training“. Datenschutzerklärung und Verarbeitungsverzeichnis werden angepasst.
+1. **Auftragsverarbeitung:** Ein KI-Anbieter müsste vor jeder Anbindung als Unterauftragsverarbeiter in AVV, Anlage 2, stehen, mit Verarbeitungsort, Drittlandgrundlage und der Zusage „kein Training“. Datenschutzerklärung und Verarbeitungsverzeichnis würden angepasst. **Stand 15.12.2026:** Die Anbieterentscheidung ist offen; kein Anbieter ist genehmigt oder angebunden (`rechtliches/auftragsverarbeitung.md`, Anlage 2: „nicht aktiv, nicht genehmigt“; `rechtliches/ki-verordnung-intelligence.md`). Diese Voraussetzung ist Soll-Spezifikation, keine Entscheidung.
 2. **Mitbestimmung:** Bei der Ersteinrichtung fragt CENTRIC: „Gibt es einen Betriebsrat, Personalrat oder eine MAV?“ Bei **Ja** bleibt Intelligence **pausiert**, bis die Betriebsleitung bestätigt, dass eine Vereinbarung vorliegt. Die Muster-Betriebsvereinbarung ist dort verlinkt. Bei **Nein** ist Intelligence sofort aktiv. Begründung: § 87 Abs. 1 Nr. 6 BetrVG bzw. MAVO/MVG verlangt die Beteiligung **vor** der Einführung.
 3. **Information der Beschäftigten:** Ein Text liegt bereit (Spezifikation, Abschnitt App-Texte), und KI-gestützte Inhalte sind als solche gekennzeichnet.
 4. **Notschalter beim Anbieter:** Er schaltet Intelligence für alle oder einzelne Betriebe ab. Planung und Prüfung bleiben dabei voll nutzbar.
@@ -111,7 +111,7 @@ Maßgeblich ist die Liste der Spezifikation 1.0 (F1–F15). Nach A und B in der 
 - F11 Frühwarnungen
 - F12 Abschluss-Assistent
 
-F13 (Optimierer) bleibt ein eigenes spätes Projekt mit gesonderter Prüfung nach der KI-Verordnung (E-3).
+**Nachtrag Fassung 7 (E-19 / E-20, D-24 geändert):** **F13 (Planvorschlag)**, **F16 (Regel-Übersetzer)**, **F17 (Regel-Konflikte erklären)** und **F18 (Plan-Gutachten)** gehören seit Fassung 7 zum Katalog. Die Einteilung rechnet deterministisch der Planer-Kern, nie das Sprachmodell; die Freigabe erfolgt ausschließlich durch einen Menschen. Produktivbetrieb erst nach externer Einordnung nach der KI-Verordnung (Abschnitt 8.3 des Gesamtdokuments).
 
 **Hinweis zu abweichenden Zusammenfassungen:** Eine spätere Kurzfassung nummerierte F1–F15 anders und zählte Gateway und Datenschutz als Funktionen. Maßgeblich bleibt die Spezifikation. Gateway, Pseudonymisierung, Schema-Antworten und Evidence Snapshot sind Architektur (Teil B der Spezifikation).
 
@@ -120,7 +120,7 @@ F13 (Optimierer) bleibt ein eigenes spätes Projekt mit gesonderter Prüfung nac
 | Phase | Wann | Was |
 |---|---|---|
 | 0 | jetzt | Nichts bauen. In den Kundengesprächen fragen: Wie werden Altpläne heute übertragen, wie lange dauert das? Was kostet eine Krankmeldung am Abend an Zeit? Wäre ein Ersatzvorschlag mit Begründung ein Kaufgrund? |
-| 1 | nach P0 (Produktion, Rechtstexte, Überwachung, Sicherung) und **parallel zu den ersten Piloten** | Decision Engine als Faktenpaket (ohne Modell). „Warum nicht einplanbar?“ und Ersatzliste mit Regelbegründung deterministisch. Muster-Betriebsvereinbarung anwaltlich prüfen lassen. AVV mit Anthropic abschließen. |
+| 1 | nach P0 (Produktion, Rechtstexte, Überwachung, Sicherung) und **parallel zu den ersten Piloten** | Decision Engine als Faktenpaket (ohne Modell). „Warum nicht einplanbar?“ und Ersatzliste mit Regelbegründung deterministisch. Muster-Betriebsvereinbarung anwaltlich prüfen lassen. Anbieter offen; kein Anbieter genehmigt, eine AVV erst nach der Anbieterentscheidung. |
 | 2 | wenn **mindestens 2 Piloten** CENTRIC wöchentlich nutzen **und** Altplan-Übernahme bzw. Ausfall als Schmerzpunkt bestätigt ist | Gateway mit Stufenkette Haiku 5.5 → Sonnet 5.5 → Opus 5.5 für **Funktion A und B**, standardmäßig aktiv (mit den Voraussetzungen aus Abschnitt 2), als technischer Pilot mit 2–3 Betrieben. |
 | 3 | nach dem technischen Piloten | Commercial Beta mit 8–15 Betrieben, weitere Funktionen nach Abschnitt 5. Erst jetzt über Preis und Kontingent für Intelligence entscheiden (Spezifikation D-08, D-11, D-27). |
 

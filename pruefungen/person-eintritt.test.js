@@ -21,6 +21,9 @@ import { sollStunden, istStunden, stundenkonto } from "../server/lib/engine/plan
 import { planungsreife } from "../server/lib/engine/planungsreife.mjs";
 import { aktionenPlan } from "../src/app/aktionen/plan.js";
 import { neuePersonFormular } from "../src/ansichten/personal.jsx";
+import { Personalakte } from "../src/ansichten/personalakte.jsx";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 
 const m0 = demobestand().mandanten[0];
@@ -246,6 +249,7 @@ describe("Auflage 1 (PR #130): Eintritt null ergibt keine rückwirkende Beschäf
       personen: [person("p1", "2024-01-01"), person("p2", "2024-01-01"), person("p3", null)],
       qualifikationen: [], abwesenheiten: [], freigaben: {}, vorgaben: [],
       dienstarten: [{ id: "F", start: "06:00", ende: "14:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 }, mindestQual: {} }],
+      einstellungen: { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4 },
     };
     const e = planungsreife(daten, { von: "2026-12-01", bis: "2026-12-31", heute: "2026-11-09" });
     expect(e.bereit).toBe(true);
@@ -331,5 +335,41 @@ describe("Auflage 4 (PR #130): Einzelanlage ohne stille Vorbelegung", () => {
     b.akt.neuePerson({ ...neuePersonFormular(m), vorname: "Ida", nachname: "Neu", eintritt: "2026-02-30" });
     expect(b.st.m.personen).toHaveLength(m.personen.length);
     expect(b.st.meldungen.join(" ")).toMatch(/Eintrittsdatum/);
+  });
+});
+
+describe("Personalakte vor dem Eintritt", () => {
+  it("zeigt Einheit und Eintrittstag statt „ohne Zuordnung“; Versetzung ist ab dem Eintritt vorbelegt", () => {
+    const m = demobestand().mandanten[0];
+    const p = { ...m.personen.find((x) => x.rolle === "mitarbeiter"), id: "neu", eintritt: "2099-01-05",
+      zugehoerigkeit: [{ ab: "2099-01-05", einheitId: m.einheiten[0].id }] };
+    const mandant = { ...m, personen: [...m.personen, p] };
+    const sitz = { rolle: "kunde", mandant, person: m.personen.find((x) => x.rolle === "leitung"),
+      db: { mandanten: [mandant], session: { mandantId: m.id, rolle: "leitung" } } };
+    const html = renderToStaticMarkup(createElement(Personalakte, { sitz, personId: "neu", ym: "2026-12", akt: {}, onClose: () => {} }));
+    expect(html).not.toContain("ohne Zuordnung");
+    expect(html).toContain("05.01.2099");
+    expect(html).toMatch(/<input[^>]*min="2099-01-05"[^>]*>/);
+    expect(html.match(/<input[^>]*min="2099-01-05"[^>]*>/)[0]).toContain('value="2099-01-05"');
+  });
+});
+
+describe("Austritt der Organisationsleitung", () => {
+  const versuche = (personen) => {
+    let m = { id: "m1", personen };
+    const meldungen = [];
+    const akt = aktionenPlan({ mUpd: (f) => { m = f(m); }, melde: (t) => meldungen.push(t), sitz: {},
+      ref: { current: { session: { mandantId: "m1" }, mandanten: [m] } } });
+    akt.setzeAustritt("a", "2099-12-31");
+    return { austritt: m.personen[0].austritt, meldungen };
+  };
+  const leitung = (id, teil = {}) => ({ id, rolle: "leitung", status: "aktiv", eintritt: "2024-01-01", austritt: null, ...teil });
+  it("für die letzte wird keiner eingetragen", () => {
+    const r = versuche([leitung("a"), leitung("b", { austritt: "2026-01-31" })]);
+    expect(r.austritt).toBeNull();
+    expect(r.meldungen[0]).toContain("letzte Organisationsleitung");
+  });
+  it("mit Nachfolge wird er eingetragen", () => {
+    expect(versuche([leitung("a"), leitung("b")]).austritt).toBe("2099-12-31");
   });
 });

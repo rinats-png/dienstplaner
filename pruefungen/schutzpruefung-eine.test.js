@@ -20,6 +20,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
 import { heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
+import { addDays, dow, tagUTC } from "../server/lib/schutzpruefung.mjs";
 
 const WURZEL = process.cwd();
 const quellen = () => {
@@ -112,5 +113,30 @@ describe("der Server sperrt, was die Schutzprüfung sperrt (B2)", () => {
         gelesen: true, befunde: [{ regel: "verfuegbarkeit", stufe: "achtung" }] }];
     });
     expect(e.verweigert).toMatch(/sperrender Befund/);
+  });
+});
+
+describe("FC-FIX-REQ042: addDays/dow ohne Cache-Poisoning bei ungültigen Daten", () => {
+  it("ungültige Daten vergiften AUS_SPEICHER nicht und liefern Fallback-Parität zu Date.UTC", () => {
+    const refAdd = (s, n) => new Date(tagUTC(s) + n * 86400000).toISOString().slice(0, 10);
+    const refDow = (s) => (new Date(tagUTC(s)).getUTCDay() + 6) % 7;
+
+    /* Zuerst ungültige Kalendertage durch dow() und addDays() jagen */
+    for (const u of ["2026-02-29", "2026-04-31", "2100-02-29", "1900-02-29"]) {
+      expect(dow(u), `dow(${u})`).toBe(refDow(u));
+      expect(addDays(u, 0), `addDays(${u}, 0)`).toBe(refAdd(u, 0));
+      expect(addDays(u, 1), `addDays(${u}, 1)`).toBe(refAdd(u, 1));
+    }
+
+    /* Danach müssen reguläre Monats- und Schaltjahrgrenzen exakt stimmen */
+    expect(addDays("2026-02-28", 1)).toBe("2026-03-01");
+    expect(addDays("2026-04-30", 1)).toBe("2026-05-01");
+    expect(addDays("2028-02-28", 1)).toBe("2028-02-29");
+    expect(addDays("2000-02-28", 1)).toBe("2000-02-29");
+    expect(addDays("1900-02-28", 1)).toBe("1900-03-01");
+    expect(addDays("2100-02-28", 1)).toBe("2100-03-01");
+    expect(addDays("2026-02-29", 0)).toBe("2026-03-01");
+    expect(addDays("2026-04-31", 0)).toBe("2026-05-01");
+    expect(addDays("2100-02-29", 0)).toBe("2100-03-01");
   });
 });

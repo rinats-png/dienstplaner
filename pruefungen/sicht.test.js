@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
 import { heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
-import { BETRIEB, PERSONENFELDER } from "../server/lib/sicht.mjs";
+import { BETRIEB, PERSONENFELDER, NUR_LEITUNG_FELDER } from "../server/lib/sicht.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { leitungsperson } from "../server/lib/provisionierung.mjs";
 
@@ -148,7 +148,7 @@ describe("Katalogzwang", () => {
        verstecken kann, darf keiner davon in einem Betriebsbauplan stehen
        (Prüfung unten). */
     const keineBetriebsfelder = new Set(["qualId", "ablauf", "datei", "vorhanden",
-      "pause", "posten", "quelle", "ruhezeitNeutral", "rufbereitschaft", "mindestQual"]);
+      "pause", "posten", "quelle", "ruhezeitNeutral", "rufbereitschaft", "mindestQual", "eigenerDatenraum"]);
     const bauplaene = new Set([...rueckgabe(APP, "baueMandant"), ...rueckgabe(APP, "leererMandant"),
       ...nachAnker(APP, "const m = {", APP.indexOf("function baueAusAnlage("))]);
     for (const f of keineBetriebsfelder) expect(bauplaene.has(f), `${f} steht in einem Betriebsbauplan`).toBe(false);
@@ -157,7 +157,7 @@ describe("Katalogzwang", () => {
   });
 
   it("jedes Feld einer Person hat eine Entscheidung", () => {
-    const katalog = new Set(PERSONENFELDER);
+    const katalog = new Set([...PERSONENFELDER, ...NUR_LEITUNG_FELDER]);   // Urlaubsangaben nur der Leitung (sicht.mjs)
     expect(APP.indexOf("neuePerson: (f) =>")).toBeGreaterThanOrEqual(0);
     const gefunden = new Set([
       ...Object.keys(leitungsperson({ vorname: "A", nachname: "B" }, "e1")),
@@ -181,8 +181,9 @@ describe("Katalogzwang", () => {
       const s = stueck.indexOf(`{ ...${v},`);
       if (s >= 0) for (const k of schluessel(APP, t.index + s)) gefunden.add(k);
     }
-    /* Was die Löschfristen beim Anonymisieren an einer Person setzen (seit WP-26 unter server/lib). */
-    for (const k of rueckgabe(lies("server/lib/aufbewahrung.mjs"), "anonymisiere")) gefunden.add(k);
+    /* Was die Löschfristen beim Anonymisieren an einer Person setzen (seit WP-26 unter server/lib; seit W45 über `const aus = { ... }; ... return aus`). */
+    const aufbSrc = lies("server/lib/aufbewahrung.mjs");
+    for (const k of nachAnker(aufbSrc, "const aus = {", aufbSrc.indexOf("function anonymisiere("))) gefunden.add(k);
     /* Was eine beschäftigte Person an sich selbst schreiben darf. */
     const rechte = lies("server/lib/rechte.mjs");
     const selbst = /const SELBST_FELDER = \[([\s\S]*?)\];/.exec(rechte)[1];

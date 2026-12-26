@@ -20,19 +20,38 @@
    gekürzt wird, kann beim Zurückschreiben deshalb nicht verloren gehen.
    ========================================================================== */
 
+import { einheitenOhneBedarf, einheitenBedarfNurEigene } from "./einheitsbedarf.mjs";
+import { einsatzbereicheSchichtSicht } from "./einsatzbereiche.mjs";
+import { HERKUNFT_TAUSCH } from "./aenderungsherkunft.mjs";
+import { istPartner } from "./tausch-gegenseite.mjs";
 import { planungsregelnAbleiten } from "./planungsregeln.mjs";
+import { SBV_FELD, VORURLAUB_FELD } from "./urlaubsanspruch.mjs";
 import { meldendePerson } from "./krankmeldung.mjs";
 import { RUNDENKOPF, nichtUebernommenNormal } from "./selbstplanung.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
-import { planFreigabeAktiv, istEntwurfstag, laufenderTag } from "./planfreigabe.mjs";
+import { istEntwurfstag, laufenderTag, entwurfVerbergenFuer, entwurfstagPruefer } from "./planfreigabe.mjs";
+import { betrifftEntwurf } from "./entwurfsmitteilung.mjs";
 import { moduleinstellungenSicht } from "./branchenmodule.mjs";
 import { vorgabenBetriebsratSicht, VORGABEN_BETRIEBSRAT_LESEN } from "./vorgaben.mjs";
 import { kiSteuerungSicht, kiSteuerungSichtVoll } from "./ki-steuerung.mjs";
+import { ausfallketteSicht } from "./ausfallkette.mjs";
+import { pilotModusVon } from "./paketstand.mjs";
+/* A-6, Koordinator 03.12.: nur der Wahrheitswert „wirkt die Pause des Betriebsrats“ geht in dessen Sicht (kiSteuerungSicht). */
+import { kiBetriebsratPauseAn, tarifwechselAn, brGeltungServerAn, vertretungAggregiertAn, lohnfreigabePersonAn, lohnStichtagRoh, LOHN_FREIGABE_STANDARD_FRUEHESTENS } from "./schalter.mjs";
 import { abschlussStatus } from "./monatsabschluss.mjs";
+import { urlaubskontoEigenes, urlaubskontenSichtVoll } from "./urlaubskonto.mjs";
+import { abschlussEintrag } from "./monatsabschluss-stand.mjs";
+import { RUECKBLICK_TAGE } from "./zeiterfassung.mjs";
 import { istBetriebsSchluessel, istMonatsSchluessel } from "./isteinfrieren.mjs";
 import { anheftungenLesen } from "./engine/anheften.mjs";
+import { kalendertagEcht } from "./betriebszeit.mjs";
 import { postenIdsVon } from "./modul-posten.mjs";
+import { rotationWirksam } from "./modul-rotation.mjs";
+import { EINSATZ_UEBER, abschnitteUeberlagern, betriebMitEinsatz } from "./einsatz-ueberlagerung.mjs";
 import { KLEINGRUPPE_K, kleingruppeK } from "./kleingruppe.mjs";
+import { ENTWURFSMODELL_AN, betriebMarkiert } from "./entwurfsmodell.mjs";
+import { entwurfMarke } from "./entwurfsmarke.mjs";
+import { istFest, festMerken } from "./fest.mjs";
 
 /* Die vier Entscheidungen. Reduziert heißt: Die Regel ist eine Funktion. */
 export const VOLL = "voll";
@@ -42,9 +61,39 @@ export const REDUZIERT = "reduziert";
 
 const gleich = (a, b) => a !== null && a !== undefined && b !== null && b !== undefined
   && String(a) === String(b);
+const ohnePersonWert = (/** @type {any} */ p) => p === null || p === undefined || (typeof p === "string" && p.trim() === "");
 const eigen = (e, ich) => !!e && gleich(e.personId, ich);
 const eigenerSchluessel = (k, ich) => gleich(String(k).split("|")[0], ich);
 const liste = (w) => (Array.isArray(w) ? w : []);
+/* Die eigenen Einträge einer Sammlung „Person|…“ (Regel NUR_EIGENE): dasselbe Ergebnis wie
+   Object.fromEntries(Object.entries(w).filter(([k]) => eigenerSchluessel(k, ich))) — gleiche Einträge, gleiche Folge —,
+   ohne für jeden fremden Schlüssel ein Paar anzulegen und ihn zu zerlegen. Der erste Abschnitt eines Schlüssels ist genau
+   dann die Person, wenn der Schlüssel die Person ist oder mit „Person|“ beginnt und die Person kein „|“ enthält.
+   Für einen festen Wert (lib/fest.mjs: geteilter Stand, ändert sich nie) wird einmal vermerkt, welche Schlüssel zu
+   welchem ersten Abschnitt gehören; danach kostet die Auswahl nur die eigenen Einträge. */
+const SCHLUESSEL_JE_PERSON = new WeakMap();
+function schluesselJePerson(w) {
+  let je = SCHLUESSEL_JE_PERSON.get(w);
+  if (!je) {
+    je = new Map();
+    for (const k of Object.keys(w)) {
+      const i = k.indexOf("|");
+      const p = i < 0 ? k : k.slice(0, i);
+      const l = je.get(p);
+      if (l) l.push(k); else je.set(p, [k]);
+    }
+    SCHLUESSEL_JE_PERSON.set(w, je);
+  }
+  return je;
+}
+function eigeneEintraege(w, ich) {
+  if (ich === null || ich === undefined) return {};
+  const ichS = String(ich);
+  if (ichS.includes("|")) return {};
+  const vorn = `${ichS}|`;
+  const eigene = istFest(w) ? (schluesselJePerson(w).get(ichS) || []) : Object.keys(w).filter((k) => k === ichS || k.startsWith(vorn));
+  return Object.fromEntries(eigene.map((k) => [k, w[k]]));
+}
 /* Das Verzeichnis des Betriebs („*|JJJJ-MM") für Beschäftigte und Schichtverantwortung — Positivkatalog (WP-16,
    Nachtrag dritter Review M-2): Schema, Dienstarten, Zuschlagsregeln (wie `zuschlaege`, für diese Rollen ohnehin
    sichtbar) und Rechenstand. Die Lohnarten (`la`) nicht — `lohnarten` ist für Beschäftigte und Betriebsrat WEG —,
@@ -52,8 +101,8 @@ const liste = (w) => (Array.isArray(w) ? w : []);
 export const VERZEICHNIS_FELDER_EINGESCHRAENKT = Object.freeze(["v", "da", "zs", "rv"]);
 const verzeichnisEingeschraenkt = (v) => nimm(v, VERZEICHNIS_FELDER_EINGESCHRAENKT);
 /* Monatseintrag einer anderen Person im Bereich der Schichtverantwortung: Soll, Zuschläge, Nachtdienste,
-   Zugehörigkeit, Einheit — wie vor Schema 3. */
-export const MONAT_FELDER_BEREICH = Object.freeze(["s", "z", "nn", "i", "u"]);
+   Zugehörigkeit, Einheit — wie vor Schema 3; zh: Herkunft der Zuschläge (5B, wie z); az: Arbeitstage zum Abschluss (wie arbeitszeitverteilung in BEREICH_PERSON). */
+export const MONAT_FELDER_BEREICH = Object.freeze(["s", "z", "zh", "nn", "i", "u", "az"]);
 /* Eingefrorenes Ist für Beschäftigte: eigene Einträge und das Verzeichnis des Betriebs („*|JJJJ-MM", gekürzt). */
 function eigenesIstEingefroren(w, ctx) {
   if (!w || typeof w !== "object" || Array.isArray(w)) return {};
@@ -75,7 +124,8 @@ const nimm = (o, felder) => {
    Oberfläche greift an vielen Stellen ungeprüft zu. */
 const OBJEKT_SAMMLUNGEN = new Set(["erfassung", "einstempeln", "fahrzeiten", "checks",
   "notizen", "tagesnotizen", "belegung", "therapie", "planstaende", "freigaben",
-  "abweichungen", "postenPlan", "bereichsPlan"]);
+  "abweichungen", "postenPlan", "bereichsPlan", "einsatzbereiche",
+  "tourenPlan", "wellenPlan", "revierPlan", "wechselPlan"]);
 
 /* ------------------------------------------------------------------------
    PERSONEN
@@ -85,7 +135,7 @@ const OBJEKT_SAMMLUNGEN = new Set(["erfassung", "einstempeln", "fahrzeiten", "ch
    einheitAm, teilzeitDienst, Besetzung und Qualifikationsprüfung. Ohne
    diese Felder ist weder der Monatsplan noch die Tauschbörse lesbar. */
 const PLAN = ["id", "vorname", "nachname", "funktion", "rolle", "zugehoerigkeit",
-  "eintritt", "austritt", "status", "imSchichtdienst", "springer", "teilzeit",
+  "eintritt", "austritt", "unterbrechungen", "status", "imSchichtdienst", "schichtdienstAb", "springer", "teilzeit",
   "wochenstunden", "qualifikationen", "anonym"];
 
 /* Nachweise einer fremden Person: nur Qualifikation und Ablaufdatum. Keine
@@ -109,11 +159,11 @@ function qualifikationenFremd(p, ctx) {
    für die Person selbst"), die frühere Anmeldeadresse und die Rohfelder zu
    Mutterschutz und Schwerbehinderung, die keine Ansicht der Person braucht. */
 const EIGENE_PERSON = [...PLAN, "bereich", "qualNachweise", "kompetenzNachweise",
-  "einschraenkungen", "verfuegbarkeit", "wunschfrei", "stundenuebertrag",
-  "urlaubsanspruch", "urlaubsuebertrag", "email", "telefon", "mobil", "anschrift",
+  "einschraenkungen", "verfuegbarkeit", "wunschfrei", "stundenuebertrag", "startsaldo", "kontobuchungen",
+  "urlaubsanspruch", "urlaubsanspruchJahr", "urlaubsuebertrag", "urlaubFrueher", "arbeitszeitverteilung", "email", "telefon", "mobil", "anschrift",
   "notfallkontakt", "zustellung", "pushSchluessel", "kalenderVerweis",
   "kalenderGeheim", "kalenderStand", "weckzeit", "benachrichtigung",
-  "kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung",
+  "kontrastmodus", "feldmodus", "thema", "glasIntensitaet", "dichte", "tour", "einfuehrung",
   "handbuch", "startansicht", "wenigerBewegung",
   /* Beschäftigungsmodell und Monatsstundengrenze (Kette A; WP-10 d.2,
      RECHTEMATRIX.md ²³): die eigene Person sieht sie, ändern kann sie sie
@@ -123,7 +173,11 @@ const EIGENE_PERSON = [...PLAN, "bereich", "qualNachweise", "kompetenzNachweise"
      eigene Person sieht ihre eigenen, ändern kann sie sie nicht (nicht in
      SELBST_FELDER); fremd nur Planung, Leitung und Kundenrolle wie die
      Schutzmerkmale. */
-  "mutterschutzEinwilligungen"];
+  "mutterschutzEinwilligungen",
+  /* Opt-out-Einwilligung für Bereitschaftsdienst (§ 7 Abs. 2a, Abs. 7 ArbZG):
+     freitextfrei, eigene Person sieht sie lesend (nicht in SELBST_FELDER),
+     fremd nur Planung, Leitung und Kundenrolle wie die Schutzmerkmale. */
+  "bereitschaftOptOut"];
 
 /* Der Katalog der Personenfelder. Jedes Feld, das irgendwo an einer Person
    geschrieben wird, braucht hier eine Entscheidung — für die eigene Person
@@ -137,6 +191,8 @@ FREMD_MITARBEITER.qualNachweise = nachweiseFremd;
    Kompetenzen zeigen — dieselben Nachweise wie Beschäftigte, dazu die
    Freigaben je Gerät. */
 const FREMD_BETRIEBSRAT = { ...FREMD_MITARBEITER, kompetenzNachweise: VOLL };
+const FREMD_MITARBEITER_EINTRAEGE = Object.entries(FREMD_MITARBEITER);
+const FREMD_BETRIEBSRAT_EINTRAEGE = Object.entries(FREMD_BETRIEBSRAT);
 
 /** Alle bekannten Personenfelder — für die Katalogprüfung. Was hier steht
     und weder in EIGENE_PERSON noch in den Fremd-Listen, geht an niemanden
@@ -144,9 +200,9 @@ const FREMD_BETRIEBSRAT = { ...FREMD_MITARBEITER, kompetenzNachweise: VOLL };
 export const PERSONENFELDER = [...new Set([...EIGENE_PERSON, "mutterschutz",
   "schwerbehindert", "notiz", "notizen", "emailVorher", "emailGeaendert",
   "nachtvorsorge", "rolleSeit", "rolleVerlauf", "urlaubshinweis", "geburtstag",
-  "geburtsdatum", "personalnummer", "iban", "steuerId", "sozialversicherung",
+  "geburtsdatum", "personalnummer", "frueherePersonalnummern", "iban", "steuerId", "sozialversicherung",
   "notfall", "lohn", "gehalt", "zuschlaege", "einarbeitung", "nachweise",
-  "neuerZugang", "anonymSeit", "schutz", "sichtbereich",
+  "neuerZugang", "anonymSeit", "schutz", "sichtbereich", "s34aRuht",
   /* Mehrere Schichtmodelle je Person (IMP-6 Teil 2, schichtzuordnung.mjs): vollständig nur Planung, Leitung und
      Kundenrolle. Die eigene Person (Beschäftigte, Schichtverantwortung) sieht seit IMP-6 Q4 ihre eigenen Zuordnungen
      ohne Stempel (eigeneZuordnungen unten) — nicht über EIGENE_PERSON, weil Wann/Wer/Version nicht mitgehen. Fremde
@@ -220,6 +276,8 @@ export const ART9_FELDER = Object.freeze({
     Object.freeze({ feld: "mutterschutz", kategorie: "schwangerschaft" }),
     Object.freeze({ feld: "mutterschutzEinwilligungen", kategorie: "schwangerschaft" }),
     Object.freeze({ feld: "schwerbehindert", kategorie: "gesundheit" }),
+    /* Zeitraum der Schwerbehinderung für den Zusatzurlaub (§ 208 SGB IX): nur die Leitung (NUR_LEITUNG_FELDER). */
+    Object.freeze({ feld: "zusatzurlaubSbv", kategorie: "gesundheit" }),
     Object.freeze({ feld: "nachtvorsorge", kategorie: "gesundheit" }),
     Object.freeze({ feld: "einschraenkungen.wiedereingliederung", kategorie: "gesundheit" }),
     /* „keine Nacht“ kann eine Erkrankung verraten; hinaus geht es nur als neutrale Einsatzregel. */
@@ -299,7 +357,7 @@ export const ART9_FELDER = Object.freeze({
 export const SICHTFENSTER = { vorTage: 60, nachTage: 90 };
 
 const BEREICH_PERSON = [...PLAN, "bereich", "kompetenzNachweise", "einschraenkungen",
-  "verfuegbarkeit", "wunschfrei", "stundenuebertrag", "urlaubsanspruch", "urlaubsuebertrag",
+  "verfuegbarkeit", "wunschfrei", "stundenuebertrag", "startsaldo", "kontobuchungen", "urlaubsanspruch", "urlaubsanspruchJahr", "urlaubsuebertrag", "urlaubFrueher", "arbeitszeitverteilung",
   "einarbeitung", "telefon", "mobil"];
 const POOL_PERSON = [...PLAN, "bereich", "kompetenzNachweise", "einschraenkungen",
   "verfuegbarkeit", "telefon", "mobil"];
@@ -324,8 +382,11 @@ export function zugehoerigkeitsAbschnitte(p) {
   const z = liste(p && p.zugehoerigkeit).filter((x) => x && x.einheitId !== undefined)
     .map((x) => ({ ab: typeof x.ab === "string" && x.ab ? x.ab : "0000-01-01", einheitId: String(x.einheitId) }))
     .sort((a, b) => a.ab.localeCompare(b.ab));
-  if (!z.length) return null;
-  return z.map((x, i) => ({ von: x.ab, bis: z[i + 1] ? tagPlus(z[i + 1].ab, -1) : "9999-12-31", einheitId: x.einheitId }));
+  const basis = z.length ? z.map((x, i) => ({ von: x.ab, bis: z[i + 1] ? tagPlus(z[i + 1].ab, -1) : "9999-12-31", einheitId: x.einheitId })) : null;
+  /* Rotation (WP-19.9, einsatz-ueberlagerung.mjs): Einsatz und bestätigter Wechsel überlagern die Zugehörigkeit am Tag — nur an
+     einer Kopie im Speicher (Symbol), nie an der gespeicherten Person. */
+  const ueber = p && typeof p === "object" ? /** @type {any} */ (p)[EINSATZ_UEBER] : undefined;
+  return ueber ? abschnitteUeberlagern(basis, p.bereich, ueber) : basis;
 }
 
 /** War die Person im Fenster [von, bis] irgendwann einer dieser Einheiten zugeordnet? */
@@ -337,9 +398,14 @@ function imFenster(p, einheiten, von, bis) {
 
 /** Der Kontext der Personensicht: eigener Bereich (aus rechte.mjs), Pool, Fenster. */
 export function schichtKontext(m, sitzung, eigene, heute, fenster = SICHTFENSTER) {
+  const pool = new Set(liste(m && m.einheiten).filter((e) => e && e.pool).map((e) => String(e.id)));
+  const eigeneId = (typeof eigene === "string" || typeof eigene === "number")
+    && (typeof eigene !== "number" || Number.isFinite(eigene))
+    && String(eigene).trim() !== "" && String(eigene) !== BR_BETRIEBSWEIT
+    && !pool.has(String(eigene)) ? String(eigene) : null;
   return {
-    rolle: "subplaner", ich: sitzung.person, eigene: eigene ? String(eigene) : null,
-    pool: new Set(liste(m && m.einheiten).filter((e) => e && e.pool).map((e) => String(e.id))),
+    rolle: "subplaner", ich: sitzung && typeof sitzung === "object" ? sitzung.person : null, eigene: eigeneId,
+    pool,
     von: tagPlus(heute, -fenster.vorTage), bis: tagPlus(heute, fenster.nachTage), heute,
     nurStatus: new Set(liste(m && m.qualifikationen).filter((q) => q && q.nurStatus).map((q) => q.id)),
   };
@@ -347,7 +413,7 @@ export function schichtKontext(m, sitzung, eigene, heute, fenster = SICHTFENSTER
 
 /** eigen, bereich, pool oder fremd — für die Person selbst und für ihre Einträge. */
 export function umfangVon(p, ctx) {
-  if (!p || typeof p !== "object") return "fremd";
+  if (!p || typeof p !== "object" || !ctx || ohnePersonWert(ctx.ich)) return "fremd";
   if (gleich(p.id, ctx.ich)) return "eigen";
   /* Ohne eigenen Bereich gibt es weder Bereich noch Pool — alles fremd. */
   if (!ctx.eigene) return "fremd";
@@ -367,6 +433,8 @@ export function schichtPersonSicht(p, ctx) {
   if (Object.prototype.hasOwnProperty.call(p, "qualNachweise")) aus.qualNachweise = nachweiseBereich(p);
   if (aus.einschraenkungen && typeof aus.einschraenkungen === "object" && !Array.isArray(aus.einschraenkungen))
     aus.einschraenkungen = nimm(aus.einschraenkungen, EINSCHRAENKUNGEN_SCHICHT);
+  /* Buchungen im Stundenkonto (Nr. 97): für den Saldo nötig, der Grund nicht. */
+  if (aus.kontobuchungen !== undefined) aus.kontobuchungen = buchungenOhneGrund(aus.kontobuchungen);
   aus.planungsregeln = planungsregelnAbleiten(p, { von: ctx.von, heute: ctx.heute });
   aus.sichtbereich = umfang;
   return aus;
@@ -375,11 +443,12 @@ export function schichtPersonSicht(p, ctx) {
 function personSicht(p, ctx) {
   if (!p || typeof p !== "object") return p;
   /* IMP-6 Q4: Beschäftigte sehen ihre eigenen Zuordnungen ohne Stempel; der Betriebsrat nicht (keine neuen Leserechte). */
-  if (gleich(p.id, ctx.ich))
+  if (!ohnePersonWert(ctx.ich) && gleich(p.id, ctx.ich))
     return ctx.rolle === "mitarbeiter" ? mitEigenenZuordnungen(nimm(p, EIGENE_PERSON), p) : nimm(p, EIGENE_PERSON);
-  const katalog = ctx.rolle === "betriebsrat" ? FREMD_BETRIEBSRAT : FREMD_MITARBEITER;
+  const eintraege = ctx.rolle === "betriebsrat" ? FREMD_BETRIEBSRAT_EINTRAEGE : FREMD_MITARBEITER_EINTRAEGE;
   const aus = {};
-  for (const [feld, regel] of Object.entries(katalog)) {
+  for (let i = 0; i < eintraege.length; i++) {
+    const [feld, regel] = eintraege[i];
     if (!Object.prototype.hasOwnProperty.call(p, feld)) continue;
     aus[feld] = typeof regel === "function" ? regel(p, ctx) : p[feld];
   }
@@ -426,6 +495,13 @@ function anfragen(w, ctx) {
   for (const a of liste(w)) {
     if (!a) continue;
     if (eigen(a, ctx.ich)) { aus.push(a); continue; }
+    /* Die gewählte Gegenseite eines Tauschs sieht den Antrag, um zu- oder abzusagen (tausch-gegenseite.mjs) — im Gerüst:
+       ohne Antwort der Leitung, ohne Freigaben, ohne Meldungen. */
+    if (istPartner(a, ctx.ich)) {
+      aus.push({ ...nimm(a, ["id", "typ", "status", "personId", "partnerId", "von", "bis", "text", "erstellt", "partnerAntwort"]),
+        interessenten: [] });
+      continue;
+    }
     if (a.typ !== "tausch" || a.status !== "offen" || a.partnerId) continue;
     const rein = nimm(a, ["id", "typ", "status", "personId", "von", "bis", "text", "erstellt"]);
     rein.partnerId = null;
@@ -445,15 +521,26 @@ function ausschreibungen(w, ctx) {
     /* Wer die Schicht bekam (und wann), gehört der Planung — für Beschäftigte nur, wenn sie es selbst waren
        (WP-23b, M1: sonst verriet „vergeben an“ die Einteilung eines Entwurfstags, die abweichungen verbergen). */
     const rein = { ...a, bewerbungen: liste(a.bewerbungen).filter((b) => eigen(b, ctx.ich)) };
-    if (!gleich(a.vergebenAn, ctx.ich)) {
+    /* WP-23 Option C: An einem Entwurfstag auch die eigene Vergabe nicht (sie ist eine Einteilung, die abweichungen verbergen). */
+    if (!gleich(a.vergebenAn, ctx.ich) || vergabeEntwurf(a, ctx)) {
       if (Object.prototype.hasOwnProperty.call(a, "vergebenAn")) rein.vergebenAn = null;
       if (Object.prototype.hasOwnProperty.call(a, "vergebenZeit")) rein.vergebenZeit = null;
     }
     return rein;
   });
 }
-function ausschreibungenOhneMeldungen(w) {
-  return liste(w).map((a) => (a && typeof a === "object" ? { ...a, bewerbungen: [] } : a));
+/* Ist die Vergabe einer Ausschreibung eine Einteilung an einem Entwurfstag? (nur wo der Entwurfsfilter für die Rolle gilt) */
+const vergabeEntwurf = (a, ctx) => !!ctx.entwurfVerbergen && istEntwurfstag(ctx.betrieb, a && a.datum, ctx.laufenderTag);
+function ausschreibungenOhneMeldungen(w, ctx) {
+  return liste(w).map((a) => {
+    if (!a || typeof a !== "object") return a;
+    const rein = { ...a, bewerbungen: [] };
+    if (vergabeEntwurf(a, ctx)) {
+      if (Object.prototype.hasOwnProperty.call(a, "vergebenAn")) rein.vergebenAn = null;
+      if (Object.prototype.hasOwnProperty.call(a, "vergebenZeit")) rein.vergebenZeit = null;
+    }
+    return rein;
+  });
 }
 
 /* Jahresurlaubsrunde: Kopf für alle, Wünsche nur die eigenen. */
@@ -496,17 +583,44 @@ function einarbeitungEigen(w, ctx) {
   return liste(w).filter((e) => e && (gleich(e.personId, ctx.ich) || gleich(e.mentorId, ctx.ich)));
 }
 
+/* Betriebsmittel (B-A2, Betreiberentscheidung): Beschäftigte und Schichtverantwortung bekommen je Eintrag nur die Felder der
+   Positivliste — bei einer Anlage (art „anlage“, WP-19) also Kennung, Art, Name, Kennzeichen sowie die Zuweisung (Person, Datum),
+   das, was Kompetenzanzeigen über `betriebsmittelId` und die Auskunft nach Art. 15 brauchen. Anlagenfelder (Mindestbesetzung,
+   Laufzeit, Grundlage) und alles Unbekannte gehen nicht hinaus, auch nicht an einem Eintrag anderer Art. Planung und Leitung
+   (VOLL_BETRIEB) und der Betriebsrat (WEG) bleiben unberührt. Dieselbe Liste gilt beim Rückschreiben gekürzter Betriebsmittel
+   (betriebsmittelGekuerzt). */
+export const BETRIEBSMITTEL_FELDER_SICHT = Object.freeze(["id", "art", "name", "kennung", "personId", "seit"]);
+export const betriebsmittelSicht = (b) => nimm(b, BETRIEBSMITTEL_FELDER_SICHT);
+/** Rückschreiben gekürzter Betriebsmittel: An mitgeschickten Einträgen, deren Kennung gespeichert ist, zählt nur, was die Sicht
+    zeigt; alles andere verwirft der Server vor der Rückfüllung (die Antwort hängt nicht von verworfenen Werten ab). Stimmt die
+    Sicht des Mitgeschickten mit der Sicht des Gespeicherten überein (auch eine ältere Kopie, auch bei anderer Schlüsselreihenfolge),
+    gilt der gespeicherte Eintrag. */
+export function betriebsmittelGekuerzt(gespeichert, geschickt) {
+  if (!Array.isArray(gespeichert) || !Array.isArray(geschickt)) return geschickt;
+  const hatId = (b) => istObj(b) && (typeof b.id === "string" || (typeof b.id === "number" && Number.isFinite(b.id))) && String(b.id) !== "";
+  const bekannt = new Map(gespeichert.filter(hatId).map((b) => [String(b.id), b]));
+  return geschickt.map((e) => {
+    if (!hatId(e) || !bekannt.has(String(e.id))) return e;
+    const alt = bekannt.get(String(e.id)), kurz = betriebsmittelSicht(e);
+    return JSON.stringify(kurz) === JSON.stringify(betriebsmittelSicht(alt)) ? alt : kurz;
+  });
+}
+
 /* Betriebsmittel: was man selbst hat und was frei ist — nicht, wer welchen
-   Schlüssel oder welches Fahrzeug trägt. */
+   Schlüssel oder welches Fahrzeug trägt. B-A2: Felder nach Positivliste (betriebsmittelSicht).
+   Ohne Person (fail-closed): nichts. */
 function betriebsmittelEigen(w, ctx) {
-  return liste(w).filter((b) => b && (b.personId === null || b.personId === undefined
-    || b.personId === "" || gleich(b.personId, ctx.ich)));
+  if (!ctx || ohnePersonWert(ctx.ich)) return [];
+  return liste(w).filter((b) => istObj(b) && (b.personId === null || b.personId === undefined
+    || b.personId === "" || gleich(b.personId, ctx.ich))).map(betriebsmittelSicht);
 }
 
 /* Sondereinsätze: nur die, denen man zugeteilt ist; ohne Auftraggeber und
    Kostenstelle. */
 function sondereinsaetzeEigen(w, ctx) {
   return liste(w)
+    /* WP-23 Option C: Die Zuteilung zu einem Sondereinsatz an einem Entwurfstag ist eine Einteilung des Entwurfs. */
+    .filter((s) => !(s && typeof s === "object" && typeof s.datum === "string" && ctx.entwurfVerbergen && istEntwurfstag(ctx.betrieb, s.datum, ctx.laufenderTag)))
     .filter((s) => s && liste(s.zugeteilt).some((x) => gleich(x && x.personId !== undefined ? x.personId : x, ctx.ich)))
     /* zugeteilt: nur die eigene Person (WP-23b, N1): die übrigen Zugeteilten sind fremde Einteilungen. */
     .map((s) => { const r = { ...s }; delete r.auftraggeber; delete r.kostenstelle;
@@ -577,9 +691,12 @@ export const BR_MINDESTGRUPPE = KLEINGRUPPE_K;
 export function bestaetigungenBetriebsrat(w, ctx) {
   const mindest = kleingruppeK(ctx && ctx.betrieb);
   const zaehler = new Map();
+  const schutz = zaehlerDifferenzschutz(ctx);
+  if (!schutz) return [];   // G1 (Opus W211): ohne Betrieb und Tag fail-closed, nie live zählen
   for (const b of liste(w)) {
     if (!b || typeof b !== "object" || typeof b.datum !== "string") continue;
     const monat = b.datum.slice(0, 7);
+    if (!schutz(monat, b.zeit)) continue;
     for (const regel of new Set(liste(b.befunde).filter((x) => x && typeof x === "object").map(regelFuerBetriebsrat))) {
       const stufe = typeof b.stufe === "string" ? b.stufe : null;
       const k = `${monat}|${regel}|${stufe}`;
@@ -588,9 +705,47 @@ export function bestaetigungenBetriebsrat(w, ctx) {
       zaehler.set(k, { monat, regel, stufe, n: ((zaehler.get(k) || {}).n || 0) + zahl });
     }
   }
-  return [...zaehler.values()]
+  const zeilen = [...zaehler.values()]
     .sort((a, b) => a.monat.localeCompare(b.monat) || a.regel.localeCompare(b.regel) || String(a.stufe).localeCompare(String(b.stufe)))
     .map(({ monat, regel, stufe, n }) => ({ monat, regel, stufe, anzahl: n < mindest ? `<${mindest}` : n }));
+  /* Komplementärunterdrückung (W211, N-09 b): Ist in einer Gruppe (Monat, Regel) genau eine Zelle unter k, wird auch die kleinste
+     Zahl der Gruppe verborgen — sonst ließe sich die kleine Zelle aus einer anderswo bekannten Summe der Gruppe zurückrechnen. */
+  const gruppen = new Map();
+  for (const z of zeilen) gruppen.set(`${z.monat}|${z.regel}`, [...(gruppen.get(`${z.monat}|${z.regel}`) || []), z]);
+  for (const g of gruppen.values()) {
+    if (g.filter((z) => typeof z.anzahl === "string").length !== 1) continue;
+    const zahlen = g.filter((z) => typeof z.anzahl === "number").sort((a, b) => a.anzahl - b.anzahl);
+    if (zahlen.length) zahlen[0].anzahl = BR_ZAEHLER_UNTERDRUECKT;
+  }
+  return zeilen;
+}
+
+/** Wert einer Zelle, die als Komplement einer kleinen Zelle verborgen wird (W211). */
+export const BR_ZAEHLER_UNTERDRUECKT = "unterdrückt";
+
+/**
+ * Differenzschutz der Bestätigungszähler (W211, N-09 b/c; Rückschlussprüfung: docs/acc45/N09-RUECKSCHLUSS.md).
+ * Nur im Sichtkontext mit Betrieb UND laufendem Tag (die Sicht setzt beides); sonst null, und der Zähler gibt fail-closed [] aus (G1).
+ * Ein Monat zählt erst, wenn er abschließend ist: abgeschlossen, die Nachbestätigungsfrist (RUECKBLICK_TAGE) nach dem Monatsende
+ * vorbei, und nie wiedergeöffnet oder per Korrekturrevision geändert. Alles andere ergibt keine Zeile, auch keine neue Zelle —
+ * eine Bestätigung ändert die Ausgabe dann nicht (keine Differenz), ohne Zustand und ohne Abfragebudget.
+ * Einträge mit Serverzeit nach dem Fristende zählen nicht mehr (M1): der einmal ausgegebene Wert eines Monats bleibt stehen.
+ * @returns {null | ((monat: string, zeit?: string) => boolean)}
+ */
+function zaehlerDifferenzschutz(ctx) {
+  const tag = ctx && ctx.laufenderTag;
+  if (!ctx || !ctx.betrieb || typeof tag !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(tag)) return null;
+  return (monat, zeit) => {
+    const e = abschlussEintrag(ctx.betrieb, monat);
+    if (!e || e.abgeschlossen !== true) return false;
+    if (liste(e.verlauf).some((x) => x && x.art === "wiederoeffnung") || liste(e.revisionen).length) return false;
+    const [j, mo] = monat.split("-").map(Number);
+    const ende = new Date(Date.UTC(j, mo, 0) + RUECKBLICK_TAGE * 86400000).toISOString().slice(0, 10);
+    /* M1 (Opus W211): Der Server setzt `zeit` an jedem neuen Eintrag, bestehende sind unveränderlich. Ein Eintrag nach dem Fristende
+       zählt nicht — der veröffentlichte Wert ist damit eingefroren. Altbestand ohne `zeit` zählt weiter. */
+    if (typeof zeit === "string" && /^\d{4}-\d{2}-\d{2}/.test(zeit) && zeit.slice(0, 10) > ende) return false;
+    return tag > ende;
+  };
 }
 
 
@@ -627,22 +782,59 @@ const R = (fn) => ({ art: REDUZIERT, fn });
      eingeschaltet ist (planfreigabe.mjs). Sonst bliebe nach dem Ausrollen kein
      Einsatz mehr sichtbar. */
 export { laufenderTag, freigegebeneMonate } from "./planfreigabe.mjs";
+/* Die Regel je Tag wird einmal je Aufruf aufbereitet (planfreigabe.mjs entwurfstagPruefer), nicht je Eintrag. Für einen
+   festen Plan (lib/fest.mjs) hängt das Ergebnis nur an ihm und an der Kennung der Regel (Freigabe, freigegebene Monate,
+   heute) — nicht an der Person: einmal gerechnet, für alle Beschäftigten dasselbe (eingefrorene, feste) Ergebnis. */
+const PLAN_OHNE_ENTWURF = new WeakMap();
 function planOhneEntwurf(w, ctx) {
   if (!istObj(w)) return {};
   if (!ctx.entwurfVerbergen) return w;
   /* Eine Entscheidung für Server und Oberfläche: planfreigabe.mjs (istEntwurfstag).
      Ein Eintrag ohne gültigen Tag gilt dort als Entwurf und fällt weg. */
-  return Object.fromEntries(Object.entries(w).filter(([k]) => !istEntwurfstag(ctx.betrieb, schluesselTag(k), ctx.laufenderTag)));
+  const regel = entwurfstagPruefer(ctx.betrieb, ctx.laufenderTag);
+  const kennung = istFest(w) ? regel.kennung() : null;
+  if (kennung !== null) {
+    const g = PLAN_OHNE_ENTWURF.get(w);
+    if (g && g.kennung === kennung) return g.erg;
+  }
+  /* P2027-W2: Ohne Zwischen-Arrays (Object.entries/filter/fromEntries) und mit kleinem Tages-Cache,
+     da viele Einträge dasselbe Datum teilen (100 % ergebnisgleich). */
+  const tagCache = new Map();
+  const erg = {};
+  for (const k in w) {
+    if (!Object.prototype.hasOwnProperty.call(w, k)) continue;
+    const t = schluesselTag(k);
+    let istE = tagCache.get(t);
+    if (istE === undefined) {
+      istE = regel.istEntwurf(t);
+      tagCache.set(t, istE);
+    }
+    if (!istE) erg[k] = w[k];
+  }
+  if (kennung !== null) PLAN_OHNE_ENTWURF.set(w, { kennung, erg: festMerken(Object.freeze(erg)) });
+  return erg;
 }
 
 /* Objekte (WP-19, modul-posten.mjs), Sicht der Beschäftigten (Nutzerentscheidung W3 offen, bis dahin
    konservativ): nur Objekte, auf deren Posten die Person selbst eingeteilt ist. */
 const objekteMitPosten = (objekte, postenIds) => liste(objekte)
   .filter((o) => o && typeof o === "object" && liste(o.posten).some((p) => p && postenIds.has(p.id)));
+/* Planänderungen (aenderungen, `datum`) und Mitteilungen: ohne die Einträge eines Entwurfstags (WP-23 Option C). */
+const ohneEntwurfstage = (w, ctx, tagVon) => (ctx.entwurfVerbergen
+  ? liste(w).filter((e) => !(e && typeof e === "object") || !istEntwurfstag(ctx.betrieb, tagVon(e), ctx.laufenderTag)) : liste(w));
+/* Eigene Mitteilungen: die zu einem Entwurf gehören nicht in die Sicht — dieselbe Regel wie die Zustellung (zustellregeln.mjs). */
+function nachrichtenEigeneOhneEntwurf(w, ctx) {
+  const eigene = liste(w).filter((e) => eigen(e, ctx.ich));
+  if (!ctx.entwurfVerbergen) return eigene;
+  return eigene.filter((n) => !(n && typeof n === "object") || !betrifftEntwurf(ctx.betrieb, n, { rolle: ctx.rolle }, ctx.laufenderTag));
+}
+/* Betriebsrat: der Plan wie er ist, solange der Entwurfsfilter für ihn nicht gilt (BR_ENTWURF_VERBERGEN, planfreigabe.mjs). */
+const brPlanOhneEntwurf = (w, ctx) => (ctx.entwurfVerbergen ? planOhneEntwurf(w, ctx) : w);
+
 /* Posten- und Bereichsplan („Person|Tag“) für Beschäftigte: nur die eigenen Einteilungen, und Entwurfsmonate
    gehen wie bei den Abweichungen nicht hinaus (WP-23, Review M1). */
 function eigenOhneEntwurf(w, ctx) {
-  const eigen = istObj(w) ? Object.fromEntries(Object.entries(w).filter(([k]) => eigenerSchluessel(k, ctx.ich))) : {};
+  const eigen = istObj(w) ? eigeneEintraege(w, ctx.ich) : {};
   return planOhneEntwurf(eigen, ctx);
 }
 function objekteEigene(w, ctx) {
@@ -657,18 +849,84 @@ function objekteEigene(w, ctx) {
 export const wachbuchEigene = (w, ctx) => objektFilter(w, (k, v) => (istObj(v) && gleich(v.vonId, ctx.ich) ? v : undefined));
 /* Rotation (modul-rotation.mjs): Einträge { "Kennung|von": Eintrag } der eigenen Person. */
 const rotationEigene = (w, ctx) => objektFilter(w, (k, v) => (istObj(v) && gleich(v.personId, ctx.ich) ? v : undefined));
+/* Rotation in der Sicht der Schichtverantwortung (RO-3): eigene Einträge unverändert; fremde Personen nur als wirksamer
+   (bei Wechsel: bestätigter) Eintrag „einsatz“ oder „zugehoerigkeit“ für die eigene, nutzbare Einheit am Tag `ctx.heute`
+   ohne `vermerk`, `pflicht` oder unbekannte Felder (Positivliste; fail-closed ohne Einheit, Person oder gültigen Tag). */
+const ROTATION_FELDER_EINSATZ_SV = Object.freeze(["id", "personId", "art", "einheitId", "von", "bis"]);
+const ROTATION_FELDER_WECHSEL_SV = Object.freeze(["id", "personId", "art", "einheitId", "von", "bis", "bestaetigt"]);
+function rotationSchichtEintrag(v) {
+  if (v.art === "einsatz") return nimm(v, ROTATION_FELDER_EINSATZ_SV);
+  if (v.art === "zugehoerigkeit") return nimm(v, ROTATION_FELDER_WECHSEL_SV);
+  return undefined;
+}
+function rotationSchichtKontextOk(ctx) {
+  if (!ctx || ohnePersonWert(ctx.ich)) return null;
+  const pool = ctx.pool instanceof Set ? ctx.pool : new Set();
+  const hatEigene = ((typeof ctx.eigene === "string" && ctx.eigene.trim() !== "" && ctx.eigene !== BR_BETRIEBSWEIT)
+    || (typeof ctx.eigene === "number" && Number.isFinite(ctx.eigene)))
+    && eigeneEinheitNutzbar(ctx.eigene, pool);
+  const heute = typeof ctx.heute === "string" && kalendertagEcht(ctx.heute) ? ctx.heute : null;
+  if (!hatEigene || !heute || !(ctx.personen instanceof Map)) return null;
+  return { heute };
+}
+function rotationSchicht(w, ctx) {
+  if (!istObj(w) || !ctx || ohnePersonWert(ctx.ich)) return {};
+  const kOk = rotationSchichtKontextOk(ctx);
+  return objektFilter(w, (k, v) => {
+    if (!istObj(v)) return undefined;
+    if (gleich(v.personId, ctx.ich)) return v;
+    if (!kOk) return undefined;
+    if (!rotationWirksam(v) || !eintragDerEinheit(v, ctx.eigene)) return undefined;
+    if (!ctx.personen.has(String(v.personId))) return undefined;
+    if (typeof v.von !== "string" || !kalendertagEcht(v.von)) return undefined;
+    if (v.bis !== undefined && v.bis !== null && (typeof v.bis !== "string" || !kalendertagEcht(v.bis))) return undefined;
+    if (v.von > kOk.heute || (v.bis !== undefined && v.bis !== null && v.bis < kOk.heute)) return undefined;
+    return rotationSchichtEintrag(v);
+  });
+}
+/** Rückschreiben gekürzter Rotationseinträge (analog betriebsmittelGekuerzt, z. B. Tageswechsel nach Mitternacht):
+    nur für fremde, wirksame Einträge der eigenen Einheit mit gültigem `von <= heute` wird eine exakt der
+    Positivlisten-Projektion entsprechende Kopie auf den gespeicherten Stand (inkl. `vermerk`) zurückgeführt. */
+export function rotationSchichtGekuerzt(gespeichert, geschickt, ctx) {
+  if (!istObj(gespeichert) || !istObj(geschickt)) return geschickt;
+  const kOk = rotationSchichtKontextOk(ctx);
+  if (!kOk) return geschickt;
+  const aus = {};
+  for (const [k, neu] of Object.entries(geschickt)) {
+    if (!Object.prototype.hasOwnProperty.call(gespeichert, k)) { aus[k] = neu; continue; }
+    const alt = gespeichert[k];
+    if (!istObj(alt) || !istObj(neu) || gleich(alt.personId, ctx.ich)) { aus[k] = neu; continue; }
+    if (!rotationWirksam(alt) || !eintragDerEinheit(alt, ctx.eigene) || !ctx.personen.has(String(alt.personId))) { aus[k] = neu; continue; }
+    if (typeof alt.von !== "string" || !kalendertagEcht(alt.von) || alt.von > kOk.heute) { aus[k] = neu; continue; }
+    if (alt.bis !== undefined && alt.bis !== null && (typeof alt.bis !== "string" || !kalendertagEcht(alt.bis))) { aus[k] = neu; continue; }
+    const proj = rotationSchichtEintrag(alt);
+    if (!proj) { aus[k] = neu; continue; }
+    const projKeys = Object.keys(proj).sort();
+    const neuKeys = Object.keys(neu).sort();
+    if (projKeys.length === neuKeys.length && projKeys.every((f, i) => f === neuKeys[i] && neu[f] === proj[f])) {
+      aus[k] = alt;
+    } else {
+      aus[k] = neu;
+    }
+  }
+  return aus;
+}
 
 export const BETRIEB = {
   /* Stammdaten und Regelwerk — ohne sie rechnet kein Plan. */
   id: [VOLL, VOLL], name: [VOLL, VOLL], branche: [VOLL, VOLL],
-  bundesland: [VOLL, VOLL], einheitLabel: [VOLL, VOLL], einheiten: [VOLL, VOLL],
+  bundesland: [VOLL, VOLL], einheitLabel: [VOLL, VOLL],
+  /* Bedarf je Einheit (E-15): Beschäftigte sehen keinen (keine Lage), der Betriebsrat alles, die Schichtverantwortung nur
+     den der eigenen Einheit (SCHICHT unten). */
+  einheiten: [R(einheitenOhneBedarf), VOLL],
   dienstarten: [VOLL, VOLL], zyklus: [VOLL, VOLL], anker: [VOLL, VOLL],
   zyklusLaenge: [VOLL, VOLL], gruppen: [VOLL, VOLL], versatzTageVon: [VOLL, VOLL],
   zuschlaege: [VOLL, VOLL], rollennamen: [VOLL, VOLL],
   /* Einstellungen: alles wie bisher; nur die Branchenmodule (WP-19.0) gekürzt — Beschäftigte und
      Schichtverantwortung ohne Wer, Mitbestimmungsgrundlage und Modulprotokoll, der Betriebsrat ganz
      (moduleinstellungenSicht, server/lib/branchenmodule.mjs; RECHTEMATRIX ²⁹). */
-  einstellungen: [R((w, ctx) => kiSteuerungSicht(moduleinstellungenSicht(w, ctx.rolle, ctx.vorgabenBetriebsrat), ctx.rolle)), R((w, ctx) => kiSteuerungSicht(moduleinstellungenSicht(w, ctx.rolle, ctx.vorgabenBetriebsrat), ctx.rolle))],
+  einstellungen: [R((w, ctx) => ausfallketteSicht(kiSteuerungSicht(moduleinstellungenSicht(w, ctx.rolle, ctx.vorgabenBetriebsrat), ctx.rolle, { brPauseWirkt: kiBetriebsratPauseAn() }), ctx.rolle)),
+    R((w, ctx) => ausfallketteSicht(kiSteuerungSicht(moduleinstellungenSicht(w, ctx.rolle, ctx.vorgabenBetriebsrat), ctx.rolle, { brPauseWirkt: kiBetriebsratPauseAn() }), ctx.rolle))],
   /* Die Oberfläche richtet Navigation und Knöpfe danach (darf → m.matrix). */
   matrix: [VOLL, VOLL],
   briefing: [VOLL, VOLL], aufgaben: [VOLL, VOLL], qualifikationen: [VOLL, VOLL],
@@ -682,13 +940,16 @@ export const BETRIEB = {
   status: [VOLL, VOLL], stichtag: [VOLL, VOLL], laeuftAb: [VOLL, VOLL],
 
   /* Der Plan selbst. */
-  abweichungen: [R(planOhneEntwurf), VOLL], planstaende: [VOLL, VOLL], freigaben: [VOLL, VOLL],
-  unterschreitungen: [R(unterschreitungenOhneEntwurf), VOLL], belegung: [VOLL, VOLL], therapie: [VOLL, VOLL],
+  abweichungen: [R(planOhneEntwurf), R(brPlanOhneEntwurf)], planstaende: [VOLL, VOLL], freigaben: [VOLL, VOLL],
+  unterschreitungen: [R(unterschreitungenOhneEntwurf), R(unterschreitungenOhneEntwurf)], belegung: [VOLL, VOLL], therapie: [VOLL, VOLL],
   aushang: [VOLL, VOLL],
   standorte: [R(standorte), R(standorte)],
   /* Einsatzorte (WP-20): Koordinaten und Umkreis gehen nur an Planung und Leitung; ob ein Stempel am
      Einsatzort liegt, entscheidet der Server. */
   einsatzorte: [WEG, WEG],
+  /* Tageszuordnungen (Geo P2, ISSUE:12): Beschäftigte (und Schichtverantwortung) nur die eigenen ohne
+     Änderungsvermerk; der Betriebsrat sieht keine Einsatzorte einzelner Personen. */
+  einsatzortAm: [R(einsatzortAmEigen), WEG],
   /* Wann/Wer der letzten Änderung (WP-20, M1/N7): wie die Orte selbst nur für Planung und Leitung. */
   einsatzorteGeaendertAm: [WEG, WEG], einsatzorteGeaendertVon: [WEG, WEG],
 
@@ -705,7 +966,7 @@ export const BETRIEB = {
   ausschreibungen: [R(ausschreibungen), R(ausschreibungenOhneMeldungen)],
   urlaubsrunde: [R(urlaubsrunde), WEG],
   selbstplanung: [R(selbstplanung), WEG],
-  nachrichten: [NUR_EIGENE, NUR_EIGENE],
+  nachrichten: [R(nachrichtenEigeneOhneEntwurf), R(nachrichtenEigeneOhneEntwurf)],
   notrufe: [NUR_EIGENE, NUR_EIGENE],
   /* Ist-Zeiten und Stempelereignisse sind personenbezogen (E1): Beschäftigte
      nur die eigenen, der Betriebsrat keine — die Mitbestimmung betrifft das
@@ -728,6 +989,8 @@ export const BETRIEB = {
      sehen nur, welche Monate abgeschlossen sind; Wer, Wann, Grund, Verlauf, Prüfsumme und die abgewiesenen
      Stempel (mit Person und Tag) nur Planung und Leitung (RECHTEMATRIX ²⁹). */
   monatsabschluss: [R(abschlussStatus), R(abschlussStatus)],
+  /* Urlaubskonten (urlaubskonto.mjs): Beschäftigte nur das eigene, der Betriebsrat nichts. */
+  urlaubskonten: [R((w, ctx) => urlaubskontoEigenes(w, ctx.ich)), WEG],
   /* Eingefrorenes Ist abgeschlossener Monate (WP-16, Review H1; isteinfrieren.mjs): wie die Erfassung —
      Beschäftigte die eigenen Tage, Betriebsrat nichts (er rechnet kein Ist einzelner Personen).
      Dazu das Verzeichnis des Betriebs je Monat („*|JJJJ-MM": Dienstarten, Lohnarten, Zuschlagsregeln — ohne
@@ -745,6 +1008,9 @@ export const BETRIEB = {
   postenPlan: [R(eigenOhneEntwurf), WEG],
   /* Bereichsplan (WP-19, modul-bereichsplan.mjs): wie postenPlan. Die Bereiche selbst stehen an der Einheit (einheiten). */
   bereichsPlan: [R(eigenOhneEntwurf), WEG],
+  /* Tageszuordnung zum Einsatzbereich (E-15, einsatzbereiche.mjs): Beschäftigte die eigenen, der Betriebsrat wie den Plan
+     (abweichungen), die Schichtverantwortung die Einträge ihrer Einheit (SCHICHT). Außerhalb des Entwurfsmodells (P18). */
+  einsatzbereiche: [R(eigenOhneEntwurf), R(brPlanOhneEntwurf)],
   /* Wachbuch (WP-19, modul-wachbuch.mjs, W4 a+b): Beschäftigte nur die selbst verfassten Einträge (keine Namen Dritter),
      die Schichtverantwortung nur Einträge der eigenen Einheit (SCHICHT unten), der Betriebsrat nichts; Planung und Leitung alles. */
   wachbuch: [R(wachbuchEigene), WEG],
@@ -757,10 +1023,21 @@ export const BETRIEB = {
   funktionsbereiche: [WEG, WEG],
   funktionsPlan: [R(eigenOhneEntwurf), WEG],
   /* Rotation (WP-19, modul-rotation.mjs): Einsätze und Zugehörigkeitswechsel je Person, Form „Kennung|von“ — Beschäftigte
-     und Schichtverantwortung nur die eigenen Einträge (tagesgenaue Sicht fremder Personen offen, RO-3), Betriebsrat nichts. */
+     nur die eigenen Einträge, Schichtverantwortung zusätzlich wirksame (bestätigte) Einträge der eigenen Einheit am Tag
+     ohne Vermerk/Freitext (SCHICHT unten, RO-3), Betriebsrat nichts. */
   rotationen: [R(rotationEigene), WEG],
   /* Pflegequalifikation (WP-19, modul-pflegequal.mjs): Niveaus je Betrieb (Konfiguration, keine Personendaten). Fail-closed. */
   pflegeNiveaus: [WEG, WEG],
+  /* BE-12 P0.2 (4 neue aktive Branchenpakete, Zustand 3): Sachfelder fail-closed (WEG),
+     Personenfelder nur eigene Einträge außerhalb Entwurf (wie postenPlan/bereichsPlan/funktionsPlan), Betriebsrat WEG. */
+  touren: [WEG, WEG],
+  tourenPlan: [R(eigenOhneEntwurf), WEG],
+  lagerbereiche: [WEG, WEG],
+  wellenPlan: [R(eigenOhneEntwurf), WEG],
+  reviere: [WEG, WEG],
+  revierPlan: [R(eigenOhneEntwurf), WEG],
+  wechselgruppen: [WEG, WEG],
+  wechselPlan: [R(eigenOhneEntwurf), WEG],
   /* Interne Vorgaben (WP-I4, vorgaben.mjs): Beschäftigte und Schichtverantwortung nichts. Planung und Leitung lesen den eigenen
      Betrieb (Betreiberentscheidung 2026-11-25, 1.1); ändern darf nur org.edit (Leitung, Kundenrolle). Betriebsrat: vorläufig nichts
      (Mitbestimmung nach § 87 BetrVG, rechtliche Rückmeldung offen); die Lesesicht ohne Personenbezug steht hinter
@@ -774,14 +1051,17 @@ export const BETRIEB = {
      Kundenrolle; sie wirken noch nicht auf die Planrechnung. Beschäftigte und Schichtverantwortung (SCHICHT übernimmt die
      Spalte) seit IMP-6 Q4 nur die Modelle ihrer eigenen Zuordnungen ohne Stempel; der Betriebsrat nichts. */
   schichtmodelle: [R(schichtmodelleEigene), WEG],
-  /* Anlagen (WP-19) sind Betriebsmittel der Art „anlage“ mit mindestBesetzung und
-     laufzeit — keine Personendaten; sie folgen dieser Zeile (nicht ausgegeben → sichtbar). */
+  /* W83 P6 (4): Fassungen der Schichtmodelle mit Gültigkeitsbeginn (Betriebsebene) — nur Planung, Leitung und Kundenrolle
+     (vorläufig; Beschäftigte und Schichtverantwortung sehen die Fassungen ihrer Modelle nicht, der Betriebsrat nichts). */
+  schichtmodellFassungen: [WEG, WEG],
+  /* Anlagen (WP-19) sind Betriebsmittel der Art „anlage“ mit mindestBesetzung, laufzeit und grundlage — keine Personendaten.
+     Beschäftigte und Schichtverantwortung: nur die Positivfelder (betriebsmittelSicht, B-A2); Betriebsrat nichts. */
   betriebsmittel: [R(betriebsmittelEigen), WEG],
   sondereinsaetze: [R(sondereinsaetzeEigen), WEG],
   /* Freigabeleiste und Verteilung zeigen Planänderungen mit Vorlauf. Betriebsrat: nur die Felder, die jeder
      Schreiber setzt (AENDERUNG, wie die Schichtverantwortung) — Zusatzfelder (Freitexte) gingen vorher VOLL hinaus
      (T-11, Opus-Review N1). */
-  aenderungen: [WEG, R((w) => liste(w).map((e) => (e && typeof e === "object" ? nimm(e, AENDERUNG) : e)))],
+  aenderungen: [WEG, R((w, ctx) => ohneEntwurfstage(w, ctx, (e) => e.datum).map((e) => (e && typeof e === "object" ? aenderungFelder(e) : e)))],
   /* Bestätigungsprotokoll (WP-10 d.1): Beschäftigte nicht, Betriebsrat ohne Namen. */
   bestaetigungen: [WEG, R(bestaetigungenBetriebsrat)],
 
@@ -796,9 +1076,18 @@ export const BETRIEB = {
   /* Kaufmännisches und Vertragliches. */
   tarif: [WEG, WEG], seit: [WEG, WEG], bis: [WEG, WEG], testTage: [WEG, WEG],
   selbstAngelegt: [WEG, WEG], preisgestaltung: [WEG, WEG], rabattGrund: [WEG, WEG],
+  preisversion: [WEG, WEG], preisversionZustimmungen: [WEG, WEG],
   kontakt: [WEG, WEG], kontaktName: [WEG, WEG], anschrift: [WEG, WEG],
   ustId: [WEG, WEG], notiz: [WEG, WEG], raum: [WEG, WEG], lohnarten: [WEG, WEG],
   aufbewahrung: [WEG, WEG],
+  /* W9-Lohn 4 (W10 M-14): Zuschlagsbasis je Art — Leitung und Planung sehen sie (Vorschau, Editor, Export rechnen mit
+     der gespeicherten Basis wie der Abschluss); Beschäftigte und Betriebsrat nicht. */
+  zuschlagsbasis: [WEG, WEG],
+  /* W71 S6: Verlauf der Zuschlagsregeln (wer, wann, alt → neu) — für Leitung und Planung (VOLL_BETRIEB), nicht für
+     Beschäftigte, Betriebsrat und Schichtverantwortung. */
+  zuschlaegeVerlauf: [WEG, WEG],
+  /* W8-A (S7): Verlauf der Lohnfreigabe-Rechte — nur Leitung über betriebSichtVoll (hinter CENTRIC_LOHN_FREIGABE_PERSON). */
+  lohnfreigabeVerlauf: [WEG, WEG],
 
   /* Altnamen aus früheren Fassungen, von keiner Ansicht gelesen. */
   aushaenge: [WEG, WEG], checklisten: [WEG, WEG], listeneintraege: [WEG, WEG],
@@ -818,14 +1107,15 @@ function leerFuer(feld, wert) {
 }
 
 /** Der Betrieb in der Sicht der Rolle. Unbekannte Felder fallen weg. */
-/** @param {any} m @param {any} sitzung @param {{ vorgabenBetriebsrat?: boolean }} [optionen] nur für Tests: den Schalter der Betriebsrat-Sicht der Vorgaben setzen */
+/** @param {any} m @param {any} sitzung @param {{ vorgabenBetriebsrat?: boolean, betriebsratEntwurfVerbergen?: boolean }} [optionen] nur für Tests: den Schalter der Betriebsrat-Sicht der Vorgaben und BR_ENTWURF_VERBERGEN setzen */
 export function betriebSicht(m, sitzung, optionen) {
   if (!m || typeof m !== "object") return m;
+  if (!sitzung || typeof sitzung !== "object") return {};
   const rolle = sitzung.rolle;
   const spalte = rolle === "betriebsrat" ? 1 : 0;
   const ctx = {
     rolle, ich: sitzung.person,
-    entwurfVerbergen: rolle === "mitarbeiter" && planFreigabeAktiv(m), betrieb: m, laufenderTag: laufenderTag(),
+    entwurfVerbergen: entwurfVerbergenFuer(m, rolle, optionen && typeof optionen.betriebsratEntwurfVerbergen === "boolean" ? optionen.betriebsratEntwurfVerbergen : undefined), betrieb: m, laufenderTag: laufenderTag(),
     nurStatus: new Set(liste(m.qualifikationen).filter((q) => q && q.nurStatus).map((q) => q.id)),
     vorgabenBetriebsrat: optionen && typeof optionen.vorgabenBetriebsrat === "boolean" ? optionen.vorgabenBetriebsrat : VORGABEN_BETRIEBSRAT_LESEN,
   };
@@ -839,8 +1129,7 @@ export function betriebSicht(m, sitzung, optionen) {
     else if (regel === WEG) neu = leerFuer(feld, wert);
     else if (regel === NUR_EIGENE) {
       if (Array.isArray(wert)) neu = wert.filter((e) => eigen(e, ctx.ich));
-      else if (wert && typeof wert === "object")
-        neu = Object.fromEntries(Object.entries(wert).filter(([k]) => eigenerSchluessel(k, ctx.ich)));
+      else if (wert && typeof wert === "object") neu = eigeneEintraege(wert, ctx.ich);
       else neu = leerFuer(feld, wert);
     } else neu = regel.fn(wert, ctx);
     if (neu !== undefined) aus[feld] = neu;
@@ -850,10 +1139,10 @@ export function betriebSicht(m, sitzung, optionen) {
 
 /** Der Bestand in der Sicht der Rolle: oben nur das Nötigste, darunter der
     eigene Betrieb. */
-export function bestandSicht(bestand, sitzung, eigener) {
+export function bestandSicht(bestand, sitzung, eigener, optionen) {
   const aus = nimm(bestand, OBEN);
   if (eigener) {
-    aus.mandanten = [betriebSicht(eigener, sitzung)];
+    aus.mandanten = [betriebSicht(eigener, sitzung, optionen)];
     /* Der Oberfläche sagen, dass Ist-Daten aus Datenschutzgründen fehlen (E1):
        Sonst hielte sie eine fehlende Erfassung für „nicht erfasst" und rechnete
        mit der Planzeit, als wäre sie die tatsächliche (src/istdaten.js). Das
@@ -866,8 +1155,20 @@ export function bestandSicht(bestand, sitzung, eigener) {
        Monate nach `heute` fehlen. Sonst rechnete personTag für diese Tage die Schichtfolge und
        zeigte einen Regeldienst, den die Planung vielleicht längst geändert hat. Das Feld entsteht
        nur in der Antwort (wie sichtIstDaten), ein gespeichertes zählt nie. */
-    if (sitzung && sitzung.rolle === "mitarbeiter" && planFreigabeAktiv(eigener))
+    if (sitzung && entwurfVerbergenFuer(eigener, sitzung.rolle, optionen && typeof optionen.betriebsratEntwurfVerbergen === "boolean" ? optionen.betriebsratEntwurfVerbergen : undefined))
       aus.mandanten[0].sichtEntwuerfe = { heute: laufenderTag() };
+    /* F26 (W171): Geltungsbereich eines Betriebsratszugangs ohne Personenbindung (brGeltung unten). Nur in der Antwort. */
+    if (sitzung && sitzung.rolle === "betriebsrat" && ohnePerson(sitzung)) {
+      const geltung = brGeltung(eigener, sitzung);
+      /* F32 (W186): serverseitig auf den Geltungsbereich begrenzt (brGeltungFiltern); betriebsweit („ALLE“) wie bisher.
+         Nur mit CENTRIC_BR_GELTUNG_SERVER (Vorgabe aus) — ohne Schalter wie vor W186 (Einschaltvoraussetzung F32-BR-GELTUNG.md). */
+      if (brGeltungServerAn() && geltung.einheit !== BR_BETRIEBSWEIT) aus.mandanten[0] = brGeltungFiltern(aus.mandanten[0], eigener, geltung.einheit);
+      aus.mandanten[0].sichtGeltung = geltung;
+    }
+    /* W211 (N-09 a): Standardsicht der Vertretung — Auswertungen aggregiert, operative Einzelinformationen nach den eingeräumten
+       Rechten. Nur Kennzeichen in der Antwort, nie gespeichert; hinter CENTRIC_VERTRETUNG_AGGREGIERT (Vorgabe aus).
+       Erst nach brGeltungFiltern setzen, damit der fail-closed-Filter das Objekt nicht zu {} leert. */
+    if (sitzung && sitzung.rolle === "betriebsrat" && vertretungAggregiertAn()) aus.mandanten[0].sichtStandard = { auswertung: "aggregiert", operativ: "nach-rechten" };
     /* Anheften (WP-I7 Teil 7, Betreiberentscheidung 27.11.): Beschäftigte sehen an ihren EIGENEN Einteilungen den Hinweis „Fest
        eingeplant“ — nur ein Kennzeichen je eigenem Person|Tag, ohne Wann/Wer, ohne fremde Anheftungen, ohne Protokoll; die Karte
        selbst bleibt WEG. Nie gespeichert (rechte.mjs abgeleiteteEntfernen, teilweg.mjs NUR_SERVER), keine Rechte daraus. */
@@ -875,6 +1176,180 @@ export function bestandSicht(bestand, sitzung, eigener) {
       const fest = festEingeplantEigene(eigener, aus.mandanten[0], sitzung.person);
       if (Object.keys(fest).length) aus.mandanten[0].festEingeplant = fest;
     }
+    /* Neutrale Bezeichnung eigener Einsatzorte (Geo P2, ISSUE:12): nur id, name, art (und aktiv: false) —
+       nie Koordinate, Umkreis, Quelle oder Prüfdatum; nie für Betriebsrat oder Betreiber; nie gespeichert. */
+    if (sitzung && (sitzung.rolle === "mitarbeiter" || sitzung.rolle === "subplaner")) {
+      const eigeneOrte = eigeneEinsatzorteSicht(eigener, aus.mandanten[0]);
+      if (Object.keys(eigeneOrte).length) aus.mandanten[0].eigeneEinsatzorte = eigeneOrte;
+    }
+  }
+  return aus;
+}
+
+/**
+ * F26 (W171, Betreiberentscheidung 2026-12-05): Geltungsbereich eines Betriebsratszugangs OHNE Personenbindung — allein
+ * aus dem, was der Zugang einräumt: die Einheit der Sitzung (Code `gruppe`, einrichten.mjs; Sitzung `einheit`,
+ * daten.mjs Code-Anmeldung, betriebsauswahl.mjs). Eindeutig nur, wenn sie genau eine Einheit DIESES Betriebs nennt.
+ * Sonst `einheit: null` — nie der ganze Betrieb („ALLE“ ist keine Einräumung), nie eine Einheit eines fremden Betriebs.
+ * Öffnet keine Daten: Die Sicht bleibt die des Betriebsrats; das Feld sagt der Oberfläche nur, welche Einheit sie zeigt.
+ * @param {any} m gespeicherter eigener Betrieb @param {any} sitzung
+ * @returns {{ einheit: string | null }}
+ */
+/** Hat der Betrieb eine Einheit mit der Kennung „ALLE“? Dann ist „ALLE“ mehrdeutig (wie br-einheit.mjs / br-inventur.mjs, fail-closed). @param {any} m */
+const alleAlsEinheit = (m) => liste(m && m.einheiten).some((x) => x && typeof x === "object" && String(x.id) === BR_BETRIEBSWEIT);
+
+export function brGeltung(m, sitzung) {
+  const e = sitzung ? sitzung.einheit : null;
+  /* W197 (F32-Wortlaut, Betreiber): ausdrücklich betriebsweit eingeräumt („ALLE“) ist nicht „unklar“. Die Daten sind dieselben
+     wie bisher (ungefiltert, siehe oben); das Feld sagt der Oberfläche nur, dass alle Einheiten gezeigt werden dürfen.
+     Trägt zugleich eine Einheit die Kennung „ALLE“, bleibt die Einräumung mehrdeutig (keine Einzelpersonendaten). */
+  if (e === BR_BETRIEBSWEIT) return { einheit: alleAlsEinheit(m) ? null : BR_BETRIEBSWEIT };
+  if ((typeof e !== "string" && typeof e !== "number") || (typeof e === "number" && !Number.isFinite(e)) || String(e).trim() === "") return { einheit: null };
+  const treffer = liste(m && m.einheiten).filter((x) => x && typeof x === "object" && x.id !== undefined && x.id !== null && String(x.id) === String(e));
+  return { einheit: treffer.length === 1 ? String(e) : null };
+}
+
+/** F32 (W186): ausdrücklich betriebsweit eingeräumter Zugang (Sitzungseinheit genau „ALLE“) — Daten wie bisher. */
+export const BR_BETRIEBSWEIT = "ALLE";
+const GANZE_ZEIT = ["0000-01-01", "9999-12-31"];
+const ohnePerson = (/** @type {any} */ s) => !s || ohnePersonWert(s.person);
+
+/**
+ * Prüfer des Geltungsbereichs (F32): Gehört die Person `pid` im Zeitraum `von`…`bis` der Einheit an? Ohne lesbaren Tag: je.
+ * Keine Person des Betriebs: kein Personenbezug (true), außer bei unklarem Geltungsbereich (fail-closed: false).
+ * Nicht eindeutige Einheit: keine Person (false). Gemeinsam für die Antwort
+ * (brGeltungFiltern) und den vom Server gerechneten Dienst (brGeltungTagFuer).
+ * @param {any} roh gespeicherter Betrieb @param {string | null} einheit
+ */
+function geltungPruefer(roh, einheit) {
+  const nurE = new Set(einheit === null || einheit === undefined ? [] : [String(einheit)]);
+  const personen = new Map(liste(roh && roh.personen).filter((p) => p && typeof p === "object" && p.id !== undefined && p.id !== null)
+    .map((p) => [String(p.id), p]));
+  const istPerson = (/** @type {any} */ pid) => (typeof pid === "string" || typeof pid === "number") && personen.has(String(pid));
+  const drin = (/** @type {any} */ pid, /** @type {any} */ von, /** @type {any} */ bis) => {
+    if (!nurE.size) return false;
+    const p = personen.get(String(pid));
+    if (!p) return true;
+    const [a, b] = gueltigerTag(von) ? [von, gueltigerTag(bis) && bis >= von ? bis : von] : GANZE_ZEIT;
+    return imFenster(p, nurE, a, b);
+  };
+  return { personen, istPerson, hatEinheit: nurE.size === 1, drin };
+}
+
+/**
+ * F32 (W186, Korrektur b): Tages-Prädikat für schichtfolgeServer — `(pid, tag) => boolean` nur für einen Betriebsrat ohne Person,
+ * nicht betriebsweit, mit CENTRIC_BR_GELTUNG_SERVER; sonst null (keine Begrenzung, wie bisher).
+ * @param {any} roh gespeicherter eigener Betrieb @param {any} sitzung
+ * @returns {((pid: any, tag: string) => boolean) | null}
+ */
+export function brGeltungTagFuer(roh, sitzung) {
+  if (!brGeltungServerAn() || !sitzung || sitzung.rolle !== "betriebsrat" || !ohnePerson(sitzung)) return null;
+  const geltung = brGeltung(roh, sitzung);
+  if (geltung.einheit === BR_BETRIEBSWEIT) return null;
+  const { drin } = geltungPruefer(roh, geltung.einheit);
+  return (pid, tag) => drin(pid, tag, tag);
+}
+
+/* ---- Positivliste (W186, Korrektur a): jedes Feld, das der Katalog BETRIEB dem Betriebsrat gibt, hat hier eine ausdrückliche
+   Regel. Ein Feld ohne Regel geht nicht hinaus (leer) — ein neues Feld mit Personenkennungen geht also nicht von selbst durch.
+   Der Wachhund in pruefungen/w186-br-geltung-korrektur.test.js vergleicht die Liste mit dem Katalog. ---- */
+/** @typedef {{ drin: (pid: any, von?: any, bis?: any) => boolean, istPerson: (pid: any) => boolean, hatEinheit: boolean }} GeltungPruefer */
+/** @type {(w: any) => any} Ohne Personenkennung (Stammdaten, Regelwerk, Konfiguration) oder Aggregat: unverändert. */
+const G_UNVERAENDERT = (w) => w;
+/** Sammlung „Person|Tag…“ → Wert: nur Schlüssel der Person an Tagen im Geltungsbereich; Schlüssel ohne Person bleiben nur mit eindeutiger Einheit. */
+const gSchluessel = (/** @type {any} */ w, /** @type {GeltungPruefer} */ g) => {
+  if (!istObj(w)) return w;
+  return Object.fromEntries(Object.entries(w).filter(([k]) => {
+    const i = k.indexOf("|");
+    if (i < 0) return g.drin(k);
+    const tag = k.slice(i + 1, i + 11);
+    return g.drin(k.slice(0, i), tag, tag);
+  }));
+};
+/** Liste von Einträgen mit `personId` und Zeitraum (`von`/`bis` oder `datum`): nur Einträge im Geltungsbereich. */
+const gPersonListe = (/** @type {any} */ w, /** @type {GeltungPruefer} */ g) => liste(w).filter((x) => {
+  if (!istObj(x) || x.personId === undefined || x.personId === null) return true;
+  return g.drin(x.personId, x.von ?? x.datum, x.bis ?? x.datum);
+});
+/** Kennung einer Person außerhalb (oder ohne eindeutigen Geltungsbereich): neutralisiert (null). @param {any} pid @param {GeltungPruefer} g @param {any} [von] @param {any} [bis] */
+const gNeutral = (pid, g, von, bis) => (pid === undefined || pid === null ? pid : (g.hatEinheit && (!g.istPerson(pid) || g.drin(pid, von, bis)) ? pid : null));
+/** @type {Record<string, (w: any, g: GeltungPruefer) => any>} */
+export const BR_GELTUNG_REGELN = {
+  /* Stammdaten, Regelwerk, Konfiguration — ohne Personenkennung. */
+  id: G_UNVERAENDERT, name: G_UNVERAENDERT, branche: G_UNVERAENDERT, bundesland: G_UNVERAENDERT, einheitLabel: G_UNVERAENDERT,
+  einheiten: G_UNVERAENDERT, dienstarten: G_UNVERAENDERT, zyklus: G_UNVERAENDERT, anker: G_UNVERAENDERT, zyklusLaenge: G_UNVERAENDERT,
+  gruppen: G_UNVERAENDERT, versatzTageVon: G_UNVERAENDERT, zuschlaege: G_UNVERAENDERT, rollennamen: G_UNVERAENDERT,
+  einstellungen: G_UNVERAENDERT, matrix: G_UNVERAENDERT, briefing: G_UNVERAENDERT, aufgaben: G_UNVERAENDERT,
+  qualifikationen: G_UNVERAENDERT, genehmigungsstufen: G_UNVERAENDERT, tarifwerk: G_UNVERAENDERT, version: G_UNVERAENDERT,
+  stand: G_UNVERAENDERT, pakete: G_UNVERAENDERT, status: G_UNVERAENDERT, stichtag: G_UNVERAENDERT, laeuftAb: G_UNVERAENDERT,
+  standorte: G_UNVERAENDERT, vorgaben: G_UNVERAENDERT,
+  /* Je Einheit/Tag/Schicht bzw. Einheit/Woche (Belegung, Therapieminuten), Monatsstatus — keine Person. */
+  belegung: G_UNVERAENDERT, therapie: G_UNVERAENDERT, monatsabschluss: G_UNVERAENDERT,
+  /* Handeln der Planung/Leitung je Monat bzw. Tag und Dienst und das Schwarze Brett für alle: `durch`/`von` ist der Name der
+     handelnden Person als Text, keine Kennung einer Person im Plan (F32-BR-GELTUNG.md, Positivliste). */
+  freigaben: G_UNVERAENDERT, aushang: G_UNVERAENDERT,
+  /* W198 (F32-Restpunkt): Eine dokumentierte Unterdeckung trägt keine Einheit (Datum, Dienst, durch, freier Grund). Ob sie im
+     Geltungsbereich liegt, lässt sich nicht feststellen; der Grund kann Personen nennen. Datum, Dienst und `durch` bleiben
+     (Information über die Unterdeckung), der Grund geht nicht hinaus (`grundVerborgen`). Betriebsweit („ALLE“) unverändert. */
+  unterschreitungen: (w) => liste(w).map((x) => (istObj(x) && typeof x.grund === "string" && x.grund
+    ? { ...x, grund: "", grundVerborgen: true } : x)),
+  /* Aggregat mit Kleingruppenschutz (bestaetigungenBetriebsrat) — Informationsrecht des Betriebsrats, bleibt. */
+  bestaetigungen: G_UNVERAENDERT,
+  /* Personenbezogen. */
+  personen: G_UNVERAENDERT,                                  // eigene Regel in brGeltungFiltern
+  abweichungen: gSchluessel, einsatzbereiche: gSchluessel,
+  planstaende: (w, g) => (istObj(w) ? Object.fromEntries(Object.entries(w).map(([mon, abbild]) => [mon, gSchluessel(abbild, g)])) : w),
+  abwesenheiten: gPersonListe, aenderungen: gPersonListe,
+  kompetenzen: (w, g) => gPersonListe(w, g).map((x) => {
+    if (!istObj(x)) return x;
+    let neu = x;
+    if (Array.isArray(x.personIds)) neu = { ...neu, personIds: x.personIds.filter((/** @type {any} */ pid) => g.drin(pid)) };
+    if (Array.isArray(x.zugedacht)) neu = { ...neu, zugedacht: neu.zugedacht.filter((/** @type {any} */ pid) => g.drin(pid)) };
+    return neu;
+  }),
+  einarbeitung: (w, g) => gPersonListe(w, g).map((x) => (istObj(x) && Object.prototype.hasOwnProperty.call(x, "mentorId")
+    ? { ...x, mentorId: gNeutral(x.mentorId, g, x.von, x.bis) } : x)),
+  ausschreibungen: (w, g) => liste(w).map((x) => {
+    if (!istObj(x)) return x;
+    const aus = { ...x, bewerbungen: gPersonListe(x.bewerbungen, g).filter((b) => !istObj(b) || b.personId === undefined || b.personId === null
+      || g.drin(b.personId, x.datum, x.datum)) };
+    const an = gNeutral(x.vergebenAn, g, x.datum, x.datum);
+    if (an !== x.vergebenAn) { aus.vergebenAn = null; aus.vergebenZeit = null; }
+    return aus;
+  }),
+  /* Eigene Sammlungen des Zugangs (NUR_EIGENE): Ein Zugang ohne Person hat keine. */
+  nachrichten: () => [], notrufe: () => [], einstempeln: () => ({}), ansichten: () => [],
+  /* Nur in der Antwort (bestandSicht): ohne Personenbezug. */
+  sichtIstDaten: G_UNVERAENDERT,
+};
+
+/**
+ * F32 (W186, Betreiberentscheidung 2026-12-05 11:00; Korrekturen nach Opus-Prüfung): Der Server begrenzt die Daten eines
+ * Betriebsrats OHNE Personenbindung auf seinen Geltungsbereich — nur in der Antwort, gespeichert wird nichts, nur mit
+ * CENTRIC_BR_GELTUNG_SERVER (der Aufrufer prüft den Schalter).
+ * - Eindeutige Einheit E (brGeltung): Personen, die je der Einheit E angehörten (Zugehörigkeit, sonst `bereich`), dazu die
+ *   Mitglieder des Betriebsrats (nur ihr Personeneintrag); Einträge einer Person nur für Tage in E (tagesgenau, WP-43).
+ * - Nicht eindeutig: keine Einzelpersonendaten (minimal). Betriebsweit („ALLE“): der Aufrufer filtert nicht.
+ * - Positivliste BR_GELTUNG_REGELN: jedes Feld mit ausdrücklicher Regel; ohne Regel geht ein Feld nicht hinaus.
+ * Rein.
+ * @param {any} sicht Betrieb in der Sicht des Betriebsrats @param {any} roh gespeicherter Betrieb @param {string | null} einheit
+ */
+export function brGeltungFiltern(sicht, roh, einheit) {
+  if (!istObj(sicht)) return sicht;
+  const g = geltungPruefer(roh, einheit === BR_BETRIEBSWEIT ? null : einheit);
+  /** @type {Record<string, any>} */
+  const aus = {};
+  for (const [feld, wert] of Object.entries(sicht)) {
+    /* Mitglieder des Betriebsrats bleiben in `personen` (nur ihr Personeneintrag, nicht ihre Tage außerhalb): Die Oberfläche
+       führt die Sitzung ohne Person als erste aktive Person der Rolle (src/app/zugangssitzung.js). */
+    if (feld === "personen") {
+      aus[feld] = liste(wert).filter((p) => istObj(p) && (g.drin(p.id) || (g.personen.get(String(p.id)) || {}).rolle === "betriebsrat"));
+      continue;
+    }
+    const regel = Object.prototype.hasOwnProperty.call(BR_GELTUNG_REGELN, feld) ? BR_GELTUNG_REGELN[feld] : null;
+    if (regel) aus[feld] = regel(wert, g);
+    else if (Array.isArray(wert)) aus[feld] = [];          // ohne Regel: geht nicht hinaus (fail-closed)
+    else if (istObj(wert)) aus[feld] = {};
   }
   return aus;
 }
@@ -885,6 +1360,45 @@ export function bestandSicht(bestand, sitzung, eigener) {
  * Aussage, die nicht sicher ist). Rein.
  * @param {any} roh gespeicherter Betrieb @param {any} sichtBetrieb Betrieb in der Sicht der Person @param {any} ich
  */
+/**
+ * Eigene Tageszuordnungen in m.einsatzortAm (Geo P2, ISSUE:12) — nur eigene Schlüssel, ohne Wann/Wer.
+ * @param {any} w @param {{ ich: any }} ctx
+ */
+function einsatzortAmEigen(w, ctx) {
+  if (!istObj(w)) return {};
+  const aus = {};
+  for (const [k, v] of Object.entries(w)) {
+    if (!eigenerSchluessel(k, ctx.ich) || !istObj(v)) continue;
+    const eintrag = nimm(v, ["ortModus", "einsatzortId", "dienstId"]);
+    Object.defineProperty(aus, k, { value: eintrag, enumerable: true, writable: true, configurable: true });
+  }
+  return aus;
+}
+
+/**
+ * Neutrale Projektion der Einsatzorte, auf die eigene Tageszuordnungen in m.einsatzortAm zeigen (Geo P2, ISSUE:12):
+ * nur `{ id, name, art }` (und `aktiv: false`, falls inaktiv) — nie Koordinaten, Umkreis, Quelle oder Prüfdatum,
+ * und nie unzugeordnete Einsatzorte des Betriebs (WP-20-Handler-Test: Beschäftigte bekommen keine fremden Einsatzorte).
+ * @param {any} roh @param {any} sichtBetrieb
+ */
+export function eigeneEinsatzorteSicht(roh, sichtBetrieb) {
+  const aus = {};
+  const orte = liste(roh && roh.einsatzorte).filter(istObj);
+  if (!orte.length) return aus;
+  const ids = new Set();
+  const ea = sichtBetrieb && istObj(sichtBetrieb.einsatzortAm) ? sichtBetrieb.einsatzortAm : {};
+  for (const e of Object.values(ea)) {
+    if (istObj(e) && e.ortModus === "einsatzort" && typeof e.einsatzortId === "string" && e.einsatzortId) ids.add(e.einsatzortId);
+  }
+  for (const o of orte) {
+    if (typeof o.id !== "string" || !ids.has(o.id)) continue;
+    const eintrag = { id: o.id, name: typeof o.name === "string" ? o.name : o.id, art: typeof o.art === "string" ? o.art : "sonstiger",
+      ...(o.aktiv === false ? { aktiv: false } : {}) };
+    Object.defineProperty(aus, o.id, { value: eintrag, enumerable: true, writable: true, configurable: true });
+  }
+  return aus;
+}
+
 export function festEingeplantEigene(roh, sichtBetrieb, ich) {
   const aus = {};
   if (ich === null || ich === undefined || ich === "") return aus;
@@ -912,8 +1426,18 @@ export function festEingeplantEigene(roh, sichtBetrieb, ich) {
    ------------------------------------------------------------------------ */
 const umfangDer = (ctx, pid) => (gleich(pid, ctx.ich) ? "eigen" : (ctx.umfang.get(String(pid)) || "fremd"));
 const imScope = (ctx, pid, erlaubt) => erlaubt.includes(umfangDer(ctx, pid));
-const schluesselPerson = (k) => String(k).split("|")[0];
-const schluesselTag = (k) => String(k).split("|")[1];
+const schluesselPerson = (k) => {
+  const s = String(k);
+  const i = s.indexOf("|");
+  return i < 0 ? s : s.slice(0, i);
+};
+const schluesselTag = (k) => {
+  const s = String(k);
+  const i = s.indexOf("|");
+  if (i < 0) return undefined;
+  const j = s.indexOf("|", i + 1);
+  return j < 0 ? s.slice(i + 1) : s.slice(i + 1, j);
+};
 
 /* TAGESGENAU (WP-43). Das Sichtfenster entscheidet, welche Personen die
    Schichtverantwortung überhaupt im Bereich führt (Personenliste, Telefon,
@@ -993,7 +1517,8 @@ const schichtAnfragen = (w, ctx) => {
 const schichtErfassung = (w, ctx) => objektFilter(w, (k, v) => {
   const u = umfangImZeitraum(ctx, schluesselPerson(k), schluesselTag(k));
   if (u === "eigen") return v;
-  if (u === "bereich") return nimm(v, ["start", "ende", "bestaetigt", "pause", "ungeplant"]);
+  /* W56 D-2: der zweite Abschnitt eines geteilten Dienstes sind Zeiten wie Beginn und Ende (kein Freitext). */
+  if (u === "bereich") return nimm(v, ["start", "ende", "bestaetigt", "pause", "ungeplant", "zweiterAbschnitt", "pruefstand"]);
   return undefined;
 });
 /* Eingefrorenes Ist (WP-16, Review H1): wie die Erfassung — eigene Tage ganz, im Bereich an genau diesem Tag;
@@ -1031,7 +1556,9 @@ const AENDERUNG = ["id", "personId", "datum", "von", "nach", "zeit", "regelstand
 const schichtAenderungen = (w, ctx) => liste(w)
   .filter((e) => e && (e.personId === null || e.personId === undefined
     || imScopeAm(ctx, e.personId, e.datum, e.datum, ["eigen", "bereich", "pool"])))
-  .map((e) => nimm(e, AENDERUNG));
+  .map(aenderungFelder);
+/** Die Felder eines Eintrags; die Herkunft nur beim freiwilligen Tausch, damit die Kennzahlen überall gleich rechnen. */
+function aenderungFelder(e) { return e.quelle === HERKUNFT_TAUSCH ? { ...nimm(e, AENDERUNG), quelle: HERKUNFT_TAUSCH } : nimm(e, AENDERUNG); }
 /* Notrufe: eigene, an sie gerichtete, aus dem eigenen Bereich (am Tag des Notrufs). */
 const schichtNotrufe = (w, ctx) => liste(w).filter((n) => n && (imScopeAm(ctx, n.personId, n.datum, n.datum, ["eigen", "bereich"])
   || liste(n.empfaenger).some((x) => gleich(x, ctx.ich))));
@@ -1055,8 +1582,11 @@ const schichtKompetenzen = (w, ctx) => liste(w).map((k) => (k && Array.isArray(k
   ? { ...k, zugedacht: k.zugedacht.filter((x) => imScope(ctx, x, ["eigen", "bereich", "pool"])) } : k));
 const schichtEinarbeitung = (w, ctx) => liste(w).filter((e) => e
   && (imScope(ctx, e.personId, ["eigen", "bereich"]) || gleich(e.mentorId, ctx.ich)));
-const schichtBetriebsmittel = (w, ctx) => liste(w).filter((b) => b && (b.personId === null
-  || b.personId === undefined || b.personId === "" || imScope(ctx, b.personId, ["eigen", "bereich"])));
+const schichtBetriebsmittel = (w, ctx) => {
+  if (!ctx || ohnePersonWert(ctx.ich)) return [];
+  return liste(w).filter((b) => istObj(b) && (b.personId === null
+    || b.personId === undefined || b.personId === "" || imScope(ctx, b.personId, ["eigen", "bereich"]))).map(betriebsmittelSicht);
+};
 /* Sondereinsätze: sichtbar, wenn sie selbst oder eine Person ihres Bereichs
    zugeteilt ist — tagesgenau am Tag des Einsatzes (WP-43); ohne gültigen Tag
    nur der eigene. */
@@ -1102,6 +1632,10 @@ const schichtNotizen = (w, ctx) => objektFilter(w, (k, v) => {
 export const SCHICHT = Object.fromEntries(Object.entries(BETRIEB).map(([feld, [ma]]) => [feld, ma]));
 Object.assign(SCHICHT, {
   personen: "personen",
+  einheiten: R((w, c) => einheitenBedarfNurEigene(w, c.eigene)),
+  /* Fall B (Koordinatorentscheidung): Marker für den eigenen Bereich und für Springer/Pool am Tag. */
+  einsatzbereiche: R((w, c) => einsatzbereicheSchichtSicht(w, { eigene: c.eigene, ich: c.ich,
+    zeigeAnders: (pid, tag) => ["bereich", "pool"].includes(umfangImZeitraum(c, pid, tag)) })),
   abwesenheiten: R(schichtAbwesenheiten),
   /* RB-2: eigene Fälle wie Beschäftigte; Fälle von Personen ihres Bereichs (an den Tagen der Meldung) nur
      Zeitraum und Status — keine Anmerkung, kein Verlauf; alle anderen nicht. Das ist genau, was sie zum
@@ -1143,8 +1677,14 @@ Object.assign(SCHICHT, {
   bereichsPlan: R(schichtSchluessel(["eigen", "bereich"])),
   /* Funktionsdienst (WP-19): wie bereichsPlan. */
   funktionsPlan: R(schichtSchluessel(["eigen", "bereich"])),
+  tourenPlan: R(schichtSchluessel(["eigen", "bereich"])),
+  wellenPlan: R(schichtSchluessel(["eigen", "bereich"])),
+  revierPlan: R(schichtSchluessel(["eigen", "bereich"])),
+  wechselPlan: R(schichtSchluessel(["eigen", "bereich"])),
   /* Wachbuch (WP-19, W4 a+b): nur Einträge der eigenen Einheit (nie Pool, nie ohne Einheit). */
   wachbuch: R((w, ctx) => objektFilter(w, (k, v) => (istObj(v) && eigeneEinheitNutzbar(ctx.eigene, ctx.pool) && eintragDerEinheit(v, ctx.eigene) ? v : undefined))),
+  /* Rotation (WP-19, RO-3): eigene Einträge unverändert; fremde Personen nur wirksame Einträge der eigenen Einheit am Tag. */
+  rotationen: R(rotationSchicht),
   sondereinsaetze: R(schichtSondereinsaetze),
   dienstbuch: R(nurEigeneEinheit), uebergaben: R(nurEigeneEinheit),
   /* Totes Feld (keine Ansicht liest oder schreibt es) — nicht ausliefern (C3). */
@@ -1152,11 +1692,16 @@ Object.assign(SCHICHT, {
   notizen: R(schichtNotizen),
 });
 
+/* Der Kontext je Betrieb für die Regeln der Schichtverantwortung (Umfang je Person, Personen nach Kennung). */
+const schichtRegelKontext = (m, ctx) => ({ ...ctx, betrieb: m,
+  umfang: new Map(liste(m.personen).filter(Boolean).map((p) => [String(p.id), umfangVon(p, ctx)])),
+  personen: new Map(liste(m.personen).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p])) });
+
 /** Der Betrieb in der Sicht der Schichtverantwortung. ctx aus schichtKontext. */
 export function betriebSichtSchicht(m, ctx) {
   if (!m || typeof m !== "object") return m;
-  const c = { ...ctx, betrieb: m, umfang: new Map(liste(m.personen).filter(Boolean).map((p) => [String(p.id), umfangVon(p, ctx)])),
-    personen: new Map(liste(m.personen).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p])) };
+  m = betriebMitEinsatz(m);                                  // Rotation: Einsatz und bestätigter Wechsel am Tag (WP-19.9)
+  const c = schichtRegelKontext(m, ctx);
   const aus = {};
   for (const [feld, wert] of Object.entries(m)) {
     const regel = SCHICHT[feld];
@@ -1168,7 +1713,7 @@ export function betriebSichtSchicht(m, ctx) {
     else if (regel === NUR_EIGENE) {
       if (Array.isArray(wert)) neu = wert.filter((e) => eigen(e, c.ich));
       else if (wert && typeof wert === "object")
-        neu = Object.fromEntries(Object.entries(wert).filter(([k]) => eigenerSchluessel(k, c.ich)));
+        neu = eigeneEintraege(wert, c.ich);
       else neu = leerFuer(feld, wert);
     } else neu = /** @type {any} */ (regel).fn(wert, c);
     if (neu !== undefined) aus[feld] = neu;
@@ -1237,7 +1782,7 @@ const BETREIBER_OBEN = ["version", "stand", "betreiber", "tarife", "rechnungen",
    die Leitung sie per API setzen). Schreiben bleibt dem Betreiber möglich
    (KAUFMAENNISCHE_FELDER), ausgeliefert wird sie nicht. */
 const BETREIBER_BETRIEB = ["id", "raum", "selbstAngelegt", "name", "branche", "status", "tarif", "seit", "bis",
-  "stichtag", "testTage", "rabattGrund", "preisgestaltung", "pakete", "paketZustimmungen", "paketGrundlage", "kontakt", "kontaktName", "anschrift",
+  "stichtag", "testTage", "rabattGrund", "preisgestaltung", "preisversion", "preisversionZustimmungen", "pakete", "paketZustimmungen", "paketGrundlage", "kontakt", "kontaktName", "anschrift",
   "ustId", "einheitLabel", "rollennamen"];
 /* Adressänderungen (D1a): genau die Felder, die die Konsole für die
    Erkennung von Kontoübernahmen zeigt — wer (über die Rolle der Person),
@@ -1255,10 +1800,38 @@ export function betreiberPersonSicht(p) {
   return aus;
 }
 
+const lohnMonatPlus = (ym, n) => {
+  const i = Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1 + n;
+  return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
+};
+const fruehesterLohnStandardMonat = (heute, schalterAb) => {
+  const frist = Number(heute.slice(8, 10)) === 1 ? lohnMonatPlus(heute.slice(0, 7), 1) : lohnMonatPlus(heute.slice(0, 7), 2);
+  return [frist, schalterAb || LOHN_FREIGABE_STANDARD_FRUEHESTENS, LOHN_FREIGABE_STANDARD_FRUEHESTENS].sort().at(-1);
+};
+
 /** Ein Betrieb in der Sicht des Betreibers. */
 export function betriebSichtBetreiber(m) {
   if (!istObj(m)) return null;
   const aus = nimm(m, BETREIBER_BETRIEB);
+  /* W85 F2 (dunkel, CENTRIC_TARIFWECHSEL_ZUSTIMMUNG): der Tarifverlauf, nur lesend — Rechnungen der Konsole rechnen den Tarif
+     des Monats daraus. Schreiben nur über POST /api/tarifwechsel (der Betreiber-PUT übernimmt das Feld nicht). */
+  /* W89: mit Schalter immer eine Liste (auch leer) — daran erkennt die Konsole den eigenen Weg und zeigt das Formular statt der
+     Tarifauswahl; ohne Schalter fehlt das Feld (Konsole wie bisher). */
+  if (tarifwechselAn()) aus.tarifVerlauf = Array.isArray(m.tarifVerlauf) ? m.tarifVerlauf.filter(istObj).map((e) => ({ ...e })) : [];
+  /* FB6-10 (dunkel, CENTRIC_LOHN_FREIGABE_STANDARD_AB): Stand des Lohn-Standards, nur lesend (ohne Personenbezug).
+     Ohne Schalter fehlt das Feld (Konsole wie bisher). Schreiben nur über POST /api/lohnfreigabe-standard. */
+  const lohnStdSchalter = lohnStichtagRoh();
+  if (lohnStdSchalter !== null) {
+    const std = istObj(m.einstellungen) && istObj(m.einstellungen.lohnFreigabeStandard) ? m.einstellungen.lohnFreigabeStandard : null;
+    const aktiv = !!std && !istObj(std.zurueckgenommen);
+    aus.lohnFreigabeStandard = {
+      fruehesterMonat: fruehesterLohnStandardMonat(laufenderTag(), lohnStdSchalter),
+      aktiv,
+      ab: aktiv && typeof std.ab === "string" ? std.ab : null,
+      eingefuehrtAm: aktiv && typeof std.eingefuehrtAm === "string" ? std.eingefuehrtAm : null,
+      zurueckgenommenAm: !aktiv && std && istObj(std.zurueckgenommen) && typeof std.zurueckgenommen.am === "string" ? std.zurueckgenommen.am : null,
+    };
+  }
   if (Array.isArray(m.adressAenderungen))
     aus.adressAenderungen = m.adressAenderungen.filter(istObj).map((a) => nimm(a, BETREIBER_ADRESSAENDERUNG));
   aus.personen = liste(m.personen).filter(istObj).map(betreiberPersonSicht);
@@ -1303,6 +1876,16 @@ export function bestandSichtBetreiber(bestand) {
    Kontaktangabe für Planung und Leitung sichtbar (Datenauskunft, Export).
    ------------------------------------------------------------------------ */
 
+/** Persönliche Anzeige- und Benachrichtigungseinstellungen einer Person: gehören nur ihr selbst
+    (rechte.mjs SELBST_FELDER), sind keine Personalstammdaten und werden von keiner Regel, keinem Planer und
+    keiner Prüfung gelesen (engine/planer-uebernahme.mjs BASIS_OHNE_PERSONENFELDER). Betreiberentscheidung
+    2026-12-01 (docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md 12.2, Option B): Planung, Leitung und Kundenrolle
+    bekommen sie an fremden Personen nicht mehr — weder lesend noch schreibend (vollRueckfuellen füllt sie aus
+    dem gespeicherten Stand), auch nicht im Datenexport der Leitung. Kontrast und „Bewegung reduzieren“ können
+    Rückschlüsse auf Bedürfnisse der Barrierefreiheit zulassen. */
+export const EIGENE_EINSTELLUNGEN = Object.freeze(["kontrastmodus", "feldmodus", "thema", "glasIntensitaet", "dichte", "tour", "einfuehrung",
+  "handbuch", "startansicht", "wenigerBewegung", "weckzeit", "benachrichtigung"]);
+
 /** Was Planung und Leitung an fremden Personen nicht bekommen. */
 export const VOLL_PERSON_WEG = ["kalenderGeheim", "kalenderVerweis", "kalenderStand", "pushSchluessel", "zustellung",
   "emailVorher", "emailGeaendert", "iban", "steuerId", "sozialversicherung", "lohn", "gehalt",
@@ -1310,34 +1893,120 @@ export const VOLL_PERSON_WEG = ["kalenderGeheim", "kalenderVerweis", "kalenderSt
      schreibt es, ein Import oder Altbestand kann es tragen). Bis WP-43 fehlte
      es hier und ging an Planung, Leitung und die Vollausgabe der Leitung — die
      Rechtematrix gibt Notfallkontakte nur der Sicherung heraus. */
-  "notfallkontakt", "notfall"];
+  "notfallkontakt", "notfall",
+  ...EIGENE_EINSTELLUNGEN];
 /** Fremde Personen: alle bekannten Felder ohne die obigen. */
 export const VOLL_PERSON = PERSONENFELDER.filter((f) => !VOLL_PERSON_WEG.includes(f));
 /** Was Planung und Leitung im Betrieb nicht bekommen: Vertrag, Rechnungsangaben
     und die interne Notiz des Betreibers, die Raumkennung. */
-export const VOLL_BETRIEB_WEG = ["tarif", "preisgestaltung", "rabattGrund", "seit", "bis", "testTage",
+export const VOLL_BETRIEB_WEG = ["tarif", "preisgestaltung", "preisversion", "preisversionZustimmungen", "rabattGrund", "seit", "bis", "testTage",
   "selbstAngelegt", "kontakt", "kontaktName", "anschrift", "ustId", "notiz", "raum",
   /* Kein Bestandsfeld (Commit D1c) — auch nicht in Vollausgabe und Sicherung. */
-  "session"];
+  "session",
+  /* W8-A (S7): nur in betriebSichtVoll hinter CENTRIC_LOHN_FREIGABE_PERSON && siehtLeitungsfelder — nie pauschal für Planung/Sicherung. */
+  "lohnfreigabeVerlauf"];
 /** Der Betrieb: alle Felder des Katalogs ohne die obigen. lohnarten bleibt
     (Lohnexport), adressAenderungen vorerst ebenfalls (die Oberfläche schreibt
     sie beim Ändern der eigenen Anmeldeadresse fort). */
 export const VOLL_BETRIEB = Object.keys(BETRIEB).filter((f) => !VOLL_BETRIEB_WEG.includes(f));
 
+/** Urlaubsangaben, die ausschließlich die Leitung liest und schreibt (Entscheidung 2026-12-12, 19:00, Abschnitt 4). Bewusst
+    nicht in PERSONENFELDER: weder Planung noch Schichtverantwortung, Beschäftigte (auch die eigene Person; sie steht in ihrer
+    Auskunft nach Art. 15), Betriebsrat, Planer oder Export der Leitung bekommen sie. */
+export const NUR_LEITUNG_FELDER = Object.freeze([SBV_FELD, VORURLAUB_FELD]);
+export const siehtLeitungsfelder = (rolle) => rolle === "leitung" || rolle === "kunde";
+
 /** Eine Person in der Sicht von Planung und Leitung. */
-export function vollPersonSicht(p, ich) {
+export function vollPersonSicht(p, ich, rolle) {
   if (!p || typeof p !== "object") return p;
-  return nimm(p, gleich(p.id, ich) ? PERSONENFELDER : VOLL_PERSON);
+  const felder = gleich(p.id, ich) ? PERSONENFELDER : VOLL_PERSON;
+  const aus = nimm(p, siehtLeitungsfelder(rolle) ? [...felder, ...NUR_LEITUNG_FELDER] : felder);
+  /* Den Grund einer Buchung lesen nur Leitung und die Person selbst. */
+  if (aus.kontobuchungen !== undefined && !siehtLeitungsfelder(rolle) && !gleich(p.id, ich)) aus.kontobuchungen = buchungenOhneGrund(aus.kontobuchungen);
+  /* W8-A: Einzelrecht „Lohnfreigabe“ (ohne Widerrufbuch-Generation `buch` und ohne Betreiber-Nachweis) — Leitung/Kunde für alle, Planung nur für sich selbst. */
+  if (lohnfreigabePersonAn() && (siehtLeitungsfelder(rolle) || gleich(p.id, ich)) && istObj(p.lohnfreigabe)) {
+    const r = p.lohnfreigabe;
+    const bf = istObj(r.betreiberFreigabe)
+      ? { status: r.betreiberFreigabe.status,
+          ...(typeof r.betreiberFreigabe.seit === "string" ? { seit: r.betreiberFreigabe.seit } : {}),
+          ...(typeof r.betreiberFreigabe.am === "string" ? { am: r.betreiberFreigabe.am } : {}) }
+      : null;
+    aus.lohnfreigabe = {
+      ...(typeof r.am === "string" ? { am: r.am } : {}),
+      ...(r.von !== undefined ? { von: r.von } : {}),
+      ...(typeof r.rolle === "string" ? { rolle: r.rolle } : {}),
+      ...(typeof r.kennung === "string" ? { kennung: r.kennung } : {}),
+      ...(bf ? { betreiberFreigabe: bf } : {}),
+    };
+  }
+  return aus;
 }
+const buchungenOhneGrund = (l) => liste(l).filter((b) => b && typeof b === "object").map((b) => nimm(b, ["id", "datum", "art", "stunden"]));
 
 /** Der Betrieb in der Sicht von Planung und Leitung. */
 export function betriebSichtVoll(m, sitzung) {
   if (!m || typeof m !== "object") return m;
   const aus = nimm(m, VOLL_BETRIEB);
-  if (Array.isArray(m.personen)) aus.personen = m.personen.map((p) => vollPersonSicht(p, sitzung.person));
+  if (Array.isArray(m.personen)) aus.personen = m.personen.map((p) => vollPersonSicht(p, sitzung.person, sitzung.rolle));
+  if (lohnfreigabePersonAn() && siehtLeitungsfelder(sitzung.rolle) && Array.isArray(m.lohnfreigabeVerlauf))
+    aus.lohnfreigabeVerlauf = m.lohnfreigabeVerlauf;
   if (aus.einstellungen) aus.einstellungen = kiSteuerungSichtVoll(aus.einstellungen);
-  return aus;
+  const pm = pilotModusVon(m);
+  if (pm) aus.pilotModus = pm;
+  return urlaubskontenSichtVoll(aus, sitzung.rolle, sitzung.person);
 }
 
 /** Die Rollen, für die diese Sicht gilt. */
 export const SICHT_ROLLEN = ["mitarbeiter", "betriebsrat"];
+
+/* ------------------------------------------------------------------------
+   ENTWURF IN DER LESESICHT (P18-10a Leseteil, vorgezogen; Koordinator 2026-12-03, Entscheidung 2)
+
+   `entwuerfe` und `entwurfAbweichungen` stehen in keinem Katalog (P18-2): Sie gehen nur über diese Funktion hinaus,
+   und nur in der Antwort (rechte.mjs bestandFuerAntwort, wie `klaerung`) — nicht in Auskunft, Import oder
+   Faktenpaket. Gestuft:
+   - Planung und Leitung: beide Felder ganz.
+   - Schichtverantwortung: die Zellen von Personen ihres Bereichs am Tag der Zelle (eigen oder Bereich, tagesgenau
+     wie Einsprünge und Wünsche; Zellen ohne gültigen Tag nie) und je Monat nur Status, Basisversion und die
+     Entwurfsmarke — nie den Inhaltshash, den Zeitpunkt oder den Prüfvermerk (Review Koordinator: mit dem Hash ließen
+     sich fremde Zellen offline durchprobieren; entwurfsmarke.mjs).
+   - Die Entwurfsmarke (undurchsichtig, für den Entwurfsweg, I-3) tragen alle drei Rollen; ohne Serverschlüssel keine.
+   - Beschäftigte nie. Betriebsrat vorerst nicht: offene Rechtsfrage „Betriebsratsrechte“ (P18-SCHNITT). Die Altrolle
+     „kunde“ nicht (kein plan.publish). Betreiber und unbekannte Rollen nicht.
+   `veroeffentlichung` bleibt reines Serverfeld (die Version steht gespiegelt in freigaben[ym].stand).
+   Dunkel: ohne ENTWURFSMODELL_AN genau `true` oder ohne Marke des Betriebs: nichts.
+   Geschrieben werden die Felder nie über PUT /api/bestand (rechte.mjs entwurfsfelderAusGespeichert).
+   ------------------------------------------------------------------------ */
+const ENTWURF_STAND_SCHICHT = ["status", "basisVersion"];
+/**
+ * @param {any} m gespeicherter Betrieb @param {any} sitzung @param {any} [an] Schalter — nur für Prüfungen
+ * @param {any} [schichtCtx] Kontext der Schichtverantwortung (schichtKontext); fehlt er, wird er nicht erraten: nichts
+ * @returns {{ entwuerfe?: any, entwurfAbweichungen?: any }}
+ */
+export function entwurfLesesicht(m, sitzung, an = ENTWURFSMODELL_AN, schichtCtx = null) {
+  if (an !== true || !istObj(m) || !betriebMarkiert(m) || !sitzung || typeof sitzung !== "object") return {};
+  const e = istObj(m.entwuerfe) ? m.entwuerfe : null;
+  const z = istObj(m.entwurfAbweichungen) ? m.entwurfAbweichungen : null;
+  const aus = {};
+  const mitMarke = (ym, v) => { const mk = entwurfMarke(m, ym); return typeof mk === "string" ? { ...v, marke: mk } : v; };
+  if (sitzung.rolle === "planer" || sitzung.rolle === "leitung") {
+    if (e) aus.entwuerfe = Object.fromEntries(Object.entries(e).map(([ym, v]) => [ym, istObj(v) ? mitMarke(ym, v) : v]));
+    if (z) aus.entwurfAbweichungen = z;
+    return aus;
+  }
+  if (sitzung.rolle !== "subplaner" || !istObj(schichtCtx)) return {};
+  const c = schichtRegelKontext(m, schichtCtx);
+  if (e) aus.entwuerfe = Object.fromEntries(Object.entries(e).filter(([, v]) => istObj(v))
+    .map(([ym, v]) => [ym, mitMarke(ym, nimm(v, ENTWURF_STAND_SCHICHT))]));
+  /* imScopeAm ist fail-closed: ein Schlüssel ohne gültigen Tag liegt in keinem Bereich. */
+  /* Die Tageszuordnung einer Zelle (`einheit`) sieht sie nur, wenn es ihre eigene Einheit ist — sonst wie bei `einsatzbereiche` nicht, wohin. */
+  const ohneFremdeEinheit = (zelle) => {
+    if (!istObj(zelle) || typeof zelle.einheit !== "string" || (c.eigene !== null && c.eigene !== undefined && zelle.einheit === String(c.eigene))) return zelle;
+    const { einheit, ...rest } = zelle;
+    return rest;
+  };
+  if (z) aus.entwurfAbweichungen = Object.fromEntries(Object.entries(z)
+    .filter(([k]) => imScopeAm(c, schluesselPerson(k), schluesselTag(k), schluesselTag(k), ["eigen", "bereich"]))
+    .map(([k, zelle]) => [k, ohneFremdeEinheit(zelle)]));
+  return aus;
+}

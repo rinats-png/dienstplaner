@@ -1,0 +1,2228 @@
+{
+  "schemaVersion": 1,
+  "phase": "PERFORMANCE 2027 — Phase 1",
+  "zeitpunkt": "2026-12-19T21:50:26.019Z",
+  "seed": 20270101,
+  "umgebung": {
+    "nodeVersion": "v22.23.5",
+    "plattform": "linux-x64",
+    "cpuModell": "11th Gen Intel(R) Core(TM) i7-11850H @ 2.50GHz",
+    "cpuKerne": 14,
+    "ramGesamtGb": 47.05
+  },
+  "matrix": {
+    "mitarbeiterGroessen": [
+      1,
+      10,
+      25,
+      50,
+      99,
+      100,
+      101,
+      199,
+      200,
+      201,
+      499,
+      500,
+      501,
+      1000,
+      2500,
+      5000,
+      10000,
+      25000,
+      50000
+    ],
+    "standortStrukturen": [
+      1,
+      2,
+      4,
+      10,
+      50,
+      100
+    ],
+    "historienSpanne": [
+      "1d",
+      "1m",
+      "6m",
+      "1y",
+      "3y",
+      "5y",
+      "10y"
+    ],
+    "historieTage": {
+      "1d": 1,
+      "1m": 31,
+      "6m": 183,
+      "1y": 365,
+      "3y": 1096,
+      "5y": 1826,
+      "10y": 3652
+    }
+  },
+  "historienProben": {
+    "1d": {
+      "art": "gemessen",
+      "tage": 1,
+      "von": "2026-12-31",
+      "bis": "2026-12-31",
+      "streamMs": 0.18
+    },
+    "1m": {
+      "art": "gemessen",
+      "tage": 31,
+      "von": "2026-12-01",
+      "bis": "2026-12-31",
+      "streamMs": 0.047
+    },
+    "6m": {
+      "art": "gemessen",
+      "tage": 183,
+      "von": "2026-07-02",
+      "bis": "2026-12-31",
+      "streamMs": 0.175
+    },
+    "1y": {
+      "art": "gemessen",
+      "tage": 365,
+      "von": "2026-01-01",
+      "bis": "2026-12-31",
+      "streamMs": 0.445
+    },
+    "3y": {
+      "art": "gemessen",
+      "tage": 1096,
+      "von": "2024-01-01",
+      "bis": "2026-12-31",
+      "streamMs": 0.653
+    },
+    "5y": {
+      "art": "gemessen",
+      "tage": 1826,
+      "von": "2022-01-01",
+      "bis": "2026-12-31",
+      "streamMs": 1.179
+    },
+    "10y": {
+      "art": "gemessen",
+      "tage": 3652,
+      "von": "2017-01-01",
+      "bis": "2026-12-31",
+      "streamMs": 2.098
+    }
+  },
+  "messungen": [
+    {
+      "mitarbeiter": 1,
+      "standorte": 1,
+      "einheiten": 3,
+      "generator": {
+        "art": "gemessen",
+        "modus": "voll",
+        "dauerMs": 1.417,
+        "rssMb": 76.56,
+        "heapUsedMb": 11.49
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 7,
+          "p50Ms": 0.003,
+          "p95Ms": 0.013,
+          "p99Ms": 0.013,
+          "maxMs": 0.013,
+          "meanMs": 0.005,
+          "durchsatzOpsS": 200000,
+          "cpuUserMs": 0.05,
+          "cpuSystemMs": 0.01,
+          "rssMb": 68.25,
+          "heapUsedMb": 9.8
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 7,
+          "p50Ms": 0.001,
+          "p95Ms": 0.007,
+          "p99Ms": 0.007,
+          "maxMs": 0.007,
+          "meanMs": 0.002,
+          "durchsatzOpsS": 500000,
+          "cpuUserMs": 0.02,
+          "cpuSystemMs": 0,
+          "rssMb": 68.25,
+          "heapUsedMb": 9.83
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 3,
+          "p50Ms": 3.245,
+          "p95Ms": 3.976,
+          "p99Ms": 3.976,
+          "maxMs": 3.976,
+          "meanMs": 3.382,
+          "durchsatzOpsS": 295.7,
+          "cpuUserMs": 14.02,
+          "cpuSystemMs": 2.96,
+          "rssMb": 76.56,
+          "heapUsedMb": 11.48
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "opsJeLauf": 2,
+          "laeufe": 5,
+          "p50Ms": 0.004,
+          "p95Ms": 0.022,
+          "p99Ms": 0.022,
+          "maxMs": 0.022,
+          "meanMs": 0.007,
+          "durchsatzOpsS": 285714.3,
+          "cpuUserMs": 0.06,
+          "cpuSystemMs": 0,
+          "rssMb": 68.5,
+          "heapUsedMb": 10.1
+        },
+        "jahresansicht": {
+          "art": "gemessen",
+          "opsJeLauf": 12,
+          "laeufe": 3,
+          "p50Ms": 0.015,
+          "p95Ms": 0.035,
+          "p99Ms": 0.035,
+          "maxMs": 0.035,
+          "meanMs": 0.021,
+          "durchsatzOpsS": 571428.6,
+          "cpuUserMs": 0.07,
+          "cpuSystemMs": 0,
+          "rssMb": 69.63,
+          "heapUsedMb": 11.2
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 10,
+          "p50Ms": 0.014,
+          "p95Ms": 0.169,
+          "p99Ms": 0.169,
+          "maxMs": 0.169,
+          "meanMs": 0.033,
+          "durchsatzOpsS": 30303,
+          "cpuUserMs": 0.41,
+          "cpuSystemMs": 0,
+          "rssMb": 69.75,
+          "heapUsedMb": 11.3
+        }
+      }
+    },
+    {
+      "mitarbeiter": 10,
+      "standorte": 1,
+      "einheiten": 3,
+      "generator": {
+        "art": "gemessen",
+        "modus": "voll",
+        "dauerMs": 0.416,
+        "rssMb": 82.78,
+        "heapUsedMb": 17.14
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 10,
+          "laeufe": 7,
+          "p50Ms": 0.004,
+          "p95Ms": 0.018,
+          "p99Ms": 0.018,
+          "maxMs": 0.018,
+          "meanMs": 0.006,
+          "durchsatzOpsS": 1666666.7,
+          "cpuUserMs": 0.09,
+          "cpuSystemMs": 0,
+          "rssMb": 76.56,
+          "heapUsedMb": 11.58
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 7,
+          "p50Ms": 0,
+          "p95Ms": 0.003,
+          "p99Ms": 0.003,
+          "maxMs": 0.003,
+          "meanMs": 0.001,
+          "durchsatzOpsS": 1000000,
+          "cpuUserMs": 0.01,
+          "cpuSystemMs": 0,
+          "rssMb": 76.56,
+          "heapUsedMb": 11.6
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 3,
+          "p50Ms": 5.935,
+          "p95Ms": 6.587,
+          "p99Ms": 6.587,
+          "maxMs": 6.587,
+          "meanMs": 5.66,
+          "durchsatzOpsS": 176.7,
+          "cpuUserMs": 38.31,
+          "cpuSystemMs": 4.3,
+          "rssMb": 82.78,
+          "heapUsedMb": 17.14
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "opsJeLauf": 20,
+          "laeufe": 5,
+          "p50Ms": 0.007,
+          "p95Ms": 0.019,
+          "p99Ms": 0.019,
+          "maxMs": 0.019,
+          "meanMs": 0.011,
+          "durchsatzOpsS": 1818181.8,
+          "cpuUserMs": 0.07,
+          "cpuSystemMs": 0.01,
+          "rssMb": 76.56,
+          "heapUsedMb": 12.34
+        },
+        "jahresansicht": {
+          "art": "gemessen",
+          "opsJeLauf": 48,
+          "laeufe": 3,
+          "p50Ms": 0.048,
+          "p95Ms": 0.057,
+          "p99Ms": 0.057,
+          "maxMs": 0.057,
+          "meanMs": 0.051,
+          "durchsatzOpsS": 941176.5,
+          "cpuUserMs": 0.17,
+          "cpuSystemMs": 0,
+          "rssMb": 77.43,
+          "heapUsedMb": 11.72
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 10,
+          "p50Ms": 0.004,
+          "p95Ms": 0.028,
+          "p99Ms": 0.028,
+          "maxMs": 0.028,
+          "meanMs": 0.007,
+          "durchsatzOpsS": 142857.1,
+          "cpuUserMs": 0.08,
+          "cpuSystemMs": 0,
+          "rssMb": 77.43,
+          "heapUsedMb": 11.76
+        }
+      }
+    },
+    {
+      "mitarbeiter": 25,
+      "standorte": 1,
+      "einheiten": 3,
+      "generator": {
+        "art": "gemessen",
+        "modus": "voll",
+        "dauerMs": 0.515,
+        "rssMb": 87.76,
+        "heapUsedMb": 18.66
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 25,
+          "laeufe": 7,
+          "p50Ms": 0.016,
+          "p95Ms": 0.059,
+          "p99Ms": 0.059,
+          "maxMs": 0.059,
+          "meanMs": 0.023,
+          "durchsatzOpsS": 1086956.5,
+          "cpuUserMs": 0.17,
+          "cpuSystemMs": 0.01,
+          "rssMb": 82.91,
+          "heapUsedMb": 17.26
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 7,
+          "p50Ms": 0,
+          "p95Ms": 0.005,
+          "p99Ms": 0.005,
+          "maxMs": 0.005,
+          "meanMs": 0.001,
+          "durchsatzOpsS": 1000000,
+          "cpuUserMs": 0.02,
+          "cpuSystemMs": 0,
+          "rssMb": 81.25,
+          "heapUsedMb": 17.31
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 3,
+          "p50Ms": 9.209,
+          "p95Ms": 10.033,
+          "p99Ms": 10.033,
+          "maxMs": 10.033,
+          "meanMs": 9.117,
+          "durchsatzOpsS": 109.7,
+          "cpuUserMs": 61,
+          "cpuSystemMs": 0,
+          "rssMb": 87.76,
+          "heapUsedMb": 18.65
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "opsJeLauf": 50,
+          "laeufe": 5,
+          "p50Ms": 0.023,
+          "p95Ms": 0.043,
+          "p99Ms": 0.043,
+          "maxMs": 0.043,
+          "meanMs": 0.028,
+          "durchsatzOpsS": 1785714.3,
+          "cpuUserMs": 0.15,
+          "cpuSystemMs": 0,
+          "rssMb": 82.5,
+          "heapUsedMb": 18.63
+        },
+        "jahresansicht": {
+          "art": "gemessen",
+          "opsJeLauf": 108,
+          "laeufe": 3,
+          "p50Ms": 0.197,
+          "p95Ms": 0.285,
+          "p99Ms": 0.285,
+          "maxMs": 0.285,
+          "meanMs": 0.224,
+          "durchsatzOpsS": 482142.9,
+          "cpuUserMs": 0.67,
+          "cpuSystemMs": 0.05,
+          "rssMb": 86.33,
+          "heapUsedMb": 16.84
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 10,
+          "p50Ms": 0.005,
+          "p95Ms": 0.024,
+          "p99Ms": 0.024,
+          "maxMs": 0.024,
+          "meanMs": 0.008,
+          "durchsatzOpsS": 125000,
+          "cpuUserMs": 0.09,
+          "cpuSystemMs": 0.01,
+          "rssMb": 84.88,
+          "heapUsedMb": 16.9
+        }
+      }
+    },
+    {
+      "mitarbeiter": 50,
+      "standorte": 2,
+      "einheiten": 6,
+      "generator": {
+        "art": "gemessen",
+        "modus": "voll",
+        "dauerMs": 0.479,
+        "rssMb": 89.68,
+        "heapUsedMb": 18.08
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 50,
+          "laeufe": 7,
+          "p50Ms": 0.011,
+          "p95Ms": 0.031,
+          "p99Ms": 0.031,
+          "maxMs": 0.031,
+          "meanMs": 0.014,
+          "durchsatzOpsS": 3571428.6,
+          "cpuUserMs": 0.11,
+          "cpuSystemMs": 0,
+          "rssMb": 87.76,
+          "heapUsedMb": 18.88
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 7,
+          "p50Ms": 0,
+          "p95Ms": 0.006,
+          "p99Ms": 0.006,
+          "maxMs": 0.006,
+          "meanMs": 0.001,
+          "durchsatzOpsS": 1000000,
+          "cpuUserMs": 0.02,
+          "cpuSystemMs": 0,
+          "rssMb": 87.76,
+          "heapUsedMb": 18.9
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 3,
+          "p50Ms": 13.039,
+          "p95Ms": 13.365,
+          "p99Ms": 13.365,
+          "maxMs": 13.365,
+          "meanMs": 13.028,
+          "durchsatzOpsS": 76.8,
+          "cpuUserMs": 47.86,
+          "cpuSystemMs": 4.03,
+          "rssMb": 89.68,
+          "heapUsedMb": 18.95
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "opsJeLauf": 100,
+          "laeufe": 5,
+          "p50Ms": 0.028,
+          "p95Ms": 0.054,
+          "p99Ms": 0.054,
+          "maxMs": 0.054,
+          "meanMs": 0.033,
+          "durchsatzOpsS": 3030303,
+          "cpuUserMs": 0.18,
+          "cpuSystemMs": 0,
+          "rssMb": 88.39,
+          "heapUsedMb": 14.27
+        },
+        "jahresansicht": {
+          "art": "gemessen",
+          "opsJeLauf": 108,
+          "laeufe": 3,
+          "p50Ms": 0.065,
+          "p95Ms": 0.126,
+          "p99Ms": 0.126,
+          "maxMs": 0.126,
+          "meanMs": 0.085,
+          "durchsatzOpsS": 1270588.2,
+          "cpuUserMs": 0.26,
+          "cpuSystemMs": 0.02,
+          "rssMb": 89.41,
+          "heapUsedMb": 18.51
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 10,
+          "p50Ms": 0.002,
+          "p95Ms": 0.007,
+          "p99Ms": 0.007,
+          "maxMs": 0.007,
+          "meanMs": 0.003,
+          "durchsatzOpsS": 333333.3,
+          "cpuUserMs": 0.03,
+          "cpuSystemMs": 0,
+          "rssMb": 89.54,
+          "heapUsedMb": 18.55
+        }
+      }
+    },
+    {
+      "mitarbeiter": 99,
+      "standorte": 2,
+      "einheiten": 6,
+      "generator": {
+        "art": "gemessen",
+        "modus": "voll",
+        "dauerMs": 0.72,
+        "rssMb": 118.64,
+        "heapUsedMb": 30.89
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 99,
+          "laeufe": 7,
+          "p50Ms": 0.021,
+          "p95Ms": 0.051,
+          "p99Ms": 0.051,
+          "maxMs": 0.051,
+          "meanMs": 0.026,
+          "durchsatzOpsS": 3807692.3,
+          "cpuUserMs": 0.19,
+          "cpuSystemMs": 0.01,
+          "rssMb": 89.68,
+          "heapUsedMb": 18.5
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 7,
+          "p50Ms": 0,
+          "p95Ms": 0.002,
+          "p99Ms": 0.002,
+          "maxMs": 0.002,
+          "meanMs": 0.001,
+          "durchsatzOpsS": 1000000,
+          "cpuUserMs": 0.01,
+          "cpuSystemMs": 0,
+          "rssMb": 89.68,
+          "heapUsedMb": 18.52
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 3,
+          "p50Ms": 24.36,
+          "p95Ms": 26.895,
+          "p99Ms": 26.895,
+          "maxMs": 26.895,
+          "meanMs": 24.564,
+          "durchsatzOpsS": 40.7,
+          "cpuUserMs": 144.22,
+          "cpuSystemMs": 16.93,
+          "rssMb": 118.64,
+          "heapUsedMb": 30.89
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "opsJeLauf": 198,
+          "laeufe": 5,
+          "p50Ms": 0.055,
+          "p95Ms": 0.086,
+          "p99Ms": 0.086,
+          "maxMs": 0.086,
+          "meanMs": 0.061,
+          "durchsatzOpsS": 3245901.6,
+          "cpuUserMs": 0.31,
+          "cpuSystemMs": 0.02,
+          "rssMb": 90.55,
+          "heapUsedMb": 16.04
+        },
+        "jahresansicht": {
+          "art": "gemessen",
+          "opsJeLauf": 204,
+          "laeufe": 3,
+          "p50Ms": 0.201,
+          "p95Ms": 0.251,
+          "p99Ms": 0.251,
+          "maxMs": 0.251,
+          "meanMs": 0.2,
+          "durchsatzOpsS": 1020000,
+          "cpuUserMs": 0.6,
+          "cpuSystemMs": 0.04,
+          "rssMb": 93.33,
+          "heapUsedMb": 24.05
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 10,
+          "p50Ms": 0.003,
+          "p95Ms": 0.025,
+          "p99Ms": 0.025,
+          "maxMs": 0.025,
+          "meanMs": 0.005,
+          "durchsatzOpsS": 200000,
+          "cpuUserMs": 0.06,
+          "cpuSystemMs": 0,
+          "rssMb": 93.33,
+          "heapUsedMb": 24.09
+        }
+      }
+    },
+    {
+      "mitarbeiter": 100,
+      "standorte": 2,
+      "einheiten": 6,
+      "generator": {
+        "art": "gemessen",
+        "modus": "voll",
+        "dauerMs": 0.737,
+        "rssMb": 120.89,
+        "heapUsedMb": 28.84
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 100,
+          "laeufe": 7,
+          "p50Ms": 0.021,
+          "p95Ms": 0.06,
+          "p99Ms": 0.06,
+          "maxMs": 0.06,
+          "meanMs": 0.029,
+          "durchsatzOpsS": 3448275.9,
+          "cpuUserMs": 0.21,
+          "cpuSystemMs": 0.02,
+          "rssMb": 118.64,
+          "heapUsedMb": 31.3
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 7,
+          "p50Ms": 0,
+          "p95Ms": 0.006,
+          "p99Ms": 0.006,
+          "maxMs": 0.006,
+          "meanMs": 0.001,
+          "durchsatzOpsS": 1000000,
+          "cpuUserMs": 0.02,
+          "cpuSystemMs": 0,
+          "rssMb": 118.64,
+          "heapUsedMb": 31.32
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 3,
+          "p50Ms": 26.012,
+          "p95Ms": 27.229,
+          "p99Ms": 27.229,
+          "maxMs": 27.229,
+          "meanMs": 25.87,
+          "durchsatzOpsS": 38.7,
+          "cpuUserMs": 94.47,
+          "cpuSystemMs": 3.28,
+          "rssMb": 120.89,
+          "heapUsedMb": 28.83
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "opsJeLauf": 200,
+          "laeufe": 5,
+          "p50Ms": 0.044,
+          "p95Ms": 0.091,
+          "p99Ms": 0.091,
+          "maxMs": 0.091,
+          "meanMs": 0.053,
+          "durchsatzOpsS": 3773584.9,
+          "cpuUserMs": 0.29,
+          "cpuSystemMs": 0,
+          "rssMb": 118.89,
+          "heapUsedMb": 21.16
+        },
+        "jahresansicht": {
+          "art": "gemessen",
+          "opsJeLauf": 204,
+          "laeufe": 3,
+          "p50Ms": 0.121,
+          "p95Ms": 0.209,
+          "p99Ms": 0.209,
+          "maxMs": 0.209,
+          "meanMs": 0.15,
+          "durchsatzOpsS": 1360000,
+          "cpuUserMs": 0.48,
+          "cpuSystemMs": 0,
+          "rssMb": 118.89,
+          "heapUsedMb": 28.95
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 10,
+          "p50Ms": 0.002,
+          "p95Ms": 0.019,
+          "p99Ms": 0.019,
+          "maxMs": 0.019,
+          "meanMs": 0.006,
+          "durchsatzOpsS": 166666.7,
+          "cpuUserMs": 0.07,
+          "cpuSystemMs": 0,
+          "rssMb": 118.89,
+          "heapUsedMb": 28.99
+        }
+      }
+    },
+    {
+      "mitarbeiter": 101,
+      "standorte": 4,
+      "einheiten": 12,
+      "generator": {
+        "art": "gemessen",
+        "modus": "voll",
+        "dauerMs": 0.793,
+        "rssMb": 141.62,
+        "heapUsedMb": 29.44
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 101,
+          "laeufe": 7,
+          "p50Ms": 0.022,
+          "p95Ms": 0.087,
+          "p99Ms": 0.087,
+          "maxMs": 0.087,
+          "meanMs": 0.038,
+          "durchsatzOpsS": 2657894.7,
+          "cpuUserMs": 1.11,
+          "cpuSystemMs": 0,
+          "rssMb": 120.89,
+          "heapUsedMb": 29.25
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 7,
+          "p50Ms": 0,
+          "p95Ms": 0.005,
+          "p99Ms": 0.005,
+          "maxMs": 0.005,
+          "meanMs": 0.001,
+          "durchsatzOpsS": 1000000,
+          "cpuUserMs": 0.01,
+          "cpuSystemMs": 0,
+          "rssMb": 120.89,
+          "heapUsedMb": 29.28
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 3,
+          "p50Ms": 23.348,
+          "p95Ms": 26.087,
+          "p99Ms": 26.087,
+          "maxMs": 26.087,
+          "meanMs": 24.16,
+          "durchsatzOpsS": 41.4,
+          "cpuUserMs": 168.49,
+          "cpuSystemMs": 3.75,
+          "rssMb": 141.62,
+          "heapUsedMb": 29.44
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "opsJeLauf": 200,
+          "laeufe": 5,
+          "p50Ms": 0.065,
+          "p95Ms": 0.134,
+          "p99Ms": 0.134,
+          "maxMs": 0.134,
+          "meanMs": 0.078,
+          "durchsatzOpsS": 2564102.6,
+          "cpuUserMs": 0.43,
+          "cpuSystemMs": 0,
+          "rssMb": 122.14,
+          "heapUsedMb": 18.97
+        },
+        "jahresansicht": {
+          "art": "gemessen",
+          "opsJeLauf": 108,
+          "laeufe": 3,
+          "p50Ms": 0.055,
+          "p95Ms": 0.125,
+          "p99Ms": 0.125,
+          "maxMs": 0.125,
+          "meanMs": 0.077,
+          "durchsatzOpsS": 1402597.4,
+          "cpuUserMs": 0.26,
+          "cpuSystemMs": 0,
+          "rssMb": 122.4,
+          "heapUsedMb": 23.14
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 10,
+          "p50Ms": 0.002,
+          "p95Ms": 0.016,
+          "p99Ms": 0.016,
+          "maxMs": 0.016,
+          "meanMs": 0.004,
+          "durchsatzOpsS": 250000,
+          "cpuUserMs": 0.05,
+          "cpuSystemMs": 0,
+          "rssMb": 122.4,
+          "heapUsedMb": 23.18
+        }
+      }
+    },
+    {
+      "mitarbeiter": 199,
+      "standorte": 4,
+      "einheiten": 12,
+      "generator": {
+        "art": "gemessen",
+        "modus": "voll",
+        "dauerMs": 1.457,
+        "rssMb": 142.27,
+        "heapUsedMb": 37.51
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 199,
+          "laeufe": 7,
+          "p50Ms": 0.041,
+          "p95Ms": 0.152,
+          "p99Ms": 0.152,
+          "maxMs": 0.152,
+          "meanMs": 0.057,
+          "durchsatzOpsS": 3491228.1,
+          "cpuUserMs": 0.43,
+          "cpuSystemMs": 0,
+          "rssMb": 141.62,
+          "heapUsedMb": 30.25
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 7,
+          "p50Ms": 0,
+          "p95Ms": 0.004,
+          "p99Ms": 0.004,
+          "maxMs": 0.004,
+          "meanMs": 0.001,
+          "durchsatzOpsS": 1000000,
+          "cpuUserMs": 0.01,
+          "cpuSystemMs": 0,
+          "rssMb": 141.62,
+          "heapUsedMb": 30.28
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 3,
+          "p50Ms": 46.398,
+          "p95Ms": 47.519,
+          "p99Ms": 47.519,
+          "maxMs": 47.519,
+          "meanMs": 45.755,
+          "durchsatzOpsS": 21.9,
+          "cpuUserMs": 218.87,
+          "cpuSystemMs": 3.26,
+          "rssMb": 142.27,
+          "heapUsedMb": 37.5
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "opsJeLauf": 200,
+          "laeufe": 5,
+          "p50Ms": 0.043,
+          "p95Ms": 0.075,
+          "p99Ms": 0.075,
+          "maxMs": 0.075,
+          "meanMs": 0.05,
+          "durchsatzOpsS": 4000000,
+          "cpuUserMs": 0.27,
+          "cpuSystemMs": 0.02,
+          "rssMb": 141.74,
+          "heapUsedMb": 19.74
+        },
+        "jahresansicht": {
+          "art": "gemessen",
+          "opsJeLauf": 204,
+          "laeufe": 3,
+          "p50Ms": 0.153,
+          "p95Ms": 0.213,
+          "p99Ms": 0.213,
+          "maxMs": 0.213,
+          "meanMs": 0.154,
+          "durchsatzOpsS": 1324675.3,
+          "cpuUserMs": 0.47,
+          "cpuSystemMs": 0.03,
+          "rssMb": 128.48,
+          "heapUsedMb": 28.1
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 10,
+          "p50Ms": 0.002,
+          "p95Ms": 0.02,
+          "p99Ms": 0.02,
+          "maxMs": 0.02,
+          "meanMs": 0.004,
+          "durchsatzOpsS": 250000,
+          "cpuUserMs": 0.05,
+          "cpuSystemMs": 0,
+          "rssMb": 128.48,
+          "heapUsedMb": 28.14
+        }
+      }
+    },
+    {
+      "mitarbeiter": 200,
+      "standorte": 4,
+      "einheiten": 12,
+      "generator": {
+        "art": "gemessen",
+        "modus": "voll",
+        "dauerMs": 1.442,
+        "rssMb": 141.97,
+        "heapUsedMb": 44.32
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 200,
+          "laeufe": 7,
+          "p50Ms": 0.038,
+          "p95Ms": 0.122,
+          "p99Ms": 0.122,
+          "maxMs": 0.122,
+          "meanMs": 0.053,
+          "durchsatzOpsS": 3773584.9,
+          "cpuUserMs": 0.4,
+          "cpuSystemMs": 0,
+          "rssMb": 142.27,
+          "heapUsedMb": 38.35
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 7,
+          "p50Ms": 0,
+          "p95Ms": 0.006,
+          "p99Ms": 0.006,
+          "maxMs": 0.006,
+          "meanMs": 0.001,
+          "durchsatzOpsS": 1000000,
+          "cpuUserMs": 0.01,
+          "cpuSystemMs": 0,
+          "rssMb": 142.27,
+          "heapUsedMb": 38.38
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 3,
+          "p50Ms": 58.238,
+          "p95Ms": 60.306,
+          "p99Ms": 60.306,
+          "maxMs": 60.306,
+          "meanMs": 56.695,
+          "durchsatzOpsS": 17.6,
+          "cpuUserMs": 203.23,
+          "cpuSystemMs": 4.34,
+          "rssMb": 141.97,
+          "heapUsedMb": 44.32
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "opsJeLauf": 200,
+          "laeufe": 5,
+          "p50Ms": 0.053,
+          "p95Ms": 0.113,
+          "p99Ms": 0.113,
+          "maxMs": 0.113,
+          "meanMs": 0.075,
+          "durchsatzOpsS": 2666666.7,
+          "cpuUserMs": 0.41,
+          "cpuSystemMs": 0,
+          "rssMb": 147.64,
+          "heapUsedMb": 28.56
+        },
+        "jahresansicht": {
+          "art": "gemessen",
+          "opsJeLauf": 204,
+          "laeufe": 3,
+          "p50Ms": 0.093,
+          "p95Ms": 0.367,
+          "p99Ms": 0.367,
+          "maxMs": 0.367,
+          "meanMs": 0.184,
+          "durchsatzOpsS": 1108695.7,
+          "cpuUserMs": 0.57,
+          "cpuSystemMs": 0.03,
+          "rssMb": 152.77,
+          "heapUsedMb": 36.37
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 10,
+          "p50Ms": 0.002,
+          "p95Ms": 0.019,
+          "p99Ms": 0.019,
+          "maxMs": 0.019,
+          "meanMs": 0.004,
+          "durchsatzOpsS": 250000,
+          "cpuUserMs": 0.05,
+          "cpuSystemMs": 0,
+          "rssMb": 153.14,
+          "heapUsedMb": 36.41
+        }
+      }
+    },
+    {
+      "mitarbeiter": 201,
+      "standorte": 4,
+      "einheiten": 12,
+      "generator": {
+        "art": "gemessen",
+        "modus": "voll",
+        "dauerMs": 1.081,
+        "rssMb": 160,
+        "heapUsedMb": 50.36
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 201,
+          "laeufe": 7,
+          "p50Ms": 0.037,
+          "p95Ms": 0.089,
+          "p99Ms": 0.089,
+          "maxMs": 0.089,
+          "meanMs": 0.046,
+          "durchsatzOpsS": 4369565.2,
+          "cpuUserMs": 0.33,
+          "cpuSystemMs": 0.02,
+          "rssMb": 141.97,
+          "heapUsedMb": 45.15
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 7,
+          "p50Ms": 0,
+          "p95Ms": 0.003,
+          "p99Ms": 0.003,
+          "maxMs": 0.003,
+          "meanMs": 0.001,
+          "durchsatzOpsS": 1000000,
+          "cpuUserMs": 0.01,
+          "cpuSystemMs": 0,
+          "rssMb": 141.97,
+          "heapUsedMb": 45.17
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 3,
+          "p50Ms": 48.472,
+          "p95Ms": 50.354,
+          "p99Ms": 50.354,
+          "maxMs": 50.354,
+          "meanMs": 48.945,
+          "durchsatzOpsS": 20.4,
+          "cpuUserMs": 199.75,
+          "cpuSystemMs": 4.74,
+          "rssMb": 160,
+          "heapUsedMb": 50.35
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "opsJeLauf": 200,
+          "laeufe": 5,
+          "p50Ms": 0.049,
+          "p95Ms": 0.112,
+          "p99Ms": 0.112,
+          "maxMs": 0.112,
+          "meanMs": 0.06,
+          "durchsatzOpsS": 3333333.3,
+          "cpuUserMs": 0.33,
+          "cpuSystemMs": 0,
+          "rssMb": 142.97,
+          "heapUsedMb": 35.02
+        },
+        "jahresansicht": {
+          "art": "gemessen",
+          "opsJeLauf": 204,
+          "laeufe": 3,
+          "p50Ms": 0.098,
+          "p95Ms": 0.24,
+          "p99Ms": 0.24,
+          "maxMs": 0.24,
+          "meanMs": 0.145,
+          "durchsatzOpsS": 1406896.6,
+          "cpuUserMs": 0.47,
+          "cpuSystemMs": 0,
+          "rssMb": 142.97,
+          "heapUsedMb": 42.7
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 10,
+          "p50Ms": 0.002,
+          "p95Ms": 0.018,
+          "p99Ms": 0.018,
+          "maxMs": 0.018,
+          "meanMs": 0.004,
+          "durchsatzOpsS": 250000,
+          "cpuUserMs": 0.05,
+          "cpuSystemMs": 0,
+          "rssMb": 142.97,
+          "heapUsedMb": 42.74
+        }
+      }
+    },
+    {
+      "mitarbeiter": 499,
+      "standorte": 4,
+      "einheiten": 12,
+      "generator": {
+        "art": "gemessen",
+        "modus": "voll",
+        "dauerMs": 2.746,
+        "rssMb": 197.16,
+        "heapUsedMb": 47.15
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 499,
+          "laeufe": 7,
+          "p50Ms": 0.105,
+          "p95Ms": 0.269,
+          "p99Ms": 0.269,
+          "maxMs": 0.269,
+          "meanMs": 0.13,
+          "durchsatzOpsS": 3838461.5,
+          "cpuUserMs": 0.95,
+          "cpuSystemMs": 0.02,
+          "rssMb": 160.25,
+          "heapUsedMb": 52.37
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 7,
+          "p50Ms": 0,
+          "p95Ms": 0.004,
+          "p99Ms": 0.004,
+          "maxMs": 0.004,
+          "meanMs": 0.001,
+          "durchsatzOpsS": 1000000,
+          "cpuUserMs": 0.01,
+          "cpuSystemMs": 0,
+          "rssMb": 160.25,
+          "heapUsedMb": 52.43
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 3,
+          "p50Ms": 133.126,
+          "p95Ms": 191.852,
+          "p99Ms": 191.852,
+          "maxMs": 191.852,
+          "meanMs": 151.879,
+          "durchsatzOpsS": 6.6,
+          "cpuUserMs": 594.36,
+          "cpuSystemMs": 5.41,
+          "rssMb": 197.16,
+          "heapUsedMb": 60.45
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "opsJeLauf": 200,
+          "laeufe": 5,
+          "p50Ms": 0.043,
+          "p95Ms": 0.105,
+          "p99Ms": 0.105,
+          "maxMs": 0.105,
+          "meanMs": 0.062,
+          "durchsatzOpsS": 3225806.5,
+          "cpuUserMs": 0.34,
+          "cpuSystemMs": 0,
+          "rssMb": 161.13,
+          "heapUsedMb": 42.48
+        },
+        "jahresansicht": {
+          "art": "gemessen",
+          "opsJeLauf": 504,
+          "laeufe": 3,
+          "p50Ms": 0.35,
+          "p95Ms": 0.508,
+          "p99Ms": 0.508,
+          "maxMs": 0.508,
+          "meanMs": 0.371,
+          "durchsatzOpsS": 1358490.6,
+          "cpuUserMs": 1.13,
+          "cpuSystemMs": 0.06,
+          "rssMb": 162.5,
+          "heapUsedMb": 49.42
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 10,
+          "p50Ms": 0.003,
+          "p95Ms": 0.013,
+          "p99Ms": 0.013,
+          "maxMs": 0.013,
+          "meanMs": 0.004,
+          "durchsatzOpsS": 250000,
+          "cpuUserMs": 0.04,
+          "cpuSystemMs": 0,
+          "rssMb": 162.5,
+          "heapUsedMb": 49.46
+        }
+      }
+    },
+    {
+      "mitarbeiter": 500,
+      "standorte": 4,
+      "einheiten": 12,
+      "generator": {
+        "art": "gemessen",
+        "modus": "voll",
+        "dauerMs": 2.538,
+        "rssMb": 212.43,
+        "heapUsedMb": 39.38
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 500,
+          "laeufe": 7,
+          "p50Ms": 0.168,
+          "p95Ms": 0.372,
+          "p99Ms": 0.372,
+          "maxMs": 0.372,
+          "meanMs": 0.191,
+          "durchsatzOpsS": 2617801,
+          "cpuUserMs": 1.42,
+          "cpuSystemMs": 0,
+          "rssMb": 197.16,
+          "heapUsedMb": 49.12
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 7,
+          "p50Ms": 0.001,
+          "p95Ms": 0.041,
+          "p99Ms": 0.041,
+          "maxMs": 0.041,
+          "meanMs": 0.007,
+          "durchsatzOpsS": 142857.1,
+          "cpuUserMs": 1.03,
+          "cpuSystemMs": 0,
+          "rssMb": 197.16,
+          "heapUsedMb": 49.18
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 3,
+          "p50Ms": 119.55,
+          "p95Ms": 144.92,
+          "p99Ms": 144.92,
+          "maxMs": 144.92,
+          "meanMs": 127.405,
+          "durchsatzOpsS": 7.8,
+          "cpuUserMs": 496.26,
+          "cpuSystemMs": 14.01,
+          "rssMb": 212.43,
+          "heapUsedMb": 67.14
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "opsJeLauf": 200,
+          "laeufe": 5,
+          "p50Ms": 0.043,
+          "p95Ms": 0.121,
+          "p99Ms": 0.121,
+          "maxMs": 0.121,
+          "meanMs": 0.066,
+          "durchsatzOpsS": 3030303,
+          "cpuUserMs": 0.36,
+          "cpuSystemMs": 0,
+          "rssMb": 197.16,
+          "heapUsedMb": 53.32
+        },
+        "jahresansicht": {
+          "art": "gemessen",
+          "opsJeLauf": 504,
+          "laeufe": 3,
+          "p50Ms": 0.329,
+          "p95Ms": 0.528,
+          "p99Ms": 0.528,
+          "maxMs": 0.528,
+          "meanMs": 0.361,
+          "durchsatzOpsS": 1396121.9,
+          "cpuUserMs": 1.84,
+          "cpuSystemMs": 0,
+          "rssMb": 197.16,
+          "heapUsedMb": 49.79
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 10,
+          "p50Ms": 0.002,
+          "p95Ms": 0.017,
+          "p99Ms": 0.017,
+          "maxMs": 0.017,
+          "meanMs": 0.004,
+          "durchsatzOpsS": 250000,
+          "cpuUserMs": 0.05,
+          "cpuSystemMs": 0,
+          "rssMb": 197.16,
+          "heapUsedMb": 49.83
+        }
+      }
+    },
+    {
+      "mitarbeiter": 501,
+      "standorte": 10,
+      "einheiten": 20,
+      "generator": {
+        "art": "gemessen",
+        "modus": "voll",
+        "dauerMs": 2.539,
+        "rssMb": 214.68,
+        "heapUsedMb": 80.39
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 500,
+          "laeufe": 5,
+          "p50Ms": 0.108,
+          "p95Ms": 0.351,
+          "p99Ms": 0.351,
+          "maxMs": 0.351,
+          "meanMs": 0.159,
+          "durchsatzOpsS": 3144654.1,
+          "cpuUserMs": 0.82,
+          "cpuSystemMs": 0.03,
+          "rssMb": 212.43,
+          "heapUsedMb": 41.31
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 5,
+          "p50Ms": 0,
+          "p95Ms": 0.006,
+          "p99Ms": 0.006,
+          "maxMs": 0.006,
+          "meanMs": 0.001,
+          "durchsatzOpsS": 1000000,
+          "cpuUserMs": 0.01,
+          "cpuSystemMs": 0,
+          "rssMb": 212.43,
+          "heapUsedMb": 41.39
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 2,
+          "p50Ms": 109.165,
+          "p95Ms": 125.055,
+          "p99Ms": 125.055,
+          "maxMs": 125.055,
+          "meanMs": 117.11,
+          "durchsatzOpsS": 8.5,
+          "cpuUserMs": 294.27,
+          "cpuSystemMs": 7.98,
+          "rssMb": 214.68,
+          "heapUsedMb": 80.39
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "opsJeLauf": 200,
+          "laeufe": 3,
+          "p50Ms": 0.038,
+          "p95Ms": 0.074,
+          "p99Ms": 0.074,
+          "maxMs": 0.074,
+          "meanMs": 0.05,
+          "durchsatzOpsS": 4000000,
+          "cpuUserMs": 0.17,
+          "cpuSystemMs": 0,
+          "rssMb": 212.43,
+          "heapUsedMb": 33.78
+        },
+        "jahresansicht": {
+          "art": "gemessen",
+          "opsJeLauf": 312,
+          "laeufe": 2,
+          "p50Ms": 0.149,
+          "p95Ms": 0.378,
+          "p99Ms": 0.378,
+          "maxMs": 0.378,
+          "meanMs": 0.264,
+          "durchsatzOpsS": 1181818.2,
+          "cpuUserMs": 0.57,
+          "cpuSystemMs": 0,
+          "rssMb": 212.43,
+          "heapUsedMb": 46.16
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 10,
+          "p50Ms": 0.002,
+          "p95Ms": 0.02,
+          "p99Ms": 0.02,
+          "maxMs": 0.02,
+          "meanMs": 0.004,
+          "durchsatzOpsS": 250000,
+          "cpuUserMs": 0.05,
+          "cpuSystemMs": 0,
+          "rssMb": 212.43,
+          "heapUsedMb": 46.19
+        }
+      }
+    },
+    {
+      "mitarbeiter": 1000,
+      "standorte": 10,
+      "einheiten": 20,
+      "generator": {
+        "art": "gemessen",
+        "modus": "voll",
+        "dauerMs": 7.066,
+        "rssMb": 218.74,
+        "heapUsedMb": 19.1
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 500,
+          "laeufe": 5,
+          "p50Ms": 0.092,
+          "p95Ms": 0.318,
+          "p99Ms": 0.318,
+          "maxMs": 0.318,
+          "meanMs": 0.139,
+          "durchsatzOpsS": 3597122.3,
+          "cpuUserMs": 1.56,
+          "cpuSystemMs": 0.06,
+          "rssMb": 214.68,
+          "heapUsedMb": 72.78
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 5,
+          "p50Ms": 0,
+          "p95Ms": 0.004,
+          "p99Ms": 0.004,
+          "maxMs": 0.004,
+          "meanMs": 0.001,
+          "durchsatzOpsS": 1000000,
+          "cpuUserMs": 0.03,
+          "cpuSystemMs": 0,
+          "rssMb": 214.68,
+          "heapUsedMb": 73.07
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 2,
+          "p50Ms": 242.983,
+          "p95Ms": 247.998,
+          "p99Ms": 247.998,
+          "maxMs": 247.998,
+          "meanMs": 245.49,
+          "durchsatzOpsS": 4.1,
+          "cpuUserMs": 639.72,
+          "cpuSystemMs": 11.57,
+          "rssMb": 218.74,
+          "heapUsedMb": 43.89
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "opsJeLauf": 200,
+          "laeufe": 3,
+          "p50Ms": 0.072,
+          "p95Ms": 0.106,
+          "p99Ms": 0.106,
+          "maxMs": 0.106,
+          "meanMs": 0.073,
+          "durchsatzOpsS": 2739726,
+          "cpuUserMs": 0.23,
+          "cpuSystemMs": 0,
+          "rssMb": 214.68,
+          "heapUsedMb": 77.04
+        },
+        "jahresansicht": {
+          "art": "gemessen",
+          "opsJeLauf": 600,
+          "laeufe": 2,
+          "p50Ms": 0.271,
+          "p95Ms": 0.398,
+          "p99Ms": 0.398,
+          "maxMs": 0.398,
+          "meanMs": 0.335,
+          "durchsatzOpsS": 1791044.8,
+          "cpuUserMs": 0.7,
+          "cpuSystemMs": 0.03,
+          "rssMb": 214.68,
+          "heapUsedMb": 76.89
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 10,
+          "p50Ms": 0.002,
+          "p95Ms": 0.015,
+          "p99Ms": 0.015,
+          "maxMs": 0.015,
+          "meanMs": 0.004,
+          "durchsatzOpsS": 250000,
+          "cpuUserMs": 0.05,
+          "cpuSystemMs": 0,
+          "rssMb": 214.68,
+          "heapUsedMb": 76.93
+        }
+      }
+    },
+    {
+      "mitarbeiter": 2500,
+      "standorte": 10,
+      "einheiten": 20,
+      "generator": {
+        "art": "gemessen",
+        "modus": "voll",
+        "dauerMs": 12.048,
+        "rssMb": 251.39,
+        "heapUsedMb": 38.3
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 500,
+          "laeufe": 5,
+          "p50Ms": 0.108,
+          "p95Ms": 0.225,
+          "p99Ms": 0.225,
+          "maxMs": 0.225,
+          "meanMs": 0.129,
+          "durchsatzOpsS": 3875969,
+          "cpuUserMs": 0.67,
+          "cpuSystemMs": 0.02,
+          "rssMb": 219.24,
+          "heapUsedMb": 26.98
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 5,
+          "p50Ms": 0,
+          "p95Ms": 0.004,
+          "p99Ms": 0.004,
+          "maxMs": 0.004,
+          "meanMs": 0.001,
+          "durchsatzOpsS": 1000000,
+          "cpuUserMs": 0.01,
+          "cpuSystemMs": 0,
+          "rssMb": 219.24,
+          "heapUsedMb": 28.03
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 2,
+          "p50Ms": 748.025,
+          "p95Ms": 893.272,
+          "p99Ms": 893.272,
+          "maxMs": 893.272,
+          "meanMs": 820.648,
+          "durchsatzOpsS": 1.2,
+          "cpuUserMs": 2091.65,
+          "cpuSystemMs": 37.69,
+          "rssMb": 251.39,
+          "heapUsedMb": 54.55
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "opsJeLauf": 200,
+          "laeufe": 3,
+          "p50Ms": 0.039,
+          "p95Ms": 0.133,
+          "p99Ms": 0.133,
+          "maxMs": 0.133,
+          "meanMs": 0.071,
+          "durchsatzOpsS": 2816901.4,
+          "cpuUserMs": 0.23,
+          "cpuSystemMs": 0,
+          "rssMb": 219.24,
+          "heapUsedMb": 32.4
+        },
+        "jahresansicht": {
+          "art": "gemessen",
+          "opsJeLauf": 600,
+          "laeufe": 2,
+          "p50Ms": 0.28,
+          "p95Ms": 0.845,
+          "p99Ms": 0.845,
+          "maxMs": 0.845,
+          "meanMs": 0.562,
+          "durchsatzOpsS": 1067615.7,
+          "cpuUserMs": 1.36,
+          "cpuSystemMs": 0,
+          "rssMb": 220.36,
+          "heapUsedMb": 32.75
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 10,
+          "p50Ms": 0.002,
+          "p95Ms": 0.02,
+          "p99Ms": 0.02,
+          "maxMs": 0.02,
+          "meanMs": 0.004,
+          "durchsatzOpsS": 250000,
+          "cpuUserMs": 0.05,
+          "cpuSystemMs": 0,
+          "rssMb": 220.36,
+          "heapUsedMb": 32.79
+        }
+      }
+    },
+    {
+      "mitarbeiter": 5000,
+      "standorte": 50,
+      "einheiten": 100,
+      "generator": {
+        "art": "gemessen",
+        "modus": "voll",
+        "dauerMs": 24.615,
+        "rssMb": 360.13,
+        "heapUsedMb": 184.49
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 500,
+          "laeufe": 3,
+          "p50Ms": 0.163,
+          "p95Ms": 0.385,
+          "p99Ms": 0.385,
+          "maxMs": 0.385,
+          "meanMs": 0.223,
+          "durchsatzOpsS": 2242152.5,
+          "cpuUserMs": 1.65,
+          "cpuSystemMs": 0,
+          "rssMb": 251.52,
+          "heapUsedMb": 42.53
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 3,
+          "p50Ms": 0,
+          "p95Ms": 0.007,
+          "p99Ms": 0.007,
+          "maxMs": 0.007,
+          "meanMs": 0.002,
+          "durchsatzOpsS": 500000,
+          "cpuUserMs": 0.02,
+          "cpuSystemMs": 0,
+          "rssMb": 251.64,
+          "heapUsedMb": 44.79
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 1,
+          "p50Ms": 1760.835,
+          "p95Ms": 1760.835,
+          "p99Ms": 1760.835,
+          "maxMs": 1760.835,
+          "meanMs": 1760.835,
+          "durchsatzOpsS": 0.6,
+          "cpuUserMs": 2161.67,
+          "cpuSystemMs": 42.19,
+          "rssMb": 360.13,
+          "heapUsedMb": 184.49
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "opsJeLauf": 200,
+          "laeufe": 3,
+          "p50Ms": 0.087,
+          "p95Ms": 0.093,
+          "p99Ms": 0.093,
+          "maxMs": 0.093,
+          "meanMs": 0.073,
+          "durchsatzOpsS": 2739726,
+          "cpuUserMs": 0.24,
+          "cpuSystemMs": 0,
+          "rssMb": 251.64,
+          "heapUsedMb": 49.18
+        },
+        "jahresansicht": {
+          "art": "gemessen",
+          "opsJeLauf": 600,
+          "laeufe": 2,
+          "p50Ms": 0.27,
+          "p95Ms": 0.607,
+          "p99Ms": 0.607,
+          "maxMs": 0.607,
+          "meanMs": 0.438,
+          "durchsatzOpsS": 1369863,
+          "cpuUserMs": 0.94,
+          "cpuSystemMs": 0,
+          "rssMb": 251.64,
+          "heapUsedMb": 51.93
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 10,
+          "p50Ms": 0.002,
+          "p95Ms": 0.02,
+          "p99Ms": 0.02,
+          "maxMs": 0.02,
+          "meanMs": 0.004,
+          "durchsatzOpsS": 250000,
+          "cpuUserMs": 0.05,
+          "cpuSystemMs": 0,
+          "rssMb": 251.64,
+          "heapUsedMb": 51.97
+        }
+      }
+    },
+    {
+      "mitarbeiter": 10000,
+      "standorte": 50,
+      "einheiten": 100,
+      "generator": {
+        "art": "gemessen",
+        "modus": "streaming+kompakt",
+        "personenErzeugt": 10000,
+        "dauerMs": 15.373,
+        "rssMb": 368.38,
+        "heapUsedMb": 206.31
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 1000,
+          "laeufe": 5,
+          "p50Ms": 0.315,
+          "p95Ms": 0.997,
+          "p99Ms": 0.997,
+          "maxMs": 0.997,
+          "meanMs": 0.453,
+          "durchsatzOpsS": 2207505.5,
+          "cpuUserMs": 2.37,
+          "cpuSystemMs": 0.06,
+          "rssMb": 367.75,
+          "heapUsedMb": 202.16,
+          "hinweis": "Stichprobe 1000/10000 MA"
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 3,
+          "p50Ms": 0.001,
+          "p95Ms": 0.014,
+          "p99Ms": 0.014,
+          "maxMs": 0.014,
+          "meanMs": 0.005,
+          "durchsatzOpsS": 200000,
+          "cpuUserMs": 0.03,
+          "cpuSystemMs": 0,
+          "rssMb": 368.38,
+          "heapUsedMb": 206.31
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 20,
+          "p50Ms": 0.003,
+          "p95Ms": 0.014,
+          "p99Ms": 0.029,
+          "maxMs": 0.029,
+          "meanMs": 0.006,
+          "durchsatzOpsS": 166666.7,
+          "cpuUserMs": 0.13,
+          "cpuSystemMs": 0,
+          "rssMb": 361.75,
+          "heapUsedMb": 197.28
+        },
+        "pruefen": {
+          "art": "extrapoliert",
+          "grund": "Voll-pruefen() bei >=10k MA nicht im Phase-1-Basisbudget (Extrapolation aus 5000 MA)",
+          "extrapoliertP50Ms": 3521.7,
+          "modell": "linear_aus_5000_ma"
+        },
+        "istSollStunden": {
+          "art": "extrapoliert",
+          "grund": "Stichprobe/Extrapolation ab >=10k MA"
+        },
+        "jahresansicht": {
+          "art": "extrapoliert",
+          "grund": "Stichprobe/Extrapolation ab >=10k MA"
+        }
+      }
+    },
+    {
+      "mitarbeiter": 25000,
+      "standorte": 100,
+      "einheiten": 200,
+      "generator": {
+        "art": "gemessen",
+        "modus": "streaming+kompakt",
+        "personenErzeugt": 25000,
+        "dauerMs": 63.527,
+        "rssMb": 359.66,
+        "heapUsedMb": 39.03
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 1000,
+          "laeufe": 5,
+          "p50Ms": 0.278,
+          "p95Ms": 0.501,
+          "p99Ms": 0.501,
+          "maxMs": 0.501,
+          "meanMs": 0.32,
+          "durchsatzOpsS": 3125000,
+          "cpuUserMs": 2.43,
+          "cpuSystemMs": 0.06,
+          "rssMb": 355.07,
+          "heapUsedMb": 32.42,
+          "hinweis": "Stichprobe 1000/25000 MA"
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 3,
+          "p50Ms": 0,
+          "p95Ms": 0.012,
+          "p99Ms": 0.012,
+          "maxMs": 0.012,
+          "meanMs": 0.004,
+          "durchsatzOpsS": 250000,
+          "cpuUserMs": 0.03,
+          "cpuSystemMs": 0,
+          "rssMb": 359.66,
+          "heapUsedMb": 39.02
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 20,
+          "p50Ms": 0.002,
+          "p95Ms": 0.004,
+          "p99Ms": 0.036,
+          "maxMs": 0.036,
+          "meanMs": 0.004,
+          "durchsatzOpsS": 250000,
+          "cpuUserMs": 0.1,
+          "cpuSystemMs": 0,
+          "rssMb": 354.7,
+          "heapUsedMb": 26.26
+        },
+        "pruefen": {
+          "art": "extrapoliert",
+          "grund": "Voll-pruefen() bei >=10k MA nicht im Phase-1-Basisbudget (Extrapolation aus 5000 MA)",
+          "extrapoliertP50Ms": 8804.2,
+          "modell": "linear_aus_5000_ma"
+        },
+        "istSollStunden": {
+          "art": "extrapoliert",
+          "grund": "Stichprobe/Extrapolation ab >=10k MA"
+        },
+        "jahresansicht": {
+          "art": "extrapoliert",
+          "grund": "Stichprobe/Extrapolation ab >=10k MA"
+        }
+      }
+    },
+    {
+      "mitarbeiter": 50000,
+      "standorte": 100,
+      "einheiten": 200,
+      "generator": {
+        "art": "gemessen",
+        "modus": "streaming+kompakt",
+        "personenErzeugt": 50000,
+        "dauerMs": 66.089,
+        "rssMb": 345.89,
+        "heapUsedMb": 63.42
+      },
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "opsJeLauf": 1000,
+          "laeufe": 5,
+          "p50Ms": 0.237,
+          "p95Ms": 0.447,
+          "p99Ms": 0.447,
+          "maxMs": 0.447,
+          "meanMs": 0.274,
+          "durchsatzOpsS": 3649635,
+          "cpuUserMs": 1.44,
+          "cpuSystemMs": 0.03,
+          "rssMb": 360.54,
+          "heapUsedMb": 73.99,
+          "hinweis": "Stichprobe 1000/50000 MA"
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 3,
+          "p50Ms": 0.001,
+          "p95Ms": 0.014,
+          "p99Ms": 0.014,
+          "maxMs": 0.014,
+          "meanMs": 0.005,
+          "durchsatzOpsS": 200000,
+          "cpuUserMs": 0.03,
+          "cpuSystemMs": 0,
+          "rssMb": 345.89,
+          "heapUsedMb": 63.42
+        },
+        "preise": {
+          "art": "gemessen",
+          "opsJeLauf": 1,
+          "laeufe": 20,
+          "p50Ms": 0.002,
+          "p95Ms": 0.019,
+          "p99Ms": 0.031,
+          "maxMs": 0.031,
+          "meanMs": 0.005,
+          "durchsatzOpsS": 200000,
+          "cpuUserMs": 0.12,
+          "cpuSystemMs": 0,
+          "rssMb": 359.66,
+          "heapUsedMb": 37.61
+        },
+        "pruefen": {
+          "art": "extrapoliert",
+          "grund": "Voll-pruefen() bei >=10k MA nicht im Phase-1-Basisbudget (Extrapolation aus 5000 MA)",
+          "extrapoliertP50Ms": 17608.4,
+          "modell": "linear_aus_5000_ma"
+        },
+        "istSollStunden": {
+          "art": "extrapoliert",
+          "grund": "Stichprobe/Extrapolation ab >=10k MA"
+        },
+        "jahresansicht": {
+          "art": "extrapoliert",
+          "grund": "Stichprobe/Extrapolation ab >=10k MA"
+        }
+      }
+    }
+  ],
+  "branchenmodule12": {
+    "pflegequal": {
+      "art": "gemessen",
+      "quelle": "perf-w71-pflegequal-nachher.json",
+      "commit": "9d15364c1",
+      "ma500_31d": {
+        "wandMs": 23.473,
+        "rssMb": 98.75,
+        "heapUsedMb": 24.29,
+        "sha256": "bd21c4022aa34f3a218462e92759cf6dfbf559eeae35407d7cd5055625294712",
+        "schaetzung": false
+      },
+      "ma5000_31d": {
+        "wandMs": 152.877,
+        "rssMb": 135.72,
+        "heapUsedMb": 53.21,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "schaetzung": false
+      }
+    },
+    "bereitschaftsdienst": {
+      "art": "gemessen",
+      "quelle": "perf-vergleich-bereitschaft-nachher-2026-12-19.json",
+      "commit": "9c22a967c",
+      "ma500_31d": {
+        "wandMs": 31.81,
+        "rssMb": 88.09,
+        "heapUsedMb": 14.36,
+        "sha256": "29c1bc75f1092bae180f7820161906cfd557a259bc5c708fd6eb61cc6f885e6d",
+        "schaetzung": false
+      },
+      "ma5000_31d": {
+        "wandMs": 219.421,
+        "rssMb": 166.64,
+        "heapUsedMb": 77.27,
+        "sha256": "48c7811138693e3b8c9cac7c8d341a6bc0b7b0d0747e90bc739ff13845d32ede",
+        "schaetzung": false
+      }
+    },
+    "geteilterdienst": {
+      "art": "gemessen",
+      "quelle": "perf-referenz-geteilterdienst-2026-12-19.json",
+      "commit": "9709504bf",
+      "ma500_31d": {
+        "wandMs": 26.944,
+        "rssMb": 94.75,
+        "heapUsedMb": 23.91,
+        "sha256": "d8fc779234567b13792f2a351a87dacb9396862df21a6b191c24d54126ff9be1",
+        "schaetzung": false
+      },
+      "ma5000_31d": null
+    },
+    "maschinenqual": {
+      "art": "gemessen",
+      "quelle": "perf-w69-maschinenqual-nachher.json",
+      "commit": "2d8f6051d",
+      "ma500_31d": {
+        "wandMs": 25.637,
+        "rssMb": 150.81,
+        "heapUsedMb": 63.53,
+        "sha256": "aecbc18852d7baba90028c66e67f9ecc63c49f3c4764df8052b22ce3057143cf",
+        "schaetzung": false
+      },
+      "ma5000_31d": {
+        "wandMs": 151.298,
+        "rssMb": 262.99,
+        "heapUsedMb": 173.79,
+        "sha256": "21470cddc4414c0f74e89ab93a87bf85717800cf12fe81f8e0327acb31cfa822",
+        "schaetzung": false
+      }
+    },
+    "anlagen": {
+      "art": "gemessen",
+      "quelle": "perf-w69-anlagen-nachher.json",
+      "commit": "2d8f6051d",
+      "ma500_31d": {
+        "wandMs": 20.668,
+        "rssMb": 104.98,
+        "heapUsedMb": 24.1,
+        "sha256": "45b3c4c552e14d82ce219f8061cf66f009bd4928511a28fef3485669dcceab04",
+        "schaetzung": false
+      },
+      "ma5000_31d": {
+        "wandMs": 106.886,
+        "rssMb": 169.98,
+        "heapUsedMb": 66.34,
+        "sha256": "0896da459b6f396ce7733016fd402aeff20e0ea774ac021029fd1d35d8108098",
+        "schaetzung": false
+      }
+    },
+    "kontimodelle": {
+      "art": "gemessen",
+      "quelle": "perf-w69-kontimodelle-baseline.json",
+      "commit": "2d8f6051d",
+      "ma500_31d": {
+        "wandMs": 1.854,
+        "rssMb": 55.93,
+        "heapUsedMb": 5.22,
+        "sha256": "df266a6d9b1fa11e9092170541d1788859a49b98b876fc5c568f35fb19273df8",
+        "schaetzung": false
+      },
+      "ma5000_31d": {
+        "wandMs": 11.572,
+        "rssMb": 60.57,
+        "heapUsedMb": 6.25,
+        "sha256": "1512046debd0e2055f0cb1c481029111412549d9ae94bf88672e7888adc6b3d6",
+        "schaetzung": false
+      }
+    },
+    "bereichsplan": {
+      "art": "gemessen",
+      "quelle": "perf-w69-bereichsplan-nachher.json",
+      "commit": "2d8f6051d",
+      "ma500_31d": {
+        "wandMs": 19.703,
+        "rssMb": 87.56,
+        "heapUsedMb": 17.95,
+        "sha256": "ee10e84f4070905d7b071fc4714b7938523319251a67b04d421a230011811a30",
+        "schaetzung": false
+      },
+      "ma5000_31d": {
+        "wandMs": 332.118,
+        "rssMb": 154.58,
+        "heapUsedMb": 69.34,
+        "sha256": "6db3c41bf73565622c2bd13bb41cf4131fbee9d35afdff532c537957c9ca486b",
+        "schaetzung": false
+      }
+    },
+    "rotation": {
+      "art": "gemessen",
+      "quelle": "perf-w69-rotation-nachher.json",
+      "commit": "2d8f6051d",
+      "ma500_31d": {
+        "wandMs": 3.326,
+        "rssMb": 62.14,
+        "heapUsedMb": 8.23,
+        "sha256": "d50d170756771706cbad7561f5a5f9c5c3370bf33dd1b4782ce8356686f49216",
+        "schaetzung": false
+      },
+      "ma5000_31d": {
+        "wandMs": 30.963,
+        "rssMb": 95.47,
+        "heapUsedMb": 32.65,
+        "sha256": "3efe8b01c5af679927bd3cb0fa6eed564c225e9fd7aaa6693199a4208a29c019",
+        "schaetzung": false
+      }
+    },
+    "posten": {
+      "art": "gemessen",
+      "quelle": "perf-w69-posten-nachher.json",
+      "commit": "9977b7e84",
+      "ma500_31d": {
+        "wandMs": 93.924,
+        "rssMb": 124.02,
+        "heapUsedMb": 38.72,
+        "sha256": "648c1251a64713f3878eab82976a9ec24617eefea82f11cd2b56cc9591adb605",
+        "schaetzung": false
+      },
+      "ma5000_31d": {
+        "wandMs": 930.012,
+        "rssMb": 190.6,
+        "heapUsedMb": 87.07,
+        "sha256": "c56a6e7694f98e2f3ea68f1ff6b0731c20964e671e92c761b34e79c4ecd82207",
+        "schaetzung": false
+      }
+    },
+    "wachbuch": {
+      "art": "gemessen",
+      "quelle": "perf-w69-wachbuch-baseline.json",
+      "commit": "9977b7e84",
+      "ma500_31d": {
+        "wandMs": 38.9,
+        "rssMb": 65.52,
+        "heapUsedMb": 10.26,
+        "sha256": "77deb757ca49945c37720641af3bc4886503c61676631f1def7af247a4b494b9",
+        "schaetzung": false
+      },
+      "ma5000_31d": {
+        "wandMs": 1020.66,
+        "rssMb": 107.97,
+        "heapUsedMb": 32.59,
+        "sha256": "d620f531bd3d0c592b84eed46a9795bd979f9faa9acee4db6150629d5827d5e5",
+        "schaetzung": false
+      }
+    },
+    "objektbericht": {
+      "art": "gemessen",
+      "quelle": "perf-w69-objektbericht-baseline.json",
+      "commit": "9977b7e84",
+      "ma500_31d": {
+        "wandMs": 16.923,
+        "rssMb": 83.09,
+        "heapUsedMb": 15.64,
+        "sha256": "ceb16e2bb422dd2d8d50a172bbd08d18280158859e0cd7a1a8384c9751eb9611",
+        "schaetzung": false
+      },
+      "ma5000_31d": {
+        "wandMs": 161.758,
+        "rssMb": 124.88,
+        "heapUsedMb": 45.64,
+        "sha256": "fba59a6101d3184c794b4bd857f0fe3cac92410bbb08c077dc5bb1d7386888bf",
+        "schaetzung": false
+      }
+    },
+    "funktionsdienst": {
+      "art": "gemessen",
+      "quelle": "perf-w69-funktionsdienst-nachher.json",
+      "commit": "9977b7e84",
+      "ma500_31d": {
+        "wandMs": 91.027,
+        "rssMb": 122.79,
+        "heapUsedMb": 34.23,
+        "sha256": "299a3ab64b4d0e8ef0fb909c720e35b2a7496956cd8f16f2f631c59a722bf823",
+        "schaetzung": false
+      },
+      "ma5000_31d": {
+        "wandMs": 1002.252,
+        "rssMb": 173.71,
+        "heapUsedMb": 68.23,
+        "sha256": "835219260adaef9142b048d70cbeb7089eb4b0362169a8c324740d44210f8841",
+        "schaetzung": false
+      }
+    }
+  }
+}

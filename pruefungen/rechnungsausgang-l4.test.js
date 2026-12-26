@@ -147,10 +147,16 @@ describe("L-4 rein: rechnungenPruefen", () => {
   it("A11 Mandantentrennung: Rechnung für einen Betrieb außerhalb des Raums: abgewiesen", () => {
     expect(code(rechnungenPruefen([rg("R-1", { mandantId: "m-unbekannt" })], [], O()))).toBe(RECHNUNG_CODE.FORM);
   });
-  it("A12 doppelte Nummer (gegen gespeichert und im selben Vorgang): abgewiesen", () => {
+  it("A12 doppelte Nummer (gegen gespeichert, Groß-/Kleinschreibung und im selben Vorgang): abgewiesen", () => {
     const alt = [{ ...rg("R-1"), lfd: 1 }];
     expect(code(rechnungenPruefen([rg("R-1", { brutto: 105.91, netto: 89 , mandant: "Neu" }), ...alt], alt, O()))).toBe(RECHNUNG_CODE.UNVERAENDERLICH);
+    expect(code(rechnungenPruefen([rg("r-1", { brutto: 105.91, netto: 89, mandant: "Neu" }), ...alt], alt, O()))).toBe(RECHNUNG_CODE.UNVERAENDERLICH);
     expect(code(rechnungenPruefen([rg("R-2"), rg("R-2", { mandant: "zwei" })], [], O()))).toBe(RECHNUNG_CODE.UNVERAENDERLICH);
+    expect(code(rechnungenPruefen([rg("R-3"), rg("r-3", { mandant: "zwei" })], [], O()))).toBe(RECHNUNG_CODE.UNVERAENDERLICH);
+  });
+  it("A9b UTF-8-Bytegrenze zählt Mehrbyte-Zeichen (nicht nur UTF-16-Länge)", () => {
+    const mehrbyte = Array.from({ length: 20 }, () => ({ text: "€".repeat(300) }));
+    expect(code(rechnungenPruefen([rg("R-UTF8", { positionen: mehrbyte })], [], O()))).toBe(RECHNUNG_CODE.FORM);
   });
   it("A13 Storno nur als Gegenbuchung: genau umgekehrt, einmal, gleicher Betrieb", () => {
     const alt = [{ ...rg("R-1"), lfd: 1 }];
@@ -389,6 +395,33 @@ describe("L-4 Review A2: Storno centgenau", () => {
     const alt = [{ ...rg("R-1"), lfd: 1 }];
     const st = rg("S-1", { art: "storno", bezug: "R-1", netto: -89.01, steuer: -16.91, brutto: -105.92 });
     expect(code(rechnungenPruefen([st, ...alt], alt, O()))).toBe(RECHNUNG_CODE.STORNO);
+  });
+});
+
+describe("W44-ABRECHNUNG-FIX: doppelte paketId in derselben Rechnung", () => {
+  it("lehnt doppelte nicht-frei sowie frei + nicht-frei paketId in beiden Reihenfolgen ab", () => {
+    const o = { ...z5("sicherheit"), heute: "2027-02-10", jetzt: JETZT };
+    const mit = {
+      ...BETRIEB,
+      pakete: ["sicherheit"],
+      paketZustimmungen: [{ paket: "sicherheit", datum: "2026-12-20", preis: 79, intervall: "monatlich", von: "Kunde" }],
+    };
+    const bezahlt = { ...PAKETPOS, paketId: "sicherheit" };
+    const frei = { ...PAKETPOS, paketId: "sicherheit", einzel: "0,00 €", betrag: "0,00 €", frei: true };
+
+    expect(code(rechnungenPruefen([rg("R-OK", { monat: "2027-01", positionen: [bezahlt] })], [], { ...o, mandanten: [mit] }))).toBe("ok");
+
+    const doppeltBezahlt = rechnungenPruefen([rg("R-D1", { monat: "2027-01", positionen: [bezahlt, bezahlt] })], [], { ...o, mandanten: [mit] });
+    expect(code(doppeltBezahlt)).toBe(RECHNUNG_CODE.PAKET);
+    expect(doppeltBezahlt.fehler.feld).toBe("rechnungen[0].positionen[1]");
+
+    const freiDannBezahlt = rechnungenPruefen([rg("R-D2", { monat: "2027-01", positionen: [frei, bezahlt] })], [], { ...o, mandanten: [mit] });
+    expect(code(freiDannBezahlt)).toBe(RECHNUNG_CODE.PAKET);
+    expect(freiDannBezahlt.fehler.feld).toBe("rechnungen[0].positionen[1]");
+
+    const bezahltDannFrei = rechnungenPruefen([rg("R-D3", { monat: "2027-01", positionen: [bezahlt, frei] })], [], { ...o, mandanten: [mit] });
+    expect(code(bezahltDannFrei)).toBe(RECHNUNG_CODE.PAKET);
+    expect(bezahltDannFrei.fehler.feld).toBe("rechnungen[0].positionen[0]");
   });
 });
 

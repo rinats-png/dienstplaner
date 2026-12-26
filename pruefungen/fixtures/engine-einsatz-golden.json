@@ -19,14 +19,14 @@
   "hindernisBefunde": {
    "anzahl": 630,
    "mitBefund": 630,
-   "sha": "f06d4e2884ad303a"
+   "sha": "c85035e59b2f88b6"
   },
   "ersatzVorschlaege": {
    "anzahl": 25,
-   "kandidaten": 1090,
-   "sha": "ad5b3ea95edb6c93"
+   "kandidaten": 1085,
+   "sha": "792a7e286b90326d"
   },
-  "nachtJahr": "0c43c8ec545d882d",
+  "nachtJahr": "9462a6d8a6998e2d",
   "verfuegbarFuer": "6e720455beeb6a9d"
  },
  "demo2-pflege": {
@@ -39,7 +39,7 @@
   "ersatzVorschlaege": {
    "anzahl": 15,
    "kandidaten": 330,
-   "sha": "ee53e5ea5735427c"
+   "sha": "64798a5eeeb33a29"
   },
   "nachtJahr": "7e7c58aaef70a4ce",
   "verfuegbarFuer": "e5367ef22f167857"
@@ -54,7 +54,7 @@
   "ersatzVorschlaege": {
    "anzahl": 15,
    "kandidaten": 300,
-   "sha": "7fa94b08707114c6"
+   "sha": "8b3eb8dd379c5259"
   },
   "nachtJahr": "ddc445b2695ce58a",
   "verfuegbarFuer": "8d20c8c7e2b2b094"

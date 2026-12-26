@@ -16,11 +16,12 @@
 
 import { describe, it, expect, afterEach } from "vitest";
 import { spawn } from "node:child_process";
+import { request as httpRequest } from "node:http";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { herkunftBestimmen, vertrauteListe, adresseNormieren } from "../server/lib/schutz.mjs";
+import { herkunftBestimmen, istVertrauterProxy, vertrauteListe, adresseNormieren } from "../server/lib/schutz.mjs";
 import { serverStarten } from "./hilfen/port.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -72,6 +73,13 @@ describe("herkunftBestimmen", () => {
     expect(() => vertrauteListe("caddy")).toThrow();
     expect(() => vertrauteListe("10.0.0.0/33")).toThrow();
     expect(() => vertrauteListe("::1/129")).toThrow();
+  });
+
+  it("istVertrauterProxy: nur Einträge der Vertrauensliste", () => {
+    expect(istVertrauterProxy("172.18.0.5", leer)).toBe(false);
+    expect(istVertrauterProxy("203.0.113.9", caddy)).toBe(false);
+    expect(istVertrauterProxy("172.18.0.5", caddy)).toBe(true);
+    expect(istVertrauterProxy("::ffff:172.18.0.5", caddy)).toBe(true);
   });
 });
 
@@ -132,12 +140,96 @@ describe("server.mjs mit echter Gegenstelle 127.0.0.1", () => {
   it("ungültige Vertrauensliste hält den Start an", async () => {
     const r = await new Promise((fertig) => {
       const k = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL,
-        env: { ...process.env, PORT: "0", CENTRIC_VERTRAUTE_PROXYS: "caddy-netz", CENTRIC_AUFRAEUMEN: "aus" },
+        env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: "0", CENTRIC_VERTRAUTE_PROXYS: "caddy-netz", CENTRIC_AUFRAEUMEN: "aus" },
         stdio: ["ignore", "pipe", "pipe"] });
       let t = ""; k.stderr.on("data", (d) => { t += d; });
       k.once("exit", (code) => fertig({ code, t }));
     });
     expect(r.code).not.toBe(0);
     expect(r.t).toMatch(/CENTRIC_VERTRAUTE_PROXYS/);
+  }, 30000);
+
+  /** POST mit frei wählbarem Host-Kopf (fetch verwirft Host). */
+  function rohPost(basis, pfad, headers, daten) {
+    const u = new URL(pfad, basis);
+    const rumpf = JSON.stringify(daten);
+    return new Promise((fertig, verwerfen) => {
+      const req = httpRequest({
+        hostname: u.hostname,
+        port: u.port,
+        path: u.pathname,
+        method: "POST",
+        headers: { "content-type": "application/json", "content-length": Buffer.byteLength(rumpf), ...headers },
+      }, (res) => {
+        let text = "";
+        res.on("data", (c) => { text += c; });
+        res.on("end", () => fertig({ status: res.statusCode, text }));
+      });
+      req.on("error", verwerfen);
+      req.end(rumpf);
+    });
+  }
+
+  it("ohne Vertrauensliste: x-forwarded-proto und x-forwarded-host sind nicht fälschbar", async () => {
+    const B = await starten({ CENTRIC_VERTRAUTE_PROXYS: undefined });
+    const httpsOrigin = B.replace("http://", "https://");
+    const protoFalsch = await rohPost(B, "/api/account/anmelden",
+      { "x-forwarded-proto": "https", origin: httpsOrigin }, { email: "a@b.de", passwort: "x" });
+    expect(protoFalsch.status).toBe(403);
+    expect(protoFalsch.text).toContain("fremde-herkunft");
+
+    const protoEcht = await rohPost(B, "/api/account/anmelden",
+      { "x-forwarded-proto": "https", origin: B }, { email: "a@b.de", passwort: "x" });
+    expect([400, 403]).not.toContain(protoEcht.status);
+
+    const protoUnsinn = await rohPost(B, "/api/account/anmelden",
+      { "x-forwarded-proto": "javascript", origin: B }, { email: "a@b.de", passwort: "x" });
+    expect([400, 403]).not.toContain(protoUnsinn.status);
+
+    const hostFalsch = await rohPost(B, "/api/anmelden",
+      { "x-forwarded-host": "boese.example", origin: "https://boese.example" }, { zugangscode: "XFF0-FALS-CH00" });
+    expect(hostFalsch.status).toBe(403);
+  }, 30000);
+
+  it("nicht vertraute Gegenstelle trotz Liste: x-forwarded-proto und x-forwarded-host werden verworfen", async () => {
+    const B = await starten({ CENTRIC_VERTRAUTE_PROXYS: "10.0.0.1" });
+    const httpsOrigin = B.replace("http://", "https://");
+    const protoFalsch = await rohPost(B, "/api/account/anmelden",
+      { "x-forwarded-proto": "https", origin: httpsOrigin }, { email: "a@b.de", passwort: "x" });
+    expect(protoFalsch.status).toBe(403);
+    expect(protoFalsch.text).toContain("fremde-herkunft");
+
+    const hostFalsch = await rohPost(B, "/api/anmelden",
+      { host: "intern:3000", "x-forwarded-host": "boese.example", origin: "https://boese.example" },
+      { zugangscode: "XFF0-FALS-CH00" });
+    expect(hostFalsch.status).toBe(403);
+  }, 30000);
+
+  it("vertrauter Proxy: x-forwarded-proto und x-forwarded-host gelten weiterhin", async () => {
+    const B = await starten({ CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1" });
+    const httpsOrigin = B.replace("http://", "https://");
+    const protoOk = await rohPost(B, "/api/account/anmelden",
+      { "x-forwarded-proto": "https", origin: httpsOrigin }, { email: "a@b.de", passwort: "x" });
+    expect([400, 403]).not.toContain(protoOk.status);
+
+    const hostOk = await rohPost(B, "/api/anmelden",
+      { host: "intern:3000", "x-forwarded-proto": "https",
+        "x-forwarded-host": "app.centric-dienstplanung.de",
+        origin: "https://app.centric-dienstplanung.de" },
+      { zugangscode: "XFF0-FALS-CH00" });
+    expect([400, 403]).not.toContain(hostOk.status);
+
+    const hostFremd = await rohPost(B, "/api/anmelden",
+      { host: "intern:3000", "x-forwarded-proto": "https",
+        "x-forwarded-host": "app.centric-dienstplanung.de",
+        origin: "https://boese.example" },
+      { zugangscode: "XFF0-FALS-CH00" });
+    expect(hostFremd.status).toBe(403);
+
+    const hostUngueltig = await rohPost(B, "/api/anmelden",
+      { host: "intern:3000", "x-forwarded-host": "boese host",
+        origin: "https://app.centric-dienstplanung.de" },
+      { zugangscode: "XFF0-FALS-CH00" });
+    expect(hostUngueltig.status).toBe(400);
   }, 30000);
 });

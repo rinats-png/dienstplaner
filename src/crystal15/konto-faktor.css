@@ -1,0 +1,212 @@
+/* Crystal 1.5 Struktur-CSS für die Konto-2FA-Statuskarte (OPT-4 / FN:Z22).
+   0 Farb-Literale: ausschließlich --v4-* und --c15-* Tokens (Crystal Light + Midnight Amber). */
+
+.c15-k2fa-karte {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--c15-licht, var(--v4-line));
+  border-radius: var(--v4-r-mittel);
+  background: var(--c15-glasfuellung, var(--v4-flaeche));
+  color: var(--v4-text);
+  font-family: var(--v4-schrift, inherit);
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.c15-k2fa-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.c15-k2fa-titel {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--v4-text);
+  min-width: 0;
+}
+
+.c15-k2fa-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--v4-r-pille);
+  border: 1px solid var(--c15-licht, var(--v4-line));
+  background: var(--v4-flaeche-still, var(--v4-bg));
+  color: var(--v4-text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.c15-k2fa-status-aktiv {
+  background: var(--v4-ok-light, var(--v4-flaeche-still));
+  color: var(--v4-ok, var(--v4-accent));
+  border-color: var(--v4-ok, var(--v4-accent));
+}
+
+.c15-k2fa-status-offen {
+  background: var(--v4-warn-light, var(--v4-flaeche-still));
+  color: var(--v4-warn, var(--v4-text));
+  border-color: var(--v4-warn, var(--v4-line-stark));
+}
+
+.c15-k2fa-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--v4-dim);
+}
+
+.c15-k2fa-liste {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--v4-text);
+}
+
+.c15-k2fa-warnung {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--v4-r-klein);
+  border: 1px solid var(--v4-warn, var(--v4-line-stark));
+  background: var(--v4-bg);
+  color: var(--v4-text);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.c15-k2fa-fehler {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--v4-danger, var(--v4-text));
+}
+
+.c15-k2fa-form {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.c15-k2fa-label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--v4-dim);
+}
+
+.c15-k2fa-feld {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  font-size: 14px;
+  font-family: inherit;
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-mittel);
+  background: var(--v4-bg);
+  color: var(--v4-text);
+}
+
+.c15-k2fa-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.c15-k2fa-knopf {
+  padding: 8px 14px;
+  min-height: 38px;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  border-radius: var(--v4-r-pille);
+  border: 1px solid var(--v4-steuer, var(--v4-line));
+  background: var(--v4-flaeche-still, transparent);
+  color: var(--v4-text);
+  cursor: pointer;
+}
+
+.c15-k2fa-knopf:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.c15-k2fa-knopf-primaer {
+  border-color: transparent;
+  background: var(--v4-accent);
+  color: var(--v4-auf-akzent);
+}
+
+.c15-k2fa-link {
+  border: none;
+  background: transparent;
+  color: var(--v4-accent);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 0;
+  text-align: left;
+}
+
+.c15-k2fa-dialog {
+  padding: 16px 24px 24px;
+  display: grid;
+  gap: 12px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--v4-text);
+  overflow-wrap: anywhere;
+}
+
+.c15-k2fa-dialog p {
+  margin: 0;
+}
+
+.c15-k2fa-dialog-liste {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+}
+
+.c15-k2fa-dialog-mail {
+  color: var(--v4-accent);
+  font-weight: 600;
+}
+
+.c15-k2fa-dialog-fuss {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .c15-k2fa-knopf,
+  .c15-k2fa-feld {
+    min-height: 44px;
+  }
+
+  .c15-k2fa-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

@@ -374,6 +374,35 @@ describe("Sicherungsschlüssel", () => {
     expect(await S.sitzungsSpeicher().get(schluessel, { type: "json" })
       .catch(() => null)).toBe(null);
   });
+
+  it("fail-closed bei fehlendem oder ungültigem bis (undefined/NaN/String)", async () => {
+    const u = uhr();
+    for (const [nr, bis] of [[1, undefined], [2, NaN], [3, "2099-01-01"], [4, null]]) {
+      const roh = `sicherungsschluessel-ungueltig-${nr}`;
+      const schluessel = S.sicherungsSchluessel(roh);
+      const satz = { bestand: "t-iota", rolle: "leitung", nurSicherung: true };
+      if (bis !== undefined) satz.bis = bis;
+      await S.sitzungsSpeicher().setJSON(schluessel, satz);
+      expect(await S.sitzungsRaum({ authorization: `Bearer ${roh}` }, u.stand()), `sitzungsRaum ${nr}`).toBe(null);
+      expect(await S.sitzungLesen(anfrage(roh), { jetzt: u.jetzt }), `sitzungLesen ${nr}`).toBe(null);
+      expect(await S.sitzungsSpeicher().get(schluessel, { type: "json" }).catch(() => null), `gelöscht ${nr}`).toBe(null);
+    }
+  });
+});
+
+describe("Monotone ta:-Fortschreibung", () => {
+  it("ältere Touch-Zeitpunkte überschreiben keine neueren", async () => {
+    const u = uhr();
+    const { token } = await S.sitzungAnlegen({ bestand: "t-mono", rolle: "planer" },
+      undefined, { jetzt: u.jetzt });
+    u.vor(2 * MINUTE);
+    const tNeu = u.stand();
+    const tAlt = tNeu - 30 * 1000;
+    await S.sitzungLesen(anfrage(token), { jetzt: () => tNeu });
+    await S.sitzungLesen(anfrage(token), { jetzt: () => tAlt });
+    const nach = await warteAufZuletzt(token, tNeu, "neuer Zeitpunkt bleibt erhalten");
+    expect(nach.zuletzt).toBe(tNeu);
+  }, LIMIT);
 });
 
 describe("Beenden", () => {

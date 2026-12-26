@@ -29,6 +29,30 @@ import { betriebstag } from "./betriebszeit.mjs";
 export const ABWEICHUNG_GRUENDE = ["notfall", "bewilligung", "tarif", "sonstiges"];
 
 /**
+ * W5 (E-19 „warnen statt sperren“ vs. gesetzliche Schutzverbote):
+ * Liefert eine transparente, reine Übersicht aller Befundkennungen in
+ * `BEFUND_KATALOG`, getrennt nach gesetzlich/vertraglich zwingend sperrenden
+ * Regeln (`sperrt: true`, unverändert fail-closed) und warnenden Regeln mit
+ * bewusster Bestätigung (`sperrt: false`).
+ */
+export function w5SperrKlassifikation() {
+  const gesetzlichSperrend = [];
+  const warnendMitBestaetigung = [];
+  for (const [id, eintrag] of Object.entries(BEFUND_KATALOG)) {
+    const kurz = { id, stufe: eintrag.stufe, quelle: eintrag.quelle, schutz: /** @type {any} */ (eintrag).schutz === true };
+    if (eintrag.sperrt === true) gesetzlichSperrend.push(kurz);
+    else warnendMitBestaetigung.push(kurz);
+  }
+  return Object.freeze({
+    anzahlSperrend: gesetzlichSperrend.length,
+    anzahlWarnend: warnendMitBestaetigung.length,
+    gesetzlichSperrend: Object.freeze(gesetzlichSperrend),
+    warnendMitBestaetigung: Object.freeze(warnendMitBestaetigung),
+    hinweis: "Betriebliche/planerische Regeln warnen mit Bestätigung (E-19); gesetzliche Schutzverbote (sperrt: true) bleiben fail-closed bis zu einer expliziten Fach-/Rechtsentscheidung.",
+  });
+}
+
+/**
  * DER BEFUNDKATALOG (Review WP-10, M1 und H1). Ein bestätigter Befund wird
  * nur als Kennung aus diesem Katalog und Stufe gespeichert — nie als Text
  * des Clients: Ein Freitext wie „Frau X ist schwanger" ginge sonst ins
@@ -55,9 +79,27 @@ export const BEFUND_KATALOG = Object.freeze({
   keineNacht: { text: "keine Nachtdienste zugelassen", quelle: "Einsatzeinschränkung", stufe: "recht", sperrt: true, schutz: true },
   keinAlleindienst: { text: "darf nicht allein eingeteilt werden", quelle: "Einsatzeinschränkung", stufe: "recht", sperrt: true, schutz: true },
   maxDiensteWoche: { text: "Höchstzahl Dienste je Woche erreicht", quelle: "Einsatzeinschränkung", stufe: "recht", sperrt: true, schutz: true },
+  /* Betreiberentscheidung 12.12.2026 (19:00, Abschnitt 3): nur eine an der Person ausdrücklich als rein betrieblich
+     gekennzeichnete Höchstzahl (HOECHSTZAHL_MARKE). Warnt statt zu sperren; bestätigen darf nur die Leitung mit Begründung
+     (rechte.mjs, bestaetigungenZusammen). Ohne Kennzeichen ist die Herkunft offen — dann gilt `maxDiensteWoche` (sperrt). */
+  maxDiensteWocheBetrieb: { text: "Betriebliche Höchstzahl Dienste je Woche überschritten", quelle: "Vorgabe des Betriebs", stufe: "achtung", sperrt: false, schutz: true },
   qualifikationGesetzlich: { text: "gesetzlich verbindliche Qualifikation fehlt", quelle: "Rechtsvorschrift", stufe: "recht", sperrt: true },
+  /* § 34a GewO (Betreiberentscheidung 12.12.2026): Bewachungsaufgabe ohne erforderlichen Nachweis (server/lib/s34a.mjs). */
+  bewachungNachweis: { text: "Nachweis nach § 34a GewO für die Bewachungsaufgabe fehlt", quelle: "§ 34a GewO", stufe: "recht", sperrt: true },
   kompetenz: { text: "Einweisung am Gerät fehlt", quelle: "§ 4 MPBetreibV / § 12 BetrSichV", stufe: "recht", sperrt: true },
   ruhezeitGesetz: { text: "Ruhezeit unter 11 Stunden", quelle: "§ 5 ArbZG", stufe: "recht", sperrt: true },
+  /* Geteilter Dienst (Betreiberentscheidung 12.12.2026, Abschnitt 3): Die Ruhezeit läuft ab dem Ende des letzten Abschnitts.
+     Fehlt sie nur wegen des zweiten Abschnitts (fachpruefung.mjs), warnt die Einteilung deutlich und verlangt eine
+     Bestätigung; sie sperrt nicht und der Server setzt sie beim Speichern nicht durch (nicht in SERVER_REGELN) — sonst
+     blockierten Änderungen an Dienstarten in Bestandsplänen (ff9712c8). Eine Bestätigung ist keine rechtliche Ausnahme:
+     Die Planfreigabe weist solche Einteilungen weiter als Unterschreitung aus (ruhezeit-freigabe.mjs). */
+  /* § 5 Abs. 2 ArbZG (Betreiberentscheidung 12.12.2026 ab 19:00, Abschnitt 2): hinterlegte Ausnahme, höchstens eine
+     Stunde, Ausgleich erfüllt oder eingeplant (ruhezeit-ausnahme.mjs) — keine Sperre, aber Bestätigung der Planung; der
+     Server setzt sie durch. Selbstplanung sperrt weiter (selbstplanung-sperre.mjs), Vorschläge nutzen sie nicht. */
+  ruhezeitAbs2: { text: "Ruhezeit nach § 5 Abs. 2 ArbZG verkürzt (Ausgleich erfüllt oder geplant)", quelle: "§ 5 Abs. 2 ArbZG", stufe: "achtung", sperrt: false },
+  ruhezeitAbs2Ausgleich: { text: "Eingeplanter Ausgleich nach § 5 Abs. 2 ArbZG entfällt (verkürzte Ruhezeit ohne Ausgleich)", quelle: "§ 5 Abs. 2 ArbZG", stufe: "achtung", sperrt: false },
+  ruhezeitGeteilt: { text: "Ruhezeit nach geteiltem Dienst unter 11 Stunden", quelle: "§ 5 ArbZG", stufe: "recht", sperrt: false },
+  ruhezeitGeteiltBetrieb: { text: "Ruhezeit nach geteiltem Dienst unter der Vorgabe von Tarif oder Betrieb", quelle: "Tarif oder Betrieb", stufe: "achtung", sperrt: false },
   qualifikationBetrieblich: { text: "betrieblich verbindliche Qualifikation fehlt", quelle: "Vorgabe des Betriebs", stufe: "achtung", sperrt: false },
   ruhezeitBetrieb: { text: "Ruhezeit unter der Vorgabe von Tarif oder Betrieb", quelle: "Tarif oder Betrieb", stufe: "achtung", sperrt: false },
   verfuegbarkeit: { text: "nicht verfügbar", quelle: "Verfügbarkeit der Person", stufe: "achtung", sperrt: false },
@@ -77,10 +119,44 @@ export const BEFUND_KATALOG = Object.freeze({
   /* WP-I5: Befunde interner Vorgaben des Betriebs — Muss Achtung, Soll Hinweis, sperren nie (server/lib/vorgabenwirkung.mjs). */
   ...VORGABEN_BEFUNDART,
 });
+/** Was der Server je Einteilung durchsetzt (Schlüssel im Befundkatalog; schutzdurchsetzung.mjs). Dazu
+    schutzWeich (Nachprüfung WP-11): etwa ein Einsatz 20–23 Uhr ab 16 Jahren
+    ohne Einstellung „mehrschichtig" — Achtung, bestätigungspflichtig. */
+export const SERVER_REGELN = Object.freeze(["bestand", "schutz", "schutzWeich", "keineNacht", "keinAlleindienst", "maxDiensteWoche",
+  "maxDiensteWocheBetrieb", "qualifikationGesetzlich", "qualifikationBetrieblich", "bewachungNachweis", "kompetenz", "ruhezeitGesetz", "ruhezeitBetrieb",
+  "ruhezeitAbs2", "ruhezeitAbs2Ausgleich", "untergrenze"]);                                                            // lange Dienste: nur ein Hinweis (Nutzerentscheidung)
+/** Setzt der Server diesen Befund durch (sperrend oder nur mit Bestätigung)? Wie `zaehlt` in schutzdurchsetzung.mjs. */
+export const serverSetztDurch = (regel) => SERVER_REGELN.includes(regel)
+  && (sperrtBefund(regel) || ["recht", "achtung"].includes(BEFUND_KATALOG[regel].stufe));
 /** Sperrt diese Befundart? Unbekannte sperren (fail-closed). */
 export const sperrtBefund = (regel) => (Object.prototype.hasOwnProperty.call(BEFUND_KATALOG, regel) ? BEFUND_KATALOG[regel].sperrt : true);
 /** Anzeigetext eines Befunds aus dem Katalog. */
 export const befundText = (regel) => (BEFUND_KATALOG[regel] || { text: "Befund" }).text;
+
+/* ---- Rein betriebliche Höchstzahl Dienste je Woche (Betreiberentscheidung 12.12.2026) ---- */
+export const HOECHSTZAHL_BETRIEB = "maxDiensteWocheBetrieb";
+/** Feld in `person.einschraenkungen`: nur `true` macht die Höchstzahl überschreitbar. */
+export const HOECHSTZAHL_MARKE = "maxDiensteWocheBetrieblich";
+export const BEGRUENDUNG_MIN = 10;
+/** Überschreiten und das Kennzeichen setzen: nur die Leitung (und die wie sie behandelte Kundenrolle). */
+export const darfHoechstzahlUeberschreiten = (rolle) => rolle === "leitung" || rolle === "kunde";
+/**
+ * Das Kennzeichen lockert eine Sperre: Wer nicht Leitung ist, darf es weder neu setzen noch die gekennzeichnete Zahl ändern
+ * (sonst würde eine neue Zahl anderer Herkunft als „betrieblich“ weitergeführt). Entfernen darf jede Rolle (strenger).
+ * @returns {string | null} Grund der Absage
+ */
+export function hoechstzahlMarkeFehler(altM, neuM, rolle) {
+  if (darfHoechstzahlUeberschreiten(rolle) || !neuM || !Array.isArray(neuM.personen)) return null;
+  const alt = new Map((Array.isArray(altM && altM.personen) ? altM.personen : []).filter(Boolean).map((p) => [String(p.id), p.einschraenkungen || {}]));
+  for (const p of neuM.personen) {
+    const e = (p && p.einschraenkungen) || {};
+    if (e[HOECHSTZAHL_MARKE] !== true) continue;
+    const a = alt.get(String(p.id)) || {};
+    if (a[HOECHSTZAHL_MARKE] !== true || a.maxDiensteWoche !== e.maxDiensteWoche)
+      return "Eine Höchstzahl Dienste je Woche als rein betrieblich kennzeichnen oder ändern darf nur die Leitung.";
+  }
+  return null;
+}
 
 /** Höchstens so viele neue Einträge je Speichern, so viele insgesamt (N1) —
     über der Gesamtgrenze werden neue abgewiesen, nie alte verdrängt (B1) —,
@@ -145,11 +221,16 @@ export function schutzKonfliktMitteilungen(altM, neuM, konflikte, ich) {
   for (const k of konflikte.slice(0, 50)) {
     const wer = personen.find((p) => gleichId(p.id, k.personId));
     for (const e of empfaenger) {
-      const id = `n-schutzkonflikt-${k.personId}-${k.datum}-${e.id}`;
+      /* § 34a: neu angelegte Person ohne Nachweis — die Schichtfolge ruht für sie (s34a-bestand.mjs). */
+      const bew = k.art === "s34a";
+      const id = `n-${bew ? "s34a" : "schutzkonflikt"}-${k.personId}-${k.datum}-${e.id}`;
       if (vorhanden.has(id)) continue;
       vorhanden.add(id);
-      neue.push({ id, personId: e.id, art: "planGeaendert", titel: kuerzen("Einteilung widerspricht Schutz- oder Einsatzregel", TITEL_MAX),
-        text: kuerzen(`${name(wer)} · ${tagMitJahr(k.datum)} — Die Einteilung widerspricht einer Schutz- oder Einsatzregel der Person. Bitte umplanen.`, TEXT_MAX),
+      neue.push({ id, personId: e.id, art: "planGeaendert",
+        titel: kuerzen(bew ? "Bewachungsaufgabe ohne Nachweis nach § 34a GewO" : "Einteilung widerspricht Schutz- oder Einsatzregel", TITEL_MAX),
+        text: kuerzen(`${name(wer)} · ${bew ? "ab " : ""}${tagMitJahr(k.datum)} — ${bew
+          ? "Nachweis fehlt: Die Person wurde ohne Schichtfolge angelegt. Nach dem Erfassen des Nachweises gilt die Schichtfolge."
+          : "Die Einteilung widerspricht einer Schutz- oder Einsatzregel der Person. Bitte umplanen."}`, TEXT_MAX),
         ziel: "pruef", zeit: jetzt.toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), erstellt: jetzt.toISOString(), gelesen: false, dringend: true,
         quelle: { art: "schutzkonflikt", von: ich } });
     }

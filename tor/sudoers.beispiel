@@ -1,0 +1,5 @@
+# /etc/sudoers.d/centric-tor (E-DEPLOY-1, Entwurf; NICHT installiert). Genau ein Argument je Regel,
+# keine Platzhalter, keine Umgebung (env_reset ist Vorgabe), kein SETENV.
+Defaults:centric-agent env_reset, !setenv, secure_path="/usr/sbin:/usr/bin:/sbin:/bin"
+centric-agent ALL=(root) NOPASSWD: /opt/centric-tor/tor.sh status, /opt/centric-tor/tor.sh kandidat, \
+  /opt/centric-tor/tor.sh abnahme, /opt/centric-tor/tor.sh ausliefern, /opt/centric-tor/tor.sh rueckweg

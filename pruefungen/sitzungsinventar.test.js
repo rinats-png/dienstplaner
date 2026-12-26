@@ -62,12 +62,18 @@ describe("Wer liest das Arbeitsmerkmal aus dem Kopf?", () => {
     /* Bekannt und begründet:
          lib/sitzungen.mjs     die Primitive (merkmalAus)
          funktionen/einrichten.mjs   Verwaltungsschlüssel (kein Sitzungsmerkmal)
-         lib/post.mjs, lib/schutz.mjs  ausgehende Aufrufe (Mailversand, Redis) */
+         lib/post.mjs, lib/schutz.mjs  ausgehende Aufrufe (Mailversand, Redis)
+         lib/intelligence/transport/http-transport.mjs  ausgehender KI-Transport (kein Sitzungszugriff)
+         lib/zahlungs-http-transport.mjs  ausgehender PSP-Transport (kein Sitzungszugriff)
+         lib/zahlungsadapter.mjs       nur SECRET_FELD_RE zur Schwärzung/Sperrung von Geheimfeldern (kein Header-Lesen) */
     expect(dateienMit(/authorization/i)).toEqual([
       "server/funktionen/einrichten.mjs",
+      "server/lib/intelligence/transport/http-transport.mjs",
       "server/lib/post.mjs",
       "server/lib/schutz.mjs",
       "server/lib/sitzungen.mjs",
+      "server/lib/zahlungs-http-transport.mjs",
+      "server/lib/zahlungsadapter.mjs",
     ]);
   });
 });
@@ -80,12 +86,16 @@ describe("Wer spricht die Sitzungsspeicher an?", () => {
   it("centric-sitzungen: nur Primitive, Prüfpunkt, Aufräumen, Raumlöschung, daten.mjs (sk:)", () => {
     expect(ohneZusatz(dateienMit(/centric-sitzungen|sitzungsSpeicher/))).toEqual([
       "server.mjs",                              // Verdrahtung des Löschlaufs
+      "server/funktionen/anmeldung.mjs",         // W5 (Konto-Testbetrieb): nur weitergereicht an testbetriebFuerAccountAnlegen — dort allein für das Rollback (raumLoeschen eines halb angelegten Raums); kein eigener Zugriff
       "server/funktionen/daten.mjs",             // sk:-Schlüssel und das Beenden gesperrter Sitzungen
+      "server/funktionen/starten.mjs",           // W6 (951f3912): nur an raumLoeschen weitergereicht — Rückbau eines eben angelegten Raums nach einem Abbruch der Selbststarts; kein eigener Zugriff
       "server/lib/kundenraumschutz.mjs",         // SI-P6: nur LESEN — Kundensitzung im offenen Fenster der Ersteinrichtung schließt das Fenster
       "server/lib/schluesselepoche.mjs",         // Bindung skbindung (Wiederherstellungsschutz der sk:)
       "server/lib/schreibhalt.mjs",              // WP-28c: nur der Name, zur Einordnung „nie halten“ (kein Zugriff)
+      "server/lib/sicherungsschluessel-ablauf.mjs", // 15.12.2026: nur LESEN — Ablaufstatus der sk:-Schlüssel (Vorwarnung)
       "server/lib/sicherungsschluessel.mjs",     // Widerruf der sk:-Schlüssel mit Vermerk (SI-P1)
       "server/lib/sitzungen.mjs",                // die Primitive
+      "server/lib/wiedereintritt-zugaenge.mjs",  // 7B: beendet vor dem Wiedereintritt die Sitzungen der Person (nur Beenden)
     ]);
   });
 
@@ -107,8 +117,14 @@ describe("Wer spricht die Sitzungsspeicher an?", () => {
     /* sk: — Primitive, daten.mjs (Sicherungsschlüssel verwalten), Raumlöschung, Widerruf (SI-P1). */
     /* schreibhalt.mjs (WP-28c): nur als Präfix der Einordnung, was gehalten wird — kein Zugriff auf die Ablage. */
     expect(sk, "sk:").toEqual(["server/funktionen/daten.mjs", "server/lib/raumloeschung.mjs",
-      "server/lib/schreibhalt.mjs", "server/lib/sicherungsschluessel.mjs", "server/lib/sitzungen.mjs"]);
+      "server/lib/schreibhalt.mjs", "server/lib/sicherungsschluessel-ablauf.mjs", "server/lib/sicherungsschluessel.mjs",
+      "server/lib/sitzungen.mjs"]);
     expect(as, "as:").toEqual(["server/lib/accountsitzungen.mjs"]);
+  });
+  it("sicherungsschluessel-ablauf.mjs liest nur: kein Schreiben, kein Löschen, kein Widerruf", () => {
+    const q = quellen.get("server/lib/sicherungsschluessel-ablauf.mjs");
+    expect(q).toBeTruthy();
+    expect(q).not.toMatch(/\.setJSON\(|\.set\(|\.delete\(|schluesselWiderrufen|bindungErneuern|\bschluesselEpoche\b/);
   });
   it("schreibhalt.mjs nennt die Sitzungsspeicher nur zur Einordnung: kein getStore, kein Import der Ablage", () => {
     const q = quellen.get("server/lib/schreibhalt.mjs");
@@ -163,9 +179,14 @@ describe("Der gemeinsame Prüfpunkt", () => {
        die fünf Pfade vor dem Hauptpfad (zugaenge, raum-loeschen,
        zugaenge-uebersicht, zugang-sperren, bestand-anlegen) und der Hauptpfad
        selbst. Kommt ein Pfad dazu, ändert sich diese Zahl — und wer sie ändert,
-       sieht hier, dass der neue Pfad den Prüfpunkt braucht. */
+       sieht hier, dass der neue Pfad den Prüfpunkt braucht.
+       W61 (B3-2): + zugaenge-gemeinsam (Leitung, nur lesend) — liest über den zentralen Leser, Sitzung als sB = lB.sitzung.
+       W198 (F32): + zugang-br-einheit (Leitung, nur mit CENTRIC_BR_GELTUNG_SERVER) — zentraler Leser, Sitzung als sE = lE.sitzung.
+       W213 (N-04 b): + zugang-br-zustaendigkeit (Leitung, nur mit CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG) — zentraler Leser, Sitzung als sZ = lZ.sitzung.
+       Eigensperre (12.12.2026): + zweite Prüfung in zugang-sperren, unter der Sperrreihe des Raums — kein neuer Pfad.
+       W14: + raum-loeschen-vorschau (Betreiber, nur lesend) — zentraler Leser, Sitzung als sB = lB.sitzung. */
     const aufrufe = t.match(/await arbeitssitzungLesen\(/g) || [];
-    expect(aufrufe.length, "Aufrufe des zentralen Lesers in daten.mjs").toBe(6);
+    expect(aufrufe.length, "Aufrufe des zentralen Lesers in daten.mjs").toBe(11);
     /* Und jede Sitzung der Pfade davor wird aus dem Ergebnis des Lesers
        genommen, nicht anders gewonnen. */
     const sBQuellen = [...t.matchAll(/const sB = ([^;\n]+);/g)].map((m) => m[1]);

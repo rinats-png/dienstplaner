@@ -7,10 +7,11 @@
    Befund angezeigt wird.
    ========================================================================== */
 import { addDays } from "./regelwerk.js";
-import { entfernungText, geoAktiv, grundText, koordinateGueltig, genauigkeitGueltig, GENAUIGKEIT_WARNUNG, INNERHALB, AUSSERHALB } from "../server/lib/geo.mjs";
+import { entfernungText, geoAktiv, grundText, koordinateGueltig, genauigkeitGueltig, einsatzortAm, dienstOrtModus, GENAUIGKEIT_WARNUNG, INNERHALB, AUSSERHALB } from "../server/lib/geo.mjs";
 import { startZuordenbar, nachtdienstOffen, heuteBerlin, uhrzeitBerlin } from "../server/lib/zeiterfassung.mjs";
 import { betriebstag } from "../server/lib/betriebszeit.mjs";
-import { vorlaeufige } from "./stempelpuffer.js";
+import { vorlaeufige, istLast } from "./stempelpuffer.js";
+import { offenerBeginn, zweitesPaar } from "../server/lib/modul-stempelabschnitt.mjs";
 
 /**
  * Die gespeicherten Stempel, ergänzt um die noch nicht quittierten aus dem
@@ -26,19 +27,42 @@ export function mitVorlaeufigen(tab, pid, ereignisse) {
   const t = { ...(tab || {}) };
   for (const ev of wartend) {
     const am = new Date(ev.erfasstAm);
+    /* W136 (c′): Wartet der Stempel wegen Last (429/503 SPEICHERN_BELEGT), trägt der vorläufige Eintrag das mit. */
+    /* Stabilisierung 15.12.: Ebenso, wenn der Server erreichbar ist, den Stempel aber nicht annimmt (503 mit Sperre, nicht lesbarem Bestand …). */
+    const last = wartetWegenLast(ev) ? { vorlaeufigLast: true } : wartetWegenStoerung(ev) ? { vorlaeufigStoerung: true } : {};
     if (!Number.isFinite(am.getTime())) continue;
     const zeit = uhrzeitBerlin(am);
     if (ev.art === "start") {
       const k = `${pid}|${heuteBerlin(am)}`;
-      if (!t[k]) t[k] = { start: zeit, startAm: ev.erfasstAm, vorlaeufig: true };
+      if (!t[k]) t[k] = { start: zeit, startAm: ev.erfasstAm, vorlaeufig: true, ...last };
+      /* Zweites Paar am geteilten Dienst (W56 D-2): angeboten wird es nur, wenn der Server es annimmt. */
+      else if (t[k].start && t[k].ende && !t[k].abschnitt2) t[k] = { ...t[k], abschnitt2: { start: zeit, startAm: ev.erfasstAm }, vorlaeufig: true, ...last };
     } else {
       const k = `${pid}|${typeof ev.datum === "string" && ev.datum ? ev.datum : heuteBerlin(am)}`;
       const e = t[k];
-      if (e && e.start && !e.ende) t[k] = { ...e, ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true };
-      else if (!e) t[k] = { ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true };
+      /* GD-B1: Eine mit dem wartenden Ende angegebene Pause bleibt am vorläufigen Eintrag — die Stempeluhr belegt das Pausenfeld des
+         zweiten Ausstempelns damit vor (pauseVorgabe), statt die erste Angabe still durch die Pause der Dienstart zu ersetzen. */
+      const pz = typeof ev.pause === "number" && Number.isFinite(ev.pause) ? { pause: ev.pause } : {};
+      if (e && e.start && !e.ende) t[k] = { ...e, ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true, ...pz, ...last };
+      else if (e && offenerBeginn(e)) t[k] = { ...e, abschnitt2: { ...e.abschnitt2, ende: zeit, endeAm: ev.erfasstAm }, vorlaeufig: true, ...last };
+      else if (!e) t[k] = { ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true, ...last };
     }
   }
   return t;
+}
+
+/**
+ * Fehlt im geladenen Bestand ein Stempel, den der Server schon quittiert hat? So bei einem zweiten Reiter desselben
+ * Geräts: Bestätigt der andere, liegt hier noch der alte Stand — die Stempeluhr böte „Einstempeln“ erneut an.
+ */
+export function stempelFehlen(m, pid, ereignisse) {
+  return (Array.isArray(ereignisse) ? ereignisse : []).some((ev) => {
+    const q = ev && ev.zustand === "bestaetigt" ? ev.quittung : null;
+    if (!pid || !q || !q.datum || !q.zeit) return false;
+    const e = ((m && m.einstempeln) || {})[`${pid}|${q.datum}`];
+    const feld = ev.art === "start" ? "start" : "ende";
+    return !(e && (e[feld] === q.zeit || (e.abschnitt2 && e.abschnitt2[feld] === q.zeit)));
+  });
 }
 
 /** Eine frische, möglichst genaue Messung je Stempelereignis (Geo-Spezifikation B4). */
@@ -62,10 +86,16 @@ function positionsGrund(fehler) {
  */
 export function positionHolen(aktiv, fertig, geolocation = (typeof navigator !== "undefined" ? navigator.geolocation : null)) {
   if (!aktiv) return fertig(null);
-  if (!geolocation) return fertig(null, "nicht_verfuegbar");
-  geolocation.getCurrentPosition(
-    (pos) => fertig({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy }),
-    (fehler) => fertig(null, positionsGrund(fehler)), POSITION_OPTIONEN);
+  if (!geolocation || typeof geolocation.getCurrentPosition !== "function") return fertig(null, "nicht_verfuegbar");
+  try {
+    geolocation.getCurrentPosition(
+      (pos) => (pos && pos.coords
+        ? fertig({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy })
+        : fertig(null, "nicht_verfuegbar")),
+      (fehler) => fertig(null, positionsGrund(fehler)), POSITION_OPTIONEN);
+  } catch {
+    return fertig(null, "nicht_verfuegbar");
+  }
 }
 
 /**
@@ -130,6 +160,10 @@ export function stempelVorgang(m, p, heuteTag, jetzt = new Date(), ereignisse = 
   const vom = p ? tab[`${p.id}|${gestern}`] : null;
   if (vom && vom.start && !vom.ende && startZuordenbar(gestern, vom.start, jetzt, vom.startAm))
     return { datum: gestern, st: vom, vortag: true, offen: true, veraltet: false };
+  /* Geteilter Dienst (W56 D-2): ein offenes zweites Paar von gestern (zweiter Abschnitt über Mitternacht). */
+  const vom2 = offenerBeginn(vom);
+  if (vom2 && vom2.abschnitt === 2 && startZuordenbar(gestern, vom2.start, jetzt, vom2.startAm))
+    return { datum: gestern, st: vom.abschnitt2, vortag: true, offen: true, veraltet: false, abschnitt: 2 };
   const st = p ? tab[`${p.id}|${heute}`] || null : null;
   /* Einstempeln am Abend vergessen (WP-17, F1/W3): Gestern war ein Dienst
      über Mitternacht geplant, für gestern gibt es keinen Stempel, und sein
@@ -139,6 +173,13 @@ export function stempelVorgang(m, p, heuteTag, jetzt = new Date(), ereignisse = 
      (zeiterfassung.mjs, nachtdienstOffen), als Ende ohne Beginn. */
   if (p && !st && nachtdienstOffen({ ...m, einstempeln: tab }, p, heute, jetzt))
     return { datum: gestern, st: null, vortag: true, offen: false, veraltet: false, nachtEnde: true };
+  /* Geteilter Dienst (W56 D-2): nach dem ersten Paar „Einstempeln“ für den zweiten Abschnitt (dieselbe Regel wie der
+     Server, zweitesPaar), danach „Ausstempeln“ für ihn. */
+  const o2 = offenerBeginn(st);
+  if (o2 && o2.abschnitt === 2)
+    return { datum: heute, st: st.abschnitt2, vortag: false, offen: true, abschnitt: 2,
+      veraltet: !startZuordenbar(heute, o2.start, jetzt, o2.startAm) };
+  if (p && zweitesPaar(m, p, heute, st, "start")) return { datum: heute, st: null, vortag: false, offen: false, veraltet: false, abschnitt: 2 };
   const offen = !!st && !!st.start && !st.ende;
   return { datum: heute, st, vortag: false, offen, veraltet: offen && !startZuordenbar(heute, st.start, jetzt, st.startAm) };
 }
@@ -168,21 +209,51 @@ export const MARKIERUNG_TEXT = Object.freeze({
   OFFLINE_ERFASST: "offline erfasst",
   GERAETEZEIT_ABWEICHEND: "Uhr des Geräts wich ab — Zeit zur Prüfung",
   OFFLINE_ALT: "offline erfasst, über 48 Stunden alt — zur Prüfung",
+  GERAETEZEIT_PRUEFEN: "Uhr dieses Geräts ließ sich nicht sicher zuordnen — Zeit zur Prüfung (technische Plausibilität, kein Vorwurf)",
   OFFLINE_PRUEFEN: "offline gestempelt — Ist-Zeit zur Prüfung",
   DAUER_NULL: "Beginn gleich Ende — Zeiten über die Korrektur eintragen",
   ZEITUMSTELLUNG: "Nacht der Zeitumstellung — Uhrzeiten passen nicht zur Dauer, Zeiten über die Korrektur eintragen",
   PAUSE_ZU_LANG: "Pause so lang wie die Anwesenheit — Zeiten und Pause über die Korrektur eintragen",
+  GETEILT_PRUEFEN: "zweites Stempelpaar des geteilten Dienstes — Ist-Zeit zur Prüfung",
   ORT_PRUEFEN: "Ort nicht bestätigt — bitte klären",
   UNGEPLANT_PRUEFUNG: "ohne geplanten Dienst — Dauer zur Bestätigung",
   PAUSE_ZU_KURZ: "Pause kürzer als gesetzlich nötig (§ 4 ArbZG / § 11 JArbSchG) — Hinweis",
   PAUSE_UNGUELTIG: "Pausenangabe ungültig — ohne Pause gespeichert",
 });
 
+/** W136 (c′): Wartet ein Ereignis, weil der Server ausgelastet war (429, 503 SPEICHERN_BELEGT) — nicht wegen des Netzes? */
+export const wartetWegenLast = (ev) => !!ev && ev.zustand === "wartet" && !!ev.fehler && istLast(ev.fehler.status, ev.fehler.code);
+
+/** Stabilisierung 15.12.: Wartet ein Ereignis, weil der Server erreichbar ist, es aber nicht annimmt (503 ohne Last: Sperre des
+    Widerrufstands, nicht lesbarer Bestand, zu großer Betrieb, Neustart; ebenso 500, 502, 504, 408)? Das ist weder „offline“ noch
+    „ausgelastet“. Nur die Anzeige: Der Puffer behandelt diese Antworten unverändert (wartet, wächst im Abstand, nichts geht verloren). */
+export const serverAntwortete = (status) => typeof status === "number" && (status >= 500 || status === 408);
+export const wartetWegenStoerung = (ev) => !!ev && ev.zustand === "wartet" && !!ev.fehler && serverAntwortete(ev.fehler.status) && !istLast(ev.fehler.status, ev.fehler.code);
+
+export const VORLAEUFIG_OFFLINE = "vorläufig (offline gespeichert)";
+export const VORLAEUFIG_LAST = "vorläufig (Server ausgelastet, wird automatisch erneut gesendet)";
+export const VORLAEUFIG_STOERUNG = "vorläufig (Server nimmt den Stempel gerade nicht an, wird automatisch erneut gesendet)";
+
+/** Text an einem vorläufigen Eintrag der Stempeluhr (mitVorlaeufigen); "" für einen gespeicherten. */
+export const vorlaeufigText = (st) => (!st || !st.vorlaeufig ? "" : st.vorlaeufigLast ? VORLAEUFIG_LAST : st.vorlaeufigStoerung ? VORLAEUFIG_STOERUNG : VORLAEUFIG_OFFLINE);
+
+/** Meldung nach dem Tippen, wenn der Stempel noch wartet (Ergebnis aus abarbeiten). */
+export function stempelWarteMeldung(art, r) {
+  const was = art === "start" ? "Einstempeln" : "Ausstempeln";
+  if (r && istLast(r.status, r.code))
+    return `${was} vorläufig — der Server ist gerade ausgelastet. Der Stempel ist auf dem Gerät gespeichert und wird automatisch erneut gesendet.`;
+  /* Stabilisierung 15.12.: Der Server ist erreichbar und nimmt den Stempel nicht an (Sperre, nicht lesbarer Bestand, zu großer Betrieb).
+     Er geht nicht verloren; die Wiederholung kommt in wachsendem Abstand von selbst. */
+  if (r && serverAntwortete(r.status))
+    return `${was} vorläufig — der Server nimmt den Stempel gerade nicht an. Der Stempel ist auf dem Gerät gespeichert und wird automatisch erneut gesendet. Bleibt es dabei, bitte die Betriebsleitung verständigen.`;
+  return `${was} vorläufig (offline gespeichert) — wird gesendet, sobald Netz da ist.`;
+}
+
 /** Anzeigetext eines Stempelereignisses im Puffer (WP-07). */
 export function pufferZustandText(ev) {
   if (!ev) return "";
-  if (ev.zustand === "wartet") return "vorläufig (offline gespeichert)";
-  if (ev.zustand === "bestaetigt") return "bestätigt";
+  if (ev.zustand === "wartet") return wartetWegenLast(ev) ? VORLAEUFIG_LAST : wartetWegenStoerung(ev) ? VORLAEUFIG_STOERUNG : VORLAEUFIG_OFFLINE;
+  if (ev.zustand === "bestaetigt") return "übertragen";      // Quittung des Servers, keine Prüfung der Zeit
   if (ev.zustand === "abgelehnt") return `abgelehnt: ${(ev.fehler && ev.fehler.grund) || "ohne Angabe"}`;
   return "";
 }
@@ -206,6 +277,7 @@ export function geoAnzeige(eintrag, phase) {
     const basis = { entfernung: geo.entfernungGerundet != null ? entfernungText(geo.entfernungGerundet) : KLASSE[geo.abstandsklasse] || "",
       genauigkeit: geo.genauigkeitM ?? null,
       warnung: !!geo.genauigkeitWarnung, referenz: geo.referenz && geo.referenz.name ? geo.referenz.name : null,
+      referenzQuelle: geo.referenz && geo.referenz.quelle === "zuordnung" ? "zuordnung" : null,
       /* B11: bei „nicht bewertbar" der Grund als Klartext. */
       grundText: geo.status === INNERHALB || geo.status === AUSSERHALB ? "" : grundText(geo.grund) };
     if (geo.status === INNERHALB) return { symbol: HAKEN, ton: "ok", text: "Standort bestätigt", ...basis };
@@ -221,4 +293,42 @@ export function geoAnzeige(eintrag, phase) {
   if (innerhalb === true) return { symbol: HAKEN, ton: "ok", text: "Standort bestätigt", ...leer };
   if (innerhalb === false) return { symbol: "!", ton: "warn", text: "Standort abweichend", ...leer };
   return { symbol: "?", ton: "text", text: "Standort nicht bewertbar", ...leer };
+}
+
+/**
+ * Neutrale Anzeige des wirksamen Ortsmodus für (Person, Tag, Dienstart) —
+ * zuerst m.einsatzortAm, sonst Dienstart. Liest m.einsatzorte (Planung/Leitung)
+ * oder m.eigeneEinsatzorte (Beschäftigte/SV, ohne Koordinaten). Keine Ortsprüfung.
+ * @param {any} m @param {any} person @param {string} datum @param {any} dienstart
+ */
+export function einsatzortAnzeige(m, person, datum, dienstart) {
+  const dId = dienstart && dienstart.id !== undefined && dienstart.id !== null ? String(dienstart.id) : null;
+  const zuordnung = einsatzortAm(m, person, datum, dId);
+  const findeOrt = (id) => {
+    if (typeof id !== "string" || !id) return null;
+    if (Array.isArray(m && m.einsatzorte)) return m.einsatzorte.find((o) => o && o.id === id) || null;
+    const eigene = m && m.eigeneEinsatzorte && typeof m.eigeneEinsatzorte === "object" ? m.eigeneEinsatzorte : null;
+    return eigene && Object.prototype.hasOwnProperty.call(eigene, id) ? eigene[id] : null;
+  };
+  if (zuordnung) {
+    if (zuordnung.ungueltig) return { art: "einsatzort", quelle: "zuordnung", label: "Einsatzort nicht nutzbar", ungueltig: true };
+    if (zuordnung.ortModus === "aussendienst") return { art: "aussendienst", quelle: "zuordnung", label: "Außendienst", ungueltig: false };
+    if (zuordnung.ortModus === "standort") return { art: "standort", quelle: "zuordnung", label: "Standort der Einheit", ungueltig: false };
+    const ort = findeOrt(zuordnung.einsatzortId);
+    if (!ort) return { art: "einsatzort", quelle: "zuordnung", label: "Einsatzort nicht nutzbar", ungueltig: true };
+    return { art: "einsatzort", quelle: "zuordnung", label: ort.name || ort.id, ungueltig: ort.aktiv === false };
+  }
+  const modus = dienstOrtModus(dienstart);
+  if (modus === "aussendienst") return { art: "aussendienst", quelle: "dienstart", label: "Außendienst", ungueltig: false };
+  if (modus === "einsatzort") {
+    const eoId = dienstart && typeof dienstart.einsatzortId === "string" ? dienstart.einsatzortId : null;
+    const ort = findeOrt(eoId);
+    if (!ort) {
+      /* Beschäftigte/SV erhalten m.einsatzorte nicht (WP-20): nicht fälschlich als „nicht nutzbar“ melden. */
+      if (!Array.isArray(m && m.einsatzorte) && eoId) return { art: "einsatzort", quelle: "dienstart", label: "Einsatzort (Dienstart)", ungueltig: false };
+      return { art: "einsatzort", quelle: "dienstart", label: "Einsatzort nicht nutzbar", ungueltig: true };
+    }
+    return { art: "einsatzort", quelle: "dienstart", label: ort.name || ort.id, ungueltig: ort.aktiv === false };
+  }
+  return { art: "standort", quelle: "dienstart", label: "Standort der Einheit", ungueltig: false };
 }

@@ -126,6 +126,8 @@ function gleich(a, b) {
 export function codePruefen(geheimnis, code, ms, letzterSchritt = -1) {
   const c = String(code ?? "").replace(/\s/g, "");
   if (!/^\d{6}$/.test(c)) return { ok: false };
+  if (!Number.isFinite(ms) || ms < 0) return { ok: false };
+  if (!Number.isInteger(letzterSchritt) || letzterSchritt < -1) return { ok: false };
   const jetzt = schrittZu(ms);
   let treffer = -1;
   for (let d = -FENSTER; d <= FENSTER; d++) {
@@ -349,6 +351,124 @@ export async function faktorEpoche() {
   return { gebunden: true, epoche: null };
 }
 
+/* E7-1 (Betreiberentscheidung 2026-12-03): Abgelöste und widerrufene Faktoren und Codesätze leben nach einem
+   Rücksprung der Ablage nie wieder auf. Die Ablage allein kann das nicht leisten: Eine ältere Sicherung zeigt den
+   alten Faktor (und seine Codes) wieder als aktiv. Deshalb kommt jede Ablösung — Gerätewechsel, Abschalten, Ersatz
+   nach einem Verlustfall, Übergabe durch den Betreiber, neue Wiederherstellungscodes — als HMAC-Kennung ins
+   Konto-Widerrufbuch (kontowiderrufbuch.mjs, Abschnitt `abgeloest`, unter CENTRIC_ZUSTAND, nie zurückgespielt).
+   Die Kennung hängt an der Stelle, nie am Geheimnis: Faktor-id und Einrichtungsgeneration (zufällig je Einrichtung,
+   faktorKennungAus), für Codes zusätzlich der Satz. Jede Prüfung eines aktiven Faktors (Anmeldung, Freigabe,
+   Gerätewechsel, neue Codes) fragt das Buch; steht der Faktor oder Satz darin: abgewiesen (`abgeloest`). Ist das Buch
+   nicht prüfbar (fehlt, beschädigt, gehört nicht zur Ablage): `buch` — kein Durchlass (fail-closed, Aufrufer 503).
+   Der Verlustweg (WR-3) bleibt: Er braucht den alten Faktor nicht, sondern ersetzt ihn.
+   Dunkel ausgeliefert: EINGETRAGEN wird überall außer in NODE_ENV=development/test (dort nur auf Wunsch einer
+   Prüfung), damit das Buch ab sofort vollständig ist. GEPRÜFT wird erst mit CENTRIC_ABLOESEBUCH=true (nur genau
+   `true`, bei jedem Aufruf gelesen; Aktivierung durch den Betreiber nach Review). */
+/** @typedef {{pruefen: (store: any, teile: string[]) => Promise<boolean>,
+ *   vermerken: (store: any, teile: string[], grund: string) => Promise<{geschrieben: boolean}>,
+ *   vormerken?: (store: any, teile: string[], neu: string[], grund: string) => Promise<string|null>,
+ *   verwerfen?: (store: any, marke: string, zahl: number) => Promise<void>}} Abloesebuch */
+/** @type {Abloesebuch} */
+export const ABLOESEBUCH_VORGABE = Object.freeze({
+  pruefen: async (store, teile) => (await import("./kontowiderrufbuch.mjs")).abgeloestImBuch(store, teile),
+  vermerken: async (store, teile, grund) => (await import("./kontowiderrufbuch.mjs")).abloesungVermerken(store, teile, grund),
+  /* W13 (a): zweiphasig — vor der Ablage vormerken, bei gescheitertem Schreiben verwerfen. */
+  vormerken: async (store, teile, neu, grund) => (await import("./kontowiderrufbuch.mjs")).abloesungVormerken(store, teile, neu, grund),
+  verwerfen: async (store, marke, zahl) => (await import("./kontowiderrufbuch.mjs")).vormerkVerwerfen(store, marke, zahl),
+});
+/** @type {Abloesebuch|null|undefined} */
+let abloeseQuelle;
+/**
+ * Quelle des Ablösebuchs setzen (Prüfungen). `undefined` stellt die Vorgabe wieder her, `null` schaltet ab.
+ * @param {Abloesebuch|null|undefined} q
+ */
+export function abloesebuchQuelle(q) { abloeseQuelle = q; }
+/** Trägt die Vorgabe in dieser Umgebung ein? (außerhalb von development/test immer) */
+export const abloesebuchGebunden = (env = process.env) =>
+  !ENTWICKLUNGSUMGEBUNGEN.includes(String(env.NODE_ENV || "").trim().toLowerCase());
+/** Prüft die Vorgabe? Nur gebunden UND mit CENTRIC_ABLOESEBUCH=true (dunkel ausgeliefert). */
+export const abloesebuchPrueftAn = (env = process.env) => abloesebuchGebunden(env) && env.CENTRIC_ABLOESEBUCH === "true";
+/** @param {"pruefen"|"vermerken"} wozu */
+const abloesebuch = (wozu) => {
+  if (abloeseQuelle !== undefined) return abloeseQuelle;
+  if (!abloesebuchGebunden()) return null;
+  return wozu === "vermerken" || abloesebuchPrueftAn() ? ABLOESEBUCH_VORGABE : null;
+};
+
+/**
+ * Z10 (W27): Ist das Ablösebuch WIRKSAM — gebunden und jetzt prüfbar? "aus": nicht gebunden bzw. Prüfung nicht
+ * eingeschaltet; "buch": gebunden, aber nicht prüfbar (fehlt, beschädigt, Siegel, Rücksprung, Sicherungsstatus);
+ * "ok": wirksam. Liest das Buch mit einem Probeteil, schreibt nichts.
+ * @param {any} store @returns {Promise<"aus"|"buch"|"ok">}
+ */
+export async function abloesebuchWirksam(store) {
+  const b = abloesebuch("pruefen");
+  if (!b) return "aus";
+  try { await b.pruefen(store, ["z10|probe"]); return "ok"; } catch { return "buch"; }
+}
+
+/** Die Teile, unter denen ein aktiver Faktor (und mit `satz` sein jetziger Codesatz) im Buch steht. */
+function abloeseTeile(id, e, { satz = false } = {}) {
+  const fk = faktorKennungAus(e);
+  if (!fk || !fk.startsWith("g:")) return [];
+  const teile = [`faktor|${id}|${fk}`];
+  if (satz && e.wiederherstellung) {
+    const w = e.wiederherstellung;
+    teile.push(`whsatz|${id}|${fk}|${istV2(w) && Number.isInteger(w.generation) ? w.generation : "v1"}`);
+  }
+  return teile;
+}
+
+/**
+ * W13 (e): Eine AUSSTEHENDE Einrichtung (auch nach einem Verlustfall, `v:`) oder ein offener Gerätewechsel steht unter
+ * einem Teil, der am verschlüsselten Geheimnis hängt (Prüfsumme des Chiffrats, nie das Geheimnis). Mit der Bestätigung
+ * ist er verbraucht und kommt ins Buch: Eine Sicherung aus dem Einrichtungsfenster (EINRICHTUNG_FRIST_MS) lässt sich
+ * danach nicht noch einmal mit dem alten Geheimnis abschließen.
+ */
+const einrichtungsTeil = (id, blob) => (blob
+  ? `einrichtung|${id}|${createHash("sha256").update(JSON.stringify(blob)).digest("hex")}` : null);
+
+/** Wie abloesungBefund, aber für feste Teile. */
+async function teileBefund(store, teile) {
+  const b = abloesebuch("pruefen");
+  if (!b || !teile.length) return null;
+  try { return (await b.pruefen(store, teile)) ? "abgeloest" : null; } catch { return "buch"; }
+}
+
+/** Steht der aktive Faktor (bzw. Satz) im Ablösebuch? null: nein (oder ungebunden); "abgeloest"; "buch": nicht prüfbar. */
+async function abloesungBefund(store, id, e, o = {}) {
+  const b = abloesebuch("pruefen");
+  if (!b) return null;
+  const teile = abloeseTeile(id, e, o);
+  if (!teile.length) return null;
+  try { return (await b.pruefen(store, teile)) ? "abgeloest" : null; } catch { return "buch"; }
+}
+
+/** Abgelöste Teile ins Buch (nach dem Schreiben der Ablage). Wirft nie (Nachtrag und /gesund im Buch selbst). */
+async function abloesungFesthalten(store, teile, grund) {
+  const b = abloesebuch("vermerken");
+  if (!b || !teile.length) return;
+  try { await b.vermerken(store, teile, grund); } catch { /* der Nachtrag des Buchs hält es fest */ }
+}
+
+/**
+ * W13 (a): Die Ablage zweiphasig schreiben — VOR `arbeit` (dem Schreiben der Ablage) die abzulösenden Teile mit den
+ * Teilen des neuen Zustands vormerken; wirft `arbeit`, die Vormerkung verwerfen (niemand wird ausgesperrt, weil die
+ * Ablage nicht schreibbar war) und den Fehler weitergeben. Bestätigt wird danach mit abloesungFesthalten.
+ * @template T @param {any} store @param {string[]} teile @param {string[]} neu @param {string} grund
+ * @param {() => Promise<T>} arbeit @returns {Promise<T>}
+ */
+async function zweiphasig(store, teile, neu, grund, arbeit) {
+  const b = abloesebuch("vermerken");
+  let marke = null;
+  if (b && b.vormerken && teile.length) { try { marke = await b.vormerken(store, teile, neu, grund); } catch { marke = null; } }
+  try { return await arbeit(); }
+  catch (e) {
+    if (marke && b && b.verwerfen) { try { await b.verwerfen(store, marke, teile.length); } catch { /* Frist */ } }
+    throw e;
+  }
+}
+
 /** Der Ablageteil `wiederherstellung` in Fassung 2. */
 const whStruktur = (w, generation, ms, ep = /** @type {any} */ ({ gebunden: false })) => ({ v: 2, generation,
   erzeugt: new Date(ms).toISOString(), kdf: { ...WH_KDF }, verbrauchtZahl: 0, eintraege: w.eintraege,
@@ -412,7 +532,7 @@ const ausstehendGueltig = (e, ms) => !!(e && e.stand === "ausstehend" && Number.
  * `wiederherstellungNeuNoetig`: aktiv, aber nicht in Fassung 2 — Aufforderung zur Neugenerierung.
  * @returns {Promise<{aktiv: boolean, ausstehend: boolean, ausstehendSeitMin: number|null, wiederherstellungUebrig: number,
  *   wiederherstellungFassung: number|null, wiederherstellungNeuNoetig: boolean, ausVerlust: boolean,
- *   faktorKennung: string|null, ruecksprungSperre: boolean}>}
+ *   faktorKennung: string|null, aktiviertMs: number|null, ruecksprungSperre: boolean, uebergeben: boolean}>}
  */
 export async function zweifaktorStand(store, id, ms = Date.now()) {
   const e = await store.get(SCHLUESSEL(id), { type: "json" });
@@ -434,9 +554,14 @@ export async function zweifaktorStand(store, id, ms = Date.now()) {
     ausVerlust: !!(e && e.stand === "ausstehend" && typeof e.verlustFall === "string" && e.verlustFall),
     /** WR-3: woran ein Verlustfall den Faktor bindet — wechselt mit jeder Einrichtung. */
     faktorKennung: faktorKennungAus(e),
+    /** H1 (W6): wann der jetzige Faktor aktiviert wurde (ms), sonst null — eine Freigabe zählt nur mit einem Faktor,
+        der vor der Eröffnung des Falls bestand. */
+    aktiviertMs: aktiv && Number.isFinite(Date.parse(e.aktiviert)) ? Date.parse(e.aktiviert) : null,
     /** BE-2 A1 (kontowiderrufbuch.mjs, sperrFaktor): gesperrter Platzhalter für einen nach einem Rücksprung fehlenden
         Pflicht-Faktor — aktiv, ohne Geheimnis; nichts besteht ihn. */
     ruecksprungSperre: !!(e && e.ruecksprungSperre === true),
+    /** Entscheidung (4), Option A: vom Betreiber offline übergeben — bis zum Gerätewechsel nur der Wechselweg. */
+    uebergeben: !!(aktiv && typeof e.uebergeben === "string" && e.uebergeben),
   };
 }
 
@@ -504,20 +629,133 @@ export async function zweifaktorBestaetigen(store, id, code, ms = Date.now()) {
   /* WR-2: Die Codes tragen die Schlüsselepoche. Ist sie nicht feststellbar, wird nicht aktiviert (fail-closed). */
   const ep = await whEpoche();
   if (ep.gebunden && !ep.epoche) return { fehler: "epoche" };
-  return unterSperre(id, async () => {
+  /** @type {any} */
+  const r = await unterSperre(id, async () => {
     const e = await store.get(SCHLUESSEL(id), { type: "json" });
     if (!ausstehendGueltig(e, ms)) return { fehler: "nichts-ausstehend" };
+    /* W13 (e): schon einmal bestätigt (und seither abgelöst)? Dann nie wieder. */
+    const teil = einrichtungsTeil(id, e.geheimnis);
+    const befund = await teileBefund(store, teil ? [teil] : []);
+    if (befund) return { fehler: befund };
     const roh = entschluesseln(e.geheimnis, id);
     if (!roh) return { fehler: "pfeffer" };
     const p = codePruefen(roh, code, ms, e.letzterSchritt ?? -1);
     if (!p.ok) return { fehler: "code" };
     const generation = randomBytes(16).toString("hex");
     const w = await wiederherstellungErzeugen(id, 1, generation);
-    await store.setJSON(SCHLUESSEL(id), { ...e, stand: "aktiv", letzterSchritt: p.schritt,
+    const neuerEintrag = { ...e, stand: "aktiv", letzterSchritt: p.schritt,
       geheimnis: kapselNeu(e.geheimnis, roh, id), wiederherstellung: whStruktur(w, 1, ms, ep),
-      aktiviert: new Date().toISOString(), generation });
-    return { ok: true, wiederherstellung: w.klar };
+      aktiviert: new Date(ms).toISOString(), generation };
+    const verbraucht = teil ? [teil] : [];
+    await zweiphasig(store, verbraucht, abloeseTeile(id, neuerEintrag), "eingerichtet",
+      () => store.setJSON(SCHLUESSEL(id), neuerEintrag));
+    return { ok: true, wiederherstellung: w.klar, verbraucht };
   });
+  if (r.ok) { await abloesungFesthalten(store, r.verbraucht || [], "eingerichtet"); delete r.verbraucht; }
+  return r;
+}
+
+/**
+ * E-16, Gerätewechsel: Ein NEUES Geheimnis neben dem aktiven Faktor vormerken. Verlangt einen frischen TOTP-Code des
+ * jetzigen Faktors (sechs Ziffern; kein Wiederherstellungscode, kein Nachweis — Entscheidungen 8 und 9), geprüft unter
+ * der Sperre je id; der Zeitschritt ist danach verbraucht. Der aktive Faktor bleibt unverändert gültig, bis der Wechsel
+ * mit einem Code aus dem neuen Gerät bestätigt ist (zweifaktorWechselBestaetigen) — es gibt keinen Zwischenstand ohne
+ * Faktor und keine Aussperrung durch einen abgebrochenen Wechsel. Ein neuer Wechsel ersetzt einen offenen.
+ * @returns {Promise<{ok: true, geheimnis: string, otpauth: string}|{ok: false, fehler: string}>}
+ */
+export async function zweifaktorWechselBeginnen(store, id, konto, code, ms = Date.now()) {
+  if (!zweifaktorMoeglich()) return { ok: false, fehler: "pfeffer" };
+  return unterSperre(id, async () => {
+    const e = await store.get(SCHLUESSEL(id), { type: "json" });
+    if (!e || e.stand !== "aktiv" || e.ruecksprungSperre === true) return { ok: false, fehler: "nicht-aktiv" };
+    const befund = await abloesungBefund(store, id, e);
+    if (befund) return { ok: false, fehler: befund };
+    const c = String(code ?? "").replace(/\s/g, "");
+    if (!/^\d{6}$/.test(c)) return { ok: false, fehler: "code" };
+    const roh = entschluesseln(e.geheimnis, id);
+    if (!roh) return { ok: false, fehler: "pfeffer" };
+    const p = codePruefen(roh, c, ms, e.letzterSchritt ?? -1);
+    if (!p.ok) return { ok: false, fehler: p.wiederholt ? "wiederholt" : "code" };
+    const neu = randomBytes(20);
+    await store.setJSON(SCHLUESSEL(id), { ...e, letzterSchritt: p.schritt, geheimnis: kapselNeu(e.geheimnis, roh, id),
+      wechsel: { geheimnis: verschluesseln(neu, id), begonnen: new Date(ms).toISOString(), generation: e.generation || null } });
+    const b32 = base32Kodieren(neu);
+    return { ok: true, geheimnis: b32, otpauth: otpauthAdresse(b32, konto) };
+  });
+}
+
+/**
+ * E-16, Gerätewechsel abschließen: Code aus dem NEUEN Gerät (innerhalb von EINRICHTUNG_FRIST_MS nach dem Beginn, an die
+ * Generation gebunden, die beim Beginn aktiv war). Dann in EINEM Schreibvorgang unter der Sperre: neues Geheimnis,
+ * neue Generation (alle Nachweise und Verlustfälle des alten Faktors werden wertlos), neue Wiederherstellungscodes —
+ * keiner der alten gilt mehr. Die Codes verlassen den Server genau hier, einmal.
+ * @returns {Promise<{ok: true, wiederherstellung: string[]}|{ok: false, fehler: string}>}
+ */
+/**
+ * E-16 (Review W10 L-13): Würde dieser Code den offenen Wechsel bestätigen? Prüft unter der Sperre, speichert nichts —
+ * damit der Aufrufer erst DANACH alle Sitzungen beendet (sonst meldete schon das Passwort allein den Inhaber überall ab).
+ * @returns {Promise<{ok: boolean, fehler?: string}>}
+ */
+export async function zweifaktorWechselVorpruefen(store, id, code, ms = Date.now()) {
+  return unterSperre(id, async () => {
+    const e = await store.get(SCHLUESSEL(id), { type: "json" });
+    if (!e || e.stand !== "aktiv" || e.ruecksprungSperre === true) return { ok: false, fehler: "nicht-aktiv" };
+    const befund = await abloesungBefund(store, id, e);
+    if (befund) return { ok: false, fehler: befund };
+    const w = wechselOffen(e, ms);
+    if (!w) return { ok: false, fehler: "kein-wechsel" };
+    /* W13 (e): ein offener Wechsel aus einer Sicherung, der schon einmal bestätigt wurde: nie wieder. */
+    const wteil = einrichtungsTeil(id, w.geheimnis);
+    const wbefund = await teileBefund(store, wteil ? [wteil] : []);
+    if (wbefund) return { ok: false, fehler: wbefund };
+    const roh = entschluesseln(w.geheimnis, id);
+    if (!roh) return { ok: false, fehler: "pfeffer" };
+    return codePruefen(roh, String(code ?? "").replace(/\s/g, ""), ms, -1).ok ? { ok: true } : { ok: false, fehler: "code" };
+  });
+}
+
+/** Der offene, noch gültige Wechsel am aktiven Eintrag (an die Generation beim Beginn gebunden), sonst null. */
+function wechselOffen(e, ms) {
+  const w = e && e.wechsel;
+  return w && typeof w === "object" && w.geheimnis && Number.isFinite(Date.parse(w.begonnen))
+    && Date.parse(w.begonnen) + EINRICHTUNG_FRIST_MS > ms && (w.generation || null) === (e.generation || null) ? w : null;
+}
+
+export async function zweifaktorWechselBestaetigen(store, id, code, ms = Date.now()) {
+  const ep = await whEpoche();
+  if (ep.gebunden && !ep.epoche) return { ok: false, fehler: "epoche" };
+  /** @type {string[]} */ let abgeloest = [];
+  const r = await unterSperre(id, async () => {
+    const e = await store.get(SCHLUESSEL(id), { type: "json" });
+    if (!e || e.stand !== "aktiv" || e.ruecksprungSperre === true) return { ok: false, fehler: "nicht-aktiv" };
+    const befund = await abloesungBefund(store, id, e);
+    if (befund) return { ok: false, fehler: befund };
+    const w = wechselOffen(e, ms);
+    if (!w) return { ok: false, fehler: "kein-wechsel" };
+    /* W13 (e): ein offener Wechsel aus einer Sicherung, der schon einmal bestätigt wurde: nie wieder. */
+    const wteil = einrichtungsTeil(id, w.geheimnis);
+    const wbefund = await teileBefund(store, wteil ? [wteil] : []);
+    if (wbefund) return { ok: false, fehler: wbefund };
+    const roh = entschluesseln(w.geheimnis, id);
+    if (!roh) return { ok: false, fehler: "pfeffer" };
+    const p = codePruefen(roh, String(code ?? "").replace(/\s/g, ""), ms, -1);
+    if (!p.ok) return { ok: false, fehler: "code" };
+    abgeloest = [...abloeseTeile(id, e, { satz: true }), ...(wteil ? [wteil] : [])];
+    const generation = randomBytes(16).toString("hex");
+    const wh = await wiederherstellungErzeugen(id, 1, generation);
+    const rest = { ...e };
+    delete rest.wechsel;
+    delete rest.uebergeben;   /* Option A: Mit dem Wechsel endet die Kenntnis des Betreibers vom Geheimnis. */
+    const neuerEintrag = { ...rest, stand: "aktiv", letzterSchritt: p.schritt,
+      geheimnis: kapselNeu(w.geheimnis, roh, id), wiederherstellung: whStruktur(wh, 1, ms, ep),
+      aktiviert: new Date(ms).toISOString(), generation, gewechselt: new Date(ms).toISOString() };
+    await zweiphasig(store, abgeloest, abloeseTeile(id, neuerEintrag, { satz: true }), "faktor-gewechselt",
+      () => store.setJSON(SCHLUESSEL(id), neuerEintrag));
+    return { ok: true, wiederherstellung: wh.klar };
+  });
+  /* E7-1: der alte Faktor samt seinen Codes ins Ablösebuch (nach der Ablage). */
+  if (r.ok) await abloesungFesthalten(store, abgeloest, "faktor-gewechselt");
+  return r;
 }
 
 /** Abgelaufene Nachweise entfernen — beim Ausstellen und Prüfen, nebenbei. */
@@ -554,8 +792,11 @@ export async function zweifaktorPruefen(store, id, { code, nachweis, nachweisErl
     if (n && !abgelaufen && n.id === id) {
       /* Nur für die Einrichtung, für die er ausgestellt wurde. */
       const e = await store.get(SCHLUESSEL(id), { type: "json" });
-      if (e && e.stand === "aktiv" && e.generation && n.generation === e.generation)
+      if (e && e.stand === "aktiv" && e.generation && n.generation === e.generation) {
+        const befund = await abloesungBefund(store, id, e);
+        if (befund) return { ok: false, grund: befund };
         return { ok: true, art: "nachweis" };
+      }
     }
     nachweiseRaeumen(store, ms).catch(() => {});
     return { ok: false, grund: "nachweis" };
@@ -568,6 +809,9 @@ export async function zweifaktorPruefen(store, id, { code, nachweis, nachweisErl
     const e = await store.get(SCHLUESSEL(id), { type: "json" });
     if (!e || e.stand !== "aktiv") return { ok: false, grund: "nicht-aktiv" };
     const c = String(code).trim();
+    /* E7-1: abgelöster Faktor (mit einem Code auch: abgelöster Satz) — nie, gleich was die Ablage zeigt. */
+    const befund = await abloesungBefund(store, id, e, { satz: !alsTotp });
+    if (befund) return { ok: false, grund: befund };
     /* Sechs Ziffern sind TOTP; alles andere geht in die Codeprüfung. */
     if (/^\d{6}$/.test(c.replace(/\s/g, ""))) {
       const roh = entschluesseln(e.geheimnis, id);
@@ -651,9 +895,12 @@ export async function wiederherstellungNeu(store, id, code, ms = Date.now()) {
      ergeben genau einen neuen Satz (der zweite scheitert am verbrauchten Zeitschritt), und ein gleichzeitiges Einlösen
      eines alten Codes liegt entweder ganz davor oder scheitert danach. Scheitert das Schreiben, bleibt der alte Satz
      unverändert gültig und es verlässt kein neuer Code den Server (der Fehler geht an den Aufrufer). */
-  return unterSperre(id, async () => {
+  /** @type {string[]} */ let abgeloest = [];
+  const r = await unterSperre(id, async () => {
     const e = await store.get(SCHLUESSEL(id), { type: "json" });
     if (!e || e.stand !== "aktiv") return { ok: false, fehler: "nicht-aktiv" };
+    const befund = await abloesungBefund(store, id, e);
+    if (befund) return { ok: false, fehler: befund };
     const c = String(code ?? "").replace(/\s/g, "");
     if (!/^\d{6}$/.test(c)) return { ok: false, fehler: "code" };
     const roh = entschluesseln(e.geheimnis, id);
@@ -661,12 +908,18 @@ export async function wiederherstellungNeu(store, id, code, ms = Date.now()) {
     const p = codePruefen(roh, c, ms, e.letzterSchritt ?? -1);
     if (!p.ok) return { ok: false, fehler: p.wiederholt ? "wiederholt" : "code" };
     const alt = e.wiederherstellung;
+    /* E7-1: nur der bisherige Satz ist abgelöst, der Faktor bleibt. */
+    abgeloest = abloeseTeile(id, e, { satz: true }).slice(1);
     const generation = (istV2(alt) && Number.isInteger(alt.generation) ? alt.generation : 0) + 1;
     const w = await wiederherstellungErzeugen(id, generation, String(e.generation ?? ""));
-    await store.setJSON(SCHLUESSEL(id), { ...e, letzterSchritt: p.schritt,
-      geheimnis: kapselNeu(e.geheimnis, roh, id), wiederherstellung: whStruktur(w, generation, ms, ep) });
+    const neuerEintrag = { ...e, letzterSchritt: p.schritt,
+      geheimnis: kapselNeu(e.geheimnis, roh, id), wiederherstellung: whStruktur(w, generation, ms, ep) };
+    await zweiphasig(store, abgeloest, abloeseTeile(id, neuerEintrag, { satz: true }).slice(1), "codes-ersetzt",
+      () => store.setJSON(SCHLUESSEL(id), neuerEintrag));
     return { ok: true, wiederherstellung: w.klar, generation };
   });
+  if (r.ok) await abloesungFesthalten(store, abgeloest, "codes-ersetzt");
+  return r;
 }
 
 /** Einen Nachweis ausstellen — nur nach einer bestandenen Code-Prüfung aufrufen. */
@@ -697,15 +950,56 @@ export async function nachweisAusstellen(store, id, ms = Date.now()) {
 export async function zweifaktorNachVerlustNeu(store, id, konto, { erwartet, fall }) {
   if (!zweifaktorMoeglich()) return { ok: false, fehler: "pfeffer" };
   if (typeof erwartet !== "string" || !erwartet || typeof fall !== "string" || !fall) return { ok: false, fehler: "geaendert" };
-  return unterSperre(id, async () => {
+  /** @type {string[]} */ let abgeloest = [];
+  const r = await unterSperre(id, async () => {
     const e = await store.get(SCHLUESSEL(id), { type: "json" });
     if (faktorKennungAus(e) !== erwartet) return { ok: false, fehler: "geaendert" };
+    abgeloest = abloeseTeile(id, e, { satz: true });
     const roh = randomBytes(20);
-    await store.setJSON(SCHLUESSEL(id), { stand: "ausstehend", geheimnis: verschluesseln(roh, id),
-      letzterSchritt: -1, wiederherstellung: null, begonnen: new Date().toISOString(), verlustFall: fall });
+    await zweiphasig(store, abgeloest, [], "verlust-ersetzt", () => store.setJSON(SCHLUESSEL(id), { stand: "ausstehend",
+      geheimnis: verschluesseln(roh, id), letzterSchritt: -1, wiederherstellung: null, begonnen: new Date().toISOString(),
+      verlustFall: fall }));
     const b32 = base32Kodieren(roh);
     return { ok: true, geheimnis: b32, otpauth: otpauthAdresse(b32, konto) };
   });
+  /* E7-1: der verlorene Faktor gilt auch nach einem Rücksprung nie wieder. */
+  if (r.ok) await abloesungFesthalten(store, abgeloest, "verlust-ersetzt");
+  return r;
+}
+
+/**
+ * Entscheidung (4), Option A (Koordination 2026-12-03): Offline durch den Betreiber — ein NEUER aktiver Faktor mit
+ * neuer Einrichtungsgeneration und neuen Wiederherstellungscodes, markiert „übergeben“. Der alte Faktor, seine Codes
+ * und Nachweise gelten nicht mehr. Das Geheimnis und die Codes verlassen die Funktion genau einmal (für die persönliche
+ * Übergabe); gespeichert wird nur verschlüsselt bzw. als Prüfwert. Der Aufrufer erzwingt den Gerätewechsel.
+ * Nur für werkzeug/kontofaktor-uebergeben.mjs (Server gestoppt).
+ * @returns {Promise<{ok: true, geheimnis: string, otpauth: string, wiederherstellung: string[]}|{ok: false, fehler: string}>}
+ */
+export async function zweifaktorUebergabeNeu(store, id, konto, ms = Date.now()) {
+  if (!zweifaktorMoeglich()) return { ok: false, fehler: "pfeffer" };
+  const ep = await whEpoche();
+  if (ep.gebunden && !ep.epoche) return { ok: false, fehler: "epoche" };
+  /** @type {string[]} */ let abgeloest = [];
+  const r = await unterSperre(id, async () => {
+    const { blobs } = await store.list({ prefix: "zweifaktor-nachweis:" });
+    for (const b of blobs) {
+      const n = await store.get(b.key, { type: "json" }).catch(() => null);
+      if (n && n.id === id) await store.delete(b.key);
+    }
+    abgeloest = abloeseTeile(id, await store.get(SCHLUESSEL(id), { type: "json" }), { satz: true });
+    const roh = randomBytes(20);
+    const generation = randomBytes(16).toString("hex");
+    const wh = await wiederherstellungErzeugen(id, 1, generation);
+    const am = new Date(ms).toISOString();
+    const neuerEintrag = { stand: "aktiv", geheimnis: verschluesseln(roh, id), letzterSchritt: -1,
+      wiederherstellung: whStruktur(wh, 1, ms, ep), aktiviert: am, generation, uebergeben: am };
+    await zweiphasig(store, abgeloest, abloeseTeile(id, neuerEintrag, { satz: true }), "uebergeben",
+      () => store.setJSON(SCHLUESSEL(id), neuerEintrag));
+    const b32 = base32Kodieren(roh);
+    return { ok: true, geheimnis: b32, otpauth: otpauthAdresse(b32, konto), wiederherstellung: wh.klar };
+  });
+  if (r.ok) await abloesungFesthalten(store, abgeloest, "uebergeben");
+  return r;
 }
 
 /**
@@ -736,13 +1030,18 @@ export async function zweifaktorEinrichtungVerwerfen(store, id) {
  * offline; ein Fehlerpfad nimmt zweifaktorEinrichtungVerwerfen (PR #179).
  */
 export async function zweifaktorAbschalten(store, id) {
-  return unterSperre(id, async () => {
+  /** @type {string[]} */ let abgeloest = [];
+  const r = await unterSperre(id, async () => {
     const { blobs } = await store.list({ prefix: "zweifaktor-nachweis:" });
     for (const b of blobs) {
       const n = await store.get(b.key, { type: "json" }).catch(() => null);
       if (n && n.id === id) await store.delete(b.key);
     }
-    await store.delete(SCHLUESSEL(id));
+    abgeloest = abloeseTeile(id, await store.get(SCHLUESSEL(id), { type: "json" }), { satz: true });
+    await zweiphasig(store, abgeloest, [], "abgeschaltet", () => store.delete(SCHLUESSEL(id)));
     return { ok: true };
   });
+  /* E7-1: ein abgeschalteter (widerrufener) Faktor kommt mit einer älteren Sicherung nicht zurück. */
+  await abloesungFesthalten(store, abgeloest, "abgeschaltet");
+  return r;
 }

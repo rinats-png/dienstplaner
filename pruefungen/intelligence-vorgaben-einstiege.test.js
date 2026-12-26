@@ -47,10 +47,10 @@ describe("belastbarkeit und tagesReserve: EIN Budget je Aufruf", () => {
     const q = quelle("src/lib/fachlogik.js");
     const b = funktion(q, "export function belastbarkeit(");
     expect(b.split("neuesVorgabenBudget()").length - 1).toBe(1);
-    expect(b).toContain("tagesReserve(m, d, da.id, { vorgabenBudget })");
+    expect(b).toContain("tagesReserve(m, d, da.id, { vorgabenBudget, ersatzIdx })");
     const t = funktion(q, "export function tagesReserve(");
     expect(t).toContain("(opt && opt.vorgabenBudget) || neuesVorgabenBudget()");
-    expect(t).toContain("{ vorgabenBudget }");
+    expect(t).toContain("{ vorgabenBudget, idx: opt && opt.ersatzIdx }");
   });
 });
 
@@ -60,8 +60,12 @@ describe("Render-Schleifen: ein Budget je Renderdurchlauf, nicht je Eintrag", ()
     expect(os.split("neuesVorgabenBudget()").length - 1).toBe(1);
     expect(os).toContain("hindernisse(m, b.person, a.datum, dx, { vorgabenBudget })");
     const tb = quelle("src/ansichten/tauschboerse.jsx");
-    expect(tb.split("neuesVorgabenBudget()").length - 1).toBe(1);
+    /* Zwei Renderwurzeln, je EIN Budget je Durchlauf: Tauschbörse (offene Gesuche) und Tauschanfragen an dich (17.12.2026, feste Gegenseite).
+       Dazu der Baustein TauschVorwarnung (17.12.2026, Telefon): je Karte EINE Prüfung eines einzelnen Tauschs mit eigenem, begrenztem Budget
+       (Aufwandsgrenze je Karte, keine Schleife über Einträge im Baustein selbst). */
+    expect(tb.split("neuesVorgabenBudget()").length - 1).toBe(3);
     expect(tb).toContain("hindernisse(m, ip, a.von, da, { vorgabenBudget })");
+    expect(tb).toContain("hindernisse(m, ich, a.von, da, { vorgabenBudget })");
   });
   it("hindernisse() reicht die Optionen an hindernisBefunde (Budget des Aufrufers)", async () => {
     const F = await import("../src/lib/fachlogik.js");
@@ -142,7 +146,9 @@ describe("Rechenaufwand: rollierende Zählregeln mit Fenster 61 Tage bleiben im 
     expect(F.tagesReserve(m, tag, da.id, { vorgabenBudget: neuesVorgabenBudget(100) }).vorgabenUnvollstaendig).toBe(true);
   }, 300000);
   it("Prioritäten zeigt „Reserve evtl. zu hoch“ aus vorgabenUnvollstaendig (Text in den vorhandenen Bausteinen)", () => {
-    const q = quelle("src/ansichten/prioritaeten.jsx");
+    /* W3 (Designreferenz Ansicht 00): die Kennzahl „Wochen ohne Puffer“ steht jetzt in der Kachel „Diese Woche“
+       (src/komponenten/startkacheln.jsx, von Prioritaeten eingehängt) — dieselben zwei Stellen, auf zwei Dateien verteilt. */
+    const q = quelle("src/ansichten/prioritaeten.jsx") + quelle("src/komponenten/startkacheln.jsx");
     expect(q).toContain("Reserve evtl. zu hoch");
     expect(q.split("vorgabenUnvollstaendig").length - 1).toBe(2);
   });

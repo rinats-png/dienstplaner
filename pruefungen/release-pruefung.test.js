@@ -34,10 +34,13 @@ const UNFERTIG = JSON.parse(readFileSync(join(WURZEL, "docs/acc45/RELEASE-UNFERT
 /* Quelltext-Konstanten aus RELEASE-UNFERTIG.json im Sollzustand: PLANER_AN und PLANER_AGGREGATE_AN seit dem Betreiberauftrag 29./30.11.2026
    AN (true; Rückfall auf false ist eine Abweichung);
    IMPORT_DATEI_AKTIV seit 2026-11-29 absichtlich true (Betreiberauftrag Vollaktivierung; der Server bleibt hinter CENTRIC_IMPORT_AKTIV);
-   LOHNEXPORT_AN = true seit der Betreiberanweisung 2026-11-29 (Lohnexport aktiviert; der Eintrag schützt vor dem Zurückschalten). */
+   LOHNEXPORT_AN = true seit der Betreiberanweisung 2026-11-29 (Lohnexport aktiviert; der Eintrag schützt vor dem Zurückschalten);
+   ENTWURFSMODELL_AN = true seit 17.12.2026 (Betreiberfreigabe zur Aktivierung; war false seit P18-1, 2026-12-03, WP-23 Option C, docs/acc45/P18-SCHNITT.md;
+   je Betrieb bleibt das Modell bis zu Mitbestimmungsnachweis und Aktivierung durch die Leitung aus). */
 const QT_AUS = Object.freeze({ "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = true;",
   "server/lib/monatsabschluss.mjs": "export const LOHNEXPORT_AN = true;", "server/lib/engine/planer.mjs": "export const PLANER_AN = true;",
-  "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = true;" });
+  "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = true;",
+  "server/lib/entwurfsmodell.mjs": "export const ENTWURFSMODELL_AN = true;" });
 
 const liste = (zeilen) => [
   "# Freigegebene Images", "",
@@ -74,6 +77,8 @@ const SSOT = { pakete: [
   // RELEASE-UNFERTIG.json nennt WP-48 (Teilspeicherung, Abschluss segmentweise); ohne PR im Kandidaten kein Blocker.
   // pr enthält die ssotPrs des echten Eintrags teilspeicherung (Review #473 H1: ssotPrs muss im pr der ssotPakete stehen)
   { id: "WP-48", prio: "P0", status: "IN_PROGRESS", strang: "acc45", pr: ["#342", "#348", "#350"], titel: "Teilspeicherung" },
+  // RELEASE-UNFERTIG.json nennt WP-ZEIT (zeitmodell-2, zeit-plausibilitaet); ohne PR im Kandidaten kein Blocker
+  { id: "WP-ZEIT", prio: "P2", status: "IN_PROGRESS", strang: "acc45", pr: [], titel: "Betriebstag und Zeitzone" },
 ] };
 
 const KOPF = "| PR | Modell | Urteil | Stand |\n|---|---|---|---|\n";
@@ -102,6 +107,7 @@ beforeEach(() => {
   repoKopie("server/lib/monatsabschluss.mjs");
   repoKopie("server/lib/engine/planer.mjs");
   repoKopie("server/lib/engine/planeraggregate.mjs");
+  repoKopie("server/lib/entwurfsmodell.mjs"); // P18-1: Quelltext-Konstante ENTWURFSMODELL_AN (Sollwert false)
   datei("docs/acc45/work-packages.json", SSOT);
   datei("docs/acc45/REVIEW-NACHWEIS-2026-11-20.md", "| PR | Modell | Urteil | Stand |\n|---|---|---|---|\n| #10 | Opus | 2 Runden → MERGEBAR | gemergt |\n");
   // Delta-Review 7: die Freigabe bindet die ausgelieferten Vorlagen per SHA-256 (vorlagenHashes)
@@ -446,7 +452,7 @@ describe("G3 Schalter und unfertige Funktionen", () => {
     expect(g3("CENTRIC_DEMO=${CENTRIC_DEMO}\n").ergebnis).toBe("NO-GO");
   });
   it("unfertige Funktion aktiv (Push-Schlüssel, Schichtmodell) → NO-GO", () => {
-    for (const t of ["VAPID_PRIVATE=echterwert\n", "CENTRIC_SCHICHTMODELL_PFLEGE=true\n", "CENTRIC_SCHICHTMODELL_WIRKUNG=an\n", "RESEND_API_KEY=${RESEND_API_KEY:-x}\n"]) {
+    for (const t of ["VAPID_PRIVATE=echterwert\n", "CENTRIC_SCHICHTMODELL_PFLEGE=true\n", "CENTRIC_SCHICHTMODELL_PFLEGE=an\n", "RESEND_API_KEY=${RESEND_API_KEY:-x}\n"]) {
       expect(g3(t).ergebnis, t).toBe("NO-GO");
     }
   });
@@ -458,6 +464,8 @@ describe("G3 Schalter und unfertige Funktionen", () => {
     // Planer und Aggregate: Sollwert true (seit 30.11.2026) — ein versehentliches Zurückschalten auf false ist NO-GO
     expect(g3("", "env", { quelltexte: { ...QT_AUS, "server/lib/engine/planer.mjs": "export const PLANER_AN = false;" } }).ergebnis).toBe("NO-GO");
     expect(g3("", "env", { quelltexte: { ...QT_AUS, "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = false;" } }).ergebnis).toBe("NO-GO");
+    // Entwurfsmodell: Sollwert true (seit 17.12.2026) — ein versehentliches Zurückschalten auf false ist NO-GO
+    expect(g3("", "env", { quelltexte: { ...QT_AUS, "server/lib/entwurfsmodell.mjs": "export const ENTWURFSMODELL_AN = false;" } }).ergebnis).toBe("NO-GO");
     expect(g3("CENTRIC_DEMO=false\n", "env", { quelltexte: QT_AUS }).ergebnis).toBe("GO");
     expect(g3(null).ergebnis).toBe("NO-GO");
     expect(g3("", "env", { unfertig: null }).ergebnis).toBe("NO-GO");
@@ -1306,7 +1314,7 @@ describe("Delta-Review 6 #427: „\\“ und „$“ nur in benannten Formen", ()
   });
   it("N5: Repository-Stand — die gefundenen Compose-Dateien sind genau die geprüften", () => {
     const e = sammeln({ wurzel: WURZEL, offline: true, fixture: {}, jetztMs: JETZT_MS });
-    expect([...e.composeDateien].sort()).toEqual(["deploy/compose.yml", "deploy/staging-o2/compose.yml"]);
+    expect([...e.composeDateien].sort()).toEqual(["deploy/compose.dok-lokal.yml", "deploy/compose.yml", "deploy/qa-abnahme/compose.yml", "deploy/staging-o2/compose.yml"]);
   }, 60_000);
 
   // Eigenschaftstests: deterministischer Zufall (feste Saat), keine Uhr.
@@ -1602,28 +1610,27 @@ describe("Delta-Review 9 #427: Verzeichnis-Symlinks, Nicht-ASCII-Pfade, entfernt
   }, 60_000);
 });
 
-describe("REL-1 Nachzug: IMP-6 Planwirkung als eigene unfertige Funktion (G3, G8)", () => {
+describe("REL-1 Nachzug: IMP-6 Planwirkung (freigegeben 19.12.2026 → standard-an, G3/G8-Mechanismus bleibt streng)", () => {
   const W = "CENTRIC_SCHICHTMODELL_WIRKUNG";
+  const KL_SYNTH = { ...KL, variablen: { ...KL.variablen, [W]: { ...KL.variablen[W], klasse: "schalter-aus" } } };
+  const UNFERTIG_SYNTH = {
+    ...UNFERTIG,
+    funktionen: [
+      ...UNFERTIG.funktionen,
+      { id: "schichtmodell-wirkung", name: "Schichtmodell-Planwirkung (IMP-6)", variablen: [W], ssotPakete: ["IMP-6"] },
+    ],
+  };
   const qt = QT_AUS;
-  const g3 = (text, art = "env", unfertig = UNFERTIG) => g3Schalter({ codeNamen: ["CENTRIC_DEMO"], klassen: KL, vorlagen: [{ pfad: "v", art, pflicht: true, text }], unfertig, quelltexte: qt }, KONFIG_STANDARD);
-  const eintrag = () => UNFERTIG.funktionen.find((f) => f.id === "schichtmodell-wirkung");
+  const g3 = (text, art = "env", unfertig = UNFERTIG_SYNTH) => g3Schalter({ codeNamen: ["CENTRIC_DEMO"], klassen: KL_SYNTH, vorlagen: [{ pfad: "v", art, pflicht: true, text }], unfertig, quelltexte: qt }, KONFIG_STANDARD);
 
-  it("RELEASE-UNFERTIG.json: eigener Eintrag mit Gründen und Vorbedingungen vor AN; Schalter klassifiziert schalter-aus", () => {
-    const f = eintrag();
-    expect(f, "Eintrag schichtmodell-wirkung fehlt").toBeTruthy();
-    expect(f.variablen).toEqual([W]);
-    // genau ein Eintrag nennt die Variable (keine doppelte Führung neben der Pflege)
-    expect(UNFERTIG.funktionen.filter((x) => (x.variablen || []).includes(W)).map((x) => x.id)).toEqual(["schichtmodell-wirkung"]);
-    expect(Array.isArray(f.vorbedingungen) && f.vorbedingungen.length).toBeGreaterThanOrEqual(5);
-    const text = f.vorbedingungen.join("\n");
-    for (const muss of ["src/speicher.js", "teilzeitProfil", "src/lib/fachlogik.js", "P2-24 (b)", "P2-25", "P2-26", "P2-27", "P2-28", "P2-29", "P2-30", "P2-31", "Clients neu laden"]) {
-      expect(text, muss).toContain(muss);
-    }
-    expect(f.ssotPakete).toEqual(["IMP-6"]);
-    expect(KL.variablen[W].klasse).toBe("schalter-aus");
+  it("nach Betreiberentscheidung 19.12.2026: schichtmodell-wirkung und ki-betriebsrat-pause aus RELEASE-UNFERTIG entfernt und standard-an", () => {
+    expect(UNFERTIG.funktionen.find((f) => f.id === "schichtmodell-wirkung")).toBeUndefined();
+    expect(UNFERTIG.funktionen.find((f) => f.id === "ki-betriebsrat-pause")).toBeUndefined();
+    expect(KL.variablen[W].klasse).toBe("standard-an");
+    expect(KL.variablen.CENTRIC_KI_BR_PAUSE.klasse).toBe("standard-an");
   });
   it("G3: Planwirkung aktiv in env, compose oder Dockerfile → NO-GO mit Namen der Funktion; aus oder auskommentiert → GO", () => {
-    const name = eintrag().name;
+    const name = "Schichtmodell-Planwirkung (IMP-6)";
     for (const [t, art] of [[`${W}=true\n`, "env"], [`${W}=an\n`, "env"], [`    environment:\n      ${W}: "true"\n`, "compose"],
       [`    environment:\n      - ${W}=true\n`, "compose"], [`ENV ${W}=true\n`, "dockerfile"]]) {
       const g = g3(t, art);
@@ -1634,22 +1641,21 @@ describe("REL-1 Nachzug: IMP-6 Planwirkung als eigene unfertige Funktion (G3, G8
     expect(g3(`    environment:\n      - ${W}=\${${W}:-true}\n`, "compose").ergebnis).toBe("NO-GO");
     for (const t of [`# ${W}=true\n`, `${W}=false\n`, `${W}=\n`, `${W}=aus\n`]) expect(g3(t).ergebnis, t).toBe("GO");
   });
-  it("G3: auch ohne Eintrag in RELEASE-UNFERTIG bleibt der Schalter gesperrt (zweite Schicht schalter-aus)", () => {
-    const ohne = { ...UNFERTIG, funktionen: UNFERTIG.funktionen.filter((f) => !(f.variablen || []).includes(W)) };
-    expect(g3(`${W}=true\n`, "env", ohne).gruende.join()).toMatch(/Schalter CENTRIC_SCHICHTMODELL_WIRKUNG aktiv/);
+  it("G3: auch ohne Eintrag in RELEASE-UNFERTIG bleibt ein schalter-aus-Schalter gesperrt (zweite Schicht)", () => {
+    expect(g3(`${W}=true\n`, "env", UNFERTIG).gruende.join()).toMatch(/Schalter CENTRIC_SCHICHTMODELL_WIRKUNG aktiv/);
   });
   it("G8: ssotPakete einer unfertigen Funktion müssen in der SSOT stehen (fail-closed); im Kandidaten → Beleg „hinter Schalter AUS“", () => {
     const ssot = { pakete: [{ id: "IMP-6", prio: "P2", status: "IN_PROGRESS", strang: "acc45", pr: ["#429", "#436"] }] };
     const unfertig = { funktionen: [{ id: "schichtmodell-wirkung", name: "Planwirkung", variablen: [W], ssotPakete: ["IMP-6"], ssotPrs: ["#436"] }] };
-    const g = g8Blocker(ssot, [436], null, KONFIG_STANDARD, unfertig, KL);
+    const g = g8Blocker(ssot, [436], null, KONFIG_STANDARD, unfertig, KL_SYNTH);
     expect(g.ergebnis).toBe("GO");
     expect(g.belege.join()).toMatch(/IMP-6.*Planwirkung.*hinter Schalter AUS \(G3: CENTRIC_SCHICHTMODELL_WIRKUNG\): #436/);
-    expect(g8Blocker(ssot, [1], null, KONFIG_STANDARD, unfertig, KL).belege.join()).not.toMatch(/IMP-6/);
+    expect(g8Blocker(ssot, [1], null, KONFIG_STANDARD, unfertig, KL_SYNTH).belege.join()).not.toMatch(/IMP-6/);
     const falsch = { funktionen: [{ ...unfertig.funktionen[0], ssotPakete: ["IMP-99"] }] };
-    const n = g8Blocker(ssot, [436], null, KONFIG_STANDARD, falsch, KL);
+    const n = g8Blocker(ssot, [436], null, KONFIG_STANDARD, falsch, KL_SYNTH);
     expect(n.ergebnis).toBe("NO-GO");
     expect(n.gruende.join()).toMatch(/IMP-99.*nicht in der SSOT/);
-    expect(g8Blocker(ssot, [436], null, KONFIG_STANDARD, { funktionen: [{ ...unfertig.funktionen[0], ssotPakete: "IMP-6" }] }, KL).ergebnis).toBe("NO-GO");
+    expect(g8Blocker(ssot, [436], null, KONFIG_STANDARD, { funktionen: [{ ...unfertig.funktionen[0], ssotPakete: "IMP-6" }] }, KL_SYNTH).ergebnis).toBe("NO-GO");
     // ohne Liste (G3 meldet sie selbst) und ohne ssotPakete bleibt G8 wie bisher
     expect(g8Blocker(ssot, [436], null, KONFIG_STANDARD).ergebnis).toBe("GO");
     expect(g8Blocker(ssot, [436], null, KONFIG_STANDARD, { funktionen: [{ id: "x", variablen: [] }] }).ergebnis).toBe("GO");
@@ -1681,7 +1687,7 @@ describe("REL-1 Nachzug: IMP-6 Planwirkung als eigene unfertige Funktion (G3, G8
     expect(a.belege.join()).toMatch(/WP-16c im Kandidaten: „Teilspeicherung“ kein PR .*NICHT durch den Schalter gedeckt: #223/);
   });
   it("G8 im Gesamtlauf liest RELEASE-UNFERTIG.json des Kandidaten", () => {
-    datei("docs/acc45/RELEASE-UNFERTIG.json", { ...UNFERTIG, funktionen: [...UNFERTIG.funktionen, { id: "t", name: "T", variablen: ["CENTRIC_SCHICHTMODELL_WIRKUNG"], ssotPakete: ["GIBT-ES-NICHT"] }] });
+    datei("docs/acc45/RELEASE-UNFERTIG.json", { ...UNFERTIG, funktionen: [...UNFERTIG.funktionen, { id: "t", name: "T", variablen: ["CENTRIC_SCHICHTMODELL_PFLEGE"], ssotPakete: ["GIBT-ES-NICHT"] }] });
     expect(gateVon(pruefe(), "G8").gruende.join()).toMatch(/GIBT-ES-NICHT/);
   });
   it("Repository-Stand: jedes ssotPakete in RELEASE-UNFERTIG.json steht in work-packages.json", () => {
@@ -1740,12 +1746,12 @@ describe("Opus-Review #470 A2: G8-Belegzeile nennt nur die durch ssotPrs gedeckt
   });
   it("P2-Paket (IMP-6-artig) folgt derselben Regel", () => {
     const s = { pakete: [{ id: "IMP-6", prio: "P2", status: "IN_PROGRESS", strang: "acc45", pr: ["#185", "#436"] }] };
-    const u = (extra) => ({ funktionen: [{ id: "w", name: "Planwirkung", variablen: ["CENTRIC_SCHICHTMODELL_WIRKUNG"], ssotPakete: ["IMP-6"], ...extra }] });
+    const u = (extra) => ({ funktionen: [{ id: "w", name: "Planwirkung", variablen: ["CENTRIC_SCHICHTMODELL_PFLEGE"], ssotPakete: ["IMP-6"], ...extra }] });
     const ohne = g8Blocker(s, [185, 436], null, KONFIG_STANDARD, u({}), KL);
     expect(ohne.ergebnis).toBe("GO");
     expect(ohne.belege.join()).not.toMatch(/hinter Schalter AUS/);
     const mit = g8Blocker(s, [185, 436], null, KONFIG_STANDARD, u({ ssotPrs: ["#436"] }), KL).belege.join();
-    expect(mit).toMatch(/nur hinter Schalter AUS \(G3: CENTRIC_SCHICHTMODELL_WIRKUNG\): #436; NICHT durch den Schalter gedeckt: #185/);
+    expect(mit).toMatch(/nur hinter Schalter AUS \(G3: CENTRIC_SCHICHTMODELL_PFLEGE\): #436; NICHT durch den Schalter gedeckt: #185/);
   });
   it("Repository-Stand: ssotPrs in RELEASE-UNFERTIG.json gültig und nur mit ssotPakete", () => {
     for (const f of UNFERTIG.funktionen) {
@@ -1776,6 +1782,8 @@ describe("v4-r1 G8: ssotPakete nur mit belegtem Schalter-Standard AUS", () => {
     CENTRIC_ABSCHLUSS_OHNE_SPERRE: { fn: "abschlussOhneSperreAn", vor: { CENTRIC_ABSCHLUSS_SEGMENTWEISE: "true" } },
     CENTRIC_SCHICHTMODELL_PFLEGE: { fn: "schichtmodellPflegeAn" },
     CENTRIC_SCHICHTMODELL_WIRKUNG: { fn: "schichtmodellWirkungAn" },
+    CENTRIC_ZEITMODELL: { fn: "zeitmodellZwei", an: "2" },              // WP-ZEIT ZEIT-B: nur genau 2 schaltet ein
+    CENTRIC_ZEIT_PLAUSIBILITAET: { fn: "zeitPlausibilitaetAn" },        // WP-ZEIT ZEIT-D
   };
   const mitSsot = UNFERTIG.funktionen.filter((f) => Array.isArray(f.ssotPakete) && f.ssotPakete.length);
   const variablen = [...new Set(mitSsot.flatMap((f) => f.variablen))];
@@ -1802,13 +1810,13 @@ describe("v4-r1 G8: ssotPakete nur mit belegtem Schalter-Standard AUS", () => {
   it("Standard AUS: ungesetzt und verstümmelte Werte → aus; nur genau true → an (Gegenprobe)", async () => {
     const s = await import("../server/lib/schalter.mjs");
     for (const v of variablen) {
-      const { fn, vor = {} } = ABFRAGE[v];
+      const { fn, vor = {}, an = "true" } = ABFRAGE[v];
       expect(typeof s[fn], fn).toBe("function");
       Object.assign(process.env, vor);
       expect(s[fn](), `${v} ungesetzt`).toBe(false);
       for (const w of ["", "1", "TRUE", " true", "true ", "an", "yes", "on"]) { process.env[v] = w; expect(s[fn](), `${v}=${JSON.stringify(w)}`).toBe(false); }
-      process.env[v] = "true";
-      expect(s[fn](), `${v}=true`).toBe(true);
+      process.env[v] = an;
+      expect(s[fn](), `${v}=${an}`).toBe(true);
       delete process.env[v];
       for (const k of Object.keys(vor)) delete process.env[k];
     }
@@ -1953,9 +1961,9 @@ describe("Delta-Check #437: keine rohen Steuer- oder Formatzeichen in der Ausgab
   it("G8: Beleg nur, wenn jede Variable als schalter-aus klassifiziert ist; sonst NO-GO", () => {
     const ssot = { pakete: [{ id: "IMP-6", prio: "P2", status: "IN_PROGRESS", strang: "acc45", pr: ["#436"] }] };
     const mit = (variablen) => ({ funktionen: [{ id: "w", name: "Planwirkung", variablen, ssotPakete: ["IMP-6"], ssotPrs: ["#436"] }] });
-    expect(g8Blocker(ssot, [436], null, KONFIG_STANDARD, mit(["CENTRIC_SCHICHTMODELL_WIRKUNG"]), KL).belege.join()).toMatch(/hinter Schalter AUS/);
-    for (const [v, kl] of [[["VAPID_PRIVATE"], KL], [["CENTRIC_ERSTLEITUNG_STRENG"], KL], [["CENTRIC_SCHICHTMODELL_WIRKUNG"], null],
-      [["CENTRIC_SCHICHTMODELL_WIRKUNG", "CENTRIC_UNBEKANNT_X"], KL]]) {
+    expect(g8Blocker(ssot, [436], null, KONFIG_STANDARD, mit(["CENTRIC_SCHICHTMODELL_PFLEGE"]), KL).belege.join()).toMatch(/hinter Schalter AUS/);
+    for (const [v, kl] of [[["VAPID_PRIVATE"], KL], [["CENTRIC_ERSTLEITUNG_STRENG"], KL], [["CENTRIC_SCHICHTMODELL_PFLEGE"], null],
+      [["CENTRIC_SCHICHTMODELL_PFLEGE", "CENTRIC_UNBEKANNT_X"], KL]]) {
       const g = g8Blocker(ssot, [436], null, KONFIG_STANDARD, mit(v), kl);
       expect(g.ergebnis, v.join()).toBe("NO-GO");
       expect(g.belege.join(), v.join()).not.toMatch(/hinter Schalter AUS/);
@@ -2367,7 +2375,7 @@ describe("Gate-Härtung Review #477 H3 / #473 H1, H2, H4, H5: G8/G9 fail-closed 
     }
     // Gegenprobe: gültige P2 erhält den Beleg
     const ok = g8Blocker({ pakete: [{ id: "IMP-6", prio: "P2", status: "IN_PROGRESS", strang: "acc45", pr: ["#436"] }] }, [436], null, KONFIG_STANDARD,
-      { funktionen: [{ id: "w", name: "Planwirkung", variablen: ["CENTRIC_SCHICHTMODELL_WIRKUNG"], ssotPakete: ["IMP-6"], ssotPrs: ["#436"] }] }, KL);
+      { funktionen: [{ id: "w", name: "Planwirkung", variablen: ["CENTRIC_SCHICHTMODELL_PFLEGE"], ssotPakete: ["IMP-6"], ssotPrs: ["#436"] }] }, KL);
     expect(ok.belege.join(" ")).toMatch(/hinter Schalter AUS/);
   });
 

@@ -191,6 +191,9 @@ export const ANFRAGE_SCHEMA = {
     },
     sprache: { enum: ["de"] },
     idempotenz: str(64, { pattern: "^[A-Za-z0-9_-]{1,64}$" }),
+    /* Stufe 1 Credits (I-3): ausdrückliche Freigabe der Nutzerin, wie viele Credits die Aktion höchstens kosten darf
+       (Vorabanzeige). Ab 8 Credits Pflicht; begrenzt zugleich die Eskalation (nie über die Freigabe). */
+    creditsFreigabe: { type: "integer", minimum: 0, maximum: 40 },
   },
 };
 
@@ -340,9 +343,14 @@ const BEKANNTE_WOERTER = new Set(["$schema", "$id", "title", "description", "typ
 /** Die Schlüsselwörter, die der Prüfer kennt (für den statischen Test). */
 export const SCHEMA_SCHLUESSELWOERTER = Object.freeze([...BEKANNTE_WOERTER]);
 const musterCache = new Map();
+const MUSTER_CACHE_MAX = 512;
 const muster = (p) => {
-  if (!musterCache.has(p)) musterCache.set(p, new RegExp(p, "u"));
-  return musterCache.get(p);
+  const hit = musterCache.get(p);
+  if (hit) return hit;
+  const re = new RegExp(p, "u");
+  while (musterCache.size >= MUSTER_CACHE_MAX) musterCache.delete(musterCache.keys().next().value);
+  musterCache.set(p, re);
+  return re;
 };
 const typVon = (w) => (w === null ? "null" : Array.isArray(w) ? "array"
   : typeof w === "number" ? (Number.isInteger(w) ? "integer" : "number") : typeof w);

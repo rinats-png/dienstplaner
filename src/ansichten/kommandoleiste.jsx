@@ -5,7 +5,7 @@ import { NUM } from "../ui/thema.js";
 import { heute } from "../lib/datum.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { kommandoSuche } from "../lib/fachlogik.js";
-import { FONT } from "../ui/schriftart.js";
+import { hintergrundInertSetzen } from "../ui/dialogfokus.js";
 
 
 /* ==========================================================================
@@ -16,9 +16,27 @@ export function Kommandoleiste({ sitz, nav, akt, offen, onClose, gehZu, oeffneTa
   const [q, setQ] = useState("");
   const [i, setI] = useState(0);
   const feld = useRef(null);
+  const dialogRef = useRef(null);
+  const schliessen = useRef(onClose);
+  schliessen.current = onClose;
   const treffer = useMemo(() => kommandoSuche(sitz, nav, q), [sitz.mandant, q, nav]);
 
-  useEffect(() => { if (offen && feld.current) { feld.current.focus(); setQ(""); setI(0); } }, [offen]);
+  useEffect(() => {
+    if (!offen || !feld.current) return undefined;
+    const vorher = document.activeElement;
+    const hintergrundFrei = hintergrundInertSetzen(dialogRef.current);
+    feld.current.focus(); setQ(""); setI(0);
+    const taste = (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); schliessen.current(); }
+      else if (e.key === "Tab") { e.preventDefault(); if (feld.current) feld.current.focus(); }
+    };
+    document.addEventListener("keydown", taste);
+    return () => {
+      document.removeEventListener("keydown", taste);
+      hintergrundFrei();
+      if (vorher && vorher.focus && document.contains(vorher)) vorher.focus();
+    };
+  }, [offen]);
   useEffect(() => { setI(0); }, [q]);
 
   const waehlen = (t) => {
@@ -56,7 +74,7 @@ export function Kommandoleiste({ sitz, nav, akt, offen, onClose, gehZu, oeffneTa
   if (!offen) return null;
   const SYM = { ansicht: "pfeil-rechts", person: "person", datum: "kalender", aktion: "stift", satz: "pfeil-rechts", unklar: "info" };
   return (
-    <div onClick={onClose} role="dialog" aria-modal="true" aria-label="Schnellsuche" style={{ position: "fixed", inset: 0, zIndex: 95, padding: "12vh 20px 20px",
+    <div ref={dialogRef} onClick={onClose} role="dialog" aria-modal="true" aria-label="Schnellsuche" style={{ position: "fixed", inset: 0, zIndex: 95, padding: "12vh 20px 20px",
       background: "var(--c-ueberlagerung)", backdropFilter: "blur(7px)", WebkitBackdropFilter: "blur(7px)" }}>
       <div onClick={(e) => e.stopPropagation()} className="blatt"
         style={{ maxWidth: 620, margin: "0 auto", padding: 0, overflow: "hidden" }}>
@@ -75,12 +93,13 @@ export function Kommandoleiste({ sitz, nav, akt, offen, onClose, gehZu, oeffneTa
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") { e.preventDefault(); setI(Math.min(treffer.length - 1, i + 1)); }
               else if (e.key === "ArrowUp") { e.preventDefault(); setI(Math.max(0, i - 1)); }
-              else if (e.key === "Enter") { e.preventDefault(); waehlen(treffer[i]); }
+              else if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); waehlen(treffer[i]); }
               else if (e.key === "Escape") onClose();
+              else if (e.key === "Tab") e.preventDefault();   // einziges Bedienfeld: der Fokus bleibt im Dialog
             }}
             placeholder="Ansicht, Person, Datum oder Aktion …"
             style={{ flex: 1, border: "none", outline: "none", background: "transparent",
-              fontFamily: FONT, fontSize: 17, color: C.text }} />
+              fontFamily: "inherit", fontSize: 17, color: C.text }} />
           <kbd style={{ fontSize: 11, color: C.dimmer, background: C.lineSoft,
             padding: "3px 7px", borderRadius: "var(--v4-r-klein)", ...NUM }}>Esc</kbd>
         </div>
@@ -94,7 +113,7 @@ export function Kommandoleiste({ sitz, nav, akt, offen, onClose, gehZu, oeffneTa
               <div key={k} id={`suchtreffer-${k}`} role="option" aria-selected={i === k}
                 onMouseEnter={() => setI(k)} onClick={() => waehlen(t)}
                 style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 22px", cursor: "pointer",
-                  background: i === k ? "rgba(43,44,37,.07)" : "transparent" }}>
+                  background: i === k ? C.flaecheStill : "transparent" }}>
                 <span style={{ width: 27, height: 27, borderRadius: "var(--v4-r-klein)", flexShrink: 0, fontSize: 13,
                   display: "flex", alignItems: "center", justifyContent: "center",
                   background: C.bg, color: C.dim }}><Icon n={SYM[t.art] || "info"} size={15} /></span>

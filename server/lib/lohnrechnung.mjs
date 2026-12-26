@@ -33,9 +33,22 @@
    (Zeitumstellung) statt Wanduhr-Minuten (isteinfrieren.mjs tagesanteile).
    Nur offene Monate; abgeschlossene bleiben beim Stand ihres Abschlusses
    (zuschlagStand) und ihren eingefrorenen Zuschlägen.
+
+   Stand 4 (E-6 D-1/D-1b, Branchenmodul geteilterdienst): Ein geteilter Dienst
+   zählt beide Abschnitte — Plan- und Ist-Dauer (dauer/dauerAm) sowie Nacht-,
+   Sonntags-, Feiertags- und Samstagsanteile des zweiten Abschnitts mit seiner
+   eigenen Lage (zuschlagTagAddieren ab RECHEN_STAND_GETEILT). Ein ungültiger
+   zweiter Abschnitt zählt nicht. Abgeschlossene Monate behalten ihre
+   eingefrorenen Werte; ihre Lohnausgabe nennt den älteren Rechenstand.
+
+   Stand 5 (Betreiberentscheidung 13.12. Nr. 5B): Nacht-, Sonntags- und
+   Feiertagsanteile liegen auf der bestätigten Ist-Zeit des Tages statt auf
+   der Planlage; ohne bestätigte Ist-Zeit und für Samstag die Planlage wie
+   bisher, gekennzeichnet (isteinfrieren.mjs zuschlagTagNachGrundlage, `zh`).
+   Nur offene Monate; abgeschlossene behalten Stand und Zuschläge.
    ========================================================================== */
 
-export const RECHEN_STAND = 3;
+export const RECHEN_STAND = 5;
 
 /**
  * Dienstformen. Bereitschaftsdienst (Anwesenheit am Arbeitsplatz) und
@@ -71,19 +84,141 @@ export const dienstform = (id) => DIENSTFORMEN.find((x) => x.id === id) || DIENS
  */
 export function anrechnungsfaktor(da) {
   if (!da) return 1;
-  if (da.faktor !== undefined && da.faktor !== null) return da.faktor;
+  if (typeof da.faktor === "number" && Number.isFinite(da.faktor) && da.faktor >= 0) return da.faktor;
   const anteil = Number(da.einsatzAnteil);
   if ((da.form === "ruf" || da.form === "bereitschaft") && Number.isFinite(anteil) && anteil > 0)
     return Math.min(1, anteil);
   return dienstform(da.form).faktor;
 }
-/** Gewertete Stunden eines Dienstes (Rufbereitschaft nicht voll). */
-export const gewertet = (da, std) => Math.round(std * anrechnungsfaktor(da) * 100) / 100;
+/** Gewertete Stunden eines Dienstes (Rufbereitschaft nicht voll). Nicht-endliche Werte ergeben 0 (fail-closed). */
+export const gewertet = (da, std) => (typeof std === "number" && Number.isFinite(std) ? Math.round(std * anrechnungsfaktor(da) * 100) / 100 : 0);
 
 /**
- * Übliche Lohnartennummern als Startwerte. Sie sind keine Vorgabe von DATEV,
- * sondern in deutschen Lohnbüros verbreitete Hausnummern — jeder Betrieb
- * führt seinen eigenen Lohnartenschlüssel, deshalb sind sie einstellbar.
+ * Erlaubte Konto-Modi des Bereitschaftsdienst-Moduls (entspricht KONTO_MODI in modul-bereitschaftsdienst.mjs).
+ * @type {readonly ("aus" | "arbeitszeit" | "faktor")[]}
+ */
+export const BEREITSCHAFT_KONTO_MODI = Object.freeze(["aus", "arbeitszeit", "faktor"]);
+
+/**
+ * Einheitliche Schlüssel der Bereitschafts-Begleitfelder zwischen Planrechnung (plan.mjs),
+ * Monatsabschluss-Freeze (isteinfrieren.mjs) und Lohnhinweisen (datevHinweise).
+ * Alt-Schlüssel bleiben nur als Kompatibilitätsaliase erhalten:
+ *   - `bereitschaftOhneStufe` (bisher in plan.mjs für fehlende Stufen im offenen Monat)
+ *   - `bereitschaftOhneGrundlage` (bisher im Schema-3-Freeze für fehlende E-3-Grundlage)
+ */
+export const BEREITSCHAFT_SCHLUESSEL = Object.freeze({
+  arbeitszeit: "bereitschaftArbeitszeit",
+  konto: "bereitschaftKonto",
+  kontoModus: "bereitschaftKontoModus",
+  ungeklaert: "bereitschaftUngeklaert",
+  ohneGrundlage: "bereitschaftKontoOhneGrundlage",
+  ohneStufeAlt: "bereitschaftOhneStufe",
+  ohneGrundlageAlt: "bereitschaftOhneGrundlage",
+});
+
+const r2Lohn = (x) => Math.round(x * 100) / 100;
+const posZahl = (x) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? x : 0);
+const istBereitschaftKontoModus = (w) => typeof w === "string" && BEREITSCHAFT_KONTO_MODI.includes(/** @type {any} */ (w));
+
+/**
+ * Summiert bewertete Bereitschafts-Kontominuten aus einem bereitschaftKontoTage-Ergebnis.
+ * Fail-closed: Modus „aus“ oder unbekannt sowie nicht-endliche/negative Tageswerte zählen 0.
+ * @param {any} bk
+ * @returns {number}
+ */
+export function bereitschaftKontoMinuten(bk) {
+  if (!bk || typeof bk !== "object" || !istBereitschaftKontoModus(bk.modus) || bk.modus === "aus") return 0;
+  if (!bk.tage || typeof bk.tage !== "object" || Array.isArray(bk.tage)) return 0;
+  let summe = 0;
+  for (const x of Object.values(bk.tage)) summe += posZahl(x);
+  return summe;
+}
+
+/**
+ * Einheitliche Bereitschafts-Begleitfelder aus `bereitschaftMonatsMinuten` (`bd`) und
+ * `bereitschaftKontoTage` (`bk`) — ohne erfundene Faktoren oder Zuschläge.
+ * Ungeklärte Einträge (fehlende Stufe oder fehlender Tarifwert unter `faktor`) und Tage ohne
+ * gültige E-3-Grundlage werden fail-closed unter den einheitlichen Schlüsseln ausgewiesen.
+ * @param {any} bd
+ * @param {any} bk
+ * @param {{ mitOhneStufe?: boolean, mitOhneGrundlageAlt?: boolean }} [opt]
+ * @returns {{ kontoMinuten: number, ungeklaert: number, ohneGrundlage: number, unklar: boolean, felder: Record<string, any> }}
+ */
+export function bereitschaftBegleitfelder(bd, bk, opt = {}) {
+  const S = BEREITSCHAFT_SCHLUESSEL;
+  const bdMin = posZahl(bd && bd.minuten);
+  const bdUngeklaert = posZahl(bd && bd.ungeklaert);
+  const rohModus = bk && bk.modus;
+  const modusVorhanden = rohModus !== undefined && rohModus !== null;
+  const modusGueltig = !modusVorhanden || istBereitschaftKontoModus(rohModus);
+  const modus = modusVorhanden && modusGueltig ? rohModus : "aus";
+  const modusAktiv = modus !== "aus";
+  const kontoMinuten = modusAktiv ? bereitschaftKontoMinuten(bk) : 0;
+  const bkUngeklaert = posZahl(bk && bk.ungeklaert);
+  const ohneGrundlage = posZahl(bk && bk.ohneGrundlage);
+  const ungeklaert = Math.max(bdUngeklaert, bkUngeklaert);
+  const unklar = ungeklaert > 0 || ohneGrundlage > 0 || !modusGueltig;
+  /** @type {Record<string, any>} */
+  const felder = {};
+  if (bdMin > 0 || bdUngeklaert > 0) felder[S.arbeitszeit] = r2Lohn(bdMin / 60);
+  if (modusAktiv && (kontoMinuten > 0 || bkUngeklaert > 0 || ohneGrundlage > 0)) {
+    felder[S.konto] = r2Lohn(kontoMinuten / 60);
+    felder[S.kontoModus] = modus;
+  }
+  if (ungeklaert > 0) felder[S.ungeklaert] = ungeklaert;
+  if (opt.mitOhneStufe && bdUngeklaert > 0) felder[S.ohneStufeAlt] = bdUngeklaert;
+  if (ohneGrundlage > 0) {
+    felder[S.ohneGrundlage] = ohneGrundlage;
+    if (opt.mitOhneGrundlageAlt) felder[S.ohneGrundlageAlt] = ohneGrundlage;
+  }
+  return { kontoMinuten, ungeklaert, ohneGrundlage, unklar, felder };
+}
+
+/**
+ * Liest Bereitschafts-Begleitfelder aus einem eingefrorenen Monatseintrag (`fm`) unter
+ * den einheitlichen Schlüsseln (mit Lese-Fallback auf Alt-Schlüssel). Fail-closed: ein
+ * unbekannter `bereitschaftKontoModus` gibt keinen Kontowert zurück und markiert `unklar`.
+ * @param {any} fm
+ * @returns {{ arbeitszeit: number | null, konto: number | null, kontoModus: "arbeitszeit" | "faktor" | null, ungeklaert: number, ohneGrundlage: number, unklar: boolean, felder: Record<string, any> }}
+ */
+export function bereitschaftAusFreeze(fm) {
+  const S = BEREITSCHAFT_SCHLUESSEL;
+  if (!fm || typeof fm !== "object") {
+    return { arbeitszeit: null, konto: null, kontoModus: null, ungeklaert: 0, ohneGrundlage: 0, unklar: false, felder: {} };
+  }
+  const arbeitszeit = typeof fm[S.arbeitszeit] === "number" && Number.isFinite(fm[S.arbeitszeit]) && fm[S.arbeitszeit] >= 0
+    ? fm[S.arbeitszeit] : null;
+  const ungeklaert = Math.max(posZahl(fm[S.ungeklaert]), posZahl(fm[S.ohneStufeAlt]));
+  const ohneStufeAlt = posZahl(fm[S.ohneStufeAlt]);
+  const ohneGrundlage = Math.max(posZahl(fm[S.ohneGrundlage]), posZahl(fm[S.ohneGrundlageAlt]));
+  const rohModus = fm[S.kontoModus];
+  const modusVorhanden = rohModus !== undefined && rohModus !== null;
+  const modusGueltig = !modusVorhanden || istBereitschaftKontoModus(rohModus);
+  const kontoModus = modusVorhanden && modusGueltig && rohModus !== "aus"
+    ? /** @type {"arbeitszeit" | "faktor"} */ (rohModus) : null;
+  const konto = kontoModus && typeof fm[S.konto] === "number" && Number.isFinite(fm[S.konto]) && fm[S.konto] >= 0
+    ? fm[S.konto] : null;
+  const unklar = ungeklaert > 0 || ohneGrundlage > 0 || !modusGueltig || (kontoModus !== null && konto === null);
+  /** @type {Record<string, any>} */
+  const felder = {};
+  if (arbeitszeit !== null) felder[S.arbeitszeit] = arbeitszeit;
+  if (ungeklaert > 0) felder[S.ungeklaert] = ungeklaert;
+  if (ohneStufeAlt > 0) felder[S.ohneStufeAlt] = ohneStufeAlt;
+  if (kontoModus !== null) {
+    if (konto !== null) felder[S.konto] = konto;
+    felder[S.kontoModus] = kontoModus;
+  }
+  if (ohneGrundlage > 0) felder[S.ohneGrundlage] = ohneGrundlage;
+  return { arbeitszeit, konto, kontoModus, ungeklaert, ohneGrundlage, unklar, felder };
+}
+
+/**
+ * Übliche Lohnartennummern als unbestätigte Startwerte. Sie sind keine Vorgabe von
+ * DATEV, keine Steuer- oder Tarifbewertung (auch Zusätze wie „steuerfrei“ und die
+ * Behandlung von Mehrarbeit 1200 als Kontostand vs. Zuwachs sind vor dem produktiven
+ * Lohnlauf mit Lohnbüro, Steuerberatung bzw. Tarifvertrag abzustimmen), sondern in
+ * deutschen Lohnbüros verbreitete Hausnummern — jeder Betrieb führt seinen eigenen
+ * Lohnartenschlüssel, deshalb sind sie einstellbar.
  * Der Abschluss friert die wirksamen Lohnarten ein (eigene oder diese).
  */
 export const LOHNARTEN_STD = {

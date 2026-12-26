@@ -1,0 +1,1538 @@
+/* ==========================================================================
+   CRYSTAL 1.5 — Struktur der Glasflächen (Paket „Designsystem“, Pilot 2026-12-16)
+
+   NUR STRUKTUR: Diese Datei enthält keinen Farbwert (kein Hex, kein rgb()/hsl(), keine Farbnamen außer transparent,
+   currentColor und den Systemfarben der Medienabfrage forced-colors). Alle Farben, Verläufe und Schatten kommen als
+   Variablen --c15-… und --v4-… aus src/v4/tokens.js (V4_CRYSTAL, V4_FARBEN), erzeugt in src/v4/stil.js. Beide Varianten
+   (Crystal Light = Palette hell, Midnight Amber = Palette dunkel) laufen durch dieselben Regeln; es gibt keinen zweiten
+   CSS-Pfad. Die Modi (Erhöhter Kontrast, Dichte, weniger Bewegung, Systemmodi) wirken über Variablen (V4_MODI) und die
+   Abschnitte „Rückfälle“ unten. pruefungen/crystal15-designsystem.test.js sichert das.
+
+   Klassen (Liste der Namen in der lokalen Datei api-designsystem.md, nicht im Repository):
+     .c15-hintergrund  feststehender Seitenhintergrund (Grund hinter dem Glas)
+     .c15-glas         Glasfläche; Stufen --leicht, --stark; data-c15-reflex="1…8" legt die Lage der Reflexe fest
+     .c15-kopf         Fläche der Kopf- und Tableiste
+     .c15-knopf        Akzentknopf (Verlauf mit Kante)
+     .c15-squircle     kontinuierliche Rundung (corner-shape) mit border-radius als Rückfall
+     .c15-titel, .c15-zahl  Typografie
+   ========================================================================== */
+
+/* Seitenhintergrund: räumliche Trennung zwischen Hintergrund und Glas (davor). Scroll-Anker + min-height 100vh + cover
+   verhindern die harte Viewport-Kante unterhalb von 100vh bei langen Seiten (z. B. öffentlicher Login, fullPage-Aufnahmen). */
+.c15-hintergrund,
+html[data-v4-aktiv] body {
+  min-height: 100vh;
+  background-color: var(--v4-bg);
+  background-image: var(--c15-grund);
+  background-attachment: scroll;
+  background-position: center top;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
+/* Grundschrift im angemeldeten App-Teil: Geist (aus --v4-schrift) statt Instrument Sans aus src/schrift.css / src/App.jsx. */
+:root[data-v4-app] body,
+:root[data-v4-app] .sw-root {
+  font-family: var(--v4-schrift);
+}
+
+/* Glasfläche. Aufbau von oben nach unten: zwei dünne Lichtstreifen (Winkel und Lage je Variante), zwei Reflexe, dann die Glasfüllung
+   (Transparenzverlauf, siehe V4_CRYSTAL). Die Lage der Reflexe kommt aus
+   data-c15-reflex (deterministisch je Fläche, nicht zufällig); die Kante trägt ein 1-px-Ring als Lichtbrechung. */
+.c15-glas {
+  --c15-glasfuellung: var(--c15-glas);
+  position: relative;
+  isolation: isolate;
+  contain: style;
+  box-sizing: border-box;
+  min-width: 0;
+  color: var(--v4-text);
+  background-color: transparent;
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  border-radius: var(--c15-radius);
+  background-image:
+    linear-gradient(var(--c15-ra, 112deg), transparent calc(var(--c15-rp, 34%) - 0.7%), var(--c15-streifen) var(--c15-rp, 34%), transparent calc(var(--c15-rp, 34%) + 3%)),
+    linear-gradient(var(--c15-ra, 112deg), transparent calc(var(--c15-rq, 71%) - 0.4%), var(--c15-streifen) var(--c15-rq, 71%), transparent calc(var(--c15-rq, 71%) + 1.2%)),
+    radial-gradient(ellipse var(--c15-rb1, 128px) var(--c15-rh1, 70px) at var(--c15-rx1, 88%) var(--c15-ry1, 0%), var(--c15-glanz), transparent),
+    radial-gradient(ellipse var(--c15-rb2, 93px) var(--c15-rh2, 56px) at var(--c15-rx2, 0%) var(--c15-ry2, 98%), var(--c15-glanz-hell), transparent),
+    var(--c15-glasfuellung);
+  box-shadow: var(--c15-kante), var(--c15-tiefe);
+  -webkit-backdrop-filter: var(--c15-filter);
+  backdrop-filter: var(--c15-filter);
+}
+.c15-glas--leicht { --c15-glasfuellung: var(--c15-glas-leicht); }
+.c15-glas--stark { --c15-glasfuellung: var(--c15-glas-stark); }
+
+/* Lichtbrechung an der Außenkante: ein Ring aus dem Kantenverlauf, nur auf dem Rand sichtbar (Maske). */
+.c15-glas::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--c15-kantenbreite));
+  z-index: 1;
+  padding: var(--c15-kantenbreite);
+  border-radius: inherit;
+  background: var(--c15-kantenverlauf);
+  -webkit-mask: linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* Reflexe: acht feste, ungleichmäßige Lagen (Mitte x/y in Prozent der Fläche, Größe in px). Dieselbe Fläche zeigt immer
+   dieselbe Lage (Auswahl über reflexNr in src/crystal15/reflex.js, Hash des Schlüssels). */
+.c15-glas[data-c15-reflex="1"] { --c15-rx1: 88%; --c15-ry1: 0%; --c15-rb1: 128px; --c15-rh1: 70px; --c15-rx2: 0%; --c15-ry2: 98%; --c15-rb2: 93px; --c15-rh2: 56px; --c15-ra: 112deg; --c15-rp: 34%; --c15-rq: 71%; }
+.c15-glas[data-c15-reflex="2"] { --c15-rx1: 14%; --c15-ry1: -2%; --c15-rb1: 110px; --c15-rh1: 60px; --c15-rx2: 96%; --c15-ry2: 90%; --c15-rb2: 140px; --c15-rh2: 80px; --c15-ra: 98deg; --c15-rp: 22%; --c15-rq: 63%; }
+.c15-glas[data-c15-reflex="3"] { --c15-rx1: 70%; --c15-ry1: 100%; --c15-rb1: 150px; --c15-rh1: 64px; --c15-rx2: 4%; --c15-ry2: 20%; --c15-rb2: 80px; --c15-rh2: 90px; --c15-ra: 124deg; --c15-rp: 46%; --c15-rq: 82%; }
+.c15-glas[data-c15-reflex="4"] { --c15-rx1: 100%; --c15-ry1: 38%; --c15-rb1: 90px; --c15-rh1: 110px; --c15-rx2: 30%; --c15-ry2: 104%; --c15-rb2: 120px; --c15-rh2: 54px; --c15-ra: 105deg; --c15-rp: 58%; --c15-rq: 27%; }
+.c15-glas[data-c15-reflex="5"] { --c15-rx1: 52%; --c15-ry1: -4%; --c15-rb1: 170px; --c15-rh1: 58px; --c15-rx2: 100%; --c15-ry2: 82%; --c15-rb2: 70px; --c15-rh2: 70px; --c15-ra: 131deg; --c15-rp: 29%; --c15-rq: 76%; }
+.c15-glas[data-c15-reflex="6"] { --c15-rx1: 8%; --c15-ry1: 6%; --c15-rb1: 100px; --c15-rh1: 100px; --c15-rx2: 78%; --c15-ry2: 96%; --c15-rb2: 130px; --c15-rh2: 60px; --c15-ra: 94deg; --c15-rp: 41%; --c15-rq: 88%; }
+.c15-glas[data-c15-reflex="7"] { --c15-rx1: 94%; --c15-ry1: 60%; --c15-rb1: 60px; --c15-rh1: 120px; --c15-rx2: 24%; --c15-ry2: 0%; --c15-rb2: 160px; --c15-rh2: 66px; --c15-ra: 118deg; --c15-rp: 67%; --c15-rq: 19%; }
+.c15-glas[data-c15-reflex="8"] { --c15-rx1: 36%; --c15-ry1: 100%; --c15-rb1: 140px; --c15-rh1: 74px; --c15-rx2: 100%; --c15-ry2: 8%; --c15-rb2: 96px; --c15-rh2: 84px; --c15-ra: 108deg; --c15-rp: 52%; --c15-rq: 91%; }
+
+/* Kopf- und Tableiste: eigene Fläche mit gerichtetem vertikalem Verlauf, Kante nur oben/unten durch den Aufrufer. */
+.c15-kopf {
+  background-color: var(--c15-kopf);
+  background-image: var(--c15-kopf-flaeche);
+  color: var(--v4-text);
+  -webkit-backdrop-filter: var(--c15-filter);
+  backdrop-filter: var(--c15-filter);
+}
+
+/* Akzentknopf: Verlauf aus V4_CRYSTAL.akzentFlaeche; Schrift --c15-knopf (Kontrast gegen jeden Stützpunkt geprüft). */
+.c15-knopf {
+  position: relative;
+  box-sizing: border-box;
+  min-height: var(--v4-ziel);
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  border-radius: var(--v4-r-pille);
+  background: var(--c15-akzent-flaeche);
+  color: var(--c15-knopf);
+  box-shadow: var(--c15-kante), var(--c15-tiefe);
+  font-family: var(--v4-schrift);
+  cursor: pointer;
+}
+.c15-knopf:hover:not(:disabled) { filter: brightness(1.06); }
+.c15-knopf:disabled { cursor: not-allowed; filter: saturate(.4); }
+.c15-knopf:focus-visible { outline: var(--v4-fokus-breite) solid var(--v4-focus); outline-offset: var(--v4-fokus-abstand);
+  box-shadow: 0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen); }
+
+/* Durchgängige Crystal-1.5-Flächenschicht (Phase 2, Track 2A): zentrale Schicht ohne View-Änderungen.
+   Karten, Dialoge, Blätter und Toasts erhalten hochlesbares Glas (--c15-glas-stark); Eingabefelder und Tabellen
+   bleiben ausdrücklich opak. */
+:root[data-v4-app] .karte:not(.c15-glas),
+:root[data-v4-app] .kachel-karte:not(.c15-glas),
+:root[data-v4-app] .planer-panel:not(.c15-glas),
+:root .v4-karte:not(.c15-glas),
+:root[data-v4-app] .blatt,
+:root .v4-dialog,
+:root[data-v4-app] .toast {
+  background-color: transparent;
+  background-image: var(--c15-glas-stark);
+  border-color: var(--c15-licht);
+  box-shadow: var(--c15-kante), var(--c15-tiefe);
+  -webkit-backdrop-filter: var(--c15-filter);
+  backdrop-filter: var(--c15-filter);
+}
+/* Schwebende Tourleiste, Inline-Banner-Karten (Resturlaub, Bestand, Betriebsrat, Tablet-Hinweis) und Offlineleiste:
+   zentrale Glas-Ebene ohne Eingriff in Inline-Stile. src/farben.js liefert Hex-/RGB-Literale statt var(--v4-…), darum
+   greift [style*="background"] statt [style*="--v4-…"]. */
+@media screen and (forced-colors: none) {
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) {
+      background-color: transparent;
+      background-image: var(--c15-glas-stark);
+      border-color: var(--c15-licht);
+      box-shadow: var(--c15-kante), var(--c15-tiefe);
+      -webkit-backdrop-filter: var(--c15-filter);
+      backdrop-filter: var(--c15-filter);
+    }
+    :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] {
+      background-color: transparent !important;
+      background-image: var(--c15-glas-stark) !important;
+      border-color: var(--c15-licht);
+      box-shadow: var(--c15-kante), var(--c15-tiefe);
+      -webkit-backdrop-filter: var(--c15-filter);
+      backdrop-filter: var(--c15-filter);
+    }
+    :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] {
+      background-color: transparent !important;
+      background-image: var(--c15-glas-stark) !important;
+      border-color: var(--v4-warn);
+      box-shadow: var(--c15-kante), var(--c15-tiefe);
+      -webkit-backdrop-filter: var(--c15-filter);
+      backdrop-filter: var(--c15-filter);
+    }
+    :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste {
+      background-color: transparent !important;
+      background-image: var(--c15-glas-stark) !important;
+      border-color: var(--c15-licht) !important;
+      box-shadow: var(--c15-kante), var(--c15-tiefe) !important;
+      -webkit-backdrop-filter: var(--c15-filter);
+      backdrop-filter: var(--c15-filter);
+    }
+    /* Hybrid-Deduplizierung (Variante B): Auf Flächen, die der WebGL-Raymarcher bereits bricht und abschattet
+       (data-c15-gl="1"), entfallen doppeltes backdrop-filter, doppelte Außenkante, zweiter Schatten und ::before-Ring.
+       Es bleibt genau EINE gerichtete Haarlinie (--c15-kante). In Fallback-Modi ohne data-c15-gl greift volles CSS-Glas. */
+    :root[data-v4-app] .sw-root[data-c15-renderer="webgl"]:not(.feldmodus) [data-c15-gl="1"] {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      border-color: transparent;
+      box-shadow: var(--c15-kante);
+    }
+    :root[data-v4-app] .sw-root[data-c15-renderer="webgl"]:not(.feldmodus) [data-c15-gl="1"]::before {
+      display: none;
+    }
+    :root[data-v4-app] .sw-root[data-c15-renderer="webgl"]:not(.feldmodus) .seitenleiste[data-c15-gl="1"] {
+      border-color: transparent;
+      box-shadow: var(--c15-leiste-kante);
+    }
+    :root[data-v4-app] .sw-root[data-c15-renderer="webgl"]:not(.feldmodus) .kopfblock[data-c15-gl="1"] {
+      box-shadow: none;
+    }
+  }
+}
+
+/* Primärknöpfe in App und Einstieg: Crystal-1.5-Akzentverlauf mit Kante, Hover, Disabled und doppeltem Fokusring. */
+:root[data-v4-app] .btn-primary,
+:root[data-v4-app] .btn-ok,
+:root .v4-knopf-primaer {
+  background-color: var(--v4-accent);
+  background-image: var(--c15-akzent-flaeche);
+  color: var(--c15-knopf);
+  border-color: var(--c15-licht);
+  box-shadow: var(--c15-kante), var(--c15-tiefe);
+}
+:root[data-v4-app] .btn-primary:hover:not(:disabled),
+:root[data-v4-app] .btn-ok:hover:not(:disabled),
+:root .v4-knopf-primaer:hover:not(:disabled) {
+  background-color: var(--v4-accent);
+  background-image: var(--c15-akzent-flaeche);
+  color: var(--c15-knopf);
+  border-color: var(--c15-licht);
+  filter: brightness(1.06);
+}
+/* W11-VIS-B6-FIX (B6-F01) & W13-VIS-B10-FIX (B10-F02): Im Dunkelmodus (Midnight Amber) überstimmt app-stil.js:247
+   den H1-Hauptknopf („Export“) und start-stil.js:243 .btn.m-tinte („Frei beantragen“) sonst mit var(--v4-text)
+   (grellweiße Pille). Hier gilt konsistent das Midnight-Amber-Dunkelglas; im Hellmodus bleiben die dunklen
+   Espresso-Pillen unverändert. */
+:root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled),
+:root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:not(:disabled) {
+  background-color: var(--v4-accent);
+  background-image: var(--c15-akzent-flaeche);
+  color: var(--c15-knopf);
+  border-color: var(--c15-licht);
+  box-shadow: var(--c15-kante), var(--c15-tiefe);
+}
+:root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):hover:not(:disabled),
+:root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:hover:not(:disabled) {
+  background-color: var(--v4-accent);
+  background-image: var(--c15-akzent-flaeche);
+  color: var(--c15-knopf);
+  border-color: var(--c15-licht);
+  opacity: 1;
+  filter: brightness(1.06);
+}
+:root[data-v4-app] .btn-primary:disabled,
+:root[data-v4-app] .btn-ok:disabled,
+:root .v4-knopf-primaer:disabled,
+:root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):disabled,
+:root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:disabled {
+  background-color: var(--v4-flaeche-still);
+  background-image: none;
+  color: var(--v4-dim);
+  border-color: var(--v4-line);
+  opacity: 1;
+  box-shadow: none;
+  filter: none;
+  cursor: not-allowed;
+}
+:root[data-v4-app] .btn:disabled:not(.btn-primary):not(.btn-ok) {
+  background-color: var(--v4-flaeche-still);
+  color: var(--v4-dim);
+  border-color: var(--v4-line-stark);
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+:root[data-v4-app] .btn-primary:focus-visible,
+:root[data-v4-app] .btn-ok:focus-visible,
+:root .v4-knopf-primaer:focus-visible,
+:root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):focus-visible:not(:disabled),
+:root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:focus-visible:not(:disabled) {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+  box-shadow: 0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen);
+}
+
+/* Ruhige, opake Eingabefelder und dichte Tabellen (kein Glas, kein Durchscheinen). */
+:root[data-v4-app] .inp:not(:disabled),
+:root[data-v4-app] .sel:not(:disabled),
+:root[data-v4-app] textarea.inp:not(:disabled),
+:root .v4-feld-eingabe:not(:disabled) {
+  background-color: var(--v4-flaeche);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-v4-app] table,
+:root[data-v4-app] .plan-tabelle {
+  background-color: var(--c15-plan-flaeche, var(--v4-flaeche));
+  font-variant-numeric: tabular-nums;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-v4-app] .scrollbereich {
+  overscroll-behavior-x: contain;
+}
+:root[data-v4-app] th {
+  background-color: var(--c15-plan-kopf, var(--v4-flaeche-still));
+}
+
+/* Kontinuierliche Rundung: border-radius bleibt der Rückfall (und die Maske des Kantenrings erbt ihn). */
+@supports (corner-shape: squircle) {
+  .c15-glas, .c15-glas::before, .c15-knopf, .c15-squircle, :root[data-v4-app] .karte:not(.c15-glas), :root[data-v4-app] .kachel-karte:not(.c15-glas), :root[data-v4-app] .planer-panel:not(.c15-glas), :root .v4-karte:not(.c15-glas), :root[data-v4-app] .blatt, :root .v4-dialog, :root[data-v4-app] .toast, :root[data-v4-app] .btn-primary, :root[data-v4-app] .btn-ok, :root .v4-knopf-primaer { corner-shape: squircle; }
+}
+.c15-squircle { border-radius: var(--c15-radius); }
+
+/* Typografie */
+.c15-titel { letter-spacing: -.03em; text-wrap: balance; }
+.c15-zahl { font-variant-numeric: tabular-nums; }
+
+/* Rückfälle ------------------------------------------------------------------------------------------------------- */
+
+/* Persönlicher Kontrastmodus (Feldmodus): sofort opake Flächen ohne Weichzeichner und Schatten. */
+:root[data-v4-app] .sw-root.feldmodus .c15-glas,
+:root[data-v4-app] .sw-root.feldmodus .c15-kopf,
+:root[data-v4-app] .sw-root.feldmodus .karte:not(.c15-glas),
+:root[data-v4-app] .sw-root.feldmodus .kachel-karte:not(.c15-glas),
+:root[data-v4-app] .sw-root.feldmodus .planer-panel:not(.c15-glas),
+:root[data-v4-app] .sw-root.feldmodus .blatt,
+:root[data-v4-app] .sw-root.feldmodus .toast,
+:root[data-v4-app] .sw-root.feldmodus .tourleiste {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: var(--v4-flaeche);
+  background-image: none;
+  border-color: var(--v4-line-stark);
+  box-shadow: none;
+}
+:root[data-v4-app] .sw-root.feldmodus .c15-hintergrund { background-image: none; }
+
+/* Browser ohne backdrop-filter: opake Fläche statt Glas (kein halbdurchsichtiger Text über unscharfem Grund). */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .c15-glas { --c15-glasfuellung: linear-gradient(var(--v4-glas-grund), var(--v4-glas-grund)); background-color: var(--v4-glas-grund); background-image: var(--c15-glasfuellung); }
+  .c15-kopf { background-color: var(--v4-glas-grund); background-image: none; }
+  :root[data-v4-app] .karte:not(.c15-glas),
+  :root[data-v4-app] .kachel-karte:not(.c15-glas),
+  :root[data-v4-app] .planer-panel:not(.c15-glas),
+  :root .v4-karte:not(.c15-glas),
+  :root[data-v4-app] .blatt,
+  :root .v4-dialog,
+  :root[data-v4-app] .toast { background-color: var(--v4-glas-grund); background-image: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) { background-color: var(--v4-glas-grund); background-image: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { background-color: var(--v4-glas-grund) !important; background-image: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { background-color: var(--v4-glas-grund) !important; background-image: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste { background-color: var(--v4-glas-grund) !important; background-image: none !important; }
+}
+
+/* Reduzierte Transparenz (System): opak, ohne Weichzeichner und ohne Reflexe. */
+@media (prefers-reduced-transparency: reduce) {
+  .c15-glas { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: none; }
+  .c15-kopf { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: none; }
+  .c15-hintergrund, html[data-v4-aktiv] body { background-image: none; }
+  :root[data-v4-app] .karte:not(.c15-glas),
+  :root[data-v4-app] .kachel-karte:not(.c15-glas),
+  :root[data-v4-app] .planer-panel:not(.c15-glas),
+  :root .v4-karte:not(.c15-glas),
+  :root[data-v4-app] .blatt,
+  :root .v4-dialog,
+  :root[data-v4-app] .toast,
+  :root[data-v4-app] .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund) !important; background-image: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund) !important; background-image: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund) !important; background-image: none !important; }
+  .c15-knopf,
+  :root[data-v4-app] .btn-primary,
+  :root[data-v4-app] .btn-ok,
+  :root .v4-knopf-primaer,
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled),
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):hover:not(:disabled),
+  :root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:not(:disabled),
+  :root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:hover:not(:disabled) { background-color: var(--v4-accent); background-image: none; color: var(--v4-auf-akzent); filter: none; opacity: 1; }
+}
+
+/* Erhöhter Kontrast (System): opak, ohne Weichzeichner und ohne Schatten. */
+@media (prefers-contrast: more) {
+  .c15-glas, .c15-kopf,
+  :root[data-v4-app] .karte:not(.c15-glas),
+  :root[data-v4-app] .kachel-karte:not(.c15-glas),
+  :root[data-v4-app] .planer-panel:not(.c15-glas),
+  :root .v4-karte:not(.c15-glas),
+  :root[data-v4-app] .blatt,
+  :root .v4-dialog,
+  :root[data-v4-app] .toast,
+  :root[data-v4-app] .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche); background-image: none; border-color: var(--v4-line-stark); box-shadow: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche); background-image: none; border-color: var(--v4-line-stark); box-shadow: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche) !important; background-image: none !important; border-color: var(--v4-line-stark); box-shadow: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche) !important; background-image: none !important; border-color: var(--v4-line-stark); box-shadow: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche) !important; background-image: none !important; border-color: var(--v4-line-stark) !important; box-shadow: none !important; }
+  .c15-knopf,
+  :root[data-v4-app] .btn-primary,
+  :root[data-v4-app] .btn-ok,
+  :root .v4-knopf-primaer,
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled),
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):hover:not(:disabled),
+  :root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:not(:disabled),
+  :root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:hover:not(:disabled) { background-color: var(--v4-accent); background-image: none; color: var(--v4-auf-akzent); border-color: var(--v4-line-stark); box-shadow: none; filter: none; opacity: 1; }
+  .c15-hintergrund, html[data-v4-aktiv] body { background-image: none; }
+}
+
+/* Windows-Kontrastfarben: Systemfarben, kein Glas, keine Kante aus Verläufen. */
+@media (forced-colors: active) {
+  .c15-glas, .c15-kopf,
+  :root[data-v4-app] .karte:not(.c15-glas),
+  :root[data-v4-app] .kachel-karte:not(.c15-glas),
+  :root[data-v4-app] .planer-panel:not(.c15-glas),
+  :root .v4-karte:not(.c15-glas),
+  :root[data-v4-app] .blatt,
+  :root .v4-dialog,
+  :root[data-v4-app] .toast,
+  :root[data-v4-app] .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background: Canvas; color: CanvasText; border-color: CanvasText; box-shadow: none; forced-color-adjust: auto; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) { -webkit-backdrop-filter: none; backdrop-filter: none; background: Canvas; color: CanvasText; border-color: CanvasText; box-shadow: none; forced-color-adjust: auto; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background: Canvas !important; color: CanvasText !important; border-color: CanvasText !important; box-shadow: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background: Canvas !important; color: CanvasText !important; border-color: CanvasText !important; box-shadow: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background: Canvas !important; color: CanvasText !important; border-color: CanvasText !important; box-shadow: none !important; }
+  .c15-glas,
+  :root[data-v4-app] .karte:not(.c15-glas),
+  :root[data-v4-app] .kachel-karte:not(.c15-glas),
+  :root[data-v4-app] .planer-panel:not(.c15-glas),
+  :root .v4-karte:not(.c15-glas),
+  :root[data-v4-app] .blatt,
+  :root .v4-dialog,
+  :root[data-v4-app] .toast { background-image: none; }
+  .c15-glas::before { display: none; }
+  .c15-knopf,
+  :root[data-v4-app] .btn-primary,
+  :root[data-v4-app] .btn-ok,
+  :root .v4-knopf-primaer,
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled),
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):hover:not(:disabled),
+  :root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:not(:disabled),
+  :root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:hover:not(:disabled) { background: ButtonFace; color: ButtonText; border-color: ButtonText; box-shadow: none; filter: none; opacity: 1; }
+  .c15-hintergrund, html[data-v4-aktiv] body { background-image: none; }
+}
+
+/* Druck: keine Glasfläche, keine Kante, keine Hintergrundgrafik. */
+@media print {
+  .c15-glas, .c15-kopf,
+  :root[data-v4-app] .karte:not(.c15-glas),
+  :root[data-v4-app] .kachel-karte:not(.c15-glas),
+  :root[data-v4-app] .planer-panel:not(.c15-glas),
+  :root .v4-karte:not(.c15-glas),
+  :root[data-v4-app] .blatt,
+  :root .v4-dialog,
+  :root[data-v4-app] .toast { -webkit-backdrop-filter: none; backdrop-filter: none; background: none; box-shadow: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) { -webkit-backdrop-filter: none; backdrop-filter: none; background: none; box-shadow: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background: none !important; box-shadow: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background: none !important; box-shadow: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background: none !important; box-shadow: none !important; }
+  .c15-glas,
+  :root[data-v4-app] .karte:not(.c15-glas),
+  :root[data-v4-app] .kachel-karte:not(.c15-glas),
+  :root[data-v4-app] .planer-panel:not(.c15-glas),
+  :root .v4-karte:not(.c15-glas),
+  :root[data-v4-app] .blatt,
+  :root .v4-dialog,
+  :root[data-v4-app] .toast { background-image: none; }
+  .c15-glas::before { display: none; }
+  :root[data-v4-app] .btn-primary,
+  :root[data-v4-app] .btn-ok,
+  :root .v4-knopf-primaer,
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled),
+  :root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:not(:disabled) { background-image: none; color: var(--v4-auf-akzent); box-shadow: none; }
+  .c15-hintergrund, html[data-v4-aktiv] body { background: none; }
+  .tourleiste { display: none !important; }
+  :root, html, body, .c15-hintergrund, html[data-v4-aktiv] body,
+  html[data-v4-app] .sw-root,
+  html[data-v4-app] .sw-root.c15-hintergrund {
+    color-scheme: light !important;
+    background: Canvas !important;
+    background-image: none !important;
+    color: CanvasText !important;
+  }
+  :root[data-thema="dunkel"] body,
+  :root[data-thema="dunkel"] .sw-root :is(h1, h2, h3, h4, p, li, div, span, td, th, dt, dd, strong, b, em, small, label, a, summary) {
+    color: CanvasText !important;
+  }
+  :root[data-thema="dunkel"] .sw-root :is(.karte, .karte-still, .seitenkarte, .hinweisband, .erklaerkasten, .kapitelliste button, .uv-hb-stand) {
+    background: Canvas !important;
+    background-image: none !important;
+    border-color: CanvasText !important;
+    box-shadow: none !important;
+  }
+  :root[data-thema="dunkel"] .sw-root :is(.btn, .btn-primary, .btn-ok),
+  :root[data-thema="dunkel"] .sw-root .btn.m-tinte {
+    background: Canvas !important;
+    background-image: none !important;
+    color: CanvasText !important;
+    border-color: CanvasText !important;
+    box-shadow: none !important;
+  }
+  :root[data-thema="dunkel"] .sw-root .btn.btn-quiet {
+    border-color: transparent !important;
+  }
+  :root[data-thema="dunkel"] .sw-root table :is(th, td) {
+    background: Canvas !important;
+    background-image: none !important;
+    border-color: var(--v4-line) !important;
+    box-shadow: none !important;
+  }
+  :root[data-thema="dunkel"] .sw-root .c15-plan table thead th {
+    background: var(--v4-flaeche-still) !important;
+  }
+  :root[data-thema="dunkel"] .sw-root :is(.planzelle, .avatar, .pille, .mk-person th span[aria-hidden="true"], [role="img"][style*="background"], .c15-plan [aria-hidden="true"][style*="background"]) {
+    background: var(--v4-flaeche-still) !important;
+    background-image: none !important;
+    box-shadow: none !important;
+  }
+  :root[data-thema="dunkel"] .sw-root :is(.planzelle, [role="img"][style*="background"], .c15-plan [aria-hidden="true"][style*="background"]) {
+    border: 1px solid var(--v4-line) !important;
+  }
+  :root[data-thema="dunkel"] .sw-root .planzelle[style*="outline"] {
+    outline-color: var(--v4-accent) !important;
+  }
+}
+
+.c15-stack-18 { display: grid; gap: 18px; }
+
+/* Performance 2027 (W1): Bei sehr großen Personal-/Befundlisten (500–5000 MA) würden hunderte gleichzeitige
+   backdrop-filter-Blur-Ebenen das GPU-Compositing überlasten. Die Crystal-1.5-Oberfläche (Verlauf, Kante, Schatten)
+   bleibt vollständig erhalten; nur der Weichzeichner entfällt auf sich wiederholenden Rasterkarten, kombiniert mit
+   content-visibility für Offscreen-Bereiche. */
+:root[data-v4-app] .personenraster .kachel-karte:not(.c15-glas) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 168px;
+}
+:root[data-v4-app] .befund-zeile {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
+:root[data-v4-app] .listenfenster-leiste {
+  border-top: 1px solid var(--v4-line-soft);
+}
+:root[data-v4-app] .listenfenster-text {
+  font-size: 13px;
+  color: var(--v4-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* CR-04-LOGIN-FIX: Schmale Einstiegszustände (Code-/Konto-Anmeldung, Verifizieren,
+   Zurücksetzen) richten Marke, 430-px-Karten, Einstiegslinks und Fußzeile mittig
+   auf derselben Achse aus (box-sizing: border-box vermeidet 496-px-Abweichung). */
+.c15-einstieg-schmal {
+  width: min(430px, 100%);
+  margin: 0 auto;
+}
+.c15-einstieg-schmal > .v4-karte,
+.c15-einstieg-schmal > [data-verifizieren],
+.c15-einstieg-schmal > [data-zuruecksetzen] {
+  box-sizing: border-box;
+}
+
+/* W4-VIS-POLISH (B3-F04): Betrieb „Struktur und Regelwerk“ als 2-Spalten-Raster (links Schichtgruppen +
+   Qualifikationen gestapelt, rechts Regelwerk), damit lange §-34a-Qualifikationsnamen bei 1440 px ungekürzt bleiben. */
+.c15-betrieb-raster {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.c15-betrieb-links {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  align-content: start;
+}
+.c15-betrieb-links .inp {
+  min-width: 0;
+}
+.c15-bd-plus {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--v4-r-klein);
+  background: var(--v4-bg);
+  color: var(--v4-dim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+}
+@media (max-width: 1100px) {
+  .c15-betrieb-raster {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* W4-VIS-POLISH (B3-F10): Selbsttest-Ergebnisse umbrechbar und mit Querscrollschutz gegen Überlauf langer Werte. */
+.c15-selbsttest-liste {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.c15-selbsttest-zeile {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.c15-selbsttest-zeile > span:nth-child(2) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.c15-selbsttest-zeile > span:nth-child(3) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.c15-dialog-koerper { padding: 14px 24px 24px; display: grid; gap: 14px; }
+.c15-dialog-absatz { margin: 0; }
+.c15-dialog-absatz-dim { margin: 0; font-size: 13.5px; color: var(--v4-dim, var(--c-dim)); line-height: 1.6; }
+.c15-dialog-fuss { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+
+/* W11-VIS-B5-FIX: Lohnarten-Tabelle auf schmalen Bildschirmen umbrechbar ohne abgeschnittene Eingabefelder. */
+@media (max-width: 480px) {
+  table.raster-stapel.lohn-editor-tabelle td { flex-wrap: wrap; }
+  table.raster-stapel.lohn-editor-tabelle td .inp { width: 100% !important; min-width: 0 !important; max-width: 100% !important; }
+}
+
+/* W11-VIS-B6-FIX (B6-F03, B6-F05): einheitlicher Innenabstand für Kartenkörper ohne eigenes Wrapper-Padding. */
+.c15-kartenkoerper {
+  padding: var(--pad-y, 18px) var(--pad-x, 24px);
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-wrap: break-word;
+}
+.c15-kartenkoerper > p,
+.c15-kartenkoerper > ul,
+.c15-kartenkoerper > section > p,
+.c15-kartenkoerper > section > ul {
+  margin: 0;
+}
+.c15-kartenkoerper > ul,
+.c15-kartenkoerper > section > ul {
+  padding-left: 20px;
+}
+.c15-kartenkoerper > section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.c15-kartenkoerper > small {
+  display: block;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--v4-dim, var(--c-dim));
+}
+.c15-kartenkoerper > .btn {
+  justify-self: start;
+}
+.c15-kartenkoerper > [role="status"]:empty {
+  display: none;
+}
+.c15-kartenkoerper .inp {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* W15-CR-REST-2 (VISB7-F10-REST): Einstiegs-Fußlinks („Ich habe einen Zugangscode“,
+   „Ich habe eine Einladung“, „Betreiberkonsole“) exakt über ihre Geschwisteranker in
+   src/main.jsx auf derselben Mittelachse wie KontoEinstieg ausrichten; fremde direkte
+   Buttons/Aufklapp-Container bleiben unberührt, das geöffnete Einladungsformular linksbündig. */
+.c15-hintergrund > main > div > label:has(> input[type="checkbox"]) + button:not([class]):has(+ p + div > button:not([class])[aria-expanded]):has(~ nav[aria-label="Rechtliche Hinweise"]) {
+  display: block;
+  width: fit-content;
+  margin: 0 auto;
+  text-align: center;
+}
+.c15-hintergrund > main > div > div:not(.v4-karte):not([data-konto-einstieg]):not([data-verifizieren]):not([data-zuruecksetzen]):has(> button:not([class])[aria-expanded]):has(+ [data-konto-einstieg] + div > button:not([class]):only-child):has(+ [data-konto-einstieg] + div + nav[aria-label="Rechtliche Hinweise"]),
+.c15-hintergrund > main > div > [data-konto-einstieg] + div:not(.v4-karte):not([data-verifizieren]):not([data-zuruecksetzen]):has(> button:not([class])[aria-expanded]):has(+ div > button:not([class]):only-child):has(+ div + nav[aria-label="Rechtliche Hinweise"]) {
+  margin-left: auto;
+  margin-right: auto;
+  text-align: center;
+}
+.c15-hintergrund > main > div > div:not(.v4-karte):not([data-konto-einstieg]):not([data-verifizieren]):not([data-zuruecksetzen]):has(> button:not([class])[aria-expanded]):has(+ [data-konto-einstieg] + div > button:not([class]):only-child):has(+ [data-konto-einstieg] + div + nav[aria-label="Rechtliche Hinweise"]) > div,
+.c15-hintergrund > main > div > [data-konto-einstieg] + div:not(.v4-karte):not([data-verifizieren]):not([data-zuruecksetzen]):has(> button:not([class])[aria-expanded]):has(+ div > button:not([class]):only-child):has(+ div + nav[aria-label="Rechtliche Hinweise"]) > div {
+  text-align: left;
+}
+.c15-hintergrund > main > div > div:not(.v4-karte):not([data-konto-einstieg]):not([data-verifizieren]):not([data-zuruecksetzen]):has(> button:only-child):has(+ nav[aria-label="Rechtliche Hinweise"]) {
+  text-align: center;
+}
+
+/* W16-B-SPEICHERLAGE-STICKY: Aktionen in Speicherlage-/Alertleisten klar als Pill abgrenzen. */
+:root[data-v4-app] [role="alert"] .btn-quiet {
+  background-color: var(--v4-flaeche);
+  border-color: var(--v4-line);
+  color: var(--v4-text);
+  text-decoration: none;
+}
+:root[data-v4-app] [role="alert"] .btn-quiet:hover:not(:disabled) {
+  background-color: var(--v4-flaeche-still);
+  border-color: var(--v4-steuer);
+}
+:root[data-v4-app] [role="alert"] .btn-danger {
+  background-color: var(--v4-flaeche);
+  border-color: var(--v4-danger);
+  color: var(--v4-danger);
+}
+:root[data-v4-app] [role="alert"] .btn-danger:hover:not(:disabled) {
+  background-color: var(--v4-danger-light);
+  border-color: var(--v4-danger);
+}
+
+/* W17A-CR-NIEDRIG-DOKU: Dezente Token-Rahmen, einzeiliger Bereichsumschalter >= 1025 px und mobiler Alert-Abstand. */
+:root[data-v4-app] .karte-still .btn-plain {
+  border-color: var(--v4-line);
+}
+:root[data-v4-app] .btn-danger {
+  border-color: var(--v4-danger);
+}
+@media (min-width: 1025px) {
+  :root[data-v4-app] .st-bereich {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-padding-inline: 12px 24px;
+    -webkit-mask-image: linear-gradient(90deg, var(--v4-text) calc(100% - 16px), transparent);
+    mask-image: linear-gradient(90deg, var(--v4-text) calc(100% - 16px), transparent);
+  }
+  :root[data-v4-app] .st-bereich::-webkit-scrollbar {
+    display: none;
+  }
+  :root[data-v4-app] .st-bereich-knopf {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+}
+@media (max-width: 640px), (max-height: 500px) and (orientation: landscape) {
+  :root[data-v4-app] [role="alert"],
+  :root[data-v4-app] [role="status"] {
+    scroll-margin-top: calc(var(--kopf-hoehe, 60px) + 16px + env(safe-area-inset-top, 0px));
+  }
+}
+
+/* === PR801: Aktive Branchenpakete-Karte im Querformat/Desktop sauber umbrechen (Option A, pin-frei) === */
+:root[data-v4-app] .zweispaltig > div > .karte > div:has(> div > div > .schalter[aria-label^="Paket "]) {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, auto);
+  gap: 12px 20px !important;
+  align-items: start;
+}
+:root[data-v4-app] .zweispaltig > div > .karte > div:has(> div > div > .schalter[aria-label^="Paket "]) > div:first-child {
+  min-width: 0 !important;
+}
+:root[data-v4-app] .zweispaltig > div > .karte > div:has(> div > div > .schalter[aria-label^="Paket "]) > div:last-child {
+  min-width: 0 !important;
+}
+@media (max-width: 640px) {
+  :root[data-v4-app] .zweispaltig > div > .karte > div:has(> div > div > .schalter[aria-label^="Paket "]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :root[data-v4-app] .zweispaltig > div > .karte > div:has(> div > div > .schalter[aria-label^="Paket "]) > div:last-child {
+    text-align: left !important;
+  }
+}
+
+/* === W17C-CR-REST-POLISH === */
+/* 1. Farbpunkt-Popover: 6×5-Kachelraster (6*25 + 5*7 = 185 px) statt 1×30-Spalte. */
+:root[data-v4-app] button[aria-expanded="true"] + div:has(> [role="group"][aria-label="Farbe wählen"]) {
+  width: max-content;
+  max-width: min(320px, calc(100vw - 24px));
+  box-sizing: border-box;
+}
+:root[data-v4-app] button[aria-expanded="true"] + div > [role="group"][aria-label="Farbe wählen"] {
+  width: 185px;
+  max-width: min(320px, calc(100vw - 48px));
+  box-sizing: border-box;
+}
+
+/* 2. Schnellbesetzung: dezenter Scroll-Auslauf bei mehr als drei Vorschlägen.
+   Hinweis: .c15-schnellbesetzung-liste darf keine halbtransparente Textfarbe tragen (Alpha-Maske). */
+:root[data-v4-app] .c15-schnellbesetzung-liste {
+  padding-bottom: 28px;
+  -webkit-mask-image: linear-gradient(to bottom, currentColor 0, currentColor calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to bottom, currentColor 0, currentColor calc(100% - 28px), transparent 100%);
+}
+
+/* 3. Monatsklärung: Feld mit Hinweis vollbreit über der Aktionszeile, Auswahlfeld schrumpfbar. */
+:root[data-v4-app] [data-vermerk="klaerung"] > div:has(> div > label) {
+  align-items: center;
+  gap: 8px 10px;
+}
+:root[data-v4-app] [data-vermerk="klaerung"] > div:has(> div > label) > div:has(> label) {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+:root[data-v4-app] [data-vermerk="klaerung"] > div:has(> div > label) > .sel {
+  width: auto;
+  max-width: 100%;
+}
+@media (min-width: 561px) {
+  :root[data-v4-app] [data-vermerk="klaerung"] > div:has(> div > label) > .sel {
+    min-height: 34px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+}
+
+/* 4. Ausnahmeweg gesetzliche Berichtigung: Knöpfe linksbündig mit Abstand unter dem Feld. */
+:root[data-v4-app] [data-vermerk="ausnahme-gesetzlich"] .skopf:has(> .btn-primary) {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+/* 5. Einsatzauswertung: Knopf auf Grundlinie des Monatsfeldes ausrichten. */
+:root[data-v4-app] [data-einsatz-auswertung] .zeilenkachel {
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+/* 6. Teilkonfliktfenster: Legend innerhalb der Karte statt auf der Rahmenlinie (margin-bottom statt inline überschriebenem padding). */
+:root[data-v4-app] [aria-labelledby="teilkonflikt-titel"] fieldset.karte > legend {
+  float: left;
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 6px;
+}
+:root[data-v4-app] [aria-labelledby="teilkonflikt-titel"] fieldset.karte > legend + * {
+  clear: both;
+}
+
+/* 7. Hilfe-Frage: oberer Abstand unter der Trennlinie von CardHead. */
+:root[data-v4-app] form:has(+ [role="region"][aria-label="Antwort der Hilfe"]) {
+  padding-top: 14px !important;
+}
+
+/* 9. Sicherung außer Haus: Knopf auf Eingabefeldhöhe (Label ohne explizite line-height: Browser-Vorgabe ~1.2). */
+@media (min-width: 561px) {
+  :root[data-v4-app] .c15-feld-zeile > .btn {
+    margin-top: calc(12.5px * 1.2 + 6px);
+  }
+}
+
+/* 13. Verfügbarkeit (inaktiv): nur das Raster abdunkeln, Legende bleibt voll kontrastreich. */
+:root[data-v4-app] div:has(> .vf-raster)[style*="opacity"] {
+  opacity: 1 !important;
+}
+:root[data-v4-app] div:has(> .vf-raster)[style*="pointer-events: none"] > .vf-raster,
+:root[data-v4-app] div:has(> .vf-raster)[style*="pointer-events:none"] > .vf-raster {
+  opacity: 0.42;
+}
+
+/* 14. Gefahrknopf im Hellmodus: klarer Token-Kontrast (>= 6,2:1 Ruhe, >= 6,9:1 Hover), ohne W16-Alert-Pille zu überschreiben. */
+:root[data-v4-app][data-thema="hell"] .btn-danger:not(:disabled):not([role="alert"] .btn-danger) {
+  background-color: var(--v4-danger-light);
+  color: var(--v4-danger);
+  border-color: var(--v4-danger);
+}
+:root[data-v4-app][data-thema="hell"] .btn-danger:hover:not(:disabled):not([role="alert"] .btn-danger) {
+  background-color: var(--v4-danger);
+  color: var(--v4-flaeche);
+  border-color: var(--v4-danger);
+}
+
+/* 15. Segment-Umschalter (.seg): ab 821 px einzeilig mit Querscrollschutz (<= 820 px Umbruch nach WCAG 1.4.10 bleibt unberührt); ein einfacher Aktivrahmen ohne Doppelring. */
+@media (min-width: 821px) {
+  :root[data-v4-app] .seg {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  :root[data-v4-app] .seg > button {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  :root[data-v4-app] .uv-einst-zeile .seg {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  :root[data-v4-app] .uv-einst-zeile .seg > button {
+    white-space: normal;
+    flex-shrink: 1;
+    max-width: 100%;
+  }
+}
+:root[data-v4-app] .seg > button.on {
+  border-color: var(--v4-steuer);
+  box-shadow: none;
+}
+
+/* === W18C-CR-REST-POLISH === */
+/* 1. zug-einladung-einstieg: Einladungseinstieg direkt nach .v4-karte (Code-Login / Ladezustand) mittig ausrichten; Testzugänge bleiben über W15-CR-REST-2 zentriert. */
+:root .v4-karte + div:has(> button[aria-expanded]) {
+  margin-left: auto;
+  margin-right: auto;
+  text-align: center;
+}
+:root .v4-karte + div:has(> button[aria-expanded]) > div {
+  text-align: left;
+}
+
+/* 2. zug-tourleiste: Textknopf („Später fortsetzen“ / „Für heute genug“) in der Tourleiste als dezente Pille abgrenzen (Inline-Stile überschreiben). */
+:root[data-v4-app] .tourleiste div[style*="flex-direction: column"] > button:not(.btn) {
+  border: 1px solid var(--v4-line) !important;
+  border-radius: var(--v4-r-pille);
+  padding: 6px 12px !important;
+  min-height: 36px;
+  text-align: center !important;
+}
+:root[data-v4-app] .tourleiste div[style*="flex-direction: column"] > button:not(.btn):hover {
+  background-color: var(--v4-flaeche-still) !important;
+  border-color: var(--v4-steuer) !important;
+  color: var(--v4-text) !important;
+}
+
+/* 3. plan-altplan-vorschau: Dateiwahlknopf im Altplan-Formular als lesbare Crystal-Pille (Hell & Dunkel). */
+:root[data-v4-app] .altplan-formular input[type="file"]::file-selector-button {
+  margin-right: 10px;
+  padding: 6px 14px;
+  min-height: 32px;
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-pille);
+  background-color: var(--v4-flaeche);
+  color: var(--v4-text);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 560;
+  cursor: pointer;
+}
+:root[data-v4-app] .altplan-formular input[type="file"]::file-selector-button:hover {
+  background-color: var(--v4-flaeche-still);
+  border-color: var(--v4-steuer);
+}
+
+/* 4. mod-ausnahmeweg: Datenschutz-Ausnahmeweg mit Crystal-Token-Rahmen, Feldern, Checkbox-Akzent und neutralen Pill-Knöpfen. */
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] {
+  border-color: var(--v4-line) !important;
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] :is(input:not([type="checkbox"]), select) {
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--v4-steuer);
+  border-radius: var(--v4-r-klein);
+  background-color: var(--v4-flaeche);
+  color: var(--v4-text);
+  font-family: inherit;
+  font-size: 13.5px;
+  box-sizing: border-box;
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] :is(input:not([type="checkbox"]), select):focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+  border-color: var(--v4-steuer);
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] input[type="checkbox"] {
+  accent-color: var(--v4-accent);
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] button {
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-pille);
+  background-color: var(--v4-flaeche);
+  color: var(--v4-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 560;
+  cursor: pointer;
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] button:hover:not(:disabled) {
+  background-color: var(--v4-flaeche-still);
+  border-color: var(--v4-steuer);
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] button:disabled {
+  background-color: var(--v4-flaeche-still);
+  color: var(--v4-dim);
+  border-color: var(--v4-line);
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] button:focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+}
+/* W19-PIN-FIXES (mod-ausnahmeweg): Löschbestätigung als Danger-Pille (Crystal-Tokens, Hell >= 6,2:1, Dunkel >= 8,1:1). */
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] button.btn-danger {
+  background-color: var(--v4-danger-light);
+  color: var(--v4-danger);
+  border-color: var(--v4-danger);
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] button.btn-danger:hover:not(:disabled) {
+  background-color: var(--v4-danger);
+  color: var(--v4-flaeche);
+  border-color: var(--v4-danger);
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] button.btn-danger:focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+}
+
+/* 5. mod-grenze-zahl: Zweispaltiges Formularraster ab 720 px und Crystal-Felder für betriebliche Arbeitszeitgrenzen. */
+:root[data-v4-app] section:has(> div > label > input[id^="grenze-"]) {
+  border-color: var(--v4-line) !important;
+}
+:root[data-v4-app] section:has(> div > label > input[id^="grenze-"]) > div :is(input, select),
+:root[data-v4-app] input[id^="grenze-"] {
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--v4-steuer);
+  border-radius: var(--v4-r-klein);
+  background-color: var(--v4-flaeche);
+  color: var(--v4-text);
+  font-family: inherit;
+  font-size: 13.5px;
+  box-sizing: border-box;
+}
+:root[data-v4-app] section:has(> div > label > input[id^="grenze-"]) > div :is(input, select):focus-visible,
+:root[data-v4-app] input[id^="grenze-"]:focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+  border-color: var(--v4-steuer);
+}
+@media (min-width: 720px) {
+  :root[data-v4-app] section:has(> div > label > input[id^="grenze-"]) > div {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px !important;
+    align-items: end;
+  }
+  :root[data-v4-app] section:has(> div > label > input[id^="grenze-"]) > div > [role="alert"],
+  :root[data-v4-app] section:has(> div > label > input[id^="grenze-"]) > div > div {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 6. betr-rechner: Ringregler-Raster oben ausrichten (role="slider" existiert nur in src/ringregler.jsx). */
+:root[data-v4-app] div:has(> div > [role="slider"]) {
+  align-items: start;
+}
+
+/* 7. mob-anliegen: „Zurücknehmen“ in der Antragszeile als dezente Crystal-Pille. */
+:root[data-v4-app] .th-zurueck {
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-pille);
+  padding: 0 12px;
+  background: var(--v4-flaeche-still);
+}
+:root[data-v4-app] .th-zurueck:hover:not(:disabled) {
+  border-color: var(--v4-steuer);
+  color: var(--v4-text);
+}
+
+/* 8. hin-zieh-hinweis: Ziehleiste sauber über sichtbarer Tourleiste anordnen (ohne Tourleiste unverändert bei bottom: 26px). */
+:root[data-v4-app]:has(.tourleiste:not([style*="display: none"])) div[style*="bottom: 26px"][style*="z-index: 998"] {
+  bottom: 380px !important;
+}
+:root[data-v4-app]:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])) div[style*="bottom: 26px"][style*="z-index: 998"] {
+  bottom: 104px !important;
+}
+@media (max-width: 1024px) {
+  :root[data-v4-app]:has(.tabbar):has(.tourleiste:not([style*="display: none"])) div[style*="bottom: 26px"][style*="z-index: 998"] {
+    bottom: calc(380px + 84px + env(safe-area-inset-bottom)) !important;
+  }
+  :root[data-v4-app]:has(.tabbar):has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])) div[style*="bottom: 26px"][style*="z-index: 998"] {
+    bottom: calc(176px + env(safe-area-inset-bottom)) !important;
+  }
+}
+
+/* === W20B-CRYSTAL-D1 === */
+/* W20B (pers-rollen-matrix): Dark-Mode Rollen-Haken >= 3:1 gegen --v4-flaeche (#101b2c); volle Opazität, damit auch feste OL-Zellen den --v4-steuer-Rahmen nicht auf < 3:1 abdunkeln. */
+:root[data-v4-app][data-thema="dunkel"] .scrollbereich > table[style*="min-width: 780px"] button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--v4-steuer);
+}
+:root[data-v4-app][data-thema="dunkel"] .scrollbereich > table[style*="min-width: 780px"] button[aria-pressed="true"][style*="opacity: 0.55"] {
+  opacity: 1 !important;
+}
+
+/* === CR425-LANDSCAPE-POLISH === */
+/* P1-2: Klarer Kontrast für ruhige Aktionsknöpfe (.btn-quiet) auf Glas-/Dialogflächen. */
+:root[data-v4-app] .blatt .btn-quiet {
+  color: var(--v4-text);
+}
+
+/* P1-3: Crystal-Akzent für Radiobuttons/Checkboxen auch auf Vor-App-Seiten (data-v4-aktiv). */
+html[data-v4-aktiv] input[type="radio"],
+html[data-v4-aktiv] input[type="checkbox"],
+[data-verlustweg] input[type="radio"] {
+  accent-color: var(--v4-accent);
+}
+
+/* P1-2 & P1-3: Kurze 448-px-Querformat-Dialoge, Kalender, Tourleiste & Farbwahl-Popover. */
+@media (max-height: 500px) and (orientation: landscape) {
+  :root[data-v4-app] .tourleiste {
+    max-height: min(32dvh, 136px) !important;
+  }
+  :root[data-v4-app] .tourleiste > div:nth-child(2) {
+    padding: 8px 14px 10px !important;
+    gap: 10px !important;
+    align-items: center !important;
+  }
+  :root[data-v4-app] .sheet-back > .blatt > div:nth-child(2) {
+    padding-bottom: 0 !important;
+  }
+  :root[data-v4-app] .sheet-back > .blatt > div:nth-child(2) > div:last-child:has(> .btn),
+  :root[data-v4-app] .sheet-back > .blatt > div:nth-child(2) > div > div:last-child:has(> .btn, > div > .btn),
+  :root[data-v4-app] .sheet-back > .blatt > div:nth-child(2) > div:has(> .btn-quiet):has(+ div[style*="font-size: 12"]) {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    margin-top: 10px !important;
+    padding: 10px 0 12px;
+    background: var(--v4-flaeche);
+    border-top: 1px solid var(--v4-line-soft);
+  }
+  :root[data-v4-app] .sheet-back > .blatt > div:nth-child(2) > div:not(:has(> .btn)):last-child {
+    padding-bottom: 12px;
+  }
+  :root[data-v4-app] [role="dialog"][aria-modal="true"]:has(> .blatt) > .blatt {
+    padding: 14px 16px !important;
+  }
+  :root[data-v4-app] [role="dialog"][aria-modal="true"]:has(> .blatt) > .blatt:has(> div:last-child > .btn-quiet) {
+    padding-bottom: 0 !important;
+  }
+  :root[data-v4-app] [role="dialog"][aria-modal="true"]:has(> .blatt) > .blatt .karte {
+    padding: 9px 12px !important;
+  }
+  :root[data-v4-app] [role="dialog"][aria-modal="true"]:has(> .blatt) > .blatt > div:last-child:has(> .btn-quiet) {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    margin-top: 8px !important;
+    padding: 8px 0 12px;
+    background: var(--v4-flaeche);
+    border-top: 1px solid var(--v4-line-soft);
+  }
+  :root[data-v4-app] .wunschtag {
+    min-height: 36px;
+    padding: 4px 6px;
+    gap: 2px;
+  }
+  :root[data-v4-app] .wunschtag:disabled:is([style*="opacity: 0."], [style*="opacity: ."], [style*="opacity:0."], [style*="opacity:."]) {
+    opacity: 0.72 !important;
+  }
+  :root[data-v4-app] div:has(> .wunschtag) {
+    gap: 4px !important;
+  }
+  :root[data-v4-app] button[aria-expanded="true"] + div:has(> [role="group"][aria-label="Farbe wählen"]) {
+    max-height: min(220px, 50dvh);
+    overflow-y: auto;
+    z-index: 40;
+  }
+}
+
+/* P1-3: Vor-App-/2FA-/Konto-/Verlustweg-Seiten auf niedrigen Bildschirmen kompakt von oben scrollbar. */
+@media (max-height: 520px) {
+  html[data-v4-aktiv] {
+    scroll-padding-block: 16px;
+  }
+  html[data-v4-aktiv] .c15-hintergrund[style*="padding"] {
+    padding-top: 12px !important;
+    padding-bottom: 20px !important;
+  }
+  html[data-v4-aktiv] .c15-hintergrund > main > div > div:has(> [data-marke-ziel]) {
+    margin-bottom: 14px !important;
+  }
+  html[data-v4-aktiv] .c15-hintergrund [style*="padding: 32px"] {
+    padding: 18px !important;
+  }
+  html[data-v4-aktiv] :is(#zweifaktor, #code, [data-verlustweg], [role="alertdialog"]) {
+    scroll-margin-top: 40px;
+  }
+  html[data-v4-aktiv] :is([data-faktor-schritt], .c15-hintergrund > main > div > div:has(> [data-marke-ziel])) {
+    scroll-margin-top: 64px;
+  }
+  html[data-v4-aktiv] [role="alertdialog"] {
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+  }
+}
+
+/* P1-6: Lohnarten-Editor unterhalb 1180 px zweispaltig umbrechen, damit „gültig ab/bis" nicht rechts abgeschnitten wird. */
+@media (max-width: 1180px) {
+  table.raster-stapel.lohn-editor-tabelle {
+    min-width: 0 !important;
+    display: block;
+    width: 100%;
+  }
+  table.raster-stapel.lohn-editor-tabelle thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  table.raster-stapel.lohn-editor-tabelle tbody {
+    display: block;
+  }
+  table.raster-stapel.lohn-editor-tabelle tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--v4-line-soft);
+  }
+  table.raster-stapel.lohn-editor-tabelle td {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    border-bottom: 0;
+    min-width: 0;
+  }
+  table.raster-stapel.lohn-editor-tabelle td:first-child {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+  }
+  table.raster-stapel.lohn-editor-tabelle td[data-label]::before {
+    content: attr(data-label);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--v4-dim);
+  }
+  table.raster-stapel.lohn-editor-tabelle td .inp {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box;
+  }
+}
+@media (max-width: 600px) {
+  table.raster-stapel.lohn-editor-tabelle tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* P1-7 & B-11 Rest: Native <details><summary>-Dreiecke durch dezenten CSS-Chevron ersetzen. */
+:root[data-v4-app] .wunschtag:disabled:is([style*="opacity: 0."], [style*="opacity: ."], [style*="opacity:0."], [style*="opacity:."]) {
+  opacity: 0.72 !important;
+}
+:is(
+  details[data-urlaubsfristen] > summary,
+  details[data-urlaubsfristen] details > summary,
+  details[data-urlaubsanspruch] > summary,
+  details[data-historie] > summary,
+  :root[data-v4-app] .karte details:not(.mp-details):not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
+  :root[data-v4-app] .c15-kartenkoerper details:not(.mp-details):not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
+  :root[data-v4-app] .tourleiste details > summary,
+  html[data-v4-aktiv] details:not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
+  [data-faktor-einfuehrung] details > summary,
+  details[data-faktor-uhr] > summary,
+  [data-faktor-code-hilfe] details > summary,
+  [data-faktor-nachher] details > summary
+) {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+:is(
+  details[data-urlaubsfristen] > summary,
+  details[data-urlaubsfristen] details > summary,
+  details[data-urlaubsanspruch] > summary,
+  details[data-historie] > summary,
+  :root[data-v4-app] .karte details:not(.mp-details):not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
+  :root[data-v4-app] .c15-kartenkoerper details:not(.mp-details):not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
+  :root[data-v4-app] .tourleiste details > summary,
+  html[data-v4-aktiv] details:not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
+  [data-faktor-einfuehrung] details > summary,
+  details[data-faktor-uhr] > summary,
+  [data-faktor-code-hilfe] details > summary,
+  [data-faktor-nachher] details > summary
+)::-webkit-details-marker {
+  display: none;
+}
+:is(
+  details[data-urlaubsfristen] > summary,
+  details[data-urlaubsfristen] details > summary,
+  details[data-urlaubsanspruch] > summary,
+  details[data-historie] > summary,
+  :root[data-v4-app] .karte details:not(.mp-details):not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
+  :root[data-v4-app] .c15-kartenkoerper details:not(.mp-details):not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
+  :root[data-v4-app] .tourleiste details > summary,
+  html[data-v4-aktiv] details:not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
+  [data-faktor-einfuehrung] details > summary,
+  details[data-faktor-uhr] > summary,
+  [data-faktor-code-hilfe] details > summary,
+  [data-faktor-nachher] details > summary
+)::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-right: 1.7px solid currentColor;
+  border-bottom: 1.7px solid currentColor;
+  transform: rotate(-45deg);
+  opacity: 0.78;
+}
+:is(
+  details[data-urlaubsfristen][open] > summary,
+  details[data-urlaubsfristen] details[open] > summary,
+  details[data-urlaubsanspruch][open] > summary,
+  details[data-historie][open] > summary,
+  :root[data-v4-app] .karte details:not(.mp-details):not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details)[open] > summary,
+  :root[data-v4-app] .c15-kartenkoerper details:not(.mp-details):not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details)[open] > summary,
+  :root[data-v4-app] .tourleiste details[open] > summary,
+  html[data-v4-aktiv] details:not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details)[open] > summary,
+  [data-faktor-einfuehrung] details[open] > summary,
+  details[data-faktor-uhr][open] > summary,
+  [data-faktor-code-hilfe] details[open] > summary,
+  [data-faktor-nachher] details[open] > summary
+)::before {
+  transform: rotate(45deg);
+}
+
+/* WP-I8 / W-OP-30: Erfüllungsbericht — einklappbare lange Konfliktliste, Vorgaben/Monat, Variantenvergleich (nur Struktur/Tokens). */
+.c15-bericht-mehr {
+  margin-top: 10px;
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-mittel);
+  background-color: var(--v4-flaeche-still);
+}
+.c15-bericht-mehr-summary {
+  min-height: var(--v4-ziel);
+  padding: 8px 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.c15-bericht-mehr-summary:focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+  box-shadow: 0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen);
+}
+.c15-bericht-mehr-liste {
+  margin: 0;
+  padding: 0 16px 12px 32px;
+}
+.c15-bericht-vorgaben,
+.c15-bericht-varianten {
+  margin-top: 12px;
+}
+.c15-bericht-liste {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+
+/* === P32-W04-TOUCH-44PX-320PX === */
+/* PB-49 / W05 / UB-08 C-prep: Touch-Ziele >= 44x44 px auf Mobil, Tablet und grobem Zeiger
+   (<= 1199 px oder pointer: coarse) sowie 320-px-Feldmodus-Umbruch ohne Desktop-Aenderung (>= 1200 px, feiner Zeiger).
+   Nur Struktur und bestehende Tokens (--v4-ziel); 0 Farbliterale. */
+@media (pointer: coarse), (max-width: 1199px) {
+  :root[data-v4-app] .sprung {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--v4-ziel);
+    min-height: var(--v4-ziel);
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] .kopfleiste :is(.kopf-menue, .ikn, .suchknopf, .avatarknopf),
+  :root[data-v4-app] .ikn,
+  :root[data-v4-app] .ikn.ikn-klein,
+  :root[data-v4-app] .st-pfeil,
+  :root[data-v4-app] button.c15f-pfeil {
+    min-width: var(--v4-ziel);
+    min-height: var(--v4-ziel);
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] .ikn.ikn-klein {
+    width: var(--v4-ziel);
+    height: var(--v4-ziel);
+  }
+
+  :root[data-v4-app] .btn,
+  :root[data-v4-app] .btn-sm,
+  :root[data-v4-app] main.bereich > .karte .btn,
+  :root[data-v4-app] .menue-punkt,
+  :root[data-v4-app] .mehr,
+  :root[data-v4-app] .chip,
+  :root[data-v4-app] .sel,
+  :root[data-v4-app] .inp,
+  :root[data-v4-app] .seg button,
+  :root[data-v4-app] .zeitwahl button,
+  :root[data-v4-app] .mp-kompakt > div:first-child .zeitwahl button,
+  :root[data-v4-app] .plan-kompakt > div:first-child .zeitwahl button,
+  :root[data-v4-app] .mp-kompakt .c15-stufe-inhalt .filterleiste .sel,
+  :root[data-v4-app] .mp-kompakt .c15-stufe-inhalt .filterleiste .suchfeld .inp,
+  :root[data-v4-app] [data-vermerk="klaerung"] > div:has(> div > label) > .sel,
+  :root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] :is(input:not([type="checkbox"]), select),
+  :root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] button,
+  :root[data-v4-app] input[id^="grenze-"],
+  :root[data-v4-app] .c15f-hinweis-kompakt > .btn,
+  :root[data-v4-app] .c15f-hinweis-details > summary {
+    min-width: var(--v4-ziel);
+    min-height: var(--v4-ziel);
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] .inp {
+    min-height: var(--v4-ziel) !important;
+  }
+
+  :root[data-v4-app] .zeitwahl button,
+  :root[data-v4-app] .mp-kompakt > div:first-child .zeitwahl button,
+  :root[data-v4-app] .plan-kompakt > div:first-child .zeitwahl button {
+    height: auto;
+  }
+
+  :root[data-v4-app] .mp-kompakt > div:first-child .seg button,
+  :root[data-v4-app] .plan-kompakt > div:first-child .seg button {
+    min-width: var(--v4-ziel, 44px);
+    min-height: var(--v4-ziel, 44px);
+    height: auto;
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] .c15-wtag-kopf {
+    min-width: var(--v4-ziel);
+    min-height: var(--v4-ziel);
+    box-sizing: border-box;
+    align-items: center;
+  }
+
+  :root[data-v4-app] .st-bereich-knopf {
+    min-height: var(--v4-ziel, 44px);
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] .tourleiste button,
+  :root[data-v4-app] .tourleiste div[style*="flex-direction: column"] > button:not(.btn) {
+    min-width: var(--v4-ziel);
+    min-height: var(--v4-ziel);
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  :root[data-v4-app] main input[type="checkbox"],
+  :root[data-v4-app] main input[type="radio"],
+  :root[data-v4-app] [role="dialog"] input[type="checkbox"],
+  :root[data-v4-app] [role="dialog"] input[type="radio"],
+  :root[data-v4-app] .tourleiste input[type="checkbox"],
+  :root[data-v4-app] .ziel-haken {
+    min-width: var(--v4-ziel);
+    min-height: var(--v4-ziel);
+    box-sizing: border-box;
+    flex-shrink: 0;
+  }
+
+  :root[data-v4-app] button[aria-expanded][aria-label^="Farbe "] {
+    min-width: var(--v4-ziel);
+    min-height: var(--v4-ziel);
+    padding: 12px !important;
+    box-sizing: border-box;
+    background-clip: content-box !important;
+    border-color: transparent !important;
+  }
+
+  /* P37-W02 (UB-08-D25 / PB-49): restliche W35-<44px-Kontrollen auf <= 1199 px / pointer: coarse
+     (KI-Summary/Ja-Nein-Inline-MinHeight, Quelle-Links, Rechte-Matrix, Monatsplan-Details & -Select) */
+  :root[data-v4-app] .btn {
+    min-width: var(--v4-ziel) !important;
+    min-height: var(--v4-ziel) !important;
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] main details > summary {
+    min-height: var(--v4-ziel) !important;
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] main details > summary:not(.mp-details-kopf) {
+    padding-top: 10px !important;
+    padding-bottom: 10px !important;
+  }
+
+  :root[data-v4-app] .mp-details-kopf {
+    min-height: var(--v4-ziel) !important;
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] .mp-kompakt > div:first-child .sel,
+  :root[data-v4-app] .plan-kompakt > div:first-child .sel,
+  :root[data-v4-app] .mp-werkzeugleiste .sel {
+    min-height: var(--v4-ziel) !important;
+    height: auto;
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] .p0-reife-zeile .p0-reife-text small a {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--v4-ziel);
+    min-height: var(--v4-ziel);
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] tbody tr.row td > button[aria-pressed] {
+    min-width: var(--v4-ziel) !important;
+    min-height: var(--v4-ziel) !important;
+    box-sizing: border-box;
+  }
+}
+
+@media (max-width: 599px) {
+  :root[data-v4-app] .kopfleiste :is(.kopf-menue, .ikn, .suchknopf, .avatarknopf) {
+    width: var(--v4-ziel);
+    height: var(--v4-ziel);
+  }
+
+  :root[data-v4-app] .tourleiste > div:nth-child(2) {
+    flex-wrap: wrap;
+  }
+
+  :root[data-v4-app] .tourleiste > div:nth-child(2) > div {
+    min-width: 0 !important;
+    max-width: 100%;
+  }
+
+  :root[data-v4-app] .c15-betrieb-links .karte > div > div[style*="display: flex"] {
+    flex-wrap: wrap;
+  }
+
+  :root[data-v4-app] .c15-betrieb-links .karte > div > div[style*="display: flex"] > .inp:first-of-type {
+    flex: 1 1 140px !important;
+    min-width: 0;
+  }
+
+  :root[data-v4-app] .sw-root.feldmodus :is(.btn, .btn-sm, .chip, .st-bereich-knopf, .menue-punkt) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+  }
+
+  :root[data-v4-app] .sw-root.feldmodus :is(.st-bereich, .seg, .filterleiste, .skopf, .abschnittskopf, .zeilenkachel) {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 420px) {
+  :root[data-v4-app] .tourleiste[aria-label$="eingeklappt"] > div:nth-child(2) > .tour-titel {
+    flex: 1 1 100%;
+  }
+}

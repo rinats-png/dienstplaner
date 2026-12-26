@@ -1,8 +1,9 @@
 /* WP-19.13 (Teil): Oberflaechen der zwoelf Branchenmodule je Rolle und Viewport, Nachweis ohne Browser.
    Die echte Komponente (BranchenModule aus src/module/kern.jsx, die alle zwoelf Moduloberflaechen einhaengt) wird mit den echten
    Stilregeln der Anwendung (bauStyles) fuer 360x740, 390x844 und 768x1024 ausgewertet. Der Pruefmodus: NUR in diesem Test bekommt
-   die Komponente per liste-Parameter eine Registry, in der die Module „vorlaeufig“ stehen; die Registry in
-   server/lib/branchenmodule.mjs bleibt „geplant“, in Produktionscode ist nichts eingeschaltet.
+   die Komponente per liste-Parameter eine Registry-Kopie (PRUEF_LISTE, Mitbestimmung wie in der Testhilfe); die echte Registry in
+   server/lib/branchenmodule.mjs steht seit der Betreiberentscheidung 2026-12-02 auf „vorlaeufig“ mit Abnahme. Der Status „geplant“
+   bleibt als fail-closed-Pfad über eine Fixture-Kopie geprüft.
    Je Rolle (Sicht des Servers: bestandFuerRolle) und Viewport:
      - kein Absturz, alle zwoelf Oberflaechen vorhanden (benannte Region), Aktion „Ausschalten“ je Modul genau bei org.edit,
      - Zielgroessen aus den Stilregeln mindestens 24 px (Schaltflaechen, Eingaben, Auswahlkaestchen im Bereich Branchenmodule),
@@ -72,7 +73,7 @@ const rendere = (g, r) => {
     kontext: { personenImDienst: () => (sitz.mandant ? sitz.mandant.personen.filter((p) => p.rolle === "mitarbeiter") : []) } }));
 };
 const knoepfe = (s) => [...s.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].map((m) => ({ attr: m[1], text: m[2].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() }));
-const festeBreiten = (s) => [...s.matchAll(/(?:min-)?width:(\d+(?:\.\d+)?)px/g)].map((m) => +m[1]);
+const festeBreiten = (s) => [...s.matchAll(/(?<![a-z-])(?:min-)?width:(\d+(?:\.\d+)?)px/g)].map((m) => +m[1]);
 const entityOff = (t) => t.replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&#x27;/g, "'");
 /** Artikel (Modulzeilen) je Modulname. */
 const artikel = (s) => Object.fromEntries([...s.matchAll(/<article[^>]*aria-label="([^"]*)"[^>]*>([\s\S]*?)<\/article>/g)].map((m) => [entityOff(m[1]), m[2]]));
@@ -82,30 +83,50 @@ const MIT_SCHALTEN = (r) => darfRolle(r.rolle)("org.edit");
 const GESUNDHEIT = /krankmeld|krankheit|diagnos|attest|gesundheitsdat|schwangerschaft|mutterschutz|arbeitsunf/i;
 const ENGLISCH = /\b(Submit|Cancel|Save|Delete|Loading|Enable|Disable|Settings|Please|Click here|Undefined|Error)\b/;
 /** Region (section) mit diesem Namen; die Modulzeile (article) heisst oft gleich und zaehlt nicht. */
-const hatFlaeche = (s, t) => s.includes(`aria-label="${t}"`) && s.split("<section").some((x) => x.startsWith(" ") && x.slice(0, x.indexOf(">")).includes(`aria-label="${t}"`));
+const hatFlaeche = (s, t) => {
+  const te = t.replaceAll("&", "&amp;");
+  return s.includes(`aria-label="${te}"`) && s.split("<section").some((x) => x.startsWith(" ") && x.slice(0, x.indexOf(">")).includes(`aria-label="${te}"`));
+};
 /** Welche Oberflaeche eine Rolle sieht: modulAktiv liest die Sicht der Rolle. Schichtverantwortung und Beschaeftigte haben die
-    Mitbestimmungsbestaetigung nicht in ihrer Sicht, also zeigt die Komponente ihnen Wachbuch und Objektbericht nicht (fail-closed,
+    Mitbestimmungsbestaetigung nicht in ihrer Sicht, also zeigt die Komponente ihnen Wachbuch, Objektbericht und Revierkontrolle nicht (fail-closed,
     Befund B3 im Dokument); der Betreiber hat keine Betriebssicht mit Moduleinstellungen und sieht keine. */
-const OHNE_FLAECHE = { SV: ["wachbuch", "objektbericht"], MA: ["wachbuch", "objektbericht"], BT: BRANCHENMODULE.map((x) => x.id) };
+const OHNE_FLAECHE = { SV: ["wachbuch", "objektbericht", "revierkontrolle"], MA: ["wachbuch", "objektbericht", "revierkontrolle"], BT: BRANCHENMODULE.map((x) => x.id) };
+const BE12_Z3_IDS = new Set(["tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"]);
 const flaecheDa = (r, modul) => !(OHNE_FLAECHE[r.k] || []).includes(modul);
 const MODULNAMEN = BRANCHENMODULE.map((x) => x.name);
 const TITEL = MODUL_OBERFLAECHEN.map((o) => o.titel);
 
-describe("Pruefmodus: nur im Test, Registry unveraendert", () => {
-  it("die Registry steht auf „geplant“ ohne Abnahme; die Pruefliste ist eine Kopie", () => {
-    for (const x of BRANCHENMODULE) { expect(x.status, x.id).toBe("geplant"); expect(x.abnahme, x.id).toBeUndefined(); }
+describe("Registry-Stand und Pruefliste", () => {
+  it("die echte Registry steht auf „vorlaeufig“ mit Abnahme 2026-12-02; die Pruefliste ist eine Kopie", () => {
+    for (const x of BRANCHENMODULE) {
+      expect(x.status, x.id).toBe("vorlaeufig");
+      expect(x.abnahme?.datum, x.id).toBe(BE12_Z3_IDS.has(x.id) ? "2026-12-24" : "2026-12-02");
+      expect(x.abnahme?.nachweis.trim().length, x.id).toBeGreaterThan(0);
+    }
     expect(PRUEF_LISTE.every((x) => x.status === "vorlaeufig")).toBe(true);
     expect(PRUEF_LISTE).not.toBe(BRANCHENMODULE);
   });
-  it("mit der echten Registry („geplant“) zeigt die Komponente keine Moduloberflaeche, nur den Stand „in Vorbereitung“", () => {
+  it("mit der Fixture „geplant“ zeigt die Komponente keine Moduloberflaeche, nur den Stand „in Vorbereitung“ (fail-closed)", () => {
     const g = betriebMitDaten();
     const r = ROLLEN[0];
     const sitz = sitzungFuerOberflaeche(g, r);
-    const s = renderToStaticMarkup(h(BranchenModule, { sitz, akt, darf: darfRolle(r.rolle), kontext: { personenImDienst: () => [] } }));
+    const geplant = BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" }));
+    const s = renderToStaticMarkup(h(BranchenModule, { sitz, akt, darf: darfRolle(r.rolle), liste: geplant, kontext: { personenImDienst: () => [] } }));
     expect(s).toContain("Keine Moduloberfläche: Kein Branchenmodul wirkt in diesem Betrieb.");
     for (const t of TITEL) expect(hatFlaeche(s, t), t).toBe(false);
-    expect(s).toContain("in Vorbereitung");
+    expect(s).toContain("in Vorbereitung — noch nicht einschaltbar");
     expect(knoepfe(s).filter((k) => k.text === "Ausschalten" || k.text === "Einschalten")).toHaveLength(0);
+  });
+  it("mit der echten Registry (ohne liste) zeigt die Komponente die Moduloberflaechen des eingeschalteten Betriebs; ein Betrieb ohne Schalter zeigt keine", () => {
+    const r = ROLLEN[0];
+    const echt = (g) => renderToStaticMarkup(h(BranchenModule, { sitz: sitzungFuerOberflaeche(g, r), akt, darf: darfRolle(r.rolle), kontext: { personenImDienst: () => [] } }));
+    const an = echt(betriebMitDaten());
+    expect(an).not.toContain("Keine Moduloberfläche: Kein Branchenmodul wirkt in diesem Betrieb.");
+    expect(an).not.toContain("Stand: <strong>in Vorbereitung</strong>");
+    for (const t of TITEL) expect(hatFlaeche(an, t), t).toBe(true);
+    const aus = echt(betriebMitDaten({ aus: true }));
+    expect(aus).toContain("Keine Moduloberfläche");
+    for (const t of TITEL) expect(hatFlaeche(aus, t), t).toBe(false);
   });
 });
 

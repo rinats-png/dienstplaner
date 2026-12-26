@@ -1,0 +1,198 @@
+import { getStore } from "../lib/ablage.mjs";
+import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
+import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
+import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { laufenderTag } from "../lib/planfreigabe.mjs";
+import { altplanVorschauAn, kiNotschalterGreift } from "../lib/schalter.mjs";
+import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
+import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
+import { altplanZeilenAusTabelle } from "../lib/intelligence/funktionen/altplan-tabelle.mjs";
+import { altplanTabelleMaskieren, F7A_MASKIERUNG_VERSION } from "../lib/intelligence/funktionen/altplan-maskierung.mjs";
+import { sperrlisteBilden } from "../lib/intelligence/leckpruefung.mjs";
+import { altplanVorschau, ALTPLAN_GRENZEN } from "../lib/intelligence/funktionen/altplan.mjs";
+import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { mitTarifHinweis, tarifWegPruefen } from "../lib/tarif-weg.mjs";
+
+/* ==========================================================================
+   ALTPLAN-TABELLE: NUR VORSCHAU (WP-I19 Teil 3, F7A ohne Modell)
+
+     POST /api/altplan-vorschau   { tabelle: Zelle[][], jahr? } → Zeilen der Tabelle, Zuordnung und Unterschied zum heutigen Plan
+
+   Schalter CENTRIC_ALTPLAN_VORSCHAU, nur genau "true" (Vorgabe AUS: nicht eingehängt, 404). Nur die WIRKSAME Leitung; Raum und
+   Betrieb stammen nur aus der Sitzung. Der Rumpf trägt die bereits gelesenen Zellen EINES Tabellenblatts — keine Datei, kein
+   Upload. Vor der Verarbeitung läuft eine serverseitige Maskierungs- und Leckprüfungs-Vorstufe (altplanTabelleMaskieren mit
+   sperrlisteBilden aus dem Betrieb, fail closed, proben: 0). Nichts wird gespeichert oder übernommen, kein Inhalt protokolliert
+   (bei einem Fehler nur eine feste Zeile bzw. Code); kein Modell, kein Netz. Antworten nennen keine Zellinhalte.
+   Der Betreiber-Notschalter CENTRIC_KI_NOTSCHALTER sperrt auch diesen Weg (404 für den gesperrten Betrieb).
+   ========================================================================== */
+
+/** Grenzen der Zellen: Titelzeilen und Kopf zusätzlich zu den Vorschau-Zeilen; Spalten für 93 Tage plus Personenfelder. */
+const TABELLE_GRENZEN = Object.freeze({ zeilen: ALTPLAN_GRENZEN.zeilen + 100, spalten: 128, zelle: 200 });
+
+const store = () => getStore({ name: "centric", consistency: "strong" });
+const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+const UNGUELTIG = () => antwort({ fehler: "Ungültig.", text: `Bitte eine Tabelle mit höchstens ${ALTPLAN_GRENZEN.zeilen} Diensten aus ${ALTPLAN_GRENZEN.tage} Tagen senden.` }, 400);
+const MASKIERUNG_TEXT = Object.freeze({
+  KI_GROESSE: "Die maskierte Tabellenbeschreibung ist zu groß und wird nicht weitergegeben.",
+  KI_LECK: "Die Tabellenangaben enthalten möglicherweise Personendaten und werden nicht weitergegeben.",
+});
+
+const zelleOk = (z) => z === null || (typeof z === "string" && z.length <= TABELLE_GRENZEN.zelle) || (typeof z === "number" && Number.isFinite(z));
+const rumpfOk = (r) => !!r && typeof r === "object" && !Array.isArray(r) && Object.keys(r).every((k) => k === "tabelle" || k === "jahr")
+  && (r.jahr === undefined || Number.isInteger(r.jahr))
+  && Array.isArray(r.tabelle) && r.tabelle.length <= TABELLE_GRENZEN.zeilen
+  && r.tabelle.every((z) => Array.isArray(z) && z.length <= TABELLE_GRENZEN.spalten && z.every(zelleOk));
+
+function creditsGesperrt(mandant) {
+  const b = mandant && mandant.intelligenceBuchung;
+  if (b === undefined || b === null) return false;
+  if (typeof b !== "object" || Array.isArray(b)) return true;
+  if (b.zusatzpakete !== undefined && !Number.isInteger(b.zusatzpakete)) return true;
+  if (b.verbrauchCredits !== undefined && (typeof b.verbrauchCredits !== "number" || !Number.isFinite(b.verbrauchCredits) || b.verbrauchCredits < 0)) {
+    return true;
+  }
+  const stand = geminiKundenCreditStand({
+    tarifId: b.tarif,
+    zusatzpakete: b.zusatzpakete === undefined ? 0 : b.zusatzpakete,
+    verbrauchCredits: b.verbrauchCredits === undefined ? 0 : b.verbrauchCredits,
+  });
+  return !stand || stand.gesperrt === true;
+}
+
+function waehleDispatcher(optionen, mandant) {
+  if (creditsGesperrt(mandant)) return null;
+  const injiziert = optionen && optionen.dispatcher && typeof optionen.dispatcher.ausfuehren === "function"
+    && typeof optionen.dispatcher.status === "function"
+    ? optionen.dispatcher
+    : null;
+  if (injiziert) {
+    try { return injiziert.status()?.bereit === true ? injiziert : null; } catch { return null; }
+  }
+  try {
+    const st = geminiBetriebsStatus();
+    if (!st || st.bereit !== true) return null;
+  } catch { /* fail closed */ }
+  return null;
+}
+
+/** @param {Request} req @param {{ dispatcher?: any }} [optionen] */
+export async function altplanBehandeln(req, optionen = {}) {
+  if (new URL(req.url).pathname !== "/api/altplan-vorschau" || !altplanVorschauAn()) return antwort({ fehler: "Gibt es nicht." }, 404);
+  if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
+  if (!herkunftErlaubt(req)) return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+  try {
+    const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
+    if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
+    /* BE-E7b: Löschbuch-Freigabe des Raums, bevor der Raum gelesen wird (Schalter aus: kein Lesen, null). */
+    const tor = await sitzungsRaumTor(store(), s);
+    if (tor) return tor;
+    if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || s.demo === true || s.nurSicherung === true || s.intelligence === true
+      || s.platzhalter === true || (typeof s.person !== "string" && typeof s.person !== "number"))
+      return antwort({ fehler: "Keine Berechtigung." }, 403);
+
+    const gelesen = await bestandLesen(store(), s.bestand);
+    const bestand = gelesen && gelesen.bestand;
+    const rolleWirksam = wirksameRolle(s, bestand);
+    if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
+      await sitzungBeenden(merkmalAus(req));
+      return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+    }
+    if (rolleWirksam !== "leitung") return antwort({ fehler: "Keine Berechtigung." }, 403);
+    const mandant = eigenerMandant(bestand, s);
+    if (!mandant || kiNotschalterGreift(s.bestand, mandant.id)) return antwort({ fehler: "Gibt es nicht." }, 404);
+    const tarifAP = await tarifWegPruefen({
+      store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandant, funktionsNr: "R16",
+      pfad: "/api/altplan-vorschau", art: "lesen", k: kennungPerson(s), wer: { rolle: rolleWirksam, weg: "/api/altplan-vorschau", verfahren: req.method },
+    });
+    if (!tarifAP.ok) return tarifAP.response;
+
+    const bz = await bremse("altplanvorschau", kennungPerson(s));
+    if (!bz.frei) return zuVielAntwort(bz.wartet);
+
+    const rumpf = await req.json().catch(() => null);
+    if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
+    if (!rumpfOk(rumpf)) return UNGUELTIG();
+
+    const sperrliste = sperrlisteBilden(mandant, { raum: s.bestand });
+    const maskiert = altplanTabelleMaskieren({ tabelle: rumpf.tabelle, sperrliste, jahr: rumpf.jahr, proben: 0 });
+    if (!maskiert.ok) {
+      if (maskiert.code === "KI_EINGABE") return UNGUELTIG();
+      const code = maskiert.code === "KI_GROESSE" ? "KI_GROESSE" : "KI_LECK";
+      await protokoll("fehler", kennungPerson(s), "altplanvorschau", `Maskierung abgewiesen: ${code}`).catch(() => {});
+      return antwort({
+        fehler: "Nicht verarbeitet.",
+        code,
+        text: MASKIERUNG_TEXT[code],
+        maskierung: { angewandt: false, version: F7A_MASKIERUNG_VERSION, spaltenGeprueft: 0, spaltenZugelassen: 0, ausgeschlossen: 0, freischaltungGesperrt: true },
+      }, code === "KI_GROESSE" ? 413 : 422);
+    }
+    const maskierung = {
+      angewandt: true,
+      version: F7A_MASKIERUNG_VERSION,
+      aufbau: maskiert.aufbau,
+      spaltenGeprueft: maskiert.indizes.length + maskiert.ausgeschlossen,
+      spaltenZugelassen: maskiert.indizes.length,
+      ausgeschlossen: maskiert.ausgeschlossen,
+      freischaltungGesperrt: maskiert.freischaltungGesperrt === true,
+    };
+
+    const t = altplanZeilenAusTabelle(rumpf.tabelle, { jahr: rumpf.jahr });
+    if (t.status !== "ok") return mitTarifHinweis(antwort({ status: "nicht_erkannt", grund: t.grund, maskierung }), tarifAP.erg);
+    if (!t.zeilen.length) return mitTarifHinweis(antwort({ status: "nicht_erkannt", grund: "leer", uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), maskierung }), tarifAP.erg);
+
+    /* Nach Bremse, req.json(), Maskierung und Parsing Raumtor, Bestand, Rolle und Notschalter erneut prüfen (fail-closed). */
+    const vorTor = await sitzungsRaumTor(store(), s);
+    if (vorTor) return vorTor;
+    const vorGelesen = await bestandLesen(store(), s.bestand);
+    const vorBestand = vorGelesen && vorGelesen.bestand;
+    const vorRolle = wirksameRolle(s, vorBestand);
+    if (vorRolle !== "leitung") return antwort({ fehler: "Keine Berechtigung." }, 403);
+    const vorMandant = eigenerMandant(vorBestand, s);
+    if (!vorMandant || kiNotschalterGreift(s.bestand, vorMandant.id)) return antwort({ fehler: "Gibt es nicht." }, 404);
+    const einstellungen = vorMandant.einstellungen;
+    const f7aOptIn = kiBetriebsEntscheidung(einstellungen, "F7A") === "OK";
+    const dispatcher = f7aOptIn ? waehleDispatcher(optionen, vorMandant) : null;
+    const vorschau = await altplanVorschau({
+      sitzung: { ...s, rolle: vorRolle, person: String(s.person) }, anfrage: { zeilen: t.zeilen }, heute: laufenderTag(),
+      ladeBestand: async () => vorBestand,
+      /* Die Freigabe des deterministischen Weges ist der Schalter oben; Gemini läuft nur bei Betriebs-Opt-in und offenem BE-02-Gate. */
+      schalter: { prozess: () => "an", laufzeit: () => "an" }, funktionenFreigegeben: ["F7A"],
+      dispatcher,
+      maskiertesPaket: JSON.stringify(maskiert.paket),
+    });
+    /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter, Betriebssteuerung und Credit-Sperre erneut prüfen (fail-closed). */
+    if (vorschau.zusammenfassung && vorschau.zusammenfassung.verfuegbar === true) {
+      const nachTor = await sitzungsRaumTor(store(), s);
+      if (nachTor) return nachTor;
+      const nachGelesen = await bestandLesen(store(), s.bestand);
+      const nachBestand = nachGelesen && nachGelesen.bestand;
+      const nachRolle = wirksameRolle(s, nachBestand);
+      if (nachRolle !== "leitung") return antwort({ fehler: "Keine Berechtigung." }, 403);
+      const nachMandant = eigenerMandant(nachBestand, s);
+      const nachOk = !!nachMandant && !kiNotschalterGreift(s.bestand, nachMandant.id)
+        && kiBetriebsEntscheidung(nachMandant.einstellungen, "F7A") === "OK"
+        && !creditsGesperrt(nachMandant);
+      if (!nachOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+    }
+    return mitTarifHinweis(antwort({ status: "ok", aufbau: t.aufbau, herkunft: t.herkunft, uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), maskierung, vorschau }), tarifAP.erg);
+  } catch (e) {
+    /* Nie ein Text aus dem Kern (er könnte Daten nennen). */
+    const c = e && typeof e.code === "string" ? e.code : "";
+    if (c === "KI_EINGABE") return UNGUELTIG();
+    if (c === "KI_NICHT_GEFUNDEN") return antwort({ fehler: "Gibt es nicht." }, 404);
+    if (c === "KI_ROLLE") return antwort({ fehler: "Keine Berechtigung." }, 403);
+    if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal." }, 503);
+    /* Nie der Text der Ausnahme, auch nicht ins Serverprotokoll: er könnte Zellinhalte oder Plandaten nennen. */
+    await protokoll("fehler", kennungPerson(null), "altplanvorschau", "Fehler in der Altplan-Vorschau").catch(() => {});
+    return antwort({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
+  }
+}
+
+export default (req, kontext) => altplanBehandeln(req, kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {});
+
+export const config = { path: "/api/altplan-vorschau", rumpfMax: 512 * 1024, aktiv: () => altplanVorschauAn(), lesegrenze: true, kiDispatcher: true };

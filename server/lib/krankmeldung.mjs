@@ -38,6 +38,7 @@ import { einheitAm, dienstAm } from "./fachpruefung.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
 import { laufenderTag } from "./planfreigabe.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
+import { inLuecke } from "./beschaeftigung.mjs";
 
 export const KRANK_STATUS = Object.freeze({
   EINGEGANGEN: "eingegangen",
@@ -81,6 +82,28 @@ const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const tagGueltig = (s) => typeof s === "string" && TAG.test(s)
   && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 export const NOTIZ_MAX = 300;
+
+/* W205 (A-8 „Gesundheitsdaten nur mit Grundlage“): Die Anmerkung trägt keine Diagnose. Erkennt die Oberfläche einen
+   Diagnosebegriff oder einen ICD-Code, zeigt sie diesen Hinweis — NUR einen Hinweis, keine Sperre (gespeichert wird
+   trotzdem; eine Wortliste ist nie vollständig und irrt in beide Richtungen). Der Text nennt den Begriff nicht. */
+export const DIAGNOSE_HINWEIS_TEXT = "Hinweis: Das sieht nach einer Gesundheitsangabe aus. In die Anmerkung gehört keine Diagnose — nur was für die Planung nötig ist. Bitte prüfen und gegebenenfalls entfernen.";
+/* Am Wortanfang (auch „grippe“ in „hat eine grippe“). */
+const DIAGNOSE_WORTANFANG = ["grippe", "influenza", "erkält", "migräne", "depress", "burnout", "burn-out", "bandscheib",
+  "corona", "covid", "magen-darm", "magendarm", "gastro", "fieber", "krebs", "tumor", "operation", "operiert", "schwanger",
+  "psych", "therap", "diagnos", "herzinfarkt", "schlaganfall", "diabet", "asthma", "bronchitis", "angina", "borreliose",
+  "allergi", "gebrochen", "verletz", "zahnarzt", "reha", "chemo", "infarkt", "epilep", "demenz", "sucht", "alkohol"];
+/* Irgendwo im Wort (Komposita: „Mittelohrentzündung“, „Rückenschmerzen“). */
+const DIAGNOSE_IRGENDWO = ["entzündung", "infekt", "grippe", "schmerz", "vorfall", "virus", "krankheit"];
+const DIAGNOSE_MUSTER = new RegExp(`(?<![\\p{L}])(?:${DIAGNOSE_WORTANFANG.join("|")})`
+  + `|(?:${DIAGNOSE_IRGENDWO.join("|")})|(?<![\\p{L}\\p{N}])op(?![\\p{L}\\p{N}])`, "iu");
+/* ICD-10: Großbuchstabe, zwei Ziffern, optional Punkt und Stellen (J11.1, F32) — als eigenes Wort. */
+const ICD_MUSTER = /(?<![\p{L}\p{N}])[A-TV-Z]\d{2}(?:\.\d{1,2})?(?![\p{L}\p{N}])/u;
+
+/** Hinweistext, wenn die Anmerkung nach einer Gesundheitsangabe aussieht; sonst null. Rein. @param {unknown} text */
+export function diagnoseHinweis(text) {
+  if (typeof text !== "string" || !text.trim()) return null;
+  return DIAGNOSE_MUSTER.test(text) || ICD_MUSTER.test(text) ? DIAGNOSE_HINWEIS_TEXT : null;
+}
 const KENNUNG = /^[A-Za-z0-9_-]{1,64}$/;
 const istObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const liste = (x) => (Array.isArray(x) ? x.filter(istObj) : []);
@@ -136,7 +159,7 @@ export function krankmeldungMelden(m, akteur, angabe, jetzt, id) {
   if (!ich) return { status: 403, grund: "Diesem Zugang ist keine Person des Betriebs zugeordnet." };
   const pid = a.personId === undefined || a.personId === null || a.personId === "" ? ich.id : a.personId;
   const p = personen.find((x) => gleich(x.id, pid));
-  if (!p) return { status: 404, grund: "Person nicht gefunden." };
+  if (!p || p.anonym === true) return { status: 404, grund: "Person nicht gefunden." };
   if (!tagGueltig(a.von) || !tagGueltig(a.bis) || a.bis < a.von)
     return { status: 400, grund: "Zeitraum: erwartet werden gültige Tage, „bis“ nicht vor „von“." };
   if (a.notiz !== undefined && (typeof a.notiz !== "string" || a.notiz.length > NOTIZ_MAX))
@@ -227,7 +250,7 @@ export function krankmeldungSchritt(m, akteur, schritt, angabe, jetzt) {
   if (schritt === "zurueckziehen") return ersetzt({ ...fall, status: KRANK_STATUS.ZURUECKGEZOGEN, verlauf: verlaufNeu() });
 
   /* endgültig */
-  if (!personen.some((x) => gleich(x.id, fall.personId))) return { status: 404, grund: "Person nicht gefunden." };
+  if (!personen.some((x) => gleich(x.id, fall.personId) && x.anonym !== true)) return { status: 404, grund: "Person nicht gefunden." };
   if (!tagGueltig(fall.von) || !tagGueltig(fall.bis) || fall.bis < fall.von)
     return { status: 409, grund: "Der Zeitraum dieser Krankmeldung ist ungültig." };
   const abwId = `a-${fall.id}`;
@@ -235,10 +258,11 @@ export function krankmeldungSchritt(m, akteur, schritt, angabe, jetzt) {
   /* Überschneidung (Review RB-2, L1): Steht für die Person im Zeitraum schon eine Abwesenheit, wird nicht
      stumm eine zweite angelegt. Genau dieselbe Krankheit (Art, von, bis) wird zusammengeführt — der Fall zeigt
      auf die bestehende; jede andere Überschneidung meldet 409, die Planung klärt sie im Plan. */
-  const ueber = abw.filter((x) => x.id !== abwId && gleich(x.personId, fall.personId)
-    && typeof x.von === "string" && typeof x.bis === "string" && x.von <= fall.bis && x.bis >= fall.von);
+  const ueber = abw.filter((x) => (gleich(x.personId, fall.personId)
+    && typeof x.von === "string" && typeof x.bis === "string" && x.von <= fall.bis && x.bis >= fall.von)
+    || x.id === abwId);
   if (ueber.length) {
-    const gleiche = ueber.find((x) => x.art === "krank" && x.von === fall.von && x.bis === fall.bis);
+    const gleiche = ueber.find((x) => gleich(x.personId, fall.personId) && x.art === "krank" && x.von === fall.von && x.bis === fall.bis);
     if (gleiche && ueber.length === 1) {
       const neu = { ...fall, status: KRANK_STATUS.ENDGUELTIG, abwesenheitId: gleiche.id, verlauf: verlaufNeu({ zusammengefuehrt: true }) };
       return { ...ersetzt(neu), abwesenheit: gleiche, zusammengefuehrt: true };
@@ -375,7 +399,7 @@ const tagNach = (s) => new Date(Date.parse(`${s}T00:00:00Z`) + 86400000).toISOSt
 const aktivAm = (m, p, heute) => {
   if (!aktivePerson(m, p.id, heute)) return false;
   if (p.eintritt === null || p.eintritt === "") return false;
-  return !(typeof p.eintritt === "string" && p.eintritt > heute);
+  return !(typeof p.eintritt === "string" && p.eintritt > heute) && !inLuecke(p, heute);
 };
 
 /**

@@ -8,7 +8,7 @@
    - Rechte: dieselben Tabellen wie der Server (KI_RECHTE, darfAnheften), nicht rohe Rollenstrings an der Oberfläche; die
      Rolle ist die des Zugangs (so entscheidet der Server), sonst die der Person. Entschieden wird allein am Server.
    - Ehrlich: Gezeigt wird der WIRKSAME Zustand (planerModusWirksam, dieselbe Funktion wie der Server). Solange der Planer global nicht
-     freigegeben ist (PLANER_AN, bleibt AUS), steht dort „AUS“ — nie ein Schalter als wirksam. Die Voraussetzungen des Betriebs
+     freigegeben ist (Notschalter PLANER_AN = false; seit 30.11.2026 true), steht dort „AUS“ — nie ein Schalter als wirksam. Die Voraussetzungen des Betriebs
      werden einzeln genannt (Pause, Hauptschalter, Frage nach der Vertretung, Schalter des Planers, Planungsreife).
    - Fail closed: unlesbarer Stand = AUS und Warnung; was nicht geprüft werden kann, gilt als nicht erfüllt.
    ========================================================================== */
@@ -19,6 +19,8 @@ import { kiSteuerungLesen, kiSteuerungUnlesbar, kiPauseAktiv, kiPlanerEntscheidu
 import { darfAnheften } from "../../server/lib/anheften.mjs";
 import { ANGEHEFTET_FELD, anheftungenLesen, anheftungSchluesselOk } from "../../server/lib/engine/anheften.mjs";
 import { personTag } from "../../server/lib/engine/plan.mjs";
+import { mehrarbeitWirksam, MEHRARBEIT } from "../../server/lib/planer-mehrarbeit.mjs";
+import { kontoGrenzen } from "../../server/lib/kontogrenzen.mjs";
 import { pad, dim_ } from "../regelwerk.js";
 
 export const PLANER_TEXTE = Object.freeze({
@@ -45,6 +47,60 @@ export const PLANER_TEXTE = Object.freeze({
   fehlt: "fehlt",
   speichern: "Wird gespeichert …",
 });
+
+/** Texte des Abschnitts „Mehrarbeit im Planvorschlag“ (Einstellungen, Planer). */
+export const MEHRARBEIT_TEXTE = Object.freeze({
+  titel: "Mehrarbeit im Planvorschlag",
+  hinweis: "So viele Dienste darf der Planvorschlag eine Vollzeitkraft im Monat über ihr Monatssoll hinaus einteilen. Teilzeit erhält den Wert im Verhältnis ihres Solls.",
+  wert: "Eingestellt",
+  standard: "nichts eingestellt, es gilt der Standard",
+  waehlen: "Zahl der Dienste wählen",
+  grenzen: "Grenzen",
+  wirkung: "Wirkung",
+  wirkungRegeln: "Der Wert lockert keine Regel: Jede vorgeschlagene Einteilung besteht weiter die Prüfung von Ruhezeit, Tages- und Wochengrenzen, Diensten in Folge und Schutzregeln. Er bestimmt nur, wie viele Dienste eine Person höchstens bekommt.",
+  wirkungNull: "Bei 0 teilt der Planvorschlag niemanden über das Monatssoll hinaus ein; Lücken bleiben dann eher offen.",
+  wirkungBericht: "Der Bericht zum Planvorschlag nennt die verwendete Zahl und, bei wie vielen Personen das Stundenkonto die Mehrarbeit kürzt.",
+  gekuerzt: "Der gespeicherte Wert liegt über der heutigen Grenze dieses Betriebs. Es gilt die Grenze.",
+  unlesbar: "Der gespeicherte Wert ist nicht lesbar. Es gilt der Standard.",
+});
+const zahlKomma = (x) => String(Math.round(x * 100) / 100).replace(".", ",");
+const diensteText = (n) => `${n} ${n === 1 ? "Dienst" : "Dienste"}`;
+/**
+ * Mehrarbeit im Planvorschlag für die Anzeige: wirksamer Wert, Quelle, wählbare Werte und die Grenzen als Sätze. Dieselbe Rechnung wie
+ * Server und Planer (planer-mehrarbeit.mjs). Rein; wirft nie.
+ * @param {any} m Betrieb
+ * @returns {{ dienste: number, quelle: "standard" | "einstellung", gekuerzt: boolean, unlesbar: boolean, hoechst: number, werte: number[], wertText: string, grenzen: string[] }}
+ */
+export function planerMehrarbeitZustand(m) {
+  let gespeichert = null, unlesbar = false;
+  try {
+    const e = m && m.einstellungen;
+    const roh = e && typeof e === "object" && e.kiSteuerung && typeof e.kiSteuerung === "object" ? e.kiSteuerung.planerMehrarbeit : undefined;
+    const s = kiSteuerungUnlesbar(e) ? null : kiSteuerungLesen(e);
+    gespeichert = s && s.planerMehrarbeit ? s.planerMehrarbeit.dienste : null;
+    unlesbar = roh !== undefined && gespeichert === null;
+  } catch { gespeichert = null; unlesbar = true; }
+  let w;
+  try { w = mehrarbeitWirksam(m || {}, gespeichert); }
+  catch { w = { dienste: MEHRARBEIT.standard, quelle: /** @type {"standard"} */ ("standard"), gekuerzt: false, grenzen: { wochenstunden: 40, gesetzWoche: MEHRARBEIT.gesetzWoche, mittlereDauer: 0, stundenJeMonat: 0, hoechst: MEHRARBEIT.hoechst, ausgleichGrenze: 40, standard: MEHRARBEIT.standard } }; }
+  const g = w.grenzen;
+  let hart = null;
+  try { hart = kontoGrenzen(m || {}).hart; } catch { hart = null; }
+  const werte = []; for (let i = 0; i <= g.hoechst; i++) werte.push(i);
+  const grenzen = [
+    g.mittlereDauer > 0
+      ? `Höchstens ${diensteText(g.hoechst)} je Monat einstellbar: Das Gesetz lässt im Durchschnitt ${g.gesetzWoche} Stunden je Woche zu (§ 3 ArbZG). Bei ${zahlKomma(g.wochenstunden)} Wochenstunden in Vollzeit bleiben rund ${zahlKomma(g.stundenJeMonat)} Stunden im Monat; ein Dienst dauert im Mittel ${zahlKomma(g.mittlereDauer)} Stunden.`
+      : `Höchstens ${diensteText(g.hoechst)} je Monat einstellbar. Ohne Dienstarten lässt sich die Grenze aus der gesetzlichen Wochenarbeitszeit noch nicht berechnen.`,
+    hart !== null
+      ? `Stundenkonto: Für diesen Betrieb ist eine harte Grenze von ${zahlKomma(hart)} Stunden hinterlegt. Der Planvorschlag plant keine Mehrarbeit, die ein Konto am Monatsende darüber höbe, auch ohne Einstellung. Die Ausgleichsgrenze von ${zahlKomma(g.ausgleichGrenze)} Stunden ist daneben ein Hinweis, keine Sperre. Dienste bis zum Monatssoll sind nicht betroffen.`
+      : w.quelle === "einstellung"
+      ? `Stundenkonto: Mehrarbeit bekommt eine Person nur, solange ihr Konto am Monatsende unter der Ausgleichsgrenze von ${zahlKomma(g.ausgleichGrenze)} Stunden bleibt. Dienste bis zum Monatssoll sind davon nicht betroffen.`
+      : `Stundenkonto: Solange nichts eingestellt ist, rechnet der Planvorschlag wie bisher, ohne Blick auf das Stundenkonto. Sobald Sie einen Wert wählen (auch ${g.standard}), bekommt eine Person Mehrarbeit nur, solange ihr Konto am Monatsende unter der Ausgleichsgrenze von ${zahlKomma(g.ausgleichGrenze)} Stunden bleibt.`,
+    "Teilzeit: anteilig nach dem Monatssoll, bei einem Wert über 0 mindestens 1 Dienst.",
+  ];
+  return { dienste: w.dienste, quelle: w.quelle, gekuerzt: w.gekuerzt, unlesbar, hoechst: g.hoechst, werte,
+    wertText: w.quelle === "standard" ? `${diensteText(w.dienste)} (${MEHRARBEIT_TEXTE.standard})` : diensteText(w.dienste), grenzen };
+}
 
 /** Anzeigename je Modus (Wert des Servers → Text). */
 export const MODUS_TEXT = Object.freeze({
@@ -379,12 +435,16 @@ export const VORSCHLAG_FEHLER = Object.freeze({
   /* Verbessern (WP-I9 PR-B, server/lib/planer-verbessern-aktion.mjs); „monat-veroeffentlicht“ und „plan-sichtbar“ seit WP-I7 T0 auch für
      Vorschlag, Übernahme und Rücknahme des Planvorschlags (dieselbe Sichtbarkeitssperre, server/lib/planer-aktion.mjs sichtbarGrund) */
   "benutzerkennung-fehlt": "Dieser Zugang ist keiner Person zugeordnet. Bitte persönlich anmelden. Es wurde nichts verändert.",
+  "entwurf-unstimmig": "Der Entwurf dieses Monats passt nicht mehr zum gespeicherten Stand. Es wurde nichts verändert. Bitte die Ansicht neu laden und noch einmal versuchen.",
   "monat-veroeffentlicht": "Dieser Monat ist veröffentlicht. Er wird hier nicht verändert. Für Änderungen nimmt die Leitung die Freigabe zurück und gibt den Monat danach erneut frei.",
   "plan-sichtbar": "Dieser Betrieb gibt Monatspläne nicht eigens frei; Beschäftigte sehen den Plan sofort. Deshalb wird hier nichts verändert. Bitte zuerst die Freigabe der Monatspläne aktivieren.",
   "bereits-abgelehnt": "Diese Änderungsliste ist schon abgelehnt. Bitte bei Bedarf eine neue erstellen.",
   "nicht-bewertet-unbestaetigt": "Für die gewählten Änderungen ist mehr nicht bewertet als angezeigt. Es wurde nichts übernommen. Bitte die Liste neu erstellen und prüfen.",
   "verbesserung-abgelehnt": "Die gewählten Änderungen sind auf dem aktuellen Plan so nicht mehr besser oder nicht zusammen möglich. Es wurde nichts übernommen.",
-  "aufwand-erschoepft": "Die Prüfung ist für diesen Betrieb zu umfangreich. Es wurde nichts verändert.",
+  "aufwand-erschoepft": "Die Prüfung ist für diesen Betrieb zu umfangreich und liegt über der Rechengrenze. Es wurde nichts verändert.",
+  /* Laufmarke oder kurze Pause nach einer Rechnung (je Raum): Wartezeit kurz, anders als bei „planer-ausgelastet“. */
+  "pruefung-kurz-warten": "Gerade läuft schon eine Prüfung, oder die letzte ist eben erst zu Ende gegangen (auch bei einer anderen angemeldeten Person). Es wurde nichts verändert. Bitte kurz warten und dann noch einmal versuchen.",
+  "angeheftet": "Mindestens eine der gewählten Änderungen betrifft eine angeheftete Einteilung. Die ändert der Planer nicht. Es wurde nichts verändert.",
   /* Berechnung im Hintergrund (B-4 Schritt 2, server/lib/planer-auftrag.mjs) */
   "planer-ausgelastet": "Der Planer ist gerade ausgelastet. Es wurde nichts verändert. Bitte in einigen Minuten noch einmal versuchen.",
   "planer-geschlossen": "Der Planer steht gerade nicht zur Verfügung (der Server startet neu). Es wurde nichts verändert. Bitte gleich noch einmal versuchen.",
@@ -393,6 +453,7 @@ export const VORSCHLAG_FEHLER = Object.freeze({
   "planer-speicher-unwirksam": "Der Planer ist auf diesem Server nicht richtig eingerichtet. Es wurde nichts verändert. Bitte den Betreiber informieren.",
   "planer-worker-ausfall": "Die Berechnung ist unerwartet abgebrochen. Es wurde nichts verändert. Bitte noch einmal versuchen.",
   "planer-ergebnis-zu-gross": "Das Ergebnis der Berechnung war zu groß. Es wurde nichts verändert.",
+  "planer-bestand-zu-gross": "Der Datenbestand dieses Betriebs ist für diese Berechnung zu groß. Sie wurde nicht gestartet, es wurde nichts geprüft und nichts verändert. Ob sich der Plan verbessern lässt, ist damit offen. Bitte den Betreiber informieren.",
   "planer-rechenfehler": "Die Berechnung ist fehlgeschlagen. Es wurde nichts verändert. Bitte später noch einmal versuchen.",
   "planer-auftrag-ungueltig": "Die Berechnung ließ sich nicht starten. Es wurde nichts verändert.",
   "planer-abgebrochen": "Die Berechnung wurde abgebrochen. Es wurde nichts verändert.",
@@ -427,7 +488,7 @@ export const VORSCHLAG_NEU_LADEN = Object.freeze(["schreiben-unklar", "konflikt"
   "seit-uebernahme-geaendert", "bereits-rueckgaengig", "monat-abgeschlossen"]);
 /** Nach diesen Kennungen taugt der gehaltene Vorschlag nicht mehr (nie blind wiederholen; ein neuer muss gerechnet werden). */
 export const VORSCHLAG_VERBRAUCHT = Object.freeze(["vorschlag-unbekannt", "vorschlag-abgelaufen", "seit-vorschlag-geaendert", "bereits-uebernommen",
-  "uebernahme-laeuft", "schreiben-unklar", "vorschlag-ohne-basis", "auswahl-ungueltig", "auswahl-nicht-im-vorschlag", "auswahl-doppelt", "vergangen", "monat-abgeschlossen"]);
+  "uebernahme-laeuft", "bereits-abgelehnt", "schreiben-unklar", "vorschlag-ohne-basis", "auswahl-ungueltig", "auswahl-nicht-im-vorschlag", "auswahl-doppelt", "vergangen", "monat-abgeschlossen"]);
 
 /**
  * Die Absage des Servers als Anzeige: Text aus der Kennungstabelle (nie der Servertext), ob neu zu laden ist, ob der Vorschlag verbraucht
@@ -456,6 +517,7 @@ export const VORSCHLAG_ABLEHNUNG = Object.freeze({
   angeheftet: "die Einteilung ist angeheftet, der Planer ändert sie nicht",
   "schluessel-belegt": "die Person ist an diesem Tag inzwischen anders eingeteilt",
   "keine-luecke": "die Lücke besteht nicht mehr",
+  "einheit-zuordnung": "die vorgeschlagene Einheit für den Springerdienst passt nicht mehr",
   regel: "verstößt gegen mindestens eine harte Regel",
 });
 const ABLEHNUNG_UNBEKANNT = "nicht möglich (Grund nicht bewertbar)";
@@ -464,22 +526,63 @@ const NAME_PERSON = (m, pid) => {
   const p = (m && Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === String(pid));
   return p ? (`${p.vorname || ""} ${p.nachname || ""}`.trim() || "Person") : "Person (nicht im Bestand)";
 };
+/** Text der Vorschlagsliste vor dem Namen der Einheit, in der ein Springerdienst die Lücke füllt („… (springt ein in Wohnbereich 2)“). */
+export const VORSCHLAG_SPRINGER_IN = "springt ein in";
+/** Name der Einheit einer Tageszuordnung (Springerdienst, `einheitId` des Servers) aus dem eigenen Bestand; unbekannt oder ohne Angabe: null. */
+const NAME_EINHEIT = (m, eid) => {
+  if (typeof eid !== "string" || !eid) return null;
+  const e = (m && Array.isArray(m.einheiten) ? m.einheiten : []).find((x) => x && String(x.id) === eid);
+  return e ? (typeof e.name === "string" && e.name ? e.name : "Einheit") : null;
+};
 const NAME_DIENST = (m, did) => {
   const d = (m && Array.isArray(m.dienstarten) ? m.dienstarten : []).find((x) => x && String(x.id) === String(did));
   return d && typeof d.name === "string" && d.name ? d.name : "Dienst";
 };
 
+/* ---------- Abschnittsweise Planung (PR #809): Teilvorschlag ausdrücklich kennzeichnen, nie Vollständigkeit vortäuschen ---------- */
+/** Texte der Abschnittsplanung (Teilvorschlag bei mehr als 2.000 Einteilungen je Übernahme). */
+export const ABSCHNITT_TEXTE = Object.freeze({
+  titel: "Teilvorschlag – nicht vollständig",
+  naechster: "Nächsten Abschnitt planen",
+  naechsterHinweis: "Dieser Abschnitt ist übernommen. Der Plan ist noch nicht vollständig: Der nächste Abschnitt rechnet auf dem übernommenen Stand weiter und wird wieder einzeln geprüft und bestätigt.",
+  rueckgaengig: "Jeder Abschnitt ist eine eigene Übernahme und lässt sich einzeln zurücknehmen – die neueste zuerst.",
+});
+const zahlText = (n) => Number(n).toLocaleString("de-DE");
+/**
+ * Abschnittsangaben der Vorschlagsantwort (`teilvorschlag`, `fortsetzungMoeglich`, `abschnitt`) als Anzeige — nur Zahlen des Servers.
+ * Ohne `teilvorschlag === true`: null (vollständiger Vorschlag). Rein; wirft nie.
+ * @param {any} d `daten` der Antwort
+ * @returns {null | { teilvorschlag: true, fortsetzungMoeglich: boolean, einheitenGeplant: number, einheitenGesamt: number, einheitenOffen: number, einteilungen: number, text: string }}
+ */
+export function abschnittAnzeige(d) {
+  if (!istObjekt(d) || d.teilvorschlag !== true) return null;
+  const a = istObjekt(d.abschnitt) ? d.abschnitt : {};
+  const ganz = (x) => (Number.isInteger(x) && x >= 0 ? x : 0);
+  const einheitenGesamt = ganz(a.einheitenGesamt), einheitenGeplant = Math.min(ganz(a.einheitenGeplant), einheitenGesamt);
+  const einheitenOffen = Math.max(0, einheitenGesamt - einheitenGeplant);
+  const einteilungen = Array.isArray(d.eintraege) ? d.eintraege.length : ganz(a.einteilungen);
+  const fortsetzungMoeglich = d.fortsetzungMoeglich === true;
+  const teil1 = `Dieser Abschnitt enthält ${zahlText(einteilungen)} ${einteilungen === 1 ? "Einteilung" : "Einteilungen"} (höchstens 2.000 je Übernahme).`;
+  const teil2 = einheitenGesamt > 1
+    ? ` Vollständig geplant in diesem Abschnitt: ${zahlText(einheitenGeplant)} von ${zahlText(einheitenGesamt)} Einheiten; noch nicht geplant: ${zahlText(einheitenOffen)} ${einheitenOffen === 1 ? "Einheit" : "Einheiten"}.`
+    : " Weitere offene Stellen dieses Monats sind in diesem Abschnitt noch nicht geplant.";
+  const teil3 = fortsetzungMoeglich ? ` Nach der Übernahme plant „${ABSCHNITT_TEXTE.naechster}“ den Rest.` : "";
+  return { teilvorschlag: true, fortsetzungMoeglich, einheitenGeplant, einheitenGesamt, einheitenOffen, einteilungen, text: `${teil1}${teil2}${teil3}` };
+}
+
 /**
  * Die Einträge eines Vorschlags für die Anzeige: Namen NUR hier, aus dem eigenen Bestand (die Antwort des Servers trägt nur Kennungen).
  * Sortiert nach Tag, dann Name. Rein; wirft nie; unbrauchbare Einträge fehlen.
  * @param {any} m Betrieb @param {any} eintraege `eintraege` der Antwort
- * @returns {{ index: number, personName: string, datum: string, dienstName: string }[]}
+ * Springerdienst mit Tageszuordnung (`einheitId`): zusätzlich `einheitName` — die Einheit, deren Lücke der Dienst füllt.
+ * @returns {{ index: number, personName: string, datum: string, dienstName: string, einheitName?: string }[]}
  */
 export function vorschlagZeilen(m, eintraege) {
   const TAG = /^\d{4}-\d{2}-\d{2}$/;
   return (Array.isArray(eintraege) ? eintraege : [])
     .filter((e) => istObjekt(e) && Number.isInteger(e.index) && e.index >= 0 && typeof e.datum === "string" && TAG.test(e.datum))
-    .map((e) => ({ index: e.index, personName: NAME_PERSON(m, e.personId), datum: e.datum, dienstName: NAME_DIENST(m, e.dienstId) }))
+    .map((e) => { const einheitName = NAME_EINHEIT(m, e.einheitId);
+      return { index: e.index, personName: NAME_PERSON(m, e.personId), datum: e.datum, dienstName: NAME_DIENST(m, e.dienstId), ...(einheitName ? { einheitName } : {}) }; })
     .sort((a, b) => a.datum.localeCompare(b.datum) || a.personName.localeCompare(b.personName, "de") || a.index - b.index);
 }
 
@@ -495,9 +598,10 @@ export function ablehnungen(abgelehnt, gesendet) {
 
 /**
  * Unterbesetzung nach einer Rücknahme (`unterbesetzt` des Servers). `null` oder Unlesbares heißt „nicht bewertbar“ — nie „keine Lücke“;
- * nur eine gültige leere Liste heißt „keine“.
+ * nur eine gültige leere Liste heißt „keine“. `quoteFehlt` (wahlweise, nur mit wirkender Fachkraftquote): fehlende Fachkräfte zur Quote; ein
+ * unlesbarer Wert macht die ganze Angabe „nicht bewertbar“.
  * @param {any} u @param {any} m Betrieb (Dienstnamen)
- * @returns {{ zustand: "nicht_bewertbar" | "keine" | "luecken", zeilen: { datum: string, dienstName: string, fehlt: number, qualFehlt: boolean }[] }}
+ * @returns {{ zustand: "nicht_bewertbar" | "keine" | "luecken", zeilen: { datum: string, dienstName: string, fehlt: number, qualFehlt: boolean, quoteFehlt?: number }[] }}
  */
 export function unterbesetztAnzeige(u, m) {
   const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -506,7 +610,8 @@ export function unterbesetztAnzeige(u, m) {
   for (const x of u) {
     if (!istObjekt(x) || typeof x.datum !== "string" || !TAG.test(x.datum) || !Number.isInteger(x.fehlt) || x.fehlt < 0 || typeof x.qualFehlt !== "boolean")
       return { zustand: "nicht_bewertbar", zeilen: [] };
-    zeilen.push({ datum: x.datum, dienstName: NAME_DIENST(m, x.dienstId), fehlt: x.fehlt, qualFehlt: x.qualFehlt });
+    if (x.quoteFehlt !== undefined && !(Number.isInteger(x.quoteFehlt) && x.quoteFehlt > 0)) return { zustand: "nicht_bewertbar", zeilen: [] };
+    zeilen.push({ datum: x.datum, dienstName: NAME_DIENST(m, x.dienstId), fehlt: x.fehlt, qualFehlt: x.qualFehlt, ...(x.quoteFehlt ? { quoteFehlt: x.quoteFehlt } : {}) });
   }
   return zeilen.length ? { zustand: "luecken", zeilen } : { zustand: "keine", zeilen: [] };
 }
@@ -528,7 +633,7 @@ export function vorschlagErstellenGrund(z) {
  * nicht dem jetzt angezeigten Monat zugeschrieben werden, soll aber auch nicht still verschwinden (geschrieben sein kann es trotzdem).
  * Erfolg heißt nur eine ausdrückliche Erfolgsantwort (`r.ok`); sonst gilt der Text der Kennung, den die Aktion schon liefert.
  * `imMonat`: nach einem Hin- und Zurückwechseln ist wieder derselbe Monat angezeigt (kein „bitte wechseln“).
- * @param {"uebernahme" | "rueckgaengig"} art @param {string} ym Monat, für den bestätigt wurde @param {any} r Ergebnis der Aktion @param {boolean} [imMonat]
+ * @param {"uebernahme" | "rueckgaengig" | "ablehnung"} art @param {string} ym Monat, für den bestätigt wurde @param {any} r Ergebnis der Aktion @param {boolean} [imMonat]
  * @returns {{ ok: boolean, text: string }}
  */
 export function andererMonatHinweis(art, ym, r, imMonat = false) {
@@ -536,9 +641,107 @@ export function andererMonatHinweis(art, ym, r, imMonat = false) {
   const gueltig = typeof ym === "string" && /^\d{4}-\d{2}$/.test(ym);
   const monat = gueltig ? `${ym.slice(5, 7)}/${ym.slice(0, 4)}` : "den vorigen Monat";   // „für den vorigen Monat“ (Akkusativ)
   const monatZu = gueltig ? monat : "dem vorigen Monat";                                  // „zu dem vorigen Monat“ (Dativ)
+  /* „Alle ablehnen“ (Verbessern): ändert den Plan nie, wird aber protokolliert — auch nach dem Wechsel ehrlich melden (Monatswechsel-Ablauf L-4). */
+  if (art === "ablehnung") {
+    if (r && r.ok === true) return { ok: true, text: `Die Änderungsliste für ${monat} wurde abgelehnt und protokolliert, während der Monat gewechselt wurde. Der Plan bleibt unverändert.` };
+    return { ok: false, text: `Zur Ablehnung für ${monat}: ${r && typeof r.text === "string" && r.text ? r.text : "Die Antwort war nicht eindeutig. Der Plan bleibt unverändert."}` };
+  }
   if (r && r.ok === true) {
     const ohneMitteilung = art === "rueckgaengig" || (r.daten && r.daten.mitteilungen && r.daten.mitteilungen.versandt === false);
     return { ok: true, text: `Die ${was} für ${monat} wurde ausgeführt, während der Monat gewechselt wurde. ${imMonat ? "Die Liste der Rücknahmen ist aktualisiert." : `Bitte wieder zu ${monatZu} wechseln, um das Ergebnis zu sehen.`}${ohneMitteilung ? " Beschäftigte wurden nicht benachrichtigt." : ""}` };
   }
   return { ok: false, text: `Zur ${was} für ${monat}: ${r && typeof r.text === "string" && r.text ? r.text : "Die Antwort war nicht eindeutig. Bitte den Plan neu laden und prüfen."}` };
+}
+
+/* ------------------------------------------------------------------ Verbessern (WP-I9 PR-C): Anzeige der Änderungsliste und der Rücknahme-Warnung */
+
+/** Grund einer vorgeschlagenen Änderung (Werteliste VERBESSERN_GRUENDE des Servers) als Text; nie die Rohkennung. Gesehen nur von Leitung und Planung. */
+export const VERBESSERN_GRUND = Object.freeze({
+  abwesend: "Die Person ist an diesem Tag abwesend.",
+  sperre: "Für die Person gilt an diesem Tag eine Sperre.",
+  schutz: "Eine Schutzregel für die Person wird verletzt.",
+  nachweis: "Ein erforderlicher Nachweis fehlt.",
+  einschraenkung: "Eine Einschränkung der Person wird verletzt.",
+  ruhezeit: "Die Ruhezeit wird unterschritten.",
+  sonntagsfrei: "Die Regel zu freien Sonntagen wird verletzt.",
+  ersatzruhe: "Der Ersatzruhetag fehlt.",
+  nachtfolge: "Es folgen zu viele Nachtdienste aufeinander.",
+  folge: "Es folgen zu viele Dienste aufeinander.",
+  qualifikation: "Dem Dienst fehlt die nötige Qualifikation.",
+  fachkraft: "Dem Dienst fehlt eine Fachkraft.",
+  aufgabe: "Dem Dienst fehlt eine vorbehaltene Aufgabe.",
+});
+const VERBESSERN_GRUND_UNBEKANNT = "Grund nicht bewertbar.";
+/** Rangstufen der Wirkung (Reihenfolge des Servers: VERBESSERN_RANGFOLGE); je Stufe zählt ein kleinerer Wert besser. */
+export const VERBESSERN_STUFEN = Object.freeze([["gesetz", "Gesetzliche Vorgaben"], ["qualifikation", "Qualifikation"], ["besetzung", "Besetzung"],
+  ["muss", "Verbindliche Regeln"], ["soll", "Sollregeln"], ["verteilung", "Verteilung"]]);
+/** Was der Server nicht bewertet (`nichtBewertet`): immer Ausgleichszeitraum und Wünsche; Soll und Verteilung, wenn unvollständig. */
+export const VERBESSERN_NICHT_BEWERTET_TEXT = Object.freeze({
+  ausgleichszeitraum: "Der Ausgleichszeitraum nach dem Arbeitszeitgesetz (Durchschnitt über mehrere Monate)",
+  wunsch: "Wünsche der Beschäftigten",
+  soll: "Sollregeln (nicht vollständig)",
+  verteilung: "Verteilungsvorgaben (nicht vollständig)",
+});
+/** Die Liste des Nicht-Bewerteten als Texte (unbekannte Einträge: allgemein, nie die Rohkennung). */
+export const verbessernNichtBewertetTexte = (liste) => (Array.isArray(liste) ? liste : []).map((k) => (typeof k === "string" && Object.hasOwn(VERBESSERN_NICHT_BEWERTET_TEXT, k)
+  ? VERBESSERN_NICHT_BEWERTET_TEXT[k] : "Weitere Regeln (nicht bewertet)"));
+
+/**
+ * Die Änderungen der Liste für die Anzeige: Namen NUR hier, aus dem eigenen Bestand (die Antwort trägt nur Kennungen). Je Änderung die
+ * Wirkung je Stufe (vorher → nachher; `null` = nicht bewertet). Sortiert nach Tag, dann Name, dann Index. Rein; wirft nie; unbrauchbare Einträge fehlen.
+ * @param {any} m Betrieb @param {any} aenderungen `aenderungen` der Antwort
+ * @returns {{ index: number, datum: string, dienstName: string, vonName: string, nachName: string, grundText: string,
+ *   wirkung: { stufe: string, name: string, vorher: number | null, nachher: number | null }[] }[]}
+ */
+export function verbessernZeilen(m, aenderungen) {
+  const TAG = /^\d{4}-\d{2}-\d{2}$/;
+  const zahl = (x) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+  return (Array.isArray(aenderungen) ? aenderungen : [])
+    .filter((e) => istObjekt(e) && Number.isInteger(e.index) && e.index >= 0 && typeof e.datum === "string" && TAG.test(e.datum))
+    .map((e) => {
+      const w = istObjekt(e.wirkung) ? e.wirkung : {};
+      const vor = istObjekt(w.vorher) ? w.vorher : {}, nach = istObjekt(w.nachher) ? w.nachher : {};
+      return { index: e.index, datum: e.datum, dienstName: NAME_DIENST(m, e.dienstId), vonName: NAME_PERSON(m, e.vonPersonId), nachName: NAME_PERSON(m, e.nachPersonId),
+        grundText: typeof e.grund === "string" && Object.hasOwn(VERBESSERN_GRUND, e.grund) ? VERBESSERN_GRUND[e.grund] : VERBESSERN_GRUND_UNBEKANNT,
+        ...(e.typ === "tauschen" ? { typ: e.typ, gegenDienstName: NAME_DIENST(m, e.gegenDienstId) } : {}),
+        ...(e.typ === "verschieben" && typeof e.zielDatum === "string" && TAG.test(e.zielDatum) ? { typ: e.typ, zielDatum: e.zielDatum } : {}),
+        wirkung: VERBESSERN_STUFEN.map(([stufe, name]) => ({ stufe, name, vorher: zahl(vor[stufe]), nachher: zahl(nach[stufe]) })) };
+    })
+    .sort((a, b) => a.datum.localeCompare(b.datum) || a.vonName.localeCompare(b.vonName, "de") || a.index - b.index);
+}
+
+/**
+ * Was eine Zeile der Liste tut: `satz` (Anzeige, nach Tag und Dienst) und `wer` (Kurzform für die Schaltfläche). Ohne `typ`: Ersetzen.
+ * @param {{ typ?: string, vonName: string, nachName: string, dienstName: string, gegenDienstName?: string, zielDatum?: string }} z
+ * @param {(d: string) => string} tag Tagesformat der Oberfläche
+ */
+export function verbessernZeilenText(z, tag) {
+  if (z.typ === "tauschen") return { satz: `${z.vonName} und ${z.nachName} tauschen: ${z.vonName} übernimmt ${z.gegenDienstName}, ${z.nachName} übernimmt ${z.dienstName}.`,
+    wer: `Tausch ${z.vonName} mit ${z.nachName}` };
+  if (z.typ === "verschieben") return { satz: `Der Dienst von ${z.vonName} wird auf ${tag(z.zielDatum || "")} verschoben.`,
+    wer: `${z.vonName} verschieben auf ${tag(z.zielDatum || "")}` };
+  return { satz: `${z.vonName} wird durch ${z.nachName} ersetzt.`, wer: `${z.vonName} durch ${z.nachName}` };
+}
+
+/** Eine Stufe der Wirkung als Text: „2 → 1“ oder „nicht bewertet“ (nie eine Zahl, wo der Server keine nennt). */
+export const verbessernWirkungText = (s) => (s && s.vorher !== null && s.nachher !== null ? `${s.vorher} → ${s.nachher}` : "nicht bewertet");
+
+/** Die Stufen der Warnung nach einer Rücknahme (`warnung.befunde` des Servers): Anzahl NEU entstehender Befunde je Stufe. */
+const WARNUNG_STUFEN = Object.freeze([["gesetz", "Gesetzliche Vorgaben"], ["qualifikation", "Qualifikation"], ["muss", "Verbindliche Regeln"],
+  ["sonstige", "Sonstige Hinweise (zum Beispiel Besetzung)"], ["nichtBewertbar", "Nicht bewertbar"]]);
+
+/**
+ * Die Warnung des Servers zu einer Rücknahme als Anzeige. Nie „unbedenklich“: `befunde: null` heißt nicht bewertbar; die Zahlen nennen nur, was NEU
+ * entsteht, und Ausgleichszeitraum und Wünsche sind nie bewertet.
+ * @param {any} w `warnung` der Antwort @param {any} m Betrieb (Dienstnamen)
+ * @returns {{ befunde: null | { zeilen: { name: string, anzahl: number }[], gesamt: number }, unterbesetzt: ReturnType<typeof unterbesetztAnzeige>, nichtBewertet: string[] }}
+ */
+export function verbessernWarnungAnzeige(w, m) {
+  const x = istObjekt(w) ? w : {};
+  const b = istObjekt(x.befunde) ? x.befunde : null;
+  const gueltig = b && WARNUNG_STUFEN.every(([k]) => Number.isInteger(b[k]) && b[k] >= 0);
+  const zeilen = gueltig ? WARNUNG_STUFEN.map(([k, name]) => ({ name, anzahl: b[k] })) : [];
+  return { befunde: gueltig ? { zeilen, gesamt: zeilen.reduce((s, z) => s + z.anzahl, 0) } : null, unterbesetzt: unterbesetztAnzeige(x.unterbesetzt, m),
+    /* Ausgleichszeitraum und Wunsch sind immer unbewertet, auch wenn der Server die Liste kürzt. */
+    nichtBewertet: verbessernNichtBewertetTexte(["ausgleichszeitraum", "wunsch"]) };
 }

@@ -22,8 +22,10 @@ import * as SP from "../speicher.js";
 import { C } from "../farben.js";
 import { Btn } from "../ui/bausteine.jsx";
 import { frageText } from "../app/teilkonflikt.js";
+import { ausstehendAnhaenge, ausstehendEintraege } from "../app/teilweg-steuerung.js";
 import { bezeichne } from "../app/feldbezeichnungen.js";
 import { lade } from "../lib/download.js";
+import { hintergrundInertSetzen } from "../ui/dialogfokus.js";
 
 /** Die ausstehenden Änderungen als JSON-Datei sichern — lokal, ohne Netz. Gibt zurück, ob die Datei angeboten wurde. */
 export function teilSichern(melde, inhalt = SP.teilSicherung()) {
@@ -46,6 +48,28 @@ export function ausstehendListe(zustand, m, max = 20) {
       const t = frageText({ art: "zelle", feld: z.feld, k: z.k, meins: z.neu, fremd: z.alt }, m, bezeichne);
       zeilen.push(`${t.titel}: ${t.meins}`);
     }
+    for (const [feld, liste] of Object.entries(ausstehendAnhaenge(aus))) {
+      for (const e of liste) {
+        const kopf = feld === "protokoll" ? "Protokoll" : bezeichne(feld);
+        const zeit = typeof e.zeit === "string" && e.zeit ? ` (${e.zeit})` : "";
+        const inhalt = typeof e.text === "string" && e.text ? e.text : (e.id ? String(e.id) : "Eintrag");
+        zeilen.push(`${kopf}${zeit}: ${inhalt}`);
+      }
+    }
+    for (const [feld, liste] of Object.entries(ausstehendEintraege(aus))) {
+      for (const z of liste) {
+        const aktion = z.alt === null || z.alt === undefined ? "angelegt" : z.neu === null || z.neu === undefined ? "entfernt" : "geändert";
+        const bez = z.neu && typeof z.neu === "object" ? z.neu : z.alt && typeof z.alt === "object" ? z.alt
+          : ((Array.isArray(m && m[feld]) ? m[feld].find((x) => x && String(x.id) === String(z.id)) : null) || null);
+        if (feld === "personen") {
+          const name = bez ? [bez.vorname, bez.nachname].filter(Boolean).join(" ") || String(z.id) : String(z.id);
+          zeilen.push(`Person ${name} (${aktion})`);
+        } else {
+          const label = bez && (bez.name || bez.titel || bez.bezeichnung) ? String(bez.name || bez.titel || bez.bezeichnung) : String(z.id);
+          zeilen.push(`${bezeichne(feld)}: ${label} (${aktion})`);
+        }
+      }
+    }
   }
   for (const f of (zustand && zustand.konflikte) || []) zeilen.push(`${frageText(f, m, bezeichne).titel} (noch nicht entschieden)`);
   const rest = zeilen.length - max;
@@ -63,27 +87,36 @@ const RAHMEN = { position: "fixed", inset: 0, background: "var(--c-ueberlagerung
  */
 export function Teilkonfliktfenster({ zustand, m, onEntscheiden, onSpaeter, onSichern, onNeuLaden }) {
   const rahmen = useRef(null);
+  const spaeterRef = useRef(onSpaeter);
+  spaeterRef.current = onSpaeter;
   const [wahl, setWahl] = useState({});
   const neuLaden = !!zustand && zustand.phase === "neuLaden";
-  useEffect(() => {
-    const f = (e) => { if (e.key === "Escape") onSpaeter(); };
-    window.addEventListener("keydown", f);
-    return () => window.removeEventListener("keydown", f);
-  }, [onSpaeter]);
   /* Fokus nur beim Öffnen ins Fenster — ein Neuzeichnen der Anwendung darf ihn nicht aus der Radiogruppe nehmen. */
   const [gesichert, setGesichert] = useState(false);
   useEffect(() => {
-    /* Fokus beim Öffnen ins Fenster, beim Schließen zurück zum Auslöser (wenn es ihn noch gibt). */
-    const vorher = typeof document !== "undefined" ? document.activeElement : null;
-    if (rahmen.current) rahmen.current.focus();
-    return () => { if (vorher && vorher.isConnected && typeof vorher.focus === "function") vorher.focus(); };
+    /* Fokus beim Öffnen ins Fenster, Hintergrund inert, Escape in Capture-Phase, beim Schließen inert vor Fokusrückgabe freigeben. */
+    if (typeof document === "undefined") return undefined;
+    const vorher = document.activeElement;
+    const knoten = rahmen.current;
+    const hintergrundFrei = hintergrundInertSetzen(knoten);
+    if (knoten && typeof knoten.focus === "function") knoten.focus();
+    const f = (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); if (spaeterRef.current) spaeterRef.current(); }
+    };
+    document.addEventListener("keydown", f, true);
+    return () => {
+      document.removeEventListener("keydown", f, true);
+      hintergrundFrei();
+      if (vorher && vorher.isConnected && document.contains(vorher) && typeof vorher.focus === "function") vorher.focus();
+    };
   }, []);
   /* Fokusfalle (aria-modal): Tab bleibt im Fenster. */
   const falle = (e) => {
     if (e.key !== "Tab" || !rahmen.current) return;
-    const z = [...rahmen.current.querySelectorAll("button:not([disabled]), input:not([disabled]), [href]")];
-    if (!z.length) return;
+    const z = [...rahmen.current.querySelectorAll('button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')];
+    if (!z.length) { e.preventDefault(); if (typeof rahmen.current.focus === "function") rahmen.current.focus(); return; }
     const erst = z[0], letzt = z[z.length - 1], akt = document.activeElement;
+    if (!rahmen.current.contains(akt)) { e.preventDefault(); (e.shiftKey ? letzt : erst).focus(); return; }
     /* Radios einer Gruppe sind ein Tabstopp. */
     const gleich = (a, b) => a === b || (!!a && !!b && a.type === "radio" && b.type === "radio" && a.name === b.name);
     if (e.shiftKey && (gleich(akt, erst) || akt === rahmen.current)) { e.preventDefault(); letzt.focus(); }

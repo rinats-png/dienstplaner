@@ -55,7 +55,7 @@ const trifft = (sel, k) => sel.split(",").some((s) => {
 });
 const ALT_AUF_TOKEN = { "--r": "mittel", "--r-gross": "gross", "--r-pille": "pille" };
 const tokenRadius = (w) => w === "50%" /* Kreisform, keine Radiusstufe */
-  || /^var\(--v4-r-(klein|mittel|gross|pille)\)$/.test(w)
+  || /^var\(--v4-r-(klein|mittel|gross|pille|kachel)\)$/.test(w)   // kachel: V4-Tokens Version 2 (Designreferenz)
   || Object.keys(ALT_AUF_TOKEN).some((alt) => w === `var(${alt})`);
 
 describe("V4-3a: Radiusstufen im Grundstil", () => {

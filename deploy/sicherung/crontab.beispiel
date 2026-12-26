@@ -21,7 +21,8 @@ SHELL=/bin/bash
 
 # stündlich zur Minute 17: Sicherung der Widerrufbücher (BE-3) — eigener Job,
 # eigene Konfiguration (widerrufbuch.env), eigene Sperre; erst nach Freigabe
-# des Speicherziels einkommentieren (docs/BETRIEB-SICHERUNG.md §7).
+# des Speicherziels einkommentieren (docs/BETRIEB-SICHERUNG.md §7). Vorher einmalig:
+# W mit geheimnis-anlegen.sh (Betreiber), Repository mit widerrufbuch-init.sh (W63).
 # 17 * * * * /home/admin/centric-sicherung/widerrufbuch-sicherung.sh >>/home/admin/sicherung/cron.log 2>&1
 
 # monatlich am 5., 04:45 UTC: Probe der Widerrufbücher (check --read-data, Rückholung, Prüfsummen,

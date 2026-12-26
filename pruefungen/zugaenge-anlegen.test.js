@@ -19,7 +19,7 @@ import { serverStarten } from "./hilfen/port.mjs";
 import { mkdtemp, mkdir, rm, readFile, writeFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 /* WP-32d: Betreibercodes brauchen in production einen zweiten Faktor; der Vorlauf richtet ihn über die API ein. */
 import "../werkzeug/betreiber-faktor-vorlauf.mjs";
@@ -43,7 +43,7 @@ async function lauf(nr) {
   try {
     const { stdout, stderr } = await ausfuehren("bash", [SKRIPT], {
       cwd: arbeit,
-      env: { ...process.env, SITE: B, CENTRIC_ADMIN: ADMIN, RAUM, AUSGABE: datei, ...nachweisEnv() },
+      env: { ...process.env, SITE: B, CENTRIC_ADMIN: ADMIN, RAUM, AUSGABE: datei, CENTRIC_EINWILLIGUNG_STAND: "R3-test", ...nachweisEnv() },
     });
     return { status: 0, stdout, stderr, datei };
   } catch (e) {
@@ -70,7 +70,10 @@ beforeAll(async () => {
       CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN, CENTRIC_PFEFFER: "probe-pfeffer",
       /* Das Skript legt den leeren Testbetrieb über /starten an; der
          Selbststart ist ab Werk aus. */
-      CENTRIC_SELBSTSTART: "true", CENTRIC_DEMO: "true", NODE_ENV: "production" } });
+      CENTRIC_SELBSTSTART: "true", CENTRIC_DEMO: "true", NODE_ENV: "production",
+      /* SELBSTSTART-1: Im Code ist die öffentliche Anlage zu. Dieser lokale Kindserver (das Skript liegt nicht im Bild) öffnet sie
+         über den Vorlauf der Prüfungen, der nur mit VITEST=true wirkt; das Skript schickt die Zustimmung (CENTRIC_EINWILLIGUNG_STAND). */
+      VITEST: "true", NODE_OPTIONS: `--import ${pathToFileURL(path.join(WURZEL, "pruefungen", "hilfen", "anlage-offen.mjs")).href}` } });
   ({ kind, port: PORT, basis: B } = st);
   ausgabe = st.log;
   await uebersicht();                 // richtet den zweiten Faktor des Verwalterschlüssels ein (Vorlauf)
@@ -90,9 +93,9 @@ afterAll(async () => {
    ausstehend; danach richtet der Test den Raum so ein, wie es die
    Oberfläche täte, und der zweite Lauf legt die drei Demozugänge an. */
 const demoInhalt = () => ({ version: 9, stand: 1, mandanten: [
-  { id: "m-nordwacht", name: "Nordwacht", personen: [] },
-  { id: "m-lindenhof", name: "Lindenhof", personen: [] },
-  { id: "m-steinbach", name: "Steinbach", personen: [] }] });
+  { id: "m-nordwacht", name: "Nordwacht Sicherheitsdienste GmbH", personen: [] },
+  { id: "m-lindenhof", name: "Seniorenzentrum Lindenhof", personen: [] },
+  { id: "m-steinbach", name: "Steinbach Fertigung GmbH", personen: [] }] });
 
 describe("Bereitstellungsskript", () => {
   let erster, zweiter, ersteDatei, zweiteDatei, betreiberCode;
@@ -161,6 +164,26 @@ describe("Bereitstellungsskript", () => {
     expect(liste).toHaveLength(3);
     expect(new Set(liste.map((d) => d.betrieb)).size).toBe(3);
   }, 30000);
+
+  it("ohne Zustimmungsangabe bricht der Testbetrieb mit klarer Meldung ab (SELBSTSTART-1), nichts entsteht", async () => {
+    const vorher = (await uebersicht()).selbststarts.length;
+    const r = await ausfuehren("bash", [SKRIPT], { cwd: arbeit,
+      env: { ...process.env, SITE: B, CENTRIC_ADMIN: ADMIN, RAUM, TESTBETRIEB: "Ohne Zustimmung", CENTRIC_EINWILLIGUNG_STAND: "",
+        AUSGABE: path.join(arbeit, "zugaenge-ohne-zustimmung.txt"), ...nachweisEnv() } })
+      .then(() => ({ status: 0, stderr: "" }), (e) => ({ status: e.code ?? 1, stderr: e.stderr || "" }));
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("FEHLGESCHLAGEN: Testbetrieb");
+    expect(r.stderr).toContain("CENTRIC_EINWILLIGUNG_STAND");
+    expect((await uebersicht()).selbststarts).toHaveLength(vorher);
+  }, 30000);
+
+  it("das Skript erklärt beide Verschlüsse des geschlossenen Selbststarts und gibt kein Zugangswort aus", async () => {
+    const t = await readFile(SKRIPT, "utf8");
+    expect(t).toContain("FREIGEGEBENER_STAND");
+    expect(t).toContain("Kein freigegebener Rechtstextstand");
+    expect(t).toContain("nicht freigeschaltet");   // die Absage des Servers, auf die das Skript prüft (starten.mjs)
+    expect(t).toMatch(/einwilligung: \{stand: \$st/);
+  });
 
   it("überschreibt die Ausgabe des ersten Laufs nicht", async () => {
     expect(await readFile(erster.datei, "utf8")).toBe(ersteDatei);
@@ -279,4 +302,85 @@ describe("Bereitstellungsskript: Zugangsbeschränkung der App", () => {
     expect(r.aus).not.toContain(ZUGANG);
     expect(await aufrufe()).toEqual([]);
   });
+});
+
+/* --------------------------------------------------------------------------
+   W244: Der Betrieb wird nie über eine angenommene Stelle zugeordnet. Gefälschtes curl (liefert Übersicht und
+   Trockenlauf aus Dateien, protokolliert jede Anlage), echtes jq, nur synthetische Daten.
+   -------------------------------------------------------------------------- */
+describe("Bereitstellungsskript: Zuordnung über Name und Kennung des Servers", () => {
+  const N = "Nordwacht Sicherheitsdienste", L = "Seniorenzentrum Lindenhof", S = "Steinbach Fertigung";
+  const betriebe = (...paare) => paare.map(([id, name], stelle) => ({ stelle, id, name }));
+  /* Reihenfolge und Kennungen weichen von den Code-Kennungen ab: Lindenhof an Stelle 0. */
+  const REAL = betriebe(["m_syn_l", L], ["m_syn_n", `${N} GmbH`], ["m_syn_s", `${S} GmbH`]);
+  const zugang = (name, betrieb, mandantId) => ({ name, betrieb, mandantId, rolle: "leitung", demo: true, gesperrt: false });
+  let ordner, nr = 0;
+  beforeAll(async () => {
+    ordner = await mkdtemp(path.join(tmpdir(), "centric-zuordnung-"));
+    await writeFile(path.join(ordner, "curl"), `#!/bin/bash
+a="$*"
+case "$a" in
+  *"-X POST"*) printf '%s\\n' "$a" >> "$S/post.log"; echo '{"zugangscode":"AAAA-CCCC-DDDD","ok":true,"raum":"t","laeuftAb":"x","zugaenge":[]}' ;;
+  */einrichten/uebersicht*) cat "$S/uebersicht.json" ;;
+  */einrichten/bindung*) if [ -e "$S/gelesen" ] && [ -e "$S/bindung2.json" ]; then cat "$S/bindung2.json"; else cat "$S/bindung.json"; fi
+     : > "$S/gelesen"; printf '\\n%s' "\${STATUS:-200}" ;;
+esac
+`, { mode: 0o755 });
+  });
+  afterAll(async () => { await rm(ordner, { recursive: true, force: true }); });
+
+  const stub = async ({ liste = REAL, danach, zugaenge = [], status = "200" } = {}) => {
+    const s = path.join(ordner, `fall-${++nr}`);
+    await mkdir(s);
+    await writeFile(path.join(s, "bindung.json"), JSON.stringify({ betriebe: liste }));
+    if (danach) await writeFile(path.join(s, "bindung2.json"), JSON.stringify({ betriebe: danach }));
+    await writeFile(path.join(s, "uebersicht.json"), JSON.stringify({ zugaenge, selbststarts: [] }));
+    const env = { ...process.env, PATH: `${ordner}${path.delimiter}${process.env.PATH}`, S: s, STATUS: status,
+      SITE: "http://stub.invalid", CENTRIC_ADMIN: ADMIN, AUSGABE: path.join(s, "aus.txt") };
+    delete env.CENTRIC_APP_ZUGANG;
+    const r = await ausfuehren("bash", [SKRIPT], { cwd: s, env })
+      .then((x) => ({ status: 0, aus: x.stdout + x.stderr }), (e) => ({ status: e.code ?? 1, aus: (e.stdout || "") + (e.stderr || "") }));
+    const posts = (await readFile(path.join(s, "post.log"), "utf8").catch(() => "")).split("\n").filter(Boolean);
+    const demos = posts.filter((p) => p.includes('"demo":true')).map((p) => JSON.parse(p.slice(p.indexOf('{"name"'))))
+      .map((d) => [d.name, d.betrieb]);
+    return { ...r, posts, demos };
+  };
+
+  it("andere Reihenfolge im Raum: jeder Zugang bekommt die Stelle seines Betriebs", async () => {
+    const r = await stub();
+    expect(r.status, r.aus).toBe(0);
+    expect(r.demos).toEqual([[N, 1], [L, 0], [S, 2]]);
+  }, 30000);
+
+  it("vorhanden zählt über die Kennung, nicht über die gespeicherte Stelle", async () => {
+    const r = await stub({ zugaenge: [zugang(L, 0, "m_syn_l"), zugang(S, 2, "m_syn_s")] });
+    expect(r.status, r.aus).toBe(0);
+    expect(r.demos).toEqual([[N, 1]]);
+  }, 30000);
+
+  for (const [fall, lage] of [
+    ["Name fehlt", { liste: betriebe(["a", L], ["b", "Anderer Betrieb"], ["c", S]) }],
+    ["Name doppelt", { liste: betriebe(["a", L], ["b", N], ["c", S], ["d", N]) }],
+    ["Kennung doppelt", { liste: betriebe(["a", L], ["a", N], ["c", S]) }],
+    ["Kennung fehlt", { liste: betriebe(["a", L], ["", N], ["c", S]) }],
+    ["Zugang an fremden Betrieb gebunden", { zugaenge: [zugang(N, 0, "m_syn_l")] }],
+    ["Zugang ohne Bindung", { zugaenge: [zugang(N, 1, null)] }],
+    ["Stelle des fehlenden Zugangs fremd belegt", { zugaenge: [zugang(L, 1, "m_syn_l")] }],
+    ["Betriebe nicht lesbar", { status: "500" }],
+  ]) {
+    it(`Abweichung (${fall}): Abbruch, nichts angelegt`, async () => {
+      const r = await stub(lage);
+      expect(r.status, r.aus).toBe(1);
+      expect(r.aus).toContain("ABBRUCH");
+      expect(r.aus).toContain("Nichts geändert");
+      expect(r.posts).toEqual([]);
+    }, 30000);
+  }
+
+  it("Änderung während des Laufs: kein Demozugang an die alte Stelle", async () => {
+    const r = await stub({ danach: betriebe(["m_syn_n", N], ["m_syn_l", L], ["m_syn_s", S]) });
+    expect(r.status, r.aus).toBe(1);
+    expect(r.aus).toContain("während des Laufs geändert");
+    expect(r.demos).toEqual([]);
+  }, 30000);
 });

@@ -2,13 +2,15 @@ import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { wirksameRolle, sitzungsRolleBekannt } from "../lib/rechte.mjs";
+import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
+import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { hilfeModus } from "../lib/schalter.mjs";
-import { hilfeGateway } from "../lib/intelligence/hilfe/gateway.mjs";
-import { hilfeBeantworten } from "../lib/intelligence/hilfe/assistent.mjs";
+import { hilfeModus, kiNotschalterGreift } from "../lib/schalter.mjs";
+import { hilfeGateway, erzeugeProduktivenGeminiDispatcher, laufenderKiDispatcher } from "../lib/intelligence/hilfe/gateway.mjs";
+import { hilfeBeantworten, HILFE_ART } from "../lib/intelligence/hilfe/assistent.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { mitTarifHinweis, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
 
 /* ==========================================================================
    HILFE-ASSISTENT (WP-I23, F9)
@@ -17,8 +19,9 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
      POST /api/hilfe/frage    { frage } → Hilfetexte der Rolle, dazu optional eine
                               vom Gateway formulierte Antwort
 
-   Schalter CENTRIC_HILFE_ASSISTENT, Vorgabe aus: dann antwortet /frage mit 404 und
-   /status mit modus „aus“. Die Hilfetexte kommen aus einem geschlossenen Korpus im
+   Schalter CENTRIC_HILFE_ASSISTENT, Vorgabe „suche“ (bei nicht gesetzter Variable;
+   schalter.mjs). Nur bei ausdrücklich gesetztem „aus“ (oder jedem anderen Wert
+   außer „suche“/„an“) antwortet /frage mit 404 und /status mit modus „aus“. Die Hilfetexte kommen aus einem geschlossenen Korpus im
    Repository (lib/intelligence/hilfe/korpus.mjs), gefiltert nach der Rechtetabelle der WIRKSAMEN
    Rolle. Die Frage wird nicht protokolliert, nicht gespeichert und nicht in
    Fehlermeldungen wiederholt; auch das Protokoll nennt nur „Hilfe“, nie den Text.
@@ -43,10 +46,28 @@ export default async (req) => {
   try {
     const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
+    /* BE-E7b: Löschbuch-Freigabe des Raums, bevor der Raum gelesen wird (Schalter aus: kein Lesen, null). */
+    const tor = await sitzungsRaumTor(store(), s);
+    if (tor) return tor;
     if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
 
     const modus = hilfeModus();
-    if (istStatus) return antwort({ modus, modell: modus === "an" && hilfeGateway() !== null });
+    /* WP-I16: der Betreiber-Notschalter nimmt nur das Modell weg (Gateway null); die deterministische Suche in den Hilfetexten bleibt.
+       Ohne lesbaren Betrieb greift er wie für einen unbekannten Betrieb (nur eine Angabe für alle trifft dann). */
+    const notschalter = (b) => { const m = b ? eigenerMandant(b, s) : null; return kiNotschalterGreift(s.bestand, m ? m.id : ""); };
+    if (istStatus) {
+      const g = modus === "an" ? hilfeGateway() : null;
+      if (!g) return antwort({ modus, modell: false, art: HILFE_ART });
+      const gl = await bestandLesen(store(), s.bestand);
+      const bSt = gl && gl.bestand;
+      const mSt = bSt ? eigenerMandant(bSt, s) : null;
+      const modellFrei = !notschalter(bSt);
+      if (!modellFrei || !mSt) return antwort({ modus, modell: false, art: HILFE_ART });
+      const rolleStatus = wirksameRolle(s, bSt);
+      const tarifStatus = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleStatus }, betrieb: mSt, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
+      if (tarifStatus.blockiert) return antwort({ modus, modell: false, art: HILFE_ART });
+      return mitTarifHinweis(antwort({ modus, modell: true, art: HILFE_ART }), tarifStatus);
+    }
     if (modus === "aus") return antwort({ fehler: "Gibt es nicht." }, 404);
 
     /* Die Rolle, die tatsächlich gilt (Person im Betrieb), nicht die des Zugangscodes — wie in zustellung.mjs. */
@@ -67,10 +88,17 @@ export default async (req) => {
     if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf) || Object.keys(rumpf).some((k) => k !== "frage"))
       return antwort({ fehler: "Ungültig.", text: "Bitte nur eine Frage senden." }, 400);
 
-    const r = await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus,
-      gateway: hilfeGateway(), sitzung: { ...s, rolle: rolleWirksam } });
-    if (!r.ok) return antwort({ fehler: "Ungültig.", code: r.code, text: r.text }, 400);
-    return antwort(r);
+    const mandantH = bestand ? eigenerMandant(bestand, s) : null;
+    let tarifH = null;
+    if (modus === "an" && !notschalter(bestand) && hilfeGateway() && mandantH) {
+      tarifH = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandantH, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
+    }
+    const r = tarifH && tarifH.blockiert
+      ? await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus, gateway: null, sitzung: { ...s, rolle: rolleWirksam } })
+      : await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus,
+        gateway: notschalter(bestand) ? null : hilfeGateway(), sitzung: { ...s, rolle: rolleWirksam } });
+    if (!r.ok) return mitTarifHinweis(antwort({ fehler: "Ungültig.", code: r.code, text: r.text }, 400), tarifH);
+    return mitTarifHinweis(antwort(r), tarifH);
   } catch (e) {
     if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
     /* Nie der Text der Ausnahme: er könnte die Frage enthalten. */
@@ -79,4 +107,15 @@ export default async (req) => {
   }
 };
 
-export const config = { path: ["/api/hilfe/status", "/api/hilfe/frage"], rumpfMax: 4096 };
+/**
+ * Fail-closed Dispatcher-Quelle für die Server-Kompositionswurzel (`server.mjs`, Strang C).
+ * Ohne offenes BE-02-Gate + EU-Datenresidenz (oder Pflichtabhängigkeiten) strikt `null`
+ * (0 Netzaufrufe, kein statischer Cache zwischen wechselnden Umgebungen).
+ * @param {any} [optionen]
+ */
+export function kiDispatcherHolen(optionen) {
+  if (optionen === undefined) return laufenderKiDispatcher();
+  return erzeugeProduktivenGeminiDispatcher(optionen);
+}
+
+export const config = { path: ["/api/hilfe/status", "/api/hilfe/frage"], rumpfMax: 4096, lesegrenze: true };

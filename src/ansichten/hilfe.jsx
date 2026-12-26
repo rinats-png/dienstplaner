@@ -6,6 +6,8 @@ import { Btn, H1, Card, CardHead, Lab } from "../ui/bausteine.jsx";
 import { KONTAKT_UNGESETZT, HILFE_ZEITEN, hilfeVerweis, HILFE_MAIL, HILFE_TELEFON } from "../kontakt.js";
 import { Hinweisband, Leitraster } from "../gestalt/ansichten.jsx";
 import { HilfeFrage } from "./hilfe-frage.jsx";
+import { Rueckmeldungen } from "./rueckmeldungen.jsx";
+import { HilfeWege, HilfeHaeufig } from "../komponenten/uebersichten-3.jsx";
 
 /* ==========================================================================
    HILFE UND KONTAKT
@@ -27,14 +29,13 @@ export function Hilfe({ sitz, gehZu }) {
   const Weg = ({ titel, text, knopf, aufKlick, href, symbol }) => (
     <div className="wegzeile">
       {symbol && <span className="wegsymbol" aria-hidden="true"><Icon n={symbol} size={20} /></span>}
-      <div style={{ flex: 1, minWidth: 220 }}>
+      <div style={{ flex: "1 1 200px", minWidth: 0 }}>
         <div style={{ fontSize: 14.5, fontWeight: 600, marginBottom: 4 }}>{titel}</div>
         <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.55 }}>{text}</div>
       </div>
       {href
-        ? <a href={href} style={{ textDecoration: "none" }}>
-            <Btn size="sm" kind="primary">{knopf}</Btn></a>
-        : <Btn size="sm" onClick={aufKlick}>{knopf}</Btn>}
+        ? <a href={href} className="btn btn-primary btn-sm" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}>{knopf}</a>
+        : <Btn type="button" size="sm" onClick={aufKlick}>{knopf}</Btn>}
     </div>);
 
   return (
@@ -51,21 +52,13 @@ export function Hilfe({ sitz, gehZu }) {
           rechtliches/PLATZHALTER.md.
         </Hinweisband>)}
 
-      <Leitraster seiteBreite={1}
-        haupt={<>
-          <HilfeFrage />
+      {/* Drei Kopfkarten nach der Designreferenz 03 (src/komponenten/uebersichten-3.jsx) statt „Selbst nachsehen“ */}
+      <HilfeWege gehZu={gehZu} />
 
-          <Card>
-            <CardHead>Selbst nachsehen</CardHead>
-            <div className="wegliste">
-              <Weg titel="Handbuch" knopf="Öffnen" aufKlick={() => gehZu("handbuch")} symbol="buch"
-                text="Jede Ansicht, jeder Begriff, jede Regel — nach Aufgaben geordnet und durchsuchbar." />
-              <Weg titel="Ablauf einrichten" knopf="Öffnen" aufKlick={() => gehZu("ablauf")} symbol="pruefliste"
-                text="Was für einen einsatzbereiten Betrieb noch fehlt, in der Reihenfolge, in der es zu tun ist." />
-              <Weg titel="Rechtliche Angaben" knopf="Öffnen" aufKlick={() => gehZu("rechtliches")} symbol="schild"
-                text="Impressum, Datenschutzerklärung, Geschäftsbedingungen und die Unterlagen zur Auftragsverarbeitung." />
-            </div>
-          </Card>
+      <Leitraster seiteBreite={420} seite={<HilfeHaeufig gehZu={gehZu} />}
+        haupt={<>
+          <HilfeFrage gehZu={gehZu} sitz={sitz} />
+          <Rueckmeldungen sitz={sitz} />
 
           <Card>
             <CardHead right={<Lab>{HILFE_ZEITEN}</Lab>}>Uns fragen</CardHead>
@@ -89,9 +82,9 @@ export function Hilfe({ sitz, gehZu }) {
 
               <div style={{ marginTop: 6, padding: "14px var(--pad-x) 2px", borderTop: `1px solid ${C.lineSoft}`,
                 fontSize: 13, color: C.dim, lineHeight: 1.6 }}>
-                E-Mail: <a href={`mailto:${HILFE_MAIL}`} style={{ color: C.accent }}>{HILFE_MAIL}</a>
+                E-Mail: <a href={`mailto:${HILFE_MAIL}`} style={{ color: C.accent, overflowWrap: "anywhere" }}>{HILFE_MAIL}</a>
                 {HILFE_TELEFON && <> · Telefon: <a href={`tel:${HILFE_TELEFON.replace(/[^+0-9]/g, "")}`}
-                  style={{ color: C.accent }}>{HILFE_TELEFON}</a></>}
+                  style={{ color: C.accent, overflowWrap: "anywhere" }}>{HILFE_TELEFON}</a></>}
               </div>
             </div>
           </Card>

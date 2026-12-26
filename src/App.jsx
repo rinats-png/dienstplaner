@@ -1,4 +1,4 @@
-import { Component, Fragment, useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { Component, Fragment, Suspense, lazy, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import * as SP from "./speicher.js";
 
 import { MARKIERUNG_TEXT, stempelSchluessel } from "./stempelvorgang.js";
@@ -13,12 +13,15 @@ import { addDays } from "./regelwerk.js";
 
 
 
-import { csvFeld, csvText } from "./csvfeld.js";
+import { csvFeld, csvText, csvDatei } from "./csvfeld.js";
 import { v4ThemaMerken, v4ThemaGemerkt, v4SystemthemaBeobachten } from "./v4/thema.js";
 import { v4AppStil } from "./v4/app-stil.js";
 import { v4AppVariablen, v4RadienVariablen } from "./v4/stil.js";
 import { V4_SCHATTEN, V4_SEITENLEISTE } from "./v4/tokens.js";
-import { Wortmarke } from "./marke.jsx";
+import { MarkenLockup } from "./marke.jsx";
+import { GlasSchicht } from "./crystal15/GlasSchicht.jsx";
+import { useGeraeteklasse } from "./tablet/useGeraeteklasse.js";
+import { TabletNavigation, TABLET_NAV_ICONS } from "./tablet/TabletNavigation.jsx";
 
 /* ==========================================================================
    FEHLERAUFFANG
@@ -26,14 +29,15 @@ import { Wortmarke } from "./marke.jsx";
    im Testbetrieb der schlechteste denkbare Zustand.
    ========================================================================== */
 class Fehlerauffang extends Component {
-  constructor(p) { super(p); this.state = { fehler: null, stelle: null }; }
+  constructor(p) { super(p); this.state = { fehler: null, stelle: null, kopierText: null }; }
   static getDerivedStateFromError(fehler) { return { fehler }; }
   componentDidCatch(fehler, info) { this.setState({ stelle: info && info.componentStack }); }
+  zeigeKopierDialog(text) { this.setState({ kopierText: text }); }
   render() {
     if (!this.state.fehler) return this.props.children;
     const meldung = String(this.state.fehler && this.state.fehler.message || this.state.fehler);
     return (
-      <div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: FONT,
+      <div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: "var(--v4-schrift)",
         display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
         {/* Die Fehlerseite ersetzt die ganze Anwendung, auch deren Stilblock — ohne ihn wären die Knöpfe unformatiert. */}
         <style>{bauStyles()}</style>
@@ -52,14 +56,32 @@ class Fehlerauffang extends Component {
             overflowX: "auto", margin: "0 0 20px", whiteSpace: "pre-wrap" }}>{meldung}</pre>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <button onClick={() => window.location.reload()} className="btn btn-primary">Neu laden</button>
-            <button onClick={() => this.setState({ fehler: null, stelle: null })} className="btn btn-plain">
+            <button onClick={() => this.setState({ fehler: null, stelle: null, kopierText: null })} className="btn btn-plain">
               Zurück versuchen</button>
             <button className="btn btn-quiet" onClick={() => {
               const t = `CENTRIC Fehlerbericht\n${new Date().toLocaleString("de-DE")}\n\n${meldung}\n\n${this.state.stelle || ""}`;
-              try { navigator.clipboard.writeText(t); } catch (e) { window.prompt("Text kopieren:", t); }
+              try {
+                const p = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t) : null;
+                if (p && typeof p.catch === "function") p.catch(() => this.zeigeKopierDialog(t));
+                else if (!p) this.zeigeKopierDialog(t);
+              } catch (e) { this.zeigeKopierDialog(t); }
             }}>Bericht kopieren</button>
           </div>
         </div>
+        {this.state.kopierText !== null && (
+          <Fenster titel="Text kopieren" breit={560} onClose={() => this.setState({ kopierText: null })}>
+            <div style={{ padding: "14px 24px 24px", display: "grid", gap: 14 }}>
+              <p style={{ margin: 0, fontSize: 13.5, color: C.dim, lineHeight: 1.55 }}>
+                Die Zwischenablage ist nicht verfügbar. Markiere den Bericht und kopiere ihn manuell.</p>
+              <textarea className="inp" readOnly rows={8} value={this.state.kopierText} autoFocus
+                aria-label="Fehlerbericht zum Kopieren"
+                onFocus={(e) => e.currentTarget.select()}
+                style={{ width: "100%", fontFamily: "ui-monospace, monospace", fontSize: 12 }} />
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+                <Btn kind="primary" onClick={() => this.setState({ kopierText: null })}>Schließen</Btn>
+              </div>
+            </div>
+          </Fenster>)}
       </div>);
   }
 }
@@ -115,14 +137,18 @@ import { MON, heute } from "./lib/datum.js";
 import { eur, uid } from "./lib/format.js";
 import { Icon } from "./gestalt/icons.jsx";
 import { Erklaerkasten } from "./gestalt/bausteine.jsx";
-import { Kopfblock } from "./gestalt/rahmen.jsx";
+import { Kopfblock, Bereichsleiste } from "./gestalt/rahmen.jsx";
+import { leisteEingeklappt, leisteMerken, istBreit, LEISTE_FEST_AB } from "./app/leistenzustand.js";
 import { gestaltStil } from "./gestalt/stil.js";
+import { rahmenStil } from "./app/rahmen-stil.js";
 import { geraeteStil, SEITENLEISTE_SCHLIESSEN, SEITENLEISTE_ID, seitenleisteFokus, telefonTauglich } from "./ui/geraete.js";
 import { Scrollbereich } from "./ui/scrollbereich.jsx";
 import { Rechtliches } from "./rechtstexte.jsx";
 
 
 import { vertragsstandUebernehmen } from "./paketlogik.js";
+import { modulstandBeobachten } from "./app/modulstand.js";
+import { LesefensterStand } from "./app/lesefenster-stand.jsx";
 
 
 
@@ -143,21 +169,93 @@ import BetreiberZweifaktor from "./betreiber-2fa.jsx";
 
 /* WP-19.0: Branchenmodule — Aktivierung, Regelwerte und alle Moduloberflächen über einen Einhängepunkt (src/module/index.js). */
 import { BranchenModule } from "./module/kern.jsx";
-import { Notizen } from "./ansichten/notizen.jsx";
+import { ModulArbeitsplatz } from "./module/arbeitsplatz.js";
+import { ModulPlanung } from "./module/planung-ansicht.js";
+import { BetriebsratModule } from "./module/betriebsrat-sicht.js";
 import { lade } from "./lib/download.js";
-
-
-
-
 import { Einsatzorte } from "./ansichten/einsatzorte.jsx";
 import { Stempeluhr } from "./ansichten/stempeluhr.jsx";
 import { korrekturMeldung, ZeitFormular, KorrekturKarte, StempelBefunde } from "./ansichten/korrekturen.jsx";
 import { Standorte } from "./ansichten/standorte.jsx";
 import { PlanFreigabeSchalter } from "./ansichten/planfreigabeschalter.jsx";
+import { BetriebUeberblick } from "./komponenten/betrieb-ueberblick.jsx";
+import { MonatsKnopf } from "./komponenten/monatsknopf.jsx";
+import { SicherungenVerwalten } from "./ansichten/sicherungenverwalten.jsx";
+import { Verfuegbarkeit } from "./ansichten/verfuegbarkeit.jsx";
+import { Tagesstart } from "./ansichten/tagesstart.jsx";
+import { UngeplantHinweis } from "./ansichten/ungeplanthinweis.jsx";
+import { Tauschboerse } from "./ansichten/tauschboerse.jsx";
+import { Abrechnungsdaten } from "./ansichten/abrechnungsdaten.jsx";
+import { KorrekturOffene } from "./ansichten/korrekturoffene.jsx";
+import { KorrekturAntraege } from "./ansichten/korrekturantraege.jsx";
+import { Monatsabschluss } from "./ansichten/monatsabschluss.jsx";
+import { Bestaetigungsfrage } from "./ansichten/bestaetigungsfrage.jsx";
+import { Testablauf } from "./ansichten/testablauf.jsx";
+import { Personalakte } from "./ansichten/personalakte.jsx";
+import { Einladungen, Zugangsliste } from "./ansichten/einladungen.jsx";
+import { MeineSchichten } from "./ansichten/meineschichten.jsx";
+import { ZiehAnbieter, ZiehHinweis } from "./ui/ziehen.jsx";
+import { Sheet, BlattHinweis } from "./ui/leisten.jsx";
+import { gemeindeHinweis, LAENDER, BRANCHEN, ABW, demobestand, demoAnlage, aktive, personTag, besetzung, sollStunden, istStunden, ausgleichPruefen, stundenkonto, nachtJahr, pruefen, befundeFuer, preis, offeneErfassung, hindernisBefunde, hindernisse, schutzSperre, bestaetigungVermerken, zuschlagStunden, zuschlagWert, datenauskunft, nachweisLage, tagesaufgaben, einrichtungsstand, datevSaetze, lohnexportStand, lohnausgabeDateiname, VORMONAT_KATEGORIEN, lohnexportRueckfrage, mehrarbeitNr, datevCSV, freezeZeilen, lohnausgabeText, ALLE_STANDORTE, handelndePerson } from "./lib/fachlogik.js";
+import { BetreiberRueckmeldungen, RueckmeldungErinnerung } from "./ansichten/rueckmeldungen.jsx";
+import { OfflineSchalter } from "./ansichten/offline-schalter.jsx";
+import { JugendschutzSchalter } from "./ansichten/jugendschutz-schalter.jsx";
+import { VertretungArt } from "./app/vertretung-art.jsx";
+import { GeoSchalter } from "./ansichten/geo-schalter.jsx";
+import { darf, krankRolle } from "./lib/berechtigung.js";
+import { wartendeVergaben } from "./lib/offene-schichten.js";
+import { ROLLEN, rolle, mehrzahl, ROLLEN_VORGABE, rollenName, vertretungText, RECHTE_GRUPPEN, ALLE_RECHTE, FESTE_RECHTE, rechteDerRolle } from "./lib/rollen.js";
+import { urlaubshinweiseFaellig, urlaubshinweisAblauf, zustellungAusstehend } from "./lib/zustellung.js";
+import { ResturlaubBand, ResturlaubSchalter, BestandGroesseHinweis } from "./ansichten/resturlaub-hinweise.jsx";
+import { abbildVon, schreibAbbild, urlaubshinweiseAnwenden, automatikKonfliktLoesen, migrationZurueckschreiben,
+  migrationKonflikt } from "./app/oeffnen.js";
+import { leererMandant, zugangsPerson } from "./lib/mandant-anlage.js";
+import { tourStartet } from "./lib/tour.js";
+import { selbsttestLaden } from "./lib/selbsttest.js";
+import { BEREICHE, NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt, urlaubshinweiseAnlegen } from "./app/navigation.js";
+import { usePersoenlicheWirkung } from "./app/persoenliche-wirkung.js";
+import { FONT } from "./ui/schriftart.js";
+import { Logo } from "./ui/logo.jsx";
+import { Farbpunkt } from "./ui/farbwahl.jsx";
+import { abmeldenMitHinweis } from "./app/abmelden.js";
+import { Anmeldung } from "./ansichten/anmeldung.jsx";
+import { EntwurfAnsicht } from "./komponenten/entwurfsansicht.jsx";
+import { StempelHinweis } from "./ansichten/stempelpuffer.jsx";
+import { BrGeltungHinweis } from "./komponenten/br-geltung-hinweis.jsx";
+import { Konfliktfenster, NichtGespeichert, Offlineleiste, verwerfenMitRueckfrage } from "./ansichten/speicherlage.jsx";
+import { Fenster } from "./ansichten/fenster.jsx";
+import { RueckfrageHost } from "./ui/rueckfrage.jsx";
+import { NACHTRAG_GRUND_MAX } from "./lib/plan-nachtrag.js";
+import { Teilkonfliktfenster, TeilwegLeiste, teilSichern } from "./ansichten/teilkonflikt.jsx";
+import { sitzungAusZugang } from "./app/zugangssitzung.js";
+import { Ladefehlerseite } from "./ansichten/ladefehler.jsx";
+import { Warndialog } from "./ansichten/warndialog.jsx";
+import { Einteilungsfragen } from "./app/einteilungsfrage.jsx";
+import { mitRuheWarnung } from "./lib/ruhewarnung.js";
+import { RuheWarnung } from "./app/ruhewarnung.jsx";
+import { Betriebsmittel } from "./ansichten/betriebsmittel.jsx";
+import { Kommandoleiste } from "./ansichten/kommandoleiste.jsx";
+import { Prioritaeten } from "./ansichten/prioritaeten.jsx";
+import { TourLeiste } from "./ansichten/tourleiste.jsx";import { Einstellungen } from "./ansichten/einstellungen.jsx";
+import { Regelwerk } from "./ansichten/regelwerk.jsx";
+import { MHeute, MStempel, MobilSchale, verknuepfungFuer } from "./ansichten/mobil.jsx";
+
+/* ==========================================================================
+   W23 P1-3b — CLIENT-BUNDLE-SPLITTING (React.lazy + Suspense + manualChunks)
+
+   Startseiten-, Schalen-, Mobil- und SSR-Export-Bausteine bleiben synchron im
+   Kernbündel. Selten auf der Startseite benötigte Rollen-, Spezial- und
+   Dialogansichten (Betreiberkonsole, Großkunden/Kaufmännisch, Branchenregelwerke,
+   Lagebild/Altplan-Upload, Monatsplan/Schichtfolge, Datenschutz u. a.) werden
+   erst bei Bedarf nachgeladen und mit einem ruhigen Crystal-1.5-Ladehinweis
+   abgefedert.
+
+   Die nachfolgende Zuordnung hält die statische Routen-zu-Datei-Auflösung in
+   werkzeug/v4-inventar.mjs (ansichtenAusApp) ohne Laufzeit-Importe aufrecht:
+import { Notizen } from "./ansichten/notizen.jsx";
 import { Tarifwerk } from "./ansichten/tarifwerk.jsx";
 import { Demozugaenge } from "./ansichten/demozugaenge.jsx";
 import { Selbststarts } from "./ansichten/selbststarts.jsx";
-import { SicherungenVerwalten } from "./ansichten/sicherungenverwalten.jsx";
 import { Datenmitnahme } from "./ansichten/datenmitnahme.jsx";
 import { Belastbarkeit } from "./ansichten/belastbarkeit.jsx";
 import { Mehrfach } from "./ansichten/mehrfach.jsx";
@@ -171,107 +269,61 @@ import { SchwarzesBrett } from "./ansichten/schwarzesbrett.jsx";
 import { Zeitachse } from "./ansichten/zeitachse.jsx";
 import { NachweisPflege } from "./ansichten/nachweispflege.jsx";
 import { Nachweise } from "./ansichten/nachweise.jsx";
-import { Verfuegbarkeit } from "./ansichten/verfuegbarkeit.jsx";
-import { Tagesstart } from "./ansichten/tagesstart.jsx";
-import { UngeplantHinweis } from "./ansichten/ungeplanthinweis.jsx";
-import { Tauschboerse } from "./ansichten/tauschboerse.jsx";
 import { Jahresansicht } from "./ansichten/jahresansicht.jsx";
-
 import { Datenschutz } from "./ansichten/datenschutz.jsx";
 import { Eskalation } from "./ansichten/eskalation.jsx";
 import { AusgleichPlanen } from "./ansichten/ausgleichplanen.jsx";
-import { Abrechnungsdaten } from "./ansichten/abrechnungsdaten.jsx";
-import { KorrekturOffene } from "./ansichten/korrekturoffene.jsx";
-import { KorrekturAntraege } from "./ansichten/korrekturantraege.jsx";
-import { Monatsabschluss } from "./ansichten/monatsabschluss.jsx";
-
 import { Assistent } from "./ansichten/assistent.jsx";
 import { Verteilung } from "./ansichten/verteilung.jsx";
 import { Nachrichten } from "./ansichten/nachrichten.jsx";
 import { Krankmeldung } from "./ansichten/krankmeldung.jsx";
-
 import { Pruefung } from "./ansichten/pruefung.jsx";
-import { Bestaetigungsfrage } from "./ansichten/bestaetigungsfrage.jsx";
-import { Testablauf } from "./ansichten/testablauf.jsx";
-import { Personalakte } from "./ansichten/personalakte.jsx";
 import { Personal } from "./ansichten/personal.jsx";
-import { Einladungen } from "./ansichten/einladungen.jsx";
+import { EigenenZugangSperren } from "./ansichten/eigenzugang.jsx";
+import { ZugangsUebergang } from "./ansichten/zugangsuebergang.jsx";
 import { Schichtfolge } from "./ansichten/schichtfolge.jsx";
 import { Tagesdetail } from "./ansichten/tagesdetail.jsx";
 import { Einsatzplan } from "./ansichten/einsatzplan.jsx";
 import { Lagebild } from "./ansichten/lagebild.jsx";
-import { MeineSchichten } from "./ansichten/meineschichten.jsx";
+import { BranchenregelwerkeEditor } from "./ansichten/BranchenregelwerkeEditor.jsx";
 import { BetreiberRechnungen } from "./ansichten/betreiberrechnungen.jsx";
+import { BetreiberRabatte } from "./ansichten/betreiberrabatte.jsx";
 import { BetreiberDetail } from "./ansichten/betreiberdetail.jsx";
-
 import { BetreiberMandanten } from "./ansichten/betreibermandanten.jsx";
-
-
-import { ZiehAnbieter, ZiehHinweis } from "./ui/ziehen.jsx";
-import { Sheet } from "./ui/leisten.jsx";
-import { gemeindeHinweis, LAENDER, BRANCHEN, ABW, demobestand, aktive, personTag, besetzung, sollStunden, istStunden, ausgleichPruefen, stundenkonto, nachtJahr, pruefen, befundeFuer, preis, offeneErfassung, hindernisBefunde, hindernisse, schutzSperre, bestaetigungVermerken, zuschlagStunden, zuschlagWert, datenauskunft, nachweisLage, tagesaufgaben, einrichtungsstand, datevSaetze, lohnexportStand, lohnausgabeDateiname, VORMONAT_KATEGORIEN, lohnexportRueckfrage, mehrarbeitNr, datevCSV, freezeZeilen, lohnausgabeText, ALLE_STANDORTE } from "./lib/fachlogik.js";
+import { BetreiberDienstmodelle } from "./ansichten/betreiberdienstmodelle.jsx";
+import { BetreiberSicherungen, BetreiberDatenschutz, BetreiberLoeschbuch } from "./ansichten/betreiber-governance.jsx";
+import { BetreiberMeldungen } from "./ansichten/betreibermeldungen.jsx";
 import { Mandantenrechner } from "./ansichten/mandantenrechner.jsx";
+import { BetreiberGrosskunden } from "./ansichten/betreibergrosskunden.jsx";
 import { BetreiberTarife } from "./ansichten/betreiber-tarife.jsx";
+import { Einrichtungszugriff } from "./ansichten/einrichtungszugriff.jsx";
 import { Pakete } from "./ansichten/pakete.jsx";
 import { Hilfe } from "./ansichten/hilfe.jsx";
-import { OfflineSchalter } from "./ansichten/offline-schalter.jsx";
 import { Adressaenderungen } from "./ansichten/adressaenderungen.jsx";
-import { JugendschutzSchalter } from "./ansichten/jugendschutz-schalter.jsx";
-import { GeoSchalter } from "./ansichten/geo-schalter.jsx";
-import { darf } from "./lib/berechtigung.js";
-import { ROLLEN, rolle, mehrzahl, ROLLEN_VORGABE, rollenName, RECHTE_GRUPPEN, ALLE_RECHTE, FESTE_RECHTE, rechteDerRolle } from "./lib/rollen.js";
-import { urlaubshinweiseFaellig, zustellungAusstehend } from "./lib/zustellung.js";
-import { abbildVon, schreibAbbild, urlaubshinweiseAnwenden, automatikKonfliktLoesen, migrationZurueckschreiben,
-  migrationKonflikt } from "./app/oeffnen.js";
-
-
-import { leererMandant, zugangsPerson } from "./lib/mandant-anlage.js";
-
-
-
-
-import { tourStartet } from "./lib/tour.js";
-import { selbsttestLaden } from "./lib/selbsttest.js";
-import { BEREICHE, NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt, urlaubshinweiseAnlegen } from "./app/navigation.js";
-import { FONT } from "./ui/schriftart.js";
-import { Logo } from "./ui/logo.jsx";
-import { Farbpunkt } from "./ui/farbwahl.jsx";
-import { abmeldenMitHinweis } from "./app/abmelden.js";
-import { Anmeldung } from "./ansichten/anmeldung.jsx";
 import { Assistent2 } from "./ansichten/assistent2.jsx";
 import { Ablaufansicht, Einfuehrung } from "./ansichten/ablauf.jsx";
 import { AntraegeGeteilt } from "./ansichten/antraegegeteilt.jsx";
 import { Monatsplan } from "./ansichten/monatsplan.jsx";
 import { Dienstarten } from "./ansichten/dienstarten.jsx";
-import { Konfliktfenster, NichtGespeichert, Offlineleiste, verwerfenMitRueckfrage } from "./ansichten/speicherlage.jsx";
-import { Teilkonfliktfenster, TeilwegLeiste, teilSichern } from "./ansichten/teilkonflikt.jsx";
-import { sitzungAusZugang } from "./app/zugangssitzung.js";
-import { Ladefehlerseite } from "./ansichten/ladefehler.jsx";
 import { Import } from "./ansichten/import.jsx";
 import { Dienstbuch } from "./ansichten/dienstbuch.jsx";
 import { Schnellbesetzung } from "./ansichten/schnellbesetzung.jsx";
-import { Warndialog } from "./ansichten/warndialog.jsx";
-import { Betriebsmittel } from "./ansichten/betriebsmittel.jsx";
-import { Kommandoleiste } from "./ansichten/kommandoleiste.jsx";
 import { Untergrenzen } from "./ansichten/untergrenzen.jsx";
 import { Kompetenzen } from "./ansichten/kompetenzen.jsx";
 import { Schichtuebergabe } from "./ansichten/schichtuebergabe.jsx";
-import { Prioritaeten } from "./ansichten/prioritaeten.jsx";
 import { Handbuch } from "./ansichten/handbuch.jsx";
 import { OffeneSchichten } from "./ansichten/offeneschichten.jsx";
-import { TourLeiste } from "./ansichten/tourleiste.jsx";import { Einstellungen } from "./ansichten/einstellungen.jsx";
 import { MandantNeuAnlegen } from "./ansichten/mandantneuanlegen.jsx";
 import { Selbstplanung } from "./ansichten/selbstplanung.jsx";
 import { Notrufe } from "./ansichten/notrufe.jsx";
 import { Auftraggeberbericht } from "./ansichten/auftraggeberbericht.jsx";
 import { Belastung } from "./ansichten/belastung.jsx";
 import { Sondereinsaetze } from "./ansichten/sondereinsaetze.jsx";
-import { Regelwerk } from "./ansichten/regelwerk.jsx";
-import { MHeute, MStempel, MobilSchale, verknuepfungFuer } from "./ansichten/mobil.jsx";
+*/
 import { aktionenBetreiber } from "./app/aktionen/betreiber.js";
 import { aktionenBetrieb } from "./app/aktionen/betrieb.js";
 import { aktionenPlan } from "./app/aktionen/plan.js";
-import { aktionenStammdaten } from "./app/aktionen/stammdaten.js";
+import { aktionenStammdaten } from "./app/aktionen/stammdaten.js"; import { uebergabenGeaendert } from "./app/verlauf-grenze.js";
 import { aktionenPlanung } from "./app/aktionen/planung.js";
 import { aktionenEinstellungen } from "./app/aktionen/einstellungen.js";
 import { aktionenAusschreibung } from "./app/aktionen/ausschreibung.js";
@@ -280,6 +332,7 @@ import { aktionenZeiterfassung } from "./app/aktionen/zeiterfassung.js";
 import { aktionenBranchen } from "./app/aktionen/branchen.js";
 import { aktionenAssistenz } from "./app/aktionen/assistenz.js";
 import { aktionenAusgaben } from "./app/aktionen/ausgaben.js";
+import { offeneGesuche } from "./lib/tauschgesuche.js";
 
 
 /* Die Palette zusätzlich als CSS-Variablen ausgeben.
@@ -293,14 +346,15 @@ function themaSetzen(dunkel) {
   Object.assign(C, dunkel ? C_DUNKEL : C_HELL);
   if (typeof document !== "undefined") {
     const wurzel = document.documentElement;
+    const zielThema = dunkel ? "dunkel" : "hell";
     wurzel.style.colorScheme = dunkel ? "dark" : "light";
-    wurzel.setAttribute("data-thema", dunkel ? "dunkel" : "hell");
+    if (wurzel.getAttribute("data-thema") !== zielThema) wurzel.setAttribute("data-thema", zielThema);
     wurzel.setAttribute("data-v4-app", "");
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", dunkel ? C_DUNKEL.bg : C_HELL.bg);
+    document.querySelectorAll('meta[name="theme-color"]')
+      .forEach((meta) => meta.setAttribute("content", dunkel ? C_DUNKEL.bg : C_HELL.bg));
     /* Der Einstieg setzt den Körper inline (v4/thema.js); nach der Anmeldung muss er dem
        gewählten Erscheinungsbild folgen, sonst bleibt hinter der Anwendung die Farbe des Einstiegs. */
-    document.body.style.background = dunkel ? C_DUNKEL.bg : C_HELL.bg;
+    if (document.body) document.body.style.background = dunkel ? C_DUNKEL.bg : C_HELL.bg;
   }
 }
 
@@ -342,7 +396,8 @@ const bauStyles = () => `
 
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
 /* Sichtbarer Fokusring für Tastaturbedienung — überall, nicht nur bei Knöpfen */
-:focus-visible{outline:2px solid ${C.accent}; outline-offset:2px; border-radius:4px;}
+:focus-visible{outline:var(--v4-fokus-breite, 3px) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand, 2px);
+  box-shadow:0 0 0 var(--v4-fokus-abstand, 2px) var(--v4-focus-innen); border-radius:4px;}
 /* Nur für Bildschirmleser */
 .nurLeser{position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden;
   clip:rect(0,0,0,0); white-space:nowrap; border:0;}
@@ -464,12 +519,12 @@ h1.titel b{font-weight:680;}
   transition:border-color .14s, box-shadow .14s;
 }
 .inp:hover,.sel:hover{border-color:${C.steuer};}
-.inp:focus,.sel:focus,textarea.inp:focus{outline:none; border-color:${C.accent};
-  box-shadow:0 0 0 3px ${C.accentLight};}
+.inp:focus,.sel:focus,textarea.inp:focus{outline:var(--v4-fokus-breite, 3px) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand, 2px);
+  border-color:var(--v4-steuer);}
 .inp::placeholder{color:${C.dim}; opacity:.72;}
 .sel{appearance:none; padding-right:32px;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='7' viewBox='0 0 11 7'%3E%3Cpath d='M1 1l4.5 4.5L10 1' stroke='%236B7280' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
-  background-repeat:no-repeat; background-position:right 12px center;}
+  background-image:linear-gradient(45deg, transparent 50%, var(--v4-dim) 50%), linear-gradient(135deg, var(--v4-dim) 50%, transparent 50%);
+  background-repeat:no-repeat; background-position:right 18px center, right 13px center; background-size:5px 5px, 5px 5px;}
 
 .pille{display:inline-flex; align-items:center; gap:5px; padding:4px 11px; border-radius:var(--v4-r-pille);
   font-size:12.5px; font-weight:600; background:${C.flaecheStill}; color:${C.dim};
@@ -569,7 +624,7 @@ kbd.taste{display:inline-flex; align-items:center; justify-content:center; min-w
 .toast{position:fixed; bottom:24px; left:50%; transform:translateX(-50%); z-index:95;
   background:${C.text}; color:${C.flaeche}; padding:12px 16px; border-radius:var(--r); font-size:13.5px;
   box-shadow:var(--schatten-toast); display:flex; align-items:center; gap:14px;
-  max-width:92vw; animation:auf .2s cubic-bezier(.4,0,.2,1);}
+  width:max-content; max-width:92vw; animation:auf .2s cubic-bezier(.4,0,.2,1);}
 @keyframes auf{from{opacity:0; transform:translate(-50%,10px);} to{opacity:1; transform:translate(-50%,0);}}
 .toast button{border:none; background:transparent; color:${C.accentGlanz}; font-family:inherit;
   font-size:13px; font-weight:650; cursor:pointer; padding:0;}
@@ -583,6 +638,11 @@ kbd.taste{display:inline-flex; align-items:center; justify-content:center; min-w
 @keyframes pulsieren{0%,100%{opacity:.55;} 50%{opacity:1;}}
 /* Ladegerüst: ein ruhiges Pulsieren statt eines Drehrads */
 .pulsiert{animation:pulsieren 1.6s ease-in-out infinite;}
+/* W23 P1-3b: Crystal-1.5-konformer ruhiger Ladehinweis für nachgeladene Spezialansichten (kein Spinner-Flimmern) */
+.c15-ansicht-laedt{padding:var(--pad-y) var(--pad-x); display:grid; gap:10px; margin-bottom:16px;}
+.c15-ansicht-laedt.kompakt{padding:10px 14px; margin-bottom:0;}
+.c15-ladebalken{width:180px; max-width:60%; height:14px; border-radius:var(--v4-r-mikro); background:${C.lineSoft};}
+.c15-ladetext{font-size:13px; color:${C.dim};}
 @media (max-width: 1024px){ .nur-breit{display:none !important;} }
 /* Zweispaltige Ansichten stapeln, sobald es eng wird — sonst quetscht sich
    die schmale Spalte auf einen unbrauchbaren Streifen. */
@@ -590,9 +650,11 @@ kbd.taste{display:inline-flex; align-items:center; justify-content:center; min-w
 /* Rechtstexte: auf dem Telefon steht die Auswahl über dem Text, nicht daneben */
 @media (max-width: 900px){ .rechtsraster{grid-template-columns:1fr !important; gap:16px !important;}
   .rechtsraster > nav{flex-direction:row !important; position:static !important; overflow-x:auto;} }
+/* transition-property:none: allein mit der kurzen Dauer startete jeder Themenwechsel an jedem Element einen Übergang
+   (Vorgabe transition-property:all) — in „Prüfung“ (~19 600 Elemente) sekundenlange Stilberechnung. */
 @media (prefers-reduced-motion: reduce){
   *{animation-duration:.01ms !important; animation-iteration-count:1 !important;
-    transition-duration:.01ms !important;}
+    transition-property:none !important; transition-duration:.01ms !important;}
   .toast-uhr i{animation:none; opacity:.5;}
   .toast{animation:none;}
   .sheet-back{animation:none;}
@@ -676,7 +738,94 @@ ${gestaltStil()}
 ${v4AppVariablen()}
 ${v4AppStil()}
 ${geraeteStil()}
+${rahmenStil()}
 `;
+
+/** @param {() => Promise<Record<string, any>>} laden @param {string} name */
+const lazyBenannt = (laden, name) => lazy(() => laden().then((m) => ({ default: m[name] })));
+
+/* W23 P1-3b: Ruhiger Crystal-1.5-Ladehinweis ohne Drehrad oder Farb-/Formliterale. */
+function AnsichtLadehinweis({ kompakt = false }) {
+  return (
+    <div className={`karte-still c15-ansicht-laedt${kompakt ? " kompakt" : ""}`}
+      role="status" aria-live="polite" aria-busy="true">
+      <div className="pulsiert c15-ladebalken" aria-hidden="true" />
+      <span className="c15-ladetext">Ansicht wird geladen …</span>
+    </div>
+  );
+}
+
+/* W23 P1-3b: Nachgeladene Rollen-, Spezial- und Dialogansichten außerhalb des Startseiten-Kerns. */
+const BetreiberGrosskunden = lazyBenannt(() => import("./ansichten/betreibergrosskunden.jsx"), "BetreiberGrosskunden");
+const BetreiberMandanten = lazyBenannt(() => import("./ansichten/betreibermandanten.jsx"), "BetreiberMandanten");
+const BetreiberDetail = lazyBenannt(() => import("./ansichten/betreiberdetail.jsx"), "BetreiberDetail");
+const MandantNeuAnlegen = lazyBenannt(() => import("./ansichten/mandantneuanlegen.jsx"), "MandantNeuAnlegen");
+const Selbststarts = lazyBenannt(() => import("./ansichten/selbststarts.jsx"), "Selbststarts");
+const Einrichtungszugriff = lazyBenannt(() => import("./ansichten/einrichtungszugriff.jsx"), "Einrichtungszugriff");
+const Demozugaenge = lazyBenannt(() => import("./ansichten/demozugaenge.jsx"), "Demozugaenge");
+const Adressaenderungen = lazyBenannt(() => import("./ansichten/adressaenderungen.jsx"), "Adressaenderungen");
+const BetreiberRechnungen = lazyBenannt(() => import("./ansichten/betreiberrechnungen.jsx"), "BetreiberRechnungen");
+const BetreiberRabatte = lazyBenannt(() => import("./ansichten/betreiberrabatte.jsx"), "BetreiberRabatte");
+const Mandantenrechner = lazyBenannt(() => import("./ansichten/mandantenrechner.jsx"), "Mandantenrechner");
+const Pakete = lazyBenannt(() => import("./ansichten/pakete.jsx"), "Pakete");
+const BetreiberTarife = lazyBenannt(() => import("./ansichten/betreiber-tarife.jsx"), "BetreiberTarife");
+const BetreiberMeldungen = lazyBenannt(() => import("./ansichten/betreibermeldungen.jsx"), "BetreiberMeldungen");
+const BetreiberSicherungen = lazyBenannt(() => import("./ansichten/betreiber-governance.jsx"), "BetreiberSicherungen");
+const BetreiberDatenschutz = lazyBenannt(() => import("./ansichten/betreiber-governance.jsx"), "BetreiberDatenschutz");
+const BetreiberLoeschbuch = lazyBenannt(() => import("./ansichten/betreiber-governance.jsx"), "BetreiberLoeschbuch");
+const BetreiberDienstmodelle = lazyBenannt(() => import("./ansichten/betreiberdienstmodelle.jsx"), "BetreiberDienstmodelle");
+const BranchenregelwerkeEditor = lazyBenannt(() => import("./ansichten/BranchenregelwerkeEditor.jsx"), "BranchenregelwerkeEditor");
+const Tarifwerk = lazyBenannt(() => import("./ansichten/tarifwerk.jsx"), "Tarifwerk");
+const Lagebild = lazyBenannt(() => import("./ansichten/lagebild.jsx"), "Lagebild");
+const Monatsplan = lazyBenannt(() => import("./ansichten/monatsplan.jsx"), "Monatsplan");
+const Einsatzplan = lazyBenannt(() => import("./ansichten/einsatzplan.jsx"), "Einsatzplan");
+const Schichtfolge = lazyBenannt(() => import("./ansichten/schichtfolge.jsx"), "Schichtfolge");
+const Dienstarten = lazyBenannt(() => import("./ansichten/dienstarten.jsx"), "Dienstarten");
+const AntraegeGeteilt = lazyBenannt(() => import("./ansichten/antraegegeteilt.jsx"), "AntraegeGeteilt");
+const Personal = lazyBenannt(() => import("./ansichten/personal.jsx"), "Personal");
+const ZugangsUebergang = lazyBenannt(() => import("./ansichten/zugangsuebergang.jsx"), "ZugangsUebergang");
+const EigenenZugangSperren = lazyBenannt(() => import("./ansichten/eigenzugang.jsx"), "EigenenZugangSperren");
+const Planstand = lazyBenannt(() => import("./ansichten/planstand.jsx"), "Planstand");
+const Qualifikationsmatrix = lazyBenannt(() => import("./ansichten/qualifikationsmatrix.jsx"), "Qualifikationsmatrix");
+const Kompetenzen = lazyBenannt(() => import("./ansichten/kompetenzen.jsx"), "Kompetenzen");
+const Untergrenzen = lazyBenannt(() => import("./ansichten/untergrenzen.jsx"), "Untergrenzen");
+const Lenkzeiten = lazyBenannt(() => import("./ansichten/lenkzeiten.jsx"), "Lenkzeiten");
+const Einarbeitung = lazyBenannt(() => import("./ansichten/einarbeitung.jsx"), "Einarbeitung");
+const Bereitschaft = lazyBenannt(() => import("./ansichten/bereitschaft.jsx"), "Bereitschaft");
+const Ablaufansicht = lazyBenannt(() => import("./ansichten/ablauf.jsx"), "Ablaufansicht");
+const Einfuehrung = lazyBenannt(() => import("./ansichten/ablauf.jsx"), "Einfuehrung");
+const Handbuch = lazyBenannt(() => import("./ansichten/handbuch.jsx"), "Handbuch");
+const OffeneSchichten = lazyBenannt(() => import("./ansichten/offeneschichten.jsx"), "OffeneSchichten");
+const Hilfe = lazyBenannt(() => import("./ansichten/hilfe.jsx"), "Hilfe");
+const Datenschutz = lazyBenannt(() => import("./ansichten/datenschutz.jsx"), "Datenschutz");
+const Selbstplanung = lazyBenannt(() => import("./ansichten/selbstplanung.jsx"), "Selbstplanung");
+const Notrufe = lazyBenannt(() => import("./ansichten/notrufe.jsx"), "Notrufe");
+const Belastung = lazyBenannt(() => import("./ansichten/belastung.jsx"), "Belastung");
+const Sondereinsaetze = lazyBenannt(() => import("./ansichten/sondereinsaetze.jsx"), "Sondereinsaetze");
+const Auftraggeberbericht = lazyBenannt(() => import("./ansichten/auftraggeberbericht.jsx"), "Auftraggeberbericht");
+const Schichtuebergabe = lazyBenannt(() => import("./ansichten/schichtuebergabe.jsx"), "Schichtuebergabe");
+const Belastbarkeit = lazyBenannt(() => import("./ansichten/belastbarkeit.jsx"), "Belastbarkeit");
+const Datenmitnahme = lazyBenannt(() => import("./ansichten/datenmitnahme.jsx"), "Datenmitnahme");
+const Zeitachse = lazyBenannt(() => import("./ansichten/zeitachse.jsx"), "Zeitachse");
+const SchwarzesBrett = lazyBenannt(() => import("./ansichten/schwarzesbrett.jsx"), "SchwarzesBrett");
+const Nachweise = lazyBenannt(() => import("./ansichten/nachweise.jsx"), "Nachweise");
+const Wunschdienste = lazyBenannt(() => import("./ansichten/wunschdienste.jsx"), "Wunschdienste");
+const Verteilung = lazyBenannt(() => import("./ansichten/verteilung.jsx"), "Verteilung");
+const Jahresansicht = lazyBenannt(() => import("./ansichten/jahresansicht.jsx"), "Jahresansicht");
+const Dienstbuch = lazyBenannt(() => import("./ansichten/dienstbuch.jsx"), "Dienstbuch");
+const Pruefung = lazyBenannt(() => import("./ansichten/pruefung.jsx"), "Pruefung");
+const Tagesdetail = lazyBenannt(() => import("./ansichten/tagesdetail.jsx"), "Tagesdetail");
+const Import = lazyBenannt(() => import("./ansichten/import.jsx"), "Import");
+const Assistent = lazyBenannt(() => import("./ansichten/assistent.jsx"), "Assistent");
+const Notizen = lazyBenannt(() => import("./ansichten/notizen.jsx"), "Notizen");
+const Mehrfach = lazyBenannt(() => import("./ansichten/mehrfach.jsx"), "Mehrfach");
+const NachweisPflege = lazyBenannt(() => import("./ansichten/nachweispflege.jsx"), "NachweisPflege");
+const Assistent2 = lazyBenannt(() => import("./ansichten/assistent2.jsx"), "Assistent2");
+const Schnellbesetzung = lazyBenannt(() => import("./ansichten/schnellbesetzung.jsx"), "Schnellbesetzung");
+const Eskalation = lazyBenannt(() => import("./ansichten/eskalation.jsx"), "Eskalation");
+const AusgleichPlanen = lazyBenannt(() => import("./ansichten/ausgleichplanen.jsx"), "AusgleichPlanen");
+const Krankmeldung = lazyBenannt(() => import("./ansichten/krankmeldung.jsx"), "Krankmeldung");
+const Nachrichten = lazyBenannt(() => import("./ansichten/nachrichten.jsx"), "Nachrichten");
 
 function Betrieb({ sitz, akt }) {
   const m = sitz.mandant;
@@ -692,11 +841,14 @@ function Betrieb({ sitz, akt }) {
         <div>
           <H1 sub="Standorte und Bezeichnungen. Stammdaten und Regelwerk führt die Organisationsleitung.">Betrieb</H1>
           <Standorte sitz={sitz} akt={akt} />
-          {/* Jugendarbeitsschutz „mehrschichtig“: auch die Planung (pattern.edit, Nutzerentscheidung). */}
-          {darf(sitz, "pattern.edit") && <JugendschutzSchalter sitz={sitz} akt={akt} />}
+          {/* Jugendarbeitsschutz „mehrschichtig“: die Planung sieht den Stand, ändert ihn nicht (N-08 b, 06.12.2026). */}
+          {darf(sitz, "pattern.edit") && <JugendschutzSchalter sitz={sitz} akt={akt} nurLesen />}
           {/* WP-19.0: Branchenmodule — die Planung sieht den Stand und nutzt eingeschaltete Module, schaltet nicht. */}
           <BranchenModule sitz={sitz} akt={akt} darf={(r) => darf(sitz, r)}
             kontext={{ personenImDienst: (t, daId) => ((besetzung(m, t) || {})[daId] || { personen: [] }).personen }} />
+          <Suspense fallback={<AnsichtLadehinweis />}>
+            <BranchenregelwerkeEditor sitz={sitz} eingebettet />
+          </Suspense>
         </div>);
     return <Card><Leer titel="Kein Zugriff" text="Die Betriebsverwaltung ist der Organisationsleitung vorbehalten." /></Card>;
   }
@@ -704,16 +856,16 @@ function Betrieb({ sitz, akt }) {
 
   return (
     <div>
-      <H1 sub="Stammdaten, Einheiten, Qualifikationen, Regelwerk und Rechte.">Betrieb</H1>
+      <H1 sub={`Stammdaten, Tarifwerk und ${mehrzahl(m.einheitLabel)}. Änderungen hier wirken auf Prüfung und Abrechnung.`}>Betrieb</H1>
 
-      {/* Die Reihenfolge folgt jetzt der Häufigkeit, nicht der
-          Entstehungsgeschichte: Was den Vertrag betrifft, steht oben und
-          wird selten angefasst; die tägliche Struktur in der Mitte; die
-          Werkzeuge zuletzt. */}
-      <Abschnitt erste sub="Bindet den Betrieb an Tarif, Standorte und Preis. Änderungen hier wirken auf die Abrechnung.">
-        Vertrag und Standorte</Abschnitt>
+      {/* Referenz 37: oben die Betriebskarte mit den Einheiten und das Tarifwerk (betrieb-ueberblick.jsx); darunter
+          wie bisher nach Häufigkeit: Standorte und Schalter, Stammdaten, Struktur und Regelwerk, Rechte, Werkzeuge. */}
+      <Suspense fallback={<AnsichtLadehinweis />}>
+        <BetriebUeberblick m={m} tarifwerk={<Tarifwerk sitz={sitz} akt={akt} />} />
+      </Suspense>
 
-      <Tarifwerk sitz={sitz} akt={akt} />
+      <Abschnitt sub="Standorte, Erfassung und Freigabe. Änderungen hier wirken auf Planung und Abrechnung.">
+        Standorte und Schalter</Abschnitt>
 
       <Standorte sitz={sitz} akt={akt} />
 
@@ -721,11 +873,16 @@ function Betrieb({ sitz, akt }) {
 
       <OfflineSchalter sitz={sitz} akt={akt} />
 
+      <ResturlaubSchalter sitz={sitz} akt={akt} />
+
       <Einsatzorte sitz={sitz} akt={akt} />
 
       <PlanFreigabeSchalter sitz={sitz} akt={akt} />
 
       <JugendschutzSchalter sitz={sitz} akt={akt} />
+
+      {/* W214 (N-09): Art der Vertretung — nur mit Kennzeichen vom Server, Festlegen nur die Leitung. */}
+      <VertretungArt sitz={sitz} akt={akt} />
 
       {/* WP-19.0: Branchenmodule — Einschalten nur mit org.edit, Wann/Wer und Prüfung beim Server. */}
       <BranchenModule sitz={sitz} akt={akt} darf={(r) => darf(sitz, r)}
@@ -754,44 +911,51 @@ function Betrieb({ sitz, akt }) {
       <Abschnitt sub={`Woraus der Betrieb besteht und welche Grenzen für die Planung gelten. Das Regelwerk ist die Grundlage jeder Prüfung — was hier steht, meldet die Prüfung später als Verstoß.`}>
         Struktur und Regelwerk</Abschnitt>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,320px),1fr))", gap: 16 }}>
-        <Card>
-          <CardHead right={<Btn size="sm" onClick={akt.neueEinheit}>Hinzufügen</Btn>}>{mehrzahl(m.einheitLabel)}</CardHead>
-          <div style={{ padding: 22 }}>
-            {m.einheiten.map((e) => (
-              <div key={e.id} style={{ display: "flex", gap: 11, alignItems: "center", marginBottom: 11 }}>
-                <Farbpunkt wert={e.farbe} onChange={(c) => akt.setzeEinheit(e.id, "farbe", c)}
-                  titel={`Farbe von ${e.name}`} />
-                <Inp value={e.name} aria-label="Name der Einheit" onChange={(ev) => akt.setzeEinheit(e.id, "name", ev.target.value)} style={{ flex: 1 }} />
-                <span style={{ fontSize: 12.5, color: C.dimmer, width: 64, ...NUM }}>
-                  {aktive(m, heute()).filter((x) => einheitAm(x, heute()) === e.id).length} Pers.</span>
-                <Btn size="sm" kind="danger" onClick={() => akt.loescheEinheit(e.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>
-              </div>))}
-          </div>
-        </Card>
+      <div className="c15-betrieb-raster">
+        <div className="c15-betrieb-links">
+          <Card>
+            <CardHead right={<Btn size="sm" onClick={akt.neueEinheit}>Hinzufügen</Btn>}>{mehrzahl(m.einheitLabel)}</CardHead>
+            <div style={{ padding: 22 }}>
+              {m.einheiten.map((e) => (
+                <div key={e.id} style={{ display: "flex", gap: 11, alignItems: "center", marginBottom: 11 }}>
+                  <Farbpunkt wert={e.farbe} onChange={(c) => akt.setzeEinheit(e.id, "farbe", c)}
+                    titel={`Farbe von ${e.name}`} />
+                  <Inp value={e.name} aria-label="Name der Einheit" onChange={(ev) => akt.setzeEinheit(e.id, "name", ev.target.value)} style={{ flex: 1 }} />
+                  <span style={{ fontSize: 12.5, color: C.dimmer, width: 64, ...NUM }}>
+                    {aktive(m, heute()).filter((x) => einheitAm(x, heute()) === e.id).length} Pers.</span>
+                  <Btn size="sm" kind="danger" onClick={() => akt.loescheEinheit(e.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>
+                </div>))}
+            </div>
+          </Card>
 
-        <Card>
-          <CardHead right={<Btn size="sm" onClick={akt.neueQual}>Hinzufügen</Btn>}>Qualifikationen</CardHead>
-          <div style={{ padding: 22 }}>
-            {m.qualifikationen.map((q) => (
-              <div key={q.id} style={{ display: "flex", gap: 11, alignItems: "center", marginBottom: 11 }}>
-                <Farbpunkt wert={q.farbe} onChange={(c) => akt.setzeQual(q.id, "farbe", c)}
-                  titel={`Farbe von ${q.name}`} />
-                <Inp value={q.name} aria-label="Name der Qualifikation" onChange={(e) => akt.setzeQual(q.id, "name", e.target.value)} style={{ flex: 1 }} />
-                <Inp value={q.kurz} maxLength={4} aria-label="Kürzel der Qualifikation" onChange={(e) => akt.setzeQual(q.id, "kurz", e.target.value.toUpperCase())} style={{ width: 76 }} />
-                <Btn size="sm" kind="danger" onClick={() => akt.loescheQual(q.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>
-              </div>))}
-            <Erklaerkasten style={{ marginTop: 12 }}>
-              Qualifikationen werden in den Dienstarten als Anforderung hinterlegt und in der Prüfung ausgewertet.
-              Eine Kopfzahl ohne Funktionsnachweis ist keine besetzte Schicht.
-            </Erklaerkasten>
-          </div>
-        </Card>
+          <Card id="betrieb-qualifikationen" className="p0-anker">
+            <CardHead right={<Btn size="sm" onClick={akt.neueQual}>Hinzufügen</Btn>}>Qualifikationen</CardHead>
+            <div style={{ padding: 22 }}>
+              {m.qualifikationen.map((q) => (
+                <div key={q.id} style={{ display: "flex", gap: 11, alignItems: "center", marginBottom: 11 }}>
+                  <Farbpunkt wert={q.farbe} onChange={(c) => akt.setzeQual(q.id, "farbe", c)}
+                    titel={`Farbe von ${q.name}`} />
+                  <Inp value={q.name} title={q.name} aria-label="Name der Qualifikation" onChange={(e) => akt.setzeQual(q.id, "name", e.target.value)} style={{ flex: 1 }} />
+                  <Inp value={q.kurz} maxLength={4} aria-label="Kürzel der Qualifikation" onChange={(e) => akt.setzeQual(q.id, "kurz", e.target.value.toUpperCase())} style={{ width: 76 }} />
+                  <Btn size="sm" kind="danger" onClick={() => akt.loescheQual(q.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>
+                </div>))}
+              <Erklaerkasten style={{ marginTop: 12 }}>
+                Qualifikationen werden in den Dienstarten als Anforderung hinterlegt und in der Prüfung ausgewertet.
+                Eine Kopfzahl ohne Funktionsnachweis ist keine besetzte Schicht.
+              </Erklaerkasten>
+            </div>
+          </Card>
+        </div>
 
         <Regelwerk m={m} akt={akt} />
 
       </div>
 
+      {["leitung", "planer", "betriebsrat"].includes(sitz.person?.rolle) && (
+        <Suspense fallback={<AnsichtLadehinweis />}>
+          <BranchenregelwerkeEditor sitz={sitz} eingebettet />
+        </Suspense>
+      )}
       <Abschnitt sub="Wer was darf und wie die Rollen bei euch heißen. Beides ändert nichts an den Daten — nur daran, wer sie sieht und wie sie genannt werden.">
         Rechte und Sprache</Abschnitt>
 
@@ -895,7 +1059,7 @@ function Betrieb({ sitz, akt }) {
         <CardHead>Daten</CardHead>
         <div style={{ padding: 22, display: "flex", gap: 11, flexWrap: "wrap" }}>
           <Btn onClick={akt.exportCSV}>Monatsplan als CSV</Btn>
-          <Btn onClick={() => window.print()}>Drucken</Btn>
+          {darf(sitz, "plan.view.unit") && <Btn onClick={() => akt.aushangPDF(heute().slice(0, 7), sitz.person.bereich !== "ALLE" ? sitz.person.bereich : (m.einheiten.find((x) => !x.pool) || {}).id)}>Aushangplan drucken</Btn>}
           <Btn onClick={akt.exportJSON}>Sicherung exportieren</Btn>
         </div>
       </Card>
@@ -908,14 +1072,14 @@ function Betrieb({ sitz, akt }) {
               erwartet: "", ist: String(e.message) }]); }
             finally { setLaeuftTest(false); } }}>
           {laeuftTest ? "Lädt …" : "Starten"}</Btn>}>Selbsttest</CardHead>
-        <div style={{ padding: 22 }}>
+        <div className="c15-selbsttest-liste" style={{ padding: 22 }}>
           {!tests && <div style={{ fontSize: 13.5, color: C.dimmer, lineHeight: 1.5 }}>
             Prüft Rechenkern, Zugriffstiefe, Kostenfortschreibung, Datenschutz der Betreibersicht und Rechnungserzeugung gegen feste Erwartungswerte. Die Prüfungen werden erst beim Starten geladen — sie gehören nicht ins Gepäck eines Kunden.</div>}
           {tests && (<>
             <div style={{ marginBottom: 16 }}><Pill tone={tests.every((t) => t.ok) ? "ok" : "danger"}>
               {tests.filter((t) => t.ok).length} von {tests.length} bestanden</Pill></div>
             {tests.map((t, i) => (
-              <div key={i} style={{ display: "flex", gap: 13, alignItems: "center", padding: "10px 0", borderBottom: `1px solid ${C.lineSoft}` }}>
+              <div key={i} className="c15-selbsttest-zeile" style={{ display: "flex", gap: 13, alignItems: "center", padding: "10px 0", borderBottom: `1px solid ${C.lineSoft}` }}>
                 <span style={{ width: 23, height: 23, borderRadius: "var(--v4-r-pille)", flexShrink: 0, display: "flex", alignItems: "center",
                   justifyContent: "center", background: t.ok ? C.okLight : C.dangerLight,
                   color: t.ok ? C.ok : C.danger }}>
@@ -931,8 +1095,8 @@ function Betrieb({ sitz, akt }) {
       <Card style={{ marginTop: 16 }}>
         <CardHead>Protokoll</CardHead>
         <div style={{ maxHeight: 300, overflowY: "auto" }}>
-          {m.protokoll.length === 0 && <div style={{ padding: 26, fontSize: 13.5, color: C.dimmer }}>Noch keine Änderungen.</div>}
-          {m.protokoll.map((l) => (
+          {(m.protokoll || []).length === 0 && <div style={{ padding: 26, fontSize: 13.5, color: C.dimmer }}>Noch keine Änderungen.</div>}
+          {(m.protokoll || []).map((l) => (
             <div key={l.id} style={{ display: "flex", gap: 16, padding: "11px 22px", borderBottom: `1px solid ${C.lineSoft}` }}>
               <span style={{ fontSize: 12, color: C.dimmer, minWidth: 136, ...NUM }}>{l.zeit}</span>
               <span style={{ fontSize: 13.5, color: C.dim }}>{l.text}</span></div>))}
@@ -948,7 +1112,7 @@ function Betrieb({ sitz, akt }) {
 /**
  * Auswertung für den Betriebsrat (WP-27): Summen je Monat und Einheit aus dem
  * vollständigen Bestand, vom Server gerechnet (server/lib/br-auswertung.mjs).
- * Unter drei Personen stehen keine Zahlen. Mit export.data als CSV — nur diese
+ * Unter fünf Personen (k=5, bzw. höherem a.mindestgruppe) stehen keine Zahlen. Mit export.data als CSV — nur diese
  * Aggregate, nie Personen.
  */
 function BetriebsratAuswertung({ sitz, melde }) {
@@ -974,9 +1138,9 @@ function BetriebsratAuswertung({ sitz, melde }) {
   const SPALTEN = [["personen", "Personen"], ["dienste", "Dienste"], ["nachtdienste", "Nachtdienste"], ["sonntagsdienste", "Sonntagsdienste"],
     ["langeDienste", "Dienste über 10 h"], ["ruhezeitUnter11", "Ruhezeit unter 11 h"], ["istStunden", "Ist-Stunden"], ["istErfasst", "Ist erfasst"]];
   if (stand.status === "laedt" || stand.status === "berechnet")
-    return <Card><Leer titel="Die Auswertung wird berechnet" text="Das dauert bei großen Betrieben einen Moment. Die Seite aktualisiert sich von selbst." /></Card>;
+    return <div><H1>Auswertung</H1><Card><Leer titel="Die Auswertung wird berechnet" text="Das dauert bei großen Betrieben einen Moment. Die Seite aktualisiert sich von selbst." /></Card></div>;
   if (!a || !Array.isArray(a.zeilen))
-    return <Card><Leer titel="Keine Auswertung" text={stand.text || "Die Auswertung liefert der Server nur an den Betriebsrat."} /></Card>;
+    return <div><H1>Auswertung</H1><Card><Leer titel="Keine Auswertung" text={stand.text || "Die Auswertung liefert der Server nur an den Betriebsrat."} /></Card></div>;
   const istSpalte = (k) => k === "istStunden" || k === "istErfasst";
   /* † = seit der ersten Ausgabe wurden Zeiten korrigiert; die Zahl bleibt, wie sie ausgegeben wurde.
      ‡ = der Monat wurde ohne diese Zeile eingefroren; ihr Ist bleibt dauerhaft nicht verfügbar (WP-27b, B1). */
@@ -985,11 +1149,11 @@ function BetriebsratAuswertung({ sitz, melde }) {
     const kopf = ["Monat", "Einheit", ...SPALTEN.map(([, l]) => l)].map(csvFeld).join(";");
     /* Einheitsnamen sind frei benennbar: maskiert und gegen Formel-Injection geschützt (WP-27b, B6). */
     const reihen = a.zeilen.map((z) => [csvFeld(z.monat), csvText(einheit(z.einheitId)), ...SPALTEN.map(([k]) => csvFeld(zelle(z, k)))].join(";"));
-    if (lade(`auswertung-betriebsrat-${a.stand}.csv`, [kopf, ...reihen].join("\n"), "text/csv;charset=utf-8")) melde("Auswertung als CSV gespeichert.");
+    if (lade(`auswertung-betriebsrat-${a.stand}.csv`, csvDatei([kopf, ...reihen]), "text/csv;charset=utf-8")) melde("Auswertung als CSV gespeichert.");
   };
   return (
     <div>
-      <H1 sub={`Summen je Monat und ${m.einheitLabel || "Einheit"}, ${a.von} bis ${a.bis}. Unter ${a.mindestgruppe} Personen stehen keine Zahlen; ist eine Einheit gesperrt, fehlt auch die Gesamtzeile des Monats. Die tatsächlichen Zeiten (Ist) erscheinen erst, wenn der Monat abgeschlossen ist, nachträgliches Bestätigen nicht mehr möglich ist und mindestens ${a.mindestgruppe} Personen bestätigt haben. Personen werden nie genannt.${berechnetUm ? ` Berechnet am ${berechnetUm} (höchstens alle paar Minuten neu).` : ""}${a.zeilen.some((z) => z.istKorrigiert) ? " † Seit der ersten Ausgabe wurden bestätigte Zeiten korrigiert; die Zahl bleibt unverändert." : ""}${a.zeilen.some((z) => z.istNichtVerfuegbar) ? " ‡ Ist nicht verfügbar: Der Monat wurde ohne diese Zeile festgeschrieben, ein späteres Ist bleibt aus Datenschutzgründen weg." : ""}`}
+      <H1 sub={`Summen je Monat und ${m.einheitLabel || "Einheit"}, ${a.von} bis ${a.bis}. Unter ${a.mindestgruppe} Personen stehen keine Zahlen; ist eine Einheit gesperrt, fehlt auch die Gesamtzeile des Monats. Die tatsächlichen Zeiten (Ist) erscheinen erst, wenn der Monat abgeschlossen ist, nachträgliches Bestätigen nicht mehr möglich ist und für mindestens ${a.mindestgruppe} Personen eine Ist-Zeit vorliegt. Personen werden nie genannt.${berechnetUm ? ` Berechnet am ${berechnetUm} (höchstens alle paar Minuten neu).` : ""}${a.zeilen.some((z) => z.istKorrigiert) ? " † Seit der ersten Ausgabe wurden Ist-Zeiten korrigiert; die Zahl bleibt unverändert." : ""}${a.zeilen.some((z) => z.istNichtVerfuegbar) ? " ‡ Ist nicht verfügbar: Der Monat wurde ohne diese Zeile festgeschrieben, ein späteres Ist bleibt aus Datenschutzgründen weg." : ""}`}
         right={darf(sitz, "export.data") && <Btn onClick={csv}>Als CSV exportieren</Btn>}>Auswertung</H1>
       <Card>
         <Scrollbereich label="Auswertung für den Betriebsrat, Tabelle je Monat und Einheit">
@@ -1025,6 +1189,8 @@ function AppInnen() {
   const [assist, setAssist] = useState(false);
   const [eskal, setEskal] = useState(null);
   const [warnung, setWarnung] = useState(null);
+  const [ruheWarnungen, setRuheWarnungen] = useState([]); // geteilter Dienst: reine Anzeige (lib/ruhewarnung.js)
+  const [einteilungsfragen, setEinteilungsfragen] = useState([]);   // Abwesenheit trifft Einteilungen
   const [ausgl, setAusgl] = useState(null);
   const [konflikt, setKonflikt] = useState(false);
   /* WP-48.5 Teil 2: Konfliktfrage bzw. „neu laden" auf dem Teilweg (nur mit Fähigkeit `teile`; sonst bleibt beides
@@ -1033,6 +1199,8 @@ function AppInnen() {
   const [teilFenster, setTeilFenster] = useState(false);
   /* WP-22: warnende Befunde, die der Server bestätigt haben will (409). */
   const [fachFrage, setFachFrage] = useState(null);
+  /* W196 (F31 b): Plan-Nachtrag verlangt (409 ABWEICHUNG_VERGANGEN, nur mit CENTRIC_PLAN_NACHTRAG) — Lage samt eingegebener Gründe. */
+  const [nachtragFrage, setNachtragFrage] = useState(null);
   /* Was beim Speichern schiefging. Kein Hinweis, der nach drei Sekunden
      verschwindet — bei ungespeicherter Arbeit ist das die falsche Form. */
   const [nichtGespeichert, setNichtGespeichert] = useState(null);
@@ -1069,6 +1237,24 @@ function AppInnen() {
   const [imp, setImp] = useState(false);
   const [postfach, setPostfach] = useState(false);
   const [schmal, setSchmal] = useState(false);
+  /* Crystal 1.5 (Schale): ab 1025 px steht die Seitenleiste fest (Bereiche) und lässt sich einklappen; darunter ist sie die
+     Schublade. Der Zustand „eingeklappt“ bleibt auf diesem Gerät (localStorage), keine Einstellung beim Server. */
+  const [breit, setBreit] = useState(() => istBreit());
+  const [leisteZu, setLeisteZu] = useState(() => leisteEingeklappt());
+  const geraet = useGeraeteklasse();
+  const [tabletGlas, setTabletGlas] = useState("standard");
+  const istTablet = typeof window !== "undefined"
+    && geraet.klasse !== "telefon"
+    && geraet.breite >= 600
+    && geraet.breite < 1280
+    && (geraet.istTablet || geraet.breite < 1200);
+  const leisteUmschalten = () => { setLeisteZu(!leisteZu); leisteMerken(!leisteZu); };
+  useEffect(() => {
+    const mq = window.matchMedia(`(min-width: ${LEISTE_FEST_AB}px)`);
+    const f = () => { setBreit(mq.matches); if (mq.matches) setSeiteOffen(false); };
+    f(); mq.addEventListener ? mq.addEventListener("change", f) : mq.addListener(f);
+    return () => { mq.removeEventListener ? mq.removeEventListener("change", f) : mq.removeListener(f); };
+  }, []);
   const ref = useRef(null); const erst = useRef(true); const verlauf = useRef([]);
 
   useEffect(() => {
@@ -1082,13 +1268,38 @@ function AppInnen() {
   }, []);
 
   useEffect(() => {
-    const wieder = () => { setOffline(null); };
+    /* Ein Stand aus dem Speicher des Dienstarbeiters bleibt gekennzeichnet, bis er neu geladen ist (Effekt unten). */
+    const wieder = () => { setOffline((o) => (o && o.geholt ? o : null)); };
     const weg = () => setOffline((o) => o || { geholt: null });
     window.addEventListener("online", wieder);
     window.addEventListener("offline", weg);
     if (typeof navigator !== "undefined" && navigator.onLine === false) weg();
     return () => { window.removeEventListener("online", wieder);
       window.removeEventListener("offline", weg); };
+  }, []);
+
+  /* Veralteter Stand: nach Rückkehr des Netzes, bei Rückkehr in den Vordergrund nach mindestens fünf Minuten und solange
+     der gespeicherte Stand gezeigt wird, den Serverstand nachladen — serverstandNachladen übernimmt nur ohne ausstehende Arbeit. */
+  const serverstandRef = useRef(null);
+  const ausSpeicherRef = useRef(false);
+  ausSpeicherRef.current = !!(offline && offline.geholt);
+  useEffect(() => {
+    let verborgenSeit = null;
+    const nachladen = async () => {
+      if (serverstandRef.current && await serverstandRef.current()) setOffline(null);
+    };
+    const sichtbar = () => {
+      if (document.visibilityState === "hidden") { verborgenSeit = verborgenSeit || Date.now(); return; }
+      const lange = verborgenSeit !== null && Date.now() - verborgenSeit >= 5 * 60000;
+      verborgenSeit = null;
+      if (lange || ausSpeicherRef.current) nachladen();
+    };
+    const vorn = () => { if (ausSpeicherRef.current) nachladen(); };
+    window.addEventListener("online", nachladen);
+    window.addEventListener("focus", vorn);
+    document.addEventListener("visibilitychange", sichtbar);
+    return () => { window.removeEventListener("online", nachladen); window.removeEventListener("focus", vorn);
+      document.removeEventListener("visibilitychange", sichtbar); };
   }, []);
 
   useEffect(() => {
@@ -1112,7 +1323,7 @@ function AppInnen() {
     try {
       const { bestand, zugang, ausSpeicher, geholt, teilAntwort } = await SP.lies();
       if (!lebt) return;
-      if (ausSpeicher) setOffline({ geholt });
+      if (ausSpeicher) setOffline({ geholt }); else if (ausSpeicher === false) setOffline(null);
 
       /* Migration statt Wegwerfen. Ein Bestand aus einer älteren Fassung
          wird schrittweise hochgezogen; einer aus einer neueren bleibt
@@ -1305,8 +1516,9 @@ function AppInnen() {
           selbstAbgleich: SP.teilwegAktiv() } : {}) });
       },
       onFachbefunde: (d) => setFachFrage(d),
+      onNachtrag: (lage) => setNachtragFrage(lage),
       onFehler: (lage) => setNichtGespeichert(lage),
-      onGespeichert: (b) => { zustellungAnstossen(b); },
+      onGespeichert: (b) => { zustellungAnstossen(b); setNichtGespeichert(SP.lageNachSpeichern); },   // W9-B7: Regelsperre; auch Störung nach erneutem Senden
       onServerstand: (st) => setDb((s) => vertragsstandUebernehmen(s, st)),
       /* WP-48.5 Teil 2 (nur Teilweg): Frage je Zelle/Feld bzw. „neu laden". Bestand der Schreibvorgang nur aus dem
          automatischen Lauf beim Öffnen (Urlaubshinweis, WP-48-GB) und hat die Person seitdem nichts geändert, wird
@@ -1328,7 +1540,21 @@ function AppInnen() {
     });
   }, [db, zustellungAnstossen, teilLokalUebernehmen]);
 
-  const melde = useCallback((t) => { setHinweis(t); setTimeout(() => setHinweis(null), 3000); }, []);
+  /* „Rückgängig“ in der Meldung gehört zu genau der Änderung, die mit ihr entstand (oder ausdrücklich mitgegeben wird).
+     Nach einer abgewiesenen Eingabe entsteht kein Schritt, also kein Knopf — er nähme sonst eine frühere Änderung zurück. */
+  const [angebot, setAngebot] = useState(null); const [meldeNr, setMeldeNr] = useState(0);
+  const neuerSchritt = useRef(null); const genannterSchritt = useRef(undefined);   // melde(text, null): nie ein Knopf
+  const meldeTimerRef = useRef(null);
+  useEffect(() => () => { if (meldeTimerRef.current) clearTimeout(meldeTimerRef.current); }, []);
+  const melde = useCallback((t, schritt) => {
+    genannterSchritt.current = schritt;
+    setHinweis(t);
+    setMeldeNr((n) => n + 1);
+    if (meldeTimerRef.current) clearTimeout(meldeTimerRef.current);
+    meldeTimerRef.current = setTimeout(() => { meldeTimerRef.current = null; setHinweis(null); }, 3000);
+  }, []);
+  useLayoutEffect(() => { setAngebot(genannterSchritt.current === undefined ? neuerSchritt.current : genannterSchritt.current); }, [meldeNr]);
+  useLayoutEffect(() => { neuerSchritt.current = null; });
 
   const sitz = useMemo(() => {
     if (!db || !db.session) return null;
@@ -1388,7 +1614,8 @@ function AppInnen() {
     let faellig = [];
     try { faellig = urlaubshinweiseFaellig(m, heute()); }
     catch (e) { return; }
-    if (!faellig.length) return;
+    /* E-14: Nur im Modus „automatisch“ still beim Öffnen; „nach Bestätigung“ zeigt das Band, „aus“ nichts. */
+    if (!urlaubshinweisAblauf({ darfAnlegen: true, demo: SP.zugangsdaten()?.demo === true, faellig: faellig.length, m }).automatisch) return;
     urlaubsLauf.current = true;
     urlaubsLaeufe.current += 1;
 
@@ -1401,6 +1628,23 @@ function AppInnen() {
     melde(`${faellig.length} ${faellig.length === 1 ? "Hinweis" : "Hinweise"} zum Resturlaub verschickt.`);
   }, [db, sitz]);
 
+
+  /* E-14: Band „N Hinweise fällig – Jetzt verschicken“ (Modus „nach Bestätigung“, Vorgabe). Verschickt erst auf Klick. */
+  const resturlaubBand = useMemo(() => {
+    if (!db || !sitz || !sitz.mandant || !urlaubshinweiseAnlegen(sitz, SP.zugangsdaten())) return 0;
+    let n = 0;
+    try { n = urlaubshinweiseFaellig(sitz.mandant, heute()).length; } catch { return 0; }
+    return urlaubshinweisAblauf({ darfAnlegen: true, demo: SP.zugangsdaten()?.demo === true, faellig: n, m: sitz.mandant }).band ? n : 0;
+  }, [db, sitz]);
+  const resturlaubVerschicken = () => {
+    const m = sitz.mandant;
+    const n = resturlaubBand;
+    setDb((s2) => {
+      const erg = urlaubshinweiseAnwenden(s2, m.id, heute());
+      return erg ? erg.bestand : s2;
+    });
+    melde(`${n} ${n === 1 ? "Hinweis" : "Hinweise"} zum Resturlaub verschickt.`);
+  };
 
   const [themaZaehler, setThemaZaehler] = useState(0);
   /* Betreiber haben keine Person, an der die Wahl hängt: Ihre Wahl gilt für dieses Gerät
@@ -1427,6 +1671,25 @@ function AppInnen() {
     return v4SystemthemaBeobachten((e) => { themaSetzen(e.matches); setThemaZaehler((n) => n + 1); });
   }, [sitz && sitz.person && sitz.person.thema, sitz && !sitz.person ? betreiberThema : null]);
 
+  /* sys-theme-sync-webgl: Wird data-thema direkt am Wurzelelement geändert (etwa per Skript),
+     gleicht der Beobachter das mutable JS-Objekt C, istDunkel() und body.style.background sofort an. */
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof MutationObserver === "undefined") return undefined;
+    const wurzel = document.documentElement;
+    const angleichen = () => {
+      const attr = wurzel.getAttribute("data-thema");
+      if (attr !== "dunkel" && attr !== "hell") return;
+      const sollDunkel = attr === "dunkel";
+      const zielBg = sollDunkel ? C_DUNKEL.bg : C_HELL.bg;
+      if (istDunkel() === sollDunkel && C.bg === zielBg) return;
+      themaSetzen(sollDunkel);
+      setThemaZaehler((n) => n + 1);
+    };
+    const observer = new MutationObserver(angleichen);
+    observer.observe(wurzel, { attributes: true, attributeFilter: ["data-thema"] });
+    return () => observer.disconnect();
+  }, []);
+
 
   const akt = useMemo(() => {
     /* Rückgängig-Tiefe an der Bestandsgröße ausrichten.
@@ -1444,27 +1707,30 @@ function AppInnen() {
         return 3;
       } catch { return 5; }
     };
-    const upd = (fn) => setDb((s) => { if (!s) return s; verlauf.current = [s, ...verlauf.current].slice(0, verlaufTiefe(s));
-      const next = fn(s); return next === s ? s : { ...next, stand: (s.stand || 0) + 1 }; });
+    const upd = (fn) => setDb((s) => { if (!s) return s;
+      const next = fn(s); if (uebergabenGeaendert(s, next)) verlauf.current = [];
+      else if (next !== s) { neuerSchritt.current = s; verlauf.current = [s, ...verlauf.current].slice(0, verlaufTiefe(s)); }   // abgewiesen: kein Schritt
+      return next === s ? s : { ...next, stand: (s.stand || 0) + 1 }; });
     /** Ändert den aktuellen Mandanten und schreibt einen Protokolleintrag. */
     const mUpd = (fn, text) => upd((s) => {
       const mid = s.session.mandantId;
-      return { ...s, mandanten: s.mandanten.map((m) => {
+      const mandanten = s.mandanten.map((m) => {
         if (m.id !== mid) return m;
         const next = fn(m);
         /* Beschäftigte bekommen das Protokoll vom Server nicht mit (siehe
            bestandFuerRolle). Ohne den Rückfall auf die leere Liste brach
            hier jede Änderung einer beschäftigten Person — „next.protokoll
            is not iterable" — und am Telefon ging kein Antrag mehr hinaus. */
-        return text ? { ...next, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"), text }, ...(next.protokoll || [])].slice(0, 200) } : next;
-      }) };
+        return text && next !== m ? { ...next, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"), text }, ...(next.protokoll || [])].slice(0, 200) } : next;   // abgewiesen: kein Eintrag
+      });
+      return mandanten.every((m, i) => m === s.mandanten[i]) ? s : { ...s, mandanten };
     });
     const bLog = (s, text) => ({ ...s, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"), text }, ...(s.protokoll || [])].slice(0, 300) });
     const jetzt = () => new Date().toLocaleString("de-DE");
-    /** Wer gerade bestätigt — für das Bestätigungsprotokoll. */
-    const wer = () => ({ personId: sitz && sitz.person ? sitz.person.id : null,
-      name: sitz && sitz.person ? `${sitz.person.vorname} ${sitz.person.nachname}` : "unbekannt",
-      rolle: sitz ? sitz.rolle : null });
+    /** Wer gerade bestätigt — für das Bestätigungsprotokoll. Der Server setzt Wer und Rolle beim Speichern
+        ohnehin selbst (rechte.mjs, bestaetigungenZusammen); der Stand hier gilt auch ohne Server und soll
+        deshalb dieselbe Rolle tragen: die der Person. */
+    const wer = () => handelndePerson(sitz);
 
     /* Die Antworten des Servers auf Stempel übernehmen (WP-07: auch für
        Stempel aus dem Puffer, die später durchkamen). Mehrere Quittungen
@@ -1485,13 +1751,21 @@ function AppInnen() {
             SP.teilwegUebernehmen(neu.teilAntwort);
             const naechster = { ...mig.bestand, session: jetzt.session, stand: (jetzt.stand || 0) + 1 };
             zuletztGeschrieben.current = abbildVon(naechster);
+            verlauf.current = [];
             setDb(naechster);
-            return;
+            return true;
           }
         } catch { /* nachladen gescheitert: lokal spiegeln */ }
       }
+      if (!spiegeln) return false;   // nur nachladen (Effekt „Veralteter Stand“): nichts zu spiegeln
       upd(spiegeln);
+      /* Der Server hat geschrieben: Ältere Stände gelten nicht mehr. „Rückgängig“ zeigte sonst z. B. den exportierten Monat
+         wieder als offen, obwohl er gesperrt bleibt. */
+      setDb((s) => { verlauf.current = []; return s; });
+      return false;
     };
+    serverstandRef.current = serverstandNachladen;
+    modulstandBeobachten(serverstandNachladen, undefined, melde);
     const stempelUebernehmen = async (pid, eintraege) => {
       if (!eintraege.length) return;
       /* Gab es danach nichts Ungespeichertes, ist der lokale Stand der
@@ -1503,10 +1777,10 @@ function AppInnen() {
         && abbildVon(ref.current) === zuletztGeschrieben.current;
       const meldungVon = ({ art, erg }) => {
         const kz = (erg.markierungen || []).map((x) => MARKIERUNG_TEXT[x] || x);
-        return `${art === "start" ? "Eingestempelt" : "Ausgestempelt"} ${erg.zeit}${erg.ort ? ` · ${erg.ort}` : ""}${kz.length ? ` · ${kz.join(", ")}` : ""}${erg.offline ? " · bestätigt" : ""}`;
+        return `${art === "start" ? "Eingestempelt" : "Ausgestempelt"} ${erg.zeit}${erg.ort ? ` · ${erg.ort}` : ""}${kz.length ? ` · ${kz.join(", ")}` : ""}${erg.offline ? " · übertragen" : ""}`;
       };
       const meldung = eintraege.length === 1 ? meldungVon(eintraege[0])
-        : `${eintraege.length} Stempel bestätigt · zuletzt: ${meldungVon(eintraege[eintraege.length - 1])}`;
+        : `${eintraege.length} Stempel übertragen · zuletzt: ${meldungVon(eintraege[eintraege.length - 1])}`;
       /* Geschrieben hat der Server. Bisher wurde seine Antwort lokal
          eingetragen — das änderte den Bestand, der Speicher-Effekt
          schickte daraufhin den ganzen Bestand per PUT mit dem alten
@@ -1567,11 +1841,19 @@ function AppInnen() {
       melde(meldung);
     };
 
+    /* Einrichtungsassistent: Nach einer Absage des Servers zurück auf den Stand davor — nur, wenn davor nichts offen war. */
+    const standZuruecknehmen = (alt) => {
+      SP.allesAusstehendeVerwerfen();
+      const naechster = { ...alt, session: ref.current.session, stand: (ref.current.stand || 0) + 1 };
+      zuletztGeschrieben.current = abbildVon(naechster);
+      if (verlauf.current[0] === alt) verlauf.current = verlauf.current.slice(1);
+      setDb(naechster); setNichtGespeichert(null);
+    };
     /* WP-39: Kontext fuer die Aktionen in src/app/aktionen/ (dieselben Werte wie bisher im Abschluss). */
-    const aktKontext = { bLog, db, jetzt, mUpd, melde, ref, serverstandNachladen, setAntragVon, setAssist, setAusgabe, setAusgl, setDetail, setEinf, setEskal, setImp, setKmd, setKrank, setMehrfach, setNotizDlg, setNwDlg, setSchnell, setVerfDlg, setView, setVorbelegung, setWarnung, setWizard, setWunschDlg, sitz, stempelUebernehmen, upd, wer, ym,
+    const aktKontext = { bLog, db, jetzt, mUpd, melde, ref, serverstandNachladen, setAntragVon, setAssist, setAusgabe, setAusgl, setDetail, setEinf, setEinteilungsfragen, setEskal, setImp, setKmd, setKrank, setMehrfach, setNotizDlg, setNwDlg, setSchnell, setVerfDlg, setView, setVorbelegung, setWarnung, setWizard, setWunschDlg, sitz, stempelUebernehmen, upd, wer, ym, standZuruecknehmen,
       /* akt entsteht erst mit diesem useMemo: beim Aufruf lesen, nicht beim Aufbau. */
       get akt() { return akt; } };
-    return {
+    return mitRuheWarnung({
       /* Kurze Rückmeldung am unteren Rand. Bausteine, die selbst mit dem
          Server reden, brauchen sie — bisher hatte nur AppInnen sie. */
       melde,
@@ -1596,7 +1878,7 @@ function AppInnen() {
       abmelden: abmeldenMitHinweis,
       verbindungTrennen: abmeldenMitHinweis,
       zurueck: () => { if (!verlauf.current.length) return melde("Nichts rückgängig zu machen.");
-        const [l, ...r] = verlauf.current; verlauf.current = r; setDb(l); melde("Rückgängig gemacht."); },
+        const [l, ...r] = verlauf.current; verlauf.current = r; setDb(l); melde("Rückgängig gemacht.", r[0]); },
 
       ...aktionenBetreiber(aktKontext),
       ...aktionenBetrieb(aktKontext),
@@ -1609,8 +1891,8 @@ function AppInnen() {
       ...aktionenZeiterfassung(aktKontext),
       ...aktionenBranchen(aktKontext),
       ...aktionenAssistenz(aktKontext),
-      ...aktionenAusgaben(aktKontext),
-    };
+      ...aktionenAusgaben(aktKontext), entwurfKontext: () => aktKontext, /* P18-10: Kontext der EntwurfAnsicht (Monatsplan) */
+    }, () => ((ref.current || {}).mandanten || []).find((x) => x.id === ref.current.session.mandantId) || null, setRuheWarnungen);
   }, [melde, ym, sitz]);
 
   /* WP-07: Stempelpuffer — senden beim Start, bei Netz und im Vordergrund;
@@ -1619,7 +1901,9 @@ function AppInnen() {
   aktRef.current = akt;
   const [, setPufferStand] = useState(0);
   useEffect(() => SP.stempelBeobachten(() => setPufferStand((n) => n + 1)), []);
-  useEffect(() => SP.stempelSyncEinrichten((ev, d) => { if (aktRef.current) aktRef.current.stempelQuittung(ev, d); }), []);
+  useEffect(() => SP.stempelSyncEinrichten((ev, d) => { if (aktRef.current) aktRef.current.stempelQuittung(ev, d); },
+    (liste) => { if (aktRef.current) aktRef.current.stempelFremd(liste); }), []);
+  usePersoenlicheWirkung(sitz, setView);
 
   /* WP-37: Verknüpfungen des Manifests (/?ansicht=meine, /?ansicht=krank).
      Einmal je Seitenaufruf, sobald die Person angemeldet ist; die Angabe
@@ -1642,17 +1926,38 @@ function AppInnen() {
 
   /* Zähler an den Navigationspunkten — was Aufmerksamkeit braucht, ist sofort sichtbar.
      Muss vor jedem bedingten Return stehen: Hooks laufen in fester Reihenfolge. */
+  const zaehlerGross = typeof window !== "undefined" && !!sitz && sitz.rolle !== "betreiber"
+    && Array.isArray(sitz.mandant && sitz.mandant.personen) && sitz.mandant.personen.length > 250;
+  const zaehlerKey = zaehlerGross ? `${sitz.mandant.id}|${sitz.person && sitz.person.id}|${heute()}` : null;
+  const [pruefZaehlerAsync, setPruefZaehlerAsync] = useState(() => ({ key: null, n: 0 }));
+  useEffect(() => {
+    if (!zaehlerGross || !sitz || !sitz.mandant) return undefined;
+    let aktiv = true;
+    const t = setTimeout(() => {
+      if (!aktiv) return;
+      try {
+        const n = befundeFuer(sitz, pruefen(sitz.mandant, heute(), addDays(heute(), 13))).filter((b) => b.schwere === "danger").length;
+        setPruefZaehlerAsync({ key: zaehlerKey, n });
+      } catch { /* Zähler sind Beiwerk */ }
+    }, 350);
+    return () => { aktiv = false; clearTimeout(t); };
+  }, [zaehlerGross, zaehlerKey, sitz]);
   const { zaehler, zaehlerWarn } = useMemo(() => {
     if (!sitz || sitz.rolle === "betreiber" || !sitz.mandant) return { zaehler: {}, zaehlerWarn: {} };
     const m = sitz.mandant, p = sitz.person, z = {}, w = {};
     try {
       const offen = m.anfragen.filter((a) => a.status === "offen" && a.typ !== "einsatz").length;
       if (offen) z.antraege = offen;
-      const boerse = m.anfragen.filter((a) => a.typ === "tausch" && a.status === "offen" && !a.partnerId).length;
+      const boerse = offeneGesuche(m.anfragen, heute()).length;
       if (boerse) z.boerse = boerse;
+      /* Meldungen auf offene Schichten erzeugen keine Mitteilung: Wer vergibt, sieht sie sonst erst beim Nachsehen. */
+      const vergaben = darf(sitz, "plan.edit.unit") || darf(sitz, "plan.edit.all") ? wartendeVergaben(m, heute()) : 0;
+      if (vergaben) z.offene = vergaben;
       const nl = nachweisLage(m);
       if (nl.abgelaufen.length) { z.nachweise = nl.abgelaufen.length; w.nachweise = true; }
-      const bef = befundeFuer(sitz, pruefen(m, heute(), addDays(heute(), 13))).filter((b) => b.schwere === "danger").length;
+      const bef = zaehlerGross
+        ? (pruefZaehlerAsync.key === zaehlerKey ? pruefZaehlerAsync.n : 0)
+        : befundeFuer(sitz, pruefen(m, heute(), addDays(heute(), 13))).filter((b) => b.schwere === "danger").length;
       if (bef) { z.pruef = bef; w.pruef = true; }
       const heuteOffen = Object.values(besetzung(m, heute())).filter((b) => b.diff < 0).length;
       if (heuteOffen) { z.lage = heuteOffen; w.lage = true; }
@@ -1664,7 +1969,7 @@ function AppInnen() {
       if (!es.fertig && darf(sitz, "org.edit")) z.ablauf = es.offen.length;
     } catch (e) { /* Zähler sind Beiwerk — ein Fehler darf die Ansicht nicht verhindern */ }
     return { zaehler: z, zaehlerWarn: w };
-  }, [sitz]);
+  }, [sitz, zaehlerGross, zaehlerKey, pruefZaehlerAsync]);
 
   /* Ladefehler wurden bisher in einen Zustand geschrieben, den niemand
      rendert — sie verschwanden stumm, und die Anwendung blieb beim
@@ -1674,7 +1979,7 @@ function AppInnen() {
     return (<><style>{bauStyles()}</style>
       <Ladefehlerseite ladefehler={ladefehler} onNeuLaden={() => window.location.reload()}
         onDemoAnlegen={async () => {
-          try { await SP.bestandAnlegen(null, demobestand(), "demo"); window.location.reload(); }
+          try { await SP.bestandAnlegen(null, demoAnlage(), "demo"); window.location.reload(); }
           catch (e) { setLadefehler(String(e.message || e)); }
         }}
         onAbmelden={abmeldenMitHinweis} /></>);
@@ -1693,7 +1998,7 @@ function AppInnen() {
       <div style={{ flex: 1, padding: "28px 32px" }}>
         <div className="pulsiert" style={{ width: 220, height: 34, borderRadius: "var(--v4-r-klein)",
           background: C.flaecheStill, marginBottom: 12 }} />
-        <div className="pulsiert" style={{ width: 320, height: 16, borderRadius: 6,
+        <div className="pulsiert" style={{ width: 320, height: 16, borderRadius: "var(--v4-r-mikro)",
           background: C.flaecheStill, marginBottom: 30 }} />
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
           gap: 12, marginBottom: 26 }}>
@@ -1703,6 +2008,7 @@ function AppInnen() {
         </div>
         <div className="pulsiert" style={{ height: 240, borderRadius: "var(--v4-r-mittel)",
           background: C.flaeche, border: `1px solid ${C.lineSoft}` }} />
+        <LesefensterStand />
         <div className="nurLeser" role="status" aria-live="polite">CENTRIC wird geladen</div>
       </div>
     </div></>);
@@ -1711,9 +2017,11 @@ function AppInnen() {
 
   const istBetreiber = sitz.rolle === "betreiber";
   const erlaubt = ([, , recht]) => ansichtErlaubt(sitz, recht);
-  const nav = istBetreiber ? NAV_BETREIBER : NAV_KUNDE.filter(erlaubt);
+  /* W203 (A-6): „Auswertung (Betriebsrat)“ heißt nach der erfassten Vertretung (rollenName). */
+  const navName = ([id, label, recht]) => [id, vertretungText(label, sitz.mandant), recht];
+  const nav = istBetreiber ? NAV_BETREIBER : NAV_KUNDE.filter(erlaubt).map(navName);
   const bereiche = istBetreiber ? [] : BEREICHE
-    .map((b) => ({ ...b, views: b.views.filter(erlaubt) })).filter((b) => b.views.length);
+    .map((b) => ({ ...b, views: b.views.filter(erlaubt).map(navName) })).filter((b) => b.views.length);
   const aktiveView = nav.some(([id]) => id === view) ? view : nav[0][0];
   const aktBereich = bereiche.find((b) => b.views.some(([id]) => id === aktiveView)) || bereiche[0];
   const r = istBetreiber ? ROLLEN[0] : rolle(sitz.person.rolle);
@@ -1752,12 +2060,14 @@ function AppInnen() {
 
   const dialogBlock = (<>
     {verfDlg && <Verfuegbarkeit sitz={sitz} akt={akt} personId={verfDlg} onClose={() => setVerfDlg(null)} />}
-    {krank && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} onClose={() => setKrank(null)} />}
+    <Suspense fallback={<AnsichtLadehinweis kompakt />}>
+      {krank && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} onClose={() => setKrank(null)} />}
+    </Suspense>
     {warnung && <Warndialog sitz={sitz} vorgang={warnung} onClose={() => setWarnung(null)} />}
     {/* WP-21: Die Live-Region steht immer im Dokument, nur der Text kommt dazu; so liest Vorlesesoftware auch die
         Absage eines Stempels („Stempel abgelehnt: …“) vor. Eine erst mit dem Text entstehende Region wird oft überhört. */}
     <div role="status" aria-live="polite">
-      {hinweis && <div style={{ position: "fixed", bottom: 104, left: "50%", transform: "translateX(-50%)",
+      {hinweis && <div className="toast-hinweis" style={{ position: "fixed", bottom: "calc(104px + env(safe-area-inset-bottom))", left: "50%", transform: "translateX(-50%)",
         zIndex: 90, background: C.accentDeep, color: C.aufAkzent, padding: "12px 20px", borderRadius: "var(--v4-r-pille)",
         fontSize: 14, boxShadow: "var(--schatten-toast)", maxWidth: "90vw", textAlign: "center",
         /* WP-21: im Querformat liegt der Streifen über Schaltflächen eines Blattes (gemessen: „Schließen“ der Krankmeldung bei 390 und 430 px Höhe); er nimmt keine Eingaben an. */
@@ -1769,145 +2079,59 @@ function AppInnen() {
   /* B-P3: Die Leiste „Nicht gespeichert“ (mit Ausweg: Datei sichern, neu anmelden, neu laden) und das Konfliktfenster
      gelten in beiden Schalen — vorher nur in der Rechneransicht, am Telefon scheiterte Speichern ohne stehenden Hinweis. */
   const nichtGespeichertLeiste = (
-    <NichtGespeichert lage={nichtGespeichert} melde={melde}
+    <NichtGespeichert lage={nichtGespeichert} melde={melde} personen={sitz.mandant && sitz.mandant.personen}
       aufGeloest={() => setNichtGespeichert(null)}
       onKonflikt={() => { const d = SP.konfliktLage(); if (d) setKonflikt({ ...d, meiner: ref.current }); else if (SP.konfliktOhneAbsage()) verwerfenMitRueckfrage(); }} />);
   const konfliktBlock = konflikt ? (
     <Konfliktfenster lage={konflikt} melde={melde}
       onSchliessen={() => { setKonflikt(false); if (SP.konfliktLage() || SP.konfliktOhneAbsage()) setNichtGespeichert(SP.ausstehend()); }}
-      onUebernehmen={() => {
-        /* Denselben Stand noch einmal schicken. Erst mit dieser Entscheidung
-           übernimmt speicher.js den ETag aus der Absage (vorher Sendesperre),
-           der zweite Versuch läuft also gegen den aktuellen Stand und geht durch. */
+      onUebernehmen={(uebernehmen) => {
+        /* Den eigenen Stand noch einmal schicken, ohne das, was der Server nie annimmt (app/uebernahme.js). Erst mit
+           dieser Entscheidung übernimmt speicher.js den ETag aus der Absage (vorher Sendesperre). Erfolg meldet erst
+           das gelungene Speichern. */
         SP.konfliktLoesen("meins");
         setNichtGespeichert((l) => (l && l.art === "konfliktOffen" ? null : l));
-        SP.schreib(ref.current, { durch: "Übernahme nach Konflikt", sofort: true,
-          onFehler: (l) => setNichtGespeichert(l) });
+        const setzen = (b) => { const n = { ...b, stand: (ref.current.stand || 0) + 1 }; zuletztGeschrieben.current = abbildVon(n); ref.current = n; setDb(n); return n; };
         setKonflikt(false);
-        melde("Dein Stand wurde übernommen.");
+        uebernehmen({ stand: () => ref.current, setzen, schreib: SP.schreib, melde,
+          onFehler: (l) => setNichtGespeichert(l), onRest: (r) => setKonflikt({ nachUebernahme: r }) });
       }} />) : null;
 
-  if (zeigeMobil) return (
-    <div className={`sw-root${sitz.person.kontrastmodus ? " feldmodus" : ""}`}>
+  /* ANW-T03-1: dieselbe Leiste oben in jedem offenen Blatt (ui/leisten.jsx BlattHinweis) — sonst lag sie hinter dem Blatt. */
+  const blattHinweis = nichtGespeichert ? nichtGespeichertLeiste : null;
+  if (zeigeMobil) return (<BlattHinweis.Provider value={blattHinweis}>
+    <div className={`sw-root c15-hintergrund${sitz.person.kontrastmodus ? " feldmodus" : ""}`}>
+      <GlasSchicht ansicht={aktiveView} feldmodus={!!sitz.person.kontrastmodus} />
       <style>{bauStyles()}</style>
       <div style={{display:"none"}}><i /><i /><i /><i /></div>
       <div>
         {/* B-P2: Auch am Telefon sagt die Leiste, dass ein gespeicherter Stand ohne Verbindung gezeigt wird.
             B-P3: ebenso die Leiste „Nicht gespeichert“ (gescheitertes Speichern). */}
         <MobilSchale sitz={sitz} akt={akt} dialoge={dialogBlock} startTab={mobilStart}
-          hinweise={<><Offlineleiste lage={offline} />{nichtGespeichertLeiste}</>}
-          aufRechner={() => setRechnerAnsicht(true)} />
+          hinweise={<><Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />{nichtGespeichertLeiste}</>}
+          aufRechner={(ziel) => { setRechnerAnsicht(true); if (typeof ziel === "string") setView(ziel); }} />
       </div>
-      {konfliktBlock}
-    </div>);
+      {konfliktBlock}<Suspense fallback={<AnsichtLadehinweis kompakt />}>{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}</Suspense>
+    </div></BlattHinweis.Provider>);
 
-  return (
-    <div className={`sw-root${dicht ? " dicht" : ""}${fokus ? " fokus" : ""}${!istBetreiber && sitz.person.kontrastmodus ? " feldmodus" : ""}`}>
-      <style>{bauStyles()}</style>
-      <a href="#inhalt" className="sprung">Zum Inhalt springen</a>
-      <div className="huelle">
-
-        {/* ----------------------- Seitenleiste ----------------------- */}
-        {seiteOffen && <button type="button" tabIndex={-1} className="seiten-abdunkelung nur-schmal"
-          aria-label={SEITENLEISTE_SCHLIESSEN} onClick={() => setSeiteOffen(false)} />}
-        <aside id={SEITENLEISTE_ID} className={`seitenleiste${seiteOffen ? " offen" : ""}`}
-          aria-label="Hauptnavigation">
-          <div className="marke">
-            <Logo size={26} hell />
-            <div style={{ minWidth: 0 }}>
-              <Wortmarke hell hoehe={13} alt="" />
-              <div style={{ fontSize: 11.5, color: "var(--sl-schrift-fuss)", marginTop: 2,
-                whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {istBetreiber ? "Betreiberkonsole" : sitz.mandant.name}</div>
-            </div>
-          </div>
-
-          <nav className="snav">
-            {istBetreiber
-              ? nav.map(([id, label]) => (
-                <button key={id} className={`slink${aktiveView === id ? " on" : ""}`}
-                  onClick={() => { setView(id); setDetail(null); setSeiteOffen(false); }}>{label}</button>))
-              : bereiche.map((b) => (
-                <div key={b.id}>
-                  <div className="sgruppe">{b.label}</div>
-                  {b.views.map(([id, label]) => {
-                    const z = zaehler[id];
-                    return (
-                      <button key={id} className={`slink${aktiveView === id ? " on" : ""}`}
-                        aria-current={aktiveView === id ? "page" : undefined}
-                        onClick={() => { setView(id); setDetail(null); setSeiteOffen(false); }}>
-                        {label}
-                        {z > 0 && <span className={`zahl${zaehlerWarn[id] ? " warn" : ""}`}>{z}</span>}
-                      </button>);
-                  })}
-                </div>))}
-          </nav>
-
-          <div className="sfuss">
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ width: 30, height: 30, borderRadius: "var(--v4-r-klein)", flexShrink: 0, display: "flex",
-                alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700,
-                background: "var(--sl-kuerzel)", color: "var(--sl-schrift)" }}>{r.kurz}</span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 12.5, color: "var(--sl-schrift)", whiteSpace: "nowrap",
-                  overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {istBetreiber ? "Betreiber" : `${sitz.person.vorname} ${sitz.person.nachname}`}</div>
-                <div style={{ fontSize: 11, color: "var(--sl-schrift-klein)" }}>{r.label}</div>
-              </div>
-              <button onClick={akt.abmelden} title="Abmelden" aria-label="Abmelden"
-                style={{ border: "none", background: "transparent", color: "var(--sl-schrift-fuss)",
-                  cursor: "pointer", padding: 11, margin: -7, display: "flex" }}><Icon n="abmelden" size={18} /></button>
-            </div>
-          </div>
-        </aside>
-
-        {/* ------------------------- Inhalt --------------------------- */}
-        <div className="inhalt">
-          <Kopfblock istBetreiber={istBetreiber}
-            betrieb={istBetreiber ? "Betreiberkonsole" : sitz.mandant.name}
-            bereiche={istBetreiber ? [{ id: "betreiber", label: "Betreiberkonsole", views: nav }] : bereiche}
-            aktiveView={aktiveView} zaehler={zaehler} zaehlerWarn={zaehlerWarn}
-            konto={{
-              name: istBetreiber ? "Betreiber" : `${sitz.person.vorname} ${sitz.person.nachname}`,
-              kurz: istBetreiber ? "BE" : (((sitz.person.vorname || " ")[0] + (sitz.person.nachname || " ")[0]).toUpperCase().trim() || r.kurz),
-              rolle: r.label }}
-            ungelesen={ungelesen}
-            dicht={dicht} fokus={fokus} onFokus={setFokus}
-            onDicht={(an) => { setDicht(an); if (!istBetreiber) akt.setzeMeineEinstellung("dichte", an ? "kompakt" : "komfortabel"); }}
-            feldmodus={!istBetreiber && !!sitz.person.kontrastmodus}
-            onFeldmodus={istBetreiber ? undefined : (an) => akt.setzeKontrastmodus(an)}
-            thema={istBetreiber ? betreiberThema : sitz.person.thema}
-            onThema={istBetreiber ? setBetreiberThema : (v) => akt.setzeMeineEinstellung("thema", v)}
-            onAnsicht={(id) => { setView(id); setDetail(null); setSeiteOffen(false); }}
-            onSuche={() => setKmd(true)} onZurueck={akt.zurueck} onPostfach={() => setPostfach(true)}
-            onDrawer={() => setSeiteOffen(!seiteOffen)} drawerOffen={seiteOffen}
-            onAbmelden={akt.abmelden}
-            telefonansicht={nurMitarbeiter && rechnerAnsicht ? () => setRechnerAnsicht(false) : null} />
-
-          {fokus && (
-            <div style={{ padding: "10px 24px", background: C.accentLight,
-              borderBottom: `1px solid ${C.line}`, display: "flex", alignItems: "center", gap: 14 }}>
-              <span style={{ fontSize: 13, color: C.accent }}>Fokusmodus — Navigation ausgeblendet</span>
-              <Btn size="sm" onClick={() => setFokus(false)}>Fokus beenden</Btn>
-            </div>)}
-
-          <main className="bereich" id="inhalt" tabIndex={-1}
-            aria-label={`Ansicht ${aktiveView}`}>
-          {!istBetreiber && <Testablauf mandant={sitz.mandant} darfEinrichten={darf(sitz, "org.edit")} />}
-          <Offlineleiste lage={offline} />
-          {nichtGespeichertLeiste}
+  const hauptInhalt = (<>
+          {!istBetreiber && <StempelHinweis />}
+          {!istBetreiber && <BrGeltungHinweis sitz={sitz} />}
+          {!istBetreiber && <ResturlaubBand anzahl={resturlaubBand} onVerschicken={resturlaubVerschicken} />}
+          {!istBetreiber && <BestandGroesseHinweis groesse={(SP.zugangsdaten() || {}).bestandGroesse} />}
           {teilLage && !teilFenster && <TeilwegLeiste zustand={teilLage} onOeffnen={() => setTeilFenster(true)} />}
           {schmal && !mobilOk && (
             <Card style={{ padding: 20, marginBottom: 20, background: C.warnLight }}>
               <div style={{ fontSize: 14.5, fontWeight: 600, marginBottom: 6 }}>Für Tablet und Rechner ausgelegt</div>
               <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.5 }}>
                 Planung, Verwaltung und Abrechnung arbeiten mit breiten Tabellen. Auf dem Telefon ist
-                {istBetreiber ? " diese Konsole" : " „Meine Schichten"} die vorgesehene Ansicht — dort ist alles enthalten,
-                was im Dienst gebraucht wird.
+                {istBetreiber ? " alles bedienbar, auf einem breiteren Bildschirm aber übersichtlicher." : " „Meine Schichten“ die vorgesehene Ansicht — dort ist alles enthalten,"}
+                {istBetreiber ? "" : " was im Dienst gebraucht wird."}
               </div>
               {!istBetreiber && <div style={{ marginTop: 14 }}>
                 <Btn kind="primary" onClick={() => setView("meine")}>Zu meinen Schichten</Btn></div>}
             </Card>)}
+          <Suspense fallback={<AnsichtLadehinweis />}>
           {istBetreiber ? (
             detail ? <BetreiberDetail db={db} akt={akt} mandantId={detail} zurueck={() => setDetail(null)} /> : <>
               {aktiveView === "mandanten" && <BetreiberMandanten db={db} akt={akt} oeffne={setDetail} />}
@@ -1921,6 +2145,7 @@ function AppInnen() {
                   </Card>
                 </div>)}
               {aktiveView === "selbststarts" && <Selbststarts db={db} akt={akt} />}
+              {aktiveView === "einrichtungszugriff" && <Einrichtungszugriff modus="betreiber" db={db} />}
               {aktiveView === "demos" && <Demozugaenge />}
               {aktiveView === "adressen" && (
                 <div>
@@ -1930,28 +2155,44 @@ function AppInnen() {
                   <Adressaenderungen db={db} />
                 </div>)}
               {aktiveView === "rechnungen" && <BetreiberRechnungen db={db} akt={akt} />}
+              {aktiveView === "rabatte" && <BetreiberRabatte db={db} />}
               {aktiveView === "rechner" && <Mandantenrechner db={db} />}
+              {aktiveView === "grosskunden" && <BetreiberGrosskunden />}
             {aktiveView === "pakete" && <Pakete db={db} akt={akt} />}
             {aktiveView === "tarife" && <BetreiberTarife db={db} akt={akt} />}
+            {aktiveView === "meldungen" && <BetreiberMeldungen />}
+            {aktiveView === "sicherungen" && <BetreiberSicherungen sitz={sitz} />}
+            {aktiveView === "datenschutzbetreiber" && <BetreiberDatenschutz sitz={sitz} />}
+            {aktiveView === "loeschbuch" && <BetreiberLoeschbuch sitz={sitz} />}
+            {aktiveView === "rueckmeldungen" && <BetreiberRueckmeldungen />}
+            {aktiveView === "dienstmodelle" && <BetreiberDienstmodelle db={db} sitz={sitz} />}
             {aktiveView === "zweifaktor" && <BetreiberZweifaktor ui={{ H1, Card, CardHead, Btn, Inp, Field }} />}
             </>
           ) : (<>
             {aktiveView === "meine" && <MeineSchichten sitz={sitz} akt={akt} ym={ym} />}
-            {aktiveView === "lage" && <Lagebild sitz={sitz} oeffneTag={setTag} akt={akt} />}
-            {aktiveView === "plan" && <Monatsplan sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} akt={akt} schmal={schmal}
-              standortId={standortId} setStandortId={setStandortId} />}
+            {aktiveView === "lage" && <Lagebild sitz={sitz} oeffneTag={setTag} akt={akt} istTablet={istTablet} />}
+            {aktiveView === "plan" && <Monatsplan sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} akt={akt} schmal={schmal} gehZu={setView} istTablet={istTablet}
+              standortId={standortId} setStandortId={setStandortId} entwurf={<EntwurfAnsicht sitz={sitz} ym={ym} kontext={akt.entwurfKontext()} />} />}
             {aktiveView === "einsatz" && <Einsatzplan sitz={sitz} ym={ym} setYm={setYm} akt={akt} oeffnePerson={setPerson} />}
-            {aktiveView === "folge" && <Schichtfolge sitz={sitz} akt={akt} />}
+            {aktiveView === "folge" && <Schichtfolge sitz={sitz} akt={akt} istTablet={istTablet} />}
             {aktiveView === "dienste" && <Dienstarten sitz={sitz} akt={akt} />}
             {aktiveView === "antraege" && <AntraegeGeteilt sitz={sitz} akt={akt} />}
-            {aktiveView === "personal" && <Personal sitz={sitz} ym={ym} akt={akt} oeffnePerson={setPerson}
+            {aktiveView === "personal" && <Personal sitz={sitz} ym={ym} akt={akt} oeffnePerson={setPerson} istTablet={istTablet}
               standortId={standortId} setStandortId={setStandortId} />}
             {/* WP-18: Einladungen — nur mit Rollenvergabe und nicht im Demozugang; der Server prüft erneut. */}
+            {/* B3-2: gemeinsame Zugangscodes und Schritte zum persönlichen Zugang — nur die Leitung; der Server prüft erneut. */}
+            {aktiveView === "personal" && sitz.person && sitz.person.rolle === "leitung" && !(SP.zugangsdaten() || {}).demo
+              && <ZugangsUebergang sitz={sitz} oeffnePerson={setPerson} />}
             {aktiveView === "personal" && darf(sitz, "roles.assign") && !(SP.zugangsdaten() || {}).demo
               && <Einladungen sitz={sitz} />}
-            {aktiveView === "planstand" && <div><H1 rubrik="Planung"
-              sub="Jede Änderung nach der Freigabe im Vergleich zum damaligen Stand. Beantwortet die häufigste Frage im Schichtbetrieb.">
-              Planstand · {MON[Number(ym.slice(5)) - 1]} {ym.slice(0, 4)}</H1>
+            {aktiveView === "personal" && sitz.person && sitz.person.rolle === "leitung" && !(SP.zugangsdaten() || {}).demo
+              && <EigenenZugangSperren onAbmelden={akt.abmelden} />}
+            {/* Entscheidung 12.12.2026 19:00 Nr. 6: Zugangsliste — dieselbe Sicht wie Einladungen; der Server prüft erneut. */}
+            {aktiveView === "personal" && darf(sitz, "roles.assign") && !(SP.zugangsdaten() || {}).demo
+              && <Zugangsliste />}
+            {aktiveView === "planstand" && <div><H1 rubrik="Planung" right={<MonatsKnopf ym={ym} setYm={setYm} />}
+              sub="Jede Änderung nach der Freigabe, im Vergleich zum damaligen Stand.">
+              Planstand</H1>
               <Planstand sitz={sitz} ym={ym} akt={akt} /></div>}
             {aktiveView === "quals" && <Qualifikationsmatrix sitz={sitz} akt={akt} />}
             {aktiveView === "kompetenzen" && <Kompetenzen sitz={sitz} akt={akt} />}
@@ -1961,15 +2202,16 @@ function AppInnen() {
             {aktiveView === "bereitschaft" && <Bereitschaft sitz={sitz} akt={akt} oeffneTag={setTag} />}
             {aktiveView === "ablauf" && <Ablaufansicht sitz={sitz} akt={akt} gehZu={setView} />}
             {aktiveView === "handbuch" && <Handbuch sitz={sitz} akt={akt} gehZu={setView} />}
-            {aktiveView === "offene" && <OffeneSchichten sitz={sitz} akt={akt} gehZu={setView} />}
+            {aktiveView === "offene" && <OffeneSchichten sitz={sitz} akt={akt} gehZu={setView} istTablet={istTablet} />}
             {aktiveView === "einstellungen" && <Einstellungen sitz={sitz} akt={akt} gehZu={setView} />}
+            {aktiveView === "einrichtung" && <Einrichtungszugriff modus="kunde" sitz={sitz} />}
             {aktiveView === "hilfe" && <Hilfe sitz={sitz} gehZu={setView} />}
             {aktiveView === "datenschutz" && <div>
-              <H1 sub="Aufbewahrungsfristen, Löschlauf und Auskunft nach Artikel 15. Was hier steht, ist nachgerechnet — die Vorschau benutzt denselben Code wie die Ausführung.">
+              <H1 sub="Aufbewahrungsfristen, Löschlauf und Auskunft nach Artikel 15.">
                 Datenschutz</H1>
               <Datenschutz sitz={sitz} akt={akt} /></div>}
             {aktiveView === "rechtliches" && <div>
-              <H1 sub="Impressum, Datenschutzerklärung, Geschäftsbedingungen und die Unterlagen zur Auftragsverarbeitung. Änderungen an diesen Texten geschehen an einer Stelle — im Ordner rechtliches/ — und erscheinen hier.">
+              <H1 sub="Impressum, Datenschutzerklärung, Geschäftsbedingungen und Auftragsverarbeitung an einem Ort.">
                 Rechtliches</H1>
               <Rechtliches flaeche /></div>}
             {aktiveView === "selbstplan" && <Selbstplanung sitz={sitz} akt={akt} gehZu={setView} />}
@@ -1980,6 +2222,7 @@ function AppInnen() {
             {aktiveView === "uebergabe" && <Schichtuebergabe sitz={sitz} akt={akt} />}
             {aktiveView === "belastbarkeit" && <Belastbarkeit sitz={sitz} akt={akt} oeffneTag={setTag} />}
             {aktiveView === "mitnahme" && <Datenmitnahme sitz={sitz} akt={akt} />}
+            {aktiveView === "start" && <RueckmeldungErinnerung sitz={sitz} gehZu={setView} />}
             {aktiveView === "start" && <Prioritaeten sitz={sitz} akt={akt} gehZu={setView} oeffneTag={setTag} />}
             {aktiveView === "zeitachse" && <Zeitachse sitz={sitz} oeffneTag={setTag} akt={akt} />}
             {aktiveView === "aushang" && <SchwarzesBrett sitz={sitz} akt={akt} />}
@@ -1990,79 +2233,256 @@ function AppInnen() {
             {aktiveView === "verteilung" && <Verteilung sitz={sitz} ym={ym} />}
             {aktiveView === "jahr" && <Jahresansicht sitz={sitz} ym={ym} oeffnePerson={setPerson} />}
             {aktiveView === "buch" && <Dienstbuch sitz={sitz} akt={akt} />}
-            {aktiveView === "abrechnung" && <Abrechnungsdaten sitz={sitz} ym={ym} akt={akt} />}
-            {aktiveView === "pruef" && <Pruefung sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} />}
+            {aktiveView === "abrechnung" && <Abrechnungsdaten sitz={sitz} ym={ym} setYm={setYm} akt={akt} />}
+            {aktiveView === "pruef" && <Pruefung sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} akt={akt} />}
             {aktiveView === "brauswertung" && <BetriebsratAuswertung sitz={sitz} melde={melde} />}
+            {aktiveView === "brmodule" && <BetriebsratModule sitz={sitz} />}
             {aktiveView === "betrieb" && <Betrieb sitz={sitz} akt={akt} />}
+            {aktiveView === "module" && <ModulArbeitsplatz sitz={sitz} akt={akt} />}
+            {aktiveView === "modulplan" && <ModulPlanung sitz={sitz} akt={akt} />}
           </>)}
-          </main>
-            {/* Offen ist die Tour, wenn sie ausdrücklich offen steht — oder
-                wenn sie noch nie lief und nicht abbestellt wurde.
+          </Suspense>
+  </>);
+  const tabletNavEintraege = istBetreiber
+    ? nav.map(([id, label]) => ({ id, label, gruppe: "Betreiberkonsole", kuerzel: label.slice(0, 2).toUpperCase() }))
+    : bereiche.flatMap((b) => b.views.map(([id, label]) => ({
+      id,
+      label,
+      gruppe: b.label,
+      abzeichen: zaehler[id] > 0 ? zaehler[id] : undefined,
+      kuerzel: label.slice(0, 2).toUpperCase(),
+    })));
+  const aktNavLabel = (nav.find(([id]) => id === aktiveView) || [aktiveView, aktiveView])[1];
+  const aktThema = istBetreiber ? betreiberThema : sitz.person.thema;
+  const wechselThema = () => {
+    const neu = istDunkel() ? "hell" : "dunkel";
+    if (istBetreiber) setBetreiberThema(neu);
+    else akt.setzeMeineEinstellung("thema", neu);
+  };
+  const tourBlock = sitz.person && ((sitz.person.tour || {}).offen
+    || tourStartet(sitz.person, sitz.person.rolle || "mitarbeiter")) && (
+      <TourLeiste sitz={sitz} akt={akt} gehZu={setView} />
+    );
 
-                Der zweite Fall stand vorher nur in einem Effekt, der den
-                Zustand erst wegschreiben musste. Bei einem selbst angelegten
-                Betrieb entsteht die erste Person aber im selben Zug wie die
-                Anmeldung, und der Effekt kam dabei zu spät: Die Tour startete
-                genau dort nie, wo sie am nötigsten ist — beim allerersten
-                Öffnen eines leeren Betriebs. Nachgestellt und bestätigt.
-
-                Die Frage wird deshalb beim Darstellen gestellt, nicht in
-                einem Effekt daneben. Festgeschrieben wird der Zustand erst,
-                wenn die Person in der Tour etwas tut (WP-48-GB: Öffnen schreibt nicht). */}
-            {sitz.person && ((sitz.person.tour || {}).offen
-              || tourStartet(sitz.person, sitz.person.rolle || "mitarbeiter")) && (
-              <TourLeiste sitz={sitz} akt={akt} gehZu={setView} />)}
-        </div>
+  return (<BlattHinweis.Provider value={blattHinweis}>
+    <div className={`sw-root c15-hintergrund${dicht ? " dicht" : ""}${fokus ? " fokus" : ""}${breit && leisteZu ? " leiste-zu" : ""}${!istBetreiber && sitz.person.kontrastmodus ? " feldmodus" : ""}`}
+      data-tablet-aktiv={istTablet ? "ja" : undefined}>
+      {!istTablet && <GlasSchicht ansicht={aktiveView} feldmodus={!istBetreiber && !!sitz.person.kontrastmodus} />}
+      <style>{bauStyles()}</style>
+      <a href="#inhalt" className="sprung">Zum Inhalt springen</a>
+      <TabletNavigation
+        shellAktiv={istTablet}
+        eigenerHauptbereich
+        desktopStart={(<>
+    {seiteOffen && <button type="button" tabIndex={-1} className="seiten-abdunkelung nur-schmal"
+      aria-label={SEITENLEISTE_SCHLIESSEN} onClick={() => setSeiteOffen(false)} />}
+    <aside id={SEITENLEISTE_ID} className={`seitenleiste${seiteOffen ? " offen" : ""}`}
+      aria-label="Hauptnavigation">
+      <div className="marke">
+        {breit && leisteZu ? (
+          <Logo size={28} hell dunkel={istDunkel()} />
+        ) : (
+          <div className="marke-text" style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+            <MarkenLockup dunkel={istDunkel()} dunkleFlaeche hoehe={28} />
+            <div style={{ fontSize: 11.5, color: "var(--sl-schrift-fuss)",
+              whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {istBetreiber ? "Betreiberkonsole" : sitz.mandant.name}</div>
+          </div>
+        )}
       </div>
 
-      {tag && !istBetreiber && <Tagesdetail sitz={sitz} datum={tag} onClose={() => setTag(null)} akt={akt} />}
-      {imp && !istBetreiber && <Import sitz={sitz} akt={akt} onClose={() => setImp(false)} />}
-      {assist && !istBetreiber && <Assistent sitz={sitz} ym={ym} akt={akt} onClose={() => setAssist(false)} />}
+      {breit ? (
+        /* Ab 1025 px: die Bereiche, einmal (die Ansichten des Bereichs stehen in der Unterleiste der Kopfzeile). */
+        <div className="snav">
+          <Bereichsleiste zu={leisteZu} bereiche={istBetreiber ? [{ id: "betreiber", label: "Betreiberkonsole", views: nav }] : bereiche}
+            aktiveView={aktiveView} zaehler={zaehler} zaehlerWarn={zaehlerWarn}
+            onAnsicht={(id) => { setView(id); setDetail(null); }} />
+        </div>
+      ) : (
+      <nav className="snav" aria-label="Hauptnavigation">
+        {istBetreiber
+          ? nav.map(([id, label]) => (
+            <button key={id} className={`slink${aktiveView === id ? " on" : ""}`}
+              aria-current={aktiveView === id ? "page" : undefined}
+              onClick={() => { setView(id); setDetail(null); setSeiteOffen(false); }}>
+              <Icon n={TABLET_NAV_ICONS[id] || "raster"} size={18} /><span>{label}</span></button>))
+          : bereiche.map((b) => (
+            <div key={b.id}>
+              <div className="sgruppe">{b.label}</div>
+              {b.views.map(([id, label]) => {
+                const z = zaehler[id];
+                return (
+                  <button key={id} className={`slink${aktiveView === id ? " on" : ""}`}
+                    aria-current={aktiveView === id ? "page" : undefined}
+                    onClick={() => { setView(id); setDetail(null); setSeiteOffen(false); }}>
+                    <Icon n={TABLET_NAV_ICONS[id] || "raster"} size={18} /><span>{label}</span>
+                    {z > 0 && <span className={`zahl${zaehlerWarn[id] ? " warn" : ""}`}>{z}</span>}
+                  </button>);
+              })}
+            </div>))}
+      </nav>
+      )}
+
+      <div className="sfuss">
+        <div className="sfuss-zeile" style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ width: 30, height: 30, borderRadius: "var(--v4-r-klein)", flexShrink: 0, display: "flex",
+            alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700,
+            background: "var(--sl-kuerzel)", color: "var(--sl-schrift)" }}>{r.kurz}</span>
+          <div className="sfuss-name" style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 12.5, color: "var(--sl-schrift)", whiteSpace: "nowrap",
+              overflow: "hidden", textOverflow: "ellipsis" }}>
+              {istBetreiber ? "Betreiber" : `${sitz.person.vorname} ${sitz.person.nachname}`}</div>
+            <div style={{ fontSize: 11, color: "var(--sl-schrift-klein)" }}>{r.label}</div>
+          </div>
+          <button onClick={akt.abmelden} title="Abmelden" aria-label="Abmelden"
+            style={{ border: "none", background: "transparent", color: "var(--sl-schrift-fuss)",
+              cursor: "pointer", padding: 11, margin: -7, display: "flex" }}><Icon n="abmelden" size={18} /></button>
+        </div>
+      </div>
+    </aside>
+        </>)}
+        desktopKopf={(<>
+    <Kopfblock istBetreiber={istBetreiber}
+      betrieb={istBetreiber ? "Betreiberkonsole" : sitz.mandant.name}
+      bereiche={istBetreiber ? [{ id: "betreiber", label: "Betreiberkonsole", views: nav }] : bereiche}
+      aktiveView={aktiveView} zaehler={zaehler} zaehlerWarn={zaehlerWarn}
+      konto={{
+        name: istBetreiber ? "Betreiber" : `${sitz.person.vorname} ${sitz.person.nachname}`,
+        kurz: istBetreiber ? "BE" : (((sitz.person.vorname || " ")[0] + (sitz.person.nachname || " ")[0]).toUpperCase().trim() || r.kurz),
+        rolle: r.label }}
+      ungelesen={ungelesen}
+      breit={breit} leisteZu={leisteZu}
+      dicht={dicht} fokus={fokus} onFokus={setFokus}
+      onDicht={(an) => { setDicht(an); if (!istBetreiber) akt.setzeMeineEinstellung("dichte", an ? "kompakt" : "komfortabel"); }}
+      feldmodus={!istBetreiber && !!sitz.person.kontrastmodus}
+      onFeldmodus={istBetreiber ? undefined : (an) => akt.setzeKontrastmodus(an)}
+      thema={istBetreiber ? betreiberThema : sitz.person.thema}
+      onThema={istBetreiber ? setBetreiberThema : (v) => akt.setzeMeineEinstellung("thema", v)}
+      onAnsicht={(id) => { setView(id); setDetail(null); setSeiteOffen(false); }}
+      onSuche={() => setKmd(true)} onZurueck={akt.zurueck} onPostfach={() => setPostfach(true)}
+      onDrawer={breit ? leisteUmschalten : () => setSeiteOffen(!seiteOffen)} drawerOffen={breit ? !leisteZu : seiteOffen}
+      onAbmelden={akt.abmelden}
+      telefonansicht={nurMitarbeiter && rechnerAnsicht ? () => setRechnerAnsicht(false) : null} />
+
+    {fokus && (
+      <div style={{ padding: "10px 24px", background: C.accentLight,
+        borderBottom: `1px solid ${C.line}`, display: "flex", alignItems: "center", gap: 14 }}>
+        <span style={{ fontSize: 13, color: C.accent }}>Fokusmodus — Navigation ausgeblendet</span>
+        <Btn size="sm" onClick={() => setFokus(false)}>Fokus beenden</Btn>
+      </div>)}
+        </>)}
+        nachMain={tourBlock}
+        eintraege={tabletNavEintraege}
+        aktivId={aktiveView}
+        onAuswahl={(id) => { setView(id); setDetail(null); setSeiteOffen(false); }}
+        titel={aktNavLabel}
+        marke={istBetreiber ? "Betreiberkonsole" : sitz.mandant.name}
+        ariaLabel="Hauptnavigation"
+        glasIntensitaet={tabletGlas}
+        onGlasIntensitaetChange={setTabletGlas}
+        kopfAktionen={(
+          <>
+            <button type="button" className="tc-kopf-knopf" onClick={() => setKmd(true)} aria-label="Suchen" title="Suchen (Strg+K)">
+              <Icon n="suche" size={18} />
+            </button>
+            {!istBetreiber && (
+              <button type="button" className="tc-kopf-knopf" onClick={() => setPostfach(true)}
+                aria-label={`Mitteilungen${ungelesen > 0 ? `, ${ungelesen} ungelesen` : ""}`} title="Mitteilungen"
+                style={{ position: "relative" }}>
+                <Icon n="brief" size={18} />
+                {ungelesen > 0 && <span className="tc-nav-abzeichen" aria-hidden="true" style={{ position: "absolute", top: 4, right: 4, minWidth: 16, height: 16, padding: "0 4px", fontSize: 10 }}>{ungelesen}</span>}
+              </button>
+            )}
+            <button type="button" className="tc-kopf-knopf" onClick={wechselThema}
+              aria-label={aktThema === "dunkel" || istDunkel() ? "Helles Thema" : "Dunkles Thema"}
+              title={aktThema === "dunkel" || istDunkel() ? "Helles Thema" : "Dunkles Thema"}>
+              <Icon n={istDunkel() ? "sonne" : "mond"} size={18} />
+            </button>
+            <button type="button" className="tc-kopf-knopf" onClick={akt.abmelden} aria-label="Abmelden" title="Abmelden">
+              <Icon n="abmelden" size={18} />
+            </button>
+          </>
+        )}
+        fuss={(
+          <div style={{ fontSize: 12, color: "var(--tc-dim)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {istBetreiber ? "Betreiber" : `${sitz.person.vorname} ${sitz.person.nachname}`}
+            </span>
+            <span style={{ fontWeight: 600 }}>{r.kurz}</span>
+          </div>
+        )}
+      >
+        <main className="bereich" id="inhalt" tabIndex={-1}
+          data-ansicht={aktiveView}
+          aria-label={`Ansicht ${aktNavLabel}`}>
+          {!istBetreiber && SP.zugangsdaten()?.demo !== true && <Testablauf mandant={sitz.mandant} darfEinrichten={darf(sitz, "org.edit")} />}
+          <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />
+          {nichtGespeichertLeiste}
+          {hauptInhalt}
+        </main>
+      </TabletNavigation>
+
+      <Suspense fallback={<AnsichtLadehinweis kompakt />}>
+        {tag && !istBetreiber && <Tagesdetail sitz={sitz} datum={tag} onClose={() => setTag(null)} akt={akt} />}
+        {imp && !istBetreiber && <Import sitz={sitz} akt={akt} onClose={() => setImp(false)} />}
+        {assist && !istBetreiber && <Assistent sitz={sitz} ym={ym} akt={akt} gehZu={setView} onClose={() => setAssist(false)} />}
+      </Suspense>
       {!istBetreiber && <Kommandoleiste sitz={sitz} nav={nav} akt={akt} offen={kmd}
         onClose={() => setKmd(false)} gehZu={(v) => { setView(v); setDetail(null); }}
         oeffneTag={setTag} oeffnePerson={setPerson} />}
-      {wunschDlg && !istBetreiber && <Wunschdienste sitz={sitz} akt={akt} personId={wunschDlg}
-        onClose={() => setWunschDlg(null)} />}
-      {notizDlg && !istBetreiber && <Notizen sitz={sitz} akt={akt} schluessel={notizDlg.k}
-        titel={notizDlg.t} onClose={() => setNotizDlg(null)} />}
-      {mehrfach && !istBetreiber && <Mehrfach sitz={sitz} akt={akt} onClose={() => setMehrfach(false)} />}
-      {(einf || (!istBetreiber && sitz.person.einfuehrung && !sitz.person.einfuehrung.erledigt)) && !istBetreiber && (
-        <Einfuehrung sitz={sitz} akt={akt} gehZu={setView} onClose={() => setEinf(false)} />)}
+      <Suspense fallback={<AnsichtLadehinweis kompakt />}>
+        {wunschDlg && !istBetreiber && <Wunschdienste sitz={sitz} akt={akt} personId={wunschDlg}
+          onClose={() => setWunschDlg(null)} />}
+        {notizDlg && !istBetreiber && <Notizen sitz={sitz} akt={akt} schluessel={notizDlg.k}
+          titel={notizDlg.t} onClose={() => setNotizDlg(null)} />}
+        {mehrfach && !istBetreiber && <Mehrfach sitz={sitz} akt={akt} onClose={() => setMehrfach(false)} />}
+        {(einf || (!istBetreiber && sitz.person.einfuehrung && !sitz.person.einfuehrung.erledigt)) && !istBetreiber && (
+          <Einfuehrung sitz={sitz} akt={akt} gehZu={setView} onClose={() => setEinf(false)} />)}
+      </Suspense>
       {verfDlg && !istBetreiber && <Verfuegbarkeit sitz={sitz} akt={akt} personId={verfDlg} onClose={() => setVerfDlg(null)} />}
-      {nwDlg && !istBetreiber && <NachweisPflege sitz={sitz} akt={akt} personId={nwDlg.pid} qualId={nwDlg.qid}
-        onClose={() => setNwDlg(null)} />}
-      {wizard && !istBetreiber && <Assistent2 sitz={sitz} akt={akt} onClose={() => setWizard(false)} />}
-      {schnell && !istBetreiber && <Schnellbesetzung sitz={sitz} datum={schnell.datum} dienstId={schnell.dienstId}
-        akt={akt} onClose={() => setSchnell(null)} />}
-      {eskal && !istBetreiber && <Eskalation sitz={sitz} datum={eskal.datum} dienstId={eskal.dienstId} akt={akt} onClose={() => setEskal(null)} />}
-      {ausgl && !istBetreiber && <AusgleichPlanen sitz={sitz} personId={ausgl} akt={akt} onClose={() => setAusgl(null)} />}
-      {krank && !istBetreiber && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} onClose={() => setKrank(null)} />}
-      {postfach && !istBetreiber && <Nachrichten sitz={sitz} akt={akt} onClose={() => { akt.alleGelesen(); setPostfach(false); }} />}
+      <Suspense fallback={<AnsichtLadehinweis kompakt />}>
+        {nwDlg && !istBetreiber && <NachweisPflege sitz={sitz} akt={akt} personId={nwDlg.pid} qualId={nwDlg.qid}
+          onClose={() => setNwDlg(null)} />}
+        {wizard && !istBetreiber && <Assistent2 sitz={sitz} akt={akt} onClose={() => setWizard(false)} />}
+        {schnell && !istBetreiber && <Schnellbesetzung sitz={sitz} datum={schnell.datum} dienstId={schnell.dienstId}
+          akt={akt} onClose={() => setSchnell(null)} />}
+        {eskal && !istBetreiber && <Eskalation sitz={sitz} datum={eskal.datum} dienstId={eskal.dienstId} akt={akt} onClose={() => setEskal(null)} />}
+        {ausgl && !istBetreiber && <AusgleichPlanen sitz={sitz} personId={ausgl} akt={akt} onClose={() => setAusgl(null)} />}
+        {krank && !istBetreiber && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} onClose={() => setKrank(null)} />}
+        {postfach && !istBetreiber && <Nachrichten sitz={sitz} akt={akt} onClose={() => { akt.alleGelesen(); setPostfach(false); }} />}
+      </Suspense>
       {person && !istBetreiber && <Personalakte sitz={sitz} personId={person} ym={ym} onClose={() => setPerson(null)} akt={akt} />}
       {/* Der Warndialog steht zuletzt: Er öffnet sich aus anderen Blättern
           heraus (Krankmeldung, Personalakte) und muss über ihnen liegen. */}
       {warnung && !istBetreiber && <Warndialog sitz={sitz} vorgang={warnung} onClose={() => setWarnung(null)} />}
+      {!istBetreiber && <Einteilungsfragen fragen={einteilungsfragen} setFragen={setEinteilungsfragen}
+        m={sitz.mandant} akt={akt} />}
+      {!istBetreiber && <RuheWarnung warnungen={ruheWarnungen} onClose={() => setRuheWarnungen([])} />}
 
       <Sheet open={!!ausgabe} onClose={() => setAusgabe(null)} titel={ausgabe ? ausgabe.titel : ""} width={740}>
-        {ausgabe && (<>
+        {/* W153: Ein Hinweis (z. B. Löschlauf „Nicht ausführbar“) ist Lesetext, keine Datei zum Kopieren — ohne Feld, ohne Knopf. */}
+        {ausgabe && ausgabe.hinweis && String(ausgabe.inhalt).split("\n\n").map((absatz, i) => <p key={i}>{absatz}</p>)}
+        {ausgabe && !ausgabe.hinweis && (<>
           <div style={{ fontSize: 13.5, color: C.dim, marginBottom: 14, lineHeight: 1.5 }}>
             In dieser Umgebung lässt sich keine Datei speichern. Inhalt markieren und kopieren.</div>
           <textarea readOnly value={ausgabe.inhalt} onFocus={(e) => e.target.select()} className="inp"
             style={{ height: 340, fontFamily: "ui-monospace, monospace", fontSize: 12 }} /></>)}
+        {ausgabe && ausgabe.begleit && <textarea readOnly rows={8} value={ausgabe.begleit} aria-label="Begleitdatei: nicht geprüfte Ist-Zeiten" onFocus={(e) => e.target.select()} className="inp" />}
       </Sheet>
 
-      {tabs.length > 0 && (
-        <nav className="tabbar">
+      {!istTablet && tabs.length > 0 && (
+        <nav className="tabbar" aria-label="Schnellnavigation">
           {tabs.map(([id, label, glyph]) => (
-            <button key={id} className={aktiveView === id ? "on" : ""} onClick={() => { setView(id); setDetail(null); }}>
+            <button key={id} className={aktiveView === id ? "on" : ""}
+              aria-current={aktiveView === id ? "page" : undefined} onClick={() => { setView(id); setDetail(null); }}>
               <Icon n={glyph} size={20} />{label}</button>))}
           {!istBetreiber && <button onClick={() => setPostfach(true)}>
             <span className="glyph" style={{ position: "relative", display: "flex" }}><Icon n="brief" size={20} />
               {ungelesen > 0 && <span style={{ position: "absolute", top: -4, right: -8, minWidth: 15, height: 15,
-                borderRadius: "var(--v4-r-pille)", background: C.danger, color: istDunkel() ? C.bg : "#fff", fontSize: 9.5, fontWeight: 700,
-                display: "flex", alignItems: "center", justifyContent: "center", padding: "0 3px" }}>{ungelesen}</span>}
+                borderRadius: "var(--v4-r-pille)", background: C.danger, color: "var(--v4-auf-akzent, var(--c-auf-akzent))", fontSize: 9.5, fontWeight: 700,
+                display: "flex", alignItems: "center", justifyContent: "center", padding: "0 3px" }}>{ungelesen}<span className="nurLeser"> ungelesen, </span></span>}
             </span>Post</button>}
-          {!istBetreiber && <button onClick={() => akt.oeffneKrankmeldung(sitz.person.id)}>
+          {!istBetreiber && sitz.person.rolle !== "betriebsrat" && <button onClick={() => akt.oeffneKrankmeldung(sitz.person.id)}>
             <span className="glyph" style={{ color: C.danger, display: "flex" }}><Icon n="krank" size={20} /></span>Krank</button>}
         </nav>)}
 
@@ -2090,9 +2510,9 @@ function AppInnen() {
           }} />)}
 
       {fachFrage && sitz && sitz.mandant && (
-        <Bestaetigungsfrage lage={fachFrage} m={sitz.mandant}
+        <Bestaetigungsfrage lage={fachFrage} m={sitz.mandant} rolle={krankRolle(sitz)}
           onSchliessen={() => { setFachFrage(null); melde("Nicht gespeichert — die Änderung braucht eine Bestätigung."); }}
-          onBestaetigen={(gelesen, gesammelt) => {
+          onBestaetigen={(gelesen, gesammelt, begruendung) => {
             /* Die Einträge kommen ins Bestätigungsprotokoll; die Änderung des
                Bestands löst den nächsten Speichervorgang aus — mit Bestätigung. */
             if (gesammelt) {
@@ -2107,21 +2527,51 @@ function AppInnen() {
             }
             const wer = { personId: sitz.person.id, name: `${sitz.person.vorname} ${sitz.person.nachname}`, rolle: sitz.person.rolle };
             const best = { eintraege: fachFrage.fachbefunde.map((f) => ({ personId: f.personId, datum: f.datum, dienstId: f.dienstId,
-              befunde: f.befunde })), gelesen, grundArt: null };
+              befunde: f.befunde })), gelesen, grundArt: begruendung ? "sonstiges" : null, grundText: begruendung };
             setDb((alt) => ({ ...alt, mandanten: alt.mandanten.map((mm) => (mm.id === sitz.mandant.id
               ? bestaetigungVermerken(mm, best, wer, "speichern") : mm)) }));
             setFachFrage(null);
           }} />)}
 
-      {hinweis && (
-        <div className="toast" role="status" aria-live="polite">
+      {/* W196 (F31 b): je vergangener Zelle ein Pflicht-Grund (bestehende Bausteine); kein Konfliktfenster. Abgeschlossener Monat: nur die Meldung. */}
+      {nachtragFrage && (
+        <Fenster titel="Plan-Nachtrag" onClose={() => { setNachtragFrage(null); setNichtGespeichert(SP.ausstehend()); }}>
+          <div style={{ padding: "12px 24px 24px" }}>
+            <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: "0 0 12px" }}>{nachtragFrage.text}</p>
+            {nachtragFrage.zellen.map((z) => {
+              const [pid, tag] = z.split("|");
+              const pp = sitz && sitz.mandant ? sitz.mandant.personen.find((x) => x.id === pid) : null;
+              return (<Field key={z} label={`Grund: ${pp ? `${pp.vorname} ${pp.nachname}` : "Person"}, ${tag.split("-").reverse().join(".")}`}>
+                <textarea className="inp" rows={2} required maxLength={NACHTRAG_GRUND_MAX} value={(nachtragFrage.gruende || {})[z] || ""}
+                  onChange={(e) => { const v = e.target.value; setNachtragFrage((f) => (f ? { ...f, gruende: { ...(f.gruende || {}), [z]: v } } : f)); }} />
+              </Field>);
+            })}
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <Btn onClick={() => { setNachtragFrage(null); setNichtGespeichert(SP.ausstehend()); }}>{nachtragFrage.zellen.length ? "Abbrechen" : "Schließen"}</Btn>
+              {nachtragFrage.zellen.length > 0 && (
+                <Btn kind="primary" disabled={nachtragFrage.zellen.some((z) => !String((nachtragFrage.gruende || {})[z] || "").trim())}
+                  onClick={() => { const g = nachtragFrage.gruende || {}; setNachtragFrage(null);
+                    SP.nachtragSenden(g).then(
+                      (r) => { if (r && r.ok) melde("Gespeichert — mit Plan-Nachtrag."); },
+                      (e) => melde(`Speichern fehlgeschlagen: ${String((e && e.message) || e)}`),
+                    ); }}>Mit Grund speichern</Btn>)}
+            </div>
+          </div>
+        </Fenster>)}
+      {/* W196 Ende */}
+
+      <RueckfrageHost />
+
+      {/* Die Live-Region steht immer im Dokument (wie in der Telefonschale): eine erst mit dem Text entstehende wird oft überhört. */}
+      <div role="status" aria-live="polite">{hinweis && (
+        <div className="toast">
           <span style={{ flex: 1 }}>{hinweis}</span>
-          {verlauf.current.length > 0 && (<>
+          {angebot && verlauf.current[0] === angebot && (<>
             <button onClick={() => { akt.zurueck(); setHinweis(null); }}>Rückgängig</button>
             <span className="toast-uhr"><i /></span>
           </>)}
-        </div>)}
-    </div>);
+        </div>)}</div>
+    </div></BlattHinweis.Provider>);
 }
 
 /** Öffentlicher Einstieg — der Fehlerauffang liegt über allem. */
@@ -2140,7 +2590,7 @@ export default function App() {
    Ansichten aus F1/F2 und die Konstruktoren, mit denen die Oberfläche selbst
    Betriebe und Personen anlegt — damit die Prüfung echte Komponenten mit
    echten Daten rendert statt den Quelltext zu durchsuchen. */
-export { SicherungenVerwalten, bauStyles };
+export { SicherungenVerwalten, bauStyles, AnsichtLadehinweis };
 export { BestaetigungsText } from "./ansichten/bestaetigungstext.jsx";
 export { verknuepfungFuer, Monatsabschluss, Stempeluhr, MStempel, KorrekturKarte, KorrekturAntraege, KorrekturOffene, ZeitFormular, korrekturMeldung, Einstellungen, hindernisBefunde, hindernisse, schutzSperre, MeineSchichten, Personalakte, MHeute, Tagesstart, Prioritaeten, leererMandant, zugangsPerson, urlaubshinweiseAnlegen,
   istStunden, stundenkonto, zuschlagStunden, zuschlagWert, datevSaetze, datevCSV, lohnausgabeText, Abrechnungsdaten, StempelBefunde, UngeplantHinweis,

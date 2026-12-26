@@ -14,7 +14,7 @@
    Betriebsvereinbarungen können strenger sein; deren Werte kommen aus den
    Einstellungen des Betriebs und überschreiben die Vorgaben.
    ========================================================================== */
-import { pad, iso, pISO, addDays, tagUTC, dow, toMin, dauer, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
+import { pad, iso, pISO, addDays, tagUTC, tagNr, tagAus, dow, toMin, dauer, zweiterAbschnittLage, ohneZeiten, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
 /* Die Schutzprüfung und ihre Zeit-Helfer stehen seit WP-11 in
    server/lib/schutzpruefung.mjs — eine Fassung für Oberfläche und Server. */
 export { pad, iso, pISO, addDays, dow, toMin, dauer, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig };
@@ -78,9 +78,23 @@ export const REGELSTAND = {
 /** Kurzform für Einträge, die den Stand mitführen. */
 export const regelstandKennung = () => REGELSTAND.version;
 
-export const between = (a, b) => Math.round((tagUTC(b) - tagUTC(a)) / 86400000);   // ohne Zeitzone (WP-22)
+export const between = (a, b) => {
+  const na = tagNr(a);
+  const nb = tagNr(b);
+  return Number.isInteger(na) && Number.isInteger(nb) ? nb - na : Math.round((tagUTC(b) - tagUTC(a)) / 86400000);
+};   // ohne Zeitzone (WP-22)
 export const dim_ = (y, m) => new Date(y, m + 1, 0).getDate();
 export const montag = (s) => addDays(s, -dow(s));
+
+/** ISO-Kalenderwoche eines Datums (JJJJ-MM-TT). */
+export function isoKw(datum) {
+  const [j, mo, t] = String(datum).split("-").map(Number);
+  const d = new Date(Date.UTC(j, mo - 1, t));
+  const wt = (d.getUTCDay() + 6) % 7;            // Montag = 0
+  d.setUTCDate(d.getUTCDate() - wt + 3);          // Donnerstag derselben Woche
+  const erster = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+  return 1 + Math.round(((d.getTime() - erster.getTime()) / 86400000 - 3 + ((erster.getUTCDay() + 6) % 7)) / 7);
+}
 
 /* --------------------------------------------------------------------------
    DIENSTE
@@ -88,6 +102,7 @@ export const montag = (s) => addDays(s, -dow(s));
 
 /** Anwesenheit von Beginn bis Ende, ohne Pausenabzug. */
 export function brutto(d) {
+  if (ohneZeiten(d)) return 0;
   let x = toMin(d.ende) - toMin(d.start);
   if (x <= 0) x += 1440;
   return x / 60;
@@ -99,6 +114,7 @@ export function brutto(d) {
  */
 export function fenster(datum, d) {
   const basis = between("2000-01-01", datum) * 1440;
+  if (ohneZeiten(d)) return [basis, basis];
   const start = basis + toMin(d.start);
   let ende = basis + toMin(d.ende);
   if (ende <= start) ende += 1440;
@@ -190,9 +206,54 @@ export function uhrversatz(von, bis) {
  * Bezahlte Stunden eines Dienstes an einem bestimmten Tag — mit der
  * Sommerzeit. Für alle Tage außer zweien im Jahr dasselbe wie dauer().
  */
+const DAUER_AM_CACHE = new Map();
+const DST_SONNTAGE = new Map();
+function dstSonntage(jahr) {
+  let s = DST_SONNTAGE.get(jahr);
+  if (s === undefined) {
+    s = [tagNr(letzterSonntag(jahr, 3)), tagNr(letzterSonntag(jahr, 10))];
+    DST_SONNTAGE.set(jahr, s);
+  }
+  return s;
+}
+const MONATSTAGE_RW = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const ziffRW = (c) => c >= 48 && c <= 57;
 export function dauerAm(datum, d) {
+  if (d && !d.zweiterAbschnitt && typeof d.start === "string" && typeof d.ende === "string") {
+    if (typeof datum === "string" && datum.length === 10 && datum.charCodeAt(4) === 45 && datum.charCodeAt(7) === 45) {
+      const c0 = datum.charCodeAt(0), c1 = datum.charCodeAt(1), c2 = datum.charCodeAt(2), c3 = datum.charCodeAt(3);
+      const c5 = datum.charCodeAt(5), c6 = datum.charCodeAt(6), c8 = datum.charCodeAt(8), c9 = datum.charCodeAt(9);
+      if (ziffRW(c0) && ziffRW(c1) && ziffRW(c2) && ziffRW(c3) && ziffRW(c5) && ziffRW(c6) && ziffRW(c8) && ziffRW(c9)) {
+        const jahr = (c0 - 48) * 1000 + (c1 - 48) * 100 + (c2 - 48) * 10 + (c3 - 48);
+        const mo = (c5 - 48) * 10 + (c6 - 48);
+        const tag = (c8 - 48) * 10 + (c9 - 48);
+        const maxTag = mo === 2 && ((jahr % 4 === 0 && jahr % 100 !== 0) || jahr % 400 === 0) ? 29 : MONATSTAGE_RW[mo];
+        if (jahr >= 2000 && jahr <= 2999 && mo >= 1 && mo <= 12 && tag >= 1 && tag <= maxTag) {
+          /* DST-Sprünge in Europe/Berlin liegen immer am letzten Sonntag im März/Oktober (≥ 25.); ds−1 ist ≥ 24. */
+          if ((mo !== 3 && mo !== 10) || tag <= 23) return dauer(d);
+          const n = tagNr(datum);
+          if (Number.isInteger(n)) {
+            const ds = dstSonntage(jahr);
+            if (n !== ds[0] - 1 && n !== ds[0] && n !== ds[1] - 1 && n !== ds[1]) return dauer(d);
+          }
+        }
+      }
+    }
+    const k = `${datum}|${d.start}|${d.ende}|${d.pause || 0}`;
+    const hit = DAUER_AM_CACHE.get(k);
+    if (hit !== undefined) return hit;
+    const [von, bis] = fenster(datum, d);
+    const versatz = uhrversatz(von, bis);
+    const res = !versatz ? dauer(d) : Math.round((dauer(d) + versatz / 60) * 100) / 100;
+    if (DAUER_AM_CACHE.size > 4096) DAUER_AM_CACHE.clear();
+    DAUER_AM_CACHE.set(k, res);
+    return res;
+  }
   const [von, bis] = fenster(datum, d);
-  const versatz = uhrversatz(von, bis);
+  /* Geteilter Dienst (E-6 D-1): auch ein Uhrsprung im zweiten Abschnitt zählt. */
+  const z = zweiterAbschnittLage(d);
+  const basis = between("2000-01-01", datum) * 1440;
+  const versatz = uhrversatz(von, bis) + (z ? uhrversatz(basis + z.von, basis + z.bis) : 0);
   if (!versatz) return dauer(d);
   return Math.round((dauer(d) + versatz / 60) * 100) / 100;
 }
@@ -228,22 +289,85 @@ export function pausePflicht(arbeitsstunden, jugendlich = false) {
  * Reicht die eingetragene Pause?
  * Gerechnet wird gegen die Anwesenheit, nicht gegen die bezahlte Zeit —
  * die Pause ist ja gerade das, was dazwischen liegt.
+ * Mit `datum` (JJJJ-MM-TT) wird ein Uhrsprung (Sommer-/Winterzeit) berücksichtigt.
  */
-export function pauseGenuegt(d, jugendlich = false) {
-  const anwesend = brutto(d);
+export function pauseGenuegt(d, jugendlich = false, datum = null) {
+  if (!d || typeof d !== "object") return false;
+  if (d.pause !== undefined && d.pause !== null && (typeof d.pause !== "number" || !Number.isFinite(d.pause) || d.pause < 0)) return false;
+  const anwesend = datum ? pausenAnwesenheitAm(datum, d) : pausenAnwesenheit(d);
   const noetig = pausePflicht(anwesend - (d.pause || 0) / 60, jugendlich);
-  return (d.pause || 0) >= noetig;
+  return (d.pause || 0) + pausenLuecke(d) >= noetig;
+}
+
+/** Lage des gültigen zweiten Abschnitts relativ zum ersten: { s1, e1, von, bis } in Minuten, sonst null. */
+function geteiltLage(d) {
+  const z = zweiterAbschnittLage(d);
+  if (!z) return null;
+  const s1 = toMin(d.start);
+  let e1 = toMin(d.ende);
+  if (e1 <= s1) e1 += 1440;
+  return { s1, e1, von: z.von, bis: z.bis };
+}
+
+/**
+ * Lücke eines geteilten Dienstes, die als Ruhepause zählt (W13 L-3): ihre Länge in Minuten, wenn sie mindestens
+ * 15 Minuten lang ist, sonst 0 (dann ist sie Arbeitszeit, W13 L-1). Ohne zweiten Abschnitt 0.
+ */
+export function pausenLuecke(d) {
+  const g = geteiltLage(d);
+  if (!g) return 0;
+  const luecke = g.von - g.e1;
+  return luecke >= GETEILT_LUECKE_PAUSE_MIN ? luecke : 0;
+}
+
+/** Lücke eines geteilten Dienstes, ab der sie als Ruhepause zählt (§ 4 ArbZG: Ruhepausen von mindestens 15 Minuten). */
+export const GETEILT_LUECKE_PAUSE_MIN = 15;
+
+/**
+ * Anwesenheit für die Pausenpflicht in Stunden (W13 L-1, L-3). Ohne gültigen zweiten Abschnitt: brutto. Mit zweitem
+ * Abschnitt zählen immer beide Abschnitte. Eine Lücke unter 15 Minuten ist keine Ruhepause und zählt mit (beide Abschnitte
+ * samt Lücke); ab 15 Minuten zählt sie nicht als Anwesenheit, sondern als Pause (pausenLuecke).
+ */
+export function pausenAnwesenheit(d) {
+  const g = geteiltLage(d);
+  if (!g) return brutto(d);
+  return pausenLuecke(d) > 0 ? (g.e1 - g.s1 + g.bis - g.von) / 60 : (g.bis - g.s1) / 60;
+}
+
+/**
+ * Anwesenheit für die Pausenpflicht an einem bestimmten Tag, mit Sommerzeit.
+ * Ohne `datum` oder ohne Zeiten identisch zu `pausenAnwesenheit(d)`.
+ */
+export function pausenAnwesenheitAm(datum, d) {
+  if (!datum || ohneZeiten(d)) return pausenAnwesenheit(d);
+  const g = geteiltLage(d);
+  if (!g) return Math.max(0, bruttoAm(datum, d));
+  const [von, bis] = fenster(datum, d);
+  const basis = between("2000-01-01", datum) * 1440;
+  const versatz = uhrversatz(von, bis) + uhrversatz(basis + g.von, basis + g.bis);
+  const min = (pausenLuecke(d) > 0 ? g.e1 - g.s1 + g.bis - g.von : g.bis - g.s1) + versatz;
+  return Math.max(0, min) / 60;
 }
 
 /* --------------------------------------------------------------------------
    § 5 ArbZG — RUHEZEIT
 
-   Elf Stunden ununterbrochen nach Beendigung der täglichen Arbeitszeit. In
-   Krankenhäusern und Pflegeeinrichtungen darf auf zehn verkürzt werden, wenn
-   der Ausgleich innerhalb eines Kalendermonats oder von vier Wochen erfolgt
-   (§ 5 Abs. 2) — aber nur als belegte Ausnahme mit Voraussetzungen und
-   Ausgleich. Dafür gibt es noch kein Datenmodell (eigenes Konzept:
-   docs/acc45/KONZEPT-ARBEITSZEIT-AUSNAHMEN.md, Freigabe offen). Darum gilt
+   Elf Stunden ununterbrochen nach Beendigung der täglichen Arbeitszeit —
+   beim geteilten Dienst ab Ende des letzten Abschnitts (ruhezeitStunden,
+   die eine Rechnung für alle Wege, Betreiberentscheidung 12.12.2026).
+   § 5 Abs. 2 erlaubt in den dort genannten Bereichen (Krankenhäuser und
+   andere Einrichtungen zur Behandlung, Pflege und Betreuung von Personen,
+   Gaststätten und andere Einrichtungen zur Bewirtung und Beherbergung,
+   Verkehrsbetriebe, Rundfunk, Landwirtschaft, Tierhaltung) eine Verkürzung
+   um höchstens eine Stunde, wenn jede Verkürzung innerhalb eines
+   Kalendermonats oder von vier Wochen durch eine andere Ruhezeit von
+   mindestens zwölf Stunden ausgeglichen wird — keine pauschale
+   Zehn-Stunden-Regel. Die Prüfung der Voraussetzungen steht in
+   ruhezeit-ausnahme.mjs (hinterlegt am Betrieb, nur org.edit): Bei
+   erfülltem oder eingeplantem Ausgleich wird aus der Sperre der Einteilung
+   ein bestätigungspflichtiger Befund (ruhezeitAbs2, fachpruefung.mjs), die
+   Planfreigabe ordnet die Zustände ein; die Grenze unten senkt sie
+   nicht (Konzept: docs/acc45/KONZEPT-ARBEITSZEIT-AUSNAHMEN.md). Darum gilt
    (Betreiberentscheidung 2026-11-29) für JEDE Ruhezeitprüfung die eine
    Rechnung ruhezeitLage: Die Einstellung des Betriebs darf die Grenze nur
    anheben, nie senken; fehlt sie oder ist sie ungültig, gelten die 11 h
@@ -280,6 +404,24 @@ export function ruhezeitLage(einstellung) {
 /** Nur die wirksame Grenze in Stunden (ruhezeitLage). */
 export const ruhezeitWirksam = (einstellung) => ruhezeitLage(einstellung).stunden;
 
+/**
+ * Reifeprüfung für `einstellungen.ruhezeit` (streng fail-closed, keine still erfundene Vorgabe):
+ * Zulässig ist nur eine endliche Zahl (Typ `number`) zwischen `RUHEZEIT_GESETZ` (11 h) und `RUHEZEIT_EINSTELLUNG_MAX` (24 h).
+ * Fehlt der Wert oder ist er nicht-numerisch, `NaN`, `Infinity`, negativ, 0, unter 11 oder über 24, gilt er als blockierend unzulässig.
+ * @param {unknown} einstellung
+ * @returns {{ gueltig: boolean, wert: number | null, grund: null | "fehlt" | "ungueltig" | "unter", hinweis: string | null }}
+ */
+export function ruhezeitReifeLage(einstellung) {
+  const G = RUHEZEIT_GESETZ, MAX = RUHEZEIT_EINSTELLUNG_MAX;
+  if (einstellung === undefined || einstellung === null || (typeof einstellung === "string" && einstellung.trim() === ""))
+    return { gueltig: false, wert: null, grund: "fehlt", hinweis: `Die Einstellung „ruhezeit“ fehlt (erforderlich: Zahl ${G} bis ${MAX} h).` };
+  if (typeof einstellung !== "number" || !Number.isFinite(einstellung) || einstellung <= 0 || einstellung > MAX)
+    return { gueltig: false, wert: null, grund: "ungueltig", hinweis: `Die Einstellung „ruhezeit“ ist ungültig (erforderlich: Zahl ${G} bis ${MAX} h).` };
+  if (einstellung < G)
+    return { gueltig: false, wert: null, grund: "unter", hinweis: `Die Einstellung „ruhezeit“ (${ruheZahl(einstellung)} h) liegt unter den gesetzlichen ${G} h (§ 5 Abs. 1 ArbZG).` };
+  return { gueltig: true, wert: einstellung, grund: null, hinweis: null };
+}
+
 /* --------------------------------------------------------------------------
    SCHREIBEN DER EINSTELLUNG (Review B zu #631, Betreiberentscheidung 2026-11-29)
    „Keine unbelegte Ruhezeitverkürzung als zulässig behandeln": Ein NEU
@@ -294,6 +436,27 @@ export const ruhezeitWirksam = (einstellung) => ruhezeitLage(einstellung).stunde
    -------------------------------------------------------------------------- */
 /** Stabile Kennung der Absage (422) am Schreibweg; die Oberfläche erkennt sie nur am Code, nie am Text. */
 export const RUHEZEIT_UNGUELTIG_CODE = "RUHEZEIT_EINSTELLUNG_UNGUELTIG";
+
+/** Stabile Kennung einer Absage (403) wegen einer sperrenden Regel (Ruhezeit, Schutz, Qualifikation …) — nicht wegen
+    der Rolle (W1-Livelauf 2026-12-03, Befund 5). Die Oberfläche erkennt sie nur am Code; der Grund steht in `text`. */
+export const REGEL_SPERRE_CODE = "REGEL_SPERRE";
+export const REGEL_SPERRE_FEHLER = "Eine Regel lässt diese Änderung nicht zu.";
+/** Absagen (403), weil ein Eintrag fest ist — abgeschlossene Übergabe (E-11), Dienstbuch (M-8) — oder ein neuer
+    Dienstbucheintrag so nicht geht (Datum, Art, Bezug). Nicht die Rolle (W1-Livelauf, wie Befund 5). Code → `fehler`. */
+export const EINTRAG_FEST_CODES = Object.freeze({
+  UEBERGABE_UNVERAENDERLICH: "Abgeschlossene Übergaben sind unveränderlich.",
+  DIENSTBUCH_UNVERAENDERLICH: "Dienstbucheinträge sind unveränderlich.",
+  DIENSTBUCH_EINTRAG_UNGUELTIG: "Dieser Dienstbucheintrag ist so nicht möglich.",
+});
+export const eintragFestFehler = (code) => (typeof code === "string" && Object.prototype.hasOwnProperty.call(EINTRAG_FEST_CODES, code)
+  ? EINTRAG_FEST_CODES[code] : null);
+
+/* W1-Livelauf 2026-12-03 (Muster wie oben): Ein Branchenmodul wirkt im Betrieb nicht (nicht gebucht, aus, in Vorbereitung,
+   ohne Mitbestimmungsbestätigung). Die Absage ist keine Rechtefrage; eigener Code, damit die Oberfläche sie nicht als
+   „keinRecht“ zeigt. W14 L-2: die vier Quellen setzen ihn selbst (modul-wege.mjs, modul-altwege.mjs, Regelwerte in
+   branchenmodule.mjs, modul-wachbuchweg.mjs WB.MODUL), wie REGEL_SPERRE_CODE — kein Abgleich am Wortlaut. */
+export const MODUL_WIRKT_NICHT_CODE = "MODUL_WIRKT_NICHT";
+export const MODUL_WIRKT_NICHT_FEHLER = "Modul in diesem Betrieb nicht aktiv.";
 
 /**
  * Grund, warum ein zu schreibender Wert der Einstellung Ruhezeit unzulässig ist, sonst null.
@@ -398,15 +561,50 @@ export function bestandRufmerkerFehler(altBestand, neuBestand) {
       if (alt.get(`${m.id}\u0000${da.id}`) === kennung(da)) continue;     // unverändert: nie blockieren
       return { grund: `Die Dienstart „${String(da.name || da.id || "").slice(0, 60)}“ ist als Rufbereitschaft markiert, hat aber nicht die Art „Rufbereitschaft“. `
         + "Ein Merker allein nimmt einen Dienst nicht von Ruhezeit und Tageshöchstarbeitszeit aus. "
-        + "Wählen Sie als Art des Dienstes „Rufbereitschaft“ oder entfernen Sie den Merker.",
+        + "Wähle als Art des Dienstes „Rufbereitschaft“ oder entferne den Merker.",
         feld: `mandanten[${i}].dienstarten[${j}]` };
     }
   }
   return null;
 }
 
+/** Ende der täglichen Arbeitszeit eines Dienstes am Tag `datum`, in Minuten wie fenster(): beim geteilten Dienst das Ende des
+    zweiten Abschnitts (W56, Review Nr. 2). Ab hier läuft die Ruhezeit (§ 5 Abs. 1 ArbZG). */
+export function arbeitsEnde(datum, d) {
+  const z = zweiterAbschnittLage(d);
+  return z ? between("2000-01-01", datum) * 1440 + z.bis : fenster(datum, d)[1];
+}
+
+const UHRZEIT_ZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
 export function ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaeter = 1) {
-  const [, ende] = fenster(datumDavor, dienstDavor);
+  if (ohneZeiten(dienstDavor) || ohneZeiten(dienstDanach)) return Infinity;   // ohne Uhrzeiten nicht bewertbar (Befund: Schutzprüfung)
+  /* Laufender Stempel (`src/lib/ruhe-ist.js`) hat nur `start`, noch kein `ende` (`null`/`undefined`).
+     Gesetzte, aber ungültige Endzeiten bleiben fail-closed `NaN`. */
+  const danachEndeOffen = dienstDanach && (dienstDanach.ende === null || dienstDanach.ende === undefined);
+  if (!dienstDavor || !dienstDanach
+    || !UHRZEIT_ZEIT.test(dienstDavor.start) || !UHRZEIT_ZEIT.test(dienstDavor.ende)
+    || !UHRZEIT_ZEIT.test(dienstDanach.start) || (!danachEndeOffen && !UHRZEIT_ZEIT.test(dienstDanach.ende))) {
+    return NaN; // ungültige Uhrzeit: nicht bewertbar (fail-closed über ruhezeitVerletzt / !(ruhe >= grenze))
+  }
+  if (!dienstDavor.zweiterAbschnitt && Number.isInteger(tageSpaeter) && tageSpaeter >= 0 && tageSpaeter <= 2
+    && typeof datumDavor === "string" && datumDavor.length === 10 && datumDavor.charCodeAt(4) === 45 && datumDavor.charCodeAt(7) === 45) {
+    const jahr = (datumDavor.charCodeAt(0) - 48) * 1000 + (datumDavor.charCodeAt(1) - 48) * 100 + (datumDavor.charCodeAt(2) - 48) * 10 + (datumDavor.charCodeAt(3) - 48);
+    if (jahr >= 2000 && jahr <= 2999) {
+      const n = tagNr(datumDavor);
+      if (Number.isInteger(n)) {
+        const ds = dstSonntage(jahr);
+        const hi = n + tageSpaeter;
+        if ((ds[0] < n || ds[0] > hi) && (ds[1] < n || ds[1] > hi)) {
+          const s1 = toMin(dienstDavor.start);
+          const e1 = toMin(dienstDavor.ende);
+          const endOff = e1 <= s1 ? e1 + 1440 : e1;
+          const startOff = tageSpaeter * 1440 + toMin(dienstDanach.start);
+          return (startOff - endOff) / 60;
+        }
+      }
+    }
+  }
+  const ende = arbeitsEnde(datumDavor, dienstDavor);
   const [start] = fenster(addDays(datumDavor, tageSpaeter), dienstDanach);
   /* In der Nacht der Zeitumstellung ist die Ruhezeit eine Stunde kürzer
      oder länger, als die Uhr zeigt. Im März ist das der Fall, in dem elf
@@ -417,7 +615,8 @@ export function ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaet
 
 export function ruhezeitVerletzt(einstellungen, datumDavor, dienstDavor, dienstDanach, tageSpaeter = 1) {
   const noetig = ruhezeitWirksam(einstellungen && einstellungen.ruhezeit);
-  return ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaeter) < noetig;
+  /* Negierter >=-Vergleich: NaN gilt fail-closed als verletzt, Infinity (ohneZeiten, geprüfter Vertrag) bleibt unverletzt. */
+  return !(ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaeter) >= noetig);
 }
 
 /* --------------------------------------------------------------------------
@@ -462,16 +661,27 @@ export function werktage(von, bis) {
  *
  * @returns {{von: string, bis: string, werktage: number, stunden: number,
  *   zulaessig: number, durchschnitt: number, eingehalten: boolean,
- *   ueberhang: number}}
+ *   ueberhang: number, ungueltig?: boolean}}
  * }
  */
 export function ausgleichszeitraum(stundenAmTag, bis, opt = {}) {
-  const wochen = opt.wochen || AUSGLEICH_WOCHEN;
-  const grenze = opt.grenze || DURCHSCHNITT_TAG;
+  const wochen = opt && opt.wochen === undefined ? AUSGLEICH_WOCHEN : opt.wochen;
+  const grenze = opt && opt.grenze === undefined ? DURCHSCHNITT_TAG : opt.grenze;
+  if (typeof wochen !== "number" || !Number.isFinite(wochen) || wochen <= 0
+    || typeof grenze !== "number" || !Number.isFinite(grenze) || grenze <= 0) {
+    return { von: bis, bis, werktage: 0, stunden: 0, zulaessig: 0, durchschnitt: 0, eingehalten: false, ueberhang: 0, ungueltig: true };
+  }
   const von = addDays(bis, -(wochen * 7 - 1));
 
   let stunden = 0;
-  for (let d = von; d <= bis; d = addDays(d, 1)) stunden += Number(stundenAmTag(d)) || 0;
+  let ungueltig = false;
+  for (let d = von; d <= bis; d = addDays(d, 1)) {
+    const roh = stundenAmTag(d);
+    if (roh === undefined || roh === null) continue;
+    const v = Number(roh);
+    if (!Number.isFinite(v) || v < 0) { ungueltig = true; continue; }
+    stunden += v;
+  }
 
   const tage = werktage(von, bis);
   const zulaessig = tage * grenze;
@@ -482,7 +692,8 @@ export function ausgleichszeitraum(stundenAmTag, bis, opt = {}) {
     stunden: Math.round(stunden * 100) / 100,
     zulaessig: Math.round(zulaessig * 100) / 100,
     durchschnitt: Math.round(durchschnitt * 100) / 100,
-    eingehalten: stunden <= zulaessig,
+    eingehalten: !ungueltig && tage > 0 && stunden <= zulaessig,
+    ...(ungueltig ? { ungueltig: true } : {}),
     /* Wie viele Stunden müssen abgebaut werden, um wieder im Rahmen zu
        sein? Das ist die Zahl, die eine Planerin braucht — nicht der
        Durchschnitt auf zwei Nachkommastellen. */
@@ -495,7 +706,11 @@ export function ausgleichszeitraum(stundenAmTag, bis, opt = {}) {
  * Über zehn Stunden ist ohne Ausnahmegenehmigung nach § 15 unzulässig.
  */
 export function tagesgrenzeVerletzt(stunden, grenze = HOECHST_TAG) {
-  return Number(stunden) > grenze + 0.001;   // Rundungsschlupf
+  if (typeof grenze !== "number" || !Number.isFinite(grenze) || grenze <= 0) return true;
+  if (stunden === undefined || stunden === null || stunden === "") return true;
+  const s = typeof stunden === "number" ? stunden : Number(stunden);
+  if (!Number.isFinite(s) || s < 0) return true;
+  return s > grenze + 0.001;   // Rundungsschlupf
 }
 
 /* --------------------------------------------------------------------------
@@ -505,6 +720,31 @@ export function tagesgrenzeVerletzt(stunden, grenze = HOECHST_TAG) {
    aus Tarifverträgen und Betriebsvereinbarungen — und aus der Arbeitsmedizin.
    Die Grenze kommt deshalb aus den Einstellungen.
    -------------------------------------------------------------------------- */
+
+/** Höchster plausibler Wert für Dienste bzw. Nachtdienste in Folge (Tage; darüber liegt ein Eingabefehler nahe). */
+export const FOLGE_EINSTELLUNG_MAX = 366;
+
+/**
+ * Prüft eine ganzzahlige betriebliche Folgengrenze (`maxFolge`, `maxNachtFolge`, strikt fail-closed).
+ * Zulässig: Typ `number`, ganze Zahl (schließt `NaN`, `Infinity`, Kommazahlen, Zeichenketten, Booleans, Objekte aus),
+ * `1 <= wert <= max`. Fehlt der Wert oder ist er ungültig, liefert `gueltig: false` und `wert: null` (nie stille Defaults).
+ * @param {unknown} einstellung
+ * @param {string} bezeichnung Fachname für den Hinweis
+ * @param {number} [max]
+ * @returns {{ gueltig: boolean, wert: number | null, grund: null | "fehlt" | "ungueltig", hinweis: string | null }}
+ */
+export function ganzzahlFolgeLage(einstellung, bezeichnung, max = FOLGE_EINSTELLUNG_MAX) {
+  if (einstellung === undefined || einstellung === null || (typeof einstellung === "string" && einstellung.trim() === ""))
+    return { gueltig: false, wert: null, grund: "fehlt", hinweis: `Grenze für ${bezeichnung} fehlt (nicht bewertbar)` };
+  if (typeof einstellung !== "number" || !Number.isInteger(einstellung) || einstellung < 1 || einstellung > max)
+    return { gueltig: false, wert: null, grund: "ungueltig", hinweis: `Grenze für ${bezeichnung} ungültig (nicht bewertbar; erlaubt: ganze Zahl 1 bis ${max})` };
+  return { gueltig: true, wert: einstellung, grund: null, hinweis: null };
+}
+
+/** Lage der Einstellung `einstellungen.maxFolge` (fail-closed, keine stillen Defaults). */
+export const maxFolgeLage = (einstellung) => ganzzahlFolgeLage(einstellung, "Dienste in Folge");
+/** Lage der Einstellung `einstellungen.maxNachtFolge` (fail-closed, keine stillen Defaults). */
+export const maxNachtFolgeLage = (einstellung) => ganzzahlFolgeLage(einstellung, "Nachtdienste in Folge");
 
 /**
  * Längste ununterbrochene Dienstfolge im Zeitraum.
@@ -522,8 +762,10 @@ export function laengsteFolge(hatDienst, von, bis) {
   return { laenge: beste, ab: besterStart };
 }
 
-/** Alle Serien, die über der Grenze liegen. */
+/** Alle Serien, die über der Grenze liegen. Ungültige Grenze liefert fail-closed einen offenen Befund statt leerer Liste. */
 export function folgenUeberGrenze(hatDienst, von, bis, grenze) {
+  if (typeof grenze !== "number" || !Number.isInteger(grenze) || grenze < 1)
+    return [{ ab: von, bis, laenge: 0, offen: true }];
   const aus = [];
   let laenge = 0, start = null;
   const schliessen = (ende) => {
@@ -786,7 +1028,91 @@ export const ERSATZ_TAGE_FEIERTAG = 56;     // § 11 Abs. 3 Satz 2
  * verbraucht ein Feiertag mit acht Wochen Spielraum den einen freien Tag,
  * den der Sonntag daneben zwingend gebraucht hätte.
  */
-export function ersatzruhetage(hatDienst, istFeiertag, von, bis) {
+const ER_SCRATCH_MAX = 4096 + 2 * ERSATZ_TAGE_FEIERTAG;
+const ER_ARBEIT_SCRATCH = new Int8Array(ER_SCRATCH_MAX);
+const ER_BELEGT_SCRATCH = new Uint8Array(ER_SCRATCH_MAX);
+let erScratchAktiv = false;
+
+export function ersatzruhetage(hatDienst, istFeiertag, von, bis, opt = undefined) {
+  const nVon = tagNr(von);
+  const nBis = tagNr(bis);
+  const len = nBis - nVon + 1;
+  if (Number.isInteger(nVon) && Number.isInteger(nBis) && len > 0 && len <= 4000) {
+    const hatDienstNr = opt && typeof opt.hatDienstNr === "function" ? opt.hatDienstNr : null;
+    const istFeiertagNr = opt && typeof opt.istFeiertagNr === "function" ? opt.istFeiertagNr : null;
+    const OFF = ERSATZ_TAGE_FEIERTAG - 1;
+    const gesamt = len + 2 * OFF;
+    const basisNr = nVon - OFF;
+    const basisDow = (((basisNr + 3) % 7) + 7) % 7;
+    const nutztScratch = !erScratchAktiv && gesamt <= ER_SCRATCH_MAX;
+    const arbeit = nutztScratch ? ER_ARBEIT_SCRATCH : new Int8Array(gesamt);
+    const belegtFlag = nutztScratch ? ER_BELEGT_SCRATCH : new Uint8Array(gesamt);
+    if (nutztScratch) {
+      erScratchAktiv = true;
+      arbeit.fill(-1, 0, gesamt);
+      belegtFlag.fill(0, 0, gesamt);
+    } else {
+      arbeit.fill(-1);
+    }
+    try {
+      const getArbeit = (idx) => {
+        let v = arbeit[idx];
+        if (v === -1) {
+          const nr = basisNr + idx;
+          v = (hatDienstNr ? hatDienstNr(nr) : hatDienst(tagAus(nr))) ? 1 : 0;
+          arbeit[idx] = v;
+        }
+        return v === 1;
+      };
+      const anspruch = [];
+      const endeIdx = OFF + len;
+      for (let idx = OFF; idx < endeIdx; idx++) {
+        if (!getArbeit(idx)) continue;
+        const sonntag = (basisDow + idx) % 7 === 6;
+        const nr = basisNr + idx;
+        let datum = "";
+        let feiertag;
+        if (istFeiertagNr) {
+          feiertag = istFeiertagNr(nr);
+          if (!sonntag && !feiertag) continue;
+          datum = tagAus(nr);
+        } else {
+          datum = tagAus(nr);
+          feiertag = istFeiertag(datum);
+          if (!sonntag && !feiertag) continue;
+        }
+        /* Ein Feiertag, der auf einen Sonntag fällt, ist ein Sonntag — die
+           kürzere Frist gilt. */
+        anspruch.push({ idx, datum, art: sonntag ? "sonntag" : "feiertag",
+          frist: sonntag ? ERSATZ_TAGE_SONNTAG : ERSATZ_TAGE_FEIERTAG });
+      }
+      if (!anspruch.length) return { offen: [], belegt: [] };
+      if (anspruch.length > 1) {
+        anspruch.sort((a, b) => (a.frist - b.frist) || (a.idx - b.idx));
+      }
+      const belegtIdxs = [];
+      const offen = [];
+      for (let ai = 0; ai < anspruch.length; ai++) {
+        const a = anspruch[ai];
+        const weite = a.frist - 1;
+        let gefunden = -1;
+        for (let abstand = 1; abstand <= weite; abstand++) {
+          let idx = a.idx + abstand;
+          if (!belegtFlag[idx] && (basisDow + idx) % 7 !== 6 && !getArbeit(idx)) { gefunden = idx; break; }
+          idx = a.idx - abstand;
+          if (!belegtFlag[idx] && (basisDow + idx) % 7 !== 6 && !getArbeit(idx)) { gefunden = idx; break; }
+        }
+        if (gefunden >= 0) { belegtFlag[gefunden] = 1; belegtIdxs.push(gefunden); }
+        else offen.push({ datum: a.datum, art: a.art, frist: a.frist });
+      }
+      if (belegtIdxs.length > 1) belegtIdxs.sort((x, y) => x - y);
+      const belegt = new Array(belegtIdxs.length);
+      for (let i = 0; i < belegtIdxs.length; i++) belegt[i] = tagAus(basisNr + belegtIdxs[i]);
+      return { offen, belegt };
+    } finally {
+      if (nutztScratch) erScratchAktiv = false;
+    }
+  }
   const anspruch = [];
   for (let d = von; d <= bis; d = addDays(d, 1)) {
     if (!hatDienst(d)) continue;
@@ -798,7 +1124,10 @@ export function ersatzruhetage(hatDienst, istFeiertag, von, bis) {
     anspruch.push({ datum: d, art: sonntag ? "sonntag" : "feiertag",
       frist: sonntag ? ERSATZ_TAGE_SONNTAG : ERSATZ_TAGE_FEIERTAG });
   }
-  anspruch.sort((a, b) => (a.frist - b.frist) || (a.datum < b.datum ? -1 : 1));
+  if (!anspruch.length) return { offen: [], belegt: [] };
+  if (anspruch.length > 1) {
+    anspruch.sort((a, b) => (a.frist - b.frist) || (a.datum < b.datum ? -1 : 1));
+  }
 
   const belegt = new Set();
   const offen = [];
@@ -827,7 +1156,7 @@ export function ersatzruhetage(hatDienst, istFeiertag, von, bis) {
     if (gefunden) belegt.add(gefunden);
     else offen.push(a);
   }
-  return { offen, belegt: [...belegt].sort() };
+  return { offen, belegt: belegt.size > 1 ? [...belegt].sort() : [...belegt] };
 }
 
 /**
@@ -839,10 +1168,35 @@ export function ersatzruhetage(hatDienst, istFeiertag, von, bis) {
  */
 export function freieSonntage(hatDienst, jahr, bisDatum = null) {
   let frei = 0, gearbeitet = 0, offen = 0;
-  for (let d = `${jahr}-01-01`; d <= `${jahr}-12-31`; d = addDays(d, 1)) {
-    if (dow(d) !== 6) continue;
-    if (bisDatum && d > bisDatum) { offen++; continue; }
-    if (hatDienst(d)) gearbeitet++; else frei++;
+  const startStr = `${jahr}-01-01`;
+  const endStr = `${jahr}-12-31`;
+  const nStart = tagNr(startStr);
+  const nEnd = tagNr(endStr);
+  if (Number.isInteger(nStart) && Number.isInteger(nEnd) && tagAus(nStart) === startStr && tagAus(nEnd) === endStr) {
+    const w = (((nStart + 3) % 7) + 7) % 7;
+    const ersterSo = nStart + (6 - w);
+    const bisStrOk = typeof bisDatum === "string" && bisDatum.length === 10;
+    const nBis = bisStrOk ? tagNr(bisDatum) : null;
+    const bisOk = bisStrOk && Number.isInteger(nBis) && tagAus(nBis) === bisDatum;
+    const hatNr = typeof hatDienst.nr === "function" ? hatDienst.nr : null;
+    if (!bisDatum || bisOk) {
+      for (let n = ersterSo; n <= nEnd; n += 7) {
+        if (bisOk && nBis !== null && n > nBis) { offen++; continue; }
+        if (hatNr ? hatNr(n) : hatDienst(tagAus(n))) gearbeitet++; else frei++;
+      }
+    } else {
+      for (let n = ersterSo; n <= nEnd; n += 7) {
+        const d = tagAus(n);
+        if (bisDatum && d > bisDatum) { offen++; continue; }
+        if (hatDienst(d)) gearbeitet++; else frei++;
+      }
+    }
+  } else {
+    for (let d = startStr; d <= endStr; d = addDays(d, 1)) {
+      if (dow(d) !== 6) continue;
+      if (bisDatum && d > bisDatum) { offen++; continue; }
+      if (hatDienst(d)) gearbeitet++; else frei++;
+    }
   }
   const moeglich = frei + offen;
   return {
@@ -929,9 +1283,16 @@ export function stundengrenzeHinweis(person, dienstart, datum, wochenStunden = 0
   const w = stundengrenzeFuer(person);
   if (!w || w.von > datum || w.bis < datum) return null;
   const std = typeof wochenStunden === "function" ? wochenStunden() : wochenStunden;
-  if (std + dauer(dienstart) <= w.maxStundenWoche) return null;
+  const label = w.neutral ? "Wochenstundengrenze" : "Wiedereingliederung";
+  if (typeof w.maxStundenWoche !== "number" || !Number.isFinite(w.maxStundenWoche) || w.maxStundenWoche < 0
+    || typeof std !== "number" || !Number.isFinite(std) || std < 0) {
+    return { text: `${label}: Grenzwert oder Wochenstunden ungültig (nicht bewertbar)`,
+      grenze: { maxStundenWoche: w.maxStundenWoche, neutral: w.neutral } };
+  }
+  const schichtStd = datum && !ohneZeiten(dienstart) ? dauerAm(datum, dienstart) : dauer(dienstart);
+  if (std + schichtStd <= w.maxStundenWoche) return null;
   const h = Number(w.maxStundenWoche).toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  return { text: `${w.neutral ? "Wochenstundengrenze" : "Wiedereingliederung"}: höchstens ${h} h je Woche`,
+  return { text: `${label}: höchstens ${h} h je Woche`,
     grenze: { maxStundenWoche: w.maxStundenWoche, neutral: w.neutral } };
 }
 
@@ -983,8 +1344,8 @@ export function urlaubshinweisFaellig(offen, heuteDatum, letzterHinweis) {
     /* Übertragung bis zum 31. März nur bei dringenden betrieblichen oder
        persönlichen Gründen (§ 7 Abs. 3 Satz 2). */
     uebertragBis: `${jahr + 1}-03-31`,
-    text: `${offen} ${offen === 1 ? "Urlaubstag verfällt" : "Urlaubstage verfallen"} zum 31.12.${jahr}, `
-      + "wenn sie nicht genommen werden.",
+    text: `${offen} ${offen === 1 ? "Urlaubstag ist" : "Urlaubstage sind"} offen und ${offen === 1 ? "kann" : "können"} zum 31.12.${jahr} verfallen, `
+      + "wenn die Voraussetzungen erfüllt sind; Stand im Urlaubskonto.",
   };
 }
 
@@ -1168,7 +1529,12 @@ export const AUFGABEN_PFLBG = [
  *   offen?: boolean}}
  */
 export function aufgabeGedeckt(aufgabe, personenImDienst, hatQualifikation) {
-  const noetig = Math.max(1, Number(aufgabe && aufgabe.mindestens) || 1);
+  const rohMind = aufgabe ? aufgabe.mindestens : undefined;
+  if (rohMind !== undefined && rohMind !== null && (typeof rohMind !== "number" || !Number.isInteger(rohMind) || rohMind < 1)) {
+    return { gedeckt: false, ist: 0, noetig: 1, offen: true,
+      text: `${(aufgabe && aufgabe.name) || "Diese Aufgabe"} hat eine ungültige Mindestbesetzung (nicht bewertbar).` };
+  }
+  const noetig = rohMind === undefined || rohMind === null ? 1 : rohMind;
   const qid = aufgabe && aufgabe.qualifikationId;
   if (!qid)
     return { gedeckt: true, ist: 0, noetig, offen: true,

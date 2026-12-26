@@ -54,10 +54,29 @@ async function scan(eintraege, freigaben = FREIGABEN) {
 describe("Geheimnis-Werkzeug: Freigabe für Commit b8e67edd ist eng", () => {
   it("Eintrag existiert mit vollständigem SHA, genau dieser Datei, genau der PEM-Regel und Grund", () => {
     // Commit-gebundene Freigaben: genau diese Liste (jede weitere braucht hier einen Eintrag). 9ca6d3df: PR #537 (GATE-EW3),
-    // erfundener Prüfwert eines Negativtests, Folgecommit baut ihn zur Laufzeit.
+    // erfundener Prüfwert eines Negativtests, Folgecommit baut ihn zur Laufzeit. d140a56c: W6f, erfundene Testwerte
+    // (Pfeffer per Hash-Vergleich ≠ Produktion, RESEND_API_KEY produktiv nicht gesetzt; geprüft 04.12.2026).
     expect(FREIGABEN.filter((g) => g.commit).map((g) => `${g.commit}|${g.datei}|${g.regel}`)).toEqual([
       `${SHA}|${DATEI}|${PEM}`,
       "9ca6d3dff01a87d3e6e40d48eb58ec8ad6469bc4|pruefungen/workflow-patch-ew3.test.js|Zuweisung Geheimnis-Variable",
+      "d140a56c2692c31b5b149f8e5637be1d24a0f282|pruefungen/registrierung-bereit.test.js|Zuweisung Geheimnis-Variable",
+      "e038fa9b64ef99557413721c97894a7200c39804|pruefungen/w226-autonomes-deploy.test.js|Zuweisung Geheimnis-Variable",
+      "a969f45af4e0164eeed46d9ce924aee997dbc39d|werkzeug/sicherheit/geheimnisse.mjs|Zuweisung Geheimnis-Variable",
+      // Betreiberanweisung 17.12.2026: zwei Altfunde der GitHub-Prüfung, je ein Commit (Pins Länge 53 bzw. 36, Gründe im Eintrag).
+      "ce2834902cfc1badc367ce5a6122a2f5707c6eb9|pruefungen/sicherung-alarm-skripte.test.js|Zuweisung Geheimnis-Variable",
+      "a6eba9c874394052dc93aba70766f583b577fb58|pruefungen/tor-abbild-laufzeit.test.js|Zuweisung Geheimnis-Variable",
+      // W31-MAIN-CI-FIX (19.12.2026): zwei synthetische Testfunde in HEAD, je Commit-gebunden mit Trefferzahl- und Längen-Pin.
+      "0c2fe0a02283ed65e703629d4007125541567681|pruefungen/w20-selbstbuchung-pakete-z5.test.js|Zuweisung Geheimnis-Variable",
+      "cb51e880b906cfec54856abcd0d63d1cf2ad5c15|pruefungen/ausliefern-vorlage.test.js|Zuweisung Geheimnis-Variable",
+      // W33-MAIN-CI-FIX (19.12.2026): synthetischer Testplatzhalter in w32-selbst-freigabe-reife.test.js (1×39).
+      "03255dd8bc4f07c40b952c3d185f80955b661a2d|pruefungen/w32-selbst-freigabe-reife.test.js|Zuweisung Geheimnis-Variable",
+      // W68-CI-FIX (19.12.2026): synthetische PEM-Kopfzeile im Negativtest w63-qa-doks.test.js (1×31).
+      "a1355cc8e7106430e39346d39f7395d4edca0243|pruefungen/w63-qa-doks.test.js|privater Schlüssel (PEM)",
+      "094ee4d5ebe4d8d8d0d6628dc71602c8258b4ebb|pruefungen/s24-18-hilfe-nachrichten-sicherheit.test.js|Zuweisung Geheimnis-Variable",
+      // PR #768 (21.12.2026): drei historische synthetische Testfunde (bereinigt in 680f15fcb), je Commit-gebunden mit Trefferzahl- und Längen-Pin.
+      "d06c3e2ac4b1674099d39b0ab8ec0eb7553ce865|pruefungen/tablet-auth-header.test.js|Zuweisung Geheimnis-Variable",
+      "68aa0698405d5f32ffd13fa5a051b967231b8eb5|pruefungen/abn-a2-folge.test.js|Zuweisung Geheimnis-Variable",
+      "49e5c1a1cc1d7e966c89babe3383fd698a805b9c|pruefungen/k4-p6-migration-bericht.test.js|privater Schlüssel (PEM)",
     ]);
     const e = FREIGABEN.filter((g) => g.commit === SHA);
     expect(e).toHaveLength(1);
@@ -162,6 +181,158 @@ describe.skipIf(!vorhanden)("Geheimnis-Werkzeug: echter Commit b8e67edd", () => 
     const r = await fundeSammeln(text.split(/\r?\n/));
     expect(r.offen).toEqual([]);
     expect(r.frei.map((f) => [f.commit, f.datei, f.regel])).toEqual([[SHA, DATEI, PEM]]);
+  });
+});
+
+/* CI-SCAN-1 (Betreiber 09.12.2026): Freigabe nur für den einen, synthetischen Fund in e038fa9b (W226). */
+const SHA_W226 = "e038fa9b64ef99557413721c97894a7200c39804";
+const DATEI_W226 = "pruefungen/w226-autonomes-deploy.test.js";
+const vorhandenW226 = (() => { try { execFileSync("git", ["cat-file", "-e", `${SHA_W226}^{commit}`], { cwd: WURZEL, stdio: "ignore" }); return true; } catch { return false; } })();
+
+describe.skipIf(!vorhandenW226)("Geheimnis-Werkzeug: Freigabe für e038fa9b ist auf genau einen Fund begrenzt", () => {
+  it("der echte Commit ergibt genau einen freien Fund (diese Datei × diese Regel) und keinen offenen", async () => {
+    const text = execFileSync("git", ["show", "--no-color", "--no-ext-diff", "--format=@@COMMIT %H", "-U0", SHA_W226], { cwd: WURZEL, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    const r = await fundeSammeln(text.split(/\r?\n/));
+    expect(r.offen).toEqual([]);
+    expect(r.frei.map((f) => [f.commit, f.datei, f.regel])).toEqual([[SHA_W226, DATEI_W226, "Zuweisung Geheimnis-Variable"]]);
+  });
+  it("Mutation: anderer Commit, andere Datei oder andere Regel bleibt ein Fund", () => {
+    const g = { commit: SHA_W226, datei: DATEI_W226, regel: "Zuweisung Geheimnis-Variable" };
+    expect(freigabeFuer(g)).toBeDefined();
+    expect(freigabeFuer({ ...g, commit: "0".repeat(40) })).toBeUndefined();
+    expect(freigabeFuer({ ...g, datei: "pruefungen/andere.test.js" })).toBeUndefined();
+    expect(freigabeFuer({ ...g, regel: "privater Schlüssel (PEM)" })).toBeUndefined();
+  });
+});
+
+/* CI-SCAN-2 (Betreiber 10.12.2026, Entscheidung A): Commit a969f45a (CI-SCAN-1) schrieb den synthetischen Platzhalter
+   als Zuweisung in einen Kommentar von geheimnisse.mjs. Die Ausnahme gilt nur für genau diesen Fund
+   (Commit × Datei × Regel × ein Treffer × Länge 34). Die Testwerte werden zusammengesetzt, damit diese Datei selbst
+   keinen Fund erzeugt. */
+const SHA_CS2 = "a969f45af4e0164eeed46d9ce924aee997dbc39d";
+const DATEI_CS2 = "werkzeug/sicherheit/geheimnisse.mjs";
+const ZUW = "Zuweisung Geheimnis-Variable";
+const MJS = path.join(WURZEL, DATEI_CS2);
+const VAR_PFEFFER = ["CENTRIC", "PFEFFER"].join("_");
+/* Länge 34, wie der historische Fund; ohne Platzhalterwort der Regelprüfung */
+const ZUWEISUNG_34 = `${VAR_PFEFFER}=${["GEHEIMWERT", "pfeffer"].join("-")}`;
+const vorhandenCS2 = (() => { try { execFileSync("git", ["cat-file", "-e", `${SHA_CS2}^{commit}`], { cwd: WURZEL, stdio: "ignore" }); return true; } catch { return false; } })();
+
+describe("Geheimnis-Werkzeug: CI-SCAN-2 – Ausnahme für a969f45a ist auf genau einen Fund begrenzt", () => {
+  it("Testwert hat Länge 34 und wird von der Regel gefunden (kein Platzhalterwort)", () => {
+    expect(ZUWEISUNG_34).toHaveLength(34);
+    expect(G.zeilePruefen(ZUWEISUNG_34)).toEqual([{ regel: ZUW, laenge: 34 }]);
+  });
+  it("Eintrag: vollständiger SHA, Datei, Regel, Pins treffer = 1 und laenge = 34; genau ein Eintrag je Commit", () => {
+    const e = FREIGABEN.filter((g) => g.commit === SHA_CS2);
+    expect(e).toHaveLength(1);
+    expect(e[0]).toMatchObject({ commit: SHA_CS2, datei: DATEI_CS2, regel: ZUW, treffer: 1, laenge: 34 });
+    expect(e[0].commit).toMatch(/^[0-9a-f]{40}$/);
+    /* Die Pins stehen nur an diesem Eintrag: andere Einträge sind nicht verändert worden */
+    /* Dazu nur die zwei Altfunde vom 17.12.2026, je Commit-gebunden mit Treffer = 1 und fester Länge. */
+    const gepinnt = FREIGABEN.filter((g) => g.treffer !== undefined || g.laenge !== undefined);
+    expect(gepinnt[0]).toEqual(e[0]);
+    expect(gepinnt.slice(1).map((g) => `${g.commit.slice(0, 8)}|${g.datei}|${g.treffer}|${g.laenge}`)).toEqual([
+      "ce283490|pruefungen/sicherung-alarm-skripte.test.js|1|53",
+      "a6eba9c8|pruefungen/tor-abbild-laufzeit.test.js|1|36",
+      "0c2fe0a0|pruefungen/w20-selbstbuchung-pakete-z5.test.js|1|58",
+      "cb51e880|pruefungen/ausliefern-vorlage.test.js|2|34",
+      "03255dd8|pruefungen/w32-selbst-freigabe-reife.test.js|1|39",
+      "a1355cc8|pruefungen/w63-qa-doks.test.js|1|31",
+      "094ee4d5|pruefungen/s24-18-hilfe-nachrichten-sicherheit.test.js|1|58",
+      "d06c3e2a|pruefungen/tablet-auth-header.test.js|1|36",
+      "68aa0698|pruefungen/abn-a2-folge.test.js|1|37",
+      "49e5c1a1|pruefungen/k4-p6-migration-bericht.test.js|1|27",
+    ]);
+  });
+  it("der gemeldete Fall (ein Treffer, Länge 34) ist frei, nicht offen", async () => {
+    const r = await scan([[SHA_CS2, DATEI_CS2, [`// ${ZUWEISUNG_34}`]]]);
+    expect(r.offen).toEqual([]);
+    expect(r.frei.map((f) => [f.commit, f.datei, f.regel])).toEqual([[SHA_CS2, DATEI_CS2, ZUW]]);
+  });
+  it("Mutation: ein ZWEITER Treffer im selben Commit × Datei × Regel bleibt offen (auch mit gleicher Länge)", async () => {
+    const r = await scan([[SHA_CS2, DATEI_CS2, [`// ${ZUWEISUNG_34}`, "// weiter unten", `x ${ZUWEISUNG_34}`]]]);
+    expect(r.frei).toHaveLength(1);
+    expect(r.offen.map((f) => [f.commit, f.datei, f.regel, f.laenge])).toEqual([[SHA_CS2, DATEI_CS2, ZUW, 34]]);
+  });
+  it("Mutation: gleiche Zeile zweimal in zwei Hunks derselben Datei bleibt offen", async () => {
+    const z = [`@@COMMIT ${SHA_CS2}`, "", ...kopf(DATEI_CS2, 1), `+${ZUWEISUNG_34}`, "@@ -5,0 +6,1 @@", `+${ZUWEISUNG_34}`];
+    const r = await fundeSammeln(z);
+    expect(r.frei).toHaveLength(1);
+    expect(r.offen).toHaveLength(1);
+  });
+  it("Mutation: andere Länge (35, 33) im selben Commit × Datei × Regel bleibt offen", async () => {
+    for (const w of [`${ZUWEISUNG_34}x`, ZUWEISUNG_34.slice(0, -1)]) {
+      const r = await scan([[SHA_CS2, DATEI_CS2, [`// ${w}`]]]);
+      expect(r.frei, w.length).toEqual([]);
+      expect(r.offen.map((f) => f.laenge)).toEqual([w.length]);
+    }
+  });
+  it("Mutation: anderer Commit, andere Datei oder andere Regel bleibt offen", async () => {
+    const g = { commit: SHA_CS2, datei: DATEI_CS2, regel: ZUW, laenge: 34 };
+    expect(freigabeFuer(g)).toBeDefined();
+    expect(freigabeFuer({ ...g, commit: "0".repeat(40) })).toBeUndefined();
+    expect(freigabeFuer({ ...g, commit: SHA_CS2.slice(0, 8) })).toBeUndefined();
+    expect(freigabeFuer({ ...g, datei: "werkzeug/sicherheit/statik.mjs" })).toBeUndefined();
+    expect(freigabeFuer({ ...g, regel: PEM })).toBeUndefined();
+    expect(freigabeFuer({ ...g, laenge: 35 })).toBeUndefined();
+    expect(freigabeFuer({ ...g, laenge: undefined })).toBeUndefined();
+    const r1 = await scan([["1".repeat(40), DATEI_CS2, [`// ${ZUWEISUNG_34}`]]]);
+    expect(r1.frei).toEqual([]);
+    expect(r1.offen).toHaveLength(1);
+    const r2 = await scan([[SHA_CS2, "werkzeug/sicherheit/statik.mjs", [`// ${ZUWEISUNG_34}`]]]);
+    expect(r2.frei).toEqual([]);
+    expect(r2.offen).toHaveLength(1);
+    const r3 = await scan([[SHA_CS2, DATEI_CS2, [PEM_ZEILE]]]);
+    expect(r3.frei).toEqual([]);
+    expect(r3.offen.map((f) => f.regel)).toEqual([PEM]);
+  });
+  it("Pins sind nur an commit-gebundenen Dateieinträgen erlaubt, `treffer` ist eine ganze Zahl >= 1, `laenge` ganz (Treffer = Zeile × Regel)", () => {
+    for (const g of FREIGABEN.filter((x) => x.treffer !== undefined || x.laenge !== undefined)) {
+      expect(g.commit).toMatch(/^[0-9a-f]{40}$/);
+      expect(g.datei).not.toBe(G.COMMIT_TEXT);
+      expect(Number.isInteger(g.treffer) && g.treffer >= 1).toBe(true);
+      expect(Number.isInteger(g.laenge) && g.laenge >= 1).toBe(true);
+    }
+  });
+  it("Eintrag ohne Pins (Probe) gilt unverändert für beliebig viele Treffer: die Pins lockern nichts bei anderen Einträgen", async () => {
+    const eigene = [{ commit: SHA_CS2, datei: DATEI_CS2, regel: ZUW, grund: "Probe" }];   // ohne Pins
+    const r = await scan([[SHA_CS2, DATEI_CS2, [`// ${ZUWEISUNG_34}`, `// ${ZUWEISUNG_34}`]]], eigene);
+    expect(r.offen).toEqual([]);
+    expect(r.frei).toHaveLength(1);
+  });
+  it("Merge-Kopie der Zeile bekommt die Bindung nicht (Fund mit Merge-SHA)", async () => {
+    const z = [
+      `@@COMMIT ${"2".repeat(40)} ${"3".repeat(40)} ${"4".repeat(40)}`, "", ...kopf(DATEI_CS2, 1), `+${ZUWEISUNG_34}`,
+    ];
+    const r = await fundeSammeln(z);
+    expect(r.frei).toEqual([]);
+    expect(r.offen).toHaveLength(1);
+  });
+  it.skipIf(!vorhandenCS2)("der echte Commit a969f45a ergibt genau einen freien Fund (diese Datei × diese Regel) und keinen offenen", async () => {
+    const text = execFileSync("git", ["show", "--no-color", "--no-ext-diff", "--format=@@COMMIT %H", "-U0", SHA_CS2], { cwd: WURZEL, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    const r = await fundeSammeln(text.split(/\r?\n/));
+    expect(r.offen).toEqual([]);
+    expect(r.frei.map((f) => [f.commit, f.datei, f.regel, f.laenge])).toEqual([[SHA_CS2, DATEI_CS2, ZUW, 34]]);
+  });
+  it("Quelltext: kein Platzhalterwert und keine Zuweisung der Pfeffer-Variable mehr in Kommentaren oder sonst in geheimnisse.mjs", () => {
+    const zeilen = fs.readFileSync(MJS, "utf8").split("\n");
+    /* (1) keine Zeile erzeugt einen Fund der Scanner-Regeln (Kommentare eingeschlossen) */
+    const funde = zeilen.flatMap((z, i) => G.zeilePruefen(z).map((f) => `Z.${i + 1} ${f.regel} (Länge ${f.laenge})`));
+    expect(funde).toEqual([]);
+    /* (2) keine Zuweisung/Doppelpunktform der Pfeffer-Variable, auch nicht mit kurzem oder Platzhalterwert */
+    const zuweisung = new RegExp(`${VAR_PFEFFER}\\s*[=:]`);
+    expect(zeilen.map((z, i) => (zuweisung.test(z) ? `Z.${i + 1}` : null)).filter(Boolean)).toEqual([]);
+    /* (3) der Wortwert steht nur noch im Grund-Text von Freigaben, nie hinter einem Gleichheitszeichen */
+    const wertNachGleich = /=\s*["']?GEHEIMWERT/;
+    expect(zeilen.map((z, i) => (wertNachGleich.test(z) ? `Z.${i + 1}` : null)).filter(Boolean)).toEqual([]);
+  });
+  it("Herkunft: der Wert ist der Wortplatzhalter des Negativtests w226, kein Zufallswert (nur Struktur, keine Umgebung gelesen)", () => {
+    const wert = ZUWEISUNG_34.slice(VAR_PFEFFER.length + 1);
+    expect(wert).toBe("GEHEIMWERT-pfeffer");
+    expect(wert).toHaveLength(18);
+    expect(wert).toMatch(/^[A-Za-z]+-[a-z]+$/);              // zwei Wörter, kein base64/hex wie von der Erzeugung
+    expect(wert).not.toMatch(/^[0-9a-f]{32,}$|^[A-Za-z0-9+/]{43}=$/);
   });
 });
 

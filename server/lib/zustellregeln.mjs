@@ -37,7 +37,8 @@
       zurückgestellt (nächster Tag), nicht verworfen (Nachtrag Opus-Review).
    ========================================================================== */
 
-import { istEntwurfstag, laufenderTag } from "./planfreigabe.mjs";
+import { laufenderTag } from "./planfreigabe.mjs";
+import { betrifftEntwurf, PLAN_MITTEILUNG_ARTEN } from "./entwurfsmitteilung.mjs";
 
 /* ---------------------------------------------------------------- Inhalt */
 
@@ -45,14 +46,19 @@ import { istEntwurfstag, laufenderTag } from "./planfreigabe.mjs";
 export const HINWEIS_TITEL = {
   antragEntschieden: "Antrag entschieden",
   planGeaendert: "Dienstplan geändert",
+  planVorlaeufig: "Dienstplan geändert (vorläufig)",
+  planBestaetigen: "Planänderung bestätigen",
   planFreigegeben: "Monatsplan freigegeben",
   einspringen: "Dringende Anfrage",
+  einsatzZugesagt: "Einsatz zugesagt",
   offeneSchicht: "Offene Schicht",
   tauschAngebot: "Tauschangebot",
   urlaubVerfaellt: "Hinweis zum Urlaub",
   aushang: "Neuer Aushang",
   /* RB-4: ohne „krank“, ohne Namen, Tag oder Grund — Sperrbildschirm und fremde Postfächer. */
   krankmeldungEingegangen: "Neue Meldung zur Abwesenheit",
+  /* A-6: ohne Namen; die Entscheidung trifft die Leitung in der Anwendung. */
+  kiPauseVerlangt: "Anliegen der Arbeitnehmervertretung",
 };
 const ALLGEMEIN = "Neue Mitteilung";
 const HINWEIS_TEXT = "Bitte in CENTRIC öffnen.";
@@ -85,27 +91,8 @@ export const pushZiel = (n) => (n && typeof n.ziel === "string" && /^[a-z]{1,20}
 
 /* ----------------------------------------------------------- Entwurfsregel */
 
-/** Rollen, für die die Entwurfsregel nicht gilt: Planung, Leitung, Kunde.
-    Schichtverantwortung und Betriebsrat sehen Entwürfe in der Anwendung zwar
-    auch (sicht.mjs), stehen hier aber bewusst nicht: Für sie ist die Regel
-    strenger als nötig — harmlos, sie öffnen den Entwurf in der Anwendung
-    (Nachtrag Opus-Review B6). */
-const SIEHT_ENTWUERFE = ["planer", "leitung", "kunde"];
-const TAG_FORM = /^\d{4}-\d{2}-\d{2}$/;
-
-/**
- * Ist diese Mitteilung für diese Person ein Hinweis auf einen Entwurf?
- * @param {any} m  Betrieb
- * @param {any} n  Mitteilung
- * @param {any} p  Empfänger
- * @param {string} [heute]
- */
-export function betrifftEntwurf(m, n, p, heute = laufenderTag()) {
-  if (!n || n.tag === undefined || n.tag === null) return false;
-  if (p && SIEHT_ENTWUERFE.includes(p.rolle)) return false;
-  if (typeof n.tag !== "string" || !TAG_FORM.test(n.tag)) return true;
-  return istEntwurfstag(m, n.tag, heute);
-}
+/* Die Regel selbst steht in entwurfsmitteilung.mjs (ohne Zustellfelder, auch für sicht.mjs). */
+export { betrifftEntwurf, PLAN_MITTEILUNG_ARTEN };
 
 /* ---------------------------------------------------------------- Backoff */
 
@@ -114,9 +101,10 @@ const BACKOFF_VORGABE_S = [60, 300, 1800, 7200];
 /** Abstände in Sekunden vor Versuch 2, 3, … Aus CENTRIC_ZUSTELL_BACKOFF (Komma). */
 export function backoffPlan(env = process.env.CENTRIC_ZUSTELL_BACKOFF) {
   if (env === undefined || env === null || String(env).trim() === "") return BACKOFF_VORGABE_S;
-  const teile = String(env).split(",").map((x) => Number(x.trim()));
-  if (!teile.length || teile.length > 10 || teile.some((x) => !Number.isFinite(x) || x < 0 || x > 7 * 24 * 3600))
-    return BACKOFF_VORGABE_S;
+  const rohTeile = String(env).split(",").map((x) => x.trim());
+  if (!rohTeile.length || rohTeile.length > 10 || rohTeile.some((x) => x === "")) return BACKOFF_VORGABE_S;
+  const teile = rohTeile.map(Number);
+  if (teile.some((x) => !Number.isFinite(x) || x < 0 || x > 7 * 24 * 3600)) return BACKOFF_VORGABE_S;
   return teile;
 }
 
@@ -130,7 +118,9 @@ export const naechsterVersuch = (versuch, jetzt, plan = backoffPlan()) =>
 /* ------------------------------------------------------------ Kontingente */
 
 const grenze = (name, vorgabe) => {
-  const w = Number(process.env[name]);
+  const roh = process.env[name];
+  if (roh === undefined || String(roh).trim() === "") return vorgabe;
+  const w = Number(roh);
   return Number.isInteger(w) && w >= 0 && w <= 100000 ? w : vorgabe;
 };
 

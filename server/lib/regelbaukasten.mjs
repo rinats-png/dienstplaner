@@ -74,7 +74,16 @@ const EPS = 1e-9;
    -------------------------------------------------------------------------- */
 const ISO_TAG = /^\d{4}-\d{2}-\d{2}$/;
 /* Ein Tag, den es nicht gibt (30.02.), ist kein Tag: pISO würde ihn auf den 02.03. weiterrollen. */
-const istTag = (s) => typeof s === "string" && ISO_TAG.test(s) && iso(pISO(s)) === s;
+const IST_TAG_CACHE = new Map();
+const istTag = (s) => {
+  if (typeof s !== "string") return false;
+  const hit = IST_TAG_CACHE.get(s);
+  if (hit !== undefined) return hit;
+  const ok = ISO_TAG.test(s) && iso(pISO(s)) === s;
+  if (IST_TAG_CACHE.size > 4096) IST_TAG_CACHE.clear();
+  IST_TAG_CACHE.set(s, ok);
+  return ok;
+};
 
 /** n Monate vor oder nach einem Tag; ein Tag, den der Zielmonat nicht hat, rückt auf dessen letzten. */
 export function addMonate(tag, n) {
@@ -103,7 +112,7 @@ export function zeitraum(fenster, stichtag) {
   const laenge = Number(fenster.laenge);
   switch (fenster.art) {
     case "rollierend": {
-      if (!(laenge >= 1)) throw new Error("Zeitraum: Länge fehlt.");
+      if (!Number.isInteger(laenge) || laenge < 1) throw new Error("Zeitraum: Länge fehlt.");
       if (fenster.einheit === "tage") return { von: addDays(stichtag, -(laenge - 1)), bis: stichtag };
       if (fenster.einheit === "wochen") return { von: addDays(stichtag, -(7 * laenge - 1)), bis: stichtag };
       if (fenster.einheit === "monate") return { von: addDays(addMonate(stichtag, -laenge), 1), bis: stichtag };
@@ -217,17 +226,21 @@ export function grenzregel(regelOderId, { wert, datum } = {}) {
   const nein = anwendung(r, datum);
   if (nein) return nein;
   const p = r.parameter || {};
-  const hat = (x) => x !== undefined && x !== null;
+  const istZahlWert = (x) => (typeof x === "number" || (typeof x === "string" && x.trim() !== ""))
+    && Number.isFinite(Number(x));
+  const hat = istZahlWert;
   /* Die Grenze trägt der Betrieb (`grenzeAus`, z. B. Höchstarbeitszeit Bereitschaft): ohne Eintrag keine Prüfung —
      nicht bewertbar, kein Fehler. Eine Regel ganz ohne Grenzangabe bleibt ein Aufbaufehler. */
   if (!hat(p.hoechstens) && !hat(p.mindestens) && p.grenzeAus) return offen(r, `Die Grenze (${p.grenzeAus}) ist vom Betrieb nicht eingetragen.`, null);
   if (!hat(p.hoechstens) && !hat(p.mindestens)) throw new Error(`Regelbaukasten: ${r.id} hat keine Grenze.`);
   if (typeof wert !== "number" || !Number.isFinite(wert)) return offen(r, `Der Wert „${p.groesse || "?"}" ist nicht bekannt.`, null);
-  const fakten = { wert, groesse: p.groesse || null, hoechstens: hat(p.hoechstens) ? p.hoechstens : null, mindestens: hat(p.mindestens) ? p.mindestens : null };
-  const zuViel = hat(p.hoechstens) && wert > p.hoechstens + EPS;
-  const zuWenig = hat(p.mindestens) && wert < p.mindestens - EPS;
+  const hoechstens = hat(p.hoechstens) ? Number(p.hoechstens) : null;
+  const mindestens = hat(p.mindestens) ? Number(p.mindestens) : null;
+  const fakten = { wert, groesse: p.groesse || null, hoechstens, mindestens };
+  const zuViel = hoechstens !== null && wert > hoechstens + EPS;
+  const zuWenig = mindestens !== null && wert < mindestens - EPS;
   if (!zuViel && !zuWenig) return erfuellt(r, `${p.groesse || "Wert"} ${wert}: innerhalb der Grenze`, fakten);
-  return verletzt(r, `${r.bezeichnung}: ${p.groesse || "Wert"} ${wert}, ${zuViel ? `höchstens ${p.hoechstens}` : `mindestens ${p.mindestens}`} erlaubt`, fakten);
+  return verletzt(r, `${r.bezeichnung}: ${p.groesse || "Wert"} ${wert}, ${zuViel ? `höchstens ${hoechstens}` : `mindestens ${mindestens}`} erlaubt`, fakten);
 }
 
 /* --------------------------------------------------------------------------
@@ -248,14 +261,25 @@ export function grenzregel(regelOderId, { wert, datum } = {}) {
    abgezogen, sondern macht den Fall nur dann offen, wenn er davon abhängt.
    -------------------------------------------------------------------------- */
 function pruefeAnforderung(a, personen) {
-  const bekannt = personen.filter((p) => Array.isArray(p && p.merkmale));
-  const unbekannt = personen.length - bekannt.length;
-  const mit = (m) => bekannt.filter((p) => p.merkmale.includes(m)).length;
   const gesamt = personen.length;
+  if (a.art === "anzahl") {
+    return gesamt >= a.min ? { ok: true } : { ok: false, text: `${gesamt} von mindestens ${a.min} Personen`, fakten: { gesamt, min: a.min } };
+  }
+  let unbekannt = 0;
+  for (let i = 0; i < gesamt; i++) {
+    const p = personen[i];
+    if (!p || !Array.isArray(p.merkmale)) unbekannt += 1;
+  }
+  const mit = (m) => {
+    let c = 0;
+    for (let i = 0; i < gesamt; i++) {
+      const p = personen[i];
+      if (p && Array.isArray(p.merkmale) && p.merkmale.includes(m)) c += 1;
+    }
+    return c;
+  };
 
   switch (a.art) {
-    case "anzahl":
-      return gesamt >= a.min ? { ok: true } : { ok: false, text: `${gesamt} von mindestens ${a.min} Personen`, fakten: { gesamt, min: a.min } };
     case "anzahlMit": {
       const k = mit(a.merkmal);
       const fakten = { merkmal: a.merkmal, anzahl: k, unbekannt, min: a.min };
@@ -373,6 +397,7 @@ export function pruefeRegel(regelOderId, kontext = {}) {
       throw new Error(`Regelbaukasten: Die Regelart „${r.typ}" wird hier noch nicht gerechnet (${r.id}).`);
   }
 }
+pruefeRegel.istStandardRegelpruefung = true;
 
 /** Bausteine für server/lib/regelbaukasten-erweitert.mjs (WP-I3): dieselben Ergebnisformen, dieselbe Stufenbegrenzung. */
 export const BAUSTEINE = { istTag, befund, erfuellt, nichtAnwendbar, offen, anwendung, holeRegel, verletzt };

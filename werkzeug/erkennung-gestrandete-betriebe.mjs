@@ -72,6 +72,7 @@ import { bestandLesenStreng } from "../server/lib/bestand.mjs";
 import { alleKontenStreng } from "../server/lib/konten.mjs";
 import { aktivePerson } from "../server/lib/personengueltig.mjs";
 import { SPERRDATEI, VERALTET_MS } from "../server/lib/prozesssperre.mjs";
+import { kalenderTagGueltig } from "../server/lib/aufbewahrung.mjs";
 import { pruefen as sicherungPruefen, WIEDERHERSTELL_VERMERK } from "./ablage-sicherung.mjs";
 
 export const FORMAT = "erkennung-gestrandete-betriebe/1";
@@ -462,6 +463,12 @@ export async function eingabeBestimmen({ sicherung, daten, kopie = false, env = 
 const heuteBerlin = (/** @type {number} */ jetzt) =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date(jetzt));
 
+/** Schlüssel der Marken, die einen Betrieb schon heute streng machen (wie server/lib/erstleitung.mjs; die Prüfung gleicht ab). */
+export const MARKEN = Object.freeze({
+  regime: (/** @type {string} */ raum, /** @type {string} */ id) => `erstleitung-regime:${raum}:${id}`,
+  erstanmeldung: (/** @type {string} */ raum, /** @type {string} */ id) => `erstleitung-marke:${raum}:${id}`,
+});
+
 /**
  * Liest die Ablage unter `wurzel` (nur lesend) und klassifiziert alle Betriebe.
  * @param {{ wurzel: string, jetzt: number, stichtag?: string, laufschluessel: Buffer, gespeicherteKennungen?: boolean }} o
@@ -527,6 +534,14 @@ export async function erkennen({ wurzel, jetzt, stichtag, laufschluessel, gespei
       : !(Number(k.betrieb ?? 0) >= 0 && Number(k.betrieb ?? 0) < mandanten.length)).length;
     const raumMitglieder = mitglieder.filter((x) => x.raum === raum);
     const selbststart = raum.startsWith("t-") || selbststarts.some((x) => istObjekt(x) && x.raum === raum);
+    const streng = new Set();
+    try {
+      for (const m of mandanten) {
+        if (!istObjekt(m) || !nichtLeer(m.id)) continue;
+        if ((await store.get(MARKEN.regime(raum, m.id), { type: "json" })) != null
+          || (await store.get(MARKEN.erstanmeldung(raum, m.id), { type: "json" })) != null) streng.add(m.id);
+      }
+    } catch { throw new ErkennungsFehler("Lesefehler: Marken des strengen Regimes nicht lesbar.", AUSGANG.FEHLER_ODER_UNKLAR); }
     mandanten.forEach((/** @type {any} */ m, /** @type {number} */ position) => {
       zaehler.betriebe++;
       const b = betriebKlassifizieren({ raum, position, mandant: m, mandantenImRaum: mandanten, zugaenge, konten,
@@ -534,6 +549,7 @@ export async function erkennen({ wurzel, jetzt, stichtag, laufschluessel, gespei
         demoRaum, kundenSchreibspur, fensterZustand, heute, jetzt });
       if (b.klasse === "ausgeschlossen") { ausgeschlossen.demo++; return; }
       zaehler.m7Belegt += b.codes ? b.codes.belegt : 0;
+      b.bereitsStreng = istObjekt(m) && streng.has(m.id);
       betriebe.push(b);
     });
   }
@@ -557,6 +573,20 @@ export async function erkennen({ wurzel, jetzt, stichtag, laufschluessel, gespei
   /** @type {Record<string, number>} */ const ausgesperrtJeKlasse = {};
   for (const z of ausgesperrt) ausgesperrtJeKlasse[z.klasse] = (ausgesperrtJeKlasse[z.klasse] || 0) + 1;
 
+  /* Wirkung des Schalters CENTRIC_ERSTLEITUNG_STRENG=true: nur Betriebe ohne Marke ändern sich (die anderen sind schon streng).
+     Demo-Räume sind ausgenommen (Demozugänge bleiben). Einschaltbar ohne Aussperrung: kein betroffener Betrieb, kein
+     Leitungscode ohne Person in einem nicht strengen Betrieb (er bekäme 403), nichts Unklares. */
+  const offen = zeilen.filter((z) => !z.bereitsStreng && z.codes && !["M6"].includes(z.klasse));
+  const schalter = {
+    betriebeAusgesperrt: zeilen.filter((z) => z.ausgesperrtDurchEd1Ed2 && !z.bereitsStreng).length,
+    betriebeMitCodesOhnePerson: offen.filter((z) => z.codes.ohnePerson > 0).length,
+    leitungscodesOhnePerson: offen.reduce((n, z) => n + z.codes.ohnePerson, 0),
+    betriebeBereitsStreng: zeilen.filter((z) => z.bereitsStreng).length,
+    unklar: summen.unklar,
+    einschaltbar: false,
+  };
+  schalter.einschaltbar = schalter.betriebeAusgesperrt === 0 && schalter.leitungscodesOhnePerson === 0 && schalter.unklar === 0;
+
   const ausgang = summen.unklar > 0 ? AUSGANG.FEHLER_ODER_UNKLAR
     : zeilen.some((z) => BETROFFEN.has(z.klasse)) ? AUSGANG.BETROFFEN : AUSGANG.NICHTS_BETROFFEN;
   return {
@@ -566,7 +596,7 @@ export async function erkennen({ wurzel, jetzt, stichtag, laufschluessel, gespei
     aussperrungEd1Ed2: { betriebe: ausgesperrt.length, jeKlasse: ausgesperrtJeKlasse,
       ohneLeitungszugangHeute: zeilen.filter((z) => z.leitungszugangHeute === false).length,
       ohneLeitungszugangNachher: zeilen.filter((z) => z.leitungszugangNachEd1Ed2 === false).length },
-    betriebe: zeilen, ausgang,
+    schalter, betriebe: zeilen, ausgang,
   };
 }
 
@@ -589,6 +619,12 @@ export function alsMarkdown(e, art) {
   z.push(`- Betriebe, die heute einen Leitungszugang haben und danach keinen mehr: **${e.aussperrungEd1Ed2.betriebe}**`
     + (Object.keys(e.aussperrungEd1Ed2.jeKlasse).length ? ` (${Object.entries(e.aussperrungEd1Ed2.jeKlasse).map(([k, n]) => `${k}: ${n}`).join(", ")})` : ""));
   z.push(`- ohne Leitungszugang schon heute: ${e.aussperrungEd1Ed2.ohneLeitungszugangHeute}; nach E-D1/E-D2: ${e.aussperrungEd1Ed2.ohneLeitungszugangNachher}`);
+  const sw = e.schalter;
+  z.push("", "## Schalterwirkung CENTRIC_ERSTLEITUNG_STRENG=true", "");
+  z.push(`- Betriebe ohne Leitungszugang nach dem Einschalten (heute vorhanden): **${sw.betriebeAusgesperrt}**`);
+  z.push(`- Leitungscodes ohne Person in nicht strengen Betrieben (bekämen 403, laufende Sitzungen enden): **${sw.leitungscodesOhnePerson}** in ${sw.betriebeMitCodesOhnePerson} Betrieb(en)`);
+  z.push(`- Betriebe, die schon streng sind (Regime- oder Erstanmeldemarke): ${sw.betriebeBereitsStreng}; unklare Betriebe: ${sw.unklar}`);
+  z.push(`- Schalter CENTRIC_ERSTLEITUNG_STRENG: ${sw.einschaltbar ? "ohne Aussperrung einschaltbar" : "NICHT ohne Aussperrung einschaltbar (Betroffene zuerst personengebunden ausstellen)"}`);
   z.push("", "## Zähler", "");
   z.push(`- Räume: ${e.zaehler.raeume}, Betriebe: ${e.zaehler.betriebe}`);
   z.push(`- ausgeschlossen: ppg-gate ${e.ausgeschlossen["ppg-gate"]}, Löschung begonnen ${e.ausgeschlossen.loeschung}, Demo ohne Leitungs-Demozugang ${e.ausgeschlossen.demo}`);
@@ -644,8 +680,8 @@ export async function main(argv, { aus = (s) => process.stdout.write(s), fehler 
     if (o.hilfe) { aus(HILFE + "\n"); return 0; }
     const jetzt = typeof o.jetzt === "string" ? Date.parse(o.jetzt) : Date.now();
     if (!Number.isFinite(jetzt)) throw new ErkennungsFehler("--jetzt: ISO-Zeitpunkt erwartet.", AUSGANG.ABGELEHNT);
-    if (o.stichtag !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(o.stichtag)))
-      throw new ErkennungsFehler("--stichtag: JJJJ-MM-TT erwartet.", AUSGANG.ABGELEHNT);
+    if (o.stichtag !== undefined && !kalenderTagGueltig(String(o.stichtag)))
+      throw new ErkennungsFehler("--stichtag: gültiger Kalendertag JJJJ-MM-TT (1970–2999) erwartet.", AUSGANG.ABGELEHNT);
     const schluesselText = env.ERKENNUNG_LAUFSCHLUESSEL || undefined;
     if (schluesselText !== undefined && !/^[0-9a-fA-F]{32,128}$/.test(schluesselText))
       throw new ErkennungsFehler("ERKENNUNG_LAUFSCHLUESSEL: 32 bis 128 Hex-Zeichen erwartet.", AUSGANG.ABGELEHNT);

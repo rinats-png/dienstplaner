@@ -22,7 +22,8 @@
    kurz in den Hintergrund geht.
    ========================================================================== */
 import React, { useEffect, useRef, useState } from "react";
-import { C, C_HELL, C_DUNKEL } from "./farben.js";
+import { C_HELL, C_DUNKEL } from "./farben.js";
+import { V4_SCHRIFT } from "./v4/tokens.js";
 import { Marke, markeAufCanvas } from "./marke.jsx";
 
 /* Alle Zeiten in Millisekunden ab dem ersten Bild.
@@ -32,23 +33,22 @@ import { Marke, markeAufCanvas } from "./marke.jsx";
    0,44 Sekunden. Die erste Fassung schob die Marke in 0,44 s um eine volle
    Bildhöhe nach oben — das war kein Weg, das war ein Verschwinden. */
 const T = {
-  auf: 220,           // Bildpunkte werden auf dem Ring sichtbar
-  wanderVon: 180,     // frühester Start einer Wanderung
-  wanderBis: 780,     // spätester Start
-  flug: 980,          // Dauer je Bildpunkt
-  ruhe: 1760,         // ab hier steht alles still  (wanderBis + flug)
-  blendeVon: 1840,    // Kreuzblende Canvas → Vektor
-  blendeBis: 2140,
-  wortVon: 2140, wortBis: 2500,
-  zaesur: 2700,       // Ende des Zusammensetzens, die Marke steht fertig
-  fahrt: 1200,        // Reise auf die Kopfposition
-  hinweisAb: 3300,    // erst ab hier ein Ladehinweis
+  auf: 100,           // Bildpunkte werden sofort sichtbar
+  wanderVon: 0,       // frühester Start einer Wanderung
+  wanderBis: 120,     // spätester Start
+  flug: 220,          // Dauer je Bildpunkt
+  ruhe: 340,          // ab hier steht alles still  (wanderBis + flug)
+  blendeVon: 200,     // Kreuzblende Canvas → Vektor
+  blendeBis: 320,
+  wortVon: 160, wortBis: 300,
+  zaesur: 0,          // Keine künstliche Mindestwartezeit — sobald Daten bereit sind, sofort Abgang
+  fahrt: 180,         // Kurze, weiche Reise/Blende auf die Kopfposition
+  hinweisAb: 1200,    // Echter Ladehinweis, falls Daten länger brauchen
   aufgeben: 9000,     // danach gilt der Start als gescheitert
 };
 
-/* Reduzierte Bewegung: keine Wanderung, nur Aufblenden. Das Zeitfenster
-   fürs Laden bleibt dasselbe, verkürzt wird nur, was sich bewegt. */
-const T_RUHIG = { auf: 180, halten: 400, fahrt: 260 };
+/* Reduzierte Bewegung: keine Wanderung, nur kurzes Aufblenden ohne Mindestwartezeit. */
+const T_RUHIG = { auf: 60, halten: 0, fahrt: 100 };
 
 /** Kubische Bezierkurve als Funktion, Newton auf der x-Komponente. */
 function bez(x1, y1, x2, y2) {
@@ -90,11 +90,12 @@ const ruhigGewuenscht = () => {
   catch { return false; }
 };
 
-/** Welche Palette gerade gilt — App.jsx setzt das Attribut beim Umschalten. */
-const paletteJetzt = () => {
+/** Welche Palette gerade gilt — App.jsx setzt data-thema, der Einstieg (v4/thema.js) data-v4-thema. */
+export const paletteJetzt = () => {
   try {
-    return document.documentElement.getAttribute("data-thema") === "dunkel"
-      ? C_DUNKEL : C_HELL;
+    const wurzel = document.documentElement;
+    const thema = wurzel.getAttribute("data-thema") || wurzel.getAttribute("data-v4-thema");
+    return thema === "dunkel" ? C_DUNKEL : C_HELL;
   } catch { return C_HELL; }
 };
 
@@ -118,6 +119,7 @@ export default function Startbild({ bereit, onAbgang, onFertig }) {
   const [ohneCanvas, setOhneCanvas] = useState(ruhigGewuenscht);
   const [hinweis, setHinweis] = useState(false);
   const [ohneVerbindung, setOhneVerbindung] = useState(false);
+  const startPalette = paletteJetzt();
 
   const huelle = useRef(null);
   const grundRef = useRef(null);
@@ -320,6 +322,8 @@ export default function Startbild({ bereit, onAbgang, onFertig }) {
     function abgang() {
       if (beendet) return;
       beendet = true;
+      if (!canvasWeg) { canvasWeg = true; setOhneCanvas(true); }
+      if (markeRef.current) markeRef.current.style.opacity = "1";
 
       masse();
       const vonL = mx - GROESSE / 2, vonO = my - GROESSE / 2, vonB = GROESSE;
@@ -333,7 +337,8 @@ export default function Startbild({ bereit, onAbgang, onFertig }) {
           const z = document.querySelector("[data-marke-ziel]");
           if (z) {
             const r = z.getBoundingClientRect();
-            if (r.width > 4 && r.height > 4) ziel = r;
+            const verhaeltnis = r.height > 0 ? r.width / r.height : 0;
+            if (r.width > 4 && r.height > 4 && Math.abs(verhaeltnis - 1) < 0.25) ziel = r;
           }
         } catch { /* ohne Ziel eben ausblenden */ }
       }
@@ -398,7 +403,7 @@ export default function Startbild({ bereit, onAbgang, onFertig }) {
       style={{ position: "fixed", inset: 0, zIndex: 9000, pointerEvents: "none" }}>
 
       <div ref={grundRef}
-        style={{ position: "absolute", inset: 0, background: C.bg, willChange: "opacity" }} />
+        style={{ position: "absolute", inset: 0, background: startPalette.bg, willChange: "opacity" }} />
 
       {!ohneCanvas && (
         <canvas ref={leinwand} aria-hidden="true"
@@ -411,12 +416,12 @@ export default function Startbild({ bereit, onAbgang, onFertig }) {
       <div ref={buehne}
         style={{ position: "absolute", left: 0, top: 0, width: 132, textAlign: "center" }}>
         <div ref={markeRef} style={{ opacity: 0, willChange: "opacity" }}>
-          <Marke size={132} id="start" style={{ width: "100%", height: "auto" }} />
+          <Marke size={132} dunkel={startPalette === C_DUNKEL} style={{ width: "100%", height: "auto" }} />
         </div>
         <div ref={wortRef} aria-hidden="true"
           style={{ opacity: 0, marginTop: 11, fontSize: 19, fontWeight: 800,
-            letterSpacing: "-.035em", color: C.text, willChange: "transform, opacity",
-            fontFamily: "Inter, -apple-system, system-ui, sans-serif" }}>
+            letterSpacing: "-.035em", color: startPalette.text, willChange: "transform, opacity",
+            fontFamily: V4_SCHRIFT.familie }}>
           CENTRIC
         </div>
       </div>
@@ -425,8 +430,8 @@ export default function Startbild({ bereit, onAbgang, onFertig }) {
           macht schnelle Starts nervös. */}
       {hinweis && (
         <div style={{ position: "absolute", left: 0, right: 0, top: "calc(50% + 96px)",
-          textAlign: "center", fontSize: 13, color: C.dim,
-          fontFamily: "Inter, -apple-system, system-ui, sans-serif",
+          textAlign: "center", fontSize: 13, color: startPalette.dim,
+          fontFamily: V4_SCHRIFT.familie,
           animation: "startHinweis .2s ease-out both" }}>
           {ohneVerbindung ? "Ohne Verbindung gestartet" : "Daten werden geladen …"}
         </div>)}

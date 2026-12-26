@@ -26,15 +26,19 @@
    ersatzVorschlaege (Eignung), Near-Miss nach kleinstem Spielraum, dann nach
    Eignung. Rein: keine Uhr außer heute(), kein Zufall, keine Mutation.
    ========================================================================== */
-import { addDays, fenster, uhrversatz } from "../regelwerk.mjs";
+import { addDays, arbeitsEnde, fenster, uhrversatz, RUHEZEIT_GESETZ } from "../regelwerk.mjs";
 import { rufbereitschaft, ruhezeitWirksam } from "../fachpruefung.mjs";
-import { personTag } from "./plan.mjs";
+import { daByIdFuer, personTag } from "./plan.mjs";
 import { ersatzVorschlaege, hindernisBefunde, stufeRang } from "./einsatz.mjs";
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 
 export const RUHE_REGELN = Object.freeze(["ruhezeitGesetz", "ruhezeitBetrieb"]);
 /** Höchstzahl je Liste (Faktenpaket hat eine Obergrenze). */
 export const KANDIDATEN_MAX = 10;
+/** Interner Sicherheitsdeckel für den vorsortierten Kandidatenpool (nur über ERSATZ_DIREKT_POOL_INTERN, nie Faktenpaket). */
+const DIREKT_POOL_MAX = 5000;
+/** Interner Token für `ausfallkette.mjs`, um den vorsortierten Pool vor der Folgeprüfung zu lesen. */
+export const ERSATZ_DIREKT_POOL_INTERN = Object.freeze({ zweck: "ausfallkette-pool" });
 
 const dienstart = (m, id) => (m.dienstarten || []).find((x) => x.id === id) || null;
 
@@ -49,14 +53,17 @@ const dienstart = (m, id) => (m.dienstarten || []).find((x) => x.id === id) || n
 export function ruheZuNachbarn(m, p, d, da, { zeitumstellung = true } = {}) {
   let vor = null, kuerzeste = null;
   if (!da || !da.start || !da.ende || rufbereitschaft(da)) return { vor, kuerzeste };
-  const [nStart, nEnde] = fenster(d, da);
+  const daById = daByIdFuer(m);
+  /* Die Ruhezeit läuft ab dem Ende der täglichen Arbeitszeit (arbeitsEnde: beim geteilten Dienst der letzte Abschnitt)
+     bis zum Beginn des ersten Abschnitts. */
+  const [nStart] = fenster(d, da), nEnde = arbeitsEnde(d, da);
   for (const off of [-2, -1, 1, 2]) {
     const dd = addDays(d, off);
     const id = personTag(m, p, dd).dienstId || null;
     if (!id) continue;
-    const other = dienstart(m, id);
+    const other = daById.get(id) || null;
     if (!other || !other.start || !other.ende || rufbereitschaft(other)) continue;
-    const [oStart, oEnde] = fenster(dd, other);
+    const [oStart] = fenster(dd, other), oEnde = arbeitsEnde(dd, other);
     const davor = oStart <= nStart;
     let ruhe = davor ? nStart - oEnde : oStart - nEnde;
     if (zeitumstellung) ruhe += davor ? uhrversatz(oEnde, nStart) : uhrversatz(nEnde, oStart);
@@ -80,6 +87,13 @@ export function ruheIst(m, p, d, da, { zeitumstellung = true } = {}) {
 
 /**
  * Kandidaten für einen Dienst, getrennt in direkte Treffer und Near-Miss.
+ * Direkte Treffer werden vor dem Abschneiden auf `KANDIDATEN_MAX` nach Punkten absteigend,
+ * optionalem FIFO-Tie-Break (`opt.letzteAnfrageJePerson`) und Personenkennung aufsteigend sortiert.
+ * Ein größerer Pool (`DIREKT_POOL_MAX`) wird ausschließlich mit dem internen Token `ERSATZ_DIREKT_POOL_INTERN` geliefert.
+ * @param {any} m
+ * @param {string} d
+ * @param {string} dienstId
+ * @param {{ vorgabenBudget?: any, nachtraege?: any, letzteAnfrageJePerson?: Map<any, any>, internPool?: typeof ERSATZ_DIREKT_POOL_INTERN }} [opt]
  * @returns {{ datum: string, dienst: string, direkt: { personId: string, punkte: number }[],
  *   nahe: { personId: string, hinderung: string, spielraumMin: number, ruheVorMin: number|null, punkte: number }[],
  *   andere: number }}
@@ -91,18 +105,47 @@ export function ersatzKandidaten(m, d, dienstId, opt) {
   const grenzeMin = ruhezeitWirksam((m.einstellungen || {}).ruhezeit) * 60;   // dieselbe Grenze wie die Einsatzprüfung
   /* WP-I5: EIN Budget für Suche und Nachprüfung; der äußere Einstieg (mehrere Dienste) übergibt seines in opt.vorgabenBudget. */
   const vorgabenBudget = (opt && opt.vorgabenBudget) || neuesVorgabenBudget();
-  for (const k of ersatzVorschlaege(m, d, dienstId, undefined, { vorgabenBudget })) {
-    if (k.moeglich) { aus.direkt.push({ personId: String(k.person.id), punkte: k.punkte }); continue; }
-    const ernst = hindernisBefunde(m, k.person, d, da, { vorgabenBudget }).filter((b) => stufeRang(b.stufe) >= 2);
+  const nachtraege = (opt && opt.nachtraege) || undefined;   // W94: Nachträge nach Art. 16 als Wert vom Rand
+  const letzteAnfrage = opt && opt.letzteAnfrageJePerson instanceof Map ? opt.letzteAnfrageJePerson : null;
+  const direktMax = opt && opt.internPool === ERSATZ_DIREKT_POOL_INTERN ? DIREKT_POOL_MAX : KANDIDATEN_MAX;
+  const daById = daByIdFuer(m);
+  const branchenVorab = {
+    bdIndexByM: new WeakMap(),
+    rotationByM: new WeakMap(),
+    pflegeIdxByM: new WeakMap(),
+    anlagenIdxByM: new WeakMap(),
+    anlagenBedarfByMD: new WeakMap(),
+    maschinenIdxByM: new WeakMap(),
+    aktivByM: new WeakMap(),
+  };
+  for (const k of ersatzVorschlaege(m, d, dienstId, undefined, { vorgabenBudget, nachtraege, daById, branchenVorab })) {
+    /* Die Einsatzprüfung sieht bei geteilten Nachbardiensten nur den ersten Abschnitt: Wer dadurch nur scheinbar genug Ruhe hat,
+       ist hier kein direkter Vorschlag, sondern Near-Miss (nur Vorschlag — nichts sperrt, nichts ändert sich). */
+    const sonstFrei = k.moeglich || (k.ruheGeteilt === true && k.hindernisse.length === 1);
+    const rn = sonstFrei ? ruheZuNachbarn(m, k.person, d, da) : null;
+    const zuKurz = sonstFrei && (rn.kuerzeste ?? grenzeMin) < grenzeMin;
+    if (sonstFrei && !zuKurz) { aus.direkt.push({ personId: String(k.person.id), punkte: k.punkte }); continue; }
+    const ernst = zuKurz
+      ? [{ regel: rn.kuerzeste < RUHEZEIT_GESETZ * 60 ? "ruhezeitGesetz" : "ruhezeitBetrieb" }]
+      : hindernisBefunde(m, k.person, d, da, { vorgabenBudget, nachtraege, branchenVorab }).filter((b) => stufeRang(b.stufe) >= 2);
     const nurRuhe = ernst.length > 0 && ernst.every((b) => RUHE_REGELN.includes(b.regel));
     if (!nurRuhe) { aus.andere++; continue; }
-    const { kuerzeste } = ruheZuNachbarn(m, k.person, d, da);
+    const { vor, kuerzeste } = rn || ruheZuNachbarn(m, k.person, d, da);
     const spielraum = kuerzeste === null ? 0 : Math.round(grenzeMin - kuerzeste);
     if (!(spielraum > 0)) { aus.andere++; continue; }   // nicht in Minuten bezifferbar: kein Near-Miss
     const hinderung = ernst.some((b) => b.regel === "ruhezeitGesetz") ? "ruhezeitGesetz" : "ruhezeitBetrieb";
-    aus.nahe.push({ personId: String(k.person.id), hinderung, spielraumMin: spielraum, ruheVorMin: ruheIst(m, k.person, d, da), punkte: k.punkte });
+    aus.nahe.push({ personId: String(k.person.id), hinderung, spielraumMin: spielraum, ruheVorMin: vor === null ? null : Math.round(vor), punkte: k.punkte });
   }
-  aus.direkt = aus.direkt.slice(0, KANDIDATEN_MAX);
+  aus.direkt.sort((a, b) => {
+    if (b.punkte !== a.punkte) return b.punkte - a.punkte;
+    if (letzteAnfrage) {
+      const la = letzteAnfrage.has(a.personId) ? String(letzteAnfrage.get(a.personId) || "") : "";
+      const lb = letzteAnfrage.has(b.personId) ? String(letzteAnfrage.get(b.personId) || "") : "";
+      if (la !== lb) return la < lb ? -1 : 1;
+    }
+    return a.personId < b.personId ? -1 : a.personId > b.personId ? 1 : 0;
+  });
+  aus.direkt = aus.direkt.slice(0, direktMax);
   aus.nahe.sort((a, b) => a.spielraumMin - b.spielraumMin || b.punkte - a.punkte || (a.personId < b.personId ? -1 : a.personId > b.personId ? 1 : 0));
   aus.nahe = aus.nahe.slice(0, KANDIDATEN_MAX);
   return aus;

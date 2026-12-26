@@ -15,9 +15,9 @@
 #  Sicherung an der Sperre scheitern; der Job verweigert ein Repository, das
 #  in der Konfiguration der Ablage steht), eigene Sperre, eigene Statusdatei.
 #  restic >= 0.16.0 (für --retry-lock). Gesichert werden
-#  NUR die beiden Widerrufbücher aus dem Zustandsverzeichnis —
-#  zugang-widerrufe.json (E-M6) und konto-widerrufe.json (BE-1/BE-2) —,
-#  nie die Schlüsselepoche (ENTSCHEIDUNG-BE1-BE3.md §3.3, Fußnote 1).
+#  NUR die Widerrufbücher und das Löschbuch aus dem Zustandsverzeichnis —
+#  zugang-widerrufe.json (E-M6), konto-widerrufe.json (BE-1/BE-2) und
+#  loeschungen.json (S-4, Löschbuch) —, nie die Schlüsselepoche (ENTSCHEIDUNG-BE1-BE3.md §3.3, Fußnote 1).
 #  Die Bücher enthalten nur HMAC-Kennungen und ein Siegel, keine Namen,
 #  keine Codes, keine Prüfwerte.
 #
@@ -64,7 +64,7 @@ umask 077
 readonly AUFBEWAHRUNG_LETZTE=200
 readonly AUFBEWAHRUNG_TAGE=90
 readonly WB_TAG=widerrufbuch
-readonly BUECHER=(zugang-widerrufe.json konto-widerrufe.json)
+readonly BUECHER=(zugang-widerrufe.json konto-widerrufe.json loeschungen.json)  # S-4: Löschbuch
 readonly CODE_RUECKSPRUNG=3
 readonly CODE_RESTIC=4
 readonly CODE_VERGLEICH_FEHLT=5
@@ -99,10 +99,9 @@ beenden() {
   local code=$?
   trap - EXIT
   set +e
-  pfeffer_env_weg
   rm -f -- "${BACKUP_JSON:-}" 2>/dev/null
   if [[ -n "$ARBEIT" ]]; then rm -rf -- "${ARBEIT:?}/vorher" "${ARBEIT:?}/nachher" 2>/dev/null; fi
-  if [[ "$ERGEBNIS" == "gesperrt" ]]; then exit "$CODE_GESPERRT"; fi
+  if [[ "$ERGEBNIS" == "gesperrt" ]]; then pfeffer_env_weg; exit "$CODE_GESPERRT"; fi
   if [[ "$ERGEBNIS" != "ok" ]]; then
     [[ $code -eq 0 ]] && code=1
     # 3 bedeutet ausschließlich „Rücksprung erkannt“ — jede andere 3 wird 1.
@@ -113,6 +112,7 @@ beenden() {
     if [[ -n "$STATUS_DATEI" ]]; then status_schreiben "$art" "$code"; fi
     ping_senden "$ALARM_PING_URL" "/fail" "centric-widerrufbuch: $art in schritt $SCHRITT (code $code)"
   fi
+  pfeffer_env_weg   # nach der Statusbereitstellung (status_schreiben): das Siegel braucht den Pfeffer
   log_abschliessen
   exit "$code"
 }
@@ -129,8 +129,16 @@ status_schreiben() {
   [[ "$letzte" =~ ^[0-9T:Z-]{0,25}$ ]] || letzte=""
   [[ "${RESTIC_HOST:-}" =~ ^[A-Za-z0-9._-]{1,64}$ ]] && host="$RESTIC_HOST"
   [[ "$code" =~ ^[0-9]{1,3}$ ]] || code=1
-  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"widerrufbuch","zeit":"%s","ergebnis":"%s","schritt":"%s","code":%d,"host":"%s","letzte_erfolgreiche":"%s","snapshot_id":"%s","snapshots":%d,"buecher":%d,"eintraege_codes":%d,"eintraege_konten":%d,"fehlend":%d,"nachweis":"%s","dauer_s":%d,"bild":"%s"}' \
-    "$START_ISO" "$ergebnis" "$SCHRITT" "$code" "$host" "$letzte" "$SNAPSHOT_ID" "$SNAPSHOTS" "$BUECHER_N" "$CODES_N" "$KONTEN_N" "$FEHLEND" "$NACHWEIS" "$dauer" "${CENTRIC_PROD_IMAGE##*@}")"
+  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"widerrufbuch","zeit":"%s","ergebnis":"%s","schritt":"%s","code":%d,"host":"%s","letzte_erfolgreiche":"%s","snapshot_id":"%s","snapshots":%d,"buecher":%d,"eintraege_codes":%d,"eintraege_konten":%d,"fehlend":%d,"nachweis":"%s","dauer_s":%d,"bild":"%s","repo":"%s","getrennt":"%s"}' \
+    "$START_ISO" "$ergebnis" "$SCHRITT" "$code" "$host" "$letzte" "$SNAPSHOT_ID" "$SNAPSHOTS" "$BUECHER_N" "$CODES_N" "$KONTEN_N" "$FEHLEND" "$NACHWEIS" "$dauer" "${CENTRIC_PROD_IMAGE##*@}" "$(repo_kennung)" "$GETRENNT")"
+  # Für den Dienst: gesiegelte Projektion im Zustandsverzeichnis (gemeinsam.sh). Nach Erfolg zusammen mit den Kopien der Bücher —
+  # scheitert das, gilt der Lauf als gescheitert (der Dienst bekäme sonst keinen frischen Status). Bei einem Fehlerstatus nur
+  # bestmöglich: der Fehlschlag selbst darf nicht an der Bereitstellung scheitern.
+  if [[ "$ergebnis" == "ok" ]]; then
+    status_veroeffentlichen widerrufbuch "$STATUS_DATEI" "$STUFE" || { SCHRITT="veroeffentlichen"; return 1; }
+  else
+    status_veroeffentlichen widerrufbuch "$STATUS_DATEI" || log "Hinweis: Fehlerstatus nicht für den Dienst veröffentlicht" >&2
+  fi
 }
 
 # restic für diesen Job: wartet begrenzt auf fremde Sperren (--retry-lock) und
@@ -149,47 +157,7 @@ restic_wb() {
   fi
 }
 
-# Repository-Angabe vergleichbar machen: Anführungszeichen, ~/, „local:“ und
-# Schrägstriche am Ende entfernen; lokale Pfade auflösen.
-repo_norm() {
-  local r="$1"
-  r="${r%$'\r'}"
-  if [[ "$r" =~ $DOPPELT_MUSTER || "$r" =~ $EINFACH_MUSTER ]]; then r="${BASH_REMATCH[1]}"; fi
-  case "$r" in \~/*) r="$HOME/${r#\~/}" ;; esac
-  r="${r#local:}"
-  while [[ "$r" == */ && "$r" != / ]]; do r="${r%/}"; done
-  if [[ "$r" == /* ]]; then r="$(realpath -m -- "$r")"; fi
-  printf '%s' "$r"
-}
-
-# PFLICHT eigenes Repository: Das Repository der Sicherung der Ablage (ihre
-# Konfiguration `env` neben dieser Datei bzw. am Vorgabeort) darf nicht
-# dasselbe sein. Die Angabe selbst kommt nie ins Log (kann Zugangsdaten tragen).
-eigenes_repository_pruefen() {
-  local eigen kandidat datei zeile fremd gesehen=" " geprueft=0 selbst
-  eigen="$(repo_norm "$RESTIC_REPOSITORY")"
-  selbst="$(realpath -e -- "$KONFIG")"
-  for kandidat in "$(dirname "$KONFIG")/env" "$HOME/.config/centric-sicherung/env"; do
-    [[ -f "$kandidat" ]] || continue
-    datei="$(realpath -e -- "$kandidat")"
-    [[ "$gesehen" == *" $datei "* ]] && continue
-    gesehen+="$datei "
-    [[ "$datei" != "$selbst" ]] ||
-      abbruch_konfig "Die Konfiguration der Ablage ($kandidat) ist zugleich die der Widerrufbücher — eigene widerrufbuch.env mit eigenem Repository ist Pflicht"
-    [[ -r "$datei" ]] || { log "Hinweis: Konfiguration der Ablage $kandidat nicht lesbar — Repository-Vergleich übersprungen"; continue; }
-    zeile="$(grep -E '^RESTIC_REPOSITORY=' "$datei" | tail -n1 || true)"
-    [[ -n "$zeile" ]] || continue
-    fremd="$(repo_norm "${zeile#RESTIC_REPOSITORY=}")"
-    geprueft=$((geprueft + 1))
-    [[ -z "$fremd" || "$fremd" != "$eigen" ]] ||
-      abbruch_konfig "RESTIC_REPOSITORY ist dasselbe Repository wie die Sicherung der Ablage ($kandidat). Pflicht ist ein EIGENES Repository: das stündliche forget --prune/check sperrt es exklusiv und ließe die tägliche Sicherung scheitern (docs/BETRIEB-SICHERUNG.md §7)"
-  done
-  if ((geprueft > 0)); then
-    log "Eigenes Repository: verschieden von dem der Sicherung der Ablage"
-  else
-    log "Hinweis: keine Konfiguration der Ablage gefunden (env neben $KONFIG oder ~/.config/centric-sicherung/env) — eigenes Repository bleibt Pflicht des Betreibers"
-  fi
-}
+# Pflicht eigenes Repository und eigenes Passwort: eigenes_repository_pruefen (gemeinsam.sh, W63).
 
 # Zahl der Snapshots mit Tag widerrufbuch, Filter optional (z. B. --host X).
 # restic-Fehler beenden den Job mit CODE_RESTIC; keine Treffer = 0.
@@ -228,9 +196,13 @@ logs_ausduennen
 log "Sicherung der Widerrufbücher beginnt (Bild ${CENTRIC_PROD_IMAGE##*@}, Host-Kennung $RESTIC_HOST)"
 ping_senden "$ALARM_PING_URL" "/start" || true
 
+# Pfeffer für das Siegel der Statusbereitstellung und die Prüfwerkzeuge: früh, damit auch ein Fehlerstatus veröffentlicht wird.
+SCHRITT="pfeffer"
+pfeffer_env_anlegen
+
 # --- 0b. eigenes Repository (Pflicht), restic-Version -------------------
 SCHRITT="konfiguration"
-eigenes_repository_pruefen
+eigenes_repository_pruefen "$KONFIG"
 SCHRITT="restic-version"
 restic_version_pruefen
 
@@ -293,7 +265,6 @@ fi
 
 # --- 4. prüfen: Siegel, Herkunft, nichts verloren ------------------------
 SCHRITT="pruefen"
-pfeffer_env_anlegen
 PRUEF_VOL=(-v "$STUFE:/buch:ro")
 PRUEF_ARGS=(--zustand /buch)
 if ((SNAPSHOTS > 0)); then
@@ -353,12 +324,27 @@ im_bild -v "$STUFE:/buch:ro" -v "$NACHHER:/nachher:ro" -- \
   werkzeug/ablage-sicherung.mjs widerrufbuch-pruefen --zustand /buch --vorher /nachher >/dev/null || RC=$?
 [[ $RC -eq 0 ]] || { log "Siegelprüfung der zurückgeholten Kopie gescheitert (Code $RC)"; exit "$(( RC == CODE_RUECKSPRUNG ? 1 : RC ))"; }
 NACHWEIS="check+liste+rueckholung+siegel"
+# W13 (b): Kopie der eben gesicherten Bücher neben die Statusdatei — der Server prüft beim Start und in /gesund, ob im
+# Zustand Einträge davon fehlen (Rücksprung des Zustands, fail-closed). Nur HMAC-Kennungen; atomar ersetzt.
+SCHRITT="letzte-kopie"
+LETZTE="$STATUS_VERZEICHNIS/widerrufbuch-letzte"
+# W13 L-1: Das Verzeichnis bleibt bestehen; jedes Buch wird einzeln per rename(2) ersetzt (atomar je Datei) — der
+# Server sieht nie ein fehlendes Verzeichnis oder eine halbe Datei. Ein Buch der Kopie, das nicht mehr gesichert wird,
+# bleibt liegen (eine ältere gültige Kopie ist nie ein falscher Befund, nur ein schwächerer).
+# W42: ohne -p (SC2174: -m gälte nur für die tiefste Ebene); STATUS_VERZEICHNIS legt konfig_pruefen an.
+[[ -d "$LETZTE" ]] || mkdir -m 700 -- "$LETZTE"
+for b in "${BUECHER[@]}"; do
+  if [[ -f "$STUFE/$b" ]]; then
+    install -m 600 -- "$STUFE/$b" "$LETZTE/.$b.neu"
+    mv -f -T -- "$LETZTE/.$b.neu" "$LETZTE/$b"
+  fi
+done
 log "Nachweis: restic check bestanden, $SNAPSHOTS Sicherungen, Snapshot $SNAPSHOT_ID zurückgeholt, bytegleich, Siegel gültig"
 
 # --- 8. Status und Erfolgs-Ping ------------------------------------------
 SCHRITT="fertig"
+status_schreiben "ok" 0   # schreibt die Statusdatei und veröffentlicht die gesiegelte Projektion samt Kopien (scheitert beides → Fehlerlauf)
 ERGEBNIS="ok"
-status_schreiben "ok" 0
 log "Sicherung der Widerrufbücher vollständig: Snapshot $SNAPSHOT_ID, $(($(date +%s) - START_S)) s"
 ping_senden "$ALARM_PING_URL" "" "centric-widerrufbuch ok: snapshot $SNAPSHOT_ID, $BUECHER_N buecher" ||
   log "WARNUNG: Erfolgs-Ping fehlgeschlagen — der Totmannschalter wird Alarm geben"

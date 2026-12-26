@@ -12,13 +12,22 @@
 #                           [--trocken] [--bei-fehler=r0|ruecksprung]“
 #
 #  Ablauf — bricht beim ersten Fehler ab:
-#    1. Liste, Sperre, Status (aktiv/vorherig) — ohne Docker, ohne Pull
+#    1. Liste, Sperre, Status (aktiv/vorherig), Endprüfungs-Digest (endpruefung.digest,
+#       GATE-DEPLOY-DIGEST, fail-closed) — ohne Docker, ohne Pull; dazu die eingebaute Sperre für
+#       Rücksprungziele (ruecksprung.sh --pruefen=vorab)
 #    2. docker pull NUR dieses Digests (fehlt es lokal), dann
 #       digest-pruefen.sh (Liste, Sperre, Bild-ID, Revision-Label)
+#   2c. Rücksprungschutz (K3, 15.12.2026): Vor jeder Handlung am Bestand prüft ruecksprung.sh --pruefen=ausliefern, dass das Ziel
+#       den P0-Schutz des Widerrufstands trägt oder dass data/ und zustand/ keine Spur eines neueren Stands zeigen und eindeutig lesbar
+#       sind. Sonst Exit 3, nichts verändert. Ein Abbild mit P0-Schutz (jede reguläre Erstinstallation, Wiederherstellung und jeder
+#       Folgestand) wird dadurch nie aufgehalten. Gilt auch für --trocken und --bei-fehler=ruecksprung; für den Neustart des
+#       bisherigen Stands nach einem Fehler vor dem Wechsel gilt dieselbe Prüfung auf Spuren und Zustand (ohne Namenssperre).
 #    3. Vorprüfung: CENTRIC_VERTRAUTE_PROXYS muss in der .env gesetzt sein
 #       (Auflage B1, immer — schon in Schritt 1); zusätzlich wird vermerkt,
 #       ob das Bild die Liste kennt. Sonst Abbruch vor jedem Wechsel.
 #   3b. Platz: im Sicherungsverzeichnis mindestens 2 × Daten frei
+#   3c. Härtung (W88, F14e): aufgelöste Compose-Konfiguration gegen haertung-soll.json
+#       (haertung-pruefen.sh config) — bei Abweichung Abbruch vor jedem Wechsel
 #    4. alten Container anhalten (compose stop), Ablage sichern
 #       (werkzeug/ablage-sicherung.mjs im neuen Bild, Daten read-only, kein
 #       Netz) und die Sicherung prüfen; ältere Sicherungen über
@@ -46,19 +55,26 @@
 #
 #  Nur eine Auslieferung zugleich: flock auf $CENTRIC_VERZ/.deploy.lock.
 #
-#  --trocken   prüft 1–3 (ohne Pull; fehlt das Bild lokal, entfallen 2b/3)
+#  --trocken   prüft 1–3 (ohne Pull; fehlt das Bild lokal, entfallen 2b/3) und
+#              die Härtung der aufgelösten Konfiguration (3c, nur lesend, W96)
 #              und zeigt den Plan. Ändert nichts: kein Pull, kein Stop, keine
 #              .env, kein Protokoll. Einzige Docker-Aufrufe: info, image inspect
 #              und die lesende Probe „kennt das Bild die Proxy-Liste?“ (run --network none grep).
 #
 #  Umgebung (Vorgaben für den VPS):
 #    CENTRIC_VERZ, CENTRIC_FREIGABEN, CENTRIC_BILD_REPO, CENTRIC_DIENST,
-#    CENTRIC_PROTOKOLL     wie freigabe-lib.sh
+#    CENTRIC_PROTOKOLL, CENTRIC_ENDPRUEFUNG_DIGEST   wie freigabe-lib.sh
 #    CENTRIC_DATEN_PFAD    ($CENTRIC_VERZ/data)
 #    CENTRIC_DEPLOY_SICHERUNGEN  ($CENTRIC_VERZ/deploy-sicherungen)
 #    CENTRIC_ZUSTAND_PFAD  ($CENTRIC_VERZ/zustand) Schlüsselepoche, nie sichern
 #    CENTRIC_WARTEZEIT     (150, mindestens 90)   CENTRIC_TAKT (2)
 #    CENTRIC_DEPLOY_BEHALTEN  (5) vollständige Sicherungen, die bleiben
+#    CENTRIC_DEPLOY_HOECHSTALTER_TAGE  (leer = aus; W13 D-2) hartes Alter in Tagen: ältere
+#                             vollständige Sicherungen fallen, auch unter den BEHALTEN neuesten; die
+#                             geschützte erst nach einem erfolgreichen Lauf (M-1); die dieses Laufs bleibt
+#    CENTRIC_KOPIEN_SCHLUESSEL  (leer) gesetzt: die vorige .env nur verschlüsselt als
+#                          .env.vor-deploy-<UTC>.tar.gpg (S-6, sicherung/kopien-verschluesseln.sh,
+#                          Werkzeug abweichend: CENTRIC_KOPIEN_WERKZEUG); leer: Klartext-Kopie wie bisher
 #
 #  Rückgabe: 0 ausgeliefert (oder Trockenlauf in Ordnung) · 1 fehlgeschlagen,
 #  R0 bzw. Rücksprung erfolgt · 2 Aufruf · 3 gesperrt · 4 nicht freigegeben,
@@ -77,6 +93,7 @@ SICHERUNGEN="${CENTRIC_DEPLOY_SICHERUNGEN:-$CENTRIC_VERZ/deploy-sicherungen}"
 ZUSTAND_PFAD="${CENTRIC_ZUSTAND_PFAD:-$CENTRIC_VERZ/zustand}"
 SMOKE="$FREIGABE_SKRIPT_VERZ/deploy-smoke.mjs"
 ABGLEICH="$FREIGABE_SKRIPT_VERZ/deploy-abgleich.mjs"
+RUECKSPRUNG="$FREIGABE_SKRIPT_VERZ/ruecksprung.sh"
 XFF_WARNUNG="WARNUNG: Anfrage mit X-Forwarded-For"
 
 nutzung() {
@@ -105,7 +122,7 @@ for arg in "${args[@]}"; do
     --bei-fehler=r0) bei_fehler="r0" ;;
     --bei-fehler=ruecksprung) bei_fehler="ruecksprung" ;;
     --ohne-label) pruef_args+=(--ohne-label) ;;
-    -h | --hilfe) sed -n '2,66p' "$0"; exit 0 ;;
+    -h | --hilfe) sed -n '2,81p' "$0"; exit 0 ;;
     -*) fehler "unbekannter Schalter: $arg"; nutzung; exit 2 ;;
     *)
       [[ -z "$digest" ]] || { fehler "nur ein Digest erlaubt"; nutzung; exit 2; }
@@ -141,27 +158,29 @@ abbruch() { # vor jedem Wechsel: nichts angefasst
 # und braucht sie nicht. Ohne flock wird nicht ausgeliefert — außer in den
 # Prüfungen unter Windows (CENTRIC_OHNE_FLOCK=1).
 if ((!trocken)); then
-  if command -v flock >/dev/null 2>&1; then
-    exec 9>"$CENTRIC_VERZ/.deploy.lock"
-    flock -n 9 || { fehler "Eine andere Auslieferung läuft bereits ($CENTRIC_VERZ/.deploy.lock) — abgebrochen, nichts verändert."; exit 4; }
-  elif [[ "${CENTRIC_OHNE_FLOCK:-}" != "1" ]]; then
-    fehler "flock fehlt — ohne Sperre gegen eine zweite gleichzeitige Auslieferung wird nicht ausgeliefert."
-    exit 4
-  fi
+  deploy_sperre_nehmen 4 nein || exit $?
 fi
 
-# --- 1. Liste, Sperre, Status -------------------------------------------
+# --- 1. Liste, Sperre, Status, Endprüfungs-Digest -----------------------
 freigaben_pruefen || abbruch 4 "Freigabeliste $CENTRIC_FREIGABEN ist fehlerhaft"
 if grund="$(gesperrt_grund "$digest")"; then abbruch 3 "Digest ist GESPERRT: $grund"; fi
 eintrag="$(eintrag_zu_digest "$digest")" || abbruch 4 "Digest steht nicht in $CENTRIC_FREIGABEN"
 IFS=$'\t' read -r _ commit _ _ status _ <<<"$eintrag"
 [[ "$status" == "aktiv" || "$status" == "vorherig" ]] ||
   abbruch 4 "Digest hat Status '$status' — ausgeliefert werden nur aktiv oder vorherig"
+# GATE-DEPLOY-DIGEST: ausgeliefert wird nur der exakt in endpruefung.digest gebundene Digest (fail-closed).
+end_rc=0
+endpruefung_digest_pruefen "$digest" || end_rc=$?
+((end_rc == 0)) || abbruch "$end_rc" "Digest ist nicht durch den Endprüfungs-Digest (${CENTRIC_ENDPRUEFUNG_DIGEST:-<leer>}) gebunden"
 [[ -f "$envdatei" ]] || abbruch 4 "$envdatei fehlt"
 if grep -Eq '^[[:space:]]*(export[[:space:]]+)?IMAGE_TAG=' "$envdatei"; then
   abbruch 4 "$envdatei enthält noch IMAGE_TAG (Migration: BEREITSTELLUNG.md 3.3)"
 fi
 [[ -f "$SMOKE" && -f "$ABGLEICH" ]] || abbruch 4 "deploy-smoke.mjs oder deploy-abgleich.mjs fehlt neben deploy.sh"
+# K3: die Prüfung vor der Auslieferung steckt in ruecksprung.sh (eine Quelle, kein zweites Exemplar). Fehlt das Skript oder endet der
+# Aufruf anders als mit 0, wird nicht ausgeliefert.
+[[ -f "$RUECKSPRUNG" ]] || abbruch 4 "ruecksprung.sh fehlt neben deploy.sh (Prüfung vor der Auslieferung)"
+"$RUECKSPRUNG" --pruefen=vorab "$digest" || abbruch 3 "Ziel ist als Rücksprungziel gesperrt oder die Prüfung nicht möglich (siehe oben)"
 [[ -d "$DATEN_PFAD" ]] || abbruch 4 "Datenverzeichnis $DATEN_PFAD fehlt"
 pfeffer="$(env_wert "$envdatei" CENTRIC_PFEFFER)"
 # B1 (Review WP-32b): ohne Vertrauensliste nie wechseln — auch wenn das Bild
@@ -202,6 +221,12 @@ if ((bild_da)); then
   soll_id="$(bild_id "$ref")"
 fi
 
+# --- 2c. Rücksprungschutz des Ziels (K3) ----------------------------------
+# Vor dem Anlegen von Verzeichnissen, dem Anhalten, der Sicherung und der .env. Ein Ziel vor dem Rücksprungschutz wird nur bei sauberem,
+# eindeutig lesbarem Zustand ausgeliefert; bei Spuren oder Unklarheit Exit 3. Ein Ziel mit P0-Schutz wird nie aufgehalten.
+"$RUECKSPRUNG" --pruefen=ausliefern "$digest" ||
+  abbruch 3 "Rücksprungschutz: Ziel vor dem Rücksprungschutz bei Spuren oder unklarem Zustand wird nicht ausgeliefert (siehe oben)"
+
 # --- 3. Vorprüfung: kennt das Bild die Vertrauensliste? ------------------
 # Die Liste selbst ist nach Schritt 1 Pflicht (B1); hier nur der Vermerk.
 kennt_xff="unbekannt"
@@ -216,18 +241,33 @@ fi
 
 bisher="$(env_wert "$envdatei" IMAGE_DIGEST)"
 stempel="$(date -u +%Y%m%dT%H%M%SZ)"
-env_kopie="$envdatei.vor-deploy-$stempel"
+KOPIEN_SCHLUESSEL="${CENTRIC_KOPIEN_SCHLUESSEL:-}"
+KOPIEN_WERKZEUG="${CENTRIC_KOPIEN_WERKZEUG:-$FREIGABE_SKRIPT_VERZ/sicherung/kopien-verschluesseln.sh}"
+if [[ -n "$KOPIEN_SCHLUESSEL" ]]; then
+  env_kopie="$envdatei.vor-deploy-$stempel.tar.gpg"
+  [[ -f "$KOPIEN_WERKZEUG" ]] || abbruch 4 "CENTRIC_KOPIEN_SCHLUESSEL gesetzt, aber Werkzeug fehlt: $KOPIEN_WERKZEUG"
+  # Vor dem Stop (W14 L-2): Modus, Eigentümer, Länge, nicht im App-Verzeichnis, gpg vorhanden.
+  bash "$KOPIEN_WERKZEUG" schluessel-pruefen --schluessel "$KOPIEN_SCHLUESSEL" --ziel "$CENTRIC_VERZ" ||
+    abbruch 4 "CENTRIC_KOPIEN_SCHLUESSEL unbrauchbar (Modus 600, eigener Besitz, außerhalb $CENTRIC_VERZ, gpg) — nichts angefasst"
+else
+  env_kopie="$envdatei.vor-deploy-$stempel"
+fi
 BEHALTEN="${CENTRIC_DEPLOY_BEHALTEN:-5}"
 if [[ ! "$BEHALTEN" =~ ^[0-9]+$ ]] || ((BEHALTEN < 1)); then
   abbruch 2 "CENTRIC_DEPLOY_BEHALTEN=$BEHALTEN — mindestens 1"
 fi
+HOECHSTALTER="${CENTRIC_DEPLOY_HOECHSTALTER_TAGE:-}"
+if [[ -n "$HOECHSTALTER" && ! "$HOECHSTALTER" =~ ^[1-9][0-9]{0,2}$ ]]; then
+  abbruch 2 "CENTRIC_DEPLOY_HOECHSTALTER_TAGE=$HOECHSTALTER — leer oder 1 bis 999"
+fi
 
 # Darf der bisherige Stand wieder gestartet werden (H1)? Nur, wenn er
-# freigegeben, nicht gesperrt und aktiv/vorherig ist — dieselbe Prüfung wie
-# für jedes Ziel. Sonst gilt im Fehlerfall vor dem Wechsel R0.
+# freigegeben, nicht gesperrt und aktiv/vorherig ist und die Prüfung vor der Auslieferung
+# (Rücksprungschutz) besteht — dieselbe Prüfung wie für jedes Ziel. Sonst gilt im Fehlerfall vor dem Wechsel R0.
 bisher_startbar() {
   [[ -n "$bisher" ]] && digest_format_ok "$bisher" &&
-    "$FREIGABE_SKRIPT_VERZ/digest-pruefen.sh" "$bisher" "${pruef_args[@]}" >/dev/null 2>&1
+    "$FREIGABE_SKRIPT_VERZ/digest-pruefen.sh" "$bisher" "${pruef_args[@]}" >/dev/null 2>&1 &&
+    "$RUECKSPRUNG" --pruefen=neustart "$bisher" >/dev/null 2>&1
 }
 
 # --- 3b. Platz für die Sicherung (N4) ----------------------------------
@@ -262,12 +302,17 @@ if ((frei_bytes < 2 * daten_bytes)); then
 fi
 
 if ((trocken)); then
+  # W96: auch der Trockenlauf prüft die aufgelöste Compose-Konfiguration mit dem Ziel (nur lesend, ohne Protokoll).
+  IMAGE_DIGEST="$digest" "$FREIGABE_SKRIPT_VERZ/haertung-pruefen.sh" config --trocken ||
+    abbruch 4 "Trockenlauf: Härtung der aufgelösten Compose-Konfiguration weicht ab (F14e) — keine Umschaltung"
   hinweis "TROCKENLAUF — es wird nichts verändert."
   hinweis "  Ziel:         $digest (Status $status, Commit $commit)"
   hinweis "  Bild lokal:   $([[ $bild_da == 1 ]] && echo "ja, geprüft" || echo "nein — würde gezogen und dann geprüft")"
   hinweis "  XFF-Liste:    gesetzt; Bild kennt sie: $kennt_xff"
+  hinweis "  Rücksprungschutz: Prüfung vor der Auslieferung bestanden (eingebaute Sperre, Spuren, Zustand)"
   hinweis "  Bisher:       ${bisher:-<leer>} — bei Sicherungsfehler $(bisher_startbar && echo "wieder starten" || echo "R0 (nicht startbar)")"
   hinweis "  Platz:        Daten $daten_bytes Bytes, frei $frei_bytes Bytes"
+  hinweis "  Härtung:      haertung-pruefen.sh config vor dem Stop, container nach healthy (F14e; Dateien: $(compose_dateien | tr '\n' ' '))"
   hinweis "  Ablauf:       compose stop $CENTRIC_DIENST → Sicherung nach $SICHERUNGEN → prüfen"
   hinweis "  .env:         IMAGE_DIGEST=${bisher:-<leer>} → $digest (Kopie $(basename "$env_kopie"))"
   hinweis "  Start:        docker compose up -d --pull never $CENTRIC_DIENST"
@@ -310,12 +355,31 @@ alt_wieder_starten() {
   r0 "abgebrochen vor wechsel, alter Stand startet nicht"
 }
 
-# Hat das neue Bild schon in die Ablage geschrieben? (M2) Spur, Takt und
-# Punktdateien (.prozess) zählen nicht.
+# Hat das neue Bild schon in die Ablage oder ins Zustandsverzeichnis geschrieben? (M2, M22-SPLIT-D23-DEPLOYSH)
+# Spur, Takt, Punktdateien (.prozess) sowie die Host-Projektion sicherung-status/ und der Schreib-Halt-Kanal
+# schreibhalt/ zählen nicht. widerrufstand-hoechststand.json allein bleibt an ruecksprung.sh (S3-Rücksprungsperre)
+# delegiert; jede andere Datei in zustand/ (Bücher, Löschbuch, Anker, Epoche, Sperre, Protokoll …) und jeder
+# Lesefehler verweigern den Rücksprung (fail-closed → R0).
 neu_geschrieben() {
+  local d_such z_such aus rc=0
   [[ -n "$marke" && -f "$marke" ]] || return 0
-  [[ -n "$(find "$DATEN_PFAD" -type f -newer "$marke" ! -name '.*' ! -path '*/.gesund/*' \
-      ! -path '*/centric-spur/*' ! -path '*/centric-takt/*' -print -quit 2>/dev/null)" ]]
+  d_such="${DATEN_PFAD%/}"
+  [[ -n "$d_such" ]] || d_such="/"
+  [[ "$d_such" == -* ]] && d_such="./$d_such"
+  [[ -d "$d_such" ]] || return 0
+  aus="$(find -H "$d_such" -type f -newer "$marke" ! -name '.*' ! -path '*/.gesund/*' \
+      ! -path '*/centric-spur/*' ! -path '*/centric-takt/*' -print -quit 2>/dev/null)" || rc=$?
+  ((rc == 0)) || return 0
+  [[ -z "$aus" ]] || return 0
+  z_such="${ZUSTAND_PFAD%/}"
+  [[ -n "$z_such" ]] || z_such="/"
+  [[ "$z_such" == -* ]] && z_such="./$z_such"
+  [[ -d "$z_such" ]] || return 0
+  aus="$(find -H "$z_such" -type f -newer "$marke" ! -name '.*' \
+      ! -path "$z_such/sicherung-status/*" ! -path "$z_such/schreibhalt/*" \
+      ! -path "$z_such/widerrufstand-hoechststand.json" -print -quit 2>/dev/null)" || rc=$?
+  ((rc == 0)) || return 0
+  [[ -n "$aus" ]]
 }
 
 fehlschlag() {
@@ -327,7 +391,7 @@ fehlschlag() {
     local ziel
     ziel="$(digests_mit_status vorherig | head -n1)"
     if neu_geschrieben; then
-      fehler "Das neue Bild hat bereits Daten geschrieben — ein Rücksprung könnte sie verlieren oder falsch lesen. R0."
+      fehler "Das neue Bild hat bereits Daten geschrieben (data/ oder zustand/) — ein Rücksprung könnte sie verlieren oder falsch lesen. R0."
       protokoll "ruecksprung verweigert: neues Bild hat geschrieben"
     elif [[ -n "$ziel" && "$ziel" != "$digest" ]] && ! gesperrt_grund "$ziel" >/dev/null; then
       hinweis "Rücksprung auf vorherig $ziel (--bei-fehler=ruecksprung)"
@@ -357,6 +421,11 @@ unerwartet() {
 }
 set -E
 trap 'unerwartet $LINENO' ERR
+
+# --- 3c. Härtung der aufgelösten Konfiguration (W88, F14e) ------------
+# Dieselbe Dateiliste wie das folgende `up` (compose() in freigabe-lib.sh), mit dem neuen Bild.
+IMAGE_DIGEST="$digest" "$FREIGABE_SKRIPT_VERZ/haertung-pruefen.sh" config ||
+  abbruch 4 "Härtung der aufgelösten Compose-Konfiguration weicht ab (F14e) — keine Umschaltung"
 
 # --- 4. anhalten, sichern, prüfen ---------------------------------------
 compose stop "$CENTRIC_DIENST" || alt_wieder_starten "compose stop scheiterte"
@@ -425,6 +494,17 @@ elif liste="$(find "$SICHERUNGEN" -mindepth 1 -maxdepth 1 -type d -name 'centric
       rm -rf -- "${SICHERUNGEN:?}/$kurz" && protokoll "sicherung entfernt $kurz (behalten $BEHALTEN, geschützt ${geschuetzt:-keine})"
     done
   fi
+  # W13 D-2: hartes Alter (Änderungszeit) — auch unter den BEHALTEN neuesten; die dieses Laufs bleibt.
+  # W13 M-1: die geschützte nie hier (der Lauf ist noch nicht erfolgreich; scheitert er, ist sie der Rückweg des
+  # laufenden Images — auch nach einem Vorwärtssprung der Uhr). Sie fällt erst in Schritt 11 nach der neuen Marke.
+  if [[ -n "$HOECHSTALTER" ]]; then
+    for kurz in "${vollstaendig[@]}"; do
+      [[ "$kurz" == "$name" || "$kurz" == "$geschuetzt" || ! -d "$SICHERUNGEN/$kurz" ]] && continue
+      if [[ -n "$(find "$SICHERUNGEN/$kurz" -maxdepth 0 -mmin +$((HOECHSTALTER * 1440)) -print)" ]]; then
+        rm -rf -- "${SICHERUNGEN:?}/$kurz" && protokoll "sicherung entfernt $kurz (älter als $HOECHSTALTER Tage)"
+      fi
+    done
+  fi
 else
   warnung "Aufbewahrung übersprungen: Liste der Sicherungen nicht lesbar."
   protokoll "aufbewahrung uebersprungen: find scheiterte"
@@ -445,7 +525,13 @@ if awk -v f="$platz_frei" -v g="$platz_gesamt" -v p="$krit_pz" -v m="$krit_mb" \
 fi
 
 # --- 5. .env: nur IMAGE_DIGEST ------------------------------------------
-cp -p "$envdatei" "$env_kopie" || alt_wieder_starten ".env-Kopie scheiterte"
+if [[ -n "$KOPIEN_SCHLUESSEL" ]]; then
+  # S-6: verschlüsselt, mit Gegenprobe; zurück: kopien-verschluesseln.sh entschluesseln <kopie> <neues-verz>
+  bash "$KOPIEN_WERKZEUG" verschluesseln --schluessel "$KOPIEN_SCHLUESSEL" "$envdatei" "$env_kopie" ||
+    alt_wieder_starten ".env-Kopie (verschlüsselt) scheiterte"
+else
+  cp -p "$envdatei" "$env_kopie" || alt_wieder_starten ".env-Kopie scheiterte"
+fi
 neu="$(mktemp "$CENTRIC_VERZ/.env.neu.XXXXXX")" || alt_wieder_starten "mktemp scheiterte"
 trap 'rm -f "$neu"' EXIT
 chmod 600 "$neu" || alt_wieder_starten "chmod scheiterte"
@@ -485,6 +571,9 @@ done
 lauf_id="$(docker inspect --format '{{.Image}}' "$CENTRIC_DIENST" 2>/dev/null || true)"
 [[ -n "$soll_id" && "$lauf_id" == "$soll_id" ]] ||
   fehlschlag "laufendes Bild $lauf_id ist nicht $ref ($soll_id)"
+# Härtung im gestarteten Container nachweisen (W88, F14e): dieselbe Sollliste.
+"$FREIGABE_SKRIPT_VERZ/haertung-pruefen.sh" container ||
+  fehlschlag "Härtung des gestarteten Containers weicht ab (F14e)"
 
 # --- 8. Smoke -----------------------------------------------------------
 docker exec -i "$CENTRIC_DIENST" node --input-type=module - <"$SMOKE" ||
@@ -526,8 +615,20 @@ protokoll "erfolgreich digest=$digest bild-id=$lauf_id sicherung=$name"
 if printf '%s\n' "$name" >"$SICHERUNGEN/.letzte-erfolgreiche.neu" &&
    mv -f "$SICHERUNGEN/.letzte-erfolgreiche.neu" "$SICHERUNGEN/.letzte-erfolgreiche"; then
   protokoll "geschuetzt sicherung=$name"
+  # W13 M-1: erst jetzt — nach dem Erfolg und der neuen Marke — fällt die bisher geschützte nach Alter.
+  if [[ -n "$HOECHSTALTER" && -n "$geschuetzt" && "$geschuetzt" != "UNGUELTIG" && "$geschuetzt" != "$name" &&
+        -d "$SICHERUNGEN/$geschuetzt" && -n "$(find "$SICHERUNGEN/$geschuetzt" -maxdepth 0 -mmin +$((HOECHSTALTER * 1440)) -print)" ]]; then
+    rm -rf -- "${SICHERUNGEN:?}/$geschuetzt" && protokoll "sicherung entfernt $geschuetzt (älter als $HOECHSTALTER Tage, vorige geschützte)"
+  fi
 else
   warnung "Marke der geschützten Sicherung nicht geschrieben — die vorige bleibt geschützt."
 fi
 hinweis "Ausgeliefert: $CENTRIC_DIENST läuft healthy auf $digest (Commit $commit)."
-hinweis "FREIGEGEBENE-IMAGES.md: $digest → aktiv, bisher ${bisher:-<leer>} → vorherig (falls nicht schon so)."
+# Ein Abbild vor dem Rücksprungschutz (oder ohne feststellbaren Schutz) wird nie als vorherig empfohlen.
+if [[ -z "$bisher" ]]; then
+  hinweis "FREIGEGEBENE-IMAGES.md: $digest → aktiv (kein bisheriger Stand)."
+elif digest_format_ok "$bisher" && "$RUECKSPRUNG" --pruefen=schutz "$bisher" >/dev/null 2>&1; then
+  hinweis "FREIGEGEBENE-IMAGES.md: $digest → aktiv, bisher $bisher → vorherig (falls nicht schon so)."
+else
+  hinweis "FREIGEGEBENE-IMAGES.md: $digest → aktiv; bisher $bisher trägt den Rücksprungschutz nicht oder ist nicht feststellbar: auf gesperrt setzen (mit Grund), nie vorherig."
+fi

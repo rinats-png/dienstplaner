@@ -8,7 +8,7 @@
    (WIRKSAME_STATUS / statusWirksam in server/lib/branchenmodule.mjs), die
    modulAktiv und die Registerwache gemeinsam nutzen.
 
-   Geprüft (Registry-Kopien nur im Test; die echte Registry bleibt „geplant“):
+   Geprüft (Registry-Kopien im Test; die echte Registry steht seit 2026-12-02 auf „vorlaeufig“):
      A  Alle zwölf Module × unsinniger Status (unbekannt, fehlend, null,
         „AKTIV“, „aktiv “, {}, Prototyp-Namen …): modulAktiv falsch — auch
         wenn nur eine Abhängigkeit einen solchen Status trägt.
@@ -29,12 +29,13 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   BRANCHENMODULE, MODUL_STATUS, WIRKSAME_STATUS, statusWirksam, modulAktiv, modulZustand, modulNurLesen,
-  branchenmoduleZusammen,
+  branchenmoduleZusammen, pruefeModulStatus,
 } from "../server/lib/branchenmodule.mjs";
 import { altmodulWache } from "../server/lib/modul-altwege.mjs";
 
 const ALT = ["posten", "bereichsplan", "geteilterdienst", "anlagen", "maschinenqual"];
 const NEU = ["wachbuch", "objektbericht", "pflegequal", "bereitschaftsdienst", "funktionsdienst", "rotation", "kontimodelle"];
+const BE12_NEU = ["tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"];
 const ALLE = BRANCHENMODULE.map((x) => x.id);
 const FEHLT = Symbol("fehlt");
 
@@ -76,14 +77,30 @@ describe("WP-19 B4 — Allowlist", () => {
     expect(statusWirksam("geplant")).toBe(false);
     for (const [, s] of UNSINN) expect(statusWirksam(s === FEHLT ? undefined : s)).toBe(false);
   });
-  it("die zwölf Module sind die erwarteten (sieben neuere, fünf ältere)", () => {
-    expect([...ALLE].sort()).toEqual([...NEU, ...ALT].sort());
+  it("die sechzehn Module sind die erwarteten (sieben neuere, fünf ältere, vier BE-12)", () => {
+    expect([...ALLE].sort()).toEqual([...NEU, ...ALT, ...BE12_NEU].sort());
   });
-  it("die echte Registry bleibt „geplant“ — kein Modul wirkt", () => {
+  it("die echte Registry steht seit 2026-12-02 (BE-12: 2026-12-24) auf „vorlaeufig“ mit Abnahme — wirkt nur je Betrieb (gebucht, eingeschaltet)", () => {
     const m = betrieb();
     for (const id of ALLE) {
-      expect(BRANCHENMODULE.find((x) => x.id === id)?.status).toBe("geplant");
-      expect(modulAktiv(m, id)).toBe(false);
+      const x = BRANCHENMODULE.find((y) => y.id === id);
+      expect(x?.status).toBe("vorlaeufig");
+      expect(x?.abnahme?.datum).toBe(BE12_NEU.includes(id) ? "2026-12-24" : "2026-12-02");
+      expect(x?.abnahme?.nachweis.trim().length).toBeGreaterThan(0);
+      /* Betrieb mit Paket, Schalter und Bestätigung: wirkt. */
+      expect(modulAktiv(m, id)).toBe(true);
+      /* Ohne Paket, ausgeschaltet oder Betrieb ohne Einstellung: wirkt nicht (Vorgabe: aus). */
+      expect(modulAktiv({ ...m, pakete: [] }, id)).toBe(false);
+      expect(modulAktiv({ pakete: m.pakete }, id)).toBe(false);
+    }
+    expect(pruefeModulStatus()).toEqual([]);
+  });
+  it("Fixture: dieselbe Registry mit Status „geplant“ ist fail-closed — kein Modul wirkt", () => {
+    const m = betrieb();
+    const geplant = BRANCHENMODULE.map((x) => Object.freeze({ ...x, status: "geplant" }));
+    for (const id of ALLE) {
+      expect(modulAktiv(m, id, geplant)).toBe(false);
+      expect(modulZustand(m, id, geplant)).toBe("in-vorbereitung");
     }
   });
 });

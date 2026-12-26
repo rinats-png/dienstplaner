@@ -3,8 +3,8 @@
 
    Ohne Teilspeicherung (CENTRIC_TEILSPEICHERUNG aus) geht jede Speicherung als
    Voll-PUT; ab BESTAND_GRENZE_BYTES antwortet der Server mit 413, und es wird
-   nichts geschrieben. Gemessen reicht der sichere Bereich bis etwa 4,5 MB
-   (≈ 25 Beschäftigte, ≈ 24 Monate). Dieses Modul meldet das VOR der Grenze:
+   nichts geschrieben. Der sichere Bereich reicht bis zur Warnschwelle (FRUEHWARNUNG_BYTES
+   unten). Dieses Modul meldet das VOR der Grenze:
 
      - je Raum wird nur die letzte gemessene Größe in Bytes gemerkt (nie der
        Bestand, nie ein Name);
@@ -18,7 +18,7 @@
 
 /** Obergrenze eines Voll-PUT (6 MiB) — wertgleich mit RUMPF_MAX in funktionen/daten.mjs. */
 export const BESTAND_GRENZE_BYTES = 6 * 1024 * 1024;
-/** Ab hier wird gewarnt (4,5 MB, Messung WP-48). */
+/** Ab hier wird gewarnt. */
 export const FRUEHWARNUNG_BYTES = 4_500_000;
 /** Rollen, die den Hinweis sehen (nie Beschäftigte, Betriebsrat, Kunde, Schichtverantwortung). */
 export const HINWEIS_ROLLEN = Object.freeze(["leitung", "planer", "betreiber"]);
@@ -60,6 +60,13 @@ export function raeumeUeberSchwelle() {
     if (b > max) max = b;
   }
   return { raeume: n, maxProzent: Math.round((max / BESTAND_GRENZE_BYTES) * 100) };
+}
+
+/** Der größte zuletzt gemessene Bestand in Bytes (lib/kapazitaet.mjs). */
+export function groessterBestand() {
+  let max = 0;
+  for (const b of letzte.values()) if (b > max) max = b;
+  return max;
 }
 
 /** Nur für Prüfungen. */

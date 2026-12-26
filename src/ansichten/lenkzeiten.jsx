@@ -11,7 +11,9 @@ import { Kennzahlen, Leitraster } from "../gestalt/ansichten.jsx";
 import { n1 } from "../lib/format.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
-import { Erklaerkasten } from "../gestalt/bausteine.jsx";
+import { Scrollbereich } from "../ui/scrollbereich.jsx";
+import { LenkzeitDiagramm } from "../komponenten/uebersichten.jsx";
+import { RegelKarte, LENKZEIT_REGELN } from "../komponenten/uebersichten-3.jsx";
 
 /* ==========================================================================
    PFLEGEPERSONALUNTERGRENZEN
@@ -48,7 +50,7 @@ import { Erklaerkasten } from "../gestalt/bausteine.jsx";
    ========================================================================== */
 export function Lenkzeiten({ sitz, akt }) {
   const m = sitz.mandant;
-  const darfPflegen = darf(sitz, "plan.edit.unit");
+  const darfPflegen = darf(sitz, "plan.edit.all");
   const [woche, setWoche] = useState(montag(heute()));
   /* Fremde Lenkzeiten bekommt nur, wer sie pflegt — Beschäftigte sehen die
      eigenen (sicht.mjs), alle anderen Einträge wären leer. */
@@ -73,10 +75,10 @@ export function Lenkzeiten({ sitz, akt }) {
   const setz = (d, feld, wert) => akt.setzeFahrzeit(person.id, d, feld, wert);
 
   return (
-    <div>
+    <div className="plan-kompakt lz-kompakt">
       <H1 rubrik="Auswertung"
         sub="Lenkzeit, Unterbrechung und Ruhezeit nach der Verordnung (EG) 561/2006 und der FPersV. Erfasst wird, was der Tachograf aufgezeichnet hat — aus dem Dienstplan lässt sich keine Lenkzeit ableiten."
-        right={(<div style={{ display: "flex", gap: 9 }} className="noprint">
+        right={(<div style={{ display: "flex", gap: 9, flexWrap: "wrap" }} className="noprint">
           <Btn onClick={() => setWoche(addDays(woche, -7))} aria-label="Woche zurück"><Icon n="chevron-links" size={16} /></Btn>
           <Btn onClick={() => setWoche(montag(heute()))}>Diese Woche</Btn>
           <Btn onClick={() => setWoche(addDays(woche, 7))} aria-label="Woche vor"><Icon n="chevron-rechts" size={16} /></Btn>
@@ -112,6 +114,8 @@ export function Lenkzeiten({ sitz, akt }) {
 
         <Leitraster seiteBreite={340}
           haupt={<>
+            {/* Diagramm nach der Designreferenz (Ansicht 31): aus pruefeWoche, nicht erfasst bleibt leer. */}
+            <LenkzeitDiagramm lage={lage} tage={tage} />
             {lage.befunde.length > 0 && (
               <Card style={{ borderColor: C.danger }}>
                 <CardHead>Wochenbefunde</CardHead>
@@ -125,11 +129,11 @@ export function Lenkzeiten({ sitz, akt }) {
 
             <Card>
               <CardHead right={<Lab>Minuten, wie vom Kontrollgerät gelesen</Lab>}>Die Woche</CardHead>
-              <div style={{ overflowX: "auto" }}>
-                <table className="raster" style={{ minWidth: 820 }}>
+              <Scrollbereich label="Lenk- und Ruhezeiten der Woche, Tabelle je Tag">
+                <table className="raster raster-stapel" style={{ minWidth: 820 }}>
                   <thead><tr>
                     {["Tag", "Kennzeichen", "Lenkzeit", "Unterbrechungen", "Ruhe davor", "Urteil"].map((h) => (
-                      <th key={h} style={{ whiteSpace: "nowrap" }}>{h}</th>))}
+                      <th key={h} scope="col" style={{ whiteSpace: "nowrap" }}>{h}</th>))}
                   </tr></thead>
                   <tbody>
                     {tage.map((d, i) => {
@@ -137,31 +141,31 @@ export function Lenkzeiten({ sitz, akt }) {
                       const r = lage.tage[i];
                       return (
                         <tr key={d} style={r.urteil === "rot" ? { background: C.dangerLight } : undefined}>
-                          <td style={{ whiteSpace: "nowrap", ...NUM }}>
+                          <td data-label="Tag" style={{ whiteSpace: "nowrap", ...NUM }}>
                             {DOW[dow(d)]} {fKurz(d)}</td>
-                          <td>
+                          <td data-label="Kennzeichen">
                             <Inp style={{ width: 110, padding: "6px 8px", minHeight: 34 }} disabled={!darfPflegen}
                               value={e.kennzeichen || ""} placeholder="—"
                               onChange={(ev) => setz(d, "kennzeichen", ev.target.value)}
                               aria-label={`Kennzeichen am ${d}`} /></td>
-                          <td>
+                          <td data-label="Lenkzeit">
                             <Inp type="number" min="0" step="5" style={{ width: 84, padding: "6px 8px", minHeight: 34 }}
                               disabled={!darfPflegen}
                               value={e.lenkzeit ?? ""} placeholder="—"
                               onChange={(ev) => setz(d, "lenkzeit", ev.target.value)}
                               aria-label={`Lenkzeit in Minuten am ${d}`} /></td>
-                          <td>
+                          <td data-label="Unterbrechungen">
                             <Inp style={{ width: 120, padding: "6px 8px", minHeight: 34 }} disabled={!darfPflegen}
                               value={(e.unterbrechungen || []).join(", ")} placeholder="45 oder 15, 30"
                               onChange={(ev) => setz(d, "unterbrechungen", ev.target.value)}
                               aria-label={`Unterbrechungen in Minuten am ${d}`} /></td>
-                          <td>
+                          <td data-label="Ruhe davor">
                             <Inp type="number" min="0" step="15" style={{ width: 84, padding: "6px 8px", minHeight: 34 }}
                               disabled={!darfPflegen}
                               value={e.ruhezeitDavor ?? ""} placeholder="—"
                               onChange={(ev) => setz(d, "ruhezeitDavor", ev.target.value)}
                               aria-label={`Ruhezeit vor dem Dienst am ${d}`} /></td>
-                          <td style={{ minWidth: 240, height: "auto", padding: "10px var(--pad-x)" }}>
+                          <td data-label="Urteil" style={{ minWidth: 240, height: "auto", padding: "10px var(--pad-x)" }}>
                             <Pill size="sm" tone={r.urteil === "rot" ? "danger" : r.urteil === "grau" ? "neutral" : "ok"}>
                               {r.urteil === "rot" ? "unzulässig"
                                 : r.urteil === "grau" ? "nicht erfasst" : "zulässig"}</Pill>
@@ -173,22 +177,13 @@ export function Lenkzeiten({ sitz, akt }) {
                     })}
                   </tbody>
                 </table>
-              </div>
+              </Scrollbereich>
             </Card>
           </>}
           seite={
-            <Erklaerkasten>
-              <b style={{ color: C.text }}>Wonach gerechnet wird.</b>{" "}
-              Täglich neun Stunden am Steuer, höchstens zweimal je Woche zehn (Art. 6 Abs. 1).
-              56 Stunden je Woche, 90 in zwei aufeinanderfolgenden Wochen (Art. 6 Abs. 2, 3).
-              Nach viereinhalb Stunden 45 Minuten Unterbrechung — teilbar in 15 und danach
-              30 Minuten, nicht umgekehrt (Art. 7). Elf Stunden tägliche Ruhe, dreimal
-              zwischen zwei Wochenruhezeiten neun (Art. 8).
-              <div style={{ marginTop: 10 }}>
-                Diese Ansicht ersetzt kein Kontrollgerät. Sie plant und dokumentiert; im
-                Streitfall gilt die Aufzeichnung des Tachografen.
-              </div>
-            </Erklaerkasten>} />
+            /* Referenz 31: Regeln als Einzelzeilen (Inhalt wie der bisherige Textkasten, Grenzen aus fahrzeit.js). */
+            <RegelKarte titel="Wonach gerechnet wird" regeln={LENKZEIT_REGELN}
+              fuss="Diese Ansicht ersetzt kein Kontrollgerät. Sie plant und dokumentiert; im Streitfall gilt die Aufzeichnung des Tachografen." />} />
       </>)}
     </div>);
 }

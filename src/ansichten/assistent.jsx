@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { planeMonat } from "../lib/fachlogik.js";
 import { offenText } from "../lib/assistentGruende.js";
+import { tageswunschZeile } from "../lib/tageswunsch-text.js";
 import { Sheet, Zelle } from "../ui/leisten.jsx";
 import { MON, fKurz } from "../lib/datum.js";
 import { C } from "../farben.js";
@@ -11,7 +12,7 @@ import { Planungsreife } from "./planungsreife.jsx";
 import { heute } from "../lib/datum.js";
 
 /* ========================== PLANUNGSASSISTENT ============================ */
-export function Assistent({ sitz, ym, akt, onClose }) {
+export function Assistent({ sitz, ym, akt, onClose, gehZu = null }) {
   const m = sitz.mandant;
   const [max, setMax] = useState(3);
   const [ergebnis, setErgebnis] = useState(null);
@@ -33,7 +34,7 @@ export function Assistent({ sitz, ym, akt, onClose }) {
             Belastungsausgleich. Ruhezeiten und Einsatzeinschränkungen werden eingehalten.
             <b> Nichts wird ohne deine Freigabe übernommen.</b>
           </div>
-          <Planungsreife m={m} ym={ym} heute={heute()} />
+          <Planungsreife m={m} ym={ym} heute={heute()} sitz={sitz} gehZu={gehZu ? (z) => { onClose(); gehZu(z); } : undefined} />
           <Field label="Höchstzahl zusätzlicher Dienste je Person"
             hint="Verhindert, dass der Assistent die Last auf wenige Schultern legt.">
             <Inp type="number" min={1} max={10} value={max} onChange={(e) => setMax(Number(e.target.value))} /></Field>
@@ -50,6 +51,9 @@ export function Assistent({ sitz, ym, akt, onClose }) {
           <Kpi label="Bleibt offen" value={ergebnis.offen.length} tone={ergebnis.offen.length ? "danger" : "ok"}
             sub={ergebnis.offen.length ? "nicht deckbar" : "vollständig gedeckt"} />
         </KpiRow>
+
+        {/* Tageswünsche der Beschäftigten: nur Zählwerte über den Betrieb (unter der Mindestgruppe keine Zahlen), nie eine Person. */}
+        {tageswunschZeile(ergebnis.tageswunsch) && <p>{tageswunschZeile(ergebnis.tageswunsch)}</p>}
 
         {ergebnis.gesetzt.length === 0 && ergebnis.offen.length === 0 && (
           <div style={{ marginTop: 18 }}><Leer titel="Nichts zu tun"

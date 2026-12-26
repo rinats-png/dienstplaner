@@ -1,0 +1,412 @@
+/* ==========================================================================
+   VERTRAGSSTATUS — Vertragsdatenmodell je Kundenbetrieb (W210, N-07 c) — BIBLIOTHEK, dunkel, ohne Oberfläche
+
+   Betreiberentscheidung 06.12.2026, N-07 c: ein getrenntes, betreiberseitiges Vertragsmodell je Kundenbetrieb, NICHT in Dienst-
+   plan- oder Beschäftigtendaten; mindestens Testbetrieb, aktiver Vertrag, Kündigung, Vertragsende, Abwicklung und Datenexport,
+   Aufbewahrungs- und Löschprüfung, abgeschlossener Vorgang; später mit dem kaufmännischen Bereich der Betreiberkonsole
+   verbindbar; das Vertragsende löst keine Löschung aus; die Frist S-9 bleibt eine rechtliche Prüfung.
+
+   Ablageort (vertragsstatus-ablage.mjs): die Betreiberablage unter `vertrag:<raum>:<betrieb>`. Begründung: nicht im `kern:`-
+   Bestand des Raums, also weder über /api/bestand lesbar (Leitung, Planung, Beschäftigte, Betriebsrat sehen nichts davon) noch
+   vom Löschlauf, der Wiederherstellung eines Betriebs oder dem Schreibweg des Bestands berührt; der Betrieb kann sein
+   Vertragsmodell nicht verändern. Das Modell trägt nur Kennungen von Raum und Betrieb, Status und Daten — keine Namen, keine
+   Beschäftigtendaten, keine Anschrift (`kaufmaennischeRef` ist eine neutrale Kennung für die spätere Verbindung mit dem
+   kaufmännischen Bereich).
+
+   Status: testbetrieb → aktiv → gekuendigt → vertragsende → abwicklung → pruefung → abgeschlossen. Rückwege gibt es nur einen:
+   eine Kündigung zurücknehmen (gekuendigt → aktiv). Ein Testbetrieb kann ohne Vertrag in die Abwicklung gehen.
+   Die Historie ist nur anhängend und trägt eine Hashkette; die Datumsfelder werden aus ihr abgeleitet und beim Prüfen
+   verglichen (Manipulationsanzeige, kein Schutz gegen einen Schreiber mit Zugriff auf die Ablage).
+
+   KEINE Löschung: Ein Statuswechsel, auch der Abschluss, löscht nichts und löst nichts aus (LOESCHUNG_DURCH_VERTRAGSENDE = false,
+   `folge`). Welche Frist nach dem Vertragsende gilt (S-9), ist eine rechtliche Prüfung; das Modell rechnet keine Frist.
+   Rein: keine Ablage, keine Uhr (Stichtag kommt herein).
+   ========================================================================== */
+import { createHash } from "node:crypto";
+
+export const VERTRAG_FORMAT = 1;
+export const VERTRAG_FORMAT_ERWEITERT = 2;
+export const VERTRAG_STATUS = Object.freeze(["testbetrieb", "aktiv", "gekuendigt", "vertragsende", "abwicklung", "pruefung", "abgeschlossen"]);
+export const VERTRAG_ZUSATZ_STATUS = Object.freeze(["entwurf", "pausiert"]);
+export const VERTRAG_STATUS_ALLE = Object.freeze(["entwurf", "testbetrieb", "aktiv", "pausiert", "gekuendigt", "vertragsende", "abwicklung", "pruefung", "abgeschlossen"]);
+export const VERTRAG_START_STATUS = Object.freeze(["entwurf", "testbetrieb"]);
+export const LOESCHUNG_DURCH_VERTRAGSENDE = false;
+export const VERTRAG_FELDER_OHNE_PERSONEN = true;
+export const FRIST_S9_HINWEIS = "Das Vertragsende löst keine Löschung aus. Welche Frist danach gilt (S-9), ist eine rechtliche Prüfung und keine Festlegung dieses Modells.";
+
+const UEBERGAENGE = Object.freeze({
+  entwurf: ["testbetrieb", "aktiv", "abwicklung"],
+  testbetrieb: ["aktiv", "pausiert", "abwicklung"],
+  aktiv: ["pausiert", "gekuendigt"],
+  pausiert: ["aktiv", "gekuendigt", "abwicklung"],
+  gekuendigt: ["vertragsende", "aktiv"],
+  vertragsende: ["abwicklung"],
+  abwicklung: ["pruefung"],
+  pruefung: ["abgeschlossen"],
+  abgeschlossen: [],
+});
+const NULL_HASH = "0".repeat(64);
+const KENNUNG = /^[A-Za-z0-9._-]{1,120}$/;
+const DURCH = /^[A-Za-z0-9._:-]{1,80}$/;
+const OBJEKT_KENNUNG = /^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$/;
+const TAG = /^\d{4}-\d{2}-\d{2}$/;
+const EINTRAG_ARTEN = Object.freeze(["status", "kennung", "gruendung"]);
+const tagGueltig = (t) => typeof t === "string" && TAG.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
+  && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
+/** Plausibilität (W215 Review G3): nicht vor 2000; Vertragsbeginn höchstens ein Jahr, Vertragsende (längere Laufzeiten) höchstens zwei Jahre nach heute. */
+const GRENZE_FRUEH = "2000-01-01";
+const plausibel = (/** @type {string} */ tag, /** @type {string} */ heute, jahre = 1) => {
+  const [j, m, t] = heute.split("-").map(Number);
+  const zielJahr = j + jahre;
+  const grenzeSpaet = zielJahr > 9999
+    ? "9999-12-31"
+    : new Date(Date.UTC(zielJahr, m - 1, Math.min(t, new Date(Date.UTC(zielJahr, m, 0)).getUTCDate()))).toISOString().slice(0, 10);
+  return tag >= GRENZE_FRUEH && tag <= grenzeSpaet;
+};
+const kennungGueltig = (k) => typeof k === "string" && KENNUNG.test(k) && !/^\.+$/.test(k);
+const refGueltig = (r) => typeof r === "string" && DURCH.test(r) && !/^\.+$/.test(r);
+const objektKennungGueltig = (k) => typeof k === "string" && OBJEKT_KENNUNG.test(k);
+export const kennungNormalisieren = (/** @type {string} */ k) => k.trim().toLowerCase();
+const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const absage = (/** @type {string} */ code, /** @type {string} */ grund, status = 422) => /** @type {{ok: false, code: string, grund: string, status: number}} */ ({ ok: false, code, grund, status });
+
+function kanonisch(x) {
+  if (x === undefined) return "null";
+  if (x === null || typeof x !== "object") return JSON.stringify(x);
+  if (Array.isArray(x)) return `[${x.map(kanonisch).join(",")}]`;
+  return `{${Object.keys(x).filter((k) => x[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${kanonisch(x[k])}`).join(",")}}`;
+}
+const hashEintrag = (e) => { const { hash: _h, ...rest } = e; void _h; return createHash("sha256").update(kanonisch(rest)).digest("hex"); };
+
+/** Vermerk: optional, 5 bis 200 Zeichen, ohne Steuerzeichen, ohne Adresse (@). Namen lassen sich ohne Fehlalarme nicht erkennen
+    (Review G4): „keine Personenangaben“ ist eine Pflicht der Erfassenden, die das Modell nicht erzwingt; Vermerke stehen nur in der Betreiberablage. */
+const vermerkGueltig = (v) => typeof v === "string" && v.trim().length >= 5 && v.trim().length <= 200 && !v.includes("@")
+  && ![...v].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+
+const SCHLUESSEL_V1 = ["format", "raum", "mandantId", "status", "vertragsbeginn", "kuendigungAm", "vertragsendeAm", "exportAm", "pruefungAm", "abgeschlossenAm", "kaufmaennischeRef", "historie"];
+const SCHLUESSEL_V2 = [...SCHLUESSEL_V1, "pausiertAm", "gruendungInVorbereitung", "kundenId", "vertragsId"];
+const EINTRAG_V1 = ["nr", "von", "nach", "am", "durch", "vermerk", "beginn", "ende", "ref", "vorher", "hash"];
+const EINTRAG_V2 = ["nr", "art", "von", "nach", "am", "durch", "vermerk", "beginn", "ende", "ref", "kundenId", "vertragsId", "gruendungInVorbereitung", "vorher", "hash"];
+const gleich = (o, soll) => Object.keys(o).sort().join() === [...soll].sort().join();
+const istEintragV2 = (e) => objekt(e) && Object.hasOwn(e, "art");
+
+/* Aus der Historie abgeleitete Felder (einzige Quelle der Datums-, Kennungs- und Statusfelder). */
+function ableitenV1(historie) {
+  const z = { status: null, vertragsbeginn: null, kuendigungAm: null, vertragsendeAm: null, exportAm: null, pruefungAm: null, abgeschlossenAm: null, kaufmaennischeRef: null };
+  for (const e of historie) {
+    z.status = e.nach;
+    if (e.von === null) z.kaufmaennischeRef = e.ref;
+    if (e.nach === "aktiv") { if (e.beginn) z.vertragsbeginn = e.beginn; if (e.von === "gekuendigt") { z.kuendigungAm = null; z.vertragsendeAm = null; } }
+    if (e.nach === "gekuendigt") { z.kuendigungAm = e.am; z.vertragsendeAm = e.ende; }
+    if (e.nach === "pruefung") z.exportAm = e.am;
+    if (e.nach === "abgeschlossen") { z.pruefungAm = e.am; z.abgeschlossenAm = e.am; }
+  }
+  return z;
+}
+function ableitenV2(historie) {
+  const z = {
+    status: null,
+    vertragsbeginn: null,
+    kuendigungAm: null,
+    vertragsendeAm: null,
+    exportAm: null,
+    pruefungAm: null,
+    abgeschlossenAm: null,
+    kaufmaennischeRef: null,
+    pausiertAm: null,
+    gruendungInVorbereitung: false,
+    kundenId: null,
+    vertragsId: null,
+  };
+  for (const e of historie) {
+    const art = istEintragV2(e) ? e.art : "status";
+    if (istEintragV2(e)) {
+      z.kaufmaennischeRef = e.ref;
+      z.kundenId = e.kundenId;
+      z.vertragsId = e.vertragsId;
+      z.gruendungInVorbereitung = e.gruendungInVorbereitung;
+    } else if (e.von === null) {
+      z.kaufmaennischeRef = e.ref;
+    }
+    if (art === "status") {
+      z.status = e.nach;
+      if (e.nach === "pausiert") z.pausiertAm = e.am;
+      else if (e.von === "pausiert") z.pausiertAm = null;
+      if (e.nach === "aktiv") {
+        if (e.beginn) z.vertragsbeginn = e.beginn;
+        if (e.von === "gekuendigt") { z.kuendigungAm = null; z.vertragsendeAm = null; }
+      }
+      if (e.nach === "gekuendigt") { z.kuendigungAm = e.am; z.vertragsendeAm = e.ende; }
+      if (e.nach === "pruefung") z.exportAm = e.am;
+      if (e.nach === "abgeschlossen") { z.pruefungAm = e.am; z.abgeschlossenAm = e.am; }
+    }
+  }
+  return z;
+}
+const mitFeldernV1 = (raum, mandantId, historie) => ({ format: VERTRAG_FORMAT, raum, mandantId, ...ableitenV1(historie), historie });
+const mitFeldernV2 = (raum, mandantId, historie) => ({ format: VERTRAG_FORMAT_ERWEITERT, raum, mandantId, ...ableitenV2(historie), historie });
+
+function kennungWertPruefen(wert, pruefer, feldname) {
+  if (wert === undefined || wert === null) return { ok: true, wert: null };
+  if (typeof wert === "string" && pruefer(wert)) return { ok: true, wert };
+  return absage("ANGABEN", `${feldname}: nur eine gültige neutrale Kennung.`, 400);
+}
+
+/**
+ * Neuer Vertragsdatensatz. Ohne V2-Optionen wird strikt Format 1 im Status „testbetrieb“ erzeugt;
+ * mit `kundenId`, `vertragsId`, `gruendungInVorbereitung` oder `startStatus` wird Format 2 angelegt.
+ * @param {{raum: string, mandantId: string, heute: string, durch: string, kaufmaennischeRef?: string|null, kundenId?: string|null, vertragsId?: string|null, gruendungInVorbereitung?: boolean, startStatus?: string}} a
+ */
+export function vertragAnlegen(a) {
+  if (!a || !kennungGueltig(a.raum) || !kennungGueltig(a.mandantId)) return absage("BETRIEB", "Raum und Betrieb: nur Kennungen.", 400);
+  if (typeof a.durch !== "string" || !DURCH.test(a.durch)) return absage("DURCH", "Die Kennung des Betreibers fehlt.", 400);
+  if (!tagGueltig(a.heute)) return absage("DATUM", "Kein gültiges Datum.", 400);
+  const refP = kennungWertPruefen(a.kaufmaennischeRef, refGueltig, "kaufmaennischeRef");
+  if (!refP.ok) return refP;
+  const kundenP = kennungWertPruefen(a.kundenId, objektKennungGueltig, "kundenId");
+  if (!kundenP.ok) return kundenP;
+  const vertragsP = kennungWertPruefen(a.vertragsId, objektKennungGueltig, "vertragsId");
+  if (!vertragsP.ok) return vertragsP;
+  if (a.gruendungInVorbereitung !== undefined && typeof a.gruendungInVorbereitung !== "boolean")
+    return absage("GRUENDUNG_STATUS", "gruendungInVorbereitung muss ein Wahrheitswert sein.", 400);
+  if (a.startStatus !== undefined && (typeof a.startStatus !== "string" || !VERTRAG_START_STATUS.includes(a.startStatus)))
+    return absage("STATUS", "Startstatus darf nur „entwurf“ oder „testbetrieb“ sein.", 400);
+  const istV2 = a.kundenId !== undefined || a.vertragsId !== undefined || a.gruendungInVorbereitung !== undefined || a.startStatus !== undefined;
+  if (!istV2) {
+    const e0 = { nr: 1, von: null, nach: "testbetrieb", am: a.heute, durch: a.durch, vermerk: null, beginn: null, ende: null, ref: refP.wert, vorher: NULL_HASH };
+    const historie = [{ ...e0, hash: hashEintrag(e0) }];
+    return { ok: true, vertrag: mitFeldernV1(a.raum, a.mandantId, historie) };
+  }
+  const gruendung = a.gruendungInVorbereitung === true;
+  const startStatus = a.startStatus ?? (gruendung ? "entwurf" : "testbetrieb");
+  const e0 = {
+    nr: 1, art: "status", von: null, nach: startStatus, am: a.heute, durch: a.durch, vermerk: null,
+    beginn: null, ende: null, ref: refP.wert, kundenId: kundenP.wert, vertragsId: vertragsP.wert,
+    gruendungInVorbereitung: gruendung, vorher: NULL_HASH,
+  };
+  const historie = [{ ...e0, hash: hashEintrag(e0) }];
+  return { ok: true, vertrag: mitFeldernV2(a.raum, a.mandantId, historie) };
+}
+
+/**
+ * Statuswechsel. Prüfreihenfolge (N04, fail-closed):
+ *   1. Integrität des Bestandsdatensatzes (`vertragPruefen` → 503 `VERTRAG_UNGUELTIG` vor jeder Eingabeprüfung).
+ *   2. Zielstatus (`400 STATUS`), erlaubter Übergang aus `UEBERGAENGE[v.status]` (`409 UEBERGANG`), Betreiberkennung (`400 DURCH`).
+ *   3. Wahrheitswert `gruendungInVorbereitung` (`400 GRUENDUNG_STATUS`), Datum als strenger UTC-Kalendertag (`422 DATUM`:
+ *      `am <= heute`, taggleiche Übergänge `am >= letzte.am` zulässig), Vermerk (`422 VERMERK`; `abgeschlossen` erzwingt
+ *      Vermerk) und Gründungs-Gate bei `aktiv` (`409 GRUENDUNG_IN_VORBEREITUNG`).
+ *   4. Übergangsspezifische Pflichtdaten (`vertragsbeginn`, `vertragsendeAm`, nicht vor Vertragsende).
+ * Abgeleitete Kopffelder stammen ausschließlich aus `historie` (`ableitenV1`/`ableitenV2`); kein Wechsel löscht Daten.
+ * @param {any} v
+ * @param {{nach: any, am: string, heute: string, durch: string, vertragsbeginn?: string, vertragsendeAm?: string, vermerk?: string, gruendungInVorbereitung?: boolean}} a
+ */
+export function statusWechseln(v, a) {
+  if (!vertragPruefen(v).ok) return absage("VERTRAG_UNGUELTIG", "Der Vertragsdatensatz ist nicht unversehrt.", 503);
+  if (!a || typeof a.nach !== "string" || !VERTRAG_STATUS_ALLE.includes(a.nach)) return absage("STATUS", "Unbekannter Status.", 400);
+  if (!UEBERGAENGE[v.status].includes(a.nach)) return absage("UEBERGANG", `Von „${v.status}“ nicht nach „${a.nach}“.`, 409);
+  if (typeof a.durch !== "string" || !DURCH.test(a.durch)) return absage("DURCH", "Die Kennung des Betreibers fehlt.", 400);
+  if (a.gruendungInVorbereitung !== undefined && typeof a.gruendungInVorbereitung !== "boolean")
+    return absage("GRUENDUNG_STATUS", "gruendungInVorbereitung muss ein Wahrheitswert sein.", 400);
+  const letzte = v.historie[v.historie.length - 1];
+  if (!tagGueltig(a.am) || !tagGueltig(a.heute) || a.am > a.heute || a.am < letzte.am) return absage("DATUM", "Datum: gültig, nicht in der Zukunft, nicht vor dem letzten Eintrag.");
+  if (a.vermerk !== undefined && a.vermerk !== null && !vermerkGueltig(a.vermerk)) return absage("VERMERK", "Vermerk: 5 bis 200 Zeichen, keine Adressen oder Personenangaben.");
+  if (a.nach === "abgeschlossen" && !vermerkGueltig(a.vermerk)) return absage("VERMERK", "Der Abschluss verlangt den Vermerk der Aufbewahrungs- und Löschprüfung.");
+  const gruendungGesperrt = v.gruendungInVorbereitung === true || a.gruendungInVorbereitung === true;
+  if (a.nach === "aktiv" && gruendungGesperrt)
+    return absage("GRUENDUNG_IN_VORBEREITUNG", "Gründung in Vorbereitung: Produktiv-Aktivierung ist gesperrt.", 409);
+  let beginn = null, ende = null;
+  if (a.nach === "aktiv" && !v.vertragsbeginn) {
+    if (!tagGueltig(a.vertragsbeginn)) return absage("ANGABEN", "Der Vertragsbeginn fehlt.");
+    if (!plausibel(a.vertragsbeginn, a.heute)) return absage("DATUM_UNPLAUSIBEL", "Der Vertragsbeginn liegt vor 2000 oder mehr als ein Jahr in der Zukunft.");
+    beginn = a.vertragsbeginn;
+  }
+  if (a.nach === "gekuendigt") {
+    if (!tagGueltig(a.vertragsendeAm) || a.vertragsendeAm < a.am) return absage("ANGABEN", "Das Vertragsende fehlt oder liegt vor der Kündigung.");
+    if (!plausibel(a.vertragsendeAm, a.heute, 2) || (typeof v.vertragsbeginn === "string" && a.vertragsendeAm < v.vertragsbeginn))
+      return absage("DATUM_UNPLAUSIBEL", "Das Vertragsende liegt vor dem Vertragsbeginn, vor 2000 oder mehr als zwei Jahre in der Zukunft.");
+    ende = a.vertragsendeAm;
+  }
+  if (a.nach === "vertragsende" && (!tagGueltig(v.vertragsendeAm) || a.am < v.vertragsendeAm)) return absage("VERTRAGSENDE_NICHT_ERREICHT", "Das Vertragsende ist noch nicht erreicht; der Übergang darf nicht davor datiert sein.");
+  const alsV2 = v.format === VERTRAG_FORMAT_ERWEITERT || !VERTRAG_STATUS.includes(a.nach);
+  if (!alsV2) {
+    const e0 = { nr: v.historie.length + 1, von: v.status, nach: a.nach, am: a.am, durch: a.durch, vermerk: a.vermerk ? a.vermerk.trim() : null, beginn, ende, ref: null, vorher: letzte.hash };
+    const historie = [...v.historie, { ...e0, hash: hashEintrag(e0) }];
+    return { ok: true, vertrag: mitFeldernV1(v.raum, v.mandantId, historie) };
+  }
+  const e0 = {
+    nr: v.historie.length + 1, art: "status", von: v.status, nach: a.nach, am: a.am, durch: a.durch,
+    vermerk: a.vermerk ? a.vermerk.trim() : null, beginn, ende,
+    ref: v.kaufmaennischeRef ?? null, kundenId: v.kundenId ?? null, vertragsId: v.vertragsId ?? null,
+    gruendungInVorbereitung: v.gruendungInVorbereitung === true, vorher: letzte.hash,
+  };
+  const historie = [...v.historie, { ...e0, hash: hashEintrag(e0) }];
+  return { ok: true, vertrag: mitFeldernV2(v.raum, v.mandantId, historie) };
+}
+
+/**
+ * Pflegt validierte Vertragskennungen (`kaufmaennischeRef`, `kundenId`, `vertragsId`) revisionssicher in der Hashkette.
+ * @param {any} v
+ * @param {{kaufmaennischeRef?: string|null, kundenId?: string|null, vertragsId?: string|null, am: string, heute: string, durch: string, vermerk: string}} a
+ */
+export function kennungenAktualisieren(v, a) {
+  if (!vertragPruefen(v).ok) return absage("VERTRAG_UNGUELTIG", "Der Vertragsdatensatz ist nicht unversehrt.", 503);
+  if (v.status === "abgeschlossen") return absage("UEBERGANG", "Abgeschlossene Verträge lassen sich nicht mehr ändern.", 409);
+  if (!a || !objekt(a)) return absage("ANGABEN", "Die Angaben fehlen.", 400);
+  if (typeof a.durch !== "string" || !DURCH.test(a.durch)) return absage("DURCH", "Die Kennung des Betreibers fehlt.", 400);
+  const letzte = v.historie[v.historie.length - 1];
+  if (!tagGueltig(a.am) || !tagGueltig(a.heute) || a.am > a.heute || a.am < letzte.am) return absage("DATUM", "Datum: gültig, nicht in der Zukunft, nicht vor dem letzten Eintrag.");
+  if (!vermerkGueltig(a.vermerk)) return absage("VERMERK", "Die Kennungsänderung verlangt einen Vermerk (5 bis 200 Zeichen, keine Personenangaben).");
+  const hatRef = Object.hasOwn(a, "kaufmaennischeRef") && a.kaufmaennischeRef !== undefined;
+  const hatKunde = Object.hasOwn(a, "kundenId") && a.kundenId !== undefined;
+  const hatVertrag = Object.hasOwn(a, "vertragsId") && a.vertragsId !== undefined;
+  if (!hatRef && !hatKunde && !hatVertrag) return absage("ANGABEN", "Mindestens eine Kennung (kaufmaennischeRef, kundenId, vertragsId) muss angegeben werden.", 400);
+  const refP = hatRef ? kennungWertPruefen(a.kaufmaennischeRef, refGueltig, "kaufmaennischeRef") : { ok: true, wert: v.kaufmaennischeRef ?? null };
+  if (!refP.ok) return refP;
+  const kundenP = hatKunde ? kennungWertPruefen(a.kundenId, objektKennungGueltig, "kundenId") : { ok: true, wert: v.kundenId ?? null };
+  if (!kundenP.ok) return kundenP;
+  const vertragsP = hatVertrag ? kennungWertPruefen(a.vertragsId, objektKennungGueltig, "vertragsId") : { ok: true, wert: v.vertragsId ?? null };
+  if (!vertragsP.ok) return vertragsP;
+  const geaendert = [];
+  if (refP.wert !== (v.kaufmaennischeRef ?? null)) geaendert.push("kaufmaennischeRef");
+  if (kundenP.wert !== (v.kundenId ?? null)) geaendert.push("kundenId");
+  if (vertragsP.wert !== (v.vertragsId ?? null)) geaendert.push("vertragsId");
+  if (!geaendert.length) return absage("UNVERAENDERT", "Keine Kennung hat sich geändert.");
+  const e0 = {
+    nr: v.historie.length + 1, art: "kennung", von: v.status, nach: v.status, am: a.am, durch: a.durch,
+    vermerk: a.vermerk.trim(), beginn: null, ende: null,
+    ref: refP.wert, kundenId: kundenP.wert, vertragsId: vertragsP.wert,
+    gruendungInVorbereitung: v.gruendungInVorbereitung === true, vorher: letzte.hash,
+  };
+  const historie = [...v.historie, { ...e0, hash: hashEintrag(e0) }];
+  return { ok: true, vertrag: mitFeldernV2(v.raum, v.mandantId, historie), geaendert };
+}
+
+/**
+ * Schaltet die Sperre `gruendungInVorbereitung` revisionssicher in der Hashkette.
+ * Auf einem aktiven Vertrag darf die Sperre nicht nachträglich aktiviert werden (zuerst pausieren).
+ * @param {any} v
+ * @param {{gruendungInVorbereitung: boolean, am: string, heute: string, durch: string, vermerk: string}} a
+ */
+export function gruendungSetzen(v, a) {
+  if (!vertragPruefen(v).ok) return absage("VERTRAG_UNGUELTIG", "Der Vertragsdatensatz ist nicht unversehrt.", 503);
+  if (v.status === "abgeschlossen") return absage("UEBERGANG", "Abgeschlossene Verträge lassen sich nicht mehr ändern.", 409);
+  if (!a || !objekt(a) || typeof a.gruendungInVorbereitung !== "boolean")
+    return absage("GRUENDUNG_STATUS", "gruendungInVorbereitung muss ein Wahrheitswert sein.", 400);
+  if (typeof a.durch !== "string" || !DURCH.test(a.durch)) return absage("DURCH", "Die Kennung des Betreibers fehlt.", 400);
+  const letzte = v.historie[v.historie.length - 1];
+  if (!tagGueltig(a.am) || !tagGueltig(a.heute) || a.am > a.heute || a.am < letzte.am) return absage("DATUM", "Datum: gültig, nicht in der Zukunft, nicht vor dem letzten Eintrag.");
+  if (!vermerkGueltig(a.vermerk)) return absage("VERMERK", "Die Änderung von gruendungInVorbereitung verlangt einen Vermerk (5 bis 200 Zeichen, keine Personenangaben).");
+  const aktuell = v.gruendungInVorbereitung === true;
+  if (a.gruendungInVorbereitung === aktuell) return absage("UNVERAENDERT", "Der Status gruendungInVorbereitung ist unverändert.");
+  if (a.gruendungInVorbereitung === true && v.status === "aktiv")
+    return absage("GRUENDUNG_IN_VORBEREITUNG", "Ein aktiver Vertrag kann nicht auf Gründung in Vorbereitung gesetzt werden; zuerst pausieren.", 409);
+  const e0 = {
+    nr: v.historie.length + 1, art: "gruendung", von: v.status, nach: v.status, am: a.am, durch: a.durch,
+    vermerk: a.vermerk.trim(), beginn: null, ende: null,
+    ref: v.kaufmaennischeRef ?? null, kundenId: v.kundenId ?? null, vertragsId: v.vertragsId ?? null,
+    gruendungInVorbereitung: a.gruendungInVorbereitung, vorher: letzte.hash,
+  };
+  const historie = [...v.historie, { ...e0, hash: hashEintrag(e0) }];
+  return { ok: true, vertrag: mitFeldernV2(v.raum, v.mandantId, historie) };
+}
+
+/**
+ * Fail-closed Gate für Produktivabrechnung und Buchungen.
+ * @param {any} v
+ * @param {{gruendungInVorbereitung?: boolean}} [opt]
+ * @returns {{ok: true} | {ok: false, code: string, grund: string, status: number}}
+ */
+export function abrechnungPruefen(v, opt = {}) {
+  if (opt && opt.gruendungInVorbereitung !== undefined && typeof opt.gruendungInVorbereitung !== "boolean")
+    return absage("GRUENDUNG_STATUS", "gruendungInVorbereitung muss ein Wahrheitswert sein.", 400);
+  if (v === null || v === undefined)
+    return absage("KEIN_LAUFENDER_VERTRAG", "Für diesen Betrieb ist kein laufender Vertrag erfasst.", 409);
+  if (!vertragPruefen(v).ok)
+    return absage("VERTRAG_UNGUELTIG", "Der Vertragsdatensatz ist nicht unversehrt.", 503);
+  if (v.gruendungInVorbereitung === true || (opt && opt.gruendungInVorbereitung === true))
+    return absage("GRUENDUNG_IN_VORBEREITUNG", "Gründung in Vorbereitung: Produktiv-Aktivierung und Abrechnung sind gesperrt.", 409);
+  if (v.status !== "aktiv")
+    return absage("KEIN_LAUFENDER_VERTRAG", `Abrechnung ist im Status „${v.status}“ nicht zulässig.`, 409);
+  return { ok: true };
+}
+
+/** Ist der Datensatz unversehrt (Format, Kette, Übergänge, Invarianten, abgeleitete Felder)? @returns {{ok: true} | {ok: false, grund: string}} */
+export function vertragPruefen(v) {
+  const f = (/** @type {string} */ grund) => ({ ok: false, grund });
+  if (!objekt(v) || !kennungGueltig(v.raum) || !kennungGueltig(v.mandantId)) return f("Aufbau");
+  if (!Array.isArray(v.historie) || !v.historie.length) return f("Historie");
+  if (v.format === VERTRAG_FORMAT) {
+    if (!gleich(v, SCHLUESSEL_V1)) return f("Aufbau");
+    let vorher = NULL_HASH, von = null, vorTag = "";
+    for (const [i, e] of v.historie.entries()) {
+      if (!objekt(e) || !gleich(e, EINTRAG_V1) || e.nr !== i + 1 || e.von !== von || !VERTRAG_STATUS.includes(e.nach) || e.vorher !== vorher || e.hash !== hashEintrag(e)) return f(`Eintrag ${i + 1}`);
+      if (i === 0 ? e.nach !== "testbetrieb" : !UEBERGAENGE[von].includes(e.nach)) return f(`Übergang ${i + 1}`);
+      if (!tagGueltig(e.am) || e.am < vorTag || typeof e.durch !== "string" || !DURCH.test(e.durch) || !(e.vermerk === null || vermerkGueltig(e.vermerk))) return f(`Angaben ${i + 1}`);
+      if (!(e.beginn === null || tagGueltig(e.beginn)) || !(e.ende === null || tagGueltig(e.ende)) || !(e.ref === null || refGueltig(e.ref))) return f(`Daten ${i + 1}`);
+      vorher = e.hash; von = e.nach; vorTag = e.am;
+    }
+    const soll = ableitenV1(v.historie);
+    for (const k of Object.keys(soll)) if (kanonisch(v[k]) !== kanonisch(soll[k])) return f(`Feld ${k}`);
+    return { ok: true };
+  }
+  if (v.format === VERTRAG_FORMAT_ERWEITERT) {
+    if (!gleich(v, SCHLUESSEL_V2)) return f("Aufbau");
+    let vorher = NULL_HASH, von = null, vorTag = "", gesehenV2 = false;
+    let prevRef = null, prevKundenId = null, prevVertragsId = null, prevGruendung = false;
+    for (const [i, e] of v.historie.entries()) {
+      if (!objekt(e) || e.nr !== i + 1 || e.vorher !== vorher || e.hash !== hashEintrag(e)) return f(`Eintrag ${i + 1}`);
+      if (!tagGueltig(e.am) || e.am < vorTag || typeof e.durch !== "string" || !DURCH.test(e.durch) || !(e.vermerk === null || vermerkGueltig(e.vermerk))) return f(`Angaben ${i + 1}`);
+      if (!(e.beginn === null || tagGueltig(e.beginn)) || !(e.ende === null || tagGueltig(e.ende))) return f(`Daten ${i + 1}`);
+      if (gleich(e, EINTRAG_V1)) {
+        if (gesehenV2) return f(`Eintrag ${i + 1}`);
+        if (e.von !== von || !VERTRAG_STATUS.includes(e.nach) || !(e.ref === null || refGueltig(e.ref))) return f(`Eintrag ${i + 1}`);
+        if (i === 0 ? e.nach !== "testbetrieb" : !UEBERGAENGE[von].includes(e.nach)) return f(`Übergang ${i + 1}`);
+        if (i === 0) prevRef = e.ref;
+      } else if (gleich(e, EINTRAG_V2)) {
+        gesehenV2 = true;
+        if (!EINTRAG_ARTEN.includes(e.art)) return f(`Art ${i + 1}`);
+        if (!(e.ref === null || refGueltig(e.ref)) || !(e.kundenId === null || objektKennungGueltig(e.kundenId)) || !(e.vertragsId === null || objektKennungGueltig(e.vertragsId)))
+          return f(`Daten ${i + 1}`);
+        if (typeof e.gruendungInVorbereitung !== "boolean") return f(`Daten ${i + 1}`);
+        if (e.art === "status") {
+          if (e.von !== von || !VERTRAG_STATUS_ALLE.includes(e.nach)) return f(`Eintrag ${i + 1}`);
+          if (i === 0) {
+            if (!VERTRAG_START_STATUS.includes(e.nach)) return f(`Übergang ${i + 1}`);
+          } else {
+            if (!UEBERGAENGE[von].includes(e.nach)) return f(`Übergang ${i + 1}`);
+            if (e.ref !== prevRef || e.kundenId !== prevKundenId || e.vertragsId !== prevVertragsId || e.gruendungInVorbereitung !== prevGruendung) return f(`Daten ${i + 1}`);
+          }
+          if (e.nach === "abgeschlossen" && !vermerkGueltig(e.vermerk)) return f(`Angaben ${i + 1}`);
+          if (e.gruendungInVorbereitung === true && e.nach === "aktiv") return f(`Gründung ${i + 1}`);
+        } else if (e.art === "kennung") {
+          if (i === 0 || von === "abgeschlossen" || e.von !== von || e.nach !== von || e.beginn !== null || e.ende !== null || !vermerkGueltig(e.vermerk))
+            return f(`Eintrag ${i + 1}`);
+          if (e.gruendungInVorbereitung !== prevGruendung) return f(`Daten ${i + 1}`);
+          if (e.ref === prevRef && e.kundenId === prevKundenId && e.vertragsId === prevVertragsId) return f(`Daten ${i + 1}`);
+        } else {
+          if (i === 0 || von === "abgeschlossen" || e.von !== von || e.nach !== von || e.beginn !== null || e.ende !== null || !vermerkGueltig(e.vermerk))
+            return f(`Eintrag ${i + 1}`);
+          if (e.ref !== prevRef || e.kundenId !== prevKundenId || e.vertragsId !== prevVertragsId || e.gruendungInVorbereitung === prevGruendung)
+            return f(`Daten ${i + 1}`);
+          if (e.gruendungInVorbereitung === true && e.nach === "aktiv") return f(`Gründung ${i + 1}`);
+        }
+        prevRef = e.ref; prevKundenId = e.kundenId; prevVertragsId = e.vertragsId; prevGruendung = e.gruendungInVorbereitung;
+      } else {
+        return f(`Eintrag ${i + 1}`);
+      }
+      vorher = e.hash; von = e.nach; vorTag = e.am;
+    }
+    if (!gesehenV2) return f("Aufbau");
+    const soll = ableitenV2(v.historie);
+    for (const k of Object.keys(soll)) if (kanonisch(v[k]) !== kanonisch(soll[k])) return f(`Feld ${k}`);
+    if (v.gruendungInVorbereitung === true && v.status === "aktiv") return f("Gründung");
+    return { ok: true };
+  }
+  return f("Aufbau");
+}
+
+/** Was folgt aus dem Stand? Nie eine Löschung. */
+export function folge(v) {
+  void v;
+  return { loeschung: LOESCHUNG_DURCH_VERTRAGSENDE, hinweis: FRIST_S9_HINWEIS };
+}

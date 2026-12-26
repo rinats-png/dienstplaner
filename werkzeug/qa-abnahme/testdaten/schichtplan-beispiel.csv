@@ -1,0 +1,19 @@
+Personalnummer;Datum;Dienst;Start;Ende;Einheit;Posten;Hinweis
+QAB-0010;2026-12-14;F;06:00;14:00;Wohnbereich A;;Normaler Frühdienst
+QAB-0010;2026-12-15;S;14:00;22:00;Wohnbereich A;;Normaler Spätdienst
+QAB-0010;2026-12-16;F;06:00;14:00;Wohnbereich A;;Konflikt: Ruhezeit nur 8 h nach Spätdienst (unter 11 h)
+QAB-0011;2026-12-14;N;22:00;06:00;Wohnbereich B;;Normaler Nachtdienst
+QAB-0011;2026-12-15;N;22:00;06:00;Wohnbereich B;;Normaler Nachtdienst
+QAB-0011;2026-12-16;F;06:00;14:00;Wohnbereich B;;Konflikt: 0 h Ruhezeit nach Nachtdienst
+QAE-0020;2026-12-14;BD;18:00;06:00;Klinik West 1;;Bereitschaftsdienst
+QAE-0020;2026-12-15;F;06:00;14:00;Klinik West 1;;Folgetag nach Bereitschaft prüfen
+QAE-0021;2026-12-14;F;06:00;14:00;Objekt Nord 2;po-1;Doppelbelegung Eintrag 1
+QAE-0021;2026-12-14;S;14:00;22:00;Objekt Nord 2;po-2;Konflikt: Doppelbelegung derselben Person am selben Tag
+QAB-0012;2026-12-14;F;06:00;14:00;Wohnbereich A;;Serie Tag 1
+QAB-0012;2026-12-15;F;06:00;14:00;Wohnbereich A;;Serie Tag 2
+QAB-0012;2026-12-16;F;06:00;14:00;Wohnbereich A;;Serie Tag 3
+QAB-0012;2026-12-17;F;06:00;14:00;Wohnbereich A;;Serie Tag 4
+QAB-0012;2026-12-18;F;06:00;14:00;Wohnbereich A;;Serie Tag 5
+QAB-0012;2026-12-19;F;06:00;14:00;Wohnbereich A;;Serie Tag 6
+QAB-0012;2026-12-20;F;06:00;14:00;Wohnbereich A;;Konflikt: 7. Arbeitstag in Folge
+QAB-0013;2026-12-14;-;;;Wohnbereich A;;Bewusster freier Tag

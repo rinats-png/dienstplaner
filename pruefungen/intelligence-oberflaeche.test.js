@@ -21,17 +21,20 @@ import { erzeugeGateway } from "../server/lib/intelligence/gateway/gateway.mjs";
 import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs";
 import { Limits } from "../server/lib/intelligence/gateway/limits.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
-import { SCHLUESSEL, VERSIONEN, ZR, bestand, S, vollQuelle, schluesselbundTest, registryTest } from "./intelligence-gateway-fixture.mjs";
+import { SCHLUESSEL, VERSIONEN, ZR, bestand, S, vollQuelle, schluesselbundTest, registryTest, KOSTEN_TEST, testLimits } from "./intelligence-gateway-fixture.mjs";
+/* Nachtrag I-a/I-b (Review W10): Gateways nur mit Kostenrechner (KOSTEN_TEST) und bereiten Limits (testLimits: Senke + geladener Stand). */
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ORDNER = path.join(WURZEL, "src/ansichten/intelligence");
 const html = (props) => renderToStaticMarkup(h(KiEntwurf, props));
 
 async function echteAntwort(modus = "ok", skript) {
-  const gw = erzeugeGateway({ anbieter: erzeugeAttrappe({ modus, skript }), ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN,
-    limits: new Limits({ betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000 }), audit: erzeugeAudit({ senke: () => {} }),
+  const gw = erzeugeGateway({ ...KOSTEN_TEST, anbieter: erzeugeAttrappe({ modus, skript }), ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN,
+    limits: testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 }), audit: erzeugeAudit({ senke: () => {} }),
     schalter: { prozess: () => "an", laufzeit: () => "an" }, betriebAktiv: () => true, funktionenFreigegeben: ["F2"], faktenquelle: vollQuelle,
-    zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0 }, schlafen: () => Promise.resolve() });
+    /* Vorgabefristen großzügig (wie intelligence-gateway-kern, 45ced93a): Der Gateway misst mit echter Uhr; 250 ms je Stufe
+       konnten unter Volllast reißen. Tests, die Zeitüberschreitung prüfen, setzen ihre Fristen selbst. */
+    zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 }, schlafen: () => Promise.resolve() });
   return gw.ausfuehren(S.leitung, { funktion: "F2", eingabe: { zeitraum: ZR } });
 }
 
@@ -262,6 +265,46 @@ describe("Quelltext der Oberfläche (statisch)", () => {
   });
   it("App.jsx hängt die Oberfläche (noch) nicht ein", () => {
     expect(appQuelle()).not.toMatch(/ansichten\/intelligence/);
+  });
+  it("FB4-15: das unverdrahtete WP-I17-Gerüst (ki-client, KiEntwurf, KiAntwort, anzeige) hat 0 Aufrufer außerhalb von src/ansichten/intelligence/", () => {
+    const srcWurzel = path.resolve(ORDNER, "..", "..");
+    const treffer = [];
+    const laufen = (dir) => {
+      for (const eintrag of readdirSync(dir, { withFileTypes: true })) {
+        const voll = path.join(dir, eintrag.name);
+        if (voll === ORDNER) continue;
+        if (eintrag.isDirectory()) laufen(voll);
+        else if (/\.(js|jsx|mjs)$/.test(eintrag.name)) {
+          const q = readFileSync(voll, "utf8");
+          if (/(?:from\s+|import\s*\(|import\s+)["'][^"']*(?:ki-client|KiEntwurf|KiAntwort|intelligence\/anzeige)(?:\.(?:js|jsx|mjs))?["']/.test(q)) {
+            treffer.push(path.relative(srcWurzel, voll));
+          }
+        }
+      }
+    };
+    laufen(srcWurzel);
+    expect(treffer).toEqual([]);
+  });
+  it("W9-FB4-15: keine toten /ki/*-Literale oder Legacy-Importe in aktiven Modulen (src/, server/)", () => {
+    const legacy = new Set(["ki-client.js", "KiEntwurf.jsx", "KiAntwort.jsx", "anzeige.js", "texte.js", "useKiVorgang.js"]);
+    const wurzeln = [path.resolve(ORDNER, "..", ".."), path.join(WURZEL, "server")];
+    const treffer = [];
+    const laufen = (dir) => {
+      for (const eintrag of readdirSync(dir, { withFileTypes: true })) {
+        const voll = path.join(dir, eintrag.name);
+        if (eintrag.isDirectory()) laufen(voll);
+        else if (/\.(js|jsx|mjs)$/.test(eintrag.name)) {
+          if (dir === ORDNER && legacy.has(eintrag.name)) continue;
+          const q = ohneKommentare(readFileSync(voll, "utf8"));
+          const importMuster = dir === ORDNER
+            ? /(?:from\s+|import\s*\(|import\s+)["'][^"']*(?:ki-client|KiEntwurf|KiAntwort|\.\/anzeige)(?:\.(?:js|jsx|mjs))?["']/
+            : /(?:from\s+|import\s*\(|import\s+)["'][^"']*(?:ki-client|KiEntwurf|KiAntwort|intelligence\/anzeige)(?:\.(?:js|jsx|mjs))?["']/;
+          if (importMuster.test(q) || /["'`]\/ki(?:\/|["'`])/.test(q)) treffer.push(path.relative(WURZEL, voll));
+        }
+      }
+    };
+    for (const w of wurzeln) laufen(w);
+    expect(treffer).toEqual([]);
   });
   it("keine Texte mit Preis, Token oder Modellbezug", () => {
     const alles = JSON.stringify([KI_TEXTE, KI_FEHLERTEXTE]);
