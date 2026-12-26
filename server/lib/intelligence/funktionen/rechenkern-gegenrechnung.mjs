@@ -179,7 +179,8 @@ export function rechenkernGegenrechnungErzeugen(o) {
         const ist = kennzahlMap(domainFakten);
         if (!soll || !ist || !mapsGleich(soll, ist)) return { ok: false };
       } else if (funktion === "F8" && domainFakten.length > 0) {
-        const sollRoh = schichtmodellKennzahlenGeprueft(sicht, tag);
+        const stichtag = istDatum(zeitraum && zeitraum.von) ? zeitraum.von : tag;
+        const sollRoh = schichtmodellKennzahlenGeprueft(sicht, stichtag);
         const soll = sollRoh ? kennzahlMap(sollRoh) : null;
         const ist = kennzahlMap(domainFakten);
         if (!soll || !ist || !mapsGleich(soll, ist)) return { ok: false };

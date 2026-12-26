@@ -56,13 +56,23 @@ export function schichtmodellKennzahlenGeprueft(sicht, tag) {
     .map(([id, wert]) => ({ feld: "kennzahl.wert", ref: `${ebene}.${id}`, wert })));
 }
 
+const TAG_ISO = /^\d{4}-\d{2}-\d{2}$/;
+const istIsoDatum = (s) => typeof s === "string" && TAG_ISO.test(s)
+  && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
+  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+
 /**
- * Faktenquelle des Gateways (WP-I12-Schnittstelle). Die Sicht ist die Rollensicht des Faktenpakets.
+ * Faktenquelle des Gateways (WP-I12-Schnittstelle). Die Sicht ist die Rollensicht des Faktenpakets;
+ * ein angegebener Stichtag (`zeitraum.von`) hat Vorrang vor `heute()`.
  * @param {() => string} heute JJJJ-MM-TT
  */
-export const schichtmodellFaktenquelle = (heute) => ({ funktion, sicht }) => {
+export const schichtmodellFaktenquelle = (heute) => ({ funktion, sicht, zeitraum } = /** @type {any} */ ({})) => {
   if (funktion !== "F8") return [];
-  return schichtmodellKennzahlenGeprueft(sicht, heute()) || [];
+  const fallback = typeof heute === "function" ? heute() : heute;
+  const stichtag = zeitraum && typeof zeitraum === "object" && !Array.isArray(zeitraum) && istIsoDatum(zeitraum.von)
+    ? zeitraum.von
+    : fallback;
+  return schichtmodellKennzahlenGeprueft(sicht, stichtag) || [];
 };
 
 /**

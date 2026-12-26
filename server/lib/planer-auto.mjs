@@ -274,9 +274,15 @@ function overrideFuerTarif(vertragDoc) {
 async function tarifKontextLaden(store, raum, mandantId) {
   const modus = tarifDurchsetzungModus();
   if (modus === "aus") return { ok: true, modus, kundenOverride: null };
-  await preisCacheAusStoreLaden(store);
+  let cacheOk = true;
+  try {
+    const cacheErg = await preisCacheAusStoreLaden(store);
+    if (cacheErg && cacheErg.ok === false) cacheOk = false;
+  } catch {
+    cacheOk = false;
+  }
   const ovErg = await kundenOverrideFuerTarifpruefung(store, { raum, mandantId: String(mandantId) });
-  if (!ovErg.ok) {
+  if (!cacheOk || !ovErg.ok) {
     if (modus === "strikt") return { ok: false, modus, code: "tarifpruefung-nicht-verfuegbar" };
     return { ok: true, modus, kundenOverride: null };
   }
@@ -895,7 +901,7 @@ export async function planerAutoStatusAbrufen({ store, sitzung, ym, jetzt = new 
  *   und denselben Regel-/Sichtbarkeits-/Entwurfsprüfungen wie `/api/planer-uebernahme`, atomar in EINEM
  *   `bestandSchreiben` (inkl. Rückgängig-Datensatz `pu-...`).
  */
-export async function planerAutoUebernehmen({ store, sitzung, rumpf, jetzt = new Date() }) {
+export async function planerAutoUebernehmen({ store, sitzung, rumpf, jetzt = new Date(), shadowErfasst = false }) {
   if (!planerAktionErlaubt(sitzung)) return autoFehler("keine-berechtigung");
   if ((/** @type {boolean} */ (PLANER_AN)) !== true) return autoFehler("planer-nicht-freigegeben");
   const erlaubt = ["ym", "aufgabeId", "basis", "entwurfHash", "bestaetigt", "auswahl"];
@@ -914,7 +920,6 @@ export async function planerAutoUebernehmen({ store, sitzung, rumpf, jetzt = new
   const kontext = kontextAus(sitzung, jetzt, bestaetigt);
   const heute = betriebstag(jetzt);
   const raum = String(sitzung.bestand);
-  if (tarifDurchsetzungModus() !== "aus") await preisCacheAusStoreLaden(store);
 
   return unterRaumsperre(raum, async () => {
     const mit = await bestandLesenStreng(store, raum);
@@ -964,7 +969,7 @@ export async function planerAutoUebernehmen({ store, sitzung, rumpf, jetzt = new
       const f = tarifFehlerAntwort(tarifPruef);
       return { status: f.status, daten: f.koerper };
     }
-    if (tarifPruef.waereBlockiert) {
+    if (tarifPruef.waereBlockiert && !shadowErfasst) {
       await tarifShadowErfassen(tarifPruef, { art: "schreiben", pfad: "/api/planer-auto-uebernehmen", rolle: sitzung.rolle || null });
     }
 

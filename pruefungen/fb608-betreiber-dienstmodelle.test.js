@@ -89,9 +89,10 @@ describe("FB6-08: Navigation & App-Einbindung der Betreiberkonsole", () => {
 });
 
 describe("FB6-08: Betreiber-API, 2FA-Pflicht, Mandantenbindung & keine PII", () => {
-  it("betreiberPflicht in Produktion erzwingt zweifaktor: true (401 ohne, 200 mit)", async () => {
+  it("betreiberPflicht in Produktion erzwingt zweifaktor: true (401 ohne, 200 mit im QA-Raum, 403 ohne QA/Support-Grant)", async () => {
     const altEnv = process.env.NODE_ENV;
     const altPflicht = process.env.CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT;
+    const altQa = process.env.CENTRIC_QA_MODUS;
     const mA = testMandant("m-a", "Betrieb A");
     const depsOhne = {
       heute: "2026-12-20",
@@ -105,10 +106,17 @@ describe("FB6-08: Betreiber-API, 2FA-Pflicht, Mandantenbindung & keine PII", () 
     };
     try {
       process.env.NODE_ENV = "production";
+      delete process.env.CENTRIC_QA_MODUS;
       const r401 = await dienstmodellBehandeln(mkReq("/api/dienstmodell/vergleichen", { mandantId: "m-a", kandidatIds: ["bestand"] }), depsOhne);
       expect(r401.status).toBe(401);
       expect((await r401.json()).zweifaktor).toBe("neu-anmelden");
 
+      // W19-P2-02: Ohne QA-Raum und ohne aktive §-19-Support-Freigabe → 403
+      const r403 = await dienstmodellBehandeln(mkReq("/api/dienstmodell/vergleichen", { mandantId: "m-a", kandidatIds: ["bestand"] }), depsMit);
+      expect(r403.status).toBe(403);
+
+      // Im isolierten QA-Raum mit 2FA → 200 ohne PII
+      process.env.CENTRIC_QA_MODUS = "1";
       const r200 = await dienstmodellBehandeln(mkReq("/api/dienstmodell/vergleichen", { mandantId: "m-a", kandidatIds: ["bestand"] }), depsMit);
       expect(r200.status).toBe(200);
       const roh = await r200.text();
@@ -118,56 +126,79 @@ describe("FB6-08: Betreiber-API, 2FA-Pflicht, Mandantenbindung & keine PII", () 
     } finally {
       if (altEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = altEnv;
       if (altPflicht === undefined) delete process.env.CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT; else process.env.CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT = altPflicht;
+      if (altQa === undefined) delete process.env.CENTRIC_QA_MODUS; else process.env.CENTRIC_QA_MODUS = altQa;
     }
   });
 
-  it("demo/nurSicherung/platzhalter Betreiber wird mit 403 abgewiesen; unbekannter Mandant mit 404", async () => {
+  it("demo/nurSicherung/platzhalter Betreiber wird mit 403 abgewiesen; unbekannter Mandant im QA-Raum mit 404", async () => {
+    const altQa = process.env.CENTRIC_QA_MODUS;
     const mA = testMandant("m-a", "Betrieb A");
-    for (const sonder of [{ demo: true }, { nurSicherung: true }, { platzhalter: true }]) {
-      const r = await dienstmodellBehandeln(mkReq("/api/dienstmodell/vergleichen", { mandantId: "m-a" }), {
+    try {
+      process.env.CENTRIC_QA_MODUS = "1";
+      for (const sonder of [{ demo: true }, { nurSicherung: true }, { platzhalter: true }]) {
+        const r = await dienstmodellBehandeln(mkReq("/api/dienstmodell/vergleichen", { mandantId: "m-a" }), {
+          heute: "2026-12-20",
+          store: {},
+          sitzungLesenFn: async () => ({ rolle: "betreiber", bestand: "raum-1", ...sonder }),
+          bestandLesenFn: async () => ({ version: 1, stand: 1, mandanten: [mA] }),
+        });
+        expect(r.status).toBe(403);
+      }
+      const r404 = await dienstmodellBehandeln(mkReq("/api/dienstmodell/vergleichen", { mandantId: "m-fremd" }), {
         heute: "2026-12-20",
         store: {},
-        sitzungLesenFn: async () => ({ rolle: "betreiber", bestand: "raum-1", ...sonder }),
+        sitzungLesenFn: async () => ({ rolle: "betreiber", bestand: "raum-1" }),
         bestandLesenFn: async () => ({ version: 1, stand: 1, mandanten: [mA] }),
       });
-      expect(r.status).toBe(403);
+      expect(r404.status).toBe(404);
+    } finally {
+      if (altQa === undefined) delete process.env.CENTRIC_QA_MODUS; else process.env.CENTRIC_QA_MODUS = altQa;
     }
-    const r404 = await dienstmodellBehandeln(mkReq("/api/dienstmodell/vergleichen", { mandantId: "m-fremd" }), {
-      heute: "2026-12-20",
-      store: {},
-      sitzungLesenFn: async () => ({ rolle: "betreiber", bestand: "raum-1" }),
-      bestandLesenFn: async () => ({ version: 1, stand: 1, mandanten: [mA] }),
-    });
-    expect(r404.status).toBe(404);
   });
 
-  it("vorschauHash ist an mandantId gebunden & ungemockte Betreiber-Übernahme schreibt Audit + sauberes Schema", async () => {
+  it("W19-P2-02: Betreiber darf nicht übernehmen (403); vorschauHash ist an mandantId gebunden & ungemockte Leitungs-Übernahme schreibt Audit + sauberes Schema", async () => {
     const wurzel = await mkdtemp(path.join(tmpdir(), "centric-fb608-"));
     const altDaten = process.env.CENTRIC_DATEN;
     const altAblage = process.env.CENTRIC_ABLAGE;
     const altPfeffer = process.env.CENTRIC_PFEFFER;
+    const altQa = process.env.CENTRIC_QA_MODUS;
     try {
       process.env.CENTRIC_DATEN = wurzel;
       process.env.CENTRIC_ABLAGE = "dateien";
       process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+      process.env.CENTRIC_QA_MODUS = "1";
       const { getStore } = await import("../server/lib/ablage.mjs");
       const { bestandSchreiben, bestandLesen } = await import("../server/lib/bestand.mjs");
       const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
       const store = getStore({ name: "centric", consistency: "strong" });
       const mA = testMandant("m-a", "Betrieb A");
+      mA.personen.push({
+        id: "m-a-leitung", vorname: "Leitung", nachname: "A", einheit: "g-1", rolle: "leitung",
+        wochenstunden: 40, imSchichtdienst: false, springer: false, quals: [], eintritt: "2024-01-01",
+      });
       const mB = testMandant("m-b", "Betrieb B");
+      mB.personen.push({
+        id: "m-b-leitung", vorname: "Leitung", nachname: "B", einheit: "g-1", rolle: "leitung",
+        wochenstunden: 40, imSchichtdienst: false, springer: false, quals: [], eintritt: "2024-01-01",
+      });
       await bestandSchreiben(store, "fb608-raum", { version: 9, mandanten: [mA, mB] }, { durch: "Pruefung" });
 
       const bS = await sitzungAnlegen({
         bestand: "fb608-raum", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, zweifaktor: true,
       }, 3600 * 1000);
-      const req = (pfad, body) => new Request(`http://localhost:3000${pfad}`, {
+      const lA = await sitzungAnlegen({
+        bestand: "fb608-raum", name: "Leitung A", rolle: "leitung", person: "m-a-leitung", betrieb: 0, mandantId: "m-a", zweifaktor: true,
+      }, 3600 * 1000);
+      const lB = await sitzungAnlegen({
+        bestand: "fb608-raum", name: "Leitung B", rolle: "leitung", person: "m-b-leitung", betrieb: 1, mandantId: "m-b", zweifaktor: true,
+      }, 3600 * 1000);
+      const reqMit = (token, pfad, body) => new Request(`http://localhost:3000${pfad}`, {
         method: "POST",
         headers: {
           host: "localhost:3000",
           origin: "http://localhost:3000",
           "content-type": "application/json",
-          authorization: `Bearer ${bS.token}`,
+          authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(body),
       });
@@ -175,7 +206,18 @@ describe("FB6-08: Betreiber-API, 2FA-Pflicht, Mandantenbindung & keine PII", () 
       const audits = [];
       const deps = { store, heute: "2026-12-20", protokollFn: async (...a) => { audits.push(a); } };
 
-      const pA = await dienstmodellBehandeln(req("/api/dienstmodell/uebernehmen-vorschau", {
+      // W19-P2-02: Betreiber darf weder Vorschau noch Übernahme ausführen (403)
+      const bVorschau = await dienstmodellBehandeln(reqMit(bS.token, "/api/dienstmodell/uebernehmen-vorschau", {
+        mandantId: "m-a", modellId: "drei-teilkonti", abDatum: "2026-12-21", horizont: "monat",
+      }), deps);
+      expect(bVorschau.status).toBe(403);
+      const bUeber = await dienstmodellBehandeln(reqMit(bS.token, "/api/dienstmodell/uebernehmen", {
+        mandantId: "m-a", modellId: "drei-teilkonti", abDatum: "2026-12-21", horizont: "monat",
+        checklisteBestaetigt: true, vorschauHash: "egal",
+      }), deps);
+      expect(bUeber.status).toBe(403);
+
+      const pA = await dienstmodellBehandeln(reqMit(lA.token, "/api/dienstmodell/uebernehmen-vorschau", {
         mandantId: "m-a", modellId: "drei-teilkonti", abDatum: "2026-12-21", horizont: "monat",
       }), deps);
       expect(pA.status).toBe(200);
@@ -183,7 +225,7 @@ describe("FB6-08: Betreiber-API, 2FA-Pflicht, Mandantenbindung & keine PII", () 
       expect(vA.mandantId).toBe("m-a");
 
       // Hash von Mandant A darf trotz identischer Kennzahlen nicht für Mandant B gelten
-      const uFalsch = await dienstmodellBehandeln(req("/api/dienstmodell/uebernehmen", {
+      const uFalsch = await dienstmodellBehandeln(reqMit(lB.token, "/api/dienstmodell/uebernehmen", {
         mandantId: "m-b", modellId: "drei-teilkonti", abDatum: "2026-12-21", horizont: "monat",
         checklisteBestaetigt: true, vorschauHash: vA.vorschauHash,
       }), deps);
@@ -191,15 +233,15 @@ describe("FB6-08: Betreiber-API, 2FA-Pflicht, Mandantenbindung & keine PII", () 
       expect((await uFalsch.json()).code).toBe("VORSCHAU_VERALTET");
 
       // Übernahme ohne Checkliste abgelehnt
-      const uOhne = await dienstmodellBehandeln(req("/api/dienstmodell/uebernehmen", {
+      const uOhne = await dienstmodellBehandeln(reqMit(lA.token, "/api/dienstmodell/uebernehmen", {
         mandantId: "m-a", modellId: "drei-teilkonti", abDatum: "2026-12-21", horizont: "monat",
         checklisteBestaetigt: false, vorschauHash: vA.vorschauHash,
       }), deps);
       expect(uOhne.status).toBe(422);
       expect((await uOhne.json()).code).toBe("CHECKLISTE_OFFEN");
 
-      // Reguläre Übernahme für Mandant A
-      const uOk = await dienstmodellBehandeln(req("/api/dienstmodell/uebernehmen", {
+      // Reguläre Übernahme für Mandant A durch Kunden-Leitung
+      const uOk = await dienstmodellBehandeln(reqMit(lA.token, "/api/dienstmodell/uebernehmen", {
         mandantId: "m-a", modellId: "drei-teilkonti", abDatum: "2026-12-21", horizont: "monat",
         checklisteBestaetigt: true, vorschauHash: vA.vorschauHash,
       }), deps);
@@ -216,6 +258,7 @@ describe("FB6-08: Betreiber-API, 2FA-Pflicht, Mandantenbindung & keine PII", () 
       if (altDaten === undefined) delete process.env.CENTRIC_DATEN; else process.env.CENTRIC_DATEN = altDaten;
       if (altAblage === undefined) delete process.env.CENTRIC_ABLAGE; else process.env.CENTRIC_ABLAGE = altAblage;
       if (altPfeffer === undefined) delete process.env.CENTRIC_PFEFFER; else process.env.CENTRIC_PFEFFER = altPfeffer;
+      if (altQa === undefined) delete process.env.CENTRIC_QA_MODUS; else process.env.CENTRIC_QA_MODUS = altQa;
       await rm(wurzel, { recursive: true, force: true });
     }
   });

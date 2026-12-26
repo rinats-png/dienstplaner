@@ -4,14 +4,12 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import * as SP from "../speicher.js";
 import { H1, Btn, Card, CardHead, Leer, Pill, Inp, Sel, Field } from "../ui/bausteine.jsx";
 import { eur } from "../lib/format.js";
-import { preisAnteilig } from "../lib/fachlogik.js";
-import { gestaltung } from "../preisgestaltung.js";
+import { vorschauRumpfFuer } from "../lib/vorschau-rumpf.js";
 import { AKTUELLE_PREISVERSION, preisversionImMonat } from "../../server/lib/preise.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { PAKET_ANZEIGENAMEN } from "../../server/lib/tarifempfehlung.mjs";
 import {
   vorschauPostenFuerMandant,
-  basisKonditionenAusPreis,
   abgeschlosseneMonateFuerMandant,
 } from "../../server/lib/rabatt-abrechnung.mjs";
 import { betreiberMandantenAuswahl } from "../lib/eigene-datenraeume.js";
@@ -46,6 +44,10 @@ const PAKET_LABEL = {
   pflege: "Pflege",
   klinik: "Klinik",
   industrie: "Industrie",
+  ambulante_pflege: "Ambulante Pflege",
+  logistik: "Logistik",
+  werk_objektschutz: "Werk- & Objektschutz",
+  komplexe_wechselschicht: "Komplexe Wechselschicht",
 };
 
 const STUFE_TON = (stufe) => (stufe <= 0 ? "danger" : stufe <= 1 ? "danger" : stufe <= 7 ? "warn" : "accent");
@@ -79,22 +81,27 @@ function konditionKurzbeschreibung(k) {
   return k.art;
 }
 
-function beispielPostenFuerMandant(db, mandant, monat) {
+export function beispielPostenFuerMandant(db, mandant, monat) {
   const vollstaendig = !!(mandant && Array.isArray(mandant.personen) && db);
-  const preisErgebnis = vollstaendig ? preisAnteilig(db, mandant, monat) : null;
-  const sonderpreis = vollstaendig && preisErgebnis && preisErgebnis.gestaltung && preisErgebnis.gestaltung.herkunft === "sonderpreis"
-    ? gestaltung(mandant).sonderpreis
-    : null;
+  if (vollstaendig) {
+    const rumpf = vorschauRumpfFuer(db, mandant, monat);
+    return {
+      preisversion: rumpf.preisversion || AKTUELLE_PREISVERSION,
+      posten: rumpf.posten,
+      basisKonditionen: rumpf.basisKonditionen,
+      abgeschlosseneMonate: rumpf.abgeschlosseneMonate,
+    };
+  }
   const hatVersion = mandant && typeof mandant === "object"
     && (Boolean(mandant.preisversion)
       || (Array.isArray(mandant.preisversionZustimmungen) && mandant.preisversionZustimmungen.length > 0));
-  const versionId = preisErgebnis && preisErgebnis.preisversion
-    ? preisErgebnis.preisversion
-    : (hatVersion && /^\d{4}-(0[1-9]|1[0-2])$/.test(monat) ? preisversionImMonat(mandant, monat) : AKTUELLE_PREISVERSION);
+  const versionId = hatVersion && /^\d{4}-(0[1-9]|1[0-2])$/.test(monat)
+    ? preisversionImMonat(mandant, monat)
+    : AKTUELLE_PREISVERSION;
   return {
     preisversion: versionId,
-    posten: vorschauPostenFuerMandant(mandant, monat, preisErgebnis, { sonderpreis }),
-    basisKonditionen: preisErgebnis ? basisKonditionenAusPreis(preisErgebnis, monat) : [],
+    posten: vorschauPostenFuerMandant(mandant, monat, null),
+    basisKonditionen: [],
     abgeschlosseneMonate: abgeschlosseneMonateFuerMandant(db && db.rechnungen, mandant && mandant.id),
   };
 }

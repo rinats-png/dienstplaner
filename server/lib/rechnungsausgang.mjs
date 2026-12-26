@@ -117,11 +117,15 @@ function tageZwischen(a, b) {
 
 /** Ist das ein Betrag in Euro mit höchstens zwei Nachkommastellen (Rundungsrest erlaubt)? */
 const betrag = (x) => zahl(x) && Math.abs(x) <= RECHNUNG_GRENZEN.betrag && Math.abs(Math.round(x * 100) - x * 100) < 1e-6;
+const steuersatzGueltig = (x) => zahl(x) && x >= 0 && x <= 100 && Math.abs(Math.round(x * 100) - x * 100) < 1e-6;
 const ganz = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
 const fast = (a, b) => Math.round(a * 100) === Math.round(b * 100);
 const rundeSteuer = (netto, satz) => {
-  const roh = netto * satz;
-  return (roh < 0 ? -Math.round(-roh) : Math.round(roh)) / 100;
+  const vz = netto < 0 ? -1 : 1;
+  const nettoCent = BigInt(Math.round(Math.abs(netto) * 100));
+  const satzHundertstel = BigInt(Math.round(satz * 100));
+  const steuerCent = Number((nettoCent * satzHundertstel + 5000n) / 10000n);
+  return steuerCent === 0 ? 0 : (vz * steuerCent) / 100;
 };
 /** Positionsangabe ohne Betrag: fehlt, leer oder eine Null („0,00 €“, auch mit geschütztem Leerzeichen). */
 const ohneBetrag = (x) => x === undefined || /^(0([.,]0{1,2})?\s?€?)?$/.test(x);
@@ -145,7 +149,7 @@ function betreiberFehler(b, feld) {
     return fehler(RECHNUNG_CODE.FORM, "Die Kleinunternehmerregelung muss ein Wahrheitswert sein.", `${feld}.kleinunternehmer`);
   if (b.waehrung !== undefined && b.waehrung !== null && !(typeof b.waehrung === "string" && /^[A-Z]{3}$/.test(b.waehrung)))
     return fehler(RECHNUNG_CODE.FORM, "Die Währung muss ein 3-stelliger ISO-Code sein.", `${feld}.waehrung`);
-  if (b.steuersatz !== undefined && b.steuersatz !== null && !(zahl(b.steuersatz) && b.steuersatz >= 0 && b.steuersatz <= 100))
+  if (b.steuersatz !== undefined && b.steuersatz !== null && !steuersatzGueltig(b.steuersatz))
     return fehler(RECHNUNG_CODE.FORM, "Der Steuersatz liegt außerhalb von 0 bis 100.", `${feld}.steuersatz`);
   if (b.zahlungsziel !== undefined && b.zahlungsziel !== null && !ganz(b.zahlungsziel, RECHNUNG_GRENZEN.zahlungsziel))
     return fehler(RECHNUNG_CODE.FORM, "Das Zahlungsziel liegt außerhalb von 0 bis 365 Tagen.", `${feld}.zahlungsziel`);
@@ -212,7 +216,7 @@ function schemaFehler(r, feld, heute) {
   const vorzeichenFalsch = art === "rechnung" ? ["netto", "steuer", "brutto"].some((k) => r[k] < 0) : ["netto", "steuer", "brutto"].some((k) => r[k] > 0);
   if (vorzeichenFalsch)
     return fehler(RECHNUNG_CODE.FORM, art === "rechnung" ? "Eine Rechnung hat keine negativen Beträge (Storno nur als Gegenbuchung)." : "Ein Storno hat keine positiven Beträge.", feld);
-  if (!(zahl(r.steuersatz) && r.steuersatz >= 0 && r.steuersatz <= 100))
+  if (!steuersatzGueltig(r.steuersatz))
     return fehler(RECHNUNG_CODE.FORM, "Der Steuersatz liegt außerhalb von 0 bis 100.", `${feld}.steuersatz`);
   if (!fast(r.brutto, r.netto + r.steuer) || !fast(r.steuer, rundeSteuer(r.netto, r.steuersatz)))
     return fehler(RECHNUNG_CODE.FORM, "Netto, Steuer und Brutto passen nicht zusammen.", feld);
@@ -276,6 +280,7 @@ function paketFehler(r, feld, mandant, o) {
     }
     if (p.paketId === "kern" || !paketBuchbar(p.paketId, o.liste, o.freigaben))
       return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket ist nicht buchbar und wird nicht berechnet.", pf);
+    if (istStorno) continue;
     if (r.monat === undefined) return fehler(RECHNUNG_CODE.PAKET, "Eine Paketposition braucht den Monat der Rechnung.", `${feld}.monat`);
     const stichtag = `${r.monat}-01`;
     if (pilotImZeitraum(mandant, stichtag)) return fehler(RECHNUNG_CODE.PAKET, "Im Pilotzeitraum wird kein Paket berechnet.", pf);

@@ -548,13 +548,95 @@ export function alarmGeber({ entprellungMs, wiederholungMs, senden }) {
   };
 }
 
+function alarmIstGesperrteIpv4(a, b, c, d) {
+  if ([a, b, c, d].some((x) => !Number.isInteger(x) || x < 0 || x > 255)) return true;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a === 198 && b === 51 && c === 100) return true;
+  if (a === 203 && b === 0 && c === 113) return true;
+  return a >= 224;
+}
+
+function alarmIpv6Glieder(host) {
+  let norm = host;
+  const emb = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(norm);
+  if (emb) {
+    const okt = emb.slice(2).map(Number);
+    if (okt.some((x) => x > 255)) return null;
+    norm = `${emb[1]}${((okt[0] << 8) | okt[1]).toString(16)}:${((okt[2] << 8) | okt[3]).toString(16)}`;
+  }
+  const dop = norm.split("::");
+  if (dop.length > 2) return null;
+  let teile;
+  if (dop.length === 2) {
+    const links = dop[0] ? dop[0].split(":") : [];
+    const rechts = dop[1] ? dop[1].split(":") : [];
+    const fehl = 8 - links.length - rechts.length;
+    if (fehl < 1) return null;
+    teile = [...links, ...Array(fehl).fill("0"), ...rechts];
+  } else {
+    teile = norm.split(":");
+  }
+  if (teile.length !== 8) return null;
+  const out = [];
+  for (const t of teile) {
+    if (!/^[0-9a-f]{1,4}$/.test(t)) return null;
+    out.push(parseInt(t, 16));
+  }
+  return out;
+}
+
+function alarmIstPrivatesZiel(hostRoh) {
+  const host = String(hostRoh || "").replace(/^\[|\]$/g, "").toLowerCase().replace(/\.+$/, "");
+  if (!host || host.includes("%")) return true;
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return true;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (v4) return alarmIstGesperrteIpv4(Number(v4[1]), Number(v4[2]), Number(v4[3]), Number(v4[4]));
+  if (host.includes(":")) {
+    const g = alarmIpv6Glieder(host);
+    if (!g) return true;
+    if (g.slice(0, 6).every((x) => x === 0)) return true;
+    if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return alarmIstGesperrteIpv4(g[6] >> 8, g[6] & 0xff, g[7] >> 8, g[7] & 0xff);
+    if (g.slice(0, 4).every((x) => x === 0) && g[4] === 0xffff && g[5] === 0) return alarmIstGesperrteIpv4(g[6] >> 8, g[6] & 0xff, g[7] >> 8, g[7] & 0xff);
+    if (g[0] === 0x0064 && g[1] === 0xff9b) return g[2] === 0x0001 || (g.slice(2, 6).every((x) => x === 0) && alarmIstGesperrteIpv4(g[6] >> 8, g[6] & 0xff, g[7] >> 8, g[7] & 0xff));
+    if (g[0] === 0x2002) return alarmIstGesperrteIpv4(g[1] >> 8, g[1] & 0xff, g[2] >> 8, g[2] & 0xff);
+    if ((g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xff00) === 0xff00) return true;
+  }
+  return false;
+}
+
+/** Prüft eine ausgehende Alarm-Webhook-URL autark (ohne Modulgrenzen-Überschreitung) gegen Nicht-HTTPS, Zugangsdaten und SSRF-Ziele (W19-P3-02). */
+export function alarmWebhookUrlPruefen(roh) {
+  if (typeof roh !== "string" || !roh.trim()) return { ok: false, grund: "URL_LEER" };
+  const text = roh.trim();
+  const rawHost = /^https:\/\/([^/?#:]+)(?::\d*)?(?:[/?#]|$)/i.exec(text)?.[1]?.toLowerCase() || "";
+  if (/^(?:0x[0-9a-f]+|\d+|0[0-7]+\.[0-9.]+|\d+\.\d+)$/.test(rawHost)) return { ok: false, grund: "ZIEL_NICHT_ERLAUBT" };
+  let parsed;
+  try { parsed = new URL(text); } catch { return { ok: false, grund: "URL_UNGUELTIG" }; }
+  if (parsed.protocol !== "https:") return { ok: false, grund: "NUR_HTTPS" };
+  if (parsed.username || parsed.password) return { ok: false, grund: "ZUGANGSDATEN_IN_URL" };
+  if (parsed.search || parsed.hash) return { ok: false, grund: "QUERY_ODER_HASH_VERBOTEN" };
+  if (alarmIstPrivatesZiel(parsed.hostname)) return { ok: false, grund: "ZIEL_NICHT_ERLAUBT" };
+  return { ok: true, url: parsed.toString().replace(/\/+$/, "") };
+}
+
 /** Webhook-Sender: POST JSON, 10 s Zeitgrenze, Fehler werden nur geloggt. */
-export function webhookSender(url) {
+export function webhookSender(url, { urlPruefen = alarmWebhookUrlPruefen } = {}) {
+  const pruef = typeof urlPruefen === "function" ? urlPruefen(url) : alarmWebhookUrlPruefen(url);
   return async (nachricht) => {
+    if (!pruef || !pruef.ok) {
+      console.error(`Alarm: Webhook-URL abgewiesen (${(pruef && "grund" in pruef && pruef.grund) || "UNGUELTIG"})`);
+      return;
+    }
     try {
       /* redirect: "error" (Review N2) — ein Alarm folgt keiner Umleitung zu
          einem anderen Ziel. */
-      const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" },
+      const r = await fetch(pruef.url, { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify(nachricht), redirect: "error", signal: AbortSignal.timeout(10000) });
       if (!r.ok) console.error(`Alarm: Webhook antwortete ${r.status}`);
     } catch (e) {
@@ -588,10 +670,17 @@ export function historienTakt({ store, fuehren, senden, eskalationMs }) {
  */
 export function ueberwachungStarten() {
   const a = alarmEinstellungen();
-  const kanalAn = /^https:\/\//i.test(a.webhook);
-  if (a.webhook && !kanalAn) console.error("Alarm: CENTRIC_ALARM_WEBHOOK muss mit https:// beginnen — Kanal aus.");
+  const webhookCheck = a.webhook ? alarmWebhookUrlPruefen(a.webhook) : { ok: false, grund: "URL_LEER" };
+  const kanalAn = webhookCheck.ok === true;
+  if (a.webhook && !kanalAn) {
+    const grund = "grund" in webhookCheck ? webhookCheck.grund : "UNGUELTIG";
+    const hinweis = grund === "NUR_HTTPS"
+      ? "muss mit https:// beginnen"
+      : `ungültiges Ziel (${grund})`;
+    console.error(`Alarm: CENTRIC_ALARM_WEBHOOK ${hinweis} — Kanal aus.`);
+  }
   const store = getStore({ name: "centric", consistency: "strong" });
-  const senden = kanaeleSender({ store, webhook: kanalAn ? webhookSender(a.webhook) : null });
+  const senden = kanaeleSender({ store, webhook: kanalAn && "url" in webhookCheck ? webhookSender(webhookCheck.url) : null });
   const geber = alarmGeber({ entprellungMs: a.entprellungMs, wiederholungMs: a.wiederholungMs, senden });
   const historie = historienTakt({ store, fuehren: historieFuehrer({ entprellungMs: a.entprellungMs }), senden, eskalationMs: ESKALATION_MS });
   let laeuft = false;

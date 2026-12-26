@@ -554,6 +554,8 @@ export async function pruefen(sicherung) {
   let manifest;
   try { manifest = JSON.parse(manifestText.toString("utf8")); }
   catch { return { ok: false, manifest: null, fehler: [...fehler, "MANIFEST.json ist kein gültiges JSON."] }; }
+  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest))
+    return { ok: false, manifest: null, fehler: [...fehler, "MANIFEST.json ist kein JSON-Objekt."] };
   if (manifest.format !== FORMAT) fehler.push(`Unbekanntes Format ${manifest.format}.`);
   if (!Array.isArray(manifest.dateien)) return { ok: false, manifest, fehler: [...fehler, "Manifest ohne Dateiliste."] };
   if (!manifest.stores || typeof manifest.stores !== "object" || Array.isArray(manifest.stores))
@@ -562,6 +564,15 @@ export async function pruefen(sicherung) {
     if (!Object.hasOwn(STORES, s)) fehler.push(`Unzulässiger Store im Manifest: ${s}`);
   }
   if (fehler.length) return { ok: false, manifest, fehler };
+
+  const ERLAUBT_WURZEL = new Set(["FERTIG", "MANIFEST.json", "MANIFEST.sha256", "daten"]);
+  try {
+    for (const e of await readdir(sicherung, { withFileTypes: true })) {
+      if (!ERLAUBT_WURZEL.has(e.name)) { fehler.push(`Nicht im Manifest: ${e.name}`); continue; }
+      if (e.isSymbolicLink()) { fehler.push(`Symbolischer Link in Sicherung: ${e.name}`); continue; }
+      if (e.name === "daten" ? !e.isDirectory() : !e.isFile()) fehler.push(`Unerwartet in Sicherung: ${e.name}`);
+    }
+  } catch { fehler.push("Sicherungsverzeichnis nicht lesbar."); }
 
   const erwartet = new Set();
   let bytes = 0;
@@ -578,8 +589,15 @@ export async function pruefen(sicherung) {
       fehler.push(`Doppelter Pfad im Manifest: ${d.pfad}`); continue;
     }
     erwartet.add(d.pfad);
+    const dateiPfad = path.join(sicherung, "daten", d.pfad);
+    let st;
+    try { st = await lstat(dateiPfad); }
+    catch { fehler.push(`Fehlt: ${d.pfad}`); continue; }
+    if (st.isSymbolicLink() || !st.isFile()) {
+      fehler.push(`Keine reguläre Datei: ${d.pfad}`); continue;
+    }
     let inhalt;
-    try { inhalt = await readFile(path.join(sicherung, "daten", d.pfad)); }
+    try { inhalt = await readFile(dateiPfad); }
     catch { fehler.push(`Fehlt: ${d.pfad}`); continue; }
     if (inhalt.length !== d.bytes) fehler.push(`Größe weicht ab: ${d.pfad}`);
     if (sha256(inhalt) !== d.sha256) fehler.push(`Prüfsumme weicht ab: ${d.pfad}`);
@@ -589,12 +607,15 @@ export async function pruefen(sicherung) {
   // Nichts darf dabeiliegen, was das Manifest nicht kennt.
   try {
     for (const s of await readdir(path.join(sicherung, "daten"), { withFileTypes: true })) {
-      if (!s.isDirectory()) { fehler.push(`Unerwartet in daten/: ${s.name}`); continue; }
-      for (const f of await readdir(path.join(sicherung, "daten", s.name)))
-        if (!erwartet.has(`${s.name}/${f}`)) fehler.push(`Nicht im Manifest: ${s.name}/${f}`);
+      if (s.isSymbolicLink() || !s.isDirectory()) { fehler.push(`Unerwartet in daten/: ${s.name}`); continue; }
+      if (!Object.hasOwn(manifest.stores, s.name)) { fehler.push(`Nicht im Manifest: daten/${s.name}`); continue; }
+      for (const f of await readdir(path.join(sicherung, "daten", s.name), { withFileTypes: true }))
+        if (f.isSymbolicLink() || !f.isFile() || !erwartet.has(`${s.name}/${f.name}`))
+          fehler.push(`Nicht im Manifest: ${s.name}/${f.name}`);
     }
   } catch { fehler.push("Verzeichnis daten/ fehlt oder ist nicht lesbar."); }
-  if (manifest.summe && (manifest.summe.dateien !== manifest.dateien.length || manifest.summe.bytes !== bytes))
+  if (!manifest.summe || typeof manifest.summe !== "object"
+    || manifest.summe.dateien !== manifest.dateien.length || manifest.summe.bytes !== bytes)
     fehler.push("Summen im Manifest stimmen nicht.");
   return { ok: fehler.length === 0, fehler, manifest };
 }
@@ -676,12 +697,15 @@ function zustandOrtPruefen(/** @type {string} */ zustand, /** @type {string} */ 
  * @param {{zustand: string, daten?: string, serverUrl?: string, serverPruefen?: boolean}} o
  */
 export async function schluesselErneuern({ zustand, daten, serverUrl, serverPruefen = true }) {
-  const z = zustandOrtPruefen(zustand, path.resolve(daten || process.env.CENTRIC_DATEN || "/data"));
+  const d = path.resolve(daten || process.env.CENTRIC_DATEN || "/data");
+  const z = zustandOrtPruefen(zustand, d);
   if (serverPruefen) {
     const url = serverUrl || `http://127.0.0.1:${process.env.PORT || 3000}/gesund`;
     if (await serverLaeuft(url))
       throw new SicherungsFehler(`Unter ${url} antwortet ein Server. Erst stoppen, dann die Schlüsselepoche erneuern. Nichts wurde angefasst.`);
   }
+  if (await ablageBelegt(d))
+    throw new SicherungsFehler("Die Ablage ist in Benutzung (Prozesssperre .prozess: ein Server läuft). Erst stoppen, dann die Schlüsselepoche erneuern. Nichts wurde angefasst.");
   try { return await epocheDateiErneuern(z, "von-hand-nach-wiederherstellung"); }
   catch (e) { throw new SicherungsFehler(`Schlüsselepoche nicht erneuert: ${/** @type {Error} */ (e).message}`); }
 }

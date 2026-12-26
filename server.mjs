@@ -440,6 +440,9 @@ function zwischenspeicher(rel) {
   return "public, max-age=0, must-revalidate";
 }
 
+/** @type {{ datei: string, size: number, mtimeMs: number, buf: Buffer } | null} */
+let regMetaCache = null;
+
 /**
  * @param {import("node:http").IncomingMessage} req
  * @param {import("node:http").ServerResponse} res
@@ -480,6 +483,7 @@ async function statisch(req, res, pfad) {
      Anmeldeseite /api/registrierung/angebot bei ausgeschaltetem Schalter nicht blind abfragt (keine 404 in der Konsole).
      Bei ausgeschaltetem Schalter bleiben Bytes, Brotli-Zwilling und ETag unverändert. */
   const regMeta = rel === "/index.html" && oeffentlicheRegistrierungOffen();
+  if (rel === "/index.html" && !regMeta) regMetaCache = null;
   /* Brotli-Zwilling: nur eine Datei, die nicht älter ist als ihr Original. Bei Range bleibt es beim
      Original — Teilbereiche einer kodierten Antwort meinen andere Bytes. */
   const zwilling = !regMeta && VORKOMPRIMIERT.has(path.extname(datei).toLowerCase())
@@ -505,15 +509,17 @@ async function statisch(req, res, pfad) {
   const gesehen = String(req.headers["if-none-match"] || "").split(",").map((e) => e.trim());
   if (gesehen.includes(etag) || gesehen.includes("*")) { res.writeHead(304, kopf); res.end(); return; }
   if (regMeta) {
-    const roh = await readFile(datei, "utf8");
-    const html = roh.includes('name="centric-registrierung"')
-      ? roh
-      : roh.replace("</head>", '<meta name="centric-registrierung" content="1"></head>');
-    const buf = Buffer.from(html, "utf8");
-    kopf["content-length"] = buf.length;
+    if (!regMetaCache || regMetaCache.datei !== datei || regMetaCache.size !== info.size || regMetaCache.mtimeMs !== info.mtimeMs) {
+      const roh = await readFile(datei, "utf8");
+      const html = roh.includes('name="centric-registrierung"')
+        ? roh
+        : roh.replace("</head>", '<meta name="centric-registrierung" content="1"></head>');
+      regMetaCache = { datei, size: info.size, mtimeMs: info.mtimeMs, buf: Buffer.from(html, "utf8") };
+    }
+    kopf["content-length"] = regMetaCache.buf.length;
     res.writeHead(200, kopf);
     if (req.method === "HEAD") { res.end(); return; }
-    res.end(buf);
+    res.end(regMetaCache.buf);
     return;
   }
   if (alsBr) kopf["content-encoding"] = "br";

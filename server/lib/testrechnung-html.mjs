@@ -41,9 +41,13 @@ const MAHNSTATUS_LABEL = Object.freeze({
 
 const labelVon = (map, key, fallback = key) => (typeof key === "string" && Object.hasOwn(map, key) ? map[key] : fallback);
 
-/** Strenges HTML-Escaping gegen XSS in sämtlichen Feldern. */
+// eslint-disable-next-line no-control-regex
+const XML10_VERBOTEN_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/** Strenges HTML-/XML-1.0-Escaping gegen XSS, Steuerzeichen und ungepaarte Surrogate in sämtlichen Feldern. */
 export function htmlEscape(wert) {
   return String(wert ?? "")
+    .replace(XML10_VERBOTEN_RE, "")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")

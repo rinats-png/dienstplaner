@@ -103,8 +103,9 @@ export function objektberichtDaten(m, { objektId, von, bis, zugriff, dienstzeit 
 
 /** CSV-Zelle: Semikolon, Anführungszeichen bei Sonderzeichen, Formelangriffe entschärft. */
 function zelle(v) {
+  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
   let s = v === null || v === undefined ? "" : String(v);
-  if (/^[\s=+\-@]/.test(s)) s = `'${s}`;
+  if (/^[\s\u0000=+\-@]/.test(s)) s = `'${s}`; // eslint-disable-line no-control-regex
   return /[;,\t"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;   // auch Komma/Tab, wie csvText
 }
 
@@ -118,7 +119,7 @@ export function objektberichtCsv(b) {
   /* Kleine Zahlen (Mindestaggregation): Kopfzeile „Hinweis“ und je Zeile „Kleine Zahl“ = ja, wenn das Soll unter der Mindestzahl liegt. */
   const verdichtung = objektberichtVerdichtung(b);
   const kopf = ["Datum", "Dienst", "Posten", "Soll", "Ist", "Fehlt", "Status", "Kleine Zahl"];
-  const zeilen = [`Objekt;${zelle(b.objekt)}`, `Zeitraum;${b.von};${b.bis}`,
+  const zeilen = [`Objekt;${zelle(b.objekt)}`, `Zeitraum;${zelle(b.von)};${zelle(b.bis)}`,
     ...verdichtung.hinweise.map((h) => `Hinweis;${zelle(h)}`), "", kopf.join(";")];
   for (const t of b.tage) for (const z of (t && Array.isArray(t.zeilen) ? t.zeilen : []))
     if (istObjekt(z))

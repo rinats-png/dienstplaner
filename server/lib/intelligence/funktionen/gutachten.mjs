@@ -333,17 +333,22 @@ const F18_GEMINI_TEXT_MAX = 4000;
 const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
 
 /** Optionaler KI-Entwurf über den injizierten Dispatcher. Fail-closed: ohne offenes Gate, bei Fehler oder unvollständiger Kennzeichnung null. */
-async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym) {
+async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFreigabe) {
   try {
     const st = dispatcher.status();
     if (!st || st.bereit !== true) return null;
     const [j, mo] = ym.split("-").map(Number);
     const von = `${ym}-01`;
     const bis = `${ym}-${String(dim_(j, mo - 1)).padStart(2, "0")}`;
+    const anfrage = {
+      funktion: "F18",
+      eingabe: { zeitraum: { von, bis } },
+      ...(Number.isInteger(creditsFreigabe) && creditsFreigabe >= 0 && creditsFreigabe <= 40 ? { creditsFreigabe } : {}),
+    };
     const r = await dispatcher.ausfuehren({
       funktion: "F18",
       sitzung,
-      anfrage: { funktion: "F18", eingabe: { zeitraum: { von, bis } } },
+      anfrage,
     });
     if (!r || r.ok !== true || r.modus !== "gemini_gateway" || !istObj(r.ergebnis)) return null;
     const e = r.ergebnis;
@@ -363,7 +368,8 @@ async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym) {
 /**
  * @param {{ sitzung: { rolle: string, person: string, bestand: string, betrieb?: number|string, demo?: boolean, nurSicherung?: boolean, intelligence?: boolean, platzhalter?: boolean }, anfrage: any, heute: string,
  *   ladeBestand: (raum: string) => any|Promise<any>, freigegeben: boolean,
- *   dispatcher?: { status: () => any, ausfuehren: Function } | null }} o  Die Schalter prüft der Aufrufer (`freigegeben`).
+ *   dispatcher?: { status: () => any, ausfuehren: Function } | null,
+ *   creditsFreigabe?: number }} o  Die Schalter prüft der Aufrufer (`freigegeben`).
  */
 export async function begutachten(o) {
   const sitzung = o && o.sitzung;
@@ -372,12 +378,21 @@ export async function begutachten(o) {
   if (!rolleDarf(funktionEintrag("F18"), sitzung.rolle)) throw new KiFehler("KI_ROLLE", "Diese Rolle darf die Funktion nicht auslösen.");
   if (o.freigegeben !== true) throw new KiFehler("KI_FUNKTION", "Diese Funktion ist nicht freigeschaltet.");
   const a = o.anfrage;
-  if (!istObj(a) || Object.keys(a).some((k) => k !== "ym") || typeof a.ym !== "string" || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(a.ym)) throw EINGABE();
+  if (!istObj(a) || Object.getOwnPropertySymbols(a).length > 0
+    || Object.keys(a).some((k) => k !== "ym" && k !== "creditsFreigabe")
+    || typeof a.ym !== "string" || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(a.ym)) throw EINGABE();
+  const hatAnfrageFreigabe = Object.hasOwn(a, "creditsFreigabe") && a.creditsFreigabe !== undefined;
+  if (hatAnfrageFreigabe && (!Number.isInteger(a.creditsFreigabe) || a.creditsFreigabe < 0 || a.creditsFreigabe > 40)) {
+    throw EINGABE();
+  }
+  const creditsFreigabe = hatAnfrageFreigabe
+    ? a.creditsFreigabe
+    : (Number.isInteger(o.creditsFreigabe) && o.creditsFreigabe >= 0 && o.creditsFreigabe <= 40 ? o.creditsFreigabe : undefined);
 
   const m = gutachtenSicht(sitzung, await o.ladeBestand(sitzung.bestand));
   const basis = { funktion: "F18", quelle: "berechnet", ym: a.ym, hinweis: GUTACHTEN_HINWEIS,
     ...mitTagesdatum(o.heute, () => mitMerkmalen(() => false, () => gutachtenText(m, a.ym))) };
   if (basis.leer || fremdeSitzung(sitzung) || !istDispatcher(o.dispatcher)) return basis;
-  const zusammenfassung = await gutachtenZusammenfassungHolen(o.dispatcher, sitzung, a.ym);
+  const zusammenfassung = await gutachtenZusammenfassungHolen(o.dispatcher, sitzung, a.ym, creditsFreigabe);
   return zusammenfassung ? { ...basis, zusammenfassung } : basis;
 }

@@ -251,11 +251,12 @@ export function tarifDurchsetzungModus(env = process.env) {
 }
 
 function modusAufloesen(durchsetzung) {
+  if (durchsetzung === undefined) return tarifDurchsetzungModus();
   if (typeof durchsetzung === "string") {
     const m = durchsetzung.trim().toLowerCase();
     if (m === "aus" || m === "protokoll" || m === "strikt") return m;
   }
-  return tarifDurchsetzungModus();
+  return "protokoll";
 }
 
 function istObjekt(x) {

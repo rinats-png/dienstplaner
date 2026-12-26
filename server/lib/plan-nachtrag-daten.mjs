@@ -65,7 +65,7 @@ export const NACHTRAG_AUSKUNFT_HINWEIS = "Nachträgliche Änderungen deines Dien
  * @param {any} liste @param {string|number} pid @param {Map<string, string|null>} rollen Kennung → Rolle
  */
 export function nachtraegeFuerAuskunft(liste, pid, rollen) {
-  if (!Array.isArray(liste)) return [];
+  if (!Array.isArray(liste) || pid === null || pid === undefined || pid === "") return [];
   const ich = String(pid);
   return liste.map((e) => ({ e, z: nachtragZelle(e) })).filter(({ z }) => z && z.person === ich)
     .map(({ e, z }) => {

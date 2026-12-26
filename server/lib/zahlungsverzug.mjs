@@ -24,6 +24,9 @@ export const VERZUG_STUFEN = Object.freeze([
   [KULANZ_TAGE, "Einschränkung auf Lese- und Exportzugriff vorgesehen, sofern vertraglich und rechtlich zulässig"],
 ].map(([tag, text]) => Object.freeze({ tag: /** @type {number} */ (tag), text: /** @type {string} */ (text) })));
 
+import { eintragPasstZuRaum } from "./qa-raum.mjs";
+export { eintragPasstZuRaum };
+
 const RECHNUNGEN_GEZEIGT = 3;
 const OFFENE_REAL_STATUS = new Set(["offen", "ueberfaellig", "ruecklastschrift"]);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -119,12 +122,14 @@ export function verzugTermine(faellig, heute, optionen = {}) {
  * @param {unknown} zahlungsRechnungen
  * @param {string} mandantId
  * @param {string} heute
- * @param {{ kulanzTage?: number, inklTestrechnungen?: boolean }} [optionen]
+ * @param {{ kulanzTage?: number, inklTestrechnungen?: boolean, raum?: string | null, einzelRaum?: boolean }} [optionen]
  */
 export function mandantVerzugAuswerten(zahlungsRechnungen, mandantId, heute, optionen = {}) {
   const opt = optionen && typeof optionen === "object" ? optionen : {};
   const kulanzTage = kulanzTageBereinigt(opt);
   const inklTest = opt.inklTestrechnungen === true;
+  const raum = typeof opt.raum === "string" && opt.raum.trim() ? opt.raum.trim() : null;
+  const einzelRaum = opt.einzelRaum === true;
   const leer = {
     mandantId: typeof mandantId === "string" ? mandantId : "",
     kulanzTage,
@@ -140,7 +145,7 @@ export function mandantVerzugAuswerten(zahlungsRechnungen, mandantId, heute, opt
 
   const liste = (Array.isArray(zahlungsRechnungen) ? zahlungsRechnungen : []).filter((r) => (
     r && typeof r === "object"
-    && mandantStimmt(r, mandantId)
+    && eintragPasstZuRaum(r, raum, mandantId, einzelRaum)
     && OFFENE_REAL_STATUS.has(r.status)
     && rechnungsBetragZulaessig(r)
     && (inklTest || (r.istTestrechnung !== true && r.anbieter !== "testausgang"))

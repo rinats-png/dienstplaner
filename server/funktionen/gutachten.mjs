@@ -71,7 +71,7 @@ function kernFehler(e) {
 
 export default (req, kontext) => gutachtenBehandeln(req, GUTACHTEN_AN, kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {});
 
-/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe GUTACHTEN_AN) @param {{ dispatcher?: { status: () => any, ausfuehren: Function } | null }} [opt] */
+/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe GUTACHTEN_AN) @param {{ dispatcher?: { status: () => any, ausfuehren: Function } | null, creditsFreigabe?: number }} [opt] */
 export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
   const url = new URL(req.url);
   const pfad = url.pathname;
@@ -130,6 +130,11 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
     const dispatcher = !creditsGesperrt(frischMandant) && opt && opt.dispatcher && typeof opt.dispatcher.status === "function" && typeof opt.dispatcher.ausfuehren === "function"
       ? opt.dispatcher
       : null;
+    const hatRumpfFreigabe = !!rumpf && typeof rumpf === "object" && !Array.isArray(rumpf)
+      && Object.hasOwn(rumpf, "creditsFreigabe") && rumpf.creditsFreigabe !== undefined;
+    const optFreigabe = Number.isInteger(opt && opt.creditsFreigabe) && opt.creditsFreigabe >= 0 && opt.creditsFreigabe <= 40
+      ? opt.creditsFreigabe
+      : undefined;
     const r = await begutachten({
       sitzung,
       anfrage: rumpf,
@@ -137,6 +142,7 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
       ladeBestand: async () => frisch.bestand,
       freigegeben: true,
       ...(dispatcher ? { dispatcher } : {}),
+      ...(!hatRumpfFreigabe && optFreigabe !== undefined ? { creditsFreigabe: optFreigabe } : {}),
     });
     /* Nach optionalem KI-Aufruf Notschalter, Pause, Raumtor, Rolle, Betrieb und Credit-Sperre erneut prüfen (fail-closed). */
     if (r.zusammenfassung && r.zusammenfassung.verfuegbar === true) {

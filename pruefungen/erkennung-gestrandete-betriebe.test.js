@@ -645,13 +645,15 @@ describe("Eingabe verändert sich während des Laufs (Abdruck vorher/nachher)", 
   });
 
   /* Vorlademodul im Kindprozess (node --import): umhüllt fs.promises.readdir und legt beim n-ten Lesen der Eingabewurzel
-     eine Datei in der Eingabe an. Der erste Lesevorgang der Wurzel ist der erste Abdruck, der zweite der zweite Abdruck. */
+     eine Datei in der Eingabe an. Reihenfolge der Wurzel-Lesevorgänge: 1. Sicherungsprüfung (ablage-sicherung.mjs
+     pruefen: nur erlaubte Einträge in der Wurzel), 2. erster Abdruck, 3. zweiter Abdruck. */
+  const ZWEITER_ABDRUCK = 3;
   const mitAenderung = (eingabe, ab) => ({ nodeArgs: ["--import", VORLADEN],
     env: { TEST_EINGABE_WURZEL: eingabe, TEST_AENDERN_AB: String(ab) } });
 
   it("eine Datei, die zwischen erstem und zweitem Abdruck entsteht, verwirft das Ergebnis (Ausgang 1, klare Meldung)", async () => {
     const sicherung = await sicherungZiehen(dir);
-    const r = await lauf(["--sicherung", sicherung, "--json"], mitAenderung(sicherung, 2));
+    const r = await lauf(["--sicherung", sicherung, "--json"], mitAenderung(sicherung, ZWEITER_ABDRUCK));
     expect(existsSync(path.join(sicherung, "nachtraeglich.txt")), "Die Änderung des Vorlademoduls hat nicht stattgefunden").toBe(true);
     expect(r.code).toBe(1);
     expect(r.fehler).toMatch(/Die Eingabe hat sich während des Laufs verändert/);
@@ -661,7 +663,7 @@ describe("Eingabe verändert sich während des Laufs (Abdruck vorher/nachher)", 
   it("auch mit --ausgabe wird dann nichts geschrieben", async () => {
     const sicherung = await sicherungZiehen(dir);
     const datei = path.join(await ordner("ausgabe-wandel"), "ergebnis.json");
-    const r = await lauf(["--sicherung", sicherung, "--json", "--ausgabe", datei], mitAenderung(sicherung, 2));
+    const r = await lauf(["--sicherung", sicherung, "--json", "--ausgabe", datei], mitAenderung(sicherung, ZWEITER_ABDRUCK));
     expect(r.code).toBe(1);
     expect(existsSync(datei)).toBe(false);
   });

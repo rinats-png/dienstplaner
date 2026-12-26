@@ -126,9 +126,10 @@ export function vorabanzeige(a) {
   const tarif = a.grenzen !== undefined && a.grenzen !== null
     ? a.grenzen
     : (tarifGueltig(a.tarif) ? TARIFE[a.tarif] : (ist2027Tarif ? TARIFE_2027[a.tarif] : null));
+  const istVersionAb2027 = typeof a.versionId === "string" && /^\d{4}-\d{2}-\d{2}$/.test(a.versionId) && a.versionId >= "2026-12-21";
   const stufen = Array.isArray(a.warnstufen) && a.warnstufen.length
     ? a.warnstufen
-    : ((a.versionId === "2026-12-21" || a.versionId === "2026-12-24" || (!tarifGueltig(a.tarif) && ist2027Tarif)) ? WARNSTUFEN_2027 : WARNSTUFEN);
+    : ((istVersionAb2027 || (!tarifGueltig(a.tarif) && ist2027Tarif)) ? WARNSTUFEN_2027 : WARNSTUFEN);
   const lokal = credits === 0 && kosten === 0;
   if (!tarif) {
     return { credits, rest: 0, restNach: 0, warnstufeNach: lokal ? 0 : 100, bestaetigen, moeglich: lokal, grund: lokal ? null : "kein_tarif" };

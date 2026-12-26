@@ -76,7 +76,7 @@ export function planhistorieCsv(eintraege, personen) {
     for (const pe of e.personen) {
       const x = p.get(String(pe.personId)) || {};
       for (const [datum, k] of pe.tage)
-        zeilen.push([csvText(x.nachname || ""), csvText(x.vorname || ""), csvText(x.personalnummer || ""), csvFeld(datum),
+        zeilen.push([csvText(x.nachname || ""), csvText(x.vorname || ""), csvText(x.personalnummer || ""), csvText(datum),
           csvText(namen.get(k) || dienstText(k))].join(";"));
     }
   }

@@ -11,7 +11,7 @@ import { zugangsInventur } from "../lib/zugangsinventur.mjs";
 import { verwalterListe, verwalterAblaufLage } from "../lib/verwalter.mjs";
 import { inventurMitUebergang } from "../lib/b3-uebergang.mjs";
 import { betreibercodesLage } from "../lib/betreibercodes-lage.mjs";
-import { zustand, webhookSender } from "../lib/gesund.mjs";
+import { zustand, webhookSender, alarmWebhookUrlPruefen } from "../lib/gesund.mjs";
 import { historieLesen, historieAendern, quittieren, vorfallAnlegen, vorfallStand, PUSH_GERAETE_MAX } from "../lib/alarm-historie.mjs";
 import { kanaeleSender, alarmMailAdresse } from "../lib/alarm-kanaele.mjs";
 import { pushEndpunktErlaubt } from "../lib/webpush.mjs";
@@ -37,7 +37,7 @@ async function meldungen(store) {
     ereignisse: h.ereignisse, vorfaelle: h.vorfaelle, kapazitaet: k,
     /* Sicherungsstatus und übrige Prüfungen der Überwachung: nur Stufe und freigegebene Zahlen (lib/betrieb-lage.mjs). */
     betrieb: betriebZustand(z),
-    kanaele: { mail: alarmMailAdresse(h.mail) || null, webhook: /^https:\/\//i.test((process.env.CENTRIC_ALARM_WEBHOOK || "").trim()),
+    kanaele: { mail: alarmMailAdresse(h.mail) || null, webhook: alarmWebhookUrlPruefen((process.env.CENTRIC_ALARM_WEBHOOK || "").trim()).ok,
       pushGeraete: h.push.length, vapid: process.env.VAPID_PUBLIC || null },
   };
 }
@@ -52,7 +52,7 @@ async function handeln(store, rumpf, jetzt) {
     if ("fehler" in r) return antwort({ fehler: r.fehler }, 422);
     /* Sofortmeldung; ein Fehler eines Kanals ändert an der Erfassung nichts. */
     const webhook = (process.env.CENTRIC_ALARM_WEBHOOK || "").trim();
-    await kanaeleSender({ store, webhook: /^https:\/\//i.test(webhook) ? webhookSender(webhook) : null })({ dienst: "CENTRIC",
+    await kanaeleSender({ store, webhook: alarmWebhookUrlPruefen(webhook).ok ? webhookSender(webhook) : null })({ dienst: "CENTRIC",
       art: "datenschutzvorfall", stufe: "kritisch", betroffen: ["datenschutzvorfall"], zeit: new Date(jetzt).toISOString() }).catch(() => {});
     return antwort({ ok: true, id: r.id });
   }
@@ -109,6 +109,9 @@ export default async (req) => {
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
     return handeln(getStore({ name: "centric", consistency: "strong" }), rumpf, Date.now());
   }
+
+  const bLesen = await bremse("lesen", kennungPerson(s));
+  if (!bLesen.frei) return zuVielAntwort(bLesen.wartet);
 
   const suche = new URL(req.url).searchParams;
   const rohTage = Math.floor(Number(suche.get("tage")));
@@ -177,4 +180,4 @@ export default async (req) => {
   });
 };
 
-export const config = { path: "/lage" };
+export const config = { path: "/lage", lesegrenze: true };

@@ -17,7 +17,7 @@ import { bestandLesenStreng } from "../lib/bestand.mjs";
 import { berichtigungFaktorFrisch } from "../lib/modul-berichtigung-faktor.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { eigenerMandant, sitzungsRolleBekannt, wirksameRolle } from "../lib/rechte.mjs";
-import { herkunftErlaubt, kennungPerson } from "../lib/schutz.mjs";
+import { bremse, herkunftErlaubt, kennungPerson, zuVielAntwort } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import {
   MAX_SUPPORT_DAUER_MS,
@@ -182,6 +182,8 @@ export default async function handler(req) {
     if (req.method === "GET") {
       const auth = await leitungPruefen(req, store, { frischPflicht: false });
       if (!auth.ok) return auth.antwort;
+      const b = await bremse("lesen", kennungPerson(auth.sitzung));
+      if (!b.frei) return zuVielAntwort(b.wartet);
       try {
         const erg = await supportGrantsAuflisten({
           store,
@@ -197,6 +199,8 @@ export default async function handler(req) {
     if (req.method === "POST") {
       const auth = await leitungPruefen(req, store, { frischPflicht: true });
       if (!auth.ok) return auth.antwort;
+      const b = await bremse("schreiben", kennungPerson(auth.sitzung));
+      if (!b.frei) return zuVielAntwort(b.wartet);
       const parsed = await jsonLesen(req);
       if (parsed.fehler) return parsed.fehler;
       const d = parsed.daten;
@@ -247,6 +251,8 @@ export default async function handler(req) {
     if (req.method !== "POST") return fehlerAntwort(405, "METHODE", "Nur POST erlaubt.");
     const auth = await leitungPruefen(req, store, { frischPflicht: false });
     if (!auth.ok) return auth.antwort;
+    const b = await bremse("schreiben", kennungPerson(auth.sitzung));
+    if (!b.frei) return zuVielAntwort(b.wartet);
     const parsed = await jsonLesen(req);
     if (parsed.fehler) return parsed.fehler;
     const grantId = String(parsed.daten.grantId || parsed.daten.id || "").trim();
@@ -269,6 +275,8 @@ export default async function handler(req) {
     if (req.method !== "GET") return fehlerAntwort(405, "METHODE", "Support-Einsicht ist ausschließlich lesend (GET).");
     const auth = await betreiberPruefen(req, store);
     if (!auth.ok) return auth.antwort;
+    const b = await bremse("lesen", kennungPerson(auth.sitzung));
+    if (!b.frei) return zuVielAntwort(b.wartet);
     const raum = url.searchParams.get("raum") || "";
     const mandantId = url.searchParams.get("mandantId") || "";
     const grantId = url.searchParams.get("grantId") || "";
@@ -295,4 +303,5 @@ export const config = {
     "/api/support-freigabe/widerrufen",
     "/api/support-einsicht",
   ],
+  lesegrenze: true,
 };

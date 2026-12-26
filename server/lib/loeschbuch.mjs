@@ -65,9 +65,12 @@
    ========================================================================== */
 
 import { urlaubskontenBereinigen } from "./urlaubsfristen.mjs";
+import { abschlussPersonenRaeumen } from "./aufbewahrung.mjs";
+import { bereichsprotokollAnonymePseudonymisieren } from "./modulschreibwege.mjs";
 import { NACHTRAG_FELD, nachtraegeKuerzen, anonymeKennungen } from "./plan-nachtrag-daten.mjs";
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
+import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
+import { constants } from "node:fs";
+import { lstat, mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { ENTWICKLUNGSUMGEBUNGEN } from "./umgebung.mjs";
 import { loeschwegKontrolliertAn } from "./schalter.mjs";
@@ -223,13 +226,28 @@ export function eintraegeDesRaums(b, raum, pfeffer) {
    Lesen und Schreiben der Datei
    -------------------------------------------------------------------------- */
 
-/** L lesen. null: Datei fehlt. Unlesbar, beschädigt, falsches Siegel: wirft. */
+/** L lesen. null: Datei fehlt. Unlesbar, beschädigt, falsches Siegel, Symlink: wirft. */
 export async function loeschbuchLesen(verz, { pfeffer } = /** @type {{pfeffer?: string}} */ ({})) {
+  const ziel = path.join(verz, LOESCHBUCH_DATEI);
   let roh;
-  try { roh = await readFile(path.join(verz, LOESCHBUCH_DATEI), "utf8"); }
-  catch (e) {
+  let fh;
+  try {
+    const lst = await lstat(ziel);
+    if (lst.isSymbolicLink() || !lst.isFile()) {
+      throw new LoeschbuchFehler(`Löschbuch ${LOESCHBUCH_DATEI} ist keine reguläre Datei.`);
+    }
+    fh = await open(ziel, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const st = await fh.stat();
+    if (!st.isFile() || st.dev !== lst.dev || st.ino !== lst.ino) {
+      throw new LoeschbuchFehler(`Löschbuch ${LOESCHBUCH_DATEI} ist keine reguläre Datei.`);
+    }
+    roh = await fh.readFile("utf8");
+  } catch (e) {
+    if (e instanceof LoeschbuchFehler) throw e;
     if (/** @type {any} */ (e).code === "ENOENT") return null;
     throw new LoeschbuchFehler(`Löschbuch nicht lesbar (${/** @type {any} */ (e).code || e}).`);
+  } finally {
+    if (fh) await fh.close();
   }
   let o = null;
   try { o = JSON.parse(roh); } catch { /* unten */ }
@@ -390,8 +408,19 @@ export function bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere, pfe
         }
         /* W198 (F31 b): Gründe im Nachtragsprotokoll gehen mit (wie raeumen). */
         if (Array.isArray(m[NACHTRAG_FELD])) m[NACHTRAG_FELD] = nachtraegeKuerzen(m[NACHTRAG_FELD], { anonym: anonymeKennungen(liste) }).liste;
+        /* Abgewiesene Stempel und Zähler am Monatsabschluss gehen mit der Anonymisierung (wie raeumen / PUT). */
+        if (istMap(m.monatsabschluss)) m.monatsabschluss = abschlussPersonenRaeumen(m.monatsabschluss, { personen: liste }).wert;
         geaendert += neu;
       }
+    }
+    /* Art. 17: Personenbezug anonymisierter Personen im Bereichsprotokoll auch nach Wiederherstellung pseudonymisieren. */
+    const psGeheim = typeof pfeffer === "string" && pfeffer
+      ? Buffer.from(hkdfSync("sha256", Buffer.from(pfeffer), Buffer.from("centric-loeschvermerk"), Buffer.from("loeschvermerk-v1"), 32))
+      : undefined;
+    const ps = bereichsprotokollAnonymePseudonymisieren(m, psGeheim);
+    if (ps.anzahl > 0) {
+      if (m === m0) geaendert++;
+      m = ps.mandant;
     }
     return m;
   });
@@ -656,15 +685,28 @@ export async function ausnahmeFreigeben({ store, raum, betreiberCode, zweifaktor
   const { zweifaktorPruefen } = await import("./zweifaktor.mjs");
   const s = ablageSchluessel(String(betreiberCode || "").trim());
   const konto = await kontoLesenStreng(store, s).catch(() => null);
-  if (!konto || konto.gesperrt || konto.rolle !== "betreiber") return { ok: false, grund: "betreibercode" };
+  if (!konto || konto.gesperrt || konto.rolle !== "betreiber" || (typeof konto.ersetztDurch === "string" && konto.ersetztDurch))
+    return { ok: false, grund: "betreibercode" };
+  if (konto.laeuftAb) {
+    const abMs = /^\d{4}-\d{2}-\d{2}$/.test(String(konto.laeuftAb))
+      ? Date.parse(`${String(konto.laeuftAb)}T23:59:59.999Z`)
+      : Date.parse(String(konto.laeuftAb));
+    if (!Number.isFinite(abMs) || abMs < ms) return { ok: false, grund: "betreibercode" };
+  }
+  try {
+    const { istWiderrufen } = await import("./widerrufbuch.mjs");
+    if (await istWiderrufen(store, [s], { betreiber: true })) return { ok: false, grund: "betreibercode" };
+  } catch { /* Notfallweg bleibt bedienbar, wenn Widerrufbuch selbst beschädigt ist */ }
   const p = await zweifaktorPruefen(store, betreiberZweifaktorId(s), { code: String(zweifaktor), nachweisErlaubt: false, ms });
   if (!p.ok || p.art !== "totp") return { ok: false, grund: "zweifaktor" };
   const bisMs = ms + Math.min(AUSNAHME_MAX_STUNDEN, Math.max(1, Number(stunden) || 1)) * 3600_000;
-  const verz = await verzeichnis();
-  const raeume = await ausnahmenLesen(verz);
-  for (const [k, v] of Object.entries(raeume)) if (!(v && v.bisMs > ms)) delete raeume[k];
-  raeume[raumAusnahmeKennung(raum)] = { bisMs, am: new Date(ms).toISOString() };
-  await atomarSchreiben(verz, AUSNAHME_DATEI, JSON.stringify({ raeume, siegel: hmac(ausnahmeSchluessel(), JSON.stringify(raeume)) }));
+  await nacheinander(async () => {
+    const verz = await verzeichnis();
+    const raeume = await ausnahmenLesen(verz);
+    for (const [k, v] of Object.entries(raeume)) if (!(v && v.bisMs > ms)) delete raeume[k];
+    raeume[raumAusnahmeKennung(raum)] = { bisMs, am: new Date(ms).toISOString() };
+    await atomarSchreiben(verz, AUSNAHME_DATEI, JSON.stringify({ raeume, siegel: hmac(ausnahmeSchluessel(), JSON.stringify(raeume)) }));
+  });
   const { protokoll } = await import("./schutz.mjs");
   await protokoll("loeschbuch", "betreiber", "warnung", `Ausnahme: Raum ohne prüfbares Löschbuch freigegeben bis ${new Date(bisMs).toISOString()}`);
   return { ok: true, bisMs };
@@ -887,9 +929,17 @@ async function anwenden(store, b, raum) {
     const { planhistorieNachfuehren, planhistorieAendern } = await import("./planhistorie.mjs");
     const heute = betriebstag();
     const { rueckmeldungenNachfuehren, rueckmeldungenAendern } = await import("./rueckmeldung.mjs");
+    const { bestaetigungEntfernen } = await import("./mailbestaetigung.mjs");
+    const { standEntfernen } = await import("./aenderungsstand.mjs");
     let historie = 0, meldungen = 0;
     for (const m of Array.isArray(r.bestand.mandanten) ? r.bestand.mandanten : []) {
       if (!m || m.id === undefined) continue;
+      for (const p of Array.isArray(m.personen) ? m.personen : []) {
+        if (p && p.anonym === true && p.id !== undefined) {
+          await bestaetigungEntfernen(store, raum, m.id, p.id);
+          await standEntfernen(store, raum, p.id, m.id);
+        }
+      }
       /* 1B: auch die historischen Pläne kamen mit zurück — von Hand Gelöschtes und Anonymisierte wieder entfernen. */
       await planhistorieAendern(store, raum, m.id, (vorher) => {
         const h = planhistorieBereinigen(b, raum, m.id, vorher);

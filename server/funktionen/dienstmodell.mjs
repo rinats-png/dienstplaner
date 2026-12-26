@@ -8,10 +8,11 @@
 
    Sicherheit & Bestandsschutz:
    - Ohne Sitzung -> 401; Demo / nurSicherung / unbekannte Rolle -> 403.
-   - Vergleichen: leitung, planer, kunde, betreiber (eigener Mandant).
-   - Vorschau & Übernahme: leitung, kunde, betreiber (eigener Mandant;
-     keine stille Rückwirkung: abDatum >= heute + 1, keine Änderung
-     abgeschlossener Monate).
+   - Vergleichen: leitung, planer, kunde (eigener Mandant) sowie betreiber
+     ausschließlich mit aktiver §-19-Support-Freigabe oder im isolierten QA-Raum.
+   - Vorschau & Übernahme: ausschließlich leitung, kunde (eigener Mandant;
+     kein Betreiber-Schreibzugriff gemäß § 3 AVV; keine stille Rückwirkung:
+     abDatum >= heute + 1, keine Änderung abgeschlossener Monate).
    - Übernahme legt genau EIN neues Schichtmodell an, befristet bestehende
      Zuordnungen zum Vortag (abDatum - 1), lässt vergangene Pläne,
      abweichungen und abwesenheiten unberührt, schreibt einen Audit-Eintrag
@@ -24,7 +25,9 @@ import { bestandLesen, bestandSchreiben, unterRaumsperre, voruebergehend } from 
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { betreiberPflicht } from "../lib/betreiber-zweifaktor.mjs";
-import { herkunftErlaubt, kennungPerson, protokoll } from "../lib/schutz.mjs";
+import { bremse, herkunftErlaubt, kennungPerson, protokoll, zuVielAntwort } from "../lib/schutz.mjs";
+import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
+import { supportGrantAktivPruefen } from "../lib/supportzugriff.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -45,7 +48,7 @@ const PFADE = new Set([
   "/api/dienstmodell/uebernehmen",
 ]);
 const VERGLEICH_ROLLEN = new Set(["leitung", "planer", "kunde", "betreiber"]);
-const UEBERNAHME_ROLLEN = new Set(["leitung", "kunde", "betreiber"]);
+const UEBERNAHME_ROLLEN = new Set(["leitung", "kunde"]);
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 
 function monateImZeitraum(von, bis) {
@@ -276,6 +279,8 @@ export async function dienstmodellBehandeln(req, deps = {}) {
     const lesenFn = typeof deps.bestandLesenFn === "function" ? deps.bestandLesenFn : bestandLesen;
     const schreibenFn = typeof deps.bestandSchreibenFn === "function" ? deps.bestandSchreibenFn : bestandSchreiben;
     const auditFn = typeof deps.protokollFn === "function" ? deps.protokollFn : protokoll;
+    const bremseFn = typeof deps.bremseFn === "function" ? deps.bremseFn : bremse;
+    const supportGrantFn = typeof deps.supportGrantPruefenFn === "function" ? deps.supportGrantPruefenFn : supportGrantAktivPruefen;
     const heute = gueltigesDatum(deps.heute) ? deps.heute : betriebstag(new Date());
 
     const rohS = await sitzungFn(req, { store });
@@ -313,11 +318,42 @@ export async function dienstmodellBehandeln(req, deps = {}) {
     const mandantId = typeof body.mandantId === "string" && body.mandantId
       ? body.mandantId
       : (eigener ? eigener.id : (s.mandantId || (bestand.mandanten[0] && bestand.mandanten[0].id)));
+    if (rolle === "betreiber") {
+      const qaRaum = qaBetreiberRaum(s);
+      if (qaRaum && raum && qaRaum !== raum) {
+        return antwort({
+          fehler: "Zugriff auf fremden Datenraum im QA-Modus nicht erlaubt.",
+          code: "QA_RAUM_VERWEIGERT",
+        }, 403);
+      }
+      const istQaRaum = Boolean(qaRaum && raum && qaRaum === raum);
+      if (!istQaRaum) {
+        const zielVorab = bestand.mandanten.find((x) => x && x.id === mandantId);
+        const grantCheck = await supportGrantFn({
+          store,
+          raum,
+          mandantId,
+          grantId: typeof body.supportGrantId === "string" ? body.supportGrantId : (typeof body.grantId === "string" ? body.grantId : null),
+          betreiberSitzung: s,
+          mandantVorab: zielVorab,
+        });
+        if (!grantCheck || grantCheck.aktiv !== true) {
+          return antwort({
+            fehler: "Betreiberzugriff auf Mandanten-Dienstmodelle erfordert eine aktive Support-Freigabe (§ 19) oder einen isolierten QA-Raum.",
+            code: "SUPPORT_FREIGABE_ERFORDERLICH",
+          }, 403);
+        }
+      }
+    }
     const m = bestand.mandanten.find((x) => x && x.id === mandantId);
     if (!m) return antwort({ fehler: "Betrieb nicht gefunden." }, 404);
     if (rolle !== "betreiber" && (!eigener || eigener.id !== m.id)) {
       return antwort({ fehler: "Zugriff auf fremden Betrieb verweigert." }, 403);
     }
+
+    const bremsArt = url.pathname === "/api/dienstmodell/uebernehmen" ? "schreiben" : "gutachten";
+    const bremseErg = await bremseFn(bremsArt, kennungPerson(s));
+    if (!bremseErg.frei) return zuVielAntwort(bremseErg.wartet);
 
     const pruefeTarifDM = async (zielM, r, artDM) => (r === "betreiber"
       ? { ok: true, erg: null }

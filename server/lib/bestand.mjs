@@ -37,7 +37,7 @@ import { loeschwegKontrolliertAn } from "./schalter.mjs";
 import { zerlegen, kernAbdruck, abdruckNormal, monatVon, MONATSFELDER,
   kernSchluessel, scherbenSchluessel, gleicheEintraege,
   zerlegenSchritte, zusammensetzenSchritte, abdruckSchritte, scherbenKennungenSchritte } from "./scherben.mjs";
-import { inHaeppchen, haeppchenUhr, tiefKopieSchritte, monatsTeileMerken, TAKT } from "./nachgeben.mjs";
+import { inHaeppchen, haeppchenUhr, tiefKopieSchritte, tiefEinfrierenSchritte, jsonBytesSchritte, monatsTeileMerken, monatsTeileMap, hatMonatsTeile, TAKT } from "./nachgeben.mjs";
 import { ketteAn } from "./kette.mjs";
 import { ereignis } from "./gesund-zaehler.mjs";
 import { protokoll } from "./schutz.mjs";
@@ -45,7 +45,7 @@ import { verknuepfungenMerken } from "./personenverknuepfung.mjs";
 import { unterRaumsperre, sperreGehalten, sperrKontext, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT } from "./raumsperre.mjs";
 import { LESEN_BELEGT, LESEGRENZE, raumGroesse } from "./lesegrenze.mjs";
 import { createHash, randomBytes } from "node:crypto";
-import { geteiltGrenzeBytes } from "./ablage.mjs";
+import { geteiltGrenzeBytes, kannSammelSync, verzeichnisSynchronisieren } from "./ablage.mjs";
 import { festMerken, istFest } from "./fest.mjs";
 import v8 from "node:v8";
 import { schreibKontext } from "./schreibkontext.mjs";
@@ -299,12 +299,8 @@ async function gelesenerAbdruck(g) {
   return g.h;
 }
 
-/** Tief einfrieren (gelesenes JSON: keine Zyklen). Schon Eingefrorenes wird übersprungen. */
-function tiefEinfrieren(x) {
-  if (!x || typeof x !== "object" || Object.isFrozen(x)) return;
-  Object.freeze(x);
-  for (const k of Object.keys(x)) tiefEinfrieren(x[k]);
-}
+/** Tief einfrieren (gelesenes JSON: keine Zyklen), kooperativ in Häppchen (P42). Schon Eingefrorenes wird übersprungen. */
+const tiefEinfrierenH = (x) => inHaeppchen(tiefEinfrierenSchritte(x));
 
 /** Abdrücke eines zerlegten Bestands — unveränderte Scherben aus dem Lesen (siehe oben), sonst gerechnet. */
 async function abdrueckeVon(zerlegt, info) {
@@ -406,6 +402,44 @@ export const journalSchluessel = JOURNAL;
 
 const pruefsummeVon = (schritte) => createHash("sha256").update(JSON.stringify(schritte)).digest("hex");
 
+/**
+ * P42: Serialisiert jeden Schritt-Wert einmalig für pruefsumme, journal:<raum> und schritteAusfuehren.
+ * Byte-identisch zu JSON.stringify(schritte) — bei unerwarteter Schrittform direkter Rückfall auf JSON.stringify.
+ */
+function schritteVorbereiten(schritte) {
+  const wertJson = new Array(schritte.length);
+  const teile = new Array(schritte.length);
+  let komplett = true;
+  for (let i = 0; i < schritte.length; i++) {
+    const s = schritte[i];
+    if (s && s.art === "setzen" && typeof s.schluessel === "string") {
+      const ks = Object.keys(s);
+      const genauOhneMeta = ks.length === 3 && ks[0] === "art" && ks[1] === "schluessel" && ks[2] === "wert";
+      const genauMitMeta = ks.length === 4 && ks[0] === "art" && ks[1] === "schluessel" && ks[2] === "wert" && ks[3] === "metadata";
+      if (genauOhneMeta || genauMitMeta) {
+        const w = JSON.stringify(s.wert);
+        if (w !== undefined) {
+          wertJson[i] = w;
+          if (genauOhneMeta) {
+            teile[i] = `{"art":"setzen","schluessel":${JSON.stringify(s.schluessel)},"wert":${w}}`;
+          } else {
+            const m = JSON.stringify(s.metadata);
+            teile[i] = m === undefined
+              ? `{"art":"setzen","schluessel":${JSON.stringify(s.schluessel)},"wert":${w}}`
+              : `{"art":"setzen","schluessel":${JSON.stringify(s.schluessel)},"wert":${w},"metadata":${m}}`;
+          }
+          continue;
+        }
+      }
+    }
+    komplett = false;
+    teile[i] = JSON.stringify(s);
+  }
+  const schritteJson = komplett ? `[${teile.join(",")}]` : JSON.stringify(schritte);
+  const pruefsumme = createHash("sha256").update(schritteJson).digest("hex");
+  return { schritteJson, pruefsumme, wertJson };
+}
+
 /** Das Journal lesen — null, wenn keines liegt. Unlesbar oder falsche Prüfsumme: Fehler. */
 async function journalLesen(store, raum) {
   const j = await store.get(JOURNAL(raum), { type: "json" });
@@ -447,11 +481,29 @@ async function journalAbschliessen(store, raum) {
   return true;
 }
 
-async function schritteAusfuehren(store, schritte) {
-  for (const s of schritte) {
-    if (s.art === "setzen") await store.setJSON(s.schluessel, s.wert, s.metadata ? { metadata: s.metadata } : undefined);
-    else if (s.art === "loeschen") await store.delete(s.schluessel);
+async function schritteAusfuehren(store, schritte, wertJson = null) {
+  const sammel = kannSammelSync(store);
+  for (let i = 0; i < schritte.length; i++) {
+    const s = schritte[i];
+    if (s.art === "setzen") {
+      if (sammel) {
+        const rohJson = wertJson && typeof wertJson[i] === "string" ? wertJson[i] : undefined;
+        if (wertJson) wertJson[i] = undefined;
+        await store.setJSON(s.schluessel, s.wert, {
+          ...(s.metadata ? { metadata: s.metadata } : {}),
+          ...(rohJson !== undefined ? { rohJson, rohJsonVon: s.wert } : {}),
+          ohneDirSync: true,
+        });
+      } else {
+        await store.setJSON(s.schluessel, s.wert, s.metadata ? { metadata: s.metadata } : undefined);
+      }
+    } else if (s.art === "loeschen") {
+      await store.delete(s.schluessel);
+    }
   }
+  /* P42: Alle Zieldateien (jeweils mit fh.sync() + rename()) und Löschungen im gemeinsamen Verzeichnis einmalig
+     auf die Platte synchronisieren, BEVOR der Aufrufer das Schreibjournal löscht. */
+  if (sammel && schritte.length > 0) await verzeichnisSynchronisieren(store);
 }
 
 /* ---------------------------------------------------------------------------
@@ -715,16 +767,39 @@ async function geteiltEinmal(store, raum) {
   geteilterStandVergessen(raum);
   const erg = await zusammenbauen({ kern, alt: null, scherben: new Map(blobs.map((b, i) => [b.key, gelesen[i].data])), etags: null }, raum, true);
   const teile = monatsfelderUebernehmen(erg, kern.data, gelesen.map((g) => g.data), alt ? alt.teile : null);
-  tiefEinfrieren(erg);
+  await tiefEinfrierenH(erg);
   /* Fest (lib/fest.mjs): jeder Betrieb und seine Feldwerte — Sicht und Versionen dürfen sich dazu Ergebnisse merken. */
   for (const m of Array.isArray(erg.bestand?.mandanten) ? erg.bestand.mandanten : []) {
     if (!m || typeof m !== "object") continue;
     festMerken(m);
     for (const w of Object.values(m)) festMerken(w);
   }
+  /* P42: Für saubere, disjunkte Monatsscherben ohne Kernbeitrag die eingefrorenen Scherbenfelder je Monat merken,
+     damit jsonBytesFestSchritte (bytesMerkenH) und monatsTexte unveränderte Monate in O(1) wiederverwenden. */
+  for (const t of teile.values()) {
+    const ms = new Map();
+    let rein = t.scherben.length > 0;
+    for (const sch of t.scherben) {
+      if (!sch || typeof sch.monat !== "string" || ms.has(sch.monat) || !scherbeIstRein(sch)) { rein = false; break; }
+      ms.set(sch.monat, sch);
+    }
+    if (!rein) continue;
+    for (const feld of MONATSFELDER) {
+      if (!t.leer.has(feld)) continue;
+      const feldObj = t.felder[feld];
+      if (!feldObj || hatMonatsTeile(feldObj)) continue;
+      const nachMonat = new Map();
+      for (const [mon, sch] of ms) {
+        const f = sch.felder && sch.felder[feld];
+        if (f && typeof f === "object" && !Array.isArray(f) && Object.keys(f).length > 0) nachMonat.set(mon, f);
+      }
+      monatsTeileMerken(feldObj, nachMonat);
+    }
+  }
   const bytes = kern.bytes + gelesen.reduce((a, g) => a + g.bytes, 0);
   const grenze = geteiltGrenzeBytes();
   if (bytes > grenze) return erg;
+  geteilterStandVergessen(raum);
   while (geteilterStandBytes + bytes > grenze && GETEILTER_STAND.size) geteilterStandVergessen(GETEILTER_STAND.keys().next().value);
   GETEILTER_STAND.set(raum, { marke, erg, bytes, teile });
   geteilterStandBytes += bytes;
@@ -779,7 +854,22 @@ export function jsonBytes(bestand) {
   const wert = (x) => {
     if (!istFest(x)) return text(x);
     let n = JSON_BYTES.get(x);
-    if (n === undefined) { n = text(x); JSON_BYTES.set(x, n); }
+    if (n !== undefined) return n;
+    const teile = monatsTeileMap(x);
+    if (teile) {
+      let sum = 0, anzahl = 0;
+      for (const t of teile.values()) {
+        let tn = JSON_BYTES.get(t);
+        if (tn === undefined) { tn = text(t); JSON_BYTES.set(t, tn); }
+        sum += tn;
+        anzahl++;
+      }
+      n = anzahl === 0 ? 2 : sum - (anzahl - 1);
+      JSON_BYTES.set(x, n);
+      return n;
+    }
+    n = text(x);
+    JSON_BYTES.set(x, n);
     return n;
   };
   /* Objekt als JSON: Klammern, je Eintrag Schlüssel, Doppelpunkt und Wert, dazwischen Kommas. */
@@ -794,6 +884,81 @@ export function jsonBytes(bestand) {
     ? 2 + Math.max(0, v.length - 1) + v.reduce((a, m) => a + objekt(m, wert), 0) : text(v)));
 }
 const JSON_BYTES = new WeakMap();
+
+/**
+ * Wie jsonBytes(bestand), aber kooperativ als Schritte-Generator für CENTRIC_BESTAND_STROM (P42, bytesMerkenH):
+ * nutzt JSON_BYTES auf festen Teilbäumen und disjunkten Monatsscherben (monatsTeileMap) und zählt nur unbekannte
+ * Teilbäume per jsonBytesSchritte. Byte-identisch zu Buffer.byteLength(JSON.stringify(bestand), "utf8").
+ * @param {any} bestand @returns {Generator<void, number, void>}
+ */
+export function* jsonBytesFestSchritte(bestand) {
+  if (!bestand || typeof bestand !== "object" || Array.isArray(bestand) || typeof bestand.toJSON === "function"
+    || !Array.isArray(bestand.mandanten) || typeof bestand.mandanten.toJSON === "function"
+    || !bestand.mandanten.length || !bestand.mandanten.every(istFest)) {
+    return yield* jsonBytesSchritte(bestand);
+  }
+  const topKs = Object.keys(bestand);
+  for (let i = 0; i < topKs.length; i++) {
+    const k = topKs[i];
+    if (k === "mandanten") continue;
+    const v = bestand[k];
+    if (v === undefined || typeof v === "function" || typeof v === "symbol") return yield* jsonBytesSchritte(bestand);
+  }
+  const text = (x) => Buffer.byteLength(JSON.stringify(x), "utf8");
+  let gesamt = 2 + Math.max(0, topKs.length - 1);
+  for (let i = 0; i < topKs.length; i++) {
+    const k = topKs[i];
+    gesamt += text(k) + 1;
+    if (k !== "mandanten") {
+      const v = bestand[k];
+      gesamt += v !== null && typeof v === "object" ? yield* jsonBytesSchritte(v) : text(v);
+      continue;
+    }
+    const ms = bestand.mandanten;
+    gesamt += 2 + Math.max(0, ms.length - 1);
+    for (let mi = 0; mi < ms.length; mi++) {
+      const m = ms[mi];
+      if (typeof m.toJSON === "function") return yield* jsonBytesSchritte(bestand);
+      const mks = Object.keys(m);
+      gesamt += 2 + Math.max(0, mks.length - 1);
+      for (let ki = 0; ki < mks.length; ki++) {
+        const mk = mks[ki];
+        const mv = m[mk];
+        if (mv === undefined || typeof mv === "function" || typeof mv === "symbol") return yield* jsonBytesSchritte(bestand);
+        gesamt += text(mk) + 1;
+        if (mv === null || typeof mv !== "object") {
+          gesamt += text(mv);
+        } else if (istFest(mv)) {
+          let bn = JSON_BYTES.get(mv);
+          if (bn === undefined) {
+            const teile = monatsTeileMap(mv);
+            if (teile) {
+              let sum = 0, anzahl = 0;
+              for (const t of teile.values()) {
+                let tn = JSON_BYTES.get(t);
+                if (tn === undefined) {
+                  tn = yield* jsonBytesSchritte(t);
+                  JSON_BYTES.set(t, tn);
+                }
+                sum += tn;
+                anzahl++;
+              }
+              bn = anzahl === 0 ? 2 : sum - (anzahl - 1);
+            } else {
+              bn = yield* jsonBytesSchritte(mv);
+            }
+            JSON_BYTES.set(mv, bn);
+          }
+          gesamt += bn;
+        } else {
+          gesamt += yield* jsonBytesSchritte(mv);
+        }
+        yield;
+      }
+    }
+  }
+  return gesamt;
+}
 
 /**
  * Der vollständige Bestand, streng gelesen, als geteiltes, tief eingefrorenes Ergebnis (siehe oben). Inhalt, Stand,
@@ -854,7 +1019,7 @@ async function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segme
       if (!etag || !s || typeof s !== "object" || typeof s.monat !== "string") continue;
       const h = await abdruckZumEtag(etag, s);
       /* Nach dem Abdruck, bevor ein Aufrufer die Einträge sieht: Veränderung an Ort und Stelle scheitert laut. */
-      tiefEinfrieren(s);
+      await tiefEinfrierenH(s);
       info.set(`${s.mandantId}::${s.monat}`, { s, h });
     }
   }
@@ -1554,9 +1719,22 @@ async function altbestandSichern(store, raum, alt, zeit) {
  */
 async function festschreiben(store, raum, schritte, neuerStand, zeit, aufraeumenVoll = false) {
   lesecacheLeeren(raum);
-  await store.setJSON(JOURNAL(raum), { id: randomBytes(8).toString("hex"), stand: neuerStand, zeit,
-    schritte, pruefsumme: pruefsummeVon(schritte) });
-  await schritteAusfuehren(store, schritte);
+  const sammel = kannSammelSync(store);
+  const id = randomBytes(8).toString("hex");
+  let wertJson = null;
+  if (sammel && schritte.length <= 4) {
+    const prep = schritteVorbereiten(schritte);
+    wertJson = prep.wertJson;
+    const journalObj = { id, stand: neuerStand, zeit, schritte, pruefsumme: prep.pruefsumme };
+    const journalJson = `{"id":${JSON.stringify(id)},"stand":${JSON.stringify(neuerStand)},"zeit":${JSON.stringify(zeit)},"schritte":${prep.schritteJson},"pruefsumme":${JSON.stringify(prep.pruefsumme)}}`;
+    /* Festschreibepunkt: das Journal bekommt immer sein eigenes fh.sync() + dh.sync(). */
+    await store.setJSON(JOURNAL(raum), journalObj, { rohJson: journalJson, rohJsonVon: journalObj });
+  } else {
+    /* Große Mehrfach-Scherben-Schreibungen: kein doppelter wertJson[]+journalJson-RAM-Peak. */
+    await store.setJSON(JOURNAL(raum), { id, stand: neuerStand, zeit, schritte, pruefsumme: pruefsummeVon(schritte) });
+  }
+  await schritteAusfuehren(store, schritte, wertJson);
+  wertJson = null;
   await store.delete(JOURNAL(raum));
   lesecacheLeeren(raum);
 
@@ -1635,7 +1813,7 @@ function kernHatDatierteSchluessel(k) {
 }
 
 /** Form der Teile prüfen und in die gespeicherte Gestalt bringen. */
-function teileGeprueft(teile, kernAlt) {
+async function teileGeprueft(teile, kernAlt, info = null) {
   if (!istObjekt(teile)) throw teileFehler("keine Teile");
   const mandantenIds = (k) => (Array.isArray(k.mandanten) ? k.mandanten : [])
     .map((m) => (istObjekt(m) ? m.id : undefined));
@@ -1657,20 +1835,32 @@ function teileGeprueft(teile, kernAlt) {
   if (new Set(ids).size !== ids.length) throw teileFehler("Betriebskennung doppelt");
   const bekannt = new Set(ids.filter(betriebIdGueltig));
   const scherben = new Map();
+  const weiter = haeppchenUhr();
+  let zaehler = 0;
   for (const s of scherbenRoh) {
     if (!istObjekt(s) || !betriebIdGueltig(s.mandantId) || !bekannt.has(s.mandantId))
       throw teileFehler("Scherbe eines unbekannten Betriebs");
     if (typeof s.monat !== "string" || !MONAT.test(s.monat)) throw teileFehler("Monat ungültig");
     if (!istObjekt(s.felder) || Object.keys(s.felder).some((f) => !MONATSFELDER.includes(f)))
       throw teileFehler("unbekanntes Feld in einer Scherbe");
+    const id = `${s.mandantId}::${s.monat}`;
+    if (scherben.has(id)) throw teileFehler("Scherbe doppelt");
+    const g = info ? info.get(id) : null;
+    const gRein = !!(g && g.s && g.s.felder && scherbeIstRein(g.s));
     const m0 = s.monat.charCodeAt(0), m1 = s.monat.charCodeAt(1), m2 = s.monat.charCodeAt(2),
       m3 = s.monat.charCodeAt(3), m5 = s.monat.charCodeAt(5), m6 = s.monat.charCodeAt(6);
     const felder = {};
     for (const f of MONATSFELDER) {
       const w = s.felder[f] === undefined ? {} : s.felder[f];
       if (!istObjekt(w)) throw teileFehler(`${f} ist kein Objekt`);
+      /* P42: Unverändertes, tief eingefrorenes und bereits geprüftes Scherbenfeld aus GELESEN ohne Neu-Scan und Klon durchreichen. */
+      if (gRein && Object.isFrozen(w) && w === g.s.felder[f]) {
+        felder[f] = w;
+        continue;
+      }
       const ks = Object.keys(w);
       for (let j = 0; j < ks.length; j++) {
+        if ((++zaehler & (TAKT - 1)) === 0) await weiter();
         const k = ks[j];
         const p = k.indexOf("|");
         if (p < 0 || k.length < p + 8
@@ -1682,8 +1872,6 @@ function teileGeprueft(teile, kernAlt) {
       }
       felder[f] = { ...w };
     }
-    const id = `${s.mandantId}::${s.monat}`;
-    if (scherben.has(id)) throw teileFehler("Scherbe doppelt");
     scherben.set(id, { mandantId: s.mandantId, monat: s.monat, felder });
   }
   return { kern, scherben };
@@ -1866,7 +2054,7 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   const gelesenerEintrag = ketteAn() && gelesen && String(gelesen.stand) === String(stand) && gelesen.epoche === epoche
     ? GELESEN.get(gelesen) || null : null;
   const info = gelesenerEintrag && gelesenerEintrag.raum === raum ? gelesenerEintrag.info : null;
-  let { kern, scherben } = teileGeprueft(teile, kernRoh.data);
+  let { kern, scherben } = await teileGeprueft(teile, kernRoh.data, info);
   if (merk) {
     /* Variante C (C5): Parität mit bestandSchreiben (paritaetHerstellen); bereits gelesene Scherben aus info. */
     const scherbeLesen = (k) => {
@@ -1999,7 +2187,7 @@ async function auswahlLesen(store, raum, waehle) {
       liste.push(s);
       if ((!inhalt && !etag) || !s || typeof s !== "object" || typeof s.monat !== "string") continue;
       if (`${s.mandantId}::${s.monat}` !== kennung) continue;
-      tiefEinfrieren(s);
+      await tiefEinfrierenH(s);
       info.set(kennung, { s, etag: inhalt || etag, h: null });
     }
   } else {

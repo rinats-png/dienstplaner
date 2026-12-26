@@ -194,6 +194,15 @@ export async function wiederfreigabeHandler(req, deps = {}) {
   }
 }
 
+function sichererExportDateiname(roh, ersatz) {
+  const s = String(roh || "")
+    .replace(/[\r\n\0"/\\]+/g, "-")
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/\.{2,}/g, "_")
+    .replace(/^[._-]+|[._-]+$/g, "");
+  return s || ersatz;
+}
+
 /** Handler 5: GET /api/betreiber/ki-loeschkontrolle/export?format=json|csv */
 export async function exportHandler(req, deps = {}) {
   if (req.method !== "GET") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405);
@@ -208,11 +217,14 @@ export async function exportHandler(req, deps = {}) {
     if (raumRef !== null) eingabe.raumRef = raumRef;
     if (betriebHash !== null) eingabe.betriebHash = betriebHash;
     const exp = await dienstAus(deps).exportiereProtokoll(eingabe);
+    const ersatzName = eingabe.format === "csv" ? "ki-loeschkontrolle-protokoll.csv" : "ki-loeschkontrolle-protokoll.json";
+    const dateiname = sichererExportDateiname(exp.dateiname, ersatzName);
     return new Response(exp.daten, {
       status: 200,
       headers: {
         "content-type": exp.contentType,
-        "content-disposition": `attachment; filename="${exp.dateiname}"`,
+        "content-disposition": `attachment; filename="${dateiname}"`,
+        "x-centric-kette-ok": exp.ketteOk ? "true" : "false",
         ...SICHERE_KOPFZEILEN,
       },
     });

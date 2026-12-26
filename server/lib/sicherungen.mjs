@@ -247,9 +247,15 @@ function istUnterschiede(jetztE, sicherE) {
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) n++;
   return n;
 }
+const hat = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+const eigenSetzen = (o, k, v) => {
+  if (k === "__proto__") Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true });
+  else o[k] = v;
+};
+
 /** W94 F13: der zurückgespielte Betrieb mit der Erfassung des jetzigen Stands (fehlt sie dort, fehlt sie auch danach). */
 function mitErfassung(m, alt) {
-  if ("erfassung" in alt) return { ...m, erfassung: alt.erfassung };
+  if (hat(alt, "erfassung")) return { ...m, erfassung: alt.erfassung };
   const { erfassung: _weg, ...ohne } = m;
   return ohne;
 }
@@ -261,11 +267,11 @@ function stempelNurSicherungMitIst(m, sicherE, jetztS) {
   const da = new Set(schluessel(jetztS));
   const nur = schluessel(m.einstempeln).filter((k) => !da.has(k));
   const quelle = sicherE && typeof sicherE === "object" && !Array.isArray(sicherE) ? sicherE : {};
-  const mitIst = nur.filter((k) => k in quelle);
+  const mitIst = nur.filter((k) => hat(quelle, k));
   const ohneIst = nur.length - mitIst.length;
   if (!mitIst.length) return { mandant: m, anzahl: nur.length, mitIst: 0, ohneIst };
   const erfassung = { ...(m.erfassung && typeof m.erfassung === "object" ? m.erfassung : {}) };
-  for (const k of mitIst) erfassung[k] = quelle[k];
+  for (const k of mitIst) eigenSetzen(erfassung, k, quelle[k]);
   return { mandant: { ...m, erfassung }, anzahl: nur.length, mitIst: mitIst.length, ohneIst };
 }
 
@@ -339,7 +345,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
     if (heute2 && heute2.anonym) return heute2;                 // anonymisiert bleibt anonymisiert
     const rein = { ...p };
     for (const f of PERSON_GEHEIMNISSE) {
-      if (heute2 && f in heute2) rein[f] = heute2[f];
+      if (hat(heute2, f)) rein[f] = heute2[f];
       else delete rein[f];
     }
     if (heute2) {
@@ -349,7 +355,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
         ...(siehtLeitungsfelder(sitzung.rolle) ? NUR_LEITUNG_FELDER : [])];
       for (const f of new Set([...Object.keys(rein), ...Object.keys(heute2)])) {
         if (sichtbar.includes(f)) continue;
-        if (f in heute2) rein[f] = heute2[f];
+        if (hat(heute2, f)) eigenSetzen(rein, f, heute2[f]);
         else delete rein[f];
       }
       /* W248c: Seit der Sicherung benutzte Nummern gehen nicht verloren (fail-closed, W204) — Vereinigung aus der Liste der
@@ -371,7 +377,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
     /* Wertform von `anonym` (rechte.mjs anonymWertFehler): Aus der Sicherung kommt nur wahr, falsch oder fehlend; sonst gilt
        der jetzige Stand der Person, ohne ihn fehlt das Feld. Abgewiesen wird die Rücksicherung deswegen nicht. */
     if (!anonymWertGueltig(rein.anonym)) {
-      if (heute2 && "anonym" in heute2) rein.anonym = heute2.anonym;
+      if (hat(heute2, "anonym")) rein.anonym = heute2.anonym;
       else delete rein.anonym;
     }
     /* W248c Nacharbeit: Eine in der Sicherung anonyme Person ohne Nummer bringt nie frühere Nummern mit — auch wenn es sie nur
@@ -392,15 +398,15 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   const zurueck = { ...aus, id: alt.id, personen,
     protokoll: [eintrag, ...(Array.isArray(alt.protokoll) ? alt.protokoll : [])],
     aenderungen: alt.aenderungen };
-  if (!("aenderungen" in alt)) delete zurueck.aenderungen;
+  if (!hat(alt, "aenderungen")) delete zurueck.aenderungen;
   const behalten = ["id", "personen", "protokoll", "aenderungen"];
   for (const feld of new Set([...Object.keys(zurueck), ...Object.keys(alt)])) {
     if (behalten.includes(feld) || VOLL_BETRIEB.includes(feld)) continue;
-    if (feld in alt) zurueck[feld] = alt[feld];
+    if (hat(alt, feld)) eigenSetzen(zurueck, feld, alt[feld]);
     else delete zurueck[feld];
   }
   for (const feld of [...VERTRAGSFELDER, ...BETREIBERSTAMM]) {
-    if (feld in alt) zurueck[feld] = alt[feld];
+    if (hat(alt, feld)) zurueck[feld] = alt[feld];
     else delete zurueck[feld];
   }
   /* Buchungen im Stundenkonto (Nr. 97): Läge der Kontobeginn der Sicherung hinter einer Buchung, gilt der jetzige weiter. */
@@ -409,7 +415,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
     if (gebucht && typeof kb === "string" && kb > gebucht) {
       const z = { ...zurueck.einstellungen }, a = alt.einstellungen || {};
       for (const f of ["kontobeginn", "kontobeginnGeaendertAm", "kontobeginnGeaendertVon"]) {
-        if (f in a) z[f] = a[f]; else delete z[f];
+        if (hat(a, f)) z[f] = a[f]; else delete z[f];
       }
       zurueck.einstellungen = z;
     }
@@ -420,28 +426,28 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   delete zurueck[RUECKGAENGIG_FELD];
   /* Übergaben (E-11, Betreiberentscheidung 2026-12-03): abgeschlossen sind sie unveränderlich — eine Sicherung ändert keine,
      holt keine im Löschlauf entfernte zurück und nimmt keine seither abgeschlossene oder ergänzte weg. Sie bleiben, wie sie heute sind. */
-  if ("uebergaben" in alt) zurueck.uebergaben = alt.uebergaben; else delete zurueck.uebergaben;
+  if (hat(alt, "uebergaben")) zurueck.uebergaben = alt.uebergaben; else delete zurueck.uebergaben;
   /* Dienstbuch (M-8b, Koordinator 2026-12-03): append-only wie die Übergaben — eine Sicherung entfernt keinen neueren
      Eintrag und keine Berichtigung, ändert keinen und holt keinen im Löschlauf entfernten zurück (Datenschutz). */
-  if ("dienstbuch" in alt) zurueck.dienstbuch = alt.dienstbuch; else delete zurueck.dienstbuch;
+  if (hat(alt, "dienstbuch")) zurueck.dienstbuch = alt.dienstbuch; else delete zurueck.dienstbuch;
   /* Zuschlagsbasis (W9-Lohn 4, W10 M-14): entsteht nur über POST /api/zuschlagsbasis (mit Verlauf) — eine Sicherung dreht sie
      nicht zurück; sie bleibt, wie sie heute ist. */
-  if ("zuschlagsbasis" in alt) zurueck.zuschlagsbasis = alt.zuschlagsbasis; else delete zurueck.zuschlagsbasis;
+  if (hat(alt, "zuschlagsbasis")) zurueck.zuschlagsbasis = alt.zuschlagsbasis; else delete zurueck.zuschlagsbasis;
   /* Zuschlagsregeln (W71 S6): Der Verlauf bleibt der heutige — eine Sicherung löscht keine Änderung aus ihm. Mit
      CENTRIC_LOHNARTEN_EDITOR entstehen auch die Regeln nur über POST /api/zuschlagsregeln (mit Verlauf); dann dreht die
      Sicherung sie nicht zurück. */
-  if ("zuschlaegeVerlauf" in alt) zurueck.zuschlaegeVerlauf = alt.zuschlaegeVerlauf; else delete zurueck.zuschlaegeVerlauf;
-  if (lohnartenEditorAn()) { if ("zuschlaege" in alt) zurueck.zuschlaege = alt.zuschlaege; else delete zurueck.zuschlaege; }
+  if (hat(alt, "zuschlaegeVerlauf")) zurueck.zuschlaegeVerlauf = alt.zuschlaegeVerlauf; else delete zurueck.zuschlaegeVerlauf;
+  if (lohnartenEditorAn()) { if (hat(alt, "zuschlaege")) zurueck.zuschlaege = alt.zuschlaege; else delete zurueck.zuschlaege; }
 
   /* Planfreigabe (WP-23): Die Pflicht samt Wann/Wer gilt weiter, wie sie heute ist — eine alte
      Sicherung (vor WP-23 oder vor der Aktivierung) schaltet den Entwurfsschutz nicht still ab.
      Wirkte der Filter bisher nur über Freigaben und hat die Sicherung keine, bleiben die
      jetzigen Freigaben (Vereinigung): sonst sähen Beschäftigte danach wieder Entwürfe. */
   const altE = alt.einstellungen && typeof alt.einstellungen === "object" ? alt.einstellungen : {};
-  if ("planFreigabePflicht" in altE) {
+  if (hat(altE, "planFreigabePflicht")) {
     const z = { ...(zurueck.einstellungen && typeof zurueck.einstellungen === "object" ? zurueck.einstellungen : {}) };
     for (const f of ["planFreigabePflicht", "planFreigabePflichtGeaendertAm", "planFreigabePflichtGeaendertVon"]) {
-      if (f in altE) z[f] = altE[f]; else delete z[f];
+      if (hat(altE, f)) z[f] = altE[f]; else delete z[f];
     }
     zurueck.einstellungen = z;
   }
@@ -455,7 +461,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
        Entwurfsmodell (P18, Review M-1): die Marke `entwurfsmodell` setzt nur der Migrationsweg — aus einer Sicherung
        wird sie weder gesetzt noch gelöscht (rechte.mjs entwurfsmodellAusGespeichert). */
     for (const f of [...MODULEINSTELLUNGEN_FELDER, KI_FELD, "s34a", "entwurfsmodell", "mitbestimmungsnachweis"]) {
-      if (f in altE) z[f] = altE[f]; else delete z[f];
+      if (hat(altE, f)) z[f] = altE[f]; else delete z[f];
     }
     /* Review #716 C-2: Sind die heutigen Einstellungen selbst unlesbar (kein Objekt; vorhanden, aber Text, Liste, Zahl, Wahrheitswert), ist der
        frühere Zustand der Steuerung — auch eine Pause des Betriebsrats — nicht bekannt. Dann wird die Steuerung nicht still gelöscht, sondern
@@ -467,7 +473,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   }
   /* Interne Vorgaben (WP-I4): wie die Branchenmodule — sie gelten weiter, wie sie heute sind, samt Modulprotokoll (oben). Aus der Sicherung
      käme sonst eine Vorgabe an der Löschsperre, am Server-Test und an der Stufengrenze von vorgabenZusammen vorbei. */
-  if ("vorgaben" in alt) zurueck.vorgaben = alt.vorgaben; else delete zurueck.vorgaben;
+  if (hat(alt, "vorgaben")) zurueck.vorgaben = alt.vorgaben; else delete zurueck.vorgaben;
   /* Moduldaten (zweiter Opus-Review M3, Betreiber-Ergänzung A4):
      - Die Daten eines Moduls, das heute nur lesbar ist (G3), kommen aus dem jetzigen Stand —
        sonst wäre Wiederherstellen ein Umweg am Nur-Lesen vorbei (ohne Ausnahmeweg, ohne Protokoll).
@@ -485,7 +491,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
      die Leitung, WIEDERHERSTELLEN_ROLLEN; nie die Altrolle kunde, RB-3) — sonst gilt der jetzige Stand. */
   if (!darfPlanFreigeben(sitzung && sitzung.rolle)) {
     for (const f of ["freigaben", "planstaende"]) {
-      if (f in alt) zurueck[f] = alt[f]; else delete zurueck[f];
+      if (hat(alt, f)) zurueck[f] = alt[f]; else delete zurueck[f];
     }
   }
   if (planFreigabeAktiv(alt) && !planFreigabeAktiv(zurueck)) {

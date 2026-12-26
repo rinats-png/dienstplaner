@@ -25,6 +25,7 @@
    `ohneSitzungMax`) einbinden.
    ========================================================================== */
 
+import { createHash } from "node:crypto";
 import {
   webhookSignaturPruefen,
   erzeugePspHttpAdapter,
@@ -33,6 +34,7 @@ import {
   LIVE_ZAHLUNG_FREIGEGEBEN,
   BUCHUNG_AKTIV,
   EREIGNIS_TYPEN,
+  RUECKLASTSCHRIFT_R_CODES,
   ADAPTER_FEHLERCODES,
   auditDetailsBereinigen,
 } from "../lib/zahlungsadapter.mjs";
@@ -50,8 +52,12 @@ export const PSP_IDEMPOTENZ_TTL_MS = 24 * 60 * 60 * 1000;
 const EREIGNIS_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 const FELD_ID_RE = /^[A-Za-z0-9._:-]{1,120}$/;
 const ZEITSTEMPEL_RE = /^\d{1,12}$/;
+const TAG_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MASKIERTE_IBAN_RE = /[A-Z]{2}\*\*\.\.\.[A-Z0-9]{4}/;
+const BETRAG_MAX_CENT = 1_000_000_000;
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 const EREIGNIS_TYP_MENGE = new Set(EREIGNIS_TYPEN);
+const R_CODE_MENGE = new Set(RUECKLASTSCHRIFT_R_CODES);
 const UTF8_DEKODER = new TextDecoder("utf-8", { fatal: true });
 
 const SICHERE_KOEPFE = Object.freeze({
@@ -79,13 +85,12 @@ export function erzeugeIdempotenzSpeicher(opt = {}) {
   const ttlMs = Number.isInteger(opt.ttlMs) && opt.ttlMs >= 1000
     ? opt.ttlMs
     : PSP_IDEMPOTENZ_TTL_MS;
-  /** @type {Map<string, number>} */
+  /** @type {Map<string, { ablaufMs: number, signatur: string | null }>} */
   const gesehen = new Map();
 
   const aufraeumen = (jetztMs) => {
-    for (const [id, ablaufMs] of gesehen) {
-      if (ablaufMs <= jetztMs) gesehen.delete(id);
-      else break;
+    for (const [id, eintrag] of gesehen) {
+      if (eintrag.ablaufMs <= jetztMs) gesehen.delete(id);
     }
     while (gesehen.size > maxEintraege) {
       const aeltester = gesehen.keys().next().value;
@@ -98,14 +103,31 @@ export function erzeugeIdempotenzSpeicher(opt = {}) {
     /** @param {string} id @param {number} [jetztMs] */
     hat(id, jetztMs = Date.now()) {
       aufraeumen(jetztMs);
-      const ablaufMs = gesehen.get(id);
-      return typeof ablaufMs === "number" && ablaufMs > jetztMs;
+      const eintrag = gesehen.get(id);
+      return Boolean(eintrag && eintrag.ablaufMs > jetztMs);
     },
-    /** @param {string} id @param {number} [jetztMs] */
-    merken(id, jetztMs = Date.now()) {
+    /**
+     * Prüft, ob `id` unbekannt, inhaltsgleich bereits verarbeitet oder mit
+     * abweichender Nutzlast-Signatur kollidierend ist.
+     * @param {string} id
+     * @param {string | null} signatur
+     * @param {number} [jetztMs]
+     * @returns {"unbekannt" | "identisch" | "konflikt"}
+     */
+    abgleichen(id, signatur, jetztMs = Date.now()) {
+      aufraeumen(jetztMs);
+      const eintrag = gesehen.get(id);
+      if (!eintrag || eintrag.ablaufMs <= jetztMs) return "unbekannt";
+      if (eintrag.signatur !== null && signatur !== null && eintrag.signatur !== signatur) {
+        return "konflikt";
+      }
+      return "identisch";
+    },
+    /** @param {string} id @param {number} [jetztMs] @param {string | null} [signatur] */
+    merken(id, jetztMs = Date.now(), signatur = null) {
       aufraeumen(jetztMs);
       if (gesehen.has(id)) gesehen.delete(id);
-      gesehen.set(id, jetztMs + ttlMs);
+      gesehen.set(id, { ablaufMs: jetztMs + ttlMs, signatur });
       aufraeumen(jetztMs);
     },
     groesse() {
@@ -212,6 +234,33 @@ async function rohtextEinlesen(req, maxBytes) {
   }
 }
 
+function datumGueltig(s) {
+  if (typeof s !== "string") return false;
+  const m = TAG_RE.exec(s);
+  if (!m) return false;
+  const j = Number(m[1]), mo = Number(m[2]), t = Number(m[3]);
+  const d = new Date(Date.UTC(j, mo - 1, t));
+  return d.getUTCFullYear() === j && d.getUTCMonth() === mo - 1 && d.getUTCDate() === t;
+}
+
+function enthaeltKlartextIban(s) {
+  if (typeof s !== "string" || s.length < 15) return false;
+  const bereinigt = auditDetailsBereinigen(s);
+  return typeof bereinigt === "string" && bereinigt !== s && MASKIERTE_IBAN_RE.test(bereinigt);
+}
+
+function kanonischeEreignisSignatur(ereignis) {
+  const k = (x) => {
+    if (Array.isArray(x)) return `[${x.map((e) => (e === undefined ? "null" : k(e))).join(",")}]`;
+    if (x && typeof x === "object") {
+      return `{${Object.keys(x).filter((s) => x[s] !== undefined).sort()
+        .map((s) => `${JSON.stringify(s)}:${k(x[s])}`).join(",")}}`;
+    }
+    return JSON.stringify(x) ?? "undefined";
+  };
+  return createHash("sha256").update(k(ereignis)).digest("hex");
+}
+
 function ereignisValidieren(daten) {
   if (!daten || typeof daten !== "object" || Array.isArray(daten)) {
     return { ok: false, code: "JSON_UNGUELTIG", fehler: "JSON-Objekt erwartet." };
@@ -223,7 +272,7 @@ function ereignisValidieren(daten) {
     return { ok: false, code: ADAPTER_FEHLERCODES.PROTOTYP_SCHLUESSEL, fehler: "Unzulässiger Schlüssel im Rumpf." };
   }
   const ereignisId = typeof daten.ereignisId === "string" ? daten.ereignisId.trim() : "";
-  if (!EREIGNIS_ID_RE.test(ereignisId)) {
+  if (!EREIGNIS_ID_RE.test(ereignisId) || enthaeltKlartextIban(ereignisId)) {
     return { ok: false, code: "EREIGNIS_ID_UNGUELTIG", fehler: "ereignisId fehlt oder ist ungültig." };
   }
   const typ = typeof daten.typ === "string" ? daten.typ.trim() : "";
@@ -233,22 +282,48 @@ function ereignisValidieren(daten) {
   /** @type {Record<string, any>} */
   const normalisiert = { ereignisId, typ };
   if (daten.mandantId !== undefined && daten.mandantId !== null) {
-    if (typeof daten.mandantId !== "string" || !FELD_ID_RE.test(daten.mandantId.trim())) {
+    if (typeof daten.mandantId !== "string" || !FELD_ID_RE.test(daten.mandantId.trim()) || enthaeltKlartextIban(daten.mandantId)) {
       return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "mandantId ist ungültig." };
     }
     normalisiert.mandantId = daten.mandantId.trim();
   }
   if (daten.einzugId !== undefined && daten.einzugId !== null) {
-    if (typeof daten.einzugId !== "string" || !FELD_ID_RE.test(daten.einzugId.trim())) {
+    if (typeof daten.einzugId !== "string" || !FELD_ID_RE.test(daten.einzugId.trim()) || enthaeltKlartextIban(daten.einzugId)) {
       return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "einzugId ist ungültig." };
     }
     normalisiert.einzugId = daten.einzugId.trim();
   }
   if (daten.betragCent !== undefined && daten.betragCent !== null) {
-    if (typeof daten.betragCent !== "number" || !Number.isSafeInteger(daten.betragCent) || daten.betragCent < 0) {
+    if (typeof daten.betragCent !== "number" || !Number.isSafeInteger(daten.betragCent)
+      || daten.betragCent < 0 || daten.betragCent > BETRAG_MAX_CENT) {
       return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "betragCent ist ungültig." };
     }
     normalisiert.betragCent = daten.betragCent;
+  }
+  if (daten.gebuehrCent !== undefined && daten.gebuehrCent !== null) {
+    if (typeof daten.gebuehrCent !== "number" || !Number.isSafeInteger(daten.gebuehrCent)
+      || daten.gebuehrCent < 0 || daten.gebuehrCent > BETRAG_MAX_CENT) {
+      return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "gebuehrCent ist ungültig." };
+    }
+    normalisiert.gebuehrCent = daten.gebuehrCent;
+  }
+  if (daten.waehrung !== undefined && daten.waehrung !== null) {
+    if (daten.waehrung !== "EUR") {
+      return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "Nur EUR wird unterstützt." };
+    }
+    normalisiert.waehrung = "EUR";
+  }
+  if (daten.datum !== undefined && daten.datum !== null) {
+    if (!datumGueltig(daten.datum)) {
+      return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "datum muss im Format JJJJ-MM-TT sein." };
+    }
+    normalisiert.datum = daten.datum;
+  }
+  if (daten.grundcode !== undefined && daten.grundcode !== null) {
+    if (typeof daten.grundcode !== "string" || !R_CODE_MENGE.has(daten.grundcode)) {
+      return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "grundcode ist ungültig." };
+    }
+    normalisiert.grundcode = daten.grundcode;
   }
   return { ok: true, ereignis: normalisiert };
 }
@@ -359,11 +434,27 @@ export async function pspWebhookBehandeln(req, opt = {}) {
   }
 
   const { ereignis } = valid;
+  const ereignisSignatur = kanonischeEreignisSignatur(ereignis);
   const idempotenz = opt.idempotenzSpeicher || STANDARD_IDEMPOTENZ;
   const inArbeit = opt.inArbeit || STANDARD_IN_ARBEIT;
   const jetztMs = Math.round(jetztSek * 1000);
 
-  if (idempotenz.hat(ereignis.ereignisId, jetztMs)) {
+  const idemStatus = typeof idempotenz.abgleichen === "function"
+    ? idempotenz.abgleichen(ereignis.ereignisId, ereignisSignatur, jetztMs)
+    : (idempotenz.hat(ereignis.ereignisId, jetztMs) ? "identisch" : "unbekannt");
+
+  if (idemStatus === "konflikt") {
+    protokolliere(auditFn, geheimnisSauber, {
+      bereich: "psp_webhook",
+      status: 409,
+      code: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT,
+      ereignisId: ereignis.ereignisId,
+      typ: ereignis.typ,
+    });
+    return fehlerAntwort(409, ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, "ereignisId wurde bereits mit abweichendem Inhalt verarbeitet.");
+  }
+
+  if (idemStatus === "identisch") {
     protokolliere(auditFn, geheimnisSauber, {
       bereich: "psp_webhook",
       status: 200,
@@ -402,7 +493,7 @@ export async function pspWebhookBehandeln(req, opt = {}) {
     const ergebnis = await adapter.ereignisVerarbeiten(geheimnisEntfernen(ereignis, geheimnisSauber));
 
     if (ergebnis && ergebnis.ok === true) {
-      idempotenz.merken(ereignis.ereignisId, jetztMs);
+      idempotenz.merken(ereignis.ereignisId, jetztMs, ereignisSignatur);
       protokolliere(auditFn, geheimnisSauber, {
         bereich: "psp_webhook",
         status: 200,
@@ -425,7 +516,7 @@ export async function pspWebhookBehandeln(req, opt = {}) {
     }
 
     if (ergebnis && ergebnis.code === ADAPTER_FEHLERCODES.LIVE_GESPERRT) {
-      idempotenz.merken(ereignis.ereignisId, jetztMs);
+      idempotenz.merken(ereignis.ereignisId, jetztMs, ereignisSignatur);
       protokolliere(auditFn, geheimnisSauber, {
         bereich: "psp_webhook",
         status: 202,

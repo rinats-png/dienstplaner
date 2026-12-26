@@ -79,7 +79,10 @@ function htmlHerunterladen(rechnung) {
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  const nr = String(rechnung.rechnungsNummer || rechnung.id || "entwurf").replace(/[^A-Za-z0-9._-]/g, "_");
+  const nr = String(rechnung.rechnungsNummer || rechnung.id || "entwurf")
+    .replace(/[^A-Za-z0-9._-]/g, "_")
+    .replace(/\.{2,}/g, "_")
+    .replace(/^[._-]+|[._-]+$/g, "") || "entwurf";
   a.href = url;
   a.download = `${rechnung.istTestrechnung ? "testrechnung" : "rechnung"}-${nr}.html`;
   document.body.appendChild(a);

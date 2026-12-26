@@ -485,6 +485,7 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
  * Gelesen werden nur die Tage der letzten PROTOKOLL_TAGE.
  */
 export async function protokollZurPerson(spurStore, { raumKennung, mandantId, personId, einBetrieb, jetzt = new Date(), personen = [] }) {
+  if (!raumKennung || !mandantId || personId === undefined || personId === null || String(personId) === "") return [];
   /* A5 Nachtrag (Opus-Nachprüfung W57): Kennungen anderer Personen im Text eigener Zeilen („… · Person <Kennung>“) nur
      mit ihrer Rolle; unbekannte (entfernte) Personen als „andere Person“. Die eigene Kennung bleibt. */
   const rollen = new Map((Array.isArray(personen) ? personen : []).filter((p) => p && typeof p === "object")

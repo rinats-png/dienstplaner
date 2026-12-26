@@ -43,6 +43,7 @@ import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 import v8 from "node:v8";
 import { schreibvorgang, FREMDE_TMP_ALTER_MS } from "./schreibhalt.mjs";
+import { inHaeppchen, tiefEinfrierenSchritte } from "./nachgeben.mjs";
 
 const STORE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const FASSUNG = 1;
@@ -189,12 +190,20 @@ async function umbenennen(von, nach) {
   }
 }
 
+async function verzeichnisSync(dir) {
+  try {
+    const dh = await open(dir, "r");
+    try { await dh.sync(); } finally { await dh.close(); }
+  } catch { /* nicht jedes Dateisystem erlaubt das; dann ohne */ }
+}
+
 /**
  * Schreibt erst daneben, dann um. Niemand sieht eine halbe Datei.
  * @param {string} ziel
  * @param {string} inhalt
+ * @param {boolean} [ohneDirSync]  Nur intern für Sammel-Sync vor Journal-Löschung (P42); fh.sync() läuft immer.
  */
-async function atomarSchreiben(ziel, inhalt) {
+async function atomarSchreiben(ziel, inhalt, ohneDirSync = false) {
   const tmp = `${ziel}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
   const fh = await open(tmp, "w", 0o600);
   try {
@@ -211,10 +220,7 @@ async function atomarSchreiben(ziel, inhalt) {
   }
   /* Auch das Verzeichnis auf die Platte — sonst kann nach einem Stromausfall
      die Datei da sein, der Eintrag im Verzeichnis aber nicht. */
-  try {
-    const dh = await open(path.dirname(ziel), "r");
-    try { await dh.sync(); } finally { await dh.close(); }
-  } catch { /* nicht jedes Dateisystem erlaubt das; dann ohne */ }
+  if (!ohneDirSync) await verzeichnisSync(path.dirname(ziel));
 }
 
 /**
@@ -322,13 +328,6 @@ export const geteiltStand = () => ({ eintraege: geteilt.size, bytes: geteiltByte
 /** Nur für Prüfungen: alles vergessen. */
 export function geteiltLeeren() { geteilt.clear(); geteiltBytes = 0; geteiltTreffer = 0; }
 
-function tiefEinfrieren(x) {
-  if (!x || typeof x !== "object" || Object.isFrozen(x)) return x;
-  Object.freeze(x);
-  for (const k of Object.keys(x)) tiefEinfrieren(x[k]);
-  return x;
-}
-
 /**
  * @param {string} datei
  * @returns {Promise<{umschlag: any, inhalt: string, bytes: number}|null>}
@@ -352,10 +351,11 @@ async function umschlagLesenGeteilt(datei) {
   geteiltVergessen(datei);
   const umschlag = umschlagAusText(roh.toString("utf8"), datei);
   if (umschlag.typ !== "json") return { umschlag, inhalt, bytes: roh.length };
-  tiefEinfrieren(umschlag);
+  await inHaeppchen(tiefEinfrierenSchritte(umschlag));
   const eintrag = { inhalt, bytes: roh.length, umschlag };
   const grenze = geteiltGrenze();
   if (roh.length * 2 > grenze) return eintrag;
+  geteiltVergessen(datei);
   while (geteiltBytes + roh.length > grenze && geteilt.size) geteiltVergessen(geteilt.keys().next().value);
   geteilt.set(datei, eintrag);
   geteiltBytes += roh.length;
@@ -407,31 +407,38 @@ function dateiStore(name) {
    * @param {string} schluessel
    * @param {"json"|"text"} typ
    * @param {any} daten
-   * @param {{metadata?: object}|undefined} opts
-   * @param {(ziel: string, inhalt: string) => Promise<any>} art
+   * @param {{metadata?: object, rohJson?: string, rohJsonVon?: any, etag?: string, ohneDirSync?: boolean}|undefined} opts
+   * @param {(ziel: string, inhalt: string, ohneDirSync?: boolean) => Promise<any>} art
    */
   const schreibenJetzt = async (schluessel, typ, daten, opts, art) => {
     await sicherstellen(verzeichnis);
     const metadata = opts && opts.metadata && typeof opts.metadata === "object" ? opts.metadata : {};
-    const serialisiert = typ === "json" ? JSON.stringify(daten) : String(daten);
+    /* P42: Vorserialisiertes JSON gilt nur für genau das Objekt, aus dem es entstand (Identität). Kommt ein anderer
+       Wert an (z. B. über eine Hülle um setJSON), zählt der übergebene Wert — nie still abweichende Bytes. */
+    const rohGilt = typ === "json" && !!opts && typeof opts.rohJson === "string"
+      && daten !== null && typeof daten === "object" && opts.rohJsonVon === daten;
+    const serialisiert = typ === "json"
+      ? (rohGilt ? opts.rohJson : JSON.stringify(daten))
+      : String(daten);
     if (serialisiert === undefined) throw new TypeError("Ablage: Wert lässt sich nicht als JSON ablegen");
-    const etag = etagFuer(serialisiert);
+    const etag = rohGilt && typeof opts.etag === "string" ? opts.etag : etagFuer(serialisiert);
+    const ohneDirSync = !!(opts && opts.ohneDirSync === true && art === atomarSchreiben);
     /* P2027-W2: Doppeltes JSON.stringify(daten) vermeiden — byte-identischer Umschlag. */
     const inhalt = typ === "json"
       ? `{"fassung":${FASSUNG},"etag":${JSON.stringify(etag)},"typ":"json","metadata":${JSON.stringify(metadata)},"daten":${serialisiert}}`
       : JSON.stringify({ fassung: FASSUNG, etag, typ, metadata, daten: serialisiert });
     try {
-      return await art(pfad(schluessel), inhalt);
+      return await art(pfad(schluessel), inhalt, ohneDirSync);
     } catch (e) {
       /* Verzeichnis unter uns weggeräumt? Einmal neu anlegen, dann nochmal. */
       if (!e || e.code !== "ENOENT") throw e;
       angelegt.delete(verzeichnis);
       await sicherstellen(verzeichnis);
-      return await art(pfad(schluessel), inhalt);
+      return await art(pfad(schluessel), inhalt, ohneDirSync);
     }
   };
 
-  return {
+  const store = {
     /**
      * @param {string} schluessel
      * @param {{type?: string}} [opts]
@@ -557,6 +564,17 @@ function dateiStore(name) {
       return { blobs, directories: [] };
     },
   };
+  STORE_VERZEICHNIS.set(store, verzeichnis);
+  return store;
+}
+
+const STORE_VERZEICHNIS = new WeakMap();
+/** true, wenn dieser Store ein echter dateiStore ist und Sammel-Verzeichnis-Sync unterstützt (P42). */
+export const kannSammelSync = (store) => !!store && STORE_VERZEICHNIS.has(store);
+/** Synchronisiert das Verzeichnis dieses dateiStore einmalig auf die Platte (P42: vor Journal-Löschung). */
+export async function verzeichnisSynchronisieren(store) {
+  const dir = store ? STORE_VERZEICHNIS.get(store) : null;
+  if (dir) await verzeichnisSync(dir);
 }
 
 /**

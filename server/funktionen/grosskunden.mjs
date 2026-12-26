@@ -174,6 +174,7 @@ export const config = {
     "/api/grosskunden/wiedervorlagen",
   ],
   rumpfMax: RUMPF_MAX_BYTES,
+  lesegrenze: true,
 };
 
 const FRISCH_MS = 20 * 60 * 1000;
@@ -1712,10 +1713,8 @@ export async function grosskundenBehandeln(req, deps = {}) {
       );
     }
 
-    if (methode !== "GET") {
-      const b = await bremse("schreiben", kennungPerson(sitzung));
-      if (!b.frei) return zuVielAntwort(b.wartet);
-    }
+    const b = await bremse(methode === "GET" ? "lesen" : "schreiben", kennungPerson(sitzung));
+    if (!b.frei) return zuVielAntwort(b.wartet);
 
     const heute = heuteBerlin();
     const jahr = Number(heute.slice(0, 4));
@@ -2323,10 +2322,12 @@ export async function grosskundenBehandeln(req, deps = {}) {
         return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
       }
       const html = angebotHtmlRendern(angebot);
+      const dateiNummer = String(angebot.nummer || "angebot").replace(/[^A-Za-z0-9_-]+/g, "-");
       return new Response(html, {
         status: 200,
         headers: {
           "content-type": "text/html; charset=utf-8",
+          "content-disposition": `attachment; filename="Angebot-${dateiNummer}.html"`,
           "cache-control": "no-store",
           "x-content-type-options": "nosniff",
           "content-security-policy": CRYSTAL_DRUCK_CSP_STRENG,
@@ -2352,7 +2353,7 @@ export async function grosskundenBehandeln(req, deps = {}) {
         return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
       }
       const pdfBytes = angebotPDF(angebot);
-      const dateiNummer = String(angebot.nummer || "angebot").replace(/[^A-Za-z0-9_-]+/g, "-");
+      const dateiNummer = String(angebot.nummer || "angebot").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "angebot";
       await audit(sitzung, pfad, "ok", "angebot-pdf", angebot.mandantId, angebot.nummer);
       return new Response(pdfBytes, {
         status: 200,

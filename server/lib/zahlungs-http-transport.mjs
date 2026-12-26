@@ -15,14 +15,18 @@
        konstanter Vergleichszeit (`timingSafeEqual`).
    ========================================================================== */
 
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import {
   LIVE_ZAHLUNG_FREIGEGEBEN,
   BUCHUNG_AKTIV,
   ZAHLUNG_VERFAHREN,
+  SEPA_SCHEMAS,
+  SEPA_SEQUENZTYPEN,
   ADAPTER_FEHLERCODES,
   ibanNormalisieren,
   ibanMaskieren,
+  bicNormalisieren,
+  liveZahlungVoraussetzungenPruefen,
   auditDetailsBereinigen,
 } from "./zahlungsadapter.mjs";
 
@@ -37,6 +41,10 @@ const PSP_STANDARD = Object.freeze({
 
 const HEADER_NAME_RE = /^[A-Za-z0-9-]+$/;
 const HEX64_RE = /^[0-9a-f]{64}$/i;
+const IDEMPOTENZ_KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
+const EREIGNIS_KEY_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+const TAG_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MASKIERTE_IBAN_RE = /[A-Z]{2}\*\*\.\.\.[A-Z0-9]{4}/;
 const STEUERZEICHEN_RE = /[\u0000-\u001F\u007F]/; // eslint-disable-line no-control-regex
 const PFAD_ID_VERBOTEN_RE = /[/\\?#%\s]/;
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
@@ -172,11 +180,13 @@ export function pspVerbindungStatus(konfig = {}) {
   const webhookOk = typeof k.webhookGeheimnis === "string"
     && k.webhookGeheimnis.trim().length >= PSP_STANDARD.geheimnisMin
     && !STEUERZEICHEN_RE.test(k.webhookGeheimnis);
+  const livePruef = liveZahlungVoraussetzungenPruefen({ betreiber: k.betreiber, psp: k });
   const bereitFuerLive = Boolean(LIVE_ZAHLUNG_FREIGEGEBEN)
     && Boolean(BUCHUNG_AKTIV)
     && urlOk
     && schluesselOk
-    && webhookOk;
+    && webhookOk
+    && livePruef.ok;
   return Object.freeze({
     urlGueltig: urlOk,
     schluesselHinterlegt: schluesselOk,
@@ -276,6 +286,33 @@ function betragCentPositiv(wert) {
   return Number.isSafeInteger(wert) && wert >= 1 && wert <= PSP_STANDARD.betragMaxCent;
 }
 
+function datumGueltig(s) {
+  if (typeof s !== "string") return false;
+  const m = TAG_RE.exec(s);
+  if (!m) return false;
+  const j = Number(m[1]), mo = Number(m[2]), t = Number(m[3]);
+  const d = new Date(Date.UTC(j, mo - 1, t));
+  return d.getUTCFullYear() === j && d.getUTCMonth() === mo - 1 && d.getUTCDate() === t;
+}
+
+function enthaeltIbanInText(s) {
+  if (typeof s !== "string" || s.length < 15) return false;
+  const b = auditDetailsBereinigen(s);
+  return typeof b === "string" && b !== s && MASKIERTE_IBAN_RE.test(b);
+}
+
+function kanonischeSignatur(wert) {
+  const k = (x) => {
+    if (Array.isArray(x)) return `[${x.map((e) => (e === undefined ? "null" : k(e))).join(",")}]`;
+    if (x && typeof x === "object") {
+      return `{${Object.keys(x).filter((s) => x[s] !== undefined).sort()
+        .map((s) => `${JSON.stringify(s)}:${k(x[s])}`).join(",")}}`;
+    }
+    return JSON.stringify(x) ?? "undefined";
+  };
+  return createHash("sha256").update(k(wert)).digest("hex");
+}
+
 /**
  * Entfernt Geheimfelder, Klartext-IBANs und BICs rekursiv vor Rückgabe/Audit.
  * @param {unknown} wert
@@ -312,6 +349,7 @@ function sicherBereinigen(wert, geheimnis) {
  *   antwortBytesMax?: number,
  *   fetchFn?: typeof fetch,
  *   testModusNurPruefung?: boolean,
+ *   betreiber?: any,
  *   audit?: (e: Record<string, any>) => void,
  * }} [o]
  */
@@ -333,10 +371,13 @@ export function erzeugePspHttpAdapter(o = {}) {
     : PSP_STANDARD.antwortBytesMax;
   const hatFetchFn = typeof cfg.fetchFn === "function";
   const testAktiv = cfg.testModusNurPruefung === true && hatFetchFn;
-  const liveErlaubt = Boolean(LIVE_ZAHLUNG_FREIGEGEBEN) && Boolean(BUCHUNG_AKTIV);
+  const livePruef = liveZahlungVoraussetzungenPruefen({ betreiber: cfg.betreiber, psp: cfg });
+  const liveErlaubt = Boolean(LIVE_ZAHLUNG_FREIGEGEBEN) && Boolean(BUCHUNG_AKTIV) && livePruef.ok;
   const darfAufrufen = (liveErlaubt || testAktiv) && urlPruef.ok && apiSchluessel.length >= PSP_STANDARD.geheimnisMin;
   const fetchImpl = hatFetchFn ? cfg.fetchFn : globalThis.fetch;
   const auditFn = typeof cfg.audit === "function" ? cfg.audit : null;
+  /** @type {Map<string, string>} */
+  const idempotenzSignaturen = new Map();
 
   function protokollieren(aktion, ergebnis) {
     if (!auditFn) return;
@@ -364,13 +405,28 @@ export function erzeugePspHttpAdapter(o = {}) {
     } else {
       header.authorization = `Bearer ${apiSchluessel}`;
     }
+    let gepruefterIdemKey = null;
+    let idemSignatur = null;
     if (idempotenzKey !== undefined && idempotenzKey !== null) {
       const idem = textBereinigt(idempotenzKey, 128);
-      if (!idem) {
+      const erlaubtRe = aktion === "ereignisVerarbeiten" ? EREIGNIS_KEY_RE : IDEMPOTENZ_KEY_RE;
+      if (!idem || !erlaubtRe.test(idem) || enthaeltIbanInText(idem)) {
         const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Ungültiger Idempotenz-Schlüssel." };
         protokollieren(aktion, f);
         return f;
       }
+      idemSignatur = kanonischeSignatur({ aktion, methode, pfad, body });
+      const bekannteSig = idempotenzSignaturen.get(idem);
+      if (bekannteSig !== undefined && bekannteSig !== idemSignatur) {
+        const f = {
+          ok: false,
+          code: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT,
+          fehler: "Idempotenz-Schlüssel wurde bereits mit abweichenden Parametern verwendet.",
+        };
+        protokollieren(aktion, f);
+        return f;
+      }
+      gepruefterIdemKey = idem;
       header["idempotency-key"] = idem;
     }
 
@@ -417,6 +473,13 @@ export function erzeugePspHttpAdapter(o = {}) {
           protokollieren(aktion, erg);
           return erg;
         }
+      }
+      if (gepruefterIdemKey !== null && idemSignatur !== null) {
+        if (idempotenzSignaturen.size >= 10_000 && !idempotenzSignaturen.has(gepruefterIdemKey)) {
+          const aeltester = idempotenzSignaturen.keys().next().value;
+          if (aeltester !== undefined) idempotenzSignaturen.delete(aeltester);
+        }
+        idempotenzSignaturen.set(gepruefterIdemKey, idemSignatur);
       }
       const erg = sicherBereinigen({ ok: true, daten }, apiSchluessel);
       protokollieren(aktion, erg);
@@ -477,12 +540,51 @@ export function erzeugePspHttpAdapter(o = {}) {
       }
       const check = eingabeMitIbanPruefen(eingabe, "mandatErstellen");
       if (!check.ok) return check.antwort;
+      const mandantId = textBereinigt(eingabe.mandantId, 120);
+      if (!mandantId || enthaeltIbanInText(mandantId)) {
+        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "mandantId fehlt oder ist ungültig." };
+        protokollieren("mandatErstellen", f);
+        return f;
+      }
+      let bic = null;
+      if (eingabe.bic !== undefined && eingabe.bic !== null) {
+        if (typeof eingabe.bic !== "string") {
+          const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "BIC muss ein Text sein." };
+          protokollieren("mandatErstellen", f);
+          return f;
+        }
+        if (eingabe.bic.trim() !== "") {
+          bic = bicNormalisieren(eingabe.bic);
+          if (!bic) {
+            const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "BIC ist ungültig." };
+            protokollieren("mandatErstellen", f);
+            return f;
+          }
+        }
+      }
+      const schema = eingabe.schema === undefined ? "CORE" : eingabe.schema;
+      if (!SEPA_SCHEMAS.includes(schema)) {
+        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Ungültiges SEPA-Schema." };
+        protokollieren("mandatErstellen", f);
+        return f;
+      }
+      if (eingabe.sequenztyp !== undefined && eingabe.sequenzTyp !== undefined && eingabe.sequenztyp !== eingabe.sequenzTyp) {
+        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "sequenztyp und sequenzTyp widersprechen sich." };
+        protokollieren("mandatErstellen", f);
+        return f;
+      }
+      const sequenztyp = eingabe.sequenztyp ?? eingabe.sequenzTyp ?? "FRST";
+      if (!SEPA_SEQUENZTYPEN.includes(sequenztyp)) {
+        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Ungültiger SEPA-Sequenztyp." };
+        protokollieren("mandatErstellen", f);
+        return f;
+      }
       const body = {
-        mandantId: eingabe.mandantId,
+        mandantId,
         iban: check.iban,
-        bic: eingabe.bic ?? null,
-        schema: eingabe.schema || "CORE",
-        sequenztyp: eingabe.sequenztyp || "FRST",
+        bic,
+        schema,
+        sequenztyp,
       };
       return senden("mandatErstellen", "POST", "/mandate", {
         body,
@@ -556,7 +658,9 @@ export function erzeugePspHttpAdapter(o = {}) {
       const objFehler = objektEingabePruefen(eingabe, "vorabankuenigungErstellen");
       if (objFehler) return objFehler;
       const id = pfadIdBereinigt(eingabe.mandatId, 80);
-      if (!id || !betragCentPositiv(eingabe.betragCent)) {
+      const waehrung = eingabe.waehrung === undefined ? "EUR" : eingabe.waehrung;
+      const datumOk = eingabe.einzugsdatum === undefined || eingabe.einzugsdatum === null || datumGueltig(eingabe.einzugsdatum);
+      if (!id || !betragCentPositiv(eingabe.betragCent) || waehrung !== "EUR" || !datumOk) {
         const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Angaben unvollständig oder ungültig." };
         protokollieren("vorabankuenigungErstellen", f);
         return f;
@@ -565,7 +669,7 @@ export function erzeugePspHttpAdapter(o = {}) {
         body: {
           betragCent: eingabe.betragCent,
           einzugsdatum: eingabe.einzugsdatum,
-          waehrung: eingabe.waehrung || "EUR",
+          waehrung,
         },
         idempotenzKey: eingabe.idempotenzSchluessel,
       });
@@ -580,7 +684,8 @@ export function erzeugePspHttpAdapter(o = {}) {
       const objFehler = objektEingabePruefen(eingabe, "einzugAnstossen");
       if (objFehler) return objFehler;
       const id = pfadIdBereinigt(eingabe.mandatId, 80);
-      if (!id || !betragCentPositiv(eingabe.betragCent)) {
+      const waehrung = eingabe.waehrung === undefined ? "EUR" : eingabe.waehrung;
+      if (!id || !betragCentPositiv(eingabe.betragCent) || waehrung !== "EUR") {
         const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Angaben unvollständig oder ungültig." };
         protokollieren("einzugAnstossen", f);
         return f;
@@ -590,7 +695,7 @@ export function erzeugePspHttpAdapter(o = {}) {
           mandatId: id,
           vorankuendigungId: eingabe.vorankuendigungId ?? null,
           betragCent: eingabe.betragCent,
-          waehrung: eingabe.waehrung || "EUR",
+          waehrung,
         },
         idempotenzKey: eingabe.idempotenzSchluessel,
       });

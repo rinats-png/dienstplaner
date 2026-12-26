@@ -29,7 +29,7 @@
    ========================================================================== */
 
 import { createHash } from "node:crypto";
-import { synchron, TAKT } from "./nachgeben.mjs";
+import { synchron, TAKT, monatsTeileMap } from "./nachgeben.mjs";
 
 /** Felder, die je Monat abgelegt werden. Alle tragen Schlüssel der
     Form "personId|JJJJ-MM-TT". */
@@ -97,6 +97,25 @@ export function* zerlegenSchritte(bestand) {
          beim Zusammensetzen nichts vermisst — und damit sichtbar bleibt,
          dass das Feld existiert. */
       rest[feld] = {};
+      const teile = monatsTeileMap(inhalt);
+      if (teile) {
+        for (const [monat, teilObj] of teile) {
+          if ((++z & MASKE) === 0) yield;
+          const id = `${m.id}::${monat}`;
+          let s = scherben.get(id);
+          if (!s) {
+            s = { mandantId: m.id, monat,
+              felder: Object.fromEntries(MONATSFELDER.map((f) => [f, {}])) };
+            scherben.set(id, s);
+          }
+          if (Object.keys(s.felder[feld]).length === 0) {
+            s.felder[feld] = teilObj;
+          } else {
+            s.felder[feld] = { ...s.felder[feld], ...teilObj };
+          }
+        }
+        continue;
+      }
       const ks = Object.keys(inhalt);
       for (let i = 0; i < ks.length; i++) {
         if ((++z & MASKE) === 0) yield;

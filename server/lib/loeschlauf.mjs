@@ -212,7 +212,7 @@ export function vorschauKennung(heute, mandantId, plan, gesperrt = []) {
  *   | { nichts: true, bericht: string, zahlen: object, kennung: string }
  *   | { vorschau: true, bericht: string, zahlen: object, kennung: string, warnung: string|null, personen?: { name: string, austritt: string }[] }
  *   | { veraltet: true, kennung: string, bericht: string, zahlen: object }
- *   | { virtuell: any, bericht: string, zahlen: object, kennung: string, anonymisiert: string[] }}
+ *   | { virtuell: any, bericht: string, zahlen: object, kennung: string, anonymisiert: string[], gewaehlt?: string[], sperrmenge?: string[] }}
  */
 export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = {}, o = {}) {
   const mandanten = sicht && Array.isArray(sicht.mandanten) ? sicht.mandanten : [];
@@ -228,10 +228,27 @@ export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = 
     const abgewaehlt = new Set(wahl ? WAHL_KATEGORIEN.filter((c) => !wahl.includes(c)) : []);
     const tp = loeschlaufTeilplan(m, heute, kette, abgewaehlt);
     if (!("nichtZuordenbar" in tp) && (tp.liste.length || abgewaehlt.size)) return teilweiseVorbereiten(sicht, mandanten, i, m, mandantId, heute, auftrag, tp, abgewaehlt);
-    /* Eine Auswahl, die sich nicht sicher umsetzen lässt (nicht zuordenbare Absage der Schreibkette): nichts löschen. */
-    if (abgewaehlt.size) return { vorschau: true, bericht: "Die gewählten Kategorien lassen sich nicht sicher einzeln ausführen. Es wird nichts gelöscht.",
-      zahlen: { ...planZahlen(plan0), gesperrt: 1 }, kennung: vorschauKennung(heute, mandantId, plan0, ["auswahl"]),
-      warnung: "Gesperrt: Die Auswahl ist nicht ausführbar. Bitte den Betreiber verständigen; bis dahin bleibt alles unverändert." };
+    /* Eine Auswahl, die sich nicht sicher umsetzen lässt (nicht zuordenbare Absage der Schreibkette): nichts unbemerkt ausweiten. */
+    if (abgewaehlt.size) {
+      const kennungAuswahl = vorschauKennung(heute, mandantId, plan0, ["auswahl"]);
+      const berichtAuswahl = "Die gewählten Kategorien lassen sich nicht sicher einzeln ausführen. Es wird nichts gelöscht.";
+      const zahlenAuswahl = { ...planZahlen(plan0), gesperrt: 1 };
+      if (auftrag.vorschau === true) {
+        return { vorschau: true, bericht: berichtAuswahl, zahlen: zahlenAuswahl, kennung: kennungAuswahl,
+          warnung: "Gesperrt: Die Auswahl ist nicht ausführbar. Bitte den Betreiber verständigen; bis dahin bleibt alles unverändert." };
+      }
+      if (auftrag.bestaetigt !== kennungAuswahl) {
+        return { veraltet: true, bericht: berichtAuswahl, zahlen: zahlenAuswahl, kennung: kennungAuswahl };
+      }
+      const { mandant, bericht: ausgefuehrt } = raeumen(m, heute, { gesperrt: abgewaehlt, sperrVermerk: true });
+      const gewaehlt = WAHL_KATEGORIEN.filter((c) => !abgewaehlt.has(c));
+      const eintrag = { id: `l${randomBytes(6).toString("hex")}`, zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }),
+        text: `Löschlauf: ${berichtstext(ausgefuehrt)} Nur gewählt: ${gewaehlt.join(", ")}.` };
+      const neu = { ...mandant, protokoll: [eintrag, ...(Array.isArray(mandant.protokoll) ? mandant.protokoll : [])].slice(0, 200) };
+      return { virtuell: { ...sicht, mandanten: mandanten.map((x, j) => (j === i ? neu : x)) },
+        bericht: berichtstext(ausgefuehrt), zahlen: planZahlen(ausgefuehrt), kennung: kennungAuswahl, gewaehlt,
+        anonymisiert: ausgefuehrt.personen.map((p) => String(p.id)), sperrmenge: [...abgewaehlt].sort() };
+    }
   }
   const plan = plan0;
   const bericht = berichtstext(plan);

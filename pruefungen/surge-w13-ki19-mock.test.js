@@ -1647,7 +1647,7 @@ describe("W13 §8: Charakterisierung gefundener Kern-Befunde (ohne Editieren get
     expect(ungehaertetGesperrt).toBe(false);
   });
 
-  it("Befund 4 (schichtmodell-fakten.mjs:67-70 & rechenkern-gegenrechnung.mjs:155): F8-Faktenquelle wertet heute() statt zeitraum.von (stichtag) aus", () => {
+  it("Befund 4 (behoben durch W34 — schichtmodell-fakten.mjs & rechenkern-gegenrechnung.mjs): F8-Faktenquelle wertet zeitraum.von (stichtag) statt heute() aus", () => {
     const m = baueMandant("m-f8-stichtag", "Haus Stichtag");
     /* 4 zusätzliche Kräfte treten erst am 2027-02-01 ein -> Wochenkapazität ändert sich zwischen HEUTE und 2027-03-01 */
     for (let i = 0; i < 4; i++) {
@@ -1661,7 +1661,7 @@ describe("W13 §8: Charakterisierung gefundener Kern-Befunde (ohne Editieren get
     const kapStichtag = faktenAmStichtag?.find((f) => f.ref === "machbarkeit.kapazitaetStundenJeWoche")?.wert;
     expect(kapQuelle).toBeDefined();
     expect(kapStichtag).toBeDefined();
-    expect(kapQuelle).not.toBe(kapStichtag);
+    expect(kapQuelle).toBe(kapStichtag);
   });
 
   it("HTTP-Routen-Integration mit CENTRIC_KI_ANBIETER_LIVE=aus: 0 Netzaufrufe auf /api/erklaerer, /api/hilfe/frage & /api/regel-konflikte", async () => {

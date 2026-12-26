@@ -15,17 +15,18 @@
    ========================================================================== */
 // zeit-ok: echter Kindprozess mit Überwachungstakt 1 s; gewartet wird mit Wanduhr auf den Eingang beim Empfänger
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import https from "node:https";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const TEST_HOST = "alarm.test.example";
 const LIMIT = 120000;
-let basis, zert;
+let basis, zert, dnsShim;
 const laufend = [];
 
 const freierPort = () => new Promise((ok) => { const x = createServer(); x.listen(0, "127.0.0.1", () => { const p = x.address().port; x.close(() => ok(p)); }); });
@@ -54,7 +55,7 @@ async function serverStarten(webhook) {
   const p = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien",
       CENTRIC_PFEFFER: "pfeffer-w5-alarm-0123456789abcdef", CENTRIC_ADMIN: "w5-alarm-verwalter-0815", NODE_ENV: "production",
-      NODE_OPTIONS: "", CENTRIC_AUFRAEUMEN: "aus", CENTRIC_ZUSTELL_TAKT: "aus", CENTRIC_UEBERWACHUNG: "an",
+      NODE_OPTIONS: `--import ${pathToFileURL(dnsShim).href}`, CENTRIC_AUFRAEUMEN: "aus", CENTRIC_ZUSTELL_TAKT: "aus", CENTRIC_UEBERWACHUNG: "an",
       CENTRIC_ALARM_WEBHOOK: webhook, CENTRIC_GESUND_TAKT_S: "1", CENTRIC_ALARM_ENTPRELLUNG_S: "1",
       CENTRIC_GESUND_PLATZ_WARNUNG_PROZENT: "100", NODE_EXTRA_CA_CERTS: zert.cert, RESEND_API_KEY: "", CENTRIC_MAIL_WEG: "" } });
   p.stdout.on("data", (d) => { log += d; });
@@ -77,8 +78,20 @@ const warte = async (bedingung, ms = 20000) => {
 beforeAll(async () => {
   basis = await mkdtemp(path.join(tmpdir(), "centric-w5-alarm-"));
   zert = { key: path.join(basis, "key.pem"), cert: path.join(basis, "cert.pem") };
+  dnsShim = path.join(basis, "dns-shim.mjs");
+  await writeFile(dnsShim, `import dns from "node:dns";
+const origLookup = dns.lookup.bind(dns);
+dns.lookup = function lookup(host, opts, cb) {
+  if (typeof opts === "function") { cb = opts; opts = {}; }
+  if (String(host).toLowerCase() === ${JSON.stringify(TEST_HOST)}) {
+    if (opts && opts.all) return process.nextTick(() => cb(null, [{ address: "127.0.0.1", family: 4 }]));
+    return process.nextTick(() => cb(null, "127.0.0.1", 4));
+  }
+  return origLookup(host, opts, cb);
+};
+`, "utf8");
   const o = spawnSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", zert.key, "-out", zert.cert,
-    "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"], { encoding: "utf8" });
+    "-days", "1", "-subj", `/CN=${TEST_HOST}`, "-addext", `subjectAltName=DNS:${TEST_HOST}`], { encoding: "utf8" });
   if (o.status !== 0) throw new Error(`openssl fehlt oder scheitert: ${o.stderr || o.error}`);
 }, LIMIT);
 
@@ -90,7 +103,7 @@ afterAll(async () => {
 describe("Alarm über CENTRIC_ALARM_WEBHOOK (echter Server)", () => {
   it("https-Webhook: Alarm als JSON mit festen Feldern, ohne Raum- oder Personendaten", async () => {
     const e = await empfaenger();
-    const s = await serverStarten(`https://localhost:${e.port}/alarm`);
+    const s = await serverStarten(`https://${TEST_HOST}:${e.port}/alarm`);
     expect(await warte(() => e.eingang.length > 0), s.log()).toBe(true);
     const a = e.eingang[0];
     expect(a.methode).toBe("POST");
@@ -106,15 +119,22 @@ describe("Alarm über CENTRIC_ALARM_WEBHOOK (echter Server)", () => {
 
   it("http:// statt https://: Kanal aus, kein Versand, Hinweis im Log", async () => {
     const e = await empfaenger();
-    const s = await serverStarten(`http://localhost:${e.port}/alarm`);
+    const s = await serverStarten(`http://${TEST_HOST}:${e.port}/alarm`);
     expect(await warte(() => /kein Alarmkanal eingerichtet/.test(s.log()))).toBe(true);
     expect(s.log()).toMatch(/muss mit https:\/\/ beginnen/);
     expect(e.eingang).toHaveLength(0);
   }, LIMIT);
 
+  it("W19-P3-02: SSRF-Ziel https://localhost:... wird abgewiesen (Kanal aus)", async () => {
+    const e = await empfaenger();
+    const s = await serverStarten(`https://localhost:${e.port}/alarm`);
+    expect(await warte(() => /ZIEL_NICHT_ERLAUBT/.test(s.log())), s.log()).toBe(true);
+    expect(e.eingang).toHaveLength(0);
+  }, LIMIT);
+
   it("Umleitung wird nicht verfolgt (redirect: error), der Server läuft weiter", async () => {
     const e = await empfaenger({ umleiten: true });
-    const s = await serverStarten(`https://localhost:${e.port}/alarm`);
+    const s = await serverStarten(`https://${TEST_HOST}:${e.port}/alarm`);
     expect(await warte(() => /Webhook nicht erreichbar/.test(s.log())), s.log()).toBe(true);
     expect(e.eingang.length).toBeGreaterThan(0);
   }, LIMIT);

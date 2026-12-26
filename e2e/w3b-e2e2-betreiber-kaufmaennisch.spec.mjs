@@ -912,13 +912,19 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       expect((await bezP).status()).toBe(200);
       await expect(bezRow).toContainText("Bezahlt");
 
-      // BetreiberDienstmodelle (P0-B-UI auf Betreiberseite, ohne eigene Datenräume)
+      // Vor dem BetreiberDienstmodelle-Klick: 0 HTTP >= 400 in Großkunden & Zahlungsstatus
+      assertBt();
+
+      // BetreiberDienstmodelle (P0-B-UI auf Betreiberseite, ohne eigene Datenräume; W19-P2-02: /vergleichen ohne Support-Grant/QA -> 403)
+      const dm403P = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/dienstmodell/vergleichen" && r.request().method() === "POST");
       await navigiereZu(btPage, "Dienstmodelle");
       await expect(btPage.getByRole("region", { name: "Dienstmodelle für Mandanten" })).toBeVisible();
       await btPage.locator("details summary").filter({ hasText: "Hinweis" }).first().click();
       await expect(btPage.getByText("Betriebe in eigenen Datenräumen sind hier bewusst nicht auswählbar.")).toBeVisible();
-
-      assertBt();
+      const dm403Res = await dm403P;
+      expect(dm403Res.status()).toBe(403);
+      expect((await dm403Res.json()).code).toBe("SUPPORT_FREIGABE_ERFORDERLICH");
+      await expect(btPage.getByText(/Support-Freigabe|SUPPORT_FREIGABE_ERFORDERLICH/i).first()).toBeVisible();
 
       // Kundensicht auf Zahlungsstatus
       await anmelden(kdPage, hauptEnv.zugaenge.kunde, frischerTotp, "kunde");
