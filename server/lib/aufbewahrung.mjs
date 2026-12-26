@@ -156,19 +156,25 @@ const ZWEI = (n) => String(n).padStart(2, "0");
 
 /** Datum minus Monate, als ISO-Tag. Ohne Zeitzonenfallen — reine Rechnung. */
 export function minusMonate(isoTag, monate) {
-  const [j, m, t] = String(isoTag).slice(0, 10).split("-").map(Number);
+  const tag = kalenderTagAus(isoTag);
+  if (!tag) throw new RangeError(`Ungültiges Datum: ${isoTag}`);
+  const n = typeof monate === "number" ? monate
+    : (typeof monate === "string" && /^\d+$/.test(monate) ? Number(monate) : NaN);
+  if (!Number.isSafeInteger(n) || n < 0) throw new RangeError(`Ungültige Frist: ${monate}`);
+  const [j, m, t] = tag.split("-").map(Number);
   /* Arithmetisch, nicht mit einer Schleife: Bis November 2026 stand hier
      `while (monat <= 0) monat += 12`. Mit einer Frist von Infinity endete
      das nie, mit einer sehr großen erst nach Minuten — und der tägliche
      Datenschutzlauf hätte den ganzen Server angehalten (WP-26, H1). */
-  const gesamt = j * 12 + (m - 1) - Number(monate);
+  const gesamt = j * 12 + (m - 1) - n;
   if (!Number.isSafeInteger(gesamt)) throw new RangeError(`Ungültige Frist: ${monate}`);
   const jahr = Math.floor(gesamt / 12);
   const monat = gesamt - jahr * 12 + 1;
   /* Der 31. März minus einen Monat ist der 28. Februar, nicht der 3. März.
      Ohne diese Deckelung sprängen Stichtage über den Monat hinaus. */
   const letzterTag = new Date(Date.UTC(jahr, monat, 0)).getUTCDate();
-  return `${jahr}-${ZWEI(monat)}-${ZWEI(Math.min(t, letzterTag))}`;
+  const jahrText = jahr >= 0 ? String(jahr).padStart(4, "0") : String(jahr);
+  return `${jahrText}-${ZWEI(monat)}-${ZWEI(Math.min(t, letzterTag))}`;
 }
 
 /* Standort-Ergebnisse (WP-20) am Stempel: Urteil, Anzeigetext und die abgeleiteten Altfelder. Sie sind
@@ -343,11 +349,11 @@ export function kalenderTagGueltig(s) {
  * (`JJJJ-MM-TTTHH:MM[:SS[.s{1,9}]][Z|±HH:MM]`), sonst null. Nachsatz (z. B. `"2023-01-01abc"`, `"2023-01-01T12:00abc"`) wird abgewiesen.
  * @param {any} x @returns {string | null}
  */
-const kalenderTagAus = (x) => {
+function kalenderTagAus(x) {
   if (typeof x !== "string") return null;
   const t = /^(\d{4}-\d{2}-\d{2})(?:$|T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?)$/.exec(x);
   return t && kalenderTagGueltig(t[1]) ? t[1] : null;
-};
+}
 
 /**
  * A32 (nur Vorschau, ohne Löschwirkung): Der Tag, ab dem ein Eintrag des Bestätigungsprotokolls (`m.bestaetigungen`) aus
@@ -422,7 +428,7 @@ function moduldatenFaellig(m, heuteIso, module, regel) {
   /* Vorerst nie wahr (BEWACHV_FRISTTYPEN_BERECHENBAR leer, M1): Stichtag Jahresende + N erst nach fachlicher Festlegung. */
   const bewachvLoeschbar = (f) => BEWACHV_FRISTTYPEN_BERECHENBAR.includes(bewachvFristtypVon(regel, f));
   /** @type {Record<string, Set<string>>} */
-  const raus = {};
+  const raus = Object.create(null);
   let anzahl = 0;
   let bewachvZurueck = 0;
   for (const f of felder) {
@@ -457,6 +463,10 @@ const UEBERGABEN_HINWEIS = "Prüfung/Freigabe erforderlich: Die Aufbewahrungsreg
 const hatAbwesenheitsText = (a) => !!(a && (String(a.notiz || "").trim() || String(a.grund || "").trim()));
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const eigenSetzen = (o, k, v) => {
+  if (k === "__proto__") Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true });
+  else o[k] = v;
+};
 
 /**
  * Personenbezug am Abschluss räumen (Review M2): abgewiesene Stempel und
@@ -477,10 +487,10 @@ export function abschlussPersonenRaeumen(w, { personen, grundStichtag = null, lo
     const neu = {};
     for (const [mon, e] of Object.entries(w)) {
       const abgelaufen = /^\d{4}-(0[1-9]|1[0-2])$/.test(mon) && `${mon}-31` < lohnStichtag;
-      if (!abgelaufen || !istObjekt(e) || !Array.isArray(e.revisionen) || !e.revisionen.some((r) => istObjekt(r) && Array.isArray(r.zeilen))) { neu[mon] = e; continue; }
+      if (!abgelaufen || !istObjekt(e) || !Array.isArray(e.revisionen) || !e.revisionen.some((r) => istObjekt(r) && Array.isArray(r.zeilen))) { eigenSetzen(neu, mon, e); continue; }
       revisionenGeraeumt += e.revisionen.filter((r) => istObjekt(r) && Array.isArray(r.zeilen)).length;
-      neu[mon] = { ...e, revisionen: e.revisionen.map((r) => { if (!istObjekt(r) || !Array.isArray(r.zeilen)) return r;
-        const { zeilen: _z, bez: _b, ...rest } = r; void _z; void _b; return { ...rest, zeilenGeloescht: true }; }) };
+      eigenSetzen(neu, mon, { ...e, revisionen: e.revisionen.map((r) => { if (!istObjekt(r) || !Array.isArray(r.zeilen)) return r;
+        const { zeilen: _z, bez: _b, ...rest } = r; void _z; void _b; return { ...rest, zeilenGeloescht: true }; }) });
     }
     if (revisionenGeraeumt) { const inner = abschlussPersonenRaeumen(neu, { personen, grundStichtag }); return { wert: inner.wert, entfernt: inner.entfernt + revisionenGeraeumt }; }
   }
@@ -490,7 +500,7 @@ export function abschlussPersonenRaeumen(w, { personen, grundStichtag = null, lo
   let entfernt = 0;
   const aus = {};
   for (const [mon, e] of Object.entries(w)) {
-    if (!istObjekt(e) || (!Array.isArray(e.abgewiesen) && !istObjekt(e.abgewiesenGezaehlt))) { aus[mon] = e; continue; }
+    if (!istObjekt(e) || (!Array.isArray(e.abgewiesen) && !istObjekt(e.abgewiesenGezaehlt))) { eigenSetzen(aus, mon, e); continue; }
     const abgelaufen = (tag) => !!grundStichtag && String(tag) < grundStichtag;
     const liste = (Array.isArray(e.abgewiesen) ? e.abgewiesen : []).filter((x) => istObjekt(x) && bleibt(x.personId) && !abgelaufen(x.datum));
     const vorher = Array.isArray(e.abgewiesen) ? e.abgewiesen.length : 0;
@@ -499,11 +509,11 @@ export function abschlussPersonenRaeumen(w, { personen, grundStichtag = null, lo
     const z = istObjekt(e.abgewiesenGezaehlt) ? e.abgewiesenGezaehlt : {};
     const zNeu = monatAbgelaufen ? {} : Object.fromEntries(Object.entries(z).filter(([pid]) => bleibt(pid)));
     const weg = vorher - liste.length + Object.keys(z).length - Object.keys(zNeu).length;
-    if (!weg) { aus[mon] = e; continue; }
+    if (!weg) { eigenSetzen(aus, mon, e); continue; }
     entfernt += weg;
     const { abgewiesen: _a, abgewiesenGezaehlt: _z, ...rest } = e;
     void _a; void _z;
-    aus[mon] = { ...rest, ...(liste.length ? { abgewiesen: liste } : {}), ...(Object.keys(zNeu).length ? { abgewiesenGezaehlt: zNeu } : {}) };
+    eigenSetzen(aus, mon, { ...rest, ...(liste.length ? { abgewiesen: liste } : {}), ...(Object.keys(zNeu).length ? { abgewiesenGezaehlt: zNeu } : {}) });
   }
   return entfernt ? { wert: aus, entfernt } : { wert: w, entfernt: 0 };
 }
@@ -813,9 +823,22 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
   /* Eine Frist des Modulprotokolls je Betrieb (modulprotokollMonate) gibt es nicht mehr (M1): Sie fällt hier weg. */
   /* Urlaubskonten (urlaubsfristen.mjs): Konto anonymisierter Personen entfällt, Freitexte mit der Frist der Gründe. */
   const urlaub = (/** @type {any} */ x) => urlaubskontenBereinigen(x, { grundStichtag: plan.stichtage && plan.stichtage.grund, heute: heuteIso });
+  /* Anheften (WP-I7 Teil 6, Review #602 B-1/C1): Die Karte „Person|Tag“ geht mit der Plandatenfrist wie die Einteilung selbst (nur nach
+     Datum; Anonymisierung lässt den Schlüssel pseudonym, wie in abweichungen). Eine unlesbare Karte bleibt liegen (nie still löschen). */
+  const angeheftetRaeumen = (/** @type {any} */ x, /** @type {string} */ stPlan) => {
+    if (!istObjekt(x.angeheftet)) return x;
+    let geaendert = false;
+    const neuA = {};
+    for (const [k, v] of Object.entries(x.angeheftet)) {
+      const tag = tagVon(k);
+      if (tag && tag < stPlan) { geaendert = true; continue; }
+      eigenSetzen(neuA, k, v);
+    }
+    return geaendert ? { ...x, angeheftet: neuA } : x;
+  };
   if (plan.gesamt === 0) {
     return {
-      mandant: urlaub(berichtigungenBereinigen({ ...rueck(m), aufbewahrung: aufb() })),
+      mandant: urlaub(berichtigungenBereinigen(angeheftetRaeumen({ ...rueck(m), aufbewahrung: aufb() }, plan.stichtage.plan))),
       bericht: { ...plan, ausgefuehrt: true },
     };
   }
@@ -841,10 +864,10 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
       if (tag && tag < st.plan && !(feld === "istEingefroren" && lohn.bleibt(k, tag))) continue;
       /* Standort-Ergebnisse gehen früher als der Stempel selbst (WP-20); die Zeiten bleiben. */
       if (feld === "einstempeln" && tag && tag < st.standort && hatStandort(v)) {
-        neu[k] = ohneStandort(v);
+        eigenSetzen(neu, k, ohneStandort(v));
         continue;
       }
-      neu[k] = v;
+      eigenSetzen(neu, k, v);
     }
     gekuerzt[feld] = neu;
   }
@@ -854,10 +877,8 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
     if (!inhalt || typeof inhalt !== "object" || Array.isArray(inhalt)) { gekuerzt[feld] = inhalt; continue; }
     gekuerzt[feld] = Object.fromEntries(Object.entries(inhalt).filter(([k]) => { const e = monatsEnde(k); return !(e && e < st.plan); }));
   }
-  /* Anheften (WP-I7 Teil 6, Review #602 B-1/C1): Die Karte „Person|Tag“ geht mit der Plandatenfrist wie die Einteilung selbst (nur nach
-     Datum; Anonymisierung lässt den Schlüssel pseudonym, wie in abweichungen). Eine unlesbare Karte bleibt liegen (nie still löschen). */
   if (istObjekt(m.angeheftet))
-    gekuerzt.angeheftet = Object.fromEntries(Object.entries(m.angeheftet).filter(([k]) => { const tag = tagVon(k); return !(tag && tag < st.plan); }));
+    gekuerzt.angeheftet = angeheftetRaeumen(m, st.plan).angeheftet;
   const personenNeu = (m.personen || []).map((p) => (faellig.has(p.id)
     ? { ...anonymisiere(p), anonymSeit: (p.anonym && p.anonymSeit) || heuteIso } : p));
   /* W198 (F31 b): Nachtragsprotokoll mit der Plandatenfrist und der Anonymisierung (siehe vorschau). */
@@ -875,7 +896,7 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
     const neu = {};
     for (const [k, v] of Object.entries(gekuerzt.istEingefroren)) {
       const a = anonym.get(String(k).split("|")[0]);
-      neu[k] = a && istObjekt(v) && Array.isArray(v.nm) ? { ...v, nm: [a.personalnummer || a.id, a.nachname ?? null, a.vorname ?? null] } : v;
+      eigenSetzen(neu, k, a && istObjekt(v) && Array.isArray(v.nm) ? { ...v, nm: [a.personalnummer || a.id, a.nachname ?? null, a.vorname ?? null] } : v);
     }
     gekuerzt.istEingefroren = neu;
   }

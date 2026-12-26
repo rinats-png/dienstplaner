@@ -26,7 +26,7 @@
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { getStore } from "../server/lib/ablage.mjs";
 import {
   WR4_AKTENZEICHEN_MUSTER,
@@ -396,14 +396,32 @@ async function cmdVertrauenspersonSetzen(parsed, env, io) {
   if (hinterlegtVon === personId) {
     return fehler("Vier-Augen-Verstoß: Eine Person darf sich nicht selbst als Vertrauensperson hinterlegen.");
   }
+  const zVarianten = (w) => {
+    const s = String(w || "").trim();
+    if (!s) return [];
+    const m = new Set([s]);
+    try { m.add(ablageSchluessel(s)); } catch { /* leer */ }
+    try { m.add(altHash(s)); } catch { /* leer */ }
+    return [...m];
+  };
   if (hatTraeger) {
-    if (tPerson && tPerson === personId) {
+    const vpZVar = zVarianten(zugangKennung);
+    const trZVar = zVarianten(tZugang);
+    const vpPers = new Set([personId, ...vpZVar.map((z) => `betreiber:${z}`)]);
+    const trPers = new Set([...(tPerson ? [tPerson] : []), ...trZVar.map((z) => `betreiber:${z}`)]);
+    if ([...vpPers].some((p) => trPers.has(p))) {
       return fehler("Vier-Augen-Verstoß: Vertrauensperson muss eine andere Person als der Träger sein.");
     }
-    if (tZugang && tZugang === zugangKennung) {
+    if (tZugang && vpZVar.some((z) => trZVar.includes(z))) {
       return fehler("Vier-Augen-Verstoß: Zugang der Vertrauensperson muss vom Träger verschieden sein.");
     }
-    if (tFaktor && tFaktor === faktorId) {
+    const trFak = new Set([
+      ...(tId ? [tId] : []),
+      ...(tFaktor ? [tFaktor] : []),
+      ...trZVar.map((z) => betreiberZweifaktorId(z)),
+    ]);
+    const vpFak = [faktorId, ...vpZVar.map((z) => betreiberZweifaktorId(z))];
+    if (vpFak.some((f) => trFak.has(f))) {
       return fehler("Vier-Augen-Verstoß: Zweiter Faktor der Vertrauensperson muss vom Träger verschieden sein.");
     }
   }
@@ -524,8 +542,18 @@ async function cmdFallEroeffnen(parsed, env, io) {
       } catch {
         return fehler("Konten sind nicht lesbar — fail-closed Abbruch.");
       }
-      if (!eintrag || eintrag.gesperrt || eintrag.rolle !== "betreiber") {
+      const jetztMs = Date.now();
+      if (!eintrag || eintrag.gesperrt || eintrag.rolle !== "betreiber"
+        || (typeof eintrag.ersetztDurch === "string" && eintrag.ersetztDurch)) {
         return fehler("Kein gültiger Betreibercode.");
+      }
+      if (eintrag.laeuftAb) {
+        const abMs = /^\d{4}-\d{2}-\d{2}$/.test(String(eintrag.laeuftAb))
+          ? Date.parse(`${String(eintrag.laeuftAb)}T23:59:59.999Z`)
+          : Date.parse(String(eintrag.laeuftAb));
+        if (!Number.isFinite(abMs) || abMs < jetztMs) {
+          return fehler("Kein gültiger Betreibercode.");
+        }
       }
       const id = betreiberZweifaktorId(neuS);
       let faktorStand;
@@ -541,6 +569,7 @@ async function cmdFallEroeffnen(parsed, env, io) {
         id,
         personId: traegerPersonId,
         zugangKennung: neuS,
+        ...(altS && altS !== neuS ? { altZugangKennung: altS } : {}),
         faktorKennung: (faktorStand && typeof faktorStand.faktorKennung === "string" && faktorStand.faktorKennung)
           ? faktorStand.faktorKennung
           : "keiner",
@@ -659,13 +688,28 @@ async function cmdFallFreigeben(parsed, env, io) {
       if (!Number.isFinite(vp.wirksamAbMs) || vp.wirksamAbMs >= fall.eroeffnetMs) {
         return fehler("Vertrauensperson muss bereits vor Eröffnung des Falls hinterlegt gewesen sein.");
       }
-      if (vp.personId === fall.traeger.personId) {
+      const zVar = (w) => {
+        const s = String(w || "").trim();
+        if (!s) return [];
+        const m = new Set([s]);
+        try { m.add(ablageSchluessel(s)); } catch { /* leer */ }
+        try { m.add(altHash(s)); } catch { /* leer */ }
+        return [...m];
+      };
+      const vpZVar = zVar(zugangKennung);
+      const trZVar = [...new Set([...zVar(fall.traeger.zugangKennung), ...zVar(fall.traeger.altZugangKennung)])];
+      if (vp.personId === fall.traeger.personId || vpZVar.some((z) => `betreiber:${z}` === fall.traeger.personId)) {
         return fehler("Vier-Augen-Verstoß: Träger darf nicht eigene Vertrauensperson sein.");
       }
-      if (zugangKennung === fall.traeger.zugangKennung) {
+      if (vpZVar.some((z) => trZVar.includes(z))) {
         return fehler("Vier-Augen-Verstoß: Zugänge müssen verschieden sein.");
       }
-      if (faktorId === fall.traeger.faktorKennung) {
+      const trFak = new Set([
+        ...(fall.traeger.id ? [String(fall.traeger.id)] : []),
+        ...(fall.traeger.faktorKennung ? [String(fall.traeger.faktorKennung)] : []),
+        ...trZVar.map((z) => betreiberZweifaktorId(z)),
+      ]);
+      if ([faktorId, ...vpZVar.map((z) => betreiberZweifaktorId(z))].some((f) => trFak.has(f))) {
         return fehler("Vier-Augen-Verstoß: Faktoren müssen verschieden sein.");
       }
       const gleichSicher = (a, b) => {

@@ -222,7 +222,8 @@ export function wirksamerStand(f, ms, ep) {
   if (!f || typeof f !== "object" || typeof f.stand !== "string") return "abgelaufen";
   if (ENDZUSTAENDE.includes(f.stand)) return f.stand;
   if (!LAUFEND.includes(f.stand)) return "abgelaufen";
-  if (ep.gebunden && (!ep.epoche || f.epoche !== ep.epoche)) return "abgelaufen";
+  if (typeof f.epoche === "string" && f.epoche && (!ep || !ep.gebunden)) return "abgelaufen";
+  if (ep && ep.gebunden && (!ep.epoche || f.epoche !== ep.epoche)) return "abgelaufen";
   if (!innerhalb(f.eroeffnetMs, fristVon(f), ms)) return "abgelaufen";
   if (f.stand === "freigegeben") {
     if (!f.token || !innerhalb(f.token.ausgestelltMs, TOKEN_FRIST_MS, ms) || !(ms < f.token.bisMs)) return "abgelaufen";

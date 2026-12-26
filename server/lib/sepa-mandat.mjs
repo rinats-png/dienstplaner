@@ -25,6 +25,8 @@ import {
   ADAPTER_FEHLERCODES,
   ibanNormalisieren,
   ibanMaskieren,
+  bicNormalisieren,
+  glaeubigerIdNormalisieren,
   auditDetailsBereinigen,
 } from "./zahlungsadapter.mjs";
 
@@ -98,7 +100,6 @@ const ISO_ZEIT_RE = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?
 const STEUERZEICHEN_RE = /[\u0000-\u001F\u007F]/; // eslint-disable-line no-control-regex
 const SEPA_MANDATSREF_RE = /^[A-Za-z0-9+?:().,'/ -]{1,35}$/;
 const IDEMPOTENZ_RE = /^[A-Za-z0-9._:-]{8,128}$/;
-const BIC_RE = /^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/;
 const GLAEUBIGER_ID_RE = /^[A-Z]{2}(\d{2})[A-Z0-9]{3}([A-Za-z0-9]{1,28})$/;
 const MASKIERTE_IBAN_RE = /[A-Z]{2}\*\*\.\.\.[A-Z0-9]{4}/;
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
@@ -501,7 +502,7 @@ export function sepaMandatValidieren(eingabe, optionen = {}) {
       return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "BIC ist ungültig.");
     }
     if (eingabe.bic.trim() !== "") {
-      if (!BIC_RE.test(eingabe.bic.trim().toUpperCase())) {
+      if (!bicNormalisieren(eingabe.bic)) {
         return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "BIC entspricht nicht dem ISO-9362-Format.");
       }
       bicVorhanden = true;
@@ -509,16 +510,25 @@ export function sepaMandatValidieren(eingabe, optionen = {}) {
   }
 
   let glaeubigerId = null;
-  if (eingabe.glaeubigerId !== undefined && eingabe.glaeubigerId !== null) {
-    if (typeof eingabe.glaeubigerId !== "string" || STEUERZEICHEN_RE.test(eingabe.glaeubigerId)) {
-      return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "Gläubiger-ID ist ungültig.");
+  const hatGlaeubiger = eingabe.glaeubigerId !== undefined && eingabe.glaeubigerId !== null;
+  const hatGlaubiger = eingabe.glaubigerId !== undefined && eingabe.glaubigerId !== null;
+  if (hatGlaeubiger && (typeof eingabe.glaeubigerId !== "string" || STEUERZEICHEN_RE.test(eingabe.glaeubigerId))) {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "Gläubiger-ID ist ungültig.");
+  }
+  if (hatGlaubiger && (typeof eingabe.glaubigerId !== "string" || STEUERZEICHEN_RE.test(eingabe.glaubigerId))) {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "Gläubiger-ID ist ungültig.");
+  }
+  const gNeu = hatGlaeubiger && eingabe.glaeubigerId.trim() !== "" ? eingabe.glaeubigerId.trim() : null;
+  const gAlt = hatGlaubiger && eingabe.glaubigerId.trim() !== "" ? eingabe.glaubigerId.trim() : null;
+  if (gNeu !== null && gAlt !== null && gNeu.toUpperCase() !== gAlt.toUpperCase()) {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "glaeubigerId und glaubigerId widersprechen sich.");
+  }
+  const gRoh = gNeu ?? gAlt;
+  if (gRoh !== null) {
+    if (!glaeubigerIdGueltig(gRoh) || !glaeubigerIdNormalisieren(gRoh)) {
+      return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "Gläubiger-ID entspricht nicht dem SEPA-Format.");
     }
-    if (eingabe.glaeubigerId.trim() !== "") {
-      if (!glaeubigerIdGueltig(eingabe.glaeubigerId)) {
-        return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "Gläubiger-ID entspricht nicht dem SEPA-Format.");
-      }
-      glaeubigerId = eingabe.glaeubigerId.trim();
-    }
+    glaeubigerId = gRoh;
   }
 
   let kontoreferenz = null;
@@ -1108,6 +1118,12 @@ export function erzeugeSepaMandatVorbereitung(optionen = {}) {
         "Mandat ist zum Fälligkeitsdatum abgelaufen.",
       );
     }
+    if (mandatInaktivAbgelaufen(mandat.aktivierungsDatum || mandat.unterschriftsDatum, pn.faelligkeitsDatum)) {
+      return fehler(
+        SEPA_FEHLERCODES.MANDAT_NICHT_AKTIV,
+        "Mandat ist zum Fälligkeitsdatum nach 36 Monaten ohne Nutzung abgelaufen.",
+      );
+    }
 
     const jetztIso = zeitAus(eingabe.jetztIso);
     const eintrag = {
@@ -1156,4 +1172,223 @@ export function erzeugeSepaMandatVorbereitung(optionen = {}) {
     }),
     auditLesen: () => klon(audit),
   });
+}
+
+/* ---------- 36-Monats-Inaktivitätsprüfung & XML-1.0-/pain.008-Härtung ---------- */
+
+function kalenderMonateAddieren(datum, monate) {
+  if (!datumGueltig(datum) || !Number.isInteger(monate) || monate < 0) return null;
+  const j = Number(datum.slice(0, 4));
+  const m = Number(datum.slice(5, 7));
+  const t = Number(datum.slice(8, 10));
+  const zielIndex = (m - 1) + monate;
+  const zielJahr = j + Math.floor(zielIndex / 12);
+  if (zielJahr > 9999) return null;
+  const zielMonat = (zielIndex % 12) + 1;
+  const letzter = new Date(Date.UTC(zielJahr, zielMonat, 0)).getUTCDate();
+  return new Date(Date.UTC(zielJahr, zielMonat - 1, Math.min(t, letzter))).toISOString().slice(0, 10);
+}
+
+/**
+ * Prüft fail-closed, ob ein SEPA-Mandat mangels Nutzung nach `monate`
+ * Kalendermonaten (Standard: 36 Monate gemäß EPC-Regelwerk) abgelaufen ist.
+ * @param {unknown} ankerDatum
+ * @param {unknown} stichtag
+ * @param {number} [monate]
+ * @returns {boolean}
+ */
+export function mandatInaktivAbgelaufen(ankerDatum, stichtag, monate = SEPA_MANDAT_INAKTIV_ABLAUF_MONATE) {
+  if (!datumGueltig(ankerDatum) || !datumGueltig(stichtag)) return true;
+  if (!Number.isInteger(monate) || monate < 1 || monate > 120) return true;
+  if (stichtag < ankerDatum) return true;
+  const gueltigBis = kalenderMonateAddieren(ankerDatum, monate);
+  if (!gueltigBis) return true;
+  return stichtag > gueltigBis;
+}
+
+// eslint-disable-next-line no-control-regex
+const XML10_VERBOTEN_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/**
+ * Bereinigt unzulässige XML-1.0-Steuerzeichen, Nichtzeichen und ungepaarte
+ * UTF-16-Surrogate und escaped alle fünf XML-Sonderzeichen (&, <, >, ", ').
+ * @param {unknown} wert
+ * @returns {string}
+ */
+export function sepaXmlEscape(wert) {
+  return String(wert ?? "")
+    .replace(XML10_VERBOTEN_RE, "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
+}
+
+function centZuIsoBetrag(betragCent) {
+  const euro = Math.trunc(betragCent / 100);
+  const cent = String(betragCent % 100).padStart(2, "0");
+  return `${euro}.${cent}`;
+}
+
+/**
+ * Erzeugt eine rein lokale, synthetische ISO-20022-`pain.008.001.02`-XML-Vorschau.
+ * Strikt fail-closed:
+ *   - Ohne `nurSynthetischeVorschau: true` oder bei gesperrtem Live-Gate wird
+ *     jeder Produktivversuch mit `LIVE_GESPERRT` abgewiesen.
+ *   - Akzeptiert ausschließlich synthetische Test-IBANs (`SYNTHETISCHE_TEST_IBANS`).
+ *   - Alle XML-Felder werden streng per `sepaXmlEscape` maskiert.
+ * @param {any} eingabe
+ */
+export function sepaPain008VorschauXml(eingabe) {
+  const err = eingabePruefen(eingabe);
+  if (err) return err;
+
+  if (eingabe.nurSynthetischeVorschau !== true || LIVE_ZAHLUNG_FREIGEGEBEN !== false) {
+    return fehler(
+      SEPA_FEHLERCODES.LIVE_GESPERRT,
+      "SEPA-XML-Erzeugung ist ausschließlich als synthetische Vorschau zulässig (LIVE_ZAHLUNG_FREIGEGEBEN = false).",
+    );
+  }
+
+  const nachrichtenIdPruef = mandatsReferenzPruefen(eingabe.nachrichtenId);
+  if (!nachrichtenIdPruef.ok) return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "nachrichtenId ist ungültig.");
+  const zahlungsInfoIdPruef = mandatsReferenzPruefen(eingabe.zahlungsInfoId);
+  if (!zahlungsInfoIdPruef.ok) return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "zahlungsInfoId ist ungültig.");
+  const mandatRefPruef = mandatsReferenzPruefen(eingabe.mandatReferenz);
+  if (!mandatRefPruef.ok) return mandatRefPruef;
+  const e2ePruef = mandatsReferenzPruefen(eingabe.endeZuEndeId);
+  if (!e2ePruef.ok) return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "endeZuEndeId ist ungültig.");
+
+  if (typeof eingabe.erstellungsZeitIso !== "string" || Number.isNaN(Date.parse(eingabe.erstellungsZeitIso))) {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "erstellungsZeitIso ist ungültig.");
+  }
+  const zeitMatch = ISO_ZEIT_RE.exec(eingabe.erstellungsZeitIso);
+  if (!zeitMatch || !datumGueltig(zeitMatch[1])) {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "erstellungsZeitIso muss ein gültiger ISO-8601-Zeitstempel sein.");
+  }
+  const erstellungsDatum = zeitMatch[1];
+  const faelligkeitsDatum = eingabe.faelligkeitsDatum;
+  const unterschriftsDatum = eingabe.unterschriftsDatum;
+  if (!datumGueltig(faelligkeitsDatum) || !datumGueltig(unterschriftsDatum)) {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "faelligkeitsDatum und unterschriftsDatum müssen JJJJ-MM-TT sein.");
+  }
+  if (unterschriftsDatum > erstellungsDatum || erstellungsDatum > faelligkeitsDatum) {
+    return fehler(SEPA_FEHLERCODES.DATUM_MONOTONIE_VERLETZT, "unterschriftsDatum <= erstellungsDatum <= faelligkeitsDatum verletzt.");
+  }
+  if (mandatInaktivAbgelaufen(unterschriftsDatum, faelligkeitsDatum)) {
+    return fehler(SEPA_FEHLERCODES.MANDAT_NICHT_AKTIV, "Mandat ist zum Fälligkeitsdatum nach 36 Monaten abgelaufen.");
+  }
+
+  const schema = eingabe.schema === undefined ? "CORE" : eingabe.schema;
+  if (!SEPA_SCHEMAS.includes(schema)) {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "Ungültiges SEPA-Schema.");
+  }
+  const sequenzTyp = eingabe.sequenzTyp === undefined ? "RCUR" : eingabe.sequenzTyp;
+  if (!SEPA_SEQUENZTYPEN.includes(sequenzTyp)) {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "Ungültiger SEPA-Sequenztyp.");
+  }
+  if (!betragCentPositivGueltig(eingabe.betragCent)) {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "betragCent muss eine positive ganze Zahl (Cent) sein.");
+  }
+  if (eingabe.waehrung !== undefined && eingabe.waehrung !== "EUR") {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "Nur EUR wird unterstützt.");
+  }
+
+  const glaeubigerName = textSauber(eingabe.glaeubigerName, 70);
+  const schuldnerName = textSauber(eingabe.schuldnerName, 70);
+  const verwendungszweck = textSauber(eingabe.verwendungszweck ?? "", 140, true);
+  if (!glaeubigerName || !schuldnerName || verwendungszweck === null
+    || ibanMusterEnthalten(glaeubigerName) || ibanMusterEnthalten(schuldnerName) || ibanMusterEnthalten(verwendungszweck)) {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "Namen oder Verwendungszweck sind ungültig oder enthalten eine Klartext-IBAN.");
+  }
+
+  const glaeubigerIban = ibanNormalisieren(eingabe.glaeubigerIban);
+  const schuldnerIban = ibanNormalisieren(eingabe.schuldnerIban);
+  if (!glaeubigerIban || !schuldnerIban) {
+    return fehler(SEPA_FEHLERCODES.IBAN_UNGUELTIG, "IBAN ist ungültig.");
+  }
+  if (!SYNTHETISCHE_TEST_IBAN_SET.has(glaeubigerIban) || !SYNTHETISCHE_TEST_IBAN_SET.has(schuldnerIban)) {
+    return fehler(SEPA_FEHLERCODES.ECHTE_BANKDATEN_GESPERRT, "Für die Vorschau sind ausschließlich synthetische Test-IBANs zulässig.");
+  }
+
+  const glaeubigerBic = bicNormalisieren(eingabe.glaeubigerBic);
+  if (!glaeubigerBic) {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "glaeubigerBic ist ungültig.");
+  }
+  const glaeubigerId = glaeubigerIdNormalisieren(eingabe.glaeubigerId);
+  if (!glaeubigerId) {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "glaeubigerId ist ungültig.");
+  }
+  let schuldnerBic = null;
+  if (eingabe.schuldnerBic !== undefined && eingabe.schuldnerBic !== null && String(eingabe.schuldnerBic).trim() !== "") {
+    schuldnerBic = bicNormalisieren(eingabe.schuldnerBic);
+    if (!schuldnerBic) {
+      return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "schuldnerBic ist ungültig.");
+    }
+  }
+
+  const betragIso = centZuIsoBetrag(eingabe.betragCent);
+  const dbtrAgtXml = schuldnerBic
+    ? `<FinInstnId><BIC>${sepaXmlEscape(schuldnerBic)}</BIC></FinInstnId>`
+    : `<FinInstnId><Othr><Id>NOTPROVIDED</Id></Othr></FinInstnId>`;
+  const rmtInfXml = verwendungszweck
+    ? `\n          <RmtInf><Ustrd>${sepaXmlEscape(verwendungszweck)}</Ustrd></RmtInf>`
+    : "";
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETISCHE VORSCHAU - KEIN ZAHLUNGSAUFTRAG - LIVE_ZAHLUNG_FREIGEGEBEN=false -->
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.008.001.02">
+  <CstmrDrctDbtInitn>
+    <GrpHdr>
+      <MsgId>${sepaXmlEscape(nachrichtenIdPruef.mandatReferenz)}</MsgId>
+      <CreDtTm>${sepaXmlEscape(eingabe.erstellungsZeitIso)}</CreDtTm>
+      <NbOfTxs>1</NbOfTxs>
+      <CtrlSum>${betragIso}</CtrlSum>
+      <InitgPty><Nm>${sepaXmlEscape(glaeubigerName)}</Nm></InitgPty>
+    </GrpHdr>
+    <PmtInf>
+      <PmtInfId>${sepaXmlEscape(zahlungsInfoIdPruef.mandatReferenz)}</PmtInfId>
+      <PmtMtd>DD</PmtMtd>
+      <NbOfTxs>1</NbOfTxs>
+      <CtrlSum>${betragIso}</CtrlSum>
+      <PmtTpInf>
+        <SvcLvl><Cd>SEPA</Cd></SvcLvl>
+        <LclInstrm><Cd>${sepaXmlEscape(schema)}</Cd></LclInstrm>
+        <SeqTp>${sepaXmlEscape(sequenzTyp)}</SeqTp>
+      </PmtTpInf>
+      <ReqdColltnDt>${sepaXmlEscape(faelligkeitsDatum)}</ReqdColltnDt>
+      <Cdtr><Nm>${sepaXmlEscape(glaeubigerName)}</Nm></Cdtr>
+      <CdtrAcct><Id><IBAN>${sepaXmlEscape(glaeubigerIban)}</IBAN></Id></CdtrAcct>
+      <CdtrAgt><FinInstnId><BIC>${sepaXmlEscape(glaeubigerBic)}</BIC></FinInstnId></CdtrAgt>
+      <ChrgBr>SLEV</ChrgBr>
+      <CdtrSchmeId>
+        <Id><PrvtId><Othr><Id>${sepaXmlEscape(glaeubigerId)}</Id><SchmeNm><Prtry>SEPA</Prtry></SchmeNm></Othr></PrvtId></Id>
+      </CdtrSchmeId>
+      <DrctDbtTxInf>
+        <PmtId><EndToEndId>${sepaXmlEscape(e2ePruef.mandatReferenz)}</EndToEndId></PmtId>
+        <InstdAmt Ccy="EUR">${betragIso}</InstdAmt>
+        <DrctDbtTx>
+          <MndtRltdInf>
+            <MndtId>${sepaXmlEscape(mandatRefPruef.mandatReferenz)}</MndtId>
+            <DtOfSgntr>${sepaXmlEscape(unterschriftsDatum)}</DtOfSgntr>
+          </MndtRltdInf>
+        </DrctDbtTx>
+        <DbtrAgt>${dbtrAgtXml}</DbtrAgt>
+        <Dbtr><Nm>${sepaXmlEscape(schuldnerName)}</Nm></Dbtr>
+        <DbtrAcct><Id><IBAN>${sepaXmlEscape(schuldnerIban)}</IBAN></Id></DbtrAcct>${rmtInfXml}
+      </DrctDbtTxInf>
+    </PmtInf>
+  </CstmrDrctDbtInitn>
+</Document>`;
+
+  return {
+    ok: true,
+    istSynthetischeVorschau: true,
+    buchungAktiv: SEPA_BUCHUNG_AKTIV,
+    liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
+    autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+    betragIso,
+    xml,
+  };
 }

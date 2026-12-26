@@ -279,6 +279,7 @@ export async function personalansatzMitDispatcher(o) {
     const r = await d.ausfuehren({
       funktion: o.funktion,
       sitzung: o.sitzung,
+      ...(o.parameter !== undefined ? { parameter: o.parameter } : {}),
       anfrage: { funktion: o.funktion, eingabe: { zeitraum: o.zeitraum } },
     });
     if (!r || r.ok !== true || r.modus !== "gemini_gateway" || !istObj(r.ergebnis)) return { ...basis, zusammenfassung: null };

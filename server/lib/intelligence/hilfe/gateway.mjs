@@ -114,7 +114,19 @@ const aufrufKontext = new WeakMap();
 /** @type {AsyncLocalStorage<{ sicht: any, heute: string, imTarif: boolean, parameter: any }>} */
 const aufrufFaktenSpeicher = new AsyncLocalStorage();
 
-function erzeugeProzessFaktenUndGegenrechnung() {
+/**
+ * Bindet den mandantengebundenen Fakten- und Gegenrechnungskontext (inkl. F14-`parameter`)
+ * an den aktuellen asynchronen Gateway-Aufruf.
+ * @template T
+ * @param {{ sicht: any, heute: string, imTarif: boolean, parameter?: any }} kontextWerte
+ * @param {() => T} arbeit
+ * @returns {T}
+ */
+export function mitAufrufFaktenKontext(kontextWerte, arbeit) {
+  return aufrufFaktenSpeicher.run(kontextWerte, arbeit);
+}
+
+export function erzeugeProzessFaktenUndGegenrechnung() {
   const heuteAktiv = () => aufrufFaktenSpeicher.getStore()?.heute ?? betriebstag(new Date());
   const kernQuelle = faktenquelleErzeugen({ heute: heuteAktiv, vergleich: vergleichImLauf });
   const leitstandQuelle = leitstandFaktenquelle(heuteAktiv);
@@ -227,7 +239,7 @@ async function ladeProduktFuerProzess(env) {
   }
 }
 
-async function mitMandantenKontext(sitzung, funktion, arbeit) {
+async function mitMandantenKontext(sitzung, funktion, arbeit, zusatz = {}) {
   if (!geminiGatePruefen(process.env).offen) {
     prozessCache = null;
     prozessLaden = null;
@@ -288,9 +300,10 @@ async function mitMandantenKontext(sitzung, funktion, arbeit) {
     mandantId,
     refs: vorher ? vorher.refs + 1 : 1,
   });
+  const parameter = funktion === "F14" && zusatz && typeof zusatz === "object" ? zusatz.parameter : undefined;
   try {
-    return await aufrufFaktenSpeicher.run(
-      { sicht, heute, imTarif, parameter: undefined },
+    return await mitAufrufFaktenKontext(
+      { sicht, heute, imTarif, parameter },
       () => arbeit(eintrag, sitzungLokal),
     );
   } finally {
@@ -408,10 +421,16 @@ export function laufenderKiDispatcher() {
 
     try {
       const anfrage = eingabe && eingabe.anfrage && typeof eingabe.anfrage === "object" ? eingabe.anfrage : {};
-      const ergebnis = await mitMandantenKontext(eingabe.sitzung, funktion, (eintrag, sitzungLokal) => {
-        const ziel = funktion === "F9" ? eintrag.produkt.hilfeGateway() : eintrag.produkt.gateway;
-        return ziel.ausfuehren(sitzungLokal, { ...anfrage, funktion });
-      });
+      const parameter = funktion === "F14" && eingabe && typeof eingabe === "object" ? eingabe.parameter : undefined;
+      const ergebnis = await mitMandantenKontext(
+        eingabe.sitzung,
+        funktion,
+        (eintrag, sitzungLokal) => {
+          const ziel = funktion === "F9" ? eintrag.produkt.hilfeGateway() : eintrag.produkt.gateway;
+          return ziel.ausfuehren(sitzungLokal, { ...anfrage, funktion });
+        },
+        { parameter },
+      );
       return Object.freeze({
         ok: true,
         modus: "gemini_gateway",

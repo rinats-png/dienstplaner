@@ -400,3 +400,41 @@ export function monatsTeil(feldObj, monat) {
 export function hatMonatsTeile(feldObj) {
   return !!(feldObj && typeof feldObj === "object" && MONATSTEILE.has(feldObj));
 }
+
+/** Liefert für ein gemerktes Monatsfeld die Map(Monat -> eingefrorenes Scherbenfeld), sonst null. */
+export function monatsTeileMap(feldObj) {
+  if (!feldObj || typeof feldObj !== "object") return null;
+  return MONATSTEILE.get(feldObj) || null;
+}
+
+/**
+ * Tief einfrieren (gelesenes JSON: keine Zyklen) als Schritte-Generator (P42): iterativ ohne Rekursion,
+ * bietet alle TAKT besuchten Objekte/Schlüssel ein `yield` an. Schon eingefrorene Teilbäume werden in O(1) übersprungen.
+ * @param {any} wurzel @returns {Generator<void, any, void>}
+ */
+export function* tiefEinfrierenSchritte(wurzel) {
+  if (!wurzel || typeof wurzel !== "object" || Object.isFrozen(wurzel)) return wurzel;
+  const stapel = [wurzel];
+  const maske = TAKT - 1;
+  let n = 0;
+  while (stapel.length) {
+    const o = stapel.pop();
+    if (!o || typeof o !== "object" || Object.isFrozen(o)) continue;
+    Object.freeze(o);
+    if (Array.isArray(o)) {
+      for (let i = 0; i < o.length; i++) {
+        const v = o[i];
+        if (v && typeof v === "object" && !Object.isFrozen(v)) stapel.push(v);
+        if ((++n & maske) === 0) yield;
+      }
+    } else {
+      const ks = Object.keys(o);
+      for (let i = 0; i < ks.length; i++) {
+        const v = o[ks[i]];
+        if (v && typeof v === "object" && !Object.isFrozen(v)) stapel.push(v);
+        if ((++n & maske) === 0) yield;
+      }
+    }
+  }
+  return wurzel;
+}

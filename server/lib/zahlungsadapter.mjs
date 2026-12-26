@@ -156,32 +156,64 @@ const ISO_ZEIT_RE = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?
 const STEUERZEICHEN_RE = /[\u0000-\u001F\u007F]/; // eslint-disable-line no-control-regex
 const IBAN_GRUND_RE = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
 const IBAN_LAENGEN = Object.freeze({
-  DE: 22,
+  AD: 24,
   AT: 20,
-  CH: 21,
-  NL: 18,
-  FR: 27,
-  ES: 24,
-  IT: 27,
   BE: 16,
-  LU: 20,
-  PL: 28,
+  BG: 22,
+  CH: 21,
+  CY: 28,
+  CZ: 24,
+  DE: 22,
   DK: 18,
-  SE: 24,
+  EE: 20,
+  ES: 24,
   FI: 18,
-  PT: 25,
-  IE: 22,
-  NO: 15,
+  FR: 27,
   GB: 22,
+  GR: 27,
+  HR: 21,
+  HU: 28,
+  IE: 22,
+  IS: 26,
+  IT: 27,
   LI: 21,
+  LT: 20,
+  LU: 20,
+  LV: 21,
+  MC: 27,
+  MT: 31,
+  NL: 18,
+  NO: 15,
+  PL: 28,
+  PT: 25,
+  RO: 24,
+  SE: 24,
+  SI: 19,
+  SK: 24,
+  SM: 27,
+  VA: 22,
 });
 const IBAN_START_RE = /(?:^|[^A-Za-z0-9])([A-Za-z]{2}(?:[\s\u00A0-]*\d){2})/g;
-const BIC_RE = /^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/;
+const BIC_RE = /^[A-Z]{4}([A-Z]{2})[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/;
+const BIC_RESERVIERTE_LAENDER_RE = /^(?:AA|OO|Q[M-Z]|X[A-Z]|ZZ|EU|UN)$/;
 const SEPA_REF_RE = /^[A-Za-z0-9+?:().,' -]{1,35}$/;
+const IDEMPOTENZ_SCHLUESSEL_RE = /^[A-Za-z0-9._:-]{8,128}$/;
 const GLAEUBIGER_ID_RE = /^[A-Z]{2}(\d{2})[A-Z0-9]{3}([A-Za-z0-9]{1,28})$/;
+const SEPA_INAKTIV_ABLAUF_MONATE = 36;
+const BEKANNTE_TEST_IBANS = new Set([
+  "DE89370400440532013000",
+  "DE12500105170648489890",
+  "DE02120300000000202051",
+  "DE44500105175407324931",
+  "AT611904300234573201",
+  "NL91ABNA0417164300",
+]);
+const PLATZHALTER_FIRMA_RE = /\b(?:platzhalter|muster|synth|synthetik|dummy|beispiel|demo)\b/i;
+const PLATZHALTER_SECRET_RE = /^(?:synth|test|mock|dummy|demo|beispiel|platzhalter|changeme|secret|key|token)(?:$|[-_.:0-9])/i;
+const PLATZHALTER_HOST_RE = /(?:^|\.)(?:example|invalid|test|localhost|local|internal)$|(?:^|\.)example\.(?:com|org|net)$/i;
 
 function glaeubigerIdMod97Gueltig(roh) {
-  if (typeof roh !== "string" || roh.length > 35) return false;
+  if (typeof roh !== "string" || roh.length > 35 || STEUERZEICHEN_RE.test(roh)) return false;
   const m = GLAEUBIGER_ID_RE.exec(roh);
   if (!m) return false;
   const pruefziffer = Number(m[1]);
@@ -195,6 +227,48 @@ function glaeubigerIdMod97Gueltig(roh) {
     else return false;
   }
   return rest === 1;
+}
+
+/**
+ * Normalisiert und validiert eine BIC nach ISO 9362 (8 oder 11 Zeichen, ohne
+ * Steuerzeichen, innere Leerzeichen oder reservierte ISO-3166-1-Privatcodes).
+ * @param {unknown} roh
+ * @returns {string | null}
+ */
+export function bicNormalisieren(roh) {
+  if (typeof roh !== "string" || STEUERZEICHEN_RE.test(roh)) return null;
+  const kompakt = roh.trim().toUpperCase();
+  if (!kompakt) return null;
+  const m = BIC_RE.exec(kompakt);
+  if (!m) return null;
+  if (BIC_RESERVIERTE_LAENDER_RE.test(m[1])) return null;
+  return kompakt;
+}
+
+/**
+ * Normalisiert und validiert eine SEPA-Gläubiger-ID inkl. EPC-MOD-97-Prüfziffer.
+ * @param {unknown} roh
+ * @returns {string | null}
+ */
+export function glaeubigerIdNormalisieren(roh) {
+  if (typeof roh !== "string" || STEUERZEICHEN_RE.test(roh)) return null;
+  const kompakt = roh.trim().toUpperCase();
+  if (!kompakt || !glaeubigerIdMod97Gueltig(kompakt)) return null;
+  return kompakt;
+}
+
+function kalenderMonateAddieren(datum, monate) {
+  if (!datumGueltig(datum) || !Number.isInteger(monate) || monate < 0) return null;
+  const j = Number(datum.slice(0, 4));
+  const m = Number(datum.slice(5, 7));
+  const t = Number(datum.slice(8, 10));
+  const zielMonatIndex = (m - 1) + monate;
+  const zielJahr = j + Math.floor(zielMonatIndex / 12);
+  if (zielJahr > 9999) return null;
+  const zielMonat = (zielMonatIndex % 12) + 1;
+  const letzter = new Date(Date.UTC(zielJahr, zielMonat, 0)).getUTCDate();
+  const d = new Date(Date.UTC(zielJahr, zielMonat - 1, Math.min(t, letzter)));
+  return d.toISOString().slice(0, 10);
 }
 
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
@@ -370,8 +444,8 @@ function ibanMod97(iban) {
  * @returns {string | null}
  */
 export function ibanNormalisieren(roh) {
-  if (typeof roh !== "string") return null;
-  const kompakt = roh.replace(/[\s\u00A0]+/g, "").toUpperCase();
+  if (typeof roh !== "string" || STEUERZEICHEN_RE.test(roh)) return null;
+  const kompakt = roh.replace(/[ \u00A0]+/g, "").toUpperCase();
   if (!IBAN_GRUND_RE.test(kompakt)) return null;
   const land = kompakt.slice(0, 2);
   if (Object.hasOwn(IBAN_LAENGEN, land) && kompakt.length !== IBAN_LAENGEN[land]) return null;
@@ -526,16 +600,139 @@ export function zahlungsadapterVertragPruefen(adapter) {
   };
 }
 
+function istSynthetischesGeheimnis(s, minLaenge = 24) {
+  if (typeof s !== "string" || STEUERZEICHEN_RE.test(s)) return true;
+  const t = s.trim();
+  if (t.length < minLaenge) return true;
+  if (PLATZHALTER_SECRET_RE.test(t)) return true;
+  if (new Set(t).size < 6) return true;
+  return false;
+}
+
+function istMusterGlaeubigerId(gid) {
+  const norm = glaeubigerIdNormalisieren(gid);
+  if (!norm) return true;
+  const national = norm.slice(7);
+  if (/^0+$/.test(national) || /^9+$/.test(national) || /^0?9{6,}$/.test(national)) return true;
+  return false;
+}
+
+/**
+ * Prüft sämtliche Voraussetzungen für einen echten Zahlungsbetrieb strikt
+ * fail-closed (harte Code-Sperren + echte Betreiber-Bankdaten + echte PSP-Zugangsdaten).
+ * Gibt ausschließlich Booleans und feste Blocker-Codes zurück — niemals Secrets, IBANs oder URLs.
+ * @param {{
+ *   betreiber?: Record<string, any> | null,
+ *   psp?: Record<string, any> | null,
+ *   synthetischeIbans?: Iterable<string>,
+ * }} [konfig]
+ */
+export function liveZahlungVoraussetzungenPruefen(konfig = {}) {
+  const cfg = istObjekt(konfig) ? konfig : {};
+  const bt = istObjekt(cfg.betreiber) ? cfg.betreiber : {};
+  const psp = istObjekt(cfg.psp) ? cfg.psp : {};
+  const synthSet = new Set(BEKANNTE_TEST_IBANS);
+  if (cfg.synthetischeIbans && typeof cfg.synthetischeIbans[Symbol.iterator] === "function") {
+    for (const x of cfg.synthetischeIbans) {
+      const n = ibanNormalisieren(x);
+      if (n) synthSet.add(n);
+    }
+  }
+
+  /** @type {string[]} */
+  const blocker = [];
+  if (!LIVE_ZAHLUNG_FREIGEGEBEN) blocker.push("LIVE_ZAHLUNG_FREIGEGEBEN_FALSE");
+  if (!BUCHUNG_AKTIV) blocker.push("BUCHUNG_AKTIV_FALSE");
+
+  const gegruendet = bt.gruendungsstatus === "gegruendet";
+  if (!gegruendet) blocker.push("BETREIBER_NICHT_GEGRUENDET");
+
+  const firma = textSauber(bt.firma, 300);
+  const firmaEcht = Boolean(firma && !PLATZHALTER_FIRMA_RE.test(firma));
+  if (!firmaEcht) blocker.push(firma ? "BETREIBER_FIRMA_PLATZHALTER" : "BETREIBER_FIRMA_FEHLT");
+
+  const btIban = ibanNormalisieren(bt.iban);
+  const ibanEcht = Boolean(btIban && !synthSet.has(btIban));
+  if (!ibanEcht) blocker.push("BETREIBER_IBAN_FEHLT_ODER_SYNTHETISCH");
+
+  const btBic = bicNormalisieren(bt.bic);
+  // ISO 9362: 8. Zeichen '0' kennzeichnet Test-&-Training-BICs (nicht live-fähig).
+  const bicEcht = Boolean(btBic && btBic[7] !== "0");
+  if (!bicEcht) blocker.push("BETREIBER_BIC_TEST_ODER_UNGUELTIG");
+
+  const btGid = glaeubigerIdNormalisieren(bt.glaeubigerId ?? bt.glaubigerId);
+  const gidEcht = Boolean(btGid && !istMusterGlaeubigerId(btGid));
+  if (!gidEcht) blocker.push("BETREIBER_GLAEUBIGER_ID_MUSTER_ODER_UNGUELTIG");
+
+  const betreiberBankBereit = gegruendet && firmaEcht && ibanEcht && bicEcht && gidEcht;
+
+  let urlEcht = false;
+  if (typeof psp.basisUrl === "string" && psp.basisUrl.trim() && !STEUERZEICHEN_RE.test(psp.basisUrl)) {
+    try {
+      const parsed = new URL(psp.basisUrl.trim());
+      const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase().replace(/\.+$/, "");
+      urlEcht = parsed.protocol === "https:"
+        && !parsed.username
+        && !parsed.password
+        && !parsed.search
+        && !parsed.hash
+        && Boolean(host)
+        && !PLATZHALTER_HOST_RE.test(host)
+        && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)
+        && !host.includes(":");
+    } catch {
+      urlEcht = false;
+    }
+  }
+  if (!urlEcht) blocker.push("PSP_URL_PLATZHALTER_ODER_UNGUELTIG");
+
+  const apiEcht = !istSynthetischesGeheimnis(psp.apiSchluessel, 24);
+  if (!apiEcht) blocker.push("PSP_API_SCHLUESSEL_SYNTHETISCH_ODER_SCHWACH");
+
+  const hookEcht = !istSynthetischesGeheimnis(psp.webhookGeheimnis, 24);
+  if (!hookEcht) blocker.push("PSP_WEBHOOK_GEHEIMNIS_SYNTHETISCH_ODER_SCHWACH");
+
+  const getrennteSchluessel = typeof psp.apiSchluessel === "string"
+    && typeof psp.webhookGeheimnis === "string"
+    && psp.apiSchluessel.trim() !== ""
+    && psp.apiSchluessel.trim() === psp.webhookGeheimnis.trim();
+  if (getrennteSchluessel) blocker.push("PSP_SCHLUESSEL_IDENTISCH");
+
+  const pspBereit = urlEcht && apiEcht && hookEcht && !getrennteSchluessel;
+  const bereitFuerLive = Boolean(LIVE_ZAHLUNG_FREIGEGEBEN)
+    && Boolean(BUCHUNG_AKTIV)
+    && betreiberBankBereit
+    && pspBereit
+    && blocker.length === 0;
+
+  return Object.freeze({
+    ok: bereitFuerLive,
+    bereitFuerLive,
+    liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
+    buchungAktiv: BUCHUNG_AKTIV,
+    betreiberBankBereit,
+    pspBereit,
+    code: bereitFuerLive ? "LIVE_BEREIT" : ADAPTER_FEHLERCODES.LIVE_GESPERRT,
+    blocker: Object.freeze(blocker),
+  });
+}
+
 /**
  * Produktiver Default-Einstieg: liefert fail-closed KEINEN Live-Adapter,
- * solange die kommerzielle Freigabe nicht im Code erteilt ist.
+ * solange die kommerzielle Freigabe nicht im Code erteilt ist oder echte
+ * Betreiber-Bank-/PSP-Zugangsdaten fehlen.
+ * @param {Record<string, any>} [konfig]
  */
-export function produktiverZahlungsadapterHolen() {
+export function produktiverZahlungsadapterHolen(konfig = {}) {
+  const vor = liveZahlungVoraussetzungenPruefen(konfig);
   return {
     ok: false,
     aktiv: false,
     liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
     buchungAktiv: BUCHUNG_AKTIV,
+    betreiberBankBereit: vor.betreiberBankBereit,
+    pspBereit: vor.pspBereit,
+    blocker: [...vor.blocker],
     adapter: null,
     code: ADAPTER_FEHLERCODES.LIVE_GESPERRT,
     fehler: "Kein aktiver Live-Zahlungsadapter freigegeben (LIVE_ZAHLUNG_FREIGEGEBEN = false, buchungAktiv = false).",
@@ -558,14 +755,26 @@ function rechnungNormalisieren(r) {
   }
 
   let bruttoCent = null;
+  const gesetzteBetraege = [];
   if (r.bruttoCent !== undefined && r.bruttoCent !== null) {
-    if (typeof r.bruttoCent === "number" && Number.isSafeInteger(r.bruttoCent) && Math.abs(r.bruttoCent) <= BETRAG_MAX_CENT) {
-      bruttoCent = r.bruttoCent;
+    if (typeof r.bruttoCent !== "number" || !Number.isSafeInteger(r.bruttoCent) || Math.abs(r.bruttoCent) > BETRAG_MAX_CENT) {
+      return null;
     }
-  } else if (typeof r.bruttoEuro === "number") {
-    bruttoCent = euroZuCentExakt(r.bruttoEuro);
-  } else if (typeof r.brutto === "number") {
-    bruttoCent = euroZuCentExakt(r.brutto);
+    gesetzteBetraege.push(r.bruttoCent === 0 ? 0 : r.bruttoCent);
+  }
+  if (r.bruttoEuro !== undefined && r.bruttoEuro !== null) {
+    const c = euroZuCentExakt(r.bruttoEuro);
+    if (c === null) return null;
+    gesetzteBetraege.push(c);
+  }
+  if (r.brutto !== undefined && r.brutto !== null) {
+    const c = euroZuCentExakt(r.brutto);
+    if (c === null) return null;
+    gesetzteBetraege.push(c);
+  }
+  if (gesetzteBetraege.length > 0) {
+    if (gesetzteBetraege.some((c) => c !== gesetzteBetraege[0])) return null;
+    bruttoCent = gesetzteBetraege[0];
   }
 
   const art = r.art === "storno" ? "storno" : "rechnung";
@@ -585,7 +794,7 @@ function rechnungNormalisieren(r) {
   }
 
   if (!nummer || !mandantId || bruttoCent === null) return null;
-  if (art === "rechnung" && bruttoCent < 0) return null;
+  if (art === "rechnung" && (bruttoCent < 0 || bereitsGezahltCent > bruttoCent)) return null;
   if (art === "storno" && bruttoCent > 0) return null;
   return {
     id: typeof r.id === "string" ? r.id : null,
@@ -1035,6 +1244,8 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
   const mandate = new Map();
   /** @type {Map<string, string>} */
   const mandatFingerabdruecke = new Map();
+  /** @type {Map<string, string>} */
+  const mandatLetzteNutzung = new Map();
   /** @type {Map<string, any>} */
   const vorabankuenigungen = new Map();
   /** @type {Map<string, any>} */
@@ -1076,7 +1287,9 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       return fehler(ADAPTER_FEHLERCODES.VERFAHREN_UNGUELTIG, "Mandate gelten ausschließlich für sepa_lastschrift.");
     }
     const mandantId = textSauber(eingabe.mandantId, 120);
-    if (!mandantId) return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "mandantId fehlt oder ist ungültig.");
+    if (!mandantId || enthaeltIbanMuster(mandantId)) {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "mandantId fehlt, ist ungültig oder enthält eine Klartext-IBAN.");
+    }
     const mandatReferenz = textSauber(eingabe.mandatReferenz, 35);
     if (!mandatReferenz || !SEPA_REF_RE.test(mandatReferenz) || enthaeltIbanMuster(mandatReferenz)) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "mandatReferenz fehlt, entspricht nicht dem SEPA-Format (max. 35 Zeichen) oder enthält eine Klartext-IBAN.");
@@ -1100,8 +1313,8 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "zeichnungsDatum darf nicht in der Zukunft liegen.");
     }
     const kontoinhaber = textSauber(eingabe.kontoinhaber, 70);
-    if (!kontoinhaber) {
-      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "kontoinhaber fehlt oder ist zu lang (max. 70 Zeichen).");
+    if (!kontoinhaber || enthaeltIbanMuster(kontoinhaber)) {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "kontoinhaber fehlt, ist zu lang (max. 70 Zeichen) oder enthält eine Klartext-IBAN.");
     }
     const ibanNorm = ibanNormalisieren(eingabe.iban);
     if (!ibanNorm) {
@@ -1113,25 +1326,33 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
         return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "BIC muss ein Text sein.");
       }
       if (eingabe.bic.trim() !== "") {
-        const bicNorm = eingabe.bic.trim().toUpperCase();
-        if (!BIC_RE.test(bicNorm)) {
+        if (!bicNormalisieren(eingabe.bic)) {
           return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "BIC ist ungültig.");
         }
         bicGueltig = true;
       }
     }
     let glaubigerId = null;
-    if (eingabe.glaubigerId !== undefined && eingabe.glaubigerId !== null) {
-      if (typeof eingabe.glaubigerId !== "string") {
-        return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "Gläubiger-ID muss ein Text sein.");
+    const hatGlaubigerId = eingabe.glaubigerId !== undefined && eingabe.glaubigerId !== null;
+    const hatGlaeubigerId = eingabe.glaeubigerId !== undefined && eingabe.glaeubigerId !== null;
+    if (hatGlaubigerId && typeof eingabe.glaubigerId !== "string") {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "Gläubiger-ID muss ein Text sein.");
+    }
+    if (hatGlaeubigerId && typeof eingabe.glaeubigerId !== "string") {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "Gläubiger-ID muss ein Text sein.");
+    }
+    const gAlt = hatGlaubigerId && eingabe.glaubigerId.trim() !== "" ? eingabe.glaubigerId.trim() : null;
+    const gNeu = hatGlaeubigerId && eingabe.glaeubigerId.trim() !== "" ? eingabe.glaeubigerId.trim() : null;
+    if (gAlt !== null && gNeu !== null && gAlt.toUpperCase() !== gNeu.toUpperCase()) {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "glaubigerId und glaeubigerId widersprechen sich.");
+    }
+    const gRoh = gNeu ?? gAlt;
+    if (gRoh !== null) {
+      const g = glaeubigerIdNormalisieren(gRoh);
+      if (!g) {
+        return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "Gläubiger-ID entspricht nicht dem SEPA-Format (inkl. MOD-97-Prüfziffer).");
       }
-      if (eingabe.glaubigerId.trim() !== "") {
-        const g = eingabe.glaubigerId.trim().toUpperCase();
-        if (!glaeubigerIdMod97Gueltig(g)) {
-          return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "Gläubiger-ID entspricht nicht dem SEPA-Format (inkl. MOD-97-Prüfziffer).");
-        }
-        glaubigerId = g;
-      }
+      glaubigerId = g;
     }
     let kontoreferenz = null;
     if (eingabe.kontoreferenz !== undefined && eingabe.kontoreferenz !== null) {
@@ -1302,6 +1523,11 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     if (mandat.gueltigBis && stichtag > mandat.gueltigBis) {
       return { ok: true, gueltig: false, grund: "Mandat ist zum Stichtag abgelaufen.", mandat: klon(mandat) };
     }
+    const ankerNutzung = mandatLetzteNutzung.get(mandatReferenz) || mandat.aktivierungsDatum || mandat.zeichnungsDatum;
+    const inaktivBis = kalenderMonateAddieren(ankerNutzung, SEPA_INAKTIV_ABLAUF_MONATE);
+    if (!inaktivBis || stichtag > inaktivBis) {
+      return { ok: true, gueltig: false, grund: "Mandat ist nach 36 Monaten ohne Nutzung abgelaufen.", mandat: klon(mandat) };
+    }
     return { ok: true, gueltig: true, grund: null, mandat: klon(mandat) };
   }
 
@@ -1319,8 +1545,9 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     const mandatReferenz = textSauber(eingabe.mandatReferenz, 35);
     const mandantId = textSauber(eingabe.mandantId, 120);
     const rechnungsNummer = textSauber(eingabe.rechnungsNummer, 60);
-    if (!vorabankuenigungId || !mandatReferenz || !mandantId || !rechnungsNummer) {
-      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "vorabankuenigungId, mandatReferenz, mandantId und rechnungsNummer sind erforderlich.");
+    if (!vorabankuenigungId || !mandatReferenz || !mandantId || !rechnungsNummer
+      || enthaeltIbanMuster(vorabankuenigungId) || enthaeltIbanMuster(mandantId) || enthaeltIbanMuster(rechnungsNummer)) {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "vorabankuenigungId, mandatReferenz, mandantId und rechnungsNummer sind erforderlich und dürfen keine Klartext-IBAN enthalten.");
     }
     const waehrung = eingabe.waehrung === undefined ? "EUR" : eingabe.waehrung;
     if (waehrung !== "EUR") {
@@ -1375,6 +1602,11 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     if (pruefung.mandat.gueltigBis && faelligkeitsDatum > pruefung.mandat.gueltigBis) {
       return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, "Mandat ist zum Fälligkeitsdatum abgelaufen.");
     }
+    const ankerVorab = mandatLetzteNutzung.get(mandatReferenz) || pruefung.mandat.aktivierungsDatum || pruefung.mandat.zeichnungsDatum;
+    const inaktivBisVorab = kalenderMonateAddieren(ankerVorab, SEPA_INAKTIV_ABLAUF_MONATE);
+    if (!inaktivBisVorab || faelligkeitsDatum > inaktivBisVorab) {
+      return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, "Mandat ist zum Fälligkeitsdatum nach 36 Monaten ohne Nutzung abgelaufen.");
+    }
 
     const jetztIso = zeitAus(eingabe.jetztIso);
     const eintrag = {
@@ -1414,13 +1646,14 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       return fehler(ADAPTER_FEHLERCODES.VERFAHREN_UNGUELTIG, "Einzüge sind ausschließlich für sepa_lastschrift zulässig.");
     }
     const idempotenzSchluessel = textSauber(eingabe.idempotenzSchluessel, 128);
-    if (!idempotenzSchluessel || idempotenzSchluessel.length < 8) {
-      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "idempotenzSchluessel fehlt oder ist zu kurz (mind. 8 Zeichen).");
+    if (!idempotenzSchluessel || !IDEMPOTENZ_SCHLUESSEL_RE.test(idempotenzSchluessel) || enthaeltIbanMuster(idempotenzSchluessel)) {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "idempotenzSchluessel fehlt, enthält unzulässige Zeichen/Klartext-IBAN oder ist zu kurz (8..128 ASCII-Zeichen).");
     }
     const mandantId = textSauber(eingabe.mandantId, 120);
     const rechnungsNummer = textSauber(eingabe.rechnungsNummer, 60);
     const endeZuEndeId = textSauber(eingabe.endeZuEndeId, 35);
-    if (!mandantId || !rechnungsNummer || !endeZuEndeId || !SEPA_REF_RE.test(endeZuEndeId) || enthaeltIbanMuster(endeZuEndeId)) {
+    if (!mandantId || !rechnungsNummer || !endeZuEndeId || !SEPA_REF_RE.test(endeZuEndeId)
+      || enthaeltIbanMuster(mandantId) || enthaeltIbanMuster(rechnungsNummer) || enthaeltIbanMuster(endeZuEndeId)) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "mandantId, rechnungsNummer oder endeZuEndeId ist ungültig.");
     }
     const waehrung = eingabe.waehrung === undefined ? "EUR" : eingabe.waehrung;
@@ -1482,6 +1715,12 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     if (mandatPruef.mandat.gueltigBis && faelligkeitsDatum > mandatPruef.mandat.gueltigBis) {
       auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatReferenz, rechnungsNummer }, jetztIso);
       return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, "Mandat ist zum Fälligkeitsdatum abgelaufen.");
+    }
+    const ankerEinzug = mandatLetzteNutzung.get(mandatReferenz) || mandatPruef.mandat.aktivierungsDatum || mandatPruef.mandat.zeichnungsDatum;
+    const inaktivBisEinzug = kalenderMonateAddieren(ankerEinzug, SEPA_INAKTIV_ABLAUF_MONATE);
+    if (!inaktivBisEinzug || faelligkeitsDatum > inaktivBisEinzug) {
+      auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatReferenz, rechnungsNummer }, jetztIso);
+      return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, "Mandat ist zum Fälligkeitsdatum nach 36 Monaten ohne Nutzung abgelaufen.");
     }
 
     if (!vorabankuenigungId) {
@@ -1564,6 +1803,10 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     };
     einzuege.set(einzugId, einzug);
     idempotenz.set(idempotenzSchluessel, { signatur, einzugId });
+    const bisherigeNutzung = mandatLetzteNutzung.get(mandatReferenz);
+    if (!bisherigeNutzung || einreichungsDatum > bisherigeNutzung) {
+      mandatLetzteNutzung.set(mandatReferenz, einreichungsDatum);
+    }
     auditAnhaengen("einzug_angestossen", mandantId, {
       einzugId,
       mandatReferenz,
@@ -1583,8 +1826,8 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     const ereignisId = textSauber(eingabe.ereignisId, 120);
     const einzugId = textSauber(eingabe.einzugId, 80);
     const typ = eingabe.typ;
-    if (!ereignisId || !einzugId) {
-      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "ereignisId und einzugId sind erforderlich.");
+    if (!ereignisId || !einzugId || enthaeltIbanMuster(ereignisId) || enthaeltIbanMuster(einzugId)) {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "ereignisId und einzugId sind erforderlich und dürfen keine Klartext-IBAN enthalten.");
     }
     if (!EREIGNIS_TYPEN.includes(typ)) {
       return fehler(ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG, `Unbekannter Ereignistyp. Erlaubt: ${EREIGNIS_TYPEN.join(", ")}.`);

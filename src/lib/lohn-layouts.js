@@ -45,7 +45,7 @@ export function kodiereWindows1252(text) {
   const bytes = [];
   const ersetzt = [];
   let gelesen = "";
-  for (const z of String(text)) {
+  for (const z of String(text).normalize("NFC")) {
     const u = /** @type {number} */ (z.codePointAt(0));
     let b;
     if (u < 0x80 || (u >= 0xA0 && u <= 0xFF)) b = u;
@@ -58,7 +58,7 @@ export function kodiereWindows1252(text) {
 }
 
 /** Stunden als Text mit dem Dezimaltrenner des Layouts, immer zwei Stellen, nie mit Tausendertrennzeichen. */
-const stunden = (v, dezimal) => (Math.round(v * 100) / 100).toFixed(2).replace(".", dezimal);
+const stunden = (v, dezimal) => ((Math.round(v * 100) / 100) || 0).toFixed(2).replace(".", dezimal);
 
 /** Die Zeilen der Datei in fester Reihenfolge (Personalnummer, Lohnart) — dieselbe wie die Standarddatei. */
 const geordnet = (m, ym, wahl) => datevSaetze(m, ym, wahl).slice().sort(datevReihenfolge);

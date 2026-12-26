@@ -559,6 +559,9 @@ export const GRENZEN = {
   altplanupload: { versuche: 20, fenster: 60, sperre: 60, failClosed: true },
   /* Einsatzauswertung (N08C): je PERSON; die Leitung ruft Person und Monat von Hand ab. */
   einsatzauswertung: { versuche: 60, fenster: 60, sperre: 60 },
+  /* Zahlungsstatus- und Rabattabfragen (W19-P2-01): eigene Lesearten je Person/Sitzung statt stillem Durchfall. */
+  zahlungsstatus: { versuche: 60, fenster: 60, sperre: 60 },
+  rabatte:        { versuche: 60, fenster: 60, sperre: 60 },
   /* Mitbestimmungs-Workflow (PB-29): je PERSON; Anlegen, Vorlegen und Entscheiden von Hand, 30 je Minute reichen weit. */
   mitbestimmung: { versuche: 30, fenster: 60, sperre: 60 },
   /* Ausfall-Vorschlag (WP-I20): je PERSON; jede Anfrage rechnet die Ersatzsuche, von Hand ausgelöst, 20 je Minute reichen weit. */
@@ -1211,8 +1214,10 @@ export async function gesamtGrenze(art) {
 }
 
 export async function bremse(art, kennung, ziel, optionen = {}) {
-  const basisG = GRENZEN[art];
-  if (!basisG) return { frei: true };
+  const bekannt = typeof art === "string" && Object.prototype.hasOwnProperty.call(GRENZEN, art);
+  /* W19-P2-01: kein stummer Fail-Open-Durchfall bei unbekannter Bremsart — sicherer Rückfall auf „lesen“. */
+  const basisG = bekannt ? GRENZEN[art] : GRENZEN.lesen;
+  const artSchluessel = bekannt ? art : `unbekannt:${String(art || "leer").slice(0, 40)}`;
   /* Eigene Grenze dieses Aufrufs (WP-47b: Lesebremse nach Bestandsgröße).
      Alles andere — Fenster, Sperre, failClosed — bleibt die der Art. */
   /* Erst abrunden, dann mindestens 1: eine Grenze von 0 würde jeden Aufruf sperren,
@@ -1229,10 +1234,10 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
   const jetzt = Math.floor(jetztMs / 1000);
   const lage = fensterLage(jetztMs, g.fenster);
   const fenster = lage.index;
-  const basis = `${art}:${kennung}`;
+  const basis = `${artSchluessel}:${kennung}`;
   const schluessel = `${basis}:${fenster}`;
   const vorigSchluessel = `${basis}:${fenster - 1}`;
-  const sperreSchluessel = `sperre:${art}:${kennung}`;
+  const sperreSchluessel = `sperre:${artSchluessel}:${kennung}`;
 
   /* Der Speicherzähler zählt genau einmal je Aufruf — im Normalweg wie im
      Ausfall, egal an welcher Stelle die Ablage wirft. */
@@ -1264,7 +1269,7 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
       if (e && /** @type {any} */ (e).code) {
         if (!g.failClosed) throw e;
         const fehler = String(/** @type {any} */ (e).message || e).slice(0, 120);
-        ausfallMelden(art, fehler);
+        ausfallMelden(artSchluessel, fehler);
         return { frei: false, wartet: g.sperre, grund: "gesperrt", fehler };
       }
       gesperrt = undefined;
@@ -1288,7 +1293,7 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
        dauerhaft, sondern bremsen nur für dieses Fenster — sonst könnte
        jemand einen fremden Betrieb absichtlich lahmlegen, indem er dessen
        Zugang mit Fehlversuchen bombardiert. */
-    const w = optionen?.nurHerkunft === true ? null : WEITERE[art];
+    const w = optionen?.nurHerkunft === true || !bekannt ? null : WEITERE[art];
     if (w) {
       if (w.ziel && ziel) {
         const zl = fensterLage(jetztMs, w.ziel.fenster);
@@ -1373,7 +1378,7 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
          so lange. Für einen ehrlichen Nutzer, der sich einmal vertippt,
          ändert sich nichts — für einen Angreifer wird jeder weitere Anlauf
          teurer als der vorige. */
-      const bisher = (await s.get(`stufe:${art}:${kennung}`, { type: "json" })) || { n: 0 };
+      const bisher = (await s.get(`stufe:${artSchluessel}:${kennung}`, { type: "json" })) || { n: 0 };
       /* Die Stufe verfällt (SI-P7): Eine Stufe je `stufeVerfall` Sekunden seit dem ENDE der letzten Sperre. Ohne das stiege
          sie hinter einem Stations-NAT mit gelegentlichen Tippfehlern über Tage auf die längste Sperre, weil gelungene
          Anmeldungen sie nicht mehr zurücksetzen. Ein Angreifer, der ohne Pause weiter anrennt, steigt weiter bis `max`.
@@ -1389,7 +1394,7 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
       lokalSperreSetzen(basis, { bis: jetzt + dauer, stufe });
       await s.setJSON(sperreSchluessel, { bis: jetzt + dauer, seit: jetzt, stufe });
       vorlaeufigeSperre = null;
-      if (g.steigend) await s.setJSON(`stufe:${art}:${kennung}`,
+      if (g.steigend) await s.setJSON(`stufe:${artSchluessel}:${kennung}`,
         { n: Math.min(stufe + 1, 12), zuletzt: jetzt, ende: jetzt + dauer });
       /* Die Strafe tragen Sperre und Stufe. Der Zählstand wird geleert —
          sonst zählte das vorige Fenster nach Ablauf der Sperre gleitend
@@ -1397,14 +1402,14 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
          wieder gesperrt, doppelt so lange. Erst NACH dem Schreiben der
          Sperre: Scheitert es, bleibt der Speicherzähler die einzige
          Erinnerung (catch unten). */
-      await zaehlerLeeren(s, art, kennung, fenster);
+      await zaehlerLeeren(s, artSchluessel, kennung, fenster);
       /* `vermerke`: die Ziel-/Gesamtvermerke dieses abgewiesenen Aufrufs (R-A2-1R, Review #536). Bewusst NICHT
          `zurueck` — bestehende Aufrufer (vermerkeZuruecknehmen/entlasten mit einem gesperrten Ergebnis) bleiben
          unverändert; nur wer ausdrücklich will, nimmt sie zurück (einladung.mjs). */
       return { frei: false, wartet: dauer, grund: "zu viele Versuche", stufe, vermerke: zurueck };
     }
     /* Gelegentlich aufräumen, damit die Vermerke nicht mitwachsen. */
-    if (Math.random() < 0.02) alteFensterRaeumen(s, art, fenster).catch(() => {});
+    if (Math.random() < 0.02) alteFensterRaeumen(s, artSchluessel, fenster).catch(() => {});
     /* W190 (F5): `eigen` — genau die Vermerke DIESES Aufrufs je Herkunft (Ablage und Prozessspeicher), für
        eigeneVermerkeZuruecknehmen. Nie die anderer Aufrufe. */
     return { frei: true, uebrig: Math.max(0, Math.floor(g.versuche - stand.n)), zurueck,
@@ -1420,7 +1425,7 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
        fallen weg (dafür gibt es die Notbremse). Der Betrieb läuft weiter,
        solange niemand die Grenze reißt. */
     const fehler = String(e && /** @type {any} */ (e).message || e).slice(0, 120);
-    ausfallMelden(art, fehler);
+    ausfallMelden(artSchluessel, fehler);
     const n = lokalGezaehlt();
     if (n > g.versuche)
       return { frei: false, wartet: g.sperre, grund: "zu viele Versuche", fehler };

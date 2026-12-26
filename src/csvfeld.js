@@ -15,6 +15,7 @@
  * @returns {string}
  */
 export const csvFeld = (v) => {
+  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
   const s = String(v == null ? "" : v);
   return /[";\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
@@ -34,8 +35,9 @@ export const csvFeld = (v) => {
  * @returns {string}
  */
 export const csvText = (v) => {
+  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
   const s = String(v == null ? "" : v);
-  const t = /^[\t\r]|^\s*[=+\-@]/.test(s) ? `'${s}` : s;
+  const t = /^(?:[\s\u0000]*[=+\-@]|[ \u00A0\u0000]*[\t\r])/.test(s) ? `'${s}` : s; // eslint-disable-line no-control-regex
   return /[,\t]/.test(t) ? `"${t.replace(/"/g, '""')}"` : csvFeld(t);
 };
 

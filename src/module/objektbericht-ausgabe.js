@@ -29,6 +29,7 @@ import { objektberichtDaten, objektberichtCsv, objektberichtVerdichtung, OBJEKTB
 import { WACHBUCH_ARTEN } from "../../server/lib/modul-wachbuch.mjs";
 import { modulAktiv } from "../../server/lib/branchenmodule.mjs";
 import { lade } from "../lib/download.js";
+import { sichererDateiname } from "../lib/dateiname.js";
 import { objektberichtLesen, sitzungsToken, zugangsdaten } from "../speicher.js";
 import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, meldungZeile, statusZeile } from "./modul-pflege.js";
 
@@ -203,7 +204,7 @@ export async function objektberichtAusgabeServer(k, wahl, { lesen = objektberich
     if (!csv || typeof csv.name !== "string" || typeof csv.inhalt !== "string" || typeof csv.typ !== "string") {
       return { fehler: T.serverUnvollstaendig };
     }
-    return laden(csv.name, csv.inhalt, csv.typ)
+    return laden(sichererDateiname(csv.name, "objektbericht.csv"), csv.inhalt, csv.typ)
       ? { status: T.gespeichertServer, quelle: "server", hinweise: Array.isArray(d.hinweise) ? d.hinweise : [] }
       : { fehler: T.fehlgeschlagen };
   } catch (e) {

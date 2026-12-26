@@ -26,7 +26,7 @@
 import { createHash } from "node:crypto";
 import { BETRIEB } from "./sicht.mjs";
 import { MONATSFELDER, monatVon } from "./scherben.mjs";
-import { synchron, TAKT } from "./nachgeben.mjs";
+import { synchron, TAKT, monatsTeileMap } from "./nachgeben.mjs";
 import { teilwegAn, planNachtragAn, antragSegmentweiseAn } from "./schalter.mjs";
 import { istFest } from "./fest.mjs";
 
@@ -311,6 +311,52 @@ const MASKE = TAKT - 1;
    werden einmal gerechnet und gemerkt. Dieselben Werte wie ohne Merken — version() und stabil() rechnen sie. */
 const VERSION_FEST = new WeakMap();
 const TEXTE_FEST = new WeakMap();
+const STABIL_TEIL = new WeakMap();
+
+/** Wie stabil(x), aber kooperativ in Schritten mit TAKT-Yields (P42). Kleine Blätter (<= 16 Primitive) direkt per stabil(). */
+function* stabilSchritte(x, z) {
+  if (x === undefined) return "null";
+  if (x === null || typeof x !== "object") return JSON.stringify(x);
+  if (Array.isArray(x)) {
+    let out = "[";
+    for (let i = 0; i < x.length; i++) {
+      if (i) out += ",";
+      const e = x[i];
+      out += e === undefined ? "null" : (e === null || typeof e !== "object" ? JSON.stringify(e) : yield* stabilSchritte(e, z));
+      if ((++z.n & MASKE) === 0) yield;
+    }
+    return `${out}]`;
+  }
+  const ks = Object.keys(x).sort();
+  let out = "{";
+  let erst = true;
+  for (let i = 0; i < ks.length; i++) {
+    const k = ks[i];
+    const v = x[k];
+    if (v === undefined) continue;
+    let sv;
+    if (v === null || typeof v !== "object") {
+      sv = JSON.stringify(v);
+    } else if (!Array.isArray(v)) {
+      const vks = Object.keys(v);
+      let klein = vks.length <= 16;
+      if (klein) {
+        for (let j = 0; j < vks.length; j++) {
+          const vv = v[vks[j]];
+          if (vv !== null && typeof vv === "object") { klein = false; break; }
+        }
+      }
+      sv = klein ? stabil(v) : yield* stabilSchritte(v, z);
+    } else {
+      sv = yield* stabilSchritte(v, z);
+    }
+    out += erst ? `${JSON.stringify(k)}:${sv}` : `,${JSON.stringify(k)}:${sv}`;
+    erst = false;
+    if ((++z.n & MASKE) === 0) yield;
+  }
+  return `${out}}`;
+}
+
 function versionAuchFest(x) {
   if (!istFest(x)) return version(x);
   let v = VERSION_FEST.get(x);
@@ -322,6 +368,22 @@ function versionAuchFest(x) {
 function* monatsTexte(w) {
   const fest = istFest(w);
   if (fest) { const g = TEXTE_FEST.get(w); if (g) return g; }
+  const z = { n: 0 };
+  const teile = monatsTeileMap(w);
+  if (teile) {
+    const texte = new Map();
+    for (const [monat, o] of teile) {
+      let t = STABIL_TEIL.get(o);
+      if (t === undefined) {
+        t = yield* stabilSchritte(o, z);
+        STABIL_TEIL.set(o, t);
+      }
+      texte.set(monat, t);
+      yield;
+    }
+    if (fest) TEXTE_FEST.set(w, texte);
+    return texte;
+  }
   const je = new Map();
   const ks = Object.keys(w);
   for (let i = 0; i < ks.length; i++) {
@@ -333,7 +395,7 @@ function* monatsTexte(w) {
     o[k] = w[k];
   }
   const texte = new Map();
-  for (const [monat, o] of je) { texte.set(monat, stabil(o)); yield; }
+  for (const [monat, o] of je) { texte.set(monat, yield* stabilSchritte(o, z)); yield; }
   if (fest) TEXTE_FEST.set(w, texte);
   return texte;
 }

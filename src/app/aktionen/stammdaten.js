@@ -265,7 +265,7 @@ export function aktionenStammdaten(k) {
       exportTabelle: (name, zeilen) => {
         const inhalt = tabelleCSV(zeilen);
         /* W5 (Exportwege): Dateiname mit Umlauten (dateiTeil), Zeichensatz ausdrücklich. */
-        const datei = `${dateiTeil(sitz.mandant.name)}_${name}.csv`;
+        const datei = `${dateiTeil(sitz.mandant.name)}_${dateiTeil(name)}.csv`;
         if (lade(datei, inhalt, "text/csv;charset=utf-8")) melde(`${zeilen.length} Zeilen ausgegeben.`);
         else setAusgabe({ titel: name, inhalt });
       },

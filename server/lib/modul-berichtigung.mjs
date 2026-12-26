@@ -46,7 +46,12 @@ export const NACH_ABSCHLUSS_TEXT = "Berichtigung nach Abschluss";
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => istObjekt(o) && Object.prototype.hasOwnProperty.call(o, k);
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
-const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function kanonisch(x) {
+  if (x === undefined || x === null || typeof x !== "object") return JSON.stringify(x === undefined ? null : x);
+  if (Array.isArray(x)) return `[${x.map(kanonisch).join(",")}]`;
+  return `{${Object.keys(x).filter((k) => x[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${kanonisch(x[k])}`).join(",")}}`;
+}
+const gleich = (a, b) => kanonisch(a) === kanonisch(b);
 const kopie = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -58,13 +63,7 @@ export function berichtigtText(am) {
   return `berichtigt am ${d}.${m}.${j} (Art. 16)`;
 }
 
-/**
- * Prüfwert eines gespeicherten Werts (W86): erkennt eine spätere Änderung des Originals, ohne den Wert selbst zu speichern.
- * Kein Geheimnis und kein Schutz gegen Absicht (der Wert liegt ohnehin daneben) — nur der Vergleich. Rein (auch im Browser).
- * @param {any} wert
- */
-export function originalPruefwert(wert) {
-  const t = JSON.stringify(wert === undefined ? null : wert);
+function pruefwertAusText(t) {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
   for (let i = 0; i < t.length; i++) {
     const c = t.charCodeAt(i);
@@ -75,6 +74,16 @@ export function originalPruefwert(wert) {
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   return `p1:${(h2 >>> 0).toString(16).padStart(8, "0")}${(h1 >>> 0).toString(16).padStart(8, "0")}`;
 }
+
+/**
+ * Prüfwert eines gespeicherten Werts (W86): erkennt eine spätere Änderung des Originals, ohne den Wert selbst zu speichern.
+ * Kein Geheimnis und kein Schutz gegen Absicht (der Wert liegt ohnehin daneben) — nur der Vergleich. Rein (auch im Browser).
+ * @param {any} wert
+ */
+export function originalPruefwert(wert) {
+  return pruefwertAusText(kanonisch(wert));
+}
+const originalPruefwertRoh = (wert) => pruefwertAusText(JSON.stringify(wert === undefined ? null : wert));
 export const UEBERHOLT_TEXT = "überholt — der Datensatz wurde nach der Berichtigung geändert; der Nachtrag wirkt nicht mehr";
 /** Opus-Nachtrag W86: ein Nachtrag ohne Prüfwert (vor W86 angelegt) ist nicht „geändert“, sondern nicht prüfbar. */
 export const UNPRUEFBAR_TEXT = "nicht prüfbar — ohne Prüfwert des Originals erfasst; der Nachtrag wirkt nicht, bei Bedarf neu erfassen";
@@ -116,7 +125,9 @@ export function berichtigungenAbgleichen(m) {
 export function berichtigungWirkt(m, b) {
   if (!istObjekt(b) || b.ueberholt === true || typeof b.originalPruef !== "string") return false;
   const roh = istObjekt(m) ? m[b.feld] : undefined;
-  return istObjekt(roh) && hat(roh, b.schluessel) && originalPruefwert(roh[b.schluessel]) === b.originalPruef;
+  if (!istObjekt(roh) || !hat(roh, b.schluessel)) return false;
+  const w = roh[b.schluessel];
+  return originalPruefwert(w) === b.originalPruef || originalPruefwertRoh(w) === b.originalPruef;
 }
 
 /** Felder eines Moduls, die sich als Nachtrag berichtigen lassen: Personenfelder mit Wertschema. */

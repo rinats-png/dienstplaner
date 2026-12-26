@@ -121,7 +121,8 @@ export function tarifShadowAuswertung(spurZeilen, {
   zaehler = null,
   durchsetzung = tarifDurchsetzungModus(),
 } = {}) {
-  const modus = durchsetzung === "strikt" || durchsetzung === "aus" ? durchsetzung : "protokoll";
+  const normModus = typeof durchsetzung === "string" ? durchsetzung.trim().toLowerCase() : "";
+  const modus = normModus === "strikt" || normModus === "aus" ? normModus : "protokoll";
   const nachFunktion = new Map();
   const nachCode = new Map();
   const nachWeg = new Map();
@@ -309,13 +310,15 @@ export async function tarifZugriffListePruefen({
 
   let cacheFehler = false;
   try {
-    await preisCacheAusStoreLaden(store);
+    const cacheErg = await preisCacheAusStoreLaden(store);
+    if (cacheErg && cacheErg.ok === false) cacheFehler = true;
   } catch {
     cacheFehler = true;
   }
 
   /* Erst ohne Override bewerten, damit 503 bei Store-Fehler nur entsteht, wenn ohne Override wirklich gesperrt wäre. */
   let ohneOvWaereBlockiert = false;
+  let ersteBlockierteNr = null;
   for (const p of offen) {
     const vorab = pruefeTarifZugriff({
       betrieb,
@@ -328,12 +331,14 @@ export async function tarifZugriffListePruefen({
     });
     if (vorab.waereBlockiert) {
       ohneOvWaereBlockiert = true;
+      ersteBlockierteNr = p.funktionsNr;
       break;
     }
   }
 
+  const fehlerNr = ersteBlockierteNr || (offen[0] ? offen[0].funktionsNr : null);
   if (cacheFehler && durchsetzung === "strikt" && rolle !== "betreiber" && ohneOvWaereBlockiert) {
-    return block503(durchsetzung, offen[0] ? offen[0].funktionsNr : null);
+    return block503(durchsetzung, fehlerNr);
   }
 
   let kundenOverride = null;
@@ -344,7 +349,7 @@ export async function tarifZugriffListePruefen({
     });
     if (!ovErg.ok) {
       if (durchsetzung === "strikt" && ohneOvWaereBlockiert) {
-        return block503(durchsetzung, offen[0] ? offen[0].funktionsNr : null);
+        return block503(durchsetzung, fehlerNr);
       }
     } else if (ovErg.vertrag && ovErg.vertrag.aktuell && typeof ovErg.vertrag.aktuell === "object") {
       const akt = ovErg.vertrag.aktuell;

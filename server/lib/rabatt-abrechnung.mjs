@@ -224,7 +224,7 @@ export function vorschauPostenFuerMandant(mandant, monat, preisErgebnis = null, 
 export function basisKonditionenAusPreis(preisErgebnis, monat) {
   if (!preisErgebnis || typeof preisErgebnis !== "object" || !monatGueltig(monat)) return [];
   const g = preisErgebnis.gestaltung || {};
-  if (g.frei || g.ausgesetzt) return [];
+  if (g.frei || g.ausgesetzt || g.herkunft === "kunden_override") return [];
 
   if (g.herkunft === "sonderpreis") {
     const prozent = Math.round(Math.min(1, Math.max(0, Number(g.rabatt) || 0)) * 10000) / 100;

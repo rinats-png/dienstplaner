@@ -51,39 +51,63 @@ export async function registerLesen(store, opt = {}) {
   return { ok: true, register: roh, leer: false };
 }
 
+let schreibReihe = Promise.resolve();
+function schreibNacheinander(fn) {
+  const r = schreibReihe.then(fn, fn);
+  schreibReihe = r.catch(() => {});
+  return r;
+}
+
 /**
- * Schreibt nur ein unversehrtes Register. Mit `mitAnker`/`ankerPfad`/`zustandVerz` wird der externe Hash-Anker zuerst
- * lesend geprüft (Kürzung, Zurückrollen und Hash-Abweichung werfen vor dem Schreiben der Ablage), dann die Ablage
- * geschrieben und anschließend der Anker monoton und atomar fortgeschrieben. Scheitert das Fortschreiben des Ankers,
- * wird die Ablage best-effort auf den vorherigen Stand zurückgesetzt.
+ * Schreibt nur ein unversehrtes Register und überschreibt nie einen beschädigten oder längeren/abweichenden Stand.
+ * Mit `mitAnker`/`ankerPfad`/`zustandVerz` wird der externe Hash-Anker zuerst lesend geprüft (Kürzung, Zurückrollen und
+ * Hash-Abweichung werfen vor dem Schreiben der Ablage), dann die Ablage geschrieben und anschließend der Anker monoton
+ * und atomar fortgeschrieben. Scheitert das Fortschreiben des Ankers, wird die Ablage best-effort zurückgesetzt.
  * @param {any} store @param {any} register
  * @param {{mitAnker?: boolean, ankerPfad?: string, zustandVerz?: string, pfeffer?: string, am?: string}} [opt]
  */
-export async function registerSchreiben(store, register, opt = {}) {
-  if (!registerPruefen(register).ok) throw new Error("Regelregister: nicht unversehrt, nicht geschrieben");
-  const mitAnker = ankerGewuenscht(opt);
-  let vorher = undefined;
-  if (mitAnker) {
-    const ziel = await registerAnkerPfad(opt);
-    if (ziel) {
-      const anker = await registerAnkerLesen({ ...opt, ankerPfad: ziel });
-      if (anker !== null) {
-        const abgleich = registerAnkerPruefen(register, anker, { pfeffer: opt.pfeffer });
-        if (abgleich.ok !== true) throw new RegelregisterAnkerFehler(`Regelregister-Anker lehnt Stand ab (${abgleich.grund}).`);
+export function registerSchreiben(store, register, opt = {}) {
+  return schreibNacheinander(async () => {
+    if (!registerPruefen(register).ok) throw new Error("Regelregister: nicht unversehrt, nicht geschrieben");
+    const mitAnker = ankerGewuenscht(opt);
+    let vorher = undefined;
+    if (mitAnker) {
+      const ziel = await registerAnkerPfad(opt);
+      if (ziel) {
+        const anker = await registerAnkerLesen({ ...opt, ankerPfad: ziel });
+        if (anker !== null) {
+          const abgleich = registerAnkerPruefen(register, anker, { pfeffer: opt.pfeffer });
+          if (abgleich.ok !== true) throw new RegelregisterAnkerFehler(`Regelregister-Anker lehnt Stand ab (${abgleich.grund}).`);
+        }
+      }
+      try { vorher = await store.get(REGISTER_SCHLUESSEL, { type: "json" }); }
+      catch { throw new RegelregisterAnkerFehler("Regelregister: gespeicherter Stand nicht lesbar, nicht überschrieben."); }
+      if (vorher !== null && vorher !== undefined) {
+        const prVorher = registerPruefen(vorher);
+        if (prVorher.ok !== true) {
+          throw new RegelregisterAnkerFehler(`Regelregister: gespeicherter Stand nicht unversehrt (${prVorher.grund}), nicht überschrieben.`);
+        }
+        if (register.historie.length < vorher.historie.length) {
+          throw new RegelregisterAnkerFehler("Regelregister: Kürzung oder Rücksprung gegenüber gespeichertem Stand.");
+        }
+        for (let i = 0; i < vorher.historie.length; i++) {
+          if (register.historie[i].hash !== vorher.historie[i].hash) {
+            throw new RegelregisterAnkerFehler(`Regelregister: Hash-Abweichung bei Eintrag ${i + 1} gegenüber gespeichertem Stand.`);
+          }
+        }
       }
     }
-    vorher = await store.get(REGISTER_SCHLUESSEL, { type: "json" });
-  }
-  await store.setJSON(REGISTER_SCHLUESSEL, register);
-  if (mitAnker) {
-    try {
-      await registerAnkerSchreiben(register, opt);
-    } catch (e) {
+    await store.setJSON(REGISTER_SCHLUESSEL, register);
+    if (mitAnker) {
       try {
-        if (vorher === null || vorher === undefined) await store.delete(REGISTER_SCHLUESSEL);
-        else await store.setJSON(REGISTER_SCHLUESSEL, vorher);
-      } catch { /* Rollback best-effort; ursprünglichen Fehler nicht verschlucken */ }
-      throw e;
+        await registerAnkerSchreiben(register, opt);
+      } catch (e) {
+        try {
+          if (vorher === null || vorher === undefined) await store.delete(REGISTER_SCHLUESSEL);
+          else await store.setJSON(REGISTER_SCHLUESSEL, vorher);
+        } catch { /* Rollback best-effort; ursprünglichen Fehler nicht verschlucken */ }
+        throw e;
+      }
     }
-  }
+  });
 }

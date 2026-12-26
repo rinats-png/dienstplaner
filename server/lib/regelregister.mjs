@@ -29,7 +29,8 @@
    Keine rechtliche Festlegung: Frist, Rechtsgrundlage und Prüftag stammen vom Betreiber und werden nur dokumentiert.
    ========================================================================== */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { LOESCHREGELN, gesperrteArten, regelStatus } from "./loeschregeln.mjs";
 import { FRIST_GRENZEN, PLANDATEN_MINDEST, aufbewahrungFehler, fristen, vorschau } from "./aufbewahrung.mjs";
@@ -55,8 +56,8 @@ const JE_MAX = 500;
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
-const tagGueltig = (t) => typeof t === "string" && TAG.test(t) && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t
-  && !Number.isNaN(Date.parse(`${t}T00:00:00Z`));
+const tagGueltig = (t) => typeof t === "string" && TAG.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
+  && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
 const plusTage = (t, n) => {
   if (!tagGueltig(t) || !Number.isFinite(n)) return null;
   const d = new Date(Date.parse(`${t}T00:00:00Z`) + n * 86400000);
@@ -263,6 +264,7 @@ export function aenderungAnwenden(register, antrag, vor, { regeln = LOESCHREGELN
 
 /** Die am Stichtag geltende Fassung einer Regel (höchste Nummer mit gueltigAb ≤ heute), sonst null. */
 export function wirksameVersion(register, name, heute) {
+  if (!tagGueltig(heute)) return null;
   const v = objekt(register) && objekt(register.regeln) && hat(register.regeln, name) ? register.regeln[name].versionen : [];
   const gilt = (Array.isArray(v) ? v : []).filter((x) => x.gueltigAb <= heute);
   return gilt.length ? gilt[gilt.length - 1] : null;
@@ -294,6 +296,8 @@ export function registerAnsicht(register, regeln = LOESCHREGELN, heute) {
 export function wirksameRegeln(regeln, register, heute, { wirksam = REGELREGISTER_WIRKSAM, anker = null, pfeffer } = {}) {
   void LOESCHWIRKUNG_FREIGEGEBEN;
   if (wirksam !== true) return regeln;
+  if (!tagGueltig(heute))
+    throw new RegelregisterAnkerFehler("Ungültiger Stichtag für wirksameRegeln.");
   const prReg = registerPruefen(register);
   if (prReg.ok !== true)
     throw new RegelregisterAnkerFehler(`Regelregister nicht unversehrt (${prReg.grund}).`);
@@ -337,8 +341,18 @@ const ID_FORM = /^[0-9a-f]{32}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const ANKER_BEKANNT = new Set(["fassung", "id", "ids", "anzahl", "kopfHash", "hashes", "aktualisiert", "siegel"]);
 const zufall = () => randomBytes(16).toString("hex");
+const pfefferVorhanden = (p) => typeof p === "string" && p.trim() !== "";
 const pfefferJetzt = (p) => (p === undefined ? process.env.CENTRIC_PFEFFER || "" : p);
 const ankerSiegelSchluessel = (pfeffer) => createHash("sha256").update(`centric-regelregister-anker-v1:${pfefferJetzt(pfeffer)}`).digest();
+
+function umgebungsPfefferPruefen(opt = {}) {
+  const explizitPfad = (typeof opt.ankerPfad === "string" && opt.ankerPfad.trim())
+    || (typeof opt.zustandVerz === "string" && opt.zustandVerz.trim());
+  const umgebungZustand = typeof process.env.CENTRIC_ZUSTAND === "string" && process.env.CENTRIC_ZUSTAND.trim() !== "";
+  if (!explizitPfad && umgebungZustand && !pfefferVorhanden(opt.pfeffer === undefined ? process.env.CENTRIC_PFEFFER : opt.pfeffer)) {
+    throw new RegelregisterAnkerFehler("Regelregister-Anker nicht prüfbar (CENTRIC_PFEFFER fehlt oder ist leer bei gesetztem CENTRIC_ZUSTAND).");
+  }
+}
 
 export class RegelregisterAnkerFehler extends Error {
   /** @param {string} m */
@@ -430,12 +444,13 @@ export function registerAnkerPruefen(register, anker, { pfeffer } = {}) {
 /**
  * Zielpfad der Ankerdatei auflösen: `ankerPfad` > `zustandVerz` > `CENTRIC_ZUSTAND` (über `zustandsVerzeichnis()`).
  * Ohne Pfad und ohne gesetztes `CENTRIC_ZUSTAND`: `null` (strikt rückwärtskompatibel).
- * @param {{ankerPfad?: string, zustandVerz?: string}} [opt]
+ * @param {{ankerPfad?: string, zustandVerz?: string, pfeffer?: string}} [opt]
  */
-export async function registerAnkerPfad({ ankerPfad, zustandVerz } = {}) {
+export async function registerAnkerPfad({ ankerPfad, zustandVerz, pfeffer } = {}) {
   if (typeof ankerPfad === "string" && ankerPfad.trim()) return path.resolve(ankerPfad);
   if (typeof zustandVerz === "string" && zustandVerz.trim()) return path.join(path.resolve(zustandVerz), REGISTER_ANKER_DATEI);
   if (typeof process.env.CENTRIC_ZUSTAND === "string" && process.env.CENTRIC_ZUSTAND.trim()) {
+    umgebungsPfefferPruefen({ ankerPfad, zustandVerz, pfeffer });
     const { zustandsVerzeichnis } = await import("./schluesselepoche.mjs");
     try { return path.join(zustandsVerzeichnis(), REGISTER_ANKER_DATEI); }
     catch (e) { throw new RegelregisterAnkerFehler(/** @type {Error} */ (e).message); }
@@ -443,16 +458,30 @@ export async function registerAnkerPfad({ ankerPfad, zustandVerz } = {}) {
   return null;
 }
 
-/** Externen Anker lesen. `null`: nicht konfiguriert oder Datei fehlt. Unlesbar/beschädigt/falsches Siegel: wirft.
+/** Externen Anker lesen. `null`: nicht konfiguriert oder Datei fehlt. Unlesbar/beschädigt/falsches Siegel/Symlink: wirft.
  * @param {{ankerPfad?: string, zustandVerz?: string, pfeffer?: string}} [opt] */
 export async function registerAnkerLesen(opt = {}) {
   const ziel = await registerAnkerPfad(opt);
   if (!ziel) return null;
   let roh;
-  try { roh = await readFile(ziel, "utf8"); }
-  catch (e) {
+  let fh;
+  try {
+    const lst = await lstat(ziel);
+    if (lst.isSymbolicLink() || !lst.isFile()) {
+      throw new RegelregisterAnkerFehler(`Regelregister-Anker ${REGISTER_ANKER_DATEI} ist keine reguläre Datei.`);
+    }
+    fh = await open(ziel, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const st = await fh.stat();
+    if (!st.isFile() || st.dev !== lst.dev || st.ino !== lst.ino) {
+      throw new RegelregisterAnkerFehler(`Regelregister-Anker ${REGISTER_ANKER_DATEI} ist keine reguläre Datei.`);
+    }
+    roh = await fh.readFile("utf8");
+  } catch (e) {
+    if (e instanceof RegelregisterAnkerFehler) throw e;
     if (/** @type {any} */ (e).code === "ENOENT") return null;
     throw new RegelregisterAnkerFehler(`Regelregister-Anker nicht lesbar (${/** @type {any} */ (e).code || e}).`);
+  } finally {
+    if (fh) await fh.close();
   }
   let o = null;
   try { o = JSON.parse(roh); } catch { /* unten */ }

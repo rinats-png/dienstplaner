@@ -59,15 +59,20 @@ function kernFehler(e) {
   return null;
 }
 
-function creditsGesperrt(mandant) {
+export function creditsGesperrt(mandant) {
   const b = mandant && mandant.intelligenceBuchung;
-  if (!b || typeof b !== "object") return false;
+  if (b === undefined || b === null) return false;
+  if (typeof b !== "object" || Array.isArray(b)) return true;
+  if (b.zusatzpakete !== undefined && !Number.isInteger(b.zusatzpakete)) return true;
+  if (b.verbrauchCredits !== undefined && (typeof b.verbrauchCredits !== "number" || !Number.isFinite(b.verbrauchCredits) || b.verbrauchCredits < 0)) {
+    return true;
+  }
   const stand = geminiKundenCreditStand({
     tarifId: b.tarif,
-    zusatzpakete: Number.isInteger(b.zusatzpakete) ? b.zusatzpakete : 0,
-    verbrauchCredits: Number.isFinite(b.verbrauchCredits) ? b.verbrauchCredits : 0,
+    zusatzpakete: b.zusatzpakete === undefined ? 0 : b.zusatzpakete,
+    verbrauchCredits: b.verbrauchCredits === undefined ? 0 : b.verbrauchCredits,
   });
-  return !!stand && stand.gesperrt === true;
+  return !stand || stand.gesperrt === true;
 }
 
 function waehleDispatcher(optionen, mandant) {
@@ -86,7 +91,16 @@ function waehleDispatcher(optionen, mandant) {
   return null;
 }
 
-export default (req, kontext) => ausfallvorschlagBehandeln(req, AUSFALL_AN, kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {});
+export default (req, kontext) => ausfallvorschlagBehandeln(
+  req,
+  AUSFALL_AN,
+  kontext && (kontext.dispatcher || Number.isInteger(kontext.creditsFreigabe))
+    ? {
+        ...(kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {}),
+        ...(Number.isInteger(kontext.creditsFreigabe) ? { creditsFreigabe: kontext.creditsFreigabe } : {}),
+      }
+    : {},
+);
 
 /** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe AUSFALL_AN) @param {{ dispatcher?: any, creditsFreigabe?: number }} [optionen] */
 export async function ausfallvorschlagBehandeln(req, an = AUSFALL_AN, optionen = {}) {
@@ -139,19 +153,32 @@ export async function ausfallvorschlagBehandeln(req, an = AUSFALL_AN, optionen =
 
     const rumpf = await req.json().catch(() => null);
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
-    if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf) || Object.keys(rumpf).some((k) => k !== "ausfaelle"))
+    if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf)
+      || Object.getOwnPropertySymbols(rumpf).length > 0
+      || Object.keys(rumpf).some((k) => k !== "ausfaelle" && k !== "creditsFreigabe")
+      || !Object.hasOwn(rumpf, "ausfaelle")) {
       return antwort({ fehler: "Ungültig.", text: "Bitte nur die Ausfälle senden." }, 400);
+    }
+    const hatRumpfFreigabe = Object.hasOwn(rumpf, "creditsFreigabe") && rumpf.creditsFreigabe !== undefined;
+    if (hatRumpfFreigabe && (!Number.isInteger(rumpf.creditsFreigabe) || rumpf.creditsFreigabe < 0 || rumpf.creditsFreigabe > 40)) {
+      return antwort({ fehler: "Ungültig.", text: "Bitte eine gültige Credit-Freigabe (0 bis 40) senden." }, 400);
+    }
+    const creditsFreigabe = hatRumpfFreigabe
+      ? rumpf.creditsFreigabe
+      : (Number.isInteger(optionen && optionen.creditsFreigabe) && optionen.creditsFreigabe >= 0 && optionen.creditsFreigabe <= 40
+        ? optionen.creditsFreigabe
+        : undefined);
 
     const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
     /* RB-5: offene Krankmeldungsfälle gehören nicht in die Intelligence-Schicht. Der Weg liefert nur die Kennungen, die an dem Tag nie
        Kandidat sind — aus der Sicht der Rolle UND aus dem eigenen Betrieb (Vereinigung: im Zweifel wird mehr ausgeschlossen, nie weniger). */
     const ausgeschlossenAm = (sicht, tag) => [...offenePersonenAm(sicht, tag), ...offenePersonenAm(mandant, tag)];
     const r = await ausfallVorschlag({
-      sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => bestand, ausgeschlossenAm,
+      sitzung, anfrage: { ausfaelle: rumpf.ausfaelle }, heute: laufenderTag(), ladeBestand: async () => bestand, ausgeschlossenAm,
       schalter: { prozess: () => "an", laufzeit: () => (betriebOk ? "an" : "aus") },
       funktionenFreigegeben: ["F3"],
       dispatcher: waehleDispatcher(optionen, mandant),
-      creditsFreigabe: Number.isInteger(optionen && optionen.creditsFreigabe) ? optionen.creditsFreigabe : undefined,
+      creditsFreigabe,
     });
     return mitTarifHinweis(antwort(r), tarifAV.erg);
   } catch (e) {

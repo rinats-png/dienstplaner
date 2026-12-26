@@ -67,6 +67,7 @@ import { zugangseintraegeLage } from "./fruehere-kennungen.mjs";
 import { kontoWiderrufbuchLage, kontoWiderrufbuchUnklar } from "./kontowiderrufbuch.mjs";
 import { widerrufbuchSicherungPruefen } from "./widerrufbuchsicherung.mjs";
 import { loeschbuchGesund } from "./loeschbuch.mjs";
+import { basisUrlPruefen } from "./intelligence/transport/url-pruefung.mjs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { getStore, ablageWurzel } from "./ablage.mjs";
@@ -548,13 +549,23 @@ export function alarmGeber({ entprellungMs, wiederholungMs, senden }) {
   };
 }
 
+/** Prüft eine ausgehende Alarm-Webhook-URL gegen Nicht-HTTPS, Zugangsdaten und SSRF-Ziele (W19-P3-02). */
+export function alarmWebhookUrlPruefen(url) {
+  return basisUrlPruefen(url);
+}
+
 /** Webhook-Sender: POST JSON, 10 s Zeitgrenze, Fehler werden nur geloggt. */
-export function webhookSender(url) {
+export function webhookSender(url, { urlPruefen = alarmWebhookUrlPruefen } = {}) {
+  const pruef = typeof urlPruefen === "function" ? urlPruefen(url) : alarmWebhookUrlPruefen(url);
   return async (nachricht) => {
+    if (!pruef || !pruef.ok) {
+      console.error(`Alarm: Webhook-URL abgewiesen (${(pruef && "grund" in pruef && pruef.grund) || "UNGUELTIG"})`);
+      return;
+    }
     try {
       /* redirect: "error" (Review N2) — ein Alarm folgt keiner Umleitung zu
          einem anderen Ziel. */
-      const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" },
+      const r = await fetch(pruef.url, { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify(nachricht), redirect: "error", signal: AbortSignal.timeout(10000) });
       if (!r.ok) console.error(`Alarm: Webhook antwortete ${r.status}`);
     } catch (e) {
@@ -588,10 +599,17 @@ export function historienTakt({ store, fuehren, senden, eskalationMs }) {
  */
 export function ueberwachungStarten() {
   const a = alarmEinstellungen();
-  const kanalAn = /^https:\/\//i.test(a.webhook);
-  if (a.webhook && !kanalAn) console.error("Alarm: CENTRIC_ALARM_WEBHOOK muss mit https:// beginnen — Kanal aus.");
+  const webhookCheck = a.webhook ? alarmWebhookUrlPruefen(a.webhook) : { ok: false, grund: "URL_LEER" };
+  const kanalAn = webhookCheck.ok === true;
+  if (a.webhook && !kanalAn) {
+    const grund = "grund" in webhookCheck ? webhookCheck.grund : "UNGUELTIG";
+    const hinweis = grund === "NUR_HTTPS"
+      ? "muss mit https:// beginnen"
+      : `ungültiges Ziel (${grund})`;
+    console.error(`Alarm: CENTRIC_ALARM_WEBHOOK ${hinweis} — Kanal aus.`);
+  }
   const store = getStore({ name: "centric", consistency: "strong" });
-  const senden = kanaeleSender({ store, webhook: kanalAn ? webhookSender(a.webhook) : null });
+  const senden = kanaeleSender({ store, webhook: kanalAn && "url" in webhookCheck ? webhookSender(webhookCheck.url) : null });
   const geber = alarmGeber({ entprellungMs: a.entprellungMs, wiederholungMs: a.wiederholungMs, senden });
   const historie = historienTakt({ store, fuehren: historieFuehrer({ entprellungMs: a.entprellungMs }), senden, eskalationMs: ESKALATION_MS });
   let laeuft = false;

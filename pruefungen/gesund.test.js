@@ -423,12 +423,13 @@ describe("Alarm", () => {
     const empfangen = [];
     const srv = createServer((q, a) => { let t = ""; q.on("data", (d) => { t += d; }); q.on("end", () => { empfangen.push({ m: q.method, t }); a.end("ok"); }); });
     await new Promise((f) => srv.listen(0, "127.0.0.1", f));
+    const lokalErlaubt = { urlPruefen: (u) => ({ ok: true, url: u }) };
     try {
-      await G.webhookSender(`http://127.0.0.1:${srv.address().port}/haken`)({ dienst: "CENTRIC", art: "alarm" });
+      await G.webhookSender(`http://127.0.0.1:${srv.address().port}/haken`, lokalErlaubt)({ dienst: "CENTRIC", art: "alarm" });
       expect(empfangen).toHaveLength(1);
       expect(empfangen[0].m).toBe("POST");
       expect(JSON.parse(empfangen[0].t)).toEqual({ dienst: "CENTRIC", art: "alarm" });
-      await G.webhookSender("http://127.0.0.1:1/nix")({ a: 1 });   // wirft nicht
+      await G.webhookSender("http://127.0.0.1:1/nix", lokalErlaubt)({ a: 1 });   // wirft nicht
     } finally { await new Promise((f) => srv.close(f)); }
   });
 
@@ -439,8 +440,9 @@ describe("Alarm", () => {
     await new Promise((f) => ziel.listen(0, "127.0.0.1", f));
     const umleiter = createServer((_q, a) => { a.writeHead(307, { location: `http://127.0.0.1:${ziel.address().port}/x` }); a.end(); });
     await new Promise((f) => umleiter.listen(0, "127.0.0.1", f));
+    const lokalErlaubt = { urlPruefen: (u) => ({ ok: true, url: u }) };
     try {
-      await G.webhookSender(`http://127.0.0.1:${umleiter.address().port}/haken`)({ dienst: "CENTRIC" });
+      await G.webhookSender(`http://127.0.0.1:${umleiter.address().port}/haken`, lokalErlaubt)({ dienst: "CENTRIC" });
       expect(umgeleitetErreicht).toBe(0);
     } finally {
       await new Promise((f) => ziel.close(f));

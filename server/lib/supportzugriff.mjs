@@ -26,7 +26,8 @@
    ========================================================================== */
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdir, open, readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, mkdir, open } from "node:fs/promises";
 import path from "node:path";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
@@ -313,12 +314,26 @@ async function auditVerzeichnis(verz) {
  */
 export async function supportAuditLesen({ verz = undefined } = {}) {
   let roh;
+  let fh;
   try {
     const d = await auditVerzeichnis(verz);
-    roh = await readFile(path.join(d, SUPPORT_AUDIT_DATEI), "utf8");
+    const ziel = path.join(d, SUPPORT_AUDIT_DATEI);
+    const lst = await lstat(ziel);
+    if (lst.isSymbolicLink() || !lst.isFile()) {
+      throw new SupportzugriffFehler("Support-Audit-Protokoll ist keine reguläre Datei.", 503, "AUDIT_UNLESBAR");
+    }
+    fh = await open(ziel, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const st = await fh.stat();
+    if (!st.isFile() || st.dev !== lst.dev || st.ino !== lst.ino) {
+      throw new SupportzugriffFehler("Support-Audit-Protokoll ist keine reguläre Datei.", 503, "AUDIT_UNLESBAR");
+    }
+    roh = await fh.readFile("utf8");
   } catch (e) {
+    if (e instanceof SupportzugriffFehler) throw e;
     if (/** @type {any} */ (e).code === "ENOENT") return [];
     throw new SupportzugriffFehler("Support-Audit-Protokoll ist nicht lesbar.", 503, "AUDIT_UNLESBAR");
+  } finally {
+    if (fh) await fh.close();
   }
   const aus = [];
   let vor = "";
@@ -393,10 +408,11 @@ export async function supportAuditSchreiben(eintrag, { verz = undefined } = {}) 
 
 /** Audit-Einträge strikt für genau einen `(raum, mandantId)` (optional gefiltert nach `grantId`). */
 export async function supportAuditFuerMandant({ raum, mandantId, grantId = null, verz = undefined }) {
+  if (typeof raum !== "string" || !raum.trim() || typeof mandantId !== "string" || !mandantId.trim()) return [];
   const alle = await supportAuditLesen({ verz });
   return alle.filter((e) =>
-    e.raum === String(raum)
-    && e.mandantId === String(mandantId)
+    e.raum === raum
+    && e.mandantId === mandantId
     && (!grantId || e.grantId === String(grantId)));
 }
 
@@ -785,6 +801,53 @@ async function grantZustandPruefen(store, grant, { jetzt = jetztMs(), mandantVor
   }
 
   return { grant, mandant, aktiv: true, grund: null };
+}
+
+/**
+ * Prüft fail-closed, ob eine aktive §-19-Support-Freigabe für `(raum, mandantId)`
+ * und die gegebene Betreiber-Sitzung vorliegt (optional gebunden an `grantId`).
+ */
+export async function supportGrantAktivPruefen({
+  store,
+  raum,
+  mandantId,
+  grantId = null,
+  betreiberSitzung,
+  mandantVorab = undefined,
+  verz = undefined,
+}) {
+  const zielRaum = String(raum || "").trim();
+  const zielMandantId = String(mandantId || "").trim();
+  if (!store || typeof store.get !== "function" || !zielRaum || !zielMandantId) {
+    return { aktiv: false, grant: null, grund: "angaben-fehlen" };
+  }
+  const zielGrantId = typeof grantId === "string" ? grantId.trim() : "";
+  if (zielGrantId) {
+    if (!GRANT_ID_MUSTER.test(zielGrantId)) {
+      return { aktiv: false, grant: null, grund: "grant-ungueltig" };
+    }
+    const roh = await grantLesen(store, zielGrantId);
+    if (!roh || roh.raum !== zielRaum || roh.mandantId !== zielMandantId) {
+      return { aktiv: false, grant: null, grund: "grant-nicht-passend" };
+    }
+    if (!betreiberBerechtigungPasst(roh.berechtigung, betreiberSitzung)) {
+      return { aktiv: false, grant: null, grund: "falsche-berechtigung" };
+    }
+    const pruef = await grantZustandPruefen(store, roh, { mandantVorab, verz });
+    return { aktiv: Boolean(pruef.aktiv && pruef.grant), grant: pruef.grant, grund: pruef.grund || null };
+  }
+
+  const ids = await raumIndexLesen(store, zielRaum);
+  for (const id of ids) {
+    const roh = await grantLesen(store, id);
+    if (!roh || roh.raum !== zielRaum || roh.mandantId !== zielMandantId) continue;
+    if (!betreiberBerechtigungPasst(roh.berechtigung, betreiberSitzung)) continue;
+    const pruef = await grantZustandPruefen(store, roh, { mandantVorab, verz });
+    if (pruef.aktiv && pruef.grant) {
+      return { aktiv: true, grant: pruef.grant, grund: null };
+    }
+  }
+  return { aktiv: false, grant: null, grund: "kein-aktiver-grant" };
 }
 
 /**

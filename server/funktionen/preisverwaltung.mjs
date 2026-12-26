@@ -321,6 +321,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
     const sitzungLesenFn = typeof deps.sitzungLesenFn === "function" ? deps.sitzungLesenFn : arbeitssitzungLesen;
     const faktorPruefFn = typeof deps.betreiberFaktorFrischFn === "function" ? deps.betreiberFaktorFrischFn : null;
     const auditFn = typeof deps.protokollFn === "function" ? deps.protokollFn : protokoll;
+    const bremseFn = typeof deps.bremseFn === "function" ? deps.bremseFn : bremse;
     const sitzungErg = await sitzungLesenFn(req, { store });
     const s = sitzungErg && sitzungErg.sitzung;
     if (!s) return fehler(401, "NICHT_ANGEMELDET", "Nicht angemeldet.");
@@ -381,10 +382,8 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
       }
     }
 
-    if (methode !== "GET") {
-      const b = await bremse("schreiben", k);
-      if (!b.frei) return zuVielAntwort(b.wartet);
-    }
+    const b = await bremseFn(methode === "GET" ? "lesen" : "schreiben", k);
+    if (!b.frei) return zuVielAntwort(b.wartet);
 
     /* ---------- 1. Übersicht (alle 13 Bereiche / 7 Zustände / Historie) ---------- */
     if (pfad === "/api/preisverwaltung/uebersicht") {
@@ -895,4 +894,5 @@ export const config = {
     "/api/preisverwaltung/wachstumsschutz/override",
   ],
   rumpfMax: RUMPF_MAX_BYTES,
+  lesegrenze: true,
 };

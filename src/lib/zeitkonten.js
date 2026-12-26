@@ -36,8 +36,12 @@ export const grenzenVon = (m) => ({ warn: grenzeVon(m), hart: kontoGrenzen(m).ha
 export const grenzenText = (m) => { const g = grenzenVon(m);
   return `Grenze ± ${n1(g.warn)} h${g.hart !== null ? ` · harte Grenze ${n1(g.hart)} h` : ""}`; };
 
-/** Zahl als Text der Datei: deutsches Komma, feste Nachkommastellen, leer wenn nicht verfügbar. */
-export const dateiZahl = (v, stellen) => (fin(v) === null ? "" : v.toFixed(stellen).replace(".", ","));
+/** Zahl als Text der Datei: deutsches Komma, feste Nachkommastellen, leer wenn nicht verfügbar (nie „-0,0“ / „-0,00“). */
+export const dateiZahl = (v, stellen) => {
+  if (fin(v) === null) return "";
+  const f = 10 ** stellen;
+  return ((Math.round(v * f) / f) || 0).toFixed(stellen).replace(".", ",");
+};
 
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -127,7 +131,7 @@ export const UEBERSICHT_KOPF = ["Nachname", "Vorname", "Personalnummer", "Monat"
 /** Verlauf einer Person als Dateiinhalt (BOM, CRLF, Semikolon). Texte gegen Formel-Injection, Zahlen mit Komma. */
 export function kontoVerlaufCSV(p, zeilen) {
   const kopf = VERLAUF_KOPF.map(csvText).join(";");
-  return csvDatei([kopf, ...zeilen.map((z) => [csvText(p.nachname), csvText(p.vorname), csvText(p.personalnummer || ""), z.ym,
+  return csvDatei([kopf, ...zeilen.map((z) => [csvText(p.nachname), csvText(p.vorname), csvText(p.personalnummer || ""), csvText(z.ym),
     csvFeld(dateiZahl(z.soll, 2)), csvFeld(dateiZahl(z.ist, 2)), csvFeld(dateiZahl(z.veraenderung, 1)), csvFeld(dateiZahl(z.konto, 1)),
     csvText(z.hinweis)].join(";"))]);
 }
@@ -135,7 +139,7 @@ export function kontoVerlaufCSV(p, zeilen) {
 /** Übersicht eines Monats als Dateiinhalt. */
 export function zeitkontenCSV(zeilen, ym, grenze) {
   const kopf = UEBERSICHT_KOPF.map(csvText).join(";");
-  return csvDatei([kopf, ...zeilen.map((z) => [csvText(z.nachname), csvText(z.vorname), csvText(z.personalnummer), ym,
+  return csvDatei([kopf, ...zeilen.map((z) => [csvText(z.nachname), csvText(z.vorname), csvText(z.personalnummer), csvText(ym),
     csvFeld(dateiZahl(z.soll, 2)), csvFeld(dateiZahl(z.ist, 2)), csvFeld(dateiZahl(z.differenz, 2)), csvFeld(dateiZahl(z.konto, 1)),
     csvFeld(dateiZahl(grenze, 1)), csvText(z.status), csvText(z.hinweis)].join(";"))]);
 }

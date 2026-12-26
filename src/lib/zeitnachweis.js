@@ -114,7 +114,7 @@ export const NACHWEIS_KOPF = ["Nachname", "Vorname", "Personalnummer", "Datum", 
 /** Zeitnachweis eines Monats als Dateiinhalt (BOM, CRLF, Semikolon, Dezimalkomma; Freitext gegen Formel-Injection). */
 export function zeitnachweisCSV(p, zeilen) {
   const kopf = NACHWEIS_KOPF.map(csvText).join(";");
-  return csvDatei([kopf, ...zeilen.map((z) => [csvText(p.nachname), csvText(p.vorname), csvText(p.personalnummer || ""), z.datum, csvText(z.tag.split(" ")[0]),
+  return csvDatei([kopf, ...zeilen.map((z) => [csvText(p.nachname), csvText(p.vorname), csvText(p.personalnummer || ""), csvText(z.datum), csvText(z.tag.split(" ")[0]),
     csvText(z.art === "dienst" ? "Dienst" : "Abwesenheit"), csvText(z.bezeichnung), csvText(z.zeit),
     csvFeld(z.pause === null ? "" : String(z.pause)), csvFeld(dateiZahl(z.dauer, 2)), csvFeld(dateiZahl(z.zaehlt, 2)), csvText(z.status), csvText(z.hinweis)].join(";"))]);
 }

@@ -30,6 +30,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, open, readFile } from "node:fs/promises";
 import path from "node:path";
+import { ablageSchluessel, altHash } from "./codes.mjs";
 import { EpochenFehler, zustandsVerzeichnis } from "./schluesselepoche.mjs";
 import { vorgang } from "./schreibhalt.mjs";
 import { faktorEpoche, WIEDERHERSTELLUNG_ALPHABET } from "./zweifaktor.mjs";
@@ -317,7 +318,12 @@ export async function wr4VertrauenspersonHinterlegen({
     return { ok: false, grund: "Vier-Augen-Verstoß: Eine Person darf sich nicht selbst als Vertrauensperson hinterlegen." };
   }
   if (traeger) {
-    if (String(traeger.personId) === pId || gleichFest(String(traeger.zugangKennung || ""), zK) || gleichFest(String(traeger.faktorKennung || ""), fId)) {
+    const tPruef = traegerPruefen(traeger) || traeger;
+    const trAliase = traegerAliase(tPruef);
+    const vpA = vpAliase(pId, zK, fId);
+    if (mengenSchneidenSich(vpA.personen, trAliase.personen)
+      || mengenSchneidenSich(vpA.zugaenge, trAliase.zugaenge)
+      || mengenSchneidenSich(vpA.faktoren, trAliase.faktoren)) {
       return { ok: false, grund: "Vier-Augen-Verstoß: Vertrauensperson muss vom Träger und dessen Zugängen/Faktoren verschieden sein." };
     }
   }
@@ -445,14 +451,112 @@ export function wr4WirksamerStand(fall, ms, ep) {
   return fall.stand;
 }
 
+const betreiberCodeFaktorId = (schluessel) =>
+  createHash("sha256").update(`betreiber-code:${schluessel}`).digest("hex");
+
+function zugangVarianten(wert) {
+  const w = typeof wert === "string" ? wert.trim() : "";
+  if (!w) return [];
+  const aus = new Set([w]);
+  try {
+    const neu = ablageSchluessel(w);
+    if (neu) aus.add(neu);
+  } catch { /* ohne Pfeffer nur Alt-Hash */ }
+  try {
+    const alt = altHash(w);
+    if (alt) aus.add(alt);
+  } catch { /* leer */ }
+  return [...aus];
+}
+
+function personVarianten(personId, zVar) {
+  const p = typeof personId === "string" ? personId.trim() : "";
+  const aus = new Set(zVar.map((z) => `betreiber:${z}`));
+  if (p) {
+    aus.add(p);
+    if (p.startsWith("betreiber:")) {
+      for (const z of zugangVarianten(p.slice("betreiber:".length))) aus.add(`betreiber:${z}`);
+    }
+  }
+  return [...aus];
+}
+
+function mengenSchneidenSich(aListe, bListe) {
+  let treffer = false;
+  for (const a of aListe) {
+    for (const b of bListe) {
+      if (gleichFest(a, b)) treffer = true;
+    }
+  }
+  return treffer;
+}
+
+function traegerAliase(traeger) {
+  const zSet = new Set([
+    ...zugangVarianten(traeger && traeger.zugangKennung),
+    ...zugangVarianten(traeger && traeger.altZugangKennung),
+  ]);
+  const zVar = [...zSet];
+  const personen = personVarianten(traeger && traeger.personId, zVar);
+  const faktoren = new Set([
+    ...(traeger && traeger.id ? [String(traeger.id)] : []),
+    ...(traeger && traeger.faktorKennung ? [String(traeger.faktorKennung)] : []),
+    ...zVar.map((z) => betreiberCodeFaktorId(z)),
+  ]);
+  return { zugaenge: zVar, personen, faktoren: [...faktoren] };
+}
+
+function vpAliase(personId, zugangKennung, faktorId) {
+  const zVar = zugangVarianten(zugangKennung);
+  const personen = personVarianten(personId, zVar);
+  const faktoren = new Set([
+    ...(faktorId ? [String(faktorId)] : []),
+    ...zVar.map((z) => betreiberCodeFaktorId(z)),
+  ]);
+  return { zugaenge: zVar, personen, faktoren: [...faktoren] };
+}
+
+function vpImBuchGueltig(vp, buchEintraege, vorMs = Infinity) {
+  if (!vp || vp.status !== "aktiv") return { ok: false, grund: "Vertrauensperson ist nicht aktiv." };
+  const vpVerfahren = verfahrenGueltig(vp.verifikationsArt);
+  if (!vpVerfahren || vp.verifikationsArt !== vpVerfahren) {
+    return { ok: false, grund: "Unzulässige Verifikationsart der Vertrauensperson." };
+  }
+  const vpBuch = buchEintraege.find((e) => e.ereignis === "vp-hinterlegt" && e.vpId === vp.id);
+  if (!vpBuch) {
+    return { ok: false, grund: "Vertrauensperson ist nicht im externen WR-4-Vorgangsbuch bestätigt." };
+  }
+  if (vpBuch.verfahren !== vpVerfahren) {
+    return { ok: false, grund: "Verifikationsart der Vertrauensperson stimmt nicht mit dem Vorgangsbuch überein." };
+  }
+  if (vpBuch.akteur && String(vpBuch.akteur) === String(vp.personId)) {
+    return { ok: false, grund: "Vier-Augen-Verstoß: Selbstbenennung laut Vorgangsbuch." };
+  }
+  if (Number.isFinite(vorMs)) {
+    const buchZeitMs = Date.parse(vpBuch.zeit);
+    if (!Number.isFinite(vp.wirksamAbMs) || vp.wirksamAbMs >= vorMs
+      || !Number.isFinite(buchZeitMs) || buchZeitMs >= vorMs) {
+      return { ok: false, grund: "Vertrauensperson muss bereits vor Eröffnung des Falls hinterlegt gewesen sein." };
+    }
+  }
+  return { ok: true };
+}
+
 function traegerPruefen(traeger) {
   if (!traeger || typeof traeger !== "object") return null;
   const id = textKurz(traeger.id, 128);
   const personId = textKurz(traeger.personId, 128);
   const zugangKennung = textKurz(traeger.zugangKennung, 128);
+  const altZugangKennung = traeger.altZugangKennung ? textKurz(traeger.altZugangKennung, 128) : "";
   const faktorKennung = textKurz(traeger.faktorKennung || "keiner", 128);
   if (!id || !personId || !zugangKennung) return null;
-  return { id, personId, zugangKennung, faktorKennung };
+  return {
+    id,
+    personId,
+    zugangKennung,
+    ...(altZugangKennung && altZugangKennung !== zugangKennung ? { altZugangKennung } : {}),
+    faktorKennung,
+  };
 }
 
 function vierAugenVerstoss(vp, traeger, bestaetigung = null) {
@@ -460,9 +564,14 @@ function vierAugenVerstoss(vp, traeger, bestaetigung = null) {
   if (vp.status !== "aktiv") return "Vertrauensperson ist nicht aktiv.";
   const vpVerfahren = verfahrenGueltig(vp.verifikationsArt);
   if (!vpVerfahren || vp.verifikationsArt !== vpVerfahren) return "Unzulässige Verifikationsart der Vertrauensperson.";
-  if (String(vp.personId) === String(traeger.personId)) return "Vier-Augen-Verstoß: Träger darf nicht eigene Vertrauensperson sein.";
-  if (gleichFest(String(vp.zugangKennung), String(traeger.zugangKennung))) return "Vier-Augen-Verstoß: Zugänge müssen verschieden sein.";
-  if (gleichFest(String(vp.faktorId), String(traeger.faktorKennung))) return "Vier-Augen-Verstoß: Faktoren müssen verschieden sein.";
+  if (!vp.hinterlegtVon || String(vp.hinterlegtVon).trim() === String(vp.personId).trim()) {
+    return "Vier-Augen-Verstoß: Eine Person darf sich nicht selbst als Vertrauensperson hinterlegen.";
+  }
+  const trAliase = traegerAliase(traeger);
+  const vpA = vpAliase(vp.personId, vp.zugangKennung, vp.faktorId);
+  if (mengenSchneidenSich(vpA.personen, trAliase.personen)) return "Vier-Augen-Verstoß: Träger darf nicht eigene Vertrauensperson sein.";
+  if (mengenSchneidenSich(vpA.zugaenge, trAliase.zugaenge)) return "Vier-Augen-Verstoß: Zugänge müssen verschieden sein.";
+  if (mengenSchneidenSich(vpA.faktoren, trAliase.faktoren)) return "Vier-Augen-Verstoß: Faktoren müssen verschieden sein.";
   if (bestaetigung) {
     if (!gleichFest(String(bestaetigung.zugangKennung || ""), String(vp.zugangKennung))) return "Zugang der Vertrauensperson stimmt nicht.";
     if (bestaetigung.personId !== undefined && bestaetigung.personId !== null
@@ -473,8 +582,9 @@ function vierAugenVerstoss(vp, traeger, bestaetigung = null) {
     if (verfahrenGueltig(bestaetigung.verfahren) !== vpVerfahren) {
       return "Bestätigungsverfahren stimmt nicht mit der hinterlegten Verifikationsart der Vertrauensperson überein.";
     }
-    if (gleichFest(String(bestaetigung.zugangKennung || ""), String(traeger.zugangKennung))) return "Vier-Augen-Verstoß: Zugänge müssen verschieden sein.";
-    if (gleichFest(String(bestaetigung.faktorId || ""), String(traeger.faktorKennung))) return "Vier-Augen-Verstoß: Faktoren müssen verschieden sein.";
+    const bestA = vpAliase(bestaetigung.personId ?? vp.personId, bestaetigung.zugangKennung, bestaetigung.faktorId);
+    if (mengenSchneidenSich(bestA.zugaenge, trAliase.zugaenge)) return "Vier-Augen-Verstoß: Zugänge müssen verschieden sein.";
+    if (mengenSchneidenSich(bestA.faktoren, trAliase.faktoren)) return "Vier-Augen-Verstoß: Faktoren müssen verschieden sein.";
   }
   return null;
 }
@@ -503,7 +613,10 @@ export async function wr4FallEroeffnen({
       buchStand.eintraege.filter((e) => e.ereignis === "vp-widerrufen" && e.vpId).map((e) => e.vpId),
     );
     const register = await registerLesenIntern(store);
-    const aktiveVp = register.filter((v) => v.status === "aktiv" && !widerrufeneVps.has(v.id) && !vierAugenVerstoss(v, t));
+    const aktiveVp = register.filter((v) => v.status === "aktiv"
+      && !widerrufeneVps.has(v.id)
+      && vpImBuchGueltig(v, buchStand.eintraege).ok
+      && !vierAugenVerstoss(v, t));
     if (aktiveVp.length === 0) {
       return { ok: false, grund: "Keine aktive Vertrauensperson hinterlegt — Betreiber-Wiederherstellung bleibt gesperrt." };
     }
@@ -602,11 +715,8 @@ export async function wr4FallFreigeben({
     const register = await registerLesenIntern(store);
     const vp = register.find((v) => v.id === vpId);
     if (!vp) return { ok: false, grund: "Vertrauensperson nicht im Register hinterlegt." };
-    const vpBuch = buchStand.eintraege.find((e) => e.ereignis === "vp-hinterlegt" && e.vpId === vp.id);
-    if (!Number.isFinite(vp.wirksamAbMs) || vp.wirksamAbMs >= fall.eroeffnetMs
-      || (vpBuch && Number.isFinite(Date.parse(vpBuch.zeit)) && Date.parse(vpBuch.zeit) >= fall.eroeffnetMs)) {
-      return { ok: false, grund: "Vertrauensperson muss bereits vor Eröffnung des Falls hinterlegt gewesen sein." };
-    }
+    const buchPruef = vpImBuchGueltig(vp, buchStand.eintraege, fall.eroeffnetMs);
+    if (!buchPruef.ok) return { ok: false, grund: buchPruef.grund };
     const verstoss = vierAugenVerstoss(vp, fall.traeger, bestaetigung);
     if (verstoss) return { ok: false, grund: verstoss };
 
@@ -766,11 +876,8 @@ export async function wr4FreigabePruefenUndVormerken({
     }
     const vp = register.find((v) => v.id === vpId);
     if (!vp) return { ok: false, grund: "Die freigebende Vertrauensperson ist nicht mehr hinterlegt" };
-    const vpBuch = buchStand.eintraege.find((e) => e.ereignis === "vp-hinterlegt" && e.vpId === vp.id);
-    if (!Number.isFinite(vp.wirksamAbMs) || vp.wirksamAbMs >= fall.eroeffnetMs
-      || (vpBuch && Number.isFinite(Date.parse(vpBuch.zeit)) && Date.parse(vpBuch.zeit) >= fall.eroeffnetMs)) {
-      return { ok: false, grund: "Vertrauensperson war bei Falleröffnung noch nicht wirksam" };
-    }
+    const buchPruef = vpImBuchGueltig(vp, buchStand.eintraege, fall.eroeffnetMs);
+    if (!buchPruef.ok) return { ok: false, grund: buchPruef.grund };
     const freigabeVerfahren = verfahrenGueltig(fall.freigabe.verfahren);
     const vpVerfahren = verfahrenGueltig(vp.verifikationsArt);
     if (!freigabeVerfahren) {

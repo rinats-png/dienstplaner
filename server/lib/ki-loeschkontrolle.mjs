@@ -435,6 +435,9 @@ export function pruefeProtokollKette(eintraege) {
     if (!HASH_RE.test(e.hashVorher) || !HASH_RE.test(e.hash)) {
       return { ok: false, fehlerIndex: i };
     }
+    if (e.id !== undefined && seqAusLogId(e.id) !== BigInt(i + 1)) {
+      return { ok: false, fehlerIndex: i };
+    }
     if (e.hashVorher !== erwartetVorher) return { ok: false, fehlerIndex: i };
     const { hash, ...rest } = e;
     if (logHashBerechnen(rest) !== hash) return { ok: false, fehlerIndex: i };
@@ -445,9 +448,10 @@ export function pruefeProtokollKette(eintraege) {
 
 /** CSV-Zelle mit Formelinjektionsschutz (OWASP). */
 function csvZelle(wert) {
+  if (typeof wert === "number") return Number.isFinite(wert) ? String(wert) : "";
   const roh = wert === null || wert === undefined ? "" : String(wert);
-  const sicher = /^[=+\-@\t\r]/.test(roh) ? `'${roh}` : roh;
-  if (/[",\r\n]/.test(sicher)) return `"${sicher.replace(/"/g, '""')}"`;
+  const sicher = /^(?:[\s\u0000]*[=+\-@]|[ \u00A0\u0000]*[\t\r])/.test(roh) ? `'${roh}` : roh; // eslint-disable-line no-control-regex
+  if (/[",;\t\r\n]/.test(sicher)) return `"${sicher.replace(/"/g, '""')}"`;
   return sicher;
 }
 
@@ -502,7 +506,7 @@ const ERLAUBT_EXPORT = new Set(["format", "raumRef", "betriebHash"]);
 /**
  * Erzeugt den KI-Löschkontroll-Dienst auf Basis eines injizierten Stores.
  * @param {{
- *   store: { get: Function, setJSON: Function, list: Function },
+ *   store: { get: Function, setJSON: Function, list: Function, delete?: Function },
  *   unterSperre?: (raum: string, arbeit: () => Promise<any>) => Promise<any>,
  *   jetzt?: () => number,
  *   zufallId?: () => string,
@@ -545,18 +549,22 @@ export function erzeugeKiLoeschkontrolle(o) {
   async function protokollAnhaengen(eintragBasis) {
     const arbeit = async () => {
       const now = jetztGueltigLesen();
-      let seq = ++lokaleSeq;
+      let seq;
       let hashVorher = null;
       if (hashKette) {
         const kopf = await store.get(LOESCH_LOG_KOPF_SCHLUESSEL, { type: "json" });
         if (kopf === null || kopf === undefined) {
           hashVorher = NULL_HASH;
+          seq = 1;
         } else if (kopfGueltig(kopf)) {
           hashVorher = kopf.hash;
-          if (kopf.seq >= seq) seq = kopf.seq + 1;
+          seq = kopf.seq + 1;
         } else {
           throw new LoeschkontrolleFehler("KI_LK_SPEICHER", "Prüfprotokoll-Kopf beschädigt.");
         }
+        lokaleSeq = seq;
+      } else {
+        seq = ++lokaleSeq;
       }
       const rand = randomBytes(4).toString("hex");
       const id = `${String(Math.max(0, Math.floor(now))).padStart(13, "0")}-${String(seq).padStart(6, "0")}-${rand}`;
@@ -579,9 +587,17 @@ export function erzeugeKiLoeschkontrolle(o) {
       const eintrag = hashKette
         ? { ...basis, hashVorher, hash: logHashBerechnen({ ...basis, hashVorher }) }
         : basis;
-      await store.setJSON(`${LOESCH_PRAEFIX_LOG}${id}`, eintrag);
+      const logKey = `${LOESCH_PRAEFIX_LOG}${id}`;
+      await store.setJSON(logKey, eintrag);
       if (hashKette) {
-        await store.setJSON(LOESCH_LOG_KOPF_SCHLUESSEL, { version: 1, hash: eintrag.hash, seq });
+        try {
+          await store.setJSON(LOESCH_LOG_KOPF_SCHLUESSEL, { version: 1, hash: eintrag.hash, seq });
+        } catch (e) {
+          if (typeof store.delete === "function") {
+            try { await store.delete(logKey); } catch { /* Best-Effort-Rollback gegen Ketten-Fork */ }
+          }
+          throw e;
+        }
       }
       return tief({ ...eintrag });
     };
@@ -1313,6 +1329,9 @@ export function erzeugeKiLoeschkontrolle(o) {
       if (!nurErlaubteKeys(roh, erlaubteLogKeys)) {
         throw new LoeschkontrolleFehler("KI_LK_SPEICHER", "Unzulässiges Feld im Prüfprotokoll.");
       }
+      if (typeof roh.id !== "string" || `${LOESCH_PRAEFIX_LOG}${roh.id}` !== k) {
+        throw new LoeschkontrolleFehler("KI_LK_SPEICHER", "Prüfprotokolleintrag passt nicht zum Schlüssel.");
+      }
       alleEintraege.push(roh);
     }
 
@@ -1323,8 +1342,8 @@ export function erzeugeKiLoeschkontrolle(o) {
         if (alleEintraege.length > 0) kette = { ok: false, fehlerIndex: alleEintraege.length - 1 };
       } else if (!kopfGueltig(kopf)) {
         kette = { ok: false, fehlerIndex: alleEintraege.length };
-      } else if (alleEintraege.length === 0) {
-        kette = { ok: false, fehlerIndex: 0 };
+      } else if (alleEintraege.length === 0 || alleEintraege.length !== kopf.seq) {
+        kette = { ok: false, fehlerIndex: Math.max(0, alleEintraege.length - 1) };
       } else {
         const letzter = alleEintraege[alleEintraege.length - 1];
         const letzterSeq = seqAusLogId(letzter.id);

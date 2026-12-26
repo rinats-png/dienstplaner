@@ -31,6 +31,22 @@ const zeit = (t) => (typeof t === "string" && TAG.test(t) && !Number.isNaN(Date.
   && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t ? Date.parse(`${t}T00:00:00Z`) : null);
 const mandantStimmt = (r, mandantId) => r.mandantId !== null && r.mandantId !== undefined && String(r.mandantId) === mandantId;
 
+/**
+ * Raum- und Mandantenbindung für depotweite Rechnungs- und Rabatteinträge (P0 W11/W19):
+ * Einträge mit gesetztem `raum` gehören ausschließlich zu diesem Datenraum.
+ * Alt-Einträge ohne `raum` sind nur lesbar, wenn die `mandantId` eindeutig in genau
+ * einem Datenraum existiert (`einzelRaum === true`); bei mehrdeutigen oder unlesbaren
+ * Räumen wird fail-closed abgewiesen.
+ */
+export function eintragPasstZuRaum(eintrag, raum, mandantId, einzelRaum = false) {
+  if (!eintrag || typeof eintrag !== "object") return false;
+  if (!mandantStimmt(eintrag, mandantId)) return false;
+  if (!raum) return true;
+  const er = typeof eintrag.raum === "string" && eintrag.raum.trim() ? eintrag.raum.trim() : null;
+  if (er) return er === String(raum).trim();
+  return einzelRaum === true;
+}
+
 function positiverEndlicherBetrag(v) {
   if (typeof v === "number") return Number.isFinite(v) && v > 0;
   if (typeof v === "string" && v.trim() !== "") {
@@ -119,12 +135,14 @@ export function verzugTermine(faellig, heute, optionen = {}) {
  * @param {unknown} zahlungsRechnungen
  * @param {string} mandantId
  * @param {string} heute
- * @param {{ kulanzTage?: number, inklTestrechnungen?: boolean }} [optionen]
+ * @param {{ kulanzTage?: number, inklTestrechnungen?: boolean, raum?: string | null, einzelRaum?: boolean }} [optionen]
  */
 export function mandantVerzugAuswerten(zahlungsRechnungen, mandantId, heute, optionen = {}) {
   const opt = optionen && typeof optionen === "object" ? optionen : {};
   const kulanzTage = kulanzTageBereinigt(opt);
   const inklTest = opt.inklTestrechnungen === true;
+  const raum = typeof opt.raum === "string" && opt.raum.trim() ? opt.raum.trim() : null;
+  const einzelRaum = opt.einzelRaum === true;
   const leer = {
     mandantId: typeof mandantId === "string" ? mandantId : "",
     kulanzTage,
@@ -140,7 +158,7 @@ export function mandantVerzugAuswerten(zahlungsRechnungen, mandantId, heute, opt
 
   const liste = (Array.isArray(zahlungsRechnungen) ? zahlungsRechnungen : []).filter((r) => (
     r && typeof r === "object"
-    && mandantStimmt(r, mandantId)
+    && eintragPasstZuRaum(r, raum, mandantId, einzelRaum)
     && OFFENE_REAL_STATUS.has(r.status)
     && rechnungsBetragZulaessig(r)
     && (inklTest || (r.istTestrechnung !== true && r.anbieter !== "testausgang"))

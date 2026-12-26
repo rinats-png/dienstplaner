@@ -30,8 +30,11 @@
    Ausgabe nur Zahlen je Rolle — keine Namen, Adressen, Codes, Schlüssel.
    ========================================================================== */
 
+import { accountLesenPerId } from "./accounts.mjs";
 import { alleKontenStreng } from "./konten.mjs";
 import { bestandLesenStreng } from "./bestand.mjs";
+import { bindungEntwertet } from "./betriebsfolge.mjs";
+import { codeBindung } from "./erstbefuellung.mjs";
 import { zweifaktorStand } from "./zweifaktor.mjs";
 import { rollenZweifaktorId, ZWEIFAKTOR_ROLLEN } from "./betreiber-zweifaktor.mjs";
 import { kontoFaktorStand } from "./kontofaktor.mjs";
@@ -95,12 +98,16 @@ export async function zweifaktorBereitschaft(store, { jetzt = Date.now() } = {})
     const rolle = wirksameRolle({ rolle: e.rolle, person: e.person, mandantId: e.mandantId,
       betrieb: e.betrieb, bestand: e.bestand }, b);
     if (!pflichtig(rolle)) continue;
-    let aktiv;
-    try { aktiv = (await zweifaktorStand(store, rollenZweifaktorId(schluessel))).aktiv === true; }
+    let zf;
+    try { zf = await zweifaktorStand(store, rollenZweifaktorId(schluessel)); }
     catch { unklar += 1; continue; }
+    if (zf.ruecksprungSperre === true) { unklar += 1; continue; }
+    const aktiv = zf.aktiv === true;
     (aktiv ? zugangscodes.mitFaktor : zugangscodes.ohneFaktor)[rolle] += 1;
-    if (aktiv && rolle === "leitung" && (!e.person || !!aktivePerson(betriebAus(b, e.mandantId), e.person, heute)))
-      leitungMitFaktor.add(betriebsKennung(e.bestand, e.mandantId));
+    const bind = b ? codeBindung(b, e) : { ok: false, mandantId: null };
+    if (aktiv && rolle === "leitung" && bind.ok && bind.mandantId
+      && (!e.person || !!aktivePerson(betriebAus(b, bind.mandantId), e.person, heute)))
+      leitungMitFaktor.add(betriebsKennung(e.bestand, bind.mandantId));
   }
 
   /* Konten: jede aktive Mitgliedschaft (mitglied:<accountId>:<raum>). */
@@ -118,6 +125,14 @@ export async function zweifaktorBereitschaft(store, { jetzt = Date.now() } = {})
     }
     return kontoStand.get(id);
   };
+  const kontoGesperrt = new Map();
+  const istKontoGesperrt = async (id) => {
+    if (!kontoGesperrt.has(id)) {
+      const a = await accountLesenPerId(store, id);
+      kontoGesperrt.set(id, !!(a && a.status === "gesperrt"));
+    }
+    return kontoGesperrt.get(id);
+  };
   const faelle = [];
   for (const m of mitglieder) {
     const b = await bestandVon(m.raum);
@@ -128,18 +143,25 @@ export async function zweifaktorBereitschaft(store, { jetzt = Date.now() } = {})
     if (!st) { unklar += 1; continue; }
     const rolle = pflichtig(wirksam) ? wirksam : m.rolle;
     const abweichend = wirksam !== m.rolle;
-    if (st.aktiv && !st.ruecksprungSperre && !abweichend && rolle === "leitung"
+    const ruecksprungSperre = st.ruecksprungSperre === true;
+    const aktiv = st.aktiv === true && !ruecksprungSperre;
+    const gesperrt = await istKontoGesperrt(m.accountId);
+    const entwertet = !!(b && m.mandantId && bindungEntwertet(b, m.mandantId, m.eingeladenAm));
+    if (aktiv && !gesperrt && !entwertet && !abweichend && rolle === "leitung"
       && !!aktivePerson(betriebAus(b, m.mandantId), m.person, heute))
       leitungMitFaktor.add(betriebsKennung(m.raum, m.mandantId));
-    faelle.push({ m, rolle, aktiv: st.aktiv, abweichend });
+    faelle.push({ m, rolle, aktiv, ruecksprungSperre, abweichend });
   }
   const kontenZahl = { mitFaktor: leer(), ohneFaktor: leer() };
+  /** @type {{leitungOhneCode: number, ohneLeitungMitFaktor: number, rolleAbweichend: number, ruecksprungSperre?: number}} */
   const ohneWeg = { leitungOhneCode: 0, ohneLeitungMitFaktor: 0, rolleAbweichend: 0 };
+  let ruecksprungGesperrt = 0;
   let mitOffenemCode = 0;
   let durchLeitung = 0;
   for (const f of faelle) {
     (f.aktiv ? kontenZahl.mitFaktor : kontenZahl.ohneFaktor)[f.rolle] += 1;
     if (f.aktiv) continue;
+    if (f.ruecksprungSperre) { ruecksprungGesperrt += 1; continue; }
     if (offeneCodes.has(codeKennung(f.m.accountId, f.m.raum, f.m.mandantId, f.m.person, f.m.rolle)) && !f.abweichend) {
       mitOffenemCode += 1;
       continue;
@@ -152,7 +174,8 @@ export async function zweifaktorBereitschaft(store, { jetzt = Date.now() } = {})
     }
     ohneWeg.ohneLeitungMitFaktor += 1;
   }
-  const ohneWegSumme = ohneWeg.leitungOhneCode + ohneWeg.ohneLeitungMitFaktor + ohneWeg.rolleAbweichend;
+  if (ruecksprungGesperrt > 0) ohneWeg.ruecksprungSperre = ruecksprungGesperrt;
+  const ohneWegSumme = ohneWeg.leitungOhneCode + ohneWeg.ohneLeitungMitFaktor + ohneWeg.rolleAbweichend + ruecksprungGesperrt;
   return {
     zugangscodes,
     konten: { ...kontenZahl, wegOffenerCode: mitOffenemCode, wegDurchLeitung: durchLeitung, ohneWeg },

@@ -68,9 +68,10 @@ function weg(modul, rechte, pruefen) {
       const feld = Object.keys(rechte).filter((f) => geaendert(altM, neuM, f));
       if (!feld.length) return { mandant: neuM };
       /* Eine Änderung braucht ein wirkendes Modul (gebucht, eingeschaltet, nicht „geplant“, Mitbestimmung bestätigt). Einzige Ausnahme:
-         die vom Ausnahmeweg geprüfte Löschung (Art. 17), die der Leitung auch nach dem Abschalten bleibt. */
+         die vom Ausnahmeweg geprüfte Löschung/Berichtigung (Art. 16/17), die der Leitung auch nach dem Abschalten bleibt. */
+      const ausnahme = ausnahmeWeg(ktx, modul);
       const loesch = loeschung(ktx, modul);
-      if (!loesch && !modulAktiv({ ...neuM, pakete: istObjekt(altM) ? altM.pakete : undefined }, modul, ktx.liste || BRANCHENMODULE))
+      if (!ausnahme && !modulAktiv({ ...neuM, pakete: istObjekt(altM) ? altM.pakete : undefined }, modul, ktx.liste || BRANCHENMODULE))
         return { grund: `Branchenmodul ${modul} wirkt in diesem Betrieb nicht (nicht gebucht, aus, in Vorbereitung oder ohne Mitbestimmungsbestätigung) — seine Daten sind nicht änderbar.`, code: MODUL_WIRKT_NICHT_CODE };
       for (const f of feld) {
         if (rechte[f] === "leitung" ? !leitung(ktx) : !planung(ktx))
@@ -86,6 +87,12 @@ function weg(modul, rechte, pruefen) {
 function loeschung(ktx, modul) {
   const a = ktx && ktx.ausnahme;
   return istObjekt(a) && a.modul === modul && a.art === "loeschung" && istObjekt(a.eintraege) ? a : null;
+}
+
+/** Die Löschung oder Berichtigung des Ausnahmewegs (Art. 16/17, analog modul-altwege.mjs) oder null. */
+function ausnahmeWeg(ktx, modul) {
+  const a = ktx && ktx.ausnahme;
+  return istObjekt(a) && a.modul === modul && (a.art === "loeschung" || a.art === "berichtigung") ? a : null;
 }
 
 /** Wer an dem Tag auf einem Posten des Objekts eingeteilt ist (Postenplan „Person|Tag“ → Posten-Kennung).
@@ -150,7 +157,7 @@ const tourenplanWeg = weg("tourenplan", { touren: "leitung", tourenPlan: "planun
     rolle: ktx.sitzung && ktx.sitzung.rolle,
     demo: !!(ktx.sitzung && ktx.sitzung.demo),
     darf: (recht) => (recht === "org.edit" ? leitung(ktx) : planung(ktx)),
-  }, { waisen: !loeschung(ktx, "tourenplan"), module: ktx.liste || BRANCHENMODULE });
+  }, { waisen: !loeschung(ktx, "tourenplan"), module: ausnahmeWeg(ktx, "tourenplan") ? undefined : (ktx.liste || BRANCHENMODULE) });
   if (!r.ok) return { grund: r.grund };
   const mandant = { ...neuM };
   if (r.touren !== undefined) mandant.touren = r.touren;

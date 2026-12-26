@@ -44,3 +44,44 @@ export async function qaRaumMandanten(store, raum) {
   const liste = g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : [];
   return new Set(liste.filter((m) => m && typeof m.id === "string").map((m) => m.id));
 }
+
+/**
+ * Findet alle Datenräume, die eine bestimmte `mandantId` enthalten (fail-closed):
+ * Liefert `null`, wenn mindestens ein Datenraum nicht lesbar ist, damit Alt-Einträge
+ * ohne `raum` niemals versehentlich über Raumgrenzen hinweg freigegeben werden.
+ * @param {any} store
+ * @param {string} mandantId
+ * @returns {Promise<string[] | null>}
+ */
+export async function raeumeMitMandant(store, mandantId) {
+  if (!store || typeof mandantId !== "string" || !mandantId.trim()) return [];
+  if (typeof store.list !== "function") return [];
+  const ziel = mandantId.trim();
+  const namen = new Set();
+  for (const prefix of ["kern:", "bestand:"]) {
+    try {
+      const res = await store.list({ prefix });
+      const blobs = res && Array.isArray(res.blobs) ? res.blobs : [];
+      for (const b of blobs) {
+        const k = String((b && b.key) || "");
+        if (k.startsWith(prefix)) {
+          const n = k.slice(prefix.length).trim();
+          if (n) namen.add(n);
+        }
+      }
+    } catch {
+      return null;
+    }
+  }
+  const treffer = [];
+  for (const n of [...namen].sort()) {
+    try {
+      const g = await bestandLesenStreng(store, n);
+      const liste = g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : [];
+      if (liste.some((m) => m && typeof m.id === "string" && m.id === ziel)) treffer.push(n);
+    } catch {
+      return null;
+    }
+  }
+  return treffer;
+}

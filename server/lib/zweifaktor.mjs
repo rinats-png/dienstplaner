@@ -645,7 +645,7 @@ export async function zweifaktorBestaetigen(store, id, code, ms = Date.now()) {
     const w = await wiederherstellungErzeugen(id, 1, generation);
     const neuerEintrag = { ...e, stand: "aktiv", letzterSchritt: p.schritt,
       geheimnis: kapselNeu(e.geheimnis, roh, id), wiederherstellung: whStruktur(w, 1, ms, ep),
-      aktiviert: new Date().toISOString(), generation };
+      aktiviert: new Date(ms).toISOString(), generation };
     const verbraucht = teil ? [teil] : [];
     await zweiphasig(store, verbraucht, abloeseTeile(id, neuerEintrag), "eingerichtet",
       () => store.setJSON(SCHLUESSEL(id), neuerEintrag));

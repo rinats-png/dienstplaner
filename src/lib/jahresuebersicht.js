@@ -91,7 +91,7 @@ export const JAHR_KOPF = ["Nachname", "Vorname", "Personalnummer", "Jahr", "Urla
 /** Jahresübersicht als Dateiinhalt (BOM, CRLF, Semikolon, Dezimalkomma; Freitext gegen Formel-Injection). */
 export function jahresuebersichtCSV(zeilen, jahr, grenze) {
   const kopf = JAHR_KOPF.map(csvText).join(";");
-  return csvDatei([kopf, ...zeilen.map((z) => [csvText(z.nachname), csvText(z.vorname), csvText(z.personalnummer), String(jahr),
+  return csvDatei([kopf, ...zeilen.map((z) => [csvText(z.nachname), csvText(z.vorname), csvText(z.personalnummer), csvText(String(jahr)),
     csvFeld(dateiTage(z.anspruch)), csvFeld(dateiTage(z.genommen)), csvFeld(dateiTage(z.rest)),
     csvFeld(dateiZahl(z.soll, 2)), csvFeld(dateiZahl(z.ist, 2)), csvFeld(dateiZahl(z.differenz, 2)), csvFeld(dateiZahl(z.konto, 1)),
     csvFeld(dateiZahl(grenze, 1)), csvText(z.status), csvText(z.hinweis)].join(";"))]);

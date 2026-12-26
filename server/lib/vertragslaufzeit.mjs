@@ -22,17 +22,25 @@ const tagGueltig = (t) => typeof t === "string" && TAG.test(t) && !Number.isNaN(
 const tageBis = (von, bis) => Math.round((Date.parse(`${bis}T00:00:00Z`) - Date.parse(`${von}T00:00:00Z`)) / 86400000);
 const vortag = (t) => new Date(Date.parse(`${t}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
 
-/** Beginn des n-ten Monatsabschnitts ab dem Anker; fehlt der Ankertag im Monat, der Monatsletzte. */
+/** Beginn des n-ten Monatsabschnitts ab dem Anker; fehlt der Ankertag im Monat, der Monatsletzte (null bei Jahr > 9999). */
 function abschnittBeginn(anker, n) {
   const [j, m, t] = anker.split("-").map(Number);
-  const letzter = new Date(Date.UTC(j, m - 1 + n + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(j, m - 1 + n, Math.min(t, letzter))).toISOString().slice(0, 10);
+  const zielIndex = m - 1 + n;
+  const zielJahr = j + Math.floor(zielIndex / 12);
+  if (zielJahr < 1 || zielJahr > 9999) return null;
+  const letzter = new Date(Date.UTC(j, zielIndex + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(j, zielIndex, Math.min(t, letzter))).toISOString().slice(0, 10);
 }
 
 function monatsAbschnitt(anker, tag) {
   let n = (Number(tag.slice(0, 4)) - Number(anker.slice(0, 4))) * 12 + Number(tag.slice(5, 7)) - Number(anker.slice(5, 7));
-  if (abschnittBeginn(anker, n) > tag) n--;
-  return { art: "monat", von: abschnittBeginn(anker, n), bis: vortag(abschnittBeginn(anker, n + 1)) };
+  const startKandidat = abschnittBeginn(anker, n);
+  if (!startKandidat) return null;
+  if (startKandidat > tag) n--;
+  const von = abschnittBeginn(anker, n);
+  const folge = abschnittBeginn(anker, n + 1);
+  if (!von || !folge) return null;
+  return { art: "monat", von, bis: vortag(folge) };
 }
 
 /**
@@ -41,15 +49,24 @@ function monatsAbschnitt(anker, tag) {
  * @returns {{art: "monat"|"jahr", von: string, bis: string, jahresbindungAbgelaufen: boolean} | null} null: vor Vertragsbeginn oder Angaben ungültig
  */
 export function laufzeitAm(a, tag) {
-  if (!a || !tagGueltig(a.vertragsbeginn) || !tagGueltig(tag) || tag < a.vertragsbeginn) return null;
+  if (!a || typeof a !== "object" || Array.isArray(a) || !tagGueltig(a.vertragsbeginn) || !tagGueltig(tag) || tag < a.vertragsbeginn) return null;
   const jahresAb = a.jahresAb ?? null;
   if (jahresAb !== null && (!tagGueltig(jahresAb) || jahresAb < a.vertragsbeginn)) return null;
-  if (jahresAb === null) return { ...monatsAbschnitt(a.vertragsbeginn, tag), art: "monat", jahresbindungAbgelaufen: false };
-  const jahresEnde = vortag(abschnittBeginn(jahresAb, JAHRES_MONATE));
+  if (jahresAb === null) {
+    const m = monatsAbschnitt(a.vertragsbeginn, tag);
+    return m ? { ...m, art: "monat", jahresbindungAbgelaufen: false } : null;
+  }
+  const nachJahr = abschnittBeginn(jahresAb, JAHRES_MONATE);
+  if (!nachJahr) return null;
+  const jahresEnde = vortag(nachJahr);
   if (tag >= jahresAb && tag <= jahresEnde) return { art: "jahr", von: jahresAb, bis: jahresEnde, jahresbindungAbgelaufen: false };
-  if (tag > jahresEnde) return { ...monatsAbschnitt(jahresAb, tag), art: "monat", jahresbindungAbgelaufen: true };
+  if (tag > jahresEnde) {
+    const m = monatsAbschnitt(jahresAb, tag);
+    return m ? { ...m, art: "monat", jahresbindungAbgelaufen: true } : null;
+  }
   /* Monatlich vor einem später beginnenden Vorausjahr: der letzte Monatsabschnitt endet am Vortag des Jahresbeginns. */
   const m = monatsAbschnitt(a.vertragsbeginn, tag);
+  if (!m) return null;
   return { art: "monat", von: m.von, bis: m.bis < jahresAb ? m.bis : vortag(jahresAb), jahresbindungAbgelaufen: false };
 }
 

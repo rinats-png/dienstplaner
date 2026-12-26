@@ -60,15 +60,20 @@ const antwort = (d, status = 200, extraKopf = {}) => new Response(JSON.stringify
   },
 });
 
-function creditsGesperrt(mandant) {
+export function creditsGesperrt(mandant) {
   const b = mandant && mandant.intelligenceBuchung;
-  if (!b || typeof b !== "object") return false;
+  if (b === undefined || b === null) return false;
+  if (typeof b !== "object" || Array.isArray(b)) return true;
+  if (b.zusatzpakete !== undefined && !Number.isInteger(b.zusatzpakete)) return true;
+  if (b.verbrauchCredits !== undefined && (typeof b.verbrauchCredits !== "number" || !Number.isFinite(b.verbrauchCredits) || b.verbrauchCredits < 0)) {
+    return true;
+  }
   const stand = geminiKundenCreditStand({
     tarifId: b.tarif,
-    zusatzpakete: Number.isInteger(b.zusatzpakete) ? b.zusatzpakete : 0,
-    verbrauchCredits: Number.isFinite(b.verbrauchCredits) ? b.verbrauchCredits : 0,
+    zusatzpakete: b.zusatzpakete === undefined ? 0 : b.zusatzpakete,
+    verbrauchCredits: b.verbrauchCredits === undefined ? 0 : b.verbrauchCredits,
   });
-  return !!stand && stand.gesperrt === true;
+  return !stand || stand.gesperrt === true;
 }
 
 function liveGateOffen() {

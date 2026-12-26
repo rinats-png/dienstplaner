@@ -845,6 +845,7 @@ export async function betreiberZweifaktorZuruecksetzen({
       id,
       personId: traegerPersonId,
       zugangKennung: neuS,
+      ...(altS && altS !== neuS ? { altZugangKennung: altS } : {}),
       faktorKennung: (faktorStand && typeof faktorStand.faktorKennung === "string" && faktorStand.faktorKennung)
         ? faktorStand.faktorKennung
         : "keiner",

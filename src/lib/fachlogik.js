@@ -44,6 +44,7 @@ import { rechtsquelleTabelle, regelIdFuerBefund } from "../regelregister.js";
 import { darf, krankRolle } from "./berechtigung.js";
 import { jeStandort as aufstellungJeStandort } from "../standorte.js";
 import { mandantPaketkosten, monatsanfang, paketTag, paketPositionen, kannMerkmal } from "../paketlogik.js";
+import { kanonischesPaket } from "../../server/lib/paketstand.mjs";
 import { gestaltung, monatspreis, nachlassProzentText } from "../preisgestaltung.js";
 import { rabattKurztextAusErgebnis } from "../../server/lib/rabatt-abrechnung.mjs";
 /** W9-Lohn 5 Nachtrag: Vermerk am Lohnexport, den die einzige freigabeberechtigte Person selbst bestätigt hat. */
@@ -1536,7 +1537,11 @@ export function rechnungPDF(rg) {
   return bauePDFSeiten(seiten);
 }
 
+// eslint-disable-next-line no-control-regex
+const XML10_SCHMUTZ_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
 const escHtml = (s) => String(s ?? "")
+  .replace(XML10_SCHMUTZ_RE, "")
   .replace(/&/g, "&amp;")
   .replace(/</g, "&lt;")
   .replace(/>/g, "&gt;")
@@ -1805,18 +1810,20 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
     const aktionsAbzugCent = new Map();
     for (const a of Array.isArray(extRabatt.angewendet) ? extRabatt.angewendet : []) {
       if (a && a.art === "aktionspaket" && a.paketId && Number(a.abzugEuro) > 0) {
-        aktionsAbzugCent.set(a.paketId, (aktionsAbzugCent.get(a.paketId) || 0) + Math.round(Number(a.abzugEuro) * 100));
+        const kanonA = kanonischesPaket(a.paketId);
+        aktionsAbzugCent.set(kanonA, (aktionsAbzugCent.get(kanonA) || 0) + Math.round(Number(a.abzugEuro) * 100));
       }
     }
     let genulltAktionsCent = 0;
     for (let i = 0; i < positionen.length; i++) {
       const pos = positionen[i];
-      if (!pos || !pos.paketId || pos.frei === true || !aktionsAbzugCent.has(pos.paketId)) continue;
+      const kanonPos = pos && pos.paketId ? kanonischesPaket(pos.paketId) : "";
+      if (!pos || !kanonPos || pos.frei === true || !aktionsAbzugCent.has(kanonPos)) continue;
       const reZeile = (Array.isArray(extRabatt.posten) ? extRabatt.posten : [])
-        .find((z) => z && z.art === "paket" && z.paketId === pos.paketId && !z.inklusiv && Number(z.endbetragEuro) === 0);
+        .find((z) => z && z.art === "paket" && z.paketId && kanonischesPaket(z.paketId) === kanonPos && !z.inklusiv && Number(z.endbetragEuro) === 0);
       if (!reZeile) continue;
       positionen[i] = { ...pos, text: `${pos.text} (Aktionspaket)`, einzel: eur(0), betrag: eur(0), frei: true };
-      genulltAktionsCent += aktionsAbzugCent.get(pos.paketId);
+      genulltAktionsCent += aktionsAbzugCent.get(kanonPos);
     }
     const rohNetto = Number(extRabatt.endsummeEuro);
     netto = Number.isFinite(rohNetto) ? Math.max(0, Math.round(rohNetto * 100) / 100) : p.gesamt;
@@ -1848,7 +1855,9 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
 
   const bt = { ...BETREIBER_LEER, ...(db.betreiber || {}) };
   const steuersatz = bt.kleinunternehmer === true ? 0 : bt.steuersatz;
-  const steuer = bt.kleinunternehmer === true ? 0 : Math.round(netto * steuersatz) / 100;
+  const steuer = bt.kleinunternehmer === true
+    ? 0
+    : Number((BigInt(Math.round(Math.max(0, netto) * 100)) * BigInt(Math.round(Math.max(0, steuersatz) * 100)) + 5000n) / 10000n) / 100;
   return { nummer: nr, datum: heute(), faellig: addDays(heute(), bt.zahlungsziel),
     zeitraum: `${MON[Number(monatISO.slice(5, 7)) - 1]} ${monatISO.slice(0, 4)}`, monat: monatISO,
     mandantId: m.id, mandant: m.name, anschrift: m.anschrift, betreiber: bt,

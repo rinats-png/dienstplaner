@@ -49,6 +49,9 @@ export function alsText(e) {
     `  OHNE Weg — Leitung ohne Code (Betreiber: werkzeug/ersteinrichtungscode-neu.mjs): ${e.konten.ohneWeg.leitungOhneCode}`,
     `  OHNE Weg — Betrieb ohne Leitung mit Faktor: ${e.konten.ohneWeg.ohneLeitungMitFaktor}`,
     `  OHNE Weg — Mitgliedschaftsrolle weicht von Personalrolle ab: ${e.konten.ohneWeg.rolleAbweichend}`,
+    ...(e.konten.ohneWeg.ruecksprungSperre
+      ? [`  OHNE Weg — Rücksprungsperre (Betreiber: werkzeug/kontofaktor-uebergeben.mjs): ${e.konten.ohneWeg.ruecksprungSperre}`]
+      : []),
     `Nicht auswertbar: ${e.unklar}`,
   ].join("\n") + "\n";
 }
