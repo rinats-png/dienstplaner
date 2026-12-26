@@ -180,18 +180,22 @@ export function* vereinigtSchritte(...quellen) {
    Schritten der Spezifikation (SerializeJSONProperty): toJSON einmal mit dem Schlüssel, umhüllte Zahl/Zeichenkette/
    Wahrheitswert/BigInt ausgepackt, undefined/Funktion/Symbol im Objekt ausgelassen und in der Liste „null“, Schlüssel
    in der Folge von Object.keys, Zyklus und BigInt werfen TypeError. Blätter und kleine schlichte Sammlungen (höchstens
-   64 Einträge, nur einfache Werte, ohne toJSON) setzt JSON.stringify selbst. Einzige bekannte Abweichung: Ein Getter in
-   so einer kleinen Sammlung wird zweimal gelesen (Bestandsdaten kommen aus JSON und tragen keine Getter).
+   64 Einträge, nur einfache Werte oder Tiefe-1-Blätter mit höchstens 16 einfachen Werten, ohne toJSON) setzt
+   JSON.stringify selbst. Einzige bekannte Abweichung: Ein Getter in so einer kleinen Sammlung (oder in einem
+   Tiefe-1-Blatt) wird zweimal gelesen (Bestandsdaten kommen aus JSON und tragen keine Getter).
    -------------------------------------------------------------------------- */
 
 const AUSGELASSEN = Symbol("ausgelassen");
 const KLEIN = 64;
+const KLEIN_TIEFE = 16;
+const JSON_TAKT = 256;
 
 /** @param {Function} f @param {any} v */
 function hatSlot(f, v) { try { f.call(v); return true; } catch { return false; } }
 
 /** Wert nach toJSON und Auspacken; AUSGELASSEN, wenn JSON.stringify ihn übergeht. @param {string} schluessel @param {any} v */
 function vorbereitet(schluessel, v) {
+  if (v === null || typeof v === "string" || typeof v === "number" || typeof v === "boolean") return v;
   if ((typeof v === "object" && v !== null) || typeof v === "bigint") {
     const f = v.toJSON;
     if (typeof f === "function") v = f.call(v, schluessel);
@@ -212,19 +216,53 @@ function vorbereitet(schluessel, v) {
 /** @param {any} x */
 const einfach = (x) => x === null || typeof x === "string" || typeof x === "number" || typeof x === "boolean";
 
-/** Darf JSON.stringify die Sammlung in einem Zug setzen (ohne Unterschied im Text)? @param {any} v @param {string[]|null} ks */
-function kleinSchlicht(v, ks) {
-  if (typeof v.toJSON === "function") return false;
-  const p = Object.getPrototypeOf(v);
-  if (p !== Object.prototype && p !== Array.prototype && p !== null) return false;
-  if (ks === null) {
-    if (v.length > KLEIN) return false;
-    for (let i = 0; i < v.length; i++) if (!einfach(v[i])) return false;
-    return true;
+/** Liefert die Zahl einfacher Einträge im Tiefe-1-Blatt (> 0) oder 0, wenn es rekursiv behandelt werden muss. @param {any} c @param {any} v @param {Set<any>} stapel */
+function kleinBlattKosten(c, v, stapel) {
+  if (c === v || stapel.has(c) || typeof c.toJSON === "function") return 0;
+  const p = Object.getPrototypeOf(c);
+  if (p !== Object.prototype && p !== Array.prototype && p !== null) return 0;
+  if (Array.isArray(c)) {
+    if (c.length > KLEIN_TIEFE) return 0;
+    for (let i = 0; i < c.length; i++) {
+      if (!Object.prototype.hasOwnProperty.call(c, i) || !einfach(c[i])) return 0;
+    }
+    return Math.max(1, c.length);
   }
-  if (ks.length > KLEIN) return false;
-  for (const k of ks) if (!einfach(v[k])) return false;
-  return true;
+  const cks = Object.keys(c);
+  if (cks.length > KLEIN_TIEFE) return 0;
+  for (let i = 0; i < cks.length; i++) if (!einfach(c[cks[i]])) return 0;
+  return Math.max(1, cks.length);
+}
+
+/** Liefert die gewichtete Eintragszahl (> 0), wenn JSON.stringify die Sammlung in einem Zug setzen darf, sonst 0. @param {any} v @param {string[]|null} ks @param {Set<any>} stapel */
+function kleinSchlichtKosten(v, ks, stapel) {
+  if (typeof v.toJSON === "function") return 0;
+  const p = Object.getPrototypeOf(v);
+  if (p !== Object.prototype && p !== Array.prototype && p !== null) return 0;
+  let kosten = 1;
+  if (ks === null) {
+    if (v.length > KLEIN) return 0;
+    for (let i = 0; i < v.length; i++) {
+      if (!Object.prototype.hasOwnProperty.call(v, i)) return 0;
+      const el = v[i];
+      if (einfach(el)) { kosten += 1; continue; }
+      if (typeof el !== "object" || el === null) return 0;
+      const k = kleinBlattKosten(el, v, stapel);
+      if (k === 0) return 0;
+      kosten += k;
+    }
+    return kosten;
+  }
+  if (ks.length > KLEIN) return 0;
+  for (let i = 0; i < ks.length; i++) {
+    const val = v[ks[i]];
+    if (einfach(val)) { kosten += 1; continue; }
+    if (typeof val !== "object" || val === null) return 0;
+    const k = kleinBlattKosten(val, v, stapel);
+    if (k === 0) return 0;
+    kosten += k;
+  }
+  return kosten;
 }
 
 /**
@@ -236,9 +274,11 @@ function* jsonWertSchritte(v, schreibe, stapel, z) {
   if (stapel.has(v)) throw new TypeError("Converting circular structure to JSON");
   const liste = Array.isArray(v);
   const ks = liste ? null : Object.keys(v);
-  if (kleinSchlicht(v, ks)) {
+  const kosten = kleinSchlichtKosten(v, ks, stapel);
+  if (kosten > 0) {
     schreibe(/** @type {string} */ (JSON.stringify(v)));
-    if ((++z.n & (TAKT - 1)) === 0) yield;
+    z.n += kosten;
+    if (z.n >= JSON_TAKT) { z.n = 0; yield; }
     return;
   }
   stapel.add(v);
@@ -251,7 +291,7 @@ function* jsonWertSchritte(v, schreibe, stapel, z) {
       if (w === AUSGELASSEN) schreibe("null");
       else if (typeof w !== "object" || w === null) schreibe(/** @type {string} */ (JSON.stringify(w)));
       else yield* jsonWertSchritte(w, schreibe, stapel, z);
-      if ((++z.n & (TAKT - 1)) === 0) yield;
+      if (++z.n >= JSON_TAKT) { z.n = 0; yield; }
     }
     schreibe("]");
   } else {
@@ -264,7 +304,7 @@ function* jsonWertSchritte(v, schreibe, stapel, z) {
       erst = false;
       if (typeof w !== "object" || w === null) schreibe(/** @type {string} */ (JSON.stringify(w)));
       else yield* jsonWertSchritte(w, schreibe, stapel, z);
-      if ((++z.n & (TAKT - 1)) === 0) yield;
+      if (++z.n >= JSON_TAKT) { z.n = 0; yield; }
     }
     schreibe("}");
   }
@@ -289,7 +329,19 @@ export function* jsonSchritte(wert, schreibe) {
  */
 export function* jsonBytesSchritte(wert) {
   let n = 0;
-  yield* jsonSchritte(wert, (s) => { n += Buffer.byteLength(s, "utf8"); });
+  /** @type {string[]} */
+  const teile = [];
+  let laenge = 0;
+  yield* jsonSchritte(wert, (s) => {
+    teile.push(s);
+    laenge += s.length;
+    if (laenge >= 16384) {
+      n += Buffer.byteLength(teile.length === 1 ? teile[0] : teile.join(""), "utf8");
+      teile.length = 0;
+      laenge = 0;
+    }
+  });
+  if (laenge > 0) n += Buffer.byteLength(teile.length === 1 ? teile[0] : teile.join(""), "utf8");
   return n;
 }
 

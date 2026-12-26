@@ -397,7 +397,7 @@ export function istZeitFuer(m, p, d, da) {
     ...(pauseErreicht ? { zurPruefung: true, pauseUeberAnwesenheit: true } : {}) };
 }
 
-function istGleichDa(e, da) {
+export function istGleichDa(e, da) {
   return (!e.start || e.start === da.start) && (!e.ende || e.ende === da.ende)
     && (e.pause === undefined || e.pause === null || !Number.isFinite(Number(e.pause)) || Number(e.pause) === (da.pause || 0))
     && !(e.zweiterAbschnitt && typeof e.zweiterAbschnitt === "object")

@@ -192,12 +192,31 @@ function scherbeEintragVon(s) {
   if (gemerkt) return gemerkt;
   const ids = new Set();
   let rein = typeof s.monat === "string" && MONAT.test(s.monat);
+  const m0 = rein ? s.monat.charCodeAt(0) : -1;
+  const m1 = rein ? s.monat.charCodeAt(1) : -1;
+  const m2 = rein ? s.monat.charCodeAt(2) : -1;
+  const m3 = rein ? s.monat.charCodeAt(3) : -1;
+  const m5 = rein ? s.monat.charCodeAt(5) : -1;
+  const m6 = rein ? s.monat.charCodeAt(6) : -1;
+  let hatEigen = false;
   for (const feld of MONATSFELDER) {
     const inhalt = s.felder[feld];
     if (!inhalt || typeof inhalt !== "object") continue;
     const ks = Object.keys(inhalt);
     for (let i = 0; i < ks.length; i++) {
-      const mon = monatVon(ks[i]);
+      const k = ks[i];
+      if (m0 >= 0) {
+        const p = k.indexOf("|");
+        if (p >= 0 && k.length >= p + 8
+          && k.charCodeAt(p + 1) === m0 && k.charCodeAt(p + 2) === m1
+          && k.charCodeAt(p + 3) === m2 && k.charCodeAt(p + 4) === m3
+          && k.charCodeAt(p + 5) === 45
+          && k.charCodeAt(p + 6) === m5 && k.charCodeAt(p + 7) === m6) {
+          hatEigen = true;
+          continue;
+        }
+      }
+      const mon = monatVon(k);
       if (mon) {
         ids.add(`${s.mandantId}::${mon}`);
         if (mon !== s.monat) rein = false;
@@ -206,6 +225,7 @@ function scherbeEintragVon(s) {
       }
     }
   }
+  if (hatEigen) ids.add(`${s.mandantId}::${s.monat}`);
   const eintrag = { ids, rein };
   if (Object.isFrozen(s)) SCHERBE_KENNUNGEN.set(s, eintrag);
   return eintrag;

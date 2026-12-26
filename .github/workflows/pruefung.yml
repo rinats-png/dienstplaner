@@ -651,6 +651,8 @@ jobs:
         run: npm run pruefung:p39-gesamt
       - name: P40 WP-48.9 Perf-Härtung (Parität, plandaten-frist O(N), abdruecke:false)
         run: npm run pruefung:p40-gesamt
+      - name: P41 WP-48.9 Stream-/JSON-Bytes- & Integer-Index-IstEinfrieren-Parität
+        run: npm run pruefung:p41-gesamt
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail
