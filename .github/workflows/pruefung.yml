@@ -1,6 +1,6 @@
 # Läuft bei jedem Push und jedem Pull Request (CI-Phase-2: parallele Zielarchitektur).
 #
-# Aufbau (19 Jobs, 0 EUR Zusatzkosten):
+# Aufbau (19 Jobs, Standard-Runner ubuntu-latest, 0 EUR Zusatzkosten):
 #   - Fast-Fail Gruppe A: lint, typen, verdrahtung, ci-abdeckung, sammelpruefung,
 #     actions-pins, build (+ dist/-Artefakt)
 #   - 8 global balancierte Vitest-Shards (vitest-1..8, Worst-Case-LPT auf Basis PR #755 + Historie, Intelligence 3-Wege-Split)
@@ -8,7 +8,7 @@
 #   - 1 Container-Lane (pruefen-c-container, lädt dist/ aus gruppe-a-fastfail)
 #   - 8 Playwright-Shards (browser-shards, werkzeug/ci/playwright-shards.mjs, E2E_WORKERS=4, Chromium-Cache)
 #   - 1 WCAG-Matrix-Lane (wcag-matrix-lauf, Chromium-Cache)
-#   - 1 Einzel-Config-Matrix (einzelconfigs-e2e, 8 Specs mit eigener playwright.*.config.mjs, max-parallel: 2, --workers=1)
+#   - 1 Einzel-Config-Matrix (einzelconfigs-e2e, 8 Specs mit eigener playwright.*.config.mjs, max-parallel: 4, --workers=1)
 #   - 5 stabile Aggregatoren (pruefen-a/b/c, browser-abnahme, wcag-matrix) mit if: always() fail-closed
 #
 # Alle fremden Actions sind per 40-stelligem Commit-SHA gepinnt (SI-P8).
@@ -1342,7 +1342,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 4
       matrix:
         include:
           - id: s24-23
