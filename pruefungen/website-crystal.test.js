@@ -699,4 +699,34 @@ describe("website-crystal: Wächter (Zeitgeber, Speicher, Fokus, Lesefläche, er
       expect(bf).not.toContain("Weiß auf der Grundfläche");
     } finally { rmSync(w, { recursive: true, force: true }); }
   });
+
+  bauprobe("W08 (ID 78 / ID 81): 390-px-Wochenplan-Kerbe ohne Pfeil-Streifen, Safe-Area & button.on/Primärknopf-Kontrast (>= 4,5:1 Text, >= 3:1 UI)", () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      const css = lesen(w, "assets/style.css");
+      const js = lesen(w, "assets/site.js");
+      expect(css).toMatch(/\.wrap\{padding-inline:max\(var\(--pad\),env\(safe-area-inset-left\)\)\s*max\(var\(--pad\),env\(safe-area-inset-right\)\)\}/);
+      expect(css).toContain(".plan-kopf{display:flex;justify-content:flex-start;align-items:center;");
+      expect(css).toMatch(/@media \(max-width:30rem\)\{[\s\S]*?\.plan-wechsel\{top:6px;right:4px;gap:8px\}/);
+      expect(js).toMatch(/tief\s*=\s*w\s*<\s*480\s*\?\s*66\s*:\s*63,\s*a\s*=\s*w\s*<\s*480\s*\?\s*w\s*-\s*168\s*:\s*w\s*-\s*153/);
+      for (const planW of [296, 358]) {
+        const a = planW - 168, notchEndX = a + 66, prevLeft = planW - 4 - 44 - 8 - 44;
+        expect(notchEndX, `planW=${planW}: Kerbenende links vom '<'-Pfeil`).toBeLessThanOrEqual(prevLeft);
+        expect(66 - 50 - 1.5, `planW=${planW}: vertikaler Abstand zur 3px-SVG-Kante`).toBeGreaterThanOrEqual(14);
+      }
+      expect(css).toContain(".btn-primary,.btn-voll-akzent,button.on,.btn.on{background:var(--knopf) var(--knopf-grund);");
+      expect(css).toContain("button.on,.btn.on,.btn-primary,.btn-voll-akzent{background:var(--akzent);color:var(--auf-akzent);border-color:var(--akzent)}");
+      const roh = css.match(/:root\{([\s\S]*?)\n\}/)[1];
+      const tok = { h: {}, d: {} };
+      for (const m of roh.matchAll(/--([hd])-([a-z-]+):([^;]+);/g)) tok[m[1]][m[2]] = m[3].trim();
+      for (const [t, n, grundKey] of [["h", "hell", "akzent-tief"], ["d", "dunkel", "still"]]) {
+        const d = tok[t];
+        expect(kontrast(d["knopf-text"], d[grundKey]), `${n}: knopf-text auf ${grundKey}`).toBeGreaterThanOrEqual(4.5);
+        expect(kontrast(d["auf-akzent"], d.akzent), `${n}: auf-akzent auf akzent`).toBeGreaterThanOrEqual(4.5);
+        for (const fl of [d.grund, d.flaeche]) {
+          expect(Math.max(kontrast(d[grundKey], fl), kontrast(d.akzent, fl)), `${n}: button.on UI >= 3:1 auf ${fl}`).toBeGreaterThanOrEqual(3);
+        }
+      }
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  });
 });
