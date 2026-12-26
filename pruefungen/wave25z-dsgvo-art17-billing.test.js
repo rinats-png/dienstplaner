@@ -7,7 +7,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { abschliessen, abschlussAusGespeichert, abgewiesenVermerken } from "../server/lib/monatsabschluss.mjs";
 import { faelligePersonen, vorschau, raeumen, anonymisiere } from "../server/lib/aufbewahrung.mjs";
 import { zusammenfuehren } from "../server/lib/rechte.mjs";
-import { AKTUELLE_PREISVERSION, TARIFWECHSEL_CODE, tarifImMonat, tarifWechseln } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_2027, TARIFWECHSEL_CODE, tarifImMonat, tarifWechseln } from "../server/lib/preise.mjs";
+import { mandantGrenzpruefung } from "../server/funktionen/grosskunden.mjs";
+import { Preisgestaltung } from "../src/ansichten/preisgestaltung.jsx";
 import { buchungRechnen } from "../server/lib/selbstbuchung.mjs";
 import { TarifwechselFormular } from "../src/ansichten/betreibermandanten.jsx";
 import { betreiberSicht, demobestand } from "../src/lib/fachlogik.js";
@@ -189,5 +191,63 @@ describe("Billing: tarifWechseln überschreibt m.tarif nicht vor Wirkungsbeginn"
     const html = renderToStaticMarkup(h(TarifwechselFormular, { s, akt: {} }));
     expect(html).toContain("Basis ab 2027-02");
     expect(html).not.toContain("Business ab 2027-02");
+  });
+
+  it("REV-15I #1: Upgrade nach wirksamer Herabstufung unter Jahresvorauszahlung wird nicht als Herabstufung blockiert", () => {
+    const m0 = vertrag({
+      tarif: "enterprise",
+      preisgestaltung: { jahresvorauszahlung: { ab: "2026-12-01" } },
+    });
+    const w = tarifWechseln(m0, { zu: "basis", zustimmung: "AZ-REV15I-1", ab: "2027-01" }, { heute: "2026-12-26", von: "Betreiber" });
+    expect(w.ok).toBe(true);
+    if (!w.ok) return;
+    const m1 = { ...m0, ...w.felder };
+    expect(m1.tarif).toBe("enterprise");
+    expect(tarifImMonat(m1, "2027-02")).toBe("basis");
+
+    const r = buchungRechnen(m1, { bereich: "tarif", zu: "pro" }, { heute: "2027-02-05", von: "Lena Leitung", tarifwechsel: true });
+    expect(r).toMatchObject({ ok: true, von: "basis", zu: "pro", ab: "2027-03" });
+
+    /* Gegenprobe: eine tatsächliche weitere Herabstufung (pro -> basis) bleibt unter Jahresvorauszahlung gesperrt */
+    const mPro = {
+      ...m0,
+      tarifVerlauf: [{ ab: "2027-01", von_tarif: "enterprise", zu_tarif: "pro", datum: "2026-12-26", von: "Betreiber", zustimmung: "AZ-REV15I-2" }],
+    };
+    const block = buchungRechnen(mPro, { bereich: "tarif", zu: "basis" }, { heute: "2027-02-05", von: "Lena Leitung", tarifwechsel: true });
+    expect(block).toMatchObject({ ok: false, status: 409, code: "BETREIBERFREIGABE" });
+  });
+
+  it("mandantGrenzpruefung und Preisgestaltung lesen tarifImMonat statt direkt m.tarif", () => {
+    const personen520 = Array.from({ length: 520 }, (_, i) => ({ id: `p-${i}`, rolle: "mitarbeiter", status: "aktiv" }));
+    const mRunter = {
+      ...vertrag({ tarif: "corporate", preisversion: PREISVERSION_2027 }),
+      personen: personen520,
+      tarifVerlauf: [{ ab: "2027-01", von_tarif: "corporate", zu_tarif: "enterprise", datum: "2026-12-26", von: "Betreiber", zustimmung: "AZ-GK-1" }],
+    };
+    expect(mandantGrenzpruefung(mRunter, "2026-12-26").maUeberschritten).toBe(false);
+    expect(mandantGrenzpruefung(mRunter, "2027-02-01").maUeberschritten).toBe(true);
+
+    const mHoch = {
+      ...vertrag({ tarif: "enterprise", preisversion: PREISVERSION_2027 }),
+      personen: personen520,
+      tarifVerlauf: [{ ab: "2027-01", von_tarif: "enterprise", zu_tarif: "corporate", datum: "2026-12-26", von: "Betreiber", zustimmung: "AZ-GK-2" }],
+    };
+    expect(mandantGrenzpruefung(mHoch, "2026-12-26").maUeberschritten).toBe(true);
+    expect(mandantGrenzpruefung(mHoch, "2027-02-01").maUeberschritten).toBe(false);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const preisDummy = {
+      tarifwert: 299,
+      brutto: 0, netto: 0, gesamt: 0, rabatt: 0,
+      gestaltung: { herkunft: "tarif", abweichung: 0, effektiverPreis: 0, gratis: false, ausgesetzt: false },
+    };
+    const mPg = {
+      ...vertrag({ tarif: "enterprise" }),
+      tarifVerlauf: [{ ab: "2027-01", von_tarif: "enterprise", zu_tarif: "basis", datum: "2026-12-26", von: "Betreiber", zustimmung: "AZ-PG-1" }],
+    };
+    vi.setSystemTime(new Date("2026-12-26T10:00:00Z"));
+    expect(renderToStaticMarkup(h(Preisgestaltung, { m: mPg, p: preisDummy, akt: { setzeGestaltung: () => {} } }))).toContain("Inklusivpakete (Enterprise");
+    vi.setSystemTime(new Date("2027-02-05T10:00:00Z"));
+    expect(renderToStaticMarkup(h(Preisgestaltung, { m: mPg, p: preisDummy, akt: { setzeGestaltung: () => {} } }))).not.toContain("Inklusivpakete (Enterprise");
   });
 });

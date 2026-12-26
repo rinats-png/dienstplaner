@@ -580,10 +580,12 @@ const istAnonymNm = (nm, pid) => Array.isArray(nm) && nm.length === 3
   && (nm[2] === null || nm[2] === "");
 
 /* Nur gezieltes Nachschlagen je Abschlussmonat („pid|mon“), kein Durchlauf über istEingefroren. */
-function hatRestIstNm(m, pid) {
-  if (!istObjekt(m.monatsabschluss) || !istObjekt(m.istEingefroren)) return false;
-  for (const mon of Object.keys(m.monatsabschluss)) {
-    const e = m.istEingefroren[`${pid}|${mon}`];
+function hatRestIstNm(istEingefroren, abschlussMonate, pid) {
+  if (!abschlussMonate.length || !istObjekt(istEingefroren)) return false;
+  for (const mon of abschlussMonate) {
+    const schluessel = `${pid}|${mon}`;
+    if (!Object.hasOwn(istEingefroren, schluessel)) continue;
+    const e = istEingefroren[schluessel];
     if (istObjekt(e) && Array.isArray(e.nm) && !istAnonymNm(e.nm, pid)) return true;
   }
   return false;
@@ -591,10 +593,13 @@ function hatRestIstNm(m, pid) {
 
 /* Die Auswahl der Personen an einem Stichtag der Stammdaten — eine Regel für vorschau() und faelligePersonen(). */
 function personenBis(m, stamm) {
+  const abschlussMonate = istObjekt(m.monatsabschluss) && istObjekt(m.istEingefroren)
+    ? Object.keys(m.monatsabschluss)
+    : [];
   return (m.personen || []).filter((p) => {
     /* W248: Anonym mit Resten früherer Personalnummern (über das Speichern anonymisiert) ist nach Fristablauf noch fällig —
        der Löschlauf anonymisiert dann vollständig. Ebenso mit verbliebenen Klartext-Personalangaben (`nm`) im Freeze. */
-    if (!p || !p.austritt || (p.anonym && !p.frueherePersonalnummern?.length && !hatRestIstNm(m, String(p.id)))) return false;
+    if (!p || !p.austritt || (p.anonym && !p.frueherePersonalnummern?.length && !hatRestIstNm(m.istEingefroren, abschlussMonate, String(p.id)))) return false;
     const austritt = kalenderTagAus(p.austritt);
     return austritt !== null && austritt <= stamm;
   });

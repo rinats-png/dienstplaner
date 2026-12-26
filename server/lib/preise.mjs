@@ -926,13 +926,15 @@ export function buchungPreisversionPruefen(neuM, altM, heute = paketTag()) {
    TARIFWECHSEL MIT ZUSTIMMUNG (W85 F2; Betreiberentscheidung: „Ausdrückliche Zustimmung erforderlich. Keine rückwirkenden
    Änderungen bestehender Abrechnungen.“)
 
-   `tarif` ist der laufend wirksame Vertragstarif. `tarifVerlauf` (nur der Server schreibt ihn, über POST /api/tarifwechsel, dunkel
-   hinter CENTRIC_TARIFWECHSEL_ZUSTIMMUNG) hält jeden Wechsel mit Wirkungsbeginn (Monatserster, frühestens der Folgemonat),
-   dem Tarif davor, der Zustimmung (Bezug auf die Zustimmung des Kunden: Freitext oder Aktenzeichen), Datum vom Server,
-   wer, und der Preisversion. Bei einem künftigen Wirkungsbeginn (`ab > laufender Monat`) bleibt `tarif` unverändert auf dem
-   laufend wirksamen Tarif; der geplante Wechsel steht ausschließlich in `tarifVerlauf`. Abrechnung und Grenzen lesen den Tarif
-   des jeweiligen Monats (tarifImMonat); ein Bestand ohne Verlauf hat seinen Tarif „seit jeher“ (Lazy-Upgrade, nichts wird
-   umgeschrieben). Gespeicherte Rechnungen bleiben unveränderlich (rechnungsausgang.mjs).
+   `tarif` hält lediglich den zuletzt geschriebenen Basistarif — nicht zwingend den im laufenden Monat wirksamen Tarif,
+   sobald ein vorgemerkter Wechsel aus `tarifVerlauf` fällig geworden ist. Aufrufer MÜSSEN für den wirksamen Tarif eines
+   jeden Monats `tarifImMonat(m, monat)` verwenden. `tarifVerlauf` (nur der Server schreibt ihn, über POST /api/tarifwechsel,
+   dunkel hinter CENTRIC_TARIFWECHSEL_ZUSTIMMUNG) hält jeden Wechsel mit Wirkungsbeginn (Monatserster, frühestens der
+   Folgemonat), dem Tarif davor, der Zustimmung (Bezug auf die Zustimmung des Kunden: Freitext oder Aktenzeichen), Datum vom
+   Server, wer, und der Preisversion. Bei einem künftigen Wirkungsbeginn (`ab > laufender Monat`) bleibt `tarif` unverändert
+   auf dem zuletzt wirksamen Tarif; der geplante Wechsel steht ausschließlich in `tarifVerlauf`. Ein Bestand ohne Verlauf hat
+   seinen Tarif „seit jeher“ (Lazy-Upgrade, nichts wird umgeschrieben). Gespeicherte Rechnungen bleiben unveränderlich
+   (rechnungsausgang.mjs).
    Rückweg 5a1dca7b: Der alte Stand verwirft das Feld nicht (Beleg W85), kennt es aber nicht und liest den vereinbarten
    Tarif auch für den laufenden Monat.
    -------------------------------------------------------------------------- */

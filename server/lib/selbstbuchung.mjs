@@ -222,7 +222,7 @@ export function buchungRechnen(m, auftrag, k) {
     if (tarifwechsel !== true) return nein("NICHT_FREIGEGEBEN", "Der Tarifwechsel ist zurzeit nicht möglich.");
     const rang = v.tarife.map((t) => t.id);
     vorher = tarifImMonat(m, ab);
-    if (rang.indexOf(zu) >= 0 && rang.indexOf(zu) < Math.max(rang.indexOf(m.tarif), rang.indexOf(vorher)) && imJahr(m, ab))
+    if (rang.indexOf(zu) >= 0 && rang.indexOf(zu) < Math.max(rang.indexOf(tarifImMonat(m, jetzt)), rang.indexOf(vorher)) && imJahr(m, ab))
       return sonderNein("Eine Herabstufung während der Jahresvorauszahlung bearbeitet der Betreiber.");
     const w = /** @type {any} */ (tarifWechseln(m, { zu, zustimmung: "Selbstbuchung der Leitung", ab }, { heute, von }));
     if (!w.ok) return w.code === PREISVERSION_CODE || w.code === TARIFWECHSEL_CODE.VERLAUF ? sonderNein(w.grund) : nein(w.code, w.grund);

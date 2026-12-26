@@ -1505,7 +1505,12 @@ function rueckgerechnet(datei) {
         ['  const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === "string" && e.ab > laufend);\n  const stufen = stufenFuer(preisversionFuer(s));\n  const name = (stufen.find((t) => t.id === aktuellTarif) || { name: aktuellTarif || "—" }).name;\n  const zielName = vorgemerkt ? (stufen.find((t) => t.id === vorgemerkt.zu_tarif) || { name: vorgemerkt.zu_tarif || "—" }).name : null;', '  const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === "string" && e.ab > laufend);\n  const name = (stufenFuer(preisversionFuer(s)).find((t) => t.id === s.tarif) || { name: s.tarif || "—" }).name;'],
         ['    <Pill size="sm">{vorgemerkt ? `${zielName} ab ${vorgemerkt.ab}` : name}</Pill>', '    <Pill size="sm">{vorgemerkt ? `${name} ab ${vorgemerkt.ab}` : name}</Pill>'],
       ].reduce((acc, [neu, alt]) => (acc.split(neu).length === 2 ? acc.replace(neu, () => alt) : acc), rohW26VorTarif)
-    : rohW26VorTarif;
+    : datei === "src/ansichten/preisgestaltung.jsx"
+      ? [
+          ['  tarifImMonat,\n  tarifVon,', '  tarifVon,'],
+          ['  const heuteTag = heute();\n  const laufenderMonat = heuteTag.slice(0, 7);\n  const wirksamAb = folgemonatsanfang(heuteTag);\n  const wirkungsMonat = wirksamAb.slice(0, 7);\n  const pv = preisversion(preisversionFuer(m, wirkungsMonat));\n  const tarifInfo = tarifVon(pv, m ? tarifImMonat(m, laufenderMonat) : undefined);', '  const heuteTag = heute();\n  const wirksamAb = folgemonatsanfang(heuteTag);\n  const wirkungsMonat = wirksamAb.slice(0, 7);\n  const pv = preisversion(preisversionFuer(m, wirkungsMonat));\n  const tarifInfo = tarifVon(pv, m && m.tarif);'],
+        ].reduce((acc, [neu, alt]) => (acc.split(neu).length === 2 ? acc.replace(neu, () => alt) : acc), rohW26VorTarif)
+      : rohW26VorTarif;
   const roh = Object.hasOwn(NACHTRAG_P29_W03, datei)
     ? NACHTRAG_P29_W03[datei].reduce((acc, [neu, alt]) => (acc.split(neu).length === 2 ? acc.replace(neu, () => alt) : acc), rohW26)
     : rohW26;
