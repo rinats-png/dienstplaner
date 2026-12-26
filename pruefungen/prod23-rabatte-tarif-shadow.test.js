@@ -483,6 +483,7 @@ describe("PROD-23 (1) ID 62: Rabatte — kein +47,40 €/Monat Overbilling auf 2
       });
       expect(stErg).toEqual({
         ok: false,
+        status: 503,
         fehler: "preisverwaltung_nicht_verfuegbar",
         angewendet: [],
         klaerungErforderlich: [],

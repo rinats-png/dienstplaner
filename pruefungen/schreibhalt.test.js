@@ -83,6 +83,7 @@ describe("Einordnung: gehalten wird nur, was in die Sicherung gehört", () => {
     expect(H.wirdGesichert("centric-ki-lauf", "ki:zaehler:ev:2026-12-25:1")).toBe(true);
     expect(H.wirdGesichert("centric-ki-lauf", "ki:loeschung:raum-a")).toBe(true);
     expect(H.wirdGesichert("centric-ki-lauf", "ki:nacht:hb:0123456789ab:n2026-12-25-F4-0123456789ab")).toBe(true);
+    expect(H.wirdGesichert("centric-ki-lauf", "ki:nacht:erg:0123456789ab:n2026-12-25-F4-0123456789ab")).toBe(false);
     expect(H.wirdGesichert("centric-ki-lauf", "ki:erg:raum-a:fp1")).toBe(false);
     expect(H.wirdGesichert("centric-ki-lauf", "ki:ktx:raum-a:ctx1")).toBe(false);
     expect(Object.keys(G.STORES).sort()).toEqual(

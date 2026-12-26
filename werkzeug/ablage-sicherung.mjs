@@ -43,7 +43,8 @@
                                           `klarnamenPausiert`, Hash-Protokoll),
                                           `ki:zaehler:` (Credits-/Kostenbuch),
                                           `ki:loeschung:` (Vormerkungen Art. 17)
-                                          und `ki:nacht:` (Nachtlauf-Stand)
+                                          und `ki:nacht:hb:` (Nachtlauf-Hauptbuch;
+                                          `ki:nacht:erg:` bleibt flüchtig)
    C  flüchtig       centric-accountsitzungen, centric-takt,
                      centric-sitzungen `t:`, centric `token:` / `tokencode:`,
                      centric-ki-lauf `ki:erg:` / `ki:ktx:` (Zwischenspeicher,
@@ -192,7 +193,7 @@ export const STORES = {
   "centric-spur":             { klasse: "B" },
   "centric-accountsitzungen": { klasse: "C" },
   "centric-takt":             { klasse: "C" },
-  "centric-ki-lauf":          { klasse: "B", nur: ["ki:lk:", "ki:zaehler:", "ki:loeschung:", "ki:nacht:"] },
+  "centric-ki-lauf":          { klasse: "B", nur: ["ki:lk:", "ki:zaehler:", "ki:loeschung:", "ki:nacht:hb:"] },
 };
 
 /** Wie viele Dateien quelleAnsehen gleichzeitig mit stat ansieht. */

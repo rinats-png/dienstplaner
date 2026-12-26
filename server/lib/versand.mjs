@@ -900,7 +900,7 @@ export async function zustellungAufraeumen(store, { jetzt = Date.now(), tage = 3
       const st = await store.get(b.key, { type: "json" }).catch(() => null);
       if (!istObjekt(st)) { aus.fehler += 1; continue; }
       const z = Date.parse(st.zeit || "");
-      if (Number.isFinite(z) && z >= grenze) continue;
+      if (!Number.isFinite(z) || z >= grenze) continue;
       aus.protokoll += 1;
       const teile = b.key.split(":");                       // zustellung:<raum>:<m>:<h>:<kanal>
       await weg(b.key);

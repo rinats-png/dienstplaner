@@ -79,7 +79,7 @@ const istDoppelHinweis = (p) => Array.isArray(p.hinweise) && p.hinweise.includes
  */
 export function testrechnungPositionenNormalisieren(positionen) {
   const liste = Array.isArray(positionen) ? positionen : [];
-  const kanonVon = (id) => (typeof id === "string" && id.trim() !== "" ? kanonischesPaket(id) : null);
+  const kanonVon = (id) => (typeof id === "string" && id.trim() !== "" ? kanonischesPaket(id.trim()) : null);
   const istKlinik = (id) => kanonVon(id) === "klinik";
   const istPflege = (id) => kanonVon(id) === "pflege";
   const hatKlinik = liste.some((p) => p && istKlinik(p.paketId));

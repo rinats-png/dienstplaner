@@ -123,7 +123,7 @@ export function haltObergrenze() {
 const OHNE = { "centric": ["token:", "tokencode:", "zweifaktor-nachweis:"] };
 const NUR = {
   "centric-sitzungen": ["sk:", "skw:", "skraum:"],
-  "centric-ki-lauf": ["ki:lk:", "ki:zaehler:", "ki:loeschung:", "ki:nacht:"],
+  "centric-ki-lauf": ["ki:lk:", "ki:zaehler:", "ki:loeschung:", "ki:nacht:hb:"],
 };
 const FLUECHTIG = new Set(["centric-accountsitzungen", "centric-takt"]);
 

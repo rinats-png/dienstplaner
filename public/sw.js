@@ -201,6 +201,8 @@ async function sitzungsmarke(req) {
 
 const istBauteil = (url) =>
   url.pathname.startsWith("/assets/") || url.pathname.endsWith(".woff2");
+const KEIN_HTML_TYP = /text\/html|application\/xhtml\+xml/i;
+const BAUTEIL_MIME_OK = /(?:javascript|ecmascript|css|font|image|wasm|json|octet-stream)/i;
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;
@@ -252,7 +254,7 @@ self.addEventListener("fetch", (e) => {
       try {
         const netz = await fetch(req);
         const typ = netz.headers ? (netz.headers.get("content-type") || "") : "";
-        if (netz.ok && !netz.redirected && !/text\/html/i.test(typ)) c.put(url.pathname, netz.clone()).catch(() => {});
+        if (netz.ok && !netz.redirected && !KEIN_HTML_TYP.test(typ)) c.put(url.pathname, netz.clone()).catch(() => {});
         return netz;
       } catch (fehler) {
         const da = await c.match(url.pathname);
@@ -271,7 +273,7 @@ self.addEventListener("fetch", (e) => {
       if (da) return da;
       const netz = await fetch(req);
       const typ = netz.headers ? (netz.headers.get("content-type") || "") : "";
-      if (netz.ok && !netz.redirected && !/text\/html/i.test(typ)) c.put(url.pathname, netz.clone()).catch(() => {});
+      if (netz.ok && !netz.redirected && !KEIN_HTML_TYP.test(typ)) c.put(url.pathname, netz.clone()).catch(() => {});
       return netz;
     })());
     return;
@@ -289,7 +291,7 @@ self.addEventListener("fetch", (e) => {
       if (da) return da;
       const netz = await fetch(req);
       const typ = netz.headers ? (netz.headers.get("content-type") || "") : "";
-      if (netz.ok && !netz.redirected && !/text\/html/i.test(typ)) c.put(req, netz.clone()).catch(() => {});
+      if (netz.ok && !netz.redirected && !KEIN_HTML_TYP.test(typ) && BAUTEIL_MIME_OK.test(typ)) c.put(req, netz.clone()).catch(() => {});
       return netz;
     })());
     return;
