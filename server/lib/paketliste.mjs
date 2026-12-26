@@ -38,7 +38,7 @@ export const PAKETE_ROH = [
   { id: "sicherheit", name: "Sicherheitsdienst", aufpreis: PREIS.sicherheit,
     verfuegbar: "",
     merkmale: PAKET_MERKMALE.sicherheit },
-  { id: "pflege", name: "Pflege und Rettungsdienst", aufpreis: PREIS.pflege,
+  { id: "pflege", name: "Pflege", aufpreis: PREIS.pflege,
     verfuegbar: "Übergabeprotokoll.",
     merkmale: PAKET_MERKMALE.pflege },
   /* W54 (P-4): Klinik enthält das Paket Pflege — ohne Doppelberechnung (preise.mjs paketEnthaelt). */

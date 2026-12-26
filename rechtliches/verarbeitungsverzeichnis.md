@@ -76,7 +76,7 @@ Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); dies
 |---|---|
 | **Zweck** | Vertragsverwaltung, Großkundenangebote, individuelle Rabatte/Aktionen/KI-Guthaben, Wiedervorlagen, Kundenkommunikation |
 | **Betroffene** | Ansprechpersonen der Kunden und Interessenten |
-| **Daten** | Firma, Anschrift, Ansprechpersonen, Tarif, Preisversion (`2026-12-11`, `2026-12-19` oder aktuell `2026-12-21`), Standorte, Vertragsstatus; in internen Betreibermodulen zusätzlich Großkundenstatus/-notizen (ab 501 aktiven Mitarbeitenden im Tarif Individual; unter Altversion `2026-12-19` auch > 4 Standorte), Angebots- und Preislistenversionen, Wiedervorlagen, Sonderkonditionen (Prozentnachlass, Freimonate, Aktionspaket, KI-Guthaben, Erweiterung), interne Ablaufhinweise (14/7/1/0 Tage, kein externer E-Mail-Versand) und Audit-Protokoll |
+| **Daten** | Firma, Anschrift, Ansprechpersonen, Tarif, Preisversion (`2026-12-11`, `2026-12-19`, `2026-12-21` oder aktuell `2026-12-24`), Standorte, Vertragsstatus; in internen Betreibermodulen zusätzlich Großkundenstatus/-notizen (ab 501 aktiven Mitarbeitenden im Tarif Individual; unter Altversion `2026-12-19` auch > 4 Standorte), Angebots- und Preislistenversionen, Wiedervorlagen, Sonderkonditionen (Prozentnachlass, Freimonate, Aktionspaket, KI-Guthaben, Erweiterung), interne Ablaufhinweise (14/7/1/0 Tage, kein externer E-Mail-Versand) und Audit-Protokoll |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. b oder lit. f |
 | **Empfänger** | keine externe Kundenverwaltungssoftware (Betreiberangabe 09.12.2026; interne Verwaltung ausschließlich in der Anwendung für den Betreiber); [ZU_KLAEREN: B-05 Steuerberatung] |
 | **Löschfrist** | Vertragsende plus gesetzliche Fristen; siehe A6 |
@@ -153,7 +153,7 @@ Verantwortliche: die jeweiligen Kunden. Derzeit gibt es keine Kunden (kein Kunde
 
 ## B5 KI-gestützte Funktionen
 
-Keine Live-Verarbeitung (`apiBudget: null`). Zielvorgabe für eine künftige Produktivschaltung: max. 7 Tage anbieterseitige Speicherfrist (bevorzugt ZDR 0 Tage), Tag-6-Erinnerung, Tag-7-Auto-Pause sowie Namenspolitik unter Ausschluss von Gesundheits-, Diagnose- und Bankdaten. Eintrag erst nach Betreiberfreigabe, Rechtsprüfung und Aktualisierung von AVV Anlage 2 (siehe `ki-verordnung-intelligence.md`).
+Keine Live-Verarbeitung (nicht live; BE-02 `2026-12-24`: kalkulatorisches `apiBudget: 8 / 20 / 35 €` sowie `+4 €` Zusatzpaket, Altversion `2026-12-21`: `apiBudget: null`). Zielvorgabe für eine künftige Produktivschaltung: max. 7 Tage anbieterseitige Speicherfrist (bevorzugt ZDR 0 Tage), Tag-6-Erinnerung, Tag-7-Auto-Pause sowie Namenspolitik unter Ausschluss von Gesundheits-, Diagnose- und Bankdaten. Eintrag erst nach Betreiberfreigabe, Rechtsprüfung und Aktualisierung von AVV Anlage 2 (siehe `ki-verordnung-intelligence.md`).
 
 ---
 

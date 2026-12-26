@@ -71,7 +71,7 @@ export const Z5_BRANCHENPAKET_PROFILE = tiefFrieren({
   },
   pflege: {
     id: "pflege",
-    label: "Pflege und Rettungsdienst",
+    label: "Pflege",
     vorlageId: "avr-diakonie-rahmen",
     familie: "avr-diakonie",
     hinweis: "AVR-Diakonie-Grundgerüst mit Anlagen, Bereitschaftsdienststufen I–III und Rufbereitschaft; alle Tarifwerte bleiben null.",
@@ -994,12 +994,15 @@ function strukturPruefen(wert, { maxTiefe = MAX_IMPORT_TIEFE, maxKnoten = MAX_IM
   return lauf(wert, 0, "$");
 }
 
-function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0, erwarteteEinheit = null, ganzzahl = false } = {}) {
+function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0, erwarteteEinheit = null, ganzzahl = false, gesetzErlaubt = false } = {}) {
   if (!istObjekt(feld)) {
     fehler.push(`${pfad}: Feld muss ein Objekt sein.`);
     return;
   }
   if (!vollText(feld.quelle)) fehler.push(`${pfad}.quelle fehlt.`);
+  else if (!gesetzErlaubt && feld.quelle === QUELLE_GESETZ) {
+    fehler.push(`${pfad}: Nicht-gesetzliches Feld darf nicht quelle „${QUELLE_GESETZ}“ tragen.`);
+  }
   if (!vollText(feld.hinweis)) fehler.push(`${pfad}.hinweis fehlt (Ehrlichkeits- und Herkunftshinweis erforderlich).`);
   if (feld.quellenUrl !== null && feld.quellenUrl !== undefined && !httpsUrlGueltig(feld.quellenUrl)) {
     fehler.push(`${pfad}.quellenUrl muss eine gültige https://-URL (ohne Zugangsdaten/Leerzeichen) oder null sein.`);
@@ -1252,9 +1255,9 @@ export function validiereBranchenregelwerk(regelwerk) {
   if (!istObjekt(sk)) {
     fehler.push("schichtKorridore muss ein Objekt sein.");
   } else {
-    pruefeFeldMetadaten(sk.gesetzlichMaxTagOhneAusgleichStunden, "schichtKorridore.gesetzlichMaxTagOhneAusgleichStunden", fehler, { minZahl: 0, maxZahl: 24, erwarteteEinheit: "stunden" });
-    pruefeFeldMetadaten(sk.gesetzlichMaxTagMitAusgleichStunden, "schichtKorridore.gesetzlichMaxTagMitAusgleichStunden", fehler, { minZahl: 0, maxZahl: 24, erwarteteEinheit: "stunden" });
-    pruefeFeldMetadaten(sk.gesetzlichAusgleichWochenMax, "schichtKorridore.gesetzlichAusgleichWochenMax", fehler, { minZahl: 1, maxZahl: 104, erwarteteEinheit: "wochen", ganzzahl: true });
+    pruefeFeldMetadaten(sk.gesetzlichMaxTagOhneAusgleichStunden, "schichtKorridore.gesetzlichMaxTagOhneAusgleichStunden", fehler, { minZahl: 0, maxZahl: 24, erwarteteEinheit: "stunden", gesetzErlaubt: true });
+    pruefeFeldMetadaten(sk.gesetzlichMaxTagMitAusgleichStunden, "schichtKorridore.gesetzlichMaxTagMitAusgleichStunden", fehler, { minZahl: 0, maxZahl: 24, erwarteteEinheit: "stunden", gesetzErlaubt: true });
+    pruefeFeldMetadaten(sk.gesetzlichAusgleichWochenMax, "schichtKorridore.gesetzlichAusgleichWochenMax", fehler, { minZahl: 1, maxZahl: 104, erwarteteEinheit: "wochen", ganzzahl: true, gesetzErlaubt: true });
     pruefeFeldMetadaten(sk.betrieblichMaxSchichtStunden, "schichtKorridore.betrieblichMaxSchichtStunden", fehler, { minZahl: 0.25, maxZahl: 24, erwarteteEinheit: "stunden" });
     pruefeFeldMetadaten(sk.minSchichtStunden, "schichtKorridore.minSchichtStunden", fehler, { minZahl: 0.25, maxZahl: 24, erwarteteEinheit: "stunden" });
     pruefeFeldMetadaten(sk.maxNachtschichtenFolge, "schichtKorridore.maxNachtschichtenFolge", fehler, { minZahl: 1, maxZahl: 31, erwarteteEinheit: "tage", ganzzahl: true });
@@ -1291,9 +1294,9 @@ export function validiereBranchenregelwerk(regelwerk) {
   if (!istObjekt(pr)) {
     fehler.push("pausenUndRuhezeit muss ein Objekt sein.");
   } else {
-    pruefeFeldMetadaten(pr.pauseAb6hMinuten, "pausenUndRuhezeit.pauseAb6hMinuten", fehler, { minZahl: 0, maxZahl: 240, erwarteteEinheit: "minuten" });
-    pruefeFeldMetadaten(pr.pauseAb9hMinuten, "pausenUndRuhezeit.pauseAb9hMinuten", fehler, { minZahl: 0, maxZahl: 240, erwarteteEinheit: "minuten" });
-    pruefeFeldMetadaten(pr.ruhezeitMinStunden, "pausenUndRuhezeit.ruhezeitMinStunden", fehler, { minZahl: 0, maxZahl: 48, erwarteteEinheit: "stunden" });
+    pruefeFeldMetadaten(pr.pauseAb6hMinuten, "pausenUndRuhezeit.pauseAb6hMinuten", fehler, { minZahl: 0, maxZahl: 240, erwarteteEinheit: "minuten", gesetzErlaubt: true });
+    pruefeFeldMetadaten(pr.pauseAb9hMinuten, "pausenUndRuhezeit.pauseAb9hMinuten", fehler, { minZahl: 0, maxZahl: 240, erwarteteEinheit: "minuten", gesetzErlaubt: true });
+    pruefeFeldMetadaten(pr.ruhezeitMinStunden, "pausenUndRuhezeit.ruhezeitMinStunden", fehler, { minZahl: 0, maxZahl: 48, erwarteteEinheit: "stunden", gesetzErlaubt: true });
     pruefeFeldMetadaten(pr.betrieblichePauseAb6hMinuten, "pausenUndRuhezeit.betrieblichePauseAb6hMinuten", fehler, { minZahl: 0, maxZahl: 240, erwarteteEinheit: "minuten" });
     pruefeFeldMetadaten(pr.betrieblichePauseAb9hMinuten, "pausenUndRuhezeit.betrieblichePauseAb9hMinuten", fehler, { minZahl: 0, maxZahl: 240, erwarteteEinheit: "minuten" });
     pruefeFeldMetadaten(pr.betrieblicheRuhezeitStunden, "pausenUndRuhezeit.betrieblicheRuhezeitStunden", fehler, { minZahl: 0, maxZahl: 48, erwarteteEinheit: "stunden" });
@@ -1374,14 +1377,14 @@ export function validiereBranchenregelwerk(regelwerk) {
   } else {
     for (const [k, f] of Object.entries(regelwerk.ausgleich)) {
       const maxZahl = istObjekt(f) && f.einheit === "faktor" ? 10 : 366;
-      const minZahl = k === "ersatzruhetagSonntagTage" || k === "ersatzruhetagFeiertagWochen" || k === "mindestSonntageFreiImJahr" ? 1 : 0;
+      const istGesetzAusgleich = k === "ersatzruhetagSonntagTage" || k === "ersatzruhetagFeiertagWochen" || k === "mindestSonntageFreiImJahr";
+      const minZahl = istGesetzAusgleich ? 1 : 0;
       const erwarteteEinheit = k === "ersatzruhetagSonntagTage" || k === "mindestSonntageFreiImJahr"
         ? "tage"
         : k === "ersatzruhetagFeiertagWochen"
           ? "wochen"
           : null;
-      const ganzzahl = k === "ersatzruhetagSonntagTage" || k === "ersatzruhetagFeiertagWochen" || k === "mindestSonntageFreiImJahr";
-      pruefeFeldMetadaten(f, `ausgleich.${k}`, fehler, { minZahl, maxZahl, erwarteteEinheit, ganzzahl });
+      pruefeFeldMetadaten(f, `ausgleich.${k}`, fehler, { minZahl, maxZahl, erwarteteEinheit, ganzzahl: istGesetzAusgleich, gesetzErlaubt: istGesetzAusgleich });
     }
     pruefeGesetzFeldUnveraendert(regelwerk.ausgleich.ersatzruhetagSonntagTage, "ausgleich.ersatzruhetagSonntagTage", arbzgVerstoesse);
     pruefeGesetzFeldUnveraendert(regelwerk.ausgleich.ersatzruhetagFeiertagWochen, "ausgleich.ersatzruhetagFeiertagWochen", arbzgVerstoesse);
@@ -1680,10 +1683,15 @@ export function erkenneRegelwerkKonflikte(regelwerk, mandant = null) {
   return konflikte;
 }
 
+const istGesetzOderArbzgQuelle = (q) => typeof q === "string" && (q === QUELLE_GESETZ || /\barbzg\b/i.test(q));
+const betrieblicheQuelle = (feld) => (vollText(feld?.quelle) && !istGesetzOderArbzgQuelle(feld.quelle) ? feld.quelle.trim() : QUELLE_BETRIEBLICH);
+const betrieblicheFundstelle = (feld) => (vollText(feld?.fundstelle) ? feld.fundstelle.trim() : null);
+
 /**
  * Erzeugt Regelobjekte kompatibel zu `server/lib/regelbaukasten-erweitert.mjs`.
  * Gesetzliche ArbZG-Grenzen sind immer aktiv (`verified`, `recht`); betriebliche
- * Zusatzwerte sind vorläufig (`provisional`, höchstens `hinweis`).
+ * Zusatzwerte sind vorläufig (`provisional`, höchstens `hinweis`) und dürfen
+ * niemals in die sperrenden `-ARBZG-*`-Regeln eingerechnet werden.
  * @param {any} regelwerk
  */
 export function erzeugeBaukastenRegeln(regelwerk) {
@@ -1692,24 +1700,10 @@ export function erzeugeBaukastenRegeln(regelwerk) {
   const pr = istObjekt(rw.pausenUndRuhezeit) ? rw.pausenUndRuhezeit : {};
   const idPraefix = vollText(rw.id) ? rw.id.toUpperCase() : "BRANCHE";
 
-  const minRuhe = Math.max(
-    ARBZG_HARTE_GRENZEN.ruhezeitMinStunden,
-    typeof pr.betrieblicheRuhezeitStunden?.wert === "number" && Number.isFinite(pr.betrieblicheRuhezeitStunden.wert) ? pr.betrieblicheRuhezeitStunden.wert : 0,
-  );
-  const maxSchicht = Math.min(
-    ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden,
-    typeof sk.betrieblichMaxSchichtStunden?.wert === "number" && Number.isFinite(sk.betrieblichMaxSchichtStunden.wert)
-      ? sk.betrieblichMaxSchichtStunden.wert
-      : ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden,
-  );
-  const minPause6h = Math.max(
-    ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten,
-    typeof pr.betrieblichePauseAb6hMinuten?.wert === "number" && Number.isFinite(pr.betrieblichePauseAb6hMinuten.wert) ? pr.betrieblichePauseAb6hMinuten.wert : 0,
-  );
-  const minPause9h = Math.max(
-    ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten,
-    typeof pr.betrieblichePauseAb9hMinuten?.wert === "number" && Number.isFinite(pr.betrieblichePauseAb9hMinuten.wert) ? pr.betrieblichePauseAb9hMinuten.wert : 0,
-  );
+  const arbzgRuhe = ARBZG_HARTE_GRENZEN.ruhezeitMinStunden;
+  const arbzgMaxSchicht = ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden;
+  const arbzgPause6h = ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten;
+  const arbzgPause9h = ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten;
 
   /** @type {Array<Record<string, any>>} */
   const regeln = [
@@ -1725,7 +1719,7 @@ export function erzeugeBaukastenRegeln(regelwerk) {
       pruefstatus: "verified",
       hoechsteStufe: "recht",
       folge: "bestaetigung",
-      parameter: { groesse: "Ruhezeit in Stunden", mindestens: minRuhe },
+      parameter: { groesse: "Ruhezeit in Stunden", mindestens: arbzgRuhe },
     },
     {
       id: `${idPraefix}-ARBZG-SCHICHTDAUER`,
@@ -1739,7 +1733,7 @@ export function erzeugeBaukastenRegeln(regelwerk) {
       pruefstatus: "verified",
       hoechsteStufe: "recht",
       folge: "bestaetigung",
-      parameter: { groesse: "Schichtdauer in Stunden", hoechstens: maxSchicht },
+      parameter: { groesse: "Schichtdauer in Stunden", hoechstens: arbzgMaxSchicht },
     },
     {
       id: `${idPraefix}-ARBZG-PAUSE-6H`,
@@ -1753,7 +1747,7 @@ export function erzeugeBaukastenRegeln(regelwerk) {
       pruefstatus: "verified",
       hoechsteStufe: "recht",
       folge: "bestaetigung",
-      parameter: { groesse: "Pause ab 6 h in Minuten", mindestens: minPause6h },
+      parameter: { groesse: "Pause ab 6 h in Minuten", mindestens: arbzgPause6h },
     },
     {
       id: `${idPraefix}-ARBZG-PAUSE-9H`,
@@ -1767,9 +1761,81 @@ export function erzeugeBaukastenRegeln(regelwerk) {
       pruefstatus: "verified",
       hoechsteStufe: "recht",
       folge: "bestaetigung",
-      parameter: { groesse: "Pause ab 9 h in Minuten", mindestens: minPause9h },
+      parameter: { groesse: "Pause ab 9 h in Minuten", mindestens: arbzgPause9h },
     },
   ];
+
+  const betrRuhe = pr.betrieblicheRuhezeitStunden?.wert;
+  if (typeof betrRuhe === "number" && Number.isFinite(betrRuhe) && betrRuhe > arbzgRuhe) {
+    regeln.push({
+      id: `${idPraefix}-BETRIEB-RUHEZEIT`,
+      bezeichnung: "Betriebliche Mindestruhezeit nach Schichtende",
+      typ: "grenzregel",
+      ebene: "betrieb",
+      quelle: betrieblicheQuelle(pr.betrieblicheRuhezeitStunden),
+      fundstelle: betrieblicheFundstelle(pr.betrieblicheRuhezeitStunden),
+      gueltigAb: null,
+      gueltigBis: null,
+      pruefstatus: "provisional",
+      hoechsteStufe: "hinweis",
+      folge: "keine",
+      parameter: { groesse: "Ruhezeit in Stunden", mindestens: betrRuhe },
+    });
+  }
+
+  const betrMaxSchicht = sk.betrieblichMaxSchichtStunden?.wert;
+  if (typeof betrMaxSchicht === "number" && Number.isFinite(betrMaxSchicht) && betrMaxSchicht > 0 && betrMaxSchicht < arbzgMaxSchicht) {
+    regeln.push({
+      id: `${idPraefix}-BETRIEB-SCHICHTDAUER`,
+      bezeichnung: "Betriebliche Höchstarbeitszeit je Schicht",
+      typ: "grenzregel",
+      ebene: "betrieb",
+      quelle: betrieblicheQuelle(sk.betrieblichMaxSchichtStunden),
+      fundstelle: betrieblicheFundstelle(sk.betrieblichMaxSchichtStunden),
+      gueltigAb: null,
+      gueltigBis: null,
+      pruefstatus: "provisional",
+      hoechsteStufe: "hinweis",
+      folge: "keine",
+      parameter: { groesse: "Schichtdauer in Stunden", hoechstens: betrMaxSchicht },
+    });
+  }
+
+  const betrPause6h = pr.betrieblichePauseAb6hMinuten?.wert;
+  if (typeof betrPause6h === "number" && Number.isFinite(betrPause6h) && betrPause6h > arbzgPause6h) {
+    regeln.push({
+      id: `${idPraefix}-BETRIEB-PAUSE-6H`,
+      bezeichnung: "Betriebliche Mindestpause bei mehr als 6 Stunden Arbeitszeit",
+      typ: "grenzregel",
+      ebene: "betrieb",
+      quelle: betrieblicheQuelle(pr.betrieblichePauseAb6hMinuten),
+      fundstelle: betrieblicheFundstelle(pr.betrieblichePauseAb6hMinuten),
+      gueltigAb: null,
+      gueltigBis: null,
+      pruefstatus: "provisional",
+      hoechsteStufe: "hinweis",
+      folge: "keine",
+      parameter: { groesse: "Pause ab 6 h in Minuten", mindestens: betrPause6h },
+    });
+  }
+
+  const betrPause9h = pr.betrieblichePauseAb9hMinuten?.wert;
+  if (typeof betrPause9h === "number" && Number.isFinite(betrPause9h) && betrPause9h > arbzgPause9h) {
+    regeln.push({
+      id: `${idPraefix}-BETRIEB-PAUSE-9H`,
+      bezeichnung: "Betriebliche Mindestpause bei mehr als 9 Stunden Arbeitszeit",
+      typ: "grenzregel",
+      ebene: "betrieb",
+      quelle: betrieblicheQuelle(pr.betrieblichePauseAb9hMinuten),
+      fundstelle: betrieblicheFundstelle(pr.betrieblichePauseAb9hMinuten),
+      gueltigAb: null,
+      gueltigBis: null,
+      pruefstatus: "provisional",
+      hoechsteStufe: "hinweis",
+      folge: "keine",
+      parameter: { groesse: "Pause ab 9 h in Minuten", mindestens: betrPause9h },
+    });
+  }
 
   if (typeof sk.maxNachtschichtenFolge?.wert === "number" && Number.isInteger(sk.maxNachtschichtenFolge.wert) && sk.maxNachtschichtenFolge.wert >= 1) {
     regeln.push({
@@ -1777,8 +1843,8 @@ export function erzeugeBaukastenRegeln(regelwerk) {
       bezeichnung: "Höchstzahl aufeinanderfolgender Nachtschichten",
       typ: "musterregel",
       ebene: "betrieb",
-      quelle: sk.maxNachtschichtenFolge.quelle || QUELLE_BETRIEBLICH,
-      fundstelle: sk.maxNachtschichtenFolge.fundstelle || null,
+      quelle: betrieblicheQuelle(sk.maxNachtschichtenFolge),
+      fundstelle: betrieblicheFundstelle(sk.maxNachtschichtenFolge),
       gueltigAb: null,
       gueltigBis: null,
       pruefstatus: "provisional",
@@ -1959,6 +2025,8 @@ export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
   const datum = typeof k.stichtag === "string" ? k.stichtag : (typeof k.heute === "string" ? k.heute : undefined);
   const minPause6h = regeln.find((r) => r.id === `${idPraefix}-ARBZG-PAUSE-6H`)?.parameter?.mindestens ?? ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten;
   const minPause9h = regeln.find((r) => r.id === `${idPraefix}-ARBZG-PAUSE-9H`)?.parameter?.mindestens ?? ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten;
+  const betrPause6h = regeln.find((r) => r.id === `${idPraefix}-BETRIEB-PAUSE-6H`)?.parameter?.mindestens ?? minPause6h;
+  const betrPause9h = regeln.find((r) => r.id === `${idPraefix}-BETRIEB-PAUSE-9H`)?.parameter?.mindestens ?? minPause9h;
 
   const regelKontexte = {
     [`${idPraefix}-ARBZG-RUHEZEIT`]: { wert: ruhezeitStunden, datum },
@@ -1969,6 +2037,16 @@ export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
     },
     [`${idPraefix}-ARBZG-PAUSE-9H`]: {
       wert: schichtStunden !== undefined && schichtStunden > 9 ? pausenMin : (schichtStunden !== undefined ? minPause9h : undefined),
+      datum,
+    },
+    [`${idPraefix}-BETRIEB-RUHEZEIT`]: { wert: ruhezeitStunden, datum },
+    [`${idPraefix}-BETRIEB-SCHICHTDAUER`]: { wert: schichtStunden, datum },
+    [`${idPraefix}-BETRIEB-PAUSE-6H`]: {
+      wert: schichtStunden !== undefined && schichtStunden > 6 ? pausenMin : (schichtStunden !== undefined ? betrPause6h : undefined),
+      datum,
+    },
+    [`${idPraefix}-BETRIEB-PAUSE-9H`]: {
+      wert: schichtStunden !== undefined && schichtStunden > 9 ? pausenMin : (schichtStunden !== undefined ? betrPause9h : undefined),
       datum,
     },
     [`${idPraefix}-NACHTFOLGE`]: {
@@ -1998,15 +2076,23 @@ export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
     return r;
   });
 
+  const arbzgRegelIds = new Set([
+    `${idPraefix}-ARBZG-RUHEZEIT`,
+    `${idPraefix}-ARBZG-SCHICHTDAUER`,
+    `${idPraefix}-ARBZG-PAUSE-6H`,
+    `${idPraefix}-ARBZG-PAUSE-9H`,
+  ]);
+
   const lauf = regelsatzPruefen(angepassteRegeln, regelKontexte);
   const befunde = lauf.befunde.map((b) => {
-    const istArbzg = b.regelId && b.regelId.includes("-ARBZG-") && b.stufe === "recht";
+    const istOffen = lauf.offene.includes(b.regelId);
+    const istArbzg = !istOffen && Boolean(b.regelId && arbzgRegelIds.has(b.regelId) && b.stufe === "recht");
     return {
       ...b,
       regel: "branche",
       art: istArbzg ? "arbzg" : "branche",
-      sperrt: istArbzg === true,
-      offen: lauf.offene.includes(b.regelId),
+      sperrt: istArbzg,
+      offen: istOffen,
     };
   });
 
@@ -2082,6 +2168,7 @@ export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
     regelwerkId: regelwerk?.id || null,
     familie: regelwerk?.familie || null,
     status: !validierung.ok || eingabeFehler.length > 0 ? "verletzt" : lauf.status,
+    sperrt: befunde.some((b) => b.sperrt === true),
     ergebnisse: lauf.ergebnisse,
     befunde,
     verletzte: lauf.verletzte,

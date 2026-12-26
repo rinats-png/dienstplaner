@@ -377,12 +377,12 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
         <div role="status" style={{ marginTop: 14 }}>
           <Lab>Einladung für {ergebnis.person && ergebnis.person.name} · {ROLLENBEZEICHNUNG[ergebnis.rolle] || ergebnis.rolle}</Lab>
           <code data-einladung style={{ display: "block", marginTop: 6, padding: "10px 12px", borderRadius: "var(--v4-r-mittel)",
-            border: `1px solid ${C.line}`, wordBreak: "break-all", fontSize: 13.5, userSelect: "all" }}>
+            border: `1px solid ${C.line}`, wordBreak: "break-all", fontSize: 13.5, WebkitUserSelect: "all", userSelect: "all" }}>
             {ergebnis.einladung}</code>
           {link && (<>
             <Lab style={{ marginTop: 10 }}>Oder als Link</Lab>
             <code data-link style={{ display: "block", marginTop: 6, padding: "10px 12px", borderRadius: "var(--v4-r-mittel)",
-              border: `1px solid ${C.line}`, wordBreak: "break-all", fontSize: 13, userSelect: "all" }}>{link}</code>
+              border: `1px solid ${C.line}`, wordBreak: "break-all", fontSize: 13, WebkitUserSelect: "all", userSelect: "all" }}>{link}</code>
           </>)}
           <div style={{ marginTop: 6, fontSize: 12.5, color: C.dim }}>
             Gültig bis {bisText(ergebnis.bis)}. Nur an diese Person weitergeben — sie erscheint hier nur jetzt.
@@ -519,7 +519,7 @@ export function FaktorcodeErgebnis({ ergebnis, onVerbergen }) {
     <div role="status" data-faktorcode="" style={{ marginTop: 14 }}>
       <Lab>Code für den zweiten Faktor · {ergebnis.person && ergebnis.person.name} · {ROLLENBEZEICHNUNG[ergebnis.rolle] || ergebnis.rolle}</Lab>
       <div style={{ marginTop: 6, fontSize: 16, fontWeight: 600, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-        userSelect: "all", wordBreak: "break-all" }}>{ergebnis.code}</div>
+        WebkitUserSelect: "all", userSelect: "all", wordBreak: "break-all" }}>{ergebnis.code}</div>
       <div style={{ marginTop: 6, fontSize: 12.5, color: C.dim }}>
         Gültig bis {bisText(ergebnis.bis)}, nur zusammen mit Adresse und Passwort des Kontos. Nur an diese Person
         weitergeben — der Code erscheint hier nur jetzt. Ein neuer Code macht diesen ungültig; die Person bekommt eine
@@ -639,7 +639,7 @@ export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_la
       <div style={{ fontWeight: 600 }}>Dein persönlicher Zugangscode
         ({ROLLENBEZEICHNUNG[ergebnis.rolle] || ergebnis.rolle}, {ergebnis.name})</div>
       <code data-zugangscode style={{ display: "block", margin: "8px 0", padding: "12px 14px", borderRadius: "var(--v4-r-mittel)",
-        border: `1px solid ${F.line}`, fontSize: 18, letterSpacing: ".08em", userSelect: "all" }}>
+        border: `1px solid ${F.line}`, fontSize: 18, letterSpacing: ".08em", WebkitUserSelect: "all", userSelect: "all" }}>
         {ergebnis.zugangscode}</code>
       <div style={{ color: F.dim }}>Er wird nur dieses eine Mal angezeigt. Bitte jetzt notieren und damit
         oben anmelden. Gib ihn an niemanden weiter — er gehört nur dir.</div>

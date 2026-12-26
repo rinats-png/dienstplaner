@@ -84,7 +84,7 @@ export const TARIFWERKE = [
       { name: "Nachtarbeit 21–6 Uhr", art: "nacht", prozent: 20, aktiv: true },
       { name: "Sonntagsarbeit", art: "sonntag", prozent: 25, aktiv: true },
       { name: "Feiertagsarbeit ohne Freizeitausgleich", art: "feiertag", prozent: 135, aktiv: true },
-      { name: "Samstagsarbeit 13–21 Uhr", art: "samstag", prozent: 20, aktiv: true },
+      { name: "Samstagsarbeit 13–21 Uhr", art: "samstag", prozent: 20, aktiv: true, von: "13:00", bis: "21:00" },
     ],
     hinweise: [
       "Der Feiertagszuschlag beträgt 35 Prozent, wenn Freizeitausgleich gewährt wird, "
@@ -127,7 +127,7 @@ export const TARIFWERKE = [
       { name: "Nachtarbeit 21–6 Uhr", art: "nacht", prozent: 20, aktiv: true },
       { name: "Sonntagsarbeit", art: "sonntag", prozent: 25, aktiv: true },
       { name: "Feiertagsarbeit ohne Freizeitausgleich", art: "feiertag", prozent: 135, aktiv: true },
-      { name: "Samstagsarbeit 13–21 Uhr", art: "samstag", prozent: 20, aktiv: true },
+      { name: "Samstagsarbeit 13–21 Uhr", art: "samstag", prozent: 20, aktiv: true, von: "13:00", bis: "21:00" },
     ],
     hinweise: [
       "Bereitschaftsdienst wird nach Stufen bewertet und nicht als volle Arbeitszeit "
@@ -265,16 +265,24 @@ export function anwenden(m, id, heuteIso) {
     if (JSON.stringify(vorher) !== JSON.stringify(v))
       geaendert.push({ feld: k, von: vorher, nach: v });
   }
-  const alteZ = (m.zuschlaege || []).filter((z) => z.aktiv).length;
-  const neueZ = t.zuschlaege.filter((z) => z.aktiv).length;
-  if (alteZ !== neueZ || (m.zuschlaege || []).length !== t.zuschlaege.length)
+  const alteRegeln = Array.isArray(m.zuschlaege) ? m.zuschlaege : [];
+  const alteZ = alteRegeln.filter((z) => z && z.aktiv).length;
+  const neueRegeln = t.zuschlaege.map((z, i) => ({ ...z, id: `z${i + 1}` }));
+  const neueZ = neueRegeln.filter((z) => z.aktiv).length;
+  const regelnGleich = alteRegeln.length === neueRegeln.length
+    && neueRegeln.every((z, i) => {
+      const a = alteRegeln[i];
+      return !!a && a.art === z.art && a.name === z.name && a.prozent === z.prozent
+        && a.aktiv === z.aktiv && (a.von ?? null) === (z.von ?? null) && (a.bis ?? null) === (z.bis ?? null);
+    });
+  if (alteZ !== neueZ || !regelnGleich)
     geaendert.push({ feld: "zuschlaege", von: `${alteZ} aktiv`, nach: `${neueZ} aktiv` });
 
   return {
     mandant: {
       ...m,
       einstellungen: { ...alt, ...werte },
-      zuschlaege: t.zuschlaege.map((z, i) => ({ ...z, id: `z${i + 1}` })),
+      zuschlaege: neueRegeln,
       /* Woher die Werte kamen, bleibt am Betrieb stehen. Ohne diesen Vermerk
          weiß in zwei Jahren niemand mehr, ob 38,5 Stunden eine Vorlage oder
          eine bewusste Entscheidung waren. */

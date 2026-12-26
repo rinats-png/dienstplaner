@@ -30,6 +30,7 @@ import {
   einrichtungszugriffBearbeiten,
   einrichtungszugriffUebernehmen,
   einrichtungszugriffWiderrufen,
+  zugangsdaten,
 } from "../speicher.js";
 
 const ROLLEN_OPTIONEN = [
@@ -111,8 +112,10 @@ function zeitAnzeige(iso) {
   }
 }
 
-export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
+export function Einrichtungszugriff({ modus = "kunde", sitz, db, demo = false }) {
   const istBetreiber = modus === "betreiber";
+  const istDemo = demo === true || !!(sitz && sitz.demo === true)
+    || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
   const [liste, setListe] = useState([]);
   const [auswahlId, setAuswahlId] = useState("");
   const [detail, setDetail] = useState(null);
@@ -152,6 +155,14 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
   })();
 
   const ladeListe = useCallback(async (behalteId) => {
+    if (istDemo) {
+      setListe([]);
+      setDetail(null);
+      setFehler(null);
+      setLaedt(false);
+      setInitialLaedt(false);
+      return;
+    }
     setLaedt(true);
     try {
       const res = await einrichtungszugriffListe();
@@ -172,13 +183,14 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
       setLaedt(false);
       setInitialLaedt(false);
     }
-  }, [auswahlId]);
+  }, [auswahlId, istDemo]);
 
   useEffect(() => {
     ladeListe();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [istDemo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const oeffneVorgang = async (id) => {
+    if (istDemo) return;
     setFehler(null);
     setMeldung(null);
     setAuswahlId(id);
@@ -195,6 +207,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
   };
 
   const ausfuehren = async (aktion, erfolgsText) => {
+    if (istDemo) return;
     setFehler(null);
     setMeldung(null);
     setLaedt(true);

@@ -4,7 +4,11 @@ import { bestandLesen, bestandLesenStreng, bestandSchreiben, voruebergehend } fr
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
-import { darf, wirksameRolle, sitzungsRolleBekannt, eigenerMandant, imEigenenBereich } from "../lib/rechte.mjs";
+import { darf, wirksameRolle, sitzungsRolleBekannt, eigenerMandant, eigeneEinheit } from "../lib/rechte.mjs";
+import { BR_MINDESTGRUPPE, SICHTFENSTER, schichtKontext, umfangVon, umfangImZeitraum } from "../lib/sicht.mjs";
+import { kleingruppeK } from "../lib/kleingruppe.mjs";
+import { betriebMitEinsatz } from "../lib/einsatz-ueberlagerung.mjs";
+import { addDays } from "../lib/regelwerk.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { BRANCHENMODULE } from "../lib/branchenmodule.mjs";
@@ -14,6 +18,7 @@ import {
   WECHSELSCHICHT_GRENZEN,
   WECHSELSCHICHT_STANDARD_PERIODE,
   echterWechselschichtTag,
+  wechselPlanEintrag,
   wechselschichtAktiv,
   wechselschichtZusammen,
   wechselschichtBefunde,
@@ -77,6 +82,160 @@ const parseErwarteterStand = (roh) => {
   return { ok: false, wert: null };
 };
 
+const BR_GRUPPE_ID = "__br_grp__";
+const BR_GRUPPE_NAME = "__BR_GRUPPE__";
+
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+
+const personInaktivAm = (p, d) => {
+  if (!p) return false;
+  if (typeof p.eintritt === "string" && p.eintritt && d < p.eintritt) return true;
+  if (typeof p.austritt === "string" && p.austritt && d > p.austritt) return true;
+  return p.status === "gesperrt" || p.status === "archiviert" || p.status === "inaktiv";
+};
+
+/**
+ * Filtert `wechselPlan` für `subplaner` tagesgenau über `umfangImZeitraum`, `SICHTFENSTER`
+ * und `betriebMitEinsatz` (analog `SCHICHT.wechselPlan` in `server/lib/sicht.mjs`, WP-43).
+ */
+function wechselPlanFuerSubplaner(mandant, sitzung, wechselPlanRoh, heute) {
+  const mEinsatz = betriebMitEinsatz(mandant);
+  const personenListe = (Array.isArray(mEinsatz && mEinsatz.personen) ? mEinsatz.personen : []).filter(istObjekt);
+  const ich = personenListe.find((p) => String(p.id) === String(sitzung.person));
+  const basisCtx = schichtKontext(mEinsatz, sitzung, eigeneEinheit(mEinsatz, ich), heute, SICHTFENSTER);
+  const svCtx = {
+    ...basisCtx,
+    betrieb: mEinsatz,
+    umfang: new Map(personenListe.map((p) => [String(p.id), umfangVon(p, basisCtx)])),
+    personen: new Map(personenListe.map((p) => [String(p.id), p])),
+  };
+  /** @type {Record<string, any>} */
+  const out = {};
+  for (const [k, v] of Object.entries(wechselPlanRoh)) {
+    const sep = k.indexOf("|");
+    if (sep < 1 || k.lastIndexOf("|") !== sep) continue;
+    const pid = k.slice(0, sep);
+    const d = k.slice(sep + 1);
+    if (!echterWechselschichtTag(d)) continue;
+    const u = umfangImZeitraum(svCtx, pid, d, d);
+    if (u === "eigen" || u === "bereich") out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * Kleingruppengeschützter Zählwert (`k >= 5`, `BR_MINDESTGRUPPE` / `kleingruppeK`) für `betriebsrat`:
+ * unterhalb von `mindest` Einträgen ODER unterhalb von `mindest` unterschiedlichen aktiven Personen → `null`.
+ */
+function zuordnungenAnzahlFuerBr(mandant, wechselPlanRoh, mindest) {
+  const eintraege = Object.entries(wechselPlanRoh);
+  if (eintraege.length < mindest) return null;
+  const personenMap = new Map(
+    (Array.isArray(mandant && mandant.personen) ? mandant.personen : [])
+      .filter(istObjekt)
+      .map((p) => [String(p.id), p]),
+  );
+  const personenImPlan = new Set();
+  for (const [k, v] of eintraege) {
+    const sep = k.lastIndexOf("|");
+    if (sep < 1) continue;
+    const pid = k.slice(0, sep);
+    const d = k.slice(sep + 1);
+    if (!echterWechselschichtTag(d) || !wechselPlanEintrag(v)) continue;
+    const p = personenMap.get(pid);
+    if (personenMap.size && !p) continue;
+    if (personInaktivAm(p, d)) continue;
+    personenImPlan.add(pid);
+  }
+  return personenImPlan.size >= mindest ? eintraege.length : null;
+}
+
+/**
+ * Erzeugt datensparsame Befunde für `betriebsrat`:
+ *   - niemals Sachfeld-Gruppennamen oder Gruppen-IDs im Ausgabetext,
+ *   - Gruppen-Unterdeckung (`WECHSEL-GRUPPE-01`) nur, wenn sowohl `ist >= mindest`
+ *     als auch `soll - ist >= mindest` (keine `< k=5` Ist- oder Unterdeckungszahlen),
+ *   - Wochenendverteilung (`WECHSEL-GRUPPE-01`) nur bei `>= mindest` Personen in der Periode.
+ */
+function wechselschichtBefundeFuerBr(mandant, tag, { periodeTage, module, mindest }) {
+  const gruppen = Array.isArray(mandant && mandant.wechselgruppen) ? mandant.wechselgruppen.filter(istObjekt) : [];
+  if (!gruppen.length) return [];
+  const plan = istObjekt(mandant && mandant.wechselPlan) ? mandant.wechselPlan : {};
+  const personenMap = new Map(
+    (Array.isArray(mandant && mandant.personen) ? mandant.personen : [])
+      .filter(istObjekt)
+      .map((p) => [String(p.id), p]),
+  );
+  const periodeEnde = addDays(tag, periodeTage - 1);
+
+  /** @type {Map<string, Set<string>>} */
+  const besetztAmTag = new Map();
+  /** @type {Map<string, Set<string>>} */
+  const personenInPeriode = new Map();
+  /** @type {Map<string, Array<[string, { gruppe: string, phase: number }]>>} */
+  const eintraegeJeGruppe = new Map();
+
+  for (const [k, v] of Object.entries(plan)) {
+    const sep = k.lastIndexOf("|");
+    if (sep < 1) continue;
+    const pid = k.slice(0, sep);
+    const d = k.slice(sep + 1);
+    if (!echterWechselschichtTag(d)) continue;
+    const e = wechselPlanEintrag(v);
+    if (!e) continue;
+    const p = personenMap.get(pid);
+    if (personenMap.size && !p) continue;
+    if (personInaktivAm(p, d)) continue;
+
+    if (d === tag) {
+      let s = besetztAmTag.get(e.gruppe);
+      if (!s) { s = new Set(); besetztAmTag.set(e.gruppe, s); }
+      s.add(pid);
+    }
+    if (d >= tag && d <= periodeEnde) {
+      let sp = personenInPeriode.get(e.gruppe);
+      if (!sp) { sp = new Set(); personenInPeriode.set(e.gruppe, sp); }
+      sp.add(pid);
+    }
+    let liste = eintraegeJeGruppe.get(e.gruppe);
+    if (!liste) { liste = []; eintraegeJeGruppe.set(e.gruppe, liste); }
+    liste.push([k, { gruppe: BR_GRUPPE_ID, phase: e.phase }]);
+  }
+
+  const befunde = [];
+  for (const g of gruppen) {
+    const istAmTag = (besetztAmTag.get(g.id) || new Set()).size;
+    const persPeriode = (personenInPeriode.get(g.id) || new Set()).size;
+    const soll = Number.isInteger(g.sollGruppenstaerke) ? g.sollGruppenstaerke : 0;
+    const unterdeckung = Math.max(0, soll - istAmTag);
+    const unterdeckungErlaubt = istAmTag >= mindest && unterdeckung >= mindest;
+    const wochenendeErlaubt = persPeriode >= mindest;
+
+    const anonGruppe = {
+      ...g,
+      id: BR_GRUPPE_ID,
+      name: BR_GRUPPE_NAME,
+      ...(wochenendeErlaubt ? {} : { zielWochenendquote: null }),
+    };
+    const anonMandant = {
+      ...mandant,
+      wechselgruppen: [anonGruppe],
+      wechselPlan: Object.fromEntries(eintraegeJeGruppe.get(g.id) || []),
+    };
+    const roh = wechselschichtBefunde(anonMandant, tag, { periodeTage, module });
+    for (const b of roh) {
+      if (!unterdeckungErlaubt && b.regelId === "WECHSEL-GRUPPE-01" && typeof b.text === "string" && b.text.includes("(Unterdeckung)")) {
+        continue;
+      }
+      const text = String(b.text || "")
+        .replaceAll(`Wechselgruppe ${BR_GRUPPE_NAME} am `, "Wechselgruppe am ")
+        .replaceAll(`Wechselgruppe ${BR_GRUPPE_NAME}:`, "Wechselgruppe:");
+      befunde.push({ ...b, text });
+    }
+  }
+  return befunde;
+}
+
 export default (req) => wechselschichtBehandeln(req);
 
 /**
@@ -137,8 +296,11 @@ export async function wechselschichtBehandeln(req, opt = {}) {
     if (!bz.frei) return zuVielAntwort(bz.wartet);
 
     if (req.method === "GET") {
+      const heute = typeof opt.heute === "string" && echterWechselschichtTag(opt.heute)
+        ? opt.heute
+        : betriebstag(new Date());
       const tagParam = url.searchParams.get("tag");
-      const tag = tagParam === null || tagParam === "" ? betriebstag(new Date()) : tagParam;
+      const tag = tagParam === null || tagParam === "" ? heute : tagParam;
       if (!echterWechselschichtTag(tag)) {
         return antwort({ fehler: "Ungültiger Stichtag (JJJJ-MM-TT).", code: "TAG_UNGUELTIG" }, 422);
       }
@@ -146,7 +308,8 @@ export async function wechselschichtBehandeln(req, opt = {}) {
       if (!pErg.ok) return antwort({ fehler: pErg.fehler, code: "PERIODE_UNGUELTIG" }, 422);
       const istBr = rolleWirksam === "betriebsrat";
       const istSv = rolleWirksam === "subplaner";
-      const wechselgruppen = istBr
+      const mindest = Math.max(BR_MINDESTGRUPPE, kleingruppeK(mandant));
+      const wechselgruppen = istBr || istSv
         ? []
         : (Array.isArray(mandant.wechselgruppen) ? mandant.wechselgruppen : []);
       const wechselPlanRoh = mandant.wechselPlan && typeof mandant.wechselPlan === "object" && !Array.isArray(mandant.wechselPlan)
@@ -155,14 +318,18 @@ export async function wechselschichtBehandeln(req, opt = {}) {
       const wechselPlan = istBr
         ? {}
         : istSv
-          ? Object.fromEntries(Object.entries(wechselPlanRoh).filter(([k]) => {
-            const sep = k.lastIndexOf("|");
-            if (sep < 1) return false;
-            const pid = k.slice(0, sep);
-            return String(pid) === String(s.person) || imEigenenBereich(mandant, s.person, pid);
-          }))
+          ? wechselPlanFuerSubplaner(mandant, s, wechselPlanRoh, heute)
           : wechselPlanRoh;
-      const befunde = wechselschichtBefunde(mandant, tag, { periodeTage: pErg.wert, module });
+      const zuordnungenAnzahl = istBr
+        ? zuordnungenAnzahlFuerBr(mandant, wechselPlanRoh, mindest)
+        : istSv
+          ? Object.keys(wechselPlan).length
+          : Object.keys(wechselPlanRoh).length;
+      const befunde = istSv
+        ? []
+        : istBr
+          ? wechselschichtBefundeFuerBr(mandant, tag, { periodeTage: pErg.wert, module, mindest })
+          : wechselschichtBefunde(mandant, tag, { periodeTage: pErg.wert, module });
       return antwort({
         ok: true,
         modul: "wechselschicht",
@@ -171,7 +338,7 @@ export async function wechselschichtBehandeln(req, opt = {}) {
         periodeTage: pErg.wert,
         wechselgruppen,
         wechselPlan,
-        zuordnungenAnzahl: istSv ? Object.keys(wechselPlan).length : Object.keys(wechselPlanRoh).length,
+        zuordnungenAnzahl,
         befunde,
         schreibrecht: SCHREIB_ROLLEN.has(rolleWirksam),
       }, 200);

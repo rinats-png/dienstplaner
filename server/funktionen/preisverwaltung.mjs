@@ -469,7 +469,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
       if (!aenderungsgrund) return fehler(422, "GRUND_FEHLT", "Änderungsgrund ist Pflicht (ohne Steuerzeichen oder spitze Klammern).");
       const basisId = typeof daten.basisVersion === "string" && Object.hasOwn(PREISVERSIONEN, daten.basisVersion)
         ? daten.basisVersion
-        : PREISVERSION_2027;
+        : AKTUELLE_PREISVERSION;
       let versionDaten;
       if (daten.daten !== undefined) {
         if (!daten.daten || typeof daten.daten !== "object" || Array.isArray(daten.daten)
@@ -528,7 +528,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
       if (methode !== "POST") return methodenFehler("POST");
       const { daten, fehlerAntwort } = await rumpfLesen(req);
       if (fehlerAntwort) return fehlerAntwort;
-      const versionId = typeof daten.versionId === "string" && daten.versionId.trim() ? daten.versionId.trim() : PREISVERSION_2027;
+      const versionId = typeof daten.versionId === "string" && daten.versionId.trim() ? daten.versionId.trim() : AKTUELLE_PREISVERSION;
       const { mandanten, nichtPruefbar } = await mandantenZusammenfassungLesen(store, s.bestand, qaRaum, qaMandanten);
       try {
         const uebersicht = await auswirkungsUebersicht(store, versionId, { mandanten });

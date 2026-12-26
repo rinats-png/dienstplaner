@@ -533,7 +533,7 @@
 }
 
 /* --- 18. Transparenz-, Kontrast-, Zwangsfarben- & Druck-Rückfälle (Runde 1b + 1c + R7 Cross-Review Fix) --- */
-@supports not (backdrop-filter: blur(1px)) {
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root[data-v4-app] .aushangraster .aushang,
   :root[data-v4-app] .karte-alarm,
   :root[data-v4-app] .wunsch-kalender,

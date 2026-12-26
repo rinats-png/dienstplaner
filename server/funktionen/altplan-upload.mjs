@@ -74,6 +74,10 @@ export const ALTPLAN_UPLOAD_AN = false;
 export const LOKAL_MODUS_SCHALTER = "CENTRIC_ALTPLAN_UPLOAD_LOKAL";
 export const istAltplanUploadLokalAktiv = () => process.env.CENTRIC_ALTPLAN_UPLOAD_LOKAL === "true";
 
+/** Transparenter Vorbehaltshinweis im lokalen Vorschaumodus ohne technisch hinterlegte DSFA-Freigabe (O-5). */
+export const DSFA_LOKAL_VORBEHALT_HINWEIS =
+  "Lokaler Vorschaumodus ohne hinterlegte DSFA-Freigabe (E-26): Produktiveinsatz mit Echtdaten erfordert eine unterzeichnete DSFA.";
+
 const BASIS_PFAD = "/api/altplan-upload";
 const STATUS_PFAD = "/api/altplan-upload/status";
 const OBJEKT_PFAD_MUSTER = /^\/api\/altplan-upload\/([^/]+)$/;
@@ -420,10 +424,11 @@ function sidecarMetadatenAusErgebnis(erg) {
  */
 export function erzeugeAltplanUploadHandler(o = {}) {
   const storeHolen = typeof o.store === "function" ? o.store : standardStore;
+  const erzwingeDsfaLokal = o.erzwingeDsfaLokal === true;
   const nutztUmgebungsLokalModus = typeof o.schalter !== "function"
     && o.lokalModus !== false
     && !o.scannerAdapter
-    && !("dsfaFreigabe" in o);
+    && (erzwingeDsfaLokal || !("dsfaFreigabe" in o));
   const explizitLokalModus = o.lokalModus === true;
   const istLokalAktiv = () => explizitLokalModus || (nutztUmgebungsLokalModus && istAltplanUploadLokalAktiv());
   const schalterFn = typeof o.schalter === "function"
@@ -599,12 +604,15 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         const ocrSt = ocrAdapter.pruefeStatus();
         const lokalSt = lokalAdapter.pruefeStatus();
         const aktiviert = dienstSt.schalterAn && !notschalterAktiv;
+        const dsfaLokalErlaubt = !erzwingeDsfaLokal || dsfaFreigabe;
+        const dsfaLokalVorbehalt = Boolean(lokalModus && !dsfaFreigabe && !erzwingeDsfaLokal);
+        const dsfaHinweis = (!dsfaFreigabe && lokalModus) ? DSFA_LOKAL_VORBEHALT_HINWEIS : null;
         const uploadBereit = lokalModus
-          ? aktiviert
+          ? (aktiviert && dsfaLokalErlaubt)
           : (aktiviert && scannerBereit && dsfaFreigabe);
         const ocrBereit = aktiviert && ocrSt.bereit === true;
         const lokalBereit = lokalModus
-          ? aktiviert
+          ? (aktiviert && dsfaLokalErlaubt)
           : (aktiviert && lokalSt.bereit === true);
         let lokaleWerkzeuge = null;
         let rohProbe = null;
@@ -691,6 +699,9 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           schalterAn: dienstSt.schalterAn,
           notschalterAktiv,
           dsfaFreigabe,
+          dsfaPflichtLokal: erzwingeDsfaLokal,
+          dsfaLokalVorbehalt,
+          dsfaHinweis,
           scannerKonfiguriert: lokalModus ? true : (dienstSt.scannerKonfiguriert && scannerBereit),
           scannerStatus: lokalModus ? PRUEFART_LOKAL_STRUKTUR : scanSt.zustand,
           schwaerzerKonfiguriert: lokalModus ? true : dienstSt.schwaerzerKonfiguriert,
@@ -714,6 +725,13 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             fehler: "Upload ist derzeit nicht freigegeben.",
             code: !scannerBereit ? "SCANNER_NICHT_KONFIGURIERT" : "UPLOAD_DSFA_AUSSTEHEND",
             scannerStatus: scannerAdapter.pruefeStatus().zustand,
+            dsfaFreigabe,
+          }, 503);
+        }
+        if (lokalModus && erzwingeDsfaLokal && !dsfaFreigabe) {
+          return antwort({
+            fehler: "Upload ist derzeit nicht freigegeben.",
+            code: "UPLOAD_DSFA_AUSSTEHEND",
             dsfaFreigabe,
           }, 503);
         }
@@ -763,6 +781,8 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             monatsbudget: 0,
             uebernahmeModus: "nur_vorschau",
             ueberschreibtProduktivplan: false,
+            dsfaLokalVorbehalt: !dsfaFreigabe,
+            dsfaHinweis: dsfaFreigabe ? null : DSFA_LOKAL_VORBEHALT_HINWEIS,
             lokaleAuswertung,
           }, 201);
         }

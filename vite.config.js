@@ -51,6 +51,119 @@ const swFassungAusBau = {
   writeBundle: { order: "post", async handler() { await swStempeln(swAus); await brVorkomprimieren(swAus); } },
 };
 
+const LAZY_GRUPPEN = [
+  ["kaufmaennisch", (n) => [
+    "/src/ansichten/betreibergrosskunden.jsx",
+    "/src/komponenten/kaufmaennisch-konsole.jsx",
+    "/src/komponenten/kaufmaennisch-angebote.jsx",
+  ].some((p) => n.endsWith(p))],
+  ["betreiber-konsole", (n) => [
+    "/src/ansichten/betreibermandanten.jsx",
+    "/src/ansichten/betreiberdetail.jsx",
+    "/src/ansichten/betreiberrechnungen.jsx",
+    "/src/ansichten/betreiberrabatte.jsx",
+    "/src/ansichten/betreiber-tarife.jsx",
+    "/src/ansichten/betreiber-governance.jsx",
+    "/src/ansichten/betreiber-ki-loeschkontrolle.jsx",
+    "/src/ansichten/betreiberdienstmodelle.jsx",
+    "/src/ansichten/betreibermeldungen.jsx",
+    "/src/ansichten/mandantenrechner.jsx",
+    "/src/ansichten/mandantanlegen.jsx",
+    "/src/ansichten/mandantneuanlegen.jsx",
+    "/src/ansichten/selbststarts.jsx",
+    "/src/ansichten/demozugaenge.jsx",
+    "/src/ansichten/adressaenderungen.jsx",
+    "/src/ansichten/pakete.jsx",
+    "/src/ansichten/preisgestaltung.jsx",
+    "/src/ansichten/einrichtungszugriff.jsx",
+  ].some((p) => n.endsWith(p))],
+  ["branchenregelwerke", (n) => [
+    "/src/ansichten/BranchenregelwerkeEditor.jsx",
+    "/src/lib/branchenregelwerk-ui-hilfen.js",
+    "/server/lib/branchenregelwerke.mjs",
+    "/src/ansichten/tarifwerk.jsx",
+  ].some((p) => n.endsWith(p))],
+  ["altplan-upload", (n) => [
+    "/src/ansichten/AltplanUploadPanel.jsx",
+    "/src/ansichten/lagebild.jsx",
+  ].some((p) => n.endsWith(p))],
+  ["planung-ansichten", (n) => [
+    "/src/ansichten/monatsplan.jsx",
+    "/src/ansichten/schichtfolge.jsx",
+    "/src/ansichten/einsatzplan.jsx",
+    "/src/ansichten/jahresansicht.jsx",
+    "/src/ansichten/bereitschaft.jsx",
+    "/src/ansichten/planstand.jsx",
+    "/src/ansichten/selbstplanung.jsx",
+    "/src/ansichten/sondereinsaetze.jsx",
+  ].some((p) => n.endsWith(p)) || n.includes("/src/ansichten/intelligence/")],
+  ["verwaltung-ansichten", (n) =>
+    n.includes("/src/ansichten/") && !n.endsWith("/src/pruefung.jsx")],
+];
+
+/* W23 P1-3b: Monotone Hüllenpartition über den echten Rollup-Modulgraphen:
+   1. mainSet (einstieg) und appSet (App-kern -> App-tarifwechsel -> App) bleiben frei von Lazy-Abhängigkeiten.
+   2. Jede nachgeladene Funktionsgruppe bildet ihre abgeschlossene statische Hülle; Module im Schnitt >= 2
+      Gruppen landen in „ansichten-basis“, exklusiv erreichbare Module genau in ihrer Gruppe — streng azyklisch. */
+const statikJeLauf = new WeakMap();
+function statischeHuellen(meta) {
+  let huellen = statikJeLauf.get(meta.getModuleInfo);
+  if (huellen) return huellen;
+  const alleIds = Array.from(meta.getModuleIds());
+  const finde = (endung) => alleIds.find((x) => x.replace(/\\/g, "/").endsWith(endung));
+  const sammel = (starts) => {
+    const gesehen = new Set();
+    const stapel = (Array.isArray(starts) ? starts : [starts]).filter(Boolean);
+    while (stapel.length) {
+      const akt = stapel.pop();
+      if (gesehen.has(akt)) continue;
+      gesehen.add(akt);
+      const info = meta.getModuleInfo(akt);
+      for (const imp of (info && info.importedIds) || []) {
+        if (!gesehen.has(imp)) stapel.push(imp);
+      }
+    }
+    return gesehen;
+  };
+  const mainSet = sammel(finde("/src/main.jsx"));
+  const appSet = sammel(finde("/src/App.jsx"));
+  const tarifWurzeln = new Set(
+    [
+      "/src/komponenten/tarifwechsel-karte.jsx",
+      "/src/ansichten/lohnfreigabe-freigaben.jsx",
+      "/src/komponenten/betreiber-notwege.jsx",
+      "/server/lib/tarifempfehlung.mjs",
+    ].map(finde).filter(Boolean),
+  );
+  const tarifKernSet = new Set();
+  for (const dep of sammel([...tarifWurzeln])) {
+    if (!mainSet.has(dep) && !tarifWurzeln.has(dep)) tarifKernSet.add(dep);
+  }
+  const beansprucht = new Set();
+  const gruppenSets = [];
+  for (const [name, pruefe] of LAZY_GRUPPEN) {
+    const wurzeln = alleIds.filter((x) => {
+      if (mainSet.has(x) || appSet.has(x) || beansprucht.has(x)) return false;
+      return pruefe(x.replace(/\\/g, "/"));
+    });
+    for (const w of wurzeln) beansprucht.add(w);
+    const huelle = new Set(
+      [...sammel(wurzeln)].filter((x) => !mainSet.has(x) && !appSet.has(x) && !x.replace(/\\/g, "/").endsWith(".css")),
+    );
+    gruppenSets.push([name, huelle]);
+  }
+  const lazyZuordnung = new Map();
+  for (const x of alleIds) {
+    if (mainSet.has(x) || appSet.has(x)) continue;
+    const treffer = gruppenSets.filter(([, s]) => s.has(x)).map(([name]) => name);
+    if (treffer.length >= 2) lazyZuordnung.set(x, "ansichten-basis");
+    else if (treffer.length === 1) lazyZuordnung.set(x, treffer[0]);
+  }
+  huellen = { mainSet, appSet, tarifWurzeln, tarifKernSet, lazyZuordnung };
+  statikJeLauf.set(meta.getModuleInfo, huellen);
+  return huellen;
+}
+
 export default defineConfig({
   plugins: [react(), cspNurFuerEntwicklung, swFassungAusBau],
   server: { proxy },
@@ -74,9 +187,24 @@ export default defineConfig({
     chunkSizeWarningLimit: 700,
     rollupOptions: {
       output: {
-        manualChunks: {
+        manualChunks(id, meta) {
+          const norm = id.replace(/\\/g, "/");
+          if (norm.endsWith(".css")) return undefined;
           /* Seit React 19 liegt der DOM-Renderer hinter „react-dom/client“; ohne den Eintrag landet er im App-Bündel. */
-          react: ["react", "react-dom", "react-dom/client"],
+          if (/\/node_modules\/(?:react|react-dom|scheduler)\//.test(norm) || norm.includes("commonjsHelpers")) return "react";
+          /* Tabler-Icon-Laufzeit getrennt zwischenspeichern (über index.html per modulepreload im SW-Precache). */
+          if (norm.includes("/node_modules/@tabler/icons-react/")) return "icons";
+          const { mainSet, appSet, tarifWurzeln, tarifKernSet, lazyZuordnung } = statischeHuellen(meta);
+          if (mainSet.has(id)) {
+            return norm.endsWith("/src/main.jsx") ? undefined : "einstieg";
+          }
+          if (appSet.has(id)) {
+            /* W23 P1-3b: Zyklenfreie Schichtung App -> App-tarifwechsel -> App-kern (Präfix „App-“ hält sw-fassung.mjs Precache intakt). */
+            if (tarifWurzeln.has(id)) return "App-tarifwechsel";
+            if (tarifKernSet.has(id)) return "App-kern";
+            return "App";
+          }
+          return lazyZuordnung.get(id);
         },
         /* Sprechende Namen statt Hashsalat in den Netzwerkwerkzeugen —
            hilft, wenn jemand meldet „es lädt ewig". */

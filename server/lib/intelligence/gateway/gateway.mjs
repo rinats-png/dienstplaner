@@ -380,11 +380,25 @@ export function erzeugeGateway(o) {
     const effektiveAusgabeTokenMax = Number.isSafeInteger(ausgabeTokenMax) && ausgabeTokenMax > 0
       ? Math.min(ausgabeTokenMax, fLimit.maxAusgabeTokens)
       : fLimit.maxAusgabeTokens;
-    const auftragId = zufallId();
-    const betriebId = betriebKennung(sitzung.bestand, String(sitzung.betrieb ?? ""));
-    const betriebKey = `${sitzung.bestand}|${String(sitzung.betrieb ?? "")}`;
     const kStart = kostenMax(kette[0]);
     if (kStart === null) { abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "kosten"); throw new GatewayFehler("KI_KONTINGENT", "Kosten nicht bestimmbar."); }
+    let momentaufnahme;
+    const lade = async (raum) => { if (momentaufnahme === undefined) momentaufnahme = await o.ladeBestand(raum); return momentaufnahme; };
+    let bestand;
+    try {
+      bestand = await lade(sitzung.bestand);
+    } catch (e) {
+      abgelehnt(sitzung, anfrage.funktion, e && typeof e.code === "string" ? e.code : "KI_INTERN", "ausnahme");
+      throw e;
+    }
+    const idx = betriebIndexAusSitzung(sitzung, bestand);
+    if (idx === null) {
+      abgelehnt(sitzung, anfrage.funktion, "KI_NICHT_GEFUNDEN", "betrieb");
+      throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
+    }
+    const auftragId = zufallId();
+    const betriebId = betriebKennung(sitzung.bestand, String(idx));
+    const betriebKey = `${sitzung.bestand}|${idx}`;
     const res = limits.reservieren({ betrieb: betriebKey, person: sitzung.person, rolle: sitzung.rolle, klasse: eintrag.klasse, tokens: 0,
       fingerprint: fingerprint(anfrage), credits: startCredits, kostenMaxMikroEuro: kStart });
     if (!res.ok) {
@@ -409,8 +423,6 @@ export function erzeugeGateway(o) {
     let takt = null;
     try {
       /* 7 — Faktenpaket (eine Bestandsmomentaufnahme für Paket, Sperrliste und Rückübersetzung). */
-      let momentaufnahme;
-      const lade = async (raum) => { if (momentaufnahme === undefined) momentaufnahme = await o.ladeBestand(raum); return momentaufnahme; };
       const { paket, aliasKarte } = await faktenpaketBilden({
         sitzung, ladeBestand: lade, funktion: anfrage.funktion, eingabe: anfrage.eingabe, bezug: anfrage.bezug, kontext: speicher ? `k${createHash("sha256").update(kanonisch([anfrage.funktion, anfrage.eingabe, anfrage.bezug ?? null])).digest("hex").slice(0, 40)}` : auftragId,
         aliasSchluessel: bund.aliasSchluessel(), versionen: o.versionen, faktenquelle: o.faktenquelle, modellOrt: anbieter.modellOrt,
@@ -443,9 +455,6 @@ export function erzeugeGateway(o) {
         anbieter: anbieter.id, fakten: paket.fakten.length, tokensEin: tokens, credits: beleg.credits });
 
       /* Sperrliste und Bestand für Prüfer und Rückübersetzung (aus derselben Momentaufnahme). */
-      const bestand = await lade(sitzung.bestand);
-      const idx = betriebIndexAusSitzung(sitzung, bestand);
-      if (idx === null) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
       const sperrliste = sperrlisteBilden(bestand.mandanten[idx], { raum: sitzung.bestand });
       const kapsel = paket.fremdtext ? kapselnFuerPrompt(paket.fremdtext) : null;
 
@@ -653,13 +662,16 @@ export function erzeugeGateway(o) {
       const offen = ausstehend.filter((x) => !x.fertig).map((x) => x.p);
       const gebuchteCreditsFinal = gedeckt ? gedeckt.credits : beleg.credits;
       const erstattungsCreditsFinal = verbraucht && !ausgeliefert && rueckbuchungBeiFehler ? gebuchteCreditsFinal : 0;
-      limits.abschliessen(beleg, {
-        verbraucht,
-        spaeter: offen.length ? Promise.allSettled(offen) : undefined,
-        kostenMikroEuro: verbraucht && !kostenUnbekannt && !offen.length ? kostenIstSumme : undefined,
-        gedeckt: verbraucht && gedeckt ? gedeckt : undefined,
-        ...(erstattungsCreditsFinal > 0 ? { nurCreditsZurueck: erstattungsCreditsFinal } : {}),
-      });
+      try {
+        limits.abschliessen(beleg, {
+          verbraucht,
+          spaeter: offen.length ? Promise.allSettled(offen) : undefined,
+          kostenMikroEuro: verbraucht && !kostenUnbekannt && !offen.length ? kostenIstSumme : undefined,
+          gedeckt: verbraucht && gedeckt ? gedeckt : undefined,
+          ...(erstattungsCreditsFinal > 0 ? { nurCreditsZurueck: erstattungsCreditsFinal } : {}),
+        });
+        await limits.dauerhaft(beleg, zeiten.zaehlerMs);
+      } catch { /* primären Rückgabewert oder Fehler nie überdecken */ }
       alarmieren(betriebKey);
     }
   }
@@ -683,8 +695,20 @@ export function erzeugeGateway(o) {
    */
   async function vorab(sitzung, { funktion } = /** @type {any} */ ({})) {
     const { kette } = vorpruefen(sitzung, { funktion, eingabe: {} }, { ohneEingabe: true });
+    let bestand;
+    try {
+      bestand = await o.ladeBestand(sitzung.bestand);
+    } catch (e) {
+      abgelehnt(sitzung, funktion, e && typeof e.code === "string" ? e.code : "KI_INTERN", "ausnahme");
+      throw e;
+    }
+    const idx = betriebIndexAusSitzung(sitzung, bestand);
+    if (idx === null) {
+      abgelehnt(sitzung, funktion, "KI_NICHT_GEFUNDEN", "betrieb");
+      throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
+    }
     const credits = creditsFuerStufe(kette[0]);
-    const betriebKey = `${sitzung.bestand}|${String(sitzung.betrieb ?? "")}`;
+    const betriebKey = `${sitzung.bestand}|${idx}`;
     const kStart = kostenMax(kette[0]);
     return Object.freeze({ ...limits.vorab(betriebKey, credits, kStart ?? 0), creditsHoechstens: creditsFuerStufe(kette[kette.length - 1]) });
   }

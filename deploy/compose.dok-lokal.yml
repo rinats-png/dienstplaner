@@ -46,8 +46,13 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 1024m
-    memswap_limit: 1024m
+    # Ressourcengrenzen passend zum Ziel-VPS (7,7 GiB RAM gesamt, rund 6,2 GB frei,
+    # 6 vCPU; App-Container belegt max. 2048m und 4 vCPU, Caddy 256m):
+    # clamd haelt die geladene Signaturdatenbank komplett im RAM (~1,2-1,3 GiB);
+    # 1536m verhindert OOM beim Signaturladen, memswap_limit = mem_limit sperrt
+    # zusaetzlichen Container-Swap. Beide Sidecars teilen sich die verbleibenden 2 vCPU.
+    mem_limit: 1536m
+    memswap_limit: 1536m
     cpus: "1.0"
     pids_limit: 64
     environment:
@@ -91,6 +96,8 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # Single-Worker-OCR (OMP_THREAD_LIMIT=1, maxGleichzeitig=1, 128m /tmp-tmpfs):
+    # 768m deckt Node + Poppler + Tesseract-Spitzen sicher ab (0 Zusatz-Swap).
     mem_limit: 768m
     memswap_limit: 768m
     cpus: "1.0"

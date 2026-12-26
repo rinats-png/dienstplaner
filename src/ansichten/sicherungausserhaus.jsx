@@ -82,7 +82,9 @@ function FaktorAnleitung() {
     </div>);
 }
 
-export function SicherungAusserHaus({ sitz, melde }) {
+export function SicherungAusserHaus({ sitz, melde, demo = false }) {
+  const istDemo = demo === true || !!(sitz && sitz.demo === true)
+    || (typeof SP.zugangsdaten === "function" && SP.zugangsdaten()?.demo === true);
   const [schluessel, setSchluessel] = useState([]);
   const [widerrufen, setWiderrufen] = useState([]);
   const [info, setInfo] = useState({ aktiv: 0, grenze: 5, standardTage: 90, warnung: "" });
@@ -100,13 +102,13 @@ export function SicherungAusserHaus({ sitz, melde }) {
   const darfEs = darf(sitz, "org.edit");
 
   const laden = useCallback(() => {
-    if (!darfEs) return;
+    if (!darfEs || istDemo) return;
     SP.schluesselUebersicht().then((u) => {
       setSchluessel(u.schluessel); setWiderrufen(u.widerrufen);
       setInfo({ aktiv: u.aktiv, grenze: u.grenze, standardTage: u.standardTage, warnung: u.warnung,
         zwecke: u.zwecke });
     }).catch(() => {});
-  }, [darfEs]);
+  }, [darfEs, istDemo]);
   useEffect(() => { laden(); }, [laden]);
 
   if (!darfEs) return null;

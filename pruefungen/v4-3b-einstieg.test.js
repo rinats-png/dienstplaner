@@ -500,6 +500,838 @@ const ohneSurgeW25 = (datei, t) => {
   }, t);
 };
 
+/** SURGE-W45 (+ W59-Nachlauf): Einstieg WCAG 1.4.11 (C.steuer an input#code & Standort-Zahlenfeld), 1× h1 + h2/h3-Hierarchie +
+ *  Skip-Link (#einstieg-inhalt), Touch >= 44px unter pointer:coarse / <=1024px, HTTP-429-Wartezeit-Hinweis bei SP.demos(),
+ *  Login-Preload-Bremse (kein 600ms-Auto-Preload ohne Sitzung/Absicht), Fokus/Escape/aria-live in Unteransichten & reduced-motion.
+ *  0 Form-/Farbliterale, Inline-Stile (335) und UEBERGAENGE (2) unverändert. */
+const SURGE_W45_MAIN = [
+  [
+    'import React, { useState, useEffect, useRef } from "react";\n'
+      + 'import { createRoot } from "react-dom/client";\n'
+      + 'const appLaden = () => import("./App.jsx");\n'
+      + 'const App = React.lazy(appLaden);\n'
+      + 'if (SP.angemeldet()) appLaden();\n'
+      + 'let appVorab = SP.angemeldet();\n'
+      + 'const appVorladen = () => { if (!appVorab) { appVorab = true; appLaden().catch(() => {}); } };',
+    'import React, { useState, useEffect } from "react";\n'
+      + 'import { createRoot } from "react-dom/client";\n'
+      + 'const appLaden = () => import("./App.jsx");\n'
+      + 'const App = React.lazy(appLaden);\n'
+      + 'if (SP.angemeldet()) appLaden();\n'
+      + 'else if (typeof window !== "undefined") setTimeout(() => { appLaden().catch(() => {}); }, 600);',
+  ],
+  [
+    'const Markenzeile = () => (\n'
+      + '  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, marginBottom: 36 }}>\n'
+      + '    <MarkenLockup dunkel={dunkelAktiv()} hoehe={38} data-marke-ziel="" />\n'
+      + '    <div style={{ fontSize: 13, color: C.dim }}>Dienstplanung im Schichtbetrieb</div>\n'
+      + '  </div>);\n'
+      + 'const ruhig = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;\n'
+      + 'const EINSTIEG_STIL = `\n'
+      + 'html[data-v4-aktiv] a.sprung{position:absolute;left:12px;top:-64px;z-index:100;display:inline-flex;align-items:center;min-height:var(--v4-ziel);padding:0 var(--v4-abstand-4);background:var(--v4-accent);color:var(--v4-auf-akzent);border-radius:var(--v4-r-pille);font-size:var(--v4-schrift-text);font-weight:600;text-decoration:none;}\n'
+      + 'html[data-v4-aktiv] a.sprung:focus,html[data-v4-aktiv] a.sprung:focus-visible{top:12px;}\n'
+      + '.c15-hintergrund [data-demos-bremse]{margin:0 auto var(--v4-abstand-4);max-width:430px;box-sizing:border-box;}\n'
+      + '@media (pointer: coarse), (max-width: 1024px){\n'
+      + '  html[data-v4-aktiv] .c15-hintergrund button:not([class]),\n'
+      + '  html[data-v4-aktiv] .c15-hintergrund a:not([class]),\n'
+      + '  html[data-v4-aktiv] .c15-hintergrund summary{min-height:var(--v4-ziel) !important;min-width:var(--v4-ziel);box-sizing:border-box;}\n'
+      + '  html[data-v4-aktiv] .c15-hintergrund label:has(input[type="checkbox"]),\n'
+      + '  html[data-v4-aktiv] .c15-hintergrund [data-einwilligung] > div:first-child{min-height:var(--v4-ziel);box-sizing:border-box;}\n'
+      + '  html[data-v4-aktiv] nav[aria-label="Rechtliche Hinweise"]{align-items:center;}\n'
+      + '}`;\n'
+      + 'const Sprunglink = () => (\n'
+      + '  <a href="#einstieg-inhalt" className="sprung" onClick={(e) => {\n'
+      + '    const z = typeof document !== "undefined" ? document.getElementById("einstieg-inhalt") : null;\n'
+      + '    if (z) { e.preventDefault(); z.focus(); }\n'
+      + '  }}>Zum Inhalt springen</a>);',
+    'const Markenzeile = () => (\n'
+      + '  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, marginBottom: 36 }}>\n'
+      + '    <MarkenLockup dunkel={dunkelAktiv()} hoehe={38} data-marke-ziel="" />\n'
+      + '    <div style={{ fontSize: 13, color: C.dim }}>Dienstplanung im Schichtbetrieb</div>\n'
+      + '  </div>);',
+  ],
+  [
+    'function Preise({ onZurueck, onStarten }) {\n'
+      + '  const K = preisKennzeichnung();\n'
+      + '  useEffect(() => {\n'
+      + '    const h = typeof document !== "undefined" ? document.getElementById("einstieg-inhalt") : null;\n'
+      + '    if (h && typeof h.focus === "function") h.focus();\n'
+      + '  }, []);',
+    'function Preise({ onZurueck, onStarten }) {\n'
+      + '  const K = preisKennzeichnung();',
+  ],
+  [
+    '  return (\n    <div>\n      <h1 id="einstieg-inhalt" tabIndex={-1} style={{ fontSize: 32, fontWeight: 300, letterSpacing: "-.04em", margin: "0 0 12px" }}>\n        Was CENTRIC kostet</h1>',
+    '  return (\n    <div>\n      <h1 style={{ fontSize: 32, fontWeight: 300, letterSpacing: "-.04em", margin: "0 0 12px" }}>\n        Was CENTRIC kostet</h1>',
+  ],
+  [
+    '                  style={{ width: 76, padding: "8px 10px", borderRadius: "var(--v4-r-klein)",\n'
+      + '                    border: `1px solid ${C.steuer}`, fontFamily: "inherit", fontSize: 14 }} />',
+    '                  style={{ width: 76, padding: "8px 10px", borderRadius: "var(--v4-r-klein)",\n'
+      + '                    border: `1px solid ${C.line}`, fontFamily: "inherit", fontSize: 14 }} />',
+  ],
+  [
+    '          <div aria-live="polite" aria-atomic="true">\n'
+      + '          {passend.kontaktEmpfohlen ? (\n'
+      + '            <div style={{ fontSize: 15, fontWeight: 600 }}>Sprich uns an</div>\n'
+      + '          ) : (\n'
+      + '            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between",\n'
+      + '              flexWrap: "wrap", gap: 14 }}>\n'
+      + '              <span>{S.summeName}</span>\n'
+      + '              <Zahl wert={eur(passend.gesamt)} einheit="im Monat" gross /><Kennz t={S.summe} zeile />\n'
+      + '            </div>)}\n'
+      + '          </div>',
+    '          {passend.kontaktEmpfohlen ? (\n'
+      + '            <div style={{ fontSize: 15, fontWeight: 600 }}>Sprich uns an</div>\n'
+      + '          ) : (\n'
+      + '            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between",\n'
+      + '              flexWrap: "wrap", gap: 14 }}>\n'
+      + '              <span>{S.summeName}</span>\n'
+      + '              <Zahl wert={eur(passend.gesamt)} einheit="im Monat" gross /><Kennz t={S.summe} zeile />\n'
+      + '            </div>)}',
+  ],
+  [
+    '  const bereit = selbststartBereit(modus);\n'
+      + '  useEffect(() => {\n'
+      + '    if (bereit) return;\n'
+      + '    const h = typeof document !== "undefined" ? document.getElementById("einstieg-inhalt") : null;\n'
+      + '    if (h && typeof h.focus === "function") h.focus();\n'
+      + '  }, [bereit]);',
+    '  const bereit = selbststartBereit(modus);',
+  ],
+  [
+    '  if (fertig) return (\n    <div>\n      <div id="einstieg-inhalt" tabIndex={-1} style={{ padding: "22px 24px", borderRadius: "var(--v4-r-mittel)", background: C.okLight,',
+    '  if (fertig) return (\n    <div>\n      <div style={{ padding: "22px 24px", borderRadius: "var(--v4-r-mittel)", background: C.okLight,',
+  ],
+  [
+    '  return (\n    <div>\n      <h1 id="einstieg-inhalt" tabIndex={-1} style={{ fontSize: 30, fontWeight: 300, letterSpacing: "-.04em", margin: "0 0 10px" }}>\n        Selbst starten</h1>',
+    '  return (\n    <div>\n      <h1 style={{ fontSize: 30, fontWeight: 300, letterSpacing: "-.04em", margin: "0 0 10px" }}>\n        Selbst starten</h1>',
+  ],
+  [
+    '      <button onClick={onZurueck}\n'
+      + '        style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",\n'
+      + '          fontSize: 14, fontWeight: 600, cursor: "pointer", marginTop: 10, padding: "8px 0" }}>\n'
+      + '        Zurück\n'
+      + '      </button>',
+    '      <button onClick={onZurueck}\n'
+      + '        style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",\n'
+      + '          fontSize: 14, fontWeight: 600, cursor: "pointer", padding: "18px 0 0" }}>\n'
+      + '        Zurück\n'
+      + '      </button>',
+  ],
+  [
+    '  /* Der Aufruf läuft längst — hier wird nur noch sein Ergebnis abgeholt.\n'
+      + '     Ein zweiter SP.demos() an dieser Stelle wäre eine zweite Anfrage und\n'
+      + '     träfe zudem später ein als die Sequenz, die auf ihn wartet. */\n'
+      + '  useEffect(() => { if (!an) demosBereit.then(setDemos, () => setDemos([])); }, [an]);\n\n'
+      + '  const rueckFokus = useRef(null);\n'
+      + '  const merkeAusloeser = (e) => {\n'
+      + '    rueckFokus.current = (e && e.currentTarget) || (typeof document !== "undefined" ? document.activeElement : null);\n'
+      + '  };\n'
+      + '  const fokusZurueck = (ersatz) => {\n'
+      + '    const ziel = rueckFokus.current;\n'
+      + '    rueckFokus.current = null;\n'
+      + '    setTimeout(() => {\n'
+      + '      if (ziel && ziel.isConnected && typeof ziel.focus === "function") { ziel.focus(); return; }\n'
+      + '      if (ersatz && typeof document !== "undefined") {\n'
+      + '        const k = document.querySelector(ersatz);\n'
+      + '        if (k && typeof k.focus === "function") k.focus();\n'
+      + '      }\n'
+      + '    }, 0);\n'
+      + '  };\n'
+      + '  useEffect(() => {\n'
+      + '    if (an && !verifizieren) return undefined;\n'
+      + '    const beiTaste = (e) => {\n'
+      + '      if (e.key !== "Escape" || e.defaultPrevented || recht) return;\n'
+      + '      const einl = typeof document !== "undefined"\n'
+      + '        ? document.querySelector(\'.c15-hintergrund main button[aria-expanded="true"]:not([aria-controls])\')\n'
+      + '        : null;\n'
+      + '      if (einl) {\n'
+      + '        e.preventDefault();\n'
+      + '        einl.click();\n'
+      + '        if (typeof einl.focus === "function") einl.focus();\n'
+      + '        return;\n'
+      + '      }\n'
+      + '      if (preise) { e.preventDefault(); setPreise(false); fokusZurueck("[data-preise-ausloeser]"); return; }\n'
+      + '      if (selbst && !laeuft) { e.preventDefault(); setSelbst(false); fokusZurueck("[data-selbst-ausloeser]"); return; }\n'
+      + '      if (mitCode && demos && demos.length > 0 && !laeuft && !verlustSperre) {\n'
+      + '        e.preventDefault();\n'
+      + '        const warB = betreiber;\n'
+      + '        setMitCode(false); setBetreiber(false); setFehler(null);\n'
+      + '        fokusZurueck(warB ? "[data-betreiber-ausloeser]" : "[data-code-ausloeser]");\n'
+      + '      }\n'
+      + '    };\n'
+      + '    window.addEventListener("keydown", beiTaste);\n'
+      + '    return () => window.removeEventListener("keydown", beiTaste);\n'
+      + '  }, [an, verifizieren, recht, preise, selbst, mitCode, demos, laeuft, verlustSperre, betreiber]);\n\n'
+      + '  const oeffne = (versprechen) => {\n'
+      + '    appVorladen();\n'
+      + '    setLaeuft(true); setFehler(null);',
+    '  /* Der Aufruf läuft längst — hier wird nur noch sein Ergebnis abgeholt.\n'
+      + '     Ein zweiter SP.demos() an dieser Stelle wäre eine zweite Anfrage und\n'
+      + '     träfe zudem später ein als die Sequenz, die auf ihn wartet. */\n'
+      + '  useEffect(() => { if (!an) demosBereit.then(setDemos, () => setDemos([])); }, [an]);\n\n'
+      + '  const oeffne = (versprechen) => {\n'
+      + '    setLaeuft(true); setFehler(null);',
+  ],
+  [
+    '  /* Nach dem Einlösen einer Einladung: den Code ins Anmeldefeld übernehmen — angemeldet wird erst mit „Anmelden“. */\n'
+      + '  const zurAnmeldung = (neu) => {\n'
+      + '    appVorladen();\n'
+      + '    setKontoZuerst(false); setMitCode(true); setBetreiber(false); setFehler(null); setCode(String(neu).toUpperCase());',
+    '  /* Nach dem Einlösen einer Einladung: den Code ins Anmeldefeld übernehmen — angemeldet wird erst mit „Anmelden“. */\n'
+      + '  const zurAnmeldung = (neu) => {\n'
+      + '    setKontoZuerst(false); setMitCode(true); setBetreiber(false); setFehler(null); setCode(String(neu).toUpperCase());',
+  ],
+  [
+    '  if (preise) return (\n'
+      + '    <div className="c15-hintergrund" style={SEITE}>\n'
+      + '      <style>{EINSTIEG_STIL}</style>\n'
+      + '      <Sprunglink />\n'
+      + '      <div aria-hidden="true" style={VERLAUF} />\n'
+      + '      <div style={{ width: "min(760px, 100%)", margin: "0 auto" }}>\n'
+      + '        <Markenzeile />\n'
+      + '        <Preise onZurueck={() => { setPreise(false); fokusZurueck("[data-preise-ausloeser]"); }}\n'
+      + '          onStarten={selbstOffen ? () => { setPreise(false); setSelbst(true); } : null} />\n'
+      + '        {fuss}\n'
+      + '      </div>\n'
+      + '    </div>);\n\n'
+      + '  if (selbst) return (\n'
+      + '    <div className="c15-hintergrund" style={SEITE}>\n'
+      + '      <style>{EINSTIEG_STIL}</style>\n'
+      + '      <Sprunglink />\n'
+      + '      <div aria-hidden="true" style={VERLAUF} />\n'
+      + '      <div style={{ width: "min(680px, 100%)", margin: "0 auto" }}>\n'
+      + '        <Markenzeile />\n'
+      + '        <SelbstStarten onZurueck={() => { setSelbst(false); fokusZurueck("[data-selbst-ausloeser]"); }}\n'
+      + '          onFertig={(code) => { appVorladen(); setSelbst(false); setMitCode(true); setCode(code); }} />\n'
+      + '        {fuss}\n'
+      + '      </div>\n'
+      + '    </div>);',
+    '  if (preise) return (\n'
+      + '    <div className="c15-hintergrund" style={SEITE}>\n'
+      + '      <div aria-hidden="true" style={VERLAUF} />\n'
+      + '      <div style={{ width: "min(760px, 100%)", margin: "0 auto" }}>\n'
+      + '        <Markenzeile />\n'
+      + '        <Preise onZurueck={() => setPreise(false)}\n'
+      + '          onStarten={selbstOffen ? () => { setPreise(false); setSelbst(true); } : null} />\n'
+      + '        {fuss}\n'
+      + '      </div>\n'
+      + '    </div>);\n\n'
+      + '  if (selbst) return (\n'
+      + '    <div className="c15-hintergrund" style={SEITE}>\n'
+      + '      <div aria-hidden="true" style={VERLAUF} />\n'
+      + '      <div style={{ width: "min(680px, 100%)", margin: "0 auto" }}>\n'
+      + '        <Markenzeile />\n'
+      + '        <SelbstStarten onZurueck={() => setSelbst(false)}\n'
+      + '          onFertig={(code) => { setSelbst(false); setMitCode(true); setCode(code); }} />\n'
+      + '        {fuss}\n'
+      + '      </div>\n'
+      + '    </div>);',
+  ],
+  [
+    '  return (\n'
+      + '    <div className="c15-hintergrund" style={SEITE}>\n'
+      + '      <style>{EINSTIEG_STIL}</style>\n'
+      + '      <Sprunglink />\n'
+      + '      <div aria-hidden="true" style={VERLAUF} />\n'
+      + '      <main style={{ width: "min(680px, 100%)", margin: "0 auto" }}>\n'
+      + '        <div className={schmalEinstieg ? "c15-einstieg-schmal" : undefined}>\n\n'
+      + '        <Markenzeile />\n'
+      + '        <div id="einstieg-inhalt" tabIndex={-1} />',
+    '  return (\n'
+      + '    <div className="c15-hintergrund" style={SEITE}>\n'
+      + '      <div aria-hidden="true" style={VERLAUF} />\n'
+      + '      <main style={{ width: "min(680px, 100%)", margin: "0 auto" }}>\n'
+      + '        <div className={schmalEinstieg ? "c15-einstieg-schmal" : undefined}>\n\n'
+      + '        <Markenzeile />',
+  ],
+  [
+    '              {selbstOffen ? (<>\n'
+      + '              <button onClick={() => setSelbst(true)} data-selbst-ausloeser="" className="v4-knopf-primaer"\n'
+      + '                style={{ width: "100%", padding: 14, fontSize: 15.5, fontWeight: 600,\n'
+      + '                  borderRadius: "var(--v4-r-pille)", borderStyle: "solid", borderWidth: 1,\n'
+      + '                  fontFamily: "inherit", cursor: "pointer" }}>\n'
+      + '                Selbst starten</button>\n'
+      + '              <div style={{ fontSize: 12, color: C.dim, textAlign: "center", marginTop: 11 }}>\n'
+      + '                Kostenlos · {TESTTAGE} Tage Testzeitraum\n'
+      + '              </div></>) : (\n'
+      + '              <Hinweis F={C}><span data-selbststart-zu="">Der Selbststart ist derzeit nicht verfügbar. Zugang gibt es nur mit Zugangscode.</span></Hinweis>)}\n'
+      + '              <button onClick={(e) => { merkeAusloeser(e); setPreise(true); }} data-preise-ausloeser=""\n'
+      + '                style={{ display: "flex", alignItems: "center", gap: 6, margin: "14px auto 0", border: "none",\n'
+      + '                  background: "transparent", color: C.accent, fontFamily: "inherit",\n'
+      + '                  fontSize: 13.5, fontWeight: 600, cursor: "pointer" }}>\n'
+      + '                Was kostet das? <Icon n="pfeil-rechts" size={15} /></button>\n'
+      + '            </div>\n\n'
+      + '            <h2 style={{ fontSize: 26, fontWeight: 300, letterSpacing: "-.04em", margin: "0 0 10px" }}>\n'
+      + '              Oder erst umsehen</h2>',
+    '              {selbstOffen ? (<>\n'
+      + '              <button onClick={() => setSelbst(true)} className="v4-knopf-primaer"\n'
+      + '                style={{ width: "100%", padding: 14, fontSize: 15.5, fontWeight: 600,\n'
+      + '                  borderRadius: "var(--v4-r-pille)", borderStyle: "solid", borderWidth: 1,\n'
+      + '                  fontFamily: "inherit", cursor: "pointer" }}>\n'
+      + '                Selbst starten</button>\n'
+      + '              <div style={{ fontSize: 12, color: C.dim, textAlign: "center", marginTop: 11 }}>\n'
+      + '                Kostenlos · {TESTTAGE} Tage Testzeitraum\n'
+      + '              </div></>) : (\n'
+      + '              <Hinweis F={C}><span data-selbststart-zu="">Der Selbststart ist derzeit nicht verfügbar. Zugang gibt es nur mit Zugangscode.</span></Hinweis>)}\n'
+      + '              <button onClick={() => setPreise(true)}\n'
+      + '                style={{ display: "flex", alignItems: "center", gap: 6, margin: "14px auto 0", border: "none",\n'
+      + '                  background: "transparent", color: C.accent, fontFamily: "inherit",\n'
+      + '                  fontSize: 13.5, fontWeight: 600, cursor: "pointer" }}>\n'
+      + '                Was kostet das? <Icon n="pfeil-rechts" size={15} /></button>\n'
+      + '            </div>\n\n'
+      + '            <h1 style={{ fontSize: 26, fontWeight: 300, letterSpacing: "-.04em", margin: "0 0 10px" }}>\n'
+      + '              Oder erst umsehen</h1>',
+  ],
+  [
+    '            {Object.entries(gruppen).map(([gruppe, liste]) => (\n'
+      + '              <div key={gruppe} style={{ marginBottom: 30 }}>\n'
+      + '                <h3 style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: ".10em",\n'
+      + '                  textTransform: "uppercase", color: C.dim, margin: "0 0 12px" }}>{gruppe}</h3>\n'
+      + '                <div style={{ display: "grid", gap: 10 }}>\n'
+      + '                  {liste.map((d) => (\n'
+      + '                    <button key={d.id} disabled={laeuft}\n'
+      + '                      onClick={() => oeffne(SP.demoOeffnen(d.id, merken))}\n'
+      + '                      style={{ display: "flex", alignItems: "center", gap: 16, width: "100%",\n'
+      + '                        background: C.flaeche, border: `1px solid ${C.line}`, borderRadius: "var(--v4-r-gross)",\n'
+      + '                        padding: "16px 18px", cursor: laeuft ? "default" : "pointer",\n'
+      + '                        fontFamily: "inherit", textAlign: "left", color: C.text,\n'
+      + '                        opacity: laeuft ? .5 : 1, transition: ruhig() ? "none" : "border-color .14s, background .14s" }}',
+    '            {Object.entries(gruppen).map(([gruppe, liste]) => (\n'
+      + '              <div key={gruppe} style={{ marginBottom: 30 }}>\n'
+      + '                <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: ".10em",\n'
+      + '                  textTransform: "uppercase", color: C.dim, marginBottom: 12 }}>{gruppe}</div>\n'
+      + '                <div style={{ display: "grid", gap: 10 }}>\n'
+      + '                  {liste.map((d) => (\n'
+      + '                    <button key={d.id} disabled={laeuft}\n'
+      + '                      onClick={() => oeffne(SP.demoOeffnen(d.id, merken))}\n'
+      + '                      style={{ display: "flex", alignItems: "center", gap: 16, width: "100%",\n'
+      + '                        background: C.flaeche, border: `1px solid ${C.line}`, borderRadius: "var(--v4-r-gross)",\n'
+      + '                        padding: "16px 18px", cursor: laeuft ? "default" : "pointer",\n'
+      + '                        fontFamily: "inherit", textAlign: "left", color: C.text,\n'
+      + '                        opacity: laeuft ? .5 : 1, transition: "border-color .14s, background .14s" }}',
+  ],
+  [
+    '            <button onClick={(e) => { merkeAusloeser(e); appVorladen(); setMitCode(true); setBetreiber(false); setFehler(null); }} data-code-ausloeser=""\n'
+      + '              style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",\n'
+      + '                fontSize: 14, fontWeight: 600, cursor: "pointer", padding: "8px 0" }}>\n'
+      + '              Ich habe einen Zugangscode\n'
+      + '            </button>\n\n'
+      + '            {/* Nur bei den Testzugängen: Codefeld und Konto-Anmeldung dienen auch Kunden. Die Bedingung hängt\n'
+      + '                allein an der öffentlichen Demoliste, nie an einem eingegebenen Code oder Konto. */}\n'
+      + '            <p style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.6, marginTop: 24, maxWidth: 520 }}>\n'
+      + '              Die Daten sind erfunden — Namen und Dienstpläne sind erzeugt, keine echten Personen.\n'
+      + '              Bitte auch keine echten Personaldaten eingeben.\n'
+      + '            </p>\n'
+      + '          </>) : (<>\n\n'
+      + '            {/* W15 P2-1: Bei HTTP 429 auf GET /api/demos nicht stumm ausblenden, sondern Wartezeit erklären. */}\n'
+      + '            {!mitCode && !betreiber && ((demos && demos.status === 429) || SP.demosWartezeit()?.status === 429) && (\n'
+      + '              <div className="v4-hinweis v4-hinweis-warn" role="status" data-demos-bremse="">\n'
+      + '                <span className="v4-hinweis-symbol" aria-hidden="true"><Icon n="warnung" size={18} /></span>\n'
+      + '                <span>{(demos && demos.hinweis) || SP.demosWartezeit()?.hinweis}</span>\n'
+      + '              </div>)}\n\n'
+      + '            {/* ------------------- Anmeldung mit Code ------------------- */}',
+    '            <button onClick={() => { setMitCode(true); setBetreiber(false); setFehler(null); }}\n'
+      + '              style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",\n'
+      + '                fontSize: 14, fontWeight: 600, cursor: "pointer", padding: "8px 0" }}>\n'
+      + '              Ich habe einen Zugangscode\n'
+      + '            </button>\n\n'
+      + '            {/* Nur bei den Testzugängen: Codefeld und Konto-Anmeldung dienen auch Kunden. Die Bedingung hängt\n'
+      + '                allein an der öffentlichen Demoliste, nie an einem eingegebenen Code oder Konto. */}\n'
+      + '            <p style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.6, marginTop: 24, maxWidth: 520 }}>\n'
+      + '              Die Daten sind erfunden — Namen und Dienstpläne sind erzeugt, keine echten Personen.\n'
+      + '              Bitte auch keine echten Personaldaten eingeben.\n'
+      + '            </p>\n'
+      + '          </>) : (<>\n\n'
+      + '            {/* ------------------- Anmeldung mit Code ------------------- */}',
+  ],
+  [
+    '                onChange={(e) => { const w = e.target.value.toUpperCase(); setCode(w); if (w.trim()) appVorladen(); }}\n'
+      + '                onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && senden()}\n'
+      + '                placeholder="XXXX-XXXX-XXXX"\n'
+      + '                style={{ width: "100%", padding: "13px 15px", fontSize: 17, borderRadius: "var(--v4-r-mittel)",\n'
+      + '                  border: `1px solid ${fehler ? C.danger : C.steuer}`, fontFamily: "inherit",\n'
+      + '                  letterSpacing: ".06em", fontVariantNumeric: "tabular-nums", boxSizing: "border-box",\n'
+      + '                  color: C.text }} />\n'
+      + '              {zfNoetig && <ZweifaktorFeld wert={zfCode} setWert={setZfCode} senden={senden} F={C} />}\n'
+      + '              {zfNoetig && !betreiber && (\n'
+      + '                <button type="button" onClick={() => { setZfVerwalten(true); if (!verlustSperre) setZfVerlust((n) => n + 1); }}\n'
+      + '                  style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",\n'
+      + '                    fontSize: 13.5, fontWeight: 600, cursor: "pointer", marginTop: 6, padding: "4px 0", minHeight: 32, display: "block",\n'
+      + '                    textAlign: "left" }}>',
+    '                onChange={(e) => setCode(e.target.value.toUpperCase())}\n'
+      + '                onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && senden()}\n'
+      + '                placeholder="XXXX-XXXX-XXXX"\n'
+      + '                style={{ width: "100%", padding: "13px 15px", fontSize: 17, borderRadius: "var(--v4-r-mittel)",\n'
+      + '                  border: `1px solid ${fehler ? C.danger : C.line}`, fontFamily: "inherit",\n'
+      + '                  letterSpacing: ".06em", fontVariantNumeric: "tabular-nums", boxSizing: "border-box",\n'
+      + '                  color: C.text }} />\n'
+      + '              {zfNoetig && <ZweifaktorFeld wert={zfCode} setWert={setZfCode} senden={senden} F={C} />}\n'
+      + '              {zfNoetig && !betreiber && (\n'
+      + '                <button type="button" onClick={() => { setZfVerwalten(true); if (!verlustSperre) setZfVerlust((n) => n + 1); }}\n'
+      + '                  style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",\n'
+      + '                    fontSize: 13.5, fontWeight: 600, cursor: "pointer", padding: "10px 0 0", minHeight: 32, display: "block",\n'
+      + '                    textAlign: "left" }}>',
+  ],
+  [
+    '              {demos && demos.length > 0 && (\n'
+      + '                <button onClick={() => { const warB = betreiber; setMitCode(false); setBetreiber(false); setFehler(null); fokusZurueck(warB ? "[data-betreiber-ausloeser]" : "[data-code-ausloeser]"); }}\n'
+      + '                  style={{ border: "none", background: "transparent", color: C.accent,\n'
+      + '                    fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, cursor: "pointer",\n'
+      + '                    marginTop: 8, padding: "8px 0", display: "block" }}>\n'
+      + '                  Zurück zu den Testzugängen</button>)}\n\n'
+      + '              {/* SI-P4: zweiter Faktor für den eigenen Zugangscode (Leitung, Planung, Kunde). */}\n'
+      + '              {(\n'
+      + '                <button onClick={() => setZfVerwalten((v) => !v)} disabled={zfVerwalten && verlustSperre}\n'
+      + '                  style={{ border: "none", background: "transparent", color: C.accent,\n'
+      + '                    fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, cursor: zfVerwalten && verlustSperre ? "default" : "pointer",\n'
+      + '                    opacity: zfVerwalten && verlustSperre ? 0.55 : 1, marginTop: 8, padding: "8px 0", display: "block", textAlign: "left" }}>',
+    '              {demos && demos.length > 0 && (\n'
+      + '                <button onClick={() => { setMitCode(false); setFehler(null); }}\n'
+      + '                  style={{ border: "none", background: "transparent", color: C.accent,\n'
+      + '                    fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, cursor: "pointer",\n'
+      + '                    padding: "16px 0 0", display: "block" }}>\n'
+      + '                  Zurück zu den Testzugängen</button>)}\n\n'
+      + '              {/* SI-P4: zweiter Faktor für den eigenen Zugangscode (Leitung, Planung, Kunde). */}\n'
+      + '              {(\n'
+      + '                <button onClick={() => setZfVerwalten((v) => !v)} disabled={zfVerwalten && verlustSperre}\n'
+      + '                  style={{ border: "none", background: "transparent", color: C.accent,\n'
+      + '                    fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, cursor: zfVerwalten && verlustSperre ? "default" : "pointer",\n'
+      + '                    opacity: zfVerwalten && verlustSperre ? 0.55 : 1, padding: "16px 0 0", display: "block", textAlign: "left" }}>',
+  ],
+  [
+    '        {!begruessung && !verifizieren && !betreiber && (\n'
+      + '          <div style={{ marginTop: 26 }}>\n'
+      + '            <button onClick={() => { setKontoZuerst(false); setMitCode(true); setBetreiber(true); setFehler(null); }}\n'
+      + '              style={{ border: "none", background: "transparent", color: C.dim,\n'
+      + '                fontFamily: "inherit", fontSize: 12.5, cursor: "pointer", padding: 0 }} data-betreiber-ausloeser="">\n'
+      + '              Betreiberkonsole\n'
+      + '            </button>\n'
+      + '          </div>)}',
+    '        {!begruessung && !verifizieren && !betreiber && (\n'
+      + '          <div style={{ marginTop: 26 }}>\n'
+      + '            <button onClick={() => { setKontoZuerst(false); setMitCode(true); setBetreiber(true); setFehler(null); }}\n'
+      + '              style={{ border: "none", background: "transparent", color: C.dim,\n'
+      + '                fontFamily: "inherit", fontSize: 12.5, cursor: "pointer", padding: 0 }}>\n'
+      + '              Betreiberkonsole\n'
+      + '            </button>\n'
+      + '          </div>)}',
+  ],
+  [
+    '  const reise = enthuellung || 180;\n'
+      + '  return (<>\n'
+      + '    <div style={{ opacity: enthuellung ? 1 : 0,\n'
+      + '      transition: ruhig() ? "none" : `opacity ${Math.round(reise * 0.45)}ms cubic-bezier(.33,0,.67,1)`\n'
+      + '        + ` ${Math.round(reise * 0.15)}ms` }}>{seite}</div>',
+    '  const reise = enthuellung || 180;\n'
+      + '  return (<>\n'
+      + '    <div style={{ opacity: enthuellung ? 1 : 0,\n'
+      + '      transition: `opacity ${Math.round(reise * 0.45)}ms cubic-bezier(.33,0,.67,1)`\n'
+      + '        + ` ${Math.round(reise * 0.15)}ms` }}>{seite}</div>',
+  ],
+];
+const ohneSurgeW45 = (datei, t) => {
+  if (datei !== MAIN) return t;
+  return SURGE_W45_MAIN.reduce((x, [neu, alt]) => {
+    if (x.split(neu).length !== 2) throw new Error("SURGE-W45-Nachtrag in main.jsx nicht genau einmal: " + neu.slice(0, 60));
+    return x.replace(neu, () => alt);
+  }, t);
+};
+
+/** SURGE-W85 (BE-02 2026-12-24 Preiswahrheit in <Preise />): P0-01 Specialized-Restbetrag nach Inklusivanrechnung,
+ *  P0-02 Tarifgrenzen/Standortpauschalen dynamisch aus websitePreise(), P0-03 Individual ab 1.299 € ohne null-Lücken,
+ *  P0-04 Standort-Zuschläge mit posten.menge + Corporate-3-Inklusivpakete, W18 P3-03 BE-02-Intelligence (19/39/89 €, +15 €/500 Cr.).
+ *  0 Form-/Farbliterale, Inline-Stile (335), Attribute (41) und UEBERGAENGE (2) unverändert. */
+const SURGE_W85_MAIN = [
+  [
+    'import { STANDORT_BAENDER } from "./standorte.js";\nimport { websitePreise } from "../server/lib/preise.mjs";',
+    'import { STANDORT_BAENDER } from "./standorte.js";',
+  ],
+  [
+    'const zahlDe = (n) => Number(n).toLocaleString("de-DE");\n'
+      + 'const eurGanz = (n) => `${zahlDe(n)} €`;\n'
+      + 'const blockKennz = (b) => {\n'
+      + '  const st = b && ["geplant", "technisch verfügbar", "freigegeben", "buchbar"].includes(b.stufe)\n'
+      + '    && !(b.stufe === "buchbar" && b.alsPreis !== true) ? b.stufe : "geplant";\n'
+      + '  return st === "buchbar" ? "" : `${st[0].toUpperCase()}${st.slice(1)} – noch nicht buchbar`;\n'
+      + '};\n'
+      + 'const inkPlWort = (n) => ({ 1: "ein", 2: "zwei", 3: "drei", 4: "vier" }[n] || String(n));\n'
+      + 'const corporateInklusivZusatz = (w) => {\n'
+      + '  const tarife = (w && w.tarife && Array.isArray(w.tarife.liste)) ? w.tarife.liste : [];\n'
+      + '  const corp = tarife.find((t) => t.id === "corporate" && typeof t.paketeInklusive === "number" && t.paketeInklusive > 0);\n'
+      + '  const spec = (w && w.pakete && Array.isArray(w.pakete.liste))\n'
+      + '    ? w.pakete.liste.find((p) => p.kategorie === "specialized" && typeof p.anrechnung === "number")\n'
+      + '    : null;\n'
+      + '  const teile = [];\n'
+      + '  if (corp) teile.push(`In ${corp.name} sind ${corp.paketeInklusive} Pakete nach Kundenwahl enthalten.`);\n'
+      + '  if (spec) teile.push(`Bei Specialized-Paketen (z. B. Klinik, ${eurGanz(spec.preis)}) werden je Inklusivplatz ${eurGanz(spec.anrechnung)} angerechnet.`);\n'
+      + '  return teile.join(" ");\n'
+      + '};\n'
+      + 'const stufenKarteFuer = (a, w) => {\n'
+      + '  const s = a.stufe;\n'
+      + '  const ind = w && w.individual && w.individual.id === s.id ? w.individual : null;\n'
+      + '  const istIndiv = Boolean(ind || s.id === "individual" || typeof s.planerInklusive !== "number" || typeof s.standorteInklusive !== "number");\n'
+      + '  if (!istIndiv) {\n'
+      + '    return {\n'
+      + '      ...a,\n'
+      + '      kontingentText: `${zahlDe(s.planerInklusive)} Planer-Zug${s.planerInklusive === 1 ? "ang" : "änge"}, ${zahlDe(s.standorteInklusive)} Standort${s.standorteInklusive === 1 ? "" : "e"}${typeof s.maxMitarbeiter === "number" ? `, bis ${zahlDe(s.maxMitarbeiter)} aktive MA` : ""} inklusive`,\n'
+      + '      stufe: { ...s, grund: zahlDe(s.grund) },\n'
+      + '    };\n'
+      + '  }\n'
+      + '  const schw = (w && w.individuellAb) || {};\n'
+      + '  const abTeile = [];\n'
+      + '  if (typeof schw.aktiveMitarbeiter === "number") abTeile.push(`${zahlDe(schw.aktiveMitarbeiter)} aktiven MA`);\n'
+      + '  if (typeof schw.standorte === "number") abTeile.push(`${zahlDe(schw.standorte)} Standorten`);\n'
+      + '  if (typeof schw.planer === "number") abTeile.push(`${zahlDe(schw.planer)} Planern`);\n'
+      + '  const grundPraefix = !ind || ind.abPreis !== false ? "ab " : "";\n'
+      + '  return {\n'
+      + '    ...a,\n'
+      + '    kontingentText: `Preis auf Anfrage${abTeile.length ? ` · ab ${abTeile.length > 1 ? `${abTeile.slice(0, -1).join(", ")} oder ${abTeile[abTeile.length - 1]}` : abTeile[0]}` : ""}`,\n'
+      + '    stufe: {\n'
+      + '      ...s,\n'
+      + '      grund: `${grundPraefix}${zahlDe(s.grund)}`,\n'
+      + '      leistungen: Array.isArray(s.leistungen) && s.leistungen.length > 0\n'
+      + '        ? s.leistungen\n'
+      + '        : ["Alles aus Corporate", "Planer-Zugänge, Standorte und Branchenpakete nach Einzelangebot", "Individuelle Vereinbarung auf Anfrage"],\n'
+      + '    },\n'
+      + '  };\n'
+      + '};\n'
+      + 'const standortTarifgrenzenText = (w) => {\n'
+      + '  const tarife = (w && w.tarife && Array.isArray(w.tarife.liste)) ? w.tarife.liste : [];\n'
+      + '  const stufenSatz = tarife.map((t) => {\n'
+      + '    const teile = [`${zahlDe(t.standorteInklusive)} Standort${t.standorteInklusive === 1 ? "" : "e"}`,\n'
+      + '      `${zahlDe(t.planerInklusive)} Planer-Zug${t.planerInklusive === 1 ? "ang" : "änge"}`];\n'
+      + '    if (typeof t.paketeInklusive === "number" && t.paketeInklusive > 0) {\n'
+      + '      teile.push(`${zahlDe(t.paketeInklusive)} Inklusivpaket${t.paketeInklusive === 1 ? "" : "e"}`);\n'
+      + '    }\n'
+      + '    return `${t.name} bis ${zahlDe(t.maxMitarbeiter)} aktive Beschäftigte (${teile.join(", ")})`;\n'
+      + '  }).join(", ");\n'
+      + '  const zusatz = [];\n'
+      + '  if (w && w.zusatzStandort && typeof w.zusatzStandort.preis === "number") {\n'
+      + '    zusatz.push(`zusätzlicher Standort über dem Kontingent +${eurGanz(w.zusatzStandort.preis)}`);\n'
+      + '  }\n'
+      + '  if (w && w.zusatzPlaner && typeof w.zusatzPlaner.preis === "number") {\n'
+      + '    zusatz.push(`zusätzlicher Planer-Zugang +${eurGanz(w.zusatzPlaner.preis)}`);\n'
+      + '  }\n'
+      + '  if (w && w.zusatzBetriebsleiter && typeof w.zusatzBetriebsleiter.preis === "number") {\n'
+      + '    zusatz.push(`weiterer aktiver Betriebsleiter ab dem zweiten +${eurGanz(w.zusatzBetriebsleiter.preis)} (der erste ist inklusive)`);\n'
+      + '  }\n'
+      + '  const schw = (w && w.individuellAb) || {};\n'
+      + '  const ab = [];\n'
+      + '  if (typeof schw.aktiveMitarbeiter === "number") ab.push(`${zahlDe(schw.aktiveMitarbeiter)} aktiven Beschäftigten`);\n'
+      + '  if (typeof schw.standorte === "number") ab.push(`${zahlDe(schw.standorte)} Standorten`);\n'
+      + '  if (typeof schw.planer === "number") ab.push(`${zahlDe(schw.planer)} gezählten Planern`);\n'
+      + '  const abSatz = ab.length > 1 ? `${ab.slice(0, -1).join(", ")} oder ${ab[ab.length - 1]}` : (ab[0] || "");\n'
+      + '  const ind = (w && w.individual) || { name: "Individual", grund: 1299, abPreis: true };\n'
+      + '  const indPreis = `${ind.abPreis !== false ? "ab " : ""}${eurGanz(ind.grund)} / Monat, Preis auf Anfrage`;\n'
+      + '  return `${stufenSatz}.${zusatz.length ? ` Zuschläge: ${zusatz.join(", ")}.` : ""}${abSatz ? ` Ab ${abSatz} gilt ${ind.name} (${indPreis}).` : ""}`;\n'
+      + '};\n'
+      + 'const werGeplantWirdText = (w) => {\n'
+      + '  const tarife = (w && w.tarife && Array.isArray(w.tarife.liste)) ? w.tarife.liste : [];\n'
+      + '  const grenzen = tarife.map((t) => `${t.name} bis ${zahlDe(t.maxMitarbeiter)} MA`).join(", ");\n'
+      + '  const schw = (w && w.individuellAb) || {};\n'
+      + '  const ind = (w && w.individual) || { name: "Individual", grund: 1299, abPreis: true };\n'
+      + '  const indZusatz = typeof schw.aktiveMitarbeiter === "number"\n'
+      + '    ? `; ab ${zahlDe(schw.aktiveMitarbeiter)} MA ${ind.name} (${ind.abPreis !== false ? "ab " : ""}${eurGanz(ind.grund)})`\n'
+      + '    : "";\n'
+      + '  return `SUB-Planer mit eigenem Planungsrecht zählen mit; Beschäftigte und Betriebsrat ohne Planungsrecht gehen nicht als Planer-Zugang in den Preis ein. Die Gesamtzahl aktiver Beschäftigter bestimmt den passenden Standardtarif (${grenzen}${indZusatz}).`;\n'
+      + '};\n'
+      + 'const intelligenceUebersichtText = (w) => {\n'
+      + '  const liste = (w && w.intelligence && Array.isArray(w.intelligence.liste)) ? w.intelligence.liste : [];\n'
+      + '  if (!liste.length) return "";\n'
+      + '  const stufenText = liste.map((i) => {\n'
+      + '    const cr = typeof i.credits === "number" ? i.credits : i.einheiten;\n'
+      + '    const pr = `${i.abPreis ? "ab " : ""}${eurGanz(i.preis)} / Monat`;\n'
+      + '    return `${i.name}: ${pr}${typeof cr === "number" ? ` (${zahlDe(cr)} Credits)` : ""}`;\n'
+      + '  }).join(" · ");\n'
+      + '  const nachListe = (w && w.creditNachbuchungen && Array.isArray(w.creditNachbuchungen.liste) && w.creditNachbuchungen.liste.length)\n'
+      + '    ? w.creditNachbuchungen.liste\n'
+      + '    : (w && w.creditZusatzpaket ? [w.creditZusatzpaket] : []);\n'
+      + '  const nachText = nachListe.map((n) => `${eurGanz(n.preis)} je ${zahlDe(n.credits ?? n.einheiten)} Credits`).join(", ");\n'
+      + '  const kennz = blockKennz(w && w.intelligence);\n'
+      + '  return `${stufenText}.${nachText ? ` Nachbuchung bei Bedarf: ${nachText}.` : ""}${kennz ? ` ${kennz}.` : ""}`;\n'
+      + '};\n\n'
+      + '/** Kennzeichnung am Betrag (W14 M-2): „<Stufe> – noch nicht buchbar“ aus FREIGABE_STAND, wie auf der Website. */',
+    '/** Kennzeichnung am Betrag (W14 M-2): „<Stufe> – noch nicht buchbar“ aus FREIGABE_STAND, wie auf der Website. */',
+  ],
+  [
+    '  const W = websitePreise();\n'
+      + '  const buchbarePakete = buchbareAuswahl(pakete);\n'
+      + '  const hatKlinikAuswahl = buchbarePakete.includes("klinik");\n'
+      + '  const eigenstaendigePakete = paketeAngebot().filter(\n'
+      + '    (p) => p.buchbar && buchbarePakete.includes(p.id) && !(hatKlinikAuswahl && p.id === "pflege"),\n'
+      + '  );\n'
+      + '  const aktuelleStufe = passendeStufe(planer, standorte);\n'
+      + '  const maxInklSlots = typeof aktuelleStufe.paketeFrei === "number" && aktuelleStufe.paketeFrei > 0 ? aktuelleStufe.paketeFrei : 0;\n'
+      + '  const wahlInklAktiv = maxInklSlots > 0\n'
+      + '    ? inklusivPakete.filter((id, idx) => eigenstaendigePakete.some((p) => p.id === id) && inklusivPakete.indexOf(id) === idx).slice(0, maxInklSlots)\n'
+      + '    : [];\n'
+      + '  const alle = STUFEN.map((s) => s.id === aktuelleStufe.id && maxInklSlots > 0 && wahlInklAktiv.length\n'
+      + '    ? preisFuer(s, planer, standorte, buchbarePakete, undefined, undefined, false, wahlInklAktiv)\n'
+      + '    : preisFuer(s, planer, standorte, buchbareAuswahl(pakete)));\n'
+      + '  const passend = alle.find((a) => a.stufe.id === aktuelleStufe.id) || alle[alle.length - 1];\n'
+      + '  const istIndivPassend = passend.stufe.id === "individual"\n'
+      + '    || typeof passend.stufe.planerInklusive !== "number"\n'
+      + '    || typeof passend.stufe.standorteInklusive !== "number";\n'
+      + '  const zusatzStandorte = passend.zuschlaege.posten.reduce(\n'
+      + '    (sum, posten) => sum + (typeof posten.menge === "number" ? posten.menge : 1),\n'
+      + '    0,\n'
+      + '  );\n'
+      + '  const zahlendePakete = passend.pakete.zahlend.map((p) => (\n'
+      + '    p.angerechnet ? { ...p, listenpreis: p.aufpreis, aufpreis: p.restbetrag } : p\n'
+      + '  ));\n'
+      + '  const stufenKarten = alle.map((a) => stufenKarteFuer(a, W));\n'
+      + '  const specAnrechnung = ((W.pakete && W.pakete.liste) || [])\n'
+      + '    .find((p) => p.kategorie === "specialized" && typeof p.anrechnung === "number")?.anrechnung ?? null;\n'
+      + '  const S = K.summeFuer([...passend.pakete.zahlend, ...passend.pakete.frei].map((p) => p.id));',
+    '  const buchbarePakete = buchbareAuswahl(pakete);\n'
+      + '  const hatKlinikAuswahl = buchbarePakete.includes("klinik");\n'
+      + '  const eigenstaendigePakete = paketeAngebot().filter(\n'
+      + '    (p) => p.buchbar && buchbarePakete.includes(p.id) && !(hatKlinikAuswahl && p.id === "pflege"),\n'
+      + '  );\n'
+      + '  const aktuelleStufe = passendeStufe(planer, standorte);\n'
+      + '  const maxInklSlots = aktuelleStufe.id === "enterprise" ? (aktuelleStufe.paketeFrei || 0) : 0;\n'
+      + '  const wahlInklAktiv = maxInklSlots > 0\n'
+      + '    ? inklusivPakete.filter((id, idx) => eigenstaendigePakete.some((p) => p.id === id) && inklusivPakete.indexOf(id) === idx).slice(0, maxInklSlots)\n'
+      + '    : [];\n'
+      + '  const alle = STUFEN.map((s) => s.id === "enterprise" && wahlInklAktiv.length\n'
+      + '    ? preisFuer(s, planer, standorte, buchbarePakete, undefined, undefined, false, wahlInklAktiv)\n'
+      + '    : preisFuer(s, planer, standorte, buchbareAuswahl(pakete)));\n'
+      + '  const passend = alle.find((a) => a.stufe.id === aktuelleStufe.id) || alle[alle.length - 1];\n'
+      + '  const S = K.summeFuer([...passend.pakete.zahlend, ...passend.pakete.frei].map((p) => p.id));',
+  ],
+  [
+    '      <p style={{ fontSize: 15.5, color: C.dim, lineHeight: 1.6, margin: "0 0 8px",\n'
+      + '        maxWidth: 560 }}>\n'
+      + '        Klare Standardtarife mit festen Inklusivkontingenten für Standorte und Planer-Zugänge. <b style={{ color: C.text }}>Der Tarif richtet sich nach\n'
+      + '        aktiven Beschäftigten und Planer-Zugängen</b> — der erste Betriebsleiter ist zusätzlich inklusive.\n'
+      + '      </p>',
+    '      <p style={{ fontSize: 15.5, color: C.dim, lineHeight: 1.6, margin: "0 0 8px",\n'
+      + '        maxWidth: 560 }}>\n'
+      + '        Klare Standardtarife ohne zusätzliche Standortpauschalen. <b style={{ color: C.text }}>Der Tarif richtet sich nach\n'
+      + '        Standorten, aktiven Beschäftigten und Planer-Zugängen</b> — der erste Betriebsleiter ist zusätzlich inklusive.\n'
+      + '      </p>',
+  ],
+  [
+    '            hinweis={gleichGross\n'
+      + '              ? `Die Gesamtzahl aktiver Beschäftigter bestimmt den Standardtarif; Standorte über dem Tarifkontingent werden mit +${eurGanz(W.zusatzStandort.preis)} berechnet.`\n'
+      + '              : "Die Standorte unten sind unterschiedlich groß; der Ring zeigt den größten. Wer ihn bewegt, setzt alle auf dieselbe Größe."} />',
+    '            hinweis={gleichGross\n'
+      + '              ? "Aktive Beschäftigte und Standortgrenzen bestimmen den Standardtarif; innerhalb eines Standardtarifs fällt keine zusätzliche Standortpauschale an."\n'
+      + '              : "Die Standorte unten sind unterschiedlich groß; der Ring zeigt den größten. Wer ihn bewegt, setzt alle auf dieselbe Größe."} />',
+  ],
+  [
+    '          <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.55, marginTop: 10 }}>\n'
+      + '            Je Betrieb, nicht je Standort und nicht je Kopf. {branchenpaketeHinweis()}{corporateInklusivZusatz(W) ? ` ${corporateInklusivZusatz(W)}` : ""}\n'
+      + '          </div>\n'
+      + '          {maxInklSlots > 0 && eigenstaendigePakete.length > maxInklSlots && (\n'
+      + '            <div>\n'
+      + '              <div className="v4-feld-label">Inklusivpakete in {passend.stufe.name} ({maxInklSlots} Plätze nach Wahl)</div>\n'
+      + '              {Array.from({ length: maxInklSlots }, (_, idx) => (\n'
+      + '                <label key={idx} className="v4-feld">\n'
+      + '                  <span className="v4-feld-label">{idx + 1}. Inklusivpaket</span>\n'
+      + '                  <select\n'
+      + '                    className="v4-feld-eingabe"\n'
+      + '                    value={wahlInklAktiv[idx] || ""}\n'
+      + '                    onChange={(e) => setzeInklusivSlot(idx, e.target.value)}\n'
+      + '                  >\n'
+      + '                    <option value="">Automatisch (teuerstes Paket)</option>\n'
+      + '                    {eigenstaendigePakete.map((p) => (\n'
+      + '                      <option\n'
+      + '                        key={p.id}\n'
+      + '                        value={p.id}\n'
+      + '                        disabled={wahlInklAktiv.some((g, j) => j !== idx && g === p.id)}\n'
+      + '                      >\n'
+      + '                        {p.name} ({paketBetragText(p.aufpreis, K.paket(p.id))})\n'
+      + '                      </option>\n'
+      + '                    ))}\n'
+      + '                  </select>\n'
+      + '                </label>\n'
+      + '              ))}\n'
+      + '              <div className="v4-feld-hinweis">\n'
+      + '                Ohne Auswahl werden automatisch die {inkPlWort(maxInklSlots)} teuersten eigenständigen Branchenpakete angerechnet{typeof specAnrechnung === "number" ? ` (Specialized mit ${eur(specAnrechnung)} Anrechnung je Platz)` : ""}.\n'
+      + '              </div>\n'
+      + '            </div>\n'
+      + '          )}',
+    '          <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.55, marginTop: 10 }}>\n'
+      + '            Je Betrieb, nicht je Standort und nicht je Kopf. {branchenpaketeHinweis()}\n'
+      + '          </div>\n'
+      + '          {passend.stufe.id === "enterprise" && eigenstaendigePakete.length > (passend.stufe.paketeFrei || 0) && (\n'
+      + '            <div>\n'
+      + '              <div className="v4-feld-label">Inklusivpakete in {passend.stufe.name} ({passend.stufe.paketeFrei} Plätze nach Wahl)</div>\n'
+      + '              {Array.from({ length: passend.stufe.paketeFrei || 0 }, (_, idx) => (\n'
+      + '                <label key={idx} className="v4-feld">\n'
+      + '                  <span className="v4-feld-label">{idx + 1}. Inklusivpaket</span>\n'
+      + '                  <select\n'
+      + '                    className="v4-feld-eingabe"\n'
+      + '                    value={wahlInklAktiv[idx] || ""}\n'
+      + '                    onChange={(e) => setzeInklusivSlot(idx, e.target.value)}\n'
+      + '                  >\n'
+      + '                    <option value="">Automatisch (teuerstes Paket)</option>\n'
+      + '                    {eigenstaendigePakete.map((p) => (\n'
+      + '                      <option\n'
+      + '                        key={p.id}\n'
+      + '                        value={p.id}\n'
+      + '                        disabled={wahlInklAktiv.some((g, j) => j !== idx && g === p.id)}\n'
+      + '                      >\n'
+      + '                        {p.name} ({paketBetragText(p.aufpreis, K.paket(p.id))})\n'
+      + '                      </option>\n'
+      + '                    ))}\n'
+      + '                  </select>\n'
+      + '                </label>\n'
+      + '              ))}\n'
+      + '              <div className="v4-feld-hinweis">\n'
+      + '                Ohne Auswahl werden automatisch die zwei teuersten eigenständigen Branchenpakete angerechnet.\n'
+      + '              </div>\n'
+      + '            </div>\n'
+      + '          )}',
+  ],
+  [
+    '            <div style={{ display: "flex", justifyContent: "space-between" }}>\n'
+      + '              <span style={{ color: C.dim }}>Grundgebühr {passend.stufe.name}{istIndivPassend ? " (auf Anfrage)" : ""}</span>\n'
+      + '              <span style={{ fontVariantNumeric: "tabular-nums" }}>\n'
+      + '                {istIndivPassend ? "ab " : ""}{eur(passend.stufe.grund)}<Kennz t={K.tarife} /></span>\n'
+      + '            </div>\n'
+      + '            {!istIndivPassend && passend.zusatzPlaner > 0 && (\n'
+      + '              <div style={{ display: "flex", justifyContent: "space-between" }}>\n'
+      + '                <span style={{ color: C.dim }}>\n'
+      + '                  {passend.zusatzPlaner} zusätzliche{passend.zusatzPlaner === 1 ? "r" : ""} Planer</span>\n'
+      + '                <span style={{ fontVariantNumeric: "tabular-nums" }}>\n'
+      + '                  {eur(passend.summePlaner)}<Kennz t={K.zusatzPlaner} /></span>\n'
+      + '              </div>)}\n'
+      + '            {!istIndivPassend && zusatzStandorte > 0 && (\n'
+      + '              <div style={{ display: "flex", justifyContent: "space-between" }}>\n'
+      + '                <span style={{ color: C.dim }}>\n'
+      + '                  {zusatzStandorte} Standort{zusatzStandorte === 1 ? "" : "e"} über dem Kontingent</span>\n'
+      + '                <span style={{ fontVariantNumeric: "tabular-nums" }}>\n'
+      + '                  {eur(passend.zuschlaege.summe)}<Kennz t={K.standortStaffel} /></span>\n'
+      + '              </div>)}\n'
+      + '            {zahlendePakete.map((p) => (\n'
+      + '              <div key={p.id} style={{ display: "flex", justifyContent: "space-between" }}>\n'
+      + '                <span style={{ color: C.dim }}>\n'
+      + '                  Branchenpaket {p.name}{p.angerechnet ? ` (${eur(p.listenpreis)} abzgl. ${eur(p.anrechnung)} Inklusivanrechnung)` : ""}</span>\n'
+      + '                <span style={{ fontVariantNumeric: "tabular-nums" }}>\n'
+      + '                  {eur(p.aufpreis)}<Kennz t={K.paket(p.id)} /></span>\n'
+      + '              </div>))}',
+    '            <div style={{ display: "flex", justifyContent: "space-between" }}>\n'
+      + '              <span style={{ color: C.dim }}>Grundgebühr {passend.stufe.name}</span>\n'
+      + '              <span style={{ fontVariantNumeric: "tabular-nums" }}>\n'
+      + '                {eur(passend.stufe.grund)}<Kennz t={K.tarife} /></span>\n'
+      + '            </div>\n'
+      + '            {passend.zusatzPlaner > 0 && (\n'
+      + '              <div style={{ display: "flex", justifyContent: "space-between" }}>\n'
+      + '                <span style={{ color: C.dim }}>\n'
+      + '                  {passend.zusatzPlaner} zusätzliche{passend.zusatzPlaner === 1 ? "r" : ""} Planer</span>\n'
+      + '                <span style={{ fontVariantNumeric: "tabular-nums" }}>\n'
+      + '                  {eur(passend.summePlaner)}<Kennz t={K.zusatzPlaner} /></span>\n'
+      + '              </div>)}\n'
+      + '            {passend.zuschlaege.posten.length > 0 && (\n'
+      + '              <div style={{ display: "flex", justifyContent: "space-between" }}>\n'
+      + '                <span style={{ color: C.dim }}>\n'
+      + '                  {passend.zuschlaege.posten.length} Standort{passend.zuschlaege.posten.length === 1 ? "" : "e"} über dem Kontingent</span>\n'
+      + '                <span style={{ fontVariantNumeric: "tabular-nums" }}>\n'
+      + '                  {eur(passend.zuschlaege.summe)}<Kennz t={K.standortStaffel} /></span>\n'
+      + '              </div>)}\n'
+      + '            {passend.pakete.zahlend.map((p) => (\n'
+      + '              <div key={p.id} style={{ display: "flex", justifyContent: "space-between" }}>\n'
+      + '                <span style={{ color: C.dim }}>Branchenpaket {p.name}</span>\n'
+      + '                <span style={{ fontVariantNumeric: "tabular-nums" }}>\n'
+      + '                  {eur(p.aufpreis)}<Kennz t={K.paket(p.id)} /></span>\n'
+      + '              </div>))}',
+  ],
+  [
+    '          <div style={{ marginTop: 14, fontSize: 13, color: C.dim, lineHeight: 1.5 }}>\n'
+      + '            {istIndivPassend\n'
+      + '              ? `${passend.stufe.name} (ab ${eurGanz(passend.stufe.grund)} / Monat, Preis auf Anfrage): Planer-Zugänge, Standorte und Branchenpakete werden individuell vereinbart.`\n'
+      + '              : `${passend.stufe.name} enthält ${passend.stufe.planerInklusive} Planer-Zug${passend.stufe.planerInklusive === 1 ? "ang" : "änge"} und ${passend.stufe.standorteInklusive} Standort${passend.stufe.standorteInklusive === 1 ? "" : "e"}${typeof passend.stufe.paketeFrei === "number" && passend.stufe.paketeFrei > 0 ? ` sowie ${passend.stufe.paketeFrei} Branchenpaket${passend.stufe.paketeFrei === 1 ? "" : "e"} nach Wahl` : ""}${passend.stufe.maxMitarbeiter ? ` (bis ${zahlDe(passend.stufe.maxMitarbeiter)} aktive Beschäftigte)` : ""}. Jeder weitere Standort über dem Kontingent wird mit +${eurGanz(W.zusatzStandort.preis)}, jeder weitere Planer-Zugang mit +${eurGanz(W.zusatzPlaner.preis)} berechnet.`}\n'
+      + '          </div>\n'
+      + '        </div>\n'
+      + '      </div>\n\n'
+      + '      {/* ------------------------- Die Stufen -------------------------- */}\n'
+      + '      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))",\n'
+      + '        gap: 16, marginBottom: 36 }}>\n'
+      + '        {stufenKarten.map((a) => {\n'
+      + '          const an = a.stufe.id === passend.stufe.id;\n'
+      + '          return (\n'
+      + '            <div key={a.stufe.id} style={{ padding: 24, borderRadius: "var(--v4-r-gross)",\n'
+      + '              border: `1px solid ${an ? C.accent : C.line}`,\n'
+      + '              background: an ? C.accentLight : C.flaeche }}>\n'
+      + '              <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: ".09em",\n'
+      + '                textTransform: "uppercase", color: an ? C.accent : C.dim,\n'
+      + '                marginBottom: 12 }}>{a.stufe.name}</div>\n'
+      + '              <Zahl wert={a.stufe.grund + " €"} einheit="/ Monat" /><Kennz t={K.tarife} />\n'
+      + '              <div style={{ fontSize: 13, color: C.dim, marginTop: 8, marginBottom: 18 }}>\n'
+      + '                {a.kontingentText}\n'
+      + '              </div>',
+    '          <div style={{ marginTop: 14, fontSize: 13, color: C.dim, lineHeight: 1.5 }}>\n'
+      + '            {passend.stufe.name} enthält {passend.stufe.planerInklusive} Planer-Zug{passend.stufe.planerInklusive === 1 ? "ang" : "änge"}\n'
+      + '            {" "}und {passend.stufe.standorteInklusive} Standort{passend.stufe.standorteInklusive === 1 ? "" : "e"}\n'
+      + '            {passend.stufe.maxMitarbeiter ? ` (bis ${passend.stufe.maxMitarbeiter} aktive Beschäftigte${passend.stufe.maxMitarbeiterProStandort ? `, bei 2 Standorten max. ${passend.stufe.maxMitarbeiterProStandort} je Standort` : ""})` : ""}.\n'
+      + '            {" "}Innerhalb der Standardtarife fallen keine zusätzlichen Standortpauschalen an.\n'
+      + '          </div>\n'
+      + '        </div>\n'
+      + '      </div>\n\n'
+      + '      {/* ------------------------- Die Stufen -------------------------- */}\n'
+      + '      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))",\n'
+      + '        gap: 16, marginBottom: 36 }}>\n'
+      + '        {alle.map((a) => {\n'
+      + '          const an = a.stufe.id === passend.stufe.id;\n'
+      + '          return (\n'
+      + '            <div key={a.stufe.id} style={{ padding: 24, borderRadius: "var(--v4-r-gross)",\n'
+      + '              border: `1px solid ${an ? C.accent : C.line}`,\n'
+      + '              background: an ? C.accentLight : C.flaeche }}>\n'
+      + '              <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: ".09em",\n'
+      + '                textTransform: "uppercase", color: an ? C.accent : C.dim,\n'
+      + '                marginBottom: 12 }}>{a.stufe.name}</div>\n'
+      + '              <Zahl wert={a.stufe.grund + " €"} einheit="/ Monat" /><Kennz t={K.tarife} />\n'
+      + '              <div style={{ fontSize: 13, color: C.dim, marginTop: 8, marginBottom: 18 }}>\n'
+      + '                {a.stufe.planerInklusive} Planer-Zug{a.stufe.planerInklusive === 1 ? "ang" : "änge"},\n'
+      + '                {" "}{a.stufe.standorteInklusive} Standort{a.stufe.standorteInklusive === 1 ? "" : "e"}\n'
+      + '                {a.stufe.maxMitarbeiter ? `, bis ${a.stufe.maxMitarbeiter} aktive MA` : ""}\n'
+      + '                {" "}inklusive\n'
+      + '              </div>',
+  ],
+  [
+    '        ) : (\n'
+      + '          <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6 }}>\n'
+      + '            {standortTarifgrenzenText(W)}\n'
+      + '          </div>\n'
+      + '        )}\n'
+      + '      </div>\n\n'
+      + '      {/* ------------------------ Was dazukommt ------------------------ */}\n'
+      + '      <div style={{ display: "grid", gap: 16, marginBottom: 36 }}>\n'
+      + '        {[["Betriebsrat",\n'
+      + '          "Ein lesender Zugang für die Mitbestimmung ist vorgesehen; er geht nicht in den Preis dieses Rechners ein."],\n'
+      + '          ["Wer geplant wird",\n'
+      + '            werGeplantWirdText(W)],\n'
+      + '          ...(intelligenceUebersichtText(W) ? [["Intelligence (freiwillig)", intelligenceUebersichtText(W)]] : []),\n'
+      + '          ["Export in offenen Formaten",',
+    '        ) : (\n'
+      + '          <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6 }}>\n'
+      + '            Innerhalb der Standardtarife fallen keine zusätzlichen Standortpauschalen an:\n'
+      + '            Basis bis 1 Standort / 100 aktive Beschäftigte, Business bis 2 Standorte (1 Standort: bis 200 MA; 2 Standorte: höchstens 100 MA je Standort),\n'
+      + '            Enterprise bis 4 Standorte / 500 aktive Beschäftigte gesamt. Ab 501 aktiven Beschäftigten, 5 Standorten oder 16 gezählten Planern erstellen wir ein individuelles Angebot.\n'
+      + '          </div>\n'
+      + '        )}\n'
+      + '      </div>\n\n'
+      + '      {/* ------------------------ Was dazukommt ------------------------ */}\n'
+      + '      <div style={{ display: "grid", gap: 16, marginBottom: 36 }}>\n'
+      + '        {[["Betriebsrat",\n'
+      + '          "Ein lesender Zugang für die Mitbestimmung ist vorgesehen; er geht nicht in den Preis dieses Rechners ein."],\n'
+      + '          ["Wer geplant wird",\n'
+      + '            "SUB-Planer mit eigenem Planungsrecht zählen mit; Beschäftigte und Betriebsrat ohne Planungsrecht gehen nicht in den Preis ein. Aktive Beschäftigte bestimmen zusammen mit der Standortzahl den passenden Standardtarif (Basis bis 100 MA, Business bis 200 MA / max. 100 je Standort bei 2 Standorten, Enterprise bis 500 MA)."],\n'
+      + '          ["Export in offenen Formaten",',
+  ],
+];
+const ohneSurgeW85 = (datei, t) => {
+  if (datei !== MAIN) return t;
+  return SURGE_W85_MAIN.reduce((x, [neu, alt]) => {
+    if (x.split(neu).length !== 2) throw new Error("SURGE-W85-Nachtrag in main.jsx nicht genau einmal: " + neu.slice(0, 60));
+    return x.replace(neu, () => alt);
+  }, t);
+};
+
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabellen zurückgesetzt. Der Hinweis der Rollenwahl
  *  (anmeldung.jsx, vorher "0 8px 8px 0") trägt die Stufe in den zwei Langformen der rechten Ecken: Die Kurzform
  *  "0 var(…) var(…) 0" begänne nicht mit var( und zählte im Inventar weiter als Literal (RE_FORM_LITERAL). */
@@ -508,7 +1340,7 @@ function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORD
   const stellen = tabelle[datei] || [];
   let i = 0;
   if (datei === MARKE) return { text: lies(datei), ersetzt: 0 };
-  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, ohneWCrystalB(datei, ohneVisFix1(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneWOp53Wp40A11y(datei, ohneP29W10Dialogfokus(datei, ohneSurgeW25(datei, lies(datei)))))))))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, ohneWCrystalB(datei, ohneVisFix1(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneWOp53Wp40A11y(datei, ohneP29W10Dialogfokus(datei, ohneSurgeW25(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, lies(datei)))))))))))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
@@ -588,7 +1420,7 @@ describe("V4-3b Einstieg: Messung", () => {
     for (const [datei, stellen] of Object.entries(EINSTIEG_ZUORDNUNG)) {
       expect(dateien, datei).toContain(datei);
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);
-      expect(stufenIn(ohneWCrystalB(datei, lies(datei))), datei).toEqual(stellen.map((s) => s.stufe));
+      expect(stufenIn(ohneWCrystalB(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, lies(datei))))), datei).toEqual(stellen.map((s) => s.stufe));
     }
     expect(Object.values(EINSTIEG_ZUORDNUNG).flat()).toHaveLength(37);
     /* Dateien ohne Tabelle tragen keine Radiusstufe. W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): konto.jsx hat keine Basis
@@ -603,7 +1435,7 @@ describe("V4-3b Einstieg: Messung", () => {
     expect(fx.schnitte[SCHNITT].basis.startsWith(BASIS)).toBe(true);
     /* W107: konto.jsx steht nicht in der Fixture (keine Basis). */
     expect(Object.keys(fx.schnitte[SCHNITT].dateien).sort()).toEqual(ohneNeuW107(SCHNITT, [...HAUPTANSICHT_DATEIEN.Einstieg]).sort());
-    expect(abgleichMitFixture(fx, SCHNITT, EINSTIEG_ZUORDNUNG, (d) => ohneWCrystalB(d, lies(d)))).toEqual([]);
+    expect(abgleichMitFixture(fx, SCHNITT, EINSTIEG_ZUORDNUNG, (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, lies(d)))))).toEqual([]);
   });
 
   it("Gegenprobe: Fixture gleich dem Basis-Quelltext (git show); ohne Git-Verlauf übersprungen", (ctx) => {
@@ -630,7 +1462,7 @@ describe("V4-3b Einstieg: Messung", () => {
        autoCapitalize, inputMode, role, aria-*, placeholder, disabled, required, pattern, maxLength, minLength,
        tabIndex, onSubmit, onKeyDown), auf der Basis b9ab081a mit git show gemessen und hier fest eingetragen. */
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(ohneImeNachtrag(d, ohneZugangstoer(d, ohneW7bVerlustweg(d, ohneW70Nachtrag(d, ohneW73Nachtrag(d, ohneFb518(d, ohneW19PinFixes(d, ohneW20bCrystalD1(d, ohneWOp53Wp40A11y(d, lies(d)))))))))));   // IME-sicheres Enter (W3), W7-B-, W70-, W73-, FB5-18-, W19-, W20B- und W-OP-53-Nachtrag genau einmal zurück
+      const a = attributeIn(ohneImeNachtrag(d, ohneZugangstoer(d, ohneW7bVerlustweg(d, ohneW70Nachtrag(d, ohneW73Nachtrag(d, ohneFb518(d, ohneW19PinFixes(d, ohneW20bCrystalD1(d, ohneWOp53Wp40A11y(d, ohneSurgeW45(d, ohneSurgeW85(d, lies(d)))))))))))));   // IME-sicheres Enter (W3), W7-B-, W70-, W73-, FB5-18-, W19-, W20B-, W-OP-53-, SURGE-W45- und SURGE-W85-Nachtrag genau einmal zurück
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }
@@ -639,11 +1471,11 @@ describe("V4-3b Einstieg: Messung", () => {
   it("Mutation der Tabelle (alt, kante, Stufe, Farbe) fällt ohne Git auf; Kreise und Ausnahmen bleiben", () => {
     const fx = ladeBasisFixture(WURZEL);
     const mit = (datei, i, x) => ({ ...EINSTIEG_ZUORDNUNG, [datei]: EINSTIEG_ZUORDNUNG[datei].map((s, j) => (j === i ? { ...s, ...x } : s)) });
-    expect(abgleichMitFixture(fx, SCHNITT, mit(MAIN, 6, { alt: 12 }), (d) => ohneWCrystalB(d, lies(d))))
+    expect(abgleichMitFixture(fx, SCHNITT, mit(MAIN, 6, { alt: 12 }), (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, lies(d))))))
       .toEqual([`${MAIN}: Preise: Standortzuschlag: Basis 14, Tabelle alt 12`]);
-    expect(abgleichMitFixture(fx, SCHNITT, mit(ANMELDUNG, 2, { kante: 48 }), (d) => ohneWCrystalB(d, lies(d))))
+    expect(abgleichMitFixture(fx, SCHNITT, mit(ANMELDUNG, 2, { kante: 48 }), (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, lies(d))))))
       .toEqual([`${ANMELDUNG}: Betreiberkonsole: Kürzel 46×46: kante 48 nicht im Stilobjekt der Basis`]);
-    expect(abgleichMitFixture(fx, SCHNITT, { ...EINSTIEG_ZUORDNUNG, [ZF]: EINSTIEG_ZUORDNUNG[ZF].slice(1) }, (d) => ohneWCrystalB(d, lies(d)))[0])
+    expect(abgleichMitFixture(fx, SCHNITT, { ...EINSTIEG_ZUORDNUNG, [ZF]: EINSTIEG_ZUORDNUNG[ZF].slice(1) }, (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, lies(d)))))[0])
       .toBe(`${ZF}: Anzahl: Basis 4, Tabelle 3`);
     /* Eine falsche Stufe in der Tabelle ergibt nicht die Basis. */
     const falsch = mit(VERLUST, 0, { stufe: "klein" });

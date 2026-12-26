@@ -865,6 +865,37 @@ const NACHTRAG_FC_P2_FB211 = [
     ],
   },
 ];
+/* SURGE-W85 (BE-02 2026-12-24): Textaktualisierung in mandantanlegen.jsx (50/150/300/500 MA, Individual). Nur Text, 0 Farb-/Formliterale. */
+/* SURGE-W84 (Corporate 3. Inklusivpaket): dynamischer Tarifname & „3. unabhängiger Platz“ in preisgestaltung.jsx. Nur Text, 0 Farb-/Formliterale. */
+const NACHTRAG_SURGE_W84_PREISGESTALTUNG = {
+  datei: "src/ansichten/preisgestaltung.jsx",
+  stellen: [
+    [
+      '                  {maxInkl === 1\n'
+      + '                    ? `Inklusivpaket (${(tarifInfo && tarifInfo.name) || "Enterprise"})`\n'
+      + '                    : `Inklusivpakete (${(tarifInfo && tarifInfo.name) || "Enterprise"} · ${maxInkl} Plätze)`}',
+      '                  {maxInkl === 1 ? "Inklusivpaket (Enterprise)" : `Inklusivpakete (Enterprise · ${maxInkl} Plätze)`}',
+    ],
+    [
+      '                    hint={idx === 0 && maxInkl > 1\n'
+      + '                      ? "Vorrangiger Inklusivplatz"\n'
+      + '                      : (maxInkl > 1 ? (idx === 1 ? "Zweiter unabhängiger Platz" : `${idx + 1}. unabhängiger Platz`) : undefined)}>',
+      '                    hint={idx === 0 && maxInkl > 1 ? "Vorrangiger Inklusivplatz" : (maxInkl > 1 ? "Zweiter unabhängiger Platz" : undefined)}>',
+    ],
+  ],
+};
+const NACHTRAG_SURGE_W85_ANLEGEN = {
+  datei: "src/ansichten/mandantanlegen.jsx",
+  stellen: [[
+    '                {tarif.id === "individual"\n'
+    + '                  ? "Individuelles Angebot nach Bedarf (über 500 MA oder ab 16 gezählten Planern) nach Preisversion 2026-12-24"\n'
+    + '                  : `Enthält ${zahl(tarif.planerInklusive)} ${tarif.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und ${zahl(tarif.standorteInklusive)} Standort${tarif.standorteInklusive === 1 ? "" : "e"} nach Preisversion 2026-12-24`}\n'
+    + '                {" "}(Basis bis 50 MA / 1 St., Business bis 150 MA / 2 St., Enterprise bis 300 MA / 4 St., Corporate bis 500 MA / 6 St., Individual nach Angebot).',
+    '                Enthält {zahl(tarif.planerInklusive)} {tarif.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und\n'
+    + '                {" "}{zahl(tarif.standorteInklusive)} Standort{tarif.standorteInklusive === 1 ? "" : "e"} nach Preisversion 2026-12-19\n'
+    + '                (Basis bis 100 MA / 1 St., Business bis 200 MA / max. 100 je St. bei 2 St., Enterprise bis 500 MA / 4 St.).',
+  ]],
+};
 const NACHTRAG_S24_28_ANLEGEN = {
   datei: "src/ansichten/mandantanlegen.jsx",
   stellen: [[
@@ -1458,7 +1489,7 @@ function rueckgerechnet(datei) {
     for (const [neu, alt] of NACHTRAG_W33_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_S24_28_ANLEGEN, ...NACHTRAG_P0_ABRECHNUNG, ...NACHTRAG_W69_AUDIT, ...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_FB615_RECHNUNGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_BE12_PAKETE, NACHTRAG_RETTUNG]) if (datei === n.datei)
+  for (const n of [NACHTRAG_SURGE_W84_PREISGESTALTUNG, NACHTRAG_SURGE_W85_ANLEGEN, NACHTRAG_S24_28_ANLEGEN, ...NACHTRAG_P0_ABRECHNUNG, ...NACHTRAG_W69_AUDIT, ...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_FB615_RECHNUNGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_BE12_PAKETE, NACHTRAG_RETTUNG]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };

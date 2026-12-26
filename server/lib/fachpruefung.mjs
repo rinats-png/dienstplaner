@@ -107,8 +107,10 @@ export { RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam };
 export const RUHE_GETEILT = "ruhezeitGeteilt";
 export const RUHE_GETEILT_BETRIEB = "ruhezeitGeteiltBetrieb";
 export function ruhezeitStufe(ruheStunden, einstellung) {
+  if (typeof ruheStunden !== "number") return "recht";
   const grenze = ruhezeitWirksam(einstellung);
   if (ruheStunden >= grenze) return null;
+  if (!Number.isFinite(ruheStunden)) return "recht";
   return ruheStunden < RUHEZEIT_GESETZ ? "recht" : "achtung";
 }
 
@@ -879,7 +881,10 @@ export function einteilungsBefunde(m, p, da, d, k) {
       const regel = rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb";
       if (ruheGemeldet.has(regel)) continue;
       ruheGemeldet.add(regel);
-      push(regel, `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)}${zusatz}${ausgleichFehlt ? ` — ${ausgleichFehlt}` : ""}`,
+      const ruheText = Number.isFinite(ruhe)
+        ? `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)}`
+        : `Ruhezeit nicht berechenbar (ungültige Dienstzeit) zum Dienst am ${fKurz(dd)}`;
+      push(regel, `${ruheText}${zusatz}${ausgleichFehlt ? ` — ${ausgleichFehlt}` : ""}`,
         rs === "recht" ? "§ 5 ArbZG" : `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, "ruhezeit", rs);
       if (ausgleichFehlt) Object.assign(g[g.length - 1], { ausgleichFehlt });
       if (regel === "ruhezeitGesetz") break;
@@ -889,8 +894,11 @@ export function einteilungsBefunde(m, p, da, d, k) {
     const geteiltRegel = rs === "recht" ? RUHE_GETEILT : RUHE_GETEILT_BETRIEB;
     if (ruheGemeldet.has(geteiltRegel)) continue;
     ruheGemeldet.add(geteiltRegel);
+    const geteiltText = Number.isFinite(ruhe)
+      ? `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)}`
+      : `Ruhezeit nicht berechenbar (ungültige Dienstzeit) zum Dienst am ${fKurz(dd)}`;
     g.push({ regel: geteiltRegel, stufe: rs,
-      text: `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)} — geteilter Dienst: gerechnet ab Ende des letzten Abschnitts am ${fKurz(tagDavor)}${zusatz}`,
+      text: `${geteiltText} — geteilter Dienst: gerechnet ab Ende des letzten Abschnitts am ${fKurz(tagDavor)}${zusatz}`,
       quelle: rs === "recht" ? "§ 5 Abs. 1 ArbZG" : `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, art: "ruhezeit",
       tag: dd, stunden: ruhe, entspricht: rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb" });
   }

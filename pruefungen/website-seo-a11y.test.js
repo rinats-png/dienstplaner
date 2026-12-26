@@ -120,7 +120,7 @@ function pruefeBau(dir, { vorschauErwartet = false } = {}) {
 
     // Landmarks, Skip-Link, eindeutige Regions-/Nav-Namen
     expect(html, `${f}: skip-link`).toContain('href="#inhalt"');
-    expect(html, `${f}: main`).toContain('<main id="inhalt">');
+    expect(html, `${f}: main`).toContain('<main id="inhalt" tabindex="-1">');
     expect(html, `${f}: header`).toContain("<header");
     expect(html, `${f}: footer`).toContain("<footer");
     const regionLabels = [...html.matchAll(/<[^>]+role="region"[^>]*aria-label="([^"]+)"/g)].map((m) => m[1]);

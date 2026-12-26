@@ -318,6 +318,9 @@ button.kachel{cursor:pointer; display:block; width:100%;}
 .achtungszeile .punkt{align-self:center;}
 .achtungszeile .t{flex:1; min-width:0; font-size:13.5px; line-height:1.4;}
 .achtungszeile .d{font-size:12px; color:${C.dim}; white-space:nowrap;}
+@media (pointer: coarse), (max-width: 1024px){
+  .achtungszeile{min-height:44px; align-items:center; box-sizing:border-box;}
+}
 
 /* ------------------- 6. Arbeitsebene (A) und Formulare (F) ------------------
    Die Raster selbst (table.raster, Planzelle, TON) bleiben, wie sie sind. Hier

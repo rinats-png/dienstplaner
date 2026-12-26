@@ -47,7 +47,11 @@ export function abschnitteUeberlagern(basis, bereich, segmente) {
   for (const a of [...grund, ...segs]) { grenzen.add(a.von); if (a.bis < ENDE) grenzen.add(tagPlus(a.bis, 1)); }
   const punkte = [...grenzen].sort();
   const am = (/** @type {string} */ tag) => {
-    const spaetesteZuerst = (/** @type {any[]} */ l) => l.filter((s) => s.von <= tag && tag <= s.bis).sort((a, b) => (a.von < b.von ? 1 : a.von > b.von ? -1 : 0))[0];
+    const spaetesteZuerst = (/** @type {any[]} */ l) => {
+      let best = null;
+      for (const s of l) if (s.von <= tag && tag <= s.bis && (!best || s.von >= best.von)) best = s;
+      return best;
+    };
     const e = spaetesteZuerst(segs.filter((s) => s.art === "einsatz"));
     if (e) return e.einheitId;
     const w = spaetesteZuerst(segs.filter((s) => s.art === "wechsel"));

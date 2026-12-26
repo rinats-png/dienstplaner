@@ -76,7 +76,9 @@ import { vertragsendeFristen } from "../lib/vertragsfristen.mjs";
 import { preisankuendigungVorschau, unterauftragAnkuendigungen, UNTERAUFTRAG_ANKUENDIGUNGEN, UNTERAUFTRAG_HINWEIS } from "../lib/vertragsankuendigung.mjs";
 import { zahlungsTermine } from "../lib/zahlungsverzug.mjs";
 import { mandantVerzugLesen } from "./zahlungsstatus.mjs";
-import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, kuendigungZuruecknehmen, offeneKuendigung, annahmeLesen, annahmeSchreiben } from "../lib/vertragsannahme.mjs";
+import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, kuendigungZuruecknehmen, offeneKuendigung } from "../lib/vertragsannahme.mjs";
+import { annahmeLesenVerankert, annahmeSchreibenVerankert, annahmeAnkerPfad } from "../lib/vertragsannahme-anker.mjs";
+import { vertragsannahmeAnkerWaechter } from "../lib/vertragsannahme-anker-pruef.mjs";
 import { selbstbuchungFreigegeben, buchungRechnen, buchungsAngebot, historieAnhaengen, historieLesen, historieSchreiben } from "../lib/selbstbuchung.mjs";
 import { kundenOverrideLesen, preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
 import { tarifDurchsetzungModus } from "../lib/tarifzugriff.mjs";
@@ -2004,7 +2006,7 @@ async function behandeln(req, context, ctx) {
       if (!demoAn()) return antwort({ demos: [] }, 200);
       /* Auch das Auflisten wird gebremst — sonst ist es ein ungedeckelter
          Aufruf, der bei jedem Treffer den kompletten Kontenbestand liest. */
-      const bDemo = await bremse("demo", kennung(req, null));
+      const bDemo = await bremse("demos", kennung(req, null));
       if (!bDemo.frei) return zuVielAntwort(bDemo.wartet);
       const konten = await alleKonten(store);
       /* `gesperrt` gehört hierher wie überall sonst. Es fehlte, und damit war
@@ -6334,6 +6336,7 @@ async function behandeln(req, context, ctx) {
       const mU = gU && gU.bestand ? eigenerMandant(gU.bestand, s) : null;
       if (!mU) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
       const betriebU = String(mU.id);
+      const ankerOptU = { mitAnker: true };
       const unversehrtU = () => antwort({ fehler: "Die gespeicherten Vertragsunterlagen sind nicht lesbar. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
       const vertragInfoU = (kette, v) => {
         if (!v) return null;
@@ -6356,7 +6359,7 @@ async function behandeln(req, context, ctx) {
       };
       const ansichtU = (kette, v = null) => ({ freigegeben: freigegebeneUnterlagen(), historie: kette, hinweis: ANNAHME_HINWEIS, vertrag: vertragInfoU(kette, v) });
       if (!schreibtU) {
-        const lU = await annahmeLesen(store, s.bestand, betriebU);
+        const lU = await annahmeLesenVerankert(store, s.bestand, betriebU, ankerOptU);
         const vU = await vertragLesen(store, s.bestand, betriebU, { mitAnker: true });
         return lU.ok && vU.ok ? antwort(ansichtU(lU.kette, vU.vertrag)) : unversehrtU();
       }
@@ -6364,9 +6367,21 @@ async function behandeln(req, context, ctx) {
       if ((aktionU !== "annehmen" && aktionU !== "kuendigen" && aktionU !== "kuendigungZuruecknehmen") || Object.keys(restU).length)
         return antwort({ fehler: "Angaben: aktion (annehmen, kuendigen oder kuendigungZuruecknehmen), vertretungsberechtigt, beim Annehmen fassung und dokumente." }, 400);
       return await unterRaumsperre("betreiber:vertrag", async () => {
-        const lU = await annahmeLesen(store, s.bestand, betriebU);
+        const lU = await annahmeLesenVerankert(store, s.bestand, betriebU, ankerOptU);
         const vU = await vertragLesen(store, s.bestand, betriebU, { mitAnker: true });
         if (!lU.ok || !vU.ok) return unversehrtU();
+        /* 64-V4-A: fail-closed Wächter vor jedem Schreiben, sobald ein externer Annahme-Anker konfiguriert ist (CENTRIC_ZUSTAND).
+           Erste Annahme ohne Ankerdatei bleibt erlaubt (erlaubtOhneDatei); jede Abweichung sperrt. */
+        let ankerAktivU;
+        try { ankerAktivU = Boolean(await annahmeAnkerPfad()); } catch { ankerAktivU = true; }
+        if (ankerAktivU) {
+          let wU;
+          try { wU = await vertragsannahmeAnkerWaechter({ store, raum: s.bestand, mandantId: betriebU, erlaubtOhneDatei: true }); } catch { wU = { erlaubt: false, code: "ANKER_WAECHTER_FEHLER" }; }
+          if (wU.erlaubt !== true) {
+            await protokoll("schreiben", kU, "abgewiesen", `Vertragsunterlagen ${aktionU}: Anker ${wU.code}`, wer);
+            return antwort({ fehler: "Der externe Vertragsannahme-Anker verweigert den Vorgang. Nichts geändert.", code: "ANKER_VERWEIGERT" }, 503);
+          }
+        }
         const amU = new Date().toISOString();
         let rU;
         if (aktionU === "annehmen") rU = annehmen(lU.kette, { person: String(s.person), am: amU, fassung: fassungU, dokumente: dokumenteU, vertretungsberechtigt: vertretungU });
@@ -6380,7 +6395,7 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kU, "abgewiesen", `Vertragsunterlagen ${aktionU}: ${rU.code}`, wer);
           return antwort({ fehler: rU.grund, code: rU.code }, rU.status);
         }
-        try { await annahmeSchreiben(store, s.bestand, betriebU, rU.kette); } catch {
+        try { await annahmeSchreibenVerankert(store, s.bestand, betriebU, rU.kette, ankerOptU); } catch {
           await protokoll("schreiben", kU, "fehler", `Vertragsunterlagen ${aktionU}: nicht schreibbar`, wer);
           return antwort({ fehler: "Das ließ sich nicht speichern. Nichts geändert." }, 503);
         }
@@ -6520,7 +6535,7 @@ async function behandeln(req, context, ctx) {
           }
         }
         /* Nr. 75: Zustimmungen und Kündigungserklärungen der Leitung, ohne Personenkennung; null = nicht lesbar. */
-        const aV = await annahmeLesen(store, raumV, mandantV);
+        const aV = await annahmeLesenVerankert(store, raumV, mandantV, ankerOptV);
         const erklaerungen = aV.ok ? aV.kette.map((e) => ({ nr: e.nr, art: e.art, am: e.am, fassung: e.fassung, wirksamZum: e.wirksamZum })) : null;
         /* Nr. 67: Buchungen und offene Anfragen der Leitung (Sonderfall-Freigabe), ohne Personenkennung. */
         const hV = await historieLesen(store, raumV, mandantV);

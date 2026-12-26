@@ -9,6 +9,7 @@ import * as SP from "../speicher.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { heute, fKurz } from "../lib/datum.js";
 import { Btn, Card, Field, Inp, Sel } from "../ui/bausteine.jsx";
+import { sitzRolle } from "../lib/planer-oberflaeche.js";
 
 const FEHLER = {
   "vorgabe-unbekannt": "Diese Vorgabe ist noch nicht gespeichert. Bitte nach dem Speichern erneut versuchen.",
@@ -28,7 +29,7 @@ function Ergebnis({ e }) {
 }
 
 export function VorgabenProbelauf({ sitz, api = SP, start = null }) {
-  if (!auswertungAn("vorgabenProbelauf") || !sitz || !sitz.person || sitz.person.rolle !== "leitung" || !sitz.mandant) return null;
+  if (!auswertungAn("vorgabenProbelauf") || !sitz || !sitz.person || sitzRolle(sitz) !== "leitung" || !sitz.mandant) return null;
   const liste = Array.isArray(sitz.mandant.vorgaben) ? sitz.mandant.vorgaben : [];
   if (!liste.length) return null;
   return <Karte liste={liste} api={api} start={start} />;

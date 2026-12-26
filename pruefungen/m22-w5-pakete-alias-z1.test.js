@@ -71,7 +71,7 @@ describe("W5-Impl: Branchenpaket-Alias-Auflösung (paketliste, stufen, paketlogi
   it("paketliste.mjs: kannMerkmal & paketVon lösen pflegeeinrichtungen → pflege & krankenhaus → klinik auf", () => {
     expect(paketVon("pflegeeinrichtungen").id).toBe("pflege");
     expect(paketVon("krankenhaus").id).toBe("klinik");
-    expect(paketVon("pflegeeinrichtungen").name).toBe("Pflege und Rettungsdienst");
+    expect(paketVon("pflegeeinrichtungen").name).toBe("Pflege");
     expect(paketVon("krankenhaus").name).toBe("Klinik");
 
     for (const merkmal of PFLEGE_MERKMALE) {
@@ -251,7 +251,7 @@ describe("W5-Impl: Branchenpaket-Alias-Auflösung (paketliste, stufen, paketlogi
       stichtag: "2027-01-15",
       pakete: ["pflegeeinrichtungen"],
     }));
-    expect(twPflege).toContain("Pflege und Rettungsdienst");
+    expect(twPflege).toContain("Pflege");
     expect(twPflege).toContain("49,00");
 
     const twPflegeDoppelt = renderToStaticMarkup(h(TarifwechselKarte, {
@@ -282,13 +282,13 @@ describe("W5-Impl: Branchenpaket-Alias-Auflösung (paketliste, stufen, paketlogi
     expect(twKlinikDoppelt).not.toContain("298,00");
 
     /* KundenKonditionenKarte: keine 4-Paket-Hardcoded-Map */
-    expect(paketAnzeigename("pflegeeinrichtungen")).toBe("Pflege und Rettungsdienst");
+    expect(paketAnzeigename("pflegeeinrichtungen")).toBe("Pflege");
     expect(paketAnzeigename("krankenhaus")).toBe("Klinik");
     expect(paketAnzeigename("sicherheit")).toBe("Sicherheitsdienst");
     expect(paketAnzeigename("industrie")).toBe("Industrie, Technik und Anlagen");
     expect(paketAnzeigename("ambulante_pflege")).toBe("Ambulante Pflege");
     expect(konditionText({ art: "aktionspaket", paketId: "pflegeeinrichtungen" }))
-      .toBe("Pflege und Rettungsdienst kostenlos (Inklusivplatz bleibt unberührt)");
+      .toBe("Pflege kostenlos (Inklusivplatz bleibt unberührt)");
     expect(konditionText({ art: "aktionspaket", paketId: "krankenhaus" }))
       .toBe("Klinik kostenlos (Inklusivplatz bleibt unberührt)");
   });

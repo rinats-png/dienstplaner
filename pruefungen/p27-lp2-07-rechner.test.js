@@ -188,10 +188,10 @@ describe("L-P2-07 / L-P3-01 / L-P3-04: App-Mandantenrechner & geschlossene Gates
     expect(texte.klinik).not.toContain("Inklusanrechnung");
     expect(texte.industrie).toBe("Industrie, Technik und Anlagen (inklusive)");
     expect(texte.sicherheit).toBe("Sicherheitsdienst (berechnet)");
-    expect(texte.pflege).toBe("Pflege und Rettungsdienst (in Klinik enthalten)");
+    expect(texte.pflege).toBe("Pflege (in Klinik enthalten)");
 
     const nichtBerechnet = paketPosten(pv, ["pflege"], { inklusive: 0, berechenbar: () => false });
-    expect(paketPostenText(nichtBerechnet[0], liste)).toBe("Pflege und Rettungsdienst (nicht berechnet)");
+    expect(paketPostenText(nichtBerechnet[0], liste)).toBe("Pflege (nicht berechnet)");
   });
 
   it("blendet Jahresrabatt bei Individual/kontaktEmpfohlen aus und schützt priority & dediziert", () => {

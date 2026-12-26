@@ -43,8 +43,29 @@ const monatNach = (monat) => {
 };
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const liste = (x) => (Array.isArray(x) ? x.filter(objekt) : []);
+const PROTOTYP_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+const ALIAS_FUER_KANON = Object.freeze({ pflege: "pflegeeinrichtungen", klinik: "krankenhaus" });
 
 const paketAnzeige = (id) => (typeof id === "string" && Object.hasOwn(PAKET_ANZEIGENAMEN, id) ? PAKET_ANZEIGENAMEN[id] : id);
+
+/**
+ * Normalisiert eine Paketkennung (`krankenhaus` → `klinik`, `pflegeeinrichtungen` → `pflege`) gegen `v.pakete`.
+ * Liefert fail-closed `null` bei `kern`, Prototyp-Schlüsseln, Nicht-Strings oder in `v.pakete` unbekannten Kennungen.
+ */
+function normalisierePaketIdFuerVersion(id, v) {
+  if (typeof id !== "string" || id === "" || id === "kern" || PROTOTYP_SCHLUESSEL.has(id)) return null;
+  const kanon = kanonischesPaket(id);
+  if (typeof kanon !== "string" || kanon === "" || kanon === "kern" || PROTOTYP_SCHLUESSEL.has(kanon)) return null;
+  const paketeMap = v && objekt(v.pakete) ? v.pakete : null;
+  if (!paketeMap) return null;
+  if (Object.hasOwn(paketeMap, kanon)) return kanon;
+  const vAlias = v && objekt(v.paketAliase) && Object.hasOwn(v.paketAliase, kanon) ? v.paketAliase[kanon] : null;
+  if (typeof vAlias === "string" && !PROTOTYP_SCHLUESSEL.has(vAlias) && Object.hasOwn(paketeMap, vAlias)) return vAlias;
+  const stdAlias = Object.hasOwn(ALIAS_FUER_KANON, kanon) ? ALIAS_FUER_KANON[kanon] : null;
+  if (stdAlias && Object.hasOwn(paketeMap, stdAlias)) return stdAlias;
+  if (Object.hasOwn(paketeMap, id)) return id;
+  return null;
+}
 
 /**
  * Monatsgesamtpreis (netto) eines Betriebs einschließlich regulärer Zustand-5-Branchenpakete mit Abrechnungsgrund
@@ -74,9 +95,19 @@ export function monatsRechnung(m, monat, heute, {
   const tarifId = tarifImMonat(m, monat);
   const tarifObj = tarifVon(v, tarifId);
   const pilot = pilotImZeitraum(m, stichtag);
-  const pakete = Array.isArray(m.pakete)
-    ? m.pakete.filter((id) => typeof id === "string" && id !== "kern" && Object.hasOwn(v.pakete, id) && !paketIstGekuendigt(m, id, v, stichtag))
-    : [];
+  const pakete = [];
+  if (Array.isArray(m.pakete)) {
+    const gesehenKanon = new Set();
+    for (const rohId of m.pakete) {
+      const normId = normalisierePaketIdFuerVersion(rohId, v);
+      if (!normId) continue;
+      const gruppe = kanonischesPaket(normId);
+      if (gesehenKanon.has(gruppe)) continue;
+      if (paketIstGekuendigt(m, rohId, v, stichtag) || (normId !== rohId && paketIstGekuendigt(m, normId, v, stichtag))) continue;
+      gesehenKanon.add(gruppe);
+      pakete.push(normId);
+    }
+  }
   const aktiv = liste(m.personen).filter((p) => personAktivAm(p, personenStichtag));
   const standorte = liste(m.standorte).length ? liste(m.standorte) : [{ id: "s1" }];
   const einheiten = liste(m.einheiten);
@@ -85,7 +116,10 @@ export function monatsRechnung(m, monat, heute, {
     return aktiv.filter((p) => ids.has(einheitAm(p, personenStichtag))).length;
   });
   const planerEingabe = planerEingabenFuerTarif(m, tarifObj, personenStichtag);
-  const inklusivPakete = inklusivPaketeVon(m);
+  const inklusivRoh = inklusivPaketeVon(m);
+  const inklusivPakete = Array.isArray(inklusivRoh)
+    ? [...new Set(inklusivRoh.map((id) => normalisierePaketIdFuerVersion(id, v) || kanonischesPaket(id)))]
+    : null;
   const pg = objekt(m.preisgestaltung) ? m.preisgestaltung : {};
   const effAddons = Array.isArray(addons) ? addons : (Array.isArray(pg.addons) ? pg.addons : undefined);
   const effSupport = support !== undefined ? support : (pg.support !== undefined ? pg.support : undefined);
@@ -99,7 +133,19 @@ export function monatsRechnung(m, monat, heute, {
   const effNachbuchungen = Array.isArray(creditNachbuchungen)
     ? creditNachbuchungen.filter((x) => objekt(x) && (!Object.hasOwn(x, "zustimmung") || zustimmungGueltig(x.zustimmung, monat)))
     : undefined;
-  const effOverride = objekt(kundenOverride) ? kundenOverride : null;
+  let effOverride = objekt(kundenOverride) ? kundenOverride : null;
+  if (effOverride && Array.isArray(effOverride.kostenloseLeistungen)) {
+    const erweitert = [];
+    for (const x of effOverride.kostenloseLeistungen) {
+      if (typeof x !== "string" || PROTOTYP_SCHLUESSEL.has(x)) continue;
+      if (!erweitert.includes(x)) erweitert.push(x);
+      const kx = kanonischesPaket(x);
+      if (kx !== x && !erweitert.includes(kx)) erweitert.push(kx);
+      const ax = Object.hasOwn(ALIAS_FUER_KANON, kx) ? ALIAS_FUER_KANON[kx] : null;
+      if (ax && !erweitert.includes(ax)) erweitert.push(ax);
+    }
+    effOverride = { ...effOverride, kostenloseLeistungen: erweitert };
+  }
   const intelEingaben = intelligenceRechnungsEingaben(versionId, m, monat);
   return effektiverPreisAufloesen({
     versionId,
@@ -210,19 +256,17 @@ export function buchungRechnen(m, auftrag, k) {
     if (f) return nein("BUCHUNG_UNGUELTIG", f);
     felder = { preisgestaltung: { ...pg, intelligence: neu } };
   } else if (bereich === "paket") {
-    const paketId = kanonischesPaket(zu);
-    if (typeof paketId !== "string" || !paketBekannt(paketId) || paketId === "kern" || !Object.hasOwn(v.pakete, paketId))
+    const paketId = typeof zu === "string" && !PROTOTYP_SCHLUESSEL.has(zu) ? kanonischesPaket(zu) : null;
+    const versionPaketId = paketId ? normalisierePaketIdFuerVersion(paketId, v) : null;
+    if (typeof paketId !== "string" || !paketBekannt(paketId) || paketId === "kern" || !versionPaketId)
       return nein("PAKET_UNBEKANNT", "Unbekanntes Branchenpaket.");
     if (aktion !== undefined && aktion !== "buchen" && aktion !== "abbestellen")
       return nein("ANGABEN", "Unbekannte Paketaktion.");
-    const gebucht = Array.isArray(m.pakete) ? m.pakete.filter((x) => typeof x === "string") : [];
+    const gebucht = Array.isArray(m.pakete) ? m.pakete.filter((x) => typeof x === "string" && !PROTOTYP_SCHLUESSEL.has(x)) : [];
     const gebuchtAlias = gebucht.filter((id) => kanonischesPaket(id) === paketId);
     const hatPaket = gebuchtAlias.length > 0;
     const pg = objekt(m.preisgestaltung) ? m.preisgestaltung : {};
-    const kuendigungKey = (objekt(pg.paketKuendigungen)
-      ? Object.keys(pg.paketKuendigungen).find((k) => kanonischesPaket(k) === paketId && paketKuendigung(m, k) !== null)
-      : undefined) || paketId;
-    const kuendigung = paketKuendigung(m, kuendigungKey);
+    const kuendigung = paketKuendigung(m, paketId);
     const kopiereKuendigungen = (kObj) => {
       const aus = {};
       if (objekt(kObj) && (Object.getPrototypeOf(kObj) === Object.prototype || Object.getPrototypeOf(kObj) === null)) {
@@ -268,12 +312,13 @@ export function buchungRechnen(m, auftrag, k) {
       if (hatPaket && kuendigung && kuendigung.zum > jetzt) {
         /* Laufendes Paket mit noch nicht wirksamer Kündigungsvormerkung: Vormerkung aufheben,
            bestehenden Abrechnungsgrund bewahren, damit der laufende Monat weiter abgerechnet wird. */
-        const hatGrundAb = gebuchtAlias.some((id) => abrechnungsGrund({ ...m, ...(pgNeu ? { preisgestaltung: pgNeu } : {}) }, id, `${ab}-01`, v.pakete[id]) !== null);
+        const hatGrundAb = abrechnungsGrund({ ...m, ...(pgNeu ? { preisgestaltung: pgNeu } : {}) }, paketId, `${ab}-01`, v.pakete[versionPaketId]) !== null;
         if (hatGrundAb) {
           felder = { preisgestaltung: pgNeu };
         } else {
           const zielId = gebuchtAlias[0];
-          const eintrag = { paket: zielId, datum: heute, preis: v.pakete[zielId], intervall: ZUSTIMMUNG_INTERVALL, von: von.trim() };
+          const zielVersionId = normalisierePaketIdFuerVersion(zielId, v) || versionPaketId;
+          const eintrag = { paket: zielId, datum: heute, preis: v.pakete[zielVersionId], intervall: ZUSTIMMUNG_INTERVALL, von: von.trim() };
           const altZust = Array.isArray(m.paketZustimmungen)
             ? m.paketZustimmungen.filter((e) => !(objekt(e) && kanonischesPaket(e.paket) === paketId))
             : [];
@@ -284,8 +329,16 @@ export function buchungRechnen(m, auftrag, k) {
         }
       } else {
         /* Neu buchen oder nach bereits wirksamer Kündigung neu starten (keine Rückwirkung, keine Alias-Duplikate). */
-        const neuPakete = [...new Set([...gebucht.filter((id) => kanonischesPaket(id) !== paketId), paketId])];
-        const eintrag = { paket: paketId, datum: heute, preis: v.pakete[paketId], intervall: ZUSTIMMUNG_INTERVALL, von: von.trim() };
+        const restPakete = [];
+        const gesehenRest = new Set([paketId]);
+        for (const id of gebucht) {
+          const kId = kanonischesPaket(id);
+          if (gesehenRest.has(kId)) continue;
+          gesehenRest.add(kId);
+          restPakete.push(istPaketAlias(id) ? kId : id);
+        }
+        const neuPakete = [...restPakete, paketId];
+        const eintrag = { paket: paketId, datum: heute, preis: v.pakete[versionPaketId], intervall: ZUSTIMMUNG_INTERVALL, von: von.trim() };
         const altZust = Array.isArray(m.paketZustimmungen)
           ? m.paketZustimmungen.filter((e) => !(objekt(e) && kanonischesPaket(e.paket) === paketId))
           : [];
@@ -348,7 +401,7 @@ export function buchungsAngebot(m, k) {
   const abbestellGruppen = new Set();
   const abbestellOptionen = [];
   for (const id of gebucht) {
-    if (id === "kern" || !paketBekannt(id) || !Object.hasOwn(v.pakete, id)) continue;
+    if (id === "kern" || !paketBekannt(id) || !normalisierePaketIdFuerVersion(id, v)) continue;
     const kId = kanonischesPaket(id);
     if (gekuendigtKanonisch.has(kId) || abbestellGruppen.has(kId)) continue;
     abbestellGruppen.add(kId);

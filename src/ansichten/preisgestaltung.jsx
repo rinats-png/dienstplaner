@@ -167,7 +167,9 @@ export function Preisgestaltung({ m, p, akt }) {
             <div style={{ paddingTop: 16, borderTop: `1px solid ${C.lineSoft}`, display: "grid", gap: 12, minWidth: 0 }}>
               <div>
                 <Lab style={{ marginBottom: 4 }}>
-                  {maxInkl === 1 ? "Inklusivpaket (Enterprise)" : `Inklusivpakete (Enterprise · ${maxInkl} Plätze)`}
+                  {maxInkl === 1
+                    ? `Inklusivpaket (${(tarifInfo && tarifInfo.name) || "Enterprise"})`
+                    : `Inklusivpakete (${(tarifInfo && tarifInfo.name) || "Enterprise"} · ${maxInkl} Plätze)`}
                 </Lab>
                 <div style={{ fontSize: 12.5, color: C.dimmer, lineHeight: 1.5 }}>
                   {gebuchtePakete.length > 0
@@ -181,7 +183,9 @@ export function Preisgestaltung({ m, p, akt }) {
                   <Field
                     key={`inkl-slot-${idx}`}
                     label={maxInkl === 1 ? "Inklusivpaket" : `${idx + 1}. Inklusivpaket`}
-                    hint={idx === 0 && maxInkl > 1 ? "Vorrangiger Inklusivplatz" : (maxInkl > 1 ? "Zweiter unabhängiger Platz" : undefined)}>
+                    hint={idx === 0 && maxInkl > 1
+                      ? "Vorrangiger Inklusivplatz"
+                      : (maxInkl > 1 ? (idx === 1 ? "Zweiter unabhängiger Platz" : `${idx + 1}. unabhängiger Platz`) : undefined)}>
                     <Sel
                       value={wert}
                       aria-label={maxInkl === 1 ? "Inklusivpaket auswählen" : `${idx + 1}. Inklusivpaket auswählen`}

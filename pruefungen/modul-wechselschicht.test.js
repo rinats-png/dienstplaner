@@ -482,8 +482,8 @@ describe("HTTP GET & POST /api/wechselschicht", () => {
     expect(getBr.status).toBe(200);
     expect(getBr.json.wechselgruppen).toEqual([]);
     expect(getBr.json.wechselPlan).toEqual({});
-    expect(getBr.json.zuordnungenAnzahl).toBe(2);
-    expect(getBr.text).not.toMatch(/ma1|ma2|Emil|Frieda/);
+    expect(getBr.json.zuordnungenAnzahl).toBeNull();
+    expect(getBr.text).not.toMatch(/ma1|ma2|Emil|Frieda|Gruppe A|Fünfschicht Nord|Sechsschicht Süd|grp-a|grp-5|grp-6/);
 
     /* P1-1: planer darf wechselgruppen nicht ändern (403), wohl aber wechselPlan (200). */
     const plGruppen = await anfrage(modul.wechselschichtBehandeln, PFAD, {

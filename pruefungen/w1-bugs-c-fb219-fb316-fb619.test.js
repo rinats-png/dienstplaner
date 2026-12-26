@@ -82,7 +82,7 @@ const dbMit = (m) => ({
 
 const pflegePreisAusHtml = (html) => {
   const sauber = html.replace(/<!-- -->/g, "");
-  const m = sauber.match(/Pflege und Rettungsdienst<\/span>[\s\S]*?\+(\d+)[\s\u00a0]*€[\s\S]*?<span[^>]*>\s*\/Monat<\/span>/);
+  const m = sauber.match(/>Pflege<\/span>[\s\S]*?\+(\d+)[\s\u00a0]*€[\s\S]*?<span[^>]*>\s*\/Monat<\/span>/);
   expect(m, "Pflege-Aufpreis nicht gefunden").toBeTruthy();
   return Number(m[1]);
 };

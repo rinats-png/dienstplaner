@@ -296,9 +296,10 @@ export function MandantAnlegen({ db, akt, onClose }) {
                 {eur0(tarif.grund)} <span style={{ fontSize: 14, color: C.dimmer, fontWeight: 500 }}>/ Monat</span>
               </div>
               <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 9, lineHeight: 1.6, maxWidth: 480 }}>
-                Enthält {zahl(tarif.planerInklusive)} {tarif.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und
-                {" "}{zahl(tarif.standorteInklusive)} Standort{tarif.standorteInklusive === 1 ? "" : "e"} nach Preisversion 2026-12-19
-                (Basis bis 100 MA / 1 St., Business bis 200 MA / max. 100 je St. bei 2 St., Enterprise bis 500 MA / 4 St.).
+                {tarif.id === "individual"
+                  ? "Individuelles Angebot nach Bedarf (über 500 MA oder ab 16 gezählten Planern) nach Preisversion 2026-12-24"
+                  : `Enthält ${zahl(tarif.planerInklusive)} ${tarif.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und ${zahl(tarif.standorteInklusive)} Standort${tarif.standorteInklusive === 1 ? "" : "e"} nach Preisversion 2026-12-24`}
+                {" "}(Basis bis 50 MA / 1 St., Business bis 150 MA / 2 St., Enterprise bis 300 MA / 4 St., Corporate bis 500 MA / 6 St., Individual nach Angebot).
                 Der erste Betriebsleiter ist kostenlos und zählt nicht zur Großkundenschwelle; weitere Betriebsleiter und
                 Sub-Planer mit eigenen Planungsrechten zählen als Planer-Zugang (jede natürliche Person nur einmal).
                 Sub-Planer ohne eigene Planungsrechte, Beschäftigte ohne Planungsrecht und Betriebsrat bleiben kostenlos (0 €).

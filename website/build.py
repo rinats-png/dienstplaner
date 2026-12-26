@@ -575,6 +575,17 @@ def _namen_liste(namen):
     return ", ".join(namen[:-1]) + " und " + namen[-1]
 
 
+_ZAHL_WORT = {
+    1: "ein", 2: "zwei", 3: "drei", 4: "vier", 5: "fünf", 6: "sechs",
+    7: "sieben", 8: "acht", 9: "neun", 10: "zehn", 11: "elf", 12: "zwölf",
+}
+
+
+def _wort_zahl(n, gross=False):
+    w = _ZAHL_WORT.get(n, str(n))
+    return w[0].upper() + w[1:] if gross else w
+
+
 def _paket_gruppen():
     frei = [p for p in PAKETE if paket_buchbar(p)]
     offen = [p for p in PAKETE if not paket_buchbar(p)]
@@ -636,10 +647,11 @@ def paket_branchen_einleitung():
     if not offen:
         if buchbar(TARIFE):
             return "Alle Branchenpakete sind buchbar."
-        return ("Die vier Branchenpakete sind Teil des geplanten Angebots zum Kundenstart "
+        return (f"Die {_wort_zahl(len(frei))} Branchenpakete sind Teil des geplanten Angebots zum Kundenstart "
                 "(kostenpflichtige Online-Buchung ist derzeit deaktiviert). Klinik enthält Pflege ohne Doppelberechnung.")
-    return ("Drei Kategorien — Standard, Professional und Specialized — als geplantes Angebot zum Kundenstart "
-            "(kostenpflichtige Online-Buchung deaktiviert). Klinik enthält Pflege ohne Doppelberechnung; "
+    return (f"{_wort_zahl(len(frei), gross=True)} Branchenpakete in drei Kategorien — Standard, Professional und Specialized — "
+            "als geplantes Angebot zum Kundenstart (Zustand 5, im Preisrechner wählbar; kostenpflichtige Online-Buchung deaktiviert). "
+            "Klinik enthält Pflege ohne Doppelberechnung; "
             f"{len(offen)} weitere Branchenpakete sind ehrlich als „In Vorbereitung“ gekennzeichnet.")
 
 
@@ -1012,10 +1024,11 @@ FOOTER = [
                      ("kontakt.html", "Kontakt"), ("kontakt.html#demo", "Vorführung anfragen"),
                      ("ueber-uns.html#arbeiten", "Arbeiten bei uns")]),
     ("Hilfe", [("faq.html", "Häufige Fragen"), ("funktionen.html#einrichtung", "Einrichtung"),
-               ("kontakt.html#support", "Support"), ("sicherheit.html#av", "AV-Vertrag"),
+               ("kontakt.html#support", "Support"), ("kontakt.html#av", "AV-Unterlagen"),
                ("wissen.html", "Leitfäden")]),
     ("Rechtliches", [("impressum.html", "Impressum"), ("datenschutz.html", "Datenschutz"),
-                     ("agb.html", "AGB"), ("barrierefreiheit.html", "Barrierefreiheit"),
+                     ("agb.html", "AGB"), ("sicherheit.html#av", "AV-Vertrag (AVV)"),
+                     ("barrierefreiheit.html", "Barrierefreiheit"),
                      ("datenschutz.html#cookies", "Cookies")]),
 ]
 
@@ -1174,7 +1187,7 @@ def layout(slug, title, desc, body, hero_dark=False):
 
 {kopf_markup(nav)}
 
-<main id="inhalt">
+<main id="inhalt" tabindex="-1">
 {body}
 </main>
 
@@ -1409,6 +1422,12 @@ TEASER_STUFEN = (" · ".join(f'{x["name"]} {euro_de(x["grund"])}' for x in STUFE
                  + (f" · Individual ab {euro_de(INDIVIDUAL_AB)}" if INDIVIDUAL_AB is not None else "")
                  + " netto/Monat" + (f" ({TARIF_KENNZ})" if TARIF_KENNZ else ""))
 
+_BUCHBARE_PAKETE = [p for p in PAKETE if paket_buchbar(p)]
+_GEPLANTE_PAKETE = [p for p in PAKETE if not paket_buchbar(p)]
+_HERO_PAKETE = _BUCHBARE_PAKETE or PAKETE[:4]
+_HERO_TITEL = (f"Ein Rechenkern, {_wort_zahl(len(_BUCHBARE_PAKETE))} Branchenpakete"
+               if _BUCHBARE_PAKETE else "Ein Rechenkern, Branchenpakete in Vorbereitung")
+
 seiten = {}
 
 # ── Startseite ──────────────────────────────────────────────────────────────
@@ -1429,8 +1448,8 @@ seiten["index.html"] = dict(
       </div>
     </div>
     <div class="hero-branchen">
-      <p class="hb-titel">Ein Rechenkern, vier Branchenpakete</p>
-      <ul>{"".join(f'<li><a href="branchen.html#{p["id"]}">{p["name"]}</a><span>{re.sub(r"\s*\([^)]*\)", "", p["kurz"].split(";")[0]).split(",")[0]}</span></li>' for p in PAKETE)}</ul>
+      <p class="hb-titel">{_HERO_TITEL}</p>
+      <ul>{"".join(f'<li><a href="branchen.html#{p["id"]}">{p["name"]}</a><span>{re.sub(r"\s*\([^)]*\)", "", p["kurz"].split(";")[0]).split(",")[0]}</span></li>' for p in _HERO_PAKETE)}</ul>
       <p class="hb-fuss">{paket_status_kurz()}</p>
     </div>
     {plan_karte()}
@@ -1534,7 +1553,10 @@ seiten["index.html"] = dict(
 {sect(kopfzeile("Branchen", "Ein Rechenkern, drei Paketkategorien",
                 "Was eine Branche zusätzlich braucht, kommt als Paket — in Standard, Professional "
                 "und Specialized. " + paket_status_kurz() + " Bewusst grob geschnitten: "
-                "vier Pakete mit Zustand 5 im Rechner, weitere Branchenpakete ehrlich in Vorbereitung.") +
+                + (f"{_wort_zahl(len(_BUCHBARE_PAKETE))} Pakete mit Zustand 5 im Rechner, "
+                   f"{len(_GEPLANTE_PAKETE)} weitere Branchenpakete ehrlich in Vorbereitung."
+                   if _BUCHBARE_PAKETE and _GEPLANTE_PAKETE
+                   else "acht Pakete mit Zustand 5 im Rechner, weitere Branchenpakete ehrlich in Vorbereitung.")) +
       '<ul class="pakete-liste">' + "".join(
           f'<li><h3><a href="branchen.html#{p["id"]}">{p["name"]}</a></h3><p>{p["kurz"]}</p>'
           + (f'<p class="pl-preis"><span class="pl-betrag">+ {euro(paket_preis(p))}</span>'
@@ -1725,9 +1747,6 @@ Aktivierungsstand, Mitbestimmungsbestätigung und Modulprotokoll, keine Bearbeit
 """)
 
 # ── Branchen ────────────────────────────────────────────────────────────────
-_BUCHBARE_PAKETE = [p for p in PAKETE if paket_buchbar(p)]
-_GEPLANTE_PAKETE = [p for p in PAKETE if not paket_buchbar(p)]
-
 branchen_body = [sect(kopfzeile(
     "Branchen", "Ein Rechenkern, drei Paketkategorien",
     "Der Kern ist für alle Betriebe derselbe: Schichtplanung, Anträge, Zeiten, "
@@ -1804,7 +1823,7 @@ if _GEPLANTE_PAKETE:
                 for p in offen)
             + '</div>')
     branchen_body.append(sect(kopfzeile(
-        "In Vorbereitung", "Weitere geplante Branchenpakete (noch nicht buchbar)",
+        "In Vorbereitung", f"{len(_GEPLANTE_PAKETE)} weitere geplante Branchenpakete (noch nicht buchbar)",
         "Diese Pakete sind als Teil der Preisarchitektur eingeordnet, aber bewusst noch nicht als buchbar gekennzeichnet.")
         + "".join(kat_blocks), "sect-hell", "weitere-branchen"))
 
@@ -2213,7 +2232,7 @@ seiten["preise.html"] = dict(
        else f'<p class="preis-mini">{PAKET_VORB}</p>')
     + (kennz_html(paket_info(p["id"])) if not paket_buchbar(p) else "")
     + f'<p>{p["kurz"]}</p>'
-    f'<a class="paket-verweis" href="branchen.html#{p["id"]}">Zum Paket</a></article>' for p in _BUCHBARE_PAKETE)}</div>
+    f'<a class="paket-verweis" href="branchen.html#{p["id"]}" aria-label="Zum Paket {p["name"]}">Zum Paket</a></article>' for p in _BUCHBARE_PAKETE)}</div>
 <p class="klein">{paket_hinweis_enterprise()} <a href="branchen.html#weitere-branchen">{len(_GEPLANTE_PAKETE)} weitere geplante Branchenpakete (in Vorbereitung)</a>.</p>''', "sect-hell")}
 
 {sect(kopfzeile("Leistungsumfang", "Was die Anwendung mitbringt") +
@@ -2642,8 +2661,8 @@ seiten["kontakt.html"] = dict(
     <div class="feld feld-voll"><label for="k-text">Ihr Modell in zwei Sätzen</label>
       <textarea id="k-text" name="text" rows="4"
         placeholder="Zum Beispiel: 24-Tage-Zyklus, sechs Gruppen, Versatz vier Tage, drei Objekte."></textarea></div>
-    <div class="feld feld-voll"><label class="check"><input type="checkbox" id="k-ds" required>
-      <span><a href="datenschutz.html">Datenschutzerklärung</a> zur Kenntnis genommen (Art. 6 Abs. 1 lit. b/f DSGVO, keine Einwilligung). *</span></label></div>
+    <div class="feld feld-voll"><div class="check check-ds"><label class="check-box" for="k-ds"><input type="checkbox" id="k-ds" required aria-labelledby="k-ds-text"></label>
+      <span class="check-text" id="k-ds-text"><a href="datenschutz.html">Datenschutzerklärung</a> zur Kenntnis genommen (Art. 6 Abs. 1 lit. b/f DSGVO, keine Einwilligung). *</span></div></div>
     <button class="btn btn-primary btn-gross" type="submit">Nachricht vorbereiten</button>
     <p class="k-hinweis" id="k-hinweis" role="status"></p>
   </form>
@@ -2781,7 +2800,7 @@ Verantwortlicher.</p>
 <p>Über die Anwendung sind derzeit die öffentliche Test- und Demo-Registrierung sowie der Demozugang freigeschaltet (<code>CENTRIC_PUBLIC_REGISTRATION=true</code>, <code>CENTRIC_DEMO_REGISTRIERUNG=true</code>, <code>CENTRIC_DEMO=true</code>); die kostenpflichtige Selbstbuchung (<code>CENTRIC_SELBSTSTART=false</code>) ist deaktiviert. Testbetriebe aus früherer Zeit können weiterhin gespeichert sein. Der öffentliche Demozugang der Anwendung führt in einen gemeinsamen Demobetrieb: Was dort eingegeben wird, speichert der Server, und andere Besucher können es sehen. Geben Sie dort keine echten Daten ein.</p>
 <p>Einen Testbetrieb nutzen Sie bitte ausschließlich mit erfundenen Daten. Echte
 Beschäftigtendaten gehören erst nach Abschluss der erforderlichen Vereinbarungen,
-insbesondere des Vertrags zur Auftragsverarbeitung, in die Anwendung. Die Anwendung prüft
+insbesondere des <a href="sicherheit.html#av">Vertrags zur Auftragsverarbeitung</a>, in die Anwendung. Die Anwendung prüft
 das nicht technisch.</p>
 <p>Ein selbst angelegter Testbetrieb kann dreißig Tage genutzt werden (nur Grundtarif).
 Danach keine Anmeldung mehr; Daten bleiben weitere neunzig Tage gespeichert (Vertragsschluss/Rückfrage).
@@ -2791,10 +2810,10 @@ Intelligence; Echtdaten nur nach AVV). Missbrauchsschutz-Prüfwert (12 Monate, v
 und Nachfass-Kürzel (30 Tage, vorläufig) werden noch nicht automatisch gelöscht.
 Sicherungskopien folgen dem Sicherungsplan; einzelne Betriebskopien sind ohne feste Frist.</p>
 
-<h2>6. Die Anwendung CENTRIC</h2>
+<h2 id="avv">6. Die Anwendung CENTRIC</h2>
 <p>Innerhalb der Anwendung verarbeiten wir personenbezogene Daten von Beschäftigten im
 Auftrag des jeweiligen Betriebs. Verantwortlich im Sinne der DSGVO ist
-der Betrieb; Grundlage ist ein Vertrag zur Auftragsverarbeitung nach Artikel 28 DSGVO.
+der Betrieb; Grundlage ist ein <a href="sicherheit.html#av">Vertrag zur Auftragsverarbeitung</a> nach Artikel 28 DSGVO.
 Betroffene Personen wenden sich mit ihren Rechten an ihren Arbeitgeber. Welche Daten
 zusätzlich in der Betreibersicht vorliegen, steht weiter unten in diesem Abschnitt.</p>
 <p>Die Anmeldung ist auf zwei Wegen möglich. Mit einem Zugangscode ohne Benutzernamen:
@@ -3821,10 +3840,16 @@ def token_roh(einzug="  "):
     return "\n".join(z)
 
 
+_NUR_ROH_TOKENS = frozenset({
+    "feld", "linie-weich", "glas", "glas-karte", "glas-stark",
+    "kante-innen", "tiefe", "glanz-a", "glanz-c", "marke-kante",
+})
+
+
 def token_css(praefix, thema="hell", einzug="  "):
     """Die Website-Variablen eines Erscheinungsbilds als Verweise auf die Rohwerte (`praefix` h oder d)."""
     kw = dict(_ROH)[praefix]
-    return "\n".join(f"{einzug}--{k}:var(--{praefix}-{k});" for k, _ in _token_werte(**kw))
+    return "\n".join(f"{einzug}--{k}:var(--{praefix}-{k});" for k, _ in _token_werte(**kw) if k not in _NUR_ROH_TOKENS)
 
 
 def css_bauen():
@@ -4562,7 +4587,7 @@ def einzeldatei():
 
 {kopf_markup(nav)}
 
-<main id="inhalt">{seitenmarkup}</main>
+<main id="inhalt" tabindex="-1">{seitenmarkup}</main>
 
 {fuss_markup(fuss_spalten())}
 
@@ -4589,8 +4614,9 @@ HILFE = """CENTRIC — Website-Generator
   python build.py                 die Website nach dist/ — das, was ausgeliefert wird
   python build.py --tarifvorschau zusätzlich die Tarifstruktur-Vorschau auf preise.html
   python build.py --einzeldatei   zusätzlich die ganze Website in einer Datei
+  python build.py --brotli        zusätzlich deterministische .br-Zwillinge (Q11, optional)
 
-Umgebung: CENTRIC_APP, CENTRIC_WEBSITE, CENTRIC_OUT, CENTRIC_TARIFVORSCHAU (siehe README.md).
+Umgebung: CENTRIC_APP, CENTRIC_WEBSITE, CENTRIC_OUT, CENTRIC_TARIFVORSCHAU, CENTRIC_WEBSITE_BROTLI (siehe README.md).
 """
 
 
@@ -4678,9 +4704,9 @@ KONTAKT_FORM_SERVER = f'''  <form class="k-form" id="kform" novalidate method="d
         placeholder="Zum Beispiel: 24-Tage-Zyklus, sechs Gruppen, Versatz vier Tage, drei Objekte."></textarea>{_fehlerzeile("k-text")}</div>
     <div class="k-honig" aria-hidden="true"><label for="k-website">Dieses Feld bitte leer lassen</label>
       <input id="k-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
-    <div class="feld feld-voll"><label class="check"><input type="checkbox" id="k-ds" name="einwilligung" required
-        aria-describedby="k-ds-fehler">
-      <span><a href="datenschutz.html#kontakt">Datenschutzerklärung</a> zur Kenntnis genommen (Art. 6 Abs. 1 lit. b/f DSGVO, keine Einwilligung). *</span></label>{_fehlerzeile("k-ds")}</div>
+    <div class="feld feld-voll"><div class="check check-ds"><label class="check-box" for="k-ds"><input type="checkbox" id="k-ds" name="einwilligung" required
+        aria-labelledby="k-ds-text" aria-describedby="k-ds-fehler"></label>
+      <span class="check-text" id="k-ds-text"><a href="datenschutz.html#kontakt">Datenschutzerklärung</a> zur Kenntnis genommen (Art. 6 Abs. 1 lit. b/f DSGVO, keine Einwilligung). *</span></div>{_fehlerzeile("k-ds")}</div>
     <button class="btn btn-primary btn-gross" type="submit">Anfrage senden</button>
     <p class="k-hinweis" id="k-hinweis" role="status" tabindex="-1"></p>
   </form>
@@ -4973,7 +4999,9 @@ def _kompaktiere_js_abschnitt(text):
     teile = re.split(r'("(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\')', text)
     for idx in range(0, len(teile), 2):
         t = re.sub(r"\s*\n\s*", "", teile[idx])
-        t = re.sub(r" ([=+\-*/<>!&|?:,;{}()]) ", r"\1", t)
+        t = re.sub(r" (===|!==|<=|>=|&&|\|\||\+=|-=|[=+\-*/<>!&|?:,;{}()]) ", r"\1", t)
+        t = re.sub(r"\b(function|if|for|while|switch|catch) \(", r"\1(", t)
+        t = re.sub(r"\} else \{", "}else{", t)
         t = re.sub(r"([,;{}()]) ", r"\1", t)
         t = re.sub(r" ([{}=])", r"\1", t)
         teile[idx] = t
@@ -4999,13 +5027,23 @@ def _kuerze_js_einrueckung(text):
         'elStufePraefix.textContent=r.kontakt?"":"Stufe ";',
         'elStufePraefix.textContent = r.kontakt ? "" : "Stufe ";',
     ).replace(
+        'if(r.kontakt){elZeilen.innerHTML="";elZeilen.hidden=true;',
+        'if (r.kontakt) { elZeilen.innerHTML = ""; elZeilen.hidden = true;',
+    ).replace(
         'if (r.kontakt){elZeilen.innerHTML="";elZeilen.hidden=true;',
         'if (r.kontakt) { elZeilen.innerHTML = ""; elZeilen.hidden = true;',
     )
     if teile[1]:
         kern = teile[1]
         if kern.endswith(ende_anker):
-            kern = re.sub(r"\n[ \t]+", "\n", kern[:-len(ende_anker)]) + ende_anker
+            rumpf = kern[:-len(ende_anker)]
+            fn_start = rumpf.find("\n  function standortZuschlag(")
+            if fn_start > 0:
+                kopf = re.sub(r"\n[ \t]+", "\n", rumpf[:fn_start])
+                fns = _kompaktiere_js_abschnitt(rumpf[fn_start:])
+                kern = kopf + "\n" + fns + "\n" + ende_anker
+            else:
+                kern = re.sub(r"\n[ \t]+", "\n", rumpf) + ende_anker
         return vor + "\n" + kern.rstrip("\n") + "\n" + nach + "\n"
     return vor + "\n"
 
@@ -5107,6 +5145,72 @@ def main():
         einzel = einzeldatei()
         print(f"Einzeldatei: {einzel} "
               f"({os.path.getsize(einzel)/1024:.0f} kB)")
+
+    if "--brotli" in sys.argv or os.environ.get("CENTRIC_WEBSITE_BROTLI") == "1":
+        _brotli_vorkomprimieren(OUT)
+
+
+_BROTLI_ENDUNGEN = (".html", ".css", ".js", ".svg", ".xml", ".webmanifest", ".txt")
+_BROTLI_NODE_SKRIPT = (
+    'const fs=require("node:fs"),p=require("node:path"),z=require("node:zlib");'
+    'if(typeof z.brotliCompressSync!=="function")process.exit(2);'
+    'const root=process.argv[1],exts=new Set([".html",".css",".js",".svg",".xml",".webmanifest",".txt"]);'
+    'const list=[];'
+    'const walk=(d)=>{for(const e of fs.readdirSync(d,{withFileTypes:true}).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)){'
+    'const f=p.join(d,e.name);if(e.isDirectory())walk(f);else if(e.isFile()&&!e.name.endsWith(".br")&&exts.has(p.extname(e.name)))list.push(f);}};'
+    'walk(root);let n=0;'
+    'for(const f of list){const raw=fs.readFileSync(f);'
+    'const br=z.brotliCompressSync(raw,{params:{[z.constants.BROTLI_PARAM_QUALITY]:z.constants.BROTLI_MAX_QUALITY,[z.constants.BROTLI_PARAM_SIZE_HINT]:raw.length}});'
+    'if(br.length<raw.length){fs.writeFileSync(f+".br",br);n++;}}'
+    'console.log("Brotli-Vorkomprimierung (node:zlib): "+n+" .br-Dateien erzeugt");'
+)
+
+
+def _brotli_dateien(ziel_ordner):
+    gefunden = []
+    for wurzel, ordner, dateien in os.walk(ziel_ordner):
+        ordner.sort()
+        for name in sorted(dateien):
+            if not name.endswith(".br") and name.endswith(_BROTLI_ENDUNGEN):
+                gefunden.append(os.path.join(wurzel, name))
+    return gefunden
+
+
+def _brotli_vorkomprimieren(ziel_ordner):
+    """Erzeugt deterministische .br-Zwillinge (Q11) mit Python brotli oder Node node:zlib; fällt sauber zurück."""
+    if os.environ.get("CENTRIC_BROTLI_OHNE_PYTHON") != "1":
+        try:
+            br_mod = __import__("brotli")
+        except ImportError:
+            br_mod = None
+        if br_mod is not None and hasattr(br_mod, "compress"):
+            anzahl = 0
+            for pfad in _brotli_dateien(ziel_ordner):
+                with open(pfad, "rb") as ein:
+                    roh = ein.read()
+                komp = br_mod.compress(roh, quality=11)
+                if len(komp) < len(roh):
+                    with open(pfad + ".br", "wb") as aus:
+                        aus.write(komp)
+                    anzahl += 1
+            print(f"Brotli-Vorkomprimierung (python-brotli): {anzahl} .br-Dateien erzeugt")
+            return anzahl
+
+    node_kandidat = os.environ.get("CENTRIC_BROTLI_NODE", "").strip()
+    if node_kandidat:
+        node_pfad = node_kandidat if os.path.isfile(node_kandidat) and os.access(node_kandidat, os.X_OK) else shutil.which(node_kandidat)
+    else:
+        node_pfad = shutil.which("node")
+    if node_pfad:
+        try:
+            rc = os.spawnv(os.P_WAIT, node_pfad, [node_pfad, "-e", _BROTLI_NODE_SKRIPT, ziel_ordner])
+            if rc == 0:
+                return sum(1 for _, _, ds in os.walk(ziel_ordner) for n in ds if n.endswith(".br"))
+        except OSError:
+            pass
+
+    print("Brotli-Vorkomprimierung übersprungen: weder Python-Modul brotli noch Node zlib.brotliCompressSync verfügbar.")
+    return 0
 
 
 if __name__ == "__main__":

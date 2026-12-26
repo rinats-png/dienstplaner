@@ -252,10 +252,17 @@ export function paketZustand(paketId, liste = BRANCHENMODULE, freigaben = PAKET_
   const id = kanonischesPaket(paketId);
   if (id === "kern") return 5;
   if (!paketBekannt(id)) return 1;
-  const mods = liste.filter((x) => Array.isArray(x.pakete) && x.pakete.includes(id));
+  const mods = liste.filter((x) => Array.isArray(x.pakete) && x.pakete.some((p) => kanonischesPaket(p) === id));
   if (!mods.length || mods.some((x) => x.status === "geplant")) return 1;
   if (mods.some((x) => pruefeModulStatus([x]).length > 0)) return 2;
-  const f = freigaben && typeof freigaben === "object" && Object.hasOwn(freigaben, id) ? freigaben[id] : undefined;
+  let f;
+  if (freigaben && typeof freigaben === "object") {
+    if (Object.hasOwn(freigaben, id)) f = freigaben[id];
+    else {
+      const aliasKey = Object.keys(PAKET_ALIASE).find((a) => PAKET_ALIASE[a] === id && Object.hasOwn(freigaben, a));
+      if (aliasKey) f = freigaben[aliasKey];
+    }
+  }
   if (!freigabeGueltig(f)) return 3;
   return f.stufe === "buchbar" ? 5 : 4;
 }
@@ -386,7 +393,10 @@ export function pilotNachServerregel(neuPg0, altPg, heute = paketTag()) {
    ------------------------------------------------------------------------ */
 export const ZUSTIMMUNG_INTERVALL = "monatlich";
 
-const grundBasis = (x, paketId) => istObjekt(x) && x.paket === paketId && paketBekannt(paketId) && paketId !== "kern"
+const grundBasis = (x, paketId) => istObjekt(x)
+  && typeof x.paket === "string" && paketBekannt(x.paket) && x.paket !== "kern"
+  && paketBekannt(paketId) && paketId !== "kern"
+  && kanonischesPaket(x.paket) === kanonischesPaket(paketId)
   && tagGueltig(x.datum) && typeof x.preis === "number" && Number.isFinite(x.preis) && x.preis > 0
   && x.intervall === ZUSTIMMUNG_INTERVALL && text(x.von);
 
@@ -420,13 +430,16 @@ const kuendigungGleich = (a, b) => schlicht(a) && schlicht(b)
   && Object.keys(a).length === Object.keys(b).length
   && ["bis", "zum", "von", "datum"].every((k) => a[k] === b[k]);
 
-/** Die gültige vorgemerkte Kündigung eines Pakets oder null. */
+/** Die gültige vorgemerkte Kündigung eines Pakets oder null (inkl. bidirektionaler Alias-Auflösung). */
 export function paketKuendigung(m, paketId) {
   if (!paketBekannt(paketId) || paketId === "kern") return null;
   const pk = m && istObjekt(m.preisgestaltung) ? m.preisgestaltung.paketKuendigungen : null;
-  if (!schlicht(pk) || !Object.hasOwn(pk, paketId)) return null;
-  const e = pk[paketId];
-  return paketKuendigungEintragGueltig(e) ? e : null;
+  if (!schlicht(pk)) return null;
+  if (Object.hasOwn(pk, paketId) && paketKuendigungEintragGueltig(pk[paketId])) return pk[paketId];
+  const kanon = kanonischesPaket(paketId);
+  const aliasKey = Object.keys(pk).find((k) => paketBekannt(k) && k !== "kern"
+    && kanonischesPaket(k) === kanon && paketKuendigungEintragGueltig(pk[k]));
+  return aliasKey ? pk[aliasKey] : null;
 }
 
 /** Ist das Paket zum Stichtag (JJJJ-MM-TT oder JJJJ-MM) bereits gekündigt (monat >= zum)? */
@@ -478,9 +491,10 @@ export function paketKuendigungenNachServerregel(neuPg0, altPg, pakete, heute = 
   const altK = istObjekt(altPg) && schlicht(altPg.paketKuendigungen) ? altPg.paketKuendigungen : {};
   const laufend = typeof heute === "string" && tagGueltig(heute) ? heute.slice(0, 7) : null;
   const gebucht = Array.isArray(pakete) ? pakete : [];
+  const gebuchtKanon = new Set(gebucht.filter((p) => typeof p === "string").map((p) => kanonischesPaket(p)));
   const bereinigt = {};
   for (const id of Object.keys(roh)) {
-    if (!paketBekannt(id) || id === "kern" || !gebucht.includes(id)) continue;
+    if (!paketBekannt(id) || id === "kern" || !gebuchtKanon.has(kanonischesPaket(id))) continue;
     const e = roh[id];
     if (!paketKuendigungEintragGueltig(e)) continue;
     if (Object.hasOwn(altK, id) && kuendigungGleich(altK[id], e)) {
@@ -521,19 +535,26 @@ function eintraegeBereinigen(liste, gueltig, felder, optionen = {}) {
   const { alt, pakete, heute } = optionen;
   const gesehen = new Set();
   const gespeichert = liste_(alt);
+  const paketeKanon = Array.isArray(pakete)
+    ? new Set(pakete.filter((p) => typeof p === "string").map((p) => kanonischesPaket(p)))
+    : null;
   /* Review N-A: „unverändert“ heißt gleicher Inhalt OHNE das Datum — das Datum des Clients zählt nie. */
   const inhalt = felder.filter((k) => k !== "datum");
-  const gleich = (a, b) => istObjekt(a) && inhalt.every((k) => a[k] === b[k]);
+  const gleich = (a, b) => istObjekt(a) && inhalt.every((k) => (k === "paket"
+    ? typeof a.paket === "string" && typeof b.paket === "string" && kanonischesPaket(a.paket) === kanonischesPaket(b.paket)
+    : a[k] === b[k]));
   return liste_(liste).filter((x) => {
-    if (!istObjekt(x) || !gueltig(x, x.paket) || gesehen.has(x.paket)) return false;
-    if (Array.isArray(pakete) && !pakete.includes(x.paket)) return false;
-    gesehen.add(x.paket); return true;
+    if (!istObjekt(x) || !gueltig(x, x.paket)) return false;
+    const kPaket = kanonischesPaket(x.paket);
+    if (gesehen.has(kPaket)) return false;
+    if (paketeKanon && !paketeKanon.has(kPaket)) return false;
+    gesehen.add(kPaket); return true;
   }).map((x) => {
     const e = Object.fromEntries(felder.map((k) => [k, x[k]]));
     if (!heute) return e;
     /* Treffer: der GESPEICHERTE Eintrag samt Datum (nicht nach vorn, nicht zurück datierbar). */
     const treffer = gespeichert.find((a) => gleich(a, e));
-    return treffer ? Object.fromEntries(felder.map((k) => [k, treffer[k]])) : { ...e, datum: heute };
+    return treffer ? { ...e, datum: treffer.datum } : { ...e, datum: heute };
   });
 }
 
@@ -599,7 +620,8 @@ export function paketfelderGeprueft(m0, altM, heute = paketTag()) {
   if (Object.hasOwn(m, "preisgestaltung") && istObjekt(m.preisgestaltung) && Object.hasOwn(m.preisgestaltung, "paketKuendigungen"))
     m = { ...m, preisgestaltung: paketKuendigungenNachServerregel(m.preisgestaltung, alt.preisgestaltung, pakete, heute) };
   /* Review R1: „unverändert“ gilt nur für gespeicherte Einträge zu Paketen, die schon gebucht waren. */
-  const altGebucht = (l) => liste_(l).filter((e) => istObjekt(e) && liste_(alt.pakete).includes(e.paket));
+  const altPaketeKanon = new Set(liste_(alt.pakete).filter((p) => typeof p === "string").map((p) => kanonischesPaket(p)));
+  const altGebucht = (l) => liste_(l).filter((e) => istObjekt(e) && typeof e.paket === "string" && altPaketeKanon.has(kanonischesPaket(e.paket)));
   if (Object.hasOwn(m, "paketZustimmungen"))
     m = { ...m, paketZustimmungen: zustimmungenBereinigen(m.paketZustimmungen, { alt: altGebucht(alt.paketZustimmungen), pakete, heute }) };
   if (Object.hasOwn(m, "paketGrundlage")) {

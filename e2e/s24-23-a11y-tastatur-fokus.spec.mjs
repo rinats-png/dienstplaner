@@ -506,6 +506,7 @@ async function anmelden(page, basis, code, thema, system) {
   await feld.fill(code);
   await page.getByRole("button", { name: /anmelden/i }).first().click();
   await expect(page.locator("main")).toBeVisible();
+  await expect(page.locator(".c15-ansicht-laedt")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute("data-thema"))).toBe(thema);
 }
 
@@ -548,6 +549,7 @@ async function geheZu(page, name, istTablet) {
     expect(gefunden, `Desktop-Kopfzeile Eintrag ${name}`).toBe(true);
   }
   await expect(page.locator("main")).toBeVisible();
+  await expect(page.locator(".c15-ansicht-laedt")).toHaveCount(0);
 }
 
 test.describe("S24-23: A11y, Tastatur, Fokus-Trap, Kontrast & prefers-reduced-motion", () => {

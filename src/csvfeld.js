@@ -37,7 +37,7 @@ export const csvFeld = (v) => {
 export const csvText = (v) => {
   if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
   const s = String(v == null ? "" : v);
-  const t = /^(?:[\s\u0000]*[=+\-@]|[ \u00A0\u0000]*[\t\r])/.test(s) ? `'${s}` : s; // eslint-disable-line no-control-regex
+  const t = /^(?:[\s\u0000\p{Cf}]*[=+\-@]|[ \u00A0\u0000\p{Cf}]*[\t\r])/u.test(s) ? `'${s}` : s; // eslint-disable-line no-control-regex
   return /[,\t]/.test(t) ? `"${t.replace(/"/g, '""')}"` : csvFeld(t);
 };
 

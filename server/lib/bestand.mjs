@@ -2211,8 +2211,16 @@ async function auswahlLesen(store, raum, waehle) {
           if (ms.has(s.monat)) { unrein.add(s.mandantId); continue; }
           ms.set(s.monat, s);
         }
+        /* W58 F-06: Eine doppelt vergebene Betriebskennung im Raum wird nicht zusammengesetzt (wie monatsfelderUebernehmen). */
+        const gesehenIds = new Set();
+        const doppelteIds = new Set();
         for (const m of erg.bestand.mandanten) {
-          if (!m || typeof m !== "object" || typeof m.id !== "string" || unrein.has(m.id)) continue;
+          if (m && typeof m === "object" && typeof m.id === "string") {
+            if (gesehenIds.has(m.id)) doppelteIds.add(m.id); else gesehenIds.add(m.id);
+          }
+        }
+        for (const m of erg.bestand.mandanten) {
+          if (!m || typeof m !== "object" || typeof m.id !== "string" || unrein.has(m.id) || doppelteIds.has(m.id)) continue;
           const ms = jeMandant.get(m.id);
           if (!ms || !ms.size) continue;
           for (const feld of MONATSFELDER) {

@@ -52,10 +52,13 @@ export async function sperrAblauf(api, z, frage) {
 }
 
 /**
- * @param {{ raum: string, api?: { zugaengeUebersicht: (raum: string) => Promise<any>, zugangSperren: (a: any) => Promise<any> },
- *           frage?: (text: string) => boolean }} props
+ * @param {{ raum: string, api?: { zugaengeUebersicht: (raum: string) => Promise<any>, zugangSperren: (a: any) => Promise<any>, zugangsdaten?: () => any },
+ *           frage?: (text: string) => boolean, demo?: boolean }} props
  */
-export function RaumZugaenge({ raum, api = SP, frage = (t) => window.confirm(t) }) {
+export function RaumZugaenge({ raum, api = SP, frage = (t) => window.confirm(t), demo = false }) {
+  const istDemo = demo === true
+    || (!!api && typeof api.zugangsdaten === "function" && api.zugangsdaten()?.demo === true)
+    || (typeof SP.zugangsdaten === "function" && SP.zugangsdaten()?.demo === true);
   const [offen, setOffen] = useState(false);
   const [daten, setDaten] = useState(null);
   const [fehler, setFehler] = useState(null);
@@ -63,10 +66,12 @@ export function RaumZugaenge({ raum, api = SP, frage = (t) => window.confirm(t) 
   const [laeuft, setLaeuft] = useState(null);
 
   const laden = async () => {
+    if (istDemo) return;
     setFehler(null);
     try { setDaten(await api.zugaengeUebersicht(raum)); }
     catch (e) { setFehler(String((e && e.message) || "Die Übersicht konnte nicht geladen werden.")); setDaten((d) => d || { zugaenge: [] }); }
   };
+  if (istDemo) return null;
   const umschalten = async () => {
     if (offen) { setOffen(false); return; }
     setOffen(true); setHinweis(null);

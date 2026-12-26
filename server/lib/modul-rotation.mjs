@@ -301,7 +301,7 @@ export function einsatzSegmente(m, { module = BRANCHENMODULE } = {}) {
     if (!je.has(k)) je.set(k, []);
     /** @type {any[]} */ (je.get(k)).push(seg);
   }
-  for (const [k, l] of je) if (l.length > UEBER_JE_PERSON_MAX) je.set(k, l.sort((a, b) => (a.von < b.von ? -1 : 1)).slice(-UEBER_JE_PERSON_MAX));
+  for (const [k, l] of je) if (l.length > UEBER_JE_PERSON_MAX) je.set(k, l.sort((a, b) => (a.von < b.von ? -1 : a.von > b.von ? 1 : 0)).slice(-UEBER_JE_PERSON_MAX));
   return je;
 }
 

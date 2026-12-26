@@ -421,7 +421,10 @@ describe("HTTP-Handler (/api/lagerwellen)", () => {
     const gBr = await getBr.json();
     expect(gBr.lagerbereiche).toEqual([]);
     expect(gBr.wellenPlan).toBeUndefined();
-    expect(gBr.lage.bereiche[0].wellen[0].istAnzahl).toBe(1);
+    expect(gBr.lage.bereiche).toEqual([]);
+    expect(gBr.lage.doppelbuchungen).toBeNull();
+    expect(gBr.lage.unbekannteWellen).toBeNull();
+    expect(gBr.befunde).toEqual([]);
   });
 
   it("P1-2 Rate-Limiting nutzt gültige Arten lesen/schreiben und liefert 429 bei Sperre", async () => {

@@ -1258,12 +1258,13 @@ describe("W09-BP3: Branchenpaket Klinik — Geteilter Dienst (2 Stempelpaare + F
     const pK1 = mOffen.personen.find((p) => p.id === "k1");
     expect(istZeitFuer(mOffen, pK1, TAG_GD, GETEILT)).toMatchObject({ std: 8, erfasst: true });
 
-    /* TVöD-K Zuschläge (nachtVon 21:00): 2. Abschnitt 18:00–22:00 am Samstag liefert 1 h Nacht (21–22 Uhr) + 8 h Samstag */
+    /* TVöD-K Zuschläge (§ 8 Abs. 1 Satz 2 Buchst. f TVöD, SURGE-W42: Samstag 13:00–21:00 Uhr, nachtVon 21:00):
+       2. Abschnitt 18:00–22:00 am Samstag liefert 1 h Nacht (21–22 Uhr) + 3 h Samstag (18–21 Uhr) */
     const zsOffen = zuschlagStunden(mOffen, pK1, MON_GD);
-    expect(zsOffen).toMatchObject({ nacht: 1, samstag: 8, sonntag: 0, feiertag: 0, gesamt: 8 });
+    expect(zsOffen).toMatchObject({ nacht: 1, samstag: 3, sonntag: 0, feiertag: 0, gesamt: 8 });
     const zwOffen = zuschlagWert(mOffen, pK1, MON_GD);
-    // 1 h × 20 % (0.2) + 8 h × 20 % (1.6) = 1.8 Ausgleichsstunden
-    expect(zwOffen.summe).toBe(1.8);
+    // 1 h × 20 % (0.2) + 3 h × 20 % (0.6) = 0.8 Ausgleichsstunden
+    expect(zwOffen.summe).toBe(0.8);
 
     /* Monatsabschluss im Dezember 2026 friert beide Abschnitte & Zuschläge revisionssicher ein */
     vi.setSystemTime(new Date(JETZT_BASIS));

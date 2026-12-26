@@ -289,8 +289,8 @@ async function mitMandantenKontext(sitzung, funktion, arbeit, zusatz = {}) {
   const sicht = sichtBestand && Array.isArray(sichtBestand.mandanten) ? sichtBestand.mandanten[0] : null;
   const imTarif = f8ImTarif(mandant, heute);
   const mandantId = String(mandant.id || "");
-  const betriebKey = `${sitzung.bestand}|${String(sitzung.betrieb ?? "")}`;
-  const sitzungLokal = { ...sitzung };
+  const betriebKey = `${sitzung.bestand}|${idx}`;
+  const sitzungLokal = { ...sitzung, betrieb: idx };
   const vorher = eintrag.kontext.get(betriebKey);
   aufrufKontext.set(sitzungLokal, { mandantId, istHilfe: funktion === "F9" });
   eintrag.kontext.set(betriebKey, {

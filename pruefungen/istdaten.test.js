@@ -193,10 +193,10 @@ describe("Darstellung: nie 0, nie Plan als Ist", () => {
     expect(stundenText(0, String)).toBe("0");
   });
   it("Monatsplan, Jahresansicht, Lagebild, Team-Auslastung behandeln „nicht verfügbar\"", () => {
-    expect(funktion("Einsatzplan")).toContain("ist.nichtVerfuegbar");
-    expect(funktion("Jahresansicht")).toContain("!istVerfuegbar(m, p, zeitraumJahr(jahr))");
+    expect(readFileSync(new URL("../src/ansichten/einsatzplan.jsx", import.meta.url), "utf8")).toContain("ist.nichtVerfuegbar");
+    expect(readFileSync(new URL("../src/ansichten/jahresansicht.jsx", import.meta.url), "utf8")).toContain("!istVerfuegbar(m, p, zeitraumJahr(jahr))");
     /* WP-43 N1: nicht verfügbare Konten ausklammern und nennen, nur ohne jedes verfügbare Konto „–". */
-    const lage = funktion("Lagebild");
+    const lage = readFileSync(new URL("../src/ansichten/lagebild.jsx", import.meta.url), "utf8");
     expect(lage).toContain("!istVerfuegbar(m, p, kontenZeitraum)");
     expect(lage).toContain("kontenOhneIst === kontenMit.length ? null");
     expect(lage).toContain("(Ist-Daten nicht verfügbar)");

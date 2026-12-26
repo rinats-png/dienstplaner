@@ -3,7 +3,8 @@
 
    Unterstützt ohne externe API und ohne Shell:
      - CSV (`text/csv`): UTF-8 (BOM-sicher), Trennzeichen-Erkennung (`;`, `\t`, `,`),
-       RFC-4180-Anführungszeichen, Formel-Neutralisierung (`=`, `@`, `+cmd`, `-cmd`).
+       RFC-4180-Anführungszeichen, Formel-Neutralisierung (`=`, `@`, `+cmd`, `-cmd`,
+       `+1+1`/`-2+3` sowie führende Format-/Steuerzeichen).
      - Text-PDF (`application/pdf`): reine Node-Extraktion unkomprimierter sowie
        größenbegrenzter FlateDecode-Textstreams (`Tj` / `TJ` / `'` / `"`), klarer
        Hinweis bei fehlendem Textlayer (Scan-PDF).
@@ -29,7 +30,7 @@ const MAGIC_PDF = Buffer.from("%PDF-", "latin1");
 const PDF_HEADER_MUSTER = /^%PDF-[12]\.\d/;
 const UTF8_STRENG = new TextDecoder("utf-8", { fatal: true });
 
-const FORMEL_GEFAHR_MUSTER = /^[=@]|^[+-](?=[A-Za-z(=@])/;
+export const FORMEL_GEFAHR_MUSTER = /^[\s\p{Cf}\p{Cc}]*(?:[=@]|-(?!(?:-*|\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$)|\+(?!(?:\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$))/u;
 
 function sichereBytes(bytes, maxBytes = LOKAL_BYTES_MAX) {
   if (!(bytes instanceof Uint8Array)) return null;
@@ -87,7 +88,7 @@ function xmlCodepunktZulaessig(code) {
     && (code === 0x09 || code === 0x0a || code === 0x0d || code >= 0x20);
 }
 
-function neutralisiereFormel(wert) {
+export function neutralisiereFormel(wert) {
   const s = String(wert ?? "");
   if (!FORMEL_GEFAHR_MUSTER.test(s)) return { wert: s, neutralisiert: false };
   return { wert: `'${s}`, neutralisiert: true };

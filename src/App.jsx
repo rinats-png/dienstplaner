@@ -1,4 +1,4 @@
-import { Component, Fragment, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
+import { Component, Fragment, Suspense, lazy, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import * as SP from "./speicher.js";
 
 import { MARKIERUNG_TEXT, stempelSchluessel } from "./stempelvorgang.js";
@@ -172,23 +172,90 @@ import { BranchenModule } from "./module/kern.jsx";
 import { ModulArbeitsplatz } from "./module/arbeitsplatz.js";
 import { ModulPlanung } from "./module/planung-ansicht.js";
 import { BetriebsratModule } from "./module/betriebsrat-sicht.js";
-import { Notizen } from "./ansichten/notizen.jsx";
 import { lade } from "./lib/download.js";
-
-
-
-
 import { Einsatzorte } from "./ansichten/einsatzorte.jsx";
 import { Stempeluhr } from "./ansichten/stempeluhr.jsx";
 import { korrekturMeldung, ZeitFormular, KorrekturKarte, StempelBefunde } from "./ansichten/korrekturen.jsx";
 import { Standorte } from "./ansichten/standorte.jsx";
 import { PlanFreigabeSchalter } from "./ansichten/planfreigabeschalter.jsx";
-import { Tarifwerk } from "./ansichten/tarifwerk.jsx";
 import { BetriebUeberblick } from "./komponenten/betrieb-ueberblick.jsx";
 import { MonatsKnopf } from "./komponenten/monatsknopf.jsx";
+import { SicherungenVerwalten } from "./ansichten/sicherungenverwalten.jsx";
+import { Verfuegbarkeit } from "./ansichten/verfuegbarkeit.jsx";
+import { Tagesstart } from "./ansichten/tagesstart.jsx";
+import { UngeplantHinweis } from "./ansichten/ungeplanthinweis.jsx";
+import { Tauschboerse } from "./ansichten/tauschboerse.jsx";
+import { Abrechnungsdaten } from "./ansichten/abrechnungsdaten.jsx";
+import { KorrekturOffene } from "./ansichten/korrekturoffene.jsx";
+import { KorrekturAntraege } from "./ansichten/korrekturantraege.jsx";
+import { Monatsabschluss } from "./ansichten/monatsabschluss.jsx";
+import { Bestaetigungsfrage } from "./ansichten/bestaetigungsfrage.jsx";
+import { Testablauf } from "./ansichten/testablauf.jsx";
+import { Personalakte } from "./ansichten/personalakte.jsx";
+import { Einladungen, Zugangsliste } from "./ansichten/einladungen.jsx";
+import { MeineSchichten } from "./ansichten/meineschichten.jsx";
+import { ZiehAnbieter, ZiehHinweis } from "./ui/ziehen.jsx";
+import { Sheet, BlattHinweis } from "./ui/leisten.jsx";
+import { gemeindeHinweis, LAENDER, BRANCHEN, ABW, demobestand, demoAnlage, aktive, personTag, besetzung, sollStunden, istStunden, ausgleichPruefen, stundenkonto, nachtJahr, pruefen, befundeFuer, preis, offeneErfassung, hindernisBefunde, hindernisse, schutzSperre, bestaetigungVermerken, zuschlagStunden, zuschlagWert, datenauskunft, nachweisLage, tagesaufgaben, einrichtungsstand, datevSaetze, lohnexportStand, lohnausgabeDateiname, VORMONAT_KATEGORIEN, lohnexportRueckfrage, mehrarbeitNr, datevCSV, freezeZeilen, lohnausgabeText, ALLE_STANDORTE, handelndePerson } from "./lib/fachlogik.js";
+import { BetreiberRueckmeldungen, RueckmeldungErinnerung } from "./ansichten/rueckmeldungen.jsx";
+import { OfflineSchalter } from "./ansichten/offline-schalter.jsx";
+import { JugendschutzSchalter } from "./ansichten/jugendschutz-schalter.jsx";
+import { VertretungArt } from "./app/vertretung-art.jsx";
+import { GeoSchalter } from "./ansichten/geo-schalter.jsx";
+import { darf, krankRolle } from "./lib/berechtigung.js";
+import { wartendeVergaben } from "./lib/offene-schichten.js";
+import { ROLLEN, rolle, mehrzahl, ROLLEN_VORGABE, rollenName, vertretungText, RECHTE_GRUPPEN, ALLE_RECHTE, FESTE_RECHTE, rechteDerRolle } from "./lib/rollen.js";
+import { urlaubshinweiseFaellig, urlaubshinweisAblauf, zustellungAusstehend } from "./lib/zustellung.js";
+import { ResturlaubBand, ResturlaubSchalter, BestandGroesseHinweis } from "./ansichten/resturlaub-hinweise.jsx";
+import { abbildVon, schreibAbbild, urlaubshinweiseAnwenden, automatikKonfliktLoesen, migrationZurueckschreiben,
+  migrationKonflikt } from "./app/oeffnen.js";
+import { leererMandant, zugangsPerson } from "./lib/mandant-anlage.js";
+import { tourStartet } from "./lib/tour.js";
+import { selbsttestLaden } from "./lib/selbsttest.js";
+import { BEREICHE, NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt, urlaubshinweiseAnlegen } from "./app/navigation.js";
+import { usePersoenlicheWirkung } from "./app/persoenliche-wirkung.js";
+import { FONT } from "./ui/schriftart.js";
+import { Logo } from "./ui/logo.jsx";
+import { Farbpunkt } from "./ui/farbwahl.jsx";
+import { abmeldenMitHinweis } from "./app/abmelden.js";
+import { Anmeldung } from "./ansichten/anmeldung.jsx";
+import { EntwurfAnsicht } from "./komponenten/entwurfsansicht.jsx";
+import { StempelHinweis } from "./ansichten/stempelpuffer.jsx";
+import { BrGeltungHinweis } from "./komponenten/br-geltung-hinweis.jsx";
+import { Konfliktfenster, NichtGespeichert, Offlineleiste, verwerfenMitRueckfrage } from "./ansichten/speicherlage.jsx";
+import { Fenster } from "./ansichten/fenster.jsx";
+import { RueckfrageHost } from "./ui/rueckfrage.jsx";
+import { NACHTRAG_GRUND_MAX } from "./lib/plan-nachtrag.js";
+import { Teilkonfliktfenster, TeilwegLeiste, teilSichern } from "./ansichten/teilkonflikt.jsx";
+import { sitzungAusZugang } from "./app/zugangssitzung.js";
+import { Ladefehlerseite } from "./ansichten/ladefehler.jsx";
+import { Warndialog } from "./ansichten/warndialog.jsx";
+import { Einteilungsfragen } from "./app/einteilungsfrage.jsx";
+import { mitRuheWarnung } from "./lib/ruhewarnung.js";
+import { RuheWarnung } from "./app/ruhewarnung.jsx";
+import { Betriebsmittel } from "./ansichten/betriebsmittel.jsx";
+import { Kommandoleiste } from "./ansichten/kommandoleiste.jsx";
+import { Prioritaeten } from "./ansichten/prioritaeten.jsx";
+import { TourLeiste } from "./ansichten/tourleiste.jsx";import { Einstellungen } from "./ansichten/einstellungen.jsx";
+import { Regelwerk } from "./ansichten/regelwerk.jsx";
+import { MHeute, MStempel, MobilSchale, verknuepfungFuer } from "./ansichten/mobil.jsx";
+
+/* ==========================================================================
+   W23 P1-3b — CLIENT-BUNDLE-SPLITTING (React.lazy + Suspense + manualChunks)
+
+   Startseiten-, Schalen-, Mobil- und SSR-Export-Bausteine bleiben synchron im
+   Kernbündel. Selten auf der Startseite benötigte Rollen-, Spezial- und
+   Dialogansichten (Betreiberkonsole, Großkunden/Kaufmännisch, Branchenregelwerke,
+   Lagebild/Altplan-Upload, Monatsplan/Schichtfolge, Datenschutz u. a.) werden
+   erst bei Bedarf nachgeladen und mit einem ruhigen Crystal-1.5-Ladehinweis
+   abgefedert.
+
+   Die nachfolgende Zuordnung hält die statische Routen-zu-Datei-Auflösung in
+   werkzeug/v4-inventar.mjs (ansichtenAusApp) ohne Laufzeit-Importe aufrecht:
+import { Notizen } from "./ansichten/notizen.jsx";
+import { Tarifwerk } from "./ansichten/tarifwerk.jsx";
 import { Demozugaenge } from "./ansichten/demozugaenge.jsx";
 import { Selbststarts } from "./ansichten/selbststarts.jsx";
-import { SicherungenVerwalten } from "./ansichten/sicherungenverwalten.jsx";
 import { Datenmitnahme } from "./ansichten/datenmitnahme.jsx";
 import { Belastbarkeit } from "./ansichten/belastbarkeit.jsx";
 import { Mehrfach } from "./ansichten/mehrfach.jsx";
@@ -202,31 +269,16 @@ import { SchwarzesBrett } from "./ansichten/schwarzesbrett.jsx";
 import { Zeitachse } from "./ansichten/zeitachse.jsx";
 import { NachweisPflege } from "./ansichten/nachweispflege.jsx";
 import { Nachweise } from "./ansichten/nachweise.jsx";
-import { Verfuegbarkeit } from "./ansichten/verfuegbarkeit.jsx";
-import { Tagesstart } from "./ansichten/tagesstart.jsx";
-import { UngeplantHinweis } from "./ansichten/ungeplanthinweis.jsx";
-import { Tauschboerse } from "./ansichten/tauschboerse.jsx";
 import { Jahresansicht } from "./ansichten/jahresansicht.jsx";
-
 import { Datenschutz } from "./ansichten/datenschutz.jsx";
 import { Eskalation } from "./ansichten/eskalation.jsx";
 import { AusgleichPlanen } from "./ansichten/ausgleichplanen.jsx";
-import { Abrechnungsdaten } from "./ansichten/abrechnungsdaten.jsx";
-import { KorrekturOffene } from "./ansichten/korrekturoffene.jsx";
-import { KorrekturAntraege } from "./ansichten/korrekturantraege.jsx";
-import { Monatsabschluss } from "./ansichten/monatsabschluss.jsx";
-
 import { Assistent } from "./ansichten/assistent.jsx";
 import { Verteilung } from "./ansichten/verteilung.jsx";
 import { Nachrichten } from "./ansichten/nachrichten.jsx";
 import { Krankmeldung } from "./ansichten/krankmeldung.jsx";
-
 import { Pruefung } from "./ansichten/pruefung.jsx";
-import { Bestaetigungsfrage } from "./ansichten/bestaetigungsfrage.jsx";
-import { Testablauf } from "./ansichten/testablauf.jsx";
-import { Personalakte } from "./ansichten/personalakte.jsx";
 import { Personal } from "./ansichten/personal.jsx";
-import { Einladungen, Zugangsliste } from "./ansichten/einladungen.jsx";
 import { EigenenZugangSperren } from "./ansichten/eigenzugang.jsx";
 import { ZugangsUebergang } from "./ansichten/zugangsuebergang.jsx";
 import { Schichtfolge } from "./ansichten/schichtfolge.jsx";
@@ -234,93 +286,40 @@ import { Tagesdetail } from "./ansichten/tagesdetail.jsx";
 import { Einsatzplan } from "./ansichten/einsatzplan.jsx";
 import { Lagebild } from "./ansichten/lagebild.jsx";
 import { BranchenregelwerkeEditor } from "./ansichten/BranchenregelwerkeEditor.jsx";
-import { MeineSchichten } from "./ansichten/meineschichten.jsx";
 import { BetreiberRechnungen } from "./ansichten/betreiberrechnungen.jsx";
 import { BetreiberRabatte } from "./ansichten/betreiberrabatte.jsx";
 import { BetreiberDetail } from "./ansichten/betreiberdetail.jsx";
-
 import { BetreiberMandanten } from "./ansichten/betreibermandanten.jsx";
 import { BetreiberDienstmodelle } from "./ansichten/betreiberdienstmodelle.jsx";
 import { BetreiberSicherungen, BetreiberDatenschutz, BetreiberLoeschbuch } from "./ansichten/betreiber-governance.jsx";
 import { BetreiberMeldungen } from "./ansichten/betreibermeldungen.jsx";
-
-
-import { ZiehAnbieter, ZiehHinweis } from "./ui/ziehen.jsx";
-import { Sheet, BlattHinweis } from "./ui/leisten.jsx";
-import { gemeindeHinweis, LAENDER, BRANCHEN, ABW, demobestand, demoAnlage, aktive, personTag, besetzung, sollStunden, istStunden, ausgleichPruefen, stundenkonto, nachtJahr, pruefen, befundeFuer, preis, offeneErfassung, hindernisBefunde, hindernisse, schutzSperre, bestaetigungVermerken, zuschlagStunden, zuschlagWert, datenauskunft, nachweisLage, tagesaufgaben, einrichtungsstand, datevSaetze, lohnexportStand, lohnausgabeDateiname, VORMONAT_KATEGORIEN, lohnexportRueckfrage, mehrarbeitNr, datevCSV, freezeZeilen, lohnausgabeText, ALLE_STANDORTE, handelndePerson } from "./lib/fachlogik.js";
 import { Mandantenrechner } from "./ansichten/mandantenrechner.jsx";
 import { BetreiberGrosskunden } from "./ansichten/betreibergrosskunden.jsx";
 import { BetreiberTarife } from "./ansichten/betreiber-tarife.jsx";
 import { Einrichtungszugriff } from "./ansichten/einrichtungszugriff.jsx";
 import { Pakete } from "./ansichten/pakete.jsx";
 import { Hilfe } from "./ansichten/hilfe.jsx";
-import { BetreiberRueckmeldungen, RueckmeldungErinnerung } from "./ansichten/rueckmeldungen.jsx";
-import { OfflineSchalter } from "./ansichten/offline-schalter.jsx";
 import { Adressaenderungen } from "./ansichten/adressaenderungen.jsx";
-import { JugendschutzSchalter } from "./ansichten/jugendschutz-schalter.jsx";
-import { VertretungArt } from "./app/vertretung-art.jsx";
-import { GeoSchalter } from "./ansichten/geo-schalter.jsx";
-import { darf, krankRolle } from "./lib/berechtigung.js";
-import { wartendeVergaben } from "./lib/offene-schichten.js";
-import { ROLLEN, rolle, mehrzahl, ROLLEN_VORGABE, rollenName, vertretungText, RECHTE_GRUPPEN, ALLE_RECHTE, FESTE_RECHTE, rechteDerRolle } from "./lib/rollen.js";
-import { urlaubshinweiseFaellig, urlaubshinweisAblauf, zustellungAusstehend } from "./lib/zustellung.js";
-import { ResturlaubBand, ResturlaubSchalter, BestandGroesseHinweis } from "./ansichten/resturlaub-hinweise.jsx";
-import { abbildVon, schreibAbbild, urlaubshinweiseAnwenden, automatikKonfliktLoesen, migrationZurueckschreiben,
-  migrationKonflikt } from "./app/oeffnen.js";
-
-
-import { leererMandant, zugangsPerson } from "./lib/mandant-anlage.js";
-
-
-
-
-import { tourStartet } from "./lib/tour.js";
-import { selbsttestLaden } from "./lib/selbsttest.js";
-import { BEREICHE, NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt, urlaubshinweiseAnlegen } from "./app/navigation.js";
-import { usePersoenlicheWirkung } from "./app/persoenliche-wirkung.js";
-import { FONT } from "./ui/schriftart.js";
-import { Logo } from "./ui/logo.jsx";
-import { Farbpunkt } from "./ui/farbwahl.jsx";
-import { abmeldenMitHinweis } from "./app/abmelden.js";
-import { Anmeldung } from "./ansichten/anmeldung.jsx";
 import { Assistent2 } from "./ansichten/assistent2.jsx";
 import { Ablaufansicht, Einfuehrung } from "./ansichten/ablauf.jsx";
 import { AntraegeGeteilt } from "./ansichten/antraegegeteilt.jsx";
-import { Monatsplan } from "./ansichten/monatsplan.jsx"; import { EntwurfAnsicht } from "./komponenten/entwurfsansicht.jsx";
+import { Monatsplan } from "./ansichten/monatsplan.jsx";
 import { Dienstarten } from "./ansichten/dienstarten.jsx";
-import { StempelHinweis } from "./ansichten/stempelpuffer.jsx";
-import { BrGeltungHinweis } from "./komponenten/br-geltung-hinweis.jsx";
-import { Konfliktfenster, NichtGespeichert, Offlineleiste, verwerfenMitRueckfrage } from "./ansichten/speicherlage.jsx";
-import { Fenster } from "./ansichten/fenster.jsx";
-import { RueckfrageHost } from "./ui/rueckfrage.jsx";
-import { NACHTRAG_GRUND_MAX } from "./lib/plan-nachtrag.js";
-import { Teilkonfliktfenster, TeilwegLeiste, teilSichern } from "./ansichten/teilkonflikt.jsx";
-import { sitzungAusZugang } from "./app/zugangssitzung.js";
-import { Ladefehlerseite } from "./ansichten/ladefehler.jsx";
 import { Import } from "./ansichten/import.jsx";
 import { Dienstbuch } from "./ansichten/dienstbuch.jsx";
 import { Schnellbesetzung } from "./ansichten/schnellbesetzung.jsx";
-import { Warndialog } from "./ansichten/warndialog.jsx";
-import { Einteilungsfragen } from "./app/einteilungsfrage.jsx";
-import { mitRuheWarnung } from "./lib/ruhewarnung.js";
-import { RuheWarnung } from "./app/ruhewarnung.jsx";
-import { Betriebsmittel } from "./ansichten/betriebsmittel.jsx";
-import { Kommandoleiste } from "./ansichten/kommandoleiste.jsx";
 import { Untergrenzen } from "./ansichten/untergrenzen.jsx";
 import { Kompetenzen } from "./ansichten/kompetenzen.jsx";
 import { Schichtuebergabe } from "./ansichten/schichtuebergabe.jsx";
-import { Prioritaeten } from "./ansichten/prioritaeten.jsx";
 import { Handbuch } from "./ansichten/handbuch.jsx";
 import { OffeneSchichten } from "./ansichten/offeneschichten.jsx";
-import { TourLeiste } from "./ansichten/tourleiste.jsx";import { Einstellungen } from "./ansichten/einstellungen.jsx";
 import { MandantNeuAnlegen } from "./ansichten/mandantneuanlegen.jsx";
 import { Selbstplanung } from "./ansichten/selbstplanung.jsx";
 import { Notrufe } from "./ansichten/notrufe.jsx";
 import { Auftraggeberbericht } from "./ansichten/auftraggeberbericht.jsx";
 import { Belastung } from "./ansichten/belastung.jsx";
 import { Sondereinsaetze } from "./ansichten/sondereinsaetze.jsx";
-import { Regelwerk } from "./ansichten/regelwerk.jsx";
-import { MHeute, MStempel, MobilSchale, verknuepfungFuer } from "./ansichten/mobil.jsx";
+*/
 import { aktionenBetreiber } from "./app/aktionen/betreiber.js";
 import { aktionenBetrieb } from "./app/aktionen/betrieb.js";
 import { aktionenPlan } from "./app/aktionen/plan.js";
@@ -639,6 +638,11 @@ kbd.taste{display:inline-flex; align-items:center; justify-content:center; min-w
 @keyframes pulsieren{0%,100%{opacity:.55;} 50%{opacity:1;}}
 /* Ladegerüst: ein ruhiges Pulsieren statt eines Drehrads */
 .pulsiert{animation:pulsieren 1.6s ease-in-out infinite;}
+/* W23 P1-3b: Crystal-1.5-konformer ruhiger Ladehinweis für nachgeladene Spezialansichten (kein Spinner-Flimmern) */
+.c15-ansicht-laedt{padding:var(--pad-y) var(--pad-x); display:grid; gap:10px; margin-bottom:16px;}
+.c15-ansicht-laedt.kompakt{padding:10px 14px; margin-bottom:0;}
+.c15-ladebalken{width:180px; max-width:60%; height:14px; border-radius:var(--v4-r-mikro); background:${C.lineSoft};}
+.c15-ladetext{font-size:13px; color:${C.dim};}
 @media (max-width: 1024px){ .nur-breit{display:none !important;} }
 /* Zweispaltige Ansichten stapeln, sobald es eng wird — sonst quetscht sich
    die schmale Spalte auf einen unbrauchbaren Streifen. */
@@ -737,6 +741,92 @@ ${geraeteStil()}
 ${rahmenStil()}
 `;
 
+/** @param {() => Promise<Record<string, any>>} laden @param {string} name */
+const lazyBenannt = (laden, name) => lazy(() => laden().then((m) => ({ default: m[name] })));
+
+/* W23 P1-3b: Ruhiger Crystal-1.5-Ladehinweis ohne Drehrad oder Farb-/Formliterale. */
+function AnsichtLadehinweis({ kompakt = false }) {
+  return (
+    <div className={`karte-still c15-ansicht-laedt${kompakt ? " kompakt" : ""}`}
+      role="status" aria-live="polite" aria-busy="true">
+      <div className="pulsiert c15-ladebalken" aria-hidden="true" />
+      <span className="c15-ladetext">Ansicht wird geladen …</span>
+    </div>
+  );
+}
+
+/* W23 P1-3b: Nachgeladene Rollen-, Spezial- und Dialogansichten außerhalb des Startseiten-Kerns. */
+const BetreiberGrosskunden = lazyBenannt(() => import("./ansichten/betreibergrosskunden.jsx"), "BetreiberGrosskunden");
+const BetreiberMandanten = lazyBenannt(() => import("./ansichten/betreibermandanten.jsx"), "BetreiberMandanten");
+const BetreiberDetail = lazyBenannt(() => import("./ansichten/betreiberdetail.jsx"), "BetreiberDetail");
+const MandantNeuAnlegen = lazyBenannt(() => import("./ansichten/mandantneuanlegen.jsx"), "MandantNeuAnlegen");
+const Selbststarts = lazyBenannt(() => import("./ansichten/selbststarts.jsx"), "Selbststarts");
+const Einrichtungszugriff = lazyBenannt(() => import("./ansichten/einrichtungszugriff.jsx"), "Einrichtungszugriff");
+const Demozugaenge = lazyBenannt(() => import("./ansichten/demozugaenge.jsx"), "Demozugaenge");
+const Adressaenderungen = lazyBenannt(() => import("./ansichten/adressaenderungen.jsx"), "Adressaenderungen");
+const BetreiberRechnungen = lazyBenannt(() => import("./ansichten/betreiberrechnungen.jsx"), "BetreiberRechnungen");
+const BetreiberRabatte = lazyBenannt(() => import("./ansichten/betreiberrabatte.jsx"), "BetreiberRabatte");
+const Mandantenrechner = lazyBenannt(() => import("./ansichten/mandantenrechner.jsx"), "Mandantenrechner");
+const Pakete = lazyBenannt(() => import("./ansichten/pakete.jsx"), "Pakete");
+const BetreiberTarife = lazyBenannt(() => import("./ansichten/betreiber-tarife.jsx"), "BetreiberTarife");
+const BetreiberMeldungen = lazyBenannt(() => import("./ansichten/betreibermeldungen.jsx"), "BetreiberMeldungen");
+const BetreiberSicherungen = lazyBenannt(() => import("./ansichten/betreiber-governance.jsx"), "BetreiberSicherungen");
+const BetreiberDatenschutz = lazyBenannt(() => import("./ansichten/betreiber-governance.jsx"), "BetreiberDatenschutz");
+const BetreiberLoeschbuch = lazyBenannt(() => import("./ansichten/betreiber-governance.jsx"), "BetreiberLoeschbuch");
+const BetreiberDienstmodelle = lazyBenannt(() => import("./ansichten/betreiberdienstmodelle.jsx"), "BetreiberDienstmodelle");
+const BranchenregelwerkeEditor = lazyBenannt(() => import("./ansichten/BranchenregelwerkeEditor.jsx"), "BranchenregelwerkeEditor");
+const Tarifwerk = lazyBenannt(() => import("./ansichten/tarifwerk.jsx"), "Tarifwerk");
+const Lagebild = lazyBenannt(() => import("./ansichten/lagebild.jsx"), "Lagebild");
+const Monatsplan = lazyBenannt(() => import("./ansichten/monatsplan.jsx"), "Monatsplan");
+const Einsatzplan = lazyBenannt(() => import("./ansichten/einsatzplan.jsx"), "Einsatzplan");
+const Schichtfolge = lazyBenannt(() => import("./ansichten/schichtfolge.jsx"), "Schichtfolge");
+const Dienstarten = lazyBenannt(() => import("./ansichten/dienstarten.jsx"), "Dienstarten");
+const AntraegeGeteilt = lazyBenannt(() => import("./ansichten/antraegegeteilt.jsx"), "AntraegeGeteilt");
+const Personal = lazyBenannt(() => import("./ansichten/personal.jsx"), "Personal");
+const ZugangsUebergang = lazyBenannt(() => import("./ansichten/zugangsuebergang.jsx"), "ZugangsUebergang");
+const EigenenZugangSperren = lazyBenannt(() => import("./ansichten/eigenzugang.jsx"), "EigenenZugangSperren");
+const Planstand = lazyBenannt(() => import("./ansichten/planstand.jsx"), "Planstand");
+const Qualifikationsmatrix = lazyBenannt(() => import("./ansichten/qualifikationsmatrix.jsx"), "Qualifikationsmatrix");
+const Kompetenzen = lazyBenannt(() => import("./ansichten/kompetenzen.jsx"), "Kompetenzen");
+const Untergrenzen = lazyBenannt(() => import("./ansichten/untergrenzen.jsx"), "Untergrenzen");
+const Lenkzeiten = lazyBenannt(() => import("./ansichten/lenkzeiten.jsx"), "Lenkzeiten");
+const Einarbeitung = lazyBenannt(() => import("./ansichten/einarbeitung.jsx"), "Einarbeitung");
+const Bereitschaft = lazyBenannt(() => import("./ansichten/bereitschaft.jsx"), "Bereitschaft");
+const Ablaufansicht = lazyBenannt(() => import("./ansichten/ablauf.jsx"), "Ablaufansicht");
+const Einfuehrung = lazyBenannt(() => import("./ansichten/ablauf.jsx"), "Einfuehrung");
+const Handbuch = lazyBenannt(() => import("./ansichten/handbuch.jsx"), "Handbuch");
+const OffeneSchichten = lazyBenannt(() => import("./ansichten/offeneschichten.jsx"), "OffeneSchichten");
+const Hilfe = lazyBenannt(() => import("./ansichten/hilfe.jsx"), "Hilfe");
+const Datenschutz = lazyBenannt(() => import("./ansichten/datenschutz.jsx"), "Datenschutz");
+const Selbstplanung = lazyBenannt(() => import("./ansichten/selbstplanung.jsx"), "Selbstplanung");
+const Notrufe = lazyBenannt(() => import("./ansichten/notrufe.jsx"), "Notrufe");
+const Belastung = lazyBenannt(() => import("./ansichten/belastung.jsx"), "Belastung");
+const Sondereinsaetze = lazyBenannt(() => import("./ansichten/sondereinsaetze.jsx"), "Sondereinsaetze");
+const Auftraggeberbericht = lazyBenannt(() => import("./ansichten/auftraggeberbericht.jsx"), "Auftraggeberbericht");
+const Schichtuebergabe = lazyBenannt(() => import("./ansichten/schichtuebergabe.jsx"), "Schichtuebergabe");
+const Belastbarkeit = lazyBenannt(() => import("./ansichten/belastbarkeit.jsx"), "Belastbarkeit");
+const Datenmitnahme = lazyBenannt(() => import("./ansichten/datenmitnahme.jsx"), "Datenmitnahme");
+const Zeitachse = lazyBenannt(() => import("./ansichten/zeitachse.jsx"), "Zeitachse");
+const SchwarzesBrett = lazyBenannt(() => import("./ansichten/schwarzesbrett.jsx"), "SchwarzesBrett");
+const Nachweise = lazyBenannt(() => import("./ansichten/nachweise.jsx"), "Nachweise");
+const Wunschdienste = lazyBenannt(() => import("./ansichten/wunschdienste.jsx"), "Wunschdienste");
+const Verteilung = lazyBenannt(() => import("./ansichten/verteilung.jsx"), "Verteilung");
+const Jahresansicht = lazyBenannt(() => import("./ansichten/jahresansicht.jsx"), "Jahresansicht");
+const Dienstbuch = lazyBenannt(() => import("./ansichten/dienstbuch.jsx"), "Dienstbuch");
+const Pruefung = lazyBenannt(() => import("./ansichten/pruefung.jsx"), "Pruefung");
+const Tagesdetail = lazyBenannt(() => import("./ansichten/tagesdetail.jsx"), "Tagesdetail");
+const Import = lazyBenannt(() => import("./ansichten/import.jsx"), "Import");
+const Assistent = lazyBenannt(() => import("./ansichten/assistent.jsx"), "Assistent");
+const Notizen = lazyBenannt(() => import("./ansichten/notizen.jsx"), "Notizen");
+const Mehrfach = lazyBenannt(() => import("./ansichten/mehrfach.jsx"), "Mehrfach");
+const NachweisPflege = lazyBenannt(() => import("./ansichten/nachweispflege.jsx"), "NachweisPflege");
+const Assistent2 = lazyBenannt(() => import("./ansichten/assistent2.jsx"), "Assistent2");
+const Schnellbesetzung = lazyBenannt(() => import("./ansichten/schnellbesetzung.jsx"), "Schnellbesetzung");
+const Eskalation = lazyBenannt(() => import("./ansichten/eskalation.jsx"), "Eskalation");
+const AusgleichPlanen = lazyBenannt(() => import("./ansichten/ausgleichplanen.jsx"), "AusgleichPlanen");
+const Krankmeldung = lazyBenannt(() => import("./ansichten/krankmeldung.jsx"), "Krankmeldung");
+const Nachrichten = lazyBenannt(() => import("./ansichten/nachrichten.jsx"), "Nachrichten");
+
 function Betrieb({ sitz, akt }) {
   const m = sitz.mandant;
   const [tests, setTests] = useState(null);
@@ -756,7 +846,9 @@ function Betrieb({ sitz, akt }) {
           {/* WP-19.0: Branchenmodule — die Planung sieht den Stand und nutzt eingeschaltete Module, schaltet nicht. */}
           <BranchenModule sitz={sitz} akt={akt} darf={(r) => darf(sitz, r)}
             kontext={{ personenImDienst: (t, daId) => ((besetzung(m, t) || {})[daId] || { personen: [] }).personen }} />
-          <BranchenregelwerkeEditor sitz={sitz} eingebettet />
+          <Suspense fallback={<AnsichtLadehinweis />}>
+            <BranchenregelwerkeEditor sitz={sitz} eingebettet />
+          </Suspense>
         </div>);
     return <Card><Leer titel="Kein Zugriff" text="Die Betriebsverwaltung ist der Organisationsleitung vorbehalten." /></Card>;
   }
@@ -768,7 +860,9 @@ function Betrieb({ sitz, akt }) {
 
       {/* Referenz 37: oben die Betriebskarte mit den Einheiten und das Tarifwerk (betrieb-ueberblick.jsx); darunter
           wie bisher nach Häufigkeit: Standorte und Schalter, Stammdaten, Struktur und Regelwerk, Rechte, Werkzeuge. */}
-      <BetriebUeberblick m={m} tarifwerk={<Tarifwerk sitz={sitz} akt={akt} />} />
+      <Suspense fallback={<AnsichtLadehinweis />}>
+        <BetriebUeberblick m={m} tarifwerk={<Tarifwerk sitz={sitz} akt={akt} />} />
+      </Suspense>
 
       <Abschnitt sub="Standorte, Erfassung und Freigabe. Änderungen hier wirken auf Planung und Abrechnung.">
         Standorte und Schalter</Abschnitt>
@@ -857,7 +951,11 @@ function Betrieb({ sitz, akt }) {
 
       </div>
 
-      {["leitung", "planer", "betriebsrat"].includes(sitz.person?.rolle) && <BranchenregelwerkeEditor sitz={sitz} eingebettet />}
+      {["leitung", "planer", "betriebsrat"].includes(sitz.person?.rolle) && (
+        <Suspense fallback={<AnsichtLadehinweis />}>
+          <BranchenregelwerkeEditor sitz={sitz} eingebettet />
+        </Suspense>
+      )}
       <Abschnitt sub="Wer was darf und wie die Rollen bei euch heißen. Beides ändert nichts an den Daten — nur daran, wer sie sieht und wie sie genannt werden.">
         Rechte und Sprache</Abschnitt>
 
@@ -1962,7 +2060,9 @@ function AppInnen() {
 
   const dialogBlock = (<>
     {verfDlg && <Verfuegbarkeit sitz={sitz} akt={akt} personId={verfDlg} onClose={() => setVerfDlg(null)} />}
-    {krank && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} onClose={() => setKrank(null)} />}
+    <Suspense fallback={<AnsichtLadehinweis kompakt />}>
+      {krank && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} onClose={() => setKrank(null)} />}
+    </Suspense>
     {warnung && <Warndialog sitz={sitz} vorgang={warnung} onClose={() => setWarnung(null)} />}
     {/* WP-21: Die Live-Region steht immer im Dokument, nur der Text kommt dazu; so liest Vorlesesoftware auch die
         Absage eines Stempels („Stempel abgelehnt: …“) vor. Eine erst mit dem Text entstehende Region wird oft überhört. */}
@@ -2011,7 +2111,7 @@ function AppInnen() {
           hinweise={<><Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />{nichtGespeichertLeiste}</>}
           aufRechner={(ziel) => { setRechnerAnsicht(true); if (typeof ziel === "string") setView(ziel); }} />
       </div>
-      {konfliktBlock}{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}
+      {konfliktBlock}<Suspense fallback={<AnsichtLadehinweis kompakt />}>{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}</Suspense>
     </div></BlattHinweis.Provider>);
 
   const hauptInhalt = (<>
@@ -2031,6 +2131,7 @@ function AppInnen() {
               {!istBetreiber && <div style={{ marginTop: 14 }}>
                 <Btn kind="primary" onClick={() => setView("meine")}>Zu meinen Schichten</Btn></div>}
             </Card>)}
+          <Suspense fallback={<AnsichtLadehinweis />}>
           {istBetreiber ? (
             detail ? <BetreiberDetail db={db} akt={akt} mandantId={detail} zurueck={() => setDetail(null)} /> : <>
               {aktiveView === "mandanten" && <BetreiberMandanten db={db} akt={akt} oeffne={setDetail} />}
@@ -2140,6 +2241,7 @@ function AppInnen() {
             {aktiveView === "module" && <ModulArbeitsplatz sitz={sitz} akt={akt} />}
             {aktiveView === "modulplan" && <ModulPlanung sitz={sitz} akt={akt} />}
           </>)}
+          </Suspense>
   </>);
   const tabletNavEintraege = istBetreiber
     ? nav.map(([id, label]) => ({ id, label, gruppe: "Betreiberkonsole", kuerzel: label.slice(0, 2).toUpperCase() }))
@@ -2197,7 +2299,7 @@ function AppInnen() {
             onAnsicht={(id) => { setView(id); setDetail(null); }} />
         </div>
       ) : (
-      <nav className="snav">
+      <nav className="snav" aria-label="Hauptnavigation">
         {istBetreiber
           ? nav.map(([id, label]) => (
             <button key={id} className={`slink${aktiveView === id ? " on" : ""}`}
@@ -2320,29 +2422,35 @@ function AppInnen() {
         </main>
       </TabletNavigation>
 
-      {tag && !istBetreiber && <Tagesdetail sitz={sitz} datum={tag} onClose={() => setTag(null)} akt={akt} />}
-      {imp && !istBetreiber && <Import sitz={sitz} akt={akt} onClose={() => setImp(false)} />}
-      {assist && !istBetreiber && <Assistent sitz={sitz} ym={ym} akt={akt} gehZu={setView} onClose={() => setAssist(false)} />}
+      <Suspense fallback={<AnsichtLadehinweis kompakt />}>
+        {tag && !istBetreiber && <Tagesdetail sitz={sitz} datum={tag} onClose={() => setTag(null)} akt={akt} />}
+        {imp && !istBetreiber && <Import sitz={sitz} akt={akt} onClose={() => setImp(false)} />}
+        {assist && !istBetreiber && <Assistent sitz={sitz} ym={ym} akt={akt} gehZu={setView} onClose={() => setAssist(false)} />}
+      </Suspense>
       {!istBetreiber && <Kommandoleiste sitz={sitz} nav={nav} akt={akt} offen={kmd}
         onClose={() => setKmd(false)} gehZu={(v) => { setView(v); setDetail(null); }}
         oeffneTag={setTag} oeffnePerson={setPerson} />}
-      {wunschDlg && !istBetreiber && <Wunschdienste sitz={sitz} akt={akt} personId={wunschDlg}
-        onClose={() => setWunschDlg(null)} />}
-      {notizDlg && !istBetreiber && <Notizen sitz={sitz} akt={akt} schluessel={notizDlg.k}
-        titel={notizDlg.t} onClose={() => setNotizDlg(null)} />}
-      {mehrfach && !istBetreiber && <Mehrfach sitz={sitz} akt={akt} onClose={() => setMehrfach(false)} />}
-      {(einf || (!istBetreiber && sitz.person.einfuehrung && !sitz.person.einfuehrung.erledigt)) && !istBetreiber && (
-        <Einfuehrung sitz={sitz} akt={akt} gehZu={setView} onClose={() => setEinf(false)} />)}
+      <Suspense fallback={<AnsichtLadehinweis kompakt />}>
+        {wunschDlg && !istBetreiber && <Wunschdienste sitz={sitz} akt={akt} personId={wunschDlg}
+          onClose={() => setWunschDlg(null)} />}
+        {notizDlg && !istBetreiber && <Notizen sitz={sitz} akt={akt} schluessel={notizDlg.k}
+          titel={notizDlg.t} onClose={() => setNotizDlg(null)} />}
+        {mehrfach && !istBetreiber && <Mehrfach sitz={sitz} akt={akt} onClose={() => setMehrfach(false)} />}
+        {(einf || (!istBetreiber && sitz.person.einfuehrung && !sitz.person.einfuehrung.erledigt)) && !istBetreiber && (
+          <Einfuehrung sitz={sitz} akt={akt} gehZu={setView} onClose={() => setEinf(false)} />)}
+      </Suspense>
       {verfDlg && !istBetreiber && <Verfuegbarkeit sitz={sitz} akt={akt} personId={verfDlg} onClose={() => setVerfDlg(null)} />}
-      {nwDlg && !istBetreiber && <NachweisPflege sitz={sitz} akt={akt} personId={nwDlg.pid} qualId={nwDlg.qid}
-        onClose={() => setNwDlg(null)} />}
-      {wizard && !istBetreiber && <Assistent2 sitz={sitz} akt={akt} onClose={() => setWizard(false)} />}
-      {schnell && !istBetreiber && <Schnellbesetzung sitz={sitz} datum={schnell.datum} dienstId={schnell.dienstId}
-        akt={akt} onClose={() => setSchnell(null)} />}
-      {eskal && !istBetreiber && <Eskalation sitz={sitz} datum={eskal.datum} dienstId={eskal.dienstId} akt={akt} onClose={() => setEskal(null)} />}
-      {ausgl && !istBetreiber && <AusgleichPlanen sitz={sitz} personId={ausgl} akt={akt} onClose={() => setAusgl(null)} />}
-      {krank && !istBetreiber && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} onClose={() => setKrank(null)} />}
-      {postfach && !istBetreiber && <Nachrichten sitz={sitz} akt={akt} onClose={() => { akt.alleGelesen(); setPostfach(false); }} />}
+      <Suspense fallback={<AnsichtLadehinweis kompakt />}>
+        {nwDlg && !istBetreiber && <NachweisPflege sitz={sitz} akt={akt} personId={nwDlg.pid} qualId={nwDlg.qid}
+          onClose={() => setNwDlg(null)} />}
+        {wizard && !istBetreiber && <Assistent2 sitz={sitz} akt={akt} onClose={() => setWizard(false)} />}
+        {schnell && !istBetreiber && <Schnellbesetzung sitz={sitz} datum={schnell.datum} dienstId={schnell.dienstId}
+          akt={akt} onClose={() => setSchnell(null)} />}
+        {eskal && !istBetreiber && <Eskalation sitz={sitz} datum={eskal.datum} dienstId={eskal.dienstId} akt={akt} onClose={() => setEskal(null)} />}
+        {ausgl && !istBetreiber && <AusgleichPlanen sitz={sitz} personId={ausgl} akt={akt} onClose={() => setAusgl(null)} />}
+        {krank && !istBetreiber && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} onClose={() => setKrank(null)} />}
+        {postfach && !istBetreiber && <Nachrichten sitz={sitz} akt={akt} onClose={() => { akt.alleGelesen(); setPostfach(false); }} />}
+      </Suspense>
       {person && !istBetreiber && <Personalakte sitz={sitz} personId={person} ym={ym} onClose={() => setPerson(null)} akt={akt} />}
       {/* Der Warndialog steht zuletzt: Er öffnet sich aus anderen Blättern
           heraus (Krankmeldung, Personalakte) und muss über ihnen liegen. */}
@@ -2482,7 +2590,7 @@ export default function App() {
    Ansichten aus F1/F2 und die Konstruktoren, mit denen die Oberfläche selbst
    Betriebe und Personen anlegt — damit die Prüfung echte Komponenten mit
    echten Daten rendert statt den Quelltext zu durchsuchen. */
-export { SicherungenVerwalten, bauStyles };
+export { SicherungenVerwalten, bauStyles, AnsichtLadehinweis };
 export { BestaetigungsText } from "./ansichten/bestaetigungstext.jsx";
 export { verknuepfungFuer, Monatsabschluss, Stempeluhr, MStempel, KorrekturKarte, KorrekturAntraege, KorrekturOffene, ZeitFormular, korrekturMeldung, Einstellungen, hindernisBefunde, hindernisse, schutzSperre, MeineSchichten, Personalakte, MHeute, Tagesstart, Prioritaeten, leererMandant, zugangsPerson, urlaubshinweiseAnlegen,
   istStunden, stundenkonto, zuschlagStunden, zuschlagWert, datevSaetze, datevCSV, lohnausgabeText, Abrechnungsdaten, StempelBefunde, UngeplantHinweis,

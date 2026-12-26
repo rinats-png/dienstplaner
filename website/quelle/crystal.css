@@ -19,7 +19,8 @@
 @media (prefers-color-scheme:dark){:root:not([data-thema="hell"]){--knopf-grund:var(--still)}}
 :root[data-thema="dunkel"]{--knopf-grund:var(--still)}
 .wrap{padding-inline:max(var(--pad),env(safe-area-inset-left)) max(var(--pad),env(safe-area-inset-right))}
-html{background:var(--grund)}
+html{background:var(--grund); scroll-padding-top:84px}
+a,button,input,select,textarea,summary,[tabindex]:not([tabindex="-1"]){scroll-margin-top:84px}
 body{background:transparent; position:relative; font-feature-settings:"ss01" 0; letter-spacing:-.006em}
 h1,h2,h3{letter-spacing:-.035em; font-weight:620}
 h1{letter-spacing:-.05em; font-weight:640}
@@ -97,7 +98,8 @@ body:not(.start) .horizont::after{background:var(--web-scrim-unter)}
   border-bottom:var(--kantenbreite) solid var(--web-kante); box-shadow:var(--web-tiefe)}
 .nav a{border-radius:var(--r-pille); color:var(--text-dim); font-weight:520}
 .nav a:hover{background:var(--akzent-flaeche); color:var(--text)}
-.nav a[aria-current]{box-shadow:none; background:var(--akzent-flaeche); color:var(--akzent); font-weight:640; border-radius:var(--r-pille)}
+.nav a[aria-current]{box-shadow:inset 0 0 0 1.5px var(--akzent); background:var(--akzent-flaeche); color:var(--akzent); font-weight:640; border-radius:var(--r-pille)}
+.nav a[aria-current]:focus-visible{box-shadow:inset 0 0 0 1.5px var(--akzent),0 0 0 2px var(--fokus-innen)}
 .wortmarke .bildmarke{border-radius:23%}
 /* Crystal 1.5 Original-SVGs tragen ihre eigene Glaskante; kein Zusatzrahmen und kein CSS-Filter. */
 
@@ -136,7 +138,7 @@ button.on,.btn.on{min-height:var(--ziel); padding:0 14px; border-radius:var(--r-
   /* W15: .kopf spannt einen Backdrop-Root auf; der geöffnete Drawer darf nicht transparent darüber liegen. */
   .nav.offen{background:var(--flaeche); -webkit-backdrop-filter:none; backdrop-filter:none}
   .nav a{border-bottom-color:var(--haarlinie); border-radius:var(--r-mittel)}
-  .nav a[aria-current]{box-shadow:none}
+  .nav a[aria-current]{box-shadow:inset 0 0 0 1.5px var(--akzent)}
 }
 
 /* ── Formulare ── */
@@ -148,6 +150,12 @@ select{appearance:none; -webkit-appearance:none; padding-right:38px;
 .ra-summe.ist-text{font-size:clamp(1.85rem,1.45rem + 1.5vw,2.5rem); letter-spacing:-.025em; line-height:1.15}
 .ra-summe.ist-text em{display:none}
 .check-feld{border-radius:var(--r-mittel); background:var(--web-feld)}
+.karte>a.paket-verweis,.paket-verweis{display:inline-flex; align-items:center; min-height:44px}
+.check-ds{align-items:center; cursor:default}
+.check-box{display:inline-grid; place-items:center; min-width:44px; min-height:44px; margin-block:-10px; margin-inline:-10px 0; cursor:pointer; flex:none}
+.check-box input{margin:0}
+main .check a{text-decoration:underline; text-underline-offset:.2em; text-decoration-thickness:1px}
+.check-ds a{display:inline-block; padding-block:4px; margin-block:-4px}
 .rr-tasten button{background:var(--web-feld)}
 :focus-visible{outline-offset:3px}
 

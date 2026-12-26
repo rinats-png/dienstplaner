@@ -503,6 +503,78 @@ export function zuschlagStand(m, mon) {
   return Number.isInteger(rv) && rv >= 3 && rv <= RECHEN_STAND ? rv : RECHEN_STAND_WANDUHR;
 }
 
+const UHR_VON_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const UHR_BIS_RE = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
+const SA_FENSTER_OFFEN = Symbol("samstagFensterOffen");
+
+/**
+ * Explizite Samstags-Zeitfenster [vonMin, bisMin] aus den Zuschlagsregeln des Betriebs (bzw. des eingefrorenen Monats).
+ * Fehlt ein explizites Fenster (von/bis) auf einer maßgeblichen Samstagsregel oder gibt es keine Samstagsregel, liefert
+ * die Funktion null — dann zählt rückwärtskompatibel der gesamte Samstag (00:00–24:00 Uhr).
+ * @returns {Array<[number, number]> | null}
+ */
+function samstagSegmente(m, d) {
+  const ym = typeof d === "string" && d.length >= 7 ? d.slice(0, 7) : "";
+  const fb = ym && m && objekt(m.monatsabschluss) ? eingefrorenerBetrieb(m, ym) : undefined;
+  const roh = fb && Array.isArray(fb.zs) ? fb.zs : (m && Array.isArray(m.zuschlaege) ? m.zuschlaege : null);
+  if (!roh || !roh.length) return null;
+  let hatAktiv = false;
+  for (let i = 0; i < roh.length; i += 1) {
+    const z = roh[i];
+    if (objekt(z) && z.art === "samstag" && z.aktiv === true) { hatAktiv = true; break; }
+  }
+  /** @type {Array<[number, number]> | null} */
+  let segs = null;
+  for (let i = 0; i < roh.length; i += 1) {
+    const z = roh[i];
+    if (!objekt(z) || z.art !== "samstag") continue;
+    if (hatAktiv && z.aktiv !== true) continue;
+    if (typeof z.von !== "string" || !UHR_VON_RE.test(z.von) || typeof z.bis !== "string" || !UHR_BIS_RE.test(z.bis)) {
+      return null;
+    }
+    const v = toMin(z.von);
+    const b = z.bis === "24:00" ? 1440 : toMin(z.bis);
+    if (!segs) segs = [];
+    if (v < b) segs.push([v, b]);
+    else if (v > b) {
+      if (b > 0) segs.push([0, b]);
+      segs.push([v, 1440]);
+    }
+  }
+  if (!segs) return null;
+  if (segs.length > 1) {
+    segs.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const ver = [segs[0]];
+    for (let i = 1; i < segs.length; i += 1) {
+      const l = ver[ver.length - 1], c = segs[i];
+      if (c[0] <= l[1]) l[1] = Math.max(l[1], c[1]);
+      else ver.push(c);
+    }
+    return ver;
+  }
+  return segs;
+}
+
+/** Überlappungsminuten eines Samstag-Tagesanteils `teil` mit den expliziten Samstagsfenstern `segs`. */
+function samstagTeilMinuten(tag, x, teil, segs, stand) {
+  const s = toMin(x.start);
+  let e = toMin(x.ende);
+  if (e <= s) e += 1440;
+  const tVon = teil.datum === tag ? s : 0;
+  const tBis = teil.datum === tag ? Math.min(e, 1440) : e - 1440;
+  let min = 0;
+  for (let i = 0; i < segs.length; i += 1) {
+    const uVon = Math.max(tVon, segs[i][0]);
+    const uBis = Math.min(tBis, segs[i][1]);
+    if (uBis > uVon) {
+      min += stand >= 3
+        ? Math.max(0, Math.round((berlinZeitpunkt(teil.datum, uBis) - berlinZeitpunkt(teil.datum, uVon)) / 60000))
+        : uBis - uVon;
+    }
+  }
+  return Math.min(teil.minuten, min);
+}
+
 /**
  * Nacht-, Sonn-, Feiertags- und Samstagsanteile eines Diensttages auf r aufaddieren (zuschlagStunden).
  * W9-Lohn 4: `zb` (Zuschlagsbasis, zuschlagsbasis.mjs) — Arten mit Arbeitszeit bekommen den Tagesanteil mal
@@ -511,6 +583,8 @@ export function zuschlagStand(m, mon) {
 export function zuschlagTagAddieren(m, p, d, da, r, stand = RECHEN_STAND, zb = null) {
   const t = zb ? { nacht: 0, sonntag: 0, feiertag: 0, samstag: 0 } : r;
   let minuten = 0;
+  /** @type {any} */
+  let saSegs = SA_FENSTER_OFFEN;
   const abschnitt = (tag, x) => {
     /* Je Abschnitt genau dessen Nachtanteil: nachtAnteil zählt seit W56 (Review Nr. 6) den zweiten Abschnitt mit — hier
        steht er unten mit eigener Lage und Rechenstand, Altstände (vor D-1b) ohne ihn. */
@@ -522,7 +596,10 @@ export function zuschlagTagAddieren(m, p, d, da, r, stand = RECHEN_STAND, zb = n
       const w = dow(teil.datum);
       if (feiertagFuer(m, teil.datum, p)) t.feiertag += std;
       else if (w === 6) t.sonntag += std;
-      else if (w === 5) t.samstag += std;
+      else if (w === 5) {
+        if (saSegs === SA_FENSTER_OFFEN) saSegs = samstagSegmente(m, d);
+        t.samstag += saSegs ? samstagTeilMinuten(tag, x, teil, saSegs, stand) / 60 : std;
+      }
     }
   };
   abschnitt(d, da);

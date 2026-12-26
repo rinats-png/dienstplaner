@@ -15,7 +15,7 @@
      Umgebungsvariable und kennt keinen Vorgabeschlüssel: ohne Schlüssel
      gibt es keine Alias-Karte (fail closed).
    - Aus dem Schlüssel wird je Raum und Betrieb ein Unterschlüssel
-     abgeleitet: HMAC-SHA256(schluessel, "centric-ki-alias/v1|raum|betrieb").
+     abgeleitet: HMAC-SHA256(schluessel, "centric-ki-alias/v1|" + JSON.stringify([raum, betrieb])).
      Derselbe Mensch hat in zwei Räumen nie denselben Alias.
    - Alias = Kodierung von HMAC-SHA256(unterschluessel, kontext|typ|id|n).
      Der Kontext (Auftrag, Entscheidungskontext) trennt Anfragen: Ohne
@@ -115,7 +115,7 @@ export class AliasKarte {
     if (typeof betriebId !== "string" || !betriebId) throw new KiFehler("KI_NICHT_GEFUNDEN", "Betrieb fehlt.");
     if (!Number.isInteger(betriebIndex) || betriebIndex < 0) throw new KiFehler("KI_NICHT_GEFUNDEN", "Betrieb fehlt.");
     if (typeof kontext !== "string" || !KONTEXT_MUSTER.test(kontext)) throw new KiFehler("KI_EINGABE", "Kontext fehlt oder ist ungültig.");
-    const unter = createHmac("sha256", schluessel).update(`centric-ki-alias/v1|${raum}|${betriebId}`).digest();
+    const unter = createHmac("sha256", schluessel).update(`centric-ki-alias/v1|${JSON.stringify([raum, betriebId])}`).digest();
     geheim.set(this, { unter, vor: new Map(), rueck: new Map() });
     Object.defineProperties(this, {
       raum: { value: raum, enumerable: false },

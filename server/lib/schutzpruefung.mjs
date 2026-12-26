@@ -183,11 +183,16 @@ export function zweiterAbschnittLage(d) {
     (E-6 D-1); die Lücke dazwischen ist keine Arbeitszeit, die Pause wird einmal abgezogen. */
 export function dauer(d) {
   if (ohneZeiten(d)) return 0;
+  let pause = 0;
+  if (d.pause !== undefined && d.pause !== null && d.pause !== "") {
+    if (typeof d.pause !== "number" || !Number.isFinite(d.pause) || d.pause < 0) return NaN;
+    pause = d.pause;
+  }
   let x = toMin(d.ende) - toMin(d.start);
   if (x <= 0) x += 1440;                     // Ende vor Start heißt Folgetag
   const z = zweiterAbschnittLage(d);
   if (z) x += z.bis - z.von;
-  return Math.round((x / 60 - (d.pause || 0) / 60) * 100) / 100;
+  return Math.round((x / 60 - pause / 60) * 100) / 100;
 }
 
 export const NACHT_VON = 23 * 60;
@@ -395,7 +400,7 @@ export function schutzBefunde(person, dienstart, datum, einst) {
      das Gesetz gilt. Das ist „nicht bewertbar" — kein Verstoß, aber auch nicht
      stillschweigend zulässig. Gemeldet wird nur, wo es darauf ankäme: bei einem
      Dienst, den eine minderjährige Person nicht leisten dürfte. */
-  if (alter === null && (imNachtfenster20bis6(dienstart) || dauer(dienstart) > 8.5))
+  if (alter === null && (imNachtfenster20bis6(dienstart) || !(dauer(dienstart) <= 8.5)))
     aus.push({ regel: "JArbSchG (Geburtsdatum)", hart: false, offen: true,
       text: "Das Geburtsdatum fehlt oder ist ungültig. Ob das Jugendarbeitsschutzgesetz gilt, lässt sich nicht prüfen — "
         + "für Jugendliche wäre dieser Dienst nicht zulässig (zwischen 20 und 6 Uhr oder über acht Stunden)." });
@@ -411,7 +416,7 @@ export function schutzBefunde(person, dienstart, datum, einst) {
     else if (nacht === "hinweis")
       aus.push({ regel: "JArbSchG § 14 Abs. 2", hart: false, hinweis: true,
         text: "Bis 23 Uhr zulässig: Der Betrieb ist als mehrschichtig hinterlegt (Ausnahme für Jugendliche ab 16 Jahren)." });
-    if (dauer(dienstart) > 8.5)
+    if (!(dauer(dienstart) <= 8.5))
       aus.push({ regel: "JArbSchG § 8", hart: true,
         text: "Für Jugendliche gelten höchstens acht Stunden täglich." });
     if (dow(datum) >= 5)
@@ -445,7 +450,7 @@ export function schutzBefunde(person, dienstart, datum, einst) {
   }
 
   /* --- Schwerbehinderung --- */
-  if (person.schwerbehindert && dauer(dienstart) > 8)
+  if (person.schwerbehindert && !(dauer(dienstart) <= 8))
     aus.push({ regel: "SGB IX § 207", hart: false,
       text: "Schwerbehinderte Menschen sind auf Verlangen von Mehrarbeit über acht Stunden freizustellen." });
 
@@ -541,7 +546,7 @@ export function regelBefunde(planungsregeln, dienstart, datum, einst) {
         else if (n === "hinweis") aus.push({ regel: "nachtSpaetPruefen", hart: false, hinweis: true, text: EINSATZREGEL_TEXTE.nachtSpaetAusnahme });
         break;
       }
-      case "hoechstens8hTag": treffer(dauer(dienstart) > 8.5); break;
+      case "hoechstens8hTag": treffer(!(dauer(dienstart) <= 8.5)); break;
       case "wochenendePruefen": treffer(dow(datum) >= 5); break;
       case "sonntagNurMitFreigabe": treffer(dow(datum) === 6); break;
       /* Mit hinterlegter Einwilligung (Nutzerentscheidung, WP-11): dieselbe
@@ -558,13 +563,13 @@ export function regelBefunde(planungsregeln, dienstart, datum, einst) {
       case "sonntagFreigegeben":
         if (dow(datum) === 6) aus.push({ regel: "sonntagMitFreigabe", hart: false, hinweis: true, text: EINSATZREGEL_TEXTE.sonntagMitFreigabe });
         break;
-      case "ueber8hNurAbsprache": treffer(dauer(dienstart) > 8); break;
+      case "ueber8hNurAbsprache": treffer(!(dauer(dienstart) <= 8)); break;
       case "stundengrenzeWoche": break;
       /* Geburtsdatum fehlt (planungsregeln.mjs): nicht bewertbar — ein
          Hinweis bei den Diensten, die für Jugendliche unzulässig wären,
          wie schutzBefunde mit Rohdaten (WP-11). */
       case "alterNichtBewertbar":
-        if (imNachtfenster20bis6(dienstart) || dauer(dienstart) > 8.5)
+        if (imNachtfenster20bis6(dienstart) || !(dauer(dienstart) <= 8.5))
           aus.push({ regel: r.regel, hart: false, offen: true, text: EINSATZREGEL_TEXTE.alterNichtBewertbar });
         break;
       default: aus.push({ regel: "unbekannt", hart: true, text: EINSATZREGEL_TEXTE.unbekannt });

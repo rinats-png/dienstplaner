@@ -24,9 +24,9 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bestandLesenStreng, unterRaumsperre } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { eigenerMandant, darf, wirksameRolle, sitzungsRolleBekannt } from "../lib/rechte.mjs";
-import { herkunftErlaubt } from "../lib/schutz.mjs";
+import { herkunftErlaubt, bremse, kennung, zuVielAntwort } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
-import { qaModusAktiv, qaBetreiberRaum } from "../lib/qa-raum.mjs";
+import { qaModusAktiv, qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
 
 export const QA_ARTEN = Object.freeze(["mail", "rechnung", "zahlung", "benachrichtigung"]);
 export const QA_RING_MAX = 200;
@@ -192,6 +192,10 @@ export default async function handler(req) {
   const auth = await sitzungPruefen(req, store);
   if (!auth.ok) return auth.antwort;
 
+  /* W58 F-07: Bremse auch im QA-Modus (Lesen gedrosselt wie Bestandslesen, alles andere wie Schreiben). */
+  const bQa = await bremse(req.method === "GET" ? "bestandlesen" : "schreiben", kennung(req, null));
+  if (!bQa.frei) return zuVielAntwort(bQa.wartet);
+
   /* GET /api/qa/testausgang[?art=...&raum=...] */
   if (pfad === "/api/qa/testausgang") {
     if (req.method !== "GET") return fehlerAntwort(405, "METHODE", "Nur GET erlaubt.");
@@ -233,6 +237,14 @@ export default async function handler(req) {
     }
     const raum = auth.istBetreiber ? (auth.raum || angefragterRaum || "global") : auth.raum;
     const mandantId = auth.istBetreiber ? (textKuerzen(parsed.daten.mandantId || "", 80) || null) : auth.mandantId;
+    /* W58 F-07: An einen Raum gebundene Betreiber dürfen nur Mandanten dieses Raums vermerken. */
+    if (auth.istBetreiber && auth.raum && mandantId) {
+      let erlaubt;
+      try { erlaubt = await qaRaumMandanten(store, auth.raum); } catch { erlaubt = new Set(); }
+      if (!erlaubt.has(mandantId)) {
+        return fehlerAntwort(403, "MANDANT_GESPERRT", "Dieser Betreiberzugang ist auf die Betriebe seines Datenraums begrenzt.");
+      }
+    }
     const eintrag = await qaTestausgangVermerken(art, parsed.daten, { store, raum, mandantId });
     return jsonAntwort({ ok: true, eintrag }, 201);
   }

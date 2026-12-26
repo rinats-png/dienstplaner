@@ -24,7 +24,10 @@ import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from
 import { betriebstag, kalendertagEcht } from "../lib/betriebszeit.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { qualGueltig } from "../lib/fachpruefung.mjs";
-import { lagerwellenAktiv, lagerwellenLage, lagerwellenZusammen } from "../lib/modul-lagerwellen.mjs";
+import { BR_MINDESTGRUPPE } from "../lib/sicht.mjs";
+import { kleingruppeK } from "../lib/kleingruppe.mjs";
+import { alsEinteilungsBefund } from "../lib/branchenkatalog.mjs";
+import { LAGERWELLEN_GRENZEN, LAGERWELLEN_REGELN, lagerwellenAktiv, lagerwellenLage, lagerwellenZusammen } from "../lib/modul-lagerwellen.mjs";
 
 const PFAD = "/api/lagerwellen";
 const RUMPF_MAX = 65_536;
@@ -32,6 +35,215 @@ const LESE_ROLLEN = new Set(["leitung", "planer", "betriebsrat", "kunde"]);
 const ERLAUBTE_TOP_FELDER = new Set(["mandantId", "tag", "lagerbereiche", "wellenPlan"]);
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const BR_BEREICH_NAME = "__BR_BEREICH__";
+const BR_WELLE_NAME = "__BR_WELLE__";
+const REGEL_BESETZUNG = LAGERWELLEN_REGELN.find((r) => r.id === "LAGER-BESETZUNG-01");
+
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+
+/**
+ * Erkennt `nurStatus`-Nachweise (`ART9_FELDER.nurStatusNachweise`, insbesondere § 20 IfSG Masernschutz / `msg`)
+ * fail-closed über den Qualifikationskatalog des Betriebs sowie über bekannte §-20-IfSG-Kennungen.
+ */
+function baueNurStatusPruefer(mandant) {
+  const katalog = new Map();
+  const liste = Array.isArray(mandant && mandant.qualifikationen) ? mandant.qualifikationen : [];
+  for (const q of liste) {
+    if (istObjekt(q) && typeof q.id === "string") katalog.set(q.id, q);
+  }
+  return (qid) => {
+    if (typeof qid !== "string") return false;
+    const q = katalog.get(qid);
+    if (q) {
+      if (q.nurStatus) return true;
+      if (typeof q.kurz === "string" && q.kurz.trim().toUpperCase() === "MSG") return true;
+      if (/masern|§\s*20\b.*ifsg/i.test(`${q.name || ""} ${q.grundlage || ""}`)) return true;
+      return false;
+    }
+    return qid.trim().toLowerCase() === "msg" || /masern|ifsg/i.test(qid);
+  };
+}
+
+/**
+ * Baut für `betriebsrat` eine datensparsame, Art.-9-bereinigte und `k >= 5`-geschützte Tageslage:
+ *   - `bereiche: []` (keine Bereichs-/Wellennamen, keine Rampenzahlen, keine Sachfeld-Struktur),
+ *   - alle `nurStatus`-Nachweise (§ 20 IfSG / `msg`) werden vorab vollständig entfernt,
+ *   - Zählwerte und Befunde erscheinen ausschließlich ab `mindest` (`>= BR_MINDESTGRUPPE = 5` bzw. `kleingruppeK`).
+ */
+function lagerwellenLageFuerBr(mandant, tag, { heute, module }) {
+  const mindest = Math.max(BR_MINDESTGRUPPE, kleingruppeK(mandant));
+  const istNurStatus = baueNurStatusPruefer(mandant);
+  const rohBereiche = Array.isArray(mandant && mandant.lagerbereiche) ? mandant.lagerbereiche.filter(istObjekt) : [];
+  const rohPlan = istObjekt(mandant && mandant.wellenPlan) ? mandant.wellenPlan : {};
+
+  /** @type {Map<string, { bId: string, wId: string }>} */
+  const wellenIndex = new Map();
+  const anonBereiche = rohBereiche.map((b, bi) => {
+    const bId = `__br_b_${bi}`;
+    const bNachweise = (Array.isArray(b.nachweise) ? b.nachweise : []).filter((q) => typeof q === "string" && !istNurStatus(q));
+    const wellen = (Array.isArray(b.wellen) ? b.wellen.filter(istObjekt) : []).map((w, wi) => {
+      const wId = `__br_w_${wi}`;
+      if (typeof b.id === "string" && typeof w.id === "string") {
+        wellenIndex.set(`${b.id}|${w.id}`, { bId, wId });
+      }
+      const wQuals = (Array.isArray(w.qualifikationen) ? w.qualifikationen : []).filter((q) => typeof q === "string" && !istNurStatus(q));
+      return {
+        ...w,
+        id: wId,
+        name: BR_WELLE_NAME,
+        qualifikationen: wQuals,
+      };
+    });
+    return {
+      ...b,
+      id: bId,
+      name: BR_BEREICH_NAME,
+      rampen: LAGERWELLEN_GRENZEN.rampenMax,
+      nachweise: bNachweise,
+      wellen,
+    };
+  });
+
+  const suffix = `|${tag}`;
+  const personenAmTag = new Set();
+  /** @type {Record<string, any>} */
+  const anonPlan = {};
+  for (const [k, raw] of Object.entries(rohPlan)) {
+    if (!k.endsWith(suffix)) continue;
+    const pid = k.slice(0, -suffix.length);
+    if (!pid) continue;
+    personenAmTag.add(pid);
+    const items = Array.isArray(raw) ? raw : (istObjekt(raw) ? [raw] : []);
+    const gemappt = items.map((e) => {
+      if (!istObjekt(e) || typeof e.bereich !== "string" || typeof e.welle !== "string") return e;
+      const ziel = wellenIndex.get(`${e.bereich}|${e.welle}`);
+      return ziel ? { bereich: ziel.bId, welle: ziel.wId } : { bereich: "__br_unbekannt__", welle: "__br_unbekannt__" };
+    });
+    anonPlan[k] = Array.isArray(raw) ? gemappt : gemappt[0];
+  }
+
+  const anonPersonen = (Array.isArray(mandant && mandant.personen) ? mandant.personen : [])
+    .filter(istObjekt)
+    .map((p) => ({
+      ...p,
+      ...(Array.isArray(p.qualifikationen)
+        ? {
+          qualifikationen: p.qualifikationen.filter((q) => {
+            const qid = typeof q === "string" ? q : (istObjekt(q) ? (q.id || q.qualId) : null);
+            return !istNurStatus(qid);
+          }),
+        }
+        : {}),
+      ...(Array.isArray(p.qualNachweise)
+        ? { qualNachweise: p.qualNachweise.filter((n) => !istObjekt(n) || !istNurStatus(n.qualId)) }
+        : {}),
+    }));
+
+  const anonMandant = {
+    ...mandant,
+    qualifikationen: (Array.isArray(mandant && mandant.qualifikationen) ? mandant.qualifikationen : [])
+      .filter((q) => istObjekt(q) && !istNurStatus(q.id)),
+    lagerbereiche: anonBereiche,
+    wellenPlan: anonPlan,
+    personen: anonPersonen,
+  };
+
+  const gesamtRoh = lagerwellenLage(anonMandant, tag, { heute, module, qualGueltig });
+  const doppelbuchungen = gesamtRoh.doppelbuchungen >= mindest && personenAmTag.size >= mindest
+    ? gesamtRoh.doppelbuchungen
+    : null;
+  const unbekannteWellen = gesamtRoh.unbekannteWellen >= mindest && personenAmTag.size >= mindest
+    ? gesamtRoh.unbekannteWellen
+    : null;
+
+  /** @type {any[]} */
+  const befunde = [];
+  if (unbekannteWellen !== null) {
+    for (const b of gesamtRoh.befunde) {
+      if (b.zustand === "offen" && typeof b.text === "string" && b.text.includes("unbekannte Wellenzuordnung")) {
+        befunde.push(b);
+      }
+    }
+  }
+  if (doppelbuchungen !== null && REGEL_BESETZUNG) {
+    const fb = alsEinteilungsBefund(REGEL_BESETZUNG, {
+      zustand: "verletzt",
+      text: `Zeitliche Doppelbuchungen am ${tag}: ${doppelbuchungen} Überschneidungen`,
+    });
+    if (fb) befunde.push({ ...fb, ebene: "betrieb", sperrt: false });
+  }
+
+  for (let bi = 0; bi < anonBereiche.length; bi += 1) {
+    const ab = anonBereiche[bi];
+    for (let wi = 0; wi < ab.wellen.length; wi += 1) {
+      const aw = ab.wellen[wi];
+      /** @type {Record<string, any>} */
+      const wPlan = {};
+      for (const [k, raw] of Object.entries(anonPlan)) {
+        const items = Array.isArray(raw) ? raw : (istObjekt(raw) ? [raw] : []);
+        const treffer = items.filter((e) => istObjekt(e) && e.bereich === ab.id && e.welle === aw.id);
+        if (treffer.length) wPlan[k] = treffer[0];
+      }
+
+      /* 1. Besetzung & Spitzenlast der einzelnen Welle ohne Nachweise */
+      const basisLage = lagerwellenLage(
+        {
+          ...anonMandant,
+          lagerbereiche: [{ ...ab, nachweise: [], wellen: [{ ...aw, qualifikationen: [] }] }],
+          wellenPlan: wPlan,
+        },
+        tag,
+        { heute, module, qualGueltig },
+      );
+      const wl = basisLage.bereiche[0] && basisLage.bereiche[0].wellen[0];
+      if (!wl) continue;
+      if (wl.istAnzahl >= mindest && wl.fehlt >= mindest) {
+        for (const b of basisLage.befunde) {
+          const text = String(b.text || "")
+            .replaceAll(`${BR_BEREICH_NAME} / ${BR_WELLE_NAME}`, "Verladewelle")
+            .replaceAll(BR_BEREICH_NAME, "Lagerbereich");
+          befunde.push({ ...b, text });
+        }
+      }
+
+      /* 2. Nicht-Art.-9-Nachweise einzeln prüfen (nur möglich ab istAnzahl >= 2 * mindest wegen Komplementärunterdrückung) */
+      if (wl.istAnzahl >= mindest * 2) {
+        const erforderlich = [...new Set([...ab.nachweise, ...aw.qualifikationen])];
+        for (const qid of erforderlich) {
+          const qLage = lagerwellenLage(
+            {
+              ...anonMandant,
+              lagerbereiche: [{ ...ab, nachweise: [], wellen: [{ ...aw, soll: 1, spitzenlast: false, qualifikationen: [qid] }] }],
+              wellenPlan: wPlan,
+            },
+            tag,
+            { heute, module, qualGueltig },
+          );
+          const qw = qLage.bereiche[0] && qLage.bereiche[0].wellen[0];
+          if (!qw) continue;
+          const fehlendOk = qw.qualFehlt > 0 && qw.qualFehlt >= mindest && (qw.istAnzahl - qw.qualFehlt) >= mindest;
+          const offenOk = qw.qualFehlt === 0 && qw.qualUnbekannt > 0 && qw.qualUnbekannt >= mindest && (qw.istAnzahl - qw.qualUnbekannt) >= mindest;
+          if (!fehlendOk && !offenOk) continue;
+          for (const b of qLage.befunde) {
+            if (b.regelId !== "LAGER-QUAL-01") continue;
+            const text = String(b.text || "")
+              .replaceAll(`${BR_BEREICH_NAME} / ${BR_WELLE_NAME}`, "Verladewelle")
+              .replaceAll(BR_BEREICH_NAME, "Lagerbereich");
+            befunde.push({ ...b, text });
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    tag,
+    bereiche: [],
+    doppelbuchungen,
+    unbekannteWellen,
+    befunde,
+  };
+}
 
 const tagEintraegeVon = (plan, tag) => {
   /** @type {Record<string, any>} */
@@ -166,7 +378,9 @@ export async function lagerwellenBehandeln(req, deps = {}) {
       const istBetriebsrat = rolleWirksam === "betriebsrat";
       const darfBereiche = darf(rolleWirksam, "org.edit");
       const darfPlan = darfBereiche || darf(rolleWirksam, "plan.edit.all");
-      const lage = lagerwellenLage(mandant, tag, { heute, module: deps.module, qualGueltig });
+      const lage = istBetriebsrat
+        ? lagerwellenLageFuerBr(mandant, tag, { heute, module: deps.module })
+        : lagerwellenLage(mandant, tag, { heute, module: deps.module, qualGueltig });
       return antwort({
         ok: true,
         modul: "lagerwellen",

@@ -118,7 +118,7 @@ export function Ziehbar({ nutzlast, onClick, children, style, className, aktiv =
     <div className={className} onPointerDown={runter} onPointerMove={bewegen} onPointerUp={hoch}
       onPointerCancel={() => { start.current = null; setGreift(false); }}
       style={{ touchAction: "none", cursor: aktiv ? "grab" : (onClick ? "pointer" : "default"),
-        opacity: greift ? .38 : 1, transition: "opacity .15s", userSelect: "none", ...style }}>
+        opacity: greift ? .38 : 1, transition: "opacity .15s", WebkitUserSelect: "none", userSelect: "none", ...style }}>
       {children}
     </div>);
 }
