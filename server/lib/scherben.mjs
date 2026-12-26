@@ -38,7 +38,7 @@ export const MONATSFELDER = ["abweichungen", "erfassung", "einstempeln", "istEin
     Ein Betrieb ohne dieses Feld bekommt es beim Zusammensetzen nur, wenn eine Scherbe Einträge trägt.
     entwurfAbweichungen (P18-2, WP-23 Option C): Entwurfszellen je Person und Tag, nur über Serverwege
     (server/lib/entwurfsmodell.mjs); als spätes Feld ändert es weder Abdruck noch Form eines Bestands ohne Entwurf. */
-const SPAETE_FELDER = new Set(["istEingefroren", "entwurfAbweichungen"]);
+export const SPAETE_FELDER = new Set(["istEingefroren", "entwurfAbweichungen"]);
 
 /* Ziffer 0–9 (wie \d ohne u-Flag) und Bindestrich, über den Zeichencode. */
 const ziffer = (c) => c >= 48 && c <= 57;

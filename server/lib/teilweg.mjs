@@ -431,7 +431,7 @@ export function* teileVersionenSchritte(sicht, mandantId) {
 }
 
 /** Monat → { abweichungen: {…}, erfassung: {…} } aus der Sicht (nur die Zellfelder). In Schritten (W131). */
-function* monatsInhalte(m, nur = null) {
+function* monatsInhalte(m, nur = null, nurFelder = ZELLFELDER) {
   const je = new Map();
   if (nur && nur.size === 0) return je;
   /* W16B-3: Einzelmonat (JJJJ-MM) direkt per Zeichencode vergleichen — vermeidet monatVon-Slice-Allokation je Schlüssel. */
@@ -442,7 +442,7 @@ function* monatsInhalte(m, nur = null) {
   const c4 = direkt ? direkt.charCodeAt(4) : 0, c5 = direkt ? direkt.charCodeAt(5) : 0;
   const c6 = direkt ? direkt.charCodeAt(6) : 0;
   let z = 0;
-  for (const feld of ZELLFELDER) {
+  for (const feld of nurFelder) {
     const w = m[feld];
     if (!w || typeof w !== "object" || Array.isArray(w)) continue;
     const ks = Object.keys(w);
@@ -487,12 +487,12 @@ export function* beruehrteVersionenSchritte(sicht, mandantId, beruehrt) {
   const monate = new Set(beruehrt.monate);
   if (!monate.size) return aus;
   const texte = new Map();
-  let fehltTeile = false;
+  const fehlendeFelder = [];
   for (const feld of ZELLFELDER) {
     const w = m[feld];
     if (!w || typeof w !== "object" || Array.isArray(w)) continue;
     const teile = monatsTeileMap(w);
-    if (!teile) { fehltTeile = true; continue; }
+    if (!teile) { fehlendeFelder.push(feld); continue; }
     const ft = new Map();
     for (const monat of monate) {
       const o = teile.get(monat);
@@ -507,7 +507,7 @@ export function* beruehrteVersionenSchritte(sicht, mandantId, beruehrt) {
     }
     texte.set(feld, ft);
   }
-  const inhalte = fehltTeile ? yield* monatsInhalte(m, monate) : null;
+  const inhalte = fehlendeFelder.length ? yield* monatsInhalte(m, monate, fehlendeFelder) : null;
   for (const monat of monate) {
     let text = "{";
     for (let i = 0; i < ZELLFELDER_SORTIERT.length; i++) {

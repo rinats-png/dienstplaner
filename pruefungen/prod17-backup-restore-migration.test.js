@@ -374,7 +374,7 @@ describe("PROD-17: Backup/Restore, Epoch, Revocation & Cross-Release Migration R
     await M.vertragAblage.vertragSchreiben(store, vAktiv.vertrag, { mitAnker: true, zustandVerz: ZUSTAND });
 
     // 1g. centric-ki-lauf: preserved Klasse-B allowlisted prefixes (ki:lk:, ki:zaehler:,
-    //     ki:loeschung:, ki:nacht:) AND excluded volatile AI caches (ki:erg:, ki:ktx:)
+    //     ki:loeschung:, ki:nacht:hb:) AND excluded volatile AI caches (ki:erg:, ki:ktx:, ki:nacht:erg:)
     const zs = M.zaehler.erzeugeZaehlerSpeicher({
       store: kiStore,
       unterSperre: (_r, fn) => fn(),
@@ -462,11 +462,11 @@ describe("PROD-17: Backup/Restore, Epoch, Revocation & Cross-Release Migration R
 
     const manifest = JSON.parse(await readFile(path.join(S0_PFAD, "MANIFEST.json"), "utf8"));
     expect(manifest.summe.dateien).toBeGreaterThan(10);
-    // centric-ki-lauf MUST be Klasse B with allowlist ["ki:lk:", "ki:zaehler:", "ki:loeschung:", "ki:nacht:"]
-    // and MUST exclude ki:erg:* and ki:ktx:* caches so erased AI outputs cannot resurrect!
+    // centric-ki-lauf MUST be Klasse B with allowlist ["ki:lk:", "ki:zaehler:", "ki:loeschung:", "ki:nacht:hb:"]
+    // and MUST exclude ki:erg:*, ki:ktx:* and ki:nacht:erg:* caches so erased AI outputs cannot resurrect!
     expect(manifest.stores["centric-ki-lauf"].klasse).toBe("B");
-    expect(manifest.stores["centric-ki-lauf"].dateien).toBeGreaterThanOrEqual(9);
-    expect(manifest.ausgelassen["centric-ki-lauf"]["flüchtig (Präfix nicht gesichert)"]).toBe(2);
+    expect(manifest.stores["centric-ki-lauf"].dateien).toBeGreaterThanOrEqual(8);
+    expect(manifest.ausgelassen["centric-ki-lauf"]["flüchtig (Präfix nicht gesichert)"]).toBe(3);
     const kiManifestKeys = manifest.dateien
       .filter((d) => d.pfad.startsWith("centric-ki-lauf/"))
       .map((d) => decodeURIComponent(d.pfad.slice("centric-ki-lauf/".length, -5)));
@@ -480,11 +480,14 @@ describe("PROD-17: Backup/Restore, Epoch, Revocation & Cross-Release Migration R
     expect(kiManifestKeys).toContain(`${M.nachtlauf.NACHTLAUF_SPEICHER_PRAEFIX}hb:${kiNachtKey}:${kiNachtEinheit}`);
     expect(kiManifestKeys.some((k) => k.startsWith("ki:erg:"))).toBe(false);
     expect(kiManifestKeys.some((k) => k.startsWith("ki:ktx:"))).toBe(false);
+    expect(kiManifestKeys.some((k) => k.startsWith("ki:nacht:erg:"))).toBe(false);
     // Double-check schreibhalt & gehoertInSicherung agree on every prefix
     expect(M.sicherung.gehoertInSicherung(`centric-ki-lauf/${M.ablage.dateiname(kiErgKey)}`)).toBe(false);
     expect(M.sicherung.gehoertInSicherung(`centric-ki-lauf/${M.ablage.dateiname(kiKtxKey)}`)).toBe(false);
+    expect(M.sicherung.gehoertInSicherung(`centric-ki-lauf/${M.ablage.dateiname(`${M.nachtlauf.NACHTLAUF_SPEICHER_PRAEFIX}erg:${kiNachtKey}:${kiNachtEinheit}`)}`)).toBe(false);
     expect(M.schreibhalt.wirdGesichert("centric-ki-lauf", kiErgKey)).toBe(false);
     expect(M.schreibhalt.wirdGesichert("centric-ki-lauf", kiKtxKey)).toBe(false);
+    expect(M.schreibhalt.wirdGesichert("centric-ki-lauf", `${M.nachtlauf.NACHTLAUF_SPEICHER_PRAEFIX}erg:${kiNachtKey}:${kiNachtEinheit}`)).toBe(false);
     expect(M.schreibhalt.wirdGesichert("centric-ki-lauf", `${M.kiLk.LOESCH_PRAEFIX_SPERRE}${kiLkScopeHash}`)).toBe(true);
     expect(M.schreibhalt.wirdGesichert("centric-ki-lauf", kiUnrolledEvKey)).toBe(true);
     expect(M.schreibhalt.wirdGesichert("centric-ki-lauf", kiLoeschKey)).toBe(true);
@@ -663,6 +666,7 @@ describe("PROD-17: Backup/Restore, Epoch, Revocation & Cross-Release Migration R
     expect(await kiStoreRest.get(kiKtxKey, { type: "json" })).toBeNull();
     expect((await kiStoreRest.list({ prefix: "ki:erg:" })).blobs).toHaveLength(0);
     expect((await kiStoreRest.list({ prefix: "ki:ktx:" })).blobs).toHaveLength(0);
+    expect((await kiStoreRest.list({ prefix: "ki:nacht:erg:" })).blobs).toHaveLength(0);
 
     // demo-klinik idempotency --pruefen stays ok:true
     const dkCheck = cli("werkzeug/demo-klinik-seed.mjs", ["--ablage", DATEN, "--stichtag", STICHTAG, "--pruefen", "--json"]);

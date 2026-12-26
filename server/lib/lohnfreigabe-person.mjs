@@ -174,12 +174,27 @@ export function lohnfreigabeAusGespeichert(altM, neuM, o = {}) {
   const am = typeof o.am === "string" && Number.isFinite(Date.parse(o.am)) ? o.am : new Date().toISOString();
   const amTag = isoTag(am) || am.slice(0, 10);
   if (Array.isArray(neuM.personen)) {
+    const altMap = new Map();
+    if (Array.isArray(alt.personen)) {
+      for (let i = 0; i < alt.personen.length; i++) {
+        const ap = alt.personen[i];
+        if (istObjekt(ap)) {
+          const key = String(ap.id);
+          if (!altMap.has(key)) altMap.set(key, ap);
+        }
+      }
+    }
     aus.personen = neuM.personen.map((p) => {
       if (!istObjekt(p)) return p;
-      const a = personVon(alt, p.id);
-      const { [FELD]: _weg, [STEMPEL]: _st, ...ohne0 } = p; // eslint-disable-line no-unused-vars
+      const a = altMap.get(String(p.id)) || null;
       const stempel = a ? (fristNeu(a, p) || (o.altStempeln === true && typeof a[STEMPEL] !== "string") ? am : a[STEMPEL])
         : o.neueBehalten === true && typeof p[STEMPEL] === "string" && Number.isFinite(Date.parse(p[STEMPEL])) ? p[STEMPEL] : am;
+      const hatAltFeld = !!(a && istObjekt(a[FELD]));
+      const stempelGleich = typeof stempel === "string" ? p[STEMPEL] === stempel : !hat(p, STEMPEL);
+      if (!hatAltFeld && !hat(p, FELD) && stempelGleich) return p;
+      if (hatAltFeld && a.rolle === p.rolle && !austrittWirksamGeleert(a, p, amTag)
+        && stempelGleich && p[FELD] === a[FELD]) return p;
+      const { [FELD]: _weg, [STEMPEL]: _st, ...ohne0 } = p; // eslint-disable-line no-unused-vars
       const ohne = typeof stempel === "string" ? { ...ohne0, [STEMPEL]: stempel } : ohne0;
       if (!a || !istObjekt(a[FELD])) return ohne;
       if (a.rolle !== p.rolle) { entfallen.push({ person: String(p.id), grund: "rolle" }); return ohne; }

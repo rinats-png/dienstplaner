@@ -105,7 +105,7 @@ export function objektberichtDaten(m, { objektId, von, bis, zugriff, dienstzeit 
 function zelle(v) {
   if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
   let s = v === null || v === undefined ? "" : String(v);
-  if (/^(?:[\s\p{Cc}\p{Cf}"]*[=+\-@]|[ \u00A0\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0085]*[\t\r])/u.test(s)) s = `'${s}`; // eslint-disable-line no-control-regex
+  if (/^(?:[\s\p{Cc}\p{Cf}"]*[=+\-@]|[ \u00A0\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0085"]*[\t\r])/u.test(s)) s = `'${s}`; // eslint-disable-line no-control-regex
   return /[;,\t"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;   // auch Komma/Tab, wie csvText
 }
 

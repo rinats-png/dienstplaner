@@ -98,9 +98,33 @@ const gleich = (a, b) => a.map(marke).sort().join() === b.map(marke).sort().join
  * Personen (auch mit ihrem Betrieb) zählen als ausgeschieden. Wirft nie: Der Widerruf in der Ablage wirkt schon; was
  * hier scheitert, holt der nächste Serverstart aus der Ablage nach.
  */
+function personenEinschraenkungenGleich(alterStand, neuerStand) {
+  if (alterStand === neuerStand) return true;
+  const ma = alterStand && Array.isArray(alterStand.mandanten) ? alterStand.mandanten : null;
+  const mn = neuerStand && Array.isArray(neuerStand.mandanten) ? neuerStand.mandanten : null;
+  if (!ma || !mn || ma.length !== mn.length) return false;
+  for (let i = 0; i < ma.length; i++) {
+    const a = ma[i], n = mn[i];
+    if (a === n) continue;
+    const pa = a && Array.isArray(a.personen) ? a.personen : null;
+    const pn = n && Array.isArray(n.personen) ? n.personen : null;
+    if (!pa && !pn) continue;
+    if (!pa || !pn || !a || !n || a.id !== n.id || pa.length !== pn.length) return false;
+    for (let j = 0; j < pa.length; j++) {
+      const x = pa[j], y = pn[j];
+      if (x === y) continue;
+      const hx = hatKennung(x), hy = hatKennung(y);
+      if (!hx && !hy) continue;
+      if (!hx || !hy || String(x.id) !== String(y.id)) return false;
+      if (!!x.anonym !== !!y.anonym || x.status !== y.status || x.austritt !== y.austritt || !!x.zugangRuht !== !!y.zugangRuht) return false;
+    }
+  }
+  return true;
+}
+
 export async function einschraenkungenFesthalten(store, raum, alterStand, neuerStand) {
   try {
-    if (!alterStand) return;
+    if (!alterStand || personenEinschraenkungenGleich(alterStand, neuerStand)) return;
     const alt = personenIm(raum, alterStand), neu = personenIm(raum, neuerStand);
     const liste = [];
     for (const [wer, x] of neu) if (!alt.has(wer) || !gleich(alt.get(wer).soll, x.soll)) liste.push(x);

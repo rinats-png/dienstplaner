@@ -638,6 +638,9 @@ function standardQualGueltig(m, person, qid, stichtag) {
      vor bloßen String-Einträgen in `person.qualifikationen` prüfen. */
   if (qDef && qDef.nurStatus) {
     if (!qn || !qn.vorhanden) return false;
+    if (qn.ablauf !== undefined && qn.ablauf !== null && qn.ablauf !== "") {
+      if (typeof qn.ablauf !== "string" || !echterTag(qn.ablauf) || qn.ablauf < stichtag) return false;
+    }
     return hatQualFeld ? person.qualifikationen.some(eintragPasst) : true;
   }
   if (qDef && qDef.gueltigMonate) {

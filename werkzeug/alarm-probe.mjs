@@ -49,7 +49,17 @@ function istPrivatesAlarmZiel(roh) {
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
   if (v4) return istGesperrteIpv4(Number(v4[1]), Number(v4[2]), Number(v4[3]), Number(v4[4]));
   if (host.includes(":")) {
-    if (host === "::" || host === "::1" || host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("ff")) return true;
+    if (
+      host === "::"
+      || host === "::1"
+      || /^fe[89ab][0-9a-f]?:/i.test(host)
+      || host.startsWith("fc")
+      || host.startsWith("fd")
+      || host.startsWith("ff")
+      || host.startsWith("64:ff9b:")
+      || /^::[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(host)
+      || /^::\d/.test(host)
+    ) return true;
     const v4Map = /^::ffff:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
     if (v4Map) return istGesperrteIpv4(Number(v4Map[1]), Number(v4Map[2]), Number(v4Map[3]), Number(v4Map[4]));
     if (host.startsWith("::ffff:")) return true;

@@ -449,6 +449,7 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
   if (cacheErg && cacheErg.ok === false) {
     return {
       ok: false,
+      status: 503,
       fehler: "preisverwaltung_nicht_verfuegbar",
       angewendet: [],
       klaerungErforderlich: [],
@@ -790,7 +791,10 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       const z = await zustandLesen(store);
       const schreibBestand = ziel.bestand || "default";
       const gespeichert = ziel.mandantId ? z.mandanten[mandantKey(schreibBestand, ziel.mandantId)] : null;
-      await preisCacheAusStoreLaden(store);
+      const cacheErg = await preisCacheAusStoreLaden(store);
+      if (cacheErg && cacheErg.ok === false) {
+        return antwort({ fehler: "Preisverwaltung gerade nicht verfügbar." }, 503);
+      }
       const versionId = typeof body.preisversion === "string"
         ? body.preisversion
         : (gespeichert && gespeichert.preisversion) || preisversionFuer(ziel.mandant);

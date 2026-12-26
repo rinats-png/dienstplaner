@@ -485,8 +485,10 @@ export function krankBenachrichtigungZeilen(altM, neuM) {
  * Fall im Betrieb bereits zurückgezogen oder abgeschlossen wurde? Rein.
  */
 export function krankMitteilungUeberholt(m, n) {
-  if (!istObj(m) || !istObj(n) || !istObj(n.quelle) || n.quelle.art !== "krankmeldung" || typeof n.quelle.id !== "string") return false;
+  if (!istObj(m) || !istObj(n) || !istObj(n.quelle) || n.quelle.art !== "krankmeldung") return false;
+  const id = n.quelle.id;
+  if (id === undefined || id === null || (typeof id !== "string" && (typeof id !== "number" || !Number.isFinite(id)))) return false;
   if (!Array.isArray(m.krankmeldungen)) return false;
-  const fall = m.krankmeldungen.find((f) => istObj(f) && gleich(f.id, n.quelle.id));
+  const fall = m.krankmeldungen.find((f) => istObj(f) && gleich(f.id, id));
   return !!fall && !fallOffen(fall);
 }
