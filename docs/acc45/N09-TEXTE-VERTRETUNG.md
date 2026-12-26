@@ -21,6 +21,7 @@ gleichgesetzt**: Betriebsrat (Betriebsverfassungsgesetz), Personalrat (Personalv
 | `src/module/RevierkontrolleAnsicht.jsx` | § 87 Abs. 1 Nr. 6 BetrVG | Hinweis „Mitbestimmung“ am Modul Revierkontrolle & Werkschutz (BE-12 Z3) | nein |
 | `server/lib/modul-revierkontrolle.mjs` | § 87 Abs. 1 Nr. 6 BetrVG | Kommentar und Sperrmeldung bei fehlender Mitbestimmungsgrundlage (BE-12 Z3) | nein |
 | `src/module/rotation-pflege.js` | § 99 BetrVG | Kommentar (Rotation, „nicht neu geprüft“) | nein |
+| `server/lib/modul-rotation.mjs` | § 99 BetrVG | Versetzungshinweis und PII-minimierte Mitbestimmungsvorlage (RO-1 / RO-2, fachlich zu prüfen) | nein, je Art eigene Norm zu prüfen |
 | `src/handbuch-inhalt.js` | § 87 Abs. 1 Nr. 6 BetrVG | Handbuch Wachbuch/Objektbericht | nein |
 | `src/ansichten/vorgaben.jsx` | § 87 Abs. 1 Nr. 2 BetrVG | Hinweis zu internen Vorgaben | nein |
 | `server/lib/branchenmodule.mjs` | § 87 Abs. 1 Nr. 6 BetrVG | Modulbeschreibungen | nein |

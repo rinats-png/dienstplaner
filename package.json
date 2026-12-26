@@ -361,7 +361,8 @@
     "pruefung:p34-gesamt": "vitest run pruefungen/f7b-sidecar-runtime-wiring.test.js pruefungen/p34-w04-ro3-sicht.test.js pruefungen/p34-w06-f7b-multipage-ocr.test.js",
     "pruefung:p35-gesamt": "vitest run pruefungen/p35-w02-f7b-freigabe-uebernommen.test.js",
     "pruefung:p36-gesamt": "vitest run pruefungen/p36-w01-demo-krankmeldung-live.test.js pruefungen/p36-w02-altplan-upload-hygiene.test.js",
-    "pruefung:p37-gesamt": "vitest run pruefungen/p37-w01-totp-grenze.test.js pruefungen/p37-w03-nicht-demo-flags.test.js"
+    "pruefung:p37-gesamt": "vitest run pruefungen/p37-w01-totp-grenze.test.js pruefungen/p37-w03-nicht-demo-flags.test.js",
+    "pruefung:p38-gesamt": "vitest run pruefungen/p38-w01-rotation-versetzung-betrvg.test.js pruefungen/p38-w03-sidecar-und-klinik-e2e.test.js"
   },
   "dependencies": {
     "@tabler/icons-react": "3.61.0",
