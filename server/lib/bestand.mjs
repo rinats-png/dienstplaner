@@ -1730,7 +1730,7 @@ async function festschreiben(store, raum, schritte, neuerStand, zeit, aufraeumen
     /* Festschreibepunkt: das Journal bekommt immer sein eigenes fh.sync() + dh.sync(). */
     await store.setJSON(JOURNAL(raum), journalObj, { rohJson: journalJson, rohJsonVon: journalObj });
   } else {
-    /* Große Mehrfach-Scherben-Schreibungen (z. B. Vollbestand 200x12): kein doppelter wertJson[]+journalJson-RAM-Peak. */
+    /* Große Mehrfach-Scherben-Schreibungen: kein doppelter wertJson[]+journalJson-RAM-Peak. */
     await store.setJSON(JOURNAL(raum), { id, stand: neuerStand, zeit, schritte, pruefsumme: pruefsummeVon(schritte) });
   }
   await schritteAusfuehren(store, schritte, wertJson);

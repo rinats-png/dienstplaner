@@ -349,8 +349,12 @@ async function szenario(regel) {
     for (const r of gehalten) r.destroy();
     await new Promise((ok) => vermittler.close(ok));
     vermittler.closeAllConnections?.();
-    if (server.exitCode === null) { server.kill("SIGTERM"); await new Promise((r) => setTimeout(r, 300)); }
-    for (const d of [daten, `${daten}-zustand`, statik, zustand]) await rm(d, { recursive: true, force: true });
+    if (server.exitCode === null) {
+      const beendet = new Promise((ok) => server.once("exit", ok));
+      server.kill("SIGTERM");
+      await Promise.race([beendet, new Promise((r) => setTimeout(r, 3000))]);
+    }
+    for (const d of [daten, `${daten}-zustand`, statik, zustand]) await rm(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   };
   return { lauf2, kontenDesRaums, ende, pfade, log: () => log };
 }
