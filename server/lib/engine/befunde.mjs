@@ -382,7 +382,7 @@ export function pruefen(m, von, bis) {
       const letzterSo = so.letzterSo;
       if (letzterSo) {
         const jahr = Number(letzterSo.slice(0, 4));
-        if (so.befund) push(so.befund);
+        if (so.befunde) { for (const b of so.befunde) push(b); } else if (so.befund) push(so.befund);
 
         /* --- § 6 Abs. 3 ArbZG: die arbeitsmedizinische Untersuchung ---
 
@@ -867,37 +867,65 @@ export function ersatzruheMonatsweise(m, p, von, bis, arbeitet = sonntagsArbeit(
 }
 
 /**
- * § 11 Abs. 1 ArbZG, Jahresbilanz am letzten Sonntag von `von` … `bis` (Sonntage danach zählen als noch offen): `befund` bei
- * „unterschritten“ (danger, selbst mit allen offenen Sonntagen keine 15) oder „knapp“ (warn), sonst null; ohne Sonntag im Zeitraum
- * `letzterSo` null.
+ * § 11 Abs. 1 ArbZG, Jahresbilanz am letzten Sonntag jedes von `von` … `bis` abgedeckten Kalenderjahrs (Sonntage danach zählen als
+ * noch offen): `befund` bei „unterschritten“ (danger, selbst mit allen offenen Sonntagen keine 15) oder „knapp“ (warn), sonst null;
+ * ohne Sonntag im Zeitraum `letzterSo` null. Umfasst der Zeitraum Sonntage in mehreren Kalenderjahren, enthält `befunde` alle Befunde
+ * chronologisch je Kalenderjahr (und `befund` den letzten davon oder null).
  */
-export function sonntagsfreiBefund(m, p, von, bis, arbeitet = sonntagsArbeit(m, p)) {
-  /* Die Jahresbilanz nach Absatz 1 ist kein Tagesereignis. Sie hängt am
-     letzten Sonntag des geprüften Zeitraums, damit sie überhaupt
-     irgendwo erscheint — und sie meldet erst dann einen Verstoß, wenn
-     selbst alle noch offenen Sonntage die fünfzehn nicht mehr retten. */
-  let letzterSo = null;
-  const nVon = typeof von === "string" && von.length === 10 ? tagNr(von) : NaN;
-  const nBis = typeof bis === "string" && bis.length === 10 ? tagNr(bis) : NaN;
-  if (Number.isInteger(nVon) && Number.isInteger(nBis) && tagAus(nVon) === von && tagAus(nBis) === bis) {
-    if (nVon <= nBis) {
-      const wBis = (((nBis + 3) % 7) + 7) % 7;
-      const cand = nBis - ((wBis + 1) % 7);
-      if (cand >= nVon) letzterSo = tagAus(cand);
-    }
-  } else {
-    for (let d = von; d <= bis; d = addDays(d, 1)) if (dow(d) === 6) letzterSo = d;
-  }
-  if (!letzterSo) return { letzterSo, befund: null };
+function sonntagsfreiJahrBefund(p, letzterSo, arbeitet) {
   const jahr = Number(letzterSo.slice(0, 4));
   const fs = freieSonntage(arbeitet, jahr, letzterSo);
-  if (!(fs.verletzt || fs.knapp)) return { letzterSo, befund: null };
-  return { letzterSo, befund: { art: "sonntagsfrei", schwere: fs.verletzt ? "danger" : "warn",
+  if (!(fs.verletzt || fs.knapp)) return null;
+  return { art: "sonntagsfrei", schwere: fs.verletzt ? "danger" : "warn",
     datum: letzterSo, ref: `${p.id}|so${jahr}`, personId: p.id,
     titel: `Freie Sonntage ${fs.verletzt ? "unterschritten" : "knapp"} — ${p.nachname}`,
     text: fs.verletzt
       ? `${fs.frei} frei, ${fs.gearbeitet} gearbeitet. Selbst mit allen ${fs.offen} noch offenen Sonntagen sind ${FREIE_SONNTAGE_MIN} nicht mehr erreichbar.`
-      : `${fs.frei} von ${FREIE_SONNTAGE_MIN} bisher frei, ${fs.offen} Sonntage stehen noch offen.` } };
+      : `${fs.frei} von ${FREIE_SONNTAGE_MIN} bisher frei, ${fs.offen} Sonntage stehen noch offen.` };
+}
+
+export function sonntagsfreiBefund(m, p, von, bis, arbeitet = sonntagsArbeit(m, p)) {
+  /* Die Jahresbilanz nach Absatz 1 ist kein Tagesereignis. Sie hängt am
+     letzten Sonntag jedes Kalenderjahrs im geprüften Zeitraum, damit sie
+     überhaupt irgendwo erscheint — und sie meldet erst dann einen Verstoß,
+     wenn selbst alle noch offenen Sonntage die fünfzehn nicht mehr retten. */
+  const letzteJeJahr = [];
+  const nVon = typeof von === "string" && von.length === 10 ? tagNr(von) : NaN;
+  const nBis = typeof bis === "string" && bis.length === 10 ? tagNr(bis) : NaN;
+  if (Number.isInteger(nVon) && Number.isInteger(nBis) && tagAus(nVon) === von && tagAus(nBis) === bis) {
+    if (nVon <= nBis) {
+      const yVon = Number(von.slice(0, 4));
+      const yBis = Number(bis.slice(0, 4));
+      for (let y = yVon; y <= yBis; y++) {
+        const segVon = y === yVon ? nVon : tagNr(`${y}-01-01`);
+        const segBis = y === yBis ? nBis : tagNr(`${y}-12-31`);
+        const wBis = (((segBis + 3) % 7) + 7) % 7;
+        const cand = segBis - ((wBis + 1) % 7);
+        if (cand >= segVon) letzteJeJahr.push(tagAus(cand));
+      }
+    }
+  } else {
+    let letzter = null;
+    for (let d = von; d <= bis; d = addDays(d, 1)) {
+      if (dow(d) === 6) {
+        if (letzter && letzter.slice(0, 4) !== d.slice(0, 4)) letzteJeJahr.push(letzter);
+        letzter = d;
+      }
+    }
+    if (letzter) letzteJeJahr.push(letzter);
+  }
+  if (!letzteJeJahr.length) return { letzterSo: null, befund: null };
+  if (letzteJeJahr.length === 1) {
+    const letzterSo = letzteJeJahr[0];
+    return { letzterSo, befund: sonntagsfreiJahrBefund(p, letzterSo, arbeitet) };
+  }
+  const letzterSo = letzteJeJahr[letzteJeJahr.length - 1];
+  const befunde = [];
+  for (const soTag of letzteJeJahr) {
+    const b = sonntagsfreiJahrBefund(p, soTag, arbeitet);
+    if (b) befunde.push(b);
+  }
+  return { letzterSo, befund: befunde.length ? befunde[befunde.length - 1] : null, befunde };
 }
 
 /**

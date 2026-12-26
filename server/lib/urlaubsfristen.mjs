@@ -303,14 +303,23 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
     }
   }
   /* Wirkungszeitraum je Übernahme [von, bis): eine aufgehobene wirkt bis zum Tag des Stornos. Was erst nach einem solchen
-     Storno erfasst wurde (Ersatz), wirkt ab dessen Tag — sonst stünde der Bestand bis dahin doppelt. */
+     Storno für dasselbe (Jahr, Art) erfasst wurde (Ersatz), wirkt ab dessen Tag — sonst stünde der Bestand bis dahin doppelt. */
   const uebern = [];
   const gesehen = new Set();
-  let abgeloestAm = start;
+  const abgeloestAm = new Map();
+  const uebernNachId = new Map();
+  for (const x of alle) {
+    if (x.typ === "uebernahme" && x.jahr < ab && !uebernNachId.has(String(x.id))) uebernNachId.set(String(x.id), x);
+  }
   for (const u of alle) {
     if (u.typ === "storno") {
       const d = tagVon(u.am);
-      if (d && d > abgeloestAm && alle.some((x) => x.typ === "uebernahme" && x.jahr < ab && String(x.id) === String(u.bezug))) abgeloestAm = d;
+      const ziel = uebernNachId.get(String(u.bezug));
+      if (d && ziel) {
+        const k = schl(ziel.jahr, ziel.art);
+        const bisher = abgeloestAm.get(k) || start;
+        if (d > bisher) abgeloestAm.set(k, d);
+      }
       continue;
     }
     if (u.typ !== "uebernahme" || u.jahr >= ab) continue;
@@ -318,8 +327,9 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
     const k = schl(u.jahr, u.art);
     if (!aufgehoben && gesehen.has(k)) { personPruefen.push(`Übernahme ${u.jahr} (${ART_TEXT[u.art]}) doppelt erfasst; nur die erste zählt.`); continue; }
     if (!aufgehoben) gesehen.add(k);
+    const vonTag = abgeloestAm.get(k) || start;
     const bisTag = aufgehoben ? abDatum(stornoAm.get(String(u.id))) : null;
-    if (bisTag === null || bisTag > abgeloestAm) uebern.push({ u, von: abgeloestAm, bis: bisTag });
+    if (bisTag === null || bisTag > vonTag) uebern.push({ u, von: vonTag, bis: bisTag });
   }
   /** Nicht zugeordneter Teil des Altbestands bei Summe S der jeweils wirkenden Übernahmen. */
   const altRest = (S) => (alt > 0 ? Math.max(0, r2(alt - S)) : alt);

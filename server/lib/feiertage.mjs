@@ -41,6 +41,8 @@ export function feiertage(y, land) {
   const add = (c, d, n) => { if (c) h[d] = n; };
   add(["BW","BY","ST"].includes(land), `${y}-01-06`, "Heilige Drei Könige");
   add(["BE","MV"].includes(land), `${y}-03-08`, "Internationaler Frauentag");
+  add(land === "BB", e, "Ostersonntag");
+  add(land === "BB", addDays(e, 49), "Pfingstsonntag");
   add(["BW","BY","HE","NW","RP","SL"].includes(land), addDays(e, 60), "Fronleichnam");
   add(land === "SL", `${y}-08-15`, "Mariä Himmelfahrt");
   add(land === "TH", `${y}-09-20`, "Weltkindertag");
