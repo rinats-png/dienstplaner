@@ -14,7 +14,7 @@ import {
   pruefeTarifvorlagenHistorie,
 } from "../../server/lib/tarifvorlagen.mjs";
 
-import { Card, CardHead, Lab, Pill, Btn, Inp, Sel, Field } from "../ui/bausteine.jsx";
+import { Card, CardHead, Lab, Pill, Btn, Inp, Sel, Field, Feldfehler } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { fDatum } from "../lib/datum.js";
@@ -52,21 +52,27 @@ const istIsoTag = (t) => typeof t === "string" && ISO_TAG_MUSTER.test(t)
 
 /** Bewertet `gueltigBis` relativ zu `heuteTag` (rein, ohne eigene Uhr). */
 export function tarifvorlageAblaufStatus(vorlage, heuteTag) {
-  const gueltigBis = vorlage && typeof vorlage === "object" ? (vorlage.gueltigBis ?? null) : null;
-  if (!istIsoTag(gueltigBis)) {
+  if (!vorlage || typeof vorlage !== "object" || Array.isArray(vorlage)) {
+    return { status: "unbekannt", label: null, tone: undefined, tageBisAblauf: null, gueltigBis: null };
+  }
+  const rohBis = vorlage.gueltigBis;
+  if (rohBis === null || rohBis === undefined) {
     return { status: "offen", label: null, tone: undefined, tageBisAblauf: null, gueltigBis: null };
   }
-  if (!istIsoTag(heuteTag)) {
-    return { status: "unbekannt", label: null, tone: undefined, tageBisAblauf: null, gueltigBis };
+  if (!istIsoTag(rohBis)) {
+    return { status: "unbekannt", label: null, tone: undefined, tageBisAblauf: null, gueltigBis: null };
   }
-  const tage = Math.round((Date.parse(`${gueltigBis}T00:00:00Z`) - Date.parse(`${heuteTag}T00:00:00Z`)) / 86_400_000);
+  if (!istIsoTag(heuteTag)) {
+    return { status: "unbekannt", label: null, tone: undefined, tageBisAblauf: null, gueltigBis: rohBis };
+  }
+  const tage = Math.round((Date.parse(`${rohBis}T00:00:00Z`) - Date.parse(`${heuteTag}T00:00:00Z`)) / 86_400_000);
   if (tage < 0) {
-    return { status: "abgelaufen", label: "abgelaufen", tone: "danger", tageBisAblauf: tage, gueltigBis };
+    return { status: "abgelaufen", label: "abgelaufen", tone: "danger", tageBisAblauf: tage, gueltigBis: rohBis };
   }
   if (tage <= ABLAUF_WARN_TAGE) {
-    return { status: "laeuft_aus", label: "läuft aus", tone: "warn", tageBisAblauf: tage, gueltigBis };
+    return { status: "laeuft_aus", label: "läuft aus", tone: "warn", tageBisAblauf: tage, gueltigBis: rohBis };
   }
-  return { status: "gueltig", label: null, tone: undefined, tageBisAblauf: tage, gueltigBis };
+  return { status: "gueltig", label: null, tone: undefined, tageBisAblauf: tage, gueltigBis: rohBis };
 }
 
 /** Berechnet die nächste freie Nachfolge-Versionskennung (z. B. `2027-entwurf-1`). */
@@ -90,13 +96,13 @@ export function vorschlagFolgeVersion(vorlage, historie = [], heuteTag) {
  * Verändert weder die eingefrorene Ausgangsvorlage noch bestehende Historien-Einträge.
  */
 export function nachfolgeEntwurfErstellen(vorlage, bisher, { version, begruendung, durch, heuteTag }) {
-  const am = istIsoTag(heuteTag) ? `${heuteTag}T00:00:00.000Z` : "";
+  if (!istIsoTag(heuteTag)) {
+    return { ok: false, code: "DATUM_UNGUELTIG", grund: "heuteTag ist kein gültiges Kalenderdatum (JJJJ-MM-TT)." };
+  }
+  const am = `${heuteTag}T00:00:00.000Z`;
   let basisVorlage = vorlage;
   let basisHistorie = [];
-  if (bisher && typeof bisher === "object" && bisher.vorlage && Array.isArray(bisher.historie) && bisher.historie.length > 0) {
-    basisVorlage = bisher.vorlage;
-    basisHistorie = bisher.historie;
-  } else {
+  if (bisher === null || bisher === undefined) {
     const start = tarifvorlageHistorieAnhaengen([], {
       vorlage,
       am,
@@ -106,6 +112,23 @@ export function nachfolgeEntwurfErstellen(vorlage, bisher, { version, begruendun
     });
     if (!start.ok) return start;
     basisHistorie = start.historie;
+  } else if (
+    typeof bisher === "object"
+    && !Array.isArray(bisher)
+    && bisher.vorlage
+    && typeof bisher.vorlage === "object"
+    && !Array.isArray(bisher.vorlage)
+    && Array.isArray(bisher.historie)
+    && bisher.historie.length > 0
+  ) {
+    basisVorlage = bisher.vorlage;
+    basisHistorie = bisher.historie;
+  } else {
+    return {
+      ok: false,
+      code: "HISTORIE_UNGUELTIG",
+      grund: "Bestehende Nachfolge-Historie ist ungültig oder unvollständig.",
+    };
   }
   return tarifvorlageNeueVersion(basisVorlage, basisHistorie, {
     version,
@@ -135,10 +158,13 @@ function offeneEntwurfFelder(v) {
   return teile;
 }
 
+function gueltigkeitDatumText(wert) {
+  if (wert === null || wert === undefined) return "offen";
+  return istIsoTag(wert) ? fDatum(wert) : "ungültiges Datum";
+}
+
 function gueltigkeitText(v) {
-  const von = v?.gueltigVon ? fDatum(v.gueltigVon) : "offen";
-  const bis = v?.gueltigBis ? fDatum(v.gueltigBis) : "offen";
-  return `Gültig ${von} bis ${bis}`;
+  return `Gültig ${gueltigkeitDatumText(v?.gueltigVon)} bis ${gueltigkeitDatumText(v?.gueltigBis)}`;
 }
 
 function personKennung(sitz) {
@@ -273,12 +299,21 @@ function NachfolgeEntwurfFormular({ vorlage, bisher, heuteTag, standardDurch, on
       heuteTag,
     });
     if (!erg.ok) {
-      setFehler(erg.grund || "Nachfolge-Entwurf konnte nicht angelegt werden.");
+      setFehler({
+        code: typeof erg.code === "string" ? erg.code : "UNBEKANNT",
+        text: erg.grund || "Nachfolge-Entwurf konnte nicht angelegt werden.",
+      });
       return;
     }
     setFehler(null);
     onErstellt(vorlage.id, erg);
   };
+
+  const fehlerFeld = !fehler ? null
+    : fehler.code.startsWith("VERSION_") ? "version"
+      : fehler.code.startsWith("BEGRUENDUNG_") ? "begruendung"
+        : fehler.code.startsWith("HERKUNFT_") ? "durch"
+          : "form";
 
   return (
     <div data-nachfolge-formular={vorlage.id}
@@ -290,19 +325,27 @@ function NachfolgeEntwurfFormular({ vorlage, bisher, heuteTag, standardDurch, on
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))",
         gap: 10, marginBottom: 12 }}>
-        <Field label="Neue Fassung" hint="Eindeutige Versionskennung (max. 64 Zeichen)." fehler={fehler || undefined}>
+        <Field label="Neue Fassung" hint="Eindeutige Versionskennung (max. 64 Zeichen)."
+          fehler={fehlerFeld === "version" ? fehler.text : undefined}>
           <Inp value={version} onChange={(e) => { setVersion(e.target.value); if (fehler) setFehler(null); }}
             aria-label={`Neue Fassung für ${vorlage.name}`} />
         </Field>
-        <Field label="Begründung" hint="10–500 Zeichen; setzt alle Teilbelege fail-closed zurück.">
+        <Field label="Begründung" hint="10–500 Zeichen; setzt alle Teilbelege fail-closed zurück."
+          fehler={fehlerFeld === "begruendung" ? fehler.text : undefined}>
           <Inp value={begruendung} onChange={(e) => { setBegruendung(e.target.value); if (fehler) setFehler(null); }}
             aria-label={`Begründung für ${vorlage.name}`} />
         </Field>
-        <Field label="Erstellt durch" hint="Verantwortliche Person oder Stelle für die Historie.">
+        <Field label="Erstellt durch" hint="Verantwortliche Person oder Stelle für die Historie."
+          fehler={fehlerFeld === "durch" ? fehler.text : undefined}>
           <Inp value={durch} onChange={(e) => { setDurch(e.target.value); if (fehler) setFehler(null); }}
             aria-label={`Erstellt durch für ${vorlage.name}`} />
         </Field>
       </div>
+      {fehlerFeld === "form" && (
+        <div style={{ marginBottom: 12 }}>
+          <Feldfehler text={fehler.text} />
+        </div>
+      )}
       <p style={{ fontSize: 12, color: C.dim, lineHeight: 1.5, margin: "0 0 12px", maxWidth: "74ch" }}>
         Legt eine neue lokale Entwurfsfassung über <code>tarifvorlageNeueVersion</code> an. Die eingefrorene
         Ausgangsvorlage bleibt unverändert; alle Werte bleiben unbestätigt (offene Felder bleiben <code>wert: null</code>)
@@ -477,13 +520,13 @@ function TarifvorlagenGerueste({ m, sitz }) {
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                       <Btn size="sm" kind={gewaehltId === v.id ? "primary" : "plain"}
                         aria-expanded={gewaehltId === v.id}
-                        aria-label={`Diff-Vorschau für ${v.name}`}
+                        aria-label={gewaehltId === v.id ? `Vorschau schließen für ${v.name}` : `Diff-Vorschau für ${v.name}`}
                         onClick={() => setGewaehltId(gewaehltId === v.id ? null : v.id)}>
                         {gewaehltId === v.id ? "Vorschau schließen" : "Diff-Vorschau"}
                       </Btn>
                       <Btn size="sm" kind={formularOffen ? "primary" : "plain"}
                         aria-expanded={formularOffen}
-                        aria-label={`${zielText} für ${v.name} erstellen`}
+                        aria-label={formularOffen ? `Formular schließen für ${v.name}` : `${zielText} für ${v.name} erstellen`}
                         onClick={() => setFormularId(formularOffen ? null : v.id)}>
                         {formularOffen ? "Formular schließen" : zielText}
                       </Btn>
@@ -522,7 +565,9 @@ function TarifvorlagenGerueste({ m, sitz }) {
                         </div>
                         <Btn size="sm" kind={gewaehltId === vorschauSchluessel ? "primary" : "plain"}
                           aria-expanded={gewaehltId === vorschauSchluessel}
-                          aria-label={`Diff-Vorschau für Nachfolge-Entwurf ${folge.vorlage.version} von ${v.name}`}
+                          aria-label={gewaehltId === vorschauSchluessel
+                            ? `Vorschau schließen für Nachfolge-Entwurf ${folge.vorlage.version} von ${v.name}`
+                            : `Entwurf-Vorschau für Nachfolge-Entwurf ${folge.vorlage.version} von ${v.name}`}
                           onClick={() => setGewaehltId(gewaehltId === vorschauSchluessel ? null : vorschauSchluessel)}>
                           {gewaehltId === vorschauSchluessel ? "Vorschau schließen" : "Entwurf-Vorschau"}
                         </Btn>

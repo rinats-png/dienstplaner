@@ -225,6 +225,67 @@ describe("Wave 25Z: Regionale Entwürfe & Ehrlichkeit (PROD-39 #16)", () => {
     // Fail-closed bei ungültigem Stichtag
     expect(tarifvorlageAblaufStatus(nw, "2026-02-31").status).toBe("unbekannt");
 
+    // Fail-closed bei fehlender/nicht-objektartiger Vorlage
+    for (const ungueltigeVorlage of [null, undefined, "ungueltig", 123, []]) {
+      expect(tarifvorlageAblaufStatus(ungueltigeVorlage, "2026-12-26")).toEqual({
+        status: "unbekannt",
+        label: null,
+        tone: undefined,
+        tageBisAblauf: null,
+        gueltigBis: null,
+      });
+    }
+
+    // Offen ausschließlich bei null/undefined
+    expect(tarifvorlageAblaufStatus({ gueltigBis: null }, "2026-12-26").status).toBe("offen");
+    expect(tarifvorlageAblaufStatus({ gueltigBis: undefined }, "2026-12-26").status).toBe("offen");
+
+    // Fail-closed bei ungültigem nicht-null gueltigBis
+    for (const ungueltigesBis of ["2026-02-30", "2026-02-29", "", "invalid", 123, "2026-12-31T00:00:00Z"]) {
+      expect(tarifvorlageAblaufStatus({ gueltigBis: ungueltigesBis }, "2026-12-26")).toEqual({
+        status: "unbekannt",
+        label: null,
+        tone: undefined,
+        tageBisAblauf: null,
+        gueltigBis: null,
+      });
+    }
+
+    // Gültiger Schalttag 2024-02-29
+    expect(tarifvorlageAblaufStatus({ gueltigBis: "2024-02-29" }, "2024-02-29")).toMatchObject({
+      status: "laeuft_aus",
+      label: "läuft aus",
+      tageBisAblauf: 0,
+      gueltigBis: "2024-02-29",
+    });
+    expect(tarifvorlageAblaufStatus({ gueltigBis: "2024-02-29" }, "2024-03-01")).toMatchObject({
+      status: "abgelaufen",
+      label: "abgelaufen",
+      tageBisAblauf: -1,
+      gueltigBis: "2024-02-29",
+    });
+
+    // Exakte 90-/91-Tage-Grenze für ABLAUF_WARN_TAGE
+    expect(tarifvorlageAblaufStatus(nw, "2026-10-02")).toMatchObject({ status: "laeuft_aus", label: "läuft aus", tageBisAblauf: 90 });
+    expect(tarifvorlageAblaufStatus(nw, "2026-10-01")).toMatchObject({ status: "gueltig", label: null, tageBisAblauf: 91 });
+
+    // gueltigkeitText rendert keine ungültigen Kalenderdaten als z. B. 30.02.2026
+    const vorschauUngueltigesDatum = renderToStaticMarkup(h(GeruestVorschau, {
+      m: mandantBasis(),
+      geruest: { ...nw, gueltigVon: "2026-02-30", gueltigBis: "2026-02-29" },
+      heuteTag: "2026-12-26",
+    }));
+    expect(vorschauUngueltigesDatum).toContain("Gültig ungültiges Datum bis ungültiges Datum");
+    expect(vorschauUngueltigesDatum).not.toContain("30.02.2026");
+    expect(vorschauUngueltigesDatum).not.toContain("29.02.2026");
+
+    const vorschauSchalttag = renderToStaticMarkup(h(GeruestVorschau, {
+      m: mandantBasis(),
+      geruest: { ...nw, gueltigVon: "2024-02-29", gueltigBis: "2024-02-29" },
+      heuteTag: "2024-02-29",
+    }));
+    expect(vorschauSchalttag).toContain("Gültig 29.02.2024 bis 29.02.2024");
+
     // SSR-Ausgabe am 2026-12-26 vs. 2027-01-01
     const html2026 = mitTagesdatum("2026-12-26", () => renderToStaticMarkup(h(Tarifwerk, {
       sitz: { mandant: mandantBasis() },
@@ -307,6 +368,33 @@ describe("Wave 25Z: Regionale Entwürfe & Ehrlichkeit (PROD-39 #16)", () => {
       heuteTag: "2027-01-01",
     }).code).toBe("BEGRUENDUNG_UNGUELTIG");
 
+    // Ungültiges heuteTag → DATUM_UNGUELTIG
+    for (const ungueltigerTag of ["2026-02-30", "2026-02-29", "", "invalid", null, 123]) {
+      expect(nachfolgeEntwurfErstellen(nw, null, {
+        version: "2027-entwurf-1",
+        begruendung: "Jahreswechsel-Prüfung mit ungültigem Stichtag.",
+        durch: "Lea Leitung",
+        heuteTag: ungueltigerTag,
+      }).code).toBe("DATUM_UNGUELTIG");
+    }
+
+    // Fehlerhaftes nicht-null bisher → HISTORIE_UNGUELTIG (kein stilles Zurücksetzen)
+    for (const kaputtBisher of [
+      {},
+      [],
+      "kaputt",
+      { vorlage: nw, historie: [] },
+      { vorlage: nw, historie: "nein" },
+      { vorlage: null, historie: r1.historie },
+    ]) {
+      expect(nachfolgeEntwurfErstellen(nw, kaputtBisher, {
+        version: "2027-entwurf-9",
+        begruendung: "Fehlerhafte Historie muss fail-closed abgewiesen werden.",
+        durch: "Lea Leitung",
+        heuteTag: "2027-01-01",
+      }).code).toBe("HISTORIE_UNGUELTIG");
+    }
+
     // Eingefrorene Originalvorlagen bleiben byte-identisch
     expect(Object.isFrozen(TARIFVORLAGEN_REGIONAL_ENTWUERFE)).toBe(true);
     expect(Object.isFrozen(nw)).toBe(true);
@@ -331,17 +419,41 @@ describe("Wave 25Z: Regionale Entwürfe & Ehrlichkeit (PROD-39 #16)", () => {
     expect(textVon(nwZeile)).toContain("abgelaufen");
     expect(textVon(nwZeile)).toContain("vorläufig");
 
-    // Formular öffnen
-    const oeffnenBtn = findeAlle(nwZeile, (n) => typeof n.props?.onClick === "function"
+    // WCAG 2.5.3: Diff-Vorschau-Knopf geschlossen & geöffnet
+    const diffBtnZu = findeAlle(nwZeile, (n) => n.type === "button"
+      && String(n.props?.["aria-label"] || "").startsWith("Diff-Vorschau für"))[0];
+    expect(diffBtnZu).toBeDefined();
+    expect(diffBtnZu.props["aria-label"]).toContain(textVon(diffBtnZu));
+    diffBtnZu.props.onClick();
+    baum = rendern();
+    const nwZeileDiffOffen = findeAlle(baum, (n) => n.props?.["data-regional-entwurf"] === "bdsw-nw-2025")[0];
+    const diffBtnOffen = findeAlle(nwZeileDiffOffen, (n) => n.type === "button"
+      && textVon(n) === "Vorschau schließen")[0];
+    expect(diffBtnOffen).toBeDefined();
+    expect(textVon(diffBtnOffen)).toBe("Vorschau schließen");
+    expect(diffBtnOffen.props["aria-label"]).toContain("Vorschau schließen");
+    diffBtnOffen.props.onClick();
+    baum = rendern();
+
+    // Formular öffnen (WCAG 2.5.3: geschlossen & geöffnet)
+    const nwZeileZu = findeAlle(baum, (n) => n.props?.["data-regional-entwurf"] === "bdsw-nw-2025")[0];
+    const oeffnenBtn = findeAlle(nwZeileZu, (n) => n.type === "button"
+      && typeof n.props?.onClick === "function"
       && String(n.props?.["aria-label"] || "").includes("2027-Nachfolge-Entwurf"))[0];
     expect(oeffnenBtn).toBeDefined();
+    expect(oeffnenBtn.props["aria-label"]).toContain(textVon(oeffnenBtn));
     oeffnenBtn.props.onClick();
 
     baum = rendern();
+    const nwZeileOffen = findeAlle(baum, (n) => n.props?.["data-regional-entwurf"] === "bdsw-nw-2025")[0];
+    const schliessenFormBtn = findeAlle(nwZeileOffen, (n) => n.type === "button"
+      && textVon(n) === "Formular schließen")[0];
+    expect(schliessenFormBtn).toBeDefined();
+    expect(schliessenFormBtn.props["aria-label"]).toContain("Formular schließen");
     const formular = findeAlle(baum, (n) => n.props?.["data-nachfolge-formular"] === "bdsw-nw-2025")[0];
     expect(formular).toBeDefined();
 
-    // Zu kurze Begründung muss inline als Fehler (role=alert / fehler-Prop) erscheinen
+    // Zu kurze Begründung muss am Begründungsfeld (aria-invalid="true"), nicht an Neue Fassung erscheinen
     const begrInp = findeAlle(formular, (n) => String(n.props?.["aria-label"] || "").startsWith("Begründung für"))[0];
     expect(begrInp).toBeDefined();
     begrInp.props.onChange({ target: { value: "kurz" } });
@@ -354,10 +466,48 @@ describe("Wave 25Z: Regionale Entwürfe & Ehrlichkeit (PROD-39 #16)", () => {
     baum = rendern();
     const nachFehler = findeAlle(baum, (n) => n.props?.["data-nachfolge-formular"] === "bdsw-nw-2025")[0];
     expect(textVon(nachFehler)).toContain("Begründung ist Pflicht");
+    const versionNachBegrFehler = findeAlle(nachFehler, (n) => n.type === "input" && String(n.props?.["aria-label"] || "").startsWith("Neue Fassung für"))[0];
+    const begrNachBegrFehler = findeAlle(nachFehler, (n) => n.type === "input" && String(n.props?.["aria-label"] || "").startsWith("Begründung für"))[0];
+    const durchNachBegrFehler = findeAlle(nachFehler, (n) => n.type === "input" && String(n.props?.["aria-label"] || "").startsWith("Erstellt durch für"))[0];
+    expect(begrNachBegrFehler.props["aria-invalid"]).toBe("true");
+    expect(versionNachBegrFehler.props["aria-invalid"]).toBeUndefined();
+    expect(durchNachBegrFehler.props["aria-invalid"]).toBeUndefined();
+    expect(findeAlle(nachFehler, (n) => n.props?.role === "alert")).toHaveLength(1);
 
-    // Gültige Begründung eingeben und Nachfolge-Entwurf anlegen
-    const begrInpOk = findeAlle(nachFehler, (n) => String(n.props?.["aria-label"] || "").startsWith("Begründung für"))[0];
-    begrInpOk.props.onChange({ target: { value: "Jahreswechsel-Prüfung 2026→2027 für NRW durchführen." } });
+    // Gültige Begründung, aber leere Fassung → aria-invalid auf Neue Fassung
+    begrNachBegrFehler.props.onChange({ target: { value: "Jahreswechsel-Prüfung 2026→2027 für NRW durchführen." } });
+    versionNachBegrFehler.props.onChange({ target: { value: "   " } });
+    baum = rendern();
+    const formularVer = findeAlle(baum, (n) => n.props?.["data-nachfolge-formular"] === "bdsw-nw-2025")[0];
+    findeAlle(formularVer, (n) => n.type === "button" && textVon(n).includes("Nachfolge-Entwurf anlegen"))[0].props.onClick();
+    baum = rendern();
+    const nachVerFehler = findeAlle(baum, (n) => n.props?.["data-nachfolge-formular"] === "bdsw-nw-2025")[0];
+    expect(findeAlle(nachVerFehler, (n) => n.type === "input" && String(n.props?.["aria-label"] || "").startsWith("Neue Fassung für"))[0].props["aria-invalid"]).toBe("true");
+    expect(findeAlle(nachVerFehler, (n) => n.type === "input" && String(n.props?.["aria-label"] || "").startsWith("Begründung für"))[0].props["aria-invalid"]).toBeUndefined();
+
+    // Gültige Fassung, aber leere Herkunft → aria-invalid auf Erstellt durch
+    findeAlle(nachVerFehler, (n) => n.type === "input" && String(n.props?.["aria-label"] || "").startsWith("Neue Fassung für"))[0].props.onChange({ target: { value: "2027-entwurf-1" } });
+    findeAlle(nachVerFehler, (n) => n.type === "input" && String(n.props?.["aria-label"] || "").startsWith("Erstellt durch für"))[0].props.onChange({ target: { value: "  " } });
+    baum = rendern();
+    const formularDurch = findeAlle(baum, (n) => n.props?.["data-nachfolge-formular"] === "bdsw-nw-2025")[0];
+    findeAlle(formularDurch, (n) => n.type === "button" && textVon(n).includes("Nachfolge-Entwurf anlegen"))[0].props.onClick();
+    baum = rendern();
+    const nachDurchFehler = findeAlle(baum, (n) => n.props?.["data-nachfolge-formular"] === "bdsw-nw-2025")[0];
+    expect(findeAlle(nachDurchFehler, (n) => n.type === "input" && String(n.props?.["aria-label"] || "").startsWith("Erstellt durch für"))[0].props["aria-invalid"]).toBe("true");
+    expect(findeAlle(nachDurchFehler, (n) => n.type === "input" && String(n.props?.["aria-label"] || "").startsWith("Neue Fassung für"))[0].props["aria-invalid"]).toBeUndefined();
+
+    // Formularfehler (DATUM_UNGUELTIG) → Feldfehler role="alert" ohne aria-invalid an einzelnen Feldern
+    findeAlle(nachDurchFehler, (n) => n.type === "input" && String(n.props?.["aria-label"] || "").startsWith("Erstellt durch für"))[0].props.onChange({ target: { value: "Lea Leitung" } });
+    baum = mitTagesdatum("2026-02-30", () => baumRendern(h(Tarifwerk, { sitz, akt })));
+    const formularDatum = findeAlle(baum, (n) => n.props?.["data-nachfolge-formular"] === "bdsw-nw-2025")[0];
+    findeAlle(formularDatum, (n) => n.type === "button" && textVon(n).includes("Nachfolge-Entwurf anlegen"))[0].props.onClick();
+    baum = mitTagesdatum("2026-02-30", () => baumRendern(h(Tarifwerk, { sitz, akt })));
+    const nachDatumFehler = findeAlle(baum, (n) => n.props?.["data-nachfolge-formular"] === "bdsw-nw-2025")[0];
+    expect(findeAlle(nachDatumFehler, (n) => n.props?.role === "alert")).toHaveLength(1);
+    expect(textVon(nachDatumFehler)).toContain("heuteTag ist kein gültiges Kalenderdatum");
+    expect(findeAlle(nachDatumFehler, (n) => n.type === "input" && n.props?.["aria-invalid"] === "true")).toHaveLength(0);
+
+    // Gültig absenden und Nachfolge-Entwurf anlegen
     baum = rendern();
     const formularOk = findeAlle(baum, (n) => n.props?.["data-nachfolge-formular"] === "bdsw-nw-2025")[0];
     const anlegenBtn = findeAlle(formularOk, (n) => n.type === "button"
@@ -377,8 +527,18 @@ describe("Wave 25Z: Regionale Entwürfe & Ehrlichkeit (PROD-39 #16)", () => {
     expect(folgeText).toContain("neue-version");
     expect(folgeText).toContain("2025-entwurf-1 bleibt unverändert");
 
+    // WCAG 2.5.3: Entwurf-Vorschau-Knopf geöffnet (auto-open) & geschlossen
+    const entwurfBtnOffen = findeAlle(folgeBlock, (n) => n.type === "button")[0];
+    expect(textVon(entwurfBtnOffen)).toBe("Vorschau schließen");
+    expect(entwurfBtnOffen.props["aria-label"]).toContain("Vorschau schließen");
     // GeruestVorschau wurde automatisch für den neuen Entwurf geöffnet
     expect(textVon(baum)).toContain("Neue Fassung 2027-entwurf-1");
+    entwurfBtnOffen.props.onClick();
+    baum = rendern();
+    const folgeBlockZu = findeAlle(baum, (n) => n.props?.["data-nachfolge-entwurf"] === "bdsw-nw-2025")[0];
+    const entwurfBtnZu = findeAlle(folgeBlockZu, (n) => n.type === "button")[0];
+    expect(textVon(entwurfBtnZu)).toBe("Entwurf-Vorschau");
+    expect(entwurfBtnZu.props["aria-label"]).toContain("Entwurf-Vorschau");
     expect(fetchVerboten).not.toHaveBeenCalled();
     expect(JSON.stringify(TARIFVORLAGEN_REGIONAL_ENTWUERFE)).toBe(vorherReg);
   });
