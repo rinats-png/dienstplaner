@@ -152,6 +152,7 @@ import { korrekturAnhaengen, SELBSTKORREKTUR,
   stempelWiderspruchSchritte, antragTagFehltSchritte, stempelSichernSchritte, selbstErfassungWiderspruchSchritte } from "../lib/stempelintegritaet.mjs";
 import { antragStellen, antragEntscheiden, KORREKTUR_BETREIBER_GRUND } from "../lib/korrekturworkflow.mjs";
 import { klaerungsbericht } from "../lib/klaerungsbericht.mjs";
+import { demoKrankmeldungAngleichen, DEMO_34A_TESTFALL_PRAEFIX } from "../lib/klaerung.mjs";
 import { klaerungsfristStand, klaerungFristMonat, klaerungenImMonat, KLAERUNGSFRIST_ABGELAUFEN, BETREIBERWEG_GESPERRT, NOTWEG_DATENRETTUNG, NOTWEG_GRUND,
   NACHKLAERUNG_GRUND, KLAERUNGSFRIST_HINWEIS_ANTRAG, KLAERUNGSFRIST_HINWEIS_ABSCHLUSS, KLAERUNGSFRIST_HINWEIS_LOHN,
   datenrettungVermerken, datenrettungAuftragSetzen } from "../lib/korrektur-klaerungsfrist.mjs";
@@ -2789,7 +2790,10 @@ async function behandeln(req, context, ctx) {
         ...(qaTestausgangG ? { qaTestausgang: true } : {}) });
       /* Ein gespeicherter Altbestand ohne gültige qualifikationen-Liste wird
          nur in der Antwort angeglichen — kein Schreibvorgang beim Lesen. */
-      const angeglichenG = personenAngleichen(mit.bestand);
+      const angeglichenG0 = personenAngleichen(mit.bestand);
+      const angeglichenG = s.demo === true && String(s.bestand || "").startsWith("demo-")
+        ? demoKrankmeldungAngleichen(angeglichenG0, heuteBerlin(), (x) => String(x.notiz || "").startsWith(DEMO_34A_TESTFALL_PRAEFIX))
+        : angeglichenG0;
       const sichtG = bestandFuerAntwort(angeglichenG, s);
       /* WP-48.8: ein Monat der Sicht dieser Rolle mit seiner Version (nur für Rollen des Teilwegs, nur mit Epoche).
          Ohne Teilweg gibt es keine Versionen, mit denen sich der Monat schreiben ließe: 404, nie ein Teilergebnis. */
@@ -2806,9 +2810,10 @@ async function behandeln(req, context, ctx) {
          über die SICHT dieser Rolle, nie über verborgene Daten. */
       /* W131: die Versionen in Häppchen (lib/nachgeben.mjs) — dieselben Werte. */
       const teileG = teilwegNutzbar(s) && mit.epoche ? await (async () => {
-        const roh = eigenerMandant(angeglichenG, s);
+        const roh = eigenerMandant(angeglichenG0, s);
+        const teileSichtG = angeglichenG === angeglichenG0 ? sichtG : bestandFuerAntwort(angeglichenG0, s);
         return roh && typeof roh.id === "string"
-          ? { format: TEILWEG_FORMAT, epoche: mit.epoche, versionen: await inHaeppchen(teileVersionenSchritte(sichtG, roh.id)),
+          ? { format: TEILWEG_FORMAT, epoche: mit.epoche, versionen: await inHaeppchen(teileVersionenSchritte(teileSichtG, roh.id)),
             /* E-K1 / T-05: Fähigkeit „Einträge je Kennung“ (`personen` immer mit Teilweg, `anfragen` nur mit CENTRIC_ANTRAG_SEGMENTWEISE). */
             ...(erlaubteEintragFelder().length ? { eintraege: [...erlaubteEintragFelder()] } : {}),
             /* T-04: Fähigkeit „anhängen“ (Betriebsprotokoll) für Rollen mit Vollschreibrecht, ohne eigenen Schalter: Der Teil-PUT nimmt

@@ -19,7 +19,9 @@
                                          (`grund: "uebernommen"`, Bytes sofort null; nur Metadaten).
 
    Keine Aufhebung externer Tore:
-   - ALTPLAN_UPLOAD_AN bleibt fest `false` (Standard AUS, nicht per Umgebung aktivierbar).
+   - ALTPLAN_UPLOAD_AN bleibt fest `false` (Vorgabe AUS, 404 außer `/status`); nur der
+     Dev-/Test-Opt-in `CENTRIC_ALTPLAN_UPLOAD_LOKAL=true` öffnet den lokalen 0-€-Verarbeitungsweg
+     ohne externe Anbieter (vgl. `RECHTEMATRIX.md`).
    - Schadsoftware-Scanner-Adapter ist standardmäßig `nicht_verbunden`.
    - DSFA (E-26) ist fest `false`.
    - OCR-/Vision-Pipeline bleibt `nicht_verbunden` und hart an BE-02 + Klarnamen-Gate gebunden.

@@ -16,7 +16,7 @@
 import { useEffect, useId, useState } from "react";
 import { Btn, Card, Field, Feldfehler } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
-import { sitzungsToken } from "../speicher.js";
+import { altplanUploadFreigeben, altplanUploadUebernommen, sitzungsToken, zugangsdaten } from "../speicher.js";
 
 const ERLAUBTE_MIMES = Object.freeze([
   "application/pdf",
@@ -134,7 +134,12 @@ function authKopf(basis) {
   return token ? { ...basis, authorization: `Bearer ${token}` } : basis;
 }
 
+function istDemoModus() {
+  try { return typeof zugangsdaten === "function" && zugangsdaten()?.demo === true; } catch { return true; }
+}
+
 export async function standardStatusLaden() {
+  if (istDemoModus()) return null;
   const res = await fetch("/api/altplan-upload/status", {
     method: "GET",
     credentials: "same-origin",
@@ -145,6 +150,7 @@ export async function standardStatusLaden() {
 }
 
 export async function standardDateiHochladen(datei, opt = {}) {
+  if (istDemoModus()) throw new Error("Im Demo-Modus nicht verfügbar.");
   const mime = mimeFuerDatei(datei);
   if (!mime) throw new Error(`Erlaubt sind ausschließlich ${DATEITYP_LABEL}.`);
   if (!Number.isSafeInteger(datei.size) || datei.size < 1 || datei.size > MAX_BYTES) throw new Error("Die Datei muss zwischen 1 Byte und 10 MB groß sein.");
@@ -172,7 +178,8 @@ export async function standardDateiHochladen(datei, opt = {}) {
 }
 
 export async function standardDateiVerwerfen(id) {
-  if (typeof id !== "string" || !id.trim()) {
+  if (istDemoModus()) throw new Error("Im Demo-Modus nicht verfügbar.");
+  if (typeof id !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(id)) {
     throw new Error("Ungültige Kennung.");
   }
   const res = await fetch(`/api/altplan-upload/${encodeURIComponent(id)}`, {
@@ -184,6 +191,14 @@ export async function standardDateiVerwerfen(id) {
     throw new Error("Das Verwerfen ist fehlgeschlagen.");
   }
   return res.json();
+}
+
+export function standardDateiFreigeben(id, status = null) {
+  return altplanUploadFreigeben(id, status);
+}
+
+export function standardDateiUebernommen(id, status = null) {
+  return altplanUploadUebernommen(id, status);
 }
 
 const TOUCH_STYLE = Object.freeze({
@@ -208,6 +223,8 @@ const DIM_LISTE_STYLE = Object.freeze({ margin: 0, paddingLeft: 20, fontSize: 12
  *   statusLaden?: (() => Promise<Record<string, any> | null>) | null,
  *   dateiHochladen?: ((datei: File, opt?: { monat?: string | null }) => Promise<Record<string, any>>) | null,
  *   dateiVerwerfen?: ((id: string) => Promise<unknown>) | null,
+ *   dateiFreigeben?: ((id: string, status: Record<string, any> | null) => Promise<Record<string, any>>) | null,
+ *   dateiUebernommen?: ((id: string, status: Record<string, any> | null) => Promise<Record<string, any>>) | null,
  *   onZuordnungBestaetigen?: ((payload: { id: string, vorschauHash: string | null, bestaetigt: true }) => unknown) | null,
  *   onVerworfen?: ((id: string) => unknown) | null,
  * }} props
@@ -219,6 +236,8 @@ export function AltplanUploadPanel({
   statusLaden = null,
   dateiHochladen = null,
   dateiVerwerfen = null,
+  dateiFreigeben = null,
+  dateiUebernommen = null,
   onZuordnungBestaetigen = null,
   onVerworfen = null,
 }) {
@@ -238,8 +257,18 @@ export function AltplanUploadPanel({
   const [ergebnis, setErgebnis] = useState(istObjekt(initialErgebnis) ? initialErgebnis : null);
   const [zuordnungGeprueft, setZuordnungGeprueft] = useState(false);
   const [bestaetigt, setBestaetigt] = useState(false);
+  const [uebernommenHinweis, setUebernommenHinweis] = useState("");
 
+  const istDemo = istDemoModus();
   const ladeStatus = async (aktivFlag = () => true) => {
+    if (istDemoModus()) {
+      if (aktivFlag()) {
+        setStatus(STANDARD_STATUS);
+        setStatusFehler(false);
+        setStatusLaedt(false);
+      }
+      return;
+    }
     const fn = typeof statusLaden === "function" ? statusLaden : standardStatusLaden;
     setStatusLaedt(true);
     try {
@@ -267,15 +296,26 @@ export function AltplanUploadPanel({
       setStatusLaedt(false);
       return undefined;
     }
+    if (istDemo) {
+      setStatus(STANDARD_STATUS);
+      setStatusFehler(false);
+      setStatusLaedt(false);
+      return undefined;
+    }
     let aktiv = true;
     ladeStatus(() => aktiv);
     return () => { aktiv = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialStatus, statusLaden]);
+  }, [initialStatus, statusLaden, istDemo]);
 
-  const lokalBereit = !!(istObjekt(status) && status.aktiviert !== false && status.notschalterAktiv !== true && (status.lokalBereit === true || status.bereit === true));
+  const lokalBereit = !istDemo && !!(istObjekt(status)
+    && status.aktiviert === true
+    && status.notschalterAktiv !== true
+    && (status.lokalBereit === true || status.bereit === true));
   const gesperrt = !lokalBereit || laeuft;
   const ergebnisObj = istObjekt(ergebnis) && typeof ergebnis.id === "string" && ergebnis.id ? ergebnis : null;
+  const kannFreigeben = lokalBereit && !!ergebnisObj && ergebnisObj.zustand === "geprueft" && zuordnungGeprueft && !laeuft;
+  const kannUebernommen = lokalBereit && !!ergebnisObj && ergebnisObj.zustand === "freigegeben" && !laeuft;
   const auswertung = ergebnisObj && istObjekt(ergebnisObj.lokaleAuswertung) ? ergebnisObj.lokaleAuswertung : null;
   const schwaerzung = auswertung && istObjekt(auswertung.schwaerzung) ? auswertung.schwaerzung : null;
   const plausibilitaet = auswertung && istObjekt(auswertung.plausibilitaet) ? auswertung.plausibilitaet : null;
@@ -288,6 +328,7 @@ export function AltplanUploadPanel({
   const dateiVerarbeiten = async (datei) => {
     if (!lokalBereit || !datei) return;
     setFehler("");
+    setUebernommenHinweis("");
     setZuordnungGeprueft(false);
     setBestaetigt(false);
     const mime = mimeFuerDatei(datei);
@@ -334,6 +375,7 @@ export function AltplanUploadPanel({
     const abbrechen = typeof dateiVerwerfen === "function" ? dateiVerwerfen : standardDateiVerwerfen;
     setLaeuft(true);
     setFehler("");
+    setUebernommenHinweis("");
     try {
       await abbrechen(ergebnisObj.id);
       const verworfeneId = ergebnisObj.id;
@@ -343,6 +385,54 @@ export function AltplanUploadPanel({
       if (typeof onVerworfen === "function") onVerworfen(verworfeneId);
     } catch {
       setFehler("Das Verwerfen ist fehlgeschlagen.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const aufFreigeben = async () => {
+    if (!kannFreigeben || !ergebnisObj) return;
+    const fn = typeof dateiFreigeben === "function" ? dateiFreigeben : standardDateiFreigeben;
+    setLaeuft(true);
+    setFehler("");
+    setUebernommenHinweis("");
+    try {
+      const antwort = await fn(ergebnisObj.id, status);
+      if (istObjekt(antwort) && antwort.id === ergebnisObj.id && antwort.zustand === "freigegeben") {
+        setErgebnis((alt) => (alt ? { ...alt, zustand: "freigegeben", ablauf: antwort.ablauf ?? alt.ablauf, grund: antwort.grund ?? null } : alt));
+      } else {
+        setFehler("Die Freigabe konnte nicht bestätigt werden.");
+      }
+    } catch (err) {
+      setFehler(err && typeof err.message === "string" && err.message.trim()
+        ? err.message.trim()
+        : "Die Freigabe ist derzeit nicht möglich.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const aufUebernommen = async () => {
+    if (!kannUebernommen || !ergebnisObj) return;
+    const fn = typeof dateiUebernommen === "function" ? dateiUebernommen : standardDateiUebernommen;
+    setLaeuft(true);
+    setFehler("");
+    try {
+      const antwort = await fn(ergebnisObj.id, status);
+      if (istObjekt(antwort) && antwort.id === ergebnisObj.id && antwort.zustand === "verworfen") {
+        const uebernommeneId = ergebnisObj.id;
+        setErgebnis(null);
+        setZuordnungGeprueft(false);
+        setBestaetigt(false);
+        setUebernommenHinweis("Übernahme bestätigt — Originaldatei wurde gelöscht.");
+        if (typeof onVerworfen === "function") onVerworfen(uebernommeneId);
+      } else {
+        setFehler("Die Übernahme konnte nicht bestätigt werden.");
+      }
+    } catch (err) {
+      setFehler(err && typeof err.message === "string" && err.message.trim()
+        ? err.message.trim()
+        : "Die Übernahme konnte nicht bestätigt werden.");
     } finally {
       setLaeuft(false);
     }
@@ -520,6 +610,7 @@ export function AltplanUploadPanel({
         </div>
 
         {fehler && <Feldfehler id={fehlerId} text={fehler} />}
+        {uebernommenHinweis && <p role="status" aria-live="polite" className="leise">{uebernommenHinweis}</p>}
 
         {/* Ergebnis, Schwärzungsvorschau & Zuordnungsbestätigung */}
         {ergebnisObj && (
@@ -566,7 +657,7 @@ export function AltplanUploadPanel({
                 size="sm"
                 disabled={laeuft}
                 style={TOUCH_STYLE}
-                aria-label="Hochgeladenes Dokument verwerfen und sofort löschen"
+                aria-label="Verwerfen: hochgeladenes Dokument sofort löschen"
                 onClick={aufVerwerfen}
               >
                 <Icon n="x" size={16} />
@@ -746,7 +837,7 @@ export function AltplanUploadPanel({
                     id={bestaetigId}
                     type="checkbox"
                     checked={zuordnungGeprueft}
-                    disabled={laeuft || bestaetigt}
+                    disabled={laeuft || bestaetigt || ergebnisObj.zustand === "freigegeben"}
                     onChange={(ev) => setZuordnungGeprueft(ev.target.checked)}
                     style={{ width: 20, height: 20, flexShrink: 0 }}
                   />
@@ -757,21 +848,47 @@ export function AltplanUploadPanel({
                 </label>
 
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--v4-abstand-2, 8px)" }}>
-                  <Btn
-                    kind="primary"
-                    disabled={!zuordnungGeprueft || laeuft || bestaetigt}
-                    style={TOUCH_STYLE}
-                    aria-label="Zuordnungsvorschau ausdrücklich bestätigen"
-                    onClick={aufZuordnungBestaetigen}
-                  >
-                    <Icon n={bestaetigt ? "kreis-haken" : "haken"} size={16} />
-                    <span>{bestaetigt ? "Vorschau bestätigt" : "Zuordnung bestätigen"}</span>
-                  </Btn>
+                  {ergebnisObj.zustand === "geprueft" && (
+                    <>
+                      <Btn
+                        kind="primary"
+                        disabled={!zuordnungGeprueft || laeuft || bestaetigt}
+                        style={TOUCH_STYLE}
+                        aria-label="Zuordnungsvorschau ausdrücklich bestätigen"
+                        onClick={aufZuordnungBestaetigen}
+                      >
+                        <Icon n={bestaetigt ? "kreis-haken" : "haken"} size={16} />
+                        <span>{bestaetigt ? "Vorschau bestätigt" : "Zuordnung bestätigen"}</span>
+                      </Btn>
+                      <Btn
+                        kind="plain"
+                        disabled={!kannFreigeben}
+                        style={TOUCH_STYLE}
+                        aria-label="Freigeben für die bestätigte Übernahme"
+                        onClick={aufFreigeben}
+                      >
+                        <Icon n="schild" size={16} />
+                        <span>Freigeben</span>
+                      </Btn>
+                    </>
+                  )}
+                  {ergebnisObj.zustand === "freigegeben" && (
+                    <Btn
+                      kind="primary"
+                      disabled={!kannUebernommen}
+                      style={TOUCH_STYLE}
+                      aria-label="Übernahme bestätigen und Originaldatei sofort löschen"
+                      onClick={aufUebernommen}
+                    >
+                      <Icon n="kreis-haken" size={16} />
+                      <span>Übernahme bestätigen</span>
+                    </Btn>
+                  )}
                   <Btn
                     kind="quiet"
                     disabled={laeuft}
                     style={TOUCH_STYLE}
-                    aria-label="Entwurf verwerfen und Datei sofort löschen"
+                    aria-label="Verwerfen: Entwurf und Datei sofort löschen"
                     onClick={aufVerwerfen}
                   >
                     <Icon n="x" size={16} />

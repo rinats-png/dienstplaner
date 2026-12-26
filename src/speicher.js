@@ -3394,6 +3394,71 @@ export async function altplanVorschau({ tabelle, jahr }) {
   return d;
 }
 
+/* F7B/58: Explizite Freigabe (geprueft -> freigegeben) und bestätigte Übernahme (freigegeben -> verworfen).
+   Strikt fail-closed: 0 Netzanfragen im Demo-Modus, ohne freigegebenen Serverstatus oder bei ungültiger Kennung. */
+const ALTPLAN_UPLOAD_ID_MUSTER = /^[A-Za-z0-9_-]{16,64}$/;
+
+/** @param {Record<string, any> | null | undefined} status */
+function altplanUploadStatusErlaubt(status) {
+  return !!status && typeof status === "object" && !Array.isArray(status)
+    && status.aktiviert === true
+    && status.notschalterAktiv !== true
+    && (status.lokalBereit === true || status.bereit === true);
+}
+
+/**
+ * @param {string} id
+ * @param {"freigeben" | "uebernommen"} aktion
+ * @param {Record<string, any> | null | undefined} status
+ */
+async function altplanUploadAktion(id, aktion, status) {
+  if (zugang && zugang.demo === true) {
+    throw Object.assign(new Error("Im Demo-Modus nicht verfügbar."), { status: 403, code: "UPLOAD_AUS" });
+  }
+  if (!altplanUploadStatusErlaubt(status)) {
+    throw Object.assign(new Error("Der Altplan-Upload ist derzeit deaktiviert."), { status: 404, code: "UPLOAD_AUS" });
+  }
+  const sauberId = typeof id === "string" ? id.trim() : "";
+  if (!ALTPLAN_UPLOAD_ID_MUSTER.test(sauberId)) {
+    throw Object.assign(new Error("Ungültige Kennung."), { status: 400, code: "UPLOAD_EINGABE" });
+  }
+  const gesendet = token;
+  let a;
+  try {
+    a = await fetch(`/api/altplan-upload/${encodeURIComponent(sauberId)}/${aktion}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: sitzungsKopf({ accept: "application/json" }),
+    });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0 });
+  }
+  if (a.status === 401) sitzungEndet(gesendet);
+  const d = await a.json().catch(() => null);
+  if (!a.ok) {
+    const okObj = !!d && typeof d === "object" && !Array.isArray(d);
+    const nachricht = okObj && typeof d.fehler === "string" && d.fehler.trim()
+      ? d.fehler.trim()
+      : (aktion === "freigeben" ? "Die Freigabe ist derzeit nicht möglich." : "Die Übernahme konnte nicht bestätigt werden.");
+    const code = okObj && typeof d.code === "string" && d.code.trim() ? d.code.trim() : "UPLOAD_FEHLER";
+    throw Object.assign(new Error(nachricht), { status: a.status, code });
+  }
+  if (!d || typeof d !== "object" || Array.isArray(d) || typeof d.id !== "string" || !d.id) {
+    throw Object.assign(new Error("Die Serverantwort konnte nicht verarbeitet werden."), { status: a.status, code: "UPLOAD_FEHLER" });
+  }
+  return d;
+}
+
+/** @param {string} id @param {Record<string, any> | null | undefined} status */
+export function altplanUploadFreigeben(id, status) {
+  return altplanUploadAktion(id, "freigeben", status);
+}
+
+/** @param {string} id @param {Record<string, any> | null | undefined} status */
+export function altplanUploadUebernommen(id, status) {
+  return altplanUploadAktion(id, "uebernommen", status);
+}
+
 /* WP-I29: Frühwarnungen, Abschluss-Prüfliste, Wochenbriefing ohne KI — nur lesend (nur mit CENTRIC_LEITSTAND_HINWEISE;
    der Server prüft). `ym` nur für die Abschluss-Prüfliste. */
 export async function leitstandHinweise({ art, ym }) {
