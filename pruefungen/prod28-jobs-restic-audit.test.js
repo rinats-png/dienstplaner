@@ -588,10 +588,10 @@ describe("Y-OPS Regressionen (AUDIT-JOBS-ROOMDEL-APP133)", () => {
     const { STORES } = await import("../werkzeug/ablage-sicherung.mjs");
     const { TEST_PRAEFIX } = { TEST_PRAEFIX: "t-yops-" };
 
-    // FIX-17 whitelist intact
+    // FIX-17 whitelist intact (Wave-25X narrowed ki:nacht: -> ki:nacht:hb: so ki:nacht:erg: stays volatile)
     expect(STORES["centric-ki-lauf"]).toEqual({
       klasse: "B",
-      nur: ["ki:lk:", "ki:zaehler:", "ki:loeschung:", "ki:nacht:"],
+      nur: ["ki:lk:", "ki:zaehler:", "ki:loeschung:", "ki:nacht:hb:"],
     });
 
     // All 5 callers wire kiRaumBereinigen + centric-ki-lauf

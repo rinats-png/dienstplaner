@@ -537,6 +537,29 @@ describe("4. Push-Client: VAPID-Prüfung und Bereinigung veralteter Merker", () 
     expect(SP.pushAktiv()).toBe(true);
   });
 
+  it("zustellStatusLaden() ruft GET /zustellung/status nicht auf, wenn zugang.person null ist (Demo-/Kontozugang ohne Person)", async () => {
+    const anfragen = [];
+    vi.stubGlobal("fetch", async (url) => {
+      anfragen.push(String(url));
+      if (url === "/api/anmelden") {
+        return new Response(JSON.stringify({
+          token: "demo-tok-ohne-person",
+          rolle: "leitung",
+          person: null,
+          betrieb: "b1",
+          name: "Demo Leitung",
+          demo: true,
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ stand: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    const SP = await import("../src/speicher.js");
+    await SP.anmelden("DEMO-CODE", false);
+    anfragen.length = 0;
+    expect(await SP.zustellStatusLaden()).toEqual([]);
+    expect(anfragen).toEqual([]);
+  });
+
   it("pushEinschalten räumt Merker und Abo bei 410 vom Server", async () => {
     const abgemeldet = [];
     const abo = {
