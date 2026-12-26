@@ -23,9 +23,30 @@ export const istDemoWerkstatt = () => {
   try { return typeof zugangsdaten === "function" && zugangsdaten()?.demo === true; } catch { return false; }
 };
 import { herkunftKennzeichnung } from "../../../server/lib/intelligence/herkunft.mjs";
-import { UEBERSETZUNG_HINWEIS } from "../../../server/lib/intelligence/funktionen/nachrichten-sprachen.mjs";
+import {
+  UEBERSETZUNG_HINWEIS,
+  UEBERSETZUNG_PRUEFSTAND,
+  spracheAufloesen,
+} from "../../../server/lib/intelligence/funktionen/nachrichten-sprachen.mjs";
 
 export const WERKSTATT_ROLLEN = Object.freeze(["leitung", "planer"]);
+export const FREMDSPRACHEN_HINWEISE = Object.freeze({
+  en: Object.freeze({
+    label: "English",
+    entwurfLabel: "Draft (not reviewed)",
+    hinweis: "This translation is pre-formulated and has not been reviewed by a native speaker or qualified person. Please have it checked before sending.",
+  }),
+  pl: Object.freeze({
+    label: "Polski",
+    entwurfLabel: "Wersja robocza (niesprawdzona)",
+    hinweis: "To tłumaczenie zostało wstępnie sformułowane i nie zostało sprawdzone przez native speakera ani uprawnioną osobę. Prosimy o weryfikację przed wysłaniem.",
+  }),
+  tr: Object.freeze({
+    label: "Türkçe",
+    entwurfLabel: "Taslak (kontrol edilmedi)",
+    hinweis: "Bu çeviri önceden hazırlanmıştır ve ana dili konuşan veya yetkin bir kişi tarafından kontrol edilmemiştir. Göndermeden önce lütfen kontrol ettirin.",
+  }),
+});
 export const WERKSTATT_TEXTE = Object.freeze({
   titel: "Nachricht entwerfen",
   einfuehrung: "Wähle eine Vorlage oder schreibe Stichworte. Du bekommst einen Textentwurf und siehst, wen die Nachricht erreichen würde. Es wird nichts gesendet.",
@@ -36,6 +57,7 @@ export const WERKSTATT_TEXTE = Object.freeze({
   gekuerzt: "Die Liste ist gekürzt.", nichtGesendet: "Nichts wurde gesendet. Die Nachricht verfasst und verschickt ein Mensch.",
   kopieren: "Text kopieren", kopiert: "Kopiert.", original: "Deutsche Fassung",
   entwurfUngeprueft: "Dieser Entwurf ist nicht geprüft und nicht veröffentlicht. Bitte vor dem Versand prüfen.",
+  pruefstandOffen: "Prüfstand: noch nicht fachlich geprüft und nicht muttersprachlich freigegeben.",
   uebersetzungFehlt: "Eine Übersetzung ist für eigene Stichworte derzeit nicht verfügbar; gezeigt wird die deutsche Fassung.",
   eingabe: "Bitte eine Vorlage und die verlangten Angaben wählen oder Stichworte schreiben (3 bis 200 Zeichen).",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
@@ -90,27 +112,49 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
   if (modellFertig && (!modellKenn || modellKenn.kiGestuetzt !== true || modellKenn.entwurf !== true || modellKenn.veroeffentlicht === true)) {
     return <p role="status">{WERKSTATT_TEXTE.fehler}</p>;
   }
-  const uebersHinweis = e.uebersetzung && typeof e.uebersetzung === "object"
-    ? (e.uebersetzung.status === "nicht_verfuegbar"
-      ? WERKSTATT_TEXTE.uebersetzungFehlt
-      : (text(e.uebersetzung.hinweis) || (e.uebersetzung.geprueft === false ? UEBERSETZUNG_HINWEIS : "")))
-    : "";
+  const uebersObj = e.uebersetzung && typeof e.uebersetzung === "object" ? e.uebersetzung : null;
+  const uebersNichtVerfuegbar = !!uebersObj && uebersObj.status === "nicht_verfuegbar";
+  const fremdSpracheRoh = spracheAufloesen(e.sprache);
+  const fremdSprache = !uebersNichtVerfuegbar && Object.prototype.hasOwnProperty.call(FREMDSPRACHEN_HINWEISE, fremdSpracheRoh)
+    ? fremdSpracheRoh
+    : undefined;
+  const fremdInfo = fremdSprache ? FREMDSPRACHEN_HINWEISE[fremdSprache] : null;
+  const uebersGeprueft = uebersObj ? uebersObj.geprueft === true && UEBERSETZUNG_PRUEFSTAND.geprueft === true : false;
+  const uebersMuttersprachlich = uebersObj
+    ? uebersObj.muttersprachlichFreigegeben === true && UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben === true
+    : false;
+  const uebersHinweis = uebersNichtVerfuegbar
+    ? WERKSTATT_TEXTE.uebersetzungFehlt
+    : (fremdInfo || uebersObj
+      ? (text(uebersObj && uebersObj.hinweis) || (!uebersGeprueft ? UEBERSETZUNG_HINWEIS : ""))
+      : "");
   const aktuell = typeof bearbeitetText === "string" ? bearbeitetText : text(e.entwurf.text);
   const bearbeitet = aktuell !== text(e.entwurf.text);
   const h = e.herkunft && typeof e.herkunft === "object" ? herkunftKennzeichnung({ herkunft: e.herkunft.herkunft, bearbeitet }) : null;
   const liste = Array.isArray(e.empfaenger) ? e.empfaenger : [];
   const tagesvorlage = !!e.vorlage && ["schichtwechsel", "planaenderung", "dienstbeginn_erinnerung"].includes(e.vorlage.id);
-  const fremdSprache = typeof e.sprache === "string" && ["en", "pl", "tr"].includes(e.sprache) ? e.sprache : undefined;
   return (
     <div>
-      <h4 style={{ margin: "10px 0 4px" }}>{WERKSTATT_TEXTE.entwurf}</h4>
+      <h4 style={{ margin: "10px 0 4px" }}>
+        {WERKSTATT_TEXTE.entwurf}
+        {fremdInfo ? <> — <span lang={fremdSprache}>{`${fremdInfo.label} · ${fremdInfo.entwurfLabel}`}</span></> : null}
+      </h4>
       <p><strong>{WERKSTATT_TEXTE.betreff}:</strong> <span lang={fremdSprache}>{text(e.entwurf.betreff)}</span></p>
       <Field label={WERKSTATT_TEXTE.text}>
         <textarea className="inp" rows={6} lang={fremdSprache} style={{ width: "100%", boxSizing: "border-box" }} value={aktuell} onChange={(ev) => onText && onText(ev.target.value)} />
       </Field>
       {h && h.text ? <p role="note">{h.text}</p> : null}
       {modellFertig && modellKenn.geprueft === false ? <p role="note">{WERKSTATT_TEXTE.entwurfUngeprueft}</p> : null}
-      {uebersHinweis ? <p role="note">{uebersHinweis}</p> : null}
+      {uebersHinweis ? (
+        <div
+          role="note"
+          data-uebersetzung-geprueft={fremdInfo ? String(uebersGeprueft) : undefined}
+          data-muttersprachlich-freigegeben={fremdInfo ? String(uebersMuttersprachlich) : undefined}
+        >
+          <p lang="de">{uebersHinweis}{fremdInfo && !uebersGeprueft ? ` ${WERKSTATT_TEXTE.pruefstandOffen}` : ""}</p>
+          {fremdInfo && !uebersGeprueft ? <p lang={fremdSprache}>{fremdInfo.hinweis}</p> : null}
+        </div>
+      ) : null}
       {e.original && typeof e.original === "object" ? <details><summary>{WERKSTATT_TEXTE.original}</summary><p lang="de">{text(e.original.betreff)}</p><p lang="de">{text(e.original.text)}</p></details> : null}
       <Btn onClick={() => onKopieren && onKopieren(aktuell)}>{WERKSTATT_TEXTE.kopieren}</Btn>
       {kopiert ? <span role="status"> {WERKSTATT_TEXTE.kopiert}</span> : null}
@@ -133,6 +177,10 @@ export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eing
   const vorlagen = Array.isArray(katalog && katalog.vorlagen) ? katalog.vorlagen : [];
   const vorlage = vorlagen.find((v) => v && v.id === eingaben.vorlage) || null;
   const sprachen = Array.isArray(katalog && katalog.sprachen) ? katalog.sprachen.filter((s) => SPRACHEN[s]) : ["de"];
+  const auswahlFremd = sprachen.includes(eingaben.sprache) && Object.prototype.hasOwnProperty.call(FREMDSPRACHEN_HINWEISE, eingaben.sprache)
+    ? eingaben.sprache
+    : null;
+  const auswahlInfo = auswahlFremd ? FREMDSPRACHEN_HINWEISE[auswahlFremd] : null;
   const liste = (a) => (Array.isArray(a) ? a.filter((x) => x && (typeof x.id === "string" || typeof x.id === "number")) : []);
   const braucht = (p) => !!vorlage && Array.isArray(vorlage.parameter) && vorlage.parameter.includes(p);
   return (
@@ -173,6 +221,17 @@ export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eing
             </Sel>
           </Field>) : null}
       </div>
+      {auswahlInfo ? (
+        <div
+          role="note"
+          data-sprache-auswahl={auswahlFremd}
+          data-uebersetzung-geprueft={String(UEBERSETZUNG_PRUEFSTAND.geprueft)}
+          data-muttersprachlich-freigegeben={String(UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben)}
+        >
+          <p lang="de">{UEBERSETZUNG_HINWEIS} {WERKSTATT_TEXTE.pruefstandOffen}</p>
+          <p lang={auswahlFremd}>{`${auswahlInfo.label} · ${auswahlInfo.entwurfLabel}: ${auswahlInfo.hinweis}`}</p>
+        </div>
+      ) : null}
       <Btn onClick={onLos} disabled={busy}>{WERKSTATT_TEXTE.knopf}</Btn>
       <p role="status" aria-live="polite">{busy ? WERKSTATT_TEXTE.wartet : meldung}</p>
       <WerkstattEntwurf rolle={rolle} ergebnis={ergebnis} bearbeitetText={bearbeitetText} kopiert={kopiert} onText={onText} onKopieren={onKopieren} />

@@ -23,7 +23,6 @@ import {
   AKTUELLE_PREISVERSION,
   FREIMONATE_VARIANTEN,
   PREISVERSIONEN,
-  PREISVERSION_2027,
   PREISVERSION_BE02,
   aktivePreisversionId,
   datumGueltig,
@@ -985,7 +984,7 @@ function snapshotLeckPruefen(obj) {
  * @param {any} versionDaten
  */
 export function oeffentlichenSnapshotErstellen(versionDaten) {
-  const v = versionDaten && istObjekt(versionDaten) ? versionDaten : PREISVERSIONEN[PREISVERSION_2027];
+  const v = versionDaten && istObjekt(versionDaten) ? versionDaten : PREISVERSIONEN[AKTUELLE_PREISVERSION];
   if (hatOffenesBuchungsGate(v)) {
     throw new Error("Snapshot abgelehnt: buchungAktiv/buchung_aktiv muss false bleiben (Gate geschlossen).");
   }
@@ -1031,8 +1030,8 @@ export function oeffentlichenSnapshotErstellen(versionDaten) {
   });
 
   const snapshot = {
-    version: String(v.id || PREISVERSION_2027),
-    gueltigAb: String(v.gueltigAb || PREISVERSION_2027),
+    version: String(v.id || AKTUELLE_PREISVERSION),
+    gueltigAb: String(v.gueltigAb || AKTUELLE_PREISVERSION),
     tarife: standardTarife,
     individual: { ...INDIVIDUAL_PUBLIC },
     pakete,
@@ -1429,7 +1428,7 @@ function snapshotProjizieren(snap) {
       : (istObjekt(snap.pakete) ? snap.pakete : {});
     return oeffentlichenSnapshotErstellen({
       ...snap,
-      id: snap.version || snap.id || PREISVERSION_2027,
+      id: snap.version || snap.id || AKTUELLE_PREISVERSION,
       pakete: paketeMap,
     });
   } catch {

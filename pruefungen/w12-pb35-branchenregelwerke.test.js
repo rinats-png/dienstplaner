@@ -50,6 +50,7 @@ import {
   vorlageKlonen,
 } from "../server/lib/branchenregelwerke.mjs";
 import { regelsatzPruefen } from "../server/lib/regelbaukasten-erweitert.mjs";
+import { PEBEM_STANDARD_VERSIONEN, PEBEM_VERSORGUNGSFORMEN } from "../server/lib/modul-pebem.mjs";
 import { BranchenregelwerkeEditor } from "../src/ansichten/BranchenregelwerkeEditor.jsx";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -475,7 +476,25 @@ describe("PB-35 HTTP /api/branchenregelwerke: RBAC, Mandantenisolation, CSRF, 2F
       expect(r.status).toBe(200);
       expect(r.daten.vorlagen).toHaveLength(2);
       expect(r.daten.arbzgGrenzen.ruhezeitMinStunden).toBe(ARBZG_HARTE_GRENZEN.ruhezeitMinStunden);
+      expect(r.daten.pebem).toMatchObject({
+        rechtsgrundlage: "§ 113c SGB XI (PeBeM)",
+        schreibbar: false,
+        sperrt: false,
+        pruefstatus: "vorlaeufig",
+        versorgungsformen: [...PEBEM_VERSORGUNGSFORMEN],
+      });
+      expect(r.daten.pebem.standardVersionen).toEqual(PEBEM_STANDARD_VERSIONEN);
+      const std = r.daten.pebem.standardVersionen[0];
+      expect(std.pruefstatus).toBe("vorlaeufig");
+      for (const feld of ["gueltigVon", "gueltigBis", "bundesland", "stand", "geprueftAm", "anhaltswerte", "fachkraftAnteilZiel"]) {
+        expect(std[feld], feld).toBeNull();
+      }
     }
+    expect((await anfrage("/api/branchenregelwerke", {
+      methode: "POST",
+      token: x.lA,
+      rumpf: { aktion: "pebem", daten: {} },
+    })).status).toBe(422);
     expect((await anfrage("/api/branchenregelwerke", { token: x.lA })).daten.darfSchreiben).toBe(true);
     expect((await anfrage("/api/branchenregelwerke", { token: x.pA })).daten.darfSchreiben).toBe(false);
     expect((await anfrage("/api/branchenregelwerke", { token: x.brA })).daten.darfSchreiben).toBe(false);
@@ -630,5 +649,15 @@ describe("PB-35 UI BranchenregelwerkeEditor (Crystal 1.5, SSR, Barrierefreiheit)
     expect(avrHtml).not.toMatch(/\b(?:PB-35|W12|Crystal\s+1\.\d|Version\s+\d|v\d+\.\d+)\b/i);
     expect(ohneKommentar).not.toMatch(/window\.(?:confirm|prompt)\s*\(/);
     expect(ohneKommentar).toMatch(/p0-aktionen/);
+  });
+
+  it("hält die Andockpunkte A1–A3 im Kommentar von branchenkatalog.mjs aktuell (ohne Regeländerung)", async () => {
+    const katalog = await readFile(path.join(WURZEL, "server/lib/branchenkatalog.mjs"), "utf8");
+    const kopf = katalog.split("import ")[0];
+    expect(kopf).toContain("alle drei in diesem Stand umgesetzt");
+    expect(kopf).not.toContain("nicht in diesem Stand");
+    expect(kopf).toContain("A1  Umgesetzt:");
+    expect(kopf).toContain("A2  Umgesetzt:");
+    expect(kopf).toContain("A3  Umgesetzt:");
   });
 });

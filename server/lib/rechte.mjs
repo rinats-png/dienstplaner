@@ -89,7 +89,7 @@ import { bereichsplanZusammen, bereichsPlanSchicht, bereichsprotokollEintrag, be
 import { createHash } from "node:crypto";
 import { fallAusAbwesenheit, svZustaendig, krankSchrittErlaubt, krankmeldungMitteilungen } from "./krankmeldung.mjs";
 import { klaerungFuerRolle, KLAERUNG_ROLLEN } from "./klaerung.mjs";
-import { ausschreibungDerEinheit, eintragDerEinheit, bestandSichtBetreiber, bestandSicht, SICHT_ROLLEN, schichtKontext, schichtPersonSicht, betriebSichtSchicht, betriebsmittelGekuerzt, OBEN_FELDER,
+import { ausschreibungDerEinheit, eintragDerEinheit, bestandSichtBetreiber, bestandSicht, SICHT_ROLLEN, schichtKontext, schichtPersonSicht, betriebSichtSchicht, betriebsmittelGekuerzt, rotationSchichtGekuerzt, OBEN_FELDER,
   betriebSichtVoll, VOLL_BETRIEB, PERSONENFELDER, VOLL_PERSON, zugehoerigkeitsAbschnitte, entwurfLesesicht,
   NUR_LEITUNG_FELDER, siehtLeitungsfelder } from "./sicht.mjs";
 import { urlaubsfelderWertFehler, URLAUB_UNGUELTIG_CODE, JAHRESANSPRUCH_FELD } from "./urlaubsanspruch.mjs";
@@ -1300,7 +1300,9 @@ function objektRueckfuellen(alt, neu, sicht, ich) {
 export function schichtRueckfuellen(altM, neuM, sitzung, sichtVorab = null) {
   if (!altM || !neuM || typeof neuM !== "object") return neuM;
   /* sichtVorab: dieselbe Sicht, schon berechnet (schichtVerborgenAlsUnbekannt) — einmal je Speichern. */
-  const sicht = sichtVorab || betriebSichtSchicht(altM, schichtSichtKontext(altM, sitzung));
+  const sichtCtx = schichtSichtKontext(altM, sitzung);
+  const sicht = sichtVorab || betriebSichtSchicht(altM, sichtCtx);
+  const rotationCtx = { ...sichtCtx, personen: new Map((altM.personen || []).filter(Boolean).map((p) => [String(p.id), p])) };
   const mitPersonen = personenRueckfuellen(altM, neuM, sitzung);
   const aus = {};
   for (const feld of new Set([...Object.keys(altM), ...Object.keys(neuM)])) {
@@ -1309,8 +1311,11 @@ export function schichtRueckfuellen(altM, neuM, sitzung, sichtVorab = null) {
        mitgeschickt wirkungslos, wie bei allen Rollen außer dem Betreiber. */
     if (VERTRAGSFELDER.includes(feld) || BETREIBERSTAMM.includes(feld)) { if (hat(altM, feld)) aus[feld] = altM[feld]; continue; }
     const a = altM[feld], v = sicht[feld];
-    /* Gekürzte Betriebsmittel (B-A2): verworfen wird alles außerhalb der Sicht, bevor zurückgefüllt wird. */
-    const n = feld === "betriebsmittel" ? betriebsmittelGekuerzt(a, neuM[feld]) : neuM[feld];
+    /* Gekürzte Betriebsmittel (B-A2) und Rotationseinträge (RO-3): verworfen wird außerhalb der Sicht bzw.
+       eine veraltete Tageskopie nach Mitternacht auf den gespeicherten Stand zurückgeführt. */
+    const n = feld === "betriebsmittel" ? betriebsmittelGekuerzt(a, neuM[feld])
+      : feld === "rotationen" ? rotationSchichtGekuerzt(a, neuM[feld], rotationCtx)
+        : neuM[feld];
     /* nicht mitgeschickt: verborgen, gekürzt oder weggelassen — der gespeicherte Stand */
     if (!hat(neuM, feld)) { if (hat(altM, feld)) aus[feld] = a; continue; }
     if (!hat(sicht, feld)) { aus[feld] = n; continue; }        // verborgenes Feld mitgeschickt

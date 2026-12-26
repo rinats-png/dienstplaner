@@ -147,12 +147,20 @@ function binaerZulaessig(binaer, namenSet) {
   return namenSet.has(posix.basename(binaer));
 }
 
+const PNG_SIGNATUR = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const TSV_KOPF_MUSTER = /^level\tpage_num\t/;
+const TSV_SEITEN_LUECKE_PX = 100;
+const TSV_MAX_KOORD = 1_000_000;
+const PNG_MAX_SEITE_PX = 12_000;
+const PNG_MAX_PIXEL = 64_000_000;
+
 /**
  * Führt ein externes Werkzeug strikt ohne Shell (`execFile`) mit Zeit-, Byte- und
  * Umgebungsgrenze aus. Gibt nie stderr-/stdout-Rohtexte in Fehlermeldungen zurück.
- * @returns {Promise<{ code: number, stdout: string, stderr: string }>}
+ * @returns {Promise<{ code: number, stdout: string | Buffer, stderr: string }>}
  */
-function standardExecFile(binaer, args, { input = null, fristMs = 30_000, maxBytes = 2_097_152, signal } = {}) {
+function standardExecFile(binaer, args, { input = null, fristMs = 30_000, maxBytes = 2_097_152, signal, encoding = "utf8" } = {}) {
+  const alsBuffer = encoding === "buffer";
   return new Promise((resolve, reject) => {
     if (signal && signal.aborted) {
       reject(new LokaleVerarbeitungFehler(LOKAL_CODES.FRIST));
@@ -165,7 +173,7 @@ function standardExecFile(binaer, args, { input = null, fristMs = 30_000, maxByt
         shell: false,
         timeout: fristMs,
         maxBuffer: maxBytes,
-        encoding: "utf8",
+        encoding: alsBuffer ? "buffer" : "utf8",
         windowsHide: true,
         signal,
         env: {
@@ -175,6 +183,10 @@ function standardExecFile(binaer, args, { input = null, fristMs = 30_000, maxByt
         },
       },
       (err, stdout, stderr) => {
+        const normStdout = alsBuffer
+          ? (Buffer.isBuffer(stdout) ? stdout : Buffer.from(String(stdout ?? ""), "binary"))
+          : String(stdout ?? "");
+        const normStderr = Buffer.isBuffer(stderr) ? stderr.toString("utf8") : String(stderr ?? "");
         if (err) {
           if (err.code === "ENOENT") {
             reject(new LokaleVerarbeitungFehler(LOKAL_CODES.WERKZEUG_FEHLT));
@@ -185,13 +197,13 @@ function standardExecFile(binaer, args, { input = null, fristMs = 30_000, maxByt
             return;
           }
           if (typeof err.code === "number") {
-            resolve({ code: err.code, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") });
+            resolve({ code: err.code, stdout: normStdout, stderr: normStderr });
             return;
           }
           reject(new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER));
           return;
         }
-        resolve({ code: 0, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") });
+        resolve({ code: 0, stdout: normStdout, stderr: normStderr });
       },
     );
     if (input !== null && child.stdin) {
@@ -199,6 +211,134 @@ function standardExecFile(binaer, args, { input = null, fristMs = 30_000, maxByt
       child.stdin.end(input);
     }
   });
+}
+
+/**
+ * Zerlegt einen von `pdftoppm -png` erzeugten PNG-Ausgabestrom im Arbeitsspeicher
+ * in einzelne vollständige PNG-Seiten (Signatur → IHDR → … → IEND), ohne Temp-Dateien.
+ * Fail-closed bei abgeschnittenen, fehlerhaften oder überzähligen Seiten.
+ * @param {Buffer} buf
+ * @param {number} seitenMax
+ * @param {boolean} strikt
+ * @returns {Buffer[]}
+ */
+function zerlegePngSeiten(buf, seitenMax, strikt) {
+  if (!Buffer.isBuffer(buf) || buf.length < 1) {
+    throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+  }
+  const hatSignaturAmStart = buf.length >= PNG_SIGNATUR.length
+    && buf.subarray(0, PNG_SIGNATUR.length).equals(PNG_SIGNATUR);
+  if (!hatSignaturAmStart) {
+    if (strikt || buf.indexOf(PNG_SIGNATUR) !== -1) {
+      throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+    }
+    return [buf];
+  }
+  /** @type {Buffer[]} */
+  const seiten = [];
+  let offset = 0;
+  while (offset < buf.length) {
+    if (offset + PNG_SIGNATUR.length > buf.length
+      || !buf.subarray(offset, offset + PNG_SIGNATUR.length).equals(PNG_SIGNATUR)) {
+      throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+    }
+    const start = offset;
+    offset += PNG_SIGNATUR.length;
+    let chunkNr = 0;
+    let beendet = false;
+    while (offset < buf.length) {
+      if (offset + 12 > buf.length) {
+        throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+      }
+      const len = buf.readUInt32BE(offset);
+      const typ = buf.subarray(offset + 4, offset + 8).toString("latin1");
+      if (offset + 12 + len > buf.length) {
+        throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+      }
+      if (chunkNr === 0) {
+        if (typ !== "IHDR" || len !== 13) {
+          throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+        }
+        const width = buf.readUInt32BE(offset + 8);
+        const height = buf.readUInt32BE(offset + 12);
+        if (width < 1 || height < 1 || width > PNG_MAX_SEITE_PX || height > PNG_MAX_SEITE_PX || width * height > PNG_MAX_PIXEL) {
+          throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+        }
+      }
+      chunkNr += 1;
+      offset += 12 + len;
+      if (typ === "IEND") {
+        if (len !== 0) {
+          throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+        }
+        seiten.push(buf.subarray(start, offset));
+        if (seiten.length > seitenMax) {
+          throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+        }
+        beendet = true;
+        break;
+      }
+    }
+    if (!beendet) {
+      throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+    }
+  }
+  if (seiten.length < 1) {
+    throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+  }
+  return seiten;
+}
+
+/**
+ * Führt Tesseract-TSV-Ausgaben mehrerer Seiten zusammen: eine Kopfzeile,
+ * fortlaufendes `page_num` und nicht überlappende `top`-Koordinaten.
+ * @param {readonly string[]} seitenTsvs
+ * @returns {string}
+ */
+function tsvSeitenZusammenfuehren(seitenTsvs) {
+  if (seitenTsvs.length === 1) return String(seitenTsvs[0] ?? "");
+  let kopfzeile = null;
+  const ausgabe = [];
+  let topOffset = 0;
+  for (let i = 0; i < seitenTsvs.length; i += 1) {
+    const seiteNr = i + 1;
+    const zeilen = String(seitenTsvs[i] ?? "").replace(/\r\n/g, "\n").split("\n");
+    let seitenMaxUnten = 0;
+    let hatDatenZeile = false;
+    for (const z of zeilen) {
+      if (!z.trim()) continue;
+      if (TSV_KOPF_MUSTER.test(z)) {
+        if (kopfzeile === null) kopfzeile = z;
+        continue;
+      }
+      const teile = z.split("\t");
+      if (teile.length >= 12) {
+        if (!hatDatenZeile && topOffset > TSV_MAX_KOORD) {
+          throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+        }
+        hatDatenZeile = true;
+        teile[1] = String(seiteNr);
+        const top = Number(teile[7]);
+        const height = Number(teile[9]);
+        if (!Number.isFinite(top) || top < 0 || top > TSV_MAX_KOORD) {
+          throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+        }
+        const verschoben = top + topOffset;
+        if (!Number.isFinite(verschoben) || verschoben > TSV_MAX_KOORD) {
+          throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+        }
+        const hWert = Number.isFinite(height) && height >= 0 && height <= TSV_MAX_KOORD ? height : 0;
+        if (top + hWert > seitenMaxUnten) seitenMaxUnten = top + hWert;
+        teile[7] = String(verschoben);
+        ausgabe.push(teile.join("\t"));
+      }
+    }
+    if (hatDatenZeile) {
+      const rohOffset = topOffset + seitenMaxUnten + TSV_SEITEN_LUECKE_PX;
+      topOffset = Number.isFinite(rohOffset) ? rohOffset : TSV_MAX_KOORD + 1;
+    }
+  }
+  return (kopfzeile !== null ? [kopfzeile, ...ausgabe] : ausgabe).join("\n");
 }
 
 /**
@@ -300,7 +440,7 @@ export function erzeugeClamAvScannerAdapter(o = {}) {
  *   pdftotext?: string,
  *   pdftoppm?: string,
  *   tesseract?: string,
- *   ausfuehren?: ((binaer: string, args: readonly string[], opts: any) => Promise<{ code: number, stdout?: string, stderr?: string }>) | null,
+ *   ausfuehren?: ((binaer: string, args: readonly string[], opts: any) => Promise<{ code: number, stdout?: string | Buffer | Uint8Array, stderr?: string }>) | null,
  *   fristMs?: number,
  *   seitenMax?: number,
  *   maxAusgabeBytes?: number,
@@ -327,12 +467,19 @@ export function erzeugeLokaleOcrEngine(o = {}) {
     if (!ERLAUBTE_MIMES.has(mime) || !(bytes instanceof Uint8Array) || bytes.length < 1) {
       throw new LokaleVerarbeitungFehler(LOKAL_CODES.EINGABE_UNGUELTIG);
     }
-    if (signal && signal.aborted) throw new LokaleVerarbeitungFehler(LOKAL_CODES.FRIST);
+    const fristStart = Date.now();
+    const restFrist = () => {
+      if (signal && signal.aborted) throw new LokaleVerarbeitungFehler(LOKAL_CODES.FRIST);
+      const rest = fristStart + fristMs - Date.now();
+      if (rest <= 0) throw new LokaleVerarbeitungFehler(LOKAL_CODES.FRIST);
+      return rest;
+    };
+    restFrist();
     const kopie = Buffer.from(bytes);
 
     if (mime === "application/pdf") {
       const pdfRes = await run(pdftotext, ["-layout", "-enc", "UTF-8", "-l", String(seitenMax), "-", "-"], {
-        input: kopie, fristMs, maxBytes, signal,
+        input: kopie, fristMs: restFrist(), maxBytes, signal,
       });
       if (!istObjekt(pdfRes) || pdfRes.code !== 0) {
         throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
@@ -341,25 +488,53 @@ export function erzeugeLokaleOcrEngine(o = {}) {
       if (text.trim().length > 0) {
         return { format: "text", inhalt: text, quelle: "pdftotext" };
       }
-      /* Kein eingebetteter Textlayer: Rasterisierung & Tesseract-OCR (lokal). */
+      /* Kein eingebetteter Textlayer: Rasterisierung & seitenweise Tesseract-OCR (lokal, ohne Temp-Dateien). */
       const ppmRes = await run(pdftoppm, ["-png", "-r", "200", "-l", String(seitenMax), "-", "-"], {
-        input: kopie, fristMs, maxBytes: maxBytes * 4, signal,
+        input: kopie, fristMs: restFrist(), maxBytes: maxBytes * 4, signal, encoding: "buffer",
       });
       if (!istObjekt(ppmRes) || ppmRes.code !== 0 || !ppmRes.stdout) {
         throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
       }
-      const ocrRes = await run(tesseract, ["stdin", "stdout", "-l", "deu", "--psm", "6", "tsv"], {
-        input: Buffer.isBuffer(ppmRes.stdout) ? ppmRes.stdout : Buffer.from(String(ppmRes.stdout), "binary"),
-        fristMs, maxBytes, signal,
-      });
-      if (!istObjekt(ocrRes) || ocrRes.code !== 0) {
+      const ppmBuf = Buffer.isBuffer(ppmRes.stdout)
+        ? ppmRes.stdout
+        : ppmRes.stdout instanceof Uint8Array
+          ? Buffer.from(ppmRes.stdout)
+          : Buffer.from(String(ppmRes.stdout), "binary");
+      const seiten = zerlegePngSeiten(ppmBuf, seitenMax, run === standardExecFile);
+      const seitenTsvs = [];
+      let gesamtRohBytes = 0;
+      for (const seitenPng of seiten) {
+        const restBytes = maxBytes - gesamtRohBytes;
+        if (restBytes <= 0) {
+          throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+        }
+        const ocrRes = await run(tesseract, ["stdin", "stdout", "-l", "deu", "--psm", "6", "tsv"], {
+          input: seitenPng,
+          fristMs: restFrist(),
+          maxBytes: restBytes,
+          signal,
+        });
+        if (!istObjekt(ocrRes) || ocrRes.code !== 0) {
+          throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+        }
+        const seitenText = Buffer.isBuffer(ocrRes.stdout)
+          ? ocrRes.stdout.toString("utf8")
+          : String(ocrRes.stdout ?? "");
+        gesamtRohBytes += Buffer.byteLength(seitenText, "utf8");
+        if (gesamtRohBytes > maxBytes) {
+          throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+        }
+        seitenTsvs.push(seitenText);
+      }
+      const gesamtTsv = tsvSeitenZusammenfuehren(seitenTsvs);
+      if (Buffer.byteLength(gesamtTsv, "utf8") > maxBytes) {
         throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
       }
-      return { format: "tsv", inhalt: String(ocrRes.stdout ?? ""), quelle: "tesseract" };
+      return { format: "tsv", inhalt: gesamtTsv, quelle: "tesseract" };
     }
 
     const ocrRes = await run(tesseract, ["stdin", "stdout", "-l", "deu", "--psm", "6", "tsv"], {
-      input: kopie, fristMs, maxBytes, signal,
+      input: kopie, fristMs: restFrist(), maxBytes, signal,
     });
     if (!istObjekt(ocrRes) || ocrRes.code !== 0) {
       throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);

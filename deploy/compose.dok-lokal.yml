@@ -24,6 +24,10 @@ services:
     networks:
       - proxy
       - dok-isoliert
+    environment:
+      CENTRIC_ALTPLAN_CLAMAV_HOST: "clamav"
+      CENTRIC_ALTPLAN_CLAMAV_PORT: "3310"
+      CENTRIC_ALTPLAN_OCR_URL: "http://ocr-lokal:8080/ocr"
 
   clamav:
     image: ghcr.io/rinats-png/clamav-lokal@${CLAMAV_DIGEST:?CLAMAV_DIGEST fehlt - nur freigegebener Digest}

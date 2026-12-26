@@ -11,6 +11,8 @@
    - Ehrlichen Prüfstand (strukturGeprueft: true, geprueft: false, muttersprachlichFreigegeben: false)
    ========================================================================== */
 import { describe, it, expect } from "vitest";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   NACHRICHTEN_SPRACHEN,
   ERLAUBTE_VORLAGEN_PLATZHALTER,
@@ -34,6 +36,12 @@ import {
   FREITEXT_VORLAGE,
   F5_GRENZEN,
 } from "../server/lib/intelligence/funktionen/nachrichten-werkstatt.mjs";
+import {
+  FREMDSPRACHEN_HINWEISE,
+  WERKSTATT_TEXTE,
+  WerkstattEntwurf,
+  WerkstattFormular,
+} from "../src/ansichten/intelligence/NachrichtenWerkstatt.jsx";
 import { betrieb, bestand, S } from "./intelligence-gateway-fixture.mjs";
 
 const AN = { prozess: () => "an", laufzeit: () => "an" };
@@ -284,5 +292,92 @@ describe("P30-W01 / ID 82: HTML- und Steuerzeichen-Escaping sowie Abweisung im K
       expect(r.grund, stichworte).toBe("eingabe_gesperrt");
       expect(r.entwurf, stichworte).toBeUndefined();
     }
+  });
+});
+
+describe("P30-W01 / ID 82: F5 UI lang-Barrierefreiheit & lokalisierte Hinweise (de/en/pl/tr)", () => {
+  const katalog = {
+    verfuegbar: true,
+    sprachen: [...NACHRICHTEN_SPRACHEN],
+    stichworte: { min: 3, max: 200 },
+    vorlagen: [{ id: "planaenderung", titel: "Planänderung", parameter: ["datum", "einheit"] }],
+  };
+  const formular = (sprache) => renderToStaticMarkup(h(WerkstattFormular, {
+    rolle: "leitung",
+    katalog,
+    einheiten: [{ id: "e1", name: "Bereich Nord" }],
+    dienstarten: [],
+    eingaben: { vorlage: "planaenderung", datum: "2026-11-04", monat: "", dienstart: "", einheit: "e1", stichworte: "", sprache },
+    busy: false,
+    meldung: "",
+    ergebnis: null,
+    kopiert: false,
+    onEingabe() {},
+    onLos() {},
+    onText() {},
+    onKopieren() {},
+  }));
+
+  it("hält FREMDSPRACHEN_HINWEISE vollständig, unveränderlich und sauber für en/pl/tr", () => {
+    expect(Object.isFrozen(FREMDSPRACHEN_HINWEISE)).toBe(true);
+    expect(Object.keys(FREMDSPRACHEN_HINWEISE).sort()).toEqual(["en", "pl", "tr"]);
+    for (const sprache of ["en", "pl", "tr"]) {
+      const eintrag = FREMDSPRACHEN_HINWEISE[sprache];
+      expect(Object.isFrozen(eintrag), sprache).toBe(true);
+      for (const feld of ["label", "entwurfLabel", "hinweis"]) {
+        expect(eintrag[feld].trim().length, `${sprache}:${feld}`).toBeGreaterThan(0);
+        expect(enthaeltSteuerOderHtml(eintrag[feld]), `${sprache}:${feld}`).toBe(false);
+        expect(eintrag[feld], `${sprache}:${feld}`).not.toMatch(/\bKI\b|Intelligence|Senden|Versenden|Abschicken/);
+      }
+    }
+  });
+
+  it("WerkstattFormular zeigt lokalisierten Hinweis + deutsches Chrome-Label bei en/pl/tr, nicht bei de", () => {
+    const deHtml = formular("de");
+    expect(deHtml).not.toContain("data-sprache-auswahl=");
+    expect(deHtml).not.toContain(WERKSTATT_TEXTE.pruefstandOffen);
+
+    for (const sprache of ["en", "pl", "tr"]) {
+      const html = formular(sprache);
+      const info = FREMDSPRACHEN_HINWEISE[sprache];
+      expect(html, sprache).toContain(`data-sprache-auswahl="${sprache}"`);
+      expect(html, sprache).toContain('data-uebersetzung-geprueft="false"');
+      expect(html, sprache).toContain('data-muttersprachlich-freigegeben="false"');
+      expect(html, sprache).toContain(`<p lang="de">${UEBERSETZUNG_HINWEIS} ${WERKSTATT_TEXTE.pruefstandOffen}</p>`);
+      expect(html, sprache).toContain(`<p lang="${sprache}">${info.label} · ${info.entwurfLabel}: ${info.hinweis}</p>`);
+    }
+  });
+
+  it("WerkstattEntwurf setzt lang-Attribute, behält deutschen Hinweis und bleibt fail-closed ungeprüft", async () => {
+    for (const sprache of ["en", "pl", "tr"]) {
+      const antwort = await ruf({ ...BASIS_ANFRAGE.planaenderung, sprache });
+      const info = FREMDSPRACHEN_HINWEISE[sprache];
+      const html = renderToStaticMarkup(h(WerkstattEntwurf, { rolle: "leitung", ergebnis: antwort }));
+      expect(html, sprache).toContain(`<span lang="${sprache}">${info.label} · ${info.entwurfLabel}</span>`);
+      expect(html, sprache).toContain(`<span lang="${sprache}">${antwort.entwurf.betreff}</span>`);
+      expect(html, sprache).toMatch(new RegExp(`<textarea[^>]*lang="${sprache}"`));
+      expect(html, sprache).toContain('data-uebersetzung-geprueft="false"');
+      expect(html, sprache).toContain('data-muttersprachlich-freigegeben="false"');
+      expect(html, sprache).toContain(`<p lang="de">${UEBERSETZUNG_HINWEIS} ${WERKSTATT_TEXTE.pruefstandOffen}</p>`);
+      expect(html, sprache).toContain(`<p lang="${sprache}">${info.hinweis}</p>`);
+      expect(html, sprache).toContain(`<p lang="de">${antwort.original.betreff}</p>`);
+
+      const gefaelscht = {
+        ...antwort,
+        uebersetzung: { ...antwort.uebersetzung, geprueft: true, muttersprachlichFreigegeben: true },
+      };
+      const htmlGefaelscht = renderToStaticMarkup(h(WerkstattEntwurf, { rolle: "leitung", ergebnis: gefaelscht }));
+      expect(htmlGefaelscht, `${sprache}:spoof`).toContain('data-uebersetzung-geprueft="false"');
+      expect(htmlGefaelscht, `${sprache}:spoof`).toContain('data-muttersprachlich-freigegeben="false"');
+      expect(htmlGefaelscht, `${sprache}:spoof`).toContain(WERKSTATT_TEXTE.pruefstandOffen);
+      expect(htmlGefaelscht, `${sprache}:spoof`).toContain(`<p lang="${sprache}">${info.hinweis}</p>`);
+    }
+
+    const fallback = await ruf({ vorlage: "freitext", stichworte: "Teamsitzung morgen", sprache: "en" });
+    const htmlFallback = renderToStaticMarkup(h(WerkstattEntwurf, { rolle: "leitung", ergebnis: fallback }));
+    expect(htmlFallback).toContain(WERKSTATT_TEXTE.uebersetzungFehlt);
+    expect(htmlFallback).not.toContain('lang="en"');
+    expect(htmlFallback).not.toContain(FREMDSPRACHEN_HINWEISE.en.hinweis);
+    expect(htmlFallback).not.toContain("data-uebersetzung-geprueft=");
   });
 });

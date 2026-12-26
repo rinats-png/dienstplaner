@@ -44,7 +44,9 @@ import { abschlussEintrag } from "./monatsabschluss-stand.mjs";
 import { RUECKBLICK_TAGE } from "./zeiterfassung.mjs";
 import { istBetriebsSchluessel, istMonatsSchluessel } from "./isteinfrieren.mjs";
 import { anheftungenLesen } from "./engine/anheften.mjs";
+import { kalendertagEcht } from "./betriebszeit.mjs";
 import { postenIdsVon } from "./modul-posten.mjs";
+import { rotationWirksam } from "./modul-rotation.mjs";
 import { EINSATZ_UEBER, abschnitteUeberlagern, betriebMitEinsatz } from "./einsatz-ueberlagerung.mjs";
 import { KLEINGRUPPE_K, kleingruppeK } from "./kleingruppe.mjs";
 import { ENTWURFSMODELL_AN, betriebMarkiert } from "./entwurfsmodell.mjs";
@@ -847,6 +849,68 @@ function objekteEigene(w, ctx) {
 export const wachbuchEigene = (w, ctx) => objektFilter(w, (k, v) => (istObj(v) && gleich(v.vonId, ctx.ich) ? v : undefined));
 /* Rotation (modul-rotation.mjs): Einträge { "Kennung|von": Eintrag } der eigenen Person. */
 const rotationEigene = (w, ctx) => objektFilter(w, (k, v) => (istObj(v) && gleich(v.personId, ctx.ich) ? v : undefined));
+/* Rotation in der Sicht der Schichtverantwortung (RO-3): eigene Einträge unverändert; fremde Personen nur als wirksamer
+   (bei Wechsel: bestätigter) Eintrag „einsatz“ oder „zugehoerigkeit“ für die eigene, nutzbare Einheit am Tag `ctx.heute`
+   ohne `vermerk`, `pflicht` oder unbekannte Felder (Positivliste; fail-closed ohne Einheit, Person oder gültigen Tag). */
+const ROTATION_FELDER_EINSATZ_SV = Object.freeze(["id", "personId", "art", "einheitId", "von", "bis"]);
+const ROTATION_FELDER_WECHSEL_SV = Object.freeze(["id", "personId", "art", "einheitId", "von", "bis", "bestaetigt"]);
+function rotationSchichtEintrag(v) {
+  if (v.art === "einsatz") return nimm(v, ROTATION_FELDER_EINSATZ_SV);
+  if (v.art === "zugehoerigkeit") return nimm(v, ROTATION_FELDER_WECHSEL_SV);
+  return undefined;
+}
+function rotationSchichtKontextOk(ctx) {
+  if (!ctx || ohnePersonWert(ctx.ich)) return null;
+  const pool = ctx.pool instanceof Set ? ctx.pool : new Set();
+  const hatEigene = ((typeof ctx.eigene === "string" && ctx.eigene.trim() !== "" && ctx.eigene !== BR_BETRIEBSWEIT)
+    || (typeof ctx.eigene === "number" && Number.isFinite(ctx.eigene)))
+    && eigeneEinheitNutzbar(ctx.eigene, pool);
+  const heute = typeof ctx.heute === "string" && kalendertagEcht(ctx.heute) ? ctx.heute : null;
+  if (!hatEigene || !heute || !(ctx.personen instanceof Map)) return null;
+  return { heute };
+}
+function rotationSchicht(w, ctx) {
+  if (!istObj(w) || !ctx || ohnePersonWert(ctx.ich)) return {};
+  const kOk = rotationSchichtKontextOk(ctx);
+  return objektFilter(w, (k, v) => {
+    if (!istObj(v)) return undefined;
+    if (gleich(v.personId, ctx.ich)) return v;
+    if (!kOk) return undefined;
+    if (!rotationWirksam(v) || !eintragDerEinheit(v, ctx.eigene)) return undefined;
+    if (!ctx.personen.has(String(v.personId))) return undefined;
+    if (typeof v.von !== "string" || !kalendertagEcht(v.von)) return undefined;
+    if (v.bis !== undefined && v.bis !== null && (typeof v.bis !== "string" || !kalendertagEcht(v.bis))) return undefined;
+    if (v.von > kOk.heute || (v.bis !== undefined && v.bis !== null && v.bis < kOk.heute)) return undefined;
+    return rotationSchichtEintrag(v);
+  });
+}
+/** Rückschreiben gekürzter Rotationseinträge (analog betriebsmittelGekuerzt, z. B. Tageswechsel nach Mitternacht):
+    nur für fremde, wirksame Einträge der eigenen Einheit mit gültigem `von <= heute` wird eine exakt der
+    Positivlisten-Projektion entsprechende Kopie auf den gespeicherten Stand (inkl. `vermerk`) zurückgeführt. */
+export function rotationSchichtGekuerzt(gespeichert, geschickt, ctx) {
+  if (!istObj(gespeichert) || !istObj(geschickt)) return geschickt;
+  const kOk = rotationSchichtKontextOk(ctx);
+  if (!kOk) return geschickt;
+  const aus = {};
+  for (const [k, neu] of Object.entries(geschickt)) {
+    if (!Object.prototype.hasOwnProperty.call(gespeichert, k)) { aus[k] = neu; continue; }
+    const alt = gespeichert[k];
+    if (!istObj(alt) || !istObj(neu) || gleich(alt.personId, ctx.ich)) { aus[k] = neu; continue; }
+    if (!rotationWirksam(alt) || !eintragDerEinheit(alt, ctx.eigene) || !ctx.personen.has(String(alt.personId))) { aus[k] = neu; continue; }
+    if (typeof alt.von !== "string" || !kalendertagEcht(alt.von) || alt.von > kOk.heute) { aus[k] = neu; continue; }
+    if (alt.bis !== undefined && alt.bis !== null && (typeof alt.bis !== "string" || !kalendertagEcht(alt.bis))) { aus[k] = neu; continue; }
+    const proj = rotationSchichtEintrag(alt);
+    if (!proj) { aus[k] = neu; continue; }
+    const projKeys = Object.keys(proj).sort();
+    const neuKeys = Object.keys(neu).sort();
+    if (projKeys.length === neuKeys.length && projKeys.every((f, i) => f === neuKeys[i] && neu[f] === proj[f])) {
+      aus[k] = alt;
+    } else {
+      aus[k] = neu;
+    }
+  }
+  return aus;
+}
 
 export const BETRIEB = {
   /* Stammdaten und Regelwerk — ohne sie rechnet kein Plan. */
@@ -959,7 +1023,8 @@ export const BETRIEB = {
   funktionsbereiche: [WEG, WEG],
   funktionsPlan: [R(eigenOhneEntwurf), WEG],
   /* Rotation (WP-19, modul-rotation.mjs): Einsätze und Zugehörigkeitswechsel je Person, Form „Kennung|von“ — Beschäftigte
-     und Schichtverantwortung nur die eigenen Einträge (tagesgenaue Sicht fremder Personen offen, RO-3), Betriebsrat nichts. */
+     nur die eigenen Einträge, Schichtverantwortung zusätzlich wirksame (bestätigte) Einträge der eigenen Einheit am Tag
+     ohne Vermerk/Freitext (SCHICHT unten, RO-3), Betriebsrat nichts. */
   rotationen: [R(rotationEigene), WEG],
   /* Pflegequalifikation (WP-19, modul-pflegequal.mjs): Niveaus je Betrieb (Konfiguration, keine Personendaten). Fail-closed. */
   pflegeNiveaus: [WEG, WEG],
@@ -1618,6 +1683,8 @@ Object.assign(SCHICHT, {
   wechselPlan: R(schichtSchluessel(["eigen", "bereich"])),
   /* Wachbuch (WP-19, W4 a+b): nur Einträge der eigenen Einheit (nie Pool, nie ohne Einheit). */
   wachbuch: R((w, ctx) => objektFilter(w, (k, v) => (istObj(v) && eigeneEinheitNutzbar(ctx.eigene, ctx.pool) && eintragDerEinheit(v, ctx.eigene) ? v : undefined))),
+  /* Rotation (WP-19, RO-3): eigene Einträge unverändert; fremde Personen nur wirksame Einträge der eigenen Einheit am Tag. */
+  rotationen: R(rotationSchicht),
   sondereinsaetze: R(schichtSondereinsaetze),
   dienstbuch: R(nurEigeneEinheit), uebergaben: R(nurEigeneEinheit),
   /* Totes Feld (keine Ansicht liest oder schreibt es) — nicht ausliefern (C3). */

@@ -167,7 +167,16 @@ describe("FEHL-02-A: deploy/compose.dok-lokal.yml Struktur & Härtung", () => {
     expect(ocr).toMatch(/OMP_THREAD_LIMIT:\s*"1"/);
     expect(ocr).toMatch(/TESSERACT_LANG:\s*"deu"/);
     expect(web).toMatch(/^ {4}networks:\s*\n {6}-\s*proxy\s*\n {6}-\s*dok-isoliert\s*$/m);
-    expect(web).not.toMatch(/environment\s*:/);
+    const envMatches = web.match(/^ {4}environment:\s*$/gm) || [];
+    expect(envMatches).toHaveLength(1);
+    const envBlock = web.split(/^ {4}environment:\s*$/m)[1].split(/^ {4}[a-zA-Z0-9_-]+:/m)[0];
+    const envZeilen = envBlock.split("\n").filter((z) => z.trim() !== "");
+    expect(envZeilen).toEqual([
+      '      CENTRIC_ALTPLAN_CLAMAV_HOST: "clamav"',
+      '      CENTRIC_ALTPLAN_CLAMAV_PORT: "3310"',
+      '      CENTRIC_ALTPLAN_OCR_URL: "http://ocr-lokal:8080/ocr"',
+    ]);
+    expect(web).not.toMatch(/ALTPLAN_UPLOAD_AN|CENTRIC_ALTPLAN_UPLOAD_LOKAL|SECRET|TOKEN|PASSWORD|PASSWORT|API_KEY/i);
   });
 
   it("lässt ALTPLAN_UPLOAD_AN=false, Basis-deploy/compose.yml-Pins und .env.example-Vorgaben unangetastet", () => {

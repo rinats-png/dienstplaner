@@ -513,8 +513,8 @@ describe("Wächter (Befund §4.1): Zugangs- und Wiederherstellungsinformationen 
     const nutzer = [];
     for (const d of dateien) {
       if (d === "server/lib/post.mjs" || d === "server/lib/post-smtp.mjs") continue;
-      /* sidecar.mjs nutzt node:net ausschließlich für lokales ClamAV TCP INSTREAM (kein Mailversand). */
-      if (d === "server/lib/intelligence/lokal-dokument/sidecar.mjs") {
+      /* sidecar.mjs und altplan-upload.mjs nutzen node:net ausschließlich für lokales ClamAV/Sidecar TCP (kein Mailversand). */
+      if (d === "server/lib/intelligence/lokal-dokument/sidecar.mjs" || d === "server/funktionen/altplan-upload.mjs") {
         const sq = await readFile(path.join(WURZEL, d), "utf8");
         expect(sq).not.toMatch(/post(-smtp)?\.mjs|api\.resend\.com|\bsendeSmtp\b|\bbaueNachricht\b|MAIL FROM|RCPT TO/i);
         continue;

@@ -12,13 +12,16 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import {
   EICAR_SHA256,
   INVARIANTE_CODES,
+  OVERLAY_APP_SERVICES,
+  OVERLAY_EXTERNE_NETZE,
+  REPO_WURZEL,
   STANDARD_COMPOSE_PFAD,
   argsAuswerten,
   dokSidecarPruefungAusfuehren,
@@ -253,6 +256,136 @@ describe("P27-W06 — Dokument-Sidecar Compose-Invarianten", () => {
       cliArgCode = err.code;
     }
     expect(cliArgCode).toBe(2);
+  });
+
+  it("prüft deploy/compose.dok-lokal.yml overlay-bewusst (0 Verletzungen) und bleibt bei Sidecar-/Netz-Verletzungen strikt", async () => {
+    expect(OVERLAY_APP_SERVICES).toEqual(["centric-dp-web"]);
+    expect(OVERLAY_EXTERNE_NETZE).toEqual(["proxy"]);
+    expect(argsAuswerten(["--overlay", "--json"])).toEqual({
+      ok: true,
+      composePfad: null,
+      json: true,
+      overlay: true,
+    });
+
+    const overlayPfad = path.join(REPO_WURZEL, STANDARD_COMPOSE_PFAD);
+    const overlayText = await readFile(overlayPfad, "utf8");
+
+    const dateiErg = await pruefeComposeDatei(overlayPfad);
+    expect(dateiErg).toMatchObject({
+      vorhanden: true,
+      uebersprungen: false,
+      ok: true,
+      status: "ok",
+      verletzungen: [],
+      services: ["centric-dp-web", "clamav", "ocr-lokal"],
+      networks: ["proxy", "dok-isoliert"],
+      overlayStubs: ["centric-dp-web"],
+      externeNetze: ["proxy"],
+    });
+
+    const cliDefault = await execFileAsync(process.execPath, [CLI_PFAD, "--json"]);
+    const jsonDefault = JSON.parse(cliDefault.stdout);
+    expect(jsonDefault.ok).toBe(true);
+    expect(jsonDefault.exitCode).toBe(0);
+    expect(jsonDefault.compose.verletzungen).toEqual([]);
+    expect(jsonDefault.eicar.ok).toBe(true);
+
+    const cliOverlay = await execFileAsync(process.execPath, [CLI_PFAD, "--overlay", "--json"]);
+    const jsonOverlay = JSON.parse(cliOverlay.stdout);
+    expect(jsonOverlay.ok).toBe(true);
+    expect(jsonOverlay.compose.verletzungen).toEqual([]);
+
+    /* Negativ: internal: true auf dok-isoliert entfernt (Standard & explizit --overlay). */
+    const ohneInternal = overlayText.replace("    internal: true", "    internal: false");
+    for (const opts of [{}, { overlay: true }]) {
+      const res = pruefeComposeYaml(ohneInternal, opts);
+      expect(res.ok).toBe(false);
+      expect(codesVon(res)).toContain(INVARIANTE_CODES.NETZWERK_NICHT_INTERN);
+      expect(codesVon(res)).toContain(INVARIANTE_CODES.SERVICE_NETZWERK_FEHLT);
+    }
+
+    /* Negativ: cap_drop: [ALL] auf clamav bzw. ocr-lokal entfernt. */
+    const clamOhneCapDrop = overlayText.replace("    cap_drop:\n      - ALL\n", "");
+    expect(codesVon(pruefeComposeYaml(clamOhneCapDrop, { overlay: true }))).toContain(
+      INVARIANTE_CODES.CAP_DROP_ALL_FEHLT,
+    );
+    const ocrStart = overlayText.indexOf("  ocr-lokal:");
+    const ocrOhneCapDrop =
+      overlayText.slice(0, ocrStart) +
+      overlayText.slice(ocrStart).replace("    cap_drop:\n      - ALL\n", "");
+    expect(codesVon(pruefeComposeYaml(ocrOhneCapDrop, { overlay: true }))).toContain(
+      INVARIANTE_CODES.CAP_DROP_ALL_FEHLT,
+    );
+
+    /* Negativ: Sidecar an externes proxy-Netz gehängt. */
+    const clamMitProxy = overlayText.replace(
+      "    networks:\n      - dok-isoliert\n    healthcheck:\n      test: [\"CMD\", \"clamdscan\"",
+      "    networks:\n      - dok-isoliert\n      - proxy\n    healthcheck:\n      test: [\"CMD\", \"clamdscan\"",
+    );
+    const proxyAufSidecar = pruefeComposeYaml(clamMitProxy, { overlay: true });
+    expect(proxyAufSidecar.ok).toBe(false);
+    expect(codesVon(proxyAufSidecar)).toContain(INVARIANTE_CODES.SERVICE_NETZWERK_FEHLT);
+
+    /* Negativ: ALTPLAN_UPLOAD_AN im Overlay aktiviert oder durchgereicht. */
+    for (const badEnv of [
+      '      ALTPLAN_UPLOAD_AN: "true"\n',
+      "      ALTPLAN_UPLOAD_AN: true\n",
+      '      ALTPLAN_UPLOAD_AN: "1"\n',
+    ]) {
+      const mitUploadAn = overlayText.replace(
+        '      CENTRIC_ALTPLAN_CLAMAV_HOST: "clamav"\n',
+        `      CENTRIC_ALTPLAN_CLAMAV_HOST: "clamav"\n${badEnv}`,
+      );
+      expect(codesVon(pruefeComposeYaml(mitUploadAn, { overlay: true }))).toContain(
+        INVARIANTE_CODES.ALTPLAN_UPLOAD_AKTIVIERT,
+      );
+    }
+    const mitUploadList = overlayText.replace(
+      '      CENTRIC_ALTPLAN_CLAMAV_HOST: "clamav"\n      CENTRIC_ALTPLAN_CLAMAV_PORT: "3310"\n      CENTRIC_ALTPLAN_OCR_URL: "http://ocr-lokal:8080/ocr"',
+      '      - CENTRIC_ALTPLAN_CLAMAV_HOST=clamav\n      - ALTPLAN_UPLOAD_AN',
+    );
+    expect(codesVon(pruefeComposeYaml(mitUploadList, { overlay: true }))).toContain(
+      INVARIANTE_CODES.ALTPLAN_UPLOAD_AKTIVIERT,
+    );
+
+    /* Negativ: centric-dp-web mit eigenem image: verliert Stub-Status (volle Härtungspflicht). */
+    const webMitImage = overlayText.replace(
+      "  centric-dp-web:\n",
+      `  centric-dp-web:\n    image: ghcr.io/rinats-png/dienstplaner@${CLAM_DIGEST}\n`,
+    );
+    const webImageCodes = codesVon(pruefeComposeYaml(webMitImage));
+    expect(webImageCodes).toContain(INVARIANTE_CODES.READ_ONLY_FEHLT);
+    expect(webImageCodes).toContain(INVARIANTE_CODES.CAP_DROP_ALL_FEHLT);
+    expect(webImageCodes).toContain(INVARIANTE_CODES.NETZWERK_NICHT_INTERN);
+
+    /* Negativ: explizites overlay: false bleibt im Vollmodus strikt. */
+    const strictErg = pruefeComposeYaml(overlayText, { overlay: false });
+    expect(strictErg.ok).toBe(false);
+    expect(codesVon(strictErg)).toContain(INVARIANTE_CODES.NETZWERK_NICHT_INTERN);
+    expect(codesVon(strictErg)).toContain(INVARIANTE_CODES.IMAGE_NICHT_GEPINNT);
+
+    /* Negativ: proxy-Netz mit unzulässigem Zusatzschlüssel oder ohne Stub. */
+    const proxyManipuliert = overlayText.replace(
+      "  proxy:\n    external: true",
+      "  proxy:\n    external: true\n    internal: false",
+    );
+    expect(codesVon(pruefeComposeYaml(proxyManipuliert, { overlay: true }))).toContain(
+      INVARIANTE_CODES.NETZWERK_NICHT_INTERN,
+    );
+    const nurWebStub = `
+services:
+  centric-dp-web:
+    networks:
+      - proxy
+      - dok-isoliert
+networks:
+  proxy:
+    external: true
+  dok-isoliert:
+    internal: true
+`;
+    expect(codesVon(pruefeComposeYaml(nurWebStub))).toContain(INVARIANTE_CODES.READ_ONLY_FEHLT);
   });
 });
 

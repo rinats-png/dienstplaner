@@ -23,7 +23,7 @@
         Das Prüfmuster wird ausschließlich dynamisch aus Kurzfragmenten
         zusammengesetzt, damit keine AV-Scanner auf Host/GitHub anschlagen.
 
-   Aufruf: node werkzeug/dok-sidecar-pruefung.mjs [--compose <pfad>] [--json]
+   Aufruf: node werkzeug/dok-sidecar-pruefung.mjs [--compose <pfad>] [--overlay] [--json]
    Exit:   0  alle geprüften Invarianten erfüllt (Compose darf fehlen → übersprungen)
            1  mindestens eine Sicherheitsinvariante verletzt
            2  ungültiger Aufruf oder nicht lesbare Compose-Datei
@@ -64,7 +64,13 @@ export const INVARIANTE_CODES = Object.freeze({
   SPEICHER_LIMIT_FEHLT: "SPEICHER_LIMIT_FEHLT",
   CPU_LIMIT_FEHLT: "CPU_LIMIT_FEHLT",
   IMAGE_NICHT_GEPINNT: "IMAGE_NICHT_GEPINNT",
+  ALTPLAN_UPLOAD_AKTIVIERT: "ALTPLAN_UPLOAD_AKTIVIERT",
 });
+
+export const OVERLAY_APP_SERVICES = Object.freeze(["centric-dp-web"]);
+export const OVERLAY_EXTERNE_NETZE = Object.freeze(["proxy"]);
+const OVERLAY_APP_SERVICE_SET = new Set(OVERLAY_APP_SERVICES);
+const OVERLAY_EXTERN_NETZ_SET = new Set(OVERLAY_EXTERNE_NETZE);
 
 const IMAGE_DIGEST_MUSTER = /^[^\s@]+@sha256:[0-9a-f]{64}$/i;
 const IMAGE_ENV_DIGEST_MUSTER = /^[^\s@]+@\$\{[A-Z0-9_]*DIGEST[A-Z0-9_]*:\?[^}]+\}$/;
@@ -356,18 +362,66 @@ function capDropHatAll(service) {
   return capDrop.some((c) => typeof c === "string" && c.trim() === "ALL");
 }
 
+function hatAktiviertesAltplanUpload(service) {
+  const env = eigen(service, "environment");
+  if (istObjekt(env)) {
+    if (!Object.hasOwn(env, "ALTPLAN_UPLOAD_AN")) return false;
+    const wert = env.ALTPLAN_UPLOAD_AN;
+    return !(wert === false || (typeof wert === "string" && wert.trim().toLowerCase() === "false"));
+  }
+  if (Array.isArray(env)) {
+    for (const eintrag of env) {
+      if (typeof eintrag !== "string") continue;
+      const m = /^ALTPLAN_UPLOAD_AN(?:\s*=\s*(.*))?$/.exec(eintrag.trim());
+      if (!m) continue;
+      if (m[1] === undefined) return true;
+      if (quoteEntfernen(m[1]).trim().toLowerCase() !== "false") return true;
+    }
+  }
+  return false;
+}
+
+function istOverlayAppStub(name, svc, overlayErlaubt, hatSidecarServices) {
+  if (!overlayErlaubt || !hatSidecarServices) return false;
+  if (!OVERLAY_APP_SERVICE_SET.has(name) || !istObjekt(svc)) return false;
+  return eigen(svc, "image") === undefined && eigen(svc, "build") === undefined;
+}
+
+function istErlaubteExterneNetzRef(netName, cfg) {
+  if (!OVERLAY_EXTERN_NETZ_SET.has(netName) || !istObjekt(cfg)) return false;
+  return eigen(cfg, "external") === true && Object.keys(cfg).every((k) => k === "external");
+}
+
 /**
  * Prüft einen Docker-Compose-YAML-Text gegen alle Sicherheitsinvarianten
  * des isolierten Dokument-Sidecars (fail-closed).
+ *
+ * Im Overlay-Modus (Standard, deaktivierbar über `opts.overlay: false`,
+ * explizit anwählbar über `opts.overlay: true` / `--overlay`) werden der
+ * App-Stub `centric-dp-web` (ohne `image`/`build`, nur neben mindestens
+ * einem Sidecar-Service) und die externe Netzreferenz `proxy` (`external: true`)
+ * ausdrücklich erkannt, ohne irgendeine Prüfung auf Sidecar-Services
+ * (`clamav`, `ocr-lokal`, sonstige Services) oder das interne Netz zu lockern.
  */
-export function pruefeComposeYaml(yamlText) {
+export function pruefeComposeYaml(yamlText, opts = {}) {
+  const overlayExplizit = opts.overlay === true;
+  const overlayErlaubt = opts.overlay !== false;
   const verletzungen = [];
   const hinweise = [];
   const add = (code, meldung, extra = {}) => verletzungen.push(Object.freeze({ code, meldung, ...extra }));
+  const leer = () => Object.freeze({
+    ok: false,
+    verletzungen: Object.freeze(verletzungen),
+    hinweise: Object.freeze(hinweise),
+    services: Object.freeze([]),
+    networks: Object.freeze([]),
+    overlayStubs: Object.freeze([]),
+    externeNetze: Object.freeze([]),
+  });
 
   if (typeof yamlText !== "string" || !yamlText.trim()) {
     add(INVARIANTE_CODES.COMPOSE_UNGUELTIG, "Compose-Inhalt fehlt oder ist leer.");
-    return Object.freeze({ ok: false, verletzungen: Object.freeze(verletzungen), hinweise: Object.freeze(hinweise), services: Object.freeze([]), networks: Object.freeze([]) });
+    return leer();
   }
 
   let parsed;
@@ -375,40 +429,57 @@ export function pruefeComposeYaml(yamlText) {
     parsed = parseYamlTeilmenge(yamlText);
   } catch (err) {
     add(INVARIANTE_CODES.COMPOSE_UNGUELTIG, `Compose-YAML nicht lesbar: ${err instanceof Error ? err.message : "ungültig"}`);
-    return Object.freeze({ ok: false, verletzungen: Object.freeze(verletzungen), hinweise: Object.freeze(hinweise), services: Object.freeze([]), networks: Object.freeze([]) });
+    return leer();
   }
 
   const { doc, bereinigtText } = parsed;
   if (!istObjekt(doc)) {
     add(INVARIANTE_CODES.COMPOSE_UNGUELTIG, "Compose-Wurzel muss ein YAML-Mapping sein.");
-    return Object.freeze({ ok: false, verletzungen: Object.freeze(verletzungen), hinweise: Object.freeze(hinweise), services: Object.freeze([]), networks: Object.freeze([]) });
+    return leer();
   }
 
   const servicesObj = eigen(doc, "services");
   const serviceNamen = istObjekt(servicesObj) ? Object.keys(servicesObj) : [];
+  const hatSidecarServices = serviceNamen.some((n) => !OVERLAY_APP_SERVICE_SET.has(n));
   if (serviceNamen.length === 0) {
     add(INVARIANTE_CODES.COMPOSE_KEINE_SERVICES, "Mindestens ein Sidecar-Service unter services: ist erforderlich.");
   }
 
+  const overlayStubSet = new Set();
+  for (const name of serviceNamen) {
+    if (istOverlayAppStub(name, eigen(servicesObj, name), overlayErlaubt, hatSidecarServices)) {
+      overlayStubSet.add(name);
+    }
+  }
+  const hatOverlayAppStub = overlayStubSet.size > 0;
+
   const networksObj = eigen(doc, "networks");
   const networkNamen = istObjekt(networksObj) ? Object.keys(networksObj) : [];
   const interneNetze = new Set();
+  const erkannteExterneNetze = new Set();
   if (networkNamen.length === 0) {
     add(INVARIANTE_CODES.NETZWERK_FEHLT, "Es muss mindestens ein internes Docker-Netz unter networks: definiert sein.");
   } else {
     for (const netName of networkNamen) {
       const cfg = eigen(networksObj, netName);
-      const istIntern = istObjekt(cfg) && eigen(cfg, "internal") === true;
-      const istExtern = istObjekt(cfg) && eigen(cfg, "external") === true;
-      if (!istIntern || istExtern) {
-        add(
-          INVARIANTE_CODES.NETZWERK_NICHT_INTERN,
-          `Netz "${netName}" muss internal: true setzen und darf nicht external: true sein.`,
-          { network: netName },
-        );
-      } else {
+      if (istObjekt(cfg) && eigen(cfg, "internal") === true && eigen(cfg, "external") !== true) {
         interneNetze.add(netName);
       }
+    }
+    const erlaubtExterneRef = hatOverlayAppStub && (overlayExplizit || interneNetze.size > 0);
+    for (const netName of networkNamen) {
+      if (interneNetze.has(netName)) continue;
+      const cfg = eigen(networksObj, netName);
+      if (erlaubtExterneRef && istErlaubteExterneNetzRef(netName, cfg)) {
+        erkannteExterneNetze.add(netName);
+        hinweise.push(`Overlay-Netzreferenz "${netName}" (external: true) erkannt — Basis-Härtung wird über deploy/compose.yml geprüft.`);
+        continue;
+      }
+      add(
+        INVARIANTE_CODES.NETZWERK_NICHT_INTERN,
+        `Netz "${netName}" muss internal: true setzen und darf nicht external: true sein.`,
+        { network: netName },
+      );
     }
   }
 
@@ -420,12 +491,35 @@ export function pruefeComposeYaml(yamlText) {
       continue;
     }
 
-    if (eigen(svc, "read_only") !== true) {
-      add(INVARIANTE_CODES.READ_ONLY_FEHLT, `Service "${name}" muss read_only: true setzen.`, { service: name });
+    const istStub = overlayStubSet.has(name);
+    if (istStub) {
+      hinweise.push(`Overlay-App-Stub "${name}" erkannt — Basis-Containerhärtung (image, read_only, cap_drop, Limits) wird über deploy/compose.yml geprüft.`);
     }
-    if (!capDropHatAll(svc)) {
-      add(INVARIANTE_CODES.CAP_DROP_ALL_FEHLT, `Service "${name}" muss cap_drop: [ALL] setzen.`, { service: name });
+
+    if (hatAktiviertesAltplanUpload(svc)) {
+      add(
+        INVARIANTE_CODES.ALTPLAN_UPLOAD_AKTIVIERT,
+        `Service "${name}" darf ALTPLAN_UPLOAD_AN nicht aktivieren oder durchreichen (muss aus/false bleiben).`,
+        { service: name },
+      );
     }
+
+    if (istStub) {
+      if (eigen(svc, "read_only") !== undefined && eigen(svc, "read_only") !== true) {
+        add(INVARIANTE_CODES.READ_ONLY_FEHLT, `Service "${name}" darf read_only im Overlay nicht deaktivieren.`, { service: name });
+      }
+      if (eigen(svc, "cap_drop") !== undefined && !capDropHatAll(svc)) {
+        add(INVARIANTE_CODES.CAP_DROP_ALL_FEHLT, `Service "${name}" darf cap_drop: [ALL] im Overlay nicht abschwächen.`, { service: name });
+      }
+    } else {
+      if (eigen(svc, "read_only") !== true) {
+        add(INVARIANTE_CODES.READ_ONLY_FEHLT, `Service "${name}" muss read_only: true setzen.`, { service: name });
+      }
+      if (!capDropHatAll(svc)) {
+        add(INVARIANTE_CODES.CAP_DROP_ALL_FEHLT, `Service "${name}" muss cap_drop: [ALL] setzen.`, { service: name });
+      }
+    }
+
     if (hatHostPorts(svc)) {
       add(INVARIANTE_CODES.HOST_PORTS_VERBOTEN, `Service "${name}" darf keine Host-ports veröffentlichen.`, { service: name });
     }
@@ -457,14 +551,27 @@ export function pruefeComposeYaml(yamlText) {
           { service: name },
         );
       } else {
+        let hatInternesServiceNetz = false;
         for (const n of svcNetze) {
-          if (!interneNetze.has(n)) {
-            add(
-              INVARIANTE_CODES.SERVICE_NETZWERK_FEHLT,
-              `Service "${name}" nutzt Netz "${n}", das nicht als internal: true deklariert ist.`,
-              { service: name, network: n },
-            );
+          if (interneNetze.has(n)) {
+            hatInternesServiceNetz = true;
+            continue;
           }
+          if (istStub && erkannteExterneNetze.has(n)) {
+            continue;
+          }
+          add(
+            INVARIANTE_CODES.SERVICE_NETZWERK_FEHLT,
+            `Service "${name}" nutzt Netz "${n}", das nicht als internal: true deklariert ist.`,
+            { service: name, network: n },
+          );
+        }
+        if (istStub && !hatInternesServiceNetz) {
+          add(
+            INVARIANTE_CODES.SERVICE_NETZWERK_FEHLT,
+            `Overlay-App-Stub "${name}" muss mindestens einem internen Netz (internal: true) zugeordnet sein.`,
+            { service: name },
+          );
         }
       }
     }
@@ -476,32 +583,34 @@ export function pruefeComposeYaml(yamlText) {
       add(INVARIANTE_CODES.IPC_MODE_HOST, `Service "${name}" darf kein ipc: host setzen.`, { service: name });
     }
 
-    const deploy = eigen(svc, "deploy");
-    const resources = eigen(deploy, "resources");
-    const limits = eigen(resources, "limits");
-    const mem = eigen(limits, "memory") ?? eigen(svc, "mem_limit");
-    const cpus = eigen(limits, "cpus") ?? eigen(svc, "cpus");
-    if (!speicherLimitGueltig(mem)) {
-      add(INVARIANTE_CODES.SPEICHER_LIMIT_FEHLT, `Service "${name}" benötigt ein positives Speicherlimit.`, { service: name });
-    }
-    if (!cpuLimitGueltig(cpus)) {
-      add(INVARIANTE_CODES.CPU_LIMIT_FEHLT, `Service "${name}" benötigt ein positives CPU-Limit.`, { service: name });
-    }
+    if (!istStub) {
+      const deploy = eigen(svc, "deploy");
+      const resources = eigen(deploy, "resources");
+      const limits = eigen(resources, "limits");
+      const mem = eigen(limits, "memory") ?? eigen(svc, "mem_limit");
+      const cpus = eigen(limits, "cpus") ?? eigen(svc, "cpus");
+      if (!speicherLimitGueltig(mem)) {
+        add(INVARIANTE_CODES.SPEICHER_LIMIT_FEHLT, `Service "${name}" benötigt ein positives Speicherlimit.`, { service: name });
+      }
+      if (!cpuLimitGueltig(cpus)) {
+        add(INVARIANTE_CODES.CPU_LIMIT_FEHLT, `Service "${name}" benötigt ein positives CPU-Limit.`, { service: name });
+      }
 
-    if (!imageIstGepinnt(eigen(svc, "image"))) {
-      add(
-        INVARIANTE_CODES.IMAGE_NICHT_GEPINNT,
-        `Service "${name}" muss per SHA-256-Digest (@sha256:... oder @\${...DIGEST...:?...}) gepinnt sein.`,
-        { service: name },
-      );
-    }
+      if (!imageIstGepinnt(eigen(svc, "image"))) {
+        add(
+          INVARIANTE_CODES.IMAGE_NICHT_GEPINNT,
+          `Service "${name}" muss per SHA-256-Digest (@sha256:... oder @\${...DIGEST...:?...}) gepinnt sein.`,
+          { service: name },
+        );
+      }
 
-    const secOpt = eigen(svc, "security_opt");
-    if (!Array.isArray(secOpt) || !secOpt.some((x) => String(x).trim() === "no-new-privileges:true")) {
-      hinweise.push(`Empfehlung für "${name}": security_opt: [no-new-privileges:true] setzen.`);
-    }
-    if (String(eigen(svc, "pull_policy") ?? "").trim() !== "never") {
-      hinweise.push(`Empfehlung für "${name}": pull_policy: never setzen.`);
+      const secOpt = eigen(svc, "security_opt");
+      if (!Array.isArray(secOpt) || !secOpt.some((x) => String(x).trim() === "no-new-privileges:true")) {
+        hinweise.push(`Empfehlung für "${name}": security_opt: [no-new-privileges:true] setzen.`);
+      }
+      if (String(eigen(svc, "pull_policy") ?? "").trim() !== "never") {
+        hinweise.push(`Empfehlung für "${name}": pull_policy: never setzen.`);
+      }
     }
   }
 
@@ -515,6 +624,8 @@ export function pruefeComposeYaml(yamlText) {
     hinweise: Object.freeze(hinweise),
     services: Object.freeze(serviceNamen),
     networks: Object.freeze(networkNamen),
+    overlayStubs: Object.freeze([...overlayStubSet]),
+    externeNetze: Object.freeze([...erkannteExterneNetze]),
   });
 }
 
@@ -522,7 +633,7 @@ export function pruefeComposeYaml(yamlText) {
  * Prüft eine Compose-Datei am angegebenen Pfad.
  * Fehlt die Datei (`ENOENT`), wird dies sauber als übersprungen gemeldet.
  */
-export async function pruefeComposeDatei(pfad = path.join(REPO_WURZEL, STANDARD_COMPOSE_PFAD)) {
+export async function pruefeComposeDatei(pfad = path.join(REPO_WURZEL, STANDARD_COMPOSE_PFAD), opts = {}) {
   let inhalt;
   try {
     inhalt = await readFile(pfad, "utf8");
@@ -538,6 +649,8 @@ export async function pruefeComposeDatei(pfad = path.join(REPO_WURZEL, STANDARD_
         hinweise: Object.freeze(["Compose-Datei noch nicht vorhanden — Prüfung sauber übersprungen."]),
         services: Object.freeze([]),
         networks: Object.freeze([]),
+        overlayStubs: Object.freeze([]),
+        externeNetze: Object.freeze([]),
       });
     }
     return Object.freeze({
@@ -551,10 +664,12 @@ export async function pruefeComposeDatei(pfad = path.join(REPO_WURZEL, STANDARD_
       hinweise: Object.freeze([]),
       services: Object.freeze([]),
       networks: Object.freeze([]),
+      overlayStubs: Object.freeze([]),
+      externeNetze: Object.freeze([]),
     });
   }
 
-  const erg = pruefeComposeYaml(inhalt);
+  const erg = pruefeComposeYaml(inhalt, opts);
   return Object.freeze({
     vorhanden: true,
     uebersprungen: false,
@@ -565,6 +680,8 @@ export async function pruefeComposeDatei(pfad = path.join(REPO_WURZEL, STANDARD_
     hinweise: erg.hinweise,
     services: erg.services,
     networks: erg.networks,
+    overlayStubs: erg.overlayStubs,
+    externeNetze: erg.externeNetze,
   });
 }
 
@@ -630,10 +747,15 @@ export async function pruefeEicarAblehnungLokal(opts = {}) {
 export function argsAuswerten(argv = process.argv.slice(2)) {
   let composePfad = null;
   let json = false;
+  let overlay = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--json") {
       json = true;
+      continue;
+    }
+    if (arg === "--overlay") {
+      overlay = true;
       continue;
     }
     if (arg === "--compose") {
@@ -647,7 +769,7 @@ export function argsAuswerten(argv = process.argv.slice(2)) {
     }
     return { ok: false, fehler: `Unbekannte Option: ${arg}` };
   }
-  return { ok: true, composePfad, json };
+  return { ok: true, composePfad, json, overlay };
 }
 
 /** Führt Compose-Prüfung und lokale EICAR-Prüfung gemeinsam aus. */
@@ -655,8 +777,9 @@ export async function dokSidecarPruefungAusfuehren(opts = {}) {
   const pfad = typeof opts.composePfad === "string" && opts.composePfad.trim()
     ? path.resolve(opts.composePfad)
     : path.join(REPO_WURZEL, STANDARD_COMPOSE_PFAD);
+  const composeOpts = typeof opts.overlay === "boolean" ? { overlay: opts.overlay } : {};
   const [compose, eicar] = await Promise.all([
-    pruefeComposeDatei(pfad),
+    pruefeComposeDatei(pfad, composeOpts),
     pruefeEicarAblehnungLokal(opts),
   ]);
   const exitCode = compose.status === "lesefehler"
@@ -671,7 +794,10 @@ async function haupt() {
     console.error(aus.fehler);
     return 2;
   }
-  const ergebnis = await dokSidecarPruefungAusfuehren({ composePfad: aus.composePfad });
+  const ergebnis = await dokSidecarPruefungAusfuehren({
+    composePfad: aus.composePfad,
+    overlay: aus.overlay ? true : undefined,
+  });
   if (aus.json) {
     console.log(JSON.stringify(ergebnis, null, 2));
     return ergebnis.exitCode;
