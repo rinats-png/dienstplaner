@@ -63,6 +63,7 @@ export const WERKSTATT_TEXTE = Object.freeze({
   entwurfUngeprueft: "Dieser Entwurf ist nicht geprüft und nicht veröffentlicht. Bitte vor dem Versand prüfen.",
   pruefstandOffen: "Prüfstand: noch nicht fachlich geprüft und nicht muttersprachlich freigegeben.",
   uebersetzungFehlt: "Eine Übersetzung ist für eigene Stichworte derzeit nicht verfügbar; gezeigt wird die deutsche Fassung.",
+  freitextUebersetzungVorab: "Eigene Stichworte werden nur automatisch übersetzt, wenn die automatische Übersetzung aktiviert und verfügbar ist; sonst bleibt die deutsche Fassung erhalten.",
   entwurfVeraltet: "Die Sprache wurde geändert. Bitte den Entwurf neu erstellen.",
   eingabe: "Bitte eine Vorlage und die verlangten Angaben wählen oder Stichworte schreiben (3 bis 200 Zeichen).",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
@@ -195,6 +196,9 @@ export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eing
   const auswahlFreitext = eingaben.vorlage === "freitext";
   const entwurfVeraltet = !!ergebnis && typeof ergebnis === "object" && ergebnis.status === "ok"
     && spracheAufloesen(ergebnis.sprache) !== spracheAufloesen(eingaben.sprache);
+  const hatModellUebersetzung = !entwurfVeraltet && !!ergebnis && typeof ergebnis === "object"
+    && ergebnis.status === "ok" && !!ergebnis.uebersetzung && typeof ergebnis.uebersetzung === "object"
+    && ergebnis.uebersetzung.status === "modell";
   const liste = (a) => (Array.isArray(a) ? a.filter((x) => x && (typeof x.id === "string" || typeof x.id === "number")) : []);
   const braucht = (p) => !!vorlage && Array.isArray(vorlage.parameter) && vorlage.parameter.includes(p);
   return (
@@ -242,8 +246,17 @@ export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eing
           data-uebersetzung-geprueft={String(UEBERSETZUNG_PRUEFSTAND.geprueft)}
           data-muttersprachlich-freigegeben={String(UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben)}
         >
-          <p lang="de">{auswahlFreitext ? UEBERSETZUNG_MODELL_HINWEIS : UEBERSETZUNG_HINWEIS} {WERKSTATT_TEXTE.pruefstandOffen}</p>
-          <p lang={auswahlFremd}>{`${auswahlInfo.label} · ${auswahlInfo.entwurfLabel}: ${auswahlFreitext ? auswahlInfo.modellHinweis : auswahlInfo.hinweis}`}</p>
+          {auswahlFreitext && !hatModellUebersetzung ? (
+            <>
+              <p lang="de">{WERKSTATT_TEXTE.freitextUebersetzungVorab} {WERKSTATT_TEXTE.pruefstandOffen}</p>
+              <p lang={auswahlFremd}>{`${auswahlInfo.label} · ${auswahlInfo.entwurfLabel}`}</p>
+            </>
+          ) : (
+            <>
+              <p lang="de">{auswahlFreitext ? UEBERSETZUNG_MODELL_HINWEIS : UEBERSETZUNG_HINWEIS} {WERKSTATT_TEXTE.pruefstandOffen}</p>
+              <p lang={auswahlFremd}>{`${auswahlInfo.label} · ${auswahlInfo.entwurfLabel}: ${auswahlFreitext ? auswahlInfo.modellHinweis : auswahlInfo.hinweis}`}</p>
+            </>
+          )}
         </div>
       ) : null}
       <Btn style={KNOPF_STIL} onClick={onLos} disabled={busy}>{WERKSTATT_TEXTE.knopf}</Btn>

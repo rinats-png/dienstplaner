@@ -438,10 +438,13 @@ function textPruefen(text, erlaubt, codes) {
   rest = rest.replace(ZEIT, " ");
   zahlenPruefen(rest, erlaubt, codes);
   /* Jede Zahl muss aus dem Paket stammen — auch in Verkleidung: Zahlwörter (auch zusammengesetzt und
-     gebeugt), Mengen-/Bruchwörter (halb, Dutzend, Viertel, Paar, -fach), Ordnungszahlen, englische
-     Zahlwörter, römische Ziffern, Brüche (1/2), Tausendertrenner (1.000 ist 1000, nicht 1), Ziffern mit
-     Einheit/Exponent (1e3, 5k, 3x), Ziffern anderer Schriften und Bruch-/Hochzeichen. */
-  if (zahlwoerterIn(rest) || MENGENWORT.test(rest) || ENGLISCH.test(rest) || ROEMISCH.test(rest) || ROEMISCH_EINZELN.test(rest) || BRUCH.test(rest)
+     gebeugt), Mengen-/Bruchwörter (halb, Dutzend, Viertel, Paar, -fach), Ordnungszahlen, römische
+     Ziffern, Brüche (1/2), Tausendertrenner (1.000 ist 1000, nicht 1), Ziffern mit Einheit/Exponent
+     (1e3, 5k, 3x), Ziffern anderer Schriften und Bruch-/Hochzeichen. Im F5-Freitext/Übersetzungspfad
+     (`f5Freitext`) bleiben normale englische Wörter (`ENGLISCH`) und einzelne Buchstaben (`ROEMISCH_EINZELN`)
+     erlaubt; alle übrigen P-02- und Schutzprüfungen gelten unverändert weiter. */
+  const fremdZahlwort = !erlaubt.f5Freitext && (ENGLISCH.test(rest) || ROEMISCH_EINZELN.test(rest));
+  if (zahlwoerterIn(rest) || MENGENWORT.test(rest) || fremdZahlwort || ROEMISCH.test(rest) || BRUCH.test(rest)
     || TAUSENDER.test(rest) || ZIFFER_BUCHSTABE.test(rest) || MENGEN_ZUSAMMENSETZUNG.test(rest) || EIN_EINHEIT.test(rest) || ABKUERZUNG_MENGE.test(rest) || ORDINAL_ZIFFER.test(rest) || MAL_AN_ZIFFER.test(rest)) codes.add("P-02");
   /* Ziffer direkt hinter einem Buchstaben (m2, H2O, V2): nur als Teil einer Kennung des Pakets zulässig. */
   let ohneKennungen = rest;

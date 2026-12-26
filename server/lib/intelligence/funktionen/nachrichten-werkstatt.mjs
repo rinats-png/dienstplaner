@@ -158,7 +158,7 @@ function verboten(texte, sperrliste, { fremdsprache = false, ohneKlarname = fals
   } catch { return true; }
 }
 
-const erstGross = (t) => { const z = [...t]; return z.length ? z[0].toLocaleUpperCase("de-DE") + z.slice(1).join("") : t; };
+const erstGross = (t, sprache = "de") => { const z = [...t]; return z.length ? z[0].toLocaleUpperCase(sprache === "tr" ? "tr-TR" : "de-DE") + z.slice(1).join("") : t; };
 const satzEnde = (t) => (/[.!?]$/.test(t) ? t : `${t}.`);
 const ziffernFolgen = (t) => new Set(String(t).match(/\d+/g) || []);
 
@@ -254,7 +254,7 @@ export async function nachrichtenEntwurf(o) {
   /* Eingabewarnung: Stichworte mit Gesundheits-, Kontakt- oder Namensangaben werden nicht verarbeitet (und nie wiederholt). */
   if (frei) {
     if (verboten([stichworte], sperrlisteVoll) || fremdGesundheit(stichworte)) return abgelehnt("eingabe_gesperrt");
-    werte.Hinweis = satzEnde(erstGross(stichworte));
+    werte.Hinweis = satzEnde(erstGross(stichworte, sprache));
   } else {
     /* Geschlossene Katalogvorlagen: dynamische Betriebsbezeichnungen ({Dienstart}, {Einheit}) immer gegen die volle Sperrliste
        (inkl. KLARNAME) prüfen, bevor statische Vorlagen- und Kalenderwörter eingesetzt werden. */
