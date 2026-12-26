@@ -49,7 +49,7 @@ export const OCR_STANDARD_GRENZEN = Object.freeze({
   maxBytes: 10 * 1024 * 1024,
   maxAntwortBytes: 2 * 1024 * 1024,
   maxRenderBytes: 64 * 1024 * 1024,
-  maxGleichzeitig: 2,
+  maxGleichzeitig: 1,
   erlaubteMimes: Object.freeze(["application/pdf", "image/png", "image/jpeg"]),
 });
 

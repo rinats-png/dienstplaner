@@ -74,6 +74,14 @@ export const ALTPLAN_UPLOAD_AN = false;
 export const LOKAL_MODUS_SCHALTER = "CENTRIC_ALTPLAN_UPLOAD_LOKAL";
 export const istAltplanUploadLokalAktiv = () => process.env.CENTRIC_ALTPLAN_UPLOAD_LOKAL === "true";
 
+/** Explizite Fail-Closed-Laufzeitschalter für den `dok-lokal`-Betrieb (Vorgabe: false; nur exakt "true"). */
+export const DOK_FAIL_CLOSED_SCANNER_SCHALTER = "CENTRIC_DOK_FAIL_CLOSED_SCANNER";
+export const DOK_ERZWINGE_DSFA_SCHALTER = "CENTRIC_DOK_ERZWINGE_DSFA";
+export const istFailClosedOhneScannerAktiv = (env = process.env) =>
+  Boolean(env && env.CENTRIC_DOK_FAIL_CLOSED_SCANNER === "true");
+export const istErzwingeDsfaLokalAktiv = (env = process.env) =>
+  Boolean(env && env.CENTRIC_DOK_ERZWINGE_DSFA === "true");
+
 /** Transparenter Vorbehaltshinweis im lokalen Vorschaumodus ohne technisch hinterlegte DSFA-Freigabe (O-5). */
 export const DSFA_LOKAL_VORBEHALT_HINWEIS =
   "Lokaler Vorschaumodus ohne hinterlegte DSFA-Freigabe (E-26): Produktiveinsatz mit Echtdaten erfordert eine unterzeichnete DSFA.";
@@ -436,7 +444,12 @@ function sidecarMetadatenAusErgebnis(erg) {
  */
 export function erzeugeAltplanUploadHandler(o = {}) {
   const storeHolen = typeof o.store === "function" ? o.store : standardStore;
-  const erzwingeDsfaLokal = o.erzwingeDsfaLokal === true;
+  const erzwingeDsfaLokal = "erzwingeDsfaLokal" in o
+    ? o.erzwingeDsfaLokal === true
+    : istErzwingeDsfaLokalAktiv(process.env);
+  const failClosedOhneScanner = "failClosedOhneScanner" in o
+    ? o.failClosedOhneScanner === true
+    : istFailClosedOhneScannerAktiv(process.env);
   const nutztUmgebungsLokalModus = typeof o.schalter !== "function"
     && o.lokalModus !== false
     && !o.scannerAdapter
@@ -472,7 +485,10 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       env: process.env,
       bytesMax: grenzen.bytesMax,
       rueckfallPruefer: lokalerPruefer || undefined,
-      failClosedOhneScanner: o.failClosedOhneScanner === true,
+      failClosedOhneScanner,
+      ...(o.sidecarFristMs !== undefined ? { fristMs: o.sidecarFristMs } : {}),
+      ...(o.scannerFristMs !== undefined ? { scannerFristMs: o.scannerFristMs } : {}),
+      ...(o.ocrFristMs !== undefined ? { ocrFristMs: o.ocrFristMs } : {}),
     });
   const sidecarKonfigFuerProbe = hatInjiziertenSidecar
     ? (sidecarAdapter.konfig ? revalidiereSidecarKonfig(sidecarAdapter.konfig) : null)
