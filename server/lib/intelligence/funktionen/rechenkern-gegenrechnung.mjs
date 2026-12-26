@@ -56,6 +56,29 @@ function mapsGleich(a, b) {
 
 const wertVon = (x, a) => (typeof x === "function" ? x(a) : x);
 
+/** Extrahiert streng fail-closed nur die im F5-Fremdtext enthaltenen nicht-negativen Zahlen und ISO-Daten. */
+function f5FremdtextZahlen(fremdtext) {
+  const zahlen = new Set();
+  const daten = [];
+  for (const block of fremdtext) {
+    const t = typeof block === "string" ? block : (istObj(block) && typeof block.text === "string" ? block.text : null);
+    if (t === null) return null;
+    const s = t.normalize("NFKC");
+    let bereinigt = s;
+    for (const m of s.matchAll(/\b\d{4}-\d{2}-\d{2}\b/g)) {
+      if (istDatum(m[0])) {
+        daten.push(m[0]);
+        bereinigt = bereinigt.replace(m[0], " ");
+      }
+    }
+    for (const m of bereinigt.matchAll(/\d+(?:[.,]\d+)?/g)) {
+      const n = Number(m[0].replace(",", "."));
+      if (Number.isFinite(n) && Math.abs(n) <= WERT_BETRAG_MAX) zahlen.add(normNull(n));
+    }
+  }
+  return { zahlen, daten };
+}
+
 /**
  * Erzeugt einen synchronen P-10-Gegenrechnungshaken (`{ ausgabe, paket } => { ok }`).
  * `sichtFuer` liefert die Rollensicht des Betriebs; `heute` das Tagesdatum (JJJJ-MM-TT).
@@ -108,6 +131,11 @@ export function rechenkernGegenrechnungErzeugen(o) {
 
       if (zeitraum === null) {
         if (planFakten.length > 0 || domainFakten.length > 0) return { ok: false };
+        if (funktion === "F5" && Array.isArray(paket.fremdtext) && paket.fremdtext.length > 0) {
+          const f5 = f5FremdtextZahlen(paket.fremdtext);
+          if (!f5) return { ok: false };
+          return { ok: ausgabeZahlenInMenge(ausgabe, f5.zahlen, { jeRef: alleKennzahlen, erlaubteDaten: f5.daten }) };
+        }
         return { ok: ausgabeZahlenInMenge(ausgabe, new Set(), { jeRef: alleKennzahlen }) };
       }
       /* P2-6: Funktionen außerhalb F4/F6/F10/F11/F12/F14 ohne kennzahl.wert-Fakten früh durchlassen. */

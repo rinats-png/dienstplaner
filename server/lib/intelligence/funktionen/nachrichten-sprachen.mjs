@@ -16,6 +16,7 @@
 
 export const NACHRICHTEN_SPRACHEN = Object.freeze(["de", "en", "pl", "tr"]);
 export const UEBERSETZUNG_HINWEIS = "Diese Übersetzung ist vorformuliert und nicht von einer sprachkundigen Person geprüft. Bitte vor dem Versand prüfen lassen.";
+export const UEBERSETZUNG_MODELL_HINWEIS = "Diese Übersetzung wurde automatisch erstellt und ist nicht von einer sprachkundigen Person geprüft. Bitte vor dem Versand prüfen lassen.";
 
 const STEUER_BEREICHE = [[0x00, 0x1f], [0x7f, 0x7f], [0x200b, 0x200f], [0x202a, 0x202e], [0x2060, 0x2064], [0xfeff, 0xfeff]];
 const hex4 = (n) => n.toString(16).padStart(4, "0");
@@ -79,9 +80,9 @@ const ENGLISCH = spracheEinfrieren({
       text: "Hello, there is a change in the schedule for the area {Einheit}. Date: {Datum}. Please check your schedule in CENTRIC. Thank you." },
     dienstplan_veroeffentlicht: { betreff: "Schedule published: {Monat}",
       text: "Hello, the schedule has been published. Month: {Monat}. Please check your shifts in CENTRIC. Thank you." },
-    erinnerung_dienstplan: { betreff: "Reminder, schedule: {Monat}",
+    erinnerung_dienstplan: { betreff: "Schedule reminder: {Monat}",
       text: "Hello, a friendly reminder: please check your schedule in CENTRIC. Month: {Monat}. Thank you." },
-    dienstbeginn_erinnerung: { betreff: "Reminder, shift: {Datum}",
+    dienstbeginn_erinnerung: { betreff: "Shift reminder: {Datum}",
       text: "Hello, a friendly reminder about the start of your shift, in case you are scheduled. Date: {Datum}. Shift: {Dienstart} ({Uhrzeit}), area: {Einheit}. Please check the schedule in CENTRIC. Thank you." },
   },
 });
@@ -94,7 +95,7 @@ const POLNISCH = spracheEinfrieren({
   datum: (w, t, m, j) => `${w}, ${t} ${m} ${j}`,
   monat: (m, j) => `${m} ${j}`,
   uhrzeit: (s, e) => `od ${s} do ${e}`,
-  freitextBetreff: "Informacja od planowania",
+  freitextBetreff: "Informacja z działu planowania",
   texte: {
     schichtwechsel: { betreff: "Zmiana dyżuru: {Datum}",
       text: "Dzień dobry, nastąpiła zmiana dyżuru. Data: {Datum}. Dotyczy dyżuru {Dienstart} ({Uhrzeit}) w obszarze {Einheit}. Prosimy sprawdzić grafik w CENTRIC. Dziękujemy." },
@@ -112,7 +113,8 @@ const POLNISCH = spracheEinfrieren({
 const TUERKISCH = spracheEinfrieren({
   wochentage: ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"],
   monate: ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"],
-  datum: (w, t, m, j) => `${w}, ${t} ${m} ${j}`,
+  /* Türkische Datumsfolge (Tag Monat Jahr, Wochentag); Komma verhindert IBAN-Falschtreffer (z. B. „4 Ocak 2026 Pazartesi“ → AK2026PAZARTESI). */
+  datum: (w, t, m, j) => `${t} ${m} ${j}, ${w}`,
   monat: (m, j) => `${m} ${j}`,
   uhrzeit: (s, e) => `${s} - ${e}`,
   freitextBetreff: "Planlamadan bilgi",

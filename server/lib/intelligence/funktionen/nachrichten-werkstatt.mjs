@@ -35,9 +35,9 @@ import { istEntwurfstag, laufenderTag } from "../../planfreigabe.mjs";
 import { TITEL_MAX, TEXT_MAX } from "../../mitteilungen.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
-import { sperrlisteBilden, textPruefen, leckPruefen, normalisieren } from "../leckpruefung.mjs";
+import { sperrlisteBilden, leckPruefen, normalisieren } from "../leckpruefung.mjs";
 import { fremdtextBereinigen } from "../kapsel.mjs";
-import { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS, uebersetzteVorlage, datumInSprache, monatInSprache, uhrzeitInSprache,
+import { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS, UEBERSETZUNG_MODELL_HINWEIS, uebersetzteVorlage, datumInSprache, monatInSprache, uhrzeitInSprache,
   freitextBetreffInSprache, enthaeltSteuerOderHtml } from "./nachrichten-sprachen.mjs";
 import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
@@ -53,7 +53,7 @@ export const F5_GRUENDE = Object.freeze({
   verbotener_inhalt: "Der Entwurf enthält Angaben, die nicht in eine Nachricht an Beschäftigte gehören. Er wird nicht angezeigt.",
   eingabe_gesperrt: "Die Stichworte enthalten Angaben, die nicht in eine Nachricht an Beschäftigte gehören (zum Beispiel Gesundheit, Namen oder Kontaktdaten). Bitte anders formulieren.",
 });
-export { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS };
+export { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS, UEBERSETZUNG_MODELL_HINWEIS };
 /** Stichworte der Absenderin (WP-I30 Rest): kurzer Hinweis in einen festen Rahmen; Länge in Zeichen. */
 export const F5_STICHWORTE = Object.freeze({ min: 3, max: 200 });
 
@@ -136,22 +136,23 @@ function anfrageLesen(anfrage) {
   return { v, p: anfrage, sprache, stichworte };
 }
 
-/** Prüft Betreff und Text; `true` heißt: verboten. `fremdsprache`: fest vorformulierte Übersetzung — die deutschen Gesundheitsstämme und
-    die Schriftprüfung (Latin-1) gelten dort nicht; Kontaktmuster, Platzhalter und die Namen der Sperrliste gelten weiter. */
-function verboten(texte, sperrliste, fremdsprache = false) {
+/** Prüft Betreff und Text; `true` heißt: verboten. `fremdsprache`: Fremdsprache (deutsche Gesundheitsstämme gelten dort nicht;
+    Kontaktmuster, Platzhalter, Schriftprüfung für Latin Extended-A/ẞ und Sperrliste gelten weiter). `ohneKlarname`: nur für
+    geschlossene Katalogvorlagen, deren dynamische Werte (`{Dienstart}`, `{Einheit}`) zuvor gegen die volle Klarnamen-Sperrliste
+    geprüft wurden — verhindert Falsch-Positive auf statische Kalenderwörter wie „Maja“, „Marc“, „Eylül“, „Juli“, „August“. */
+function verboten(texte, sperrliste, { fremdsprache = false, ohneKlarname = false } = {}) {
   try {
     for (const t of texte) {
       if (typeof t !== "string" || !t.trim() || t.includes("{") || t.includes("}") || enthaeltSteuerOderHtml(t)) return true;
       if (MUSTER_KONTAKT.test(t)) return true;
-      if (fremdsprache) {
-        const r = leckPruefen({ text: t }, sperrliste);
-        if (r.befunde.some((b) => b.kategorie !== "SCHRIFT")) return true;
-        continue;
+      if (!fremdsprache) {
+        for (const n of [normalisieren(t), zusammengezogen(normalisieren(t))]) {
+          if (GESUNDHEIT_STAMM.some((s) => n.includes(s)) || MUSTER_ARZT.test(n) || WORT_AU.test(n)) return true;
+        }
       }
-      for (const n of [normalisieren(t), zusammengezogen(normalisieren(t))]) {
-        if (GESUNDHEIT_STAMM.some((s) => n.includes(s)) || MUSTER_ARZT.test(n) || WORT_AU.test(n)) return true;
-      }
-      if (!textPruefen(t, sperrliste).ok) return true;
+      const r = leckPruefen({ text: t }, sperrliste);
+      if (!r || !Array.isArray(r.befunde)) return true;
+      if (r.befunde.some((b) => !(ohneKlarname && b.kategorie === "KLARNAME"))) return true;
     }
     return false;
   } catch { return true; }
@@ -248,6 +249,11 @@ export async function nachrichtenEntwurf(o) {
   if (frei) {
     if (verboten([stichworte], sperrliste) || fremdGesundheit(stichworte)) return abgelehnt("eingabe_gesperrt");
     werte.Hinweis = satzEnde(erstGross(stichworte));
+  } else {
+    /* Geschlossene Katalogvorlagen: dynamische Betriebsbezeichnungen ({Dienstart}, {Einheit}) immer gegen die volle Sperrliste
+       (inkl. KLARNAME) prüfen, bevor statische Vorlagen- und Kalenderwörter eingesetzt werden. */
+    const dynamischeWerte = [werte.Dienstart, werte.Einheit].filter((x) => typeof x === "string");
+    if (dynamischeWerte.length > 0 && verboten(dynamischeWerte, sperrliste)) return abgelehnt("verbotener_inhalt");
   }
   const text0 = fuellen(v.text, werte);
   const betreff0 = fuellen(v.betreff, werte);
@@ -274,7 +280,8 @@ export async function nachrichtenEntwurf(o) {
             }
           } else if (platzhalterIn(t).sort().join("|") === platzhalterIn(v.text).sort().join("|")) {
             const gefuellt = fuellen(t, werte);
-            if ([...gefuellt].length <= F5_GRENZEN.text && !verboten([gefuellt], sperrliste)) {
+            if ([...gefuellt].length <= F5_GRENZEN.text && !verboten([t.replace(PLATZHALTER, " ")], sperrliste)
+              && !verboten([gefuellt], sperrliste, { ohneKlarname: true })) {
               text = gefuellt;
               modell = { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
             }
@@ -304,20 +311,21 @@ export async function nachrichtenEntwurf(o) {
           const k = g && g.kennzeichnung;
           const erlaubteZahlen = ziffernFolgen(stichworte);
           if (t && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht !== true && [...t].length <= F5_GRENZEN.text
-            && [...ziffernFolgen(t)].every((z) => erlaubteZahlen.has(z)) && !verboten([t], sperrliste, true) && !fremdGesundheit(t)) {
+            && [...ziffernFolgen(t)].every((z) => erlaubteZahlen.has(z)) && !verboten([t], sperrliste, { fremdsprache: true }) && !fremdGesundheit(t)) {
             text = t; betreff = freitextBetreffInSprache(sprache);
             modell = { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
-            extras = { sprache, uebersetzung: { status: "modell", geprueft: false, hinweis }, original };
+            extras = { sprache, uebersetzung: { status: "modell", geprueft: false, hinweis: UEBERSETZUNG_MODELL_HINWEIS }, original };
           }
         } catch { /* der Text der Ausnahme verlässt das Modul nie */ }
       }
     }
     /* Die deutsche Fassung zu denselben Werten besteht die Verbotsprüfung immer ebenso. */
-    if (verboten([betreff0, text0], sperrliste)) return abgelehnt("verbotener_inhalt");
+    if (verboten([betreff0, text0], sperrliste, { ohneKlarname: !frei })) return abgelehnt("verbotener_inhalt");
   }
 
   const fremd = sprache !== "de" && extras.uebersetzung && extras.uebersetzung.status !== "nicht_verfuegbar";
-  if ([...text].length > F5_GRENZEN.text || [...betreff].length > F5_GRENZEN.betreff || verboten([betreff, text], sperrliste, fremd)) return abgelehnt("verbotener_inhalt");
+  if ([...text].length > F5_GRENZEN.text || [...betreff].length > F5_GRENZEN.betreff
+    || verboten([betreff, text], sperrliste, { fremdsprache: fremd, ohneKlarname: !frei })) return abgelehnt("verbotener_inhalt");
 
   /* Empfänger: nur Beschäftigte der Sicht, am Bezugstag im Dienstverhältnis; Abwesenheiten bleiben unberücksichtigt. */
   const alle = personen.filter((x) => F5_EMPFAENGER_ROLLEN.includes(x.rolle) && String(x.id) !== String(sitzung.person)

@@ -25,6 +25,7 @@ export const istDemoWerkstatt = () => {
 import { herkunftKennzeichnung } from "../../../server/lib/intelligence/herkunft.mjs";
 import {
   UEBERSETZUNG_HINWEIS,
+  UEBERSETZUNG_MODELL_HINWEIS,
   UEBERSETZUNG_PRUEFSTAND,
   spracheAufloesen,
 } from "../../../server/lib/intelligence/funktionen/nachrichten-sprachen.mjs";
@@ -35,16 +36,19 @@ export const FREMDSPRACHEN_HINWEISE = Object.freeze({
     label: "English",
     entwurfLabel: "Draft (not reviewed)",
     hinweis: "This translation is pre-formulated and has not been reviewed by a native speaker or qualified person. Please have it checked before sending.",
+    modellHinweis: "This translation was automatically generated and has not been reviewed by a native speaker or qualified person. Please have it checked before sending.",
   }),
   pl: Object.freeze({
     label: "Polski",
     entwurfLabel: "Wersja robocza (niesprawdzona)",
-    hinweis: "To tłumaczenie zostało wstępnie sformułowane i nie zostało sprawdzone przez native speakera ani uprawnioną osobę. Prosimy o weryfikację przed wysłaniem.",
+    hinweis: "To tłumaczenie zostało wstępnie sformułowane i nie zostało sprawdzone przez osobę biegle władającą językiem ani uprawnioną osobę. Prosimy o weryfikację przed wysłaniem.",
+    modellHinweis: "To tłumaczenie zostało wygenerowane automatycznie i nie zostało sprawdzone przez osobę biegle władającą językiem ani uprawnioną osobę. Prosimy o weryfikację przed wysłaniem.",
   }),
   tr: Object.freeze({
     label: "Türkçe",
     entwurfLabel: "Taslak (kontrol edilmedi)",
     hinweis: "Bu çeviri önceden hazırlanmıştır ve ana dili konuşan veya yetkin bir kişi tarafından kontrol edilmemiştir. Göndermeden önce lütfen kontrol ettirin.",
+    modellHinweis: "Bu çeviri otomatik olarak oluşturulmuştur ve ana dili konuşan veya yetkin bir kişi tarafından kontrol edilmemiştir. Göndermeden önce lütfen kontrol ettirin.",
   }),
 });
 export const WERKSTATT_TEXTE = Object.freeze({
@@ -59,6 +63,7 @@ export const WERKSTATT_TEXTE = Object.freeze({
   entwurfUngeprueft: "Dieser Entwurf ist nicht geprüft und nicht veröffentlicht. Bitte vor dem Versand prüfen.",
   pruefstandOffen: "Prüfstand: noch nicht fachlich geprüft und nicht muttersprachlich freigegeben.",
   uebersetzungFehlt: "Eine Übersetzung ist für eigene Stichworte derzeit nicht verfügbar; gezeigt wird die deutsche Fassung.",
+  entwurfVeraltet: "Die Sprache wurde geändert. Bitte den Entwurf neu erstellen.",
   eingabe: "Bitte eine Vorlage und die verlangten Angaben wählen oder Stichworte schreiben (3 bis 200 Zeichen).",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
   fehler: "Der Entwurf konnte nicht erstellt werden. Bitte noch einmal versuchen.",
@@ -114,6 +119,7 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
   }
   const uebersObj = e.uebersetzung && typeof e.uebersetzung === "object" ? e.uebersetzung : null;
   const uebersNichtVerfuegbar = !!uebersObj && uebersObj.status === "nicht_verfuegbar";
+  const uebersModell = !!uebersObj && uebersObj.status === "modell";
   const fremdSpracheRoh = spracheAufloesen(e.sprache);
   const fremdSprache = !uebersNichtVerfuegbar && Object.prototype.hasOwnProperty.call(FREMDSPRACHEN_HINWEISE, fremdSpracheRoh)
     ? fremdSpracheRoh
@@ -123,11 +129,13 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
   const uebersMuttersprachlich = uebersObj
     ? uebersObj.muttersprachlichFreigegeben === true && UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben === true
     : false;
+  const standardHinweis = uebersModell ? UEBERSETZUNG_MODELL_HINWEIS : UEBERSETZUNG_HINWEIS;
   const uebersHinweis = uebersNichtVerfuegbar
     ? WERKSTATT_TEXTE.uebersetzungFehlt
     : (fremdInfo || uebersObj
-      ? (text(uebersObj && uebersObj.hinweis) || (!uebersGeprueft ? UEBERSETZUNG_HINWEIS : ""))
+      ? (text(uebersObj && uebersObj.hinweis) || (!uebersGeprueft ? standardHinweis : ""))
       : "");
+  const fremdHinweisText = fremdInfo ? (uebersModell ? fremdInfo.modellHinweis : fremdInfo.hinweis) : "";
   const aktuell = typeof bearbeitetText === "string" ? bearbeitetText : text(e.entwurf.text);
   const bearbeitet = aktuell !== text(e.entwurf.text);
   const h = e.herkunft && typeof e.herkunft === "object" ? herkunftKennzeichnung({ herkunft: e.herkunft.herkunft, bearbeitet }) : null;
@@ -152,7 +160,7 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
           data-muttersprachlich-freigegeben={fremdInfo ? String(uebersMuttersprachlich) : undefined}
         >
           <p lang="de">{uebersHinweis}{fremdInfo && !uebersGeprueft ? ` ${WERKSTATT_TEXTE.pruefstandOffen}` : ""}</p>
-          {fremdInfo && !uebersGeprueft ? <p lang={fremdSprache}>{fremdInfo.hinweis}</p> : null}
+          {fremdInfo && !uebersGeprueft ? <p lang={fremdSprache}>{fremdHinweisText}</p> : null}
         </div>
       ) : null}
       {e.original && typeof e.original === "object" ? <details><summary>{WERKSTATT_TEXTE.original}</summary><p lang="de">{text(e.original.betreff)}</p><p lang="de">{text(e.original.text)}</p></details> : null}
@@ -181,6 +189,9 @@ export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eing
     ? eingaben.sprache
     : null;
   const auswahlInfo = auswahlFremd ? FREMDSPRACHEN_HINWEISE[auswahlFremd] : null;
+  const auswahlFreitext = eingaben.vorlage === "freitext";
+  const entwurfVeraltet = !!ergebnis && typeof ergebnis === "object" && ergebnis.status === "ok"
+    && spracheAufloesen(ergebnis.sprache) !== spracheAufloesen(eingaben.sprache);
   const liste = (a) => (Array.isArray(a) ? a.filter((x) => x && (typeof x.id === "string" || typeof x.id === "number")) : []);
   const braucht = (p) => !!vorlage && Array.isArray(vorlage.parameter) && vorlage.parameter.includes(p);
   return (
@@ -228,13 +239,15 @@ export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eing
           data-uebersetzung-geprueft={String(UEBERSETZUNG_PRUEFSTAND.geprueft)}
           data-muttersprachlich-freigegeben={String(UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben)}
         >
-          <p lang="de">{UEBERSETZUNG_HINWEIS} {WERKSTATT_TEXTE.pruefstandOffen}</p>
-          <p lang={auswahlFremd}>{`${auswahlInfo.label} · ${auswahlInfo.entwurfLabel}: ${auswahlInfo.hinweis}`}</p>
+          <p lang="de">{auswahlFreitext ? UEBERSETZUNG_MODELL_HINWEIS : UEBERSETZUNG_HINWEIS} {WERKSTATT_TEXTE.pruefstandOffen}</p>
+          <p lang={auswahlFremd}>{`${auswahlInfo.label} · ${auswahlInfo.entwurfLabel}: ${auswahlFreitext ? auswahlInfo.modellHinweis : auswahlInfo.hinweis}`}</p>
         </div>
       ) : null}
       <Btn onClick={onLos} disabled={busy}>{WERKSTATT_TEXTE.knopf}</Btn>
       <p role="status" aria-live="polite">{busy ? WERKSTATT_TEXTE.wartet : meldung}</p>
-      <WerkstattEntwurf rolle={rolle} ergebnis={ergebnis} bearbeitetText={bearbeitetText} kopiert={kopiert} onText={onText} onKopieren={onKopieren} />
+      {entwurfVeraltet
+        ? <p role="status" data-entwurf-veraltet="true">{WERKSTATT_TEXTE.entwurfVeraltet}</p>
+        : <WerkstattEntwurf rolle={rolle} ergebnis={ergebnis} bearbeitetText={bearbeitetText} kopiert={kopiert} onText={onText} onKopieren={onKopieren} />}
     </section>);
 }
 
@@ -267,6 +280,15 @@ export function NachrichtenWerkstattKarte({ rolle, einheiten, dienstarten, statu
     const r = await werkstattAusfuehren(a, laden);
     if (aktiv.current) { setAntwort(r.ergebnis); setMeldung(r.meldung); setBusy(false); }
   }, [katalog, eingaben, laden]);
+  const eingabeAendern = useCallback((k, w) => {
+    setEingaben((x) => ({ ...x, [k]: w }));
+    if (k === "sprache" || k === "vorlage") {
+      setAntwort(null);
+      setBearbeitet(null);
+      setKopiert(false);
+      setMeldung("");
+    }
+  }, []);
   const kopieren = useCallback((t) => {
     /* Nur auf Knopfdruck und nur in die Zwischenablage; ohne Erlaubnis des Browsers bleibt es beim Text im Feld. */
     try { Promise.resolve(navigator.clipboard.writeText(t)).then(() => { if (aktiv.current) setKopiert(true); }).catch(() => {}); } catch { /* kein Zugriff */ }
@@ -275,7 +297,7 @@ export function NachrichtenWerkstattKarte({ rolle, einheiten, dienstarten, statu
   return (
     <div className="abschnitt">
       <WerkstattFormular rolle={rolle} katalog={katalog} einheiten={einheiten} dienstarten={dienstarten} eingaben={eingaben} busy={busy} meldung={meldung}
-        ergebnis={antwort} bearbeitetText={bearbeitet} kopiert={kopiert} onEingabe={(k, w) => setEingaben((x) => ({ ...x, [k]: w }))} onLos={los}
+        ergebnis={antwort} bearbeitetText={bearbeitet} kopiert={kopiert} onEingabe={eingabeAendern} onLos={los}
         onText={setBearbeitet} onKopieren={kopieren} />
     </div>);
 }
