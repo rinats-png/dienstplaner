@@ -12,7 +12,7 @@
    (0 % Verhaltensänderung gegenüber der Produktion).
    ========================================================================== */
 
-import { bestandLesenStreng } from "./bestand.mjs";
+import { bestandKernLesenStreng } from "./bestand.mjs";
 
 /** Hartes Opt-In: ausschließlich exakt `"1"` aktiviert den QA-Modus. */
 export const qaModusAktiv = (env = process.env) => env.CENTRIC_QA_MODUS === "1";
@@ -40,9 +40,58 @@ export function qaBetreiberRaum(sitzung, env = process.env) {
  * @returns {Promise<Set<string>>}
  */
 export async function qaRaumMandanten(store, raum) {
-  const g = await bestandLesenStreng(store, raum);
+  const g = await bestandKernLesenStreng(store, raum);
   const liste = g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : [];
   return new Set(liste.filter((m) => m && typeof m.id === "string").map((m) => m.id));
+}
+
+const mandantStimmtQa = (e, mandantId) => e.mandantId !== null && e.mandantId !== undefined && String(e.mandantId) === mandantId;
+
+/**
+ * Raum- und Mandantenbindung für depotweite Rechnungs- und Rabatteinträge (P0 W11/W19):
+ * Einträge mit gesetztem `raum` gehören ausschließlich zu diesem Datenraum.
+ * Alt-Einträge ohne `raum` sind nur lesbar, wenn die `mandantId` eindeutig in genau
+ * einem Datenraum existiert (`einzelRaum === true`); bei mehrdeutigen oder unlesbaren
+ * Räumen wird fail-closed abgewiesen.
+ */
+export function eintragPasstZuRaum(eintrag, raum, mandantId, einzelRaum = false) {
+  if (!eintrag || typeof eintrag !== "object") return false;
+  if (!mandantStimmtQa(eintrag, mandantId)) return false;
+  if (!raum) return true;
+  const er = typeof eintrag.raum === "string" && eintrag.raum.trim() ? eintrag.raum.trim() : null;
+  if (er) return er === String(raum).trim();
+  return einzelRaum === true;
+}
+
+/**
+ * True nur, wenn mindestens ein Eintrag zu `mandantId` existiert, der noch kein `raum`-Feld trägt.
+ * @param {any} eintraege
+ * @param {string | null} raum
+ * @param {string | number} mandantId
+ * @returns {boolean}
+ */
+export function brauchtEinzelRaumPruefung(eintraege, raum, mandantId) {
+  if (!raum || !Array.isArray(eintraege) || !eintraege.length) return false;
+  const ziel = String(mandantId);
+  return eintraege.some((e) => e && typeof e === "object"
+    && mandantStimmtQa(e, ziel)
+    && !(typeof e.raum === "string" && e.raum.trim()));
+}
+
+/**
+ * Prüft `einzelRaum` strikt gegen `raeume` (`W58 F-02`): genau ein Raum und gleich `raum`.
+ * Bei Mock-Stores ohne `.list()` wird fail-open nur für Unit-Tests ohne `list`-API akzeptiert,
+ * niemals bei echten Stores mit I/O-Fehler (`raeume === null`).
+ * @param {any} store
+ * @param {string[] | null} raeume
+ * @param {string | null} raum
+ * @returns {boolean}
+ */
+export function istEinzelRaum(store, raeume, raum) {
+  if (!Array.isArray(raeume) || !raum) return false;
+  const ziel = String(raum).trim();
+  if (raeume.length === 1 && raeume[0] === ziel) return true;
+  return typeof store?.list !== "function" && raeume.length === 0;
 }
 
 /**
@@ -76,7 +125,7 @@ export async function raeumeMitMandant(store, mandantId) {
   const treffer = [];
   for (const n of [...namen].sort()) {
     try {
-      const g = await bestandLesenStreng(store, n);
+      const g = await bestandKernLesenStreng(store, n);
       const liste = g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : [];
       if (liste.some((m) => m && typeof m.id === "string" && m.id === ziel)) treffer.push(n);
     } catch {

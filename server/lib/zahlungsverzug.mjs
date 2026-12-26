@@ -24,28 +24,15 @@ export const VERZUG_STUFEN = Object.freeze([
   [KULANZ_TAGE, "Einschränkung auf Lese- und Exportzugriff vorgesehen, sofern vertraglich und rechtlich zulässig"],
 ].map(([tag, text]) => Object.freeze({ tag: /** @type {number} */ (tag), text: /** @type {string} */ (text) })));
 
+import { eintragPasstZuRaum } from "./qa-raum.mjs";
+export { eintragPasstZuRaum };
+
 const RECHNUNGEN_GEZEIGT = 3;
 const OFFENE_REAL_STATUS = new Set(["offen", "ueberfaellig", "ruecklastschrift"]);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const zeit = (t) => (typeof t === "string" && TAG.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
   && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t ? Date.parse(`${t}T00:00:00Z`) : null);
 const mandantStimmt = (r, mandantId) => r.mandantId !== null && r.mandantId !== undefined && String(r.mandantId) === mandantId;
-
-/**
- * Raum- und Mandantenbindung für depotweite Rechnungs- und Rabatteinträge (P0 W11/W19):
- * Einträge mit gesetztem `raum` gehören ausschließlich zu diesem Datenraum.
- * Alt-Einträge ohne `raum` sind nur lesbar, wenn die `mandantId` eindeutig in genau
- * einem Datenraum existiert (`einzelRaum === true`); bei mehrdeutigen oder unlesbaren
- * Räumen wird fail-closed abgewiesen.
- */
-export function eintragPasstZuRaum(eintrag, raum, mandantId, einzelRaum = false) {
-  if (!eintrag || typeof eintrag !== "object") return false;
-  if (!mandantStimmt(eintrag, mandantId)) return false;
-  if (!raum) return true;
-  const er = typeof eintrag.raum === "string" && eintrag.raum.trim() ? eintrag.raum.trim() : null;
-  if (er) return er === String(raum).trim();
-  return einzelRaum === true;
-}
 
 function positiverEndlicherBetrag(v) {
   if (typeof v === "number") return Number.isFinite(v) && v > 0;

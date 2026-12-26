@@ -55,6 +55,7 @@ describe("Aufrufer der zentralen Prüfstellen", () => {
       "server/lib/eigensperre.mjs": ["raum"],
       "server/lib/feedherkunft.mjs": ["raum"],
       "server/lib/kalender-altlinks.mjs": ["raum"],
+      "server/lib/loeschbuch.mjs": ["betreiber"],
       "server/lib/zugangscode-ersteinrichtung.mjs": ["raum", "raum"],
       "werkzeug/ersteinrichtungscode-neu.mjs": ["ohne"],
     });

@@ -34,8 +34,7 @@ import { betreiberPflicht, betreiberFaktorFrisch, rollenSitzungOhneFaktor } from
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
-import { qaBetreiberRaum, qaRaumMandanten, raeumeMitMandant } from "../lib/qa-raum.mjs";
-import { eintragPasstZuRaum } from "../lib/zahlungsverzug.mjs";
+import { qaBetreiberRaum, qaRaumMandanten, raeumeMitMandant, eintragPasstZuRaum, istEinzelRaum, brauchtEinzelRaumPruefung } from "../lib/qa-raum.mjs";
 import { kanonischesPaket, paketBuchbar } from "../lib/paketstand.mjs";
 import { basisKonditionenValidieren } from "../lib/rabatt-abrechnung.mjs";
 import {
@@ -988,8 +987,10 @@ export function ablaufBenachrichtigungenBerechnen(konditionen, vorhandene, jetzt
 export async function ablaufBenachrichtigungenPruefen(jetztIso = jetztIsoStandard(), optionen = {}) {
   const store = optionen.store || storeStandard();
   const urheber = optionen.urheber || "system";
+  const filterFn = typeof optionen.filter === "function" ? optionen.filter : null;
   return rabatteAendern(store, (depot) => {
-    const neu = ablaufBenachrichtigungenBerechnen(depot.konditionen, depot.benachrichtigungen, jetztIso);
+    const quelleKonditionen = filterFn ? depot.konditionen.filter(filterFn) : depot.konditionen;
+    const neu = ablaufBenachrichtigungenBerechnen(quelleKonditionen, depot.benachrichtigungen, jetztIso);
     if (neu.length > 0) {
       depot.benachrichtigungen.push(...neu);
       auditAnhaengen(depot, {
@@ -1239,8 +1240,12 @@ export async function rabatteBehandeln(req, optionen = {}) {
         if (angefragt && angefragt !== eigeneMandantId) {
           return antwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
         }
-        const raeume = await raeumeMitMandant(store, eigeneMandantId);
-        const einzelRaum = Array.isArray(raeume) && raeume.length <= 1;
+        let einzelRaum = false;
+        if (brauchtEinzelRaumPruefung(depot.konditionen, eigenerRaum, eigeneMandantId)
+          || brauchtEinzelRaumPruefung(depot.benachrichtigungen.filter((b) => !b.konditionId), eigenerRaum, eigeneMandantId)) {
+          const raeume = await raeumeMitMandant(store, eigeneMandantId);
+          einzelRaum = istEinzelRaum(store, raeume, eigenerRaum);
+        }
         const konditionen = depot.konditionen
           .filter((k) => eintragPasstZuRaum(k, eigenerRaum, eigeneMandantId, einzelRaum) && k.status === "aktiv")
           .map(kundenKonditionBereinigen);
@@ -1263,21 +1268,18 @@ export async function rabatteBehandeln(req, optionen = {}) {
       if (angefragt && qaMandanten && !qaMandanten.has(angefragt)) {
         return antwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
       }
-      const konditionen = angefragt
-        ? depot.konditionen.filter((k) => k.mandantId === angefragt)
-        : depot.konditionen.filter((k) => mandantErlaubt(k.mandantId));
-      const benachrichtigungen = (angefragt
-        ? depot.benachrichtigungen.filter((b) => b.mandantId === angefragt)
-        : depot.benachrichtigungen.filter((b) => mandantErlaubt(b.mandantId))
-      ).slice().sort((a, b) => {
-        const sa = String(a.erzeugtAm || "");
-        const sb = String(b.erzeugtAm || "");
-        return sa < sb ? 1 : sa > sb ? -1 : 0;
-      });
-      const audit = (angefragt
-        ? depot.audit.filter((a) => a.mandantId === angefragt)
-        : depot.audit.filter((a) => !a.mandantId || mandantErlaubt(a.mandantId))
-      ).slice(-200).reverse();
+      const konditionen = depot.konditionen
+        .filter((k) => eintragErlaubtQa(k) && (!angefragt || k.mandantId === angefragt));
+      const benachrichtigungen = depot.benachrichtigungen
+        .filter((b) => eintragErlaubtQa(b) && (!angefragt || b.mandantId === angefragt))
+        .slice().sort((a, b) => {
+          const sa = String(a.erzeugtAm || "");
+          const sb = String(b.erzeugtAm || "");
+          return sa < sb ? 1 : sa > sb ? -1 : 0;
+        });
+      const audit = depot.audit
+        .filter((a) => (!a.mandantId || (eintragErlaubtQa(a) && (!angefragt || a.mandantId === angefragt))))
+        .slice(-200).reverse();
       return antwort({ konditionen, benachrichtigungen, audit });
     }
 
@@ -1319,8 +1321,14 @@ export async function rabatteBehandeln(req, optionen = {}) {
         }
         verbrauchRaum = r.daten.raum.trim();
       }
-      const verbrauchRaeume = verbrauchRaum ? await raeumeMitMandant(store, zielMandant) : null;
-      const einzelRaum = Array.isArray(verbrauchRaeume) && verbrauchRaeume.length <= 1;
+      let einzelRaum = false;
+      if (verbrauchRaum) {
+        const depotVerbrauch = await rabatteLesen(store);
+        if (brauchtEinzelRaumPruefung(depotVerbrauch.konditionen, verbrauchRaum, zielMandant)) {
+          const verbrauchRaeume = await raeumeMitMandant(store, zielMandant);
+          einzelRaum = istEinzelRaum(store, verbrauchRaeume, verbrauchRaum);
+        }
+      }
       const erg = await kiGuthabenVerbrauchen(store, {
         mandantId: zielMandant,
         raum: verbrauchRaum,
@@ -1544,6 +1552,8 @@ export async function rabatteBehandeln(req, optionen = {}) {
             && k.art === "freimonate"
             && k.status === "aktiv"
             && k.mandantId === ziel.mandantId
+            && (!ziel.raum || !k.raum || k.raum === ziel.raum)
+            && eintragErlaubtQa(k)
             && (k.freimonateVariante || "preisreduzierung") !== neuFreimonateVariante);
           if (konflikt) {
             return { ok: false, status: 422, fehler: "Doppelte Vergünstigung ausgeschlossen: Aktive Freimonats-Kondition mit abweichender Variante für diesen Mandanten vorhanden." };
@@ -1659,7 +1669,11 @@ export async function rabatteBehandeln(req, optionen = {}) {
       const pruefIso = typeof r.daten.jetztIso === "string" && datumGueltig(r.daten.jetztIso.slice(0, 10))
         ? r.daten.jetztIso
         : jetztIso;
-      const erg = await ablaufBenachrichtigungenPruefen(pruefIso, { store, urheber });
+      const erg = await ablaufBenachrichtigungenPruefen(pruefIso, {
+        store,
+        urheber,
+        ...(qaRaum && qaMandanten ? { filter: eintragErlaubtQa } : {}),
+      });
       if (qaRaum && qaMandanten && Array.isArray(erg.neueBenachrichtigungen)) {
         const eigene = erg.neueBenachrichtigungen.filter((n) => mandantErlaubt(n.mandantId));
         return antwort({ ...erg, neuErzeugt: eigene.length, neueBenachrichtigungen: eigene }, 200);
@@ -1683,7 +1697,20 @@ export async function rabatteBehandeln(req, optionen = {}) {
         return antwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
       }
       const depot = await rabatteLesen(store);
-      const aktive = depot.konditionen.filter((k) => k.mandantId === mandantId && k.status === "aktiv");
+      const vorschauRaum = typeof r.daten.raum === "string" && r.daten.raum.trim()
+        ? r.daten.raum.trim()
+        : (qaRaum || null);
+      if (qaRaum && vorschauRaum && vorschauRaum !== qaRaum) {
+        return antwort({ fehler: "Zugriff auf fremden Datenraum nicht erlaubt." }, 403);
+      }
+      let vorschauEinzelRaum = false;
+      if (brauchtEinzelRaumPruefung(depot.konditionen, vorschauRaum, mandantId)) {
+        const vorschauRaeume = await raeumeMitMandant(store, mandantId);
+        vorschauEinzelRaum = istEinzelRaum(store, vorschauRaeume, vorschauRaum);
+      }
+      const aktive = depot.konditionen.filter((k) => k.status === "aktiv"
+        && eintragErlaubtQa(k)
+        && (vorschauRaum ? eintragPasstZuRaum(k, vorschauRaum, mandantId, vorschauEinzelRaum) : k.mandantId === mandantId));
       const basisRes = basisKonditionenValidieren(r.daten.basisKonditionen, monat);
       if (!basisRes.ok) return antwort({ fehler: basisRes.fehler }, 422);
       if (r.daten.preisversion !== undefined && r.daten.preisversion !== null) {

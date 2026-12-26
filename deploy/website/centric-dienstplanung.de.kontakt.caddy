@@ -40,10 +40,12 @@ www.centric-dienstplanung.de {
 # gezeigt. Deshalb wird dasselbe Snippet im Hauptpfad und in handle_errors eingebunden.
 (centric_website_kopf) {
 	header {
-		Strict-Transport-Security "max-age=31536000"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
 		# CC-1 (W3b): wie die App-Site no-cache. Der Browser fragt jedes Mal mit ETag/Last-Modified nach; nach einer
 		# Auslieferung zeigt er nie einen veralteten Stand. Eine Frist fuer /assets/* braeuchte Dateinamen mit Pruefsumme.
 		Cache-Control "no-cache"
@@ -65,7 +67,7 @@ centric-dienstplanung.de {
 		}
 		# Eigener Kopf fuer die JSON-Antworten: Cache-Control fest no-store (nicht der no-cache des Website-Kopfs).
 		header {
-			Strict-Transport-Security "max-age=31536000"
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
 			X-Content-Type-Options "nosniff"
 			Referrer-Policy "no-referrer"
 			Cache-Control "no-store"

@@ -104,6 +104,7 @@ async function mitServer(envExtra, statikDir, datenDir, fn) {
     env: {
       ...process.env,
       PORT: String(port),
+      CENTRIC_LAUSCHADRESSE: "127.0.0.1",
       CENTRIC_DATEN: datenDir,
       CENTRIC_ABLAGE: "dateien",
       CENTRIC_STATIK: statikDir,

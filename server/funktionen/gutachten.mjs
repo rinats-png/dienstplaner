@@ -69,16 +69,7 @@ function kernFehler(e) {
   return null;
 }
 
-export default (req, kontext) => gutachtenBehandeln(
-  req,
-  GUTACHTEN_AN,
-  kontext && (kontext.dispatcher || Number.isInteger(kontext.creditsFreigabe))
-    ? {
-        ...(kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {}),
-        ...(Number.isInteger(kontext.creditsFreigabe) ? { creditsFreigabe: kontext.creditsFreigabe } : {}),
-      }
-    : {},
-);
+export default (req, kontext) => gutachtenBehandeln(req, GUTACHTEN_AN, kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {});
 
 /** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe GUTACHTEN_AN) @param {{ dispatcher?: { status: () => any, ausfuehren: Function } | null, creditsFreigabe?: number }} [opt] */
 export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {

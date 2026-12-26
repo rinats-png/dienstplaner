@@ -29,7 +29,7 @@ import { sitzungAnlegen, sitzungLesen } from "../server/lib/sitzungen.mjs";
 import { ablageSchluessel } from "../server/lib/codes.mjs";
 import { createHmac, randomBytes } from "node:crypto";
 import { creditsGesperrt } from "../server/funktionen/nachrichtenwerkstatt.mjs";
-import { bestandLesen } from "../server/lib/bestand.mjs";
+import { bestandLesen, bestandSchreiben } from "../server/lib/bestand.mjs";
 
 const codeErzeugen = () => `T${randomBytes(10).toString("hex").toUpperCase()}`;
 
@@ -306,9 +306,12 @@ describe("P0 Raum-/Mandantenisolation & P1/W22/W10/W34 Fixes", () => {
 
   it("08.02: POST /api/demo übernimmt einheit in die Sitzung", async () => {
     const store = getStore("centric");
+    const demoRaum = `demo-p0-${randomBytes(4).toString("hex")}`;
+    await bestandSchreiben(store, demoRaum, demoBestand("Demo BR"), { durch: "Test" });
     const demoCode = codeErzeugen();
-    await store.setJSON(`zugang:${ablageSchluessel(demoCode)}`, {
-      bestand: raum1,
+    await store.setJSON(`konto:${ablageSchluessel(demoCode)}`, {
+      id: demoCode,
+      bestand: demoRaum,
       name: "BR Demo",
       rolle: "betriebsrat",
       person: null,
@@ -322,12 +325,60 @@ describe("P0 Raum-/Mandantenisolation & P1/W22/W10/W34 Fixes", () => {
       methode: "POST",
       rumpf: { id: demoCode },
     });
-    /* Wenn Demo-Auswahl per Hash/Kennung erfolgt, prüfen wir zusätzlich, dass ein bekannter Demo-Eintrag einheit übernimmt */
-    if (res.status === 200 && res.json?.token) {
-      const s = await sitzungLesen(res.json.token);
-      expect(s.einheit).toBe("e1");
-    } else {
-      expect([400, 403, 404]).toContain(res.status);
+    expect(res.status, res.text).toBe(200);
+    expect(res.json?.token).toBeTruthy();
+    const s = await sitzungLesen(new Request(BASIS, { headers: { authorization: `Bearer ${res.json.token}` } }));
+    expect(s, "Sitzung muss lesbar sein").not.toBeNull();
+    expect(s.einheit).toBe("e1");
+  });
+
+  it("mandantVerzugLesen vermeidet Raum-Scan (store.list) ohne ungescopte Alt-Rechnungen und bleibt bei Alt-Rechnungen fail-closed", async () => {
+    const baseStore = getStore("centric");
+    let listAufrufe = 0;
+    const spyStore = {
+      get: (...a) => baseStore.get(...a),
+      getWithMetadata: (...a) => baseStore.getWithMetadata(...a),
+      getMetadata: (...a) => baseStore.getMetadata(...a),
+      setJSON: (...a) => baseStore.setJSON(...a),
+      delete: (...a) => baseStore.delete(...a),
+      list: (...a) => { listAufrufe += 1; return baseStore.list(...a); },
+    };
+    /* Test #2 hat in raum1 eine überfällige Rechnung mit explizitem raum angelegt (raum2 hat keine). */
+    const vzRaum1 = await mandantVerzugLesen(spyStore, "m-zentrale", "2026-12-26", { raum: raum1 });
+    expect(vzRaum1.leseUndExportNur).toBe(true);
+    const vzRaum2 = await mandantVerzugLesen(spyStore, "m-zentrale", "2026-12-26", { raum: raum2 });
+    expect(vzRaum2.leseUndExportNur).toBe(false);
+    expect(listAufrufe, "keine ungescopten Alt-Rechnungen -> 0 list()-Aufrufe").toBe(0);
+
+    /* Unscoptes Alt-Dokument injizieren (kein raum-Feld) -> genau 1x Raum-Scan per Kern, bei zwei Räumen fail-closed */
+    const originalDepot = await baseStore.get("zahlung:zustand", { type: "json" });
+    try {
+      const mitAlt = {
+        ...originalDepot,
+        rechnungen: [
+          ...(originalDepot?.rechnungen || []),
+          {
+            id: "re-alt-unscoped",
+            rechnungsNummer: "RE-ALT-1",
+            mandantId: "m-zentrale",
+            status: "ueberfaellig",
+            faelligAm: "2026-11-01",
+            bruttoEuro: 100,
+          },
+        ],
+      };
+      await baseStore.setJSON("zahlung:zustand", mitAlt);
+      listAufrufe = 0;
+      const vzMitAlt = await mandantVerzugLesen(spyStore, "m-zentrale", "2026-12-26", { raum: raum2 });
+      expect(listAufrufe).toBeGreaterThanOrEqual(1);
+      expect(vzMitAlt.leseUndExportNur).toBe(false);
+      expect(vzMitAlt.offeneUeberfaellige).toBe(0);
+    } finally {
+      if (originalDepot !== null && originalDepot !== undefined) {
+        await baseStore.setJSON("zahlung:zustand", originalDepot);
+      } else {
+        await baseStore.delete("zahlung:zustand");
+      }
     }
   });
 

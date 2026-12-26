@@ -60,7 +60,8 @@ const katalog = () => [...NACHRICHTEN_VORLAGEN, FREITEXT_VORLAGE].map((v) => ({ 
 
 export function creditsGesperrt(mandant) {
   const b = mandant && mandant.intelligenceBuchung;
-  if (!b || typeof b !== "object" || Array.isArray(b)) return false;
+  if (b === undefined || b === null) return false;
+  if (typeof b !== "object" || Array.isArray(b)) return true;
   if (b.zusatzpakete !== undefined && (!Number.isInteger(b.zusatzpakete) || b.zusatzpakete < 0)) {
     return true;
   }

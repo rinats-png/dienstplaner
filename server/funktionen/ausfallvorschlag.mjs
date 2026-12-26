@@ -91,16 +91,7 @@ function waehleDispatcher(optionen, mandant) {
   return null;
 }
 
-export default (req, kontext) => ausfallvorschlagBehandeln(
-  req,
-  AUSFALL_AN,
-  kontext && (kontext.dispatcher || Number.isInteger(kontext.creditsFreigabe))
-    ? {
-        ...(kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {}),
-        ...(Number.isInteger(kontext.creditsFreigabe) ? { creditsFreigabe: kontext.creditsFreigabe } : {}),
-      }
-    : {},
-);
+export default (req, kontext) => ausfallvorschlagBehandeln(req, AUSFALL_AN, kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {});
 
 /** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe AUSFALL_AN) @param {{ dispatcher?: any, creditsFreigabe?: number }} [optionen] */
 export async function ausfallvorschlagBehandeln(req, an = AUSFALL_AN, optionen = {}) {
