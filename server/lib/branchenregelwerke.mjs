@@ -25,7 +25,7 @@ import { sha256Hex } from "./monatsabschluss.mjs";
 import { ARBZG_UNTERGRENZE } from "./tarifvorlagen.mjs";
 import { S34A_ARTEN, S34A_SACHKUNDE_TAETIGKEITEN, S34A_MARKEN } from "./s34a.mjs";
 import { regelsatzPruefen } from "./regelbaukasten-erweitert.mjs";
-import { PEBEM_STANDARD_VERSIONEN, bewertePebemEinheit, pruefePebemFassung } from "./modul-pebem.mjs";
+import { PEBEM_PFLEGEGRADE, PEBEM_STANDARD_VERSIONEN, bewertePebemEinheit, pruefePebemFassung } from "./modul-pebem.mjs";
 
 export const BRANCHENREGELWERK_SCHEMA = "centric.branchenregelwerk";
 export const BRANCHENREGELWERK_SCHEMA_VERSION = 1;
@@ -149,7 +149,10 @@ const hatSteuerzeichen = (s) => {
 };
 const SKRIPT_RE = /<\s*script\b|javascript\s*:|vbscript\s*:|\bon[a-z]+\s*=/i;
 const PERSONENMERKMAL_RE = /krank|gesund|fehlzeit|leistung|zuverl|verhalten|diagnos|schwanger|behinder|disziplin/i;
+const enthaeltPersonenmerkmal = (text) => typeof text === "string"
+  && PERSONENMERKMAL_RE.test(text.replace(/\bkrankenh(?:a|ä)us(?:er|ern)?\b/gi, ""));
 const TAG_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const MONAT_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const UHRZEIT_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ID_RE = /^[a-z0-9][a-z0-9._-]{1,62}$/;
 const HEX64_RE = /^[0-9a-f]{64}$/;
@@ -217,6 +220,8 @@ const ERLAUBTE_PEBEM_KEYS = new Set([
   "fachkraftAnteilZiel", "quelle", "quellenUrl", "fundstelle", "stand",
   "gueltigVon", "gueltigBis", "geprueftAm", "pruefstatus", "sperrt", "hinweis",
 ]);
+const ERLAUBTE_PEBEM_ANHALTSWERTE_SCHLUESSEL = new Set(PEBEM_PFLEGEGRADE);
+const S34A_MARKEN_SET = new Set(S34A_MARKEN);
 
 function pruefeErlaubteSchluessel(obj, erlaubtSet, pfad, fehler) {
   if (!istObjekt(obj)) return;
@@ -275,7 +280,7 @@ export const BUNDESLAENDER = Object.freeze([
   Object.freeze({ code: "TH", name: "Thüringen" }),
 ]);
 
-const BUNDESLAND_CODES = new Set(BUNDESLAENDER.map((b) => b.code));
+const BUNDESLAND_CODES = /** @type {Set<string>} */ (new Set(BUNDESLAENDER.map((b) => b.code)));
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const vollText = (x) => typeof x === "string" && x.trim().length > 0;
@@ -1104,10 +1109,15 @@ function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0,
   if (!vollText(feld.quelle)) fehler.push(`${pfad}.quelle fehlt.`);
   else if (!gesetzErlaubt && feld.quelle === QUELLE_GESETZ) {
     fehler.push(`${pfad}: Nicht-gesetzliches Feld darf nicht quelle „${QUELLE_GESETZ}“ tragen.`);
+  } else if (enthaeltPersonenmerkmal(feld.quelle)) {
+    fehler.push(`${pfad}.quelle darf kein Personenmerkmal nennen.`);
   }
   if (!vollText(feld.hinweis)) fehler.push(`${pfad}.hinweis fehlt (Ehrlichkeits- und Herkunftshinweis erforderlich).`);
-  if (feld.quellenUrl !== null && feld.quellenUrl !== undefined && !httpsUrlGueltig(feld.quellenUrl)) {
-    fehler.push(`${pfad}.quellenUrl muss eine gültige https://-URL (ohne Zugangsdaten/Leerzeichen) oder null sein.`);
+  else if (enthaeltPersonenmerkmal(feld.hinweis)) {
+    fehler.push(`${pfad}.hinweis darf kein Personenmerkmal nennen.`);
+  }
+  if (feld.quellenUrl !== null && feld.quellenUrl !== undefined && (!httpsUrlGueltig(feld.quellenUrl) || enthaeltPersonenmerkmal(feld.quellenUrl))) {
+    fehler.push(`${pfad}.quellenUrl muss eine gültige https://-URL (ohne Zugangsdaten/Leerzeichen/Personenmerkmale) oder null sein.`);
   }
   if (!ERLAUBTE_EINHEITEN.has(feld.einheit)) {
     fehler.push(`${pfad}.einheit „${String(feld.einheit)}“ fehlt oder ist nicht erlaubt.`);
@@ -1241,14 +1251,21 @@ export function validiereBranchenregelwerk(regelwerk) {
       fehler.push("version darf kein Personenmerkmal nennen.");
     }
   }
+  if (regelwerk.tarifvorlageRef !== undefined && regelwerk.tarifvorlageRef !== null) {
+    if (!vollText(regelwerk.tarifvorlageRef) || !ID_RE.test(regelwerk.tarifvorlageRef) || enthaeltPersonenmerkmal(regelwerk.tarifvorlageRef)) {
+      fehler.push("tarifvorlageRef muss eine gültige Vorlagenkennung oder null sein.");
+    }
+  }
   if (regelwerk.vorgaengerId !== undefined && regelwerk.vorgaengerId !== null) {
-    if (!vollText(regelwerk.vorgaengerId) || !ID_RE.test(regelwerk.vorgaengerId)) {
+    if (!vollText(regelwerk.vorgaengerId) || !ID_RE.test(regelwerk.vorgaengerId) || enthaeltPersonenmerkmal(regelwerk.vorgaengerId)) {
       fehler.push("vorgaengerId muss eine gültige Regelwerkskennung oder null sein.");
     }
   }
   if (regelwerk.vorgaengerVersion !== undefined && regelwerk.vorgaengerVersion !== null) {
     if (!vollText(regelwerk.vorgaengerVersion) || regelwerk.vorgaengerVersion.trim().length > 64) {
       fehler.push("vorgaengerVersion muss eine nicht-leere Zeichenkette bis 64 Zeichen oder null sein.");
+    } else if (enthaeltPersonenmerkmal(regelwerk.vorgaengerVersion)) {
+      fehler.push("vorgaengerVersion darf kein Personenmerkmal nennen.");
     }
   }
   const hatTopAb = regelwerk.gueltigAb !== undefined && regelwerk.gueltigAb !== null;
@@ -1330,15 +1347,31 @@ export function validiereBranchenregelwerk(regelwerk) {
         if (r.tarifgebiet === null && r.quelle !== undefined && r.quelle !== QUELLE_BETRIEBLICH) {
           fehler.push(`regionalStruktur[${i}]: offenes Tarifgebiet muss quelle „${QUELLE_BETRIEBLICH}“ tragen.`);
         }
+        if (r.name !== undefined && r.name !== null) {
+          if (typeof r.name !== "string" || r.name.trim().length > MAX_TEXT_KURZ) {
+            fehler.push(`regionalStruktur[${i}].name muss Text bis ${MAX_TEXT_KURZ} Zeichen sein.`);
+          } else if (enthaeltPersonenmerkmal(r.name)) {
+            fehler.push(`regionalStruktur[${i}].name nennt ein unzulässiges Personenmerkmal.`);
+          }
+        }
+        if (r.quelle !== undefined && r.quelle !== null) {
+          if (!vollText(r.quelle) || r.quelle.trim().length > MAX_TEXT_KURZ || enthaeltPersonenmerkmal(r.quelle)) {
+            fehler.push(`regionalStruktur[${i}].quelle ist ungültig oder nennt ein Personenmerkmal.`);
+          }
+        }
         if (r.tarifgebiet !== null && r.tarifgebiet !== undefined) {
           if (typeof r.tarifgebiet !== "string" || r.tarifgebiet.trim().length > MAX_TEXT_KURZ) {
             fehler.push(`regionalStruktur[${i}].tarifgebiet muss Text bis ${MAX_TEXT_KURZ} Zeichen oder null sein.`);
-          } else if (PERSONENMERKMAL_RE.test(r.tarifgebiet)) {
+          } else if (enthaeltPersonenmerkmal(r.tarifgebiet)) {
             fehler.push(`regionalStruktur[${i}].tarifgebiet nennt ein unzulässiges Personenmerkmal.`);
           }
         }
-        if (r.hinweis !== undefined && typeof r.hinweis !== "string") {
-          fehler.push(`regionalStruktur[${i}].hinweis muss Text sein.`);
+        if (r.hinweis !== undefined) {
+          if (typeof r.hinweis !== "string") {
+            fehler.push(`regionalStruktur[${i}].hinweis muss Text sein.`);
+          } else if (enthaeltPersonenmerkmal(r.hinweis)) {
+            fehler.push(`regionalStruktur[${i}].hinweis nennt ein unzulässiges Personenmerkmal.`);
+          }
         }
       }
     }
@@ -1360,21 +1393,28 @@ export function validiereBranchenregelwerk(regelwerk) {
           fehler.push(`anlagenStruktur: doppelter Schlüssel „${a.schluessel}“.`);
         }
         gesehenAnlage.add(a.schluessel);
-        if (PERSONENMERKMAL_RE.test(a.bezeichnung)) {
+        if (enthaeltPersonenmerkmal(a.schluessel) || a.schluessel.trim().length > 64) {
+          fehler.push(`anlagenStruktur[${i}].schluessel ist ungültig oder nennt ein Personenmerkmal.`);
+        }
+        if (enthaeltPersonenmerkmal(a.bezeichnung)) {
           fehler.push(`anlagenStruktur[${i}].bezeichnung nennt ein unzulässiges Personenmerkmal.`);
         }
         if (a.anlagenBezug !== null && a.anlagenBezug !== undefined) {
           if (typeof a.anlagenBezug !== "string" || a.anlagenBezug.trim().length > MAX_TEXT_KURZ) {
             fehler.push(`anlagenStruktur[${i}].anlagenBezug muss Text bis ${MAX_TEXT_KURZ} Zeichen oder null sein.`);
-          } else if (PERSONENMERKMAL_RE.test(a.anlagenBezug)) {
+          } else if (enthaeltPersonenmerkmal(a.anlagenBezug)) {
             fehler.push(`anlagenStruktur[${i}].anlagenBezug nennt ein unzulässiges Personenmerkmal.`);
           }
         }
-        if (a.hinweis !== undefined && typeof a.hinweis !== "string") {
-          fehler.push(`anlagenStruktur[${i}].hinweis muss Text sein.`);
+        if (a.hinweis !== undefined) {
+          if (typeof a.hinweis !== "string") {
+            fehler.push(`anlagenStruktur[${i}].hinweis muss Text sein.`);
+          } else if (enthaeltPersonenmerkmal(a.hinweis)) {
+            fehler.push(`anlagenStruktur[${i}].hinweis nennt ein unzulässiges Personenmerkmal.`);
+          }
         }
-        if (a.quelle !== undefined && !vollText(a.quelle)) {
-          fehler.push(`anlagenStruktur[${i}].quelle fehlt.`);
+        if (a.quelle !== undefined && (!vollText(a.quelle) || a.quelle.trim().length > MAX_TEXT_KURZ || enthaeltPersonenmerkmal(a.quelle))) {
+          fehler.push(`anlagenStruktur[${i}].quelle fehlt oder nennt ein Personenmerkmal.`);
         }
       }
     }
@@ -1510,8 +1550,12 @@ export function validiereBranchenregelwerk(regelwerk) {
           fehler.push(`bereitschaftsdienstStufen.${s.stufe}.bezeichnung nennt ein unzulässiges Personenmerkmal.`);
         }
       }
-      if (s.hinweis !== undefined && typeof s.hinweis !== "string") {
-        fehler.push(`bereitschaftsdienstStufen.${s.stufe}.hinweis muss Text sein.`);
+      if (s.hinweis !== undefined) {
+        if (typeof s.hinweis !== "string") {
+          fehler.push(`bereitschaftsdienstStufen.${s.stufe}.hinweis muss Text sein.`);
+        } else if (enthaeltPersonenmerkmal(s.hinweis)) {
+          fehler.push(`bereitschaftsdienstStufen.${s.stufe}.hinweis nennt ein unzulässiges Personenmerkmal.`);
+        }
       }
       pruefeFeldMetadaten(s.einsatzanteilVonProzent, `bereitschaftsdienstStufen.${s.stufe}.einsatzanteilVonProzent`, fehler, { minZahl: 0, maxZahl: 100, erwarteteEinheit: "prozent" });
       pruefeFeldMetadaten(s.einsatzanteilBisProzent, `bereitschaftsdienstStufen.${s.stufe}.einsatzanteilBisProzent`, fehler, { minZahl: 0, maxZahl: 100, erwarteteEinheit: "prozent" });
@@ -1581,17 +1625,30 @@ export function validiereBranchenregelwerk(regelwerk) {
       pruefeErlaubteSchluessel(q, ERLAUBTE_S34A_SCHLUESSEL, "qualifikationS34a", fehler);
       if (q.arten !== undefined) {
         if (!istObjekt(q.arten)) fehler.push("qualifikationS34a.arten muss ein Objekt sein.");
-        else pruefeErlaubteSchluessel(q.arten, ERLAUBTE_S34A_ARTEN_SCHLUESSEL, "qualifikationS34a.arten", fehler);
+        else {
+          pruefeErlaubteSchluessel(q.arten, ERLAUBTE_S34A_ARTEN_SCHLUESSEL, "qualifikationS34a.arten", fehler);
+          for (const [ak, av] of Object.entries(q.arten)) {
+            if (typeof av !== "string" || av.length > MAX_TEXT_KURZ || enthaeltPersonenmerkmal(av)) {
+              fehler.push(`qualifikationS34a.arten.${ak} muss Text ohne Personenmerkmale bis ${MAX_TEXT_KURZ} Zeichen sein.`);
+            }
+          }
+        }
       }
       pruefeFeldMetadaten(q.pruefungAktivieren, "qualifikationS34a.pruefungAktivieren", fehler, { erwarteteEinheit: "boolean" });
-      if (q.sachkundeTaetigkeiten !== undefined && (!Array.isArray(q.sachkundeTaetigkeiten) || q.sachkundeTaetigkeiten.some((t) => !vollText(t)))) {
-        fehler.push("qualifikationS34a.sachkundeTaetigkeiten muss eine Liste von Texten sein.");
+      if (q.sachkundeTaetigkeiten !== undefined) {
+        if (!Array.isArray(q.sachkundeTaetigkeiten) || q.sachkundeTaetigkeiten.some((t) => !vollText(t) || t.length > 240 || enthaeltPersonenmerkmal(t))) {
+          fehler.push("qualifikationS34a.sachkundeTaetigkeiten muss eine Liste von Texten ohne Personenmerkmale sein.");
+        }
       }
-      if (q.marken !== undefined && (!Array.isArray(q.marken) || q.marken.some((m) => !vollText(m)))) {
-        fehler.push("qualifikationS34a.marken muss eine Liste von Texten sein.");
+      if (q.marken !== undefined) {
+        if (!Array.isArray(q.marken) || q.marken.some((m) => typeof m !== "string" || !S34A_MARKEN_SET.has(m))) {
+          fehler.push("qualifikationS34a.marken darf nur zugelassene § 34a-Marken enthalten.");
+        }
       }
-      if (q.zusatzQualifikationen !== undefined && (!Array.isArray(q.zusatzQualifikationen) || q.zusatzQualifikationen.some((z) => !vollText(z)))) {
-        fehler.push("qualifikationS34a.zusatzQualifikationen muss eine Liste von Texten sein.");
+      if (q.zusatzQualifikationen !== undefined) {
+        if (!Array.isArray(q.zusatzQualifikationen) || q.zusatzQualifikationen.some((z) => !vollText(z) || z.length > MAX_TEXT_KURZ || enthaeltPersonenmerkmal(z))) {
+          fehler.push("qualifikationS34a.zusatzQualifikationen muss eine Liste von Texten ohne Personenmerkmale sein.");
+        }
       }
     }
   }
@@ -1620,12 +1677,31 @@ export function validiereBranchenregelwerk(regelwerk) {
       }
       if (!vollText(pb.quelle)) {
         fehler.push("pflegePersonalbemessungS113c.quelle fehlt.");
+      } else if (enthaeltPersonenmerkmal(pb.quelle)) {
+        fehler.push("pflegePersonalbemessungS113c.quelle darf kein Personenmerkmal nennen.");
       }
       if (!vollText(pb.hinweis)) {
         fehler.push("pflegePersonalbemessungS113c.hinweis fehlt.");
+      } else if (enthaeltPersonenmerkmal(pb.hinweis)) {
+        fehler.push("pflegePersonalbemessungS113c.hinweis darf kein Personenmerkmal nennen.");
       }
-      if (pb.quellenUrl !== null && pb.quellenUrl !== undefined && !httpsUrlGueltig(pb.quellenUrl)) {
-        fehler.push("pflegePersonalbemessungS113c.quellenUrl muss eine gültige https://-URL oder null sein.");
+      if (pb.quellenUrl !== null && pb.quellenUrl !== undefined && (!httpsUrlGueltig(pb.quellenUrl) || enthaeltPersonenmerkmal(pb.quellenUrl))) {
+        fehler.push("pflegePersonalbemessungS113c.quellenUrl muss eine gültige https://-URL ohne Personenmerkmale oder null sein.");
+      }
+      if (pb.stand !== null && pb.stand !== undefined && !tagGueltig(pb.stand)) {
+        fehler.push("pflegePersonalbemessungS113c.stand muss JJJJ-MM-TT oder null sein.");
+      }
+      if (pb.anhaltswerte !== null && pb.anhaltswerte !== undefined) {
+        if (!istObjekt(pb.anhaltswerte)) {
+          fehler.push("pflegePersonalbemessungS113c.anhaltswerte muss null oder ein Objekt mit Pflegegrad-Werten sein.");
+        } else {
+          pruefeErlaubteSchluessel(pb.anhaltswerte, ERLAUBTE_PEBEM_ANHALTSWERTE_SCHLUESSEL, "pflegePersonalbemessungS113c.anhaltswerte", fehler);
+        }
+      }
+      if (pb.fachkraftAnteilZiel !== null && pb.fachkraftAnteilZiel !== undefined) {
+        if (typeof pb.fachkraftAnteilZiel !== "number" || !Number.isFinite(pb.fachkraftAnteilZiel) || pb.fachkraftAnteilZiel < 0 || pb.fachkraftAnteilZiel > 1) {
+          fehler.push("pflegePersonalbemessungS113c.fachkraftAnteilZiel muss eine Zahl zwischen 0 und 1 oder null sein.");
+        }
       }
       if (pb.pruefstatus === "geprueft" && (pb.anhaltswerte === null || pb.fachkraftAnteilZiel === null)) {
         fehler.push("pflegePersonalbemessungS113c darf nicht „geprueft“ sein, solange anhaltswerte oder fachkraftAnteilZiel null sind.");
@@ -3245,15 +3321,34 @@ export function importiereBranchenregelwerk(eingabe, { maxBytes = MAX_IMPORT_BYT
 function bereinigeFeldFuerBetriebsrat(feld) {
   if (!istObjekt(feld)) return null;
   const aus = {};
+  const einheit = typeof feld.einheit === "string" && ERLAUBTE_EINHEITEN.has(feld.einheit) ? feld.einheit : null;
   for (const k of ERLAUBTE_FELD_KEYS) {
     if (!Object.prototype.hasOwnProperty.call(feld, k)) continue;
     const v = feld[k];
-    if (k === "fundstelle" || k === "bezeichnung") {
-      aus[k] = typeof v === "string" && !PERSONENMERKMAL_RE.test(v) ? v : null;
+    if (k === "wert") {
+      if (v === null) aus.wert = null;
+      else if (typeof v === "boolean") aus.wert = einheit === "boolean" || einheit === null ? v : null;
+      else if (typeof v === "number") aus.wert = Number.isFinite(v) ? v : null;
+      else if (typeof v === "string") aus.wert = einheit === "uhrzeit" && UHRZEIT_RE.test(v) ? v : null;
+      else aus.wert = null;
+    } else if (k === "einheit") {
+      aus.einheit = einheit;
+    } else if (k === "quelle") {
+      aus.quelle = typeof v === "string" && v.length <= MAX_TEXT_KURZ && !enthaeltPersonenmerkmal(v) ? v : null;
+    } else if (k === "quellenUrl") {
+      aus.quellenUrl = typeof v === "string" && httpsUrlGueltig(v) && !enthaeltPersonenmerkmal(v) ? v : null;
+    } else if (k === "fundstelle" || k === "bezeichnung" || k === "hinweis") {
+      aus[k] = typeof v === "string" && !enthaeltPersonenmerkmal(v) ? v : null;
+    } else if (k === "zeitraumVon") {
+      aus.zeitraumVon = typeof v === "string" && UHRZEIT_RE.test(v) ? v : null;
+    } else if (k === "zeitraumBis") {
+      aus.zeitraumBis = typeof v === "string" && UHRZEIT_BIS_RE.test(v) ? v : null;
+    } else if (k === "gueltigAb" || k === "gueltigBis") {
+      aus[k] = tagGueltig(v) ? v : null;
+    } else if (k === "hart" || k === "abschwaechbar" || k === "aktiv" || k === "kumulativMitNacht") {
+      aus[k] = typeof v === "boolean" ? v : null;
     } else if (k === "pruefstatus") {
-      aus[k] = feld.quelle === QUELLE_GESETZ ? v : "vorlaeufig";
-    } else {
-      aus[k] = v;
+      aus.pruefstatus = feld.quelle === QUELLE_GESETZ && ERLAUBTE_FELD_STATUS.has(v) ? v : "vorlaeufig";
     }
   }
   if (aus.quelle !== QUELLE_GESETZ && "pruefstatus" in aus) {
@@ -3278,13 +3373,29 @@ function bereinigeInneresRegelwerkFuerBetriebsrat(rw) {
   for (const k of ERLAUBTE_REGELWERK_KEYS) {
     if (!Object.prototype.hasOwnProperty.call(rw, k)) continue;
     const v = rw[k];
-    if (k === "geltung") {
+    if (k === "schema") {
+      aus.schema = v === BRANCHENREGELWERK_SCHEMA ? v : null;
+    } else if (k === "schemaVersion") {
+      aus.schemaVersion = v === BRANCHENREGELWERK_SCHEMA_VERSION ? v : null;
+    } else if (k === "id" || k === "tarifvorlageRef" || k === "vorgaengerId") {
+      aus[k] = typeof v === "string" && ID_RE.test(v) && !enthaeltPersonenmerkmal(v) ? v : null;
+    } else if (k === "familie") {
+      aus.familie = typeof v === "string" && FAMILIEN.includes(v) ? v : null;
+    } else if (k === "pruefstatus") {
+      aus.pruefstatus = "vorlaeufig";
+    } else if (k === "grundgeruest") {
+      aus.grundgeruest = true;
+    } else if (k === "gueltigAb" || k === "gueltigVon" || k === "gueltigBis") {
+      aus[k] = tagGueltig(v) ? v : null;
+    } else if (k === "geltung") {
       const gAus = {};
       if (istObjekt(v)) {
         for (const gk of ERLAUBTE_GELTUNG_KEYS) {
           if (!Object.prototype.hasOwnProperty.call(v, gk)) continue;
           const gv = v[gk];
-          gAus[gk] = typeof gv === "string" && !PERSONENMERKMAL_RE.test(gv) ? gv : null;
+          gAus[gk] = gk === "bundesland"
+            ? (typeof gv === "string" && BUNDESLAND_CODES.has(gv) ? gv : null)
+            : (typeof gv === "string" && gv.length <= MAX_TEXT_KURZ && !enthaeltPersonenmerkmal(gv) ? gv : null);
         }
       }
       aus.geltung = gAus;
@@ -3295,7 +3406,8 @@ function bereinigeInneresRegelwerkFuerBetriebsrat(rw) {
           for (const rk of ERLAUBTE_REGION_KEYS) {
             if (!Object.prototype.hasOwnProperty.call(r, rk)) continue;
             const rv = r[rk];
-            rAus[rk] = rk === "tarifgebiet" && typeof rv === "string" && PERSONENMERKMAL_RE.test(rv) ? null : rv;
+            if (rk === "code") rAus.code = typeof rv === "string" && BUNDESLAND_CODES.has(rv) ? rv : null;
+            else rAus[rk] = typeof rv === "string" && !enthaeltPersonenmerkmal(rv) ? rv : null;
           }
           return rAus;
         })
@@ -3307,7 +3419,7 @@ function bereinigeInneresRegelwerkFuerBetriebsrat(rw) {
           for (const ak of ERLAUBTE_ANLAGE_KEYS) {
             if (!Object.prototype.hasOwnProperty.call(a, ak)) continue;
             const av = a[ak];
-            aAus[ak] = (ak === "bezeichnung" || ak === "anlagenBezug") && typeof av === "string" && PERSONENMERKMAL_RE.test(av) ? null : av;
+            aAus[ak] = typeof av === "string" && !enthaeltPersonenmerkmal(av) ? av : null;
           }
           return aAus;
         })
@@ -3330,10 +3442,8 @@ function bereinigeInneresRegelwerkFuerBetriebsrat(rw) {
             if (!Object.prototype.hasOwnProperty.call(s, sk)) continue;
             if (sk === "einsatzanteilVonProzent" || sk === "einsatzanteilBisProzent" || sk === "bewertungsFaktor") {
               sAus[sk] = bereinigeFeldFuerBetriebsrat(s[sk]);
-            } else if (sk === "stufe" || sk === "bezeichnung") {
-              sAus[sk] = typeof s[sk] === "string" && !PERSONENMERKMAL_RE.test(s[sk]) ? s[sk] : null;
             } else {
-              sAus[sk] = s[sk];
+              sAus[sk] = typeof s[sk] === "string" && !enthaeltPersonenmerkmal(s[sk]) ? s[sk] : null;
             }
           }
           return sAus;
@@ -3349,13 +3459,15 @@ function bereinigeInneresRegelwerkFuerBetriebsrat(rw) {
           } else if (qk === "arten" && istObjekt(v.arten)) {
             const artAus = {};
             for (const ak of ERLAUBTE_S34A_ARTEN_SCHLUESSEL) {
-              if (Object.prototype.hasOwnProperty.call(v.arten, ak)) artAus[ak] = v.arten[ak];
+              if (!Object.prototype.hasOwnProperty.call(v.arten, ak)) continue;
+              const av = v.arten[ak];
+              artAus[ak] = typeof av === "string" && av.length <= MAX_TEXT_KURZ && !enthaeltPersonenmerkmal(av) ? av : null;
             }
             qAus.arten = artAus;
-          } else if (qk === "zusatzQualifikationen" && Array.isArray(v[qk])) {
-            qAus[qk] = v[qk].filter((t) => typeof t === "string" && !PERSONENMERKMAL_RE.test(t));
-          } else if ((qk === "sachkundeTaetigkeiten" || qk === "marken") && Array.isArray(v[qk])) {
-            qAus[qk] = [...v[qk]].filter((t) => typeof t === "string");
+          } else if (qk === "marken" && Array.isArray(v.marken)) {
+            qAus.marken = v.marken.filter((t) => typeof t === "string" && S34A_MARKEN_SET.has(t));
+          } else if ((qk === "sachkundeTaetigkeiten" || qk === "zusatzQualifikationen") && Array.isArray(v[qk])) {
+            qAus[qk] = v[qk].filter((t) => typeof t === "string" && !enthaeltPersonenmerkmal(t));
           }
         }
         aus.qualifikationS34a = qAus;
@@ -3368,7 +3480,37 @@ function bereinigeInneresRegelwerkFuerBetriebsrat(rw) {
         for (const pk of ERLAUBTE_PEBEM_KEYS) {
           if (!Object.prototype.hasOwnProperty.call(v, pk)) continue;
           const pv = v[pk];
-          pbAus[pk] = pk === "fundstelle" && typeof pv === "string" && PERSONENMERKMAL_RE.test(pv) ? null : pv;
+          if (pk === "anhaltswerte") {
+            if (istObjekt(pv)) {
+              const ahAus = {};
+              for (const ak of ERLAUBTE_PEBEM_ANHALTSWERTE_SCHLUESSEL) {
+                if (Object.prototype.hasOwnProperty.call(pv, ak) && typeof pv[ak] === "number" && Number.isFinite(pv[ak]) && pv[ak] >= 0) {
+                  ahAus[ak] = pv[ak];
+                }
+              }
+              pbAus.anhaltswerte = Object.keys(ahAus).length > 0 ? ahAus : null;
+            } else {
+              pbAus.anhaltswerte = null;
+            }
+          } else if (pk === "fachkraftAnteilZiel") {
+            pbAus.fachkraftAnteilZiel = typeof pv === "number" && Number.isFinite(pv) && pv >= 0 && pv <= 1 ? pv : null;
+          } else if (pk === "versorgungsform") {
+            pbAus.versorgungsform = typeof pv === "string" && ERLAUBTE_PEBEM_VERSORGUNG.has(pv) ? pv : null;
+          } else if (pk === "anwendbar") {
+            pbAus.anwendbar = typeof pv === "boolean" ? pv : null;
+          } else if (pk === "sperrt") {
+            pbAus.sperrt = false;
+          } else if (pk === "pruefstatus") {
+            pbAus.pruefstatus = "vorlaeufig";
+          } else if (pk === "quellenUrl") {
+            pbAus.quellenUrl = typeof pv === "string" && httpsUrlGueltig(pv) && !enthaeltPersonenmerkmal(pv) ? pv : null;
+          } else if (pk === "stand" || pk === "gueltigVon" || pk === "gueltigBis") {
+            pbAus[pk] = tagGueltig(pv) ? pv : null;
+          } else if (pk === "geprueftAm") {
+            pbAus.geprueftAm = tagGueltig(pv) || (typeof pv === "string" && ISO_ZEIT_RE.test(pv) && tagGueltig(pv.slice(0, 10))) ? pv : null;
+          } else if (pk === "pebemVersion" || pk === "quelle" || pk === "fundstelle" || pk === "hinweis") {
+            pbAus[pk] = typeof pv === "string" && !enthaeltPersonenmerkmal(pv) ? pv : null;
+          }
         }
         pbAus.pruefstatus = "vorlaeufig";
         aus.pflegePersonalbemessungS113c = pbAus;
@@ -3377,16 +3519,14 @@ function bereinigeInneresRegelwerkFuerBetriebsrat(rw) {
       }
     } else if (k === "hinweise" || k === "offeneFreigaben") {
       aus[k] = Array.isArray(v)
-        ? v.filter((t) => typeof t === "string" && !PERSONENMERKMAL_RE.test(t))
+        ? v.filter((t) => typeof t === "string" && !enthaeltPersonenmerkmal(t))
         : [];
-    } else if (k === "name" || k === "version") {
-      aus[k] = typeof v === "string" && !PERSONENMERKMAL_RE.test(v) ? v : null;
+    } else if (k === "name" || k === "version" || k === "vorgaengerVersion") {
+      aus[k] = typeof v === "string" && !enthaeltPersonenmerkmal(v) ? v : null;
     } else if (k === "branchen") {
       aus.branchen = Array.isArray(v)
-        ? v.filter((t) => typeof t === "string" && !PERSONENMERKMAL_RE.test(t))
+        ? v.filter((t) => typeof t === "string" && !enthaeltPersonenmerkmal(t))
         : [];
-    } else {
-      aus[k] = v;
     }
   }
   return bereinigeBranchenregelwerkVorlaeufig(aus);
@@ -3406,20 +3546,25 @@ export function bereinigeBranchenregelwerkFuerBetriebsrat(eintrag) {
   const rolleClean = typeof eintrag.geaendertDurchRolle === "string" && ERLAUBTE_ROLLEN_BR.has(eintrag.geaendertDurchRolle)
     ? eintrag.geaendertDurchRolle
     : null;
-  const pruefsummeClean = typeof eintrag.pruefsumme === "string" && HEX64_RE.test(eintrag.pruefsumme)
-    ? eintrag.pruefsumme
-    : berechneRegelwerkPruefsumme(bereinigtRw);
+  const idClean = typeof eintrag.id === "string" && ID_RE.test(eintrag.id) && !enthaeltPersonenmerkmal(eintrag.id)
+    ? eintrag.id
+    : (typeof bereinigtRw.id === "string" ? bereinigtRw.id : null);
+  const familieClean = typeof eintrag.familie === "string" && FAMILIEN.includes(eintrag.familie)
+    ? eintrag.familie
+    : (typeof bereinigtRw.familie === "string" ? bereinigtRw.familie : null);
+  const monatRaw = typeof eintrag.gespeichertAm === "string" ? eintrag.gespeichertAm.slice(0, 7) : "";
+  const gespeichertAmClean = MONAT_RE.test(monatRaw) ? monatRaw : null;
   const nameRaw = typeof eintrag.name === "string" ? eintrag.name : bereinigtRw.name;
   return {
-    id: typeof eintrag.id === "string" ? eintrag.id : (typeof bereinigtRw.id === "string" ? bereinigtRw.id : null),
-    familie: typeof eintrag.familie === "string" ? eintrag.familie : (typeof bereinigtRw.familie === "string" ? bereinigtRw.familie : null),
-    name: typeof nameRaw === "string" && !PERSONENMERKMAL_RE.test(nameRaw) ? nameRaw : null,
+    id: idClean,
+    familie: familieClean,
+    name: typeof nameRaw === "string" && !enthaeltPersonenmerkmal(nameRaw) ? nameRaw : null,
     version: typeof bereinigtRw.version === "string" ? bereinigtRw.version : null,
     gueltigAb: regelwerkGueltigAb(bereinigtRw),
     gueltigBis: regelwerkGueltigBis(bereinigtRw),
     pruefstatus: "vorlaeufig",
-    pruefsumme: pruefsummeClean,
-    gespeichertAm: typeof eintrag.gespeichertAm === "string" ? eintrag.gespeichertAm.slice(0, 7) : null,
+    pruefsumme: berechneRegelwerkPruefsumme(bereinigtRw),
+    gespeichertAm: gespeichertAmClean,
     geaendertDurchRolle: rolleClean,
     regelwerk: bereinigtRw,
   };

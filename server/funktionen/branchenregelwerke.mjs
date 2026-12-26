@@ -142,6 +142,11 @@ export default async function branchenregelwerke(req) {
       if (!LESE_ROLLEN.has(rolle)) return verboten();
       const mandant = eigenerMandant(bestand, s);
       if (!mandant) return nichtGefunden();
+      for (const param of ["mandantId", "stichtag", "familie", "branche"]) {
+        if (url.searchParams.getAll(param).length > 1) {
+          return antwort({ ok: false, code: "PARAMETER_DOPPELT", fehler: `Parameter „${param}“ darf nur einmal übergeben werden.` }, 422);
+        }
+      }
       const queryMandant = url.searchParams.get("mandantId");
       if (queryMandant !== null && String(queryMandant) !== String(mandant.id)) {
         return nichtGefunden();

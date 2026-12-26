@@ -70,6 +70,7 @@ import {
 } from "../server/lib/tarifvorlagen.mjs";
 import { PEBEM_STANDARD_VERSIONEN } from "../server/lib/modul-pebem.mjs";
 import { erstelleNachfolgefassung, konflikteGruppieren } from "../src/lib/branchenregelwerk-ui-hilfen.js";
+import { betriebAnsichtErlaubt } from "../src/app/navigation.js";
 import { BranchenregelwerkeEditor } from "../src/ansichten/BranchenregelwerkeEditor.jsx";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -1033,4 +1034,215 @@ describe("PROD-07 (7): P1-Regressionen (Multi-Branch, Stichtag-UI, Nachfolge/Lö
     expect(brClean.regelwerk.pruefstatus).toBe("vorlaeufig");
     expect(brClean.regelwerk.grundgeruest).toBe(true);
   });
+
+  it("REV-14C P1-1: blockt und bereinigt alle verbleibenden PII-/Fremdschlüssel-Pfade (tarifvorlageRef, s34a, PeBeM, Feld-wert, äußere Metadaten & Prüfsumme)", () => {
+    const bdsw = regelwerkFuerJahr("sicherheit", 2026);
+    const avr = regelwerkFuerJahr("pflege", 2026);
+
+    // Validator lehnt sämtliche REV-14C-Lecks ab (und lässt legitimes „Krankenhaus“ in AVR weiter durch)
+    expect(validiereBranchenregelwerk(avr).ok).toBe(true);
+    const mutBdsw = (fn) => {
+      const k = JSON.parse(JSON.stringify(bdsw));
+      fn(k);
+      return validiereBranchenregelwerk(k).ok;
+    };
+    const mutAvr = (fn) => {
+      const k = JSON.parse(JSON.stringify(avr));
+      fn(k);
+      return validiereBranchenregelwerk(k).ok;
+    };
+    expect(mutBdsw((r) => { r.tarifvorlageRef = { geheim: "PN-123" }; }), "tarifvorlageRef Objekt").toBe(false);
+    expect(mutBdsw((r) => { r.tarifvorlageRef = "bdsw-krank-ref"; }), "tarifvorlageRef PII").toBe(false);
+    expect(mutBdsw((r) => { r.vorgaengerVersion = "diagnose-2025"; }), "vorgaengerVersion PII").toBe(false);
+    expect(mutBdsw((r) => { r.vorgaengerId = "krank-id"; }), "vorgaengerId PII").toBe(false);
+    expect(mutBdsw((r) => { r.qualifikationS34a.arten.bewachung = { bad: 1 }; }), "s34a.arten Objekt").toBe(false);
+    expect(mutBdsw((r) => { r.qualifikationS34a.arten.bewachung = "Max krank"; }), "s34a.arten PII").toBe(false);
+    expect(mutBdsw((r) => { r.qualifikationS34a.sachkundeTaetigkeiten.push("Diagnose prüfen"); }), "s34a.sachkunde PII").toBe(false);
+    expect(mutBdsw((r) => { r.qualifikationS34a.marken.push("krankheit"); }), "s34a.marken unzulässig").toBe(false);
+    expect(mutBdsw((r) => { r.qualifikationS34a.zusatzQualifikationen.push("Fehlzeitenakte"); }), "s34a.zusatz PII").toBe(false);
+    expect(mutBdsw((r) => { r.zuschlaege.nacht.hinweis = "Krankheitsbedingter Abzug"; }), "feld.hinweis PII").toBe(false);
+    expect(mutBdsw((r) => { r.zuschlaege.nacht.quelle = "krank_quelle"; }), "feld.quelle PII").toBe(false);
+    expect(mutBdsw((r) => { r.zuschlaege.nacht.quellenUrl = "https://example.test/diagnose"; }), "feld.quellenUrl PII").toBe(false);
+    expect(mutBdsw((r) => { r.regionalStruktur[0].hinweis = "Diagnose im Tarif"; }), "regionalStruktur.hinweis PII").toBe(false);
+    expect(mutBdsw((r) => { r.regionalStruktur[0].name = "Krankregion"; }), "regionalStruktur.name PII").toBe(false);
+    expect(mutBdsw((r) => { r.regionalStruktur[0].quelle = "Fehlzeitquelle"; }), "regionalStruktur.quelle PII").toBe(false);
+    expect(mutAvr((r) => { r.anlagenStruktur[0].hinweis = "Krankmeldung prüfen"; }), "anlagenStruktur.hinweis PII").toBe(false);
+    expect(mutAvr((r) => { r.anlagenStruktur[0].quelle = "Diagnosequelle"; }), "anlagenStruktur.quelle PII").toBe(false);
+    expect(mutAvr((r) => { r.bereitschaftsdienstStufen[0].hinweis = "Leistungsbewertung"; }), "bereitschaft.hinweis PII").toBe(false);
+    expect(mutAvr((r) => { r.pflegePersonalbemessungS113c.anhaltswerte = { geheimPN12345: 1 }; }), "pebem.anhaltswerte Fremdschlüssel").toBe(false);
+    expect(mutAvr((r) => { r.pflegePersonalbemessungS113c.fachkraftAnteilZiel = { bad: 1 }; }), "pebem.ziel Objekt").toBe(false);
+    expect(mutAvr((r) => { r.pflegePersonalbemessungS113c.stand = "2026-02-30"; }), "pebem.stand ungültig").toBe(false);
+    expect(mutAvr((r) => { r.pflegePersonalbemessungS113c.quelle = "Diagnosequelle"; }), "pebem.quelle PII").toBe(false);
+    expect(mutAvr((r) => { r.pflegePersonalbemessungS113c.hinweis = "Krankheitsquote"; }), "pebem.hinweis PII").toBe(false);
+
+    // BR-Bereinigung strips/nulls alle Felder & recomputes pruefsumme (auch bei gültig wirkendem 64-Hex-String)
+    const fakeHex = "a".repeat(64);
+    const boeserAvr = {
+      id: "INVALID ID!",
+      familie: "fremd-familie",
+      name: "Pflege Diagnose Test",
+      gespeichertAm: "2026-13-01",
+      pruefsumme: fakeHex,
+      geaendertDurchRolle: "leitung",
+      regelwerk: {
+        ...avr,
+        schema: "fremd.schema",
+        schemaVersion: 99,
+        id: "Krank ID",
+        familie: "unbekannt",
+        tarifvorlageRef: { geheim: "LEAK_REF" },
+        vorgaengerId: "LEAK ID",
+        vorgaengerVersion: "Diagnose-v1",
+        gueltigAb: "2026-02-30",
+        gueltigVon: "kein-datum",
+        gueltigBis: "2026-13-01",
+        zuschlaege: {
+          ...avr.zuschlaege,
+          nacht: {
+            ...avr.zuschlaege.nacht,
+            wert: { geheimWert: "LEAK_WERT" },
+            hinweis: "Krankheit Erika",
+            quelle: "DiagnoseQuelle",
+            quellenUrl: "https://example.test/krank",
+            einheit: "invalid",
+            bezeichnung: "Fehlzeit",
+            fundstelle: "Diagnose 2026",
+          },
+        },
+        bereitschaftsdienstStufen: [
+          { ...avr.bereitschaftsdienstStufen[0], hinweis: "Leistungsprüfung" },
+        ],
+        pflegePersonalbemessungS113c: {
+          ...avr.pflegePersonalbemessungS113c,
+          anhaltswerte: { pg1: 0.2, geheimPN12345: 99 },
+          fachkraftAnteilZiel: { leak: "LEAK_ZIEL" },
+          stand: "bad-date",
+          quelle: "DiagnoseQuelle",
+          hinweis: "Krankheitsquote",
+        },
+      },
+    };
+    const brClean = bereinigeBranchenregelwerkFuerBetriebsrat(boeserAvr);
+    expect(brClean.id).toBeNull();
+    expect(brClean.familie).toBeNull();
+    expect(brClean.name).toBeNull();
+    expect(brClean.gespeichertAm).toBeNull();
+    expect(brClean.pruefsumme).not.toBe(fakeHex);
+    expect(brClean.pruefsumme).toBe(berechneRegelwerkPruefsumme(brClean.regelwerk));
+    expect(brClean.regelwerk.schema).toBeNull();
+    expect(brClean.regelwerk.schemaVersion).toBeNull();
+    expect(brClean.regelwerk.tarifvorlageRef).toBeNull();
+    expect(brClean.regelwerk.vorgaengerId).toBeNull();
+    expect(brClean.regelwerk.vorgaengerVersion).toBeNull();
+    expect(brClean.regelwerk.gueltigAb).toBeNull();
+    expect(brClean.regelwerk.gueltigVon).toBeNull();
+    expect(brClean.regelwerk.gueltigBis).toBeNull();
+    expect(brClean.regelwerk.zuschlaege.nacht.wert).toBeNull();
+    expect(brClean.regelwerk.zuschlaege.nacht.hinweis).toBeNull();
+    expect(brClean.regelwerk.zuschlaege.nacht.quelle).toBeNull();
+    expect(brClean.regelwerk.zuschlaege.nacht.quellenUrl).toBeNull();
+    expect(brClean.regelwerk.zuschlaege.nacht.einheit).toBeNull();
+    expect(brClean.regelwerk.pflegePersonalbemessungS113c.anhaltswerte).toEqual({ pg1: 0.2 });
+    expect(brClean.regelwerk.pflegePersonalbemessungS113c.fachkraftAnteilZiel).toBeNull();
+    expect(brClean.regelwerk.pflegePersonalbemessungS113c.stand).toBeNull();
+    const outJson = JSON.stringify(brClean);
+    for (const leak of ["LEAK_REF", "LEAK_WERT", "LEAK_ZIEL", "geheimPN12345", "Krankheit Erika", "DiagnoseQuelle", "Leistungsprüfung", "Krankheitsquote", fakeHex]) {
+      expect(outJson, `BR-Leak ${leak}`).not.toContain(leak);
+    }
+
+    // Auch s34a.arten / marken / sachkundeTaetigkeiten werden in BR strikt gefiltert
+    const brBdsw = bereinigeBranchenregelwerkFuerBetriebsrat({
+      id: bdsw.id,
+      familie: bdsw.familie,
+      name: bdsw.name,
+      gespeichertAm: "2026-12-26T12:00:00.000Z",
+      regelwerk: {
+        ...bdsw,
+        qualifikationS34a: {
+          ...bdsw.qualifikationS34a,
+          arten: { keine: "OK", bewachung: "Diagnose LEAK_ART" },
+          marken: ["unterrichtung", "LEAK_MARKE"],
+          sachkundeTaetigkeiten: ["Objektschutz", "Krankmeldung LEAK_SACH"],
+          zusatzQualifikationen: ["Erste Hilfe", "Fehlzeiten LEAK_ZUSATZ"],
+        },
+      },
+    });
+    expect(brBdsw.gespeichertAm).toBe("2026-12");
+    expect(brBdsw.regelwerk.qualifikationS34a.arten.keine).toBe("OK");
+    expect(brBdsw.regelwerk.qualifikationS34a.arten.bewachung).toBeNull();
+    expect(brBdsw.regelwerk.qualifikationS34a.marken).toEqual(["unterrichtung"]);
+    expect(brBdsw.regelwerk.qualifikationS34a.sachkundeTaetigkeiten).toEqual(["Objektschutz"]);
+    expect(brBdsw.regelwerk.qualifikationS34a.zusatzQualifikationen).toEqual(["Erste Hilfe"]);
+  });
+
+  it("REV-14C P1-2 & P2-4/P2-5: BR-Navigation, keine Schreibkontrollen in BR-UI, doppelte Query-Parameter -> 422 und Editor-State-Reset", async () => {
+    // P1-2: betriebAnsichtErlaubt erlaubt betriebsrat ausschließlich bei übereinstimmender Personen- und Zugangsrolle
+    expect(betriebAnsichtErlaubt({ rolle: "kunde", zugangRolle: "betriebsrat", mandant: { personen: [] }, person: { id: "br1", rolle: "betriebsrat" } })).toBe(true);
+    expect(betriebAnsichtErlaubt({ rolle: "kunde", zugangRolle: "planer", mandant: { personen: [] }, person: { id: "br1", rolle: "betriebsrat" } })).toBe(false);
+    expect(betriebAnsichtErlaubt({ rolle: "kunde", zugangRolle: "betriebsrat", mandant: { personen: [] }, person: { id: "p1", rolle: "planer" } })).toBe(false);
+
+    // BR-UI zeigt keinerlei Schreib-/Import-Kontrollen
+    const f26 = regelwerkFuerJahr("sicherheit", 2026);
+    const brHtml = renderToStaticMarkup(h(BranchenregelwerkeEditor, {
+      sitz: { rolle: "kunde", zugangRolle: "betriebsrat", person: { id: "br1", rolle: "betriebsrat" }, mandant: { id: "m-si", branche: "sicherheit", pakete: ["sicherheit"], einstellungen: {} } },
+      initialRegelwerk: f26,
+      initialRegelwerke: [{ id: f26.id, name: f26.name, familie: f26.familie, gueltigAb: f26.gueltigAb, gueltigBis: f26.gueltigBis, regelwerk: f26 }],
+      stichtag: "2027-01-01",
+      eingebettet: true,
+    }));
+    for (const verboten of ["Gegen Server prüfen", "Speichern", "Nachfolgefassung anlegen", "Regelwerk löschen", "Auf Grundgerüst zurücksetzen", "JSON-Text importieren", "JSON-Datei wählen"]) {
+      expect(brHtml, `BR-UI button ${verboten}`).not.toMatch(new RegExp(`<button\\b[^>]*>[^<]*${verboten}[^<]*</button>`));
+    }
+    expect(brHtml, "BR-UI import textarea").not.toContain("JSON einfügen (Import)");
+
+    // P2-5: Editor setzt versionsKetteServer/versionsAuswahlServer bei Stichtagwechsel & Fehler zurück und löscht funktional
+    const editorQuelle = await readFile(path.join(WURZEL, "src/ansichten/BranchenregelwerkeEditor.jsx"), "utf8");
+    expect(editorQuelle).toContain("setGespeicherte((prev) => prev.filter((e) => e && e.id !== geloeschtId))");
+    expect(editorQuelle).toMatch(/setVersionsKetteServer\(null\);\s*setVersionsAuswahlServer\(null\);/);
+
+    // P2-4: Doppelte Query-Parameter liefern 422 PARAMETER_DOPPELT
+    const wurzel = await mkdtemp(path.join(tmpdir(), "centric-pb35-dup-"));
+    const zustand = `${wurzel}-zustand`;
+    const alt = [process.env.CENTRIC_DATEN, process.env.CENTRIC_ZUSTAND, process.env.CENTRIC_ABLAGE, process.env.CENTRIC_PFEFFER];
+    try {
+      process.env.CENTRIC_DATEN = wurzel;
+      process.env.CENTRIC_ZUSTAND = zustand;
+      process.env.CENTRIC_ABLAGE = "dateien";
+      process.env.CENTRIC_PFEFFER = "pfeffer-pb35-dup-nur-zum-testen-0123456789";
+      const { getStore } = await import("../server/lib/ablage.mjs");
+      const handler = (await import("../server/funktionen/branchenregelwerke.mjs")).default;
+      const B = await import("../server/lib/bestand.mjs");
+      const G = await import("../server/lib/gestalt.mjs");
+      const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+      const raum = "pb35-dup";
+      await B.bestandSchreiben(getStore({ name: "centric", consistency: "strong" }), raum, G.personenAngleichen(G.uebergabenAngleichen({
+        version: 9,
+        mandanten: [{
+          id: "m-dup", name: "Dup", branche: "sicherheit", pakete: ["sicherheit"], bundesland: "NW", status: "aktiv",
+          einheiten: [{ id: "e1", name: "E1", versatzTage: 0 }], dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }],
+          zyklus: ["F", "-"], anker: "2026-01-05", einstellungen: { ruhezeit: 11 }, qualifikationen: [],
+          personen: [{ id: "l1", rolle: "leitung", vorname: "A", nachname: "B", status: "aktiv", eintritt: "2020-01-01", austritt: null, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], qualifikationen: [] }],
+          abweichungen: {}, abwesenheiten: [], anfragen: [], erfassung: {}, einstempeln: {}, protokoll: [],
+        }],
+      })), { durch: "DupTest" });
+      const token = (await sitzungAnlegen({ bestand: raum, name: "L", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m-dup" }, 3600 * 1000)).token;
+      for (const q of [
+        "stichtag=2026-06-01&stichtag=2027-01-01",
+        "branche=sicherheit&branche=pflege",
+        "familie=bdsw&familie=avr-diakonie",
+        "mandantId=m-dup&mandantId=m-dup",
+      ]) {
+        const res = await handler(new Request(`http://${WIRT}/api/branchenregelwerke?${q}`, {
+          method: "GET",
+          headers: { host: WIRT, origin: `http://${WIRT}`, authorization: `Bearer ${token}`, "x-forwarded-for": "10.99.2.2" },
+        }), {});
+        const daten = await res.json();
+        expect([res.status, daten.code], q).toEqual([422, "PARAMETER_DOPPELT"]);
+      }
+    } finally {
+      for (const d of [wurzel, zustand]) await rm(d, { recursive: true, force: true });
+      const keys = ["CENTRIC_DATEN", "CENTRIC_ZUSTAND", "CENTRIC_ABLAGE", "CENTRIC_PFEFFER"];
+      keys.forEach((k, i) => { if (alt[i] === undefined) delete process.env[k]; else process.env[k] = alt[i]; });
+    }
+  }, 60_000);
 });

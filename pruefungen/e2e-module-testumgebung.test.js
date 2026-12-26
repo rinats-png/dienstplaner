@@ -288,7 +288,8 @@ describe("H: M-UI-3 — Navigationsweg der Planung zur Ansicht Betrieb (nur Anze
     expect(betriebAnsichtErlaubt(sitz("leitung", "leitung"))).toBe(true);
     expect(betriebAnsichtErlaubt(sitz("planer", "planer"))).toBe(true);
     expect(ansichtErlaubt(sitz("planer", "planer"), "BETRIEB")).toBe(true);
-    for (const r of ["subplaner", "mitarbeiter", "betriebsrat"]) expect(betriebAnsichtErlaubt(sitz(r, r)), r).toBe(false);
+    expect(betriebAnsichtErlaubt(sitz("betriebsrat", "betriebsrat")), "betriebsrat (nur lesen Branchenregelwerke)").toBe(true);
+    for (const r of ["subplaner", "mitarbeiter"]) expect(betriebAnsichtErlaubt(sitz(r, r)), r).toBe(false);
     expect(betriebAnsichtErlaubt(sitz("planer", "betriebsrat")), "Person Planung, Zugang Betriebsrat").toBe(false);
     expect(betriebAnsichtErlaubt(sitz("planer", "subplaner")), "Person Planung, Zugang Schichtverantwortung").toBe(false);
     expect(betriebAnsichtErlaubt(null)).toBe(false);

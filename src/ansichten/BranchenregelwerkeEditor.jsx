@@ -307,6 +307,8 @@ export function BranchenregelwerkeEditor({
     };
   });
   const fileRef = useRef(null);
+  const gespeicherteRef = useRef(gespeicherte);
+  gespeicherteRef.current = gespeicherte;
   const panelId = `${uid}-tabpanel`;
 
   const fetcher = apiFetch || (typeof fetch === "function" ? fetch : null);
@@ -314,6 +316,8 @@ export function BranchenregelwerkeEditor({
   useEffect(() => {
     if (!fetcher || !sitz || !rolleDarfLesen || istDemo || Array.isArray(initialRegelwerke)) return undefined;
     let abgebrochen = false;
+    setVersionsKetteServer(null);
+    setVersionsAuswahlServer(null);
     const url = `${ENDPOINT}?stichtag=${encodeURIComponent(effektiverStichtag)}`;
     fetcher(url, {
       method: "GET",
@@ -321,19 +325,36 @@ export function BranchenregelwerkeEditor({
       headers: sitzungsKopf(),
     })
       .then(async (r) => {
-        if (!r.ok) return;
+        if (!r.ok) {
+          if (!abgebrochen) {
+            setVersionsKetteServer(null);
+            setVersionsAuswahlServer(null);
+          }
+          return;
+        }
         const d = await r.json().catch(() => null);
-        if (abgebrochen || !d || !d.ok) return;
+        if (abgebrochen || !d || !d.ok) {
+          if (!abgebrochen) {
+            setVersionsKetteServer(null);
+            setVersionsAuswahlServer(null);
+          }
+          return;
+        }
         if (Array.isArray(d.vorlagen) && d.vorlagen.length) setVorlagen(d.vorlagen);
         if (Array.isArray(d.regelwerke)) setGespeicherte(d.regelwerke);
-        if (d.versionsKette && typeof d.versionsKette === "object") setVersionsKetteServer(d.versionsKette);
-        if (d.versionsAuswahl && typeof d.versionsAuswahl === "object") setVersionsAuswahlServer(d.versionsAuswahl);
+        setVersionsKetteServer(d.versionsKette && typeof d.versionsKette === "object" ? d.versionsKette : null);
+        setVersionsAuswahlServer(d.versionsAuswahl && typeof d.versionsAuswahl === "object" ? d.versionsAuswahl : null);
         if (d.pebem && typeof d.pebem === "object") setPebemUebersicht(d.pebem);
         if (d.arbzgGrenzen && typeof d.arbzgGrenzen === "object") setArbzgGrenzen(d.arbzgGrenzen);
         if (d.paketProfile && typeof d.paketProfile === "object") setPaketProfile(d.paketProfile);
         if (typeof d.darfSchreiben === "boolean") setDarfSchreibenServer(d.darfSchreiben);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!abgebrochen) {
+          setVersionsKetteServer(null);
+          setVersionsAuswahlServer(null);
+        }
+      });
     return () => { abgebrochen = true; };
   }, [fetcher, sitz, rolleDarfLesen, istDemo, initialRegelwerke, effektiverStichtag]);
 
@@ -628,12 +649,12 @@ export function BranchenregelwerkeEditor({
         setMeldung({ ton: "ok", text: aktion === "speichern" ? "Branchenregelwerk gespeichert (Prüfstatus: vorläufig)." : "Regelwerk importiert und gespeichert (Prüfstatus: vorläufig)." });
       } else if (aktion === "loeschen") {
         const geloeschtId = d.geloescht || extra.id;
-        const verbleibend = gespeicherte.filter((e) => e && e.id !== geloeschtId);
-        setGespeicherte(verbleibend);
+        setGespeicherte((prev) => prev.filter((e) => e && e.id !== geloeschtId));
         setVersionsKetteServer(null);
         setVersionsAuswahlServer(null);
         setBestaetigung(null);
         if (regelwerk.id === geloeschtId) {
+          const verbleibend = (Array.isArray(gespeicherteRef.current) ? gespeicherteRef.current : []).filter((e) => e && e.id !== geloeschtId);
           const ersatz = verbleibend[0]?.regelwerk || startRegelwerk();
           setzeZustand(ersatz, `Gespeichertes Regelwerk „${geloeschtId}“ wurde gelöscht.`, "ok");
         } else {
@@ -1023,26 +1044,32 @@ export function BranchenregelwerkeEditor({
         )}
 
         <div className="p0-aktionen">
-          <Btn kind="plain" disabled={laeuft || !darfSchreiben} onClick={() => serverAktion("pruefen", { regelwerk, stichtag: effektiverStichtag })}>
-            Gegen Server prüfen
-          </Btn>
-          <Btn kind="primary" disabled={laeuft || !darfSchreiben || !validierung.ok} onClick={() => serverAktion("speichern", { regelwerk })}>
-            Speichern
-          </Btn>
-          {darfSchreiben && (
+          {!istBetriebsrat && (
+            <Btn kind="plain" disabled={laeuft || !darfSchreiben} onClick={() => serverAktion("pruefen", { regelwerk, stichtag: effektiverStichtag })}>
+              Gegen Server prüfen
+            </Btn>
+          )}
+          {!istBetriebsrat && (
+            <Btn kind="primary" disabled={laeuft || !darfSchreiben || !validierung.ok} onClick={() => serverAktion("speichern", { regelwerk })}>
+              Speichern
+            </Btn>
+          )}
+          {!istBetriebsrat && darfSchreiben && (
             <Btn kind="plain" disabled={laeuft} onClick={nachfolgefassungAnlegen}>
               Nachfolgefassung anlegen
             </Btn>
           )}
-          {darfSchreiben && aktuellGespeichert && (
+          {!istBetriebsrat && darfSchreiben && aktuellGespeichert && (
             <Btn kind="danger" disabled={laeuft} onClick={() => loeschenAnfragen(regelwerk.id, regelwerk.name)}>
               Regelwerk löschen
             </Btn>
           )}
-          <Btn kind="plain" disabled={laeuft || !istGeaendert} onClick={aenderungenVerwerfenAnfragen}>
-            Änderungen verwerfen
-          </Btn>
-          {darfSchreiben && (
+          {!istBetriebsrat && (
+            <Btn kind="plain" disabled={laeuft || !istGeaendert} onClick={aenderungenVerwerfenAnfragen}>
+              Änderungen verwerfen
+            </Btn>
+          )}
+          {!istBetriebsrat && darfSchreiben && (
             <Btn kind="plain" disabled={laeuft} onClick={aufGrundgeruestZuruecksetzen}>
               Auf Grundgerüst zurücksetzen
             </Btn>
@@ -1536,44 +1563,54 @@ export function BranchenregelwerkeEditor({
       <CrystalKarte className="p0-karte">
         <div className="p0-kopf">
           <div className="p0-titelgruppe">
-            <h2 className="p0-titel">Import und Export (JSON mit Prüfsumme)</h2>
-            <p className="p0-unter">Importe werden auf Größe, Tiefe, Schlüssel, Prüfsumme und ArbZG-Grenzen geprüft und stets als „vorläufig“ übernommen.</p>
+            <h2 className="p0-titel">{istBetriebsrat ? "Export (JSON mit Prüfsumme)" : "Import und Export (JSON mit Prüfsumme)"}</h2>
+            <p className="p0-unter">
+              {istBetriebsrat
+                ? "Personenfreier Export als JSON-Paket mit Prüfsumme (Import ist der Leitung vorbehalten)."
+                : "Importe werden auf Größe, Tiefe, Schlüssel, Prüfsumme und ArbZG-Grenzen geprüft und stets als „vorläufig“ übernommen."}
+            </p>
           </div>
         </div>
         <div className="p0-aktionen">
           <Btn kind="plain" disabled={laeuft || !validierung.ok} onClick={exportieren}>
             JSON-Export erstellen
           </Btn>
-          <Btn kind="plain" disabled={laeuft || !darfSchreiben || !importText.trim()} onClick={() => importAusText(importText)}>
-            JSON-Text importieren
-          </Btn>
-          {importText && (
-            <Btn kind="plain" disabled={laeuft} onClick={() => setImportText("")}>
-              Importtext leeren
-            </Btn>
+          {!istBetriebsrat && (
+            <>
+              <Btn kind="plain" disabled={laeuft || !darfSchreiben || !importText.trim()} onClick={() => importAusText(importText)}>
+                JSON-Text importieren
+              </Btn>
+              {importText && (
+                <Btn kind="plain" disabled={laeuft} onClick={() => setImportText("")}>
+                  Importtext leeren
+                </Btn>
+              )}
+              <Btn kind="plain" disabled={laeuft || !darfSchreiben} onClick={() => fileRef.current && fileRef.current.click()}>
+                JSON-Datei wählen
+              </Btn>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="application/json,.json"
+                aria-label="Branchenregelwerk-JSON-Datei importieren"
+                hidden
+                onChange={dateiGewaehlt}
+              />
+            </>
           )}
-          <Btn kind="plain" disabled={laeuft || !darfSchreiben} onClick={() => fileRef.current && fileRef.current.click()}>
-            JSON-Datei wählen
-          </Btn>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/json,.json"
-            aria-label="Branchenregelwerk-JSON-Datei importieren"
-            hidden
-            onChange={dateiGewaehlt}
-          />
         </div>
-        <Field label="JSON einfügen (Import)" hint="Nur gültige Exportpakete mit passender Prüfsumme werden akzeptiert.">
-          <textarea
-            className="inp"
-            rows={5}
-            aria-label="JSON für Import"
-            value={importText}
-            disabled={!darfSchreiben || laeuft}
-            onChange={(e) => setImportText(e.target.value)}
-          />
-        </Field>
+        {!istBetriebsrat && (
+          <Field label="JSON einfügen (Import)" hint="Nur gültige Exportpakete mit passender Prüfsumme werden akzeptiert.">
+            <textarea
+              className="inp"
+              rows={5}
+              aria-label="JSON für Import"
+              value={importText}
+              disabled={!darfSchreiben || laeuft}
+              onChange={(e) => setImportText(e.target.value)}
+            />
+          </Field>
+        )}
         {exportJson && (
           <Field label="Erstellter JSON-Export" hint={exportSumme ? `Prüfsumme: ${exportSumme}` : undefined}>
             <textarea
