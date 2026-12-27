@@ -269,6 +269,66 @@ describe("P41: isteinfrieren.mjs Integer-Index-Parität", () => {
       schichtfolgeServerSetzen(null);
     }
   });
+
+  it("wahrt Feiertags-Parität bei Einheitenwechsel über Monatsgrenze (Bundeslandwechsel am 01.11.) und bei Vor-Freeze", () => {
+    const m = {
+      id: "m-bl",
+      name: "Bundeslandwechsel",
+      bundesland: "BE",
+      anker: "2026-10-01",
+      zyklus: { wochen: 1, tage: ["N"] },
+      standorte: [
+        { id: "s-be", name: "Berlin", bundesland: "BE" },
+        { id: "s-nw", name: "NRW", bundesland: "NW" },
+      ],
+      einheiten: [
+        { id: "e-be", name: "BE", standortId: "s-be" },
+        { id: "e-nw", name: "NW", standortId: "s-nw" },
+      ],
+      dienstarten: [
+        { id: "N", name: "Nacht", kurz: "N", start: "21:15", ende: "06:15", pause: 30, form: "regel", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } },
+        { id: "B", name: "Bereitschaft", kurz: "B", start: "08:00", ende: "16:00", pause: 0, form: "bereitschaft", faktor: 0.5, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } },
+      ],
+      personen: [
+        { id: "p-be", vorname: "A", nachname: "BE", wochenstunden: 40, eintritt: "2026-01-01", zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e-be" }] },
+        { id: "p-wechsel", vorname: "B", nachname: "Wechsel", wochenstunden: 40, eintritt: "2026-01-01", zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e-be" }, { ab: "2026-11-01", einheitId: "e-nw" }] },
+        { id: "p-ber", vorname: "C", nachname: "Ber", wochenstunden: 40, eintritt: "2026-01-01", zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e-be" }] },
+      ],
+      abwesenheiten: [],
+      abweichungen: { "p-ber|2026-10-05": "B" },
+      erfassung: {},
+      einstellungen: {},
+    };
+    const fz = istEinfrieren(m, "2026-10");
+    // In BE ist 2026-11-01 kein Feiertag (Sonntag), in NW ist Allerheiligen (Feiertag).
+    expect(fz["p-wechsel|2026-10"].z[2]).toBeGreaterThan(fz["p-be|2026-10"].z[2]);
+    expect(fz["p-wechsel|2026-10"].z[1]).toBeLessThan(fz["p-be|2026-10"].z[1]);
+    expect(fz["p-wechsel|2026-10"].zh?.p).toEqual(fz["p-wechsel|2026-10"].z);
+    expect(fz["p-ber|2026-10"].br[0]).toBe(8);
+    // Wenn altFreeze bereits einen Eintrag im selben Monat hat, zählt summeAusTagen den Altbestand mit.
+    const mMitAlt = {
+      ...m,
+      istEingefroren: {
+        ...fz,
+        "p-be|2026-10-01": { d: 0, std: 10 },
+      },
+    };
+    // Mit Abweichung "-" am 02.10. entfällt die 8,5 h-Schicht, während der Vor-Freeze dort { d: 0, std: 8 } trägt →
+    // summeAusTagen übernimmt den vereinigten Vor-Freeze (264,5 - 8,5 + 8 = 264).
+    const mAltExtra = {
+      ...m,
+      abweichungen: { ...m.abweichungen, "p-be|2026-10-02": "-" },
+      istEingefroren: {
+        ...fz,
+        "p-be|2026-10-02": { d: 0, std: 8 },
+      },
+    };
+    expect(istEinfrieren(mAltExtra, "2026-10")["p-be|2026-10"].ig).toBe(fz["p-be|2026-10"].ig - 0.5);
+    // Leer-Feld-Parität zwischen ungescherbten {} und gemerkten monatsTeile
+    const mLeer = { ...m, abweichungen: {}, erfassung: {} };
+    expect(istEinfrieren(mitMonatsTeilen(mLeer), "2026-10")).toEqual(istEinfrieren(mLeer, "2026-10"));
+    expect(istEinfrieren(mMitAlt, "2026-10")["p-be|2026-10"].ig).toBe(fz["p-be|2026-10"].ig);
+  });
 });
 
 describe("P41: bestand.mjs scherbeEintragVon Null-Slice-Prüfung", () => {
