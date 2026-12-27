@@ -218,6 +218,8 @@ function schemaFehler(r, feld, heute) {
     return fehler(RECHNUNG_CODE.FORM, art === "rechnung" ? "Eine Rechnung hat keine negativen Beträge (Storno nur als Gegenbuchung)." : "Ein Storno hat keine positiven Beträge.", feld);
   if (!steuersatzGueltig(r.steuersatz))
     return fehler(RECHNUNG_CODE.FORM, "Der Steuersatz liegt außerhalb von 0 bis 100.", `${feld}.steuersatz`);
+  if (r.betreiber && r.betreiber.kleinunternehmer === true && r.steuersatz !== 0)
+    return fehler(RECHNUNG_CODE.FORM, "Bei Kleinunternehmerregelung (§ 19 UStG) darf keine Umsatzsteuer ausgewiesen werden (§ 14c UStG).", `${feld}.steuersatz`);
   if (!fast(r.brutto, r.netto + r.steuer) || !fast(r.steuer, rundeSteuer(r.netto, r.steuersatz)))
     return fehler(RECHNUNG_CODE.FORM, "Netto, Steuer und Brutto passen nicht zusammen.", feld);
   for (const k of ["standorte", "personen"])
@@ -454,4 +456,230 @@ export function rechnungenPruefen(neu, alt, o) {
   return { rechnungen: [...angehaengt, ...gespeichert], neu: angehaengt.length,
     lfdVon: angehaengt.length ? lfdVon : null, lfdBis: angehaengt.length ? lfd : null,
     geaendert: angehaengt.length > 0 };
+}
+
+/* ---------- § 14 Abs. 4 UStG / § 19 UStG / § 27 Abs. 38 UStG Pflichtfeldprüfung ---------- */
+
+export const USTG_AUFBEWAHRUNG_JAHRE = 8; // BEG IV: § 14b Abs. 1 UStG / § 147 Abs. 3 AO / § 257 Abs. 4 HGB
+export const ERECHNUNG_SCHWELLE_2027_EURO = 800000;
+
+const PLATZHALTER_MUSTER = /\b(platzhalter|muster|beispiel|synthetisch|d-13|zu_klaeren|tbd|todo)\b|\[(?:d-13|zu_klaeren|offen)/i;
+const DUMMY_STEUER_MUSTER = /^(DE0{6,}|0{5,}|11\/222\/3333\d|xx)/i;
+
+function istPlatzhalter(wert) {
+  if (typeof wert !== "string") return false;
+  const s = wert.trim();
+  if (!s) return false;
+  return PLATZHALTER_MUSTER.test(s);
+}
+
+/**
+ * Prüft eine Rechnung oder Storno-Gegenbuchung rein funktional auf die Pflichtangaben
+ * nach § 14 Abs. 4 Nr. 1–10 UStG (sowie § 19 UStG, § 14c UStG, § 27 Abs. 38 UStG und
+ * § 14b UStG BEG IV). Verändert keine Eingaben und leakt keine Feldwerte in Meldungen.
+ * @param {any} rechnung
+ * @param {{ vorjahresUmsatzEuro?: number, jahr?: number, istErechnung?: boolean, kleinbetragGrenzeEuro?: number }} [optionen]
+ */
+export function ustg14PflichtfelderPruefen(rechnung, optionen = {}) {
+  const fehlend = [];
+  const platzhalterGefunden = [];
+  const hinweise = [];
+  const opt = istObjekt(optionen) ? optionen : {};
+  const grenze = zahl(opt.kleinbetragGrenzeEuro) && opt.kleinbetragGrenzeEuro >= 0 ? opt.kleinbetragGrenzeEuro : 250;
+
+  if (!istObjekt(rechnung)) {
+    return {
+      ok: false,
+      konformFuerProduktion: false,
+      fehlend: ["rechnung"],
+      platzhalterGefunden,
+      hinweise: ["Kein gültiges Rechnungsobjekt übergeben."],
+      kleinunternehmer: false,
+      istKleinbetragsrechnung: false,
+      aufbewahrungJahre: USTG_AUFBEWAHRUNG_JAHRE,
+      eRechnungPflicht: null,
+      eRechnungHinweis: null,
+    };
+  }
+
+  const bt = istObjekt(rechnung.betreiber) ? rechnung.betreiber : {};
+  const kleinunternehmer = bt.kleinunternehmer === true;
+  const bruttoBetrag = zahl(rechnung.brutto) ? Math.abs(rechnung.brutto) : null;
+  const istKleinbetragsrechnung = bruttoBetrag !== null && bruttoBetrag <= grenze;
+  const rohArt = rechnung.art === undefined ? "rechnung" : rechnung.art;
+  const artGueltig = rohArt === "rechnung" || rohArt === "storno";
+  const rechnungsArt = artGueltig ? rohArt : null;
+  if (!artGueltig) {
+    fehlend.push("art (nur rechnung oder storno zulässig)");
+  }
+
+  const pruefePflichtText = (feldName, wert, nrLabel, immer = true) => {
+    if (typeof wert !== "string" || wert.trim() === "") {
+      if (immer) fehlend.push(`${feldName} (${nrLabel})`);
+      return false;
+    }
+    if (istPlatzhalter(wert)) {
+      platzhalterGefunden.push(feldName);
+      return false;
+    }
+    return true;
+  };
+
+  // § 14 Abs. 4 Nr. 1: Name und Anschrift des leistenden Unternehmers und des Leistungsempfängers
+  pruefePflichtText("betreiber.firma", bt.firma, "§ 14 Abs. 4 Nr. 1 UStG");
+  pruefePflichtText("betreiber.anschrift", bt.anschrift, "§ 14 Abs. 4 Nr. 1 UStG");
+  pruefePflichtText("mandant", rechnung.mandant, "§ 14 Abs. 4 Nr. 1 UStG", !istKleinbetragsrechnung);
+  pruefePflichtText("anschrift", rechnung.anschrift, "§ 14 Abs. 4 Nr. 1 UStG", !istKleinbetragsrechnung);
+
+  // § 14 Abs. 4 Nr. 2: Steuernummer oder USt-IdNr. (bei Kleinbetrag bis 250 € entbehrlich nach § 33 UStDV)
+  const hatStNr = typeof bt.steuernummer === "string" && bt.steuernummer.trim() !== "";
+  const hatUstId = typeof bt.ustId === "string" && bt.ustId.trim() !== "";
+  if (!istKleinbetragsrechnung && !hatStNr && !hatUstId) {
+    fehlend.push("betreiber.steuernummer|ustId (§ 14 Abs. 4 Nr. 2 UStG)");
+  } else {
+    if (hatStNr && (istPlatzhalter(bt.steuernummer) || DUMMY_STEUER_MUSTER.test(bt.steuernummer.trim()))) {
+      platzhalterGefunden.push("betreiber.steuernummer");
+    }
+    if (hatUstId && (istPlatzhalter(bt.ustId) || DUMMY_STEUER_MUSTER.test(bt.ustId.trim()))) {
+      platzhalterGefunden.push("betreiber.ustId");
+    }
+  }
+
+  // § 14 Abs. 4 Nr. 3: Ausstellungsdatum
+  if (!tagGueltig(rechnung.datum)) {
+    fehlend.push("datum (§ 14 Abs. 4 Nr. 3 UStG)");
+  }
+
+  // § 14 Abs. 4 Nr. 4: Fortlaufende Rechnungsnummer
+  if (!istKleinbetragsrechnung && (typeof rechnung.nummer !== "string" || !NUMMER.test(rechnung.nummer))) {
+    fehlend.push("nummer (§ 14 Abs. 4 Nr. 4 UStG)");
+  } else if (istPlatzhalter(rechnung.nummer)) {
+    platzhalterGefunden.push("nummer");
+  }
+
+  // § 14 Abs. 4 Nr. 5: Menge und Art / Umfang der Leistung
+  if (!Array.isArray(rechnung.positionen) || rechnung.positionen.length === 0) {
+    fehlend.push("positionen (§ 14 Abs. 4 Nr. 5 UStG)");
+  } else {
+    for (let i = 0; i < rechnung.positionen.length; i++) {
+      const p = rechnung.positionen[i];
+      if (!istObjekt(p) || typeof p.text !== "string" || p.text.trim() === "") {
+        fehlend.push(`positionen[${i}].text (§ 14 Abs. 4 Nr. 5 UStG)`);
+      } else if (istPlatzhalter(p.text)) {
+        platzhalterGefunden.push(`positionen[${i}].text`);
+      }
+      if (!istKleinbetragsrechnung && (!istObjekt(p) || typeof p.menge !== "string" || p.menge.trim() === "")) {
+        fehlend.push(`positionen[${i}].menge (§ 14 Abs. 4 Nr. 5 UStG)`);
+      }
+    }
+  }
+
+  // § 14 Abs. 4 Nr. 6: Zeitpunkt der Leistung / Leistungszeitraum
+  const hatZeitraum = typeof rechnung.zeitraum === "string" && rechnung.zeitraum.trim() !== "";
+  const hatMonat = typeof rechnung.monat === "string" && MONAT.test(rechnung.monat) && tagGueltig(`${rechnung.monat}-01`);
+  if (!istKleinbetragsrechnung && !hatZeitraum && !hatMonat) {
+    fehlend.push("zeitraum|monat (§ 14 Abs. 4 Nr. 6 UStG)");
+  } else if (hatZeitraum && istPlatzhalter(rechnung.zeitraum)) {
+    platzhalterGefunden.push("zeitraum");
+  }
+
+  // § 14 Abs. 4 Nr. 7 & 8: Entgelt, Steuersatz, Steuerbetrag & § 19/§ 14c UStG
+  if (!betrag(rechnung.netto) || !betrag(rechnung.steuer) || !betrag(rechnung.brutto)) {
+    fehlend.push("netto|steuer|brutto (§ 14 Abs. 4 Nr. 7-8 UStG)");
+  } else if (!steuersatzGueltig(rechnung.steuersatz)) {
+    fehlend.push("steuersatz (§ 14 Abs. 4 Nr. 8 UStG)");
+  } else {
+    if (!fast(rechnung.brutto, rechnung.netto + rechnung.steuer) || !fast(rechnung.steuer, rundeSteuer(rechnung.netto, rechnung.steuersatz))) {
+      fehlend.push("summenabgleich (§ 14 Abs. 4 Nr. 7-8 UStG)");
+    }
+    if (rechnungsArt === "rechnung" && (rechnung.netto < 0 || rechnung.steuer < 0 || rechnung.brutto < 0)) {
+      fehlend.push("vorzeichen (Rechnung darf keine negativen Beträge enthalten; Storno nur als Gegenbuchung)");
+    } else if (rechnungsArt === "storno" && (rechnung.netto > 0 || rechnung.steuer > 0 || rechnung.brutto > 0)) {
+      fehlend.push("vorzeichen (Storno darf keine positiven Beträge enthalten)");
+    }
+    if (kleinunternehmer && rechnung.steuersatz !== 0) {
+      fehlend.push("steuersatz_kleinunternehmer_0 (§ 19 / § 14c UStG)");
+      hinweise.push("Unberechtigter Steuerausweis bei Kleinunternehmerregelung begründet Steuerschuld nach § 14c UStG.");
+    }
+    if (kleinunternehmer) {
+      hinweise.push("§ 19 UStG: Hinweis „Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.“ erforderlich.");
+    } else if (rechnung.steuersatz === 0) {
+      hinweise.push("Bei 0 % Steuersatz außerhalb § 19 UStG ist der Grund der Steuerbefreiung bzw. Reverse-Charge-Hinweis anzugeben (§ 14 Abs. 4 Nr. 8 / § 14a UStG).");
+    }
+  }
+
+  if (rechnungsArt === "storno" && (typeof rechnung.bezug !== "string" || !NUMMER.test(rechnung.bezug))) {
+    fehlend.push("bezug (Storno-Gegenbuchung)");
+  }
+
+  // § 27 Abs. 38 UStG / § 34a UStDV: E-Rechnungspflicht (B2B Inland)
+  const hatGueltigesDatum = tagGueltig(rechnung.datum);
+  const datumJahr = hatGueltigesDatum ? Number(rechnung.datum.slice(0, 4)) : null;
+  let jahr = datumJahr;
+  if (opt.jahr !== undefined) {
+    if (!Number.isInteger(opt.jahr) || opt.jahr < 1000 || opt.jahr > 9999) {
+      fehlend.push("jahr (ungültiges Jahr in Optionen)");
+      jahr = null;
+    } else if (datumJahr !== null && opt.jahr !== datumJahr) {
+      fehlend.push("jahr (weicht von rechnung.datum ab)");
+      jahr = null;
+    }
+  }
+  const vorjahresUmsatz = zahl(opt.vorjahresUmsatzEuro) && opt.vorjahresUmsatzEuro >= 0
+    ? opt.vorjahresUmsatzEuro
+    : null;
+  let eRechnungPflicht = false;
+  let eRechnungHinweis = "";
+  if (kleinunternehmer) {
+    eRechnungHinweis = "§ 34a UStDV: Kleinunternehmer sind von der Ausstellungspflicht für E-Rechnungen dauerhaft befreit (Empfangspflicht gilt seit 01.01.2025).";
+  } else if (jahr === null) {
+    eRechnungPflicht = null;
+    eRechnungHinweis = "§ 27 Abs. 38 UStG: Ohne gültiges Ausstellungsdatum (und konsistentes Jahr) ist die E-Rechnungspflicht nicht prüfbar.";
+  } else if (jahr >= 2028) {
+    eRechnungPflicht = true;
+    eRechnungHinweis = "§ 27 Abs. 38 UStG: Ab 01.01.2028 besteht allgemeine B2B-E-Rechnungspflicht (EN 16931: XRechnung oder ZUGFeRD >= 2.0.1).";
+  } else if (jahr === 2027) {
+    if (vorjahresUmsatz !== null && vorjahresUmsatz > ERECHNUNG_SCHWELLE_2027_EURO) {
+      eRechnungPflicht = true;
+      eRechnungHinweis = "§ 27 Abs. 38 UStG: Vorjahresumsatz 2026 > 800.000 EUR — ab 01.01.2027 E-Rechnungspflicht (EN 16931).";
+    } else if (vorjahresUmsatz !== null) {
+      eRechnungPflicht = false;
+      eRechnungHinweis = "§ 27 Abs. 38 UStG: Vorjahresumsatz 2026 <= 800.000 EUR — Übergangsregelung 2027 (Papier oder PDF mit Empfängerzustimmung) zulässig; ab 01.01.2028 Pflicht.";
+    } else {
+      eRechnungPflicht = null;
+      eRechnungHinweis = "§ 27 Abs. 38 UStG: Für 2027 hängt die E-Rechnungspflicht vom Vorjahresumsatz 2026 (> 800.000 EUR) ab; ohne gültige Angabe vorab nicht abschließend prüfbar.";
+    }
+  } else {
+    eRechnungHinweis = "Übergangsphase bis 31.12.2026 (Papier oder PDF mit Zustimmung zulässig); Empfangspflicht gilt seit 01.01.2025.";
+  }
+
+  if (eRechnungPflicht === true && opt.istErechnung !== true) {
+    hinweise.push("Strukturiertes Format (EN 16931) für produktive B2B-Ausstellung erforderlich.");
+  }
+
+  // § 14b UStG / § 147 Abs. 3 AO / § 257 Abs. 4 HGB (BEG IV)
+  hinweise.push(`Aufbewahrungspflicht: ${USTG_AUFBEWAHRUNG_JAHRE} Jahre ab Schluss des Kalenderjahres (§ 14b Abs. 1 UStG, § 147 Abs. 3 AO, § 257 Abs. 4 HGB i.d.F. BEG IV).`);
+
+  if (bt.gruendungsstatus === "offen" || bt.gruendungsstatus === "in_vorbereitung") {
+    platzhalterGefunden.push("betreiber.gruendungsstatus");
+  }
+
+  const fehlendEindeutig = [...new Set(fehlend)];
+  const platzhalterEindeutig = [...new Set(platzhalterGefunden)];
+  const ok = fehlendEindeutig.length === 0;
+  const eRechnungOk = eRechnungPflicht === false || (eRechnungPflicht === true && opt.istErechnung === true);
+
+  return {
+    ok,
+    konformFuerProduktion: ok && platzhalterEindeutig.length === 0 && eRechnungOk,
+    rechnungsArt,
+    kleinunternehmer,
+    istKleinbetragsrechnung,
+    fehlend: fehlendEindeutig,
+    platzhalterGefunden: platzhalterEindeutig,
+    aufbewahrungJahre: USTG_AUFBEWAHRUNG_JAHRE,
+    eRechnungPflicht,
+    eRechnungHinweis,
+    hinweise,
+  };
 }
