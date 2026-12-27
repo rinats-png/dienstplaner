@@ -92,7 +92,7 @@ export const IST_EINGEFROREN_LEGENDE = Object.freeze({
     z: "Zuschlagsstunden [Nacht, Sonntag, Feiertag, Samstag]",
     zh: "Davon ohne gültige Ist-Zeit: {p: nach Plan, v: nach Plan, Ist-Eintrag nicht übernommen} je [Nacht, Sonntag, Feiertag, Samstag]",
     nn: "Zahl der Nachtdienste",
-    i: "1 = am 28. des Monats im Beschäftigungsverhältnis (Lohnausgabe)",
+    i: "1 = im Monat an mindestens einem Tag im Beschäftigungsverhältnis (Lohnausgabe; in Alt-Abschlüssen vor A-5 Variante A: am 28. des Monats)",
     u: "Einheit zu Monatsbeginn",
     g: "geleistete Stunden (gewertet)",
     gg: "gutgeschriebene Stunden (bezahlte Abwesenheit)",

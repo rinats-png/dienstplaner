@@ -697,6 +697,12 @@ describe("§ 10.7 Abrechnungszeiträume & Austritt 2026-12-31 / A-5", () => {
     expect(mDez[IST_EINGEFROREN]["aus31|2026-12"].i).toBe(1);
     // P05 / A-5 Variante A: Austritt am 20.12.2026 wird im neuen Freeze berücksichtigt (i: 1); nach Austritt (Januar 2027) keine Zeilen.
     expect(mDez[IST_EINGEFROREN]["aus20|2026-12"].i).toBe(1);
+    expect(mDez[IST_EINGEFROREN]["aus20|2026-12"].k).toBeDefined();
+    expect(datevAusFreeze(mDez, "2026-12").some((z) => z.personalnummer === "aus20")).toBe(
+      Number(mDez[IST_EINGEFROREN]["aus20|2026-12"].k) > 0
+      || (mDez[IST_EINGEFROREN]["aus20|2026-12"].z || []).some((v) => v >= 0.01)
+      || (mDez[IST_EINGEFROREN]["aus20|2026-12"].br || []).some((v) => v >= 0.01),
+    );
     expect(datevHinweise(mDez, "2026-12").ausgetreten).toEqual([]);
     expect(ohneZeilenImMonat(mDez, "2026-12")).toEqual([]);
     // P07: Ein historischer Alt-Freeze mit i: 0 bleibt ohne Zeilen und meldet weiterhin „ausgetreten“.

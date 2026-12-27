@@ -1235,7 +1235,9 @@ function personMonat(m, p, monat, tage, merk, ctx, ref, ziel, summen) {
   return { ...(Number.isFinite(s) ? { s } : {}), z: [r2(z.nacht), r2(z.sonntag), r2(z.feiertag), r2(z.samstag)], ...(zh ? { zh } : {}),
     /* P05 / A-5 Variante A: `personMonat` bricht ohne einen einzigen Diensttag oben ab (`!im`); wer im Monat im Dienst
        war (auch bei Austritt vor dem 28. oder Eintritt danach), wird mit i: 1 berücksichtigt — Stunden und Zuschläge
-       enden ohnehin am Austrittstag. Historische Freezes mit i: 0 bleiben unverändert (P07). */
+       enden ohnehin am Austrittstag. RECHEN_STAND bleibt bewusst auf 5 (kein unnötiges Aufbrechen bestehender
+       Alt-Abschluss-Hashes); historische Freezes tragen weiter ihr gespeichertes i: 0 und werden über
+       datevHinweise.ausgetreten ehrlich ausgewiesen (P07). */
     nn: naechte, i: 1, u: u ?? null, ...(az.length ? { az } : {}) };
 }
 

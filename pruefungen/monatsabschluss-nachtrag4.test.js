@@ -429,6 +429,18 @@ describe("A-5 / U4: Austritt im Monat — Lohnzeilen bis zum Austritt (Variante 
       }
     }
   });
+
+  it("imDienstImMonat: Schaltjahr 2028-02, leerer Eintritt, gesperrt, Unterbrechung und ungültiger Monat", () => {
+    expect(IE.imDienstImMonat({ eintritt: "2028-02-29" }, "2028-02")).toBe(true);
+    expect(IE.imDienstImMonat({ eintritt: "2028-02-29" }, "2028-01")).toBe(false);
+    expect(IE.imDienstImMonat({ eintritt: "2028-02-29" }, "2028-03")).toBe(true);
+    expect(IE.imDienstImMonat({ eintritt: "" }, "2026-10")).toBe(false);
+    expect(IE.imDienstImMonat({ eintritt: "2026-01-01", status: "gesperrt" }, "2026-10")).toBe(false);
+    expect(IE.imDienstImMonat({ eintritt: "2026-01-01", unterbrechungen: [{ von: "2026-10-01", ab: "2026-11-01" }] }, "2026-10")).toBe(false);
+    expect(IE.imDienstImMonat({ eintritt: "2026-01-01", unterbrechungen: [{ von: "2026-10-01", ab: "2026-10-31" }] }, "2026-10")).toBe(true);
+    expect(IE.imDienstImMonat({ eintritt: "2026-01-01" }, "2026-13")).toBe(false);
+    expect(IE.imDienstImMonat(null, "2026-10")).toBe(false);
+  });
 });
 
 /* ------------------------------------------------------------------------ */

@@ -3,8 +3,7 @@ import { useState, useMemo, useRef } from "react";
 import * as SP from "../speicher.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { monatText } from "../../server/lib/monatsabschluss.mjs";
-import { datevSaetze, freezeZeilen, ohneZeilenText, mehrarbeitText, mehrarbeitForm, betriebMitKonten, monatUnvollendet, lohnZwischenstandHinweis, imDienstImMonat, freezeStatus, eingefrorenerMonat } from "../lib/fachlogik.js";
-import { imDienst } from "../../server/lib/fachpruefung.mjs";
+import { datevSaetze, freezeZeilen, ohneZeilenText, mehrarbeitText, mehrarbeitForm, betriebMitKonten, monatUnvollendet, lohnZwischenstandHinweis, personAktivInLohnausgabe } from "../lib/fachlogik.js";
 import { KpiRow, Kpi, Card, CardHead, Btn } from "../ui/bausteine.jsx";
 import { MON, fDatum } from "../lib/datum.js";
 import { C } from "../farben.js";
@@ -109,14 +108,8 @@ export function Lohnausgabe({ sitz, ym, akt, onOeffneKlaerung }) {
   const vorschau = useMemo(() => (unvollendet ? datevSaetze(mk, ym, { mitPlan: true }) : []), [mk, ym, unvollendet]);
   /* Ohne Personalnummer trägt die Ausgabe die interne Kennung — für einen
      Import wertlos, und im Zweifel merkt es erst das Lohnbüro. */
-  const ohneNummer = useMemo(() => {
-    const st = freezeStatus(mk, ym);
-    return mk.personen.filter((p) => {
-      const fm = eingefrorenerMonat(mk, p, ym);
-      const aktiv = fm && (fm.i === 0 || fm.i === 1) ? fm.i === 1 : (st ? imDienst(p, `${ym}-28`) : imDienstImMonat(p, ym));
-      return aktiv && !String(p.personalnummer || "").trim();
-    });
-  }, [mk, ym]);
+  const ohneNummer = useMemo(() => mk.personen.filter((p) => personAktivInLohnausgabe(mk, p, ym)
+    && !String(p.personalnummer || "").trim()), [mk, ym]);
   const nachLohnart = useMemo(() => {
     const g = {};
     const eintrag = (z) => g[z.lohnart] || (g[z.lohnart] = { nr: z.lohnart, text: z.bezeichnung, stunden: 0, personen: 0, mitPlan: 0 });
