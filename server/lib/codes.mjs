@@ -32,15 +32,17 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 /** Der alte Weg. Bleibt für Konten, die noch nicht umgeschlüsselt sind. */
 export const altHash = (s) => createHash("sha256").update(String(s)).digest("hex");
 
+const pfefferGesetzt = (p = process.env.CENTRIC_PFEFFER) => typeof p === "string" && p.trim().length > 0;
+
 /** Der neue Weg. Ohne Pfeffer gibt es ihn nicht. */
 export function neuHash(s) {
   const pfeffer = process.env.CENTRIC_PFEFFER;
-  if (!pfeffer) return null;
+  if (!pfefferGesetzt(pfeffer)) return null;
   return "p1:" + createHmac("sha256", pfeffer).update(String(s)).digest("hex");
 }
 
 /** Gibt es überhaupt einen Pfeffer? */
-export const pfeffrig = () => !!process.env.CENTRIC_PFEFFER;
+export const pfeffrig = () => pfefferGesetzt();
 
 /**
  * Schlüssel, unter dem ein neuer Code abgelegt wird. Mit Pfeffer der

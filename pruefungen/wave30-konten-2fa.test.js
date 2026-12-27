@@ -11,7 +11,9 @@ import {
   CODE_FRIST_MS,
   adressWert,
   mailbestaetigungModus,
+  mailbestaetigungOhnePfeffer,
 } from "../server/lib/mailbestaetigung.mjs";
+import { neuHash, pfeffrig } from "../server/lib/codes.mjs";
 import {
   FREIGEGEBENER_STAND,
   DEMO_STAND,
@@ -42,6 +44,7 @@ import {
   wiederherstellungZerlegen,
   zweifaktorBeginnen,
   zweifaktorBestaetigen,
+  zweifaktorMoeglich,
   zweifaktorPruefen,
 } from "../server/lib/zweifaktor.mjs";
 import { SELBSTBUCHUNG_FREIGEGEBEN } from "../server/lib/selbstbuchung.mjs";
@@ -170,6 +173,7 @@ describe("Wave 30 Konten, Anmeldung & 2FA Audit", () => {
 
       const fall = await WR4.wr4FallEroeffnen({ store, traeger, ms: T0, env: envAn, verz: leerZustand });
       expect(fall.ok).toBe(false);
+      expect(fall.grund).toMatch(/CENTRIC_PFEFFER/);
 
       const pruef = await WR4.wr4FreigabePruefenUndVormerken({
         store,
@@ -402,5 +406,46 @@ describe("Wave 30 Konten, Anmeldung & 2FA Audit", () => {
     delete process.env.CENTRIC_PFEFFER;
     expect(mailbestaetigungModus()).toBe("angebot");
     expect(adressWert("w30.synth@example.invalid")).toBeNull();
+  });
+
+  it("W31: Nur-Leerraum-CENTRIC_PFEFFER gilt einheitlich als fehlend (mailbestaetigung, codes, zweifaktor)", async () => {
+    delete process.env.CENTRIC_PFEFFER;
+    const devFallbackWert = adressWert("w31.synth@example.invalid");
+    const kapselMitPfeffer = (() => {
+      process.env.CENTRIC_PFEFFER = SYNTH_PFEFFER;
+      return verschluesseln(Buffer.from("w31-synth-secret-20b"), "w31-id");
+    })();
+
+    for (const bad of [undefined, "", "   ", "\t\n"]) {
+      if (bad === undefined) delete process.env.CENTRIC_PFEFFER;
+      else process.env.CENTRIC_PFEFFER = bad;
+
+      process.env.NODE_ENV = "test";
+      expect(adressWert("w31.synth@example.invalid")).toBe(devFallbackWert);
+      expect(pfeffrig()).toBe(false);
+      expect(neuHash("W31S-YNTH-CODE")).toBeNull();
+      expect(zweifaktorMoeglich()).toBe(false);
+      expect(() => verschluesseln(Buffer.from("w31-synth-secret-20b"), "w31-id")).toThrow(/CENTRIC_PFEFFER/);
+      expect(entschluesseln(kapselMitPfeffer, "w31-id")).toBeNull();
+      await expect(wiederherstellungErzeugen("w31-id", 1, "gen-1")).rejects.toThrow(/CENTRIC_PFEFFER/);
+
+      process.env.NODE_ENV = "production";
+      process.env.CENTRIC_MAILBESTAETIGUNG = "pflicht";
+      expect(mailbestaetigungOhnePfeffer()).toBe(true);
+      expect(mailbestaetigungModus()).toBe("angebot");
+      expect(adressWert("w31.synth@example.invalid")).toBeNull();
+    }
+
+    // Nicht-leere Schlüssel behalten ihren exakten Rohwert (keine stille Hash-/Schlüsseländerung bei Randleerzeichen).
+    process.env.NODE_ENV = "production";
+    process.env.CENTRIC_PFEFFER = "w31-raw-key";
+    const hashOhneRand = neuHash("W31S-YNTH-CODE");
+    const wertOhneRand = adressWert("w31.synth@example.invalid");
+    process.env.CENTRIC_PFEFFER = "  w31-raw-key  ";
+    expect(pfeffrig()).toBe(true);
+    expect(zweifaktorMoeglich()).toBe(true);
+    expect(mailbestaetigungOhnePfeffer()).toBe(false);
+    expect(neuHash("W31S-YNTH-CODE")).not.toBe(hashOhneRand);
+    expect(adressWert("w31.synth@example.invalid")).not.toBe(wertOhneRand);
   });
 });
