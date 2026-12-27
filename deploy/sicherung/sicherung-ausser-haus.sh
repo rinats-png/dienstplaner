@@ -266,19 +266,34 @@ WARNUNG_TEXT=""
 if [[ -n "$WARNUNG_TEXT" ]]; then status_schreiben "warnung"; else status_schreiben "ok"; fi
 status_ablegen "$LETZTE_DATEI" "$(printf '{"zeit":"%s","dateien":%d,"bytes":%d,"snapshot_id":"%s"}' \
   "$START_ISO" "$DATEIEN" "$BYTES" "$SNAPSHOT_ID")"
-# Optionaler Projektions-Hook (SURGE-W66 / W57 P2-3) für CENTRIC_SICHERUNG_STATUS im Container (kein dritter Mount).
+# Optionaler Projektions-Hook (SURGE-W66 / W57 P2-3 / W32) für CENTRIC_SICHERUNG_STATUS im Container (kein dritter Mount).
 # Bleibt innerhalb von SCHRITT="fertig" und fail-soft, damit Exit-Code und bestehender Sicherungsablauf unverändert bleiben.
+# Im Repo-Checkout läuft das Skript direkt per node; standalone auf dem VPS (z. B. ~/centric-sicherung/) via gehärtetem im_bild.
 PROJEKTION_SKRIPT="$SICHERUNG_VERZ/../../werkzeug/sicherung-status-projektion.mjs"
 if [[ -z "${CENTRIC_ZUSTAND_PFAD:-}" ]]; then
   log "WARNUNG: CENTRIC_ZUSTAND_PFAD nicht gesetzt — Statusprojektion übersprungen"
 elif [[ ! -d "$CENTRIC_ZUSTAND_PFAD" ]]; then
   log "WARNUNG: CENTRIC_ZUSTAND_PFAD ist kein Verzeichnis ($CENTRIC_ZUSTAND_PFAD) — Statusprojektion übersprungen"
-elif [[ ! -f "$PROJEKTION_SKRIPT" ]]; then
-  log "WARNUNG: Statusprojektions-Werkzeug fehlt ($PROJEKTION_SKRIPT) — Statusprojektion übersprungen"
-elif ! command -v node >/dev/null 2>&1; then
-  log "WARNUNG: node nicht gefunden — Statusprojektion übersprungen"
-elif ! node "$PROJEKTION_SKRIPT" --zustand "$CENTRIC_ZUSTAND_PFAD" --eingabe "$LETZTE_DATEI"; then
-  log "WARNUNG: Statusprojektion fehlgeschlagen — Sicherung außer Haus bleibt gültig"
+elif [[ -f "$PROJEKTION_SKRIPT" ]] && command -v node >/dev/null 2>&1; then
+  if ! node "$PROJEKTION_SKRIPT" --zustand "$CENTRIC_ZUSTAND_PFAD" --eingabe "$LETZTE_DATEI"; then
+    log "WARNUNG: Statusprojektion fehlgeschlagen — Sicherung außer Haus bleibt gültig"
+  fi
+else
+  PROJ_Z_REAL="$(realpath -e -- "$CENTRIC_ZUSTAND_PFAD" 2>/dev/null || true)"
+  PROJ_Z_NOFOLLOW="$(realpath -s -- "$CENTRIC_ZUSTAND_PFAD" 2>/dev/null || true)"
+  PROJ_D_REAL="$(realpath -e -- "$CENTRIC_DATEN_PFAD" 2>/dev/null || true)"
+  PROJ_E_REAL="$(realpath -e -- "$LETZTE_DATEI" 2>/dev/null || true)"
+  PROJ_E_NOFOLLOW="$(realpath -s -- "$LETZTE_DATEI" 2>/dev/null || true)"
+  if [[ -z "$PROJ_Z_REAL" || "$PROJ_Z_REAL" != "$PROJ_Z_NOFOLLOW" || -L "$CENTRIC_ZUSTAND_PFAD" ]]; then
+    log "WARNUNG: Statusprojektion fehlgeschlagen (Symlink im Zustandspfad) — Sicherung außer Haus bleibt gültig"
+  elif [[ -z "$PROJ_E_REAL" || "$PROJ_E_REAL" != "$PROJ_E_NOFOLLOW" || -L "$LETZTE_DATEI" ]]; then
+    log "WARNUNG: Statusprojektion fehlgeschlagen (Symlink in Eingabedatei) — Sicherung außer Haus bleibt gültig"
+  elif [[ -z "$PROJ_D_REAL" || "$PROJ_Z_REAL" == "$PROJ_D_REAL" || "$PROJ_Z_REAL" == "$PROJ_D_REAL/"* || "$PROJ_D_REAL" == "$PROJ_Z_REAL/"* ]]; then
+    log "WARNUNG: Statusprojektion fehlgeschlagen (Zustands- und Datenpfad überlappen) — Sicherung außer Haus bleibt gültig"
+  elif ! im_bild -v "$PROJ_Z_REAL:/zustand" -v "$PROJ_E_REAL:/eingabe/letzte-erfolgreiche.json:ro" -- \
+    werkzeug/sicherung-status-projektion.mjs --zustand /zustand --eingabe /eingabe/letzte-erfolgreiche.json; then
+    log "WARNUNG: Statusprojektion fehlgeschlagen — Sicherung außer Haus bleibt gültig"
+  fi
 fi
 log "Sicherung außer Haus vollständig: $SICHERUNG_NAME, $DATEIEN Dateien, $BYTES Bytes, Snapshot $SNAPSHOT_ID, $(($(date +%s) - START_S)) s"
 if [[ -n "$WARNUNG_TEXT" ]]; then

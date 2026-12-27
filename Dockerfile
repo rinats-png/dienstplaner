@@ -112,6 +112,8 @@ COPY werkzeug/registrierung-bereit.mjs ./werkzeug/
 COPY werkzeug/ersteinrichtungscode-neu.mjs ./werkzeug/
 # W74 (B8): Probealarm für den Alarmkanal; Vorgabe Trockenlauf (sendet nichts), Senden nur mit --senden (docs/BETRIEB-UEBERWACHUNG.md).
 COPY werkzeug/alarm-probe.mjs ./werkzeug/
+# W57 P2-3 / W32: Atomare, geheimnisfreie Statusprojektion für CENTRIC_SICHERUNG_STATUS (kein 3. Mount; Host-Job ruft sie via im_bild).
+COPY werkzeug/sicherung-status-projektion.mjs ./werkzeug/
 
 # Datenverzeichnis gehört dem unprivilegierten Benutzer `node` (uid 1000).
 # Im Betrieb wird es durch einen Bind-Mount ersetzt (./data:/data).
