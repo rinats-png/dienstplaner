@@ -88,6 +88,7 @@ beenden() {
   local code=$?
   trap - EXIT
   set +e
+  rm -f -- "${STATUS_DATEI:+${STATUS_DATEI}.kandidat}" "${STATUS_DATEI:+${STATUS_DATEI}.kandidat.neu}" 2>/dev/null
   if [[ -n "$ARBEIT" && -d "$ARBEIT" ]]; then rm -rf -- "${ARBEIT:?}"; fi
   if [[ "$ERGEBNIS" == "gesperrt" ]]; then pfeffer_env_weg; exit "$CODE_GESPERRT"; fi
   if [[ "$ERGEBNIS" != "ok" ]]; then
@@ -106,14 +107,21 @@ beenden() {
 trap beenden EXIT
 
 status_schreiben() {
-  local dauer=$(($(date +%s) - START_S)) code="${2:-0}"
+  local dauer=$(($(date +%s) - START_S)) code="${2:-0}" ziel_datei="$STATUS_DATEI"
   [[ "$code" =~ ^[0-9]{1,3}$ ]] || code=1
   [[ "$SUMMEN" =~ ^[a-z.=0-9\;-]*$ ]] || SUMMEN=""
-  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"widerrufbuch-probe","zeit":"%s","ergebnis":"%s","schritt":"%s","code":%d,"snapshots":%d,"neuester":"%s","vergleich":"%s","live_fehlend":%d,"gegenprobe":"%s","gegenprobe_fehlend":%d,"pruefsummen":"%s","dauer_s":%d,"bild":"%s","repo":"%s","getrennt":"%s","check":"%s"}' \
+  if [[ "$1" == "ok" ]]; then ziel_datei="$STATUS_DATEI.kandidat"; fi
+  status_ablegen "$ziel_datei" "$(printf '{"art":"widerrufbuch-probe","zeit":"%s","ergebnis":"%s","schritt":"%s","code":%d,"snapshots":%d,"neuester":"%s","vergleich":"%s","live_fehlend":%d,"gegenprobe":"%s","gegenprobe_fehlend":%d,"pruefsummen":"%s","dauer_s":%d,"bild":"%s","repo":"%s","getrennt":"%s","check":"%s"}' \
     "$START_ISO" "$1" "$SCHRITT" "$code" "$SNAPSHOTS" "$NEU_ID" "$ALT_ID" "$LIVE_FEHLEND" "$GEGENPROBE" "$GEGEN_FEHLEND" "$SUMMEN" "$dauer" "${CENTRIC_PROD_IMAGE##*@}" "$(repo_kennung)" "$GETRENNT" "$CHECK_ART")"
   # Für den Dienst: gesiegelte Projektion im Zustandsverzeichnis (gemeinsam.sh); nach Erfolg zwingend, sonst bestmöglich.
+  # Erst nach erfolgreicher Veröffentlichung wird die Kandidatendatei atomar auf STATUS_DATEI umbenannt.
   if [[ "$1" == "ok" ]]; then
-    status_veroeffentlichen widerrufbuch-probe "$STATUS_DATEI" || { SCHRITT="veroeffentlichen"; return 1; }
+    if ! status_veroeffentlichen widerrufbuch-probe "$ziel_datei"; then
+      rm -f -- "$ziel_datei"
+      SCHRITT="veroeffentlichen"
+      return 1
+    fi
+    mv -f -- "$ziel_datei" "$STATUS_DATEI"
   else
     status_veroeffentlichen widerrufbuch-probe "$STATUS_DATEI" || log "Hinweis: Fehlerstatus der Probe nicht für den Dienst veröffentlicht" >&2
   fi
@@ -246,8 +254,14 @@ for i in "${IDS[@]}"; do
 done
 if [[ -n "$ALT_WUNSCH" ]]; then
   ALT_ID=""
-  for i in "${IDS[@]}"; do [[ "$i" == "$ALT_WUNSCH"* ]] && ALT_ID="$i"; done
-  [[ -n "$ALT_ID" ]] || { log "Snapshot $ALT_WUNSCH gehört nicht zu Host-Kennung $RESTIC_HOST / Tag $WB_TAG"; exit 1; }
+  ALT_TREFFER=0
+  for i in "${IDS[@]}"; do
+    if [[ "$i" == "$ALT_WUNSCH"* ]]; then
+      ALT_ID="$i"
+      ALT_TREFFER=$((ALT_TREFFER + 1))
+    fi
+  done
+  [[ $ALT_TREFFER -eq 1 ]] || { log "Snapshot $ALT_WUNSCH ist nicht eindeutig ($ALT_TREFFER Treffer für Host-Kennung $RESTIC_HOST / Tag $WB_TAG)"; exit 1; }
 fi
 if [[ "$ALT_ID" != "$NEU_ID" ]] && ! ((NS[$ALT_ID] < NS[$NEU_ID])); then
   log "Vergleichs-Snapshot ${ALT_ID:0:8} ist nicht älter als der neueste ${NEU_ID:0:8}"; exit 1

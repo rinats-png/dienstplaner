@@ -4982,6 +4982,13 @@ def kontakt_seiten_anwenden():
     d = seiten["datenschutz.html"]["body"]
     assert d.count(DATENSCHUTZ_KONTAKT_ALT) == 1, "Abschnitt 4 der Datenschutzerklärung nicht gefunden"
     seiten["datenschutz.html"]["body"] = d.replace(DATENSCHUTZ_KONTAKT_ALT, DATENSCHUTZ_KONTAKT_SERVER)
+    if KONTAKT_ZIEL != "/api/kontakt":
+        dk = seiten["danke.html"]["body"]
+        assert dk.count('data-danke-seite="1"') == 1, "danke-karte nicht gefunden"
+        seiten["danke.html"]["body"] = dk.replace(
+            'data-danke-seite="1"',
+            f'data-danke-seite="1" data-quittung-ziel="{KONTAKT_ZIEL}/quittung"',
+        )
 
 
 kontakt_seiten_anwenden()

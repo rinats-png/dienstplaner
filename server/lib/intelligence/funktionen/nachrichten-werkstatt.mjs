@@ -64,7 +64,11 @@ const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
 const liste = (w) => (Array.isArray(w) ? w.filter(istObj) : []);
 const WOCHENTAGE = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
 const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
-const tagGueltig = (t) => typeof t === "string" && TAG.test(t) && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
+const tagGueltig = (t) => {
+  if (typeof t !== "string" || !TAG.test(t)) return false;
+  const d = new Date(`${t}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
+};
 
 const datumText = (t) => { const d = new Date(`${t}T00:00:00Z`); return `${WOCHENTAGE[d.getUTCDay()]}, ${d.getUTCDate()}. ${MONATE[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
 const monatText = (m) => `${MONATE[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
@@ -112,8 +116,10 @@ const WORT_AU = /(^| )au( |$)/;
 const zusammengezogen = (n) => n.split(" ").reduce((a, w) => { if (w.length === 1 && a.length && a[a.length - 1].einzel) a[a.length - 1].w += w; else a.push({ w, einzel: w.length === 1 }); return a; }, []).map((x) => x.w).join(" ");
 const MUSTER_ARZT = /(^| )(arzt|aerzt)/;
 /* Eingabewarnung in weiteren Sprachen (C-1): englische, polnische und türkische Gesundheits- und Abwesenheitswörter am Wortanfang (nach
-   Normalisierung). Gilt nur für Stichworte und Modelltext, nie für die festen Vorlagen (ein Bereich darf „Hospital …“ heißen). */
-const MUSTER_GESUNDHEIT_FREMD = /(^| )((ill|flu|absent|on leave|l4)( |$)|sick|illness|disease|injur|hospital|pregnan|maternity|medical|therap|disabilit|fever|vacation|absence|doctor|chor(y|a|e|uje|ob)|zwolnien|ciaz|szpital|lekarz|urlop|gryp|goraczk|nieobecn|hasta|hamile|gebelik|rapor|izin|doktor|saglik|ameliyat|engelli|dogum)/;
+   Normalisierung). Gilt nur für Stichworte und Modelltext, nie für die festen Vorlagen (ein Bereich darf „Hospital …“ heißen).
+   Hinweis: `rapor` bleibt bewusst fail-closed (Art.-9-Schutz; durch intelligence-nachrichten-rest.test.js „Rapor aldi“ abgesichert).
+   `chorow` / `chor(y|a|e|uj|ob|zy|ow)` decken die polnische Konjugation ab; `gebeli[kg]` / `sagli[kg]` die türkische k→ğ-Erweichung. */
+const MUSTER_GESUNDHEIT_FREMD = /(^| )((ill|flu|absent|on leave|l4)( |$)|sick|illness|disease|injur|hospital|pregnan|maternity|medical|therap|disabilit|fever|vacation|absence|doctor|covid|corona|quarant|psych|chor(y|a|e|uj|ob|zy|ow)|schorzeni|ciezarn|lekarsk|zwolnien|ciaz|szpital|lekarz|urlop|gryp|goraczk|nieobecn|hasta|hamile|gebeli[kg]|rapor|iz(in|n)|doktor|sagli[kg]|ameliyat|engelli|dogum)/;
 const fremdGesundheit = (t) => { const n = normalisieren(t); return MUSTER_GESUNDHEIT_FREMD.test(n) || MUSTER_GESUNDHEIT_FREMD.test(zusammengezogen(n)); };
 
 function anfrageLesen(anfrage) {

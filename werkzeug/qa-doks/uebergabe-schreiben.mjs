@@ -188,7 +188,7 @@ export function bauePruefergebnisseMd({ matrix, produktion }) {
     "",
     "- **Drive-Tarifdokument:** `CENTRIC-Betreiberauftrag-2026-12-19.md` (`HTTP/2 302 → ServiceLogin`, kein `rclone`/MCP/Plugin) — lokal ablegen oder freigeben.",
     "- **DNS-Freigabe:** A-Record `qa.centric-dienstplanung.de → 31.70.142.71` fehlt (Alternativoption: `staging.centric-dienstplanung.de`); Quell-IPs für `QA_ERLAUBT` offen.",
-    "- **Rechtsfreigaben:** `B-03` (`FREIGEGEBENER_STAND`, `FREIGEGEBENE_UNTERLAGEN`, `SELBSTBUCHUNG_FREIGEGEBEN`), `P0-E1`, `erstleitung-streng`, 10 offene Aufbewahrungsregeln (+ `A32`).",
+    "- **Persönliche Betreiber-Rechtsfreigaben (0 € interne Prüfung):** `B-03` (`FREIGEGEBENER_STAND`, `FREIGEGEBENE_UNTERLAGEN`, `SELBSTBUCHUNG_FREIGEGEBEN`), `P0-E1`, `erstleitung-streng`, 10 offene Aufbewahrungsregeln (+ `A32`).",
     "",
   ].join("\n");
 

@@ -1006,6 +1006,113 @@ function snapshotLeckPruefen(obj) {
   }
 }
 
+/* Z04 (CENTRIC-Produktentscheidungen.md): Diese 13 zurückgestellten Positionen werden weder im
+   öffentlichen Preis-Snapshot noch auf der öffentlichen Website beworben, angeboten oder zur
+   Buchung oder Abrechnung ausgewiesen (Freizeit und Sport war nie beauftragt). */
+const Z04_INTERN = new Set([
+  "gastronomie",
+  "hotellerie",
+  "einzelhandel",
+  "reinigung",
+  "veranstaltung",
+  "freizeit_sport",
+  "transport_verkehr",
+  "feuerwehr",
+  "krankentransport",
+  "leitstellen",
+  "rettungsdienst",
+  "luftrettung",
+  "komplexe_bos",
+]);
+
+/* Read-Only-Fassade: weder direkte Methodenaufrufe noch Set.prototype.clear.call(...) können Z04_INTERN verändern. */
+export const Z04_ZURUECKGESTELLT = Object.freeze({
+  get size() { return Z04_INTERN.size; },
+  has: (v) => Z04_INTERN.has(v),
+  keys: () => [...Z04_INTERN].values(),
+  values: () => [...Z04_INTERN].values(),
+  entries: () => [...Z04_INTERN].map((v) => [v, v]).values(),
+  forEach: (cb, thisArg) => { [...Z04_INTERN].forEach((v) => cb.call(thisArg, v, v, Z04_ZURUECKGESTELLT)); },
+  [Symbol.iterator]: () => [...Z04_INTERN].values(),
+});
+
+const normZ04Id = (v) => (typeof v === "string" ? v.trim().toLowerCase() : "");
+const istZ04Id = (v) => {
+  const n = normZ04Id(v);
+  return n !== "" && Z04_INTERN.has(n);
+};
+
+function blockierteZ04IdsAusAliasen(paketAliase) {
+  const blockiert = new Set(Z04_INTERN);
+  if (!istObjekt(paketAliase)) return blockiert;
+  const paare = Object.entries(paketAliase)
+    .filter(([, ziel]) => typeof ziel === "string")
+    .map(([quelle, ziel]) => [normZ04Id(quelle), normZ04Id(ziel)])
+    .filter(([q, z]) => q !== "" && z !== "");
+  let geaendert = true;
+  while (geaendert) {
+    geaendert = false;
+    for (const [q, z] of paare) {
+      const qBlock = blockiert.has(q);
+      const zBlock = blockiert.has(z);
+      if (qBlock && !zBlock) {
+        blockiert.add(z);
+        geaendert = true;
+      } else if (zBlock && !qBlock) {
+        blockiert.add(q);
+        geaendert = true;
+      }
+    }
+  }
+  return blockiert;
+}
+
+/** Filtert die 13 zurückgestellten Z04-Positionen (inkl. Normalisierung & Alias-Verweisen) aus `{ liste }`. */
+export function z04Filtern(pakete) {
+  return pakete && Array.isArray(pakete.liste)
+    ? {
+      ...pakete,
+      liste: pakete.liste.filter((p) => (
+        p && typeof p === "object"
+        && !istZ04Id(p.id)
+        && !istZ04Id(p.aliasVon)
+        && !istZ04Id(p.aliasFuer)
+      )),
+    }
+    : pakete;
+}
+
+/**
+ * Normalisiert `pakete` (Array, `{ liste: [...] }` oder flache Map `{ [id]: preis }`) fail-closed
+ * zu einer Map für `oeffentlichenSnapshotErstellen`. Filtert Z04 inkl. `aliasVon`/`aliasFuer` vor dem Mapping.
+ * @param {any} pakete
+ */
+export function snapshotPaketeMapErstellen(pakete) {
+  if (pakete === undefined || pakete === null) return {};
+  const liste = Array.isArray(pakete)
+    ? pakete
+    : (istObjekt(pakete) && Array.isArray(pakete.liste) ? pakete.liste : null);
+  if (liste !== null) {
+    return Object.fromEntries(
+      z04Filtern({ liste }).liste
+        .filter((p) => p && typeof p.id === "string" && p.id.trim() !== ""
+          && typeof p.preis === "number" && Number.isFinite(p.preis) && p.preis >= 0)
+        .map((p) => [p.id, p.preis]),
+    );
+  }
+  if (!istObjekt(pakete)) {
+    throw new Error("Snapshot ungültig: pakete hat kein unterstütztes Format.");
+  }
+  const ergebnis = {};
+  for (const [id, preis] of Object.entries(pakete)) {
+    if (typeof preis !== "number" || !Number.isFinite(preis) || preis < 0) {
+      throw new Error(`Snapshot ungültig: Paketpreis für "${id}" muss eine endliche Zahl >= 0 sein.`);
+    }
+    ergebnis[id] = preis;
+  }
+  return ergebnis;
+}
+
 /**
  * Erstellt einen allowlist-gefilterten, leckgeprüften öffentlichen Preis-Snapshot (§ 27).
  * @param {any} versionDaten
@@ -1035,8 +1142,11 @@ export function oeffentlichenSnapshotErstellen(versionDaten) {
       selbsteinrichtungKostenlos: t.selbsteinrichtungKostenlos !== false,
     }));
 
+  const blockierteZ04 = blockierteZ04IdsAusAliasen(v.paketAliase);
   const pakete = v.pakete && istObjekt(v.pakete)
-    ? Object.entries(v.pakete).map(([id, preis]) => ({ id, preis }))
+    ? Object.entries(v.pakete)
+      .filter(([id]) => !blockierteZ04.has(normZ04Id(id)))
+      .map(([id, preis]) => ({ id, preis }))
     : [];
 
   const intelligence = (Array.isArray(v.intelligence) ? v.intelligence : []).map((t) => {
@@ -1461,9 +1571,7 @@ function snapshotProjizieren(snap) {
   if (snap.tarife.some((t) => !t || typeof t.grund !== "number" || !Number.isFinite(t.grund) || t.grund <= 0)) return null;
   try {
     snapshotLeckPruefen(snap);
-    const paketeMap = Array.isArray(snap.pakete)
-      ? Object.fromEntries(snap.pakete.filter((p) => p && typeof p.id === "string" && typeof p.preis === "number").map((p) => [p.id, p.preis]))
-      : (istObjekt(snap.pakete) ? snap.pakete : {});
+    const paketeMap = snapshotPaketeMapErstellen(snap.pakete);
     return oeffentlichenSnapshotErstellen({
       ...snap,
       id: snap.version || snap.id || AKTUELLE_PREISVERSION,
@@ -1492,9 +1600,10 @@ export async function oeffentlichenSnapshotLesen(store) {
       if (proj) return { ok: true, quelle: "fallback", snapshot: { ...proj, buchungAktiv: false } };
     } catch { /* static fallback */ }
   }
+  const statisch = websitePreise(AKTUELLE_PREISVERSION);
   return {
     ok: true,
     quelle: "statisch_2027",
-    snapshot: { ...websitePreise(AKTUELLE_PREISVERSION), buchungAktiv: false },
+    snapshot: { ...statisch, pakete: z04Filtern(statisch.pakete), buchungAktiv: false },
   };
 }

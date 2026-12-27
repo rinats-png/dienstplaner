@@ -1322,6 +1322,7 @@ export const BR_GELTUNG_REGELN = {
   nachrichten: () => [], notrufe: () => [], einstempeln: () => ({}), ansichten: () => [],
   /* Nur in der Antwort (bestandSicht): ohne Personenbezug. */
   sichtIstDaten: G_UNVERAENDERT,
+  sichtEntwuerfe: G_UNVERAENDERT,
 };
 
 /**

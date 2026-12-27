@@ -1210,6 +1210,8 @@ export function herkunftStreng(req) {
  * Kontaktformular (E-10, Review W13 M-1: dessen Gesamtgrenze zählt erst nach der Prüfung, siehe gesamtGrenze);
  * Sperre, Stufe und Zähler der Herkunft gelten unverändert.
  */
+const eigenSchluessel = (obj, k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(obj, k);
+
 /**
  * Nur die Gesamtgrenze einer Art (WEITERE[art].gesamt) prüfen und, wenn frei, einen Versuch vermerken — ohne
  * Herkunft, Sperre oder Stufe. Für Wege, deren Gesamtgrenze erst NACH der eigenen Prüfung zählen soll (E-10
@@ -1218,7 +1220,7 @@ export function herkunftStreng(req) {
  * @returns {Promise<{frei: boolean, wartet?: number, grund?: string, dimension?: string, fehler?: string}>}
  */
 export async function gesamtGrenze(art) {
-  const w = WEITERE[art]?.gesamt;
+  const w = eigenSchluessel(WEITERE, art) ? WEITERE[art]?.gesamt : null;
   if (!w) return { frei: true };
   const jetztMs = Date.now();
   const gl = fensterLage(jetztMs, w.fenster);
@@ -1231,14 +1233,15 @@ export async function gesamtGrenze(art) {
     return { frei: true };
   } catch (e) {
     const fehler = String((e && /** @type {any} */ (e).message) || e).slice(0, 120);
-    if (!GRENZEN[art]?.failClosed) return { frei: true, fehler };
+    const basisG = eigenSchluessel(GRENZEN, art) ? GRENZEN[art] : GRENZEN.lesen;
+    if (!basisG?.failClosed) return { frei: true, fehler };
     ausfallMelden(art, fehler);
     return { frei: false, wartet: w.fenster, grund: "ausfall", dimension: "gesamt", fehler };
   }
 }
 
 export async function bremse(art, kennung, ziel, optionen = {}) {
-  const bekannt = typeof art === "string" && Object.prototype.hasOwnProperty.call(GRENZEN, art);
+  const bekannt = eigenSchluessel(GRENZEN, art);
   /* W19-P2-01: kein stummer Fail-Open-Durchfall bei unbekannter Bremsart — sicherer Rückfall auf „lesen“. */
   const basisG = bekannt ? GRENZEN[art] : GRENZEN.lesen;
   const artSchluessel = bekannt ? art : `unbekannt:${String(art || "leer").slice(0, 40)}`;
@@ -1469,17 +1472,18 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
  * @returns {Promise<{ frei: boolean, wartet: number, n: number, grenze: number, fenster: number, uebrig: number, grund?: string }>}
  */
 export async function bremseVorschau(art, kennung, optionen = {}) {
-  const g = GRENZEN[art];
-  if (!g) return { frei: true, wartet: 0, n: 0, grenze: Infinity, fenster: 0, uebrig: Infinity };
+  const bekannt = eigenSchluessel(GRENZEN, art);
+  const g = bekannt ? GRENZEN[art] : GRENZEN.lesen;
+  const artSchluessel = bekannt ? art : `unbekannt:${String(art || "leer").slice(0, 40)}`;
   const reserve = Math.max(0, Math.floor(Number(optionen.reserve) || 0));
   const jetztMs = Date.now();
   const jetzt = Math.floor(jetztMs / 1000);
   const lage = fensterLage(jetztMs, g.fenster);
-  const basis = `${art}:${kennung}`;
+  const basis = `${artSchluessel}:${kennung}`;
   const zu = (grund, wartet) => ({ frei: false, wartet, n: g.versuche, grenze: g.versuche, fenster: g.fenster, uebrig: 0, grund });
   try {
     const s = takt();
-    const gesperrt = await s.get(`sperre:${art}:${kennung}`, { type: "json" });
+    const gesperrt = await s.get(`sperre:${artSchluessel}:${kennung}`, { type: "json" });
     if (gesperrt === undefined || (gesperrt !== null && (typeof gesperrt !== "object" || !Number.isFinite(gesperrt.bis))))
       return zu("gesperrt", g.sperre);
     if (gesperrt && gesperrt.bis > jetzt) return zu("gesperrt", gesperrt.bis - jetzt);
@@ -1541,8 +1545,8 @@ export async function eigeneVermerkeZuruecknehmen(b) {
 
 /** Nach einer erfolgreichen Anmeldung den Zähler zurücksetzen. */
 export async function entlasten(art, kennung, b) {
+  if (!eigenSchluessel(GRENZEN, art)) return;
   const g = GRENZEN[art];
-  if (!g) return;
   /* Die Vermerke dieses Versuchs für Ziel und Gesamt (WP-47). Bis dahin zählten
      gelungene Anmeldungen dort mit: 40 je Betrieb und fünf Minuten sind für
      Fehlversuche reichlich und für einen Schichtbeginn viel zu wenig. Genau
@@ -1847,8 +1851,8 @@ function notLesen(schluessel) {
  * @returns {{frei: boolean, wartet?: number, dimension?: string}}
  */
 export function notbremse(art, kennung, { nurHerkunft = false } = {}) {
+  if (!eigenSchluessel(NOTGRENZEN, art)) return { frei: false, wartet: 60, dimension: "unbekannt" };
   const g = NOTGRENZEN[art];
-  if (!g) return { frei: true };
   const ms = Date.now();
   const jetzt = Math.floor(ms / 1000);
   const lage = fensterLage(ms, g.fenster);
@@ -1879,8 +1883,8 @@ export function notbremse(art, kennung, { nurHerkunft = false } = {}) {
  * @param {string} kennung
  */
 export function notentlasten(art, kennung, { nurGesamt = false, nurHerkunft = false } = {}) {
+  if (!eigenSchluessel(NOTGRENZEN, art)) return;
   const g = NOTGRENZEN[art];
-  if (!g) return;
   const lage = fensterLage(Date.now(), g.fenster);
   const f = lage.index;
   const bis = lage.ende + g.fenster * 1000;
@@ -2347,14 +2351,15 @@ const lastSperre = new Map();
  * @returns {{frei: boolean, wartet?: number, uebrig?: number, neu?: boolean}}
  */
 export function lastbremse(art, kennung, versuche) {
-  const g = GRENZEN[art];
-  if (!g) return { frei: true };
+  const bekannt = eigenSchluessel(GRENZEN, art);
+  const g = bekannt ? GRENZEN[art] : GRENZEN.lesen;
+  const artSchluessel = bekannt ? art : `unbekannt:${String(art || "leer").slice(0, 40)}`;
   const grenze = Number.isFinite(versuche) && versuche > 0 ? Math.floor(versuche) : g.versuche;
   const ms = Date.now();
   const lage = fensterLage(ms, g.fenster);
   const f = lage.index;
   const bis = lage.ende + g.fenster * 1000;
-  const basis = `last:${art}:${kennung}`;
+  const basis = `last:${artSchluessel}:${kennung}`;
   const bis0 = lastSperre.get(basis);
   if (bis0 && bis0 > ms) return { frei: false, wartet: Math.max(1, Math.ceil((bis0 - ms) / 1000)) };
   const n = gewichtet(notZaehlen(`${basis}:${f}`, bis), notLesen(`${basis}:${f - 1}`), lage.anteil);

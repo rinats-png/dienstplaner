@@ -13,7 +13,7 @@
    - UI-Layout-Überlaufschutz für schmale 320px/390px-Ansichten bei längeren
      polnischen/türkischen Texten und langen Bereichsnamen in NachrichtenWerkstatt.jsx
    - Strikt ehrlicher Prüfstand: geprueft: false und muttersprachlichFreigegeben: false
-     bleiben unverändert (muttersprachliche Freigabe bleibt extern)
+     bleiben unverändert (persönliche Betreiber-Sichtprüfung; 0 € freiwillige externe Übersetzungsprüfung)
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";

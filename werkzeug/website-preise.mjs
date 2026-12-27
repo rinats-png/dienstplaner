@@ -19,10 +19,18 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { websitePreise, FREIGABE_STAND, preisversion, AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
-import { VERBOTENE_SNAPSHOT_SCHLUESSEL, oeffentlichenSnapshotErstellen } from "../server/lib/preisverwaltung.mjs";
+import {
+  VERBOTENE_SNAPSHOT_SCHLUESSEL,
+  Z04_ZURUECKGESTELLT,
+  oeffentlichenSnapshotErstellen,
+  snapshotPaketeMapErstellen,
+  z04Filtern,
+} from "../server/lib/preisverwaltung.mjs";
 import { paketZustand } from "../server/lib/paketstand.mjs";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { PAKETE } from "../server/lib/paketliste.mjs";
+
+export { Z04_ZURUECKGESTELLT, z04Filtern };
 
 export const ZIEL = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "website", "preise.json");
 
@@ -30,40 +38,6 @@ const VERBOTENE_SCHLUESSEL = new Set([
   ...VERBOTENE_SNAPSHOT_SCHLUESSEL,
   "kostenloseTage",
 ]);
-
-/* Z04 (CENTRIC-Produktentscheidungen.md): Diese 13 zurückgestellten Positionen werden auf der öffentlichen
-   Website weder beworben noch zur Buchung oder Abrechnung ausgewiesen (Freizeit und Sport war nie beauftragt). */
-export const Z04_ZURUECKGESTELLT = new Set([
-  "gastronomie",
-  "hotellerie",
-  "einzelhandel",
-  "reinigung",
-  "veranstaltung",
-  "freizeit_sport",
-  "transport_verkehr",
-  "feuerwehr",
-  "krankentransport",
-  "leitstellen",
-  "rettungsdienst",
-  "luftrettung",
-  "komplexe_bos",
-]);
-
-const istZ04Id = (v) => typeof v === "string" && Z04_ZURUECKGESTELLT.has(v.trim().toLowerCase());
-
-export function z04Filtern(pakete) {
-  return pakete && Array.isArray(pakete.liste)
-    ? {
-      ...pakete,
-      liste: pakete.liste.filter((p) => (
-        p && typeof p === "object"
-        && !istZ04Id(p.id)
-        && !istZ04Id(p.aliasVon)
-        && !istZ04Id(p.aliasFuer)
-      )),
-    }
-    : pakete;
-}
 
 function pruefeKeineLecks(obj, pfad = "root") {
   if (!obj || typeof obj !== "object") return;
@@ -120,24 +94,22 @@ export function websitePreisDatenAusSnapshot(snapshotDaten, freigabe = FREIGABE_
   /* Fail-closed: verbotene/vertrauliche Schlüssel sowohl im Hüll- als auch im Inhalts-Snapshot sofort ablehnen. */
   pruefeKeineLecks(snapshotDaten);
   pruefeKeineLecks(quelle);
-  const paketeMap = Array.isArray(quelle.pakete)
-    ? Object.fromEntries(quelle.pakete.filter((p) => p && typeof p.id === "string" && typeof p.preis === "number").map((p) => [p.id, p.preis]))
-    : (quelle.pakete && typeof quelle.pakete === "object" ? quelle.pakete : {});
+  const paketeMap = snapshotPaketeMapErstellen(quelle.pakete);
   const validiert = oeffentlichenSnapshotErstellen({ ...quelle, pakete: paketeMap });
   pruefeKeineLecks(validiert);
   return {
     _hinweis: "Erzeugt aus validiertem öffentlichem Preis-Snapshot (oeffentlichenSnapshotErstellen, buchungAktiv: false). Nicht von Hand ändern.",
     ...validiert,
     tarife: { stufe: freigabe.grundtarife, alsPreis: freigabe.grundtarife === "freigegeben" || freigabe.grundtarife === "buchbar", liste: validiert.tarife },
-    pakete: z04Filtern(paketUmfangErgaenzen({
-      pakete: {
+    pakete: paketUmfangErgaenzen({
+      pakete: z04Filtern({
         liste: validiert.pakete.map((p) => ({
           ...p,
           stufe: zustand(p.id) >= 5 ? "buchbar" : (zustand(p.id) === 4 ? "freigegeben" : (zustand(p.id) === 3 ? "technisch verfügbar" : "geplant")),
           alsPreis: zustand(p.id) >= 4,
         })),
-      },
-    })),
+      }),
+    }),
     buchungAktiv: false,
   };
 }
@@ -152,7 +124,7 @@ export function websitePreisDaten(freigabe = FREIGABE_STAND, zustand = (id) => p
   pruefeKeineLecks(snapCheck);
   const w = websitePreise(freigabe, zustand);
   pruefeKeineLecks(w);
-  const pakete = z04Filtern(paketUmfangErgaenzen(w));
+  const pakete = paketUmfangErgaenzen({ pakete: z04Filtern(w.pakete) });
   return {
     _hinweis: "Erzeugt mit node werkzeug/website-preise.mjs aus server/lib/preise.mjs (websitePreise, "
       + "FREIGABE_STAND, Paketzustand, Leistungszeilen) und dem Paketumfang der Registry. Nicht von Hand ändern.",
