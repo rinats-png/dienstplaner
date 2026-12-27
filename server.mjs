@@ -1315,7 +1315,12 @@ function beenden(signal) {
     else console.warn(`Hintergrund: nach ${HINTERGRUND_FRIST_MS} ms noch ${h.offen} offen — Beenden trotzdem`);
   }, () => {});
   const jobsFertig = Promise.race([
-    Promise.allSettled([...laufendeJobs, planerDrain, tarifRabattDrain, nachtlaufDrain]),
+    Promise.allSettled([
+      Promise.allSettled([...laufendeJobs]),
+      planerDrain,
+      tarifRabattDrain,
+      nachtlaufDrain,
+    ]),
     new Promise((r) => setTimeout(r, HINTERGRUND_FRIST_MS).unref()),
   ]);
   server.close(() => { Promise.allSettled([bindungFertig, hintergrund, jobsFertig]).then(() => process.exit(0)); });

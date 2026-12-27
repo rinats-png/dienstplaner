@@ -218,12 +218,6 @@ jobs:
       - name: P30 Härtungen (W01-W12)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:p30-gesamt
-      - name: Querschnittsprüfungen (Kern, Engine, Inventur, EGM)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:querschnitt
-      - name: Querschnitt, N14 Orakel Modulzugang
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:querschnitt-orakel-zugang
   vitest-2:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -238,9 +232,6 @@ jobs:
           cache: npm
       - run: npm ci
         id: deps
-      - name: Registrierung über HTTP
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:registrierung-http
       - name: Teilspeicherung je Segment mit Versionen (WP-48.3)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:wp48-teilweg
@@ -337,9 +328,6 @@ jobs:
       - name: Querschnitt, Orakel und N14-Basis (W216/W218)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:querschnitt-orakel
-      - name: Wiederherstellungscodes neu erzeugen (WR-2)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:wiederherstellung-neu
   vitest-3:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -441,6 +429,12 @@ jobs:
       - name: Querschnitt, F34-Nachweis (W191)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:querschnitt-f34-nachweis
+      - name: Querschnittsprüfungen (Kern, Engine, Inventur, EGM)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt
+      - name: Sitzungen, Widerrufstand und Widerrufprotokoll
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:sitzungen-widerruf
   vitest-4:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -545,9 +539,6 @@ jobs:
       - name: Surge W112 Gemini Developer API Kostenfenster & Härtung
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:surge-w112
-      - name: Sitzungen, Widerrufstand und Widerrufprotokoll
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:sitzungen-widerruf
       - name: Betriebsauswahl
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:betriebsauswahl
@@ -661,6 +652,9 @@ jobs:
       - name: Personalimport, Parser
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:import-parser
+      - name: Querschnitt, N14 Orakel Modulzugang
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-orakel-zugang
   vitest-6:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -783,6 +777,9 @@ jobs:
       - name: Anmeldesperre (SI-P7)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:anmeldesperre
+      - name: Registrierung über HTTP
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:registrierung-http
   vitest-7:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -1024,6 +1021,9 @@ jobs:
       - name: Surge B2 P0/P42/DSGVO/Security/DATEV
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:surge-b2
+      - name: Wiederherstellungscodes neu erzeugen (WR-2)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wiederherstellung-neu
   vitest-perf:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
