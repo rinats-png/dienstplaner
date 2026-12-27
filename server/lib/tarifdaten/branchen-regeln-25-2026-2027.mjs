@@ -18,7 +18,7 @@
        im Hinweisbetrieb (`sperrt: false`).
      - Diese Datei ändert weder `branchenregelwerke.mjs` noch
        `tarifvorlagen.mjs` oder `modul-pebem.mjs`; die Einbindepunkte stehen in
-       `PROTOKOLLE/PB35-INTEGRATION-SPEC-2026-12-27.md`.
+       `docs/acc45/PB35-INTEGRATION-SPEC-2026-12-27.md`.
    ========================================================================== */
 
 export const BRANCHEN_REGELN_25_SCHEMA = "centric.branchen-regeln-25";
@@ -1492,7 +1492,7 @@ export const REGELN_BRANCHEN_AUDIT_25 = tiefFrieren([
     fassung: "nicht hinterlegt",
     gueltigAb: null,
     gueltigBis: null,
-    rollover2027: "Wegezeitpuffer betrieblich pflegen; Website-Aussage 'Tourenmodul' vs. Roadmap bereinigen.",
+    rollover2027: "Wegezeitpuffer betrieblich pflegen; Website-Aussage 'Tourenplanung' vs. Roadmap bereinigen.",
     gesetzlicheBasisIds: ["ARBZG-3-TAG-OHNE-AUSGLEICH", "ARBZG-5-RUHEZEIT"],
     dokumentMetaIds: ["DOK-BETRIEB-GBU-BV", "DOK-RECHTSGUTACHTEN-FN"],
   },
@@ -1804,7 +1804,7 @@ export const Z5_PAKETE_AUDIT_8 = tiefFrieren([
     preisEurMonat: 49,
     g9ZustandMatrix2026_12_24: 1,
     g9ZustandCode: 5,
-    driftMatrixVsCode: "Matrix 2026-12-24 weist g9_zustand_ist=1 und Widerspruch website/build.py:498 vs. docs/ROADMAP.md:139 aus; paketstand.mjs führt das Paket seit 2026-12-24 auf Zustand 5.",
+    driftMatrixVsCode: "Matrix 2026-12-24 weist g9_zustand_ist=1 und Widerspruch website/build.py:544 vs. docs/ROADMAP.md:139 aus; paketstand.mjs führt das Paket seit 2026-12-24 auf Zustand 5.",
     vorlageRefBranchenregelwerke: "avr-diakonie-rahmen",
     tarifvorlageRef: "avr-diakonie-geruest",
     zustaendigeWorker: ["W02", "W03", "W04"],
@@ -1838,7 +1838,7 @@ export const Z5_PAKETE_AUDIT_8 = tiefFrieren([
     preisEurMonat: 99,
     g9ZustandMatrix2026_12_24: 1,
     g9ZustandCode: 5,
-    driftMatrixVsCode: "Matrix 2026-12-24 weist g9_zustand_ist=1 sowie Scope-Drift (website/build.py:499 neutral vs. branchen.mjs:318 Fahrpersonal) aus; paketstand.mjs führt das Paket seit 2026-12-24 auf Zustand 5.",
+    driftMatrixVsCode: "Matrix 2026-12-24 weist g9_zustand_ist=1 sowie Scope-Drift (website/build.py:545 Lager- und Verladewellenplanung vs. server/lib/branchen.mjs:382 'Logistik und Fahrpersonal', BKrFQG :390) aus; paketstand.mjs führt das Paket seit 2026-12-24 auf Zustand 5.",
     vorlageRefBranchenregelwerke: null,
     tarifvorlageRef: null,
     zustaendigeWorker: ["W04"],
@@ -1874,17 +1874,17 @@ export const Z5_PAKETE_AUDIT_8 = tiefFrieren([
 export const BETREIBERPAKET_PB35_REST_8FELD = tiefFrieren([
   {
     id: "BP-PB35-REST-01",
-    titel: "Widerspruch Website vs. Roadmap für ambulante Pflege (Tourenmodul)",
+    titel: "Widerspruch Website vs. Roadmap für ambulante Pflege (Tourenplanung)",
     kategorie: "produkt_und_vertrag",
     prioritaet: "hoch",
     blocker: true,
-    benoetigteAktion: "Entscheiden, ob website/build.py:498 ('eigenes Tourenmodul in Vorbereitung') oder docs/ROADMAP.md:139 (Ausschluss Tourenplanung) angepasst wird; Art. 9 DSGVO & LRV SGB V/XI extern prüfen.",
+    benoetigteAktion: "Entscheiden, ob website/build.py:544 ('Tourenplanung (ohne Patienten-Klardaten), Pflegequalifikationen, Geteilte Dienste, Fachkraftquote und Übergabeprotokoll.') oder docs/ROADMAP.md:139 (Ausschluss Tourenplanung) angepasst wird; Art. 9 DSGVO & LRV SGB V/XI extern prüfen.",
     verantwortlicheRolle: "Betreiber / Kanzlei",
     abnahmekriterium: "Einheitliche Leistungsbeschreibung in Website, AGB/Einzelvertrag und Roadmap ohne ungedeckte Zusagen.",
   },
   {
     id: "BP-PB35-REST-02",
-    titel: "Scope-Abgrenzung Logistik: Lager/Verteilzentren vs. Fahrpersonal",
+    titel: "Scope-Abgrenzung Logistik: Lager-/Verladewellenplanung vs. Fahrpersonal",
     kategorie: "produkt_und_vertrag",
     prioritaet: "hoch",
     blocker: false,

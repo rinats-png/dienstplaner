@@ -24,8 +24,8 @@ Stand: 2026-12-27 · Basis-Commit: `f294c4509225f839dcc80d03ac11b50c92b9e228` ·
 | Z. 57 | `Z5_BRANCHENPAKET_PROFILE` | `hinweis`-Texte der 8 Pakete erst nach Merge anpassen; für `industrie`, `logistik`, `komplexe_wechselschicht` Verweis auf `GESETZLICHE_BASISWERTE_2026_2027` (MiLoV5, ArbZG § 21a, VO (EG) 561/2006 ab 2026-07-01 > 2,5 t). | W04 |
 | Z. 251 | `ARBZG_HARTE_GRENZEN` | Unverändert lassen (9 harte Konstanten aus `ARBZG_UNTERGRENZE` + § 11 ArbZG). Zusätzliche gesetzliche Referenzen (`§ 21a`, `MiLoV5`, `7. PflegeArbbV`, `JArbSchG`, `MuSchG`) als **read-only Referenzblock** über `branchen-regeln-25-2026-2027.mjs` einhängen — niemals harte ArbZG-Grenzen aufweichen. | W04 |
 | Z. 477 | `BRANCHENREGELWERK_VORLAGEN` | **W01**: geprüfte/vorläufige Regionalmetadaten in `bdsw-wach-sicherheit` (`regionalStruktur`, 16 Länder) referenzieren; offene Felder strikt `wert: null`. **W02**: `avr-diakonie-rahmen` (`anlagenStruktur`, `bereitschaftsdienstStufen`) mit verifizierten ARK.DD-/Regionaldaten anreichern. | W01, W02 |
-| Z. 821–828 | `pflegePersonalbemessungS113c` in `avr-diakonie-rahmen` | **W03**: `PEBEM_STANDARD_VERSIONEN[0]` bzw. stichtagsbezogene Version (`2027-01-01` PflFAssG-Übergang) einbinden; `anhaltswerte` / `fachkraftAnteilZiel` nur setzen, wenn amtlich über Bundesanzeiger/LRV belegt; `sperrt: false` zwingend. | W03 |
-| Z. 854 / Z. 865 | `vorlageKlonen` / `vorlageFuerBranchenpaket` | **W04**: optionale Anreicherung um `gesetzlicheReferenzen` (read-only Metadaten aus `holeGesetzlichenWertAmStichtag`) ohne Verletzung von `ERLAUBTE_REGELWERK_KEYS`. **Wichtig**: Falls ein neues Top-Level-Feld eingeführt wird, `ERLAUBTE_REGELWERK_KEYS`, `bereinigeBranchenregelwerkVorlaeufig` (Z. 3297) und `bereinigeInneresRegelwerkFuerBetriebsrat` (Z. 3628) **gemeinsam** aktualisieren (sonst schlägt `validiereBranchenregelwerk` fail-closed fehl!). | W01–W04 |
+| Z. 820–828 | `pflegePersonalbemessungS113c` in `avr-diakonie-rahmen` | **W03**: `PEBEM_STANDARD_VERSIONEN[0]` bzw. stichtagsbezogene Version (`2027-01-01` PflFAssG-Übergang) einbinden; `anhaltswerte` / `fachkraftAnteilZiel` nur setzen, wenn amtlich über Bundesanzeiger/LRV belegt; `sperrt: false` zwingend. | W03 |
+| Z. 854 / Z. 865 | `vorlageKlonen` / `vorlageFuerBranchenpaket` | **W04**: optionale Anreicherung um `gesetzlicheReferenzen` (read-only Metadaten aus `holeGesetzlichenWertAmStichtag`) ohne Verletzung von `ERLAUBTE_REGELWERK_KEYS`. **Wichtig**: Falls ein neues Top-Level-Feld eingeführt wird, `ERLAUBTE_REGELWERK_KEYS`, `bereinigeBranchenregelwerkVorlaeufig` (Z. 3297) und `bereinigeInneresRegelwerkFuerBetriebsrat` (Z. 3458, aufgerufen von `bereinigeBranchenregelwerkFuerBetriebsrat`, Z. 3628) **gemeinsam** aktualisieren (sonst schlägt `validiereBranchenregelwerk` fail-closed fehl!). | W01–W04 |
 | Z. 1010 | `istRegelwerkGrundgeruest` | Fail-closed unverändert belassen: `grundgeruest` bleibt `true`, solange `pruefstatus !== "geprueft"`, `offeneFreigaben.length > 0` oder ein Feld `wert: null` steht. | alle |
 | Z. 2953–2984 | `pruefePflegePersonalquoteS113c` | **W03**: stichtagsbezogene Wahl der PeBeM-Fassung aus `PEBEM_STANDARD_VERSIONEN` statt hart `[0]`; ambulant bleibt `zustand: "nicht_anwendbar"` (FN-12). | W03 |
 | Z. 3039 | `pruefePlanMitBranchenregelwerk` | **W04**: keine zweite Prüfmaschine! Bestehende `regelsatzPruefen`-Pipeline unverändert lassen; optionalen Hinweisblock für MiLoV5 / 7. PflegeArbbV / § 21a ArbZG / VO (EG) 561/2006 getrennt ausgeben (`sperrt: false`, solange G4/FN-34 nicht freigegeben). | W04 |
@@ -46,24 +46,24 @@ Stand: 2026-12-27 · Basis-Commit: `f294c4509225f839dcc80d03ac11b50c92b9e228` ·
 
 | Anker / Zeile | Symbol | Integrations-Hook | Zuständige Worker |
 |---|---|---|---|
-| Z. 58 | `PEBEM_STANDARD_VERSIONEN` | **W03**: append-only neue Fassung (keinen bestehenden Eintrag mutieren!) mit PflFAssG-Übergangsvermerk (`2027-01-01`, `BGBl. 2025 I Nr. 259`). **W04** liefert nur den Querverweis (`PFLFASSG-2027-EINFUEHRUNG`, `SGBXI-113C-PEBEM-RAHMEN`, `SGBXI-43B-BETREUUNGSKRAEFTE`). | W03, W04 |
+| Z. 61 | `PEBEM_STANDARD_VERSIONEN` | **W03**: append-only neue Fassung (keinen bestehenden Eintrag mutieren!) mit PflFAssG-Übergangsvermerk (`2027-01-01`, `BGBl. 2025 I Nr. 259`). **W04** liefert nur den Querverweis (`PFLFASSG-2027-EINFUEHRUNG`, `SGBXI-113C-PEBEM-RAHMEN`, `SGBXI-43B-BETREUUNGSKRAEFTE`). | W03, W04 |
 
 ## 3. Zusammenführungsreihenfolge (empfohlen)
 
 1. **W04-Datenmodul** (`server/lib/tarifdaten/branchen-regeln-25-2026-2027.mjs`) — rein additiv, null Konfliktfläche.
 2. **W03-PeBeM-Daten/Logik** → `modul-pebem.mjs` (`PEBEM_STANDARD_VERSIONEN` append-only).
 3. **W01-BDSW-Daten** + **W02-AVR-Daten** → `tarifvorlagen.mjs` (`TARIFVORLAGEN_REGIONAL_ENTWUERFE`) & `branchenregelwerke.mjs` (`BRANCHENREGELWERK_VORLAGEN`).
-4. **Gemeinsamer Wiring-PR** (nur eine Hand, nach Review von 1–3): Re-Exports, optionale Stichtags-Abfragen (`holeGesetzlichenWertAmStichtag`), `package.json`-Skriptaufnahme in `vitest-2`, Update von `docs/`/`website/build.py` erst nach Betreiberentscheidung zu `BP-PB35-REST-01` & `BP-PB35-REST-02`.
+4. **Gemeinsamer Wiring-PR** (nur eine Hand, nach Review von 1–3): Re-Exports, optionale Stichtags-Abfragen (`holeGesetzlichenWertAmStichtag`), `package.json`-Skriptaufnahme in `vitest-4` (`pruefung:tarife`, alternativ `vitest-8` `pruefung:surge-b1`), Update von `docs/`/`website/build.py` erst nach Betreiberentscheidung zu `BP-PB35-REST-01` & `BP-PB35-REST-02`.
 
 ## 4. Bekannte Bestandskonflikte & Drift (aus Audit 2026-12-27)
 
 - **Matrix 2026-12-24 vs. Code (`paketstand.mjs`)**: Die vier Pakete `ambulante_pflege`, `logistik`, `werk_objektschutz`, `komplexe_wechselschicht` stehen in `ACHT-BRANCHENPAKETE-30-KRITERIEN-MATRIX-2026-12-24.json` noch auf `g9_zustand_ist: 1`, im Code (`server/lib/paketstand.mjs`) seit 2026-12-24 (NEU-3A/§ 6) aber auf Zustand 5.
-- **Ambulante Pflege**: `website/build.py:498` kündigt ein Tourenmodul in Vorbereitung an, `docs/ROADMAP.md:139` schließt Tourenplanung aus (`BP-PB35-REST-01`).
-- **Logistik**: `website/build.py:499` neutral („Lager- und Verteilzentren“), `server/lib/branchen.mjs:318` enthält „Fahrpersonal“ (`BP-PB35-REST-02`).
+- **Ambulante Pflege**: `website/build.py:544` führt „Tourenplanung (ohne Patienten-Klardaten), Pflegequalifikationen, Geteilte Dienste, Fachkraftquote und Übergabeprotokoll.“ auf, `docs/ROADMAP.md:139` schließt Tourenplanung aus (`BP-PB35-REST-01`).
+- **Logistik**: `website/build.py:545` beschreibt „Lager- und Verladewellenplanung, Anlagenbindung, Maschinenqualifikationen und Kontischichtmodelle.“, `server/lib/branchen.mjs:382` nennt „Logistik und Fahrpersonal“ (BKrFQG `:390`) (`BP-PB35-REST-02`).
 - **ArbZG-Reform**: Referentenentwurf Wochenarbeitszeit (Juni 2026) ist **nicht beschlossen**; das geltende ArbZG (8/10 h, 24 W., 11 h Ruhezeit) bleibt unverändert.
 - **D-05-Schutz**: Keine passwortgeschützten Verbands-PDFs (BDSW/AVR/TVöD/TV-L) ins Repository committen.
 
-## 5. Empfohlene CI-Verdrahtung (`package.json` / `vitest-2`)
+## 5. Empfohlene CI-Verdrahtung (`package.json` / `vitest-4` bzw. `vitest-8`)
 
 W04 ändert `package.json` und `.github/workflows/pruefung.yml` nicht. Beim Integrations-Merge:
-- Bestehendes Skript `pruefung:tarife` in `.github/workflows/pruefung.yml` (`vitest-2`, Zeile 533–535) um `pruefungen/wave30-pb35-rest.test.js` (sowie die Tests von W01–W03) ergänzen **oder** ein eigenes Skript `pruefung:w30-pb35-rest` anlegen und im Job `vitest-2` ausführen.
+- Bestehendes Skript `pruefung:tarife` in `.github/workflows/pruefung.yml` (`vitest-4`, Zeile 533–535; Befehl auf Zeile 535) um `pruefungen/wave30-pb35-rest.test.js` (sowie die Tests von W01–W03) ergänzen **oder** `pruefung:surge-b1` (`vitest-8`, Zeile 1018–1020) als Alternative nutzen (bzw. ein eigenes Skript `pruefung:w30-pb35-rest` im Job `vitest-4` ausführen).
