@@ -957,3 +957,108 @@ describe("TV: Tauschen und Verschieben (nur wo kein Ersetzen geht)", () => {
     expect(lauf(ohneBedarf, "2026-12", "2026-12-01").aenderungen).toEqual([]);
   });
 });
+
+describe("ID 20.01: partitionierter Abgleich & Nachrechnung bei 400 MA mit kosten <= 1 Mio.", () => {
+  const TAEGLICH = (n) => ({ mo_do: n, fr: n, sa: n, so: n });
+  function betrieb400Entkoppelt() {
+    const m = baueLeerenBetrieb({ name: "Testbetrieb 400 Partition", branche: "pflege", email: "test@example.org", land: "HE", raum: "r-test" }).mandanten[0];
+    m.einstellungen = { ...m.einstellungen, ruhezeit: 11, maxFolge: 5, maxNachtFolge: 3 };
+    m.qualifikationen.push({ id: "qt", name: "Testqualifikation", kurz: "TQ", ebene: "betrieb", bezug: "person", gueltigMonate: null, nachweisPflicht: false, fachkraft: false });
+    m.einheiten = [0, 1, 2, 3].map((u) => ({ id: `e-${u}`, name: `Station ${u}` }));
+    m.dienstarten = [
+      { ...m.dienstarten[0], id: "F", name: "Fruehdienst", kurz: "F", start: "06:00", ende: "14:00", dauer: 8, pause: 30, mindest: TAEGLICH(4), mindestQual: { qt: 4 } },
+      { ...m.dienstarten[1], id: "S", name: "Spaetdienst", kurz: "S", start: "14:00", ende: "22:00", dauer: 8, pause: 30, mindest: TAEGLICH(0), mindestQual: {} },
+    ];
+    m.personen = [];
+    for (let u = 0; u < 4; u++) {
+      for (let i = 0; i < 100; i++) {
+        m.personen.push({
+          id: `u${u}-p${String(i).padStart(2, "0")}`,
+          vorname: "Testvorname",
+          nachname: NACHNAMEN[(u + i) % NACHNAMEN.length],
+          geburtstag: "1985-05-05",
+          eintritt: "2020-01-01",
+          bereich: `e-${u}`,
+          zugehoerigkeit: [{ einheitId: `e-${u}`, ab: "2020-01-01" }],
+          wochenstunden: 40,
+          status: "aktiv",
+          imSchichtdienst: true,
+          qualifikationen: i < 20 ? ["qt"] : [],
+        });
+      }
+    }
+    // Am 2026-12-31 (einziger offener Tag nach heute=2026-12-30):
+    // Einheit 0 hat nur eine nicht qualifizierte Person auf F (partitioniert: qualifikation-Konflikt auf qt>=1).
+    // Einheiten 1..3 haben zusammen 4 qt-qualifizierte Personen auf F (global: mindestQual.qt=4 bereits erfuellt!).
+    m.abweichungen["u0-p50|2026-12-31"] = "F";
+    m.abweichungen["u1-p00|2026-12-31"] = "F";
+    m.abweichungen["u1-p01|2026-12-31"] = "F";
+    m.abweichungen["u2-p00|2026-12-31"] = "F";
+    m.abweichungen["u3-p00|2026-12-31"] = "F";
+    return m;
+  }
+
+  it("akzeptiert partitionierte 400-MA-Ergebnisse (global mindest/mindestQual, kosten <= 1 Mio.) in planVerbessern, Abgleich und Nachrechnung; Faelschungen fail-closed", () => {
+    const m = deepFreeze(betrieb400Entkoppelt());
+    const r = /** @type {any} */ (planVerbessern(m, "2026-12", { heute: "2026-12-30" }));
+    expect(r.ok).toBe(true);
+    expect(r.partition).toEqual({ art: "einheiten", teile: 4, personen: 400 });
+    expect(r.aenderungen.length).toBeGreaterThanOrEqual(1);
+    expect(r.aenderungen.some((a) => a.grund === "qualifikation" && a.vonPersonId === "u0-p50" && a.nachPersonId.startsWith("u0-"))).toBe(true);
+    expect(r.aufwand.verbraucht).toBeLessThanOrEqual(r.aufwand.grenze);
+    // Gegenprobe: monolithische Schlussprüfungskosten (P=400, staende=1, maxFolge=5) bleiben unter VERBESSERN_GRENZE.aufwand (1 Mio.).
+    expect(4 * 400 * (31 + 2 * (7 + 7) + 12 + 2 * (31 + 2 * 56)) + r.aenderungen.length * (4 * 400 + 1 + 2 * 5)).toBeLessThanOrEqual(VERBESSERN_GRENZE.aufwand);
+
+    expect(verbesserungAbgleich(m, "2026-12", r, { heute: "2026-12-30" })).toEqual({ ok: true });
+
+    const ohneWirkung = r.aenderungen.map(({ wirkung: _w, ...x }) => x);
+    const nr = /** @type {any} */ (verbesserungNachrechnen(m, "2026-12", ohneWirkung, { heute: "2026-12-30" }));
+    expect(nr.ok).toBe(true);
+    expect(nr.wirkung.vorher.qualifikation).toBeGreaterThan(nr.wirkung.nachher.qualifikation);
+
+    // Negativfaelle (fail closed):
+    // (1a) Ohne partition-Feld mit Partitions-Aufwandsgrenze (4 Mio.) schlaegt die Formpruefung fail-closed fehl.
+    const { partition: _p, ...ohnePart } = r;
+    expect(verbesserungAbgleich(m, "2026-12", ohnePart, { heute: "2026-12-30" })).toEqual({
+      ok: false,
+      grund: "ergebnis_passt_nicht",
+      pruefung: "form",
+    });
+    // (1b) Ohne partition-Feld mit gueltiger monolithischer Aufwandsform bleibt der Abgleich monolithisch und weist den Ausloeser ab.
+    const ohnePartMono = {
+      ...ohnePart,
+      aufwand: {
+        ...ohnePart.aufwand,
+        grenze: VERBESSERN_GRENZE.aufwand,
+        verbraucht: Math.min(ohnePart.aufwand.verbraucht, VERBESSERN_GRENZE.aufwand),
+        planbefund: {
+          ...ohnePart.aufwand.planbefund,
+          grenze: VERBESSERN_GRENZE.planbefund,
+          verbraucht: Math.min(ohnePart.aufwand.planbefund.verbraucht, VERBESSERN_GRENZE.planbefund),
+        },
+      },
+    };
+    expect(verbesserungAbgleich(m, "2026-12", ohnePartMono, { heute: "2026-12-30" })).toEqual({
+      ok: false,
+      grund: "ergebnis_passt_nicht",
+      pruefung: "ausloeser",
+    });
+    // (2) Manipulierte partition-Teilezahl wird abgewiesen.
+    expect(verbesserungAbgleich(m, "2026-12", { ...r, partition: { ...r.partition, teile: 2 } }, { heute: "2026-12-30" })).toEqual({
+      ok: false,
+      grund: "ergebnis_passt_nicht",
+      pruefung: "bestand",
+    });
+    // (3) Einheitenuebergreifender Ersatz wird in der Nachrechnung abgewiesen.
+    expect(verbesserungNachrechnen(m, "2026-12", [{ ...ohneWirkung[0], nachPersonId: "u1-p05" }], { heute: "2026-12-30" })).toEqual({
+      ok: false,
+      grund: "ergebnis_passt_nicht",
+      pruefung: "bestand",
+    });
+    // (4) Unqualifizierter Ersatz innerhalb derselben Einheit behebt den Konflikt nicht (fail closed).
+    expect(verbesserungNachrechnen(m, "2026-12", [{ ...ohneWirkung[0], nachPersonId: "u0-p60" }], { heute: "2026-12-30" })).toMatchObject({
+      ok: false,
+      grund: "ergebnis_passt_nicht",
+    });
+  });
+});

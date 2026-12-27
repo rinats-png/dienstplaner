@@ -701,6 +701,8 @@ html[data-v4-aktiv] body {
   background: var(--v4-flaeche-still);
   border-color: var(--v4-steuer);
   color: var(--v4-text);
+  /* ID 81 / W12: Kein var(--v4-kurz)-Hintergrund-Nachlauf aus app-stil.js (.btn) beim Themenwechsel. */
+  transition: none;
 }
 :root[data-v4-app] .tourleiste .btn-plain:hover:not(:disabled) {
   background: var(--v4-accent-light);

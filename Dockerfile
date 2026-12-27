@@ -114,6 +114,8 @@ COPY werkzeug/ersteinrichtungscode-neu.mjs ./werkzeug/
 COPY werkzeug/alarm-probe.mjs ./werkzeug/
 # W57 P2-3 / W32: Atomare, geheimnisfreie Statusprojektion für CENTRIC_SICHERUNG_STATUS (kein 3. Mount; Host-Job ruft sie via im_bild).
 COPY werkzeug/sicherung-status-projektion.mjs ./werkzeug/
+# ID 72 (W210 M1): Externer Hashketten-Anker-Export für das Regelregister (standalone VPS ohne Host-Node).
+COPY werkzeug/regelregister-anker.mjs ./werkzeug/
 
 # Datenverzeichnis gehört dem unprivilegierten Benutzer `node` (uid 1000).
 # Im Betrieb wird es durch einen Bind-Mount ersetzt (./data:/data).

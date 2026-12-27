@@ -1308,10 +1308,14 @@ function bestandAbgleich(m, ym, liste, heute, anh, vorgabenAufwand, nachrechnen,
   /* Angemeldet, was gerechnet wird: vier Planprüfungen je Stand (der Rang nutzt dieselben Ergebnisse); die Verteilung der
      Nachrechnung kommt unten dazu. */
   const kosten = schlussKosten(P, nTage + 2 * (R + 7), W, n, staendeVon(m));
-  if (P * nTage > VERBESSERN_GRENZE.personenTage || kosten > VERBESSERN_GRENZE.aufwand
-    || 2 * n * planbefundAufwandHoechst(m, j) > VERBESSERN_GRENZE.planbefund) {
-    /* Entkoppelte Einheiten-Partitionierung (nie blind auf partOpt vertrauen; null erzwingt monolithischen Fail-Closed-Abbruch). */
-    const part = partOpt === null ? null : (partOpt || verbessernPartitionPruefen(m, ym, monatsTage(ym), undefined));
+  const ueberGrenze = P * nTage > VERBESSERN_GRENZE.personenTage || kosten > VERBESSERN_GRENZE.aufwand
+    || 2 * n * planbefundAufwandHoechst(m, j) > VERBESSERN_GRENZE.planbefund;
+  /* Entkoppelte Einheiten-Partitionierung: geprüfte partOpt aus abgleichRechnen immer nutzen; bei Nachrechnung dieselbe
+     Partitionsbedingung wie planVerbessern; null erzwingt monolithischen Fail-Closed-Abgleich (kein Rekursionszyklus). */
+  const part = partOpt === null
+    ? null
+    : (partOpt || ((ueberGrenze || nachrechnen) ? verbessernPartitionPruefen(m, ym, monatsTage(ym), undefined) : null));
+  if (part || ueberGrenze) {
     if (!part) return nein("aufwand");
     if (!liste.length) return { ok: true };
     const pMap = personZuTeilMap(part);
