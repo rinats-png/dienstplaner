@@ -4020,6 +4020,7 @@ async function behandeln(req, context, ctx) {
            Änderung ohne Konflikt überschreiben. */
         /* W78 F4 (Opus 1, Zusatz): geänderte Personalnummer → Mindestalter der Person beginnt neu (personalnummer.mjs). */
         /* W248b: Speicherweg — fällig nach dem GESPEICHERTEN eigenen Betrieb (loeschlauf.mjs). */
+        await nachgeben();                                                  // W128: Phasengrenze
         if (!loeschweg) serverAnonym = speicherwegAnonym(jetzt ? eigenerMandant(personenAngleichen(jetzt.bestand), s) : null, s, heuteBerlin());
         if (personalnummerVerlaufVoll(jetzt ? jetzt.bestand : null, zuSchreiben, serverAnonym)) {
           await protokoll("schreiben", ks, "abgewiesen", "Personalnummer: Verlauf früherer Nummern voll", wer);

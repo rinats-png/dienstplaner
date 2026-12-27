@@ -19,6 +19,26 @@
    ========================================================================== */
 import { istTestOderDemoraum } from "./testraum.mjs";
 import { betriebstag, kalendertagEcht } from "./betriebszeit.mjs";
+import { istTiefGefroren } from "./nachgeben.mjs";
+import { sichtPersonenQuelle } from "./sicht.mjs";
+
+const PERSONEN_EINDEUTIG = new WeakMap();
+function personenEindeutig(liste) {
+  if (!Array.isArray(liste) || !istTiefGefroren(liste)) return false;
+  const cached = PERSONEN_EINDEUTIG.get(liste);
+  if (cached !== undefined) return cached;
+  let eindeutig = true;
+  const ids = new Set();
+  for (let i = 0; i < liste.length; i++) {
+    const p = liste[i];
+    if (!istObjekt(p)) { eindeutig = false; break; }
+    const id = String(p.id);
+    if (ids.has(id)) { eindeutig = false; break; }
+    ids.add(id);
+  }
+  PERSONEN_EINDEUTIG.set(liste, eindeutig);
+  return eindeutig;
+}
 
 export const RESTURLAUB_MODI = Object.freeze(["bestaetigung", "automatisch", "aus"]);
 const FELDER = ["resturlaubHinweise", "resturlaubHinweiseAm", "resturlaubHinweiseVon"];
@@ -65,7 +85,13 @@ export function urlaubshinweiseSchuetzen(altM, neuM, heute, { voll = false, jetz
   if (!istObjekt(neuM)) return neuM;
   const altListe = (Array.isArray(altM && altM.nachrichten) ? altM.nachrichten : []).filter(istObjekt);
   const alt = new Map(altListe.map((n) => [String(n.id), n]));
-  const altPersonen = new Map((Array.isArray(altM && altM.personen) ? altM.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+  let altPersonen = null;
+  const getAltPersonen = () => {
+    if (!altPersonen) {
+      altPersonen = new Map((Array.isArray(altM && altM.personen) ? altM.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+    }
+    return altPersonen;
+  };
   const aus = resturlaubModus(altM) === "aus";
   const heuteEff = kalendertagEcht(heute) ? heute : betriebstag(jetzt);
   const j = jahr(heuteEff);
@@ -81,65 +107,86 @@ export function urlaubshinweiseSchuetzen(altM, neuM, heute, { voll = false, jetz
   const angenommen = new Set();
   let nachrichten = neuM.nachrichten;
   if (Array.isArray(nachrichten)) {
-    nachrichten = nachrichten.flatMap((n) => {
+    let nGeaendert = false;
+    const neuNachrichten = nachrichten.flatMap((n) => {
       if (!istObjekt(n)) return [n];
       const vorher = alt.get(String(n.id));
       if (vorher) {
         /* L-1: keine Umwidmung von oder zu urlaubVerfaellt; bei bestehenden Hinweisen bleibt auch personId fest. */
         if ((n.art === "urlaubVerfaellt" || vorher.art === "urlaubVerfaellt") && n.art !== vorher.art) {
+          nGeaendert = true;
           const r = { ...mitJahr(n, vorher), art: vorher.art };
           if (vorher.art === "urlaubVerfaellt" && "personId" in vorher) r.personId = vorher.personId;
           return [r];
         }
         if (vorher.art === "urlaubVerfaellt" && "personId" in vorher && String(n.personId) !== String(vorher.personId)) {
+          nGeaendert = true;
           return [{ ...mitJahr(n, vorher), personId: vorher.personId }];
         }
-        return [("hinweisJahr" in n || "hinweisJahr" in vorher) ? mitJahr(n, vorher) : n];
+        if ("hinweisJahr" in n || "hinweisJahr" in vorher) {
+          nGeaendert = true;
+          return [mitJahr(n, vorher)];
+        }
+        return [n];
       }
-      if (n.art !== "urlaubVerfaellt") return ["hinweisJahr" in n ? mitJahr(n, null) : n];
-      if (n.personId === undefined || n.personId === null || n.personId === "") return [];
+      if (n.art !== "urlaubVerfaellt") {
+        if ("hinweisJahr" in n) { nGeaendert = true; return [mitJahr(n, null)]; }
+        return [n];
+      }
+      if (n.personId === undefined || n.personId === null || n.personId === "") { nGeaendert = true; return []; }
       const pid = String(n.personId);
-      const v = altPersonen.get(pid);
+      const v = getAltPersonen().get(pid);
       const schon = (v && j && jahr(v.urlaubshinweis) === j) || schonGeschickt.has(pid);
-      if (!voll || aus || schon || angenommen.has(pid)) return [];
+      if (!voll || aus || schon || angenommen.has(pid)) { nGeaendert = true; return []; }
       angenommen.add(pid);
+      nGeaendert = true;
       /* erstellt: der Wert des Clients nur, wenn er höchstens einen Tag von der Serverzeit abweicht (sonst Serverzeit) —
          so bleibt der Stand des schreibenden Clients gleich dem gespeicherten, ohne dass ein Altdatum (a) aushebelt. */
       const t = Date.parse(n.erstellt || "");
       const ok = Number.isFinite(t) && Math.abs(t - jetzt.getTime()) <= 24 * 3600 * 1000 && berlinJahr(n.erstellt) === j;
       return [{ ...n, erstellt: ok ? new Date(t).toISOString() : jetzt.toISOString(), hinweisJahr: j }];
     });
+    if (nGeaendert) nachrichten = neuNachrichten;
   }
   /* Server-Feld: gespeicherter Wert, für angenommene Hinweise der Betriebstag. */
   let personen = neuM.personen;
   if (Array.isArray(personen)) {
-    let pGeaendert = angenommen.size > 0;
-    if (!pGeaendert) {
-      for (let i = 0; i < personen.length; i++) {
-        const p = personen[i];
-        if (!istObjekt(p)) continue;
-        const v = altPersonen.get(String(p.id));
-        const hatV = !!(v && "urlaubshinweis" in v);
-        if (hatV ? (!("urlaubshinweis" in p) || p.urlaubshinweis !== v.urlaubshinweis) : ("urlaubshinweis" in p)) {
-          pGeaendert = true;
-          break;
+    /* Defense-in-Depth: `urlaubshinweis` steht unverändert in VOLL_PERSON und PERSONENFELDER (unabhängig von rolleTag/ichTag);
+       `sichtPersonenQuelle` prüft zudem `lohnTag`, Objekt-Elemente und eindeutige IDs. */
+    const unveraendert = angenommen.size === 0 && istObjekt(altM) && Array.isArray(altM.personen)
+      && ((altM.personen === personen && personenEindeutig(altM.personen))
+        || sichtPersonenQuelle(personen)?.quelle === altM.personen);
+    if (!unveraendert) {
+      let pGeaendert = angenommen.size > 0;
+      if (!pGeaendert) {
+        const altP = getAltPersonen();
+        for (let i = 0; i < personen.length; i++) {
+          const p = personen[i];
+          if (!istObjekt(p)) continue;
+          const v = altP.get(String(p.id));
+          const hatV = !!(v && "urlaubshinweis" in v);
+          if (hatV ? (!("urlaubshinweis" in p) || p.urlaubshinweis !== v.urlaubshinweis) : ("urlaubshinweis" in p)) {
+            pGeaendert = true;
+            break;
+          }
         }
       }
-    }
-    if (pGeaendert) {
-      personen = personen.map((p) => {
-        if (!istObjekt(p)) return p;
-        const r = { ...p };
-        const v = altPersonen.get(String(p.id));
-        /* Angenommen: der Stichtag des Clients nur, wenn er im laufenden Jahr und nicht nach heute liegt, sonst der Betriebstag. */
-        if (angenommen.has(String(p.id))) {
-          const c = typeof p.urlaubshinweis === "string" && kalendertagEcht(p.urlaubshinweis) ? p.urlaubshinweis : "";
-          r.urlaubshinweis = c && jahr(c) === j && c <= heuteEff ? c : heuteEff;
-        }
-        else if (v && "urlaubshinweis" in v) r.urlaubshinweis = v.urlaubshinweis;
-        else delete r.urlaubshinweis;
-        return r;
-      });
+      if (pGeaendert) {
+        const altP = getAltPersonen();
+        personen = personen.map((p) => {
+          if (!istObjekt(p)) return p;
+          const r = { ...p };
+          const v = altP.get(String(p.id));
+          /* Angenommen: der Stichtag des Clients nur, wenn er im laufenden Jahr und nicht nach heute liegt, sonst der Betriebstag. */
+          if (angenommen.has(String(p.id))) {
+            const c = typeof p.urlaubshinweis === "string" && kalendertagEcht(p.urlaubshinweis) ? p.urlaubshinweis : "";
+            r.urlaubshinweis = c && jahr(c) === j && c <= heuteEff ? c : heuteEff;
+          }
+          else if (v && "urlaubshinweis" in v) r.urlaubshinweis = v.urlaubshinweis;
+          else delete r.urlaubshinweis;
+          return r;
+        });
+      }
     }
   }
   return nachrichten === neuM.nachrichten && personen === neuM.personen ? neuM : { ...neuM, nachrichten, personen };

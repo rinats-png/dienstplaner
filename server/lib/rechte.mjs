@@ -90,11 +90,52 @@ import { createHash } from "node:crypto";
 import { fallAusAbwesenheit, svZustaendig, krankSchrittErlaubt, krankmeldungMitteilungen } from "./krankmeldung.mjs";
 import { klaerungFuerRolle, KLAERUNG_ROLLEN } from "./klaerung.mjs";
 import { ausschreibungDerEinheit, eintragDerEinheit, bestandSichtBetreiber, bestandSicht, SICHT_ROLLEN, schichtKontext, schichtPersonSicht, betriebSichtSchicht, betriebsmittelGekuerzt, rotationSchichtGekuerzt, OBEN_FELDER,
-  betriebSichtVoll, VOLL_BETRIEB, PERSONENFELDER, VOLL_PERSON, zugehoerigkeitsAbschnitte, entwurfLesesicht,
+  betriebSichtVoll, sichtPersonenQuelle, ichTag, VOLL_BETRIEB, PERSONENFELDER, VOLL_PERSON, zugehoerigkeitsAbschnitte, entwurfLesesicht,
   NUR_LEITUNG_FELDER, siehtLeitungsfelder } from "./sicht.mjs";
 import { urlaubsfelderWertFehler, URLAUB_UNGUELTIG_CODE, JAHRESANSPRUCH_FELD } from "./urlaubsanspruch.mjs";
 import { ENTWURFSMODELL_AN } from "./entwurfsmodell.mjs";
 import { ANHANG_GRENZEN } from "./teilweg.mjs";
+import { istTiefGefroren } from "./nachgeben.mjs";
+
+const PERSONEN_FAKTEN = new WeakMap();
+/** Gecachte Einmal-Analyse tief eingefrorener `personen`-Listen für O(1)-Schnellpfade. */
+function personenFakten(liste) {
+  if (!Array.isArray(liste) || !istTiefGefroren(liste)) return null;
+  const cached = PERSONEN_FAKTEN.get(liste);
+  if (cached) return cached;
+  let eindeutig = true;
+  let hatStartsaldo = false;
+  let hatKontobuchungen = false;
+  let hatEinwilligungen = false;
+  let hatEinrichtungsvollmachtUngueltig = false;
+  const ids = new Set();
+  for (let i = 0; i < liste.length; i++) {
+    const p = liste[i];
+    if (!p || typeof p !== "object" || Array.isArray(p)) {
+      eindeutig = false;
+      continue;
+    }
+    const id = String(p.id);
+    if (ids.has(id)) eindeutig = false;
+    else ids.add(id);
+    if (!hatStartsaldo && Object.prototype.hasOwnProperty.call(p, STARTSALDO_FELD)) hatStartsaldo = true;
+    if (!hatKontobuchungen && Object.prototype.hasOwnProperty.call(p, BUCHUNGEN_FELD)) hatKontobuchungen = true;
+    if (!hatEinwilligungen && Object.prototype.hasOwnProperty.call(p, "mutterschutzEinwilligungen")) hatEinwilligungen = true;
+    if (!hatEinrichtungsvollmachtUngueltig && Object.prototype.hasOwnProperty.call(p, "einrichtungsvollmacht")
+      && p.einrichtungsvollmacht !== true && p.einrichtungsvollmacht !== false) {
+      hatEinrichtungsvollmachtUngueltig = true;
+    }
+  }
+  const fakten = Object.freeze({
+    eindeutig,
+    hatStartsaldo,
+    hatKontobuchungen,
+    hatEinwilligungen,
+    hatEinrichtungsvollmachtUngueltig,
+  });
+  PERSONEN_FAKTEN.set(liste, fakten);
+  return fakten;
+}
 
 /* Die Rechtetabelle. Wortgleich zu MATRIX_STD in src/App.jsx — Änderungen
    dort müssen hier nachgezogen werden. */
@@ -1115,9 +1156,22 @@ function istVerifizierterInhaber(altM, sitzung, erstleitungPersonId = null) {
  */
 export function einrichtungsvollmachtAusGespeichert(altM, neuM, rohM, sitzung, optionen = {}) {
   if (!istObjekt(neuM) || !Array.isArray(neuM.personen)) return neuM;
+  const darfSetzen = istVerifizierterInhaber(altM, sitzung, optionen.erstleitungPersonId);
+  if (istObjekt(altM) && altM.personen === neuM.personen) {
+    const f = personenFakten(altM.personen);
+    if (f && f.eindeutig && (!darfSetzen || (istObjekt(rohM)
+      && (rohM.personen === altM.personen || (() => {
+        const q = sichtPersonenQuelle(rohM.personen);
+        return !!(sitzung && q && q.quelle === altM.personen
+          && q.rolleTag === (siehtLeitungsfelder(sitzung.rolle) ? "L" : "P")
+          && q.ichTag === ichTag(sitzung.person));
+      })())
+      && !f.hatEinrichtungsvollmachtUngueltig))) {
+      return neuM;
+    }
+  }
   const altP = new Map((istObjekt(altM) && Array.isArray(altM.personen) ? altM.personen : [])
     .filter(istObjekt).map((p) => [String(p.id), p]));
-  const darfSetzen = istVerifizierterInhaber(altM, sitzung, optionen.erstleitungPersonId);
   const rohP = darfSetzen ? new Map((istObjekt(rohM) && Array.isArray(rohM.personen) ? rohM.personen : [])
     .filter(istObjekt).map((p) => [String(p.id), p])) : null;
   let geaendert = false;
@@ -1501,19 +1555,35 @@ export function vollRueckfuellen(altM, neuM, sitzung) {
   };
   const aus = zusammenlegen(altM, neuM, (k) => VOLL_BETRIEB_SET.has(k));
   if (Array.isArray(neuM.personen)) {
-    const gespeichert = new Map((Array.isArray(altM.personen) ? altM.personen : [])
-      .filter(Boolean).map((p) => [String(p.id), p]));
-    const leitung = siehtLeitungsfelder(sitzung.rolle);
-    const ichStr = String(sitzung.person);
-    const sichtbarEigen = (k) => (NUR_LEITUNG_FELDER_SET.has(k) ? leitung : PERSONENFELDER_SET.has(k) && (leitung || k !== JAHRESANSPRUCH_FELD));
-    const sichtbarFremd = (k) => (NUR_LEITUNG_FELDER_SET.has(k) ? leitung : VOLL_PERSON_SET.has(k) && (leitung || k !== JAHRESANSPRUCH_FELD));
-    aus.personen = neuM.personen.map((n) => {
-      if (!n || typeof n !== "object") return n;
-      const pidStr = String(n.id);
-      const altP = gespeichert.get(pidStr);
-      if (n === altP) return altP;
-      return zusammenlegen(altP, n, pidStr === ichStr ? sichtbarEigen : sichtbarFremd);
-    });
+    const quelleInfo = Array.isArray(altM.personen) ? sichtPersonenQuelle(neuM.personen) : null;
+    const gleicheSichtQuelle = !!(quelleInfo
+      && quelleInfo.quelle === altM.personen
+      && quelleInfo.rolleTag === (siehtLeitungsfelder(sitzung.rolle) ? "L" : "P")
+      && quelleInfo.ichTag === ichTag(sitzung.person));
+    if (altM.personen === neuM.personen || gleicheSichtQuelle) {
+      aus.personen = altM.personen;
+    } else {
+      const gespeichert = new Map((Array.isArray(altM.personen) ? altM.personen : [])
+        .filter(Boolean).map((p) => [String(p.id), p]));
+      const leitung = siehtLeitungsfelder(sitzung.rolle);
+      const ichStr = String(sitzung.person);
+      const sichtbarEigen = (k) => (NUR_LEITUNG_FELDER_SET.has(k) ? leitung : PERSONENFELDER_SET.has(k) && (leitung || k !== JAHRESANSPRUCH_FELD));
+      const sichtbarFremd = (k) => (NUR_LEITUNG_FELDER_SET.has(k) ? leitung : VOLL_PERSON_SET.has(k) && (leitung || k !== JAHRESANSPRUCH_FELD));
+      let gleichListe = Array.isArray(altM.personen) && altM.personen.length === neuM.personen.length;
+      const listeNeu = new Array(neuM.personen.length);
+      for (let i = 0; i < neuM.personen.length; i++) {
+        const n = neuM.personen[i];
+        let ergebnis = n;
+        if (n && typeof n === "object") {
+          const pidStr = String(n.id);
+          const altP = gespeichert.get(pidStr);
+          ergebnis = n === altP ? altP : zusammenlegen(altP, n, pidStr === ichStr ? sichtbarEigen : sichtbarFremd);
+        }
+        listeNeu[i] = ergebnis;
+        if (gleichListe && ergebnis !== altM.personen[i]) gleichListe = false;
+      }
+      aus.personen = gleichListe ? altM.personen : listeNeu;
+    }
   }
   return aus;
 }
@@ -1721,6 +1791,7 @@ const ueZahl = (p) => (p && Number.isFinite(Number(p.stundenuebertrag)) ? Number
 /** Review R1: Fehlt `stundenuebertrag` im Vollschreiben, heißt das „unverändert“ — der gespeicherte Wert bleibt. */
 export function startsaldoBehalten(altM, neuM) {
   if (!altM || !neuM || !Array.isArray(altM.personen) || !Array.isArray(neuM.personen)) return neuM;
+  if (altM.personen === neuM.personen && personenFakten(altM.personen)?.eindeutig) return neuM;
   const alt = new Map(altM.personen.filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
   let anders = false;
   const personen = neuM.personen.map((p) => {
@@ -1844,6 +1915,10 @@ const saAb = (grund) => ({ grund, code: STARTSALDO_ABGEWIESEN_CODE });
 const ohneStartsaldo = (p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== STARTSALDO_FELD));
 export function startsaldoZusammen(altM, neuM, sitzung, rolle, jetzt = new Date()) {
   if (!neuM || typeof neuM !== "object" || !Array.isArray(neuM.personen)) return { mandant: neuM };
+  if (altM && altM.personen === neuM.personen) {
+    const f = personenFakten(altM.personen);
+    if (f && f.eindeutig && !f.hatStartsaldo) return { mandant: neuM };
+  }
   const altP = new Map((altM && Array.isArray(altM.personen) ? altM.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
   const darfEdit = darf(rolle, "org.edit");
   const kb = neuM.einstellungen && istKalendertag(neuM.einstellungen.kontobeginn) ? neuM.einstellungen.kontobeginn : null;
@@ -1922,6 +1997,10 @@ export function startsaldoEintragProtokollZeilen(altB, neuB) {
 const buchungsListe = (p) => (p && Array.isArray(p[BUCHUNGEN_FELD]) ? p[BUCHUNGEN_FELD] : []);
 export function kontobuchungenZusammen(altM, neuM, sitzung, rolle, jetzt = new Date()) {
   if (!neuM || typeof neuM !== "object" || !Array.isArray(neuM.personen)) return { mandant: neuM };
+  if (altM && altM.personen === neuM.personen) {
+    const f = personenFakten(altM.personen);
+    if (f && f.eindeutig && !f.hatKontobuchungen) return { mandant: neuM };
+  }
   const altP = new Map((altM && Array.isArray(altM.personen) ? altM.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
   const darfEdit = darf(rolle, "org.edit");
   const heute = betriebstagHeute(jetzt);
@@ -2438,16 +2517,21 @@ const EINWILLIGUNG_FELDER = ["art", "ab", "bis", "genehmigung", "geaendertAm", "
 /** @returns {{ grund?: string, mandant?: any }} */
 function einwilligungenZusammen(altM, neuM, sitzung) {
   if (!neuM || !Array.isArray(neuM.personen)) return { mandant: neuM };
+  if (altM && altM.personen === neuM.personen) {
+    const f = personenFakten(altM.personen);
+    if (f && f.eindeutig && !f.hatEinwilligungen) return { mandant: neuM };
+  }
   const alt = new Map((altM && Array.isArray(altM.personen) ? altM.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
   const grund = "Einwilligungen (Mutterschutz): erwartet wird eine Liste aus { art: \"nacht\" oder \"sonntag\", ab, bis (Pflicht, nicht vor ab), genehmigung }.";
   const istTag = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
   let fehler = null;
+  let geaendert = false;
   const personen = neuM.personen.map((p) => {
     if (fehler || !p || typeof p !== "object" || !Object.prototype.hasOwnProperty.call(p, "mutterschutzEinwilligungen")) return p;
     const a = alt.get(String(p.id));
     const vorher = a && Array.isArray(a.mutterschutzEinwilligungen) ? a.mutterschutzEinwilligungen : [];
     const l = p.mutterschutzEinwilligungen;
-    if (l === null || (Array.isArray(l) && !l.length)) { const q = { ...p }; if (vorher.length) q.mutterschutzEinwilligungen = []; else delete q.mutterschutzEinwilligungen; return q; }
+    if (l === null || (Array.isArray(l) && !l.length)) { const q = { ...p }; if (vorher.length) q.mutterschutzEinwilligungen = []; else delete q.mutterschutzEinwilligungen; geaendert = true; return q; }
     if (gleich(l, vorher)) return p;
     if (!Array.isArray(l) || l.length > 20) { fehler = grund; return p; }
     const sauber = [];
@@ -2465,9 +2549,10 @@ function einwilligungenZusammen(altM, neuM, sitzung) {
       sauber.push(gleicherAlter ? gleicherAlter
         : { ...kern, geaendertAm: new Date().toISOString(), geaendertVon: sitzung.person === undefined ? null : sitzung.person });
     }
+    geaendert = true;
     return { ...p, mutterschutzEinwilligungen: sauber };
   });
-  return fehler ? { grund: fehler } : { mandant: { ...neuM, personen } };
+  return fehler ? { grund: fehler } : { mandant: geaendert ? { ...neuM, personen } : neuM };
 }
 
 /** Wie viele Personen haben geänderte Einwilligungen (für das Betriebsprotokoll, ohne Inhalt)? */
@@ -2621,6 +2706,11 @@ export function rollenwechselErlaubt(gespeichert, uebermittelt, sitzung) {
      am Server ermittelt, nie aus einer Anfrage; fehlt der Vermerk, gilt der Rang. */
   if (sitzung.ersteinrichtungAltweg === true && (!Array.isArray(alt.personen) || alt.personen.length === 0))
     return { ok: true, grund: null };
+  if (Array.isArray(alt.personen) && Array.isArray(neu.personen)
+    && ((alt.personen === neu.personen && personenFakten(alt.personen)?.eindeutig)
+      || (sichtPersonenQuelle(neu.personen)?.quelle === alt.personen))) {
+    return { ok: true, grund: null, person: null };
+  }
   const rv = pruefeRollenwechsel(Array.isArray(alt.personen) ? alt.personen : [], neu.personen, rolle, { rangStatus: zweiteFreigabeAn() || lohnStandardJetzt(alt) || ausnahmeGesetzlichAn() || lohnfreigabePersonAn() });
   if (!rv.ok) return rv;
   /* WP-I16: Die Rollenvergabe hebelt die Pause des Betriebsrats nicht aus (betriebsratKontenSperre). */
@@ -2657,10 +2747,28 @@ export function abgeleiteteEntfernen(uebermittelt) {
     const { zuletztGesperrt, ...rest } = a; // eslint-disable-line no-unused-vars
     return { ...m, aufbewahrung: rest };
   };
-  return { ...uebermittelt, mandanten: uebermittelt.mandanten.map((m0) => {
+  let mGeaendert = false;
+  const mandanten = new Array(uebermittelt.mandanten.length);
+  for (let i = 0; i < uebermittelt.mandanten.length; i++) {
+    const m0 = uebermittelt.mandanten[i];
     const m = ohneSperrVermerk(ohneVermerk(m0));
-    return m && typeof m === "object" && Array.isArray(m.personen) ? { ...m, personen: m.personen.map(ohne) } : m;
-  }) };
+    let erg = m;
+    if (m && typeof m === "object" && Array.isArray(m.personen)) {
+      let neuPersonen = null;
+      for (let j = 0; j < m.personen.length; j++) {
+        const p = m.personen[j];
+        const o = ohne(p);
+        if (o !== p) {
+          if (!neuPersonen) neuPersonen = m.personen.slice();
+          neuPersonen[j] = o;
+        }
+      }
+      if (neuPersonen) erg = { ...m, personen: neuPersonen };
+    }
+    mandanten[i] = erg;
+    if (erg !== m0) mGeaendert = true;
+  }
+  return mGeaendert ? { ...uebermittelt, mandanten } : uebermittelt;
 }
 
 /** Zusammenführen für jede Rolle — das Ergebnis trägt session: null
@@ -2950,7 +3058,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* S24-09 (Art. 17 DSGVO): vollRueckfuellen holt für die Leitung unsichtbare Felder (iban, steuerId, mutterschutz,
          schwerbehindert, kalenderGeheim, pushSchluessel, zustellung, …) aus dem gespeicherten Stand zurück — auch bei
          gerade anonymisierten Personen. frueherePersonalnummern/anonymSeit bleiben den eigenen Serverwegen (W248b). */
-      if (Array.isArray(geschickt.personen) && Array.isArray(ort.betrieb.personen)) {
+      if (geschickt.personen !== ort.betrieb.personen && Array.isArray(geschickt.personen) && Array.isArray(ort.betrieb.personen)) {
         const vorherPersonen = new Map(ort.betrieb.personen.filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
         let bereinigt = false;
         const neuPersonen = geschickt.personen.map((p) => {

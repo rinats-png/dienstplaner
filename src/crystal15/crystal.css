@@ -697,6 +697,15 @@ html[data-v4-aktiv] body {
 :root[data-v4-app] .karte-still .btn-plain {
   border-color: var(--v4-line);
 }
+:root[data-v4-app] .tourleiste .btn-plain {
+  background: var(--v4-flaeche-still);
+  border-color: var(--v4-steuer);
+  color: var(--v4-text);
+}
+:root[data-v4-app] .tourleiste .btn-plain:hover:not(:disabled) {
+  background: var(--v4-accent-light);
+  border-color: var(--v4-accent);
+}
 :root[data-v4-app] .btn-danger {
   border-color: var(--v4-danger);
 }

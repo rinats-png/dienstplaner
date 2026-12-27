@@ -385,10 +385,17 @@ function* stabilStreamSchritte(x, schreibe, z) {
   schreibe("}");
 }
 
-function versionAuchFest(x) {
-  if (!istFest(x)) return version(x);
-  let v = VERSION_FEST.get(x);
-  if (v === undefined) { v = version(x); VERSION_FEST.set(x, v); }
+function* versionAuchFestSchritte(x, z) {
+  const fest = istFest(x) || istTiefGefroren(x);
+  if (fest) {
+    const gemerkt = VERSION_FEST.get(x);
+    if (gemerkt !== undefined) return gemerkt;
+  }
+  const h = createHash("sha256");
+  const p = erstelleHashPuffer(h);
+  yield* stabilStreamSchritte(x, p.schreibe, z);
+  const v = p.beenden();
+  if (fest) VERSION_FEST.set(x, v);
   return v;
 }
 
@@ -434,7 +441,8 @@ export function* teileVersionenSchritte(sicht, mandantId) {
   const m = sichtBetrieb(sicht, mandantId);
   if (!m) return {};
   const aus = {};
-  for (const feld of Object.keys(m)) if (KERNFELDER.includes(feld)) { aus[`kern:${feld}`] = versionAuchFest(m[feld]); yield; }
+  const z = { n: 0 };
+  for (const feld of Object.keys(m)) if (KERNFELDER.includes(feld)) { aus[`kern:${feld}`] = yield* versionAuchFestSchritte(m[feld], z); yield; }
   /* Dieselben Monate in derselben Folge wie monatsInhalte: erst die des ersten Zellfelds, dann neue des nächsten. */
   const quellen = new Map();
   const festJeFeld = new Map();
@@ -469,7 +477,6 @@ export function* teileVersionenSchritte(sicht, mandantId) {
   const erfMap = quellen.get("erfassung");
   const abwArt = festJeFeld.get("abweichungen") || false;
   const erfArt = festJeFeld.get("erfassung") || false;
-  const z = { n: 0 };
   for (const monat of monate) {
     const abwObj = abwMap?.get(monat);
     const erfObj = erfMap?.get(monat);
