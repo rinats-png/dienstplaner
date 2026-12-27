@@ -141,6 +141,7 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
       const kw = avrDiakonieFuerRegion("avr-kw-hessen", "2026-06-01").daten;
       expect(kw.anlage9Tabelle.wert).toHaveLength(13);
       expect(kw.anlage9Tabelle.wert[0]).toMatchObject({ eg: 1, stundenentgelt: 14.46, feiertagAmSonntagOhneFa: 21.69 });
+      expect(kw.zuschlaege.sonntag.wert).toEqual({ "EG1-3": 30, "EG4-13": 25 });
       expect(kw.zuschlaege.nacht.wert).toBeNull();
 
       // Baden Ausgleichszeitraum weicht vom Bund ab (24 Wochen / ½ Jahr statt Kalenderjahr):
@@ -259,6 +260,61 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
       const res = avrDiakonieFuerRegion("avr-dd-bund", "2026-12-27");
       expect(() => { res.daten.arbeitszeit.wochenstundenVollzeit.wert = 48; }).toThrow(TypeError);
       expect(() => { avrOffeneDokumente().push({}); }).toThrow(TypeError);
+    });
+  });
+
+  describe("Arithmetische Konsistenz AVR.KW Anlage 9", () => {
+    it("stimmt die deklarierten Prozentstaffeln (sonntag & ueberstunden) sowie Festzuschläge für EG 1–13 mit der Tabelle überein", () => {
+      const staffelZuMap = (staffel) => {
+        const map = new Map();
+        for (const [key, pct] of Object.entries(staffel)) {
+          const match = /^EG(\d+)(?:-(\d+))?$/.exec(key);
+          expect(match, `unbekanntes Staffel-Format: ${key}`).not.toBeNull();
+          const von = Number(match[1]);
+          const bis = match[2] ? Number(match[2]) : von;
+          for (let eg = von; eg <= bis; eg += 1) {
+            expect(map.has(eg), `überlappender EG-Bereich für EG ${eg}`).toBe(false);
+            map.set(eg, pct);
+          }
+        }
+        return map;
+      };
+
+      const erwarteCentRundung = (basisEur, pct, tabellenEur, label) => {
+        const basisCent = Math.round(basisEur * 100);
+        const sollCent = (basisCent * pct) / 100;
+        const istCent = Math.round(tabellenEur * 100);
+        expect(Math.abs(istCent - sollCent), `${label}: erwartet ${sollCent.toFixed(2)} ct (${pct} % von ${basisEur} €), gefunden ${tabellenEur} €`).toBeLessThanOrEqual(0.5);
+      };
+
+      const kw = avrDiakonieFuerRegion("avr-kw-hessen", "2026-06-01").daten;
+      const sonntagPctByEg = staffelZuMap(kw.zuschlaege.sonntag.wert);
+      const ueberstundenPctByEg = staffelZuMap(kw.zuschlaege.ueberstunden.wert);
+
+      expect(sonntagPctByEg.size).toBe(13);
+      expect(ueberstundenPctByEg.size).toBe(13);
+
+      for (const row of kw.anlage9Tabelle.wert) {
+        const sonntagPct = sonntagPctByEg.get(row.eg);
+        const ueberstundenPct = ueberstundenPctByEg.get(row.eg);
+        expect(sonntagPct).toBeDefined();
+        expect(ueberstundenPct).toBeDefined();
+
+        // Expliziter Gegenabgleich: EG 1–3 = 30 %, EG 4–13 = 25 % (nicht 30 % für EG 4–7)
+        expect(sonntagPct).toBe(row.eg <= 3 ? 30 : 25);
+
+        erwarteCentRundung(row.stundenentgelt, sonntagPct, row.sonntag, `EG${row.eg} sonntag`);
+        erwarteCentRundung(row.stundenentgelt, ueberstundenPct, row.ueberstundenZuschlag, `EG${row.eg} ueberstundenZuschlag`);
+        expect(Math.round(row.ueberstundenEntgelt * 100)).toBe(
+          Math.round(row.stundenentgelt * 100) + Math.round(row.ueberstundenZuschlag * 100),
+        );
+        erwarteCentRundung(row.stundenentgelt, kw.zuschlaege.feiertagAmSonntagOhneFa.wert, row.feiertagAmSonntagOhneFa, `EG${row.eg} feiertagAmSonntagOhneFa`);
+        erwarteCentRundung(row.stundenentgelt, kw.zuschlaege.feiertagAmSonntagMitFa.wert, row.feiertagAmSonntagMitFa, `EG${row.eg} feiertagAmSonntagMitFa`);
+        erwarteCentRundung(row.stundenentgelt, kw.zuschlaege.feiertagWerktagOhneFa.wert, row.feiertagOhneFa, `EG${row.eg} feiertagOhneFa`);
+        erwarteCentRundung(row.stundenentgelt, kw.zuschlaege.feiertagWerktagMitFa.wert, row.feiertagMitFa, `EG${row.eg} feiertagMitFa`);
+        erwarteCentRundung(row.stundenentgelt, kw.zuschlaege.vorfesttageOsternPfingsten.wert, row.vorfestOsternPfingsten, `EG${row.eg} vorfestOsternPfingsten`);
+        erwarteCentRundung(row.stundenentgelt, kw.zuschlaege.vorfesttageWeihnachtenNeujahr.wert, row.vorfestWeihnachtenNeujahr, `EG${row.eg} vorfestWeihnachtenNeujahr`);
+      }
     });
   });
 });

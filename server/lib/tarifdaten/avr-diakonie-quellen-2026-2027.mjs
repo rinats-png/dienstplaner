@@ -1049,7 +1049,7 @@ function baueAvrKwHessen(stichtag) {
     },
     zuschlaege: {
       ueberstunden: wertEintrag({ "EG1-3": 30, "EG4-7": 25, EG8: 20, "EG9-13": 15 }, "prozent_staffel", Q_ARKDH_ANLAGE9, { hinweis: "Anlage 9 AVR.KW S. 3 (Spaltenkopf 30/25/20/15 v. H., bestätigt über Euro-Verhältnis EG 1–13)." }),
-      sonntag: wertEintrag({ "EG1-7": 30, "EG8-13": 25 }, "prozent_staffel", Q_ARKDH_ANLAGE9, { hinweis: "Anlage 9 AVR.KW S. 3 (30 v. H. für EG 1–7, 25 v. H. für EG 8–13)." }),
+      sonntag: wertEintrag({ "EG1-3": 30, "EG4-13": 25 }, "prozent_staffel", Q_ARKDH_ANLAGE9, { hinweis: "§ 20a Abs. 1 Satz 2 Buchst. b AVR.KW (https://www.kirchenrecht-ekhn.de/document/40072#s00000059, Stand 2026-09-21, ABl. EKKW 2026 S. 162 Nr. 115) & Anlage 9 AVR.KW S. 3 (Spaltenkopf 30/25 v. H., bestätigt über Euro-Verhältnis EG 1–13: 30 v. H. für EG 1–3, 25 v. H. für EG 4–13)." }),
       feiertagAmSonntagOhneFa: wertEintrag(150, "prozent", Q_ARKDH_ANLAGE9),
       feiertagAmSonntagMitFa: wertEintrag(50, "prozent", Q_ARKDH_ANLAGE9),
       feiertagWerktagOhneFa: wertEintrag(135, "prozent", Q_ARKDH_ANLAGE9),
