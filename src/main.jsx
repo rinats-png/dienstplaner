@@ -248,12 +248,15 @@ const intelligenceUebersichtText = (w) => {
     const pr = `${i.abPreis ? "ab " : ""}${eurGanz(i.preis)} / Monat`;
     return `${i.name}: ${pr}${typeof cr === "number" ? ` (${zahlDe(cr)} Credits)` : ""}`;
   }).join(" · ");
+  const zusatz = w && w.creditZusatzpaket && typeof w.creditZusatzpaket.preis === "number"
+    ? `Zusatzpaket: ${eurGanz(w.creditZusatzpaket.preis)} je ${zahlDe(w.creditZusatzpaket.credits ?? w.creditZusatzpaket.einheiten)} Credits`
+    : "";
   const nachListe = (w && w.creditNachbuchungen && Array.isArray(w.creditNachbuchungen.liste) && w.creditNachbuchungen.liste.length)
     ? w.creditNachbuchungen.liste
-    : (w && w.creditZusatzpaket ? [w.creditZusatzpaket] : []);
+    : [];
   const nachText = nachListe.map((n) => `${eurGanz(n.preis)} je ${zahlDe(n.credits ?? n.einheiten)} Credits`).join(", ");
   const kennz = blockKennz(w && w.intelligence);
-  return `${stufenText}.${nachText ? ` Nachbuchung bei Bedarf: ${nachText}.` : ""}${kennz ? ` ${kennz}.` : ""}`;
+  return `${stufenText}.${zusatz ? ` ${zusatz}.` : ""}${nachText ? ` Einmal-Nachbuchung bei Bedarf (netto): ${nachText}.` : ""}${kennz ? ` ${kennz}.` : ""}`;
 };
 
 /** Kennzeichnung am Betrag (W14 M-2): „<Stufe> – noch nicht buchbar“ aus FREIGABE_STAND, wie auf der Website. */

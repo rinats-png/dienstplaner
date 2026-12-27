@@ -1249,7 +1249,8 @@ function centZuIsoBetrag(betragCent) {
 }
 
 /**
- * Erzeugt eine rein lokale, synthetische ISO-20022-`pain.008.001.02`-XML-Vorschau.
+ * Erzeugt eine rein lokale, synthetische ISO-20022-`pain.008.001.02`- oder
+ * `pain.008.001.08`-XML-Vorschau (Default: `.02` für Abwärtskompatibilität).
  * Strikt fail-closed:
  *   - Ohne `nurSynthetischeVorschau: true` oder bei gesperrtem Live-Gate wird
  *     jeder Produktivversuch mit `LIVE_GESPERRT` abgewiesen.
@@ -1257,6 +1258,41 @@ function centZuIsoBetrag(betragCent) {
  *   - Alle XML-Felder werden streng per `sepaXmlEscape` maskiert.
  * @param {any} eingabe
  */
+const SEPA_UNTERSTUETZTE_SCHEMAVERSIONEN = Object.freeze(["pain.008.001.02", "pain.008.001.08"]);
+
+function pstlAdrXmlBauen(adr, feldName) {
+  if (adr === undefined || adr === null) return { ok: true, xml: "" };
+  if (!istObjekt(adr)) return { ok: false, fehlerObj: fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, `${feldName} muss ein Objekt sein.`) };
+  const ctry = typeof adr.ctry === "string" ? adr.ctry.trim().toUpperCase() : "";
+  if (!/^[A-Z]{2}$/.test(ctry)) {
+    return { ok: false, fehlerObj: fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, `${feldName}.ctry muss ein 2-stelliger ISO-Ländercode sein.`) };
+  }
+  const teile = [];
+  const felder = [
+    ["strtNm", "StrtNm", 70],
+    ["bldgNb", "BldgNb", 16],
+    ["pstCd", "PstCd", 16],
+    ["twnNm", "TwnNm", 35],
+  ];
+  for (const [key, tag, max] of felder) {
+    if (adr[key] === undefined || adr[key] === null) continue;
+    if (typeof adr[key] !== "string") {
+      return { ok: false, fehlerObj: fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, `${feldName}.${key} muss eine Zeichenkette sein.`) };
+    }
+    if (adr[key].trim() === "") continue;
+    const sauber = textSauber(adr[key], max);
+    if (!sauber || ibanMusterEnthalten(sauber)) {
+      return { ok: false, fehlerObj: fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, `${feldName}.${key} ist ungültig oder enthält eine Klartext-IBAN.`) };
+    }
+    teile.push(`<${tag}>${sepaXmlEscape(sauber)}</${tag}>`);
+  }
+  if (!teile.some((t) => t.startsWith("<TwnNm>"))) {
+    return { ok: false, fehlerObj: fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, `${feldName}.twnNm ist für eine strukturierte Adresse erforderlich.`) };
+  }
+  teile.push(`<Ctry>${sepaXmlEscape(ctry)}</Ctry>`);
+  return { ok: true, xml: `<PstlAdr>${teile.join("")}</PstlAdr>` };
+}
+
 export function sepaPain008VorschauXml(eingabe) {
   const err = eingabePruefen(eingabe);
   if (err) return err;
@@ -1267,6 +1303,13 @@ export function sepaPain008VorschauXml(eingabe) {
       "SEPA-XML-Erzeugung ist ausschließlich als synthetische Vorschau zulässig (LIVE_ZAHLUNG_FREIGEGEBEN = false).",
     );
   }
+  const schemaVersion = eingabe.schemaVersion === undefined ? "pain.008.001.02" : eingabe.schemaVersion;
+  if (!SEPA_UNTERSTUETZTE_SCHEMAVERSIONEN.includes(schemaVersion)) {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "schemaVersion muss pain.008.001.02 oder pain.008.001.08 sein.");
+  }
+  const ist08 = schemaVersion === "pain.008.001.08";
+  const bicTag = ist08 ? "BICFI" : "BIC";
+  const docNs = ist08 ? PAIN008_NS_2019 : PAIN008_NS_2009;
 
   const nachrichtenIdPruef = mandatsReferenzPruefen(eingabe.nachrichtenId);
   if (!nachrichtenIdPruef.ok) return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "nachrichtenId ist ungültig.");
@@ -1352,9 +1395,14 @@ export function sepaPain008VorschauXml(eingabe) {
     }
   }
 
+  const cdtrAdr = ist08 ? pstlAdrXmlBauen(eingabe.glaeubigerAdresse, "glaeubigerAdresse") : { ok: true, xml: "" };
+  if (!cdtrAdr.ok) return cdtrAdr.fehlerObj;
+  const dbtrAdr = ist08 ? pstlAdrXmlBauen(eingabe.schuldnerAdresse, "schuldnerAdresse") : { ok: true, xml: "" };
+  if (!dbtrAdr.ok) return dbtrAdr.fehlerObj;
+
   const betragIso = centZuIsoBetrag(eingabe.betragCent);
   const dbtrAgtXml = schuldnerBic
-    ? `<FinInstnId><BIC>${sepaXmlEscape(schuldnerBic)}</BIC></FinInstnId>`
+    ? `<FinInstnId><${bicTag}>${sepaXmlEscape(schuldnerBic)}</${bicTag}></FinInstnId>`
     : `<FinInstnId><Othr><Id>NOTPROVIDED</Id></Othr></FinInstnId>`;
   const rmtInfXml = verwendungszweck
     ? `\n          <RmtInf><Ustrd>${sepaXmlEscape(verwendungszweck)}</Ustrd></RmtInf>`
@@ -1362,7 +1410,7 @@ export function sepaPain008VorschauXml(eingabe) {
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <!-- SYNTHETISCHE VORSCHAU - KEIN ZAHLUNGSAUFTRAG - LIVE_ZAHLUNG_FREIGEGEBEN=false -->
-<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.008.001.02">
+<Document xmlns="${docNs}">
   <CstmrDrctDbtInitn>
     <GrpHdr>
       <MsgId>${sepaXmlEscape(nachrichtenIdPruef.mandatReferenz)}</MsgId>
@@ -1382,9 +1430,9 @@ export function sepaPain008VorschauXml(eingabe) {
         <SeqTp>${sepaXmlEscape(sequenzTyp)}</SeqTp>
       </PmtTpInf>
       <ReqdColltnDt>${sepaXmlEscape(faelligkeitsDatum)}</ReqdColltnDt>
-      <Cdtr><Nm>${sepaXmlEscape(glaeubigerName)}</Nm></Cdtr>
+      <Cdtr><Nm>${sepaXmlEscape(glaeubigerName)}</Nm>${cdtrAdr.xml}</Cdtr>
       <CdtrAcct><Id><IBAN>${sepaXmlEscape(glaeubigerIban)}</IBAN></Id></CdtrAcct>
-      <CdtrAgt><FinInstnId><BIC>${sepaXmlEscape(glaeubigerBic)}</BIC></FinInstnId></CdtrAgt>
+      <CdtrAgt><FinInstnId><${bicTag}>${sepaXmlEscape(glaeubigerBic)}</${bicTag}></FinInstnId></CdtrAgt>
       <ChrgBr>SLEV</ChrgBr>
       <CdtrSchmeId>
         <Id><PrvtId><Othr><Id>${sepaXmlEscape(glaeubigerId)}</Id><SchmeNm><Prtry>SEPA</Prtry></SchmeNm></Othr></PrvtId></Id>
@@ -1399,7 +1447,7 @@ export function sepaPain008VorschauXml(eingabe) {
           </MndtRltdInf>
         </DrctDbtTx>
         <DbtrAgt>${dbtrAgtXml}</DbtrAgt>
-        <Dbtr><Nm>${sepaXmlEscape(schuldnerName)}</Nm></Dbtr>
+        <Dbtr><Nm>${sepaXmlEscape(schuldnerName)}</Nm>${dbtrAdr.xml}</Dbtr>
         <DbtrAcct><Id><IBAN>${sepaXmlEscape(schuldnerIban)}</IBAN></Id></DbtrAcct>${rmtInfXml}
       </DrctDbtTxInf>
     </PmtInf>
@@ -1409,6 +1457,8 @@ export function sepaPain008VorschauXml(eingabe) {
   return {
     ok: true,
     istSynthetischeVorschau: true,
+    schemaVersion,
+    ...(ist08 ? {} : { migrationsHinweis: PAIN008_MIGRATION_HINWEIS }),
     buchungAktiv: SEPA_BUCHUNG_AKTIV,
     liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
     autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
@@ -1441,6 +1491,15 @@ export function sepaPain008BatchVorschauXml(eingabe) {
       "SEPA-Batch-XML-Erzeugung ist ausschließlich als synthetische Vorschau zulässig (LIVE_ZAHLUNG_FREIGEGEBEN = false).",
     );
   }
+  const schemaVersion = eingabe.schemaVersion === undefined ? "pain.008.001.02" : eingabe.schemaVersion;
+  if (!SEPA_UNTERSTUETZTE_SCHEMAVERSIONEN.includes(schemaVersion)) {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "schemaVersion muss pain.008.001.02 oder pain.008.001.08 sein.");
+  }
+  const ist08 = schemaVersion === "pain.008.001.08";
+  const bicTag = ist08 ? "BICFI" : "BIC";
+  const docNs = ist08 ? PAIN008_NS_2019 : PAIN008_NS_2009;
+  const cdtrAdr = ist08 ? pstlAdrXmlBauen(eingabe.glaeubigerAdresse, "glaeubigerAdresse") : { ok: true, xml: "" };
+  if (!cdtrAdr.ok) return cdtrAdr.fehlerObj;
 
   const nachrichtenIdPruef = mandatsReferenzPruefen(eingabe.nachrichtenId);
   if (!nachrichtenIdPruef.ok) return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "nachrichtenId ist ungültig.");
@@ -1555,10 +1614,12 @@ export function sepaPain008BatchVorschauXml(eingabe) {
       }
     }
 
+    const dbtrAdr = ist08 ? pstlAdrXmlBauen(tx.schuldnerAdresse, `transaktionen[${i}].schuldnerAdresse`) : { ok: true, xml: "" };
+    if (!dbtrAdr.ok) return dbtrAdr.fehlerObj;
     summeCentBig += BigInt(tx.betragCent);
     const txBetragIso = centZuIsoBetrag(tx.betragCent);
     const dbtrAgtXml = schuldnerBic
-      ? `<FinInstnId><BIC>${sepaXmlEscape(schuldnerBic)}</BIC></FinInstnId>`
+      ? `<FinInstnId><${bicTag}>${sepaXmlEscape(schuldnerBic)}</${bicTag}></FinInstnId>`
       : `<FinInstnId><Othr><Id>NOTPROVIDED</Id></Othr></FinInstnId>`;
     const rmtInfXml = verwendungszweck
       ? `\n        <RmtInf><Ustrd>${sepaXmlEscape(verwendungszweck)}</Ustrd></RmtInf>`
@@ -1574,7 +1635,7 @@ export function sepaPain008BatchVorschauXml(eingabe) {
           </MndtRltdInf>
         </DrctDbtTx>
         <DbtrAgt>${dbtrAgtXml}</DbtrAgt>
-        <Dbtr><Nm>${sepaXmlEscape(schuldnerName)}</Nm></Dbtr>
+        <Dbtr><Nm>${sepaXmlEscape(schuldnerName)}</Nm>${dbtrAdr.xml}</Dbtr>
         <DbtrAcct><Id><IBAN>${sepaXmlEscape(schuldnerIban)}</IBAN></Id></DbtrAcct>${rmtInfXml}
       </DrctDbtTxInf>`);
   }
@@ -1588,7 +1649,7 @@ export function sepaPain008BatchVorschauXml(eingabe) {
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <!-- SYNTHETISCHE VORSCHAU - KEIN ZAHLUNGSAUFTRAG - LIVE_ZAHLUNG_FREIGEGEBEN=false -->
-<Document xmlns="${PAIN008_NS_2009}">
+<Document xmlns="${docNs}">
   <CstmrDrctDbtInitn>
     <GrpHdr>
       <MsgId>${sepaXmlEscape(nachrichtenIdPruef.mandatReferenz)}</MsgId>
@@ -1608,9 +1669,9 @@ export function sepaPain008BatchVorschauXml(eingabe) {
         <SeqTp>${sepaXmlEscape(sequenzTyp)}</SeqTp>
       </PmtTpInf>
       <ReqdColltnDt>${sepaXmlEscape(faelligkeitsDatum)}</ReqdColltnDt>
-      <Cdtr><Nm>${sepaXmlEscape(glaeubigerName)}</Nm></Cdtr>
+      <Cdtr><Nm>${sepaXmlEscape(glaeubigerName)}</Nm>${cdtrAdr.xml}</Cdtr>
       <CdtrAcct><Id><IBAN>${sepaXmlEscape(glaeubigerIban)}</IBAN></Id></CdtrAcct>
-      <CdtrAgt><FinInstnId><BIC>${sepaXmlEscape(glaeubigerBic)}</BIC></FinInstnId></CdtrAgt>
+      <CdtrAgt><FinInstnId><${bicTag}>${sepaXmlEscape(glaeubigerBic)}</${bicTag}></FinInstnId></CdtrAgt>
       <ChrgBr>SLEV</ChrgBr>
       <CdtrSchmeId>
         <Id><PrvtId><Othr><Id>${sepaXmlEscape(glaeubigerId)}</Id><SchmeNm><Prtry>SEPA</Prtry></SchmeNm></Othr></PrvtId></Id>
@@ -1623,8 +1684,8 @@ ${txBloecke.join("\n")}
   return {
     ok: true,
     istSynthetischeVorschau: true,
-    schemaVersion: "pain.008.001.02",
-    migrationsHinweis: PAIN008_MIGRATION_HINWEIS,
+    schemaVersion,
+    ...(ist08 ? {} : { migrationsHinweis: PAIN008_MIGRATION_HINWEIS }),
     buchungAktiv: SEPA_BUCHUNG_AKTIV,
     liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
     autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
