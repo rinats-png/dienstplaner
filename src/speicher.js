@@ -693,8 +693,10 @@ export async function pushGeraetAuffrischen() {
         await rumpfVerwerfen(a);
       }
     } catch { /* Netzproblem: lokalen Stand behalten */ }
-    try { await zustellStatusLaden(); } catch { /* Zusatzinformation */ }
-    if (!gemerkterEndpunkt() && alt) return;
+    if (alt) {
+      try { await zustellStatusLaden(); } catch { /* Zusatzinformation */ }
+      if (!gemerkterEndpunkt()) return;
+    }
   }
   if (alt) return;
   geraetMerken(g && g.endpoint);
