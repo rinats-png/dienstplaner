@@ -22,8 +22,14 @@ readonly HILFEN_VERZ="$SICHERUNG_VERZ/hilfen"
 readonly CODE_GESPERRT=75
 readonly CODE_KONFIG=78
 
-# Restic soll das Passwort und Repository nur aus der Datei lesen — nichts Geerbtes.
-unset RESTIC_PASSWORD RESTIC_PASSWORD_COMMAND RESTIC_PASSWORD_FILE RESTIC_REPOSITORY RESTIC_REPOSITORY_FILE
+# Restic soll Zugangsdaten, Repository und Cache nur aus der Konfigurationsdatei lesen — nichts Geerbtes.
+unset -v RESTIC_PASSWORD RESTIC_PASSWORD_COMMAND RESTIC_PASSWORD_FILE RESTIC_REPOSITORY RESTIC_REPOSITORY_FILE RESTIC_CACHE_DIR
+while IFS= read -r _geerbt; do
+  case "$_geerbt" in
+    AWS_* | B2_* | RESTIC_FROM_*) unset -v -- "$_geerbt" ;;
+  esac
+done < <(compgen -e)
+unset -v _geerbt
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 

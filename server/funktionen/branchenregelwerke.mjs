@@ -80,11 +80,32 @@ const antwort = (daten, status = 200, extraKopf = {}) => new Response(JSON.strin
 const verboten = (text = "Keine Berechtigung.") => antwort({ ok: false, fehler: text }, 403);
 const nichtGefunden = () => antwort({ ok: false, fehler: "Gibt es nicht." }, 404);
 const TAG_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const HEX64_RE = /^[0-9a-f]{64}$/;
 const tagGueltig = (t) => {
   if (typeof t !== "string" || !TAG_RE.test(t)) return false;
   const d = new Date(`${t}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 };
+
+function pruefeEintragIntegritaet(eintrag) {
+  if (!eintrag || typeof eintrag !== "object" || !eintrag.regelwerk || typeof eintrag.regelwerk !== "object" || Array.isArray(eintrag.regelwerk)) {
+    return { ok: false, code: "REGELWERK_FEHLT", warnung: "Gespeichertes Regelwerk fehlt oder ist beschädigt." };
+  }
+  const gespeichert = eintrag.pruefsumme;
+  if (typeof gespeichert !== "string" || !HEX64_RE.test(gespeichert)) {
+    return { ok: false, code: "PRUEFSUMME_FEHLT", warnung: "Gespeicherte Prüfsumme fehlt oder hat ein ungültiges Format." };
+  }
+  let berechnet;
+  try {
+    berechnet = berechneRegelwerkPruefsumme(eintrag.regelwerk);
+  } catch {
+    return { ok: false, code: "PRUEFSUMME_FEHLGESCHLAGEN", warnung: "Prüfsumme konnte nicht berechnet werden (Inhalt beschädigt)." };
+  }
+  if (gespeichert !== berechnet) {
+    return { ok: false, code: "PRUEFSUMME_ABWEICHUNG", warnung: "Gespeicherte Prüfsumme stimmt nicht mit dem Regelwerksinhalt überein (mögliche Manipulation oder Beschädigung)." };
+  }
+  return { ok: true, code: "OK", warnung: null };
+}
 
 function eintragBereinigen(regelwerk, pruefsumme, gespeichertAm, durchRolle) {
   const gueltigAb = typeof regelwerk.gueltigAb === "string"
@@ -172,9 +193,38 @@ export default async function branchenregelwerke(req) {
       const key = branchenregelwerkeSchluessel(s.bestand, mandant.id);
       const abl = await store().get(key, { type: "json" });
       const rohListe = abl && Array.isArray(abl.regelwerke) ? abl.regelwerke : [];
-      const liste = rolle === "betriebsrat"
-        ? rohListe.map(bereinigeBranchenregelwerkFuerBetriebsrat).filter(Boolean)
-        : rohListe;
+      const integritaetsWarnungen = [];
+      const liste = [];
+      for (const rohEintrag of rohListe) {
+        const status = pruefeEintragIntegritaet(rohEintrag);
+        const aufbereitet = rolle === "betriebsrat"
+          ? bereinigeBranchenregelwerkFuerBetriebsrat(rohEintrag)
+          : rohEintrag;
+        if (!aufbereitet) {
+          if (!status.ok) {
+            integritaetsWarnungen.push({ id: null, code: status.code, warnung: status.warnung });
+          }
+          continue;
+        }
+        liste.push({
+          ...aufbereitet,
+          integritaetOk: status.ok,
+          integritaetCode: status.code,
+          integritaetWarnung: status.warnung,
+        });
+        if (!status.ok) {
+          integritaetsWarnungen.push({
+            id: typeof aufbereitet.id === "string" ? aufbereitet.id : null,
+            code: status.code,
+            warnung: status.warnung,
+          });
+        }
+      }
+      const integritaet = {
+        ok: integritaetsWarnungen.length === 0,
+        fehlerAnzahl: integritaetsWarnungen.length,
+        warnungen: integritaetsWarnungen,
+      };
       const versionsKette = pruefeVersionsKette(liste, { stichtag: stichtagParam, ...filter });
       const versionsAuswahl = stichtagParam ? waehleRegelwerkFuerStichtag(liste, stichtagParam, filter) : null;
       await protokoll("lesen", kennung(req, s), "branchenregelwerke", `Liste: ${liste.length}`, { rolle, person: s.person, mandantId: mandant.id }).catch(() => {});
@@ -186,6 +236,7 @@ export default async function branchenregelwerke(req) {
         branchenPakete: AKTIVE_Z5_BRANCHENPAKETE,
         paketProfile: Z5_BRANCHENPAKET_PROFILE,
         regelwerke: liste,
+        integritaet,
         stichtag: stichtagParam,
         filter: { familie: familieParam, branche: brancheParam },
         versionsKette,
@@ -279,11 +330,15 @@ export default async function branchenregelwerke(req) {
       }
 
       if (aktion === "speichern") {
+        if (rumpf.stichtag !== undefined && rumpf.stichtag !== null && !tagGueltig(rumpf.stichtag)) {
+          return antwort({ ok: false, code: "STICHTAG_UNGUELTIG", fehler: "Stichtag muss ein gültiges Datum (JJJJ-MM-TT) sein." }, 422);
+        }
+        const stichtagOpt = typeof rumpf.stichtag === "string" ? rumpf.stichtag : null;
         const val = validiereBranchenregelwerk(rumpf.regelwerk);
         if (!val.ok) {
           const code = val.arbzgVerstoesse.length > 0 ? "ARBZG_VERLETZUNG" : "SCHEMA_UNGUELTIG";
           await protokoll("schreiben", kennung(req, s), "abgewiesen", `Branchenregelwerk: ${code}`, spur).catch(() => {});
-          return antwort({ ok: false, code, fehler: val.fehler[0], validierung: val, konflikte: erkenneRegelwerkKonflikte(rumpf.regelwerk, mandant) }, 422);
+          return antwort({ ok: false, code, fehler: val.fehler[0], validierung: val, konflikte: erkenneRegelwerkKonflikte(rumpf.regelwerk, mandant, { stichtag: stichtagOpt }) }, 422);
         }
         const bereinigt = bereinigeBranchenregelwerkVorlaeufig(rumpf.regelwerk);
         const pruefsumme = berechneRegelwerkPruefsumme(bereinigt);
@@ -293,6 +348,7 @@ export default async function branchenregelwerke(req) {
           return antwort({ ok: false, code: "LIMIT", fehler: `Höchstens ${MAX_REGELWERKE_JE_MANDANT} Regelwerke je Betrieb.` }, 422);
         }
         const neu = idx >= 0 ? bisher.map((e, i) => (i === idx ? eintrag : e)) : [...bisher, eintrag];
+        const versionsKette = pruefeVersionsKette(neu, { stichtag: stichtagOpt });
         await store().setJSON(key, { v: 1, mandantId: mandant.id, regelwerke: neu });
         await protokoll("schreiben", kennung(req, s), "branchenregelwerke", `speichern · ${bereinigt.id} · ${bereinigt.familie}`, spur).catch(() => {});
         return antwort({
@@ -301,38 +357,50 @@ export default async function branchenregelwerke(req) {
           regelwerk: eintrag.regelwerk,
           pruefsumme,
           validierung: val,
-          konflikte: erkenneRegelwerkKonflikte(bereinigt, mandant),
-          konfliktErklaerung: erklaereRegelwerkKonflikte(bereinigt, mandant),
+          konflikte: erkenneRegelwerkKonflikte(bereinigt, mandant, { stichtag: stichtagOpt }),
+          konfliktErklaerung: erklaereRegelwerkKonflikte(bereinigt, mandant, { stichtag: stichtagOpt }),
           offenePflegefelder: val.offenePflegefelder,
+          versionsKette,
+          ueberlappungen: versionsKette.ueberlappungen,
         }, 200);
       }
 
       if (aktion === "importieren") {
+        if (rumpf.stichtag !== undefined && rumpf.stichtag !== null && !tagGueltig(rumpf.stichtag)) {
+          return antwort({ ok: false, code: "STICHTAG_UNGUELTIG", fehler: "Stichtag muss ein gültiges Datum (JJJJ-MM-TT) sein." }, 422);
+        }
+        const stichtagOpt = typeof rumpf.stichtag === "string" ? rumpf.stichtag : null;
         const imp = importiereBranchenregelwerk(rumpf.paket);
         if (!imp.ok) {
           await protokoll("schreiben", kennung(req, s), "abgewiesen", `Branchenregelwerk-Import: ${imp.code}`, spur).catch(() => {});
           return antwort({ ok: false, code: imp.code, fehler: imp.fehler[0] || "Import fehlgeschlagen.", fehlerListe: imp.fehler }, 422);
         }
         const eintrag = eintragBereinigen(imp.regelwerk, imp.pruefsumme, jetztIso, rolleFrisch);
-        const konflikte = erkenneRegelwerkKonflikte(imp.regelwerk, mandant);
-        if (rumpf.uebernehmen !== false) {
-          const idx = bisher.findIndex((e) => e && e.id === imp.regelwerk.id);
+        const konflikte = erkenneRegelwerkKonflikte(imp.regelwerk, mandant, { stichtag: stichtagOpt });
+        const idx = bisher.findIndex((e) => e && e.id === imp.regelwerk.id);
+        const neu = idx >= 0 ? bisher.map((e, i) => (i === idx ? eintrag : e)) : [...bisher, eintrag];
+        const versionsKette = pruefeVersionsKette(neu, { stichtag: stichtagOpt });
+        const vorschau = rumpf.uebernehmen === false;
+        if (!vorschau) {
           if (idx < 0 && bisher.length >= MAX_REGELWERKE_JE_MANDANT) {
             return antwort({ ok: false, code: "LIMIT", fehler: `Höchstens ${MAX_REGELWERKE_JE_MANDANT} Regelwerke je Betrieb.` }, 422);
           }
-          const neu = idx >= 0 ? bisher.map((e, i) => (i === idx ? eintrag : e)) : [...bisher, eintrag];
           await store().setJSON(key, { v: 1, mandantId: mandant.id, regelwerke: neu });
           await protokoll("schreiben", kennung(req, s), "branchenregelwerke", `importieren · ${imp.regelwerk.id} · ${imp.regelwerk.familie}`, spur).catch(() => {});
         }
         return antwort({
           ok: true,
+          vorschau,
+          ueberschreibtBestehendes: idx >= 0,
           eintrag,
           regelwerk: eintrag.regelwerk,
           pruefsumme: imp.pruefsumme,
           validierung: imp.validierung,
           konflikte,
-          konfliktErklaerung: erklaereRegelwerkKonflikte(imp.regelwerk, mandant),
+          konfliktErklaerung: erklaereRegelwerkKonflikte(imp.regelwerk, mandant, { stichtag: stichtagOpt }),
           offenePflegefelder: imp.validierung.offenePflegefelder,
+          versionsKette,
+          ueberlappungen: versionsKette.ueberlappungen,
         }, 200);
       }
 

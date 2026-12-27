@@ -129,7 +129,7 @@ import { teilwegAuswahl, c2Rueckfall, teilwegTeile, rueckfallZaehlen } from "../
 import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu, personalnummerVerlaufVoll, VERLAUF_VOLL_CODE } from "../lib/personalnummer.mjs";
 import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE, REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER, eintragFestFehler, MODUL_WIRKT_NICHT_CODE, MODUL_WIRKT_NICHT_FEHLER } from "../lib/regelwerk.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
-import { kiRaumBereinigen } from "../lib/intelligence/gateway/loeschlauf.mjs";
+import { kiRaumBereinigen, kiLoeschungNachholen, kiDatenschutzlauf, kiFristenAufraeumen } from "../lib/intelligence/gateway/loeschlauf.mjs";
 import { loeschVorschau } from "../lib/loeschvorschau.mjs";
 import { stempelZiel, geplanterDienst, heuteBerlin, uhrzeitBerlin, startZuordenbar, tagePlus,
   offenSeitMinuten, offenerBeginn, langerDienstGrenze, stempelEreignis, ereignisFinden, OFFLINE_PRUEF_MARKIERUNGEN,
@@ -2627,12 +2627,12 @@ async function behandeln(req, context, ctx) {
           /* Je Raum läuft höchstens ein solches Lesen; die Lesegrenze zählt es für sich. */
           await lesenAnmelden(anteil, req, store, s0, true, true,
             { sitzung: `kern:${s0.bestand}`, betrieb: `${s0.bestand}|kern` });
-          try { return await bestandKernLesenStreng(store, s0.bestand); } finally { anteil.lesen.frei(); }
+          try { return await bestandKernLesenStreng(store, s0.bestand, { geteilt: true }); } finally { anteil.lesen.frei(); }
           /* Je Konto begrenzt (auch über mehrere Sitzungen): Eines allein füllt die Reihe des Raums nicht. */
         }, { anteil: `${s0.bestand}|${s0.konto || s0.herkunft?.accountId || `${s0.mandantId ?? s0.betrieb}|${s0.person ?? s0.rolle}`}` });
       }
       if (kernGelesen === undefined) await lesenAnmelden(ctx, req, store, s0, !lesend);
-      if (kernGelesen === undefined) kernGelesen = await bestandKernLesenStreng(store, s0.bestand);
+      if (kernGelesen === undefined) kernGelesen = await bestandKernLesenStreng(store, s0.bestand, { geteilt: true });
       return kernGelesen;
     };
 
@@ -8892,9 +8892,17 @@ async function behandeln(req, context, ctx) {
   }
 }
 
-/** Injizierbarer Bereinigungshaken für server.mjs (hält Strang-C- und Gateway-Grenzen ein). */
+/** Injizierbare Bereinigungshaken für server.mjs (hält Strang-C- und Gateway-Grenzen ein). */
 export const kiRaumBereinigenHaken = (raum) =>
   kiRaumBereinigen(getStore({ name: "centric-ki-lauf", consistency: "strong" }), raum);
+
+export const kiLoeschungNachholenHaken = async (opt) =>
+  kiLoeschungNachholen(getStore({ name: "centric-ki-lauf", consistency: "strong" }), opt);
+
+export const kiDatenschutzlaufHaken = async (opt) => {
+  const kiStore = getStore({ name: "centric-ki-lauf", consistency: "strong" });
+  return kiDatenschutzlauf({ aufraeumen: () => kiFristenAufraeumen(kiStore, opt) }, kiStore, opt);
+};
 
 /* ohneSitzungMax: Ohne bekannte Sitzung liest server.mjs nur kleine Rümpfe ein (die Wege ohne Anmeldung brauchen
    nicht mehr); größere werden mit 401 abgewiesen, ohne gelesen zu werden. */

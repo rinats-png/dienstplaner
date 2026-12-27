@@ -43,7 +43,7 @@ import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 import v8 from "node:v8";
 import { schreibvorgang, FREMDE_TMP_ALTER_MS } from "./schreibhalt.mjs";
-import { inHaeppchen, tiefEinfrierenSchritte, tiefGefrorenMerken } from "./nachgeben.mjs";
+import { inHaeppchen, haeppchenUhr, eigenSetzen, tiefEinfrierenSchritte, istTiefGefroren, tiefGefrorenMerken, TAKT } from "./nachgeben.mjs";
 
 const STORE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const FASSUNG = 1;
@@ -314,19 +314,152 @@ export const GETEILT = {
 };
 /** datei → { inhalt, bytes, umschlag } in der Reihenfolge der letzten Benutzung. */
 const geteilt = new Map();
+const geteiltFolge = new Map();
+let geteiltSeq = 0;
 let geteiltBytes = 0;
 let geteiltTreffer = 0;
 const geteiltGrenze = () => GETEILT.grenzeBytes ?? Math.round(v8.getHeapStatistics().heap_size_limit * GETEILT.anteil);
 /** Die Grenze in Bytes (Größe auf der Platte) — auch für den geteilten Stand in bestand.mjs. */
 export const geteiltGrenzeBytes = geteiltGrenze;
 const geteiltVergessen = (datei) => {
+  geteiltFolge.delete(datei);
   const e = geteilt.get(datei);
   if (e) { geteilt.delete(datei); geteiltBytes -= e.bytes; }
+};
+const geteiltMerken = (datei, eintrag) => {
+  const grenze = geteiltGrenze();
+  if (eintrag.bytes * 2 > grenze) { geteiltVergessen(datei); return; }
+  geteiltVergessen(datei);
+  while (geteiltBytes + eintrag.bytes > grenze && geteilt.size) geteiltVergessen(geteilt.keys().next().value);
+  geteilt.set(datei, eintrag);
+  geteiltBytes += eintrag.bytes;
 };
 /** Nur für Prüfungen und Messung: Zahlen, nie Inhalte. */
 export const geteiltStand = () => ({ eintraege: geteilt.size, bytes: geteiltBytes, treffer: geteiltTreffer });
 /** Nur für Prüfungen: alles vergessen. */
-export function geteiltLeeren() { geteilt.clear(); geteiltBytes = 0; geteiltTreffer = 0; }
+export function geteiltLeeren() { geteilt.clear(); geteiltFolge.clear(); geteiltBytes = 0; geteiltTreffer = 0; }
+
+const HASH_STUECK_BYTES = 262144;
+const HASH_STUECK_ZEICHEN = 131072;
+
+async function sha256PufferAsync(buf) {
+  if (buf.length <= HASH_STUECK_BYTES) return createHash("sha256").update(buf).digest("hex");
+  const h = createHash("sha256");
+  const weiter = haeppchenUhr();
+  for (let i = 0; i < buf.length; i += HASH_STUECK_BYTES) {
+    if (i > 0) await weiter();
+    h.update(buf.subarray(i, Math.min(buf.length, i + HASH_STUECK_BYTES)));
+  }
+  return h.digest("hex");
+}
+
+async function sha256TextAsync(text, { mitBytes = false } = {}) {
+  if (!mitBytes && text.length <= HASH_STUECK_ZEICHEN) return createHash("sha256").update(text).digest("hex");
+  const h = createHash("sha256");
+  const weiter = haeppchenUhr();
+  let bytes = 0;
+  let i = 0;
+  while (i < text.length) {
+    if (i > 0) await weiter();
+    let ende = Math.min(text.length, i + HASH_STUECK_ZEICHEN);
+    if (ende < text.length) {
+      const c = text.charCodeAt(ende - 1);
+      if (c >= 0xd800 && c <= 0xdbff) ende--;
+    }
+    const teil = text.slice(i, ende);
+    h.update(teil);
+    if (mitBytes) bytes += Buffer.byteLength(teil, "utf8");
+    i = ende;
+  }
+  const inhalt = h.digest("hex");
+  return mitBytes ? { inhalt, bytes } : inhalt;
+}
+
+const KOPIE_ABBRUCH = Symbol("kopie-abbruch");
+const KOPIE_WEGLASSEN = Symbol("kopie-weglassen");
+const KOPIE_MASKE = TAKT - 1;
+
+/**
+ * Erzeugt eine tief eingefrorene JSON-Kopie in Häppchen für das Write-Through in `geteilt`.
+ * Bereits nachweislich tief eingefrorene Teilbäume (TIEF_GEFROREN) werden in O(1) geteilt.
+ * Bei Sonderfällen (toJSON, BigInt, Zyklus, Sondertyp) wird KOPIE_ABBRUCH zurückgegeben.
+ */
+function* jsonKopieEingefrorenSchritte(wert) {
+  const stapel = new Set();
+  let n = 0;
+  function* kopie(v) {
+    if (v === null || typeof v === "boolean" || typeof v === "string") return v;
+    if (typeof v === "number") return Number.isFinite(v) ? (v === 0 ? 0 : v) : null;
+    if (typeof v === "bigint") return KOPIE_ABBRUCH;
+    if (typeof v !== "object") return KOPIE_WEGLASSEN;
+    if (istTiefGefroren(v)) return v;
+    if (stapel.has(v)) return KOPIE_ABBRUCH;
+    if (typeof v.toJSON === "function") return KOPIE_ABBRUCH;
+    const p = Object.getPrototypeOf(v);
+    if (p !== Object.prototype && p !== Array.prototype && p !== null) return KOPIE_ABBRUCH;
+    stapel.add(v);
+    if (Array.isArray(v)) {
+      const aus = new Array(v.length);
+      for (let i = 0; i < v.length; i++) {
+        if (!(i in v)) { aus[i] = null; }
+        else {
+          const w = yield* kopie(v[i]);
+          if (w === KOPIE_ABBRUCH) { stapel.delete(v); return KOPIE_ABBRUCH; }
+          aus[i] = w === KOPIE_WEGLASSEN ? null : w;
+        }
+        if ((++n & KOPIE_MASKE) === 0) yield;
+      }
+      stapel.delete(v);
+      Object.freeze(aus);
+      return aus;
+    }
+    const aus = {};
+    const ks = Object.keys(v);
+    for (let i = 0; i < ks.length; i++) {
+      const k = ks[i];
+      const w = yield* kopie(v[k]);
+      if (w === KOPIE_ABBRUCH) { stapel.delete(v); return KOPIE_ABBRUCH; }
+      if (w !== KOPIE_WEGLASSEN) eigenSetzen(aus, k, w);
+      if ((++n & KOPIE_MASKE) === 0) yield;
+    }
+    stapel.delete(v);
+    Object.freeze(aus);
+    return aus;
+  }
+  return yield* kopie(wert);
+}
+
+function umschlagGefrorenMerken(umschlag) {
+  /* Freshly parsed JSON or freshly built jsonKopieEingefrorenSchritte contains only proven deeply frozen nodes. */
+  tiefGefrorenMerken(umschlag);
+  if (umschlag.daten && typeof umschlag.daten === "object") {
+    tiefGefrorenMerken(umschlag.daten);
+    const felder = umschlag.daten.felder;
+    if (felder && typeof felder === "object" && !Array.isArray(felder)) {
+      tiefGefrorenMerken(felder);
+      for (const v of Object.values(felder)) tiefGefrorenMerken(v);
+    }
+  }
+}
+
+async function geteiltNachSchreiben(datei, etag, metadata, daten, inhaltText, folge) {
+  if (geteiltFolge.get(datei) !== folge) return;
+  const { inhalt, bytes } = /** @type {{ inhalt: string, bytes: number }} */ (await sha256TextAsync(inhaltText, { mitBytes: true }));
+  if (geteiltFolge.get(datei) !== folge) return;
+  if (bytes * 2 > geteiltGrenze()) { geteiltVergessen(datei); return; }
+  const datenKopie = await inHaeppchen(jsonKopieEingefrorenSchritte(daten));
+  if (geteiltFolge.get(datei) !== folge) return;
+  const metaKopie = await inHaeppchen(jsonKopieEingefrorenSchritte(metadata));
+  if (geteiltFolge.get(datei) !== folge) return;
+  if (datenKopie === KOPIE_ABBRUCH || datenKopie === KOPIE_WEGLASSEN
+      || metaKopie === KOPIE_ABBRUCH || metaKopie === KOPIE_WEGLASSEN) {
+    geteiltVergessen(datei);
+    return;
+  }
+  const umschlag = Object.freeze({ fassung: FASSUNG, etag, typ: "json", metadata: metaKopie, daten: datenKopie });
+  umschlagGefrorenMerken(umschlag);
+  geteiltMerken(datei, { inhalt, bytes, umschlag });
+}
 
 /**
  * @param {string} datei
@@ -340,7 +473,7 @@ async function umschlagLesenGeteilt(datei) {
     if (e && e.code === "ENOENT") { geteiltVergessen(datei); return null; }
     throw e;
   }
-  const inhalt = createHash("sha256").update(roh).digest("hex");
+  const inhalt = await sha256PufferAsync(roh);
   const alt = geteilt.get(datei);
   if (alt && alt.inhalt === inhalt) {
     geteilt.delete(datei);
@@ -352,29 +485,15 @@ async function umschlagLesenGeteilt(datei) {
   const umschlag = umschlagAusText(roh.toString("utf8"), datei);
   if (umschlag.typ !== "json") return { umschlag, inhalt, bytes: roh.length };
   await inHaeppchen(tiefEinfrierenSchritte(umschlag));
-  /* Freshly parsed JSON contains zero pre-frozen objects, so the whole envelope and shard field containers are proven deeply frozen. */
-  tiefGefrorenMerken(umschlag);
-  if (umschlag.daten && typeof umschlag.daten === "object") {
-    tiefGefrorenMerken(umschlag.daten);
-    const felder = umschlag.daten.felder;
-    if (felder && typeof felder === "object" && !Array.isArray(felder)) {
-      tiefGefrorenMerken(felder);
-      for (const v of Object.values(felder)) tiefGefrorenMerken(v);
-    }
-  }
+  umschlagGefrorenMerken(umschlag);
   const eintrag = { inhalt, bytes: roh.length, umschlag };
-  const grenze = geteiltGrenze();
-  if (roh.length * 2 > grenze) return eintrag;
-  geteiltVergessen(datei);
-  while (geteiltBytes + roh.length > grenze && geteilt.size) geteiltVergessen(geteilt.keys().next().value);
-  geteilt.set(datei, eintrag);
-  geteiltBytes += roh.length;
+  geteiltMerken(datei, eintrag);
   return eintrag;
 }
 
 /** @param {string} serialisiert */
-function etagFuer(serialisiert) {
-  return `"${createHash("sha256").update(serialisiert).digest("hex").slice(0, 32)}"`;
+async function etagFuer(serialisiert) {
+  return `"${/** @type {string} */ (await sha256TextAsync(serialisiert)).slice(0, 32)}"`;
 }
 
 /* ---------------------------------------------------------------------------
@@ -431,21 +550,33 @@ function dateiStore(name) {
       ? (rohGilt ? opts.rohJson : JSON.stringify(daten))
       : String(daten);
     if (serialisiert === undefined) throw new TypeError("Ablage: Wert lässt sich nicht als JSON ablegen");
-    const etag = rohGilt && typeof opts.etag === "string" ? opts.etag : etagFuer(serialisiert);
+    const etag = rohGilt && typeof opts.etag === "string" ? opts.etag : await etagFuer(serialisiert);
     const ohneDirSync = !!(opts && opts.ohneDirSync === true && art === atomarSchreiben);
     /* P2027-W2: Doppeltes JSON.stringify(daten) vermeiden — byte-identischer Umschlag. */
     const inhalt = typ === "json"
       ? `{"fassung":${FASSUNG},"etag":${JSON.stringify(etag)},"typ":"json","metadata":${JSON.stringify(metadata)},"daten":${serialisiert}}`
       : JSON.stringify({ fassung: FASSUNG, etag, typ, metadata, daten: serialisiert });
+    const ziel = pfad(schluessel);
+    let ergebnis;
     try {
-      return await art(pfad(schluessel), inhalt, ohneDirSync);
+      ergebnis = await art(ziel, inhalt, ohneDirSync);
     } catch (e) {
       /* Verzeichnis unter uns weggeräumt? Einmal neu anlegen, dann nochmal. */
       if (!e || e.code !== "ENOENT") throw e;
       angelegt.delete(verzeichnis);
       await sicherstellen(verzeichnis);
-      return await art(pfad(schluessel), inhalt, ohneDirSync);
+      ergebnis = await art(ziel, inhalt, ohneDirSync);
     }
+    /* Write-through nur für bereits geteilt gelesene JSON-Einträge (nie Journal/Vermerk/Sicherung in `geteilt`).
+       Leser prüfen weiterhin readFile + SHA-256 der Datei; Fehler/Sonderfälle vergessen den Eintrag sauber. */
+    if (typ === "json" && art === atomarSchreiben && geteilt.has(ziel)) {
+      const folge = ++geteiltSeq;
+      geteiltFolge.set(ziel, folge);
+      await geteiltNachSchreiben(ziel, etag, metadata, daten, inhalt, folge).catch(() => {
+        if (geteiltFolge.get(ziel) === folge) geteiltVergessen(ziel);
+      });
+    }
+    return ergebnis;
   };
 
   const store = {
@@ -486,8 +617,7 @@ function dateiStore(name) {
      */
     async getMetadata(schluessel) {
       const datei = pfad(schluessel);
-      const alt = geteilt.get(datei);
-      if (alt) {
+      if (geteilt.has(datei)) {
         let roh;
         try {
           roh = await readFile(datei);
@@ -495,8 +625,9 @@ function dateiStore(name) {
           if (e && e.code === "ENOENT") { geteiltVergessen(datei); return null; }
           throw e;
         }
-        const inhalt = createHash("sha256").update(roh).digest("hex");
-        if (alt.inhalt === inhalt) {
+        const inhalt = await sha256PufferAsync(roh);
+        const alt = geteilt.get(datei);
+        if (alt && alt.inhalt === inhalt) {
           return { metadata: alt.umschlag.metadata ? { ...alt.umschlag.metadata } : {}, etag: alt.umschlag.etag };
         }
         geteiltVergessen(datei);
@@ -542,8 +673,10 @@ function dateiStore(name) {
     /** @param {string} schluessel */
     async delete(schluessel) {
       await schreibvorgang(name, schluessel, async () => {
+        const ziel = pfad(schluessel);
+        geteiltVergessen(ziel);
         try {
-          await unlink(pfad(schluessel));
+          await unlink(ziel);
         } catch (e) {
           if (!e || e.code !== "ENOENT") throw e;
         }

@@ -23,6 +23,7 @@ import {
   AKTIVE_Z5_BRANCHENPAKETE,
   ARBZG_HARTE_GRENZEN,
   QUELLE_BETRIEBLICH,
+  berechneRegelwerkPruefsumme,
   bereinigeBranchenregelwerkVorlaeufig,
 } from "../../server/lib/branchenregelwerke.mjs";
 
@@ -838,7 +839,8 @@ export function feldGrenzen(gruppe, schluessel, feld) {
   if (gruppe === "schichtKorridore") {
     if (schluessel === "betrieblichMaxSchichtStunden") return { min: 0.25, max: ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden, arbzg: "Höchstarbeitszeit nach § 3 Satz 2 ArbZG" };
     if (schluessel === "minSchichtStunden") return { min: 0.25, max: ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden, arbzg: "Höchstarbeitszeit nach § 3 Satz 2 ArbZG" };
-    if (schluessel === "maxNachtschichtenFolge") return { min: 1, max: 31 };
+    if (schluessel === "gesetzlichAusgleichWochenMax") return { min: 1, max: 104, ganzzahl: true };
+    if (schluessel === "maxNachtschichtenFolge") return { min: 1, max: 31, ganzzahl: true };
     if (schluessel === "wochenstunden" || schluessel === "optOutMaxWochenstunden") return { min: 1, max: 60 };
     return { min: 0, max: 104 };
   }
@@ -852,6 +854,15 @@ export function feldGrenzen(gruppe, schluessel, feld) {
     return { min: 0, max: 100 };
   }
   if (gruppe === "ausgleich") {
+    if (schluessel === "ersatzruhetagSonntagTage") {
+      return { min: 1, max: ARBZG_HARTE_GRENZEN.ersatzruhetagSonntagTage, ganzzahl: true, arbzg: "Ersatzruhetag für Sonntagsarbeit nach § 11 Abs. 3 ArbZG" };
+    }
+    if (schluessel === "ersatzruhetagFeiertagWochen") {
+      return { min: 1, max: ARBZG_HARTE_GRENZEN.ersatzruhetagFeiertagWochen, ganzzahl: true, arbzg: "Ersatzruhetag für Feiertagsarbeit nach § 11 Abs. 3 ArbZG" };
+    }
+    if (schluessel === "mindestSonntageFreiImJahr") {
+      return { min: ARBZG_HARTE_GRENZEN.mindestSonntageFreiImJahr, max: 366, ganzzahl: true, arbzg: "Mindestzahl beschäftigungsfreier Sonntage im Jahr nach § 11 Abs. 1 ArbZG" };
+    }
     return { min: 0, max: feld?.einheit === "faktor" ? 10 : 366 };
   }
   return { min: 0, max: 10000 };
@@ -882,7 +893,7 @@ export function feldFehlerText(feld, gruppe, schluessel, rohWert = undefined) {
   if (typeof feld.wert !== "number" || !Number.isFinite(feld.wert)) {
     return text ? `„${text}“ ist keine gültige Zahl.` : "Bitte eine gültige Zahl eingeben oder leer lassen.";
   }
-  const { min, max, arbzg } = feldGrenzen(gruppe, schluessel, feld);
+  const { min, max, arbzg, ganzzahl } = feldGrenzen(gruppe, schluessel, feld);
   if (feld.wert < min) {
     return arbzg
       ? `Unterschreitet die gesetzliche Untergrenze (${min}) — ${arbzg}.`
@@ -892,6 +903,9 @@ export function feldFehlerText(feld, gruppe, schluessel, rohWert = undefined) {
     return arbzg
       ? `Überschreitet die gesetzliche Obergrenze (${max}) — ${arbzg}.`
       : `Der Wert darf höchstens ${max} sein.`;
+  }
+  if (ganzzahl && !Number.isInteger(feld.wert)) {
+    return `Bitte eine ganze Zahl zwischen ${min} und ${max} eingeben.`;
   }
   return "";
 }
@@ -915,7 +929,9 @@ export function erstelleNachfolgefassung(aktuell, vorhandene = [], stichtag = nu
     gueltigAb = tagPlusEins(aktuell.gueltigBis);
     folgeJahr = Number(gueltigAb.slice(0, 4));
   } else {
-    const basisDatum = istTag(aktuell.gueltigAb) ? aktuell.gueltigAb : (istTag(stichtag) ? stichtag : "2026-01-01");
+    const basisDatum = istTag(aktuell.gueltigAb)
+      ? aktuell.gueltigAb
+      : (istTag(aktuell.gueltigVon) ? aktuell.gueltigVon : (istTag(stichtag) ? stichtag : "2026-01-01"));
     folgeJahr = Number(basisDatum.slice(0, 4)) + 1;
     gueltigAb = `${folgeJahr}-01-01`;
   }
@@ -960,4 +976,155 @@ export function erstelleNachfolgefassung(aktuell, vorhandene = [], stichtag = nu
   klon.pruefstatus = "vorlaeufig";
   klon.grundgeruest = true;
   return klon;
+}
+
+/**
+ * Liefert das anzuzeigende `Gültig ab`-Datum inklusive Alt-Alias `gueltigVon`.
+ * @param {any} regelwerk
+ */
+export function regelwerkGueltigAbAnzeige(regelwerk) {
+  if (!istObjekt(regelwerk)) return "";
+  if (typeof regelwerk.gueltigAb === "string" && regelwerk.gueltigAb) return regelwerk.gueltigAb;
+  if (typeof regelwerk.gueltigVon === "string" && regelwerk.gueltigVon) return regelwerk.gueltigVon;
+  return "";
+}
+
+/**
+ * Aktualisiert `gueltigAb` und entfernt den Alt-Alias `gueltigVon`, damit
+ * beim Bearbeiten kein Widerspruch zwischen `gueltigAb` und `gueltigVon` entsteht.
+ * @param {any} regelwerk
+ * @param {string | null | undefined} neuerWert
+ */
+export function setzeGueltigAbNormalisiert(regelwerk, neuerWert) {
+  const wert = typeof neuerWert === "string" && neuerWert.trim() !== "" ? neuerWert.trim() : null;
+  const basis = istObjekt(regelwerk) ? { ...regelwerk } : {};
+  basis.gueltigAb = wert;
+  if ("gueltigVon" in basis) delete basis.gueltigVon;
+  basis.pruefstatus = "vorlaeufig";
+  basis.grundgeruest = true;
+  return basis;
+}
+
+/**
+ * Formuliert die explizite Bestätigung nach einer Importvorschau (`uebernehmen: false` bzw. lokal).
+ * @param {{ regelwerk: any, ueberschreibt?: boolean, ungespeichert?: boolean, offeneAnzahl?: number | null, konfliktAnzahl?: number, ueberlappungsAnzahl?: number, istLokal?: boolean }} opt
+ */
+export function importBestaetigungsText(opt) {
+  const rw = istObjekt(opt?.regelwerk) ? opt.regelwerk : {};
+  const titel = voll(rw.name) ? `${rw.name} (${rw.id || "ohne ID"})` : String(rw.id || "Regelwerk");
+  const teile = [
+    opt?.istLokal
+      ? `Importvorschau „${titel}“ lokal in den Editor übernehmen (noch nicht gespeichert, Prüfstatus: vorläufig)?`
+      : `Importvorschau „${titel}“ übernehmen und speichern (Prüfstatus: vorläufig)?`,
+  ];
+  if (opt?.ueberschreibt) {
+    teile.push(`Achtung: Das bereits gespeicherte Regelwerk „${rw.id}“ wird dabei überschrieben.`);
+  }
+  if (opt?.ungespeichert) {
+    teile.push("Ungespeicherte Änderungen im Editor werden verworfen.");
+  }
+  const meta = [];
+  if (typeof opt?.offeneAnzahl === "number") meta.push(`${opt.offeneAnzahl} offene Pflegefelder`);
+  if (opt?.konfliktAnzahl) meta.push(`${opt.konfliktAnzahl} Konflikt(e)`);
+  if (opt?.ueberlappungsAnzahl) meta.push(`${opt.ueberlappungsAnzahl} Überlappung(en)`);
+  if (meta.length) teile.push(`Vorschau-Befunde: ${meta.join(", ")}.`);
+  return teile.join(" ");
+}
+
+/**
+ * Normalisiert Server-Diagnosen (`validierung`, `arbzgVerstoesse`, `konfliktErklaerung`,
+ * `planpruefung`, `ueberlappungen`, `fehlerListe`) für die Anzeige im Editor.
+ * @param {any} daten
+ * @param {{ aktion?: string, ok?: boolean }} [opt]
+ */
+export function extrahiereServerDiagnose(daten, opt = {}) {
+  const d = istObjekt(daten) ? daten : {};
+  const val = istObjekt(d.validierung) ? d.validierung : null;
+  const valFehler = Array.isArray(val?.fehler) ? val.fehler.filter((x) => typeof x === "string" && x.trim()) : [];
+  const arbzgVerstoesse = Array.isArray(val?.arbzgVerstoesse) ? val.arbzgVerstoesse.filter((x) => typeof x === "string" && x.trim()) : [];
+  const fehlerListe = Array.isArray(d.fehlerListe) ? d.fehlerListe.filter((x) => typeof x === "string" && x.trim()) : [];
+  const konflikte = Array.isArray(d.konflikte) ? d.konflikte : [];
+  const konfliktErklaerung = istObjekt(d.konfliktErklaerung) ? d.konfliktErklaerung : null;
+  const planpruefung = istObjekt(d.planpruefung) ? d.planpruefung : null;
+  const ueberlappungen = Array.isArray(d.ueberlappungen)
+    ? d.ueberlappungen
+    : (Array.isArray(d.versionsKette?.ueberlappungen) ? d.versionsKette.ueberlappungen : []);
+  const offeneAnzahl = typeof d.offenePflegefelder?.anzahl === "number"
+    ? d.offenePflegefelder.anzahl
+    : (typeof val?.offenePflegefelder?.anzahl === "number" ? val.offenePflegefelder.anzahl : null);
+  const hatInhalt = Boolean(
+    valFehler.length
+    || arbzgVerstoesse.length
+    || fehlerListe.length
+    || (Array.isArray(konfliktErklaerung?.konflikte) && konfliktErklaerung.konflikte.length)
+    || konflikte.length
+    || planpruefung
+    || ueberlappungen.length
+    || (opt?.aktion === "pruefen")
+    || (opt?.ok === false),
+  );
+  if (!hatInhalt) return null;
+  return {
+    aktion: typeof opt?.aktion === "string" ? opt.aktion : null,
+    ok: opt?.ok !== false && d.ok !== false,
+    code: typeof d.code === "string" ? d.code : null,
+    fehler: typeof d.fehler === "string" && d.fehler.trim() ? d.fehler.trim() : null,
+    fehlerListe,
+    validierungFehler: valFehler,
+    arbzgVerstoesse,
+    konfliktErklaerung,
+    konflikte,
+    planpruefung,
+    ueberlappungen,
+    offeneAnzahl,
+  };
+}
+
+/**
+ * Prüft Integritätswarnungen gespeicherter Regelwerke aus Server-Flags und
+ * optionalem lokalen SHA-256-Prüfsummenabgleich.
+ * @param {readonly any[]} eintraege
+ * @param {any} [serverDaten]
+ * @returns {string[]}
+ */
+export function pruefeGespeicherteIntegritaet(eintraege, serverDaten = null) {
+  const warnungen = [];
+  const d = istObjekt(serverDaten) ? serverDaten : {};
+  const integritaetObj = istObjekt(d.integritaet) ? d.integritaet : null;
+  const rohWarnungen = Array.isArray(integritaetObj?.warnungen)
+    ? integritaetObj.warnungen
+    : (Array.isArray(d.integritaetsWarnungen)
+      ? d.integritaetsWarnungen
+      : (Array.isArray(d.integritaetsfehler) ? d.integritaetsfehler : []));
+  for (const w of rohWarnungen) {
+    if (typeof w === "string" && w.trim()) warnungen.push(w.trim());
+    else if (istObjekt(w) && typeof w.warnung === "string" && w.warnung.trim()) warnungen.push(w.warnung.trim());
+    else if (istObjekt(w) && typeof w.text === "string" && w.text.trim()) warnungen.push(w.text.trim());
+    else if (istObjekt(w) && typeof w.fehler === "string" && w.fehler.trim()) warnungen.push(w.fehler.trim());
+  }
+  if ((integritaetObj?.ok === false || d.integritaetOk === false) && warnungen.length === 0) {
+    warnungen.push("Der Server meldet eine Abweichung bei der Prüfsummenprüfung gespeicherter Regelwerke.");
+  }
+  for (const e of Array.isArray(eintraege) ? eintraege : []) {
+    if (!istObjekt(e)) continue;
+    const label = voll(e.name) ? `${e.name} (${e.id || "ohne ID"})` : String(e.id || "Regelwerk");
+    if (e.integritaetOk === false || e.pruefsummeOk === false || e.pruefsummeGueltig === false) {
+      const detail = typeof e.integritaetWarnung === "string" && e.integritaetWarnung.trim()
+        ? e.integritaetWarnung.trim()
+        : "Gespeicherter Inhalt weicht von der hinterlegten Prüfsumme ab.";
+      warnungen.push(`Prüfsummenwarnung für „${label}“: ${detail}`);
+      continue;
+    }
+    if (typeof e.pruefsumme === "string" && e.pruefsumme.length > 0 && istObjekt(e.regelwerk)) {
+      try {
+        const berechnet = berechneRegelwerkPruefsumme(e.regelwerk);
+        if (berechnet !== e.pruefsumme) {
+          warnungen.push(`Prüfsummenabweichung für „${label}“: Gespeicherter Inhalt passt nicht zur Prüfsumme.`);
+        }
+      } catch {
+        warnungen.push(`Prüfsumme für „${label}“ konnte nicht geprüft werden.`);
+      }
+    }
+  }
+  return [...new Set(warnungen)];
 }

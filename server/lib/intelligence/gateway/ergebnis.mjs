@@ -134,6 +134,46 @@ export async function kiRaumEintraegeLoeschen(store, raum) {
 }
 
 /**
+ * Fristenlauf für ki:erg:/ki:ktx:-Schlüssel ohne Schlüsselbund (MAC wird beim Aufräumen nie geprüft).
+ * Vorschau-Modus: meldet nur. Gelöscht wird NUR, was erfolgreich gelesen wurde und abgelaufen oder
+ * beschädigt ist (E9); ein E/A-Fehler beim Lesen wird gezählt und löscht nichts. Wirft nie.
+ * @param {any} store
+ * @param {{ jetzt?: () => number, modus?: "aus"|"vorschau"|"an", abbruch?: () => boolean }} [opt]
+ * @returns {Promise<{ modus: string, geprueft: number, faellig: number, geloescht: number, fehler: number }>}
+ */
+export async function kiEintraegeAufraeumen(store, opt = {}) {
+  const modus = opt && SPEICHER_MODI.includes(opt.modus) ? opt.modus : "an";
+  const jetzt = opt && typeof opt.jetzt === "function" ? opt.jetzt : () => Date.now();
+  const abbruch = opt && typeof opt.abbruch === "function" ? opt.abbruch : null;
+  const bericht = { modus, geprueft: 0, faellig: 0, geloescht: 0, fehler: 0 };
+  if (modus === "aus") return bericht;
+  if (!store || typeof store.list !== "function" || typeof store.get !== "function" || typeof store.delete !== "function") {
+    bericht.fehler++;
+    return bericht;
+  }
+  for (const prefix of ["ki:erg:", "ki:ktx:"]) {
+    if (abbruch && abbruch()) break;
+    let liste;
+    try { liste = await store.list({ prefix }); } catch { bericht.fehler++; continue; }
+    for (const b of (liste && liste.blobs) || []) {
+      if (abbruch && abbruch()) break;
+      bericht.geprueft++;
+      let e;
+      try { e = await store.get(b.key, { type: "json" }); } catch { bericht.fehler++; continue; }
+      if (e === null || e === undefined) continue;                                   // verschwunden: nichts zu tun
+      let faellig;
+      try { faellig = typeof e !== "object" || !Number.isFinite(e.ablauf) || e.ablauf <= jetzt(); }
+      catch { bericht.fehler++; continue; }
+      if (!faellig) continue;
+      bericht.faellig++;
+      if (modus !== "an") continue;
+      try { await store.delete(b.key); bericht.geloescht++; } catch { bericht.fehler++; }
+    }
+  }
+  return bericht;
+}
+
+/**
  * @param {{ store: any, schluesselbund?: any, jetzt?: () => number, fristenTage?: { ergebnisTage?: number, kontextTage?: number },
  *   modus?: "aus"|"vorschau"|"an", zufallId?: () => string }} o
  */
@@ -171,26 +211,7 @@ export function erzeugeErgebnisSpeicher(o) {
    * beschädigt ist (E9); ein E/A-Fehler beim Lesen wird gezählt und löscht nichts.
    * @returns {Promise<{ modus: string, geprueft: number, faellig: number, geloescht: number, fehler: number }>}
    */
-  async function aufraeumenLauf() {
-    const bericht = { modus, geprueft: 0, faellig: 0, geloescht: 0, fehler: 0 };
-    if (modus === "aus") return bericht;
-    for (const prefix of ["ki:erg:", "ki:ktx:"]) {
-      let liste;
-      try { liste = await store.list({ prefix }); } catch { bericht.fehler++; continue; }
-      for (const b of (liste && liste.blobs) || []) {
-        bericht.geprueft++;
-        let e;
-        try { e = await store.get(b.key, { type: "json" }); } catch { bericht.fehler++; continue; }
-        if (e === null || e === undefined) continue;                                   // verschwunden: nichts zu tun
-        const faellig = typeof e !== "object" || !Number.isFinite(e.ablauf) || e.ablauf <= jetzt();
-        if (!faellig) continue;
-        bericht.faellig++;
-        if (modus !== "an") continue;
-        try { await store.delete(b.key); bericht.geloescht++; } catch { bericht.fehler++; }
-      }
-    }
-    return bericht;
-  }
+  const aufraeumenLauf = () => kiEintraegeAufraeumen(store, { jetzt, modus });
   /** E7: Fristen ohne Planer — höchstens einmal je Stunde wird nebenbei aufgeräumt (nur ki:erg/ki:ktx), nach JEDEM Schreiben. */
   const nebenbei = (t) => {
     if (modus === "an" && t - letzterLauf > 3600_000) { letzterLauf = t; aufraeumenLauf().catch(() => {}); }
