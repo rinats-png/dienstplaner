@@ -650,6 +650,36 @@ describe("4. Push-Client: VAPID-Prüfung und Bereinigung veralteter Merker", () 
     expect(JSON.parse(localStorage.getItem("centric:pushgeraet"))).toEqual({ endpoint: neuAbo.endpoint, zeit: neuZeit });
   });
 
+  it("pushGeraetAuffrischen() fragt GET /zustellung/status nicht ab, wenn kein Push-Merker gesetzt ist (verhindert 400-Rennen bei zugang===null)", async () => {
+    const abo = {
+      endpoint: "https://fcm.googleapis.com/fcm/send/neu-ohne-merker",
+      options: { applicationServerKey: NEW_BYTES.buffer },
+      unsubscribe: async () => true,
+    };
+    const reg = { pushManager: { getSubscription: async () => abo } };
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      writable: true,
+      value: { serviceWorker: { getRegistration: async () => reg } },
+    });
+    const aufrufe = [];
+    vi.stubGlobal("fetch", async (url) => {
+      aufrufe.push(String(url));
+      if (url === "/zustellung/schluessel") {
+        return new Response(JSON.stringify({ vapid: NEW_VAPID, pushAnmeldung: true, mail: false, mailbestaetigung: false }),
+          { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }),
+        { status: 400, headers: { "content-type": "application/json" } });
+    });
+
+    const SP = await import("../src/speicher.js");
+    expect(localStorage.getItem("centric:pushgeraet")).toBeNull();
+    await SP.pushGeraetAuffrischen();
+    expect(aufrufe).toEqual(["/zustellung/schluessel"]);
+    expect(aufrufe).not.toContain("/zustellung/status");
+  });
+
   it("pushEinschalten() stellt vorherGeraet wieder her, wenn passt === true und Server nicht mit 404/410 ablehnt", async () => {
     const abo = {
       endpoint: "https://fcm.googleapis.com/fcm/send/gleich",
