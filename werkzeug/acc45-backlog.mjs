@@ -312,7 +312,7 @@ export const STANDARDREGELN = [
   "Vor Abgabe: node werkzeug/vorpruefung.mjs --paket <id>; Bericht mit Kopf-Commit, CI-Lauf-IDs, rot→grün je Befund, offenen Punkten.",
 ];
 export const VORAB_CHECKLISTE = [
-  "Basis aktuell? (git fetch; Branch von origin/integration/centric-complete)",
+  "Basis aktuell? (git fetch; Branch von origin/integration/release-v4)",
   "Abhängigkeiten wirklich integriert (node werkzeug/acc45-backlog.mjs bereit)?",
   "Dateibesitz laut AGENTS.md geklärt (Konfliktzonen: ein Schreiber zur Zeit)?",
   "Akzeptanzkriterien als Tests formuliert, bevor Code geändert wird?",
@@ -328,7 +328,7 @@ export function brief(pakete, id) {
   return [
     `Auftrag ${p.id}: ${p.titel}`,
     `Strang ${p.strang}, Priorität ${p.prio}, Aufwand ${spanneText(p.aufwandPT)} PT, Status ${p.status}, ${p.agent ?? "–"}, Modell ${p.modell ?? "–"}`,
-    `Branch: ${p.branch ?? "–"} (von origin/integration/centric-complete)`,
+    `Branch: ${p.branch ?? "–"} (von origin/integration/release-v4)`,
     `Abhängigkeiten: ${abh}`,
     `Konfliktzonen: ${p.konfliktzonen.join(", ") || "keine"}`,
     `Statusstufen: ${stufen}`,
@@ -603,7 +603,7 @@ function blockStatus(pakete, quelle) {
     "",
     fortsetzbar(pakete).map((p) => `${p.id} (${p.strang}, ${spanneText(restAufwand(p))} PT offen)`).join(" · ") || "–",
     "",
-    `### Integriert in \`integration/centric-complete\` (${integ.length})`,
+    `### Integriert in \`integration/release-v4\` (${integ.length})`,
     "",
     "| Paket | Beleg (PR, Merge-Commit) | Review |",
     "|---|---|---|",
@@ -636,13 +636,16 @@ function blockDependencies(pakete, quelle) {
     if (offenId.has(a) && !NUR_REIHENFOLGE.includes(a)) mermaid.push(`  ${a.replace(/[^A-Za-z0-9]/g, "_")} --> ${p.id.replace(/[^A-Za-z0-9]/g, "_")}`);
   mermaid.push("```");
   const zeilen = pakete.map((p) => `| ${p.id} | ${p.strang} | ${p.prio} | ${spanneText(p.aufwandPT)} | ${spanneText(restAufwand(p))} | ${p.abhaengigkeiten.join(", ") || "–"} | ${p.konfliktzonen.join(", ") || "–"} | ${p.modell ?? "–"} | ${p.status} |`);
+  const extAktiv = pakete.filter((p) => p.strang === "extern" && !ERLEDIGT.includes(p.status) && !p.bedingt).length;
+  const extBedingt = pakete.filter((p) => p.strang === "extern" && !ERLEDIGT.includes(p.status) && p.bedingt).length;
+  const extText = extBedingt ? `${extAktiv} externe Abnahmen/Entscheidungen; ${extBedingt} bedingt/ohne Budget nicht als Blocker` : `${extAktiv} externe Abnahmen/Entscheidungen`;
   return `# ACC45 – Abhängigkeiten und kritische Pfade
 
 Erzeugt von \`werkzeug/acc45-backlog.mjs\` aus \`docs/acc45/work-packages.json\` (nicht von Hand ändern).
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): ${pfadZeile(pf.gemeinsam)}
 **Ohne Intelligence:** ${pfadZeile(pf.ohneIntelligence)}
-**Offener Entwicklungsaufwand:** ${spanneText(k.offenPT)} PT in ${pakete.filter((p) => ENTWICKLUNG(p) && !ERLEDIGT.includes(p.status)).length} Paketen (zuzüglich ${pakete.filter((p) => p.strang === "extern" && !ERLEDIGT.includes(p.status)).length} externe Abnahmen/Entscheidungen)
+**Offener Entwicklungsaufwand:** ${spanneText(k.offenPT)} PT in ${pakete.filter((p) => ENTWICKLUNG(p) && !ERLEDIGT.includes(p.status)).length} Paketen (zuzüglich ${extText})
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 

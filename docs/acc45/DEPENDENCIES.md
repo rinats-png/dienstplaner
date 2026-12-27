@@ -4,7 +4,7 @@ Erzeugt von `werkzeug/acc45-backlog.mjs` aus `docs/acc45/work-packages.json` (ni
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): WP-I4 → WP-I7 → WP-I8 → WP-I9 → WP-I34 → WP-I37 = **39–69 PT**
 **Ohne Intelligence:** WP-23 = **21–36 PT**
-**Offener Entwicklungsaufwand:** 363,33–633,75 PT in 156 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
+**Offener Entwicklungsaufwand:** 363,33–633,75 PT in 156 Paketen (zuzüglich 25 externe Abnahmen/Entscheidungen; 7 bedingt/ohne Budget nicht als Blocker)
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 
@@ -190,9 +190,6 @@ flowchart LR
     E_14["E-14<br/>BLOCKED"]
     E_15["E-15<br/>READY"]
     E_16["E-16<br/>READY"]
-    E_17a["E-17a<br/>READY"]
-    E_17["E-17<br/>BLOCKED"]
-    E_18["E-18<br/>BLOCKED"]
     E_19["E-19<br/>READY"]
     E_20["E-20<br/>BLOCKED"]
     E_22["E-22<br/>READY"]
@@ -201,10 +198,6 @@ flowchart LR
     E_24i["E-24i<br/>BLOCKED"]
     E_25["E-25<br/>BLOCKED"]
     E_26["E-26<br/>BLOCKED"]
-    E_27["E-27<br/>BLOCKED"]
-    E_28["E-28<br/>BLOCKED"]
-    E_29["E-29<br/>BLOCKED"]
-    E_30["E-30<br/>READY"]
     E_31["E-31<br/>READY"]
     E_32["E-32<br/>READY"]
   end
@@ -224,13 +217,9 @@ flowchart LR
   E_13 --> WP_42
   E_14 --> WP_42
   E_15 --> WP_42
-  E_17 --> WP_42
-  E_18 --> WP_42
   E_22 --> WP_42
   E_9 --> WP_42
   E_10 --> WP_42
-  E_29 --> WP_42
-  E_30 --> WP_42
   E_32 --> WP_42
   E_15 --> WP_44
   WP_16 --> WP_16c
@@ -284,13 +273,11 @@ flowchart LR
   WP_I19 --> WP_I27
   WP_I16 --> WP_I27
   E_25 --> WP_I27
-  E_26 --> WP_I27
   WP_I19 --> WP_I28
   WP_I28 --> WP_I32
   WP_I28 --> WP_I33
   WP_I8 --> WP_I34
   WP_I9 --> WP_I34
-  E_27 --> WP_I34
   WP_I9 --> WP_I36
   WP_I16 --> WP_I36
   WP_I1 --> WP_I37
@@ -317,7 +304,6 @@ flowchart LR
   WP_I33 --> WP_I37
   WP_I34 --> WP_I37
   WP_I36 --> WP_I37
-  E_28 --> WP_I37
   E_24i --> WP_I37
   WP_42a --> E_1
   E_16 --> E_1
@@ -327,14 +313,10 @@ flowchart LR
   E_1 --> E_5
   E_1 --> E_6
   E_13 --> E_14
-  E_1 --> E_17
-  E_17a --> E_17
-  WP_36 --> E_18
   WP_42 --> E_23
   E_23 --> E_24
   E_31 --> E_24
   E_24 --> E_24i
-  WP_16c --> E_29
   WP_19_4 --> WP_19_R
   E_19 --> WP_PILOT
   WP_16 --> WP_42R1
@@ -434,7 +416,7 @@ flowchart LR
 | WP-39 | acc45 | P3 | 4–5,5 | 0 | WP-12 | App.jsx | sonnet | INTEGRATED |
 | WP-40 | acc45 | P3 | 3–4,5 | 1,5–2,25 | WP-39 | App.jsx | sonnet | IN_PROGRESS |
 | WP-41 | acc45 | P3 | 2–3 | 0 | WP-04, WP-05, WP-31 | – | sonnet | INTEGRATED |
-| WP-42 | acc45 | P1 | 3–4,5 | 3–4,5 | WP-42a, E-1, E-2, E-3, E-4, E-5, E-6, E-7, E-8, E-11, E-12, E-13, E-14, E-15, E-17, E-18, E-21, E-22, E-9, E-10, E-29, E-30, E-32 | – | opus | BLOCKED |
+| WP-42 | acc45 | P1 | 3–4,5 | 3–4,5 | WP-42a, E-1, E-2, E-3, E-4, E-5, E-6, E-7, E-8, E-11, E-12, E-13, E-14, E-15, E-21, E-22, E-9, E-10, E-32 | – | opus | BLOCKED |
 | WP-43 | acc45 | P0 | 2–3 | 0 | WP-09 | – | opus | INTEGRATED |
 | WP-45 | acc45 | P0 | 2–3 | 0 | WP-02 | – | opus | INTEGRATED |
 | WP-46 | acc45 | P0 | 1–1,5 | 0 | WP-02 | – | opus | INTEGRATED |
@@ -493,17 +475,17 @@ flowchart LR
 | WP-I24 | intelligence | P3 | 5–9 | 2,5–4,5 | WP-I12, WP-I13, WP-I17 | App.jsx | sonnet | IN_PROGRESS |
 | WP-I25 | intelligence | P3 | 7–12 | 7–12 | WP-I3, WP-I4, WP-I13 | – | sonnet | BLOCKED |
 | WP-I26 | intelligence | P3 | 8–14 | 8–14 | WP-I3, WP-I8, WP-I13 | – | sonnet | BLOCKED |
-| WP-I27 | intelligence | P3 | 20–34 | 20–34 | WP-I19, WP-I16, E-25, E-26 | – | opus | BLOCKED |
+| WP-I27 | intelligence | P3 | 20–34 | 20–34 | WP-I19, WP-I16, E-25 | – | opus | BLOCKED |
 | WP-I28 | intelligence | P3 | 12–20 | 12–20 | WP-I12, WP-I13, WP-I19 | App.jsx | sonnet | BLOCKED |
 | WP-I29 | intelligence | P3 | 18–30 | 9–15 | WP-I13, WP-I15, WP-I12 | App.jsx | sonnet | IN_PROGRESS |
 | WP-I30 | intelligence | P3 | 4–8 | 2–4 | WP-I13, WP-I17 | App.jsx | sonnet | IN_PROGRESS |
 | WP-I31 | intelligence | P3 | 9–15 | 4,5–7,5 | WP-I12, WP-I13 | – | sonnet + opus-review | IN_PROGRESS |
 | WP-I32 | intelligence | P3 | 5–9 | 5–9 | WP-I28 | App.jsx | sonnet | BLOCKED |
 | WP-I33 | intelligence | P3 | 8–14 | 8–14 | WP-I28 | App.jsx | sonnet | BLOCKED |
-| WP-I34 | intelligence | P3 | 8–14 | 8–14 | WP-I8, WP-I9, WP-I13, E-27 | – | sonnet + opus-review | BLOCKED |
+| WP-I34 | intelligence | P3 | 8–14 | 8–14 | WP-I8, WP-I9, WP-I13 | – | sonnet + opus-review | BLOCKED |
 | WP-I35 | intelligence | P3 | 15–28 | 0 | WP-I15, E-21i | – | sonnet | READY |
 | WP-I36 | intelligence | P3 | 5–9 | 5–9 | WP-I9, WP-I16 | App.jsx | sonnet | BLOCKED |
-| WP-I37 | intelligence | P3 | 5–9 | 5–9 | WP-I1, WP-I2, WP-I3, WP-I4, WP-I5, WP-I6, WP-I7, WP-I8, WP-I9, WP-I10, WP-I11, WP-I12, WP-I13, WP-I14, WP-I15, WP-I16, WP-I17, WP-I18, WP-I19, WP-I20, WP-I21, WP-I22, WP-I23, WP-I24, WP-I25, WP-I26, WP-I27, WP-I28, WP-I29, WP-I30, WP-I31, WP-I32, WP-I33, WP-I34, WP-I36, E-28, E-24i | – | opus (Review) / sonnet | BLOCKED |
+| WP-I37 | intelligence | P3 | 5–9 | 5–9 | WP-I1, WP-I2, WP-I3, WP-I4, WP-I5, WP-I6, WP-I7, WP-I8, WP-I9, WP-I10, WP-I11, WP-I12, WP-I13, WP-I14, WP-I15, WP-I16, WP-I17, WP-I18, WP-I19, WP-I20, WP-I21, WP-I22, WP-I23, WP-I24, WP-I25, WP-I26, WP-I27, WP-I28, WP-I29, WP-I30, WP-I31, WP-I32, WP-I33, WP-I34, WP-I36, E-24i | – | opus (Review) / sonnet | BLOCKED |
 | E-1 | extern | P1 | 1–2 | 1–2 | WP-42a, WP-S1, E-16 | – | – | BLOCKED |
 | E-2 | extern | P1 | 0,25–0,5 | 0,25–0,5 | E-1 | – | – | BLOCKED |
 | E-3 | extern | P1 | 0,25–0,5 | 0,25–0,5 | E-1 | – | – | BLOCKED |
@@ -520,9 +502,9 @@ flowchart LR
 | E-14 | extern | P1 | 0,25–0,5 | 0,25–0,5 | E-13 | – | – | BLOCKED |
 | E-15 | extern | P2 | 0,25–0,5 | 0,25–0,5 | – | – | – | READY |
 | E-16 | extern | P2 | 0,1 | 0,1 | WP-27 | – | – | READY |
-| E-17a | extern | P1 | 0,5–1 | 0,5–1 | – | – | – | READY |
-| E-17 | extern | P1 | 3–8 | 3–8 | E-1, E-17a | – | – | BLOCKED |
-| E-18 | extern | P1 | 0,5–1 | 0,5–1 | WP-36 | – | – | BLOCKED |
+| E-17a | extern | P1 | 0,5–1 | 0 | – | – | – | BLOCKED |
+| E-17 | extern | P1 | 3–8 | 0 | – | – | – | BLOCKED |
+| E-18 | extern | P1 | 0,5–1 | 0 | WP-36 | – | – | BLOCKED |
 | E-19 | extern | P2 | 0,5–1 | 0,5–1 | – | – | – | READY |
 | E-20 | extern | P2 | 0,25–0,5 | 0,25–0,5 | – | – | – | BLOCKED |
 | E-21 | extern | P2 | 0,5–1 | 0 | – | – | – | DONE |
@@ -533,10 +515,10 @@ flowchart LR
 | E-24i | extern | P2 | 2–5 | 2–5 | E-24, E-21i | – | – | BLOCKED |
 | E-25 | extern | P2 | 1–3 | 1–3 | E-21i | – | – | BLOCKED |
 | E-26 | extern | P2 | 1–2 | 1–2 | E-21i | – | – | BLOCKED |
-| E-27 | extern | P2 | 0,5–1 | 0,5–1 | E-21i | – | – | BLOCKED |
-| E-28 | extern | P2 | 0,5–1 | 0,5–1 | E-21i | – | – | BLOCKED |
-| E-29 | extern | P0 | 1–2 | 1–2 | WP-16c | – | – | BLOCKED |
-| E-30 | extern | P1 | 0,5–1 | 0,5–1 | – | – | – | READY |
+| E-27 | extern | P2 | 0,5–1 | 0 | E-21i | – | – | BLOCKED |
+| E-28 | extern | P2 | 0,5–1 | 0 | E-21i | – | – | BLOCKED |
+| E-29 | extern | P0 | 1–2 | 0 | WP-16c | – | – | BLOCKED |
+| E-30 | extern | P1 | 0,5–1 | 0 | – | – | – | BLOCKED |
 | E-31 | extern | P1 | 0,5–1 | 0,5–1 | – | – | – | READY |
 | E-32 | extern | P1 | 0,5–1,5 | 0,5–1,5 | – | – | – | READY |
 | WP-19.R | wp19 | P1 | 7–11 | 7–11 | WP-19.0, WP-19.4 | – | sonnet + opus-review | BLOCKED |

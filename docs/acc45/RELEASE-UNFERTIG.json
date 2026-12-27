@@ -130,12 +130,12 @@
           "sollWert": "true"
         }
       ],
-      "stand": "AKTIV seit der Betreiberanweisung 2026-11-29 (abends): harte Konstante im Code (nicht über die Umgebung schaltbar), Sollwert true; Lohnexport bestätigen, CSV-Datei und Korrekturrevision laufen für die Leitung (org.edit). Der Eintrag bleibt als Schutz gegen versehentliches Zurückschalten. Offen und gekennzeichnet: Zuschlagsbasis vorläufig (Anwesenheit statt Arbeitszeit nach Pause, WP16C-Q10), Prüfung durch das Lohnbüro steht aus.",
+      "stand": "AKTIV seit der Betreiberanweisung 2026-11-29 (abends): harte Konstante im Code (nicht über die Umgebung schaltbar), Sollwert true; Lohnexport bestätigen, CSV-Datei und Korrekturrevision laufen für die Leitung (org.edit). Der Eintrag bleibt als Schutz gegen versehentliches Zurückschalten. Offen und gekennzeichnet: Zuschlagsbasis vorläufig (Anwesenheit statt Arbeitszeit nach Pause, WP16C-Q10); 0 externe Kanzleien/Lohnbüro-Beauftragungen (dauerhaft kein Budget), persönliche Betreiberprüfung bzw. kundenseitige Prüfung nach technischer Bereitstellung steht aus.",
       "gruende": [
         "Betreiberanweisung 2026-11-29 (abends): Vollaktivierung aller Funktionen für berechtigte Rollen, auch Lohnexport und Korrekturrevisionen; sie hebt den V4.0-Schnitt (#647) auf. Rechte, Mandantentrennung, Fachprüfungen und Datenverlustschutz bleiben wirksam."
       ],
       "vorbedingungen": [
-        "Externe fachliche Prüfung der Zuschlagsbasis durch das Lohnbüro (WP16C-Q10), der Lohnausgabe (Lohnarten, Mehrarbeit A-6) und der Korrekturrevision (WP-16c): offen, die Ausgabe ist als vorläufig gekennzeichnet."
+        "Persönliche Betreiberprüfung bzw. kundenseitige fachliche Prüfung der Zuschlagsbasis (WP16C-Q10), der Lohnausgabe (Lohnarten, Mehrarbeit A-6) und der Korrekturrevision (WP-16c) nach technischer Bereitstellung: offen, die Ausgabe ist als vorläufig gekennzeichnet (0 externe Dienstleister/Kanzleien, dauerhaft kein Budget; E-29 entfällt als Vorab-Blocker)."
       ],
       "quelle": "server/lib/monatsabschluss.mjs; server/funktionen/daten.mjs (POST /api/monatsabschluss); docs/acc45/wp16c-nachweis.md (Abschnitt V4.0-Schnitt, aufgehoben am 2026-11-29)"
     },
@@ -160,7 +160,7 @@
         "Betreiberauftrag 2026-11-29/30: technisch fertige Funktionen für den ersten Testrelease tatsächlich aktivieren und über den Nutzerweg prüfen, auch den Planer; Rollen, Mandantentrennung, Bremse, Spur, Sichtbarkeitssperre und Betriebssteuerung bleiben wirksam."
       ],
       "vorbedingungen": [
-        "Fachliche Abnahme des Planers (Rangfolge, Erfüllungsbericht, Aggregate) und Rechtsbewertung (Mitbestimmung, Ruhezeit) vor einem Einsatz mit echten Betrieben: offen; der Testrelease nutzt nur synthetische Testbetriebe."
+        "Fachliche Abnahme des Planers (Rangfolge, Erfüllungsbericht, Aggregate) und persönliche Betreiberbewertung (Mitbestimmung, Ruhezeit; 0 externe Kanzleien, dauerhaft kein Budget) vor einem Einsatz mit echten Betrieben: offen; der Testrelease nutzt nur synthetische Testbetriebe."
       ],
       "quelle": "server/lib/engine/planer.mjs; server/lib/engine/planeraggregate.mjs; docs/acc45/WP-I7-nachweis.md"
     },
@@ -181,7 +181,7 @@
       ],
       "vorbedingungen": [
         "Alle Pakete P18-1 bis P18-13 fertig, reviewt und integriert; B-3 (persönliche Zugänge) vor der Migration.",
-        "H-32 Rechtsprüfung (BetrVG § 87 Abs. 1 Nr. 2 und 6, KI-VO, DSFA) und MITTEILUNG-E-2 8a (Hinweis auf CENTRIC-Mitwirkung) beim Betreiber.",
+        "H-32 persönliche Betreiberprüfung (BetrVG § 87 Abs. 1 Nr. 2 und 6, KI-VO, DSFA; 0 externe Kanzleien, dauerhaft kein Budget) und MITTEILUNG-E-2 8a (Hinweis auf CENTRIC-Mitwirkung) beim Betreiber.",
         "H-33: ausdrückliche Produktionsfreigabe; Migration je Betrieb nur nach Bestätigung der Leitung, mit Trockenlauf, Wiederherstellung und Rückwärtskompatibilität."
       ],
       "quelle": "server/lib/entwurfsmodell.mjs; docs/acc45/ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md; docs/acc45/P18-SCHNITT.md"
