@@ -84,10 +84,12 @@ async function pfadOhneNodeAnlegen(basis, extraBins = {}) {
     "flock",
     "id",
     "mkdir",
+    "od",
     "realpath",
     "rm",
     "stat",
     "timeout",
+    "tr",
   ];
   for (const name of werkzeuge) {
     const gefunden = spawnSync("bash", ["-c", `command -v ${name}`], { encoding: "utf8" }).stdout.trim();
@@ -292,6 +294,9 @@ echo '{"message_type":"summary"}'
     expect(argvLine).toContain(
       `[run][--rm][--network][none][--read-only][--cap-drop][ALL][--security-opt][no-new-privileges:true][--pids-limit][128][--memory][256m][--user][${uidGid}]`,
     );
+    const nameMatch = argvLine.match(/\[--name\]\[([^\]]+)\]/);
+    expect(nameMatch).not.toBeNull();
+    expect(nameMatch[1]).toMatch(/^centric-anker-[0-9]+-[0-9a-f]{12}$/);
     expect(argvLine).toContain(`[-v][${ziel}:/anker-ziel:rw]`);
     expect(argvLine).toContain(`[-v][${zustand}:/anker-zustand:ro]`);
     expect(argvLine).toContain(`[-v][${daten}:/anker-daten:ro]`);
@@ -438,6 +443,33 @@ echo '{"message_type":"summary"}'
     expect(dLog).toContain(`[--entrypoint][node][${BILD_OK}][/app/werkzeug/regelregister-anker.mjs]`);
   });
 
+  it("weist Bash-Builtin (DOCKER_BIN=.), Verzeichnisse und fehlendes DOCKER_BIN mit Exit 2 ab", async () => {
+    const basis = await tempVerz("docker-bin-invalid");
+    const zustand = path.join(basis, "zustand");
+    const ziel = path.join(basis, "ziel");
+    const verzAlsBin = path.join(basis, "kein-programm-dir");
+    await mkdir(zustand, { recursive: true, mode: 0o700 });
+    await mkdir(verzAlsBin, { recursive: true, mode: 0o700 });
+
+    const faelle = [
+      ["builtin-dot", "."],
+      ["directory", verzAlsBin],
+      ["missing", path.join(basis, "nicht-vorhanden-docker")],
+    ];
+    for (const [label, binWert] of faelle) {
+      const cfg = path.join(basis, `${label}.env`);
+      await writeFile(cfg, `CENTRIC_PROD_IMAGE=${BILD_OK}\nDOCKER_BIN=${binWert}\n`, { mode: 0o600 });
+      const r = spawnSync(
+        "bash",
+        [EXPORT_SH, "exportieren", "--zustand", zustand, "--ziel", ziel, "--sicherung-konfig", cfg, "--erlaube-leer"],
+        { encoding: "utf8", env: { PATH: process.env.PATH, HOME: basis, CENTRIC_PFEFFER: "nur-zum-pruefen-p27" } },
+      );
+      expect(r.status, `Erwartet Exit 2 fuer ${label}: ${r.stderr}`).toBe(2);
+      expect(r.stderr, `Fehlermeldung fuer ${label}`).toContain("docker nicht gefunden oder nicht ausführbar");
+    }
+    expect(existsSync(ziel)).toBe(false);
+  });
+
   it("räumt den benannten Container bei Timeout (Exit 124) über docker rm -fv auf", async () => {
     const basis = await tempVerz("docker-timeout");
     const ziel = path.join(basis, "ziel");
@@ -455,6 +487,7 @@ echo '{"message_type":"summary"}'
     const dLog = await readFile(logDatei, "utf8");
     const nameMatch = dLog.match(/\[--name\]\[([^\]]+)\]/);
     expect(nameMatch).not.toBeNull();
+    expect(nameMatch[1]).toMatch(/^centric-anker-[0-9]+-[0-9a-f]{12}$/);
     expect(dLog).toContain(`SUB:rm\nARGV:[rm][-fv][${nameMatch[1]}]`);
   });
 });

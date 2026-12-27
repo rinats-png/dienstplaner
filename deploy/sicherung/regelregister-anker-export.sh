@@ -349,8 +349,8 @@ if [[ "$MODUS_CONTAINER" -eq 1 ]]; then
   [[ -n "$BILD" ]] || abbruch_konfig "Container-Modus erfordert --bild oder --sicherung-konfig mit CENTRIC_PROD_IMAGE"
   bild_pruefen "$BILD" "CENTRIC_PROD_IMAGE"
   command -v timeout >/dev/null || abbruch_konfig "timeout nicht gefunden"
-  DOCKER_BIN_PFAD="$(command -v "$DOCKER_BIN" || true)"
-  [[ -n "$DOCKER_BIN_PFAD" && -x "$DOCKER_BIN_PFAD" ]] || abbruch_konfig "docker nicht gefunden oder nicht ausführbar ($DOCKER_BIN)"
+  DOCKER_BIN_PFAD="$(type -P "$DOCKER_BIN" || true)"
+  [[ -n "$DOCKER_BIN_PFAD" && -f "$DOCKER_BIN_PFAD" && -x "$DOCKER_BIN_PFAD" ]] || abbruch_konfig "docker nicht gefunden oder nicht ausführbar ($DOCKER_BIN)"
 fi
 
 if [[ "$BEFEHL" == "exportieren" ]]; then
@@ -470,7 +470,8 @@ else
   if [[ "$OHNE_SCHLUESSEL" -eq 1 ]]; then CONTAINER_ARGS+=("--ohne-schluessel"); fi
   if [[ "$JSON" -eq 1 ]]; then CONTAINER_ARGS+=("--json"); fi
 
-  CONTAINER_NAME="centric-anker-$$"
+  _rand="$(od -An -tx1 -N6 /dev/urandom 2>/dev/null | tr -d ' \n' || true)"
+  CONTAINER_NAME="centric-anker-$$-${_rand:-$RANDOM-$RANDOM}"
   DOCKER_ARGS=(
     run --rm
     --network none

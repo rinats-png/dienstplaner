@@ -366,5 +366,19 @@ describe("Wave 30 PB-35: Quellen-URLs, unzugängliche Dokumente & Betreiberpaket
     ]);
     expect(bp.status).toBe("offen");
     expect(JSON.stringify(bp)).not.toMatch(/secret|token|password|api[_-]?key/i);
+
+    const kh = tarifQuellen.PEBEM_KRANKENHAUS_ABGRENZUNG_2026;
+    expect(Object.isFrozen(kh)).toBe(true);
+    expect(Object.isFrozen(kh.ppbvPpr20)).toBe(true);
+    expect(Object.isFrozen(kh.ppugv7AendV)).toBe(true);
+    expect(kh.nichtBetroffenS113c).toBe(true);
+    expect(kh.ppbvPpr20).toMatchObject({ status: "aufgehoben", aufgehobenAb: "2026-07-30" });
+    expect(kh.ppugv7AendV).toMatchObject({
+      status: "in_kraft",
+      bgbl: "BGBl. 2026 I Nr. 334",
+      verkuendetAm: "2026-11-09",
+      inkraftAb: "2026-11-10",
+      url: "https://www.recht.bund.de/eli/bund/bgbl-1/2026/334",
+    });
   });
 });

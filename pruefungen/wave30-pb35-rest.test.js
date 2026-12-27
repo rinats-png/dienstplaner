@@ -198,6 +198,26 @@ describe("W30 PB-35 Rest: 8 Z5-Branchenpakete & 25/25 REGELN_BRANCHEN", () => {
       }
       expect(JSON.stringify(bp)).not.toMatch(/API_KEY|SECRET|PASSWORD|TOKEN/i);
     }
+
+    const bpById = Object.fromEntries(BETREIBERPAKET_PB35_REST_8FELD.map((bp) => [bp.id, bp]));
+    expect(bpById["BP-PB35-REST-01"].blocker).toBe(false);
+    expect(bpById["BP-PB35-REST-01"].prioritaet).toBe("niedrig");
+    expect(bpById["BP-PB35-REST-01"].benoetigteAktion).toMatch(/modul-tourenplan\.mjs/);
+    expect(bpById["BP-PB35-REST-02"].blocker).toBe(false);
+    expect(bpById["BP-PB35-REST-03"].blocker).toBe(true);
+    expect(bpById["BP-PB35-REST-04"].blocker).toBe(true);
+    expect(bpById["BP-PB35-REST-05"].blocker).toBe(false);
+
+    const tourenWegezeit = REGELN_BRANCHEN_AUDIT_25.find((r) => r.id === "TOUREN-WEGEZEIT-01");
+    expect(tourenWegezeit?.rollover2027).toMatch(/modul-tourenplan\.mjs/);
+    expect(tourenWegezeit?.rollover2027).not.toMatch(/bereinigen/i);
+
+    const bewachv = holeGesetzlichenWertAmStichtag("GEWO-34A-BEWACHV", "2026-12-27");
+    expect(bewachv?.wert).toBeNull();
+    expect(bewachv?.pruefstatus).toBe("vorlaeufig");
+    expect(bewachv?.hinweis).toMatch(/§ 21 Abs\. 4 BewachV/);
+    expect(bewachv?.hinweis).toMatch(/3\. auf die Entstehung folgenden Kalenderjahres/);
+    expect(bewachv?.hinweis).toMatch(/Beschäftigungsverhältnis endete/);
   });
 
   it("liefert konsistente Zählsummen in auditZusammenfassung()", () => {

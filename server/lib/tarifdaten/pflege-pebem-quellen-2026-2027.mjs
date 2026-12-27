@@ -419,6 +419,30 @@ export const PEBEM_INACCESSIBLE_DOKUMENTE = Object.freeze([
 ]);
 
 /**
+ * Abgrenzung zu Krankenhaus-Personalvorgaben 2026 (SGB V / PpUGV / PPBV):
+ * Betrifft ausschließlich Krankenhäuser, nicht vollstationäre Pflegeeinrichtungen
+ * nach § 113c SGB XI (rein faktischer Verweis ohne Rechenwirkung).
+ */
+export const PEBEM_KRANKENHAUS_ABGRENZUNG_2026 = Object.freeze({
+  nichtBetroffenS113c: true,
+  stand: PEBEM_QUELLEN_STAND,
+  ppbvPpr20: Object.freeze({
+    status: "aufgehoben",
+    aufgehobenAb: "2026-07-30",
+    rechtsgrundlage: "GKV-Beitragssatzstabilisierungsgesetz (§ 137k SGB V auf Generalklausel reduziert; §§ 137l–137n SGB V gestrichen)",
+    hinweis: "Pflegepersonalbemessungsverordnung (PPBV / PPR 2.0) ab 30.07.2026 aufgehoben; betrifft nur Krankenhäuser (SGB V), keine Auswirkung auf § 113c SGB XI.",
+  }),
+  ppugv7AendV: Object.freeze({
+    status: "in_kraft",
+    bgbl: "BGBl. 2026 I Nr. 334",
+    verkuendetAm: "2026-11-09",
+    inkraftAb: "2026-11-10",
+    url: "https://www.recht.bund.de/eli/bund/bgbl-1/2026/334",
+    inhalt: "Anpassung von § 6 Abs. 4 Satz 2 PpUGV sowie der Anlage zu § 3 Abs. 1 PpUGV (aG-DRG-System 2026 Indikatoren-DRGs); PpUGV bleibt für Krankenhäuser verbindlich und durchsetzbar.",
+  }),
+});
+
+/**
  * 8-Felder-Betreiberpaket-Eintrag (ohne Geheimnisse) für PB-35 Pflege/PeBeM.
  */
 export const PEBEM_BETREIBERPAKET_OFFEN = Object.freeze([

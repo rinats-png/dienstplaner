@@ -358,7 +358,7 @@ html[data-v4-aktiv] body {
   :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled),
   :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):hover:not(:disabled),
   :root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:not(:disabled),
-  :root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:hover:not(:disabled) { background-color: var(--v4-accent); background-image: none; color: var(--v4-auf-akzent); filter: none; opacity: 1; }
+  :root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:hover:not(:disabled) { background-color: var(--v4-accent); background-image: none; color: var(--v4-auf-akzent); filter: none; opacity: 1; transition: none; }
 }
 
 /* Erhöhter Kontrast (System): opak, ohne Weichzeichner und ohne Schatten. */
@@ -383,7 +383,7 @@ html[data-v4-aktiv] body {
   :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled),
   :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):hover:not(:disabled),
   :root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:not(:disabled),
-  :root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:hover:not(:disabled) { background-color: var(--v4-accent); background-image: none; color: var(--v4-auf-akzent); border-color: var(--v4-line-stark); box-shadow: none; filter: none; opacity: 1; }
+  :root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:hover:not(:disabled) { background-color: var(--v4-accent); background-image: none; color: var(--v4-auf-akzent); border-color: var(--v4-line-stark); box-shadow:none; filter: none; opacity: 1; transition: none; }
   .c15-hintergrund, html[data-v4-aktiv] body { background-image: none; }
 }
 
