@@ -24,6 +24,7 @@ import { dim_ } from "../../regelwerk.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
 import { KiFehler } from "../fehler.mjs";
+import { sperrlisteBilden, textPruefen } from "../leckpruefung.mjs";
 import { befundErklaeren, MIT_WORTLAUT, ERKLAERER_PERSONEN } from "./erklaerer.mjs";
 import { ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
 
@@ -576,11 +577,13 @@ export function gutachtenGegenrechnung(a) {
   }
 }
 
-/** Optionaler KI-Entwurf über den injizierten Dispatcher. Fail-closed: ohne offenes Gate, bei Fehler oder unvollständiger Kennzeichnung null. */
-async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFreigabe) {
+/** Optionaler KI-Entwurf über den injizierten Dispatcher. Fail-closed: ohne offenes Gate, bei Fehler, unvollständiger Kennzeichnung, Sperrlisten-Treffer oder Gegenrechnungsabweichung null. */
+async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFreigabe, m, heute, rohMandant) {
   try {
     const st = dispatcher.status();
     if (!st || st.bereit !== true) return null;
+    const fakten = gutachtenKennzahlenGeprueft(m, ym, heute);
+    if (!fakten) return null;
     const [j, mo] = ym.split("-").map(Number);
     const von = `${ym}-01`;
     const bis = `${ym}-${String(dim_(j, mo - 1)).padStart(2, "0")}`;
@@ -599,6 +602,12 @@ async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFre
     const text = e.status === "fertig" && istObj(e.ergebnis) && typeof e.ergebnis.text === "string" ? e.ergebnis.text.trim() : "";
     const k = e.kennzeichnung;
     if (!text || !gutachtenTextZulaessig(text) || !istObj(k) || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) return null;
+    if (gutachtenGegenrechnung({ ausgabe: { text }, paket: { funktion: "F18", zeitraum: { von, bis }, fakten } }).ok !== true) return null;
+    const rohBasis = istObj(rohMandant) && ((rohMandant.id === undefined && m.id === undefined) || String(rohMandant.id) === String(m.id))
+      ? rohMandant
+      : m;
+    const sperrliste = sperrlisteBilden(rohBasis, { raum: sitzung.bestand });
+    if (!textPruefen(text, sperrliste).ok) return null;
     return {
       verfuegbar: true,
       text,
@@ -613,6 +622,7 @@ async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFre
  * @param {{ sitzung: { rolle: string, person: string, bestand: string, betrieb?: number|string, demo?: boolean, nurSicherung?: boolean, intelligence?: boolean, platzhalter?: boolean }, anfrage: any, heute: string,
  *   ladeBestand: (raum: string) => any|Promise<any>, freigegeben: boolean,
  *   dispatcher?: { status: () => any, ausfuehren: Function } | null,
+ *   rohMandant?: any,
  *   creditsFreigabe?: number }} o  Die Schalter prüft der Aufrufer (`freigegeben`).
  */
 export async function begutachten(o) {
@@ -637,6 +647,6 @@ export async function begutachten(o) {
   const basis = { funktion: "F18", quelle: "berechnet", ym: a.ym, hinweis: GUTACHTEN_HINWEIS, transparenz: GUTACHTEN_TRANSPARENZ,
     ...mitTagesdatum(o.heute, () => mitMerkmalen(() => false, () => gutachtenText(m, a.ym))) };
   if (basis.leer || fremdeSitzung(sitzung) || !istDispatcher(o.dispatcher)) return basis;
-  const zusammenfassung = await gutachtenZusammenfassungHolen(o.dispatcher, sitzung, a.ym, creditsFreigabe);
+  const zusammenfassung = await gutachtenZusammenfassungHolen(o.dispatcher, sitzung, a.ym, creditsFreigabe, m, o.heute, o.rohMandant);
   return zusammenfassung ? { ...basis, zusammenfassung } : basis;
 }

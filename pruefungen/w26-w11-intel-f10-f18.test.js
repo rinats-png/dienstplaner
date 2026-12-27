@@ -282,7 +282,7 @@ describe("54-F15, 54-F18 & 55-F7A: Kern- und UI-Pflichtkennzeichnung", () => {
     expect(ctxSrc).toContain("export function dispatcherBruecke(");
   });
 
-  it("54-F18: begutachten verwirft überlange Texte (>4000 Zeichen); GutachtenText prüft Kennzeichnung strikt", async () => {
+  it("54-F18: begutachten verwirft überlange Texte (>4000 Zeichen), Klarnamen und unbelegte Zahlen; GutachtenText prüft Kennzeichnung strikt", async () => {
     const d = fakeDispatcher(async () => fertig("g".repeat(4001)));
     const r = await begutachten({
       sitzung: { rolle: "leitung", person: "lt", bestand: "r-f18", betrieb: 0 },
@@ -293,6 +293,26 @@ describe("54-F15, 54-F18 & 55-F7A: Kern- und UI-Pflichtkennzeichnung", () => {
       dispatcher: d,
     });
     expect(r.zusammenfassung).toBeUndefined();
+
+    const rPii = await begutachten({
+      sitzung: { rolle: "leitung", person: "lt", bestand: "r-f18", betrieb: 0 },
+      anfrage: { ym: YM },
+      heute: HEUTE,
+      ladeBestand: async () => ({ version: 9, mandanten: [betrieb("m-f18", { kiSteuerung: kiAn(["F18"]) })] }),
+      freigegeben: true,
+      dispatcher: fakeDispatcher(async () => fertig("Hinweis zu Vorm1 Nachm1 im Plan.")),
+    });
+    expect(rPii.zusammenfassung).toBeUndefined();
+
+    const rZahl = await begutachten({
+      sitzung: { rolle: "leitung", person: "lt", bestand: "r-f18", betrieb: 0 },
+      anfrage: { ym: YM },
+      heute: HEUTE,
+      ladeBestand: async () => ({ version: 9, mandanten: [betrieb("m-f18", { kiSteuerung: kiAn(["F18"]) })] }),
+      freigegeben: true,
+      dispatcher: fakeDispatcher(async () => fertig("Es gibt 99999 kritische Konflikte.")),
+    });
+    expect(rZahl.zusammenfassung).toBeUndefined();
 
     const html = renderToStaticMarkup(h(GutachtenText, {
       ergebnis: {
@@ -359,6 +379,31 @@ describe("54-F15, 54-F18 & 55-F7A: Kern- und UI-Pflichtkennzeichnung", () => {
       maskiertesPaket: paket,
     })).resolves.toMatchObject({ zusammenfassung: { verfuegbar: false } });
     expect(dDemo.ausfuehren).not.toHaveBeenCalled();
+
+    const dPii = fakeDispatcher(async () => fertig("Spalte passt zu Vorm1 Nachm1."));
+    await expect(altplanVorschau({
+      sitzung: { rolle: "leitung", person: "lt", bestand: "r-f7a", betrieb: 0 },
+      anfrage: { zeilen: [{ personalnummer: "910001", datum: "2099-03-04", kuerzel: "F" }] },
+      heute: HEUTE,
+      ladeBestand: async () => ({ version: 9, mandanten: [m] }),
+      schalter: AN,
+      funktionenFreigegeben: ["F7A"],
+      dispatcher: dPii,
+      maskiertesPaket: paket,
+    })).resolves.toMatchObject({ zusammenfassung: { verfuegbar: false } });
+
+    const dInvalidSp = fakeDispatcher(async () => fertig("Spaltenstruktur erkannt."));
+    await expect(altplanVorschau({
+      sitzung: { rolle: "leitung", person: "lt", bestand: "r-f7a", betrieb: 0 },
+      anfrage: { zeilen: [{ personalnummer: "910001", datum: "2099-03-04", kuerzel: "F" }] },
+      heute: HEUTE,
+      ladeBestand: async () => ({ version: 9, mandanten: [m] }),
+      schalter: AN,
+      funktionenFreigegeben: ["F7A"],
+      dispatcher: dInvalidSp,
+      maskiertesPaket: paket,
+      sperrliste: null,
+    })).resolves.toMatchObject({ zusammenfassung: { verfuegbar: false } });
 
     auswertungSchalterSetzen({ altplanVorschau: true });
     const sitz = { person: { id: "lt", rolle: "leitung" }, mandant: m };

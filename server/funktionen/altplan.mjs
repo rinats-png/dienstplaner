@@ -158,6 +158,7 @@ export async function altplanBehandeln(req, optionen = {}) {
       schalter: { prozess: () => "an", laufzeit: () => "an" }, funktionenFreigegeben: ["F7A"],
       dispatcher,
       maskiertesPaket: JSON.stringify(maskiert.paket),
+      ...(dispatcher ? { sperrliste: sperrlisteBilden(vorMandant, { raum: s.bestand }) } : {}),
     });
     /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter, Betriebssteuerung und Credit-Sperre erneut prüfen (fail-closed). */
     if (vorschau.zusammenfassung && vorschau.zusammenfassung.verfuegbar === true) {
