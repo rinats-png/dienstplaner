@@ -312,9 +312,19 @@ describe("W02a 54-F12 · Fail-closed Gates (ohne Live-Gates zu verändern)", () 
     await B.bestandSchreiben(store, "raum-a", { version: 9, mandanten: [mA1, mA2] }, { durch: "Wave32Restore" });
     const bestAn = await getApi("/api/bestand", tokens.ltA1);
     expect(bestAn.data.leitstandNachtlauf).toBe(true);
+    expect(bestAn.data.leitstandNachtlaufF11).toBe(true);
+    expect(bestAn.data.leitstandNachtlaufF4).toBe(true);
+    const bestPl = await getApi("/api/bestand", tokens.plA1);
+    expect(bestPl.data.leitstandNachtlauf).toBe(true);
+    expect(bestPl.data.leitstandNachtlaufF11).toBe(true);
+    expect(bestPl.data.leitstandNachtlaufF4).toBeUndefined();
     expect((await getApi("/api/bestand", tokens.maA1)).data.leitstandNachtlauf).toBeUndefined();
+    expect((await getApi("/api/bestand", tokens.maA1)).data.leitstandNachtlaufF11).toBeUndefined();
+    expect((await getApi("/api/bestand", tokens.maA1)).data.leitstandNachtlaufF4).toBeUndefined();
     schalterSetzen({ CENTRIC_KI_MODUS: undefined });
     expect((await getApi("/api/bestand", tokens.ltA1)).data.leitstandNachtlauf).toBeUndefined();
+    expect((await getApi("/api/bestand", tokens.ltA1)).data.leitstandNachtlaufF11).toBeUndefined();
+    expect((await getApi("/api/bestand", tokens.ltA1)).data.leitstandNachtlaufF4).toBeUndefined();
   });
 });
 
@@ -546,6 +556,21 @@ describe("W02a 54-F12 · Crystal-1.5-UI & Client-Helper", () => {
       nachtlaufStart: { status: "fehler", fehler: "Der gespeicherte KI-Entwurf ist derzeit nicht verfügbar." },
     }));
     expect(fehlerHtml).toContain("Der gespeicherte KI-Entwurf ist derzeit nicht verfügbar.");
+
+    auswertungSchalterSetzen({ leitstandHinweise: true, leitstandNachtlauf: true, leitstandNachtlaufF11: true, leitstandNachtlaufF4: true });
+    const ltAlleHtml = renderToStaticMarkup(h(LeitstandHinweise, { sitz: sitz("leitung") }));
+    expect(ltAlleHtml).toContain('data-nachtlauf-funktion="F12"');
+    expect(ltAlleHtml).toContain('data-nachtlauf-funktion="F11"');
+    expect(ltAlleHtml).toContain('data-nachtlauf-funktion="F4"');
+    const plAlleHtml = renderToStaticMarkup(h(LeitstandHinweise, { sitz: sitz("planer") }));
+    expect(plAlleHtml).toContain('data-nachtlauf-funktion="F12"');
+    expect(plAlleHtml).toContain('data-nachtlauf-funktion="F11"');
+    expect(plAlleHtml).not.toContain('data-nachtlauf-funktion="F4"');
+    auswertungSchalterSetzen({ leitstandHinweise: true, leitstandNachtlaufF11: true });
+    const nurF11Html = renderToStaticMarkup(h(LeitstandHinweise, { sitz: sitz("planer") }));
+    expect(nurF11Html).toContain("F11 · Frühwarnungen");
+    expect(nurF11Html).toContain('data-nachtlauf-funktion="F11"');
+    expect(nurF11Html).not.toContain('data-nachtlauf-funktion="F12"');
   });
 
   it("Client-Helper ruft GET /api/leitstand-hinweise mit no-store auf und reicht Status/Code durch", async () => {

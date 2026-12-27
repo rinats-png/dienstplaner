@@ -17,6 +17,13 @@
   gap: 8px;
 }
 
+.c15-nl-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .c15-nl-titel {
   color: var(--v4-text);
   font-size: 13.5px;

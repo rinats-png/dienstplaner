@@ -296,4 +296,51 @@ describe("W-OP-69: Deterministische F8-Schichtmodell-Analyse in Modellvergleich"
     await u.warte();
     expect(u.f8Karte()).toBeNull();
   });
+
+  it("rendert validierte KI-Erklärung (54-F8) gekennzeichnet und escaped; weist ungültige Kennzeichnung ab", async () => {
+    const mitKi = {
+      ...F8_OK_ANTWORT,
+      erklaerung: {
+        verfuegbar: true,
+        quelle: "gemini",
+        text: "<script>alert(1)</script> Zyklus weist 1 Rückwärtswechsel auf.",
+        kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
+        saetze: F8_OK_ANTWORT.bewertung,
+      },
+    };
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(jsonAntwort(mitKi))));
+    const uOk = aufbau(erstelleSitz({ rolle: "leitung" }));
+    try {
+      uOk.rendere();
+      await uOk.warte();
+      const ki = finde(uOk.f8Karte(), (n) => n.props["data-f8-erklaerung"] === "gemini")[0];
+      expect(ki).toBeTruthy();
+      const t = textVon(ki);
+      expect(t).toContain("KI-Entwurf · nicht veröffentlicht");
+      expect(t).toContain("geprüft");
+      expect(t).toContain("Zyklus weist 1 Rückwärtswechsel auf.");
+    } finally {
+      uOk.unmount();
+    }
+
+    for (const badKz of [
+      { kiGestuetzt: true, entwurf: true, veroeffentlicht: true, geprueft: true },
+      { kiGestuetzt: false, entwurf: true, veroeffentlicht: false, geprueft: true },
+      { kiGestuetzt: true, entwurf: false, veroeffentlicht: false, geprueft: true },
+    ]) {
+      vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(jsonAntwort({
+        ...F8_OK_ANTWORT,
+        erklaerung: { verfuegbar: true, quelle: "gemini", text: "DarfNichtErscheinen", kennzeichnung: badKz },
+      }))));
+      const uBad = aufbau(erstelleSitz({ rolle: "leitung" }));
+      try {
+        uBad.rendere();
+        await uBad.warte();
+        expect(finde(uBad.f8Karte(), (n) => n.props["data-f8-erklaerung"] === "gemini")).toHaveLength(0);
+        expect(textVon(uBad.f8Karte())).not.toContain("DarfNichtErscheinen");
+      } finally {
+        uBad.unmount();
+      }
+    }
+  });
 });

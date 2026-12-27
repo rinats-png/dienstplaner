@@ -2867,13 +2867,16 @@ async function behandeln(req, context, ctx) {
         /* Auswertungskarten der Oberfläche: nur Kennzeichen (Leitung; Hinweise auch Planung); Inhalt und Rechte beim jeweiligen Weg. */
         ...(s.rolle === "leitung" && s.demo !== true && vorgabenProbelaufAn() ? { vorgabenProbelauf: true } : {}),
         ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && leitstandHinweiseAn() ? { leitstandHinweise: true } : {}),
-        /* 54-F12: Nur ein Kennzeichen für die Anzeige gespeicherter KI-Nachtlauf-Entwürfe; Rechte und Gates prüft GET /api/leitstand-hinweise selbst. */
+        /* 54-F12/F11/F4: Nur Kennzeichen für die Anzeige gespeicherter KI-Nachtlauf-Entwürfe; Rechte und Gates prüft GET /api/leitstand-hinweise selbst. */
         ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && s.nurSicherung !== true
           && s.intelligence !== true && s.platzhalter !== true
           && leitstandHinweiseAn() && process.env.CENTRIC_KI_MODUS === "an"
           && !!eigenerBestandG && !kiNotschalterGreift(s.bestand, eigenerBestandG.id)
-          && kiBetriebsEntscheidung(eigenerBestandG.einstellungen, "F12") === "OK"
-          ? { leitstandNachtlauf: true } : {}),
+          ? {
+            ...(kiBetriebsEntscheidung(eigenerBestandG.einstellungen, "F12") === "OK" ? { leitstandNachtlauf: true } : {}),
+            ...(kiBetriebsEntscheidung(eigenerBestandG.einstellungen, "F11") === "OK" ? { leitstandNachtlaufF11: true } : {}),
+            ...(s.rolle === "leitung" && kiBetriebsEntscheidung(eigenerBestandG.einstellungen, "F4") === "OK" ? { leitstandNachtlaufF4: true } : {}),
+          } : {}),
         /* 21.01: Server-Master der Ausfallkette (CENTRIC_AUSFALLKETTE_AN) — nur ein Kennzeichen für die Karte der Einstellungen; der Betriebs-Opt-in bleibt davon unabhängig. */
         ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && AUSFALLKETTE_AN === true ? { ausfallketteMaster: true } : {}),
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && einsatzAuswertungAn()

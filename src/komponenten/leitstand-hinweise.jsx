@@ -59,14 +59,27 @@ function NachtlaufEntwurfInhalt({ ergebnis }) {
   );
 }
 
-function NachtlaufEntwurf({ api, start = null }) {
-  const [zustand, setZustand] = useState(start);
-  const [laeuft, setLaeuft] = useState(false);
+const NACHTLAUF_META = Object.freeze({
+  F12: Object.freeze({ titel: "F12 · Abschluss-Assistent", knopf: "KI-Entwurf laden" }),
+  F11: Object.freeze({ titel: "F11 · Frühwarnungen", knopf: "F11-Entwurf laden" }),
+  F4: Object.freeze({ titel: "F4 · Wochenbriefing", knopf: "F4-Entwurf laden" }),
+});
 
-  const laden = async () => {
+function NachtlaufEntwurf({ api, start = null, funktionen = ["F12"] }) {
+  const [zustand, setZustand] = useState(start);
+  const [aktivFunktion, setAktivFunktion] = useState(
+    start && start.ergebnis && Object.hasOwn(NACHTLAUF_META, start.ergebnis.funktion)
+      ? start.ergebnis.funktion
+      : (funktionen[0] || "F12"),
+  );
+  const [laeuft, setLaeuft] = useState(false);
+  const meta = NACHTLAUF_META[aktivFunktion] || NACHTLAUF_META.F12;
+
+  const laden = async (funktion) => {
+    setAktivFunktion(funktion);
     setLaeuft(true);
     try {
-      const daten = await api.leitstandNachtlauf({ funktion: "F12" });
+      const daten = await api.leitstandNachtlauf({ funktion });
       setZustand({ status: "geladen", ergebnis: daten && daten.ergebnis ? daten.ergebnis : null });
     } catch (e) {
       const nachricht = e && e.status === 503
@@ -79,10 +92,23 @@ function NachtlaufEntwurf({ api, start = null }) {
   };
 
   return (
-    <section className="c15-nl-abschnitt" aria-label="Gespeicherter KI-Nachtlauf-Entwurf (Abschluss-Assistent)" data-leitstand-nachtlauf>
+    <section className="c15-nl-abschnitt" aria-label={`Gespeicherter KI-Nachtlauf-Entwurf (${meta.titel})`} data-leitstand-nachtlauf>
       <div className="c15-nl-kopf">
-        <strong className="c15-nl-titel">Gespeicherter KI-Entwurf (F12 · Abschluss-Assistent)</strong>
-        <Btn size="sm" disabled={laeuft} onClick={laden}>KI-Entwurf laden</Btn>
+        <strong className="c15-nl-titel">{`Gespeicherter KI-Entwurf (${meta.titel})`}</strong>
+        <div className="c15-nl-aktionen">
+          {funktionen.map((f) => (
+            <Btn
+              key={f}
+              size="sm"
+              disabled={laeuft}
+              aria-pressed={aktivFunktion === f}
+              data-nachtlauf-funktion={f}
+              onClick={() => laden(f)}
+            >
+              {NACHTLAUF_META[f].knopf}
+            </Btn>
+          ))}
+        </div>
       </div>
       {laeuft && <p className="c15-nl-leer" role="status">Gespeicherter KI-Entwurf wird geladen …</p>}
       {!laeuft && zustand && zustand.status === "geladen" && <NachtlaufEntwurfInhalt ergebnis={zustand.ergebnis} />}
@@ -128,6 +154,12 @@ function Karte({ api, start, nachtlaufStart, leitung }) {
     finally { setLaeuft(false); }
   };
 
+  const nachtlaufFunktionen = [
+    ...(auswertungAn("leitstandNachtlauf") ? ["F12"] : []),
+    ...(auswertungAn("leitstandNachtlaufF11") ? ["F11"] : []),
+    ...(leitung && auswertungAn("leitstandNachtlaufF4") ? ["F4"] : []),
+  ];
+
   return (
     <Card className="kachel-karte auswertung-karte" data-leitstand-hinweise>
       <div className="kachel-karte-kopf"><strong>Leitstand-Hinweise · Hinweise auf Abruf</strong></div>
@@ -142,6 +174,6 @@ function Karte({ api, start, nachtlaufStart, leitung }) {
       {laeuft && <p role="status">Wird berechnet …</p>}
       {ergebnis && <Ergebnis e={ergebnis} />}
       {fehler && <p role="alert">{fehler}</p>}
-      {auswertungAn("leitstandNachtlauf") && <NachtlaufEntwurf api={api} start={nachtlaufStart} />}
+      {nachtlaufFunktionen.length > 0 && <NachtlaufEntwurf api={api} start={nachtlaufStart} funktionen={nachtlaufFunktionen} />}
     </Card>);
 }
