@@ -94,8 +94,15 @@ export function geminiDeveloperApiBereitschaft(env = {}, jetzt = Date.now) {
       "SCHLUESSEL_HINTERLEGT",
       e.schluesselOk ? "PASS" : "FAIL",
       e.schluesselOk
-        ? "API-Schlüssel formal vorhanden (Wert wird nie ausgegeben)."
-        : "API-Schlüssel fehlt oder erfüllt Mindestanforderung nicht.",
+        ? "API-Schlüssel formal hinterlegt, aber offline nicht beim Anbieter authentifiziert (Wert wird nie ausgegeben)."
+        : e.schluesselFormatFehler
+          ? "API-Schlüssel vorgesehen, gesetzter Wert erfüllt Mindestanforderung nicht (Wert wird nie ausgegeben)."
+          : "API-Schlüssel vorgesehen, noch nicht hinterlegt.",
+    ),
+    punkt(
+      "SCHLUESSEL_AUTHENTIFIZIERT",
+      "NOT_RUN",
+      "Authentifizierungsnachweis beim Anbieter wurde offline nicht ausgeführt (hinterlegt ≠ authentifiziert; kein bezahlter Aufruf erfolgt).",
     ),
     punkt(
       "BASIS_URL_GUELTIG",
@@ -186,6 +193,10 @@ export function geminiDeveloperApiBereitschaft(env = {}, jetzt = Date.now) {
     schema: "centric-w112-gemini-developer-api/v1",
     bereit,
     gateOffen,
+    schluesselStatus: status.schluesselStatus,
+    schluesselFormatFehler: status.schluesselFormatFehler,
+    authentifiziert: status.authentifiziert,
+    authentifizierungStatus: status.authentifizierungStatus,
     protokoll: status.protokoll,
     profil: status.profil,
     datenschutzModus: status.datenschutzModus,

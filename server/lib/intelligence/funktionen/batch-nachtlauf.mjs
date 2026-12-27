@@ -363,7 +363,7 @@ export function erzeugeBatchNachtlauf(o) {
   async function laufen(a) {
     const bericht = { eingeplant: 0, uebersprungen: 0, fertig: 0, offen: 0, aufgegeben: 0, entfallen: 0, abbruch: /** @type {string | null} */ (null) };
     if (!gatewayAn(schalter)) return Object.freeze({ ...bericht, abbruch: "KI_AUS" });
-    if (!a || typeof a.heute !== "string" || !TAG.test(a.heute) || typeof a.betriebe !== "function") return Object.freeze({ ...bericht, abbruch: "KI_EINGABE" });
+    if (!a || !kalenderTagGueltig(a.heute) || typeof a.betriebe !== "function") return Object.freeze({ ...bericht, abbruch: "KI_EINGABE" });
     let liste;
     try { liste = [...(await a.betriebe())]; } catch { return Object.freeze({ ...bericht, abbruch: "KI_INTERN" }); }
     if (liste.length > NACHTLAUF_GRENZEN.betriebeMax) liste = liste.slice(0, NACHTLAUF_GRENZEN.betriebeMax);
