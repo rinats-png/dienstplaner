@@ -430,3 +430,172 @@ describe("Wave-26 WP-48.9: personalnummer, schutzdurchsetzung & scherben parity"
     expect(mitVorab).toEqual(ref);
   });
 });
+
+describe("Wave-26 WP-48.9: REV-16-WP48 regression tests", () => {
+  it("does not resurrect omitted SPAETE_FELDER (istEingefroren) from warm geteilt cache (Critical #1)", async () => {
+    const b = probeBestand({ personen: 2, monate: 1 });
+    const z = zerlegen(b);
+    const s1 = z.scherben.get("m-w26::2026-01");
+    const shard = Object.freeze({
+      mandantId: s1.mandantId,
+      monat: s1.monat,
+      felder: Object.freeze({
+        abweichungen: Object.freeze({ ...s1.felder.abweichungen }),
+        erfassung: Object.freeze({ ...s1.felder.erfassung }),
+        einstempeln: Object.freeze({ ...s1.felder.einstempeln }),
+      }),
+    });
+    tiefGefrorenMerken(shard.felder.abweichungen);
+    tiefGefrorenMerken(shard.felder.erfassung);
+    tiefGefrorenMerken(shard.felder.einstempeln);
+    tiefGefrorenMerken(shard.felder);
+    tiefGefrorenMerken(shard);
+
+    const kernMit = structuredClone(z.kern);
+    kernMit.mandanten[0].istEingefroren = {};
+    const kernOhne = structuredClone(z.kern);
+    delete kernOhne.mandanten[0].istEingefroren;
+
+    let phase = 1;
+    const mock = {
+      async get() { return null; },
+      async list() { return { blobs: [{ key: "scherbe:r-rev16-c1:m-w26:2026-01" }] }; },
+      async getWithMetadata(k) {
+        if (k === kernSchluessel("r-rev16-c1")) {
+          const data = phase === 1 ? kernMit : kernOhne;
+          return { data, metadata: { stand: phase, epoche: "abcdef0123456789" }, etag: `"k${phase}"`, inhalt: `k${phase}`, bytes: 100 };
+        }
+        if (k === "scherbe:r-rev16-c1:m-w26:2026-01") {
+          return { data: shard, metadata: {}, etag: '"s1"', inhalt: "s1", bytes: 100 };
+        }
+        return null;
+      },
+    };
+
+    B.geteilterStandLeeren();
+    const g1 = await B.bestandLesenGeteilt(mock, "r-rev16-c1");
+    expect(Object.hasOwn(g1.bestand.mandanten[0], "istEingefroren")).toBe(true);
+
+    phase = 2;
+    const g2Warm = await B.bestandLesenGeteilt(mock, "r-rev16-c1");
+    B.geteilterStandLeeren();
+    const g2Cold = await B.bestandLesenGeteilt(mock, "r-rev16-c1");
+
+    expect(Object.hasOwn(g2Cold.bestand.mandanten[0], "istEingefroren")).toBe(false);
+    expect(Object.hasOwn(g2Warm.bestand.mandanten[0], "istEingefroren")).toBe(false);
+    expect(jsonText(g2Warm.bestand)).toBe(jsonText(g2Cold.bestand));
+
+    // Direct zusammensetzenSchritte guard even if caller supplies vorab with istEingefroren
+    const vorab = new Map([["m-w26", { istEingefroren: Object.freeze({}) }]]);
+    const direkt = synchron(zusammensetzenSchritte(kernOhne, [shard], vorab));
+    expect(Object.hasOwn(direkt.mandanten[0], "istEingefroren")).toBe(false);
+  });
+
+  it("serializes non-object truthy shard field abweichungen=\"abc\" identically to JSON.stringify (Critical #2)", async () => {
+    const b = probeBestand({ personen: 1, monate: 1 });
+    const z = zerlegen(b);
+    const kern = structuredClone(z.kern);
+    kern.mandanten[0].abweichungen = {};
+    kern.mandanten[0].erfassung = {};
+    kern.mandanten[0].einstempeln = {};
+
+    const shard = Object.freeze({
+      mandantId: "m-w26",
+      monat: "2026-01",
+      felder: Object.freeze({
+        abweichungen: "abc",
+        erfassung: Object.freeze({}),
+        einstempeln: Object.freeze({}),
+      }),
+    });
+    tiefGefrorenMerken(shard.felder.erfassung);
+    tiefGefrorenMerken(shard.felder.einstempeln);
+    tiefGefrorenMerken(shard.felder);
+    tiefGefrorenMerken(shard);
+
+    const mock = {
+      async get(k) {
+        if (k === "stand:r-rev16-c2:aktuell") return { nr: 1, epoche: "abcdef0123456789" };
+        if (k === "stand:r-rev16-c2:1") return { abdruecke: { kern: "0".repeat(32), "m-w26::2026-01": "1".repeat(32) } };
+        return null;
+      },
+      async list() { return { blobs: [{ key: "scherbe:r-rev16-c2:m-w26:2026-01" }] }; },
+      async getWithMetadata(k) {
+        if (k === kernSchluessel("r-rev16-c2")) {
+          return { data: kern, metadata: { stand: 1, epoche: "abcdef0123456789" }, etag: '"k1"', inhalt: "k1", bytes: 100 };
+        }
+        if (k === "scherbe:r-rev16-c2:m-w26:2026-01") {
+          return { data: shard, metadata: {}, etag: '"s1"', inhalt: "s1", bytes: 100 };
+        }
+        return null;
+      },
+    };
+
+    B.geteilterStandLeeren();
+    const g = await B.bestandLesenGeteilt(mock, "r-rev16-c2");
+    const abw = g.bestand.mandanten[0].abweichungen;
+    expect(JSON.stringify(abw)).toBe('{"0":"a","1":"b","2":"c"}');
+    expect(jsonText(abw)).toBe('{"0":"a","1":"b","2":"c"}');
+    expect(await inHaeppchen(jsonBytesSchritte(abw))).toBe(Buffer.byteLength('{"0":"a","1":"b","2":"c"}', "utf8"));
+
+    const ausw = await B.unterRaumsperre("r-rev16-c2", () =>
+      B.bestandLesenAuswahlStreng(mock, "r-rev16-c2", () => ["m-w26::2026-01"]));
+    const abwAusw = ausw.bestand.mandanten[0].abweichungen;
+    expect(JSON.stringify(abwAusw)).toBe('{"0":"a","1":"b","2":"c"}');
+    expect(jsonText(abwAusw)).toBe('{"0":"a","1":"b","2":"c"}');
+  });
+
+  it("rejects shallow-frozen changed shard objects in gleicheFeldScherben", async () => {
+    const b = probeBestand({ personen: 2, monate: 1 });
+    const z = zerlegen(b);
+    const s1Orig = z.scherben.get("m-w26::2026-01");
+
+    // Intentionally shallow-frozen (NOT marked via tiefGefrorenMerken)
+    const nested = { start: "06:00", ende: "14:00", bestaetigt: true, grund: "" };
+    const shallowErf = Object.freeze({ "p1|2026-01-02": nested });
+    expect(Object.isFrozen(shallowErf)).toBe(true);
+    expect(istTiefGefroren(shallowErf)).toBe(false);
+
+    const abw1 = Object.freeze({ ...s1Orig.felder.abweichungen });
+    const abw2 = Object.freeze({ ...s1Orig.felder.abweichungen, "p1|2026-01-02": "N" });
+    const empty = Object.freeze({});
+    for (const o of [abw1, abw2, empty]) tiefGefrorenMerken(o);
+
+    const s1Base = Object.freeze({
+      mandantId: s1Orig.mandantId,
+      monat: s1Orig.monat,
+      felder: Object.freeze({ abweichungen: abw1, erfassung: shallowErf, einstempeln: empty }),
+    });
+    const s1Mod = Object.freeze({
+      mandantId: s1Orig.mandantId,
+      monat: s1Orig.monat,
+      felder: Object.freeze({ abweichungen: abw2, erfassung: shallowErf, einstempeln: empty }),
+    });
+
+    let phase = 1;
+    const mock = {
+      async get() { return null; },
+      async list() { return { blobs: [{ key: "scherbe:r-rev16-sf:m-w26:2026-01" }] }; },
+      async getWithMetadata(k) {
+        if (k === kernSchluessel("r-rev16-sf")) {
+          return { data: structuredClone(z.kern), metadata: { stand: phase, epoche: "abcdef0123456789" }, etag: `"k${phase}"`, inhalt: `k${phase}`, bytes: 100 };
+        }
+        if (k === "scherbe:r-rev16-sf:m-w26:2026-01") {
+          const s = phase === 1 ? s1Base : s1Mod;
+          return { data: s, metadata: {}, etag: `"s1-${phase}"`, inhalt: `s1-${phase}`, bytes: 100 };
+        }
+        return null;
+      },
+    };
+
+    B.geteilterStandLeeren();
+    const g1 = await B.bestandLesenGeteilt(mock, "r-rev16-sf");
+    expect(Object.isFrozen(nested)).toBe(true);
+    expect(istTiefGefroren(shallowErf)).toBe(false);
+
+    phase = 2;
+    const g2 = await B.bestandLesenGeteilt(mock, "r-rev16-sf");
+    expect(g2.bestand.mandanten[0].erfassung).not.toBe(g1.bestand.mandanten[0].erfassung);
+    expect(g2.bestand.mandanten[0].abweichungen["p1|2026-01-02"]).toBe("N");
+  });
+});

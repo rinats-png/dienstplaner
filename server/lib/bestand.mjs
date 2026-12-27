@@ -229,6 +229,8 @@ function scherbeEintragVon(s) {
   let hatEigen = false;
   for (const feld of MONATSFELDER) {
     const inhalt = s.felder[feld];
+    if (inhalt !== undefined && inhalt !== null
+      && (typeof inhalt !== "object" || (Array.isArray(inhalt) && inhalt.length > 0))) rein = false;
     if (!inhalt || typeof inhalt !== "object") continue;
     const ks = Object.keys(inhalt);
     for (let i = 0; i < ks.length; i++) {
@@ -1008,7 +1010,7 @@ async function geteiltEinmal(store, raum) {
       for (const [mon, sch] of ms) {
         const f = sch.felder && sch.felder[feld];
         if (f && typeof f === "object" && !Array.isArray(f) && Object.keys(f).length > 0) nachMonat.set(mon, f);
-        else if (f && Array.isArray(f) && f.length > 0) feldReiheOk = false;
+        else if (f && (typeof f !== "object" || (Array.isArray(f) && f.length > 0))) feldReiheOk = false;
       }
       monatsTeileMerken(feldObj, nachMonat, { reihenfolgeGleich: feldReiheOk });
     }
@@ -1037,7 +1039,7 @@ function gleicheFeldScherben(scherben, alt, feld) {
     if (sch !== a) {
       const sf = sch.felder ? sch.felder[feld] : undefined;
       const af = a.felder ? a.felder[feld] : undefined;
-      if (sf !== af || (sf !== undefined && sf !== null && !Object.isFrozen(sf))) return false;
+      if (sf !== af || (sf !== undefined && sf !== null && !istTiefGefroren(sf))) return false;
     }
   }
   return true;
@@ -1060,6 +1062,8 @@ function vorabMonatsfelder(kernDaten, scherbenListe, vorher) {
     if (!scherben.length) continue;
     let map = null;
     for (const feld of MONATSFELDER) {
+      if (SPAETE_FELDER.has(feld) && !(feld in k)
+        && !scherben.some((s) => s.felder && s.felder[feld] && Object.keys(s.felder[feld]).length)) continue;
       if (!ohneMonatsBeitrag(k[feld]) || !alt.leer.has(feld) || !alt.felder[feld]) continue;
       if (!gleicheFeldScherben(scherben, alt, feld)) continue;
       if (!map) map = {};
@@ -2520,7 +2524,7 @@ async function auswahlLesen(store, raum, waehle) {
             for (const [mon, s] of ms) {
               const f = s.felder && s.felder[feld];
               if (f && typeof f === "object" && !Array.isArray(f) && Object.keys(f).length > 0) nachMonat.set(mon, f);
-              else if (f && Array.isArray(f) && f.length > 0) feldReiheOk = false;
+              else if (f && (typeof f !== "object" || (Array.isArray(f) && f.length > 0))) feldReiheOk = false;
             }
             Object.freeze(feldObj);
             monatsTeileMerken(feldObj, nachMonat, { reihenfolgeGleich: feldReiheOk });

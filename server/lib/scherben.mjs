@@ -219,12 +219,12 @@ export function* zusammensetzenSchritte(kern, scherbenListe, wiederverwendet = n
     const vorab = wiederverwendet ? wiederverwendet.get(m.id) : null;
     const zusammen = { ...m };
     for (const feld of MONATSFELDER) {
+      if (SPAETE_FELDER.has(feld) && !(feld in m)
+        && !meine.some((s) => s.felder && s.felder[feld] && Object.keys(s.felder[feld]).length)) continue;
       if (vorab && Object.hasOwn(vorab, feld)) {
         zusammen[feld] = vorab[feld];
         continue;
       }
-      if (SPAETE_FELDER.has(feld) && !(feld in m)
-        && !meine.some((s) => s.felder && s.felder[feld] && Object.keys(s.felder[feld]).length)) continue;
       const ziel = { ...(m[feld] || {}) };
       for (const s of meine) {
         const src = s.felder && s.felder[feld];

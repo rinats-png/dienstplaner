@@ -280,7 +280,7 @@ function* jsonWertSchritte(v, schreibe, stapel, z) {
       let teileOk = !!teile;
       if (teileOk) {
         for (const t of /** @type {Map<any, any>} */ (teile).values()) {
-          if (typeof t.toJSON === "function" || stapel.has(t)) { teileOk = false; break; }
+          if (typeof t.toJSON === "function" || t === v || stapel.has(t)) { teileOk = false; break; }
           const tp = Object.getPrototypeOf(t);
           if (tp !== Object.prototype && tp !== null) { teileOk = false; break; }
         }
