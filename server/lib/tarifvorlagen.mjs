@@ -25,11 +25,84 @@ import { sha256Hex } from "./monatsabschluss.mjs";
 import { ZUSCHLAGSARTEN } from "./zuschlagsbasis.mjs";
 import { zuschlagsregelnFehler } from "./zuschlagsregeln.mjs";
 import { AKTIVE_BRANCHEN_Z5 } from "./branchenkatalog.mjs";
+import { AVR_QUELLEN_STAND } from "./tarifdaten/avr-diakonie-quellen-2026-2027.mjs";
+import { BDSW_RECHERCHE_STAND } from "./tarifdaten/bdsw-quellen-2026-2027.mjs";
+import { BRANCHEN_REGELN_25_STAND } from "./tarifdaten/branchen-regeln-25-2026-2027.mjs";
+import { PEBEM_QUELLEN_STAND } from "./tarifdaten/pflege-pebem-quellen-2026-2027.mjs";
+
+export {
+  AVR_QUELLEN_STAND,
+  EPISTEMISCHE_STATUS as AVR_EPISTEMISCHE_STATUS,
+  AVR_MVG_EKD_REFERENZ,
+  AVR_DD_ANLAGEN_KATALOG,
+  AVR_TARIFVORLAGE_ABWEICHUNGEN,
+  AVR_REGIONEN,
+  avrDiakonieFuerRegion,
+  avrOffeneDokumente,
+} from "./tarifdaten/avr-diakonie-quellen-2026-2027.mjs";
+
+export {
+  BDSW_QUELLEN_SCHEMA,
+  BDSW_QUELLEN_VERSION,
+  BDSW_RECHERCHE_STAND,
+  BDSW_FUNKTIONS_ID,
+  EPISTEMISCHE_MARKER as BDSW_EPISTEMISCHE_MARKER,
+  BDSW_BUNDESLAENDER_CODES,
+  BDSW_BUNDESGESETZE,
+  BDSW_LAENDER_QUELLEN,
+  bdswQuellenFuerLand,
+  bdswOffeneDokumente,
+  bdswZusammenfassungJeLand,
+  bdswValidiereQuellenbestand,
+} from "./tarifdaten/bdsw-quellen-2026-2027.mjs";
+
+export {
+  BRANCHEN_REGELN_25_SCHEMA,
+  BRANCHEN_REGELN_25_SCHEMA_VERSION,
+  BRANCHEN_REGELN_25_VERSION,
+  BRANCHEN_REGELN_25_STAND,
+  AKTIVE_Z5_BRANCHENPAKETE_8,
+  EPISTEMISCHE_MARKER as BRANCHEN_REGELN_25_EPISTEMISCHE_MARKER,
+  SECHS_FELD_META_SCHLUESSEL,
+  ACHT_FELD_BETREIBERPAKET_SCHLUESSEL,
+  NICHT_OEFFENTLICHE_DOKUMENTE_6FELD,
+  GESETZLICHE_BASISWERTE_2026_2027,
+  REGELN_BRANCHEN_AUDIT_25,
+  Z5_PAKETE_AUDIT_8,
+  BETREIBERPAKET_PB35_REST_8FELD,
+  holeGesetzlichenWertAmStichtag,
+  regelnFuerPaket,
+  auditZusammenfassung,
+  pruefeBranchenRegeln25Stand,
+} from "./tarifdaten/branchen-regeln-25-2026-2027.mjs";
+
+export {
+  PEBEM_QUELLEN_STAND,
+  PEBEM_EPISTEMISCHE_MARKER,
+  PEBEM_BUNDESLAND_CODES,
+  PEBEM_RECHTSQUELLEN_2026_2027,
+  PEBEM_QUALIFIKATIONSSTUFEN,
+  PEBEM_BUNDESANHALTSWERTE_S113C,
+  PEBEM_S113C_ABSATZ_UEBERSICHT,
+  PEBEM_S43B_ABGRENZUNG,
+  PEBEM_AMBULANT_FN12_ABGRENZUNG,
+  PEBEM_BUNDESLAENDER_LRV_STATUS,
+  PEBEM_BUNDESVERSIONEN_2026_2027,
+  PEBEM_INACCESSIBLE_DOKUMENTE,
+  PEBEM_BETREIBERPAKET_OFFEN,
+} from "./tarifdaten/pflege-pebem-quellen-2026-2027.mjs";
+
+export const TARIFDATEN_QUELLEN_STAND = Object.freeze({
+  avrDiakonie: AVR_QUELLEN_STAND,
+  bdsw: BDSW_RECHERCHE_STAND,
+  branchenRegeln25: BRANCHEN_REGELN_25_STAND,
+  pebem: PEBEM_QUELLEN_STAND,
+});
 
 export { AKTIVE_BRANCHEN_Z5 };
 export const TARIF_FAMILIEN = Object.freeze(["bdsw", "avr-diakonie", "tvoed", "avr-caritas", "gesetzlich"]);
 export const BERECHNUNGSARTEN = Object.freeze(["prozent", "festbetrag_je_std", "unbekannt"]);
-export const BEZUGSBASEN = Object.freeze(["stundenlohn", "anlage9_104pct", "lg1_stundenlohn", "unbekannt"]);
+export const BEZUGSBASEN = Object.freeze(["stundenlohn", "anlage9_104pct", "anlage9_ueberstundenentgelt", "lg1_stundenlohn", "unbekannt"]);
 export const GELTUNG_FELDER = Object.freeze(["bundesland", "tarifgebiet", "traeger", "anlage", "regionalverband"]);
 export const GRUNDGERUEST_LABEL = "Grundgerüst (Tarifwerte kundenspezifisch / nach Verifizierung einzutragen)";
 export const UNBESTIMMT_WERT_LABEL = "unbestimmt / amtliche Fassung ausstehend";
@@ -1123,10 +1196,10 @@ export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
         aktiv: true,
         zeitraumVon: "21:00",
         zeitraumBis: "06:00",
-        bedingung: "Basis: festes Stundenentgelt nach Anlage 9 (104 % Basisstufe der jeweiligen EG)",
+        bedingung: "Basis: festes Stundenentgelt nach Anlage 9 (104 % Basisstufe der jeweiligen EG); § 20a Abs. 2 Unterabs. 1: Nachtarbeit e) steht nicht in der Ausschlussliste b)/c)/f)",
         bezugsbasis: "anlage9_104pct",
-        kumulativMitNacht: null,
-        quelle: "ARK.DD / AVR.DD § 20a i. V. m. § 9e Abs. 4 (öffentliche Registerabfrage 2026-12-22)",
+        kumulativMitNacht: true,
+        quelle: "ARK.DD / AVR.DD § 20a Abs. 1 Satz 2 Buchst. e & Abs. 2 i. V. m. § 9e Abs. 4 (Primärquellenregister 2026-12-27)",
         fundstelle: null,
         quellenUrl: null,
         gueltigAb: null,
@@ -1143,10 +1216,10 @@ export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
         aktiv: true,
         zeitraumVon: "00:00",
         zeitraumBis: "24:00",
-        bedingung: "Basis: Anlage 9 (104 % Basisstufe); Konkurrenzregel: grundsätzlich höchster Zuschlag (Nacht ggf. kumulativ)",
+        bedingung: "Basis: Anlage 9 (104 % Basisstufe); § 20a Abs. 2 Unterabs. 1: nur b) Sonntag, c) Feiertag und f) Samstag schließen sich gegenseitig aus (höchster Zuschlag); Nachtarbeit e) und Überstunden a) stehen nicht in dieser Ausschlussliste",
         bezugsbasis: "anlage9_104pct",
-        kumulativMitNacht: null,
-        quelle: "ARK.DD / AVR.DD § 20a (öffentliche Registerabfrage 2026-12-22)",
+        kumulativMitNacht: true,
+        quelle: "ARK.DD / AVR.DD § 20a Abs. 1 Satz 2 Buchst. b & Abs. 2 (Primärquellenregister 2026-12-27)",
         fundstelle: null,
         quellenUrl: null,
         gueltigAb: null,
@@ -1163,10 +1236,10 @@ export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
         aktiv: true,
         zeitraumVon: "00:00",
         zeitraumBis: "24:00",
-        bedingung: "werktags; für 24.12. & 31.12. besteht nach § 20a kein genereller eigener Zeitzuschlag",
+        bedingung: "werktags; im AVR.DD Bundesrahmen (§ 20a Buchst. d gestrichen) kein genereller eigener Zeitzuschlag für 24.12. & 31.12. — regionale Werke (z. B. AVR DWBO, BAT-KF, AVR-Wü, AVR.KW, AR-AVR Baden) sehen dagegen eigene Zuschläge vor",
         bezugsbasis: "anlage9_104pct",
-        kumulativMitNacht: null,
-        quelle: "ARK.DD / AVR.DD § 20a (öffentliche Registerabfrage 2026-12-22)",
+        kumulativMitNacht: true,
+        quelle: "ARK.DD / AVR.DD § 20a Abs. 1 Satz 2 Buchst. c aa & Abs. 2 (Primärquellenregister 2026-12-27)",
         fundstelle: null,
         quellenUrl: null,
         gueltigAb: null,
@@ -1183,10 +1256,10 @@ export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
         aktiv: true,
         zeitraumVon: "00:00",
         zeitraumBis: "24:00",
-        bedingung: "am Sonntag; Basis: Anlage 9 (104 % Basisstufe)",
+        bedingung: "am Sonntag; Basis: Anlage 9 (104 % Basisstufe); § 20a Abs. 2 Unterabs. 1: nur b)/c)/f) schließen sich gegenseitig aus, Nachtarbeit e) nicht",
         bezugsbasis: "anlage9_104pct",
-        kumulativMitNacht: null,
-        quelle: "ARK.DD / AVR.DD § 20a (öffentliche Registerabfrage 2026-12-22)",
+        kumulativMitNacht: true,
+        quelle: "ARK.DD / AVR.DD § 20a Abs. 1 Satz 2 Buchst. c bb & Abs. 2 (Primärquellenregister 2026-12-27)",
         fundstelle: null,
         quellenUrl: null,
         gueltigAb: null,
@@ -1203,10 +1276,10 @@ export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
         aktiv: true,
         zeitraumVon: "13:00",
         zeitraumBis: "21:00",
-        bedingung: "nicht bei regulärer Schicht- oder Wechselschichtarbeit",
+        bedingung: "Samstagsarbeit 13:00–21:00 Uhr gemäß § 20a Abs. 1 Satz 2 Buchst. f AVR.DD — ohne Schicht-/Wechselschicht-Ausschluss",
         bezugsbasis: "anlage9_104pct",
-        kumulativMitNacht: null,
-        quelle: "ARK.DD / AVR.DD § 20a (öffentliche Registerabfrage 2026-12-22)",
+        kumulativMitNacht: true,
+        quelle: "ARK.DD / AVR.DD § 20a Abs. 1 Satz 2 Buchst. f & Abs. 2 (Primärquellenregister 2026-12-27)",
         fundstelle: null,
         quellenUrl: null,
         gueltigAb: null,
@@ -1216,17 +1289,17 @@ export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
       },
       {
         id: "bereitschaftsdienst-nacht",
-        name: "Bereitschaftsdienst-Nachtzuschlag (Anlage 8 AVR.DD)",
+        name: "Bereitschaftsdienst-Nachtzuschlag Krankenhaus (§ 28b Abs. 6 AVR.DD, 21:00–06:00 Uhr)",
         art: "bereitschaftsdienst_nacht",
         berechnungsart: "prozent",
         wert: 15,
         aktiv: true,
-        zeitraumVon: null,
-        zeitraumBis: null,
-        bedingung: "Zusätzlicher Zeitzuschlag für nächtlichen Bereitschaftsdienst (je Bereichs-/Regionalanlage prüfen)",
-        bezugsbasis: "unbekannt",
+        zeitraumVon: "21:00",
+        zeitraumBis: "06:00",
+        bedingung: "Nicht-ärztliche Mitarbeitende in Krankenhäusern: 15 v. H. des Überstundenentgelts gemäß Anlage 9 AVR, nicht in Freizeit abgeltbar (§ 28b Abs. 6 AVR.DD)",
+        bezugsbasis: "anlage9_ueberstundenentgelt",
         kumulativMitNacht: null,
-        quelle: "ARK.DD / AVR.DD Anlage 8 (öffentliche Registerabfrage 2026-12-22)",
+        quelle: "ARK.DD / AVR.DD § 28b Abs. 6 i. V. m. Anlage 9 (Primärquellenregister 2026-12-27)",
         fundstelle: null,
         quellenUrl: null,
         gueltigAb: null,
@@ -1300,6 +1373,7 @@ export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
       "Bereitschaftsstufen (Anlage 8) dienen ausschließlich als Schablone — aktive Stufen des Betriebs werden niemals überschrieben.",
       "Tabellenentgelt-Dynamisierung (+3,0 % ab 2026-09-01) wirkt nur auf Euro-Beträge in Anlage 9; konkrete Euro-Beträge und EG-abhängige Überstundenzuschläge werden bewusst nicht pauschaliert.",
       "MAV-Beteiligung (MVG.EKD) vor Aktivierung beim jeweiligen Mandanten dokumentieren.",
+      "Zurückgestellt (HOLD Item 5): einstellungenVorlage (wochenstunden, urlaubsanspruch, ruhezeit, maxTagesstunden, ausgleichWochen) bleibt bewusst null — insbesondere darf der tarifliche Ausgleichszeitraum (1 Kalenderjahr / 52 Wochen nach § 9 Abs. 1 Satz 3 AVR.DD) nicht blind gegen die ArbZG-§ 3-Schranke (24 Wochen) übernommen werden.",
     ],
     offeneFreigaben: [
       "Regionalverband (ARK), Träger und exakte Bereichsanlage eindeutig festlegen (regionale Abweichungen offen)",
