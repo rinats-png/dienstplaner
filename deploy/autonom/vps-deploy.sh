@@ -394,6 +394,7 @@ vorpruefung() {
   [[ "$(dienst_wert '{{.Image}}')" == "$ALTID" ]] || abbruch "laufendes Bild passt nicht zu compose.override.yml"
   oeffentlich_ok || abbruch "schon vor dem Wechsel nicht erreichbar (/gesund oder Startseite)"
   als_sicherung grep -qx "CENTRIC_PROD_IMAGE=$ALTID" "$SICH_KONFIG" || abbruch "CENTRIC_PROD_IMAGE der Sicherung ist nicht das laufende Bild"
+  widerrufbuch_pin_pruefen
   "$HAERTUNG" config --trocken >/dev/null 2>&1 || abbruch "Härtung der aktuellen Konfiguration weicht ab"
 
   brauch="$(du -sbc "$CENTRIC_VERZ/data" "$CENTRIC_VERZ/zustand" | awk 'END { print $1 }')"
@@ -461,6 +462,56 @@ fi
 sicherung_und_probe() {
   als_sicherung bash "$SICH_VERZ/sicherung-ausser-haus.sh" "$SICH_KONFIG" >>"$LAUFLOG" 2>&1 || return 1
   als_sicherung bash "$SICH_VERZ/wiederherstellung-probe.sh" "$SICH_KONFIG" >>"$LAUFLOG" 2>&1
+}
+# Nur lesende Warnprüfung für widerrufbuch.env neben der Sicherungskonfiguration (als Betriebskonto).
+# Bricht die Auslieferung bewusst nicht ab, damit der Betreiber einen gedrifteten Stand nachziehen kann.
+# Gibt neben der festen Kennung höchstens einen geprüften öffentlichen Bildverweis aus, nie andere .env-Inhalte.
+widerrufbuch_pin_pruefen() {
+  local wb aus anz wert
+  wb="$(dirname "$SICH_KONFIG")/widerrufbuch.env"
+  # shellcheck disable=SC2016
+  aus="$(als_sicherung bash -c 'wb="$1" alt="$2"
+    [[ -f "$wb" && ! -L "$wb" && -r "$wb" ]] || exit 0
+    zeilen=0
+    wert=""
+    {
+      while IFS= read -r z || [[ -n "$z" ]]; do
+        case "$z" in
+          CENTRIC_PROD_IMAGE=*)
+            zeilen=$((zeilen + 1))
+            wert="${z#CENTRIC_PROD_IMAGE=}"
+            ;;
+        esac
+      done <"$wb"
+    } 2>/dev/null || exit 0
+    if ((zeilen == 0)); then
+      printf "WB_PIN:fehlt\n"
+    elif ((zeilen > 1)); then
+      printf "WB_PIN:mehrdeutig:%d\n" "$zeilen"
+    elif [[ "$wert" != "$alt" ]]; then
+      if [[ -z "$wert" ]]; then
+        printf "WB_PIN:abweichend:(leer)\n"
+      elif ((${#wert} <= 256)) && [[ "$wert" =~ ^sha256:[0-9a-f]{64}$ || "$wert" =~ ^centric-dp:[A-Za-z0-9._-]{1,128}$ || "$wert" =~ ^[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]+)?(/[a-z0-9._-]+)+(@sha256:[0-9a-f]{64}|:[A-Za-z0-9._-]{1,128})$ ]]; then
+        printf "WB_PIN:abweichend:%s\n" "$wert"
+      else
+        printf "WB_PIN:abweichend:(nicht darstellbarer Wert)\n"
+      fi
+    fi' _ "$wb" "$ALTID" 2>/dev/null)" || return 0
+  case "$aus" in
+    "") ;;
+    "WB_PIN:fehlt")
+      sag "WARNUNG: $wb enthält kein CENTRIC_PROD_IMAGE (erwartet: $ALTID) — konfig_umstellen() überspringt die Datei; von Hand auf das laufende Bild abgleichen (siehe docs/acc45/ABLOESEBUCH-STATUSBEREITSTELLUNG-1218.md) und danach widerrufbuch-sicherung.sh sowie widerrufbuch-probe.sh einmal von Hand ausführen"
+      ;;
+    "WB_PIN:mehrdeutig:"*)
+      anz="${aus#WB_PIN:mehrdeutig:}"
+      [[ "$anz" =~ ^[0-9]+$ ]] || return 0
+      sag "WARNUNG: $wb enthält $anz Zeilen mit CENTRIC_PROD_IMAGE= (erwartet genau eine: $ALTID) — konfig_umstellen() aktualisiert mehrdeutige Stände nicht zuverlässig; von Hand bereinigen (siehe docs/acc45/ABLOESEBUCH-STATUSBEREITSTELLUNG-1218.md) und danach widerrufbuch-sicherung.sh sowie widerrufbuch-probe.sh einmal von Hand ausführen"
+      ;;
+    "WB_PIN:abweichend:"*)
+      wert="${aus#WB_PIN:abweichend:}"
+      sag "WARNUNG: $wb pinnt CENTRIC_PROD_IMAGE=$wert statt $ALTID — konfig_umstellen() überspringt abweichende *.env-Dateien (veralteter Stand in widerrufbuch-sicherung.sh/widerrufbuch-probe.sh); von Hand in $wb abgleichen (siehe docs/acc45/ABLOESEBUCH-STATUSBEREITSTELLUNG-1218.md) und danach widerrufbuch-sicherung.sh sowie widerrufbuch-probe.sh einmal von Hand ausführen"
+      ;;
+  esac
 }
 # CENTRIC_PROD_IMAGE alt → neu in der Sicherungskonfiguration und den *.env daneben (als Betriebskonto).
 konfig_umstellen() {
