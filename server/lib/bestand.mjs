@@ -446,7 +446,38 @@ export const journalSchluessel = JOURNAL;
 const pruefsummeVon = (schritte) => createHash("sha256").update(JSON.stringify(schritte)).digest("hex");
 
 const VOR_ETAGS = new WeakMap();
+/** W30: JSON + 32-Hex-Abdruck je nachweislich tief eingefrorenem Kern (WeakMap, max 4 MB JSON). */
+const KERN_JSON_CACHE = new WeakMap();
+const KERN_JSON_CACHE_MAX = 4 * 1024 * 1024;
 const HASH_STUECK_ZEICHEN = 131072;
+
+/**
+ * Prüft eng und fail-closed, ob zwei JSON-Werte (z. B. neu zerlegter Kern und gespeicherter tief eingefrorener Kern)
+ * identische Struktur, Prototypen, Schlüsselfolge und Werte (Object.is) besitzen; teilt bei === in O(1).
+ */
+function wertStrukturGleich(a, b, tiefe = 0, budget = { n: 2000 }) {
+  if (Object.is(a, b)) return true;
+  if (tiefe > 6 || --budget.n < 0 || !a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (typeof a.toJSON === "function" || typeof b.toJSON === "function") return false;
+  const arrA = Array.isArray(a);
+  if (arrA !== Array.isArray(b)) return false;
+  const pa = Object.getPrototypeOf(a);
+  if (pa !== Object.getPrototypeOf(b) || (pa !== Object.prototype && pa !== Array.prototype && pa !== null)) return false;
+  if (arrA) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if ((i in a) !== (i in b) || !wertStrukturGleich(a[i], b[i], tiefe + 1, budget)) return false;
+    }
+    return true;
+  }
+  const ka = Object.keys(a), kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  for (let i = 0; i < ka.length; i++) {
+    const k = ka[i];
+    if (k !== kb[i] || !wertStrukturGleich(a[k], b[k], tiefe + 1, budget)) return false;
+  }
+  return true;
+}
 
 async function sha256TeileAsync(teile, prefix = "", sep = "", suffix = "") {
   const h = createHash("sha256");
@@ -2406,12 +2437,26 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   const neuerStand = stand + 1;
   const zeit = new Date().toISOString();
   /* Wirkungsbeginn je Betrieb (E-9): wie im vollen Weg aus dem gespeicherten Kern übernommen oder festgeschrieben. */
-  const kernNeu = ruheFortschreiben(kernRoh.data, betriebsfolgeFortschreiben(kernRoh.data,
+  let kernNeu = ruheFortschreiben(kernRoh.data, betriebsfolgeFortschreiben(kernRoh.data,
     wirkungsbeginnFestschreiben(kernRoh.data, kern || kernRoh.data,
       { durch: merk && typeof nachweisDurch === "string" && nachweisDurch ? nachweisDurch : durch, jetzt: zeit, raum })),
   betriebstag());
-  const kernJson = JSON.stringify(kernNeu);
-  const abdNeu = { ...abd, kern: createHash("sha256").update(kernJson ?? "undefined").digest("hex").slice(0, 32) };
+  if (kernNeu !== kernRoh.data && istTiefGefroren(kernRoh.data) && wertStrukturGleich(kernNeu, kernRoh.data)) {
+    kernNeu = kernRoh.data;
+  }
+  const kernCache = istTiefGefroren(kernNeu) ? KERN_JSON_CACHE.get(kernNeu) : null;
+  const kernJson = kernCache ? kernCache.json : JSON.stringify(kernNeu);
+  let abdNeuWert;
+  if (kernCache) {
+    abdNeuWert = { ...abd, kern: kernCache.abd };
+  } else {
+    const abdNeu = { ...abd, kern: createHash("sha256").update(kernJson ?? "undefined").digest("hex").slice(0, 32) };
+    if (istTiefGefroren(kernNeu) && typeof kernJson === "string" && kernJson.length <= KERN_JSON_CACHE_MAX) {
+      KERN_JSON_CACHE.set(kernNeu, { json: kernJson, abd: abdNeu.kern });
+    }
+    abdNeuWert = abdNeu;
+  }
+  const abdNeu = abdNeuWert;
   let geschrieben = abdNeu.kern !== abd.kern ? 1 : 0;
   /** @type {Array<{art: "setzen"|"loeschen", schluessel: string, wert?: any, metadata?: object}>} */
   const schritte = [{ art: "setzen", schluessel: kernSchluessel(raum), wert: kernNeu,
