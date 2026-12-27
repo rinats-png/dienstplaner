@@ -279,10 +279,20 @@ export function erzeugeBatchNachtlaufTakt(optionen = {}) {
     return drain();
   }
 
+  function istKonfiguriert() {
+    if (typeof optionen.betriebe !== "function") return false;
+    return Boolean(
+      (optionen.nachtlauf && typeof optionen.nachtlauf.laufen === "function")
+      || typeof optionen.erzeugeNachtlaufFn === "function"
+      || (optionen.nachtlaufOptionen && typeof optionen.nachtlaufOptionen === "object"),
+    );
+  }
+
   /** Reiner, geheimnisfreier Status. */
   function status() {
     return Object.freeze({
       aktiv: kiNachtlaufSchalterAn(envLesen()),
+      konfiguriert: istKonfiguriert(),
       gestartet: Boolean(startTimer || intervallTimer),
       gestoppt,
       laeuft,

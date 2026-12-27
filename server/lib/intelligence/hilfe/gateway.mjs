@@ -465,6 +465,9 @@ export function laufenderKiDispatcher() {
     return Object.freeze({
       bereit: Boolean(gate.offen && schalterAn && bundOk && paritaet.ok),
       fehlend: gate.fehlend,
+      schluesselStatus: gate.status.schluesselStatus,
+      authentifiziert: gate.status.authentifiziert,
+      authentifizierungStatus: gate.status.authentifizierungStatus,
       anbieter: gate.status.anbieter,
       protokoll: gate.status.protokoll,
       region: gate.status.region,
