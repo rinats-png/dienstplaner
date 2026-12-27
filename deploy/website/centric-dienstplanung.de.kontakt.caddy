@@ -3,8 +3,8 @@
 #  Ablage im Caddy-Container: /etc/caddy/sites/centric-dienstplanung.de.caddy
 #  (neben app.centric-dienstplanung.de.caddy, die dieses Skript NIE anfasst).
 #
-#  Wie centric-dienstplanung.de.caddy, dazu reicht die Hauptdomain genau die zwei Pfade /api/kontakt und
-#  /api/kontakt/marke an die App weiter (docs/acc45/E10-KONTAKTFORMULAR.md, Variante A, derselbe Ursprung). Alles andere
+#  Wie centric-dienstplanung.de.caddy, dazu reicht die Hauptdomain genau die drei Pfade /api/kontakt,
+#  /api/kontakt/marke und /api/kontakt/quittung an die App weiter (docs/acc45/E10-KONTAKTFORMULAR.md, Variante A, derselbe Ursprung). Alles andere
 #  bleibt statisch. Nur verwenden, wenn die Website mit CENTRIC_WEBSITE_KONTAKT=server gebaut wird und der App-Server
 #  CENTRIC_KONTAKTFORMULAR=true traegt (docs/acc45/B-DEMO-AKTIVIERUNG-2026-12-18.md). Zum Ausliefern diese Datei im
 #  Auslieferungsordner unter dem Namen centric-dienstplanung.de.caddy ablegen (die Skripte kennen nur diesen Namen).
@@ -58,9 +58,9 @@ www.centric-dienstplanung.de {
 centric-dienstplanung.de {
 	encode zstd gzip
 
-	# E-10: genau diese zwei Pfade an die App; alles andere bleibt statisch. Upstream und X-Forwarded-For wie in
+	# E-10 / M02: genau diese drei Pfade an die App; alles andere bleibt statisch. Upstream und X-Forwarded-For wie in
 	# der App-Site (deploy/caddy/Caddyfile.vorlage): genau eine Adresse, die des unmittelbaren Gegenuebers (Bremse je Herkunft).
-	@kontakt path /api/kontakt /api/kontakt/marke
+	@kontakt path /api/kontakt /api/kontakt/marke /api/kontakt/quittung
 	handle @kontakt {
 		request_body {
 			max_size 16KB

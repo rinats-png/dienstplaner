@@ -67,6 +67,16 @@
     }
   }
 
+  function storageRemove(kind, key) {
+    try {
+      var s = window[kind];
+      if (!s || typeof s.removeItem !== "function") return;
+      s.removeItem(key);
+    } catch (e) {
+      /* Storage gesperrt */
+    }
+  }
+
   function parseJson(raw) {
     if (typeof raw !== "string" || !raw) return null;
     try {
@@ -265,19 +275,13 @@
     }
   }
 
-  function renderDankeState() {
-    var container = document.querySelector("[data-danke-seite]");
-    if (!container) return null;
-    var titel = document.getElementById("danke-titel");
-    var leer = document.getElementById("danke-leer");
-    var ok = document.getElementById("danke-ok");
-    var receipt = readReceipt();
-    if (!receipt) {
-      if (titel) titel.textContent = "Keine aktuelle Anfrage übermittelt.";
-      if (leer) leer.hidden = false;
-      if (ok) ok.hidden = true;
-      return null;
-    }
+  function setDankeLeer(titel, leer, ok) {
+    if (titel) titel.textContent = "Keine aktuelle Anfrage übermittelt.";
+    if (leer) leer.hidden = false;
+    if (ok) ok.hidden = true;
+  }
+
+  function applyDankeVerified(container, titel, leer, ok, receipt) {
     if (titel) titel.textContent = "Vielen Dank für Ihre Anfrage.";
     if (leer) leer.hidden = true;
     if (ok) ok.hidden = false;
@@ -290,7 +294,69 @@
     var gespeichert = receipt.z === "zwischengespeichert" || receipt.z === "gespeichert" || receipt.z === "ablage";
     if (zWeiter) zWeiter.hidden = gespeichert;
     if (zZwischen) zZwischen.hidden = !gespeichert;
-    return receipt;
+  }
+
+  function consumeServerReceipt(container, receipt, onDone) {
+    var fetchFn = typeof fetch === "function" ? fetch : (window && typeof window.fetch === "function" ? window.fetch : null);
+    if (!receipt || !fetchFn) {
+      onDone(null);
+      return;
+    }
+    var ziel = container.getAttribute("data-quittung-ziel") || "/api/kontakt/quittung";
+    var resStatus = 0;
+    try {
+      Promise.resolve(fetchFn(ziel, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ quittung: receipt.q }),
+        credentials: "same-origin",
+        keepalive: true
+      })).then(function (res) {
+        resStatus = res ? res.status : 0;
+        if (!res || !res.ok) return null;
+        return res.json ? res.json() : null;
+      }).then(function (data) {
+        if (!data || data.ok !== true || data.consumed !== true ||
+            typeof data.anliegen !== "string" || ALL_ANLIEGEN.indexOf(data.anliegen) < 0) {
+          if (resStatus === 400 || resStatus === 404) storageRemove("sessionStorage", RECEIPT_KEY);
+          onDone(null);
+          return;
+        }
+        storageRemove("sessionStorage", RECEIPT_KEY);
+        onDone({
+          q: receipt.q,
+          a: data.anliegen,
+          z: typeof data.zustellung === "string" ? data.zustellung : receipt.z,
+          ts: receipt.ts,
+          c: receipt.c,
+          consentAtSubmit: receipt.consentAtSubmit
+        });
+      }).catch(function () {
+        onDone(null);
+      });
+    } catch (e) {
+      onDone(null);
+    }
+  }
+
+  function verifyAndRenderDanke(onVerified) {
+    var container = document.querySelector("[data-danke-seite]");
+    if (!container) return;
+    var titel = document.getElementById("danke-titel");
+    var leer = document.getElementById("danke-leer");
+    var ok = document.getElementById("danke-ok");
+    /* Fail-closed: Bestätigung erst nach bestätigter serverseitiger Einmal-Entwertung zeigen. */
+    setDankeLeer(titel, leer, ok);
+    var receipt = readReceipt();
+    if (!receipt) return;
+    consumeServerReceipt(container, receipt, function (verified) {
+      if (!verified) {
+        setDankeLeer(titel, leer, ok);
+        return;
+      }
+      applyDankeVerified(container, titel, leer, ok, verified);
+      if (typeof onVerified === "function") onVerified(verified);
+    });
   }
 
   function maybeFireConversion(receipt) {
@@ -304,7 +370,6 @@
     if (!loadGoogleAds()) return false;
 
     receipt.c = true;
-    storageSet("sessionStorage", RECEIPT_KEY, JSON.stringify(receipt));
     fired.push(receipt.q);
     writeFiredList(fired);
     window.gtag("event", "conversion", {
@@ -551,16 +616,20 @@
 
   function init() {
     bindTriggers();
-    var receipt = renderDankeState();
-    if (!CFG.enabled) return;
-    initDefaultConsentMode();
-    var saved = readConsent();
-    if (saved && saved.categories.ads === true) {
-      loadGoogleAds();
-      maybeFireConversion(receipt);
-    } else if (saved === null) {
-      showBanner();
+    if (CFG.enabled) {
+      initDefaultConsentMode();
+      var saved = readConsent();
+      if (saved && saved.categories.ads === true) {
+        loadGoogleAds();
+      } else if (saved === null) {
+        showBanner();
+      }
     }
+    verifyAndRenderDanke(function (verified) {
+      if (CFG.enabled && hasAdsConsent()) {
+        maybeFireConversion(verified);
+      }
+    });
   }
 
   window.CENTRIC_CONSENT = Object.freeze({

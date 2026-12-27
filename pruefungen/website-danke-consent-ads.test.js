@@ -324,7 +324,7 @@ function textDump(el) {
   return out.replace(/\s+/g, " ").trim();
 }
 
-function runConsentEngine(adsConfigJs, consentJs, { danke = false, localStorage, sessionStorage, cookies = {}, nowMs = 1_700_000_000_000 } = {}) {
+function runConsentEngine(adsConfigJs, consentJs, { danke = false, localStorage, sessionStorage, cookies = {}, nowMs = 1_700_000_000_000, fetchImpl } = {}) {
   const doc = makeDocument({ danke });
   for (const [k, v] of Object.entries(cookies)) doc._cookies.set(k, v);
   const reloads = [];
@@ -339,14 +339,23 @@ function runConsentEngine(adsConfigJs, consentJs, { danke = false, localStorage,
     sessionStorage: sessionStorage || makeStorage(),
     document: doc,
   };
+  if (fetchImpl) win.fetch = fetchImpl;
   const fakeDate = class extends Date {
     constructor(...args) { super(...(args.length ? args : [nowMs])); }
     static now() { return nowMs; }
   };
-  const ctx = vm.createContext({ window: win, document: doc, Date: fakeDate, Object, Array, JSON, Math, String, Number, Boolean, RegExp, encodeURIComponent, isFinite });
+  const ctx = vm.createContext({
+    window: win, document: doc, Date: fakeDate,
+    ...(fetchImpl ? { fetch: fetchImpl } : {}),
+    Promise, Object, Array, JSON, Math, String, Number, Boolean, RegExp, encodeURIComponent, isFinite,
+  });
   vm.runInContext(adsConfigJs, ctx);
   vm.runInContext(consentJs, ctx);
   return { win, doc, reloads, ls: win.localStorage, ss: win.sessionStorage };
+}
+
+async function flushMicrotasks() {
+  for (let i = 0; i < 16; i++) await Promise.resolve();
 }
 
 describe("W-WEB-03: Build-Konfiguration (assets/ads-config.js, fail-closed)", () => {
@@ -594,7 +603,7 @@ describe("W-WEB-03: Consent-Banner, Basic Consent Mode V2 & Conversion-Engine", 
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
-  bauprobe("Conversion-Gate auf danke.html: genau einmal, keine Duplikate, kein Support, kein Rückwirken, kein Ablauf", () => {
+  bauprobe("Conversion-Gate auf danke.html: serverseitiger Einmalverbrauch (fail-closed), keine Duplikate, kein Support, kein Rückwirken, kein Ablauf", async () => {
     const dir = baue(VALID_ADS_ENV);
     try {
       const adsCfg = readFileSync(join(dir, "assets", "ads-config.js"), "utf8");
@@ -604,19 +613,32 @@ describe("W-WEB-03: Consent-Banner, Basic Consent Mode V2 & Conversion-Engine", 
         version: 1, infoVersion: "2026-12-24", ts: now - 1000, expiresAt: now + 100000, categories: { ads: true },
       });
       const q = "quittung_0123456789abcdef";
+      const makeConsumeFetch = (map) => (url, opts) => {
+        expect(url).toBe("/api/kontakt/quittung");
+        expect(opts.method).toBe("POST");
+        const body = JSON.parse(opts.body);
+        const rec = map.get(body.quittung);
+        if (!rec) return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ ok: false, consumed: false }) });
+        map.delete(body.quittung);
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, consumed: true, ...rec }) });
+      };
 
-      // 1. Gültiger Fall: feuert exakt einmal + markiert c:true & firedSet
+      // 1. Gültiger Fall: Server entwertet einmalig -> feuert exakt einmal + löscht Receipt aus sessionStorage
+      const serverTokens1 = new Map([[q, { anliegen: "vorfuehrung", zustellung: "zugestellt" }]]);
       const ss1 = makeStorage({
         initial: {
-          centric_anfrage_quittung: JSON.stringify({ q, a: "vorfuehrung", z: "weitergeleitet", ts: now - 5000, c: false, consentAtSubmit: true }),
+          centric_anfrage_quittung: JSON.stringify({ q, a: "kontakt", z: "zwischengespeichert", ts: now - 5000, c: false, consentAtSubmit: true }),
         },
       });
       const env1 = runConsentEngine(adsCfg, consentJs, {
         danke: true, nowMs: now, localStorage: makeStorage({ initial: { centric_consent_v1: validConsent } }), sessionStorage: ss1,
+        fetchImpl: makeConsumeFetch(serverTokens1),
       });
+      await flushMicrotasks();
       expect(env1.doc.getElementById("danke-titel").textContent).toBe("Vielen Dank für Ihre Anfrage.");
       expect(env1.doc.getElementById("danke-zustellung-weitergeleitet").hidden).toBe(false);
       expect(env1.doc.getElementById("danke-zustellung-zwischengespeichert").hidden).toBe(true);
+      /* Manipulierte sessionStorage-Art wird durch Serverantwort übersteuert */
       expect(env1.doc.querySelector('[data-danke-art="vorfuehrung"]').hidden).toBe(false);
       expect(textDump(env1.doc.body)).not.toContain(q);
       const conv1 = env1.win.dataLayer.map((a) => Array.from(a)).filter((a) => a[0] === "event" && a[1] === "conversion");
@@ -624,16 +646,48 @@ describe("W-WEB-03: Consent-Banner, Basic Consent Mode V2 & Conversion-Engine", 
         send_to: `${VALID_ADS_ENV.GOOGLE_ADS_ID}/${VALID_ADS_ENV.GOOGLE_ADS_LABEL_DEMO}`,
         transaction_id: q,
       }]]);
-      expect(JSON.parse(ss1.getItem("centric_anfrage_quittung")).c).toBe(true);
+      expect(ss1.getItem("centric_anfrage_quittung")).toBeNull();
       expect(JSON.parse(ss1.getItem("centric_ads_fired"))).toEqual([q]);
 
-      // 2. Reload mit derselben Quittung -> 0 Conversions
-      const envReload = runConsentEngine(adsCfg, consentJs, {
-        danke: true, nowMs: now + 1000, localStorage: makeStorage({ initial: { centric_consent_v1: validConsent } }), sessionStorage: ss1,
+      // 2. Reload / 2. Versuch mit derselben Quittung -> Server 404, fail-closed, 0 Conversions
+      const ssReplay = makeStorage({
+        initial: {
+          centric_anfrage_quittung: JSON.stringify({ q, a: "vorfuehrung", z: "weitergeleitet", ts: now - 4000, c: false, consentAtSubmit: true }),
+        },
       });
+      const envReload = runConsentEngine(adsCfg, consentJs, {
+        danke: true, nowMs: now + 1000, localStorage: makeStorage({ initial: { centric_consent_v1: validConsent } }), sessionStorage: ssReplay,
+        fetchImpl: makeConsumeFetch(serverTokens1),
+      });
+      await flushMicrotasks();
+      expect(envReload.doc.getElementById("danke-titel").textContent).toBe("Keine aktuelle Anfrage übermittelt.");
+      expect(envReload.doc.getElementById("danke-ok").hidden).toBe(true);
+      expect(ssReplay.getItem("centric_anfrage_quittung")).toBeNull();
       expect(envReload.win.dataLayer.map((a) => Array.from(a)).filter((a) => a[0] === "event")).toEqual([]);
 
+      // 2b. Fail-closed bei consumed!==true, fehlendem fetch oder Netzwerkfehler -> keine Anzeige, keine Conversion
+      for (const badFetch of [
+        undefined,
+        () => Promise.reject(new Error("offline")),
+        () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, consumed: false, anliegen: "vorfuehrung" }) }),
+      ]) {
+        const envFail = runConsentEngine(adsCfg, consentJs, {
+          danke: true, nowMs: now,
+          localStorage: makeStorage({ initial: { centric_consent_v1: validConsent } }),
+          sessionStorage: makeStorage({
+            initial: {
+              centric_anfrage_quittung: JSON.stringify({ q: "quittung_failclosed_123456", a: "vorfuehrung", z: "weitergeleitet", ts: now - 1000, c: false, consentAtSubmit: true }),
+            },
+          }),
+          fetchImpl: badFetch,
+        });
+        await flushMicrotasks();
+        expect(envFail.doc.getElementById("danke-ok").hidden).toBe(true);
+        expect(envFail.win.dataLayer.map((a) => Array.from(a)).filter((a) => a[0] === "event")).toEqual([]);
+      }
+
       // 3. Support -> 0 Conversions, aber Bestätigung + zwischengespeichert sichtbar
+      const serverTokensSup = new Map([["quittung_support_123456789", { anliegen: "support", zustellung: "gespeichert" }]]);
       const envSup = runConsentEngine(adsCfg, consentJs, {
         danke: true,
         nowMs: now,
@@ -643,11 +697,14 @@ describe("W-WEB-03: Consent-Banner, Basic Consent Mode V2 & Conversion-Engine", 
             centric_anfrage_quittung: JSON.stringify({ q: "quittung_support_123456789", a: "support", z: "zwischengespeichert", ts: now - 1000, c: false, consentAtSubmit: true }),
           },
         }),
+        fetchImpl: makeConsumeFetch(serverTokensSup),
       });
+      await flushMicrotasks();
       expect(envSup.doc.getElementById("danke-zustellung-zwischengespeichert").hidden).toBe(false);
       expect(envSup.win.dataLayer.map((a) => Array.from(a)).filter((a) => a[0] === "event")).toEqual([]);
 
       // 4. consentAtSubmit=false, nachträgliche Zustimmung auf danke.html -> KEIN rückwirkendes Senden
+      const serverTokensNR = new Map([["quittung_noretro_123456789", { anliegen: "angebot", zustellung: "zugestellt" }]]);
       const envNoRetro = runConsentEngine(adsCfg, consentJs, {
         danke: true,
         nowMs: now,
@@ -656,7 +713,9 @@ describe("W-WEB-03: Consent-Banner, Basic Consent Mode V2 & Conversion-Engine", 
             centric_anfrage_quittung: JSON.stringify({ q: "quittung_noretro_123456789", a: "angebot", z: "weitergeleitet", ts: now - 1000, c: false, consentAtSubmit: false }),
           },
         }),
+        fetchImpl: makeConsumeFetch(serverTokensNR),
       });
+      await flushMicrotasks();
       envNoRetro.doc.getElementById("consent-banner").querySelector('[data-consent-action="accept"]').click();
       expect(envNoRetro.win.dataLayer.map((a) => Array.from(a)).filter((a) => a[0] === "event")).toEqual([]);
 
@@ -671,6 +730,7 @@ describe("W-WEB-03: Consent-Banner, Basic Consent Mode V2 & Conversion-Engine", 
           },
         }),
       });
+      await flushMicrotasks();
       expect(envExpired.doc.getElementById("danke-titel").textContent).toBe("Keine aktuelle Anfrage übermittelt.");
       expect(envExpired.doc.getElementById("danke-ok").hidden).toBe(true);
       expect(envExpired.win.dataLayer.map((a) => Array.from(a)).filter((a) => a[0] === "event")).toEqual([]);
@@ -682,6 +742,7 @@ describe("W-WEB-03: Consent-Banner, Basic Consent Mode V2 & Conversion-Engine", 
         localStorage: makeStorage({ throwOnAccess: true }),
         sessionStorage: makeStorage({ throwOnAccess: true }),
       });
+      await flushMicrotasks();
       expect(envBlocked.doc.getElementById("danke-titel").textContent).toBe("Keine aktuelle Anfrage übermittelt.");
       expect(envBlocked.doc.getElementById("consent-banner")).not.toBeNull();
     } finally { rmSync(dir, { recursive: true, force: true }); }

@@ -136,10 +136,65 @@ describe("E-10 Kontakt: Schalter, Herkunft, CORS", () => {
     expect((await senden(KONTAKT)).status).toBe(403);
   });
 
-  it("nur GET /api/kontakt/marke und POST /api/kontakt", async () => {
+  it("nur GET /api/kontakt/marke, POST /api/kontakt und POST /api/kontakt/quittung", async () => {
     expect((await anfrage(null, { methode: "GET" })).status).toBe(405);
     expect((await anfrage(KONTAKT, { pfad: "/api/kontakt/marke" })).status).toBe(405);
+    expect((await anfrage(null, { methode: "GET", pfad: "/api/kontakt/quittung" })).status).toBe(405);
     expect((await anfrage(KONTAKT, { pfad: "/api/kontakt/anders" })).status).toBe(404);
+  });
+
+  it("M02 Einmal-Quittung: 1. Einlösung ok, 2. abgelehnt, Ablauf, kaputt/Origin, Kapazitätsgrenze & 0 PII", async () => {
+    K.quittungenLeeren();
+    const r = await senden(VORFUEHRUNG);
+    expect(r.status).toBe(200);
+    const q = r.daten.quittung;
+    expect(q).toMatch(/^[0-9a-f]{32}$/);
+    /* Kein Klartext-Token und keine PII im internen Speicher */
+    expect(K.quittungenAnzahl()).toBe(1);
+    expect(K.quittungSchluesselListe()).not.toContain(q);
+    expect(K.quittungSchluesselListe()[0]).toMatch(/^[0-9a-f]{64}$/);
+
+    /* Fremde Herkunft & falscher Medientyp */
+    expect((await anfrage({ quittung: q }, { pfad: "/api/kontakt/quittung", origin: "https://boese.example" })).status).toBe(403);
+    const plain = await handler(new Request("http://127.0.0.1:3000/api/kontakt/quittung", {
+      method: "POST",
+      headers: { origin: WEBSITE, "content-type": "text/plain", "x-forwarded-for": eigeneHerkunft() },
+      body: JSON.stringify({ quittung: q }),
+    }));
+    expect(plain.status).toBe(415);
+
+    /* Unbekannt / fehlerhaft */
+    expect((await anfrage({ quittung: "kurz" }, { pfad: "/api/kontakt/quittung" })).status).toBe(404);
+    expect((await anfrage({ quittung: "0".repeat(32) }, { pfad: "/api/kontakt/quittung" })).status).toBe(404);
+
+    /* 1. gültige Einlösung -> 200 consumed:true, 2. Versuch -> 404 consumed:false */
+    const e1 = await anfrage({ quittung: q }, { pfad: "/api/kontakt/quittung" });
+    expect(e1.status).toBe(200);
+    expect(e1.daten).toEqual({ ok: true, consumed: true, anliegen: "vorfuehrung", zustellung: "zugestellt" });
+    const e2 = await anfrage({ quittung: q }, { pfad: "/api/kontakt/quittung" });
+    expect(e2.status).toBe(404);
+    expect(e2.daten.consumed).toBe(false);
+    expect(K.quittungenAnzahl()).toBe(0);
+
+    /* Ablauf nach exakt 5 Min. (QUITTUNG_TTL_MS) */
+    const t0 = 1_700_000_000_000;
+    const alt = K.quittungAusstellen("kontakt", "gespeichert", t0);
+    expect(K.quittungEinloesen(alt, t0 + K.QUITTUNG_TTL_MS)).toBeNull();
+    expect(K.quittungenAnzahl()).toBe(0);
+    expect(K.quittungAusstellen("unbekannt", "zugestellt", t0)).toBeNull();
+    expect(K.quittungAusstellen("kontakt", "unbekannt", t0)).toBeNull();
+
+    /* Harte Kapazitätsgrenze (DoS-Schutz: älteste FIFO verdrängt) */
+    K.quittungenLeeren();
+    const tokens = [];
+    for (let i = 0; i < K.QUITTUNG_MAX_EINTRAEGE + 5; i++) {
+      tokens.push(K.quittungAusstellen("kontakt", "zugestellt", t0 + i));
+    }
+    expect(K.quittungenAnzahl()).toBe(K.QUITTUNG_MAX_EINTRAEGE);
+    expect(K.quittungEinloesen(tokens[0], t0 + 1000)).toBeNull();
+    expect(K.quittungEinloesen(tokens[4], t0 + 1000)).toBeNull();
+    expect(K.quittungEinloesen(tokens.at(-1), t0 + 1000)).toEqual({ anliegen: "kontakt", zustellung: "zugestellt" });
+    K.quittungenLeeren();
   });
 });
 

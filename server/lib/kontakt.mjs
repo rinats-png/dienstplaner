@@ -223,3 +223,60 @@ export function markeFreigeben(marke) { eingeloest.delete(marke); }
 
 /** Zahl der Einmalvermerke (für die Prüfungen). */
 export const markenVermerke = () => eingeloest.size;
+
+/* --------------------------------------------------------------------------
+   EINMAL-QUITTUNG (M02: kurzlebiger serverseitiger Einmalnachweis ohne PII)
+   -------------------------------------------------------------------------- */
+
+export const QUITTUNG_TTL_MS = 5 * 60 * 1000;
+export const QUITTUNG_MAX_EINTRAEGE = 500;
+const QUITTUNG_MUSTER = /^[0-9a-f]{32}$/;
+const QUITTUNG_ZUSTELLUNGEN = new Set(["zugestellt", "gespeichert"]);
+
+/* Schlüssel ist der SHA-256-Prüfwert des Tokens; Wert enthält ausschließlich { anliegen, zustellung, bis } (0 PII). */
+const quittungen = new Map();
+
+function quittungenAufraeumen(jetztMs) {
+  for (const [k, v] of quittungen) if (v.bis <= jetztMs) quittungen.delete(k);
+}
+
+const quittungHash = (token) => createHash("sha256").update(token).digest("hex");
+
+/** Erzeugt eine zufällige Einmal-Quittung (32 Hex-Zeichen) ohne Personenbezug und mit 5-Min.-TTL.
+ *  Bei voller Map wird der älteste Eintrag verdrängt (FIFO, harte Speicherbegrenzung gegen DoS).
+ *  @param {string} anliegen @param {"zugestellt"|"gespeichert"} zustellung @param {number} [jetztMs] */
+export function quittungAusstellen(anliegen, zustellung, jetztMs = Date.now()) {
+  if (typeof anliegen !== "string" || !Object.hasOwn(ANLIEGEN, anliegen)) return null;
+  if (typeof zustellung !== "string" || !QUITTUNG_ZUSTELLUNGEN.has(zustellung)) return null;
+  quittungenAufraeumen(jetztMs);
+  while (quittungen.size >= QUITTUNG_MAX_EINTRAEGE) {
+    const aeltester = quittungen.keys().next().value;
+    if (aeltester === undefined) break;
+    quittungen.delete(aeltester);
+  }
+  const token = randomBytes(16).toString("hex");
+  const schluessel = quittungHash(token);
+  quittungen.set(schluessel, { anliegen, zustellung, bis: Math.floor(jetztMs) + QUITTUNG_TTL_MS });
+  return token;
+}
+
+/** Löst eine Einmal-Quittung synchron ein und löscht sie sofort (1. Aufruf gültig, jeder weitere null).
+ *  @param {unknown} token @param {number} [jetztMs] */
+export function quittungEinloesen(token, jetztMs = Date.now()) {
+  quittungenAufraeumen(jetztMs);
+  if (typeof token !== "string" || !QUITTUNG_MUSTER.test(token)) return null;
+  const schluessel = quittungHash(token);
+  const eintrag = quittungen.get(schluessel);
+  if (!eintrag || eintrag.bis <= jetztMs) return null;
+  quittungen.delete(schluessel);
+  return { anliegen: eintrag.anliegen, zustellung: eintrag.zustellung };
+}
+
+/** Zahl der offenen Einmal-Quittungen (für Prüfungen). */
+export const quittungenAnzahl = () => quittungen.size;
+
+/** Leert alle Einmal-Quittungen (nur für Test-Isolation). */
+export const quittungenLeeren = () => { quittungen.clear(); };
+
+/** Prüfschlüssel für Tests, ob kein Klartext-Token und keine PII gespeichert sind. */
+export const quittungSchluesselListe = () => [...quittungen.keys()];
