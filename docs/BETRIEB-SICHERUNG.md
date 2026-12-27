@@ -651,3 +651,12 @@ davon unberührt.
 **Zurücklegen = vereinigen:** `widerrufbuch-vereinen` bzw. `wiederherstellen --widerrufbuch-kopie`
 (BEREITSTELLUNG §5.4). Nie eine Kopie über `zustand/` kopieren. Einzelheiten, Matrix und Restrisiken:
 [acc45/ABNAHME-V4-BE3-WIDERRUFBUCH-SICHERUNG.md](acc45/ABNAHME-V4-BE3-WIDERRUFBUCH-SICHERUNG.md).
+
+## Externer Hashketten-Anker-Export für das Regelregister (ID 72, W210 M1)
+
+`deploy/sicherung/regelregister-anker-export.sh` exportiert die geprüfte Kettenspitze aus
+`CENTRIC_ZUSTAND/regelregister-anker.json` mithilfe von `werkzeug/regelregister-anker.mjs` in ein separates
+Verzeichnis außerhalb von `CENTRIC_DATEN` und `CENTRIC_ZUSTAND` (Vorgabe: `~/sicherung/regelregister-anker`).
+Optional kann mit `--restic-konfig` zusätzlich ein Backup mit dem Tag `regelregister-anker` in ein bestehendes
+restic-Repository geschrieben werden (ohne `forget`/`prune`). Geerbte restic-/Cloud-Zugangsdaten werden verworfen;
+Exit-Codes: `0` OK, `1` Prüffehler, `2` Konfiguration, `3` Abweichung/Rücksprung, `75` Sperre.

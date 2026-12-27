@@ -2950,7 +2950,7 @@ Kostenpflichtige Online-Buchung ist derzeit deaktiviert; Jahresvorauszahlung und
 <p>Unbestimmte Zeit, Kündigung in Textform ein Monat zum Monatsende (nach Jahresvorauszahlung
 monatliche Fortsetzung). Außerordentliche Kündigung sowie zwingende Rechte nach dem EU Data
 Act (VO (EU) 2023/2854), soweit anwendbar, bleiben unberührt.
-[Entwurfshinweis: Vertragslaufzeit und Kündigungsfrist unterliegen der abschließenden Festlegung B-17 vor Vertragsaufnahme]</p>
+[Entwurfshinweis: Vertragslaufzeit und Kündigungsfrist unterliegen der abschließenden Festlegung vor Vertragsaufnahme]</p>
 
 <h2>§ 6 Verfügbarkeit</h2>
 <p>Verfügbarkeit und Wartung werden im Einzelvertrag vereinbart. Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet. Keine RPO-/RTO-Zusage.</p>

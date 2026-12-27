@@ -1,3 +1,4 @@
+// zeit-ok: TOTP-Einrichtung/Prüfung im selben Lauf nutzt relative ms-Abstände und reale Prozesszeit im Server-Handler
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";

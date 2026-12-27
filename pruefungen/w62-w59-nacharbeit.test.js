@@ -352,7 +352,7 @@ describe("W62 Nr. 3: TOTP erst nach der Rumpfprüfung; wartende Vergaben verfall
     expect((await mandant(raum)).personen.find((p) => p.id === "p1").lohnfreigabe).toBeTruthy();
     const s = await readFile(path.join(WURZEL, "server.mjs"), "utf8");
     expect(s).toMatch(/import \{ verfallLauf \} from "\.\/server\/lib\/lohnfreigabe-verfall\.mjs";/);
-    expect(s).toMatch(/await verfallLauf\(getStore\(\{ name: "centric", consistency: "strong" \}\)\)/);
+    expect(s).toMatch(/await verfallLauf\(getStore\(\{ name: "centric", consistency: "strong" \}\), \{ abbruch: \(\) => beendet \}\)/);
   });
 });
 
