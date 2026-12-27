@@ -88,11 +88,13 @@ describe("W30 PB-35 Rest: 8 Z5-Branchenpakete & 25/25 REGELN_BRANCHEN", () => {
     expect(holeGesetzlichenWertAmStichtag("MILOG-MILOV5-2026-2027", "2026-12-31")?.wert).toBe(13.9);
     expect(holeGesetzlichenWertAmStichtag("MILOG-MILOV5-2026-2027", "2027-01-01")?.wert).toBe(14.6);
 
-    /* 7. PflegeArbbV: vor 2026-07-01 bewusst null (6. PflegeArbbV abgelöst), danach 2026/2027-Stufen */
+    /* 6. PflegeArbbV (bis 2026-06-30, BGBl. 2023 I Nr. 336) -> 7. PflegeArbbV (2026-07-01 / 2027-07-01, BGBl. 2026 I Nr. 58) */
     const hilfsVor = holeGesetzlichenWertAmStichtag("PFLEGEARBBV7-HILFSKRAFT", "2026-06-30");
-    expect(hilfsVor?.wert).toBeNull();
-    expect(hilfsVor?.epistemischerMarker).toBe(EPISTEMISCHE_MARKER.UNBESTAETIGT_NULL);
-    expect(hilfsVor?.pruefstatus).toBe("vorlaeufig");
+    expect(hilfsVor?.wert).toBe(16.1);
+    expect(hilfsVor?.epistemischerMarker).toBe(EPISTEMISCHE_MARKER.PRIMAERQUELLE);
+    expect(hilfsVor?.pruefstatus).toBe("geprueft");
+    expect(holeGesetzlichenWertAmStichtag("PFLEGEARBBV7-QUAL-HILFSKRAFT", "2026-06-30")?.wert).toBe(17.35);
+    expect(holeGesetzlichenWertAmStichtag("PFLEGEARBBV7-FACHKRAFT", "2026-06-30")?.wert).toBe(20.5);
 
     expect(holeGesetzlichenWertAmStichtag("PFLEGEARBBV7-HILFSKRAFT", "2026-07-01")?.wert).toBe(16.52);
     expect(holeGesetzlichenWertAmStichtag("PFLEGEARBBV7-HILFSKRAFT", "2027-07-01")?.wert).toBe(16.95);
@@ -102,7 +104,19 @@ describe("W30 PB-35 Rest: 8 Z5-Branchenpakete & 25/25 REGELN_BRANCHEN", () => {
     expect(holeGesetzlichenWertAmStichtag("PFLEGEARBBV7-FACHKRAFT", "2027-07-01")?.wert).toBe(21.58);
     expect(holeGesetzlichenWertAmStichtag("PFLEGEARBBV7-MEHRURLAUB", "2026-12-27")?.wert).toBe(9);
 
-    /* Fahrpersonalrecht & ArbZG § 21a */
+    /* Fahrpersonalrecht, BKrFQG/BKrFQV & ArbZG § 21a */
+    const bkrfq = holeGesetzlichenWertAmStichtag("BKRFQG-2021-RAHMEN", "2026-12-27");
+    expect(bkrfq?.quellenUrl).toBe("https://www.gesetze-im-internet.de/bkrfqg_2020/__5.html");
+    expect(bkrfq?.epistemischerMarker).toBe(EPISTEMISCHE_MARKER.PRIMAERQUELLE);
+    expect(bkrfq?.pruefstatus).toBe("vorlaeufig");
+    expect(bkrfq?.wert).toEqual({
+      rhythmusJahre: 5,
+      abweichungMinJahre: 3,
+      abweichungMaxJahre: 7,
+      weiterbildungUnterrichtseinheiten: 35,
+      einheitMinuten: 60,
+      mindestEinheitUe: 7,
+    });
     expect(holeGesetzlichenWertAmStichtag("ARBZG-21A-WOCHENHOECHST-SCHNITT", "2026-12-27")?.wert).toBe(48);
     expect(holeGesetzlichenWertAmStichtag("ARBZG-21A-WOCHENHOECHST-MAX", "2026-12-27")?.wert).toBe(60);
     expect(holeGesetzlichenWertAmStichtag("EU561-2026-AB-2KOMMA5T", "2026-06-30")).toBeNull();

@@ -137,12 +137,29 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
       expect(avrDiakonieFuerRegion("ktd-nord", "2026-12-27").daten.nachtfenster.von.wert).toBe("20:00");
       expect(avrDiakonieFuerRegion("tv-dn-niedersachsen", "2026-12-27").daten.nachtfenster.von.wert).toBe("22:00");
 
-      // AVR.KW Anlage 9 ab 2026-01-01 (13 EG):
+      // AVR.KW Primärquelle (document/40072, Anlage 8 document/56856 & Anlage 9 ab 2026-01-01, 13 EG):
       const kw = avrDiakonieFuerRegion("avr-kw-hessen", "2026-06-01").daten;
+      expect(kw.gueltigkeit.epistemischerStatus).toBe("primaerquelle_verifiziert");
       expect(kw.anlage9Tabelle.wert).toHaveLength(13);
       expect(kw.anlage9Tabelle.wert[0]).toMatchObject({ eg: 1, stundenentgelt: 14.46, feiertagAmSonntagOhneFa: 21.69 });
+      expect(kw.zuschlaege.sonntag.quelle.url).toBe("https://www.kirchenrecht-ekhn.de/document/40072");
       expect(kw.zuschlaege.sonntag.wert).toEqual({ "EG1-3": 30, "EG4-13": 25 });
-      expect(kw.zuschlaege.nacht.wert).toBeNull();
+      expect(kw.zuschlaege.nacht.wert).toBe(3.0);
+      expect(kw.zuschlaege.samstag.wert).toBe(0.72);
+      expect(kw.schichtzulagen.wechselschichtMonat.wert).toBe(115.0);
+      expect(kw.schichtzulagen.schichtMonat.wert).toEqual({ weUnterbrechungOder40Nacht7Wo: 68.27, spanne18h: 51.2, spanne13h: 39.82 });
+      expect(kw.bereitschaftUndRufbereitschaft.stufenTeilA.quelle.url).toBe("https://www.kirchenrecht-ekhn.de/document/56856");
+      expect(kw.urlaub.erholungsurlaub5TageWoche.wert).toBe(30);
+
+      // AVR.HN Primärquelle (document/40276, Stand 2026-09-21):
+      const hn = avrDiakonieFuerRegion("avr-hn-hessen", "2026-12-27").daten;
+      expect(hn.gueltigkeit.epistemischerStatus).toBe("primaerquelle_verifiziert");
+      expect(hn.arbeitszeit.wochenstundenVollzeit.quelle.url).toBe("https://www.kirchenrecht-ekhn.de/document/40276");
+      expect(hn.zuschlaege.nacht.wert).toBe(3.0);
+      expect(hn.zuschlaege.samstag.wert).toBe(0.78);
+      expect(hn.schichtzulagen.wechselschichtMonat.wert).toBe(150.0);
+      expect(hn.urlaub.erholungsurlaub5TageWoche.wert).toBe(30);
+      expect(hn.urlaub.gewerkschaftstag.wert).toBe(1);
 
       // Baden Ausgleichszeitraum weicht vom Bund ab (24 Wochen / ½ Jahr statt Kalenderjahr):
       const baden = avrDiakonieFuerRegion("avr-baden", "2026-06-01").daten;
@@ -221,11 +238,43 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
       expect(avrDiakonieFuerRegion("avr-kw-hessen", "2027-06-30").daten.anlage9Tabelle.wert).toHaveLength(13);
       expect(avrDiakonieFuerRegion("avr-kw-hessen", "2027-07-01").daten.anlage9Tabelle.wert).toBeNull();
     });
+
+    it("bildet die gespaltenen Inkrafttretensdaten des ARK.DD-Schlichtungsspruchs 17.11.2026 (Anlage 8a) exakt ab", () => {
+      const aVor = avrDiakonieFuerRegion("avr-dd-bund-aerzte", "2026-03-31").daten;
+      expect(aVor.monatsentgeltTabelle.wert).toBeNull();
+      expect(aVor.zuschlaege.einsatzzuschlagRettungsdienstEur.wert).toBeNull();
+      expect(aVor.arbeitszeit.maxBdProMonat.wert).toBe(4);
+      expect(aVor.zuschlaege.nacht.wert).toBe(15);
+
+      const a2026 = avrDiakonieFuerRegion("avr-dd-bund-aerzte", "2026-12-31").daten;
+      expect(a2026.entgeltrunde.wert.linearProzent).toBe(2.0);
+      expect(a2026.zuschlaege.einsatzzuschlagRettungsdienstEur.wert).toBe(33.95);
+      expect(a2026.monatsentgeltTabelle.wert[0].stufen[0].eurJeMonat).toBe(5724.40);
+      expect(a2026.bereitschaftUndRufbereitschaft.bdStundenentgeltTabelle2026.wert[3].stufen).toEqual([51.52, 51.52]);
+      expect(a2026.arbeitszeit.maxBdProMonat.wert).toBe(4);
+      expect(a2026.arbeitszeit.maxBdProDreiMonate.wert).toBeNull();
+      expect(a2026.arbeitszeit.dienstplanFristSanktionProzent.wert).toBe(17.5);
+      expect(a2026.schichtzulagen.wechselschichtMonat.wert).toBe(105);
+      expect(a2026.schichtzulagen.schichtMonat.wert).toBe(40);
+      expect(a2026.zuschlaege.nacht.wert).toBe(15);
+      expect(a2026.zuschlaege.samstag.wert).toBe(0.64);
+      expect(a2026.zuschlaege.samstag.einheit).toBe("eur_je_stunde");
+
+      const a2027 = avrDiakonieFuerRegion("avr-dd-bund-aerzte", "2027-01-01").daten;
+      expect(a2027.arbeitszeit.maxBdProMonat.wert).toBe(5);
+      expect(a2027.arbeitszeit.maxBdProDreiMonate.wert).toBe(12);
+      expect(a2027.arbeitszeit.dienstplanFristSanktionProzent.wert).toBe(10);
+      expect(a2027.schichtzulagen.wechselschichtMonat.wert).toBe(315);
+      expect(a2027.schichtzulagen.schichtMonat.wert).toBe(120);
+      expect(a2027.zuschlaege.nacht.wert).toBe(20);
+      expect(a2027.zuschlaege.samstag.wert).toBe(20);
+      expect(a2027.zuschlaege.samstag.einheit).toBe("prozent");
+    });
   });
 
   describe("Fail-Closed Null-Guards & Eingabevalidierung", () => {
     it("hält nicht zugängliche/unvollständige Regionalwerke strikt auf wert: null", () => {
-      for (const region of ["avr-bayern", "avr-hn-hessen", "avr-mitteldeutschland"]) {
+      for (const region of ["avr-bayern", "avr-mitteldeutschland"]) {
         const d = avrDiakonieFuerRegion(region, AVR_QUELLEN_STAND).daten;
         expect(d.gueltigkeit.epistemischerStatus).toBe("offen");
         expect(d.arbeitszeit.wert).toBeNull();

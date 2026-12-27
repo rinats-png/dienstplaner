@@ -279,6 +279,72 @@ const Q_TVDN_11 = quelle({
   epistemischerStatus: "primaerquelle_teilweise",
 });
 
+const Q_AVRKW_EKHN = quelle({
+  url: "https://www.kirchenrecht-ekhn.de/document/40072",
+  herausgeber: "Diakonie in Kurhessen-Waldeck / EKKW — Fachinformationssystem Kirchenrecht (EKHN)",
+  dokument: "AVR.KW — Arbeitsvertragsrichtlinien für Einrichtungen, die dem Diakonischen Werk in Kurhessen-Waldeck angeschlossen sind (DH 2.1.1)",
+  fundstelle: "§§ 9, 9a, 9e, 9f, 9h, 20, 20a, 20b, 28a, 28b AVR.KW (ABl. EKKW 2026 S. 162 Nr. 115)",
+  fassungStand: "2026-09-21",
+  gueltigAb: "2026-01-01",
+  gueltigBis: null,
+  epistemischerStatus: "primaerquelle_verifiziert",
+});
+
+const Q_AVRKW_ANLAGE8 = quelle({
+  url: "https://www.kirchenrecht-ekhn.de/document/56856",
+  herausgeber: "Diakonie in Kurhessen-Waldeck / EKKW — Fachinformationssystem Kirchenrecht (EKHN)",
+  dokument: "Anlage 8 AVR.KW — Bereitschaftsdienst und Rufbereitschaft (DH 2.1.2.8)",
+  fundstelle: "Teil A (2), (3), (6), (9)–(10), Teil B (7)–(9) (ABl. EKKW 2025 S. 333 Nr. 205)",
+  fassungStand: "2025-11-17",
+  gueltigAb: "2025-11-17",
+  gueltigBis: null,
+  epistemischerStatus: "primaerquelle_verifiziert",
+});
+
+const Q_AVRHN_EKHN = quelle({
+  url: "https://www.kirchenrecht-ekhn.de/document/40276",
+  herausgeber: "Diakonie in Hessen und Nassau / EKHN — Fachinformationssystem Kirchenrecht",
+  dokument: "AVR.HN — Arbeitsvertragsrichtlinien der Diakonie in Hessen und Nassau (DH 2.2.1)",
+  fundstelle: "Vom 07.11.2013 (ABl. EKHN 2014 S. 38), zuletzt geändert am 21.09.2026 (ABl. EKHN 2026 Ausgabe 10)",
+  fassungStand: "2026-09-21",
+  gueltigAb: "2026-09-21",
+  gueltigBis: null,
+  epistemischerStatus: "primaerquelle_verifiziert",
+});
+
+const Q_AVRDD_20260101 = quelle({
+  url: "https://www.arkdd.de/avr/avrdd_20260101.pdf",
+  herausgeber: "Arbeitsrechtliche Kommission der Diakonie Deutschland (ARK.DD)",
+  dokument: "AVR.DD — Gesamtfassung Stand 01.01.2026 (Anlage 8a Ärztinnen und Ärzte, S. 144–171)",
+  fundstelle: "Anlage 8a §§ 8–11 (S. 150–157)",
+  fassungStand: "2026-01-01",
+  gueltigAb: "2025-01-01",
+  gueltigBis: "2026-12-31",
+  epistemischerStatus: "primaerquelle_verifiziert",
+});
+
+const Q_ARKDD_RS_20261125 = quelle({
+  url: "https://www.arkdd.de/rs/rs_20261125.pdf",
+  herausgeber: "Arbeitsrechtliche Kommission der Diakonie Deutschland (ARK.DD)",
+  dokument: "ARK.DD-Rundschreiben vom 25.11.2026 — Schlichtungsspruch vom 17.11.2026 (Anlage 8a AVR.DD)",
+  fundstelle: "S. 1–3 (Ziff. A.I.1–A.I.3)",
+  fassungStand: "2026-11-25",
+  gueltigAb: "2026-04-01",
+  gueltigBis: null,
+  epistemischerStatus: "primaerquelle_verifiziert",
+});
+
+const Q_ARKDD_RS_20261130 = quelle({
+  url: "https://www.arkdd.de/rs/rs_20261130.pdf",
+  herausgeber: "Arbeitsrechtliche Kommission der Diakonie Deutschland (ARK.DD)",
+  dokument: "ARK.DD-Rundschreiben vom 30.11.2026 — Tabellenanhang zum Schlichtungsspruch vom 17.11.2026 (Anlage 8a AVR.DD)",
+  fundstelle: "S. 1–2 (Anhang 1 zu § 17 Abs. 1 Satz 1, § 3 Abs. 2 Satz 2, § 11 Abs. 2 Satz 1)",
+  fassungStand: "2026-11-30",
+  gueltigAb: "2026-04-01",
+  gueltigBis: null,
+  epistemischerStatus: "primaerquelle_verifiziert",
+});
+
 const Q_MD_PRESSE_20250630 = quelle({
   url: "https://www.diakonie-mitteldeutschland.de/2025-kommission-beschliesst-steigerung-der-verguetung/",
   herausgeber: "Diakonie Mitteldeutschland",
@@ -413,43 +479,17 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     hinweis: "Öffentlich direkt verifiziert ist ausschließlich die Pressemitteilung vom 30.06.2025 (+3,0 % mind. 100 € ab 01.01.2026, +2,8 % ab 01.01.2027). Konsolidierter AVR-Text unterliegt Verlagsurheberrecht und ist nicht frei verlinkt.",
   },
   {
-    dokument: "AVR.HN (Hessen und Nassau) — konsolidierter Volltext & aktuelle Anlagen 2026/2027",
+    dokument: "AVR.HN (Hessen und Nassau) — Entgelttabellen / gesonderte Anlagen 2026/2027",
     herausgeber: "Arbeitsrechtliche Kommission der Diakonie Hessen (ARK.DH) / EKHN",
-    url: "https://www.ark-dh.de/service/downloads",
-    fassungStand: null,
+    url: "https://www.kirchenrecht-ekhn.de/document/40276",
+    fassungStand: "2026-09-21",
     gueltigAb: null,
     gueltigBis: null,
     region: "avr-hn-hessen",
     epistemischerStatus: "offen",
     zugang: "teilweise_offen",
     wert: null,
-    hinweis: "Downloadseite der ARK.DH verlinkt öffentlich Anlage 9 AVR.KW (2026-01-01 bis mind. 2027-06-30) und Anlage 8a; eine aktuelle konsolidierte Volltext-PDF der AVR.HN für 2026/2027 war am 2026-12-27 nicht frei abrufbar.",
-  },
-  {
-    dokument: "AVR.KW (Kurhessen-Waldeck) — konsolidierter Volltext §§ 9, 9a, 20, 20a (Nacht/Samstag), 28a & Anlage 8",
-    herausgeber: "Arbeitsrechtliche Kommission der Diakonie Hessen (ARK.DH) / EKKW",
-    url: "https://www.ark-dh.de/service/downloads",
-    fassungStand: null,
-    gueltigAb: null,
-    gueltigBis: null,
-    region: "avr-kw-hessen",
-    epistemischerStatus: "offen",
-    zugang: "teilweise_offen",
-    wert: null,
-    hinweis: "Anlage 9 AVR.KW (ab 01.01.2026) ist vollständig verifiziert; Nachtzuschlag/Nachtfenster, Samstagszuschlag, Ruhezeit, Schichtzulagen, Urlaub und Bereitschaftsdienst-Stufen sind darin nicht enthalten und bleiben null.",
-  },
-  {
-    dokument: "AVR.DD Anlage 8a — Tarif-/Entgeltrunde Ärztinnen und Ärzte 2026/2027",
-    herausgeber: "Arbeitsrechtliche Kommission der Diakonie Deutschland (ARK.DD)",
-    url: "https://www.arkdd.de/avr.php",
-    fassungStand: "avrdd_arzt_20250131.pdf (letzte sichtbare Sonderdatei)",
-    gueltigAb: null,
-    gueltigBis: null,
-    region: "avr-dd-bund-aerzte",
-    epistemischerStatus: "offen",
-    zugang: "teilweise_offen",
-    wert: null,
-    hinweis: "In avrdd_20260901.pdf (§ 11 Abs. 2 Anlage 8a) steht noch der Tabellenstand ab 01.01.2025; eine fortgeschriebene 2026/2027-Entgelttabelle für Ärztinnen und Ärzte lag am 2026-12-27 nicht auf arkdd.de/avr.php.",
+    hinweis: "Konsolidierter Haupttext AVR.HN §§ 13–48 (document/40276, Stand 21.09.2026, ABl. EKHN 2026 Ausgabe 10) ist vollständig verifiziert; gesonderte Entgelttabellen/Entgeltrunden 2026/2027 wurden in diesem Lauf nicht separat extrahiert.",
   },
   {
     dokument: "AVR.DD Anlage 9 — Tabellenstand vor dem 01.09.2026 (01.03.2025 bis 31.08.2026)",
@@ -729,7 +769,104 @@ function baueAvrDdBund(stichtag) {
   };
 }
 
+const AVRDD_ANLAGE8A_MONATSENTGELTE_20260401 = [
+  { eg: "I", stufen: [
+    { stufe: 1, abJahr: 1, eurJeMonat: 5724.40 },
+    { stufe: 2, abJahr: 2, eurJeMonat: 6048.91 },
+    { stufe: 3, abJahr: 3, eurJeMonat: 6280.65 },
+    { stufe: 4, abJahr: 4, eurJeMonat: 6682.36 },
+    { stufe: 5, abJahr: 5, eurJeMonat: 7161.32 },
+    { stufe: 6, abJahr: 6, eurJeMonat: 7358.33 },
+  ] },
+  { eg: "II", stufen: [
+    { stufe: 1, abJahr: 1, eurJeMonat: 7555.31 },
+    { stufe: 2, abJahr: 4, eurJeMonat: 8188.79 },
+    { stufe: 3, abJahr: 7, eurJeMonat: 8745.03 },
+    { stufe: 4, abJahr: 9, eurJeMonat: 9069.47 },
+    { stufe: 5, abJahr: 11, eurJeMonat: 9386.18 },
+    { stufe: 6, abJahr: 13, eurJeMonat: 9702.92 },
+  ] },
+  { eg: "III", stufen: [
+    { stufe: 1, abJahr: 1, eurJeMonat: 9463.48 },
+    { stufe: 2, abJahr: 4, eurJeMonat: 10019.65 },
+    { stufe: 3, abJahr: 7, eurJeMonat: 10815.43 },
+  ] },
+  { eg: "IV", stufen: [
+    { stufe: 1, abJahr: 1, eurJeMonat: 11132.08 },
+    { stufe: 2, abJahr: 4, eurJeMonat: 11927.88 },
+  ] },
+];
+
+const AVRDD_ANLAGE8A_BD_STUNDENENTGELTE_20260401 = [
+  { eg: "I", stufen: [36.88, 36.88, 38.27, 38.27, 39.69, 39.69] },
+  { eg: "II", stufen: [43.85, 43.85, 45.25, 45.25, 46.23, 46.23] },
+  { eg: "III", stufen: [47.34, 47.34, 48.74] },
+  { eg: "IV", stufen: [51.52, 51.52] },
+];
+
 function baueAvrDdBundAerzte(stichtag) {
+  const entgeltrunde = stichtagAuswahl([
+    {
+      gueltigAb: "2026-04-01",
+      gueltigBis: "2026-12-31",
+      wert: { linearProzent: 2.0, unveraenderlichBis: "2026-12-31", hinweis: "Schlichtungsspruch 17.11.2026 (Ziff. A.I.1): Tabellen-, BD- und Rettungsdienst-Einsatzentgelte +2,0 v.H. ab 01.04.2026, unveränderlich bis einschl. 31.12.2026." },
+      quelle: Q_ARKDD_RS_20261125,
+    },
+    {
+      gueltigAb: "2027-01-01",
+      gueltigBis: null,
+      wert: { linearProzent: 2.0, unveraenderlichBis: "2026-12-31", hinweis: "Bindungsfrist endete am 31.12.2026; Tabellenstand 01.04.2026 gilt ohne ausgewiesenen Folgebeschluss fort. Strukturelle Änderungen (§ 9 Abs. 10–11, § 10 Abs. 1, 5, 6) greifen ab 01.01.2027." },
+      quelle: Q_ARKDD_RS_20261125,
+    },
+  ], stichtag, "entgeltrunde", "Für Stichtage vor 2026-04-01 wurden nur die EG-Bandbreiten des Standes 01.01.2025 ausgewiesen (Einzelstufen nicht als vollständige Tabelle hinterlegt).");
+
+  const maxBdProMonat = stichtagAuswahl([
+    { gueltigAb: "2025-01-01", gueltigBis: "2026-12-31", wert: 4, quelle: Q_AVRDD_20260101, hinweis: "Anlage 8a § 9 Abs. 10 Satz 1 (bis 31.12.2026): bis zu 4 Bereitschaftsdienste innerhalb eines Kalendermonats." },
+    { gueltigAb: "2027-01-01", gueltigBis: null, wert: 5, quelle: Q_ARKDD_RS_20261125, hinweis: "Schlichtungsspruch 17.11.2026 Ziff. A.I.2.b) → § 9 Abs. 10 Satz 1 ab 01.01.2027: max. 12 BD in 3 Kalendermonaten, pro Monat aber höchstens 5 BD." },
+  ], stichtag, "dienste_je_monat", "Kein verifizierter Wert für den gewählten Stichtag.");
+
+  const maxBdProDreiMonate = stichtagAuswahl([
+    { gueltigAb: "2025-01-01", gueltigBis: "2026-12-31", wert: null, quelle: Q_AVRDD_20260101, hinweis: "Bis 31.12.2026 gilt eine monatliche Obergrenze (4 BD/Monat), kein 3-Monats-Kontingent." },
+    { gueltigAb: "2027-01-01", gueltigBis: null, wert: 12, quelle: Q_ARKDD_RS_20261125, hinweis: "Schlichtungsspruch 17.11.2026 Ziff. A.I.2.b) → § 9 Abs. 10 Satz 1 ab 01.01.2027: bis zu 12 BD innerhalb von 3 Kalendermonaten (max. 5/Monat)." },
+  ], stichtag, "dienste_je_3_monate", "Kein verifizierter Wert für den gewählten Stichtag.");
+
+  const dienstplanFristSanktionProzent = stichtagAuswahl([
+    { gueltigAb: "2025-01-01", gueltigBis: "2026-12-31", wert: 17.5, quelle: Q_AVRDD_20260101, hinweis: "Anlage 8a § 9 Abs. 11 Satz 2 & 5 (bis 31.12.2026): 17,5 Prozentpunkte BD-Bewertung bzw. 17,5 % RB-Zuschlag." },
+    { gueltigAb: "2027-01-01", gueltigBis: null, wert: 10, quelle: Q_ARKDD_RS_20261125, hinweis: "Schlichtungsspruch 17.11.2026 Ziff. A.I.2.d)–e) → § 9 Abs. 11 Satz 2 & 5 ab 01.01.2027: 10 v.H. regelmäßige Arbeit einschl. Schicht-/Wechselschicht und/oder +10 Prozentpunkte BD bzw. +10 v.H. RB (auch bei kurzfristiger Änderung < 3 Tage)." },
+  ], stichtag, "prozent", "Kein verifizierter Wert für den gewählten Stichtag.");
+
+  const nacht = stichtagAuswahl([
+    { gueltigAb: "2025-01-01", gueltigBis: "2026-12-31", wert: 15, quelle: Q_AVRDD_20260101, hinweis: "Anlage 8a § 10 Abs. 1 Satz 2 Buchst. b) (bis 31.12.2026, 21:00–06:00 Uhr)." },
+    { gueltigAb: "2027-01-01", gueltigBis: null, wert: 20, quelle: Q_ARKDD_RS_20261125, hinweis: "Schlichtungsspruch 17.11.2026 Ziff. A.I.3.c) → § 10 Abs. 1 Satz 2 Buchst. b) ab 01.01.2027 (21:00–06:00 Uhr)." },
+  ], stichtag, "prozent", "Kein verifizierter Wert für den gewählten Stichtag.");
+
+  const samstag = stichtagAuswahl([
+    { gueltigAb: "2025-01-01", gueltigBis: "2026-12-31", wert: 0.64, quelle: Q_AVRDD_20260101, hinweis: "Anlage 8a § 10 Abs. 1 Satz 3 (bis 31.12.2026, 13:00–21:00 Uhr, sofern keine Schicht-/Wechselschichtarbeit)." },
+    { gueltigAb: "2027-01-01", gueltigBis: null, wert: 20, quelle: Q_ARKDD_RS_20261125, hinweis: "Schlichtungsspruch 17.11.2026 Ziff. A.I.3.d) → § 10 Abs. 1 Satz 3 ab 01.01.2027: 20 v.H. des Stundenanteils Tabellenentgelt Stufe 3 (bzw. bei § 15 c), d) höchste tarifliche Stufe), außerhalb Wechselschicht-/Schichtarbeit." },
+  ], stichtag, stichtag >= "2027-01-01" ? "prozent" : "eur_je_stunde", "Kein verifizierter Wert für den gewählten Stichtag.");
+
+  const wechselschichtMonat = stichtagAuswahl([
+    { gueltigAb: "2025-01-01", gueltigBis: "2026-12-31", wert: 105, quelle: Q_AVRDD_20260101, hinweis: "Anlage 8a § 10 Abs. 5 (bis 31.12.2026): ständig 105 €/Monat, nicht ständig 0,63 €/Std." },
+    { gueltigAb: "2027-01-01", gueltigBis: null, wert: 315, quelle: Q_ARKDD_RS_20261125, hinweis: "Schlichtungsspruch 17.11.2026 Ziff. A.I.3.a) → § 10 Abs. 5 Satz 1–2 ab 01.01.2027: ständig 315 €/Monat, nicht ständig 1,89 €/Std." },
+  ], stichtag, "eur_je_monat", "Kein verifizierter Wert für den gewählten Stichtag.");
+
+  const schichtMonat = stichtagAuswahl([
+    { gueltigAb: "2025-01-01", gueltigBis: "2026-12-31", wert: 40, quelle: Q_AVRDD_20260101, hinweis: "Anlage 8a § 10 Abs. 6 (bis 31.12.2026): ständig 40 €/Monat, nicht ständig 0,24 €/Std." },
+    { gueltigAb: "2027-01-01", gueltigBis: null, wert: 120, quelle: Q_ARKDD_RS_20261125, hinweis: "Schlichtungsspruch 17.11.2026 Ziff. A.I.3.b) → § 10 Abs. 6 Satz 1–2 ab 01.01.2027: ständig 120 €/Monat, nicht ständig 0,72 €/Std." },
+  ], stichtag, "eur_je_monat", "Kein verifizierter Wert für den gewählten Stichtag.");
+
+  const einsatzzuschlagRettungsdienstEur = stichtagAuswahl([
+    { gueltigAb: "2026-04-01", gueltigBis: null, wert: 33.95, quelle: Q_ARKDD_RS_20261130, hinweis: "Schlichtungsspruch 17.11.2026 Ziff. A.I.1.b) → § 3 Abs. 2 Satz 2 (rs_20261130.pdf S. 2): +2,0 v.H. ab 01.04.2026, nicht zusatzversorgungspflichtig. Vorherbetrag vor 01.04.2026 im Extrakt nicht separat ausgelesen." },
+  ], stichtag, "eur_je_einsatz", "Vorherbetrag vor 2026-04-01 nicht separat aus avrdd_20260101.pdf ausgelesen (fail-closed null).");
+
+  const monatsentgeltTabelle = stichtagAuswahl([
+    { gueltigAb: "2026-04-01", gueltigBis: null, wert: AVRDD_ANLAGE8A_MONATSENTGELTE_20260401, quelle: Q_ARKDD_RS_20261130, hinweis: "Anhang 1 zu § 17 Abs. 1 Satz 1 Anlage 8a AVR.DD (40 Wochenstunden), gültig ab 01.04.2026 (rs_20261130.pdf S. 2; unveränderlich bis einschl. 31.12.2026)." },
+  ], stichtag, "tabelle_eur_je_monat", "Vollständige Monatsentgelt-Tabelle vor 2026-04-01 hier nicht hinterlegt (fail-closed null).");
+
+  const bdStundenentgeltTabelle2026 = stichtagAuswahl([
+    { gueltigAb: "2026-04-01", gueltigBis: null, wert: AVRDD_ANLAGE8A_BD_STUNDENENTGELTE_20260401, quelle: Q_ARKDD_RS_20261130, hinweis: "§ 11 Abs. 2 Satz 1 Anlage 8a AVR.DD, gültig ab 01.04.2026 (rs_20261130.pdf S. 2; unveränderlich bis einschl. 31.12.2026)." },
+  ], stichtag, "tabelle_eur_je_stunde", "Vollständige BD-Einzelstufen vor 2026-04-01 hier nicht hinterlegt (fail-closed null).");
+
   return {
     region: "avr-dd-bund-aerzte",
     name: "AVR.DD Anlage 8a — Ärztinnen und Ärzte (Bundesrahmen)",
@@ -737,41 +874,44 @@ function baueAvrDdBundAerzte(stichtag) {
     anwendungsbereich: "Ärztinnen/Ärzte und Zahnärztinnen/Zahnärzte an Krankenhäusern, Reha-Kliniken, SPZ u. a. (§ 1c AVR.DD); Chefärzte ausgenommen.",
     gueltigkeit: {
       stichtag,
-      primaerquelleStand: Q_AVRDD_ARZT_HINWEIS.fassungStand,
+      primaerquelleStand: Q_ARKDD_RS_20261130.fassungStand,
       epistemischerStatus: "primaerquelle_teilweise",
     },
-    entgeltrunde: offenerWert("entgeltrunde", "Aktuelle 2026/2027-Entgelttabelle für Anlage 8a ist in avrdd_20260901.pdf nicht enthalten (§ 11 Abs. 2 zeigt Stand 01.01.2025)."),
+    entgeltrunde,
     arbeitszeit: {
       wochenstundenVollzeit: wertEintrag(40, "stunden_je_woche", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 6 Abs. 1 (freiwillig bis 42 h); Ausgleich 1 Jahr." }),
       maxSchichtStunden: wertEintrag(12, "stunden_je_schicht", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 6 Abs. 5 (max. 4× >10 h in Folge, 8× in 2 Wochen; 72 h Abstand nach BD)." }),
       optOutWocheDurchschnitt: wertEintrag(56, "stunden_je_woche", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 9 Abs. 5 (6 Monate Ausgleich)." }),
-      maxBdProMonat: wertEintrag(4, "dienste_je_monat", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 9 Abs. 10 (höhere Belastung nur bei Patientensicherheit oder Nebenabrede)." }),
+      maxBdProMonat,
+      maxBdProDreiMonate,
       maxRbProMonat: wertEintrag(13, "dienste_je_monat", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 9 Abs. 8 (bei Kombination BD+RB: Punktesystem § 9 Abs. 13, 52 Punkte)." }),
-      dienstplanFristMonate: wertEintrag(1, "monat", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 9 Abs. 11 (sonst +17,5 %-Punkte Zuschlag)." }),
+      dienstplanFristMonate: wertEintrag(1, "monat", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 9 Abs. 11 (Sanktion bis 31.12.2026: 17,5 %-Punkte BD / 17,5 % RB; ab 01.01.2027: 10 %)." }),
+      dienstplanFristSanktionProzent,
     },
     ruhezeitUndPausen: {
       ruhezeitStunden: offenerWert("stunden", "Sondervorschriften im Einzelfall aus Anlage 8a & ArbZG § 5 zu prüfen (nicht vollständig extrahiert)."),
     },
     nachtfenster: {
-      von: wertEintrag("21:00", "uhrzeit", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 8 Abs. 3." }),
-      bis: wertEintrag("06:00", "uhrzeit", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 8 Abs. 3." }),
+      von: wertEintrag("21:00", "uhrzeit", Q_AVRDD_20260101, { hinweis: "Anlage 8a § 8 Abs. 3 (avrdd_20260101.pdf S. 150)." }),
+      bis: wertEintrag("06:00", "uhrzeit", Q_AVRDD_20260101, { hinweis: "Anlage 8a § 8 Abs. 3 (avrdd_20260101.pdf S. 150)." }),
     },
     zuschlaege: {
       bezugsbasis: wertEintrag("stufe_3_tabellenentgelt", "formel", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 10 Abs. 1 (bei § 15 c/d höchste Stufe)." }),
       ueberstunden: wertEintrag(15, "prozent", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 10 Abs. 1 Buchst. a." }),
-      nacht: wertEintrag(15, "prozent", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 10 Abs. 1 Buchst. b." }),
+      nacht,
       sonntag: wertEintrag(25, "prozent", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 10 Abs. 1 Buchst. c." }),
       feiertagOhneFa: wertEintrag(135, "prozent", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 10 Abs. 1 Buchst. d i (inkl. Oster-/Pfingstsonntag; Deckel gesamt 235 %)." }),
       feiertagMitFa: wertEintrag(35, "prozent", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 10 Abs. 1 Buchst. d ii." }),
       vorfesttage24Und31Dez: wertEintrag(35, "prozent", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 10 Abs. 1 Buchst. e (ab 06:00 Uhr)." }),
-      samstag: wertEintrag(0.64, "eur_je_stunde", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 10 Abs. 1 Satz 3 (13:00–21:00 Uhr, sofern keine Schicht-/Wechselschichtarbeit)." }),
+      samstag,
+      einsatzzuschlagRettungsdienstEur,
       bereitschaftsdienstZuschlag: wertEintrag(15, "prozent", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 11 Abs. 3 (nicht in Freizeit abgeltbar; +10 %-Punkte ab 5. BD/Monat)." }),
       bereitschaftsdienstFeiertag: wertEintrag(25, "prozent", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 11 Abs. 4." }),
       bereitschaftsdienstNacht: wertEintrag(15, "prozent", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 11 Abs. 5 (nicht in Freizeit abgeltbar)." }),
     },
     schichtzulagen: {
-      wechselschichtMonat: wertEintrag(105, "eur_je_monat", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 10 Abs. 5 (nicht ständig: 0,63 €/h)." }),
-      schichtMonat: wertEintrag(40, "eur_je_monat", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 10 Abs. 6 (nicht ständig: 0,24 €/h)." }),
+      wechselschichtMonat,
+      schichtMonat,
     },
     bereitschaftUndRufbereitschaft: {
       stufen: wertEintrag(
@@ -785,8 +925,9 @@ function baueAvrDdBundAerzte(stichtag) {
         { hinweis: "Anlage 8a § 11 Abs. 1." },
       ),
       rufbereitschaftPauschale: wertEintrag({ moBisFr: 2, saSoFt: 4, unter12hFaktor: 0.125 }, "stundenentgelte_je_tag", Q_AVRDD_ARZT_HINWEIS, { hinweis: "Anlage 8a § 10 Abs. 3 (+50 % Zuschlag für Inanspruchnahme 00:00–06:00 Uhr)." }),
-      bdStundenentgeltTabelle2026: offenerWert("tabelle_eur_je_stunde", "§ 11 Abs. 2 Anlage 8a nennt Stand ab 01.01.2025; 2026/2027-Entgelttabelle ist noch offen."),
+      bdStundenentgeltTabelle2026,
     },
+    monatsentgeltTabelle,
     urlaub: {
       erholungsurlaub5TageWoche: offenerWert("arbeitstage_je_jahr", "Urlaubsparagraf der Anlage 8a wurde in diesem Lauf nicht direkt ausgelesen."),
     },
@@ -1025,6 +1166,26 @@ function baueAvrKwHessen(stichtag) {
     { gueltigAb: "2027-07-01", gueltigBis: null, wert: null, quelle: Q_ARKDH_ANLAGE9, hinweis: "Mindestlaufzeit endete am 30.06.2027; Folgebeschluss der ARK.DH prüfen." },
   ], stichtag, "tabelle_eur_je_stunde", "Für Stichtage vor 2026-01-01 ist die Tabelle 2024-09-01 nicht als aktive 2026/2027-Referenz geladen.");
 
+  const nacht = stichtagAuswahl([
+    { gueltigAb: null, gueltigBis: "2025-12-31", wert: 1.37, quelle: Q_AVRKW_EKHN, hinweis: "§ 20a Abs. 1 Satz 2 Buchst. e) AVR.KW (bis 31.12.2025, 21:00–06:00 Uhr)." },
+    { gueltigAb: "2026-01-01", gueltigBis: null, wert: 3.0, quelle: Q_AVRKW_EKHN, hinweis: "§ 20a Abs. 1 Satz 2 Buchst. e) AVR.KW (ab 01.01.2026, 21:00–06:00 Uhr)." },
+  ], stichtag, "eur_je_stunde", "Kein verifizierter Wert für den gewählten Stichtag.");
+
+  const samstag = stichtagAuswahl([
+    { gueltigAb: null, gueltigBis: "2025-12-31", wert: 0.69, quelle: Q_AVRKW_EKHN, hinweis: "§ 20a Abs. 1 Satz 2 Buchst. f) AVR.KW (bis 31.12.2025, 13:00–21:00 Uhr)." },
+    { gueltigAb: "2026-01-01", gueltigBis: null, wert: 0.72, quelle: Q_AVRKW_EKHN, hinweis: "§ 20a Abs. 1 Satz 2 Buchst. f) AVR.KW (ab 01.01.2026, 13:00–21:00 Uhr)." },
+  ], stichtag, "eur_je_stunde", "Kein verifizierter Wert für den gewählten Stichtag.");
+
+  const wechselschichtMonat = stichtagAuswahl([
+    { gueltigAb: null, gueltigBis: "2025-12-31", wert: 109.39, quelle: Q_AVRKW_EKHN, hinweis: "§ 20 Abs. 1 AVR.KW (bis 31.12.2025; Ø ≥ 40 Nachtschicht-Std. in je 5 Wochen)." },
+    { gueltigAb: "2026-01-01", gueltigBis: null, wert: 115.0, quelle: Q_AVRKW_EKHN, hinweis: "§ 20 Abs. 1 AVR.KW (ab 01.01.2026; Ø ≥ 40 Nachtschicht-Std. in je 5 Wochen)." },
+  ], stichtag, "eur_je_monat", "Kein verifizierter Wert für den gewählten Stichtag.");
+
+  const schichtMonat = stichtagAuswahl([
+    { gueltigAb: null, gueltigBis: "2025-12-31", wert: { weUnterbrechungOder40Nacht7Wo: 65.64, spanne18h: 49.23, spanne13h: 38.29 }, quelle: Q_AVRKW_EKHN, hinweis: "§ 20 Abs. 2–3 AVR.KW (bis 31.12.2025)." },
+    { gueltigAb: "2026-01-01", gueltigBis: null, wert: { weUnterbrechungOder40Nacht7Wo: 68.27, spanne18h: 51.2, spanne13h: 39.82 }, quelle: Q_AVRKW_EKHN, hinweis: "§ 20 Abs. 2–3 AVR.KW (ab 01.01.2026)." },
+  ], stichtag, "eur_je_monat", "Kein verifizierter Wert für den gewählten Stichtag.");
+
   return {
     region: "avr-kw-hessen",
     name: "AVR.KW (Kurhessen-Waldeck / ARK.DH)",
@@ -1032,39 +1193,223 @@ function baueAvrKwHessen(stichtag) {
     anwendungsbereich: "Diakonische Einrichtungen in Kurhessen-Waldeck (inkl. stationäre Altenhilfe und Diakoniestationen laut Anlage 9).",
     gueltigkeit: {
       stichtag,
-      primaerquelleStand: Q_ARKDH_ANLAGE9.fassungStand,
-      epistemischerStatus: "primaerquelle_teilweise",
+      primaerquelleStand: Q_AVRKW_EKHN.fassungStand,
+      epistemischerStatus: "primaerquelle_verifiziert",
     },
-    entgeltrunde: offenerWert("entgeltrunde", "Nur Anlage 9 PDF ausgewertet; Gesamtbeschluss 2026/2027 nicht separat ausgelesen."),
+    entgeltrunde: offenerWert("entgeltrunde", "Haupttext (document/40072), Anlage 8 (document/56856) und Anlage 9 sind verifiziert; Gesamt-Entgeltrunde/Anlage 2 wurde nicht separat ausgelesen."),
     arbeitszeit: {
-      wochenstundenVollzeit: wertEintrag(39, "stunden_je_woche", Q_ARKDH_ANLAGE9, { hinweis: "Kopfzeile Anlage 9 AVR.KW: „39 Stundenwoche“." }),
-      ausgleichszeitraum: offenerWert("zeitraum", "Konsolidierter Volltext AVR.KW offen."),
+      wochenstundenVollzeit: wertEintrag(39, "stunden_je_woche", Q_AVRKW_EKHN, { hinweis: "§ 9 Abs. 1 Satz 1 AVR.KW (ausschl. Pausen); bestätigt durch Anlage 9." }),
+      ausgleichszeitraum: wertEintrag("24_wochen_oder_halbes_jahr", "zeitraum", Q_AVRKW_EKHN, { hinweis: "§ 9 Abs. 1 Satz 2–3 AVR.KW (Beginn/Ende im Voraus festzulegen)." }),
+      maxTagesstundenRegel: wertEintrag(8, "stunden_je_tag", Q_AVRKW_EKHN, { hinweis: "§ 9 Abs. 2 Satz 1 AVR.KW." }),
+      maxTagesstundenVerlaengert: wertEintrag(10, "stunden_je_tag", Q_AVRKW_EKHN, { hinweis: "§ 9 Abs. 2 Satz 1–4, 6 AVR.KW (Ø 8 h täglich in 12 Mon.; über 10 h per DV bei Arbeitsbereitschaft Ø ≥ 2 h/Tag bis Ø 48 h/Wo.)." }),
+      jahresArbeitszeitkonto: wertEintrag({ plusFaktorWochenAz: 5, minusFaktorWochenAz: 1.5, vollzeitPlusStd: 195, vollzeitMinusStd: 58.5 }, "objekt", Q_AVRKW_EKHN, { hinweis: "§ 9h Abs. 2, 4 AVR.KW (per DV statt 24-Wochen-/Halbjahresausgleich)." }),
+      heimeJugendhilfeMaxTagesstunden: wertEintrag(16, "stunden_je_tag", Q_AVRKW_EKHN, { hinweis: "§ 9e Abs. 1–2 AVR.KW (Ø max. 48 h/Wo. in 12 Kalendermonaten; >10 h soll ≤7×/Mo.; nicht >2× >12 h hintereinander; per DV inkl. BD bis 24 h)." }),
+      freieSonntageProMonatSoll: wertEintrag(2, "sonntage_je_monat", Q_AVRKW_EKHN, { hinweis: "§ 9 Abs. 5 Satz 2–3, 5 AVR.KW (Ersatzruhe Sonntag: nächste/übernächste Woche; Wochenfeiertag: laufende/folgende Woche)." }),
+      vorfesttageDienstbefreiung: wertEintrag({ ganztaegig: ["10-31", "12-24", "12-31"], ab12Uhr: ["tag_vor_ostersonntag", "tag_vor_pfingstsonntag"] }, "objekt", Q_AVRKW_EKHN, { hinweis: "§ 9a Abs. 2 Satz 1–2 AVR.KW (soweit dienstlich/betrieblich zulässig, sonst Freizeitausgleich)." }),
     },
     ruhezeitUndPausen: {
-      ruhezeitStunden: offenerWert("stunden", "Konsolidierter Volltext AVR.KW offen."),
+      ruhezeitStunden: wertEintrag(11, "stunden", Q_AVRKW_EKHN, { hinweis: "§ 9 Abs. 3 Satz 3 AVR.KW." }),
+      ruhezeitKuerzungPflegeMinStunden: wertEintrag(10, "stunden", Q_AVRKW_EKHN, { hinweis: "§ 9 Abs. 3 Satz 4 AVR.KW (Ausgleich binnen 4 Wochen auf ≥ 12 h)." }),
+      ruhezeitKuerzungDvMinStunden: wertEintrag(9, "stunden", Q_AVRKW_EKHN, { hinweis: "§ 9 Abs. 3 Satz 5–6 AVR.KW (Ausgleich längstens 8 Wochen; max. 1×/Wo. oder 2×/14 Tage)." }),
     },
     nachtfenster: {
-      von: offenerWert("uhrzeit", "In Anlage 9 AVR.KW nicht enthalten."),
-      bis: offenerWert("uhrzeit", "In Anlage 9 AVR.KW nicht enthalten."),
+      von: wertEintrag("21:00", "uhrzeit", Q_AVRKW_EKHN, { hinweis: "§ 9 Abs. 7 Unterabs. 5 AVR.KW (Nachtarbeitnehmer-Schutz nach § 9f Abs. 1–2: 23:00–06:00 Uhr > 2 h, ≥ 48 Tage/Jahr)." }),
+      bis: wertEintrag("06:00", "uhrzeit", Q_AVRKW_EKHN, { hinweis: "§ 9 Abs. 7 Unterabs. 5 AVR.KW." }),
     },
     zuschlaege: {
-      ueberstunden: wertEintrag({ "EG1-3": 30, "EG4-7": 25, EG8: 20, "EG9-13": 15 }, "prozent_staffel", Q_ARKDH_ANLAGE9, { hinweis: "Anlage 9 AVR.KW S. 3 (Spaltenkopf 30/25/20/15 v. H., bestätigt über Euro-Verhältnis EG 1–13)." }),
-      sonntag: wertEintrag({ "EG1-3": 30, "EG4-13": 25 }, "prozent_staffel", Q_ARKDH_ANLAGE9, { hinweis: "§ 20a Abs. 1 Satz 2 Buchst. b AVR.KW (https://www.kirchenrecht-ekhn.de/document/40072#s00000059, Stand 2026-09-21, ABl. EKKW 2026 S. 162 Nr. 115) & Anlage 9 AVR.KW S. 3 (Spaltenkopf 30/25 v. H., bestätigt über Euro-Verhältnis EG 1–13: 30 v. H. für EG 1–3, 25 v. H. für EG 4–13)." }),
-      feiertagAmSonntagOhneFa: wertEintrag(150, "prozent", Q_ARKDH_ANLAGE9),
-      feiertagAmSonntagMitFa: wertEintrag(50, "prozent", Q_ARKDH_ANLAGE9),
-      feiertagWerktagOhneFa: wertEintrag(135, "prozent", Q_ARKDH_ANLAGE9),
-      feiertagWerktagMitFa: wertEintrag(35, "prozent", Q_ARKDH_ANLAGE9),
-      vorfesttageOsternPfingsten: wertEintrag(25, "prozent", Q_ARKDH_ANLAGE9),
-      vorfesttageWeihnachtenNeujahr: wertEintrag(100, "prozent", Q_ARKDH_ANLAGE9),
-      nacht: offenerWert("prozent", "In Anlage 9 AVR.KW nicht enthalten — Volltext offen."),
-      samstag: offenerWert("prozent", "In Anlage 9 AVR.KW nicht enthalten — Volltext offen."),
+      ueberstunden: wertEintrag({ "EG1-3": 30, "EG4-7": 25, EG8: 20, "EG9-13": 15 }, "prozent_staffel", Q_AVRKW_EKHN, { hinweis: "§ 20a Abs. 1 Satz 2 Buchst. a) AVR.KW; Euro-Beträge siehe Anlage 9 AVR.KW S. 3 (ark-dh.de)." }),
+      sonntag: wertEintrag({ "EG1-3": 30, "EG4-13": 25 }, "prozent_staffel", Q_AVRKW_EKHN, { hinweis: "§ 20a Abs. 1 Satz 2 Buchst. b) AVR.KW (Stand 2026-09-21, ABl. EKKW 2026 S. 162 Nr. 115); bestätigt über Euro-Verhältnis Anlage 9 AVR.KW S. 3." }),
+      feiertagAmSonntagOhneFa: wertEintrag(150, "prozent", Q_AVRKW_EKHN, { hinweis: "§ 20a Abs. 1 Satz 2 Buchst. c) bb) AVR.KW." }),
+      feiertagAmSonntagMitFa: wertEintrag(50, "prozent", Q_AVRKW_EKHN, { hinweis: "§ 20a Abs. 1 Satz 2 Buchst. c) bb) AVR.KW." }),
+      feiertagWerktagOhneFa: wertEintrag(135, "prozent", Q_AVRKW_EKHN, { hinweis: "§ 20a Abs. 1 Satz 2 Buchst. c) aa) AVR.KW (inkl. Ostersonntag/Pfingstsonntag)." }),
+      feiertagWerktagMitFa: wertEintrag(35, "prozent", Q_AVRKW_EKHN, { hinweis: "§ 20a Abs. 1 Satz 2 Buchst. c) aa) AVR.KW." }),
+      vorfesttageOsternPfingsten: wertEintrag(25, "prozent", Q_AVRKW_EKHN, { hinweis: "§ 20a Abs. 1 Satz 2 Buchst. d) aa) AVR.KW (nach 12:00 Uhr ohne FZA nach § 9a)." }),
+      vorfesttageWeihnachtenNeujahr: wertEintrag(100, "prozent", Q_AVRKW_EKHN, { hinweis: "§ 20a Abs. 1 Satz 2 Buchst. d) bb) AVR.KW (nach 12:00 Uhr ohne FZA nach § 9a)." }),
+      nacht,
+      samstag,
+      konkurrenzregel: wertEintrag("hoechster_aus_b_c_d_f_keine_zeitzuschlaege_fuer_bd_rb", "regel", Q_AVRKW_EKHN, { hinweis: "§ 20a Abs. 2 Unterabs. 1–3 AVR.KW: bei b)–d), f) nur höchster Zuschlag; keine Zeitzuschläge für BD einschl. geleisteter Arbeit und RB." }),
     },
-    schichtzulagen: offenerWert("objekt", "Konsolidierter Volltext AVR.KW offen."),
-    bereitschaftUndRufbereitschaft: offenerWert("objekt", "Anlage 8 AVR.KW offen."),
+    schichtzulagen: {
+      wechselschichtMonat,
+      schichtMonat,
+      vertretungszuschlaege: wertEintrag({ stufeI: 30, stufeII: 45 }, "eur_je_bereitschaft", Q_AVRKW_EKHN, { hinweis: "§ 20b Abs. 1 AVR.KW (Vertretungsbereitschaft max. 3/Monat; II bei Abruf)." }),
+    },
+    bereitschaftUndRufbereitschaft: {
+      anlage: "Anlage 8 AVR.KW (Teil A & Teil B)",
+      stufenTeilA: wertEintrag(
+        [
+          { stufe: "A", einsatzanteilVon: 0, einsatzanteilBis: 10, faktor: 0.15, hinweis: "Stufe A→B bei Ø > 3 Inanspruchnahmen in 22:00–06:00 Uhr." },
+          { stufe: "B", einsatzanteilVon: 10, einsatzanteilBis: 25, faktor: 0.25 },
+          { stufe: "C", einsatzanteilVon: 25, einsatzanteilBis: 40, faktor: 0.40 },
+          { stufe: "D", einsatzanteilVon: 40, einsatzanteilBis: 49, faktor: 0.55 },
+        ],
+        "faktor_staffel",
+        Q_AVRKW_ANLAGE8,
+        { hinweis: "Anlage 8 AVR.KW, Teil A (3)." },
+      ),
+      monatsstaffelZuschlagTeilA: wertEintrag(
+        [
+          { vonDienst: 1, bisDienst: 8, zusatzFaktor: 0.25 },
+          { vonDienst: 9, bisDienst: 12, zusatzFaktor: 0.35 },
+          { vonDienst: 13, bisDienst: null, zusatzFaktor: 0.45 },
+        ],
+        "faktor_staffel",
+        Q_AVRKW_ANLAGE8,
+        { hinweis: "Anlage 8 AVR.KW, Teil A (3), (6); Zuschlag > 4 Std.: 10 €/Dienst." },
+      ),
+      bdHoechstzahlenTeilA: wertEintrag(
+        {
+          stufenBD: { schnittMonat: 6, maxMonat: 8, maxJahr: 72 },
+          patientengefaehrdung: { schnittMonat: 8, maxMonat: 10, maxJahr: 96 },
+          teilzeitBis16hWoche: { schnittMonat: 3, maxJahr: 36 },
+        },
+        "objekt",
+        Q_AVRKW_ANLAGE8,
+        { hinweis: "Anlage 8 AVR.KW, Teil A (2) (Sätze 3, 5, 7)." },
+      ),
+      maxTagesdauerStunden: wertEintrag({ ohneDv: 16, mitDv: 24, optOutWocheDurchschnitt: 58 }, "stunden", Q_AVRKW_ANLAGE8, { hinweis: "Anlage 8 AVR.KW, Teil A (2) (Opt-out ohne Ausgleich per DV+Einwilligung in 12 Mon.)." }),
+      rufbereitschaftFaktor: wertEintrag(0.125, "faktor", Q_AVRKW_ANLAGE8, { hinweis: "Anlage 8 AVR.KW, Teil A (9)–(10), Teil B (7)–(9): max. 12 RB/Monat; Ruhezeitkürzung ≤ ½ binnen 8 Wochen; Teil B BD+RB zusammen i. d. R. ≤ 12×/Monat." }),
+    },
     urlaub: {
-      erholungsurlaub5TageWoche: offenerWert("arbeitstage_je_jahr", "Konsolidierter Volltext AVR.KW offen."),
+      erholungsurlaub5TageWoche: wertEintrag(30, "arbeitstage_je_jahr", Q_AVRKW_EKHN, { hinweis: "§ 28a Abs. 1–2 AVR.KW (Altbestand vor 31.12.2011 / 50 J. am 31.12.2012 bei entspr. Praxis: 33 AT)." }),
+      zusatzurlaubNachtStaffel: wertEintrag(
+        {
+          schichtWechselschicht: [
+            { abStunden: 110, tage: 1 },
+            { abStunden: 220, tage: 2 },
+            { abStunden: 330, tage: 3 },
+            { abStunden: 450, tage: 4 },
+          ],
+          sonstige: [
+            { abStunden: 150, tage: 1 },
+            { abStunden: 300, tage: 2 },
+            { abStunden: 450, tage: 3 },
+            { abStunden: 600, tage: 4 },
+          ],
+          alterszuschlagAb50Lj: 1,
+          deckel: 4,
+          deckelMitAlter: 5,
+        },
+        "objekt",
+        Q_AVRKW_EKHN,
+        { hinweis: "§ 28b Abs. 1–5 AVR.KW (21:00–06:00 Uhr; keine Anrechnung von Überstunden/BD/RB)." },
+      ),
     },
     anlage9Tabelle,
+    mvgEkd: AVR_MVG_EKD_REFERENZ,
+  };
+}
+
+function baueAvrHnHessen(stichtag) {
+  return {
+    region: "avr-hn-hessen",
+    name: "AVR.HN (Diakonie Hessen und Nassau / ARK.DH)",
+    regelwerkTyp: "avr_hn_regional",
+    anwendungsbereich: "Mitgliedseinrichtungen der Diakonie in Hessen und Nassau (DH 2.2.1, EKHN).",
+    gueltigkeit: {
+      stichtag,
+      primaerquelleStand: Q_AVRHN_EKHN.fassungStand,
+      epistemischerStatus: "primaerquelle_verifiziert",
+    },
+    entgeltrunde: offenerWert("entgeltrunde", "Haupttext §§ 13–48 (document/40276, Stand 2026-09-21) ist verifiziert; gesonderte Entgelttabellen/Entgeltrunden 2026/2027 nicht separat extrahiert."),
+    arbeitszeit: {
+      wochenstundenVollzeit: wertEintrag(39, "stunden_je_woche", Q_AVRHN_EKHN, { hinweis: "§ 13 Abs. 1–3 AVR.HN (ohne Pausen; bei erhebl. Arbeitsbereitschaft Ø 48 h/Wo.)." }),
+      ausgleichszeitraum: wertEintrag("12_monate", "zeitraum", Q_AVRHN_EKHN, { hinweis: "§ 13 Abs. 1–3 AVR.HN (abweichend einzelvertraglich/DV möglich)." }),
+      arbeitszeitkontenZulaessig: wertEintrag(true, "boolean", Q_AVRHN_EKHN, { hinweis: "§ 14 AVR.HN (durch DV oder einzelvertraglich einführbar)." }),
+      maxTagesstundenRegel: wertEintrag(8, "stunden_je_tag", Q_AVRHN_EKHN, { hinweis: "§ 17 Abs. 1–2 AVR.HN." }),
+      maxTagesstundenVerlaengert: wertEintrag(10, "stunden_je_tag", Q_AVRHN_EKHN, { hinweis: "§ 17 Abs. 1–2 AVR.HN (Ø 39 h/Wo. in 12 Kalendermonaten)." }),
+      heimeWohngruppenMaxTagesstunden: wertEintrag(16, "stunden_je_tag", Q_AVRHN_EKHN, { hinweis: "§ 17 Abs. 1–2 AVR.HN (§§ 27 ff. SGB VIII; >16 h → i. d. R. 24 h Ruhezeit oder Ausgleich 6 Mon.)." }),
+      vorfesttageGanztaegigFrei: wertEintrag(["10-31", "12-24", "12-31"], "daten_mm_dd", Q_AVRHN_EKHN, { hinweis: "§ 16 Abs. 2 AVR.HN (soweit betrieblich zulässig, sonst Freizeitausgleich)." }),
+      freieSonntageProMonatSoll: wertEintrag(2, "sonntage_je_monat", Q_AVRHN_EKHN, { hinweis: "§ 25 Abs. 2 AVR.HN (soweit dienstlich/betrieblich zulässig)." }),
+    },
+    ruhezeitUndPausen: {
+      pausenRegel: wertEintrag({ ab6Bis9hMin: 30, ab9hMin: 45, mindestAbschnittMin: 15 }, "objekt", Q_AVRHN_EKHN, { hinweis: "§ 19 Abs. 1 AVR.HN (Schicht/Pflege ggf. Kurzpausen)." }),
+      ruhezeitStunden: wertEintrag(11, "stunden", Q_AVRHN_EKHN, { hinweis: "§ 20 Abs. 1 AVR.HN." }),
+      ruhezeitKuerzungMinStunden: wertEintrag(9, "stunden", Q_AVRHN_EKHN, { hinweis: "§ 20 Abs. 2–4 AVR.HN (Ausgleich 8 Wo.; nach >12 h inkl. BD zwingend ≥ 11 h; RB-Kürzung ≤ ½ binnen 8 Wo.)." }),
+    },
+    nachtfenster: {
+      von: wertEintrag("21:00", "uhrzeit", Q_AVRHN_EKHN, { hinweis: "§ 25 Abs. 9 AVR.HN." }),
+      bis: wertEintrag("06:00", "uhrzeit", Q_AVRHN_EKHN, { hinweis: "§ 25 Abs. 9 AVR.HN." }),
+    },
+    zuschlaege: {
+      ueberstunden: wertEintrag({ "E1-E7": 25, "E8-E11": 12.5 }, "prozent_staffel", Q_AVRHN_EKHN, { hinweis: "§ 32 Abs. 2 AVR.HN (E12–E14 / A1–A4 nur bei Einzelvereinbarung)." }),
+      sonntag: wertEintrag(25, "prozent", Q_AVRHN_EKHN, { hinweis: "§ 33 Abs. 1 Nr. 1 a) AVR.HN." }),
+      feiertagWerktag: wertEintrag(35, "prozent", Q_AVRHN_EKHN, { hinweis: "§ 33 Abs. 1 Nr. 1 b) AVR.HN (inkl. Ostersonntag/Pfingstsonntag)." }),
+      feiertagAmSonntag: wertEintrag(50, "prozent", Q_AVRHN_EKHN, { hinweis: "§ 33 Abs. 1 Nr. 1 c) AVR.HN." }),
+      nacht: wertEintrag(3.0, "eur_je_stunde", Q_AVRHN_EKHN, { hinweis: "§ 33 Abs. 1 Nr. 2 AVR.HN (21:00–06:00 Uhr)." }),
+      samstag: wertEintrag(0.78, "eur_je_stunde", Q_AVRHN_EKHN, { hinweis: "§ 33 Abs. 1 Nr. 3 AVR.HN (13:00–21:00 Uhr; Abweichung zu AVR.KW 0,72 €/Std.!)." }),
+      bdNachtzuschlagAerzteEurJeStd: wertEintrag(3.0, "eur_je_stunde", Q_AVRHN_EKHN, { hinweis: "§ 33 Abs. 4 Satz 1, 4 AVR.HN (Ausnahme für Ärztinnen/Ärzte im BD einschl. geleisteter Arbeit)." }),
+    },
+    schichtzulagen: {
+      wechselschichtMonat: wertEintrag(150.0, "eur_je_monat", Q_AVRHN_EKHN, { hinweis: "§ 36 Abs. 1–2 AVR.HN (Ø ≥ 39 Nacht-Std. in je 5 Wochen)." }),
+      schichtMonat: wertEintrag({ weUnterbrechungOder39Nacht7Wo: 75.92, spanne18h: 55.73, spanne13h: 43.88 }, "eur_je_monat", Q_AVRHN_EKHN, { hinweis: "§ 36 Abs. 1–2 AVR.HN." }),
+      vertretungszuschlaege: wertEintrag({ stufeI: 30, stufeII: 45, stufeIII: 60 }, "eur_je_bereitschaft_bzw_dienst", Q_AVRHN_EKHN, { hinweis: "§ 33a Abs. 1–2 AVR.HN (I/II max. 3/Monat; III kurzfristig ≤ 48 h Vorlauf)." }),
+    },
+    bereitschaftUndRufbereitschaft: {
+      bdAllgemein: wertEintrag({ faktorStandard: 0.15, ab8BdFaktor: 0.25, heimeNachtBd: 0.25, heimeAb9NachtBd: 0.4, maxWocheDurchschnitt12Mon: 48, heimeMaxNachtBdMonat: 12 }, "objekt", Q_AVRHN_EKHN, { hinweis: "§ 23 Abs. 2, 6 & § 34 Abs. 1–2 AVR.HN." }),
+      stufenKrankenhaus: wertEintrag(
+        [
+          { stufe: "A", einsatzanteilVon: 0, einsatzanteilBis: 10, faktor: 0.15 },
+          { stufe: "B", einsatzanteilVon: 10, einsatzanteilBis: 25, faktor: 0.25 },
+          { stufe: "C", einsatzanteilVon: 25, einsatzanteilBis: 40, faktor: 0.40 },
+          { stufe: "D", einsatzanteilVon: 40, einsatzanteilBis: 49, faktor: 0.55 },
+        ],
+        "faktor_staffel",
+        Q_AVRHN_EKHN,
+        { hinweis: "§ 34 Abs. 3 AVR.HN." },
+      ),
+      krankenhausGrenzenOhneDv: wertEintrag(
+        {
+          stufeAB: { maxTagStd: 16, optOutWocheStd: 58, maxBdMonat: 7 },
+          stufeCD: { maxTagStd: 13, optOutWocheStd: 54, maxBdMonat: 6 },
+          umrechnungRbZuBd: "2_rb_gleich_1_bd",
+        },
+        "objekt",
+        Q_AVRHN_EKHN,
+        { hinweis: "§ 23 Abs. 7 AVR.HN (Ärzte/Pflege/MTD/PTD ohne DV)." },
+      ),
+      monatsstaffelKrankenhaus: wertEintrag(
+        {
+          aerzte: [
+            { vonDienst: 1, bisDienst: 12, zusatzFaktor: 0.35 },
+            { vonDienst: 13, bisDienst: null, zusatzFaktor: 0.45 },
+          ],
+          pflegeMtdPtd: [
+            { vonDienst: 1, bisDienst: 8, zusatzFaktor: 0.25 },
+            { vonDienst: 9, bisDienst: 12, zusatzFaktor: 0.35 },
+            { vonDienst: 13, bisDienst: null, zusatzFaktor: 0.45 },
+          ],
+          zuschlagUeber4StdEur: 10,
+        },
+        "objekt",
+        Q_AVRHN_EKHN,
+        { hinweis: "§ 34 Abs. 3, 5 AVR.HN (10 €/Dienst nicht für Ärztinnen/Ärzte)." },
+      ),
+      rufbereitschaftFaktor: wertEintrag(
+        { standard: 0.01, anArbeitsstelle: 0.125, einsatzInklWegezeit: 1.0, krankenhausMaxProMonat: 12 },
+        "objekt",
+        Q_AVRHN_EKHN,
+        { hinweis: "§ 20 Abs. 5, § 35 Abs. 1–2 AVR.HN." },
+      ),
+    },
+    urlaub: {
+      erholungsurlaub5TageWoche: wertEintrag(30, "arbeitstage_je_jahr", Q_AVRHN_EKHN, { hinweis: "§ 47 Abs. 1–1b AVR.HN (20 AT gesetzl. + 10 AT Mehrurlaub)." }),
+      gewerkschaftstag: wertEintrag(1, "arbeitstage_je_jahr", Q_AVRHN_EKHN, { hinweis: "§ 47a AVR.HN (Gewerkschafts-/Verbandsmitglieder, Stichtag 01.10.)." }),
+      zusatzurlaubNachtStaffel: wertEintrag(
+        {
+          staendigeWechselschichtSchicht5Tage: [87, 130, 173, 195],
+          staendigeWechselschichtSchicht6Tage: [104, 156, 208, 234],
+          schichtUnregelmaessigNachtStd: [110, 220, 330, 450],
+          sonstigeNachtStd: [150, 300, 450, 600],
+          alterszuschlagAb50Lj: 1,
+          deckel: 4,
+          deckelMitAlter: 5,
+        },
+        "objekt",
+        Q_AVRHN_EKHN,
+        { hinweis: "§ 48 Abs. 1–7 AVR.HN (21:00–06:00 Uhr → 1–4 AT, ab 50. Lj. +1 AT)." },
+      ),
+    },
     mvgEkd: AVR_MVG_EKD_REFERENZ,
   };
 }
@@ -1249,13 +1594,7 @@ const REGION_BAUER = Object.freeze({
   "avr-baden": baueAvrBaden,
   "avr-wuerttemberg": baueAvrWuerttemberg,
   "avr-kw-hessen": baueAvrKwHessen,
-  "avr-hn-hessen": (stichtag) => baueOffeneRegion(
-    "avr-hn-hessen",
-    "AVR.HN (Diakonie Hessen und Nassau / ARK.DH)",
-    "Mitgliedseinrichtungen im Bereich Hessen und Nassau (Volltext 2026/2027 nicht frei abrufbar).",
-    stichtag,
-    "Aktuelle konsolidierte AVR.HN-Volltext-PDF 2026/2027 war am 2026-12-27 nicht frei abrufbar; siehe avrOffeneDokumente().",
-  ),
+  "avr-hn-hessen": baueAvrHnHessen,
   "ktd-nord": baueKtdNord,
   "tv-dn-niedersachsen": baueTvDnNiedersachsen,
   "avr-bayern": (stichtag) => baueOffeneRegion(

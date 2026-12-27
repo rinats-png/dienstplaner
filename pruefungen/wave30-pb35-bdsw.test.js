@@ -213,7 +213,16 @@ describe("Wave 30 PB-35 BDSW — Bundesland-Abfrage, Bundesrecht & Fail-Closed",
     expect(bewachvMelde?.hinweis).toMatch(/10\.10\.2022/);
     expect(bewachvMelde?.hinweis).toMatch(/BAFA.*01\.06\.2019–09\.10\.2022/);
     expect(bewachvMelde?.hinweis).not.toMatch(/unzutreffend Destatis/i);
-    expect(finde(BDSW_BUNDESGESETZE, "bewachv.haftpflicht_mindestdeckung")?.wert).toBeNull();
+    const haftpflicht = finde(BDSW_BUNDESGESETZE, "bewachv.haftpflicht_mindestdeckung");
+    expect(haftpflicht?.marker).toBe("VERIFIZIERT_AMTLICH");
+    expect(haftpflicht?.quellenUrl).toBe("https://www.gesetze-im-internet.de/bewachv_2019/__14.html");
+    expect(haftpflicht?.wert).toEqual({
+      personenschaedenEur: 1000000,
+      sachschaedenEur: 250000,
+      abhandenkommenBewachterSachenEur: 15000,
+      reineVermoegensschaedenEur: 12500,
+      jahresmaximierungFaktor: 2,
+    });
   });
 
   it("liefert eine lückenlose Übersicht aller 16 Länder für 2026 und 2027", () => {
