@@ -19,10 +19,17 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { websitePreise, FREIGABE_STAND, preisversion, AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
-import { VERBOTENE_SNAPSHOT_SCHLUESSEL, oeffentlichenSnapshotErstellen } from "../server/lib/preisverwaltung.mjs";
+import {
+  VERBOTENE_SNAPSHOT_SCHLUESSEL,
+  Z04_ZURUECKGESTELLT,
+  oeffentlichenSnapshotErstellen,
+  z04Filtern,
+} from "../server/lib/preisverwaltung.mjs";
 import { paketZustand } from "../server/lib/paketstand.mjs";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { PAKETE } from "../server/lib/paketliste.mjs";
+
+export { Z04_ZURUECKGESTELLT, z04Filtern };
 
 export const ZIEL = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "website", "preise.json");
 
@@ -30,40 +37,6 @@ const VERBOTENE_SCHLUESSEL = new Set([
   ...VERBOTENE_SNAPSHOT_SCHLUESSEL,
   "kostenloseTage",
 ]);
-
-/* Z04 (CENTRIC-Produktentscheidungen.md): Diese 13 zurückgestellten Positionen werden auf der öffentlichen
-   Website weder beworben noch zur Buchung oder Abrechnung ausgewiesen (Freizeit und Sport war nie beauftragt). */
-export const Z04_ZURUECKGESTELLT = new Set([
-  "gastronomie",
-  "hotellerie",
-  "einzelhandel",
-  "reinigung",
-  "veranstaltung",
-  "freizeit_sport",
-  "transport_verkehr",
-  "feuerwehr",
-  "krankentransport",
-  "leitstellen",
-  "rettungsdienst",
-  "luftrettung",
-  "komplexe_bos",
-]);
-
-const istZ04Id = (v) => typeof v === "string" && Z04_ZURUECKGESTELLT.has(v.trim().toLowerCase());
-
-export function z04Filtern(pakete) {
-  return pakete && Array.isArray(pakete.liste)
-    ? {
-      ...pakete,
-      liste: pakete.liste.filter((p) => (
-        p && typeof p === "object"
-        && !istZ04Id(p.id)
-        && !istZ04Id(p.aliasVon)
-        && !istZ04Id(p.aliasFuer)
-      )),
-    }
-    : pakete;
-}
 
 function pruefeKeineLecks(obj, pfad = "root") {
   if (!obj || typeof obj !== "object") return;

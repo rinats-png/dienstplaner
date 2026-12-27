@@ -1006,6 +1006,42 @@ function snapshotLeckPruefen(obj) {
   }
 }
 
+/* Z04 (CENTRIC-Produktentscheidungen.md): Diese 13 zurückgestellten Positionen werden weder im
+   öffentlichen Preis-Snapshot noch auf der öffentlichen Website beworben, angeboten oder zur
+   Buchung oder Abrechnung ausgewiesen (Freizeit und Sport war nie beauftragt). */
+export const Z04_ZURUECKGESTELLT = new Set([
+  "gastronomie",
+  "hotellerie",
+  "einzelhandel",
+  "reinigung",
+  "veranstaltung",
+  "freizeit_sport",
+  "transport_verkehr",
+  "feuerwehr",
+  "krankentransport",
+  "leitstellen",
+  "rettungsdienst",
+  "luftrettung",
+  "komplexe_bos",
+]);
+
+const istZ04Id = (v) => typeof v === "string" && Z04_ZURUECKGESTELLT.has(v.trim().toLowerCase());
+
+/** Filtert die 13 zurückgestellten Z04-Positionen (inkl. Normalisierung & Alias-Verweisen) aus `{ liste }`. */
+export function z04Filtern(pakete) {
+  return pakete && Array.isArray(pakete.liste)
+    ? {
+      ...pakete,
+      liste: pakete.liste.filter((p) => (
+        p && typeof p === "object"
+        && !istZ04Id(p.id)
+        && !istZ04Id(p.aliasVon)
+        && !istZ04Id(p.aliasFuer)
+      )),
+    }
+    : pakete;
+}
+
 /**
  * Erstellt einen allowlist-gefilterten, leckgeprüften öffentlichen Preis-Snapshot (§ 27).
  * @param {any} versionDaten
@@ -1035,8 +1071,11 @@ export function oeffentlichenSnapshotErstellen(versionDaten) {
       selbsteinrichtungKostenlos: t.selbsteinrichtungKostenlos !== false,
     }));
 
+  const paketAliase = v.paketAliase && istObjekt(v.paketAliase) ? v.paketAliase : null;
   const pakete = v.pakete && istObjekt(v.pakete)
-    ? Object.entries(v.pakete).map(([id, preis]) => ({ id, preis }))
+    ? Object.entries(v.pakete)
+      .filter(([id]) => !istZ04Id(id) && !(paketAliase && istZ04Id(paketAliase[id])))
+      .map(([id, preis]) => ({ id, preis }))
     : [];
 
   const intelligence = (Array.isArray(v.intelligence) ? v.intelligence : []).map((t) => {
@@ -1462,7 +1501,12 @@ function snapshotProjizieren(snap) {
   try {
     snapshotLeckPruefen(snap);
     const paketeMap = Array.isArray(snap.pakete)
-      ? Object.fromEntries(snap.pakete.filter((p) => p && typeof p.id === "string" && typeof p.preis === "number").map((p) => [p.id, p.preis]))
+      ? Object.fromEntries(
+        snap.pakete
+          .filter((p) => p && typeof p.id === "string" && typeof p.preis === "number"
+            && !istZ04Id(p.id) && !istZ04Id(p.aliasVon) && !istZ04Id(p.aliasFuer))
+          .map((p) => [p.id, p.preis]),
+      )
       : (istObjekt(snap.pakete) ? snap.pakete : {});
     return oeffentlichenSnapshotErstellen({
       ...snap,
@@ -1492,9 +1536,10 @@ export async function oeffentlichenSnapshotLesen(store) {
       if (proj) return { ok: true, quelle: "fallback", snapshot: { ...proj, buchungAktiv: false } };
     } catch { /* static fallback */ }
   }
+  const statisch = websitePreise(AKTUELLE_PREISVERSION);
   return {
     ok: true,
     quelle: "statisch_2027",
-    snapshot: { ...websitePreise(AKTUELLE_PREISVERSION), buchungAktiv: false },
+    snapshot: { ...statisch, pakete: z04Filtern(statisch.pakete), buchungAktiv: false },
   };
 }
