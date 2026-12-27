@@ -78,7 +78,7 @@ const KNOPF_STIL = { maxWidth: "100%", whiteSpace: "normal" };
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 const text = (w) => (typeof w === "string" ? w : "");
-const SPRACHEN = { de: "Deutsch", en: "Englisch", pl: "Polnisch", tr: "Türkisch" };
+const SPRACHEN = Object.freeze({ de: "Deutsch", en: "Englisch", pl: "Polnisch", tr: "Türkisch" });
 
 /** Wohlgeformte Anfrage aus den Eingaben, sonst null (der Server prüft ohnehin alles noch einmal). */
 export function werkstattAnfrage(vorlage, parameter, e) {
@@ -214,7 +214,7 @@ export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eing
   if (!WERKSTATT_ROLLEN.includes(rolle)) return null;
   const vorlagen = Array.isArray(katalog && katalog.vorlagen) ? katalog.vorlagen : [];
   const vorlage = vorlagen.find((v) => v && v.id === eingaben.vorlage) || null;
-  const sprachen = Array.isArray(katalog && katalog.sprachen) ? katalog.sprachen.filter((s) => Object.prototype.hasOwnProperty.call(SPRACHEN, s)) : ["de"];
+  const sprachen = Array.isArray(katalog && katalog.sprachen) ? katalog.sprachen.filter((s) => typeof s === "string" && Object.prototype.hasOwnProperty.call(SPRACHEN, s)) : ["de"];
   const auswahlFremd = sprachen.includes(eingaben.sprache) && Object.prototype.hasOwnProperty.call(FREMDSPRACHEN_HINWEISE, eingaben.sprache)
     ? eingaben.sprache
     : null;

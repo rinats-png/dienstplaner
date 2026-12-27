@@ -17,9 +17,10 @@
       Freitext-Stichworten und Gateway-Attrappe.
    5. Regressionen: ungültiges Datum „2026-99-99“ liefert sauber KI_EINGABE /
       HTTP 400 (kein RangeError / 500); flektierte polnische/türkische
-      Gesundheits- und Abwesenheitsbegriffe („izni“, „sağlığı“, „chorzy“,
-      „chorować“) werden gesperrt; Prototyp-Schlüssel in katalog.sprachen
-      gelangen nicht ins UI-Dropdown.
+      Gesundheits- und Abwesenheitsbegriffe („izni“, „sağlığı“, „gebeliği“,
+      „chorzy“, „chorują“, „chorować“, „schorzenie“, „ciężarna“, „lekarski“)
+      sowie „covid“/„corona“/„quarant“/„psych“ werden gesperrt; Prototyp-
+      Schlüssel in katalog.sprachen gelangen nicht ins UI-Dropdown.
    6. Ehrlicher Prüfstand bleibt erhalten (strukturGeprueft: true,
       geprueft: false, muttersprachlichFreigegeben: false).
    ========================================================================== */
@@ -268,6 +269,13 @@ describe("P13 / ID 82: F5 Generierung E2E (Kern + UI + Regressionen)", () => {
       const freiFallback = await ruf({ vorlage: "freitext", stichworte: "infoabend morgen 15", sprache });
       expect(freiFallback.status, `freitext-fallback:${sprache}`).toBe("ok");
       expect(freiFallback.entwurf.text, `freitext-fallback:${sprache}`).toContain("Infoabend morgen 15.");
+      if (sprache !== "de") {
+        expect(freiFallback.uebersetzung, `freitext-fallback-meta:${sprache}`).toEqual({
+          status: "nicht_verfuegbar",
+          geprueft: false,
+          hinweis: UEBERSETZUNG_HINWEIS,
+        });
+      }
 
       if (sprache !== "de") {
         const uebersetzt = {
@@ -317,8 +325,17 @@ describe("P13 / ID 82: F5 Generierung E2E (Kern + UI + Regressionen)", () => {
     const gesperrt = [
       ["Yıllık izni yarın başlıyor", "tr"],
       ["Sağlığı hakkında bilgi", "tr"],
-      ["Pracownik jest chorzy", "pl"],
+      ["Gebeliği nedeniyle yok", "tr"],
+      ["Pracownicy są chorzy", "pl"],
+      ["Dwie osoby chorują", "pl"],
       ["Chorować jutro", "pl"],
+      ["Nowe schorzenie w zespole", "pl"],
+      ["Ciężarna pracownica jutro", "pl"],
+      ["Dokument lekarski w biurze", "pl"],
+      ["Team quarantine notice", "en"],
+      ["Psych note for tomorrow", "en"],
+      ["Covid update tomorrow", "en"],
+      ["Corona info tomorrow", "en"],
     ];
     for (const [stichworte, sprache] of gesperrt) {
       const r = await ruf({ vorlage: "freitext", stichworte, sprache });
@@ -348,7 +365,7 @@ describe("P13 / ID 82: F5 Generierung E2E (Kern + UI + Regressionen)", () => {
     }
   });
 
-  it("Regression: WerkstattFormular filtert Prototyp-Schlüssel aus katalog.sprachen und erhält Crystal-1.5-/A11y-Struktur", async () => {
+  it("Regression: WerkstattFormular filtert Prototyp-Schlüssel aus katalog.sprachen; WerkstattEntwurf setzt lang und ungeprüft-Attribute", async () => {
     const htmlProto = renderToStaticMarkup(h(WerkstattFormular, {
       rolle: "leitung",
       katalog: {
@@ -396,10 +413,16 @@ describe("P13 / ID 82: HTTP-Route E2E (/api/nachrichtenwerkstatt/status & POST)"
   let daten;
   let wmod;
   let token;
+  let schutzMod;
+  let altGrenzen;
+  const altEnv = {};
   let nr = 0;
 
   beforeAll(async () => {
     vi.setConfig({ testTimeout: 30000 });
+    for (const k of ["CENTRIC_DATEN", "CENTRIC_ABLAGE", "CENTRIC_PFEFFER", "CENTRIC_LOESCHBUCH"]) {
+      altEnv[k] = process.env[k];
+    }
     wurzel = await mkdtemp(path.join(tmpdir(), "centric-p13-i18n-"));
     process.env.CENTRIC_DATEN = wurzel;
     process.env.CENTRIC_ABLAGE = "dateien";
@@ -407,9 +430,10 @@ describe("P13 / ID 82: HTTP-Route E2E (/api/nachrichtenwerkstatt/status & POST)"
     delete process.env.CENTRIC_LOESCHBUCH;
     const { getStore } = await import("../server/lib/ablage.mjs");
     laden = () => getStore({ name: "centric", consistency: "strong" });
-    const schutz = await import("../server/lib/schutz.mjs");
-    for (const k of Object.keys(schutz.GRENZEN)) {
-      schutz.GRENZEN[k] = { ...schutz.GRENZEN[k], versuche: 100000 };
+    schutzMod = await import("../server/lib/schutz.mjs");
+    altGrenzen = Object.fromEntries(Object.entries(schutzMod.GRENZEN).map(([k, v]) => [k, { ...v }]));
+    for (const k of Object.keys(schutzMod.GRENZEN)) {
+      schutzMod.GRENZEN[k] = { ...schutzMod.GRENZEN[k], versuche: 100000 };
     }
     daten = (await import("../server/funktionen/daten.mjs")).default;
     wmod = await import("../server/funktionen/nachrichtenwerkstatt.mjs");
@@ -458,6 +482,15 @@ describe("P13 / ID 82: HTTP-Route E2E (/api/nachrichtenwerkstatt/status & POST)"
   });
 
   afterAll(async () => {
+    if (schutzMod && altGrenzen) {
+      for (const [k, v] of Object.entries(altGrenzen)) {
+        schutzMod.GRENZEN[k] = v;
+      }
+    }
+    for (const [k, v] of Object.entries(altEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
     if (wurzel) await rm(wurzel, { recursive: true, force: true });
   });
 
