@@ -1,8 +1,6 @@
 # Durchsatz-Analyse der Entwicklungsorganisation (2026-11-13)
 
-Auftrag des Betreibers vom 2026-11-13: maximalen **nachhaltigen** Durchsatz erreichen, ohne Sicherheit, Testabdeckung, Codequalität oder Nachvollziehbarkeit zu schwächen.
-Dieses Dokument ist (A) die belegte Analyse. (B) ist das Werkzeug `werkzeug/durchsatz.mjs` mit dem erzeugten [DURCHSATZ-DASHBOARD.md](DURCHSATZ-DASHBOARD.md).
-(C) sind die Prozessmaßnahmen (Abschnitt 6) und die Modellrouting-Bewertung (Abschnitt 7). Es wurde **kein Gate abgeschwächt**, kein SSOT-Dokument geändert, nichts gemergt.
+Historische Messdaten. Das [Dashboard](DURCHSATZ-DASHBOARD.md) enthält die Auswertung.
 
 ## 0. Methode, Datenlage, Grenzen
 
@@ -85,62 +83,8 @@ Ausdrücklich **nicht** gezählt: Commits, Zeilen, geschlossene Tickets, SSOT-Ra
 | 9 | Worktree-/Branch-Kollisionen | nicht messbar (Abschnitt 4) | – |
 | 10 | #273 durch #275 ersetzt (Verlauf im Geheimnis-Scan) | #273 angelegt 09:54 UTC, nach 8 min geschlossen mit dem Kommentar „Ersetzt durch den neuen PR (zusammengefasste Historie, Geheimnisscan)“; #275 am selben Tag 13:00 UTC gemergt, also rund 3 h nach #273. Einzelfall, n = 1. | Einzelfall; Maßnahme 2 (frühe Risikoliste) deckt Historie/Geheimnisse mit ab |
 
-## 6. Prozessmaßnahmen (C), bewertet nach Nutzen, Aufwand, Risiko, Evidenz
-
-Bewertung: **umgesetzt** = in diesem PR, vollständig getestet; **empfohlen** = Vorschlag, wirkt auf Regeln und ist Betreiberentscheidung.
-
-| # | Maßnahme | Nutzen | Aufwand | Risiko | Evidenz | Empfehlung |
-|---|---|---|---|---|---|---|
-| 1 | Verbindlicher Umsetzungsvertrag vor komplexen Paketen | mittel: macht Review-Klasse und Tests vorab explizit, verhindert Rückfragen | gering (eine Seite, 10 min) | keines für Gates; Gefahr von Formalismus bei kleinen Paketen | 42 PRs mit CI-Fehlschlag, 263 Review-/Befund-Commits; Nutzen für die einzelne Schleife **nicht gemessen** | **umgesetzt als Vorlage** (`UMSETZUNGSVERTRAG-VORLAGE.md`), nur für komplexe Pakete |
-| 2 | Frühe Erkennung von Sicherheits-/Datenintegritätsrisiken (Auslöser: `rechte.mjs`, `schutz.mjs`, Auth, Teilweg/Protokoll, historische Daten → Review-Klasse Sicherheit, Opus unabhängig) | hoch für Qualität, kein Durchsatzgewinn | gering | keines | `MODELL-ROUTING.md` deckt es bereits; Opus-Reviews fanden mehrfach „hoch“-Befunde (SI-P6 B1, WP-I13/I15 Befunde 1–12) | **umgesetzt als Abschnitt 5 der Vorlage**; keine neue Regel, nur früher festgelegt |
-| 3 | Schnelle lokale Prüfung vor der vollen CI | hoch: 58 % der Fehlschläge der „Prüfung“ lagen an lokal prüfbaren Stellen | gering | falsche Sicherheit, wenn sie als Ersatz der CI gilt | Abschnitt 3, Messung siehe unten | **umgesetzt** (`npm run pruefung:schnell`); ersetzt die volle CI nicht |
-| 4 | Frühere Review-Vorbereitung (Reviewer startet auf dem PR-Kopf, während die CI läuft) | potenziell hoch: CI ist 56 % der Durchlaufzeit, Review könnte in dieser Zeit laufen | gering (Ablaufregel) | Review auf einem Kopf, der sich noch ändert; Regel: Reviewer nennt den geprüften Commit (`headRefOid`), nach Nachbesserung nur Delta und Gegenprobe | Review-Wartezeit **nicht messbar**, Nutzen daher nicht belegt | **empfohlen**, Betreiberentscheidung E4; messbar machen über Ereignisdatei, dann nach zwei Wochen prüfen |
-| 5 | Gemeinsame Regressionstests für wiederkehrende Fehlerklassen | mittel: fängt Kettenfehler, gemischte Zeilenenden, neue uhr-/kollisionsanfällige Tests | gering | Fehlalarme; deshalb nur neue Dateien, Bestand eingefroren mit Begründung | Klassen 1 bis 3 | **umgesetzt** (`pruefungen/prozess-wachen.test.js`, 14 Tests). Nicht umgesetzt: allgemeines Scannen von Bestandsdateien (92 und 33 Treffer wären eine Fehlalarmflut). |
-| 6 | Automatische Auswahl unabhängiger ausführbarer Pakete | mittel: Koordinator sieht Vorrat und Konfliktzonen | gering (Auflistung) | Heuristik für Betreiberblockade ist Textmuster | 13 ausführbar, 34 per Textmuster ausgeschlossen | **umgesetzt als Liste im Dashboard** (nur Anzeige, keine Zuweisung) |
-| 7 | Weniger administrative PRs (SSOT je Tag/Welle statt je PR) | hoch: 45 von 173 gemergten PRs (26 %) sind SSOT, je Median 19,1 min CI | gering | Drift zwischen Code und SSOT größer; Nachvollziehbarkeit je PR leidet, wenn Belege fehlen | 45 SSOT-PRs; `ssot-nach-integration.mjs` existiert | **empfohlen, Betreiberentscheidung E5** (ändert Prozess, schwächt kein Gate): SSOT je Welle, `werkzeug/ssot-nach-integration.mjs` und `ssot-abgleich.mjs` bleiben Pflicht, Abgleich vor jedem Release |
-| 8 | Priorisierung nach kritischem Release-Pfad statt Paketzahl | hoch für Zeit bis G1 | gering | keines | `STAGING-PLAN-V4.md` 8.3: rechtliche Kette dominiert | **empfohlen**: Auflistungen sortieren nach „liegt auf dem kritischen Pfad (P1, P5, P6, P8, P12, E-32, WP-36, E-18)“ vor Paketzahl; kein Schemawechsel nötig, das Feld `prio` genügt; Entscheidung E6 |
+## 6. Messung der Schnellprüfung
 
 **Schnellprüfung, gemessen.** Ein Lauf von `npm run pruefung:schnell` auf dieser Windows-Maschine am 2026-11-13, **während andere Agentenläufe parallel liefen** (n = 1, Zeiten daher mit Streuung): Lint nur geänderter Dateien 44,5 s, Typen 57,3 s, CI-Abdeckung 21,3 s, Verdrahtung 46,8 s, ACC45-Status 39,1 s, Dokumentation 14,2 s, Prozesswächter 34,9 s, Tests der Änderungen (5 Dateien) 88,5 s, **gesamt 347 s**. Ein erster Versuch mit vollem `eslint .` brauchte allein 126,6 s für den Lint (gesamt über 250 s bis zum ersten Abbruch); die Verdrahtungsprüfung scheiterte dort an der vitest-Standardzeitgrenze von 5 s unter Last, deshalb setzt das Werkzeug `--testTimeout=120000`. **Nicht gemessen:** ein lokaler Lauf der vollen Kette `npm run pruefung` (170 Skripte) und der Vergleich mit der CI auf derselben Maschine. Die CI braucht für einen grünen Lauf Median 21,1 min (11-13, Linux-Läufer); ein Zeitgewinn pro PR lässt sich daraus nicht berechnen, belegt ist nur: die Schnellprüfung deckt die Schritte ab, an denen 58 % der Fehlschläge lagen, und kostet rund 6 Minuten statt eines verlorenen CI-Laufs von rund 20 Minuten.
 Bekannte umgebungsabhängige Tests (nur Hinweis, keine Ausnahme, keine Auslassung in der CI): `pruefungen/sicherung-ablage.test.js` und `pruefungen/sicherungsschluessel-wiederherstellung.test.js` (60-s-Zeitgrenzen, siehe Abschnitt 5, Klasse 4). `vitest --changed` wählt bei geänderter `package.json` alle 362 Testdateien (gemessen: sonst 2); `pruefung:schnell` ignoriert deshalb `package.json`, Lockfile, Workflow und `docs/` als Auslöser.
 Grenze: Tests, die Dateien nur zur Laufzeit lesen, hängen nicht im Importgraphen und werden nicht erkannt. Die volle CI auf dem exakten Commit bleibt vor jedem Merge Pflicht.
-
-**Ungenutzte Hebel mit Messbelegen (alle Gate-berührend, nicht umgesetzt):**
-- CI in parallele Jobs aufteilen (Matrix) oder Gruppen bilden: größter Hebel gegen die Laufzeit (Abschnitt 3, Punkt 1). Ändert Namen der Pflichtprüfungen, Branch-Schutz ist Betreiberaufgabe, Entscheidung E2.
-- `push`-Trigger auf Zweige ohne PR begrenzen: halbiert Laufzeitminuten, nicht die Wartezeit (E1).
-
-## 7. Modellrouting-Bewertung
-
-**Bestehende Regel** (`MODELL-ROUTING.md`): Opus für kritische Architektur, Sicherheit, Datenintegrität, Nebenläufigkeit und **unabhängige Reviews sicherheits-/datenschutzkritischer Änderungen**; Sonnet für normale Entwicklung, Standardtests, begrenzte Fixes; Haiku nur für klar mechanische Aufgaben.
-
-**Evidenz.**
-- Geplantes Modell in `work-packages.json` (202 Pakete): opus 68, sonnet 78, „sonnet + opus-review“ 14, haiku 3, übrige gemischt oder leer (35 ohne Angabe). Das ist die **Planung**; tatsächlich genutzte Modelle sind **nicht messbar**.
-- Pakete mit Plan `opus` ohne erkennbaren Sicherheits-/Daten-/Rechtebezug im Titel (Textmuster, Proxy): 16 von 68, darunter Branchenmodule (WP-19.2, 19.3, 19.6, 19.9), WP-I11, WP-I16, WP-24. Ob dort Opus nötig war, ist aus den Daten **nicht entscheidbar**; die Modul-Pakete laufen laut Regel bei Sonnet, wenn kein Sicherheits-/Datenintegritätsanteil besteht.
-- Nachbesserungen nach unabhängigen Opus-Reviews: WP-16c (drei Runden), WP-19.0 (fünf Delta-Reviews, PR #82), WP-I13/I15 (Befunde 1–12, Delta-Review 1–12), SI-P6 (Befunde B1–B4, hoch), SI-P1 (Re-Review), IMP-2 (Review #123, Nachreview, `imp-2-fix6`). Wer die Erstfassung schrieb, ist aus den Commits nicht ablesbar; **ob Sonnet-Ausgaben Nacharbeit brauchten, ist nicht messbar**. Belegt ist nur: die unabhängigen Opus-Reviews haben wiederholt echte Befunde der Schwere „hoch“ in sicherheitsrelevanten Paketen gefunden.
-- Beobachtete Agentenkosten (Meldungen „wartet auf eigene Hintergrundarbeit“, Wiederaufnahme großer Kontexte): nicht messbar. Regel zur Kontextdisziplin steht bereits in `MODELL-ROUTING.md` und in der Speicherregel „frische Delta-Agenten“.
-
-**Empfehlung (konkret, kein Herabstufen sicherheitskritischer Reviews):**
-1. Unabhängige Reviews der Klasse Sicherheit/Datenintegrität bleiben **ausnahmslos Opus** und unabhängig vom Autor.
-2. Autor-Modell nach Vertrag (Vorlage, Abschnitt 5) vor Beginn festlegen; im PR-Text festhalten („Autor: Sonnet, Review: Opus“), damit „tatsächlich genutztes Modell“ künftig aus der PR-Beschreibung zählbar ist (kostenfrei, kein Werkzeug nötig).
-3. Delta-Reviews nach Nachbesserung auf dem Modell der Erstprüfung, aber mit frischem Agenten und nur dem Delta.
-4. Haiku nur für Suche, Zusammenfassung, Doku-Klassifizierung und mechanische Umbenennungen, nie für Review oder Rechtelogik.
-5. Nach vier Wochen Datenerhebung (PR-Text mit Autor/Review-Modell, Ereignisdatei) Sonnet-Anteil bei normalen Paketen und Korrekturrunden je Modell vergleichen, dann erst über Anpassung entscheiden. Heute reicht die Evidenz nicht für eine Umstellung.
-
-## 8. Entscheidungen des Betreibers (alle optional, nichts davon ist umgesetzt)
-
-| Nr. | Frage | Empfehlung |
-|---|---|---|
-| E1 | `push`-Trigger auf Zweige ohne offenen PR begrenzen (Laufzeitminuten halbieren). Berührt `pruefung.yml`-Trigger, nicht den Prüfumfang. | prüfen, nur wenn die erforderlichen Prüfungen am PR unverändert laufen |
-| E2 | CI-Laufzeit: `timeout-minutes` (25) wird bald erreicht (Maximum erfolgreicher Läufe 23,7 min). Kurzfristig Timeout anheben und mittelfristig die Kette in parallele Jobs teilen. Berührt Namen der Pflichtprüfungen und damit den Branch-Schutz. | **dringend** (Messwert 1,3 min Reserve) |
-| E3 | Kette `pruefung` in einer Zeile mit 170 Gliedern: Konfliktquelle. Struktur ändern (z. B. mehrere Gruppen-Skripte). | mit E2 zusammen planen |
-| E4 | Review auf dem PR-Kopf beginnen, solange die CI läuft (Maßnahme 4). | ja, mit Messung über die Ereignisdatei |
-| E5 | SSOT-Aktualisierung je Welle statt je PR (Maßnahme 7). | ja, Abgleich vor Release als Pflicht |
-| E6 | Reihenfolge nach kritischem Pfad statt Paketzahl (Maßnahme 8). | ja |
-
-## 9. Werkzeug und Messung ab jetzt
-
-- `node werkzeug/durchsatz.mjs` erzeugt Markdown und schreibt `docs/acc45/DURCHSATZ-DASHBOARD.md` (Block `AUTO` mit Zeitstempel und Basis-Commit); `--json` liefert JSON; `--nicht-schreiben`, `--aktualisieren`, `--cache <Ordner>`. Nur lesende `gh`-Aufrufe, ein erster Lauf braucht etwa 530 Abfragen (danach Zwischenspeicher für beendete PRs).
-- **Ereignisdatei** `docs/acc45/durchsatz-ereignisse.json` (JSON-Zeilen, eine Zeile je Ereignis, keine personenbezogenen Daten, Notiz höchstens 200 Zeichen, E-Mail-Adressen werden abgelehnt):
-  `{"ts":"2026-11-13T10:00:00.000Z","pr":285,"art":"review-start","notiz":"Opus, unabhängig"}`. Arten: `review-start`, `review-ende`, `korrekturrunde`, `fehler-nachtraeglich`.
-  Eintrag: `node werkzeug/durchsatz.mjs ereignis --pr N --art review-start|review-ende|korrekturrunde|fehler-nachtraeglich --notiz "…"`. Review-Dauer = `review-start` bis nächstes `review-ende` je PR.
-- **Ausführbar-Definition** (Proxy): Status READY, IN_PROGRESS oder BLOCKED; alle Abhängigkeiten INTEGRATED/DONE; kein offener PR im Feld `pr`; Notiz oder Akzeptanz nennt keine Betreiber-/Staging-/Extern-Blockade (Textmuster `BETREIBER_MUSTER` im Werkzeug).
-- Tests: `npm run pruefung:durchsatz` (reine Rechenfunktionen mit Fixtures, kein Netz) und Prozess-Wächter, in `package.json` und `pruefung.yml` verdrahtet; `npm run pruefung:ci-abdeckung` besteht.

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* ==========================================================================
-   NAECHSTES-PAKET — die ersten ausführbaren Pakete aus der SSOT (nur lesend)
+   NAECHSTES-PAKET — Paketstatus und Konfliktzonen (nur lesend)
 
      node werkzeug/naechstes-paket.mjs [--json] [--anzahl <n>]
 
@@ -10,14 +10,13 @@
    BLOCKED-Pakete erscheinen nie. Rang: Priorität P0 vor P3, dann geringerer
    offener Aufwand (Mitte der Spanne), dann Paket-ID.
 
-   Ausgabe: Paket, Priorität, Aufwand, Status, Notiz (kurz) und die
-   Konfliktzonen (Hinweis: ein Schreiber zur Zeit, docs/acc45/AGENTS.md).
+   Ausgabe: Paket, Priorität, Aufwand, Status, Abhängigkeiten und Konfliktzonen.
    Exit 0 mit mindestens einem Paket, Exit 1 ohne ausführbares Paket,
    Exit 2 bei falschem Aufruf. Schreibt nichts, ruft kein Netz auf.
    ========================================================================== */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { paketeAus, bereit, restAufwand, notizKurz } from "./acc45-backlog.mjs";
+import { paketeAus, bereit, restAufwand } from "./acc45-backlog.mjs";
 
 const RANG = { P0: 0, P1: 1, P2: 2, P3: 3 };
 const mitte = (s) => (s.min + s.max) / 2;
@@ -31,7 +30,7 @@ export function naechste(pakete, n = 5) {
     .slice(0, n)
     .map(({ p, rest }) => ({
       id: p.id, titel: p.titel, prio: p.prio, status: p.status, strang: p.strang,
-      aufwandPT: p.aufwandPT, restPT: rest, konfliktzonen: [...p.konfliktzonen], notiz: notizKurz(p),
+      aufwandPT: p.aufwandPT, restPT: rest, konfliktzonen: [...p.konfliktzonen], abhaengigkeiten: [...p.abhaengigkeiten],
     }));
 }
 
@@ -47,8 +46,8 @@ export function main(argv, say = (s) => console.log(s), pakete = null) {
   if (!liste.length) { say("Kein ausführbares Paket (READY oder IN_PROGRESS mit erfüllten Abhängigkeiten)."); return 1; }
   liste.forEach((x, k) => {
     say(`${k + 1}. ${x.id}  ${x.prio}  ${spanne(x.restPT)} PT offen  ${x.status}  ${x.strang}  ${x.titel}`);
-    say(`   Konfliktzonen: ${x.konfliktzonen.join(", ") || "keine"}${x.konfliktzonen.length ? " (ein Schreiber zur Zeit, docs/acc45/AGENTS.md)" : ""}`);
-    say(`   Notiz: ${x.notiz}`);
+    say(`   Konfliktzonen: ${x.konfliktzonen.join(", ") || "keine"}`);
+    say(`   Abhängigkeiten: ${x.abhaengigkeiten.join(", ") || "keine"}`);
   });
   return 0;
 }

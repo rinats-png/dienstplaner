@@ -3,7 +3,7 @@
 // der Fencing-Push des Workers nutzt bewusst die echte Uhr (wie im Betrieb).
 //
 // Isoliert: lokales Bare-Remote (KOORD_REMOTE), Attrappen-Worker (node-Skript mit Kindeskind), temporäre
-// Verzeichnisse. Kein echtes Remote, kein claude-Aufruf, keine globale Konfiguration.
+// Verzeichnisse. Kein echtes Remote, kein externer Agentenaufruf, keine globale Konfiguration.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync, spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from "node:fs";
@@ -117,7 +117,7 @@ describe("Lücke 1: Prozess-Adapter mit echtem Attrappen-Kindprozess", () => {
     expect(adapter.status(alt)).toMatchObject({ laeuft: false, grund: expect.stringMatching(/wiederverwendet/) });
     /* Worker längst weg, PID gehört einem anderen Prozess: als beendet gemeldet, fremder Prozess bleibt unangetastet */
     expect(adapter.beenden(alt)).toMatchObject({ beendet: true, fremd: true });
-    expect(adapter.beenden({ ...alt, startzeit: info.startzeit, merkmal: "claude-gibt-es-hier-nicht" })).toMatchObject({ beendet: true, fremd: true });
+    expect(adapter.beenden({ ...alt, startzeit: info.startzeit, merkmal: "programm-gibt-es-hier-nicht" })).toMatchObject({ beendet: true, fremd: true });
     /* Identität unklar (Startzeit nicht ermittelbar): weder beendet noch als beendet gemeldet */
     const blind = prozessAdapter({ info: () => ({ lebt: true, startzeit: null, kommandozeile: null }) });
     expect(blind.beenden({ pid: fremd.pid, startzeit: info.startzeit, merkmal: "setInterval" })).toMatchObject({ beendet: false });
@@ -290,8 +290,9 @@ describe("Wiederanlauf in isolierter Umgebung: echter Supervisor-Prozess, harter
   it("scharfer Lauf verweigert ohne Limits, Testworker ohne Bare-Remote und ungeschützte Worker-Kopie", () => {
     const lauf = (args, env) => { try { execFileSync(process.execPath, [DAUERLAUF, "--scharf", "--halter", "dauerlauf-x", ...args], { cwd: WURZEL, env: { ...process.env, CENTRIC_AUTONOMIE: "ja", CENTRIC_AUTONOMIE_DIR: neuesVerzeichnis("verweigert"), ...env }, stdio: "pipe" }); return { code: 0 }; } catch (e) { return { code: e.status, aus: String(e.stderr) }; } };
     expect(lauf([])).toMatchObject({ code: 1, aus: expect.stringMatching(/ohne vollständige Limits/) });
-    expect(lauf(LIMITS, { KOORD_REMOTE: "" })).toMatchObject({ code: 1, aus: expect.stringMatching(/--claude-pfad/) }); // ohne festen Pfad keine PATH-Suche
-    expect(lauf([...LIMITS, "--claude-pfad", "claude"], { KOORD_REMOTE: "" })).toMatchObject({ code: 1, aus: expect.stringMatching(/absolut/) });
+    expect(lauf(LIMITS, { KOORD_REMOTE: "" })).toMatchObject({ code: 1, aus: expect.stringMatching(/ausschließlich lokale Tests/) }); // ohne festen Pfad keine PATH-Suche
+    expect(lauf([...LIMITS, "--claude-pfad", "claude"], { KOORD_REMOTE: "" })).toMatchObject({ code: 1, aus: expect.stringMatching(/ausschließlich lokale Tests/) });
+    expect(lauf([...LIMITS, "--claude-pfad", process.execPath], { KOORD_REMOTE: "" })).toMatchObject({ code: 1, aus: expect.stringMatching(/ausschließlich lokale Tests/) });
     const ohneRemote = { KOORD_REMOTE: "", CENTRIC_DAUERLAUF_TESTWORKER: path.join(basis, "attrappe.mjs") };
     expect(lauf(LIMITS, ohneRemote)).toMatchObject({ code: 1, aus: expect.stringMatching(/nur mit lokalem Bare-Remote/) });
     const remote = bareRemote();
@@ -332,7 +333,7 @@ describe("Wiederanlauf in isolierter Umgebung: echter Supervisor-Prozess, harter
     offen.push(worker);
     expect(w[0]).toMatchObject({ halter: "dauerlauf-a", epoche: "1", prompt0: "0", autonomie: null });
     expect(path.resolve(w[0].cwd)).toBe(path.resolve(kopie));
-    expect(await warte(() => existsSync(path.join(adir, `prompt-${worker}.txt`)) && readFileSync(path.join(adir, `prompt-${worker}.txt`), "utf8"), 30000, "Auftrag")).toMatch(/Arbeitspaket WP-T1.*koordination\.mjs push --halter dauerlauf-a --epoche 1/s);
+    expect(JSON.parse(await warte(() => existsSync(path.join(adir, `prompt-${worker}.txt`)) && readFileSync(path.join(adir, `prompt-${worker}.txt`), "utf8"), 30000, "Auftrag"))).toEqual({ paketId: "WP-T1", halter: "dauerlauf-a", epoche: 1 });
     const enkel = Number(readFileSync(path.join(adir, `enkel-${worker}.txt`), "utf8"));
     offen.push(enkel);
 

@@ -1,11 +1,11 @@
-# Gesamtplan – ACC45, WP-19, Intelligence, Folgepakete, externe Abnahmen
+# ACC45, WP-19 und Intelligence · Daten zur Ablaufsimulation
 
-Stand der Prosa: 2026-11-03. Alle Zahlen in den Blöcken `AUTO` sind aus [`work-packages.json`](work-packages.json)
+Die Modellannahmen stammen vom 03.11.2026. Die Zuordnungen und Termine sind Simulationsergebnisse ohne operative Wirkung. Die `AUTO`-Blöcke werden aus [`work-packages.json`](work-packages.json)
 erzeugt (`node werkzeug/acc45-backlog.mjs status-schreiben`) und werden in CI gegen die Quelle geprüft
 (`pruefungen/acc45-status.test.js`). Die Prosa erklärt Rechnung, Annahmen und Grenzen; sie nennt bewusst keine Zahlen,
 die sich mit dem Backlog ändern.
 
-## 1. Eine Quelle
+## 1. Datengrundlage
 
 - **Quelle:** `docs/acc45/work-packages.json`, Schema 2. Je Paket: `id`, `titel`, `strang`, `prio`, `aufwandPT {min,max}`,
   optional `restPT` (Rest bei laufenden Paketen), `wartezeitAT` (nur extern), `abhaengigkeiten`, `status`
@@ -18,7 +18,7 @@ die sich mit dem Backlog ändern.
   `integriert = true` samt Beleg; `produktiv = true` nur bei DONE; jede erreichte Stufe mit Beleg; READY nur mit erfüllten
   Abhängigkeiten) und dass jede erzeugte Datei Zeichen für Zeichen zur Quelle passt.
 - **Werkzeug:** `status-schreiben`, `pruefen`, `bereit [--alle]`, `brief <id>`, `fortschritt`, `kritischer-pfad [strang]`,
-  `prognose`, `lokal` (siehe `AGENTS.md`). Das frühere Array `P` wird nur noch aus der JSON erzeugt (lesend, kompatibel).
+  `prognose`, `lokal`. Das frühere Array `P` wird nur noch aus der JSON erzeugt (lesend, kompatibel).
 
 ## 2. Kennzahlen und kritische Pfade
 
@@ -74,26 +74,13 @@ Der vollständige Graph aller offenen Pakete steht als Mermaid in [`DEPENDENCIES
           E-24i Intelligence-Piloten (← E-24) ─► I21
 ```
 
-## 4. Ressourcen, Konfliktzonen, Parallelität
+## 4. Abhängigkeiten gemeinsamer Dateien
 
-- **Laptop:** 4 logische Kerne, ≈ 6 GB frei. Höchstens 3–4 gleichzeitige Entwicklungsagenten, Tests lokal nur einzeln
-  (`werkzeug/test-kurz.mjs --sperre`), Vollregression nur in CI.
-- **Ein Agent je Konfliktzone** (Dateibesitz, `AGENTS.md`): `src/App.jsx`, `server/funktionen/daten.mjs`,
-  `server/lib/rechte.mjs`, `server/lib/sicht.mjs`, `package.json`, `server/lib/stempelintegritaet.mjs`. Jedes Paket führt
-  seine Zonen im Feld `konfliktzonen`; die Ablaufsimulation startet nie zwei Pakete mit gemeinsamer Zone.
-- **`App.jsx` ist der Engpass aller Stränge.** Rund die Hälfte der offenen Intelligence-Pakete, WP-19.0/19.12 und
-  WP-15/18/21/35/38/39/40 berühren sie. WP-39 (Modularisierung) früh zu ziehen ist der größte Einzelhebel; nur das
-  optimistische Szenario nimmt an, dass danach Arbeiten an verschiedenen Ansichten parallel laufen können.
-- **Stempelpfade** (`daten.mjs`, `stempelintegritaet.mjs`): WP-16 → WP-14c / WP-07b / WP-16b → WP-19.7 → WP-19.6
-  nacheinander.
-- **Agenten arbeiten nur in aktiven Sitzungen.** Ein Arbeitstag (AT) ist ein Tag mit aktiver Koordinator-Sitzung.
+Die Simulation berücksichtigt die in `konfliktzonen` geführten Überschneidungen, darunter `src/App.jsx`, `server/funktionen/daten.mjs`, `server/lib/rechte.mjs`, `server/lib/sicht.mjs`, `package.json` und `server/lib/stempelintegritaet.mjs`.
 
 ## 5. Wellen (Ablaufsimulation, realistisches Szenario, Umfang C)
 
-Erzeugt aus der Simulation in Abschnitt 7: Startwoche je Paket bei 3 Agenten, einer Zone je Agent und Vorrang für die
-längste Restkette. Externe Pakete belegen keinen Agenten; sie starten, sobald ihre Abhängigkeiten erfüllt sind
-(Annahme: Beauftragung sofort am Tag 1). Vorrang: ACC45, Folgepakete und WP-19 vor Intelligence (Intelligence blockiert
-ACC45 nie), darin die längste Restkette.
+Die Tabelle zeigt die rechnerische Startwoche je Paket im damaligen Modell. Sie legt weder Arbeitsaufträge noch Personal, Werkzeuge, Freigaben oder externe Bestellungen fest.
 
 <!-- AUTO:BEGIN wellen -->
 | Welle (5 AT) | ab | Entwicklung (Start, Modell, Konfliktzonen) | extern / Entscheidungen (Start) |
@@ -112,35 +99,9 @@ ACC45 nie), darin die längste Restkette.
 | 19 | 2027-03-16 | WP-I37 (opus (Review) / sonnet) | – |
 <!-- AUTO:END wellen -->
 
-## 6. Modellrouting und Engpässe
+## 6. Unsicherheiten des Modells
 
-**Modell je Paket** steht im Feld `modell` (Spalte „Modell“ in `DEPENDENCIES.md`), nach
-[`MODELL-ROUTING.md`](MODELL-ROUTING.md): Opus für serverseitige Sicherheit, Datenintegrität, Stempel-/Offline-Pfade,
-Rechte und Art. 9 sowie für unabhängige Reviews solcher Änderungen (WP-07b, 14c, 16b, 24b, 27c, 47b, WP-19.0/2/3/6/7/9,
-WP-I11, I16, I27, WP-42a); Sonnet für Oberfläche, Module ohne Rechteanteil, Werkzeuge, Doku (mit Opus-Review, wo
-`sonnet + opus-review` steht); Haiku nur für Recherche (WP-I23).
-
-**Engpässe**, die keine Agentenzahl auflöst:
-
-1. **Nutzerentscheidungen:** E-21 (warnen/sperren, Mindestbesetzung, Alarmweg, Vier-Augen, Feeds, JArbSchG/MuSchG-Auflagen;
-   WP-24b braucht den Stichtag bis 2026-12-01), E-21i (Freigabe des Intelligence-Blocks; ohne sie startet kein WP-I),
-   E-15 (Code-Rotation, P0), E-9 (Mail/Push fürs erste Release?).
-2. **Externe Stellen:** Pentest-Anbieter (E-17a/E-17 — in der realistischen Rechnung der Treiber von C1), Kanzlei
-   (E-18 Rechtstexte, E-19 Mitbestimmung, E-25…E-28 Intelligence), Fachberater/Tarif (E-22), Pilotbetrieb (E-24),
-   Intelligence-Piloten (E-24i, setzen Produktion voraus), Geräte (E-3 iPhone/Tablet beschaffen).
-3. **Betreiberhandlungen auf VPS/GitHub/DNS:** E-7, E-8, E-10…E-14, E-16, E-20 — kurz, aber nur mit Freigabe;
-   E-13 → E-14 → E-23 in fester Reihenfolge.
-4. **Konfliktzone `App.jsx`** (Abschnitt 4) und die serielle Stempelkette.
-5. **Review-Schleifen:** In der Messung hatte fast jedes Paket Auflagen, rund jedes dritte eine Ablehnung
-   (Abschnitt 7.1). Das Probleme-Szenario rechnet deshalb mit Aufschlag.
-6. **P0-Blocker aus Betreiberentscheidungen (2026-11-03):** WP-16c (Korrekturrevisionen nach bestätigtem Lohnexport;
-   WP-16 ist erst damit abnahmefähig) mit externer Prüfung E-29 (Kanzlei/Steuerberatung/Lohnbüro); WP-32d (Betreiber-2FA
-   Pflicht) mit E-10; WP-30 Mail/Push mit E-9. Alle hängen über WP-42a/WP-42 vor der Produktionsfreigabe. Geo bleibt
-   Pflichtumfang, wird aber erst nach E-4 (Echtgeräte) aktiviert — Blocker für die Aktivierung, nicht für den Code.
-   Die Kette WP-16 → WP-16c → E-29 → WP-42 hat in der realistischen Rechnung rund eine Woche Puffer zum Pentest-Pfad; sie
-   wird zum Treiber, wenn die externe Prüfung (E-29) länger als etwa 27 AT braucht oder spät angefragt wird.
-7. **Produktentscheidung offen:** WP-42 hängt an WP-19. Ein ACC45-Release mit Modulen auf „geplant“ (nicht einschaltbar)
-   wäre technisch möglich und würde C1 deutlich verkürzen — das ist eine Nutzerentscheidung, keine Annahme dieses Plans.
+Die damals gemessenen Review-Auflagen erhöhten die Bearbeitungszeit. Für die damalige Rechnung kamen Annahmen zu Code-Rotation, Korrekturrevisionen nach Lohnexport, Zwei-Faktor-Schutz, Zustellung, Geräteprüfungen, Rechtsprüfung und fachlicher Abnahme hinzu.
 
 ## 7. Zeitprognosen
 
@@ -246,28 +207,16 @@ Intelligence-Pakete, die real ohne externe Voraussetzungen nicht fertig werden (
 Pilotdaten, WP-I27 ohne DSFA); B ist für diese Pakete eine Untergrenze. C trennt den **Produktiv-Deploy** (E-23), **C1** (ACC45 + WP-19
 produktionsreif: Pilot E-24 zwei Wochen ohne P0/P1 bestanden) und **C2** (Intelligence produktionsreif, WP-I37). C2
 wartet auf Intelligence-Piloten (E-24i), die eine laufende Produktion voraussetzen. In der realistischen Rechnung
-bestimmt der **Pentest-Vorlauf** (E-17a → E-17) den Deploy-Termin, nicht die Entwicklung: den Anbieter sofort anfragen
-ist der größte Hebel für C1. Zweiter Pfad: WP-16 → WP-16c → E-29 (externe Prüfung der Korrekturrevisionen) → WP-42.
-Intelligence-Branches dürfen laut Plan erst nach dem ACC45-Release in den Integrationsstand; die Simulation lässt ihre
-Entwicklung vorher laufen.
+bestimmte die im Modell angesetzte Wartezeit für E-17a und E-17 den berechneten Auslieferungstermin. Ein zweiter
+Pfad führte von WP-16 über WP-16c und E-29 zu WP-42.
 
 ### 7.4 Annahmen und Unsicherheiten
 
-- **Entwicklungszeit und Wartezeit sind getrennt:** Die Rest-PT-Spalte enthält nur Entwicklung; externe Wartezeiten
-  sind Annahmen je Paket `E-*` (`wartezeitAT`) und laufen parallel zur Entwicklung, sobald beauftragt. Jede Woche
-  späterer Beauftragung (Pentest, Kanzlei, Anbieter, Fachfreigaben) verschiebt C1/C2 um bis zu eine Woche.
-- **Externe Pakete** folgen der Nummerierung von [`EXTERNE-ABNAHMEN-UEBERGABE.md`](EXTERNE-ABNAHMEN-UEBERGABE.md)
-  (E-1…E-28); ergänzt sind E-17a (Pentest-Vorlauf als Teil von E-17), E-21i (Freigabe Intelligence) und E-24i
-  (Intelligence-Piloten). Die Übergabeliste nennt Arbeitsdauern, keine Wartezeiten; die `wartezeitAT` sind Annahmen
-  dieses Plans (Pentest-Vorlauf 10–30 AT, Durchführung bis Nachprüfung 5–15 AT; Kanzlei 10–60 AT; Fachnachweise
-  15–45 AT; Pilot E-24 10–15 AT; Intelligence-Piloten 20–60 AT). Nicht als Release-Abhängigkeit modelliert sind die
-  Einträge ohne Blocker (E-9, E-10, E-20) und die bedingte E-19 (Mitbestimmung); die bedingte E-16 steht vorsorglich vor E-1.
+- **Zeitarten:** Die Rest-PT-Spalte enthält Entwicklung. Die historischen Wartezeiten `wartezeitAT` beruhen auf Annahmen der Simulation.
 - **PT-Schätzungen** der Folgepakete sind eigene Schätzungen dieses Plans; WP-19 und Intelligence stammen aus ihren
   Plänen und sind dort als „nicht belegt“ markiert. Größte Einzelunsicherheiten: WP-I7/I8 (Planungsalgorithmus),
   WP-I12 (Extraktion aus `App.jsx`), WP-I19/I20 (reale Altpläne, neue Lösungswege), WP-21 (Gerätematrix).
-- **Durchsatz** ist aus zwei Tagen gemessen und nach oben verzerrt (7.1); nach den ersten WP-19-/Intelligence-Paketen neu
-  messen und `annahmen.szenarien` anpassen.
-- **Sitzungen:** Ohne aktive Koordinator-Sitzung arbeitet kein Agent; jeder ausgefallene AT verschiebt alles um einen AT.
+- **Durchsatz:** Die zwei Messtage aus Abschnitt 7.1 überschätzen den längerfristigen Durchsatz.
 - **Keine Statusschönung:** WP-16 (REVIEW), WP-09 (Staging/main offen), WP-33 (veralteter Branch) und die teilweise
   integrierten WP-19-Module zählen mit ihrem Rest; „geplant“, „vorbereitet“, „spezifiziert“ zählt nie als fertig.
 - **Nicht modelliert:** Ausfälle der CI, Flakes (bisher einzeln behoben, `ci-flakes-nachweis.md`), Rebase-Kosten langer

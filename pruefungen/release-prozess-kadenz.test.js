@@ -26,10 +26,9 @@ function befunde(text) {
   const b = [];
   const s2 = abschnitt(text, "## 2. Gruppierung: was in ein Release-Paket darf");
   const s3 = abschnitt(text, "## 3. Rollen");
-  const s9 = abschnitt(text, "## 9. Tägliche Release-Manager-Routine (Beschreibung, neu 2026-11-27)");
+  const s9 = abschnitt(text, "## 9. Lesende Kandidatenprüfung für REL-1");
   if (/Es gibt keinen Teil-Release\.(\s|$)/.test(text)) b.push("alter Satz 'Es gibt keinen Teil-Release.' steht wieder da");
   if (!/Teil-Umfang \(berichtigt 2026-11-27\)/.test(s2)) b.push("Teil-Umfang-Regel fehlt in §2");
-  if (/höchstens ein Release je Woche(?! \(Vorschlag)/.test(s2) && !/Vorher stand hier als\s+Vorschlag/.test(s2)) b.push("alte Kadenz ohne Berichtigungsvermerk");
   if (/^\*\*Kadenz \(Vorschlag, Entscheidung beim Betreiber\)/m.test(s2)) b.push("Kadenz steht wieder als offener Vorschlag");
   if (!/Staging \| alle 12 bis 24 h/.test(s2)) b.push("Staging-Kadenz 12 bis 24 h fehlt");
   if (!/Produktion \| 3 bis 7 Tage/.test(s2)) b.push("Produktions-Kadenz 3 bis 7 Tage fehlt");
@@ -57,23 +56,24 @@ function befunde(text) {
   const verboten = [[/Es gilt weiter/, "Es gilt weiter"], [/darf still/, "darf still"], [/still nachgebessert/, "still nachgebessert"],
     [/auch ohne (ausdrückliche )?Merge-Freigabe/, "auch ohne Merge-Freigabe"], [/Merge-Freigabe[^|\n]*auch ohne/, "Merge-Freigabe ... auch ohne"]];
   for (const [re, n] of verboten) if (re.test(text)) b.push("verbotener Wortlaut: " + n);
-  if (!/Vorschlag „höchstens ein Release je Woche“; das widersprach/.test(s2) || /höchstens ein Release je Woche[^\n]*(gilt|bleibt)/.test(s2)) b.push("alte Kadenz als geltend dargestellt");
-  if (text.split("höchstens ein Release je Woche").length - 1 > 3) b.push("alte Kadenz zu oft genannt");
+  if (!/Kadenz im formalen Releaseweg REL-1/.test(s2)) b.push("fehlende Zuordnung zu REL-1");
+  if (text.includes("höchstens ein Release je Woche")) b.push("alte Kadenz erneut enthalten");
   if (!/Keine künstlichen Releases/.test(s2)) b.push("Regel 'keine künstlichen Releases' fehlt");
   if (!/Eine Hotfix-Regel gibt es nicht/.test(s2)) b.push("Hotfix-Lage nicht ehrlich benannt");
-  const claude = s3.split("\n").find((z) => z.startsWith("| Claude (")) ?? "";
+  const entwicklung = s3.split("\n").find((z) => z.startsWith("| Entwicklung und Integration |")) ?? "";
+  if (!s3.includes("| Unabhängiger Prüfer | Review je PR durch eine vom Autor verschiedene Stelle,")) b.push("Unabhängiges Review je PR fehlt");
   const betreiber = s3.split("\n").find((z) => z.startsWith("| Betreiber |")) ?? "";
-  if (!/Merge-Freigabe des Betreibers\*\*, §7\)/.test(claude)) b.push("Rolle Claude: Merge-Freigabe ohne Einschränkung");
-  if (!/\x60--ausfuehren\x60 mit Push und Entwurfs-PR nur auf ausdrücklichen Auftrag/.test(claude) || !/PR #601 gemergt/.test(claude) || !/Trockenlauf Standard, nur lesend/.test(claude)
-    || !/\x60--anlegen\x60 nur lokaler Zweig/.test(claude) || !/reguläre CI-Workflows auslösen/.test(claude) || !/kein Veröffentlichen eines Bilds/.test(claude)) b.push("Rolle Claude: RST-2-Modi (Trockenlauf, --anlegen, --ausfuehren, #601 gemergt, CI-Hinweis, kein Bild) fehlen");
+  if (!/Merge-Freigabe des Betreibers\*\*, §7\)/.test(entwicklung)) b.push("Rolle Entwicklung: Merge-Freigabe ohne Einschränkung");
+  if (!/\x60--ausfuehren\x60 mit Push und Entwurfs-PR nur auf ausdrücklichen Auftrag/.test(entwicklung) || !/PR #601 gemergt/.test(entwicklung) || !/Trockenlauf Standard, nur lesend/.test(entwicklung)
+    || !/\x60--anlegen\x60 nur lokaler Zweig/.test(entwicklung) || !/reguläre CI-Workflows auslösen/.test(entwicklung) || !/kein Veröffentlichen eines Bilds/.test(entwicklung)) b.push("Rolle Entwicklung: RST-2-Modi (Trockenlauf, --anlegen, --ausfuehren, #601 gemergt, CI-Hinweis, kein Bild) fehlen");
   if (/#601[^\n]{0,40}(in Review|nicht gemergt)/.test(text)) b.push("#601 noch als in Review/nicht gemergt dargestellt");
   const s7 = abschnitt(text, "## 7. Dauerhafte und pro-Release-Freigaben (Übersicht, Stand 2026-11-24)");
   if (!/Betreiberhinweise \(Review #601/.test(s7) || !/Mehrere \x60remote\.origin\.url\x60/.test(s7) || !/genau eine URL/.test(s7) || !/gh repo set-default/.test(s7)
-    || !/Job \x60bild\x60 in \x60deploy\.yml\x60 ist technisch nicht auf \x60main\x60 beschränkt/.test(s7) || !/Branch-Schutz für \x60main\x60 ist eine offene Betreiberhandlung/.test(s7)) b.push("§7: Betreiberhinweise aus Review #601 fehlen");
-  if (!/Bildbau \*\*vorbereiten\*\*/.test(claude) || /Bild bauen/.test(claude)) b.push("Rolle Claude: Bildbau nur vorbereiten");
-  if (!/nur nach ausdrücklicher Merge-Freigabe des Betreibers/.test(claude)) b.push("Rolle Claude: Merge nach main nur nach Merge-Freigabe");
+    || !/Job \x60bild\x60 in \x60deploy\.yml\x60 ist technisch nicht auf \x60main\x60 beschränkt/.test(s7) || !/Branch-Schutz für \x60main\x60 muss vor dem Merge für den konkreten Stand geprüft werden\. Keine Umgehung\./.test(s7)) b.push("§7: Betreiberhinweise aus Review #601 fehlen");
+  if (!/Bildbau \*\*vorbereiten\*\*/.test(entwicklung) || /Bild bauen/.test(entwicklung)) b.push("Rolle Entwicklung: Bildbau nur vorbereiten");
+  if (!/nur nach ausdrücklicher Merge-Freigabe des Betreibers/.test(entwicklung)) b.push("Rolle Entwicklung: Merge nach main nur nach Merge-Freigabe");
   if (!/\*\*löst aus\*\*/.test(betreiber)) b.push("Rolle Betreiber: löst aus");
-  if (!/Nur der Betreiber löst ein Deployment aus\. Claude startet nie einen Deploy-Workflow\./.test(s3)) b.push("Satz 'Claude startet nie einen Deploy-Workflow' fehlt");
+  if (!/Im Verfahren REL-1 löst nur der Betreiber ein Deployment aus\. Die Entwicklung startet keinen Deploy-Workflow\./.test(s3)) b.push("Rollentrennung beim Deployment fehlt");
   if (!/Pflichtnachweis Migration/.test(text) || !text.includes("`migrationsprobe`")) b.push("Pflichtnachweis Migration (#598) fehlt");
   const s4 = abschnitt(text, "## 4. Ablauf");
   if (!/die Release-ID richtet sich nach §2 Wechselregel, für den Erstwechsel bleibt sie \x60v4-r1\x60/.test(s4)) b.push("§4: Release-ID-Aussage nicht konsistent mit §2");
@@ -82,6 +82,7 @@ function befunde(text) {
     if (!/^Nur Beschreibung\./m.test(s9)) b.push("Routine: 'Nur Beschreibung.' fehlt");
     if (!/Sie aktiviert nichts/.test(s9)) b.push("Routine: 'Sie aktiviert nichts' fehlt");
     if (/(ist|wird) aktiviert|läuft täglich automatisch|läuft automatisch/.test(s9)) b.push("Routine als aktiv dargestellt");
+    if (!s9.includes("keinen eigenen Zeitplan und löst keine Folgeaufträge aus")) b.push("Routine: Zeitplan oder Folgeaufträge unklar");
     if (!/entscheidet der Betreiber/.test(s9)) b.push("Routine: Aktivierung beim Betreiber fehlt");
     if (/braucht neue Release-ID|neue Release-ID und Mitteilung/.test(s9) || !/für den Erstwechsel vor T0 bleibt sie \x60v4-r1\x60/.test(s9)) b.push("Routine-Tabelle: Release-ID-Aussage nicht konsistent mit §2");
     if (!/Neuer Kandidat ja\/nein/.test(s9)) b.push("Routine: Entscheidung 'neuer Kandidat ja/nein' fehlt");
@@ -132,7 +133,7 @@ describe("RELEASE-PROZESS.md: Berichtigung RST-1 (Kadenz, Teil-Umfang, Rollen, R
 
   const mutationen = [
     ["alter Satz kein Teil-Release", (t) => t.replace("**Teil-Umfang (berichtigt 2026-11-27).**", "Es gibt keinen Teil-Release.\n\n**Anderes.**"), "Es gibt keinen Teil-Release"],
-    ["Kadenz wieder offener Vorschlag", (t) => t.replace("**Kadenz (berichtigt 2026-11-27;", "**Kadenz (Vorschlag, Entscheidung beim Betreiber) ("), "Kadenz steht wieder"],
+    ["Kadenz wieder offener Vorschlag", (t) => t.replace("**Kadenz im formalen Releaseweg REL-1.", "**Kadenz (Vorschlag, Entscheidung beim Betreiber) ("), "Kadenz steht wieder"],
     ["Staging-Kadenz gestrichen", (t) => t.replace("| Staging | alle 12 bis 24 h |", "| Staging | wöchentlich |"), "Staging-Kadenz"],
     ["Produktions-Kadenz gestrichen", (t) => t.replace("| Produktion | 3 bis 7 Tage |", "| Produktion | je Woche |"), "Produktions-Kadenz"],
     ["Mindestabstand gestrichen", (t) => t.replace("Mindestabstand 72 h", "Abstand"), "Mindestabstand"],
@@ -147,11 +148,14 @@ describe("RELEASE-PROZESS.md: Berichtigung RST-1 (Kadenz, Teil-Umfang, Rollen, R
     ["Routine prüft Eignung nicht", (t) => t.replace("**Weitere Eignung** des (älteren) Kandidaten prüfen", "Kandidat ansehen"), "weiteren Eignung"],
     ["Wechselregel gestrichen", (t) => t.replace("**nie still geändert**", "ggf. geändert"), "Wechselregel"],
     ["Hotfix-Lage verschwiegen", (t) => t.replace("Eine Hotfix-Regel gibt es nicht", "Ein Hotfix ist möglich"), "Hotfix"],
-    ["Rolle Claude baut Bild", (t) => t.replace("Bildbau **vorbereiten**", "Bild bauen"), "Bildbau nur vorbereiten"],
+    ["Selbstprüfung", (t) => t.replace("eine vom Autor verschiedene Stelle", "den Autor"), "Unabhängiges Review"],
+    ["Verwechslung von Rollen", (t) => t.replace("Die Entwicklung startet keinen Deploy-Workflow.", "Die Entwicklung startet den Deploy-Workflow."), "Rollentrennung"],
+    ["Eigenständiger Folgeauftrag", (t) => t.replace("löst keine Folgeaufträge aus", "löst Folgeaufträge aus"), "Folgeaufträge"],
+    ["Rolle Entwicklung baut Bild", (t) => t.replace("Bildbau **vorbereiten**", "Bild bauen"), "Bildbau nur vorbereiten"],
     ["Merge ohne Freigabe", (t) => t.replace("**nur nach ausdrücklicher Merge-Freigabe des Betreibers**", "selbständig"), "Merge nach main"],
     ["Betreiber löst nicht aus", (t) => t.replace("**löst aus**", "nimmt zur Kenntnis"), "Rolle Betreiber"],
     ["Pflichtnachweis Migration gestrichen", (t) => t.replace("**Pflichtnachweis Migration", "**Hinweis"), "Pflichtnachweis Migration"],
-    ["Routine gestrichen", (t) => t.replace("## 9. Tägliche Release-Manager-Routine (Beschreibung, neu 2026-11-27)", "## 9. Sonstiges"), "§9 Routine fehlt"],
+    ["Routine gestrichen", (t) => t.replace("## 9. Lesende Kandidatenprüfung für REL-1", "## 9. Sonstiges"), "§9 Routine fehlt"],
     ["Routine löst Deployment aus", (t) => t.replace("Sie löst nie Bildbau oder Deployment aus (§3).", "Sie darf ausliefern."), "löst nie Bildbau"],
     ["Routine aktiviert (Nur Beschreibung ersetzt)", (t) => t.replace("Nur Beschreibung. Sie aktiviert nichts, ändert keinen Workflow, genehmigt keinen Schnitt und kein Deployment und legt keine Statusdatei an.", "Die Routine ist aktiviert und läuft täglich automatisch."), "Routine"],
     ["Wechsel pauschal nur mit neuer Release-ID (§2)", (t) => t.replace("Ein\n  Wechsel ist nur mit **neuem Schnitt S, neuem Digest, neuer Listenzeile, neuer Freigabedatei**", "Ein\n  Wechsel ist nur mit **neuer Release-ID** zulässig: neuem Digest, neuer Listenzeile, neuer Freigabedatei"), "neue Release-ID"],
@@ -164,8 +168,8 @@ describe("RELEASE-PROZESS.md: Berichtigung RST-1 (Kadenz, Teil-Umfang, Rollen, R
     ["CI-Hinweis RST-2 gestrichen", (t) => t.replace("; Push und PR können reguläre CI-Workflows auslösen", ""), "CI-Hinweis"],
     ["RST-2 veröffentlicht Bild", (t) => t.replace("; kein Veröffentlichen eines Bilds", "; Bild wird veröffentlicht"), "kein Bild"],
     ["Betreiberhinweis remote.origin.url gestrichen", (t) => t.replace("genau eine URL einstellen", "beliebig viele URLs"), "Review #601"],
-    ["Betreiberhinweis Branch-Schutz gestrichen", (t) => t.replace("Der Branch-Schutz für \x60main\x60 ist eine offene Betreiberhandlung", "Der Branch-Schutz ist eingerichtet"), "Review #601"],
-    ["M1 alte Kadenz gilt weiter", (t) => t.replace("**Kadenz (berichtigt 2026-11-27;", "Es gilt weiter: höchstens ein Release je Woche.\n\n**Kadenz (berichtigt 2026-11-27;"), "Es gilt weiter"],
+    ["Betreiberhinweis Branch-Schutz gestrichen", (t) => t.replace("Der Branch-Schutz für \x60main\x60 muss vor dem Merge für den konkreten Stand geprüft werden. Keine Umgehung.", "Der Branch-Schutz ist eingerichtet"), "Review #601"],
+    ["M1 alte Kadenz gilt weiter", (t) => t.replace("**Kadenz im formalen Releaseweg REL-1.", "Es gilt weiter: höchstens ein Release je Woche.\n\n**Kadenz im formalen Releaseweg REL-1."), "Es gilt weiter"],
     ["M6 Merge auch ohne Freigabe bei Sicherheitskorrektur", (t) => t.replace("**nur nach ausdrücklicher Merge-Freigabe des Betreibers**, §7)", "**nur nach ausdrücklicher Merge-Freigabe des Betreibers, bei Sicherheitskorrekturen auch ohne**, §7)"), "Merge-Freigabe"],
     ["M7 Kandidat darf still nachgebessert werden", (t) => t.replace("**nie still geändert** (kein Nachbessern", "**nie still geändert** (außer: er darf still nachgebessert werden; kein Nachbessern"), "still"],
     ["RST-2 #601 wieder in Review", (t) => t.replace("Ausführungsmodus mit PR #601 gemergt, c9a1f8d1", "Ausführungsmodus PR #601 noch in Review"), "#601"],

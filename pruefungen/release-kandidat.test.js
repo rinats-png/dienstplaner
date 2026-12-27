@@ -97,6 +97,11 @@ describe("Trockenlauf (Standard)", () => {
     expect(e.freigabeVorlage.rueckweg.strategie).toBeNull();
     expect(Object.keys(e.freigabeVorlage.vorlagenHashes)).toEqual(["Dockerfile"]);
     expect(e.uebergabe).toContain("kein Freigabeurteil");
+    expect(e.uebergabe).toContain("Diese Vorlage erteilt keine Ausführungsfreigabe.");
+    expect(e.uebergabe).toContain("Entwicklung: Vorprüfung aus dem Kandidaten-Worktree");
+    expect(e.uebergabe).toContain("Betreiber: Release-PR nach main mergen");
+    expect(e.uebergabe).toContain("Entwicklung: Endprüfung auf main-HEAD");
+    expect(e.uebergabe).toContain("nur Exit 0 zählt");
   });
 
   it("ändert nichts: keine Zweige, keine Dateien, kein neuer Commit", () => {

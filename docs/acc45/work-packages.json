@@ -7371,7 +7371,7 @@
       "akzeptanz": "Felder: Integrations-Commit, Kandidat, Staging-Stand, Produktionsstand, seit letztem Release integrierte Änderungen, nächstes freigabefähiges Inkrement, Release-Blockaden, Betreiberhandlungen, Prognose nächster Release, Ergebnis letztes Deployment; Stufen entwickelt/integriert/Staging/produktiv/fachlich freigegeben getrennt; schreibt nie",
       "tests": "Unit (Fixture), Stichprobe Opus",
       "dateien": "werkzeug/release-stand.mjs, pruefungen/",
-      "notiz": "Umfangsklasse: OPTIONAL-WERKZEUG. Prioritätsbegründung: P3: Der Koordinator erstellt den Bericht manuell; das Werkzeug spart nur Zeit. Reviewbedarf: Sonnet + Stichprobe Opus. Abweichung von der Analyse-Arbeitspriorität: Die Release-Stillstand-Analyse empfahl „SSOT-Prio P2 wegen G9“; das wäre eine G9-Umgehung und ist laut Betreiber verboten. Die Priorität hier ist fachlich begründet. Quelle: Release-Stillstand-Analyse 2026-11-24 (Abschnitt 7) und Koordinator-Vorgabe 2026-11-24. Aufwand SCHÄTZUNG, nicht gemessen. Konfliktzone (Dateien, nicht im SSOT-Zonenvokabular): werkzeug/, docs/acc45/AGENTS.md."
+      "notiz": "Umfangsklasse: OPTIONAL-WERKZEUG. Prioritätsbegründung: P3: Der Koordinator erstellt den Bericht manuell; das Werkzeug spart nur Zeit. Reviewbedarf: Sonnet + Stichprobe Opus. Abweichung von der Analyse-Arbeitspriorität: Die Release-Stillstand-Analyse empfahl „SSOT-Prio P2 wegen G9“; das wäre eine G9-Umgehung und ist laut Betreiber verboten. Die Priorität hier ist fachlich begründet. Quelle: Release-Stillstand-Analyse 2026-11-24 (Abschnitt 7) und Koordinator-Vorgabe 2026-11-24. Aufwand SCHÄTZUNG, nicht gemessen. Konfliktzone (Dateien, nicht im SSOT-Zonenvokabular): werkzeug/, AGENTS.md."
     },
     {
       "id": "FREIGABE-S2",

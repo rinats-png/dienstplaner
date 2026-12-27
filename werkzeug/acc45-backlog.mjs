@@ -2,17 +2,16 @@
 /* ==========================================================================
    ACC45 – Backlog: eine Quelle, daraus alle Zahlen
 
-   Einzige maßgebliche Quelle für Pakete, Status, Statusstufen, Aufwand und
-   Abhängigkeiten ist docs/acc45/work-packages.json (Schema 2). Wer den Stand
-   eines Pakets ändert, ändert ihn dort und ruft das Werkzeug auf:
+   Eingabedaten für die Paketstatistik und ihre abgeleiteten Tabellen
+   aus docs/acc45/work-packages.json (Schema 2).
 
      node werkzeug/acc45-backlog.mjs                 JSON normalisieren, DEPENDENCIES.md und alle
                                                      AUTO-Blöcke (STATUS, GESAMTPLAN, ROADMAPs) schreiben
      node werkzeug/acc45-backlog.mjs status-schreiben  dasselbe (ausdrücklicher Name)
      node werkzeug/acc45-backlog.mjs pruefen         Quelle prüfen und Abweichungen der erzeugten
                                                      Dateien melden (Rückgabe 1 bei Abweichung)
-     node werkzeug/acc45-backlog.mjs bereit [--alle] was jetzt starten kann (READY/IN_PROGRESS; BLOCKED mit erfüllten Abhängigkeiten in Zweitliste; --alle: auch extern)
-     node werkzeug/acc45-backlog.mjs brief WP-23     Agentenauftrag als Text
+     node werkzeug/acc45-backlog.mjs bereit [--alle] Paketstatus und Abhängigkeiten
+     node werkzeug/acc45-backlog.mjs brief WP-23     Paketdaten und Prüfkriterien
      node werkzeug/acc45-backlog.mjs fortschritt     Kurzstatus
      node werkzeug/acc45-backlog.mjs kritischer-pfad [strang]   je Strang und gemeinsam
      node werkzeug/acc45-backlog.mjs prognose        Zeitprognosen A/B/C (drei Szenarien)
@@ -277,27 +276,9 @@ export const notizKurz = (p, max = 140) => {
 };
 
 /* --------------------------------------------------------------------------
-   brief — ein Agentenauftrag als Text
+   brief — nur Paketdaten. Freitextnotizen und Bearbeiterzuordnungen
+   gehören nicht in die Ausgabe. Jedes Feld belegt genau eine Zeile.
    -------------------------------------------------------------------------- */
-export const STANDARDREGELN = [
-  "Kein Merge, kein PR, nichts an main; keine Produktion, kein VPS, keine Secrets, kein ssh ohne ausdrückliche Freigabe.",
-  "Öffentliches Repo: keine Geheimnisse, Hosts, Zugangsdaten oder Personendaten in Commits, Tests oder Nachweisen.",
-  "Je Befund: Test zuerst (rot auf dem alten Stand, per Commit oder eigenem Worktree — nie git checkout über ungesicherte Änderungen), dann Fix, dann grün.",
-  "Keine Tests abschwächen oder abschalten; jede Anpassung eines bestehenden Tests im Nachweis begründen.",
-  "Tests mit möglicher Endlosschleife gegen alten Code nur mit Zeitgrenze.",
-  "Laptop schwach: nur gezielte Tests lokal (werkzeug/test-kurz.mjs), Vollregression in CI.",
-  "Commits als rinats-png mit den Trailern der Projektregel; Nachweis in docs/acc45/<paket>-nachweis.md.",
-  "Status und Statusstufen nur in docs/acc45/work-packages.json ändern, danach node werkzeug/acc45-backlog.mjs status-schreiben.",
-  "Vor Abgabe: node werkzeug/vorpruefung.mjs --paket <id>; Bericht mit Kopf-Commit, CI-Lauf-IDs, rot→grün je Befund, offenen Punkten.",
-];
-export const VORAB_CHECKLISTE = [
-  "Basis aktuell? (git fetch; Branch von origin/integration/centric-complete)",
-  "Abhängigkeiten wirklich integriert (node werkzeug/acc45-backlog.mjs bereit)?",
-  "Dateibesitz laut docs/acc45/AGENTS.md geklärt (Konfliktzonen: ein Schreiber zur Zeit)?",
-  "Akzeptanzkriterien als Tests formuliert, bevor Code geändert wird?",
-  "Alle Schreibwege und Rollen bedacht (PUT, Anlegen, Wiederherstellen, Stempeln, Werkzeuge; SV/BR/MA)?",
-];
-
 export function brief(pakete, id) {
   const p = pakete.find((x) => x.id === id);
   if (!p) return null;
@@ -305,25 +286,17 @@ export function brief(pakete, id) {
     ? p.abhaengigkeiten.map((a) => `${a} (${pakete.find((x) => x.id === a)?.status ?? "?"})`).join(", ") : "keine";
   const stufen = STUFEN.map((k) => `${k}=${p.stufen[k].wert === "teilweise" ? "teilweise" : p.stufen[k].wert ? "ja" : "nein"}`).join(", ");
   return [
-    `Auftrag ${p.id}: ${p.titel}`,
-    `Strang ${p.strang}, Priorität ${p.prio}, Aufwand ${spanneText(p.aufwandPT)} PT, Status ${p.status}, ${p.agent ?? "–"}, Modell ${p.modell ?? "–"}`,
-    `Branch: ${p.branch ?? "–"} (von origin/integration/centric-complete)`,
+    `Paket ${p.id}: ${p.titel}`,
+    `Strang ${p.strang}, Priorität ${p.prio}, Aufwand ${spanneText(p.aufwandPT)} PT, Status ${p.status}`,
+    `Branch: ${p.branch ?? "–"}`,
     `Abhängigkeiten: ${abh}`,
     `Konfliktzonen: ${p.konfliktzonen.join(", ") || "keine"}`,
     `Statusstufen: ${stufen}`,
-    "",
     `Akzeptanz: ${p.akzeptanz}`,
     `Tests: ${p.tests}`,
     `Dateien: ${p.dateien}`,
     ...(p.nachweis ? [`Nachweis: ${p.nachweis}`] : []),
-    ...(p.notiz ? [`Notiz: ${p.notiz}`] : []),
-    "",
-    "Regeln:",
-    ...STANDARDREGELN.map((r) => `- ${r}`),
-    "",
-    "Vorab-Checkliste:",
-    ...VORAB_CHECKLISTE.map((r) => `- [ ] ${r}`),
-  ].join("\n");
+  ].map((zeile) => zeile.replace(/\s+/g, " ").trim()).join("\n");
 }
 
 /* --------------------------------------------------------------------------

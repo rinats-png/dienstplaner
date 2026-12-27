@@ -1,7 +1,7 @@
 /* ==========================================================================
    DAUERLAUF-PROZESS — austauschbarer Prozess-Adapter für Worker des Dauerlaufs (NICHT aktiviert).
 
-   Schließt Lücke 3/7 aus docs/acc45/AUTONOMIE-ARCHITEKTUR.md:
+   Schutz der Prozessgrenzen:
      - Startpfad robust: Befehl wird selbst über PATH aufgelöst (Windows: .exe vor .cmd/.bat vor .ps1;
        eine Datei ohne Endung, etwa das Git-Bash-Skript `claude`, wird unter Windows nie gestartet).
        .cmd/.bat laufen über cmd.exe /d /s /c mit wörtlichen Argumenten, aber NUR, wenn jedes Argument
