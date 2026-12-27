@@ -110,7 +110,7 @@ async function anmeldenKunde(page, code) {
   await page.goto("/", { waitUntil: "load" });
   await zugangEintragen(page.locator("input").first(), code, { timeout: 30000 });
   await page.getByRole("button", { name: /anmelden/i }).first().click();
-  await page.getByRole("button", { name: /Als Organisationsleitung anmelden/ }).click();
+  await page.getByRole("button", { name: /Organisationsleitung/ }).click();
   await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
   await startbildAbwarten(page);
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});

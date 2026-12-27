@@ -101,9 +101,9 @@ export function Anmeldung({ db, onLogin }) {
           </div>
 
           <Card hover style={{ padding: 26, marginBottom: 18, cursor: "pointer" }}
-            {...klickbar(() => onLogin({ rolle: "betreiber" }), "Zur Betreiberkonsole")}>
+            {...klickbar(() => onLogin({ rolle: "betreiber" }))}>
             <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
-              <div style={{ width: 46, height: 46, borderRadius: "var(--v4-r-mittel)", background: C.accent, color: C.aufAkzent,
+              <div aria-hidden="true" style={{ width: 46, height: 46, borderRadius: "var(--v4-r-mittel)", background: C.accent, color: C.aufAkzent,
                 display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, fontWeight: 700, flexShrink: 0 }}>BE</div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 17, fontWeight: 600 }}>Zur Betreiberkonsole</div>
@@ -126,13 +126,12 @@ export function Anmeldung({ db, onLogin }) {
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(230px,100%),1fr))", gap: 12 }}>
               {proRolle.map(({ r, person }) => person && (
                 <div key={r.id} className="karte"
-                  {...klickbar(() => onLogin({ rolle: "kunde", mandantId: m.id, personId: person.id }),
-                    `Als ${r.label} anmelden: ${person.vorname} ${person.nachname}`)}
+                  {...klickbar(() => onLogin({ rolle: "kunde", mandantId: m.id, personId: person.id }))}
                   style={{ padding: 16, cursor: "pointer", transition: "transform .2s, box-shadow .2s" }}
                   onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "var(--schatten-hoch)"; }}
                   onMouseLeave={(e) => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = ""; }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-                    <span style={{ width: 30, height: 30, borderRadius: "var(--v4-r-mittel)", background: `${r.farbe}1E`, color: lesbar(r.farbe),
+                    <span aria-hidden="true" style={{ width: 30, height: 30, borderRadius: "var(--v4-r-mittel)", background: `${r.farbe}1E`, color: lesbar(r.farbe),
                       display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700 }}>{r.kurz}</span>
                     <div style={{ fontSize: 14, fontWeight: 600 }}>{r.label}</div>
                   </div>
