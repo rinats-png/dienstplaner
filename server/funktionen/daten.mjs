@@ -2627,12 +2627,12 @@ async function behandeln(req, context, ctx) {
           /* Je Raum läuft höchstens ein solches Lesen; die Lesegrenze zählt es für sich. */
           await lesenAnmelden(anteil, req, store, s0, true, true,
             { sitzung: `kern:${s0.bestand}`, betrieb: `${s0.bestand}|kern` });
-          try { return await bestandKernLesenStreng(store, s0.bestand); } finally { anteil.lesen.frei(); }
+          try { return await bestandKernLesenStreng(store, s0.bestand, { geteilt: true }); } finally { anteil.lesen.frei(); }
           /* Je Konto begrenzt (auch über mehrere Sitzungen): Eines allein füllt die Reihe des Raums nicht. */
         }, { anteil: `${s0.bestand}|${s0.konto || s0.herkunft?.accountId || `${s0.mandantId ?? s0.betrieb}|${s0.person ?? s0.rolle}`}` });
       }
       if (kernGelesen === undefined) await lesenAnmelden(ctx, req, store, s0, !lesend);
-      if (kernGelesen === undefined) kernGelesen = await bestandKernLesenStreng(store, s0.bestand);
+      if (kernGelesen === undefined) kernGelesen = await bestandKernLesenStreng(store, s0.bestand, { geteilt: true });
       return kernGelesen;
     };
 
