@@ -479,6 +479,37 @@ export function gutachtenTextZulaessig(text) {
   return !SPERRWOERTER_F18.test(s);
 }
 
+/** Extrahiert die unpersönlichen `kennzahl.wert`-Fakten aus einem bereits gerechneten Gutachten. */
+function faktenAusGutachten(g) {
+  if (!g || g.leer) return [];
+  const bes = Array.isArray(g.belege) ? g.belege.find((b) => b && b.id === "beleg-besetzung") : null;
+  const pr = Array.isArray(g.belege) ? g.belege.find((b) => b && b.id === "beleg-probe") : null;
+  const vt = Array.isArray(g.belege) ? g.belege.find((b) => b && b.id === "beleg-verteilung") : null;
+  const syn = g.synthese || {};
+  /** @type {Array<{ feld: "kennzahl.wert", ref: string, wert: number }>} */
+  const fakten = [];
+  const dazu = (ref, w) => {
+    if (typeof w === "number" && Number.isFinite(w)) fakten.push({ feld: "kennzahl.wert", ref, wert: w });
+  };
+  if (bes) {
+    dazu("gutachten.eingeteilt", bes.eingeteilt);
+    dazu("gutachten.stellen", bes.stellen);
+    dazu("gutachten.offen", bes.offen);
+    dazu("gutachten.ohne_reserve", bes.ohneReserve);
+    dazu("gutachten.qual_offen", bes.qualOffen);
+  }
+  dazu("gutachten.befunde_gesamt", syn.befundeGesamt);
+  dazu("gutachten.konflikt_gruppen", syn.konfliktGruppenAnzahl);
+  if (pr) {
+    dazu("gutachten.probe_geprueft", pr.geprueft);
+    dazu("gutachten.probe_ohne_ersatz", pr.diensteOhneErsatz);
+  }
+  if (vt) {
+    dazu("gutachten.verteilung_verletzt", vt.verletzt);
+  }
+  return fakten;
+}
+
 /**
  * Rechnet geprüfte, rein unpersönliche `kennzahl.wert`-Fakten für F18 (Plan-Gutachten).
  * Fail-closed `null` bei ungültiger Sicht, zu großem Betrieb oder ungültigem Monat/Datum.
@@ -501,33 +532,7 @@ export function gutachtenKennzahlenGeprueft(sicht, ym, heute) {
   };
   try {
     const g = mitTagesdatum(heute, () => mitMerkmalen(() => false, () => gutachtenText(m, ym)));
-    if (!g || g.leer) return [];
-    const bes = Array.isArray(g.belege) ? g.belege.find((b) => b && b.id === "beleg-besetzung") : null;
-    const pr = Array.isArray(g.belege) ? g.belege.find((b) => b && b.id === "beleg-probe") : null;
-    const vt = Array.isArray(g.belege) ? g.belege.find((b) => b && b.id === "beleg-verteilung") : null;
-    const syn = g.synthese || {};
-    /** @type {Array<{ feld: "kennzahl.wert", ref: string, wert: number }>} */
-    const fakten = [];
-    const dazu = (ref, w) => {
-      if (typeof w === "number" && Number.isFinite(w)) fakten.push({ feld: "kennzahl.wert", ref, wert: w });
-    };
-    if (bes) {
-      dazu("gutachten.eingeteilt", bes.eingeteilt);
-      dazu("gutachten.stellen", bes.stellen);
-      dazu("gutachten.offen", bes.offen);
-      dazu("gutachten.ohne_reserve", bes.ohneReserve);
-      dazu("gutachten.qual_offen", bes.qualOffen);
-    }
-    dazu("gutachten.befunde_gesamt", syn.befundeGesamt);
-    dazu("gutachten.konflikt_gruppen", syn.konfliktGruppenAnzahl);
-    if (pr) {
-      dazu("gutachten.probe_geprueft", pr.geprueft);
-      dazu("gutachten.probe_ohne_ersatz", pr.diensteOhneErsatz);
-    }
-    if (vt) {
-      dazu("gutachten.verteilung_verletzt", vt.verletzt);
-    }
-    return fakten;
+    return faktenAusGutachten(g);
   } catch {
     return null;
   }
@@ -578,12 +583,21 @@ export function gutachtenGegenrechnung(a) {
 }
 
 /** Optionaler KI-Entwurf über den injizierten Dispatcher. Fail-closed: ohne offenes Gate, bei Fehler, unvollständiger Kennzeichnung, Sperrlisten-Treffer oder Gegenrechnungsabweichung null. */
-async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFreigabe, m, heute, rohMandant) {
+async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFreigabe, basis, rohAusBestand, rohMandant) {
   try {
     const st = dispatcher.status();
     if (!st || st.bereit !== true) return null;
-    const fakten = gutachtenKennzahlenGeprueft(m, ym, heute);
-    if (!fakten) return null;
+    if (rohMandant !== undefined) {
+      const idsOk = istObj(rohMandant) && rohMandant.id !== undefined && rohMandant.id !== null
+        && istObj(rohAusBestand) && rohAusBestand.id !== undefined && rohAusBestand.id !== null
+        && String(rohMandant.id) === String(rohAusBestand.id);
+      if (!idsOk) return null;
+    }
+    const rohBasis = rohMandant !== undefined ? rohMandant : rohAusBestand;
+    if (!istObj(rohBasis)) return null;
+    const sperrliste = sperrlisteBilden(rohBasis, { raum: sitzung.bestand });
+    if (!textPruefen("", sperrliste).ok) return null;
+    const fakten = faktenAusGutachten(basis);
     const [j, mo] = ym.split("-").map(Number);
     const von = `${ym}-01`;
     const bis = `${ym}-${String(dim_(j, mo - 1)).padStart(2, "0")}`;
@@ -603,10 +617,6 @@ async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFre
     const k = e.kennzeichnung;
     if (!text || !gutachtenTextZulaessig(text) || !istObj(k) || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) return null;
     if (gutachtenGegenrechnung({ ausgabe: { text }, paket: { funktion: "F18", zeitraum: { von, bis }, fakten } }).ok !== true) return null;
-    const rohBasis = istObj(rohMandant) && ((rohMandant.id === undefined && m.id === undefined) || String(rohMandant.id) === String(m.id))
-      ? rohMandant
-      : m;
-    const sperrliste = sperrlisteBilden(rohBasis, { raum: sitzung.bestand });
     if (!textPruefen(text, sperrliste).ok) return null;
     return {
       verfuegbar: true,
@@ -643,10 +653,13 @@ export async function begutachten(o) {
     ? a.creditsFreigabe
     : (Number.isInteger(o.creditsFreigabe) && o.creditsFreigabe >= 0 && o.creditsFreigabe <= 40 ? o.creditsFreigabe : undefined);
 
-  const m = gutachtenSicht(sitzung, await o.ladeBestand(sitzung.bestand));
+  const bestand = await o.ladeBestand(sitzung.bestand);
+  const idx = betriebIndexAusSitzung(sitzung, bestand);
+  const rohAusBestand = idx !== null && bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten[idx] : null;
+  const m = gutachtenSicht(sitzung, bestand);
   const basis = { funktion: "F18", quelle: "berechnet", ym: a.ym, hinweis: GUTACHTEN_HINWEIS, transparenz: GUTACHTEN_TRANSPARENZ,
     ...mitTagesdatum(o.heute, () => mitMerkmalen(() => false, () => gutachtenText(m, a.ym))) };
   if (basis.leer || fremdeSitzung(sitzung) || !istDispatcher(o.dispatcher)) return basis;
-  const zusammenfassung = await gutachtenZusammenfassungHolen(o.dispatcher, sitzung, a.ym, creditsFreigabe, m, o.heute, o.rohMandant);
+  const zusammenfassung = await gutachtenZusammenfassungHolen(o.dispatcher, sitzung, a.ym, creditsFreigabe, basis, rohAusBestand, o.rohMandant);
   return zusammenfassung ? { ...basis, zusammenfassung } : basis;
 }

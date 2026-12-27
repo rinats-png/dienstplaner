@@ -314,6 +314,56 @@ describe("54-F15, 54-F18 & 55-F7A: Kern- und UI-Pflichtkennzeichnung", () => {
     });
     expect(rZahl.zusammenfassung).toBeUndefined();
 
+    // (a) Positivfall: sauberer Entwurfstext liefert gekennzeichnete Zusammenfassung.
+    const rOk = await begutachten({
+      sitzung: { rolle: "leitung", person: "lt", bestand: "r-f18", betrieb: 0 },
+      anfrage: { ym: YM },
+      heute: HEUTE,
+      ladeBestand: async () => ({ version: 9, mandanten: [betrieb("m-f18", { kiSteuerung: kiAn(["F18"]) })] }),
+      freigegeben: true,
+      dispatcher: fakeDispatcher(async () => fertig("Zusammenfassung ohne Personenbezug.")),
+    });
+    expect(rOk.zusammenfassung).toEqual({
+      verfuegbar: true,
+      text: "Zusammenfassung ohne Personenbezug.",
+      kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
+    });
+
+    // (b) Direkter Aufruf ohne rohMandant nutzt den rohen Mandanten (inkl. notfallkontakt) für die Sperrliste.
+    const mNotfall18 = betrieb("m-f18-nf", { kiSteuerung: kiAn(["F18"]) });
+    mNotfall18.personen[3].notfallkontakt = "Zita Notfallkontakt";
+    const rNotfall18 = await begutachten({
+      sitzung: { rolle: "leitung", person: "lt", bestand: "r-f18", betrieb: 0 },
+      anfrage: { ym: YM },
+      heute: HEUTE,
+      ladeBestand: async () => ({ version: 9, mandanten: [mNotfall18] }),
+      freigegeben: true,
+      dispatcher: fakeDispatcher(async () => fertig("Kontaktperson Zita Notfallkontakt erwähnt.")),
+    });
+    expect(rNotfall18.zusammenfassung).toBeUndefined();
+
+    // (d) Ungültiges oder abweichendes rohMandant (auch {} bei fehlender id) blockiert fail-closed mit 0 Dispatcher-Aufrufen.
+    const mOhneId = betrieb("m-f18-noid", { kiSteuerung: kiAn(["F18"]) });
+    delete mOhneId.id;
+    for (const [rohMandant, base] of [
+      [{ id: "anderer-mandant" }, betrieb("m-f18", { kiSteuerung: kiAn(["F18"]) })],
+      [null, betrieb("m-f18", { kiSteuerung: kiAn(["F18"]) })],
+      [{}, mOhneId],
+    ]) {
+      const dBad = fakeDispatcher(async () => fertig("Darf nicht aufgerufen werden."));
+      const rBad = await begutachten({
+        sitzung: { rolle: "leitung", person: "lt", bestand: "r-f18", betrieb: 0 },
+        anfrage: { ym: YM },
+        heute: HEUTE,
+        ladeBestand: async () => ({ version: 9, mandanten: [base] }),
+        freigegeben: true,
+        dispatcher: dBad,
+        rohMandant,
+      });
+      expect(rBad.zusammenfassung).toBeUndefined();
+      expect(dBad.ausfuehren).not.toHaveBeenCalled();
+    }
+
     const html = renderToStaticMarkup(h(GutachtenText, {
       ergebnis: {
         gut: [],
@@ -403,6 +453,39 @@ describe("54-F15, 54-F18 & 55-F7A: Kern- und UI-Pflichtkennzeichnung", () => {
       dispatcher: dInvalidSp,
       maskiertesPaket: paket,
       sperrliste: null,
+    })).resolves.toMatchObject({ zusammenfassung: { verfuegbar: false } });
+    expect(dInvalidSp.ausfuehren).not.toHaveBeenCalled();
+
+    // (c) Leere/lückenhafte Sperrliste wird VOR dispatcher.ausfuehren() abgewiesen (0 Aufrufe).
+    for (const spBad of [{}, { luecke: true }]) {
+      const dSp = fakeDispatcher(async () => fertig("Spaltenstruktur erkannt."));
+      await expect(altplanVorschau({
+        sitzung: { rolle: "leitung", person: "lt", bestand: "r-f7a", betrieb: 0 },
+        anfrage: { zeilen: [{ personalnummer: "910001", datum: "2099-03-04", kuerzel: "F" }] },
+        heute: HEUTE,
+        ladeBestand: async () => ({ version: 9, mandanten: [m] }),
+        schalter: AN,
+        funktionenFreigegeben: ["F7A"],
+        dispatcher: dSp,
+        maskiertesPaket: paket,
+        sperrliste: spBad,
+      })).resolves.toMatchObject({ zusammenfassung: { verfuegbar: false } });
+      expect(dSp.ausfuehren).not.toHaveBeenCalled();
+    }
+
+    // (b) Direkter Aufruf ohne sperrliste nutzt den rohen Mandanten (inkl. notfallkontakt).
+    const mNotfall7a = betrieb("m-f7a-nf", { kiSteuerung: kiAn(["F7A"]) });
+    mNotfall7a.personen[3].notfallkontakt = "Zita Notfallkontakt";
+    const dNf7a = fakeDispatcher(async () => fertig("Hinweis für Zita Notfallkontakt."));
+    await expect(altplanVorschau({
+      sitzung: { rolle: "leitung", person: "lt", bestand: "r-f7a", betrieb: 0 },
+      anfrage: { zeilen: [{ personalnummer: "910001", datum: "2099-03-04", kuerzel: "F" }] },
+      heute: HEUTE,
+      ladeBestand: async () => ({ version: 9, mandanten: [mNotfall7a] }),
+      schalter: AN,
+      funktionenFreigegeben: ["F7A"],
+      dispatcher: dNf7a,
+      maskiertesPaket: paket,
     })).resolves.toMatchObject({ zusammenfassung: { verfuegbar: false } });
 
     auswertungSchalterSetzen({ altplanVorschau: true });
@@ -630,5 +713,41 @@ describe("HTTP-Endpunkte: Credit-Sperre (F15, F18, F7A) & Notschalter-Nachprüfu
     });
     expect(r17.status).toBe(200);
     expect(r17.json.funktion).toBe("F17");
+  });
+
+  it("54-F18 & 55-F7A HTTP: rohes notfallkontakt wird geblockt und werfendes dispatcher.status() fällt deterministisch zurück", async () => {
+    process.env.CENTRIC_ALTPLAN_VORSCHAU = "true";
+    const mNf = betrieb("m-nf-http", { kiSteuerung: kiAn(["F18", "F7A"]) });
+    mNf.personen[3].notfallkontakt = "Berta Geheimkontakt";
+    await schreiben("r-nf-http", mNf);
+    const tokNf = await sitzung("W26-NF-LT-1", "leitung", "lt", "m-nf-http", "r-nf-http");
+
+    const dNf18 = fakeDispatcher(async () => fertig("Bezug auf Berta Geheimkontakt im Plan."));
+    const r18Nf = await reqSenden((req) => gutachtenMod.gutachtenBehandeln(req, true, { dispatcher: dNf18 }), "/api/gutachten", {
+      token: tokNf,
+      rumpf: { ym: YM },
+    });
+    expect(r18Nf.status).toBe(200);
+    expect(r18Nf.json.zusammenfassung).toBeUndefined();
+
+    const dNf7a = fakeDispatcher(async () => fertig("Bezug auf Berta Geheimkontakt in Spalte."));
+    const r7aNf = await reqSenden((req) => altplanMod.altplanBehandeln(req, { dispatcher: dNf7a }), "/api/altplan-vorschau", {
+      token: tokNf,
+      rumpf: { tabelle: [["Personalnummer", "Datum", "Kuerzel"], ["910001", "04.03.2099", "F"]] },
+    });
+    expect(r7aNf.status).toBe(200);
+    expect(r7aNf.json.vorschau.zusammenfassung.verfuegbar).toBe(false);
+
+    const dThrows = {
+      status: vi.fn(() => { throw new Error("kaputt"); }),
+      ausfuehren: vi.fn(async () => fertig("Darf nicht laufen.")),
+    };
+    const r18Throw = await reqSenden((req) => gutachtenMod.gutachtenBehandeln(req, true, { dispatcher: dThrows }), "/api/gutachten", {
+      token: T.ltOk,
+      rumpf: { ym: YM },
+    });
+    expect(r18Throw.status).toBe(200);
+    expect(r18Throw.json.zusammenfassung).toBeUndefined();
+    expect(dThrows.ausfuehren).not.toHaveBeenCalled();
   });
 });
