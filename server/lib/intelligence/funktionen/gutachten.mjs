@@ -69,7 +69,7 @@ const s1Basis = (id, code, titel, stufe, modell) => {
   };
 };
 
-/** S1-Spezifikation für 54-F13 (Planvorschlag-Erklärung; PLANERTEXT_AN bleibt bis E-17 aus). */
+/** S1-Spezifikation für 54-F13 (Planvorschlag-Erklärung; PLANERTEXT_AN=true für deterministischen Pfad, LLM strikt hinter Live-Gate). */
 export const F13_SPEZIFIKATION = tiefEinfrieren({
   ...s1Basis("54-F13", "F13", "Planvorschlag-Erklärung", 2, "gemini-4-hydrogen"),
   kernModul: "server/lib/engine/erfuellungsbericht.mjs",
@@ -77,7 +77,7 @@ export const F13_SPEZIFIKATION = tiefEinfrieren({
   eingabe: { ym: "JJJJ-MM", bericht: "geprüfter Erfüllungsbericht (optional)" },
   ausgabe: { text: "Entwurfstext (optional)", saetze: "Zählwert-Sätze", kennzeichnung: "Pflichtkennzeichnung" },
   rechtlichGeprueft: false,
-  freigabeHinweis: "Externe Einordnung nach der KI-Verordnung (E-17) steht aus; PLANERTEXT_AN bleibt false.",
+  freigabeHinweis: "Deterministischer Pfad geschützt aktiv (PLANERTEXT_AN=true, analog GUTACHTEN_AN); LLM bleibt strikt hinter CENTRIC_KI_ANBIETER_LIVE=ja; persönliche Betreiberbewertung vor Live-Einsatz offen.",
   schutzregeln: [
     "Kein autonomes Eintragen, Übernehmen oder Veröffentlichen.",
     "Keine Punktzahl oder Bewertung je Person.",

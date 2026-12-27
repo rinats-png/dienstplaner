@@ -3,9 +3,10 @@
    POST /api/planvorschlag-erklaerung
 
    Prüft strikt ohne echtes Netz, ohne echte Schlüssel, ohne PII:
-     1. Gate aus (`PLANERTEXT_AN === false`): `config.aktiv() === false`,
-        `default(req, { dispatcher })` und direkte Aufrufe ohne `true` liefern
-        404 mit 0 Dispatcher-Aufrufen — auch bei gesetzten Live-Env-Variablen.
+     1. Gate-Konstante (`PLANERTEXT_AN === true` für geschützten deterministischen
+        Pfad, `config.aktiv() === true`); `an = false` / `"true"` liefert
+        weiterhin 404 mit 0 Dispatcher-Aufrufen — auch bei Live-Env-Variablen;
+        `default()` ohne Dispatcher liefert deterministisch 200 (`zusammenfassung: null`).
      2. Methode/Pfad/Origin, 401 (ohne Sitzung), 403 (RBAC, Demo, Sicherung,
         Intelligence, Platzhalter, Betreiber, Rollen-Rückstufung), 404
         (F13 im Betrieb aus, Pause, Notschalter), `leitung` & `planer` erlaubt.
@@ -21,8 +22,8 @@
         Dispatcher-Aufrufe; `status().bereit=false` / Exception / `ok: false` /
         Sperrwort / erfundene Zahl → `zusammenfassung: null` ohne Fehler-Leak;
         Notschalter während des Aufrufs → 404 (KI-Antwort verworfen).
-     6. Modulhygiene: `PLANERTEXT_AN` bleibt `false`, keine Gateway-Imports,
-        keine Veränderung an Live-/Global-Freigabe-Schaltern.
+     6. Modulhygiene: `PLANERTEXT_AN` bleibt `true` (deterministischer Pfad),
+        keine Gateway-Imports, keine Veränderung an Live-/Global-Freigabe-Schaltern.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -297,29 +298,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("Wave-32 54-F13: Gate aus (PLANERTEXT_AN=false, strikt fail-closed)", () => {
-  it("hält PLANERTEXT_AN=false, config.aktiv()=false und config.kiDispatcher=true", () => {
-    expect(PLANERTEXT_AN).toBe(false);
-    expect(F13_TRANSPARENZ.planertextGateOffen).toBe(false);
+describe("Wave-32 54-F13: Gate-Konstante (PLANERTEXT_AN=true deterministisch, an!=true fail-closed)", () => {
+  it("hält PLANERTEXT_AN=true, config.aktiv()=true und config.kiDispatcher=true", () => {
+    expect(PLANERTEXT_AN).toBe(true);
+    expect(F13_TRANSPARENZ.planertextGateOffen).toBe(true);
     expect(modul.config.path).toBe(PFAD);
-    expect(modul.config.aktiv()).toBe(false);
+    expect(modul.config.aktiv()).toBe(true);
     expect(modul.config.lesegrenze).toBe(true);
     expect(modul.config.kiDispatcher).toBe(true);
   });
 
-  it("liefert 404 mit 0 Dispatcher-Aufrufen bei default(), Vorgabe und nicht-booleschem `an` — auch bei gesetzten Live-Schaltern", async () => {
+  it("liefert 404 mit 0 Dispatcher-Aufrufen bei explizit geschlossenem `an` (auch mit Live-Schaltern) und 200 deterministisch via default() ohne Dispatcher", async () => {
     process.env.CENTRIC_KI_ANBIETER_LIVE = "ja";
     process.env.CENTRIC_GEMINI_GLOBAL_FREIGABE = "ja";
-    expect(modul.config.aktiv()).toBe(false);
+    expect(modul.config.aktiv()).toBe(true);
 
     const spy = { status: vi.fn(() => ({ bereit: true })), ausfuehren: vi.fn() };
     const rumpf = { bericht: baueBericht(), creditsFreigabe: 8 };
 
     for (const call of [
-      () => modul.default(reqFuer(rumpf, { token: T.lt }), { dispatcher: spy }),
-      () => modul.planvorschlagErklaerungBehandeln(reqFuer(rumpf, { token: T.lt }), undefined, { dispatcher: spy }),
       () => modul.planvorschlagErklaerungBehandeln(reqFuer(rumpf, { token: T.lt }), false, { dispatcher: spy }),
       () => modul.planvorschlagErklaerungBehandeln(reqFuer(rumpf, { token: T.lt }), /** @type {any} */ ("true"), { dispatcher: spy }),
+      () => modul.planvorschlagErklaerungBehandeln(reqFuer(rumpf, { token: T.lt }), /** @type {any} */ (null), { dispatcher: spy }),
     ]) {
       const r = await anfrageJson(await call());
       expect(r.status).toBe(404);
@@ -327,6 +327,12 @@ describe("Wave-32 54-F13: Gate aus (PLANERTEXT_AN=false, strikt fail-closed)", (
     }
     expect(spy.status).not.toHaveBeenCalled();
     expect(spy.ausfuehren).not.toHaveBeenCalled();
+
+    const det = await anfrageJson(await modul.default(reqFuer(rumpf, { token: T.lt }), {}));
+    expect(det.status).toBe(200);
+    expect(det.daten.ok).toBe(true);
+    expect(det.daten.quelle).toBe("berechnet");
+    expect(det.daten.zusammenfassung).toBeNull();
   });
 });
 

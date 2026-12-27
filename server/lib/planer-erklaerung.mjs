@@ -2,11 +2,15 @@
    F13 PLANVORSCHLAG — ERKLÄRTEXT ZUM ERFÜLLUNGSBERICHT (WP-I34)
 
    Feste Sätze mit den Zählwerten des geprüften Berichts (server/lib/engine/erfuellungsbericht.mjs). Kein Modell, keine Person,
-   kein Name, kein Freitext. Vorgabe AUS (produktiv erst nach der externen Einordnung nach der KI-Verordnung, E-17).
+   kein Name, kein Freitext. Aktiv für den geschützten deterministischen Pfad (analog GUTACHTEN_AN, 17.12.2026): geschützt durch
+   Rolle (leitung/planer), Mandantenbindung, 2FA, kiBetriebsEntscheidung("F13"), BR-Pause und kiNotschalterGreift.
+   Ein optionaler LLM-Aufruf bleibt strikt hinter CENTRIC_KI_ANBIETER_LIVE=ja und den vollständigen W112-B-Gates gesperrt.
+   Alle Gesetzesaussagen tragen stets „rechtlich nicht geprüft“; die persönliche Betreiberbewertung vor produktivem Live-LLM-Einsatz
+   mit echten Beschäftigtendaten bleibt offen.
    ========================================================================== */
 
-/** Harte Konstante, nicht über die Umgebung schaltbar. */
-export const PLANERTEXT_AN = /** @type {boolean} */ (false);
+/** Harte Konstante, nicht über die Umgebung schaltbar (deterministischer Pfad offen; Notschalter über CENTRIC_KI_NOTSCHALTER). */
+export const PLANERTEXT_AN = /** @type {boolean} */ (true);
 
 const NAME = Object.freeze({ gesetz: "Gesetzliche Regeln", qualifikation: "Qualifikation", besetzung: "Besetzung", muss: "Muss-Vorgaben",
   soll: "Soll-Vorgaben", verteilung: "Verteilung", wunsch: "Wünsche" });

@@ -159,9 +159,9 @@ afterAll(async () => { await auftraege.planerAuftraegeSchliessen(); await rm(wur
 beforeEach(() => { an = true; raumtor.modus = null; });
 afterEach(() => { an = true; raumtor.modus = null; delete process.env.CENTRIC_KI_MODUS; });
 
-describe("G1 Konstante (Sollwert an seit 17.12.2026)", () => {
-  it("steht auf true, PLANERTEXT_AN bleibt false; Standard-Handler bedient den Weg (ohne Sitzung 401, Leitung 200); jeder Prüfwert außer true: 404", async () => {
-    expect([modul.GUTACHTEN_AN, modul.config.aktiv(), PLANERTEXT_AN]).toEqual([true, true, false]);
+describe("G1 Konstante (Sollwert an seit 17.12.2026; PLANERTEXT_AN deterministisch an)", () => {
+  it("stehen beide auf true; Standard-Handler bedient den Weg (ohne Sitzung 401, Leitung 200); jeder Prüfwert außer true: 404", async () => {
+    expect([modul.GUTACHTEN_AN, modul.config.aktiv(), PLANERTEXT_AN]).toEqual([true, true, true]);
     const ohne = await modul.default(new Request(`http://${WIRT}/api/gutachten/status`, { headers: { host: WIRT } }));
     expect(ohne.status).toBe(401);
     const a = await modul.default(new Request(`http://${WIRT}/api/gutachten/status`, { headers: { host: WIRT, authorization: `Bearer ${T.lt}` } }));

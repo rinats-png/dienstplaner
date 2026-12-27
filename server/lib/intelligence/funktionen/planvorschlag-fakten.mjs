@@ -13,7 +13,8 @@
      (sperrt Prozente, Scores, Personenbewertungen und ungeprüfte Zahlen).
    - Fail-closed Dispatcher-Brücke für Gemini Developer API / Vertex AI (Stufe 2:
      Gemini Neon im Qualitätsprofil, Eskalation Stufe 3: Gemini Carbon) unter
-     Wahrung des E-17-Gates (`PLANERTEXT_AN === false` als harte Vorgabe).
+     Wahrung des `PLANERTEXT_AN`-Gates (`true` für den geschützten deterministischen
+     Pfad; LLM bleibt strikt hinter `CENTRIC_KI_ANBIETER_LIVE=ja` + W112-B-Gates).
 
    Strang-C-konform: kein Import aus `gateway/`, keine Umgebungsvariablen, kein Netz,
    kein Schreiben in den Bestand.
@@ -478,7 +479,7 @@ export function planvorschlagGegenrechnung(a) {
  * Variantenvergleich und optionaler Gemini-Entwurf über den Dispatcher.
  *
  * Strikt fail-closed:
- * - Ohne freigegebenes E-17-Gate (`planertextFreigegeben !== true`, Vorgabe `PLANERTEXT_AN === false`):
+ * - Bei gesperrtem Gate (`planertextFreigegeben !== true`):
  *   0 Dispatcher-Aufrufe, `e17Gesperrt: true`, `zusammenfassung: null`.
  * - Ohne gültige Sitzung/Rolle (`leitung`/`planer`), bei Demo-/Fremdsitzung, Notschalter,
  *   deaktivierter Betriebssteuerung (`F13`) oder geschlossenem Gate: 0 Dispatcher-Aufrufe.

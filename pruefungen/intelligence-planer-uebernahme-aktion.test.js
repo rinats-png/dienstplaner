@@ -169,14 +169,19 @@ describe("0. Grundlage", { timeout: 300000 }, () => {
 });
 
 describe("0a. F13 Erklärtext (WP-I34)", { timeout: 300000 }, () => {
-  it("nur mit Freigabe im Code UND im Betrieb; sonst fehlt das Feld; keine Namen", async () => {
+  it("nur mit Freigabe im Betrieb und ohne Notschalter; sonst fehlt das Feld; keine Namen", async () => {
     const mitF13 = { ...structuredClone(FREI), funktionen: { F13: { an: true, ...st } } };
     frei(true);
-    const aus = await vorschlag(await raum({ steuerung: mitF13 }));
-    expect([aus.status, "erklaerung" in aus]).toEqual([201, false]);
-    S.A._pruefhaken.erklaerung = true;
     const ohneBetrieb = await vorschlag(await raum());
     expect([ohneBetrieb.status, "erklaerung" in ohneBetrieb]).toEqual([201, false]);
+    const rNot = await raum({ steuerung: mitF13 });
+    process.env.CENTRIC_KI_NOTSCHALTER = `${rNot.name}/m1`;
+    try {
+      const notAus = await vorschlag(rNot);
+      expect([notAus.status, "erklaerung" in notAus]).toEqual([201, false]);
+    } finally {
+      delete process.env.CENTRIC_KI_NOTSCHALTER;
+    }
     const an = await vorschlag(await raum({ steuerung: mitF13 }));
     expect(an.erklaerung.length).toBeGreaterThan(2);
     expect(an.erklaerung.join(" ")).toContain(`${an.eintraege.length} neue Einteilungen`);

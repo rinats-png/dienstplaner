@@ -25,11 +25,12 @@ import { planvorschlagMitDispatcher } from "../lib/intelligence/funktionen/planv
        { bericht, varianten?, ym?, creditsFreigabe? }
 
    Strikt fail-closed hinter der harten Konstante `PLANERTEXT_AN` (Vorgabe:
-   `false` in `server/lib/planer-erklaerung.mjs`, nicht über die Umgebung
-   schaltbar — externe Einordnung nach der KI-Verordnung E-17 steht aus):
-   - Solange `PLANERTEXT_AN !== true`: 404 über `config.aktiv()` und vor jeder
-     Methoden-, Origin-, Sitzungs- oder Rumpfprüfung (0 Dispatcher-Aufrufe).
-   - Bei expliziter Prüf-Freigabe (`an = true` in `planvorschlagErklaerungBehandeln`):
+   `true` in `server/lib/planer-erklaerung.mjs` für den geschützten
+   deterministischen Pfad; LLM bleibt strikt hinter `CENTRIC_KI_ANBIETER_LIVE=ja`
+   und den vollständigen W112-B-Gates, Notschalter über `CENTRIC_KI_NOTSCHALTER`):
+   - Bei `an !== true`: 404 vor jeder Methoden-, Origin-, Sitzungs- oder
+     Rumpfprüfung (0 Dispatcher-Aufrufe).
+   - Bei aktivem Gate (`PLANERTEXT_AN === true` bzw. Prüf-Parameter `an === true`):
      - Zugriff nur für `leitung`/`planer` nach der WIRKSAMEN Rolle im Betrieb
        UND Positivliste (`rolleDarf`), nie Demo-, Sicherungs-, Intelligence-,
        Platzhalterzugänge oder Betreiber.
@@ -194,7 +195,7 @@ export default (req, kontext) => planvorschlagErklaerungBehandeln(
 
 /**
  * @param {Request} req
- * @param {boolean} [an] nur für Prüfungen (Vorgabe: harte Konstante PLANERTEXT_AN = false)
+ * @param {boolean} [an] nur für Prüfungen (Vorgabe: harte Konstante PLANERTEXT_AN = true)
  * @param {{ dispatcher?: { status: () => any, ausfuehren: Function } | null, creditsFreigabe?: number }} [opt]
  */
 export async function planvorschlagErklaerungBehandeln(req, an = PLANERTEXT_AN, opt = {}) {

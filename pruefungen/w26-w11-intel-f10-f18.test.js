@@ -222,8 +222,8 @@ describe("54-F11 & 54-F12: leitstandMitDispatcher & LeitstandHinweise", () => {
 });
 
 describe("54-F13, 54-F16, 54-F17: BE-02 Gates & Pflichtkennzeichnung", () => {
-  it("PLANERTEXT_AN bleibt bis E-17 strikt false; Spezifikationen bleiben tief eingefroren", () => {
-    expect(PLANERTEXT_AN).toBe(false);
+  it("PLANERTEXT_AN=true für deterministischen Pfad; Spezifikationen bleiben tief eingefroren", () => {
+    expect(PLANERTEXT_AN).toBe(true);
     expect(F13_SPEZIFIKATION.erklaerModul).toBe("planer-erklaerung (server/lib)");
     for (const spec of [F13_SPEZIFIKATION, F16_SPEZIFIKATION, F17_SPEZIFIKATION, F18_SPEZIFIKATION]) {
       expect(Object.isFrozen(spec)).toBe(true);

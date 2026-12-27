@@ -730,11 +730,11 @@ describe("P1 (53): faktenquelle & gegenrechnung in hilfe/gateway.mjs (+ F8-Gegen
 });
 
 describe("P1 (UB-03): kiDispatcher-Metadaten auf F8/F16/F17 & Sicherheits-Gate PLANERTEXT_AN", () => {
-  it("exportiert kiDispatcher: true auf schichtmodell-analyse.mjs und regel-erklaerer.mjs und hält PLANERTEXT_AN geschlossen", async () => {
+  it("exportiert kiDispatcher: true auf schichtmodell-analyse.mjs und regel-erklaerer.mjs; PLANERTEXT_AN ist für den deterministischen Pfad true", async () => {
     const f8Mod = await import("../server/funktionen/schichtmodell-analyse.mjs");
     const f1617Mod = await import("../server/funktionen/regel-erklaerer.mjs");
     expect(f8Mod.config.kiDispatcher).toBe(true);
     expect(f1617Mod.config.kiDispatcher).toBe(true);
-    expect(PLANERTEXT_AN).toBe(false);
+    expect(PLANERTEXT_AN).toBe(true);
   });
 });

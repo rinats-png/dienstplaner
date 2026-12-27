@@ -368,9 +368,9 @@ describe("PROD-01 §2: 54-F13 Vorgabenerfüllung je Monat & Variantenvergleich (
 });
 
 describe("PROD-01 §3: 54-F13 LLM-Transport (W112-B gemini_generate, E-17-Gate, Neon/Carbon & P-10)", () => {
-  it("respektiert das E-17-Gate (PLANERTEXT_AN=false): 0 Dispatcher-Aufrufe bei Vorgabe, voller deterministischer Kern", async () => {
-    expect(PLANERTEXT_AN).toBe(false);
-    expect(F13_TRANSPARENZ.planertextGateOffen).toBe(false);
+  it("öffnet PLANERTEXT_AN=true deterministisch und respektiert planertextFreigegeben=false fail-closed (0 Dispatcher-Aufrufe)", async () => {
+    expect(PLANERTEXT_AN).toBe(true);
+    expect(F13_TRANSPARENZ.planertextGateOffen).toBe(true);
     const spyDispatcher = { status: vi.fn(() => ({ bereit: true })), ausfuehren: vi.fn() };
     const basis = baueBericht();
     const res = await planvorschlagMitDispatcher({
@@ -378,6 +378,7 @@ describe("PROD-01 §3: 54-F13 LLM-Transport (W112-B gemini_generate, E-17-Gate, 
       bericht: basis,
       varianten: [{ schluessel: "stabil", bericht: baueBericht({ offen: 1 }) }],
       freigegeben: true,
+      planertextFreigegeben: false,
       dispatcher: spyDispatcher,
       creditsFreigabe: 8,
     });
@@ -387,6 +388,19 @@ describe("PROD-01 §3: 54-F13 LLM-Transport (W112-B gemini_generate, E-17-Gate, 
     expect(res.vorgabenMonat.verfuegbar).toBe(true);
     expect(res.variantenVergleich.vergleichbar).toBe(true);
     expect(spyDispatcher.ausfuehren).not.toHaveBeenCalled();
+
+    const detRes = await planvorschlagMitDispatcher({
+      sitzung: { rolle: "leitung", person: "lt", bestand: "raum-f13", betrieb: 0 },
+      bericht: basis,
+      varianten: [{ schluessel: "stabil", bericht: baueBericht({ offen: 1 }) }],
+      freigegeben: true,
+      dispatcher: null,
+    });
+    expect(detRes.ok).toBe(true);
+    expect(detRes.e17Gesperrt).toBe(false);
+    expect(detRes.zusammenfassung).toBeNull();
+    expect(detRes.vorgabenMonat.verfuegbar).toBe(true);
+    expect(detRes.variantenVergleich.vergleichbar).toBe(true);
   });
 
   it("verdrahtet F13 bei expliziter Test-Freigabe über W112-B gemini_generate (Neon, store:false, creditsFreigabe>=8, P-10)", async () => {
