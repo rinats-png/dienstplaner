@@ -505,11 +505,17 @@ async function entsperrPlan(store, { raum, mandantId, personId, anfrageAm, vorMs
 
 /* ------------------------------------------------------------------ Vorgangsbuch ----------------------------------- */
 
-const buchSchluessel = () => createHash("sha256").update(`centric-wiedererteilung-v1:${process.env.CENTRIC_PFEFFER || ""}`).digest();
+const pfefferGesetzt = () =>
+  typeof process.env.CENTRIC_PFEFFER === "string" && process.env.CENTRIC_PFEFFER.trim().length > 0;
+const buchSchluessel = () => {
+  if (!pfefferGesetzt()) return nein("CENTRIC_PFEFFER fehlt.");
+  return createHash("sha256").update(`centric-wiedererteilung-v1:${process.env.CENTRIC_PFEFFER}`).digest();
+};
 const siegel = (eintrag) => createHmac("sha256", buchSchluessel()).update(JSON.stringify(eintrag)).digest("hex");
 
 /** Das Buch, geprüft. Beschädigt oder verändert: nichts wird erteilt. */
 export async function vorgangsbuchLesen(verz = zustandsVerzeichnis()) {
+  if (!pfefferGesetzt()) return nein("CENTRIC_PFEFFER fehlt.");
   let roh;
   try { roh = await readFile(path.join(verz, VORGANGSBUCH), "utf8"); }
   catch (e) { if (/** @type {any} */ (e).code === "ENOENT") return []; throw e; }

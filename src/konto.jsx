@@ -301,7 +301,9 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
         <div style={{ marginTop: 10, fontSize: 13.5, color: F.dim, lineHeight: 1.6 }} data-konto-leer="">
           Dein Konto ist eingerichtet, gehört aber noch zu keinem Betrieb. Den Zugang zu einem Betrieb bekommst du
           über eine Einladung der Organisationsleitung.
-          <TestbetriebAnlegen F={F} api={api} gesperrt={laeuft} onAngelegt={(d) => (d && d.ersteinrichtung ? setFaktor(d.ersteinrichtung) : bereiche(stand.email))} /></div>
+          <TestbetriebAnlegen F={F} api={api} gesperrt={laeuft}
+            onAngelegt={(d) => (d && d.ersteinrichtung ? setFaktor(d.ersteinrichtung) : bereiche(stand.email))}
+            onSitzungBeendet={(x) => { setFehler(x.message); setEmail(stand.email || ""); setStand({ art: "maske" }); }} /></div>
       ) : (<>
         <div style={labelStil(F)}>Arbeitsbereich wählen</div>
         <div style={{ display: "grid", gap: 8 }}>
@@ -347,14 +349,17 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
    (POST /api/account/testbetrieb). Ob das Konto darf, entscheidet der Server
    und sagt es verständlich; danach lädt die Liste neu und der Betrieb wird
    wie jeder andere unter „Arbeitsbereich wählen“ geöffnet. */
-export function TestbetriebAnlegen({ F = C, api = K, gesperrt = false, onAngelegt }) {
+export function TestbetriebAnlegen({ F = C, api = K, gesperrt = false, onAngelegt, onSitzungBeendet }) {
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
   const anlegen = async () => {
     if (laeuft || gesperrt) return;
     setLaeuft(true); setFehler(null);
     try { const d = await api.testbetriebAnlegen(); await onAngelegt(d); }
-    catch (x) { setFehler(x.message); }
+    catch (x) {
+      setFehler(x.message);
+      if (x && x.status === 401 && onSitzungBeendet) onSitzungBeendet(x);
+    }
     finally { setLaeuft(false); }
   };
   const aktiv = !laeuft && !gesperrt;

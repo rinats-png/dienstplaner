@@ -815,6 +815,9 @@ export async function betreiberZweifaktorZuruecksetzen({
   const c = String(code || "").trim();
   if (!c) return { ok: false, grund: "Betreibercode fehlt" };
   if (!zweifaktorMoeglich()) return { ok: false, grund: "CENTRIC_PFEFFER ist nicht gesetzt" };
+  const hatEnvPfeffer = !!(env && Object.hasOwn(env, "CENTRIC_PFEFFER"));
+  if (hatEnvPfeffer && (typeof env.CENTRIC_PFEFFER !== "string" || !env.CENTRIC_PFEFFER.trim()))
+    return { ok: false, grund: "CENTRIC_PFEFFER ist nicht gesetzt" };
   const neuS = ablageSchluessel(c);
   const altS = altHash(c);
   let eintrag = null, fundS = null;
@@ -832,7 +835,7 @@ export async function betreiberZweifaktorZuruecksetzen({
   }
   if (eintrag.rolle !== "betreiber") return { ok: false, grund: "Kein gültiger Betreibercode" };
   try {
-    const pfeffer = env && typeof env.CENTRIC_PFEFFER === "string" ? env.CENTRIC_PFEFFER : undefined;
+    const pfeffer = hatEnvPfeffer ? env.CENTRIC_PFEFFER : undefined;
     if (await istWiderrufenLesend(store, [neuS, fundS, altS], { verz, pfeffer }))
       return { ok: false, grund: "Kein gültiger Betreibercode" };
   } catch (e) {

@@ -557,6 +557,8 @@ async function sitzungsstand(req, k) {
   if (!merkmal) return antwort(SITZUNG_ABSAGE, 401);
 
   const p = await sitzungPruefen(store(), merkmal);
+  if (!p.ok && p.grund === "zweifaktor")
+    return antwort(ZWEIFAKTOR_PFLICHT_ABSAGE, 403, { "set-cookie": keksWeg() });
   if (!p.ok) {
     /* Die Sitzung ist serverseitig schon weg (sitzungPruefen räumt sie
        auf). Das Cookie mitzunehmen ist Hygiene: Ein Browser soll ein
@@ -625,6 +627,8 @@ async function mitgliedschaften(req, k) {
   const merkmal = merkmalAusKeks(req);
   if (!merkmal) return antwort(SITZUNG_ABSAGE, 401);
   const p = await sitzungPruefen(store(), merkmal);
+  if (!p.ok && p.grund === "zweifaktor")
+    return antwort(ZWEIFAKTOR_PFLICHT_ABSAGE, 403, { "set-cookie": keksWeg() });
   if (!p.ok) return antwort(SITZUNG_ABSAGE, 401, { "set-cookie": keksWeg() });
 
   /* Die Kennung kommt aus der geprüften Sitzung, nie aus der Anfrage. */
@@ -755,6 +759,8 @@ async function testbetriebAnlegen(req, k) {
   const p = await sitzungPruefen(store(), merkmal);
   if (!p.ok) {
     await vermerkeZuruecknehmen(b);
+    if (p.grund === "zweifaktor")
+      return antwort(ZWEIFAKTOR_PFLICHT_ABSAGE, 403, { "set-cookie": keksWeg() });
     return antwort(SITZUNG_ABSAGE, 401, { "set-cookie": keksWeg() });
   }
   /* Unter CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT=1 mit Ersteinrichtungscode (OPT-1): einmal im Klartext in der Antwort, an

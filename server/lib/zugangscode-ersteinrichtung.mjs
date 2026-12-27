@@ -94,7 +94,7 @@ export const codeErzeugen = () => Array.from({ length: BLOECKE }, block).join("-
 /** Prüfwert, gebunden an Raum und Code; nur mit Pfeffer. */
 function pruefwert(code, raum) {
   const pfeffer = process.env.CENTRIC_PFEFFER;
-  if (!pfeffer) return null;
+  if (typeof pfeffer !== "string" || !pfeffer.trim()) return null;
   return "e1:" + createHmac("sha256", pfeffer)
     .update(`ersteinrichtung\u0000${String(raum)}\u0000${String(code)}`).digest("hex");
 }
