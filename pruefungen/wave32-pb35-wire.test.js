@@ -99,6 +99,7 @@ describe("Wave 32 W01 — PB-35 Runtime-Wiring (4 tarifdaten-Module)", () => {
         "BRANCHEN_REGELN_25_SCHEMA",
         "TARIFDATEN_QUELLEN_STAND",
         "branchenTarifdatenReferenz",
+        "tarifdatenKatalogReferenz",
         "bdswValidiereQuellenbestand",
         "REGELN_BRANCHEN_AUDIT_25",
       ]) {
@@ -260,9 +261,23 @@ describe("Wave 32 W01 — PB-35 Runtime-Wiring (4 tarifdaten-Module)", () => {
     expect(bdsw2026.pebem).toBeNull();
     expect(() => { bdsw2026.bdsw.zusammenfassung.push({}); }).toThrow(TypeError);
 
-    // SH 2027: Drohnenabwehrzulage (1,50 €/h) über verifizierteEintraege nutzbar
+    // SH 2027: Drohnenabwehrzulage (1,50 €/h, max. 12 h/Schicht, AVE-Vorbehalt) über verifizierteEintraege nutzbar
     const sh2027 = tarifdatenIndex.branchenTarifdatenReferenz("sicherheit", { stichtag: "2027-01-01", land: "SH" });
-    expect(sh2027.bdsw.verifizierteEintraege.find((e) => e.schluessel === "zulage.drohnenabwehr.2027")?.wert).toBe(1.5);
+    const drohneSh = sh2027.bdsw.verifizierteEintraege.find((e) => e.schluessel === "zulage.drohnenabwehr.2027");
+    expect(drohneSh?.wert).toBe(1.5);
+    expect(drohneSh?.bedingung).toMatch(/12 Stunden pro Schicht/);
+    expect(drohneSh?.hinweis).toMatch(/AVE/);
+    expect(sh2027.bdsw.zusammenfassung.every((l) => typeof l.verifiziertAmtlich === "number")).toBe(true);
+
+    // Historischer Stichtag: verifizierteWerteNutzbar wird dynamisch berechnet (1950 -> false, 1990 -> JArbSchG aktiv)
+    const hist1950 = tarifdatenIndex.branchenTarifdatenReferenz("sicherheit", { stichtag: "1950-01-01" });
+    expect(hist1950.quellenAbdeckung.gesetzlicheBasisVerifiziert).toBe(0);
+    expect(hist1950.quellenAbdeckung.bdswVerifizierteLaender).toBe(0);
+    expect(hist1950.quellenAbdeckung.pebemBundeswerteVerfuegbar).toBe(false);
+    expect(hist1950.quellenAbdeckung.verifizierteWerteNutzbar).toBe(false);
+    const hist1990 = tarifdatenIndex.branchenTarifdatenReferenz("sicherheit", { stichtag: "1990-01-01" });
+    expect(hist1990.quellenAbdeckung.bdswVerifizierteLaender).toBe(0);
+    expect(hist1990.quellenAbdeckung.verifizierteWerteNutzbar).toBe(hist1990.quellenAbdeckung.gesetzlicheBasisVerifiziert > 0);
 
     // AVR + PeBeM (Pflege/Klinik) 2026 -> 2027 inkl. PEBEM_BUNDESANHALTSWERTE_S113C (0 null-Felder)
     const pflege2026 = tarifdatenIndex.branchenTarifdatenReferenz("pflege", {
@@ -299,7 +314,10 @@ describe("Wave 32 W01 — PB-35 Runtime-Wiring (4 tarifdaten-Module)", () => {
     });
     expect(amb.pebem.anwendbar).toBe(false);
     expect(amb.pebem.bundesversion).toBeNull();
+    expect(amb.pebem.bundesversionen).toBeNull();
     expect(amb.pebem.bundesanhaltswerte).toBeNull();
+    expect(amb.pebem.qualifikationsstufen).toBeNull();
+    expect(amb.pebem.absatzUebersicht).toBeNull();
     expect(amb.pebem.lrvStatus).toBeNull();
     expect(amb.quellenAbdeckung.pebemBundeswerteVerfuegbar).toBe(false);
     expect(amb.pebem.abgrenzungFn12.code).toBe("FN-12");

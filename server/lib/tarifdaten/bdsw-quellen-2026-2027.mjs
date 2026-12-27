@@ -2417,6 +2417,8 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         fassung: "LTV SH 2027 (ver.di-Einigung Nov. 2026)",
         gueltigAb: "2027-01-01",
         gueltigBis: null,
+        bedingung: "Maximal 12 Stunden pro Schicht (lt. ver.di-Einigung LTV SH 2027; im Tarifvolltext nachzuprüfen)",
+        hinweis: "AVE-Vorbehalt: Allgemeinverbindlicherklärung (AVE) für den LTV SH 2027 im Bundesanzeiger steht noch aus (Stand 2026-12-27).",
       }),
       offenerEintrag({
         schluessel: "eg.objektschutz_und_zulagen",
@@ -2717,6 +2719,7 @@ export function bdswZusammenfassungJeLand(stichtag = BDSW_RECHERCHE_STAND) {
       aveStatus: res.aveStatus,
       hatVertrag: res.vertraege.length > 0,
       nachwirkung: res.nachwirkung,
+      verifiziertAmtlich: zaehler.VERIFIZIERT_AMTLICH,
       verifiziertTarifregister: zaehler.VERIFIZIERT_TARIFREGISTER,
       verifiziertVerband: zaehler.VERIFIZIERT_VERBAND,
       offen: zaehler.NICHT_OEFFENTLICH_OFFEN,

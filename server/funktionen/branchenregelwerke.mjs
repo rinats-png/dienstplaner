@@ -58,13 +58,15 @@ const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const PEBEM_STANDARD = PEBEM_STANDARD_VERSIONEN[0];
 const PEBEM_UEBERSICHT = Object.freeze({
   rechtsgrundlage: "§ 113c SGB XI (PeBeM)",
+  versorgungsformGeltung: "vollstationaer",
+  abgrenzungFn12Code: "FN-12",
   schreibbar: false,
   sperrt: false,
   pruefstatus: PEBEM_STANDARD ? PEBEM_STANDARD.pruefstatus : "vorlaeufig",
   versorgungsformen: PEBEM_VERSORGUNGSFORMEN,
   standardVersionen: PEBEM_STANDARD_VERSIONEN,
   bundesanhaltswerte: PEBEM_BUNDESANHALTSWERTE_S113C,
-  hinweis: "Nur lesende Übersicht: Bundesrechtliche § 113c-VZÄ-Obergrenzen (bundesanhaltswerte, 0 null-Felder) sind als Referenz nutzbar; landesrechtliche Mindestausstattungen, Fachkraft-Zielanteile und Landesrahmenverträge bleiben extern zu prüfen (null/vorläufig).",
+  hinweis: "Nur lesende Übersicht — gilt ausschließlich für vollstationäre Pflegeeinrichtungen (ambulante Pflege FN-12 strikt getrennt). Bundesrechtliche § 113c-VZÄ-Obergrenzen (bundesanhaltswerte, 0 null-Felder) sind KEINE Mindestpersonalausstattung und KEINE bundeseinheitliche Mindest-Fachkraftquote; landesrechtliche Mindestausstattungen, Fachkraft-Zielanteile und Landesrahmenverträge bleiben extern zu prüfen (null/vorläufig).",
 });
 
 const store = () => getStore({ name: "centric", consistency: "strong" });

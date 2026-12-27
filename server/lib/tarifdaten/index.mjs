@@ -119,21 +119,22 @@ function tagGueltig(t) {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 }
 
-function tiefFrieren(x) {
+function tiefFrieren(x, gesehen = new WeakSet()) {
   if (!x || typeof x !== "object") return x;
-  if (Array.isArray(x)) for (const e of x) tiefFrieren(e);
-  else for (const v of Object.values(x)) tiefFrieren(v);
+  if (gesehen.has(x)) return x;
+  gesehen.add(x);
+  if (Array.isArray(x)) for (const e of x) tiefFrieren(e, gesehen);
+  else for (const v of Object.values(x)) tiefFrieren(v, gesehen);
   return Object.freeze(x);
 }
 
-/**
- * Reine, fail-closed und tief gefrorene Laufzeit-Verknüpfung eines aktiven Z5-Branchenpakets
- * zu den 4 verifizierten Quellenregistern (BDSW, AVR Diakonie, PeBeM § 113c SGB XI, 25er-Regeln).
- * Überschreibt niemals Mandantendaten und setzt niemals `sperrt: true` oder `pruefstatus: "geprueft"`.
- * @param {string} paketId
- * @param {{ stichtag?: string | null, land?: string | null, region?: string | null }} [opt]
- */
-export function branchenTarifdatenReferenz(paketId, { stichtag = null, land = null, region = null } = {}) {
+function zaehleVerifizierteLaender(zusammenfassung) {
+  return zusammenfassung.filter(
+    (l) => (l.verifiziertAmtlich || 0) + l.verifiziertTarifregister + l.verifiziertVerband > 0,
+  ).length;
+}
+
+function erstelleBranchenTarifdatenReferenz(paketId, { stichtag = null, land = null, region = null } = {}, vorgebBdswZusammenfassung = null) {
   if (typeof paketId !== "string" || !Object.prototype.hasOwnProperty.call(Z5_BRANCHENPAKET_PROFILE, paketId)) {
     return null;
   }
@@ -174,7 +175,7 @@ export function branchenTarifdatenReferenz(paketId, { stichtag = null, land = nu
   if (istBdsw) {
     const landQuellen = landCode ? bdswQuellenFuerLand(landCode, effektiverStichtag) : null;
     if (landCode && !landQuellen) return null;
-    const zusammenfassung = bdswZusammenfassungJeLand(effektiverStichtag);
+    const zusammenfassung = vorgebBdswZusammenfassung || bdswZusammenfassungJeLand(effektiverStichtag);
     if (!zusammenfassung) return null;
     const bundesgesetzeVerifiziert = BDSW_BUNDESGESETZE.filter((e) => (
       e.marker !== "NICHT_OEFFENTLICH_OFFEN"
@@ -187,9 +188,7 @@ export function branchenTarifdatenReferenz(paketId, { stichtag = null, land = nu
     const offeneEintraegeAnzahl = landQuellen
       ? landQuellen.offeneEintraege.length
       : zusammenfassung.reduce((summe, l) => summe + l.offen, 0);
-    const verifizierteLaenderGesamt = zusammenfassung.filter(
-      (l) => l.verifiziertTarifregister + l.verifiziertVerband > 0,
-    ).length;
+    const verifizierteLaenderGesamt = zaehleVerifizierteLaender(zusammenfassung);
     bdsw = {
       laenderCodes: BDSW_BUNDESLAENDER_CODES,
       land: landQuellen,
@@ -232,18 +231,25 @@ export function branchenTarifdatenReferenz(paketId, { stichtag = null, land = nu
     };
   }
 
+  const gesetzlicheBasisVerifiziert = gesetzlicheBasis.filter((b) => b.epistemischerMarker === BRANCHEN_REGELN_25_MARKER.PRIMAERQUELLE).length;
+  const pebemBundeswerteVerfuegbar = !!(pebem && pebem.anwendbar && pebem.bundesanhaltswerte);
+  const bdswVerifizierteLaender = bdsw ? bdsw.verifizierteLaenderGesamt : 0;
+  const verifizierteWerteNutzbar = gesetzlicheBasisVerifiziert > 0
+    || pebemBundeswerteVerfuegbar
+    || (bdsw ? bdsw.verifizierteLaenderGesamt > 0 : false);
+
   const quellenAbdeckung = {
     regelnGesamt: regelAudit25.length,
     regelnAufgeloestGesetzlich: regelAudit25.filter((r) => r.loesungsStatus === "aufgeloest_gesetzlich").length,
     regelnTeilaufgeloest: regelAudit25.filter((r) => r.loesungsStatus === "teilaufgeloest_gesetzlich_plus_null").length,
     regelnNochNull: regelAudit25.filter((r) => r.loesungsStatus === "unbestaetigt_null").length,
     gesetzlicheBasisGesamt: gesetzlicheBasis.length,
-    gesetzlicheBasisVerifiziert: gesetzlicheBasis.filter((b) => b.epistemischerMarker === BRANCHEN_REGELN_25_MARKER.PRIMAERQUELLE).length,
+    gesetzlicheBasisVerifiziert,
     gesetzlicheBasisVorlaeufig: gesetzlicheBasis.filter((b) => b.epistemischerMarker === BRANCHEN_REGELN_25_MARKER.OEFFENTLICH_VORLAEUFIG).length,
     gesetzlicheBasisOffenNull: gesetzlicheBasis.filter((b) => b.epistemischerMarker === BRANCHEN_REGELN_25_MARKER.UNBESTAETIGT_NULL).length,
-    pebemBundeswerteVerfuegbar: !!(pebem && pebem.anwendbar && pebem.bundesanhaltswerte),
-    bdswVerifizierteLaender: bdsw ? bdsw.verifizierteLaenderGesamt : 0,
-    verifizierteWerteNutzbar: true,
+    pebemBundeswerteVerfuegbar,
+    bdswVerifizierteLaender,
+    verifizierteWerteNutzbar,
     nichtOeffentlicheFelderNull: true,
   };
 
@@ -264,6 +270,17 @@ export function branchenTarifdatenReferenz(paketId, { stichtag = null, land = nu
 }
 
 /**
+ * Reine, fail-closed und tief gefrorene Laufzeit-Verknüpfung eines aktiven Z5-Branchenpakets
+ * zu den 4 verifizierten Quellenregistern (BDSW, AVR Diakonie, PeBeM § 113c SGB XI, 25er-Regeln).
+ * Überschreibt niemals Mandantendaten und setzt niemals `sperrt: true` oder `pruefstatus: "geprueft"`.
+ * @param {string} paketId
+ * @param {{ stichtag?: string | null, land?: string | null, region?: string | null }} [opt]
+ */
+export function branchenTarifdatenReferenz(paketId, opt = {}) {
+  return erstelleBranchenTarifdatenReferenz(paketId, opt);
+}
+
+/**
  * Kompakte, server-seitige Katalog- und Tarifeditor-Übersicht über alle 8 Z5-Pakete.
  * Trennt verifizierte Primärquellen (direkt als Referenz/Vorschlag nutzbar) strikt von
  * nicht-öffentlichen oder betrieblichen `wert: null`-Feldern (Z07).
@@ -276,7 +293,7 @@ export function tarifdatenKatalogReferenz({ stichtag = null } = {}) {
   if (!bdswZusammenfassung) return null;
   const pakete = {};
   for (const paketId of AKTIVE_Z5_BRANCHENPAKETE_8) {
-    const ref = branchenTarifdatenReferenz(paketId, { stichtag: effektiverStichtag });
+    const ref = erstelleBranchenTarifdatenReferenz(paketId, { stichtag: effektiverStichtag }, bdswZusammenfassung);
     if (!ref) return null;
     pakete[paketId] = {
       paketId,
@@ -301,9 +318,7 @@ export function tarifdatenKatalogReferenz({ stichtag = null } = {}) {
     auditZusammenfassung25: auditZusammenfassung(),
     bdsw: {
       laenderGesamt: bdswZusammenfassung.length,
-      verifizierteLaenderGesamt: bdswZusammenfassung.filter(
-        (l) => l.verifiziertTarifregister + l.verifiziertVerband > 0,
-      ).length,
+      verifizierteLaenderGesamt: zaehleVerifizierteLaender(bdswZusammenfassung),
       offeneEintraegeGesamt: bdswZusammenfassung.reduce((summe, l) => summe + l.offen, 0),
       laender: bdswZusammenfassung,
     },

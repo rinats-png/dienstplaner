@@ -260,6 +260,11 @@ describe("W28-PB35-BACKEND #6-server: Prüfsumme auf GET & Versionsketten-Diagno
     expect(gClean.daten.integritaet.ok).toBe(true);
     expect(gClean.daten.integritaet.fehlerAnzahl).toBe(0);
     expect(gClean.daten.regelwerke.every((e) => e.integritaetOk === true && e.integritaetCode === "OK" && e.integritaetWarnung === null)).toBe(true);
+    expect(gClean.daten.pebem.versorgungsformGeltung).toBe("vollstationaer");
+    expect(gClean.daten.pebem.abgrenzungFn12Code).toBe("FN-12");
+    expect(gClean.daten.pebem.hinweis).toMatch(/vollstationär/i);
+    expect(gClean.daten.pebem.hinweis).toMatch(/KEINE Mindestpersonalausstattung/);
+    expect(gClean.daten.pebem.hinweis).toMatch(/KEINE bundeseinheitliche Mindest-Fachkraftquote/);
     expect(gClean.daten.pebem.bundesanhaltswerte.hilfskraftOhneAusbildung.pg1).toBe(0.0872);
     expect(JSON.stringify(gClean.daten.pebem.bundesanhaltswerte)).not.toContain(":null");
     expect(gClean.daten.tarifdatenKatalog.bdsw.laenderGesamt).toBe(16);
