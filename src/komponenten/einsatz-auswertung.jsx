@@ -11,7 +11,6 @@ import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { fKurz, zeitpunktText } from "../lib/datum.js";
 import { AUTOMATISCH_TEXT, OHNE_ANGABE_TEXT, PRUEFSTAND } from "../../server/lib/pruefstand.mjs";
 import { Btn, Card, Field, Inp, Sel } from "../ui/bausteine.jsx";
-import { krankRolle } from "../lib/berechtigung.js";
 import { sitzRolle } from "../lib/planer-oberflaeche.js";
 
 const stunden = (min) => `${(Math.round(((min || 0) / 60) * 100) / 100).toLocaleString("de-DE")} h`;
@@ -92,7 +91,7 @@ function Karte({ personId, ym, api, start }) {
 export function EinsatzNachweisKarte({ sitz, m, personId, api = SP, start = null }) {
   if (!auswertungAn("einsatzNachweis") || !sitz || !sitz.person || sitzRolle(sitz) === "betriebsrat") return null;
   if (sitzRolle(sitz) !== "leitung" && sitz.person.id !== personId) return null;
-  return <Nachweise key={String(personId)} m={m} personId={personId} api={api} start={start} leitung={krankRolle(sitz) === "leitung"} />;
+  return <Nachweise key={String(personId)} m={m} personId={personId} api={api} start={start} leitung={sitzRolle(sitz) === "leitung"} />;
 }
 
 /* Löschlauf-Vorschau der Leitung: Die Nachweise liegen neben dem Bestand — was davon fällig ist, zählt der Server.
