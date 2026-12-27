@@ -1275,12 +1275,19 @@ function pstlAdrXmlBauen(adr, feldName) {
     ["twnNm", "TwnNm", 35],
   ];
   for (const [key, tag, max] of felder) {
-    if (adr[key] === undefined || adr[key] === null || String(adr[key]).trim() === "") continue;
+    if (adr[key] === undefined || adr[key] === null) continue;
+    if (typeof adr[key] !== "string") {
+      return { ok: false, fehlerObj: fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, `${feldName}.${key} muss eine Zeichenkette sein.`) };
+    }
+    if (adr[key].trim() === "") continue;
     const sauber = textSauber(adr[key], max);
     if (!sauber || ibanMusterEnthalten(sauber)) {
       return { ok: false, fehlerObj: fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, `${feldName}.${key} ist ungültig oder enthält eine Klartext-IBAN.`) };
     }
     teile.push(`<${tag}>${sepaXmlEscape(sauber)}</${tag}>`);
+  }
+  if (!teile.some((t) => t.startsWith("<TwnNm>"))) {
+    return { ok: false, fehlerObj: fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, `${feldName}.twnNm ist für eine strukturierte Adresse erforderlich.`) };
   }
   teile.push(`<Ctry>${sepaXmlEscape(ctry)}</Ctry>`);
   return { ok: true, xml: `<PstlAdr>${teile.join("")}</PstlAdr>` };

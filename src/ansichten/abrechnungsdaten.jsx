@@ -208,7 +208,7 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
       </>)}
       {reiter === "stempel" && <StempelBefunde sitz={sitz} ym={ym} akt={akt} />}
       {reiter === "zeitkonten" && (<>
-        <Hinweisband titel="Lohnart 1200 (Mehrarbeit, Kontostand, vorläufig)" style={{ marginBottom: 18 }}>
+        <Hinweisband ton="warn" titel="Lohnart 1200 (Mehrarbeit, Kontostand, vorläufig)" style={{ marginBottom: 18 }}>
           {MEHRARBEIT_ANNAHMEN_HINWEIS}
         </Hinweisband>
         <ZeitkontenUebersicht sitz={sitz} ym={ym} akt={akt} />

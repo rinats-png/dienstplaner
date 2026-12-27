@@ -67,7 +67,10 @@ describe("Laufender Monat: reguläre Ausgabe ohne künftige Planzeit", () => {
     for (const z of vorl.slice(1)) {
       const spalten = z.split(";");
       expect(spalten).toHaveLength(8);
-      const bezeichnung = spalten[4].replace(/^"|"$/g, "").replace(/""/g, '"');
+      const roh = spalten[4];
+      const bezeichnung = roh.startsWith('"')
+        ? (() => { expect(roh).toMatch(/^"(?:[^"]|"")*"$/); return roh.slice(1, -1).replace(/""/g, '"'); })()
+        : roh;
       expect(bezeichnung).toMatch(/^VORLÄUFIG mit Planzeit: /);
     }
     expect(regulaer.join("\n")).not.toContain("VORLÄUFIG");

@@ -214,6 +214,7 @@ export function mandantVerzugAuswerten(zahlungsRechnungen, mandantId, heute, opt
     }
   }
 
+  const nachNachfrist = ausloesende.filter((r) => r.tageSeitFaellig >= kulanzTage);
   return {
     mandantId,
     kulanzTage,
@@ -222,7 +223,7 @@ export function mandantVerzugAuswerten(zahlungsRechnungen, mandantId, heute, opt
     aktuelleStufe: maxStufe,
     stufenText: maxStufenText,
     leseUndExportNur,
-    betreiberEinzelfallEntscheidung: ausloesende.length > 2,
+    betreiberEinzelfallEntscheidung: nachNachfrist.length > 2,
     ausloesendeRechnungen: ausloesende.sort((a, b) => b.tageSeitFaellig - a.tageSeitFaellig),
     hinweis: VERZUG_HINWEIS,
   };

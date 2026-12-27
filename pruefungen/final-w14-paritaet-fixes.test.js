@@ -6,6 +6,10 @@ import {
   jahresUpgradeDifferenzBerechnen,
   jahresUpgradeDifferenzTaggenau,
 } from "../server/lib/preise.mjs";
+import {
+  preisversionEntwurfErstellen,
+  preisversionEntwurfAktualisieren,
+} from "../server/lib/preisverwaltung.mjs";
 import { mandantVerzugAuswerten } from "../server/lib/zahlungsverzug.mjs";
 import {
   LIVE_ZAHLUNG_FREIGEGEBEN,
@@ -25,7 +29,7 @@ const SYNTH_SC_IBAN = "DE44500105175407324931";
 const SYNTH_GL_ID = "DE98ZZZ09999999999";
 
 describe("final-w14 Nachbesetzung: K02, B04, SEPA pain.008.001.08, B05, P05/A-6", () => {
-  it("K02: BE-02 führt alle 5 Einmal-Nachbuchungsstufen inkl. zusatz_500 mit W04-konformen Budgets", () => {
+  it("K02: BE-02 führt alle 5 Einmal-Nachbuchungsstufen inkl. zusatz_500 mit W04-konformen Budgets & Budget-Gate", async () => {
     const v = preisversion(PREISVERSION_BE02);
     expect(v.creditZusatzpaket).toEqual({
       id: "zusatz_500",
@@ -54,14 +58,49 @@ describe("final-w14 Nachbesetzung: K02, B04, SEPA pain.008.001.08, B05, P05/A-6"
         { id: "nach_10000", menge: 1 },
       ],
     });
-    const nbPosten = r.posten.filter((p) => p.art === "creditNachbuchung");
-    expect(nbPosten.map((p) => [p.id, p.credits, p.betrag])).toEqual([
+    expect(r.posten.filter((p) => p.art === "creditNachbuchung").map((p) => [p.id, p.credits, p.betrag])).toEqual([
       ["zusatz_500", 500, 15],
       ["nach_10000", 10000, 159],
     ]);
+
+    // preisversionEntwurfErstellen/-Aktualisieren akzeptiert alle 5 BE-02-Nachbuchungsbudgets und lehnt +1 EUR auf jeder Stufe ab
+    const daten = new Map();
+    const store = {
+      async get(k, opts) {
+        const v = daten.get(k);
+        if (v === undefined) return null;
+        return opts && opts.type === "json" ? JSON.parse(v) : v;
+      },
+      async setJSON(k, v) { daten.set(k, JSON.stringify(v)); },
+      async set(k, v) { daten.set(k, String(v)); },
+    };
+    const betreiber = { rolle: "betreiber", name: "SYNTH", personId: "op-1", faktorGeprueft: true, faktorAm: Date.parse("2027-01-02T10:00:00Z") };
+    const jetzt = "2027-01-02T10:00:00Z";
+    const okKlon = JSON.parse(JSON.stringify(v));
+    const erst = await preisversionEntwurfErstellen(store, {
+      id: "v-k02-gate",
+      daten: okKlon,
+      gueltigAb: "2027-03-01",
+      aenderungsgrund: "K02-Budget-Gate-Test",
+      sitzung: betreiber,
+      jetzt,
+    });
+    expect(erst.ok).toBe(true);
+    for (let i = 0; i < okKlon.creditNachbuchungen.length; i++) {
+      const bad = JSON.parse(JSON.stringify(v));
+      bad.creditNachbuchungen[i].apiBudget += 1;
+      const upd = await preisversionEntwurfAktualisieren(store, {
+        versionId: "v-k02-gate",
+        daten: bad,
+        sitzung: betreiber,
+        jetzt,
+      });
+      expect(upd.ok, `Stufe ${i} (${bad.creditNachbuchungen[i].id})`).toBe(false);
+      expect(upd.fehler).toMatch(/Nachbuchungs-apiBudget/);
+    }
   });
 
-  it("B04: betreiberEinzelfallEntscheidung ist erst ab > 2 offenen überfälligen Rechnungen true", () => {
+  it("B04: betreiberEinzelfallEntscheidung zählt strikt nur Rechnungen nach Ablauf von kulanzTage", () => {
     const mk = (nr, faelligAm) => ({
       id: nr,
       mandantId: "m-1",
@@ -70,23 +109,45 @@ describe("final-w14 Nachbesetzung: K02, B04, SEPA pain.008.001.08, B05, P05/A-6"
       faelligAm,
       brutto: 100,
     });
-    expect(mandantVerzugAuswerten([], "m-1", "2027-03-20").betreiberEinzelfallEntscheidung).toBe(false);
-    expect(mandantVerzugAuswerten([mk("R1", "2027-03-01"), mk("R2", "2027-02-01")], "m-1", "2027-03-20").betreiberEinzelfallEntscheidung).toBe(false);
-    const drei = mandantVerzugAuswerten(
-      [mk("R1", "2027-03-01"), mk("R2", "2027-02-01"), mk("R3", "2027-01-01")],
+    // Grenzfall: 2x Tag 14 + 1x Tag 13 (heute 2027-03-15 -> faellig 2027-03-01 = Tag 14, 2027-03-02 = Tag 13) => false
+    const grenz = mandantVerzugAuswerten(
+      [mk("R1", "2027-03-01"), mk("R2", "2027-03-01"), mk("R3", "2027-03-02")],
       "m-1",
-      "2027-03-20",
+      "2027-03-15",
+    );
+    expect(grenz.offeneUeberfaellige).toBe(3);
+    expect(grenz.betreiberEinzelfallEntscheidung).toBe(false);
+
+    // 3x Tag 14 => true
+    const drei = mandantVerzugAuswerten(
+      [mk("R1", "2027-03-01"), mk("R2", "2027-02-28"), mk("R3", "2027-02-01")],
+      "m-1",
+      "2027-03-15",
     );
     expect(drei.offeneUeberfaellige).toBe(3);
     expect(drei.betreiberEinzelfallEntscheidung).toBe(true);
+
+    // Individuelles kulanzTage=21: 3x Tag 14 => false, 3x Tag 21 => true
+    expect(mandantVerzugAuswerten(
+      [mk("R1", "2027-03-01"), mk("R2", "2027-03-01"), mk("R3", "2027-03-01")],
+      "m-1",
+      "2027-03-15",
+      { kulanzTage: 21 },
+    ).betreiberEinzelfallEntscheidung).toBe(false);
+    expect(mandantVerzugAuswerten(
+      [mk("R1", "2027-02-22"), mk("R2", "2027-02-22"), mk("R3", "2027-02-22")],
+      "m-1",
+      "2027-03-15",
+      { kulanzTage: 21 },
+    ).betreiberEinzelfallEntscheidung).toBe(true);
   });
 
-  it("ID 66: SEPA erzeugt pain.008.001.08 mit BICFI & strukturierter PstlAdr (Sperren bleiben geschlossen)", () => {
+  it("ID 66: SEPA erzeugt pain.008.001.08 mit BICFI & strukturierter PstlAdr (streng typisiert, Sperren geschlossen)", () => {
     expect(LIVE_ZAHLUNG_FREIGEGEBEN).toBe(false);
     expect(BUCHUNG_AKTIV).toBe(false);
     expect(SEPA_AUTO_EINZUG_ERLAUBT).toBe(false);
 
-    const einzel = sepaPain008VorschauXml({
+    const basis = {
       nurSynthetischeVorschau: true,
       schemaVersion: "pain.008.001.08",
       nachrichtenId: "MSG-08-1",
@@ -107,7 +168,9 @@ describe("final-w14 Nachbesetzung: K02, B04, SEPA pain.008.001.08, B05, P05/A-6"
       schuldnerBic: "GENODEF1S01",
       schuldnerAdresse: { strtNm: "Testweg", bldgNb: "4", pstCd: "20095", twnNm: "Hamburg", ctry: "DE" },
       verwendungszweck: "SYNTH Vorschau",
-    });
+    };
+
+    const einzel = sepaPain008VorschauXml(basis);
     expect(einzel.ok).toBe(true);
     expect(einzel.schemaVersion).toBe("pain.008.001.08");
     expect(einzel.migrationsHinweis).toBeUndefined();
@@ -116,9 +179,17 @@ describe("final-w14 Nachbesetzung: K02, B04, SEPA pain.008.001.08, B05, P05/A-6"
     expect(einzel.xml).toContain("urn:iso:std:iso:20022:tech:xsd:pain.008.001.08");
     expect(einzel.xml).toContain("<BICFI>COBADEFFXXX</BICFI>");
     expect(einzel.xml).toContain("<PstlAdr><StrtNm>Testweg</StrtNm><BldgNb>4</BldgNb><PstCd>20095</PstCd><TwnNm>Hamburg</TwnNm><Ctry>DE</Ctry></PstlAdr>");
-    const pruefEinzel = sepaPain008StrukturPruefen(einzel.xml);
-    expect(pruefEinzel.ok).toBe(true);
-    expect(pruefEinzel.schemaVersion).toBe("pain.008.001.08");
+    expect(sepaPain008StrukturPruefen(einzel.xml)).toMatchObject({ ok: true, schemaVersion: "pain.008.001.08" });
+
+    // P3 Negativtests: Nicht-String-Feld & fehlendes twnNm in PstlAdr abgewiesen
+    expect(sepaPain008VorschauXml({
+      ...basis,
+      schuldnerAdresse: { pstCd: 20095, twnNm: "Hamburg", ctry: "DE" },
+    })).toMatchObject({ ok: false, code: "EINGABE_UNGUELTIG" });
+    expect(sepaPain008VorschauXml({
+      ...basis,
+      schuldnerAdresse: { pstCd: "20095", ctry: "DE" },
+    })).toMatchObject({ ok: false, code: "EINGABE_UNGUELTIG" });
 
     const batch = sepaPain008BatchVorschauXml({
       nurSynthetischeVorschau: true,
@@ -156,21 +227,19 @@ describe("final-w14 Nachbesetzung: K02, B04, SEPA pain.008.001.08, B05, P05/A-6"
     expect(batch.ctrlSumCent).toBe(33800);
     expect(sepaPain008StrukturPruefen(batch.xml)).toMatchObject({ ok: true, schemaVersion: "pain.008.001.08", anzahl: 2, ctrlSumCent: 33800 });
 
-    const ungueltig = sepaPain008VorschauXml({
+    expect(sepaPain008VorschauXml({
       nurSynthetischeVorschau: true,
       schemaVersion: "pain.008.001.99",
-    });
-    expect(ungueltig.ok).toBe(false);
-    expect(ungueltig.code).toBe("EINGABE_UNGUELTIG");
+    })).toMatchObject({ ok: false, code: "EINGABE_UNGUELTIG" });
   });
 
-  it("B05: jahresUpgradeDifferenzTaggenau rechnet exakt taggenau (inkl. Schaltjahr, Anrechnung, ohne Doppelberechnung) und bleibt abwärtskompatibel", () => {
+  it("B05: jahresUpgradeDifferenzTaggenau rechnet exakt taggenau inkl. Schaltjahr & strikter Negativ-/Randfallprüfungen", () => {
     // Abwärtskompatibilität bestehender Monats-Aufruf
     const alt = jahresUpgradeDifferenzBerechnen(89, 249, 6, 10);
     expect(alt.restmonate).toBe(6);
     expect(alt.differenzCent).toBe(14400 * 6);
 
-    // Normaljahr 2027 (365 Tage), Wechsel zur Jahresmitte (184 Resttage: 2027-07-01..2027-12-31)
+    // Normaljahr 2027 (365 Tage), 184 Resttage
     const tag = jahresUpgradeDifferenzTaggenau({
       altMonatsNetto: 89,
       neuMonatsNetto: 249,
@@ -188,16 +257,33 @@ describe("final-w14 Nachbesetzung: K02, B04, SEPA pain.008.001.08, B05, P05/A-6"
     expect(tag.anrechnungCent).toBe(Math.round((96120 * 184) / 365));
     expect(tag.neuRestAnteilCent).toBe(Math.round((268920 * 184) / 365));
     expect(tag.differenzCent).toBe(tag.neuRestAnteilCent - tag.anrechnungCent);
+    // Ehrlich: ohne explizit übergebenes bereitsAbgerechnetCent nicht als geprüft markiert
+    expect(tag.doppelberechnungAusgeschlossen).toBe(false);
 
-    // Keine Doppelberechnung bei bereits abgerechneter Differenz
-    const doppelt = jahresUpgradeDifferenzBerechnen(89, 249, 0, 10, {
+    // Allowlist-Schutz: optionen darf altMonatsNetto / neuMonatsNetto / rabattProzent nicht überschreiben
+    const doppelt = jahresUpgradeDifferenzBerechnen(89, 249, 0, undefined, {
       zeitraumVon: "2027-01-01",
       zeitraumBis: "2027-12-31",
       wechselAm: "2027-07-01",
       bereitsAbgerechnetCent: tag.differenzCent,
+      altMonatsNetto: 999,
+      rabattProzent: 90,
     });
+    expect(doppelt.altCent).toBe(8900);
+    expect(doppelt.rabattProzent).toBe(10);
     expect(doppelt.differenzCent).toBe(0);
     expect(doppelt.doppelberechnungAusgeschlossen).toBe(true);
+
+    // vorauszahlungCent === null -> Fallback auf altJahrCent
+    const nullVor = jahresUpgradeDifferenzTaggenau({
+      altMonatsNetto: 89,
+      neuMonatsNetto: 249,
+      zeitraumVon: "2027-01-01",
+      zeitraumBis: "2027-12-31",
+      wechselAm: "2027-07-01",
+      vorauszahlungCent: null,
+    });
+    expect(nullVor.vorauszahlungCent).toBe(96120);
 
     // Schaltjahr 2028 (366 Tage)
     const schalt = jahresUpgradeDifferenzTaggenau({
@@ -211,6 +297,23 @@ describe("final-w14 Nachbesetzung: K02, B04, SEPA pain.008.001.08, B05, P05/A-6"
     expect(schalt.gesamtTagePeriode).toBe(366);
     expect(schalt.restTage).toBe(366);
     expect(schalt.differenzCent).toBe(268920 - 96120);
+
+    // Negativ-/Randfalltests (P2.2 / P2.3)
+    expect(() => jahresUpgradeDifferenzTaggenau({
+      altMonatsNetto: 249, neuMonatsNetto: 89, zeitraumVon: "2027-01-01", zeitraumBis: "2027-12-31", wechselAm: "2027-07-01",
+    })).toThrow(/Downgrade/);
+    expect(() => jahresUpgradeDifferenzTaggenau({
+      altMonatsNetto: 89, neuMonatsNetto: 249, zeitraumVon: "2027-01-01", zeitraumBis: "2028-12-31", wechselAm: "2027-07-01",
+    })).toThrow(/366/);
+    expect(() => jahresUpgradeDifferenzTaggenau({
+      altMonatsNetto: 89, neuMonatsNetto: 249, zeitraumVon: "2027-02-29", zeitraumBis: "2028-02-28", wechselAm: "2027-07-01",
+    })).toThrow(/Kalenderdaten/);
+    expect(() => jahresUpgradeDifferenzTaggenau({
+      altMonatsNetto: 89, neuMonatsNetto: 249, zeitraumVon: "2027-01-01", zeitraumBis: "2027-12-31", wechselAm: "2027-07-01", vorauszahlungCent: 12.5,
+    })).toThrow(/ganze Zahl/);
+    expect(() => jahresUpgradeDifferenzTaggenau({
+      altMonatsNetto: 89, neuMonatsNetto: 249, zeitraumVon: "2027-01-01", zeitraumBis: "2027-12-31", wechselAm: "2027-07-01", bereitsAbgerechnetCent: "100",
+    })).toThrow(/ganze Zahl/);
   });
 
   it("P05/A-6: Lohnart 1200 ist eindeutig als vorläufiger Kontostand gekennzeichnet ohne automatische Auszahlung", () => {

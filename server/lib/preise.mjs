@@ -2622,21 +2622,28 @@ export function jahresUpgradeDifferenzBerechnen(
   altMonatsNetto,
   neuMonatsNetto,
   restmonate,
-  rabattProzent = PREISVERSIONEN[PREISVERSION_1219].rabatte.jahresvorauszahlungProzent,
+  rabattProzent = undefined,
   optionen = undefined,
 ) {
   if (optionen && typeof optionen === "object") {
+    const erlaubt = {};
+    for (const k of ["zeitraumVon", "zeitraumBis", "wechselAm", "restTage", "gesamtTagePeriode", "vorauszahlungCent", "bereitsAbgerechnetCent"]) {
+      if (Object.hasOwn(optionen, k)) erlaubt[k] = optionen[k];
+    }
     return jahresUpgradeDifferenzTaggenau({
+      ...erlaubt,
       altMonatsNetto,
       neuMonatsNetto,
-      rabattProzent,
-      ...optionen,
+      ...(rabattProzent !== undefined ? { rabattProzent } : {}),
     });
   }
+  const effRabatt = rabattProzent === undefined
+    ? PREISVERSIONEN[PREISVERSION_1219].rabatte.jahresvorauszahlungProzent
+    : rabattProzent;
   const alt = Number(altMonatsNetto);
   const neu = Number(neuMonatsNetto);
   const monate = Number(restmonate);
-  const rabatt = Number(rabattProzent);
+  const rabatt = Number(effRabatt);
   if (!Number.isFinite(alt) || alt < 0 || !Number.isFinite(neu) || neu < 0) {
     throw new Error("Ungültiger Monatsnettobetrag für Upgrade-Differenz.");
   }
@@ -2730,6 +2737,9 @@ export function jahresUpgradeDifferenzTaggenau(eingabe) {
     zeitraumBis = eingabe.zeitraumBis;
     wechselAm = eingabe.wechselAm;
     gesamtTagePeriode = tageInklusiv(zeitraumVon, zeitraumBis);
+    if (!Number.isInteger(gesamtTagePeriode) || gesamtTagePeriode < 1 || gesamtTagePeriode > 366) {
+      throw new Error("gesamtTagePeriode muss zwischen 1 und 366 Tagen liegen.");
+    }
     restTage = tageInklusiv(wechselAm, zeitraumBis);
   } else {
     gesamtTagePeriode = Number(eingabe.gesamtTagePeriode ?? 365);
@@ -2744,25 +2754,37 @@ export function jahresUpgradeDifferenzTaggenau(eingabe) {
 
   const altCent = zuCent(alt);
   const neuCent = zuCent(neu);
+  if (neuCent < altCent) {
+    throw new Error("Downgrade ist über jahresUpgradeDifferenzTaggenau nicht zulässig (neuMonatsNetto < altMonatsNetto).");
+  }
   const rabattFaktor = BigInt(Math.round((100 - Number(rabatt.toPrecision(15))) * 10_000));
-  const altJahrCent = Number((BigInt(altCent * 12) * rabattFaktor + 500_000n) / 1_000_000n);
-  const neuJahrCent = Number((BigInt(neuCent * 12) * rabattFaktor + 500_000n) / 1_000_000n);
+  const altJahrCent = Number((BigInt(altCent) * 12n * rabattFaktor + 500_000n) / 1_000_000n);
+  const neuJahrCent = Number((BigInt(neuCent) * 12n * rabattFaktor + 500_000n) / 1_000_000n);
 
   const altRestAnteilCent = anteilHalfUpCent(altJahrCent, restTage, gesamtTagePeriode);
   const neuRestAnteilCent = anteilHalfUpCent(neuJahrCent, restTage, gesamtTagePeriode);
 
   const vorauszahlungRaw = eingabe.vorauszahlungCent;
-  if (vorauszahlungRaw !== undefined && (!Number.isFinite(Number(vorauszahlungRaw)) || Number(vorauszahlungRaw) < 0)) {
-    throw new Error("vorauszahlungCent darf nicht negativ sein.");
+  let vorauszahlungCent;
+  if (vorauszahlungRaw === undefined || vorauszahlungRaw === null) {
+    vorauszahlungCent = altJahrCent;
+  } else if (typeof vorauszahlungRaw !== "number" || !Number.isSafeInteger(vorauszahlungRaw) || vorauszahlungRaw < 0) {
+    throw new Error("vorauszahlungCent muss eine nicht-negative ganze Zahl (Cent) sein.");
+  } else {
+    vorauszahlungCent = vorauszahlungRaw;
   }
-  const vorauszahlungCent = vorauszahlungRaw === undefined ? altJahrCent : Math.round(Number(vorauszahlungRaw));
   const anrechnungCent = anteilHalfUpCent(vorauszahlungCent, restTage, gesamtTagePeriode);
 
-  const bereitsRaw = eingabe.bereitsAbgerechnetCent ?? 0;
-  if (!Number.isFinite(Number(bereitsRaw)) || Number(bereitsRaw) < 0) {
-    throw new Error("bereitsAbgerechnetCent darf nicht negativ sein.");
+  const bereitsRaw = eingabe.bereitsAbgerechnetCent;
+  const bereitsGeprueft = bereitsRaw !== undefined && bereitsRaw !== null;
+  let bereitsAbgerechnetCent;
+  if (!bereitsGeprueft) {
+    bereitsAbgerechnetCent = 0;
+  } else if (typeof bereitsRaw !== "number" || !Number.isSafeInteger(bereitsRaw) || bereitsRaw < 0) {
+    throw new Error("bereitsAbgerechnetCent muss eine nicht-negative ganze Zahl (Cent) sein.");
+  } else {
+    bereitsAbgerechnetCent = bereitsRaw;
   }
-  const bereitsAbgerechnetCent = Math.round(Number(bereitsRaw));
 
   const bruttoDifferenzCent = Math.max(0, neuRestAnteilCent - anrechnungCent);
   const differenzCent = Math.max(0, bruttoDifferenzCent - bereitsAbgerechnetCent);
@@ -2787,6 +2809,6 @@ export function jahresUpgradeDifferenzTaggenau(eingabe) {
     differenzCent,
     differenzEuro: differenzCent / 100,
     vertragsendeErhalten: zeitraumBis,
-    doppelberechnungAusgeschlossen: true,
+    doppelberechnungAusgeschlossen: bereitsGeprueft,
   };
 }
