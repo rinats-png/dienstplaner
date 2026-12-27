@@ -102,6 +102,8 @@ describe("Trockenlauf (Standard)", () => {
     expect(e.uebergabe).toContain("Betreiber: Release-PR nach main mergen");
     expect(e.uebergabe).toContain("Entwicklung: Endprüfung auf main-HEAD");
     expect(e.uebergabe).toContain("nur Exit 0 zählt");
+    expect(e.uebergabe).toContain("Auslieferung erst nach erfolgreicher Endprüfung und erteilter Freigabe");
+    expect(e.uebergabe.indexOf("Auslieferung")).toBeGreaterThan(e.uebergabe.indexOf("nur Exit 0 zählt"));
   });
 
   it("ändert nichts: keine Zweige, keine Dateien, kein neuer Commit", () => {

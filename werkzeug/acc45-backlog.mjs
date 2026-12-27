@@ -728,7 +728,7 @@ export function jsonText(pakete, quelle) {
   for (const p of pakete) for (const f of LOKALE_FELDER) if (f in p) throw new Error(`${p.id}: lokales Feld ${f} im öffentlichen JSON`);
   const kopf = {
     schema: 2,
-    hinweis: "Einzige maßgebliche Quelle für Pakete, Status, Statusstufen, Aufwand und Abhängigkeiten. Ändern nur hier, danach node werkzeug/acc45-backlog.mjs status-schreiben. Kopfzahlen (anzahl … kritischerPfad) werden erzeugt.",
+    hinweis: "Datenbasis der historischen Paketstatistik. Paketstände, Aufwand und Abhängigkeiten begründen weder aktuelle Aufträge noch Live-Nachweise. Die Kopfzahlen werden berechnet.",
     anzahl: pakete.length, statusZaehlung: Object.fromEntries(STATUS_QUELLE.map((s) => [s, k.zaehl[s]])),
     jeStrang: k.jeStrang, offenerAufwandPT: k.offenPT, kritischerPfad: k.kritisch,
     annahmen: quelle.annahmen ?? null,

@@ -1,6 +1,6 @@
 # CENTRIC · Designreferenzen
 
-Die Entwürfe in diesem Verzeichnis dokumentieren verschiedene Gestaltungsstände. Für die Produktoberfläche gilt [DESIGN.md](../DESIGN.md).
+Die Entwürfe in diesem Verzeichnis dokumentieren verschiedene Gestaltungsstände.
 
 ## Ansehen
 

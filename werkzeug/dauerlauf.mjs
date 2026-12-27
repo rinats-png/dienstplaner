@@ -321,7 +321,10 @@ export function zyklus(eff, zustand, cfg = STANDARD) {
       const messung = eff.messen ? eff.messen(plan.paketId) : null;
       z.nutzung = zaehleStart(z.nutzung, jetzt, plan.paketId); // jeder Startversuch zählt, auch ein gescheiterter
       let w;
-      try { w = eff.worker.starten(plan.paketId, z.halter, z.epoche); } catch (e) { w = { ok: false, grund: e.message }; }
+      try {
+        pruefeStartdaten(plan.paketId, z.halter, z.epoche);
+        w = eff.worker.starten(plan.paketId, z.halter, z.epoche);
+      } catch (e) { w = { ok: false, grund: e.message }; }
       const laufend = { paketId: plan.paketId, schluessel, kopf, gestartet: jetzt.toISOString(), puls: jetzt.toISOString(), pid: w?.pid ?? null, startzeit: w?.startzeit ?? null, merkmal: w?.merkmal ?? null, exitDatei: w?.exitDatei ?? null, messung };
       if (!w || w.ok === false) {
         /* Startfehler: kein Absturz, gezählter Fehlversuch mit Backoff. */
@@ -341,11 +344,19 @@ export function zyklus(eff, zustand, cfg = STANDARD) {
   return { zustand: z, aktion: plan.aktion, plan };
 }
 
+function pruefePaketId(paketId) {
+  if (typeof paketId !== "string" || !/^[A-Za-z0-9._-]{1,40}$/.test(paketId) || paketId === "." || paketId === "..") throw new Error("Paket-ID ungültig");
+}
+
+function pruefeStartdaten(paketId, halter, epoche) {
+  pruefePaketId(paketId);
+  if (typeof halter !== "string" || !/^[a-z0-9][a-z0-9_-]{1,40}$/.test(halter)) throw new Error("Halter ungültig");
+  if (!Number.isSafeInteger(epoche) || epoche < 1) throw new Error("Epoche fehlt oder ungültig");
+}
+
 /** Prüfdaten für die Argument- und Pfadvalidierung. Der Testprozess läuft ausschließlich mit Node. */
 export function testBefehl({ paketId, halter, epoche, modell = "test", maxRunden = null, maxBudgetUsd = null }) {
-  if (!/^[A-Za-z0-9._-]{1,40}$/.test(paketId)) throw new Error("Paket-ID ungültig");
-  if (!/^[a-z0-9][a-z0-9_-]{1,40}$/.test(halter)) throw new Error("Halter ungültig");
-  if (!Number.isInteger(epoche)) throw new Error("Epoche fehlt");
+  pruefeStartdaten(paketId, halter, epoche);
   if (!/^[a-z0-9.-]{1,40}$/.test(modell)) throw new Error("Modell ungültig");
   const args = ["-p", "--model", modell, "--output-format", "stream-json", "--verbose"];
   if (maxRunden !== null) { if (!Number.isInteger(maxRunden) || maxRunden < 1) throw new Error("maxRunden ungültig"); args.push("--max-turns", String(maxRunden)); }
@@ -362,8 +373,18 @@ const testdaten = (paketId, halter, epoche) => JSON.stringify({ paketId, halter,
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const remoteName = () => process.env.KOORD_REMOTE || "origin";
 
-/** Testmodus nur mit lokalem Bare-Remote: KOORD_REMOTE zeigt auf ein vorhandenes Verzeichnis. */
-export const istTestmodus = (env = process.env) => Boolean(env.KOORD_REMOTE) && existsSync(env.KOORD_REMOTE) && existsSync(path.join(env.KOORD_REMOTE, "HEAD"));
+/** Nur ein absoluter lokaler Pfad zu einem von Git bestätigten Bare-Repository ist zulässig. */
+export function istTestmodus(env = process.env) {
+  const remote = env.KOORD_REMOTE;
+  if (typeof remote !== "string" || !path.isAbsolute(remote) || /^[\\/]{2}/.test(remote)) return false;
+  if (process.platform === "win32" && !/^[A-Za-z]:[\\/]/.test(remote)) return false;
+  try {
+    if (!statSync(remote).isDirectory()) return false;
+    return execFileSync(gitPfad(), [`--git-dir=${remote}`, "rev-parse", "--is-bare-repository"], {
+      encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000,
+    }).trim() === "true";
+  } catch { return false; }
+}
 
 /** Integrationskopf und SSOT dort, über einen temporären Ref (wie koordination.lesen). null bei Fehler. */
 function ssotAmKopf(zweig = "integration/release-v4") {
@@ -435,6 +456,7 @@ function echteEffekte({ zustandsDatei, logDatei, abschalter, eskalationsDatei, w
         return prozess.starten({ befehl, cwd: workerKopie, env: workerUmgebung(process.env, { paketId, halter: h, epoche }), eingabe: testdaten(paketId, h, epoche), logDatei: logVon(paketId) });
       },
       status(laufend) {
+        pruefePaketId(laufend.paketId);
         const s = prozess.status(laufend);
         const logd = logVon(laufend.paketId);
         return { ...s, puls: existsSync(logd) ? statSync(logd).mtime.toISOString() : laufend.puls };

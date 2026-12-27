@@ -1,12 +1,12 @@
 import { describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync as schreibeDatei } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync as schreibeDatei } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { entscheide, lesen, schreiben, gepruefterPush } from "../werkzeug/koordination.mjs";
 import {
   STANDARD, leererZustand, planeSchritt, verbucheErgebnis, zyklus, leaseEffekte, kandidatenAus, testBefehl, auftragsSchluessel, sperreNehmen,
-  fortschritt, prsFuerPaket, messeFortschritt, nutzungAm, zaehleStart, startGrenze, limitsAusArgs, LIMIT_MAX, pruefeProgrammPfad, ghPfad,
+  fortschritt, prsFuerPaket, messeFortschritt, nutzungAm, zaehleStart, startGrenze, limitsAusArgs, LIMIT_MAX, pruefeProgrammPfad, ghPfad, istTestmodus,
 } from "../werkzeug/dauerlauf.mjs";
 import { loeseBefehl, startPlan, optionenPruefen, istDerselbe, gitPfad, loeseAbsolut } from "../werkzeug/dauerlauf-prozess.mjs";
 
@@ -141,10 +141,24 @@ describe("Dauerlauf: reiner Kern", () => {
     expect(() => testBefehl({ paketId: "a b; rm", halter: "dauerlauf-a", epoche: 3, promptDatei: "x" })).toThrow();
     expect(() => testBefehl({ paketId: "WP-A", halter: "Dauer lauf", epoche: 3, promptDatei: "x" })).toThrow();
     expect(() => testBefehl({ paketId: "WP-A", halter: "dauerlauf-a", epoche: "3", promptDatei: "x" })).toThrow();
+    expect(() => testBefehl({ paketId: "WP-A", halter: undefined, epoche: 1 })).toThrow(/Halter/);
+    expect(() => testBefehl({ paketId: "WP-A", halter: "dauerlauf-a", epoche: 0 })).toThrow(/Epoche/);
   });
 });
 
 describe("Dauerlauf: Zyklen gegen Lease (Speicher im Arbeitsspeicher)", () => {
+  it("verwirft ungültige Paket-IDs vor der Übergabe an den Prozessadapter", () => {
+    for (const id of ["WP/../../fremd", "WP\\fremd", "..", "x".repeat(41), ["WP-A"]]) {
+      const s = supervisor({ halter: "dauerlauf-a", speicher: speicherImSpeicher(), uhr: { t: T0 }, kandidaten: [id] });
+      s.w.log = [];
+      expect(s.schritt()).toBe("UEBERNEHMEN");
+      expect(s.schritt()).toBe("STARTEN");
+      expect(s.w.starts).toEqual([]);
+      expect(s.z.laufend).toBeNull();
+      expect(s.w.log).toContainEqual({ ereignis: "Start fehlgeschlagen: Paket-ID ungültig" });
+    }
+  });
+
   it("Erfolg, dann unmittelbar nächstes Paket im nächsten Zyklus; Heartbeat nur bei lebendem Worker", () => {
     const sp = speicherImSpeicher(); const uhr = { t: T0 };
     const a = supervisor({ halter: "dauerlauf-a", speicher: sp, uhr });
@@ -669,6 +683,22 @@ describe("Dauerlauf: echte Git-Lease (Compare-and-Swap, Fencing-Push)", () => {
   const mitRemote = (remote, f) => { const alt = process.env.KOORD_REMOTE; process.env.KOORD_REMOTE = remote; try { return f(); } finally { if (alt === undefined) delete process.env.KOORD_REMOTE; else process.env.KOORD_REMOTE = alt; } };
   const frisch = () => { const d = mkdtempSync(path.join(tmpdir(), "dauerlauf-")); git(["init", "--bare", "-q", "remote.git"], d); return path.join(d, "remote.git"); };
   const kleinerCommit = () => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.invalid", "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "t"], { encoding: "utf8" }).trim();
+
+  it("Testmodus akzeptiert nur absolute lokale Bare-Repositories, keine HEAD-Attrappen oder Arbeitskopien", () => {
+    const remote = frisch();
+    const dir = path.dirname(remote);
+    const erlaubt = (KOORD_REMOTE) => istTestmodus({ KOORD_REMOTE });
+    try {
+      expect(erlaubt(remote)).toBe(true);
+      expect(erlaubt(path.relative(process.cwd(), remote))).toBe(false);
+      expect(erlaubt("file://" + remote)).toBe(false);
+      expect(erlaubt("//server/freigabe/remote.git")).toBe(false);
+      schreibeDatei(path.join(dir, "HEAD"), "ref: refs/heads/main\n");
+      expect(erlaubt(dir)).toBe(false);
+      git(["init", "-q", "kopie"], dir);
+      expect(erlaubt(path.join(dir, "kopie", ".git"))).toBe(false);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
 
   it("zwei Supervisoren lesen dieselbe leere Lease: genau eine Übernahme gelingt (veraltete Lesung verliert den CAS)", () => {
     const remote = frisch();
