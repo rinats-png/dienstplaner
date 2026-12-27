@@ -256,7 +256,7 @@ describe("Wave 31 · W33 Batch-Nachtlauf Tarifkontext (fail-closed ohne Cross-Te
 });
 
 describe("Wave 31 · W45 Kostenfenster berücksichtigt fLimit & Payload-Obergrenze", () => {
-  const erstelleLaufzeit = (fetchFn, extra = {}) => {
+  const erstelleLaufzeit = (fetchFn, extra = {}, fensterBudgetMikroEuro = 100_000) => {
     const env = liveEnv(extra);
     return erzeugeGeminiLaufzeit({
       env,
@@ -268,7 +268,7 @@ describe("Wave 31 · W45 Kostenfenster berücksichtigt fLimit & Payload-Obergren
       senke: () => {},
       startStand: { betriebe: {}, gesamt: { tag: HEUTE, credits: 0, kostenTag: 0 } },
       ausgabeTokenMax: 256,
-      fensterBudgetMikroEuro: 100_000,
+      fensterBudgetMikroEuro,
       fetchFn,
     });
   };
@@ -300,6 +300,38 @@ describe("Wave 31 · W45 Kostenfenster berücksichtigt fLimit & Payload-Obergren
       stufe: 2,
       schemaVersion: 1,
       paket: grossesPaket,
+    })).rejects.toMatchObject({ klasse: "begrenzt" });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("deckelt Direktaufruf mit 180 KB Paket nicht bei 150k Token (keine Unterreservierung)", async () => {
+    const fetchSpy = vi.fn(async () => geminiOkResponse());
+    // Alte Deckelung auf 150_000 Token reserviert nur 150_000 * 3 + 256 * 15 = 453_840 µ€ (<= 500_000 µ€).
+    // Ungedeckelt: ~180_070 + 8_000 = ~188_070 Token -> ~568_050 µ€ > 500_000 µ€ -> 429 ohne Netzaufruf.
+    const lz = erstelleLaufzeit(fetchSpy, {}, 500_000);
+    await expect(lz.anbieter.erzeuge({
+      modellKennung: lz.registry.modellFuer(2),
+      maxAusgabeTokens: 256,
+      funktion: "F18",
+      stufe: 2,
+      schemaVersion: 1,
+      paket: { daten: "x".repeat(180_000) },
+    })).rejects.toMatchObject({ klasse: "begrenzt" });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("sperrt Direktaufruf bei nicht serialisierbarem Paket fail-closed (Infinity statt 150k)", async () => {
+    const fetchSpy = vi.fn(async () => geminiOkResponse());
+    const lz = erstelleLaufzeit(fetchSpy, {}, 10_000_000);
+    const zyklisch = {};
+    zyklisch.selbst = zyklisch;
+    await expect(lz.anbieter.erzeuge({
+      modellKennung: lz.registry.modellFuer(2),
+      maxAusgabeTokens: 256,
+      funktion: "F18",
+      stufe: 2,
+      schemaVersion: 1,
+      paket: zyklisch,
     })).rejects.toMatchObject({ klasse: "begrenzt" });
     expect(fetchSpy).not.toHaveBeenCalled();
   });

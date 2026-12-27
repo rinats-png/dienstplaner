@@ -163,12 +163,12 @@ export function erzeugeGeminiLaufzeit(deps) {
         paket: eingabe.paket ?? null,
         fremdtext: eingabe.fremdtext ?? null,
       });
-      if (typeof json !== "string") return EINGABE_GRENZEN.gross;
+      if (typeof json !== "string") return Infinity;
       const payloadObergrenze = Buffer.byteLength(json, "utf8") + EINGABE_ZUSCHLAG_TOKEN;
-      if (!Number.isSafeInteger(payloadObergrenze) || payloadObergrenze <= 0) return EINGABE_GRENZEN.gross;
-      return Math.min(EINGABE_GRENZEN.gross, Math.max(basis, payloadObergrenze));
+      if (!Number.isSafeInteger(payloadObergrenze) || payloadObergrenze <= 0) return Infinity;
+      return Math.max(basis, payloadObergrenze);
     } catch {
-      return EINGABE_GRENZEN.gross;
+      return Infinity;
     }
   };
 
@@ -186,7 +186,9 @@ export function erzeugeGeminiLaufzeit(deps) {
     transport = kostenfensterTransport(httpTransport, {
       fenster: kostenfenster,
       kostenMax: (eingabe) => {
-        const grenzen = { maxEingabeTokens: maxEingabeFuerTransportEingabe(eingabe) };
+        const maxEingabeTokens = maxEingabeFuerTransportEingabe(eingabe);
+        if (!Number.isSafeInteger(maxEingabeTokens) || maxEingabeTokens <= 0) return Infinity;
+        const grenzen = { maxEingabeTokens };
         if (eingabe && Number.isInteger(eingabe.maxAusgabeTokens) && eingabe.maxAusgabeTokens > 0) {
           grenzen.maxAusgabeTokens = eingabe.maxAusgabeTokens;
         }
