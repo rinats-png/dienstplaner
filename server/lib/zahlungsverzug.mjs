@@ -138,6 +138,7 @@ export function mandantVerzugAuswerten(zahlungsRechnungen, mandantId, heute, opt
     aktuelleStufe: null,
     stufenText: null,
     leseUndExportNur: false,
+    betreiberEinzelfallEntscheidung: false,
     ausloesendeRechnungen: [],
     hinweis: VERZUG_HINWEIS,
   };
@@ -221,6 +222,7 @@ export function mandantVerzugAuswerten(zahlungsRechnungen, mandantId, heute, opt
     aktuelleStufe: maxStufe,
     stufenText: maxStufenText,
     leseUndExportNur,
+    betreiberEinzelfallEntscheidung: ausloesende.length > 2,
     ausloesendeRechnungen: ausloesende.sort((a, b) => b.tageSeitFaellig - a.tageSeitFaellig),
     hinweis: VERZUG_HINWEIS,
   };

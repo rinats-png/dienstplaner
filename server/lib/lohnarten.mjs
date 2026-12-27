@@ -30,7 +30,7 @@ import { LOHNARTEN_STD } from "./lohnrechnung.mjs";
 export const LOHNART_SCHLUESSEL = Object.freeze(Object.keys(LOHNARTEN_STD));
 export const VERLAUF_MAX = 50;
 export const STARTWERT_TEXT = "Startwert, keine Vorgabe — übliche Hausnummer, nicht von DATEV oder einem Gesetz vorgegeben";
-export const MEHRARBEIT_ANNAHMEN_HINWEIS = "Unbestätigte Annahme: Lohnart 1200 (Mehrarbeit) rechnet als Startwert mit dem Stundenkonto zum Monatsende (wahlweise Monatszuwachs). Ob Auszahlung, Ausgleich, Überstundenzuschläge oder Steuerfreiheit (etwa § 3b EStG bei Zuschlagsarten) zutreffen, ist nicht hinterlegt und vor dem produktiven Lohnlauf mit Lohnbüro, Steuerberatung bzw. Tarifvertrag zu klären.";
+export const MEHRARBEIT_ANNAHMEN_HINWEIS = "Unbestätigte Annahme: Lohnart 1200 (Mehrarbeit, Kontostand, vorläufig) rechnet als Startwert mit dem Stundenkonto zum Monatsende (wahlweise Monatszuwachs). Daraus wird keine automatische Auszahlung eines Monatswerts abgeleitet. Ob Auszahlung, Ausgleich, Überstundenzuschläge oder Steuerfreiheit (etwa § 3b EStG bei Zuschlagsarten) zutreffen, ist nicht hinterlegt und vor dem produktiven Lohnlauf mit Lohnbüro, Steuerberatung bzw. Tarifvertrag zu klären.";
 
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const TAG = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;

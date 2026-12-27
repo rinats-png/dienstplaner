@@ -4943,7 +4943,7 @@ export function lohnausgabeText(m, ym) {
   const ma = mehrarbeitNr(m, ym);
   const kontostand = summen.some((l) => String(l.nr) === ma);
   const zuw = mehrarbeitForm(m, ym) === "zuwachs";
-  for (const l of summen) if (String(l.nr) === ma) l.text = `${l.text} (${zuw ? "Zuwachs" : "Kontostand"})`;
+  for (const l of summen) if (String(l.nr) === ma && !/(Kontostand|Zuwachs)/.test(String(l.text))) l.text = `${l.text} (${zuw ? "Zuwachs" : "Kontostand"})`;
   return [
     `Lohnausgabe ${m.name}`,
     `Abrechnungsmonat: ${MON[Number(monat) - 1]} ${jahr}`,

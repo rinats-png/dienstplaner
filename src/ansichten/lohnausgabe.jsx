@@ -183,7 +183,7 @@ export function Lohnausgabe({ sitz, ym, akt, onOeffneKlaerung }) {
               {nachLohnart.map((l) => (
                 <tr key={l.nr}>
                   <td style={NUM}>{l.nr}</td>
-                  <td>{l.text}{String(l.nr) === maNr ? ` (${mehrarbeitForm(m, ym) === "zuwachs" ? "Zuwachs" : "Kontostand"})` : ""}</td>
+                  <td>{l.text}{String(l.nr) === maNr && !/(Kontostand|Zuwachs)/.test(String(l.text)) ? ` (${mehrarbeitForm(m, ym) === "zuwachs" ? "Zuwachs" : "Kontostand"})` : ""}</td>
                   <td style={{ textAlign: "right", ...NUM }}>{l.personen}</td>
                   <td style={{ textAlign: "right", fontWeight: 600, ...NUM }}>{n2(l.stunden)}</td>
                   {unvollendet && <td style={{ textAlign: "right", color: C.dim, ...NUM }}>{n2(l.mitPlan)}</td>}

@@ -65,8 +65,10 @@ describe("Laufender Monat: reguläre Ausgabe ohne künftige Planzeit", () => {
     const regulaer = datevCSV(m, YM).split("\r\n"), vorl = datevCSV(m, YM, { mitPlan: true }).split("\r\n");
     expect(vorl[0]).toBe(regulaer[0]);
     for (const z of vorl.slice(1)) {
-      expect(z.split(";")).toHaveLength(8);
-      expect(z.split(";")[4]).toMatch(/^VORLÄUFIG mit Planzeit: /);
+      const spalten = z.split(";");
+      expect(spalten).toHaveLength(8);
+      const bezeichnung = spalten[4].replace(/^"|"$/g, "").replace(/""/g, '"');
+      expect(bezeichnung).toMatch(/^VORLÄUFIG mit Planzeit: /);
     }
     expect(regulaer.join("\n")).not.toContain("VORLÄUFIG");
     expect(lohnZwischenstandHinweis(m, YM)).toMatch(/Zwischenstand/);
