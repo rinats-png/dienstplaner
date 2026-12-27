@@ -285,8 +285,7 @@ export function erzeugeNachtlaufSpeicher(o) {
       const kennzeichnung = kennzeichnungPruefen(daten.kennzeichnung);
       const sperrliste = await sperrlisteFuer(einheit);
       if (!sperrliste) throw new Error("Nachtlauf-Ablage: Sperrliste fehlt.");
-      const leck = leckPruefen(zeichenketten(antwort), sperrliste);
-      if (!leck || leck.ok !== true) throw new Error("Nachtlauf-Ablage: Leck-Prüfung nicht bestanden.");
+      if (!antwortLeckfrei(antwort, sperrliste)) throw new Error("Nachtlauf-Ablage: Leck-Prüfung nicht bestanden.");
       const t = zeitJetzt();
       await store.setJSON(ergSchluessel(p.betriebKey, einheit), {
         v: NACHTLAUF_SPEICHER_VERSION,

@@ -35,7 +35,7 @@
 .c15-nl-box {
   background: var(--v4-flaeche);
   border: 1px solid var(--v4-line);
-  border-radius: var(--v4-r-sm);
+  border-radius: var(--v4-r-mittel);
   padding: 12px 14px;
   display: grid;
   gap: 8px;

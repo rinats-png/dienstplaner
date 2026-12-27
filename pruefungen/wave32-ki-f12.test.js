@@ -464,6 +464,16 @@ describe("W02a 54-F12 · Mandantenisolation, gültiges Ergebnis, Leer-/Fehlerzus
       expect((await getApi(`/api/leitstand-hinweise?einheit=${einheit}`, tokens.ltA1)).status, `einheit-${idx}`).toBe(404);
     }
 
+    // Auch direkter Aufruf von ablage.speichern weist AIza-Schlüssel fail-closed ab
+    await expect(speichereErgebnis({
+      bestand: "raum-a",
+      betrieb: 0,
+      mandant: mA1,
+      tag: TAG_NEU,
+      funktion: "F12",
+      antwort: { text: "Schluessel AIzaSyDummyTestKey1234567890abcdef darf nicht gespeichert werden." },
+    })).rejects.toThrow("Leck-Prüfung");
+
     // Auch direkter Aufruf von nachtlaufErgebnisLesen ohne Sperrliste schlägt fail-closed fehl
     const rOhne = await nachtlaufErgebnisLesen({
       store: getStore({ name: "centric-ki-lauf", consistency: "strong" }),
@@ -552,6 +562,8 @@ describe("W02a 54-F12 · Crystal-1.5-UI & Client-Helper", () => {
   it("Crystal-1.5-Hygiene: 0 Farb-Literale im CSS, ausschließlich --v4-* Tokens, 0 Inline-Stile im JSX", () => {
     const css = readFileSync(path.join(WURZEL, "src/crystal15/leitstand-nachtlauf.css"), "utf8");
     expect(css).toContain("--v4-");
+    expect(css).toContain("var(--v4-r-mittel)");
+    expect(css).not.toContain("--v4-r-sm");
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
     const jsx = readFileSync(path.join(WURZEL, "src/komponenten/leitstand-hinweise.jsx"), "utf8");
     expect(jsx).not.toMatch(/style\s*=\s*\{/);
