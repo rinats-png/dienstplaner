@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { bremse, gesamtGrenze, kennung, protokoll } from "../lib/schutz.mjs";
 import { sendeMail } from "../lib/post.mjs";
 import { mailBrauchbar } from "../lib/adressen.mjs";
@@ -6,14 +5,16 @@ import { zuTief } from "../lib/rumpftiefe.mjs";
 import { getStore } from "../lib/ablage.mjs";
 import { eingangSpeichern } from "../lib/kontakt-eingang.mjs";
 import { pruefen, nachrichtBauen, markeAusstellen, markePruefen, markeEinloesen, markeFreigeben,
+  quittungAusstellen, quittungEinloesen,
   HINWEIS_ERFOLG, HINWEIS_VERSAND, HINWEIS_AUS, HINWEIS_AUSGELASTET, HINWEIS_GESPEICHERT } from "../lib/kontakt.mjs";
 
 /* ==========================================================================
    KONTAKT — öffentlicher Weg für das Formular der Website (E-10)
 
-     GET  /api/kontakt/marke   Zeitmarke ausgeben (lib/kontakt.mjs)
-     POST /api/kontakt         Anfrage prüfen und an das Postfach schicken
-     OPTIONS                   Vorabanfrage (CORS) der Website
+     GET  /api/kontakt/marke      Zeitmarke ausgeben (lib/kontakt.mjs)
+     POST /api/kontakt            Anfrage prüfen und an das Postfach schicken
+     POST /api/kontakt/quittung   kurzlebige Einmal-Quittung (M02, 5 Min.) synchron entwerten
+     OPTIONS                      Vorabanfrage (CORS) der Website
 
    Schalter: CENTRIC_KONTAKTFORMULAR, an nur bei genau `true`; sonst 404 vor allem anderen (kein Rumpf, keine
    Bremse, kein Protokoll). Postfach: CENTRIC_KONTAKT_POSTFACH. Ohne Postfach oder ohne Mailweg (nur Trockenlauf)
@@ -89,7 +90,9 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
     if (!kontaktFormularAn()) return antwort({ ok: false, fehler: "nicht-verfuegbar" }, 404, null);
 
     const pfad = new URL(req.url).pathname.replace(/\/+$/, "");
-    if (pfad !== "/api/kontakt" && pfad !== "/api/kontakt/marke") return antwort({ ok: false, fehler: "unbekannter-pfad" }, 404, null);
+    if (pfad !== "/api/kontakt" && pfad !== "/api/kontakt/marke" && pfad !== "/api/kontakt/quittung") {
+      return antwort({ ok: false, fehler: "unbekannter-pfad" }, 404, null);
+    }
 
     /* Herkunft: genau eine der erlaubten. Ohne Origin (kein Browser) oder mit fremder: 403 ohne CORS-Kopf. */
     const roh = req.headers.get("origin");
@@ -125,6 +128,27 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
     }
 
     const k = kennung(req, null);
+    if (pfad === "/api/kontakt/quittung") {
+      /* Eigener, fail-closed Zähler (`kontakt-quittung`: 30 / 10 Min.), getrennt von `kontakt` (5/h) und `verifizieren`. */
+      const bq = await bremse("kontakt-quittung", k, null, { nurHerkunft: true });
+      if (!bq.frei) {
+        await protokoll("kontakt", k, "gebremst", bq.grund);
+        const wartet = Number(bq.wartet) || 60;
+        return antwort({ ok: false, consumed: false, fehler: "zu-viele", wartet }, 429, origin, { "retry-after": String(wartet) });
+      }
+      if (!/^application\/json(?:\s*;|$)/i.test(String(req.headers.get("content-type") || ""))) {
+        return antwort({ ok: false, consumed: false, fehler: "medientyp" }, 415, origin);
+      }
+      const rq = await rumpfLesen(req);
+      if (rq.fehler) return antwort({ ok: false, consumed: false, fehler: rq.fehler === 413 ? "zu-gross" : "kaputt" }, rq.fehler, origin);
+      const hit = quittungEinloesen(rq.daten.quittung);
+      if (!hit) {
+        await protokoll("kontakt", k, "verworfen", "quittung-ungueltig");
+        return antwort({ ok: false, consumed: false, fehler: "quittung-ungueltig" }, 404, origin);
+      }
+      await protokoll("kontakt", k, "quittung", hit.anliegen);
+      return antwort({ ok: true, consumed: true, anliegen: hit.anliegen, zustellung: hit.zustellung }, 200, origin);
+    }
     /* Je Herkunft zählt jede POST-Anfrage (auch 415/400/413 und verworfene). Die Gesamtgrenze (WEITERE.kontakt) zählt
        erst unten, nach Marke, Honigtopf und Eingabeprüfung (Review W13, M-1). */
     const b = await bremse("kontakt", k, null, { nurHerkunft: true });
@@ -194,20 +218,34 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
         if (e.grund === "voll") return antwort({ ok: false, fehler: "ausgelastet", hinweis: HINWEIS_AUSGELASTET }, 503, origin, { "retry-after": "3600" });
         return antwort({ ok: false, fehler: "versand", hinweis: HINWEIS_VERSAND }, 502, origin);
       }
+      const quittung = quittungAusstellen(p.daten.anliegen, "gespeichert");
       await protokoll("kontakt", k, "gespeichert", p.daten.anliegen);
-      return antwort({ ok: true, zustellung: "gespeichert", anliegen: p.daten.anliegen, quittung: randomBytes(16).toString("hex"), hinweis: HINWEIS_GESPEICHERT }, 200, origin);
+      return antwort({
+        ok: true,
+        zustellung: "gespeichert",
+        anliegen: p.daten.anliegen,
+        ...(quittung ? { quittung } : {}),
+        hinweis: HINWEIS_GESPEICHERT,
+      }, 200, origin);
     }
     if (!r || !r.ok) {
       markeFreigeben(d.marke);
       await protokoll("kontakt", k, "fehler", `Versand: ${String((r && r.klasse) || "unbekannt").slice(0, 40)}`);
       return antwort({ ok: false, fehler: "versand", hinweis: HINWEIS_VERSAND }, 502, origin);
     }
+    const quittung = quittungAusstellen(p.daten.anliegen, "zugestellt");
     await protokoll("kontakt", k, "zugestellt", p.daten.anliegen);
-    return antwort({ ok: true, zustellung: "zugestellt", anliegen: p.daten.anliegen, quittung: randomBytes(16).toString("hex"), hinweis: HINWEIS_ERFOLG }, 200, origin);
+    return antwort({
+      ok: true,
+      zustellung: "zugestellt",
+      anliegen: p.daten.anliegen,
+      ...(quittung ? { quittung } : {}),
+      hinweis: HINWEIS_ERFOLG,
+    }, 200, origin);
   };
 }
 
 export default kontaktHandler();
 
 /* aktiv (Review W13, L-2): Ohne Schalter antwortet der Server 404, bevor er den Rumpf liest (server.mjs). */
-export const config = { path: ["/api/kontakt", "/api/kontakt/marke"], rumpfMax: RUMPF_MAX, aktiv: kontaktFormularAn };
+export const config = { path: ["/api/kontakt", "/api/kontakt/marke", "/api/kontakt/quittung"], rumpfMax: RUMPF_MAX, aktiv: kontaktFormularAn };
