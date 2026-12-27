@@ -133,7 +133,7 @@ Skala für Eintrittswahrscheinlichkeit (**EW**) und Schadensschwere (**SW**): *g
 - **Schalter- & Freigabetor:** `ALTPLAN_UPLOAD_AN === false` in [`../../server/funktionen/altplan-upload.mjs`](../../server/funktionen/altplan-upload.mjs); automatische Sperre gegen versehentliche Aktivierung in [`../../werkzeug/dok-sidecar-pruefung.mjs`](../../werkzeug/dok-sidecar-pruefung.mjs) (`ALTPLAN_UPLOAD_AKTIVIERT`) und `release-pruefung.mjs` (Gate G3).
 - **Container- & Netzwerkisolation:** [`../../deploy/compose.dok-lokal.yml`](../../deploy/compose.dok-lokal.yml), [`../../deploy/dok-lokal/clamav-lokal/Dockerfile`](../../deploy/dok-lokal/clamav-lokal/Dockerfile), [`../../deploy/dok-lokal/ocr-lokal/Dockerfile`](../../deploy/dok-lokal/ocr-lokal/Dockerfile) (`dok-isoliert` `internal: true`, Digest-Pinning, `pull_policy: never`, Non-Root `100:101` / `1000:1000`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, `tmpfs` mit `noexec,nosuid,nodev`).
 - **Prozess- & Speicherhygiene:** [`../../deploy/dok-lokal/ocr-lokal/server.mjs`](../../deploy/dok-lokal/ocr-lokal/server.mjs) (`execFile` mit `shell: false`, `PDF_SEITEN_MAX`, `OCR_TIMEOUT_MS`, `OCR_MAX_BYTES`, `OCR_MAX_ANTWORT_BYTES`, `finally`-Bereinigung, 0 PII-Logs).
-- **Automatisierte Vertragsprüfungen:** `pruefungen/surge-w03-altplan-sidecar.test.js`, `pruefungen/p38-w03-sidecar-und-klinik-e2e.test.js`, `pruefungen/surge-w39-dok-sidecar-docker.test.js`.
+- **Automatisierte Vertragsprüfungen:** `pruefungen/surge-w03-altplan-sidecar.test.js`, `pruefungen/p38-w03-sidecar-und-klinik-e2e.test.js`, `pruefungen/surge-w39-dok-sidecar-docker.test.js`, `pruefungen/prod37-dok-lokal-p1.test.js`, `pruefungen/wave30-dok-ocr.test.js`.
 
 ### 5.2 Offene Restrisiken und zwingende Betreiber-/Kundenauflagen vor Freischaltung
 
@@ -155,7 +155,7 @@ Die folgenden Punkte lassen sich durch Anwendungscode allein nicht abschließend
 - **Standpunkt der betroffenen Personen / Arbeitnehmervertretung (Art. 35 Abs. 9 DSGVO, BetrVG/PersVG/MAVO):**
   `[OFFEN — Durch den jeweiligen Kunden als Arbeitgeber vor Aktivierung im Betrieb durchzuführen.]`
 - **Vorherige Konsultation der Aufsichtsbehörde (Art. 36 Abs. 1 DSGVO):**
-  `[OFFEN — Nach juristischer Bewertung der Restrisiken O-1 bis O-4 zu entscheiden. Sofern alle technischen und organisatorischen Auflagen erfüllt sind und kein hohes, nicht eindämmbares Restrisiko verbleibt, ist zu dokumentieren, warum Art. 36 DSGVO nicht ausgelöst wird; andernfalls Konsultation vor Inbetriebnahme.]`
+  `[OFFEN — Nach juristischer Bewertung der Restrisiken O-1 bis O-6 zu entscheiden. Sofern alle technischen und organisatorischen Auflagen erfüllt sind und kein hohes, nicht eindämmbares Restrisiko verbleibt, ist zu dokumentieren, warum Art. 36 DSGVO nicht ausgelöst wird; andernfalls Konsultation vor Inbetriebnahme.]`
 - **Überprüfungsrhythmus (Art. 35 Abs. 11 DSGVO):**
   Mindestens jährlich sowie zwingend **vor** jeder Änderung an `ALTPLAN_UPLOAD_AN`, an der Netzwerkisolation (`dok-isoliert`), an den Quarantäne-/Löschfristen oder vor jeder Anbindung eines externen KI-/OCR-Anbieters (`E-25`).
 
@@ -166,7 +166,7 @@ Die folgenden Punkte lassen sich durch Anwendungscode allein nicht abschließend
 > **Aktueller Freigabestatus:** Dieses Dokument ist eine **unverbindliche Arbeitsvorlage**. Es wurde noch **keine** Freigabe erteilt.
 
 - [x] **NICHT FREIGEGEBEN (Entwurf / Arbeitsvorlage — `ALTPLAN_UPLOAD_AN = false` bleibt geschlossen)**
-- [ ] **FREIGEGEBEN UNTER AUFLAGEN** *(erst nach Abschluss von O-1 bis O-4 und Rechts-/DSB-Prüfung auszuwählen)*
+- [ ] **FREIGEGEBEN UNTER AUFLAGEN** *(erst nach Abschluss von O-1 bis O-6 und Rechts-/DSB-Prüfung auszuwählen)*
 - [ ] **ABGELEHNT**
 
 | Freigabefeld | Eintrag (durch Betreiber / Verantwortlichen auszufüllen — nicht im öffentlichen Repo mit Klardaten Dritter befüllen) |
