@@ -1920,14 +1920,20 @@ export const siehtLeitungsfelder = (rolle) => rolle === "leitung" || rolle === "
 /** Vorgerechnete erlaubte Feldsätze für vollPersonSicht (vermeidet Allokationen je Person auf 5.000-MA-Beständen). */
 const PERSONENFELDER_LEITUNG = Object.freeze([...PERSONENFELDER, ...NUR_LEITUNG_FELDER]);
 const VOLL_PERSON_LEITUNG = Object.freeze([...VOLL_PERSON, ...NUR_LEITUNG_FELDER]);
-const PERSONENFELDER_SET = new Set(PERSONENFELDER);
-const VOLL_PERSON_SET = new Set(VOLL_PERSON);
-const PERSONENFELDER_LEITUNG_SET = new Set(PERSONENFELDER_LEITUNG);
-const VOLL_PERSON_LEITUNG_SET = new Set(VOLL_PERSON_LEITUNG);
+const feldIndex = (liste) => new Map(liste.map((k, i) => [k, i]));
+const PERSONENFELDER_IDX = feldIndex(PERSONENFELDER);
+const VOLL_PERSON_IDX = feldIndex(VOLL_PERSON);
+const PERSONENFELDER_LEITUNG_IDX = feldIndex(PERSONENFELDER_LEITUNG);
+const VOLL_PERSON_LEITUNG_IDX = feldIndex(VOLL_PERSON_LEITUNG);
 
-function alleSchluesselErlaubt(o, erlaubtSet) {
+/** true genau dann, wenn alle eigenen Schlüssel erlaubt und exakt in `nimm(p, felder)`-Reihenfolge stehen (byte-gleich). */
+function alleSchluesselErlaubtUndGeordnet(o, erlaubtIdx) {
+  let letzter = -1;
   for (const k in o) {
-    if (Object.prototype.hasOwnProperty.call(o, k) && !erlaubtSet.has(k)) return false;
+    if (!Object.prototype.hasOwnProperty.call(o, k)) continue;
+    const pos = erlaubtIdx.get(k);
+    if (pos === undefined || pos <= letzter) return false;
+    letzter = pos;
   }
   return true;
 }
@@ -1943,12 +1949,12 @@ export function vollPersonSicht(p, ich, rolle, istSicherFest = false) {
   const felder = istIch
     ? (leitung ? PERSONENFELDER_LEITUNG : PERSONENFELDER)
     : (leitung ? VOLL_PERSON_LEITUNG : VOLL_PERSON);
-  const erlaubtSet = istIch
-    ? (leitung ? PERSONENFELDER_LEITUNG_SET : PERSONENFELDER_SET)
-    : (leitung ? VOLL_PERSON_LEITUNG_SET : VOLL_PERSON_SET);
+  const erlaubtIdx = istIch
+    ? (leitung ? PERSONENFELDER_LEITUNG_IDX : PERSONENFELDER_IDX)
+    : (leitung ? VOLL_PERSON_LEITUNG_IDX : VOLL_PERSON_IDX);
   const brauchtBuchung = p.kontobuchungen !== undefined && !leitung && !istIch;
   const brauchtLohn = lohnfreigabePersonAn() && (leitung || istIch) && istObj(p.lohnfreigabe);
-  if ((istSicherFest || istFest(p) || istTiefGefroren(p)) && !brauchtBuchung && !brauchtLohn && alleSchluesselErlaubt(p, erlaubtSet)) return p;
+  if ((istSicherFest || istFest(p) || istTiefGefroren(p)) && !brauchtBuchung && !brauchtLohn && alleSchluesselErlaubtUndGeordnet(p, erlaubtIdx)) return p;
   const aus = nimm(p, felder);
   /* Den Grund einer Buchung lesen nur Leitung und die Person selbst. */
   if (brauchtBuchung) aus.kontobuchungen = buchungenOhneGrund(aus.kontobuchungen);

@@ -20,7 +20,6 @@
 import { istTestOderDemoraum } from "./testraum.mjs";
 import { betriebstag, kalendertagEcht } from "./betriebszeit.mjs";
 import { istTiefGefroren } from "./nachgeben.mjs";
-import { sichtPersonenQuelle } from "./sicht.mjs";
 
 const PERSONEN_EINDEUTIG = new WeakMap();
 function personenEindeutig(liste) {
@@ -81,7 +80,7 @@ export function resturlaubEinstellungZusammen(altM, neuM, sitzung, darfSchalten,
  * laufende ist und es höchstens 24 h von der Serverzeit abweicht (sonst Serverzeit; Review W13, vordatiert am 31.12.).
  * `hinweisJahr` gespeicherter Mitteilungen bleibt beim gespeicherten Wert; in neuen anderer Art wird es entfernt.
  */
-export function urlaubshinweiseSchuetzen(altM, neuM, heute, { voll = false, jetzt = new Date() } = {}) {
+export function urlaubshinweiseSchuetzen(altM, neuM, heute, { voll = false, jetzt = new Date(), sichtQuelle = null } = {}) {
   if (!istObjekt(neuM)) return neuM;
   const altListe = (Array.isArray(altM && altM.nachrichten) ? altM.nachrichten : []).filter(istObjekt);
   const alt = new Map(altListe.map((n) => [String(n.id), n]));
@@ -152,10 +151,10 @@ export function urlaubshinweiseSchuetzen(altM, neuM, heute, { voll = false, jetz
   let personen = neuM.personen;
   if (Array.isArray(personen)) {
     /* Defense-in-Depth: `urlaubshinweis` steht unverändert in VOLL_PERSON und PERSONENFELDER (unabhängig von rolleTag/ichTag);
-       `sichtPersonenQuelle` prüft zudem `lohnTag`, Objekt-Elemente und eindeutige IDs. */
+       `sichtQuelle` (sichtPersonenQuelle, injiziert zur Vermeidung eines Importzyklus) prüft zudem `lohnTag`, Objekt-Elemente und eindeutige IDs. */
     const unveraendert = angenommen.size === 0 && istObjekt(altM) && Array.isArray(altM.personen)
       && ((altM.personen === personen && personenEindeutig(altM.personen))
-        || sichtPersonenQuelle(personen)?.quelle === altM.personen);
+        || (typeof sichtQuelle === "function" && sichtQuelle(personen)?.quelle === altM.personen));
     if (!unveraendert) {
       let pGeaendert = angenommen.size > 0;
       if (!pGeaendert) {
