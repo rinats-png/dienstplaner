@@ -12,8 +12,8 @@
         Softwarestand); gelöschter Freeze eines bestätigten Monats heißt
         „nach Frist gelöscht“, nicht „wiederöffnen und erneut abschließen“.
    A-4  Übertrag ohne Jahresbezug: nur Hinweis, nichts umgerechnet.
-   A-5  Austritt im Monat: Hinweis „ausgetreten – Zeilen nicht ausgegeben“,
-        Verhalten unverändert (offene Entscheidung).
+   A-5  Austritt im Monat: Lohnzeilen bis zum Austritt (Variante A, P05);
+        historische Alt-Freezes mit i: 0 bleiben unverändert (P07).
    A-6  Mehrarbeit (Lohnart 1200) als Kontostand bezeichnet.
    N-1  Bereitschaft/Ruf aus dem Ist (Sommerzeit, erfasste Zeit), Rechenstand 2.
    N-2  Zeilen-Prüfsumme unabhängig von der Reihenfolge (sortiert wie die Datei).
@@ -29,6 +29,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as MA from "../server/lib/monatsabschluss.mjs";
 import * as IE from "../server/lib/isteinfrieren.mjs";
+import { ohneZeilenImMonat } from "../src/lib/fachlogik.js";
 import { istEinfrierenSchema1 } from "../werkzeug/wp16-messung.mjs";
 
 const WIRT = "127.0.0.1:3000";
@@ -344,23 +345,101 @@ describe("A-4: Übertrag ohne Jahresbezug — nur Hinweis, nichts umgerechnet", 
 });
 
 /* ------------------------------------------------------------------------ */
-describe("A-5 / U4: Austritt im Monat — keine Zeilen (unverändert), aber ausdrücklich gesagt", { timeout: 120000 }, () => {
-  it("R2: Austritt am 15.10. → offen und abgeschlossen keine Zeilen für P2, Hinweis „ausgetreten – Zeilen nicht ausgegeben“", () => {
+describe("A-5 / U4: Austritt im Monat — Lohnzeilen bis zum Austritt (Variante A, P05), Alt-Freezes unverändert (P07)", { timeout: 120000 }, () => {
+  it("R2: Austritt am 15.10. → offen und neu abgeschlossen mit Lohnzeilen bis zum Austritt (i: 1), kein Ausgetreten-Hinweis", () => {
     const m0 = betrieb();
     p(m0, "a2").austritt = "2026-10-15";
-    expect(A.datevSaetze(m0, OKT).filter((z) => z.personalnummer === "P2")).toEqual([]);
-    expect(A.lohnausgabeText(m0, OKT)).toMatch(/ausgetreten – Zeilen nicht ausgegeben/);
-    expect(A.lohnausgabeText(m0, OKT)).toMatch(/A2, V \(P2\), Austritt 15\.10\.2026/);
+    const offen = A.datevSaetze(m0, OKT).filter((z) => z.personalnummer === "P2");
+    expect(offen.length).toBeGreaterThan(0);
+    expect(ohneZeilenImMonat(m0, OKT)).toEqual([]);
+    expect(A.lohnausgabeText(m0, OKT)).not.toMatch(/ausgetreten – Zeilen nicht ausgegeben/);
     const m = zu(m0);
-    expect(m.istEingefroren[`a2|${OKT}`].i).toBe(0);
+    expect(m.istEingefroren[`a2|${OKT}`].i).toBe(1);
     expect(m.istEingefroren[`a2|${OKT}`].k).toBeGreaterThan(0);
-    expect(IE.datevAusFreeze(m, OKT).filter((z) => z.personalnummer === "P2")).toEqual([]);
-    expect(A.datevSaetze(m, OKT).filter((z) => z.personalnummer === "P2")).toEqual([]);
-    expect(IE.datevHinweise(m, OKT).ausgetreten).toEqual([expect.objectContaining({ personId: "a2", personalnummer: "P2", austritt: "2026-10-15" })]);
-    expect(A.lohnausgabeText(m, OKT)).toMatch(/ausgetreten – Zeilen nicht ausgegeben/);
-    /* Personalstamm später ohne a2: der Hinweis kommt aus dem Freeze. */
-    const x = { ...m, personen: m.personen.filter((q) => q.id !== "a2") };
+    const ausFreeze = IE.datevAusFreeze(m, OKT).filter((z) => z.personalnummer === "P2");
+    expect(ausFreeze).toEqual(offen);
+    expect(A.datevSaetze(m, OKT).filter((z) => z.personalnummer === "P2")).toEqual(offen);
+    expect(IE.datevHinweise(m, OKT).ausgetreten).toEqual([]);
+    expect(A.lohnausgabeText(m, OKT)).not.toMatch(/ausgetreten – Zeilen nicht ausgegeben/);
+    /* Folgemonat nach Austritt: kein Freeze-Eintrag und keine Zeilen. */
+    const rNov = MA.abschliessen({ ...m, monatsabschluss: { ...m.monatsabschluss } }, { monat: "2026-11", trotzPrueffaellen: true }, WER_L, new Date("2026-12-05T09:00:00Z"), "ma-nov-a5", "2026-12-05");
+    expect("status" in rNov).toBe(false);
+    expect(rNov.mandant.istEingefroren["a2|2026-11"]).toBeUndefined();
+    expect(IE.datevAusFreeze(rNov.mandant, "2026-11").filter((z) => z.personalnummer === "P2")).toEqual([]);
+    expect(A.datevSaetze(rNov.mandant, "2026-11").filter((z) => z.personalnummer === "P2")).toEqual([]);
+  });
+
+  it("P07: historischer Alt-Freeze mit i: 0 bleibt unverändert ohne Zeilen und behält den Hinweis (auch ohne Personalstamm)", () => {
+    const m0 = betrieb();
+    p(m0, "a2").austritt = "2026-10-15";
+    const m = zu(m0);
+    const alt = { ...m, istEingefroren: { ...m.istEingefroren, [`a2|${OKT}`]: { ...m.istEingefroren[`a2|${OKT}`], i: 0 } } };
+    expect(IE.datevAusFreeze(alt, OKT).filter((z) => z.personalnummer === "P2")).toEqual([]);
+    expect(A.datevSaetze(alt, OKT).filter((z) => z.personalnummer === "P2")).toEqual([]);
+    expect(IE.datevHinweise(alt, OKT).ausgetreten).toEqual([expect.objectContaining({ personId: "a2", personalnummer: "P2", austritt: "2026-10-15" })]);
+    expect(A.lohnausgabeText(alt, OKT)).toMatch(/ausgetreten – Zeilen nicht ausgegeben/);
+    expect(A.lohnausgabeText(alt, OKT)).toMatch(/A2, V \(P2\), Austritt 15\.10\.2026/);
+    /* Personalstamm später ohne a2: der Hinweis kommt aus dem Alt-Freeze. */
+    const x = { ...alt, personen: alt.personen.filter((q) => q.id !== "a2") };
     expect(IE.datevHinweise(x, OKT).ausgetreten).toEqual([expect.objectContaining({ personId: "a2", personalnummer: "P2" })]);
+  });
+
+  it("A-5 Variante A Grenzfälle: Austritt am 1., 10., 27., 28., Monatsende sowie Eintritt 15. + Austritt 20. und Eintritt nach dem 28.", () => {
+    for (const [id, eintritt, austritt, erwartetInMonat] of [
+      ["p-01", "2026-01-01", "2026-10-01", true],
+      ["p-10", "2026-01-01", "2026-10-10", true],
+      ["p-27", "2026-01-01", "2026-10-27", true],
+      ["p-28", "2026-01-01", "2026-10-28", true],
+      ["p-31", "2026-01-01", "2026-10-31", true],
+      ["p-kurz", "2026-10-15", "2026-10-20", true],
+      ["p-spaet", "2026-10-29", null, true],
+      ["p-vorher", "2026-01-01", "2026-09-30", false],
+      ["p-danach", "2026-11-01", null, false],
+      ["p-ohne-eintritt", null, null, false],
+    ]) {
+      const m0 = betrieb();
+      m0.personen.push({ ...p(m0, "a1"), id, personalnummer: id.toUpperCase(), nachname: id, vorname: "T", eintritt, austritt });
+      if (erwartetInMonat) {
+        for (const d of [eintritt > "2026-10-01" ? eintritt : "2026-10-01"]) {
+          m0.abweichungen[`${id}|${d}`] = "N";
+          m0.erfassung[`${id}|${d}`] = { start: "22:00", ende: "06:00", pause: 30, bestaetigt: true, grund: "" };
+        }
+        // Nach Austritt liegende Abweichung darf weder in den Freeze noch in die Lohnzeilen einfließen.
+        if (austritt && austritt < "2026-10-31") {
+          const folgetag = `${austritt.slice(0, 8)}${String(Number(austritt.slice(8, 10)) + 1).padStart(2, "0")}`;
+          m0.abweichungen[`${id}|${folgetag}`] = "N";
+          m0.erfassung[`${id}|${folgetag}`] = { start: "22:00", ende: "06:00", pause: 30, bestaetigt: true, grund: "" };
+        }
+      }
+      const offen = A.datevSaetze(m0, OKT).filter((z) => z.personalnummer === id.toUpperCase());
+      const m = zu(m0);
+      const freeze = IE.datevAusFreeze(m, OKT).filter((z) => z.personalnummer === id.toUpperCase());
+      if (erwartetInMonat) {
+        expect(m.istEingefroren[`${id}|${OKT}`]?.i, id).toBe(1);
+        expect(offen.length, id).toBeGreaterThan(0);
+        expect(freeze, id).toEqual(offen);
+        if (austritt && austritt < "2026-10-31") {
+          const folgetag = `${austritt.slice(0, 8)}${String(Number(austritt.slice(8, 10)) + 1).padStart(2, "0")}`;
+          expect(m.istEingefroren[`${id}|${folgetag}`], `${id} nach Austritt`).toBeUndefined();
+        }
+      } else {
+        expect(m.istEingefroren[`${id}|${OKT}`], id).toBeUndefined();
+        expect(offen, id).toEqual([]);
+        expect(freeze, id).toEqual([]);
+      }
+    }
+  });
+
+  it("imDienstImMonat: Schaltjahr 2028-02, leerer Eintritt, gesperrt, Unterbrechung und ungültiger Monat", () => {
+    expect(IE.imDienstImMonat({ eintritt: "2028-02-29" }, "2028-02")).toBe(true);
+    expect(IE.imDienstImMonat({ eintritt: "2028-02-29" }, "2028-01")).toBe(false);
+    expect(IE.imDienstImMonat({ eintritt: "2028-02-29" }, "2028-03")).toBe(true);
+    expect(IE.imDienstImMonat({ eintritt: "" }, "2026-10")).toBe(false);
+    expect(IE.imDienstImMonat({ eintritt: "2026-01-01", status: "gesperrt" }, "2026-10")).toBe(false);
+    expect(IE.imDienstImMonat({ eintritt: "2026-01-01", unterbrechungen: [{ von: "2026-10-01", ab: "2026-11-01" }] }, "2026-10")).toBe(false);
+    expect(IE.imDienstImMonat({ eintritt: "2026-01-01", unterbrechungen: [{ von: "2026-10-01", ab: "2026-10-31" }] }, "2026-10")).toBe(true);
+    expect(IE.imDienstImMonat({ eintritt: "2026-01-01" }, "2026-13")).toBe(false);
+    expect(IE.imDienstImMonat(null, "2026-10")).toBe(false);
   });
 });
 
@@ -488,10 +567,13 @@ describe("N-3: Prüfungen gegen überlebende Mutanten", { timeout: 120000 }, () 
       }
     }
     expect(A.datevSaetze(s3, OKT)).toEqual(A.datevSaetze(roh, OKT));
-    const sonntagP1 = (z) => z.map((y) => (y.personalnummer === "P1" && y.lohnart === "1410" ? { ...y, stunden: y.stunden - 1 } : y));
+    // P07: Historischer Schema-1-Freeze (ohne fm.i) behält die alte 28.-Grenze und schließt a2 (Austritt 15.10.) weiter aus.
+    const ohneP2 = (z) => z.filter((y) => y.personalnummer !== "P2");
+    const sonntagP1 = (z) => ohneP2(z).map((y) => (y.personalnummer === "P1" && y.lohnart === "1410" ? { ...y, stunden: y.stunden - 1 } : y));
     expect(A.datevSaetze(s1, OKT)).toEqual(sonntagP1(A.datevSaetze(roh, OKT)));
     expect(A.datevSaetze(roh, OKT).some((z) => z.personalnummer === "P1" && z.lohnart === "1410")).toBe(true);
     expect(A.datevSaetze(roh, OKT).some((z) => z.lohnart === "1500" && z.stunden === 10)).toBe(true);
-    expect(A.datevSaetze(roh, OKT).some((z) => z.personalnummer === "P2")).toBe(false);
+    expect(A.datevSaetze(s3, OKT).some((z) => z.personalnummer === "P2")).toBe(true);
+    expect(A.datevSaetze(s1, OKT).some((z) => z.personalnummer === "P2")).toBe(false);
   });
 });

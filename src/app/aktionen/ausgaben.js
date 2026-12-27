@@ -3,14 +3,14 @@
 import { faelligePersonen, faelligeText } from "../../../server/lib/austritt.mjs";
 import { anonymisiere as anonymPerson, vorschau as loeschVorschau, berichtstext as loeschBericht, raeumen as loeschlaufAusfuehren } from "../../aufbewahrung.js";
 import { heute, fKurz } from "../../lib/datum.js";
-import { datenauskunft, lohnWarnung, zuschlagRueckfrage, planAnteilHinweis, zuschlagWert, ungeprueftBegleitdatei, betriebMitKonten, aktiveImZeitraum, personTag, abwArt, kontoSichtbar } from "../../lib/fachlogik.js";
+import { datenauskunft, lohnWarnung, zuschlagRueckfrage, planAnteilHinweis, zuschlagWert, ungeprueftBegleitdatei, betriebMitKonten, aktiveImZeitraum, personTag, abwArt, kontoSichtbar, personAktivInLohnausgabe, freezeStatus } from "../../lib/fachlogik.js";
 import { lade } from "../../lib/download.js";
 import { dateiTeil } from "../../lib/dateiname.js";
 import { kalenderDatei } from "../../lib/kalenderdatei.js";
 import { auskunftVomServer } from "../../lib/auskunft-ausgabe.js";
 import { exportWarnung } from "../../istdaten.js";
 import { csvText, csvDatei } from "../../csvfeld.js";
-import { imDienst, einheitAm } from "../../../server/lib/fachpruefung.mjs";
+import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { n1Ist } from "../../lib/format.js";
 import * as SP from "../../speicher.js";
 import { loeschlaufSperre } from "../../../server/lib/loeschlauf-sperre.mjs";
@@ -253,7 +253,8 @@ export function aktionenAusgaben(k) {
              leer (die Rückmeldung nennt die Anzahl). */
           let ohneNummer = 0;
           const genannt = new Map();   // wer in der CSV steht, mit deren Angaben — nur diese nennt die Begleitdatei
-          for (const p of m.personen.filter((x) => imDienst(x, `${ym2}-28`) && kontoSichtbar(k.sitz, x))) {
+          const st = freezeStatus(m, ym2);
+          for (const p of m.personen.filter((x) => personAktivInLohnausgabe(m, x, ym2, st) && kontoSichtbar(k.sitz, x))) {
             if (!p.personalnummer) ohneNummer += 1;
             const w = zuschlagWert(m, p, ym2);
             const hatUnbestimmt = w.zeilen.some((l) => l.unbestimmt);
