@@ -238,20 +238,48 @@ function dienstartenZuordnen(bestand, vorher) {
  */
 export function dienstartenAngleichen(bestand, vorher = null) {
   let n = 0;
-  for (const { d, gespeichert } of dienstartenZuordnen(bestand, vorher)) {
+  let mandantenNeu = null;
+  const dienstartenKopie = new Map();
+  const setzen = (i, j, m, d, hatWert, wert) => {
+    if (!Object.isFrozen(d)) {
+      if (hatWert) d.mindest = wert; else delete d.mindest;
+      return;
+    }
+    const kopie = { ...d };
+    if (hatWert) kopie.mindest = wert; else delete kopie.mindest;
+    let listeNeu = dienstartenKopie.get(i);
+    if (!listeNeu) { listeNeu = [...m.dienstarten]; dienstartenKopie.set(i, listeNeu); }
+    listeNeu[j] = kopie;
+  };
+  for (const { i, j, m, d, gespeichert } of dienstartenZuordnen(bestand, vorher)) {
     if (!gespeichert || !d || typeof d !== "object" || Array.isArray(d)) continue;
     if (d.mindest !== undefined && d.mindest !== null) {
       /* Ein veraltetes Exemplar (gleicher Inhalt, nur Schlüsselreihenfolge oder Zahl/Text anders) behält den
          gespeicherten Wortlaut: nichts wird umgeschrieben. */
       if (gespeichert.mindest !== undefined && gespeichert.mindest !== null && mindestGleich(d.mindest, gespeichert.mindest)
-        && JSON.stringify(d.mindest) !== JSON.stringify(gespeichert.mindest)) d.mindest = JSON.parse(JSON.stringify(gespeichert.mindest));
+        && JSON.stringify(d.mindest) !== JSON.stringify(gespeichert.mindest)) {
+        setzen(i, j, m, d, true, JSON.parse(JSON.stringify(gespeichert.mindest)));
+      }
       continue;
     }
     if (gespeichert.mindest !== undefined && gespeichert.mindest !== null) {
-      d.mindest = JSON.parse(JSON.stringify(gespeichert.mindest)); n += 1;
-    } else if (gespeichert.mindest === null) d.mindest = null;
-    else delete d.mindest;
+      setzen(i, j, m, d, true, JSON.parse(JSON.stringify(gespeichert.mindest))); n += 1;
+    } else if (gespeichert.mindest === null) {
+      if (d.mindest !== null) setzen(i, j, m, d, true, null);
+    } else if (Object.prototype.hasOwnProperty.call(d, "mindest")) {
+      setzen(i, j, m, d, false, undefined);
+    }
   }
+  for (const [i, listeNeu] of dienstartenKopie) {
+    const m = bestand.mandanten[i];
+    if (Object.isFrozen(m)) {
+      if (!mandantenNeu) mandantenNeu = [...bestand.mandanten];
+      mandantenNeu[i] = { ...m, dienstarten: listeNeu };
+    } else {
+      m.dienstarten = listeNeu;
+    }
+  }
+  if (mandantenNeu) bestand.mandanten = mandantenNeu;
   return n;
 }
 
