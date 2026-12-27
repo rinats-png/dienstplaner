@@ -136,7 +136,7 @@ Strikte Projekttrennung: CENTRIC übernimmt nichts aus anderen Eigenprojekten (k
 |---|---|
 | Pflegedokumentation, Wundmanagement, Beatmungs- oder Patientendaten | anderes Produkt, Art. 9 DSGVO, Haftung |
 | HL7/FHIR | für Dienstplanung irrelevant |
-| vollständige ambulante Abrechnung, Tourenplanung | Kern der Pflege-Suiten, kein Vorteil |
+| vollständige ambulante Abrechnung, Patienten-Route/Karten-Tourenoptimierung (Klardaten) | Kern der Pflege-Suiten, kein Vorteil (einfaches Modul `tourenplan` ohne Patienten-Klardaten existiert im Paket `ambulante_pflege`: `server/lib/modul-tourenplan.mjs`) |
 | Rundgangskontrolle mit NFC/GPS selbst bauen | Spezialanbieter; Integration nur bei Nachfrage |
 | ISO 27001 jetzt | unverhältnismäßig; TOM und AVV reichen für die ersten Kunden |
 | Intelligence vollständig vor den ersten Kunden | Wert erst mit echten Altplänen und Ausfällen messbar |
