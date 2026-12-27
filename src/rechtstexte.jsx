@@ -364,7 +364,7 @@ export function RechtFenster({ start, onClose }) {
           <h2 id="rechtfenster-titel" style={{ fontSize: 18, fontWeight: 650, margin: 0 }}>Rechtliche Angaben</h2>
           <button type="button" onClick={onClose} aria-label="Schließen"
             style={{ border: `1px solid ${C.line}`, background: "transparent", cursor: "pointer",
-              borderRadius: "var(--v4-r-klein)", padding: "6px 12px", minHeight: 34, fontSize: 13.5,
+              borderRadius: "var(--v4-r-klein)", padding: "0 14px", minHeight: "var(--v4-ziel, 44px)", minWidth: "var(--v4-ziel, 44px)", fontSize: 13.5,
               color: C.dim, fontFamily: "inherit" }}>Schließen</button>
         </div>
         <Rechtliches start={start} />
@@ -384,9 +384,9 @@ export function RechtLeiste({ onOeffnen, style }) {
         <React.Fragment key={t.id}>
           {i > 0 && <span aria-hidden="true" style={{ opacity: .5 }}>·</span>}
           <button type="button" onClick={() => onOeffnen(t.id)}
-            /* minHeight: WCAG 2.5.8 (24 px); beim Umbruch der Zeile (430 px) lagen die Ziele sonst zu dicht (axe, WP-33 Teil 3). */
-            style={{ background: "none", border: 0, padding: "2px 4px", minHeight: 24, minWidth: 24, cursor: "pointer",
-              display: "inline-flex", alignItems: "center",
+            /* minHeight: Touch-Zielgröße >= 44px (--v4-ziel), WCAG 2.5.8 / Crystal 1.5 Mobile & Tablet. */
+            style={{ background: "none", border: 0, padding: "0 8px", minHeight: "var(--v4-ziel, 44px)", minWidth: "var(--v4-ziel, 44px)", cursor: "pointer",
+              display: "inline-flex", alignItems: "center", justifyContent: "center",
               color: C.dim, fontSize: 12.5, fontFamily: "inherit", textDecoration: "underline",
               textUnderlineOffset: 3 }}>{t.titel}</button>
         </React.Fragment>))}

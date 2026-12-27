@@ -176,8 +176,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
           const luecke = b.diff < 0 || b.qualFehlt;
           return (
             <div key={d.id} className={`karte c15f-karte c15f-asym schichtkarte${luecke ? " luecke" : ""}`}
-              {...klickbar(() => (luecke) && darfBesetzen
-                ? akt.oeffneSchnellbesetzung(d0, d.id) : oeffneTag(d0))}>
+              {...(luecke && darfBesetzen ? {} : klickbar(() => oeffneTag(d0)))}>
               <div className="kopf" style={{ flexWrap: "wrap", alignItems: "flex-start", gap: "8px 10px" }}>
                 <Zelle da={d} size={24} />
                 <div style={{ minWidth: 0, flex: "1 1 130px" }}>

@@ -536,31 +536,48 @@ describe("src/speicher.js lies(): Schalter aus unverändert, an über das Fenste
     expect(lokal.getItem("centric.lesefenster")).toBe("1");
   });
 
-  it("Review 13.12. (C): die zusammengesetzte Sicht ersetzt den Offline-Stand derselben Sitzung, legt aber nichts neu an und lässt fremde Stände stehen", async () => {
+  it("Review 13.12. (C) + Fix ID 74: die zusammengesetzte Sicht legt bei erlaubtem und gewähltem Merken den Offline-Stand auch kalt an, ersetzt denselben, lässt fremde Stände stehen und sperrt SI-P4/SI-P9", async () => {
     process.env.CENTRIC_TEILSPEICHERUNG = "true";
     process.env.CENTRIC_BESTAND_FENSTER = "true";
-    const { token } = await neuerRaum({ rollen: ["PL"], aendern: langeHistorie });
-    const voll = await anfrage("/api/bestand", { token: token.PL });
-    const marke = createHash("sha256").update(`Bearer ${token.PL}`).digest("hex");
-    for (const [alt, erwartet] of [[marke, true], ["fremde-sitzung", false], [null, false]]) {
+    const { token } = await neuerRaum({ rollen: ["PL", "MA"], aendern: langeHistorie });
+    const vollMa = await anfrage("/api/bestand", { token: token.MA });
+    const markeMa = createHash("sha256").update(`Bearer ${token.MA}`).digest("hex");
+    for (const [alt, erwartet] of [[markeMa, true], ["fremde-sitzung", false], [null, true]]) {
       const ablage = new Map(alt ? [["bestand", new Response("{}", { headers: { "x-centric-sitzung": alt } })]] : []);
       const cache = { match: async (k) => ablage.get(k)?.clone(), put: async (k, a) => { ablage.set(k, a); }, delete: async (k) => ablage.delete(k) };
       vi.stubGlobal("caches", { keys: async () => ["centric-schale-x", "centric-daten-x"], open: async () => cache });
-      const { SP } = await oberflaeche(token.PL, { "centric.lesefenster": "1", "centric:gemerkt": "ja" });
+      const { SP } = await oberflaeche(token.MA, { "centric.lesefenster": "1", "centric:gemerkt": "ja" });
       await SP.lies();
       const liegt = ablage.get("bestand");
-      if (!alt) { expect(liegt, "ohne abgelegten Stand nichts speichern").toBeUndefined(); continue; }
       const inhalt = await liegt.clone().json();
-      expect(JSON.stringify(inhalt.bestand) === JSON.stringify(voll.bestand), `Sitzung ${alt === marke ? "eigen" : "fremd"}`).toBe(erwartet);
-      expect(liegt.headers.get("x-centric-sitzung")).toBe(alt);
+      expect(JSON.stringify(inhalt.bestand) === JSON.stringify(vollMa.bestand), `MA alt=${alt}`).toBe(erwartet);
+      expect(liegt.headers.get("x-centric-sitzung")).toBe(alt === "fremde-sitzung" ? "fremde-sitzung" : markeMa);
     }
+    /* Kaltstart ohne bestehenden centric-daten-*-Cache (nur centric-schale-hash vorhanden — exakt der Live-Befund App #140). */
+    const geoeffnet = [];
+    const ablageKalt = new Map();
+    const cacheKalt = { match: async (k) => ablageKalt.get(k)?.clone(), put: async (k, a) => { ablageKalt.set(k, a); }, delete: async (k) => ablageKalt.delete(k) };
+    vi.stubGlobal("caches", { keys: async () => ["centric-schale-abc123"], open: async (n) => { geoeffnet.push(n); return cacheKalt; } });
+    const { SP: spKalt } = await oberflaeche(token.MA, { "centric.lesefenster": "1", "centric:gemerkt": "ja" });
+    await spKalt.lies();
+    expect(geoeffnet).toEqual(["centric-daten-abc123"]);
+    expect(JSON.stringify((await ablageKalt.get("bestand").clone().json()).bestand)).toBe(JSON.stringify(vollMa.bestand));
+    expect(ablageKalt.get("bestand").headers.get("x-centric-sitzung")).toBe(markeMa);
     /* SI-P9: Ohne „Zugang merken“ wird auch ein vorhandener eigener Offline-Stand nicht fortgeschrieben. */
-    const ablageOhne = new Map([["bestand", new Response("{}", { headers: { "x-centric-sitzung": marke } })]]);
+    const ablageOhne = new Map([["bestand", new Response("{}", { headers: { "x-centric-sitzung": markeMa } })]]);
     const cacheOhne = { match: async (k) => ablageOhne.get(k)?.clone(), put: async (k, a) => { ablageOhne.set(k, a); }, delete: async (k) => ablageOhne.delete(k) };
     vi.stubGlobal("caches", { keys: async () => ["centric-schale-x", "centric-daten-x"], open: async () => cacheOhne });
-    const { SP: spOhne } = await oberflaeche(token.PL, { "centric.lesefenster": "1" });
+    const { SP: spOhne } = await oberflaeche(token.MA, { "centric.lesefenster": "1" });
     await spOhne.lies();
     const inhaltOhne = await ablageOhne.get("bestand").clone().json();
     expect(inhaltOhne.bestand, "SI-P9: ohne centric:gemerkt bleibt bestand ungeschrieben").toBeUndefined();
+    /* SI-P4/SI-P9: Rolle ohne merkenErlaubt (PL ohne 2FA) schreibt auch bei gesetztem centric:gemerkt keinen Offline-Stand. */
+    const markePl = createHash("sha256").update(`Bearer ${token.PL}`).digest("hex");
+    const ablagePl = new Map([["bestand", new Response("{}", { headers: { "x-centric-sitzung": markePl } })]]);
+    const cachePl = { match: async (k) => ablagePl.get(k)?.clone(), put: async (k, a) => { ablagePl.set(k, a); }, delete: async (k) => ablagePl.delete(k) };
+    vi.stubGlobal("caches", { keys: async () => ["centric-schale-x", "centric-daten-x"], open: async () => cachePl });
+    const { SP: spPl } = await oberflaeche(token.PL, { "centric.lesefenster": "1", "centric:gemerkt": "ja" });
+    await spPl.lies();
+    expect((await ablagePl.get("bestand").clone().json()).bestand, "SI-P4: PL ohne 2FA darf offline nichts speichern").toBeUndefined();
   });
 });
