@@ -4422,8 +4422,11 @@ export function datevSaetze(m, ym, { mitPlan = false } = {}) {
     const eintrag = (schluessel, stunden) => {
       if (!Number.isFinite(stunden) || Math.abs(stunden) < 0.01) return;
       const l = la[schluessel] || { nr: "9999", text: schluessel };
+      const bez = schluessel === "mehrarbeit" && zuwachs && /\bKontostand\b/.test(String(l.text))
+        ? String(l.text).replace(/\bKontostand\b/, "Zuwachs")
+        : l.text;
       zeilen.push({ personalnummer: p.personalnummer || p.id, nachname: p.nachname, vorname: p.vorname,
-        lohnart: l.nr, bezeichnung: l.text, stunden: Math.round(stunden * 100) / 100, monat: ym });
+        lohnart: l.nr, bezeichnung: bez, stunden: Math.round(stunden * 100) / 100, monat: ym });
     };
     eintrag("nacht", w.std.nacht);
     eintrag("sonntag", w.std.sonntag);
@@ -4943,7 +4946,15 @@ export function lohnausgabeText(m, ym) {
   const ma = mehrarbeitNr(m, ym);
   const kontostand = summen.some((l) => String(l.nr) === ma);
   const zuw = mehrarbeitForm(m, ym) === "zuwachs";
-  for (const l of summen) if (String(l.nr) === ma) l.text = `${l.text} (${zuw ? "Zuwachs" : "Kontostand"})`;
+  for (const l of summen) {
+    if (String(l.nr) !== ma) continue;
+    const txt = String(l.text);
+    if (zuw) {
+      l.text = /\bKontostand\b/.test(txt) ? txt.replace(/\bKontostand\b/, "Zuwachs") : (/\bZuwachs\b/.test(txt) ? txt : `${txt} (Zuwachs, vorläufig)`);
+    } else {
+      l.text = /\bZuwachs\b/.test(txt) ? txt.replace(/\bZuwachs\b/, "Kontostand") : (/\bKontostand\b/.test(txt) ? txt : `${txt} (Kontostand, vorläufig)`);
+    }
+  }
   return [
     `Lohnausgabe ${m.name}`,
     `Abrechnungsmonat: ${MON[Number(monat) - 1]} ${jahr}`,
@@ -4962,12 +4973,12 @@ export function lohnausgabeText(m, ym) {
     ...lohnPruefZeilen(m, ym),
     ...lohnUngeprueftZeilen(m, ym),
     "Summen je Lohnart",
-    "—".repeat(58),
-    `${breite("Lohnart", 10)}${breite("Bezeichnung", 32)}${"Personen".padStart(9)}${"Stunden".padStart(11)}`,
-    ...summen.map((l) => `${breite(l.nr, 10)}${breite(l.text, 32)}`
+    "—".repeat(62),
+    `${breite("Lohnart", 10)}${breite("Bezeichnung", 36)}${"Personen".padStart(9)}${"Stunden".padStart(11)}`,
+    ...summen.map((l) => `${breite(l.nr, 10)}${breite(l.text, 36)}`
       + `${String(l.personen.size).padStart(9)}${n2(l.stunden).padStart(11)}`),
-    "—".repeat(58),
-    `${breite("", 42)}${String(new Set(z.map((x) => x.personalnummer)).size).padStart(9)}`
+    "—".repeat(62),
+    `${breite("", 46)}${String(new Set(z.map((x) => x.personalnummer)).size).padStart(9)}`
       + `${n2(z.reduce((a, x) => a + x.stunden, 0)).padStart(11)}`,
     "",
     `${zahl(z.length)} Lohnartensätze für ${zahl(new Set(z.map((x) => x.personalnummer)).size)} Personen.`,

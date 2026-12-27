@@ -530,6 +530,10 @@ describe("SURGE-W07 (2): BE-02 Preisarchitektur (2026-12-24), Historie <= 2026-1
     });
     expect(vBe02.creditNachbuchungen).toEqual([
       { id: "zusatz_500", einheiten: 500, credits: 500, preis: 15, apiBudget: 4 },
+      { id: "nach_1000", einheiten: 1000, credits: 1000, preis: 25, apiBudget: 8 },
+      { id: "nach_2500", einheiten: 2500, credits: 2500, preis: 49, apiBudget: 20 },
+      { id: "nach_5000", einheiten: 5000, credits: 5000, preis: 89, apiBudget: 35 },
+      { id: "nach_10000", einheiten: 10000, credits: 10000, preis: 159, apiBudget: 70 },
     ]);
     expect(TARIFE).toEqual({
       intelligence: { preisNettoEuro: 19, credits: 1000, budgetMikroEuro: 8 * MIKRO_JE_EURO },

@@ -413,7 +413,7 @@ describe("SURGE-W85 (4): W62 P0-04 (+ P1-04) — Standort-Zuschläge mit posten.
 });
 
 describe("SURGE-W85 (5): W18 P3-03 — BE-02-Intelligence (19 € / 39 € / 89 € + 15 € / 500 Credits)", () => {
-  it("listet die drei BE-02-Intelligence-Tarife und die einzige 15-€-Nachbuchung aus websitePreise() ohne Altpreise und ohne apiBudget-Leck", async () => {
+  it("listet die drei BE-02-Intelligence-Tarife, K01-Zusatzpaket und alle 5 K02-Einmal-Nachbuchungen aus websitePreise() ohne Altpreise und ohne apiBudget-Leck", async () => {
     const W = websitePreise();
     expect(W.intelligence.liste.map((x) => [x.name, x.preis, x.credits])).toEqual([
       ["Intelligence", 19, 1000],
@@ -422,6 +422,10 @@ describe("SURGE-W85 (5): W18 P3-03 — BE-02-Intelligence (19 € / 39 € / 89 
     ]);
     expect(W.creditNachbuchungen.liste).toEqual([
       { id: "zusatz_500", einheiten: 500, credits: 500, preis: 15 },
+      { id: "nach_1000", einheiten: 1000, credits: 1000, preis: 25 },
+      { id: "nach_2500", einheiten: 2500, credits: 2500, preis: 49 },
+      { id: "nach_5000", einheiten: 5000, credits: 5000, preis: 89 },
+      { id: "nach_10000", einheiten: 10000, credits: 10000, preis: 159 },
     ]);
 
     const { zeichne } = await oeffnePreiseAnsicht();
@@ -429,10 +433,11 @@ describe("SURGE-W85 (5): W18 P3-03 — BE-02-Intelligence (19 € / 39 € / 89 
 
     expect(text).toContain("Intelligence (freiwillig)");
     expect(text).toContain("Intelligence: 19 € / Monat (1.000 Credits) · Intelligence Plus: 39 € / Monat (2.500 Credits) · Intelligence Max: 89 € / Monat (5.000 Credits).");
-    expect(text).toContain("Nachbuchung bei Bedarf: 15 € je 500 Credits.");
+    expect(text).toContain("Zusatzpaket: 15 € je 500 Credits.");
+    expect(text).toContain("Einmal-Nachbuchung bei Bedarf (netto): 15 € je 500 Credits, 25 € je 1.000 Credits, 49 € je 2.500 Credits, 89 € je 5.000 Credits, 159 € je 10.000 Credits.");
     expect(text).toContain("Geplant – noch nicht buchbar.");
 
-    // Keine verworfenen 2026-12-21-Intelligence-Tarife oder Mehrfach-Nachbuchungen und kein internes API-Budget
+    // Keine verworfenen 2026-12-21-Intelligence-Tarife und kein internes API-Budget
     for (const altOderIntern of [
       "Intelligence Assist",
       "Intelligence Smart",
@@ -441,8 +446,6 @@ describe("SURGE-W85 (5): W18 P3-03 — BE-02-Intelligence (19 € / 39 € / 89 
       "Intelligence Enterprise",
       "199 €",
       "399 €",
-      "25 € je 1.000",
-      "159 €",
       "API-Budget",
       "apiBudget",
     ]) {

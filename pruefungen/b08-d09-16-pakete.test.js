@@ -135,8 +135,13 @@ describe("B-08 / M22-NEW-D09: 16+1 neue Branchenpakete 2027 (Z1 fail-closed, ohn
 
     for (const id of alleIds) {
       const webEintrag = web.pakete.liste.find((x) => x.id === id);
-      expect(webEintrag, `website/preise.json fehlt: ${id}`).toBeTruthy();
-      expect(webEintrag.preis, `Preis-Abweichung ${id}`).toBe(v27.pakete[id]);
+      if (Z1_2027_PAKETE.includes(id)) {
+        // Z04 (2026-12-27): zurückgestellte Branchenpakete nicht in öffentlicher website/preise.json
+        expect(webEintrag, `website/preise.json darf Z04 nicht listen: ${id}`).toBeUndefined();
+      } else {
+        expect(webEintrag, `website/preise.json fehlt: ${id}`).toBeTruthy();
+        expect(webEintrag.preis, `Preis-Abweichung ${id}`).toBe(v27.pakete[id]);
+      }
       expect(Object.hasOwn(PAKET_ANZEIGENAMEN, id), `PAKET_ANZEIGENAMEN fehlt: ${id}`).toBe(true);
       expect(PAKET_ANZEIGENAMEN[id].trim().length, `leerer Name: ${id}`).toBeGreaterThan(0);
       expect(Object.hasOwn(BRANCHE_ZU_PAKET, id), `BRANCHE_ZU_PAKET fehlt: ${id}`).toBe(true);
@@ -155,9 +160,7 @@ describe("B-08 / M22-NEW-D09: 16+1 neue Branchenpakete 2027 (Z1 fail-closed, ohn
       expect(brancheZuPaket(id, PREISVERSION_1219), `1219 lookup ${id}`).toBeNull();
     }
     for (const id of Z1_2027_PAKETE) {
-      const webEintrag = web.pakete.liste.find((x) => x.id === id);
-      expect(webEintrag.stufe, `website stufe ${id}`).toBe("geplant");
-      expect(webEintrag.alsPreis, `website alsPreis ${id}`).toBe(false);
+      expect(web.pakete.liste.find((x) => x.id === id), `website Z04 entfernt: ${id}`).toBeUndefined();
       expect(Object.hasOwn(v1219.pakete, id), `Altversion 1219 unverändert: ${id}`).toBe(false);
       expect(brancheZuPaket(id, PREISVERSION_1219), `1219 lookup ${id}`).toBeNull();
     }

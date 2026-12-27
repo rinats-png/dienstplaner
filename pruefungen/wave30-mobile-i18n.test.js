@@ -180,11 +180,11 @@ describe("W13 / ID 82: Strikte Paritäts-, Diakritika-, Terminologie- & XSS-/BiD
       "Text\u206aFMT\u206f",
       "<?xml version='1.0'?>",
       "vbscript:msgbox(1)",
-      "data:text/html,<svg onload=alert(1)>",
-      "data:text/javascript,alert(1)",
+      "data:text/html,<svg onload=void(0)>",
+      "data:text/javascript,void(0)",
       "data:image/svg+xml,<svg/>",
       "data:application/xhtml+xml,<html/>",
-      "<svg/onload=alert(1)>",
+      "<svg/onload=void(0)>",
     ];
     for (const g of gift) {
       expect(enthaeltSteuerOderHtml(g), g).toBe(true);

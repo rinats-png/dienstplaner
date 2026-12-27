@@ -50,7 +50,10 @@ import {
   tarifWechselVorschau,
   automatischeHochstufungZumFolgemonat,
   rueckgangUnterGrenze,
+  jahresUpgradeDifferenzTaggenau,
 } from "../lib/preise.mjs";
+import { laufzeitAm } from "../lib/vertragslaufzeit.mjs";
+import { pilotImZeitraum } from "../lib/paketstand.mjs";
 import { effektiverPreisAufloesen, kundenOverrideLesen, preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
 
 export const TARIFWECHSEL_ZUSTAND_KEY = "tarifwechsel:zustand";
@@ -683,6 +686,43 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
   return ergebnis;
 }
 
+function upgradeDifferenzFuerMandant(mandantObj, versionId, hochstufung, wechselAm) {
+  if (!hochstufung || !hochstufung.hochstufung || hochstufung.istGrosskunde || !hochstufung.zielTarif) return null;
+  const jahresAb = mandantObj && mandantObj.preisgestaltung && mandantObj.preisgestaltung.jahresvorauszahlung
+    ? mandantObj.preisgestaltung.jahresvorauszahlung.ab
+    : null;
+  if (typeof jahresAb !== "string" || !datumGueltig(jahresAb)) return null;
+  const effWechselAm = typeof wechselAm === "string" && datumGueltig(wechselAm) ? wechselAm : null;
+  if (!effWechselAm) return null;
+  const vertragsbeginn = typeof (mandantObj && mandantObj.vertragsbeginn) === "string" && datumGueltig(mandantObj.vertragsbeginn)
+    ? mandantObj.vertragsbeginn
+    : jahresAb;
+  const abschnitt = laufzeitAm({ vertragsbeginn, jahresAb }, effWechselAm);
+  if (!abschnitt || abschnitt.art !== "jahr") return null;
+  const v = preisversion(versionId);
+  const altTarif = tarifVon(v, hochstufung.aktuellerTarif || (mandantObj && mandantObj.tarif));
+  const neuTarif = tarifVon(v, hochstufung.zielTarif);
+  if (!altTarif || !neuTarif || typeof altTarif.grund !== "number" || typeof neuTarif.grund !== "number") return null;
+  if (neuTarif.grund < altTarif.grund) return null;
+  const jahrProzent = v.rabatte && typeof v.rabatte.jahresvorauszahlungProzent === "number"
+    ? v.rabatte.jahresvorauszahlungProzent
+    : null;
+  if (jahrProzent === null) return null;
+  const pilotProzent = pilotImZeitraum(mandantObj, effWechselAm)
+    && v.rabatte && v.rabatte.pilot && typeof v.rabatte.pilot.prozent === "number"
+    ? v.rabatte.pilot.prozent
+    : 0;
+  const effRabattProzent = Math.max(jahrProzent, pilotProzent);
+  return jahresUpgradeDifferenzTaggenau({
+    altMonatsNetto: altTarif.grund,
+    neuMonatsNetto: neuTarif.grund,
+    zeitraumVon: abschnitt.von,
+    zeitraumBis: abschnitt.bis,
+    wechselAm: effWechselAm,
+    rabattProzent: effRabattProzent,
+  });
+}
+
 /**
  * Haupt-Handler für `/api/tarifwechsel` und Unterrouten.
  * @param {Request} req
@@ -817,6 +857,14 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       const vorschau = tarifWechselVorschau(mandant, kzPr.kennzahlen, opt);
       const hochstufung = automatischeHochstufungZumFolgemonat(mandant, kzPr.kennzahlen, stichtag, opt);
       const rueckgang = rueckgangUnterGrenze(mandant, kzPr.kennzahlen, stichtag, opt);
+      const upgradeDifferenz = hochstufung && hochstufung.wirksamAb
+        ? upgradeDifferenzFuerMandant(
+          ziel.mandant || mandant,
+          versionId,
+          hochstufung,
+          hochstufung.wirksamAb,
+        )
+        : null;
       let kundenOverride = null;
       if (ziel.mandantId) {
         try {
@@ -844,6 +892,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
         stichtag,
         vorschau,
         hochstufung,
+        ...(upgradeDifferenz ? { upgradeDifferenz } : {}),
         rueckgang,
         effektiverPreis: {
           quelle: effektiverPreis.quelle,
@@ -996,6 +1045,14 @@ export async function tarifwechselBehandeln(req, deps = {}) {
           };
         }
 
+        const upgradeDifferenz = hochstufung && hochstufung.wirksamAb
+          ? upgradeDifferenzFuerMandant(
+            { ...(ziel.mandant || {}), tarif: eintrag.tarif, preisversion: eintrag.preisversion },
+            eintrag.preisversion,
+            hochstufung,
+            hochstufung.wirksamAb,
+          )
+          : null;
         eintrag.vorgemerkt = {
           id: neueId(),
           vonTarif: eintrag.tarif,
@@ -1003,6 +1060,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
           grund: hochstufung.grund,
           wirksamAb: hochstufung.wirksamAb,
           monatlichePreisdifferenz: hochstufung.monatlichePreisdifferenz,
+          ...(upgradeDifferenz ? { upgradeDifferenz } : {}),
           istGrosskunde: hochstufung.istGrosskunde,
           automatischWirksam: hochstufung.automatischWirksam,
           klaerungErforderlich: hochstufung.klaerungErforderlich,

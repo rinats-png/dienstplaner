@@ -346,9 +346,9 @@ async function gelesenerAbdruck(g) {
 const tiefEinfrierenH = (x) => inHaeppchen(tiefEinfrierenSchritte(x));
 
 /** Abdrücke eines zerlegten Bestands — unveränderte Scherben aus dem Lesen (siehe oben), sonst gerechnet. */
-async function abdrueckeVon(zerlegt, info) {
-  if (!info || !ketteAn()) return abdruecke(zerlegt);
-  const aus = { kern: kernAbdruck(zerlegt.kern) };
+async function abdrueckeVon(zerlegt, info, kernAbdVorab = null) {
+  if (!info || !ketteAn()) return abdruecke(zerlegt, kernAbdVorab);
+  const aus = { kern: kernAbdVorab ?? kernAbdruck(zerlegt.kern) };
   const weiter = haeppchenUhr();
   for (const [id, s] of zerlegt.scherben) {
     await weiter();
@@ -446,16 +446,19 @@ export const journalSchluessel = JOURNAL;
 const pruefsummeVon = (schritte) => createHash("sha256").update(JSON.stringify(schritte)).digest("hex");
 
 const VOR_ETAGS = new WeakMap();
-/** W30: JSON + 32-Hex-Abdruck je nachweislich tief eingefrorenem Kern (WeakMap, max 4 MB JSON). */
+/** W30/ID-85: JSON + 32-Hex-Abdruck je nachweislich tief eingefrorenem Kern (WeakMap).
+    Obergrenze als konservative UTF-16-Byte-Abschätzung (`json.length * 2`), gekoppelt an `geteiltGrenzeBytes()` (max. 24 MB). */
 const KERN_JSON_CACHE = new WeakMap();
-const KERN_JSON_CACHE_MAX = 4 * 1024 * 1024;
+const KERN_JSON_CACHE_BYTES_MAX = 24 * 1024 * 1024;
+const kernJsonPasst = (json) => typeof json === "string"
+  && json.length * 2 <= Math.min(KERN_JSON_CACHE_BYTES_MAX, Math.floor(geteiltGrenzeBytes()));
 const HASH_STUECK_ZEICHEN = 131072;
 
 /**
  * Prüft eng und fail-closed, ob zwei JSON-Werte (z. B. neu zerlegter Kern und gespeicherter tief eingefrorener Kern)
  * identische Struktur, Prototypen, Schlüsselfolge und Werte (Object.is) besitzen; teilt bei === in O(1).
  */
-function wertStrukturGleich(a, b, tiefe = 0, budget = { n: 2000 }) {
+function wertStrukturGleich(a, b, tiefe = 0, budget = { n: 20000 }) {
   if (Object.is(a, b)) return true;
   if (tiefe > 6 || --budget.n < 0 || !a || !b || typeof a !== "object" || typeof b !== "object") return false;
   if (typeof a.toJSON === "function" || typeof b.toJSON === "function") return false;
@@ -477,6 +480,22 @@ function wertStrukturGleich(a, b, tiefe = 0, budget = { n: 2000 }) {
     if (k !== kb[i] || !wertStrukturGleich(a[k], b[k], tiefe + 1, budget)) return false;
   }
   return true;
+}
+
+/** W30/ID-85: Kanonisiert einen strukturell identischen Kern auf den tief eingefrorenen gespeicherten Kern
+    und nutzt/befüllt KERN_JSON_CACHE (WeakMap, Byte-Deckel über kernJsonPasst). Fail-closed bei jedem Unterschied. */
+function kernVorbereiten(kernNeu, kernAlt) {
+  if (kernNeu !== kernAlt && istTiefGefroren(kernAlt) && wertStrukturGleich(kernNeu, kernAlt)) {
+    kernNeu = kernAlt;
+  }
+  const kernCache = istTiefGefroren(kernNeu) ? KERN_JSON_CACHE.get(kernNeu) : null;
+  if (kernCache) return { kern: kernNeu, json: kernCache.json, abd: kernCache.abd };
+  const json = JSON.stringify(kernNeu);
+  const abd = createHash("sha256").update(json ?? "undefined").digest("hex").slice(0, 32);
+  if (istTiefGefroren(kernNeu) && kernJsonPasst(json)) {
+    KERN_JSON_CACHE.set(kernNeu, { json, abd });
+  }
+  return { kern: kernNeu, json, abd };
 }
 
 async function sha256TeileAsync(teile, prefix = "", sep = "", suffix = "") {
@@ -1489,8 +1508,8 @@ async function gespeicherterStand(store, raum, neuerBestand, zNeu, abdNeu, abdAl
 }
 
 /** Fingerabdrücke aller Scherben eines zerlegten Bestands. */
-async function abdruecke(zerlegt) {
-  const aus = { kern: kernAbdruck(zerlegt.kern) };
+async function abdruecke(zerlegt, kernAbdVorab = null) {
+  const aus = { kern: kernAbdVorab ?? kernAbdruck(zerlegt.kern) };
   for (const [id, s] of zerlegt.scherben) aus[id] = await abdruckH(s);
   return aus;
 }
@@ -1771,7 +1790,12 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
     neuerBestand = ruheFortschreiben(altbestand || null, neuerBestand, betriebstag());
   }
   let zNeu = await zerlegenH(neuerBestand);
-  let abdNeu = await abdrueckeVon(zNeu, info);
+  let vorKern = null;
+  if (kernMeta && merk.alt) {
+    vorKern = kernVorbereiten(zNeu.kern, merk.alt);
+    zNeu.kern = vorKern.kern;
+  }
+  let abdNeu = await abdrueckeVon(zNeu, info, vorKern ? vorKern.abd : null);
 
   /* --- Erster Schreibvorgang oder Übernahme eines unzerlegten Betriebs --- */
   if (!kernMeta) {
@@ -1875,6 +1899,7 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
         neuerBestand = { ...neuerBestand, mandanten: neuerBestand.mandanten.map((x) => (eintragen.has(x)
           ? korrekturMitwirkendeEintragen(x, kontext.person, eintragen.get(x)) : x)) };
         zNeu = await zerlegenH(neuerBestand);
+        vorKern = null;
         abdNeu = await abdrueckeVon(zNeu, info);
       }
     }
@@ -1884,7 +1909,7 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   if (erwarteterStand === null || erwarteterStand === undefined
       || String(erwarteterStand) === String(aktuellerStand)) {
     return schreibeAlles(store, raum, zNeu, abdNeu, aktuellerStand + 1, durch,
-      { nurDiese: abweichende(abdAktuell, abdNeu), abdVorher: abdAktuell, epoche, aufraeumenVoll: wiederanlauf, vorher: merk.alt });
+      { nurDiese: abweichende(abdAktuell, abdNeu), abdVorher: abdAktuell, epoche, aufraeumenVoll: wiederanlauf, vorher: merk.alt, vorKern });
   }
 
   /* --- Der Stand ist veraltet: Drei-Wege-Abgleich --- */
@@ -2021,8 +2046,10 @@ async function schreibeAlles(store, raum, zerlegt, abd, neuerStand, durch, opt =
   schritte.push({ art: "setzen", schluessel: STAND(raum, neuerStand), wert: { abdruecke: abd, zeit, durch } });
   schritte.push({ art: "setzen", schluessel: STAND_ZEIGER(raum), wert: { nr: neuerStand, zeit, epoche } });
 
+  const vorKernPasst = !!(opt.vorKern && opt.vorKern.kern === zerlegt.kern && opt.vorKern.json !== undefined);
+  if (vorKernPasst) VOR_ETAGS.set(schritte, [`"${opt.vorKern.abd}"`]);
   schreiberMerken(raum, neuerStand, zeit);
-  await festschreiben(store, raum, schritte, neuerStand, zeit, opt.aufraeumenVoll);
+  await festschreiben(store, raum, schritte, neuerStand, zeit, opt.aufraeumenVoll, vorKernPasst ? [opt.vorKern.json] : null);
   await einschraenkungenFesthalten(store, raum, opt.vorher, zerlegt.kern);
 
   /* Der unzerlegte Altbestand hat ausgedient, sobald der Kern steht. Er
@@ -2437,26 +2464,12 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   const neuerStand = stand + 1;
   const zeit = new Date().toISOString();
   /* Wirkungsbeginn je Betrieb (E-9): wie im vollen Weg aus dem gespeicherten Kern übernommen oder festgeschrieben. */
-  let kernNeu = ruheFortschreiben(kernRoh.data, betriebsfolgeFortschreiben(kernRoh.data,
+  const kernRohNeu = ruheFortschreiben(kernRoh.data, betriebsfolgeFortschreiben(kernRoh.data,
     wirkungsbeginnFestschreiben(kernRoh.data, kern || kernRoh.data,
       { durch: merk && typeof nachweisDurch === "string" && nachweisDurch ? nachweisDurch : durch, jetzt: zeit, raum })),
   betriebstag());
-  if (kernNeu !== kernRoh.data && istTiefGefroren(kernRoh.data) && wertStrukturGleich(kernNeu, kernRoh.data)) {
-    kernNeu = kernRoh.data;
-  }
-  const kernCache = istTiefGefroren(kernNeu) ? KERN_JSON_CACHE.get(kernNeu) : null;
-  const kernJson = kernCache ? kernCache.json : JSON.stringify(kernNeu);
-  let abdNeuWert;
-  if (kernCache) {
-    abdNeuWert = { ...abd, kern: kernCache.abd };
-  } else {
-    const abdNeu = { ...abd, kern: createHash("sha256").update(kernJson ?? "undefined").digest("hex").slice(0, 32) };
-    if (istTiefGefroren(kernNeu) && typeof kernJson === "string" && kernJson.length <= KERN_JSON_CACHE_MAX) {
-      KERN_JSON_CACHE.set(kernNeu, { json: kernJson, abd: abdNeu.kern });
-    }
-    abdNeuWert = abdNeu;
-  }
-  const abdNeu = abdNeuWert;
+  const { kern: kernNeu, json: kernJson, abd: kernAbd } = kernVorbereiten(kernRohNeu, kernRoh.data);
+  const abdNeu = { ...abd, kern: kernAbd };
   let geschrieben = abdNeu.kern !== abd.kern ? 1 : 0;
   /** @type {Array<{art: "setzen"|"loeschen", schluessel: string, wert?: any, metadata?: object}>} */
   const schritte = [{ art: "setzen", schluessel: kernSchluessel(raum), wert: kernNeu,

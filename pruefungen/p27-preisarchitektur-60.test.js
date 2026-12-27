@@ -1103,6 +1103,7 @@ describe("P27-1 Intelligence 2027, Migration § 32 & Preisverwaltung-Integrität
       expect(pj.pakete.liste.find((p) => p.id === id)?.stufe, id).toBe("buchbar");
     }
     expect(pj.pakete.liste.find((p) => p.id === "ambulante_pflege")).toMatchObject({ stufe: "buchbar", alsPreis: true });
-    expect(pj.pakete.liste.find((p) => p.id === "luftrettung")).toMatchObject({ stufe: "geplant", alsPreis: false });
+    // Z04 (2026-12-27): zurückgestellte Z1-Branchenpakete (z. B. luftrettung) nicht in öffentlicher website/preise.json
+    expect(pj.pakete.liste.find((p) => p.id === "luftrettung")).toBeUndefined();
   });
 });

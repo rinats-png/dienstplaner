@@ -31,6 +31,40 @@ const VERBOTENE_SCHLUESSEL = new Set([
   "kostenloseTage",
 ]);
 
+/* Z04 (CENTRIC-Produktentscheidungen.md): Diese 13 zurückgestellten Positionen werden auf der öffentlichen
+   Website weder beworben noch zur Buchung oder Abrechnung ausgewiesen (Freizeit und Sport war nie beauftragt). */
+export const Z04_ZURUECKGESTELLT = new Set([
+  "gastronomie",
+  "hotellerie",
+  "einzelhandel",
+  "reinigung",
+  "veranstaltung",
+  "freizeit_sport",
+  "transport_verkehr",
+  "feuerwehr",
+  "krankentransport",
+  "leitstellen",
+  "rettungsdienst",
+  "luftrettung",
+  "komplexe_bos",
+]);
+
+const istZ04Id = (v) => typeof v === "string" && Z04_ZURUECKGESTELLT.has(v.trim().toLowerCase());
+
+export function z04Filtern(pakete) {
+  return pakete && Array.isArray(pakete.liste)
+    ? {
+      ...pakete,
+      liste: pakete.liste.filter((p) => (
+        p && typeof p === "object"
+        && !istZ04Id(p.id)
+        && !istZ04Id(p.aliasVon)
+        && !istZ04Id(p.aliasFuer)
+      )),
+    }
+    : pakete;
+}
+
 function pruefeKeineLecks(obj, pfad = "root") {
   if (!obj || typeof obj !== "object") return;
   if (Array.isArray(obj)) {
@@ -95,7 +129,7 @@ export function websitePreisDatenAusSnapshot(snapshotDaten, freigabe = FREIGABE_
     _hinweis: "Erzeugt aus validiertem öffentlichem Preis-Snapshot (oeffentlichenSnapshotErstellen, buchungAktiv: false). Nicht von Hand ändern.",
     ...validiert,
     tarife: { stufe: freigabe.grundtarife, alsPreis: freigabe.grundtarife === "freigegeben" || freigabe.grundtarife === "buchbar", liste: validiert.tarife },
-    pakete: paketUmfangErgaenzen({
+    pakete: z04Filtern(paketUmfangErgaenzen({
       pakete: {
         liste: validiert.pakete.map((p) => ({
           ...p,
@@ -103,7 +137,7 @@ export function websitePreisDatenAusSnapshot(snapshotDaten, freigabe = FREIGABE_
           alsPreis: zustand(p.id) >= 4,
         })),
       },
-    }),
+    })),
     buchungAktiv: false,
   };
 }
@@ -118,7 +152,7 @@ export function websitePreisDaten(freigabe = FREIGABE_STAND, zustand = (id) => p
   pruefeKeineLecks(snapCheck);
   const w = websitePreise(freigabe, zustand);
   pruefeKeineLecks(w);
-  const pakete = paketUmfangErgaenzen(w);
+  const pakete = z04Filtern(paketUmfangErgaenzen(w));
   return {
     _hinweis: "Erzeugt mit node werkzeug/website-preise.mjs aus server/lib/preise.mjs (websitePreise, "
       + "FREIGABE_STAND, Paketzustand, Leistungszeilen) und dem Paketumfang der Registry. Nicht von Hand ändern.",

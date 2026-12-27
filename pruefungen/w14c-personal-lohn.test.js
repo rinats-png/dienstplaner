@@ -394,8 +394,8 @@ describe("W14-C 4: Lohnausgabe, Lohnvorbereitung, Zuschlagsbasis & DATEV-Export"
     const sitz = { rolle: "leitung", zugangRolle: "leitung", mandant: m, person: m.personen[0], db: { tarife: [] } };
     const html = renderToStaticMarkup(h(Lohnausgabe, { sitz, ym: "2026-11", akt: {} }));
     expect(html).toContain("ohne Personalnummer");
-    expect(html).toContain("Mehrarbeit (Zuwachs)");
-    expect(html).not.toContain("Mehrarbeit (Kontostand)");
+    expect(html).toContain("Mehrarbeit (Zuwachs, vorläufig)");
+    expect(html).not.toContain("Mehrarbeit (Kontostand");
   });
 
   it("exportDATEV zeigt Formatfehler auch beim Standard-Layout in der Rückfrage", () => {

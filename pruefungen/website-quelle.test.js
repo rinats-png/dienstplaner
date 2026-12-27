@@ -331,7 +331,7 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
       }
       expect(klartext(seiten["index.html"])).toContain("Geplantes Angebot zum Kundenstart");
       expect(klartext(seiten["branchen.html"])).toContain("Geplantes Angebot zum Kundenstart");
-      expect(klartext(seiten["preise.html"])).toContain("Im Rechner wählbar (geplantes Angebot)");
+      expect(klartext(seiten["preise.html"])).toContain("Branchenpakete sind als geplantes Angebot im Rechner wählbar");
       expect(klartext(seiten["preise.html"]), "Leistungszeilen in Vorbereitung gekennzeichnet").toMatch(/Kalender-Feed und Weckzeiten – in Vorbereitung/);
     } finally {
       rmSync(a, { recursive: true, force: true });

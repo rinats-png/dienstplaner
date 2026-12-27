@@ -21,6 +21,7 @@ import { lohnSchalter } from "../lib/lohn-schalter.js";
 import { MonatsKnopf } from "../komponenten/monatsknopf.jsx";
 import { ZeitkontenUebersicht } from "../komponenten/zeitkonten.jsx";
 import { UNBESTIMMT_WERT_LABEL } from "../../server/lib/tarifvorlagen.mjs";
+import { MEHRARBEIT_ANNAHMEN_HINWEIS } from "../../server/lib/lohnarten.mjs";
 
 const ZUSCHLAG_ANLASS = { nacht: "Nachtarbeit", sonntag: "Sonntag", feiertag: "Feiertag", samstag: "Samstag" };
 
@@ -199,9 +200,19 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
           </>} />
       </>)}
 
-      {reiter === "lohn" && <Lohnausgabe sitz={sitz} ym={ym} akt={akt} onOeffneKlaerung={oeffneKlaerung} />}
+      {reiter === "lohn" && (<>
+        <Hinweisband ton="warn" titel="Lohnart 1200 (Mehrarbeit, Kontostand, vorläufig)" style={{ marginBottom: 18 }}>
+          {MEHRARBEIT_ANNAHMEN_HINWEIS}
+        </Hinweisband>
+        <Lohnausgabe sitz={sitz} ym={ym} akt={akt} onOeffneKlaerung={oeffneKlaerung} />
+      </>)}
       {reiter === "stempel" && <StempelBefunde sitz={sitz} ym={ym} akt={akt} />}
-      {reiter === "zeitkonten" && <ZeitkontenUebersicht sitz={sitz} ym={ym} akt={akt} />}
+      {reiter === "zeitkonten" && (<>
+        <Hinweisband ton="warn" titel="Lohnart 1200 (Mehrarbeit, Kontostand, vorläufig)" style={{ marginBottom: 18 }}>
+          {MEHRARBEIT_ANNAHMEN_HINWEIS}
+        </Hinweisband>
+        <ZeitkontenUebersicht sitz={sitz} ym={ym} akt={akt} />
+      </>)}
       {reiter === "ausgleich" && (<>
         <Kennzahlen min={190} kacheln={[
           { label: "Über der Ausgleichsgrenze", wert: faellig.length, ton: faellig.length ? "warn" : "ok",

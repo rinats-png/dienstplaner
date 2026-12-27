@@ -96,6 +96,10 @@ describe("SURGE-W83 / W62 P1-01: BE-02 (2026-12-24) Klon, Entwurfs-Update, Snaps
     expect(be02Klon.creditZusatzpaket).toMatchObject({ id: "zusatz_500", preis: 15, apiBudgetErhoehung: 4 });
     expect(be02Klon.creditNachbuchungen).toEqual([
       { id: "zusatz_500", einheiten: 500, credits: 500, preis: 15, apiBudget: 4 },
+      { id: "nach_1000", einheiten: 1000, credits: 1000, preis: 25, apiBudget: 8 },
+      { id: "nach_2500", einheiten: 2500, credits: 2500, preis: 49, apiBudget: 20 },
+      { id: "nach_5000", einheiten: 5000, credits: 5000, preis: 89, apiBudget: 35 },
+      { id: "nach_10000", einheiten: 10000, credits: 10000, preis: 159, apiBudget: 70 },
     ]);
 
     /* 1. Entwurf von BE-02 erstellen (Default vorherigeVersion === AKTUELLE_PREISVERSION === 2026-12-24) */

@@ -264,12 +264,16 @@ test.describe("Website-Prüfsatz: Links, Pflichtseiten, Preise", () => {
     expect(w.paketSchalter, "Rechner-Schalter nur für buchbare Z5-Pakete").toEqual(Object.fromEntries(buchbar.map((id) => [id, ziele[id]])));
     expect([...buchbar].sort(), "genau 8 aktive Pakete sind Z5-buchbar").toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
     const geplant = q.pakete.liste.filter((x) => x.stufe !== "buchbar");
-    expect(geplant.length).toBeGreaterThan(0);
-    for (const p of geplant) {
-      expect(w.paketSchalter, `Z1-Paket ${p.id} ohne Rechner-Schalter`).not.toHaveProperty(p.id);
+    expect(geplant, "Z04: keine zurückgestellten geplant-Pakete in website/preise.json").toEqual([]);
+    const z04Ids = [
+      "gastronomie", "hotellerie", "einzelhandel", "reinigung", "veranstaltung",
+      "freizeit_sport", "transport_verkehr", "feuerwehr", "krankentransport",
+      "leitstellen", "rettungsdienst", "luftrettung", "komplexe_bos",
+    ];
+    for (const id of z04Ids) {
+      expect(q.pakete.liste.map((p) => p.id), `Z04-Paket ${id} nicht in website/preise.json`).not.toContain(id);
+      expect(w.paketSchalter, `Z04-Paket ${id} ohne Rechner-Schalter`).not.toHaveProperty(id);
     }
-    const text = klartext(readFileSync(path.join(wurzel, "preise.html"), "utf8"));
-    for (const p of q.pakete.liste.filter((x) => x.stufe !== "buchbar" && x.hinweis)) expect(text, p.id).toContain(p.hinweis);
   });
 });
 

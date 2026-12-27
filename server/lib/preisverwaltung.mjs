@@ -640,7 +640,7 @@ function preisdatenStrukturPruefen(daten) {
   if (Array.isArray(daten.creditNachbuchungen)) {
     for (const nb of daten.creditNachbuchungen) {
       if (nb && nb.apiBudget !== undefined && nb.apiBudget !== null && !istErlaubtesBe02NachbuchungsBudget(nb)) {
-        return "Nachbuchungs-apiBudget muss null oder verbindlicher BE-02-Wert (+4 € für zusatz_500) bleiben (Gate geschlossen).";
+        return "Nachbuchungs-apiBudget muss null oder verbindlicher BE-02-Wert (4/8/20/35/70 €) bleiben (Gate geschlossen).";
       }
     }
   }

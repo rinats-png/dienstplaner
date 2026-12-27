@@ -96,7 +96,7 @@ import { berichtigungAnwenden, berichtigungenWirken, berichtigungenZurPerson, be
   from "../lib/modul-berichtigung.mjs";
 import { berichtigungFaktorFrisch } from "../lib/modul-berichtigung-faktor.mjs";
 import { dienstAm as dienstAmFach } from "../lib/fachpruefung.mjs";
-import { lohnartenSetzen, mehrarbeitFormDunkel, lohnartenEinlass } from "../lib/lohnarten.mjs";
+import { lohnartenSetzen, mehrarbeitFormDunkel, lohnartenEinlass, MEHRARBEIT_ANNAHMEN_HINWEIS } from "../lib/lohnarten.mjs";
 import { zuschlagsbasisSetzen, zuschlagsbasisDunkel } from "../lib/zuschlagsbasis.mjs";
 import { zuschlagsregelnSetzen, ohneZuschlagsverlauf } from "../lib/zuschlagsregeln.mjs";
 import { wirkungsbeginnServer, wirkungsRaumMerken } from "../lib/schichtmodell-sperre.mjs";
@@ -5476,7 +5476,7 @@ async function behandeln(req, context, ctx) {
         }
         /* Spur: nur die Schlüssel, keine Nummern oder Quellen. */
         await protokoll("schreiben", kL, "erfolg", `Lohnarten geändert: ${r.geaendert.join(", ")}`, wer);
-        return mitTarifHinweis(antwort({ ok: true, lohnarten: r.mandant.lohnarten, geaendert: r.geaendert, etag: ergL.stand || null }), tarifL);
+        return mitTarifHinweis(antwort({ ok: true, lohnarten: r.mandant.lohnarten, geaendert: r.geaendert, mehrarbeitHinweis: MEHRARBEIT_ANNAHMEN_HINWEIS, etag: ergL.stand || null }), tarifL);
       });
     }
 

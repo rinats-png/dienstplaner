@@ -1047,12 +1047,15 @@ const SURGE_W85_MAIN = [
       + '    const pr = `${i.abPreis ? "ab " : ""}${eurGanz(i.preis)} / Monat`;\n'
       + '    return `${i.name}: ${pr}${typeof cr === "number" ? ` (${zahlDe(cr)} Credits)` : ""}`;\n'
       + '  }).join(" · ");\n'
+      + '  const zusatz = w && w.creditZusatzpaket && typeof w.creditZusatzpaket.preis === "number"\n'
+      + '    ? `Zusatzpaket: ${eurGanz(w.creditZusatzpaket.preis)} je ${zahlDe(w.creditZusatzpaket.credits ?? w.creditZusatzpaket.einheiten)} Credits`\n'
+      + '    : "";\n'
       + '  const nachListe = (w && w.creditNachbuchungen && Array.isArray(w.creditNachbuchungen.liste) && w.creditNachbuchungen.liste.length)\n'
       + '    ? w.creditNachbuchungen.liste\n'
-      + '    : (w && w.creditZusatzpaket ? [w.creditZusatzpaket] : []);\n'
+      + '    : [];\n'
       + '  const nachText = nachListe.map((n) => `${eurGanz(n.preis)} je ${zahlDe(n.credits ?? n.einheiten)} Credits`).join(", ");\n'
       + '  const kennz = blockKennz(w && w.intelligence);\n'
-      + '  return `${stufenText}.${nachText ? ` Nachbuchung bei Bedarf: ${nachText}.` : ""}${kennz ? ` ${kennz}.` : ""}`;\n'
+      + '  return `${stufenText}.${zusatz ? ` ${zusatz}.` : ""}${nachText ? ` Einmal-Nachbuchung bei Bedarf (netto): ${nachText}.` : ""}${kennz ? ` ${kennz}.` : ""}`;\n'
       + '};\n\n'
       + '/** Kennzeichnung am Betrag (W14 M-2): „<Stufe> – noch nicht buchbar“ aus FREIGABE_STAND, wie auf der Website. */',
     '/** Kennzeichnung am Betrag (W14 M-2): „<Stufe> – noch nicht buchbar“ aus FREIGABE_STAND, wie auf der Website. */',
