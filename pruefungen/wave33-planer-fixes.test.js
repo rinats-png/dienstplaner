@@ -19,6 +19,8 @@ import { describe, it, expect } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { erfuellungsbericht, BERICHT_GRENZE } from "../server/lib/engine/erfuellungsbericht.mjs";
+import { planVerbessern, verbesserungNachrechnen, VERBESSERN_AUFWAND_GESAMT, VERBESSERN_PLANBEFUND_GESAMT } from "../server/lib/engine/planer-verbessern.mjs";
+import { engineNein } from "../server/lib/planer-verbessern-aktion.mjs";
 import { planbefundAufwandMonat, PLANBEFUND_GRENZE } from "../server/lib/engine/einsatz.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { auswertungSchalterSetzen } from "../src/lib/auswertung-schalter.js";
@@ -215,5 +217,217 @@ describe("Wave 33 · 22.02 Inline-Hinweis § 87 Abs. 1 Nr. 6 BetrVG in EinsatzNa
     } finally {
       auswertungSchalterSetzen({});
     }
+  });
+});
+
+describe("Wave 33+ · 20.01 planVerbessern 1000 MA Partitionierung & monolithische Begründung", () => {
+  it("partitioniert 1000 MA entkoppelt nach Einheiten, rechnet nach und weist einheitenübergreifende Änderungen fail-closed ab", () => {
+    const m = bauePartitionBetrieb(10, 100);
+    // Drei Ruhezeitkonflikte in drei verschiedenen Einheiten (S am Vortag, F am Tag)
+    const konf = [0, 1, 2].map((u) => {
+      const p = m.personen.find((x) => x.bereich === `E${String(u + 1).padStart(3, "0")}`);
+      m.abweichungen[`${p.id}|${YM}-06`] = "S";
+      m.abweichungen[`${p.id}|${YM}-07`] = "F";
+      return p;
+    });
+    const r = /** @type {any} */ (planVerbessern(m, YM, { heute: "2026-10-31" }));
+    expect(r.ok).toBe(true);
+    expect(r.partition).toEqual({ art: "einheiten", teile: 10, personen: 1000 });
+    expect(r.konflikte).toBe(3);
+    expect(r.aenderungen).toHaveLength(3);
+    expect(r.ungeprueft).toBe(0);
+    expect(r.aufwand.grenze).toBe(VERBESSERN_AUFWAND_GESAMT);
+    expect(r.aufwand.verbraucht).toBeLessThanOrEqual(VERBESSERN_AUFWAND_GESAMT);
+    expect(r.aufwand.planbefund.grenze).toBe(VERBESSERN_PLANBEFUND_GESAMT);
+
+    const ohneWirkung = r.aenderungen.map(({ wirkung, ...x }) => x);
+    const nr = /** @type {any} */ (verbesserungNachrechnen(m, YM, ohneWirkung, { heute: "2026-10-31" }));
+    expect(nr.ok).toBe(true);
+    expect(nr.wirkung.vorher.gesetz).toBe(3);
+    expect(nr.wirkung.nachher.gesetz).toBe(0);
+
+    // Gefälschter einheitenübergreifender Ersatz wird fail-closed abgewiesen
+    const fremd = { ...ohneWirkung[0], nachPersonId: konf[1].id };
+    expect(verbesserungNachrechnen(m, YM, [fremd], { heute: "2026-10-31" })).toEqual({
+      ok: false,
+      grund: "ergebnis_passt_nicht",
+      pruefung: "bestand",
+    });
+  }, 60_000);
+
+  it("liefert für nicht partitionierbare 1000-MA-Betriebe eine klare fail-closed Begründung ohne stilles Abschneiden", () => {
+    const m = bauePartitionBetrieb(1, 1000);
+    const r = /** @type {any} */ (planVerbessern(m, YM, { heute: "2026-10-31" }));
+    expect(r.ok).toBe(false);
+    expect(r.grund).toBe("aufwand");
+    expect(r.grundDetail).toBe("monolithisch_nicht_partitionierbar");
+    expect(r.basisAufwand).toBeGreaterThan(r.aufwand.grenze);
+    expect(r.aufwand.verbraucht).toBe(0);
+    expect(r.aufwand.ausgeschoepft).toBe(true);
+  });
+
+  it("meldet bei einem zu großen Teilbetrieb teilbetrieb_ueber_grenze (nicht monolithisch_nicht_partitionierbar) mit aggregiertem Aufwand", () => {
+    const m = bauePartitionBetrieb(2, 10);
+    // Einheit E001 auf 600 MA aufstocken, E002 bleibt bei 60 MA (entkoppelt partitionierbar, aber E001 > 1 Mio.)
+    const personen = [];
+    for (let i = 0; i < 600; i++) {
+      personen.push({
+        id: `big-${i}`,
+        vorname: "Testvorname",
+        nachname: "Testnachname",
+        geburtstag: "1985-05-05",
+        eintritt: "2020-01-01",
+        bereich: "E001",
+        zugehoerigkeit: [{ einheitId: "E001", ab: "2020-01-01" }],
+        wochenstunden: 40,
+        status: "aktiv",
+        imSchichtdienst: true,
+        qualifikationen: i % 2 === 0 ? ["qt"] : [],
+      });
+    }
+    for (let i = 0; i < 60; i++) {
+      personen.push({
+        id: `small-${i}`,
+        vorname: "Testvorname",
+        nachname: "Testnachname",
+        geburtstag: "1985-05-05",
+        eintritt: "2020-01-01",
+        bereich: "E002",
+        zugehoerigkeit: [{ einheitId: "E002", ab: "2020-01-01" }],
+        wochenstunden: 40,
+        status: "aktiv",
+        imSchichtdienst: true,
+        qualifikationen: i % 2 === 0 ? ["qt"] : [],
+      });
+    }
+    m.personen = personen;
+    const r = /** @type {any} */ (planVerbessern(m, YM, { heute: "2026-10-31" }));
+    expect(r.ok).toBe(false);
+    expect(r.grund).toBe("aufwand");
+    expect(r.grundDetail).toBe("teilbetrieb_ueber_grenze");
+    expect(r.basisAufwand).toBeUndefined();
+    expect(r.aufwand.grenze).toBe(2_000_000);
+    expect(r.aufwand.verbraucht).toBe(0);
+    expect(r.aufwand.ausgeschoepft).toBe(true);
+  });
+
+  it("begrenzt den kumulativen Aufwand bei >10 Einheiten auf VERBESSERN_AUFWAND_GESAMT / VERBESSERN_PLANBEFUND_GESAMT", () => {
+    // 14 entkoppelte Einheiten × 100 MA mit je 21 Ruhezeitkonflikten (~900k je Einheit -> Gesamt > 10 Mio.)
+    const m = bauePartitionBetrieb(14, 100);
+    for (let u = 0; u < 14; u++) {
+      const eid = `E${String(u + 1).padStart(3, "0")}`;
+      const ps = m.personen.filter((x) => x.bereich === eid);
+      for (let k = 0; k < 21; k++) {
+        const tag = `${YM}-${String(2 + k).padStart(2, "0")}`;
+        const vortag = `${YM}-${String(1 + k).padStart(2, "0")}`;
+        const p = ps[k];
+        m.abweichungen[`${p.id}|${vortag}`] = "S";
+        m.abweichungen[`${p.id}|${tag}`] = "F";
+      }
+    }
+    const r = /** @type {any} */ (planVerbessern(m, YM, { heute: "2026-10-31" }));
+    expect(r.ok).toBe(false);
+    expect(r.grund).toBe("aufwand");
+    expect(r.grundDetail).toBe("aufwand_basis_ueber_grenze");
+    expect(r.aufwand.grenze).toBe(VERBESSERN_AUFWAND_GESAMT);
+    expect(r.aufwand.planbefund.grenze).toBe(VERBESSERN_PLANBEFUND_GESAMT);
+    expect(r.basisAufwand).toBeGreaterThan(r.aufwand.grenze);
+    expect(r.aufwand.verbraucht).toBeLessThanOrEqual(r.aufwand.grenze);
+    expect(r.aufwand.ausgeschoepft).toBe(true);
+
+    // Auch verbesserungNachrechnen deckelt über VERBESSERN_AUFWAND_GESAMT / VERBESSERN_PLANBEFUND_GESAMT fail-closed
+    const mPb = bauePartitionBetrieb(12, 100);
+    const viele = [];
+    for (let u = 0; u < 12; u++) {
+      const eid = `E${String(u + 1).padStart(3, "0")}`;
+      const ps = mPb.personen.filter((x) => x.bereich === eid);
+      for (let k = 0; k < 20; k++) {
+        const p = ps[k];
+        const q = ps[50 + k];
+        const d = `${YM}-${String(2 + (k % 20)).padStart(2, "0")}`;
+        viele.push({ typ: "ersetzen", datum: d, dienstId: "F", vonPersonId: p.id, nachPersonId: q.id, grund: "ruhezeit" });
+      }
+    }
+    const nrPb = /** @type {any} */ (verbesserungNachrechnen(mPb, YM, viele, { heute: "2026-10-31" }));
+    expect(nrPb.ok).toBe(false);
+  }, 60_000);
+
+  it("behandelt gekappt (>500 Änderungen) ohne Teil-tageswunsch, ohne fremde blockiert/angeheftet und ohne Doppelzählung", () => {
+    // 60 entkoppelte Einheiten × 2 MA (120 MA >= 120, maxFolge=1), je 10 disjunkte Ruhezeitkonflikte = 600 > 500
+    const m = bauePartitionBetrieb(60, 2, { maxFolge: 1 });
+    m.einheiten.forEach((e) => { e.bedarf = { F: TAEGLICH(0), S: TAEGLICH(0) }; });
+    m.dienstarten.forEach((d) => { d.mindest = TAEGLICH(0); d.mindestQual = {}; });
+    m.angeheftet = {};
+    m.wuensche = [];
+    for (let u = 0; u < 60; u++) {
+      const eid = `E${String(u + 1).padStart(3, "0")}`;
+      const ps = m.personen.filter((x) => x.bereich === eid);
+      for (let k = 0; k < 10; k++) {
+        const day = 2 + k * 3;
+        const d = `${YM}-${String(day).padStart(2, "0")}`;
+        const v = `${YM}-${String(day - 1).padStart(2, "0")}`;
+        m.abweichungen[`${ps[0].id}|${v}`] = "S";
+        m.abweichungen[`${ps[0].id}|${d}`] = "F";
+      }
+      // Tageswunsch in allen Einheiten; angehefteter Konflikt nur in der letzten Einheit (die gekappt wird)
+      m.wuensche.push({ personId: ps[1].id, datum: `${YM}-10`, art: "moechte" });
+    }
+    const letztePs = m.personen.filter((x) => x.bereich === "E060");
+    m.angeheftet[`${letztePs[0].id}|${YM}-02`] = { am: "2026-10-30T10:00:00.000Z", vonRolle: "leitung" };
+    const r = /** @type {any} */ (planVerbessern(m, YM, { heute: "2026-10-31" }));
+    expect(r.ok).toBe(true);
+    expect(r.aenderungen.length).toBe(500);
+    expect(r.konflikte).toBe(600);
+    expect(r.ungeprueft).toBe(100);
+    expect(r.aufwand.ausgeschoepft).toBe(true);
+    expect(r.angeheftet).toBe(0);
+    expect(r.blockiert).toBe(0);
+    expect(r.tageswunsch).toEqual({ status: "nicht-bewertbar", grund: "aufwand", personen: 60 });
+    expect(r.aenderungen.length + r.ungeprueft + r.unveraendert + r.mitgeloest).toBe(r.konflikte);
+  }, 60_000);
+
+  it("fällt bei archivierter Dienstart im Nachbarmonat, mit mindest>0 oder zugehoerigkeit.ab in der Umgebung fail-closed auf unpartitioniert zurück", () => {
+    const base = () => bauePartitionBetrieb(2, 65); // 130 MA >= 120
+
+    // (1) Archivierte Dienstart nur im Nachbarmonat (innerhalb umgebung ±7..31 Tage)
+    const mNachbar = base();
+    mNachbar.dienstarten.push({ id: "ALT", name: "Alt", kurz: "A", archiviert: true, mindest: TAEGLICH(0) });
+    mNachbar.abweichungen[`${mNachbar.personen[0].id}|2026-10-28`] = "ALT";
+    const r1 = /** @type {any} */ (planVerbessern(mNachbar, YM, { heute: "2026-10-31" }));
+    expect(r1.ok).toBe(true);
+    expect(r1.partition).toBeUndefined();
+
+    // (2) Archivierte Dienstart mit mindest > 0
+    const mMind = base();
+    mMind.dienstarten.push({ id: "ALT2", name: "Alt2", kurz: "A2", archiviert: true, mindest: { mo_do: 1, fr: 0, sa: 0, so: 0 } });
+    const r2 = /** @type {any} */ (planVerbessern(mMind, YM, { heute: "2026-10-31" }));
+    expect(r2.ok).toBe(true);
+    expect(r2.partition).toBeUndefined();
+
+    // (3) zugehoerigkeit[].ab innerhalb des Umgebungsfensters (vor dem Monat, aber in umgebung)
+    const mZug = base();
+    mZug.personen[0].zugehoerigkeit = [
+      { einheitId: "E001", ab: "2020-01-01" },
+      { einheitId: "E002", ab: "2026-10-28" },
+    ];
+    const r3 = /** @type {any} */ (planVerbessern(mZug, YM, { heute: "2026-10-31" }));
+    expect(r3.ok).toBe(true);
+    expect(r3.partition).toBeUndefined();
+  });
+
+  it("reicht erlaubte grundDetail und basisAufwand über engineNein whitelist-gesichert weiter", () => {
+    const mono = engineNein({ ok: false, grund: "aufwand", grundDetail: "monolithisch_nicht_partitionierbar", basisAufwand: 1757000 });
+    expect(mono.status).toBe(422);
+    expect(mono.daten).toMatchObject({ ok: false, code: "aufwand-erschoepft", grundDetail: "monolithisch_nicht_partitionierbar", basisAufwand: 1757000 });
+
+    const teil = engineNein({ ok: false, grund: "aufwand", grundDetail: "teilbetrieb_ueber_grenze" });
+    expect(teil.status).toBe(422);
+    expect(teil.daten).toMatchObject({ ok: false, code: "aufwand-erschoepft", grundDetail: "teilbetrieb_ueber_grenze" });
+    expect(teil.daten.basisAufwand).toBeUndefined();
+
+    const fremd = engineNein({ ok: false, grund: "aufwand", grundDetail: "freitext-verboten", basisAufwand: -1 });
+    expect(fremd.status).toBe(422);
+    expect(fremd.daten.grundDetail).toBeUndefined();
+    expect(fremd.daten.basisAufwand).toBeUndefined();
   });
 });
