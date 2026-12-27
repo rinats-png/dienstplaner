@@ -335,14 +335,18 @@ describe("SURGE-W47: WCAG 2.2 AA Härtungen (W17 P2-02/P3-01/P3-02, W59 P1/P3) &
       const heroBranchen = start.match(/<div class="hero-branchen">([\s\S]*?)<\/div>/)?.[1] ?? "";
       expect([...heroBranchen.matchAll(/<li>/g)].length, "Hero-Liste enthält exakt die 8 Z5-Branchenpakete").toBe(8);
       expect(heroBranchen).not.toContain("Geplantes Branchenpaket für");
-      expect(start).toContain("acht Pakete mit Zustand 5 im Rechner, 13 weitere Branchenpakete ehrlich in Vorbereitung.");
+      expect(start).toContain("acht Pakete mit Zustand 5 im Rechner.");
+      expect(start).not.toContain("13 weitere Branchenpakete");
       expect(start).not.toContain("Ein Rechenkern, vier Branchenpakete");
       expect(start).not.toContain("vier Pakete mit Zustand 5 im Rechner");
 
       const branchen = readFileSync(join(r.out, "branchen.html"), "utf8");
-      expect(branchen).toContain("Acht Branchenpakete in drei Kategorien");
-      expect(branchen).toContain("13 weitere Branchenpakete sind ehrlich als „In Vorbereitung“ gekennzeichnet.");
-      expect(branchen).toContain("13 weitere geplante Branchenpakete (noch nicht buchbar)");
+      expect(branchen).toContain("Die acht Branchenpakete sind Teil des geplanten Angebots zum Kundenstart");
+      expect(branchen).not.toContain("weitere-branchen");
+      expect(branchen).not.toContain("13 weitere");
+      for (const z04 of ["Gastronomie", "Hotellerie", "Einzelhandel", "Veranstaltung", "Freizeit und Sport", "Transport und Verkehr", "Feuerwehr", "Krankentransport", "Leitstellen", "Luftrettung", "Komplexe BOS"]) {
+        expect(branchen, `Z04 ${z04} darf nicht beworben werden`).not.toContain(z04);
+      }
 
       const ds = readFileSync(join(r.out, "datenschutz.html"), "utf8");
       expect(ds).toContain('<h2 id="avv">6. Die Anwendung CENTRIC</h2>');

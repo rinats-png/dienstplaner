@@ -207,6 +207,7 @@ WACHSTUM_BLOCK = block("wachstumsschutz")
 ADDONS_BLOCK = block("addons")
 SUPPORT_BLOCK = block("support")
 INTEL_BLOCK = block("intelligence")
+ZUSATZ_PAKET_BLOCK = block("creditZusatzpaket")
 NACHBUCH_BLOCK = block("creditNachbuchungen")
 SERVICES_BLOCK = block("services")
 INTEL_WARN = PREISQUELLE.get("intelligenceWarnstufen") or []
@@ -534,28 +535,14 @@ PAKETE = [
               "Übergabeprotokoll (entspricht Krankenhaus)."),
     dict(id="industrie", name="Industrie und Anlagen",
          kurz="Anlagenbindung, Maschinenqualifikationen, Kontischichtmodelle mit Stufenversatz."),
-    # Geplante Branchenpakete 2027 (Zustand 1 — fail-closed ohne Schalter).
-    dict(id="gastronomie", name="Gastronomie", kurz="Geplantes Branchenpaket für Schichtbetriebe in der Gastronomie."),
-    dict(id="hotellerie", name="Hotellerie", kurz="Geplantes Branchenpaket für Hotel- und Beherbergungsbetriebe."),
-    dict(id="einzelhandel", name="Einzelhandel", kurz="Geplantes Branchenpaket für Filial- und Verkaufsplanung."),
-    dict(id="reinigung", name="Reinigung", kurz="Geplantes Branchenpaket für Objekt- und Gebäudereinigung."),
-    dict(id="veranstaltung", name="Veranstaltung", kurz="Geplantes Branchenpaket für Event- und Veranstaltungsdienstleister."),
-    dict(id="freizeit_sport", name="Freizeit und Sport", kurz="Geplantes Branchenpaket für Freizeit-, Bäder- und Sportbetriebe."),
     dict(id="ambulante_pflege", name="Ambulante Pflege",
          kurz="Schicht-/Tourenrahmenplanung ohne Patienten-Klardaten (Versorgungsgebiete, Zeitfenster, Fahrzeitpuffer, Sollbesetzung, Pflichtqualifikationen), "
               "Pflegequalifikationen, Geteilte Dienste, Fachkraftquote (betrieblich konfigurierbar) und Übergabeprotokoll."),
     dict(id="logistik", name="Logistik",
          kurz="Lager- und Verladewellenplanung, Anlagenbindung, Maschinenqualifikationen und Kontischichtmodelle "
               "(manuelle Tachograf-Prüfung nach VO (EG) Nr. 561/2006 / FPersV im Kern; keine automatische &gt; 2,5 t-Geltungsbereichsprüfung)."),
-    dict(id="transport_verkehr", name="Transport und Verkehr", kurz="Geplantes Branchenpaket für Transport- und Verkehrsbetriebe."),
     dict(id="werk_objektschutz", name="Werk- und Objektschutz", kurz="Revierkontrolle & Werkschutz, objektbezogene Posten, Wachbuch und Objektbericht."),
     dict(id="komplexe_wechselschicht", name="Komplexe Wechselschicht", kurz="Komplexe Wechselschichtmodelle, Kontischichtmodelle, Bereitschaftsdienst und Rotationen."),
-    dict(id="feuerwehr", name="Feuerwehr", kurz="Geplantes Branchenpaket für Berufs- und Werkfeuerwehren."),
-    dict(id="krankentransport", name="Krankentransport", kurz="Geplantes Branchenpaket für den Krankentransport."),
-    dict(id="leitstellen", name="Leitstellen", kurz="Geplantes Branchenpaket für Leitstellen."),
-    dict(id="rettungsdienst", name="Rettungsdienst", kurz="Geplantes Branchenpaket für den Rettungsdienst."),
-    dict(id="luftrettung", name="Luftrettung", kurz="Geplantes Branchenpaket für die Luftrettung."),
-    dict(id="komplexe_bos", name="Komplexe BOS", kurz="Geplantes Branchenpaket für komplexe BOS-Organisationen."),
 ]
 
 
@@ -672,7 +659,7 @@ def paket_branchen_desc():
         return ("Branchenpakete für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen "
                 "sind noch nicht buchbar. Ein Rechenkern, fachliche Erweiterungen darüber.")
     if not offen:
-        return ("Branchenpakete für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen. "
+        return ("Acht Branchenpakete in den Kategorien Standard, Professional und Specialized. "
                 "Ein Rechenkern, fachliche Erweiterungen darüber.")
     return ("Branchenpakete in den Kategorien Standard, Professional und Specialized: "
             f"{len(frei)} im Rechner wählbar, {len(offen)} in Vorbereitung.")
@@ -1560,7 +1547,7 @@ seiten["index.html"] = dict(
                 + (f"{_wort_zahl(len(_BUCHBARE_PAKETE))} Pakete mit Zustand 5 im Rechner, "
                    f"{len(_GEPLANTE_PAKETE)} weitere Branchenpakete ehrlich in Vorbereitung."
                    if _BUCHBARE_PAKETE and _GEPLANTE_PAKETE
-                   else "acht Pakete mit Zustand 5 im Rechner, weitere Branchenpakete ehrlich in Vorbereitung.")) +
+                   else f"{_wort_zahl(len(_BUCHBARE_PAKETE))} Pakete mit Zustand 5 im Rechner.")) +
       '<ul class="pakete-liste">' + "".join(
           f'<li><h3><a href="branchen.html#{p["id"]}">{p["name"]}</a></h3><p>{p["kurz"]}</p>'
           + (f'<p class="pl-preis"><span class="pl-betrag">+ {euro(paket_preis(p))}</span>'
@@ -1570,7 +1557,9 @@ seiten["index.html"] = dict(
           + '</li>'
           for p in PAKETE if paket_buchbar(p)) + "</ul>"
       + f'<p class="pl-stand">Stand der Pakete: {paket_stand_satz()}. '
-        '<a href="branchen.html#weitere-branchen">Alle drei Kategorien ansehen</a>.</p>',
+        + ('<a href="branchen.html#weitere-branchen">Alle drei Kategorien ansehen</a>.'
+           if _GEPLANTE_PAKETE else '<a href="branchen.html">Alle drei Kategorien ansehen</a>.')
+        + '</p>',
       "", "branchen-start")}
 
 {sect(f'''<div class="split split-preis">
@@ -1901,6 +1890,16 @@ def intelligence_abschnitt():
         + '</article>'
         for t in liste if isinstance(t, dict) and zahl(t.get("preis")) is not None
     )
+    zp_html = ""
+    zp_preis = zahl(ZUSATZ_PAKET_BLOCK.get("preis"))
+    zp_einh = zahl(ZUSATZ_PAKET_BLOCK.get("einheiten"))
+    if zp_preis is not None and zp_einh is not None:
+        zp_kz = kennzeichnung(ZUSATZ_PAKET_BLOCK)
+        zp_html = (
+            '<p class="klein"><strong>Laufendes Zusatzpaket (getrennt von Einmal-Nachbuchungen):</strong> '
+            + f'{int(zp_einh):,} KI-Einheiten/Monat für <strong>{euro_de(zp_preis)} netto/Monat</strong>'.replace(",", ".")
+            + (f" ({zp_kz})" if zp_kz else "") + ".</p>"
+        )
     nb_liste = NACHBUCH_BLOCK.get("liste", [])
     nb_html = ""
     if nb_liste:
@@ -1909,17 +1908,18 @@ def intelligence_abschnitt():
             for n in nb_liste if isinstance(n, dict) and zahl(n.get("einheiten")) is not None and zahl(n.get("preis")) is not None
         )
         nb_html = (
-            '<div class="tabelle-w" tabindex="0" role="region" aria-label="KI-Nachbuchungen">'
-            '<table class="tab"><thead><tr><th>Freiwillige Nachbuchung</th><th>Einmalpreis</th></tr></thead>'
+            '<div class="tabelle-w" tabindex="0" role="region" aria-label="Einmalige KI-Nachbuchungen">'
+            '<table class="tab"><thead><tr><th>Einmalige Nachbuchung (vom Paket getrennt)</th><th>Einmalpreis</th></tr></thead>'
             f'<tbody>{nb_zeilen}</tbody></table></div>'
         )
     warn = "/".join(f"{int(w)} %" for w in INTEL_WARN) if INTEL_WARN else "75/90/100 %"
     return sect(
         kopfzeile("Intelligence", "Freiwillige KI-Erweiterungen — ohne KI-Nutzerlizenz",
-                  f"Frei kombinierbar mit jedem Tarif. Warnung bei {warn} Verbrauch, keine automatische Nachbuchung, "
-                  "keine Blockade der regulären Dienstplanung. Regelbasierte Prüfungen bleiben ohne Intelligence nutzbar.")
-        + f'<div class="intel-grid">{karten}</div>{nb_html}'
-        + hinweis_satz(INTEL_BLOCK, NACHBUCH_BLOCK, vorne="Stand der Intelligence-Beträge:"),
+                  f"Frei kombinierbar mit jedem Tarif. Warnung bei {warn} Verbrauch, keine automatische "
+                  "kostenpflichtige Nachbuchung oder eigenmächtige Erhöhung, keine Blockade der regulären "
+                  "Dienstplanung. Regelbasierte Prüfungen bleiben ohne Intelligence nutzbar.")
+        + f'<div class="intel-grid">{karten}</div>{zp_html}{nb_html}'
+        + hinweis_satz(INTEL_BLOCK, ZUSATZ_PAKET_BLOCK, NACHBUCH_BLOCK, vorne="Stand der Intelligence-Beträge:"),
         "", "intelligence")
 
 
@@ -2098,10 +2098,11 @@ def preis_faq_liste():
     warn = "/".join(f"{int(w)} %" for w in INTEL_WARN) if INTEL_WARN else "75/90/100 %"
     anr = euro_de(INKL_ANRECHNUNG) if INKL_ANRECHNUNG is not None else ""
     ver = PREISQUELLE.get("version", "2026-12-24")
-    std_p = next((zahl(x.get("preis")) for x in _PAKETE["liste"] if x.get("kategorie") == "standard" and zahl(x.get("preis")) is not None), None)
-    pro_p = next((zahl(x.get("preis")) for x in _PAKETE["liste"] if x.get("kategorie") == "professional" and zahl(x.get("preis")) is not None), None)
-    spec_ps = [zahl(x.get("preis")) for x in _PAKETE["liste"] if x.get("kategorie") == "specialized" and zahl(x.get("preis")) is not None]
-    spec_txt = f"{euro_de(min(spec_ps))} bis {euro_de(max(spec_ps))}" if spec_ps else ""
+    aktiv_ids = {p["id"] for p in PAKETE}
+    std_p = next((zahl(x.get("preis")) for x in _PAKETE["liste"] if x.get("id") in aktiv_ids and x.get("kategorie") == "standard" and zahl(x.get("preis")) is not None), None)
+    pro_p = next((zahl(x.get("preis")) for x in _PAKETE["liste"] if x.get("id") in aktiv_ids and x.get("kategorie") == "professional" and zahl(x.get("preis")) is not None), None)
+    spec_ps = [zahl(x.get("preis")) for x in _PAKETE["liste"] if x.get("id") in aktiv_ids and x.get("kategorie") == "specialized" and zahl(x.get("preis")) is not None]
+    spec_txt = (euro_de(min(spec_ps)) if min(spec_ps) == max(spec_ps) else f"{euro_de(min(spec_ps))} bis {euro_de(max(spec_ps))}") if spec_ps else ""
     spec_kz = next((kennzeichnung(paket_info(p["id"])) for p in PAKETE if p["id"] in ("klinik", "sicherheit", "pflege", "industrie") and not paket_buchbar(p)), "")
     if not spec_kz:
         spec_kz = next((kennzeichnung(paket_info(p["id"])) for p in PAKETE if not paket_buchbar(p)), "")
@@ -2127,7 +2128,7 @@ def preis_faq_liste():
          f"Beispiel: {euro_de(b_preis)} + {euro_de(z_st)} = {euro_de(b_preis + z_st)}"
          + (f" · {TARIF_KENNZ}" if TARIF_KENNZ else "") + ")."),
         ("Sind Branchenpakete separat buchbar?",
-         f"Standard-Pakete (u. a. Pflege/Pflegeeinrichtungen und Ambulante Pflege) kosten {euro_de(std_p) if std_p is not None else ''}, "
+         f"Standard-Pakete (Pflege/Pflegeeinrichtungen und Ambulante Pflege) kosten {euro_de(std_p) if std_p is not None else ''}, "
          f"Professional {euro_de(pro_p) if pro_p is not None else ''}, Specialized {spec_txt} netto/Monat"
          + (f" ({spec_kz})" if spec_kz else "")
          + f"; bei Enterprise ({_N_INKL} inkl.) und Corporate ({_N_INKL_CORP} inkl.) Anrechnung bis {anr} je Inklusivplatz. "
@@ -2237,7 +2238,7 @@ seiten["preise.html"] = dict(
     + (kennz_html(paket_info(p["id"])) if not paket_buchbar(p) else "")
     + f'<p>{p["kurz"]}</p>'
     f'<a class="paket-verweis" href="branchen.html#{p["id"]}" aria-label="Zum Paket {p["name"]}">Zum Paket</a></article>' for p in _BUCHBARE_PAKETE)}</div>
-<p class="klein">{paket_hinweis_enterprise()} <a href="branchen.html#weitere-branchen">{len(_GEPLANTE_PAKETE)} weitere geplante Branchenpakete (in Vorbereitung)</a>.</p>''', "sect-hell")}
+<p class="klein">{paket_hinweis_enterprise()}{f' <a href="branchen.html#weitere-branchen">{len(_GEPLANTE_PAKETE)} weitere geplante Branchenpakete (in Vorbereitung)</a>.' if _GEPLANTE_PAKETE else ''}</p>''', "sect-hell")}
 
 {sect(kopfzeile("Leistungsumfang", "Was die Anwendung mitbringt") +
       '''<div class="grid-3">
@@ -2947,8 +2948,7 @@ Kostenpflichtige Online-Buchung ist derzeit deaktiviert; Jahresvorauszahlung und
 (60 Tage frei, dann 20 % für 12 Monate) nicht kombinierbar.</p>
 
 <h2>§ 5 Laufzeit und Kündigung</h2>
-<p>Unbestimmte Zeit, Kündigung in Textform ein Monat zum Monatsende (nach Jahresvorauszahlung
-monatliche Fortsetzung). Außerordentliche Kündigung sowie zwingende Rechte nach dem EU Data
+<p>Monatsvertrag zum Monatsende kündbar; Jahresvorauszahlung für 12 Monate, danach monatliche Fortsetzung zum regulären Preis, sofern keine Kündigung oder ausdrückliche erneute Jahresbuchung vorliegt. Außerordentliche Kündigung sowie zwingende Rechte nach dem EU Data
 Act (VO (EU) 2023/2854), soweit anwendbar, bleiben unberührt.
 [Entwurfshinweis: Vertragslaufzeit und Kündigungsfrist unterliegen der abschließenden Festlegung vor Vertragsaufnahme]</p>
 
