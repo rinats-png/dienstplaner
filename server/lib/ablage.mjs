@@ -197,17 +197,38 @@ async function verzeichnisSync(dir) {
   } catch { /* nicht jedes Dateisystem erlaubt das; dann ohne */ }
 }
 
+const SCHLUSS_KLAMMER = Buffer.from("}", "utf8");
+
+/** Schreibt einen Text oder eine Pufferliste (per writev, ohne Zusammenkopieren) vollständig in ein Dateihandle.
+ * @param {import("node:fs/promises").FileHandle} fh
+ * @param {string|Buffer[]} inhalt */
+async function inhaltSchreiben(fh, inhalt) {
+  if (!Array.isArray(inhalt)) { await fh.writeFile(inhalt, "utf8"); return; }
+  let idx = 0;
+  let off = 0;
+  while (idx < inhalt.length) {
+    const teile = off === 0 ? inhalt.slice(idx) : [inhalt[idx].subarray(off), ...inhalt.slice(idx + 1)];
+    let { bytesWritten } = await fh.writev(teile);
+    if (bytesWritten <= 0) throw new Error("Ablage: Schreibvorgang unvollständig");
+    while (bytesWritten > 0 && idx < inhalt.length) {
+      const rest = inhalt[idx].length - off;
+      if (bytesWritten >= rest) { bytesWritten -= rest; idx++; off = 0; }
+      else { off += bytesWritten; bytesWritten = 0; }
+    }
+  }
+}
+
 /**
  * Schreibt erst daneben, dann um. Niemand sieht eine halbe Datei.
  * @param {string} ziel
- * @param {string} inhalt
+ * @param {string|Buffer[]} inhalt
  * @param {boolean} [ohneDirSync]  Nur intern für Sammel-Sync vor Journal-Löschung (P42); fh.sync() läuft immer.
  */
 async function atomarSchreiben(ziel, inhalt, ohneDirSync = false) {
   const tmp = `${ziel}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
   const fh = await open(tmp, "w", 0o600);
   try {
-    await fh.writeFile(inhalt, "utf8");
+    await inhaltSchreiben(fh, inhalt);
     await fh.sync();
   } finally {
     await fh.close();
@@ -231,14 +252,14 @@ async function atomarSchreiben(ziel, inhalt, ohneDirSync = false) {
  * da ist, und es entsteht nie eine halbe Zieldatei (anders als open("wx")
  * mit anschließendem Schreiben). Von vielen gleichzeitigen gewinnt genau einer.
  * @param {string} ziel
- * @param {string} inhalt
+ * @param {string|Buffer[]} inhalt
  * @returns {Promise<boolean>} true, wenn diese Anlage gewonnen hat
  */
 async function atomarAnlegen(ziel, inhalt) {
   const tmp = `${ziel}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
   const fh = await open(tmp, "wx", 0o600);
   try {
-    await fh.writeFile(inhalt, "utf8");
+    await inhaltSchreiben(fh, inhalt);
     await fh.sync();
   } finally {
     await fh.close();
@@ -340,7 +361,6 @@ export const geteiltStand = () => ({ eintraege: geteilt.size, bytes: geteiltByte
 export function geteiltLeeren() { geteilt.clear(); geteiltFolge.clear(); geteiltBytes = 0; geteiltTreffer = 0; }
 
 const HASH_STUECK_BYTES = 262144;
-const HASH_STUECK_ZEICHEN = 131072;
 
 async function sha256PufferAsync(buf) {
   if (buf.length <= HASH_STUECK_BYTES) return createHash("sha256").update(buf).digest("hex");
@@ -353,103 +373,153 @@ async function sha256PufferAsync(buf) {
   return h.digest("hex");
 }
 
-async function sha256TextAsync(text, { mitBytes = false } = {}) {
-  if (!mitBytes && text.length <= HASH_STUECK_ZEICHEN) return createHash("sha256").update(text).digest("hex");
+async function sha256PufferListeAsync(teile) {
   const h = createHash("sha256");
   const weiter = haeppchenUhr();
   let bytes = 0;
-  let i = 0;
-  while (i < text.length) {
-    if (i > 0) await weiter();
-    let ende = Math.min(text.length, i + HASH_STUECK_ZEICHEN);
-    if (ende < text.length) {
-      const c = text.charCodeAt(ende - 1);
-      if (c >= 0xd800 && c <= 0xdbff) ende--;
+  let gehasht = false;
+  for (const buf of teile) {
+    bytes += buf.length;
+    for (let i = 0; i < buf.length; i += HASH_STUECK_BYTES) {
+      if (gehasht) await weiter();
+      h.update(i === 0 && buf.length <= HASH_STUECK_BYTES
+        ? buf
+        : buf.subarray(i, Math.min(buf.length, i + HASH_STUECK_BYTES)));
+      gehasht = true;
     }
-    const teil = text.slice(i, ende);
-    h.update(teil);
-    if (mitBytes) bytes += Buffer.byteLength(teil, "utf8");
-    i = ende;
   }
-  const inhalt = h.digest("hex");
-  return mitBytes ? { inhalt, bytes } : inhalt;
+  return { inhalt: h.digest("hex"), bytes };
 }
 
 const KOPIE_ABBRUCH = Symbol("kopie-abbruch");
 const KOPIE_WEGLASSEN = Symbol("kopie-weglassen");
 const KOPIE_MASKE = TAKT - 1;
 
+function kopieAtom(v) {
+  if (v === null || typeof v === "boolean" || typeof v === "string") return v;
+  if (typeof v === "number") return Number.isFinite(v) ? (v === 0 ? 0 : v) : null;
+  if (typeof v === "bigint") return KOPIE_ABBRUCH;
+  if (typeof v !== "object") return KOPIE_WEGLASSEN;
+  return undefined;
+}
+
+function kopieOeffnen(v, pfad) {
+  if (istTiefGefroren(v)) return { fertig: v };
+  if (pfad.has(v)) return { fertig: KOPIE_ABBRUCH };
+  if (typeof v.toJSON === "function") return { fertig: KOPIE_ABBRUCH };
+  const p = Object.getPrototypeOf(v);
+  if (p !== Object.prototype && p !== Array.prototype && p !== null) return { fertig: KOPIE_ABBRUCH };
+  pfad.add(v);
+  if (Array.isArray(v)) {
+    return { src: v, aus: new Array(v.length), istArr: true, ks: null, i: 0, len: v.length, zielIdx: 0, zielKey: "" };
+  }
+  const ks = Object.keys(v);
+  return { src: v, aus: {}, istArr: false, ks, i: 0, len: ks.length, zielIdx: 0, zielKey: "" };
+}
+
 /**
- * Erzeugt eine tief eingefrorene JSON-Kopie in Häppchen für das Write-Through in `geteilt`.
- * Bereits nachweislich tief eingefrorene Teilbäume (TIEF_GEFROREN) werden in O(1) geteilt.
- * Bei Sonderfällen (toJSON, BigInt, Zyklus, Sondertyp) wird KOPIE_ABBRUCH zurückgegeben.
+ * Erzeugt eine tief eingefrorene JSON-Kopie iterativ in Häppchen für das Write-Through in `geteilt`.
+ * Vermeidet rekursive Generator-Frames je Blattwert; nachweislich tief eingefrorene Teilbäume
+ * (TIEF_GEFROREN) werden in O(1) geteilt. Bei Sonderfällen (toJSON, BigInt, Zyklus, Sondertyp) -> KOPIE_ABBRUCH.
  */
 function* jsonKopieEingefrorenSchritte(wert) {
-  const stapel = new Set();
+  const wurzelAtom = kopieAtom(wert);
+  if (wurzelAtom !== undefined) return wurzelAtom;
+  if (istTiefGefroren(wert)) return wert;
+  const pfad = new Set();
+  const wurzel = kopieOeffnen(wert, pfad);
+  if ("fertig" in wurzel) return wurzel.fertig;
+  const rahmen = [wurzel];
   let n = 0;
-  function* kopie(v) {
-    if (v === null || typeof v === "boolean" || typeof v === "string") return v;
-    if (typeof v === "number") return Number.isFinite(v) ? (v === 0 ? 0 : v) : null;
-    if (typeof v === "bigint") return KOPIE_ABBRUCH;
-    if (typeof v !== "object") return KOPIE_WEGLASSEN;
-    if (istTiefGefroren(v)) return v;
-    if (stapel.has(v)) return KOPIE_ABBRUCH;
-    if (typeof v.toJSON === "function") return KOPIE_ABBRUCH;
-    const p = Object.getPrototypeOf(v);
-    if (p !== Object.prototype && p !== Array.prototype && p !== null) return KOPIE_ABBRUCH;
-    stapel.add(v);
-    if (Array.isArray(v)) {
-      const aus = new Array(v.length);
-      for (let i = 0; i < v.length; i++) {
-        if (!(i in v)) { aus[i] = null; }
-        else {
-          const w = yield* kopie(v[i]);
-          if (w === KOPIE_ABBRUCH) { stapel.delete(v); return KOPIE_ABBRUCH; }
-          aus[i] = w === KOPIE_WEGLASSEN ? null : w;
+  while (rahmen.length) {
+    const top = rahmen[rahmen.length - 1];
+    if (top.i >= top.len) {
+      pfad.delete(top.src);
+      Object.freeze(top.aus);
+      rahmen.pop();
+      if (!rahmen.length) return top.aus;
+      const elter = rahmen[rahmen.length - 1];
+      if (elter.istArr) elter.aus[elter.zielIdx] = top.aus;
+      else eigenSetzen(elter.aus, elter.zielKey, top.aus);
+      continue;
+    }
+    const idx = top.i++;
+    if (top.istArr) {
+      if (!(idx in top.src)) { top.aus[idx] = null; }
+      else {
+        const val = top.src[idx];
+        const atom = kopieAtom(val);
+        if (atom !== undefined) {
+          if (atom === KOPIE_ABBRUCH) return KOPIE_ABBRUCH;
+          top.aus[idx] = atom === KOPIE_WEGLASSEN ? null : atom;
+        } else {
+          const kind = kopieOeffnen(val, pfad);
+          if ("fertig" in kind) {
+            if (kind.fertig === KOPIE_ABBRUCH) return KOPIE_ABBRUCH;
+            top.aus[idx] = kind.fertig === KOPIE_WEGLASSEN ? null : kind.fertig;
+          } else {
+            top.zielIdx = idx;
+            rahmen.push(kind);
+          }
         }
-        if ((++n & KOPIE_MASKE) === 0) yield;
       }
-      stapel.delete(v);
-      Object.freeze(aus);
-      return aus;
+    } else {
+      const k = top.ks[idx];
+      const val = top.src[k];
+      const atom = kopieAtom(val);
+      if (atom !== undefined) {
+        if (atom === KOPIE_ABBRUCH) return KOPIE_ABBRUCH;
+        if (atom !== KOPIE_WEGLASSEN) eigenSetzen(top.aus, k, atom);
+      } else {
+        const kind = kopieOeffnen(val, pfad);
+        if ("fertig" in kind) {
+          if (kind.fertig === KOPIE_ABBRUCH) return KOPIE_ABBRUCH;
+          if (kind.fertig !== KOPIE_WEGLASSEN) eigenSetzen(top.aus, k, kind.fertig);
+        } else {
+          top.zielKey = k;
+          rahmen.push(kind);
+        }
+      }
     }
-    const aus = {};
-    const ks = Object.keys(v);
-    for (let i = 0; i < ks.length; i++) {
-      const k = ks[i];
-      const w = yield* kopie(v[k]);
-      if (w === KOPIE_ABBRUCH) { stapel.delete(v); return KOPIE_ABBRUCH; }
-      if (w !== KOPIE_WEGLASSEN) eigenSetzen(aus, k, w);
-      if ((++n & KOPIE_MASKE) === 0) yield;
-    }
-    stapel.delete(v);
-    Object.freeze(aus);
-    return aus;
+    if ((++n & KOPIE_MASKE) === 0) yield;
   }
-  return yield* kopie(wert);
+  return KOPIE_ABBRUCH;
 }
 
 function umschlagGefrorenMerken(umschlag) {
   /* Freshly parsed JSON or freshly built jsonKopieEingefrorenSchritte contains only proven deeply frozen nodes. */
   tiefGefrorenMerken(umschlag);
-  if (umschlag.daten && typeof umschlag.daten === "object") {
-    tiefGefrorenMerken(umschlag.daten);
-    const felder = umschlag.daten.felder;
+  const d = umschlag.daten;
+  if (d && typeof d === "object") {
+    tiefGefrorenMerken(d);
+    const felder = d.felder;
     if (felder && typeof felder === "object" && !Array.isArray(felder)) {
       tiefGefrorenMerken(felder);
       for (const v of Object.values(felder)) tiefGefrorenMerken(v);
     }
+    const mandanten = d.mandanten;
+    if (Array.isArray(mandanten) && mandanten.length <= 64) {
+      tiefGefrorenMerken(mandanten);
+      for (let i = 0; i < mandanten.length; i++) {
+        const m = mandanten[i];
+        if (!m || typeof m !== "object") continue;
+        tiefGefrorenMerken(m);
+        for (const v of Object.values(m)) tiefGefrorenMerken(v);
+      }
+    }
   }
 }
 
-async function geteiltNachSchreiben(datei, etag, metadata, daten, inhaltText, folge) {
+async function geteiltNachSchreiben(datei, etag, metadata, daten, inhaltTeile, folge) {
   if (geteiltFolge.get(datei) !== folge) return;
-  const { inhalt, bytes } = /** @type {{ inhalt: string, bytes: number }} */ (await sha256TextAsync(inhaltText, { mitBytes: true }));
+  let gesamtBytes = 0;
+  for (let i = 0; i < inhaltTeile.length; i++) gesamtBytes += inhaltTeile[i].length;
+  if (gesamtBytes * 2 > geteiltGrenze()) { geteiltVergessen(datei); return; }
+  const { inhalt, bytes } = await sha256PufferListeAsync(inhaltTeile);
   if (geteiltFolge.get(datei) !== folge) return;
-  if (bytes * 2 > geteiltGrenze()) { geteiltVergessen(datei); return; }
-  const datenKopie = await inHaeppchen(jsonKopieEingefrorenSchritte(daten));
+  const datenKopie = istTiefGefroren(daten) ? daten : await inHaeppchen(jsonKopieEingefrorenSchritte(daten));
   if (geteiltFolge.get(datei) !== folge) return;
-  const metaKopie = await inHaeppchen(jsonKopieEingefrorenSchritte(metadata));
+  const metaKopie = istTiefGefroren(metadata) ? metadata : await inHaeppchen(jsonKopieEingefrorenSchritte(metadata));
   if (geteiltFolge.get(datei) !== folge) return;
   if (datenKopie === KOPIE_ABBRUCH || datenKopie === KOPIE_WEGLASSEN
       || metaKopie === KOPIE_ABBRUCH || metaKopie === KOPIE_WEGLASSEN) {
@@ -491,9 +561,9 @@ async function umschlagLesenGeteilt(datei) {
   return eintrag;
 }
 
-/** @param {string} serialisiert */
-async function etagFuer(serialisiert) {
-  return `"${/** @type {string} */ (await sha256TextAsync(serialisiert)).slice(0, 32)}"`;
+/** @param {Buffer} buf */
+async function etagFuerPuffer(buf) {
+  return `"${(await sha256PufferAsync(buf)).slice(0, 32)}"`;
 }
 
 /* ---------------------------------------------------------------------------
@@ -537,7 +607,7 @@ function dateiStore(name) {
    * @param {"json"|"text"} typ
    * @param {any} daten
    * @param {{metadata?: object, rohJson?: string, rohJsonVon?: any, etag?: string, ohneDirSync?: boolean}|undefined} opts
-   * @param {(ziel: string, inhalt: string, ohneDirSync?: boolean) => Promise<any>} art
+   * @param {(ziel: string, inhalt: string|Buffer[], ohneDirSync?: boolean) => Promise<any>} art
    */
   const schreibenJetzt = async (schluessel, typ, daten, opts, art) => {
     await sicherstellen(verzeichnis);
@@ -550,12 +620,17 @@ function dateiStore(name) {
       ? (rohGilt ? opts.rohJson : JSON.stringify(daten))
       : String(daten);
     if (serialisiert === undefined) throw new TypeError("Ablage: Wert lässt sich nicht als JSON ablegen");
-    const etag = rohGilt && typeof opts.etag === "string" ? opts.etag : await etagFuer(serialisiert);
+    const serBuf = Buffer.from(serialisiert, "utf8");
+    const etag = rohGilt && typeof opts.etag === "string" ? opts.etag : await etagFuerPuffer(serBuf);
     const ohneDirSync = !!(opts && opts.ohneDirSync === true && art === atomarSchreiben);
-    /* P2027-W2: Doppeltes JSON.stringify(daten) vermeiden — byte-identischer Umschlag. */
+    /* P2027-W2 / W30: Einmalige UTF-8-Kodierung und writev ohne Umschlag-String-Konkatenation — byte-identisch. */
     const inhalt = typ === "json"
-      ? `{"fassung":${FASSUNG},"etag":${JSON.stringify(etag)},"typ":"json","metadata":${JSON.stringify(metadata)},"daten":${serialisiert}}`
-      : JSON.stringify({ fassung: FASSUNG, etag, typ, metadata, daten: serialisiert });
+      ? [
+          Buffer.from(`{"fassung":${FASSUNG},"etag":${JSON.stringify(etag)},"typ":"json","metadata":${JSON.stringify(metadata)},"daten":`, "utf8"),
+          serBuf,
+          SCHLUSS_KLAMMER,
+        ]
+      : [Buffer.from(JSON.stringify({ fassung: FASSUNG, etag, typ, metadata, daten: serialisiert }), "utf8")];
     const ziel = pfad(schluessel);
     let ergebnis;
     try {
