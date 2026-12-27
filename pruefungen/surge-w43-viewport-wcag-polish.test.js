@@ -57,6 +57,7 @@ function ueberGrund(obenHex, grundHex) {
 
 describe("SURGE-W43: Viewport-, Touch-, Icon-Rail-, WCAG- & Typo-Polish", () => {
   const rahmenCss = ohneKommentare(rahmenStil());
+  const crystalCss = ohneKommentare(lies("src/crystal15/crystal.css"));
   const crystalFormenCss = ohneKommentare(lies("src/crystal15/crystal-formen.css"));
   const gestaltCss = ohneKommentare(gestaltStil());
 
@@ -186,6 +187,20 @@ describe("SURGE-W43: Viewport-, Touch-, Icon-Rail-, WCAG- & Typo-Polish", () => 
         expect(kontrastVon(f.dim, f.flaeche), `${thema}/${modus} .utab auf flaeche`).toBeGreaterThanOrEqual(4.5);
         expect(kontrastVon(f.dim, f.bg), `${thema}/${modus} .utab auf bg`).toBeGreaterThanOrEqual(4.5);
         expect(kontrastVon(f.accent, f.accentLight), `${thema}/${modus} Tablet .utab.on`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("ID 81 / W12: .tourleiste .btn-plain nutzt transition:none und erreicht >= 4,5:1 in hell, dunkel und V4_MODI.kontrast", () => {
+    expect(crystalCss).toMatch(
+      /:root\[data-v4-app\]\s+\.tourleiste\s+\.btn-plain\s*\{[^}]*background:\s*var\(--v4-flaeche-still\);[^}]*color:\s*var\(--v4-text\);[^}]*transition:\s*none;/,
+    );
+    for (const thema of ["hell", "dunkel"]) {
+      const normal = V4_FARBEN[thema];
+      const kontrast = { ...normal, ...V4_MODI.kontrast.farben[thema] };
+      for (const [modus, f] of [["normal", normal], ["kontrast", kontrast]]) {
+        expect(kontrastVon(f.text, f.flaecheStill), `${thema}/${modus} .tourleiste .btn-plain`).toBeGreaterThanOrEqual(4.5);
+        expect(kontrastVon(f.text, f.accentLight), `${thema}/${modus} .tourleiste .btn-plain:hover`).toBeGreaterThanOrEqual(4.5);
       }
     }
   });
