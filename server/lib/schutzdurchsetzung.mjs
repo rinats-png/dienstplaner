@@ -97,7 +97,7 @@ export { SERVER_REGELN };
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const liste = (w) => (Array.isArray(w) ? w : []).filter(istObjekt);
-const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const gleich = (a, b) => (a === b && typeof a !== "bigint") || JSON.stringify(a) === JSON.stringify(b);
 const frei = (w) => w === "-" || w === "" || w === null || w === undefined;
 const hat = (o, f) => !!o && Object.prototype.hasOwnProperty.call(o, f);
 

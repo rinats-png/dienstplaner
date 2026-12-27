@@ -273,6 +273,41 @@ function* jsonWertSchritte(v, schreibe, stapel, z) {
   if (typeof v !== "object" || v === null) { schreibe(/** @type {string} */ (JSON.stringify(v))); return; }
   if (stapel.has(v)) throw new TypeError("Converting circular structure to JSON");
   const liste = Array.isArray(v);
+  if (!liste && MONATSTEILE_REIHENFOLGE.has(v) && typeof v.toJSON !== "function") {
+    const vp = Object.getPrototypeOf(v);
+    if (vp === Object.prototype || vp === null) {
+      const teile = MONATSTEILE.get(v);
+      let teileOk = !!teile;
+      if (teileOk) {
+        for (const t of /** @type {Map<any, any>} */ (teile).values()) {
+          if (typeof t.toJSON === "function" || t === v || stapel.has(t)) { teileOk = false; break; }
+          const tp = Object.getPrototypeOf(t);
+          if (tp !== Object.prototype && tp !== null) { teileOk = false; break; }
+        }
+      }
+      if (teileOk) {
+        stapel.add(v);
+        schreibe("{");
+        let erst = true;
+        for (const t of /** @type {Map<any, any>} */ (teile).values()) {
+          const tks = Object.keys(t);
+          for (let i = 0; i < tks.length; i++) {
+            const k = tks[i];
+            const w = vorbereitet(k, t[k]);
+            if (w === AUSGELASSEN) continue;
+            schreibe(erst ? `${JSON.stringify(k)}:` : `,${JSON.stringify(k)}:`);
+            erst = false;
+            if (typeof w !== "object" || w === null) schreibe(/** @type {string} */ (JSON.stringify(w)));
+            else yield* jsonWertSchritte(w, schreibe, stapel, z);
+            if (++z.n >= JSON_TAKT) { z.n = 0; yield; }
+          }
+        }
+        schreibe("}");
+        stapel.delete(v);
+        return;
+      }
+    }
+  }
   const ks = liste ? null : Object.keys(v);
   const kosten = kleinSchlichtKosten(v, ks, stapel);
   if (kosten > 0) {
@@ -378,15 +413,20 @@ export function jsonStrom(wert, { budgetMs = HAEPPCHEN_MS, stueckZeichen = 65536
 }
 
 const MONATSTEILE = new WeakMap();
+const MONATSTEILE_REIHENFOLGE = new WeakSet();
 const LEER_MONATSTEIL = Object.freeze({});
 
-/** Merkt je eingefrorenem zusammengesetztem Monatsfeld eine unveränderliche Kopie von Map(Monat -> eingefrorenes Scherbenfeld). */
-export function monatsTeileMerken(feldObj, nachMonat) {
+/** Merkt je eingefrorenem zusammengesetztem Monatsfeld eine unveränderliche Kopie von Map(Monat -> eingefrorenes Scherbenfeld).
+ *  `reihenfolgeGleich: true` darf nur gesetzt werden, wenn `feldObj` nachweislich ohne Kernbeitrag aus rein disjunkten
+ *  Scherben ohne Array-Index-Schlüssel exakt in der Einfügereihenfolge von `nachMonat` zusammengesetzt wurde. */
+export function monatsTeileMerken(feldObj, nachMonat, opt) {
   if (!feldObj || typeof feldObj !== "object" || !Object.isFrozen(feldObj) || !(nachMonat instanceof Map)) return;
   for (const v of nachMonat.values()) {
     if (!v || typeof v !== "object" || !Object.isFrozen(v)) return;
   }
   MONATSTEILE.set(feldObj, new Map(nachMonat));
+  if (opt && opt.reihenfolgeGleich === true) MONATSTEILE_REIHENFOLGE.add(feldObj);
+  else MONATSTEILE_REIHENFOLGE.delete(feldObj);
 }
 
 /** Liefert für ein gemerktes Monatsfeld direkt das unveränderliche Objekt genau eines Monats (oder {} wenn leer), sonst null. */
@@ -410,25 +450,46 @@ export function monatsTeileMap(feldObj) {
 /** Wie oft `tiefEinfrierenSchritte` `yield` anbietet: alle 256 besuchten Objekte/Schlüssel (Zweierpotenz, passend zu JSON_TAKT). */
 export const FREEZE_TAKT = 256;
 const FREEZE_TAKT_MASKE = FREEZE_TAKT - 1;
+const TIEF_GEFROREN = new WeakSet();
+
+/** true, wenn `o` nachweislich (z. B. frisch aus JSON.parse oder rein aus bewiesen eingefrorenen Scherben) tief eingefroren wurde. */
+export function istTiefGefroren(o) {
+  return !!(o && typeof o === "object" && TIEF_GEFROREN.has(o));
+}
+
+/** Markiert ein bereits nachweislich tief eingefrorenes Objekt (nur auf frisch geparstem JSON oder aus bewiesen tief eingefrorenen Quellen). */
+export function tiefGefrorenMerken(o) {
+  if (o && typeof o === "object" && Object.isFrozen(o)) TIEF_GEFROREN.add(o);
+}
 
 /**
  * Tief einfrieren (gelesenes JSON: keine Zyklen) als Schritte-Generator (P42): iterativ ohne Rekursion,
- * bietet alle 256 besuchten Objekte/Schlüssel ein `yield` an. Schon eingefrorene Teilbäume werden in O(1) übersprungen.
+ * bietet alle 256 besuchten Objekte/Schlüssel ein `yield` an. Nur nachweislich tief eingefrorene Teilbäume
+ * (TIEF_GEFROREN) werden in O(1) übersprungen; flach eingefrorene Objekte werden weiter durchlaufen, damit
+ * unfrozen verschachtelte Objekte sicher eingefroren werden.
  * @param {any} wurzel @returns {Generator<void, any, void>}
  */
 export function* tiefEinfrierenSchritte(wurzel) {
-  if (!wurzel || typeof wurzel !== "object" || Object.isFrozen(wurzel)) return wurzel;
+  if (!wurzel || typeof wurzel !== "object" || TIEF_GEFROREN.has(wurzel)) return wurzel;
   const stapel = [wurzel];
+  /** @type {WeakSet<object> | null} */
+  let besuchtGefroren = null;
   let n = 0;
   while (stapel.length) {
     const o = stapel.pop();
-    if (!o || typeof o !== "object" || Object.isFrozen(o)) continue;
-    Object.freeze(o);
+    if (!o || typeof o !== "object" || TIEF_GEFROREN.has(o)) continue;
+    if (Object.isFrozen(o)) {
+      if (!besuchtGefroren) besuchtGefroren = new WeakSet();
+      if (besuchtGefroren.has(o)) continue;
+      besuchtGefroren.add(o);
+    } else {
+      Object.freeze(o);
+    }
     if (Array.isArray(o)) {
       for (let i = 0; i < o.length; i++) {
         const v = o[i];
-        if (v && typeof v === "object" && !Object.isFrozen(v)) {
-          if (Array.isArray(v) && v.length === 0) Object.freeze(v);
+        if (v && typeof v === "object" && !TIEF_GEFROREN.has(v)) {
+          if (Array.isArray(v) && v.length === 0 && !Object.isFrozen(v)) Object.freeze(v);
           else stapel.push(v);
         }
         if ((++n & FREEZE_TAKT_MASKE) === 0) yield;
@@ -437,8 +498,8 @@ export function* tiefEinfrierenSchritte(wurzel) {
       const ks = Object.keys(o);
       for (let i = 0; i < ks.length; i++) {
         const v = o[ks[i]];
-        if (v && typeof v === "object" && !Object.isFrozen(v)) {
-          if (Array.isArray(v) && v.length === 0) Object.freeze(v);
+        if (v && typeof v === "object" && !TIEF_GEFROREN.has(v)) {
+          if (Array.isArray(v) && v.length === 0 && !Object.isFrozen(v)) Object.freeze(v);
           else stapel.push(v);
         }
         if ((++n & FREEZE_TAKT_MASKE) === 0) yield;
