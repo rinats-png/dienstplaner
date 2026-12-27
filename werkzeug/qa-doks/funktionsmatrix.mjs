@@ -430,7 +430,7 @@ function baueNeuePakete(status, produktion) {
       name: "Öffentlicher Selbststart & kostenpflichtige Online-Selbstbuchung",
       status: "blockiert_extern",
       nachweis: "GET/POST /starten 403, /api/registrierung 404, SELBSTBUCHUNG_FREIGEGEBEN=false",
-      offen: "Externe Rechts-/Betreiberfreigabe B-03 (FREIGEGEBENER_STAND, FREIGEGEBENE_UNTERLAGEN, Drive-Tarifdokument)",
+      offen: "Persönliche Betreiber-Rechtsfreigabe B-03 (0 € interne Prüfung; FREIGEGEBENER_STAND, FREIGEGEBENE_UNTERLAGEN, Drive-Tarifdokument)",
     },
     {
       id: "p4-drive-tarifdokument-preise",
