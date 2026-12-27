@@ -226,6 +226,15 @@ describe("Wave 30 PB-35 BDSW — Bundesland-Abfrage, Bundesrecht & Fail-Closed",
       reineVermoegensschaedenEur: 12500,
       jahresmaximierungFaktor: 2,
     });
+    const aufbewahrung = finde(BDSW_BUNDESGESETZE, "bewachv.aufbewahrungsfristen");
+    expect(aufbewahrung?.marker).toBe("VERIFIZIERT_AMTLICH");
+    expect(aufbewahrung?.quellenUrl).toBe("https://www.gesetze-im-internet.de/bewachv_2019/__21.html");
+    expect(aufbewahrung?.wert).toEqual({
+      grundregelJahreNachKalenderjahrende: 3,
+      vertraegeUndVersicherungJahreNachVertragsende: 3,
+      wachpersonenUndBeschaeftigungJahreNachBeschaeftigungsende: 3,
+      laengereFristenHgbAoUnberuehrt: true,
+    });
   });
 
   it("liefert eine lückenlose Übersicht aller 16 Länder für 2026 und 2027", () => {
