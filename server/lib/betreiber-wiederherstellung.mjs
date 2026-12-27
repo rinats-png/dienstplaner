@@ -140,8 +140,13 @@ function unterWr4Sperre(arbeit) {
    Externes Append-Only-Vorgangsbuch unter CENTRIC_ZUSTAND (HMAC-verkettet)
    -------------------------------------------------------------------------- */
 
-const buchSchluessel = () =>
-  createHash("sha256").update(`centric-wr4-wiederherstellung-v1:${process.env.CENTRIC_PFEFFER || ""}`).digest();
+const pfefferGesetzt = () =>
+  typeof process.env.CENTRIC_PFEFFER === "string" && process.env.CENTRIC_PFEFFER.trim().length > 0;
+
+const buchSchluessel = () => {
+  if (!pfefferGesetzt()) throw new Error("CENTRIC_PFEFFER fehlt");
+  return createHash("sha256").update(`centric-wr4-wiederherstellung-v1:${process.env.CENTRIC_PFEFFER}`).digest();
+};
 
 const buchSiegel = (rest) =>
   createHmac("sha256", buchSchluessel()).update(JSON.stringify(rest)).digest("hex");
@@ -154,6 +159,9 @@ async function buchVerzeichnis(verz) {
 }
 
 async function wr4BuchLesenIntern({ verz = undefined } = {}) {
+  if (!pfefferGesetzt()) {
+    return { ok: false, grund: "CENTRIC_PFEFFER fehlt — WR-4-Vorgangsbuch ist nicht prüfbar." };
+  }
   let roh;
   try {
     const d = await buchVerzeichnis(verz);
@@ -197,6 +205,9 @@ export function wr4BuchLesen({ verz = undefined } = {}) {
 }
 
 async function wr4BuchSchreibenIntern(eintrag, { verz = undefined } = {}) {
+  if (!pfefferGesetzt()) {
+    return { ok: false, grund: "CENTRIC_PFEFFER fehlt — WR-4-Vorgangsbuch ist nicht schreibbar." };
+  }
   let d;
   try {
     d = await buchVerzeichnis(verz);
