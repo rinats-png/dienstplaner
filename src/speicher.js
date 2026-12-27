@@ -3608,6 +3608,18 @@ export async function leitstandHinweise({ art, ym }) {
   return d;
 }
 
+/* 54-F12 (und F4/F11): gespeicherte KI-Nachtlauf-Entwürfe (`ki:nacht:erg:*`) — nur lesend, fail-closed am Server. */
+export async function leitstandNachtlauf({ funktion = "F12", tag, einheit } = {}) {
+  const params = new URLSearchParams();
+  if (funktion !== undefined) params.set("funktion", String(funktion));
+  if (tag !== undefined && tag !== "") params.set("tag", String(tag));
+  if (einheit !== undefined && einheit !== "") params.set("einheit", String(einheit));
+  const a = await fetch(`/api/leitstand-hinweise?${params.toString()}`, { headers: kopf(), cache: "no-store" });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.fehler || "Der gespeicherte KI-Entwurf ist derzeit nicht verfügbar."); f.status = a.status; f.code = d.code; throw f; }
+  return d;
+}
+
 /* N08C: Einsätze einer Person je Monat — nur lesend, jeder Abruf wird protokolliert (nur mit
    CENTRIC_EINSATZ_AUSWERTUNG; der Server prüft Rolle und Betrieb). */
 export async function einsatzAuswertung({ person, monat }) {

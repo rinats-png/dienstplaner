@@ -204,7 +204,7 @@ export const INVENTAR = {
   "/api/revierkontrolle": ["modul-revierkontrolle.test.js"],        // BE-12 Z3: werk_objektschutz
   "/api/wechselschicht": ["modul-wechselschicht.test.js"],          // BE-12 Z3: komplexe_wechselschicht
   "/api/vorgaben-probelauf": ["intelligence-vorgaben-probelauf.test.js"],   // WP-I4: nur lesend, nur org.edit; Schalter CENTRIC_VORGABEN_PROBELAUF aus: 404
-  "/api/leitstand-hinweise": ["intelligence-leitstand-hinweise.test.js"],   // WP-I29: nur lesend, Leitung/Planung (Briefing nur Leitung); Schalter CENTRIC_LEITSTAND_HINWEISE aus: 404
+  "/api/leitstand-hinweise": ["intelligence-leitstand-hinweise.test.js", "wave32-ki-f12.test.js"],   // WP-I29: POST deterministisch; GET ki:nacht:erg:* (54-F12/F11/F4, fail-closed)
   "/api/planaenderungen/status": ["intelligence-aenderungen-http.test.js"],   // WP-I24: Leitung, Planung, Beschäftigte; Konstante AENDERUNGEN_AN aus: 404
   "/api/planaenderungen": ["intelligence-aenderungen-http.test.js"],          // WP-I24: Planungssicht bzw. nur eigene Änderungen; fremde Rollen 403; Betrieb ohne F15 404
   "/api/planaenderungen/gesehen": ["intelligence-aenderungen-http.test.js"],  // WP-I24: legt nur den eigenen Stand ab
