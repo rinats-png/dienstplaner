@@ -575,6 +575,43 @@ export function laufenderKiDispatcher() {
 }
 
 /**
+ * Lädt ausschließlich die gemeinsam gecachte Budget-/Kosten-/Funktionsbasis
+ * für den nächtlichen Batch-Lauf (F4/F11/F12) über `ladeProduktFuerProzess`.
+ * Strikt fail-closed: liefert `null`, sobald Gate, Prozessmodus, Notschalter
+ * oder Schlüsselbund geschlossen sind (0 Netz-/Store-Aufrufe).
+ *
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {Promise<{ limits: any, kostenMaxJeStufe: (stufe: number) => number, funktionenFreigegeben: readonly string[] } | null>}
+ */
+export async function ladeNachtlaufBatchBasis(env = process.env) {
+  if (!geminiGatePruefen(env).offen) {
+    if (env === process.env) {
+      prozessCache = null;
+      prozessLaden = null;
+    }
+    return null;
+  }
+  if (modusAusUmgebung(env) !== "an" || globalNotschalterGesperrt(env)) return null;
+  if (!schluesselbundAusEnvSicher(env)) return null;
+  let eintrag;
+  try {
+    eintrag = await ladeProduktFuerProzess(env);
+  } catch {
+    return null;
+  }
+  const produkt = eintrag && eintrag.produkt;
+  if (!produkt || !produkt.limits || !produkt.kostenrechner
+    || typeof produkt.kostenrechner.kostenMaxJeStufe !== "function") {
+    return null;
+  }
+  return Object.freeze({
+    limits: produkt.limits,
+    kostenMaxJeStufe: (stufe) => produkt.kostenrechner.kostenMaxJeStufe(stufe),
+    funktionenFreigegeben: BE02_FUNKTIONS_CODES,
+  });
+}
+
+/**
  * Liefert das produktive, fail-closed Gemini-Hilfe-Gateway (F9) — oder strikt `null`,
  * wenn das BE-02-Gate (inkl. EU-Datenresidenz), der Schlüsselbund oder die Schalter
  * geschlossen sind.
