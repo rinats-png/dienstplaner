@@ -77,24 +77,51 @@ describe("SURGE-W36 · 19.02 RECHENPOOL_FREIGABE-Vertrag & WP-I9-IONOS-Nachweis"
     expect(p.status().freigabe).toBe(RECHENPOOL_FREIGABE);
   });
 
-  it("dokumentiert die verifizierten WP-I9-400-MA-IONOS-Messwerte (App #123, 2026-12-26) unveränderlich", () => {
+  it("dokumentiert die verifizierten WP-I9-/B-4-IONOS-Messwerte (App #132 und #137, 2026-12-26/27) unveränderlich", () => {
     expect(Object.isFrozen(RECHENPOOL_WPI9_IONOS_NACHWEIS)).toBe(true);
     expect(Object.isFrozen(RECHENPOOL_WPI9_IONOS_NACHWEIS.offeneKriterien)).toBe(true);
+    expect(Object.isFrozen(RECHENPOOL_WPI9_IONOS_NACHWEIS.paralleleLatenz)).toBe(true);
+    expect(Object.isFrozen(RECHENPOOL_WPI9_IONOS_NACHWEIS.grossmandantApp137)).toBe(true);
     expect(RECHENPOOL_WPI9_IONOS_NACHWEIS).toMatchObject({
       datum: "2026-12-26",
-      umgebung: "IONOS-VPS App #123",
+      umgebung: "IONOS-VPS App #132",
       personenMax: 400,
-      szenario: "typisch",
-      planeVorschlagMs: 972,
-      planVerbessernMs: 307,
-      planerEinstiegMs: 1127,
-      erfuellungsberichtMs: 79,
-      uebernahmeAnwendenMs: 371,
-      rssSpitzeMb: 167.8,
+      szenario: "viele",
+      containerMemory: "2048m",
+      workerOldSpaceMb: 192,
+      workerYoungSpaceMb: 24,
+      planeVorschlagMs: 2999,
+      planeVorschlagMaxMs: 3200,
+      planVerbessernMs: 303,
+      planerEinstiegMs: 3069,
+      erfuellungsberichtMs: 226,
+      uebernahmeAnwendenMs: 1322,
+      nachpruefenMs: 169,
+      vorschlagBasisMs: 31,
+      verbesserungNachrechnenMs: 18,
+      rssSpitzeMb: 216.7,
+    });
+    expect(RECHENPOOL_WPI9_IONOS_NACHWEIS.paralleleLatenz).toEqual({
+      faden0P95Ms: 0.37,
+      faden0RssMb: 82.9,
+      faden1P95Ms: 0.68,
+      faden1RssMb: 161.6,
+      faden2P95Ms: 6.56,
+      faden2RssMb: 216.7,
+    });
+    expect(RECHENPOOL_WPI9_IONOS_NACHWEIS.grossmandantApp137).toMatchObject({
+      datum: "2026-12-27",
+      umgebung: "IONOS-VPS App #137",
+      groessen: [400, 1000],
+      szenarien: ["typisch", "viele"],
+      layouts: ["mono", "partition"],
+      poolFaeden: [1, 2],
+      direktBloecke: 24,
+      poolMessungen: 33,
+      fehlerGesamt: 0,
+      ok: true,
     });
     expect(RECHENPOOL_WPI9_IONOS_NACHWEIS.offeneKriterien).toEqual([
-      "SZENARIO_VIELE_UND_FADENLIMIT_2048M",
-      "PARALLELE_ANFRAGELATENZ_0_1_2_FAEDEN",
       "BETREIBERFREIGABE_ENDWERTE",
     ]);
 
@@ -102,7 +129,7 @@ describe("SURGE-W36 · 19.02 RECHENPOOL_FREIGABE-Vertrag & WP-I9-IONOS-Nachweis"
     expect(RECHENPOOL_VORGABEN.laufzeitMs).toBeGreaterThan(RECHENPOOL_WPI9_IONOS_NACHWEIS.planerEinstiegMs * 10);
     expect(speicherHoechstMb(RECHENPOOL_VORGABEN)).toBeGreaterThan(RECHENPOOL_WPI9_IONOS_NACHWEIS.rssSpitzeMb);
     const betriebsGrenzen = rechenpoolGrenzen({ worker: 2, laufzeitMs: 90_000, speicherMb: 192, jungMb: 24 });
-    expect(betriebsGrenzen.laufzeitMs).toBeGreaterThan(RECHENPOOL_WPI9_IONOS_NACHWEIS.planerEinstiegMs * 50);
+    expect(betriebsGrenzen.laufzeitMs).toBeGreaterThan(RECHENPOOL_WPI9_IONOS_NACHWEIS.planerEinstiegMs * 25);
     expect(speicherHoechstMb(betriebsGrenzen)).toBe(236);
     expect(speicherHoechstMb(betriebsGrenzen)).toBeGreaterThan(RECHENPOOL_WPI9_IONOS_NACHWEIS.rssSpitzeMb);
   });

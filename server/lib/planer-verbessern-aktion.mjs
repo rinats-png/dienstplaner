@@ -139,9 +139,17 @@ const ENGINE_CODE = Object.freeze({ monat_abgeschlossen: "monat-abgeschlossen", 
 /** Prüfkennungen des Abgleichs, die nach außen dürfen (Werteliste). */
 const PRUEFUNGEN = Object.freeze(["form", "kennung", "tag", "wirkung", "bestand", "dublette", "vorwert", "nachwert", "angeheftet", "vorgabe", "verdraengt",
   "nachpruefung", "ersatzruhe", "istdaten", "neuer_befund", "ausloeser"]);
+/** Feste Kennungen für `aufwand-erschoepft`-Ursachen (nie Freitext, nie Personenbezug). */
+const AUFWAND_DETAILS = Object.freeze(["monolithisch_nicht_partitionierbar", "aufwand_basis_ueber_grenze"]);
 const engineNein = (r) => {
   const code = ENGINE_CODE[r && r.grund] || "pruefung-fehlgeschlagen";
-  return nein(code, code === "verbesserung-abgelehnt" && PRUEFUNGEN.includes(r.pruefung) ? { pruefung: r.pruefung } : {});
+  if (code === "verbesserung-abgelehnt" && PRUEFUNGEN.includes(r.pruefung)) return nein(code, { pruefung: r.pruefung });
+  if (code === "aufwand-erschoepft" && AUFWAND_DETAILS.includes(r && r.grundDetail)) {
+    const mehr = { grundDetail: r.grundDetail };
+    if (Number.isInteger(r.basisAufwand) && r.basisAufwand >= 0) mehr.basisAufwand = r.basisAufwand;
+    return nein(code, mehr);
+  }
+  return nein(code);
 };
 
 /** Stabile Benutzerkennung der Sitzung (Personenkennung, nie der Name) — oder null. */

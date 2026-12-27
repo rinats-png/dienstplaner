@@ -19,6 +19,7 @@ import { describe, it, expect } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { erfuellungsbericht, BERICHT_GRENZE } from "../server/lib/engine/erfuellungsbericht.mjs";
+import { planVerbessern, verbesserungNachrechnen, VERBESSERN_AUFWAND_GESAMT, VERBESSERN_PLANBEFUND_GESAMT } from "../server/lib/engine/planer-verbessern.mjs";
 import { planbefundAufwandMonat, PLANBEFUND_GRENZE } from "../server/lib/engine/einsatz.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { auswertungSchalterSetzen } from "../src/lib/auswertung-schalter.js";
@@ -215,5 +216,52 @@ describe("Wave 33 · 22.02 Inline-Hinweis § 87 Abs. 1 Nr. 6 BetrVG in EinsatzNa
     } finally {
       auswertungSchalterSetzen({});
     }
+  });
+});
+
+describe("Wave 33+ · 20.01 planVerbessern 1000 MA Partitionierung & monolithische Begründung", () => {
+  it("partitioniert 1000 MA entkoppelt nach Einheiten, rechnet nach und weist einheitenübergreifende Änderungen fail-closed ab", () => {
+    const m = bauePartitionBetrieb(10, 100);
+    // Drei Ruhezeitkonflikte in drei verschiedenen Einheiten (S am Vortag, F am Tag)
+    const konf = [0, 1, 2].map((u) => {
+      const p = m.personen.find((x) => x.bereich === `E${String(u + 1).padStart(3, "0")}`);
+      m.abweichungen[`${p.id}|${YM}-06`] = "S";
+      m.abweichungen[`${p.id}|${YM}-07`] = "F";
+      return p;
+    });
+    const r = /** @type {any} */ (planVerbessern(m, YM, { heute: "2026-10-31" }));
+    expect(r.ok).toBe(true);
+    expect(r.partition).toEqual({ art: "einheiten", teile: 10, personen: 1000 });
+    expect(r.konflikte).toBe(3);
+    expect(r.aenderungen).toHaveLength(3);
+    expect(r.ungeprueft).toBe(0);
+    expect(r.aufwand.grenze).toBe(VERBESSERN_AUFWAND_GESAMT);
+    expect(r.aufwand.verbraucht).toBeLessThanOrEqual(VERBESSERN_AUFWAND_GESAMT);
+    expect(r.aufwand.planbefund.grenze).toBe(VERBESSERN_PLANBEFUND_GESAMT);
+
+    const ohneWirkung = r.aenderungen.map(({ wirkung, ...x }) => x);
+    const nr = /** @type {any} */ (verbesserungNachrechnen(m, YM, ohneWirkung, { heute: "2026-10-31" }));
+    expect(nr.ok).toBe(true);
+    expect(nr.wirkung.vorher.gesetz).toBe(3);
+    expect(nr.wirkung.nachher.gesetz).toBe(0);
+
+    // Gefälschter einheitenübergreifender Ersatz wird fail-closed abgewiesen
+    const fremd = { ...ohneWirkung[0], nachPersonId: konf[1].id };
+    expect(verbesserungNachrechnen(m, YM, [fremd], { heute: "2026-10-31" })).toEqual({
+      ok: false,
+      grund: "ergebnis_passt_nicht",
+      pruefung: "bestand",
+    });
+  }, 60_000);
+
+  it("liefert für nicht partitionierbare 1000-MA-Betriebe eine klare fail-closed Begründung ohne stilles Abschneiden", () => {
+    const m = bauePartitionBetrieb(1, 1000);
+    const r = /** @type {any} */ (planVerbessern(m, YM, { heute: "2026-10-31" }));
+    expect(r.ok).toBe(false);
+    expect(r.grund).toBe("aufwand");
+    expect(r.grundDetail).toBe("monolithisch_nicht_partitionierbar");
+    expect(r.basisAufwand).toBeGreaterThan(r.aufwand.grenze);
+    expect(r.aufwand.verbraucht).toBe(0);
+    expect(r.aufwand.ausgeschoepft).toBe(true);
   });
 });

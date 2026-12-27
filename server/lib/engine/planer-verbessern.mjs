@@ -109,6 +109,7 @@ import { besetzungEinheit, bereichsEinheiten, einheitHatBedarf, einsatzEinheitAm
 import { pruefen, ersatzruheBefunde, sonntagsArbeit, fachkraftQuoteDienste, fachkraftQuoteLuecke, istFachkraftQuote } from "./befunde.mjs";
 import { ersatzVorschlaege, hindernisBefunde, verdraengt, planbefundAufwandHoechst, PLANBEFUND_GRENZE } from "./einsatz.mjs";
 import { nachpruefen, PLANER_GRENZE, PLANER_STANDARD } from "./planer.mjs";
+import { PLANER_PARTITION_SCHWELLE, einheitenPartitionPruefen, teilBetriebBauen } from "./planer-partition.mjs";
 import { anheftungenLesen, anheftungSperrt } from "./anheften.mjs";
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen, nachtAm } from "./verteilung.mjs";
 import { mitTagesdatum } from "./zeit.mjs";
@@ -141,6 +142,9 @@ export const VERBESSERN_NICHT_BEWERTET = Object.freeze(["soll", "verteilung", "a
  */
 export const VERBESSERN_GRENZE = Object.freeze({ personenTage: 200000, stellen: 20000, konflikte: 500, aenderungen: 500, versuche: 3, umgebungTage: 31,
   aufwand: PLANER_GRENZE.aufwand, planbefund: PLANBEFUND_GRENZE });
+/** Explizite DoS-Gesamtobergrenzen bei entkoppelter Einheiten-Partitionierung (analog erfuellungsbericht.mjs BERICHT_GRENZE.planbefundGesamt). */
+export const VERBESSERN_AUFWAND_GESAMT = VERBESSERN_GRENZE.aufwand * 10;
+export const VERBESSERN_PLANBEFUND_GESAMT = VERBESSERN_GRENZE.planbefund * 10;
 /** Arbeit einer Planprüfung je Person über die Tage hinaus (Lauf 10 Tage davor, 2 danach; Ersatzruhe je Kalendermonat ± 56 Tage). */
 const PRUEF_ZUSCHLAG = 12 + 2 * (31 + 2 * 56);
 /** Ersatzruhe: Reichweite, in der ein Tag eine Monatsansicht berühren kann (wie einsatz.mjs: Rand 56 + Feiertagsfrist 55). */
@@ -156,8 +160,9 @@ export const VERBESSERN_SCHLUESSEL = Object.freeze({
   wirkung: Object.freeze(["vorher", "nachher"]),
   aufwand: Object.freeze(["grenze", "verbraucht", "ausgeschoepft", "planbefund"]),
   planbefund: Object.freeze(["grenze", "verbraucht", "ausgeschoepft"]),
-  /* Wahlweise im Ergebnis (nur mit Tageswünschen im Monat): Zählwerte über den Betrieb, Form wie wunsch.mjs tageswunschZaehlwerte. */
-  wahlweise: Object.freeze(["tageswunsch"]),
+  /* Wahlweise im Ergebnis (nur mit Tageswünschen im Monat bzw. bei entkoppelter Einheiten-Partitionierung). */
+  wahlweise: Object.freeze(["tageswunsch", "partition"]),
+  partition: Object.freeze(["art", "teile", "personen"]),
   tageswunsch: Object.freeze(["status", "grund", "personen", "kleineGruppe", "erfuellt", "nichtErfuellt", "unbekannt", "moechte", "lieberNicht"]),
   wunschart: Object.freeze(["erfuellt", "nichtErfuellt", "unbekannt"]),
 });
@@ -481,6 +486,67 @@ export function ergebnisArtVon(r) {
  *   angeheftet: number, blockiert: number, ohneZulaessige: number, nichtBewertbar: number, datenOffen: boolean, tageOffen: boolean,
  *   nichtBewertet: string[], aufwand: any, tageswunsch?: any }}
  */
+/** Prüft fail-closed, ob `m` im Monat `ym` für planVerbessern / Abgleich / Nachrechnung entkoppelt nach Einheiten zerlegbar ist. */
+function verbessernPartitionPruefen(m, ym, tage, aufwandOpt) {
+  const archiviert = new Set(m.dienstarten.filter((d) => d && d.archiviert === true).map((d) => String(d.id)));
+  if (archiviert.size && istObjekt(m.abweichungen)) {
+    for (const [k, v] of Object.entries(m.abweichungen)) {
+      if (k.length >= 10 && k.slice(-10, -3) === ym && archiviert.has(String(v))) return null;
+    }
+  }
+  const angeboten = m.dienstarten.filter((d) => !(d && d.archiviert === true));
+  const opt = aufwandOpt !== undefined ? { aufwand: aufwandOpt } : {};
+  return einheitenPartitionPruefen(m, ym, tage, opt, angeboten, PLANER_STANDARD.aufwand);
+}
+
+/** Ordnet Personenkennungen eindeutig ihrem Teilbetrieb zu; null bei Dubletten. */
+function personZuTeilMap(part) {
+  const map = new Map();
+  for (let i = 0; i < part.teile.length; i++) {
+    for (const p of part.teile[i].personen) {
+      const pid = String(p.id);
+      if (map.has(pid)) return null;
+      map.set(pid, i);
+    }
+  }
+  return map;
+}
+
+/** Monatstage JJJJ-MM-TT. */
+function monatsTage(ym) {
+  const j = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7));
+  const nTage = dim_(j, mo - 1);
+  const tage = [];
+  for (let t = 1; t <= nTage; t++) tage.push(`${ym}-${pad(t)}`);
+  return tage;
+}
+
+/** Aggregiert Tageswunsch-Zählwerte über disjunkte Teilbetriebe ohne Kleingruppen-Zahlen zu enthüllen. */
+function tageswunschZusammenfassen(liste, m) {
+  if (!liste.length) return null;
+  let personen = 0, erfuellt = 0, nichtErfuellt = 0, unbekannt = 0;
+  const moechte = { erfuellt: 0, nichtErfuellt: 0, unbekannt: 0 };
+  const lieberNicht = { erfuellt: 0, nichtErfuellt: 0, unbekannt: 0 };
+  for (const t of liste) {
+    personen += t.personen;
+    if (!hat(t, "erfuellt")) return { status: "nicht-bewertbar", ...(t.grund ? { grund: t.grund } : {}), personen: liste.reduce((s, x) => s + x.personen, 0) };
+    if (t.kleineGruppe === true) return { status: "nicht-bewertbar", grund: "kleine_gruppe", personen: liste.reduce((s, x) => s + x.personen, 0) };
+    erfuellt += t.erfuellt; nichtErfuellt += t.nichtErfuellt; unbekannt += t.unbekannt;
+    moechte.erfuellt += t.moechte.erfuellt; moechte.nichtErfuellt += t.moechte.nichtErfuellt; moechte.unbekannt += t.moechte.unbekannt;
+    lieberNicht.erfuellt += t.lieberNicht.erfuellt; lieberNicht.nichtErfuellt += t.lieberNicht.nichtErfuellt; lieberNicht.unbekannt += t.lieberNicht.unbekannt;
+  }
+  const klein = personen < kleingruppeK(m);
+  const z = (x) => (klein ? null : x);
+  const art = (a) => ({ erfuellt: z(a.erfuellt), nichtErfuellt: z(a.nichtErfuellt), unbekannt: z(a.unbekannt) });
+  return {
+    status: nichtErfuellt > 0 ? "verletzt" : !unbekannt ? "erfuellt" : "nicht-bewertbar",
+    personen,
+    ...(klein ? { kleineGruppe: true } : {}),
+    erfuellt: z(erfuellt), nichtErfuellt: z(nichtErfuellt), unbekannt: z(unbekannt),
+    moechte: art(moechte), lieberNicht: art(lieberNicht),
+  };
+}
+
 export function planVerbessern(m, ym, opt) {
   try {
     const o = istObjekt(opt) ? opt : {};
@@ -489,10 +555,111 @@ export function planVerbessern(m, ym, opt) {
     const anh = anheftungenLesen(m);
     if (!anh.ok) return nein("anheftungen_unlesbar");
     if (monatAbgeschlossen(m, ym)) return nein("monat_abgeschlossen");
-    return mitTagesdatum(o.heute, () => verbessernRechnen(m, ym, o, anh));
+    return mitTagesdatum(o.heute, () => {
+      const tage = monatsTage(ym);
+      const part = verbessernPartitionPruefen(m, ym, tage, o.aufwand);
+      if (part) return verbessernPartitioniertRechnen(m, ym, o, anh, part, tage);
+      return verbessernRechnen(m, ym, o, anh);
+    });
   } catch {
     return nein("fehler");
   }
+}
+
+/**
+ * Führt planVerbessern deterministisch über entkoppelte Einheiten (P0-A) aus und prüft das Gesamtergebnis
+ * fail-closed via abgleichRechnen. Keine Einträge werden still abgeschnitten; globale DoS-Grenzen bleiben wirksam.
+ */
+function verbessernPartitioniertRechnen(m, ym, o, anh, part, tage) {
+  const nTage = tage.length;
+  const P = Math.max(1, m.personen.length);
+  if (P * nTage > VERBESSERN_GRENZE.personenTage || m.dienstarten.length * nTage > VERBESSERN_GRENZE.stellen) return nein("aufwand");
+  const startwert = o.startwert === undefined ? PLANER_STANDARD.startwert : o.startwert;
+  const grenzeJeTeil = o.aufwand === undefined ? PLANER_STANDARD.aufwand : o.aufwand;
+  const pbGrenzeJeTeil = o.planbefundAufwand === undefined ? PLANBEFUND_GRENZE : o.planbefundAufwand;
+  const vorgabenAufwand = o.vorgabenAufwand === undefined ? VORGABEN_WIRKUNG_GRENZE.aufwand : o.vorgabenAufwand;
+  const nTeile = part.teile.length;
+  const grenzeGesamt = Math.min(nTeile * grenzeJeTeil, VERBESSERN_AUFWAND_GESAMT);
+  const pbGrenzeGesamt = Math.min(nTeile * pbGrenzeJeTeil, VERBESSERN_PLANBEFUND_GESAMT);
+  const von = ersterTag(tage, o.heute);
+  const freigegeben = freigegebeneMonate(m).has(ym);
+  if (!von) {
+    return {
+      ok: true, ym, startwert, monatFreigegeben: freigegeben, aenderungen: [],
+      konflikte: 0, konflikteAbgeschnitten: 0, unveraendert: 0, mitgeloest: 0,
+      ungeprueft: 0, angeheftet: 0, blockiert: 0, ohneZulaessige: 0, nichtBewertbar: 0,
+      datenOffen: false, tageOffen: false, nichtBewertet: ["ausgleichszeitraum", "wunsch"],
+      aufwand: { grenze: grenzeGesamt, verbraucht: 0, ausgeschoepft: false, planbefund: { grenze: pbGrenzeGesamt, verbraucht: 0, ausgeschoepft: false } },
+      partition: { art: "einheiten", teile: nTeile, personen: m.personen.length },
+    };
+  }
+  const aenderungen = [];
+  const twListe = [];
+  const nbSet = new Set(["ausgleichszeitraum", "wunsch"]);
+  let konflikte = 0, konflikteAbgeschnitten = 0, unveraendert = 0, mitgeloest = 0, ungeprueft = 0;
+  let angeheftet = 0, blockiert = 0, ohneZulaessige = 0, nichtBewertbar = 0;
+  let datenOffen = false, ausgeschoepft = false, pbAusgeschoepft = false;
+  let verbrauchtGes = 0, pbVerbrauchtGes = 0;
+  let gekappt = false;
+  for (let i = 0; i < nTeile; i++) {
+    const mTeil = teilBetriebBauen(m, part, i);
+    const restAufwand = Math.min(grenzeJeTeil, grenzeGesamt - verbrauchtGes);
+    const restPb = Math.min(pbGrenzeJeTeil, pbGrenzeGesamt - pbVerbrauchtGes);
+    const r = verbessernRechnen(mTeil, ym, { ...o, aufwand: restAufwand, planbefundAufwand: restPb }, anh);
+    if (!r || !r.ok) {
+      if (r && r.grund === "aufwand" && restAufwand < grenzeJeTeil) {
+        return {
+          ...nein("aufwand"),
+          grundDetail: "aufwand_basis_ueber_grenze",
+          ...(Number.isInteger(r.basisAufwand) ? { basisAufwand: r.basisAufwand } : {}),
+          aufwand: {
+            grenze: grenzeGesamt, verbraucht: verbrauchtGes, ausgeschoepft: true,
+            planbefund: { grenze: pbGrenzeGesamt, verbraucht: pbVerbrauchtGes, ausgeschoepft: pbAusgeschoepft },
+          },
+        };
+      }
+      return r || nein("fehler");
+    }
+    verbrauchtGes += r.aufwand.verbraucht;
+    pbVerbrauchtGes += r.aufwand.planbefund.verbraucht;
+    if (r.aufwand.ausgeschoepft) ausgeschoepft = true;
+    if (r.aufwand.planbefund.ausgeschoepft) pbAusgeschoepft = true;
+    if (r.datenOffen) datenOffen = true;
+    for (const k of r.nichtBewertet) nbSet.add(k);
+    if (r.tageswunsch) twListe.push(r.tageswunsch);
+    konflikte += r.konflikte;
+    konflikteAbgeschnitten += r.konflikteAbgeschnitten;
+    angeheftet += r.angeheftet;
+    blockiert += r.blockiert;
+    if (!gekappt && aenderungen.length + r.aenderungen.length <= VERBESSERN_GRENZE.aenderungen) {
+      aenderungen.push(...r.aenderungen);
+      unveraendert += r.unveraendert;
+      mitgeloest += r.mitgeloest;
+      ungeprueft += r.ungeprueft;
+      ohneZulaessige += r.ohneZulaessige;
+      nichtBewertbar += r.nichtBewertbar;
+    } else {
+      gekappt = true;
+      ausgeschoepft = true;
+      ungeprueft += r.aenderungen.length + r.ungeprueft + r.unveraendert + r.mitgeloest + r.nichtBewertbar;
+    }
+  }
+  const tw = tageswunschZusammenfassen(twListe, m);
+  const ergebnis = {
+    ok: true, ym, startwert, monatFreigegeben: freigegeben, aenderungen,
+    konflikte, konflikteAbgeschnitten, unveraendert, mitgeloest, ungeprueft, angeheftet, blockiert,
+    ohneZulaessige, nichtBewertbar, datenOffen, tageOffen: true,
+    nichtBewertet: VERBESSERN_NICHT_BEWERTET.filter((k) => nbSet.has(k)),
+    aufwand: {
+      grenze: grenzeGesamt, verbraucht: verbrauchtGes, ausgeschoepft: ausgeschoepft || pbAusgeschoepft,
+      planbefund: { grenze: pbGrenzeGesamt, verbraucht: pbVerbrauchtGes, ausgeschoepft: pbAusgeschoepft },
+    },
+    partition: { art: "einheiten", teile: nTeile, personen: m.personen.length },
+    ...(tw ? { tageswunsch: tw } : {}),
+  };
+  const g = abgleichRechnen(m, ym, ergebnis, o.heute, anh, vorgabenAufwand);
+  if (!g.ok) return g;
+  return ergebnis;
 }
 
 /** Neutrale Reihenfolge der Ersatzpersonen (B7): mehr Qualifikationen des Dienstes zuerst, dann Kennung; innerhalb gleicher Zahl um den
@@ -563,7 +730,14 @@ function verbessernRechnen(m, ym, o, anh) {
     nichtBewertet: ["ausgleichszeitraum", "wunsch"], aufwand: aufwandAus() };
 
   const nPruef = tageZwischen(von, bis);
-  if (!leisten(pruefKosten(P, nPruef), pruefKosten(P, nPruef, st), 0, 0)) return { ...nein("aufwand"), aufwand: aufwandAus() };
+  if (!leisten(pruefKosten(P, nPruef), pruefKosten(P, nPruef, st), 0, 0)) {
+    return {
+      ...nein("aufwand"),
+      grundDetail: m.personen.length >= PLANER_PARTITION_SCHWELLE ? "monolithisch_nicht_partitionierbar" : "aufwand_basis_ueber_grenze",
+      basisAufwand: pruefKosten(P, nPruef, st) + schlussKosten(P, Lmax, W, 0, st),
+      aufwand: aufwandAus(),
+    };
+  }
   /* Vorher-Stand eines Konflikts (Prüfzeitraum und Umgebung). Der Prüfzeitraum jedes Stands S ist schon gerechnet (S0 oben, sonst
      beim Kandidaten, der S wurde); die Umgebung vielleicht auch. */
   const vorherPauschal = (L) => pruefKosten(P, nPruef) + pruefKosten(P, L);
@@ -1000,9 +1174,10 @@ export function verbesserungAbgleich(m, ym, ergebnis, opt) {
 /** Form eines Rangvektors: genau die Schlüssel der Rangfolge, Zahlen ≥ 0 oder null. */
 const rangForm = (r) => istObjekt(r) && Object.keys(r).length === VERBESSERN_RANGFOLGE.length && VERBESSERN_RANGFOLGE.every((k) => hat(r, k) && zahlOderNull(r[k]));
 const genauSchluessel = (x, erlaubt) => istObjekt(x) && Object.keys(x).length === erlaubt.length && erlaubt.every((k) => hat(x, k));
-const aufwandForm = (a) => genauSchluessel(a, VERBESSERN_SCHLUESSEL.aufwand) && ganz(a.grenze, 0, VERBESSERN_GRENZE.aufwand) && ganz(a.verbraucht, 0, a.grenze)
+const aufwandForm = (a, grenzeMax = VERBESSERN_GRENZE.aufwand, pbMax = VERBESSERN_GRENZE.planbefund) =>
+  genauSchluessel(a, VERBESSERN_SCHLUESSEL.aufwand) && ganz(a.grenze, 0, grenzeMax) && ganz(a.verbraucht, 0, a.grenze)
   && typeof a.ausgeschoepft === "boolean" && genauSchluessel(a.planbefund, VERBESSERN_SCHLUESSEL.planbefund)
-  && ganz(a.planbefund.grenze, 0, VERBESSERN_GRENZE.planbefund) && ganz(a.planbefund.verbraucht, 0, a.planbefund.grenze) && typeof a.planbefund.ausgeschoepft === "boolean";
+  && ganz(a.planbefund.grenze, 0, pbMax) && ganz(a.planbefund.verbraucht, 0, a.planbefund.grenze) && typeof a.planbefund.ausgeschoepft === "boolean";
 
 /** @param {any} m @param {string} ym @param {any} e @param {string} heute @param {any} anh @param {number} vorgabenAufwand @returns {any} */
 /** Form der Zählwerte der Tageswünsche (wunsch.mjs tageswunschZaehlwerte): nur bekannte Schlüssel, Zahlen ≥ 0 oder null, feste Statuswerte. */
@@ -1019,18 +1194,29 @@ function tageswunschForm(t) {
 
 function abgleichRechnen(m, ym, e, heute, anh, vorgabenAufwand) {
   const S_ = VERBESSERN_SCHLUESSEL;
-  /* `tageswunsch` ist wahlweise (nur mit Tageswünschen im Monat); alle anderen Schlüssel genau. */
+  /* `tageswunsch` und `partition` sind wahlweise; alle anderen Schlüssel genau. */
   if (istObjekt(e) && hat(e, "tageswunsch")) {
     if (!tageswunschForm(e.tageswunsch)) return passtNicht("form");
     const { tageswunsch: _t, ...ohne } = e; // eslint-disable-line no-unused-vars
     e = ohne;
   }
+  let part = null;
+  if (istObjekt(e) && hat(e, "partition")) {
+    if (!genauSchluessel(e.partition, S_.partition) || e.partition.art !== "einheiten"
+      || !ganz(e.partition.teile, 2, 10000) || !ganz(e.partition.personen, PLANER_PARTITION_SCHWELLE, 100000)) return passtNicht("form");
+    part = verbessernPartitionPruefen(m, ym, monatsTage(ym), undefined);
+    if (!part || part.teile.length !== e.partition.teile || m.personen.length !== e.partition.personen) return passtNicht("bestand");
+    const { partition: _p, ...ohne } = e; // eslint-disable-line no-unused-vars
+    e = ohne;
+  }
+  const grenzeMax = part ? Math.min(part.teile.length * VERBESSERN_GRENZE.aufwand, VERBESSERN_AUFWAND_GESAMT) : VERBESSERN_GRENZE.aufwand;
+  const pbMax = part ? Math.min(part.teile.length * VERBESSERN_GRENZE.planbefund, VERBESSERN_PLANBEFUND_GESAMT) : VERBESSERN_GRENZE.planbefund;
   if (!genauSchluessel(e, S_.ergebnis) || e.ok !== true || e.ym !== ym || !Array.isArray(e.aenderungen)) return passtNicht("form");
-  if (!ganz(e.startwert, 0, 4294967295) || typeof e.monatFreigegeben !== "boolean" || !aufwandForm(e.aufwand)) return passtNicht("form");
+  if (!ganz(e.startwert, 0, 4294967295) || typeof e.monatFreigegeben !== "boolean" || !aufwandForm(e.aufwand, grenzeMax, pbMax)) return passtNicht("form");
   if (!ZAEHLER.every((k) => ganz(e[k], 0, 1e9)) || typeof e.datenOffen !== "boolean" || typeof e.tageOffen !== "boolean") return passtNicht("form");
   if (!Array.isArray(e.nichtBewertet) || new Set(e.nichtBewertet).size !== e.nichtBewertet.length || !e.nichtBewertet.every((x) => VERBESSERN_NICHT_BEWERTET.includes(x))
     || !e.nichtBewertet.includes("ausgleichszeitraum") || !e.nichtBewertet.includes("wunsch")) return passtNicht("form");
-  return bestandAbgleich(m, ym, e.aenderungen, heute, anh, vorgabenAufwand, false);
+  return bestandAbgleich(m, ym, e.aenderungen, heute, anh, vorgabenAufwand, false, part);
 }
 
 /** Schlüssel einer Änderung OHNE Wirkung (Nachrechnung am Server: die Wirkung kommt nie von außen). */
@@ -1070,7 +1256,7 @@ export function verbesserungNachrechnen(m, ym, aenderungen, opt) {
  * @param {any} m @param {string} ym @param {any[]} liste @param {string} heute @param {any} anh @param {number} vorgabenAufwand @param {boolean} nachrechnen
  * @returns {any}
  */
-function bestandAbgleich(m, ym, liste, heute, anh, vorgabenAufwand, nachrechnen) {
+function bestandAbgleich(m, ym, liste, heute, anh, vorgabenAufwand, nachrechnen, partOpt = undefined) {
   const S_ = VERBESSERN_SCHLUESSEL;
   if (liste.length > VERBESSERN_GRENZE.aenderungen) return nein("aufwand");
   const j = Number(ym.slice(0, 4));
@@ -1084,7 +1270,55 @@ function bestandAbgleich(m, ym, liste, heute, anh, vorgabenAufwand, nachrechnen)
      Nachrechnung kommt unten dazu. */
   const kosten = schlussKosten(P, nTage + 2 * (R + 7), W, n, staendeVon(m));
   if (P * nTage > VERBESSERN_GRENZE.personenTage || kosten > VERBESSERN_GRENZE.aufwand
-    || 2 * n * planbefundAufwandHoechst(m, j) > VERBESSERN_GRENZE.planbefund) return nein("aufwand");
+    || 2 * n * planbefundAufwandHoechst(m, j) > VERBESSERN_GRENZE.planbefund) {
+    /* Entkoppelte Einheiten-Partitionierung (nie blind auf partOpt vertrauen; null erzwingt monolithischen Fail-Closed-Abbruch). */
+    const part = partOpt === null ? null : (partOpt || verbessernPartitionPruefen(m, ym, monatsTage(ym), undefined));
+    if (!part) return nein("aufwand");
+    if (!liste.length) return { ok: true };
+    const pMap = personZuTeilMap(part);
+    if (!pMap) return nein("aufwand");
+    const gruppen = part.teile.map(() => []);
+    for (const x of liste) {
+      if (!istObjekt(x) || !VERBESSERN_TYPEN.includes(x.typ)) return passtNicht(istObjekt(x) ? "kennung" : "form");
+      if (!istKennung(x.vonPersonId) || !istKennung(x.nachPersonId)) return passtNicht("kennung");
+      const iv = pMap.get(String(x.vonPersonId));
+      const in_ = pMap.get(String(x.nachPersonId));
+      if (iv === undefined || in_ === undefined || iv !== in_) return passtNicht("bestand");
+      gruppen[iv].push(x);
+    }
+    let kostenSum = 0, pbSum = 0;
+    const vorher = { gesetz: 0, qualifikation: 0, besetzung: 0, muss: 0, soll: 0, verteilung: 0 };
+    const nachher = { gesetz: 0, qualifikation: 0, besetzung: 0, muss: 0, soll: 0, verteilung: 0 };
+    const nbSet = new Set(["ausgleichszeitraum", "wunsch"]);
+    for (let i = 0; i < gruppen.length; i++) {
+      if (!gruppen[i].length) continue;
+      const mTeil = teilBetriebBauen(m, part, i);
+      const pTeil = Math.max(1, mTeil.personen.length);
+      const nTeil = gruppen[i].reduce((s, x) => s + (x && x.typ === "tauschen" ? 2 : 1), 0);
+      const kTeil = schlussKosten(pTeil, nTage + 2 * (R + 7), W, nTeil, staendeVon(mTeil));
+      const pbTeil = 2 * nTeil * planbefundAufwandHoechst(mTeil, j);
+      if (kostenSum + kTeil > VERBESSERN_AUFWAND_GESAMT || pbSum + pbTeil > VERBESSERN_PLANBEFUND_GESAMT) return nein("aufwand");
+      const rt = bestandAbgleich(mTeil, ym, gruppen[i], heute, anh, vorgabenAufwand, nachrechnen, null);
+      if (!rt.ok) return rt;
+      kostenSum += kTeil;
+      pbSum += pbTeil;
+      if (nachrechnen) {
+        for (const k of rt.nichtBewertet) nbSet.add(k);
+        for (const stufe of VERBESSERN_RANGFOLGE) {
+          if (vorher[stufe] === null || rt.wirkung.vorher[stufe] === null) vorher[stufe] = null;
+          else vorher[stufe] += rt.wirkung.vorher[stufe];
+          if (nachher[stufe] === null || rt.wirkung.nachher[stufe] === null) nachher[stufe] = null;
+          else nachher[stufe] += rt.wirkung.nachher[stufe];
+        }
+      }
+    }
+    if (!nachrechnen) return { ok: true };
+    return {
+      ok: true,
+      wirkung: { vorher, nachher },
+      nichtBewertet: VERBESSERN_NICHT_BEWERTET.filter((k) => nbSet.has(k)),
+    };
+  }
   const personVon = new Map(m.personen.map((p) => [p.id, p]));
   const dienstVon = new Map(m.dienstarten.map((d) => [d.id, d]));
   const basis = m.abweichungen;
