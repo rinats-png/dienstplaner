@@ -3,8 +3,8 @@
   "hinweis": "Einzige maßgebliche Quelle für Pakete, Status, Statusstufen, Aufwand und Abhängigkeiten. Ändern nur hier, danach node werkzeug/acc45-backlog.mjs status-schreiben. Kopfzahlen (anzahl … kritischerPfad) werden erzeugt.",
   "anzahl": 336,
   "statusZaehlung": {
-    "BLOCKED": 97,
-    "READY": 35,
+    "BLOCKED": 99,
+    "READY": 33,
     "IN_PROGRESS": 33,
     "REVIEW": 24,
     "INTEGRATED": 139,
@@ -47,8 +47,8 @@
       "pakete": 35,
       "offen": 32,
       "restPT": {
-        "min": 19.6,
-        "max": 44.6
+        "min": 13.1,
+        "max": 29.6
       }
     }
   },
@@ -584,7 +584,7 @@
       "akzeptanz": "Pausenerfassung, ArbZG-Mindestpause-Warnung; Abschluss sperrt Ist; Wiederöffnen protokolliert",
       "tests": "Unit, E2E; pruefungen/v40-lohnexport-verfuegbar.test.js",
       "dateien": "server, src",
-      "notiz": "Kopf 1e1aac1. Teilumfang: Pausen, Monatsabschluss, vorläufiger Schutz (Wiederöffnen nach bestätigtem Lohnexport abgelehnt) — nur Zwischenlösung. Abnahmefähig erst mit WP-16c (P0). Folgepaket WP-16b (ältere Spur-Zeilen nennen den Tag). Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Korrektur: WP-16 kam nicht per Direkt-Merge 594f32c, sondern über PR #85 (58432b75); der Nachweis liegt im Integrationsstand. Status bleibt REVIEW bis zur Koordinatorentscheidung (Betreibervorgabe: abnahmefähig erst mit WP-16c, dessen Kern ebenfalls im Code ist). Nachtrag 2026-11-18 (SSOT-Klassifizierung): Die Aussage „Delta-Review läuft“ ist veraltet. Der Status bleibt REVIEW wegen der offenen Entscheidung A-6 (wp16-nachweis.md: Lohnart 1200 Mehrarbeit als Kontostand oder als Delta je Monat, Abstimmung mit dem Lohnbüro) sowie der Betreibervorgabe, dass WP-16 erst mit WP-16c abnahmefähig ist. Entscheidung 2026-11-29: V4.0 ohne Lohnexport und ohne Korrekturrevisionen (Option A, Funktion mit V4.1); A-6 vorläufig Kontostand; keine Einzelannahme. Entscheidungen siehe BETREIBERAUFGABEN.md. V4.0-Schnitt (2026-11-29, #647) AUFGEHOBEN durch die Betreiberanweisung vom 2026-11-29 abends (Vollaktivierung): Lohnexport bestätigen, CSV-Lohndatei und Korrekturrevision nach dem Lohnexport sind aktiv (LOHNEXPORT_AN = true, harte Konstante, G3-Sollwert true; Leitung org.edit; die 409-Sperre bleibt als Notschalter im Server). Zuschlagsbasis (WP16C-Q10) vorläufig gekennzeichnet, Prüfung durch das Lohnbüro extern offen. Status bleibt REVIEW (keine Aufwertung). Nachweis: wp16c-nachweis.md, Abschnitt V4.0-Schnitt (aufgehoben); Prüfung pruefungen/v40-lohnexport-verfuegbar.test.js. Abgleich 2026-12-09 (Stand 19b86fb5): Die Frage A-6 (Lohnart 1200) ist durch die Entscheidung vom 2026-12-03 erledigt (wählbar Kontostand oder Zuwachs; lohnarten.mjs, dunkel hinter CENTRIC_LOHN_MEHRARBEIT_WAHL). Der Code ist integriert und hält die Module WP-19.3/.6/.7 technisch nicht mehr auf. Rest: dokumentiertes Delta-Review und Annahme zusammen mit WP-16c; Status bleibt REVIEW. | Statusbegründung 2026-12-11: Code integriert; Status bleibt REVIEW, weil WP-16 erst mit WP-16c abnahmefähig ist (offen: E-29, A-6, Messung auf dem VPS); Delta-Review und Annahme gemeinsam mit WP-16c. Abgleich 2026-12-12 (fertig/rest-1212): Akzeptanz am Code geprüft (Pause und Hinweis, Sperre der Ist-Schreibwege im abgeschlossenen Monat, Wiederöffnen mit Grund und Verlauf, Sichten); gezielte Tests grün, keine neue Lücke. Rest unverändert: dokumentiertes Delta-Review und Annahme mit WP-16c, Messung auf dem VPS."
+      "notiz": "Kopf 1e1aac1. Teilumfang: Pausen, Monatsabschluss, vorläufiger Schutz (Wiederöffnen nach bestätigtem Lohnexport abgelehnt) — nur Zwischenlösung. Abnahmefähig erst mit WP-16c (P0). Folgepaket WP-16b (ältere Spur-Zeilen nennen den Tag). Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Korrektur: WP-16 kam nicht per Direkt-Merge 594f32c, sondern über PR #85 (58432b75); der Nachweis liegt im Integrationsstand. Status bleibt REVIEW bis zur Koordinatorentscheidung (Betreibervorgabe: abnahmefähig erst mit WP-16c, dessen Kern ebenfalls im Code ist). Nachtrag 2026-11-18 (SSOT-Klassifizierung): Die Aussage „Delta-Review läuft“ ist veraltet. Der Status bleibt REVIEW wegen der offenen Entscheidung A-6 (wp16-nachweis.md: Lohnart 1200 Mehrarbeit als Kontostand oder als Delta je Monat, Abstimmung mit dem Lohnbüro) sowie der Betreibervorgabe, dass WP-16 erst mit WP-16c abnahmefähig ist. Entscheidung 2026-11-29: V4.0 ohne Lohnexport und ohne Korrekturrevisionen (Option A, Funktion mit V4.1); A-6 vorläufig Kontostand; keine Einzelannahme. Entscheidungen siehe BETREIBERAUFGABEN.md. V4.0-Schnitt (2026-11-29, #647) AUFGEHOBEN durch die Betreiberanweisung vom 2026-11-29 abends (Vollaktivierung): Lohnexport bestätigen, CSV-Lohndatei und Korrekturrevision nach dem Lohnexport sind aktiv (LOHNEXPORT_AN = true, harte Konstante, G3-Sollwert true; Leitung org.edit; die 409-Sperre bleibt als Notschalter im Server). Zuschlagsbasis (WP16C-Q10) vorläufig gekennzeichnet, Prüfung durch das Lohnbüro extern offen. Status bleibt REVIEW (keine Aufwertung). Nachweis: wp16c-nachweis.md, Abschnitt V4.0-Schnitt (aufgehoben); Prüfung pruefungen/v40-lohnexport-verfuegbar.test.js. Abgleich 2026-12-09 (Stand 19b86fb5): Die Frage A-6 (Lohnart 1200) ist durch die Entscheidung vom 2026-12-03 erledigt (wählbar Kontostand oder Zuwachs; lohnarten.mjs, dunkel hinter CENTRIC_LOHN_MEHRARBEIT_WAHL). Der Code ist integriert und hält die Module WP-19.3/.6/.7 technisch nicht mehr auf. Rest: dokumentiertes Delta-Review und Annahme zusammen mit WP-16c; Status bleibt REVIEW. | Statusbegründung 2026-12-11: Code integriert; Status bleibt REVIEW, weil WP-16 erst mit WP-16c abnahmefähig ist (offen: E-29, A-6, Messung auf dem VPS); Delta-Review und Annahme gemeinsam mit WP-16c. Abgleich 2026-12-12 (fertig/rest-1212): Akzeptanz am Code geprüft (Pause und Hinweis, Sperre der Ist-Schreibwege im abgeschlossenen Monat, Wiederöffnen mit Grund und Verlauf, Sichten); gezielte Tests grün, keine neue Lücke. Rest unverändert: dokumentiertes Delta-Review und Annahme mit WP-16c, Messung auf dem VPS. Nachtrag 2026-12-27 (CLEAN-W02): Externe Kanzlei-/Lohnbüro-Beauftragung (E-29) entfällt als Vorab-Blocker (0 Budget). Persönliche/kundenseitige Prüfung (WP16C-Q10), Delta-Review, Annahme mit WP-16c und VPS-Messung bleiben sachlich offen."
     },
     {
       "id": "WP-17",
@@ -893,7 +893,7 @@
       "akzeptanz": "Aggregation ohne Personenbezug unter Mindestgruppe; Leistungsnachweis/Belastung korrekt oder gesperrt",
       "tests": "Unit, E2E; P1 (2026-11-29): br-auswertung.test.js (k = 5, eingefrorenes Ist), wp27c-nachtrag, datenschutz-schutz, oberflaeche-selbstservice.test.js Abschnitt 12, sicht-schichtverantwortung.test.js (Verteilung SV)",
       "dateien": "server, src; server/lib/kleingruppe.mjs, server/lib/br-auswertung.mjs, server/lib/sicht.mjs, server/lib/engine/erfuellungsbericht.mjs, src/app/navigation.js, src/ansichten/verteilung.jsx",
-      "notiz": "Folgearbeit WP-27c. Verweis 2026-11-28 (nur Konzept, Status unverändert, FREIGABE OFFEN): Datenschutz kleiner Gruppen (zentrales Aggregat-Gate, Mindestgröße k, Differenzbildung, Abfragebudget) in docs/acc45/KONZEPT-KLEINGRUPPEN.md; Umsetzung Zuordnung offen. Entscheidung 2026-11-29 (Status unverändert): Mindestgröße k = 5 verbindlich; Differenzbildung, wiederholte Abfragen, Filterkombinationen, indirekte Identifizierbarkeit berücksichtigen; personenbezogene BR-/SV-Auswertungen auf bestehender Berechtigungsgrundlage prüfen, keine pauschale Freigabe zusätzlicher Einsichten (docs/acc45/KONZEPT-KLEINGRUPPEN.md); Budgetgrößen/Protokollfrist FREIGABE OFFEN. Nachtrag P1 (2026-11-29, Branch hotfix/v40-br-verteilung-rufmerker, PR offen, integriert erst mit dessen Merge; Status unverändert): zentrale Mindestgruppe k = 5 (server/lib/kleingruppe.mjs, je Betrieb nur erhöhbar) für BR-Auswertung, BR-Bestätigungszähler und Erfüllungsbericht; eingefrorenes Ist unter k nicht mehr ausgegeben. Verteilungsanzeige nicht für Betriebsrat und Kundenzugang (OHNE_BR_KUNDE); Schichtverantwortung nur eigener Bereich ohne Rangfolge/Ausreißer (P1-A). Rechtliche Bestätigung der Berechtigungsgrundlage extern. Nachweis: wp27-nachweis.md, Nachtrag P1."
+      "notiz": "Folgearbeit WP-27c. Verweis 2026-11-28 (nur Konzept, Status unverändert, FREIGABE OFFEN): Datenschutz kleiner Gruppen (zentrales Aggregat-Gate, Mindestgröße k, Differenzbildung, Abfragebudget) in docs/acc45/KONZEPT-KLEINGRUPPEN.md; Umsetzung Zuordnung offen. Entscheidung 2026-11-29 (Status unverändert): Mindestgröße k = 5 verbindlich; Differenzbildung, wiederholte Abfragen, Filterkombinationen, indirekte Identifizierbarkeit berücksichtigen; personenbezogene BR-/SV-Auswertungen auf bestehender Berechtigungsgrundlage prüfen, keine pauschale Freigabe zusätzlicher Einsichten (docs/acc45/KONZEPT-KLEINGRUPPEN.md); Budgetgrößen/Protokollfrist FREIGABE OFFEN. Nachtrag P1 (2026-11-29, Branch hotfix/v40-br-verteilung-rufmerker, PR offen, integriert erst mit dessen Merge; Status unverändert): zentrale Mindestgruppe k = 5 (server/lib/kleingruppe.mjs, je Betrieb nur erhöhbar) für BR-Auswertung, BR-Bestätigungszähler und Erfüllungsbericht; eingefrorenes Ist unter k nicht mehr ausgegeben. Verteilungsanzeige nicht für Betriebsrat und Kundenzugang (OHNE_BR_KUNDE); Schichtverantwortung nur eigener Bereich ohne Rangfolge/Ausreißer (P1-A). Rechtliche Bestätigung der Berechtigungsgrundlage extern. Nachweis: wp27-nachweis.md, Nachtrag P1. Nachtrag 2026-12-27 (CLEAN-W02): 0 externe Kanzleien (kein Budget). Persönliche Betreiberbewertung der Berechtigungsgrundlage nach Bereitstellung."
     },
     {
       "id": "WP-28",
@@ -1146,7 +1146,7 @@
       "akzeptanz": "37 Platzhalter ersetzt (Inhalte vom Nutzer); externe juristische Prüfung als eigene Abnahme",
       "tests": "Prüfskript Platzhalter=0",
       "dateien": "src/rechtstexte.jsx",
-      "notiz": "Rechtstexte ERSTELLEN: Inhalte vom Betreiber (Impressum, Datenschutzerklärung, AV-Vertrag, AGB, Verarbeitungsverzeichnis; Dienstleisternamen aus E-32), Umsetzung durch den Agenten. Die externe Rechtsfreigabe ist ein eigenes Paket (E-18) und nicht Teil von WP-36. Wartet auf Inhalte, obwohl keine Paketabhängigkeit offen ist. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-11-13, Variante B 2026-10-30; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md."
+      "notiz": "Rechtstexte ERSTELLEN: Inhalte vom Betreiber (Impressum, Datenschutzerklärung, AV-Vertrag, AGB, Verarbeitungsverzeichnis; Dienstleisternamen aus E-32), Umsetzung durch den Agenten. Die externe Rechtsfreigabe ist ein eigenes Paket (E-18) und nicht Teil von WP-36. Wartet auf Inhalte, obwohl keine Paketabhängigkeit offen ist. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-11-13, Variante B 2026-10-30; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md. Nachtrag 2026-12-27 (CLEAN-W02): Externe Kanzlei-Freigabe (E-18) entfällt als Vorab-Blocker (0 Budget). WP-36 bleibt für die eigentlichen Inhalte und realen Dienstleisternamen (E-32) sachlich offen; persönliche Betreiberprüfung nach Bereitstellung."
     },
     {
       "id": "WP-37",
@@ -1294,7 +1294,7 @@
       "strang": "acc45",
       "prio": "P1",
       "aufwandPT": {"min":3,"max":4.5},
-      "abhaengigkeiten": ["WP-42a","E-1","E-2","E-3","E-4","E-5","E-6","E-7","E-8","E-11","E-12","E-13","E-14","E-15","E-17","E-18","E-21","E-22","E-9","E-10","E-29","E-30","E-32"],
+      "abhaengigkeiten": ["WP-42a","E-1","E-2","E-3","E-4","E-5","E-6","E-7","E-8","E-11","E-12","E-13","E-14","E-15","E-21","E-22","E-9","E-10","E-32"],
       "status": "BLOCKED",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
@@ -1311,10 +1311,10 @@
       "konfliktzonen": [],
       "pr": [],
       "nachweis": null,
-      "akzeptanz": "Testplan Abschnitt 5 vollständig; externer Pentest; Rollout mit Rücksprung/R0",
+      "akzeptanz": "Testplan Abschnitt 5 vollständig; persönliche Betreiber-Sicherheitsprüfung nach technischer Bereitstellung (0 externe Pentests/Kanzleien, kein Budget); Rollout mit Rücksprung/R0",
       "tests": "alle Gates",
       "dateien": "–",
-      "notiz": "Endabnahme (Freigabe-Checkliste) nach allen Blocker-Abnahmen; Deploy selbst ist E-23, Pilot E-24. Technischer Teil: WP-42a. Hängt an WP-19 — ein Release ohne einschaltbare Module (Registry „geplant“) wäre eine Produktentscheidung (offen)."
+      "notiz": "Endabnahme (Freigabe-Checkliste) nach allen Blocker-Abnahmen; Deploy selbst ist E-23, Pilot E-24. Technischer Teil: WP-42a. Hängt an WP-19 — ein Release ohne einschaltbare Module (Registry „geplant“) wäre eine Produktentscheidung (offen). Nachtrag 2026-12-27 (CLEAN-W02): E-17, E-18, E-29 und E-30 als harte Vorab-Abhängigkeiten entfernt (verbindliche Betreiberentscheidung: 0 externe Dienstleister/Kanzleien/Pentests, dauerhaft kein Budget; persönliche Betreiberprüfung erfolgt nach technischer Bereitstellung). Echte Infrastruktur-, Zugangsdaten-, Geräte-, Anbieter- und Abnahmepunkte (E-1..E-15, E-21, E-22, E-32) bleiben erhalten. Abgrenzung: WP-42 (Endabnahme-Checkliste) ≠ WP-42a (technischer RC/R3-Umbrella) ≠ WP-42R1 (synthetischer Testbetrieb) ≠ WP-42R2 (Pilot mit echten Nutzern)."
     },
     {
       "id": "WP-43",
@@ -1482,7 +1482,7 @@
       "akzeptanz": "Originalabschluss bleibt als Revision 1 historisch; neue Revision mit Zeitpunkt, Berechtigtem, Grund und Differenz; Differenzberechnung; gekennzeichneter Korrekturexport (Lohn/DATEV); Berechtigungen und Auditierung; zweite berechtigte Freigabe für lohnrelevante nachträgliche Korrekturen (möglichst); keine starre Wiederöffnungsfrist (maßgeblich Abrechnungs-/Exportstatus); gesetzlich erforderliche Berichtigungen bleiben möglich",
       "tests": "je Prüfpunkt Test rot → grün: nachträgliche Offline-Stempel (WP-07) für Monate mit Revision, parallele Änderungen, alte Monatsabschlüsse ohne Revisionsschema (Migration), Änderung historischer Vertrags-/Tarifparameter (Freeze), Rechtematrix; Abnahme 2026-11-29: HTTP-Korrekturpfad (pruefungen/wp16c-messung.test.js, 12 × 2, alle Statuscodes), Offline-Stempel bei offener Revision und Altbestand Schema 1/2 (pruefungen/wp16c-korrekturrevision.test.js, 35 Tests); pruefungen/v40-lohnexport-verfuegbar.test.js Erkennungslauf Lohnexport und Kennzeichnung der Zuschlags-CSV: pruefungen/erkennungslauf-lohnexport.test.js (pruefung:erkennung).",
       "dateien": "server/lib/monatsabschluss*.mjs, server/funktionen/daten.mjs, server/lib/istdaten.mjs, Export Lohn/DATEV, src/App.jsx, werkzeug/wp16c-messung.mjs (--http), pruefungen/wp16c-messung.test.js, pruefungen/wp16c-korrekturrevision.test.js, werkzeug/erkennung-lohnexport.mjs, src/app/aktionen/ausgaben.js (ZUSCHLAG_HINWEIS)",
-      "notiz": "P0-Produktionsblocker (Betreiberentscheidung 2026-11-03), Sicherheitsklasse kritisch (Opus). Der Schutz in WP-16 (Wiederöffnen nach bestätigtem Lohnexport abgelehnt, Aktion „Lohnexport bestätigen“) ist nur Zwischenlösung; WP-16 ist erst mit WP-16c abnahmefähig. Rechtliche/buchhalterische Detailanforderungen: E-29. SCHÄTZUNG. Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Kern im Code (Revisionen, Differenz, Korrekturexport, zweite Freigabe, verwerfen, keine Frist), Direkt-Merge 594f32c3, PR-Beleg fehlt. Lücke: Laufzeitmessung des Korrekturpfads 60/150/400 × 12/24/36 fehlt (wp16c-fragen.md L6; werkzeug/wp16-messung.mjs misst nur Abschluss/Freeze). Offen als Betreiberentscheidung/E-29: Fragen 1, 3, 5, 6, 7, R2, R7, L5. Stand nach #223 (Teil, docs/acc45/WP-16c-MESSUNG.md): Messung des Korrekturpfads 60/150/400 Personen, alle 9 Zellen auf Bibliotheksebene ohne Befund. Nicht gemessen: HTTP-Pfad, Offline-Stempel, Migration, VPS. Beobachtung: reine Ist-Zeit-Änderung ohne Planwirkung ergibt leere Differenz, weil Mehrarbeit nur bei positivem Konto entsteht – fachlich bestätigen. Status unverändert REVIEW. Abgleich 2026-11-13 (docs/acc45/DIREKTMERGE-ABGLEICH-2026-11-13.md, Betreiberentscheidung 2026-11-13 Punkt 2): Direkt-Merge anerkannt (alle fünf Bedingungen belegt, keine PR-Nummer); Status bleibt REVIEW wegen offener Abnahmekriterien. Technische Abnahme 2026-11-29 (docs/acc45/WP-16c-MESSUNG.md Nachtrag, Celeron-Laptop, keine VPS-Werte): HTTP-Pfad 60×12, 150×24, 400×12 ohne Befund (400×36 auf dem Laptop nicht ausführbar, Speicher); Voll-PUT über RUMPF_MAX (400×12: 413) ⇒ Änderung nur über WP-48-Teilweg (Schalter aus) oder Einzelwege, bekannter WP-48-Blocker; Offline-Stempel bei offener Revision und Altbestand Schema 1/2 (KORREKTUR_BASIS_FEHLT) als HTTP-Tests; L6: Fingerabdruck ~4 s je Aufruf bei ~12 MB (~8 s zusätzlich je Schreibvorgang während offener Korrektur). Offen: E-29, A-6, Fachfragen, VPS-Messung, Prod-Altbestand (G5). Status unverändert REVIEW. Entscheidungen 2026-11-29 (2a–2j, Frage 10 als neue Lohnbüro-Frage in PR #636): Korrekturen erst V4.1, restriktives Verhalten bleibt, externe Bestätigungen offen. Entscheidungen siehe BETREIBERAUFGABEN.md. V4.0-Schnitt (2026-11-29, #647) AUFGEHOBEN durch die Betreiberanweisung vom 2026-11-29 abends (Vollaktivierung): Lohnexport bestätigen, CSV-Lohndatei und Korrekturrevision nach dem Lohnexport sind aktiv (LOHNEXPORT_AN = true, harte Konstante, G3-Sollwert true; Leitung org.edit; die 409-Sperre bleibt als Notschalter im Server). Zuschlagsbasis (WP16C-Q10) vorläufig gekennzeichnet, Prüfung durch das Lohnbüro extern offen. Status bleibt REVIEW (keine Aufwertung). Nachweis: wp16c-nachweis.md, Abschnitt V4.0-Schnitt (aufgehoben); Prüfung pruefungen/v40-lohnexport-verfuegbar.test.js. Nachtrag 2026-11-29: Erkennungslauf-Werkzeug werkzeug/erkennung-lohnexport.mjs (Schnitt C1, nur Kopien; bleibt als Altbestand-Prüfung) und Kennzeichnung der Zuschlags-CSV (Hinweis in Rückmeldung/Titel, seit 2026-11-29 „Zuschlagsbasis vorläufig“; Untertitel in abrechnungsdaten.jsx gepinnt, unverändert). | Statusbegründung 2026-12-11: Code integriert; Status bleibt REVIEW wegen offener Abnahme: E-29 (externe Prüfung Korrekturrevisionen), A-6, Fachfragen, Messung auf dem VPS. | Prüfung 2026-12-12 (Zweig fertig/wp23-1212): Code, Tests und Akzeptanz erfüllt (Revision 1 historisch, Revision mit Zeitpunkt/Berechtigtem/Grund/Differenz, Korrekturexport gekennzeichnet, zweite Freigabe, keine Frist, Ausnahmeweg gesetzlich, Schutz nach bestätigtem Lohnexport); 21 Prüfdateien (1087 Tests: wp16c*, monatsabschluss*, korrektur*, v40-lohnexport, Erkennungslauf, wp16b-spur, Routeninventar) grün, keine Code-Lücke gefunden, die ohne Betreiberentscheidung zu schließen wäre. Offen nur mit Entscheidung/extern: E-29 (Lohnbüro/Kanzlei, Zuschlagsbasis Q10, Korrekturexport-Format Frage 7), A-6, Folgemonate (R7: Konto/Übertrag folgender exportierter Monate), Zugänge ohne Person (R2), Ist-Änderung ohne Planwirkung ergibt leere Differenz (fachlich bestätigen), VPS-Messung, Prod-Altbestand (G5). Status unverändert REVIEW."
+      "notiz": "P0-Produktionsblocker (Betreiberentscheidung 2026-11-03), Sicherheitsklasse kritisch (Opus). Der Schutz in WP-16 (Wiederöffnen nach bestätigtem Lohnexport abgelehnt, Aktion „Lohnexport bestätigen“) ist nur Zwischenlösung; WP-16 ist erst mit WP-16c abnahmefähig. Rechtliche/buchhalterische Detailanforderungen: E-29. SCHÄTZUNG. Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Kern im Code (Revisionen, Differenz, Korrekturexport, zweite Freigabe, verwerfen, keine Frist), Direkt-Merge 594f32c3, PR-Beleg fehlt. Lücke: Laufzeitmessung des Korrekturpfads 60/150/400 × 12/24/36 fehlt (wp16c-fragen.md L6; werkzeug/wp16-messung.mjs misst nur Abschluss/Freeze). Offen als Betreiberentscheidung/E-29: Fragen 1, 3, 5, 6, 7, R2, R7, L5. Stand nach #223 (Teil, docs/acc45/WP-16c-MESSUNG.md): Messung des Korrekturpfads 60/150/400 Personen, alle 9 Zellen auf Bibliotheksebene ohne Befund. Nicht gemessen: HTTP-Pfad, Offline-Stempel, Migration, VPS. Beobachtung: reine Ist-Zeit-Änderung ohne Planwirkung ergibt leere Differenz, weil Mehrarbeit nur bei positivem Konto entsteht – fachlich bestätigen. Status unverändert REVIEW. Abgleich 2026-11-13 (docs/acc45/DIREKTMERGE-ABGLEICH-2026-11-13.md, Betreiberentscheidung 2026-11-13 Punkt 2): Direkt-Merge anerkannt (alle fünf Bedingungen belegt, keine PR-Nummer); Status bleibt REVIEW wegen offener Abnahmekriterien. Technische Abnahme 2026-11-29 (docs/acc45/WP-16c-MESSUNG.md Nachtrag, Celeron-Laptop, keine VPS-Werte): HTTP-Pfad 60×12, 150×24, 400×12 ohne Befund (400×36 auf dem Laptop nicht ausführbar, Speicher); Voll-PUT über RUMPF_MAX (400×12: 413) ⇒ Änderung nur über WP-48-Teilweg (Schalter aus) oder Einzelwege, bekannter WP-48-Blocker; Offline-Stempel bei offener Revision und Altbestand Schema 1/2 (KORREKTUR_BASIS_FEHLT) als HTTP-Tests; L6: Fingerabdruck ~4 s je Aufruf bei ~12 MB (~8 s zusätzlich je Schreibvorgang während offener Korrektur). Offen: E-29, A-6, Fachfragen, VPS-Messung, Prod-Altbestand (G5). Status unverändert REVIEW. Entscheidungen 2026-11-29 (2a–2j, Frage 10 als neue Lohnbüro-Frage in PR #636): Korrekturen erst V4.1, restriktives Verhalten bleibt, externe Bestätigungen offen. Entscheidungen siehe BETREIBERAUFGABEN.md. V4.0-Schnitt (2026-11-29, #647) AUFGEHOBEN durch die Betreiberanweisung vom 2026-11-29 abends (Vollaktivierung): Lohnexport bestätigen, CSV-Lohndatei und Korrekturrevision nach dem Lohnexport sind aktiv (LOHNEXPORT_AN = true, harte Konstante, G3-Sollwert true; Leitung org.edit; die 409-Sperre bleibt als Notschalter im Server). Zuschlagsbasis (WP16C-Q10) vorläufig gekennzeichnet, Prüfung durch das Lohnbüro extern offen. Status bleibt REVIEW (keine Aufwertung). Nachweis: wp16c-nachweis.md, Abschnitt V4.0-Schnitt (aufgehoben); Prüfung pruefungen/v40-lohnexport-verfuegbar.test.js. Nachtrag 2026-11-29: Erkennungslauf-Werkzeug werkzeug/erkennung-lohnexport.mjs (Schnitt C1, nur Kopien; bleibt als Altbestand-Prüfung) und Kennzeichnung der Zuschlags-CSV (Hinweis in Rückmeldung/Titel, seit 2026-11-29 „Zuschlagsbasis vorläufig“; Untertitel in abrechnungsdaten.jsx gepinnt, unverändert). | Statusbegründung 2026-12-11: Code integriert; Status bleibt REVIEW wegen offener Abnahme: E-29 (externe Prüfung Korrekturrevisionen), A-6, Fachfragen, Messung auf dem VPS. | Prüfung 2026-12-12 (Zweig fertig/wp23-1212): Code, Tests und Akzeptanz erfüllt (Revision 1 historisch, Revision mit Zeitpunkt/Berechtigtem/Grund/Differenz, Korrekturexport gekennzeichnet, zweite Freigabe, keine Frist, Ausnahmeweg gesetzlich, Schutz nach bestätigtem Lohnexport); 21 Prüfdateien (1087 Tests: wp16c*, monatsabschluss*, korrektur*, v40-lohnexport, Erkennungslauf, wp16b-spur, Routeninventar) grün, keine Code-Lücke gefunden, die ohne Betreiberentscheidung zu schließen wäre. Offen nur mit Entscheidung/extern: E-29 (Lohnbüro/Kanzlei, Zuschlagsbasis Q10, Korrekturexport-Format Frage 7), A-6, Folgemonate (R7: Konto/Übertrag folgender exportierter Monate), Zugänge ohne Person (R2), Ist-Änderung ohne Planwirkung ergibt leere Differenz (fachlich bestätigen), VPS-Messung, Prod-Altbestand (G5). Status unverändert REVIEW. Nachtrag 2026-12-27 (CLEAN-W02): Externe Kanzlei-/Steuer-/Lohnbüro-Beauftragung (E-29) entfällt als Vorab-Blocker (0 Budget). Persönliche/kundenseitige Prüfung (Q10, Korrekturexport-Format Frage 7, R7, R2, Differenz-Regel), VPS-Messung und Prod-Altbestand (G5) bleiben sachlich offen."
     },
     {
       "id": "WP-32d",
@@ -1529,7 +1529,7 @@
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
       },
-      "branch": "integration/centric-complete",
+      "branch": "integration/release-v4",
       "agent": "Agent 0 – Integration",
       "modell": "opus",
       "konfliktzonen": [],
@@ -1538,7 +1538,7 @@
       "akzeptanz": "Vollregression CI grün, Testplan Abschnitt 5 intern vollständig, Rollout-/Rücksprungplan, Freigabeliste der externen Abnahmen",
       "tests": "alle CI-Gates",
       "dateien": "–",
-      "notiz": "Neu (2026-11-03): technischer Release-Kandidat (eingefrorener Stand für E-1/E-17), getrennt von den externen Abnahmen. Enthält die P0-Blocker WP-16c und WP-32d sowie WP-30 (Mail/Push Pflicht). Nicht enthalten: WP-18, WP-34 (nach main), WP-36 (läuft über E-18). Aufgeteilt 2026-11-09: R1-Gate = WP-42R1, R2-Gate = WP-42R2, WP-42a bleibt R3-Umbrella (docs/acc45/RELEASE-GATES-R1-R2-R3.md)."
+      "notiz": "Neu (2026-11-03): technischer Release-Kandidat (eingefrorener Stand für E-1/E-17), getrennt von den externen Abnahmen. Enthält die P0-Blocker WP-16c und WP-32d sowie WP-30 (Mail/Push Pflicht). Nicht enthalten: WP-18, WP-34 (nach main), WP-36 (läuft über E-18). Aufgeteilt 2026-11-09: R1-Gate = WP-42R1, R2-Gate = WP-42R2, WP-42a bleibt R3-Umbrella (docs/acc45/RELEASE-GATES-R1-R2-R3.md). Nachtrag 2026-12-27 (CLEAN-W02): Branch-Feld von integration/centric-complete auf integration/release-v4 nachgeführt (analog WP-09). E-17/E-18 sind keine Vorab-Voraussetzung für Entwicklung, Integration, Auslieferung oder kontrollierte synthetische Bereitstellung (0 externe Pentests/Kanzleien)."
     },
     {
       "id": "WP-48",
@@ -1931,7 +1931,7 @@
       "akzeptanz": "laut WP19-MODULPLAN.md (Abschnitt des Moduls) und Produktentscheidungen 2026-11-03",
       "tests": "pruefungen/modul-<id>*.test.js, E2E in 19.13",
       "dateien": "siehe WP19-MODULPLAN.md Abschnitt 14",
-      "notiz": "Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Code integriert per Direkt-Merge abe3e157, PR-Beleg fehlt; Registry-Status geplant (wirkt nicht). Offene Fragen: docs/acc45/wp19-offene-fragen-agent.md. PR #234 (Teil): OB-2 erledigt, Dienstzeit im Objektbericht nur aus der bestätigten Ist-Zeit, nie aus der Planzeit, rollengeschützt über istVerfuegbar; Modul bleibt geplant. Offene Produktfragen: Zugriff der Schichtverantwortung auf den Bericht (umgesetzt: nein); Häufigkeit von „ungeklärt“ bei Selbstauskunft „wie geplant“; Strenge von dienstzeitStand über den ganzen Betrieb; Mandanten-Sitzungen mit rolle kunde (Quelle null); abgeschlossener Monat mit ungestempeltem Tag. Abgleich 2026-11-13 (docs/acc45/DIREKTMERGE-ABGLEICH-2026-11-13.md, Betreiberentscheidung 2026-11-13 Punkt 2): Direkt-Merge nicht anerkannt: kein unabhängiges Review dokumentiert, nachzuholen: Review. Nachholreview 2026-11-13 (docs/acc45/NACHHOLREVIEW-WP19-MODULE-2026-11-13.md): Direkt-Merge für den gemergten Teilumfang anerkannt, Status BLOCKED unverändert. Offen: M-OB1 (kein Server-Endpunkt, kein PDF, keine Mindestaggregation), N-OB2. Abgleich 2026-12-09 (Stand 19b86fb5): Die Module stehen seit 2026-12-02 auf „vorlaeufig“ (nicht mehr „geplant“), der Code der Abhängigkeiten ist im Hauptstand; die technische Blockade ist überholt. Der Status bleibt BLOCKED, weil der Freigabe-Entwurf v4-r1.freigabe.ENTWURF.json ihn im Annahmetext nennt (release-prozess-kadenz.test.js) und dieser Text hier nicht geändert wird. Rest: PDF-Ausgabe (O4 a+b), serverseitige Rechnung und Mindestaggregation (M-OB1) fehlen, dazu Rechtsprüfung OB-1/3/4 für die Weitergabe."
+      "notiz": "Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Code integriert per Direkt-Merge abe3e157, PR-Beleg fehlt; Registry-Status geplant (wirkt nicht). Offene Fragen: docs/acc45/wp19-offene-fragen-agent.md. PR #234 (Teil): OB-2 erledigt, Dienstzeit im Objektbericht nur aus der bestätigten Ist-Zeit, nie aus der Planzeit, rollengeschützt über istVerfuegbar; Modul bleibt geplant. Offene Produktfragen: Zugriff der Schichtverantwortung auf den Bericht (umgesetzt: nein); Häufigkeit von „ungeklärt“ bei Selbstauskunft „wie geplant“; Strenge von dienstzeitStand über den ganzen Betrieb; Mandanten-Sitzungen mit rolle kunde (Quelle null); abgeschlossener Monat mit ungestempeltem Tag. Abgleich 2026-11-13 (docs/acc45/DIREKTMERGE-ABGLEICH-2026-11-13.md, Betreiberentscheidung 2026-11-13 Punkt 2): Direkt-Merge nicht anerkannt: kein unabhängiges Review dokumentiert, nachzuholen: Review. Nachholreview 2026-11-13 (docs/acc45/NACHHOLREVIEW-WP19-MODULE-2026-11-13.md): Direkt-Merge für den gemergten Teilumfang anerkannt, Status BLOCKED unverändert. Offen: M-OB1 (kein Server-Endpunkt, kein PDF, keine Mindestaggregation), N-OB2. Abgleich 2026-12-09 (Stand 19b86fb5): Die Module stehen seit 2026-12-02 auf „vorlaeufig“ (nicht mehr „geplant“), der Code der Abhängigkeiten ist im Hauptstand; die technische Blockade ist überholt. Der Status bleibt BLOCKED, weil der Freigabe-Entwurf v4-r1.freigabe.ENTWURF.json ihn im Annahmetext nennt (release-prozess-kadenz.test.js) und dieser Text hier nicht geändert wird. Rest: PDF-Ausgabe (O4 a+b), serverseitige Rechnung und Mindestaggregation (M-OB1) fehlen, dazu Rechtsprüfung OB-1/3/4 für die Weitergabe. Nachtrag 2026-12-27 (CLEAN-W02): 0 externe Kanzleien (kein Budget). Status BLOCKED unverändert (Freigabe-Entwurf v4-r1); M-OB1 und persönliche Bewertung OB-1/3/4 bleiben sachlich offen."
     },
     {
       "id": "WP-19.4",
@@ -2045,7 +2045,7 @@
       "akzeptanz": "laut WP19-MODULPLAN.md (Abschnitt des Moduls) und Produktentscheidungen 2026-11-03",
       "tests": "pruefungen/modul-<id>*.test.js, E2E in 19.13",
       "dateien": "siehe WP19-MODULPLAN.md Abschnitt 14",
-      "notiz": "PR #244 (WP-19 B1): Schreibwege bei Status geplant geschlossen (server/lib/modul-altwege.mjs); Status unverändert. Abgleich 2026-12-09 (Stand 19b86fb5): Die Blockade ist überholt: Alle zwölf Module stehen seit 2026-12-02 auf „vorlaeufig“ (branchenmodule.mjs, ABNAHME_LIVE), der Code der Abhängigkeiten ist im Hauptstand, Modultests 73 Dateien/1548 Tests grün; frühere Aussagen „geplant“ gelten nicht mehr; Restschätzung unverändert übernommen. Rest: Stempeln je Abschnitt ist gebaut (W56 5c078135, Review-Korrekturen 6c785ee1); offen sind Lohnexport der Modulzeiten, Abnahme gegen Abschnitt 7 (f) einschließlich Offline-Fall auf Gerät und fachliche Freigabe. Stand 2026-12-12 (Prüfung für fertig/wp19-1212): technisch offen nur GD-B3 (Abschnitt im Vermerk eines abgewiesenen Stempels, niedrig, Eingriff in server/funktionen/daten.mjs); Rest: FN-20 bis FN-22 (Kanzlei/Tarif, Lohnexport mit geteilten Diensten), Offline-Fall auf Gerät, Prüfbetrieb-Lauf. | Nachtrag 2026-12-12 (Zweig fertig/stempel-1212): GD-B3 behoben: der Vermerk eines am abgeschlossenen Monat abgewiesenen Stempels trägt bei einem Stempel des zweiten Paars abschnitt: 2 (je Abschnitt ein eigener Eintrag; Anzeige am Monatsabschluss, in der Selbstauskunft der Oberfläche und in der Auskunft nach Art. 15), Test GD-8 und GD-B3 in wp19-abnahme-geteilter-dienst. Technisch nichts mehr offen; Rest unverändert: FN-20 bis FN-22, Offline-Fall auf Gerät, Prüfbetrieb-Lauf."
+      "notiz": "PR #244 (WP-19 B1): Schreibwege bei Status geplant geschlossen (server/lib/modul-altwege.mjs); Status unverändert. Abgleich 2026-12-09 (Stand 19b86fb5): Die Blockade ist überholt: Alle zwölf Module stehen seit 2026-12-02 auf „vorlaeufig“ (branchenmodule.mjs, ABNAHME_LIVE), der Code der Abhängigkeiten ist im Hauptstand, Modultests 73 Dateien/1548 Tests grün; frühere Aussagen „geplant“ gelten nicht mehr; Restschätzung unverändert übernommen. Rest: Stempeln je Abschnitt ist gebaut (W56 5c078135, Review-Korrekturen 6c785ee1); offen sind Lohnexport der Modulzeiten, Abnahme gegen Abschnitt 7 (f) einschließlich Offline-Fall auf Gerät und fachliche Freigabe. Stand 2026-12-12 (Prüfung für fertig/wp19-1212): technisch offen nur GD-B3 (Abschnitt im Vermerk eines abgewiesenen Stempels, niedrig, Eingriff in server/funktionen/daten.mjs); Rest: FN-20 bis FN-22 (Kanzlei/Tarif, Lohnexport mit geteilten Diensten), Offline-Fall auf Gerät, Prüfbetrieb-Lauf. | Nachtrag 2026-12-12 (Zweig fertig/stempel-1212): GD-B3 behoben: der Vermerk eines am abgeschlossenen Monat abgewiesenen Stempels trägt bei einem Stempel des zweiten Paars abschnitt: 2 (je Abschnitt ein eigener Eintrag; Anzeige am Monatsabschluss, in der Selbstauskunft der Oberfläche und in der Auskunft nach Art. 15), Test GD-8 und GD-B3 in wp19-abnahme-geteilter-dienst. Technisch nichts mehr offen; Rest unverändert: FN-20 bis FN-22, Offline-Fall auf Gerät, Prüfbetrieb-Lauf. Nachtrag 2026-12-27 (CLEAN-W02): 0 externe Kanzleien (kein Budget). Fachliche Eingaben FN-20 bis FN-22, Offline-Gerätetest und Prüfbetrieb-Lauf bleiben sachlich offen."
     },
     {
       "id": "WP-19.8",
@@ -2103,7 +2103,7 @@
       "akzeptanz": "laut WP19-MODULPLAN.md (Abschnitt des Moduls) und Produktentscheidungen 2026-11-03",
       "tests": "pruefungen/modul-<id>*.test.js, E2E in 19.13",
       "dateien": "siehe WP19-MODULPLAN.md Abschnitt 14",
-      "notiz": "Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Code integriert per Direkt-Merge abe3e157, PR-Beleg fehlt; Registry-Status geplant (wirkt nicht). Offene Fragen: docs/acc45/wp19-offene-fragen-agent.md. Abgleich 2026-11-13 (docs/acc45/DIREKTMERGE-ABGLEICH-2026-11-13.md, Betreiberentscheidung 2026-11-13 Punkt 2): Direkt-Merge nicht anerkannt: kein unabhängiges Review dokumentiert, nachzuholen: Review. Nachholreview 2026-11-13 (docs/acc45/NACHHOLREVIEW-WP19-MODULE-2026-11-13.md): Direkt-Merge für den gemergten Teilumfang anerkannt, Status BLOCKED unverändert. Offen (Mittel): M-RO1 (Rotation ohne tagesgenaue Wirkung, Zugehörigkeitsbestätigung fehlt). Abgleich 2026-12-09 (Stand 19b86fb5): Die Blockade ist überholt: Alle zwölf Module stehen seit 2026-12-02 auf „vorlaeufig“ (branchenmodule.mjs, ABNAHME_LIVE), der Code der Abhängigkeiten ist im Hauptstand, Modultests 73 Dateien/1548 Tests grün; frühere Aussagen „geplant“ gelten nicht mehr; Restschätzung unverändert übernommen. Rest: tagesgenaue Sicht und Schreibgrenzen sowie bestätigter Zugehörigkeitswechsel (M-RO1/RO-3) fehlen, Rechtsprüfung RO-2. Stand 2026-12-12 (Zweig fertig/wp19-1212): M-RO1 technisch erledigt: Einsatz und bestätigter Wechsel überlagern die Zugehörigkeit am Tag in der Lesesicht und in den Schreibgrenzen der Schichtverantwortung (server/lib/einsatz-ueberlagerung.mjs, sicht.mjs, rechte.mjs); Wechsel wirkt erst nach Bestätigung der Leitung mit Vermerk, Hinweis in der Maske; N-RO2 (Spanne 5 Jahre) geprüft; Nachweis pruefungen/wp19-9-rotation-wirkung.test.js. Offen nur mit Entscheidung: RO-1/RO-2 (§ 99 BetrVG, Kanzlei), Geltung des Betriebsrats nach Einsatz (brGeltung folgt der gespeicherten Zugehörigkeit), Browser-E2E und Prüfbetrieb-Lauf; Modul bleibt vorlaeufig, keine Aktivierung."
+      "notiz": "Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Code integriert per Direkt-Merge abe3e157, PR-Beleg fehlt; Registry-Status geplant (wirkt nicht). Offene Fragen: docs/acc45/wp19-offene-fragen-agent.md. Abgleich 2026-11-13 (docs/acc45/DIREKTMERGE-ABGLEICH-2026-11-13.md, Betreiberentscheidung 2026-11-13 Punkt 2): Direkt-Merge nicht anerkannt: kein unabhängiges Review dokumentiert, nachzuholen: Review. Nachholreview 2026-11-13 (docs/acc45/NACHHOLREVIEW-WP19-MODULE-2026-11-13.md): Direkt-Merge für den gemergten Teilumfang anerkannt, Status BLOCKED unverändert. Offen (Mittel): M-RO1 (Rotation ohne tagesgenaue Wirkung, Zugehörigkeitsbestätigung fehlt). Abgleich 2026-12-09 (Stand 19b86fb5): Die Blockade ist überholt: Alle zwölf Module stehen seit 2026-12-02 auf „vorlaeufig“ (branchenmodule.mjs, ABNAHME_LIVE), der Code der Abhängigkeiten ist im Hauptstand, Modultests 73 Dateien/1548 Tests grün; frühere Aussagen „geplant“ gelten nicht mehr; Restschätzung unverändert übernommen. Rest: tagesgenaue Sicht und Schreibgrenzen sowie bestätigter Zugehörigkeitswechsel (M-RO1/RO-3) fehlen, Rechtsprüfung RO-2. Stand 2026-12-12 (Zweig fertig/wp19-1212): M-RO1 technisch erledigt: Einsatz und bestätigter Wechsel überlagern die Zugehörigkeit am Tag in der Lesesicht und in den Schreibgrenzen der Schichtverantwortung (server/lib/einsatz-ueberlagerung.mjs, sicht.mjs, rechte.mjs); Wechsel wirkt erst nach Bestätigung der Leitung mit Vermerk, Hinweis in der Maske; N-RO2 (Spanne 5 Jahre) geprüft; Nachweis pruefungen/wp19-9-rotation-wirkung.test.js. Offen nur mit Entscheidung: RO-1/RO-2 (§ 99 BetrVG, Kanzlei), Geltung des Betriebsrats nach Einsatz (brGeltung folgt der gespeicherten Zugehörigkeit), Browser-E2E und Prüfbetrieb-Lauf; Modul bleibt vorlaeufig, keine Aktivierung. Nachtrag 2026-12-27 (CLEAN-W02): 0 externe Kanzleien (kein Budget). Persönliche/kundenseitige Klärung RO-1/RO-2 (§ 99 BetrVG), BR-Geltung, Browser-E2E und Prüfbetrieb-Lauf bleiben sachlich offen."
     },
     {
       "id": "WP-19.10",
@@ -2702,7 +2702,7 @@
       "strang": "intelligence",
       "prio": "P3",
       "aufwandPT": {"min":2,"max":4},
-      "steuerung": {"stand":"2026-12-07","rang":null,"blockade":"Kein Anbieter, AVV und Rechtsprüfung (E-25 bis E-28)","schreibbereich":[],"pruefung":"sonnet"},
+      "steuerung": {"stand":"2026-12-27","rang":null,"blockade":"Kein Anbieter/AVV/Zugangsdaten (E-25); persönliche Betreiberprüfung (E-26) vor Live-Daten. E-27/E-28 (externe Kanzleien) entfallen als Vorab-Blocker.","schreibbereich":[],"pruefung":"sonnet"},
       "abhaengigkeiten": ["WP-I13","E-25"],
       "status": "BLOCKED",
       "stufen": {
@@ -2955,7 +2955,7 @@
       "strang": "intelligence",
       "prio": "P3",
       "aufwandPT": {"min":20,"max":34},
-      "abhaengigkeiten": ["WP-I19","WP-I16","E-25","E-26"],
+      "abhaengigkeiten": ["WP-I19","WP-I16","E-25"],
       "status": "BLOCKED",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
@@ -2975,7 +2975,7 @@
       "akzeptanz": "laut INTELLIGENCE-ENTWICKLUNGSPLAN.md Abschnitt 5 (Block 2b)",
       "tests": "pruefungen/ki-*.test.js",
       "dateien": "siehe Plan Abschnitt 5",
-      "notiz": "SCHÄTZUNG laut Plan (nicht belegt); Plan ist Vorschlag zur Freigabe (E-21i)."
+      "notiz": "SCHÄTZUNG laut Plan (nicht belegt); Plan ist Vorschlag zur Freigabe (E-21i). Nachtrag 2026-12-27 (CLEAN-W02): E-26 aus den harten Paketabhängigkeiten gelöst (0 externe Kanzleien/DSB; lokaler synthetischer Upload-Weg ist dadurch nicht blockiert). Echte Anbietervereinbarung/AVV/Zugangsdaten (E-25) für Live-KI-Aufrufe sowie persönliche Betreiber-DSFA (E-26) vor echten personenbezogenen Daten bleiben sachlich offen."
     },
     {
       "id": "WP-I28",
@@ -3151,7 +3151,7 @@
       "strang": "intelligence",
       "prio": "P3",
       "aufwandPT": {"min":8,"max":14},
-      "abhaengigkeiten": ["WP-I8","WP-I9","WP-I13","E-27"],
+      "abhaengigkeiten": ["WP-I8","WP-I9","WP-I13"],
       "status": "BLOCKED",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
@@ -3171,7 +3171,7 @@
       "akzeptanz": "laut INTELLIGENCE-ENTWICKLUNGSPLAN.md Abschnitt 5 (Block 3)",
       "tests": "pruefungen/ki-*.test.js",
       "dateien": "siehe Plan Abschnitt 5",
-      "notiz": "SCHÄTZUNG laut Plan (nicht belegt); Plan ist Vorschlag zur Freigabe (E-21i). Stand 14.12.2026: berechnetes Plan-Gutachten (F18, a55f0467) und Erklärtext zum Planvorschlag (F13, a006db7d) gebaut, ausgeliefert mit centric-dp:ad832920 und abgeschaltet (GUTACHTEN_AN, PLANERTEXT_AN = false). Im Zweig lokal/f18rest-1213 ergänzt, noch nicht ausgeliefert: Belastbarkeitsprobe, nachgerechnete Änderungszahl aus dem Verbessern-Modus samt Knopf, Sprung vom Befund zum Tag (Plan 7.5). Offen aus Plan 7.1/7.5: Grundlage je Befund, Aussagen zur Verteilung, Variantenvergleich. Aktivierung erst nach externer Einordnung (E-27). Status und Stufen nicht geändert."
+      "notiz": "SCHÄTZUNG laut Plan (nicht belegt); Plan ist Vorschlag zur Freigabe (E-21i). Stand 14.12.2026: berechnetes Plan-Gutachten (F18, a55f0467) und Erklärtext zum Planvorschlag (F13, a006db7d) gebaut, ausgeliefert mit centric-dp:ad832920 und abgeschaltet (GUTACHTEN_AN, PLANERTEXT_AN = false). Im Zweig lokal/f18rest-1213 ergänzt, noch nicht ausgeliefert: Belastbarkeitsprobe, nachgerechnete Änderungszahl aus dem Verbessern-Modus samt Knopf, Sprung vom Befund zum Tag (Plan 7.5). Offen aus Plan 7.1/7.5: Grundlage je Befund, Aussagen zur Verteilung, Variantenvergleich. Aktivierung erst nach externer Einordnung (E-27). Status und Stufen nicht geändert. Nachtrag 2026-12-27 (CLEAN-W02): E-27 (externe Kanzlei-KI-VO-Einordnung) als harte Abhängigkeit entfernt (0 externe Kanzleien, dauerhaft kein Budget). Persönliche Betreiberbewertung (EU-KI-VO / Art. 22 DSGVO) bleibt vor produktivem Einsatz mit echten Beschäftigtendaten sachlich offen. Unterscheidung: Intelligence-E-17 (PLANERTEXT_AN-Gate) ≠ externes Pentest-Paket E-17."
     },
     {
       "id": "WP-I35",
@@ -3236,7 +3236,7 @@
       "strang": "intelligence",
       "prio": "P3",
       "aufwandPT": {"min":5,"max":9},
-      "abhaengigkeiten": ["WP-I1","WP-I2","WP-I3","WP-I4","WP-I5","WP-I6","WP-I7","WP-I8","WP-I9","WP-I10","WP-I11","WP-I12","WP-I13","WP-I14","WP-I15","WP-I16","WP-I17","WP-I18","WP-I19","WP-I20","WP-I21","WP-I22","WP-I23","WP-I24","WP-I25","WP-I26","WP-I27","WP-I28","WP-I29","WP-I30","WP-I31","WP-I32","WP-I33","WP-I34","WP-I36","E-28","E-24i"],
+      "abhaengigkeiten": ["WP-I1","WP-I2","WP-I3","WP-I4","WP-I5","WP-I6","WP-I7","WP-I8","WP-I9","WP-I10","WP-I11","WP-I12","WP-I13","WP-I14","WP-I15","WP-I16","WP-I17","WP-I18","WP-I19","WP-I20","WP-I21","WP-I22","WP-I23","WP-I24","WP-I25","WP-I26","WP-I27","WP-I28","WP-I29","WP-I30","WP-I31","WP-I32","WP-I33","WP-I34","WP-I36","E-24i"],
       "status": "BLOCKED",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
@@ -3256,7 +3256,7 @@
       "akzeptanz": "laut INTELLIGENCE-ENTWICKLUNGSPLAN.md Abschnitt 5 (Block 3)",
       "tests": "pruefungen/ki-*.test.js",
       "dateien": "siehe Plan Abschnitt 5",
-      "notiz": "SCHÄTZUNG laut Plan (nicht belegt); Plan ist Vorschlag zur Freigabe (E-21i)."
+      "notiz": "SCHÄTZUNG laut Plan (nicht belegt); Plan ist Vorschlag zur Freigabe (E-21i). Nachtrag 2026-12-27 (CLEAN-W02): E-28 (externe Anwaltsprüfung Muster-BV) als harte Abhängigkeit entfernt (0 externe Kanzleien, dauerhaft kein Budget). Externer Pentest entfällt ebenfalls. Persönliche/kundenseitige Prüfung und echte Piloten (E-24i) bleiben sachlich offen."
     },
     {
       "id": "E-1",
@@ -3724,41 +3724,13 @@
     },
     {
       "id": "E-17a",
-      "titel": "Pentest: Anbieter anfragen, auswählen, beauftragen, Scope (Teil von E-17)",
+      "titel": "Pentest: Anbieter anfragen/beauftragen (entfällt dauerhaft: 0 externe Pentests, kein Budget; nicht Intelligence-E-17)",
       "strang": "extern",
       "prio": "P1",
       "aufwandPT": {"min":0.5,"max":1},
       "wartezeitAT": {"min":10,"max":30},
+      "bedingt": true,
       "abhaengigkeiten": [],
-      "status": "READY",
-      "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
-        "lokalGetestet": {"wert":false,"beleg":null},
-        "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
-        "stagingGeprueft": {"wert":false,"beleg":null},
-        "fachlichFreigegeben": {"wert":false,"beleg":null},
-        "produktiv": {"wert":false,"beleg":null}
-      },
-      "branch": null,
-      "agent": "Betreiber / extern",
-      "modell": "–",
-      "konfliktzonen": [],
-      "pr": [],
-      "nachweis": "docs/acc45/EXTERNE-ABNAHMEN-UEBERGABE.md (E-17)",
-      "akzeptanz": "laut Übergabeliste",
-      "tests": "",
-      "dateien": "–",
-      "notiz": "Produktionsblocker laut Übergabeliste: ja. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Sofort anstoßen; Vorlauf läuft parallel zur Entwicklung. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-10-23, Variante B 2026-10-09 (heute überfällig); Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md."
-    },
-    {
-      "id": "E-17",
-      "titel": "Externe Sicherheitsprüfung (Pentest): Durchführung, Bericht, Behebung, Nachprüfung",
-      "strang": "extern",
-      "prio": "P1",
-      "aufwandPT": {"min":3,"max":8},
-      "wartezeitAT": {"min":5,"max":15},
-      "abhaengigkeiten": ["E-1","E-17a"],
       "status": "BLOCKED",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
@@ -3770,7 +3742,7 @@
         "produktiv": {"wert":false,"beleg":null}
       },
       "branch": null,
-      "agent": "Betreiber / extern",
+      "agent": "entfallen (kein Budget)",
       "modell": "–",
       "konfliktzonen": [],
       "pr": [],
@@ -3778,15 +3750,46 @@
       "akzeptanz": "laut Übergabeliste",
       "tests": "",
       "dateien": "–",
-      "notiz": "Produktionsblocker laut Übergabeliste: ja. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Aufwand = Befund-Nacharbeit (neue Pakete). Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-10-23, Variante B 2026-10-09 (heute überfällig); Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md."
+      "notiz": "Produktionsblocker laut Übergabeliste: ja. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Sofort anstoßen; Vorlauf läuft parallel zur Entwicklung. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-10-23, Variante B 2026-10-09 (heute überfällig); Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md. Nachtrag 2026-12-27 (CLEAN-W02, verbindliche Betreiberentscheidung): 0 externe Dienstleister/Kanzleien/Pentests (dauerhaft kein Budget). Externe Beauftragungen sind keine Voraussetzung für Entwicklung, Integration, Auslieferung oder kontrollierte synthetische Bereitstellung. Persönliche Betreiberprüfung erfolgt nach technischer Bereitstellung; keine erfundene Prüfung/Freigabe. Unterscheidung: Diese Kennung ist der Pentest-Vorlauf aus EXTERNE-ABNAHMEN-UEBERGABE.md, nicht das Intelligence-E-17 (EU-KI-VO / PLANERTEXT_AN-Gate in INTELLIGENCE-ENTWICKLUNGSPLAN.md)."
+    },
+    {
+      "id": "E-17",
+      "titel": "Externe Sicherheitsprüfung (Pentest) — entfällt als Vorab-Blocker (0 externe Pentests, kein Budget; nicht Intelligence-E-17)",
+      "strang": "extern",
+      "prio": "P1",
+      "aufwandPT": {"min":3,"max":8},
+      "wartezeitAT": {"min":5,"max":15},
+      "bedingt": true,
+      "abhaengigkeiten": [],
+      "status": "BLOCKED",
+      "stufen": {
+        "implementiert": {"wert":false,"beleg":null},
+        "lokalGetestet": {"wert":false,"beleg":null},
+        "reviewt": {"wert":false,"beleg":null},
+        "integriert": {"wert":false,"beleg":null},
+        "stagingGeprueft": {"wert":false,"beleg":null},
+        "fachlichFreigegeben": {"wert":false,"beleg":null},
+        "produktiv": {"wert":false,"beleg":null}
+      },
+      "branch": null,
+      "agent": "Betreiber (persönlich nach Bereitstellung)",
+      "modell": "–",
+      "konfliktzonen": [],
+      "pr": [],
+      "nachweis": "docs/acc45/EXTERNE-ABNAHMEN-UEBERGABE.md (E-17)",
+      "akzeptanz": "laut Übergabeliste",
+      "tests": "",
+      "dateien": "–",
+      "notiz": "Produktionsblocker laut Übergabeliste: ja. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Aufwand = Befund-Nacharbeit (neue Pakete). Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-10-23, Variante B 2026-10-09 (heute überfällig); Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md. Nachtrag 2026-12-27 (CLEAN-W02, verbindliche Betreiberentscheidung): 0 externe Dienstleister/Kanzleien/Pentests (dauerhaft kein Budget). Externe Beauftragungen sind keine Voraussetzung für Entwicklung, Integration, Auslieferung oder kontrollierte synthetische Bereitstellung. Persönliche Betreiberprüfung erfolgt nach technischer Bereitstellung; keine erfundene Prüfung/Freigabe. Unterscheidung: Diese Kennung ist der externe Pentest aus EXTERNE-ABNAHMEN-UEBERGABE.md (E-17a war der Anbieter-Vorlauf), nicht das Intelligence-E-17 (EU-KI-VO / PLANERTEXT_AN-Gate in INTELLIGENCE-ENTWICKLUNGSPLAN.md, pruefungen/prod01-ki-f13-f18.test.js, pruefungen/w26-w11-intel-f10-f18.test.js)."
     },
     {
       "id": "E-18",
-      "titel": "Rechtstexte: externe RECHTSFREIGABE durch die Kanzlei (getrennt von WP-36 = Erstellen)",
+      "titel": "Rechtstexte: externe Kanzlei-Freigabe (entfällt als Vorab-Blocker: 0 externe Kanzleien; persönliche Betreiberprüfung nach WP-36; nicht Intelligence-E-18)",
       "strang": "extern",
       "prio": "P1",
       "aufwandPT": {"min":0.5,"max":1},
       "wartezeitAT": {"min":10,"max":30},
+      "bedingt": true,
       "abhaengigkeiten": ["WP-36"],
       "status": "BLOCKED",
       "stufen": {
@@ -3799,7 +3802,7 @@
         "produktiv": {"wert":false,"beleg":null}
       },
       "branch": null,
-      "agent": "Betreiber / extern",
+      "agent": "Betreiber (persönlich nach Bereitstellung)",
       "modell": "–",
       "konfliktzonen": [],
       "pr": [],
@@ -3807,7 +3810,7 @@
       "akzeptanz": "laut Übergabeliste",
       "tests": "",
       "dateien": "–",
-      "notiz": "Produktionsblocker laut Übergabeliste: ja. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Nur die externe juristische Prüfung und Freigabe der durch WP-36 erstellten Texte; sie ist NICHT erteilt, keine Stufe ist belegt. Das Erstellen (Platzhalter ersetzen, Inhalte vom Betreiber) ist WP-36. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-11-10, Variante B 2026-10-27; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md."
+      "notiz": "Produktionsblocker laut Übergabeliste: ja. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Nur die externe juristische Prüfung und Freigabe der durch WP-36 erstellten Texte; sie ist NICHT erteilt, keine Stufe ist belegt. Das Erstellen (Platzhalter ersetzen, Inhalte vom Betreiber) ist WP-36. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-11-10, Variante B 2026-10-27; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md. Nachtrag 2026-12-27 (CLEAN-W02, verbindliche Betreiberentscheidung): 0 externe Dienstleister/Kanzleien/Pentests (dauerhaft kein Budget). Externe Beauftragungen sind keine Voraussetzung für Entwicklung, Integration, Auslieferung oder kontrollierte synthetische Bereitstellung. Persönliche Betreiberprüfung erfolgt nach technischer Bereitstellung; keine erfundene Prüfung/Freigabe. WP-36 (Inhalte/Texte erstellen inkl. Dienstleisternamen aus E-32) und RECHT-1b (AVV vor echten Beschäftigtendaten) bleiben sachlich offen. Unterscheidung: Diese Kennung ist die Kanzlei-Freigabe aus EXTERNE-ABNAHMEN-UEBERGABE.md, nicht das Intelligence-E-18 (Architecture Freeze bis Ende Phase 1 in INTELLIGENCE-ENTWICKLUNGSPLAN.md)."
     },
     {
       "id": "E-19",
@@ -3923,7 +3926,7 @@
       "akzeptanz": "laut Übergabeliste",
       "tests": "",
       "dateien": "–",
-      "notiz": "Produktionsblocker laut Übergabeliste: nur Intelligence. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Nicht in der Übergabeliste; Betreiberentscheidung aus INTELLIGENCE-ENTWICKLUNGSPLAN.md §13, hier als Teil von E-21 geführt. Betreiber hat die technische Umsetzung von WP-I1…I37 am 2026-11-03 (Master-Execution-Modus) freigegeben; echte Modellaufrufe mit Personendaten bleiben an Rechts-/Datenschutzfreigaben gebunden. Beauftragung von Kanzlei/Anbieter ist NICHT Teil dieser Freigabe (E-25…E-28)."
+      "notiz": "Produktionsblocker laut Übergabeliste: nur Intelligence. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Nicht in der Übergabeliste; Betreiberentscheidung aus INTELLIGENCE-ENTWICKLUNGSPLAN.md §13, hier als Teil von E-21 geführt. Betreiber hat die technische Umsetzung von WP-I1…I37 am 2026-11-03 (Master-Execution-Modus) freigegeben; echte Modellaufrufe mit Personendaten bleiben an Rechts-/Datenschutzfreigaben gebunden. Beauftragung von Kanzlei/Anbieter ist NICHT Teil dieser Freigabe (E-25…E-28). Nachtrag 2026-12-27 (CLEAN-W02): Externe Kanzlei-Beauftragung entfällt dauerhaft (0 Budget; E-27/E-28). Echte Anbietervereinbarungen/AVV/Zugangsdaten (E-25) und persönliche DSFA (E-26) bleiben vor Live-KI-Aufrufen mit echten Personendaten sachlich offen."
     },
     {
       "id": "E-22",
@@ -3952,7 +3955,7 @@
       "akzeptanz": "laut Übergabeliste",
       "tests": "",
       "dateien": "–",
-      "notiz": "Produktionsblocker laut Übergabeliste: bedingt je Modul. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Ohne Freigabe nur Hinweisbetrieb (provisional); WP19-OFFENE-FACHNACHWEISE.md. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-10-23, Variante B 2026-10-09 (heute überfällig); Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md."
+      "notiz": "Produktionsblocker laut Übergabeliste: bedingt je Modul. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Ohne Freigabe nur Hinweisbetrieb (provisional); WP19-OFFENE-FACHNACHWEISE.md. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-10-23, Variante B 2026-10-09 (heute überfällig); Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md. Nachtrag 2026-12-27 (CLEAN-W02): 0 externe Kanzleien/Beauftragungen (dauerhaft kein Budget). Die fachlichen Eingangsdaten und Bestätigungen (FN-01 bis FN-34) bleiben als persönliche Betreiber-/Kundenprüfung sachlich offen; ohne Bestätigung nur Hinweisbetrieb."
     },
     {
       "id": "E-23",
@@ -4089,7 +4092,7 @@
         "produktiv": {"wert":false,"beleg":null}
       },
       "branch": null,
-      "agent": "Betreiber / extern",
+      "agent": "Betreiber (persönlich)",
       "modell": "–",
       "konfliktzonen": [],
       "pr": [],
@@ -4097,15 +4100,16 @@
       "akzeptanz": "laut Übergabeliste",
       "tests": "",
       "dateien": "–",
-      "notiz": "Produktionsblocker laut Übergabeliste: nur Intelligence. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-10-30, Variante B 2026-10-16 (heute überfällig); Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md. Nachtrag 2026-11-18 (SSOT-Klassifizierung): zurückgestellt bis nach dem Pilot (Betreiberentscheidung „Externe nach Pilot“), keine Kosten oder Aktivierung ohne Freigabe; Vertrags- und Kostenstrecke KI-Anbieter. Einzige formale Abhängigkeit E-21i ist DONE."
+      "notiz": "Produktionsblocker laut Übergabeliste: nur Intelligence. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-10-30, Variante B 2026-10-16 (heute überfällig); Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md. Nachtrag 2026-11-18 (SSOT-Klassifizierung): zurückgestellt bis nach dem Pilot (Betreiberentscheidung „Externe nach Pilot“), keine Kosten oder Aktivierung ohne Freigabe; Vertrags- und Kostenstrecke KI-Anbieter. Einzige formale Abhängigkeit E-21i ist DONE. Nachtrag 2026-12-27 (CLEAN-W02): Keine externe Kanzlei-/DSB-Beauftragung erforderlich (dauerhaft kein Budget). Die DSFA (Art. 35 DSGVO) bleibt vor Verarbeitung echter personenbezogener Daten im Live-Scan/KI-Betrieb als persönliche Betreiberprüfung sachlich offen; Entwicklung/Integration/lokaler synthetischer Upload sind dadurch nicht blockiert."
     },
     {
       "id": "E-27",
-      "titel": "Intelligence: externe KI-VO-Einordnung, Art. 22 DSGVO",
+      "titel": "Intelligence: externe KI-VO-Einordnung, Art. 22 DSGVO (entfällt als Vorab-Blocker: 0 externe Kanzleien; persönliche Betreiberprüfung)",
       "strang": "extern",
       "prio": "P2",
       "aufwandPT": {"min":0.5,"max":1},
       "wartezeitAT": {"min":20,"max":60},
+      "bedingt": true,
       "abhaengigkeiten": ["E-21i"],
       "status": "BLOCKED",
       "stufen": {
@@ -4118,7 +4122,7 @@
         "produktiv": {"wert":false,"beleg":null}
       },
       "branch": null,
-      "agent": "Betreiber / extern",
+      "agent": "Betreiber (persönlich nach Bereitstellung)",
       "modell": "–",
       "konfliktzonen": [],
       "pr": [],
@@ -4126,15 +4130,16 @@
       "akzeptanz": "laut Übergabeliste",
       "tests": "",
       "dateien": "–",
-      "notiz": "Produktionsblocker laut Übergabeliste: nur Intelligence. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-11-06, Variante B 2026-10-23; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md. Nachtrag 2026-11-18 (SSOT-Klassifizierung): zurückgestellt bis nach dem Pilot (Betreiberentscheidung „Externe nach Pilot“), keine Kosten oder Aktivierung ohne Freigabe; Vertrags- und Kostenstrecke KI-Anbieter. Einzige formale Abhängigkeit E-21i ist DONE."
+      "notiz": "Produktionsblocker laut Übergabeliste: nur Intelligence. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-11-06, Variante B 2026-10-23; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md. Nachtrag 2026-11-18 (SSOT-Klassifizierung): zurückgestellt bis nach dem Pilot (Betreiberentscheidung „Externe nach Pilot“), keine Kosten oder Aktivierung ohne Freigabe; Vertrags- und Kostenstrecke KI-Anbieter. Einzige formale Abhängigkeit E-21i ist DONE. Nachtrag 2026-12-27 (CLEAN-W02, verbindliche Betreiberentscheidung): 0 externe Dienstleister/Kanzleien/Pentests (dauerhaft kein Budget). Externe Beauftragungen sind keine Voraussetzung für Entwicklung, Integration, Auslieferung oder kontrollierte synthetische Bereitstellung. Persönliche Betreiberprüfung erfolgt nach technischer Bereitstellung; keine erfundene Prüfung/Freigabe. Die fachliche Einordnung (EU-KI-VO / Art. 22 DSGVO) bleibt vor produktivem Einsatz mit echten Beschäftigtendaten sachlich ungeklärt."
     },
     {
       "id": "E-28",
-      "titel": "Intelligence: Anwaltsprüfung Muster-BV",
+      "titel": "Intelligence: Anwaltsprüfung Muster-BV (entfällt als Vorab-Blocker: 0 externe Kanzleien; persönliche/kundenseitige Prüfung)",
       "strang": "extern",
       "prio": "P2",
       "aufwandPT": {"min":0.5,"max":1},
       "wartezeitAT": {"min":15,"max":45},
+      "bedingt": true,
       "abhaengigkeiten": ["E-21i"],
       "status": "BLOCKED",
       "stufen": {
@@ -4147,7 +4152,7 @@
         "produktiv": {"wert":false,"beleg":null}
       },
       "branch": null,
-      "agent": "Betreiber / extern",
+      "agent": "Betreiber / Kunde (persönlich)",
       "modell": "–",
       "konfliktzonen": [],
       "pr": [],
@@ -4155,15 +4160,16 @@
       "akzeptanz": "laut Übergabeliste",
       "tests": "",
       "dateien": "–",
-      "notiz": "Produktionsblocker laut Übergabeliste: nur Intelligence. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-11-06, Variante B 2026-10-23; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md. Nachtrag 2026-11-18 (SSOT-Klassifizierung): zurückgestellt bis nach dem Pilot (Betreiberentscheidung „Externe nach Pilot“), keine Kosten oder Aktivierung ohne Freigabe; Vertrags- und Kostenstrecke KI-Anbieter. Einzige formale Abhängigkeit E-21i ist DONE."
+      "notiz": "Produktionsblocker laut Übergabeliste: nur Intelligence. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-11-06, Variante B 2026-10-23; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md. Nachtrag 2026-11-18 (SSOT-Klassifizierung): zurückgestellt bis nach dem Pilot (Betreiberentscheidung „Externe nach Pilot“), keine Kosten oder Aktivierung ohne Freigabe; Vertrags- und Kostenstrecke KI-Anbieter. Einzige formale Abhängigkeit E-21i ist DONE. Nachtrag 2026-12-27 (CLEAN-W02, verbindliche Betreiberentscheidung): 0 externe Dienstleister/Kanzleien/Pentests (dauerhaft kein Budget). Externe Beauftragungen sind keine Voraussetzung für Entwicklung, Integration, Auslieferung oder kontrollierte synthetische Bereitstellung. Persönliche Betreiberprüfung erfolgt nach technischer Bereitstellung; keine erfundene Prüfung/Freigabe. Kundenseitige Mitbestimmung/Betriebsvereinbarung (E-19) vor echtem Einsatz mit Beschäftigtendaten bleibt sachlich unberührt."
     },
     {
       "id": "E-29",
-      "titel": "Monatsabschluss-Korrekturrevisionen (WP-16c): externe Prüfung der lohn-/buchhalterischen Detailanforderungen (Kanzlei, Steuerberatung, Lohnbüro)",
+      "titel": "Monatsabschluss-Korrekturrevisionen (WP-16c): Kanzlei-/Steuer-/Lohnbüro-Beauftragung (entfällt als Vorab-Blocker: 0 externe Dienstleister; persönliche/kundenseitige Prüfung)",
       "strang": "extern",
       "prio": "P0",
       "aufwandPT": {"min":1,"max":2},
       "wartezeitAT": {"min":10,"max":30},
+      "bedingt": true,
       "abhaengigkeiten": ["WP-16c"],
       "status": "BLOCKED",
       "stufen": {
@@ -4176,7 +4182,7 @@
         "produktiv": {"wert":false,"beleg":null}
       },
       "branch": null,
-      "agent": "Betreiber / extern",
+      "agent": "Betreiber (persönlich nach Bereitstellung)",
       "modell": "–",
       "konfliktzonen": [],
       "pr": [],
@@ -4184,17 +4190,18 @@
       "akzeptanz": "laut Übergabeliste",
       "tests": "",
       "dateien": "–",
-      "notiz": "Produktionsblocker laut Übergabeliste: ja (P0). Aufbewahrungs- und Berichtigungspflichten, Revisionssicherheit des Korrekturexports; Anfrage sofort möglich, Prüfung des Beispielexports nach WP-16c. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-11-06, Variante B 2026-10-23; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md. Nachtrag 2026-11-18 (SSOT-Klassifizierung): BLOCKED. Die Anfrage an Steuerberatung und Lohnbüro ist sofort möglich (wp16c-fragen.md); die Prüfung des Beispielexports erfolgt erst nach WP-16c (Abhängigkeit WP-16c bleibt, E-29 ist P0 und Gate für WP-42). Eine Ringsperre WP-16c <-> E-29 besteht nicht: WP-16c hängt nur an WP-16."
+      "notiz": "Produktionsblocker laut Übergabeliste: ja (P0). Aufbewahrungs- und Berichtigungspflichten, Revisionssicherheit des Korrekturexports; Anfrage sofort möglich, Prüfung des Beispielexports nach WP-16c. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-11-06, Variante B 2026-10-23; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md. Nachtrag 2026-11-18 (SSOT-Klassifizierung): BLOCKED. Die Anfrage an Steuerberatung und Lohnbüro ist sofort möglich (wp16c-fragen.md); die Prüfung des Beispielexports erfolgt erst nach WP-16c (Abhängigkeit WP-16c bleibt, E-29 ist P0 und Gate für WP-42). Eine Ringsperre WP-16c <-> E-29 besteht nicht: WP-16c hängt nur an WP-16. Nachtrag 2026-12-27 (CLEAN-W02, verbindliche Betreiberentscheidung): 0 externe Dienstleister/Kanzleien/Pentests (dauerhaft kein Budget). Externe Beauftragungen sind keine Voraussetzung für Entwicklung, Integration, Auslieferung oder kontrollierte synthetische Bereitstellung. Persönliche Betreiberprüfung erfolgt nach technischer Bereitstellung; keine erfundene Prüfung/Freigabe. Sachlich offen bleiben nach Bereitstellung die persönliche bzw. kundenseitige Prüfung der vorläufigen Zuschlagsbasis (WP16C-Q10), des Korrekturexport-Formats (Frage 7) und der Folgemonate (R7)."
     },
     {
       "id": "E-30",
-      "titel": "Arbeits- und datenschutzrechtliche Gesamtprüfung (Zeiterfassung, Geo, Betriebsrat-Auswertung, Beschäftigtendaten, Art. 9; JArbSchG/MuSchG; DSFA-Bedarf) durch Kanzlei/Datenschutzbeauftragte",
+      "titel": "Arbeits- und datenschutzrechtliche Gesamtprüfung (entfällt als externe Kanzlei-/DSB-Beauftragung: 0 externe Dienstleister; persönliche Betreiberprüfung)",
       "strang": "extern",
       "prio": "P1",
       "aufwandPT": {"min":0.5,"max":1},
       "wartezeitAT": {"min":15,"max":30},
+      "bedingt": true,
       "abhaengigkeiten": [],
-      "status": "READY",
+      "status": "BLOCKED",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
@@ -4205,7 +4212,7 @@
         "produktiv": {"wert":false,"beleg":null}
       },
       "branch": null,
-      "agent": "Betreiber / extern",
+      "agent": "Betreiber (persönlich nach Bereitstellung)",
       "modell": "–",
       "konfliktzonen": [],
       "pr": [],
@@ -4213,7 +4220,7 @@
       "akzeptanz": "laut Übergabeliste",
       "tests": "",
       "dateien": "–",
-      "notiz": "Neu (2026-11-04): in der Übergabeliste nicht als eigener Punkt geführt (nur Teilaspekte in E-18, E-19, E-21, E-26). Prüfauftrag, keine Rechtsaussage; nicht beauftragt, nichts freigegeben. Unterlagengerüste: docs/acc45/extern/DSFA-GLIEDERUNG.md, BETRIEBSVEREINBARUNG-THEMENLISTE.md. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-11-06, Variante B 2026-10-23; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md."
+      "notiz": "Neu (2026-11-04): in der Übergabeliste nicht als eigener Punkt geführt (nur Teilaspekte in E-18, E-19, E-21, E-26). Prüfauftrag, keine Rechtsaussage; nicht beauftragt, nichts freigegeben. Unterlagengerüste: docs/acc45/extern/DSFA-GLIEDERUNG.md, BETRIEBSVEREINBARUNG-THEMENLISTE.md. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-11-06, Variante B 2026-10-23; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md. Nachtrag 2026-12-27 (CLEAN-W02, verbindliche Betreiberentscheidung): 0 externe Dienstleister/Kanzleien/Pentests (dauerhaft kein Budget). Externe Beauftragungen sind keine Voraussetzung für Entwicklung, Integration, Auslieferung oder kontrollierte synthetische Bereitstellung. Persönliche Betreiberprüfung erfolgt nach technischer Bereitstellung; keine erfundene Prüfung/Freigabe. Die fachlichen Datenschutz- und Arbeitsrechtsthemen (Zeiterfassung, Geo, Betriebsrat-Auswertung, Art. 9, JArbSchG/MuSchG, DSFA-Bedarf) bleiben als offene persönliche Betreiberprüfung nach Bereitstellung dokumentiert."
     },
     {
       "id": "E-31",
@@ -4242,7 +4249,7 @@
       "akzeptanz": "laut Übergabeliste",
       "tests": "",
       "dateien": "–",
-      "notiz": "Neu (2026-11-04): Voraussetzung für E-24, in der Übergabeliste nur als Vorbereitung genannt. Nicht beauftragt, nichts vereinbart. Der AV-Muster-Text braucht die Rechtsfreigabe E-18. Gerüst: docs/acc45/extern/DSFA-GLIEDERUNG.md Abschnitt 6. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-11-20, Variante B 2026-11-06; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md."
+      "notiz": "Neu (2026-11-04): Voraussetzung für E-24, in der Übergabeliste nur als Vorbereitung genannt. Nicht beauftragt, nichts vereinbart. Der AV-Muster-Text braucht die Rechtsfreigabe E-18. Gerüst: docs/acc45/extern/DSFA-GLIEDERUNG.md Abschnitt 6. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-11-20, Variante B 2026-11-06; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md. Nachtrag 2026-12-27 (CLEAN-W02): Keine externe Kanzlei-Freigabe (E-18) erforderlich (dauerhaft kein Budget). Echte Pilotvereinbarung, AVV und Testdatenregeln vor echten Pilotdaten bleiben sachlich offen (persönliche Betreiberprüfung)."
     },
     {
       "id": "E-32",
@@ -4691,7 +4698,7 @@
       "akzeptanz": "Alle R1-Abhaengigkeiten integriert oder begruendet zurueckgestellt; Vollregression CI gruen; Staging-Abnahme durch Betreiber (E-1, extern); keine echten Daten",
       "tests": "siehe Gate-Dokument",
       "dateien": "docs/acc45/",
-      "notiz": "Neu 2026-11-09. R1 ohne WP-19, WP-21, WP-30, WP-40, WP-09 (Livegang-Reihenfolge). E-10 bedingt zurueckgestellt (ohne produktiven Betreiberzugang)."
+      "notiz": "Neu 2026-11-09. R1 ohne WP-19, WP-21, WP-30, WP-40, WP-09 (Livegang-Reihenfolge). E-10 bedingt zurueckgestellt (ohne produktiven Betreiberzugang). Nachtrag 2026-12-27 (CLEAN-W02): Externe Pentests/Kanzleien (E-17/E-18/E-29/E-30) sind keine Voraussetzung für den kontrollierten synthetischen Testbetrieb."
     },
     {
       "id": "WP-42R2",
@@ -5436,7 +5443,7 @@
         "implementiert": {"wert":true,"beleg":"docs/acc45/WR-5-7-8-PRUEFBELEG-2026-12-21.md (Basis 8352487b0); Fix WR7-1 in 9bcdc1950 (live in App #42 cf8cd798f)"},
         "lokalGetestet": {"wert":true,"beleg":"Ungefiltert 5/5 Dateien / 75/75 Tests auf cf8cd798f (App #42, 36,00 s) inkl. WR7-1 HTTP-503-Test (kontowiederherstellung-http.test.js:544-574)"},
         "reviewt": {"wert":true,"beleg":"Unabhängiges Delta-Review W14-WR7-DELTA-REVIEW: REVIEW_GO für 9bcdc1950 (0 kritisch/hoch/mittel/offene niedrig; WR7-2..WR7-4 info)"},
-        "integriert": {"wert":"teilweise","beleg":"Fix 9bcdc1950 in cf8cd798f (App #42) sowie 074350281 (App #64) enthalten; docs/acc45/KONTO-WIEDERHERSTELLUNG.md existiert seit 440bff78a (T8/T11/T12/T14/T18-Ersatzquittung offen); E-Z10-STAND und externer Pentest E-17 offen"},
+        "integriert": {"wert":"teilweise","beleg":"Fix 9bcdc1950 in cf8cd798f (App #42) sowie 074350281 (App #64) enthalten; docs/acc45/KONTO-WIEDERHERSTELLUNG.md existiert seit 440bff78a (T8/T11/T12/T14/T18-Ersatzquittung offen); E-Z10-STAND offen (externer Pentest E-17 entfällt dauerhaft: 0 externe Pentests, kein Budget)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -5450,7 +5457,7 @@
       "akzeptanz": "Keine kritischen, hohen oder mittleren Befunde ungeklärt",
       "tests": "siehe KONTO-WIEDERHERSTELLUNG-NACHWEIS.md (5/5 Dateien, 75/75 Tests auf cf8cd798f)",
       "dateien": "docs/acc45/",
-      "notiz": "Pflicht vor Integration. Stand 2026-12-21: Internes Review abgeschlossen (WR-5-7-8-PRUEFBELEG-2026-12-21.md auf 8352487b0 fand 1 niedrigen Befund WR7-1). WR7-1 behoben in 9bcdc1950 (W12-WR7-1, live in App #42 cf8cd798f) und durch W14-WR7-DELTA-REVIEW unabhängig delta-geprüft (REVIEW_GO; 0 kritisch/hoch/mittel/offene niedrig; WR7-2..WR7-4 informatorisch). Technisch abgeschlossen; Status ehrlich REVIEW bis Merge der Doku-Spiegelung und Klärung der vorgelagerten/getrennten Punkte WR-5 / E-WR5-T19, E-Z10-STAND und externer Pentest E-17."
+      "notiz": "Pflicht vor Integration. Stand 2026-12-21: Internes Review abgeschlossen (WR-5-7-8-PRUEFBELEG-2026-12-21.md auf 8352487b0 fand 1 niedrigen Befund WR7-1). WR7-1 behoben in 9bcdc1950 (W12-WR7-1, live in App #42 cf8cd798f) und durch W14-WR7-DELTA-REVIEW unabhängig delta-geprüft (REVIEW_GO; 0 kritisch/hoch/mittel/offene niedrig; WR7-2..WR7-4 informatorisch). Technisch abgeschlossen; Status ehrlich REVIEW bis Merge der Doku-Spiegelung und Klärung der vorgelagerten/getrennten Punkte WR-5 / E-WR5-T19, E-Z10-STAND und externer Pentest E-17. Nachtrag 2026-12-27 (CLEAN-W02): Externer Pentest E-17 entfällt als Vorab-Blocker (0 Budget); interne Review-Ergebnisse (WR7-1 behoben, REVIEW_GO) bleiben unverändert, WR-5/E-WR5-T19 und E-Z10-STAND bleiben offen."
     },
     {
       "id": "WR-8",
@@ -7529,7 +7536,7 @@
       "akzeptanz": "Rechtstexte der Website gegen die freigegebenen Fassungen abgeglichen; Prüfer laut Betreiberentscheidung",
       "tests": "–",
       "dateien": "website/",
-      "notiz": "Umfangsklasse: SPAETER-PRODUKT. Prioritätsbegründung: P2: gehört zur Umstellung W5, Zeitpunkt durch die Rechtsprüfung bestimmt. BLOCKED: Betreiberentscheidung P2-42 (wer prüft die Rechtstexte). Einzelaufwand nicht belegt (Analyse: 3–5 PT gemeinsam mit W5; Aufteilung hier SCHÄTZUNG). Reviewbedarf: Opus. Website ist ein eigenes Release-Produkt (Masterprompt V6 §15, laut Koordinator; Wortlaut nicht im Repo geprüft) und wird nicht an die App-Gates gekoppelt. Strang acc45 statt folge: V4-5 steht in folge, weil es die Website-Umstellung im V4-Integrationsstand führt; für die neuen Website-Pakete gilt der Strang acc45. Das ist kein Mittel gegen Gate G9: Die Pakete bleiben sichtbar und die Priorität bleibt die tatsächliche. Quelle: Release-Stillstand-Analyse 2026-11-24 (Abschnitt 7) und Koordinator-Vorgabe 2026-11-24. Aufwand SCHÄTZUNG, nicht gemessen. Konfliktzone (Dateien, nicht im SSOT-Zonenvokabular): website/."
+      "notiz": "Umfangsklasse: SPAETER-PRODUKT. Prioritätsbegründung: P2: gehört zur Umstellung W5, Zeitpunkt durch die Rechtsprüfung bestimmt. BLOCKED: Betreiberentscheidung P2-42 (wer prüft die Rechtstexte). Einzelaufwand nicht belegt (Analyse: 3–5 PT gemeinsam mit W5; Aufteilung hier SCHÄTZUNG). Reviewbedarf: Opus. Website ist ein eigenes Release-Produkt (Masterprompt V6 §15, laut Koordinator; Wortlaut nicht im Repo geprüft) und wird nicht an die App-Gates gekoppelt. Strang acc45 statt folge: V4-5 steht in folge, weil es die Website-Umstellung im V4-Integrationsstand führt; für die neuen Website-Pakete gilt der Strang acc45. Das ist kein Mittel gegen Gate G9: Die Pakete bleiben sichtbar und die Priorität bleibt die tatsächliche. Quelle: Release-Stillstand-Analyse 2026-11-24 (Abschnitt 7) und Koordinator-Vorgabe 2026-11-24. Aufwand SCHÄTZUNG, nicht gemessen. Konfliktzone (Dateien, nicht im SSOT-Zonenvokabular): website/. Nachtrag 2026-12-27 (CLEAN-W02): 0 externe Kanzleien (dauerhaft kein Budget). Persönliche Betreiberprüfung der Website-Rechtstexte (RECHT-1/P2-42) nach technischer Bereitstellung."
     },
     {
       "id": "V4-4b",
@@ -9216,7 +9223,7 @@
       "strang": "acc45",
       "prio": "P3",
       "aufwandPT": {"min":0.25,"max":1},
-      "steuerung": {"stand":"2026-12-07","rang":null,"blockade":"Externe rechtliche oder fachliche Prüfung","schreibbereich":[],"pruefung":"opus"},
+      "steuerung": {"stand":"2026-12-27","rang":null,"blockade":"Persönliche Betreiberprüfung nach technischer Bereitstellung (0 externe Kanzleien/Dienstleister, dauerhaft kein Budget; keine Blockade für Entwicklung/Integration/synthetische Bereitstellung)","schreibbereich":[],"pruefung":"opus"},
       "abhaengigkeiten": [],
       "status": "BLOCKED",
       "stufen": {
@@ -9237,7 +9244,7 @@
       "akzeptanz": "F23, F37, N-07-Fristen, S-9, N-08 a, N-09 d, N-11, N-06-Restkanal, FN-Nachweise",
       "tests": "",
       "dateien": "",
-      "notiz": ""
+      "notiz": "Nachtrag 2026-12-27 (CLEAN-W02, verbindliche Betreiberentscheidung): 0 externe Dienstleister/Kanzleien/Pentests (dauerhaft kein Budget). Externe Beauftragungen sind keine Voraussetzung für Entwicklung, Integration, Auslieferung oder kontrollierte synthetische Bereitstellung. Persönliche Betreiberprüfung erfolgt nach technischer Bereitstellung; keine erfundene Prüfung/Freigabe."
     },
     {
       "id": "N08C-EINSAETZE",
@@ -9274,7 +9281,7 @@
       "strang": "acc45",
       "prio": "P3",
       "aufwandPT": {"min":0.25,"max":1},
-      "steuerung": {"stand":"2026-12-07","rang":null,"blockade":"Betreiberauslegung, Empfänger/Weg offen bzw. F18/N-09 c; Rechtsprüfung P18","schreibbereich":[],"pruefung":"opus"},
+      "steuerung": {"stand":"2026-12-27","rang":null,"blockade":"Betreiberauslegung, Empfänger/Weg offen bzw. F18/N-09 c; persönliche Betreiberprüfung P18 nach Bereitstellung (0 externe Kanzleien, dauerhaft kein Budget)","schreibbereich":[],"pruefung":"opus"},
       "abhaengigkeiten": [],
       "status": "BLOCKED",
       "stufen": {
@@ -9353,15 +9360,15 @@
       "akzeptanz": "P2-38",
       "tests": "",
       "dateien": "",
-      "notiz": "Sammelpaket für ZEIT-B (Zeitmodell 2 hinter einem Schalter, Stufe 1; getrennte Review-Stufe) und ZEIT-D (Plausibilitätsprüfung und Infotexte, Produktivsetzung erst nach Betriebsrats- und Rechtsklärung). Seit 11.12.2026 im Umfang (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): die frühere Einstufung „zurückgestellt bis Kundenbedarf“ ist überholt. Stand ZEIT-B: Schritt 1 (PR #494) und Schritt 2 (PR #495) integriert; die Arbeit läuft im Paket WP-ZEIT. Nachtrag 2026-12-12 (Zweig fertig/zeit-1212, nicht integriert; Stand der Umsetzung, nicht der Freigabe): ZEIT-B Stufe 1 Schritte 1 bis 5 liegen im Code (ZEIT-B-STUFE1-PLAN.md Abschnitt 11). ZEIT-D ist jetzt in den Stempelweg eingehängt, aber nur hinter dem neuen Schalter CENTRIC_ZEIT_PLAUSIBILITAET (genau true, Vorgabe aus; Register, Betriebshandbuch, RELEASE-UNFERTIG zeit-plausibilitaet) und nur an Stempeln mit Zeitmodell 2: plaus {gruende, deltaMs} im Original zeitStart/zeitEnde, Marke GERAETEZEIT_PRUEFEN nur bei VOR_KONTAKT, UHRSPRUNG, REIHENFOLGE, nie eine Absage; ohne Schalter und ohne Zeitmodell 2 bitgleich (Handlertest pruefungen/zeit-d-plausibilitaet-stempelweg.test.js, Mutationen rot). Auskunftserläuterung der Zeitfelder gebaut (auskunft.mjs, pruefungen/zeit-auskunft-erlaeuterung.test.js). Nicht gebaut und Grund: Client sendet letzterKontaktAm und monotonMs noch nicht (Oberfläche, byte-genaue Pins); Anzeige für die Leitung und Informationstexte (E5); Gerätezeit bei Online-Stempeln. Betreiber- und Rechtsentscheidung nötig vor dem Einschalten: Beteiligung der Vertretung (§ 87 Abs. 1 Nr. 6 BetrVG), Informationstexte für Beschäftigte und Mitbestimmung (E5); Einschalten von CENTRIC_ZEITMODELL=2 und CENTRIC_ZEIT_PLAUSIBILITAET braucht ausdrückliche Betreiberfreigabe. T-RB-1 (a) braucht das als vorherig gelistete Bild (CENTRIC_RUECKSPRUNG_BILD). Review (Opus), Staging und fachliche Freigabe stehen aus; Stufen unverändert. Stand 2026-12-12 (Zweig fertig/register-1212b): Status bleibt, weil ZEIT-D und Zeitmodell 2 nur hinter Schaltern mit offener Betreiber- und Rechtsfreigabe liegen und die Client-Felder fehlen."
+      "notiz": "Sammelpaket für ZEIT-B (Zeitmodell 2 hinter einem Schalter, Stufe 1; getrennte Review-Stufe) und ZEIT-D (Plausibilitätsprüfung und Infotexte, Produktivsetzung erst nach Betriebsrats- und Rechtsklärung). Seit 11.12.2026 im Umfang (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): die frühere Einstufung „zurückgestellt bis Kundenbedarf“ ist überholt. Stand ZEIT-B: Schritt 1 (PR #494) und Schritt 2 (PR #495) integriert; die Arbeit läuft im Paket WP-ZEIT. Nachtrag 2026-12-12 (Zweig fertig/zeit-1212, nicht integriert; Stand der Umsetzung, nicht der Freigabe): ZEIT-B Stufe 1 Schritte 1 bis 5 liegen im Code (ZEIT-B-STUFE1-PLAN.md Abschnitt 11). ZEIT-D ist jetzt in den Stempelweg eingehängt, aber nur hinter dem neuen Schalter CENTRIC_ZEIT_PLAUSIBILITAET (genau true, Vorgabe aus; Register, Betriebshandbuch, RELEASE-UNFERTIG zeit-plausibilitaet) und nur an Stempeln mit Zeitmodell 2: plaus {gruende, deltaMs} im Original zeitStart/zeitEnde, Marke GERAETEZEIT_PRUEFEN nur bei VOR_KONTAKT, UHRSPRUNG, REIHENFOLGE, nie eine Absage; ohne Schalter und ohne Zeitmodell 2 bitgleich (Handlertest pruefungen/zeit-d-plausibilitaet-stempelweg.test.js, Mutationen rot). Auskunftserläuterung der Zeitfelder gebaut (auskunft.mjs, pruefungen/zeit-auskunft-erlaeuterung.test.js). Nicht gebaut und Grund: Client sendet letzterKontaktAm und monotonMs noch nicht (Oberfläche, byte-genaue Pins); Anzeige für die Leitung und Informationstexte (E5); Gerätezeit bei Online-Stempeln. Betreiber- und Rechtsentscheidung nötig vor dem Einschalten: Beteiligung der Vertretung (§ 87 Abs. 1 Nr. 6 BetrVG), Informationstexte für Beschäftigte und Mitbestimmung (E5); Einschalten von CENTRIC_ZEITMODELL=2 und CENTRIC_ZEIT_PLAUSIBILITAET braucht ausdrückliche Betreiberfreigabe. T-RB-1 (a) braucht das als vorherig gelistete Bild (CENTRIC_RUECKSPRUNG_BILD). Review (Opus), Staging und fachliche Freigabe stehen aus; Stufen unverändert. Stand 2026-12-12 (Zweig fertig/register-1212b): Status bleibt, weil ZEIT-D und Zeitmodell 2 nur hinter Schaltern mit offener Betreiber- und Rechtsfreigabe liegen und die Client-Felder fehlen. Nachtrag 2026-12-27 (CLEAN-W02): 0 externe Kanzleien (dauerhaft kein Budget). Kundenseitige Beteiligung der Vertretung (§ 87 Abs. 1 Nr. 6 BetrVG) und ausdrückliche Betreiberfreigabe zum Einschalten bleiben sachlich offen."
     },
     {
       "id": "BETREIBER-NACHWEISE",
-      "titel": "E-7-1-Nachweis auf Kopie, ABN-S2-de, Website-Auslieferung, Staging-/Gerätetests, Pentest",
+      "titel": "E-7-1-Nachweis auf Kopie, ABN-S2-de, Website-Auslieferung, Staging-/Gerätetests (ohne externen Pentest)",
       "strang": "acc45",
       "prio": "P3",
       "aufwandPT": {"min":0.25,"max":1},
-      "steuerung": {"stand":"2026-12-07","rang":null,"blockade":"Betreiber oder externe Stelle","schreibbereich":[],"pruefung":"opus"},
+      "steuerung": {"stand":"2026-12-27","rang":null,"blockade":"Persönliche Betreiberprüfung/-durchführung nach technischer Bereitstellung (0 externe Dienstleister/Pentests; keine Blockade für Entwicklung/Integration/synthetische Bereitstellung)","schreibbereich":[],"pruefung":"opus"},
       "abhaengigkeiten": [],
       "status": "BLOCKED",
       "stufen": {
@@ -9379,10 +9386,10 @@
       "konfliktzonen": [],
       "pr": [],
       "nachweis": "docs/acc45/BACKLOG-ABGLEICH-2026-12-07.md (Zweig w222/backlog)",
-      "akzeptanz": "E-7-1-Nachweis auf Kopie, ABN-S2-de, Website-Auslieferung, Staging-/Gerätetests, Pentest",
+      "akzeptanz": "E-7-1-Nachweis auf Kopie, ABN-S2-de, Website-Auslieferung, Staging-/Gerätetests (externer Pentest entfällt dauerhaft: 0 externe Pentests, kein Budget)",
       "tests": "",
       "dateien": "",
-      "notiz": ""
+      "notiz": "Nachtrag 2026-12-27 (CLEAN-W02, verbindliche Betreiberentscheidung): 0 externe Dienstleister/Kanzleien/Pentests (dauerhaft kein Budget). Externe Beauftragungen sind keine Voraussetzung für Entwicklung, Integration, Auslieferung oder kontrollierte synthetische Bereitstellung. Persönliche Betreiberprüfung erfolgt nach technischer Bereitstellung; keine erfundene Prüfung/Freigabe. Unterscheidung: E-7-1 ist der Ablösebuch-Nachweis auf Kopie, nicht E-7 (Backup/Restore)."
     },
     {
       "id": "W233",

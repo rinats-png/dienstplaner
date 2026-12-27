@@ -1,5 +1,5 @@
 /* ==========================================================================
-   W20-A — Paketebene: Zustand 4 und 5 technisch bewiesen (mit eingespritzten Freigaben; PAKET_FREIGABEN bleibt leer)
+   W20-A — Paketebene: Zustand 4 und 5 technisch bewiesen (mit eingespritzten Freigaben sowie gegen echte PAKET_FREIGABEN)
    und Selbstbuchung: Sperre nur für berechnete Pakete (Zustand 5) statt für jeden Vertrag mit Branchenpaket.
 
    Zustand 4 (für Kunden freigegeben): nutzbar, aber weder buchbar noch beworben mit Preis noch berechnet.

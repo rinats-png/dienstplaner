@@ -239,7 +239,7 @@ describe("W03 / 19.02: planer-rechenpool.mjs Vorprüfung (RECHENPOOL_FREIGABE un
   it("erkennt offene Messung/Freigabe, ungültige Grenzen, Kappungen und Heap-Risiko", () => {
     const standard = rechenpoolVorpruefung();
     expect(standard.bereit).toBe(false);
-    expect(standard.freigabe).toBe("vorläufig, FREIGABE OFFEN");
+    expect(standard.freigabe).toBe(RECHENPOOL_FREIGABE);
     expect(standard.fehlend).toEqual(["MESSUNG_ZIELSYSTEM_OFFEN", "BETREIBERFREIGABE_FEHLT"]);
 
     const risiko = rechenpoolVorpruefung({ worker: 4, speicherMb: 512, jungMb: 64, unbekannt: 1, wiederverwendenMs: 5000, haltenMs: 1000 }, {
@@ -256,6 +256,7 @@ describe("W03 / 19.02: planer-rechenpool.mjs Vorprüfung (RECHENPOOL_FREIGABE un
       betreiberFreigabe: true,
     });
     expect(prod.bereit).toBe(true);
+    expect(prod.freigabe).toBe(RECHENPOOL_FREIGABE);
     expect(prod.gesamtFadenHeapMb).toBe(472);
     expect(prod.fehlend).toEqual([]);
   });

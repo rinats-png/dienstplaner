@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # rollback-centric-crystal.sh — Reversibles Deaktivieren/Wiederherstellen von centric-crystal
-# Berührt NIEMALS src/, server/, public/, website/, deploy/, DESIGN.md oder CLAUDE.md.
+# Berührt NIEMALS src/, server/, public/, website/, deploy/, DESIGN.md oder AGENTS.md.
 
 MODE=""
 TARGET="."
@@ -117,13 +117,13 @@ case "$MODE" in
       echo "FEHLER: git nicht verfügbar für verify-clean" >&2
       exit 2
     fi
-    CHANGED="$(git -C "$TARGET" status --porcelain -- src server public website DESIGN.md CLAUDE.md)"
+    CHANGED="$(git -C "$TARGET" status --porcelain -- src server public website DESIGN.md AGENTS.md)"
     if [ -n "$CHANGED" ]; then
       echo "FEHLER: Geschützte Pfade wurden verändert:" >&2
       printf '%s\n' "$CHANGED" >&2
       exit 1
     fi
-    echo "CLEAN: src/, server/, public/, website/, DESIGN.md und CLAUDE.md sind unberührt."
+    echo "CLEAN: src/, server/, public/, website/, DESIGN.md und AGENTS.md sind unberührt."
     exit 0
     ;;
   *)

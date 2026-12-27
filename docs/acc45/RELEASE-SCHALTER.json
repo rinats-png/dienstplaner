@@ -25,7 +25,7 @@
     },
     "CENTRIC_KONTAKTFORMULAR": {
       "klasse": "schalter-aus",
-      "quelle": "server/funktionen/kontakt.mjs (E-10; Rechtsfreigabe der Datenschutzerklärung offen, docs/acc45/E10-KONTAKTFORMULAR.md)"
+      "quelle": "server/funktionen/kontakt.mjs (E-10; persönliche Betreiberprüfung/-freigabe der Datenschutzerklärung offen, 0 externe Kanzleien, docs/acc45/E10-KONTAKTFORMULAR.md)"
     },
     "CENTRIC_KONTAKT_POSTFACH": {
       "klasse": "konfiguration",

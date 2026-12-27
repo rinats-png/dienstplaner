@@ -13,8 +13,6 @@ import { entwurfVerbergenFuer, entwurfstagPruefer, laufenderTag } from "../lib/p
 import { qualGueltig } from "../lib/fachpruefung.mjs";
 import { BRANCHENMODULE, MITBESTIMMUNG_HINWEIS } from "../lib/branchenmodule.mjs";
 import {
-  REVIERKONTROLLE_ID,
-  REVIERKONTROLLE_MODUL_VERTRAG,
   BEWACHV_FRIST_HINWEIS,
   revierkontrolleAktiv,
   revierkontrolleZusammen,
@@ -49,12 +47,6 @@ const LESE_ROLLEN = Object.freeze(["leitung", "planer", "subplaner", "mitarbeite
 const SCHREIB_ROLLEN = Object.freeze(["leitung", "planer"]);
 const VOLL_ROLLEN = Object.freeze(["leitung", "planer"]);
 const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
-
-/** Registry mit Fallback auf REVIERKONTROLLE_MODUL_VERTRAG, bis Bundle-S BRANCHENMODULE verdrahtet. */
-const REVIERKONTROLLE_REGISTRY_FALLBACK = Object.freeze([...BRANCHENMODULE, REVIERKONTROLLE_MODUL_VERTRAG]);
-const aktiveRegistry = () => (BRANCHENMODULE.some((x) => x && x.id === REVIERKONTROLLE_ID)
-  ? BRANCHENMODULE
-  : REVIERKONTROLLE_REGISTRY_FALLBACK);
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const hat = (o, k) => !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k);
@@ -114,7 +106,7 @@ export async function revierkontrolleBehandeln(req, opt = {}) {
   }
   if (req.method === "POST" && !herkunftErlaubt(req)) return verboten();
 
-  const module = Array.isArray(opt.module) ? opt.module : aktiveRegistry();
+  const module = Array.isArray(opt.module) ? opt.module : BRANCHENMODULE;
 
   try {
     const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;

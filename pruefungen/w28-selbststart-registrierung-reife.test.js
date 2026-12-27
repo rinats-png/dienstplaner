@@ -7,7 +7,7 @@
    - FREIGEGEBENE_UNTERLAGEN === null
    - SELBSTBUCHUNG_FREIGEGEBEN === false
    - SELBSTSTART_BUCHT_PAKET === false
-   - sicherheit/klinik Zustand 3, industrie/pflege Zustand 5 (nicht automatisch mitgebucht)
+   - industrie/pflege/sicherheit/klinik Zustand 5 (nicht automatisch mitgebucht; paketFuerNeubuchung null)
    ========================================================================== */
 import "./hilfen/ohne-produktschalter.mjs";
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
