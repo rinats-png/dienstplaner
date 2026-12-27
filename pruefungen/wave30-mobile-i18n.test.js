@@ -18,9 +18,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   NACHRICHTEN_SPRACHEN,
+  ERLAUBTE_VORLAGEN_PLATZHALTER,
   UEBERSETZUNG_PRUEFSTAND,
+  sprachdaten,
+  uebersetzteVorlage,
   sprachenStrukturPruefen,
   enthaeltSteuerOderHtml,
+  htmlTextEscapen,
 } from "../server/lib/intelligence/funktionen/nachrichten-sprachen.mjs";
 import { NACHRICHTEN_VORLAGEN } from "../server/lib/intelligence/funktionen/nachrichten-werkstatt.mjs";
 import { FREMDSPRACHEN_HINWEISE } from "../src/ansichten/intelligence/NachrichtenWerkstatt.jsx";
@@ -74,6 +78,141 @@ describe("Wave-30 / ID 82: FREMDSPRACHEN_HINWEISE KI-Review-Korrekturen & ehrlic
       expect(r.geprueft, String(jahr)).toBe(false);
       expect(r.muttersprachlichFreigegeben, String(jahr)).toBe(false);
     }
+  });
+});
+
+describe("W13 / ID 82: Strikte Paritäts-, Diakritika-, Terminologie- & XSS-/BiDi-Prüfung (en/pl/tr)", () => {
+  const PLATZHALTER = /\{([A-Za-zÄÖÜäöüß]+)\}/g;
+  const platzhalterMultimenge = (s) => [...String(s).matchAll(PLATZHALTER)].map((m) => m[1]).sort();
+
+  it("Key- und Platzhalter-Multimengen-Parität, Eindeutigkeit der Kalendernamen, NFC und kein U+FFFD", () => {
+    const refIds = NACHRICHTEN_VORLAGEN.map((v) => v.id).sort();
+    const erlaubt = new Set(ERLAUBTE_VORLAGEN_PLATZHALTER);
+    for (const sprache of ["en", "pl", "tr"]) {
+      const sd = sprachdaten(sprache);
+      expect(sd, sprache).not.toBeNull();
+      expect(Object.keys(sd.texte).sort(), `${sprache}:keys`).toEqual(refIds);
+      expect(new Set(sd.wochentage).size, `${sprache}:wochentage-unique`).toBe(7);
+      expect(new Set(sd.monate).size, `${sprache}:monate-unique`).toBe(12);
+      if (sd.monateNominativ) {
+        expect(new Set(sd.monateNominativ).size, `${sprache}:monateNominativ-unique`).toBe(12);
+      }
+      for (const eintrag of [...sd.wochentage, ...sd.monate, ...(sd.monateNominativ || []), sd.freitextBetreff]) {
+        expect(eintrag, `${sprache}:${eintrag}:nfc`).toBe(eintrag.normalize("NFC"));
+        expect(eintrag, `${sprache}:${eintrag}:fffd`).not.toContain("\ufffd");
+        expect(enthaeltSteuerOderHtml(eintrag), `${sprache}:${eintrag}:xss`).toBe(false);
+      }
+      for (const ref of NACHRICHTEN_VORLAGEN) {
+        const u = uebersetzteVorlage(sprache, ref.id);
+        expect(u, `${sprache}:${ref.id}`).not.toBeNull();
+        for (const feld of ["betreff", "text"]) {
+          const wert = u[feld];
+          expect(wert, `${sprache}:${ref.id}:${feld}:nfc`).toBe(wert.normalize("NFC"));
+          expect(wert, `${sprache}:${ref.id}:${feld}:fffd`).not.toContain("\ufffd");
+          expect(wert.trim(), `${sprache}:${ref.id}:${feld}:trim`).toBe(wert);
+          expect(wert, `${sprache}:${ref.id}:${feld}:doppelleer`).not.toMatch(/ {2,}/);
+          expect(enthaeltSteuerOderHtml(wert), `${sprache}:${ref.id}:${feld}:xss`).toBe(false);
+          const phZiel = platzhalterMultimenge(wert);
+          expect(phZiel, `${sprache}:${ref.id}:${feld}:ph`).toEqual(platzhalterMultimenge(ref[feld]));
+          for (const ph of phZiel) expect(erlaubt.has(ph), `${sprache}:${ref.id}:${feld}:${ph}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("polnische und türkische UTF-8-Diakritika sind vollständig und korrekt als NFC kodiert", () => {
+    const plSd = sprachdaten("pl");
+    const trSd = sprachdaten("tr");
+    const plKorpus = [
+      ...plSd.wochentage,
+      ...plSd.monate,
+      ...plSd.monateNominativ,
+      plSd.freitextBetreff,
+      ...Object.values(plSd.texte).flatMap((v) => [v.betreff, v.text]),
+    ].join(" ");
+    const trKorpus = [
+      ...trSd.wochentage,
+      ...trSd.monate,
+      trSd.freitextBetreff,
+      ...Object.values(trSd.texte).flatMap((v) => [v.betreff, v.text]),
+    ].join(" ");
+
+    // Polnisch: alle vorkommenden Diakritika (ą ć ę ł ń ś ź ż) + keine ASCII-Ersatzformen / Mojibake
+    for (const ch of ["ą", "ć", "ę", "ł", "ń", "ś", "ź", "ż"]) {
+      expect(plKorpus, `pl:${ch}`).toContain(ch);
+    }
+    expect(plKorpus).not.toMatch(/\b(Dzien|sroda|piatek|poniedzialek|dyzur|dyzuru|miesiac|sprawdzic|Dziekujemy|Panstwo|dzialu|nastapila|zostal|pazdziernik|wrzesien|styczen|kwiecien|sierpien|grudzien)\b/i);
+
+    // Türkisch: alle vorkommenden Diakritika (ç Ç ğ ı ö ş Ş ü) + keine ASCII-Ersatzformen / Mojibake
+    for (const ch of ["ç", "Ç", "ğ", "ı", "ö", "ş", "Ş", "ü"]) {
+      expect(trKorpus, `tr:${ch}`).toContain(ch);
+    }
+    expect(trKorpus).not.toMatch(/\b(Calisma|calisma|plani|yayinlandi|degisikligi|degisiklik|Lutfen|lutfen|Tesekkurler|bolum|bolumunun|hatirlatma|hatirlatmasi|Carsamba|Persembe|Subat|Agustos|Eylul|Kasim|Aralik|Sali|Mayis|baslangici)\b/);
+    expect(plKorpus).not.toMatch(/Ã|Å|Ä|\ufffd/);
+    expect(trKorpus).not.toMatch(/Ã|Å|Ä|\ufffd/);
+  });
+
+  it("idiomatische & arbeitsrechtliche Fachterminologie in en/pl/tr (keine Komma-Betreffe, klares falls/if, TDK-Satzanfang)", () => {
+    expect(uebersetzteVorlage("en", "dienstbeginn_erinnerung").text).toContain("if you are scheduled");
+    expect(uebersetzteVorlage("en", "dienstbeginn_erinnerung").text).not.toContain("in case you are scheduled");
+
+    expect(uebersetzteVorlage("pl", "erinnerung_dienstplan").betreff).toBe("Przypomnienie o grafiku: {Monat}");
+    expect(uebersetzteVorlage("pl", "dienstbeginn_erinnerung").betreff).toBe("Przypomnienie o dyżurze: {Datum}");
+    for (const [id, v] of Object.entries(sprachdaten("pl").texte)) {
+      expect(v.text, `pl:${id}`).toMatch(/[Pp]rosimy sprawdzić .+ w CENTRIC\./);
+    }
+
+    expect(uebersetzteVorlage("tr", "planaenderung").betreff).toBe("Çalışma planı değişikliği: {Datum}");
+    expect(uebersetzteVorlage("tr", "erinnerung_dienstplan").betreff).toBe("Çalışma planı hatırlatması: {Monat}");
+    expect(uebersetzteVorlage("tr", "dienstbeginn_erinnerung").betreff).toBe("Vardiya hatırlatması: {Datum}");
+    expect(uebersetzteVorlage("tr", "erinnerung_dienstplan").text).toContain("hatırlatma: Lütfen CENTRIC'teki çalışma planınızı kontrol edin.");
+  });
+
+  it("enthaeltSteuerOderHtml und sprachenStrukturPruefen blockieren C1-Steuerzeichen, Soft-Hyphen, BiDi-Isolates/Formatzeichen, U+FFFD und HTML-/URI-XSS", () => {
+    const gift = [
+      "Text\u0085NEL",
+      "Text\u009bCSI",
+      "Text\u00adSHY",
+      "Text\u061cALM",
+      "Text\u2066LRI\u2069",
+      "Text\u2067RLI\u2069",
+      "Text\u2068FSI\u2069",
+      "Text\u206aFMT\u206f",
+      "<?xml version='1.0'?>",
+      "vbscript:msgbox(1)",
+      "data:text/html,<svg onload=alert(1)>",
+      "data:text/javascript,alert(1)",
+      "data:image/svg+xml,<svg/>",
+      "data:application/xhtml+xml,<html/>",
+      "<svg/onload=alert(1)>",
+    ];
+    for (const g of gift) {
+      expect(enthaeltSteuerOderHtml(g), g).toBe(true);
+    }
+    expect(htmlTextEscapen("A\u0085B\u00adC\u2066D\u2069\u206aE\u206f<x>")).toBe("ABCDE&lt;x&gt;");
+
+    // Negativproben: legitime Texte, Umlaute, ß/ẞ, Typografie, Apostroph & polnisches „Data:“ dürfen nicht blockiert werden
+    const erlaubt = [
+      "ÄÖÜ äöü Straße MAẞNAHME",
+      "„Dienstplan“ – 06:00 · 14:00 … 10 €",
+      "Lütfen CENTRIC'teki çalışma planınızı kontrol edin.",
+      "Data: środa, 4 listopada 2026",
+      "Data: 2026-11-04",
+    ];
+    for (const ok of erlaubt) {
+      expect(enthaeltSteuerOderHtml(ok), ok).toBe(false);
+    }
+
+    const defekt = [{
+      id: "schichtwechsel",
+      betreff: " Shiftwechsel  {Datum} ",
+      text: "Hallo\ufffd {Datum} {Dienstart} ({Uhrzeit}) {Einheit}.",
+    }];
+    const r = sprachenStrukturPruefen(defekt);
+    expect(r.ok).toBe(false);
+    expect(r.fehler).toContain("de:schichtwechsel:betreff:RAND_LEERRAUM");
+    expect(r.fehler).toContain("de:schichtwechsel:betreff:DOPPEL_LEERZEICHEN");
+    expect(r.fehler).toContain("de:schichtwechsel:text:ERSETZUNGSZEICHEN");
   });
 });
 
