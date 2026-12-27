@@ -34,6 +34,7 @@ import { BUCHUNG_AKTIV, LIVE_ZAHLUNG_FREIGEGEBEN } from "../server/lib/zahlungsa
 import { SELBSTBUCHUNG_FREIGEGEBEN } from "../server/lib/selbstbuchung.mjs";
 import {
   Z04_ZURUECKGESTELLT as Z04_WEBSITE,
+  websitePreisDatenAusSnapshot,
   z04Filtern as z04FilternWebsite,
 } from "../werkzeug/website-preise.mjs";
 
@@ -145,10 +146,20 @@ describe("P02: Z04-Parität in /api/preisverwaltung/snapshot (07.03, 08.03, 59)"
         "  Gastronomie  ": 49,
         RETTUNGSDIENST: 199,
         alias_z04_test: 149,
+        gastro_ziel: 49,
+        kette_c: 199,
+        kette_rev_z: 149,
       },
       paketAliase: {
         ...preisversion(PREISVERSION_BE02).paketAliase,
         alias_z04_test: "krankentransport",
+        "  GASTRONOMIE ": " Gastro_Ziel ",
+        kette_c: " Kette_B ",
+        kette_b: "kette_a",
+        KETTE_A: "  Rettungsdienst ",
+        "  FEUERWEHR ": "kette_rev_x",
+        kette_rev_x: "kette_rev_y",
+        " KETTE_REV_Y ": "  Kette_Rev_Z ",
       },
     });
     expect(mitAliasUndFall.pakete.map((p) => p.id).sort()).toEqual(AKTIV_ZEHN_IDS);
@@ -220,6 +231,96 @@ describe("P02: Z04-Parität in /api/preisverwaltung/snapshot (07.03, 08.03, 59)"
     const ids = new Set(body.snapshot.pakete.liste.map((p) => p.id));
     for (const z04Id of Z04_ERWARTET) {
       expect(ids.has(z04Id), `Z04 unter ${modus}: ${z04Id}`).toBe(false);
+    }
+  });
+
+  it("schützt Z04_ZURUECKGESTELLT gegen direkte und Set.prototype-Mutationen", () => {
+    expect(Object.isFrozen(Z04_SERVER)).toBe(true);
+    expect(Z04_SERVER.size).toBe(13);
+    expect("clear" in Z04_SERVER).toBe(false);
+    expect("delete" in Z04_SERVER).toBe(false);
+    expect("add" in Z04_SERVER).toBe(false);
+    expect(() => Set.prototype.clear.call(Z04_SERVER)).toThrow(TypeError);
+    expect(() => Set.prototype.delete.call(Z04_SERVER, "gastronomie")).toThrow(TypeError);
+    expect(() => Set.prototype.add.call(Z04_SERVER, "test")).toThrow(TypeError);
+    expect(Z04_SERVER.size).toBe(13);
+    expect(Z04_SERVER.has("gastronomie")).toBe(true);
+    expect([...Z04_SERVER.keys()].sort()).toEqual([...Z04_ERWARTET].sort());
+    expect([...Z04_SERVER.values()].sort()).toEqual([...Z04_ERWARTET].sort());
+    expect([...Z04_SERVER.entries()].map(([k, v]) => [k, v]).length).toBe(13);
+    const gesehen = [];
+    Z04_SERVER.forEach((v) => gesehen.push(v));
+    expect(gesehen.sort()).toEqual([...Z04_ERWARTET].sort());
+
+    const snap = oeffentlichenSnapshotErstellen(preisversion(PREISVERSION_BE02));
+    expect(snap.pakete.map((p) => p.id).sort()).toEqual(AKTIV_ZEHN_IDS);
+  });
+
+  it("filtert aliasVon/aliasFuer sowie { liste: [...] } in websitePreisDatenAusSnapshot & snapshotProjizieren und lehnt ungültige Map-Werte fail-closed ab", async () => {
+    const roh = preisversion(PREISVERSION_BE02);
+    const basisSnap = oeffentlichenSnapshotErstellen(roh);
+    const mitZ04Array = {
+      ...basisSnap,
+      pakete: [
+        ...basisSnap.pakete,
+        { id: "alias_von_z04", preis: 199, aliasVon: "  RETTUNGSDIENST " },
+        { id: "alias_fuer_z04", preis: 249, aliasFuer: "komplexe_bos" },
+        { id: "gastronomie", preis: 49 },
+      ],
+    };
+    const webAusArray = websitePreisDatenAusSnapshot(mitZ04Array);
+    expect(webAusArray.buchungAktiv).toBe(false);
+    expect(webAusArray.pakete.liste.map((p) => p.id).sort()).toEqual(AKTIV_ZEHN_IDS);
+
+    const mitListeObj = {
+      ...basisSnap,
+      pakete: {
+        liste: [
+          ...basisSnap.pakete,
+          { id: "  FEUERWEHR ", preis: 149 },
+          { id: "alias_aus_liste", preis: 199, aliasVon: "rettungsdienst" },
+          { id: "ungueltiger_preis", preis: "49" },
+          { id: "negativer_preis", preis: -1 },
+        ],
+      },
+    };
+    const webAusListe = websitePreisDatenAusSnapshot(mitListeObj);
+    expect(webAusListe.pakete.liste.map((p) => p.id).sort()).toEqual(AKTIV_ZEHN_IDS);
+
+    const listeStore = memStore({ [PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY]: mitListeObj });
+    const listeRes = await oeffentlichenSnapshotLesen(listeStore);
+    expect(listeRes.quelle).toBe("public");
+    expect(listeRes.snapshot.pakete.map((p) => p.id).sort()).toEqual(AKTIV_ZEHN_IDS);
+
+    const mapUndAliasSnap = {
+      ...basisSnap,
+      pakete: {
+        ...roh.pakete,
+        gastro_ziel: 49,
+      },
+      paketAliase: {
+        ...roh.paketAliase,
+        gastronomie: "gastro_ziel",
+      },
+    };
+    const mapAliasStore = memStore({ [PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY]: mapUndAliasSnap });
+    const mapAliasRes = await oeffentlichenSnapshotLesen(mapAliasStore);
+    expect(mapAliasRes.quelle).toBe("public");
+    expect(mapAliasRes.snapshot.pakete.map((p) => p.id).sort()).toEqual(AKTIV_ZEHN_IDS);
+
+    for (const badPakete of [
+      { pflege: "49" },
+      { pflege: -5 },
+      { pflege: Number.NaN },
+      { pflege: Number.POSITIVE_INFINITY },
+      { liste: "kein-array" },
+    ]) {
+      const badSnap = { ...basisSnap, pakete: badPakete };
+      expect(() => websitePreisDatenAusSnapshot(badSnap)).toThrow();
+      const badStore = memStore({ [PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY]: badSnap });
+      const fallbackRes = await oeffentlichenSnapshotLesen(badStore);
+      expect(fallbackRes.quelle).toBe("statisch_2027");
+      expect(fallbackRes.snapshot.pakete.liste.map((p) => p.id).sort()).toEqual(AKTIV_ZEHN_IDS);
     }
   });
 

@@ -23,6 +23,7 @@ import {
   VERBOTENE_SNAPSHOT_SCHLUESSEL,
   Z04_ZURUECKGESTELLT,
   oeffentlichenSnapshotErstellen,
+  snapshotPaketeMapErstellen,
   z04Filtern,
 } from "../server/lib/preisverwaltung.mjs";
 import { paketZustand } from "../server/lib/paketstand.mjs";
@@ -93,24 +94,22 @@ export function websitePreisDatenAusSnapshot(snapshotDaten, freigabe = FREIGABE_
   /* Fail-closed: verbotene/vertrauliche Schlüssel sowohl im Hüll- als auch im Inhalts-Snapshot sofort ablehnen. */
   pruefeKeineLecks(snapshotDaten);
   pruefeKeineLecks(quelle);
-  const paketeMap = Array.isArray(quelle.pakete)
-    ? Object.fromEntries(quelle.pakete.filter((p) => p && typeof p.id === "string" && typeof p.preis === "number").map((p) => [p.id, p.preis]))
-    : (quelle.pakete && typeof quelle.pakete === "object" ? quelle.pakete : {});
+  const paketeMap = snapshotPaketeMapErstellen(quelle.pakete);
   const validiert = oeffentlichenSnapshotErstellen({ ...quelle, pakete: paketeMap });
   pruefeKeineLecks(validiert);
   return {
     _hinweis: "Erzeugt aus validiertem öffentlichem Preis-Snapshot (oeffentlichenSnapshotErstellen, buchungAktiv: false). Nicht von Hand ändern.",
     ...validiert,
     tarife: { stufe: freigabe.grundtarife, alsPreis: freigabe.grundtarife === "freigegeben" || freigabe.grundtarife === "buchbar", liste: validiert.tarife },
-    pakete: z04Filtern(paketUmfangErgaenzen({
-      pakete: {
+    pakete: paketUmfangErgaenzen({
+      pakete: z04Filtern({
         liste: validiert.pakete.map((p) => ({
           ...p,
           stufe: zustand(p.id) >= 5 ? "buchbar" : (zustand(p.id) === 4 ? "freigegeben" : (zustand(p.id) === 3 ? "technisch verfügbar" : "geplant")),
           alsPreis: zustand(p.id) >= 4,
         })),
-      },
-    })),
+      }),
+    }),
     buchungAktiv: false,
   };
 }
@@ -125,7 +124,7 @@ export function websitePreisDaten(freigabe = FREIGABE_STAND, zustand = (id) => p
   pruefeKeineLecks(snapCheck);
   const w = websitePreise(freigabe, zustand);
   pruefeKeineLecks(w);
-  const pakete = z04Filtern(paketUmfangErgaenzen(w));
+  const pakete = paketUmfangErgaenzen({ pakete: z04Filtern(w.pakete) });
   return {
     _hinweis: "Erzeugt mit node werkzeug/website-preise.mjs aus server/lib/preise.mjs (websitePreise, "
       + "FREIGABE_STAND, Paketzustand, Leistungszeilen) und dem Paketumfang der Registry. Nicht von Hand ändern.",
