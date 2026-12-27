@@ -487,15 +487,22 @@ function clamavPingPruefen({ host, port, fristMs, signal }) {
 }
 
 /** Rein lesender HTTP-`GET /health`-Healthcheck für den internen OCR-Sidecar (ohne Redirects). */
-async function ocrGesundHttpPruefen({ url, fristMs, signal }) {
+export async function ocrGesundHttpPruefen({ url, fristMs, signal } = {}) {
+  const ziel = ocrZielPruefen(url);
+  if (!ziel.url || ziel.fehler) {
+    return Object.freeze({
+      erreichbar: false,
+      code: ziel.fehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : SIDECAR_CODES.NICHT_KONFIGURIERT,
+    });
+  }
   if (signal && signal.aborted) {
     return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FRIST });
   }
-  const fristSignal = AbortSignal.timeout(fristMs);
+  const fristSignal = AbortSignal.timeout(fristNormalisieren(fristMs, GESUND_FRIST_MS));
   const kombSignal = signal ? AbortSignal.any([signal, fristSignal]) : fristSignal;
   let res;
   try {
-    res = await fetch(url, {
+    res = await fetch(ziel.url, {
       method: "GET",
       redirect: "error",
       headers: { accept: "application/json, text/plain" },
@@ -507,11 +514,55 @@ async function ocrGesundHttpPruefen({ url, fristMs, signal }) {
     }
     return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.NICHT_ERREICHBAR });
   }
-  if (res && res.body && typeof res.body.cancel === "function") {
-    await res.body.cancel().catch(() => {});
-  }
   if (!res || res.status !== 200) {
+    if (res && res.body && typeof res.body.cancel === "function") {
+      await res.body.cancel().catch(() => {});
+    }
     return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FEHLER });
+  }
+  if (res.headers && typeof res.headers.get === "function" && istJsonContentType(res)) {
+    const laengeHeader = res.headers.get("content-length");
+    if (laengeHeader && /^\d+$/.test(laengeHeader.trim()) && Number(laengeHeader.trim()) > CLAM_MAX_ANTWORT_BYTES) {
+      if (res.body && typeof res.body.cancel === "function") {
+        await res.body.cancel().catch(() => {});
+      }
+      return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FEHLER });
+    }
+    try {
+      let rawBuf;
+      if (res.body && typeof res.body.getReader === "function") {
+        const reader = res.body.getReader();
+        const teile = [];
+        let summe = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          summe += value.byteLength;
+          if (summe > CLAM_MAX_ANTWORT_BYTES) {
+            await reader.cancel().catch(() => {});
+            return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FEHLER });
+          }
+          teile.push(Buffer.from(value));
+        }
+        rawBuf = Buffer.concat(teile);
+      } else {
+        rawBuf = Buffer.from(await res.arrayBuffer());
+      }
+      if (rawBuf.byteLength > CLAM_MAX_ANTWORT_BYTES) {
+        return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FEHLER });
+      }
+      const daten = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(rawBuf));
+      if (!istObjekt(daten) || (Object.hasOwn(daten, "ok") && daten.ok !== true)) {
+        return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FEHLER });
+      }
+    } catch (err) {
+      if (kombSignal.aborted || (err && (err.name === "TimeoutError" || err.name === "AbortError"))) {
+        return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FRIST });
+      }
+      return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FEHLER });
+    }
+  } else if (res.body && typeof res.body.cancel === "function") {
+    await res.body.cancel().catch(() => {});
   }
   return Object.freeze({ erreichbar: true, code: null });
 }
