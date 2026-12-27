@@ -54,7 +54,9 @@ function geraet() {
       if (fehlt.includes(p)) throw new Error("Verbindung abgebrochen");
       if (p === "/") return html(seite(n));
       if (p === "/api/bestand") return new Response('{"plan":1}', { status: 200 });
-      return p.startsWith("/assets/") && !p.includes(`-${n}.`) ? new Response("", { status: 404 }) : new Response("x");
+      return p.startsWith("/assets/") && !p.includes(`-${n}.`)
+        ? new Response("", { status: 404 })
+        : new Response("x", { status: 200, headers: { "content-type": p.endsWith(".js") ? "application/javascript" : "application/octet-stream" } });
     };
   };
   const offline = () => { netz.fn = async () => { throw new Error("kein Netz"); }; };

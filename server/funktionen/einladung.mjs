@@ -172,6 +172,11 @@ export default async (req) => {
         if (mitNachweis) {
           /* ABN-A2-Folge (R-A2-1R): hinter dem Schalter zählt der Nachweis nur je Raum, nicht installationsweit. */
           bn = await bremse("einladung-nachweis", k, undefined, { nurHerkunft: einladungNachweisOhneGesamt() });
+          if (bn.fehler) {
+            await eigeneVermerkeZuruecknehmen(bn);
+            await protokoll("einladung", k, "fehler", "Nachweisbremse nicht prüfbar");
+            return antwort({ fehler: "Die Einladung lässt sich gerade nicht prüfen. Bitte später erneut versuchen." }, 503);
+          }
           if (!bn.frei) {
             /* Abgewiesen, also nicht verglichen: auch der Gesamtvermerk dieses Aufrufs zurück (Review #536, R-A2-1R).
                Sonst ließen parallele Anfragen EINER Leitung, die alle an der eigenen Sperre abprallen, ihre
@@ -183,6 +188,12 @@ export default async (req) => {
           /* ABN-A2-Folge: zusätzlicher fail-closed Rateschutz je Person bzw. Konto (raumübergreifend bei Kontositzung),
              ohne den Raumzähler `einladung-nachweis` aufzuweichen. */
           const bnp = await bremse("einladung-nachweis-person", kennungNachweisPerson(s));
+          if (bnp.fehler) {
+            await eigeneVermerkeZuruecknehmen(bn);
+            await eigeneVermerkeZuruecknehmen(bnp);
+            await protokoll("einladung", k, "fehler", "Personenbremse nicht prüfbar");
+            return antwort({ fehler: "Die Einladung lässt sich gerade nicht prüfen. Bitte später erneut versuchen." }, 503);
+          }
           if (!bnp.frei) {
             await vermerkeZuruecknehmen(bn);
             await protokoll("einladung", k, "gebremst", bnp.grund);
@@ -190,6 +201,12 @@ export default async (req) => {
           }
         }
         const bz = await bremse("einladung", k);
+        if (bz.fehler) {
+          await eigeneVermerkeZuruecknehmen(bn);
+          await eigeneVermerkeZuruecknehmen(bz);
+          await protokoll("einladung", k, "fehler", "Einladungsbremse nicht prüfbar");
+          return antwort({ fehler: "Die Einladung lässt sich gerade nicht prüfen. Bitte später erneut versuchen." }, 503);
+        }
         if (!bz.frei) {
           /* Nicht verglichen: kein Rateversuch, also auch kein Vermerk in der Gesamtgrenze. */
           await vermerkeZuruecknehmen(bn);
@@ -209,12 +226,24 @@ export default async (req) => {
         /* ABN-A2-Folge: zusätzliche fail-closed Ausstellkontingente je Person und je Betrieb (429 + Retry-After),
            ohne die Raumgrenze `einladung` (10/600 s) aufzuweichen. */
         const ba = await bremse("einladung-ausstellen", kennungPerson(s));
+        if (ba.fehler) {
+          if (mitZweit) await eigeneVermerkeZuruecknehmen(bn);
+          await eigeneVermerkeZuruecknehmen(ba);
+          await protokoll("einladung", k, "fehler", "Ausstellbremse nicht prüfbar");
+          return antwort({ fehler: "Die Einladung lässt sich gerade nicht prüfen. Bitte später erneut versuchen." }, 503);
+        }
         if (!ba.frei) {
           if (mitZweit) await vermerkeZuruecknehmen(bn);
           await protokoll("einladung", k, "gebremst", ba.grund);
           return zuVielAntwort(ba.wartet);
         }
         const bb = await bremse("einladung-betrieb", kennungBetrieb(s));
+        if (bb.fehler) {
+          if (mitZweit) await eigeneVermerkeZuruecknehmen(bn);
+          await eigeneVermerkeZuruecknehmen(bb);
+          await protokoll("einladung", k, "fehler", "Betriebsbremse nicht prüfbar");
+          return antwort({ fehler: "Die Einladung lässt sich gerade nicht prüfen. Bitte später erneut versuchen." }, 503);
+        }
         if (!bb.frei) {
           if (mitZweit) await vermerkeZuruecknehmen(bn);
           await protokoll("einladung", k, "gebremst", bb.grund);
@@ -286,6 +315,13 @@ export default async (req) => {
          falscher Zugangscodes legt das Einlösen nicht still, und eine Einlöseflut füllt `anmelden` nicht. */
       const k = kennung(req, null);
       const b = await bremse("einladung-annehmen", k);
+      /* ABN-S2-b fail-closed: Fällt die Zählerablage (auch sperre:-Lesefehler) aus,
+         darf die Einlösegrenze nicht stumm überbrückt oder als langes 429 fehlgedeutet werden. */
+      if (b.fehler) {
+        await eigeneVermerkeZuruecknehmen(b);
+        await protokoll("einladung", k, "fehler", "Einlösebremse nicht prüfbar");
+        return antwort({ fehler: "Die Einladung lässt sich gerade nicht prüfen. Bitte später erneut versuchen." }, 503);
+      }
       if (!b.frei) {
         await protokoll("einladung", k, "gebremst", `${b.grund}${b.dimension ? ` (${b.dimension})` : ""}`);
         /* ABN-S2-de: Einlöseflut für den Alarm `anmeldebremse` (nur gezählt, nur mit CENTRIC_ALARM_ANMELDEBREMSE geprüft). */

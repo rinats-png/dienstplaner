@@ -112,6 +112,7 @@ export function leitstandStapel(sicht, heute, funktionen) {
  *   sitzung?: any,
  *   funktion: "F4" | "F11" | "F12",
  *   sicht: any,
+ *   rohMandant?: any,
  *   zeitraum: { von: string, bis: string },
  *   heute: string,
  * }} o
@@ -138,6 +139,20 @@ export async function leitstandMitDispatcher(o) {
   try {
     const st = d.status();
     if (!st || st.bereit !== true) return { ...basis, zusammenfassung: null };
+    if (o.rohMandant !== undefined) {
+      const idGueltig = (v) => (typeof v === "string" && v.trim().length > 0) || (typeof v === "number" && Number.isFinite(v));
+      const idsOk = !!o.rohMandant && typeof o.rohMandant === "object" && !Array.isArray(o.rohMandant)
+        && idGueltig(o.rohMandant.id)
+        && !!o.sicht && typeof o.sicht === "object" && !Array.isArray(o.sicht)
+        && idGueltig(o.sicht.id)
+        && String(o.rohMandant.id) === String(o.sicht.id);
+      if (!idsOk) return { ...basis, zusammenfassung: null };
+    }
+    const rohBasis = o.rohMandant !== undefined ? o.rohMandant : o.sicht;
+    const sperrliste = sperrlisteBilden(rohBasis, o.sitzung && typeof o.sitzung.bestand === "string" ? { raum: o.sitzung.bestand } : {});
+    if (!textPruefen("", sperrliste).ok) {
+      return { ...basis, zusammenfassung: null };
+    }
     const r = await d.ausfuehren({
       funktion: o.funktion,
       sitzung: o.sitzung,
@@ -156,7 +171,6 @@ export async function leitstandMitDispatcher(o) {
     if (!ausgabeZahlenInMenge({ text }, new Set(jeRef.values()), { jeRef })) {
       return { ...basis, zusammenfassung: null };
     }
-    const sperrliste = sperrlisteBilden(o.sicht, o.sitzung && typeof o.sitzung.bestand === "string" ? { raum: o.sitzung.bestand } : {});
     if (!textPruefen(text, sperrliste).ok) {
       return { ...basis, zusammenfassung: null };
     }

@@ -518,7 +518,7 @@ describe("P27-W16 (2): sw.js SI-P9 — Zero-Data-Cache & versionierte Schale", (
     const sw = erstelleSwUmgebung(h1);
     sw.netz.handler = async (pfad) => (pfad === "/"
       ? new Response('<!doctype html><script src="/assets/app-1.js"></script>', { status: 200, headers: { "content-type": "text/html" } })
-      : new Response(`asset:${pfad}`, { status: 200 }));
+      : new Response(`asset:${pfad}`, { status: 200, headers: { "content-type": pfad.endsWith(".js") ? "application/javascript" : "application/octet-stream" } }));
     await sw.caches.open("centric-schale-alt000000000");
     await sw.caches.open("centric-daten-alt000000000");
     await sw.dispatchEvent("install");

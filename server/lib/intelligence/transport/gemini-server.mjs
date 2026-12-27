@@ -179,6 +179,7 @@ export function erzeugeProduktivesGeminiGateway(optionen = {}) {
     gesamtHartTagesKostenMikroEuro: optionen.gesamtHartTagesKostenMikroEuro,
     gesamtHartMonatsKostenMikroEuro: optionen.gesamtHartMonatsKostenMikroEuro,
     fensterBudgetMikroEuro: optionen.fensterBudgetMikroEuro,
+    circuitBreaker: optionen.circuitBreaker,
     personJeStunde: optionen.personJeStunde,
     personJeTag: optionen.personJeTag,
     parallelJeBetrieb: optionen.parallelJeBetrieb,

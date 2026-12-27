@@ -1024,6 +1024,12 @@ async function behandeln(req, context, ctx) {
         await protokoll("zugaenge", kennung(req, null), "abgewiesen", "keine Betreibersitzung");
         return antwort({ fehler: "Nur für den Betreiber." }, 403);
       }
+      if (betreiberPflicht() && sB.zweifaktor !== true) {
+        const beendet = await sitzungBeenden(merkmalAus(req));
+        await protokoll("zweifaktor", kennung(req, sB), beendet ? "abgewiesen" : "warnung",
+          beendet ? "Zugänge: Pflicht ohne zweiten Faktor" : "Zugänge: Pflicht ohne zweiten Faktor (Sitzung nicht beendet)");
+        return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+      }
       /* SI-P6: Dauerhafte Zugangscodes entstehen nur mit frischer Anmeldung UND frischem zweiten Faktor (unten). */
       if (!frisch(sB)) return neuAnmelden();
       const kZ = kennung(req, sB);
@@ -1185,6 +1191,12 @@ async function behandeln(req, context, ctx) {
         await protokoll("loeschen", kennung(req, null), "abgewiesen", "Löschvorschau ohne Recht");
         return antwort({ fehler: "Nur für den Betreiber." }, 403);
       }
+      if (betreiberPflicht() && sB.zweifaktor !== true) {
+        const beendet = await sitzungBeenden(merkmalAus(req));
+        await protokoll("zweifaktor", kennung(req, sB), beendet ? "abgewiesen" : "warnung",
+          beendet ? "Löschvorschau: Pflicht ohne zweiten Faktor" : "Löschvorschau: Pflicht ohne zweiten Faktor (Sitzung nicht beendet)");
+        return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+      }
       if (!frisch(sB)) return neuAnmelden();
       const kR = kennung(req, sB);
       const bR = await bremse("zugaenge-lesen", kR);
@@ -1209,6 +1221,12 @@ async function behandeln(req, context, ctx) {
         || sB.demo === true || sB.nurSicherung === true || sB.intelligence === true || sB.platzhalter === true) {
         await protokoll("loeschen", kennung(req, null), "abgewiesen", "Raumlöschung ohne Recht");
         return antwort({ fehler: "Nur für den Betreiber." }, 403);
+      }
+      if (betreiberPflicht() && sB.zweifaktor !== true) {
+        const beendet = await sitzungBeenden(merkmalAus(req));
+        await protokoll("zweifaktor", kennung(req, sB), beendet ? "abgewiesen" : "warnung",
+          beendet ? "Raumlöschung: Pflicht ohne zweiten Faktor" : "Raumlöschung: Pflicht ohne zweiten Faktor (Sitzung nicht beendet)");
+        return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
       }
       if (!frisch(sB)) return neuAnmelden();
       const kR = kennung(req, sB);
@@ -1282,6 +1300,12 @@ async function behandeln(req, context, ctx) {
         || sB.demo === true || sB.nurSicherung === true || sB.intelligence === true || sB.platzhalter === true) {
         await protokoll("zugaenge", kennung(req, sB), "abgewiesen", "Übersicht ohne Recht");
         return antwort({ fehler: "Nur für den Betreiber." }, 403);
+      }
+      if (betreiberPflicht() && sB.zweifaktor !== true) {
+        const beendet = await sitzungBeenden(merkmalAus(req));
+        await protokoll("zweifaktor", kennung(req, sB), beendet ? "abgewiesen" : "warnung",
+          beendet ? "Zugänge-Übersicht: Pflicht ohne zweiten Faktor" : "Zugänge-Übersicht: Pflicht ohne zweiten Faktor (Sitzung nicht beendet)");
+        return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
       }
       const kU = kennung(req, sB);
       const bU = await bremse("zugaenge-lesen", kU);

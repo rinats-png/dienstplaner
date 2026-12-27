@@ -478,7 +478,10 @@ async function serverDateien() {
 /** Versendet eine Quelldatei Mail? Jeder Import aus post.mjs oder post-smtp.mjs zählt, außer den reinen Hilfen ohne
  *  Versand (Adresse der Anwendung, Linkprüfung, Fehlerklassen, Status). Auch Sammel-, Vorgabe- und dynamische Importe
  *  sowie ein direkter Weg zum Anbieter zählen; so fällt jeder neue Versandweg auf. */
-const OHNE_VERSAND = new Set(["anwendungsAdresse", "pruefLinkErlaubt", "mailKlasse", "mailFehler", "smtpStatus", "smtpKonfig"]);
+const OHNE_VERSAND = new Set([
+  "anwendungsAdresse", "pruefLinkErlaubt", "mailKlasse", "mailFehler", "smtpStatus", "smtpKonfig",
+  "mailwegKonfiguriert", "resendAbsenderGueltig", "istResendSandboxAbsender", "retryAfterSekunden",
+]);
 function versendetMail(t) {
   if (/api\.resend\.com|\bsendeSmtp\b|\bbaueNachricht\b/.test(t)) return true;
   /* Eigene Verbindung (SMTP am Mailweg vorbei); reine Adressprüfungen wie BlockList/isIP zählen nicht. */
@@ -499,9 +502,11 @@ describe("Wächter: Erkennung eines Versandwegs", () => {
     for (const t of ['import { sendeMail } from "./post.mjs";', 'import { sendeMail as m } from "../lib/post.mjs";',
       'import * as post from "./post.mjs";', 'import post from "./post.mjs";', 'const p = await import("./post.mjs");',
       'import { sendeSmtp } from "./post-smtp.mjs";', 'fetch("https://api.resend.com/emails")', 'import net from "node:net";', 'import { connect } from "node:tls";',
-      'import { anwendungsAdresse, sendeMail } from "./post.mjs";'])
+      'import { anwendungsAdresse, sendeMail } from "./post.mjs";',
+      'import { mailwegKonfiguriert, sendeMail } from "./post.mjs";'])
       expect(versendetMail(t), t).toBe(true);
     for (const t of ['import { smtpStatus } from "./post-smtp.mjs";', 'import { anwendungsAdresse } from "./post.mjs";',
+      'import { mailwegKonfiguriert, retryAfterSekunden } from "./post.mjs";',
       'import { bremse } from "./schutz.mjs";', 'import { BlockList, isIP } from "node:net";'])
       expect(versendetMail(t), t).toBe(false);
   });

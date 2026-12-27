@@ -10,7 +10,7 @@
    dieses Modul; sein Stand ist nur Auskunft.
    ========================================================================== */
 import { createHash } from "node:crypto";
-import { smtpStatus } from "./post-smtp.mjs";
+import { mailwegKonfiguriert } from "./post.mjs";
 import { verwalterListe } from "./verwalter.mjs";
 import { alleKontenStreng } from "./konten.mjs";
 import { zweifaktorStand } from "./zweifaktor.mjs";
@@ -29,9 +29,7 @@ const TAG_MS = 86400000;
 
 /** Funktioniert der Mailweg? SMTP konfiguriert, oder Resend mit eigener (nicht Sandbox-)Absenderadresse. Nur ja/nein. */
 export function mailwegBereit(env = process.env) {
-  const absender = String(env.CENTRIC_ABSENDER ?? "").trim();
-  const sandbox = /@resend\.dev>?$/i.test(absender);
-  return smtpStatus(env) === "konfiguriert" || (gesetzt(env, "RESEND_API_KEY") && !!absender && !sandbox);
+  return mailwegKonfiguriert(env);
 }
 
 const alt = (angelegt, grenzeMs) => !Number.isFinite(Date.parse(angelegt)) || Date.parse(angelegt) < grenzeMs;

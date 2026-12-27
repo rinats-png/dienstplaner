@@ -41,8 +41,8 @@ export function betriebZustand(ergebnis) {
     zeit: typeof ergebnis.zeit === "string" ? ergebnis.zeit : null, pruefungen: liste };
 }
 
-/** Ein erlaubter Filterwert: kurz, nur Kleinbuchstaben, Ziffern, Bindestrich; sonst null (= kein Filter). */
-export const filterWert = (w) => (typeof w === "string" && /^[a-z0-9-]{1,30}$/.test(w) ? w : null);
+/** Ein erlaubter Filterwert: kurz, nur Kleinbuchstaben, Ziffern, Bindestrich, Punkt zwischen Segmenten (z. B. f7b.hochgeladen); sonst null (= kein Filter). */
+export const filterWert = (w) => (typeof w === "string" && w.length <= 30 && /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/.test(w) ? w : null);
 
 /** Die gewünschte Höchstzahl, begrenzt auf 1 … PROTOKOLL_HOECHST (ungültig: Vorgabe). */
 export function protokollMenge(w) {

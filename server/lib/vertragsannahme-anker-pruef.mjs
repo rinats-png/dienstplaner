@@ -26,14 +26,15 @@ import { lstat, open } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  ANKER_MAX_BYTES,
+  ankerBegrenztLesen,
+  ankerDateiRechtePruefen,
   annahmeAnkerKennung,
-  annahmeAnkerPfad,
   annahmeAnkerPruefen,
-  annahmeAnkerSelbstpruefung,
-  annahmeAnkerValidieren,
-  annahmeLesenVerankert,
+  annahmeAnkerSelbstpruefungMitStand,
 } from "./vertragsannahme-anker.mjs";
 import {
+  annahmeLesen,
   freigegebeneUnterlagen,
   kettePruefen,
 } from "./vertragsannahme.mjs";
@@ -78,24 +79,25 @@ async function ankerSicherOeffnen(ankerPfad, mitInhalt = false) {
     if (!st.isFile() || st.dev !== lst.dev || st.ino !== lst.ino) {
       return { ok: false, code: "ANKER_KEINE_DATEI", modusOktal: null, dateiTypOk: false, rechteOk: null, inhalt: null };
     }
-    let modusOktal = null;
-    if (process.platform !== "win32") {
-      const mode = st.mode & 0o777;
-      modusOktal = `0${mode.toString(8).padStart(3, "0")}`;
-      if ((mode & 0o077) !== 0) {
-        return { ok: false, code: "ANKER_DATEIRECHTE_ZU_OFFEN", modusOktal, dateiTypOk: true, rechteOk: false, inhalt: null };
-      }
-      if (mode !== 0o600) {
-        return { ok: false, code: "ANKER_DATEIRECHTE_UNGUELTIG", modusOktal, dateiTypOk: true, rechteOk: false, inhalt: null };
-      }
-      if (typeof process.getuid === "function" && st.uid !== process.getuid()) {
-        return { ok: false, code: "ANKER_DATEIBESITZER_FALSCH", modusOktal, dateiTypOk: true, rechteOk: false, inhalt: null };
-      }
+    const rechte = ankerDateiRechtePruefen(st);
+    const modusOktal = rechte.modusOktal;
+    if (!rechte.ok) {
+      return { ok: false, code: rechte.code, modusOktal, dateiTypOk: true, rechteOk: false, inhalt: null };
     }
-    const inhalt = mitInhalt ? await fh.readFile("utf8") : null;
+    if (st.size > ANKER_MAX_BYTES) {
+      return { ok: false, code: "ANKER_ZU_GROSS", modusOktal, dateiTypOk: true, rechteOk: true, inhalt: null };
+    }
+    let inhalt = null;
+    if (mitInhalt) {
+      const begrenzt = await ankerBegrenztLesen(fh, ANKER_MAX_BYTES);
+      if (begrenzt.ok === false) {
+        return { ok: false, code: "ANKER_ZU_GROSS", modusOktal, dateiTypOk: true, rechteOk: true, inhalt: null };
+      }
+      inhalt = begrenzt.inhalt;
+    }
     return {
       ok: true,
-      code: process.platform === "win32" ? "ANKER_DATEIRECHTE_NICHT_POSIX" : "ANKER_DATEIRECHTE_OK",
+      code: rechte.code,
       modusOktal,
       dateiTypOk: true,
       rechteOk: true,
@@ -141,8 +143,22 @@ export async function vertragsannahmeAnkerDateirechtePruefen(ankerPfad) {
  *   kette?: any[],
  * }} [opt]
  */
-export async function vertragsannahmeAnkerKetteVerifizieren(opt = {}) {
-  const selbstpruefung = await annahmeAnkerSelbstpruefung({
+/**
+ * Interne Einmal-Öffnung: prüft Datei, Rechte, Besitzer, Siegel, Store und
+ * optionale Einzelkette anhand genau eines geprüften `FileHandle`-Lesestands.
+ * @param {{
+ *   ankerPfad?: string,
+ *   zustandVerz?: string,
+ *   pfeffer?: string,
+ *   erwarteDatei?: boolean,
+ *   store?: any,
+ *   raum?: string,
+ *   mandantId?: string,
+ *   kette?: any[],
+ * }} [opt]
+ */
+async function ankerKetteVerifizierenMitStand(opt = {}) {
+  const { selbstpruefung, dateirechte, anker } = await annahmeAnkerSelbstpruefungMitStand({
     ankerPfad: opt.ankerPfad,
     zustandVerz: opt.zustandVerz,
     pfeffer: opt.pfeffer,
@@ -163,31 +179,8 @@ export async function vertragsannahmeAnkerKetteVerifizieren(opt = {}) {
     }
   };
 
-  let dateirechte = null;
-  /** @type {string | null} */
-  let ankerInhaltEinmalig = null;
-  if (selbstpruefung.konfiguriert && selbstpruefung.pfefferVorhanden) {
-    try {
-      const ziel = await annahmeAnkerPfad({
-        ankerPfad: opt.ankerPfad,
-        zustandVerz: opt.zustandVerz,
-        pfeffer: opt.pfeffer,
-      });
-      if (ziel && selbstpruefung.vorhanden) {
-        const geoeffnet = await ankerSicherOeffnen(ziel, true);
-        dateirechte = Object.freeze({
-          ok: geoeffnet.ok,
-          code: geoeffnet.code,
-          modusOktal: geoeffnet.modusOktal,
-          dateiTypOk: geoeffnet.dateiTypOk,
-          rechteOk: geoeffnet.rechteOk,
-        });
-        if (!geoeffnet.ok) eskaliere("kritisch", geoeffnet.code);
-        else ankerInhaltEinmalig = geoeffnet.inhalt;
-      }
-    } catch {
-      eskaliere("kritisch", "ANKER_UEBERLAPPUNG");
-    }
+  if (dateirechte && !dateirechte.ok) {
+    eskaliere("kritisch", dateirechte.code);
   }
 
   let kettenpruefung = null;
@@ -223,48 +216,55 @@ export async function vertragsannahmeAnkerKetteVerifizieren(opt = {}) {
         standSynchron: null,
         grund: "Anker ist nicht prüfbar.",
       });
+    } else if (!anker) {
+      if (selbstpruefung.vorhanden) {
+        const fehlerCode = selbstpruefung.code && selbstpruefung.code !== "ANKER_OK"
+          ? selbstpruefung.code
+          : "ANKER_BESCHAEDIGT";
+        kettenpruefung = Object.freeze({
+          ok: false,
+          code: fehlerCode,
+          ketteGueltig: true,
+          ankerVorhanden: true,
+          standSynchron: false,
+          grund: "Externer Anker nicht gültig.",
+        });
+        eskaliere("kritisch", fehlerCode);
+      } else {
+        kettenpruefung = Object.freeze({
+          ok: false,
+          code: "ANKER_DATEI_FEHLT",
+          ketteGueltig: true,
+          ankerVorhanden: false,
+          standSynchron: null,
+          grund: "Externer Anker fehlt.",
+        });
+        eskaliere("kritisch", "ANKER_DATEI_FEHLT");
+      }
     } else {
       try {
-        let anker = null;
-        if (ankerInhaltEinmalig !== null) {
-          let parsed = null;
-          try { parsed = JSON.parse(ankerInhaltEinmalig); } catch { /* unten fail-closed */ }
-          anker = annahmeAnkerValidieren(parsed, { pfeffer: opt.pfeffer });
-        }
-        if (!anker) {
+        const pr = annahmeAnkerPruefen(opt.raum, opt.mandantId, opt.kette, anker, { pfeffer: opt.pfeffer });
+        if (pr.ok !== true) {
           kettenpruefung = Object.freeze({
             ok: false,
-            code: "ANKER_DATEI_FEHLT",
+            code: "ANKER_ABWEICHEND",
             ketteGueltig: true,
-            ankerVorhanden: false,
-            standSynchron: null,
-            grund: "Externer Anker fehlt.",
+            ankerVorhanden: true,
+            standSynchron: false,
+            grund: pr.grund,
           });
-          eskaliere("kritisch", "ANKER_DATEI_FEHLT");
+          eskaliere("kritisch", "ANKER_ABWEICHEND");
         } else {
-          const pr = annahmeAnkerPruefen(opt.raum, opt.mandantId, opt.kette, anker, { pfeffer: opt.pfeffer });
-          if (pr.ok !== true) {
-            kettenpruefung = Object.freeze({
-              ok: false,
-              code: "ANKER_ABWEICHEND",
-              ketteGueltig: true,
-              ankerVorhanden: true,
-              standSynchron: false,
-              grund: pr.grund,
-            });
-            eskaliere("kritisch", "ANKER_ABWEICHEND");
-          } else {
-            const k = annahmeAnkerKennung(opt.raum, opt.mandantId, opt.pfeffer);
-            const standSynchron = opt.kette.length === anker.annahmen[k].anzahl;
-            kettenpruefung = Object.freeze({
-              ok: true,
-              code: standSynchron ? "KETTE_SYNCHRON" : "KETTE_VERLAENGERT",
-              ketteGueltig: true,
-              ankerVorhanden: true,
-              standSynchron,
-              grund: null,
-            });
-          }
+          const k = annahmeAnkerKennung(opt.raum, opt.mandantId, opt.pfeffer);
+          const standSynchron = opt.kette.length === anker.annahmen[k].anzahl;
+          kettenpruefung = Object.freeze({
+            ok: true,
+            code: standSynchron ? "KETTE_SYNCHRON" : "KETTE_VERLAENGERT",
+            ketteGueltig: true,
+            ankerVorhanden: true,
+            standSynchron,
+            grund: null,
+          });
         }
       } catch {
         kettenpruefung = Object.freeze({
@@ -280,16 +280,23 @@ export async function vertragsannahmeAnkerKetteVerifizieren(opt = {}) {
     }
   }
 
-  return Object.freeze({
-    ok: stufe === "ok",
-    nurLesend: true,
-    trocken: true,
-    stufe,
-    code,
-    selbstpruefung,
-    dateirechte,
-    kettenpruefung,
-  });
+  return {
+    pruefung: Object.freeze({
+      ok: stufe === "ok",
+      nurLesend: true,
+      trocken: true,
+      stufe,
+      code,
+      selbstpruefung,
+      dateirechte,
+      kettenpruefung,
+    }),
+    anker,
+  };
+}
+
+export async function vertragsannahmeAnkerKetteVerifizieren(opt = {}) {
+  return (await ankerKetteVerifizierenMitStand(opt)).pruefung;
 }
 
 /**
@@ -320,7 +327,7 @@ export async function vertragsannahmeAnkerWaechter(opt = {}) {
   }
 
   const erlaubtOhneDatei = opt.erlaubtOhneDatei === true;
-  const pruefung = await vertragsannahmeAnkerKetteVerifizieren({
+  const { pruefung, anker } = await ankerKetteVerifizierenMitStand({
     ankerPfad: opt.ankerPfad,
     zustandVerz: opt.zustandVerz,
     pfeffer: opt.pfeffer,
@@ -342,20 +349,36 @@ export async function vertragsannahmeAnkerWaechter(opt = {}) {
   }
 
   if (opt.store && typeof opt.raum === "string" && typeof opt.mandantId === "string") {
-    const gelesen = await annahmeLesenVerankert(opt.store, opt.raum, opt.mandantId, {
-      mitAnker: true,
-      ankerPfad: opt.ankerPfad,
-      zustandVerz: opt.zustandVerz,
-      pfeffer: opt.pfeffer,
-    });
+    const gelesen = await annahmeLesen(opt.store, opt.raum, opt.mandantId);
     if (gelesen.ok !== true) {
       return Object.freeze({
         ok: false,
         erlaubt: false,
         code: "ANKER_ABWEICHEND",
-        grund: gelesen.grund,
+        grund: "Vertragsannahme nicht lesbar oder Hashkette beschädigt",
         pruefung,
       });
+    }
+    if (anker !== null) {
+      let abgleichFehler = null;
+      if (gelesen.kette.length === 0) {
+        const k = annahmeAnkerKennung(opt.raum, opt.mandantId, opt.pfeffer);
+        if (Object.hasOwn(anker.annahmen, k) && anker.annahmen[k].anzahl > 0) {
+          abgleichFehler = "Anker weicht ab (Vertragsannahme fehlt oder ist leer, obwohl externer Anker einen Stand kennt)";
+        }
+      } else {
+        const ab = annahmeAnkerPruefen(opt.raum, opt.mandantId, gelesen.kette, anker, { pfeffer: opt.pfeffer });
+        if (ab.ok !== true) abgleichFehler = ab.grund;
+      }
+      if (abgleichFehler) {
+        return Object.freeze({
+          ok: false,
+          erlaubt: false,
+          code: "ANKER_ABWEICHEND",
+          grund: abgleichFehler,
+          pruefung,
+        });
+      }
     }
   }
 

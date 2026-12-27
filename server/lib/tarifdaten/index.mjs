@@ -10,7 +10,13 @@
    Alle Exporte sind tief gefroren; `EPISTEMISCHE_MARKER`-Namenskollisionen
    sind sauber per Alias aufgelöst.
    ========================================================================== */
-import { AVR_QUELLEN_STAND, AVR_REGIONEN, AVR_TARIFVORLAGE_ABWEICHUNGEN, avrDiakonieFuerRegion } from "./avr-diakonie-quellen-2026-2027.mjs";
+import {
+  AVR_QUELLEN_STAND,
+  AVR_REGIONEN,
+  AVR_DD_ANLAGEN_KATALOG,
+  AVR_TARIFVORLAGE_ABWEICHUNGEN,
+  avrDiakonieFuerRegion,
+} from "./avr-diakonie-quellen-2026-2027.mjs";
 import {
   BDSW_RECHERCHE_STAND,
   BDSW_BUNDESLAENDER_CODES,
@@ -190,6 +196,10 @@ function erstelleBranchenTarifdatenReferenz(paketId, { stichtag = null, land = n
       : zusammenfassung.reduce((summe, l) => summe + l.offen, 0);
     const verifizierteLaenderGesamt = zaehleVerifizierteLaender(zusammenfassung);
     bdsw = {
+      schreibbar: false,
+      pruefstatus: "vorlaeufig",
+      grundgeruest: true,
+      sperrt: false,
       laenderCodes: BDSW_BUNDESLAENDER_CODES,
       land: landQuellen,
       verifizierteEintraege,
@@ -204,6 +214,10 @@ function erstelleBranchenTarifdatenReferenz(paketId, { stichtag = null, land = n
   let pebem = null;
   if (istPflege) {
     avr = {
+      schreibbar: false,
+      pruefstatus: "vorlaeufig",
+      grundgeruest: true,
+      sperrt: false,
       regionen: AVR_REGIONEN,
       region: avrRegionErgebnis,
       abweichungenHinweis: AVR_TARIFVORLAGE_ABWEICHUNGEN,
@@ -216,6 +230,10 @@ function erstelleBranchenTarifdatenReferenz(paketId, { stichtag = null, land = n
         && (v.gueltigBis === null || effektiverStichtag <= v.gueltigBis)
       )) || null);
     pebem = {
+      schreibbar: false,
+      pruefstatus: "vorlaeufig",
+      grundgeruest: true,
+      sperrt: false,
       anwendbar: !istAmbulant,
       abgrenzungFn12: PEBEM_AMBULANT_FN12_ABGRENZUNG,
       abgrenzungS43b: PEBEM_S43B_ABGRENZUNG,
@@ -259,6 +277,7 @@ function erstelleBranchenTarifdatenReferenz(paketId, { stichtag = null, land = n
     stichtag: effektiverStichtag,
     pruefstatus: "vorlaeufig",
     grundgeruest: true,
+    schreibbar: false,
     sperrt: false,
     quellenAbdeckung,
     regelAudit25,
@@ -300,6 +319,7 @@ export function tarifdatenKatalogReferenz({ stichtag = null } = {}) {
       familie: ref.familie,
       pruefstatus: ref.pruefstatus,
       grundgeruest: ref.grundgeruest,
+      schreibbar: false,
       sperrt: false,
       quellenAbdeckung: ref.quellenAbdeckung,
       pebemAnwendbar: ref.pebem ? ref.pebem.anwendbar : null,
@@ -314,15 +334,34 @@ export function tarifdatenKatalogReferenz({ stichtag = null } = {}) {
     quellenStand: TARIFDATEN_QUELLEN_STAND,
     pruefstatus: "vorlaeufig",
     grundgeruest: true,
+    schreibbar: false,
     sperrt: false,
     auditZusammenfassung25: auditZusammenfassung(),
+    avr: {
+      schreibbar: false,
+      pruefstatus: "vorlaeufig",
+      grundgeruest: true,
+      sperrt: false,
+      regionenGesamt: AVR_REGIONEN.length,
+      regionen: AVR_REGIONEN,
+      anlagenGesamt: AVR_DD_ANLAGEN_KATALOG.length,
+      abweichungenHinweis: AVR_TARIFVORLAGE_ABWEICHUNGEN,
+    },
     bdsw: {
+      schreibbar: false,
+      pruefstatus: "vorlaeufig",
+      grundgeruest: true,
+      sperrt: false,
       laenderGesamt: bdswZusammenfassung.length,
       verifizierteLaenderGesamt: zaehleVerifizierteLaender(bdswZusammenfassung),
       offeneEintraegeGesamt: bdswZusammenfassung.reduce((summe, l) => summe + l.offen, 0),
       laender: bdswZusammenfassung,
     },
     pebem: {
+      schreibbar: false,
+      pruefstatus: "vorlaeufig",
+      grundgeruest: true,
+      sperrt: false,
       rechtsgrundlage: PEBEM_BUNDESANHALTSWERTE_S113C.rechtsgrundlage,
       versorgungsformGeltung: PEBEM_BUNDESANHALTSWERTE_S113C.versorgungsformGeltung,
       abgrenzungFn12Code: PEBEM_AMBULANT_FN12_ABGRENZUNG.code,

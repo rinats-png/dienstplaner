@@ -1523,7 +1523,11 @@ export function sepaPain008BatchVorschauXml(eingabe) {
   if (!SEPA_SCHEMAS.includes(schema)) {
     return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "Ungültiges SEPA-Schema.");
   }
-  const sequenzTyp = eingabe.sequenzTyp === undefined ? "RCUR" : eingabe.sequenzTyp;
+  if (eingabe.sequenzTyp !== undefined && eingabe.sequenztyp !== undefined && eingabe.sequenzTyp !== eingabe.sequenztyp) {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "sequenzTyp und sequenztyp widersprechen sich.");
+  }
+  const sequenzRohBatch = eingabe.sequenzTyp !== undefined ? eingabe.sequenzTyp : eingabe.sequenztyp;
+  const sequenzTyp = sequenzRohBatch === undefined ? "RCUR" : sequenzRohBatch;
   if (!SEPA_SEQUENZTYPEN.includes(sequenzTyp)) {
     return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "Ungültiger SEPA-Sequenztyp.");
   }
@@ -1570,10 +1574,11 @@ export function sepaPain008BatchVorschauXml(eingabe) {
 
     const e2ePruef = mandatsReferenzPruefen(tx.endeZuEndeId);
     if (!e2ePruef.ok) return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, `transaktionen[${i}].endeZuEndeId ist ungültig.`);
-    if (geseheneE2e.has(e2ePruef.mandatReferenz)) {
+    const e2eKey = e2ePruef.mandatReferenz.toLowerCase();
+    if (geseheneE2e.has(e2eKey)) {
       return fehler(SEPA_FEHLERCODES.IDEMPOTENZ_KONFLIKT, `transaktionen[${i}].endeZuEndeId ist im Batch doppelt vergeben.`);
     }
-    geseheneE2e.add(e2ePruef.mandatReferenz);
+    geseheneE2e.add(e2eKey);
 
     const mandatRefPruef = mandatsReferenzPruefen(tx.mandatReferenz);
     if (!mandatRefPruef.ok) return mandatRefPruef;
@@ -1879,12 +1884,13 @@ export function sepaPain008StrukturPruefen(xml) {
 
     const e2eMatches = [...tx.matchAll(/<EndToEndId>([^<]*)<\/EndToEndId>/g)];
     const e2eId = e2eMatches.length === 1 ? e2eMatches[0][1].trim() : "";
+    const e2eKey = e2eId.toLowerCase();
     if (!e2eId) {
       maengel.push(`DrctDbtTxInf[${i}]: Pflichtfeld EndToEndId fehlt oder ist ungültig.`);
-    } else if (geseheneE2e.has(e2eId)) {
+    } else if (geseheneE2e.has(e2eKey)) {
       maengel.push(`DrctDbtTxInf[${i}]: Doppelte EndToEndId gefunden.`);
     } else {
-      geseheneE2e.add(e2eId);
+      geseheneE2e.add(e2eKey);
     }
 
     const mndtMatches = [...tx.matchAll(/<MndtId>([^<]*)<\/MndtId>/g)];

@@ -36,6 +36,7 @@ import {
   EREIGNIS_TYPEN,
   RUECKLASTSCHRIFT_R_CODES,
   ADAPTER_FEHLERCODES,
+  aliasFeldAufloesen,
   auditDetailsBereinigen,
 } from "../lib/zahlungsadapter.mjs";
 import { zuTief } from "../lib/rumpftiefe.mjs";
@@ -52,6 +53,8 @@ export const PSP_IDEMPOTENZ_TTL_MS = 24 * 60 * 60 * 1000;
 
 const EREIGNIS_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 const FELD_ID_RE = /^[A-Za-z0-9._:-]{1,120}$/;
+const SEPA_REF_RE = /^[A-Za-z0-9+?:().,' -]{1,35}$/;
+const STEUERZEICHEN_RE = /[\u0000-\u001F\u007F]/; // eslint-disable-line no-control-regex
 const ZEITSTEMPEL_RE = /^(?:0|[1-9]\d{0,11})$/;
 const TAG_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MASKIERTE_IBAN_RE = /[A-Z]{2}\*\*\.\.\.[A-Z0-9]{4}/;
@@ -335,6 +338,34 @@ function ereignisValidieren(daten) {
     }
     normalisiert.grundcode = daten.grundcode;
   }
+  if (daten.rechnungsNummer !== undefined && daten.rechnungsNummer !== null) {
+    if (typeof daten.rechnungsNummer !== "string" || STEUERZEICHEN_RE.test(daten.rechnungsNummer) || !FELD_ID_RE.test(daten.rechnungsNummer.trim()) || enthaeltKlartextIban(daten.rechnungsNummer)) {
+      return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "rechnungsNummer ist ungültig." };
+    }
+    normalisiert.rechnungsNummer = daten.rechnungsNummer.trim();
+  }
+  const mandatAlias = aliasFeldAufloesen(daten, "mandatReferenz", "mandatId", { max: 80 });
+  if (!mandatAlias.ok) {
+    return { ok: false, code: "EINGABE_UNGUELTIG", fehler: mandatAlias.fehler };
+  }
+  if (mandatAlias.wert) {
+    if (!FELD_ID_RE.test(mandatAlias.wert) || enthaeltKlartextIban(mandatAlias.wert)) {
+      return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "mandatReferenz ist ungültig." };
+    }
+    normalisiert.mandatReferenz = mandatAlias.wert;
+  }
+  if (daten.endeZuEndeId !== undefined && daten.endeZuEndeId !== null) {
+    if (typeof daten.endeZuEndeId !== "string" || STEUERZEICHEN_RE.test(daten.endeZuEndeId) || !SEPA_REF_RE.test(daten.endeZuEndeId.trim()) || enthaeltKlartextIban(daten.endeZuEndeId)) {
+      return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "endeZuEndeId ist ungültig." };
+    }
+    normalisiert.endeZuEndeId = daten.endeZuEndeId.trim();
+  }
+  if (daten.hinweis !== undefined && daten.hinweis !== null) {
+    if (typeof daten.hinweis !== "string" || daten.hinweis.length > 500 || STEUERZEICHEN_RE.test(daten.hinweis)) {
+      return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "hinweis ist ungültig." };
+    }
+    normalisiert.hinweis = String(auditDetailsBereinigen(daten.hinweis.trim()));
+  }
   return { ok: true, ereignis: normalisiert };
 }
 
@@ -356,6 +387,7 @@ function protokolliere(auditFn, geheimnis, eintrag) {
  *   toleranzSek?: number,
  *   maxBytes?: number,
  *   adapter?: ReturnType<typeof erzeugePspHttpAdapter>,
+ *   abgleichFn?: (e: { ereignis: Record<string, any>, ergebnis: Record<string, any> }) => Promise<Record<string, any>> | Record<string, any>,
  *   idempotenzSpeicher?: ReturnType<typeof erzeugeIdempotenzSpeicher>,
  *   inArbeit?: Set<string>,
  *   audit?: (e: Record<string, any>) => void,
@@ -452,13 +484,16 @@ export async function pspWebhookBehandeln(req, opt = {}) {
 
   const { ereignis } = valid;
   const ereignisSignatur = kanonischeEreignisSignatur(ereignis);
+  const idempotenzSchluessel = ereignis.mandantId
+    ? JSON.stringify([ereignis.mandantId, ereignis.ereignisId])
+    : ereignis.ereignisId;
   const idempotenz = opt.idempotenzSpeicher || STANDARD_IDEMPOTENZ;
   const inArbeit = opt.inArbeit || STANDARD_IN_ARBEIT;
   const jetztMs = Math.round(jetztSek * 1000);
 
   const idemStatus = typeof idempotenz.abgleichen === "function"
-    ? idempotenz.abgleichen(ereignis.ereignisId, ereignisSignatur, jetztMs)
-    : (idempotenz.hat(ereignis.ereignisId, jetztMs) ? "identisch" : "unbekannt");
+    ? idempotenz.abgleichen(idempotenzSchluessel, ereignisSignatur, jetztMs)
+    : (idempotenz.hat(idempotenzSchluessel, jetztMs) ? "identisch" : "unbekannt");
 
   if (idemStatus === "konflikt") {
     protokolliere(auditFn, geheimnisSauber, {
@@ -492,7 +527,7 @@ export async function pspWebhookBehandeln(req, opt = {}) {
     }, 200);
   }
 
-  if (inArbeit.has(ereignis.ereignisId)) {
+  if (inArbeit.has(idempotenzSchluessel)) {
     protokolliere(auditFn, geheimnisSauber, {
       bereich: "psp_webhook",
       status: 409,
@@ -503,14 +538,74 @@ export async function pspWebhookBehandeln(req, opt = {}) {
     return fehlerAntwort(409, "EREIGNIS_IN_BEARBEITUNG", "Ereignis wird bereits verarbeitet.");
   }
 
-  inArbeit.add(ereignis.ereignisId);
+  inArbeit.add(idempotenzSchluessel);
   try {
     // Standardadapter ist absichtlich ohne basisUrl/apiSchluessel/fetchFn: 0 Netzaufrufe, LIVE_GESPERRT.
     const adapter = opt.adapter || erzeugePspHttpAdapter({ anbieterId: "psp-webhook-inaktiv" });
     const ergebnis = await adapter.ereignisVerarbeiten(geheimnisEntfernen(ereignis, geheimnisSauber));
 
     if (ergebnis && ergebnis.ok === true) {
-      idempotenz.merken(ereignis.ereignisId, jetztMs, ereignisSignatur);
+      const abgleichRoh = typeof opt.abgleichFn === "function"
+        ? await opt.abgleichFn({
+            ereignis: geheimnisEntfernen(ereignis, geheimnisSauber),
+            ergebnis: geheimnisEntfernen(ergebnis, geheimnisSauber),
+          })
+        : null;
+      if (abgleichRoh && abgleichRoh.ok === false) {
+        const rohAbgleichCode = typeof abgleichRoh.code === "string" ? abgleichRoh.code : "ADAPTER_FEHLER";
+        const abgleichStatus = (
+          rohAbgleichCode === ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT
+          || rohAbgleichCode === ADAPTER_FEHLERCODES.MANDAT_MANDANT_KONFLIKT
+        )
+          ? 409
+          : (
+              rohAbgleichCode === ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG
+              || rohAbgleichCode === ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG
+              || rohAbgleichCode === ADAPTER_FEHLERCODES.R_CODE_UNGUELTIG
+              || rohAbgleichCode === ADAPTER_FEHLERCODES.EINZUG_NICHT_GEFUNDEN
+              || rohAbgleichCode === ADAPTER_FEHLERCODES.PROTOTYP_SCHLUESSEL
+            )
+            ? 422
+            : 503;
+        const abgleichCode = abgleichStatus === 503
+          ? (ERLAUBTE_503_FEHLERCODES.has(rohAbgleichCode) ? rohAbgleichCode : "ADAPTER_FEHLER")
+          : rohAbgleichCode;
+        protokolliere(auditFn, geheimnisSauber, {
+          bereich: "psp_webhook",
+          status: abgleichStatus,
+          code: abgleichCode,
+          ereignisId: ereignis.ereignisId,
+          typ: ereignis.typ,
+        });
+        return fehlerAntwort(
+          abgleichStatus,
+          abgleichCode,
+          abgleichStatus === 503 ? "Abgleich konnte derzeit nicht durchgeführt werden." : "Ereignis konnte fachlich nicht abgeglichen werden.",
+        );
+      }
+      idempotenz.merken(idempotenzSchluessel, jetztMs, ereignisSignatur);
+      const quelleMeta = ergebnis.daten && typeof ergebnis.daten === "object" ? ergebnis.daten : ergebnis;
+      const zusatzMeta = {};
+      if (typeof quelleMeta.mandatPruefenEmpfohlen === "boolean" || (abgleichRoh && typeof abgleichRoh.mandatPruefenEmpfohlen === "boolean")) {
+        zusatzMeta.mandatPruefenEmpfohlen = quelleMeta.mandatPruefenEmpfohlen === true
+          || (abgleichRoh ? abgleichRoh.mandatPruefenEmpfohlen === true : false);
+      }
+      if (typeof quelleMeta.zahlungsstatusUebergang === "string") {
+        zusatzMeta.zahlungsstatusUebergang = quelleMeta.zahlungsstatusUebergang;
+      }
+      if (quelleMeta.ereignis && typeof quelleMeta.ereignis.basisCode === "string") {
+        zusatzMeta.basisCode = quelleMeta.ereignis.basisCode;
+      } else if (abgleichRoh && abgleichRoh.ruecklastschrift && typeof abgleichRoh.ruecklastschrift.grundcode === "string") {
+        zusatzMeta.basisCode = abgleichRoh.ruecklastschrift.grundcode;
+      }
+      if (abgleichRoh && abgleichRoh.ok === true) {
+        zusatzMeta.abgleich = {
+          ok: true,
+          ...(typeof abgleichRoh.aktion === "string" ? { aktion: abgleichRoh.aktion } : {}),
+          ...(typeof abgleichRoh.zuStatus === "string" ? { zuStatus: abgleichRoh.zuStatus } : {}),
+          ...(typeof abgleichRoh.idempotent === "boolean" ? { idempotent: abgleichRoh.idempotent } : {}),
+        };
+      }
       protokolliere(auditFn, geheimnisSauber, {
         bereich: "psp_webhook",
         status: 200,
@@ -527,13 +622,14 @@ export async function pspWebhookBehandeln(req, opt = {}) {
         ereignisId: ereignis.ereignisId,
         typ: ereignis.typ,
         code: "EREIGNIS_VERARBEITET",
+        ...zusatzMeta,
         liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
         buchungAktiv: BUCHUNG_AKTIV,
       }, 200);
     }
 
     if (ergebnis && ergebnis.code === ADAPTER_FEHLERCODES.LIVE_GESPERRT) {
-      idempotenz.merken(ereignis.ereignisId, jetztMs, ereignisSignatur);
+      idempotenz.merken(idempotenzSchluessel, jetztMs, ereignisSignatur);
       protokolliere(auditFn, geheimnisSauber, {
         bereich: "psp_webhook",
         status: 202,
@@ -597,7 +693,7 @@ export async function pspWebhookBehandeln(req, opt = {}) {
     });
     return fehlerAntwort(500, "WEBHOOK_FEHLER", "Interner Fehler bei der Webhook-Verarbeitung.");
   } finally {
-    inArbeit.delete(ereignis.ereignisId);
+    inArbeit.delete(idempotenzSchluessel);
   }
 }
 

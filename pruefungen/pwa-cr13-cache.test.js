@@ -132,7 +132,7 @@ describe("CR-13: Service-Worker-Cache-Strategien & Null-Datenverlust", () => {
     const sw = swUmgebung({
       netzFn: async (p) => (p === "/"
         ? new Response('<script src="/assets/index-1.js"></script>', { status: 200, headers: { "content-type": "text/html" } })
-        : new Response(`inhalt:${p}`, { status: 200 })),
+        : new Response(`inhalt:${p}`, { status: 200, headers: { "content-type": p.endsWith(".js") ? "application/javascript" : "image/png" } })),
       aktiv: false,
     });
     await sw.ereignis("install");

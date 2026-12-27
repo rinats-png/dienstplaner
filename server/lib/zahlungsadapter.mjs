@@ -101,7 +101,7 @@ export const RUECKLASTSCHRIFT_R_CODES = Object.freeze([
 ]);
 
 const BASIS_R_CODES = new Set(["AC01", "AC04", "AM04", "MD01", "sonstige"]);
-const MANDAT_PRUEFEN_CODES = new Set(["AC01", "AC04", "AC06", "AC13", "AG01", "MD01", "MD02", "MD07", "RR01", "RR02", "RR03", "RR04", "SL01"]);
+const MANDAT_PRUEFEN_CODES = new Set(["AC01", "AC04", "AC06", "AC13", "AG01", "MD01", "MD02", "MD06", "MD07", "RR01", "RR02", "RR03", "RR04", "SL01"]);
 
 export const ZUORDNUNG_ARTEN = Object.freeze([
   "exakt",
@@ -978,6 +978,9 @@ export function ruecklastschriftZuZahlungsstatus(ereignis) {
   if (ereignis.hinweis !== undefined && ereignis.hinweis !== null && typeof ereignis.hinweis !== "string") {
     return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "hinweis muss ein Text sein.");
   }
+  if (ereignis.gebuehrCent !== undefined && ereignis.gebuehrCent !== null && !betragCentGueltig(ereignis.gebuehrCent)) {
+    return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "gebuehrCent muss eine nicht-negative ganze Zahl (Cent) sein.");
+  }
   const rCode = RUECKLASTSCHRIFT_R_CODES.includes(ereignis.grundcode)
     ? ereignis.grundcode
     : (ereignis.typ === "widerrufen" ? "MD01" : "sonstige");
@@ -988,10 +991,276 @@ export function ruecklastschriftZuZahlungsstatus(ereignis) {
       datum: ereignis.datum,
       grundcode: zuBasisRuecklastschriftCode(rCode),
       rTransaktionscode: rCode,
-      gebuehrCent: betragCentGueltig(ereignis.gebuehrCent) ? ereignis.gebuehrCent : 0,
+      gebuehrCent: ereignis.gebuehrCent === undefined || ereignis.gebuehrCent === null ? 0 : ereignis.gebuehrCent,
       hinweis: hinweisRoh || "",
       mahnstatus: "hinweis_entwurf",
     },
+  };
+}
+
+const ABGLEICH_ZAHLUNG_UEBERGAENGE = Object.freeze({
+  entwurf: Object.freeze([]),
+  offen: Object.freeze(["bezahlt", "ueberfaellig", "ruecklastschrift"]),
+  ueberfaellig: Object.freeze(["bezahlt", "ruecklastschrift"]),
+  ruecklastschrift: Object.freeze(["bezahlt", "ueberfaellig"]),
+  bezahlt: Object.freeze(["ruecklastschrift"]),
+  storniert: Object.freeze([]),
+});
+
+/**
+ * Gleicht ein verifiziertes PSP-Ereignis (bezahlt, fehlgeschlagen,
+ * ruecklastschrift, widerrufen, eingereicht) rein, mandantengetrennt und
+ * idempotent gegen eine Rechnungsliste ab. Verändert keine Eingabeobjekte.
+ * @param {any} ereignis
+ * @param {unknown} rechnungen
+ */
+export function pspEreignisAbgleichen(ereignis, rechnungen) {
+  const err = eingabePruefen(ereignis);
+  if (err) return err;
+  if (!Array.isArray(rechnungen)) {
+    return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "rechnungen muss eine Liste sein.");
+  }
+  const ereignisId = textSauber(ereignis.ereignisId, 128);
+  const mandantId = textSauber(ereignis.mandantId, 120);
+  if (!ereignisId || !mandantId || enthaeltIbanMuster(ereignisId) || enthaeltIbanMuster(mandantId)) {
+    return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "ereignisId und mandantId sind für den Abgleich erforderlich.");
+  }
+  if (!EREIGNIS_TYPEN.includes(ereignis.typ)) {
+    return fehler(ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG, "Unbekannter Ereignistyp.");
+  }
+  if (ereignis.waehrung !== undefined && ereignis.waehrung !== null && ereignis.waehrung !== "EUR") {
+    return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "Nur EUR wird beim Zahlungsabgleich unterstützt.");
+  }
+  if (ereignis.betragCent !== undefined && ereignis.betragCent !== null && !betragCentGueltig(ereignis.betragCent)) {
+    return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "betragCent ist ungültig.");
+  }
+  if (ereignis.gebuehrCent !== undefined && ereignis.gebuehrCent !== null && !betragCentGueltig(ereignis.gebuehrCent)) {
+    return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "gebuehrCent muss eine nicht-negative ganze Zahl (Cent) sein.");
+  }
+  if (ereignis.datum !== undefined && ereignis.datum !== null && !datumGueltig(ereignis.datum)) {
+    return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "datum muss im Format JJJJ-MM-TT sein.");
+  }
+  if (ereignis.grundcode !== undefined && ereignis.grundcode !== null && !RUECKLASTSCHRIFT_R_CODES.includes(ereignis.grundcode)) {
+    return fehler(ADAPTER_FEHLERCODES.R_CODE_UNGUELTIG, "Unbekannter R-Transaktionscode.");
+  }
+
+  const e2e = typeof ereignis.endeZuEndeId === "string" && ereignis.endeZuEndeId.trim()
+    ? ereignis.endeZuEndeId.trim().toLowerCase()
+    : null;
+  const refNummer = typeof ereignis.rechnungsNummer === "string" && ereignis.rechnungsNummer.trim()
+    ? ereignis.rechnungsNummer.trim().toLowerCase()
+    : null;
+  if (!e2e && !refNummer) {
+    return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "endeZuEndeId oder rechnungsNummer ist für den Abgleich erforderlich.");
+  }
+
+  const rohNormalisiert = [];
+  for (const roh of rechnungen) {
+    const n = rechnungNormalisieren(roh);
+    if (!n) continue;
+    rohNormalisiert.push({ roh, n });
+  }
+  const stornierteNummern = new Set(
+    rohNormalisiert
+      .filter(({ n }) => n.art === "storno" && n.bezug)
+      .map(({ n }) => `${n.mandantId}::${n.bezug.toLowerCase()}`),
+  );
+  const normalisiert = rohNormalisiert
+    .filter(({ n }) => n.art !== "storno")
+    .map(({ roh, n }) => ({
+      roh,
+      n: {
+        ...n,
+        storniert: n.storniert || stornierteNummern.has(`${n.mandantId}::${n.nummer.toLowerCase()}`),
+      },
+    }));
+
+  const alleE2e = e2e
+    ? normalisiert.filter(({ n }) => n.endeZuEndeId && n.endeZuEndeId.toLowerCase() === e2e)
+    : [];
+  const alleNr = refNummer
+    ? normalisiert.filter(({ n }) => n.nummer.toLowerCase() === refNummer)
+    : [];
+
+  const eigeneE2e = alleE2e.filter(({ n }) => n.mandantId === mandantId);
+  const eigeneNr = alleNr.filter(({ n }) => n.mandantId === mandantId);
+  const fremdeE2e = alleE2e.filter(({ n }) => n.mandantId !== mandantId);
+  const fremdeNr = alleNr.filter(({ n }) => n.mandantId !== mandantId);
+
+  let treffer = [];
+  if (eigeneE2e.length === 0 && eigeneNr.length === 0) {
+    const fremdEindeutig = new Map();
+    for (const item of [...fremdeE2e, ...fremdeNr]) {
+      fremdEindeutig.set(`${item.n.mandantId}::${item.n.nummer.toLowerCase()}`, item);
+    }
+    if (fremdEindeutig.size === 1) {
+      return fehler(ADAPTER_FEHLERCODES.MANDAT_MANDANT_KONFLIKT, "Rechnung gehört zu einem anderen Mandanten.");
+    }
+    return fehler(ADAPTER_FEHLERCODES.EINZUG_NICHT_GEFUNDEN, "Keine passende Rechnung zum Zahlungsereignis gefunden.");
+  }
+
+  if (e2e && eigeneE2e.length === 0 && fremdeE2e.length > 0 && eigeneNr.length > 0) {
+    return fehler(ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG, "endeZuEndeId und rechnungsNummer verweisen auf unterschiedliche Rechnungen.");
+  }
+  if (refNummer && eigeneNr.length === 0 && fremdeNr.length > 0 && eigeneE2e.length > 0) {
+    return fehler(ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG, "endeZuEndeId und rechnungsNummer verweisen auf unterschiedliche Rechnungen.");
+  }
+
+  if (eigeneE2e.length && eigeneNr.length) {
+    const e2eKeys = new Set(eigeneE2e.map(({ n }) => `${n.mandantId}::${n.nummer.toLowerCase()}`));
+    const gleich = eigeneNr.length === eigeneE2e.length
+      && eigeneNr.every(({ n }) => e2eKeys.has(`${n.mandantId}::${n.nummer.toLowerCase()}`));
+    if (!gleich) {
+      return fehler(ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG, "endeZuEndeId und rechnungsNummer verweisen auf unterschiedliche Rechnungen.");
+    }
+    treffer = eigeneE2e;
+  } else {
+    treffer = eigeneE2e.length ? eigeneE2e : eigeneNr;
+  }
+
+  if (treffer.length > 1) {
+    return fehler(ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG, "Zahlungsereignis ist mehrdeutig.");
+  }
+
+  const { roh: zielRoh, n: ziel } = treffer[0];
+
+  const erwarteterStatus = ereignis.typ === "bezahlt"
+    ? "bezahlt"
+    : (ereignis.typ === "fehlgeschlagen" ? "ueberfaellig" : (ereignis.typ === "eingereicht" ? null : "ruecklastschrift"));
+
+  const rlTreffer = Array.isArray(zielRoh.ruecklastschriften)
+    ? zielRoh.ruecklastschriften.find((rl) => istObjekt(rl) && rl.ereignisId === ereignisId)
+    : null;
+  const verlaufTreffer = Array.isArray(zielRoh.verlauf)
+    ? zielRoh.verlauf.find((v) => istObjekt(v) && v.ereignisId === ereignisId)
+    : null;
+  if (rlTreffer || verlaufTreffer) {
+    const gespeichert = rlTreffer || verlaufTreffer;
+    const alterTyp = typeof gespeichert.typ === "string" ? gespeichert.typ : null;
+    const alterStatus = typeof verlaufTreffer?.status === "string" ? verlaufTreffer.status : (rlTreffer ? "ruecklastschrift" : null);
+    const alterBetrag = typeof gespeichert.betragCent === "number" ? gespeichert.betragCent : null;
+    const alterGrund = typeof gespeichert.rTransaktionscode === "string"
+      ? gespeichert.rTransaktionscode
+      : (typeof gespeichert.grundcode === "string" ? gespeichert.grundcode : null);
+    const alterGebuehr = typeof gespeichert.gebuehrCent === "number" ? gespeichert.gebuehrCent : null;
+    const alterDatum = typeof gespeichert.datum === "string" ? gespeichert.datum : null;
+
+    const typAbweicht = (alterTyp !== null && alterTyp !== ereignis.typ)
+      || (alterTyp === null && alterStatus !== null && erwarteterStatus !== null && alterStatus !== erwarteterStatus);
+    const betragAbweicht = alterBetrag !== null && ereignis.betragCent !== undefined && ereignis.betragCent !== null
+      && alterBetrag !== ereignis.betragCent;
+    const grundAbweicht = alterGrund !== null && ereignis.grundcode !== undefined && ereignis.grundcode !== null
+      && alterGrund !== ereignis.grundcode;
+    const gebuehrAbweicht = alterGebuehr !== null && ereignis.gebuehrCent !== undefined && ereignis.gebuehrCent !== null
+      && alterGebuehr !== ereignis.gebuehrCent;
+    const datumAbweicht = alterDatum !== null && ereignis.datum !== undefined && ereignis.datum !== null
+      && alterDatum !== ereignis.datum;
+
+    if (typAbweicht || betragAbweicht || grundAbweicht || gebuehrAbweicht || datumAbweicht) {
+      return fehler(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, "ereignisId wurde bereits mit abweichenden Daten abgeglichen.");
+    }
+    return {
+      ok: true,
+      idempotent: true,
+      aktion: "bereits_abgeglichen",
+      rechnungId: ziel.id,
+      rechnungsNummer: ziel.nummer,
+      mandantId: ziel.mandantId,
+      vonStatus: ziel.status,
+      zuStatus: ziel.status,
+      ruecklastschrift: null,
+      mandatPruefenEmpfohlen: false,
+    };
+  }
+
+  if (ziel.storniert) {
+    return fehler(ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG, "Rechnung ist storniert.");
+  }
+
+  if (ereignis.typ === "eingereicht") {
+    return {
+      ok: true,
+      idempotent: false,
+      aktion: "keine_aenderung",
+      rechnungId: ziel.id,
+      rechnungsNummer: ziel.nummer,
+      mandantId: ziel.mandantId,
+      vonStatus: ziel.status,
+      zuStatus: ziel.status,
+      ruecklastschrift: null,
+      mandatPruefenEmpfohlen: false,
+    };
+  }
+
+  if ((ereignis.typ === "bezahlt" || ereignis.typ === "ruecklastschrift" || ereignis.typ === "widerrufen")
+    && ereignis.betragCent !== undefined
+    && ereignis.betragCent !== null
+    && ziel.bruttoCent >= 0
+    && ereignis.betragCent !== ziel.bruttoCent) {
+    return fehler(ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG, "Ereignisbetrag weicht vom Rechnungsbetrag ab.");
+  }
+
+  const zuStatus = erwarteterStatus;
+  if (ziel.status === zuStatus && ereignis.typ !== "ruecklastschrift" && ereignis.typ !== "widerrufen") {
+    return {
+      ok: true,
+      idempotent: true,
+      aktion: "bereits_im_zielstatus",
+      rechnungId: ziel.id,
+      rechnungsNummer: ziel.nummer,
+      mandantId: ziel.mandantId,
+      vonStatus: ziel.status,
+      zuStatus: ziel.status,
+      ruecklastschrift: null,
+      mandatPruefenEmpfohlen: false,
+    };
+  }
+
+  const erlaubte = ziel.status && Object.hasOwn(ABGLEICH_ZAHLUNG_UEBERGAENGE, ziel.status)
+    ? ABGLEICH_ZAHLUNG_UEBERGAENGE[ziel.status]
+    : [];
+  if (!erlaubte.includes(zuStatus)) {
+    return fehler(
+      ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG,
+      `Zahlungsstatus-Übergang von ${String(ziel.status)} zu ${zuStatus} ist nicht zulässig.`,
+    );
+  }
+
+  if (ereignis.typ === "ruecklastschrift" || ereignis.typ === "widerrufen") {
+    const rl = ruecklastschriftZuZahlungsstatus(ereignis);
+    if (!rl.ok) return rl;
+    const mandatPruefenEmpfohlen = ereignis.typ === "widerrufen"
+      || MANDAT_PRUEFEN_CODES.has(rl.payload.rTransaktionscode);
+    return {
+      ok: true,
+      idempotent: false,
+      aktion: ereignis.typ,
+      rechnungId: ziel.id,
+      rechnungsNummer: ziel.nummer,
+      mandantId: ziel.mandantId,
+      vonStatus: ziel.status,
+      zuStatus,
+      ruecklastschrift: {
+        ereignisId,
+        typ: ereignis.typ,
+        betragCent: ereignis.betragCent ?? ziel.bruttoCent,
+        ...rl.payload,
+      },
+      mandatPruefenEmpfohlen,
+    };
+  }
+
+  return {
+    ok: true,
+    idempotent: false,
+    aktion: ereignis.typ,
+    rechnungId: ziel.id,
+    rechnungsNummer: ziel.nummer,
+    mandantId: ziel.mandantId,
+    vonStatus: ziel.status,
+    zuStatus,
+    ruecklastschrift: null,
+    mandatPruefenEmpfohlen: false,
   };
 }
 

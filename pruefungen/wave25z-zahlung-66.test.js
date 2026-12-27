@@ -429,16 +429,18 @@ describe("Wave-25Z ID 66 — HTTP-Transport Alias-Abgleich", () => {
     expect(anfragen).toHaveLength(0);
 
     // mandatReferenz & vorabankuenigungId werden korrekt weitergeleitet
-    expect((await adapter.mandatAktivieren({ mandatReferenz: "REF-HTTP-01", mandantId: "m-1" })).ok).toBe(true);
-    expect((await adapter.mandatWiderrufen({ mandatReferenz: "REF-HTTP-01" })).ok).toBe(true);
+    expect((await adapter.mandatAktivieren({ mandantId: "m-1", mandatReferenz: "REF-HTTP-01" })).ok).toBe(true);
+    expect((await adapter.mandatWiderrufen({ mandantId: "m-1", mandatReferenz: "REF-HTTP-01" })).ok).toBe(true);
     expect((await adapter.mandatPruefen({ mandatReferenz: "REF-HTTP-01" })).ok).toBe(true);
     expect((await adapter.vorabankuenigungErstellen({
+      mandantId: "m-1",
       mandatReferenz: "REF-HTTP-01",
       vorabankuenigungId: "VA-HTTP-01",
       betragCent: 4900,
       einzugsdatum: "2027-01-15",
     })).ok).toBe(true);
     expect((await adapter.einzugAnstossen({
+      mandantId: "m-1",
       mandatReferenz: "REF-HTTP-01",
       vorabankuenigungId: "VA-HTTP-01",
       betragCent: 4900,
@@ -480,15 +482,17 @@ describe("Wave-25Z ID 66 — HTTP-Transport Alias-Abgleich", () => {
       mandatId: SYNTH_IBAN_DE_KOMPAKT,
     })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
 
-    expect((await adapter.mandatAktivieren({ mandatId: SYNTH_IBAN_DE_KOMPAKT })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
-    expect((await adapter.mandatWiderrufen({ mandatId: SYNTH_IBAN_DE_KOMPAKT })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
+    expect((await adapter.mandatAktivieren({ mandantId: "m-1", mandatId: SYNTH_IBAN_DE_KOMPAKT })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
+    expect((await adapter.mandatWiderrufen({ mandantId: "m-1", mandatId: SYNTH_IBAN_DE_KOMPAKT })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
     expect((await adapter.mandatPruefen({ mandatId: SYNTH_IBAN_DE_KOMPAKT })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
     expect((await adapter.vorabankuenigungErstellen({
+      mandantId: "m-1",
       mandatId: SYNTH_IBAN_DE_KOMPAKT,
       betragCent: 4900,
       einzugsdatum: "2027-01-15",
     })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
     expect((await adapter.einzugAnstossen({
+      mandantId: "m-1",
       mandatId: SYNTH_IBAN_DE_KOMPAKT,
       betragCent: 4900,
     })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);

@@ -830,6 +830,22 @@
     "CENTRIC_PSP_WEBHOOK_GEHEIMNIS": {
       "klasse": "konfiguration",
       "quelle": "server/funktionen/psp-webhook.mjs (Wave-25H: HMAC-SHA256-Geheimnis für POST /api/psp-webhook, mindestens 24 Zeichen; kein Standardwert, ohne Wert HTTP 503)"
+    },
+    "CENTRIC_PSP_ANBIETER_ID": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/zahlungs-http-transport.mjs (ID 66, W-P01: Anbieterkennung für neutralen PSP-HTTP-Transport, Vorgabe psp-http-neutral)"
+    },
+    "CENTRIC_PSP_BASIS_URL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/zahlungs-http-transport.mjs (ID 66, W-P01: HTTPS-Basis-URL des Zahlungsdienstleisters; leer = kein Versand, fail-closed)"
+    },
+    "CENTRIC_PSP_API_SCHLUESSEL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/zahlungs-http-transport.mjs (ID 66, W-P01: API-Schlüssel des Zahlungsdienstleisters, nur Server-.env, nie im Repo)"
+    },
+    "CENTRIC_PSP_AUTH_KOPF": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/zahlungs-http-transport.mjs (ID 66, W-P01: optionaler eigener HTTP-Authentifizierungskopf ohne Bearer-Präfix; Vorgabe leer = authorization: Bearer <Schlüssel>)"
     }
   }
 }

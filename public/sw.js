@@ -64,6 +64,7 @@ const GERUEST = [
   "/manifest.webmanifest",
   "/icon-c15-192.png",
   "/favicon-32.png",
+  "/favicon-16.png",
   "/apple-touch-icon.png",
 ];
 /* Crystal 1.5: Die fünf unveränderten Marken-SVGs werden für den Offlinebetrieb vorgehalten. */
@@ -82,8 +83,8 @@ const IMMUTABLE_ICONS = [
   "/icon-c15-192-maskierbar.png",
   "/icon-c15-512-maskierbar.png",
 ];
-/* Veränderliche Gerüstdateien (Marken-SVGs, Manifest, Favicon, Touch-Icon): Netz zuerst + Cache aktualisieren (CR13-03). */
-const GERUEST_NETZ_ZUERST = [...new Set([...WORTMARKEN, "/manifest.webmanifest", "/favicon-32.png", "/apple-touch-icon.png"])];
+/* Veränderliche Gerüstdateien (Marken-SVGs, Manifest, Favicons, Touch-Icon): Netz zuerst + Cache aktualisieren (CR13-03). */
+const GERUEST_NETZ_ZUERST = [...new Set([...WORTMARKEN, "/manifest.webmanifest", "/favicon-32.png", "/favicon-16.png", "/apple-touch-icon.png"])];
 GERUEST.push(...WORTMARKEN);
 
 /**
@@ -101,6 +102,9 @@ GERUEST.push(...WORTMARKEN);
  * liegen. Sonst stünde nach einer Auslieferung mit abgerissener Verbindung
  * eine neue Seite ohne ihre Skripte da — offline eine weiße Seite.
  */
+const IST_HTML_TYP = /text\/html|application\/xhtml\+xml/i;
+const BAUTEIL_MIME_OK = /(?:javascript|ecmascript|css|font|image|wasm|json|octet-stream)/i;
+
 async function geruestSpeichern(c, antwort, zusatz = []) {
   const html = await antwort.clone().text();
   const bauteile = new Set();
@@ -108,8 +112,16 @@ async function geruestSpeichern(c, antwort, zusatz = []) {
   for (const u of zusatz) if (typeof u === "string" && u.startsWith("/assets/")) bauteile.add(u);
   await Promise.all([...bauteile].map(async (u) => {
     if (await c.match(u)) return;
-    if (u.endsWith(".woff2")) await c.add(u).catch(() => {});
-    else await c.add(u);
+    const lade = async () => {
+      const r = await fetch(u, { cache: "reload" });
+      const typ = r && r.headers ? (r.headers.get("content-type") || "") : "";
+      if (!r || !r.ok || r.redirected || IST_HTML_TYP.test(typ) || !BAUTEIL_MIME_OK.test(typ)) {
+        throw new Error(`Bauteil nicht cachebar: ${u}`);
+      }
+      await c.put(u, r);
+    };
+    if (u.endsWith(".woff2")) await lade().catch(() => {});
+    else await lade();
   }));
   await c.put("/", antwort);
 }
@@ -121,7 +133,10 @@ self.addEventListener("install", (e) => {
        Einrichtung, und ein alter HTTP-Cache-Eintrag zieht nicht in die neue Schale (CR13-02). */
     await Promise.all(GERUEST.filter((u) => u !== "/").map((u) =>
       fetch(u, { cache: "reload" })
-        .then((r) => (r.ok ? c.put(u, r) : undefined))
+        .then((r) => {
+          const typ = r && r.headers ? (r.headers.get("content-type") || "") : "";
+          return r.ok && !r.redirected && !IST_HTML_TYP.test(typ) ? c.put(u, r) : undefined;
+        })
         .catch(() => {})));
     try {
       const a = await fetch("/", { cache: "reload" });
@@ -131,7 +146,7 @@ self.addEventListener("install", (e) => {
       /* Beim Update zählt Vollständigkeit: Die Einrichtung scheitert, der alte
          Dienstarbeiter samt Speicher bleibt, der Browser versucht es wieder.
          Beim ersten Mal gibt es nichts zu bewahren. */
-      if (self.registration.active) { await caches.delete(SCHALE); throw fehler; }
+      if (self.registration && self.registration.active) { await caches.delete(SCHALE); throw fehler; }
     }
     /* Erstbesuch übernimmt sofort für den ersten Offline-Start. Beim Update
        wartet die neue Fassung in „waiting“, bis das Update-Banner (ID 77)
@@ -201,8 +216,6 @@ async function sitzungsmarke(req) {
 
 const istBauteil = (url) =>
   url.pathname.startsWith("/assets/") || url.pathname.endsWith(".woff2");
-const KEIN_HTML_TYP = /text\/html|application\/xhtml\+xml/i;
-const BAUTEIL_MIME_OK = /(?:javascript|ecmascript|css|font|image|wasm|json|octet-stream)/i;
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;
@@ -254,7 +267,11 @@ self.addEventListener("fetch", (e) => {
       try {
         const netz = await fetch(req);
         const typ = netz.headers ? (netz.headers.get("content-type") || "") : "";
-        if (netz.ok && !netz.redirected && !KEIN_HTML_TYP.test(typ)) c.put(url.pathname, netz.clone()).catch(() => {});
+        if (netz.ok && !netz.redirected && !IST_HTML_TYP.test(typ)) c.put(url.pathname, netz.clone()).catch(() => {});
+        if (netz.status >= 502 && netz.status <= 504) {
+          const da = await c.match(url.pathname);
+          if (da) return da;
+        }
         return netz;
       } catch (fehler) {
         const da = await c.match(url.pathname);
@@ -273,7 +290,7 @@ self.addEventListener("fetch", (e) => {
       if (da) return da;
       const netz = await fetch(req);
       const typ = netz.headers ? (netz.headers.get("content-type") || "") : "";
-      if (netz.ok && !netz.redirected && !KEIN_HTML_TYP.test(typ)) c.put(url.pathname, netz.clone()).catch(() => {});
+      if (netz.ok && !netz.redirected && !IST_HTML_TYP.test(typ)) c.put(url.pathname, netz.clone()).catch(() => {});
       return netz;
     })());
     return;
@@ -291,7 +308,7 @@ self.addEventListener("fetch", (e) => {
       if (da) return da;
       const netz = await fetch(req);
       const typ = netz.headers ? (netz.headers.get("content-type") || "") : "";
-      if (netz.ok && !netz.redirected && !KEIN_HTML_TYP.test(typ) && BAUTEIL_MIME_OK.test(typ)) c.put(req, netz.clone()).catch(() => {});
+      if (netz.ok && !netz.redirected && !IST_HTML_TYP.test(typ) && BAUTEIL_MIME_OK.test(typ)) c.put(req, netz.clone()).catch(() => {});
       return netz;
     })());
     return;
@@ -308,8 +325,8 @@ self.addEventListener("fetch", (e) => {
       const offlineGesperrt = offlineWert === "nein";
       try {
         const netz = await fetch(req);
-        /* SI-P9: Ohne „Zugang merken“ (geteilter Stationsrechner) keinen Bestand offline ablegen und Altbestand räumen. */
-        if (offlineGesperrt) {
+        /* SI-P9: Ohne „Zugang merken“ (geteilter Stationsrechner) oder bei abgewiesener Sitzung (401) keinen Bestand offline halten. */
+        if (offlineGesperrt || netz.status === 401) {
           await datenCachesLoeschen().catch(() => {});
           return netz;
         }

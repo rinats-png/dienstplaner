@@ -1,5 +1,5 @@
 import { getStore } from "../lib/ablage.mjs";
-import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bremse, eigeneVermerkeZuruecknehmen, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { accountSchluessel } from "../lib/accounts.mjs";
 import { mailNormieren, mailBrauchbar } from "../lib/adressen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -226,6 +226,12 @@ async function starten(req, k) {
   const norm = typeof emailWert === "string" && emailWert.length <= EMAIL_MAX ? mailNormieren(emailWert) : "";
   const ziel = mailBrauchbar(norm) ? accountSchluessel(norm) : null;
   const b = await bremse("registrierung", k, ziel);
+  if (b.fehler) {
+    await eigeneVermerkeZuruecknehmen(b);
+    await protokoll("registrierung", k, "fehler", "Bremse nicht prüfbar");
+    return antwort({ ok: false, fehler: "nicht-moeglich",
+      hinweis: "Das hat nicht geklappt. Bitte versuch es später noch einmal." }, 503);
+  }
   if (!b.frei) {
     /* Die Bremsantwort ist dieselbe, ob die Adresse bekannt ist oder nicht. */
     await protokoll("registrierung", k, "gebremst", b.grund);

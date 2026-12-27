@@ -152,7 +152,7 @@ describe("SURGE-W25 (1): ID 77 — Service-Worker-Wartezustand & kontrollierte A
   it("ruft skipWaiting() bei Erstinstallation (ohne aktiven SW) sofort auf", async () => {
     const sw = erstelleSwPruefstand({
       aktiv: false,
-      netzFn: async (p) => (p === "/" ? startHtml() : new Response(`inhalt:${p}`, { status: 200 })),
+      netzFn: async (p) => (p === "/" ? startHtml() : new Response(`inhalt:${p}`, { status: 200, headers: { "content-type": p.endsWith(".js") ? "application/javascript" : "image/png" } })),
     });
     await sw.ereignis("install");
     expect(sw.skipWaitingAufrufe).toBe(1);
@@ -161,7 +161,7 @@ describe("SURGE-W25 (1): ID 77 — Service-Worker-Wartezustand & kontrollierte A
   it("wartet beim Update (registration.active vorhanden) in waiting und aktiviert erst auf Nachricht { art: 'aktivieren' }", async () => {
     const sw = erstelleSwPruefstand({
       aktiv: true,
-      netzFn: async (p) => (p === "/" ? startHtml() : new Response(`inhalt:${p}`, { status: 200 })),
+      netzFn: async (p) => (p === "/" ? startHtml() : new Response(`inhalt:${p}`, { status: 200, headers: { "content-type": p.endsWith(".js") ? "application/javascript" : "image/png" } })),
     });
     await sw.ereignis("install");
     expect(sw.skipWaitingAufrufe).toBe(0);
@@ -360,7 +360,12 @@ describe("SURGE-W25 (3): ID 74 — Build-Precache für App-Lazy-Chunks, Webfonts
         netzFn: async (pfad) => {
           if (pfad === "/") return new Response(indexHtml, { status: 200, headers: { "content-type": "text/html" } });
           const rel = pfad.replace(/^\//, "").split("?")[0];
-          if (dateienImBau[rel]) return new Response(dateienImBau[rel], { status: 200 });
+          if (dateienImBau[rel]) {
+            const typ = rel.endsWith(".js") ? "application/javascript"
+              : rel.endsWith(".css") ? "text/css"
+                : rel.endsWith(".woff2") ? "font/woff2" : "application/octet-stream";
+            return new Response(dateienImBau[rel], { status: 200, headers: { "content-type": typ } });
+          }
           if (pfad.startsWith("/apple-touch-icon.png")) return new Response("png-apple-180", { status: 200, headers: { "content-type": "image/png" } });
           return new Response(`geruest:${pfad}`, { status: 200 });
         },

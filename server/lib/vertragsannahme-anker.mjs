@@ -28,6 +28,58 @@ import { vertragSchluessel } from "./vertragsstatus-ablage.mjs";
 export const ANNAHME_ANKER_DATEI = "vertragsannahme-anker.json";
 export const ANNAHME_ANKER_FORMAT = 1;
 export const ANNAHME_NULL_HASH = "0".repeat(64);
+export const ANKER_MAX_BYTES = 16 * 1024 * 1024;
+const ANKER_LESE_CHUNK = 64 * 1024;
+
+/**
+ * Einheitliche POSIX-Rechte- und Besitzerprüfung für Ankerdateien (`0600` + eigene UID).
+ * @param {import("node:fs").Stats} st
+ */
+export function ankerDateiRechtePruefen(st) {
+  if (process.platform === "win32") {
+    return { ok: true, code: "ANKER_DATEIRECHTE_NICHT_POSIX", modusOktal: null, dateiSchreibbar: null };
+  }
+  const mode = st.mode & 0o777;
+  const modusOktal = `0${mode.toString(8).padStart(3, "0")}`;
+  const dateiSchreibbar = (mode & 0o200) !== 0;
+  if ((mode & 0o077) !== 0) {
+    return { ok: false, code: "ANKER_DATEIRECHTE_ZU_OFFEN", modusOktal, dateiSchreibbar };
+  }
+  if (mode !== 0o600) {
+    return { ok: false, code: "ANKER_DATEIRECHTE_UNGUELTIG", modusOktal, dateiSchreibbar };
+  }
+  if (typeof process.getuid === "function" && st.uid !== process.getuid()) {
+    return { ok: false, code: "ANKER_DATEIBESITZER_FALSCH", modusOktal, dateiSchreibbar };
+  }
+  return { ok: true, code: "ANKER_DATEIRECHTE_OK", modusOktal, dateiSchreibbar };
+}
+
+/**
+ * Liest aus einem bereits sicher geöffneten `FileHandle` maximal `maxBytes` Bytes in Chunks.
+ * Bricht sofort fail-closed bei `maxBytes + 1` Bytes ab (schützt gegen TOCTOU-Größenwachstum)
+ * und dekodiert erst nach bestandener Byte-Grenze als UTF-8.
+ * @param {import("node:fs/promises").FileHandle} fh
+ * @param {number} [maxBytes]
+ * @returns {Promise<{ok: true, inhalt: string} | {ok: false, code: "ANKER_ZU_GROSS", inhalt: null}>}
+ */
+export async function ankerBegrenztLesen(fh, maxBytes = ANKER_MAX_BYTES) {
+  const teile = [];
+  let gesamt = 0;
+  const grenze = maxBytes + 1;
+  while (gesamt < grenze) {
+    const verbleibend = grenze - gesamt;
+    const schritt = Math.min(ANKER_LESE_CHUNK, verbleibend);
+    const puffer = Buffer.allocUnsafe(schritt);
+    const { bytesRead } = await fh.read(puffer, 0, schritt, null);
+    if (bytesRead <= 0) break;
+    gesamt += bytesRead;
+    if (gesamt > maxBytes) {
+      return { ok: false, code: "ANKER_ZU_GROSS", inhalt: null };
+    }
+    teile.push(bytesRead === schritt ? puffer : puffer.subarray(0, bytesRead));
+  }
+  return { ok: true, inhalt: Buffer.concat(teile, gesamt).toString("utf8") };
+}
 
 const ID_FORM = /^[0-9a-f]{32}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -342,15 +394,30 @@ export async function annahmeAnkerLesen(opt = {}) {
   let roh;
   let fh;
   try {
-    fh = await open(ziel, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
-    const st = await fh.stat();
-    if (!st.isFile()) {
+    const lst = await lstat(ziel);
+    if (lst.isSymbolicLink() || !lst.isFile()) {
       throw new VertragsannahmeAnkerFehler(`Vertragsannahme-Anker ${ANNAHME_ANKER_DATEI} ist keine reguläre Datei.`);
     }
-    if (process.platform !== "win32" && (st.mode & 0o077) !== 0) {
-      throw new VertragsannahmeAnkerFehler(`Vertragsannahme-Anker ${ANNAHME_ANKER_DATEI} hat zu lockere Dateirechte (erwartet 0600).`);
+    fh = await open(ziel, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const st = await fh.stat();
+    if (!st.isFile() || st.dev !== lst.dev || st.ino !== lst.ino) {
+      throw new VertragsannahmeAnkerFehler(`Vertragsannahme-Anker ${ANNAHME_ANKER_DATEI} ist keine reguläre Datei.`);
     }
-    roh = await fh.readFile("utf8");
+    const rechte = ankerDateiRechtePruefen(st);
+    if (!rechte.ok) {
+      if (rechte.code === "ANKER_DATEIRECHTE_ZU_OFFEN") {
+        throw new VertragsannahmeAnkerFehler(`Vertragsannahme-Anker ${ANNAHME_ANKER_DATEI} hat zu lockere Dateirechte (erwartet 0600).`);
+      }
+      throw new VertragsannahmeAnkerFehler(`Vertragsannahme-Anker ${ANNAHME_ANKER_DATEI}: ${rechte.code} (erwartet 0600, eigener Besitzer).`);
+    }
+    if (st.size > ANKER_MAX_BYTES) {
+      throw new VertragsannahmeAnkerFehler(`Vertragsannahme-Anker ${ANNAHME_ANKER_DATEI} überschreitet die Größenobergrenze.`);
+    }
+    const gelesen = await ankerBegrenztLesen(fh, ANKER_MAX_BYTES);
+    if (!gelesen.ok) {
+      throw new VertragsannahmeAnkerFehler(`Vertragsannahme-Anker ${ANNAHME_ANKER_DATEI} überschreitet die Größenobergrenze.`);
+    }
+    roh = gelesen.inhalt;
   } catch (e) {
     if (e instanceof VertragsannahmeAnkerFehler) throw e;
     if (/** @type {any} */ (e).code === "ENOENT") return null;
@@ -439,15 +506,23 @@ export function annahmeAnkerSchreiben(raum, mandantId, kette, opt = {}) {
       siegel: "",
     };
     const fertig = { ...basis, siegel: annahmeAnkerSiegel(basis, p) };
+    const json = JSON.stringify(fertig);
+    if (Buffer.byteLength(json, "utf8") > ANKER_MAX_BYTES) {
+      throw new VertragsannahmeAnkerFehler(`Vertragsannahme-Anker ${ANNAHME_ANKER_DATEI} überschreitet die Größenobergrenze.`);
+    }
     const verz = path.dirname(ziel);
+    /** @type {string | null} */
+    let tmp = null;
     try {
       await mkdir(verz, { recursive: true, mode: 0o700 });
-      const tmp = `${ziel}.${process.pid}.${zufall()}.tmp`;
+      tmp = `${ziel}.${process.pid}.${zufall()}.tmp`;
       const fh = await open(tmp, "wx", 0o600);
-      try { await fh.writeFile(JSON.stringify(fertig)); await fh.sync(); } finally { await fh.close(); }
-      try { await rename(tmp, ziel); } catch (e) { await rm(tmp, { force: true }); throw e; }
+      try { await fh.writeFile(json); await fh.sync(); } finally { await fh.close(); }
+      await rename(tmp, ziel);
+      tmp = null;
       try { const dh = await open(verz, "r"); try { await dh.sync(); } finally { await dh.close(); } } catch { /* Windows */ }
     } catch (e) {
+      if (tmp) await rm(tmp, { force: true }).catch(() => {});
       if (e instanceof VertragsannahmeAnkerFehler) throw e;
       throw new VertragsannahmeAnkerFehler(`Vertragsannahme-Anker nicht schreibbar (${/** @type {any} */ (e).code || e}).`);
     }
@@ -616,7 +691,7 @@ async function verzeichnisSelbstpruefen(verz) {
  * den Abgleich gegen `vertragsannahme:*` im Store — ohne Pfade, Secrets, HMAC-Kennungen oder Raum-/Betriebsnamen auszugeben.
  * @param {{ankerPfad?: string, zustandVerz?: string, pfeffer?: string, erwarteDatei?: boolean, store?: any}} [opt]
  */
-export async function annahmeAnkerSelbstpruefung(opt = {}) {
+export async function annahmeAnkerSelbstpruefungMitStand(opt = {}) {
   const baue = (stufe, code, extra) => Object.freeze({
     ok: stufe === "ok",
     stufe,
@@ -637,6 +712,11 @@ export async function annahmeAnkerSelbstpruefung(opt = {}) {
     abgleich: null,
     ...extra,
   });
+  const ergebnis = (selbstpruefung, dateirechte = null, ankerStand = null) => ({
+    selbstpruefung,
+    dateirechte,
+    anker: ankerStand,
+  });
 
   const pWert = opt.pfeffer === undefined ? process.env.CENTRIC_PFEFFER : opt.pfeffer;
   const pfefferVorhanden = typeof pWert === "string" && pWert.trim() !== "";
@@ -648,10 +728,10 @@ export async function annahmeAnkerSelbstpruefung(opt = {}) {
   const envZustand = typeof process.env.CENTRIC_ZUSTAND === "string" && process.env.CENTRIC_ZUSTAND.trim() !== "";
 
   if (!explizitZiel && !envZustand) {
-    return baue("warnung", "ANKER_NICHT_KONFIGURIERT", { pfefferVorhanden });
+    return ergebnis(baue("warnung", "ANKER_NICHT_KONFIGURIERT", { pfefferVorhanden }));
   }
   if (!pfefferVorhanden) {
-    return baue("kritisch", "ANKER_PFEFFER_FEHLT", { konfiguriert: true, pfefferVorhanden: false });
+    return ergebnis(baue("kritisch", "ANKER_PFEFFER_FEHLT", { konfiguriert: true, pfefferVorhanden: false }));
   }
 
   let ziel = explizitZiel;
@@ -664,14 +744,14 @@ export async function annahmeAnkerSelbstpruefung(opt = {}) {
         import("./ablage.mjs"),
       ]);
       if (ueberlappen(path.dirname(ziel), path.resolve(ablageWurzel()))) {
-        return baue("kritisch", "ANKER_UEBERLAPPUNG", { konfiguriert: true, pfefferVorhanden: true });
+        return ergebnis(baue("kritisch", "ANKER_UEBERLAPPUNG", { konfiguriert: true, pfefferVorhanden: true }));
       }
     }
   } catch {
-    return baue("kritisch", "ANKER_UEBERLAPPUNG", { konfiguriert: true, pfefferVorhanden: true });
+    return ergebnis(baue("kritisch", "ANKER_UEBERLAPPUNG", { konfiguriert: true, pfefferVorhanden: true }));
   }
   if (!ziel) {
-    return baue("warnung", "ANKER_NICHT_KONFIGURIERT", { pfefferVorhanden: true });
+    return ergebnis(baue("warnung", "ANKER_NICHT_KONFIGURIERT", { pfefferVorhanden: true }));
   }
 
   const verzPr = await verzeichnisSelbstpruefen(path.dirname(ziel));
@@ -691,6 +771,7 @@ export async function annahmeAnkerSelbstpruefung(opt = {}) {
   let dateiTypOk = null;
   let dateiRechteOk = null;
   let dateiSchreibbar = null;
+  let dateirechte = null;
   let siegelOk = null;
   let ketteOk = null;
   let eintraege = 0;
@@ -706,10 +787,12 @@ export async function annahmeAnkerSelbstpruefung(opt = {}) {
     if (lst.isSymbolicLink()) {
       dateiTypOk = false;
       dateiBlockiert = true;
+      dateirechte = Object.freeze({ ok: false, code: "ANKER_SYMLINK", modusOktal: null, dateiTypOk: false, rechteOk: null });
       eskaliere("kritisch", "ANKER_SYMLINK");
     } else if (!lst.isFile()) {
       dateiTypOk = false;
       dateiBlockiert = true;
+      dateirechte = Object.freeze({ ok: false, code: "ANKER_KEINE_DATEI", modusOktal: null, dateiTypOk: false, rechteOk: null });
       eskaliere("kritisch", "ANKER_KEINE_DATEI");
     } else {
       let fh;
@@ -719,32 +802,23 @@ export async function annahmeAnkerSelbstpruefung(opt = {}) {
         if (!st.isFile() || st.dev !== lst.dev || st.ino !== lst.ino) {
           dateiTypOk = false;
           dateiBlockiert = true;
+          dateirechte = Object.freeze({ ok: false, code: "ANKER_KEINE_DATEI", modusOktal: null, dateiTypOk: false, rechteOk: null });
           eskaliere("kritisch", "ANKER_KEINE_DATEI");
         } else {
           dateiTypOk = true;
-          const posix = process.platform !== "win32";
-          if (posix) {
-            const mode = st.mode & 0o777;
-            if ((mode & 0o077) !== 0) {
-              dateiRechteOk = false;
-              dateiSchreibbar = (mode & 0o200) !== 0;
-              dateiBlockiert = true;
-              eskaliere("kritisch", "ANKER_DATEIRECHTE_ZU_OFFEN");
-            } else if (mode !== 0o600) {
-              dateiRechteOk = false;
-              dateiSchreibbar = (mode & 0o200) !== 0;
-              dateiBlockiert = true;
-              eskaliere("kritisch", "ANKER_DATEIRECHTE_UNGUELTIG");
-            } else {
-              dateiRechteOk = true;
-              try {
-                await access(ziel, constants.R_OK | constants.W_OK);
-                dateiSchreibbar = true;
-              } catch {
-                dateiSchreibbar = false;
-                eskaliere("kritisch", "ANKER_DATEI_NICHT_SCHREIBBAR");
-              }
-            }
+          const rechte = ankerDateiRechtePruefen(st);
+          dateirechte = Object.freeze({
+            ok: rechte.ok,
+            code: rechte.code,
+            modusOktal: rechte.modusOktal,
+            dateiTypOk: true,
+            rechteOk: rechte.ok,
+          });
+          if (!rechte.ok) {
+            dateiRechteOk = false;
+            dateiSchreibbar = rechte.dateiSchreibbar;
+            dateiBlockiert = true;
+            eskaliere("kritisch", rechte.code);
           } else {
             dateiRechteOk = true;
             try {
@@ -756,31 +830,55 @@ export async function annahmeAnkerSelbstpruefung(opt = {}) {
             }
           }
 
+          if (!dateiBlockiert && st.size > ANKER_MAX_BYTES) {
+            dateiBlockiert = true;
+            dateirechte = Object.freeze({
+              ok: false,
+              code: "ANKER_ZU_GROSS",
+              modusOktal: rechte.modusOktal,
+              dateiTypOk: true,
+              rechteOk: true,
+            });
+            eskaliere("kritisch", "ANKER_ZU_GROSS");
+          }
+
           if (!dateiBlockiert) {
-            const roh = await fh.readFile("utf8");
-            let parsed;
-            try { parsed = JSON.parse(roh); } catch {
-              parsed = undefined;
-              siegelOk = false;
-              ketteOk = false;
+            const begrenzt = await ankerBegrenztLesen(fh, ANKER_MAX_BYTES);
+            if (!begrenzt.ok) {
               dateiBlockiert = true;
-              eskaliere("kritisch", "ANKER_BESCHAEDIGT");
-            }
-            if (!dateiBlockiert) {
-              try {
-                anker = annahmeAnkerValidieren(parsed, { pfeffer: pWert });
-                siegelOk = true;
-                ketteOk = true;
-                const werte = Object.values(anker.annahmen);
-                eintraege = werte.length;
-                nachweise = werte.reduce((sum, e) => sum + e.nachweise.length, 0);
-                aktualisiert = anker.aktualisiert;
-              } catch (e) {
-                const klass = fehlerCodeAusValidierung(/** @type {Error} */ (e).message || "");
-                siegelOk = klass.siegelOk;
-                ketteOk = klass.ketteOk;
+              dateirechte = Object.freeze({
+                ok: false,
+                code: "ANKER_ZU_GROSS",
+                modusOktal: rechte.modusOktal,
+                dateiTypOk: true,
+                rechteOk: true,
+              });
+              eskaliere("kritisch", "ANKER_ZU_GROSS");
+            } else {
+              let parsed;
+              try { parsed = JSON.parse(begrenzt.inhalt); } catch {
+                parsed = undefined;
+                siegelOk = false;
+                ketteOk = false;
                 dateiBlockiert = true;
-                eskaliere("kritisch", klass.code);
+                eskaliere("kritisch", "ANKER_BESCHAEDIGT");
+              }
+              if (!dateiBlockiert) {
+                try {
+                  anker = annahmeAnkerValidieren(parsed, { pfeffer: pWert });
+                  siegelOk = true;
+                  ketteOk = true;
+                  const werte = Object.values(anker.annahmen);
+                  eintraege = werte.length;
+                  nachweise = werte.reduce((sum, e) => sum + e.nachweise.length, 0);
+                  aktualisiert = anker.aktualisiert;
+                } catch (e) {
+                  const klass = fehlerCodeAusValidierung(/** @type {Error} */ (e).message || "");
+                  siegelOk = klass.siegelOk;
+                  ketteOk = klass.ketteOk;
+                  dateiBlockiert = true;
+                  eskaliere("kritisch", klass.code);
+                }
               }
             }
           }
@@ -790,8 +888,10 @@ export async function annahmeAnkerSelbstpruefung(opt = {}) {
         dateiBlockiert = true;
         if (ec === "ELOOP") {
           dateiTypOk = false;
+          dateirechte = Object.freeze({ ok: false, code: "ANKER_SYMLINK", modusOktal: null, dateiTypOk: false, rechteOk: null });
           eskaliere("kritisch", "ANKER_SYMLINK");
         } else {
+          dateirechte = Object.freeze({ ok: false, code: "ANKER_NICHT_LESBAR", modusOktal: null, dateiTypOk: dateiTypOk, rechteOk: dateiRechteOk });
           eskaliere("kritisch", "ANKER_NICHT_LESBAR");
         }
       } finally {
@@ -861,7 +961,7 @@ export async function annahmeAnkerSelbstpruefung(opt = {}) {
     }
   }
 
-  return baue(stufe, code, {
+  return ergebnis(baue(stufe, code, {
     konfiguriert: true,
     vorhanden,
     pfefferVorhanden: true,
@@ -876,5 +976,14 @@ export async function annahmeAnkerSelbstpruefung(opt = {}) {
     nachweise,
     aktualisiert,
     abgleich,
-  });
+  }), dateirechte, anker);
+}
+
+/**
+ * Rein lesende, fail-closed Selbstprüfung des externen Vertragsannahme-Ankers für Betreiberkonsole/Diagnose.
+ * Gibt keine Pfade, Secrets, HMAC-Kennungen, Raum-/Betriebsnamen oder Roh-Ankerinhalte aus.
+ * @param {{ankerPfad?: string, zustandVerz?: string, pfeffer?: string, erwarteDatei?: boolean, store?: any}} [opt]
+ */
+export async function annahmeAnkerSelbstpruefung(opt = {}) {
+  return (await annahmeAnkerSelbstpruefungMitStand(opt)).selbstpruefung;
 }

@@ -121,7 +121,10 @@ async function alleDateien(dir) {
   for (const e of await readdir(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) aus.push(...(await alleDateien(p)));
-    else aus.push(await readFile(p, "utf8"));
+    else {
+      try { aus.push(await readFile(p, "utf8")); }
+      catch (err) { if (err?.code !== "ENOENT" || !p.includes(`${path.sep}centric-takt${path.sep}`)) throw err; }
+    }
   }
   return aus.join("\n");
 }

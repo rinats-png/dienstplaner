@@ -444,6 +444,7 @@ describe("PROD-01 §3: 54-F13 LLM-Transport (W112-B gemini_generate, E-17-Gate, 
         planertextFreigegeben: true,
         kiSteuerung: m.einstellungen.kiSteuerung,
         dispatcher,
+        rohMandant: m,
       }),
     );
     expect(ohneCr.zusammenfassung).toBeNull();
@@ -460,6 +461,7 @@ describe("PROD-01 §3: 54-F13 LLM-Transport (W112-B gemini_generate, E-17-Gate, 
         planertextFreigegeben: true,
         kiSteuerung: m.einstellungen.kiSteuerung,
         dispatcher,
+        rohMandant: m,
         creditsFreigabe: 8,
       }),
     );
@@ -491,6 +493,7 @@ describe("PROD-01 §3: 54-F13 LLM-Transport (W112-B gemini_generate, E-17-Gate, 
         freigegeben: true,
         planertextFreigegeben: true,
         dispatcher,
+        rohMandant: m,
         creditsFreigabe: 8,
         ...extra,
       });

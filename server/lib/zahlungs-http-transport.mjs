@@ -15,7 +15,7 @@
        konstanter Vergleichszeit (`timingSafeEqual`).
    ========================================================================== */
 
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import {
   LIVE_ZAHLUNG_FREIGEGEBEN,
   BUCHUNG_AKTIV,
@@ -26,6 +26,7 @@ import {
   ibanNormalisieren,
   ibanMaskieren,
   bicNormalisieren,
+  glaeubigerIdNormalisieren,
   aliasFeldAufloesen,
   liveZahlungVoraussetzungenPruefen,
   auditDetailsBereinigen,
@@ -49,6 +50,9 @@ const MASKIERTE_IBAN_RE = /[A-Z]{2}\*\*\.\.\.[A-Z0-9]{4}/;
 const STEUERZEICHEN_RE = /[\u0000-\u001F\u007F]/; // eslint-disable-line no-control-regex
 const PFAD_ID_VERBOTEN_RE = /[/\\?#%\s]/;
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+const SEPA_REF_RE = /^[A-Za-z0-9+?:().,' -]{1,35}$/;
+const SCHEMAVERSIONEN = Object.freeze(["pain.008.001.02", "pain.008.001.08"]);
+const UTF8_DEKODER = new TextDecoder("utf-8", { fatal: true });
 const VERBOTENE_AUTH_KOEPFE = new Set([
   "host",
   "content-length",
@@ -232,7 +236,8 @@ export function webhookSignaturPruefen(e) {
   if (Math.abs(e.jetztSek - e.zeitstempelSek) > toleranz) {
     return { ok: false, grund: "ZEITFENSTER_ABGELAUFEN" };
   }
-  const soll = createHmac("sha256", e.geheimnis)
+  const geheimnis = e.geheimnis.trim();
+  const soll = createHmac("sha256", geheimnis)
     .update(`${e.zeitstempelSek}.${e.rohtext}`, "utf8")
     .digest("hex");
   const istBuf = Buffer.from(e.signaturHeader.trim().toLowerCase(), "hex");
@@ -302,7 +307,7 @@ function enthaeltIbanInText(s) {
   return typeof b === "string" && b !== s && MASKIERTE_IBAN_RE.test(b);
 }
 
-function kanonischeSignatur(wert) {
+function kanonischSerialisieren(wert) {
   const k = (x) => {
     if (Array.isArray(x)) return `[${x.map((e) => (e === undefined ? "null" : k(e))).join(",")}]`;
     if (x && typeof x === "object") {
@@ -311,7 +316,69 @@ function kanonischeSignatur(wert) {
     }
     return JSON.stringify(x) ?? "undefined";
   };
-  return createHash("sha256").update(k(wert)).digest("hex");
+  return k(wert);
+}
+
+function kanonischeSignatur(wert, hmacSchluessel = null) {
+  const text = kanonischSerialisieren(wert);
+  if (hmacSchluessel) {
+    return createHmac("sha256", hmacSchluessel).update(text, "utf8").digest("hex");
+  }
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+function mandantScopingSchluessel(mandantId, idemKey, hmacSchluessel) {
+  return createHmac("sha256", hmacSchluessel)
+    .update(JSON.stringify([mandantId, idemKey]), "utf8")
+    .digest("hex");
+}
+
+function ausgehenderIdempotenzKopf(mandantId, idemKey) {
+  return `c_${createHash("sha256").update(JSON.stringify([mandantId, idemKey]), "utf8").digest("hex")}`;
+}
+
+async function antwortTextBegrenztLesen(res, maxBytes) {
+  const clHeader = res.headers && typeof res.headers.get === "function" ? res.headers.get("content-length") : null;
+  const cl = clHeader !== null && clHeader !== "" ? Number(clHeader) : NaN;
+  if (Number.isFinite(cl) && cl > maxBytes) {
+    if (res.body && typeof res.body.cancel === "function") {
+      await res.body.cancel().catch(() => {});
+    }
+    return { ok: false, code: "PSP_ANTWORT_ZU_GROSS" };
+  }
+  if (res.body && typeof res.body.getReader === "function") {
+    const reader = res.body.getReader();
+    /** @type {Uint8Array[]} */
+    const teile = [];
+    let gesamt = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!(value instanceof Uint8Array)) continue;
+        gesamt += value.byteLength;
+        if (gesamt > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return { ok: false, code: "PSP_ANTWORT_ZU_GROSS" };
+        }
+        teile.push(value);
+      }
+    } catch {
+      await reader.cancel().catch(() => {});
+      return { ok: false, code: "PSP_NICHT_VERFUEGBAR" };
+    }
+    if (gesamt === 0) return { ok: true, text: "" };
+    try {
+      return { ok: true, text: UTF8_DEKODER.decode(Buffer.concat(teile, gesamt)) };
+    } catch {
+      return { ok: false, code: "PSP_ANTWORT_UNGUELTIG" };
+    }
+  }
+  const text = await res.text();
+  if (Buffer.byteLength(text, "utf8") > maxBytes) {
+    return { ok: false, code: "PSP_ANTWORT_ZU_GROSS" };
+  }
+  return { ok: true, text };
 }
 
 /**
@@ -335,6 +402,41 @@ function sicherBereinigen(wert, geheimnis) {
     geaendert = true;
   }
   return geaendert ? JSON.parse(json) : sauber;
+}
+
+function adresseNormalisieren(roh) {
+  if (roh === undefined || roh === null) return { ok: true, wert: null };
+  if (typeof roh !== "object" || Array.isArray(roh)) {
+    return { ok: false, fehler: "Adresse muss ein Objekt sein." };
+  }
+  const ctry = typeof roh.ctry === "string" ? roh.ctry.trim().toUpperCase() : "";
+  if (!/^[A-Z]{2}$/.test(ctry)) {
+    return { ok: false, fehler: "Adresse.ctry muss ein 2-stelliger ISO-Ländercode sein." };
+  }
+  const aus = {};
+  /** @type {Array<[string, number]>} */
+  const adressFelder = [["strtNm", 70], ["bldgNb", 16], ["pstCd", 16], ["twnNm", 35]];
+  for (const [key, max] of adressFelder) {
+    if (roh[key] === undefined || roh[key] === null) continue;
+    if (typeof roh[key] !== "string") {
+      return { ok: false, fehler: `Adresse.${key} muss ein Text sein.` };
+    }
+    if (roh[key].trim() === "") continue;
+    const sauber = textBereinigt(roh[key], max);
+    if (!sauber || enthaeltIbanInText(sauber)) {
+      return { ok: false, fehler: `Adresse.${key} ist ungültig oder enthält eine Klartext-IBAN.` };
+    }
+    aus[key] = sauber;
+  }
+  if (!aus.twnNm) {
+    return { ok: false, fehler: "Adresse.twnNm ist für eine strukturierte Adresse erforderlich." };
+  }
+  aus.ctry = ctry;
+  return { ok: true, wert: aus };
+}
+
+function fehlerIstWiederholbar(status) {
+  return status === 408 || status === 429 || status >= 500;
 }
 
 /**
@@ -377,21 +479,28 @@ export function erzeugePspHttpAdapter(o = {}) {
   const darfAufrufen = (liveErlaubt || testAktiv) && urlPruef.ok && apiSchluessel.length >= PSP_STANDARD.geheimnisMin;
   const fetchImpl = hatFetchFn ? cfg.fetchFn : globalThis.fetch;
   const auditFn = typeof cfg.audit === "function" ? cfg.audit : null;
+  const idempotenzHmacSchluessel = randomBytes(32);
   /** @type {Map<string, string>} */
   const idempotenzSignaturen = new Map();
+  /** @type {Map<string, string>} */
+  const inArbeitSignaturen = new Map();
 
   function protokollieren(aktion, ergebnis) {
     if (!auditFn) return;
-    auditFn(sicherBereinigen({
-      aktion,
-      anbieterId,
-      ok: ergebnis && ergebnis.ok === true,
-      code: ergebnis && typeof ergebnis.code === "string" ? ergebnis.code : null,
-      modus: testAktiv ? "test_http" : "mock",
-    }, apiSchluessel));
+    try {
+      auditFn(sicherBereinigen({
+        aktion,
+        anbieterId,
+        ok: ergebnis && ergebnis.ok === true,
+        code: ergebnis && typeof ergebnis.code === "string" ? ergebnis.code : null,
+        modus: testAktiv ? "test_http" : "mock",
+      }, apiSchluessel));
+    } catch {
+      /* Audit-Fehler dürfen niemals den fail-closed Rückgabepfad oder Lock-Release stören */
+    }
   }
 
-  async function senden(aktion, methode, pfad, { body = undefined, idempotenzKey = null } = {}) {
+  async function senden(aktion, methode, pfad, { body = undefined, idempotenzKey = null, mandantId = null } = {}) {
     if (!darfAufrufen) {
       const g = gesperrtErgebnis();
       protokollieren(aktion, g);
@@ -409,6 +518,11 @@ export function erzeugePspHttpAdapter(o = {}) {
     let gepruefterIdemKey = null;
     let idemSignatur = null;
     if (idempotenzKey !== undefined && idempotenzKey !== null) {
+      if (!mandantId) {
+        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "mandantId ist für idempotente Anfragen erforderlich." };
+        protokollieren(aktion, f);
+        return f;
+      }
       const idem = textBereinigt(idempotenzKey, 128);
       const erlaubtRe = aktion === "ereignisVerarbeiten" ? EREIGNIS_KEY_RE : IDEMPOTENZ_KEY_RE;
       if (!idem || !erlaubtRe.test(idem) || enthaeltIbanInText(idem)) {
@@ -416,25 +530,49 @@ export function erzeugePspHttpAdapter(o = {}) {
         protokollieren(aktion, f);
         return f;
       }
-      idemSignatur = kanonischeSignatur({ aktion, methode, pfad, body });
-      const bekannteSig = idempotenzSignaturen.get(idem);
+      gepruefterIdemKey = mandantScopingSchluessel(mandantId, idem, idempotenzHmacSchluessel);
+      idemSignatur = kanonischeSignatur({ aktion, methode, pfad, mandantId, body }, idempotenzHmacSchluessel);
+      const inArbeitSig = inArbeitSignaturen.get(gepruefterIdemKey);
+      if (inArbeitSig !== undefined) {
+        const f = inArbeitSig !== idemSignatur
+          ? {
+              ok: false,
+              code: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT,
+              wiederholbar: false,
+              fehler: "Idempotenz-Schlüssel wurde bereits mit abweichenden Parametern verwendet.",
+            }
+          : {
+              ok: false,
+              code: "IDEMPOTENZ_IN_BEARBEITUNG",
+              wiederholbar: true,
+              fehler: "Idempotente Anfrage wird bereits verarbeitet.",
+            };
+        protokollieren(aktion, f);
+        return f;
+      }
+      const bekannteSig = idempotenzSignaturen.get(gepruefterIdemKey);
       if (bekannteSig !== undefined && bekannteSig !== idemSignatur) {
         const f = {
           ok: false,
           code: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT,
+          wiederholbar: false,
           fehler: "Idempotenz-Schlüssel wurde bereits mit abweichenden Parametern verwendet.",
         };
         protokollieren(aktion, f);
         return f;
       }
-      gepruefterIdemKey = idem;
-      header["idempotency-key"] = idem;
+      header["idempotency-key"] = ausgehenderIdempotenzKopf(mandantId, idem);
     }
 
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(new DOMException("Frist", "TimeoutError")), fristMs);
     if (timer.unref) timer.unref();
+    let inArbeitGesetzt = false;
     try {
+      if (gepruefterIdemKey !== null && idemSignatur !== null) {
+        inArbeitSignaturen.set(gepruefterIdemKey, idemSignatur);
+        inArbeitGesetzt = true;
+      }
       const res = await fetchImpl(`${urlPruef.url}${pfad}`, {
         method: methode,
         headers: header,
@@ -443,25 +581,34 @@ export function erzeugePspHttpAdapter(o = {}) {
         signal: ctrl.signal,
       });
       if (!res || !Number.isInteger(res.status)) {
-        const erg = { ok: false, code: "PSP_NICHT_VERFUEGBAR", fehler: "Zahlungsdienstleister nicht erreichbar." };
+        const erg = {
+          ok: false,
+          code: "PSP_NICHT_VERFUEGBAR",
+          wiederholbar: true,
+          fehler: "Zahlungsdienstleister nicht erreichbar.",
+        };
         protokollieren(aktion, erg);
         return erg;
       }
-      const clHeader = res.headers && typeof res.headers.get === "function" ? res.headers.get("content-length") : null;
-      const cl = clHeader !== null && clHeader !== "" ? Number(clHeader) : NaN;
-      if (Number.isFinite(cl) && cl > antwortBytesMax) {
-        const erg = { ok: false, code: "PSP_ANTWORT_ZU_GROSS", fehler: "Antwort zu groß." };
+      const gelesen = await antwortTextBegrenztLesen(res, antwortBytesMax);
+      if (!gelesen.ok) {
+        const erg = gelesen.code === "PSP_ANTWORT_ZU_GROSS"
+          ? { ok: false, code: "PSP_ANTWORT_ZU_GROSS", wiederholbar: false, fehler: "Antwort zu groß." }
+          : (gelesen.code === "PSP_ANTWORT_UNGUELTIG"
+              ? { ok: false, code: "PSP_ANTWORT_UNGUELTIG", wiederholbar: false, fehler: "Antwort nicht lesbar." }
+              : { ok: false, code: "PSP_NICHT_VERFUEGBAR", wiederholbar: true, fehler: "Zahlungsdienstleister nicht erreichbar." });
         protokollieren(aktion, erg);
         return erg;
       }
-      const text = await res.text();
-      if (Buffer.byteLength(text, "utf8") > antwortBytesMax) {
-        const erg = { ok: false, code: "PSP_ANTWORT_ZU_GROSS", fehler: "Antwort zu groß." };
-        protokollieren(aktion, erg);
-        return erg;
-      }
+      const { text } = gelesen;
       if (res.status < 200 || res.status > 299) {
-        const erg = { ok: false, code: `PSP_HTTP_${res.status}`, fehler: "Anfrage vom Zahlungsdienstleister abgewiesen." };
+        const erg = {
+          ok: false,
+          code: `PSP_HTTP_${res.status}`,
+          status: res.status,
+          wiederholbar: fehlerIstWiederholbar(res.status),
+          fehler: "Anfrage vom Zahlungsdienstleister abgewiesen.",
+        };
         protokollieren(aktion, erg);
         return erg;
       }
@@ -470,7 +617,12 @@ export function erzeugePspHttpAdapter(o = {}) {
         try {
           daten = JSON.parse(text);
         } catch {
-          const erg = { ok: false, code: "PSP_ANTWORT_UNGUELTIG", fehler: "Antwort nicht lesbar." };
+          const erg = {
+            ok: false,
+            code: "PSP_ANTWORT_UNGUELTIG",
+            wiederholbar: false,
+            fehler: "Antwort nicht lesbar.",
+          };
           protokollieren(aktion, erg);
           return erg;
         }
@@ -489,11 +641,13 @@ export function erzeugePspHttpAdapter(o = {}) {
       const erg = {
         ok: false,
         code: ctrl.signal.aborted ? "PSP_ZEITUEBERSCHREITUNG" : "PSP_NICHT_VERFUEGBAR",
+        wiederholbar: true,
         fehler: "Zahlungsdienstleister nicht erreichbar.",
       };
       protokollieren(aktion, erg);
       return erg;
     } finally {
+      if (inArbeitGesetzt && gepruefterIdemKey !== null) inArbeitSignaturen.delete(gepruefterIdemKey);
       clearTimeout(timer);
     }
   }
@@ -549,6 +703,16 @@ export function erzeugePspHttpAdapter(o = {}) {
       return { ok: false, antwort: f };
     }
     return { ok: true, id };
+  }
+
+  function mandantIdPruefen(eingabe, aktion) {
+    const mandantId = textBereinigt(eingabe.mandantId, 120);
+    if (!mandantId || enthaeltIbanInText(mandantId)) {
+      const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "mandantId fehlt oder ist ungültig." };
+      protokollieren(aktion, f);
+      return { ok: false, antwort: f };
+    }
+    return { ok: true, mandantId };
   }
 
   return Object.freeze({
@@ -609,6 +773,76 @@ export function erzeugePspHttpAdapter(o = {}) {
       }
       const mandat = mandatIdAufloesen(eingabe, "mandatErstellen", false);
       if (!mandat.ok) return mandat.antwort;
+      const zusatz = {};
+      if (eingabe.kontoinhaber !== undefined && eingabe.kontoinhaber !== null) {
+        const inhaber = textBereinigt(eingabe.kontoinhaber, 70);
+        if (!inhaber || enthaeltIbanInText(inhaber)) {
+          const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "kontoinhaber ist ungültig oder enthält eine Klartext-IBAN." };
+          protokollieren("mandatErstellen", f);
+          return f;
+        }
+        zusatz.kontoinhaber = inhaber;
+      }
+      const datumAlias = aliasFeldAufloesen(eingabe, "unterschriftsDatum", "zeichnungsDatum", { max: 10 });
+      if (!datumAlias.ok || (datumAlias.wert && !datumGueltig(datumAlias.wert))) {
+        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "unterschriftsDatum ist ungültig." };
+        protokollieren("mandatErstellen", f);
+        return f;
+      }
+      if (datumAlias.wert) zusatz.unterschriftsDatum = datumAlias.wert;
+      const gidAlias = aliasFeldAufloesen(eingabe, "glaeubigerId", "glaubigerId", { max: 40 });
+      if (!gidAlias.ok) {
+        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: gidAlias.fehler };
+        protokollieren("mandatErstellen", f);
+        return f;
+      }
+      if (gidAlias.wert) {
+        const gidNorm = glaeubigerIdNormalisieren(gidAlias.wert);
+        if (!gidNorm) {
+          const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Gläubiger-ID ist ungültig." };
+          protokollieren("mandatErstellen", f);
+          return f;
+        }
+        zusatz.glaeubigerId = gidNorm;
+      }
+      if (eingabe.kontoreferenz !== undefined && eingabe.kontoreferenz !== null) {
+        if (typeof eingabe.kontoreferenz !== "string") {
+          const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "kontoreferenz muss ein Text sein." };
+          protokollieren("mandatErstellen", f);
+          return f;
+        }
+        if (STEUERZEICHEN_RE.test(eingabe.kontoreferenz)) {
+          const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "kontoreferenz enthält unzulässige Steuerzeichen." };
+          protokollieren("mandatErstellen", f);
+          return f;
+        }
+        if (eingabe.kontoreferenz.trim() !== "") {
+          const kr = textBereinigt(eingabe.kontoreferenz, 120);
+          if (!kr || enthaeltIbanInText(kr)) {
+            const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "kontoreferenz ist ungültig oder enthält eine Klartext-IBAN." };
+            protokollieren("mandatErstellen", f);
+            return f;
+          }
+          zusatz.kontoreferenz = kr;
+        }
+      }
+      const adrRoh = eingabe.schuldnerAdresse !== undefined ? eingabe.schuldnerAdresse : eingabe.adresse;
+      if (eingabe.schuldnerAdresse !== undefined && eingabe.adresse !== undefined) {
+        const sigA = kanonischeSignatur(eingabe.schuldnerAdresse);
+        const sigB = kanonischeSignatur(eingabe.adresse);
+        if (sigA !== sigB) {
+          const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "schuldnerAdresse und adresse widersprechen sich." };
+          protokollieren("mandatErstellen", f);
+          return f;
+        }
+      }
+      const adr = adresseNormalisieren(adrRoh);
+      if (!adr.ok) {
+        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: adr.fehler };
+        protokollieren("mandatErstellen", f);
+        return f;
+      }
+      if (adr.wert) zusatz.schuldnerAdresse = adr.wert;
       const body = {
         mandantId,
         iban: check.iban,
@@ -616,10 +850,12 @@ export function erzeugePspHttpAdapter(o = {}) {
         schema,
         sequenztyp,
         ...(mandat.id ? { mandatReferenz: mandat.id } : {}),
+        ...zusatz,
       };
       return senden("mandatErstellen", "POST", "/mandate", {
         body,
         idempotenzKey: eingabe.idempotenzSchluessel,
+        mandantId,
       });
     },
 
@@ -631,12 +867,15 @@ export function erzeugePspHttpAdapter(o = {}) {
       }
       const objFehler = objektEingabePruefen(eingabe, "mandatAktivieren");
       if (objFehler) return objFehler;
+      const mCheck = mandantIdPruefen(eingabe, "mandatAktivieren");
+      if (!mCheck.ok) return mCheck.antwort;
       const mandat = mandatIdAufloesen(eingabe, "mandatAktivieren");
       if (!mandat.ok) return mandat.antwort;
       const id = mandat.id;
       return senden("mandatAktivieren", "POST", `/mandate/${encodeURIComponent(id)}/aktivieren`, {
-        body: { mandantId: eingabe.mandantId ?? null },
+        body: { mandantId: mCheck.mandantId },
         idempotenzKey: eingabe.idempotenzSchluessel,
+        mandantId: mCheck.mandantId,
       });
     },
 
@@ -648,12 +887,32 @@ export function erzeugePspHttpAdapter(o = {}) {
       }
       const objFehler = objektEingabePruefen(eingabe, "mandatWiderrufen");
       if (objFehler) return objFehler;
+      const mCheck = mandantIdPruefen(eingabe, "mandatWiderrufen");
+      if (!mCheck.ok) return mCheck.antwort;
       const mandat = mandatIdAufloesen(eingabe, "mandatWiderrufen");
       if (!mandat.ok) return mandat.antwort;
+      let grund = "widerruf";
+      if (eingabe.grund !== undefined && eingabe.grund !== null) {
+        if (typeof eingabe.grund !== "string" || STEUERZEICHEN_RE.test(eingabe.grund)) {
+          const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "grund ist ungültig." };
+          protokollieren("mandatWiderrufen", f);
+          return f;
+        }
+        if (eingabe.grund.trim() !== "") {
+          const gSauber = textBereinigt(eingabe.grund, 120);
+          if (!gSauber || enthaeltIbanInText(gSauber)) {
+            const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "grund ist ungültig oder enthält eine Klartext-IBAN." };
+            protokollieren("mandatWiderrufen", f);
+            return f;
+          }
+          grund = gSauber;
+        }
+      }
       const id = mandat.id;
       return senden("mandatWiderrufen", "POST", `/mandate/${encodeURIComponent(id)}/widerrufen`, {
-        body: { grund: textBereinigt(eingabe.grund, 120) || "widerruf" },
+        body: { mandantId: mCheck.mandantId, grund },
         idempotenzKey: eingabe.idempotenzSchluessel,
+        mandantId: mCheck.mandantId,
       });
     },
 
@@ -679,6 +938,8 @@ export function erzeugePspHttpAdapter(o = {}) {
       }
       const objFehler = objektEingabePruefen(eingabe, "vorabankuenigungErstellen");
       if (objFehler) return objFehler;
+      const mCheck = mandantIdPruefen(eingabe, "vorabankuenigungErstellen");
+      if (!mCheck.ok) return mCheck.antwort;
       const mandat = mandatIdAufloesen(eingabe, "vorabankuenigungErstellen");
       if (!mandat.ok) return mandat.antwort;
       const vorabAlias = aliasFeldAufloesen(eingabe, "vorankuendigungId", "vorabankuenigungId", { max: 80 });
@@ -697,12 +958,14 @@ export function erzeugePspHttpAdapter(o = {}) {
       }
       return senden("vorabankuenigungErstellen", "POST", `/mandate/${encodeURIComponent(id)}/vorankuendigungen`, {
         body: {
+          mandantId: mCheck.mandantId,
           ...(vorabAlias.wert ? { vorankuendigungId: vorabAlias.wert } : {}),
           betragCent: eingabe.betragCent,
           einzugsdatum: eingabe.einzugsdatum,
           waehrung,
         },
         idempotenzKey: eingabe.idempotenzSchluessel,
+        mandantId: mCheck.mandantId,
       });
     },
 
@@ -714,6 +977,8 @@ export function erzeugePspHttpAdapter(o = {}) {
       }
       const objFehler = objektEingabePruefen(eingabe, "einzugAnstossen");
       if (objFehler) return objFehler;
+      const mCheck = mandantIdPruefen(eingabe, "einzugAnstossen");
+      if (!mCheck.ok) return mCheck.antwort;
       const mandat = mandatIdAufloesen(eingabe, "einzugAnstossen");
       if (!mandat.ok) return mandat.antwort;
       const vorabAlias = aliasFeldAufloesen(eingabe, "vorankuendigungId", "vorabankuenigungId", { max: 80 });
@@ -729,14 +994,77 @@ export function erzeugePspHttpAdapter(o = {}) {
         protokollieren("einzugAnstossen", f);
         return f;
       }
+      const zusatz = { mandantId: mCheck.mandantId };
+      if (eingabe.rechnungsNummer !== undefined && eingabe.rechnungsNummer !== null) {
+        const rn = textBereinigt(eingabe.rechnungsNummer, 60);
+        if (!rn || enthaeltIbanInText(rn)) {
+          const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "rechnungsNummer ist ungültig oder enthält eine Klartext-IBAN." };
+          protokollieren("einzugAnstossen", f);
+          return f;
+        }
+        zusatz.rechnungsNummer = rn;
+      }
+      if (eingabe.endeZuEndeId !== undefined && eingabe.endeZuEndeId !== null) {
+        const e2e = textBereinigt(eingabe.endeZuEndeId, 35);
+        if (!e2e || !SEPA_REF_RE.test(e2e) || enthaeltIbanInText(e2e)) {
+          const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "endeZuEndeId ist ungültig oder enthält eine Klartext-IBAN." };
+          protokollieren("einzugAnstossen", f);
+          return f;
+        }
+        zusatz.endeZuEndeId = e2e;
+      }
+      const faelligAlias = aliasFeldAufloesen(eingabe, "faelligkeitsDatum", "einzugsdatum", { max: 10 });
+      if (!faelligAlias.ok || (faelligAlias.wert && !datumGueltig(faelligAlias.wert))) {
+        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "faelligkeitsDatum ist ungültig." };
+        protokollieren("einzugAnstossen", f);
+        return f;
+      }
+      if (eingabe.einreichungsDatum !== undefined && eingabe.einreichungsDatum !== null) {
+        if (!datumGueltig(eingabe.einreichungsDatum)) {
+          const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "einreichungsDatum ist ungültig." };
+          protokollieren("einzugAnstossen", f);
+          return f;
+        }
+        if (faelligAlias.wert && eingabe.einreichungsDatum > faelligAlias.wert) {
+          const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "einreichungsDatum darf nicht nach dem Fälligkeitsdatum liegen." };
+          protokollieren("einzugAnstossen", f);
+          return f;
+        }
+        zusatz.einreichungsDatum = eingabe.einreichungsDatum;
+      }
+      if (faelligAlias.wert) zusatz.faelligkeitsDatum = faelligAlias.wert;
+      if (eingabe.sequenzTyp !== undefined && eingabe.sequenztyp !== undefined && eingabe.sequenzTyp !== eingabe.sequenztyp) {
+        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "sequenzTyp und sequenztyp widersprechen sich." };
+        protokollieren("einzugAnstossen", f);
+        return f;
+      }
+      const seq = eingabe.sequenzTyp ?? eingabe.sequenztyp;
+      if (seq !== undefined) {
+        if (!SEPA_SEQUENZTYPEN.includes(seq)) {
+          const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Ungültiger SEPA-Sequenztyp." };
+          protokollieren("einzugAnstossen", f);
+          return f;
+        }
+        zusatz.sequenzTyp = seq;
+      }
+      if (eingabe.schemaVersion !== undefined && eingabe.schemaVersion !== null) {
+        if (!SCHEMAVERSIONEN.includes(eingabe.schemaVersion)) {
+          const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Ungültige SEPA-Schemaversion." };
+          protokollieren("einzugAnstossen", f);
+          return f;
+        }
+        zusatz.schemaVersion = eingabe.schemaVersion;
+      }
       return senden("einzugAnstossen", "POST", "/einzuege", {
         body: {
           mandatId: id,
           vorankuendigungId: vorabAlias.wert ?? null,
           betragCent: eingabe.betragCent,
           waehrung,
+          ...zusatz,
         },
         idempotenzKey: eingabe.idempotenzSchluessel,
+        mandantId: mCheck.mandantId,
       });
     },
 
@@ -748,9 +1076,14 @@ export function erzeugePspHttpAdapter(o = {}) {
       }
       const objFehler = objektEingabePruefen(eingabe, "ereignisVerarbeiten");
       if (objFehler) return objFehler;
+      const mCheck = mandantIdPruefen(eingabe, "ereignisVerarbeiten");
+      if (!mCheck.ok) return mCheck.antwort;
+      const sauberBody = sicherBereinigen(eingabe, apiSchluessel);
+      sauberBody.mandantId = mCheck.mandantId;
       return senden("ereignisVerarbeiten", "POST", "/ereignisse", {
-        body: sicherBereinigen(eingabe, apiSchluessel),
+        body: sauberBody,
         idempotenzKey: eingabe.ereignisId,
+        mandantId: mCheck.mandantId,
       });
     },
 
@@ -766,5 +1099,54 @@ export function erzeugePspHttpAdapter(o = {}) {
         body: sicherBereinigen(eingabe, apiSchluessel),
       });
     },
+  });
+}
+
+/**
+ * Erzeugt einen anbieterunabhängigen PSP-Adapter samt Bereitschaftsprüfung aus
+ * explizit übergebenen Umgebungswerten (liest niemals `process.env` direkt und
+ * gibt niemals Geheimnisse oder URLs im Statusobjekt zurück).
+ * Solange die harten Code-Sperren geschlossen sind, verweigert der Adapter alle
+ * Aufrufe fail-closed mit `LIVE_GESPERRT`.
+ * @param {Record<string, string | undefined>} [env]
+ * @param {{
+ *   betreiber?: Record<string, any> | null,
+ *   fristMs?: number,
+ *   antwortBytesMax?: number,
+ *   fetchFn?: typeof fetch,
+ *   testModusNurPruefung?: boolean,
+ *   audit?: (e: Record<string, any>) => void,
+ * }} [optionen]
+ */
+export function pspAdapterAusUmgebung(env = {}, optionen = {}) {
+  const e = env && typeof env === "object" ? env : {};
+  const opt = optionen && typeof optionen === "object" ? optionen : {};
+  const trimStr = (v) => (typeof v === "string" ? v.trim() : "");
+  const konfig = {
+    anbieterId: trimStr(e.CENTRIC_PSP_ANBIETER_ID) || "psp-http-neutral",
+    basisUrl: trimStr(e.CENTRIC_PSP_BASIS_URL),
+    apiSchluessel: trimStr(e.CENTRIC_PSP_API_SCHLUESSEL),
+    authKopf: trimStr(e.CENTRIC_PSP_AUTH_KOPF),
+    webhookGeheimnis: trimStr(e.CENTRIC_PSP_WEBHOOK_GEHEIMNIS),
+    betreiber: opt.betreiber ?? null,
+  };
+  const status = pspVerbindungStatus(konfig);
+  const vor = liveZahlungVoraussetzungenPruefen({ betreiber: opt.betreiber ?? null, psp: konfig });
+  const adapter = erzeugePspHttpAdapter({
+    anbieterId: konfig.anbieterId,
+    basisUrl: konfig.basisUrl,
+    apiSchluessel: konfig.apiSchluessel,
+    authKopf: konfig.authKopf,
+    fristMs: opt.fristMs,
+    antwortBytesMax: opt.antwortBytesMax,
+    fetchFn: opt.fetchFn,
+    testModusNurPruefung: opt.testModusNurPruefung === true,
+    betreiber: opt.betreiber ?? null,
+    audit: opt.audit,
+  });
+  return Object.freeze({
+    adapter,
+    status,
+    blocker: vor.blocker,
   });
 }

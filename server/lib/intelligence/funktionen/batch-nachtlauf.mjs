@@ -140,7 +140,7 @@ export function erzeugeBatchNachtlauf(o) {
         /* Der Versuch wird VOR dem Start gebucht: stürzt der Prozess mitten im Lauf ab, zählt er trotzdem (keine Endlosschleife). */
         if (!(await schreibenSicher(einheit, "offen", versuche + 1))) { bericht.offen += 1; continue; }
         const ausgang = await einheitAusfuehren(sitzung, frisch, b, eintrag, `${einheit}-${versuche + 1}`, einheit);
-        if (ausgang.status === "fertig") { await schreibenSicher(einheit, "fertig", versuche + 1); bericht.fertig += 1; }
+        if (ausgang.status === "fertig" && (await schreibenSicher(einheit, "fertig", versuche + 1))) { bericht.fertig += 1; }
         else { bericht.offen += 1; }
         if (ausgang.ende) { bericht.abbruch = ausgang.ende; return Object.freeze(bericht); }
         if (ausgang.betriebAbbruch) break;

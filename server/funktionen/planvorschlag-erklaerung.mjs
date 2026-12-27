@@ -311,6 +311,7 @@ export async function planvorschlagErklaerungBehandeln(req, an = PLANERTEXT_AN, 
         : undefined,
       notschalter: kiNotschalterGreift(s.bestand, frisch.mandant.id),
       dispatcher,
+      rohMandant: frisch.mandant,
       ...(creditsFreigabe !== undefined ? { creditsFreigabe } : {}),
     });
     if (!ergebnis || ergebnis.ok !== true) {

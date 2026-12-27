@@ -462,21 +462,52 @@ export const schichtmodellWirkungAn = () => process.env.CENTRIC_SCHICHTMODELL_WI
                  werkzeug/schichtmodell-wirkungsbeginn.mjs auf einer Datenkopie.
    -------------------------------------------------------------------------- */
 export const SCHICHTMODELL_WIRKUNG_FRUEHESTENS = "2027-01-01";
+/** @typedef {{ wirkungAn: boolean, wirkungAbRoh: string | null, wirkungAb: string | null, wirkungWirksam: boolean, betriebe: { eintraege: Map<string, string>, ungueltig: number } }} SchichtmodellSnapshotDaten */
+/** @type {WeakMap<object, SchichtmodellSnapshotDaten>} */
+const SNAPSHOT_DATEN = new WeakMap();
+/** @type {SchichtmodellSnapshotDaten | null} */
+let _schichtmodellAktiv = null;
+/** @type {string | undefined | null} */
+let _abRohLetzter = null;
+/** @type {string | null} */
+let _abRohWert = null;
+/** @type {string | null} */
+let _abWert = null;
+const _schichtmodellAbRohLesen = () => {
+  const roh = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB;
+  if (roh === _abRohLetzter) return _abRohWert;
+  const v = String(roh ?? "").trim();
+  /** @type {string | null} */
+  let erg = null;
+  if (/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v)) {
+    const y = Number(v.slice(0, 4));
+    const mo = Number(v.slice(5, 7));
+    const d = Number(v.slice(8, 10));
+    const t = new Date(Date.UTC(y, mo - 1, d));
+    if (t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d) erg = v;
+  }
+  const ab = erg !== null && erg.endsWith("-01") && erg >= SCHICHTMODELL_WIRKUNG_FRUEHESTENS ? erg : null;
+  _abRohWert = erg;
+  _abWert = ab;
+  _abRohLetzter = roh;
+  return erg;
+};
 /** Der Stichtag aus der Umgebung, wenn er zulässig ist (Kalendertag, Erster eines Monats, ≥ 2027-01-01), sonst null. */
 export const schichtmodellWirkungAb = () => {
-  const v = schichtmodellWirkungAbRoh();
-  return v !== null && v.endsWith("-01") && v >= SCHICHTMODELL_WIRKUNG_FRUEHESTENS ? v : null;
+  if (_schichtmodellAktiv !== null) return _schichtmodellAktiv.wirkungAb;
+  _schichtmodellAbRohLesen();
+  return _abWert;
 };
 /** Der gesetzte Stichtag als Kalendertag ohne die E-9-Regeln (nur für die Warnung in /einrichten), sonst null. */
 export const schichtmodellWirkungAbRoh = () => {
-  const v = String(process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB ?? "").trim();
-  if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v)) return null;
-  const [y, m, d] = v.split("-").map(Number);
-  const t = new Date(Date.UTC(y, m - 1, d));
-  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? v : null;
+  if (_schichtmodellAktiv !== null) return _schichtmodellAktiv.wirkungAbRoh;
+  return _schichtmodellAbRohLesen();
 };
 /** Wirkt die Planwirkung am Server? Schalter nicht `"aus"` (`!== "aus"`, Vorgabe an) UND gültiger Stichtag. */
-export const schichtmodellWirkungWirksam = () => schichtmodellWirkungAn() && schichtmodellWirkungAb() !== null;
+export const schichtmodellWirkungWirksam = () => {
+  if (_schichtmodellAktiv !== null) return _schichtmodellAktiv.wirkungWirksam;
+  return schichtmodellWirkungAn() && schichtmodellWirkungAb() !== null;
+};
 
 /* --------------------------------------------------------------------------
    FREIGABE JE BETRIEB (W71 P6 (1) [S]; Betreiberentscheidung 03.12. §3: „Stichtag je Betrieb … Der 01.02.2027 gilt nur
@@ -493,13 +524,18 @@ export const schichtmodellWirkungWirksam = () => schichtmodellWirkungAn() && sch
    -------------------------------------------------------------------------- */
 const FREIGABE_RAUM = /^[a-z0-9][a-z0-9_-]{2,79}$/i;
 const FREIGABE_BETRIEB = /^[A-Za-z0-9_.:-]{1,80}$/;
-/** Die gültigen Freigaben je Betrieb ("raum/betrieb" → Stichtag) und die Zahl der verworfenen Einträge. */
-export const schichtmodellWirkungBetriebe = () => {
+/** @type {string | undefined | null} */
+let _betriebeLetzter = null;
+/** @type {{ eintraege: Map<string, string>, ungueltig: number }} */
+let _betriebeWert = Object.freeze({ eintraege: new Map(), ungueltig: 0 });
+const _schichtmodellWirkungBetriebeAusUmgebung = () => {
+  const rohUmgebung = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE;
+  if (rohUmgebung === _betriebeLetzter) return _betriebeWert;
   /** @type {Map<string, string>} */ const eintraege = new Map();
   /** @type {Set<string>} */ const fehlerhaft = new Set();
   /** @type {Set<string>} */ const widerspruch = new Set();
   let ungueltig = 0;
-  for (const roh of String(process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE ?? "").split(/[\s,]+/).filter(Boolean)) {
+  for (const roh of String(rohUmgebung ?? "").split(/[\s,]+/).filter(Boolean)) {
     const m = /^([^/=]+)\/([^/=]+)=(.*)$/.exec(roh);
     const k = m && FREIGABE_RAUM.test(m[1]) && FREIGABE_BETRIEB.test(m[2]) ? `${m[1]}/${m[2]}` : null;
     const tag = m ? m[3] : "";
@@ -517,12 +553,52 @@ export const schichtmodellWirkungBetriebe = () => {
     if (eintraege.has(k) && eintraege.get(k) !== tag) { eintraege.delete(k); widerspruch.add(k); ungueltig += 2; continue; }
     eintraege.set(k, tag);
   }
-  return { eintraege, ungueltig };
+  const erg = Object.freeze({ eintraege, ungueltig });
+  _betriebeWert = erg;
+  _betriebeLetzter = rohUmgebung;
+  return erg;
+};
+const _schichtmodellWirkungBetriebeLesen = () => (_schichtmodellAktiv !== null ? _schichtmodellAktiv.betriebe : _schichtmodellWirkungBetriebeAusUmgebung());
+/** Die gültigen Freigaben je Betrieb ("raum/betrieb" → Stichtag) und die Zahl der verworfenen Einträge. */
+export const schichtmodellWirkungBetriebe = () => {
+  const c = _schichtmodellWirkungBetriebeLesen();
+  return { eintraege: new Map(c.eintraege), ungueltig: c.ungueltig };
 };
 /** Der Stichtag der Freigabe dieses Betriebs in diesem Raum, sonst null (nicht freigegeben). */
 export const schichtmodellWirkungBetriebStichtag = (/** @type {any} */ raum, /** @type {any} */ betrieb) =>
   (typeof raum === "string" && betrieb !== undefined && betrieb !== null
-    ? schichtmodellWirkungBetriebe().eintraege.get(`${raum}/${String(betrieb)}`) ?? null : null);
+    ? _schichtmodellWirkungBetriebeLesen().eintraege.get(`${raum}/${String(betrieb)}`) ?? null : null);
+/** Einmaliges, opakes, fail-closed Snapshot-Token der Schichtmodell-Schalter für einen synchronen Rechenlauf (Nutzdaten liegen privat in SNAPSHOT_DATEN). */
+export function schichtmodellSchalterLesen() {
+  const wirkungAn = schichtmodellWirkungAn();
+  const wirkungAbRoh = _schichtmodellAbRohLesen();
+  const wirkungAb = _abWert;
+  const betriebe = _schichtmodellWirkungBetriebeAusUmgebung();
+  const daten = Object.freeze({
+    wirkungAn,
+    wirkungAbRoh,
+    wirkungAb,
+    wirkungWirksam: wirkungAn && wirkungAb !== null,
+    betriebe,
+  });
+  const token = Object.freeze({});
+  SNAPSHOT_DATEN.set(token, daten);
+  return token;
+}
+/**
+ * Führt `fn` synchron mit einem zuvor per `schichtmodellSchalterLesen()` gelesenen Snapshot-Token aus und stellt danach
+ * (auch bei Fehlern) den vorigen Zustand sofort wieder her. Fremde/ungültige Objekte werden fail-closed abgewiesen.
+ * @template T
+ * @param {ReturnType<typeof schichtmodellSchalterLesen>} snap
+ * @param {() => T} fn
+ * @returns {T}
+ */
+export function mitSchichtmodellSchalter(snap, fn) {
+  if (!snap || typeof snap !== "object" || !SNAPSHOT_DATEN.has(snap)) throw new TypeError("Ungültiger Schalter-Snapshot.");
+  const vor = _schichtmodellAktiv;
+  _schichtmodellAktiv = /** @type {SchichtmodellSnapshotDaten} */ (SNAPSHOT_DATEN.get(snap));
+  try { return fn(); } finally { _schichtmodellAktiv = vor; }
+}
 /* --------------------------------------------------------------------------
    KALENDER-FEEDS: UMSTELLUNG DER ALTFEEDS (W80 F6 [S]; Betreiberentscheidung 04.12.2026 15:00, F6) — Vorgabe AN (19.12.2026, § 7.4 kalender-umstellung=JA)
 

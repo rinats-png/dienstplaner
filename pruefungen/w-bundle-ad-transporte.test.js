@@ -272,7 +272,8 @@ describe("PSP HTTPS-Transport-Adapter (66)", () => {
       idempotenzSchluessel: "idem-mandat-gueltig-01",
     });
     expect(erstellt.ok).toBe(true);
-    expect(anfragen[0].headers["idempotency-key"]).toBe("idem-mandat-gueltig-01");
+    expect(anfragen[0].headers["idempotency-key"]).toMatch(/^c_[0-9a-f]{64}$/);
+    expect(anfragen[0].headers["idempotency-key"]).not.toBe("idem-mandat-gueltig-01");
     expect(anfragen[0].headers.authorization).toBe(`Bearer ${TEST_PSP_SCHLUESSEL}`);
     expect(anfragen[0].redirect).toBe("error");
     expect(JSON.stringify(erstellt)).not.toContain(TEST_PSP_SCHLUESSEL);
@@ -281,11 +282,11 @@ describe("PSP HTTPS-Transport-Adapter (66)", () => {
     expect(JSON.stringify(audit)).not.toContain(TEST_IBAN);
 
     await adapter.mandatAktivieren({ mandatId: "psp-mandat-001", mandantId: "mandant-psp-test-01", idempotenzSchluessel: "idem-akt-01" });
-    await adapter.mandatWiderrufen({ mandatId: "psp-mandat-001", grund: "kuendigung", idempotenzSchluessel: "idem-wid-01" });
+    await adapter.mandatWiderrufen({ mandatId: "psp-mandat-001", mandantId: "mandant-psp-test-01", grund: "kuendigung", idempotenzSchluessel: "idem-wid-01" });
     await adapter.mandatPruefen({ mandatId: "psp-mandat-001" });
-    await adapter.vorabankuenigungErstellen({ mandatId: "psp-mandat-001", betragCent: 8900, einzugsdatum: "2027-01-15", idempotenzSchluessel: "idem-pre-01" });
-    await adapter.einzugAnstossen({ mandatId: "psp-mandat-001", betragCent: 8900, idempotenzSchluessel: "idem-einzug-01" });
-    await adapter.ereignisVerarbeiten({ ereignisId: "ereignis-001", typ: "bezahlt" });
+    await adapter.vorabankuenigungErstellen({ mandatId: "psp-mandat-001", mandantId: "mandant-psp-test-01", betragCent: 8900, einzugsdatum: "2027-01-15", idempotenzSchluessel: "idem-pre-01" });
+    await adapter.einzugAnstossen({ mandatId: "psp-mandat-001", mandantId: "mandant-psp-test-01", betragCent: 8900, idempotenzSchluessel: "idem-einzug-01" });
+    await adapter.ereignisVerarbeiten({ ereignisId: "ereignis-001", mandantId: "mandant-psp-test-01", typ: "bezahlt" });
     await adapter.zahlungZuordnen({ rechnungsNummer: "RE-2027-0001", betragCent: 8900 });
     expect(anfragen).toHaveLength(8);
   });

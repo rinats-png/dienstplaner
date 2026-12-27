@@ -247,9 +247,9 @@ function paketeImMonat(mandant, monat, o) {
   });
 }
 
-const GRUNDTARIF_TEXT_RE = /^(?:(?:grundgebühr|grundgebuehr|grundtarif|grundpreis)(?:$|\s+(?:basis|business|pro|enterprise|corporate|individual)\b|\s*\()|tarif\s+(?:basis|business|pro|enterprise|corporate|individual)\b)/i;
-const INTELLIGENCE_TEXT_RE = /^intelligence(?:$|\s+(?:assist|smart|pro|intel_pro|advanced|enterprise|plus|max)\b|\s*\()/i;
-const PILOT_ZUSATZ_TEXT_RE = /^(?:(?:\d+\s+)?zusätzliche[rn]?\s+(?:planer(?:-zugang|-zugänge)?|betriebsleiter|standorte?)\b|standort\s+über\s+dem\s+kontingent\b)/i;
+const GRUNDTARIF_TEXT_RE = /^(?:(?:grundgebühr|grundgebuehr|grundtarif|grundpreis)(?:$|\s*(?:[:\-–—]\s*|\s+)(?:basis|business|pro|enterprise|corporate|individual|monat(?:lich)?|laufzeit)\b(?!\s*[:\-–—]?\s*einrichtung\b)|\s*\()|tarif(?:\s*[:\-–—]\s*|\s+)(?:basis|business|pro|enterprise|corporate|individual)\b(?!\s*[:\-–—]?\s*einrichtung\b)|(?:basis|business|pro|enterprise|corporate|individual)[\s\-–—]+tarif(?:\s*\(|\s*(?:[:\-–—]\s*|\s+)(?:monat(?:lich)?|laufzeit)\b|$))/i;
+const INTELLIGENCE_TEXT_RE = /^(?:centric\s+)?intelligence(?:$|\s*(?:[:\-–—]\s*|\s+)(?:assist|smart|pro|intel_pro|intel_enterprise|advanced|enterprise|plus|max|paket|monat(?:lich)?)\b|\s*\()/i;
+const PILOT_ZUSATZ_TEXT_RE = /^(?:(?:\d+\s*(?:[x×]\s*|\s+))?(?:zusätzliche[rn]?|zusaetzliche[rn]?|zusatz)[\s\-–—]*(?:planer(?:-zugang|-zugänge|-zugaenge)?|betriebsleiter|betriebsleitung(?:en)?|standorte?)(?=$|\s|\(|,|:)|standorte?\s+(?:über|ueber)\s+dem\s+kontingent\b)/i;
 
 /** Paket- und § 11 D-07-Positionsprüfung: nur buchbar, mit Abrechnungsgrund, ohne Pilot/Test-Grundtarif. */
 function paketFehler(r, feld, mandant, o) {
@@ -369,7 +369,7 @@ export function altformFehler(x) {
       || (text(v, 200) && !/[<>]/.test(v));
     if (!ok) return fehler(RECHNUNG_CODE.FORM, "Ein Alteintrag enthält einen ungültigen Wert.", "");
   }
-  if (stabil(x).length > 2048) return fehler(RECHNUNG_CODE.FORM, "Ein Alteintrag ist zu groß.", "");
+  if (Buffer.byteLength(stabil(x), "utf8") > 2048) return fehler(RECHNUNG_CODE.FORM, "Ein Alteintrag ist zu groß.", "");
   return null;
 }
 

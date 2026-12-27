@@ -398,7 +398,7 @@ export async function abmeldenAufraeumen(
 export async function erneutSenden(speicher, id, inhaber) {
   const ev = (await speicher.alle()).find((e) => e.id === id && e.inhaber === inhaber);
   if (!ev || ev.zustand !== "abgelehnt") return false;
-  await speicher.setzen({ ...ev, zustand: "wartet", naechsterVersuchAm: 0 });
+  await speicher.setzen({ ...ev, zustand: "wartet", naechsterVersuchAm: 0, fehler: null });
   return true;
 }
 

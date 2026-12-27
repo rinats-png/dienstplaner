@@ -549,7 +549,8 @@ export function erzeugeGateway(o) {
           if (e instanceof GatewayFehler) throw e;
           const f = e instanceof AnbieterFehler ? e : alsAnbieterFehler(e);
           /* Explizites Marker-Flag vorTransport === true (nur vor echtem transport()-Aufruf): kein Anbieteraufruf, keine Kosten (fail closed). */
-          if (f.klasse === "nicht_freigegeben" && f.vorTransport === true && aufrufeGesamt === 1) {
+          if (f.vorTransport === true && aufrufeGesamt === 1
+            && (f.klasse === "nicht_freigegeben" || f.klasse === "begrenzt" || f.klasse === "nicht_verfuegbar")) {
             verbraucht = false;
             kostenUnbekannt = false;
           }

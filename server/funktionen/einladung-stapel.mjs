@@ -1,5 +1,5 @@
 import { getStore } from "../lib/ablage.mjs";
-import { bremse, vermerkeZuruecknehmen, kennungNachweisPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bremse, vermerkeZuruecknehmen, eigeneVermerkeZuruecknehmen, kennungNachweisPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { einladungNachweisOhneGesamt, einladungStapelAn } from "../lib/schalter.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { einladungRechtePruefen, frischeBestaetigung } from "../lib/einladungen.mjs";
@@ -94,12 +94,23 @@ export default async (req) => {
     let bn = null;
     if (mitNachweis) {
       bn = await bremse("einladung-nachweis", k, undefined, { nurHerkunft: einladungNachweisOhneGesamt() });
+      if (bn.fehler) {
+        await eigeneVermerkeZuruecknehmen(bn);
+        await protokoll("einladung", k, "fehler", "stapel: Nachweisbremse nicht prüfbar");
+        return antwort({ fehler: "Der Stapel lässt sich gerade nicht prüfen. Bitte später erneut versuchen." }, 503);
+      }
       if (!bn.frei) {
         await vermerkeZuruecknehmen({ zurueck: bn.vermerke });
         await protokoll("einladung", k, "gebremst", bn.grund);
         return zuVielAntwort(bn.wartet);
       }
       const bnp = await bremse("einladung-nachweis-person", kennungNachweisPerson(s));
+      if (bnp.fehler) {
+        await eigeneVermerkeZuruecknehmen(bn);
+        await eigeneVermerkeZuruecknehmen(bnp);
+        await protokoll("einladung", k, "fehler", "stapel: Personenbremse nicht prüfbar");
+        return antwort({ fehler: "Der Stapel lässt sich gerade nicht prüfen. Bitte später erneut versuchen." }, 503);
+      }
       if (!bnp.frei) {
         await vermerkeZuruecknehmen(bn);
         await protokoll("einladung", k, "gebremst", bnp.grund);
@@ -107,6 +118,12 @@ export default async (req) => {
       }
     }
     const bz = await bremse("einladung", k);
+    if (bz.fehler) {
+      await eigeneVermerkeZuruecknehmen(bn);
+      await eigeneVermerkeZuruecknehmen(bz);
+      await protokoll("einladung", k, "fehler", "stapel: Einladungsbremse nicht prüfbar");
+      return antwort({ fehler: "Der Stapel lässt sich gerade nicht prüfen. Bitte später erneut versuchen." }, 503);
+    }
     if (!bz.frei) {
       await vermerkeZuruecknehmen(bn);
       await protokoll("einladung", k, "gebremst", bz.grund);

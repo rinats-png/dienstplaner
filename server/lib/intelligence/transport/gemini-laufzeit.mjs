@@ -27,7 +27,8 @@ import {
   erzeugeGeminiKostenrechner,
 } from "./gemini-katalog.mjs";
 import { erzeugeHttpTransport } from "./http-transport.mjs";
-import { erzeugeKostenfenster, kostenfensterTransport } from "../limits/kostenfenster.mjs";
+import { erzeugeKostenfenster, kostenfensterTransport, istKostenfensterStopp } from "../limits/kostenfenster.mjs";
+import { erzeugeCircuitBreaker, circuitBreakerTransport } from "../limits/circuit-breaker.mjs";
 import {
   GEMINI_ENV_NAMEN,
   mandantenBudgetGrenzen,
@@ -140,6 +141,10 @@ export function erzeugeGeminiLaufzeit(deps) {
     budgetMikroEuro: fensterBudgetMikro,
     jetzt: jetztFn,
   });
+  const circuitBreaker = erzeugeCircuitBreaker({
+    ...(deps.circuitBreaker && typeof deps.circuitBreaker === "object" ? deps.circuitBreaker : {}),
+    jetzt: jetztFn,
+  });
 
   const stufeFuerTransportEingabe = (eingabe) => {
     if (eingabe && Number.isInteger(eingabe.stufe) && eingabe.stufe >= 1 && eingabe.stufe <= 3) {
@@ -183,7 +188,7 @@ export function erzeugeGeminiLaufzeit(deps) {
       fetchFn: deps.fetchFn,
       netzFreigabe: gateOffen,
     });
-    transport = kostenfensterTransport(httpTransport, {
+    const fensterTransport = kostenfensterTransport(httpTransport, {
       fenster: kostenfenster,
       kostenMax: (eingabe) => {
         const maxEingabeTokens = maxEingabeFuerTransportEingabe(eingabe);
@@ -198,6 +203,10 @@ export function erzeugeGeminiLaufzeit(deps) {
         stufeFuerTransportEingabe(eingabe),
         res && res.daten ? res.daten.nutzung : null,
       ),
+    });
+    transport = circuitBreakerTransport(fensterTransport, {
+      breaker: circuitBreaker,
+      istLokaleSperre: istKostenfensterStopp,
     });
   }
 
@@ -265,6 +274,7 @@ export function erzeugeGeminiLaufzeit(deps) {
     registry,
     kostenrechner,
     kostenfenster,
+    circuitBreaker,
     anbieter,
     limits,
     gateway,
