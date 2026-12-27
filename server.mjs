@@ -178,6 +178,10 @@ const INHALT = {
 let dispatcherQuelle = null;
 /** @type {null | ((raum: string) => Promise<any>)} */
 let kiBereinigenQuelle = null;
+/** @type {null | ((opt?: { abbruch?: () => boolean }) => Promise<{ geprueft: number, vollstaendig: number, offen: number, fehler: number }>)} */
+let kiLoeschungNachholenQuelle = null;
+/** @type {null | ((opt?: { abbruch?: () => boolean }) => Promise<{ aufraeumen: { modus: string, geprueft: number, faellig: number, geloescht: number, fehler: number }, nachholen: { geprueft: number, vollstaendig: number, offen: number, fehler: number } }>)} */
+let kiDatenschutzlaufQuelle = null;
 
 /** @returns {Promise<Route[]>} */
 async function funktionenLaden() {
@@ -187,6 +191,8 @@ async function funktionenLaden() {
     const modul = await import(pathToFileURL(path.join(FUNKTIONEN, datei)).href);
     if (typeof modul.kiDispatcherHolen === "function") dispatcherQuelle = modul.kiDispatcherHolen;
     if (typeof modul.kiRaumBereinigenHaken === "function") kiBereinigenQuelle = modul.kiRaumBereinigenHaken;
+    if (typeof modul.kiLoeschungNachholenHaken === "function") kiLoeschungNachholenQuelle = modul.kiLoeschungNachholenHaken;
+    if (typeof modul.kiDatenschutzlaufHaken === "function") kiDatenschutzlaufQuelle = modul.kiDatenschutzlaufHaken;
     const pfade = [].concat(modul.config && modul.config.path ? modul.config.path : []);
     if (typeof modul.default !== "function" || !pfade.length) {
       console.warn(`Funktion ${datei}: kein Handler oder kein Pfad — übersprungen`);
@@ -962,6 +968,16 @@ verlustbuchPruefen(getStore({ name: "centric", consistency: "strong" })).then((p
   }
 }, (e) => console.error("WARNUNG Verlustbuch: nicht prüfbar:", e && e.message ? e.message : e));
 
+/* WP-I14: Nach Neustart vorgemerkte KI-Raumlöschungen (ki:loeschung:*) nicht-blockierend nachholen.
+   Nur Anzahlen im Protokoll (keine Raumkennungen, keine Schlüssel, keine Fehlertexte). */
+if (kiLoeschungNachholenQuelle && !beendet) {
+  jobVerfolgen(kiLoeschungNachholenQuelle({ abbruch: () => beendet }).then((n) => {
+    if (n && (n.geprueft || n.fehler)) {
+      console.log(`KI-Löschung nachholen: ${n.geprueft} geprüft, ${n.vollstaendig} vollständig, ${n.offen} offen, ${n.fehler} Fehler`);
+    }
+  }, () => console.error("WARNUNG KI-Löschung nachholen: fehlgeschlagen")));
+}
+
 /* Regelmäßige Zustandsprüfung mit Alarm (WP-05). Vorgabe: prüfen und im Log
    vermerken; ein Alarmkanal erst mit CENTRIC_ALARM_WEBHOOK. */
 const ueberwachungStoppen = (process.env.CENTRIC_UEBERWACHUNG || "an").trim().toLowerCase() !== "aus"
@@ -1096,6 +1112,23 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
         }
       } catch (e) {
         console.error("Zustellaufräumen fehlgeschlagen:", e && e.message ? e.message : e);
+      }
+      if (beendet) return;
+      /* WP-I14: KI-Datenschutzlauf (abgelaufene ki:erg:/ki:ktx: nach E7 unabhängig von CENTRIC_DATENSCHUTZLAUF,
+         danach vorgemerkte ki:loeschung:* nachholen). Nur Anzahlen im Protokoll; Fehler stoppen den Server nie. */
+      if (kiDatenschutzlaufQuelle) {
+        try {
+          const ki = await kiDatenschutzlaufQuelle({ abbruch: () => beendet });
+          const a = ki && ki.aufraeumen;
+          const n = ki && ki.nachholen;
+          if ((a && (a.geprueft || a.fehler)) || (n && (n.geprueft || n.fehler))) {
+            console.log(`KI-Datenschutzlauf (${a ? a.modus : "?"}): `
+              + `${a ? a.geprueft : 0} geprüft, ${a ? a.faellig : 0} fällig, ${a ? a.geloescht : 0} gelöscht, ${a ? a.fehler : 0} Fehler; `
+              + `Nachholen: ${n ? n.geprueft : 0} geprüft, ${n ? n.vollstaendig : 0} vollständig, ${n ? n.offen : 0} offen, ${n ? n.fehler : 0} Fehler`);
+          }
+        } catch {
+          console.error("KI-Datenschutzlauf fehlgeschlagen");
+        }
       }
     } finally {
       aufraeumenLaeuft = false;

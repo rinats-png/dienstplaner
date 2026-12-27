@@ -129,7 +129,7 @@ import { teilwegAuswahl, c2Rueckfall, teilwegTeile, rueckfallZaehlen } from "../
 import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu, personalnummerVerlaufVoll, VERLAUF_VOLL_CODE } from "../lib/personalnummer.mjs";
 import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE, REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER, eintragFestFehler, MODUL_WIRKT_NICHT_CODE, MODUL_WIRKT_NICHT_FEHLER } from "../lib/regelwerk.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
-import { kiRaumBereinigen } from "../lib/intelligence/gateway/loeschlauf.mjs";
+import { kiRaumBereinigen, kiLoeschungNachholen, kiDatenschutzlauf, kiFristenAufraeumen } from "../lib/intelligence/gateway/loeschlauf.mjs";
 import { loeschVorschau } from "../lib/loeschvorschau.mjs";
 import { stempelZiel, geplanterDienst, heuteBerlin, uhrzeitBerlin, startZuordenbar, tagePlus,
   offenSeitMinuten, offenerBeginn, langerDienstGrenze, stempelEreignis, ereignisFinden, OFFLINE_PRUEF_MARKIERUNGEN,
@@ -8892,9 +8892,17 @@ async function behandeln(req, context, ctx) {
   }
 }
 
-/** Injizierbarer Bereinigungshaken für server.mjs (hält Strang-C- und Gateway-Grenzen ein). */
+/** Injizierbare Bereinigungshaken für server.mjs (hält Strang-C- und Gateway-Grenzen ein). */
 export const kiRaumBereinigenHaken = (raum) =>
   kiRaumBereinigen(getStore({ name: "centric-ki-lauf", consistency: "strong" }), raum);
+
+export const kiLoeschungNachholenHaken = async (opt) =>
+  kiLoeschungNachholen(getStore({ name: "centric-ki-lauf", consistency: "strong" }), opt);
+
+export const kiDatenschutzlaufHaken = async (opt) => {
+  const kiStore = getStore({ name: "centric-ki-lauf", consistency: "strong" });
+  return kiDatenschutzlauf({ aufraeumen: () => kiFristenAufraeumen(kiStore, opt) }, kiStore, opt);
+};
 
 /* ohneSitzungMax: Ohne bekannte Sitzung liest server.mjs nur kleine Rümpfe ein (die Wege ohne Anmeldung brauchen
    nicht mehr); größere werden mit 401 abgewiesen, ohne gelesen zu werden. */

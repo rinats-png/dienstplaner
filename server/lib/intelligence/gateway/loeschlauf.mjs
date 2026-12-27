@@ -15,7 +15,7 @@
    dieses Modul ruft nur deren Funktionen auf. Der Store wird INJIZIERT (im Betrieb getStore("centric-ki-lauf")); kein Netz, keine KI, keine Importe aus der Engine.
    ========================================================================== */
 
-import { VORMERKUNG_PRAEFIX, vormerkSchluessel, kiVormerkungSchreiben, kiVormerkungEntfernen, kiRaumEintraegeLoeschen } from "./ergebnis.mjs";
+import { VORMERKUNG_PRAEFIX, vormerkSchluessel, kiVormerkungSchreiben, kiVormerkungEntfernen, kiRaumEintraegeLoeschen, kiEintraegeAufraeumen } from "./ergebnis.mjs";
 export { VORMERKUNG_PRAEFIX };
 const grundVon = (e) => String((e && e.message) || e || "unbekannt").slice(0, 160);
 
@@ -41,15 +41,30 @@ export async function kiRaumBereinigen(kiStore, raum) {
 }
 
 /**
+ * Fristenlauf für ki:erg:/ki:ktx:-Schlüssel ohne Schlüsselbund (delegiert an ergebnis.mjs). Wirft nie.
+ * @param {object} kiStore Ablage-Interface
+ * @param {{ jetzt?: () => number, modus?: "aus"|"vorschau"|"an", abbruch?: () => boolean }} [opt]
+ * @returns {Promise<{ modus: string, geprueft: number, faellig: number, geloescht: number, fehler: number }>}
+ */
+export function kiFristenAufraeumen(kiStore, opt = {}) {
+  return kiEintraegeAufraeumen(kiStore, opt);
+}
+
+/**
  * Nach Neustart: vorgemerkte Löschungen zu Ende bringen.
+ * @param {object} kiStore
+ * @param {{ abbruch?: () => boolean }} [opt]
  * @returns {Promise<{ geprueft: number, vollstaendig: number, offen: number, fehler: number }>}
  */
-export async function kiLoeschungNachholen(kiStore) {
+export async function kiLoeschungNachholen(kiStore, opt = {}) {
   const b = { geprueft: 0, vollstaendig: 0, offen: 0, fehler: 0 };
+  const abbruch = opt && typeof opt.abbruch === "function" ? opt.abbruch : null;
+  if (!kiStore || typeof kiStore.list !== "function") { b.fehler++; return b; }
   let blobs;
   try { ({ blobs } = await kiStore.list({ prefix: VORMERKUNG_PRAEFIX })); }
   catch { b.fehler++; return b; }
   for (const x of blobs || []) {
+    if (abbruch && abbruch()) break;
     b.geprueft++;
     let raum = null;
     try { raum = decodeURIComponent(x.key.slice(VORMERKUNG_PRAEFIX.length)); } catch { b.offen++; b.fehler++; continue; }
@@ -62,11 +77,15 @@ export async function kiLoeschungNachholen(kiStore) {
 /**
  * Datenschutzlauf der ki:*-Schlüssel: Fristen, dann Nachholen. Wirft nie.
  * @param {{ aufraeumen: () => Promise<object> }} speicher aus erzeugeErgebnisSpeicher
+ * @param {object} kiStore
+ * @param {{ abbruch?: () => boolean }} [opt]
  */
-export async function kiDatenschutzlauf(speicher, kiStore) {
+export async function kiDatenschutzlauf(speicher, kiStore, opt = {}) {
+  const abbruch = opt && typeof opt.abbruch === "function" ? opt.abbruch : null;
   let aufraeumen;
   try { aufraeumen = await speicher.aufraeumen(); } catch { aufraeumen = { modus: "?", geprueft: 0, faellig: 0, geloescht: 0, fehler: 1 }; }
+  if (abbruch && abbruch()) return { aufraeumen, nachholen: { geprueft: 0, vollstaendig: 0, offen: 0, fehler: 0 } };
   let nachholen;
-  try { nachholen = await kiLoeschungNachholen(kiStore); } catch { nachholen = { geprueft: 0, vollstaendig: 0, offen: 0, fehler: 1 }; }
+  try { nachholen = await kiLoeschungNachholen(kiStore, opt); } catch { nachholen = { geprueft: 0, vollstaendig: 0, offen: 0, fehler: 1 }; }
   return { aufraeumen, nachholen };
 }
