@@ -148,6 +148,16 @@ function starteOcrLoopback() {
 
   const server = http.createServer((req, res) => {
     req.on("error", () => {});
+    if (req.method === "GET" && req.url === "/health") {
+      req.resume();
+      const body = JSON.stringify({ ok: true });
+      res.writeHead(200, {
+        "content-type": "application/json",
+        "content-length": String(Buffer.byteLength(body)),
+      });
+      res.end(body);
+      return;
+    }
     if (req.method === "POST" && req.url === "/ocr") {
       anfragen += 1;
       req.resume();

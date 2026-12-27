@@ -65,6 +65,7 @@ import {
   pruefeAltplanPlausibilitaet,
   LokaleVerarbeitungFehler,
 } from "../lib/intelligence/lokal-dokument/pipeline.mjs";
+import { ocrGesundHttpPruefen } from "../lib/intelligence/lokal-dokument/sidecar.mjs";
 import { erzeugeSpeicherAttrappe } from "../lib/intelligence/quarantaene/speicher.mjs";
 
 /** Harte Freigabekonstante für das alte externe Upload-Tor: Vorgabe AUS (404). */
@@ -244,36 +245,6 @@ function tcpClamavPing({ host, port, fristMs }) {
   });
 }
 
-/** Nur lesender TCP-Erreichbarkeitstest gegen die intern validierte OCR-Sidecar-Adresse. */
-function tcpErreichbarProbe({ host, port, fristMs }) {
-  return new Promise((resolve) => {
-    let abgeschlossen = false;
-    let socket = null;
-    const timer = setTimeout(() => beende(false, SIDECAR_CODES.FRIST), fristMs);
-    if (typeof timer.unref === "function") timer.unref();
-
-    const beende = (erreichbar, code) => {
-      if (abgeschlossen) return;
-      abgeschlossen = true;
-      clearTimeout(timer);
-      if (socket) socket.destroy();
-      resolve(Object.freeze({ erreichbar, code }));
-    };
-
-    try {
-      socket = net.createConnection({ host, port });
-    } catch {
-      beende(false, SIDECAR_CODES.NICHT_ERREICHBAR);
-      return;
-    }
-    socket.setTimeout(fristMs);
-    socket.on("timeout", () => beende(false, SIDECAR_CODES.FRIST));
-    socket.on("error", () => beende(false, SIDECAR_CODES.NICHT_ERREICHBAR));
-    socket.on("close", () => beende(false, SIDECAR_CODES.NICHT_ERREICHBAR));
-    socket.on("connect", () => beende(true, null));
-  });
-}
-
 /**
  * Erzeugt eine rein lesende Standard-Statussonde für die konfigurierten Sidecars.
  * Liefert ausschließlich Booleans, feste Codes (`SIDECAR_CODES`) und den festen
@@ -288,17 +259,8 @@ function erzeugeSidecarStatusProbe(konfig, fristMs = SIDECAR_SONDE_FRIST_MS) {
         erreichbar: false,
         code: k.clamavFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : SIDECAR_CODES.NICHT_KONFIGURIERT,
       }));
-    let ocrZiel = null;
-    if (k.ocrKonfiguriert && k.ocrUrl) {
-      try {
-        const parsed = new URL(k.ocrUrl);
-        ocrZiel = { host: parsed.hostname, port: parsed.port ? Number(parsed.port) : 80 };
-      } catch {
-        ocrZiel = null;
-      }
-    }
-    const ocrTask = ocrZiel
-      ? tcpErreichbarProbe({ host: ocrZiel.host, port: ocrZiel.port, fristMs })
+    const ocrTask = k.ocrKonfiguriert && k.ocrHealthUrl
+      ? ocrGesundHttpPruefen({ url: k.ocrHealthUrl, fristMs })
       : Promise.resolve(Object.freeze({
         erreichbar: false,
         code: k.ocrKonfiguriert ? SIDECAR_CODES.UNGUELTIGES_ZIEL
@@ -675,6 +637,14 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         const ocrCode = rohProbe && Object.hasOwn(rohProbe, "ocrCode")
           ? sidecarCodeSauber(rohProbe.ocrCode)
           : (ocrFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : (ocrKonfiguriert ? null : SIDECAR_CODES.NICHT_KONFIGURIERT));
+        const lokalClamavAktiv = Boolean(
+          lokalModus
+          && aktiviert
+          && clamavKonfiguriert
+          && !clamavFehler
+          && clamavErreichbar,
+        );
+        const lokalPruefart = lokalClamavAktiv ? "clamav_sidecar" : PRUEFART_LOKAL_STRUKTUR;
         const sidecar = {
           konfiguriert: sidecarKonfiguriert,
           clamavKonfiguriert,
@@ -682,7 +652,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           clamavFehler,
           ocrFehler,
           rueckfallPruefart: PRUEFART_LOKAL_STRUKTUR,
-          clamavAktiv: false,
+          clamavAktiv: lokalClamavAktiv,
           clamavErreichbar,
           ocrErreichbar,
           clamavCode,
@@ -696,7 +666,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         if (!dsfaFreigabe) offeneTore.push(EXTERN_GATES_F7B.dsfa);
         if (!ocrBereit && !lokalBereit) offeneTore.push(EXTERN_GATES_F7B.visionBe02);
         const pruefart = lokalModus
-          ? PRUEFART_LOKAL_STRUKTUR
+          ? lokalPruefart
           : (scannerBereit ? "daemon" : "nicht_verbunden");
         const lokaleVerarbeitungInfo = lokalModus
           ? {
@@ -706,8 +676,8 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             monatsbudget: 0,
             zustand: aktiviert ? "bereit" : "gesperrt",
             bereit: aktiviert,
-            pruefart: PRUEFART_LOKAL_STRUKTUR,
-            clamavAktiv: false,
+            pruefart: lokalPruefart,
+            clamavAktiv: lokalClamavAktiv,
             externeKi: false,
           }
           : lokalSt;
@@ -722,7 +692,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           keineExterneUebertragung: true,
           monatsbudget: 0,
           pruefart,
-          clamavAktiv: false,
+          clamavAktiv: lokalClamavAktiv,
           erlaubteTypen: Object.keys(lokalModus ? LOKAL_DATEITYPEN : DATEITYPEN),
           maxBytes: grenzen.bytesMax,
           schalterAn: dienstSt.schalterAn,
@@ -732,7 +702,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           dsfaLokalVorbehalt,
           dsfaHinweis,
           scannerKonfiguriert: lokalModus ? true : (dienstSt.scannerKonfiguriert && scannerBereit),
-          scannerStatus: lokalModus ? PRUEFART_LOKAL_STRUKTUR : scanSt.zustand,
+          scannerStatus: lokalModus ? lokalPruefart : scanSt.zustand,
           schwaerzerKonfiguriert: lokalModus ? true : dienstSt.schwaerzerKonfiguriert,
           schwaerzerStatus: lokalModus ? "lokal_text" : dienstSt.schwaerzerStatus,
           ocrStatus: ocrSt.zustand,

@@ -24,6 +24,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
+import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -92,9 +93,15 @@ function starteFakeClamd({ pingAntwort = "PONG\0", instreamAntwort = () => "stre
 
 function starteFakeTcpPort() {
   return new Promise((resolve) => {
-    const srv = net.createServer((sock) => {
-      sock.on("error", () => {});
-      sock.end();
+    const srv = http.createServer((req, res) => {
+      req.resume();
+      if (req.method === "GET" && req.url === "/health") {
+        res.writeHead(200, { "content-type": "application/json", connection: "close" });
+        res.end('{"ok":true}');
+        return;
+      }
+      res.writeHead(404, { connection: "close" });
+      res.end();
     });
     merkeServer(srv);
     srv.listen(0, "127.0.0.1", () => {
