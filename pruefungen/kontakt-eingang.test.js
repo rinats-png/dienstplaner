@@ -293,10 +293,10 @@ describe("Website und Betriebsunterlagen", () => {
     expect(d).toMatch(/Ist keine E-Mail-Zustellung eingerichtet/);
     expect(d).toMatch(/höchstens 30 Tage/);
   });
-  it("Caddy-Variante mit Kontaktweg: genau zwei Pfade, Größengrenze, eine Adresse als X-Forwarded-For, Rest statisch, nur Vorlage", async () => {
+  it("Caddy-Variante mit Kontaktweg: genau drei Pfade, Größengrenze, eine Adresse als X-Forwarded-For, Rest statisch, nur Vorlage", async () => {
     const c = await lies("deploy/website/centric-dienstplanung.de.kontakt.caddy");
     const code = c.split("\n").filter((z) => !z.trim().startsWith("#")).join("\n");
-    expect(code).toMatch(/@kontakt path \/api\/kontakt \/api\/kontakt\/marke/);
+    expect(code).toMatch(/@kontakt path \/api\/kontakt \/api\/kontakt\/marke \/api\/kontakt\/quittung\s*$/m);
     expect((code.match(/reverse_proxy/g) || [])).toHaveLength(1);
     expect(code).toMatch(/reverse_proxy centric-dp-web:3000/);
     expect(code).toMatch(/max_size 16KB/);

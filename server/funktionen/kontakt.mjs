@@ -129,8 +129,8 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
 
     const k = kennung(req, null);
     if (pfad === "/api/kontakt/quittung") {
-      /* Eigener Token-Verifizierungs-Zähler (`verifizieren`: 30 / 10 Min.), damit Einlösungen nie das 5/h-Mail-Limit verbrauchen. */
-      const bq = await bremse("verifizieren", k, null, { nurHerkunft: true });
+      /* Eigener, fail-closed Zähler (`kontakt-quittung`: 30 / 10 Min.), getrennt von `kontakt` (5/h) und `verifizieren`. */
+      const bq = await bremse("kontakt-quittung", k, null, { nurHerkunft: true });
       if (!bq.frei) {
         await protokoll("kontakt", k, "gebremst", bq.grund);
         const wartet = Number(bq.wartet) || 60;
@@ -219,9 +219,14 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
         return antwort({ ok: false, fehler: "versand", hinweis: HINWEIS_VERSAND }, 502, origin);
       }
       const quittung = quittungAusstellen(p.daten.anliegen, "gespeichert");
-      if (!quittung) return antwort({ ok: false, fehler: "versand", hinweis: HINWEIS_VERSAND }, 502, origin);
       await protokoll("kontakt", k, "gespeichert", p.daten.anliegen);
-      return antwort({ ok: true, zustellung: "gespeichert", anliegen: p.daten.anliegen, quittung, hinweis: HINWEIS_GESPEICHERT }, 200, origin);
+      return antwort({
+        ok: true,
+        zustellung: "gespeichert",
+        anliegen: p.daten.anliegen,
+        ...(quittung ? { quittung } : {}),
+        hinweis: HINWEIS_GESPEICHERT,
+      }, 200, origin);
     }
     if (!r || !r.ok) {
       markeFreigeben(d.marke);
@@ -229,9 +234,14 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
       return antwort({ ok: false, fehler: "versand", hinweis: HINWEIS_VERSAND }, 502, origin);
     }
     const quittung = quittungAusstellen(p.daten.anliegen, "zugestellt");
-    if (!quittung) return antwort({ ok: false, fehler: "versand", hinweis: HINWEIS_VERSAND }, 502, origin);
     await protokoll("kontakt", k, "zugestellt", p.daten.anliegen);
-    return antwort({ ok: true, zustellung: "zugestellt", anliegen: p.daten.anliegen, quittung, hinweis: HINWEIS_ERFOLG }, 200, origin);
+    return antwort({
+      ok: true,
+      zustellung: "zugestellt",
+      anliegen: p.daten.anliegen,
+      ...(quittung ? { quittung } : {}),
+      hinweis: HINWEIS_ERFOLG,
+    }, 200, origin);
   };
 }
 

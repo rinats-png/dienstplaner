@@ -275,9 +275,26 @@
     }
   }
 
+  var SERVER_ZUSTELLUNGEN = ["zugestellt", "gespeichert"];
+
   function setDankeLeer(titel, leer, ok) {
     if (titel) titel.textContent = "Keine aktuelle Anfrage übermittelt.";
     if (leer) leer.hidden = false;
+    if (ok) ok.hidden = true;
+  }
+
+  function setDankeChecking(titel, leer, ok) {
+    if (titel) titel.textContent = "Bestätigung wird geprüft …";
+    if (leer) leer.hidden = true;
+    if (ok) ok.hidden = true;
+  }
+
+  function setDankeTransient(titel, leer, ok) {
+    if (titel) {
+      titel.textContent = "Ihre Anfrage wurde bereits übermittelt; der Bestätigungsstatus konnte gerade nicht geladen werden. "
+        + "Bitte senden Sie das Formular nicht erneut ab — laden Sie diese Seite innerhalb von 5 Minuten erneut.";
+    }
+    if (leer) leer.hidden = true;
     if (ok) ok.hidden = true;
   }
 
@@ -291,15 +308,17 @@
     }
     var zWeiter = document.getElementById("danke-zustellung-weitergeleitet");
     var zZwischen = document.getElementById("danke-zustellung-zwischengespeichert");
-    var gespeichert = receipt.z === "zwischengespeichert" || receipt.z === "gespeichert" || receipt.z === "ablage";
+    var gespeichert = receipt.z === "gespeichert";
     if (zWeiter) zWeiter.hidden = gespeichert;
     if (zZwischen) zZwischen.hidden = !gespeichert;
   }
 
+  /* Serverseitige Einmal-Entwertung (M02). Hinweis: Offene 5-Min.-Quittungen liegen nur im Arbeitsspeicher;
+     ein Server-Neustart verwirft sie fail-closed (keine Doppel-Conversion, keine unbestätigte Anzeige). */
   function consumeServerReceipt(container, receipt, onDone) {
     var fetchFn = typeof fetch === "function" ? fetch : (window && typeof window.fetch === "function" ? window.fetch : null);
     if (!receipt || !fetchFn) {
-      onDone(null);
+      onDone({ status: "transient", receipt: null });
       return;
     }
     var ziel = container.getAttribute("data-quittung-ziel") || "/api/kontakt/quittung";
@@ -313,29 +332,47 @@
         keepalive: true
       })).then(function (res) {
         resStatus = res ? res.status : 0;
-        if (!res || !res.ok) return null;
-        return res.json ? res.json() : null;
-      }).then(function (data) {
-        if (!data || data.ok !== true || data.consumed !== true ||
-            typeof data.anliegen !== "string" || ALL_ANLIEGEN.indexOf(data.anliegen) < 0) {
-          if (resStatus === 400 || resStatus === 404) storageRemove("sessionStorage", RECEIPT_KEY);
-          onDone(null);
-          return;
+        if (!res || !res.ok) {
+          if (resStatus === 400 || resStatus === 404) {
+            storageRemove("sessionStorage", RECEIPT_KEY);
+            onDone({ status: "rejected", receipt: null });
+          } else {
+            onDone({ status: "transient", receipt: null });
+          }
+          return null;
         }
-        storageRemove("sessionStorage", RECEIPT_KEY);
-        onDone({
-          q: receipt.q,
-          a: data.anliegen,
-          z: typeof data.zustellung === "string" ? data.zustellung : receipt.z,
-          ts: receipt.ts,
-          c: receipt.c,
-          consentAtSubmit: receipt.consentAtSubmit
+        if (typeof res.json !== "function") {
+          onDone({ status: "transient", receipt: null });
+          return null;
+        }
+        return Promise.resolve(res.json()).then(function (data) {
+          if (!data || data.ok !== true || data.consumed !== true ||
+              typeof data.anliegen !== "string" || ALL_ANLIEGEN.indexOf(data.anliegen) < 0 ||
+              typeof data.zustellung !== "string" || SERVER_ZUSTELLUNGEN.indexOf(data.zustellung) < 0) {
+            storageRemove("sessionStorage", RECEIPT_KEY);
+            onDone({ status: "rejected", receipt: null });
+            return;
+          }
+          storageRemove("sessionStorage", RECEIPT_KEY);
+          onDone({
+            status: "ok",
+            receipt: {
+              q: receipt.q,
+              a: data.anliegen,
+              z: data.zustellung,
+              ts: receipt.ts,
+              c: receipt.c,
+              consentAtSubmit: receipt.consentAtSubmit
+            }
+          });
+        }, function () {
+          onDone({ status: "transient", receipt: null });
         });
       }).catch(function () {
-        onDone(null);
+        onDone({ status: "transient", receipt: null });
       });
     } catch (e) {
-      onDone(null);
+      onDone({ status: "transient", receipt: null });
     }
   }
 
@@ -345,17 +382,21 @@
     var titel = document.getElementById("danke-titel");
     var leer = document.getElementById("danke-leer");
     var ok = document.getElementById("danke-ok");
-    /* Fail-closed: Bestätigung erst nach bestätigter serverseitiger Einmal-Entwertung zeigen. */
-    setDankeLeer(titel, leer, ok);
     var receipt = readReceipt();
-    if (!receipt) return;
-    consumeServerReceipt(container, receipt, function (verified) {
-      if (!verified) {
-        setDankeLeer(titel, leer, ok);
+    if (!receipt) {
+      setDankeLeer(titel, leer, ok);
+      return;
+    }
+    /* Während der laufenden Prüfung neutralen Wartezustand zeigen (kein Flackern von „Keine aktuelle Anfrage“). */
+    setDankeChecking(titel, leer, ok);
+    consumeServerReceipt(container, receipt, function (result) {
+      if (!result || result.status !== "ok" || !result.receipt) {
+        if (result && result.status === "transient") setDankeTransient(titel, leer, ok);
+        else setDankeLeer(titel, leer, ok);
         return;
       }
-      applyDankeVerified(container, titel, leer, ok, verified);
-      if (typeof onVerified === "function") onVerified(verified);
+      applyDankeVerified(container, titel, leer, ok, result.receipt);
+      if (typeof onVerified === "function") onVerified(result.receipt);
     });
   }
 

@@ -649,6 +649,26 @@ describe("W-WEB-03: Consent-Banner, Basic Consent Mode V2 & Conversion-Engine", 
       expect(ss1.getItem("centric_anfrage_quittung")).toBeNull();
       expect(JSON.parse(ss1.getItem("centric_ads_fired"))).toEqual([q]);
 
+      // 1b. Während des laufenden Fetch: neutraler Prüfzustand (kein Flackern von „Keine aktuelle Anfrage“)
+      let resolvePending;
+      const pendingEnv = runConsentEngine(adsCfg, consentJs, {
+        danke: true,
+        nowMs: now,
+        localStorage: makeStorage({ initial: { centric_consent_v1: validConsent } }),
+        sessionStorage: makeStorage({
+          initial: {
+            centric_anfrage_quittung: JSON.stringify({ q: "quittung_pending_1234567890", a: "vorfuehrung", z: "weitergeleitet", ts: now - 1000, c: false, consentAtSubmit: true }),
+          },
+        }),
+        fetchImpl: () => new Promise((r) => { resolvePending = r; }),
+      });
+      expect(pendingEnv.doc.getElementById("danke-titel").textContent).toBe("Bestätigung wird geprüft …");
+      expect(pendingEnv.doc.getElementById("danke-leer").hidden).toBe(true);
+      expect(pendingEnv.doc.getElementById("danke-ok").hidden).toBe(true);
+      resolvePending({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, consumed: true, anliegen: "vorfuehrung", zustellung: "zugestellt" }) });
+      await flushMicrotasks();
+      expect(pendingEnv.doc.getElementById("danke-ok").hidden).toBe(false);
+
       // 2. Reload / 2. Versuch mit derselben Quittung -> Server 404, fail-closed, 0 Conversions
       const ssReplay = makeStorage({
         initial: {
@@ -665,26 +685,96 @@ describe("W-WEB-03: Consent-Banner, Basic Consent Mode V2 & Conversion-Engine", 
       expect(ssReplay.getItem("centric_anfrage_quittung")).toBeNull();
       expect(envReload.win.dataLayer.map((a) => Array.from(a)).filter((a) => a[0] === "event")).toEqual([]);
 
-      // 2b. Fail-closed bei consumed!==true, fehlendem fetch oder Netzwerkfehler -> keine Anzeige, keine Conversion
-      for (const badFetch of [
+      // 2b. Manipuliertes sessionStorage (support als vorfuehrung getarnt) -> Server erzwingt support, 0 Conversions
+      const serverTokensTamper = new Map([["quittung_tamper_1234567890", { anliegen: "support", zustellung: "zugestellt" }]]);
+      const envTamper = runConsentEngine(adsCfg, consentJs, {
+        danke: true, nowMs: now,
+        localStorage: makeStorage({ initial: { centric_consent_v1: validConsent } }),
+        sessionStorage: makeStorage({
+          initial: {
+            centric_anfrage_quittung: JSON.stringify({ q: "quittung_tamper_1234567890", a: "vorfuehrung", z: "weitergeleitet", ts: now - 1000, c: false, consentAtSubmit: true }),
+          },
+        }),
+        fetchImpl: makeConsumeFetch(serverTokensTamper),
+      });
+      await flushMicrotasks();
+      expect(envTamper.doc.querySelector('[data-danke-art="support"]').hidden).toBe(false);
+      expect(envTamper.doc.querySelector('[data-danke-art="vorfuehrung"]').hidden).toBe(true);
+      expect(envTamper.win.dataLayer.map((a) => Array.from(a)).filter((a) => a[0] === "event")).toEqual([]);
+
+      // 2c. Transiente Fehler (429/500/502/Netzwerk/fehlendes fetch): sessionStorage bleibt erhalten, ehrlicher Hinweis, 0 Conversions
+      for (const transientFetch of [
         undefined,
         () => Promise.reject(new Error("offline")),
-        () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, consumed: false, anliegen: "vorfuehrung" }) }),
+        () => Promise.resolve({ ok: false, status: 429, json: () => Promise.resolve({ ok: false }) }),
+        () => Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({ ok: false }) }),
+        () => Promise.resolve({ ok: false, status: 502, json: () => Promise.resolve({ ok: false }) }),
       ]) {
-        const envFail = runConsentEngine(adsCfg, consentJs, {
+        const ssTr = makeStorage({
+          initial: {
+            centric_anfrage_quittung: JSON.stringify({ q: "quittung_transient_1234567", a: "vorfuehrung", z: "weitergeleitet", ts: now - 1000, c: false, consentAtSubmit: true }),
+          },
+        });
+        const envTr = runConsentEngine(adsCfg, consentJs, {
+          danke: true, nowMs: now,
+          localStorage: makeStorage({ initial: { centric_consent_v1: validConsent } }),
+          sessionStorage: ssTr,
+          fetchImpl: transientFetch,
+        });
+        await flushMicrotasks();
+        expect(envTr.doc.getElementById("danke-ok").hidden).toBe(true);
+        expect(envTr.doc.getElementById("danke-leer").hidden).toBe(true);
+        expect(envTr.doc.getElementById("danke-titel").textContent).toMatch(/nicht erneut ab.*5 Minuten/i);
+        expect(ssTr.getItem("centric_anfrage_quittung")).not.toBeNull();
+        expect(envTr.win.dataLayer.map((a) => Array.from(a)).filter((a) => a[0] === "event")).toEqual([]);
+      }
+
+      // 2d. Ungültige Server-Antwort (consumed:false, ungültiges anliegen/zustellung) -> sessionStorage gelöscht, #danke-leer, 0 Conversions
+      for (const badBody of [
+        { ok: true, consumed: false, anliegen: "vorfuehrung", zustellung: "zugestellt" },
+        { ok: true, consumed: true, anliegen: "evil", zustellung: "zugestellt" },
+        { ok: true, consumed: true, anliegen: "vorfuehrung", zustellung: "unbekannt" },
+        { ok: true, consumed: true, anliegen: "vorfuehrung" },
+      ]) {
+        const ssBad = makeStorage({
+          initial: {
+            centric_anfrage_quittung: JSON.stringify({ q: "quittung_badbody_123456789", a: "vorfuehrung", z: "weitergeleitet", ts: now - 1000, c: false, consentAtSubmit: true }),
+          },
+        });
+        const envBad = runConsentEngine(adsCfg, consentJs, {
+          danke: true, nowMs: now,
+          localStorage: makeStorage({ initial: { centric_consent_v1: validConsent } }),
+          sessionStorage: ssBad,
+          fetchImpl: () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(badBody) }),
+        });
+        await flushMicrotasks();
+        expect(envBad.doc.getElementById("danke-ok").hidden, JSON.stringify(badBody)).toBe(true);
+        expect(envBad.doc.getElementById("danke-leer").hidden, JSON.stringify(badBody)).toBe(false);
+        expect(ssBad.getItem("centric_anfrage_quittung"), JSON.stringify(badBody)).toBeNull();
+        expect(envBad.win.dataLayer.map((a) => Array.from(a)).filter((a) => a[0] === "event")).toEqual([]);
+      }
+
+      // 2e. GOOGLE_ADS_ENABLED=false mit gültiger Server-Einlösung: #danke-ok sichtbar, 0 Google-Script / 0 dataLayer
+      const dirOff = baue();
+      try {
+        const adsOff = readFileSync(join(dirOff, "assets", "ads-config.js"), "utf8");
+        const consentOff = readFileSync(join(dirOff, "assets", "consent-ads.js"), "utf8");
+        const serverOff = new Map([["quittung_adsoff_1234567890", { anliegen: "kontakt", zustellung: "zugestellt" }]]);
+        const envOff = runConsentEngine(adsOff, consentOff, {
           danke: true, nowMs: now,
           localStorage: makeStorage({ initial: { centric_consent_v1: validConsent } }),
           sessionStorage: makeStorage({
             initial: {
-              centric_anfrage_quittung: JSON.stringify({ q: "quittung_failclosed_123456", a: "vorfuehrung", z: "weitergeleitet", ts: now - 1000, c: false, consentAtSubmit: true }),
+              centric_anfrage_quittung: JSON.stringify({ q: "quittung_adsoff_1234567890", a: "kontakt", z: "weitergeleitet", ts: now - 1000, c: false, consentAtSubmit: true }),
             },
           }),
-          fetchImpl: badFetch,
+          fetchImpl: makeConsumeFetch(serverOff),
         });
         await flushMicrotasks();
-        expect(envFail.doc.getElementById("danke-ok").hidden).toBe(true);
-        expect(envFail.win.dataLayer.map((a) => Array.from(a)).filter((a) => a[0] === "event")).toEqual([]);
-      }
+        expect(envOff.doc.getElementById("danke-ok").hidden).toBe(false);
+        expect(envOff.doc.getElementById("centric-gtag-js")).toBeNull();
+        expect(envOff.win.dataLayer).toBeUndefined();
+      } finally { rmSync(dirOff, { recursive: true, force: true }); }
 
       // 3. Support -> 0 Conversions, aber Bestätigung + zwischengespeichert sichtbar
       const serverTokensSup = new Map([["quittung_support_123456789", { anliegen: "support", zustellung: "gespeichert" }]]);

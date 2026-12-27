@@ -195,6 +195,78 @@ describe("E-10 Kontakt: Schalter, Herkunft, CORS", () => {
     expect(K.quittungEinloesen(tokens[4], t0 + 1000)).toBeNull();
     expect(K.quittungEinloesen(tokens.at(-1), t0 + 1000)).toEqual({ anliegen: "kontakt", zustellung: "zugestellt" });
     K.quittungenLeeren();
+
+    /* 0 PII in Map-Werten & keine Cleanup-Arbeit bei ungültigem Token-Format */
+    const tVal = K.quittungAusstellen("kontakt", "zugestellt", t0);
+    expect(K.quittungEintragWerte()).toEqual([{ anliegen: "kontakt", zustellung: "zugestellt", bis: t0 + K.QUITTUNG_TTL_MS }]);
+    expect(K.quittungEinloesen("ungueltig", t0 + K.QUITTUNG_TTL_MS + 1)).toBeNull();
+    expect(K.quittungenAnzahl()).toBe(1); // Format-Check vor Cleanup!
+    expect(K.quittungEinloesen(tVal, t0 + K.QUITTUNG_TTL_MS + 1)).toBeNull();
+    expect(K.quittungenAnzahl()).toBe(0);
+
+    /* Schalter aus -> 404 auf /api/kontakt/quittung */
+    process.env.CENTRIC_KONTAKTFORMULAR = "false";
+    expect((await anfrage({ quittung: "0".repeat(32) }, { pfad: "/api/kontakt/quittung" })).status).toBe(404);
+    process.env.CENTRIC_KONTAKTFORMULAR = "true";
+
+    /* Fehlender Origin & Origin "null" -> 403 ohne CORS */
+    const noOrig = await anfrage({ quittung: "0".repeat(32) }, { pfad: "/api/kontakt/quittung", origin: null });
+    expect(noOrig.status).toBe(403);
+    expect(noOrig.a.headers.get("access-control-allow-origin")).toBeNull();
+    const nullOrig = await anfrage({ quittung: "0".repeat(32) }, { pfad: "/api/kontakt/quittung", origin: "null" });
+    expect(nullOrig.status).toBe(403);
+    expect(nullOrig.a.headers.get("access-control-allow-origin")).toBeNull();
+
+    /* 400 (kaputtes JSON) & 413 (zu großer Rumpf) + no-store/CORS-Kopfzeilen */
+    const badJson = await anfrage(null, { pfad: "/api/kontakt/quittung", roh: "{kaputt" });
+    expect(badJson.status).toBe(400);
+    expect(badJson.a.headers.get("cache-control")).toBe("no-store");
+    expect(badJson.a.headers.get("access-control-allow-origin")).toBe(WEBSITE);
+    expect(badJson.a.headers.get("vary")).toMatch(/Origin/);
+    const big = await anfrage(null, { pfad: "/api/kontakt/quittung", roh: JSON.stringify({ quittung: "a".repeat(17000) }) });
+    expect(big.status).toBe(413);
+    expect(big.a.headers.get("cache-control")).toBe("no-store");
+
+    /* Parallele Doppeleinlösung (Promise.all): exakt 1× 200 consumed:true, 1× 404 consumed:false */
+    const rp = await senden(VORFUEHRUNG);
+    const qp = rp.daten.quittung;
+    const [p1, p2] = await Promise.all([
+      anfrage({ quittung: qp }, { pfad: "/api/kontakt/quittung" }),
+      anfrage({ quittung: qp }, { pfad: "/api/kontakt/quittung" }),
+    ]);
+    expect([p1.status, p2.status].sort((a, b) => a - b)).toEqual([200, 404]);
+    const okResp = p1.status === 200 ? p1 : p2;
+    const failResp = p1.status === 404 ? p1 : p2;
+    expect(okResp.daten).toEqual({ ok: true, consumed: true, anliegen: "vorfuehrung", zustellung: "zugestellt" });
+    expect(okResp.a.headers.get("cache-control")).toBe("no-store");
+    expect(okResp.a.headers.get("access-control-allow-origin")).toBe(WEBSITE);
+    expect(failResp.daten.consumed).toBe(false);
+
+    /* zustellung: "gespeichert" (ohne Postfach) wird unverfälscht zurückgegeben */
+    const altPostfach = process.env.CENTRIC_KONTAKT_POSTFACH;
+    delete process.env.CENTRIC_KONTAKT_POSTFACH;
+    const rs = await senden(KONTAKT);
+    expect(rs.status).toBe(200);
+    expect(rs.daten.zustellung).toBe("gespeichert");
+    const es = await anfrage({ quittung: rs.daten.quittung }, { pfad: "/api/kontakt/quittung" });
+    expect(es.status).toBe(200);
+    expect(es.daten).toEqual({ ok: true, consumed: true, anliegen: "kontakt", zustellung: "gespeichert" });
+    process.env.CENTRIC_KONTAKT_POSTFACH = altPostfach;
+
+    /* 429-Isolation: kontakt-quittung (30/10min) blockiert weder POST /api/kontakt noch verifizieren */
+    const { bremse } = await import("../server/lib/schutz.mjs");
+    const isoIp = eigeneHerkunft();
+    const { kennung } = await import("../server/lib/schutz.mjs");
+    for (let i = 0; i < 30; i++) {
+      expect((await anfrage({ quittung: "0".repeat(32) }, { pfad: "/api/kontakt/quittung", herkunft: isoIp })).status).toBe(404);
+    }
+    const q429 = await anfrage({ quittung: "0".repeat(32) }, { pfad: "/api/kontakt/quittung", herkunft: isoIp });
+    expect(q429.status).toBe(429);
+    expect(q429.a.headers.get("cache-control")).toBe("no-store");
+    expect(q429.a.headers.get("access-control-allow-origin")).toBe(WEBSITE);
+    expect((await senden(KONTAKT, { herkunft: isoIp })).status).toBe(200);
+    const kIso = kennung(new Request("http://127.0.0.1:3000/x", { headers: { "x-forwarded-for": isoIp } }), null);
+    expect((await bremse("verifizieren", kIso, null, { nurHerkunft: true })).frei).toBe(true);
   });
 });
 

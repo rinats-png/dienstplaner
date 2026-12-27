@@ -233,7 +233,8 @@ export const QUITTUNG_MAX_EINTRAEGE = 500;
 const QUITTUNG_MUSTER = /^[0-9a-f]{32}$/;
 const QUITTUNG_ZUSTELLUNGEN = new Set(["zugestellt", "gespeichert"]);
 
-/* Schlüssel ist der SHA-256-Prüfwert des Tokens; Wert enthält ausschließlich { anliegen, zustellung, bis } (0 PII). */
+/* Schlüssel ist der SHA-256-Prüfwert des Tokens; Wert enthält ausschließlich { anliegen, zustellung, bis } (0 PII).
+   In-Memory-Speicher: ein Server-Neustart verwirft offene 5-Min.-Quittungen fail-closed (keine Doppel-Einlösung). */
 const quittungen = new Map();
 
 function quittungenAufraeumen(jetztMs) {
@@ -263,8 +264,8 @@ export function quittungAusstellen(anliegen, zustellung, jetztMs = Date.now()) {
 /** Löst eine Einmal-Quittung synchron ein und löscht sie sofort (1. Aufruf gültig, jeder weitere null).
  *  @param {unknown} token @param {number} [jetztMs] */
 export function quittungEinloesen(token, jetztMs = Date.now()) {
-  quittungenAufraeumen(jetztMs);
   if (typeof token !== "string" || !QUITTUNG_MUSTER.test(token)) return null;
+  quittungenAufraeumen(jetztMs);
   const schluessel = quittungHash(token);
   const eintrag = quittungen.get(schluessel);
   if (!eintrag || eintrag.bis <= jetztMs) return null;
@@ -280,3 +281,6 @@ export const quittungenLeeren = () => { quittungen.clear(); };
 
 /** Prüfschlüssel für Tests, ob kein Klartext-Token und keine PII gespeichert sind. */
 export const quittungSchluesselListe = () => [...quittungen.keys()];
+
+/** Gespeicherte Metadaten-Werte für 0-PII-Prüfungen in Tests. */
+export const quittungEintragWerte = () => [...quittungen.values()];
