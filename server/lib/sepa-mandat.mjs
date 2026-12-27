@@ -1744,19 +1744,23 @@ export function sepaPain008StrukturPruefen(xml) {
   const grp = grpMatches.length === 1 ? grpMatches[0][1] : "";
   const pmt = pmtMatches.length === 1 ? pmtMatches[0][1] : "";
 
-  for (const [label, re] of [
+  /** @type {Array<[string, RegExp]>} */
+  const grpFelder = [
     ["GrpHdr/MsgId", /<MsgId>([^<]*)<\/MsgId>/g],
     ["GrpHdr/InitgPty/Nm", /<InitgPty>\s*<Nm>([^<]*)<\/Nm>/g],
-  ]) {
+  ];
+  for (const [label, re] of grpFelder) {
     const hits = [...grp.matchAll(re)];
     if (hits.some((h) => h[1].trim() === "")) {
       maengel.push(`${label} darf nicht leer oder nur Leerzeichen sein.`);
     }
   }
-  for (const [label, re] of [
+  /** @type {Array<[string, RegExp]>} */
+  const pmtFelder = [
     ["PmtInf/PmtInfId", /<PmtInfId>([^<]*)<\/PmtInfId>/g],
     ["PmtInf/Cdtr/Nm", /<Cdtr>\s*<Nm>([^<]*)<\/Nm>/g],
-  ]) {
+  ];
+  for (const [label, re] of pmtFelder) {
     const hits = [...pmt.matchAll(re)];
     if (hits.some((h) => h[1].trim() === "")) {
       maengel.push(`${label} darf nicht leer oder nur Leerzeichen sein.`);
