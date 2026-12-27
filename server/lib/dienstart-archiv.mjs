@@ -59,24 +59,34 @@ export function archivAngleichen(bestand, vorher, o) {
       if (!objekt(d)) continue;
       const g = alt.get(String(d.id)) || null;
       const archivWeg = hat(d, "archiviert") && d.archiviert !== true;
-      const verlauf = g && Array.isArray(g.archivVerlauf) ? [...g.archivVerlauf] : [];
-      if (archiviert(d) !== archiviert(g))
-        verlauf.push({ aktion: archiviert(d) ? "archiviert" : "reaktiviert", am: o.am, von: o.von === undefined || o.von === null ? null : String(o.von).slice(0, 40) });
-      const neuVerlauf = verlauf.length ? verlauf.slice(-ARCHIV_VERLAUF_MAX) : null;
+      const archivGeaendertHier = archiviert(d) !== archiviert(g);
+      const gVerlauf = g && Array.isArray(g.archivVerlauf) ? g.archivVerlauf : null;
+      const kurzDirekt = !archivGeaendertHier && (!gVerlauf || gVerlauf.length <= ARCHIV_VERLAUF_MAX);
+      const neuVerlauf = kurzDirekt
+        ? (gVerlauf && gVerlauf.length ? gVerlauf : null)
+        : (() => {
+            const verlauf = gVerlauf ? [...gVerlauf] : [];
+            if (archivGeaendertHier)
+              verlauf.push({ aktion: archiviert(d) ? "archiviert" : "reaktiviert", am: o.am, von: o.von === undefined || o.von === null ? null : String(o.von).slice(0, 40) });
+            return verlauf.length ? verlauf.slice(-ARCHIV_VERLAUF_MAX) : null;
+          })();
       const verlaufGleich = neuVerlauf
         ? (Array.isArray(d.archivVerlauf) && d.archivVerlauf.length === neuVerlauf.length
-          && JSON.stringify(d.archivVerlauf) === JSON.stringify(neuVerlauf))
+          && (d.archivVerlauf === neuVerlauf
+            || d.archivVerlauf.every((el, idx) => el === neuVerlauf[idx])
+            || JSON.stringify(d.archivVerlauf) === JSON.stringify(neuVerlauf)))
         : !hat(d, "archivVerlauf");
       if (!archivWeg && verlaufGleich) continue;
+      const zielVerlauf = neuVerlauf && neuVerlauf === gVerlauf ? [...neuVerlauf] : neuVerlauf;
       if (Object.isFrozen(d)) {
         const kopie = { ...d };
         if (archivWeg) delete kopie.archiviert;
-        if (neuVerlauf) kopie.archivVerlauf = neuVerlauf; else delete kopie.archivVerlauf;
+        if (zielVerlauf) kopie.archivVerlauf = zielVerlauf; else delete kopie.archivVerlauf;
         if (!dienstartenNeu) dienstartenNeu = [...m.dienstarten];
         dienstartenNeu[di] = kopie;
       } else {
         if (archivWeg) delete d.archiviert;
-        if (neuVerlauf) d.archivVerlauf = neuVerlauf; else delete d.archivVerlauf;
+        if (zielVerlauf) d.archivVerlauf = zielVerlauf; else delete d.archivVerlauf;
       }
     }
     if (dienstartenNeu) {

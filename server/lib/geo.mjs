@@ -578,20 +578,40 @@ export function bestandEinsatzortAmFehler(altBestand, neuBestand) {
  * @param {{ nurBekannte?: boolean }} [o]
  */
 export function einsatzortAmAngleichen(bestand, vorher, { nurBekannte = false } = {}) {
-  const alt = new Map((Array.isArray(vorher && vorher.mandanten) ? vorher.mandanten : []).filter(istObjekt).map((m) => [String(m.id), m]));
-  for (const m of Array.isArray(bestand && bestand.mandanten) ? bestand.mandanten : []) {
+  if (!istObjekt(bestand) || !Array.isArray(bestand.mandanten)) return bestand;
+  const alt = new Map((Array.isArray(vorher && vorher.mandanten) ? vorher.mandanten : []).filter(istObjekt).map((m) => [m.id, m]));
+  let mandantenNeu = null;
+  for (let mi = 0; mi < bestand.mandanten.length; mi++) {
+    const m = bestand.mandanten[mi];
     if (!istObjekt(m) || m.einsatzortAm !== undefined) continue;
-    const a = alt.get(String(m.id));
-    if (!a || !hat(a, "einsatzortAm")) { delete m.einsatzortAm; continue; }
-    if (!nurBekannte || !istObjekt(a.einsatzortAm)) { m.einsatzortAm = a.einsatzortAm; continue; }
-    const personen = new Set((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => String(p.id)));
-    const orte = new Set((Array.isArray(m.einsatzorte) ? m.einsatzorte : []).filter(istObjekt).map((o) => String(o.id)));
-    m.einsatzortAm = Object.fromEntries(Object.entries(a.einsatzortAm).filter(([k, e]) => {
-      const s = einsatzortAmSchluessel(k);
-      if (!s || !personen.has(s.pid) || !istObjekt(e) || !ORT_MODI.includes(e.ortModus)) return false;
-      if (e.ortModus === "einsatzort") return typeof e.einsatzortId === "string" && orte.has(e.einsatzortId);
-      return true;
-    }));
+    const a = alt.get(m.id);
+    let hatWert = true;
+    let wert;
+    if (!a || !hat(a, "einsatzortAm")) {
+      if (!hat(m, "einsatzortAm")) continue;
+      hatWert = false;
+    } else if (!nurBekannte || !istObjekt(a.einsatzortAm)) {
+      wert = a.einsatzortAm;
+    } else {
+      const personen = new Set((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => String(p.id)));
+      const orte = new Set((Array.isArray(m.einsatzorte) ? m.einsatzorte : []).filter(istObjekt).map((o) => String(o.id)));
+      wert = Object.fromEntries(Object.entries(a.einsatzortAm).filter(([k, e]) => {
+        const s = einsatzortAmSchluessel(k);
+        if (!s || !personen.has(s.pid) || !istObjekt(e) || !ORT_MODI.includes(e.ortModus)) return false;
+        if (e.ortModus === "einsatzort") return typeof e.einsatzortId === "string" && orte.has(e.einsatzortId);
+        return true;
+      }));
+    }
+    if (hatWert && hat(m, "einsatzortAm") && m.einsatzortAm === wert) continue;
+    if (Object.isFrozen(m)) {
+      const kopie = { ...m };
+      if (hatWert) kopie.einsatzortAm = wert; else delete kopie.einsatzortAm;
+      if (!mandantenNeu) mandantenNeu = [...bestand.mandanten];
+      mandantenNeu[mi] = kopie;
+    } else {
+      if (hatWert) m.einsatzortAm = wert; else delete m.einsatzortAm;
+    }
   }
+  if (mandantenNeu) bestand.mandanten = mandantenNeu;
   return bestand;
 }

@@ -3639,15 +3639,21 @@ async function behandeln(req, context, ctx) {
               const hatNeu = Object.prototype.hasOwnProperty.call(g, NACHTRAG_FELD);
               const hatAlt = Object.prototype.hasOwnProperty.call(x, NACHTRAG_FELD);
               if (!hatNeu && !hatAlt) continue;
-              if (hatNeu && hatAlt && (x[NACHTRAG_FELD] === g[NACHTRAG_FELD]
-                || (Object.isFrozen(x) && JSON.stringify(x[NACHTRAG_FELD]) === JSON.stringify(g[NACHTRAG_FELD])))) continue;
+              const altWertN = x[NACHTRAG_FELD];
+              const neuWertN = g[NACHTRAG_FELD];
+              const gleichListeN = Array.isArray(altWertN) && Array.isArray(neuWertN)
+                && altWertN.length === neuWertN.length
+                && altWertN.every((el, idx) => el === neuWertN[idx]);
+              if (hatNeu && hatAlt && (altWertN === neuWertN
+                || gleichListeN
+                || (Object.isFrozen(x) && JSON.stringify(altWertN) === JSON.stringify(neuWertN)))) continue;
               if (Object.isFrozen(x)) {
                 const kopie = { ...x };
-                if (hatNeu) kopie[NACHTRAG_FELD] = g[NACHTRAG_FELD]; else delete kopie[NACHTRAG_FELD];
+                if (hatNeu) kopie[NACHTRAG_FELD] = neuWertN; else delete kopie[NACHTRAG_FELD];
                 if (!mandantenNNeu) mandantenNNeu = [...zuSchreiben.mandanten];
                 mandantenNNeu[miN] = kopie;
               } else {
-                if (hatNeu) x[NACHTRAG_FELD] = g[NACHTRAG_FELD]; else delete x[NACHTRAG_FELD];
+                if (hatNeu) x[NACHTRAG_FELD] = neuWertN; else delete x[NACHTRAG_FELD];
               }
             }
           }
