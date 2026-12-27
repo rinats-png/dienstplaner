@@ -444,7 +444,7 @@ function umschlagGefrorenMerken(umschlag) {
 
 async function geteiltNachSchreiben(datei, etag, metadata, daten, inhaltText, folge) {
   if (geteiltFolge.get(datei) !== folge) return;
-  const { inhalt, bytes } = await sha256TextAsync(inhaltText, { mitBytes: true });
+  const { inhalt, bytes } = /** @type {{ inhalt: string, bytes: number }} */ (await sha256TextAsync(inhaltText, { mitBytes: true }));
   if (geteiltFolge.get(datei) !== folge) return;
   if (bytes * 2 > geteiltGrenze()) { geteiltVergessen(datei); return; }
   const datenKopie = await inHaeppchen(jsonKopieEingefrorenSchritte(daten));
@@ -493,7 +493,7 @@ async function umschlagLesenGeteilt(datei) {
 
 /** @param {string} serialisiert */
 async function etagFuer(serialisiert) {
-  return `"${(await sha256TextAsync(serialisiert)).slice(0, 32)}"`;
+  return `"${/** @type {string} */ (await sha256TextAsync(serialisiert)).slice(0, 32)}"`;
 }
 
 /* ---------------------------------------------------------------------------

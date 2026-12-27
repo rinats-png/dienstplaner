@@ -121,6 +121,9 @@ describe("W28-PB35-UI — Gap #2: Stichtag-Standard, Versionskette & Integrität
     expect(pruefeGespeicherteIntegritaet([{ id: f26.id, name: f26.name, regelwerk: f26 }])).toEqual([]);
     expect(pruefeGespeicherteIntegritaet([], { integritaetOk: false })).toHaveLength(1);
     expect(pruefeGespeicherteIntegritaet([], { integritaetsWarnungen: ["Prüfsumme beschädigt"] })).toEqual(["Prüfsumme beschädigt"]);
+    expect(pruefeGespeicherteIntegritaet([], { integritaet: { ok: false, fehlerAnzahl: 1, warnungen: [{ id: f26.id, code: "PRUEFSUMME_ABWEICHUNG", warnung: "Abweichung erkannt" }] } })).toEqual(["Abweichung erkannt"]);
+    expect(pruefeGespeicherteIntegritaet([], { integritaet: { ok: false, fehlerAnzahl: 1, warnungen: [] } })).toHaveLength(1);
+    expect(pruefeGespeicherteIntegritaet([eintragVon(f26, { integritaetOk: false, integritaetWarnung: "Detailwarnung" })])[0]).toContain("Detailwarnung");
     expect(pruefeGespeicherteIntegritaet([eintragVon(f26, { pruefsummeOk: false })])).toHaveLength(1);
     expect(pruefeGespeicherteIntegritaet([eintragVon(f26, { pruefsumme: "f".repeat(64) })])).toHaveLength(1);
   });

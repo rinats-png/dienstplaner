@@ -1090,22 +1090,29 @@ export function extrahiereServerDiagnose(daten, opt = {}) {
 export function pruefeGespeicherteIntegritaet(eintraege, serverDaten = null) {
   const warnungen = [];
   const d = istObjekt(serverDaten) ? serverDaten : {};
-  const rohWarnungen = Array.isArray(d.integritaetsWarnungen)
-    ? d.integritaetsWarnungen
-    : (Array.isArray(d.integritaetsfehler) ? d.integritaetsfehler : []);
+  const integritaetObj = istObjekt(d.integritaet) ? d.integritaet : null;
+  const rohWarnungen = Array.isArray(integritaetObj?.warnungen)
+    ? integritaetObj.warnungen
+    : (Array.isArray(d.integritaetsWarnungen)
+      ? d.integritaetsWarnungen
+      : (Array.isArray(d.integritaetsfehler) ? d.integritaetsfehler : []));
   for (const w of rohWarnungen) {
     if (typeof w === "string" && w.trim()) warnungen.push(w.trim());
+    else if (istObjekt(w) && typeof w.warnung === "string" && w.warnung.trim()) warnungen.push(w.warnung.trim());
     else if (istObjekt(w) && typeof w.text === "string" && w.text.trim()) warnungen.push(w.text.trim());
     else if (istObjekt(w) && typeof w.fehler === "string" && w.fehler.trim()) warnungen.push(w.fehler.trim());
   }
-  if (d.integritaetOk === false && warnungen.length === 0) {
+  if ((integritaetObj?.ok === false || d.integritaetOk === false) && warnungen.length === 0) {
     warnungen.push("Der Server meldet eine Abweichung bei der Prüfsummenprüfung gespeicherter Regelwerke.");
   }
   for (const e of Array.isArray(eintraege) ? eintraege : []) {
     if (!istObjekt(e)) continue;
     const label = voll(e.name) ? `${e.name} (${e.id || "ohne ID"})` : String(e.id || "Regelwerk");
     if (e.integritaetOk === false || e.pruefsummeOk === false || e.pruefsummeGueltig === false) {
-      warnungen.push(`Prüfsummenwarnung für „${label}“: Gespeicherter Inhalt weicht von der hinterlegten Prüfsumme ab.`);
+      const detail = typeof e.integritaetWarnung === "string" && e.integritaetWarnung.trim()
+        ? e.integritaetWarnung.trim()
+        : "Gespeicherter Inhalt weicht von der hinterlegten Prüfsumme ab.";
+      warnungen.push(`Prüfsummenwarnung für „${label}“: ${detail}`);
       continue;
     }
     if (typeof e.pruefsumme === "string" && e.pruefsumme.length > 0 && istObjekt(e.regelwerk)) {

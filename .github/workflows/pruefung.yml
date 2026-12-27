@@ -328,6 +328,9 @@ jobs:
       - name: Querschnitt, Orakel und N14-Basis (W216/W218)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:querschnitt-orakel
+      - name: Teilspeicherung, Variante C Rahmen, Kette und Orakel-Gegenproben
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wp48-varc
   vitest-3:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -771,9 +774,6 @@ jobs:
       - name: Surge W2a Regressionen (W35–W63)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:surge-w2a
-      - name: Teilspeicherung, Variante C Rahmen, Kette und Orakel-Gegenproben
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:wp48-varc
       - name: Anmeldesperre (SI-P7)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:anmeldesperre
