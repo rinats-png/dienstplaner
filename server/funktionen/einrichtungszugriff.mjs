@@ -64,6 +64,14 @@ import { abrechnungsStichtag, personAktivAm, planerEingabenFuerTarif } from "../
 
 /** Harte Maximaldauer eines kundengenehmigten Einrichtungszugriffs: exakt 4 Stunden. */
 export const MAX_DAUER_MS = 4 * 3600_000;
+/** Aufbewahrungsfrist für Einrichtungsentwürfe (P12): 30 Tage ohne Kundenaktivität / nach Abschluss. */
+export const ENTWURF_FRIST_TAGE = 30;
+/** Voraberinnerung für offene Einrichtungsentwürfe (P12): 7 Tage vor Fristablauf (Tag 23 von 30). */
+export const ENTWURF_ERINNERUNG_VORHER_TAGE = 7;
+/** Offene Entwurfsstatus (30-Tage-Frist ab letzter Kundenaktivität, nie durch Betreiberaktivität verlängert). */
+const OFFENE_ENTWURF_STATUS = new Set(["beantragt", "aktiv", "uebergeben"]);
+/** Beendete Vorgangsstatus (30-Tage-Frist ab Abschluss/Widerruf/Ablehnung/Ablauf). */
+const BEENDETE_VORGANG_STATUS = new Set(["abgelehnt", "widerrufen", "abgelaufen", "uebernommen"]);
 /** Maximale Dateigröße für CSV/JSON-Uploads im Einrichtungsentwurf (2 MB). */
 export const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
 /** Maximale Zeilenanzahl je Upload. */
@@ -1086,12 +1094,61 @@ function hashGleich(a, b) {
   return timingSafeEqual(Buffer.from(ha, "hex"), Buffer.from(hb, "hex"));
 }
 
+/** Vermerkt Kundenaktivität (setzt die 30-Tage-Frist und eine frühere 7d-Erinnerung zurück). Betreiberaktionen rufen dies NIE auf. */
+function kundenAktivitaetVermerken(vorgang, ms) {
+  vorgang.letzteKundenAktivitaetAm = jetztIso(ms);
+  vorgang.erinnerung7dAm = null;
+  vorgang.erinnerung7dFristBis = null;
+}
+
+/** Maßgeblicher Fristanker eines offenen Entwurfs (P12: Betreiberaktivität wie aktualisiertAm/uebergebenAm verlängert die Frist NICHT). */
+function entwurfReferenzMs(vorgang) {
+  const roh = vorgang.letzteKundenAktivitaetAm || vorgang.entschiedenAm || vorgang.genehmigtAmIso || vorgang.beantragtAm || "";
+  const ms = Date.parse(roh);
+  return Number.isFinite(ms) ? ms : NaN;
+}
+
+const uploadNachweisVon = (q) => (q && typeof q === "object"
+  ? {
+      format: q.format || null,
+      zeilen: Number.isInteger(q.zeilen) ? q.zeilen : 0,
+      formelNeutralisiert: Number.isInteger(q.formelNeutralisiert) ? q.formelNeutralisiert : 0,
+      hochgeladenAm: q.hochgeladenAm || null,
+      sha256: typeof q.sha256 === "string" ? q.sha256 : null,
+    }
+  : null);
+
+/**
+ * Entfernt aktive Upload-Nutzdaten und Quell-Metadaten (inkl. Dateiname) nach bestätigter Übernahme (P12-a).
+ * Erhält ausschließlich personenfreie Prüfsummen/Zahlen in `uploadNachweis` und das unveränderliche Audit-Protokoll.
+ */
+function originaluploadsEntfernen(vorgang, ms) {
+  const personalEntfernt = Array.isArray(vorgang.personal) ? vorgang.personal.length : 0;
+  const schichtplanEntfernt = Array.isArray(vorgang.schichtplan) ? vorgang.schichtplan.length : 0;
+  const hatteUploads = personalEntfernt > 0 || schichtplanEntfernt > 0
+    || vorgang.personalQuelle !== null || vorgang.schichtplanQuelle !== null;
+  if (hatteUploads && !vorgang.uploadNachweis) {
+    vorgang.uploadNachweis = {
+      personal: uploadNachweisVon(vorgang.personalQuelle),
+      schichtplan: uploadNachweisVon(vorgang.schichtplanQuelle),
+    };
+  }
+  vorgang.personal = [];
+  vorgang.schichtplan = [];
+  vorgang.rollenEntwurf = {};
+  vorgang.konflikte = [];
+  vorgang.personalQuelle = null;
+  vorgang.schichtplanQuelle = null;
+  vorgang.uploadsEntferntAm = vorgang.uploadsEntferntAm || jetztIso(ms);
+  return { hatteUploads, entferntGesamt: personalEntfernt + schichtplanEntfernt };
+}
+
 /**
  * Entfernt sämtliche personenbezogenen Entwurfsdaten (Personal, Schichtplan, Rollenentwurf,
  * Konfliktmeldungen, Dateiquellen, Freitext-Ablehnungsgrund, Preisvorschau, Akteurnamen)
  * aus einem abgelaufenen/beendeten Vorgang; das unveränderliche Audit-Protokoll bleibt erhalten.
  */
-async function vorgangPiiBereinigen(store, vorgang, ms, fristTage) {
+async function vorgangPiiBereinigen(store, vorgang, ms, fristTage, hinweis = null) {
   const personalEntfernt = Array.isArray(vorgang.personal) ? vorgang.personal.length : 0;
   const schichtplanEntfernt = Array.isArray(vorgang.schichtplan) ? vorgang.schichtplan.length : 0;
   vorgang.personal = [];
@@ -1100,6 +1157,7 @@ async function vorgangPiiBereinigen(store, vorgang, ms, fristTage) {
   vorgang.konflikte = [];
   vorgang.personalQuelle = null;
   vorgang.schichtplanQuelle = null;
+  vorgang.uploadNachweis = null;
   vorgang.ablehnungGrund = null;
   vorgang.preisVorschau = null;
   vorgang.beantragtVon = null;
@@ -1110,36 +1168,122 @@ async function vorgangPiiBereinigen(store, vorgang, ms, fristTage) {
     wer: { art: "kunde", name: "System", rolle: "automatisch" },
     aktion: "aufbewahrung_bereinigt",
     anzahl: personalEntfernt + schichtplanEntfernt,
-    hinweis: `Aufbewahrungsfrist (${fristTage} Tage) erreicht — Entwurfsdaten unwiderruflich bereinigt.`,
+    hinweis: hinweis || `Aufbewahrungsfrist (${fristTage} Tage) erreicht — Entwurfsdaten unwiderruflich bereinigt.`,
   });
 }
 
 /**
- * 30-Tage-Aufbewahrungsprüfung für beendete Einrichtungsvorgänge.
- * Solange LOESCHWIRKUNG_FREIGEGEBEN false ist, arbeitet die Funktion ausschließlich
- * im Vorschaumodus und löscht keinen einzigen Datensatz.
+ * 30-Tage-Aufbewahrungsprüfung für beendete Einrichtungsvorgänge UND offene Einrichtungsentwürfe (P12).
+ * - Offene Entwürfe: Frist läuft ab letzter Kundenaktivität (Betreiberaktivität verlängert NICHT!).
+ * - Erinnerung 7 Tage vor Ablauf (Tag 23 von 30): deterministischer/idempotenter Marker `erinnerung7dAm`
+ *   + Audit-Vermerk (0 E-Mails an Dritte, keine Löschwirkung).
+ * - Solange LOESCHWIRKUNG_FREIGEGEBEN false ist, erfolgt keinerlei irreversible Löschung (nur Zählvorschau).
  */
-export async function einrichtungsAufbewahrungPruefen(store, { ms = jetztMs(), fristTage = 30 } = {}) {
+export async function einrichtungsAufbewahrungPruefen(
+  store,
+  { ms = jetztMs(), fristTage = ENTWURF_FRIST_TAGE, erinnerungVorherTage = ENTWURF_ERINNERUNG_VORHER_TAGE } = {},
+) {
   const rohTage = Number(fristTage);
-  const tage = Number.isFinite(rohTage) && rohTage >= 1 ? rohTage : 30;
+  const tage = Number.isFinite(rohTage) && rohTage >= 1 ? rohTage : ENTWURF_FRIST_TAGE;
+  const rohErinn = Number(erinnerungVorherTage);
+  const erinnTage = Number.isFinite(rohErinn) && rohErinn >= 0
+    ? Math.min(rohErinn, Math.max(0, tage - 1))
+    : Math.min(ENTWURF_ERINNERUNG_VORHER_TAGE, Math.max(0, tage - 1));
   const fristMs = tage * 86400_000;
+  const erinnAbMs = (tage - erinnTage) * 86400_000;
   if (!Number.isFinite(ms)) {
     return {
       modus: LOESCHWIRKUNG_FREIGEGEBEN ? "aktiv" : "vorschau",
       loeschwirkungFreigegeben: LOESCHWIRKUNG_FREIGEGEBEN,
       fristTage: tage,
+      erinnerungVorherTage: erinnTage,
       geprueft: 0,
       kandidaten: [],
+      offeneKandidaten: [],
+      erinnerungen: [],
       geloescht: 0,
     };
   }
   const ids = await indexLesen(store);
   const kandidaten = [];
+  const offeneKandidaten = [];
+  const erinnerungen = [];
   let geloescht = 0;
   for (const id of ids) {
     const v = await vorgangLesen(store, id);
-    if (!v || v.zugriffAktiv || v.piiBereinigtAm) continue;
-    if (!["abgelehnt", "widerrufen", "abgelaufen", "uebernommen"].includes(v.status)) continue;
+    if (!v || v.piiBereinigtAm) continue;
+
+    /* P12-b / P12-c: Offene Einrichtungsentwürfe (Betreiberaktivität verlängert die Frist NICHT) */
+    if (OFFENE_ENTWURF_STATUS.has(v.status)) {
+      if (v.zugriffAktiv && (typeof v.gueltigBis !== "number" || ms < v.gueltigBis)) continue;
+      const refMs = entwurfReferenzMs(v);
+      if (!Number.isFinite(refMs)) continue;
+      const alterMs = ms - refMs;
+      const fristBisIso = new Date(refMs + fristMs).toISOString();
+
+      if (alterMs > fristMs) {
+        if (!LOESCHWIRKUNG_FREIGEGEBEN) {
+          kandidaten.push(v.id);
+          offeneKandidaten.push(v.id);
+          continue;
+        }
+        const bereinigt = await unterRaumsperre(LOCK_KEY(id), async () => {
+          const aktuell = await vorgangLesen(store, id);
+          if (!aktuell || aktuell.piiBereinigtAm || !OFFENE_ENTWURF_STATUS.has(aktuell.status)) return false;
+          if (aktuell.zugriffAktiv && (typeof aktuell.gueltigBis !== "number" || ms < aktuell.gueltigBis)) return false;
+          const refAktuell = entwurfReferenzMs(aktuell);
+          if (!Number.isFinite(refAktuell) || ms - refAktuell <= fristMs) return false;
+          aktuell.zugriffAktiv = false;
+          aktuell.status = "abgelaufen";
+          aktuell.beendetAm = jetztIso(ms);
+          aktuell.beendetGrund = "inaktivitaet_30d";
+          await vorgangPiiBereinigen(
+            store,
+            aktuell,
+            ms,
+            tage,
+            `Offener Einrichtungsentwurf: ${tage} Tage ohne Kundenaktivität — Entwurfsdaten unwiderruflich bereinigt.`,
+          );
+          return true;
+        });
+        if (bereinigt) {
+          kandidaten.push(id);
+          offeneKandidaten.push(id);
+          geloescht++;
+        }
+        continue;
+      }
+
+      if (erinnTage > 0 && alterMs >= erinnAbMs && (!v.erinnerung7dAm || v.erinnerung7dFristBis !== fristBisIso)) {
+        const erinnert = await unterRaumsperre(LOCK_KEY(id), async () => {
+          const aktuell = await vorgangLesen(store, id);
+          if (!aktuell || aktuell.piiBereinigtAm || !OFFENE_ENTWURF_STATUS.has(aktuell.status)) return false;
+          if (aktuell.zugriffAktiv && (typeof aktuell.gueltigBis !== "number" || ms < aktuell.gueltigBis)) return false;
+          const refAktuell = entwurfReferenzMs(aktuell);
+          if (!Number.isFinite(refAktuell)) return false;
+          const alterAktuell = ms - refAktuell;
+          const fristBisAktuell = new Date(refAktuell + fristMs).toISOString();
+          if (alterAktuell < erinnAbMs || alterAktuell > fristMs) return false;
+          if (aktuell.erinnerung7dAm && aktuell.erinnerung7dFristBis === fristBisAktuell) return false;
+          aktuell.erinnerung7dAm = jetztIso(ms);
+          aktuell.erinnerung7dFristBis = fristBisAktuell;
+          /* aktualisiertAm bewusst unverändert halten: Systemerinnerung verändert keine Aktivitätszeit. */
+          await store.setJSON(VORGANG_KEY(aktuell.id), aktuell);
+          await auditAnhaengen(store, id, {
+            wer: { art: "kunde", name: "System", rolle: "automatisch" },
+            aktion: "aufbewahrung_erinnerung_7d",
+            anzahl: 1,
+            hinweis: `Erinnerung vorgemerkt: ${erinnTage} Tage vor Fristablauf (${fristBisAktuell.slice(0, 10)}) ohne Kundenaktivität.`,
+          });
+          return true;
+        });
+        if (erinnert) erinnerungen.push(id);
+      }
+      continue;
+    }
+
+    /* Beendete Einrichtungsvorgänge (bestehende 30-Tage-Logik) */
+    if (v.zugriffAktiv || !BEENDETE_VORGANG_STATUS.has(v.status)) continue;
     const zeit = Date.parse(v.beendetAm || v.uebernommenAm || v.aktualisiertAm || "");
     if (!Number.isFinite(zeit) || ms - zeit <= fristMs) continue;
     if (!LOESCHWIRKUNG_FREIGEGEBEN) {
@@ -1149,7 +1293,7 @@ export async function einrichtungsAufbewahrungPruefen(store, { ms = jetztMs(), f
     const bereinigt = await unterRaumsperre(LOCK_KEY(id), async () => {
       const aktuell = await vorgangLesen(store, id);
       if (!aktuell || aktuell.zugriffAktiv || aktuell.piiBereinigtAm) return false;
-      if (!["abgelehnt", "widerrufen", "abgelaufen", "uebernommen"].includes(aktuell.status)) return false;
+      if (!BEENDETE_VORGANG_STATUS.has(aktuell.status)) return false;
       const zeitAktuell = Date.parse(aktuell.beendetAm || aktuell.uebernommenAm || aktuell.aktualisiertAm || "");
       if (!Number.isFinite(zeitAktuell) || ms - zeitAktuell <= fristMs) return false;
       await vorgangPiiBereinigen(store, aktuell, ms, tage);
@@ -1164,8 +1308,11 @@ export async function einrichtungsAufbewahrungPruefen(store, { ms = jetztMs(), f
     modus: LOESCHWIRKUNG_FREIGEGEBEN ? "aktiv" : "vorschau",
     loeschwirkungFreigegeben: LOESCHWIRKUNG_FREIGEGEBEN,
     fristTage: tage,
+    erinnerungVorherTage: erinnTage,
     geprueft: ids.length,
     kandidaten,
+    offeneKandidaten,
+    erinnerungen,
     geloescht,
   };
 }
@@ -1204,6 +1351,14 @@ function vorgangZusammenfassung(v) {
     anzahlKonflikteWarnung: warnungen,
     personalQuelle: v.personalQuelle,
     schichtplanQuelle: v.schichtplanQuelle,
+    uploadNachweis: v.uploadNachweis || null,
+    uploadsEntferntAm: v.uploadsEntferntAm || null,
+    letzteKundenAktivitaetAm: v.letzteKundenAktivitaetAm || null,
+    entwurfAblaufAm: OFFENE_ENTWURF_STATUS.has(v.status) && !v.piiBereinigtAm && Number.isFinite(entwurfReferenzMs(v))
+      ? new Date(entwurfReferenzMs(v) + ENTWURF_FRIST_TAGE * 86400_000).toISOString()
+      : null,
+    erinnerung7dAm: v.erinnerung7dAm || null,
+    erinnerung7dFristBis: v.erinnerung7dFristBis || null,
     piiBereinigtAm: v.piiBereinigtAm || null,
     aktualisiertAm: v.aktualisiertAm,
   };
@@ -1466,6 +1621,11 @@ export default async function handler(req) {
       personalQuelle: null,
       schichtplan: [],
       schichtplanQuelle: null,
+      uploadNachweis: null,
+      uploadsEntferntAm: null,
+      letzteKundenAktivitaetAm: null,
+      erinnerung7dAm: null,
+      erinnerung7dFristBis: null,
       rollenEntwurf: {},
       konflikte: [],
       preisVorschau: (await preisCacheAusStoreLaden(store), preisAuswirkungBerechnen({ personal: [], rollenEntwurf: {} }, mandant)),
@@ -1579,6 +1739,7 @@ export default async function handler(req) {
         return fehlerAntwort(409, "STATUS_UNGUELTIG", `Anfrage wurde bereits bearbeitet (Status: ${v.status}).`);
       }
       const ms = jetztMs();
+      kundenAktivitaetVermerken(v, ms);
       v.entschiedenVon = { name: auth.wer.name, rolle: auth.wer.rolle, vollmachtArt: vollmacht.art };
       v.entschiedenAm = jetztIso(ms);
       if (parsed.daten.zustimmen) {
@@ -1881,6 +2042,7 @@ export default async function handler(req) {
         }
       }
 
+      kundenAktivitaetVermerken(v, jetztMs());
       await preisCacheAusStoreLaden(store);
       v.konflikte = konflikteErkennen(v, mandant);
       v.preisVorschau = preisAuswirkungBerechnen(v, mandant);
@@ -1952,13 +2114,23 @@ export default async function handler(req) {
             zeitpunkt: v.uebernommenAm,
             wiederhergestellt: true,
           };
+          kundenAktivitaetVermerken(v, msRec);
+          const entferntRec = originaluploadsEntfernen(v, msRec);
           await vorgangSpeichern(store, v);
-          const audit = await auditAnhaengen(store, id, {
+          await auditAnhaengen(store, id, {
             wer: auth.wer,
             aktion: "entwurf_uebernahme_finalisiert",
             anzahl: 0,
             hinweis: "Bereits verbuchte Übernahme nach Unterbrechung ohne Dubletten finalisiert.",
           });
+          const audit = entferntRec.hatteUploads
+            ? await auditAnhaengen(store, id, {
+                wer: { art: "kunde", name: "System", rolle: "automatisch" },
+                aktion: "originaluploads_entfernt",
+                anzahl: entferntRec.entferntGesamt,
+                hinweis: "Originaluploads und Entwurfsnutzdaten nach Übernahme entfernt (Nachweis-Hash bleibt im Audit).",
+              })
+            : await auditLesen(store, id);
           return jsonAntwort({ ok: true, wiederhergestellt: true, vorgang: vorgangDetailFuer(v, { istBetreiber: false, audit }) });
         }
 
@@ -2097,13 +2269,23 @@ export default async function handler(req) {
         v.beendetAm = v.beendetAm || jetztIso(ms);
         v.beendetGrund = v.beendetGrund || "uebernommen";
         v.uebernahmeErgebnis = ergebnis;
+        kundenAktivitaetVermerken(v, ms);
+        const entfernt = originaluploadsEntfernen(v, ms);
         await vorgangSpeichern(store, v);
-        const audit = await auditAnhaengen(store, id, {
+        let audit = await auditAnhaengen(store, id, {
           wer: auth.wer,
           aktion: "entwurf_uebernommen",
           anzahl: personenAngelegt + schichtplaeneAngelegt,
           hinweis: `${personenAngelegt} Person(en), ${schichtplaeneAngelegt} Schicht(en), ${einheitenAngelegt} Einheit(en) atomar übernommen.`,
         });
+        if (entfernt.hatteUploads) {
+          audit = await auditAnhaengen(store, id, {
+            wer: { art: "kunde", name: "System", rolle: "automatisch" },
+            aktion: "originaluploads_entfernt",
+            anzahl: entfernt.entferntGesamt,
+            hinweis: "Originaluploads und Entwurfsnutzdaten nach Übernahme entfernt (Nachweis-Hash bleibt im Audit).",
+          });
+        }
         return jsonAntwort({ ok: true, vorgang: vorgangDetailFuer(v, { istBetreiber: false, audit }) });
       });
     });
@@ -2129,6 +2311,7 @@ export default async function handler(req) {
         return fehlerAntwort(409, "BEREITS_UEBERNOMMEN", "Dieser Vorgang ist bereits abgeschlossen.");
       }
       const ms = jetztMs();
+      kundenAktivitaetVermerken(v, ms);
       v.zugriffAktiv = false;
       v.status = "widerrufen";
       v.beendetAm = jetztIso(ms);

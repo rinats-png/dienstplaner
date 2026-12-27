@@ -450,6 +450,7 @@ describe("W62 Einrichtungszugriff — 16 Schritte & Sicherheit", () => {
       "entwurf_uebergeben",
       "entwurf_bearbeitet",
       "entwurf_uebernommen",
+      "originaluploads_entfernt",
     ]);
     // Keine Token/Passwörter/Geheimnisse im Audit
     expect(aKunde.roh).not.toContain(tBetreiber);
@@ -1756,5 +1757,249 @@ describe("FB5-01 & FB5-03 — Sonderflags, 2FA, Upload-Limit, Expiry-Race & PII-
       vi.resetModules();
       EZ._uhrSetzen(() => uhrMs);
     }
+  });
+});
+
+describe("P12 — Originaluploads entfernen, 30d-Inaktivität ohne Betreiberverlängerung & 7d-Erinnerung", () => {
+  it("P12-a: entfernt Originaluploads und PII-Quellen sofort nach bestätigter Übernahme (Hash-Nachweis bleibt)", async () => {
+    const tBetreiber = await tokenFuer({ rolle: "betreiber", name: "BT P12a" });
+    const tKunde = await tokenFuer({ raum: RAUM_A, mandantId: "m-a", personId: "lt-a", rolle: "leitung", name: "Clara Leitung" });
+
+    const req = await anfrage("/api/einrichtungszugriff/anfragen", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { raum: RAUM_A, mandantId: "m-a", grund: "P12-a Upload-Bereinigung" },
+    });
+    const id = req.vorgang.id;
+    await anfrage("/api/einrichtungszugriff/entscheiden", { methode: "POST", token: tKunde, rumpf: { id, zustimmen: true } });
+    const pUp = await anfrage("/api/einrichtungszugriff/personal", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: {
+        id,
+        format: "csv",
+        dateiname: "p12-anna-mueller-personal.csv",
+        inhalt: "personalnummer;vorname;nachname;email;einheit;rolle\nPNR-1201;Anna;P12a;anna.p12a@alpha.example;Wachdienst;mitarbeiter",
+      },
+    });
+    const sUp = await anfrage("/api/einrichtungszugriff/schichtplan", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: {
+        id,
+        format: "json",
+        dateiname: "p12-geheim-plan.json",
+        inhalt: [{ personalnummer: "PNR-1201", datum: "2027-06-02", dienst: "F" }],
+      },
+    });
+    const pSha = pUp.vorgang.personalQuelle.sha256;
+    const sSha = sUp.vorgang.schichtplanQuelle.sha256;
+
+    const ueb = await anfrage("/api/einrichtungszugriff/uebergeben", { methode: "POST", token: tBetreiber, rumpf: { id } });
+    const take = await anfrage("/api/einrichtungszugriff/uebernehmen", {
+      methode: "POST",
+      token: tKunde,
+      rumpf: { id, entwurfsHash: ueb.vorgang.entwurfsHash, vorschauHash: ueb.vorgang.vorschauHash },
+    });
+    expect(take.status).toBe(200);
+    expect(take.vorgang.status).toBe("uebernommen");
+    expect(take.vorgang.uebernahmeErgebnis.personenAngelegt).toBe(1);
+    expect(take.vorgang.uebernahmeErgebnis.schichtplaeneAngelegt).toBe(1);
+
+    // Aktive Uploaddaten und Dateinamen sofort entfernt
+    const roh = await store.get(`einrichtungszugriff:${id}`, { type: "json" });
+    expect(roh.personal).toEqual([]);
+    expect(roh.schichtplan).toEqual([]);
+    expect(roh.rollenEntwurf).toEqual({});
+    expect(roh.konflikte).toEqual([]);
+    expect(roh.personalQuelle).toBeNull();
+    expect(roh.schichtplanQuelle).toBeNull();
+    expect(roh.uploadsEntferntAm).toBeTruthy();
+    expect(roh.uploadNachweis.personal).toMatchObject({ format: "csv", zeilen: 1, sha256: pSha });
+    expect(roh.uploadNachweis.schichtplan).toMatchObject({ format: "json", zeilen: 1, sha256: sSha });
+    expect(roh.uploadNachweis.personal.dateiname).toBeUndefined();
+    expect(roh.uploadNachweis.schichtplan.dateiname).toBeUndefined();
+    const rohText = JSON.stringify(roh);
+    expect(rohText).not.toContain("anna.p12a@alpha.example");
+    expect(rohText).not.toContain("p12-anna-mueller-personal.csv");
+    expect(rohText).not.toContain("p12-geheim-plan.json");
+
+    const audit = await anfrage(`/api/einrichtungszugriff/audit?id=${id}`, { token: tKunde });
+    expect(audit.audit.filter((e) => e.aktion === "originaluploads_entfernt")).toHaveLength(1);
+  });
+
+  it("P12-b/c: Betreiberaktivität verlängert 30d-Frist nicht; 7d-Erinnerung an Tag 23 idempotent; Vorschau ohne Löschung bei LOESCHWIRKUNG_FREIGEGEBEN=false", async () => {
+    const tBetreiber = await tokenFuer({ rolle: "betreiber", name: "BT P12b" });
+    const tKunde = await tokenFuer({ raum: RAUM_A, mandantId: "m-a", personId: "lt-a", rolle: "leitung", name: "Clara Leitung" });
+
+    uhrMs = START_MS;
+    const req = await anfrage("/api/einrichtungszugriff/anfragen", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { raum: RAUM_A, mandantId: "m-a", grund: "P12-b/c Offener Entwurf" },
+    });
+    const id = req.vorgang.id;
+    const tag0Iso = new Date(START_MS).toISOString();
+    expect(req.vorgang.letzteKundenAktivitaetAm).toBeNull();
+
+    // Kunde genehmigt an Tag 0 -> Anker = Tag 0
+    await anfrage("/api/einrichtungszugriff/entscheiden", { methode: "POST", token: tKunde, rumpf: { id, zustimmen: true } });
+
+    // Betreiber arbeitet 3h später (Upload, Rollen, Übergabe) -> darf letzteKundenAktivitaetAm NICHT verschieben
+    uhrMs = START_MS + 3 * 3600_000;
+    const pRes = await anfrage("/api/einrichtungszugriff/personal", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: {
+        id,
+        format: "csv",
+        dateiname: "p12b-offen.csv",
+        inhalt: "personalnummer;vorname;nachname;email;einheit\nPNR-1202;Offen;P12b;offen.p12b@alpha.example;Wachdienst",
+      },
+    });
+    expect(pRes.vorgang.letzteKundenAktivitaetAm).toBe(tag0Iso);
+    await anfrage("/api/einrichtungszugriff/rollen", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { id, rollen: { [pRes.vorgang.personal[0].key]: "mitarbeiter" } },
+    });
+    const ueb = await anfrage("/api/einrichtungszugriff/uebergeben", { methode: "POST", token: tBetreiber, rumpf: { id } });
+    expect(ueb.vorgang.letzteKundenAktivitaetAm).toBe(tag0Iso);
+
+    // Zusätzliche spätere Betreiber-Aktualisierung an Tag 15 verlängert die Frist ebenfalls nicht
+    const rohVor = await store.get(`einrichtungszugriff:${id}`, { type: "json" });
+    rohVor.aktualisiertAm = new Date(START_MS + 15 * 86400_000).toISOString();
+    await store.setJSON(`einrichtungszugriff:${id}`, rohVor);
+
+    // Tag 22: noch keine Erinnerung, kein Kandidat
+    const r22 = await EZ.einrichtungsAufbewahrungPruefen(store, { ms: START_MS + 22 * 86400_000, fristTage: 30 });
+    expect(r22.erinnerungen).not.toContain(id);
+    expect(r22.offeneKandidaten).not.toContain(id);
+
+    // Tag 23: genau eine 7-Tage-Erinnerung, aktualisiertAm unverändert
+    const r23 = await EZ.einrichtungsAufbewahrungPruefen(store, { ms: START_MS + 23 * 86400_000, fristTage: 30 });
+    expect(r23.erinnerungen).toContain(id);
+    expect(r23.offeneKandidaten).not.toContain(id);
+    const nach23 = await store.get(`einrichtungszugriff:${id}`, { type: "json" });
+    expect(nach23.erinnerung7dAm).toBe(new Date(START_MS + 23 * 86400_000).toISOString());
+    expect(nach23.erinnerung7dFristBis).toBe(new Date(START_MS + 30 * 86400_000).toISOString());
+    expect(nach23.aktualisiertAm).toBe(new Date(START_MS + 15 * 86400_000).toISOString());
+
+    // Tag 24: zweiter Lauf ist idempotent
+    const r24 = await EZ.einrichtungsAufbewahrungPruefen(store, { ms: START_MS + 24 * 86400_000, fristTage: 30 });
+    expect(r24.erinnerungen).not.toContain(id);
+    const audit24 = await anfrage(`/api/einrichtungszugriff/audit?id=${id}`, { token: tKunde });
+    expect(audit24.audit.filter((e) => e.aktion === "aufbewahrung_erinnerung_7d")).toHaveLength(1);
+
+    // Tag 31 (LOESCHWIRKUNG_FREIGEGEBEN=false): nur Zählvorschau, 0 Löschungen
+    const r31 = await EZ.einrichtungsAufbewahrungPruefen(store, { ms: START_MS + 31 * 86400_000, fristTage: 30 });
+    expect(r31.modus).toBe("vorschau");
+    expect(r31.loeschwirkungFreigegeben).toBe(false);
+    expect(r31.geloescht).toBe(0);
+    expect(r31.kandidaten).toContain(id);
+    expect(r31.offeneKandidaten).toContain(id);
+    const nochDa = await store.get(`einrichtungszugriff:${id}`, { type: "json" });
+    expect(JSON.stringify(nochDa)).toContain("offen.p12b@alpha.example");
+  });
+
+  it("P12-b: Kundenbearbeitung setzt 30d-Frist und 7d-Erinnerung zurück", async () => {
+    const tBetreiber = await tokenFuer({ rolle: "betreiber", name: "BT P12c" });
+    const tKunde = await tokenFuer({ raum: RAUM_A, mandantId: "m-a", personId: "lt-a", rolle: "leitung", name: "Clara Leitung" });
+
+    uhrMs = START_MS;
+    const req = await anfrage("/api/einrichtungszugriff/anfragen", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { raum: RAUM_A, mandantId: "m-a", grund: "P12-b Reset durch Kunde" },
+    });
+    const id = req.vorgang.id;
+    await anfrage("/api/einrichtungszugriff/entscheiden", { methode: "POST", token: tKunde, rumpf: { id, zustimmen: true } });
+    const ueb = await anfrage("/api/einrichtungszugriff/uebergeben", { methode: "POST", token: tBetreiber, rumpf: { id } });
+    expect(ueb.status).toBe(200);
+
+    // Erinnerung an Tag 23
+    const r23 = await EZ.einrichtungsAufbewahrungPruefen(store, { ms: START_MS + 23 * 86400_000, fristTage: 30 });
+    expect(r23.erinnerungen).toContain(id);
+
+    // Kunde bearbeitet an Tag 25 -> Frist läuft neu ab Tag 25
+    uhrMs = START_MS + 25 * 86400_000;
+    const bearb = await anfrage("/api/einrichtungszugriff/bearbeiten", {
+      methode: "POST",
+      token: tKunde,
+      rumpf: { id, personalAenderungen: [] },
+    });
+    expect(bearb.status).toBe(200);
+    expect(bearb.vorgang.letzteKundenAktivitaetAm).toBe(new Date(START_MS + 25 * 86400_000).toISOString());
+    expect(bearb.vorgang.erinnerung7dAm).toBeNull();
+
+    // Tag 31 (6d nach Kundenaktivität): weder Erinnerung noch Kandidat
+    const r31 = await EZ.einrichtungsAufbewahrungPruefen(store, { ms: START_MS + 31 * 86400_000, fristTage: 30 });
+    expect(r31.erinnerungen).not.toContain(id);
+    expect(r31.offeneKandidaten).not.toContain(id);
+
+    // Tag 48 (23d nach Tag 25): neue Erinnerung für Tag 55
+    const r48 = await EZ.einrichtungsAufbewahrungPruefen(store, { ms: START_MS + 48 * 86400_000, fristTage: 30 });
+    expect(r48.erinnerungen).toContain(id);
+    const nach48 = await store.get(`einrichtungszugriff:${id}`, { type: "json" });
+    expect(nach48.erinnerung7dFristBis).toBe(new Date(START_MS + 55 * 86400_000).toISOString());
+  });
+
+  it("P12-b: bereinigt offene Entwürfe >30d ohne Kundenaktivität bei LOESCHWIRKUNG_FREIGEGEBEN=true idempotent", async () => {
+    const tBetreiber = await tokenFuer({ rolle: "betreiber", name: "BT P12aktiv" });
+    const tKunde = await tokenFuer({ raum: RAUM_A, mandantId: "m-a", personId: "lt-a", rolle: "leitung", name: "Clara Leitung" });
+
+    uhrMs = START_MS;
+    const req = await anfrage("/api/einrichtungszugriff/anfragen", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { raum: RAUM_A, mandantId: "m-a", grund: "P12 aktiv" },
+    });
+    const id = req.vorgang.id;
+    await anfrage("/api/einrichtungszugriff/entscheiden", { methode: "POST", token: tKunde, rumpf: { id, zustimmen: true } });
+    await anfrage("/api/einrichtungszugriff/personal", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: {
+        id,
+        format: "csv",
+        dateiname: "p12-offen-weg.csv",
+        inhalt: "personalnummer;vorname;nachname;email;einheit\nPNR-1203;Weg;P12;weg.p12@alpha.example;Wachdienst",
+      },
+    });
+    await anfrage("/api/einrichtungszugriff/uebergeben", { methode: "POST", token: tBetreiber, rumpf: { id } });
+
+    let EZAktiv;
+    try {
+      vi.resetModules();
+      vi.doMock("../server/lib/regelregister.mjs", () => ({ LOESCHWIRKUNG_FREIGEGEBEN: true }));
+      EZAktiv = await import("../server/funktionen/einrichtungszugriff.mjs");
+    } finally {
+      vi.doUnmock("../server/lib/regelregister.mjs");
+    }
+
+    const erg1 = await EZAktiv.einrichtungsAufbewahrungPruefen(store, { ms: START_MS + 31 * 86400_000, fristTage: 30 });
+    expect(erg1.modus).toBe("aktiv");
+    expect(erg1.offeneKandidaten).toContain(id);
+    expect(erg1.kandidaten).toContain(id);
+    expect(erg1.geloescht).toBeGreaterThanOrEqual(1);
+
+    const roh = await store.get(`einrichtungszugriff:${id}`, { type: "json" });
+    expect(roh.status).toBe("abgelaufen");
+    expect(roh.beendetGrund).toBe("inaktivitaet_30d");
+    expect(roh.zugriffAktiv).toBe(false);
+    expect(roh.personal).toEqual([]);
+    expect(roh.personalQuelle).toBeNull();
+    expect(roh.uploadNachweis).toBeNull();
+    expect(roh.piiBereinigtAm).toBeTruthy();
+    expect(JSON.stringify(roh)).not.toContain("weg.p12@alpha.example");
+    expect(JSON.stringify(roh)).not.toContain("p12-offen-weg.csv");
+
+    const erg2 = await EZAktiv.einrichtungsAufbewahrungPruefen(store, { ms: START_MS + 31 * 86400_000, fristTage: 30 });
+    expect(erg2.offeneKandidaten).not.toContain(id);
+    expect(erg2.geloescht).toBe(0);
+
+    const regelOrig = await import("../server/lib/regelregister.mjs");
+    expect(regelOrig.LOESCHWIRKUNG_FREIGEGEBEN).toBe(false);
+    EZ._uhrSetzen(() => uhrMs);
   });
 });
