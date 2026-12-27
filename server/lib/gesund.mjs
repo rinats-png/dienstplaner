@@ -733,19 +733,30 @@ export function ueberwachungStarten() {
   const historie = historienTakt({ store, fuehren: historieFuehrer({ entprellungMs: a.entprellungMs }), senden, eskalationMs: ESKALATION_MS });
   let laeuft = false;
   let gestoppt = false;
-  const takt = async () => {
-    if (laeuft || gestoppt) return;
+  /** @type {Promise<void> | null} */
+  let laufend = null;
+  const takt = () => {
+    if (laeuft || gestoppt) return laufend || Promise.resolve();
     laeuft = true;
-    try {
-      const e = await zustand({ frisch: true });
-      /* Die Historie darf den Alarm nicht aufhalten — auch dann nicht, wenn die Ablage gerade nicht schreibt. */
-      await geber.beobachten(e);
-      await historie(e);
-    } catch (e) { console.error("Zustandsprüfung fehlgeschlagen:", e && /** @type {any} */ (e).message || e); }
-    finally { laeuft = false; }
+    const p = (async () => {
+      try {
+        const e = await zustand({ frisch: true });
+        if (gestoppt) return;
+        /* Die Historie darf den Alarm nicht aufhalten — auch dann nicht, wenn die Ablage gerade nicht schreibt. */
+        await geber.beobachten(e);
+        if (gestoppt) return;
+        await historie(e);
+      } catch (e) { console.error("Zustandsprüfung fehlgeschlagen:", e && /** @type {any} */ (e).message || e); }
+      finally {
+        laeuft = false;
+        if (laufend === p) laufend = null;
+      }
+    })();
+    laufend = p;
+    return p;
   };
   const t = setInterval(takt, a.taktMs);
   t.unref();
   console.log(`Überwachung: Prüfung alle ${a.taktMs / 1000} s, Alarmkanal ${kanalAn ? "Webhook" : "aus"}`);
-  return () => { gestoppt = true; clearInterval(t); };
+  return () => { gestoppt = true; clearInterval(t); return laufend || Promise.resolve(); };
 }

@@ -48,29 +48,33 @@ export function verfallAnwenden(m, jetzt, heute) {
 }
 
 /**
- * Lauf über alle Räume (Aufräumtakt). @param {any} store @param {{ jetzt?: Date }} [o]
- * @returns {Promise<{ verfallen: number, fehler: number, aus?: true }>}
+ * Lauf über alle Räume (Aufräumtakt). @param {any} store @param {{ jetzt?: Date, abbruch?: () => boolean }} [o]
+ * @returns {Promise<{ verfallen: number, fehler: number, aus?: true, abgebrochen?: boolean }>}
  */
-export async function verfallLauf(store, { jetzt = new Date() } = {}) {
+export async function verfallLauf(store, { jetzt = new Date(), abbruch = () => false } = {}) {
   if (!lohnfreigabePersonAn()) return { verfallen: 0, fehler: 0, aus: true };
+  if (abbruch()) return { verfallen: 0, fehler: 0, abgebrochen: true };
   const heute = betriebstag(jetzt);
   let raeume = [];
   try { raeume = (await store.list({ prefix: "kern:" })).blobs.map((b) => b.key.slice("kern:".length)); }
   catch { return { verfallen: 0, fehler: 1 }; }
-  let verfallen = 0, fehler = 0;
+  let verfallen = 0, fehler = 0, abgebrochen = false;
   for (const raum of raeume) {
+    if (abbruch()) { abgebrochen = true; break; }
     try {
       await unterRaumsperre(raum, async () => {
+        if (abbruch()) { abgebrochen = true; return; }
         const mit = await bestandLesenStreng(store, raum);
         const liste = mit && mit.bestand && Array.isArray(mit.bestand.mandanten) ? mit.bestand.mandanten : [];
         let n = 0;
         const mandanten = liste.map((m) => { const v = verfallAnwenden(m, jetzt, heute); if (!v) return m; n += v.anzahl; return v.mandant; });
         if (!n) return;
+        if (abbruch()) { abgebrochen = true; return; }
         const erg = await bestandSchreiben(store, raum, { ...mit.bestand, mandanten }, { erwarteterStand: mit.stand, durch: "Verfall Lohnfreigaberecht" });
         if (erg && erg.ok === false) { fehler += 1; return; }
         verfallen += n;
       });
     } catch { fehler += 1; }
   }
-  return { verfallen, fehler };
+  return abgebrochen ? { verfallen, fehler, abgebrochen: true } : { verfallen, fehler };
 }

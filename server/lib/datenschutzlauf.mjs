@@ -167,9 +167,9 @@ let laeuft = false;
  * @param {object} store  Ablage „centric"
  * S-8: Gelöscht wird nur, was an einer bestätigten Regel hängt (loeschregeln.mjs); Vorläufiges wird gezählt und als
  * zurückgehalten vermerkt (`zurueckgehalten`, `sicherungenZurueckgehalten`, `regelnVorlaeufig`). `regeln` nur für Prüfungen.
- * @param {{ jetzt?: Date, spur?: boolean, modus?: string, regeln?: Record<string, any> }} [o]  modus: aus | vorschau | an
+ * @param {{ jetzt?: Date, spur?: boolean, modus?: string, regeln?: Record<string, any>, abbruch?: () => boolean }} [o]  modus: aus | vorschau | an
  */
-export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, modus = modusAusUmgebung(), regeln = LOESCHREGELN } = {}) {
+export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, modus = modusAusUmgebung(), regeln = LOESCHREGELN, abbruch = () => false } = {}) {
   const vermerk = { zeit: jetzt.toISOString(), modus, uebersprungen: false, raeume: 0, geaendert: [],
     faellig: [], sicherungenGeloescht: 0, sicherungenFaellig: 0, sicherungenOhneAlter: 0,
     /* T-15: In-App-Sicherungen älter als SICHERUNGS_PLAN.hoechstalterTage (90) — gezählt in jedem Modus;
@@ -192,20 +192,22 @@ export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, 
   if (laeuft) return { ...vermerk, uebersprungen: true };
   laeuft = true;
   try {
-    return await lauf(store, { jetzt, spur, modus, vermerk, regeln });
+    return await lauf(store, { jetzt, spur, modus, vermerk, regeln, abbruch });
   } finally { laeuft = false; }
 }
 
-async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
+async function lauf(store, { jetzt, spur, modus, vermerk, regeln, abbruch = () => false }) {
   const heute = heuteBerlin(jetzt);
   const loeschen = modus === "an";
   const gesperrt = gesperrteArten(regeln, heute);
   const darf = (/** @type {string} */ n) => loeschtRegel(regeln, n, heute);
+  if (abbruch()) { vermerk.abgebrochen = true; return vermerk; }
   let kerne = [];
   try { kerne = (await store.list({ prefix: "kern:" })).blobs.map((b) => b.key.slice("kern:".length)); }
   catch (e) { vermerk.fehler.push({ raum: null, grund: `Kerne: ${String((e && e.message) || e).slice(0, 160)}` }); }
 
   for (const raum of kerne) {
+    if (abbruch()) { vermerk.abgebrochen = true; break; }
     vermerk.raeume += 1;
     try {
       /* W20: Vor schreibender/löschender Verarbeitung je Raum die Löschbuch-Raumsperre prüfen (fail-closed überspringen). */
@@ -344,10 +346,11 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
         /* Eigener Fehlerweg (Review W10 I-1): ein Fehler hier steht im Vermerk und hält die übrigen Schritte des Raums nicht auf. */
         try {
           await abbilderRaeumen(store, raum, g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : null,
-            heute, { loeschen, vermerk, darf: darf("plandaten") });
+            heute, { loeschen, vermerk, darf: darf("plandaten"), abbruch });
         } catch (e) {
           vermerk.fehler.push({ raum, grund: `abbilder: ${String((e && e.message) || e).slice(0, 160)}` });
         }
+        if (vermerk.abgebrochen || abbruch()) { vermerk.abgebrochen = true; return; }
         /* 2. In-App-Sicherungen nach festem Plan */
         const { blobs } = await store.list({ prefix: `sicherung:${raum}:` });
         const eintraege = [];
@@ -370,7 +373,11 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
             `${raum}: ${plan.aelterAlsHoechstalter.length} In-App-Sicherung(en) älter als ${SICHERUNGS_PLAN.hoechstalterTage} Tage`
             + ` (davon ${plan.behaltenTrotzAlter.length} als neueste ihres Kontingents behalten)`);
         if (!loeschen) { vermerk.sicherungenFaellig += plan.weg.length; return; }
-        for (const key of plan.weg) { await store.delete(key); vermerk.sicherungenGeloescht += 1; }
+        for (const key of plan.weg) {
+          if (abbruch()) { vermerk.abgebrochen = true; return; }
+          await store.delete(key);
+          vermerk.sicherungenGeloescht += 1;
+        }
         if (plan.weg.length)
           await protokoll("loeschlauf", "system", "erfolg", `${raum}: ${plan.weg.length} Sicherung(en) nach Plan entfernt`);
       });
@@ -381,23 +388,37 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
     }
   }
 
+  if (vermerk.abgebrochen || abbruch()) { vermerk.abgebrochen = true; return vermerk; }
+
   /* 3. Alte Kalender-Termine vom Gerät (feeddaten:*, WP-24). Bis WP-24 rechnete die Oberfläche die
         Termine und legte sie hier ab — mit der Art der Abwesenheit im Klartext (auch „Krank“). Seit
         WP-24 rechnet der Feed live aus dem Bestand; diese Einträge liest und schreibt nichts mehr. Sie
         haben keinen Zweck mehr (Art. 5 Abs. 1 lit. c, e DSGVO). Vorschau: nur zählen; an: löschen. */
-  await feeddatenRaeumen(store, { loeschen: loeschen && darf("feeddaten"), vermerk, zurueckhalten: loeschen && !darf("feeddaten") });
+  if (await feeddatenRaeumen(store, { loeschen: loeschen && darf("feeddaten"), vermerk, zurueckhalten: loeschen && !darf("feeddaten"), abbruch })) {
+    vermerk.abgebrochen = true;
+    return vermerk;
+  }
 
   /* 3b. W87 F16: gesperrte Kalender-Altlinks (W80 F6) 90 Tage nach wirksamer Sperrung — Sperrnachweis ins Widerrufbuch
          (CENTRIC_ZUSTAND, nur Prüfsumme und Stichtag), dann Eintrag, Termine und Index weg. Vorschau: nur zählen. */
-  await altlinksBereinigen(store, { heute, loeschen: loeschen && darf("kalenderAltlinks"), vermerk,
-    zurueckhalten: loeschen && !darf("kalenderAltlinks") });
+  if (await altlinksBereinigen(store, { heute, loeschen: loeschen && darf("kalenderAltlinks"), vermerk,
+    zurueckhalten: loeschen && !darf("kalenderAltlinks"), abbruch })) {
+    vermerk.abgebrochen = true;
+    return vermerk;
+  }
 
   /* 3c. W205 (A-8): Anspruchsvermerke der Testbetriebe nach 12 Monaten — Regel heute vorläufig (nur gezählt). */
-  await testansprueche(store, { jetzt, loeschen: loeschen && darf("testanspruch"), vermerk,
-    zurueckhalten: loeschen && !darf("testanspruch") });
+  if (await testansprueche(store, { jetzt, loeschen: loeschen && darf("testanspruch"), vermerk,
+    zurueckhalten: loeschen && !darf("testanspruch"), abbruch })) {
+    vermerk.abgebrochen = true;
+    return vermerk;
+  }
 
   /* 4. Spur nach 30 Tagen — nur, wenn der Lauf eingeschaltet und ihre Regel bestätigt ist (S-8). */
-  if (spur && loeschen && darf("spur")) await spurAufraeumen();
+  if (spur && loeschen && darf("spur")) {
+    const sp = await spurAufraeumen({ jetzt, abbruch });
+    if (sp && sp.abgebrochen) { vermerk.abgebrochen = true; return vermerk; }
+  }
 
   try { await store.setJSON(VERMERK, vermerkBereinigen(vermerk)); } catch { /* der Lauf darf daran nicht scheitern */ }   // I13: Fehlertexte ohne Inhaltsausschnitt
   return vermerk;
@@ -405,7 +426,7 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
 
 /** feeddaten:* zählen (Vorschau) oder löschen (an). Ein Fehler beim Auflisten oder Löschen wird gemeldet, nie verschluckt. */
 /** Abbilder eines Raums nach Frist räumen (P18-6). Ohne lesbaren Bestand: nichts (fail-closed). */
-async function abbilderRaeumen(store, raum, mandanten, heute, { loeschen, vermerk, darf = true }) {
+async function abbilderRaeumen(store, raum, mandanten, heute, { loeschen, vermerk, darf = true, abbruch = () => false }) {
   if (!mandanten) return;
   const { blobs } = await store.list({ prefix: `veroeffentlicht:${raum}:` });
   if (!blobs.length) return;
@@ -421,27 +442,35 @@ async function abbilderRaeumen(store, raum, mandanten, heute, { loeschen, vermer
     if (ende < stichtage(m, heute).plan) weg.push(b.key);
   }
   if (!loeschen || !darf) { vermerk.abbilderFaellig += weg.length; if (loeschen) vermerk.abbilderZurueckgehalten += weg.length; return; }
-  for (const k of weg) { await store.delete(k); vermerk.abbilderGeloescht += 1; }
+  for (const k of weg) {
+    if (abbruch()) { vermerk.abgebrochen = true; return; }
+    await store.delete(k);
+    vermerk.abbilderGeloescht += 1;
+  }
   if (weg.length) await protokoll("loeschlauf", "system", "erfolg", `${raum}: ${weg.length} Abbild(er) veröffentlichter Planversionen entfernt`);
 }
 
-export async function feeddatenRaeumen(store, { loeschen, vermerk, zurueckhalten = false }) {
+/** @returns {Promise<boolean>} true, wenn kooperativ abgebrochen wurde */
+export async function feeddatenRaeumen(store, { loeschen, vermerk, zurueckhalten = false, abbruch = () => false }) {
+  if (abbruch()) return true;
   let schluessel = [];
   try { schluessel = (await store.list({ prefix: "feeddaten:" })).blobs.map((b) => b.key); }
   catch (e) {
     vermerk.fehler.push({ raum: null, grund: `feeddaten: ${String((e && e.message) || e).slice(0, 160)}` });
-    return;
+    return false;
   }
-  if (!schluessel.length) return;
+  if (!schluessel.length) return false;
   if (!loeschen) {
     vermerk.feeddatenFaellig += schluessel.length;
     if (zurueckhalten) vermerk.feeddatenZurueckgehalten += schluessel.length;
     await protokoll("loeschlauf", "system", "vorschau", `${schluessel.length} alte Kalender-Termine (feeddaten) fällig`);
-    return;
+    return false;
   }
   for (const k of schluessel) {
+    if (abbruch()) return true;
     try { await store.delete(k); vermerk.feeddatenGeloescht += 1; }
     catch (e) { vermerk.fehler.push({ raum: null, grund: `feeddaten: ${String((e && e.message) || e).slice(0, 160)}` }); }
   }
   await protokoll("loeschlauf", "system", "erfolg", `${vermerk.feeddatenGeloescht} alte Kalender-Termine (feeddaten) entfernt`);
+  return false;
 }

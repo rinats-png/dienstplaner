@@ -60,13 +60,16 @@ export async function altlinkEntfernen(store, h, eintrag) {
 /**
  * Schritt des Datenschutzlaufs: fällige gesperrte Altlinks zählen (Vorschau) oder bereinigen (an).
  * @param {any} store
- * @param {{ heute: string, loeschen: boolean, vermerk: any, zurueckhalten?: boolean }} o
+ * @param {{ heute: string, loeschen: boolean, vermerk: any, zurueckhalten?: boolean, abbruch?: () => boolean }} o
+ * @returns {Promise<boolean>} true, wenn kooperativ abgebrochen wurde
  */
-export async function altlinksBereinigen(store, { heute, loeschen, vermerk, zurueckhalten = false }) {
+export async function altlinksBereinigen(store, { heute, loeschen, vermerk, zurueckhalten = false, abbruch = () => false }) {
+  if (abbruch()) return true;
   let schluessel;
   try { schluessel = (await store.list({ prefix: "feed:" })).blobs.map((/** @type {any} */ b) => b.key); }
-  catch (e) { vermerk.fehler.push({ raum: null, grund: `kalender-altlinks: ${String((e && /** @type {any} */ (e).message) || e).slice(0, 160)}` }); return; }
+  catch (e) { vermerk.fehler.push({ raum: null, grund: `kalender-altlinks: ${String((e && /** @type {any} */ (e).message) || e).slice(0, 160)}` }); return false; }
   for (const k of schluessel) {
+    if (abbruch()) return true;
     const h = k.slice("feed:".length);
     try {
       const eintrag = await store.get(k, { type: "json" });
@@ -83,4 +86,5 @@ export async function altlinksBereinigen(store, { heute, loeschen, vermerk, zuru
       vermerk.fehler.push({ raum: null, grund: `kalender-altlinks: ${String((e && /** @type {any} */ (e).message) || e).slice(0, 160)}` });
     }
   }
+  return false;
 }

@@ -56,14 +56,17 @@ const TAG_MS = 86400000;
 /**
  * Das Feld `herkunft` aus Vermerken entfernen, die älter als SPUR_TAGE sind.
  * @param {any} store  Ablage „centric“
- * @param {{ jetzt: Date, trocken: boolean }} o
- * @returns {Promise<{ faellig: number, entfernt: number, ohneDatum: number, fehler: string|null }>}
+ * @param {{ jetzt: Date, trocken: boolean, abbruch?: () => boolean }} o
+ * @returns {Promise<{ faellig: number, entfernt: number, ohneDatum: number, fehler: string|null, abgebrochen?: boolean }>}
  */
-export async function herkunftKuerzen(store, { jetzt, trocken }) {
+export async function herkunftKuerzen(store, { jetzt, trocken, abbruch = () => false }) {
   const erg = { faellig: 0, entfernt: 0, ohneDatum: 0, fehler: /** @type {string|null} */ (null) };
+  if (abbruch()) return { ...erg, abgebrochen: true };
   const grenze = jetzt.getTime() - SPUR_TAGE * TAG_MS;
   try {
+    let abgebrochen = false;
     await unterRaumsperre(SELBSTSTARTS_SPERRE, async () => {
+      if (abbruch()) { abgebrochen = true; return; }
       const liste = await store.get("selbststarts", { type: "json" });
       if (!Array.isArray(liste)) return;
       let geaendert = false;
@@ -80,8 +83,10 @@ export async function herkunftKuerzen(store, { jetzt, trocken }) {
         delete rest.herkunft;
         return rest;
       });
+      if (abbruch()) { erg.entfernt = 0; abgebrochen = true; return; }
       if (geaendert) await store.setJSON("selbststarts", neu);
     });
+    if (abgebrochen) return { ...erg, abgebrochen: true };
   } catch (e) {
     erg.fehler = String((e && /** @type {any} */ (e).message) || e).slice(0, 160);
     erg.entfernt = 0;
@@ -92,17 +97,32 @@ export async function herkunftKuerzen(store, { jetzt, trocken }) {
 /**
  * Der tägliche Lauf. Wirft nie; Fehler stehen im Ergebnis und im Vermerk.
  * @param {any} store  Ablage „centric“ (für Nachfassliste und Vermerk)
- * @param {{ jetzt?: Date, regeln?: Record<string, any> }} [o]  regeln nur für Prüfungen
+ * @param {{ jetzt?: Date, regeln?: Record<string, any>, abbruch?: () => boolean }} [o]  regeln nur für Prüfungen
  */
-export async function spurFristLauf(store, { jetzt = new Date(), regeln = LOESCHREGELN } = {}) {
+export async function spurFristLauf(store, { jetzt = new Date(), regeln = LOESCHREGELN, abbruch = () => false } = {}) {
   const heute = heuteBerlin(jetzt);
   const loeschtSpur = loeschtRegel(regeln, "spur", heute);
   const loeschtHerkunft = loeschtRegel(regeln, "selbststartHerkunft", heute);
-  const spur = await spurAufraeumen({ jetzt, trocken: !loeschtSpur });
-  const herkunft = await herkunftKuerzen(store, { jetzt, trocken: !loeschtHerkunft });
+  if (abbruch()) {
+    return { zeit: jetzt.toISOString(), tage: SPUR_TAGE,
+      spur: { faellig: 0, geloescht: 0, fehler: null, loescht: loeschtSpur },
+      herkunft: { faellig: 0, entfernt: 0, ohneDatum: 0, fehler: null, loescht: loeschtHerkunft },
+      abgebrochen: true };
+  }
+  const spur = await spurAufraeumen({ jetzt, trocken: !loeschtSpur, abbruch });
+  if (spur.abgebrochen || abbruch()) {
+    return { zeit: jetzt.toISOString(), tage: SPUR_TAGE,
+      spur: { ...spur, loescht: loeschtSpur },
+      herkunft: { faellig: 0, entfernt: 0, ohneDatum: 0, fehler: null, loescht: loeschtHerkunft },
+      abgebrochen: true };
+  }
+  const herkunft = await herkunftKuerzen(store, { jetzt, trocken: !loeschtHerkunft, abbruch });
   const vermerk = { zeit: jetzt.toISOString(), tage: SPUR_TAGE,
     spur: { ...spur, loescht: loeschtSpur },
-    herkunft: { ...herkunft, loescht: loeschtHerkunft } };
-  try { await store.setJSON(VERMERK, vermerk); } catch { /* der Lauf darf daran nicht scheitern */ }
+    herkunft: { ...herkunft, loescht: loeschtHerkunft },
+    ...(herkunft.abgebrochen ? { abgebrochen: true } : {}) };
+  if (!herkunft.abgebrochen) {
+    try { await store.setJSON(VERMERK, vermerk); } catch { /* der Lauf darf daran nicht scheitern */ }
+  }
   return vermerk;
 }
