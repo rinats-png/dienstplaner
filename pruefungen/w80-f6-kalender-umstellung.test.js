@@ -103,7 +103,7 @@ describe("Stichtag je Betrieb: Werteform", () => {
     expect([...l.eintraege.entries()]).toEqual([["raum1/m1", "2027-02-01"], ["raum2/m1", "2027-03-15"]]);
     expect(l.ungueltig).toBe(5);
   });
-  it("Vorgabe an (§ 7.4): nur genau „aus“ schaltet ab; Stichtag-Grenze 2027-02-01 bleibt streng", () => {
+  it("Vorgabe an (§ 7.4): nur genau „aus“ schaltet ab; Stichtag-Bindung (Untergrenze 2026-12-25, hier 2027-02-01) bleibt streng", () => {
     env({ CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: "raum1/m1=2027-02-01" });
     for (const w of [undefined, "", "1", "TRUE", " true", "ja", "true"]) {
       env({ CENTRIC_KALENDER_UMSTELLUNG: w });
