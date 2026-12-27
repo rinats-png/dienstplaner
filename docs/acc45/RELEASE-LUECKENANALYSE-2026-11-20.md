@@ -7,12 +7,12 @@ Release-Gates als Werkzeug, Release-Richtlinie. Basis: `origin/integration/relea
 Umgebungen angelegt; keine Workflow-Datei geändert. Gelesen: Repository, `gh api` (nur GET).
 
 Kennzeichnung wie im [Produktionsweg-Dokument](PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md): **[belegt]** mit Datei:Zeile,
-**[nicht belegt]** nur auf dem VPS feststellbar. Aufwand ist eine **SCHÄTZUNG** in Personentagen (PT) für Claude;
+**[nicht belegt]** nur auf dem VPS feststellbar. Aufwand ist eine **SCHÄTZUNG** in Personentagen (PT) für Entwicklung;
 Betreiberhandlungen sind getrennt genannt (Nummern B-x, V-x aus dem Produktionsweg-Dokument §2).
 
 ## 1. Übersicht
 
-| Nr | Anforderung | Stand | Paket | Aufwand Claude | Betreiber |
+| Nr | Anforderung | Stand | Paket | Aufwand Entwicklung | Betreiber |
 |---|---|---|---|---|---|
 | 1 | Reproduzierbare, unveränderliche Release-Bilder mit Digest | teilweise | REL-2, REL-3 | 0,5–1 PT | — |
 | 2 | Automatische Release-Gates | teilweise → Werkzeug da (REL-1) | REL-1 ✓, REL-2 | 0,5–1 PT (Workflow) | Freigabedatei |
@@ -164,7 +164,7 @@ Freigabedatei. Ergebnis: **NO-GO, Exit 1** (erwartet).
 | G10 | NO-GO | keine Freigabedatei; HEAD (dieser Branch) enthält den neuen Integrationskopf nicht |
 
 **Befund G2 (Review):** Für ältere PRs (vor etwa #377) gibt es keinen maschinenlesbaren Review-Beleg. Zwei Wege: (a)
-der Betreiber bestätigt die Liste in `reviewBestaetigt`; (b) Claude legt einen Nachtrag `REVIEW-NACHWEIS-NACHTRAG.md`
+der Betreiber bestätigt die Liste in `reviewBestaetigt`; (b) Entwicklung legt einen Nachtrag `REVIEW-NACHWEIS-NACHTRAG.md`
 mit belegten Reviews an (Quelle: Nachweisdateien je Paket). Weg (b) ist ehrlicher, aber nur, soweit Belege existieren.
 **Befund G2 (Commits ohne PR):** Die 149 Direkt-Commits sind die Folge der früheren Direkt-Merges und Status-Commits
 (Betreiberentscheidung 2026-11-13: Direkt-Merges bedingt anerkannt). Für den ersten Release braucht jeder davon eine

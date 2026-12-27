@@ -1,43 +1,7 @@
 #!/usr/bin/env node
-/* ==========================================================================
-   DAUERLAUF — Supervisor-Prototyp für autonome Weiterentwicklung (NICHT aktiviert)
-
-   Schließt die Lücke zwischen den vorhandenen passiven Werkzeugen (koordination.mjs leerlauf,
-   naechstes-paket.mjs) und einem Prozess, der nach Sitzungsende weiterläuft:
-
-     Supervisor (ein Prozess außerhalb jeder Claude-Sitzung)
-       Zyklus: Lease lesen -> entscheiden (reiner Kern) -> genau eine Aktion
-       Heartbeat: die Lease wird NUR erneuert, solange der Puls jünger als die Lease-Dauer ist.
-                  Ein eingefrorener Worker lässt die Lease also nach höchstens einer Lease-Dauer auslaufen
-                  (Schreibrecht weg, Worker beendet); spätestens nach haengMin wird er ohnehin beendet.
-       Worker: je Arbeitspaket ein frischer `claude -p`-Lauf (eigener Kontext) in einer geschützten
-               Worker-Arbeitskopie (werkzeug/dauerlauf-schutz.mjs). Er schreibt nur über
-               `koordination.mjs push --halter --epoche` (Fencing, atomar mit der Lease, Einmalmarke).
-       Prozesse: werkzeug/dauerlauf-prozess.mjs (Pfadauflösung, Prozessbaum, PID-Identität).
-
-   Sicherheitsregeln (fail-closed, in dieser Reihenfolge):
-     1. Abschalter/Notaus (Datei AUTONOMIE-AUS oder Umgebung CENTRIC_AUTONOMIE != ja) -> Worker beenden, Lease freigeben.
-     2. Lease unlesbar -> STOPP. Fremde gültige Lease -> nur warten (nie übernehmen, nie umgehen).
-     3. Übernahme nur über entscheide() (abgelaufen/freigegeben, eigene Kennung, Übergabetext).
-     4. Start eines Workers nur nach `pruefen` (Epoche) UND ohne laufenden Auftrag gleichen Schlüssels.
-     5. Schreibrecht verloren (Epoche/Zone/Ablauf) -> laufender Worker wird sofort beendet.
-     6. Je Paket höchstens `maxVersuche` Läufe ohne nachweisbaren Fortschritt, mit Backoff; danach gesperrt.
-        Fortschritt misst der Supervisor selbst (Integrationskopf, SSOT, PR-Zustand), nie die Selbstauskunft.
-     7. Harte Nutzungsgrenzen (Starts je Tag/gesamt, Läufe je Paket, Laufzeit je Worker, Wallclock je Tag, UTC):
-        Überschreitung -> keine Starts, Eskalation, Lease freigeben. Ohne Limits kein scharfer Start.
-     8. Kein freigegebenes Paket (nur READY/IN_PROGRESS, nicht extern/bedingt/BLOCKED) -> Lease freigeben, Leerlauf.
-
-   Aufruf (Standard = nur Plan ausgeben, schreibt nichts):
-     node werkzeug/dauerlauf.mjs [--halter H] [--json]
-   Worker-Kopie einrichten (nur lokale Git-Konfiguration DIESER Kopie):
-     node werkzeug/dauerlauf.mjs --worker-kopie-einrichten <pfad>
-   Scharf (nur auf ausdrückliche Betreiberfreigabe, siehe docs/acc45/AUTONOMIE-ARCHITEKTUR.md §9):
-     CENTRIC_AUTONOMIE=ja node werkzeug/dauerlauf.mjs --scharf --halter dauerlauf-<kennung> --worker-kopie <pfad> --claude-pfad <absolut>
-       --limit-starts-tag N --limit-starts-gesamt N --limit-laeufe-paket N --limit-laufzeit-min N --limit-wall-min-tag N
-       [--zyklen N] [--intervall-ms 180000]
-   Testmodus (nur mit lokalem Bare-Remote in KOORD_REMOTE): CENTRIC_DAUERLAUF_TESTWORKER=<node-Skript> ersetzt claude,
-     CENTRIC_DAUERLAUF_UHRDATEI=<Datei mit ISO-Zeit> ersetzt die Uhr, gh wird nicht benutzt.
-   ========================================================================== */
+/* Lokaler Prüfstand für Prozessgrenzen, Abbrüche und konkurrierende Schreibrechte.
+   Ausführung ausschließlich mit lokalem Bare-Repository und expliziter Testattrappe.
+   Für Entwicklungs- oder Produktivaufträge gibt es hier keinen Startpfad. */
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync, appendFileSync, unlinkSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -45,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { entscheide, lesen, schreiben } from "./koordination.mjs";
 import { naechste } from "./naechstes-paket.mjs";
 import { paketeAus } from "./acc45-backlog.mjs";
-import { prozessAdapter, loeseBefehl, startPlan, optionenPruefen, gitPfad, loeseAbsolut } from "./dauerlauf-prozess.mjs";
+import { prozessAdapter, loeseBefehl, gitPfad, loeseAbsolut } from "./dauerlauf-prozess.mjs";
 import { pruefeWorkerKopie, richteWorkerKopieEin, workerUmgebung } from "./dauerlauf-schutz.mjs";
 
 const MIN = 60000;
@@ -357,7 +321,10 @@ export function zyklus(eff, zustand, cfg = STANDARD) {
       const messung = eff.messen ? eff.messen(plan.paketId) : null;
       z.nutzung = zaehleStart(z.nutzung, jetzt, plan.paketId); // jeder Startversuch zählt, auch ein gescheiterter
       let w;
-      try { w = eff.worker.starten(plan.paketId, z.halter, z.epoche); } catch (e) { w = { ok: false, grund: e.message }; }
+      try {
+        pruefeStartdaten(plan.paketId, z.halter, z.epoche);
+        w = eff.worker.starten(plan.paketId, z.halter, z.epoche);
+      } catch (e) { w = { ok: false, grund: e.message }; }
       const laufend = { paketId: plan.paketId, schluessel, kopf, gestartet: jetzt.toISOString(), puls: jetzt.toISOString(), pid: w?.pid ?? null, startzeit: w?.startzeit ?? null, merkmal: w?.merkmal ?? null, exitDatei: w?.exitDatei ?? null, messung };
       if (!w || w.ok === false) {
         /* Startfehler: kein Absturz, gezählter Fehlversuch mit Backoff. */
@@ -377,37 +344,47 @@ export function zyklus(eff, zustand, cfg = STANDARD) {
   return { zustand: z, aktion: plan.aktion, plan };
 }
 
-/* ---------- Worker-Adapter (claude -p), nur im scharfen Lauf ---------- */
+function pruefePaketId(paketId) {
+  if (typeof paketId !== "string" || !/^[A-Za-z0-9._-]{1,40}$/.test(paketId) || paketId === "." || paketId === "..") throw new Error("Paket-ID ungültig");
+}
 
-/** Befehl für einen frischen Lauf. Bewusst OHNE --dangerously-skip-permissions: Berechtigungen kommen aus der
-    Projekt-/Nutzerkonfiguration (Vorschlag: docs/acc45/AUTONOMIE-ALLOWLIST-VORSCHLAG.json), nicht vom Supervisor.
-    Der Auftrag kommt über stdin (kein `-p @datei`, keine Annahme über das Einlesen von Dateien). Nur Optionen, die
-    `claude --help` (2.1.328) nennt; `--max-turns` steht dort nicht und wird deshalb nur auf ausdrücklichen Wunsch
-    gesetzt. Die harte Grenze ist das Laufzeitlimit des Supervisors. */
-export function claudeBefehl({ paketId, halter, epoche, modell = "opus", maxRunden = null, maxBudgetUsd = null }) {
-  if (!/^[A-Za-z0-9._-]{1,40}$/.test(paketId)) throw new Error("Paket-ID ungültig");
-  if (!/^[a-z0-9][a-z0-9_-]{1,40}$/.test(halter)) throw new Error("Halter ungültig");
-  if (!Number.isInteger(epoche)) throw new Error("Epoche fehlt");
+function pruefeStartdaten(paketId, halter, epoche) {
+  pruefePaketId(paketId);
+  if (typeof halter !== "string" || !/^[a-z0-9][a-z0-9_-]{1,40}$/.test(halter)) throw new Error("Halter ungültig");
+  if (!Number.isSafeInteger(epoche) || epoche < 1) throw new Error("Epoche fehlt oder ungültig");
+}
+
+/** Prüfdaten für die Argument- und Pfadvalidierung. Der Testprozess läuft ausschließlich mit Node. */
+export function testBefehl({ paketId, halter, epoche, modell = "test", maxRunden = null, maxBudgetUsd = null }) {
+  pruefeStartdaten(paketId, halter, epoche);
   if (!/^[a-z0-9.-]{1,40}$/.test(modell)) throw new Error("Modell ungültig");
   const args = ["-p", "--model", modell, "--output-format", "stream-json", "--verbose"];
   if (maxRunden !== null) { if (!Number.isInteger(maxRunden) || maxRunden < 1) throw new Error("maxRunden ungültig"); args.push("--max-turns", String(maxRunden)); }
   if (maxBudgetUsd !== null) { if (!(Number(maxBudgetUsd) > 0)) throw new Error("Budget ungültig"); args.push("--max-budget-usd", String(Number(maxBudgetUsd))); }
   return {
-    datei: "claude",
+    datei: "testprogramm",
     args,
     umgebung: { CENTRIC_DAUERLAUF_PAKET: paketId, CENTRIC_KOORD_HALTER: halter, CENTRIC_KOORD_EPOCHE: String(epoche) },
   };
 }
 
-export const auftragsText = (paketId, halter, epoche) => `Arbeitspaket ${paketId} aus docs/acc45/work-packages.json bearbeiten. Regeln aus CLAUDE.md/Betreiberentscheidungen gelten unverändert. `
-  + `Schreiben (Push) nur mit: node werkzeug/koordination.mjs push --halter ${halter} --epoche ${epoche} --minuten ${STANDARD.leaseMin} --ziel refs/heads/<arbeitsbranch>; `
-  + "direktes git push ist gesperrt. Ergebnis: PR gegen integration/release-v4, kein Merge ohne Review und grüne CI.\n";
+const testdaten = (paketId, halter, epoche) => JSON.stringify({ paketId, halter, epoche }) + "\n";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const remoteName = () => process.env.KOORD_REMOTE || "origin";
 
-/** Testmodus nur mit lokalem Bare-Remote: KOORD_REMOTE zeigt auf ein vorhandenes Verzeichnis. */
-export const istTestmodus = (env = process.env) => Boolean(env.KOORD_REMOTE) && existsSync(env.KOORD_REMOTE) && existsSync(path.join(env.KOORD_REMOTE, "HEAD"));
+/** Nur ein absoluter lokaler Pfad zu einem von Git bestätigten Bare-Repository ist zulässig. */
+export function istTestmodus(env = process.env) {
+  const remote = env.KOORD_REMOTE;
+  if (typeof remote !== "string" || !path.isAbsolute(remote) || /^[\\/]{2}/.test(remote)) return false;
+  if (process.platform === "win32" && !/^[A-Za-z]:[\\/]/.test(remote)) return false;
+  try {
+    if (!statSync(remote).isDirectory()) return false;
+    return execFileSync(gitPfad(), [`--git-dir=${remote}`, "rev-parse", "--is-bare-repository"], {
+      encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000,
+    }).trim() === "true";
+  } catch { return false; }
+}
 
 /** Integrationskopf und SSOT dort, über einen temporären Ref (wie koordination.lesen). null bei Fehler. */
 function ssotAmKopf(zweig = "integration/release-v4") {
@@ -447,23 +424,22 @@ export function messeFortschritt(paketId, { ssot = ssotAmKopf, gh = ghListe } = 
   return { kopf: s?.kopf ?? null, paket, prs: liste ? prsFuerPaket(liste, paketId, paket?.pr || []) : null };
 }
 
-/** Fester claude-Pfad für den scharfen Lauf (Pflicht): absolut, vorhanden, ausführbare Art. Keine PATH-Suche
-    (Schutz gegen PATH-Kapern und gegen eine untergeschobene claude.exe vor claude.cmd). */
-export function pruefeClaudePfad(pfad, { plattform = process.platform, existiert = existsSync } = {}) {
-  if (!pfad) return { ok: false, grund: "--claude-pfad <absoluter Pfad> fehlt (keine PATH-Suche im scharfen Lauf)" };
+/** Fester Programm-Pfad für den scharfen Lauf (Pflicht): absolut, vorhanden, ausführbare Art. Keine PATH-Suche
+    (Schutz gegen PATH-Kapern und gegen eine untergeschobene Programmdatei). */
+export function pruefeProgrammPfad(pfad, { plattform = process.platform, existiert = existsSync } = {}) {
+  if (!pfad) return { ok: false, grund: "--programm-pfad <absoluter Pfad> fehlt (keine PATH-Suche im scharfen Lauf)" };
   const pp = plattform === "win32" ? path.win32 : path.posix;
-  if (!pp.isAbsolute(pfad)) return { ok: false, grund: "--claude-pfad muss absolut sein" };
+  if (!pp.isAbsolute(pfad)) return { ok: false, grund: "--programm-pfad muss absolut sein" };
   const a = loeseBefehl(pfad, { plattform, existiert });
-  if (!a) return { ok: false, grund: "--claude-pfad: Datei fehlt oder ist nicht startbar" };
+  if (!a) return { ok: false, grund: "--programm-pfad: Datei fehlt oder ist nicht startbar" };
   return { ok: true, datei: a.datei, art: a.art };
 }
 
-function echteEffekte({ zustandsDatei, logDatei, abschalter, eskalationsDatei, workerKopie, test, claudePfad }) {
+function echteEffekte({ zustandsDatei, logDatei, abschalter, eskalationsDatei, workerKopie, test }) {
   const dir = path.dirname(zustandsDatei);
   const jetzt = test?.uhrDatei ? () => new Date(readFileSync(test.uhrDatei, "utf8").trim()) : () => new Date();
   const log = (z) => appendFileSync(logDatei, JSON.stringify({ zeit: jetzt().toISOString(), ...z }) + "\n");
   const prozess = prozessAdapter();
-  let hilfeGeprueft = null;
   const logVon = (paketId) => path.join(dir, `worker-${paketId}.log`);
   return {
     jetzt, protokoll: log, lease: leaseEffekte({ jetzt }),
@@ -471,25 +447,16 @@ function echteEffekte({ zustandsDatei, logDatei, abschalter, eskalationsDatei, w
     schalterAus: () => process.env.CENTRIC_AUTONOMIE !== "ja" || existsSync(abschalter),
     kandidaten: () => { const s = ssotAmKopf(); return s?.pakete ? kandidatenAus(s.pakete) : []; },
     kopf: () => ssotAmKopf()?.kopf ?? "unbekannt",
-    messen: (paketId) => messeFortschritt(paketId, { gh: test ? null : ghListe }),
+    messen: (paketId) => messeFortschritt(paketId, { gh: null }),
     worker: {
       starten(paketId, h, epoche) {
         const schutz = pruefeWorkerKopie(workerKopie);
         if (!schutz.ok) return { ok: false, grund: `Worker-Kopie ungeschützt: ${schutz.maengel.join("; ")}` };
-        let befehl = { ...claudeBefehl({ paketId, halter: h, epoche }), datei: claudePfad };
-        if (test?.worker) befehl = { datei: process.execPath, args: [test.worker] };
-        else {
-          if (hilfeGeprueft === null) {
-            const plan = startPlan(loeseBefehl(claudePfad), ["--help"]);
-            let hilfe = "";
-            try { hilfe = plan.ok ? execFileSync(plan.datei, plan.args, { encoding: "utf8", timeout: 60000, windowsHide: true, ...plan.optionen }) : ""; } catch { hilfe = ""; }
-            hilfeGeprueft = optionenPruefen(hilfe, befehl.args);
-          }
-          if (!hilfeGeprueft.ok) return { ok: false, grund: `claude kennt Optionen nicht: ${hilfeGeprueft.fehlend.join(", ") || "Hilfe nicht lesbar"}` };
-        }
-        return prozess.starten({ befehl, cwd: workerKopie, env: workerUmgebung(process.env, { paketId, halter: h, epoche }), eingabe: auftragsText(paketId, h, epoche), logDatei: logVon(paketId) });
+        const befehl = { datei: process.execPath, args: [test.worker] };
+        return prozess.starten({ befehl, cwd: workerKopie, env: workerUmgebung(process.env, { paketId, halter: h, epoche }), eingabe: testdaten(paketId, h, epoche), logDatei: logVon(paketId) });
       },
       status(laufend) {
+        pruefePaketId(laufend.paketId);
         const s = prozess.status(laufend);
         const logd = logVon(laufend.paketId);
         return { ...s, puls: existsSync(logd) ? statSync(logd).mtime.toISOString() : laufend.puls };
@@ -521,6 +488,7 @@ async function haupt(argv) {
   const arg = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
   const halter = arg("--halter") || "dauerlauf-probe";
   if (argv.includes("--worker-kopie-einrichten")) {
+    if (!istTestmodus()) { console.error("ABGELEHNT: ausschließlich lokale Tests mit Bare-Remote"); return 1; }
     const ziel = arg("--worker-kopie-einrichten");
     if (!ziel || ziel.startsWith("--")) { console.error("ABGELEHNT: --worker-kopie-einrichten braucht den Pfad eines eigenständigen Klons"); return 1; }
     const r = richteWorkerKopieEin(path.resolve(ziel));
@@ -528,6 +496,7 @@ async function haupt(argv) {
     return r.ok ? 0 : 1;
   }
   if (!argv.includes("--scharf")) {
+    if (!istTestmodus()) { console.error("ABGELEHNT: ausschließlich lokale Tests mit Bare-Remote"); return 1; }
     const lease = leaseEffekte().lesen();
     const plan = planeSchritt({ jetzt: new Date(), lease, zustand: leererZustand(halter), schalterAus: false, kandidaten: kandidatenAus() });
     console.log(argv.includes("--json") ? JSON.stringify(plan, null, 2) : `PLAN (nur Anzeige, nichts geschrieben): ${plan.aktion}: ${plan.grund}`);
@@ -538,20 +507,20 @@ async function haupt(argv) {
   if (!l.ok) { console.error(`ABGELEHNT: ohne vollständige Limits kein Start: ${l.fehler.join("; ")}`); return 1; }
   const test = istTestmodus() ? { worker: process.env.CENTRIC_DAUERLAUF_TESTWORKER || null, uhrDatei: process.env.CENTRIC_DAUERLAUF_UHRDATEI || null } : null;
   if (!test && (process.env.CENTRIC_DAUERLAUF_TESTWORKER || process.env.CENTRIC_DAUERLAUF_UHRDATEI)) { console.error("ABGELEHNT: Testworker/Testuhr nur mit lokalem Bare-Remote (KOORD_REMOTE)"); return 1; }
-  const claude = test ? null : pruefeClaudePfad(arg("--claude-pfad"));
-  if (claude && !claude.ok) { console.error(`ABGELEHNT: ${claude.grund}`); return 1; }
+  if (!test) { console.error("ABGELEHNT: ausschließlich lokale Tests mit Bare-Remote"); return 1; }
   const workerKopie = arg("--worker-kopie") ? path.resolve(arg("--worker-kopie")) : null;
   const schutz = pruefeWorkerKopie(workerKopie);
   if (!schutz.ok) { console.error(`ABGELEHNT: Worker-Kopie nicht geschützt: ${schutz.maengel.join("; ")} (einrichten: --worker-kopie-einrichten <pfad>)`); return 1; }
+  if (!test.worker) { console.error("ABGELEHNT: lokale Testattrappe fehlt"); return 1; }
   const intervall = Number(arg("--intervall-ms") || 180000);
-  if (!Number.isFinite(intervall) || intervall < (test ? 50 : 60000)) { console.error("ABGELEHNT: --intervall-ms zu klein"); return 1; }
+  if (!Number.isFinite(intervall) || intervall < 50) { console.error("ABGELEHNT: --intervall-ms zu klein"); return 1; }
   const dir = process.env.CENTRIC_AUTONOMIE_DIR || path.join(process.env.LOCALAPPDATA || WURZEL, "centric-dauerlauf");
   mkdirSync(dir, { recursive: true });
   const zustandsDatei = path.join(dir, "zustand.json");
   const sperre = path.join(dir, "sperre.lock");
   if (!sperreNehmen(sperre)) { console.error("ABGELEHNT: ein anderer Supervisor-Prozess läuft (Sperrdatei)"); return 1; }
   process.on("exit", () => { try { unlinkSync(sperre); } catch { /* egal */ } });
-  const eff = echteEffekte({ zustandsDatei, logDatei: path.join(dir, "protokoll.jsonl"), eskalationsDatei: path.join(dir, "eskalation.jsonl"), abschalter: path.join(dir, "AUTONOMIE-AUS"), workerKopie, test, claudePfad: claude?.datei ?? null });
+  const eff = echteEffekte({ zustandsDatei, logDatei: path.join(dir, "protokoll.jsonl"), eskalationsDatei: path.join(dir, "eskalation.jsonl"), abschalter: path.join(dir, "AUTONOMIE-AUS"), workerKopie, test });
   let z = existsSync(zustandsDatei) ? JSON.parse(readFileSync(zustandsDatei, "utf8")) : leererZustand(halter);
   if (z.halter !== halter) { console.error("ABGELEHNT: Zustandsdatei gehört zu anderem Halter"); return 1; }
   const cfg = { ...STANDARD, limits: l.limits };

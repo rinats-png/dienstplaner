@@ -16,8 +16,7 @@
    Was der Schutz NICHT leistet (ehrlich): Ein Worker mit freier Shell kann core.hooksPath zurücksetzen,
    `--no-verify` verwenden, die Marke selbst schreiben, centric.pushurl lesen oder einen gh-Token für
    HTTPS nutzen. Das ist eine Hürde gegen versehentliche oder vom Modell "vergessene" Direkt-Pushes,
-   keine Sicherheitsgrenze. Wirksam bleiben: Fencing (Epoche), PR-Pflicht, Review, CI, Branch-Schutz,
-   sowie die Berechtigungs-Allowlist (Vorschlag: docs/acc45/AUTONOMIE-ALLOWLIST-VORSCHLAG.json).
+   keine Sicherheitsgrenze. Wirksam bleiben: Fencing (Epoche), PR-Pflicht, Review, CI und Branch-Schutz.
    ========================================================================== */
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";

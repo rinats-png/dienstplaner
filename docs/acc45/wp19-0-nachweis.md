@@ -3,7 +3,7 @@
 Stand: 2026-11-03 · Branch `acc45/frontend/wp19-0-modulkern` · Basis `integration/centric-complete` @ `5ed86b5`
 Grundlage: [`WP19-PRODUKTENTSCHEIDUNGEN-2026-11-03.md`](WP19-PRODUKTENTSCHEIDUNGEN-2026-11-03.md) (G1–G10),
 `WP19-MODULPLAN.md` Abschnitt 13 (Branch `acc45/docs/wp19-modulplan`), [`wp19-module.md`](wp19-module.md),
-[`MODELL-ROUTING.md`](MODELL-ROUTING.md) (Opus: Rechte, Mitbestimmung, Regelwerte).
+Review zu Rechten, Mitbestimmung und Regelwerten.
 
 ## Statusstufen (Grundsatz 1)
 

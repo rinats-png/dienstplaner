@@ -1,12 +1,12 @@
 import { describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync as schreibeDatei } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync as schreibeDatei } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { entscheide, lesen, schreiben, gepruefterPush } from "../werkzeug/koordination.mjs";
 import {
-  STANDARD, leererZustand, planeSchritt, verbucheErgebnis, zyklus, leaseEffekte, kandidatenAus, claudeBefehl, auftragsSchluessel, sperreNehmen,
-  fortschritt, prsFuerPaket, messeFortschritt, nutzungAm, zaehleStart, startGrenze, limitsAusArgs, LIMIT_MAX, pruefeClaudePfad, ghPfad,
+  STANDARD, leererZustand, planeSchritt, verbucheErgebnis, zyklus, leaseEffekte, kandidatenAus, testBefehl, auftragsSchluessel, sperreNehmen,
+  fortschritt, prsFuerPaket, messeFortschritt, nutzungAm, zaehleStart, startGrenze, limitsAusArgs, LIMIT_MAX, pruefeProgrammPfad, ghPfad, istTestmodus,
 } from "../werkzeug/dauerlauf.mjs";
 import { loeseBefehl, startPlan, optionenPruefen, istDerselbe, gitPfad, loeseAbsolut } from "../werkzeug/dauerlauf-prozess.mjs";
 
@@ -130,21 +130,35 @@ describe("Dauerlauf: reiner Kern", () => {
     schreibeDatei(datei, "kaputt");
     expect(sperreNehmen(datei, 333, () => true)).toBe(true); // unlesbare Sperre gilt als verwaist
   });
-  it("claudeBefehl: begrenzt, ohne Berechtigungsumgehung, Eingaben validiert", () => {
-    const b = claudeBefehl({ paketId: "WP-A", halter: "dauerlauf-a", epoche: 3, promptDatei: "x.md" });
+  it("testBefehl: begrenzt, ohne Berechtigungsumgehung, Eingaben validiert", () => {
+    const b = testBefehl({ paketId: "WP-A", halter: "dauerlauf-a", epoche: 3, promptDatei: "x.md" });
     expect(b.args).toContain("-p");
     expect(b.args.some((a) => a.startsWith("@"))).toBe(false); // Auftrag über stdin, nicht -p @datei
-    expect(b.args).not.toContain("--max-turns"); // nicht in `claude --help` 2.1.328: nur auf ausdrücklichen Wunsch
-    expect(claudeBefehl({ paketId: "WP-A", halter: "dauerlauf-a", epoche: 3, maxRunden: 40 }).args).toContain("--max-turns");
+    expect(b.args).not.toContain("--max-turns"); // nicht in `testprogramm --help`: nur auf ausdrücklichen Wunsch
+    expect(testBefehl({ paketId: "WP-A", halter: "dauerlauf-a", epoche: 3, maxRunden: 40 }).args).toContain("--max-turns");
     expect(b.args.join(" ")).not.toMatch(/dangerously|skip-permissions|bypass/);
     expect(b.umgebung.CENTRIC_KOORD_EPOCHE).toBe("3");
-    expect(() => claudeBefehl({ paketId: "a b; rm", halter: "dauerlauf-a", epoche: 3, promptDatei: "x" })).toThrow();
-    expect(() => claudeBefehl({ paketId: "WP-A", halter: "Dauer lauf", epoche: 3, promptDatei: "x" })).toThrow();
-    expect(() => claudeBefehl({ paketId: "WP-A", halter: "dauerlauf-a", epoche: "3", promptDatei: "x" })).toThrow();
+    expect(() => testBefehl({ paketId: "a b; rm", halter: "dauerlauf-a", epoche: 3, promptDatei: "x" })).toThrow();
+    expect(() => testBefehl({ paketId: "WP-A", halter: "Dauer lauf", epoche: 3, promptDatei: "x" })).toThrow();
+    expect(() => testBefehl({ paketId: "WP-A", halter: "dauerlauf-a", epoche: "3", promptDatei: "x" })).toThrow();
+    expect(() => testBefehl({ paketId: "WP-A", halter: undefined, epoche: 1 })).toThrow(/Halter/);
+    expect(() => testBefehl({ paketId: "WP-A", halter: "dauerlauf-a", epoche: 0 })).toThrow(/Epoche/);
   });
 });
 
 describe("Dauerlauf: Zyklen gegen Lease (Speicher im Arbeitsspeicher)", () => {
+  it("verwirft ungültige Paket-IDs vor der Übergabe an den Prozessadapter", () => {
+    for (const id of ["WP/../../fremd", "WP\\fremd", "..", "x".repeat(41), ["WP-A"]]) {
+      const s = supervisor({ halter: "dauerlauf-a", speicher: speicherImSpeicher(), uhr: { t: T0 }, kandidaten: [id] });
+      s.w.log = [];
+      expect(s.schritt()).toBe("UEBERNEHMEN");
+      expect(s.schritt()).toBe("STARTEN");
+      expect(s.w.starts).toEqual([]);
+      expect(s.z.laufend).toBeNull();
+      expect(s.w.log).toContainEqual({ ereignis: "Start fehlgeschlagen: Paket-ID ungültig" });
+    }
+  });
+
   it("Erfolg, dann unmittelbar nächstes Paket im nächsten Zyklus; Heartbeat nur bei lebendem Worker", () => {
     const sp = speicherImSpeicher(); const uhr = { t: T0 };
     const a = supervisor({ halter: "dauerlauf-a", speicher: sp, uhr });
@@ -408,41 +422,41 @@ describe("Lücke 1 (Kern): Startfehler zählen, Supervisor stürzt nicht ab", ()
 describe("Lücke 1 (Kern): Pfadauflösung, sichere Argumente, Optionen, Prozess-Identität", () => {
   const win = (dateien) => ({ plattform: "win32", pfad: "C:\\a;C:\\npm", existiert: (f) => dateien.includes(f) });
   it("Windows: .exe vor .cmd vor .ps1; Datei ohne Endung (Git-Bash-Skript) wird nie gestartet", () => {
-    expect(loeseBefehl("claude", win(["C:\\npm\\claude", "C:\\npm\\claude.cmd", "C:\\npm\\claude.ps1"]))).toEqual({ datei: "C:\\npm\\claude.cmd", art: "cmd" });
-    expect(loeseBefehl("claude", win(["C:\\npm\\claude.cmd", "C:\\a\\claude.exe"]))).toEqual({ datei: "C:\\a\\claude.exe", art: "exe" });
-    expect(loeseBefehl("claude", win(["C:\\npm\\claude.ps1"]))).toEqual({ datei: "C:\\npm\\claude.ps1", art: "ps1" });
-    expect(loeseBefehl("claude", win(["C:\\npm\\claude"]))).toBeNull();
-    expect(loeseBefehl("claude", { plattform: "linux", pfad: "/usr/bin:/opt/b", existiert: (f) => f === "/opt/b/claude" })).toEqual({ datei: "/opt/b/claude", art: "bin" });
+    expect(loeseBefehl("testprogramm", win(["C:\\npm\\testprogramm", "C:\\npm\\testprogramm.cmd", "C:\\npm\\testprogramm.ps1"]))).toEqual({ datei: "C:\\npm\\testprogramm.cmd", art: "cmd" });
+    expect(loeseBefehl("testprogramm", win(["C:\\npm\\testprogramm.cmd", "C:\\a\\testprogramm.exe"]))).toEqual({ datei: "C:\\a\\testprogramm.exe", art: "exe" });
+    expect(loeseBefehl("testprogramm", win(["C:\\npm\\testprogramm.ps1"]))).toEqual({ datei: "C:\\npm\\testprogramm.ps1", art: "ps1" });
+    expect(loeseBefehl("testprogramm", win(["C:\\npm\\testprogramm"]))).toBeNull();
+    expect(loeseBefehl("testprogramm", { plattform: "linux", pfad: "/usr/bin:/opt/b", existiert: (f) => f === "/opt/b/testprogramm" })).toEqual({ datei: "/opt/b/testprogramm", art: "bin" });
     expect(loeseBefehl("cl aude", win([]))).toBeNull();
   });
   it(".cmd nur über cmd.exe mit geprüften Argumenten; Sonderzeichen verhindern den Start", () => {
-    const cmd = { datei: "C:\\npm\\claude.cmd", art: "cmd" };
+    const cmd = { datei: "C:\\npm\\testprogramm.cmd", art: "cmd" };
     const p = startPlan(cmd, ["-p", "--model", "opus"], { comspec: "C:\\Windows\\system32\\cmd.exe" });
     expect(p).toMatchObject({ ok: true, datei: "C:\\Windows\\system32\\cmd.exe", optionen: { windowsVerbatimArguments: true } });
-    expect(p.args).toEqual(["/d", "/s", "/c", '""C:\\npm\\claude.cmd" -p --model opus"']);
+    expect(p.args).toEqual(["/d", "/s", "/c", '""C:\\npm\\testprogramm.cmd" -p --model opus"']);
     for (const boese of ["a&calc", "a|b", "x>y", "%PATH%", 'a"b', "mit leer", "a^b"]) expect(startPlan(cmd, ["-p", boese]).ok).toBe(false);
-    expect(startPlan({ datei: "C:\\x%y\\claude.cmd", art: "cmd" }, ["-p"]).ok).toBe(false);
-    expect(startPlan({ datei: "C:\\a\\claude.exe", art: "exe" }, ["mit leer & so"])).toMatchObject({ ok: true, datei: "C:\\a\\claude.exe", args: ["mit leer & so"] }); // ohne Shell
+    expect(startPlan({ datei: "C:\\x%y\\testprogramm.cmd", art: "cmd" }, ["-p"]).ok).toBe(false);
+    expect(startPlan({ datei: "C:\\a\\testprogramm.exe", art: "exe" }, ["mit leer & so"])).toMatchObject({ ok: true, datei: "C:\\a\\testprogramm.exe", args: ["mit leer & so"] }); // ohne Shell
     expect(startPlan(null, []).ok).toBe(false);
   });
   it("optionenPruefen: jede verwendete lange Option muss in der lokalen Hilfe stehen", () => {
     const hilfe = "  --model <model>   Model\n  --output-format <format>  x\n  --verbose   y\n  -p, --print  z\n";
-    expect(optionenPruefen(hilfe, claudeBefehl({ paketId: "WP-A", halter: "dauerlauf-a", epoche: 1 }).args)).toEqual({ ok: true, fehlend: [] });
-    expect(optionenPruefen(hilfe, claudeBefehl({ paketId: "WP-A", halter: "dauerlauf-a", epoche: 1, maxRunden: 5 }).args)).toEqual({ ok: false, fehlend: ["--max-turns"] });
+    expect(optionenPruefen(hilfe, testBefehl({ paketId: "WP-A", halter: "dauerlauf-a", epoche: 1 }).args)).toEqual({ ok: true, fehlend: [] });
+    expect(optionenPruefen(hilfe, testBefehl({ paketId: "WP-A", halter: "dauerlauf-a", epoche: 1, maxRunden: 5 }).args)).toEqual({ ok: false, fehlend: ["--max-turns"] });
     expect(optionenPruefen("", ["--model"]).ok).toBe(false);
   });
   it("istDerselbe: nur bei gleicher bekannter Startzeit und passendem Merkmal", () => {
-    const g = { pid: 5, startzeit: "2026-11-19T06:00:00.000Z", merkmal: "claude" };
-    expect(istDerselbe(g, { lebt: true, startzeit: g.startzeit, kommandozeile: "cmd /c claude.cmd -p" })).toBe(true);
-    expect(istDerselbe(g, { lebt: true, startzeit: "2026-11-19T07:00:00.000Z", kommandozeile: "claude" })).toBe(false); // PID wiederverwendet
+    const g = { pid: 5, startzeit: "2026-11-19T06:00:00.000Z", merkmal: "testprogramm" };
+    expect(istDerselbe(g, { lebt: true, startzeit: g.startzeit, kommandozeile: "cmd /c testprogramm.cmd -p" })).toBe(true);
+    expect(istDerselbe(g, { lebt: true, startzeit: "2026-11-19T07:00:00.000Z", kommandozeile: "testprogramm" })).toBe(false); // PID wiederverwendet
     expect(istDerselbe(g, { lebt: true, startzeit: g.startzeit, kommandozeile: "notepad.exe" })).toBe(false);
-    expect(istDerselbe(g, { lebt: true, startzeit: null, kommandozeile: "claude" })).toBe(false); // unklar: nicht beenden
+    expect(istDerselbe(g, { lebt: true, startzeit: null, kommandozeile: "testprogramm" })).toBe(false); // unklar: nicht beenden
     expect(istDerselbe({ ...g, startzeit: null }, { lebt: true, startzeit: g.startzeit })).toBe(false);
     expect(istDerselbe(g, { lebt: false })).toBe(false);
   });
 });
 
-describe("Nicht beendbarer Worker und fester claude-Pfad", () => {
+describe("Nicht beendbarer Worker und fester testprogramm-Pfad", () => {
   it("beendet:false (Identität unklar): Auftrag bleibt eingetragen, Eskalation einmal, nie ein zweiter Start", () => {
     const sp = speicherImSpeicher(); const uhr = { t: T0 }; const schalter = { aus: false };
     const a = supervisor({ halter: "dauerlauf-a", speicher: sp, uhr, schalter, kandidaten: ["WP-A"] });
@@ -503,13 +517,13 @@ describe("Nicht beendbarer Worker und fester claude-Pfad", () => {
     expect(() => gitPfad({ plattform: "win32", pfad: "", existiert: () => false })).toThrow(/absolutem Pfad/);
   });
 
-  it("pruefeClaudePfad: Pflicht, absolut, vorhanden, keine PATH-Suche", () => {
-    const opt = { plattform: "win32", existiert: (f) => ["C:\\npm\\claude.cmd", "C:\\npm\\claude"].includes(f) };
-    expect(pruefeClaudePfad(undefined, opt).ok).toBe(false);
-    expect(pruefeClaudePfad("claude", opt).ok).toBe(false); // relativ: würde PATH durchsuchen
-    expect(pruefeClaudePfad("C:\\npm\\claude", opt).ok).toBe(false); // ohne Endung nicht startbar
-    expect(pruefeClaudePfad("C:\\npm\\fehlt.exe", opt).ok).toBe(false);
-    expect(pruefeClaudePfad("C:\\npm\\claude.cmd", opt)).toEqual({ ok: true, datei: "C:\\npm\\claude.cmd", art: "cmd" });
+  it("pruefeProgrammPfad: Pflicht, absolut, vorhanden, keine PATH-Suche", () => {
+    const opt = { plattform: "win32", existiert: (f) => ["C:\\npm\\testprogramm.cmd", "C:\\npm\\testprogramm"].includes(f) };
+    expect(pruefeProgrammPfad(undefined, opt).ok).toBe(false);
+    expect(pruefeProgrammPfad("testprogramm", opt).ok).toBe(false); // relativ: würde PATH durchsuchen
+    expect(pruefeProgrammPfad("C:\\npm\\testprogramm", opt).ok).toBe(false); // ohne Endung nicht startbar
+    expect(pruefeProgrammPfad("C:\\npm\\fehlt.exe", opt).ok).toBe(false);
+    expect(pruefeProgrammPfad("C:\\npm\\testprogramm.cmd", opt)).toEqual({ ok: true, datei: "C:\\npm\\testprogramm.cmd", art: "cmd" });
   });
 });
 
@@ -669,6 +683,22 @@ describe("Dauerlauf: echte Git-Lease (Compare-and-Swap, Fencing-Push)", () => {
   const mitRemote = (remote, f) => { const alt = process.env.KOORD_REMOTE; process.env.KOORD_REMOTE = remote; try { return f(); } finally { if (alt === undefined) delete process.env.KOORD_REMOTE; else process.env.KOORD_REMOTE = alt; } };
   const frisch = () => { const d = mkdtempSync(path.join(tmpdir(), "dauerlauf-")); git(["init", "--bare", "-q", "remote.git"], d); return path.join(d, "remote.git"); };
   const kleinerCommit = () => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.invalid", "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "t"], { encoding: "utf8" }).trim();
+
+  it("Testmodus akzeptiert nur absolute lokale Bare-Repositories, keine HEAD-Attrappen oder Arbeitskopien", () => {
+    const remote = frisch();
+    const dir = path.dirname(remote);
+    const erlaubt = (KOORD_REMOTE) => istTestmodus({ KOORD_REMOTE });
+    try {
+      expect(erlaubt(remote)).toBe(true);
+      expect(erlaubt(path.relative(process.cwd(), remote))).toBe(false);
+      expect(erlaubt("file://" + remote)).toBe(false);
+      expect(erlaubt("//server/freigabe/remote.git")).toBe(false);
+      schreibeDatei(path.join(dir, "HEAD"), "ref: refs/heads/main\n");
+      expect(erlaubt(dir)).toBe(false);
+      git(["init", "-q", "kopie"], dir);
+      expect(erlaubt(path.join(dir, "kopie", ".git"))).toBe(false);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
 
   it("zwei Supervisoren lesen dieselbe leere Lease: genau eine Übernahme gelingt (veraltete Lesung verliert den CAS)", () => {
     const remote = frisch();

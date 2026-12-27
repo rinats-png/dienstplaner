@@ -67,7 +67,6 @@ prüft es). Ein Port auf `main` ohne WP-37 verliert diese Eigenschaft.
 ## 2. Wiederaufnahme-Befund und Skill
 
 - `WIEDERAUFNAHME.md`, Abschnitt „V4-Design-Release“: gilt unverändert (siehe 1.4).
-- Ein Skill `design-aufspielen` liegt nicht unter `.claude/skills`, sondern als Befehl `.claude/commands/design-aufspielen.md`.
   Er beschreibt **Version 3** (Branch `design/version-3` von `main`, Instrument Sans, `design/canvas/V3-*`). Für V4 ist er
   nicht geschrieben: er kennt weder `src/v4/*` noch den Port auf `main`. Sein Schritt 5 (Auslieferung über `deploy.yml` auf
   `main` mit `ausliefern: true`) ist Betreibersache und wird hier nicht benutzt.

@@ -14,7 +14,7 @@ Kennzeichnung der Aussagen: **[Beleg]** = im Repo-Stand gelesen (Fundstelle gena
    - Das Docker-Bild enthält nur `server/`, `server.mjs` und `dist/`, **nicht `src/`** [Beleg: `Dockerfile` COPY-Zeilen]. Eine „Decision Engine in `src/engine/`, auch serverseitig verfügbar“ (Plan I12, Spezifikation 29) ist so nicht ausführbar. Das vorhandene Muster ist umgekehrt: gemeinsamer Code liegt in `server/lib/*.mjs`, `src/` importiert ihn (`src/regelbaukasten.js`, `src/regelregister.js`, `src/schutzkonflikte-hook.js`). **Entscheidung AD-06** folgt diesem Muster (Abschnitt 1.2).
    - `werkzeug/ablage-sicherung.mjs` bricht die Sicherung ab, wenn ein Store nicht in `STORES` eingeordnet ist [Beleg: Kopfkommentar, `STORES`]. Ein neuer Store für Intelligence ohne diese Einordnung würde **jede Sicherung stoppen**. Zusätzlich enthalten Ergebnis- und Auftragsdaten Alias-Karten (Personenbezug) und gehören nicht in die Sicherung. **Entscheidung AD-11.**
 3. **Der Kern bleibt unabhängig.** Sämtlicher Intelligence-Code liegt in neuen Dateien; der Rechenkern importiert nie aus `server/lib/intelligence/`; ein KI-Ausfall ändert nichts an Planung, Prüfung, Ersatzliste (Abschnitt 2.3, 2.5).
-4. **Direkt nach I10 startfähig sind I11 und I12** (parallel, getrennter Dateibesitz); I13 braucht beide (Abschnitt 3.1).
+4. I11 und I12 setzen I10 voraus. I13 benötigt beide Ergebnisse (Abschnitt 3.1).
 
 ## 1. Teil 1 – Spezifikationsbaustein ↔ heutiger Stack
 
@@ -41,7 +41,7 @@ Kennzeichnung der Aussagen: **[Beleg]** = im Repo-Stand gelesen (Fundstelle gena
 
 ### 1.2 Entscheidungstabelle je Baustein
 
-Entscheidung: **übernehmen** (Konzept und Vertrag unverändert), **anpassen** (Konzept bleibt, Umsetzung auf heutigen Stack), **ersetzen** (Spezifikationsmechanismus entfällt, anderer Mechanismus). Alle Entscheidungen sind **[Entwurf]**; verbindlich werden sie mit der Freigabe dieses Berichts durch den Integrationsagenten.
+Entscheidung: **übernehmen** (Konzept und Vertrag unverändert), **anpassen** (Konzept bleibt, Umsetzung auf heutigen Stack), **ersetzen** (Spezifikationsmechanismus entfällt, anderer Mechanismus). Alle Entscheidungen sind **[Entwurf]**.
 
 | Nr. | Baustein (Spezifikation) | Heutiger Stack | Entscheidung | Begründung (Kern) | Paket |
 |---|---|---|---|---|---|
@@ -318,25 +318,22 @@ Beweis: Property-Test über **alle** Paketarten (I11): kein Feld außerhalb der 
 
 ### 2.7 Konfliktzonen mit ACC45 / WP-19
 
-| Zone | Wer sonst dort arbeitet | Umgang |
+| Zone | Bezug | Technische Auswirkung |
 |---|---|---|
-| `server/lib/regelbaukasten.mjs`, `src/regelbaukasten.js`, `src/regelregister.js` | **WP-19** (Andockpunkt A3), I3 (Baukasten 4 → 8 Arten), später I25/I26 | I10–I17 **berühren die Dateien nicht**. I3 stimmt sich mit WP-19.x ab; ein Schreiber zur Zeit. Intelligence liest nur über die öffentliche Schnittstelle. |
-| `src/App.jsx` | I2, I4, I5, I7–I9, I12 (Ausschneiden), I17 (Einhängepunkte), später viele | **I12 allein schneidet aus; währenddessen keine zweite App.jsx-Änderung** (JSON: Annahme `appJsxNachWP39Frei`). Einhängepunkte von I17 sind klein und erst nach I12. |
-| `server/lib/rechte.mjs`, `RECHTEMATRIX.md`, `server/lib/sicht.mjs` | I4, I16, ACC45-Rechtearbeit | Neue Rechte nur als eigene, kleine Ergänzung; vorher Stand von `integration/centric-complete` holen; Opus-Review. |
+| `server/lib/regelbaukasten.mjs`, `src/regelbaukasten.js`, `src/regelregister.js` | **WP-19** (Andockpunkt A3), I3 (Baukasten 4 → 8 Arten), später I25/I26 | I10–I17 **berühren die Dateien nicht**. Intelligence liest nur über die öffentliche Schnittstelle. |
+| `src/App.jsx` | I2, I4, I5, I7–I9, I12 (Ausschneiden), I17 (Einhängepunkte), später viele | Die Einhängepunkte von I17 hängen vom Zuschnitt in I12 ab. |
+| `server/lib/rechte.mjs`, `RECHTEMATRIX.md`, `server/lib/sicht.mjs` | I4, I16, ACC45-Rechtearbeit | Neue Rechte nur als eigene, kleine Ergänzung mit unabhängiger Rechteprüfung. |
 | `server/lib/schutz.mjs` (`GRENZEN`) | ACC45 (Bremsen) | I15 ergänzt **nur** die Bremsart `ki`; keine Änderung an bestehenden Arten. |
 | `server/lib/gesund.mjs` | ACC45 (WP-05) | I15 ergänzt Prüfungen; bestehende Stufenlogik unverändert; Intelligence setzt nie „kritisch“. |
 | Datenmodelle/Migration (`src/migration.js`, Betriebsdaten) | WP-19, I4 | I10–I17 brauchen **keine** Änderung am Betriebsdatenmodell (eigene Stores). Interne Vorgaben (I4) sind getrennt. |
 | `server/lib/bestaetigungen.mjs`, `planfreigabe.mjs` | I1, I9 | I10–I17 nicht beteiligt. |
-| `werkzeug/ablage-sicherung.mjs` (`STORES`) | Agent B (WP-04) | **Eine Zeile je Store** durch I13/I14; Abstimmung mit dem Besitzer. |
-| `.env.example`, `docs/BETRIEBSHANDBUCH.md` | Agent B/0 | Neue Variablen dort beschreiben (Pflicht wegen `pruefung:doku`). |
-| `server.mjs`, `Dockerfile`, `deploy/**` | Agent A/B (WP-02/03) | **Nicht ändern**: Routen werden automatisch geladen; Engine in `server/lib/` braucht kein Docker-Update (AD-06). Ein Worker oder ausgehender Netzzugriff wäre eine Abstimmung mit Agent B. |
-| Dateibesitz laut `docs/acc45/AGENTS.md` | Agent 0 besitzt `docs/acc45/**` | Dieses Dokument liegt in `docs/intelligence/`; Änderungen an Plan und JSON nur gekennzeichnet und minimal (Abschnitt 4). |
+| `werkzeug/ablage-sicherung.mjs` (`STORES`) | WP-04 | **Eine Zeile je Store** durch I13/I14. |
+| `.env.example`, `docs/BETRIEBSHANDBUCH.md` | Konfiguration | Neue Variablen dort beschreiben (Pflicht wegen `pruefung:doku`). |
+| `server.mjs`, `Dockerfile`, `deploy/**` | WP-02/03 | Routen werden automatisch geladen. Die Engine in `server/lib/` benötigt kein Docker-Update (AD-06). Worker und ausgehende Netzverbindungen berühren die Betriebsumgebung. |
 
-## 3. Teil 3 – Abhängigkeiten, Startfolge, Risiken, offene Entscheidungen
+## 3. Abhängigkeiten, Risiken und offene Entscheidungen
 
-### 3.1 Abhängigkeiten und Startfolge innerhalb von Intelligence
-
-Stand `work-packages.json`: I10 ist `READY` (Abhängigkeit E-21i erledigt). Ohne I10 sind schon startbereit die Kernpakete I2, I3, I6 (Block K); sie hängen nicht an I10.
+### 3.1 Abhängigkeiten innerhalb von Intelligence
 
 ```text
 I10 ──┬─► I11 (Faktenpaket)  ──┐
@@ -345,20 +342,18 @@ I10 ──┬─► I11 (Faktenpaket)  ──┐
                                                                             └─► I17 (Oberfläche Grundlage)
 ```
 
-| Paket | Startbar nach | Parallel zu | Dateibesitz (neu) | Konfliktzonen | Modell (Entwicklung) |
-|---|---|---|---|---|---|
-| **I11** | I10 und WP-43 (integriert) | I12, I2, I3, I6 | `server/lib/intelligence/{faktenpaket,alias,kapsel,schemas}.mjs`, `pruefungen/ki-fakten*.test.js` | nur lesend `sicht.mjs` | **Opus** (sensible Daten, Art. 9) |
-| **I12** | I10 und WP-11, WP-22 (integriert) | I11, I3, I6 (nicht I2, nicht andere App.jsx-Arbeit) | `server/lib/engine/**`, `src/engine/index.js`, `werkzeug/engine-schliessung.mjs` | **`src/App.jsx` (allein)** | Sonnet; Review Sonnet; Opus nur bei Datenkonflikten |
-| **I13** | I11 **und** I12 | I2, I3, I6 | `server/lib/intelligence/{konfig,sitzung,rechte,pruefer,router,modelle,anbieter,gateway,speicher}.mjs`, `server/funktionen/ki.mjs`, `pruefungen/ki-*.test.js`; eine Zeile `STORES` | `werkzeug/ablage-sicherung.mjs`, `.env.example`, Betriebshandbuch | Sonnet; Review **Opus** (Sicherheitsgrenze) |
-| **I14** | I13 | I15, I17 | `ergebnis.mjs`, `loeschlauf.mjs`, Tests | `STORES`, Raumlöschung/Datenschutzlauf (Anschluss) | Sonnet; Review **Opus** |
-| **I15** | I13, WP-05 (integriert) | I14, I17 | `limits.mjs`, `zaehler.mjs`, Tests | `schutz.mjs` GRENZEN, `gesund.mjs` | Sonnet; Review **Opus** |
-| **I16** | I13 **und** I15 | I14, I17 | `schalter.mjs`, Betreiberkonsole-Anteil | `rechte.mjs`, `RECHTEMATRIX.md`, `App.jsx` (klein) | **Opus** (Rechte/Mitbestimmung) |
-| **I17** | I13 (und praktisch nach I12 wegen `App.jsx`) | I14, I15 | `src/ki/*`, kleine Einhängepunkte | `App.jsx` (klein) | Sonnet |
+| Paket | Abhängigkeiten | Dateien | Konfliktzonen |
+|---|---|---|---|
+| **I11** | I10 und WP-43 (integriert) | `server/lib/intelligence/{faktenpaket,alias,kapsel,schemas}.mjs`, `pruefungen/ki-fakten*.test.js` | nur lesend `sicht.mjs` |
+| **I12** | I10 und WP-11, WP-22 (integriert) | `server/lib/engine/**`, `src/engine/index.js`, `werkzeug/engine-schliessung.mjs` | **`src/App.jsx`** |
+| **I13** | I11 **und** I12 | `server/lib/intelligence/{konfig,sitzung,rechte,pruefer,router,modelle,anbieter,gateway,speicher}.mjs`, `server/funktionen/ki.mjs`, `pruefungen/ki-*.test.js`; eine Zeile `STORES` | `werkzeug/ablage-sicherung.mjs`, `.env.example`, Betriebshandbuch |
+| **I14** | I13 | `ergebnis.mjs`, `loeschlauf.mjs`, Tests | `STORES`, Raumlöschung/Datenschutzlauf (Anschluss) |
+| **I15** | I13, WP-05 (integriert) | `limits.mjs`, `zaehler.mjs`, Tests | `schutz.mjs` GRENZEN, `gesund.mjs` |
+| **I16** | I13 **und** I15 | `schalter.mjs`, Betreiberkonsole-Anteil | `rechte.mjs`, `RECHTEMATRIX.md`, `App.jsx` (klein) |
+| **I17** | I13 (und praktisch nach I12 wegen `App.jsx`) | `src/ki/*`, kleine Einhängepunkte | `App.jsx` (klein) |
 
-**Direkt nach I10 startfähig: I11 und I12.** Sie lassen sich parallel bearbeiten, weil ihr Dateibesitz disjunkt ist. Damit I11 nicht auf I12 warten muss, wird **in I11 zuerst der Vertrag** (`faktenpaket-0.1`) und die Positivliste gegen eine **Faktenquelle-Schnittstelle** (`fakten(funktion, sicht) → Faktenliste`) gebaut, die I12 später mit echter Engine-Berechnung füllt; bis dahin liefern Test-Generatoren die Fakten. Dieser Vertrag wird aus Abschnitt 2.2 übernommen und in I11 eingefroren (Architecture Freeze, E-18).
-**Reihenfolgeempfehlung:** I11 + I12 → I13 → I14/I15/I17 parallel → I16.
+**Faktenpaket.** I11 definiert den Vertrag `faktenpaket-0.1` und die Positivliste für die Schnittstelle `fakten(funktion, sicht) → Faktenliste` aus Abschnitt 2.2. I12 liefert die Engine-Berechnung. Testgeneratoren liefern synthetische Fakten.
 **Kritischer Pfad** laut JSON: I10 → I12 → I13 → I17 → I19 → I27 → I37; Aufschub von I12 verschiebt alles.
-Pro Zeitpunkt höchstens drei schreibende Agenten (Rechner 4 Kerne, 11,8 GB, `docs/acc45/AGENTS.md`); eine `App.jsx`-Konfliktzone zugleich.
 
 ### 3.2 Risiken
 
@@ -371,10 +366,10 @@ Pro Zeitpunkt höchstens drei schreibende Agenten (Rechner 4 Kerne, 11,8 GB, `do
 | R-5 | Deadline 120 s gegen 60-s-Grenzen (Server, Caddy) | falsche Annahme „eine Anfrage reicht“ | 202 + Abfrage (AD-01); Test der Abfrage über die Grenze |
 | R-6 | Zähler ohne Redis/ETag | doppelte oder verlorene Buchungen bei Absturz | append-only Ereignisse, Rollup neu rechenbar, Toleranz 2 % für Warnstufen, strikte Idempotenz nur für Käufe (I35 bedingt) |
 | R-7 | Prompt Injection über Freitext/Dateiinhalt | falsche Anweisungen, Datenabfluss | Kapselung mit zufälligem Trenner, Eingabewarnung, Angriffs-Testsatz, Prüfer, **kein Schreibpfad**, kein Werkzeugzugriff des Modells auf Daten |
-| R-8 | Klarname/Gesundheitsbegriff im Faktenpaket | schwerer Datenschutzverstoß | Schnitt aus Sicht und Positivliste, Leck-Prüfung fail closed, Property-Test, Opus-Review, kein Live-Aufruf ohne Freigaben |
+| R-8 | Klarname/Gesundheitsbegriff im Faktenpaket | schwerer Datenschutzverstoß | Schnitt aus Sicht und Positivliste, Leck-Prüfung fail closed, Property-Test, unabhängiges Review, kein Live-Aufruf ohne Freigaben |
 | R-9 | Ausgehender Netzzugriff vom Container nicht geklärt | I18 nicht ausführbar oder Umgehung durch Eigenbau | Frühe Klärung (Abschnitt 3.3, B-3); einziger Egress-Punkt `anbieter.mjs`; Freigabe über Betreiber |
 | R-10 | Konfigurationsvariablen ohne Doku | `pruefung:doku` rot | Pflicht im Paket: `.env.example` + Betriebshandbuch |
-| R-11 | Drift zwischen Spezifikation (Netlify-Namen, Pfade, `netlify/lib/ki`) und Code | Agenten bauen nach alter Vorlage | Dieser Bericht gilt für Teil B; Übergabevorlage je Paket nennt ausdrücklich „server/lib/intelligence, nicht netlify/lib/ki“ |
+| R-11 | Drift zwischen Spezifikation (Netlify-Namen, Pfade, `netlify/lib/ki`) und Code | abweichende Implementierung | Dieser Bericht gilt für Teil B; Übergabevorlage je Paket nennt ausdrücklich „server/lib/intelligence, nicht netlify/lib/ki“ |
 | R-12 | Rechtliche Freigaben fehlen (AVV, DSFA, KI-VO-Einordnung, Mitbestimmung) | kein produktiver Betrieb | Modus Vorgabe `aus`; echte Aufrufe mit Personendaten bleiben gesperrt; Rechtsfragen bleiben „zu prüfen“ |
 | R-13 | Namenskollision K-nn (Konfiguration) / „K-01…“ im Plan | Verwechslung | Entscheidungen heißen AD-nn (Abschnitt 1.2) |
 | R-14 | Schichtverantwortung/Betriebsrat-Sicht in KI-Pfaden nicht vorgesehen | unbeabsichtigter Zugriff | Default verweigern, Test „Rolle ohne Recht → `KI_ROLLE`“ je Rolle |
@@ -387,7 +382,7 @@ Keine Rechtsfragen werden hier „entschieden“; DSGVO, AVV, DSFA, EU-KI-Verord
 |---|---|---|---|
 | B-1 | **Anbieter und Zugangsweg einschließlich Region** (direkter Anbieterzugang oder über eine Cloud-Plattform; Verarbeitungsregion) | vor I18; für I10–I17 nicht nötig | Entspricht E-10 der Dokumente; Fassung 7 nennt Anthropic und die Cloud-Variante nur als Möglichkeiten. Vertragliche Zusicherungen sind **zu prüfen**. |
 | B-2 | **Budget und Limits**: Monatsdeckel beim Anbieter, Startwerte der fünf Ebenen (CI 7.7 liefert Vorschläge), Budget für den Pilot | vor I15-Abnahme und I18 | Kontingentmodell/Preise nicht jetzt (I35 bedingt). |
-| B-3 | **Ausgehender Netzzugriff** des Containers zum Anbieter (Firewall, Freigabe, Protokollierung) | vor I18 | Betrifft `deploy/`-Besitz (Agent B). |
+| B-3 | **Ausgehender Netzzugriff** des Containers zum Anbieter (Firewall, Freigabe, Protokollierung) | vor I18 | Betrifft `deploy/`. |
 | B-4 | **Wer schaltet den Notschalter** und über welchen Alarmkanal werden Kosten-/Sicherheitsalarme gemeldet (vorhandener Webhook oder anderer)? | vor I16-Abnahme | Betreiberkonto mit Zwei-Faktor ist vorhanden. |
 | B-5 | **Darf die Sicht der Schichtverantwortung Intelligence-Funktionen nutzen** (Default: nein) und welche Funktionen für Mitarbeiter (nur F9)? | vor I16-Abnahme | Produkt- und Rechtefrage. |
 | B-6 | **Bestätigung der Löschfristen** für Ergebnisse, Kontexte, Rollups (Entwurfswerte 30 Tage/90 Tage/24 Monate) | vor I14-Abnahme, endgültig vor Pilot | Mit Datenschutzbeauftragtem zu prüfen. |

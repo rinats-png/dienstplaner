@@ -1,7 +1,7 @@
-# CENTRIC – Roadmap
+# CENTRIC · Produktüberlegungen vom 11.10.2026
 
 **Stand:** 11.10.2026 · **Grundlage:** [`IST-STAND.md`](IST-STAND.md) (geprüft gegen `main` @ `64d08a4`), Marktanalyse Phase 2–6, Deep-Research-Bericht und Gegenanalyse (beide nur, soweit belegt), Viability-Ladder.
-**Leitsatz:** CENTRIC hat mehr Produkt als Marktbeweis. Gebaut wird, was Kunden als Kaufbedingung nennen, nicht was Wettbewerber haben.
+**Leitsatz:** Diese historische Marktbetrachtung dokumentiert Annahmen und Produktideen. Sie vergibt keine Arbeitsaufträge und setzt weder den aktuellen Umfang noch die Preise fest.
 
 **Entwicklungsstand (automatisch):**
 <!-- AUTO:BEGIN entwicklung -->
@@ -27,22 +27,9 @@ Prognosen (optimistisch / realistisch / bei Problemen, Arbeitstage ab 2026-11-04
 | **Gespräche je zahlendem Betrieb** | ≈ 11 | Rechnung aus den Annahmen |
 | **Gespräche bis 2.000 € MRR** | ≈ 45–90 | Rechnung; nach 15 Gesprächen neu rechnen |
 
-**Abbruchkriterium:** Wenn nach 15 Gesprächen kein Segment eine Zahlungsbereitschaft von mindestens 89 € zeigt, ändern sich zuerst Segment oder Preis, nicht der Funktionsumfang.
+## 2. Damalige Priorisierung
 
-## 2. Regel für neue Funktionen
-
-| Signal | Folge |
-|---|---|
-| Ein Kunde fragt | notieren |
-| Zwei Kunden fragen | beobachten |
-| Drei von fünf Betrieben eines Segments nennen es als **Kaufbedingung** | priorisieren (P1/P2) |
-| Wettbewerber hat es | kein Grund |
-
-Jede Zeile unten trägt eine **Evidenzklasse**: **R** = Repo (mit Fundstelle) · **M** = Marktanalyse · **E** = externe Quelle · **G** = Gespräch · **A** = Annahme. Nur R, M, E und G begründen eine Priorität.
-
-## 3. Prioritäten
-
-### P0 – vor dem ersten Pilotkunden
+### P0
 
 | Thema | Iststand | Aktion | Evidenz |
 |---|---|---|---|
@@ -59,7 +46,7 @@ Jede Zeile unten trägt eine **Evidenzklasse**: **R** = Repo (mit Fundstelle) ·
 
 Register mit Quelle/Fundstelle/Prüfstatus und erste Schicht des Regelbaukastens liegen im Code; Beschäftigungsmodelle und weitere Abwesenheitsarten sind als Datenmodell vorbereitet. Beschreibung: `docs/REGELWERK-REGISTRY.md`, beobachtete Themen: `docs/legal/WATCHLIST.md`. Bewusst nicht jetzt: Branchenpakete (zuerst ambulante Pflege, nach Pilotbestätigung), Mitbestimmungs-Workflow. Reihenfolge von Paarung und Plan-Lebenszyklus bleibt unverändert.
 
-### P1 – parallel zu P0 starten, bevor 2–3 zahlende Kunden gesucht werden
+### P1
 
 | Thema | Iststand | Aktion | Evidenz |
 |---|---|---|---|
@@ -72,7 +59,7 @@ Register mit Quelle/Fundstelle/Prüfstatus und erste Schicht des Regelbaukastens
 | Preisangebote | Code-Preise; M8 als Hypothese | erste echte Angebote; M8 gegen Code-Preise testen | G |
 | Pilotprozess | fehlt | Dauer, Ziel, Erfolgskriterien, Datenübernahme, AVV vor echten Daten | – |
 
-### P2 – nach 2–3 zahlenden Kunden, nur bei Kaufbedingung
+### P2
 
 | Thema | Iststand | Auslöser |
 |---|---|---|
@@ -86,7 +73,7 @@ Register mit Quelle/Fundstelle/Prüfstatus und erste Schicht des Regelbaukastens
 | **Intelligence Phase 1** | Spezifikation, kein Code | siehe Abschnitt 4 |
 | **Warnen statt sperren, interne Vorgaben, Planer-Kern** (E-19/E-20) | Plan, kein Code | [Plan](intelligence/PLAN-WARNEN-VORGABEN-PLANVORSCHLAG.md); Kern ohne KI, vor den Intelligence-Teilen |
 
-### P3 – ab 5–10 Kunden
+### P3
 
 - Intelligence Phase 2–3: Funktion A Altplan-Import und Funktion B Ausfall-Vorschlag, danach weitere Funktionen; F16/F17 (interne Vorgaben) und F13/F18 (Planvorschlag, Plan-Gutachten) nach externer Einordnung
 - tiefere Integrationen nach Nachfrage
@@ -102,7 +89,7 @@ Register mit Quelle/Fundstelle/Prüfstatus und erste Schicht des Regelbaukastens
 - Messen, Anzeigen
 - BI- und API-Landschaft
 
-## 4. CENTRIC Intelligence
+## 3. CENTRIC Intelligence
 
 Eigenes Kapitel: [`intelligence/INTELLIGENCE.md`](intelligence/INTELLIGENCE.md). Kurzfassung:
 
@@ -113,13 +100,9 @@ Eigenes Kapitel: [`intelligence/INTELLIGENCE.md`](intelligence/INTELLIGENCE.md).
 
   Beide erklären sich ausschließlich aus den Regeln.
 - **EU-KI-Verordnung:** geprüft, zulässig nach Stand 11.10.2026; erneut prüfen bei neuen zuweisenden Funktionen oder Rechtsänderung.
-- **Zeitpunkt:**
-  - jetzt nur Gesprächsfragen
-  - Phase 1 (Decision Engine ohne Modell, AVV mit Anthropic, Muster-BV prüfen) parallel zu den Piloten
-  - Phase 2 (A und B mit Stufenkette Haiku 5.5 → Sonnet 5.5 → Opus 5.5, Wechsel selbstständig nach oben), sobald mindestens 2 Piloten wöchentlich nutzen und der Schmerzpunkt bestätigt ist
 - **Gesamtdokument** mit Modellkette und Kostenschutz: [`intelligence/CENTRIC-INTELLIGENCE.md`](intelligence/CENTRIC-INTELLIGENCE.md)
 
-## 5. Bewusst nicht
+## 4. Damals ausgeschlossene Produktideen
 
 | Was | Warum |
 |---|---|
@@ -128,13 +111,12 @@ Eigenes Kapitel: [`intelligence/INTELLIGENCE.md`](intelligence/INTELLIGENCE.md).
 | vollständige ambulante Abrechnung, Tourenplanung | Kern der Pflege-Suiten, kein Vorteil |
 | Rundgangskontrolle mit NFC/GPS selbst bauen | Spezialanbieter; Integration nur bei Nachfrage |
 | ISO 27001 jetzt | unverhältnismäßig; TOM und AVV reichen für die ersten Kunden |
-| Intelligence vollständig vor den ersten Kunden | Wert erst mit echten Altplänen und Ausfällen messbar |
 | Conjoint-Analysen, A/B-Tests ohne Besucher | keine aussagekräftige Datenbasis |
 
-## 6. Offene Entscheidungen
+## 5. Damals offene Entscheidungen
 
 1. Segment (nach 10–15 Gesprächen)
-2. Preise: Code (89/159/279 €), Spezifikation D-07 (99/199/399 €), M8 (nach Mitarbeiterzahl). Bis zum Markttest gilt der Code.
-3. Intelligence-Kontingent: Spezifikation D-08/D-11/D-27 (sichtbares Kontingent, Warnungen, Zukauf durch die Leitung) gegen „Fair Use ohne Zahl“. Entscheidung erst in Phase 3.
+2. Preise: Code (89/159/279 €), Spezifikation D-07 (99/199/399 €), M8 (nach Mitarbeiterzahl).
+3. Intelligence-Kontingent: Spezifikation D-08/D-11/D-27 (sichtbares Kontingent, Warnungen, Zukauf durch die Leitung) gegen „Fair Use ohne Zahl“.
 4. Repo öffentlich oder privat
 5. Marketing-Material auf Branch `marketing/material`: dort lassen oder in ein eigenes Repo verschieben

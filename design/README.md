@@ -1,20 +1,6 @@
-# Neues Design – App und Website
+# CENTRIC · Designreferenzen
 
-**Stand:** 15.10.2026. Hier liegt das neue Design von CENTRIC mit dem vollständigen Code der Entwürfe. Die laufende Anwendung ist noch nicht umgestellt; das erledigt der Befehl unten.
-
-> **V3 ist abgelöst, V4 Glass ist maßgeblich (Stand 2026-11-20, Paket V4-0).** Die Spezifikation liegt unter [`design/v4-glass/`](v4-glass/) (`DESIGNSYSTEM.md`, `MIGRATION.md`, `README.md`, `index.html`, `assets/`, `mockups/`); umgesetzt wird sie in `src/v4/`. Alles in diesem Verzeichnis, was V3 betrifft, bleibt als **abgelöst (Referenz)** erhalten und wird nicht gelöscht: `design/app/stil.css`, die `canvas/V3-*.dc.html` und `canvas/V3D-*.dc.html` sowie der Befehl `/design-aufspielen`. Neue Gestaltung richtet sich nach `design/v4-glass/DESIGNSYSTEM.md`, nicht nach den V3-Werten unten. Die Website-Entwürfe (`canvas/W-*`, `website/quelle/`) sind noch nicht auf V4 umgestellt.
-
-## Befehl
-
-Im Repository Claude Code starten und eingeben:
-
-```
-/design-aufspielen
-```
-
-Optional mit Ziel: `/design-aufspielen app`, `/design-aufspielen website` oder `/design-aufspielen alles` (Vorgabe: `alles`).
-
-Der Befehl setzt das Design in den Quelltext um, lässt alle Prüfungen laufen, zeigt Vorher-Nachher-Bilder und **fragt vor jeder Veröffentlichung nach**. Die vollständige Anweisung steht in [`.claude/commands/design-aufspielen.md`](../.claude/commands/design-aufspielen.md).
+Die Entwürfe in diesem Verzeichnis dokumentieren verschiedene Gestaltungsstände.
 
 ## Ansehen
 
@@ -28,7 +14,7 @@ npm run design:ansehen
 
 | Pfad | Inhalt |
 |---|---|
-| `canvas/V3-*.dc.html` | **App, Version 3 hell** – 47 Bereiche (maßgeblich) |
+| `canvas/V3-*.dc.html` | **App, Version 3 hell** – 47 Bereiche |
 | `canvas/V3D-*.dc.html` | **App, Version 3 dunkel** – dieselben 47 Bereiche |
 | `canvas/W-*.dc.html`, `canvas/M-*.dc.html` | **Website hell** – 10 Desktop-Seiten, 3 Mobil-Seiten |
 | `canvas/DW-*.dc.html`, `canvas/DM-*.dc.html` | **Website dunkel** – dieselben 13 Seiten |
@@ -39,11 +25,11 @@ npm run design:ansehen
 | `website/quelle/` | Generator der Website-Entwürfe (Python 3.11+): `bau_web.py` hell, `bau_web_dunkel.py` dunkel, `toolkit.py`, `basis.css`, `web_hoehen.json` |
 | `werkzeug/ansehen.mjs` | lokaler Betrachter (`npm run design:ansehen`) |
 
-Jedes Artboard ist eine eigenständige HTML-Datei: im `<style>` steht der komplette Stil, darunter das Markup des Bereichs. Das ist der Code, der in React-Komponenten übertragen wird.
+Jedes Artboard ist eine eigenständige HTML-Datei: im `<style>` steht der komplette Stil, darunter das Markup des Bereichs.
 
 `npm run design:website` erzeugt die 26 Website-Artboards neu aus dem Generator (Ergebnis ist bytegleich mit den abgelegten Dateien).
 
-## Gestaltungsregeln (Kurzfassung)
+## Merkmale der V3-Entwürfe
 
 - **Grund** Sea Salt `#D9E4E8` mit leichtem Petrol-Verlauf oben; dunkel `#0B1418` mit gedämpftem Verlauf.
 - **Akzent** Petrol `#017070` (dunkel `#3FBFBF`), **Hero-Kachel** `#06363D`.

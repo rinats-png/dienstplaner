@@ -561,7 +561,7 @@ describe("Dokumentation INFRA-VORBEREITUNG-STAGING-BACKUP", () => {
     "Restore-Proben",
     "Sicherheitsprüfung",
     "A. Bereits technisch vorbereitet",
-    "B. Durch Claude ohne weitere Betreiberentscheidung ausführbar",
+    "B. Im freigegebenen Rahmen technisch ausführbar",
     "C. Nur durch den Betreiber",
   ])("enthält den Abschnitt „%s“", (titel) => {
     expect(d).toContain(titel);
@@ -575,9 +575,9 @@ describe("Dokumentation INFRA-VORBEREITUNG-STAGING-BACKUP", () => {
 describe("Dokumentation", () => {
   const d = lesen("docs/acc45/STAGING-O2-VORBEREITUNG.md");
   it.each([
-    "Was Claude vorbereitet hat",
-    "Was der Betreiber tun muss",
-    "Was externe Stellen tun",
+    "Technischer Vorbereitungsstand",
+    "Voraussetzungen unter Betreiberkontrolle",
+    "Technische Abhängigkeiten",
     "Installationsanleitung",
     "Synthetische Daten",
     "Sicherung, Wiederherstellung und Rücksprung",

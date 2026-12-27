@@ -86,11 +86,29 @@ describe("acc45-backlog: bereit, brief, fortschritt", () => {
     if (zweit) { expect(zweit).toMatch(/^Abhängigkeiten erfüllt, aber BLOCKED \(Prüfung nötig, \d+\):/); expect(zweit).toMatch(/Grund laut Notiz: /); }
   });
 
-  it("brief: Auftrag mit Feldern, Abhängigkeiten samt Status, Standardregeln und Vorab-Checkliste", () => {
-    const text = BL.brief(BL.paketeAus(FIXTURE), "WP-10");
-    for (const teil of ["Auftrag WP-10: Paket WP-10", "Akzeptanz: Akzeptanz WP-10", "Tests: Tests WP-10",
-      "Dateien: werkzeug/x.mjs", "Branch: acc45/", "Abhängigkeiten: WP-01 (INTEGRATED), WP-03 (VERIFIED)",
-      "Regeln:", "Vorab-Checkliste:", "Öffentliches Repo", "rot auf dem alten Stand"]) expect(text).toContain(teil);
+  it("brief: Paketdaten, Akzeptanz und Belege ohne Arbeitsvorgaben oder freie Notizen", () => {
+    const pakete = BL.paketeAus(FIXTURE);
+    const paket = pakete.find((p) => p.id === "WP-10");
+    Object.assign(paket, {
+      agent: "Testbearbeiter", modell: "Testmodell", notiz: "Interne Notiz",
+      konfliktzonen: ["App.jsx"], nachweis: "Beleg 1", akzeptanz: "Akzeptanz\nWP-10",
+    });
+    const text = BL.brief(pakete, "WP-10");
+    expect(text.split("\n")).toEqual([
+      "Paket WP-10: Paket WP-10",
+      "Strang acc45, Priorität P1, Aufwand 1 PT, Status READY",
+      `Branch: ${paket.branch}`,
+      "Abhängigkeiten: WP-01 (INTEGRATED), WP-03 (VERIFIED)",
+      "Konfliktzonen: App.jsx",
+      `Statusstufen: ${BL.STUFEN.map((k) => `${k}=nein`).join(", ")}`,
+      "Akzeptanz: Akzeptanz WP-10",
+      "Tests: Tests WP-10",
+      "Dateien: werkzeug/x.mjs",
+      "Nachweis: Beleg 1",
+    ]);
+    expect(text).toContain("Branch: acc45/");
+    expect(text).not.toContain(paket.notiz);
+    expect(BL.brief(pakete, "WP-09")).not.toContain("Nachweis:");
     expect(BL.brief(BL.paketeAus(FIXTURE), "WP-99")).toBeNull();
     expect(BL.main(["brief", "WP-99"], sammeln().say)).toBe(2);
     expect(BL.main(["unbekannt"], sammeln().say)).toBe(2);
@@ -151,7 +169,8 @@ describe("naechstes-paket: die ersten ausführbaren Pakete, nur lesend", () => {
     expect(l.map((x) => x.id)).not.toContain("WP-11");
     expect(l.map((x) => x.id)).not.toContain("WP-12");
     expect(NP.naechste(bau(), 2).map((x) => x.id)).toEqual(["WP-13", "WP-02"]);
-    expect(l[0]).toMatchObject({ status: "IN_PROGRESS", konfliktzonen: ["App.jsx"], notiz: "Rest laut Plan" });
+    expect(l[0]).toMatchObject({ status: "IN_PROGRESS", konfliktzonen: ["App.jsx"], abhaengigkeiten: ["WP-01"] });
+    expect(l[0]).not.toHaveProperty("notiz");
   });
 
   it("extern und bedingt werden nie vorgeschlagen", () => {
@@ -163,7 +182,9 @@ describe("naechstes-paket: die ersten ausführbaren Pakete, nur lesend", () => {
     const s = sammeln();
     expect(NP.main([], s.say, bau())).toBe(0);
     expect(s.text()).toMatch(/^1\. WP-13 {2}P0 .*IN_PROGRESS/);
-    expect(s.text()).toContain("Konfliktzonen: App.jsx (ein Schreiber zur Zeit, docs/acc45/AGENTS.md)");
+    expect(s.text()).toMatch(/^   Konfliktzonen: App\.jsx$/m);
+    expect(s.text()).toMatch(/^   Abhängigkeiten: WP-01$/m);
+    expect(s.text()).not.toContain("Rest laut Plan");
     expect(s.text()).toContain("Konfliktzonen: keine");
     const j = sammeln();
     expect(NP.main(["--json", "--anzahl", "2"], j.say, bau())).toBe(0);

@@ -485,14 +485,13 @@ dieses Plans; ein neuer CI-Schritt wird, falls nötig, im jeweiligen PR begründ
 | Schritt | Aufwand (SCHÄTZUNG) | Implementierung | Review |
 |---|---|---|---|
 | 1 Golden (Teil A + B) | M (0,5–1 PT) | Opus (Datenintegrität) | Sonnet-Nachprüfung genügt (nur Test); Prüfpunkt: deckt alle Zweige aus 3.2 |
-| 2 Lesekern | S (0,5 PT) | Opus | unabhängiges Opus-Review (Leserregeln I6) |
-| 3 Wächter | S (0,5 PT) | Opus | unabhängiges Opus-Review (fail-closed, alle Schreibwege) |
-| 4 Schreiber | M (1–1,5 PT) | Opus | **getrennte Review-Stufe (P2-38):** unabhängiges Opus-Review Datenmodell/Integrität/Rücksprung **und** Opus-Datenschutzreview (Sicht, Auskunft); Delta-Review nach Nachbesserung |
-| 5 Rücksprung | M (0,5–1 PT) | Opus | Delta-Review Opus |
+| 2 Lesekern | S (0,5 PT) | Entwicklung | unabhängiges Review (Leserregeln I6) |
+| 3 Wächter | S (0,5 PT) | Entwicklung | unabhängiges Review (fail-closed, alle Schreibwege) |
+| 4 Schreiber | M (1–1,5 PT) | Entwicklung | **getrennte Review-Stufe (P2-38):** unabhängiges Review Datenmodell/Integrität/Rücksprung **und** Datenschutzreview (Sicht, Auskunft); Delta-Review nach Nachbesserung |
+| 5 Rücksprung | M (0,5–1 PT) | Entwicklung | Unabhängiges Delta-Review |
 | **Summe** | **3–4,5 PT** | | Vertrag § 10 nannte 2–3 PT für ZEIT-B **mit** Zonenweg; der Mehraufwand liegt in Golden- und Rücksprungnachweis |
 
-Nach `MODELL-ROUTING.md:21`: Datenintegrität, Wiederherstellung und kritische Release-Gates sind Opus. Der
-implementierende Agent gibt sein Review nie als unabhängig aus.
+Datenintegrität, Wiederherstellung und Freigabe benötigen eine vom Autor unabhängige Prüfung.
 
 ---
 
@@ -508,7 +507,7 @@ implementierende Agent gibt sein Review nie als unabhängig aus.
 - Die Stufe-2-Empfehlung „Mindest-Commit in `deploy/freigabe-lib.sh`“ (3.5) braucht später eine Freigabe für
   `deploy/*`; sie wird mit Stufe 2 vorgelegt, nicht jetzt.
 - **Hinweis, keine neue Frage:** Das Einschalten (`CENTRIC_ZEITMODELL=2` in Produktion) ist eine Freigabe nach den
-  bestehenden Gates (Masterauftrag 2026-11-22, `AGENTS.md` „Schrittweise Veröffentlichung“), mit den Vorbedingungen
+  bestehenden Gates, mit den Vorbedingungen
   aus 6.4. Sie wird erst vorgelegt, wenn die Vorbedingungen erfüllt sind.
 
 ---

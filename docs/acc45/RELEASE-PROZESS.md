@@ -1,21 +1,18 @@
 # Release-Prozess (REL-1, Stand 2026-11-29)
 
-Diese Richtlinie legt fest, wie ein Stand von `integration/release-v4` in die Produktion kommt. Sie wiederholt
-vorhandene Dokumente nicht, sie verweist darauf. Lückenanalyse: [RELEASE-LUECKENANALYSE-2026-11-20.md](RELEASE-LUECKENANALYSE-2026-11-20.md).
+**Geltungsbereich.** Die Abschnitte 1 bis 11 beschreiben die technischen Kontrollen des formalen Releasewegs REL-1 von
+`integration/release-v4` über `main`. Rollen und Fristen gelten für diesen Weg. Sie erzeugen weder Entwicklungsaufträge
+noch zusätzliche Wartezeiten für unabhängige Lieferwege. Deren eigene Prüfungen und Freigaben bleiben verbindlich.
+
+Lückenanalyse [RELEASE-LUECKENANALYSE-2026-11-20.md](RELEASE-LUECKENANALYSE-2026-11-20.md).
 
 Zielablauf (Betreiberauftrag 2026-11-20): Entwicklung → Review → vollständige CI → Integration → Release-Prüfung →
 Deployment → Live-Abnahme.
 
 Diese Richtlinie genehmigt kein Deployment. Sie ändert keinen Workflow.
 
-**Berichtigung 2026-11-27 (RST-1, nur Text, keine Gate-Regel geändert).** Berichtigt sind: (1) §2 „Es gibt keinen Teil-Release“ und die
-Kadenz „höchstens ein Release je Woche (Vorschlag)“, jetzt die vom Betreiber am 2026-11-24 beauftragte Kadenz, mit getrennten Altersbegriffen
-(Kandidat, Bildabfrage, Nachweise) und Wechselregel; (2) §3 Rolle Claude: „Kandidat nach `main`“ ohne Merge-Freigabe (der Rest der Zeile war schon durch #529 berichtigt: der Betreiber löst
-den Bildbau aus); (3) §4: der seit #598 notwendige Migrationsnachweis am Digest; (4) neuer §9: die tägliche Release-Manager-Routine als
-Beschreibung. Das Titeldatum ist auf 2026-11-27 aktualisiert (der Struktur-Test bindet nur noch das Datumsformat); die ältere Fassung stammt vom 2026-11-20, der Stand einzelner Abschnitte steht jeweils im Text.
-
-**Ergänzung 2026-11-29 (Testrelease, nur Text, keine Gate-Regel geändert).** Neuer §11 und eine Zeile der Kadenz-Tabelle in §2 für den
-synthetischen Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Titeldatum 2026-11-29.
+**RST-1.** Die Rollenzuordnung trennt Entwicklung, unabhängiges Review und Betreiberfreigabe. Es wurde keine Gate-Regel geändert.
+Die Nachweise für Bild, Migration und Rückweg bleiben an den konkreten Kandidaten gebunden.
 
 ## 1. Begriffe
 
@@ -57,8 +54,7 @@ Betreiberauftrag vom 2026-11-24 (Teil-Umfang durch Schalter, wo fachlich und tec
   ist in G6 NO-GO, solange `v4-r1.freigabe.json` nicht in HEAD liegt (§8). Eine Hotfix-Regel gibt es nicht; sie wäre eine
   Betreiberentscheidung mit eigener Gate-Konfiguration und ist hier **nicht** beschlossen.
 
-**Kadenz (berichtigt 2026-11-27; Betreiberauftrag „Paralleler Entwicklungs- und Release-Betrieb“, 2026-11-24).** Vorher stand hier als
-Vorschlag „höchstens ein Release je Woche“; das widersprach der beauftragten Spanne. Zielkadenz (Takt der Prüfung, keine Pflicht zum Release):
+**Kadenz im formalen Releaseweg REL-1.** Der Takt der Prüfung begründet keine Pflicht zum Release.
 
 | Stufe | Kadenz | Bedingung |
 |---|---|---|
@@ -112,13 +108,15 @@ getrennt zu halten:
 
 | Rolle | Aufgabe |
 |---|---|
-| Claude (Entwicklung, Integration) | PRs, Reviews, Integration, Kandidat nach `main` (B-9, **nur nach ausdrücklicher Merge-Freigabe des Betreibers**, §7), Kandidaten-Unterlagen (RST-2, Ausführungsmodus mit PR #601 gemergt, c9a1f8d1: Trockenlauf Standard, nur lesend; `--anlegen` nur lokaler Zweig; `--ausfuehren` mit Push und Entwurfs-PR nur auf ausdrücklichen Auftrag des Betreibers; Push und PR können reguläre CI-Workflows auslösen; kein Veröffentlichen eines Bilds), Bildbau **vorbereiten** (Befehl und Unterlagen liefern, nicht auslösen), Release-Prüfung, Listen-PR, Berichte |
-| Unabhängiger Prüfer (Agent F oder zweites Modell) | Review je PR, Beleg in `REVIEW-NACHWEIS*.md` oder PR-Text |
+| Entwicklung und Integration | PRs, Review beauftragen, Integration, Kandidat nach `main` (B-9, **nur nach ausdrücklicher Merge-Freigabe des Betreibers**, §7), Kandidaten-Unterlagen (RST-2, Ausführungsmodus mit PR #601 gemergt, c9a1f8d1: Trockenlauf Standard, nur lesend; `--anlegen` nur lokaler Zweig; `--ausfuehren` mit Push und Entwurfs-PR nur auf ausdrücklichen Auftrag des Betreibers; Push und PR können reguläre CI-Workflows auslösen; kein Veröffentlichen eines Bilds), Bildbau **vorbereiten** (Befehl und Unterlagen liefern, nicht auslösen), Release-Prüfung, Listen-PR, Berichte |
+| Unabhängiger Prüfer | Review je PR durch eine vom Autor verschiedene Stelle, Beleg in `REVIEW-NACHWEIS*.md` oder PR-Text |
 | Betreiber | Freigabedatei commiten; Migration freigeben; Sicherung und Restore-Probe; **löst aus**: `workflow_dispatch` von „Auslieferung“ mit Umgebung `produktion` (ab dem zweiten Wechsel) oder `deploy.sh` von Hand (erster Wechsel, O-2 a); Live-Abnahme; Entscheidung bei Rückweg |
 
-Nur der Betreiber löst ein Deployment aus. Claude startet nie einen Deploy-Workflow.
+Im Verfahren REL-1 löst nur der Betreiber ein Deployment aus. Die Entwicklung startet keinen Deploy-Workflow.
 
-Bildbau und Auslieferung liegen im selben Workflow „Auslieferung“ (`deploy.yml`). Deshalb löst auch den Bildbau nur der Betreiber aus. Claude bereitet vor (Kandidat, Prüfungen, fertige Befehlszeile, Unterlagen) und prüft nach dem Lauf Digest, Commit, Label und Provenienz. Quelle: [BETREIBER-ANLEITUNG-ERSTRELEASE.md](BETREIBER-ANLEITUNG-ERSTRELEASE.md) (Zeilen „Nur Betreiber“ und Schritt 8), [STAGING-PLAN-V4.md](STAGING-PLAN-V4.md) (V-2) und die Betreiberanweisung „Bildbau/Deploy startet nie Claude“. Das gilt **heute**. Der Betreiber hat am 2026-11-24 (P2-47, Antwort B) einen Ziel-Zustand genehmigt, in dem das Maschinenkonto den Bildbau in geschützten Workflows selbst auslöst; er ist **noch nicht wirksam** und gilt erst nach technischer Einrichtung und Prüfung (§7). Produktionsdeployments bleiben unter Betreiberkontrolle. Diese Zeile gleicht nur einen Widerspruch in der Rollentabelle an die strengere, gültige Regel an; sie ändert keine Regel.
+Im Workflow `deploy.yml` sind Bildbau und Auslieferung gekoppelt. Deshalb löst auch den Bildbau nur der Betreiber aus.
+Die Entwicklung bereitet Kandidat, Prüfungen und Unterlagen vor und prüft nach dem Lauf Digest, Commit, Label und Provenienz.
+Die technische Trennung des Bildbaus ist an die wirksamen Schutzmaßnahmen aus §7 gebunden. Die Auslieferung bleibt unter Betreiberkontrolle.
 
 ## 4. Ablauf
 
@@ -144,10 +142,10 @@ nach dem Kandidaten nur `docs/acc45/releases/` und `deploy/FREIGEGEBENE-IMAGES.m
 
 | Phase | Was | Wer | Beleg | Verweis |
 |---|---|---|---|---|
-| 0 Vorprüfung | `node werkzeug/release-pruefung.mjs --kandidat <bild-commit> --basis <voriger-release-commit> --digest <sha256:…> --release-id <id> --bild-info <datei>`; erwartet: `vorpruefungOk: true` (G1, G2, G3, G5, G8, G9 GO) | Claude, Betreiber liest | JSON im Release-PR | Abschnitt 6 |
+| 0 Vorprüfung | `node werkzeug/release-pruefung.mjs --kandidat <bild-commit> --basis <voriger-release-commit> --digest <sha256:…> --release-id <id> --bild-info <datei>`; erwartet: `vorpruefungOk: true` (G1, G2, G3, G5, G8, G9 GO) | Entwicklung, Betreiber liest | JSON im Release-PR | Abschnitt 6 |
 | 1 Sicherung und Restore-Probe | Sicherung außer Haus jünger als 26 h; Restore-Probe und Widerrufbuch-Probe jünger als 35 Tage; vor dem ersten Wechsel zusätzlich Probe K0–K11; die drei Statusdateien unter `docs/acc45/releases/<id>/nachweise/` ablegen (ohne Personendaten) | Betreiber | `letzte-erfolgreiche.json`, `probe-status.json`, `widerrufbuch-probe-status.json` (G6) | [BETRIEB-SICHERUNG.md](../BETRIEB-SICHERUNG.md), [PRODUKTIONSWEG](PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md) §4 |
-| 2 Bild-Digest, Liste, Freigabe | Bild aus `main` (schon vor Phase 0 gebaut); Listen-PR (Kandidat `aktiv`, voriges Bild `vorherig` oder `gesperrt`); Freigabedatei. Danach ändert HEAD seit dem Kandidaten nur diese Pfade | Claude: Listen-PR; Betreiber: Merge und Freigabedatei | G4, G7, G10 | [FREIGEGEBENE-IMAGES.md](../../deploy/FREIGEGEBENE-IMAGES.md), Produktionsweg §3.3a, §3.7 |
-| 2b Endprüfung | derselbe Aufruf mit `--nachweise docs/acc45/releases/<id>/nachweise`; **Exit 0** Pflicht (online, echte Uhr) | Claude, Betreiber | JSON im Release-PR | Abschnitt 6 |
+| 2 Bild-Digest, Liste, Freigabe | Bild aus `main` (schon vor Phase 0 gebaut); Listen-PR (Kandidat `aktiv`, voriges Bild `vorherig` oder `gesperrt`); Freigabedatei. Danach ändert HEAD seit dem Kandidaten nur diese Pfade | Entwicklung: Listen-PR; Betreiber: Merge und Freigabedatei | G4, G7, G10 | [FREIGEGEBENE-IMAGES.md](../../deploy/FREIGEGEBENE-IMAGES.md), Produktionsweg §3.3a, §3.7 |
+| 2b Endprüfung | derselbe Aufruf mit `--nachweise docs/acc45/releases/<id>/nachweise`; **Exit 0** Pflicht (online, echte Uhr) | Entwicklung, Betreiber | JSON im Release-PR | Abschnitt 6 |
 | 3 Deploy-Skript | erst `--trocken`, dann echt; Fehlerstrategie aus der Freigabedatei (`r0` oder `ruecksprung`; erste Auslieferung von `274bfa0`: nur `r0`, G7) | Betreiber | `betrieb-protokoll.log` | [BEREITSTELLUNG.md](../../BEREITSTELLUNG.md) Schritt 3, `deploy/deploy.sh` |
 | 4 Smoke | automatisch in `deploy.sh` (healthy, `deploy-smoke.mjs`, Log, Manifestabgleich); danach derselbe Smoke von außen über die Domain (`CENTRIC_SMOKE_BASIS=https://<domain> node deploy/deploy-smoke.mjs`, RST-7) | `deploy.sh`, Betreiber | Ausgabe `SMOKE OK` (außen mit Stufe von `/gesund`) | `deploy/deploy-smoke.mjs` |
 | 5 Live-Abnahme | Go-Kriterien G-a bis G-f innerhalb 60 min | Betreiber | Vermerk mit Uhrzeit | Produktionsweg §3.6 Phase 2 |
@@ -277,28 +275,28 @@ Ein NO-GO wird nicht übersteuert. Die Konfiguration steht nur im Werkzeug (`--k
 Nur Übersicht. Sie erteilt keine Freigabe und ändert keine Regel. Der Betreiber hat am 2026-11-24 den Eintrag P2-47 in [ENTSCHEIDUNGSLISTE.md](ENTSCHEIDUNGSLISTE.md) mit „Betreiber: B (B1 bis B4 wie empfohlen)“ entschieden. Diese Entscheidung ist **genehmigt, aber noch nicht wirksam**: Das Maschinenkonto, die geschützten Workflows, die Rulesets und CODEOWNERS existieren noch nicht. Deshalb trennt die Tabelle zwei Spalten:
 
 - **Heute gültig:** Das gilt, bis Stufe 1 technisch eingerichtet und geprüft ist. Bildbau und Auslieferung löst nur der Betreiber aus (§3).
-- **Ziel-Zustand nach Einrichtung (genehmigt 2026-11-24):** Das gilt erst, wenn die Einrichtung abgeschlossen und die Wirksamkeit der technischen Grenzen tatsächlich geprüft ist. Stufe 3 (Deploy-Antrag durch Claude, Freigabe im Umgebungsschutz) gilt erst nach dem erfolgreichen ersten V4-Produktionswechsel und braucht eine gesonderte Freigabe. Produktionsdeployments und produktive Migrationen bleiben bis dahin unter unmittelbarer Betreiberkontrolle.
+- **Ziel-Zustand nach Einrichtung (genehmigt 2026-11-24):** Das gilt erst, wenn die Einrichtung abgeschlossen und die Wirksamkeit der technischen Grenzen tatsächlich geprüft ist. Stufe 3 (Deploy-Antrag durch die Integration, Freigabe im Umgebungsschutz) gilt erst nach dem erfolgreichen ersten V4-Produktionswechsel und braucht eine gesonderte Freigabe. Produktionsdeployments und produktive Migrationen bleiben bis dahin unter unmittelbarer Betreiberkontrolle.
 
 Stand der Analyse 2026-11-24 (nur lesende Abfragen).
 
 | Freigabe | Art | Quelle / Datum | Heute gültig | Ziel-Zustand nach Einrichtung (genehmigt 2026-11-24) |
 |---|---|---|---|---|
-| Autonomiegrenzen: Freigabe nur für Merge nach `main`, Produktions-Deployment, produktive Migration, Kosten, neue Rechte | dauerhaft | `WIEDERAUFNAHME.md` (Koordinationsregel, Betreiber 2026-11-17); `AGENTS.md` (Masterauftrag 2026-11-22) | unverändert | unverändert; P2-47 ist die einmalige Freigabe „neue Rechte“ für Stufe 1 und 2 |
-| Testdaten-Vorgabe: nur Testdaten, gefährliche Tests nie auf Produktion | dauerhaft | Memory 2026-11-06, 2026-11-17; `EINRICHTUNGSKETTE-IONOS.md` §1a | unverändert | unverändert; im öffentlichen CI- und Staging-Kontext nur synthetische Daten; vor Pilot mit Echtdaten neu bewerten |
+| Autonomiegrenzen: Freigabe nur für Merge nach `main`, Produktions-Deployment, produktive Migration, Kosten, neue Rechte | dauerhaft | §3, §5 und §6 | unverändert | unverändert; P2-47 ist die einmalige Freigabe „neue Rechte“ für Stufe 1 und 2 |
+| Testdaten-Vorgabe: nur Testdaten, gefährliche Tests nie auf Produktion | dauerhaft | `EINRICHTUNGSKETTE-IONOS.md` §1a | unverändert | unverändert; im öffentlichen CI- und Staging-Kontext nur synthetische Daten; vor Pilot mit Echtdaten neu bewerten |
 | Staging: VM bis Phase D zurückgestellt; Runner-Gate vorbereitet | dauerhaft bis Phase D; Gate-Aktivierung einmalig | `ENTSCHEIDUNGSLISTE.md` C1, C2, P3-1 (2026-11-14, 2026-11-17); P2-47 (2026-11-24) | Gate aus (`STAGING_GATE_AKTIV` nicht gesetzt); Betreiber startet es | Variable `STAGING_GATE_AKTIV` wird nach erfolgreicher technischer Vorbereitung gesetzt; danach flüchtiges Staging im Runner je Kandidat |
-| Rückweg-Vorgabe `r0` | Feld je Release | G7 (§5, §6); O-1/O-2 in `PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md` | je Release | unverändert; Claude kann `r0` im Entwurf vorbelegen |
+| Rückweg-Vorgabe `r0` | Feld je Release | G7 (§5, §6); O-1/O-2 in `PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md` | je Release | unverändert; die Entwicklung kann `r0` im Entwurf vorbelegen |
 | Umgebung `produktion`, Secrets, Schlüssel (B-3, B-5) | einmalig | `PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md` (B-3, B-5) | Betreiberhandlung | Betreiberhandlung |
 | Schreib-Deploy-Key entfernen oder lesend ersetzen (B-4, O-5) | einmalig, dringend | `PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md` (B-4, O-5) | offen, Betreiberhandlung | Voraussetzung für Stufe 1; Betreiberhandlung |
 | Branch-Schutz `main` und `integration/release-v4`, CODEOWNERS | einmalig, dringend | `BETREIBER-BRANCHSCHUTZ.md`; `ENTSCHEIDUNGSLISTE.md` P3-3 | offen, Betreiberhandlung | Voraussetzung für Stufe 1; Betreiberhandlung |
 | Kosten (Object Storage, Staging-VM) | einmalig | `ENTSCHEIDUNGSLISTE.md` P3-1, P3-7, P3-8 | Betreiberhandlung | Betreiberhandlung |
 | G2 Review-Bestätigungen | pro Release | §6 (G2), §5 (`reviewBestaetigt`) | Einzelquittung durch den Betreiber | unveränderliche Sammelbelegliste mit Hash und tatsächlichen Prüfnachweisen. Sie ersetzt keine fehlenden materiellen Sicherheits- oder Review-Nachweise |
 | G3 Vorlagen-Hashes | pro Release | §5, §6 (G3) | Betreiber quittiert alle Vorlagen | unveränderte, bereits gültig freigegebene Vorlagen werden wiederverwendet; nur geänderte, neue, entfernte quittieren |
-| G4 Bildbau | pro Release | P3-2; `BETREIBER-ANLEITUNG-ERSTRELEASE.md` Schritt 8 | **Nur der Betreiber löst den Bildbau aus.** Claude bereitet vor | autonome Image-Builds durch das Maschinenkonto in der geschützten Release-Infrastruktur (eigener Bau-Workflow, SBOM, Attestierung, Provenienz, unveränderliche Digests); technische Trennung von Bildbau und Produktionsdeployment |
+| G4 Bildbau | pro Release | P3-2; `BETREIBER-ANLEITUNG-ERSTRELEASE.md` Schritt 8 | **Nur der Betreiber löst den Bildbau aus.** Die Entwicklung bereitet vor | autonome Image-Builds durch das Maschinenkonto in der geschützten Release-Infrastruktur (eigener Bau-Workflow, SBOM, Attestierung, Provenienz, unveränderliche Digests); technische Trennung von Bildbau und Produktionsdeployment |
 | G5 Migration | je Änderungstyp | §6 (G5); O-4 | Freigabe durch den Betreiber | Freigabe bleibt beim Betreiber; produktive Migrationen unter unmittelbarer Betreiberkontrolle |
-| G6 Sicherungsnachweise vom VPS | pro Release | §4 (Phase 1), §6 (G6) | Betreiberhandlung (Claude hat keinen VPS-Zugang) | Betreiberhandlung |
+| G6 Sicherungsnachweise vom VPS | pro Release | §4 (Phase 1), §6 (G6) | Betreiberhandlung (kein VPS-Zugang für die Entwicklung in diesem Verfahren) | Betreiberhandlung |
 | G7 Rückweg | pro Release | §5, §6 (G7) | je Release | wie `r0` oben |
-| G8, G9 Annahmen offener Pakete und Befunde | pro Release | §5, §6 (G8, G9); `ENTSCHEIDUNGSLISTE.md` Abschnitt E | Betreiber entscheidet | Claude schlägt vor; Entscheidung bleibt beim Betreiber |
-| G10 Freigabedatei | pro Release | §5 | Betreiber commitet | Entwurf durch Claude; Betreiber genehmigt und merged |
+| G8, G9 Annahmen offener Pakete und Befunde | pro Release | §5, §6 (G8, G9); `ENTSCHEIDUNGSLISTE.md` Abschnitt E | Betreiber entscheidet | Vorschlag durch die Entwicklung, Entscheidung durch den Betreiber |
+| G10 Freigabedatei | pro Release | §5 | Betreiber commitet | Entwurf durch die Entwicklung, Genehmigung und Merge durch den Betreiber |
 | Merge Kandidat nach `main` (B-9) | pro Release | `BETREIBER-ANLEITUNG-ERSTRELEASE.md`; `BETREIBER-BRANCHSCHUTZ.md` §5 | Betreiber | Betreiber |
 | Produktionsdeployment | pro Release | §3 (Rollen) | **Nur der Betreiber löst aus** | bleibt unter unmittelbarer Betreiberkontrolle. Stufe 3 erst nach dem erfolgreichen ersten V4-Produktionswechsel und nur mit gesonderter Freigabe |
 | Live-Abnahme, Beobachtung 24 h, Go/No-Go | pro Release | §4 (Phasen 5, 6) | Betreiber | Betreiber |
@@ -306,7 +304,7 @@ Stand der Analyse 2026-11-24 (nur lesende Abfragen).
 **Betreiberhinweise (Review #601, RST-2 Ausführungsmodus):** (1) Mehrere `remote.origin.url` in der Arbeitsumgebung: ein Push ginge an alle;
 vor dem Einsatz von `--ausfuehren` genau eine URL einstellen. (2) `gh` löst das Repository aus den Remotes auf (`upstream`, `gh repo set-default`);
 vor dem Einsatz prüfen. (3) Der Job `bild` in `deploy.yml` ist technisch nicht auf `main` beschränkt; das gilt nur als organisatorische Regel.
-(4) Der Branch-Schutz für `main` ist eine offene Betreiberhandlung (siehe Tabelle).
+(4) Der Branch-Schutz für `main` muss vor dem Merge für den konkreten Stand geprüft werden. Keine Umgehung.
 
 Die Wirksamkeit der technischen Berechtigungsgrenzen wird tatsächlich geprüft, bevor der Inhaber-Token aus der Arbeitsumgebung entfernt wird. Der Inhaber-Token dient nie dazu, die neuen Beschränkungen zu umgehen. Die Umsetzung (Konto, Bau-Workflow, Rulesets) folgt als eigene Pakete; dieser Abschnitt ändert keinen Workflow.
 
@@ -321,12 +319,11 @@ Vor dem ersten V4-Start gibt es keine Widerrufbücher, also keine Widerrufbuch-P
 - **Neustart nach A-START/A-ABN (Umgebungsursache):** derselbe Digest ohne neue Endprüfung, kein neues T0, keine Abbruchdatei; `abbruch-<ID>.json` nur bei endgültigem Abbruch (dann verbraucht, W-NACH).
 - **Staging auf S (B-3):** Workflow-Änderung als Patch (GATE-EW3, Betreiber übernimmt); ohne B-3 gilt: Staging-Lauf nur, solange `main` = M.
 
-## 9. Tägliche Release-Manager-Routine (Beschreibung, neu 2026-11-27)
+## 9. Lesende Kandidatenprüfung für REL-1
 
 Nur Beschreibung. Sie aktiviert nichts, ändert keinen Workflow, genehmigt keinen Schnitt und kein Deployment und legt keine Statusdatei an.
-Ob und wann daraus eine geplante Routine wird, entscheidet der Betreiber; bis dahin führt eine laufende Claude-Sitzung sie einmal je Tag
-aus. Die Cloud-Routine ist laut [AUTONOMIE-ARCHITEKTUR.md](AUTONOMIE-ARCHITEKTUR.md) (Zeile „Fehlender Wiederanlauf“) nur ein Entwurf und nicht aktiv geändert. Die Routine
-liest nur; schreiben darf sie Statusbericht und Vorschlag. Sie löst nie Bildbau oder Deployment aus (§3).
+Über die Ausführung entscheidet der Betreiber. Die Prüfung hat keinen eigenen Zeitplan und löst keine Folgeaufträge aus.
+Sie löst nie Bildbau oder Deployment aus (§3).
 
 | Schritt | Inhalt | Quelle |
 |---|---|---|
@@ -334,7 +331,7 @@ liest nur; schreiben darf sie Statusbericht und Vorschlag. Sie löst nie Bildbau
 | 2 Gates und Nachweisalter | Vorprüfung (Phase 0): welche Gates sind NO-GO und warum; **welche Nachweise und Bildangaben abgelaufen sind** (Fristen in §2); welche brauchen einen neuen Commit, welche nur Erneuerung, welche eine Betreiberhandlung | `node werkzeug/release-pruefung.mjs` (§4) |
 | 3 Staging | letzter Staging-Nachweis (Digest, Alter, `migrationsprobe`); solange `STAGING_GATE_AKTIV` nicht gesetzt ist: „Staging nicht aktiv“ | §4, §7 |
 | 4 Eignung | **Weitere Eignung** des (älteren) Kandidaten prüfen: Abstand zu `integration/release-v4`, bekannte Sicherheitsbefunde, abgelaufene Nachweise, Änderungen an Produkt, Bild oder Sicherheitsteilen; **Neuer Kandidat ja/nein** nur als Vorschlag nach der Tabelle darunter, mit Begründung | §2 |
-| 5 Bericht | erweitertes Statusformat des Betreiberauftrags 2026-11-24: Integrations-Commit, Release-Kandidat, Staging-Stand, Produktionsstand, seit dem letzten Release integrierte Änderungen, nächstes freigabefähiges Inkrement, Release-Blockaden, Betreiberhandlungen, Prognose nächster Release, Ergebnis des letzten Deployments; getrennt nach entwickelt, integriert, auf Staging, produktiv, fachlich freigegeben | Statusbericht |
+| 5 Bericht | Kandidat, geprüfte Revision, Ergebnisse und noch fehlende Belege | Prüfprotokoll |
 
 Entscheidung „neuer Kandidat“ (Vorschlag der Routine; der Betreiber entscheidet; **die Routine erzwingt nie einen neuen Schnitt oder Imagebau**; ein neuer Schnitt braucht neuen Digest, neue Listenzeile, neue Freigabedatei und Mitteilung; die Release-ID folgt §2, für den Erstwechsel vor T0 bleibt sie `v4-r1`):
 
