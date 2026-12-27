@@ -1010,6 +1010,7 @@ async function auditAnhaengen(store, id, eintrag) {
     aktion: textBereinigen(eintrag.aktion, 60),
     anzahl: Number.isFinite(Number(eintrag.anzahl)) ? Math.max(0, Math.round(Number(eintrag.anzahl))) : 0,
     hinweis: textBereinigen(eintrag.hinweis || "", 200),
+    ...(eintrag.pruefsummen && typeof eintrag.pruefsummen === "object" ? { pruefsummen: eintrag.pruefsummen } : {}),
   };
   liste.push(neu);
   await store.setJSON(AUDIT_KEY(id), liste);
@@ -1126,7 +1127,7 @@ function originaluploadsEntfernen(vorgang, ms) {
   const personalEntfernt = Array.isArray(vorgang.personal) ? vorgang.personal.length : 0;
   const schichtplanEntfernt = Array.isArray(vorgang.schichtplan) ? vorgang.schichtplan.length : 0;
   const hatteUploads = personalEntfernt > 0 || schichtplanEntfernt > 0
-    || vorgang.personalQuelle !== null || vorgang.schichtplanQuelle !== null;
+    || vorgang.personalQuelle != null || vorgang.schichtplanQuelle != null;
   if (hatteUploads && !vorgang.uploadNachweis) {
     vorgang.uploadNachweis = {
       personal: uploadNachweisVon(vorgang.personalQuelle),
@@ -1139,8 +1140,17 @@ function originaluploadsEntfernen(vorgang, ms) {
   vorgang.konflikte = [];
   vorgang.personalQuelle = null;
   vorgang.schichtplanQuelle = null;
-  vorgang.uploadsEntferntAm = vorgang.uploadsEntferntAm || jetztIso(ms);
-  return { hatteUploads, entferntGesamt: personalEntfernt + schichtplanEntfernt };
+  if (hatteUploads) {
+    vorgang.uploadsEntferntAm = vorgang.uploadsEntferntAm || jetztIso(ms);
+  }
+  const pruefsummen = {};
+  if (vorgang.uploadNachweis?.personal?.sha256) pruefsummen.personal = vorgang.uploadNachweis.personal.sha256;
+  if (vorgang.uploadNachweis?.schichtplan?.sha256) pruefsummen.schichtplan = vorgang.uploadNachweis.schichtplan.sha256;
+  return {
+    hatteUploads,
+    entferntGesamt: personalEntfernt + schichtplanEntfernt,
+    pruefsummen: Object.keys(pruefsummen).length ? pruefsummen : null,
+  };
 }
 
 /**
@@ -1185,11 +1195,14 @@ export async function einrichtungsAufbewahrungPruefen(
 ) {
   const rohTage = Number(fristTage);
   const tage = Number.isFinite(rohTage) && rohTage >= 1 ? rohTage : ENTWURF_FRIST_TAGE;
-  const rohErinn = Number(erinnerungVorherTage);
+  const rohErinn = erinnerungVorherTage !== null && erinnerungVorherTage !== undefined
+    ? Number(erinnerungVorherTage)
+    : NaN;
   const erinnTage = Number.isFinite(rohErinn) && rohErinn >= 0
     ? Math.min(rohErinn, Math.max(0, tage - 1))
     : Math.min(ENTWURF_ERINNERUNG_VORHER_TAGE, Math.max(0, tage - 1));
   const fristMs = tage * 86400_000;
+  const erinnMs = erinnTage * 86400_000;
   const erinnAbMs = (tage - erinnTage) * 86400_000;
   if (!Number.isFinite(ms)) {
     return {
@@ -1227,12 +1240,35 @@ export async function einrichtungsAufbewahrungPruefen(
           offeneKandidaten.push(v.id);
           continue;
         }
-        const bereinigt = await unterRaumsperre(LOCK_KEY(id), async () => {
+        const aktion = await unterRaumsperre(LOCK_KEY(id), async () => {
           const aktuell = await vorgangLesen(store, id);
-          if (!aktuell || aktuell.piiBereinigtAm || !OFFENE_ENTWURF_STATUS.has(aktuell.status)) return false;
-          if (aktuell.zugriffAktiv && (typeof aktuell.gueltigBis !== "number" || ms < aktuell.gueltigBis)) return false;
+          if (!aktuell || aktuell.piiBereinigtAm || !OFFENE_ENTWURF_STATUS.has(aktuell.status)) return "skip";
+          if (aktuell.zugriffAktiv && (typeof aktuell.gueltigBis !== "number" || ms < aktuell.gueltigBis)) return "skip";
           const refAktuell = entwurfReferenzMs(aktuell);
-          if (!Number.isFinite(refAktuell) || ms - refAktuell <= fristMs) return false;
+          if (!Number.isFinite(refAktuell) || ms - refAktuell <= fristMs) return "skip";
+          const fristBisAktuell = new Date(refAktuell + fristMs).toISOString();
+          /* P12-c (P2.1): Bei erinnTage > 0 offene Entwürfe erst löschen, wenn die Erinnerung für diese
+             Frist gesetzt wurde und mindestens erinnTage zurückliegt; sonst erst Erinnerung vormerken. */
+          if (erinnTage > 0) {
+            const erinnZeit = aktuell.erinnerung7dFristBis === fristBisAktuell
+              ? Date.parse(aktuell.erinnerung7dAm || "")
+              : NaN;
+            if (!Number.isFinite(erinnZeit)) {
+              aktuell.erinnerung7dAm = jetztIso(ms);
+              aktuell.erinnerung7dFristBis = fristBisAktuell;
+              await store.setJSON(VORGANG_KEY(aktuell.id), aktuell);
+              await auditAnhaengen(store, id, {
+                wer: { art: "kunde", name: "System", rolle: "automatisch" },
+                aktion: "aufbewahrung_erinnerung_7d",
+                anzahl: 1,
+                hinweis: `Erinnerung vorgemerkt (Fristablauf am ${fristBisAktuell.slice(0, 10)}, Vorgang ${id}): Bereinigung erst nach ${erinnTage} Tagen Nachfrist.`,
+              });
+              return "erinnert";
+            }
+            if (ms - erinnZeit < erinnMs) {
+              return "nachfrist";
+            }
+          }
           aktuell.zugriffAktiv = false;
           aktuell.status = "abgelaufen";
           aktuell.beendetAm = jetztIso(ms);
@@ -1244,12 +1280,14 @@ export async function einrichtungsAufbewahrungPruefen(
             tage,
             `Offener Einrichtungsentwurf: ${tage} Tage ohne Kundenaktivität — Entwurfsdaten unwiderruflich bereinigt.`,
           );
-          return true;
+          return "bereinigt";
         });
-        if (bereinigt) {
+        if (aktion === "bereinigt") {
           kandidaten.push(id);
           offeneKandidaten.push(id);
           geloescht++;
+        } else if (aktion === "erinnert") {
+          erinnerungen.push(id);
         }
         continue;
       }
@@ -1273,7 +1311,7 @@ export async function einrichtungsAufbewahrungPruefen(
             wer: { art: "kunde", name: "System", rolle: "automatisch" },
             aktion: "aufbewahrung_erinnerung_7d",
             anzahl: 1,
-            hinweis: `Erinnerung vorgemerkt: ${erinnTage} Tage vor Fristablauf (${fristBisAktuell.slice(0, 10)}) ohne Kundenaktivität.`,
+            hinweis: `Erinnerung vorgemerkt: ${erinnTage} Tage vor Fristablauf am ${fristBisAktuell.slice(0, 10)} ohne Kundenaktivität (Vorgang ${id}).`,
           });
           return true;
         });
@@ -2128,7 +2166,8 @@ export default async function handler(req) {
                 wer: { art: "kunde", name: "System", rolle: "automatisch" },
                 aktion: "originaluploads_entfernt",
                 anzahl: entferntRec.entferntGesamt,
-                hinweis: "Originaluploads und Entwurfsnutzdaten nach Übernahme entfernt (Nachweis-Hash bleibt im Audit).",
+                hinweis: "Originaluploads entfernt; personenfreier Prüfnachweis (SHA-256) in uploadNachweis bis Fristende.",
+                ...(entferntRec.pruefsummen ? { pruefsummen: entferntRec.pruefsummen } : {}),
               })
             : await auditLesen(store, id);
           return jsonAntwort({ ok: true, wiederhergestellt: true, vorgang: vorgangDetailFuer(v, { istBetreiber: false, audit }) });
@@ -2283,7 +2322,8 @@ export default async function handler(req) {
             wer: { art: "kunde", name: "System", rolle: "automatisch" },
             aktion: "originaluploads_entfernt",
             anzahl: entfernt.entferntGesamt,
-            hinweis: "Originaluploads und Entwurfsnutzdaten nach Übernahme entfernt (Nachweis-Hash bleibt im Audit).",
+            hinweis: "Originaluploads entfernt; personenfreier Prüfnachweis (SHA-256) in uploadNachweis bis Fristende.",
+            ...(entfernt.pruefsummen ? { pruefsummen: entfernt.pruefsummen } : {}),
           });
         }
         return jsonAntwort({ ok: true, vorgang: vorgangDetailFuer(v, { istBetreiber: false, audit }) });

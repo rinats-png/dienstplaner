@@ -1796,6 +1796,22 @@ describe("P12 — Originaluploads entfernen, 30d-Inaktivität ohne Betreiberverl
     const sSha = sUp.vorgang.schichtplanQuelle.sha256;
 
     const ueb = await anfrage("/api/einrichtungszugriff/uebergeben", { methode: "POST", token: tBetreiber, rumpf: { id } });
+
+    // P2.3a: fehlgeschlagenes uebernehmen (409 falscher Hash) erhält alle Uploads vollständig
+    const badTake = await anfrage("/api/einrichtungszugriff/uebernehmen", {
+      methode: "POST",
+      token: tKunde,
+      rumpf: { id, entwurfsHash: "0".repeat(64), vorschauHash: ueb.vorgang.vorschauHash },
+    });
+    expect(badTake.status).toBe(409);
+    expect(badTake.code).toBe("ENTWURF_VERALTET");
+    const nachFehler = await store.get(`einrichtungszugriff:${id}`, { type: "json" });
+    expect(nachFehler.personal).toHaveLength(1);
+    expect(nachFehler.schichtplan).toHaveLength(1);
+    expect(nachFehler.personalQuelle.sha256).toBe(pSha);
+    expect(nachFehler.schichtplanQuelle.sha256).toBe(sSha);
+    expect(nachFehler.uploadsEntferntAm).toBeNull();
+
     const take = await anfrage("/api/einrichtungszugriff/uebernehmen", {
       methode: "POST",
       token: tKunde,
@@ -1825,7 +1841,68 @@ describe("P12 — Originaluploads entfernen, 30d-Inaktivität ohne Betreiberverl
     expect(rohText).not.toContain("p12-geheim-plan.json");
 
     const audit = await anfrage(`/api/einrichtungszugriff/audit?id=${id}`, { token: tKunde });
-    expect(audit.audit.filter((e) => e.aktion === "originaluploads_entfernt")).toHaveLength(1);
+    const entferntEintraege = audit.audit.filter((e) => e.aktion === "originaluploads_entfernt");
+    expect(entferntEintraege).toHaveLength(1);
+    expect(entferntEintraege[0].pruefsummen).toEqual({ personal: pSha, schichtplan: sSha });
+    expect(entferntEintraege[0].hinweis).toContain("uploadNachweis");
+  });
+
+  it("P12-a (P2.3b): Recovery-Pfad (wiederhergestellt: true) entfernt Uploads und protokolliert exakt 1× originaluploads_entfernt", async () => {
+    const tBetreiber = await tokenFuer({ rolle: "betreiber", name: "BT P12rec" });
+    const tKunde = await tokenFuer({ raum: RAUM_A, mandantId: "m-a", personId: "lt-a", rolle: "leitung", name: "Clara Leitung" });
+
+    const req = await anfrage("/api/einrichtungszugriff/anfragen", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { raum: RAUM_A, mandantId: "m-a", grund: "P12-a Recovery" },
+    });
+    const id = req.vorgang.id;
+    await anfrage("/api/einrichtungszugriff/entscheiden", { methode: "POST", token: tKunde, rumpf: { id, zustimmen: true } });
+    const pUp = await anfrage("/api/einrichtungszugriff/personal", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: {
+        id,
+        format: "csv",
+        dateiname: "p12-rec-personal.csv",
+        inhalt: "personalnummer;vorname;nachname;email;einheit\nPNR-1299;Rec;P12;rec.p12@alpha.example;Wachdienst",
+      },
+    });
+    const pSha = pUp.vorgang.personalQuelle.sha256;
+    await anfrage("/api/einrichtungszugriff/uebergeben", { methode: "POST", token: tBetreiber, rumpf: { id } });
+
+    // Simulierten Absturz nach bestandSchreiben herstellen
+    const g = await B.bestandLesenStreng(store, RAUM_A);
+    const kopie = JSON.parse(JSON.stringify(g.bestand));
+    kopie.mandanten[0].einrichtungsUebernahmen = [
+      ...(kopie.mandanten[0].einrichtungsUebernahmen || []),
+      {
+        vorgangId: id,
+        zeit: new Date(START_MS).toISOString(),
+        ergebnis: { personenAngelegt: 1, personenAktualisiert: 0, schichtplaeneAngelegt: 0, einheitenAngelegt: 0, uebersprungen: 0 },
+      },
+    ];
+    await B.bestandSchreiben(store, RAUM_A, kopie, { durch: "Test-Recovery-Setup", erwarteterStand: g.stand });
+
+    const rec = await anfrage("/api/einrichtungszugriff/uebernehmen", { methode: "POST", token: tKunde, rumpf: { id } });
+    expect(rec.status).toBe(200);
+    expect(rec.wiederhergestellt).toBe(true);
+    expect(rec.vorgang.status).toBe("uebernommen");
+
+    const roh = await store.get(`einrichtungszugriff:${id}`, { type: "json" });
+    expect(roh.personal).toEqual([]);
+    expect(roh.personalQuelle).toBeNull();
+    expect(roh.uploadsEntferntAm).toBeTruthy();
+    expect(roh.uploadNachweis.personal.sha256).toBe(pSha);
+    expect(JSON.stringify(roh)).not.toContain("rec.p12@alpha.example");
+    expect(JSON.stringify(roh)).not.toContain("p12-rec-personal.csv");
+
+    const doppelt = await anfrage("/api/einrichtungszugriff/uebernehmen", { methode: "POST", token: tKunde, rumpf: { id } });
+    expect(doppelt.status).toBe(409);
+    const audit = await anfrage(`/api/einrichtungszugriff/audit?id=${id}`, { token: tKunde });
+    const entfernt = audit.audit.filter((e) => e.aktion === "originaluploads_entfernt");
+    expect(entfernt).toHaveLength(1);
+    expect(entfernt[0].pruefsummen).toEqual({ personal: pSha });
   });
 
   it("P12-b/c: Betreiberaktivität verlängert 30d-Frist nicht; 7d-Erinnerung an Tag 23 idempotent; Vorschau ohne Löschung bei LOESCHWIRKUNG_FREIGEGEBEN=false", async () => {
@@ -1944,7 +2021,7 @@ describe("P12 — Originaluploads entfernen, 30d-Inaktivität ohne Betreiberverl
     expect(nach48.erinnerung7dFristBis).toBe(new Date(START_MS + 55 * 86400_000).toISOString());
   });
 
-  it("P12-b: bereinigt offene Entwürfe >30d ohne Kundenaktivität bei LOESCHWIRKUNG_FREIGEGEBEN=true idempotent", async () => {
+  it("P12-b (P2.1): löscht offene Entwürfe >30d erst nach 7d-Nachfrist (1. Lauf Erinnerung, 2. Lauf nach Nachfrist Bereinigung)", async () => {
     const tBetreiber = await tokenFuer({ rolle: "betreiber", name: "BT P12aktiv" });
     const tKunde = await tokenFuer({ raum: RAUM_A, mandantId: "m-a", personId: "lt-a", rolle: "leitung", name: "Clara Leitung" });
 
@@ -1968,38 +2045,63 @@ describe("P12 — Originaluploads entfernen, 30d-Inaktivität ohne Betreiberverl
     });
     await anfrage("/api/einrichtungszugriff/uebergeben", { methode: "POST", token: tBetreiber, rumpf: { id } });
 
-    let EZAktiv;
     try {
-      vi.resetModules();
-      vi.doMock("../server/lib/regelregister.mjs", () => ({ LOESCHWIRKUNG_FREIGEGEBEN: true }));
-      EZAktiv = await import("../server/funktionen/einrichtungszugriff.mjs");
+      let EZAktiv;
+      try {
+        vi.resetModules();
+        vi.doMock("../server/lib/regelregister.mjs", () => ({ LOESCHWIRKUNG_FREIGEGEBEN: true }));
+        EZAktiv = await import("../server/funktionen/einrichtungszugriff.mjs");
+      } finally {
+        vi.doUnmock("../server/lib/regelregister.mjs");
+      }
+
+      // 1. Lauf an Tag 31 ohne vorherige Erinnerung -> erst Erinnerung vormerken, NICHT sofort löschen!
+      const erg1 = await EZAktiv.einrichtungsAufbewahrungPruefen(store, { ms: START_MS + 31 * 86400_000, fristTage: 30, erinnerungVorherTage: null });
+      expect(erg1.modus).toBe("aktiv");
+      expect(erg1.erinnerungVorherTage).toBe(7);
+      expect(erg1.erinnerungen).toContain(id);
+      expect(erg1.offeneKandidaten).not.toContain(id);
+      expect(erg1.kandidaten).not.toContain(id);
+      const nachErinn = await store.get(`einrichtungszugriff:${id}`, { type: "json" });
+      expect(nachErinn.status).toBe("uebergeben");
+      expect(nachErinn.piiBereinigtAm).toBeFalsy();
+      expect(nachErinn.erinnerung7dAm).toBe(new Date(START_MS + 31 * 86400_000).toISOString());
+      expect(JSON.stringify(nachErinn)).toContain("weg.p12@alpha.example");
+
+      // Während der 7d-Nachfrist (Tag 37, erst 6d nach Erinnerung): weiterhin nicht löschen
+      const ergNachfrist = await EZAktiv.einrichtungsAufbewahrungPruefen(store, { ms: START_MS + 37 * 86400_000, fristTage: 30 });
+      expect(ergNachfrist.offeneKandidaten).not.toContain(id);
+      expect(ergNachfrist.kandidaten).not.toContain(id);
+      const nachTag37 = await store.get(`einrichtungszugriff:${id}`, { type: "json" });
+      expect(nachTag37.piiBereinigtAm).toBeFalsy();
+
+      // 2. Lauf nach Ablauf der 7d-Nachfrist (Tag 38 = 31 + 7): erst jetzt endgültig bereinigen
+      const erg2 = await EZAktiv.einrichtungsAufbewahrungPruefen(store, { ms: START_MS + 38 * 86400_000, fristTage: 30 });
+      expect(erg2.offeneKandidaten).toContain(id);
+      expect(erg2.kandidaten).toContain(id);
+      expect(erg2.geloescht).toBeGreaterThanOrEqual(1);
+
+      const roh = await store.get(`einrichtungszugriff:${id}`, { type: "json" });
+      expect(roh.status).toBe("abgelaufen");
+      expect(roh.beendetGrund).toBe("inaktivitaet_30d");
+      expect(roh.zugriffAktiv).toBe(false);
+      expect(roh.personal).toEqual([]);
+      expect(roh.personalQuelle).toBeNull();
+      expect(roh.uploadNachweis).toBeNull();
+      expect(roh.piiBereinigtAm).toBeTruthy();
+      expect(JSON.stringify(roh)).not.toContain("weg.p12@alpha.example");
+      expect(JSON.stringify(roh)).not.toContain("p12-offen-weg.csv");
+
+      // Idempotenz: dritter Lauf ändert nichts mehr
+      const erg3 = await EZAktiv.einrichtungsAufbewahrungPruefen(store, { ms: START_MS + 38 * 86400_000, fristTage: 30 });
+      expect(erg3.offeneKandidaten).not.toContain(id);
+      expect(erg3.geloescht).toBe(0);
+
+      const regelOrig = await import("../server/lib/regelregister.mjs");
+      expect(regelOrig.LOESCHWIRKUNG_FREIGEGEBEN).toBe(false);
     } finally {
-      vi.doUnmock("../server/lib/regelregister.mjs");
+      vi.resetModules();
+      EZ._uhrSetzen(() => uhrMs);
     }
-
-    const erg1 = await EZAktiv.einrichtungsAufbewahrungPruefen(store, { ms: START_MS + 31 * 86400_000, fristTage: 30 });
-    expect(erg1.modus).toBe("aktiv");
-    expect(erg1.offeneKandidaten).toContain(id);
-    expect(erg1.kandidaten).toContain(id);
-    expect(erg1.geloescht).toBeGreaterThanOrEqual(1);
-
-    const roh = await store.get(`einrichtungszugriff:${id}`, { type: "json" });
-    expect(roh.status).toBe("abgelaufen");
-    expect(roh.beendetGrund).toBe("inaktivitaet_30d");
-    expect(roh.zugriffAktiv).toBe(false);
-    expect(roh.personal).toEqual([]);
-    expect(roh.personalQuelle).toBeNull();
-    expect(roh.uploadNachweis).toBeNull();
-    expect(roh.piiBereinigtAm).toBeTruthy();
-    expect(JSON.stringify(roh)).not.toContain("weg.p12@alpha.example");
-    expect(JSON.stringify(roh)).not.toContain("p12-offen-weg.csv");
-
-    const erg2 = await EZAktiv.einrichtungsAufbewahrungPruefen(store, { ms: START_MS + 31 * 86400_000, fristTage: 30 });
-    expect(erg2.offeneKandidaten).not.toContain(id);
-    expect(erg2.geloescht).toBe(0);
-
-    const regelOrig = await import("../server/lib/regelregister.mjs");
-    expect(regelOrig.LOESCHWIRKUNG_FREIGEGEBEN).toBe(false);
-    EZ._uhrSetzen(() => uhrMs);
   });
 });
