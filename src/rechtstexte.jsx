@@ -76,7 +76,7 @@ export function oeffentlicherRechtstext(quelle) {
     if (!ueberspringen) {
       aus.push(
         z
-          .replace(/\s*Offene Rechtsfragen für die externe Prüfung stehen gesammelt in `docs\/legal\/RECHTSTEXTE-PRUEFPUNKTE\.md`\./g, "")
+          .replace(/\s*Offene Rechtsfragen für die (?:externe Prüfung|persönliche Betreiber-Abschlussprüfung) stehen gesammelt in `docs\/legal\/RECHTSTEXTE-PRUEFPUNKTE\.md`\./g, "")
           .replace(/\s*Den technischen Abgleich der Datenflüsse enthält `docs\/legal\/DATENFLUSSBERICHT\.md` \(Abschnitt „Abgleich 09\.12\.2026“\)\./g, "")
           .replace(/,\s*`docs\/legal\/DATENFLUSSBERICHT\.md`/g, "")
           .replace(/,\s*siehe `PLATZHALTER\.md`/g, ""),
