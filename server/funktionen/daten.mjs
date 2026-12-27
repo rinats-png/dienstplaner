@@ -65,7 +65,7 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, teilputInkrementellAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, einladungStapelAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn, kiNotschalterGreift, importAn, planmusterAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, einladungStapelAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn, kiNotschalterGreift, importAn, planmusterAn, mitbestimmungWorkflowSchalterAn } from "../lib/schalter.mjs";
 import { importRolleErlaubt } from "../lib/import-recht.mjs";
 import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
@@ -2899,6 +2899,11 @@ async function behandeln(req, context, ctx) {
         /* W-CRYSTAL-B: Angebot der Stapeleinladung sowie von Vertragsunterlagen & Selbstbuchung über GET /api/bestand statt 404-Probe beim Mounten. */
         ...(s.demo !== true && s.nurSicherung !== true && s.rolle !== "betreiber" && !!s.mandantId && darf(s.rolle, "roles.assign") && einladungStapelAn()
           ? { einladungStapel: true } : {}),
+        /* PB-29 (Wave-27): Angebot des Mitbestimmungs-Workflows über GET /api/bestand statt 404-Probe beim Mounten. */
+        ...(s.demo !== true && s.nurSicherung !== true && s.intelligence !== true && s.platzhalter !== true
+          && (s.rolle === "leitung" || s.rolle === "planer" || s.rolle === "betriebsrat")
+          && mitbestimmungWorkflowSchalterAn()
+          ? { mitbestimmungWorkflow: true } : {}),
         ...(s.rolle === "leitung" && darf(s.rolle, "org.edit") && s.person !== null && s.person !== undefined
           && s.demo !== true && s.platzhalter !== true && !s.nurSicherung && s0.zweifaktor === true && vertragsdatenAn()
           ? {
@@ -3007,8 +3012,8 @@ async function behandeln(req, context, ctx) {
       /* Einzige Ausnahme ist der Betriebsrat im Voll-PUT — er darf die Pause der Intelligence-Funktionen setzen (WP-I16 Teil 1)
          und die Darstellung der eigenen Person speichern (4B). Was davon übernommen wird, entscheidet zusammenfuehren
          (rechte.mjs, betriebsratSchreiben); ohne eine solche Änderung dieselbe Absage wie bisher. Der Teilweg bleibt für ihn gesperrt.
-         A-6 (Review zu 282816f8): auch ohne CENTRIC_KI_BR_PAUSE, damit er die Pausierung bei der Leitung VERLANGEN kann. Dann zählt aus
-         der Anfrage allein `pauseVerlangen` (kiPauseDurchBetriebsrat); alles andere ergibt null und hier unten 403. */
+         A-6 (Review zu 282816f8): auch bei abgeschaltetem CENTRIC_KI_BR_PAUSE („aus“; Vorgabe ist an, schalter.mjs), damit er die Pausierung
+         bei der Leitung VERLANGEN kann. Dann zählt aus der Anfrage allein `pauseVerlangen` (kiPauseDurchBetriebsrat); alles andere ergibt null und hier unten 403. */
       if (schreibumfang(s.rolle) === SCHREIBEN_NEIN && !(s.rolle === "betriebsrat" && !teilweg && !loeschweg)) {
         await protokoll(loeschweg ? "loeschlauf" : "schreiben", ks, "abgewiesen", `Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Keine Schreibberechtigung.",

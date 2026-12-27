@@ -19,14 +19,21 @@
    var(--v4-r-klein), die Stilschicht stil.js gestaltet die Region
    „Branchenmodule“. Keine Farb- oder Formliteralwerte.
    ========================================================================== */
-import { createElement as h } from "react";
+import { createElement as h, useCallback, useEffect, useId, useState } from "react";
 import { BRANCHENMODULE, modulVon, modulGebucht, modulEinstellung, modulZustand } from "../../server/lib/branchenmodule.mjs";
 import { REGELN_BRANCHEN } from "../../server/lib/branchenkatalog.mjs";
 import {
+  WORKFLOW_GEGENSTAENDE,
+  WORKFLOW_UEBERGAENGE,
   mitbestimmungWorkflowAktiv,
   fristStatusPruefen,
+  geltungsbereichPruefen,
+  istVertretungsAkteur,
+  istVorlageBerechtigt,
   pruefeWorkflowVerlauf,
 } from "../../server/lib/mitbestimmung-workflow.mjs";
+import { mitbestimmungLesen, mitbestimmungAktion } from "../speicher.js";
+import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { vertretungsBezeichnung } from "../lib/rollen.js";
 import { sitzungsRolle } from "./zugriff.js";
 
@@ -72,6 +79,25 @@ const WORKFLOW_STATUS_LABEL = {
 
 const RAHMEN = { border: "1px solid var(--v4-line-soft)", background: "var(--v4-flaeche-still)", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere", maxWidth: "100%" };
 const ZEILE = { margin: "4px 0 0" };
+const FELD_GRUPPE = { display: "grid", gap: 4 };
+const AKTION_ZEILE = { display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8, alignItems: "center" };
+const SNAPSHOT_MAX_ZEICHEN = 8000;
+const GEGENSTAND_LABEL = {
+  monatsplan: "Monatsplan",
+  regelwerk: "Regelwerk",
+  tarifvorlage: "Tarifvorlage",
+  branchenmodul: "Branchenmodul",
+  vereinbarung: "Vereinbarung",
+};
+const ZIEL_LABEL = {
+  vorgelegt: "Vorlegen",
+  stellungnahme: "Stellungnahme beginnen",
+  zugestimmt: "Zustimmen",
+  mit_auflagen: "Mit Auflagen",
+  abgelehnt: "Ablehnen",
+  wirksam: "Wirksam setzen",
+  widerrufen: "Widerrufen",
+};
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const datum = (iso) => (typeof iso === "string" && iso.length >= 10 ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "");
@@ -158,28 +184,350 @@ function ModulKarte({ m, mod, liste }) {
 }
 
 /**
- * Vorbereitete, rein lesende Ansicht für formale Freigabevorgänge der Vertretung (BR/PR/MAV).
- * Respektiert den dunklen Schalter CENTRIC_MITBESTIMMUNG_WORKFLOW (Vorgabe: false → gibt null zurück).
- * @param {{ m: any, heute?: string, aktiviert?: boolean }} props
+ * Erlaubte UI-Schreibaktionen für einen Vorgang und die aktuelle Sitzung (spiegelt server/lib/mitbestimmung-weg.mjs).
+ * Maßgeblich bleibt stets der Server; Demo-Sitzungen, Planung und unbekannte Rollen bleiben rein lesend (fail-closed).
+ * @param {any} vorgang @param {any} sitz
+ * @returns {{ anlegen: boolean, uebergaenge: string[], auflagenErfuellen: boolean }}
  */
-export function MitbestimmungsWorkflowSicht({ m, heute, aktiviert }) {
-  const aktiv = aktiviert !== undefined
-    ? aktiviert === true
-    : ((m && m.sichtMitbestimmungWorkflow === true) || mitbestimmungWorkflowAktiv());
-  if (!aktiv) return null;
-  const vorgaenge = istObjekt(m) && Array.isArray(m.mitbestimmungsVorgaenge)
-    ? m.mitbestimmungsVorgaenge.filter(istObjekt)
+export function erlaubteWorkflowAktionen(vorgang, sitz) {
+  if (!istObjekt(sitz) || sitz.rolle === "betreiber" || sitz.demo === true) {
+    return { anlegen: false, uebergaenge: [], auflagenErfuellen: false };
+  }
+  const rolle = sitzungsRolle(sitz);
+  if (rolle !== "leitung" && rolle !== "betriebsrat") {
+    return { anlegen: false, uebergaenge: [], auflagenErfuellen: false };
+  }
+  const m = istObjekt(sitz.mandant) ? sitz.mandant : null;
+  const sg = m && istObjekt(m.sichtGeltung) ? m.sichtGeltung : null;
+  const rohEinheit = sg ? sg.einheit : sitz.einheit;
+  if (rolle === "betriebsrat" && (typeof rohEinheit !== "string" || !rohEinheit.trim())) {
+    return { anlegen: false, uebergaenge: [], auflagenErfuellen: false };
+  }
+  const einheit = rolle === "leitung" ? "ALLE" : rohEinheit;
+  const akteur = { rolle, einheit };
+  const istLeitung = istVorlageBerechtigt(akteur);
+  const istVertretung = istVertretungsAkteur(akteur);
+  if (!istObjekt(vorgang)) {
+    return { anlegen: istLeitung, uebergaenge: [], auflagenErfuellen: false };
+  }
+  if (rolle === "betriebsrat" && !geltungsbereichPruefen(vorgang, akteur).ok) {
+    return { anlegen: false, uebergaenge: [], auflagenErfuellen: false };
+  }
+  if (!pruefeWorkflowVerlauf(vorgang).ok) {
+    return { anlegen: istLeitung, uebergaenge: [], auflagenErfuellen: false };
+  }
+  const moeglich = Object.hasOwn(WORKFLOW_UEBERGAENGE, vorgang.status) ? WORKFLOW_UEBERGAENGE[vorgang.status] : [];
+  const uebergaenge = moeglich.filter((ziel) => (ziel === "vorgelegt" ? istLeitung : istVertretung));
+  const auflagenErfuellen = istLeitung && vorgang.status === "mit_auflagen"
+    && Array.isArray(vorgang.auflagen) && vorgang.auflagen.some((a) => istObjekt(a) && a.erfuellt !== true);
+  return { anlegen: istLeitung, uebergaenge, auflagenErfuellen };
+}
+
+function snapshotAusEingabe(roh, meta) {
+  const getrimmt = String(roh || "").trim();
+  if (getrimmt) {
+    try {
+      const geparst = JSON.parse(getrimmt);
+      if (geparst !== null && typeof geparst === "object") return geparst;
+    } catch { /* normaler Beschreibungstext */ }
+    return { beschreibung: getrimmt, titel: meta.titel, gegenstand: meta.gegenstand, geltungsbereich: meta.geltungsbereich };
+  }
+  return { titel: meta.titel, gegenstand: meta.gegenstand, geltungsbereich: meta.geltungsbereich, ...(meta.fristBis ? { fristBis: meta.fristBis } : {}) };
+}
+
+/**
+ * Formular zum Anlegen eines neuen Entwurfs (nur Leitung, nur bei aktivem Server-Weg).
+ * @param {{ m: any, laeuft: boolean, onSenden: (rumpf: Record<string, any>) => Promise<boolean> }} props
+ */
+function VorgangAnlegenForm({ m, laeuft, onSenden }) {
+  const prefix = useId();
+  const [titel, setTitel] = useState("");
+  const [gegenstand, setGegenstand] = useState(WORKFLOW_GEGENSTAENDE[0]);
+  const [geltungsbereich, setGeltungsbereich] = useState("ALLE");
+  const [fristBis, setFristBis] = useState("");
+  const [begruendung, setBegruendung] = useState("");
+  const [inhalt, setInhalt] = useState("");
+  const [hinweis, setHinweis] = useState("");
+  const einheiten = istObjekt(m) && Array.isArray(m.einheiten)
+    ? m.einheiten.filter((e) => {
+      if (!istObjekt(e) || (typeof e.id !== "string" && typeof e.id !== "number")) return false;
+      const id = String(e.id).trim();
+      return !!id && id !== "ALLE" && !id.includes(":");
+    })
     : [];
+
+  const senden = async (ev) => {
+    ev.preventDefault();
+    const sauberTitel = titel.trim();
+    if (!sauberTitel) { setHinweis("Bitte gib einen Titel an."); return; }
+    const snapshot = snapshotAusEingabe(inhalt, { titel: sauberTitel, gegenstand, geltungsbereich, fristBis: fristBis || null });
+    let groesse = Infinity;
+    try { groesse = JSON.stringify(snapshot).length; } catch { /* nicht serialisierbar */ }
+    if (groesse > SNAPSHOT_MAX_ZEICHEN) { setHinweis(`Der Stand darf höchstens ${SNAPSHOT_MAX_ZEICHEN} Zeichen umfassen.`); return; }
+    setHinweis("");
+    const ok = await onSenden({
+      aktion: "anlegen",
+      gegenstand,
+      titel: sauberTitel,
+      geltungsbereich,
+      snapshot,
+      ...(fristBis ? { fristBis } : {}),
+      ...(begruendung.trim() ? { begruendung: begruendung.trim() } : {}),
+    });
+    if (ok) { setTitel(""); setFristBis(""); setBegruendung(""); setInhalt(""); }
+  };
+
+  return h("form", { onSubmit: senden, style: { ...RAHMEN, display: "grid", gap: 8, marginTop: 8 }, "aria-label": "Neuen Freigabevorgang anlegen" },
+    h("h3", { style: { margin: 0, fontSize: 14 } }, "Neuen Entwurf anlegen"),
+    h("div", { style: FELD_GRUPPE },
+      h("label", { htmlFor: `${prefix}-titel` }, "Titel"),
+      h("input", { id: `${prefix}-titel`, type: "text", required: true, maxLength: 200, value: titel, disabled: laeuft, onChange: (e) => setTitel(e.target.value) })),
+    h("div", { style: { display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" } },
+      h("div", { style: FELD_GRUPPE },
+        h("label", { htmlFor: `${prefix}-gegenstand` }, "Gegenstand"),
+        h("select", { id: `${prefix}-gegenstand`, value: gegenstand, disabled: laeuft, onChange: (e) => setGegenstand(e.target.value) },
+          WORKFLOW_GEGENSTAENDE.map((g) => h("option", { key: g, value: g }, Object.hasOwn(GEGENSTAND_LABEL, g) ? GEGENSTAND_LABEL[g] : g)))),
+      h("div", { style: FELD_GRUPPE },
+        h("label", { htmlFor: `${prefix}-geltung` }, "Geltungsbereich"),
+        h("select", { id: `${prefix}-geltung`, value: geltungsbereich, disabled: laeuft, onChange: (e) => setGeltungsbereich(e.target.value) },
+          h("option", { value: "ALLE" }, "Gesamter Betrieb (ALLE)"),
+          einheiten.map((e) => {
+            const id = String(e.id).trim();
+            return h("option", { key: id, value: `einheit:${id}` }, String(e.name || e.kurz || id));
+          }))),
+      h("div", { style: FELD_GRUPPE },
+        h("label", { htmlFor: `${prefix}-frist` }, "Frist bis (optional)"),
+        h("input", { id: `${prefix}-frist`, type: "date", value: fristBis, disabled: laeuft, onChange: (e) => setFristBis(e.target.value) }))),
+    h("div", { style: FELD_GRUPPE },
+      h("label", { htmlFor: `${prefix}-inhalt` }, "Stand / Inhalt (Text oder JSON, optional)"),
+      h("textarea", { id: `${prefix}-inhalt`, rows: 2, value: inhalt, disabled: laeuft, onChange: (e) => setInhalt(e.target.value) })),
+    h("div", { style: FELD_GRUPPE },
+      h("label", { htmlFor: `${prefix}-grund` }, "Begründung (optional)"),
+      h("input", { id: `${prefix}-grund`, type: "text", maxLength: 500, value: begruendung, disabled: laeuft, onChange: (e) => setBegruendung(e.target.value) })),
+    hinweis && h("p", { role: "alert", style: { margin: 0, color: "var(--v4-danger)" } }, hinweis),
+    h("div", { style: AKTION_ZEILE }, h("button", { type: "submit", disabled: laeuft }, "Entwurf anlegen")));
+}
+
+function VorgangAktionen({ v, erlaubt, laeuft, onSenden }) {
+  const prefix = useId();
+  const [begruendung, setBegruendung] = useState("");
+  const [auflageText, setAuflageText] = useState("");
+  const [nachweise, setNachweise] = useState(/** @type {Record<string, string>} */ ({}));
+  const [hinweis, setHinweis] = useState("");
+  const auflagen = Array.isArray(v.auflagen) ? v.auflagen.filter(istObjekt) : [];
+  const offeneAuflagen = auflagen.filter((a) => a.erfuellt !== true);
+  const hatUebergaenge = erlaubt.uebergaenge.length > 0;
+  if (!hatUebergaenge && !erlaubt.auflagenErfuellen) return null;
+
+  const uebergang = async (zielStatus) => {
+    const rumpf = {
+      aktion: "uebergang",
+      id: v.id,
+      zielStatus,
+      ...(v.status !== "entwurf" ? { aktuellerSnapshotHash: v.snapshotHash } : {}),
+      ...(begruendung.trim() ? { begruendung: begruendung.trim() } : {}),
+    };
+    if (zielStatus === "mit_auflagen") {
+      if (!auflageText.trim()) { setHinweis("Bitte gib mindestens eine Auflage an."); return; }
+      rumpf.auflagen = [{ id: `A${auflagen.length + 1}`, text: auflageText.trim() }];
+    }
+    setHinweis("");
+    const ok = await onSenden(rumpf);
+    if (ok) { setBegruendung(""); setAuflageText(""); }
+  };
+
+  const auflageDokumentieren = async (auflageId) => {
+    const nachweis = String(nachweise[auflageId] || "").trim();
+    if (!nachweis) { setHinweis(`Bitte gib einen Nachweis für Auflage ${auflageId} an.`); return; }
+    setHinweis("");
+    const ok = await onSenden({
+      aktion: "auflage",
+      id: v.id,
+      auflageId,
+      nachweis,
+      aktuellerSnapshotHash: v.snapshotHash,
+    });
+    if (ok) setNachweise((alt) => ({ ...alt, [auflageId]: "" }));
+  };
+
+  const brauchtBegruendung = erlaubt.uebergaenge.some((z) => z !== "vorgelegt");
+  const brauchtAuflage = erlaubt.uebergaenge.includes("mit_auflagen");
+
+  return h("div", { style: { display: "grid", gap: 8, marginTop: 8 }, "aria-label": `Aktionen für ${String(v.titel || v.id)}` },
+    brauchtBegruendung && h("div", { style: FELD_GRUPPE },
+      h("label", { htmlFor: `${prefix}-grund` }, "Begründung (optional)"),
+      h("input", { id: `${prefix}-grund`, type: "text", maxLength: 500, value: begruendung, disabled: laeuft, onChange: (e) => setBegruendung(e.target.value) })),
+    brauchtAuflage && h("div", { style: FELD_GRUPPE },
+      h("label", { htmlFor: `${prefix}-auflage` }, "Auflage für „mit Auflagen“"),
+      h("input", { id: `${prefix}-auflage`, type: "text", maxLength: 500, value: auflageText, disabled: laeuft, onChange: (e) => setAuflageText(e.target.value) })),
+    hatUebergaenge && h("div", { style: AKTION_ZEILE },
+      erlaubt.uebergaenge.map((ziel) => {
+        const blockiert = ziel === "wirksam" && v.status === "mit_auflagen" && offeneAuflagen.length > 0;
+        return h("button", {
+          key: ziel,
+          type: "button",
+          disabled: laeuft || blockiert,
+          "aria-disabled": laeuft || blockiert ? "true" : undefined,
+          title: blockiert ? "Erst nach erfüllten Auflagen möglich." : undefined,
+          onClick: () => uebergang(ziel),
+        }, Object.hasOwn(ZIEL_LABEL, ziel) ? ZIEL_LABEL[ziel] : ziel);
+      })),
+    erlaubt.auflagenErfuellen && offeneAuflagen.map((a) => h("div", { key: String(a.id), style: AKTION_ZEILE },
+      h("label", { htmlFor: `${prefix}-nw-${String(a.id)}` }, `Nachweis (${String(a.id)})`),
+      h("input", {
+        id: `${prefix}-nw-${String(a.id)}`,
+        type: "text",
+        maxLength: 450,
+        value: nachweise[String(a.id)] || "",
+        disabled: laeuft,
+        onChange: (e) => setNachweise((alt) => ({ ...alt, [String(a.id)]: e.target.value })),
+      }),
+      h("button", { type: "button", disabled: laeuft, onClick: () => auflageDokumentieren(String(a.id)) }, "Auflage erfüllen"))),
+    hinweis && h("p", { role: "alert", style: { margin: 0, color: "var(--v4-danger)" } }, hinweis));
+}
+
+/**
+ * Ansicht für formale Freigabevorgänge der Vertretung (BR/PR/MAV).
+ * Respektiert den dunklen Schalter CENTRIC_MITBESTIMMUNG_WORKFLOW (Vorgabe: false → gibt null zurück).
+ * Im Browser lädt sie aus GET /api/mitbestimmung nur bei gemeldetem GET /api/bestand-Schalter (`mitbestimmungWorkflow`), statt beim Mounten 404 zu proben;
+ * ohne `sitz` oder ohne aktiven Server-Weg bleibt sie rein lesend auf m.mitbestimmungsVorgaenge.
+ * @param {{ m: any, sitz?: any, heute?: string, aktiviert?: boolean }} props
+ */
+export function MitbestimmungsWorkflowSicht({ m, sitz, heute, aktiviert }) {
+  const basisAktiv = aktiviert !== undefined
+    ? aktiviert === true
+    : ((m && m.sichtMitbestimmungWorkflow === true) || auswertungAn("mitbestimmungWorkflow") || mitbestimmungWorkflowAktiv());
+  const [serverStand, setServerStand] = useState(/** @type {"unbekannt"|"aktiv"|"aus"|"fehler"} */ ("unbekannt"));
+  const [serverVorgaenge, setServerVorgaenge] = useState(/** @type {any[]} */ ([]));
+  const [geladenFuer, setGeladenFuer] = useState("");
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState("");
+  const [meldung, setMeldung] = useState("");
+
+  const sitzMandant = istObjekt(sitz) && istObjekt(sitz.mandant) ? sitz.mandant : null;
+  const sgMandant = sitzMandant && istObjekt(sitzMandant.sichtGeltung)
+    ? sitzMandant.sichtGeltung
+    : (istObjekt(m) && istObjekt(m.sichtGeltung) ? m.sichtGeltung : null);
+  const einheitRoh = sgMandant ? sgMandant.einheit : (istObjekt(sitz) ? sitz.einheit : undefined);
+  const einheitSchluessel = typeof einheitRoh === "string" ? einheitRoh.trim() : "";
+  const sitzSchluessel = istObjekt(sitz)
+    ? JSON.stringify([
+      sitzungsRolle(sitz) || "",
+      sitzMandant && sitzMandant.id ? String(sitzMandant.id) : "",
+      sitz.person && sitz.person.id ? String(sitz.person.id) : "",
+      sitz.demo === true ? "demo" : "",
+      einheitSchluessel,
+    ])
+    : "";
+
+  const ladeServer = useCallback(async () => {
+    const r = await mitbestimmungLesen();
+    if (!r || r.aktiv === false) {
+      setServerStand("aus");
+      setServerVorgaenge([]);
+      setGeladenFuer("");
+      return false;
+    }
+    setServerVorgaenge(Array.isArray(r.vorgaenge) ? r.vorgaenge.filter(istObjekt) : []);
+    setGeladenFuer(sitzSchluessel);
+    setServerStand("aktiv");
+    setFehler("");
+    return true;
+  }, [sitzSchluessel]);
+
+  useEffect(() => {
+    setServerStand(!basisAktiv ? "aus" : "unbekannt");
+    setServerVorgaenge([]);
+    setGeladenFuer("");
+    setFehler("");
+    setMeldung("");
+    if (!basisAktiv || !sitzSchluessel) return;
+    let lebend = true;
+    (async () => {
+      try {
+        const r = await mitbestimmungLesen();
+        if (!lebend) return;
+        if (!r || r.aktiv === false) {
+          setServerStand("aus");
+          setServerVorgaenge([]);
+          setGeladenFuer("");
+          return;
+        }
+        setServerVorgaenge(Array.isArray(r.vorgaenge) ? r.vorgaenge.filter(istObjekt) : []);
+        setGeladenFuer(sitzSchluessel);
+        setServerStand("aktiv");
+        setFehler("");
+      } catch (e) {
+        if (!lebend) return;
+        setServerStand("fehler");
+        setServerVorgaenge([]);
+        setGeladenFuer("");
+        if (basisAktiv && e && e.status !== 404 && e.status !== 403) {
+          setFehler(e.message || "Die Freigabevorgänge konnten nicht geladen werden.");
+        }
+      }
+    })();
+    return () => { lebend = false; };
+  }, [aktiviert, basisAktiv, sitzSchluessel]);
+
+  const ausfuehren = useCallback(async (rumpf) => {
+    setLaeuft(true);
+    setFehler("");
+    setMeldung("");
+    try {
+      const r = await mitbestimmungAktion(rumpf);
+      let aktivNachher = true;
+      try {
+        aktivNachher = await ladeServer();
+      } catch {
+        if (r && istObjekt(r.vorgang)) {
+          setServerVorgaenge((alt) => {
+            const basis = Array.isArray(alt) ? alt : [];
+            const idx = basis.findIndex((x) => istObjekt(x) && x.id === r.vorgang.id);
+            if (idx < 0) return [...basis, r.vorgang];
+            const neu = basis.slice();
+            neu[idx] = r.vorgang;
+            return neu;
+          });
+        }
+      }
+      if (aktivNachher) {
+        setMeldung("Änderung gespeichert.");
+      }
+      return aktivNachher;
+    } catch (e) {
+      setFehler((e && e.message) || "Die Aktion konnte nicht gespeichert werden.");
+      return false;
+    } finally {
+      setLaeuft(false);
+    }
+  }, [ladeServer]);
+
+  const serverAktiv = aktiviert !== false && !!sitzSchluessel && serverStand === "aktiv" && geladenFuer === sitzSchluessel;
+  const aktiv = serverAktiv || basisAktiv;
+  if (!aktiv) return null;
+  const kannSchreiben = serverAktiv && !!sitz;
+  const vorgaenge = serverAktiv
+    ? serverVorgaenge
+    : (istObjekt(m) && Array.isArray(m.mitbestimmungsVorgaenge)
+      ? m.mitbestimmungsVorgaenge.filter(istObjekt)
+      : []);
   const bezeichnung = vertretungsBezeichnung(m) || "Arbeitnehmer-/Mitarbeitervertretung";
+  const darfAnlegen = kannSchreiben && erlaubteWorkflowAktionen(null, sitz).anlegen;
+
   return h("section", { style: RAHMEN, "aria-label": `Freigabevorgänge (${bezeichnung})` },
     h("h2", { style: { margin: 0, fontSize: 15 } }, `Freigabevorgänge · ${bezeichnung}`),
+    fehler && h("p", { role: "alert", style: { ...ZEILE, color: "var(--v4-danger)" } }, fehler),
+    meldung && h("p", { role: "status", "aria-live": "polite", style: { ...ZEILE, color: "var(--v4-ok)" } }, meldung),
+    darfAnlegen && h(VorgangAnlegenForm, { m, laeuft, onSenden: ausfuehren }),
     vorgaenge.length === 0
       ? h("p", { style: ZEILE }, "Noch keine formalen Freigabevorgänge hinterlegt.")
       : h("div", { style: { display: "grid", gap: 8, marginTop: 8 } },
         vorgaenge.map((v, i) => {
-          const frist = fristStatusPruefen(v, { heute });
+          const frist = istObjekt(v.frist) ? v.frist : fristStatusPruefen(v, { heute });
           const kette = pruefeWorkflowVerlauf(v);
           const auflagen = Array.isArray(v.auflagen) ? v.auflagen.filter(istObjekt) : [];
+          const erlaubt = kannSchreiben ? erlaubteWorkflowAktionen(v, sitz) : { anlegen: false, uebergaenge: [], auflagenErfuellen: false };
           return h("article", { key: v.id || i, style: RAHMEN, "aria-label": String(v.titel || v.id || "Vorgang") },
             h("p", { style: { margin: 0 } }, h("strong", null, String(v.titel || v.id || "Vorgang")),
               ` · ${Object.hasOwn(WORKFLOW_STATUS_LABEL, v.status) ? WORKFLOW_STATUS_LABEL[v.status] : String(v.status || "unbekannt")}`),
@@ -192,7 +540,8 @@ export function MitbestimmungsWorkflowSicht({ m, heute, aktiviert }) {
                 `${String(a.text || a.id)} — ${a.erfuellt === true ? "erfüllt" : "offen"}`))),
             h("p", { style: ZEILE }, kette.ok
               ? `Verlauf: ${Array.isArray(v.verlauf) ? v.verlauf.length : 0} Einträge (Hash-Kette geprüft).`
-              : `Verlauf nicht unversehrt: ${kette.grund}`));
+              : `Verlauf nicht unversehrt: ${kette.grund}`),
+            kannSchreiben && h(VorgangAktionen, { v, erlaubt, laeuft, onSenden: ausfuehren }));
         })));
 }
 
@@ -213,7 +562,7 @@ export function BetriebsratModule({ sitz, liste = BRANCHENMODULE, heute, workflo
       + "Modulprotokoll steht (§ 87 Abs. 1 Nr. 6 BetrVG). Nur lesen: Ein- und Ausschalten ist Sache der Leitung. Grund und "
       + "Aktenzeichen eines Datenschutz-Ausnahmewegs stehen hier nicht."),
     h("div", { style: { display: "grid", gap: 10 } }, module.map((mod) => h(ModulKarte, { key: mod.id, m, mod, liste }))),
-    h(MitbestimmungsWorkflowSicht, { m, heute, aktiviert: workflowAktiv }),
+    h(MitbestimmungsWorkflowSicht, { m, sitz, heute, aktiviert: workflowAktiv }),
     h("section", { style: RAHMEN, "aria-label": "Modulprotokoll" },
       h("h2", { style: { margin: 0, fontSize: 15 } }, "Modulprotokoll"),
       zeilen.length

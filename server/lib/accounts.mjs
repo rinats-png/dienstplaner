@@ -662,6 +662,17 @@ async function accountFeedBindungen(store, accountId) {
     .map((m) => ({ raum: m.raum, mandantId: m.mandantId, personId: String(m.person) }));
 }
 
+/** PII-freie strukturierte Warnung, wenn Kalender-Feed-Widerrufe nach einem Sicherheitsanlass teilweise fehlschlagen (PB-41). */
+function kalenderFeedWarnung(anlass, ergebnis) {
+  if (!ergebnis || !(Number(ergebnis.fehler) > 0)) return;
+  console.warn(JSON.stringify({
+    ereignis: "kalender_feed_widerruf_fehler",
+    anlass,
+    widerrufen: Number(ergebnis.widerrufen) || 0,
+    fehler: Number(ergebnis.fehler) || 0,
+  }));
+}
+
 /** Passwort setzen: Prüfwert ablegen, Zeitpunkt vermerken, Sitzungen der
     anderen Geräte durch eine neue Epoche entwerten. */
 export async function passwortSetzen(store, accountId, prueftext) {
@@ -682,6 +693,7 @@ export async function passwortSetzen(store, accountId, prueftext) {
     const kalenderFeeds = await accountFeedBindungen(store, accountId)
       .then((bindungen) => accountFeedsWiderrufen(store, accountId, bindungen))
       .catch(() => ({ widerrufen: 0, fehler: 1 }));
+    kalenderFeedWarnung("passwort-geaendert", kalenderFeeds);
     return { ...erg, sicherungsschluessel: sk, kalenderFeeds };
   }
   return erg;
@@ -749,6 +761,7 @@ export async function epocheErhoehen(store, accountId) {
     const kalenderFeeds = await accountFeedBindungen(store, accountId)
       .then((bindungen) => accountFeedsWiderrufen(store, accountId, bindungen))
       .catch(() => ({ widerrufen: 0, fehler: 1 }));
+    kalenderFeedWarnung("sicherheitsreset", kalenderFeeds);
     return { ...erg, sicherungsschluessel: sk, kalenderFeeds };
   }
   return erg;
@@ -828,9 +841,13 @@ export async function accountSperren(store, accountId) {
   if (erg && erg.ok) {
     /* SI-P1: Die Sperre beendet die Sicherungsschlüssel dieses Kontos dauerhaft; eine spätere Entsperrung belebt sie nicht. */
     sk = await schluesselDesKontosWiderrufen(accountId, "konto-gesperrt");
+    let altFeeds = null;
     try {
-      await herkunftsloseFeedsWiderrufen(store, await accountFeedBindungen(store, accountId));
-    } catch { /* die Sperre gilt; der Altfeed bleibt bis zur Prüfung der Person */ }
+      altFeeds = await herkunftsloseFeedsWiderrufen(store, await accountFeedBindungen(store, accountId));
+    } catch {
+      altFeeds = { widerrufen: 0, fehler: 1 };
+    }
+    kalenderFeedWarnung("konto-gesperrt", altFeeds);
     /* BE-1 (kontowiderrufbuch.mjs): ZUERST die Ablage (oben, wirkt sofort), DANN das Konto-Widerrufbuch, damit die
        Sperre jeden Rücksprung überlebt. Scheitert das Buch, bleibt die Sperre wirksam: `kontobuch.geschrieben: false`
        heißt „Widerruf wirksam, Widerrufbuch nicht beschrieben“ (ein Endpunkt antwortet 503); Nachtrag, /gesund-Warnung

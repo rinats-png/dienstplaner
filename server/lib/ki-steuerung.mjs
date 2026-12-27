@@ -640,8 +640,8 @@ function echoOhne(absicht, gespeichert, unlesbar) {
  * @returns {null | { verweigert: string } | { mandant: any }}
  */
 export function kiPauseDurchBetriebsrat(gespeicherterBetrieb, geschickterBetrieb, sitzung, o = {}) {
-  /* Betreiberschalter CENTRIC_KI_BR_PAUSE (Vorgabe aus): nur genau true erlaubt dem Betriebsrat das Setzen der Pause. Aus: zählt aus
-     der Anfrage allein das Verlangen (A-6). */
+  /* Betreiberschalter CENTRIC_KI_BR_PAUSE (Vorgabe an; nur genau „aus“ schaltet ab, siehe schalter.mjs): nur genau true erlaubt
+     dem Betriebsrat das Setzen der Pause. Aus: zählt aus der Anfrage allein das Verlangen (A-6). */
   const mitSchalter = !!o && o.schalter === true;
   if (!sitzung || sitzung.rolle !== "betriebsrat" || sitzung.demo === true) return null;
   if (!istObjekt(gespeicherterBetrieb) || !istObjekt(geschickterBetrieb)) return null;

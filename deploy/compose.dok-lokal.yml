@@ -104,8 +104,11 @@ services:
     pids_limit: 64
     environment:
       OMP_THREAD_LIMIT: "1"
+      OCR_MAX_GLEICHZEITIG: "1"
       LC_ALL: "C.UTF-8"
       TESSERACT_LANG: "deu"
+      # PDF_SEITEN_MAX=20 ist bewusst auf 768m RAM / 128m /tmp begrenzt
+      # (der vorgelagerte Upload-Strukturparser akzeptiert bis zu 50 Seiten).
       PDF_SEITEN_MAX: "20"
       OCR_TIMEOUT_MS: "30000"
       OCR_MAX_BYTES: "10485760"
