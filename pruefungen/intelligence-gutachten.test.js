@@ -3,7 +3,7 @@
 
    zeit-ok: keine Uhr in der Prüfung; die Plantage liegen fest im Jahr 2099.
 
-   G1  Konstante GUTACHTEN_AN an (seit 17.12.2026), PLANERTEXT_AN aus (Vorgabe); nur der Parameter `an` der Prüfungen schaltet das Gutachten aus: 404 vor Sitzung und Rumpf.
+   G1  Konstanten GUTACHTEN_AN (seit 17.12.2026) und PLANERTEXT_AN (F13-Gate; Live-LLM strikt hinter CENTRIC_KI_ANBIETER_LIVE=ja + W112-B) an; nur der Parameter `an` der Prüfungen schaltet das Gutachten aus: 404 vor Sitzung und Rumpf.
    G2  Betrieb ohne F18: nicht vorhanden. Nur Leitung und Planung (wirksame Rolle).
    G3  Nur Zählwerte und Tage: kein Name, keine Kennung, keine Abwesenheit, keine Begründung; nichts wird geschrieben.
    G4  Mandantentrennung, strenger Rumpf, kein Modell, kein Netz.
@@ -159,9 +159,9 @@ afterAll(async () => { await auftraege.planerAuftraegeSchliessen(); await rm(wur
 beforeEach(() => { an = true; raumtor.modus = null; });
 afterEach(() => { an = true; raumtor.modus = null; delete process.env.CENTRIC_KI_MODUS; });
 
-describe("G1 Konstante (Sollwert an seit 17.12.2026)", () => {
-  it("steht auf true, PLANERTEXT_AN bleibt false; Standard-Handler bedient den Weg (ohne Sitzung 401, Leitung 200); jeder Prüfwert außer true: 404", async () => {
-    expect([modul.GUTACHTEN_AN, modul.config.aktiv(), PLANERTEXT_AN]).toEqual([true, true, false]);
+describe("G1 Konstante (Sollwert an seit 17.12.2026; PLANERTEXT_AN deterministisch an)", () => {
+  it("stehen beide auf true; Standard-Handler bedient den Weg (ohne Sitzung 401, Leitung 200); jeder Prüfwert außer true: 404", async () => {
+    expect([modul.GUTACHTEN_AN, modul.config.aktiv(), PLANERTEXT_AN]).toEqual([true, true, true]);
     const ohne = await modul.default(new Request(`http://${WIRT}/api/gutachten/status`, { headers: { host: WIRT } }));
     expect(ohne.status).toBe(401);
     const a = await modul.default(new Request(`http://${WIRT}/api/gutachten/status`, { headers: { host: WIRT, authorization: `Bearer ${T.lt}` } }));

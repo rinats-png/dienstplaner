@@ -1026,8 +1026,8 @@ describe("W13 §2: E2E-Mock-Durchlauf jeder einzelnen der 19 KI-Funktionen (CENT
     expect(f14.zusammenfassung?.verfuegbar).toBe(true);
     expect(vorgabeProbelauf(stack.alpha, "vg-max-n", YM).ok).toBe(true);
 
-    /* F13 Planvorschlag-Erklärung (PLANERTEXT_AN Gate bleibt false; deterministischer Bericht + Gateway F13) */
-    expect(PLANERTEXT_AN).toBe(false);
+    /* F13 Planvorschlag-Erklärung (PLANERTEXT_AN=true für deterministischen Pfad; LLM bleibt hinter Live-Gate) */
+    expect(PLANERTEXT_AN).toBe(true);
     const mPlaner = { ...stack.alpha, vorgaben: [] };
     const vorschlag = planeVorschlag(mPlaner, YM, { startwert: 1, freigabe: true });
     expect(["ok", "teilplan"]).toContain(vorschlag.status);
