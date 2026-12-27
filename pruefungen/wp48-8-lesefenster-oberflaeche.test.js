@@ -579,5 +579,17 @@ describe("src/speicher.js lies(): Schalter aus unverändert, an über das Fenste
     const { SP: spPl } = await oberflaeche(token.PL, { "centric.lesefenster": "1", "centric:gemerkt": "ja" });
     await spPl.lies();
     expect((await ablagePl.get("bestand").clone().json()).bestand, "SI-P4: PL ohne 2FA darf offline nichts speichern").toBeUndefined();
+    /* Kaltstart-Negativproben: ohne centric-daten-* öffnen weder PL (ohne 2FA, trotz centric:gemerkt) noch MA (ohne centric:gemerkt) einen Cache. */
+    const geoeffnetPlKalt = [];
+    vi.stubGlobal("caches", { keys: async () => ["centric-schale-abc123"], open: async (n) => { geoeffnetPlKalt.push(n); return cacheKalt; } });
+    const { SP: spPlKalt, lokal: lokalPlKalt } = await oberflaeche(token.PL, { "centric.lesefenster": "1", "centric:gemerkt": "ja" });
+    await spPlKalt.lies();
+    expect(geoeffnetPlKalt, "Kaltstart PL ohne 2FA öffnet keinen centric-daten-*-Cache").toEqual([]);
+    expect(lokalPlKalt.getItem("centric:gemerkt"), "SI-P4: PL-Merker wird zurückgenommen").toBeNull();
+    const geoeffnetMaOhne = [];
+    vi.stubGlobal("caches", { keys: async () => ["centric-schale-abc123"], open: async (n) => { geoeffnetMaOhne.push(n); return cacheKalt; } });
+    const { SP: spMaOhne } = await oberflaeche(token.MA, { "centric.lesefenster": "1" });
+    await spMaOhne.lies();
+    expect(geoeffnetMaOhne, "Kaltstart MA ohne centric:gemerkt öffnet keinen centric-daten-*-Cache").toEqual([]);
   });
 });

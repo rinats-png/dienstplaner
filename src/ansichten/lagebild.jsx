@@ -196,7 +196,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
               {b.qualFehlt && <div style={{ marginTop: 9 }}><Pill size="sm" tone="danger">Qualifikation fehlt</Pill></div>}
               {luecke && darfBesetzen && (
                 <div style={{ marginTop: 11 }}>
-                  <Btn size="sm" kind="primary" onClick={(ev) => { if (ev) ev.stopPropagation();
+                  <Btn size="sm" kind="primary" aria-label={`Besetzen oder anfragen: ${d.name}`} onClick={(ev) => { if (ev) ev.stopPropagation();
                     akt.oeffneSchnellbesetzung(d0, d.id); }}>Besetzen oder anfragen</Btn>
                 </div>)}
             </div>);

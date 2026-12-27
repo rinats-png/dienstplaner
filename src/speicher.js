@@ -780,7 +780,8 @@ async function offlineStandAuffrischen(daten, merkmal) {
     const datenNamen = namen.filter((n) => n.startsWith("centric-daten-"));
     if (!datenNamen.length) {
       const schale = namen.find((n) => n.startsWith("centric-schale-"));
-      if (schale) datenNamen.push(`centric-daten-${schale.slice("centric-schale-".length)}`);
+      const fassung = schale ? schale.slice("centric-schale-".length).trim() : "";
+      if (fassung) datenNamen.push(`centric-daten-${fassung}`);
     }
     for (const n of datenNamen) {
       const c = await caches.open(n);
@@ -788,8 +789,11 @@ async function offlineStandAuffrischen(daten, merkmal) {
       if ((alt && alt.headers.get("x-centric-sitzung") !== marke) || token !== merkmal || !istGemerkt()) continue;
       await c.put("bestand", new Response(JSON.stringify(daten), { status: 200, headers: {
         "content-type": "application/json", "x-centric-geholt": new Date().toISOString(), "x-centric-sitzung": marke } }));
-      /* Währenddessen abgemeldet: nichts liegen lassen. */
-      if (token !== merkmal || !istGemerkt()) await c.delete("bestand");
+      /* Währenddessen abgemeldet: nur den eigenen Eintrag löschen, keinen einer neuen Sitzung. */
+      if (token !== merkmal || !istGemerkt()) {
+        const aktuell = await c.match("bestand");
+        if (!aktuell || aktuell.headers.get("x-centric-sitzung") === marke) await c.delete("bestand");
+      }
     }
   } catch { /* ohne Speicher bleibt der bisherige Offline-Stand */ }
 }
@@ -852,7 +856,10 @@ export async function lies() {
   /* schreiben: "voll" | "eigenes" | "nein" — der Server sagt, was diese
      Rolle darf. Die Oberfläche darf weniger anbieten, niemals mehr. */
   /* SI-P4: Nur eine echte Antwort des Servers (nicht aus dem Speicher des Dienstarbeiters) entscheidet. */
-  if (!ausSpeicher && !merkenErlaubtLaut(daten)) gemerktZuruecknehmen();
+  if (!ausSpeicher && !merkenErlaubtLaut(daten)) {
+    if (istGemerkt()) offlineCacheLeeren();
+    gemerktZuruecknehmen();
+  }
   if (ueberFenster && !ausSpeicher) await offlineStandAuffrischen(daten, gelesenFuer);
   zugang = { rolle: daten.rolle, person: daten.person, betrieb: daten.betrieb,
     name: daten.name, demo: daten.demo === true, schreiben: daten.schreiben || "voll",
