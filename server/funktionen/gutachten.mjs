@@ -121,9 +121,11 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
     if (!frisch.ok) return frisch.response || antwort(frisch.daten, frisch.status);
     const sitzung = { ...s, rolle: frisch.rolleWirksam, person: String(s.person) };
     const frischMandant = eigenerMandant(frisch.bestand, s);
-    const dispatcher = !creditsGesperrt(frischMandant) && opt && opt.dispatcher && typeof opt.dispatcher.status === "function" && typeof opt.dispatcher.ausfuehren === "function"
+    const injiziert = !creditsGesperrt(frischMandant) && opt && opt.dispatcher
+      && typeof opt.dispatcher.status === "function" && typeof opt.dispatcher.ausfuehren === "function"
       ? opt.dispatcher
       : null;
+    const dispatcher = injiziert && (() => { try { return injiziert.status()?.bereit === true ? injiziert : null; } catch { return null; } })();
     const hatRumpfFreigabe = !!rumpf && typeof rumpf === "object" && !Array.isArray(rumpf)
       && Object.hasOwn(rumpf, "creditsFreigabe") && rumpf.creditsFreigabe !== undefined;
     const optFreigabe = Number.isInteger(opt && opt.creditsFreigabe) && opt.creditsFreigabe >= 0 && opt.creditsFreigabe <= 40
@@ -135,7 +137,7 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
       heute: laufenderTag(),
       ladeBestand: async () => frisch.bestand,
       freigegeben: true,
-      ...(dispatcher ? { dispatcher } : {}),
+      ...(dispatcher ? { dispatcher, rohMandant: frischMandant } : {}),
       ...(!hatRumpfFreigabe && optFreigabe !== undefined ? { creditsFreigabe: optFreigabe } : {}),
     });
     /* Nach optionalem KI-Aufruf Notschalter, Pause, Raumtor, Rolle, Betrieb und Credit-Sperre erneut prüfen (fail-closed). */
