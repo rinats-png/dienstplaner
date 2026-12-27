@@ -314,6 +314,13 @@ describe("Wave 30: werkzeug/regelregister-anker.mjs (ID 72, W210 M1)", () => {
     const exp = await TOOL.ankerTipExportieren({ zustandVerz: zustandVoll, zielVerz: ziel, pfeffer: PFEFFER, am: "2026-12-27T06:05:00Z" });
     expect(exp.ok).toBe(true);
 
+    const standardOhneAnker = await TOOL.ankerTipExportieren({
+      zustandVerz: zustandLeer,
+      zielVerz: ziel,
+      pfeffer: PFEFFER,
+    });
+    expect(standardOhneAnker).toMatchObject({ ok: false, exitCode: TOOL.AUSGANG.ABWEICHUNG, status: "anker-fehlt" });
+
     const mitErlaubeLeer = await TOOL.ankerTipExportieren({
       zustandVerz: zustandLeer,
       zielVerz: ziel,
@@ -584,6 +591,30 @@ describe("Wave 30: deploy/sicherung/regelregister-anker-export.sh", () => {
       env: { PATH: process.env.PATH, HOME: basis, CENTRIC_PFEFFER: PFEFFER },
     });
     expect(ohneSchl.status).toBe(2);
+
+    const stubBin = path.join(basis, "stub-bin");
+    const chmodMarker = path.join(basis, "chmod-aufgerufen");
+    await mkdir(stubBin, { recursive: true, mode: 0o700 });
+    await writeFile(
+      path.join(stubBin, "chmod"),
+      `#!/usr/bin/env bash\ntouch ${JSON.stringify(chmodMarker)}\nexit 99\n`,
+      { mode: 0o700 },
+    );
+    const zielOk = path.join(basis, "ziel-ok");
+    for (const [label, extraArgs] of [
+      ["--ziel /", ["--zustand", zustand, "--ziel", "/"]],
+      ["--zustand /", ["--zustand", "/", "--ziel", zielOk]],
+      ["--daten /", ["--zustand", zustand, "--ziel", zielOk, "--daten", "/"]],
+    ]) {
+      const rRoot = spawnSync("bash", [EXPORT_SH, "exportieren", ...extraArgs, "--erlaube-leer"], {
+        encoding: "utf8",
+        env: { PATH: `${stubBin}:${process.env.PATH}`, HOME: basis, CENTRIC_PFEFFER: PFEFFER },
+      });
+      expect(rRoot.status, `Erwartet Exit 2 fuer ${label}: ${rRoot.stderr}`).toBe(2);
+      expect(rRoot.stderr, `Fehlermeldung fuer ${label}`).toContain("darf nicht / sein");
+    }
+    expect(await readdir(basis)).not.toContain("chmod-aufgerufen");
+    expect(await readdir(basis)).not.toContain("ziel-ok");
   });
 });
 

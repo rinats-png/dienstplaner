@@ -233,14 +233,17 @@ ZIEL_OHNE_SLASH="$(pfad_ohne_schraegstrich "$ZIEL")"
 if [[ -n "$ZUSTAND" ]]; then pfad_sicher_pruefen "$ZUSTAND" "--zustand"; fi
 if [[ -n "$DATEN" ]]; then pfad_sicher_pruefen "$DATEN" "--daten"; fi
 ZIEL_REAL="$(realpath -m -- "$ZIEL_OHNE_SLASH")"
+[[ "$ZIEL_REAL" != "/" ]] || abbruch_konfig "--ziel darf nicht / sein"
 if [[ -n "$ZUSTAND" ]]; then
   ZUSTAND_REAL="$(realpath -m -- "$ZUSTAND")"
+  [[ "$ZUSTAND_REAL" != "/" ]] || abbruch_konfig "--zustand darf nicht / sein"
   if [[ "$ZIEL_REAL" == "$ZUSTAND_REAL" || "$ZIEL_REAL" == "$ZUSTAND_REAL/"* || "$ZUSTAND_REAL" == "$ZIEL_REAL/"* ]]; then
     abbruch_konfig "--ziel darf nicht mit --zustand überlappen"
   fi
 fi
 if [[ -n "$DATEN" ]]; then
   DATEN_REAL="$(realpath -m -- "$DATEN")"
+  [[ "$DATEN_REAL" != "/" ]] || abbruch_konfig "--daten darf nicht / sein"
   if [[ "$ZIEL_REAL" == "$DATEN_REAL" || "$ZIEL_REAL" == "$DATEN_REAL/"* || "$DATEN_REAL" == "$ZIEL_REAL/"* ]]; then
     abbruch_konfig "--ziel darf nicht mit --daten überlappen"
   fi

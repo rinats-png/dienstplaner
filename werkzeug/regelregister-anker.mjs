@@ -498,24 +498,24 @@ export async function ankerTipExportieren({
         fehler: "Regelregister enthält Einträge, aber regelregister-anker.json fehlt.",
       };
     }
+    let verlauf;
+    try {
+      verlauf = await verlaufLesenUndPruefen(ziel);
+    } catch (e) {
+      return { ok: false, exitCode: AUSGANG.PRUEF_FEHLER, status: "fehler", fehler: /** @type {Error} */ (e).message };
+    }
+    if (verlauf.ok !== true) {
+      return { ok: false, exitCode: AUSGANG.PRUEF_FEHLER, status: "fehler", fehler: verlauf.grund };
+    }
+    if (!verlauf.leer) {
+      return {
+        ok: false,
+        exitCode: AUSGANG.ABWEICHUNG,
+        status: "anker-fehlt",
+        fehler: `${REGISTER_ANKER_DATEI} fehlt, obwohl ein exportierter Verlauf existiert.`,
+      };
+    }
     if (registerStand !== null || erlaubeLeer) {
-      let verlauf;
-      try {
-        verlauf = await verlaufLesenUndPruefen(ziel);
-      } catch (e) {
-        return { ok: false, exitCode: AUSGANG.PRUEF_FEHLER, status: "fehler", fehler: /** @type {Error} */ (e).message };
-      }
-      if (verlauf.ok !== true) {
-        return { ok: false, exitCode: AUSGANG.PRUEF_FEHLER, status: "fehler", fehler: verlauf.grund };
-      }
-      if (!verlauf.leer) {
-        return {
-          ok: false,
-          exitCode: AUSGANG.ABWEICHUNG,
-          status: "anker-fehlt",
-          fehler: `${REGISTER_ANKER_DATEI} fehlt, obwohl ein exportierter Verlauf existiert.`,
-        };
-      }
       return { ok: true, exitCode: AUSGANG.OK, status: "kein-anker", geschrieben: false };
     }
     return { ok: false, exitCode: AUSGANG.PRUEF_FEHLER, status: "anker-fehlt", fehler: `${REGISTER_ANKER_DATEI} fehlt.` };
