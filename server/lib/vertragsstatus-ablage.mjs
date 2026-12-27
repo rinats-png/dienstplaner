@@ -19,6 +19,34 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const TAG_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_ZEIT_RE = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
 const ANKER_MAX_BYTES = 16 * 1024 * 1024;
+const ANKER_LESE_CHUNK = 64 * 1024;
+
+function ankerRechtePruefen(st) {
+  if (process.platform === "win32") return { ok: true, code: "OK" };
+  const mode = st.mode & 0o777;
+  if ((mode & 0o077) !== 0) return { ok: false, code: "ANKER_DATEIRECHTE_ZU_OFFEN" };
+  if (mode !== 0o600) return { ok: false, code: "ANKER_DATEIRECHTE_UNGUELTIG" };
+  if (typeof process.getuid === "function" && st.uid !== process.getuid()) {
+    return { ok: false, code: "ANKER_DATEIBESITZER_FALSCH" };
+  }
+  return { ok: true, code: "OK" };
+}
+
+async function ankerBegrenztLesen(fh, maxBytes = ANKER_MAX_BYTES) {
+  const teile = [];
+  let gesamt = 0;
+  const grenze = maxBytes + 1;
+  while (gesamt < grenze) {
+    const schritt = Math.min(ANKER_LESE_CHUNK, grenze - gesamt);
+    const puffer = Buffer.allocUnsafe(schritt);
+    const { bytesRead } = await fh.read(puffer, 0, schritt, null);
+    if (bytesRead <= 0) break;
+    gesamt += bytesRead;
+    if (gesamt > maxBytes) return { ok: false, inhalt: null };
+    teile.push(bytesRead === schritt ? puffer : puffer.subarray(0, bytesRead));
+  }
+  return { ok: true, inhalt: Buffer.concat(teile, gesamt).toString("utf8") };
+}
 const tagOk = (t) => typeof t === "string" && TAG_RE.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
   && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
 const zeitstempelOk = (s) => {
@@ -156,13 +184,21 @@ export async function vertragAnkerLesen(opt = {}) {
     if (!st.isFile() || st.dev !== lst.dev || st.ino !== lst.ino) {
       throw new VertragAnkerFehler(`Vertragsstatus-Anker ${VERTRAG_ANKER_DATEI} ist keine reguläre Datei.`);
     }
-    if (process.platform !== "win32" && (st.mode & 0o077) !== 0) {
-      throw new VertragAnkerFehler(`Vertragsstatus-Anker ${VERTRAG_ANKER_DATEI} hat zu lockere Dateirechte (erwartet 0600).`);
+    const rechte = ankerRechtePruefen(st);
+    if (!rechte.ok) {
+      if (rechte.code === "ANKER_DATEIRECHTE_ZU_OFFEN") {
+        throw new VertragAnkerFehler(`Vertragsstatus-Anker ${VERTRAG_ANKER_DATEI} hat zu lockere Dateirechte (erwartet 0600).`);
+      }
+      throw new VertragAnkerFehler(`Vertragsstatus-Anker ${VERTRAG_ANKER_DATEI}: ${rechte.code} (erwartet 0600, eigener Besitzer).`);
     }
     if (st.size > ANKER_MAX_BYTES) {
       throw new VertragAnkerFehler(`Vertragsstatus-Anker ${VERTRAG_ANKER_DATEI} überschreitet die Größenobergrenze.`);
     }
-    roh = await fh.readFile("utf8");
+    const begrenzt = await ankerBegrenztLesen(fh, ANKER_MAX_BYTES);
+    if (!begrenzt.ok) {
+      throw new VertragAnkerFehler(`Vertragsstatus-Anker ${VERTRAG_ANKER_DATEI} überschreitet die Größenobergrenze.`);
+    }
+    roh = begrenzt.inhalt;
   } catch (e) {
     if (e instanceof VertragAnkerFehler) throw e;
     if (/** @type {any} */ (e).code === "ENOENT") return null;
@@ -239,14 +275,18 @@ export function vertragAnkerSchreiben(vertrag, opt = {}) {
     }
     vertragAnkerValidieren(fertig, { pfeffer: opt.pfeffer });
     const verz = path.dirname(ziel);
+    /** @type {string | null} */
+    let tmp = null;
     try {
       await mkdir(verz, { recursive: true, mode: 0o700 });
-      const tmp = `${ziel}.${process.pid}.${zufall()}.tmp`;
+      tmp = `${ziel}.${process.pid}.${zufall()}.tmp`;
       const fh = await open(tmp, "wx", 0o600);
       try { await fh.writeFile(json); await fh.sync(); } finally { await fh.close(); }
-      try { await rename(tmp, ziel); } catch (e) { await rm(tmp, { force: true }); throw e; }
+      await rename(tmp, ziel);
+      tmp = null;
       try { const dh = await open(verz, "r"); try { await dh.sync(); } finally { await dh.close(); } } catch { /* Windows */ }
     } catch (e) {
+      if (tmp) await rm(tmp, { force: true }).catch(() => {});
       if (e instanceof VertragAnkerFehler) throw e;
       throw new VertragAnkerFehler(`Vertragsstatus-Anker nicht schreibbar (${/** @type {any} */ (e).code || e}).`);
     }

@@ -63,15 +63,32 @@ const RETRY_AFTER_MAX_MS = 60_000;
 
 const eigen = (o, n) => (o && typeof o === "object" && Object.hasOwn(o, n) ? o[n] : undefined);   // nie über die Prototypkette
 
-/** Gültiges Kalenderdatum, das nicht nach dem heutigen Tag (UTC, Uhr `jetztMs`) liegt; unbrauchbare Uhr → false (Auflage B). */
+const BERLIN_TAG = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Berlin",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** Kalendertag (JJJJ-MM-TT) in Europe/Berlin, paritätisch zu `betriebstag()` in `gemini-status.mjs` (ohne Kern-Import). */
+function berlinTag(jetztMs) {
+  const teile = BERLIN_TAG.formatToParts(new Date(jetztMs));
+  const jahr = teile.find((t) => t.type === "year")?.value;
+  const monat = teile.find((t) => t.type === "month")?.value;
+  const tag = teile.find((t) => t.type === "day")?.value;
+  if (!jahr || !monat || !tag) return null;
+  return `${jahr}-${monat}-${tag}`;
+}
+
+/** Gültiges Kalenderdatum, das nicht nach dem heutigen Betriebstag (Europe/Berlin, Uhr `jetztMs`) liegt; unbrauchbare Uhr → false (Auflage B). */
 function datumGueltig(s, jetztMs) {
   const m = typeof s === "string" ? DATUM.exec(s) : null;
   if (!m) return false;
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
   if (!(d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]))) return false;
   if (typeof jetztMs !== "number" || !Number.isFinite(jetztMs)) return false;
-  const n = new Date(jetztMs);
-  return d.getTime() <= Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate());
+  const heuteBerlin = berlinTag(jetztMs);
+  return typeof heuteBerlin === "string" && s <= heuteBerlin;
 }
 
 /** Auflage C: Leerraum zählt nicht; Vergleich ohne Leerraum und ohne Groß-/Kleinschreibung. */

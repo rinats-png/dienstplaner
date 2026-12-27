@@ -43,7 +43,7 @@ import { erzeugeKostenfenster, kostenfensterTransport, istKostenfensterStopp } f
 import { erzeugeCircuitBreaker, circuitBreakerTransport, istCircuitBreakerStopp, CIRCUIT_BREAKER_STANDARD } from "../server/lib/intelligence/limits/circuit-breaker.mjs";
 import { erzeugeSchluesselbund, SCHLUESSEL_NAMEN } from "../server/lib/intelligence/gateway/schluessel.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
-import { LIVE_SCHALTER_NAME } from "../server/lib/intelligence/gateway/anbieter-live.mjs";
+import { LIVE_SCHALTER_NAME, freigabeGate } from "../server/lib/intelligence/gateway/anbieter-live.mjs";
 import { startstufe } from "../server/lib/intelligence/gateway/router.mjs";
 import { funktionEintrag } from "../server/lib/intelligence/positivliste.mjs";
 import { MIKRO_JE_EURO } from "../server/lib/intelligence/credits-vorgaben.mjs";
@@ -692,5 +692,24 @@ describe("P03 · Gemini-HTTP-Adapter & Intelligence-Kern E2E (127.0.0.1:0)", () 
     expect(gesperrt).toEqual({ status: 503 });
     expect(istCircuitBreakerStopp(gesperrt)).toBe(true);
     expect(bP3.stand().uhrSperre).toBe(true);
+  });
+
+  it("gleicht AVV-Datumsprüfung in freigabeGate exakt an Europe/Berlin (CET/CEST) wie geminiLaufzeitStatus an", () => {
+    const faelle = [
+      // CET (+1h): UTC 2026-12-27 23:30 ist in Europe/Berlin bereits 2026-12-28
+      { name: "CET-heute", zeit: "2026-12-27T23:30:00.000Z", datum: "2026-12-28", erwartet: true },
+      { name: "CET-morgen", zeit: "2026-12-27T23:30:00.000Z", datum: "2026-12-29", erwartet: false },
+      // CEST (+2h): UTC 2026-07-15 22:30 ist in Europe/Berlin bereits 2026-07-16
+      { name: "CEST-heute", zeit: "2026-07-15T22:30:00.000Z", datum: "2026-07-16", erwartet: true },
+      { name: "CEST-morgen", zeit: "2026-07-15T22:30:00.000Z", datum: "2026-07-17", erwartet: false },
+    ];
+    for (const f of faelle) {
+      const uhr = () => Date.parse(f.zeit);
+      const gate = freigabeGate({ freigabe: true, monatsbudget: 70, avv: { status: "bestaetigt", datum: f.datum } }, uhr);
+      const status = geminiLaufzeitStatus(mockEnv({ [GEMINI_ENV_NAMEN.avvDatum]: f.datum }), uhr);
+      expect(gate.avv, f.name).toBe(f.erwartet);
+      expect(gate.offen, f.name).toBe(f.erwartet);
+      expect(status.fehlend.includes("AVV_DATUM_FEHLT"), f.name).toBe(!f.erwartet);
+    }
   });
 });

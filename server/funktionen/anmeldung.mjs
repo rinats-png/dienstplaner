@@ -1,7 +1,7 @@
 import { getStore } from "../lib/ablage.mjs";
 import {
-  bremse, notbremse, entlasten, notentlasten, vermerkeZuruecknehmen, kennung, herkunftStreng,
-  zuVielAntwort, protokoll, GRENZEN,
+  bremse, notbremse, entlasten, notentlasten, vermerkeZuruecknehmen, eigeneVermerkeZuruecknehmen,
+  kennung, herkunftStreng, zuVielAntwort, protokoll, GRENZEN,
 } from "../lib/schutz.mjs";
 import { accountSchluessel, accountLesenPerId } from "../lib/accounts.mjs";
 import { mailNormieren, mailBrauchbar } from "../lib/adressen.mjs";
@@ -422,23 +422,28 @@ async function anmeldung(req, k) {
  * @param {string} k  Kennung der Herkunft
  */
 function faktorTor(k) {
-  /** @type {string[]} */
+  /** @type {Array<{ kk: string, g: any }>} */
   const gezaehlt = [];
   return {
     /** @param {string} faktorId */
     pruefen: async (faktorId) => {
       for (const kk of [`ka:${String(faktorId).slice(0, 16)}`, k]) {
         const g = await bremse("zweifaktor", kk);
+        if (g.fehler && GRENZEN.zweifaktor.failClosed) {
+          for (const prev of gezaehlt.splice(0)) await eigeneVermerkeZuruecknehmen(prev.g);
+          await eigeneVermerkeZuruecknehmen(g);
+          return { nichtPruefbar: true };
+        }
         if (!g.frei) {
+          for (const prev of gezaehlt.splice(0)) await eigeneVermerkeZuruecknehmen(prev.g);
           await protokoll("zweifaktor", k, "gebremst", `Konto · ${g.grund}`);
           return { wartet: g.wartet };
         }
-        if (g.fehler && GRENZEN.zweifaktor.failClosed) return { nichtPruefbar: true };
-        gezaehlt.push(kk);
+        gezaehlt.push({ kk, g });
       }
       return null;
     },
-    entlasten: async () => { for (const kk of gezaehlt) await entlasten("zweifaktor", kk); },
+    entlasten: async () => { for (const { kk, g } of gezaehlt.splice(0)) await entlasten("zweifaktor", kk, g); },
   };
 }
 
@@ -742,15 +747,15 @@ async function testbetriebAnlegen(req, k) {
       hinweis: "Das Anlegen eines Testbetriebs ist derzeit nicht verfügbar." }, 404);
   const merkmal = merkmalAusKeks(req);
   const b = await bremse("starten", k);
+  if (b.fehler) {
+    await eigeneVermerkeZuruecknehmen(b);
+    await protokoll("starten", k, "fehler", "Bremse nicht prüfbar");
+    return antwort(NICHT_MOEGLICH, 503);
+  }
   if (!b.frei) {
     if (!merkmal && Array.isArray(b.vermerke)) await vermerkeZuruecknehmen({ zurueck: b.vermerke });
     await protokoll("starten", k, "gebremst", b.grund);
     return zuVielAntwort(b.wartet);
-  }
-  if (b.fehler) {
-    await vermerkeZuruecknehmen(b);
-    await protokoll("starten", k, "fehler", "Bremse nicht prüfbar");
-    return antwort(NICHT_MOEGLICH, 503);
   }
   if (!merkmal) {
     await vermerkeZuruecknehmen(b);
@@ -839,13 +844,14 @@ async function vergessen(req, k) {
   const norm = mailNormieren(typeof email === "string" ? email.slice(0, 320) : "");
   const ziel = mailBrauchbar(norm) ? accountSchluessel(norm) : null;
   const b = await bremse("passwort-vergessen", k, ziel);
+  if (b.fehler) {
+    await eigeneVermerkeZuruecknehmen(b);
+    await protokoll("passwort-vergessen", k, "fehler", "Bremse nicht prüfbar");
+    return antwort(NICHT_MOEGLICH, 503);
+  }
   if (!b.frei) {
     await protokoll("passwort-vergessen", k, "gebremst", `${b.grund}${b.dimension ? ` (${b.dimension})` : ""}`);
     return zuVielAntwort(b.wartet);
-  }
-  if (b.fehler) {
-    await protokoll("passwort-vergessen", k, "fehler", "Bremse nicht prüfbar");
-    return antwort(NICHT_MOEGLICH, 503);
   }
   imHintergrund(passwortVergessen(store(), { email: typeof email === "string" ? email.slice(0, 320) : null })
     .then((e) => protokoll("passwort-vergessen", k, e.fall.startsWith("gesendet") ? "erfolg" : "abgewiesen", e.fall),
@@ -858,13 +864,14 @@ async function zuruecksetzen(req, k) {
   if (!gelesen.ok) return gelesen.antwort;
   const { token, passwort } = gelesen.daten;
   const b = await bremse("passwort-zuruecksetzen", k);
+  if (b.fehler) {
+    await eigeneVermerkeZuruecknehmen(b);
+    await protokoll("passwort-zuruecksetzen", k, "fehler", "Bremse nicht prüfbar");
+    return antwort(NICHT_MOEGLICH, 503);
+  }
   if (!b.frei) {
     await protokoll("passwort-zuruecksetzen", k, "gebremst", b.grund);
     return zuVielAntwort(b.wartet);
-  }
-  if (b.fehler) {
-    await protokoll("passwort-zuruecksetzen", k, "fehler", "Bremse nicht prüfbar");
-    return antwort(NICHT_MOEGLICH, 503);
   }
   const e = await passwortZuruecksetzen(store(), { token: typeof token === "string" ? token : null, passwort });
   if (!e.ok) {

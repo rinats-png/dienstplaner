@@ -229,8 +229,8 @@ function mapStore() {
   };
 }
 
-let wurzel, getStore, B, schutz, datenHandler, altplanHandler, f13Handler, f14Handler, regelHandler, gutachtenHandler;
-let kontoSchreiben, ablageSchluessel, sitzungAnlegen, origEnv = {}, origGrenzen = {}, nr = 0;
+let wurzel, getStore, B, schutz, datenHandler, altplanHandler, f13Handler, f14Handler, f15Handler, regelHandler, gutachtenHandler;
+let kontoSchreiben, ablageSchluessel, sitzungAnlegen, standSchreiben, origEnv = {}, origGrenzen = {}, nr = 0;
 const T = {};
 const KONFLIKTE = [
   { id: "z-min-n", name: "Min Nacht", status: "aktiv", regelart: "zaehlregel", parameter: { ereignis: "N", fenster: { art: "kalendermonat" }, richtung: "mindestens", grenze: 10 }, geltung: { art: "betrieb" }, staerke: "muss", prioritaet: 1, grundlage: { art: "hausregel" } },
@@ -283,7 +283,7 @@ beforeAll(async () => {
   ({ getStore } = await import("../server/lib/ablage.mjs"));
   B = await import("../server/lib/bestand.mjs");
   schutz = await import("../server/lib/schutz.mjs");
-  for (const k of ["altplanvorschau", "gutachten", "personalansatz"]) {
+  for (const k of ["altplanvorschau", "gutachten", "personalansatz", "planaenderungen"]) {
     if (schutz.GRENZEN[k]) {
       origGrenzen[k] = { ...schutz.GRENZEN[k] };
       schutz.GRENZEN[k] = { ...schutz.GRENZEN[k], versuche: 100000 };
@@ -293,11 +293,13 @@ beforeAll(async () => {
   altplanHandler = (await import("../server/funktionen/altplan.mjs")).altplanBehandeln;
   f13Handler = (await import("../server/funktionen/planvorschlag-erklaerung.mjs")).planvorschlagErklaerungBehandeln;
   f14Handler = (await import("../server/funktionen/personalansatz.mjs")).personalansatzBehandeln;
+  f15Handler = (await import("../server/funktionen/planaenderungen.mjs")).planaenderungenBehandeln;
   regelHandler = (await import("../server/funktionen/regel-erklaerer.mjs")).regelErklaererBehandeln;
   gutachtenHandler = (await import("../server/funktionen/gutachten.mjs")).gutachtenBehandeln;
   ({ kontoSchreiben } = await import("../server/lib/konten.mjs"));
   ({ ablageSchluessel } = await import("../server/lib/codes.mjs"));
   ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
+  ({ standSchreiben } = await import("../server/lib/aenderungsstand.mjs"));
 
   const store = getStore({ name: "centric", consistency: "strong" });
   await B.bestandSchreiben(store, "p04r1", { version: 9, mandanten: [synthBetrieb("m-a", { vorgaben: KONFLIKTE })] }, { durch: "P04Test" });
@@ -902,8 +904,45 @@ describe("2FA-Nachprüfung nach asynchronen Lücken (CENTRIC_ROLLEN_ZWEIFAKTOR_P
       text: "Regelvorschlag als Entwurf formuliert.",
       vorbereiten: () => liveGateEnvSetzen(),
     },
+    {
+      name: "/api/planaenderungen",
+      aufruf: (token, dispatcher) => httpAufruf((req, ctx) => f15Handler(req, true, ctx), "/api/planaenderungen", {
+        token,
+        rumpf: { zeitraum: { von: "2099-03-01", bis: "2099-03-07" } },
+        kontext: { dispatcher },
+      }),
+      text: "Planänderung als Entwurf zusammengefasst.",
+      vorbereiten: async () => {
+        const vorher = synthBetrieb("m-a");
+        vorher.abweichungen = {};
+        const stand = await aenderungsstandErzeugen({
+          sitzung: { rolle: "leitung", person: "lt", bestand: "p04r1", betrieb: 0 },
+          anfrage: { zeitraum: { von: "2099-03-01", bis: "2099-03-07" } },
+          heute: HEUTE,
+          ladeBestand: async () => ({ version: 9, mandanten: [vorher] }),
+          schalter: SCHALTER_AN,
+          funktionenFreigegeben: ["F15"],
+        });
+        const ok = await standSchreiben(
+          getStore({ name: "centric", consistency: "strong" }),
+          { raum: "p04r1", person: "lt", betrieb: "m-a", art: "voll" },
+          stand.zellen,
+        );
+        expect(ok).toBe(true);
+      },
+    },
+    {
+      name: "/api/personalansatz",
+      aufruf: (token, dispatcher) => httpAufruf((req, ctx) => f14Handler(req, true, ctx), "/api/personalansatz", {
+        token,
+        rumpf: { funktion: "F14", von: "2027-01-04", tage: 7, parameter: { mindestbesetzung: 1 } },
+        kontext: { dispatcher },
+      }),
+      text: "Szenario-Entwurf berechnet.",
+      vorbereiten: () => { process.env.CENTRIC_PERSONALANSATZ_AN = "true"; },
+    },
   ])("$name: beendet Sitzung ohne 2FA (401) nach Async-Lücke und erlaubt Sitzung mit zweifaktor:true (200)", async (fall) => {
-    fall.vorbereiten();
+    await fall.vorbereiten();
     const ohneFaktor = (await sitzungAnlegen({
       name: "lt-ohne-2fa",
       bestand: "p04r1",
@@ -936,5 +975,62 @@ describe("2FA-Nachprüfung nach asynchronen Lücken (CENTRIC_ROLLEN_ZWEIFAKTOR_P
     }, 3600_000)).token;
     const res200 = await fall.aufruf(mitFaktor, mockDispatcher(fall.text));
     expect(res200.status, res200.text).toBe(200);
+  });
+
+  it("beendet Sitzung ohne 2FA bereits vor dem Dispatcher-Aufruf (vorRolle) bei /api/personalansatz und /api/planaenderungen (0 Aufrufe)", async () => {
+    process.env.CENTRIC_PERSONALANSATZ_AN = "true";
+    for (const fall of [
+      {
+        name: "F14",
+        pfad: "/api/personalansatz",
+        rumpf: { funktion: "F14", von: "2027-01-04", tage: 7, parameter: { mindestbesetzung: 1 } },
+        aufruf: (req, dispatcher) => f14Handler(req, true, { dispatcher }),
+      },
+      {
+        name: "F15",
+        pfad: "/api/planaenderungen",
+        rumpf: { zeitraum: { von: "2099-03-01", bis: "2099-03-07" } },
+        aufruf: (req, dispatcher) => f15Handler(req, true, { dispatcher }),
+      },
+    ]) {
+      delete process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT;
+      const token = (await sitzungAnlegen({
+        name: `lt-vor-${fall.name}`,
+        bestand: "p04r1",
+        rolle: "leitung",
+        person: "lt",
+        betrieb: 0,
+        mandantId: "m-a",
+      }, 3600_000)).token;
+      const spy = mockDispatcher("Darf nicht aufgerufen werden.");
+      const req = new Request(`http://${WIRT}${fall.pfad}`, {
+        method: "POST",
+        headers: {
+          host: WIRT,
+          origin: `http://${WIRT}`,
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+          "x-forwarded-for": `10.45.0.${fall.name === "F14" ? 1 : 2}`,
+        },
+        body: JSON.stringify(fall.rumpf),
+      });
+      const origText = req.text.bind(req);
+      const origJson = req.json.bind(req);
+      req.text = async () => { process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT = "1"; return origText(); };
+      req.json = async () => { process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT = "1"; return origJson(); };
+
+      const res = await fall.aufruf(req, spy);
+      expect(res.status, fall.name).toBe(401);
+      expect((await res.json()).zweifaktor, fall.name).toBe("neu-anmelden");
+      expect(spy.ausfuehren, fall.name).not.toHaveBeenCalled();
+
+      delete process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT;
+      const folge = await httpAufruf(
+        fall.name === "F14" ? (r, ctx) => f14Handler(r, true, ctx) : (r, ctx) => f15Handler(r, true, ctx),
+        fall.pfad,
+        { token, rumpf: fall.rumpf, kontext: { dispatcher: spy } },
+      );
+      expect(folge.status, fall.name).toBe(401);
+    }
   });
 });

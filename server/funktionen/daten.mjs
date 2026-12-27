@@ -4485,6 +4485,8 @@ async function behandeln(req, context, ctx) {
              auf den ersten Betrieb des Raums zurück. */
           const m = eigenerMandant(bestand, s);
           if (!m) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+          const vzSperreSt = await zahlungsverzugSchreibsperre(store, s, m.id, kSt, wer, "stempeln", antwort, bestand);
+          if (vzSperreSt) return vzSperreSt;
         /* `eintraege`: neue Einträge je Tafel des Betriebs — wie sie in den Betrieb kommen, entscheidet der Schreibweg. */
         const stempelSchreiben = (mNeu, eintraege) => schreiben(m, mNeu, eintraege);
 
@@ -5084,6 +5086,8 @@ async function behandeln(req, context, ctx) {
         if (!mitK) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mK = eigenerMandant(mitK.bestand, s);
         if (!mK) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const vzSperreK = await zahlungsverzugSchreibsperre(store, s, mK.id, kK, wer, "stempel-korrektur", antwort, mitK.bestand);
+        if (vzSperreK) return vzSperreK;
         /* Monatsabschluss (WP-16): im abgeschlossenen Monat keine Korrektur — erst nach dem Wiederöffnen. */
         const sperreK = abschlussSperre(mK, String((rumpf && rumpf.datum) || ""));
         if (sperreK) {
@@ -5140,6 +5144,8 @@ async function behandeln(req, context, ctx) {
         if (!mitA) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mA = eigenerMandant(mitA.bestand, s);
         if (!mA) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const vzSperreA = await zahlungsverzugSchreibsperre(store, s, mA.id, kA, wer, "korrektur-antrag", antwort, mitA.bestand);
+        if (vzSperreA) return vzSperreA;
         const pA = (mA.personen || []).find((x) => x && String(x.id) === String(s.person));
         if (!pA) return antwort({ fehler: "Person nicht gefunden." }, 404);
         /* Monatsabschluss (WP-16): im abgeschlossenen Monat kein Antrag. */
@@ -5202,6 +5208,8 @@ async function behandeln(req, context, ctx) {
         if (!mitE) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mE = eigenerMandant(mitE.bestand, s);
         if (!mE) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const vzSperreE = await zahlungsverzugSchreibsperre(store, s, mE.id, kE, wer, "korrektur-entscheiden", antwort, mitE.bestand);
+        if (vzSperreE) return vzSperreE;
         /* Monatsabschluss (WP-16): Genehmigen, Ablehnen und Zurückziehen ändern den Stempel —
            im abgeschlossenen Monat erst nach dem Wiederöffnen. */
         const sperreE = abschlussSperre(mE, String((rumpf && rumpf.datum) || ""));
@@ -5290,6 +5298,8 @@ async function behandeln(req, context, ctx) {
         if (!mitK) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mK = eigenerMandant(mitK.bestand, s);
         if (!mK) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const vzSperreK = await zahlungsverzugSchreibsperre(store, s, mK.id, kK, wer, "krankmeldung", antwort, mitK.bestand);
+        if (vzSperreK) return vzSperreK;
         const akteurK = { personId: s.person, rolle: s.rolle };
         const r = aktionK === "melden"
           ? krankmeldungMelden(mK, akteurK, rumpf, new Date(), `km-${randomBytes(6).toString("hex")}`)
@@ -5593,6 +5603,8 @@ async function behandeln(req, context, ctx) {
         if (!mitR) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mR = eigenerMandant(mitR.bestand, s);
         if (!mR) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const vzSperreR = await zahlungsverzugSchreibsperre(store, s, mR.id, kR, wer, "zuschlagsregeln", antwort, mitR.bestand);
+        if (vzSperreR) return vzSperreR;
         const tarifR = await tarifZugriffPruefen({ store, s, betrieb: mR, funktionsNr: "S6", pfad: "/api/zuschlagsregeln", art: "schreiben", k: kR, wer });
         if (tarifR.blockiert) {
           await protokoll("schreiben", kR, "abgewiesen", `Tarifzugriff S6 (${tarifR.code || tarifR.status})`, wer);
@@ -5639,6 +5651,8 @@ async function behandeln(req, context, ctx) {
         if (!mitU) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mU = eigenerMandant(mitU.bestand, s);
         if (!mU) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const vzSperreU = await zahlungsverzugSchreibsperre(store, s, mU.id, kU, wer, "urlaubskonto", antwort, mitU.bestand);
+        if (vzSperreU) return vzSperreU;
         const rolleU = (s0.nurSicherung || s0.rolle === "betreiber" || s0.person === null || s0.person === undefined)
           ? s.rolle : wirksameRolle(s0, mitU.bestand);
         if (rollenSitzungOhneFaktor(s0, rolleU)) {
@@ -5690,7 +5704,7 @@ async function behandeln(req, context, ctx) {
         if (!mitW) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mW = eigenerMandant(mitW.bestand, s);
         if (!mW) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        const vzSperreW = await zahlungsverzugSchreibsperre(store, s, mW.id, kW, wer, "wachbuch", antwort, mitW.bestand);
+        const vzSperreW = await zahlungsverzugSchreibsperre(store, s, mW.id, kW, wer, "wiedereintritt", antwort, mitW.bestand);
         if (vzSperreW) return vzSperreW;
         const treffer = (mW.personen || []).filter((x) => x && String(x.id) === personId);
         const p = treffer.length === 1 ? treffer[0] : null;
@@ -5909,6 +5923,11 @@ async function behandeln(req, context, ctx) {
           ? [{ funktionsNr: "S5", modus: "nutzen" }]
           : []),
       ];
+      const istExportAktionM = aktionM === "lohnexport" || aktionM === "lohnexport-freigeben";
+      if (!istExportAktionM && s.mandantId) {
+        const vzSperreM = await zahlungsverzugSchreibsperre(store, s, s.mandantId, kM, wer, `monatsabschluss:${aktionM}`, antwort);
+        if (vzSperreM) return vzSperreM;
+      }
       if (abschlussOhneSperreAn() && ABSCHLUSS_SEGMENT_AKTIONEN.includes(aktionM) && monatM !== "ungültig") {
         const WIEDERHOLEN = Symbol("wiederholen"), RUECKFALL = Symbol("rückfall");
         for (let versuch = 0; versuch < ABSCHLUSS_VERSUCHE; versuch++) {
@@ -5957,6 +5976,10 @@ async function behandeln(req, context, ctx) {
         if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         let mM = eigenerMandant(mitM.bestand, s);
         if (!mM) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        if (!istExportAktionM) {
+          const vzSperreM = await zahlungsverzugSchreibsperre(store, s, mM.id, kM, wer, `monatsabschluss:${aktionM}`, antwort, mitM.bestand);
+          if (vzSperreM) return vzSperreM;
+        }
         let tarifM = await tarifZugriffListePruefen({ store, s, betrieb: mM, pruefungen: monatsabschlussTarifPruefungen, pfad: "/api/monatsabschluss", art: "schreiben", k: kM, wer });
         if (tarifM.blockiert) {
           await protokoll("schreiben", kM, "abgewiesen", `Tarifzugriff ${tarifM.funktionsNr || "?"} (${tarifM.code || tarifM.status})`, wer);
@@ -6028,7 +6051,7 @@ async function behandeln(req, context, ctx) {
         if (!mitZ) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mZ = eigenerMandant(mitZ.bestand, s);
         if (!mZ) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        const vzSperreZ = await zahlungsverzugSchreibsperre(store, s, mZ.id, kZ, wer, "zuschlagsbasis", antwort, mitZ.bestand);
+        const vzSperreZ = await zahlungsverzugSchreibsperre(store, s, mZ.id, kZ, wer, "zeit-bestaetigen", antwort, mitZ.bestand);
         if (vzSperreZ) return vzSperreZ;
         const personZ = (mZ.personen || []).find((x) => String(x.id) === String(s.person));
         if (!personZ) return antwort({ fehler: "Person nicht gefunden." }, 404);
@@ -7661,6 +7684,10 @@ async function behandeln(req, context, ctx) {
         await protokoll("schreiben", kZ, "abgewiesen", `Einsatz zugesagt · Rolle ${s.rolle} · keine-berechtigung`, wer);
         return antwort({ ok: false, code: "keine-berechtigung" }, 403);
       }
+      if (s.mandantId) {
+        const vzSperreZ = await zahlungsverzugSchreibsperre(store, s, s.mandantId, kZ, wer, "einsatz-zusagen", antwort);
+        if (vzSperreZ) return vzSperreZ;
+      }
       if (rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) && Object.keys(rumpf).length === 1 && typeof rumpf.anfrage === "string") {
         const vor = await bestandLesenStreng(store, s.bestand);
         const mVor = vor && vor.bestand ? eigenerMandant(vor.bestand, s) : null;
@@ -7726,6 +7753,10 @@ async function behandeln(req, context, ctx) {
       const kA = kennung(req, s);
       const bA = await bremse("schreiben", kA);
       if (!bA.frei) return zuVielAntwort(bA.wartet);
+      if (s.mandantId) {
+        const vzSperreA = await zahlungsverzugSchreibsperre(store, s, s.mandantId, kA, wer, "einsatz-absagen", antwort);
+        if (vzSperreA) return vzSperreA;
+      }
       const eA = await absagenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kA, eA.ausgang, eA.spur, wer);
       return antwort(eA.daten, eA.status);
@@ -7935,6 +7966,10 @@ async function behandeln(req, context, ctx) {
       }
       const bAA = await bremse("schreiben", kAA);
       if (!bAA.frei) return zuVielAntwort(bAA.wartet);
+      if (s.mandantId) {
+        const vzSperreAA = await zahlungsverzugSchreibsperre(store, s, s.mandantId, kAA, wer, "planer-auto-ausloesen", antwort);
+        if (vzSperreAA) return vzSperreAA;
+      }
       const tarifAA = await tarifVorabPruefen({
         store, s, funktionsNr: "R12", art: "schreiben", k: kAA, wer, protokollFn: protokoll,
       });
@@ -7952,6 +7987,10 @@ async function behandeln(req, context, ctx) {
       }
       const bAU = await bremse("schreiben", kAU);
       if (!bAU.frei) return zuVielAntwort(bAU.wartet);
+      if (s.mandantId) {
+        const vzSperreAU = await zahlungsverzugSchreibsperre(store, s, s.mandantId, kAU, wer, "planer-auto-uebernehmen", antwort);
+        if (vzSperreAU) return vzSperreAU;
+      }
       const tarifAU = await tarifVorabPruefen({
         store, s, funktionsNr: "R12", art: "schreiben", k: kAU, wer, protokollFn: protokoll,
       });

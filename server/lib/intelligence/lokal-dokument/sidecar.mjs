@@ -41,6 +41,7 @@ export const SIDECAR_CODES = Object.freeze({
   NICHT_KONFIGURIERT: "SIDECAR_NICHT_KONFIGURIERT",
   NICHT_ERREICHBAR: "SIDECAR_NICHT_ERREICHBAR",
   UNGUELTIGES_ZIEL: "SIDECAR_UNGUELTIGES_ZIEL",
+  SEITENLIMIT: "SIDECAR_SEITENLIMIT",
   FRIST: "SIDECAR_FRIST",
   FEHLER: "SIDECAR_FEHLER",
 });
@@ -592,7 +593,45 @@ async function ocrHttpAusfuehren({ bytes, mime, url, fristMs, signal }) {
     throw { sidecarCode: SIDECAR_CODES.NICHT_ERREICHBAR };
   }
   if (!res || res.status !== 200 || !istJsonContentType(res)) {
-    if (res && res.body && typeof res.body.cancel === "function") {
+    if (res && res.status === 422 && res.headers && typeof res.headers.get === "function" && istJsonContentType(res)) {
+      const errLaenge = res.headers.get("content-length");
+      if (!(errLaenge && /^\d+$/.test(errLaenge.trim()) && Number(errLaenge.trim()) > CLAM_MAX_ANTWORT_BYTES)) {
+        try {
+          let errBuf;
+          if (res.body && typeof res.body.getReader === "function") {
+            const reader = res.body.getReader();
+            const teile = [];
+            let summe = 0;
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              summe += value.byteLength;
+              if (summe > CLAM_MAX_ANTWORT_BYTES) {
+                await reader.cancel().catch(() => {});
+                throw { sidecarCode: SIDECAR_CODES.FEHLER };
+              }
+              teile.push(Buffer.from(value));
+            }
+            errBuf = Buffer.concat(teile);
+          } else {
+            errBuf = Buffer.from(await res.arrayBuffer());
+          }
+          if (errBuf.byteLength >= 2 && errBuf.byteLength <= CLAM_MAX_ANTWORT_BYTES) {
+            const errDaten = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(errBuf));
+            if (istObjekt(errDaten) && eigen(errDaten, "code") === "OCR_SEITENLIMIT") {
+              throw { sidecarCode: SIDECAR_CODES.SEITENLIMIT };
+            }
+          }
+        } catch (err) {
+          if (err && typeof err === "object" && eigen(err, "sidecarCode") === SIDECAR_CODES.SEITENLIMIT) throw err;
+          if (kombSignal.aborted || (err && (err.name === "TimeoutError" || err.name === "AbortError"))) {
+            throw { sidecarCode: SIDECAR_CODES.FRIST };
+          }
+        }
+      } else if (res.body && typeof res.body.cancel === "function") {
+        await res.body.cancel().catch(() => {});
+      }
+    } else if (res && res.body && typeof res.body.cancel === "function") {
       await res.body.cancel().catch(() => {});
     }
     throw { sidecarCode: SIDECAR_CODES.FEHLER };
@@ -654,7 +693,7 @@ function fehlerCodeAusGrund(err) {
   const roh = err && typeof err === "object" ? eigen(err, "sidecarCode") : null;
   if (roh === SIDECAR_CODES.FRIST || roh === SIDECAR_CODES.NICHT_ERREICHBAR
     || roh === SIDECAR_CODES.UNGUELTIGES_ZIEL || roh === SIDECAR_CODES.NICHT_KONFIGURIERT
-    || roh === SIDECAR_CODES.FEHLER) {
+    || roh === SIDECAR_CODES.SEITENLIMIT || roh === SIDECAR_CODES.FEHLER) {
     return roh;
   }
   if (err && typeof err === "object" && (err.name === "TimeoutError" || err.name === "AbortError")) {

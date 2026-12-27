@@ -31,7 +31,7 @@ import { scanAusfuehrenMitBefund, scannerKonfiguriert, SCAN_CODES, sha256 } from
 import { bildMetadatenBereinigen } from "./metadaten.mjs";
 import { schwaerzungsBoxenPruefen } from "./schwaerzung.mjs";
 import { uebergangErlaubt, HAELT_INHALT } from "../quarantaene/zustand.mjs";
-import { schluesselFuer, praefixFuer } from "../quarantaene/speicher.mjs";
+import { schluesselFuer, praefixFuer, SCHLUESSEL_PRAEFIX } from "../quarantaene/speicher.mjs";
 
 export const UPLOAD_ROLLEN = Object.freeze(["leitung", "planer"]);
 export const UPLOAD_CODES = Object.freeze(["UPLOAD_AUS", "UPLOAD_ROLLE", "UPLOAD_EINGABE", "UPLOAD_GROESSE", "UPLOAD_TYP", "UPLOAD_AKTIV",
@@ -81,6 +81,7 @@ const PFLICHT_ARTEN = new Set(["f7b.hochgeladen", "f7b.freigegeben"]);
  * @param {{
  *   schalter?: () => unknown,            // nur true öffnet; Vorgabe: zu
  *   speicher: { lesen: Function, schreiben: Function, loeschen: Function, schluessel: Function },
+ *   sperrMap?: Map<string, Promise<void>>, // optionale geteilte Objekt-Sperrmap über mehrere Instanzen auf demselben Speicher
  *   scanner?: { pruefe: Function } | null,   // fehlt: nichts wird je "geprueft" (fail-closed)
  *   schwaerzer?: { schwaerzen: Function } | null, // fehlt: nicht-leere Schwärzungsboxen werden fail-closed abgewiesen
  *   erlaubeLokalTabellen?: boolean,          // Vorgabe: false (CSV/XLSX nur im lokalen 0-€-Modus über tabellenPruefer)
@@ -145,8 +146,9 @@ export function erzeugeUploadDienst(o) {
   const fristOffen = frist(o.fristen && o.fristen.offenMs, g.fristOffenVorgabeMs);
   const fristFreigegeben = frist(o.fristen && o.fristen.freigegebenMs, g.fristFreigegebenVorgabeMs);
 
-  /** U9: je Objekt nacheinander */
-  const ketten = new Map();
+  /** U9: je Objekt nacheinander (optional über geteilte sperrMap zwischen mehreren Dienst-Instanzen) */
+  if (o.sperrMap !== undefined && !(o.sperrMap instanceof Map)) throw new UploadFehler("UPLOAD_INTERN");
+  const ketten = o.sperrMap || new Map();
   async function nacheinander(schluessel, fn) {
     const vorher = ketten.get(schluessel) || Promise.resolve();
     const lauf = vorher.then(fn, fn);
@@ -376,10 +378,13 @@ export function erzeugeUploadDienst(o) {
     });
   }
 
-  /** Abbruch durch die Person: sofort gelöscht (Spezifikation F7B). */
-  async function verwerfen(sitzung, id) {
+  /** Abbruch durch die Person oder fail-closed Scan-Abbruch: sofort gelöscht (Spezifikation F7B). */
+  async function verwerfen(sitzung, id, opts = {}) {
     const k = sitzungPruefen(sitzung);
-    return nacheinander(`${k.mandant}:${id}`, async () => ansicht(await verwerfenIntern(k, await holen(k, id), "abbruch")));
+    const anlass = opts && typeof opts === "object" && opts.anlass === "scan_unmoeglich"
+      ? "scan_unmoeglich"
+      : "abbruch";
+    return nacheinander(`${k.mandant}:${id}`, async () => ansicht(await verwerfenIntern(k, await holen(k, id), anlass)));
   }
 
   /** Nach bestätigter Übernahme des Auswertungsergebnisses: Original sofort löschen (E-16). */
@@ -491,16 +496,54 @@ export function erzeugeUploadDienst(o) {
     let n = 0;
     for (const s of await speicherSchluessel(praefixFuer(k.mandant))) {
       const r = await speicherLesen(s);
-      if (!r || typeof r !== "object" || r.mandant !== k.mandant) continue;
-      if (abgelaufen(r)) { await verwerfenIntern(k, r, "frist"); n += 1; }
-      else if (r.zustand === "verworfen") {
-        const ende = typeof r.ende === "number" && Number.isFinite(r.ende) ? r.ende : 0;
-        if (aktuelleZeit() - ende > UPLOAD_GRENZEN.fristMaxMs) await speicherLoeschen(s);
+      if (!r || typeof r !== "object" || r.mandant !== k.mandant
+        || typeof r.id !== "string" || !ID_MUSTER.test(r.id)
+        || s !== schluesselFuer(r.mandant, r.id)) {
+        continue;
+      }
+      if (abgelaufen(r) || r.zustand === "verworfen") {
+        await nacheinander(`${k.mandant}:${r.id}`, async () => {
+          const aktuell = await speicherLesen(s);
+          if (!aktuell || typeof aktuell !== "object" || aktuell.mandant !== k.mandant || aktuell.id !== r.id) return;
+          if (abgelaufen(aktuell)) { await verwerfenIntern(k, aktuell, "frist"); n += 1; }
+          else if (aktuell.zustand === "verworfen") {
+            const ende = typeof aktuell.ende === "number" && Number.isFinite(aktuell.ende) ? aktuell.ende : 0;
+            if (aktuelleZeit() - ende > UPLOAD_GRENZEN.fristMaxMs) await speicherLoeschen(s);
+          }
+        });
       }
     }
     return n;
   }
   async function aufraeumen(sitzung) { const k = sitzungPruefen(sitzung); return aufraeumenFuer(k); }
 
-  return Object.freeze({ hochladen, pruefen, freigeben, verwerfen, uebernommen, lesen, freigegebenenInhalt, bereinigtenInhalt, aufraeumen, status, statusFuerSitzung });
+  /** Mandantenübergreifender Aufräumlauf (nur serverintern, z. B. für periodischen Timer inaktiver Mandanten). */
+  async function aufraeumenAlle() {
+    let n = 0;
+    for (const s of await speicherSchluessel(SCHLUESSEL_PRAEFIX)) {
+      const r = await speicherLesen(s);
+      if (!r || typeof r !== "object" || typeof r.mandant !== "string" || !/^[0-9a-f]{24}$/.test(r.mandant)
+        || typeof r.id !== "string" || !ID_MUSTER.test(r.id)
+        || s !== schluesselFuer(r.mandant, r.id)) {
+        continue;
+      }
+      if (abgelaufen(r) || r.zustand === "verworfen") {
+        const kPseudo = { mandant: r.mandant, rolle: "system", betrieb12: r.mandant.slice(0, 12) };
+        await nacheinander(`${r.mandant}:${r.id}`, async () => {
+          const aktuell = await speicherLesen(s);
+          if (!aktuell || typeof aktuell !== "object" || aktuell.mandant !== r.mandant || aktuell.id !== r.id) return;
+          if (abgelaufen(aktuell)) {
+            await verwerfenIntern(kPseudo, aktuell, "frist");
+            n += 1;
+          } else if (aktuell.zustand === "verworfen") {
+            const ende = typeof aktuell.ende === "number" && Number.isFinite(aktuell.ende) ? aktuell.ende : 0;
+            if (aktuelleZeit() - ende > UPLOAD_GRENZEN.fristMaxMs) await speicherLoeschen(s);
+          }
+        });
+      }
+    }
+    return n;
+  }
+
+  return Object.freeze({ hochladen, pruefen, freigeben, verwerfen, uebernommen, lesen, freigegebenenInhalt, bereinigtenInhalt, aufraeumen, aufraeumenAlle, status, statusFuerSitzung });
 }

@@ -153,8 +153,10 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
     ? fremdSpracheRoh
     : undefined;
   const fremdInfo = fremdSprache ? FREMDSPRACHEN_HINWEISE[fremdSprache] : null;
-  const uebersGeprueft = uebersObj ? uebersObj.geprueft === true && UEBERSETZUNG_PRUEFSTAND.geprueft === true : false;
-  const uebersMuttersprachlich = uebersObj
+  const uebersGeprueft = uebersObj && !uebersModell && !uebersModellRoh
+    ? uebersObj.geprueft === true && UEBERSETZUNG_PRUEFSTAND.geprueft === true
+    : false;
+  const uebersMuttersprachlich = uebersObj && !uebersModell && !uebersModellRoh
     ? uebersObj.muttersprachlichFreigegeben === true && UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben === true
     : false;
   const standardHinweis = uebersModell ? UEBERSETZUNG_MODELL_HINWEIS : UEBERSETZUNG_HINWEIS;

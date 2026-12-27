@@ -89,6 +89,7 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {
   if (an !== true) return antwort({ fehler: "Gibt es nicht." }, 404);
 
   try {
+    const sitzungsToken = merkmalAus(req);
     const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
     /* BE-E7b: Löschbuch-Freigabe des Raums, bevor der Raum gelesen wird (Schalter aus: kein Lesen, null). */
@@ -102,7 +103,7 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {
     const bestand = gelesen && gelesen.bestand;
     const rolleWirksam = wirksameRolle(s, bestand);
     if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
-      await sitzungBeenden(merkmalAus(req));
+      await sitzungBeenden(sitzungsToken);
       return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
     }
     const art = ARTEN[rolleWirksam];
@@ -148,7 +149,7 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {
         const frischBestand = frischGelesen && frischGelesen.bestand;
         const frischRolle = wirksameRolle(s, frischBestand);
         if (rollenSitzungOhneFaktor(s, frischRolle)) {
-          await sitzungBeenden(merkmalAus(req));
+          await sitzungBeenden(sitzungsToken);
           return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
         }
         if (!ARTEN[frischRolle]) return antwort({ fehler: "Keine Berechtigung." }, 403);
@@ -169,12 +170,16 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {
       });
     }
 
-    /* Nach asynchronen Schritten (Bremse, req.json) Raumtor, Bestand, Rolle, Pause und Notschalter erneut prüfen. */
+    /* Nach asynchronen Schritten (Bremse, req.json) Raumtor, Bestand, Pflicht-2FA, Rolle, Pause und Notschalter erneut prüfen. */
     const vorTor = await sitzungsRaumTor(store(), s);
     if (vorTor) return vorTor;
     const vorGelesen = await bestandLesenStreng(store(), s.bestand);
     const vorBestand = vorGelesen && vorGelesen.bestand;
     const vorRolle = wirksameRolle(s, vorBestand);
+    if (rollenSitzungOhneFaktor(s, vorRolle)) {
+      await sitzungBeenden(sitzungsToken);
+      return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+    }
     if (!ARTEN[vorRolle]) return antwort({ fehler: "Keine Berechtigung." }, 403);
     const vorMandant = eigenerMandant(vorBestand, s);
     const vorOk = !!vorMandant && kiBetriebsEntscheidung(vorMandant.einstellungen, "F15") === "OK" && !kiNotschalterGreift(s.bestand, vorMandant.id);
@@ -189,13 +194,17 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {
     const r = PLANUNG.has(vorRolle)
       ? await aenderungsuebersicht({ ...frischGemeinsam, ladeStand, ...(!creditsGesperrt(vorMandant) && opt && opt.dispatcher ? { dispatcher: opt.dispatcher } : {}) })
       : await meineAenderungen({ ...frischGemeinsam, ladeStand });
-    /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter und Betriebssteuerung erneut prüfen (fail-closed). */
+    /* Nach optionalem KI-Aufruf Raumtor, Pflicht-2FA, Rolle, Notschalter und Betriebssteuerung erneut prüfen (fail-closed). */
     if (r.zusammenfassung && r.zusammenfassung.verfuegbar === true) {
       const nachTor = await sitzungsRaumTor(store(), s);
       if (nachTor) return nachTor;
       const nachGelesen = await bestandLesenStreng(store(), s.bestand);
       const nachBestand = nachGelesen && nachGelesen.bestand;
       const nachRolle = wirksameRolle(s, nachBestand);
+      if (rollenSitzungOhneFaktor(s, nachRolle)) {
+        await sitzungBeenden(sitzungsToken);
+        return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+      }
       if (!PLANUNG.has(nachRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
       const nachMandant = eigenerMandant(nachBestand, s);
       const nachOk = !!nachMandant && kiBetriebsEntscheidung(nachMandant.einstellungen, "F15") === "OK" && !kiNotschalterGreift(s.bestand, nachMandant.id) && !creditsGesperrt(nachMandant);

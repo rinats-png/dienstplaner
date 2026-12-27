@@ -37,7 +37,7 @@ import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
 import { sperrlisteBilden, leckPruefen, normalisieren } from "../leckpruefung.mjs";
 import { fremdtextBereinigen } from "../kapsel.mjs";
-import { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS, UEBERSETZUNG_MODELL_HINWEIS, uebersetzteVorlage, datumInSprache, monatInSprache, uhrzeitInSprache,
+import { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS, UEBERSETZUNG_MODELL_HINWEIS, UEBERSETZUNG_NICHT_VERFUEGBAR_HINWEIS, uebersetzteVorlage, datumInSprache, monatInSprache, uhrzeitInSprache,
   freitextBetreffInSprache, enthaeltSteuerOderHtml } from "./nachrichten-sprachen.mjs";
 import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
@@ -53,7 +53,7 @@ export const F5_GRUENDE = Object.freeze({
   verbotener_inhalt: "Der Entwurf enthält Angaben, die nicht in eine Nachricht an Beschäftigte gehören. Er wird nicht angezeigt.",
   eingabe_gesperrt: "Die Stichworte enthalten Angaben, die nicht in eine Nachricht an Beschäftigte gehören (zum Beispiel Gesundheit, Namen oder Kontaktdaten). Bitte anders formulieren.",
 });
-export { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS, UEBERSETZUNG_MODELL_HINWEIS };
+export { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS, UEBERSETZUNG_MODELL_HINWEIS, UEBERSETZUNG_NICHT_VERFUEGBAR_HINWEIS };
 /** Stichworte der Absenderin (WP-I30 Rest): kurzer Hinweis in einen festen Rahmen; Länge in Zeichen. */
 export const F5_STICHWORTE = Object.freeze({ min: 3, max: 200 });
 
@@ -317,7 +317,7 @@ export async function nachrichtenEntwurf(o) {
       text = fuellen(u.text, w); betreff = fuellen(u.betreff, w);
       extras = { sprache, uebersetzung: { status: "vorformuliert", geprueft: false, hinweis }, original };
     } else {
-      extras = { sprache, uebersetzung: { status: "nicht_verfuegbar", geprueft: false, hinweis } };
+      extras = { sprache, uebersetzung: { status: "nicht_verfuegbar", geprueft: false, hinweis: UEBERSETZUNG_NICHT_VERFUEGBAR_HINWEIS } };
       if (ausfuehrer) {
         try {
           const g = await ausfuehrer.ausfuehren(sitzung, { funktion: "F5", eingabe: { fremdtext: [`Stichworte: ${stichworte}`, `Sprache: ${sprache}`] } });

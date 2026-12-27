@@ -10,7 +10,7 @@
         Opt-in-Profil `dok-lokal` auf beiden Sidecars, `dok-isoliert` (`internal: true`),
         0 Host-Ports, Digest-Pins, `pull_policy: never`, Non-Root, `read_only: true`,
         `cap_drop: [ALL]`, Limits, gehärtete ClamAV-/OCR-Grenzen, echte Healthchecks
-        (`clamdscan --ping 1:1`, `tesseract --list-langs` `deu` + `pdftotext` + `/health`),
+        (`clamdscan --ping 1:1`, `pdfinfo -v` + `pdftoppm -v` + `tesseract --list-langs` `deu` + `/health`),
         G3-Lesbarkeit (`vorlageUnlesbar === []`) sowie Sperre gegen
         `CENTRIC_ALTPLAN_UPLOAD_LOKAL: "true"` im Overlay.
      3. Ziel- & SSRF-Schutz (`leseSidecarKonfig` & `SIDECAR_GRENZEN`):
@@ -242,11 +242,11 @@ describe("Surge-W03: Hard Gates & Compose-Blueprint (deploy/compose.dok-lokal.ym
     expect(clamBlk).toMatch(/CLAMD_CONF_CommandReadTimeout:\s*"5"/);
     expect(clamBlk).toMatch(/test:\s*\["CMD",\s*"clamdscan",\s*"--ping",\s*"1:1"\]/);
 
-    // Gehärtete OCR-Grenzen & echter Healthcheck (deu + pdftotext + /health)
+    // Gehärtete OCR-Grenzen & echter Healthcheck (pdfinfo + pdftoppm + deu + /health)
     expect(ocrBlk).toMatch(/OCR_MAX_BYTES:\s*"10485760"/);
     expect(ocrBlk).toMatch(/OCR_MAX_ANTWORT_BYTES:\s*"2097152"/);
     expect(ocrBlk).toMatch(/OCR_ERLAUBTE_MIMES:\s*"application\/pdf,image\/png,image\/jpeg"/);
-    expect(ocrBlk).toMatch(/tesseract --list-langs[\s\S]*deu[\s\S]*pdftotext[\s\S]*127\.0\.0\.1:8080\/health/);
+    expect(ocrBlk).toMatch(/pdfinfo -v[\s\S]*pdftoppm -v[\s\S]*tesseract --list-langs[\s\S]*deu[\s\S]*127\.0\.0\.1:8080\/health/);
 
     // Negativ: CENTRIC_ALTPLAN_UPLOAD_LOKAL im Overlay wird durch dok-sidecar-pruefung gesperrt
     const mitLokalAn = overlay.replace(

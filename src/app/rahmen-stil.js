@@ -485,6 +485,10 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   .st-held-wrap .c15-stufe-inhalt .st-bes{grid-template-columns:minmax(0, 1fr); grid-template-areas:"zahl" "balken" "pille"; gap:6px;}
   .tabbar button{font-size:10px; padding:5px 4px; gap:3px; min-width:52px; min-height:46px;}
   .m-tabs button{font-size:10.5px; padding:5px 6px; gap:3px; min-width:56px; min-height:46px;}
+  /* ID 78: 7-Tage-Streifen auf <= 359 px waagerecht rollbar halten, damit jeder Tag >= 44 px breit bleibt (0 Seitenüberlauf). */
+  .th-woche{grid-template-columns:repeat(7, minmax(var(--v4-ziel, 44px), 1fr)); gap:4px; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; padding:4px 4px 6px; margin:-4px -4px 6px; scroll-padding-inline:4px;}
+  .th-woche::-webkit-scrollbar{display:none;}
+  .th-tag{min-width:var(--v4-ziel, 44px); min-height:52px;}
 }
 
 /* S24-20: Mobile Touch-Ziele (>= 44 px) fuer Steuerelemente mit grobem Zeiger */

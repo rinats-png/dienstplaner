@@ -168,6 +168,10 @@ const standardAudit = async (ereignis) => {
 const standardStore = () => getStore({ name: "centric", consistency: "strong" });
 
 const SIDECAR_SONDE_FRIST_MS = 500;
+const QUARANTAENE_AUFRAEUM_INTERVALL_MS = 15 * 60_000;
+const QUARANTAENE_AUFRAEUM_INTERVALL_MAX_MS = 86_400_000;
+const OCR_SEITENLIMIT_HINWEIS =
+  "PDF überschreitet das lokale OCR-Seitenlimit (20 Seiten) — OCR-Sidecar wurde übersprungen.";
 const ERLAUBTE_SIDECAR_CODES = new Set(Object.values(SIDECAR_CODES));
 
 const sidecarCodeSauber = (code) =>
@@ -422,10 +426,12 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     ? null
     : (typeof o.werkzeugProbe === "function" ? o.werkzeugProbe : standardWerkzeugProbe);
   const scanKontext = new AsyncLocalStorage();
+  const sperrMap = new Map();
 
   const dienst = erzeugeUploadDienst({
     schalter: schalterFn,
     speicher,
+    sperrMap,
     scanner: scannerBereit ? scannerAdapter : null,
     schwaerzer: o.schwaerzer || null,
     audit: auditFn,
@@ -439,6 +445,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     ? erzeugeUploadDienst({
       schalter: schalterFn,
       speicher,
+      sperrMap,
       scanner: erzeugeSidecarScannerAdapter(sidecarAdapter, scanKontext),
       schwaerzer: o.schwaerzer || null,
       erlaubeLokalTabellen: true,
@@ -453,6 +460,40 @@ export function erzeugeAltplanUploadHandler(o = {}) {
 
   const istSchalterAn = () => {
     try { return schalterFn() === true; } catch { return false; }
+  };
+
+  let aufraeumLauf = false;
+  const fuehreAufraeumenAus = async () => {
+    if (aufraeumLauf) return 0;
+    aufraeumLauf = true;
+    try {
+      return await dienst.aufraeumenAlle();
+    } catch {
+      return 0;
+    } finally {
+      aufraeumLauf = false;
+    }
+  };
+  const aufraeumIntervallRoh = o.aufraeumIntervallMs;
+  const aufraeumIntervallMs = aufraeumIntervallRoh === 0 || aufraeumIntervallRoh === false
+    ? 0
+    : (Number.isInteger(aufraeumIntervallRoh) && aufraeumIntervallRoh > 0
+      ? Math.min(aufraeumIntervallRoh, QUARANTAENE_AUFRAEUM_INTERVALL_MAX_MS)
+      : QUARANTAENE_AUFRAEUM_INTERVALL_MS);
+  let aufraeumTimer = null;
+  const aufraeumTimerStarten = () => {
+    if (aufraeumTimer || aufraeumIntervallMs <= 0) return;
+    aufraeumTimer = setInterval(() => { void fuehreAufraeumenAus(); }, aufraeumIntervallMs);
+    if (typeof aufraeumTimer.unref === "function") aufraeumTimer.unref();
+  };
+  if (aufraeumIntervallMs > 0 && istSchalterAn()) {
+    aufraeumTimerStarten();
+  }
+  const aufraeumenStoppen = () => {
+    if (aufraeumTimer) {
+      clearInterval(aufraeumTimer);
+      aufraeumTimer = null;
+    }
   };
 
   async function sitzungPruefen(req, store) {
@@ -493,7 +534,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     return { s, mandant, sitzungKern, notschalterAktiv };
   }
 
-  return async function altplanUploadBehandeln(req) {
+  async function altplanUploadBehandeln(req) {
     const url = new URL(req.url);
     const pfad = url.pathname;
     const istStatus = pfad === STATUS_PFAD;
@@ -607,7 +648,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         const offeneTore = [];
         if (!dienstSt.schalterAn) offeneTore.push("schalter_aus");
         if (notschalterAktiv) offeneTore.push("ki_notschalter");
-        if (!scannerBereit) offeneTore.push(EXTERN_GATES_F7B.malwareScanner);
+        if (!scannerBereit && !lokalClamavAktiv) offeneTore.push(EXTERN_GATES_F7B.malwareScanner);
         if (!dsfaFreigabe) offeneTore.push(EXTERN_GATES_F7B.dsfa);
         if (!ocrBereit && !lokalBereit) offeneTore.push(EXTERN_GATES_F7B.visionBe02);
         const pruefart = lokalModus
@@ -694,6 +735,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         }
         const bytes = Buffer.from(ab);
         const eintrag = await aktiverDienst.hochladen(sitzungKern, { mime, bytes });
+        aufraeumTimerStarten();
         if (lokalModus) {
           const kontext = { mime, ergebnis: null };
           const geprueft = await scanKontext.run(kontext, () => aktiverDienst.pruefen(sitzungKern, eintrag.id));
@@ -703,7 +745,8 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             let endStand = geprueft;
             if (!befall && geprueft.zustand !== "verworfen") {
               try {
-                endStand = await aktiverDienst.verwerfen(sitzungKern, eintrag.id);
+                const anlassVerwurf = geprueft.zustand === "neu" ? "scan_unmoeglich" : "abbruch";
+                endStand = await aktiverDienst.verwerfen(sitzungKern, eintrag.id, { anlass: anlassVerwurf });
               } catch {
                 /* Best-Effort: verhindert offene Quarantäne-Leichen nach 503 */
               }
@@ -843,7 +886,9 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             clamavAktiv: sidecarMeta.clamavAktiv,
           });
           const gesamtHinweis = sidecarMeta.sidecarHinweis
-            || (ocrSidecarMeta && ocrSidecarMeta.ocrSidecarRueckfall ? SIDECAR_RUECKFALL_HINWEIS : null);
+            || (ocrSidecarMeta && ocrSidecarMeta.ocrSidecarCode === SIDECAR_CODES.SEITENLIMIT
+              ? OCR_SEITENLIMIT_HINWEIS
+              : (ocrSidecarMeta && ocrSidecarMeta.ocrSidecarRueckfall ? SIDECAR_RUECKFALL_HINWEIS : null));
           return antwort({
             ...geprueft,
             scanStatus: "geprueft",
@@ -926,7 +971,12 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       await protokoll("fehler", "altplanupload", "altplanupload", "Fehler im Altplan-Upload").catch(() => {});
       return antwort({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
     }
-  };
+  }
+  return Object.freeze(Object.assign(altplanUploadBehandeln, {
+    aufraeumen: fuehreAufraeumenAus,
+    aufraeumenStoppen,
+    aufraeumIntervallMs: () => aufraeumIntervallMs,
+  }));
 }
 
 export default erzeugeAltplanUploadHandler();

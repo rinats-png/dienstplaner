@@ -17,6 +17,7 @@
 export const NACHRICHTEN_SPRACHEN = Object.freeze(["de", "en", "pl", "tr"]);
 export const UEBERSETZUNG_HINWEIS = "Diese Übersetzung ist vorformuliert und nicht von einer sprachkundigen Person geprüft. Bitte vor dem Versand prüfen lassen.";
 export const UEBERSETZUNG_MODELL_HINWEIS = "Diese Übersetzung wurde automatisch erstellt und ist nicht von einer sprachkundigen Person geprüft. Bitte vor dem Versand prüfen lassen.";
+export const UEBERSETZUNG_NICHT_VERFUEGBAR_HINWEIS = "Eine Übersetzung ist für diese eigenen Stichworte derzeit nicht verfügbar; gezeigt wird die deutsche Fassung.";
 
 const STEUER_BEREICHE = [[0x00, 0x1f], [0x7f, 0x9f], [0x00ad, 0x00ad], [0x061c, 0x061c], [0x200b, 0x200f], [0x202a, 0x202e], [0x2060, 0x2064], [0x2066, 0x2069], [0x206a, 0x206f], [0xfeff, 0xfeff]];
 const hex4 = (n) => n.toString(16).padStart(4, "0");

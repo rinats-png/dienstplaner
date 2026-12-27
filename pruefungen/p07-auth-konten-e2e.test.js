@@ -83,6 +83,7 @@ const ENV_KEYS = [
   "CENTRIC_DEMO_REGISTRIERUNG", "CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT",
   "CENTRIC_MAILBESTAETIGUNG", "CENTRIC_EINLADUNG_STAPEL",
   "CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT", "CENTRIC_TESTRAUM_MAIL",
+  "CENTRIC_KONTAKTFORMULAR", "CENTRIC_KONTAKT_POSTFACH",
   "REDIS_REST_URL", "REDIS_REST_TOKEN", "RESEND_API_KEY", "CENTRIC_MAIL_WEG",
   "NODE_ENV",
 ];
@@ -90,7 +91,7 @@ const envBackup = {};
 
 let wurzel, zustand, getStore, laden, taktStore, sitzStore;
 let E, A, B, MB, VERS, SCH, SCHA, STAPEL_LIB, PROV, KONTEN, CODES, hintergrundAbwarten;
-let regH, anmH, startH, datenH, zustH, einlH, stapelMod, stapelH, KEKS;
+let regH, anmH, startH, datenH, zustH, einlH, stapelMod, stapelH, kontaktH, KT, KEKS;
 let jetzt = T0;
 let ipZaehler = 0;
 
@@ -210,6 +211,13 @@ beforeAll(async () => {
   einlH = (await import("../server/funktionen/einladung.mjs")).default;
   stapelMod = await import("../server/funktionen/einladung-stapel.mjs");
   stapelH = stapelMod.default;
+  KT = await import("../server/lib/kontakt.mjs");
+  kontaktH = (await import("../server/funktionen/kontakt.mjs")).kontaktHandler({
+    senden: async (an, betreff, text) => {
+      post.mails.push({ an: an.toLowerCase(), betreff, text, opt: {} });
+      return { ok: true, id: "p07-w4-kontakt" };
+    },
+  });
 });
 
 afterAll(async () => {
@@ -238,6 +246,7 @@ beforeEach(async () => {
     "CENTRIC_PUBLIC_REGISTRATION", "CENTRIC_SELBSTSTART", "CENTRIC_DEMO_REGISTRIERUNG",
     "CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT", "CENTRIC_MAILBESTAETIGUNG", "CENTRIC_EINLADUNG_STAPEL",
     "CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT", "CENTRIC_TESTRAUM_MAIL",
+    "CENTRIC_KONTAKTFORMULAR", "CENTRIC_KONTAKT_POSTFACH",
   ]) delete process.env[k];
   process.env.CENTRIC_PFEFFER = PFEFFER;
   process.env.NODE_ENV = "test";
@@ -747,5 +756,121 @@ describe("P07 Auth, Konten, Selbststart & Einladungen (E2E)", () => {
     const nachAusfall = await http(einlH, "/api/einladung/annehmen", { ip: ipAnnahme, rumpf: { einladung: gueltigesToken } });
     expect(nachAusfall.status, nachAusfall.text).toBe(200);
     expect(typeof nachAusfall.daten.zugangscode).toBe("string");
+  });
+
+  it("W4 (01.03/02.03/03.03): b.fehler vor !b.frei und vollständiger Rollback auf anmeldung.mjs & kontakt.mjs", async () => {
+    process.env.CENTRIC_PUBLIC_REGISTRATION = "true";
+    process.env.CENTRIC_KONTAKTFORMULAR = "true";
+    process.env.CENTRIC_KONTAKT_POSTFACH = "kontakt-w4@example.invalid";
+    E.standFuerPruefungen(TESTSTAND);
+
+    const { passwortAblegen } = await import("../server/lib/passwoerter.mjs");
+    const email = "w4-batch2@example.invalid";
+    const acc = await A.accountAnlegen(laden(), {
+      email,
+      status: "eingeladen",
+      selbstbedienung: true,
+      profil: { vorname: "W4", nachname: "Batch2", betriebsname: "W4 Testbetrieb" },
+      einwilligung: { ...EINW, am: new Date(jetzt).toISOString() },
+    });
+    expect(acc.ok).toBe(true);
+    await A.emailBestaetigen(laden(), acc.account.id);
+    await A.passwortSetzen(laden(), acc.account.id, await passwortAblegen(PW));
+
+    const teilausfall = (prop, key) => prop === "setJSON" && /^v:[^:]+:(?:a|s):/.test(key);
+    taktStoerung.wirft = teilausfall;
+
+    // 03.03 testbetriebAnlegen: g.versuche+1 Teilausfälle -> 503, Rollback inkl. lokal & gesamt
+    const ipTb = "10.177.77.1";
+    for (let i = 0; i < SCH.GRENZEN.starten.versuche + 1; i++) {
+      const r = await http(anmH, "/api/account/testbetrieb", { ip: ipTb, rumpf: {} });
+      expect(r.status, `testbetrieb Teilausfall #${i + 1}: ${r.text}`).toBe(503);
+    }
+
+    // 02.03 vergessen & zuruecksetzen: g.versuche+1 Teilausfälle -> 503, Rollback inkl. ziel/gesamt/lokal
+    const ipVg = "10.177.77.2";
+    for (let i = 0; i < SCH.GRENZEN["passwort-vergessen"].versuche + 1; i++) {
+      const r = await http(anmH, "/api/account/passwort-vergessen", { ip: ipVg, rumpf: { email } });
+      expect(r.status, `vergessen Teilausfall #${i + 1}: ${r.text}`).toBe(503);
+    }
+    const ipZr = "10.177.77.3";
+    for (let i = 0; i < SCH.GRENZEN["passwort-zuruecksetzen"].versuche + 1; i++) {
+      const r = await http(anmH, "/api/account/passwort-zuruecksetzen", { ip: ipZr, rumpf: { token: "0".repeat(32), passwort: PW } });
+      expect(r.status, `zuruecksetzen Teilausfall #${i + 1}: ${r.text}`).toBe(503);
+    }
+
+    // 01.03 kontakt-quittung & kontakt: g.versuche+1 Teilausfälle -> 503, kein falsches 429
+    const WEB_ORIGIN = "https://centric-dienstplanung.de";
+    const ipKq = "10.177.77.4";
+    for (let i = 0; i < SCH.GRENZEN["kontakt-quittung"].versuche + 1; i++) {
+      const r = await http(kontaktH, "/api/kontakt/quittung", { ip: ipKq, origin: WEB_ORIGIN, rumpf: { quittung: "0".repeat(32) } });
+      expect(r.status, `kontakt-quittung Teilausfall #${i + 1}: ${r.text}`).toBe(503);
+    }
+    const ipKt = "10.177.77.5";
+    for (let i = 0; i < SCH.GRENZEN.kontakt.versuche + 1; i++) {
+      const r = await http(kontaktH, "/api/kontakt", { ip: ipKt, origin: WEB_ORIGIN, rumpf: { name: "Test" } });
+      expect(r.status, `kontakt Teilausfall #${i + 1}: ${r.text}`).toBe(503);
+    }
+
+    taktStoerung.wirft = null;
+    for (const praefix of [
+      "v:starten:gesamt:",
+      "v:passwort-vergessen:ziel:",
+      "v:passwort-vergessen:gesamt:",
+      "v:passwort-zuruecksetzen:a:",
+      "v:kontakt-quittung:a:",
+      "v:kontakt:a:",
+    ]) {
+      expect((await taktStore().list({ prefix: praefix })).blobs, praefix).toEqual([]);
+    }
+
+    // Erholung ohne falsches 429 auf denselben IPs
+    expect((await http(anmH, "/api/account/testbetrieb", { ip: ipTb, rumpf: {} })).status).toBe(401);
+    expect((await http(anmH, "/api/account/passwort-vergessen", { ip: ipVg, rumpf: { email } })).status).toBe(200);
+    await hintergrundAbwarten();
+    expect((await http(anmH, "/api/account/passwort-zuruecksetzen", { ip: ipZr, rumpf: { token: "0".repeat(32), passwort: PW } })).status).toBe(400);
+    const qt = KT.quittungAusstellen("kontakt", "zugestellt");
+    expect((await http(kontaktH, "/api/kontakt/quittung", { ip: ipKq, origin: WEB_ORIGIN, rumpf: { quittung: qt } })).status).toBe(200);
+    const marke = KT.markeAusstellen(jetzt);
+    vor(5);
+    expect((await http(kontaktH, "/api/kontakt", {
+      ip: ipKt,
+      origin: WEB_ORIGIN,
+      rumpf: { anliegen: "kontakt", name: "Mara Synthetik", mail: "mara-w4@example.invalid", nachricht: "Synthetischer W4-Testtext.", einwilligung: true, marke },
+    })).status).toBe(200);
+
+    // sperre:*-Lesefehler liefert überall 503 (nicht 429) inkl. faktorTor (02.03)
+    const { kontoFaktorBeginnen, kontoFaktorBestaetigen } = await import("../server/lib/kontofaktor.mjs");
+    const beg = await kontoFaktorBeginnen(laden(), acc.account.id);
+    expect(beg.ok).toBe(true);
+    expect((await kontoFaktorBestaetigen(laden(), acc.account.id, totp(beg.geheimnis))).ok).toBe(true);
+    vor(30);
+
+    taktStoerung.wirft = (prop, key) => prop === "get" && key.startsWith("sperre:");
+    expect((await http(anmH, "/api/account/testbetrieb", { rumpf: {} })).status).toBe(503);
+    expect((await http(anmH, "/api/account/passwort-vergessen", { rumpf: { email } })).status).toBe(503);
+    expect((await http(anmH, "/api/account/passwort-zuruecksetzen", { rumpf: { token: "0".repeat(32), passwort: PW } })).status).toBe(503);
+    expect((await http(kontaktH, "/api/kontakt/quittung", { origin: WEB_ORIGIN, rumpf: { quittung: "0".repeat(32) } })).status).toBe(503);
+    expect((await http(kontaktH, "/api/kontakt", { origin: WEB_ORIGIN, rumpf: { name: "Test" } })).status).toBe(503);
+
+    taktStoerung.wirft = (prop, key) => prop === "get" && key.startsWith("sperre:zweifaktor:");
+    const faktorEio = await http(anmH, "/api/account/anmelden", { rumpf: { email, passwort: PW, zweifaktor: totp(beg.geheimnis) } });
+    expect(faktorEio.status, faktorEio.text).toBe(503);
+    expect(faktorEio.daten?.zweifaktor).toBe("nicht-pruefbar");
+
+    // P2-Regression faktorTor: v:zweifaktor:ka:* gelingt, v:zweifaktor:a:* wirft EIO across versuche+1 (6) Aufrufe -> 503,
+    // ka:-Vermerk wird sauber zurückgerollt, anschließende TOTP-Anmeldung gelingt mit 200 (kein falsches 429)
+    taktStoerung.wirft = (prop, key) => prop === "setJSON" && key.startsWith("v:zweifaktor:a:");
+    const ipFaktor = "10.177.77.6";
+    for (let i = 0; i < SCH.GRENZEN.zweifaktor.versuche + 1; i++) {
+      const r = await http(anmH, "/api/account/anmelden", { ip: ipFaktor, rumpf: { email, passwort: PW, zweifaktor: totp(beg.geheimnis) } });
+      expect(r.status, `faktorTor Teilausfall #${i + 1}: ${r.text}`).toBe(503);
+      expect(r.daten?.zweifaktor).toBe("nicht-pruefbar");
+    }
+    taktStoerung.wirft = null;
+    expect((await taktStore().list({ prefix: "v:zweifaktor:ka:" })).blobs).toEqual([]);
+    const nachErholungFaktor = await http(anmH, "/api/account/anmelden", { ip: ipFaktor, rumpf: { email, passwort: PW, zweifaktor: totp(beg.geheimnis) } });
+    expect(nachErholungFaktor.status, nachErholungFaktor.text).toBe(200);
+    expect(nachErholungFaktor.setKeks).toContain("HttpOnly");
   });
 });
