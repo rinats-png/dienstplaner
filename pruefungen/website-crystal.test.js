@@ -78,11 +78,11 @@ const bauprobe = MODUS === "lauf" ? it
    werk_objektschutz, komplexe_wechselschicht von Z3 auf Z5 „buchbar“; alle 4 Rechtstexte unverändert).
    Pin-Nachzug 2026-12-25 (P31-W09): datenschutz.html (§ 2 Caddy-/Zugriffsdaten-Abgleich, § 3 Consent Mode V2 Basic Signale & Speicher-Typen).
    Pin-Nachzug 2026-12-26 (SURGE-W133): seitenweiter Footer Rechtliches „AV-Vertrag (AVV)“ / Hilfe „AV-Unterlagen“ & branchen.html Einleitung („Acht Branchenpakete …; 13 weitere Branchenpakete“).
-   Pin-Nachzug 2026-12-27 (W30): Scope-/Entwurfshinweis-Abgleich in agb.html (§ 5 B-17-Hinweis), branchen.html und preise.html (ambulante_pflege: Schicht-/Tourenrahmenplanung ohne Patienten-Klardaten, Fachkraftquote betrieblich konfigurierbar; logistik: Tachograf-Prüfung im Kern ohne automatische > 2,5 t-Geltungsbereichsprüfung). */
+   Pin-Nachzug 2026-12-27 (W30): Scope-/Entwurfshinweis-Abgleich in agb.html (§ 5 Entwurfshinweis ohne interne Kennung B-17), branchen.html und preise.html (ambulante_pflege: Schicht-/Tourenrahmenplanung ohne Patienten-Klardaten, Fachkraftquote betrieblich konfigurierbar; logistik: Tachograf-Prüfung im Kern ohne automatische > 2,5 t-Geltungsbereichsprüfung). */
 const Z5_TEXT_SHA = {
   "impressum.html": "aabde578f9b48ecb701c581eafa7639cbebf0e3d24a3f20dfefb10747e28cd8a",
   "datenschutz.html": "be3ded7d6eeb3653bb1d1d4d0096ffe9d35506bc77607ac16e1db3b8f571a965",
-  "agb.html": "53806bfdcd18d145264af1f0b5b1e316924bcbe2c1792f7bd88411247e5c6cac",
+  "agb.html": "1ad5ec0634d129a530a575e15a6cbd133d0e846caa9e4921b98fab50d953660a",
   "barrierefreiheit.html": "6a9e2cdc388b76d9768ed4779b862746f4d5294be72d741382d3c1cd2b82b426",
   "kontakt.html": "3bfad8200611beea499770a3197fee2130b81b364da98a7dc52497ec3e411df4",
   "sicherheit.html": "65f7dde839a117b51743d84cf7681a2f7b9f1689dbf901773235e46eac9f0936",
@@ -118,11 +118,11 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
    Pin-Nachzug 2026-12-24 (Bundle-V): datenschutz.html (§ 2 Caddy-Vorlage/Hosting-Protokolle, § 6 reale Speicher-Schlüssel).
    Pin-Nachzug 2026-12-25 (P31-W09): datenschutz.html (§ 2 Caddy-/Zugriffsdaten-Abgleich, § 3 Consent Mode V2 Basic Signale & Speicher-Typen).
    Pin-Nachzug 2026-12-26 (SURGE-W133): Footer Rechtliches „AV-Vertrag (AVV)“ / Hilfe „AV-Unterlagen“ & AVV-Verlinkung in datenschutz.html (§§ 5, 6; Rechtstextwortlaut unverändert).
-   Pin-Nachzug 2026-12-27 (W30): agb.html § 5 ergänzt um Entwurfshinweis zu B-17 (analog rechtliches/agb.md:63). */
+   Pin-Nachzug 2026-12-27 (W30): agb.html § 5 ergänzt um Entwurfshinweis zu Laufzeit/Kündigungsfrist (ohne interne Kennung B-17). */
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
   "impressum.html": "11b4f57161a0c41bb1cd46e442702b331cefa9f179b1a2628d3c7505e2dc8ce3",
   "datenschutz.html": "6a1c758432e1f83fb91415460c036b47511237355b814dbe7a2dc0b0c5bb8459",
-  "agb.html": "3f30da10863660bf2ed16fede5c22dc630ed3098878439a22a1820ce85e11fe3",
+  "agb.html": "496866eec6cf4740ba567cf075bcfff36487dc9c133e5726e6715c48131b9e25",
   "barrierefreiheit.html": "4baad4b2f3b901c159b2c511925bcec4b6a2d40402be42f754ea233bc0509324",
 };
 const ohneHinweisBand = (html) => html.replace(/<aside\b[^>]*class="hinweis-band"[^>]*>[\s\S]*?<\/aside>/gi, "");
