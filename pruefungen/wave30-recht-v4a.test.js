@@ -33,8 +33,10 @@ import {
 import {
   SEPA_AUTO_EINZUG_ERLAUBT,
   SEPA_FEHLERCODES,
+  SEPA_MANDAT_INAKTIV_ABLAUF_MONATE,
   SYNTHETISCHE_TEST_IBANS,
   SYNTHETISCHE_TEST_GLAEUBIGER_IDS,
+  mandatInaktivAbgelaufen,
   sepaPain008VorschauXml,
   sepaPain008BatchVorschauXml,
   sepaPain008StrukturPruefen,
@@ -224,9 +226,69 @@ describe("Wave 30 / ID 65 — Rechnungsausgang (§ 14, § 14b, § 14c, § 19, §
     // Fehlende Pflichtfelder bei > 250 € (nicht Kleinbetragsrechnung)
     const rLeer = ustg14PflichtfelderPruefen({ netto: 300, steuer: 57, brutto: 357, steuersatz: 19 });
     expect(rLeer.ok).toBe(false);
+    expect(rLeer.konformFuerProduktion).toBe(false);
     expect(rLeer.istKleinbetragsrechnung).toBe(false);
+    expect(rLeer.eRechnungPflicht).toBeNull();
     expect(rLeer.fehlend.some((f) => f.includes("§ 14 Abs. 4 Nr. 2 UStG"))).toBe(true);
     expect(rLeer.fehlend.some((f) => f.includes("§ 14 Abs. 4 Nr. 6 UStG"))).toBe(true);
+
+    // 2027-Grenzen: fehlender / negativer / NaN-Vorjahresumsatz fail-closed (eRechnungPflicht: null)
+    for (const opt of [
+      {},
+      { jahr: 2027 },
+      { jahr: 2027, istErechnung: true },
+      { jahr: 2027, vorjahresUmsatzEuro: -1 },
+      { jahr: 2027, vorjahresUmsatzEuro: Number.NaN },
+    ]) {
+      const rUnklar = ustg14PflichtfelderPruefen(rechnungBasis(), opt);
+      expect(rUnklar.ok).toBe(true);
+      expect(rUnklar.eRechnungPflicht).toBeNull();
+      expect(rUnklar.konformFuerProduktion).toBe(false);
+    }
+
+    // Exakte 800.000-EUR-Schwelle: 800000 -> befreit, 800000.01 -> E-Rechnungspflicht
+    const r800k = ustg14PflichtfelderPruefen(rechnungBasis(), { vorjahresUmsatzEuro: 800000, jahr: 2027 });
+    expect(r800k.eRechnungPflicht).toBe(false);
+    expect(r800k.konformFuerProduktion).toBe(true);
+    const r800kPlus = ustg14PflichtfelderPruefen(rechnungBasis(), { vorjahresUmsatzEuro: 800000.01, jahr: 2027 });
+    expect(r800kPlus.eRechnungPflicht).toBe(true);
+    expect(r800kPlus.konformFuerProduktion).toBe(false);
+
+    // Ungültiges Datum / abweichendes opt.jahr / unbekannte art / Vorzeichenfehler
+    const rOhneDatum = ustg14PflichtfelderPruefen(rechnungBasis({ datum: undefined }), { vorjahresUmsatzEuro: 100000 });
+    expect(rOhneDatum.ok).toBe(false);
+    expect(rOhneDatum.eRechnungPflicht).toBeNull();
+    expect(rOhneDatum.konformFuerProduktion).toBe(false);
+
+    const rJahrMismatch = ustg14PflichtfelderPruefen(rechnungBasis({ datum: "2028-01-10" }), { jahr: 2027, vorjahresUmsatzEuro: 100000 });
+    expect(rJahrMismatch.ok).toBe(false);
+    expect(rJahrMismatch.eRechnungPflicht).toBeNull();
+    expect(rJahrMismatch.konformFuerProduktion).toBe(false);
+
+    const rArtUnbekannt = ustg14PflichtfelderPruefen(rechnungBasis({ art: "gutschrift" }), { vorjahresUmsatzEuro: 100000 });
+    expect(rArtUnbekannt.ok).toBe(false);
+    expect(rArtUnbekannt.konformFuerProduktion).toBe(false);
+
+    const rRechNeg = ustg14PflichtfelderPruefen(
+      rechnungBasis({ art: "rechnung", netto: -100, steuer: -19, brutto: -119 }),
+      { vorjahresUmsatzEuro: 100000 },
+    );
+    expect(rRechNeg.ok).toBe(false);
+    expect(rRechNeg.konformFuerProduktion).toBe(false);
+
+    const rStornoPos = ustg14PflichtfelderPruefen(
+      rechnungBasis({ art: "storno", bezug: "R-2027-000", netto: 100, steuer: 19, brutto: 119 }),
+      { vorjahresUmsatzEuro: 100000 },
+    );
+    expect(rStornoPos.ok).toBe(false);
+    expect(rStornoPos.konformFuerProduktion).toBe(false);
+
+    const rStornoOk = ustg14PflichtfelderPruefen(
+      rechnungBasis({ art: "storno", bezug: "R-2027-000", netto: -100, steuer: -19, brutto: -119 }),
+      { vorjahresUmsatzEuro: 100000 },
+    );
+    expect(rStornoOk.ok).toBe(true);
+    expect(rStornoOk.konformFuerProduktion).toBe(true);
   });
 });
 
@@ -321,7 +383,34 @@ describe("Wave 30 / ID 66 — SEPA pain.008 Creditor-Allowlist, Batch-Generator 
     expect(batch.buchungAktiv).toBe(false);
     expect(batch.autoEinzugErlaubt).toBe(false);
     expect(batch.xml).toContain("<Othr><Id>NOTPROVIDED</Id></Othr>");
+    expect(batch.xml).toContain('Ccy="EUR"');
+    expect(batch.xml).toContain("&amp;");
+    expect(batch.xml).toContain("&lt;Test&gt;");
+    expect(batch.xml).toContain("&lt;Basis&gt;");
+    expect(batch.xml).toContain("&quot;West&quot;");
+    expect(batch.xml).not.toContain("<Test>");
+    expect(batch.xml).not.toContain("<Basis>");
     expect(batch.migrationsHinweis).toContain("pain.008.001.08");
+
+    // 36-Monats-Ablauf (EPC-Regelwerk) direkt und im Batch-Generator
+    expect(SEPA_MANDAT_INAKTIV_ABLAUF_MONATE).toBe(36);
+    expect(mandatInaktivAbgelaufen("2024-01-15", "2027-01-15")).toBe(false);
+    expect(mandatInaktivAbgelaufen("2024-01-15", "2027-01-16")).toBe(true);
+    const abgelaufenBatch = sepaPain008BatchVorschauXml({
+      nurSynthetischeVorschau: true,
+      nachrichtenId: "MSG-W30-BATCH-EXP",
+      zahlungsInfoId: "PMT-W30-BATCH-EXP",
+      erstellungsZeitIso: "2026-12-27T10:00:00Z",
+      faelligkeitsDatum: "2027-01-16",
+      glaeubigerName: "Synth Anbieter",
+      glaeubigerIban: SYNTH_IBAN_1,
+      glaeubigerBic: "COBADEFFXXX",
+      glaeubigerId: SYNTH_GLAEUBIGER,
+      transaktionen: [
+        { endeZuEndeId: "E2E-EXP-01", mandatReferenz: "M-EXP-01", unterschriftsDatum: "2024-01-15", betragCent: 100, schuldnerName: "A", schuldnerIban: SYNTH_IBAN_2 },
+      ],
+    });
+    expect(abgelaufenBatch).toMatchObject({ ok: false, code: SEPA_FEHLERCODES.MANDAT_NICHT_AKTIV });
 
     const pruef = sepaPain008StrukturPruefen(batch.xml);
     expect(pruef.ok).toBe(true);
@@ -348,14 +437,73 @@ describe("Wave 30 / ID 66 — SEPA pain.008 Creditor-Allowlist, Batch-Generator 
     });
     expect(dup).toMatchObject({ ok: false, code: SEPA_FEHLERCODES.IDEMPOTENZ_KONFLIKT });
 
-    // Manipulierte CtrlSum, NbOfTxs und XXE werden erkannt
+    // Manipulierte CtrlSum, NbOfTxs, Ccy und XXE/DTD/Stylesheet werden erkannt
     const tamperSum = batch.xml.replace("<CtrlSum>402.22</CtrlSum>", "<CtrlSum>402.21</CtrlSum>");
     expect(sepaPain008StrukturPruefen(tamperSum).ok).toBe(false);
     const tamperNb = batch.xml.replace("<NbOfTxs>2</NbOfTxs>", "<NbOfTxs>3</NbOfTxs>");
     expect(sepaPain008StrukturPruefen(tamperNb).ok).toBe(false);
-    const xxe = `<!DOCTYPE foo [<!ENTITY xxe "bad">]>${batch.xml}`;
-    expect(sepaPain008StrukturPruefen(xxe).maengel.some((m) => m.includes("XXE"))).toBe(true);
-    const v08 = batch.xml.replace("pain.008.001.02", "pain.008.001.08");
+    const tamperCcy = batch.xml.replace('Ccy="EUR"', 'Ccy="USD"');
+    expect(sepaPain008StrukturPruefen(tamperCcy).ok).toBe(false);
+    for (const prefix of [
+      '<!DOCTYPE foo [<!ENTITY xxe "bad">]>',
+      "<!ATTLIST foo bar CDATA #IMPLIED>",
+      "<!ELEMENT foo ANY>",
+      '<!NOTATION gif SYSTEM "gif">',
+      '<?xml-stylesheet type="text/xsl" href="evil.xsl"?>',
+    ]) {
+      const resXxe = sepaPain008StrukturPruefen(`${prefix}${batch.xml}`);
+      expect(resXxe.ok).toBe(false);
+      expect(resXxe.maengel.some((m) => m.includes("XXE"))).toBe(true);
+    }
+
+    // Wiederholte Aufrufe mit XML-1.0-Steuerzeichen (\u0001) dürfen keinen /g-lastIndex-Bypass haben
+    const ctrlXml = batch.xml.replace("RE-2027-02", "RE-2027\u0001-02");
+    for (let i = 0; i < 3; i++) {
+      const resCtrl = sepaPain008StrukturPruefen(ctrlXml);
+      expect(resCtrl.ok).toBe(false);
+      expect(resCtrl.maengel.some((m) => m.includes("XML-1.0-Steuerzeichen"))).toBe(true);
+    }
+
+    // Doppelte EndToEndId im Strukturprüfer
+    const dupXml = batch.xml.replace("E2E-W30-B-02", "E2E-W30-B-01");
+    const resDup = sepaPain008StrukturPruefen(dupXml);
+    expect(resDup.ok).toBe(false);
+    expect(resDup.maengel.some((m) => m.includes("Doppelte EndToEndId"))).toBe(true);
+
+    // Namespace-Verankerung am <Document>-Root & schließendes </Document>
+    const nsSpoof = batch.xml
+      .replace(
+        '<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.008.001.02">',
+        '<Document xmlns="urn:example:invalid"><!-- xmlns="urn:iso:std:iso:20022:tech:xsd:pain.008.001.02" -->',
+      );
+    expect(sepaPain008StrukturPruefen(nsSpoof).ok).toBe(false);
+    const ohneClose = batch.xml.replace("</Document>", "");
+    expect(sepaPain008StrukturPruefen(ohneClose).ok).toBe(false);
+
+    // Doppelte NbOfTxs/CtrlSum, Whitespace-only IDs/Namen, Rand-Whitespace in Beträgen
+    expect(sepaPain008StrukturPruefen(batch.xml.replace("<NbOfTxs>2</NbOfTxs>", "<NbOfTxs>2</NbOfTxs><NbOfTxs>2</NbOfTxs>")).ok).toBe(false);
+    expect(sepaPain008StrukturPruefen(batch.xml.replace("<CtrlSum>402.22</CtrlSum>", "<CtrlSum>402.22</CtrlSum><CtrlSum>402.22</CtrlSum>")).ok).toBe(false);
+    expect(sepaPain008StrukturPruefen(batch.xml.replace("<CtrlSum>402.22</CtrlSum>", "<CtrlSum> 402.22 </CtrlSum>")).ok).toBe(false);
+    expect(sepaPain008StrukturPruefen(batch.xml.replace('<InstdAmt Ccy="EUR">105.91</InstdAmt>', '<InstdAmt Ccy="EUR"> 105.91 </InstdAmt>')).ok).toBe(false);
+    expect(sepaPain008StrukturPruefen(batch.xml.replace("MREF-W30-B-01", "   ")).ok).toBe(false);
+    expect(sepaPain008StrukturPruefen(batch.xml.replace("Klinik Nord &amp; Partner", "   ")).ok).toBe(false);
+    expect(sepaPain008StrukturPruefen(batch.xml.replace("MSG-W30-BATCH-01", "   ")).ok).toBe(false);
+
+    // Ungültiges Kalenderdatum (DtOfSgntr) und ungültige IBAN-MOD-97
+    expect(sepaPain008StrukturPruefen(batch.xml.replace("<DtOfSgntr>2026-12-01</DtOfSgntr>", "<DtOfSgntr>2026-02-30</DtOfSgntr>")).ok).toBe(false);
+    expect(sepaPain008StrukturPruefen(batch.xml.replace(SYNTH_IBAN_2, "DE12500105170648489891")).ok).toBe(false);
+
+    // Größenlimit (> 5 MB)
+    const riesigXml = `${batch.xml}${" ".repeat(5 * 1024 * 1024)}`;
+    expect(sepaPain008StrukturPruefen(riesigXml).ok).toBe(false);
+
+    // pain.008.001.08 mit optionalem <PstlAdr> in <Dbtr> bleibt gültig
+    const v08 = batch.xml
+      .replace("pain.008.001.02", "pain.008.001.08")
+      .replace(
+        "<Dbtr><Nm>Klinik Nord &amp; Partner</Nm></Dbtr>",
+        "<Dbtr><Nm>Klinik Nord &amp; Partner</Nm><PstlAdr><StrtNm>Beispielweg</StrtNm><TwnNm>Frankfurt</TwnNm><Ctry>DE</Ctry></PstlAdr></Dbtr>",
+      );
     const pruef08 = sepaPain008StrukturPruefen(v08);
     expect(pruef08.ok).toBe(true);
     expect(pruef08.schemaVersion).toBe("pain.008.001.08");

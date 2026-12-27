@@ -1223,6 +1223,8 @@ export function mandatInaktivAbgelaufen(ankerDatum, stichtag, monate = SEPA_MAND
 
 // eslint-disable-next-line no-control-regex
 const XML10_VERBOTEN_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+// Separates zustandsfreies Muster ohne /g-Flag für .test()-Prüfungen (kein lastIndex-Bypass).
+const XML10_VERBOTEN_TEST_RE = new RegExp(XML10_VERBOTEN_RE.source);
 
 /**
  * Bereinigt unzulässige XML-1.0-Steuerzeichen, Nichtzeichen und ungepaarte
@@ -1633,16 +1635,50 @@ ${txBloecke.join("\n")}
   };
 }
 
-function isoBetragZuCent(roh) {
-  if (typeof roh !== "string" || !/^\d{1,12}\.\d{2}$/.test(roh.trim())) return null;
-  const [e, c] = roh.trim().split(".");
-  return Number(e) * 100 + Number(c);
+const SEPA_XML_MAX_BYTES = 5 * 1024 * 1024; // 5 MiB Schutzgrenze vor Regex-/matchAll-Verarbeitung
+
+function isoBetragZuCentBigInt(roh) {
+  if (typeof roh !== "string" || !/^\d{1,12}\.\d{2}$/.test(roh)) return null;
+  const [e, c] = roh.split(".");
+  return BigInt(e) * 100n + BigInt(c);
+}
+
+function xmlOhneRandKommentare(xml) {
+  let start = xml.startsWith("\uFEFF") ? 1 : 0;
+  const len = xml.length;
+  while (start < len && /\s/.test(xml[start])) start++;
+  if (xml.startsWith("<?xml", start) && (start + 5 === len || /[\s?]/.test(xml[start + 5]))) {
+    const ende = xml.indexOf("?>", start + 5);
+    if (ende !== -1) start = ende + 2;
+  }
+  while (start < len) {
+    while (start < len && /\s/.test(xml[start])) start++;
+    if (xml.startsWith("<!--", start)) {
+      const ende = xml.indexOf("-->", start + 4);
+      if (ende === -1) break;
+      start = ende + 3;
+    } else {
+      break;
+    }
+  }
+  let end = len;
+  while (end > start) {
+    while (end > start && /\s/.test(xml[end - 1])) end--;
+    if (end - start >= 3 && xml.slice(end - 3, end) === "-->") {
+      const komStart = xml.lastIndexOf("<!--", end - 3);
+      if (komStart < start) break;
+      end = komStart;
+    } else {
+      break;
+    }
+  }
+  return xml.slice(start, end);
 }
 
 /**
  * Reine Struktur- und Prüfsummenprüfung für ISO-20022-SEPA-Lastschrift-XML
  * (`pain.008.001.02` und `pain.008.001.08`). Verhindert XXE-Konstrukte und prüft
- * `NbOfTxs`, `CtrlSum`, Pflichtknoten sowie `Ccy="EUR"`.
+ * `NbOfTxs`, `CtrlSum`, Pflichtknoten, Datum/IBAN sowie `Ccy="EUR"`.
  * @param {unknown} xml
  */
 export function sepaPain008StrukturPruefen(xml) {
@@ -1651,42 +1687,110 @@ export function sepaPain008StrukturPruefen(xml) {
   if (typeof xml !== "string" || xml.trim() === "") {
     return { ok: false, schemaVersion: null, anzahl: 0, ctrlSumCent: null, maengel: ["XML fehlt oder ist leer."], hinweise };
   }
-  if (XML10_VERBOTEN_RE.test(xml)) {
+  if (xml.length > SEPA_XML_MAX_BYTES || Buffer.byteLength(xml, "utf8") > SEPA_XML_MAX_BYTES) {
+    return {
+      ok: false,
+      schemaVersion: null,
+      anzahl: 0,
+      ctrlSumCent: null,
+      maengel: ["XML überschreitet die zulässige Maximalgröße von 5 MB."],
+      hinweise,
+    };
+  }
+  if (XML10_VERBOTEN_TEST_RE.test(xml)) {
     maengel.push("XML enthält unzulässige XML-1.0-Steuerzeichen oder Surrogate.");
   }
-  if (/<!(?:DOCTYPE|ENTITY)/i.test(xml)) {
-    maengel.push("Unzulässige DTD-/ENTITY-Deklaration im XML (XXE-Schutz).");
+  if (/<!(?:DOCTYPE|ENTITY|ATTLIST|ELEMENT|NOTATION)\b|<\?xml-stylesheet\b/i.test(xml)) {
+    maengel.push("Unzulässige DTD-/ENTITY-/Stylesheet-Deklaration im XML (XXE-Schutz).");
   }
 
+  const ohneRand = xmlOhneRandKommentare(xml);
+  const docOpenMatch = /^<Document(?:\s([^>]*))?>/.exec(ohneRand);
+  let docContent = "";
   let schemaVersion = null;
-  if (xml.includes(`xmlns="${PAIN008_NS_2009}"`)) {
-    schemaVersion = "pain.008.001.02";
-    hinweise.push(PAIN008_MIGRATION_HINWEIS);
-  } else if (xml.includes(`xmlns="${PAIN008_NS_2019}"`)) {
-    schemaVersion = "pain.008.001.08";
+  if (!docOpenMatch) {
+    maengel.push("Wurzelknoten <Document> fehlt oder ist ungültig.");
   } else {
-    maengel.push("Ungültiger oder fehlender pain.008-Namespace.");
+    const docAttrs = docOpenMatch[1] ?? "";
+    const xmlnsMatches = [...docAttrs.matchAll(/(?:^|\s)xmlns\s*=\s*(?:"([^"]*)"|'([^']*)')/g)];
+    if (xmlnsMatches.length !== 1) {
+      maengel.push("Ungültiger oder fehlender pain.008-Namespace am Document-Wurzelknoten.");
+    } else {
+      const ns = xmlnsMatches[0][1] ?? xmlnsMatches[0][2];
+      if (ns === PAIN008_NS_2009) {
+        schemaVersion = "pain.008.001.02";
+        hinweise.push(PAIN008_MIGRATION_HINWEIS);
+      } else if (ns === PAIN008_NS_2019) {
+        schemaVersion = "pain.008.001.08";
+      } else {
+        maengel.push("Ungültiger oder fehlender pain.008-Namespace am Document-Wurzelknoten.");
+      }
+    }
+    if (!ohneRand.endsWith("</Document>")) {
+      maengel.push("Schließendes </Document>-Element fehlt oder ist ungültig.");
+    } else {
+      docContent = ohneRand.slice(docOpenMatch[0].length, -"</Document>".length);
+      if (/<\/?Document[\s>]/i.test(docContent)) {
+        maengel.push("Genau ein Document-Wurzelknoten erforderlich.");
+      }
+    }
   }
 
-  const grpMatches = [...xml.matchAll(/<GrpHdr>([\s\S]*?)<\/GrpHdr>/g)];
-  const pmtMatches = [...xml.matchAll(/<PmtInf>([\s\S]*?)<\/PmtInf>/g)];
+  const grpMatches = [...docContent.matchAll(/<GrpHdr>([\s\S]*?)<\/GrpHdr>/g)];
+  const pmtMatches = [...docContent.matchAll(/<PmtInf>([\s\S]*?)<\/PmtInf>/g)];
   if (grpMatches.length !== 1) maengel.push("Genau ein GrpHdr-Block erforderlich.");
   if (pmtMatches.length !== 1) maengel.push("Genau ein PmtInf-Block erforderlich.");
 
   const grp = grpMatches.length === 1 ? grpMatches[0][1] : "";
   const pmt = pmtMatches.length === 1 ? pmtMatches[0][1] : "";
 
-  const grpNb = /<NbOfTxs>(\d+)<\/NbOfTxs>/.exec(grp)?.[1] ?? null;
-  const grpSum = isoBetragZuCent(/<CtrlSum>([^<]+)<\/CtrlSum>/.exec(grp)?.[1] ?? "");
-  const pmtNb = /<NbOfTxs>(\d+)<\/NbOfTxs>/.exec(pmt)?.[1] ?? null;
-  const pmtSum = isoBetragZuCent(/<CtrlSum>([^<]+)<\/CtrlSum>/.exec(pmt)?.[1] ?? "");
+  for (const [label, re] of [
+    ["GrpHdr/MsgId", /<MsgId>([^<]*)<\/MsgId>/g],
+    ["GrpHdr/InitgPty/Nm", /<InitgPty>\s*<Nm>([^<]*)<\/Nm>/g],
+  ]) {
+    const hits = [...grp.matchAll(re)];
+    if (hits.some((h) => h[1].trim() === "")) {
+      maengel.push(`${label} darf nicht leer oder nur Leerzeichen sein.`);
+    }
+  }
+  for (const [label, re] of [
+    ["PmtInf/PmtInfId", /<PmtInfId>([^<]*)<\/PmtInfId>/g],
+    ["PmtInf/Cdtr/Nm", /<Cdtr>\s*<Nm>([^<]*)<\/Nm>/g],
+  ]) {
+    const hits = [...pmt.matchAll(re)];
+    if (hits.some((h) => h[1].trim() === "")) {
+      maengel.push(`${label} darf nicht leer oder nur Leerzeichen sein.`);
+    }
+  }
+
+  const grpNbMatches = [...grp.matchAll(/<NbOfTxs>([^<]*)<\/NbOfTxs>/g)];
+  const grpSumMatches = [...grp.matchAll(/<CtrlSum>([^<]*)<\/CtrlSum>/g)];
+  const pmtNbMatches = [...pmt.matchAll(/<NbOfTxs>([^<]*)<\/NbOfTxs>/g)];
+  const pmtSumMatches = [...pmt.matchAll(/<CtrlSum>([^<]*)<\/CtrlSum>/g)];
+
+  if (grpNbMatches.length !== 1) maengel.push("GrpHdr muss genau ein NbOfTxs-Element enthalten.");
+  if (grpSumMatches.length !== 1) maengel.push("GrpHdr muss genau ein CtrlSum-Element enthalten.");
+  if (pmtNbMatches.length !== 1) maengel.push("PmtInf muss genau ein NbOfTxs-Element enthalten.");
+  if (pmtSumMatches.length !== 1) maengel.push("PmtInf muss genau ein CtrlSum-Element enthalten.");
+
+  const grpNbStr = grpNbMatches.length === 1 ? grpNbMatches[0][1] : null;
+  const grpNb = grpNbStr !== null && /^(?:0|[1-9]\d*)$/.test(grpNbStr) ? BigInt(grpNbStr) : null;
+  const grpSum = grpSumMatches.length === 1 ? isoBetragZuCentBigInt(grpSumMatches[0][1]) : null;
+  const pmtNbStr = pmtNbMatches.length === 1 ? pmtNbMatches[0][1] : null;
+  const pmtNb = pmtNbStr !== null && /^(?:0|[1-9]\d*)$/.test(pmtNbStr) ? BigInt(pmtNbStr) : null;
+  const pmtSum = pmtSumMatches.length === 1 ? isoBetragZuCentBigInt(pmtSumMatches[0][1]) : null;
 
   const txMatches = [...pmt.matchAll(/<DrctDbtTxInf>([\s\S]*?)<\/DrctDbtTxInf>/g)];
   const anzahl = txMatches.length;
+  const anzahlBig = BigInt(anzahl);
 
   if (anzahl === 0) maengel.push("Keine DrctDbtTxInf-Transaktionen vorhanden.");
-  if (grpNb === null || Number(grpNb) !== anzahl) maengel.push("GrpHdr/NbOfTxs stimmt nicht mit der Transaktionsanzahl überein.");
-  if (pmtNb === null || Number(pmtNb) !== anzahl) maengel.push("PmtInf/NbOfTxs stimmt nicht mit der Transaktionsanzahl überein.");
+  if (grpNbMatches.length === 1 && (grpNb === null || grpNb !== anzahlBig)) {
+    maengel.push("GrpHdr/NbOfTxs stimmt nicht mit der Transaktionsanzahl überein.");
+  }
+  if (pmtNbMatches.length === 1 && (pmtNb === null || pmtNb !== anzahlBig)) {
+    maengel.push("PmtInf/NbOfTxs stimmt nicht mit der Transaktionsanzahl überein.");
+  }
 
   if (!/<PmtMtd>DD<\/PmtMtd>/.test(pmt)) maengel.push("PmtMtd muss DD sein.");
   if (!/<SvcLvl>\s*<Cd>SEPA<\/Cd>\s*<\/SvcLvl>/.test(pmt)) maengel.push("SvcLvl/Cd muss SEPA sein.");
@@ -1696,34 +1800,68 @@ export function sepaPain008StrukturPruefen(xml) {
   const seqCd = /<SeqTp>([^<]+)<\/SeqTp>/.exec(pmt)?.[1];
   if (!SEPA_SEQUENZTYPEN.includes(seqCd)) maengel.push("SeqTp muss FRST, RCUR, OOFF oder FNAL sein.");
 
-  let txSumCent = 0;
+  let txSumCent = 0n;
+  const geseheneE2e = new Set();
   for (let i = 0; i < txMatches.length; i++) {
     const tx = txMatches[i][1];
-    const amt = isoBetragZuCent(/<InstdAmt Ccy="EUR">([^<]+)<\/InstdAmt>/.exec(tx)?.[1] ?? "");
-    if (amt === null || amt <= 0) {
+    const amtMatches = [...tx.matchAll(/<InstdAmt Ccy="EUR">([^<]*)<\/InstdAmt>/g)];
+    const amt = amtMatches.length === 1 ? isoBetragZuCentBigInt(amtMatches[0][1]) : null;
+    if (amt === null || amt <= 0n) {
       maengel.push(`DrctDbtTxInf[${i}]: InstdAmt mit Ccy="EUR" fehlt oder ist ungültig.`);
     } else {
       txSumCent += amt;
     }
-    for (const [label, re] of [
-      ["EndToEndId", /<EndToEndId>[^<]+<\/EndToEndId>/],
-      ["MndtId", /<MndtId>[^<]+<\/MndtId>/],
-      ["DtOfSgntr", /<DtOfSgntr>\d{4}-\d{2}-\d{2}<\/DtOfSgntr>/],
-      ["Dbtr/Nm", /<Dbtr>\s*<Nm>[^<]+<\/Nm>\s*<\/Dbtr>/],
-      ["DbtrAcct/IBAN", /<DbtrAcct>\s*<Id>\s*<IBAN>[A-Z0-9]+<\/IBAN>\s*<\/Id>\s*<\/DbtrAcct>/],
-    ]) {
-      if (!re.test(tx)) maengel.push(`DrctDbtTxInf[${i}]: Pflichtfeld ${label} fehlt oder ist ungültig.`);
+
+    const e2eMatches = [...tx.matchAll(/<EndToEndId>([^<]*)<\/EndToEndId>/g)];
+    const e2eId = e2eMatches.length === 1 ? e2eMatches[0][1].trim() : "";
+    if (!e2eId) {
+      maengel.push(`DrctDbtTxInf[${i}]: Pflichtfeld EndToEndId fehlt oder ist ungültig.`);
+    } else if (geseheneE2e.has(e2eId)) {
+      maengel.push(`DrctDbtTxInf[${i}]: Doppelte EndToEndId gefunden.`);
+    } else {
+      geseheneE2e.add(e2eId);
+    }
+
+    const mndtMatches = [...tx.matchAll(/<MndtId>([^<]*)<\/MndtId>/g)];
+    if (mndtMatches.length !== 1 || mndtMatches[0][1].trim() === "") {
+      maengel.push(`DrctDbtTxInf[${i}]: Pflichtfeld MndtId fehlt oder ist ungültig.`);
+    }
+
+    const dtMatches = [...tx.matchAll(/<DtOfSgntr>([^<]*)<\/DtOfSgntr>/g)];
+    if (dtMatches.length !== 1 || !datumGueltig(dtMatches[0][1])) {
+      maengel.push(`DrctDbtTxInf[${i}]: Pflichtfeld DtOfSgntr fehlt oder ist kein gültiges Kalenderdatum.`);
+    }
+
+    const dbtrMatches = [...tx.matchAll(/<Dbtr>([\s\S]*?)<\/Dbtr>/g)];
+    const dbtrNmMatch = dbtrMatches.length === 1
+      ? /^\s*<Nm>([^<]+)<\/Nm>\s*(?:<PstlAdr>[\s\S]*?<\/PstlAdr>\s*)?$/.exec(dbtrMatches[0][1])
+      : null;
+    if (!dbtrNmMatch || dbtrNmMatch[1].trim() === "") {
+      maengel.push(`DrctDbtTxInf[${i}]: Pflichtfeld Dbtr/Nm fehlt oder ist ungültig.`);
+    }
+
+    const ibanMatches = [...tx.matchAll(/<DbtrAcct>\s*<Id>\s*<IBAN>([^<]*)<\/IBAN>\s*<\/Id>\s*<\/DbtrAcct>/g)];
+    const ibanRoh = ibanMatches.length === 1 ? ibanMatches[0][1] : "";
+    if (!/^[A-Z0-9]+$/.test(ibanRoh) || !ibanNormalisieren(ibanRoh)) {
+      maengel.push(`DrctDbtTxInf[${i}]: Pflichtfeld DbtrAcct/IBAN fehlt oder ist ungültig.`);
     }
   }
 
-  if (grpSum === null || grpSum !== txSumCent) maengel.push("GrpHdr/CtrlSum stimmt nicht mit der Summe der InstdAmt-Beträge überein.");
-  if (pmtSum === null || pmtSum !== txSumCent) maengel.push("PmtInf/CtrlSum stimmt nicht mit der Summe der InstdAmt-Beträge überein.");
+  if (grpSumMatches.length === 1 && (grpSum === null || grpSum !== txSumCent)) {
+    maengel.push("GrpHdr/CtrlSum stimmt nicht mit der Summe der InstdAmt-Beträge überein.");
+  }
+  if (pmtSumMatches.length === 1 && (pmtSum === null || pmtSum !== txSumCent)) {
+    maengel.push("PmtInf/CtrlSum stimmt nicht mit der Summe der InstdAmt-Beträge überein.");
+  }
+  if (txSumCent > BigInt(Number.MAX_SAFE_INTEGER)) {
+    maengel.push("Gesamtsumme der InstdAmt-Beträge überschreitet den sicheren Wertebereich.");
+  }
 
   return {
     ok: maengel.length === 0,
     schemaVersion,
     anzahl,
-    ctrlSumCent: maengel.length === 0 ? txSumCent : null,
+    ctrlSumCent: maengel.length === 0 ? Number(txSumCent) : null,
     maengel,
     hinweise,
   };

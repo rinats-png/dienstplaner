@@ -506,7 +506,12 @@ export function ustg14PflichtfelderPruefen(rechnung, optionen = {}) {
   const kleinunternehmer = bt.kleinunternehmer === true;
   const bruttoBetrag = zahl(rechnung.brutto) ? Math.abs(rechnung.brutto) : null;
   const istKleinbetragsrechnung = bruttoBetrag !== null && bruttoBetrag <= grenze;
-  const rechnungsArt = rechnung.art === "storno" ? "storno" : "rechnung";
+  const rohArt = rechnung.art === undefined ? "rechnung" : rechnung.art;
+  const artGueltig = rohArt === "rechnung" || rohArt === "storno";
+  const rechnungsArt = artGueltig ? rohArt : null;
+  if (!artGueltig) {
+    fehlend.push("art (nur rechnung oder storno zulässig)");
+  }
 
   const pruefePflichtText = (feldName, wert, nrLabel, immer = true) => {
     if (typeof wert !== "string" || wert.trim() === "") {
@@ -587,6 +592,11 @@ export function ustg14PflichtfelderPruefen(rechnung, optionen = {}) {
     if (!fast(rechnung.brutto, rechnung.netto + rechnung.steuer) || !fast(rechnung.steuer, rundeSteuer(rechnung.netto, rechnung.steuersatz))) {
       fehlend.push("summenabgleich (§ 14 Abs. 4 Nr. 7-8 UStG)");
     }
+    if (rechnungsArt === "rechnung" && (rechnung.netto < 0 || rechnung.steuer < 0 || rechnung.brutto < 0)) {
+      fehlend.push("vorzeichen (Rechnung darf keine negativen Beträge enthalten; Storno nur als Gegenbuchung)");
+    } else if (rechnungsArt === "storno" && (rechnung.netto > 0 || rechnung.steuer > 0 || rechnung.brutto > 0)) {
+      fehlend.push("vorzeichen (Storno darf keine positiven Beträge enthalten)");
+    }
     if (kleinunternehmer && rechnung.steuersatz !== 0) {
       fehlend.push("steuersatz_kleinunternehmer_0 (§ 19 / § 14c UStG)");
       hinweise.push("Unberechtigter Steuerausweis bei Kleinunternehmerregelung begründet Steuerschuld nach § 14c UStG.");
@@ -603,9 +613,18 @@ export function ustg14PflichtfelderPruefen(rechnung, optionen = {}) {
   }
 
   // § 27 Abs. 38 UStG / § 34a UStDV: E-Rechnungspflicht (B2B Inland)
-  const jahr = Number.isInteger(opt.jahr)
-    ? opt.jahr
-    : (tagGueltig(rechnung.datum) ? Number(rechnung.datum.slice(0, 4)) : 2027);
+  const hatGueltigesDatum = tagGueltig(rechnung.datum);
+  const datumJahr = hatGueltigesDatum ? Number(rechnung.datum.slice(0, 4)) : null;
+  let jahr = datumJahr;
+  if (opt.jahr !== undefined) {
+    if (!Number.isInteger(opt.jahr) || opt.jahr < 1000 || opt.jahr > 9999) {
+      fehlend.push("jahr (ungültiges Jahr in Optionen)");
+      jahr = null;
+    } else if (datumJahr !== null && opt.jahr !== datumJahr) {
+      fehlend.push("jahr (weicht von rechnung.datum ab)");
+      jahr = null;
+    }
+  }
   const vorjahresUmsatz = zahl(opt.vorjahresUmsatzEuro) && opt.vorjahresUmsatzEuro >= 0
     ? opt.vorjahresUmsatzEuro
     : null;
@@ -613,6 +632,9 @@ export function ustg14PflichtfelderPruefen(rechnung, optionen = {}) {
   let eRechnungHinweis = "";
   if (kleinunternehmer) {
     eRechnungHinweis = "§ 34a UStDV: Kleinunternehmer sind von der Ausstellungspflicht für E-Rechnungen dauerhaft befreit (Empfangspflicht gilt seit 01.01.2025).";
+  } else if (jahr === null) {
+    eRechnungPflicht = null;
+    eRechnungHinweis = "§ 27 Abs. 38 UStG: Ohne gültiges Ausstellungsdatum (und konsistentes Jahr) ist die E-Rechnungspflicht nicht prüfbar.";
   } else if (jahr >= 2028) {
     eRechnungPflicht = true;
     eRechnungHinweis = "§ 27 Abs. 38 UStG: Ab 01.01.2028 besteht allgemeine B2B-E-Rechnungspflicht (EN 16931: XRechnung oder ZUGFeRD >= 2.0.1).";
@@ -625,7 +647,7 @@ export function ustg14PflichtfelderPruefen(rechnung, optionen = {}) {
       eRechnungHinweis = "§ 27 Abs. 38 UStG: Vorjahresumsatz 2026 <= 800.000 EUR — Übergangsregelung 2027 (Papier oder PDF mit Empfängerzustimmung) zulässig; ab 01.01.2028 Pflicht.";
     } else {
       eRechnungPflicht = null;
-      eRechnungHinweis = "§ 27 Abs. 38 UStG: Für 2027 hängt die E-Rechnungspflicht vom Vorjahresumsatz 2026 (> 800.000 EUR) ab; ohne Angabe vorab nicht abschließend prüfbar.";
+      eRechnungHinweis = "§ 27 Abs. 38 UStG: Für 2027 hängt die E-Rechnungspflicht vom Vorjahresumsatz 2026 (> 800.000 EUR) ab; ohne gültige Angabe vorab nicht abschließend prüfbar.";
     }
   } else {
     eRechnungHinweis = "Übergangsphase bis 31.12.2026 (Papier oder PDF mit Zustimmung zulässig); Empfangspflicht gilt seit 01.01.2025.";
@@ -645,7 +667,7 @@ export function ustg14PflichtfelderPruefen(rechnung, optionen = {}) {
   const fehlendEindeutig = [...new Set(fehlend)];
   const platzhalterEindeutig = [...new Set(platzhalterGefunden)];
   const ok = fehlendEindeutig.length === 0;
-  const eRechnungOk = eRechnungPflicht !== true || opt.istErechnung === true;
+  const eRechnungOk = eRechnungPflicht === false || (eRechnungPflicht === true && opt.istErechnung === true);
 
   return {
     ok,
