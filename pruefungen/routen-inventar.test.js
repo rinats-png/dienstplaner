@@ -291,6 +291,8 @@ export const INVENTAR = {
   // P31-W17 PSP-Webhook (fail-closed, dunkel ohne CENTRIC_PSP_WEBHOOK_AN=1) & P32-W03 Personalansatz (F10/F14, dunkel ohne CENTRIC_PERSONALANSATZ_AN=true)
   "/api/psp-webhook": ["p31-w17-anker-psp.test.js"],
   "/api/personalansatz": ["p32-w03-ki-f10-f14-nachtlauf.test.js"],
+  // W32-KI-F13 (54-F13, strikt fail-closed hinter PLANERTEXT_AN=false)
+  "/api/planvorschlag-erklaerung": ["wave32-ki-f13.test.js"],
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */
