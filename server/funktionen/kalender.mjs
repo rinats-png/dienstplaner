@@ -184,9 +184,10 @@ const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
    UMSTELLUNG DER ALTFEEDS (W80 F6 [S]; Betreiberentscheidung 04.12.2026 15:00, F6) — dunkel hinter
    CENTRIC_KALENDER_UMSTELLUNG (schalter.mjs); Ist-Stand und Ablauf: docs/acc45/W80-F6-KALENDER-UMSTELLUNG.md
 
-   Altfeed = Eintrag ohne Herkunft (vor WP-24, feedherkunft.mjs). Ab dem Stichtag seines Betriebs (je Betrieb, nie vor
-   dem 01.02.2027) antwortet ein Altfeed wie ein unbekanntes Geheimnis (404) — gelöscht wird nichts, damit nichts
-   rückwirkend verloren geht. Wechselweg: „Neu erzeugen“ (POST /kalender/einrichten) legt einen Feed MIT Herkunft an
+   Altfeed = Eintrag ohne Herkunft (vor WP-24, feedherkunft.mjs). Ab dem Stichtag seines Betriebs (je Betrieb über
+   CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE, nie vor KALENDER_UMSTELLUNG_FRUEHESTENS = 2026-12-25, NEU-3B; ohne Eintrag
+   kein Stichtag, Altfeeds liefern weiter) antwortet ein Altfeed wie ein unbekanntes Geheimnis (404) — gelöscht wird
+   nichts, damit nichts rückwirkend verloren geht. Wechselweg: „Neu erzeugen“ (POST /kalender/einrichten) legt einen Feed MIT Herkunft an
    und widerruft alle eigenen älteren sofort (eigeneFeedsWiderrufen). GET /kalender/umstellung nennt der eigenen
    Person Stichtag und Zahl ihrer Altlinks, der Leitung dazu nur die Zahl im eigenen Betrieb — nie ein Geheimnis,
    einen Hash oder eine Person.
