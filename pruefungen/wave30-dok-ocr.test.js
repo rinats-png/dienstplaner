@@ -378,6 +378,8 @@ describe("Wave 30 (3): PII-Schwärzungs-Kantenfälle (58)", () => {
     expect(vorschau.vorschauZeilen[5]).toContain(`Personalnr: ${SCHWAERZUNG_PLATZHALTER.personalnummer}`);
     expect(vorschau.vorschauZeilen[5]).toContain(SCHWAERZUNG_PLATZHALTER.telefon);
     expect(vorschau.vorschauZeilen[6]).toContain(SCHWAERZUNG_PLATZHALTER.email);
+    expect(vText).not.toContain("[[PERSON-");
+    expect(vText).not.toMatch(/[\uE000\uE001]/);
 
     const direkt = schwaerzeKlarnamenText(
       "anna [at] beispiel.de | anna\u200b@beispiel.de | DE\u200b89 3704 0044 0532 0130 00 | DE89 3704 0044 0532 0130 00 | anna@müller.de | jörg@beispiel.de | Personalnr: 0123-4567 | Tel 030 12345678 | Tim Email | Eva Iban | Jan Telefon",
@@ -385,6 +387,8 @@ describe("Wave 30 (3): PII-Schwärzungs-Kantenfälle (58)", () => {
     );
     expect(direkt.ok).toBe(true);
     expect(direkt.text).not.toMatch(/anna|jörg|jö|müller|3704|0130|0123-4567|030 12345678/i);
+    expect(direkt.text).not.toContain("[[PERSON-");
+    expect(direkt.text).not.toMatch(/[\uE000\uE001]/);
     expect(direkt.text).toContain("[EMAIL]");
     expect(direkt.text).toContain("[IBAN]");
     expect(direkt.text).toContain("Personalnr: [PNR-1]");
@@ -393,6 +397,34 @@ describe("Wave 30 (3): PII-Schwärzungs-Kantenfälle (58)", () => {
     expect(direkt.kategorien.iban).toBe(2);
     expect(direkt.kategorien.telefon).toBe(1);
     expect(direkt.kategorien.personalnummer).toBe(1);
+  });
+
+  it("hält Sentinel-Maskierung kollisionsfrei (>100 Treffer + PNR 100), PUA-verträglich und linear bei \\uE000+Unterstrichen", () => {
+    const personen = [{ id: "p100", vorname: "Klara", nachname: "Kollision", personalnummer: "100" }];
+    const vieleMails = Array.from({ length: 110 }, (_, i) => `u${i}@firma.de`).join(" ");
+    const erg100 = schwaerzeKlarnamenText(`${vieleMails} Klara Kollision PNR 100`, { personen });
+    expect(erg100.ok).toBe(true);
+    expect(erg100.kategorien.email).toBe(110);
+    expect(erg100.kategorien.klarnamen).toBe(1);
+    expect(erg100.kategorien.personalnummer).toBe(1);
+    expect(erg100.text).not.toMatch(/[\uE000\uE001]/);
+    expect(erg100.text).not.toContain("@firma.de");
+    expect(erg100.text).not.toContain("[PERSON-1]\uE001");
+    expect(erg100.text).not.toContain("[PNR-1]\uE001");
+    expect(erg100.text).toContain("[PERSON-1]");
+    expect(erg100.text).toContain("[PNR-1]");
+
+    const literalSentinel = "\uE000\uE010\uE010\uE010\uE001";
+    const ergLit = schwaerzeKlarnamenText(`Start ${literalSentinel} Ende`, { personen });
+    expect(ergLit.ok).toBe(true);
+    expect(ergLit.text).toBe(`Start ${literalSentinel} Ende`);
+
+    const startMs = performance.now();
+    const ergDos = schwaerzeKlarnamenText(`\uE000${"_".repeat(10_000)}`, { personen });
+    const dauerMs = performance.now() - startMs;
+    expect(ergDos.ok).toBe(true);
+    expect(ergDos.text).toBe(`\uE000${"_".repeat(10_000)}`);
+    expect(dauerMs).toBeLessThan(500);
   });
 });
 

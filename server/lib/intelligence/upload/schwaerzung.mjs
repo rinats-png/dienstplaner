@@ -298,19 +298,27 @@ function schwaerzeEinenText(roh, regeln, zust, kategorien) {
     gekuerzt = true;
   }
 
-  let marke = "\uE000";
-  while (text.includes(marke)) marke += "_";
+  /* Literale \uE000 einmalig linear maskieren (O(N)); IDs als PUA-Ziffern \uE010-\uE019
+     kodieren, damit weder pnrMuster (ASCII-Ziffern) noch Namen-Regeln kollidieren. */
+  text = text.replace(/\uE000/g, "\uE000\uE000");
   const geschuetzt = [];
   const schuetze = (wert) => {
     const id = geschuetzt.length;
     geschuetzt.push(wert);
-    return `${marke}${id}\uE001`;
+    const puaId = String(id).replace(/\d/g, (d) => String.fromCharCode(0xe010 + Number(d)));
+    return `\uE000${puaId}\uE001`;
   };
-  const wiederherstellen = (s) => {
-    if (geschuetzt.length === 0) return s;
-    const re = new RegExp(`${regexEscapen(marke)}(\\d+)\\uE001`, "g");
-    return s.replace(re, (_, idx) => geschuetzt[Number(idx)] ?? "");
-  };
+  const wiederherstellen = (s) => s.replace(
+    /\uE000(?:\uE000|([\uE010-\uE019]+)\uE001)/g,
+    (_, puaId) => {
+      if (puaId === undefined) return "\uE000";
+      let idx = 0;
+      for (let i = 0; i < puaId.length; i += 1) {
+        idx = idx * 10 + (puaId.charCodeAt(i) - 0xe010);
+      }
+      return geschuetzt[idx] ?? "";
+    },
+  );
 
   const personPlatzhalter = (schluessel) => {
     let m = zust.personenMap.get(schluessel);
