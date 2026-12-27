@@ -293,6 +293,8 @@ export const INVENTAR = {
   "/api/personalansatz": ["p32-w03-ki-f10-f14-nachtlauf.test.js"],
   // W32-KI-F13 (54-F13, strikt fail-closed hinter PLANERTEXT_AN=false)
   "/api/planvorschlag-erklaerung": ["wave32-ki-f13.test.js"],
+  // W05c / ID 68 (PR #907): WR-4 Status (rein lesend, Betreiber + unbedingte 2FA, 0 Secrets/Rohdaten)
+  "/api/betreiber/wr4/status": ["wave33-wr4-status.test.js"],
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */

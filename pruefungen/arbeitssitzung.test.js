@@ -671,7 +671,8 @@ describe("Jeder produktive Zugriffspfad prüft mit", () => {
     /* PB-29 (24.12.2026): mitbestimmung.mjs liest die Sitzung über arbeitssitzungLesen. */
     /* BE-12 / F7B (24.12.2026): altplan-upload.mjs, lagerwellen.mjs, revierkontrolle.mjs, tourenplan.mjs und wechselschicht.mjs lesen über arbeitssitzungLesen. */
     /* PB-35 (25.12.2026): branchenregelwerke.mjs liest die Sitzung über arbeitssitzungLesen. */
-    expect(leser.sort()).toEqual(["altplan-upload.mjs", "altplan.mjs", "ausfallvorschlag.mjs", "branchenregelwerke.mjs", "daten.mjs", "dienstmodell.mjs", "einladung-stapel.mjs", "einladung.mjs",
+    /* W05c / ID 68 (27.12.2026): betreiber-wr4-status.mjs liest die Sitzung über arbeitssitzungLesen. */
+    expect(leser.sort()).toEqual(["altplan-upload.mjs", "altplan.mjs", "ausfallvorschlag.mjs", "betreiber-wr4-status.mjs", "branchenregelwerke.mjs", "daten.mjs", "dienstmodell.mjs", "einladung-stapel.mjs", "einladung.mjs",
       "einrichtungszugriff.mjs", "einsatzauswertung.mjs", "erklaerer.mjs", "fragendaten.mjs", "governance.mjs", "grosskunden.mjs",
       "gutachten.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "ki-loeschkontrolle.mjs", "lage.mjs", "lagerwellen.mjs", "mitbestimmung.mjs", "nachrichtenwerkstatt.mjs", "personalansatz.mjs", "planaenderungen.mjs",
       "planhistorie.mjs", "preisverwaltung.mjs", "qa-testausgang.mjs", "rabatte.mjs", "regel-erklaerer.mjs", "revierkontrolle.mjs", "rueckmeldung.mjs", "schichtmodell-analyse.mjs", "supportzugriff.mjs", "tarifwechsel.mjs", "tourenplan.mjs", "vertretung.mjs",
