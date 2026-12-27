@@ -34,8 +34,13 @@ import {
   EBENEN_LABEL,
   VORRANG_LABEL,
   erstelleNachfolgefassung,
+  extrahiereServerDiagnose,
   feldFehlerText,
+  importBestaetigungsText,
   mandantBranchenpaket,
+  pruefeGespeicherteIntegritaet,
+  regelwerkGueltigAbAnzeige,
+  setzeGueltigAbNormalisiert,
 } from "../lib/branchenregelwerk-ui-hilfen.js";
 import { heute } from "../lib/datum.js";
 import "../crystal15/automatisierung-ui.css";
@@ -268,6 +273,8 @@ export function BranchenregelwerkeEditor({
   const [pebemUebersicht, setPebemUebersicht] = useState(null);
   const [arbzgGrenzen, setArbzgGrenzen] = useState(null);
   const [paketProfile, setPaketProfile] = useState(null);
+  const [serverIntegritaetsWarnungen, setServerIntegritaetsWarnungen] = useState([]);
+  const [serverPruefErgebnis, setServerPruefErgebnis] = useState(null);
   const effektiverStichtag = (typeof stichtag === "string" && TAG_RE.test(stichtag)) ? stichtag : heute();
   const effektivePaketProfile = paketProfile || Z5_BRANCHENPAKET_PROFILE;
   const effektiveArbzgGrenzen = arbzgGrenzen || ARBZG_HARTE_GRENZEN;
@@ -318,6 +325,7 @@ export function BranchenregelwerkeEditor({
     let abgebrochen = false;
     setVersionsKetteServer(null);
     setVersionsAuswahlServer(null);
+    setServerIntegritaetsWarnungen([]);
     const url = `${ENDPOINT}?stichtag=${encodeURIComponent(effektiverStichtag)}`;
     fetcher(url, {
       method: "GET",
@@ -344,6 +352,7 @@ export function BranchenregelwerkeEditor({
         if (Array.isArray(d.regelwerke)) setGespeicherte(d.regelwerke);
         setVersionsKetteServer(d.versionsKette && typeof d.versionsKette === "object" ? d.versionsKette : null);
         setVersionsAuswahlServer(d.versionsAuswahl && typeof d.versionsAuswahl === "object" ? d.versionsAuswahl : null);
+        setServerIntegritaetsWarnungen(pruefeGespeicherteIntegritaet(Array.isArray(d.regelwerke) ? d.regelwerke : [], d));
         if (d.pebem && typeof d.pebem === "object") setPebemUebersicht(d.pebem);
         if (d.arbzgGrenzen && typeof d.arbzgGrenzen === "object") setArbzgGrenzen(d.arbzgGrenzen);
         if (d.paketProfile && typeof d.paketProfile === "object") setPaketProfile(d.paketProfile);
@@ -379,6 +388,11 @@ export function BranchenregelwerkeEditor({
     () => versionsAuswahlServer || (gespeicherte.length > 0 ? waehleRegelwerkFuerStichtag(gespeicherte, effektiverStichtag) : null),
     [versionsAuswahlServer, gespeicherte, effektiverStichtag],
   );
+  const integritaetsWarnungen = useMemo(
+    () => [...new Set([...serverIntegritaetsWarnungen, ...pruefeGespeicherteIntegritaet(gespeicherte)])],
+    [serverIntegritaetsWarnungen, gespeicherte],
+  );
+  const hatUngueltigeRoheingabe = Object.keys(roheingaben).length > 0;
   const offene = useMemo(() => offenePflegefelderZaehlen(regelwerk), [regelwerk]);
   const istGrundgeruest = useMemo(() => istRegelwerkGrundgeruest(regelwerk), [regelwerk]);
   const wirkung = useMemo(() => regelwerkWirkungStatus(regelwerk, { stichtag: effektiverStichtag }), [regelwerk, effektiverStichtag]);
@@ -403,14 +417,16 @@ export function BranchenregelwerkeEditor({
     return "";
   }, [regelwerk?.id]);
 
-  const setzeZustand = (neu, text = null, ton = "accent") => {
+  const setzeZustand = (neu, text = null, ton = "accent", optionen = {}) => {
     const klon = kloneRegelwerk(neu);
+    const { basisBehalten = false, exportSumme: neueSumme = "", serverDiagnose = null } = optionen;
     setRegelwerk(klon);
-    setBasisRegelwerk(klon);
+    if (!basisBehalten) setBasisRegelwerk(klon);
     setRoheingaben({});
     setExportJson("");
-    setExportSumme("");
+    setExportSumme(neueSumme);
     setBestaetigung(null);
+    setServerPruefErgebnis(serverDiagnose);
     const istAmb = Array.isArray(klon?.branchen) && klon.branchen.includes("ambulante_pflege");
     setPebemEingabe((prev) => ({
       ...prev,
@@ -431,15 +447,12 @@ export function BranchenregelwerkeEditor({
     const starten = () => {
       const neu = erstelleNachfolgefassung(regelwerk, gespeicherte, effektiverStichtag);
       if (!neu) return;
-      setRegelwerk(neu);
-      setRoheingaben({});
-      setExportJson("");
-      setExportSumme("");
-      setBestaetigung(null);
-      setMeldung({
-        ton: "accent",
-        text: `Nachfolgefassung „${neu.id}“ (${neu.gueltigAb} bis ${neu.gueltigBis}) als vorläufiger Entwurf angelegt — bitte prüfen und speichern.`,
-      });
+      setzeZustand(
+        neu,
+        `Nachfolgefassung „${neu.id}“ (${neu.gueltigAb} bis ${neu.gueltigBis}) als vorläufiger Entwurf angelegt — bitte prüfen und speichern.`,
+        "accent",
+        { basisBehalten: true },
+      );
     };
     mitVerwerfenSchutz(
       "Ungespeicherte Änderungen verwerfen und eine neue Nachfolgefassung auf Basis der aktuellen Werte anlegen?",
@@ -609,11 +622,11 @@ export function BranchenregelwerkeEditor({
   const serverAktion = async (aktion, extra = {}) => {
     if (istDemo || !darfSchreiben) {
       setMeldung({ ton: "warn", text: "Im Nur-Lesen- oder Demobetrieb sind Änderungen gesperrt." });
-      return;
+      return { ok: false, daten: null };
     }
     if (!fetcher) {
       setMeldung({ ton: "warn", text: "Keine Serververbindung verfügbar." });
-      return;
+      return { ok: false, daten: null };
     }
     setLaeuft(true);
     setMeldung(null);
@@ -625,33 +638,65 @@ export function BranchenregelwerkeEditor({
         body: JSON.stringify({ aktion, ...extra }),
       });
       const d = await r.json().catch(() => ({}));
+      const diagnose = extrahiereServerDiagnose(d, { aktion, ok: r.ok && d.ok });
       if (!r.ok || !d.ok) {
-        setMeldung({ ton: "danger", text: d.fehler || "Die Aktion wurde abgewiesen." });
-        return;
+        setServerPruefErgebnis(diagnose);
+        setBestaetigung(null);
+        const fehlerText = d.fehler
+          || d.validierung?.arbzgVerstoesse?.[0]
+          || d.validierung?.fehler?.[0]
+          || d.fehlerListe?.[0]
+          || "Die Aktion wurde abgewiesen.";
+        setMeldung({ ton: "danger", text: fehlerText });
+        return { ok: false, daten: d };
       }
       if (aktion === "pruefen") {
-        setMeldung({ ton: "ok", text: `Prüfung abgeschlossen. Offene Pflegefelder: ${d.offenePflegefelder ? d.offenePflegefelder.anzahl : offene.anzahl}.` });
-      } else if (aktion === "speichern" || aktion === "importieren") {
+        setServerPruefErgebnis(diagnose);
+        const anzahlOffen = d.offenePflegefelder ? d.offenePflegefelder.anzahl : offene.anzahl;
+        const anzahlKonflikte = Array.isArray(d.konfliktErklaerung?.konflikte) ? d.konfliktErklaerung.konflikte.length : (Array.isArray(d.konflikte) ? d.konflikte.length : 0);
+        setMeldung({
+          ton: anzahlKonflikte > 0 ? "warn" : "ok",
+          text: `Prüfung abgeschlossen. Offene Pflegefelder: ${anzahlOffen}${anzahlKonflikte > 0 ? ` · Konflikte/Hinweise: ${anzahlKonflikte}` : ""}.`,
+        });
+        return { ok: true, daten: d };
+      }
+      if (aktion === "importieren" && extra.uebernehmen === false) {
+        setServerPruefErgebnis(diagnose);
+        setMeldung({ ton: "accent", text: "Importvorschau vom Server geprüft (noch nicht gespeichert) — bitte Übernahme bestätigen." });
+        return { ok: true, daten: d };
+      }
+      if (aktion === "speichern" || aktion === "importieren") {
         if (d.eintrag) {
           setGespeicherte((prev) => {
             const idx = prev.findIndex((e) => e && e.id === d.eintrag.id);
             return idx >= 0 ? prev.map((e, i) => (i === idx ? d.eintrag : e)) : [...prev, d.eintrag];
           });
-          setVersionsKetteServer(null);
-          setVersionsAuswahlServer(null);
+          setVersionsKetteServer(d.versionsKette && typeof d.versionsKette === "object" ? d.versionsKette : null);
+          setVersionsAuswahlServer(d.versionsAuswahl && typeof d.versionsAuswahl === "object" ? d.versionsAuswahl : null);
         }
+        const ueberlappungen = Array.isArray(d.ueberlappungen)
+          ? d.ueberlappungen
+          : (Array.isArray(d.versionsKette?.ueberlappungen) ? d.versionsKette.ueberlappungen : []);
+        const basisText = aktion === "speichern"
+          ? "Branchenregelwerk gespeichert (Prüfstatus: vorläufig)."
+          : "Regelwerk importiert und gespeichert (Prüfstatus: vorläufig).";
+        const hinweisText = ueberlappungen.length > 0
+          ? `${basisText} Hinweis: ${ueberlappungen.length} Überlappung(en) in der Geltungskette erkannt.`
+          : basisText;
         if (d.regelwerk) {
-          const klon = kloneRegelwerk(d.regelwerk);
-          setRegelwerk(klon);
-          setBasisRegelwerk(klon);
-          setRoheingaben({});
+          setzeZustand(d.regelwerk, hinweisText, ueberlappungen.length > 0 ? "warn" : "ok", { serverDiagnose: diagnose });
+        } else {
+          setServerPruefErgebnis(diagnose);
+          setBestaetigung(null);
+          setMeldung({ ton: ueberlappungen.length > 0 ? "warn" : "ok", text: hinweisText });
         }
-        setMeldung({ ton: "ok", text: aktion === "speichern" ? "Branchenregelwerk gespeichert (Prüfstatus: vorläufig)." : "Regelwerk importiert und gespeichert (Prüfstatus: vorläufig)." });
-      } else if (aktion === "loeschen") {
+        return { ok: true, daten: d };
+      }
+      if (aktion === "loeschen") {
         const geloeschtId = d.geloescht || extra.id;
         setGespeicherte((prev) => prev.filter((e) => e && e.id !== geloeschtId));
-        setVersionsKetteServer(null);
-        setVersionsAuswahlServer(null);
+        setVersionsKetteServer(d.versionsKette && typeof d.versionsKette === "object" ? d.versionsKette : null);
+        setVersionsAuswahlServer(d.versionsAuswahl && typeof d.versionsAuswahl === "object" ? d.versionsAuswahl : null);
         setBestaetigung(null);
         if (regelwerk.id === geloeschtId) {
           const verbleibend = (Array.isArray(gespeicherteRef.current) ? gespeicherteRef.current : []).filter((e) => e && e.id !== geloeschtId);
@@ -660,9 +705,12 @@ export function BranchenregelwerkeEditor({
         } else {
           setMeldung({ ton: "ok", text: `Gespeichertes Regelwerk „${geloeschtId}“ wurde gelöscht.` });
         }
+        return { ok: true, daten: d };
       }
+      return { ok: true, daten: d };
     } catch {
       setMeldung({ ton: "danger", text: "Server derzeit nicht erreichbar." });
+      return { ok: false, daten: null };
     } finally {
       setLaeuft(false);
     }
@@ -701,23 +749,59 @@ export function BranchenregelwerkeEditor({
     }
     const imp = importiereBranchenregelwerk(rohText);
     if (!imp.ok) {
+      setServerPruefErgebnis(extrahiereServerDiagnose({ fehlerListe: imp.fehler, fehler: imp.fehler[0] }, { aktion: "importieren", ok: false }));
       setMeldung({ ton: "danger", text: `Import abgewiesen: ${imp.fehler[0]}` });
       return;
     }
+    const ueberschreibt = gespeicherteRef.current.some((e) => e && e.id === imp.regelwerk.id);
     if (darfSchreiben && fetcher && sitz) {
       let paketObj = null;
       try { paketObj = JSON.parse(rohText); } catch { paketObj = null; }
       if (paketObj) {
-        await serverAktion("importieren", { paket: paketObj });
+        const vorschau = await serverAktion("importieren", { paket: paketObj, uebernehmen: false });
+        if (!vorschau.ok) return;
+        const vd = vorschau.daten || {};
+        const zielRw = vd.regelwerk || imp.regelwerk;
+        const ueberlappungen = Array.isArray(vd.ueberlappungen)
+          ? vd.ueberlappungen
+          : (Array.isArray(vd.versionsKette?.ueberlappungen) ? vd.versionsKette.ueberlappungen : []);
+        const label = importBestaetigungsText({
+          regelwerk: zielRw,
+          ueberschreibt: gespeicherteRef.current.some((e) => e && e.id === zielRw.id),
+          ungespeichert: istGeaendert,
+          offeneAnzahl: vd.offenePflegefelder?.anzahl ?? null,
+          konfliktAnzahl: Array.isArray(vd.konfliktErklaerung?.konflikte) ? vd.konfliktErklaerung.konflikte.length : (Array.isArray(vd.konflikte) ? vd.konflikte.length : 0),
+          ueberlappungsAnzahl: ueberlappungen.length,
+          istLokal: false,
+        });
+        setBestaetigung({
+          label,
+          aktionLabel: gespeicherteRef.current.some((e) => e && e.id === zielRw.id)
+            ? "Ja, überschreiben und speichern"
+            : "Ja, importieren und speichern",
+          ausfuehren: () => serverAktion("importieren", { paket: paketObj, uebernehmen: true }),
+        });
         return;
       }
     }
-    setRegelwerk(imp.regelwerk);
-    setRoheingaben({});
-    setExportJson("");
-    setExportSumme(imp.pruefsumme);
-    setBestaetigung(null);
-    setMeldung({ ton: "warn", text: "Import geprüft (lokale Vorschau — noch nicht gespeichert, Prüfstatus: vorläufig, Grundgerüst)." });
+    const lokalLabel = importBestaetigungsText({
+      regelwerk: imp.regelwerk,
+      ueberschreibt,
+      ungespeichert: istGeaendert,
+      offeneAnzahl: imp.validierung?.offenePflegefelder?.anzahl ?? null,
+      istLokal: true,
+    });
+    const lokalUebernehmen = () => setzeZustand(
+      imp.regelwerk,
+      "Import geprüft (lokale Vorschau — noch nicht gespeichert, Prüfstatus: vorläufig, Grundgerüst).",
+      "warn",
+      { basisBehalten: true, exportSumme: imp.pruefsumme },
+    );
+    if (ueberschreibt) {
+      setBestaetigung({ label: lokalLabel, aktionLabel: "Ja, Vorschau übernehmen", ausfuehren: lokalUebernehmen });
+      return;
+    }
+    mitVerwerfenSchutz(lokalLabel, lokalUebernehmen, "Ja, Vorschau übernehmen");
   };
 
   const dateiGewaehlt = (e) => {
@@ -1029,6 +1113,112 @@ export function BranchenregelwerkeEditor({
           </div>
         )}
 
+        {integritaetsWarnungen.length > 0 && (
+          <div role="alert" className="p0-auto-bestaetigung">
+            <b>Integritätswarnung (Prüfsumme)</b>
+            <ul className="p0-liste">
+              {integritaetsWarnungen.map((w, i) => (
+                <li key={i} className="p0-zeile" data-prio="kritisch">{w}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {serverPruefErgebnis && (
+          <CrystalEinlass className="p0-einlass">
+            <div className="p0-auto-pills">
+              <p className="p0-feldtag">Server-Diagnose</p>
+              <Pill size="sm" tone={serverPruefErgebnis.ok ? "ok" : "danger"}>
+                {serverPruefErgebnis.code || (serverPruefErgebnis.ok ? "geprüft" : "abgewiesen")}
+              </Pill>
+              {serverPruefErgebnis.offeneAnzahl !== null && (
+                <Pill size="sm" tone={serverPruefErgebnis.offeneAnzahl > 0 ? "warn" : "ok"}>
+                  {serverPruefErgebnis.offeneAnzahl} offene Pflegefelder
+                </Pill>
+              )}
+              {serverPruefErgebnis.planpruefung?.status && (
+                <Pill size="sm" tone={serverPruefErgebnis.planpruefung.status === "verletzt" ? "danger" : serverPruefErgebnis.planpruefung.status === "offen" ? "warn" : "ok"}>
+                  Planprüfung: {serverPruefErgebnis.planpruefung.status}{serverPruefErgebnis.planpruefung.sperrt ? " (sperrt)" : ""}
+                </Pill>
+              )}
+            </div>
+            {serverPruefErgebnis.arbzgVerstoesse.length > 0 && (
+              <div role="alert" className="p0-auto-bestaetigung">
+                <b>ArbZG-Verstöße ({serverPruefErgebnis.arbzgVerstoesse.length})</b>
+                <ul className="p0-liste">
+                  {serverPruefErgebnis.arbzgVerstoesse.map((v, i) => (
+                    <li key={i} className="p0-zeile" data-prio="kritisch">{v}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {serverPruefErgebnis.validierungFehler.length > 0 && (
+              <div role="alert" className="p0-auto-bestaetigung">
+                <b>Validierungsfehler vom Server ({serverPruefErgebnis.validierungFehler.length})</b>
+                <ul className="p0-liste">
+                  {serverPruefErgebnis.validierungFehler.map((f, i) => (
+                    <li key={i} className="p0-zeile" data-prio="kritisch">{f}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {serverPruefErgebnis.fehlerListe.length > 0 && (
+              <div role="alert" className="p0-auto-bestaetigung">
+                <b>Import-Fehler ({serverPruefErgebnis.fehlerListe.length})</b>
+                <ul className="p0-liste">
+                  {serverPruefErgebnis.fehlerListe.map((f, i) => (
+                    <li key={i} className="p0-zeile" data-prio="kritisch">{f}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {serverPruefErgebnis.ueberlappungen.length > 0 && (
+              <ul role="alert" className="p0-liste">
+                {serverPruefErgebnis.ueberlappungen.map((u, i) => (
+                  <li key={i} className="p0-zeile" data-prio="kritisch">{typeof u === "string" ? u : u.text}</li>
+                ))}
+              </ul>
+            )}
+            {serverPruefErgebnis.konfliktErklaerung && (serverPruefErgebnis.konfliktErklaerung.zusammenfassung || (Array.isArray(serverPruefErgebnis.konfliktErklaerung.konflikte) && serverPruefErgebnis.konfliktErklaerung.konflikte.length > 0)) && (
+              <div>
+                {serverPruefErgebnis.konfliktErklaerung.zusammenfassung && (
+                  <p className="p0-hinweis">{serverPruefErgebnis.konfliktErklaerung.zusammenfassung}</p>
+                )}
+                {Array.isArray(serverPruefErgebnis.konfliktErklaerung.konflikte) && serverPruefErgebnis.konfliktErklaerung.konflikte.length > 0 && (
+                  <ul className="p0-liste">
+                    {serverPruefErgebnis.konfliktErklaerung.konflikte.map((k, i) => (
+                      <li key={i} className="p0-zeile" data-prio={k.schwere === "fehler" ? "kritisch" : "hoch"}>
+                        <div className="p0-reife-text">
+                          <div>{k.text}</div>
+                          {k.erklaerung && <small>{k.erklaerung}</small>}
+                          {k.rechtsgrundlage && <small>Grundlage: {k.rechtsgrundlage}</small>}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {serverPruefErgebnis.planpruefung && Array.isArray(serverPruefErgebnis.planpruefung.befunde) && serverPruefErgebnis.planpruefung.befunde.length > 0 && (
+              <ul className="p0-liste">
+                {serverPruefErgebnis.planpruefung.befunde.map((b, i) => (
+                  <li key={i} className="p0-zeile" data-prio={b.sperrt || b.stufe === "recht" ? "kritisch" : "hoch"}>
+                    <div className="p0-reife-text">
+                      <div>{b.bezeichnung ? `${b.bezeichnung}: ` : ""}{b.text}</div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CrystalEinlass>
+        )}
+
+        {hatUngueltigeRoheingabe && !istBetriebsrat && (
+          <p role="alert" className="p0-hinweis">
+            Mindestens eine Eingabe ist keine gültige Zahl. Bitte zuerst korrigieren, bevor gegen den Server geprüft wird.
+          </p>
+        )}
+
         {bestaetigung && (
           <div role="region" aria-label="Aktion bestätigen" className="p0-auto-bestaetigung">
             <p className="p0-hinweis">{bestaetigung.label}</p>
@@ -1045,7 +1235,7 @@ export function BranchenregelwerkeEditor({
 
         <div className="p0-aktionen">
           {!istBetriebsrat && (
-            <Btn kind="plain" disabled={laeuft || !darfSchreiben} onClick={() => serverAktion("pruefen", { regelwerk, stichtag: effektiverStichtag })}>
+            <Btn kind="plain" disabled={laeuft || !darfSchreiben || hatUngueltigeRoheingabe} onClick={() => serverAktion("pruefen", { regelwerk, stichtag: effektiverStichtag })}>
               Gegen Server prüfen
             </Btn>
           )}
@@ -1140,9 +1330,9 @@ export function BranchenregelwerkeEditor({
             <Inp
               type="date"
               aria-label="Gültig ab"
-              value={regelwerk.gueltigAb || ""}
+              value={regelwerkGueltigAbAnzeige(regelwerk)}
               disabled={!darfSchreiben || laeuft}
-              onChange={(e) => setRegelwerk((prev) => ({ ...prev, gueltigAb: e.target.value === "" ? null : e.target.value, pruefstatus: "vorlaeufig", grundgeruest: true }))}
+              onChange={(e) => setRegelwerk((prev) => setzeGueltigAbNormalisiert(prev, e.target.value))}
             />
           </Field>
           <Field label="Gültig bis" hint="Optionales Ende des Geltungszeitraums (JJJJ-MM-TT; ArbZG gilt stets fort).">
