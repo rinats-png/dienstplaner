@@ -172,6 +172,9 @@ describe("Wave 30 PB-35 BDSW — 2026→2027 Rollover & Stichtagsauswahl", () =>
     expect(sh27.vertraege[0].ave).toBe(false);
     expect(finde(sh27.eintraege, "ltv2027.erhoehung_prozent")?.wert).toBe(3.97);
     expect(finde(sh27.eintraege, "eg.fachkraft_sicherheit.2027")?.wert).toBe(17.63);
+    expect(finde(sh27.eintraege, "zulage.drohnenabwehr.2027")?.wert).toBe(1.5);
+    expect(finde(sh27.eintraege, "zulage.drohnenabwehr.2027")?.marker).toBe("VERIFIZIERT_VERBAND");
+    expect(finde(sh27.offeneEintraege, "eg.objektschutz_und_zulagen")?.wert).toBeNull();
   });
 
   it("markiert NI (allgemeiner GÖD-LTV) und SN (GÖD) ehrlich als nicht allgemeinverbindlich", () => {
