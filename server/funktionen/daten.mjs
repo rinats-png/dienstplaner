@@ -189,7 +189,8 @@ import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENT
   bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
 import { planerAutoStatusAbrufen, planerAutoAusloesen, planerAutoUebernehmen, planerAutoNachSpeichern } from "../lib/planer-auto.mjs";
-import { probelaufAusgeben, hinweiseAusgeben, nachtlaufErgebnisAusgeben } from "../lib/auswertung-aktion.mjs";
+import { probelaufAusgeben, hinweiseAusgeben } from "../lib/auswertung-aktion.mjs";
+import { nachtlaufErgebnisAusgeben } from "../lib/intelligence/funktionen/nachtlauf-ausgeben.mjs";
 import { ENTWURFSMODELL_AN } from "../lib/entwurfsmodell.mjs";
 import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
 import { entwurfSchreibenAktion, direkteAenderungGesperrt, nachtragVermerken } from "../lib/plan-entwurf.mjs";

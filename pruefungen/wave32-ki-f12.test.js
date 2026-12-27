@@ -33,7 +33,7 @@ import {
   nachtlaufErgebnisLesen,
 } from "../server/lib/intelligence/funktionen/nachtlauf-speicher.mjs";
 import { sperrlisteBilden } from "../server/lib/intelligence/leckpruefung.mjs";
-import { nachtlaufErgebnisAusgeben } from "../server/lib/auswertung-aktion.mjs";
+import { nachtlaufErgebnisAusgeben } from "../server/lib/intelligence/funktionen/nachtlauf-ausgeben.mjs";
 import { auswertungSchalterSetzen, auswertungAn } from "../src/lib/auswertung-schalter.js";
 import { LeitstandHinweise } from "../src/komponenten/leitstand-hinweise.jsx";
 import { leitstandNachtlauf } from "../src/speicher.js";

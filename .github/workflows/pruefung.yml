@@ -209,9 +209,6 @@ jobs:
       - name: Skill centric-crystal (Designbestandsschutz & Guard)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:centric-crystal
-      - name: Querschnitt, Löschweg, BR-Geltung und Verträge (W171–W250)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:querschnitt-recht
       - name: W6 Funktionale Abnahmenachweise (16 Master-Restlisten-IDs)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:fn-abnahme-belege
@@ -878,6 +875,9 @@ jobs:
       - name: Mailversand
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:post
+      - name: Querschnitt, Löschweg, BR-Geltung und Verträge (W171–W250)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-recht
   vitest-8:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest

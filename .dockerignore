@@ -22,6 +22,8 @@ werkzeug/*
 !werkzeug/ersteinrichtungscode-neu.mjs
 # W74 B8 Probealarm (Dockerfile, COPY werkzeug/alarm-probe.mjs).
 !werkzeug/alarm-probe.mjs
+# W57 P2-3 / W32: Statusprojektion (Dockerfile + tor/Dockerfile, COPY werkzeug/sicherung-status-projektion.mjs).
+!werkzeug/sicherung-status-projektion.mjs
 # Der Bau setzt die Fassung des Dienstarbeiters (vite.config.js, WP-37).
 !werkzeug/sw-fassung.mjs
 # Der Bau legt die .br-Dateien an (vite.config.js).
