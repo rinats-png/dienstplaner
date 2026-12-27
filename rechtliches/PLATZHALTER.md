@@ -74,7 +74,7 @@ O-05, O-08, O-10, O-11, O-13 bis O-15, O-17, O-18 unverändert offen.
 
 Fünf Dateien werden zur Bauzeit in die Anwendung eingebunden (`src/rechtstexte.jsx`, Import mit `?raw`): `impressum.md`, `datenschutz.md`, `agb.md`, `auftragsverarbeitung.md`, `verarbeitungsverzeichnis.md`. Wer sie ändert, ändert die Seite „Rechtliches“. Folgen für Autoren: Die Darstellung kennt nur Überschriften, Absätze, Listen, Tabellen, Trennlinien, Fett, Kursiv und Code; Zitate, verschachtelte Listen und Verweise werden nicht als solche dargestellt. Die Warnung in der Anwendung (`hatPlatzhalter` in `src/rechtstexte.jsx`) erkennt `[BEISPIEL-`, `[ZU_KLAEREN` und den Entwurfsstatus; Entwürfe erscheinen deshalb mit Warnhinweis (gepinnt in `pruefungen/rechtstexte-entwurf.test.js`). Die übrigen Dateien dieses Ordners werden nicht ausgespielt.
 
-## Was ein Anwalt ansehen muss
+## Prüfpunkte der persönlichen Betreiber-Abschlussprüfung (ohne externe Beauftragung)
 
 - **AGB gesamt**, besonders Haftung (§ 8), Änderungsklausel und Zustimmungsfiktion (§ 10), Tarifwechsel und Zustimmung (§ 4 Abs. 3), Nachlässe (§ 4 Abs. 5), Freistellung (§ 7 Abs. 7).
 - **Rolle des Anbieters** je Datenfluss (Verantwortlicher oder Auftragsverarbeiter) und Rechtsgrundlagen je Prozess.
