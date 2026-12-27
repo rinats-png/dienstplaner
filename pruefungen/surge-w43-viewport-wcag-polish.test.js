@@ -195,12 +195,39 @@ describe("SURGE-W43: Viewport-, Touch-, Icon-Rail-, WCAG- & Typo-Polish", () => 
     expect(crystalCss).toMatch(
       /:root\[data-v4-app\]\s+\.tourleiste\s+\.btn-plain\s*\{[^}]*background:\s*var\(--v4-flaeche-still\);[^}]*color:\s*var\(--v4-text\);[^}]*transition:\s*none;/,
     );
+    expect(crystalCss).toMatch(
+      /:root\[data-v4-app\]\s+\.tourleiste\s+\.btn-plain:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--v4-accent-light\);[^}]*border-color:\s*var\(--v4-accent\);/,
+    );
+    expect(crystalCss).not.toMatch(
+      /:root\[data-v4-app\]\s+\.tourleiste\s+\.btn-plain:hover:not\(:disabled\)\s*\{[^}]*transition:\s*(?!none\b)/,
+    );
     for (const thema of ["hell", "dunkel"]) {
       const normal = V4_FARBEN[thema];
       const kontrast = { ...normal, ...V4_MODI.kontrast.farben[thema] };
       for (const [modus, f] of [["normal", normal], ["kontrast", kontrast]]) {
         expect(kontrastVon(f.text, f.flaecheStill), `${thema}/${modus} .tourleiste .btn-plain`).toBeGreaterThanOrEqual(4.5);
         expect(kontrastVon(f.text, f.accentLight), `${thema}/${modus} .tourleiste .btn-plain:hover`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("ID 81 / W4 P2: prefers-reduced-transparency und prefers-contrast setzen transition:none auf .btn-primary/.c15-knopf bei >= 4,5:1", () => {
+    const reduced = crystalCss.slice(
+      crystalCss.indexOf("@media (prefers-reduced-transparency: reduce)"),
+      crystalCss.indexOf("@media (prefers-contrast: more)"),
+    );
+    const contrast = crystalCss.slice(
+      crystalCss.indexOf("@media (prefers-contrast: more)"),
+      crystalCss.indexOf("@media (forced-colors: active)"),
+    );
+    const regelRe = /\.c15-knopf,[\s\S]*?:root\[data-v4-app\]\s+\.btn-primary,[\s\S]*?\{[^}]*background-color:\s*var\(--v4-accent\);[^}]*background-image:\s*none;[^}]*color:\s*var\(--v4-auf-akzent\);[^}]*transition:\s*none;/;
+    expect(reduced, "prefers-reduced-transparency").toMatch(regelRe);
+    expect(contrast, "prefers-contrast: more").toMatch(regelRe);
+    for (const thema of ["hell", "dunkel"]) {
+      const normal = V4_FARBEN[thema];
+      const kontrast = { ...normal, ...V4_MODI.kontrast.farben[thema] };
+      for (const [modus, f] of [["normal", normal], ["kontrast", kontrast]]) {
+        expect(kontrastVon(f.aufAkzent, f.accent), `${thema}/${modus} aufAkzent auf accent`).toBeGreaterThanOrEqual(4.5);
       }
     }
   });
