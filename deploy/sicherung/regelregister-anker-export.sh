@@ -50,11 +50,38 @@ dateimodus_pruefen() {
   local datei="$1" was="$2" modus
   [[ -f "$datei" && ! -L "$datei" ]] || abbruch_konfig "$was fehlt oder ist ein Symlink: $datei"
   [[ -O "$datei" ]] || abbruch_konfig "$was gehört nicht dem ausführenden Benutzer: $datei"
-  modus="$(stat -c '%a' "$datei")"
+  modus="$(stat -c '%a' -- "$datei")"
   case "$modus" in
     600 | 400) ;;
     *) abbruch_konfig "$was hat Modus $modus, verlangt ist 600 oder 400" ;;
   esac
+}
+
+pfad_ohne_schraegstrich() {
+  local wert="$1"
+  while [[ "$wert" != "/" && "$wert" == */ ]]; do
+    wert="${wert%/}"
+  done
+  printf '%s' "$wert"
+}
+
+# Weist leere Pfade, ..-Segmente, URL-kodiertes .. (%2e%2e) und %00/CR/LF ab.
+# (Bash-Variablen können kein rohes NUL-Byte enthalten.)
+pfad_sicher_pruefen() {
+  local wert="$1" name="$2" getrimmt niedrig normalisiert seg
+  getrimmt="${wert#"${wert%%[![:space:]]*}"}"
+  getrimmt="${getrimmt%"${getrimmt##*[![:space:]]}"}"
+  [[ -n "$getrimmt" ]] || abbruch_konfig "$name darf nicht leer sein"
+  niedrig="${wert,,}"
+  if [[ "$niedrig" == *'%2e%2e'* || "$niedrig" == *'%00'* || "$wert" == *$'\n'* || "$wert" == *$'\r'* ]]; then
+    abbruch_konfig "$name enthält unzulässige Zeichen oder Pfadtraversale"
+  fi
+  normalisiert="${wert//\\//}"
+  local -a teile=()
+  IFS='/' read -r -a teile <<< "$normalisiert"
+  for seg in "${teile[@]}"; do
+    [[ "$seg" != ".." ]] || abbruch_konfig "$name enthält unzulässige Pfadtraversale (..)"
+  done
 }
 
 # Liest ausschließlich CENTRIC_PFEFFER aus einer Modus-600/400-Env-Datei (ohne `source`).
@@ -193,13 +220,19 @@ command -v realpath >/dev/null || abbruch_konfig "realpath nicht gefunden"
 
 if [[ "$BEFEHL" == "exportieren" ]]; then
   [[ -n "$ZUSTAND" ]] || abbruch_konfig "--zustand (oder CENTRIC_ZUSTAND_PFAD) fehlt"
+  [[ "$OHNE_SCHLUESSEL" -eq 0 ]] || abbruch_konfig "--ohne-schluessel ist nur für pruefen zulässig"
 fi
 if [[ "$BEFEHL" == "pruefen" && -n "$RESTIC_KONFIG" ]]; then
   abbruch_konfig "--restic-konfig ist nur für exportieren zulässig"
 fi
 
-# Überlappungsprüfung vor jedem Verzeichnis-Anlegen / Sperrdatei.
-ZIEL_REAL="$(realpath -m -- "$ZIEL")"
+# Pfad-, Symlink- und Überlappungsprüfung vor jedem Verzeichnis-Anlegen / Sperrdatei.
+pfad_sicher_pruefen "$ZIEL" "--ziel"
+ZIEL_OHNE_SLASH="$(pfad_ohne_schraegstrich "$ZIEL")"
+[[ ! -L "$ZIEL_OHNE_SLASH" ]] || abbruch_konfig "--ziel darf kein Symlink sein: $ZIEL"
+if [[ -n "$ZUSTAND" ]]; then pfad_sicher_pruefen "$ZUSTAND" "--zustand"; fi
+if [[ -n "$DATEN" ]]; then pfad_sicher_pruefen "$DATEN" "--daten"; fi
+ZIEL_REAL="$(realpath -m -- "$ZIEL_OHNE_SLASH")"
 if [[ -n "$ZUSTAND" ]]; then
   ZUSTAND_REAL="$(realpath -m -- "$ZUSTAND")"
   if [[ "$ZIEL_REAL" == "$ZUSTAND_REAL" || "$ZIEL_REAL" == "$ZUSTAND_REAL/"* || "$ZUSTAND_REAL" == "$ZIEL_REAL/"* ]]; then
@@ -225,7 +258,7 @@ if [[ -n "$RESTIC_KONFIG" ]]; then
   restic_konfig_laden "$RESTIC_KONFIG"
 fi
 
-ARGS=("$BEFEHL" "--ziel" "$ZIEL")
+ARGS=("$BEFEHL" "--ziel" "$ZIEL_OHNE_SLASH")
 if [[ -n "$ZUSTAND" ]]; then ARGS+=("--zustand" "$ZUSTAND"); fi
 if [[ -n "$DATEN" ]]; then ARGS+=("--daten" "$DATEN"); fi
 if [[ "$ERLAUBE_LEER" -eq 1 ]]; then ARGS+=("--erlaube-leer"); fi
@@ -234,9 +267,17 @@ if [[ "$JSON" -eq 1 ]]; then ARGS+=("--json"); fi
 
 # Sperre erst nach vollständiger Konfigurationsprüfung (nur bei exportieren wird --ziel angelegt).
 if [[ "$BEFEHL" == "exportieren" ]]; then
-  mkdir -p "$ZIEL"
-  chmod 700 "$ZIEL"
-  exec 9>>"$ZIEL/.export.lock"
+  [[ ! -L "$ZIEL_OHNE_SLASH" ]] || abbruch_konfig "--ziel darf kein Symlink sein: $ZIEL"
+  mkdir -p -- "$ZIEL_OHNE_SLASH"
+  [[ -d "$ZIEL_OHNE_SLASH" && ! -L "$ZIEL_OHNE_SLASH" && -O "$ZIEL_OHNE_SLASH" ]] || abbruch_konfig "--ziel ist kein eigenes reguläres Verzeichnis: $ZIEL"
+  chmod 700 -- "$ZIEL_OHNE_SLASH"
+  if [[ -L "$ZIEL_OHNE_SLASH/.export.lock" ]]; then
+    abbruch_konfig "Sperrdatei darf kein Symlink sein: $ZIEL_OHNE_SLASH/.export.lock"
+  fi
+  if [[ -e "$ZIEL_OHNE_SLASH/.export.lock" && ( ! -f "$ZIEL_OHNE_SLASH/.export.lock" || ! -O "$ZIEL_OHNE_SLASH/.export.lock" ) ]]; then
+    abbruch_konfig "Sperrdatei ist keine eigene reguläre Datei: $ZIEL_OHNE_SLASH/.export.lock"
+  fi
+  exec 9>>"$ZIEL_OHNE_SLASH/.export.lock"
   if ! flock -n 9; then
     log_err "Anderer Anker-Export läuft bereits"
     exit "$CODE_GESPERRT"
@@ -246,6 +287,8 @@ fi
 AUSGABE=""
 RC=0
 AUSGABE="$(node "$WERKZEUG_JS" "${ARGS[@]}")" || RC=$?
+# Pfeffer wird nur vom Node-Werkzeug benötigt und darf niemals an restic vererbt werden.
+unset -v CENTRIC_PFEFFER
 printf '%s\n' "$AUSGABE"
 if [[ "$RC" -ne 0 ]]; then
   exit "$RC"
@@ -257,6 +300,6 @@ if [[ "$BEFEHL" == "exportieren" && -n "$RESTIC_KONFIG" ]]; then
     exit 0
   fi
   timeout --kill-after=60 300 "$RESTIC_BIN" backup --json \
-    --host "$RESTIC_HOST" --tag "$ANKER_TAG" --retry-lock 5m "$ZIEL" >/dev/null
+    --host "$RESTIC_HOST" --tag "$ANKER_TAG" --retry-lock 5m -- "$ZIEL_REAL" >/dev/null
 fi
 exit 0

@@ -166,6 +166,9 @@ async function dateiSicherLesen(datei, bezeichnung) {
     if (!st.isFile() || st.dev !== lst.dev || st.ino !== lst.ino) {
       throw new Error(`${bezeichnung} wurde während des Lesens verändert.`);
     }
+    if (process.platform !== "win32" && typeof process.getuid === "function" && st.uid !== process.getuid()) {
+      throw new Error(`${bezeichnung} gehört nicht dem ausführenden Benutzer.`);
+    }
     if (process.platform !== "win32" && (st.mode & 0o077) !== 0) {
       throw new Error(`${bezeichnung} hat zu lockere Dateirechte (erwartet 0600 oder 0400).`);
     }
@@ -207,16 +210,16 @@ async function dateiAtomarSchreiben(datei, inhalt) {
   }
   const tmp = `${datei}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
   const fh = await open(tmp, "wx", 0o600);
+  let geschlossen = false;
   try {
     await fh.writeFile(inhalt, "utf8");
     await fh.sync();
-  } finally {
     await fh.close();
-  }
-  try {
+    geschlossen = true;
     await rename(tmp, datei);
   } catch (e) {
-    await rm(tmp, { force: true });
+    if (!geschlossen) await fh.close().catch(() => {});
+    await rm(tmp, { force: true }).catch(() => {});
     throw e;
   }
   try {
@@ -299,6 +302,9 @@ export async function verlaufLesenUndPruefen(zielVerz) {
       if (e.anzahl < vorher.anzahl) {
         return { ok: false, grund: `Rücksprung/Kürzung in Eintrag ${i + 1}.` };
       }
+      if (vorher.anzahl > 0 && e.wurzelHash !== vorher.wurzelHash) {
+        return { ok: false, grund: `Wurzel-Hash-Abweichung in Eintrag ${i + 1}.` };
+      }
       if (e.anzahl === vorher.anzahl
         && (e.kopfHash !== vorher.kopfHash || e.kettenPruefsumme !== vorher.kettenPruefsumme)) {
         return { ok: false, grund: `Hash-Fork bei unveränderter Länge in Eintrag ${i + 1}.` };
@@ -364,6 +370,23 @@ function ankerGegenTipPruefen(anker, tip) {
     return { ok: false, grund: "Ketten-Prüfsumme des Anker-Präfixes weicht vom exportierten Tip ab (Manipulation)." };
   }
   return { ok: true, voraus: anker.anzahl > tip.anzahl };
+}
+
+/**
+ * Prüft einen laufenden Anker gegen jeden Eintrag im exportierten Verlauf.
+ * @param {any} anker
+ * @param {any[]} eintraege
+ * @returns {{ok: true, voraus: boolean} | {ok: false, grund: string}}
+ */
+function ankerGegenVerlaufPruefen(anker, eintraege) {
+  /** @type {{ok: true, voraus: boolean}} */
+  let letzter = { ok: true, voraus: false };
+  for (const eintrag of eintraege) {
+    const abgleich = ankerGegenTipPruefen(anker, eintrag);
+    if (abgleich.ok !== true) return abgleich;
+    letzter = abgleich;
+  }
+  return letzter;
 }
 
 /**
@@ -467,18 +490,32 @@ export async function ankerTipExportieren({
   }
 
   if (anker === null) {
-    if (registerStand !== null) {
-      if (!registerStand.leer && registerStand.register.historie.length > 0) {
+    if (registerStand !== null && !registerStand.leer && registerStand.register.historie.length > 0) {
+      return {
+        ok: false,
+        exitCode: AUSGANG.ABWEICHUNG,
+        status: "anker-fehlt",
+        fehler: "Regelregister enthält Einträge, aber regelregister-anker.json fehlt.",
+      };
+    }
+    if (registerStand !== null || erlaubeLeer) {
+      let verlauf;
+      try {
+        verlauf = await verlaufLesenUndPruefen(ziel);
+      } catch (e) {
+        return { ok: false, exitCode: AUSGANG.PRUEF_FEHLER, status: "fehler", fehler: /** @type {Error} */ (e).message };
+      }
+      if (verlauf.ok !== true) {
+        return { ok: false, exitCode: AUSGANG.PRUEF_FEHLER, status: "fehler", fehler: verlauf.grund };
+      }
+      if (!verlauf.leer) {
         return {
           ok: false,
           exitCode: AUSGANG.ABWEICHUNG,
           status: "anker-fehlt",
-          fehler: "Regelregister enthält Einträge, aber regelregister-anker.json fehlt.",
+          fehler: `${REGISTER_ANKER_DATEI} fehlt, obwohl ein exportierter Verlauf existiert.`,
         };
       }
-      return { ok: true, exitCode: AUSGANG.OK, status: "kein-anker", geschrieben: false };
-    }
-    if (erlaubeLeer) {
       return { ok: true, exitCode: AUSGANG.OK, status: "kein-anker", geschrieben: false };
     }
     return { ok: false, exitCode: AUSGANG.PRUEF_FEHLER, status: "anker-fehlt", fehler: `${REGISTER_ANKER_DATEI} fehlt.` };
@@ -510,7 +547,7 @@ export async function ankerTipExportieren({
   }
 
   if (!verlauf.leer && verlauf.letzter !== null) {
-    const vergleich = ankerGegenTipPruefen(anker, verlauf.letzter);
+    const vergleich = ankerGegenVerlaufPruefen(anker, verlauf.eintraege);
     if (vergleich.ok !== true) {
       return { ok: false, exitCode: AUSGANG.ABWEICHUNG, status: "abweichend", fehler: vergleich.grund };
     }
@@ -580,6 +617,9 @@ export async function ankerTipPruefen({
   if (ohneSchluessel && (zustandVerz || datenVerz || store)) {
     return { ok: false, exitCode: AUSGANG.KONFIG_FEHLER, status: "konfig-fehler", fehler: "--ohne-schluessel ist nur für die reine Verlaufsprüfung ohne --zustand/--daten zulässig." };
   }
+  if ((datenVerz || store) && !zustandVerz) {
+    return { ok: false, exitCode: AUSGANG.KONFIG_FEHLER, status: "konfig-fehler", fehler: "--daten erfordert --zustand für die Anker- und Registerprüfung." };
+  }
   if (zustandVerz && !nichtLeer(pfeffer)) {
     return { ok: false, exitCode: AUSGANG.KONFIG_FEHLER, status: "konfig-fehler", fehler: "CENTRIC_PFEFFER fehlt für die HMAC-Ankerprüfung." };
   }
@@ -648,7 +688,7 @@ export async function ankerTipPruefen({
       fehler: `${REGISTER_ANKER_DATEI} fehlt, obwohl ein exportierter Verlauf existiert.`,
     };
   }
-  const abgleich = ankerGegenTipPruefen(anker, tip);
+  const abgleich = ankerGegenVerlaufPruefen(anker, verlauf.eintraege);
   if (abgleich.ok !== true) {
     return { ok: false, exitCode: AUSGANG.ABWEICHUNG, status: "abweichend", fehler: abgleich.grund };
   }

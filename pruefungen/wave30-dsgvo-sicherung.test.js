@@ -21,6 +21,7 @@ import {
   mkdir,
   readFile,
   readdir,
+  realpath,
   rm,
   symlink,
   writeFile,
@@ -301,6 +302,161 @@ describe("Wave 30: werkzeug/regelregister-anker.mjs (ID 72, W210 M1)", () => {
     expect(trav.exitCode).toBe(TOOL.AUSGANG.KONFIG_FEHLER);
     expect(await readdir(innen)).toEqual([]);
   });
+
+  it("weist exportieren mit --erlaube-leer oder leerem Register ab, sobald bereits ein Verlauf existiert", async () => {
+    const zustandVoll = await tempVerz("z-voll-hist");
+    const zustandLeer = await tempVerz("z-leer-hist");
+    const ziel = await tempVerz("ziel-hist");
+    const leerStore = speicherAttrappe();
+    const { r1 } = registerMitVersionen();
+
+    await RR.registerAnkerSchreiben(r1, { zustandVerz: zustandVoll, pfeffer: PFEFFER, am: "2026-12-27T06:00:00Z" });
+    const exp = await TOOL.ankerTipExportieren({ zustandVerz: zustandVoll, zielVerz: ziel, pfeffer: PFEFFER, am: "2026-12-27T06:05:00Z" });
+    expect(exp.ok).toBe(true);
+
+    const mitErlaubeLeer = await TOOL.ankerTipExportieren({
+      zustandVerz: zustandLeer,
+      zielVerz: ziel,
+      pfeffer: PFEFFER,
+      erlaubeLeer: true,
+    });
+    expect(mitErlaubeLeer).toMatchObject({ ok: false, exitCode: TOOL.AUSGANG.ABWEICHUNG, status: "anker-fehlt" });
+
+    const mitLeerStore = await TOOL.ankerTipExportieren({
+      zustandVerz: zustandLeer,
+      zielVerz: ziel,
+      store: leerStore,
+      pfeffer: PFEFFER,
+    });
+    expect(mitLeerStore).toMatchObject({ ok: false, exitCode: TOOL.AUSGANG.ABWEICHUNG, status: "anker-fehlt" });
+  });
+
+  it("erkennt wurzelHash-Drift im Verlauf sowie historische Präfix-Abweichungen gegenüber älteren Verlaufseinträgen", async () => {
+    const kanonisch = (x) => {
+      if (x === undefined) return "null";
+      if (x === null || typeof x !== "object") return JSON.stringify(x);
+      if (Array.isArray(x)) return `[${x.map(kanonisch).join(",")}]`;
+      return `{${Object.keys(x).filter((k) => x[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${kanonisch(x[k])}`).join(",")}}`;
+    };
+    const sha256 = (x) => createHash("sha256").update(typeof x === "string" ? x : kanonisch(x)).digest("hex");
+    const mitTipHash = (basis) => ({ ...basis, tipHash: sha256(basis) });
+
+    // Fall A: wurzelHash-Drift zwischen Eintrag 1 (anzahl 1) und Eintrag 2 (anzahl 2)
+    const zielDrift = await tempVerz("ziel-wurzel-drift");
+    const h0 = "1".repeat(64);
+    const h1 = "2".repeat(64);
+    const hFremd = "9".repeat(64);
+    const e1Drift = mitTipHash({
+      nr: 1,
+      format: TOOL.TIP_FORMAT,
+      typ: TOOL.TIP_TYP,
+      erstelltAm: "2026-12-27T06:00:00Z",
+      ankerId: "a".repeat(32),
+      anzahl: 1,
+      kopfHash: h0,
+      wurzelHash: h0,
+      kettenPruefsumme: sha256([h0]),
+      ankerSiegelSha256: "b".repeat(64),
+      ankerAktualisiert: "2026-12-27T06:00:00Z",
+      registerPruefung: "nicht-angegeben",
+      vorherTipHash: TOOL.NULL_HASH,
+    });
+    const e2Drift = mitTipHash({
+      nr: 2,
+      format: TOOL.TIP_FORMAT,
+      typ: TOOL.TIP_TYP,
+      erstelltAm: "2026-12-28T06:00:00Z",
+      ankerId: "a".repeat(32),
+      anzahl: 2,
+      kopfHash: h1,
+      wurzelHash: hFremd,
+      kettenPruefsumme: sha256([hFremd, h1]),
+      ankerSiegelSha256: "c".repeat(64),
+      ankerAktualisiert: "2026-12-28T06:00:00Z",
+      registerPruefung: "nicht-angegeben",
+      vorherTipHash: e1Drift.tipHash,
+    });
+    await writeFile(path.join(zielDrift, TOOL.VERLAUF_DATEI), `${JSON.stringify(e1Drift)}\n${JSON.stringify(e2Drift)}\n`, { mode: 0o600 });
+    await writeFile(path.join(zielDrift, TOOL.TIP_DATEI), `${JSON.stringify(e2Drift, null, 2)}\n`, { mode: 0o600 });
+
+    const driftVerlauf = await TOOL.verlaufLesenUndPruefen(zielDrift);
+    expect(driftVerlauf.ok).toBe(false);
+    const driftPruef = await TOOL.ankerTipPruefen({ zielVerz: zielDrift, ohneSchluessel: true });
+    expect(driftPruef.exitCode).toBe(TOOL.AUSGANG.PRUEF_FEHLER);
+
+    // Fall B: Eintrag 2 (letzter) passt zum Anker, aber Eintrag 1 weicht im Präfix ab
+    const zustandHist = await tempVerz("z-hist-fork");
+    const zielHist = await tempVerz("ziel-hist-fork");
+    const { r2 } = registerMitVersionen();
+    await RR.registerAnkerSchreiben(r2, { zustandVerz: zustandHist, pfeffer: PFEFFER, am: "2026-12-28T06:00:00Z" });
+    const voll = await RR.registerAnkerLesen({ zustandVerz: zustandHist, pfeffer: PFEFFER });
+    const dritterHash = "3".repeat(64);
+    const anker3Basis = {
+      fassung: voll.fassung,
+      id: voll.id,
+      ids: voll.ids,
+      anzahl: 3,
+      kopfHash: dritterHash,
+      hashes: [voll.hashes[0], "d".repeat(64), dritterHash],
+      aktualisiert: "2026-12-29T06:00:00Z",
+      siegel: "",
+    };
+    const anker3 = { ...anker3Basis, siegel: RR.registerAnkerSiegel(anker3Basis, PFEFFER) };
+    await writeFile(path.join(zustandHist, RR.REGISTER_ANKER_DATEI), JSON.stringify(anker3), { mode: 0o600 });
+
+    const e1Alt = mitTipHash({
+      nr: 1,
+      format: TOOL.TIP_FORMAT,
+      typ: TOOL.TIP_TYP,
+      erstelltAm: "2026-12-27T06:00:00Z",
+      ankerId: anker3.id,
+      anzahl: 2,
+      kopfHash: voll.hashes[1],
+      wurzelHash: anker3.hashes[0],
+      kettenPruefsumme: sha256([anker3.hashes[0], voll.hashes[1]]),
+      ankerSiegelSha256: sha256(voll.siegel),
+      ankerAktualisiert: voll.aktualisiert,
+      registerPruefung: "nicht-angegeben",
+      vorherTipHash: TOOL.NULL_HASH,
+    });
+    const e2Neu = mitTipHash({
+      nr: 2,
+      format: TOOL.TIP_FORMAT,
+      typ: TOOL.TIP_TYP,
+      erstelltAm: "2026-12-29T06:00:00Z",
+      ankerId: anker3.id,
+      anzahl: 3,
+      kopfHash: anker3.kopfHash,
+      wurzelHash: anker3.hashes[0],
+      kettenPruefsumme: sha256(anker3.hashes),
+      ankerSiegelSha256: sha256(anker3.siegel),
+      ankerAktualisiert: anker3.aktualisiert,
+      registerPruefung: "nicht-angegeben",
+      vorherTipHash: e1Alt.tipHash,
+    });
+    await writeFile(path.join(zielHist, TOOL.VERLAUF_DATEI), `${JSON.stringify(e1Alt)}\n${JSON.stringify(e2Neu)}\n`, { mode: 0o600 });
+    await writeFile(path.join(zielHist, TOOL.TIP_DATEI), `${JSON.stringify(e2Neu, null, 2)}\n`, { mode: 0o600 });
+
+    const histPruef = await TOOL.ankerTipPruefen({ zielVerz: zielHist, zustandVerz: zustandHist, pfeffer: PFEFFER });
+    expect(histPruef.exitCode).toBe(TOOL.AUSGANG.ABWEICHUNG);
+    const histExp = await TOOL.ankerTipExportieren({ zielVerz: zielHist, zustandVerz: zustandHist, pfeffer: PFEFFER });
+    expect(histExp.exitCode).toBe(TOOL.AUSGANG.ABWEICHUNG);
+  });
+
+  it("lehnt pruefen mit --daten oder store ohne --zustand mit Exit 2 ab", async () => {
+    const zustand = await tempVerz("z-ohne-z");
+    const ziel = await tempVerz("ziel-ohne-z");
+    const daten = await tempVerz("daten-ohne-z");
+    const { r1 } = registerMitVersionen();
+    await RR.registerAnkerSchreiben(r1, { zustandVerz: zustand, pfeffer: PFEFFER, am: "2026-12-27T06:00:00Z" });
+    expect((await TOOL.ankerTipExportieren({ zustandVerz: zustand, zielVerz: ziel, pfeffer: PFEFFER })).ok).toBe(true);
+
+    const mitDaten = await TOOL.ankerTipPruefen({ zielVerz: ziel, datenVerz: daten });
+    expect(mitDaten).toMatchObject({ ok: false, exitCode: TOOL.AUSGANG.KONFIG_FEHLER, status: "konfig-fehler" });
+
+    const mitStore = await TOOL.ankerTipPruefen({ zielVerz: ziel, store: speicherAttrappe() });
+    expect(mitStore).toMatchObject({ ok: false, exitCode: TOOL.AUSGANG.KONFIG_FEHLER, status: "konfig-fehler" });
+  });
 });
 
 describe("Wave 30: deploy/sicherung/regelregister-anker-export.sh", () => {
@@ -324,7 +480,7 @@ describe("Wave 30: deploy/sicherung/regelregister-anker-export.sh", () => {
     const resticStub = path.join(cfg, "restic-stub.sh");
     await writeFile(
       resticStub,
-      `#!/usr/bin/env bash\nprintf 'ARGS:%s\\nAWS:%s\\nPW:%s\\n' "$*" "\${AWS_SECRET_ACCESS_KEY:-leer}" "\${RESTIC_PASSWORD:-leer}" >> ${JSON.stringify(resticLog)}\necho '{"message_type":"summary"}'\n`,
+      `#!/usr/bin/env bash\nprintf 'ARGS:%s\\nAWS:%s\\nPW:%s\\nPFEFFER:%s\\n' "$*" "\${AWS_SECRET_ACCESS_KEY:-leer}" "\${RESTIC_PASSWORD:-leer}" "\${CENTRIC_PFEFFER:-leer}" >> ${JSON.stringify(resticLog)}\necho '{"message_type":"summary"}'\n`,
       { mode: 0o700 },
     );
     const pwDatei = path.join(cfg, "restic-pw");
@@ -350,11 +506,13 @@ describe("Wave 30: deploy/sicherung/regelregister-anker-export.sh", () => {
     expect(JSON.parse(r.stdout.trim())).toMatchObject({ ok: true, status: "exportiert", anzahl: 1 });
 
     const stubLog = await readFile(resticLog, "utf8");
-    expect(stubLog).toContain("backup --json --host centric-test --tag regelregister-anker --retry-lock 5m");
+    const zielReal = await realpath(ziel);
+    expect(stubLog).toContain(`backup --json --host centric-test --tag regelregister-anker --retry-lock 5m -- ${zielReal}`);
     expect(stubLog).not.toContain("forget");
     expect(stubLog).not.toContain("prune");
     expect(stubLog).toContain("AWS:leer");
     expect(stubLog).toContain("PW:leer");
+    expect(stubLog).toContain("PFEFFER:leer");
 
     const pruef = spawnSync("bash", [EXPORT_SH, "pruefen", "--ziel", ziel, "--ohne-schluessel", "--json"], {
       encoding: "utf8",
@@ -380,6 +538,52 @@ describe("Wave 30: deploy/sicherung/regelregister-anker-export.sh", () => {
       env: { PATH: process.env.PATH, HOME: cfg },
     });
     expect(bad.status).toBe(2);
+  });
+
+  it.skipIf(!HAT_BASH)("weist Symlink---ziel, Symlink-.export.lock, Pfadtraversale, leeres --ziel und exportieren --ohne-schluessel mit Exit 2 ab", async () => {
+    const zustand = await tempVerz("sh-sec-z");
+    const basis = await tempVerz("sh-sec-basis");
+    const echtesZiel = path.join(basis, "echt");
+    await mkdir(echtesZiel, { recursive: true, mode: 0o700 });
+    const zielSym = path.join(basis, "ziel-sym");
+    await symlink(echtesZiel, zielSym);
+
+    const symZiel = spawnSync("bash", [EXPORT_SH, "exportieren", "--zustand", zustand, "--ziel", zielSym, "--erlaube-leer"], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, HOME: basis, CENTRIC_PFEFFER: PFEFFER },
+    });
+    expect(symZiel.status).toBe(2);
+
+    const symZielSlash = spawnSync("bash", [EXPORT_SH, "exportieren", "--zustand", zustand, "--ziel", `${zielSym}/`, "--erlaube-leer"], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, HOME: basis, CENTRIC_PFEFFER: PFEFFER },
+    });
+    expect(symZielSlash.status).toBe(2);
+    expect(await readdir(echtesZiel)).toEqual([]);
+
+    const lockZiel = path.join(basis, "lock-opfer");
+    await writeFile(lockZiel, "unveraendert", { mode: 0o600 });
+    await symlink(lockZiel, path.join(echtesZiel, ".export.lock"));
+    const symLock = spawnSync("bash", [EXPORT_SH, "exportieren", "--zustand", zustand, "--ziel", echtesZiel, "--erlaube-leer"], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, HOME: basis, CENTRIC_PFEFFER: PFEFFER },
+    });
+    expect(symLock.status).toBe(2);
+    expect(await readFile(lockZiel, "utf8")).toBe("unveraendert");
+
+    for (const schlecht of ["", `${basis}/../egal`, `${basis}/%2E%2e/egal`]) {
+      const rBad = spawnSync("bash", [EXPORT_SH, "exportieren", "--zustand", zustand, "--ziel", schlecht, "--erlaube-leer"], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, HOME: basis, CENTRIC_PFEFFER: PFEFFER },
+      });
+      expect(rBad.status, `Erwartet Exit 2 fuer --ziel=${schlecht}`).toBe(2);
+    }
+
+    const ohneSchl = spawnSync("bash", [EXPORT_SH, "exportieren", "--zustand", zustand, "--ziel", path.join(basis, "neu"), "--ohne-schluessel"], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, HOME: basis, CENTRIC_PFEFFER: PFEFFER },
+    });
+    expect(ohneSchl.status).toBe(2);
   });
 });
 
