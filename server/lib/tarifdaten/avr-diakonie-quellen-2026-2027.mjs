@@ -235,11 +235,22 @@ const Q_WUERTTEMBERG_6 = quelle({
   epistemischerStatus: "primaerquelle_teilweise",
 });
 
+const Q_AVRDD_ANLAGE8A_2025 = quelle({
+  url: "https://www.arkdd.de/avr/avrdd_20260901.pdf",
+  herausgeber: "Arbeitsrechtliche Kommission der Diakonie Deutschland (ARK.DD)",
+  dokument: "AVR.DD Anlage 8a — Regelungen für Ärztinnen und Ärzte (§ 1 Abs. 2 S. 4, § 3 Abs. 2 S. 2)",
+  fundstelle: "Konsolidierte PDF-Ausgabe (240 S.), Anlage 8a S. 145–146 (Regelungen gültig ab 01.01.2025)",
+  fassungStand: "2026-09-01",
+  gueltigAb: "2025-01-01",
+  gueltigBis: null,
+  epistemischerStatus: "primaerquelle_verifiziert",
+});
+
 const Q_WUERTTEMBERG_8 = quelle({
   url: "https://www.xn--avr-wrttemberg-ksb.de/teil-2-bestimmungen-zum-tvoed-allgemeiner-teil/abschnitt-ii-arbeitszeit/%C2%A7-8-ausgleich-fuer-sonderformen-der-arbeit/",
   herausgeber: "AVR-Württemberg Textausgabe (Diakonisches Werk Württemberg / Otto Bauer)",
   dokument: "AVR-Württemberg (Erstes Buch) — Teil 2 § 8 Ausgleich für Sonderformen der Arbeit",
-  fundstelle: "Online-Textausgabe § 8 Abs. 1–3",
+  fundstelle: "Online-Textausgabe § 8 Abs. 1–3, 5–6",
   fassungStand: null,
   gueltigAb: null,
   gueltigBis: null,
@@ -265,17 +276,6 @@ const Q_VKDN_KTD_AETV31 = quelle({
   fassungStand: "2025-09-02",
   gueltigAb: "2026-01-01",
   gueltigBis: "2027-12-31",
-  epistemischerStatus: "primaerquelle_teilweise",
-});
-
-const Q_TVDN_11 = quelle({
-  url: "https://www.ddniedersachsen.de/assets/contract/tv-dn-i.d.f.-des--11.-anderungstarifvertrags.pdf",
-  herausgeber: "Diakonischer Dienstgeberverband Niedersachsen e. V. (DDN)",
-  dokument: "Tarifvertrag Diakonie Niedersachsen (TV DN) i. d. F. des 11. Änderungstarifvertrags vom 22.11.2023",
-  fundstelle: "Konsolidierte PDF-Ausgabe (74 S.), §§ 8–18",
-  fassungStand: "2024-04-01",
-  gueltigAb: "2024-04-01",
-  gueltigBis: null,
   epistemischerStatus: "primaerquelle_teilweise",
 });
 
@@ -470,9 +470,9 @@ const Q_KTD_AETV33 = quelle({
   url: "https://vkdn-nordkirche.de/assets/content/doc/tarifvertraege_ktd/KTD_2027%20%C3%84TV%2033.pdf",
   herausgeber: "Verband kirchlicher und diakonischer Dienstgeber in der Ev.-Luth. Kirche in Norddeutschland e. V. (VKDN)",
   dokument: "Kirchlicher Tarifvertrag Diakonie (KTD) i. d. F. des Änderungstarifvertrages Nr. 33 vom 24.06.2026",
-  fundstelle: "Konsolidierte PDF-Ausgabe (110 S.), §§ 5–23, 32",
+  fundstelle: "Konsolidierte PDF-Ausgabe (110 S.), §§ 5–23, 32 (enthält Vor- und 2027-Neufassungen)",
   fassungStand: "2026-06-24",
-  gueltigAb: "2027-01-01",
+  gueltigAb: null,
   gueltigBis: "2027-12-31",
   epistemischerStatus: "primaerquelle_verifiziert",
 });
@@ -1153,7 +1153,7 @@ function baueAvrDdBundAerzte(stichtag) {
   ], stichtag, "eur_je_monat", "Kein verifizierter Wert für den gewählten Stichtag.");
 
   const einsatzzuschlagRettungsdienstEur = stichtagAuswahl([
-    { gueltigAb: "2025-01-01", gueltigBis: "2026-03-31", wert: 33.28, quelle: Q_AVRDD_202609, hinweis: "Anlage 8a § 3 Abs. 2 Satz 2 AVR.DD (avrdd_20260901.pdf S. 146): ab 01.01.2025, nicht zusatzversorgungspflichtig." },
+    { gueltigAb: "2025-01-01", gueltigBis: "2026-03-31", wert: 33.28, quelle: Q_AVRDD_ANLAGE8A_2025, hinweis: "Anlage 8a § 3 Abs. 2 Satz 2 AVR.DD (avrdd_20260901.pdf S. 146): ab 01.01.2025, nicht zusatzversorgungspflichtig." },
     { gueltigAb: "2026-04-01", gueltigBis: null, wert: 33.95, quelle: Q_ARKDD_RS_20261130, hinweis: "Schlichtungsspruch 17.11.2026 Ziff. A.I.1.b) → § 3 Abs. 2 Satz 2 (rs_20261130.pdf S. 2): +2,0 v.H. ab 01.04.2026, nicht zusatzversorgungspflichtig." },
   ], stichtag, "eur_je_einsatz", "Kein verifizierter Einsatzzuschlag vor 2025-01-01 (fail-closed null).");
 
@@ -1227,7 +1227,7 @@ function baueAvrDdBundAerzte(stichtag) {
     },
     monatsentgeltTabelle,
     urlaub: {
-      erholungsurlaub5TageWoche: wertEintrag(31, "arbeitstage_je_jahr", Q_AVRDD_202609, { hinweis: "Anlage 8a § 1 Abs. 2 Satz 4 AVR.DD (avrdd_20260901.pdf S. 145): § 28a Abs. 1 Satz 1 gilt mit der Maßgabe 31 Arbeitstage." }),
+      erholungsurlaub5TageWoche: wertEintrag(31, "arbeitstage_je_jahr", Q_AVRDD_ANLAGE8A_2025, { hinweis: "Anlage 8a § 1 Abs. 2 Satz 4 AVR.DD (avrdd_20260901.pdf S. 145): § 28a Abs. 1 Satz 1 gilt mit der Maßgabe 31 Arbeitstage." }),
     },
     mvgEkd: AVR_MVG_EKD_REFERENZ,
   };
@@ -1330,7 +1330,7 @@ function baueAvrDwbo(stichtag) {
       nacht: wertEintrag(30, "prozent", Q_AVR_DWBO, { hinweis: "§ 20a Abs. 1 Satz 2 Buchst. e (20:00–06:00 Uhr)." }),
       sonntag: wertEintrag({ "EG1-3": 40, "EG4-13_A1-A3": 35 }, "prozent_staffel", Q_AVR_DWBO, { hinweis: "§ 20a Abs. 1 Satz 2 Buchst. b." }),
       feiertagWerktagUndVorfest: wertEintrag(45, "prozent", Q_AVR_DWBO, { hinweis: "§ 20a Abs. 1 Satz 2 Buchst. c aa: Wochenfeiertage, Ostersonntag, Pfingstsonntag, 24./31.12. ab 14:00 Uhr." }),
-      feiertagAmSonntag: wertEintrag(60, "prozent", Q_AVR_DWBO, { hinweis: "§ 20a Abs. 1 Satz 2 Buchst. c bb." }),
+      feiertagAmSonntagUndVorfest: wertEintrag(60, "prozent", Q_AVR_DWBO, { hinweis: "§ 20a Abs. 1 Satz 2 Buchst. c bb: Wochenfeiertage sowie 24./31.12. ab 14:00 Uhr, die auf einen Sonntag fallen." }),
       samstag,
       konkurrenzregel: wertEintrag(
         stichtag >= "2027-07-01" ? "hoechster_aus_b_c_f" : "hoechster_aus_b_c",
@@ -1381,31 +1381,39 @@ function baueBatKfRwl(stichtag) {
   ], stichtag, "entgeltrunde", "Laufzeit des RS 9/2025-Beschlusses endet mindestens am 31.03.2027; Folgeabschluss offen.");
 
   const tvAerzteKfUrlaub = stichtagAuswahl([
-    { gueltigAb: null, gueltigBis: "2026-12-31", wert: 30, quelle: Q_BATKF_ANL6_EKVW, hinweis: "Anlage 6 (TV-Ärzte-KF) § 25 Abs. 1 Satz 2 (bis 31.12.2026)." },
+    { gueltigAb: "2026-01-01", gueltigBis: "2026-12-31", wert: 30, quelle: Q_BATKF_ANL6_EKVW, hinweis: "Anlage 6 (TV-Ärzte-KF) § 25 Abs. 1 Satz 2 (bis 31.12.2026; Vorgängerfassung seit ARR 10.12.2014)." },
     { gueltigAb: "2027-01-01", gueltigBis: null, wert: 31, quelle: Q_BATKF_KABL_2026_34, hinweis: "Anlage 6 (TV-Ärzte-KF) § 25 Abs. 1 Satz 2 ab 01.01.2027 (KABl. EKvW 2026 I Nr. 34 S. 80)." },
-  ], stichtag, "arbeitstage_je_jahr", "Kein verifizierter Wert für den gewählten Stichtag.");
+  ], stichtag, "arbeitstage_je_jahr", "Vor 2026-01-01 nicht als 2026/2027-Referenz geladen (fail-closed null).");
 
   const tvAerzteKfNachtfenster = stichtagAuswahl([
-    { gueltigAb: null, gueltigBis: "2026-12-31", wert: { von: "21:00", bis: "06:00" }, quelle: Q_BATKF_ANL6_EKVW, hinweis: "Anlage 6 (TV-Ärzte-KF) § 6 Abs. 8 (bis 31.12.2026)." },
+    { gueltigAb: "2026-01-01", gueltigBis: "2026-12-31", wert: { von: "21:00", bis: "06:00" }, quelle: Q_BATKF_ANL6_EKVW, hinweis: "Anlage 6 (TV-Ärzte-KF) § 6 Abs. 8 (bis 31.12.2026; Vorgängerfassung zuletzt geändert ARR 19.03.2025)." },
     { gueltigAb: "2027-01-01", gueltigBis: null, wert: { von: "20:00", bis: "06:00" }, quelle: Q_BATKF_KABL_2026_34, hinweis: "Anlage 6 (TV-Ärzte-KF) § 6 Abs. 8 ab 01.01.2027 (KABl. EKvW 2026 I Nr. 34 S. 79)." },
-  ], stichtag, "zeitfenster", "Kein verifizierter Wert.");
+  ], stichtag, "zeitfenster", "Vor 2026-01-01 nicht als 2026/2027-Referenz geladen (fail-closed null).");
 
   const tvAerzteKfNachtZuschlag = stichtagAuswahl([
-    { gueltigAb: null, gueltigBis: "2026-12-31", wert: 22.5, quelle: Q_BATKF_ANL6_EKVW, hinweis: "Anlage 6 (TV-Ärzte-KF) § 7 Abs. 1 Satz 2 b (bis 31.12.2026)." },
+    { gueltigAb: "2026-01-01", gueltigBis: "2026-12-31", wert: 22.5, quelle: Q_BATKF_ANL6_EKVW, hinweis: "Anlage 6 (TV-Ärzte-KF) § 7 Abs. 1 Satz 2 b (bis 31.12.2026; Vorgängerfassung zuletzt geändert ARR 19.03.2025)." },
     { gueltigAb: "2027-01-01", gueltigBis: null, wert: 25, quelle: Q_BATKF_KABL_2026_34, hinweis: "Anlage 6 (TV-Ärzte-KF) § 7 Abs. 1 Satz 2 b ab 01.01.2027 (KABl. EKvW 2026 I Nr. 34 S. 79)." },
-  ], stichtag, "prozent", "Kein verifizierter Wert.");
+  ], stichtag, "prozent", "Vor 2026-01-01 nicht als 2026/2027-Referenz geladen (fail-closed null).");
 
   const tvAerzteKfSchicht = stichtagAuswahl([
     { gueltigAb: "2027-01-01", gueltigBis: null, wert: { wechselschichtMonat: 315, schichtMonat: 315 }, quelle: Q_BATKF_KABL_2026_34, hinweis: "Anlage 6 (TV-Ärzte-KF) § 7 Abs. 4–5 ab 01.01.2027 (KABl. EKvW 2026 I Nr. 34 S. 79)." },
   ], stichtag, "eur_je_monat", "Vor 2027-01-01 keine hier extrahierten TV-Ärzte-KF-Schichtzulagen (fail-closed null).");
+
+  const tvAerzteKfRettungsdienst = stichtagAuswahl([
+    { gueltigAb: "2026-02-01", gueltigBis: "2027-07-31", wert: 28.70, quelle: Q_BATKF_KABL_2026_34, hinweis: "§ 18 Satz 2 TV-Ärzte-KF ab 01.02.2026 (vorher 27,86 €; Mindestlaufzeit Anlage 6 gemäß RS/ARR bis mind. 31.07.2027)." },
+  ], stichtag, "eur_je_einsatz", "Vor 2026-02-01 bzw. nach 2027-07-31 nicht geladen (fail-closed null).");
+
+  const tvAerzteKfDienstplanFrist = stichtagAuswahl([
+    { gueltigAb: "2027-01-01", gueltigBis: null, wert: 1, quelle: Q_BATKF_KABL_2026_34, hinweis: "§ 9 Abs. 3 TV-Ärzte-KF ab 01.01.2027: Sanktion +10 % / +10 %-Punkte (auch bei Änderung < 4 Tage vorher)." },
+  ], stichtag, "monat", "Vor 2027-01-01 gilt die Altregelung vor ARR 22.04.2026 § 3 (fail-closed null).");
 
   const tvAerzteKfAnlageA = stichtagAuswahl([
     { gueltigAb: "2026-02-01", gueltigBis: "2027-07-31", wert: BATKF_TVAERZTE_ANLAGE_A_20260201, quelle: Q_BATKF_KABL_2026_34, hinweis: "Anlage A TV-Ärzte-KF (40 h/Wo.), gültig ab 01.02.2026 mind. bis 31.07.2027 (KABl. EKvW 2026 I Nr. 34 S. 78)." },
   ], stichtag, "tabelle_eur_je_monat", "Außerhalb 2026-02-01..2027-07-31 (fail-closed null).");
 
   const anlage5Tabellen = stichtagAuswahl([
-    { gueltigAb: "2026-05-01", gueltigBis: null, wert: BATKF_ANLAGE5_20260501, quelle: Q_BATKF_ANL5_EKVW, hinweis: "Anlage 5 BAT-KF (1100-5): BD-Stundenentgelte für Anlage 1, Anlage 2, KiTa SE, SuE SD ab 01.05.2026." },
-  ], stichtag, "tabelle_eur_je_stunde", "Vor 2026-05-01 nicht separat extrahiert (fail-closed null).");
+    { gueltigAb: "2026-05-01", gueltigBis: "2027-03-31", wert: BATKF_ANLAGE5_20260501, quelle: Q_BATKF_ANL5_EKVW, hinweis: "Anlage 5 BAT-KF (1100-5): BD-Stundenentgelte für Anlage 1, Anlage 2, KiTa SE, SuE SD ab 01.05.2026 (Mindestlaufzeit RS 9/2025 bis 31.03.2027; kein explizites Ablaufdatum in 1100-5)." },
+  ], stichtag, "tabelle_eur_je_stunde", "Vor 2026-05-01 bzw. nach RS-9/2025-Mindestlaufzeit 2027-03-31 nicht als verifizierter Stand geladen (fail-closed null).");
 
   return {
     region: "bat-kf-rwl",
@@ -1451,7 +1459,7 @@ function baueBatKfRwl(stichtag) {
         nachtfenster: tvAerzteKfNachtfenster,
         nachtZuschlagProzent: tvAerzteKfNachtZuschlag,
         schichtzulagen: tvAerzteKfSchicht,
-        rettungsdienstEinsatzzuschlagEur: wertEintrag(28.70, "eur_je_einsatz", Q_BATKF_KABL_2026_34, { gueltigAb: "2026-02-01", gueltigBis: null, hinweis: "§ 18 Satz 2 TV-Ärzte-KF (vorher 27,86 €)." }),
+        rettungsdienstEinsatzzuschlagEur: tvAerzteKfRettungsdienst,
         bdStufen: wertEintrag(
           [
             { stufe: "I", einsatzanteilVon: 0, einsatzanteilBis: 25, faktor: 0.70 },
@@ -1462,7 +1470,7 @@ function baueBatKfRwl(stichtag) {
           { hinweis: "§ 8 Abs. 3–4 TV-Ärzte-KF: +17,5 % BD-Zuschlag, +25 % Nacht-BD (nicht in Freizeit), +25 %-Punkte Feiertags-BD." },
         ),
         rufbereitschaft: wertEintrag({ rbI_moFr: 2, rbI_saSoFt: 4, rbI_unter12hFaktor: 0.125, rbII_faktor: 0.25 }, "objekt", Q_BATKF_ANL6_EKVW, { hinweis: "§ 8 Abs. 1–2 TV-Ärzte-KF." }),
-        dienstplanFristMonate: wertEintrag(1, "monat", Q_BATKF_KABL_2026_34, { gueltigAb: "2027-01-01", gueltigBis: null, hinweis: "§ 9 Abs. 3 TV-Ärzte-KF ab 01.01.2027: Sanktion +10 % / +10 %-Punkte (auch bei Änderung < 4 Tage vorher)." }),
+        dienstplanFristMonate: tvAerzteKfDienstplanFrist,
         erholungsurlaub5TageWoche: tvAerzteKfUrlaub,
         anlageATabelle: tvAerzteKfAnlageA,
       },
@@ -1475,7 +1483,7 @@ function baueBatKfRwl(stichtag) {
 }
 
 function baueAvrBaden(stichtag) {
-  const entgeltrunde = stichtagAuswahl([
+  const erfahrungsstufe2ZuschlagEg1Bis4 = stichtagAuswahl([
     {
       gueltigAb: "2026-03-01",
       gueltigBis: "2027-02-28",
@@ -1490,7 +1498,7 @@ function baueAvrBaden(stichtag) {
       quelle: Q_BADEN_59116,
       hinweis: "§ 15 Abs. 4a AR-AVR (document/4083 & 59116.pdf): +4 % gilt ausschließlich für Erfahrungsstufe 2 der EG 1–4 (aus Erfahrungsstufe 1 Anlage 2), KEINE allgemeine Entgeltrunde!",
     },
-  ], stichtag, "entgeltrunde", "Kein verifizierter Wert für den gewählten Stichtag.");
+  ], stichtag, "prozent_erfahrungsstufe", "Vor 2026-03-01 nicht in § 15 Abs. 4a AR-AVR / 59116.pdf ausgewiesen (fail-closed null).");
 
   const ergaenzungstabelleZu15 = stichtagAuswahl([
     { gueltigAb: "2026-03-01", gueltigBis: "2026-08-31", wert: BADEN_ERGAENZUNGSTABELLE_15["2026-03-01"], quelle: Q_BADEN_59116, hinweis: "Ergänzungstabelle zu § 15 Abs. 4a AR-AVR (EG 1–4) ab 01.03.2026." },
@@ -1508,7 +1516,8 @@ function baueAvrBaden(stichtag) {
       primaerquelleStand: Q_BADEN_AR_AVR.fassungStand,
       epistemischerStatus: "primaerquelle_teilweise",
     },
-    entgeltrunde,
+    entgeltrunde: offenerWert("entgeltrunde", "Allgemeine AR-AVR-Entgeltrunde / Anlage 2 nicht separat verifiziert; § 15 Abs. 4a (+2 %/+4 %) gilt ausschließlich für Erfahrungsstufe 2 der EG 1–4 (siehe erfahrungsstufe2ZuschlagEg1Bis4)."),
+    erfahrungsstufe2ZuschlagEg1Bis4,
     ergaenzungstabelleZu15,
     arbeitszeit: {
       wochenstundenVollzeit: wertEintrag(39, "stunden_je_woche", Q_BADEN_AR_AVR, { hinweis: "AR-AVR § 9 Abs. 1 Satz 1 (Abweichung liegt im Ausgleichszeitraum, nicht bei 39 h!)." }),
@@ -1540,9 +1549,17 @@ function baueAvrBaden(stichtag) {
 
 function baueAvrWuerttemberg(stichtag) {
   const urlaub = stichtagAuswahl([
-    { gueltigAb: null, gueltigBis: "2026-12-31", wert: 30, quelle: Q_WUERTTEMBERG_26, hinweis: "§ 26 Abs. 1 Satz 2 AVR-Wü/I (bis 31.12.2026)." },
+    { gueltigAb: "2026-01-01", gueltigBis: "2026-12-31", wert: 30, quelle: Q_WUERTTEMBERG_26, hinweis: "§ 26 Abs. 1 Satz 2 AVR-Wü/I (bis 31.12.2026; Online-Ausgabe ohne Gesamtstand-Datum)." },
     { gueltigAb: "2027-01-01", gueltigBis: null, wert: 31, quelle: Q_WUERTTEMBERG_26, hinweis: "§ 26 Abs. 1 Satz 2 AVR-Wü/I ab 01.01.2027 (Hinweis in Online-Textausgabe)." },
-  ], stichtag, "arbeitstage_je_jahr", "Kein verifizierter Wert.");
+  ], stichtag, "arbeitstage_je_jahr", "Vor 2026-01-01 nicht als 2026/2027-Referenz geladen (fail-closed null).");
+
+  const wechselschichtMonat = stichtagAuswahl([
+    { gueltigAb: "2026-01-01", gueltigBis: "2026-12-31", wert: 200, quelle: Q_WUERTTEMBERG_8, hinweis: "§ 8 Abs. 5 AVR-Wü/I (nicht ständig: 1,18 €/h; Protokollerklärung: Dynamisierung nach 31.12.2026)." },
+  ], stichtag, "eur_je_monat", "Ab 2027-01-01 wegen Dynamisierungsklausel (Protokollerklärung § 8 Abs. 5–6) bzw. vor 2026-01-01 fail-closed null.");
+
+  const schichtMonat = stichtagAuswahl([
+    { gueltigAb: "2026-01-01", gueltigBis: "2026-12-31", wert: 100, quelle: Q_WUERTTEMBERG_8, hinweis: "§ 8 Abs. 6 AVR-Wü/I (nicht ständig: 0,59 €/h; auch für geteilten Dienst; Protokollerklärung: Dynamisierung nach 31.12.2026)." },
+  ], stichtag, "eur_je_monat", "Ab 2027-01-01 wegen Dynamisierungsklausel (Protokollerklärung § 8 Abs. 5–6) bzw. vor 2026-01-01 fail-closed null.");
 
   return {
     region: "avr-wuerttemberg",
@@ -1578,8 +1595,8 @@ function baueAvrWuerttemberg(stichtag) {
       konkurrenzregel: wertEintrag("hoechster_aus_c_bis_f", "regel", Q_WUERTTEMBERG_8, { hinweis: "§ 8 Abs. 1 Satz 3." }),
     },
     schichtzulagen: {
-      wechselschichtMonat: wertEintrag(200, "eur_je_monat", Q_WUERTTEMBERG_8, { hinweis: "§ 8 Abs. 5 AVR-Wü/I (nicht ständig: 1,18 €/h; Protokollerklärung: Dynamisierung nach 31.12.2026)." }),
-      schichtMonat: wertEintrag(100, "eur_je_monat", Q_WUERTTEMBERG_8, { hinweis: "§ 8 Abs. 6 AVR-Wü/I (nicht ständig: 0,59 €/h; auch für geteilten Dienst; Dynamisierung nach 31.12.2026)." }),
+      wechselschichtMonat,
+      schichtMonat,
     },
     bereitschaftUndRufbereitschaft: {
       rufbereitschaftPauschale: wertEintrag({ moBisFr: 2, saSoFt: 4 }, "stundenentgelte_je_tag", Q_WUERTTEMBERG_8, { hinweis: "§ 8 Abs. 3 Satz 2." }),
@@ -1926,7 +1943,7 @@ function baueKtdNord(stichtag) {
     gueltigkeit: {
       stichtag,
       primaerquelleStand: Q_KTD_AETV33.fassungStand,
-      epistemischerStatus: "primaerquelle_verifiziert",
+      epistemischerStatus: "primaerquelle_teilweise",
     },
     entgeltrunde,
     arbeitszeit: {
@@ -1990,28 +2007,53 @@ function baueKtdNord(stichtag) {
 
 function baueTvDnNiedersachsen(stichtag) {
   const entgeltrunde = stichtagAuswahl([
-    { gueltigAb: "2026-03-01", gueltigBis: "2026-12-31", wert: { linearProzent: 2.8, einmalzahlungEur: 175, aerzteLinearProzent: 2.0 }, quelle: Q_DDN_EINIGUNG_20251203, hinweis: "12. ÄTV vom 02.12.2025 (E-Gruppen bestätigt in Teil B III S. 46: +2,8 % ab 01.03.2026; Ärzte A I–IV: +2,0 % ab 01.01.2026 nach JSZ-Einrechnung + +2,0 % ab 01.07.2026)." },
-    { gueltigAb: "2027-01-01", gueltigBis: "2027-06-30", wert: { linearProzent: 1.0, aerzteLinearProzent: 1.0 }, quelle: Q_DDN_EINIGUNG_20251203, hinweis: "12. ÄTV vom 02.12.2025 (E-Gruppen bestätigt in Teil B III S. 46: +1,0 % ab 01.01.2027; Ärzte +1,0 %)." },
-    { gueltigAb: "2027-07-01", gueltigBis: "2027-12-31", wert: { linearProzent: 2.7, aerzteLinearProzent: 2.9 }, quelle: Q_DDN_EINIGUNG_20251203, hinweis: "12. ÄTV vom 02.12.2025 (E-Gruppen bestätigt in Teil B III S. 47: +2,7 % ab 01.07.2027; Ärzte +2,9 %; Laufzeit bis 31.12.2027)." },
-  ], stichtag, "entgeltrunde", "Außerhalb Laufzeit 12. ÄTV (01.03.2026–31.12.2027).");
+    { gueltigAb: "2026-03-01", gueltigBis: "2026-12-31", wert: { linearProzent: 2.8, einmalzahlungEur: 175 }, quelle: Q_TVDN_12, hinweis: "12. ÄTV vom 02.12.2025, Teil B III Nr. 1 S. 46 (+2,8 % ab 01.03.2026); 175 € Einmalzahlung (Vollzeit) gemäß DDN-Mitteilung vom 03.12.2025." },
+    { gueltigAb: "2027-01-01", gueltigBis: "2027-06-30", wert: { linearProzent: 1.0 }, quelle: Q_TVDN_12, hinweis: "12. ÄTV vom 02.12.2025, Teil B III Nr. 1 S. 46 (+1,0 % ab 01.01.2027)." },
+    { gueltigAb: "2027-07-01", gueltigBis: "2027-12-31", wert: { linearProzent: 2.7 }, quelle: Q_TVDN_12, hinweis: "12. ÄTV vom 02.12.2025, Teil B III Nr. 1 S. 47 (+2,7 % ab 01.07.2027; Laufzeit bis 31.12.2027)." },
+  ], stichtag, "entgeltrunde", "E-Gruppen außerhalb Laufzeit 12. ÄTV (01.03.2026–31.12.2027).");
+
+  const aerzteEntgeltrunde = stichtagAuswahl([
+    { gueltigAb: "2026-01-01", gueltigBis: "2026-06-30", wert: { linearProzent: 2.0 }, quelle: Q_TVDN_12, hinweis: "12. ÄTV Teil B III Nr. 3 S. 48 (A I–IV ab 01.01.2026: +2,0 % nach anteiliger JSZ-Einrechnung, vgl. DDN-Mitteilung 03.12.2025)." },
+    { gueltigAb: "2026-07-01", gueltigBis: "2026-12-31", wert: { linearProzent: 2.0 }, quelle: Q_TVDN_12, hinweis: "12. ÄTV Teil B III Nr. 3 S. 48 (A I–IV ab 01.07.2026: +2,0 %)." },
+    { gueltigAb: "2027-01-01", gueltigBis: "2027-06-30", wert: { linearProzent: 1.0 }, quelle: Q_TVDN_12, hinweis: "12. ÄTV Teil B III Nr. 3 S. 48 (A I–IV ab 01.01.2027: +1,0 %)." },
+    { gueltigAb: "2027-07-01", gueltigBis: "2027-12-31", wert: { linearProzent: 2.9 }, quelle: Q_TVDN_12, hinweis: "12. ÄTV Teil B III Nr. 3 S. 49 (A I–IV ab 01.07.2027: +2,9 %; Laufzeit bis 31.12.2027)." },
+  ], stichtag, "entgeltrunde_aerzte", "Ärztinnen/Ärzte (A I–IV) außerhalb Laufzeit 12. ÄTV (01.01.2026–31.12.2027).");
+
+  const einmalzahlung2026 = stichtagAuswahl([
+    { gueltigAb: "2026-03-01", gueltigBis: "2026-12-31", wert: 175, quelle: Q_DDN_EINIGUNG_20251203, hinweis: "175 € Einmalzahlung (Vollzeit, Teilzeit anteilig) gemäß DDN-Mitteilung vom 03.12.2025 (eigenständiger TV Einmalzahlung 2026, nicht im Manteltext)." },
+  ], stichtag, "eur_einmalig", "Außerhalb Einmalzahlungszeitraum 2026-03-01..2026-12-31 (fail-closed null).");
 
   const schichtMonat = stichtagAuswahl([
-    { gueltigAb: null, gueltigBis: "2026-02-28", wert: { spanne18h: 46.02, spanne13h: 35.79 }, quelle: Q_TVDN_12, hinweis: "§ 17 Abs. 3 TV DN bis 28.02.2026." },
+    { gueltigAb: "2025-09-01", gueltigBis: "2026-02-28", wert: { spanne18h: 46.02, spanne13h: 35.79 }, quelle: Q_TVDN_12, hinweis: "§ 17 Abs. 3 TV DN bis 28.02.2026 (durchgeschriebene Fassung ab 01.09.2025)." },
     { gueltigAb: "2026-03-01", gueltigBis: "2026-12-31", wert: { spanne18h: 145, spanne13h: 75, geteilteDienste: 50, teilzeitMin: 50 }, quelle: Q_TVDN_12, hinweis: "§ 17 Abs. 3 TV DN ab 01.03.2026 (12. ÄTV S. 13)." },
     { gueltigAb: "2027-01-01", gueltigBis: null, wert: { spanne18h: 180, spanne13h: 110, geteilteDienste: 50, teilzeitMin: 50 }, quelle: Q_TVDN_12, hinweis: "§ 17 Abs. 3 TV DN ab 01.01.2027 (12. ÄTV S. 13)." },
-  ], stichtag, "eur_je_monat", "Kein verifizierter Wert.");
+  ], stichtag, "eur_je_monat", "Vor 2025-09-01 nicht in Q_TVDN_12 enthalten (fail-closed null).");
 
   const sonntag = stichtagAuswahl([
-    { gueltigAb: null, gueltigBis: "2026-12-31", wert: 25, quelle: Q_TVDN_12, hinweis: "§ 17 Abs. 5 Buchst. b TV DN bis 31.12.2026." },
+    { gueltigAb: "2025-09-01", gueltigBis: "2026-12-31", wert: 25, quelle: Q_TVDN_12, hinweis: "§ 17 Abs. 5 Buchst. b TV DN bis 31.12.2026 (durchgeschriebene Fassung ab 01.09.2025)." },
     { gueltigAb: "2027-01-01", gueltigBis: null, wert: 30, quelle: Q_TVDN_12, hinweis: "§ 17 Abs. 5 Buchst. b TV DN ab 01.01.2027 (12. ÄTV S. 13)." },
-  ], stichtag, "prozent", "Kein verifizierter Wert.");
+  ], stichtag, "prozent", "Vor 2025-09-01 nicht in Q_TVDN_12 enthalten (fail-closed null).");
 
   const nacht = stichtagAuswahl([
-    { gueltigAb: null, gueltigBis: "2026-02-28", wert: { krankenhaeuser: 25, sonstige: 20 }, quelle: Q_TVDN_12, hinweis: "§ 17 Abs. 5 Buchst. d TV DN bis 28.02.2026 (22:00–06:00 Uhr)." },
+    { gueltigAb: "2025-09-01", gueltigBis: "2026-02-28", wert: { krankenhaeuser: 25, sonstige: 20 }, quelle: Q_TVDN_12, hinweis: "§ 17 Abs. 5 Buchst. d TV DN bis 28.02.2026 (22:00–06:00 Uhr; durchgeschriebene Fassung ab 01.09.2025)." },
     { gueltigAb: "2026-03-01", gueltigBis: "2026-12-31", wert: { krankenhaeuser: 27.5, sonstige: 25 }, quelle: Q_TVDN_12, hinweis: "§ 17 Abs. 5 Buchst. d TV DN ab 01.03.2026 (12. ÄTV S. 14)." },
     { gueltigAb: "2027-01-01", gueltigBis: "2027-06-30", wert: { krankenhaeuser: 27.5, sonstige: 27.5 }, quelle: Q_TVDN_12, hinweis: "§ 17 Abs. 5 Buchst. d TV DN ab 01.01.2027 (12. ÄTV S. 14)." },
     { gueltigAb: "2027-07-01", gueltigBis: null, wert: { krankenhaeuser: 30, sonstige: 30 }, quelle: Q_TVDN_12, hinweis: "§ 17 Abs. 5 Buchst. d TV DN ab 01.07.2027 (12. ÄTV S. 14)." },
-  ], stichtag, "prozent_staffel", "Kein verifizierter Wert.");
+  ], stichtag, "prozent_staffel", "Vor 2025-09-01 nicht in Q_TVDN_12 enthalten (fail-closed null).");
+
+  const vertretungszuschlaege = stichtagAuswahl([
+    {
+      gueltigAb: "2026-03-01",
+      gueltigBis: null,
+      wert: {
+        freiUnter48h: { moFr6Bis22: 100, sonstUndFeiertag: 120 },
+        frei48Bis96h: { moFr6Bis22: 50, sonstUndFeiertag: 60 },
+        dienstwechselUnter48h: { moFr6Bis22: 50, sonstUndFeiertag: 60 },
+      },
+      quelle: Q_TVDN_12,
+      hinweis: "§ 17 Abs. 1 TV DN ab 01.03.2026 (freiwillig, 12. ÄTV S. 12–13).",
+    },
+  ], stichtag, "eur_je_dienst", "Vor 2026-03-01 nicht in der §-17-Fassung ab 01.03.2026 ausgewiesen (fail-closed null).");
 
   return {
     region: "tv-dn-niedersachsen",
@@ -2024,6 +2066,8 @@ function baueTvDnNiedersachsen(stichtag) {
       epistemischerStatus: "primaerquelle_verifiziert",
     },
     entgeltrunde,
+    aerzteEntgeltrunde,
+    einmalzahlung2026,
     arbeitszeit: {
       wochenstundenVollzeit: wertEintrag(38.5, "stunden_je_woche", Q_TVDN_12, { hinweis: "§ 9 Abs. 1 TV DN (per DV 40 h mit Ausgleichstagen nach § 11 Abs. 2)." }),
       ausgleichszeitraum: wertEintrag("8_wochen", "zeitraum", Q_TVDN_12, { hinweis: "§ 11 Abs. 1 TV DN (ohne Gleitzeit/Budget/Konto)." }),
@@ -2042,7 +2086,7 @@ function baueTvDnNiedersachsen(stichtag) {
       bis: wertEintrag("06:00", "uhrzeit", Q_TVDN_12),
     },
     zuschlaege: {
-      ueberstunden: wertEintrag({ "E2-E4": 30, "E5-E8a": 25, "E9-E14_AI-AIV": 15 }, "prozent_staffel", Q_TVDN_12, { hinweis: "§ 17 Abs. 5 Buchst. a (12. ÄTV S. 13)." }),
+      ueberstunden: wertEintrag({ "E2-E4": 30, "E5-E8a": 25, "E9-E14_AI-AIV": 15 }, "prozent_staffel", Q_TVDN_12, { hinweis: "§ 17 Abs. 5 Buchst. a (12. ÄTV S. 13); EG E 1 ist im TV DN entfallen (Teil B II Nr. 1 S. 36)." }),
       sonntag,
       feiertag: wertEintrag(35, "prozent", Q_TVDN_12, { hinweis: "§ 17 Abs. 5 Buchst. c (inkl. Ostersonntag, Pfingstsonntag)." }),
       nacht,
@@ -2051,16 +2095,7 @@ function baueTvDnNiedersachsen(stichtag) {
     },
     schichtzulagen: {
       schichtMonat,
-      vertretungszuschlaege: wertEintrag(
-        {
-          freiUnter48h: { moFr6Bis22: 100, sonstUndFeiertag: 120 },
-          frei48Bis96h: { moFr6Bis22: 50, sonstUndFeiertag: 60 },
-          dienstwechselUnter48h: { moFr6Bis22: 50, sonstUndFeiertag: 60 },
-        },
-        "eur_je_dienst",
-        Q_TVDN_12,
-        { hinweis: "§ 17 Abs. 1 TV DN ab 01.03.2026 (freiwillig, 12. ÄTV S. 12–13)." },
-      ),
+      vertretungszuschlaege,
     },
     bereitschaftUndRufbereitschaft: {
       anlage: "Teil C Anlage IV (Abschnitte A & B)",
