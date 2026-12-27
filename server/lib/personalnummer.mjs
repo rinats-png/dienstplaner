@@ -139,13 +139,23 @@ const vomServerAnonymisiert = (/** @type {ServerAnonym | null} */ s, /** @type {
  */
 export function personalnummerVerlaufVoll(alt, neu, serverAnonym = null) {
   if (!objekt(alt) || !objekt(neu) || !Array.isArray(alt.mandanten) || !Array.isArray(neu.mandanten)) return null;
+  const altMd = new Map();
+  for (const x of alt.mandanten) {
+    if (objekt(x) && !altMd.has(x.id)) altMd.set(x.id, x);
+  }
   for (const m of neu.mandanten) {
-    if (!objekt(m) || !Array.isArray(m.personen)) continue;
-    const a = alt.mandanten.find((x) => objekt(x) && x.id === m.id);
-    if (!a || !Array.isArray(a.personen)) continue;
+    if (!objekt(m) || !Array.isArray(m.personen) || !m.personen.length) continue;
+    const a = altMd.get(m.id);
+    if (!a || !Array.isArray(a.personen) || !a.personen.length) continue;
+    const vorher = new Map();
+    for (const y of a.personen) {
+      if (!objekt(y)) continue;
+      const id = String(y.id);
+      if (!vorher.has(id)) vorher.set(id, y);
+    }
     for (const x of m.personen) {
       if (!objekt(x) || vomServerAnonymisiert(serverAnonym, m.id, x)) continue;
-      const v = a.personen.find((y) => objekt(y) && String(y.id) === String(x.id));
+      const v = vorher.get(String(x.id));
       if (!v || v.anonym === true) continue;   // gespeichert anonym: wird nicht nachgeführt (Nachprüfung 3c546cf2)
       const nAlt = personalnummerNorm(v.personalnummer);
       if (nAlt && nAlt !== personalnummerNorm(x.personalnummer) && !fruehereNummern(v).includes(nAlt)
