@@ -45,6 +45,7 @@ import {
   preisversion,
   preisversionFuer,
   preisversionImMonat,
+  tarifImMonat,
   tarifVon,
   tarifWechselVorschau,
   automatischeHochstufungZumFolgemonat,
@@ -599,10 +600,11 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
             unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif, grund: "tarifverlauf_unlesbar" });
             return;
           }
-          if (mandantObj.tarif !== aktuell.zielTarif) {
+          const aktuellerMandantTarif = tarifImMonat(mandantObj, stichtag.slice(0, 7));
+          if (aktuellerMandantTarif !== aktuell.zielTarif) {
             const verlaufEintrag = {
               ab: vm.wirksamAb.slice(0, 7),
-              von_tarif: typeof mandantObj.tarif === "string" && mandantObj.tarif ? mandantObj.tarif : vonTarif,
+              von_tarif: typeof aktuellerMandantTarif === "string" && aktuellerMandantTarif ? aktuellerMandantTarif : vonTarif,
               zu_tarif: aktuell.zielTarif,
               datum: stichtag,
               von: akteurName,

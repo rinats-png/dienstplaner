@@ -620,8 +620,8 @@ export function alarmWebhookUrlPruefen(roh) {
   let parsed;
   try { parsed = new URL(text); } catch { return { ok: false, grund: "URL_UNGUELTIG" }; }
   if (parsed.protocol !== "https:") return { ok: false, grund: "NUR_HTTPS" };
-  if (parsed.username || parsed.password) return { ok: false, grund: "ZUGANGSDATEN_IN_URL" };
-  if (parsed.search || parsed.hash) return { ok: false, grund: "QUERY_ODER_HASH_VERBOTEN" };
+  if (parsed.username || parsed.password || /^https:\/\/[^/?#]*@/i.test(text)) return { ok: false, grund: "ZUGANGSDATEN_IN_URL" };
+  if (parsed.search || parsed.hash || text.includes("?") || text.includes("#")) return { ok: false, grund: "QUERY_ODER_HASH_VERBOTEN" };
   if (alarmIstPrivatesZiel(parsed.hostname)) return { ok: false, grund: "ZIEL_NICHT_ERLAUBT" };
   return { ok: true, url: parsed.toString().replace(/\/+$/, "") };
 }

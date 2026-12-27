@@ -273,7 +273,12 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
           if (ergebnis.status === "vorschlag" && ergebnis.vorgabe) {
             zahlenSammeln(ergebnis.vorgabe.parameter, erlaubteWerte);
           }
+          for (const m of satzBereinigt.matchAll(URSACHE_ZAHL_MUSTER)) {
+            const n = Number(m[0].replace(",", "."));
+            if (Number.isFinite(n)) erlaubteWerte.add(Object.is(n, -0) ? 0 : n);
+          }
           const heuteTag = betriebstag(new Date());
+          const erlaubteDatenF16 = [heuteTag, ...(satzBereinigt.match(/\b\d{4}-\d{2}-\d{2}\b/g) || [])];
           const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
           zusammenfassung = await regelZusammenfassungHolen(
             dispatcher,
@@ -282,7 +287,7 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
             sperrliste,
             { zeitraum: { von: heuteTag, bis: heuteTag }, fremdtext: [satzBereinigt] },
             erlaubteWerte,
-            [heuteTag],
+            erlaubteDatenF16,
           );
           if (zusammenfassung) {
             const sperre = await nachPruefungRegel(s, "F16");

@@ -349,7 +349,7 @@ describe("2. Osterabhängige Feiertage 2027 & Zusammenspiel mit Sommerzeitbeginn
         );
       }
     }
-    /* Ostersonntag (2027-03-28) und Pfingstsonntag (2027-05-16) sind nur in Brandenburg (§ 3 Abs. 2 BbgFTG) gesetzliche Feiertage */
+    /* Ostersonntag (2027-03-28) und Pfingstsonntag (2027-05-16) sind nur in Brandenburg (§ 2 Abs. 1 FTG Brandenburg) gesetzliche Feiertage */
     for (const land of ALLE_LAENDER) {
       expect(feiertag("2027-03-28", land), `Ostersonntag 2027 in ${land}`).toBe(land === "BB" ? "Ostersonntag" : null);
       expect(feiertag("2027-05-16", land), `Pfingstsonntag 2027 in ${land}`).toBe(land === "BB" ? "Pfingstsonntag" : null);

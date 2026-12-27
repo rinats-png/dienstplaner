@@ -193,6 +193,7 @@ export function betreiberstammdatenPruefen(eingabe) {
   return { ok: true, daten: erg };
 }
 
+/** @type {readonly (readonly [string, (roh: unknown) => string])[]} */
 const BANK_FELD_VALIDATOREN = Object.freeze([
   ["iban", ibanNormalisieren],
   ["bic", bicNormalisieren],

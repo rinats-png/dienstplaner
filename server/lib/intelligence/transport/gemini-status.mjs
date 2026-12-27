@@ -16,6 +16,7 @@ import { basisUrlPruefen } from "./url-pruefung.mjs";
 import { MIKRO_JE_EURO, WARNSTUFEN_2027 } from "../credits-vorgaben.mjs";
 import { KOSTENFENSTER_STANDARD } from "../limits/kostenfenster.mjs";
 import { geminiGuthabenPlan } from "../konfig/guthaben.mjs";
+import { betriebstag } from "../../betriebszeit.mjs";
 
 export const GEMINI_ENV_NAMEN = Object.freeze({
   liveSchalter: "CENTRIC" + "_KI_ANBIETER_LIVE",
@@ -46,7 +47,7 @@ const MAX_ZUSATZPAKETE_JE_MONAT = 50;
 const DATUM = /^(\d{4})-(\d{2})-(\d{2})$/;
 const eigen = (o, k) => (o && typeof o === "object" && Object.hasOwn(o, k) ? o[k] : undefined);
 
-/** Gültiges Kalenderdatum, nicht nach dem heutigen UTC-Tag (`jetztMs`); unbrauchbare Uhr → false (paritätisch zu `freigabeGate`). */
+/** Gültiges Kalenderdatum, nicht nach dem heutigen Betriebstag (Europe/Berlin, `jetztMs`); unbrauchbare Uhr → false (paritätisch zu `freigabeGate`). */
 function avvDatumGueltig(s, jetztMs) {
   const m = typeof s === "string" ? DATUM.exec(s) : null;
   if (!m) return false;
@@ -56,8 +57,7 @@ function avvDatumGueltig(s, jetztMs) {
   const d = new Date(Date.UTC(jahr, monat - 1, tag));
   if (!(d.getUTCFullYear() === jahr && d.getUTCMonth() === monat - 1 && d.getUTCDate() === tag)) return false;
   if (typeof jetztMs !== "number" || !Number.isFinite(jetztMs)) return false;
-  const n = new Date(jetztMs);
-  return d.getTime() <= Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate());
+  return s <= betriebstag(new Date(jetztMs));
 }
 
 function schluesselWertOk(schluessel, protokoll) {

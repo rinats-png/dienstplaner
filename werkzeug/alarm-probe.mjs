@@ -60,14 +60,6 @@ export async function probeLauf({ argv, env, holen = fetch, ausgabe = (z) => con
     }
     return 2;
   }
-  if (/^https:\/\/[^/?#]*@/i.test(roh)) {
-    ausgabe("Probealarm: CENTRIC_ALARM_WEBHOOK darf keine Zugangsdaten enthalten — nichts gesendet.");
-    return 2;
-  }
-  if (roh.includes("?") || roh.includes("#")) {
-    ausgabe("Probealarm: CENTRIC_ALARM_WEBHOOK darf keine Abfrage oder keinen Hash enthalten — nichts gesendet.");
-    return 2;
-  }
   const host = zielHost(pruef.url);
   if (!host) { ausgabe("Probealarm: CENTRIC_ALARM_WEBHOOK ist kein https-Ziel — nichts gesendet."); return 2; }
 

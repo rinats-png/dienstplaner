@@ -197,7 +197,11 @@ function textSauber(v, max) {
 }
 
 function tageBisDatum(vonIso, bisTag) {
-  const vonTag = typeof vonIso === "string" && vonIso.length >= 10 ? vonIso.slice(0, 10) : "";
+  const vonTag = typeof vonIso === "string"
+    ? (vonIso.includes("T") && Number.isFinite(Date.parse(vonIso))
+      ? betriebstag(new Date(Date.parse(vonIso)))
+      : (vonIso.length >= 10 ? vonIso.slice(0, 10) : ""))
+    : "";
   if (!datumGueltig(vonTag) || !datumGueltig(bisTag)) return null;
   const a = Date.UTC(Number(vonTag.slice(0, 4)), Number(vonTag.slice(5, 7)) - 1, Number(vonTag.slice(8, 10)));
   const b = Date.UTC(Number(bisTag.slice(0, 4)), Number(bisTag.slice(5, 7)) - 1, Number(bisTag.slice(8, 10)));

@@ -2,7 +2,7 @@
    WAVE-25Z — Rollover 2026 → 2027 Fixes (A)
 
    Deckt gezielt die drei bestätigten Befunde ab:
-     1. P0 Brandenburg (BB): Ostersonntag & Pfingstsonntag (§ 3 Abs. 2 BbgFTG)
+     1. P0 Brandenburg (BB): Ostersonntag & Pfingstsonntag (§ 2 Abs. 1 FTG Brandenburg)
         sowohl im Server (server/lib/feiertage.mjs) als auch im Client
         (src/pruefung.jsx) — inkl. 16-Länder-Parität & Zuschlagsberechnung.
      2. P1 sonntagsfreiBefund & pruefen über Jahreswechsel: Mehrjährige
@@ -40,7 +40,7 @@ function ladeClientFeiertage() {
   return new Function(`${ausschnitt}\nreturn { feiertage, feiertag };`)();
 }
 
-describe("1. P0 Brandenburg (BB) — Ostersonntag & Pfingstsonntag (§ 3 Abs. 2 BbgFTG)", () => {
+describe("1. P0 Brandenburg (BB) — Ostersonntag & Pfingstsonntag (§ 2 Abs. 1 FTG Brandenburg)", () => {
   it("führt in server/lib/feiertage.mjs für BB 12 Feiertage inkl. Oster- & Pfingstsonntag (2026 & 2027), nur in BB", () => {
     const bb2026 = feiertage(2026, "BB");
     const bb2027 = feiertage(2027, "BB");

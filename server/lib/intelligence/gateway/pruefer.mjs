@@ -241,6 +241,29 @@ export function erlaubtAusPaket(paket) {
       && f5Bloecke[0].text.startsWith("Stichworte: ")
       && f5Bloecke[1].text === "Sprache: en";
   }
+  /* F16 (Regel-Übersetzer): Zahlen, Zeiten und Daten aus dem vom Nutzer eingegebenen Regelsatz
+     (paket.fremdtext) sind belegt und dürfen in der optionalen KI-Zusammenfassung erscheinen. */
+  if (paket && paket.funktion === "F16" && Array.isArray(paket.fremdtext) && paket.fremdtext.length > 0) {
+    for (const b of paket.fremdtext) {
+      const t = typeof b === "string" ? b : (b && typeof b.text === "string" ? b.text : "");
+      if (!t) continue;
+      let rest = t.normalize("NFKC");
+      for (const m of rest.matchAll(DATUM)) daten.add(m[0]);
+      rest = rest.replace(DATUM, " ");
+      for (const m of rest.matchAll(ZEIT)) zeiten.add(normZeit(m[0]));
+      rest = rest.replace(ZEIT, " ");
+      for (const m of rest.matchAll(ZAHL)) {
+        const z = normZahl(m[0]);
+        if (z === null) continue;
+        zahlen.add(z);
+        zahlenExakt.add(z);
+        ohneEinheit.add(z);
+        const v = vorzeichen.get(z) || { neg: false, pos: false };
+        v.pos = true;
+        vorzeichen.set(z, v);
+      }
+    }
+  }
   return { zahlen, zahlenExakt, zeiten, daten, alias, kennungen, einheiten, feldZahlen, ohneEinheit, vorzeichen, f5Freitext, f5Englisch, f5Platzhalter };
 }
 

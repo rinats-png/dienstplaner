@@ -16,6 +16,7 @@
    ========================================================================== */
 
 import { createHash, createHmac, randomBytes } from "node:crypto";
+import { betriebstag } from "./betriebszeit.mjs";
 
 /* ---------- Harte Freigabe- und Sicherheitsgrenzen ---------- */
 
@@ -339,14 +340,15 @@ function textSauber(v, max, leerOk = false) {
  * @param {string} primaerKey
  * @param {string} aliasKey
  * @param {{ max?: number, fehlerText?: string }} [optionen]
- * @returns {{ ok: true, wert: string | null } | { ok: false, fehler: string }}
+ * @returns {{ ok: boolean, wert?: string | null, fehler?: string }}
  */
 export function aliasFeldAufloesen(eingabe, primaerKey, aliasKey, { max = 120, fehlerText = "" } = {}) {
   if (!istObjekt(eingabe)) {
     return { ok: false, fehler: fehlerText || "Ungültige Eingabe." };
   }
-  const hatPrimaer = Object.hasOwn(eingabe, primaerKey) && eingabe[primaerKey] !== undefined && eingabe[primaerKey] !== null;
-  const hatAlias = Object.hasOwn(eingabe, aliasKey) && eingabe[aliasKey] !== undefined && eingabe[aliasKey] !== null;
+  const obj = /** @type {Record<string, unknown>} */ (eingabe);
+  const hatPrimaer = Object.hasOwn(obj, primaerKey) && obj[primaerKey] !== undefined && obj[primaerKey] !== null;
+  const hatAlias = Object.hasOwn(obj, aliasKey) && obj[aliasKey] !== undefined && obj[aliasKey] !== null;
   if (hatPrimaer && typeof eingabe[primaerKey] !== "string") {
     return { ok: false, fehler: `${primaerKey} muss ein Text sein.` };
   }
@@ -1362,7 +1364,7 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     if (!datumGueltig(zeichnungsDatum)) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "zeichnungsDatum muss im Format JJJJ-MM-TT sein.");
     }
-    if (zeichnungsDatum > jetztIso.slice(0, 10)) {
+    if (zeichnungsDatum > betriebstag(new Date(Date.parse(jetztIso)))) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "zeichnungsDatum darf nicht in der Zukunft liegen.");
     }
     const kontoinhaber = textSauber(eingabe.kontoinhaber, 70);
@@ -1518,7 +1520,7 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "Mandatsprüfung muss ausdrücklich bestätigt sein (pruefungBestaetigt: true).");
     }
     const jetztIso = zeitAus(eingabe.jetztIso);
-    const aktivierungsDatum = eingabe.aktivierungsDatum === undefined ? jetztIso.slice(0, 10) : eingabe.aktivierungsDatum;
+    const aktivierungsDatum = eingabe.aktivierungsDatum === undefined ? betriebstag(new Date(Date.parse(jetztIso))) : eingabe.aktivierungsDatum;
     if (!datumGueltig(aktivierungsDatum) || aktivierungsDatum < mandat.zeichnungsDatum) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "aktivierungsDatum ist ungültig oder liegt vor dem Zeichnungsdatum.");
     }
@@ -1565,7 +1567,7 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       return fehler(ADAPTER_FEHLERCODES.MANDAT_STATUS_UNGUELTIG, `Mandat im Status ${mandat.status} kann nicht widerrufen werden.`);
     }
     const jetztIso = zeitAus(eingabe.jetztIso);
-    const widerrufsDatum = eingabe.widerrufsDatum === undefined ? jetztIso.slice(0, 10) : eingabe.widerrufsDatum;
+    const widerrufsDatum = eingabe.widerrufsDatum === undefined ? betriebstag(new Date(Date.parse(jetztIso))) : eingabe.widerrufsDatum;
     if (!datumGueltig(widerrufsDatum) || widerrufsDatum < mandat.zeichnungsDatum) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "widerrufsDatum ist ungültig oder liegt vor dem Zeichnungsdatum.");
     }
@@ -1611,7 +1613,7 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     if (mandat.mandantId !== mandantId) {
       return fehler(ADAPTER_FEHLERCODES.MANDAT_MANDANT_KONFLIKT, "Mandat gehört zu einem anderen Mandanten.", { gueltig: false });
     }
-    const stichtag = eingabe.stichtag === undefined ? zeitAus(eingabe.jetztIso).slice(0, 10) : eingabe.stichtag;
+    const stichtag = eingabe.stichtag === undefined ? betriebstag(new Date(Date.parse(zeitAus(eingabe.jetztIso)))) : eingabe.stichtag;
     if (!datumGueltig(stichtag)) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "stichtag muss im Format JJJJ-MM-TT sein.", { gueltig: false });
     }

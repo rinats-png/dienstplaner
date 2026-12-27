@@ -319,8 +319,8 @@ describe("Die Eingabeprüfung", () => {
       const e = await gestartet({ branche });
       expect(e.daten.branche, JSON.stringify(branche)).toBe("sonstige");
     }
-    /* Die fünf bekannten Branchen bleiben erhalten. */
-    for (const branche of ["sicherheit", "pflege", "klinik", "industrie", "sonstige"]) {
+    /* Alle neun bekannten Branchen (inkl. 4 neuer BE-12-Z5-Pakete) bleiben erhalten. */
+    for (const branche of ["sicherheit", "pflege", "klinik", "industrie", "ambulante_pflege", "logistik", "werk_objektschutz", "komplexe_wechselschicht", "sonstige"]) {
       expect((await gestartet({ branche })).daten.branche).toBe(branche);
     }
   });

@@ -287,7 +287,7 @@ describe("ID 82 Fix 2: erstGross bleibt strikt de-DE für die deutsche Quellvorl
       const r = await ruf({ vorlage: "freitext", stichworte, sprache });
       expect(r.status, sprache).toBe("ok");
       expect(r.entwurf.text, sprache).toContain(erwartet);
-      expect(r.entwurf.text, sprache).not.toContain("İ");
+      expect(r.entwurf.text, sprache).not.toContain("İ"); // kollision-ok: gezielte Pruefung auf tuerkisches grosses I mit Punkt (U+0130)
     }
 
     const rBereitsGross = await ruf({ vorlage: "freitext", stichworte: "İyi çalışmalar yarın", sprache: "tr" });
