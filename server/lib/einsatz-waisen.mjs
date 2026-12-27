@@ -63,12 +63,23 @@ export function zuordnungenBereinigen(vorher, nachher) {
  */
 export function bestandZuordnungenBereinigen(bestand, vorher) {
   let n = 0;
+  if (!istObjekt(bestand) || !Array.isArray(bestand.mandanten)) return 0;
   const alt = new Map((Array.isArray(vorher && vorher.mandanten) ? vorher.mandanten : []).filter(istObjekt).map((m) => [m.id, m]));
-  for (const m of Array.isArray(bestand && bestand.mandanten) ? bestand.mandanten : []) {
+  let mandantenNeu = null;
+  for (let mi = 0; mi < bestand.mandanten.length; mi++) {
+    const m = bestand.mandanten[mi];
     const a = istObjekt(m) ? alt.get(m.id) : undefined;
     if (!a) continue;
     const r = zuordnungenBereinigen(a, m);
-    if (r.entfernt) { m.einsatzbereiche = r.mandant.einsatzbereiche; n += r.entfernt; }
+    if (!r.entfernt) continue;
+    n += r.entfernt;
+    if (Object.isFrozen(m)) {
+      if (!mandantenNeu) mandantenNeu = [...bestand.mandanten];
+      mandantenNeu[mi] = { ...m, einsatzbereiche: r.mandant.einsatzbereiche };
+    } else {
+      m.einsatzbereiche = r.mandant.einsatzbereiche;
+    }
   }
+  if (mandantenNeu) bestand.mandanten = mandantenNeu;
   return n;
 }

@@ -3612,7 +3612,9 @@ async function behandeln(req, context, ctx) {
           }
           const altListeN = jetzt && jetzt.bestand && Array.isArray(jetzt.bestand.mandanten) ? jetzt.bestand.mandanten : [];
           const amN = new Date().toISOString();
-          for (const x of zuSchreiben.mandanten) {
+          let mandantenNNeu = null;
+          for (let miN = 0; miN < zuSchreiben.mandanten.length; miN++) {
+            const x = zuSchreiben.mandanten[miN];
             if (!x || typeof x !== "object") continue;
             const a = altListeN.find((y) => y && y.id === x.id) || null;
             let eintraege = [];
@@ -3634,9 +3636,28 @@ async function behandeln(req, context, ctx) {
                  Plandaten (gesperrt, vorläufige Regel, Teilausführung, Löschbuch `ohne`) und mit Löschbuch-Eintrag. */
               if (Array.isArray(g[NACHTRAG_FELD]))
                 g[NACHTRAG_FELD] = nachtraegeKuerzen(g[NACHTRAG_FELD], { anonym: anonymeKennungen(x.personen) }).liste;
-              if (Object.prototype.hasOwnProperty.call(g, NACHTRAG_FELD)) x[NACHTRAG_FELD] = g[NACHTRAG_FELD]; else delete x[NACHTRAG_FELD];
+              const hatNeu = Object.prototype.hasOwnProperty.call(g, NACHTRAG_FELD);
+              const hatAlt = Object.prototype.hasOwnProperty.call(x, NACHTRAG_FELD);
+              if (!hatNeu && !hatAlt) continue;
+              const altWertN = x[NACHTRAG_FELD];
+              const neuWertN = g[NACHTRAG_FELD];
+              const gleichListeN = Array.isArray(altWertN) && Array.isArray(neuWertN)
+                && altWertN.length === neuWertN.length
+                && altWertN.every((el, idx) => el === neuWertN[idx]);
+              if (hatNeu && hatAlt && (altWertN === neuWertN
+                || gleichListeN
+                || (Object.isFrozen(x) && JSON.stringify(altWertN) === JSON.stringify(neuWertN)))) continue;
+              if (Object.isFrozen(x)) {
+                const kopie = { ...x };
+                if (hatNeu) kopie[NACHTRAG_FELD] = neuWertN; else delete kopie[NACHTRAG_FELD];
+                if (!mandantenNNeu) mandantenNNeu = [...zuSchreiben.mandanten];
+                mandantenNNeu[miN] = kopie;
+              } else {
+                if (hatNeu) x[NACHTRAG_FELD] = neuWertN; else delete x[NACHTRAG_FELD];
+              }
             }
           }
+          if (mandantenNNeu) zuSchreiben.mandanten = mandantenNNeu;
         }
         let rechnungenNeu = null;
         if (s.rolle === "betreiber") {
