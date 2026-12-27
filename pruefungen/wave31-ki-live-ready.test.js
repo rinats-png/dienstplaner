@@ -1,3 +1,4 @@
+// zeit-ok: wave31-ki-live-ready prüft Tarifkontext-Scoping und Kostenfenster-Grenzen deterministisch ohne Uhrzeitabhängigkeit
 /* ==========================================================================
    WAVE 31 — KI LIVE-READY FIXES (W33 Batch-Nachtlauf Tarifkontext + W45 Kostenfenster)
 

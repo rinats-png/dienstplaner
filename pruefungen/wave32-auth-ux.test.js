@@ -1,3 +1,4 @@
+// zeit-ok: wave32-auth-ux prüft Fail-Closed CENTRIC_PFEFFER, 2FA-403-Parität, 401-Reset und Alert-Farbe ohne Uhrzeitabhängigkeit
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";

@@ -1,3 +1,4 @@
+// zeit-ok: wave32-ki-f12 prüft fail-closed HTTP-Leseroute und UI-Tokens ohne Uhrzeitabhängigkeit
 /* ==========================================================================
    WAVE 32 — 54-F12: ki:nacht:erg:* HTTP-LESEROUTE & CRYSTAL-1.5-UI
 
