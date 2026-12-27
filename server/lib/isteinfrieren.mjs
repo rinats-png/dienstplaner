@@ -46,7 +46,7 @@ import { buchungenSumme } from "./stundenkonto-buchungen.mjs";
 import { bereitschaftIndex, bereitschaftKontoTage, bereitschaftMonatsMinuten } from "./modul-bereitschaftsdienst.mjs";
 import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "./zuschlagsbasis.mjs";
 import { azvEintraege } from "./arbeitszeitverteilung.mjs";
-import { sollMonat, sollZeitraum, gutschriftTag } from "./monatssoll.mjs";
+import { sollMonat, sollZeitraum, gutschriftTag, sollServerAktiv } from "./monatssoll.mjs";
 import { istZeitFuer, istStundenFuer, istGleichDa, pruefZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "./istdaten.mjs";
 
 export const IST_EINGEFROREN = "istEingefroren";
@@ -908,7 +908,7 @@ export function* istEinfrierenSchritte(m, monat) {
     const k = `${p.id}|${monat}`;
     const pm = aus[k];
     if (!pm) continue;
-    const tRoh = (altMonatLeer && summen.get(p)) || summeAusTagen(w, monat, p.id);
+    const tRoh = (altMonatLeer && summen.get(k)) || summeAusTagen(w, monat, p.id);
     const bd = bereitschaftMonatsMinuten(m, p.id, monat, { index: bIndex });
     const bk = bereitschaftKontoTage(m, p.id, monErster, monEnde, { index: bIndex });
     const bf = bereitschaftBegleitfelder(bd, bk, { mitOhneGrundlageAlt: true, mitOhneStufe: true });
@@ -1128,8 +1128,8 @@ function planZuschlagTag(voll, m, p, eid, d, x, ctx) {
   return entry;
 }
 
-function sollEinfachGemerkt(m, p, mon, tage, merk, ctx, eid) {
-  if (typeof p.wochenstunden !== "number" || !Number.isFinite(p.wochenstunden)) return sollMonat(m, p, mon);
+function sollEinfachGemerkt(m, p, mon, tage, ctx, eid) {
+  if (sollServerAktiv() || typeof p.wochenstunden !== "number" || !Number.isFinite(p.wochenstunden)) return sollMonat(m, p, mon);
   if (!keineWirkungImMonat(m, ctx, mon, tage[tage.length - 1]) || hatServerFolge(p)
     || p.springer || p.imSchichtdienst === false || (p.schichtdienstAb && p.schichtdienstAb > tage[0])
     || (p.teilzeit && p.teilzeit.aktiv) || p.status === "gesperrt"
@@ -1220,8 +1220,8 @@ function personMonat(m, p, monat, tage, merk, ctx, ref, ziel, summen) {
     else if (x.form === "ruf") ruf += stdB;
   }
   if (!im) return null;
-  if (summen) summen.set(p, { g: r2(g), gg: r2(gg), ig: r2(g + gg), br: [r2(ber), r2(ruf)] });
-  const s = einhInfo.fest ? sollEinfachGemerkt(m, p, monat, tage, merk, ctx, einhInfo.id) : sollMonat(m, p, monat);
+  if (summen) summen.set(`${p.id}|${monat}`, { g: r2(g), gg: r2(gg), ig: r2(g + gg), br: [r2(ber), r2(ruf)] });
+  const s = einhInfo.fest ? sollEinfachGemerkt(m, p, monat, tage, ctx, einhInfo.id) : sollMonat(m, p, monat);
   /* Arbeitstage der Verteilung wie zum Abschluss (urlaubskonto): Der Abschluss ändert den Urlaubsstand nicht, eine spätere
      Änderung erreicht den Monat nicht. Ohne Verteilung fehlt das Feld. */
   const az = azvEintraege(p).map((e) => ({ ab: e.ab, tage: [...e.tage] }));
@@ -1236,7 +1236,7 @@ function vormonate(monat) {
   let aus = VORMONATE_CACHE.get(monat);
   if (aus) return aus;
   const [j, mo] = monat.split("-").map(Number);
-  aus = Array.from({ length: mo - 1 }, (_, i) => `${j}-${pad(i + 1)}`);
+  aus = Object.freeze(Array.from({ length: mo - 1 }, (_, i) => `${j}-${pad(i + 1)}`));
   if (VORMONATE_CACHE.size > 4096) VORMONATE_CACHE.clear();
   VORMONATE_CACHE.set(monat, aus);
   return aus;
@@ -1424,7 +1424,7 @@ function monatFuerKonto(m, p, mon, merk, ctx, ab = null) {
   const tage = tageDes(mon);
   const s = ab ? sollZeitraum(m, p, ab, monatsende(mon)) : (() => {
     const einhInfo = festeEinheitImMonat(p, tage[0], tage[tage.length - 1]);
-    return einhInfo.fest ? sollEinfachGemerkt(m, p, mon, tage, merk, ctx, einhInfo.id) : sollMonat(m, p, mon);
+    return einhInfo.fest ? sollEinfachGemerkt(m, p, mon, tage, ctx, einhInfo.id) : sollMonat(m, p, mon);
   })();
   const bk = bereitschaftKontoStd(m, p.id, ab || tage[0], monatsende(mon), ctx.bIndex);
   const basisIg = istGesamtOffen(m, p, mon, merk, ctx, ab);
