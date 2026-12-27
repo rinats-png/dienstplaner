@@ -332,7 +332,7 @@ echo '{"message_type":"summary"}'
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
     const dLog = await readFile(dockerLog, "utf8");
     expect(dLog).toContain(`[-v][${ziel}:/anker-ziel:ro]`);
-    expect(dLog).not.toContain(":rw");
+    expect(dLog).not.toContain(":rw"); // kollision-ok: fester Docker-Bind-Mount-Modus
     expect(dLog).not.toContain("[-e][CENTRIC_PFEFFER]");
     expect(dLog).toContain("[pruefen][--ziel][/anker-ziel][--ohne-schluessel][--json]");
 
