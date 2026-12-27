@@ -176,6 +176,8 @@ const INHALT = {
 
 /** @type {null | (() => any)} */
 let dispatcherQuelle = null;
+/** @type {null | ((raum: string) => Promise<any>)} */
+let kiBereinigenQuelle = null;
 
 /** @returns {Promise<Route[]>} */
 async function funktionenLaden() {
@@ -184,6 +186,7 @@ async function funktionenLaden() {
   for (const datei of dateien) {
     const modul = await import(pathToFileURL(path.join(FUNKTIONEN, datei)).href);
     if (typeof modul.kiDispatcherHolen === "function") dispatcherQuelle = modul.kiDispatcherHolen;
+    if (typeof modul.kiRaumBereinigenHaken === "function") kiBereinigenQuelle = modul.kiRaumBereinigenHaken;
     const pfade = [].concat(modul.config && modul.config.path ? modul.config.path : []);
     if (typeof modul.default !== "function" || !pfade.length) {
       console.warn(`Funktion ${datei}: kein Handler oder kein Pfad — übersprungen`);
@@ -993,10 +996,7 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
           getStore({ name: "centric-sitzungen", consistency: "strong" }),
           {
             abbruch: () => beendet,
-            kiBereinigen: async (r) => {
-              const m = await import(pathToFileURL(path.join(WURZEL, "server/lib/intelligence/gateway/loeschlauf.mjs")).href);
-              return m.kiRaumBereinigen(getStore({ name: "centric-ki-lauf", consistency: "strong" }), r);
-            },
+            ...(kiBereinigenQuelle ? { kiBereinigen: kiBereinigenQuelle } : {}),
           });
         if (v.uebersprungen) console.log("Löschlauf: übersprungen, ein anderer läuft noch");
         else console.log(`Löschlauf: ${v.geprueft} Testräume geprüft, ${v.geloescht.length} gelöscht, `

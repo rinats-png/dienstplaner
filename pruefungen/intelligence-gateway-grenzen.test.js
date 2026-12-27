@@ -100,9 +100,9 @@ describe("Inert: nirgends verdrahtet", () => {
     const kiLoeschlaufAufrufer = new Set([
       "daten.mjs",
       "starten.mjs",
-      "aufraeumen.mjs",
-      "provisionierung.mjs",
+      "anmeldung.mjs",
       "staging-aufraeumen.mjs",
+      "testbetrieb-anlegen.mjs",
     ]);
     for (const [pfad, name] of kandidaten) {
       let q = readFileSync(pfad, "utf8");

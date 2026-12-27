@@ -221,6 +221,9 @@ jobs:
       - name: Querschnittsprüfungen (Kern, Engine, Inventur, EGM)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:querschnitt
+      - name: Querschnitt, N14 Orakel Modulzugang
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-orakel-zugang
   vitest-2:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -658,9 +661,6 @@ jobs:
       - name: Personalimport, Parser
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:import-parser
-      - name: Querschnitt, N14 Orakel Modulzugang
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:querschnitt-orakel-zugang
   vitest-6:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest

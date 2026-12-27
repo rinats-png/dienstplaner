@@ -8877,6 +8877,10 @@ async function behandeln(req, context, ctx) {
   }
 }
 
+/** Injizierbarer Bereinigungshaken für server.mjs (hält Strang-C- und Gateway-Grenzen ein). */
+export const kiRaumBereinigenHaken = (raum) =>
+  kiRaumBereinigen(getStore({ name: "centric-ki-lauf", consistency: "strong" }), raum);
+
 /* ohneSitzungMax: Ohne bekannte Sitzung liest server.mjs nur kleine Rümpfe ein (die Wege ohne Anmeldung brauchen
    nicht mehr); größere werden mit 401 abgewiesen, ohne gelesen zu werden. */
 export const config = { path: ["/api/*"], ohneSitzungMax: 64 * 1024 };

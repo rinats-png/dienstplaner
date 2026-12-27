@@ -595,9 +595,8 @@ describe("Y-OPS Regressionen (AUDIT-JOBS-ROOMDEL-APP133)", () => {
     });
 
     const { kiRaumBereinigen } = await import("../server/lib/intelligence/gateway/loeschlauf.mjs");
-    // All entry callers wire kiRaumBereinigen + centric-ki-lauf; server/lib/* stays strictly free of intelligence/ imports (Strang-C)
+    // All 5 direct entry callers wire kiRaumBereinigen + centric-ki-lauf; server.mjs binds via daten.mjs hook; server/lib/* stays strictly free of intelligence/ imports (Strang-C)
     for (const rel of [
-      "server.mjs",
       "server/funktionen/daten.mjs",
       "server/funktionen/starten.mjs",
       "server/funktionen/anmeldung.mjs",
@@ -609,6 +608,10 @@ describe("Y-OPS Regressionen (AUDIT-JOBS-ROOMDEL-APP133)", () => {
       expect(quelle, rel).toContain("kiBereinigen");
       expect(quelle, rel).toContain("centric-ki-lauf");
     }
+    const serverQuelle = readFileSync(path.join(WURZEL, "server.mjs"), "utf8");
+    expect(serverQuelle, "server.mjs").toContain("kiRaumBereinigenHaken");
+    expect(serverQuelle, "server.mjs").toContain("kiBereinigen");
+    expect(serverQuelle, "server.mjs").not.toMatch(/intelligence\/gateway/);
     for (const rel of ["server/lib/aufraeumen.mjs", "server/lib/provisionierung.mjs"]) {
       const quelle = readFileSync(path.join(WURZEL, rel), "utf8");
       expect(quelle, rel).toContain("kiBereinigen");
