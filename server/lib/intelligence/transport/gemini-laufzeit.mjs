@@ -17,7 +17,7 @@
 
 import { erzeugeLiveAnbieter } from "../gateway/anbieter-live.mjs";
 import { erzeugeGateway } from "../gateway/gateway.mjs";
-import { Limits } from "../gateway/limits.mjs";
+import { EINGABE_GRENZEN, EINGABE_ZUSCHLAG_TOKEN, Limits, funktionsTokenLimit } from "../gateway/limits.mjs";
 import { erzeugeHilfeEinhaengung } from "../funktionen/hilfe-einhaengung.mjs";
 import { MIKRO_JE_EURO } from "../credits-vorgaben.mjs";
 import {
@@ -151,6 +151,27 @@ export function erzeugeGeminiLaufzeit(deps) {
     return null;
   };
 
+  const maxEingabeFuerTransportEingabe = (eingabe) => {
+    const fLimit = funktionsTokenLimit(eingabe && eingabe.funktion);
+    const basis = fLimit ? Math.min(fLimit.maxEingabeTokens, EINGABE_GRENZEN.gross) : EINGABE_GRENZEN.gross;
+    if (!eingabe || typeof eingabe !== "object") return EINGABE_GRENZEN.gross;
+    try {
+      const json = JSON.stringify({
+        funktion: eingabe.funktion,
+        stufe: eingabe.stufe,
+        schemaVersion: eingabe.schemaVersion,
+        paket: eingabe.paket ?? null,
+        fremdtext: eingabe.fremdtext ?? null,
+      });
+      if (typeof json !== "string") return EINGABE_GRENZEN.gross;
+      const payloadObergrenze = Buffer.byteLength(json, "utf8") + EINGABE_ZUSCHLAG_TOKEN;
+      if (!Number.isSafeInteger(payloadObergrenze) || payloadObergrenze <= 0) return EINGABE_GRENZEN.gross;
+      return Math.min(EINGABE_GRENZEN.gross, Math.max(basis, payloadObergrenze));
+    } catch {
+      return EINGABE_GRENZEN.gross;
+    }
+  };
+
   let transport = null;
   if (e.urlOk && e.vertexOk && residenzGateOk && (typeof deps.fetchFn === "function" || status.bereit)) {
     const httpTransport = erzeugeHttpTransport({
@@ -164,12 +185,13 @@ export function erzeugeGeminiLaufzeit(deps) {
     });
     transport = kostenfensterTransport(httpTransport, {
       fenster: kostenfenster,
-      kostenMax: (eingabe) => kostenrechner.kostenMaxJeStufe(
-        stufeFuerTransportEingabe(eingabe),
-        eingabe && Number.isInteger(eingabe.maxAusgabeTokens) && eingabe.maxAusgabeTokens > 0
-          ? { maxAusgabeTokens: eingabe.maxAusgabeTokens }
-          : null,
-      ),
+      kostenMax: (eingabe) => {
+        const grenzen = { maxEingabeTokens: maxEingabeFuerTransportEingabe(eingabe) };
+        if (eingabe && Number.isInteger(eingabe.maxAusgabeTokens) && eingabe.maxAusgabeTokens > 0) {
+          grenzen.maxAusgabeTokens = eingabe.maxAusgabeTokens;
+        }
+        return kostenrechner.kostenMaxJeStufe(stufeFuerTransportEingabe(eingabe), grenzen);
+      },
       kostenIst: (eingabe, res) => kostenrechner.kostenIst(
         stufeFuerTransportEingabe(eingabe),
         res && res.daten ? res.daten.nutzung : null,

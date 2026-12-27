@@ -324,6 +324,7 @@ export function erzeugeNachtlaufSpeicher(o) {
  *   schalter?: { prozess: () => unknown, laufzeit: () => unknown },
  *   prozessSchalter?: unknown,           // Wert für intelligenceEntscheidung ("an")
  *   neuLesen?: (b: any) => any | Promise<any>,   // frischer Betrieb (Mandant mit einstellungen) vor jeder Einheit
+ *   mitEinheitKontext?: (sitzung: any, mandant: any, arbeit: () => Promise<any>) => Promise<any>,
  *   funktionen?: readonly string[],
  *   versucheMax?: number,
  * }} o
@@ -393,7 +394,7 @@ export function erzeugeBatchNachtlauf(o) {
         bericht.eingeplant += 1;
         /* Der Versuch wird VOR dem Start gebucht: stürzt der Prozess mitten im Lauf ab, zählt er trotzdem (keine Endlosschleife). */
         if (!(await schreibenSicher(einheit, "offen", versuche + 1))) { bericht.offen += 1; continue; }
-        const ausgang = await einheitAusfuehren(sitzung, b, eintrag, `${einheit}-${versuche + 1}`, einheit);
+        const ausgang = await einheitAusfuehren(sitzung, frisch, b, eintrag, `${einheit}-${versuche + 1}`, einheit);
         if (ausgang.status === "fertig") { await schreibenSicher(einheit, "fertig", versuche + 1); bericht.fertig += 1; }
         else { bericht.offen += 1; }
         if (ausgang.ende) { bericht.abbruch = ausgang.ende; return Object.freeze(bericht); }
@@ -407,8 +408,8 @@ export function erzeugeBatchNachtlauf(o) {
     try { await hauptbuch.schreiben(einheit, { status, versuche }); return true; } catch { return false; }
   }
 
-  async function einheitAusfuehren(sitzung, b, eintrag, schluessel, einheit) {
-    try {
+  async function einheitAusfuehren(sitzung, frisch, b, eintrag, schluessel, einheit) {
+    const ausfuehren = async () => {
       const start = await batch.starten(sitzung, { schluessel, eintraege: [eintrag], maxCredits: 5, fristMs: 60_000, parallel: 1 });
       if (start.status === "kontingent_zu_knapp") return { status: "offen", ende: null, betriebAbbruch: true };
       const ende = await batch.warten(sitzung, start.id);
@@ -422,6 +423,11 @@ export function erzeugeBatchNachtlauf(o) {
       }
       try { batch.verwerfen(sitzung, start.id); } catch { /* schon weg */ }
       return { status, ende: grundEnde, betriebAbbruch };
+    };
+    try {
+      return typeof o.mitEinheitKontext === "function"
+        ? await o.mitEinheitKontext(sitzung, frisch, ausfuehren)
+        : await ausfuehren();
     } catch (e) {
       const c = e && typeof e.code === "string" ? e.code : "KI_INTERN";
       return { status: "offen", ende: c === "KI_AUS" || c === "KI_LIMIT" || c === "KI_PAUSIERT" ? c : null, betriebAbbruch: c === "KI_KONTINGENT" };
