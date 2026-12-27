@@ -83,6 +83,7 @@ const verifizierterEintrag = ({
   einheit,
   marker,
   quellenUrl,
+  quellenHinweis = null,
   herausgeber,
   fassung,
   fundstelle = null,
@@ -101,6 +102,7 @@ const verifizierterEintrag = ({
   einheit,
   marker,
   quellenUrl,
+  quellenHinweis,
   herausgeber,
   fassung,
   fundstelle,
@@ -125,6 +127,7 @@ const offenerEintrag = ({
   fehlende_info,
   bezugsquelle,
   quellenUrl = null,
+  quellenHinweis = null,
   fundstelle = null,
   gueltigAb = null,
   gueltigBis = null,
@@ -137,6 +140,7 @@ const offenerEintrag = ({
   einheit,
   marker: "NICHT_OEFFENTLICH_OFFEN",
   quellenUrl,
+  quellenHinweis,
   herausgeber,
   fassung,
   fundstelle,
@@ -475,7 +479,7 @@ export const BDSW_BUNDESGESETZE = tiefFrieren([
   verifizierterEintrag({
     schluessel: "bewachv.meldepflicht_bewacherregister",
     kategorie: "qualifikation_s34a",
-    bezeichnung: "An- und Abmeldepflicht für Wach- und Leitungspersonal über das Bewacherregister (BAFA)",
+    bezeichnung: "An- und Abmeldepflicht für Wach- und Leitungspersonal über das Bewacherregister (Destatis)",
     wert: true,
     einheit: "boolean",
     marker: "VERIFIZIERT_AMTLICH",
@@ -485,7 +489,7 @@ export const BDSW_BUNDESGESETZE = tiefFrieren([
     fundstelle: "§ 16 BewachV i. V. m. § 11b GewO und BewachRV",
     gueltigAb: "2019-06-01",
     gueltigBis: null,
-    hinweis: `Registerführende Stelle gemäß BewachRV ist das BAFA (${URL_BEWACHERREGISTER}). Hinweis: Einzelne Sekundärquellen nennen unzutreffend Destatis.`,
+    hinweis: `Registerführende Stelle gemäß § 11b GewO i. V. m. BewachRV ist seit dem 10.10.2022 das Statistische Bundesamt (Destatis) (${URL_BEWACHERREGISTER}); zuvor wurde das Register vom BAFA geführt (01.06.2019–09.10.2022).`,
   }),
   offenerEintrag({
     schluessel: "bewachv.haftpflicht_mindestdeckung",
@@ -551,7 +555,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         ave: true,
         aveFundstelle: "BAnz AT 07.09.2026 B6",
         status: "aktiv_ave",
-        hinweis: "Stufenerhöhungen zum 01.01.2026 und 01.01.2027; MTV gewerblich (ab 2006-04-01) separat prüfen.",
+        hinweis: "Stufenerhöhungen zum 01.01.2026 und 01.01.2027; MTV gewerblich (ab 2006-04-01) separat prüfen. Hinweis zur AVE (zoll.de, § 2 Abschn. I Nr. 2): Betriebseigene Notruf- und Serviceleitstellen sind regelmäßig von der Allgemeinverbindlicherklärung ausgenommen.",
       },
     ],
     eintraege: [
@@ -563,6 +567,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "eur_je_stunde",
         marker: "VERIFIZIERT_TARIFREGISTER",
         quellenUrl: URL_ZOLL,
+        quellenHinweis: "Öffentliches Portal zoll.de (Startseite verifiziert); die konkrete Bekanntmachung BAnz AT 07.09.2026 B6 (LTV BW v. 17.11.2025) ist über zoll.de / bundesanzeiger.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "Zoll / Land Baden-Württemberg (BAnz AT)",
         fassung: "LTV BW v. 17.11.2025, AVE BAnz AT 07.09.2026 B6",
         fundstelle: "BAnz AT 07.09.2026 B6",
@@ -577,6 +582,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "eur_je_stunde",
         marker: "VERIFIZIERT_TARIFREGISTER",
         quellenUrl: URL_ZOLL,
+        quellenHinweis: "Öffentliches Portal zoll.de (Startseite verifiziert); die konkrete Bekanntmachung BAnz AT 07.09.2026 B6 (LTV BW v. 17.11.2025) ist über zoll.de / bundesanzeiger.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "Zoll / Land Baden-Württemberg (BAnz AT)",
         fassung: "LTV BW v. 17.11.2025, AVE BAnz AT 07.09.2026 B6",
         fundstelle: "BAnz AT 07.09.2026 B6",
@@ -647,6 +653,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         fassung: "LTV BW v. 17.11.2025 (BDSW Tarifübersicht)",
         gueltigAb: "2026-01-01",
         gueltigBis: "2026-12-31",
+        hinweis: "Laut zoll.de (§ 2 Abschn. I Nr. 2) sind betriebseigene Notruf- und Serviceleitstellen regelmäßig von der Allgemeinverbindlicherklärung (AVE) ausgenommen; Verbindlichkeit für nicht tarifgebundene Betriebe im BAnz-Volltext (BAnz AT 07.09.2026 B6) prüfen.",
       }),
       verifizierterEintrag({
         schluessel: "eg.nsl.2027",
@@ -660,6 +667,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         fassung: "LTV BW v. 17.11.2025 (BDSW Tarifübersicht)",
         gueltigAb: "2027-01-01",
         gueltigBis: "2027-12-31",
+        hinweis: "Laut zoll.de (§ 2 Abschn. I Nr. 2) sind betriebseigene Notruf- und Serviceleitstellen regelmäßig von der Allgemeinverbindlicherklärung (AVE) ausgenommen; Verbindlichkeit für nicht tarifgebundene Betriebe im BAnz-Volltext (BAnz AT 07.09.2026 B6) prüfen.",
       }),
       verifizierterEintrag({
         schluessel: "eg.gssk.2026",
@@ -987,6 +995,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "eur_je_stunde",
         marker: "VERIFIZIERT_TARIFREGISTER",
         quellenUrl: URL_BERLIN_TARIFREGISTER,
+        quellenHinweis: "Öffentliches Portal berlin.de (Startseite verifiziert); die konkrete Bekanntmachung BAnz AT 02.07.2026 B8 (ETV BBB v. 18.11.2025) ist im Gemeinsamen Tarifregister BE/BB bzw. bundesanzeiger.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "Senatsverwaltung für Arbeit Berlin (Gemeinsames Tarifregister BE/BB)",
         fassung: "ETV BBB v. 18.11.2025, AVE BAnz AT 02.07.2026 B8",
         fundstelle: "BAnz AT 02.07.2026 B8",
@@ -1108,6 +1117,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "eur_je_stunde",
         marker: "VERIFIZIERT_TARIFREGISTER",
         quellenUrl: URL_BERLIN_TARIFREGISTER,
+        quellenHinweis: "Öffentliches Portal berlin.de (Startseite verifiziert); die konkrete Bekanntmachung BAnz AT 02.07.2026 B9 (ETV BBB v. 18.11.2025) ist im Gemeinsamen Tarifregister BE/BB bzw. bundesanzeiger.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "Gemeinsames Tarifregister Berlin-Brandenburg",
         fassung: "ETV BBB v. 18.11.2025, AVE BAnz AT 02.07.2026 B9",
         fundstelle: "BAnz AT 02.07.2026 B9",
@@ -1393,6 +1403,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "eur_je_stunde",
         marker: "VERIFIZIERT_VERBAND",
         quellenUrl: URL_WASI_HESSEN,
+        quellenHinweis: "Öffentliches Portal wasi-hessen.de (Startseite verifiziert); die konkrete Bekanntmachung BAnz AT 29.07.2026 B10 (ETV Hessen v. 02.12.2025) ist über wasi-hessen.de / bundesanzeiger.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "WaSi Hessen (Sozialpartnerportal BDSW/ver.di)",
         fassung: "ETV Hessen v. 02.12.2025, AVE BAnz AT 29.07.2026 B10",
         fundstelle: "BAnz AT 29.07.2026 B10",
@@ -1407,6 +1418,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "eur_je_stunde",
         marker: "VERIFIZIERT_VERBAND",
         quellenUrl: URL_WASI_HESSEN,
+        quellenHinweis: "Öffentliches Portal wasi-hessen.de (Startseite verifiziert); die konkrete Bekanntmachung BAnz AT 29.07.2026 B10 (ETV Hessen v. 02.12.2025) ist über wasi-hessen.de / bundesanzeiger.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "WaSi Hessen (Sozialpartnerportal BDSW/ver.di)",
         fassung: "ETV Hessen v. 02.12.2025, AVE BAnz AT 29.07.2026 B10",
         fundstelle: "BAnz AT 29.07.2026 B10",
@@ -1760,6 +1772,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "eur_je_stunde",
         marker: "VERIFIZIERT_VERBAND",
         quellenUrl: URL_WASI_NRW,
+        quellenHinweis: "Öffentliches Portal wasi-nrw.de (Startseite verifiziert); die konkrete Bekanntmachung BAnz AT 28.07.2025 B8 (LTV NRW 2025/2026) ist über wasi-nrw.de / bundesanzeiger.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "WaSi NRW / BDSW",
         fassung: "LTV NRW 2025/2026, AVE BAnz AT 28.07.2025 B8",
         fundstelle: "BAnz AT 28.07.2025 B8",
@@ -1787,6 +1800,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "prozent",
         marker: "VERIFIZIERT_VERBAND",
         quellenUrl: URL_VERDI,
+        quellenHinweis: "Öffentliches Portal verdi.de (Startseite verifiziert); die Tarifmeldung zum Tarifabschluss NRW v. 20.10.2026 (AVE noch offen, keine BAnz-Fundstelle) ist unter verdi.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "BDSW / ver.di NRW",
         fassung: "Tarifabschluss NRW v. 20.10.2026",
         gueltigAb: "2027-01-01",
@@ -1800,6 +1814,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "prozent",
         marker: "VERIFIZIERT_VERBAND",
         quellenUrl: URL_VERDI,
+        quellenHinweis: "Öffentliches Portal verdi.de (Startseite verifiziert); die Tarifmeldung zum Tarifabschluss NRW v. 20.10.2026 (AVE noch offen, keine BAnz-Fundstelle) ist unter verdi.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "BDSW / ver.di NRW",
         fassung: "Tarifabschluss NRW v. 20.10.2026",
         gueltigAb: "2027-01-01",
@@ -2129,6 +2144,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "prozent",
         marker: "VERIFIZIERT_VERBAND",
         quellenUrl: URL_GOED,
+        quellenHinweis: "Öffentliches Portal goed-online.de (Startseite verifiziert); die GÖD-Tarifmeldung zum ETV Sachsen 2026–2027 (nicht allgemeinverbindlich, keine BAnz-Fundstelle) ist unter goed-online.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "GÖD (Gewerkschaft Öffentlicher Dienst und Dienstleistungen)",
         fassung: "ETV Sachsen 2026–2027 (GÖD-Tarifmeldung)",
         gueltigAb: "2026-02-01",
@@ -2142,6 +2158,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "prozent",
         marker: "VERIFIZIERT_VERBAND",
         quellenUrl: URL_GOED,
+        quellenHinweis: "Öffentliches Portal goed-online.de (Startseite verifiziert); die GÖD-Tarifmeldung zum ETV Sachsen 2026–2027 (nicht allgemeinverbindlich, keine BAnz-Fundstelle) ist unter goed-online.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "GÖD (Gewerkschaft Öffentlicher Dienst und Dienstleistungen)",
         fassung: "ETV Sachsen 2026–2027 (GÖD-Tarifmeldung)",
         gueltigAb: "2027-01-01",
@@ -2155,6 +2172,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "stunden",
         marker: "VERIFIZIERT_VERBAND",
         quellenUrl: URL_GOED,
+        quellenHinweis: "Öffentliches Portal goed-online.de (Startseite verifiziert); die GÖD-Tarifmeldung zum ETV Sachsen 2026–2027 (nicht allgemeinverbindlich, keine BAnz-Fundstelle) ist unter goed-online.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "GÖD",
         fassung: "ETV Sachsen 2026–2027 (GÖD-Tarifmeldung)",
         gueltigAb: "2026-01-01",
@@ -2168,6 +2186,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "eur_je_stunde",
         marker: "VERIFIZIERT_VERBAND",
         quellenUrl: URL_GOED,
+        quellenHinweis: "Öffentliches Portal goed-online.de (Startseite verifiziert); die GÖD-Tarifmeldung zum ETV Sachsen 2026–2027 (nicht allgemeinverbindlich, keine BAnz-Fundstelle) ist unter goed-online.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "GÖD",
         fassung: "ETV Sachsen 2026–2027 (GÖD-Tarifmeldung)",
         gueltigAb: "2026-01-01",
@@ -2181,6 +2200,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "eur_je_stunde",
         marker: "VERIFIZIERT_VERBAND",
         quellenUrl: URL_GOED,
+        quellenHinweis: "Öffentliches Portal goed-online.de (Startseite verifiziert); die GÖD-Tarifmeldung zum ETV Sachsen 2026–2027 (nicht allgemeinverbindlich, keine BAnz-Fundstelle) ist unter goed-online.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "GÖD",
         fassung: "ETV Sachsen 2026–2027 (GÖD-Tarifmeldung)",
         gueltigAb: "2026-01-01",
@@ -2357,6 +2377,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "prozent",
         marker: "VERIFIZIERT_VERBAND",
         quellenUrl: URL_VERDI,
+        quellenHinweis: "Öffentliches Portal verdi.de (Startseite verifiziert); die Tarifmeldung zur ver.di-Einigung LTV SH 2027 (Nov. 2026, AVE noch offen, keine BAnz-Fundstelle) ist unter verdi.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "ver.di Landesbezirk Nord",
         fassung: "LTV SH 2027 (ver.di-Einigung Nov. 2026)",
         gueltigAb: "2027-01-01",
@@ -2370,6 +2391,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "eur_je_stunde",
         marker: "VERIFIZIERT_VERBAND",
         quellenUrl: URL_VERDI,
+        quellenHinweis: "Öffentliches Portal verdi.de (Startseite verifiziert); die Tarifmeldung zur ver.di-Einigung LTV SH 2027 (Nov. 2026, AVE noch offen, keine BAnz-Fundstelle) ist unter verdi.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "ver.di Landesbezirk Nord",
         fassung: "LTV SH 2027 (ver.di-Einigung Nov. 2026)",
         gueltigAb: "2027-01-01",
@@ -2433,6 +2455,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "eur_je_stunde",
         marker: "VERIFIZIERT_TARIFREGISTER",
         quellenUrl: URL_ZOLL,
+        quellenHinweis: "Öffentliches Portal zoll.de (Startseite verifiziert); die konkrete Bekanntmachung BAnz AT 29.10.2026 B10 (TV Thüringen v. 27.11.2025) ist über zoll.de / bundesanzeiger.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "Zoll / Thüringer Ministerium für Soziales, Gesundheit, Arbeit und Familie",
         fassung: "TV Thüringen v. 27.11.2025, AVE BAnz AT 29.10.2026 B10",
         fundstelle: "BAnz AT 29.10.2026 B10",
@@ -2447,6 +2470,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "eur_je_stunde",
         marker: "VERIFIZIERT_TARIFREGISTER",
         quellenUrl: URL_ZOLL,
+        quellenHinweis: "Öffentliches Portal zoll.de (Startseite verifiziert); die konkrete Bekanntmachung BAnz AT 29.10.2026 B10 (TV Thüringen v. 27.11.2025) ist über zoll.de / bundesanzeiger.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "Zoll / Thüringer Ministerium für Soziales, Gesundheit, Arbeit und Familie",
         fassung: "TV Thüringen v. 27.11.2025, AVE BAnz AT 29.10.2026 B10",
         fundstelle: "BAnz AT 29.10.2026 B10",
@@ -2475,6 +2499,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "prozent",
         marker: "VERIFIZIERT_TARIFREGISTER",
         quellenUrl: URL_ZOLL,
+        quellenHinweis: "Öffentliches Portal zoll.de (Startseite verifiziert); die konkrete Bekanntmachung BAnz AT 29.10.2026 B10 (TV Thüringen v. 27.11.2025) ist über zoll.de / bundesanzeiger.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "Zoll / Thüringer Ministerium (BAnz AT)",
         fassung: "§ 3 Nr. 2 TV Thüringen v. 27.11.2025",
         fundstelle: "§ 3 Nr. 2 TV Thüringen (BAnz AT 29.10.2026 B10)",
@@ -2493,6 +2518,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "prozent",
         marker: "VERIFIZIERT_TARIFREGISTER",
         quellenUrl: URL_ZOLL,
+        quellenHinweis: "Öffentliches Portal zoll.de (Startseite verifiziert); die konkrete Bekanntmachung BAnz AT 29.10.2026 B10 (TV Thüringen v. 27.11.2025) ist über zoll.de / bundesanzeiger.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "Zoll / Thüringer Ministerium (BAnz AT)",
         fassung: "§ 3 TV Thüringen v. 27.11.2025",
         fundstelle: "§ 3 TV Thüringen (BAnz AT 29.10.2026 B10)",
@@ -2510,6 +2536,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "prozent",
         marker: "VERIFIZIERT_TARIFREGISTER",
         quellenUrl: URL_ZOLL,
+        quellenHinweis: "Öffentliches Portal zoll.de (Startseite verifiziert); die konkrete Bekanntmachung BAnz AT 29.10.2026 B10 (TV Thüringen v. 27.11.2025) ist über zoll.de / bundesanzeiger.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "Zoll / Thüringer Ministerium (BAnz AT)",
         fassung: "§ 3 TV Thüringen v. 27.11.2025",
         fundstelle: "§ 3 TV Thüringen (BAnz AT 29.10.2026 B10)",
@@ -2527,6 +2554,7 @@ export const BDSW_LAENDER_QUELLEN = tiefFrieren({
         einheit: "prozent",
         marker: "VERIFIZIERT_TARIFREGISTER",
         quellenUrl: URL_ZOLL,
+        quellenHinweis: "Öffentliches Portal zoll.de (Startseite verifiziert); die konkrete Bekanntmachung BAnz AT 29.10.2026 B10 (TV Thüringen v. 27.11.2025) ist über zoll.de / bundesanzeiger.de indiziert — kein ungeprüfter Deep-Link hinterlegt.",
         herausgeber: "Zoll / Thüringer Ministerium (BAnz AT)",
         fassung: "TV Thüringen v. 27.11.2025",
         fundstelle: "BAnz AT 29.10.2026 B10",
@@ -2589,7 +2617,9 @@ export function bdswQuellenFuerLand(land, stichtag = BDSW_RECHERCHE_STAND) {
       ? "Tarifwechsel ab 2027-01-01 aktiv — Vorjahresvertrag abgelaufen/gekündigt bzw. durch Folgestufe abgelöst."
       : "Tarifvertrag bzw. Stufe endet zum 2026-12-31 — Folgeregelung ab 2027-01-01 prüfen.")
     : (code === "HB"
-      ? "Stichtagsbesonderheit Bremen: Erhöhung auf 15,70 €/h greift erst ab 2027-02-01 (im Januar 2027 gilt noch 15,15 €/h)."
+      ? (stichtag >= "2027-02-01"
+        ? "Stichtagsbesonderheit Bremen: Erhöhung auf 15,70 €/h ist seit 2027-02-01 aktiv (bis 2027-01-31 galten noch 15,15 €/h)."
+        : "Stichtagsbesonderheit Bremen: Erhöhung auf 15,70 €/h greift erst ab 2027-02-01 (im Januar 2027 gilt noch 15,15 €/h).")
       : null);
 
   return {
@@ -2694,8 +2724,14 @@ export function bdswValidiereQuellenbestand() {
     } else {
       if (e.wert === null || e.wert === undefined) fehler.push(`${pfad}: Verifizierter Eintrag darf nicht null sein.`);
       if (!httpsUrlGueltig(e.quellenUrl)) fehler.push(`${pfad}: Verifizierter Eintrag braucht kanonische https://-quellenUrl.`);
+      else if (new URL(e.quellenUrl).pathname === "/" && (typeof e.quellenHinweis !== "string" || e.quellenHinweis.trim().length === 0)) {
+        fehler.push(`${pfad}: Generische Portal-URL braucht einen expliziten quellenHinweis.`);
+      }
       if (typeof e.herausgeber !== "string" || e.herausgeber.trim().length === 0) fehler.push(`${pfad}: herausgeber fehlt.`);
       if (typeof e.fassung !== "string" || e.fassung.trim().length === 0) fehler.push(`${pfad}: fassung fehlt.`);
+    }
+    if (e.quellenHinweis !== null && e.quellenHinweis !== undefined && (typeof e.quellenHinweis !== "string" || e.quellenHinweis.trim().length === 0)) {
+      fehler.push(`${pfad}: quellenHinweis muss ein nicht-leerer String oder null sein.`);
     }
   };
 

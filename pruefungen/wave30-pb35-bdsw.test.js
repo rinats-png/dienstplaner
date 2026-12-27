@@ -10,7 +10,7 @@
         strikt `wert: null` und alle 6 Pflicht-Metadatenfelder.
      4. Saubere Fehlerabweisung bei unbekanntem Bundesland oder ungültigem
         Stichtag (kein Fallback, keine Systemuhr, keine erfundenen Sätze).
-     5. Abgrenzung Bundesrecht (§ 3b EStG vs. ArbZG § 6, BewachV/BAFA).
+     5. Abgrenzung Bundesrecht (§ 3b EStG vs. ArbZG § 6, BewachV/Destatis).
    ========================================================================== */
 import { describe, expect, it } from "vitest";
 import {
@@ -28,6 +28,22 @@ import {
 
 const finde = (liste, schluessel) => liste.find((e) => e.schluessel === schluessel);
 
+function pruefeRekursivEingefroren(wert, gesehen = new WeakSet(), pfad = "root") {
+  if (wert === null || typeof wert !== "object") return;
+  if (gesehen.has(wert)) return;
+  gesehen.add(wert);
+  expect(Object.isFrozen(wert), `${pfad} ist nicht eingefroren`).toBe(true);
+  if (Array.isArray(wert)) {
+    for (let i = 0; i < wert.length; i += 1) {
+      pruefeRekursivEingefroren(wert[i], gesehen, `${pfad}[${i}]`);
+    }
+  } else {
+    for (const [schluessel, kind] of Object.entries(wert)) {
+      pruefeRekursivEingefroren(kind, gesehen, `${pfad}.${schluessel}`);
+    }
+  }
+}
+
 describe("Wave 30 PB-35 BDSW — Schema-Integrität & Primärquellen-Hygiene", () => {
   it("besteht die Selbstprüfung für alle 16 Bundesländer und Bundesgesetze", () => {
     const res = bdswValidiereQuellenbestand();
@@ -38,10 +54,10 @@ describe("Wave 30 PB-35 BDSW — Schema-Integrität & Primärquellen-Hygiene", (
   });
 
   it("ist rekursiv eingefroren und nutzt ausschließlich erlaubte Marker ohne Redirect-URLs", () => {
-    expect(Object.isFrozen(BDSW_BUNDESGESETZE)).toBe(true);
-    expect(Object.isFrozen(BDSW_LAENDER_QUELLEN)).toBe(true);
-    expect(Object.isFrozen(BDSW_LAENDER_QUELLEN.BW.eintraege)).toBe(true);
-    expect(Object.isFrozen(BDSW_LAENDER_QUELLEN.TH.eintraege[0])).toBe(true);
+    pruefeRekursivEingefroren(BDSW_BUNDESGESETZE, new WeakSet(), "BDSW_BUNDESGESETZE");
+    pruefeRekursivEingefroren(BDSW_BUNDESLAENDER_CODES, new WeakSet(), "BDSW_BUNDESLAENDER_CODES");
+    pruefeRekursivEingefroren(BDSW_LAENDER_QUELLEN, new WeakSet(), "BDSW_LAENDER_QUELLEN");
+    pruefeRekursivEingefroren(EPISTEMISCHE_MARKER, new WeakSet(), "EPISTEMISCHE_MARKER");
 
     const alle = [
       ...BDSW_BUNDESGESETZE,
@@ -53,6 +69,10 @@ describe("Wave 30 PB-35 BDSW — Schema-Integrität & Primärquellen-Hygiene", (
       if (e.quellenUrl !== null) {
         expect(e.quellenUrl.startsWith("https://")).toBe(true);
         expect(e.quellenUrl).not.toMatch(/vertexaisearch\.cloud\.google\.com/i);
+        if (new URL(e.quellenUrl).pathname === "/") {
+          expect(typeof e.quellenHinweis).toBe("string");
+          expect(e.quellenHinweis.trim().length).toBeGreaterThan(0);
+        }
       }
     }
   });
@@ -105,7 +125,23 @@ describe("Wave 30 PB-35 BDSW — 2026→2027 Rollover & Stichtagsauswahl", () =>
     expect(finde(jan27.eintraege, "eg.objektschutz.2026_03")?.wert).toBe(15.15);
     expect(finde(jan27.eintraege, "eg.objektschutz.2027_02")).toBeUndefined();
     expect(finde(feb27.eintraege, "eg.objektschutz.2027_02")?.wert).toBe(15.70);
-    expect(jan27.rolloverHinweis).toMatch(/2027-02-01/);
+    expect(jan27.rolloverHinweis).toMatch(/greift erst ab 2027-02-01/);
+    expect(feb27.rolloverHinweis).toMatch(/seit 2027-02-01 aktiv/);
+    expect(feb27.rolloverHinweis).not.toMatch(/greift erst/);
+  });
+
+  it("kennzeichnet für BW-NSL die regelmäßige AVE-Ausnahme laut zoll.de (§ 2 Abschn. I Nr. 2)", () => {
+    const bw26 = bdswQuellenFuerLand("BW", "2026-12-31");
+    const bw27 = bdswQuellenFuerLand("BW", "2027-01-01");
+    expect(bw26.vertraege[0].hinweis).toMatch(/§ 2 Abschn\. I Nr\. 2/);
+    expect(bw26.vertraege[0].hinweis).toMatch(/betriebseigene Notruf- und Serviceleitstellen/i);
+    for (const [res, key] of [[bw26, "eg.nsl.2026"], [bw27, "eg.nsl.2027"]]) {
+      const eintrag = finde(res.eintraege, key);
+      expect(eintrag?.hinweis).toMatch(/zoll\.de/);
+      expect(eintrag?.hinweis).toMatch(/§ 2 Abschn\. I Nr\. 2/);
+      expect(eintrag?.hinweis).toMatch(/betriebseigene Notruf- und Serviceleitstellen/i);
+      expect(eintrag?.hinweis).toMatch(/ausgenommen/i);
+    }
   });
 
   it("kennzeichnet Bayern 2027 ehrlich als Nachwirkung/Verhandlung ohne erfundene 2027-Sätze", () => {
@@ -165,14 +201,18 @@ describe("Wave 30 PB-35 BDSW — Bundesland-Abfrage, Bundesrecht & Fail-Closed",
     expect(bdswZusammenfassungJeLand("2026-13-01")).toBeNull();
   });
 
-  it("trennt § 3b EStG (20:00–06:00) von ArbZG § 6 (23:00–06:00) und nennt BAFA für BewachV", () => {
+  it("trennt § 3b EStG (20:00–06:00) von ArbZG § 6 (23:00–06:00) und nennt Destatis für BewachV", () => {
     const arbzgNacht = finde(BDSW_BUNDESGESETZE, "arbzg.nachtzeit_fenster");
     const estgNacht = finde(BDSW_BUNDESGESETZE, "estg3b.nacht_prozent_max");
     const bewachvMelde = finde(BDSW_BUNDESGESETZE, "bewachv.meldepflicht_bewacherregister");
     expect(arbzgNacht?.wert).toBe("23:00-06:00");
     expect(estgNacht?.zeitraumVon).toBe("20:00");
     expect(estgNacht?.wert).toBe(25);
-    expect(bewachvMelde?.hinweis).toMatch(/BAFA/);
+    expect(bewachvMelde?.bezeichnung).toMatch(/Destatis/);
+    expect(bewachvMelde?.hinweis).toMatch(/Statistische Bundesamt \(Destatis\)/);
+    expect(bewachvMelde?.hinweis).toMatch(/10\.10\.2022/);
+    expect(bewachvMelde?.hinweis).toMatch(/BAFA.*01\.06\.2019–09\.10\.2022/);
+    expect(bewachvMelde?.hinweis).not.toMatch(/unzutreffend Destatis/i);
     expect(finde(BDSW_BUNDESGESETZE, "bewachv.haftpflicht_mindestdeckung")?.wert).toBeNull();
   });
 
