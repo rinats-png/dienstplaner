@@ -222,6 +222,7 @@ export function erzeugeServerNachtlaufOptionen(env = process.env) {
           schalter,
           prozessSchalter,
           neuLesen,
+          ...(typeof basis.mitTarifKontext === "function" ? { mitEinheitKontext: basis.mitTarifKontext } : {}),
         });
         return nachtlauf.laufen({ heute, betriebe: betriebeFn });
       },

@@ -1,6 +1,6 @@
 # Impressum
 
-**Status: ENTWURF — in der Anwendung öffentlich abrufbar, keine abschließende Fassung.** Funktion: Anbieterkennzeichnung nach § 5 DDG für die Anwendung; kein Vertragsbestandteil. Revision R3.2, Stand 2026-12-11 (R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Eine eckig geklammerte Marke „ZU_KLAEREN“ kennzeichnet nur noch Angaben, die der Betreiber liefern oder entscheiden muss; solange eine solche Marke steht, ist der Text nicht veröffentlichungsreif. Offene Rechtsfragen für die externe Prüfung stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`.
+**Status: ENTWURF — in der Anwendung öffentlich abrufbar, keine abschließende Fassung.** Funktion: Anbieterkennzeichnung nach § 5 DDG für die Anwendung; kein Vertragsbestandteil. Revision R3.2, Stand 2026-12-11 (R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Eine eckig geklammerte Marke „ZU_KLAEREN“ kennzeichnet nur noch Angaben, die der Betreiber liefern oder entscheiden muss; solange eine solche Marke steht, ist der Text nicht veröffentlichungsreif. Offene Rechtsfragen für die persönliche Betreiber-Abschlussprüfung stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`.
 
 Angaben nach § 5 Digitale-Dienste-Gesetz (DDG; Norm am 2026-11-07 über gesetze-im-internet.de gegengeprüft, siehe `rechtsquellen.md`).
 

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "hinweis": "Klassen ALLER CENTRIC_*-Namen sowie explizit erfasster Nicht-CENTRIC_-Altlasten (AUSFALLKETTE_*) im Server-Code (REL-1, Gate G3). werkzeug/release-pruefung.mjs sucht jeden Namen CENTRIC_… in server/ und server.mjs des Kandidaten; ein Name ohne Eintrag hier ist NO-GO, bis er klassifiziert ist (fail-closed). FB1-03: AUSFALLKETTE_AN und AUSFALLKETTE_TAKT_MS sind hier klassifiziert; Migrationsvorschlag ohne stille Laufzeit-Umbenennung (Kompatibilität bestehender Deploy-Configs): CENTRIC_AUSFALLKETTE_AN bzw. CENTRIC_AUSFALLKETTE_TAKT_MS. Klassen: schalter-aus = Funktion mit Vorgabe AUS, in keiner Release-Vorlage aktiv (erlaubt sind nur Aus-Werte und sicherWerte); standard-an = läuft ohne Eintrag, nur sicherWerte zulässig (Abschalten ist Wartung, nicht Auslieferung); sicher-aktiv = schärft Sicherheit, darf an sein; freigabepflichtig = darf nur an sein, wenn die Freigabedatei ihn in freigegebeneSchalter mit Grund nennt; konfiguration = Wert, Grenze oder Geheimnis, kein Schalter. Werte werden wie im Server getrimmt und klein geschrieben verglichen. Feld werteform: nur bei Schaltern, die NICHT genau true lesen (Ausnahmen; Liste NICHT_BOOLESCHE_SCHALTER in server/lib/schalter.mjs, gepinnt in pruefungen/w71-schalter-ausnahmen.test.js).",
-  "produktionsStandHinweis": "Optionales Abgleichfeld gegen docs/CENTRIC-STAND.md (ändert keine Gate-G3-Klasse; schalter-aus bleibt als Vorlagen-Guard erhalten): aktiv-env = laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv und gemäß Produktiv-Schalter-Prüfung (17.12.2026) technisch freigegeben; aktiv-env-mit-vorbehalt = laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der aktuellen Demo-/Test-Prod-.env gesetzt, aber als globaler Code-Default bewusst AUS wegen offener fachlicher/betrieblicher Vorbedingungen (Inventur, Stichtag ab 2027-02, Zielsystem-Messung oder Einzelprüfung). Rechtliche/kommerzielle Code-Sperren (buchungAktiv=false, SELBSTBUCHUNG_FREIGEGEBEN=false, FREIGEGEBENER_STAND=null, LOESCHWIRKUNG_FREIGEGEBEN=false, ART17_VORZEITIG_FREIGEGEBEN=false, AUSFALLKETTE_AN=false, REGELREGISTER_WIRKSAM=false) bleiben unverändert gesperrt.",
+  "produktionsStandHinweis": "Optionales Abgleichfeld gegen docs/CENTRIC-STAND.md (ändert keine Gate-G3-Klasse; schalter-aus bleibt als Vorlagen-Guard erhalten): aktiv-env = laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv und gemäß Produktiv-Schalter-Prüfung (17.12.2026) technisch freigegeben; aktiv-env-mit-vorbehalt = laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der aktuellen Demo-/Test-Prod-.env gesetzt, aber als globaler Code-Default bewusst AUS wegen offener fachlicher/betrieblicher Vorbedingungen (Inventur, Stichtag ab 2027-01 (NEU-3B), Zielsystem-Messung oder Einzelprüfung). Rechtliche/kommerzielle Code-Sperren (buchungAktiv=false, SELBSTBUCHUNG_FREIGEGEBEN=false, FREIGEGEBENER_STAND=null, LOESCHWIRKUNG_FREIGEGEBEN=false, ART17_VORZEITIG_FREIGEGEBEN=false, AUSFALLKETTE_AN=false, REGELREGISTER_WIRKSAM=false) bleiben unverändert gesperrt.",
   "variablen": {
     "CENTRIC_DEMO": {
       "klasse": "schalter-aus",
@@ -209,19 +209,19 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (W9-Lohn 7: Folgemonate mit veraltetem Kontostand nach einer Korrektur kennzeichnen; nur genau true)",
       "produktionsStand": "aktiv-env-mit-vorbehalt",
-      "produktionsHinweis": "FB2-13 Gruppe B (bewusst nicht als globaler Default freigegeben, PRODUKTIV-SCHALTER-LOHN-1217.md: Standardbündel ab 2027-02 je Betrieb, keine Rückwirkung); laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der Prod-.env aktiv. Code-Default bleibt schalter-aus."
+      "produktionsHinweis": "FB2-13 Gruppe B (bewusst nicht als globaler Default freigegeben, PRODUKTIV-SCHALTER-LOHN-1217.md: Standardbündel ab 2027-01 (NEU-3B) je Betrieb, keine Rückwirkung); laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der Prod-.env aktiv. Code-Default bleibt schalter-aus."
     },
     "CENTRIC_LOHN_STORNO": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (W9-Lohn 6: Korrekturexport als Storno und Neubuchung, exportform bei korrektur-beginnen; nur genau true)",
       "produktionsStand": "aktiv-env-mit-vorbehalt",
-      "produktionsHinweis": "FB2-13 Gruppe B (bewusst nicht als globaler Default freigegeben, PRODUKTIV-SCHALTER-LOHN-1217.md: Standardbündel ab 2027-02 je Betrieb); laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der Prod-.env aktiv. Code-Default bleibt schalter-aus."
+      "produktionsHinweis": "FB2-13 Gruppe B (bewusst nicht als globaler Default freigegeben, PRODUKTIV-SCHALTER-LOHN-1217.md: Standardbündel ab 2027-01 (NEU-3B) je Betrieb); laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der Prod-.env aktiv. Code-Default bleibt schalter-aus."
     },
     "CENTRIC_LOHN_ZWEITE_FREIGABE": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (W9-Lohn 5: zweite Freigabe beim ersten Lohnexport, Aktion lohnexport-freigeben; nur genau true)",
       "produktionsStand": "aktiv-env-mit-vorbehalt",
-      "produktionsHinweis": "FB2-13 Gruppe B (bewusst nicht als globaler Default freigegeben, PRODUKTIV-SCHALTER-LOHN-1217.md: Standardbündel ab 2027-02 je Betrieb, Ein-Leitungs-Betriebe sonst gesperrt); laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der Prod-.env aktiv. Code-Default bleibt schalter-aus."
+      "produktionsHinweis": "FB2-13 Gruppe B (bewusst nicht als globaler Default freigegeben, PRODUKTIV-SCHALTER-LOHN-1217.md: Standardbündel ab 2027-01 (NEU-3B) je Betrieb, Ein-Leitungs-Betriebe sonst gesperrt); laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der Prod-.env aktiv. Code-Default bleibt schalter-aus."
     },
     "CENTRIC_LOHN_FREIGABE_STANDARD_AB": {
       "klasse": "konfiguration",

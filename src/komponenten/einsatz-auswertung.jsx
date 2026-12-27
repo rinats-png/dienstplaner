@@ -144,7 +144,7 @@ function Nachweise({ m, personId, api, start, leitung }) {
   return (
     <Card className="kachel-karte auswertung-karte" data-einsatz-nachweis>
       <div className="kachel-karte-kopf"><strong>Verlängerte Einsätze nachweisen</strong></div>
-      <div>Hält einen ungeplant verlängerten Einsatz mit Beginn und Ende fest. Der Nachweis ändert keine Ist-Zeit, kein Stundenkonto und keine Lohnausgabe.</div>
+      <div>Hält einen ungeplant verlängerten Einsatz mit Beginn und Ende fest. Der Nachweis ändert keine Ist-Zeit, kein Stundenkonto und keine Lohnausgabe. Die Nachweiserfassung kann zur Leistungs- oder Verhaltenskontrolle geeignet sein und ist nach § 87 Abs. 1 Nr. 6 BetrVG mitbestimmungspflichtig: vor dem Einsatz den Betriebsrat beteiligen.</div>
       {!liste && <Btn kind="primary" disabled={laeuft} onClick={() => senden(null)}>{laeuft ? "Lädt …" : "Nachweise anzeigen"}</Btn>}
       {liste && (<>
         {anderswo.length > 0 && <p role="status">{`Schwerwiegender Befund noch ungeprüft bei: ${anderswo.join(", ")}.`}</p>}

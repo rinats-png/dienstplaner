@@ -25,286 +25,31 @@
        Betriebs frisch gelesen (`neuLesen`, wenn übergeben) und neu entschieden, damit eine Pause oder ein Ausschalten mitten im Lauf wirkt;
        ein nicht lesbarer Stand heißt: Einheit entfällt.
    ========================================================================== */
-import { createHash } from "node:crypto";
 import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { leitstandStapel } from "./leitstand-fakten.mjs";
 import { intelligenceEntscheidung } from "../../ki-steuerung.mjs";
-import { leckPruefen } from "../leckpruefung.mjs";
 import { erzeugeBatchLauf } from "./batch-lauf.mjs";
 import { erzeugeGeminiFunktionsDispatcher } from "../transport/gemini-dispatcher.mjs";
+import {
+  NACHTLAUF_FUNKTIONEN,
+  NACHTLAUF_SPEICHER_PRAEFIX,
+  NACHTLAUF_SPEICHER_MAX_TTL_MS,
+  EINHEIT_MUSTER,
+  nachtlaufBetriebKey,
+  kalenderTagGueltig,
+  erzeugeNachtlaufSpeicher,
+} from "./nachtlauf-speicher.mjs";
 
-export const NACHTLAUF_FUNKTIONEN = Object.freeze(["F4", "F11", "F12"]);
+export {
+  NACHTLAUF_FUNKTIONEN,
+  NACHTLAUF_SPEICHER_PRAEFIX,
+  NACHTLAUF_SPEICHER_MAX_TTL_MS,
+  EINHEIT_MUSTER,
+  nachtlaufBetriebKey,
+  erzeugeNachtlaufSpeicher,
+};
 export const NACHTLAUF_GRENZEN = Object.freeze({ versucheMax: 3, betriebeMax: 500 });
 export const NACHTLAUF_KENNUNG = "nachtlauf";
-export const NACHTLAUF_SPEICHER_PRAEFIX = "ki:nacht:";
-export const NACHTLAUF_SPEICHER_MAX_TTL_MS = 30 * 86_400_000;
-const NACHTLAUF_SPEICHER_VERSION = 1;
-const NACHTLAUF_ANTWORT_BYTES_MAX = 64 * 1024;
-const NACHTLAUF_STATUS = new Set(["fertig", "offen", "aufgegeben"]);
-const HB_FELDER = ["v", "einheit", "betriebKey", "tag", "funktion", "status", "versuche", "aktualisiert", "ablauf"];
-const ERG_FELDER = ["v", "einheit", "betriebKey", "tag", "funktion", "antwort", "kennzeichnung", "gespeichert", "ablauf"];
-const TAG = /^\d{4}-\d{2}-\d{2}$/;
-export const EINHEIT_MUSTER = /^n(\d{4}-\d{2}-\d{2})-(F4|F11|F12)-([0-9a-f]{12})$/;
-const hash = (w) => createHash("sha256").update(JSON.stringify(w)).digest("hex");
-
-/** Mandantengetrennter Hash-Schlüssel eines Betriebs (ohne Klartext-Raum oder Betriebs-ID). */
-export const nachtlaufBetriebKey = (bestand, betrieb = "") => hash([bestand, String(betrieb ?? "")]).slice(0, 12);
-
-const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w) && Object.getPrototypeOf(w) === Object.prototype;
-const nurFelder = (o, erlaubt) => istObj(o) && Object.keys(o).every((k) => erlaubt.includes(k));
-function kalenderTagGueltig(tag) {
-  if (typeof tag !== "string" || !TAG.test(tag)) return false;
-  const [j, m, t] = tag.split("-").map(Number);
-  const d = new Date(Date.UTC(j, m - 1, t));
-  return d.getUTCFullYear() === j && d.getUTCMonth() === m - 1 && d.getUTCDate() === t;
-}
-function einheitPruefen(einheit) {
-  const m = typeof einheit === "string" ? EINHEIT_MUSTER.exec(einheit) : null;
-  if (!m || !kalenderTagGueltig(m[1])) throw new Error("Nachtlauf: ungültige Einheit.");
-  return { tag: m[1], funktion: m[2], betriebKey: m[3] };
-}
-function zeichenketten(w, aus = [], tiefe = 0) {
-  if (tiefe > 8) throw new Error("Nachtlauf: Antwort zu tief.");
-  if (typeof w === "string") aus.push(w);
-  else if (Array.isArray(w)) for (const x of w) zeichenketten(x, aus, tiefe + 1);
-  else if (w && typeof w === "object") for (const k of Object.keys(w)) { aus.push(k); zeichenketten(w[k], aus, tiefe + 1); }
-  return aus;
-}
-function antwortBereinigen(antwort) {
-  if (!istObj(antwort)) throw new Error("Nachtlauf: ungültige Antwort.");
-  const keys = Object.keys(antwort);
-  if (!keys.length || !keys.every((k) => k === "text" || k === "bausteine")) throw new Error("Nachtlauf: unzulässige Antwortfelder.");
-  zeichenketten(antwort);
-  const json = JSON.stringify(antwort);
-  if (typeof json !== "string" || Buffer.byteLength(json, "utf8") > NACHTLAUF_ANTWORT_BYTES_MAX) throw new Error("Nachtlauf: Antwort zu groß.");
-  return JSON.parse(json);
-}
-function kennzeichnungPruefen(k) {
-  if (!istObj(k) || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) {
-    throw new Error("Nachtlauf: ungültige Kennzeichnung.");
-  }
-  return { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true };
-}
-const hbSchluessel = (betriebKey, einheit) => `${NACHTLAUF_SPEICHER_PRAEFIX}hb:${betriebKey}:${einheit}`;
-const ergSchluessel = (betriebKey, einheit) => `${NACHTLAUF_SPEICHER_PRAEFIX}erg:${betriebKey}:${einheit}`;
-
-function hbEintragGueltig(roh, einheit, p) {
-  return nurFelder(roh, HB_FELDER)
-    && roh.v === NACHTLAUF_SPEICHER_VERSION
-    && roh.einheit === einheit
-    && roh.betriebKey === p.betriebKey
-    && roh.tag === p.tag
-    && roh.funktion === p.funktion
-    && NACHTLAUF_STATUS.has(roh.status)
-    && Number.isInteger(roh.versuche) && roh.versuche >= 0 && roh.versuche <= 10
-    && typeof roh.aktualisiert === "number" && Number.isFinite(roh.aktualisiert)
-    && typeof roh.ablauf === "number" && Number.isFinite(roh.ablauf);
-}
-function ergEintragGueltig(roh, einheit, p) {
-  if (!nurFelder(roh, ERG_FELDER)) return false;
-  if (roh.v !== NACHTLAUF_SPEICHER_VERSION || roh.einheit !== einheit || roh.betriebKey !== p.betriebKey) return false;
-  if (roh.tag !== p.tag || roh.funktion !== p.funktion) return false;
-  if (typeof roh.gespeichert !== "number" || !Number.isFinite(roh.gespeichert)) return false;
-  if (typeof roh.ablauf !== "number" || !Number.isFinite(roh.ablauf)) return false;
-  try { antwortBereinigen(roh.antwort); kennzeichnungPruefen(roh.kennzeichnung); return true; } catch { return false; }
-}
-
-/**
- * Persistenter, mandantengetrennter Speicher für Hauptbuch und Ergebnisse des Nachtlaufs.
- * Nutzt ausschließlich das injizierte Ablage-Interface (`store` wie `getStore("centric-ki-lauf")`);
- * kein Import von `ablage.mjs`, keine Umgebung, kein Netz.
- *
- * @param {{
- *   store: { get: Function, setJSON: Function, delete: Function, list: Function },
- *   jetzt?: () => number,
- *   ttlMs?: number,
- *   sperrlisteFuer: (einheit: string) => any | Promise<any>,
- * }} o
- */
-export function erzeugeNachtlaufSpeicher(o) {
-  const store = o && o.store;
-  for (const m of ["get", "setJSON", "delete", "list"]) {
-    if (!store || typeof store[m] !== "function") throw new Error(`Nachtlauf-Speicher: store.${m} fehlt.`);
-  }
-  if (o.jetzt !== undefined && typeof o.jetzt !== "function") throw new Error("Nachtlauf-Speicher: ungültiger Zeitgeber.");
-  if (o.ttlMs !== undefined && (!Number.isInteger(o.ttlMs) || o.ttlMs < 1 || o.ttlMs > NACHTLAUF_SPEICHER_MAX_TTL_MS)) {
-    throw new Error("Nachtlauf-Speicher: ungültige Aufbewahrungsfrist.");
-  }
-  if (typeof o.sperrlisteFuer !== "function") {
-    throw new Error("Nachtlauf-Speicher: Sperrliste fehlt.");
-  }
-  const jetzt = o.jetzt || (() => Date.now());
-  const ttlMs = o.ttlMs ?? NACHTLAUF_SPEICHER_MAX_TTL_MS;
-  const sperrlisteFuer = o.sperrlisteFuer;
-  const zeitJetzt = () => {
-    const t = jetzt();
-    if (typeof t !== "number" || !Number.isFinite(t)) throw new Error("Nachtlauf-Speicher: Zeitgeber unbrauchbar.");
-    return t;
-  };
-
-  const hauptbuch = Object.freeze({
-    async lesen(einheit) {
-      const p = einheitPruefen(einheit);
-      const roh = await store.get(hbSchluessel(p.betriebKey, einheit), { type: "json" });
-      if (roh === null || roh === undefined) return null;
-      /* Beschädigtes Hauptbuch wirft (fail closed): der Lauf wiederholt nichts blind. */
-      if (!hbEintragGueltig(roh, einheit, p)) throw new Error("Nachtlauf-Hauptbuch beschädigt.");
-      if (roh.ablauf <= zeitJetzt()) return null;
-      return { status: roh.status, versuche: roh.versuche };
-    },
-    async schreiben(einheit, eintrag) {
-      const p = einheitPruefen(einheit);
-      if (!nurFelder(eintrag, ["status", "versuche"]) || !NACHTLAUF_STATUS.has(eintrag.status)
-        || !Number.isInteger(eintrag.versuche) || eintrag.versuche < 0 || eintrag.versuche > 10) {
-        throw new Error("Nachtlauf-Hauptbuch: ungültiger Eintrag.");
-      }
-      const t = zeitJetzt();
-      await store.setJSON(hbSchluessel(p.betriebKey, einheit), {
-        v: NACHTLAUF_SPEICHER_VERSION,
-        einheit,
-        betriebKey: p.betriebKey,
-        tag: p.tag,
-        funktion: p.funktion,
-        status: eintrag.status,
-        versuche: eintrag.versuche,
-        aktualisiert: t,
-        ablauf: t + ttlMs,
-      });
-    },
-  });
-
-  const ablage = Object.freeze({
-    async speichern(einheit, daten) {
-      const p = einheitPruefen(einheit);
-      if (!nurFelder(daten, ["funktion", "antwort", "kennzeichnung"]) || daten.funktion !== p.funktion) {
-        throw new Error("Nachtlauf-Ablage: ungültige Daten.");
-      }
-      const antwort = antwortBereinigen(daten.antwort);
-      const kennzeichnung = kennzeichnungPruefen(daten.kennzeichnung);
-      const sperrliste = await sperrlisteFuer(einheit);
-      if (!sperrliste) throw new Error("Nachtlauf-Ablage: Sperrliste fehlt.");
-      const leck = leckPruefen(zeichenketten(antwort), sperrliste);
-      if (!leck || leck.ok !== true) throw new Error("Nachtlauf-Ablage: Leck-Prüfung nicht bestanden.");
-      const t = zeitJetzt();
-      await store.setJSON(ergSchluessel(p.betriebKey, einheit), {
-        v: NACHTLAUF_SPEICHER_VERSION,
-        einheit,
-        betriebKey: p.betriebKey,
-        tag: p.tag,
-        funktion: p.funktion,
-        antwort,
-        kennzeichnung,
-        gespeichert: t,
-        ablauf: t + ttlMs,
-      });
-    },
-  });
-
-  /** Mandantengetrenntes Lesen eines einzelnen Ergebnisses (fremder Betrieb → null). */
-  async function lesen({ bestand, betrieb = "", einheit }) {
-    if (typeof bestand !== "string" || !bestand) return null;
-    let p;
-    try { p = einheitPruefen(einheit); } catch { return null; }
-    const erwartetKey = nachtlaufBetriebKey(bestand, betrieb);
-    if (p.betriebKey !== erwartetKey) return null;
-    let roh;
-    try { roh = await store.get(ergSchluessel(erwartetKey, einheit), { type: "json" }); } catch { return null; }
-    if (!ergEintragGueltig(roh, einheit, p) || roh.ablauf <= zeitJetzt()) return null;
-    return Object.freeze({
-      einheit: roh.einheit,
-      tag: roh.tag,
-      funktion: roh.funktion,
-      antwort: roh.antwort,
-      kennzeichnung: Object.freeze({ ...roh.kennzeichnung }),
-      gespeichert: roh.gespeichert,
-      ablauf: roh.ablauf,
-    });
-  }
-
-  /** Mandantengetrennte Liste aller gültigen Ergebnisse genau eines Betriebs. */
-  async function listen({ bestand, betrieb = "" }) {
-    if (typeof bestand !== "string" || !bestand) return Object.freeze([]);
-    const key = nachtlaufBetriebKey(bestand, betrieb);
-    const prefix = `${NACHTLAUF_SPEICHER_PRAEFIX}erg:${key}:`;
-    let liste;
-    try { liste = await store.list({ prefix }); } catch { return Object.freeze([]); }
-    const t = zeitJetzt();
-    const aus = [];
-    for (const b of (liste && liste.blobs) || []) {
-      const k = b && typeof b.key === "string" ? b.key : "";
-      if (!k.startsWith(prefix)) continue;
-      const einheit = k.slice(prefix.length);
-      let p;
-      try { p = einheitPruefen(einheit); } catch { continue; }
-      if (p.betriebKey !== key) continue;
-      let roh;
-      try { roh = await store.get(k, { type: "json" }); } catch { continue; }
-      if (!ergEintragGueltig(roh, einheit, p) || roh.ablauf <= t) continue;
-      aus.push(Object.freeze({
-        einheit: roh.einheit,
-        tag: roh.tag,
-        funktion: roh.funktion,
-        antwort: roh.antwort,
-        kennzeichnung: Object.freeze({ ...roh.kennzeichnung }),
-        gespeichert: roh.gespeichert,
-        ablauf: roh.ablauf,
-      }));
-    }
-    return Object.freeze(aus);
-  }
-
-  /** Löscht alle Hauptbuch- und Ergebniseinträge genau eines Betriebs (Art. 17). */
-  async function betriebLoeschen({ bestand, betrieb = "" }) {
-    const fehler = [];
-    let geloescht = 0;
-    if (typeof bestand !== "string" || !bestand) {
-      return Object.freeze({ geloescht, fehler: Object.freeze([{ schluessel: "bestand", grund: "ungültig" }]) });
-    }
-    const key = nachtlaufBetriebKey(bestand, betrieb);
-    for (const prefix of [`${NACHTLAUF_SPEICHER_PRAEFIX}hb:${key}:`, `${NACHTLAUF_SPEICHER_PRAEFIX}erg:${key}:`]) {
-      let liste;
-      try { liste = await store.list({ prefix }); } catch { fehler.push({ schluessel: prefix + "*", grund: "list" }); continue; }
-      for (const b of (liste && liste.blobs) || []) {
-        try { await store.delete(b.key); geloescht++; } catch { fehler.push({ schluessel: b.key, grund: "delete" }); }
-      }
-    }
-    return Object.freeze({ geloescht, fehler: Object.freeze(fehler) });
-  }
-
-  /** Löschlauf: entfernt nur erfolgreich gelesene, abgelaufene oder beschädigte Einträge; Lesefehler löschen nie. */
-  async function aufraeumen() {
-    const bericht = { geprueft: 0, faellig: 0, geloescht: 0, fehler: 0 };
-    const t = zeitJetzt();
-    for (const [praefix, pruefer] of [
-      [`${NACHTLAUF_SPEICHER_PRAEFIX}hb:`, hbEintragGueltig],
-      [`${NACHTLAUF_SPEICHER_PRAEFIX}erg:`, ergEintragGueltig],
-    ]) {
-      let liste;
-      try { liste = await store.list({ prefix: praefix }); } catch { bericht.fehler++; continue; }
-      for (const b of (liste && liste.blobs) || []) {
-        bericht.geprueft++;
-        let roh;
-        try { roh = await store.get(b.key, { type: "json" }); } catch { bericht.fehler++; continue; }
-        if (roh === null || roh === undefined) continue;
-        const rest = typeof b.key === "string" && b.key.startsWith(praefix) ? b.key.slice(praefix.length) : "";
-        const trenner = rest.indexOf(":");
-        const keyTeil = trenner > 0 ? rest.slice(0, trenner) : "";
-        const einheit = trenner > 0 ? rest.slice(trenner + 1) : "";
-        let gueltig = false;
-        try {
-          const p = einheitPruefen(einheit);
-          gueltig = p.betriebKey === keyTeil && pruefer(roh, einheit, p) && roh.ablauf > t;
-        } catch { gueltig = false; }
-        if (gueltig) continue;
-        bericht.faellig++;
-        try { await store.delete(b.key); bericht.geloescht++; } catch { bericht.fehler++; }
-      }
-    }
-    return Object.freeze(bericht);
-  }
-
-  return Object.freeze({ hauptbuch, ablage, lesen, listen, betriebLoeschen, aufraeumen });
-}
 
 /**
  * @param {{
@@ -324,6 +69,7 @@ export function erzeugeNachtlaufSpeicher(o) {
  *   schalter?: { prozess: () => unknown, laufzeit: () => unknown },
  *   prozessSchalter?: unknown,           // Wert für intelligenceEntscheidung ("an")
  *   neuLesen?: (b: any) => any | Promise<any>,   // frischer Betrieb (Mandant mit einstellungen) vor jeder Einheit
+ *   mitEinheitKontext?: (sitzung: any, mandant: any, arbeit: () => Promise<any>) => Promise<any>,
  *   funktionen?: readonly string[],
  *   versucheMax?: number,
  * }} o
@@ -393,7 +139,7 @@ export function erzeugeBatchNachtlauf(o) {
         bericht.eingeplant += 1;
         /* Der Versuch wird VOR dem Start gebucht: stürzt der Prozess mitten im Lauf ab, zählt er trotzdem (keine Endlosschleife). */
         if (!(await schreibenSicher(einheit, "offen", versuche + 1))) { bericht.offen += 1; continue; }
-        const ausgang = await einheitAusfuehren(sitzung, b, eintrag, `${einheit}-${versuche + 1}`, einheit);
+        const ausgang = await einheitAusfuehren(sitzung, frisch, b, eintrag, `${einheit}-${versuche + 1}`, einheit);
         if (ausgang.status === "fertig") { await schreibenSicher(einheit, "fertig", versuche + 1); bericht.fertig += 1; }
         else { bericht.offen += 1; }
         if (ausgang.ende) { bericht.abbruch = ausgang.ende; return Object.freeze(bericht); }
@@ -407,8 +153,8 @@ export function erzeugeBatchNachtlauf(o) {
     try { await hauptbuch.schreiben(einheit, { status, versuche }); return true; } catch { return false; }
   }
 
-  async function einheitAusfuehren(sitzung, b, eintrag, schluessel, einheit) {
-    try {
+  async function einheitAusfuehren(sitzung, frisch, b, eintrag, schluessel, einheit) {
+    const ausfuehren = async () => {
       const start = await batch.starten(sitzung, { schluessel, eintraege: [eintrag], maxCredits: 5, fristMs: 60_000, parallel: 1 });
       if (start.status === "kontingent_zu_knapp") return { status: "offen", ende: null, betriebAbbruch: true };
       const ende = await batch.warten(sitzung, start.id);
@@ -422,6 +168,11 @@ export function erzeugeBatchNachtlauf(o) {
       }
       try { batch.verwerfen(sitzung, start.id); } catch { /* schon weg */ }
       return { status, ende: grundEnde, betriebAbbruch };
+    };
+    try {
+      return typeof o.mitEinheitKontext === "function"
+        ? await o.mitEinheitKontext(sitzung, frisch, ausfuehren)
+        : await ausfuehren();
     } catch (e) {
       const c = e && typeof e.code === "string" ? e.code : "KI_INTERN";
       return { status: "offen", ende: c === "KI_AUS" || c === "KI_LIMIT" || c === "KI_PAUSIERT" ? c : null, betriebAbbruch: c === "KI_KONTINGENT" };

@@ -91,7 +91,7 @@ const ERSATZ = Object.freeze({
       '  const anfordern = async () => {\n    setLaeuft(true);\n    const r = await SP.mailBestaetigungAnfordern();\n    setLaeuft(false);\n    setMeldung(r.ok ? "Code verschickt. Er gilt 30 Minuten." : r.text || "");\n    if (r.ok) setStand({ ...stand, ausstehend: true });\n  };\n  const einloesen = async () => {\n    setLaeuft(true);\n    const r = await SP.mailBestaetigen(code);\n    setLaeuft(false);\n    if (r.ok) { setCode(""); setMeldung(""); setStand({ ...stand, bestaetigt: true, ausstehend: false }); }\n    else setMeldung(r.text || "");\n  };',
     ],
     [
-      '      {meldung && <div role={istFehler ? "alert" : "status"} style={{ fontSize: 13, color: C.dim, marginTop: 8 }}>{meldung}</div>}',
+      '      {meldung && <div role={istFehler ? "alert" : "status"} style={{ fontSize: 13, color: istFehler ? C.danger : C.dim, marginTop: 8 }}>{meldung}</div>}',
       '      {meldung && <div role="status" style={{ fontSize: 13, color: C.dim, marginTop: 8 }}>{meldung}</div>}',
     ],
   ],

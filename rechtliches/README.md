@@ -67,6 +67,6 @@ Der Ordner `docs/legal/` enthält Prüf- und Abgleichsunterlagen (u. a. `DATENFL
 
 1. Alle `[ZU_KLAEREN`-Platzhalter beseitigen oder belegen.
 2. Texte gegen den tatsächlichen Produktivstand prüfen, nicht gegen den Quelltext allein.
-3. Anwaltliche Prüfung, besonders AGB, AVV, Arbeitnehmerdatenschutz, KI.
+3. Persönliche Betreiber-Abschlussprüfung (ohne externe Beauftragung), besonders AGB, AVV, Arbeitnehmerdatenschutz, KI.
 4. Die Anwendung zeigt die fünf ausgespielten Dateien an; der Warnhinweis erkennt `[BEISPIEL-`, `[ZU_KLAEREN` und den Entwurfsstatus (siehe `PLATZHALTER.md`).
 5. Öffentliche Website-Texte (`website/build.py`) werden nur mit Auslieferungsfreigabe angepasst; die nötigen Stellen nennt `docs/legal/DATENFLUSSBERICHT.md` (Abgleich 09.12.2026).

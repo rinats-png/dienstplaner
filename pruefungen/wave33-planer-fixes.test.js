@@ -1,0 +1,219 @@
+/* ==========================================================================
+   Wave 33 · W07b — Planer & Einsatz-Nachweis Fixes (19.02, 22.02)
+
+   Geprüfte Invarianten & Regressionen:
+   - 19.02: erfuellungsbericht zählt das planbefund-Budget im
+     Partitionierungspfad sauber je entkoppelter Partition (fail-closed
+     Obergrenze BERICHT_GRENZE.planbefund je Teil + expliziter Gesamtschutz
+     BERICHT_GRENZE.planbefundGesamt gegen DoS). Ein 1000-MA-Betrieb mit
+     vielen Partitionen scheitert nicht mehr an der globalen unpartitionierten
+     40M-Summe; unpartitionierte/gekoppelte Läufe, eine übergroße
+     Einzelpartition und ein die Gesamtobergrenze sprengendes DoS-Szenario
+     werden weiterhin fail-closed mit { ok: false, grund: "aufwand" }
+     abgewiesen.
+   - 22.02: EinsatzNachweisKarte trägt den Inline-Hinweis zu
+     § 87 Abs. 1 Nr. 6 BetrVG paritätisch zu EinsatzAuswertungKarte
+     (unabhängig davon, ob die Nachweisliste bereits geladen ist).
+   ========================================================================== */
+import { describe, it, expect } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { erfuellungsbericht, BERICHT_GRENZE } from "../server/lib/engine/erfuellungsbericht.mjs";
+import { planbefundAufwandMonat, PLANBEFUND_GRENZE } from "../server/lib/engine/einsatz.mjs";
+import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
+import { auswertungSchalterSetzen } from "../src/lib/auswertung-schalter.js";
+import { EinsatzAuswertungKarte, EinsatzNachweisKarte } from "../src/komponenten/einsatz-auswertung.jsx";
+
+const TAEGLICH = (n) => ({ mo_do: n, fr: n, sa: n, so: n });
+const YM = "2026-11";
+const TAGE = Array.from({ length: 30 }, (_, i) => `${YM}-${String(i + 1).padStart(2, "0")}`);
+
+function bauePartitionBetrieb(einheitenAnzahl, jeEinheit, { mitPosten = false, maxFolge = undefined } = {}) {
+  const m = baueLeerenBetrieb({
+    name: "W33 Partitionstest",
+    branche: "pflege",
+    email: "w33@example.invalid",
+    land: "HE",
+    raum: "r-w33",
+  }).mandanten[0];
+  if (maxFolge !== undefined) m.einstellungen.maxFolge = maxFolge;
+  m.qualifikationen.push({
+    id: "qt",
+    name: "Testqualifikation",
+    kurz: "TQ",
+    ebene: "betrieb",
+    bezug: "person",
+    gueltigMonate: null,
+    nachweisPflicht: false,
+    fachkraft: false,
+  });
+  m.einheiten = Array.from({ length: einheitenAnzahl }, (_, i) => ({
+    id: `E${String(i + 1).padStart(3, "0")}`,
+    name: `Bereich ${i + 1}`,
+    bedarf: { F: TAEGLICH(2), S: TAEGLICH(1) },
+  }));
+  const personen = [];
+  for (let i = 0; i < einheitenAnzahl * jeEinheit; i++) {
+    const eid = m.einheiten[i % einheitenAnzahl].id;
+    personen.push({
+      id: `tp-${i}`,
+      vorname: "Testvorname",
+      nachname: "Testnachname",
+      geburtstag: "1985-05-05",
+      eintritt: "2020-01-01",
+      bereich: eid,
+      zugehoerigkeit: [{ einheitId: eid, ab: "2020-01-01" }],
+      wochenstunden: 40,
+      status: "aktiv",
+      imSchichtdienst: true,
+      qualifikationen: i % 2 === 0 ? ["qt"] : [],
+    });
+  }
+  m.personen = personen;
+  const [F, S] = m.dienstarten;
+  F.mindest = TAEGLICH(2 * einheitenAnzahl);
+  F.mindestQual = { qt: Math.max(1, Math.floor(einheitenAnzahl / 2)) };
+  if (mitPosten) F.posten = true;
+  S.mindest = TAEGLICH(einheitenAnzahl);
+  return m;
+}
+
+function baueErgebnis(m, einheitenAnzahl, schichtTage) {
+  const gesetzt = [];
+  const abweichungen = {};
+  const istJeTag = new Map();
+  for (const p of m.personen) {
+    for (const d of schichtTage) {
+      gesetzt.push({ personId: p.id, datum: d, dienstId: "F" });
+      abweichungen[`${p.id}|${d}`] = "F";
+      istJeTag.set(d, (istJeTag.get(d) || 0) + 1);
+    }
+  }
+  const fSoll = 2 * einheitenAnzahl;
+  const offen = [];
+  for (const d of TAGE) {
+    const fIst = istJeTag.get(d) || 0;
+    if (fIst < fSoll) offen.push({ datum: d, dienstId: "F", fehlt: fSoll - fIst, qualFehlt: true, grund: "aufwand" });
+    offen.push({ datum: d, dienstId: "S", fehlt: einheitenAnzahl, qualFehlt: false, grund: "aufwand" });
+  }
+  return {
+    status: "ok",
+    ym: YM,
+    startwert: 1,
+    gesetzt,
+    offen,
+    abweichungen,
+    rang: { gesetz: 0, besetzung: 0, muss: 0, soll: 0, verteilung: null, wunsch: null, stabilitaet: gesetzt.length },
+    partition: { art: "einheiten", teile: einheitenAnzahl, personen: m.personen.length },
+  };
+}
+
+describe("Wave 33 · 19.02 erfuellungsbericht Planbefund-Budget bei Partitionierung", () => {
+  it("hält BERICHT_GRENZE.planbefund unverändert und definiert eine explizite Gesamtobergrenze", () => {
+    expect(BERICHT_GRENZE.planbefund).toBe(PLANBEFUND_GRENZE);
+    expect(PLANBEFUND_GRENZE).toBe(40_000_000);
+    expect(BERICHT_GRENZE.planbefundGesamt).toBe(PLANBEFUND_GRENZE * 10);
+  });
+
+  it("akzeptiert 1000 MA über 50 Partitionen trotz globaler >40M-Summe, bleibt aber unpartitioniert und gekoppelt fail-closed", () => {
+    const m = bauePartitionBetrieb(50, 20);
+    const erg = baueErgebnis(m, 50, [TAGE[0], TAGE[3], TAGE[6], TAGE[9]]);
+    const pb = planbefundAufwandMonat(m, YM);
+
+    expect(m.personen).toHaveLength(1000);
+    expect(erg.gesetzt).toHaveLength(4000);
+    // Gegenprobe: global unpartitioniert über 40M, je Partition deutlich darunter.
+    expect(4000 * pb.jeEinteilung + 1000 * pb.jePerson).toBeGreaterThan(BERICHT_GRENZE.planbefund);
+    expect(80 * pb.jeEinteilung + 20 * pb.jePerson).toBeLessThanOrEqual(BERICHT_GRENZE.planbefund);
+
+    const b = erfuellungsbericht(m, erg);
+    expect(b.ok).toBe(true);
+    expect(b.zusammenfassung.eigeneEinteilungen).toBe(4000);
+
+    // Ohne Partitionierung oder bei Kopplung (posten) bleibt die strenge 40M-Grenze wirksam.
+    expect(erfuellungsbericht(m, { ...erg, partition: undefined })).toEqual({ ok: false, grund: "aufwand" });
+    const mPosten = bauePartitionBetrieb(50, 20, { mitPosten: true });
+    expect(erfuellungsbericht(mPosten, erg)).toEqual({ ok: false, grund: "aufwand" });
+  }, 60_000);
+
+  it("weist eine einzelne übergroße Partition (>40M) trotz kleinem Gesamtbudget fail-closed ab", () => {
+    const m = bauePartitionBetrieb(2, 200, { maxFolge: 1 });
+    const pb = planbefundAufwandMonat(m, YM);
+    const gesetzt = [];
+    const abweichungen = {};
+    // Nur Partition 0 (200 MA, 20 Tage => 4000 Einteilungen): npAufwand = 4000*(200+1+2)+60*200 = 824.000 <= 1 Mio.
+    const teil0 = m.personen.filter((p) => p.bereich === "E001");
+    expect(teil0).toHaveLength(200);
+    for (const p of teil0) {
+      for (const d of TAGE.slice(0, 20)) {
+        gesetzt.push({ personId: p.id, datum: d, dienstId: "F" });
+        abweichungen[`${p.id}|${d}`] = "F";
+      }
+    }
+    const pbTeil = gesetzt.length * pb.jeEinteilung + teil0.length * pb.jePerson;
+    expect(pbTeil).toBeGreaterThan(BERICHT_GRENZE.planbefund);
+    expect(pbTeil).toBeLessThanOrEqual(BERICHT_GRENZE.planbefundGesamt);
+
+    const erg = {
+      status: "ok",
+      ym: YM,
+      startwert: 1,
+      gesetzt,
+      offen: [],
+      abweichungen,
+      rang: { gesetz: 0, besetzung: 0, muss: 0, soll: 0, verteilung: null, wunsch: null, stabilitaet: gesetzt.length },
+      partition: { art: "einheiten", teile: 2, personen: 400 },
+    };
+    expect(erfuellungsbericht(m, erg)).toEqual({ ok: false, grund: "aufwand" });
+  });
+
+  it("weist viele kleine Partitionen über der expliziten Gesamtobergrenze (DoS-Schutz) fail-closed ab", () => {
+    const m = bauePartitionBetrieb(300, 10, { maxFolge: 1 });
+    const pb = planbefundAufwandMonat(m, YM);
+    // 300 * 10 MA * 15 Tage = 45.000 Einteilungen: npAufwand = 300*(150*13+600) = 765.000 <= 1 Mio;
+    // je Teil ~1,56 Mio <= 40 Mio; gesamt ~468 Mio > 400 Mio.
+    const erg = baueErgebnis(m, 300, TAGE.slice(0, 15));
+    const pbTeil = 150 * pb.jeEinteilung + 10 * pb.jePerson;
+    expect(pbTeil).toBeLessThanOrEqual(BERICHT_GRENZE.planbefund);
+    expect(300 * pbTeil).toBeGreaterThan(BERICHT_GRENZE.planbefundGesamt);
+    expect(erfuellungsbericht(m, erg)).toEqual({ ok: false, grund: "aufwand" });
+  });
+});
+
+describe("Wave 33 · 22.02 Inline-Hinweis § 87 Abs. 1 Nr. 6 BetrVG in EinsatzNachweisKarte", () => {
+  it("zeigt den Mitbestimmungshinweis paritätisch zu EinsatzAuswertungKarte", () => {
+    auswertungSchalterSetzen({ einsatzAuswertung: true, einsatzNachweis: true });
+    try {
+      const m = {
+        id: "m1",
+        personen: [
+          { id: "lt1", vorname: "Leitung", nachname: "Eins", rolle: "leitung" },
+          { id: "ma1", vorname: "Mitarbeit", nachname: "Zwei", rolle: "mitarbeiter" },
+        ],
+      };
+      const auswertungHtml = renderToStaticMarkup(createElement(EinsatzAuswertungKarte, {
+        sitz: { zugangRolle: "leitung", person: m.personen[0] },
+        personId: "ma1",
+        ym: YM,
+      }));
+      const nachweisLeitungHtml = renderToStaticMarkup(createElement(EinsatzNachweisKarte, {
+        sitz: { zugangRolle: "leitung", person: m.personen[0] },
+        m,
+        personId: "ma1",
+      }));
+      const nachweisMaHtml = renderToStaticMarkup(createElement(EinsatzNachweisKarte, {
+        sitz: { zugangRolle: "mitarbeiter", person: m.personen[1] },
+        m,
+        personId: "ma1",
+        start: [],
+      }));
+
+      for (const html of [auswertungHtml, nachweisLeitungHtml, nachweisMaHtml]) {
+        expect(html).toContain("§ 87 Abs. 1 Nr. 6 BetrVG");
+        expect(html).toContain("mitbestimmungspflichtig: vor dem Einsatz den Betriebsrat beteiligen.");
+      }
+    } finally {
+      auswertungSchalterSetzen({});
+    }
+  });
+});

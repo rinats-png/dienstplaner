@@ -276,7 +276,8 @@ const mailAdresse = (p) => {
 const sperrWert = (adresse) => {
   const a = String(adresse).toLowerCase();
   const pfeffer = process.env.CENTRIC_PFEFFER;
-  if (pfeffer) return createHmac("sha256", pfeffer).update(`unzustellbar:${a}`).digest("hex").slice(0, 32);
+  if (typeof pfeffer === "string" && pfeffer.trim().length > 0)
+    return createHmac("sha256", pfeffer).update(`unzustellbar:${a}`).digest("hex").slice(0, 32);
   return istProduktion() ? null : h(a);
 };
 /** Gilt diese Sperre für diese Adresse? Nur mit Ursache „empfaenger“ (B2). */

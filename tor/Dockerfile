@@ -52,7 +52,7 @@ COPY werkzeug/ablage-sicherung.mjs werkzeug/ablage-pruefen.mjs werkzeug/journal-
 COPY werkzeug/staging-smoke.mjs werkzeug/staging-geo.mjs werkzeug/staging-aufraeumen.mjs ./werkzeug/
 COPY werkzeug/betreiber-2fa-zuruecksetzen.mjs werkzeug/betreiber-faktor-vorlauf.mjs ./werkzeug/
 COPY werkzeug/verlustfaelle-pruefen.mjs werkzeug/registrierung-bereit.mjs ./werkzeug/
-COPY werkzeug/ersteinrichtungscode-neu.mjs werkzeug/alarm-probe.mjs ./werkzeug/
+COPY werkzeug/ersteinrichtungscode-neu.mjs werkzeug/alarm-probe.mjs werkzeug/sicherung-status-projektion.mjs ./werkzeug/
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
       /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-v* \

@@ -190,6 +190,7 @@ import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENT
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
 import { planerAutoStatusAbrufen, planerAutoAusloesen, planerAutoUebernehmen, planerAutoNachSpeichern } from "../lib/planer-auto.mjs";
 import { probelaufAusgeben, hinweiseAusgeben } from "../lib/auswertung-aktion.mjs";
+import { nachtlaufErgebnisAusgeben } from "../lib/intelligence/funktionen/nachtlauf-ausgeben.mjs";
 import { ENTWURFSMODELL_AN } from "../lib/entwurfsmodell.mjs";
 import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
 import { entwurfSchreibenAktion, direkteAenderungGesperrt, nachtragVermerken } from "../lib/plan-entwurf.mjs";
@@ -209,7 +210,7 @@ import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen, wiederherstellungGeschuetztBehalten,
   wiederherstellungBetriebsfolge, modelleMitDienstartBetrieb }
   from "../lib/schichtzuordnung.mjs";
-import { kiSteuerungProtokollZeilen, kiSteuerungVerwerfen, betriebsratKontenZeilen, kiBrPauseAktiv } from "../lib/ki-steuerung.mjs";
+import { kiSteuerungProtokollZeilen, kiSteuerungVerwerfen, betriebsratKontenZeilen, kiBrPauseAktiv, kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kontobeginnVerwerfen } from "../lib/stundenkonto-beginn.mjs";
 import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode,
   betriebslisteAendernPruefen } from "../lib/erstbefuellung.mjs";
@@ -2866,6 +2867,13 @@ async function behandeln(req, context, ctx) {
         /* Auswertungskarten der Oberfläche: nur Kennzeichen (Leitung; Hinweise auch Planung); Inhalt und Rechte beim jeweiligen Weg. */
         ...(s.rolle === "leitung" && s.demo !== true && vorgabenProbelaufAn() ? { vorgabenProbelauf: true } : {}),
         ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && leitstandHinweiseAn() ? { leitstandHinweise: true } : {}),
+        /* 54-F12: Nur ein Kennzeichen für die Anzeige gespeicherter KI-Nachtlauf-Entwürfe; Rechte und Gates prüft GET /api/leitstand-hinweise selbst. */
+        ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && s.nurSicherung !== true
+          && s.intelligence !== true && s.platzhalter !== true
+          && leitstandHinweiseAn() && process.env.CENTRIC_KI_MODUS === "an"
+          && !!eigenerBestandG && !kiNotschalterGreift(s.bestand, eigenerBestandG.id)
+          && kiBetriebsEntscheidung(eigenerBestandG.einstellungen, "F12") === "OK"
+          ? { leitstandNachtlauf: true } : {}),
         /* 21.01: Server-Master der Ausfallkette (CENTRIC_AUSFALLKETTE_AN) — nur ein Kennzeichen für die Karte der Einstellungen; der Betriebs-Opt-in bleibt davon unabhängig. */
         ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && AUSFALLKETTE_AN === true ? { ausfallketteMaster: true } : {}),
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
@@ -7952,6 +7960,29 @@ async function behandeln(req, context, ctx) {
       const eH = await hinweiseAusgeben({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("lesen", kH, eH.ausgang, `Leitstand-Hinweise · Rolle ${s.rolle}`, wer);
       return mitTarifHinweis(antwort(eH.daten, eH.status), tarifLH.erg);
+    }
+
+    /* ------ Gespeicherte KI-Nachtlauf-Entwürfe (54-F12/F11/F4, ki:nacht:erg:*, nur lesen, fail-closed) ------
+       Ohne CENTRIC_LEITSTAND_HINWEISE gibt es den Pfad nicht; zusätzlich gelten CENTRIC_KI_MODUS=an, Notschalter und Betriebssteuerung. */
+    if (leitstandHinweiseAn() && pfad === "leitstand-hinweise" && req.method === "GET") {
+      const kHN = kennung(req, s);
+      const bHN = await bremse("lesen", kHN);
+      if (!bHN.frei) return zuVielAntwort(bHN.wartet);
+      if (s.rolle === "betreiber" || s.demo === true || s.nurSicherung === true
+        || s.intelligence === true || s.platzhalter === true || !["leitung", "planer"].includes(s.rolle)) {
+        await protokoll("lesen", kHN, "abgewiesen", `Leitstand-Nachtlauf · Rolle ${s.rolle}`, wer);
+        return antwort({ ok: false, code: "keine-berechtigung", fehler: "keine-berechtigung" }, 403);
+      }
+      const tarifLHN = await tarifVorabPruefen({
+        store, s, funktionsNr: "R4", art: "lesen", k: kHN, wer, protokollFn: protokoll,
+      });
+      if (!tarifLHN.ok) return tarifLHN.response;
+      const kiStore = getStore({ name: "centric-ki-lauf", consistency: "strong" });
+      const eHN = await nachtlaufErgebnisAusgeben({
+        store, kiStore, sitzung: s, query: url.searchParams, jetzt: new Date(), env: process.env,
+      });
+      await protokoll("lesen", kHN, eHN.ausgang, `Leitstand-Nachtlauf · Rolle ${s.rolle}`, wer);
+      return mitTarifHinweis(antwort(eHN.daten, eHN.status), tarifLHN.erg);
     }
 
     /* ------------------------------ Abmelden ------------------------- */

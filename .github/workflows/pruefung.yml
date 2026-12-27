@@ -351,9 +351,6 @@ jobs:
       - name: Querschnitt, V4-Design, Oberfläche und Übersichten
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:querschnitt-v4-ui
-      - name: Querschnitt, Löschweg, BR-Geltung und Verträge (W171–W250)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:querschnitt-recht
       - name: Branchenmodule
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:branchenmodule
@@ -878,6 +875,9 @@ jobs:
       - name: Mailversand
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:post
+      - name: Querschnitt, Löschweg, BR-Geltung und Verträge (W171–W250)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-recht
   vitest-8:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest

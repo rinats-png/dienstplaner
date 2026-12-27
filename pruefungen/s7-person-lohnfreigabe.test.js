@@ -441,7 +441,7 @@ describe("Nr. 1: Stichtag je Betrieb — keine globale Aktivierung, Einführung 
     expect(ex.status, ex.roh).toBe(200);
   });
 
-  it("frühester Wirkungsmonat: ein voller Monat Vorankündigung ab Einführung, nie vor dem Umgebungswert und 2027-02", () => {
+  it("frühester Wirkungsmonat: ein voller Monat Vorankündigung ab Einführung, nie vor dem Umgebungswert (hier M1=2027-02) und 2027-01", () => {
     process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = M1;
     expect(LSt.fruehesterWirkungsmonat("2027-04-10")).toBe("2027-06");
     expect(LSt.fruehesterWirkungsmonat("2027-05-01")).toBe("2027-06");

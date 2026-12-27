@@ -102,7 +102,7 @@ export function SwUpdateBanner({ onNeuLaden } = {}) {
       if (sw && typeof sw.addEventListener === "function") {
         sw.addEventListener("controllerchange", fertig);
       }
-      timer = setTimeout(fertig, 300);
+      timer = setTimeout(fertig, 2500);
       try {
         ziel.postMessage({ art: "aktivieren" });
       } catch {
@@ -188,6 +188,10 @@ export class AnwendungsFehlerSchutz extends React.Component {
   render() {
     if (!this.state.fehler) return this.props.children;
     const neuladen = this.props.onNeuLaden || (() => {
+      const wartend = typeof SP.swUpdateWartend === "function" ? SP.swUpdateWartend() : null;
+      if (wartend && typeof wartend.postMessage === "function") {
+        try { wartend.postMessage({ art: "aktivieren" }); } catch { /* weiter mit reload */ }
+      }
       if (typeof window !== "undefined" && window.location) window.location.reload();
     });
     const erneut = () => {

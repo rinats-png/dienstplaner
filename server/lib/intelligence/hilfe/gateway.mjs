@@ -116,8 +116,46 @@ let prozessCache = null;
 let prozessLaden = null;
 /** @type {WeakMap<object, { mandantId: string, istHilfe: boolean }>} */
 const aufrufKontext = new WeakMap();
+/** @type {AsyncLocalStorage<{ betriebKey: string, tarif: string|null, zusatzpakete: number }>} */
+const tarifKontextSpeicher = new AsyncLocalStorage();
 /** @type {AsyncLocalStorage<{ sicht: any, heute: string, imTarif: boolean, parameter?: any, planvorschlag?: { bericht: any, varianten?: any[] }, ausfaelle?: Array<{ datum: string, dienst: string | number }>, ausschluss?: Array<{ datum: string, personId: string | number }> }>} */
 const aufrufFaktenSpeicher = new AsyncLocalStorage();
+
+function mandantTarifErmitteln(mandant, heute) {
+  if (!mandant || typeof mandant !== "object"
+    || mandant.demo === true || mandant.nurSicherung === true
+    || mandant.intelligence === true || mandant.platzhalter === true) {
+    return { tarif: null, zusatzpakete: 0 };
+  }
+  const monat = heute.slice(0, 7);
+  const versionId = typeof mandant.preisversion === "string" && preisversionBekannt(mandant.preisversion)
+    ? mandant.preisversion
+    : aktivePreisversionId();
+  const buchung = intelligenceImMonat(versionId, mandant, monat);
+  const zusatzOk = Boolean(buchung && Number.isInteger(buchung.zusatzpakete) && buchung.zusatzpakete >= 0 && buchung.zusatzpakete <= MAX_ZUSATZPAKETE);
+  const tarif = buchung && zusatzOk && TARIFE_ERLAUBT.has(buchung.tarif) ? buchung.tarif : null;
+  const zusatzpakete = tarif ? buchung.zusatzpakete : 0;
+  return { tarif, zusatzpakete };
+}
+
+function mitTarifKontext(sitzung, mandant, arbeit) {
+  if (!sitzung || typeof sitzung !== "object" || typeof sitzung.bestand !== "string" || !sitzung.bestand
+    || sitzung.demo === true || sitzung.nurSicherung === true || sitzung.intelligence === true || sitzung.platzhalter === true) {
+    return tarifKontextSpeicher.run({ betriebKey: "", tarif: null, zusatzpakete: 0 }, arbeit);
+  }
+  if (typeof sitzung.mandantId === "string" && sitzung.mandantId
+    && (!mandant || typeof mandant !== "object" || mandant.id !== sitzung.mandantId)) {
+    return tarifKontextSpeicher.run({ betriebKey: "", tarif: null, zusatzpakete: 0 }, arbeit);
+  }
+  const bRoh = sitzung.betrieb;
+  let idx = null;
+  if (typeof bRoh === "number" && Number.isInteger(bRoh) && bRoh >= 0) idx = String(bRoh);
+  else if (typeof bRoh === "string" && /^\d{1,6}$/.test(bRoh.trim())) idx = String(Number(bRoh.trim()));
+  if (idx === null) return tarifKontextSpeicher.run({ betriebKey: "", tarif: null, zusatzpakete: 0 }, arbeit);
+  const betriebKey = `${sitzung.bestand}|${idx}`;
+  const { tarif, zusatzpakete } = mandantTarifErmitteln(mandant, betriebstag(new Date()));
+  return tarifKontextSpeicher.run({ betriebKey, tarif, zusatzpakete }, arbeit);
+}
 
 const F3_TAG_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 const F3_AUSSCHLUSS_MAX = 2000;
@@ -282,11 +320,15 @@ async function ladeProduktFuerProzess(env) {
       },
       tarifFuer: (betriebKey) => {
         const eintrag = kontext.get(betriebKey);
-        return eintrag ? eintrag.tarif : null;
+        if (eintrag) return eintrag.tarif;
+        const tk = tarifKontextSpeicher.getStore();
+        return tk && tk.betriebKey === betriebKey ? tk.tarif : null;
       },
       zusatzpaketeFuer: (betriebKey) => {
         const eintrag = kontext.get(betriebKey);
-        return eintrag ? eintrag.zusatzpakete : 0;
+        if (eintrag) return eintrag.zusatzpakete;
+        const tk = tarifKontextSpeicher.getStore();
+        return tk && tk.betriebKey === betriebKey ? tk.zusatzpakete : 0;
       },
       mandantIdFuer: (sitzung) => {
         const ak = sitzung && typeof sitzung === "object" ? aufrufKontext.get(sitzung) : null;
@@ -362,14 +404,7 @@ async function mitMandantenKontext(sitzung, funktion, arbeit, zusatz = {}) {
   if (!aktiv) throw new GatewayFehler("KI_PAUSIERT", "Intelligence ist für diesen Betrieb nicht freigegeben.");
 
   const heute = betriebstag(new Date());
-  const monat = heute.slice(0, 7);
-  const versionId = typeof mandant.preisversion === "string" && preisversionBekannt(mandant.preisversion)
-    ? mandant.preisversion
-    : aktivePreisversionId();
-  const buchung = intelligenceImMonat(versionId, mandant, monat);
-  const zusatzOk = Boolean(buchung && Number.isInteger(buchung.zusatzpakete) && buchung.zusatzpakete >= 0 && buchung.zusatzpakete <= MAX_ZUSATZPAKETE);
-  const tarif = buchung && zusatzOk && TARIFE_ERLAUBT.has(buchung.tarif) ? buchung.tarif : null;
-  const zusatzpakete = tarif ? buchung.zusatzpakete : 0;
+  const { tarif, zusatzpakete } = mandantTarifErmitteln(mandant, heute);
 
   const eintrag = await ladeProduktFuerProzess(process.env);
   if (!eintrag) throw new GatewayFehler("KI_AUS", "Intelligence ist nicht verfügbar.");
@@ -581,7 +616,7 @@ export function laufenderKiDispatcher() {
  * oder Schlüsselbund geschlossen sind (0 Netz-/Store-Aufrufe).
  *
  * @param {Record<string, string | undefined>} [env]
- * @returns {Promise<{ limits: any, kostenMaxJeStufe: (stufe: number) => number, funktionenFreigegeben: readonly string[] } | null>}
+ * @returns {Promise<{ limits: any, kostenMaxJeStufe: (stufe: number) => number, funktionenFreigegeben: readonly string[], mitTarifKontext: (sitzung: any, mandant: any, arbeit: () => any) => any } | null>}
  */
 export async function ladeNachtlaufBatchBasis(env = process.env) {
   if (!geminiGatePruefen(env).offen) {
@@ -608,6 +643,7 @@ export async function ladeNachtlaufBatchBasis(env = process.env) {
     limits: produkt.limits,
     kostenMaxJeStufe: (stufe) => produkt.kostenrechner.kostenMaxJeStufe(stufe),
     funktionenFreigegeben: BE02_FUNKTIONS_CODES,
+    mitTarifKontext,
   });
 }
 

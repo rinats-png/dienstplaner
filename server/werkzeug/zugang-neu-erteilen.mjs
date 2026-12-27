@@ -162,7 +162,7 @@ export async function ausfuehren(argv, env, { eingabe, terminal }) {
   let sperre = null;
   try {
     const a = argumente(argv);
-    if (!env.CENTRIC_DATEN || !env.CENTRIC_ZUSTAND || !env.CENTRIC_PFEFFER)
+    if (!env.CENTRIC_DATEN || !env.CENTRIC_ZUSTAND || typeof env.CENTRIC_PFEFFER !== "string" || !env.CENTRIC_PFEFFER.trim())
       return nein("CENTRIC_DATEN, CENTRIC_ZUSTAND und CENTRIC_PFEFFER müssen gesetzt sein.");
     if (a.befehl === "ausfuehren" && !terminal)
       return nein("Ausführen nur an einem Terminal (neue Codes erscheinen nur dort). Nichts geschehen.");

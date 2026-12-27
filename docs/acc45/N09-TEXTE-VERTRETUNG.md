@@ -36,8 +36,9 @@ gleichgesetzt**: Betriebsrat (Betriebsverfassungsgesetz), Personalrat (Personalv
 | `server/lib/urlaubsfristen.mjs` | § 87 Abs. 1 Nr. 5 BetrVG | Hinweis zur offenen Mitbestimmungsfrage bei halben Urlaubstagen | nein |
 | `server/lib/engine/dienstmodell-bibliothek.mjs` | § 87 Abs. 1 Nr. 2 BetrVG | Quellen- und Prüflistenhinweis zur Mitbestimmung bei Beginn, Ende und Verteilung der Arbeitszeit | nein, je Art eigene Norm zu prüfen |
 | `server/lib/demo-klinik.mjs` | § 87 Abs. 1 Nr. 2, Nr. 6 BetrVG | Demodaten Mitbestimmung (Klinik-Demo, fachlich zu prüfen) | nein, je Art eigene Norm zu prüfen |
-| `src/komponenten/einsatz-auswertung.jsx` | § 87 Abs. 1 Nr. 6 BetrVG | Mitbestimmungshinweis an der Einsatz-Auswertung (fachlich zu prüfen) | nein, je Art eigene Norm zu prüfen |
-| `server/lib/tarifdaten/branchen-regeln-25-2026-2027.mjs` | § 87 Abs. 1 Nr. 6 BetrVG | Quellen- und Prüflistenhinweis in den 25 Branchenregeln (fachlich zu prüfen) | nein, je Art eigene Norm zu prüfen |
+| `src/komponenten/einsatz-auswertung.jsx` | § 87 Abs. 1 Nr. 6 BetrVG | Mitbestimmungshinweis an der Einsatz-Auswertung und der Nachweiserfassung (fachlich zu prüfen) | nein, je Art eigene Norm zu prüfen |
+| `server/lib/tarifdaten/avr-diakonie-quellen-2026-2027.mjs` | § 36a MVG-EKD, § 38 Abs. 1 MVG-EKD, § 40 Buchst. d MVG-EKD | Quellenregister-Referenz kirchliches Mitarbeitervertretungsrecht (fachlich zu prüfen) | nein, kirchliches EKD-Recht (keine Gleichsetzung mit BetrVG/PersVG) |
+| `server/lib/tarifdaten/branchen-regeln-25-2026-2027.mjs` | § 87 Abs. 1 Nr. 6 BetrVG | Quellenregister-Hinweis zu Mitbestimmung, GBU und Kontrollgängen in den 25 Branchenregeln (fachlich zu prüfen) | nein, je Art eigene Norm zu prüfen |
 
 ## Nächste Schritte (Betreiber / Rechtsprüfung)
 - Rechtsprüfung je Art (Betriebsrat, Personalrat, Mitarbeitervertretung) mit den passenden Normen; erst danach Wortlaute in der Oberfläche umstellen.

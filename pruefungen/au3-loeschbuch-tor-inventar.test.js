@@ -26,9 +26,10 @@ const ZENTRAL_MUSTER = /\bsitzungsRaumTor\b/;
 const TOR = ["daten", "einladung", "kalender", "planhistorie", "rueckmeldung", "zustellung"];
 /** BE-E7b: mit der zentralen Prüfung `sitzungsRaumTor` (seit der Betreiberentscheidung 16.12.2026, Variante B). */
 const ZENTRAL = ["altplan", "altplan-upload", "ausfallvorschlag", "branchenregelwerke", "dienstmodell", "einrichtungszugriff", "einsatzauswertung", "erklaerer", "fragendaten", "governance", "gutachten", "hilfe",
-  "import", "lagerwellen", "mitbestimmung", "nachrichtenwerkstatt", "personalansatz", "planaenderungen", "preisverwaltung", "qa-testausgang", "rabatte", "regel-erklaerer", "revierkontrolle", "schichtmodell-analyse", "supportzugriff", "tarifwechsel", "tourenplan", "vertretung", "wechselschicht", "zahlungsstatus"];
+  "import", "lagerwellen", "mitbestimmung", "nachrichtenwerkstatt", "personalansatz", "planaenderungen", "planvorschlag-erklaerung", "preisverwaltung", "qa-testausgang", "rabatte", "regel-erklaerer", "revierkontrolle", "schichtmodell-analyse", "supportzugriff", "tarifwechsel", "tourenplan", "vertretung", "wechselschicht", "zahlungsstatus"];
 /** Ohne Prüfung; je Eintrag der Grund. */
 const OFFEN = {
+  "betreiber-wr4-status": "Nur-Betreiber-Statusroute (WR-4, rein lesend) mit unbedingter 2FA-Pflicht (zweifaktor === true), liest keinen Kunden-Sitzungsraum (sonst 401/403)",
   grosskunden: "Betreiber-Großkundenverwaltung, liest keinen Kunden-Sitzungsraum (nur Betreiber, sonst 403)",
   "ki-loeschkontrolle": "Nur-Betreiber-Route mit unbedingter 2FA-Pflicht (zweifaktor === true), liest keinen Kunden-Sitzungsraum (sonst 401/403)",
   lage: "Betreiberlage, liest keinen Raum der Sitzung (nur Betreiber, sonst 403)",

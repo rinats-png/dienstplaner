@@ -239,7 +239,8 @@ const NEUBASIS_SHA256 = {
   /* Pin-Neubasierung 2026-12-20 (PR755-FIX-FINAL): rechtstexte.jsx Schließen-Button wieder mit explizitem Inline-Stil inkl. borderRadius: var(--v4-r-klein) (Login-Seite hat keine App-.btn-Regeln -> 3 statt 2 Inline-Radien). */
   /* Pin-Neubasierung 2026-12-20 (EXT-W4-TEXTE-WIDERSPRUECHE): rechtstexte.jsx ergänzt oeffentlicherRechtstext() zum Entfernen interner Redaktions-Prüflisten/Dateiverweise vor der öffentlichen Anzeige; hatPlatzhalter() bleibt auf Rohdaten aktiv, keine Form-/Farbwerte, keine neuen Inline-Stile. */
   /* Pin-Neubasierung 2026-12-20 (S24-13): oeffentlicherRechtstext() entfernt zusätzlich die zwei internen DATENFLUSSBERICHT.md-Verweise aus datenschutz.md; keine Form-/Farbwerte, keine neuen Inline-Stile. */
-  "src/rechtstexte.jsx": "0c928f734bdb5b51d18149b96586d9a89e91515c71b6f34358ce9f26e6a2b4be",
+  /* Pin-Neubasierung 2026-12-27 (W32-RECHT-P0, PR #905): oeffentlicherRechtstext() erweitert die interne Strip-Regex um "persönliche Betreiber-Abschlussprüfung" (P0 § 2); keine Form-/Farbwerte, keine neuen Inline-Stile. */
+  "src/rechtstexte.jsx": "3daf70b1898176a69f0a1a119f31b03d56775b329a6899bf52b377888d4be7b0",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, R5): main.jsx Preisansicht 2026-12-19 (Tarifgrenzen/Standortbeschreibung aus preise.mjs, keine neuen Inline-Stile/Form-Literale). */
   /* Pin-Neubasierung 2026-12-20 (PR #757, P0-ABRECHNUNG-01): src/main.jsx:377 übergibt a.stufe.paketeFrei an leistungenAnzeige(...)

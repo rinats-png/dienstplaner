@@ -83,7 +83,7 @@ export function MailBestaetigung({ email }) {
             maxLength={20} onChange={(e) => setCode(e.target.value)} style={{ flex: "1 1 160px", minWidth: 0 }} />
           <Btn size="sm" kind="primary" onClick={einloesen} disabled={laeuft || !code.trim()}>Bestätigen</Btn>
         </div>)}
-      {meldung && <div role={istFehler ? "alert" : "status"} style={{ fontSize: 13, color: C.dim, marginTop: 8 }}>{meldung}</div>}
+      {meldung && <div role={istFehler ? "alert" : "status"} style={{ fontSize: 13, color: istFehler ? C.danger : C.dim, marginTop: 8 }}>{meldung}</div>}
       {quote}
     </div>);
 }

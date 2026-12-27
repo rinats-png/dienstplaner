@@ -22,7 +22,7 @@
 | Meldeweg für Sicherheitsvorfälle (AGB § 7 Abs. 6, AVV § 9) | [ZU_KLAEREN: B-11] |
 | Übernahme eines Testbetriebs | ja / nein |
 
-**Vertragsbestandteile in dieser Rangfolge:** 1. dieses Bestellformular und Individualvereinbarungen; 2. der Vertrag zur Auftragsverarbeitung (`auftragsverarbeitung.md`) für alle Fragen der Auftragsverarbeitung; 3. die Leistungsbeschreibung des Tarifs; 4. Anlage S; 5. die AGB (`agb.md`). Die Rangfolge, insbesondere der Vorrang des AVV, ist ein Prüfpunkt der externen Rechtsprüfung (`docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`).
+**Vertragsbestandteile in dieser Rangfolge:** 1. dieses Bestellformular und Individualvereinbarungen; 2. der Vertrag zur Auftragsverarbeitung (`auftragsverarbeitung.md`) für alle Fragen der Auftragsverarbeitung; 3. die Leistungsbeschreibung des Tarifs; 4. Anlage S; 5. die AGB (`agb.md`). Die Rangfolge, insbesondere der Vorrang des AVV, ist ein Prüfpunkt der persönlichen Betreiber-Abschlussprüfung (ohne externe Beauftragung; `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`).
 
 **Voraussetzung vor echten Beschäftigtendaten:** Der Vertrag zur Auftragsverarbeitung ist geschlossen (AGB § 9 Abs. 3). Bis dahin nur synthetische Daten.
 

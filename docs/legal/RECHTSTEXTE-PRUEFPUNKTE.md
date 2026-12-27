@@ -1,4 +1,4 @@
-# Rechtstexte R3.2: Prüfpunkte für die externe Rechtsprüfung
+# Rechtstexte R3.2: Prüfpunkte für die persönliche Betreiber-Abschlussprüfung (ohne externe Beauftragung)
 
 Stand 2026-12-11. KI-gestützte Zusammenstellung, keine Rechtsberatung, keine Rechtsfreigabe. Grundlage: Betreiberentscheidung 11.12.2026 (REGEL-1 Option B: alle fünf angezeigten Texte bleiben; A1-G Option B: Gesellschaft nicht beurkundet, Anbieter ist die natürliche Person).
 

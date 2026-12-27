@@ -59,7 +59,7 @@ export const WERKSTATT_TEXTE = Object.freeze({
   entwurf: "Entwurf", betreff: "Betreff", text: "Text", empfaenger: "Wer die Nachricht erreichen würde", keineEmpfaenger: "Niemand",
   tagesvorlage: "Bei einem Tag und einem Bereich sind das alle Beschäftigten des Bereichs, nicht nur die Eingeteilten.",
   gekuerzt: "Die Liste ist gekürzt.", nichtGesendet: "Nichts wurde gesendet. Die Nachricht verfasst und verschickt ein Mensch.",
-  kopieren: "Text kopieren", kopiert: "Kopiert.", original: "Deutsche Fassung",
+  kopieren: "Text kopieren", kopiert: "Kopiert.", kopierenFehler: "Kopieren nicht möglich. Bitte den Text im Feld markieren und manuell kopieren.", original: "Deutsche Fassung",
   entwurfUngeprueft: "Dieser Entwurf ist nicht geprüft und nicht veröffentlicht. Bitte vor dem Versand prüfen.",
   pruefstandOffen: "Prüfstand: noch nicht fachlich geprüft und nicht muttersprachlich freigegeben.",
   uebersetzungFehlt: "Eine Übersetzung ist für eigene Stichworte derzeit nicht verfügbar; gezeigt wird die deutsche Fassung.",
@@ -133,7 +133,7 @@ export function hatGueltigeModellUebersetzung(ergebnis, eingabenSprache) {
 }
 
 /** Der Entwurf, die Herkunft und die Empfänger; `bearbeitet` und `onText` gehören dem Behälter. */
-export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKopieren, kopiert }) {
+export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKopieren, kopiert, kopierFehler = false }) {
   if (!WERKSTATT_ROLLEN.includes(rolle)) return null;
   const e = ergebnis;
   if (!e || typeof e !== "object") return null;
@@ -193,7 +193,9 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
       ) : null}
       {e.original && typeof e.original === "object" ? <details><summary>{WERKSTATT_TEXTE.original}</summary><p lang="de">{text(e.original.betreff)}</p><p lang="de">{text(e.original.text)}</p></details> : null}
       <Btn style={KNOPF_STIL} onClick={() => onKopieren && onKopieren(aktuell)}>{WERKSTATT_TEXTE.kopieren}</Btn>
-      {kopiert ? <span role="status"> {WERKSTATT_TEXTE.kopiert}</span> : null}
+      {kopierFehler || kopiert
+        ? <span role="status" aria-live="polite"> {kopierFehler ? WERKSTATT_TEXTE.kopierenFehler : WERKSTATT_TEXTE.kopiert}</span>
+        : null}
       <h4 style={{ margin: "10px 0 4px" }}>{WERKSTATT_TEXTE.empfaenger}</h4>
       {tagesvorlage ? <p>{WERKSTATT_TEXTE.tagesvorlage}</p> : null}
       {liste.length === 0 ? <p>{WERKSTATT_TEXTE.keineEmpfaenger}</p> : (
@@ -208,7 +210,7 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
 const nameVon = (x) => text(x && (x.name || x.kurz)) || text(x && x.id);
 
 /** Die Eingaben und das Ergebnis; ohne eigenen Zustand (der Behälter NachrichtenWerkstattKarte hält ihn). */
-export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eingaben, busy, meldung, ergebnis, bearbeitetText, kopiert, onEingabe, onLos, onText, onKopieren }) {
+export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eingaben, busy, meldung, ergebnis, bearbeitetText, kopiert, kopierFehler = false, onEingabe, onLos, onText, onKopieren }) {
   if (!WERKSTATT_ROLLEN.includes(rolle)) return null;
   const vorlagen = Array.isArray(katalog && katalog.vorlagen) ? katalog.vorlagen : [];
   const vorlage = vorlagen.find((v) => v && v.id === eingaben.vorlage) || null;
@@ -285,7 +287,7 @@ export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eing
       <p role="status" aria-live="polite">{busy ? WERKSTATT_TEXTE.wartet : meldung}</p>
       {entwurfVeraltet
         ? <p role="status" data-entwurf-veraltet="true">{WERKSTATT_TEXTE.entwurfVeraltet}</p>
-        : <WerkstattEntwurf rolle={rolle} ergebnis={ergebnis} bearbeitetText={bearbeitetText} kopiert={kopiert} onText={onText} onKopieren={onKopieren} />}
+        : <WerkstattEntwurf rolle={rolle} ergebnis={ergebnis} bearbeitetText={bearbeitetText} kopiert={kopiert} kopierFehler={kopierFehler} onText={onText} onKopieren={onKopieren} />}
     </section>);
 }
 
@@ -303,6 +305,7 @@ export function NachrichtenWerkstattKarte({ rolle, einheiten, dienstarten, statu
   const [meldung, setMeldung] = useState("");
   const [bearbeitet, setBearbeitet] = useState(null);
   const [kopiert, setKopiert] = useState(false);
+  const [kopierFehler, setKopierFehler] = useState(false);
   const aktiv = useRef(true);
   useEffect(() => {
     aktiv.current = true;
@@ -314,7 +317,7 @@ export function NachrichtenWerkstattKarte({ rolle, einheiten, dienstarten, statu
   const los = useCallback(async () => {
     const vorlage = katalog && katalog.vorlagen.find((v) => v && v.id === eingaben.vorlage);
     const a = werkstattAnfrage(vorlage, katalog && katalog.stichworte, eingaben);
-    setBusy(true); setMeldung(""); setAntwort(null); setBearbeitet(null); setKopiert(false);
+    setBusy(true); setMeldung(""); setAntwort(null); setBearbeitet(null); setKopiert(false); setKopierFehler(false);
     const r = await werkstattAusfuehren(a, laden);
     if (aktiv.current) { setAntwort(r.ergebnis); setMeldung(r.meldung); setBusy(false); }
   }, [katalog, eingaben, laden]);
@@ -324,18 +327,34 @@ export function NachrichtenWerkstattKarte({ rolle, einheiten, dienstarten, statu
       setAntwort(null);
       setBearbeitet(null);
       setKopiert(false);
+      setKopierFehler(false);
       setMeldung("");
     }
   }, []);
   const kopieren = useCallback((t) => {
-    /* Nur auf Knopfdruck und nur in die Zwischenablage; ohne Erlaubnis des Browsers bleibt es beim Text im Feld. */
-    try { Promise.resolve(navigator.clipboard.writeText(t)).then(() => { if (aktiv.current) setKopiert(true); }).catch(() => {}); } catch { /* kein Zugriff */ }
+    /* Nur auf Knopfdruck und nur in die Zwischenablage; ohne Erlaubnis oder Zugriff bleibt es beim Text im Feld mit ehrlichem Hinweis. */
+    setKopiert(false);
+    setKopierFehler(false);
+    const schreib = typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function"
+      ? navigator.clipboard.writeText.bind(navigator.clipboard)
+      : null;
+    if (!schreib) {
+      if (aktiv.current) setKopierFehler(true);
+      return;
+    }
+    try {
+      Promise.resolve(schreib(t))
+        .then(() => { if (aktiv.current) { setKopiert(true); setKopierFehler(false); } })
+        .catch(() => { if (aktiv.current) { setKopiert(false); setKopierFehler(true); } });
+    } catch {
+      if (aktiv.current) { setKopiert(false); setKopierFehler(true); }
+    }
   }, []);
   if (!katalog || !WERKSTATT_ROLLEN.includes(rolle)) return null;
   return (
     <div className="abschnitt">
       <WerkstattFormular rolle={rolle} katalog={katalog} einheiten={einheiten} dienstarten={dienstarten} eingaben={eingaben} busy={busy} meldung={meldung}
-        ergebnis={antwort} bearbeitetText={bearbeitet} kopiert={kopiert} onEingabe={eingabeAendern} onLos={los}
+        ergebnis={antwort} bearbeitetText={bearbeitet} kopiert={kopiert} kopierFehler={kopierFehler} onEingabe={eingabeAendern} onLos={los}
         onText={setBearbeitet} onKopieren={kopieren} />
     </div>);
 }

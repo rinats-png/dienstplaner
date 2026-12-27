@@ -1,0 +1,206 @@
+/* ==========================================================================
+   TARIFDATEN-FASSADE (Server-seitig, PB-35) — Zentrale Zusammenführung
+
+   Bewusst getrennt von `server/lib/tarifvorlagen.mjs` und
+   `server/lib/branchenregelwerke.mjs`, damit die umfangreichen
+   Primärquellenregister (~333 KB) niemals in den Browser-Hauptchunk
+   (`dist/assets/App-*.js`) gelangen.
+
+   Rein, ohne `node:*`-Importe, ohne Ablage und ohne Systemuhr.
+   Alle Exporte sind tief gefroren; `EPISTEMISCHE_MARKER`-Namenskollisionen
+   sind sauber per Alias aufgelöst.
+   ========================================================================== */
+import { AVR_QUELLEN_STAND, AVR_REGIONEN, AVR_TARIFVORLAGE_ABWEICHUNGEN, avrDiakonieFuerRegion } from "./avr-diakonie-quellen-2026-2027.mjs";
+import { BDSW_RECHERCHE_STAND, BDSW_BUNDESLAENDER_CODES, bdswQuellenFuerLand, bdswZusammenfassungJeLand } from "./bdsw-quellen-2026-2027.mjs";
+import { BRANCHEN_REGELN_25_STAND, GESETZLICHE_BASISWERTE_2026_2027, holeGesetzlichenWertAmStichtag, regelnFuerPaket } from "./branchen-regeln-25-2026-2027.mjs";
+import {
+  PEBEM_QUELLEN_STAND,
+  PEBEM_S43B_ABGRENZUNG,
+  PEBEM_AMBULANT_FN12_ABGRENZUNG,
+  PEBEM_BUNDESLAENDER_LRV_STATUS,
+  PEBEM_BUNDESVERSIONEN_2026_2027,
+} from "./pflege-pebem-quellen-2026-2027.mjs";
+import { PEBEM_STANDARD_VERSIONEN } from "../modul-pebem.mjs";
+import { BUNDESLAENDER, VERBOTENE_SCHLUESSEL, Z5_BRANCHENPAKET_PROFILE } from "../branchenregelwerke.mjs";
+
+export {
+  AVR_QUELLEN_STAND,
+  EPISTEMISCHE_STATUS as AVR_EPISTEMISCHE_STATUS,
+  AVR_MVG_EKD_REFERENZ,
+  AVR_DD_ANLAGEN_KATALOG,
+  AVR_TARIFVORLAGE_ABWEICHUNGEN,
+  AVR_REGIONEN,
+  avrDiakonieFuerRegion,
+  avrOffeneDokumente,
+} from "./avr-diakonie-quellen-2026-2027.mjs";
+
+export {
+  BDSW_QUELLEN_SCHEMA,
+  BDSW_QUELLEN_VERSION,
+  BDSW_RECHERCHE_STAND,
+  BDSW_FUNKTIONS_ID,
+  EPISTEMISCHE_MARKER as BDSW_EPISTEMISCHE_MARKER,
+  BDSW_BUNDESLAENDER_CODES,
+  BDSW_BUNDESGESETZE,
+  BDSW_LAENDER_QUELLEN,
+  bdswQuellenFuerLand,
+  bdswOffeneDokumente,
+  bdswZusammenfassungJeLand,
+  bdswValidiereQuellenbestand,
+} from "./bdsw-quellen-2026-2027.mjs";
+
+export {
+  BRANCHEN_REGELN_25_SCHEMA,
+  BRANCHEN_REGELN_25_SCHEMA_VERSION,
+  BRANCHEN_REGELN_25_VERSION,
+  BRANCHEN_REGELN_25_STAND,
+  AKTIVE_Z5_BRANCHENPAKETE_8,
+  EPISTEMISCHE_MARKER as BRANCHEN_REGELN_25_EPISTEMISCHE_MARKER,
+  SECHS_FELD_META_SCHLUESSEL,
+  ACHT_FELD_BETREIBERPAKET_SCHLUESSEL,
+  NICHT_OEFFENTLICHE_DOKUMENTE_6FELD,
+  GESETZLICHE_BASISWERTE_2026_2027,
+  REGELN_BRANCHEN_AUDIT_25,
+  Z5_PAKETE_AUDIT_8,
+  BETREIBERPAKET_PB35_REST_8FELD,
+  holeGesetzlichenWertAmStichtag,
+  regelnFuerPaket,
+  auditZusammenfassung,
+  pruefeBranchenRegeln25Stand,
+} from "./branchen-regeln-25-2026-2027.mjs";
+
+export {
+  PEBEM_QUELLEN_STAND,
+  PEBEM_EPISTEMISCHE_MARKER,
+  PEBEM_BUNDESLAND_CODES,
+  PEBEM_RECHTSQUELLEN_2026_2027,
+  PEBEM_QUALIFIKATIONSSTUFEN,
+  PEBEM_BUNDESANHALTSWERTE_S113C,
+  PEBEM_S113C_ABSATZ_UEBERSICHT,
+  PEBEM_S43B_ABGRENZUNG,
+  PEBEM_AMBULANT_FN12_ABGRENZUNG,
+  PEBEM_BUNDESLAENDER_LRV_STATUS,
+  PEBEM_BUNDESVERSIONEN_2026_2027,
+  PEBEM_INACCESSIBLE_DOKUMENTE,
+  PEBEM_BETREIBERPAKET_OFFEN,
+} from "./pflege-pebem-quellen-2026-2027.mjs";
+
+export const TARIFDATEN_QUELLEN_STAND = Object.freeze({
+  avrDiakonie: AVR_QUELLEN_STAND,
+  bdsw: BDSW_RECHERCHE_STAND,
+  branchenRegeln25: BRANCHEN_REGELN_25_STAND,
+  pebem: PEBEM_QUELLEN_STAND,
+});
+
+const TAG_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const BUNDESLAND_CODES = new Set(BUNDESLAENDER.map((b) => b.code));
+const VERBOTENE_SET = new Set(VERBOTENE_SCHLUESSEL);
+
+function tagGueltig(t) {
+  if (typeof t !== "string" || !TAG_RE.test(t)) return false;
+  const d = new Date(`${t}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
+}
+
+function tiefFrieren(x) {
+  if (!x || typeof x !== "object") return x;
+  if (Array.isArray(x)) for (const e of x) tiefFrieren(e);
+  else for (const v of Object.values(x)) tiefFrieren(v);
+  return Object.freeze(x);
+}
+
+/**
+ * Reine, fail-closed und tief gefrorene Laufzeit-Verknüpfung eines aktiven Z5-Branchenpakets
+ * zu den 4 verifizierten Quellenregistern (BDSW, AVR Diakonie, PeBeM § 113c SGB XI, 25er-Regeln).
+ * Überschreibt niemals Mandantendaten und setzt niemals `sperrt: true` oder `pruefstatus: "geprueft"`.
+ * @param {string} paketId
+ * @param {{ stichtag?: string | null, land?: string | null, region?: string | null }} [opt]
+ */
+export function branchenTarifdatenReferenz(paketId, { stichtag = null, land = null, region = null } = {}) {
+  if (typeof paketId !== "string" || !Object.prototype.hasOwnProperty.call(Z5_BRANCHENPAKET_PROFILE, paketId)) {
+    return null;
+  }
+  const effektiverStichtag = stichtag === null || stichtag === undefined ? BRANCHEN_REGELN_25_STAND : stichtag;
+  if (!tagGueltig(effektiverStichtag)) return null;
+
+  let landCode = null;
+  if (land !== null && land !== undefined) {
+    if (typeof land !== "string") return null;
+    const normLand = land.trim().toUpperCase();
+    if (!BUNDESLAND_CODES.has(normLand)) return null;
+    landCode = normLand;
+  }
+
+  let avrRegionErgebnis = null;
+  const profil = Z5_BRANCHENPAKET_PROFILE[paketId];
+  const istPflege = profil.familie === "avr-diakonie";
+  const istBdsw = profil.familie === "bdsw";
+
+  if (region !== null && region !== undefined) {
+    if (typeof region !== "string" || VERBOTENE_SET.has(region.trim().toLowerCase())) return null;
+    if (istPflege) {
+      const erg = avrDiakonieFuerRegion(region, effektiverStichtag);
+      if (!erg.ok) return null;
+      avrRegionErgebnis = erg;
+    } else {
+      return null;
+    }
+  }
+
+  const gesetzlicheBasis = GESETZLICHE_BASISWERTE_2026_2027
+    .filter((b) => Array.isArray(b.pakete) && b.pakete.includes(paketId))
+    .map((b) => holeGesetzlichenWertAmStichtag(b.id, effektiverStichtag))
+    .filter((e) => e !== null);
+
+  let bdsw = null;
+  if (istBdsw) {
+    const landQuellen = landCode ? bdswQuellenFuerLand(landCode, effektiverStichtag) : null;
+    if (landCode && !landQuellen) return null;
+    bdsw = {
+      laenderCodes: BDSW_BUNDESLAENDER_CODES,
+      land: landQuellen,
+      zusammenfassung: bdswZusammenfassungJeLand(effektiverStichtag),
+    };
+  }
+
+  let avr = null;
+  let pebem = null;
+  if (istPflege) {
+    avr = {
+      regionen: AVR_REGIONEN,
+      region: avrRegionErgebnis,
+      abweichungenHinweis: AVR_TARIFVORLAGE_ABWEICHUNGEN,
+    };
+    const istAmbulant = paketId === "ambulante_pflege";
+    const bundesversion = istAmbulant
+      ? null
+      : (PEBEM_BUNDESVERSIONEN_2026_2027.find((v) => (
+        (v.gueltigVon === null || effektiverStichtag >= v.gueltigVon)
+        && (v.gueltigBis === null || effektiverStichtag <= v.gueltigBis)
+      )) || null);
+    pebem = {
+      anwendbar: !istAmbulant,
+      abgrenzungFn12: PEBEM_AMBULANT_FN12_ABGRENZUNG,
+      abgrenzungS43b: PEBEM_S43B_ABGRENZUNG,
+      standardVersion: PEBEM_STANDARD_VERSIONEN[0],
+      bundesversion,
+      lrvStatus: !istAmbulant && landCode && Object.prototype.hasOwnProperty.call(PEBEM_BUNDESLAENDER_LRV_STATUS, landCode)
+        ? PEBEM_BUNDESLAENDER_LRV_STATUS[landCode]
+        : null,
+    };
+  }
+
+  return tiefFrieren({
+    paketId,
+    familie: profil.familie,
+    stichtag: effektiverStichtag,
+    pruefstatus: "vorlaeufig",
+    grundgeruest: true,
+    sperrt: false,
+    regelAudit25: regelnFuerPaket(paketId),
+    gesetzlicheBasis,
+    bdsw,
+    avr,
+    pebem,
+  });
+}
