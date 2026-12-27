@@ -214,7 +214,7 @@ export function mandantVerzugAuswerten(zahlungsRechnungen, mandantId, heute, opt
     }
   }
 
-  const nachNachfrist = ausloesende.filter((r) => r.tageSeitFaellig >= kulanzTage);
+  const nachNachfrist = ausloesende.filter((r) => r.sperreAktiv);
   return {
     mandantId,
     kulanzTage,

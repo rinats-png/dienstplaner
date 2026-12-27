@@ -23,6 +23,8 @@ import {
 } from "../server/lib/sepa-mandat.mjs";
 import { LOHNARTEN_STD } from "../server/lib/lohnrechnung.mjs";
 import { MEHRARBEIT_ANNAHMEN_HINWEIS } from "../server/lib/lohnarten.mjs";
+import { datevCSV } from "../src/lib/fachlogik.js";
+import { lohnSchalterSetzen } from "../src/lib/lohn-schalter.js";
 
 const SYNTH_GL_IBAN = "DE89370400440532013000";
 const SYNTH_SC_IBAN = "DE44500105175407324931";
@@ -140,6 +142,29 @@ describe("final-w14 Nachbesetzung: K02, B04, SEPA pain.008.001.08, B05, P05/A-6"
       "2027-03-15",
       { kulanzTage: 21 },
     ).betreiberEinzelfallEntscheidung).toBe(true);
+
+    // P3.1 kulanzVerlaengertBis: aktive Verlängerung hält Rechnung aus sperreAktiv/betreiberEinzelfallEntscheidung heraus
+    const verlaengertAktiv = mandantVerzugAuswerten(
+      [
+        mk("R1", "2027-03-01"),
+        mk("R2", "2027-03-01"),
+        { ...mk("R3", "2027-03-01"), kulanzVerlaengertBis: "2027-03-20" },
+      ],
+      "m-1",
+      "2027-03-15",
+    );
+    expect(verlaengertAktiv.betreiberEinzelfallEntscheidung).toBe(false);
+
+    const verlaengertAbgelaufen = mandantVerzugAuswerten(
+      [
+        mk("R1", "2027-03-01"),
+        mk("R2", "2027-03-01"),
+        { ...mk("R3", "2027-03-01"), kulanzVerlaengertBis: "2027-03-14" },
+      ],
+      "m-1",
+      "2027-03-15",
+    );
+    expect(verlaengertAbgelaufen.betreiberEinzelfallEntscheidung).toBe(true);
   });
 
   it("ID 66: SEPA erzeugt pain.008.001.08 mit BICFI & strukturierter PstlAdr (streng typisiert, Sperren geschlossen)", () => {
@@ -181,7 +206,7 @@ describe("final-w14 Nachbesetzung: K02, B04, SEPA pain.008.001.08, B05, P05/A-6"
     expect(einzel.xml).toContain("<PstlAdr><StrtNm>Testweg</StrtNm><BldgNb>4</BldgNb><PstCd>20095</PstCd><TwnNm>Hamburg</TwnNm><Ctry>DE</Ctry></PstlAdr>");
     expect(sepaPain008StrukturPruefen(einzel.xml)).toMatchObject({ ok: true, schemaVersion: "pain.008.001.08" });
 
-    // P3 Negativtests: Nicht-String-Feld & fehlendes twnNm in PstlAdr abgewiesen
+    // P3 Negativtests: Nicht-String-Feld, fehlendes twnNm, IBAN in PstlAdr, XML-Escaping & nurSynthetischeVorschau: false
     expect(sepaPain008VorschauXml({
       ...basis,
       schuldnerAdresse: { pstCd: 20095, twnNm: "Hamburg", ctry: "DE" },
@@ -190,6 +215,22 @@ describe("final-w14 Nachbesetzung: K02, B04, SEPA pain.008.001.08, B05, P05/A-6"
       ...basis,
       schuldnerAdresse: { pstCd: "20095", ctry: "DE" },
     })).toMatchObject({ ok: false, code: "EINGABE_UNGUELTIG" });
+    expect(sepaPain008VorschauXml({
+      ...basis,
+      schuldnerAdresse: { strtNm: `Weg ${SYNTH_SC_IBAN}`, twnNm: "Hamburg", ctry: "DE" },
+    })).toMatchObject({ ok: false, code: "EINGABE_UNGUELTIG" });
+    expect(sepaPain008VorschauXml({
+      ...basis,
+      nurSynthetischeVorschau: false,
+    })).toMatchObject({ ok: false, code: "LIVE_GESPERRT" });
+    const escaped = sepaPain008VorschauXml({
+      ...basis,
+      schuldnerAdresse: { strtNm: 'A & B <"Weg">', twnNm: "München & Co", ctry: "DE" },
+    });
+    expect(escaped.ok).toBe(true);
+    expect(escaped.xml).toContain("<StrtNm>A &amp; B &lt;&quot;Weg&quot;&gt;</StrtNm>");
+    expect(escaped.xml).toContain("<TwnNm>München &amp; Co</TwnNm>");
+    expect(sepaPain008StrukturPruefen(escaped.xml)).toMatchObject({ ok: true, schemaVersion: "pain.008.001.08" });
 
     const batch = sepaPain008BatchVorschauXml({
       nurSynthetischeVorschau: true,
@@ -316,12 +357,54 @@ describe("final-w14 Nachbesetzung: K02, B04, SEPA pain.008.001.08, B05, P05/A-6"
     })).toThrow(/ganze Zahl/);
   });
 
-  it("P05/A-6: Lohnart 1200 ist eindeutig als vorläufiger Kontostand gekennzeichnet ohne automatische Auszahlung", () => {
+  it("P05/A-6: Lohnart 1200 ist eindeutig als vorläufiger Kontostand gekennzeichnet ohne automatische Auszahlung (+ datevCSV Zuwachs/Quoting)", () => {
     expect(LOHNARTEN_STD.mehrarbeit).toEqual({
       nr: "1200",
       text: "Mehrarbeit (Kontostand, vorläufig)",
     });
     expect(MEHRARBEIT_ANNAHMEN_HINWEIS).toContain("Kontostand, vorläufig");
     expect(MEHRARBEIT_ANNAHMEN_HINWEIS).toContain("keine automatische Auszahlung eines Monatswerts");
+
+    const mZuw = {
+      id: "m-csv-zuw",
+      name: "SYNTH Zuwachs",
+      einstellungen: { bundesland: "BE", kontobeginn: "2026-12-01" },
+      einheiten: [{ id: "e1", name: "Team" }],
+      dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 0, faktor: 1, form: "regel" }],
+      personen: [{
+        id: "p1",
+        personalnummer: "1001",
+        vorname: "Ada",
+        nachname: "Test",
+        rolle: "mitarbeiter",
+        status: "aktiv",
+        eintritt: "2026-01-01",
+        wochenstunden: 0,
+        stundenuebertrag: 0,
+        zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e1" }],
+      }],
+      abweichungen: { "p1|2026-12-01": "F" },
+      erfassung: { "p1|2026-12-01": { start: "06:00", ende: "14:00", pause: 0, bestaetigt: true } },
+      abwesenheiten: [],
+      anfragen: [],
+      lohnarten: {
+        ...LOHNARTEN_STD,
+        mehrarbeit: { nr: "1200", text: "Mehrarbeit (Kontostand, vorläufig)", form: "zuwachs" },
+      },
+      monatsabschluss: {},
+    };
+    lohnSchalterSetzen({ mehrarbeitWahl: true });
+    try {
+      const csv = datevCSV(mZuw, "2026-12", { mitPlan: true });
+      const zeile1200 = csv.replace(/^\uFEFF/, "").split("\r\n").find((z) => z.includes(";1200;"));
+      expect(zeile1200).toBeTruthy();
+      const spalten = zeile1200.split(";");
+      expect(spalten).toHaveLength(8);
+      expect(spalten[4]).toMatch(/^"(?:[^"]|"")*"$/);
+      expect(spalten[4]).toContain("Mehrarbeit (Zuwachs, vorläufig)");
+      expect(spalten[4]).not.toContain("Kontostand");
+    } finally {
+      lohnSchalterSetzen({});
+    }
   });
 });
