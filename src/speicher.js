@@ -4030,3 +4030,94 @@ export async function kiLoeschkontrolleExport(eingabe = {}) {
   const blob = await a.blob();
   return { blob, dateiname, contentType };
 }
+
+/* PB-29: Mitbestimmungs-Workflow (GET/POST /api/mitbestimmung, dunkler Schalter CENTRIC_MITBESTIMMUNG_WORKFLOW).
+   Ist der Schalter aus (404), liefert mitbestimmungLesen() fail-closed { aktiv: false, vorgaenge: [] } ohne Fehler;
+   mitbestimmungAktion() wirft bei jeder Antwort außer 200 mit ok: true und vorgang. */
+export async function mitbestimmungLesen() {
+  const gesendet = token;
+  const abbruch = new AbortController();
+  const zeitgeber = setTimeout(() => abbruch.abort(), SCHREIBEN_ZEITGRENZE);
+  let a;
+  try {
+    a = await fetch("/api/mitbestimmung", {
+      method: "GET",
+      credentials: "same-origin",
+      headers: kopf(),
+      cache: "no-store",
+      signal: abbruch.signal,
+    });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0, offline: true });
+  } finally {
+    clearTimeout(zeitgeber);
+  }
+  kontaktMerken(a);
+  if (a.status === 401) {
+    sitzungEndet(gesendet);
+    throw Object.assign(new Error("Deine Sitzung ist abgelaufen. Bitte melde dich erneut an."), { status: 401 });
+  }
+  if (a.status === 404) {
+    await rumpfVerwerfen(a);
+    return { aktiv: false, vorgaenge: [] };
+  }
+  const ausSpeicher = a.headers && typeof a.headers.get === "function" && a.headers.get("x-centric-offline") === "ja";
+  if (ausSpeicher) {
+    await rumpfVerwerfen(a);
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0, offline: true });
+  }
+  const d = await a.json().catch(() => null);
+  if (!a.ok) {
+    throw Object.assign(
+      new Error(satzBei503(a.status, d) || (d && (d.text || d.fehler)) || "Die Freigabevorgänge konnten nicht geladen werden."),
+      { status: a.status, ...(d && d.code ? { code: d.code } : {}) },
+    );
+  }
+  if (!d || typeof d !== "object" || !Array.isArray(d.vorgaenge)) {
+    throw Object.assign(new Error("Unvollständige Serverantwort für die Freigabevorgänge."), { status: a.status });
+  }
+  return { aktiv: true, vorgaenge: d.vorgaenge };
+}
+
+/** @param {Record<string, any>} rumpf */
+export async function mitbestimmungAktion(rumpf) {
+  if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf)) {
+    throw Object.assign(new Error("Ungültige Angabe."), { status: 400, code: "ANGABEN" });
+  }
+  const gesendet = token;
+  const abbruch = new AbortController();
+  const zeitgeber = setTimeout(() => abbruch.abort(), SCHREIBEN_ZEITGRENZE);
+  let a;
+  try {
+    a = await fetch("/api/mitbestimmung", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: kopf(),
+      body: JSON.stringify(rumpf),
+      signal: abbruch.signal,
+    });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0, offline: true });
+  } finally {
+    clearTimeout(zeitgeber);
+  }
+  kontaktMerken(a);
+  if (a.status === 401) {
+    sitzungEndet(gesendet);
+    throw Object.assign(new Error("Deine Sitzung ist abgelaufen. Bitte melde dich erneut an."), { status: 401 });
+  }
+  const d = await a.json().catch(() => null);
+  if (a.status === 404) {
+    throw Object.assign(
+      new Error((d && (d.text || d.fehler)) || "Der Mitbestimmungs-Workflow ist nicht aktiviert."),
+      { status: 404, ...(d && d.code ? { code: d.code } : {}) },
+    );
+  }
+  if (!a.ok || !d || d.ok !== true || !d.vorgang || typeof d.vorgang !== "object" || Array.isArray(d.vorgang)) {
+    throw Object.assign(
+      new Error(satzBei503(a.status, d) || (d && (d.text || d.fehler)) || "Die Aktion konnte nicht gespeichert werden."),
+      { status: a.status, ...(d && d.code ? { code: d.code } : {}) },
+    );
+  }
+  return d;
+}

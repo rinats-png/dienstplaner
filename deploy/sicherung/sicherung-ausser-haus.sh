@@ -266,6 +266,20 @@ WARNUNG_TEXT=""
 if [[ -n "$WARNUNG_TEXT" ]]; then status_schreiben "warnung"; else status_schreiben "ok"; fi
 status_ablegen "$LETZTE_DATEI" "$(printf '{"zeit":"%s","dateien":%d,"bytes":%d,"snapshot_id":"%s"}' \
   "$START_ISO" "$DATEIEN" "$BYTES" "$SNAPSHOT_ID")"
+# Optionaler Projektions-Hook (SURGE-W66 / W57 P2-3) für CENTRIC_SICHERUNG_STATUS im Container (kein dritter Mount).
+# Bleibt innerhalb von SCHRITT="fertig" und fail-soft, damit Exit-Code und bestehender Sicherungsablauf unverändert bleiben.
+PROJEKTION_SKRIPT="$SICHERUNG_VERZ/../../werkzeug/sicherung-status-projektion.mjs"
+if [[ -z "${CENTRIC_ZUSTAND_PFAD:-}" ]]; then
+  log "WARNUNG: CENTRIC_ZUSTAND_PFAD nicht gesetzt — Statusprojektion übersprungen"
+elif [[ ! -d "$CENTRIC_ZUSTAND_PFAD" ]]; then
+  log "WARNUNG: CENTRIC_ZUSTAND_PFAD ist kein Verzeichnis ($CENTRIC_ZUSTAND_PFAD) — Statusprojektion übersprungen"
+elif [[ ! -f "$PROJEKTION_SKRIPT" ]]; then
+  log "WARNUNG: Statusprojektions-Werkzeug fehlt ($PROJEKTION_SKRIPT) — Statusprojektion übersprungen"
+elif ! command -v node >/dev/null 2>&1; then
+  log "WARNUNG: node nicht gefunden — Statusprojektion übersprungen"
+elif ! node "$PROJEKTION_SKRIPT" --zustand "$CENTRIC_ZUSTAND_PFAD" --eingabe "$LETZTE_DATEI"; then
+  log "WARNUNG: Statusprojektion fehlgeschlagen — Sicherung außer Haus bleibt gültig"
+fi
 log "Sicherung außer Haus vollständig: $SICHERUNG_NAME, $DATEIEN Dateien, $BYTES Bytes, Snapshot $SNAPSHOT_ID, $(($(date +%s) - START_S)) s"
 if [[ -n "$WARNUNG_TEXT" ]]; then
   ping_senden "$ALARM_PING_URL" "/fail" "centric-sicherung warnung: sicherung ausser haus ok (snapshot $SNAPSHOT_ID), $WARNUNG_TEXT" ||

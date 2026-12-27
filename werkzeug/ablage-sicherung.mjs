@@ -1579,7 +1579,8 @@ export async function widerrufbuchPruefen({ zustand, vorher = null }) {
     }
   }
   return { ergebnis: fehlend ? "ruecksprung" : "ok", buecher: Object.values(aktuell).filter(Boolean).length,
-    codes: eintragZahl(aktuell.codes, "codes"), konten: eintragZahl(aktuell.konten, "konten"), fehlend };
+    codes: eintragZahl(aktuell.codes, "codes"), konten: eintragZahl(aktuell.konten, "konten"),
+    loeschungen: eintragZahl(aktuell.loeschungen, "loeschungen"), fehlend };
 }
 
 /**
@@ -2024,7 +2025,7 @@ export async function main(/** @type {string[]} */ argv) {
       if (!zustand) throw new SicherungsFehler(HILFE, 2);
       const r = await widerrufbuchPruefen({ zustand, vorher: typeof o.vorher === "string" ? o.vorher : null });
       /* Eine Zeile zum Auswerten (Job, Status): nur Anzahlen, nie eine Kennung. */
-      console.log(`WIDERRUFBUCH-PRUEFUNG ergebnis=${r.ergebnis} buecher=${r.buecher} codes=${r.codes} konten=${r.konten} fehlend=${r.fehlend}`);
+      console.log(`WIDERRUFBUCH-PRUEFUNG ergebnis=${r.ergebnis} buecher=${r.buecher} codes=${r.codes} konten=${r.konten} fehlend=${r.fehlend} loeschungen=${r.loeschungen}`);
       if (r.ergebnis === "ruecksprung")
         say(`RÜCKSPRUNG ERKANNT: ${r.fehlend} Einträge der Vergleichskopie fehlen im aktuellen Widerrufbuch. Server stoppen und `
           + "`widerrufbuch-vereinen` mit der Kopie ausführen (BEREITSTELLUNG.md §5.4).");

@@ -81,7 +81,7 @@ export function grundAusPruefung(g) {
 
 /**
  * Einen Schlüsseldatensatz widerrufen: erst der Vermerk, dann das Löschen. Scheitert das Löschen, schützt der Vermerk
- * trotzdem. Scheitert der Vermerk, wird nicht gelöscht (sonst wäre der Widerruf ohne Spur und ohne Schutz).
+ * trotzdem. Scheitert der Vermerk, wird trotzdem gelöscht (schützt vor dem Hauptweg der Wiederbelebung) und `"ohne-vermerk"` gemeldet.
  * @param {string} schluessel  der Ablageschlüssel `sk:<hash>`
  * @param {any} sk  der Datensatz
  * @param {string} grund

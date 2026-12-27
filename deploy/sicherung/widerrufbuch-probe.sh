@@ -183,9 +183,48 @@ log "restic check --read-data bestanden (ganzes Repository gelesen)"
 # --- 2. Snapshots wählen und zurückholen ------------------------------------
 SCHRITT="snapshot-liste"
 LISTE="$(restic_probe snapshots --json --host "$RESTIC_HOST" --tag "$WB_TAG")" || exit "$CODE_RESTIC"
-mapfile -t IDS < <(printf '%s\n' "$LISTE" | grep -o '"id":"[0-9a-f]\{64\}"' | cut -d'"' -f4)
-# Je Snapshot genau ein "time" und ein "id" (64 hex) auf oberster Ebene; gepaart in Ausgabereihenfolge.
-mapfile -t ZEITEN < <(printf '%s\n' "$LISTE" | grep -o '"time":"[^"]*"' | cut -d'"' -f4)
+command -v python3 >/dev/null 2>&1 || { log "python3 fehlt — Snapshot-Liste nicht auswertbar"; exit 1; }
+# Sichere JSON-Auswertung (wie restic-loeschvorschau.sh): liest nur "id" (64 hex) und "time" auf oberster Ebene.
+printf '%s' "$LISTE" >"$ARBEIT/snapshots.json"
+if ! PARSED="$(python3 -I - "$ARBEIT/snapshots.json" <<'PY'
+import json, re, sys
+
+with open(sys.argv[1], encoding="utf-8") as fh:
+    roh = fh.read()
+if not roh.strip():
+    sys.exit(1)
+try:
+    daten = json.loads(roh)
+except json.JSONDecodeError:
+    sys.exit(1)
+if daten is None:
+    sys.exit(0)
+if not isinstance(daten, list):
+    sys.exit(1)
+id_re = re.compile(r"^[0-9a-f]{64}$")
+for eintrag in daten:
+    if not isinstance(eintrag, dict):
+        sys.exit(1)
+    sid = eintrag.get("id")
+    zeit = eintrag.get("time")
+    if not isinstance(sid, str) or not id_re.fullmatch(sid):
+        sys.exit(1)
+    if not isinstance(zeit, str) or not zeit or any(ord(c) < 32 or c in "\t\r\n" for c in zeit):
+        sys.exit(1)
+    print(f"{sid}\t{zeit}")
+PY
+)"; then
+  log "Snapshot-Liste nicht auswertbar (ungültiges JSON)"
+  exit 1
+fi
+IDS=()
+ZEITEN=()
+if [[ -n "$PARSED" ]]; then
+  while IFS=$'\t' read -r sid zeit; do
+    IDS+=("$sid")
+    ZEITEN+=("$zeit")
+  done <<<"$PARSED"
+fi
 SNAPSHOTS=${#IDS[@]}
 ((SNAPSHOTS > 0)) || { log "Kein Snapshot mit Host-Kennung $RESTIC_HOST und Tag $WB_TAG — der stündliche Job lief noch nie erfolgreich"; exit 1; }
 ((${#ZEITEN[@]} == SNAPSHOTS)) || { log "Snapshot-Liste nicht auswertbar: $SNAPSHOTS IDs, ${#ZEITEN[@]} Zeitangaben"; exit 1; }
