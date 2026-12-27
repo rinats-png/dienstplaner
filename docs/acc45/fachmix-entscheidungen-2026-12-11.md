@@ -1,7 +1,6 @@
 # FACH-MIX: technische Punkte, Entscheidungen des Koordinators (2026-12-11)
 
-Grundlage: Sammeleintrag FACH-MIX (`ENTSCHEIDUNGSLISTE.md`, Kategorie C, Stand November) und CLAUDE.md („Arbeitsweise und
-Eigenverantwortung“). Entschieden wird nur Rein-Technisches und Rechtekonformes; nichts Bestehendes wird abgeschwächt.
+Grundlage: Sammeleintrag FACH-MIX (`ENTSCHEIDUNGSLISTE.md`, Kategorie C, Stand November). Entschieden wird nur Rein-Technisches und Rechtekonformes; nichts Bestehendes wird abgeschwächt.
 Nicht angefasst: P2-23, P2-28, P2-33, BD-4, alles zu Abrechnung, Löhnen und Zuschlägen, Rechtsfragen, Preise, Rechtstexte,
 Rechte- und Sicherheitsgrenzen. Zweig `fachmix/technisch-1112` (nicht nach `acc45` gemergt).
 

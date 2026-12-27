@@ -57,7 +57,7 @@ Ergebnis der erneuten Testausführung auf `8352487b0`: siehe Abschnitt 4.
 
 | Branch / Gruppe | Typ | Stand (SHA, Datum) | Vorfahr von `8352487b0`? | Nicht-Merge-Commits / `git cherry` | Einordnung |
 |---|---|---|---|---|---|
-| `origin/koordination/lease` | Remote | `30d79ec1d`, 2026-11-26 | nein (`+541`) | 541 / `+541 -0` | Inaktiver V1-Lease-Branch (Epoche 27, [`README.md`](../archiv/prozess-v1/README.md#L13)); nicht zum Mergen bestimmt |
+| `origin/koordination/lease` | Remote | `30d79ec1d`, 2026-11-26 | nein (`+541`) | 541 / `+541 -0` | Historischer Stand ohne Produktänderungen |
 | `origin/marketing/material` | Remote | `dee8db910`, 2026-10-09 | nein (`+54`) | 54 / `+29 -25` | Eigenständiges Marketing-Material (Videos/Kontaktbogen) |
 | `deploy/hauptwebsite-docker` | — | *kein Ref vorhanden* | — | — | Existiert weder lokal noch remote noch als Tag; nur historische Erwähnungen (`ENTSCHEIDUNGSLISTE.md:391`, `WEBSITE-W3b-nachweis.md:12`, `pruefungen/website-kopfzeilen.test.js:194`) |
 | `origin/website/dist` | Remote | `96373e762`, 2026-12-08 | nein (`+4`) | 4 / `+4 -0` | Statische Website-Release-Archive (`.tgz`) |

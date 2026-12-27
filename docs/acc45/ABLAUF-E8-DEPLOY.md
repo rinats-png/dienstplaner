@@ -38,7 +38,7 @@ getrennt vom Deploy in Abschnitt 14.
 - Es gelten nur synthetische Prüfbetriebe.
 
 **Compose-Aufruf (einziger in diesem Blatt, W-2):** im App-Verzeichnis `/opt/apps/centric-dienstplanung` mit `compose.yml` und
-`compose.override.yml` (`CLAUDE.md`, Abschnitt „Betrieb“):
+`compose.override.yml`:
 
     cd /opt/apps/centric-dienstplanung
     docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web
@@ -123,7 +123,7 @@ und das ist ALT für den Rückweg.
 | Teil | Was | Erwartung | Abbruch | Rückweg |
 |---|---|---|---|---|
 | 4a Volllauf | `npm run pruefung` auf genau dem Commit, der gebaut wird | alles grün | ein Fehler | nichts geändert |
-| 4b Bau auf dem VPS | Quelltext des Commits nach `~/build-<ST>` holen (DD §9 nennt dieses Verzeichnis) und `docker build` mit den `VITE_*`-Werten aus `CLAUDE.md` bzw. `docs/UEBERGABE-STAND-2026-12-03.md` ausführen; Tag `centric-dp:<sha>` (→ W-3) | das Bild existiert; das Label `org.opencontainers.image.revision` ist der Commit; Quellcommit, Basisimage und Image-ID stehen im Deploy-Protokoll (Abschnitt 11, F14a) | der Bau scheitert oder das Label weicht ab | Bild entfernen; Produktion unberührt |
+| 4b Bau auf dem VPS | Quelltext des Commits nach `~/build-<ST>` holen (DD §9 nennt dieses Verzeichnis) und `docker build` mit den für diese Revision freigegebenen `VITE_*`-Werten ausführen; Tag `centric-dp:<sha>` (→ W-3) | das Bild existiert; das Label `org.opencontainers.image.revision` ist der Commit; Quellcommit, Basisimage und Image-ID stehen im Deploy-Protokoll (Abschnitt 11, F14a) | der Bau scheitert oder das Label weicht ab | Bild entfernen; Produktion unberührt |
 | 4c Probe auf Kopien | `data/` und `zustand/` in ein Verzeichnis aus `mktemp -d` kopieren; das neue Bild ohne Netz auf den Kopien starten (Muster: DD §9, `docker run --rm --network none --read-only --cap-drop ALL --user 1000:1000`) | `/gesund` 200; Startlog ohne Fehler; Bestände lesbar | ein 5xx, Fehler im Start oder EACCES/EROFS | Kopien und Probecontainer löschen; Produktion unberührt |
 | 4d Sicherung | `~/centric-sicherung/sicherung-ausser-haus.sh` (SI; DD §8). Zwecke und Nachweise nach Abschnitt 12 (F14c) | Exit 0; `status.json` meldet `ergebnis: ok`; die Nachweise je Zweck stehen im Protokoll | Exit ≠ 0 oder ein Nachweis fehlt | nicht weiter; nichts gewechselt |
 | 4e Rückwegsatz | `.vor-<ST>/` als Kopie von `data`, `zustand`, `.env` und `compose.override.yml` bei gestopptem Dienst bzw. aus der Sicherung 4d, unter den Schutzbedingungen aus Abschnitt 12 (F14d: Verzeichnis 700, Dateien 600, nicht öffentlich, zeitlich begrenzt); ALT in `~/letzte-umstellung.txt` (Muster `CENTRIC-STAND.md`). Die verschlüsselte Fassung (`rueckweg-sichern.sh`, SI 2.10 Punkt 7) folgt erst in Schritt 6 (→ W-8). | Der Satz ist vollständig; Größe und Dateizahl stimmen mit dem Original überein | eine Kopie scheitert oder der Platz reicht nicht | Satz neu anlegen; noch nichts gewechselt |

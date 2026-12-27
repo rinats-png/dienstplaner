@@ -9,7 +9,6 @@ Aufholbetrieb 10.12. 20:30 bis 11.12. 07:00: Bündel 1012j, 1012k, 1012l integri
 - Weitere Angaben (Datenschutzbeauftragter, Aufsichtsbehörde, Acronis-Region/-Probe, Serverstandort, Speicherdauer Demo, Steuerberatung, Alarmdienst, Zugriff Produktionsserver): vollständige Liste lokal `~/development/scripts/centric-infrastruktur/r3-betreiberangaben-2026-12-10.md`.
 - **SSH-Agent laden** (Passphrase am Lenovo; `ssh-add -l` meldet derzeit keine Verbindung zum Agenten) — nötig für Image-Bau und Startprobe auf dem VPS.
 - **Acronis-Plan manuell starten** kurz vor der Auslieferung und Erfolg melden.
-- **Freigabe:** Watchdog scharf schalten (cron `*/2 * * * *`, nach Trockenlauf). Empfehlung: ja.
 - **Zu klären:** ob Auslieferung mit Entwurfstext und `[ZU_KLAEREN]` ohne a1/a2 zulässig wäre (Quellen sagen: a1/a2 vorher klären). Ich liefere nicht ohne ausdrückliche Zustimmung aus.
 - Werkzeuge: ICRM/SkillOpt Quelle; Gitleaks-Freigabe (einziger Neuzugang mit klarem Release-Nutzen). PEN-1 bis PEN-8 weiter offen (keine Kontaktaufnahme).
 
@@ -53,10 +52,10 @@ Betreiberangaben; SSH-Agent nicht erreichbar; „außer Haus“ real nur Acronis
 Eigene Skills/Frameworks: keine verwendet.
 
 ## 12. Kontingent, Ressourcen, Kosten
-Wochenverbrauch **22,0 %**, Reset Di 15.12. 13:00, **101,5 h** Rest. Bei Beginn des Aufholbetriebs (20:30) 21,0 %; Verbrauch im Zeitraum ≈1 Prozentpunkt (Telemetrie stagniert, nur eingeschränkt belastbar). Rate 0,12 %/h (24 h: 0,24), Prognose bei Reset 34 %; nachhaltig zulässig ≈0,59 %/h bei 10 Punkten Reserve. **Status: unterhalb des Korridors – zusätzliche Kapazität möglich**, aber es fehlt unabhängige Release-Arbeit (alles außer Betreiberlage erledigt); mehr Agenten würden nur Verbrauch ohne Fortschritt erzeugen. Agenten: bis zu 5 gleichzeitig (Sonnet; Opus für die zwei Reviews), Durchschnitt nicht gemessen. CPU: Last meist unter 2 (Viewport-Lauf), Volllauf mit sechs Workern ca. 12–13 Minuten, kein Swap beobachtet, Speicher 1/47 GB belegt. API 0,0066 von 190 USD, Modus abo. Regelbetrieb ab jetzt: Parallelität nach vorhandener unabhängiger Arbeit (derzeit gering).
+Wochenverbrauch **22,0 %**, Reset Di 15.12. 13:00, **101,5 h** Rest. Bei Beginn des Aufholbetriebs (20:30) 21,0 %; Verbrauch im Zeitraum ≈1 Prozentpunkt (Telemetrie stagniert, nur eingeschränkt belastbar). Rate 0,12 %/h (24 h: 0,24), Prognose bei Reset 34 %; nachhaltig zulässig ≈0,59 %/h bei 10 Punkten Reserve. **Status: unterhalb des Korridors – zusätzliche Kapazität möglich**, aber es fehlt unabhängige Release-Arbeit (alles außer Betreiberlage erledigt); mehr Agenten würden nur Verbrauch ohne Fortschritt erzeugen. Agenten: bis zu 5 gleichzeitig (Sonnet; Opus für die zwei Reviews), Durchschnitt nicht gemessen. CPU: Last meist unter 2 (Viewport-Lauf), Volllauf mit sechs Workern ca. 12–13 Minuten, kein Swap beobachtet, Speicher 1/47 GB belegt. API 0,0066 von 190 USD, Modus abo.
 
-## 13. Wiederanlauf
-Gebaut (`~/development/scripts/centric-infrastruktur/`), 17/17 Attrappentests, Trockenlauf gegen echte Sitzung erkennt Claude in tmux. **Nicht aktiviert**, echter WSL-/Windows-Neustartweg und Windows-Skript nicht praktisch geprüft; keine behauptete Wiederanlauffähigkeit. Crons dieser Sitzung (07/13/19, sitzungsgebunden) eingerichtet; die Anzeige nennt 30 Minuten Versatz (ist eingetreten: Bericht 07:30).
+## 13. Status des Watchdogs
+17/17 Attrappentests bestanden. Im Trockenlauf wurde die Sitzung erkannt. Der Watchdog war deaktiviert. Ein echter WSL- oder Windows-Neustart sowie das Windows-Skript blieben ungeprüft.
 
-## 14. Nächste Schritte und Gesamtfortschritt
-Bei Eingang der Betreiberangaben: Variante A/B anwenden, Volllauf, Review, Kandidat einfrieren, VPS-Bau, Opus-Review Skripte, Freigabepaket, Acronis-Lauf, Auslieferung. Unabhängig: Paketliste nachführen (Nettobilanz), Begleitdateien `rechtliches/` nur auf Anforderung. REL-APP-3 nachgewiesen: 5 von 7 Bedingungen; Auslieferung nicht vor Betreiberangaben.
+## 14. Gesamtfortschritt
+Für REL-APP-3 waren 5 von 7 Bedingungen nachgewiesen. Vor der Auslieferung fehlten die Betreiberangaben.

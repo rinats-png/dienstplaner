@@ -1,6 +1,6 @@
 # Betreiberentscheidungen 12.12.2026 (ab 13:00 Uhr) – zur technischen Umsetzung freigegeben
 
-Bestehende rechtliche Freischaltsperren bleiben unverändert. Frühere Entscheidungen gelten weiter.
+Die Freigabe zur technischen Umsetzung änderte die rechtlichen Freischaltsperren nicht.
 
 ## 1. Beschäftigte ohne feste Schichtfolge
 - Urlaub und Krankheit dürfen nicht allein wegen fehlender Schichtfolge mit null Stunden bewertet werden und Minusstunden verursachen.

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Eigenschaftstests der Preisberechnung (fast-check, MIT; Koordinator 03.12.2026, docs/acc45/WERKZEUGE-2026-12-03.md)
+   Eigenschaftstests der Preisberechnung (fast-check, MIT)
 
    Gegen die versionierte Preisquelle (server/lib/preise.mjs preisRechnen) und den App-Rechner (src/stufen.js preisFuer):
      1. Der Betrag ist nie negativ und steigt monoton mit Planern und Standorten (Zahl und Größe).

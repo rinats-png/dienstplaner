@@ -17,7 +17,7 @@
 # Voraussetzungen (jede verletzte Voraussetzung bricht VOR jeder Änderung ab, Rückgabecode in Klammern):
 #   (10) kein zweiter Integrationslauf gleichzeitig (flock auf der gemeinsamen .git);
 #   (2)  mit --push keine Variable, die Prüfungen, Freigaben, Ziel oder Ablage ersetzt (siehe unten);
-#   (11) dieses Skript ist die veröffentlichte Fassung (siehe oben);
+#   (11) dieses Skript ist die veröffentlichte Fassung, Git-Autor und Committer sind explizit konfiguriert;
 #   (11) Integrations-Worktree: nicht vorhanden (wird angelegt) oder von diesem Skript angelegt (Marke), abgekoppelter HEAD, sauber, node_modules kein Link;
 #   (13) Review-Freigabe für den EXAKTEN Commit: Zeile `<sha40> <paketkennung> <review>` in der Freigabendatei (Standard .werkzeuge/integration-freigaben.txt,
 #        `review` = `ja` oder `nicht-noetig:<Grund>`); der Zweig origin/<zweig> muss genau auf diesem Commit stehen;
@@ -37,11 +37,11 @@
 #   und endet mit `INTEGRATION-ENDE rc=<n> <kennung>`.
 # Umgebung: CENTRIC_STUFE_ZEIT (Sekunden je Stufe, Standard 1500), CENTRIC_NACHSETZEN_MAX, CENTRIC_GESCHUETZT_OK.
 #   Nur OHNE --push erlaubt (Probeläufe): CENTRIC_STUFEN / CENTRIC_NACHSTUFEN (eigene Stufen "name::befehl;;name::befehl"), CENTRIC_INSTALL (Ersatz für npm ci),
-#   CENTRIC_FREIGABEN, CENTRIC_ERGEBNIS, CENTRIC_ZIEL (Standard acc45/steuerung-archiv), CENTRIC_REMOTE (Standard origin), CENTRIC_INTEGRATION_WT.
+#   CENTRIC_FREIGABEN, CENTRIC_ERGEBNIS, CENTRIC_ZIEL (Standard integration/lokal), CENTRIC_REMOTE (Standard origin), CENTRIC_INTEGRATION_WT.
 # Tempo (ci/integration-tempo): Stufe vitest-schnell (feste Liste billiger Konsistenz-/Drift-Prüfdateien) läuft vor dem Volllauf und macht den Volllauf nicht entbehrlich; vitest und
 #   vitest-doku laufen mit --maxWorkers=6 (vorher 3). Rückfall: wird eine Stufe mit 6 Workern rot und der Verdacht ist Last/Zeitfrist, zurück auf --maxWorkers=3 (Wert in STUFEN und
 #   NACHSTUFEN); ein roter Lauf wird nie unverändert wiederholt, bis er grün wird.
-# Keine Produktionsauslieferung, kein Eingriff in Branch-Schutz: der Push geht in den Zielzweig, den die Regeln des Remote ohnehin schützen können; scheitert er, wird das berichtet.
+# Dieser Prüfablauf schreibt nur in ein lokales Bare-Repository. Für GitHub gelten Pull Requests und Branch-Schutz.
 { # alles in einem Block: bash liest ihn vollständig, ein `git pull` im aufrufenden Checkout kann den laufenden Lauf nicht verändern
 set -u
 ZWEIG="${1:-}"; SHA="${2:-}"; PUSH=0; [ "${3:-}" = "--push" ] && PUSH=1
@@ -55,7 +55,14 @@ SELBST=$(realpath "$0") || exit 2
 ROOT=$(git rev-parse --show-toplevel) || exit 2; cd "$ROOT" || exit 2
 GITDIR=$(realpath "$(git rev-parse --git-common-dir)")
 HAUPT=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-ZIEL="${CENTRIC_ZIEL:-acc45/steuerung-archiv}"; REMOTE="${CENTRIC_REMOTE:-origin}"
+ZIEL="${CENTRIC_ZIEL:-integration/lokal}"; REMOTE="${CENTRIC_REMOTE:-origin}"
+if [ "$PUSH" = 1 ]; then
+  zielpfad=$(git remote get-url --push --all "$REMOTE") || exit 2
+  if [[ "$zielpfad" != /* || "$zielpfad" == *$'\n'* ]] || [ ! -d "$zielpfad" ] ||
+     [ "$(git --git-dir="$zielpfad" rev-parse --is-bare-repository 2>/dev/null)" != true ]; then
+    echo "ABBRUCH: Push nur in ein lokales Bare-Repository."; exit 2
+  fi
+fi
 ERG=$(realpath -m "${CENTRIC_ERGEBNIS:-$HAUPT/.werkzeuge/integration}"); FREI=$(realpath -m "${CENTRIC_FREIGABEN:-$HAUPT/.werkzeuge/integration-freigaben.txt}")
 WT=$(realpath -m "${CENTRIC_INTEGRATION_WT:-${HAUPT}-integration}")
 ZEIT="${CENTRIC_STUFE_ZEIT:-1500}"; NACHMAX="${CENTRIC_NACHSETZEN_MAX:-3}"
@@ -111,6 +118,11 @@ fi
 VORAUS=$(git rev-list --count "$AUSGANG..refs/heads/$ZIEL" 2>/dev/null || echo 0)
 [ "$VORAUS" = 0 ] || log "Hinweis: $VORAUS lokale(r) Commit(s) auf $ZIEL sind nicht veröffentlicht und nicht Teil dieser Integration."
 
+# Keine automatisch aus dem System geschätzte oder vom Skript erfundene Commit-Identität.
+for IDENT in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
+  git -c user.useConfigOnly=true var "$IDENT" >/dev/null 2>&1 || ende 11 "ABBRUCH: Git-Identität fehlt ($IDENT)."
+done
+
 # (13) exakter Commit und Review-Freigabe
 SPITZE=$(git rev-parse -q --verify "$REMOTE/$ZWEIG" 2>/dev/null) || ende 13 "ABBRUCH: Zweig $REMOTE/$ZWEIG nicht gefunden."
 VOLL=$(git rev-parse -q --verify "$SHA^{commit}" 2>/dev/null) || ende 13 "ABBRUCH: Commit $SHA unbekannt."
@@ -147,7 +159,7 @@ cd "$WT" || ende 11 "ABBRUCH: $WT nicht betretbar."
 git checkout -q --detach "$AUSGANG" >>"$LOG" 2>&1 || ende 11 "ABBRUCH: Integrations-Worktree konnte nicht auf $AUSGANG gesetzt werden."
 
 BASIS=$AUSGANG
-mergen() { git -c user.name=Claude -c user.email=noreply@anthropic.com merge --no-ff -q -m "Merge $ZWEIG ($PAKET, Review: $REVIEW)" "$VOLL" >>"$LOG" 2>&1; }
+mergen() { git -c user.useConfigOnly=true merge --no-ff -q -m "Merge $ZWEIG ($PAKET, Review: $REVIEW)" "$VOLL" >>"$LOG" 2>&1; }
 if ! mergen; then
   K=$(git diff --name-only --diff-filter=U | tr '\n' ' '); git merge --abort >>"$LOG" 2>&1
   ende 12 "ABBRUCH: Merge-Konflikt in: ${K:-(unbekannt)}. Merge zurückgenommen, nichts verändert."
@@ -230,7 +242,7 @@ while true; do
   [ "$BUENDEL_VORHER" = "$(git rev-parse -q --verify refs/tags/e8-buendel-2026-12-05 2>/dev/null || echo "-")" ] || { zurueck; ende 15 "ABBRUCH: E-8-Bündel-Tag hat sich verändert."; }
   [ "$PUSH" = 1 ] || ende 0 "ERFOLG (ohne Push): alle Stufen grün, Merge $MERGE im Integrations-Worktree. Push mit --push wiederholen."
   PHASE=push
-  out=$(timeout 120 git push -q "$REMOTE" "$MERGE:refs/heads/$ZIEL" 2>&1); rc=$?
+  out=$(GIT_ALLOW_PROTOCOL=file timeout 120 git push -q "$zielpfad" "$MERGE:refs/heads/$ZIEL" 2>&1); rc=$?
   [ "$rc" = 0 ] && ende 0 "ERFOLG: alle Stufen grün, gepusht nach $REMOTE/$ZIEL ($MERGE). Im eigenen Checkout: git pull --rebase."
   # abgelehnt, weil der Zielzweig gerade eben vorgerückt ist: oben erneut entscheiden; sonst Fehler
   PHASE=""

@@ -1,9 +1,7 @@
-# Erprobung externer Werkzeuge (2026-12-03, W5)
+# Werkzeugmessungen vom 03.12.2026
 
-Grundlage: `docs/CENTRIC-AUFTRAG.md` Abschnitt 9 und die lesende Vorprüfung `docs/acc45/V2-EXTERNE-WERKZEUGE-PRUEFUNG.md` (2026-12-02).
-Dies ist der erste **ausgeführte** Lauf. Die Vorprüfung hatte nur gelesen.
+Historische Befunde zum Messzeitpunkt. Daraus folgt keine Freigabe.
 
-Rahmen des Laufs:
 - Alle Installationen lagen im Wegwerfverzeichnis `~/werkzeugprobe/` mit eigenem `HOME` bzw. `XDG_*`, wo das Werkzeug es zuließ.
 - Nichts wurde in `~/.claude`, `~/.claude/settings.json`, Plugins oder Hooks geschrieben. Geprüft: `~/.claude` hatte vorher und nachher 23 Einträge, kein `ecc/`, kein `rtk`, kein `.context-mode` im echten `HOME`.
 - CENTRIC lief weiter auf Node 22.23.5. Context Mode lief getrennt auf Node 24.23.0 (nvm, nur per `PATH` für den einzelnen Aufruf).
@@ -13,27 +11,11 @@ Rahmen des Laufs:
 
 Alle Zahlen stammen aus diesem Lauf auf dem Lenovo (WSL2). Herstellerangaben zur Ersparnis wurden nicht übernommen.
 
-## Kurzmatrix
-
-| Werkzeug | Version (Pin) | Empfehlung |
-|---|---|---|
-| Graphify | PyPI `graphifyy==0.9.124` | **nur gezielt**: `cycles`/`affected` für Architekturfragen, nicht als Suche, kein Hook |
-| RTK | `v1.3.0`, `rtk-oss-x86_64-unknown-linux-musl`, sha256 `e24a74d0…f4035a` | **nicht** |
-| Context Mode | npm `context-mode@2.2.4` (ELv2) | **nicht** |
-| Claude-Mem | `v17.2.0` (Apache-2.0) | **nicht** (nicht installiert: nur globale Hooks) |
-| ECC | npm `ecc-universal@2.2.3` (MIT) | **nicht** als System. Nur `consult` lesend; keine Installation |
-| Ponytail | Repo `ebd8654c2c62` (MIT), nur `skills/ponytail{,-review}/SKILL.md` | **nur gezielt**: als Prüfvorlage im Review-Prompt, ohne Plugin/Hooks |
-| Apple Design | `emilkowalski/skills@f2a50de0df80` (MIT), `skills/apple-design/SKILL.md` | **nur gezielt**: Abschnitte 12/14/15/16 als Prüfliste für UI-Abnahmen |
-| Elephant-Goldfish-Model | Repo `41e31c5b748f` (Apache-2.0), Persona `agents/codebase_details.md` | **nur gezielt**: ein frischer Goldfish-Reviewer bei sicherheitsrelevanten Entscheidungen, ohne den 5-Stufen-Ablauf |
-
----
-
 ## 1. Graphify (`graphifyy` 0.9.124)
 
 - **Zweck:** lokale Codeorientierung über einen Graphen. Code wird per tree-sitter gelesen, ohne Modell.
 - **Probiert:** Python-venv in `~/werkzeugprobe/graphify-venv` (Python 3.12.3; `uv` fehlt auf der Maschine), `pip install graphifyy==0.9.124`. Lauf `graphify update . --no-cluster` auf der Kopie `server/`+`src/` mit `env -i` (ohne API-Schlüssel, `claude` nicht im `PATH`, also auch kein `claude-cli`-Backend). Kein `graphify install`, kein Hook, kein MCP.
 - **Gemessen:**
-  - Installation: 15 s, venv 207 MB.
   - Index: 555 Dateien in **23,2 s** Wandzeit, 126 MB RSS. Ergebnis 7 471 Knoten, 29 390 Kanten, `graph.json` 8,7 MB.
   - Keine Schreibzugriffe ins (umgelenkte) `HOME`. Die Ausgabe liegt nur in `graphify-out/` der Kopie.
   - Frage „Wer ruft `bestandSchreiben`?“:
@@ -44,7 +26,6 @@ Alle Zahlen stammen aus diesem Lauf auf dem Lenovo (WSL2). Herstellerangaben zur
   - `graphify cycles`: 0,57 s. Es fand **5 Importzyklen**, die grep nicht liefert: `branchenmodule ↔ modul-altwege`, `branchenmodule ↔ modul-posten`, `branchenkatalog ↔ branchenmodule`, `korrekturen.jsx ↔ korrekturoffene.jsx` und eine Dreierkette. Diese Frage beantwortet sonst nur dependency-cruiser.
 - **Kosten/Risiken:** 290 Releases in acht Monaten, die Version muss also hart gepinnt werden. Der Hook-Modus (PreToolUse auf Bash/Grep/Read/Glob) hängt sich an alle Lesewege und wurde bewusst nicht aktiviert. Der Index veraltet bei jeder Änderung (`update` neu laufen lassen). Doku-, PDF- und Bildextraktion ginge an ein Modell und bleibt aus.
 - **Redundanz:** Für Aufrufer ist native Suche (grep, Glob) schneller und genauer, besonders bei `daten.mjs`. Die Zyklenfrage überschneidet sich mit dependency-cruiser aus dem Katalog.
-- **Empfehlung: nur gezielt.** Ein Lauf ohne Hook bei Architektur- oder Zyklusfragen, in einer Kopie und nicht in jedem Worktree. Kein Pflichtschritt, kein CI.
 
 ## 2. RTK (v1.3.0, OSS-Edition)
 
@@ -66,7 +47,6 @@ Alle Zahlen stammen aus diesem Lauf auf dem Lenovo (WSL2). Herstellerangaben zur
   - `recall.db` (SQLite) speichert **vollständige Ausgaben** lokal. Das ist ein Persistenzrisiko, falls Logs Daten enthalten.
   - `rtk git …` mit umgelenktem `XDG_CONFIG_HOME` wurde vom Worktree-Schutz der Claude-Code-Sitzung abgewiesen. Als Hook vor jedem git-Aufruf kollidiert RTK also mit der Worker-Isolation.
 - **Redundanz:** Gezieltes `| grep -E "×|FAIL|Tests "` bzw. `tail` leistet dasselbe Kürzen kontrolliert. Vitest lässt sich zudem knapp ausgeben (`--reporter=dot`).
-- **Empfehlung: nicht.** Das Kriterium „ohne Fehlerlogs zu verlieren“ ist verfehlt: In allen drei Modi fehlte die Fehlerursache des roten Laufs. Dazu kommen die Schreibnebenwirkungen im Repo. Der Bash-Hook (Vorprüfung: „Pilot“) ist damit nicht vertretbar.
 
 ## 3. Context Mode (npm 2.2.4, Elastic License 2.0)
 
@@ -86,17 +66,13 @@ Alle Zahlen stammen aus diesem Lauf auf dem Lenovo (WSL2). Herstellerangaben zur
   - Der eigentliche Nutzen entsteht erst über die Hooks auf Read, Bash, Grep, Edit, Write und `mcp__*`. Die verändern das Verhalten aller Agenten und konkurrieren mit dem Worktree-Schutz und mit nativen Werkzeugen.
   - Ausgeliefert werden minifizierte Bündel.
 - **Redundanz:** Große Ausgaben in eine Datei im Scratchpad schreiben und gezielt mit grep oder Read (offset/limit) lesen leistet dasselbe, ohne zweite Runtime.
-- **Empfehlung: nicht.**
 
 ## 4. Claude-Mem (v17.2.0) — nur lesend bewertet, nicht installiert
 
-- **Grund für die Nicht-Installation:** `plugin/hooks/hooks.json` registriert **11 Hook-Einträge auf 9 Ereignissen**: Setup, SessionStart (3), UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, Stop, SubagentStop, SessionEnd.
   - Installiert wird nur über `npx claude-mem install` oder `/plugin install` in die Claude-Code-Konfiguration des Nutzers. `npm i -g claude-mem` liefert laut README nur das SDK.
   - Dazu kommen ein Worker-Dienst (HTTP), eine Chroma-Vektordatenbank und ein Beobachter-Modell: eigener Anthropic-Plan, OpenRouter/Gemini-Schlüssel oder gehosteter cmem.ai-Dienst mit Testphase und Zahlungsmittel.
   - Screenshots werden standardmäßig unter `~/.claude-mem/media-v1/` aufbewahrt. Cloud Sync ist optional.
   - Hooks auf jedem Toolaufruf würden alle Worker und Reviewer erfassen. Das widerspricht Abschnitt 9 („Claude-Mem-Dateisperren dürfen unabhängige Reviewer nicht … beeinflussen“, „keine Secrets/Personaldaten indexieren“).
-- **Redundanz:** `docs/CENTRIC-STAND.md`, CLAUDE.md, git-Historie und das vorhandene native Memory.
-- **Empfehlung: nicht.** Eine erneute Prüfung lohnt sich nur, wenn eine Projekt-Scope-Installation ohne globale Hooks und ohne Beobachter-Modell möglich wird.
 
 ## 5. ECC (`ecc-universal` 2.2.3) — nur lesender Teil ausgeführt
 
@@ -106,7 +82,6 @@ Alle Zahlen stammen aus diesem Lauf auf dem Lenovo (WSL2). Herstellerangaben zur
   - Der Plugin-Weg mit `project`/`local`-Scope führt über den Plugin-Cache des Nutzers und Hook-Profile.
 - **Ergebnis:** gemäß Vorgabe **nicht installiert**.
 - **Redundanz:** vorhandene Skills `/security-review` und `/code-review`, eigene Reviewer-Agenten, `SICHERHEIT.md` und `PENTEST.md`.
-- **Empfehlung: nicht.** Einzelne Skill-Texte allenfalls nach Zeilenprüfung als gepinnte Kopie. Ein konkreter Bedarf ist derzeit nicht erkennbar.
 
 ## 6. Ponytail (`skills/ponytail/SKILL.md`, 52 Zeilen; `skills/ponytail-review/SKILL.md`, 101 Zeilen)
 
@@ -117,7 +92,6 @@ Alle Zahlen stammen aus diesem Lauf auf dem Lenovo (WSL2). Herstellerangaben zur
   - **Nice to have (1):** zwei Sperren für denselben Fall, an der Route und in `bereichsprotokollArchivieren`. Nach der Ponytail-Regel „merge near-copies“ ein Kandidat, hier aber bewusst gewählt: Verteidigung in der Tiefe. Beide Wände sind durch je eine Mutation belegt. Damit ist es eine Entscheidung und kein Befund.
 - **Nutzen:** Die Regel „Jeder Befund braucht einen konkreten Fall“ und die feste Gliederung sind eine gute, kurze Prüfvorlage. Inhaltlich überschneidet sie sich weitgehend mit `/code-review`.
 - **Risiko:** Die Hooks (SessionStart, SubagentStart, UserPromptSubmit) injizieren versteckten Kontext und drängen zu Änderungen an `~/.claude/settings.json`. Daher **nur die Textdatei**. „Lazy“ darf Validierung und Rechteprüfung nicht kürzen; die SKILL.md nimmt das ausdrücklich aus.
-- **Empfehlung: nur gezielt.** Den Text bei Bedarf in einen Review-Prompt geben, gepinnt. Nicht in alle Reviewer injizieren.
 
 ## 7. Apple Design (`skills/apple-design/SKILL.md`, 287 Zeilen)
 
@@ -131,17 +105,14 @@ Alle Zahlen stammen aus diesem Lauf auf dem Lenovo (WSL2). Herstellerangaben zur
     - Druckrückmeldung `.btn:active`
   - **Lücke (§14):** `prefers-contrast: more` und `forced-colors` kommen in `src/` **0-mal** vor. Glasflächen mit halbtransparentem Grund haben also keinen Hochkontrast-Rückfall. Das ist ein Kandidat für die WCAG-Arbeit (WP-40). Es wird hier nicht geändert, weil es außerhalb des Auftrags liegt.
   - **§16 Agency/Responsibility** an der Archiv-Ansicht: Die destruktive Aktion ist gesperrt und trägt einen sichtbaren Hinweis (`role="note"`). Nach einer Freigabe gilt eine ausdrückliche Bestätigung, und es gibt kein „erfolgreich“ ohne Serverbestätigung. Das ist konform.
-- **Empfehlung: nur gezielt.** §12, §14, §15 und §16 als Prüfliste bei UI-Abnahmen. Bei Konflikten entscheidet die V4-Gestaltung. Keine Installation nötig, es ist reiner Text.
 
 ## 8. Elephant-Goldfish-Model (EGM)
 
 - **Probiert:** Das vollständige `egm-review` hat fünf Stufen (Zoom-Out, Comprehension, Critic, Zoom-Out, Readiness) mit jeweils mehreren Subagenten. Es ist für **Design-Dokumente** gedacht und hätte das Worker-Budget gesprengt. Verwendet wurde nur der Kern der Methode: **ein** frischer Goldfish-Reviewer (Claude-Code-Subagent ohne Vorkontext) mit der Persona `agents/codebase_details.md`, Modus REVIEW, strikt lesend.
   - Zieldokument: die Behauptungen der Commits `d66ccdbb` und `675fef98` sowie die Invarianten A1–A12 (`WP19-MODULPLAN.md` 17.1).
   - Kontext: der Diff und die selbst gesuchten Aufrufer.
-  - Ausdrücklich ohne meine Schlussfolgerungen.
 - **Ergebnis:** siehe Abschnitt „EGM-Befund“ unten.
 - **Kosten:** ein Subagentenlauf (zählt zum Worker-Budget). Es gibt keine Installation, kein Plugin, keinen Hook und keinen Netzabfluss außer dem Modell selbst.
-- **Empfehlung: nur gezielt.** Ein Goldfish bei sicherheits- oder datenschutzrelevanten Entscheidungen, mit Zieldokument und Persona. Nicht der volle 5-Stufen-Ablauf vor jeder Reparatur.
 
 ### EGM-Befund (ein Goldfish-Lauf, Persona `codebase_details`: 185 s, 32 Toolaufrufe, rund 206 000 Subagent-Tokens)
 
@@ -153,9 +124,3 @@ Alle Zahlen stammen aus diesem Lauf auf dem Lenovo (WSL2). Herstellerangaben zur
   - **4 Nits**, darunter ein Test, der die Mutation nicht fängt (der zweite F1-Fall läuft mit vorläufiger Regel immer grün), und ungleiche Antwortform der beiden 423-Wege.
 - **Gemessener Nutzen:** Von 8 Befunden lagen 8 außerhalb dessen, was der eigene Review (Ponytail-Vorlage) gefunden hatte. Mindestens 6 sind unmittelbar umsetzbar. Die Unabhängigkeit vom Elephant-Kontext war hier der Hauptgewinn: Die Doku-Drift sieht man nur, wenn man die Zusagen neu gegen den Code liest.
 - Die Befunde gingen an den Koordinator. Doku und Tests werden auf `w5/archivsperre` nachgezogen.
-
-## Was bleibt, was zurückgenommen wurde
-
-- Zurückgenommen: `~/werkzeugprobe/` vollständig gelöscht (Graphify-venv und -Index, RTK-Binary samt `recall.db`/`history.db`, Context-Mode-Installation samt `context.db`, ECC-`node_modules`, Messlogs, Skill-Kopien). Die von `rtk vitest` angelegte `.vitest/` im Worktree ist entfernt.
-- Unverändert: `~/.claude` (23 Einträge vorher und nachher), `~/.claude/settings.json`, Plugins, Hooks, `agents.slice`, `~/development/scripts/agent-run`.
-- Es bleibt nichts installiert. Die Node-24-Runtime (`~/.nvm/versions/node/v24.23.0`) war schon vorher vorhanden und wurde nur gelesen.

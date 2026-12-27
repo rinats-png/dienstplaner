@@ -109,7 +109,7 @@ Vorläufig sind damit etwa 3 von 47 Ansichten vollständig umgesetzt. Die Zählu
 
 **Modellverteilung:** 2 Opus, 6 Sonnet; der Koordinator ist Sonnet.
 
-**Externe Repositories (Auftrag §9):** bisher nicht eingesetzt.
+**Externe Repositories.** Bis zum Berichtszeitpunkt nicht eingesetzt.
 - Ponytail, ECC, Graphify, Ponytail-Graphify: nicht eingesetzt.
 - Elephant-Goldfish: nicht eingesetzt; unabhängige Reviews liefen mit frischen Opus-Kontexten (W6b).
 - Nutzen bisher: keiner.
@@ -122,9 +122,4 @@ Vorläufig sind damit etwa 3 von 47 Ansichten vollständig umgesetzt. Die Zählu
 - **Voraussichtlicher Abschluss:** 2026-12-05 bis 2026-12-09, abhängig von den externen Schritten des Betreibers.
 - **Gegenüber dem vorigen Bericht:** Es ist die erste Prognose; der Bericht von 08:05 enthielt keine.
 
-## Nächster Arbeitsabschnitt
-
-- Inventur und Kennzahlen (W8).
-- Skript und Anleitung für die Betreiberzugänge (W6b) prüfen und auf den VPS bringen.
-- Nach dem SMTP-Fix die Mail-Abläufe live prüfen und danach die Registrierung einschalten.
-- Laufende Integration und Auslieferung der Design-Ergebnisse von W3, W4 und W7.
+Offen waren die Inventur, die Prüfung der Zugangserneuerung, die Mail- und Registrierungsabläufe sowie die Integration der Designänderungen.

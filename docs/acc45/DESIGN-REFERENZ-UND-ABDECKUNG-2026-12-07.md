@@ -4,7 +4,7 @@ Bestandsaufnahme ohne neue Prüfläufe, Stand `acc45/steuerung-archiv` bfc617af.
 
 ## 1. Verbindliche Referenz
 
-- **Verbindlich (Betreiber 03.12.):** `design/referenz/` – „CENTRIC _ Neues Design.html“ (hell) und „…(1).html“ (dunkel), je 47 Ansichten, PNG unter `ansichten/` (`design/referenz/README.md`, `docs/CENTRIC-AUFTRAG.md`).
+- **Verbindlich (Betreiber 03.12.):** `design/referenz/` – „CENTRIC _ Neues Design.html“ (hell) und „…(1).html“ (dunkel), je 47 Ansichten, PNG unter `ansichten/` (`design/referenz/README.md`).
 - **Umsetzung:** `src/v4/` (Tokens aus der Referenz, Instrument Sans, Petrol), Navigation `src/app/navigation.js`; Website `website/build.py` auf denselben Tokens.
 - **Nachrangig:** `design/v4-glass/` (Stand 20.11.; Token-Version 1, Marken-SVGs). **Historisch:** V3 (`design/app/`, `design/canvas/`, `website/quelle/` unter `design/`).
 - In den neueren Betreiberentscheidungen (05.–07.12.) wurde per Stichwortsuche keine Änderung der Referenz gefunden. In den Nachbarverzeichnissen `dienstplaner-integration` und `dienstplaner-api` wurde keine neuere Referenz gefunden (Integration: HTML byte-gleich).

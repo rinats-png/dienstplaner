@@ -84,7 +84,7 @@ Wie zuvor: nicht eingesetzt, kein Bedarf in diesem Zeitraum.
 
 - **Lenovo:** 14 Kerne, Last 15,0 / 16,7 / 21,2. RAM 48 GB, davon 42 GB verfügbar, Swap 0 von 16 GB. Platte 2 % belegt (938 GB frei). I/O-Wartezeit 3 %. 57 vitest-Prozesse (voller Lauf des Koordinators plus Worker-Läufe), keine Browserprozesse.
 - **VPS:** Platte 11 % belegt, Container healthy.
-- **Workerzahl (§8):** bleibt bei 14. RAM und Swap haben Reserve. Die CPU ist während voller Läufe ausgelastet, das zeigt sich als Last-Timeouts einzelner Tests. Deshalb laufen volle Läufe mit `--maxWorkers=4`, und Timeouts werden einzeln gegengeprüft.
+- Mit 14 Workern waren RAM- und Swap-Reserven verfügbar. Die CPU war bei vollen Läufen ausgelastet. Einzelne Tests liefen ins Zeitlimit. Vollläufe nutzten `--maxWorkers=4`.
 - **Aktive Worker:**
 
 | Worker | Auftrag |
@@ -126,15 +126,12 @@ Neu:
 
 ## Nachtrag 14:55: Kontingent, Tokenverbrauch, RTK / Context Mode / ccusage
 
-Anlass: Laut Betreiber reicht das Wochenkontingent beim derzeitigen Verbrauch voraussichtlich bis Samstagabend; zurückgesetzt wird Dienstagmittag. Eine weitere Erhöhung der Workerzahl ist ausgeschlossen, und ab jetzt gilt kontingentoptimierter Dauerbetrieb.
+Anlass: Laut Betreiber reicht das Wochenkontingent beim derzeitigen Verbrauch voraussichtlich bis Samstagabend; zurückgesetzt wird Dienstagmittag.
 
-**Cron d8d6b32c:**
-- Er ist aktiv (`47 7,9,…,5 * * *` in der Sitzungszeit). Um 14:17 hat er ausgelöst, der Bericht wurde geschrieben.
-- Er lag nur lokal: Gepusht wird nach Regel erst nach einem grünen Volllauf, und der Lauf des integrierten Stands war noch nicht fertig.
-- Ab jetzt werden Berichte unabhängig davon sofort als eigener Doku-Commit auf `origin` gepusht. Dieser hier ist `e9194a67`.
+Bericht von 14:17 MEZ, Commit `e9194a67`.
 
 **Tokenverbrauch 03.12. bis 14:00 MEZ, gemessen:**
-- Methode: Auswertung der lokalen Claude-Code-Protokolle (`~/.claude/projects/…/*.jsonl`, 25 Dateien: Koordinator und alle Worker), dedupliziert nach Nachrichten- und Request-ID. Das ist dieselbe Datenquelle, die ccusage liest.
+- Methode: Auswertung von 25 lokalen Protokolldateien, dedupliziert nach Nachrichten- und Request-ID.
 - Wie viel davon auf das Wochenkontingent angerechnet wird, legt Anthropic nicht offen. Die Zahlen sind Rohtokens, keine Kontingentprozente.
 
 | Modell | Anfragen | Ausgabe | Cache geschrieben | Cache gelesen | Eingabe ungecacht |
@@ -153,7 +150,7 @@ Anlass: Laut Betreiber reicht das Wochenkontingent beim derzeitigen Verbrauch vo
 
 | Werkzeug | Installiert | Eingesetzt | Gemessene Einsparung | Grund |
 |---|---|---|---|---|
-| RTK | nein | nein | 0 (nicht gemessen) | Der Einsatz braucht einen Hook in den globalen Claude-Code-Einstellungen. Globale Einstellungen ändern ist untersagt. |
+| RTK | nein | nein | 0 (nicht gemessen) | Globale Konfiguration unverändert. |
 | Context Mode | nein | nein | 0 (nicht gemessen) | Es braucht Node ≥ 24.15 und eine MCP-Registrierung, also eine Konfigurationsänderung. Bisher kein Einsatz. |
 | ccusage | nein | nein, ersetzt durch eigene Auswertung derselben Protokolle | – | Die Messung oben liefert dieselben Rohdaten ohne Installation. |
 
@@ -161,10 +158,4 @@ Damit gibt es **keine messbare Einsparung durch diese Werkzeuge**. Bisherige Ber
 
 Hinzu kommt: RTK und Context Mode setzen bei der Shell- bzw. Tool-Ausgabe an, also beim ungecachten Eingabeanteil. Der ist hier mit unter 0,1 % verschwindend klein. Auch richtig eingesetzt wäre ihr Hebel klein gegenüber dem Cache-Lesen langer Worker-Kontexte. Das ist eine Abschätzung, keine Messung.
 
-**Kontingentoptimierter Dauerbetrieb, ab sofort:**
-1. **Aktive Worker 14 → 6.** Es bleiben W3 (App/P18-Einhängen), W5 (Sicherung), W7 (P18), W9 (Lohn), W11 (E7-1/S-4) und W12 (Pakete). Alle laufen mit Sonnet.
-2. **Pausiert:** W1, W2, W4 (nach dem laufenden a11y-Lauf), W6b, W8 und W13. Sie bekommen keine neuen Aufträge, nur nach Bedarf einzelne.
-3. **Reviews:** Es gibt nur noch einen Opus-Reviewer im Wechsel (W10, W14 beendet seinen laufenden Review). Reviews werden gebündelt statt je Commit, nur bei Sicherheits-, Daten- und Geldwirkung. Reine Pin- und Text-Nachzüge prüft der Koordinator selbst.
-4. **Worker arbeiten Punkt für Punkt** mit einer kurzen Meldung je Hash. Sie warten nicht mit Abfrageschleifen auf eigene Testläufe, und ihre Zusammenfassungen werden nicht wiederholt.
-5. **Koordinator:** Integration in größeren Blöcken, weniger Zwischennachrichten. Die Zweistundenberichte bleiben, aber kompakt.
-6. **Vorrang bis Samstagabend:** Grünen Stand pushen und deployen. Nach Prüfung live gehen: Intelligence-Stufe-2 dunkel, S-7, Rechtsprüfungsbündel, Preise mit Stufenhinweis (App und Website). Dazu W1 einmal für die Live-Prüfung. Alles, was danach offen bleibt, steht in `CENTRIC-STAND.md`, damit es nach der Zurücksetzung am Dienstag ohne Neuplanung weitergeht.
+Die Zahl aktiver Entwicklungsworker sank in diesem Zeitraum von 14 auf 6.

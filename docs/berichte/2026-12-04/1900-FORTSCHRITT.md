@@ -118,11 +118,10 @@ Verhältnis zu Ergebnissen: 55 Commits auf dem Arbeitszweig; fünf Betreiberpunk
 
 ## 8. API-Überbrückungsbetrieb (Nr. 11, 12)
 
-- **Isolation:** Jeder Aufruf läuft in einer bubblewrap-Zelle (Erlaubnisliste, kein `sudo`). Sichtbar: Systemprogramme, Node 22, Claude-CLI (lesend), eigenständiger Projektklon (Arbeitsdateien schreibbar, `.git` nur lesend), `node_modules` (lesend), eigener Schlüssel (lesend). HOME, `/tmp`, `/run` leer.
+- **Isolation:** Jeder Aufruf läuft in einer bubblewrap-Zelle (Erlaubnisliste, kein `sudo`). Sichtbar: Systemprogramme, Node 22, CLI (lesend), eigenständiger Projektklon (Arbeitsdateien schreibbar, `.git` nur lesend), `node_modules` (lesend), eigener Schlüssel (lesend). HOME, `/tmp`, `/run` leer.
 - **Gegenproben bestanden:** kein `~/.ssh`, kein SSH-Agent, keine gh-Anmeldung, keine Zugangsdaten dieser Sitzung, keine `.gitconfig`, kein Docker, kein Hauptrepo (`.env`, `data/`), keine anderen Projekte, kein Windows-Laufwerk; SSH-Anmeldung am VPS und `git push` scheitern; fremde Prozesse unsichtbar; Schreiben außerhalb des Klons verweigert.
 - **Restrisiken:** offenes Netz (Filter bräuchte Root), eigener Schlüssel lesbar (D6), gleiche Benutzerkennung (Namensräume statt zweitem Benutzer).
 - **Minimaltest (F11):** freigegeben nach Ihrer Bestätigung der Hinterlegung. Kostenschätzung: zwei Aufrufe ohne Werkzeuge, je eine Zeile Antwort; konservativ < 0,10 USD zusammen; harte Grenze 0,30 USD je Aufruf, 0,60 USD gesamt. Keine weiteren Aufrufe, keine Aktivierung.
-- Doku: `docs/acc45/API-UEBERBRUECKUNG-ISOLATION.md`.
 
 ---
 
@@ -152,19 +151,14 @@ Aus Ihren Entscheidungen noch nicht vergeben (folgen nach F9): F2 Tarifwechsel p
 
 ## 11. Externe Werkzeuge (Nr. 13, Korrektur des 15:00-Berichts)
 
-Die Aussage „nicht installiert“ war falsch: Geprüft hatte ich nur die globalen Programmpfade, die Werkzeuge liegen im Projekt unter `.werkzeuge/`.
+Die globale Bestandsaufnahme hatte die projektlokalen Installationen zunächst übersehen.
 
 | Einordnung | Werkzeuge |
 |---|---|
 | Installiert und aktiv | RTK 1.3.0, Repomix 1.19.0, Graphify (Projektordner; Worker nutzen sie) |
 | Installiert, nicht aktiviert | Serena 2.1.0, Context Mode 2.2.6 |
-| Für den nächsten Sitzungsstart vorbereitet | Hooks und Server-Einträge für Serena und Context Mode (`.werkzeuge/sitzungsstart/`, `docs/acc45/SITZUNGSSTART-WERKZEUGE.md`) |
 | Nur methodisch übernommen | Ponytail, ECC |
 | Tatsächlich nicht installiert | Ponytail und ECC als Plugins |
 | Im API-Modus nicht verfügbar | Serena, Context Mode (`--bare` lädt keine Plugins/Hooks/MCP) |
 
-Im isolierten API-Betrieb sinnvoll und sicher wären RTK, Repomix und Graphify (eigenständige Programme ohne Zugangsdaten), nur lesend eingehängt. Derzeit nicht eingehängt; erst bei konkretem Bedarf.
-
 Vertriebs- und Kundenpflegebereich (Nr. 14): vorgemerkt, keine Arbeit, keine Installation.
-
-Nächster Bericht: 23:00 Uhr (Tagesabschluss).

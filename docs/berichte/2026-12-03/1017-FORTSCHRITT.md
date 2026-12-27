@@ -165,4 +165,4 @@ Die Live-Ergebnisse von W1 sind darin noch nicht enthalten.
 | Test- und Browserprozesse | 11 |
 | VPS | Last 0,3, 6,4 GiB verfügbar |
 
-**Workerzahl:** Es bleibt bei 8. Begründung wie oben: Der Engpass ist die Reihenfolge Integration → Review → Auslieferung → Liveprüfung, nicht die Rechenleistung.
+**Workerzahl.** Bei acht Workern begrenzte die Abfolge von Integration, Review, Auslieferung und Liveprüfung den Durchsatz.

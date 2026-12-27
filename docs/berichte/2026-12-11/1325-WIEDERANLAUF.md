@@ -1,4 +1,4 @@
-# Wiederanlaufbericht 11.12.2026 13:25 („CENTRIC WAKE UP“, Sitzungsneustart)
+# Entwicklungsstand 11.12.2026 13:25
 
 ## Befund
 - Repository sauber. `acc45/steuerung-archiv` liegt lokal vier Berichts-/Standcommits vor `origin` (`3ffb37a0`); nichts davon ist gepusht (Berichte werden separat committet). Kein `index.lock`.
@@ -11,12 +11,9 @@
 - `zeit/buendel-1112` → `b348065d` (2 Dateien)
 - `intel/buendel-1112` → `eab3e893` (6 Dateien)
 - `abnahme/nachbesserung-1112` → `6eb70497` (28 Dateien)
-- Alle vier sind gepusht. Im 2FA-Worktree liegt eine ungesicherte Spec-Korrektur (Locator, Zeile 160), die ich selbst prüfe.
+- Alle vier sind gepusht. Im 2FA-Worktree liegt eine ungesicherte Spec-Korrektur (Locator, Zeile 160).
 
-## Zeitaufträge
-- `CronList`: 12:30 (feuert 13:00), 18:30 (feuert 19:00), 06:30 (feuert 07:00); je ein Auftrag, keine Doppelungen, nichts neu angelegt.
-
-## Wiederaufgenommen
-- Preis-Nacharbeit, ZEIT-Gruppe, INTEL-Gruppe, Nachbesserung Zwischenabnahme und Opus-Reviewer (2FA-Assistent) per Nachricht fortgesetzt; vier Sonnet-Worker, ein Opus, wie im Auftrag.
+## Prüfstand
+- Preise, ZEIT, INTEL, die Zwischenabnahme und der 2FA-Assistent waren in Bearbeitung.
 - Bündel 1112f bleibt bis zur Betreiberantwort zu D-04 unintegriert.
 - 2FA-Browserlauf (isoliert): erster Lauf scheiterte an einem mehrdeutigen Locator im Spec, nicht am Produkt; korrigiert, zweiter Lauf läuft.

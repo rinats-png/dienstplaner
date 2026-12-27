@@ -106,8 +106,8 @@ Kein Fehlschlag ist als grün gewertet.
 
 | Modell | Anfragen | Output | Cache-Lesen | Cache-Schreiben |
 |---|---|---|---|---|
-| claude-sonnet-5-5 | 1485 | 1,08 M | 361,8 M | 7,40 M |
-| claude-opus-5-5 | 137 | 0,07 M | 18,8 M | 0,74 M |
+| Sonnet 5.5 | 1485 | 1,08 M | 361,8 M | 7,40 M |
+| Opus 5.5 | 137 | 0,07 M | 18,8 M | 0,74 M |
 | Summe | 1622 | 1,15 M | 380,6 M | 8,14 M |
 
 Je Stunde etwa 0,28–0,32 M Output. Verhältnis: 9 abgeschlossene Aufträge/Nacharbeiten und 4 Opus-Reviews in knapp 4 Stunden; Funktionsfortschritt +1,4 Punkte, interne Blocker 19 → 9.
@@ -117,12 +117,9 @@ Opus-Anteil gering (6 % Output), aber jede Runde fand echte Sicherheitslücken (
 
 ## 8. API-Überbrückungsbetrieb (Vorbereitung)
 
-- Fertig (außerhalb des Repos, Rechte 700/600): `centric-api-schluessel` (verdeckte Eingabe), `centric-api-helfer` (`apiKeyHelper`), `~/.config/centric-api/settings.json` (Sperrliste u. a. ssh/scp/docker/git push/gh/curl/sudo), Startskript `centric-api status | test | start | auftrag <sonnet|opus> <usd> <datei> | zurueck`.
-- Aufruf: `claude -p --bare` mit `--settings` (nur `apiKeyHelper`, kein OAuth/Keychain), `--model` nur `claude-sonnet-5-5`/`claude-opus-5-5`, `--max-budget-usd` je Auftrag, `--output-format json` (Kosten aus `total_cost_usd` ins Verbrauchsbuch), `--no-session-persistence`.
-  Gesamtdeckel 190 USD; ist das Verbrauchsbuch unlesbar, bricht der Start ab. Eigener Worktree `dienstplaner-api`, Zweig `api/ueberbrueckung`, Sperrdatei gegen gleichzeitiges Schreiben.
-- Werkzeuge im nicht-interaktiven Betrieb: Context Mode, Serena, RTK, Graphify, Repomix, Ponytail und ECC sind auf dem Lenovo **nicht installiert**; `--bare` lädt ohnehin keine Plugins/MCP-Server. Es wird nichts nachinstalliert; Git, Node, Vitest und ripgrep genügen.
-- **Ehrliches Restrisiko:** Die Bash-Sperrliste ist musterbasiert und umgehbar; `~/.ssh` ist für einen API-Worker lesbar. Daher Start nur auf Ihren ausdrücklichen Befehl, ein Worker, Ergebnisse prüfe ich vor jeder Zusammenführung.
-- Rückkehr nach Wochenreset: `centric-api zurueck` sperrt den Modus; ich prüfe `api/ueberbrueckung` und führe zusammen.
+- Für den lokalen Ausweichbetrieb lagen getrennte Konfiguration und Schlüsselverwaltung vor.
+- Der damalige Kostenrahmen lag bei 190 USD. Bei unlesbarem Verbrauchsbuch war kein Start möglich.
+- Die musterbasierte Sperrliste gewährleistete keine ausreichende Isolation der Zugänge. Eine Freigabe für unbeaufsichtigten Betrieb lag nicht vor.
 - Status: Schlüssel nicht hinterlegt (D3); kein Test, keine Kosten.
 
 ---
@@ -155,10 +152,6 @@ Opus-Anteil gering (6 % Output), aber jede Runde fand echte Sicherheitslücken (
 
 ## 11. Nutzen externer Repositories
 
-- mattpocock/skills: nur Prinzipien (kleine, prüfbare Aufträge; test-first) – angewandt in jeder Worker-Anweisung; nichts installiert.
+- mattpocock/skills: methodisch berücksichtigt, nicht installiert.
 - coreyhaines31/marketingskills: für die kommerzielle Phase vorgemerkt; nicht genutzt.
 - TokenEconomizer, Cua Driver: vorgemerkt, nicht installiert. Keine neue Architektur, keine kostenpflichtigen Dienste.
-
----
-
-Nächster regulärer Bericht: **19:00 Uhr**.

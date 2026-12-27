@@ -52,7 +52,7 @@ Keine. Produktion `centric-dp:b698166b`, Rückweg `centric-dp:f0d1e9c5`; REL-APP
 - Keine Regression auf `acc45` festgestellt.
 
 ## 9. Entwicklungs- und Produktionsstand
-Entwicklung `3ffb37a0` (+ 1112f nach Volllauf). Produktion `b698166b`. Alle Schalter aus. Wiederanlaufstand aktuell, inklusive Kurzfassung des Auftrags.
+Entwicklung `3ffb37a0` (+ 1112f nach Volllauf). Produktion `b698166b`. Alle Schalter aus.
 
 ## 10. Blockaden und Risiken
 - Keine technische Blockade für die Entwicklung. Auslieferungsvoraussetzungen siehe 5.
@@ -66,10 +66,10 @@ Vitest/eslint/Typprüfung (alle Pakete), `werkzeug/integrieren.sh` (fünf Vollä
 ## 12. Kontingent, Ressourcen, Kosten
 - Wochenverbrauch **27,0 %**, Reset Di 15.12. 13:00 (96,0 h), Rate 0,64 %/h (6 h: 1,05; 24 h: 0,24), Prognose laut Werkzeug bei Reset **89 %**. Seit Wiederanlauf 08:45 (22,0 %) +5 Punkte; Reserve bis 100 % rund 11 Punkte, nahe der verlangten Mindestreserve von 10.
 - Besetzung tatsächlich seit 07:00: Sonnet-Agenten seit 11:30 gestartet: 8 (drei laufend: Zwischenabnahme, 2FA, ZEIT; fünf abgeschlossen; frühere Worker des Vormittags nicht mitgezählt), Haiku 2 (abgeschlossen), Opus-Reviewer 1 (läuft, Preispaket). Opus-Advisor sitzungsweise gesetzt. Load 4,1.
-- Status: **im nachhaltigen Verbrauchskorridor des Intensivbetriebs**, Prognose am oberen Rand. Kein Grund zur Drosselung; bei weiterem Anstieg Zuschnitt neuer Aufträge prüfen. API-Modus `abo`, 0,0066 von 190 USD verbraucht, keine Zusatzkosten.
+- Status: **im nachhaltigen Verbrauchskorridor des Intensivbetriebs**, Prognose am oberen Rand.
 
-## 13. Nächste Schritte
-1112f-Ergebnis; Review Preispaket auswerten und integrieren; Ergebnis Zwischenabnahme bewerten und integrieren; 2FA-Assistent und ZEIT-Gruppe nach Review integrieren; nächste Gruppen starten (INTEL, LOGIN mit Opus, IMPORT, K4); Paket TARIFDURCHSETZUNG anlegen; lesende Bestandsanalysen ZAEHL-1 und SICHT-1-AUTO nur per Skript mit Aggregatausgabe; Einordnung der Altbefunde zu Code-Rotation und Betreiberzugängen; 19:00-Tagesabschluss.
+## 13. Offener Stand
+Offen waren 1112f, das Preispaket, die Zwischenabnahme, der 2FA-Assistent, die ZEIT-Gruppe sowie die Einordnung früherer Befunde zu Code-Rotation und Betreiberzugängen.
 
 ## 14. Gesamtfortschritt und Prognosen
 Technische Fertigstellung: Prognose **noch nicht belastbar** (Paketliste wurde erst durch die Konsolidierung erweitert). Ich nenne eine Zahl, sobald die 48 Pakete in Gruppen verplant und die ersten Durchlaufzeiten je Gruppe gemessen sind (frühestens im Abendbericht). Stufen bleiben getrennt: vorbereitet, implementiert, geprüft, integriert, ausgeliefert, produktiv abgenommen — ausgeliefert und produktiv abgenommen ist heute nichts.

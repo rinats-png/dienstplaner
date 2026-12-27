@@ -5,7 +5,7 @@ nur gelesen, nicht integriert · reine Analyse und Planung, kein Produktcode ge�
 
 Bezugsdokumente: [`WP19-PRODUKTENTSCHEIDUNGEN-2026-11-03.md`](WP19-PRODUKTENTSCHEIDUNGEN-2026-11-03.md) (50 Entscheidungen),
 [`wp19-module.md`](wp19-module.md) (Schnitt, vorläufige Kriterien), [`WP19-OFFENE-FACHNACHWEISE.md`](WP19-OFFENE-FACHNACHWEISE.md)
-(Prüfvorbehalte), [`AGENTS.md`](AGENTS.md), [`MODELL-ROUTING.md`](MODELL-ROUTING.md), `../../RECHTEMATRIX.md`, `../REGELWERK-REGISTRY.md`.
+(Prüfvorbehalte), `../../RECHTEMATRIX.md`, `../REGELWERK-REGISTRY.md`.
 
 > **Lesart.** Prozentangaben sind grobe Schätzungen des Anteils am **entschiedenen** Funktionsumfang (Server, Rechte,
 > Oberfläche, Tests, E2E), nicht am Code-Umfang. „Gebaut“ heißt: Code im Integrationsstand mit Tests. Kein Modul ist
@@ -88,7 +88,7 @@ Beschäftigte sieht nur eigenen Posten; BR sieht keine Einzelzuordnung. Negativ:
 E2E: Planung teilt zwei Personen zu, Pflegt Alleinarbeit, Hinweis erscheint; **parallele Änderung** zweier Planer am
 selben Tag → 409, kein stiller Verlust.
 
-**(g) Modell.** Implementierung Sonnet; Datenmodelländerung Dienstbezug/Zeitabschnitt + Sicht-Anpassung: Review Opus.
+**(g) Prüfschwerpunkt.** Dienstbezug, Zeitabschnitt und Sicht.
 
 **(h) Restaufwand 4–6 PT.** Oberfläche Objekte/Posten/Einteilung (2), Postenwechsel mit Zeitabschnitt inkl.
 Migration „Person|Tag“ → abwärtskompatibel (1–2), P4 (0,5), Übernahme Bestand + E2E (0,5–1), Review (0,5).
@@ -118,9 +118,9 @@ SV-Schreibweg Z. 1967–1978; Sicht `sicht.mjs` Z. 573 (Beschäftigte/BR: nichts
 | W5 b | Erkennung ausgebliebener Kontrollgänge, standardmäßig **aus** | ✗ | Soll-Kontrollgänge je Objekt/Posten, Erkennung als Hinweis, eigener Schalter mit G6-Bestätigung |
 | G6 | Mitbestimmungsbestätigung beim Einschalten | ✗ (Q-6) | aus WP-19.0 |
 
-**(c) Dateien/Konfliktzonen.** Neu `server/lib/modul-wachbuch.mjs`; `server/lib/rechte.mjs` (Dienstbuch-Schreibweg –
-Konfliktzone C), `server/lib/sicht.mjs` (neue Zeilen), `server/funktionen/daten.mjs` (falls eigener Endpunkt für
-Anhängen/Berichtigung – Konfliktzone A), `server/lib/aufbewahrung.mjs`/`datenschutzlauf.mjs` (W3; Besitz WP-26/Agent A),
+**(c) Dateien/Konfliktzonen.** Neu `server/lib/modul-wachbuch.mjs`; `server/lib/rechte.mjs` (Dienstbuch-Schreibweg),
+`server/lib/sicht.mjs` (neue Zeilen), `server/funktionen/daten.mjs` (falls eigener Endpunkt für
+Anhängen/Berichtigung), `server/lib/aufbewahrung.mjs`/`datenschutzlauf.mjs` (W3, WP-26),
 `server/lib/auskunft.mjs` (Art. 15), `RECHTEMATRIX.md`, `src/module/wachbuch.jsx` + Einhängepunkt.
 
 **(d) Abhängigkeiten.** WP-19.0 (G6, Fristregeln); WP-19.1 (Objekte, Posten); WP-26 Löschlauf mit Fristprüfung (Q-10);
@@ -142,7 +142,7 @@ Prüfaufgabe. UI: Eintrag mobil in ≤ 3 Schritten, 360 px. E2E: zwei Wachleute 
 Einträge vorhanden; **Verbindungsabbruch** beim Eintragen → klare Fehlermeldung, Text bleibt im Formular, kein
 Doppeleintrag beim Wiederholen (Idempotenzschlüssel).
 
-**(g) Modell.** Opus (Unveränderlichkeit, Löschprozess, Sicht je Rolle, Art. 9). Oberfläche Sonnet.
+**(g) Prüfschwerpunkt.** Unveränderlichkeit, Löschprozess, Sicht je Rolle und Art. 9.
 
 **(h) Restaufwand 8–12 PT.** Datenmodell + Anhängen-only über alle Schreibwege (2–3), Berichtigung/Sperre/Löschung mit
 Audit (1,5–2), Fristen/Prüfprozess + Löschlauf-Anbindung (1,5–2,5), Sicht/Matrix/Auskunft (1–1,5), W5 (1–1,5),
@@ -189,7 +189,7 @@ und Wiederöffnen (WP-16) neuer Stand mit Vermerk. Rollen: nur Leitung/Planung; 
 wählbar; Freitext ohne Einzelfreigabe → nicht im Bericht; CSV-Formelzeichen entschärft. UI: Vorschau 360 px. E2E:
 Bericht erzeugen, herunterladen, Vergleich PDF/CSV-Inhalt.
 
-**(g) Modell.** Rechner + Filter + Export Opus (Export O4, Datenschutz); PDF-Gestaltung Sonnet.
+**(g) Prüfschwerpunkt.** Rechner, Filter, Export O4 und Datenschutz.
 
 **(h) Restaufwand 5–8 PT.** Rechner Soll/Ist mit „ungeklärt“ (1,5–2), Filter/Personenbezug-Freigabe (1–1,5), Ereignis-
 auszug mit Einzelfreigabe (1–1,5), PDF+CSV (1–2), Tests/E2E (0,5–1). Unsicherheit mittel: PDF-Weg im Bestand, WP-16-Form.
@@ -235,7 +235,7 @@ Personen, keine Entwürfe. Rettungsdienst: Betrieb mit Profil `rettung` sieht �
 Einzelzuordnung. **Parallele Änderungen:** zwei SV verschiedener Einheiten speichern gleichzeitig → beide Stände
 erhalten, keine Überschreibung fremder Einträge. UI 360 px, Ziehen/Antippen ohne Querscrollen.
 
-**(g) Modell.** Sonnet; Protokoll im SV-Schreibweg: Review Opus.
+**(g) Prüfschwerpunkt.** Protokoll im SV-Schreibweg.
 
 **(h) Restaufwand 4–6 PT.** Oberflächen Pflege/Zuordnung/Beschäftigtensicht (2–2,5), Änderungsprotokoll (0,5–1),
 Profil Rettungsdienst (1–1,5), E2E (0,5–1). Unsicherheit mittel: B3-Paketdarstellung kann Preis-/Vertragsfolgen haben.
@@ -260,7 +260,7 @@ Z. 126–128), Fachkraftquote je Dienst (`fachkraftQuote` an Dienstarten), PpUGV
 | Q3 b | Prüfung nur gegen dokumentierte, gültige, hinterlegte Besetzungswerte; sonst unverbindliche Kennzahlen | ✗ | Besetzungswert als Regelwert mit Metadaten (Q-5); ohne Wert nur Kennzahl, kein Befund |
 
 **(c) Dateien/Konfliktzonen.** Neu `server/lib/modul-pflegequal.mjs`; `server/lib/branchen.mjs`; `server/lib/regelwerk.mjs`/
-`fachpruefung.mjs` (Fachkraftquote – Besitz C, Regression PpUGV); `src/ppugv.js` nur lesend; `sicht.mjs` (Niveau an
+`fachpruefung.mjs` (Fachkraftquote, Regression PpUGV); `src/ppugv.js` nur lesend; `sicht.mjs` (Niveau an
 Qualifikation ist keine Gesundheitsangabe, aber Personalmerkmal → Matrixzeile); Einhängepunkt Besetzungsanzeige `App.jsx`.
 
 **(d) Abhängigkeiten.** 19.0 (Regelwerte); 19.4 (Verteilung nach Niveau je Bereich); zurückgestellte Entscheidung
@@ -275,7 +275,7 @@ Besetzungswert nur Kennzahl, kein Befund; mit Wert (`provisional`) Hinweis mit Q
 (gemeinsam mit 19.4). Rollen: Niveau-Pflege nur Planung/Leitung; Beschäftigte sehen eigenes Niveau. Negativ: Vorlage
 ohne Quelle nicht als „geprüft“ markierbar. Regression: PpUGV/PPP-RL-Prüfungen grün.
 
-**(g) Modell.** Rechnung/Regelanbindung Sonnet mit Opus-Review (rechtlich kritische Rechenlogik); UI Sonnet.
+**(g) Prüfschwerpunkt.** Fachliche Rechenlogik und Regelanbindung.
 
 **(h) Restaufwand 4–6 PT.** Niveaus + Vorlagen (1–1,5), Q2-Rechnung + Regression (1–1,5), Q3 Regelwerte (1), UI (1–1,5),
 Tests (0,5). Unsicherheit mittel bis hoch: Reichweite § 113c SGB XI offen (Fachnachweise).
@@ -302,7 +302,7 @@ Rufbereitschaft 0,125 `ruhezeitNeutral: true`), `bereitschaftHinweise` Z. 4432 f
 | R4 a+ | Bereitschaft arbeitszeitrechtlich korrekt; Ruf getrennt; Inanspruchnahmen in Ruhezeitprüfung; Sonderregeln nur nach Prüfung | ◐ Ruf getrennt ✓; Inanspruchnahme ✗ | Erfassung von Einsätzen während Bereitschaft/Ruf (Stempel oder Nachtrag), Ruhezeitprüfung mit Einsätzen, Höchstarbeitszeit-Hinweis |
 
 **(c) Dateien/Konfliktzonen.** Neu `server/lib/modul-bereitschaft.mjs`; `server/lib/regelwerk.mjs`/`zeitregeln.mjs`/
-`fachpruefung.mjs` (Ruhezeit, Höchstarbeitszeit – Besitz C); Konto/Lohn (`src/istdaten.js`, `server/lib/istdaten.mjs`);
+`fachpruefung.mjs` (Ruhezeit, Höchstarbeitszeit); Konto/Lohn (`src/istdaten.js`, `server/lib/istdaten.mjs`);
 Stempel/Inanspruchnahme (`stempelintegritaet.mjs`, `zeiterfassung.mjs`, `daten.mjs` – Zone A/D, nach WP-16);
 `sicht.mjs`/`RECHTEMATRIX.md` (Opt-out); `App.jsx` (`DIENSTFORMEN` – nur über Einhängepunkt ändern).
 
@@ -322,7 +322,7 @@ Person + Leitung; SV/BR nicht im Einzelnen. Negativ: Stufe ohne Tarifgrundlage �
 `provisional` gekennzeichnet; abgeschlossener Monat wird durch Stufenänderung nicht verändert. **Verbindungsabbruch**
 beim Stempeln eines nächtlichen Einsatzes → genau ein Ereignis nach Wiederverbindung.
 
-**(g) Modell.** Opus (rechtlich kritische Rechenlogik, Konto, sensible Vereinbarung). UI Sonnet.
+**(g) Prüfschwerpunkt.** Rechenlogik, Konto und sensible Vereinbarungen.
 
 **(h) Restaufwand 8–12 PT.** Stufen/Tarifvorlagen (1,5–2), Trennung Arbeitszeit/Bewertung inkl. Konto/Lohn/BR-
 Regression (2–3), Inanspruchnahme-Erfassung (2–3), Ruhezeit/Höchstarbeitszeit mit Einsätzen (1–1,5), Opt-out (1–1,5),
@@ -374,7 +374,7 @@ als offline gekennzeichnet. **Parallele Änderungen:** Stempel und Leitungskorre
 Monat abgeschlossen → Stempel 409 `MONAT_ABGESCHLOSSEN` je Abschnitt. Rollen: SV/BR sehen keine Stempel anderer.
 Regression: alle Stempel-/Ist-Prüfungen (zeiterfassung, stempeldaten, istdaten, datenintegritaet) grün.
 
-**(g) Modell.** Opus (Datenintegrität, Offline-Synchronisierung, Migration). Editor-UI Sonnet.
+**(g) Prüfschwerpunkt.** Datenintegrität, Offline-Synchronisierung und Migration.
 
 **(h) Restaufwand 7–11 PT.** Datenmodell + Migration abwärtskompatibel (2–3), Endpunkte/Korrektur/Monatsabschluss (2–3),
 Offline/Puffer (1–2, abhängig vom WP-07-Stand), Ist/Konto/Nacht/BR (1–1,5), Editor + Planprüfung + Besetzung je
@@ -413,7 +413,7 @@ entschieden).
 Beschäftigte sieht eigenen Funktionsbereich; BR keine Einzelzuordnung. Negativ: Aufwertung ohne Quelle unmöglich.
 UI 360 px. Parallele Zuordnung zweier Planer → 409.
 
-**(g) Modell.** Sonnet; Schreibweg-Review Opus (kurz).
+**(g) Prüfschwerpunkt.** Schreibweg.
 
 **(h) Restaufwand 4–6 PT.** Datenmodell/Schreibweg/Sicht (1,5–2), Befunde (1), UI (1–2), Tests/E2E (0,5–1). Unsicherheit
 mittel: −1 PT, wenn der Zuordnungskern aus 19.4 sauber wiederverwendbar ist.
@@ -437,7 +437,7 @@ Z. 348, 786). Kein Rotationsplan.
 | X3 b | Ziele/Pflichtstationen dokumentieren, Checkliste | ✗ | Checkliste je Rotationsplan, Hinweis „keine Weiterbildungsbescheinigung“ |
 
 **(c) Dateien/Konfliktzonen.** Neu `server/lib/modul-rotation.mjs`; **`server/lib/sicht.mjs`** (tagesgenaue Bereichssicht
-muss Einsatzart (1) kennen – heute nur Zugehörigkeit/Sondereinsätze; Besitz A/C); `rechte.mjs` (SV-Schreibgrenzen
+muss Einsatzart (1) kennen – heute nur Zugehörigkeit/Sondereinsätze); `rechte.mjs` (SV-Schreibgrenzen
 `imBereich` müssen Einsatz berücksichtigen); `zeiterfassung.mjs` (`geplanterDienst` – Einheit am Tag); `App.jsx`
 (`personTag`, Einheit am Tag – zwei Planrechnungen, technische Schuld laut `zeiterfassung.mjs` Kopf).
 
@@ -455,7 +455,7 @@ Zugehörigkeit ab 1. Juli mit Vermerk. Überschneidung zweier Einsätze → Hinw
 SV Chirurgie darf am 31. März nichts für sie schreiben; Beschäftigte sieht eigenen Plan. Negativ: Einsatz in
 unbekannte Einheit, Zeitraum ohne Ende. Regression: `sicht-tagesgenau`, `schichtverantwortung`, `rechtematrix` grün.
 
-**(g) Modell.** Opus (Rechte, tagesgenaue Sicht). UI Sonnet.
+**(g) Prüfschwerpunkt.** Rechte und tagesgenaue Sicht.
 
 **(h) Restaufwand 6–9 PT.** Rotationsplan + zwei Arten (1,5–2), tagesgenaue Sicht/Schreibgrenzen (2–3), Planrechnung
 Client/Server gleich (1–2), Checkliste (0,5), UI/E2E (1). Unsicherheit hoch: doppelte Planrechnung (technische Schuld).
@@ -506,8 +506,6 @@ eingeteilt → Hinweis mit Grundlage, Plan speicherbar; Feiertagsausnahme „lä
 „nicht bewertbar“, nie „erfüllt“. Rollen: Pflege nur `org.edit`/`pattern.edit` (wie Bestand); Beschäftigte sehen
 Anlagenbedarf nicht. UI 360 px Kalender. Parallele Bearbeitung des Kalenders → 409.
 
-**(g) Modell.** Sonnet.
-
 **(h) Restaufwand 2–3 PT.** Kalender-/Pflege-UI (1–1,5), A3-Grundlage (0,5), Einhängen + E2E (0,5–1). Unsicherheit gering.
 
 **(i) Freigabevoraussetzungen.** Kunde: Gefährdungsbeurteilung (A3) als Grundlage – kein Blocker (Hinweisbetrieb).
@@ -544,8 +542,6 @@ befähigte Person zählt nicht als Bedienung. M2: Intervall auf 24 Monate änder
 prüfen“; mit geprüfter Höchstgrenze → Eingabe darüber abgewiesen. Rollen: Beschäftigte sieht eigene Zeile. 360 px:
 Matrix ohne Querscrollen (Kartenansicht mobil).
 
-**(g) Modell.** Sonnet.
-
 **(h) Restaufwand 2–4 PT.** Matrix-UI mobil (1–1,5), M2-Regelwert/Grenze (0,5–1), M3-Grundlage (0,5), E2E (0,5–1).
 Unsicherheit gering bis mittel (mobile Matrix).
 
@@ -570,7 +566,7 @@ eingehängt). `modellPruefen()` in `App.jsx` ist eine zweite Rechnung (Modulkopf
 | K2 c | Abweichung ausweisen, Freischichten nur vorschlagen; Parameter aus geltendem Modell; 40 h/8 h nicht unbemerkt aktiv | ◐ Vorschlag ✓, nie automatisch ✓; Vorgaben 40/8 greifen still als `standard` | Vorgabe „nicht gesetzt“ → kein Abgleich, bis der Betrieb Werte mit Grundlage einträgt |
 | K3 a | Hinweis auf Ausnahme-/Ausgleichsanforderungen; keine Behauptung der Zulässigkeit/Unzulässigkeit | ◐ Hinweis ✓; Text „nur mit einer Ausnahme nach §§ 10, 13 ArbZG zulässig“ ist eine Zulässigkeitsaussage | Text neutral fassen („kann eine Ausnahme oder Bewilligung erfordern; prüfen“) |
 
-**(c) Dateien/Konfliktzonen.** `modul-kontimodelle.mjs`, `branchenmodule.mjs` (Parameter-Vorgabe – Besitz 19.0),
+**(c) Dateien/Konfliktzonen.** `modul-kontimodelle.mjs`, `branchenmodule.mjs` (Parameter-Vorgabe, WP-19.0),
 `src/module/kontimodelle.jsx`, `App.jsx` (`modellPruefen` auf Modulfassung umstellen, Schichtmodell-Editor).
 
 **(d) Abhängigkeiten.** 19.0 (Parameter ohne stille Vorgabe, Regelwerte).
@@ -582,8 +578,6 @@ Versatzvorschlag; ohne eingetragene Sollzeit **kein** Jahresabgleich, Hinweis �
 Abweichung + Freischicht-**Vorschlag**, Übernahme nur per ausdrücklicher Aktion mit Bestätigung; Sonntag → neutraler
 Hinweis. Eine Rechnung: `modellPruefen` und Modul liefern identische Kennzahlen (Vergleichstest). Rollen: nur
 `pattern.edit`. UI 360 px.
-
-**(g) Modell.** Sonnet.
 
 **(h) Restaufwand 2–4 PT.** Einhängen Assistent + Übernahme-Aktion (1–1,5), eine Rechnung statt zwei (0,5–1), K1/K2/K3
 Anpassungen (0,5–1), E2E (0,5). Unsicherheit gering.
@@ -611,50 +605,34 @@ Ohne diese Bausteine kann kein Modul nach den Grundsätzen auf `vorlaeufig` gehe
 
 **Dateien:** `server/lib/branchenmodule.mjs`, `branchenkatalog.mjs`, `rechte.mjs` (eine Stelle), `sicht.mjs`
 (`regelwerte`, Bestätigungsprotokoll), `RECHTEMATRIX.md`, `src/stufen.js`, `src/preisgestaltung.js`, `src/module/index.js`,
-`src/App.jsx` (einmalig). **Modell:** Opus (Rechte, Regelwerte). **Aufwand 4–6 PT**, Unsicherheit mittel.
+`src/App.jsx` (einmalig). **Prüfschwerpunkt:** Rechte und Regelwerte. **Aufwand 4–6 PT**, Unsicherheit mittel.
 
 ---
 
-## 14. Arbeitspakete, Reihenfolge, Aufwand (j)
+## 14. Technische Abhängigkeiten und Aufwandsschätzung (j)
 
-| Paket | Branch | Inhalt | Dateibesitz (exklusiv während Laufzeit) | Abh. | Modell | PT |
-|---|---|---|---|---|---|---|
-| WP-19.0 Kern | `acc45/frontend/wp19-0-modulkern` | Abschnitt 13 | `branchenmodule.mjs`, `branchenkatalog.mjs`, `src/module/index.js`, `src/stufen.js`, `src/preisgestaltung.js`; einmalig `App.jsx`/`rechte.mjs`/`sicht.mjs` | – | Opus | 4–6 |
-| WP-19.1 Posten | `acc45/frontend/wp19-1-posten` | Abschnitt 1 | `modul-posten.mjs`, `src/module/posten.jsx` | 19.0 (Einhängepunkt) | Sonnet + Opus-Review | 4–6 |
-| WP-19.2 Wachbuch | `acc45/security/wp19-2-wachbuch` | Abschnitt 2 | `modul-wachbuch.mjs`, Dienstbuch-Zweig in `rechte.mjs`, `src/module/wachbuch.jsx` | 19.0, 19.1, WP-26 (Q-10) | Opus | 8–12 |
-| WP-19.3 Objektbericht | `acc45/security/wp19-3-objektbericht` | Abschnitt 3 | `modul-objektbericht.mjs`, `src/module/objektbericht.jsx` | 19.1, WP-16 integriert; Ereignisauszug nach 19.2 | Opus (Filter/Export), Sonnet (PDF) | 5–8 |
-| WP-19.4 Bereichsplan | `acc45/frontend/wp19-4-bereichsplan` | Abschnitt 4 + Zuordnungskern `server/lib/zuordnung.mjs` | `modul-bereichsplan.mjs`, `zuordnung.mjs`, `src/module/bereichsplan.jsx`, `server/lib/branchen.mjs` | 19.0 | Sonnet + Opus-Review | 4–6 |
-| WP-19.5 Pflegequalifikation | `acc45/rules/wp19-5-pflegequal` | Abschnitt 5 | `modul-pflegequal.mjs`, Fachkraftquote in `fachpruefung.mjs`/`regelwerk.mjs` | 19.0; nach 19.4 (Anzeige je Bereich) | Sonnet + Opus-Review | 4–6 |
-| WP-19.6 Bereitschaftsdienst | `acc45/rules/wp19-6-bereitschaftsdienst` | Abschnitt 6 | `modul-bereitschaft.mjs`, Ruhezeit/Höchstarbeitszeit in `regelwerk.mjs`/`zeitregeln.mjs`, Konto | 19.0, WP-16 integriert, Stempelentwurf gemeinsam mit 19.7 | Opus | 8–12 |
-| WP-19.7 Geteilter Dienst | `acc45/time/wp19-7-geteilter-dienst-stempel` | Abschnitt 7 | Stempelpfade `daten.mjs`, `stempelintegritaet.mjs`, `zeiterfassung.mjs`, `isteinfrieren.mjs`, `stempelpuffer.js`, `stempelvorgang.js` | **WP-16 integriert**; WP-07-Entwurf (clientEventId) | Opus | 7–11 |
-| WP-19.8 Funktionsdienst | `acc45/frontend/wp19-8-funktionsdienst` | Abschnitt 8 | `modul-funktionsdienst.mjs`, `src/module/funktionsdienst.jsx` | 19.4 (Zuordnungskern) | Sonnet | 4–6 |
-| WP-19.9 Rotation | `acc45/security/wp19-9-rotation` | Abschnitt 9 | `modul-rotation.mjs`, tagesgenaue Sicht in `sicht.mjs`, `imBereich` in `rechte.mjs`, `geplanterDienst`/`personTag` | 19.0, nach 19.4/19.8 (Sicht stabil) | Opus | 6–9 |
-| WP-19.10 Anlagen | `acc45/frontend/wp19-10-anlagen` | Abschnitt 10 | `modul-anlagen.mjs`, `src/module/anlagen.jsx` | 19.0 | Sonnet | 2–3 |
-| WP-19.11 Maschinenqualifikation | `acc45/frontend/wp19-11-maschinenqual` | Abschnitt 11 | `modul-maschinenqual.mjs`, `src/module/maschinenqual.jsx` | 19.10, 19.0 (Regelwerte) | Sonnet | 2–4 |
-| WP-19.12 Kontimodelle | `acc45/frontend/wp19-12-kontimodelle` | Abschnitt 12 | `modul-kontimodelle.mjs`, `src/module/kontimodelle.jsx`, `modellPruefen` in `App.jsx` | 19.0 | Sonnet | 2–4 |
-| WP-19.13 Modulabnahme | `acc45/qa/wp19-13-modulabnahme` | E2E-Abläufe quer, 360/390/430 px, Rollenmatrix je Modul, Status `vorlaeufig` je abgenommenem Modul | `pruefungen/e2e/*` (neu), Registry-Status (Übergabe von 19.0) | alle | Agent F: Opus für Rechte-/Datenmodule, Sonnet sonst | 3–5 |
-| **Summe** | | | | | | **63–98** |
+| Paket | Inhalt | Betroffene Dateien | Abh. | PT |
+|---|---|---|---|---|
+| WP-19.0 Kern | Abschnitt 13 | `branchenmodule.mjs`, `branchenkatalog.mjs`, `src/module/index.js`, `src/stufen.js`, `src/preisgestaltung.js`; einmalig `App.jsx`/`rechte.mjs`/`sicht.mjs` | – | 4–6 |
+| WP-19.1 Posten | Abschnitt 1 | `modul-posten.mjs`, `src/module/posten.jsx` | 19.0 (Einhängepunkt) | 4–6 |
+| WP-19.2 Wachbuch | Abschnitt 2 | `modul-wachbuch.mjs`, Dienstbuch-Zweig in `rechte.mjs`, `src/module/wachbuch.jsx` | 19.0, 19.1, WP-26 (Q-10) | 8–12 |
+| WP-19.3 Objektbericht | Abschnitt 3 | `modul-objektbericht.mjs`, `src/module/objektbericht.jsx` | 19.1, WP-16 integriert; Ereignisauszug nach 19.2 | 5–8 |
+| WP-19.4 Bereichsplan | Abschnitt 4 + Zuordnungskern `server/lib/zuordnung.mjs` | `modul-bereichsplan.mjs`, `zuordnung.mjs`, `src/module/bereichsplan.jsx`, `server/lib/branchen.mjs` | 19.0 | 4–6 |
+| WP-19.5 Pflegequalifikation | Abschnitt 5 | `modul-pflegequal.mjs`, Fachkraftquote in `fachpruefung.mjs`/`regelwerk.mjs` | 19.0; nach 19.4 (Anzeige je Bereich) | 4–6 |
+| WP-19.6 Bereitschaftsdienst | Abschnitt 6 | `modul-bereitschaft.mjs`, Ruhezeit/Höchstarbeitszeit in `regelwerk.mjs`/`zeitregeln.mjs`, Konto | 19.0, WP-16 integriert, Stempelentwurf gemeinsam mit 19.7 | 8–12 |
+| WP-19.7 Geteilter Dienst | Abschnitt 7 | Stempelpfade `daten.mjs`, `stempelintegritaet.mjs`, `zeiterfassung.mjs`, `isteinfrieren.mjs`, `stempelpuffer.js`, `stempelvorgang.js` | **WP-16 integriert**; WP-07-Entwurf (clientEventId) | 7–11 |
+| WP-19.8 Funktionsdienst | Abschnitt 8 | `modul-funktionsdienst.mjs`, `src/module/funktionsdienst.jsx` | 19.4 (Zuordnungskern) | 4–6 |
+| WP-19.9 Rotation | Abschnitt 9 | `modul-rotation.mjs`, tagesgenaue Sicht in `sicht.mjs`, `imBereich` in `rechte.mjs`, `geplanterDienst`/`personTag` | 19.0, nach 19.4/19.8 (Sicht stabil) | 6–9 |
+| WP-19.10 Anlagen | Abschnitt 10 | `modul-anlagen.mjs`, `src/module/anlagen.jsx` | 19.0 | 2–3 |
+| WP-19.11 Maschinenqualifikation | Abschnitt 11 | `modul-maschinenqual.mjs`, `src/module/maschinenqual.jsx` | 19.10, 19.0 (Regelwerte) | 2–4 |
+| WP-19.12 Kontimodelle | Abschnitt 12 | `modul-kontimodelle.mjs`, `src/module/kontimodelle.jsx`, `modellPruefen` in `App.jsx` | 19.0 | 2–4 |
+| WP-19.13 Modulabnahme | E2E-Abläufe quer, 360/390/430 px, Rollenmatrix je Modul, Status `vorlaeufig` je abgenommenem Modul | `pruefungen/e2e/*` (neu), Registry-Status (Übergabe von 19.0) | alle | 3–5 |
+| **Summe** | | | | **63–98** |
 
-Die Spannen enthalten je Paket einen Review-Anteil (Agent F) und eine Nachbesserungsrunde. Nicht enthalten: externe
+Die Spannen enthalten je Paket einen Review-Anteil und eine Nachbesserungsrunde. Ausgenommen waren
 Rechts-/Fachprüfung, Staging-Abnahme durch den Betreiber, Gerätetests (WP-21).
 
-**Konfliktvermeidung.**
-1. 19.0 zuerst: Danach hängt jedes Modul seine Oberfläche über `src/module/index.js` und seinen Schreibweg über
-   `MODUL_SCHREIBWEGE` ein – `App.jsx` und `rechte.mjs` werden je Modul höchstens an einer markierten Stelle berührt.
-2. `package.json` bleibt unberührt: `pruefung:branchenmodule` nimmt `pruefungen/modul-*` per Präfix auf; neue Prüfdateien
-   heißen `pruefungen/modul-<id>*.test.js`.
-3. `sicht.mjs`/`RECHTEMATRIX.md`: nur additive Zeilen je Modul; Integration in der Reihenfolge der Merges, Agent 0 löst.
-4. Stempelpfade (`daten.mjs`, `stempelintegritaet.mjs`, `zeiterfassung.mjs`): **nur ein** Paket gleichzeitig (19.7, dann
-   19.6), erst nach WP-16-Integration; WP-07 bleibt Besitzer von `stempelpuffer.js`/`sw.js` – Abstimmung über Entwurf.
-5. Höchstens drei schreibende Agenten gleichzeitig (Laptop-Grenze, `AGENTS.md`).
-
-**Wellen (≤ 3 parallel).**
-- Welle 1 (sofort): 19.0 Kern (Opus) · 19.10 → 19.11 → 19.12 Industrie (ein Sonnet-Agent nacheinander) · 19.1 Posten (Sonnet;
-  Einhängen erst nach 19.0, Server-Teil sofort).
-- Welle 2: 19.2 Wachbuch (Opus; nach Klärung Q-10) · 19.4 Bereichsplan → 19.8 Funktionsdienst (Sonnet) · 19.5 Pflegequal.
-- Welle 3 (nach WP-16-Integration): 19.7 Geteilter Dienst (Opus) · 19.3 Objektbericht · danach 19.6 Bereitschaft (Opus).
-- Welle 4: 19.9 Rotation (Opus) · 19.13 Abnahme (laufend je Modul, Abschluss am Ende).
-
+**Gemeinsame Schnittstellen.** Die Oberfläche bindet Module über `src/module/index.js` ein, der Schreibweg über `MODUL_SCHREIBWEGE`. Zugriffe betreffen `sicht.mjs` und `RECHTEMATRIX.md`. Die Stempelpfade umfassen `daten.mjs`, `stempelintegritaet.mjs`, `zeiterfassung.mjs` sowie den Offline-Puffer.
 ---
 
 ## 15. Abhängigkeitsgraph und kritischer Pfad (k)
@@ -680,10 +658,6 @@ WP-19.0 (4–6) → 19.1 (4–6) → 19.2 (8–12) → 19.3 (5–8, Restteil Ere
 = **27–40 PT**. Parallel fast gleich lang: WP-16-Integration → 19.7 (7–11) → 19.6 (8–12) → 19.13 → WP-42 = 21–31 PT
 zuzüglich Wartezeit auf WP-16 (Status BLOCKED/„in Zusammenführung“).
 
-**Ressourcengebunden** (≤ 3 Agenten, 63–98 PT): mindestens **21–33 PT Durchlaufzeit** in Agenten-Personentagen; realistisch
-liegt die Durchlaufzeit nahe der oberen Grenze des Abhängigkeitspfads, weil drei der vier Opus-Pakete (19.2, 19.6, 19.7)
-in denselben Wellen liegen. Damit ersetzt WP-19 mit **27–40 PT** den bisherigen Anteil von 25 PT im kritischen Pfad
-WP-02 → … → WP-22 → WP-19 → WP-42 (bisher 48,5 PT gesamt); der Gesamtpfad verlängert sich entsprechend.
 Seit 2026-11-03 ist WP-19 in `work-packages.json` in WP-19.0–19.13 aufgeteilt (Strang `wp19`); WP-19 bleibt als Sammelpaket. Q-10 ist geklärt: WP-26 ist integriert (#40, 9abf988).
 
 **Größte Hebel für den Pfad:** (1) 19.0 sofort und vollständig (alle Module warten auf Regelwerte/Einhängepunkte),
@@ -725,7 +699,7 @@ Lokal belegt (TZ=UTC, je Datei ein Lauf): `modul-bereichsplan-pflege` 20, `modul
 `abnahme-c-module` 8, `rechtematrix` 64, `rechtematrix-zeilen` 747, alle `v4-3b-*` (zusammen 14 Dateien) und `v4-3c-branchenmodule` 3, `prozess-wachen` 15; `tsc -p jsconfig.json`, eslint auf die geänderten Dateien,
 `verdrahtung-pruefen` sauber. Mutationen (sieben, je einzeln, alle erkannt): bekannt-Prüfung, verwaiste Zuordnung, Entfernen nur ohne Zuordnung,
 Einheitsprüfung der Zuordnung, Schichtverantwortung nur eigene Einheit, `einheiten` nur mit vollem Recht, Rollenstufe `einheit` nur Schichtverantwortung.
-B-1 (Review #575, Einheit löschen mit Altzuordnung): zwei neue Fälle in `modul-bereichsplan-pflege` (22 Tests), vor dem Fix rot (Mutation „Einheitsfilter entfernt“: 2 rot), danach grün; Gegenprobe Bereich einer bleibenden Einheit mit Zuordnung entfernen bleibt abgewiesen. Der Test des Betriebsrats-/Beschäftigtenfalls ist gehärtet (kein stilles Überspringen mehr). B-2 (Delta-Review #575, Kennung wird wiederverwendet): Zuordnungen auf Bereiche gelöschter Einheiten bleiben Altbestand (B-1). Damit sie nicht in einem neuen Bereich mit gleicher Kennung still wieder aufleben, gilt (1) `bereichHinzufuegen` vergibt keine Kennung, auf die der Bereichsplan noch zeigt (4. Parameter, die Oberfläche übergibt `bereichsplan`), und (2) der Server weist eine Kennung ab, die es im alten Stand nicht gab, solange eine unveränderte Altzuordnung darauf zeigt (auch Einheit mit gleicher Kennung und gleichem Bereich neu angelegt). Einfachste Regel: erst die Zuordnungen lösen; neue Zuordnungen auf den neuen Bereich im selben Schreiben sind erlaubt, Einheit mit Altzuordnung löschen bleibt erlaubt (B-1). Tests: 25 in `modul-bereichsplan-pflege`, je Schutz eine Mutation (beide rot, 2 Tests). `prozess-wachen` QS-5: Kurzliteral-Ausschluss mit `kollision-ok` begründet (feste Kennung). B-2a/B-2b (Delta-Review #575, zweiter Durchgang): (a) Die Regel gilt jetzt auch, wenn eine unveränderte Altzuordnung auf eine Kennung zeigt, die im alten Stand zu einer anderen Einheit gehörte oder dort fehlte: Löschen der Einheit und gleiche Kennung im selben Schreiben neu vergeben (in e1 oder in einer neuen Einheit) und Verschieben des Bereichs in eine andere Einheit werden abgewiesen, bis die Zuordnungen gelöst sind. Frei bleiben Einheit mit Altzuordnung löschen (B-1), neuer Bereich ohne Altlast, neue Zuordnung im selben Schreiben, Umbenennen in bleibender Einheit, Verschieben ohne Altzuordnung. (b) In rechte.mjs nimmt nur die Ausnahmeangabe des eigenen Moduls (`moduldatenAusnahme.modul`) die Bekannt-Prüfung zurück, für Posten und Bereichsplan je einzeln; die Ausnahme eines anderen Moduls hebt sie nicht mehr auf (P6). 28 Tests in `modul-bereichsplan-pflege`; drei Mutationen (Einheitenvergleich, Bereichsplan-Ausnahme, Posten-Ausnahme) je erkannt. Nicht belegt: unabhängiges Review (Opus), E2E (gehört zu WP-19.13). Offen: Änderungsprotokoll im SV-Schreibweg (B2), Profil Rettungsdienst und
+B-1 (Review #575, Einheit löschen mit Altzuordnung): zwei neue Fälle in `modul-bereichsplan-pflege` (22 Tests), vor dem Fix rot (Mutation „Einheitsfilter entfernt“: 2 rot), danach grün; Gegenprobe Bereich einer bleibenden Einheit mit Zuordnung entfernen bleibt abgewiesen. Der Test des Betriebsrats-/Beschäftigtenfalls ist gehärtet (kein stilles Überspringen mehr). B-2 (Delta-Review #575, Kennung wird wiederverwendet): Zuordnungen auf Bereiche gelöschter Einheiten bleiben Altbestand (B-1). Damit sie nicht in einem neuen Bereich mit gleicher Kennung still wieder aufleben, gilt (1) `bereichHinzufuegen` vergibt keine Kennung, auf die der Bereichsplan noch zeigt (4. Parameter, die Oberfläche übergibt `bereichsplan`), und (2) der Server weist eine Kennung ab, die es im alten Stand nicht gab, solange eine unveränderte Altzuordnung darauf zeigt (auch Einheit mit gleicher Kennung und gleichem Bereich neu angelegt). Einfachste Regel: erst die Zuordnungen lösen; neue Zuordnungen auf den neuen Bereich im selben Schreiben sind erlaubt, Einheit mit Altzuordnung löschen bleibt erlaubt (B-1). Tests: 25 in `modul-bereichsplan-pflege`, je Schutz eine Mutation (beide rot, 2 Tests). `prozess-wachen` QS-5: Kurzliteral-Ausschluss mit `kollision-ok` begründet (feste Kennung). B-2a/B-2b (Delta-Review #575, zweiter Durchgang): (a) Die Regel gilt jetzt auch, wenn eine unveränderte Altzuordnung auf eine Kennung zeigt, die im alten Stand zu einer anderen Einheit gehörte oder dort fehlte: Löschen der Einheit und gleiche Kennung im selben Schreiben neu vergeben (in e1 oder in einer neuen Einheit) und Verschieben des Bereichs in eine andere Einheit werden abgewiesen, bis die Zuordnungen gelöst sind. Frei bleiben Einheit mit Altzuordnung löschen (B-1), neuer Bereich ohne Altlast, neue Zuordnung im selben Schreiben, Umbenennen in bleibender Einheit, Verschieben ohne Altzuordnung. (b) In rechte.mjs nimmt nur die Ausnahmeangabe des eigenen Moduls (`moduldatenAusnahme.modul`) die Bekannt-Prüfung zurück, für Posten und Bereichsplan je einzeln; die Ausnahme eines anderen Moduls hebt sie nicht mehr auf (P6). 28 Tests in `modul-bereichsplan-pflege`; drei Mutationen (Einheitenvergleich, Bereichsplan-Ausnahme, Posten-Ausnahme) je erkannt. Nicht belegt: unabhängiges Review, E2E (gehört zu WP-19.13). Offen: Änderungsprotokoll im SV-Schreibweg (B2), Profil Rettungsdienst und
 Paketdarstellung (B3, Betreiberentscheidung). Hinweis C/D: übrige Branchenmodule nicht berührt.
 
 ### 17.1 Änderungsprotokoll im Schreibweg der Schichtverantwortung (B2, 2026-11-26)

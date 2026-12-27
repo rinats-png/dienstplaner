@@ -64,10 +64,9 @@ Unverändert 05.–12.12.2026 für die entschiedenen Punkte. Im Sparbetrieb gehe
 | Elephant-Goldfish (Methode) | dauerhaft übernommen | 1 frischer Reviewer, nur Diff | 133 s, 24 Werkzeugaufrufe; 1 Medium gefunden und vor dem Deploy behoben | für jeden Deploy-Block |
 | Playwright/axe | dauerhaft (Bestand) | W1 Live-Prüfung | 5/5 | – |
 | ccusage (eigene Auswertung) | dauerhaft übernommen | Stundenwerte unten | – | – |
-| Context Mode, Serena, Ponytail/ECC-Plugins | geprüft | Erst ab dem nächsten Sitzungsstart wirksam | – | Projekt-Aktivierung beim nächsten Start |
-| Claude-Mem | begründet verworfen (vorerst) | – | – | Beobachter kostet Kontingent |
+| Context Mode, Serena, Ponytail/ECC-Plugins | geprüft | keine Wirkung in der Sitzung | – | nicht aktiviert |
 | GitNexus | begründet verworfen | – | – | Lizenz |
-| Übrige (MSW, Promptfoo, Designwerkzeuge, Storybook …) | noch nicht geprüft / geprüft | – | – | nach Dienstag, siehe `docs/acc45/WERKZEUGE-2026-12-03.md` |
+| Übrige (MSW, Promptfoo, Designwerkzeuge, Storybook …) | noch nicht geprüft / geprüft | – | – | keine weitere Messung |
 
 ## 6. Ressourcen, Workerzahl, Modelle, Verbrauch
 
@@ -79,7 +78,7 @@ Unverändert 05.–12.12.2026 für die entschiedenen Punkte. Im Sparbetrieb gehe
 - Last 0,08, RAM 1,5 von 7,9 GB, Platte 11 %.
 - `centric-dp-web` und Staging healthy.
 
-**Worker:** Im Moment arbeitet keiner. W1 (Live-Prüfung), W3, W7 und W11b haben abgeschlossen und sind pausiert; das Opus-Review ist beendet. Die Höchstgrenze bleibt 6 Sonnet-Entwicklungsworker, 1 gezielter Opus-Reviewer und der Koordinator; sie wird bewusst nicht ausgeschöpft.
+**Worker:** Im Moment arbeitet keiner. W1 (Live-Prüfung), W3, W7 und W11b haben abgeschlossen und sind pausiert; das Opus-Review ist beendet.
 
 **Verbrauch je Stunde, gemessen** (Sitzungsprotokolle, dedupliziert nach Nachrichten- und Anfrage-ID, alle Agenten, UTC):
 

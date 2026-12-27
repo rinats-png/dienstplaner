@@ -39,8 +39,8 @@ E-DEPLOY wartet auf Betreiberentscheidungen. Nicht geprüft: echte Produktivdate
 ## 12. Kontingent, Ressourcen, Kosten
 Woche 11,0 % verbraucht, Reset Di 15.12. 13:00 (150 h). Rate 0,53 %/h (6 h: 0,42; 24 h: 0,65) gegen verträglich ca. 0,51 %/h; Prognose bei Reset 91 %. Status: **im nachhaltigen Verbrauchskorridor**; Messbasis mittel (18 h). Modelle: Opus für Datenverträglichkeit, Löschregel und Skriptreview; Sonnet für Browserfehler, Images, Skript, Koordination; Haiku nicht eingesetzt. API: 0,0066 USD, 189,99 USD verfügbar, keine Aufladung. Einsparung durch frische kompakte Kontexte, keine doppelten Reviews, nur Nachprüfung der Auflagen. Mobile Push ist deaktiviert.
 
-## 13. Nächste Schritte
-Produktentwicklung in den bestehenden Paketen; Aufräumen (Worktrees kandidat und integration); Nachpflege (Dummy-Schnittstelle in `isoliert.sh`, Fokusrahmen auf weiteren dunklen Flächen, Hinweistext `modulstand.js`). 13:00 Zwischenbericht; Erfolgskontrollen 10.12., 12.12., 16.12.
+## 13. Offener Stand
+Die Nachpflege betraf die Dummy-Schnittstelle in `isoliert.sh`, Fokusrahmen auf weiteren dunklen Flächen und den Hinweistext in `modulstand.js`.
 
 ## 14. Gesamtfortschritt und Prognosen
 Fertigstellungsmodus: Umfang eingefroren, kein neues Hauptpaket. Release-Stand: vorbereitet, implementiert, geprüft, integriert und **ausgeliefert**; produktiv abgenommen: nein. Der verbleibende Aufwand liegt bei Rest-Paketen und E-DEPLOY, nicht bei neuen Funktionen.

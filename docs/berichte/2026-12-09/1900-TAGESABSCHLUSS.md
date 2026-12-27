@@ -41,5 +41,5 @@ Opus-Reviews, `werkzeug/integrieren.sh`, `isoliert.sh`; Serena, Graphify, Contex
 ## 12. Kontingent
 Woche 15,0 %, Reset Di 15.12. 13:00 (138 h). Rate 0,54 %/h (6 h: 0,62; 24 h: 0,45) gegen verträglich ca. 0,51 %/h; Prognose bei Reset 89 %. Status: im nachhaltigen Verbrauchskorridor. API 0,0066 von 190 USD.
 
-## 13. Nachtaufgaben und nächste Schritte
-E-KONTO-Korrektur, erneute Integration, Wiederanlaufstand und Registerstände nachziehen; WP48-9-Matrix (Stundenlauf) bei ruhiger Maschine; Release-Artefakt für die Abnahme vorbereiten. Kontrollen 10.12./12.12./16.12.
+## 13. Offener Stand
+Offen waren die E-KONTO-Korrektur und Integration, die WP48-9-Matrix sowie das Release-Artefakt für die Abnahme.

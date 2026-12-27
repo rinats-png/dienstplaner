@@ -21,7 +21,7 @@
 |---|---|---|
 | Paketbeschreibungen (W44, Nr. 13) | Website, `preise.json`, Paketliste und Handbuch zeigen nur noch den tatsächlichen Umfang. Bei Sicherheit sind keine Funktionen mehr angekündigt, die nicht verfügbar sind (Geofence entfernt). | Volllauf 763/763 grün |
 | E-8 Review-Korrekturen (W45) | M1 und L1–L4 behoben. Opus-Nachprüfung: „Bereitstellen: ja“. Beide Doku-Hinweise sind eingearbeitet (5a1dca7b). | Volllauf grün, Doku-Prüfungen grün |
-| Instabiler Test `intelligence-gateway-kern` | Unter Last rissen 250 ms Vorgabefrist, die Testfristen sind angehoben. Assertions und Zeitüberschreitungs-Tests sind unverändert. Das betrifft vermutlich auch den Vermerk zu `intelligence-*` in CLAUDE.md, W48 prüft die übrigen zehn Dateien. | einzeln 3×, Volllauf grün |
+| Instabiler Test `intelligence-gateway-kern` | Unter Last rissen 250 ms Vorgabefrist, die Testfristen sind angehoben. Assertions und Zeitüberschreitungs-Tests sind unverändert. | einzeln 3×, Volllauf grün |
 | S7 Lohnfreigaben (W47, Nr. 8) | Allgemeiner Ausnahmeweg ohne zweite Freigabe entfernt (409). Neuer Ausnahmeweg nur bei gesetzlichem Anlass, genau einer Leitung, Begründung, Protokoll und ohne eigene Zeilen. Standard über einen Stichtag, der festgeschrieben wird und nicht rückwirkend gilt. | 2 Opus-Reviews; Nachprüfung „integrieren: ja“; Test s7-nr8 17/17 |
 | E7-W Rückruf (W46, Nr. 1) | Gefunden: HOCH, das Vier-Augen-Prinzip fiel über den Vertretungscode auf eine Person; MITTEL, Benennen war ohne Personenbindung möglich. Beides behoben. Nachprüfung: keine Selbstfreigabe mehr. | 2 Opus-Reviews; 2185 Tests der betroffenen Gruppen |
 | E-8 auf dem VPS | `~/zugaenge-erneuern.py` (7d63626f…) und `~/zugaenge-kontrolle.mjs` (aef7f09e…) abgelegt, mit `~/E8-SHA256SUMS` und `~/E8-HERKUNFT`. Alte Fassung und `verwalter-erneuern.py` liegen in `~/e8-beiseite-20261204T074124Z/`, nicht gelöscht. | sha256 vor Ort |
@@ -39,11 +39,9 @@
 | Sonnet | 757 | 0,69 M | 156 M | 2,3 M |
 | Opus | 150 | 0,13 M | 18 M | 1,1 M |
 
-## 5. Nächste Schritte
-1. Volllauf nach dem Merge von S7 abwarten. Danach das App-Bild mit den Paketbeschreibungen bauen, auf einer Kopie erproben, umstellen und live prüfen.
-2. Danach melde ich im Chat, dass du mit E-8 beginnen kannst, nach dem Blatt `docs/acc45/E8-ZUGANGSERNEUERUNG-ABLAUF.md` (Termius, tmux, Authenticator-App). Danach entferne ich `CENTRIC_ADMIN` und prüfe.
-3. E7-W nach der Nacharbeit integrieren, ausgeschaltet.
-4. Warteschlange: P18-13 E2E (Nr. 3), P18-11 (a), wcag-matrix CI, S-6 mit Schlüsselverwahrung, Widerrufbuch-Sicherung.
+## 5. Damals offener Stand
+
+Ausstehend waren die Abnahme des S7-Stands, die Zugangserneuerung E-8, die Integration von E7-W mit ausgeschaltetem Schalter, P18-13, P18-11 (a), die WCAG-Matrix sowie die Sicherungen für S-6 und das Widerrufbuch.
 
 ## 6. Für dich zu entscheiden (neu)
 1. **S7: Betrieb mit nur einer Leitung.** Ab dem Stichtag kann ein solcher Betrieb den ersten Lohnexport nicht mehr allein bestätigen, bis eine zweite Leitung eingerichtet ist. Das folgt nach Opus wörtlich aus Nr. 8, ist aber hart. Vorschlag: so bestätigen, die Betriebe mindestens einen Monat vorher ankündigen, Stichtag frühestens 2027-02. Bitte Ja/Nein und den Stichtag.

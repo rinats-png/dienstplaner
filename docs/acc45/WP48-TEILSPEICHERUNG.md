@@ -469,7 +469,7 @@ sind, auch parallel zu 48.3) → 48.9.
   zweimal lernen.
 - **48.7 setzt `monatsabschluss.mjs` voraus**, das es nur auf dem WP-16-Branch gibt.
 - Danach liegen `daten.mjs` und `speicher.js` exklusiv bei WP-48 (Agent A, wie WP-02). `App.jsx` wird mit dem
-  WP-19-Strang abgestimmt (AGENTS.md, Konfliktzonen).
+  WP-19-Strang abgestimmt.
 
 ### 4.6 Wichtigste Risiken
 

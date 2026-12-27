@@ -179,6 +179,17 @@ describe("Befehlszeile mit Attrappen", () => {
   });
   afterEach(() => rmSync(d, { recursive: true, force: true }));
 
+  it("kein Programmstart über automatische Vorgaben oder relative Pfade", () => {
+    for (const wert of [undefined, "lokal"]) {
+      const cfg = { ...env(), CENTRIC_API_BIN: wert, CENTRIC_CLAUDE_BIN: wert };
+      for (const args of [["pruefen", "--ausfuehren"], ["nutzung", "--abfragen"]]) {
+        expect(main([...args, "--jetzt", String(T)], { env: cfg, stdin: "", aus: () => {} })).toBe(CODE.halt);
+      }
+    }
+    expect(aufrufe()).toEqual([]);
+    expect(existsSync(path.join(d, "wechsel.sperre"))).toBe(false);
+  });
+
   it("Hook-Signal → Trockenlauf empfiehlt, ruft aber nichts auf; die Meldung selbst wird nicht abgelegt", () => {
     expect(lauf(["signal", "--jetzt", String(T - 60)], JSON.stringify(sf(ERSCHOEPFT))).code).toBe(0);
     const abgelegt = readFileSync(path.join(d, "wechsel-signale.jsonl"), "utf8");

@@ -119,9 +119,6 @@
 ## 10. Offene Übermittlungen
 Unverändert. Die beiden Teile (D Nr. 20 ff., Abschnitt 9 ff.) ergänzt du separat.
 
-## 11. Nächste Schritte
-1. Volllauf auswerten. Bei grün den Hauptstand pushen.
-2. `w56/module` mergen, nach dem Opus-Review auch `w57/b3-a5`, jeweils mit Volllauf.
-3. Ich warte auf deine E-8-Rückmeldung. Danach `CENTRIC_ADMIN` entfernen, das Kontrollskript tauschen und den integrierten Stand ausliefern.
-4. Den S-6- und Widerrufbuch-Ablauf in einer kurzen Form für dich vorbereiten (Nr. 3).
-5. Nächster Bericht 13:00 MEZ.
+## 11. Damals offener Stand
+
+Der Volllauf, die Integration von `w56/module` und `w57/b3-a5`, die Rückmeldung zu E-8 sowie die Sicherungsabläufe S-6 und Widerrufbuch standen aus.

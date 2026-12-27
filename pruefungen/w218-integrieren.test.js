@@ -8,10 +8,10 @@ import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 
 const SKRIPT = path.join(import.meta.dirname, "..", "werkzeug", "integrieren.sh");
-const ZIEL = "acc45/steuerung-archiv";
+const ZIEL = "integration/lokal";
 let w, origin, repo, wt, heim;
 // Der Volllauf der Integration führt diese Datei selbst aus: dessen CENTRIC_*-Werte (Ziel, Worktree, Ausnahmen) dürfen hier nicht wirken
-const UMGEBUNG = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("CENTRIC_")));
+const UMGEBUNG = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("CENTRIC_") && !/^GIT_(AUTHOR|COMMITTER)_/.test(k)));
 const g = (cwd, ...a) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@t", ...a], { cwd, encoding: "utf8" }).trim();
 const datei = (cwd, n, t) => { mkdirSync(path.dirname(path.join(cwd, n)), { recursive: true }); writeFileSync(path.join(cwd, n), t); };
 
@@ -44,6 +44,8 @@ beforeEach(() => {
   datei(heim, ".nvm/nvm.sh", KETTE);
   execFileSync("git", ["init", "-q", "--bare", "-b", ZIEL, origin]);
   execFileSync("git", ["clone", "-q", origin, repo]);
+  g(repo, "config", "user.name", "Integrationstest");
+  g(repo, "config", "user.email", "integration@example.invalid");
   g(repo, "checkout", "-q", "-b", ZIEL); datei(repo, "a.txt", "a\n"); datei(repo, ".gitignore", ".werkzeuge/\nnode_modules\n");
   datei(repo, "werkzeug/integrieren.sh", readFileSync(SKRIPT, "utf8")); datei(repo, "pruefungen/x.test.js", "// liest docs\n");
   g(repo, "add", "-A"); g(repo, "commit", "-q", "-m", "basis"); g(repo, "push", "-q", "origin", ZIEL);
@@ -60,7 +62,27 @@ describe("W218 integrieren.sh", () => {
     expect(r.rc, r.out).toBe(0);
     expect(r.zus).toMatch(/INTEGRATION-ENDE rc=0 int-/);
     expect(g(wt, "log", "--oneline", "-1")).toMatch(/Merge feature \(P-1, Review: ja\)/);
+    expect(g(wt, "log", "-1", "--format=%an %ae %cn %ce")).toBe("Integrationstest integration@example.invalid Integrationstest integration@example.invalid");
     expect(remoteZiel()).toBe(vorher);
+  });
+  it("keine automatisch geschätzte Identität beim Merge", () => {
+    const vorher = remoteZiel();
+    g(repo, "config", "--unset", "user.name");
+    g(repo, "config", "--unset", "user.email");
+    const r = lauf(spitze(), { push: true, env: { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
+    expect(r.rc, r.out).toBe(11);
+    expect(r.zus).toContain("Git-Identität fehlt");
+    expect(remoteZiel()).toBe(vorher);
+    expect(existsSync(wt)).toBe(false);
+  });
+  it("kein direkter Push an Netzwerkziele", () => {
+    const vorher = remoteZiel();
+    g(repo, "remote", "set-url", "--push", "origin", "https://example.invalid/projekt.git");
+    const r = lauf(spitze(), { push: true });
+    expect(r.rc, r.out).toBe(2);
+    expect(r.out).toContain("lokales Bare-Repository");
+    expect(remoteZiel()).toBe(vorher);
+    expect(existsSync(wt)).toBe(false);
   });
   it("Erfolg mit --push: Remote steht auf dem Merge-Commit", () => {
     const r = lauf(spitze(), { push: true });

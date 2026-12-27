@@ -245,12 +245,10 @@ Branchenmodule (51,9 %) und Zugang (63,9 %) sind die größten Hebel und hängen
 - Repomix 1.19.0 (gepinnt am 03.12.) wurde nachts nicht genutzt, daher gibt es keinen neuen Messwert.
 - Hallmark wurde nur für die Website genutzt (03.12.). `imagegen.mjs` wurde nicht verwendet.
 
-## 12. Nächste Schritte
+## 12. Damals offene Prüfungen
 
-- Dauer-Worker wieder starten. Nächster Auftrag: P18-10c axe-Probe mit Schalter an und Dateikopf, danach R7/S5 live nachprüfen. Alles ohne Betreiberentscheidung umsetzbar.
-- Punkt 10 (Sicherungsskripte) vorbereiten: Diff und Probelauf. Ausrollen nur, wenn du nicht widersprichst.
-- Nächster Bericht 09:00 MEZ.
+P18-10c, R7/S5 und die Vorprüfung der Sicherungsskripte standen aus.
 
 ## Nachtrag 04.12. ~08:00 MEZ: Berichtigung Mailweg
 
-Der Punkt „IONOS-Postfachpasswort (SMTP 535)“ unter „Unverändert offen“ war veraltet und ist gestrichen. Der Mailweg funktioniert seit 03.12. 09:12 MEZ (Bericht 1017, `funktionen.json` D5). Aktueller Beleg: SMTP-Anmeldeprobe 04.12. ~07:55 MEZ aus dem Produktionscontainer (nur EHLO/AUTH/QUIT, keine Zustellung, keine Werte ausgegeben): AUTH 235. Der veraltete Blocker stand noch in `CENTRIC-STAND.md`, `ENTSCHEIDUNGEN-OFFEN.md` und `LIVEPRUEFLISTE.md`; dort ist er berichtigt.
+Der Punkt „IONOS-Postfachpasswort (SMTP 535)“ unter „Unverändert offen“ war veraltet und ist gestrichen. Der Mailweg funktioniert seit 03.12. 09:12 MEZ (Bericht 1017, `funktionen.json` D5). Aktueller Beleg: SMTP-Anmeldeprobe 04.12. ~07:55 MEZ aus dem Produktionscontainer (nur EHLO/AUTH/QUIT, keine Zustellung, keine Werte ausgegeben): AUTH 235. Die veralteten Einträge wurden berichtigt.

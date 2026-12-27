@@ -7,7 +7,7 @@
 - Alle Ergebnisse sind **dunkel**, das heißt die neuen Schalter sind aus, oder liegen nur im Repository.
 - Das E-8-Bündel ist eingefroren: Tag `e8-buendel-2026-12-05` = `90c04c40`. Es ist unverändert und wurde nicht vergrößert.
 
-**Geprüfter Stand:** `origin/acc45/steuerung-archiv` = `7e930761`. Der letzte Volllauf auf `f1c2dfd8` ist grün (Abschnitt 6). Danach kamen nur Änderungen am Wiederanlaufstand dazu.
+**Geprüfter Stand:** `origin/acc45/steuerung-archiv` = `7e930761`. Der letzte Volllauf auf `f1c2dfd8` ist grün (Abschnitt 6).
 
 ---
 
@@ -83,13 +83,9 @@
 | F12 | Konzept `docs/acc45/KONZEPT-F12-AUSNAHMEWEG.md` (Abschnitt 9). |
 | F18 | Ist-Prüfung `docs/acc45/F18-IST-STAND.md`: **kein Verstoß**, nichts zu beheben. Ein Hinweis bleibt, Frage F38. |
 
-### 4.2 Wiederanlauf bei Kontingenterschöpfung (Ihr Auftrag von heute Vormittag)
+### 4.2 Sitzungsstatus
 
-Eingerichtet ohne neue Werkzeuge:
-- `docs/CENTRIC-STAND.md` hat den Abschnitt „Wiederanlaufstand“. Er wird bei jeder Integration und jedem Bericht gepflegt.
-- `CLAUDE.md` hat den Abschnitt „Kontingenterschöpfung und Wiederanlauf“ mit dem Startsignal **„CENTRIC WAKE UP“** in 10 Schritten. Er funktioniert auch aus einer neuen Sitzung.
-- Die Worker pushen nach jedem Teilschritt; Unfertiges geht als WIP-Commit auf den eigenen Zweig.
-- Die lokale Erinnerung ohne Sitzung ist geprüft, aber **nicht eingerichtet**, siehe F40.
+Eine lokale Erinnerung war geprüft, aber nicht eingerichtet.
 
 ### 4.3 Sicherheit und Datenschutz
 - **Anleitung für Montag:** Sie hat das vollständige Review durchlaufen (siehe D1).
@@ -155,7 +151,7 @@ Einschränkung: Der Wert ist durch den Leerlauf ab ca. 08:25 UTC gedrückt. Für
 
 **Wochenkontingent, getrennt ausgewiesen:** **keine Messwerte.**
 - Die Statuszeile ist projektlokal eingetragen, `centric-kontingent status` meldet aber „Statuszeile nicht aktiv“. Vermutlich greift der Eintrag erst in einer neuen Sitzung.
-- Bis dahin gibt es keine belastbare Wochensteuerung. Ein Kontingentende würde ohne Vorwarnung kommen; dafür ist der Wiederanlauf eingerichtet (4.2).
+- Für das Wochenkontingent fehlte ein belastbarer Messwert.
 - **API:** Modus `abo`, 0,0033 USD verbraucht. Die Grenze von 190 USD und die Reserve von 10 USD sind unberührt.
 
 ---
@@ -188,7 +184,6 @@ Einschränkung: Der Wert ist durch den Leerlauf ab ca. 08:25 UTC gedrückt. Für
 | F37 | F23: Eingefrorenes Ist jenseits der Frist bleibt beim Löschlauf der Leitung, nach einem Restore entfernt das Nachspielen es. | Nur mit `CENTRIC_LOESCHBUCH`; die Daten sind fällig. | nach rechtlicher Prüfung entscheiden |
 | F38 | F18: `brist:`-Zeitstempel auf den Monat vergröbern? | Bei einem einköpfigen Betriebsrat ist er mittelbar einer Person zuzuordnen. Ohne Funktionsverlust möglich. | ja, klein |
 | F39 | GitHub-Repository öffentlich oder privat? | Das Repo ist **öffentlich**. Geheimnisse liegen nicht darin, dafür sorgt die Geheimnis-Prüfung. Die Frage steht in der Roadmap offen. | privat, sobald nichts mehr davon abhängt (z. B. Rohdatei-Download für die Inventur) |
-| F40 | Lokale Wiederanlauf-Erinnerung per Benutzer-crontab auf dem Lenovo einrichten? | Ohne Modellaufruf, nur eine Windows-Meldung. Erreicht Sie nicht auf dem Smartphone. | optional; geringer Nutzen |
 
 **F12 – Ausnahmeweg zur 30-Tage-Regel** (`KONZEPT-F12-AUSNAHMEWEG.md`):
 
@@ -225,7 +220,3 @@ Vorschlag: **(a) + (c)**; (b) nur bei Kundenbedarf. Die Abnahmeunterlage für F8
 - S4-Status bzw. Umklassifizierung R8/R9/R12/S1;
 - Untertitel-Konflikt der Designreferenz;
 - F23 rechtliche Prüfung R-1 bis R-10.
-
----
-
-Nächster Bericht: 15:00 Uhr.

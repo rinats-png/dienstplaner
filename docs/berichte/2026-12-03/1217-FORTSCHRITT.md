@@ -50,7 +50,7 @@ Stand `docs/CENTRIC-FUNKTIONEN.md`, 127 Funktionen:
 - W9-B5/B6: Die zweite Selbstplanungsrunde ist mit klarer Meldung gesperrt. Der Fehler „Ende in der Zukunft“ steht am Feld.
 - P18-10a Lesesicht der Entwürfe (dunkel): Die Schichtverantwortung bekommt statt des Inhaltshashes eine undurchsichtige Marke. Der Inhaltshash hätte ein Erraten fremder Zellen erlaubt.
 
-**Nächste Auslieferung:** Die Integration ist grün, auch der Strukturtest G10, den E-15 rot gemacht hatte. Als Nächstes baue ich das Image aus `acc45`, probe es im Container und stelle um. Danach folgt die Live-Prüfung durch W1.
+**Nächste Auslieferung:** Die Integration ist grün, auch der Strukturtest G10, den E-15 rot gemacht hatte. Imagebau, Containerprobe und Live-Prüfung standen aus.
 
 ## 2. Gesamtfortschritt
 
@@ -231,9 +231,8 @@ Der Cron-Aufruf für diesen Slot kam erst um 12:20 an. Damit es keinen Doppelber
   - Der übermittelte Text endet in Teil D Nr. 20; die Fortsetzung ist angefragt.
 - **Regression in Untersuchung:** Auf acc45 sind 6 Modultests rot (modul-inert, modul-kern-nachtrag2, modul-integritaet-quer, modul-bereichsplan-protokoll); das betrifft auch das live laufende d0c53455. Auf dem W12-Stand 16bcff15 sind sie grün. Die Bisektion läuft. Ob ein Rückweg nötig ist, entscheidet sich nach dem Befund.
 - **Lenovo:** Last 31/25/24 bei 24 Threads, RAM 8,7 von 48 GB belegt, Swap 0, Platte 2 %, 65 Vitest- und 8 Browserprozesse. Die Last ist hoch, aber es wird nicht geswappt.
-  - Entscheidung zur Workerzahl (§8): Es bleiben 14. Die Reviewer W13 und W14 waren zeitweise ohne Reihe, ein weiterer Worker bringt also keinen Nutzen.
+  - Von 14 Workern waren die beiden Reviewer W13 und W14 zeitweise ohne Auftrag.
 - **VPS:** Last 0,03, 1,5 von 7,9 GB belegt, Platte 10 %.
 - **Reviews seit 12:17:**
   - Ohne High: W11 Schritt 4 und Fixes, W12 E6-2 und D-1, W4 E-10 M-1-Rest, W1 L-16, W5 importzyklen.
   - Mit offenem Medium, nicht integriert: W8 E-14 (behoben, Nachprüfung W13), W7 P18-9b-2/-4 (M-9, M-10, M-11) und W5 Mailprobe (M-1).
-- Nächster Bericht: 14:17 MEZ.

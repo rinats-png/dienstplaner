@@ -1,10 +1,9 @@
 # Betreiberentscheidungen E-1 bis E-16 (verbindlich, 03.12.2026)
 
-Quelle: Ergänzung des Betreibers zum Master Operator Mandate vom 03.12.2026 („Verbindliche Betreiberentscheidungen und
+Quelle: Betreiberentscheidungen vom 03.12.2026 („Verbindliche Betreiberentscheidungen und
 Umsetzungsfreigabe“). Für die hier entschiedenen Punkte ist keine weitere allgemeine Freigabe nötig. Die Grenzen zu Sicherheit,
 Datenschutz, irreversiblen Datenänderungen, zusätzlichen Kosten und rechtlichen Freigaben bleiben bestehen.
-Eine getroffene Entscheidung ist noch keine fertige Funktion; der Umsetzungsstand steht in der Tabelle unten und in
-`docs/CENTRIC-STAND.md`.
+Der damalige Umsetzungsstand ist gesondert dokumentiert.
 
 ## Entscheidungen (Kurzfassung, maßgeblich ist der Wortlaut des Betreibers)
 
@@ -33,7 +32,7 @@ Preise und Buchungsbedingungen; konkrete Grenzwerte der Kontowiederherstellung (
 rechtliche Voraussetzungen der P18-Aktivierung (H-32/H-33, 8a); Fachfragen Lohnexport; Betriebsratsrechte und Mitbestimmung;
 rechtliche Freigabe der Rechtstexte; ggf. externer Alarmierungsdienst. Zu jedem Thema wird eine Vorlage mit Optionen und Empfehlung erstellt.
 
-## Umsetzungsstand (Koordinator, fortgeschrieben)
+## Umsetzungsstand am 03.12.2026
 
 Stufen: entschieden → in Umsetzung → implementiert (acc45) → live → live geprüft. Stand 03.12.2026 12:20 MEZ.
 
@@ -61,5 +60,3 @@ Stufen: entschieden → in Umsetzung → implementiert (acc45) → live → live
 **E7-W Kontowiederherstellung über Vertretung:** Entschieden wird der verifizierte Rückruf über einen unabhängig bestätigten, bereits hinterlegten Kontaktweg zu einer tatsächlich berechtigten anderen Person. Keine Selbstfreigabe über ein von der antragstellenden Leitung kontrolliertes Postfach. Ist keine unabhängige Identitätsprüfung möglich, erfolgt keine Freigabe. Folge: Der bisherige Weg „Bestätigungscode an die Vertragsadresse“ (`origin/w17/e7w-nachbesserung`) wird auf den verifizierten Rückruf umgebaut, bevor er integriert wird.
 
 **WR-4 Betreiber-Wiederherstellung:** E-8 bleibt maßgeblich: ein personengebundener Betreiberzugang, sicheres servernahes Offline-Notfallverfahren, keine Umgehung der Zwei-Faktor-Authentifizierung, kein zusätzlicher gewöhnlicher Betreiberzugang allein für diesen Zweck. Soweit eine unabhängige Zweitfreigabe erforderlich bleibt, wird der Weg bis zur Benennung einer geeigneten Stelle gesperrt. WR-4 ist kein pauschaler Blocker für Z10, sofern Betreiberzugänge nachweislich vollständig ausgeschlossen sind und alle übrigen Sicherheitsbedingungen einschließlich des wirksamen Ablösebuchs (`CENTRIC_ABLOESEBUCH=true`) erfüllt sind.
-
-**Berichte:** Heute keine weiteren regulären Berichte. Gebündelter Morgenbericht Fr 04.12.2026 07:00 Europe/Berlin für den Zeitraum seit 18:17; danach alle zwei Stunden zu den ungeraden Stunden. Entwicklung läuft über Nacht im Sparbetrieb weiter (ein Dauer-Worker, höchstens zwei gleichzeitig einschließlich Reviewer).

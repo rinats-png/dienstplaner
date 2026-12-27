@@ -11,7 +11,7 @@ Nach dem WSL-Neustart ist nichts verloren: alle Arbeitsverzeichnisse sauber, kei
 - CI-SCAN-Kommentar (historischer Fund in `a969f45a`), ED-1 Restrisiko vor H6, K2-A/B, B-A2, VARC-1/VARC-2, E-KONTO-Punkte, RECHT-1-Restpunkte (Sitz/Gründungsstand, DSB, Backup-Region, Preise/SLA), BETRIEB-1-Reste (Speicherort, Verschlüsselungsstatus). E-DEPLOY-Einrichtung verschoben.
 
 ## 3. Fortschritt seit dem letzten Bericht
-Wiederanlaufstand aktualisiert; REL-APP-3: Image gebaut und auf dem VPS geprobt, Skript unabhängig geprüft, Browserlauf 209/0; E-DEPLOY-Zweige `edeploy1a/nachzug-2` und `edeploy1a/tor-pr-2` nach Vertraulichkeitsprüfung veröffentlicht (keine PRs); Variante C: Plan und Charakterisierungstest, Review-Auflagen umgesetzt.
+REL-APP-3: Image gebaut und auf dem VPS geprobt, Skript unabhängig geprüft, Browserlauf 209/0; E-DEPLOY-Zweige `edeploy1a/nachzug-2` und `edeploy1a/tor-pr-2` nach Vertraulichkeitsprüfung veröffentlicht (keine PRs); Variante C: Plan und Charakterisierungstest, Review-Auflagen umgesetzt.
 
 ## 4. Pakete
 Integriert: E-KONTO (`e081d1df`). Bereit zur Auslieferung: REL-APP-3. Vorbereitet, nicht integriert: Variante C (`db085be1`), E-DEPLOY-Zweige, WEB-FD-1.
@@ -43,5 +43,5 @@ Woche 16,0 %, Reset Di 15.12. 13:00 (126 h). Rate 0,16 %/h (6 h: 0,0; 24 h: 0,32
 ## 13. 24-Stunden-Erfolgskontrolle (10.12.)
 Erreicht seit 09.12. früh: 106 Commits auf `acc45`, Bündel mit 6 Zweigen plus E-KONTO, N14-REST, CI-SCAN-1 integriert; Release-Kandidat mit Image, Probe und Skript-Review fertig; BETRIEB-1 Datenwiederherstellung nachgewiesen. Produktiv ausgeliefert: ein Release (REL-APP-2, 09.12. morgens). Bremse: ausstehende Betreiberfreigabe, nicht Kapazität.
 
-## 14. Nächste Schritte
-Unabhängige Weiterarbeit trotz offener Freigabe: Variante C (Nachprüfung, dann Integration; M0-Messlauf nachts), Register nachziehen, Nachpflegeliste (I7 H1–H3, WP-19 B-K2, I24 M2/N3–N5, E-KONTO B-N3), WEB-FD-1 mit nächster Website-Auslieferung. Kontrollen 12.12. und 16.12.
+## 14. Offener Stand
+Die offenen Punkte betrafen Variante C (Nachprüfung, Integration und Messlauf M0), I7 H1–H3, WP-19 B-K2, I24 M2/N3–N5, E-KONTO B-N3 und WEB-FD-1.
