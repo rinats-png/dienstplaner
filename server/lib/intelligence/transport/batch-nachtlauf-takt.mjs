@@ -20,10 +20,25 @@
        Rückgaben oder Protokollen.
    ========================================================================== */
 
+import { getStore } from "../../ablage.mjs";
+import { bestandLesen } from "../../bestand.mjs";
 import { betriebstag } from "../../betriebszeit.mjs";
+import { bestandFuerRolle } from "../../rechte.mjs";
+import { kiNotschalterGreift } from "../../schalter.mjs";
 import { gatewayAn, modusAusUmgebung } from "../gateway/schalter.mjs";
+import { sperrlisteBilden } from "../leckpruefung.mjs";
+import { ladeNachtlaufBatchBasis, laufenderKiDispatcher } from "../hilfe/gateway.mjs";
 import { geminiGatePruefen } from "./gemini-server.mjs";
-import { erzeugeBatchNachtlauf, NACHTLAUF_FUNKTIONEN } from "../funktionen/batch-nachtlauf.mjs";
+import {
+  erzeugeBatchNachtlauf,
+  nachtlaufBetriebKey,
+  EINHEIT_MUSTER,
+  NACHTLAUF_FUNKTIONEN,
+  NACHTLAUF_GRENZEN,
+  NACHTLAUF_KENNUNG,
+} from "../funktionen/batch-nachtlauf.mjs";
+
+const NOTSCHALTER_ENV_NAME = "CENTRIC" + "_KI_NOTSCHALTER";
 
 export const KI_NACHTLAUF_SCHALTER_NAME = "CENTRIC_KI_NACHTLAUF_AN";
 export const KI_NACHTLAUF_FUNKTIONEN = NACHTLAUF_FUNKTIONEN;
@@ -48,6 +63,170 @@ export function kiNachtlaufGateOffen(env = process.env) {
   } catch {
     return false;
   }
+}
+
+function globalNotschalterGesperrt(env) {
+  const roh = String(
+    (env && typeof env === "object" && Object.hasOwn(env, NOTSCHALTER_ENV_NAME) ? env[NOTSCHALTER_ENV_NAME] : undefined) ?? "",
+  ).trim();
+  if (roh === "" || roh === "false") return false;
+  const liste = roh.split(/[\s,]+/).filter(Boolean);
+  return !liste.length || !liste.every((e) => /^[^/=]+\/[^/=]+$/.test(e));
+}
+
+function mandantGesperrt(mandant) {
+  return !mandant || typeof mandant !== "object"
+    || typeof mandant.id !== "string" || !mandant.id
+    || mandant.demo === true
+    || mandant.nurSicherung === true
+    || mandant.intelligence === true
+    || mandant.platzhalter === true;
+}
+
+function leererBericht(abbruch) {
+  return Object.freeze({
+    eingeplant: 0,
+    uebersprungen: 0,
+    fertig: 0,
+    offen: 0,
+    aufgegeben: 0,
+    entfallen: 0,
+    abbruch,
+  });
+}
+
+/**
+ * Erzeugt die produktiven, fail-closed Server-Verdrahtungsoptionen für den
+ * nächtlichen Batch-Lauf (F4/F11/F12) ohne Seiteneffekte bei Konstruktion.
+ *
+ * @param {Record<string, string | undefined>} [env]
+ */
+export function erzeugeServerNachtlaufOptionen(env = process.env) {
+  const basisEnv = env && typeof env === "object" && !Array.isArray(env) ? env : process.env;
+  /** @type {Map<string, { raum: string, betrieb: number, mandantId: string }>} */
+  const betriebRefs = new Map();
+
+  async function betriebe(aktEnv = basisEnv) {
+    betriebRefs.clear();
+    if (!kiNachtlaufSchalterAn(aktEnv) || modusAusUmgebung(aktEnv) !== "an"
+      || globalNotschalterGesperrt(aktEnv) || globalNotschalterGesperrt(process.env)) {
+      return [];
+    }
+    const hauptStore = getStore({ name: "centric", consistency: "strong" });
+    let liste;
+    try {
+      liste = await hauptStore.list({ prefix: "kern:" });
+    } catch {
+      return [];
+    }
+    const blobs = liste && Array.isArray(liste.blobs) ? liste.blobs : [];
+    const raeume = [...new Set(blobs.map((b) => String(b && b.key ? b.key : "").slice("kern:".length)).filter(Boolean))];
+    const aus = [];
+    for (const raum of raeume) {
+      if (aus.length >= NACHTLAUF_GRENZEN.betriebeMax) break;
+      let gelesen;
+      try {
+        gelesen = await bestandLesen(hauptStore, raum);
+      } catch {
+        continue;
+      }
+      const bestand = gelesen && gelesen.bestand;
+      if (!bestand || !Array.isArray(bestand.mandanten)) continue;
+      for (let idx = 0; idx < bestand.mandanten.length; idx += 1) {
+        if (aus.length >= NACHTLAUF_GRENZEN.betriebeMax) break;
+        const mandant = bestand.mandanten[idx];
+        if (mandantGesperrt(mandant)) continue;
+        if (kiNotschalterGreift(raum, mandant.id)) continue;
+        const sitzung = Object.freeze({
+          rolle: "leitung",
+          person: NACHTLAUF_KENNUNG,
+          bestand: raum,
+          betrieb: idx,
+        });
+        const sichtBestand = bestandFuerRolle(bestand, sitzung);
+        const sicht = sichtBestand && Array.isArray(sichtBestand.mandanten) ? sichtBestand.mandanten[0] : null;
+        if (!sicht || typeof sicht !== "object") continue;
+        betriebRefs.set(nachtlaufBetriebKey(raum, idx), { raum, betrieb: idx, mandantId: mandant.id });
+        aus.push({ bestand: raum, betrieb: idx, mandant, sicht });
+      }
+    }
+    return aus;
+  }
+
+  async function sperrlisteFuer(einheit) {
+    const m = typeof einheit === "string" ? EINHEIT_MUSTER.exec(einheit) : null;
+    if (!m) return null;
+    const ref = betriebRefs.get(m[3]);
+    if (!ref) return null;
+    if (kiNotschalterGreift(ref.raum, ref.mandantId)) return null;
+    try {
+      const hauptStore = getStore({ name: "centric", consistency: "strong" });
+      const gelesen = await bestandLesen(hauptStore, ref.raum);
+      const mandant = gelesen && gelesen.bestand && Array.isArray(gelesen.bestand.mandanten)
+        ? gelesen.bestand.mandanten[ref.betrieb]
+        : null;
+      if (mandantGesperrt(mandant) || mandant.id !== ref.mandantId) return null;
+      return sperrlisteBilden(mandant, { raum: ref.raum });
+    } catch {
+      return null;
+    }
+  }
+
+  async function neuLesen(b) {
+    if (!b || typeof b.bestand !== "string" || !Number.isInteger(b.betrieb) || b.betrieb < 0) return null;
+    const ref = betriebRefs.get(nachtlaufBetriebKey(b.bestand, b.betrieb));
+    if (!ref || ref.raum !== b.bestand || ref.betrieb !== b.betrieb) return null;
+    if (kiNotschalterGreift(ref.raum, ref.mandantId)) return null;
+    try {
+      const hauptStore = getStore({ name: "centric", consistency: "strong" });
+      const gelesen = await bestandLesen(hauptStore, ref.raum);
+      const mandant = gelesen && gelesen.bestand && Array.isArray(gelesen.bestand.mandanten)
+        ? gelesen.bestand.mandanten[ref.betrieb]
+        : null;
+      if (mandantGesperrt(mandant) || mandant.id !== ref.mandantId) return null;
+      return mandant;
+    } catch {
+      return null;
+    }
+  }
+
+  return Object.freeze({
+    env: basisEnv,
+    betriebe: () => betriebe(basisEnv),
+    sperrlisteFuer,
+    erzeugeNachtlaufFn: ({ env: laufEnv, schalter, prozessSchalter }) => ({
+      async laufen({ heute, betriebe: betriebeFn }) {
+        const aktEnv = laufEnv && typeof laufEnv === "object" && !Array.isArray(laufEnv) ? laufEnv : basisEnv;
+        if (!kiNachtlaufSchalterAn(aktEnv) || !gatewayAn(schalter)
+          || globalNotschalterGesperrt(aktEnv) || globalNotschalterGesperrt(process.env)) {
+          return leererBericht("KI_AUS");
+        }
+        let gateOffen = false;
+        try {
+          gateOffen = geminiGatePruefen(aktEnv).offen === true;
+        } catch {
+          gateOffen = false;
+        }
+        if (!gateOffen) return leererBericht("KI_AUS");
+        const basis = await ladeNachtlaufBatchBasis(aktEnv);
+        const dispatcher = laufenderKiDispatcher();
+        if (!basis || !dispatcher) return leererBericht("KI_AUS");
+        const laufStore = getStore({ name: "centric-ki-lauf", consistency: "strong" });
+        const nachtlauf = erzeugeBatchNachtlauf({
+          dispatcher,
+          limits: basis.limits,
+          kostenMaxJeStufe: basis.kostenMaxJeStufe,
+          funktionenFreigegeben: basis.funktionenFreigegeben,
+          store: laufStore,
+          sperrlisteFuer,
+          schalter,
+          prozessSchalter,
+          neuLesen,
+        });
+        return nachtlauf.laufen({ heute, betriebe: betriebeFn });
+      },
+    }),
+  });
 }
 
 function uebersprungen(grund, ok = true) {
@@ -144,7 +323,7 @@ export function erzeugeBatchNachtlaufTakt(optionen = {}) {
       const nl = optionen.erzeugeNachtlaufFn({ env, schalter, prozessSchalter, heute });
       return nl && typeof nl.laufen === "function" ? nl : null;
     }
-    if (optionen.nachtlaufOptionen && typeof optionen.nachtlaufOptionen === "object") {
+    if (optionen.nachtlaufOptionen && typeof optionen.nachtlaufOptionen === "object" && !Array.isArray(optionen.nachtlaufOptionen)) {
       return erzeugeBatchNachtlauf({ ...optionen.nachtlaufOptionen, schalter, prozessSchalter });
     }
     return null;
@@ -284,7 +463,7 @@ export function erzeugeBatchNachtlaufTakt(optionen = {}) {
     return Boolean(
       (optionen.nachtlauf && typeof optionen.nachtlauf.laufen === "function")
       || typeof optionen.erzeugeNachtlaufFn === "function"
-      || (optionen.nachtlaufOptionen && typeof optionen.nachtlaufOptionen === "object"),
+      || (optionen.nachtlaufOptionen && typeof optionen.nachtlaufOptionen === "object" && !Array.isArray(optionen.nachtlaufOptionen)),
     );
   }
 
@@ -312,7 +491,18 @@ const LAUFENDE_INSTANZ_DRAINS = new Set();
 /** Startet den globalen Nachtlauf-Takt nur bei `CENTRIC_KI_NACHTLAUF_AN === "1"` (idempotent). */
 export function batchNachtlaufTaktStarten(optionen = {}) {
   if (STANDARD_TAKT) return STANDARD_TAKT.starten();
-  const takt = erzeugeBatchNachtlaufTakt(optionen);
+  const opt = optionen && typeof optionen === "object" && !Array.isArray(optionen) ? optionen : {};
+  const env = typeof opt.envFn === "function"
+    ? (opt.envFn() || {})
+    : (opt.env && typeof opt.env === "object" ? opt.env : process.env);
+  if (!kiNachtlaufSchalterAn(env)) return false;
+  const hatVerdrahtung = opt.betriebe !== undefined
+    || opt.nachtlauf !== undefined
+    || opt.erzeugeNachtlaufFn !== undefined
+    || opt.nachtlaufOptionen !== undefined;
+  if (!hatVerdrahtung && (globalNotschalterGesperrt(env) || globalNotschalterGesperrt(process.env))) return false;
+  const wirksam = hatVerdrahtung ? opt : { ...erzeugeServerNachtlaufOptionen(env), ...opt };
+  const takt = erzeugeBatchNachtlaufTakt(wirksam);
   const gestartet = takt.starten();
   if (gestartet) STANDARD_TAKT = takt;
   return gestartet;
