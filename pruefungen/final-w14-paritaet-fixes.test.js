@@ -23,7 +23,7 @@ import {
 } from "../server/lib/sepa-mandat.mjs";
 import { LOHNARTEN_STD } from "../server/lib/lohnrechnung.mjs";
 import { MEHRARBEIT_ANNAHMEN_HINWEIS } from "../server/lib/lohnarten.mjs";
-import { datevCSV } from "../src/lib/fachlogik.js";
+import { datevCSV, lohnausgabeText } from "../src/lib/fachlogik.js";
 import { lohnSchalterSetzen } from "../src/lib/lohn-schalter.js";
 
 const SYNTH_GL_IBAN = "DE89370400440532013000";
@@ -357,13 +357,47 @@ describe("final-w14 Nachbesetzung: K02, B04, SEPA pain.008.001.08, B05, P05/A-6"
     })).toThrow(/ganze Zahl/);
   });
 
-  it("P05/A-6: Lohnart 1200 ist eindeutig als vorläufiger Kontostand gekennzeichnet ohne automatische Auszahlung (+ datevCSV Zuwachs/Quoting)", () => {
+  it("P05/A-6: Lohnart 1200 ist in Anzeige/Blatt eindeutig als vorläufiger Kontostand gekennzeichnet ohne automatische Auszahlung (+ P07 Freeze-Kompatibilität & datevCSV Zuwachs/Quoting)", () => {
     expect(LOHNARTEN_STD.mehrarbeit).toEqual({
       nr: "1200",
-      text: "Mehrarbeit (Kontostand, vorläufig)",
+      text: "Mehrarbeit",
     });
     expect(MEHRARBEIT_ANNAHMEN_HINWEIS).toContain("Kontostand, vorläufig");
     expect(MEHRARBEIT_ANNAHMEN_HINWEIS).toContain("keine automatische Auszahlung eines Monatswerts");
+
+    const mStd = {
+      id: "m-csv-std",
+      name: "SYNTH Kontostand",
+      einstellungen: { bundesland: "BE", kontobeginn: "2026-11-01" },
+      einheiten: [{ id: "e1", name: "Team" }],
+      dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 0, faktor: 1, form: "regel" }],
+      personen: [{
+        id: "p1",
+        personalnummer: "1001",
+        vorname: "Ada",
+        nachname: "Test",
+        rolle: "mitarbeiter",
+        status: "aktiv",
+        eintritt: "2026-01-01",
+        wochenstunden: 0,
+        stundenuebertrag: 0,
+        zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e1" }],
+      }],
+      abweichungen: { "p1|2026-11-01": "F" },
+      erfassung: { "p1|2026-11-01": { start: "06:00", ende: "14:00", pause: 0, bestaetigt: true } },
+      abwesenheiten: [],
+      anfragen: [],
+      lohnarten: { ...LOHNARTEN_STD },
+      monatsabschluss: {},
+    };
+    expect(lohnausgabeText(mStd, "2026-11")).toContain("Mehrarbeit (Kontostand, vorläufig)");
+    const mStdZuw = { ...mStd, lohnarten: { ...LOHNARTEN_STD, mehrarbeit: { ...LOHNARTEN_STD.mehrarbeit, form: "zuwachs" } } };
+    lohnSchalterSetzen({ mehrarbeitWahl: true });
+    try {
+      expect(lohnausgabeText(mStdZuw, "2026-11")).toContain("Mehrarbeit (Zuwachs, vorläufig)");
+    } finally {
+      lohnSchalterSetzen({});
+    }
 
     const mZuw = {
       id: "m-csv-zuw",

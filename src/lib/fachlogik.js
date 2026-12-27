@@ -4950,9 +4950,9 @@ export function lohnausgabeText(m, ym) {
     if (String(l.nr) !== ma) continue;
     const txt = String(l.text);
     if (zuw) {
-      l.text = /\bKontostand\b/.test(txt) ? txt.replace(/\bKontostand\b/, "Zuwachs") : (/\bZuwachs\b/.test(txt) ? txt : `${txt} (Zuwachs)`);
+      l.text = /\bKontostand\b/.test(txt) ? txt.replace(/\bKontostand\b/, "Zuwachs") : (/\bZuwachs\b/.test(txt) ? txt : `${txt} (Zuwachs, vorläufig)`);
     } else {
-      l.text = /\bZuwachs\b/.test(txt) ? txt.replace(/\bZuwachs\b/, "Kontostand") : (/\bKontostand\b/.test(txt) ? txt : `${txt} (Kontostand)`);
+      l.text = /\bZuwachs\b/.test(txt) ? txt.replace(/\bZuwachs\b/, "Kontostand") : (/\bKontostand\b/.test(txt) ? txt : `${txt} (Kontostand, vorläufig)`);
     }
   }
   return [

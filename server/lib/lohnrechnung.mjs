@@ -233,7 +233,7 @@ export const LOHNARTEN_STD = {
   samstag: { nr: "1430", text: "Samstagszuschlag" },
   bereitschaft: { nr: "1500", text: "Bereitschaftsdienst" },
   ruf: { nr: "1510", text: "Rufbereitschaft" },
-  mehrarbeit: { nr: "1200", text: "Mehrarbeit (Kontostand, vorläufig)" },
+  mehrarbeit: { nr: "1200", text: "Mehrarbeit" },
 };
 
 /**
