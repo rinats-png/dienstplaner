@@ -3133,7 +3133,7 @@ async function behandeln(req, context, ctx) {
            übernimmt sie für unveränderte Scherben (gelesen: jetzt). Der Teilweg schreibt mit dem eben gelesenen Stand
            (etag = jetzt.stand) und liest kein zweites Mal: kein Lesecache, keine Kopie des ganzen Bestands. */
         const jetzt = waehle ? await bestandLesenAuswahlStreng(store, s.bestand, (k) => (cWahl = waehle(k)))
-          : await bestandLesenStreng(store, s.bestand, { segmente: true, ...(teilweg ? { merken: false, geteilt: true } : {}) });
+          : await bestandLesenStreng(store, s.bestand, { segmente: true, ...(teilweg ? { merken: false } : {}) });
         if (c && (!jetzt || !cWahl)) return { stufe1: (waehle && waehle.grund) || "lesen" };
         /* W128 (TEILPUT-STUFE2.md, Variante A): An jeder Phasengrenze der Kette die Ereignisschleife freigeben
            (lib/nachgeben.mjs) — andere Betriebe im Prozess warten nicht mehr auf den ganzen Block. Am Ergebnis ändert das

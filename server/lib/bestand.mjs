@@ -446,9 +446,12 @@ export const journalSchluessel = JOURNAL;
 const pruefsummeVon = (schritte) => createHash("sha256").update(JSON.stringify(schritte)).digest("hex");
 
 const VOR_ETAGS = new WeakMap();
-/** W30: JSON + 32-Hex-Abdruck je nachweislich tief eingefrorenem Kern (WeakMap, max 12 MB JSON). */
+/** W30/ID-85: JSON + 32-Hex-Abdruck je nachweislich tief eingefrorenem Kern (WeakMap).
+    Obergrenze als konservative UTF-16-Byte-Abschätzung (`json.length * 2`), gekoppelt an `geteiltGrenzeBytes()` (max. 24 MB). */
 const KERN_JSON_CACHE = new WeakMap();
-const KERN_JSON_CACHE_MAX = 12 * 1024 * 1024;
+const KERN_JSON_CACHE_BYTES_MAX = 24 * 1024 * 1024;
+const kernJsonPasst = (json) => typeof json === "string"
+  && json.length * 2 <= Math.min(KERN_JSON_CACHE_BYTES_MAX, Math.floor(geteiltGrenzeBytes()));
 const HASH_STUECK_ZEICHEN = 131072;
 
 /**
@@ -480,7 +483,7 @@ function wertStrukturGleich(a, b, tiefe = 0, budget = { n: 20000 }) {
 }
 
 /** W30/ID-85: Kanonisiert einen strukturell identischen Kern auf den tief eingefrorenen gespeicherten Kern
-    und nutzt/befüllt KERN_JSON_CACHE (WeakMap, max 12 MB JSON). Fail-closed bei jedem Unterschied. */
+    und nutzt/befüllt KERN_JSON_CACHE (WeakMap, Byte-Deckel über kernJsonPasst). Fail-closed bei jedem Unterschied. */
 function kernVorbereiten(kernNeu, kernAlt) {
   if (kernNeu !== kernAlt && istTiefGefroren(kernAlt) && wertStrukturGleich(kernNeu, kernAlt)) {
     kernNeu = kernAlt;
@@ -489,7 +492,7 @@ function kernVorbereiten(kernNeu, kernAlt) {
   if (kernCache) return { kern: kernNeu, json: kernCache.json, abd: kernCache.abd };
   const json = JSON.stringify(kernNeu);
   const abd = createHash("sha256").update(json ?? "undefined").digest("hex").slice(0, 32);
-  if (istTiefGefroren(kernNeu) && typeof json === "string" && json.length <= KERN_JSON_CACHE_MAX) {
+  if (istTiefGefroren(kernNeu) && kernJsonPasst(json)) {
     KERN_JSON_CACHE.set(kernNeu, { json, abd });
   }
   return { kern: kernNeu, json, abd };
@@ -698,7 +701,7 @@ async function begrenztGleichzeitig(liste, arbeit) {
     mitEtag (WP-48.6): je Scherbe zusätzlich der ETag der Ablage (derselbe Inhalt wie get). */
 async function rohLesen(store, raum, versuch, kritisch, mitEtag = false, nurKern = false, geteiltKern = false) {
   const kern = await kritisch("Kern",
-    () => store.getWithMetadata(kernSchluessel(raum), geteiltKern ? GETEILT_LESEN : { type: "json" }));
+    () => store.getWithMetadata(kernSchluessel(raum), geteiltKern && nurKern ? GETEILT_LESEN : { type: "json" }));
   const alt = kern ? null : await kritisch("Altbestand",
     () => store.getWithMetadata(ALT(raum), { type: "json" }));
   /** @type {Map<string, any>} */
@@ -747,7 +750,7 @@ async function lesen(store, raum, streng, opt = {}) {
   /* WP-48.6: Abdrücke merken nur im strengen Lesen, auf Wunsch und mit eingeschalteter Kette. */
   /* Nur der Kern (bestandKernLesenStreng): keine Scherben, kein Lesecache, keine Abdrücke; vom Journal nur der Kern. */
   const nurKern = opt.nurKern === true;
-  const geteiltKern = !!((nurKern || opt.segmente) && opt.geteilt === true && ketteAn() && store && typeof store.getWithMetadata === "function");
+  const geteiltKern = !!(nurKern && opt.geteilt === true && ketteAn() && store && typeof store.getWithMetadata === "function");
   const segmente = !nurKern && !!(streng && opt.segmente && ketteAn() && store && typeof store.getWithMetadata === "function");
   const merken = !nurKern && !(ketteAn() && opt.merken === false);
   const ohneScherben = (r) => (nurKern ? { ...r, scherben: new Map() } : r);

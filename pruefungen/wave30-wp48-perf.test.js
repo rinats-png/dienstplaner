@@ -34,6 +34,7 @@ import path from "node:path";
 import { zerlegen, kernSchluessel } from "../server/lib/scherben.mjs";
 import { istTiefGefroren } from "../server/lib/nachgeben.mjs";
 import { pruefeGestalt } from "../server/lib/gestalt.mjs";
+import { personalnummerVerlaufVoll, FRUEHERE_NUMMERN, FRUEHERE_MAX } from "../server/lib/personalnummer.mjs";
 
 const G = Object.freeze({ type: "json", geteilt: true });
 
@@ -292,5 +293,140 @@ describe("Wave-30 WP-48.9: bestand.mjs kern canonicalization & gestalt.mjs depth
     const bad = structuredClone(probeBestand({ personen: 2, monate: 1 }));
     bad.mandanten[0].personen[0].zugehoerigkeit[0].einheitId = "x".repeat(100_001);
     expect(pruefeGestalt(bad)?.ok).toBe(false);
+  });
+
+  it("handles Teil-PUT with archived dienstart, mindest:null, bedarf:null, and foreign mandant without personen (P1 regression)", async () => {
+    const prevTeil = process.env.CENTRIC_TEILSPEICHERUNG;
+    const prevInkr = process.env.CENTRIC_TEILPUT_INKREMENTELL;
+    process.env.CENTRIC_TEILSPEICHERUNG = "true";
+    delete process.env.CENTRIC_TEILPUT_INKREMENTELL;
+    try {
+      const store = A.getStore({ name: "centric", consistency: "strong" });
+      const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+      const daten = (await import("../server/funktionen/daten.mjs")).default;
+      const raum = "r-w30-p1-reg";
+      const b = probeBestand({ personen: 3, monate: 1 });
+      b.mandanten[0].einheiten = [{ id: "e1", name: "WB 1", bedarf: null }];
+      b.mandanten[0].dienstarten = [
+        { id: "F", name: "Früh", start: "06:00", ende: "14:00", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } },
+        { id: "ALT", name: "Alt", start: "10:00", ende: "18:00", mindest: null, archiviert: true, archivVerlauf: [] },
+      ];
+      // Foreign mandant without `personen`
+      b.mandanten.push({ id: "m-fremd", name: "Fremd" });
+      await B.bestandSchreiben(store, raum, b, { durch: "Init" });
+      const { token } = await sitzungAnlegen({
+        bestand: raum, name: "L", rolle: "leitung", person: "p1", betrieb: 0, mandantId: "m-w30", einheit: null,
+      }, 3600 * 1000);
+      const req = async (pfad, methode, rumpf, ipSuffix) => {
+        const text = rumpf === undefined ? undefined : JSON.stringify(rumpf);
+        const res = await daten(new Request(`http://127.0.0.1:3000/api/${pfad}`, {
+          method: methode,
+          headers: {
+            host: "127.0.0.1:3000", origin: "http://127.0.0.1:3000", "content-type": "application/json",
+            "x-forwarded-for": `10.1.2.${ipSuffix}`, authorization: `Bearer ${token}`,
+            ...(text ? { "content-length": String(Buffer.byteLength(text)) } : {}),
+          },
+          ...(text ? { body: text } : {}),
+        }), {});
+        return { status: res.status, daten: await res.json() };
+      };
+      const g = await req("bestand", "GET", undefined, 1);
+      expect(g.status).toBe(200);
+      const k = "p2|2026-01-02";
+      const altWert = g.daten.bestand.mandanten[0].abweichungen[k] ?? null;
+      const p = await req("bestand/teile", "POST", {
+        format: 1, epoche: g.daten.teile.epoche,
+        zellen: [{ feld: "abweichungen", k, alt: altWert, neu: altWert === "F" ? null : "F" }],
+      }, 2);
+      expect(p.status).toBe(200);
+      const nach = await B.bestandLesen(store, raum);
+      expect(nach.bestand.mandanten[0].einheiten[0].bedarf).toBeUndefined();
+      expect(nach.bestand.mandanten[0].dienstarten[1].mindest).toBeNull();
+      expect(nach.bestand.mandanten[0].dienstarten[1].archiviert).toBe(true);
+      expect(nach.bestand.mandanten[1].id).toBe("m-fremd");
+      expect(nach.bestand.mandanten[1].name).toBe("Fremd");
+      expect(nach.bestand.mandanten[1].personen).toBeUndefined();
+    } finally {
+      if (prevTeil === undefined) delete process.env.CENTRIC_TEILSPEICHERUNG; else process.env.CENTRIC_TEILSPEICHERUNG = prevTeil;
+      if (prevInkr === undefined) delete process.env.CENTRIC_TEILPUT_INKREMENTELL; else process.env.CENTRIC_TEILPUT_INKREMENTELL = prevInkr;
+    }
+  });
+
+  it("reuses KERN_JSON_CACHE in bestandSchreiben and respects personalnummerVerlaufVoll duplicate/missing/empty semantics", async () => {
+    const store = A.getStore({ name: "w30bs", consistency: "strong" });
+    const raum = "r-w30-bs-cache";
+    const basis = probeBestand({ personen: 4, monate: 1 });
+    await B.bestandSchreiben(store, raum, basis, { durch: "Init" });
+
+    let kernStringifyCalls = 0;
+    const origStringify = JSON.stringify;
+    JSON.stringify = function (val, ...rest) {
+      if (val && typeof val === "object" && !Array.isArray(val) && Array.isArray(val.mandanten) && val.betreiber?.name === "W30-Betreiber") {
+        kernStringifyCalls++;
+      }
+      return origStringify.call(this, val, ...rest);
+    };
+    try {
+      for (let i = 0; i < 3; i++) {
+        const g = await B.bestandLesenStreng(store, raum, { segmente: true, merken: false });
+        const neu = structuredClone(g.bestand);
+        neu.mandanten[0].abweichungen["p1|2026-01-02"] = i % 2 === 0 ? "N" : "F";
+        const r = await B.bestandSchreiben(store, raum, neu, { erwarteterStand: g.stand, durch: "W30BS", gelesen: g });
+        expect(r.ok).toBe(true);
+      }
+    } finally {
+      JSON.stringify = origStringify;
+    }
+    // 1st call populates KERN_JSON_CACHE; 2nd and 3rd reuse cached kern JSON & abd.kern
+    expect(kernStringifyCalls).toBe(1);
+
+    // Byte-cap respect: when geteiltGrenzeBytes() is tiny on a fresh room, KERN_JSON_CACHE does not cache oversized JSON
+    A.geteiltLeeren();
+    A.GETEILT.grenzeBytes = 10;
+    const raumCap = "r-w30-bs-cap";
+    await B.bestandSchreiben(store, raumCap, basis, { durch: "Init" });
+    kernStringifyCalls = 0;
+    const origStringify2 = JSON.stringify;
+    JSON.stringify = function (val, ...rest) {
+      if (val && typeof val === "object" && !Array.isArray(val) && Array.isArray(val.mandanten) && val.betreiber?.name === "W30-Betreiber") {
+        kernStringifyCalls++;
+      }
+      return origStringify2.call(this, val, ...rest);
+    };
+    try {
+      for (let i = 0; i < 2; i++) {
+        const g = await B.bestandLesenStreng(store, raumCap, { segmente: true, merken: false });
+        const neu = structuredClone(g.bestand);
+        neu.mandanten[0].abweichungen["p1|2026-01-02"] = i % 2 === 0 ? "N" : "F";
+        await B.bestandSchreiben(store, raumCap, neu, { erwarteterStand: g.stand, durch: "W30Cap", gelesen: g });
+      }
+    } finally {
+      JSON.stringify = origStringify2;
+      A.GETEILT.grenzeBytes = null;
+    }
+    // Uncached because json.length * 2 > geteiltGrenzeBytes(): 1 stringify per write (2 total) via kernVorbereiten
+    expect(kernStringifyCalls).toBe(2);
+
+    // personalnummerVerlaufVoll: empty personen, duplicate ids (first match wins), missing ids
+    const volleListe = Array.from({ length: FRUEHERE_MAX }, (_, i) => `OLD${i}`);
+    expect(personalnummerVerlaufVoll(
+      { mandanten: [{ id: "m1", personen: [] }] },
+      { mandanten: [{ id: "m1", personen: [] }] },
+    )).toBeNull();
+    // Duplicate id: first entry is NOT full, second IS full -> first match wins -> null
+    expect(personalnummerVerlaufVoll(
+      { mandanten: [{ id: "m1", personen: [{ id: "p1", personalnummer: "A1" }, { id: "p1", personalnummer: "A1", [FRUEHERE_NUMMERN]: volleListe }] }] },
+      { mandanten: [{ id: "m1", personen: [{ id: "p1", personalnummer: "B2" }] }] },
+    )).toBeNull();
+    // Duplicate id: first entry IS full -> blocks with { mandantId, personId }
+    expect(personalnummerVerlaufVoll(
+      { mandanten: [{ id: "m1", personen: [{ id: "p1", personalnummer: "A1", [FRUEHERE_NUMMERN]: volleListe }, { id: "p1", personalnummer: "A1" }] }] },
+      { mandanten: [{ id: "m1", personen: [{ id: "p1", personalnummer: "B2" }] }] },
+    )).toEqual({ mandantId: "m1", personId: "p1" });
+    // Missing id (undefined) matches string "undefined" consistently with String(y.id) === String(x.id)
+    expect(personalnummerVerlaufVoll(
+      { mandanten: [{ id: "m1", personen: [{ personalnummer: "A1", [FRUEHERE_NUMMERN]: volleListe }] }] },
+      { mandanten: [{ id: "m1", personen: [{ personalnummer: "B2" }] }] },
+    )).toEqual({ mandantId: "m1", personId: undefined });
   });
 });

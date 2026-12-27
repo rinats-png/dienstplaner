@@ -144,9 +144,9 @@ export function personalnummerVerlaufVoll(alt, neu, serverAnonym = null) {
     if (objekt(x) && !altMd.has(x.id)) altMd.set(x.id, x);
   }
   for (const m of neu.mandanten) {
-    if (!objekt(m) || !Array.isArray(m.personen)) continue;
+    if (!objekt(m) || !Array.isArray(m.personen) || !m.personen.length) continue;
     const a = altMd.get(m.id);
-    if (!a || !Array.isArray(a.personen)) continue;
+    if (!a || !Array.isArray(a.personen) || !a.personen.length) continue;
     const vorher = new Map();
     for (const y of a.personen) {
       if (!objekt(y)) continue;
