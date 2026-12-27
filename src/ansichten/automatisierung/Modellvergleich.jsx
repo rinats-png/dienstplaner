@@ -35,6 +35,7 @@ function istValideF8Erklaerung(e) {
   return !!(e
     && typeof e === "object"
     && e.verfuegbar === true
+    && e.quelle === "gemini"
     && typeof e.text === "string"
     && e.text.trim().length > 0
     && e.kennzeichnung
@@ -469,11 +470,13 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
         <section
           className="karte-still p0-karte"
           data-funktion="F8"
-          aria-label="Schichtmodell-Analyse (ohne KI)"
+          aria-label={f8Erklaerung ? "Schichtmodell-Analyse (deterministisch, mit KI-Entwurf)" : "Schichtmodell-Analyse (ohne KI)"}
         >
           <div className="p0-kopf">
             <div className="p0-titelgruppe">
-              <h3 className="p0-titel">Schichtmodell-Analyse (deterministisch, ohne KI)</h3>
+              <h3 className="p0-titel">
+                {f8Erklaerung ? "Schichtmodell-Analyse (deterministisch, mit KI-Entwurf)" : "Schichtmodell-Analyse (deterministisch, ohne KI)"}
+              </h3>
               <p className="p0-unter">
                 Stichtag {f8Analyse.stichtag} · Zyklus {f8Analyse.zyklusTage} Tage
                 {typeof f8Analyse.betrachteteTage === "number" ? ` · betrachtet: ${f8Analyse.betrachteteTage} Tage` : ""}
@@ -537,9 +540,9 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
 
           {f8Erklaerung && (
             <section
-              className="p0-einlass"
+              className="p0-einlass p0-auto-entwurf"
               aria-label="KI-Entwurf (nicht veröffentlicht)"
-              data-f8-erklaerung="gemini"
+              data-f8-erklaerung={f8Erklaerung.quelle}
             >
               <div className="p0-auto-pills">
                 <Pill tone="warn" size="sm">KI-Entwurf · nicht veröffentlicht</Pill>
@@ -547,7 +550,7 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
                   {f8Erklaerung.kennzeichnung.geprueft === true ? "geprüft" : "ungeprüft"}
                 </Pill>
               </div>
-              <p className="p0-hinweis">{f8Erklaerung.text.trim()}</p>
+              <p className="p0-hinweis p0-auto-entwurf-text">{f8Erklaerung.text.trim()}</p>
             </section>
           )}
 

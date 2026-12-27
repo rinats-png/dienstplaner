@@ -2,6 +2,7 @@
    in src/ansichten/automatisierung/Modellvergleich.jsx (54-F8).
    Kein jsdom im Repository: Hook-Ersatz analog pruefungen/modellvergleich-uebernahme.test.js. */
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const RT = vi.hoisted(() => ({ i: 0, slots: [], wartend: [], aufraeumen: [] }));
 vi.mock("react", async (original) => {
@@ -297,13 +298,13 @@ describe("W-OP-69: Deterministische F8-Schichtmodell-Analyse in Modellvergleich"
     expect(u.f8Karte()).toBeNull();
   });
 
-  it("rendert validierte KI-Erklärung (54-F8) gekennzeichnet und escaped; weist ungültige Kennzeichnung ab", async () => {
+  it("rendert validierte KI-Erklärung (54-F8) gekennzeichnet und HTML-escaped; weist ungültige Felder fail-closed ab", async () => {
     const mitKi = {
       ...F8_OK_ANTWORT,
       erklaerung: {
         verfuegbar: true,
         quelle: "gemini",
-        text: "<script>alert(1)</script> Zyklus weist 1 Rückwärtswechsel auf.",
+        text: "<script>void(0)</script> Zyklus weist 1 Rückwärtswechsel auf.",
         kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
         saetze: F8_OK_ANTWORT.bewertung,
       },
@@ -313,31 +314,68 @@ describe("W-OP-69: Deterministische F8-Schichtmodell-Analyse in Modellvergleich"
     try {
       uOk.rendere();
       await uOk.warte();
-      const ki = finde(uOk.f8Karte(), (n) => n.props["data-f8-erklaerung"] === "gemini")[0];
+      const karte = uOk.f8Karte();
+      expect(karte.props["aria-label"]).toBe("Schichtmodell-Analyse (deterministisch, mit KI-Entwurf)");
+      expect(textVon(karte)).toContain("Schichtmodell-Analyse (deterministisch, mit KI-Entwurf)");
+      expect(textVon(karte)).not.toContain("deterministisch, ohne KI");
+
+      const ki = finde(karte, (n) => n.props["data-f8-erklaerung"] === "gemini")[0];
       expect(ki).toBeTruthy();
-      const t = textVon(ki);
-      expect(t).toContain("KI-Entwurf · nicht veröffentlicht");
-      expect(t).toContain("geprüft");
-      expect(t).toContain("Zyklus weist 1 Rückwärtswechsel auf.");
+      expect(ki.props.className).toContain("p0-auto-entwurf");
+      expect(finde(ki, (n) => n.props.dangerouslySetInnerHTML !== undefined)).toHaveLength(0);
+      const pNode = finde(ki, (n) => n.type === "p" && typeof n.props.className === "string" && n.props.className.includes("p0-auto-entwurf-text"))[0];
+      expect(pNode).toBeTruthy();
+      expect(typeof pNode.props.children).toBe("string");
+
+      const html = renderToStaticMarkup(ki);
+      expect(html).toContain("KI-Entwurf · nicht veröffentlicht");
+      expect(html).toContain("geprüft");
+      expect(html).toContain("&lt;script&gt;void(0)&lt;/script&gt; Zyklus weist 1 Rückwärtswechsel auf.");
+      expect(html).not.toContain("<script>");
     } finally {
       uOk.unmount();
     }
 
-    for (const badKz of [
-      { kiGestuetzt: true, entwurf: true, veroeffentlicht: true, geprueft: true },
-      { kiGestuetzt: false, entwurf: true, veroeffentlicht: false, geprueft: true },
-      { kiGestuetzt: true, entwurf: false, veroeffentlicht: false, geprueft: true },
-    ]) {
-      vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(jsonAntwort({
-        ...F8_OK_ANTWORT,
-        erklaerung: { verfuegbar: true, quelle: "gemini", text: "DarfNichtErscheinen", kennzeichnung: badKz },
-      }))));
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(jsonAntwort({
+      ...F8_OK_ANTWORT,
+      erklaerung: {
+        verfuegbar: true,
+        quelle: "gemini",
+        text: "Vorläufiger Hinweis.",
+        kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: false },
+      },
+    }))));
+    const uUngepr = aufbau(erstelleSitz({ rolle: "leitung" }));
+    try {
+      uUngepr.rendere();
+      await uUngepr.warte();
+      const ki = finde(uUngepr.f8Karte(), (n) => n.props["data-f8-erklaerung"] === "gemini")[0];
+      expect(ki).toBeTruthy();
+      expect(textVon(ki)).toContain("ungeprüft");
+      expect(textVon(ki)).toContain("Vorläufiger Hinweis.");
+    } finally {
+      uUngepr.unmount();
+    }
+
+    const ungueltigeErklaerungen = [
+      { verfuegbar: false, quelle: "gemini", text: "DarfNichtErscheinen", kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true } },
+      { verfuegbar: true, quelle: "fremd", text: "DarfNichtErscheinen", kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true } },
+      { verfuegbar: true, quelle: "gemini", text: "   ", kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true } },
+      { verfuegbar: true, quelle: "gemini", text: "DarfNichtErscheinen", kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: true, geprueft: true } },
+      { verfuegbar: true, quelle: "gemini", text: "DarfNichtErscheinen", kennzeichnung: { kiGestuetzt: false, entwurf: true, veroeffentlicht: false, geprueft: true } },
+      { verfuegbar: true, quelle: "gemini", text: "DarfNichtErscheinen", kennzeichnung: { kiGestuetzt: true, entwurf: false, veroeffentlicht: false, geprueft: true } },
+    ];
+    for (const erklaerung of ungueltigeErklaerungen) {
+      vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(jsonAntwort({ ...F8_OK_ANTWORT, erklaerung }))));
       const uBad = aufbau(erstelleSitz({ rolle: "leitung" }));
       try {
         uBad.rendere();
         await uBad.warte();
-        expect(finde(uBad.f8Karte(), (n) => n.props["data-f8-erklaerung"] === "gemini")).toHaveLength(0);
-        expect(textVon(uBad.f8Karte())).not.toContain("DarfNichtErscheinen");
+        const karte = uBad.f8Karte();
+        expect(karte.props["aria-label"]).toBe("Schichtmodell-Analyse (ohne KI)");
+        expect(textVon(karte)).toContain("deterministisch, ohne KI");
+        expect(finde(karte, (n) => n.props["data-f8-erklaerung"] !== undefined)).toHaveLength(0);
+        expect(textVon(karte)).not.toContain("DarfNichtErscheinen");
       } finally {
         uBad.unmount();
       }

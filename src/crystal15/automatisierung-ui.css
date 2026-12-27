@@ -435,6 +435,16 @@ html[data-v4-app] .p0-zeile-aktion .btn,
   overflow-wrap: anywhere;
 }
 
+.p0-auto-entwurf {
+  display: grid;
+  gap: 10px;
+}
+
+.p0-auto-entwurf-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .p0-hinweis {
   font-size: 12.5px;
   line-height: 1.45;

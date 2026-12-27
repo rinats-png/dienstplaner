@@ -305,6 +305,28 @@ describe("W02a 54-F12 · Fail-closed Gates (ohne Live-Gates zu verändern)", () 
       expect(best.data.leitstandNachtlauf, `${label} GET /api/bestand`).toBeUndefined();
     }
 
+    // Einzelflags auf GET /api/bestand: F11 nur F11, F4 nur F4 (Leitung), Planer erhält niemals F4.
+    schalterSetzen();
+    await B.bestandSchreiben(store, "raum-a", { version: 9, mandanten: [baueBetrieb("m-a1", kiSteuerungAn(["F11"]), "Alpha"), mA2] }, { durch: "Wave32F11" });
+    const nurF11Lt = await getApi("/api/bestand", tokens.ltA1);
+    expect(nurF11Lt.data.leitstandNachtlauf).toBeUndefined();
+    expect(nurF11Lt.data.leitstandNachtlaufF11).toBe(true);
+    expect(nurF11Lt.data.leitstandNachtlaufF4).toBeUndefined();
+    const nurF11Pl = await getApi("/api/bestand", tokens.plA1);
+    expect(nurF11Pl.data.leitstandNachtlauf).toBeUndefined();
+    expect(nurF11Pl.data.leitstandNachtlaufF11).toBe(true);
+    expect(nurF11Pl.data.leitstandNachtlaufF4).toBeUndefined();
+
+    await B.bestandSchreiben(store, "raum-a", { version: 9, mandanten: [baueBetrieb("m-a1", kiSteuerungAn(["F4"]), "Alpha"), mA2] }, { durch: "Wave32F4" });
+    const nurF4Lt = await getApi("/api/bestand", tokens.ltA1);
+    expect(nurF4Lt.data.leitstandNachtlauf).toBeUndefined();
+    expect(nurF4Lt.data.leitstandNachtlaufF11).toBeUndefined();
+    expect(nurF4Lt.data.leitstandNachtlaufF4).toBe(true);
+    const nurF4Pl = await getApi("/api/bestand", tokens.plA1);
+    expect(nurF4Pl.data.leitstandNachtlauf).toBeUndefined();
+    expect(nurF4Pl.data.leitstandNachtlaufF11).toBeUndefined();
+    expect(nurF4Pl.data.leitstandNachtlaufF4).toBeUndefined();
+
     // Mit offenem Gate (und weiterhin AUS-stehenden Live-Gates!) meldet GET /api/bestand leitstandNachtlauf: true
     schalterSetzen();
     expect(process.env.CENTRIC_KI_ANBIETER_LIVE).toBeUndefined();
@@ -562,15 +584,107 @@ describe("W02a 54-F12 · Crystal-1.5-UI & Client-Helper", () => {
     expect(ltAlleHtml).toContain('data-nachtlauf-funktion="F12"');
     expect(ltAlleHtml).toContain('data-nachtlauf-funktion="F11"');
     expect(ltAlleHtml).toContain('data-nachtlauf-funktion="F4"');
+    expect(ltAlleHtml).toContain("F12-Entwurf laden");
+    expect(ltAlleHtml).not.toContain('aria-pressed="true"');
     const plAlleHtml = renderToStaticMarkup(h(LeitstandHinweise, { sitz: sitz("planer") }));
     expect(plAlleHtml).toContain('data-nachtlauf-funktion="F12"');
     expect(plAlleHtml).toContain('data-nachtlauf-funktion="F11"');
     expect(plAlleHtml).not.toContain('data-nachtlauf-funktion="F4"');
+    // Planer darf fremdes F4-nachtlaufStart auch bei gesetztem Flag nicht anzeigen
+    const plF4StartHtml = renderToStaticMarkup(h(LeitstandHinweise, {
+      sitz: sitz("planer"),
+      nachtlaufStart: {
+        status: "geladen",
+        ergebnis: {
+          tag: TAG_NEU,
+          funktion: "F4",
+          antwort: { text: "NurFuerLeitung" },
+          kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
+        },
+      },
+    }));
+    expect(plF4StartHtml).not.toContain("NurFuerLeitung");
+    expect(plF4StartHtml).toContain("kein gespeicherter KI-Entwurf");
     auswertungSchalterSetzen({ leitstandHinweise: true, leitstandNachtlaufF11: true });
     const nurF11Html = renderToStaticMarkup(h(LeitstandHinweise, { sitz: sitz("planer") }));
     expect(nurF11Html).toContain("F11 · Frühwarnungen");
     expect(nurF11Html).toContain('data-nachtlauf-funktion="F11"');
     expect(nurF11Html).not.toContain('data-nachtlauf-funktion="F12"');
+  });
+
+  it("Klick auf F11- und F4-Knopf ruft api.leitstandNachtlauf mit der jeweiligen Funktion auf", async () => {
+    const slots = [];
+    let idx = 0;
+    vi.resetModules();
+    vi.doMock("react", async (original) => {
+      const R = /** @type {any} */ (await original());
+      return {
+        ...R,
+        useState: (init) => {
+          const i = idx++;
+          if (!(i in slots)) slots[i] = typeof init === "function" ? init() : init;
+          return [slots[i], (v) => { slots[i] = typeof v === "function" ? v(slots[i]) : v; }];
+        },
+      };
+    });
+    const erweitere = (n) => {
+      if (!n || typeof n !== "object") return n;
+      if (Array.isArray(n)) return n.map(erweitere);
+      if (typeof n.type === "function" && !["Btn", "Pill", "Card", "Field", "Inp"].includes(n.type.name)) {
+        return erweitere(n.type(n.props));
+      }
+      if (n.props && n.props.children !== undefined) {
+        return { ...n, props: { ...n.props, children: erweitere(n.props.children) } };
+      }
+      return n;
+    };
+    const findeElement = (n, test, aus = []) => {
+      if (!n || typeof n !== "object") return aus;
+      if (Array.isArray(n)) { n.forEach((x) => findeElement(x, test, aus)); return aus; }
+      if (n.props) {
+        if (test(n)) aus.push(n);
+        findeElement(n.props.children, test, aus);
+      }
+      return aus;
+    };
+    try {
+      const { LeitstandHinweise: LH } = await import("../src/komponenten/leitstand-hinweise.jsx");
+      const { auswertungSchalterSetzen: setSchalter } = await import("../src/lib/auswertung-schalter.js");
+      setSchalter({ leitstandHinweise: true, leitstandNachtlauf: true, leitstandNachtlaufF11: true, leitstandNachtlaufF4: true });
+      const api = {
+        leitstandHinweise: vi.fn(),
+        leitstandNachtlauf: vi.fn(async ({ funktion }) => ({
+          ok: true,
+          ergebnis: {
+            tag: TAG_NEU,
+            funktion,
+            antwort: { text: `Entwurf ${funktion}` },
+            kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
+          },
+        })),
+      };
+      const rendere = () => { idx = 0; return erweitere(LH({ sitz: sitz("leitung"), api })); };
+      let baum = rendere();
+      const btnF11 = findeElement(baum, (n) => n.props && n.props["data-nachtlauf-funktion"] === "F11")[0];
+      expect(btnF11).toBeTruthy();
+      expect(btnF11.props["aria-pressed"]).toBe(false);
+      await btnF11.props.onClick();
+      expect(api.leitstandNachtlauf).toHaveBeenLastCalledWith({ funktion: "F11" });
+
+      baum = rendere();
+      const btnF4 = findeElement(baum, (n) => n.props && n.props["data-nachtlauf-funktion"] === "F4")[0];
+      expect(btnF4).toBeTruthy();
+      await btnF4.props.onClick();
+      expect(api.leitstandNachtlauf).toHaveBeenLastCalledWith({ funktion: "F4" });
+      baum = rendere();
+      const btnF4Nach = findeElement(baum, (n) => n.props && n.props["data-nachtlauf-funktion"] === "F4")[0];
+      expect(btnF4Nach.props["aria-pressed"]).toBe(true);
+      const box = findeElement(baum, (n) => n.props && n.props["data-nachtlauf-entwurf"] === "vorhanden")[0];
+      expect(box).toBeTruthy();
+    } finally {
+      vi.doUnmock("react");
+      vi.resetModules();
+    }
   });
 
   it("Client-Helper ruft GET /api/leitstand-hinweise mit no-store auf und reicht Status/Code durch", async () => {
