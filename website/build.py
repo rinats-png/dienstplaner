@@ -541,8 +541,12 @@ PAKETE = [
     dict(id="reinigung", name="Reinigung", kurz="Geplantes Branchenpaket für Objekt- und Gebäudereinigung."),
     dict(id="veranstaltung", name="Veranstaltung", kurz="Geplantes Branchenpaket für Event- und Veranstaltungsdienstleister."),
     dict(id="freizeit_sport", name="Freizeit und Sport", kurz="Geplantes Branchenpaket für Freizeit-, Bäder- und Sportbetriebe."),
-    dict(id="ambulante_pflege", name="Ambulante Pflege", kurz="Tourenplanung (ohne Patienten-Klardaten), Pflegequalifikationen, Geteilte Dienste, Fachkraftquote und Übergabeprotokoll."),
-    dict(id="logistik", name="Logistik", kurz="Lager- und Verladewellenplanung, Anlagenbindung, Maschinenqualifikationen und Kontischichtmodelle."),
+    dict(id="ambulante_pflege", name="Ambulante Pflege",
+         kurz="Schicht-/Tourenrahmenplanung ohne Patienten-Klardaten (Versorgungsgebiete, Zeitfenster, Fahrzeitpuffer, Sollbesetzung, Pflichtqualifikationen), "
+              "Pflegequalifikationen, Geteilte Dienste, Fachkraftquote (betrieblich konfigurierbar) und Übergabeprotokoll."),
+    dict(id="logistik", name="Logistik",
+         kurz="Lager- und Verladewellenplanung, Anlagenbindung, Maschinenqualifikationen und Kontischichtmodelle "
+              "(manuelle Tachograf-Prüfung nach VO (EG) Nr. 561/2006 / FPersV im Kern; keine automatische &gt; 2,5 t-Geltungsbereichsprüfung)."),
     dict(id="transport_verkehr", name="Transport und Verkehr", kurz="Geplantes Branchenpaket für Transport- und Verkehrsbetriebe."),
     dict(id="werk_objektschutz", name="Werk- und Objektschutz", kurz="Revierkontrolle & Werkschutz, objektbezogene Posten, Wachbuch und Objektbericht."),
     dict(id="komplexe_wechselschicht", name="Komplexe Wechselschicht", kurz="Komplexe Wechselschichtmodelle, Kontischichtmodelle, Bereitschaftsdienst und Rotationen."),
@@ -2945,7 +2949,8 @@ Kostenpflichtige Online-Buchung ist derzeit deaktiviert; Jahresvorauszahlung und
 <h2>§ 5 Laufzeit und Kündigung</h2>
 <p>Unbestimmte Zeit, Kündigung in Textform ein Monat zum Monatsende (nach Jahresvorauszahlung
 monatliche Fortsetzung). Außerordentliche Kündigung sowie zwingende Rechte nach dem EU Data
-Act (VO (EU) 2023/2854), soweit anwendbar, bleiben unberührt.</p>
+Act (VO (EU) 2023/2854), soweit anwendbar, bleiben unberührt.
+[Entwurfshinweis: Vertragslaufzeit und Kündigungsfrist unterliegen der abschließenden Festlegung B-17 vor Vertragsaufnahme]</p>
 
 <h2>§ 6 Verfügbarkeit</h2>
 <p>Verfügbarkeit und Wartung werden im Einzelvertrag vereinbart. Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet. Keine RPO-/RTO-Zusage.</p>
