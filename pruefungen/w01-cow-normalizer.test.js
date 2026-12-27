@@ -2,6 +2,7 @@
    W01 CoW-Normalisierer — Regressionstests für tief eingefrorenen kern.data
    (insb. CENTRIC_TEILPUT_INKREMENTELL=true / bestandLesenAuswahlStreng)
    ========================================================================== */
+// zeit-ok: Reiner CoW-Strukturtest mit festen ISO-Zeitstempeln; keine Systemuhr im Prüfwert.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

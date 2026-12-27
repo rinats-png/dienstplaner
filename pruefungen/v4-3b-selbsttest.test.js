@@ -134,9 +134,12 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  Zweiundzwanzigste bewusste Abweichung (Wave-25Z / Z-ROLLOVER-2027-A, 27.12.2026): Brandenburg (BB) Ostersonntag und
  *  Pfingstsonntag nach § 2 Abs. 1 FTG Brandenburg in feiertage() (+2 Zeilen, 7871 → 7873, zeilenMehr 98 → 100);
  *  Prüfsumme 31297764… → 689cafd2….
+ *  Dreiundzwanzigste bewusste Abweichung (PR #911, W02-A5 + W13-HYGIENE, 27.12.2026): imDienstImMonat für P05/A-5 Variante A
+ *  sowie Farbabgleich #017070 → #1D4ED8 in leererMandant (0 neue Zeilen, 7873, zeilenMehr 100 bleibt, 77 Hex-Literale unverändert);
+ *  Prüfsumme 689cafd2… → a8012f71….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "689cafd2e625b757df0564cb7f62d92a4b487d16e32fcba93d76e8ca96ecf3c5", zeilenMehr: 100 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "a8012f71eff25b07297c0692f67a83c081a0641a6c771bafb54ab66c704919ec", zeilenMehr: 100 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */

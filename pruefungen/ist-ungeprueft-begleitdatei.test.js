@@ -130,9 +130,11 @@ describe.each(WEGE)("%s", (name, aus, csvSoll, nameSoll) => {
 
   it("jede genannte Person steht in der CSV, übrige werden nur gezählt", () => {
     const { m, tage } = grund();
-    /* p3 ist im Zuschlagsexport nicht enthalten (Austritt vor dem 28.) und in der Lohnausgabe ohne Zeile. */
-    const x = { ...mitErfassung(m, [[`p2|${tage("p2")[0]}`, AUTO], [`p3|${tage("p3")[0]}`, AUTO]]),
+    /* Historischer Alt-Freeze (vor P05/A-5, i=0) für p3 (Austritt 20.10.): eingefrorener Tag zählt ungeprüft, CSV enthält p3 nicht. */
+    const offen = { ...mitErfassung(m, [[`p2|${tage("p2")[0]}`, AUTO], [`p3|${tage("p3")[0]}`, AUTO]]),
       personen: m.personen.map((p) => (p.id === "p3" ? { ...p, austritt: "2026-10-20" } : p)) };
+    const x = zu(offen);
+    x.istEingefroren = { ...x.istEingefroren, [`p3|${OKT}`]: { ...x.istEingefroren[`p3|${OKT}`], i: 0 } };
     lauf(() => aus(kontext(x)));
     const [begleit, csv] = DATEIEN;
     const p3 = person(x, "p3");
