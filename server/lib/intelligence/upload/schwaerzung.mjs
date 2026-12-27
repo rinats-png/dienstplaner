@@ -307,27 +307,9 @@ function schwaerzeEinenText(roh, regeln, zust, kategorien) {
     return m;
   };
 
-  for (let i = 0; i < regeln.musterListe.length; i += 1) {
-    const r = regeln.musterListe[i];
-    r.re.lastIndex = 0;
-    text = text.replace(r.re, () => {
-      kategorien.klarnamen += 1;
-      return personPlatzhalter(r.schluessel);
-    });
-  }
-  for (let i = 0; i < regeln.pnrMuster.length; i += 1) {
-    const r = regeln.pnrMuster[i];
-    r.re.lastIndex = 0;
-    text = text.replace(r.re, () => {
-      kategorien.personalnummer += 1;
-      return pnrPlatzhalter(r.nr);
-    });
-  }
-  PNR_LABEL_MUSTER.lastIndex = 0;
-  text = text.replace(PNR_LABEL_MUSTER, (_, label, wert) => {
-    kategorien.personalnummer += 1;
-    return `${label}: ${pnrPlatzhalter(String(wert))}`;
-  });
+  /* Strukturierte Kennungen (E-Mail, IBAN, Telefon) VOR Namen/PNR ersetzen, damit
+     ein Einzel-Nachname wie "Beispiel" in anna@beispiel.de nicht zu anna@[PERSON-1].de
+     zerstört wird und PNR-Ziffern keine IBAN-/Telefonnummern aufbrechen. */
   EMAIL_MUSTER.lastIndex = 0;
   text = text.replace(EMAIL_MUSTER, () => {
     kategorien.email += 1;
@@ -349,6 +331,27 @@ function schwaerzeEinenText(roh, regeln, zust, kategorien) {
   text = text.replace(TEL_NAT_MUSTER, () => {
     kategorien.telefon += 1;
     return "[TELEFON]";
+  });
+  for (let i = 0; i < regeln.musterListe.length; i += 1) {
+    const r = regeln.musterListe[i];
+    r.re.lastIndex = 0;
+    text = text.replace(r.re, () => {
+      kategorien.klarnamen += 1;
+      return personPlatzhalter(r.schluessel);
+    });
+  }
+  for (let i = 0; i < regeln.pnrMuster.length; i += 1) {
+    const r = regeln.pnrMuster[i];
+    r.re.lastIndex = 0;
+    text = text.replace(r.re, () => {
+      kategorien.personalnummer += 1;
+      return pnrPlatzhalter(r.nr);
+    });
+  }
+  PNR_LABEL_MUSTER.lastIndex = 0;
+  text = text.replace(PNR_LABEL_MUSTER, (_, label, wert) => {
+    kategorien.personalnummer += 1;
+    return `${label}: ${pnrPlatzhalter(String(wert))}`;
   });
   return { text, gekuerzt };
 }

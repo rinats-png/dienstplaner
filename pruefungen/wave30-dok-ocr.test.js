@@ -339,7 +339,10 @@ describe("Wave 30 (3): PII-Schwärzungs-Kantenfälle (58)", () => {
     );
     expect(vorschau.angewandt).toBe(true);
     expect(vorschau.vorschauZeilen.join("\n")).toContain("[PERSON-1]");
+    expect(vorschau.vorschauZeilen.join("\n")).toContain("[EMAIL]");
+    expect(vorschau.kategorien.email).toBe(1);
     expect(vorschau.vorschauZeilen.join("\n")).not.toContain("Anna Beispiel");
+    expect(vorschau.vorschauZeilen.join("\n")).not.toContain("anna@");
     expect(vorschau.vorschauZeilen.join("\n")).not.toContain("anna@beispiel.de");
   });
 });
