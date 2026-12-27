@@ -289,6 +289,13 @@ const tagGueltig = (t) => {
   const d = new Date(`${t}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 };
+const isoZeitGueltig = (ts) => (
+  typeof ts === "string"
+  && ts.length <= 40
+  && ISO_ZEIT_RE.test(ts)
+  && tagGueltig(ts.slice(0, 10))
+  && Number.isFinite(Date.parse(ts))
+);
 const tagPlusEins = (t) => {
   if (!tagGueltig(t)) return null;
   const ms = Date.parse(`${t}T00:00:00Z`) + 86400000;
@@ -2383,6 +2390,15 @@ export function erkenneRegelwerkKonflikte(regelwerk, mandant = null, opt = {}) {
     pruefeFeldGeltung("pausenUndRuhezeit", regelwerk.pausenUndRuhezeit);
     pruefeFeldGeltung("rufbereitschaft", regelwerk.rufbereitschaft);
     pruefeFeldGeltung("ausgleich", regelwerk.ausgleich);
+    if (Array.isArray(regelwerk.bereitschaftsdienstStufen)) {
+      for (const s of regelwerk.bereitschaftsdienstStufen) {
+        if (!istObjekt(s)) continue;
+        pruefeFeldGeltung(`bereitschaftsdienstStufen.${String(s.stufe || "?")}`, s);
+      }
+    }
+    if (istObjekt(regelwerk.qualifikationS34a) && istObjekt(regelwerk.qualifikationS34a.pruefungAktivieren)) {
+      pruefeFeldGeltung("qualifikationS34a", { pruefungAktivieren: regelwerk.qualifikationS34a.pruefungAktivieren });
+    }
   }
 
   /* Stichtagsprüfung (z. B. Jahreswechsel 2026 -> 2027) */
@@ -2647,9 +2663,12 @@ const betrieblicheFundstelle = (feld) => (vollText(feld?.fundstelle) ? feld.fund
 
 /**
  * Erzeugt Regelobjekte kompatibel zu `server/lib/regelbaukasten-erweitert.mjs`.
- * Gesetzliche ArbZG-Grenzen sind immer aktiv (`verified`, `recht`); betriebliche
- * Zusatzwerte sind vorläufig (`provisional`, höchstens `hinweis`) und dürfen
+ * Gesetzliche ArbZG-Grenzen (§§ 3–5 und § 11) sind immer aktiv (`verified`, `recht`);
+ * betriebliche Zusatzwerte sind vorläufig (`provisional`, höchstens `hinweis`) und dürfen
  * niemals in die sperrenden `-ARBZG-*`-Regeln eingerechnet werden.
+ * Hinweis: Die kalenderübergreifende Vollprüfung nach § 11 ArbZG (Ersatzruhetage,
+ * Jahres-Sonntagsbilanz) erfolgt über `server/lib/regelwerk.mjs` (`ersatzruhetage`,
+ * `FREIE_SONNTAGE_MIN`, `ERSATZ_TAGE_SONNTAG`, `ERSATZ_TAGE_FEIERTAG`).
  * @param {any} regelwerk
  */
 export function erzeugeBaukastenRegeln(regelwerk) {
@@ -2720,6 +2739,48 @@ export function erzeugeBaukastenRegeln(regelwerk) {
       hoechsteStufe: "recht",
       folge: "bestaetigung",
       parameter: { groesse: "Pause ab 9 h in Minuten", mindestens: arbzgPause9h },
+    },
+    {
+      id: `${idPraefix}-ARBZG-ERSATZRUHETAG-SONNTAG`,
+      bezeichnung: "Ersatzruhetag für Sonntagsbeschäftigung",
+      typ: "grenzregel",
+      ebene: "bund",
+      quelle: "ArbZG",
+      fundstelle: "§ 11 Abs. 3 Satz 1",
+      gueltigAb: null,
+      gueltigBis: null,
+      pruefstatus: "verified",
+      hoechsteStufe: "recht",
+      folge: "bestaetigung",
+      parameter: { groesse: "Ersatzruhetag Sonntag in Tagen", hoechstens: ARBZG_HARTE_GRENZEN.ersatzruhetagSonntagTage },
+    },
+    {
+      id: `${idPraefix}-ARBZG-ERSATZRUHETAG-FEIERTAG`,
+      bezeichnung: "Ersatzruhetag für Feiertagsbeschäftigung",
+      typ: "grenzregel",
+      ebene: "bund",
+      quelle: "ArbZG",
+      fundstelle: "§ 11 Abs. 3 Satz 2",
+      gueltigAb: null,
+      gueltigBis: null,
+      pruefstatus: "verified",
+      hoechsteStufe: "recht",
+      folge: "bestaetigung",
+      parameter: { groesse: "Ersatzruhetag Feiertag in Wochen", hoechstens: ARBZG_HARTE_GRENZEN.ersatzruhetagFeiertagWochen },
+    },
+    {
+      id: `${idPraefix}-ARBZG-SONNTAGE-FREI`,
+      bezeichnung: "Beschäftigungsfreie Sonntage im Jahr",
+      typ: "grenzregel",
+      ebene: "bund",
+      quelle: "ArbZG",
+      fundstelle: "§ 11 Abs. 1",
+      gueltigAb: null,
+      gueltigBis: null,
+      pruefstatus: "verified",
+      hoechsteStufe: "recht",
+      folge: "bestaetigung",
+      parameter: { groesse: "Beschäftigungsfreie Sonntage im Jahr", mindestens: ARBZG_HARTE_GRENZEN.mindestSonntageFreiImJahr },
     },
   ];
 
@@ -2929,7 +2990,7 @@ export function pruefePflegePersonalquoteS113c(regelwerk, kontext = {}) {
   const pflegeNiveaus = Array.isArray(k.pflegeNiveaus)
     ? k.pflegeNiveaus
     : (Array.isArray(mandant.pflegeNiveaus) ? mandant.pflegeNiveaus : []);
-  const heute = typeof k.heute === "string" ? k.heute : (typeof k.stichtag === "string" ? k.stichtag : undefined);
+  const heute = typeof k.stichtag === "string" ? k.stichtag : (typeof k.heute === "string" ? k.heute : undefined);
 
   const bewertung = bewertePebemEinheit(einheitBasis, {
     fassung,
@@ -2955,6 +3016,9 @@ export function pruefePflegePersonalquoteS113c(regelwerk, kontext = {}) {
  *   ruhezeitStunden?: number,
  *   schichtStunden?: number,
  *   pausenMinuten?: number,
+ *   ersatzruhetagSonntagTage?: number | null,
+ *   ersatzruhetagFeiertagWochen?: number | null,
+ *   mindestSonntageFreiImJahr?: number | null,
  *   tage?: Record<string, string>,
  *   von?: string,
  *   bis?: string,
@@ -2991,6 +3055,12 @@ export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
   const ruhezeitStunden = leseZahl("ruhezeitStunden", k.ruhezeitStunden);
   const schichtStunden = leseZahl("schichtStunden", k.schichtStunden);
   const pausenMin = leseZahl("pausenMinuten", k.pausenMinuten);
+  const hatS11Sonntag = Object.prototype.hasOwnProperty.call(k, "ersatzruhetagSonntagTage") && k.ersatzruhetagSonntagTage !== undefined;
+  const hatS11Feiertag = Object.prototype.hasOwnProperty.call(k, "ersatzruhetagFeiertagWochen") && k.ersatzruhetagFeiertagWochen !== undefined;
+  const hatS11SonntageFrei = Object.prototype.hasOwnProperty.call(k, "mindestSonntageFreiImJahr") && k.mindestSonntageFreiImJahr !== undefined;
+  const ersatzruhetagSonntagTage = hatS11Sonntag ? leseZahl("ersatzruhetagSonntagTage", k.ersatzruhetagSonntagTage) : undefined;
+  const ersatzruhetagFeiertagWochen = hatS11Feiertag ? leseZahl("ersatzruhetagFeiertagWochen", k.ersatzruhetagFeiertagWochen) : undefined;
+  const mindestSonntageFreiImJahr = hatS11SonntageFrei ? leseZahl("mindestSonntageFreiImJahr", k.mindestSonntageFreiImJahr) : undefined;
   const rohDatum = k.stichtag !== undefined && k.stichtag !== null ? k.stichtag : (k.heute !== undefined && k.heute !== null ? k.heute : undefined);
   let datum;
   if (rohDatum !== undefined) {
@@ -3019,6 +3089,9 @@ export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
       wert: schichtStunden !== undefined && schichtStunden > 9 ? pausenMin : (schichtStunden !== undefined ? minPause9h : undefined),
       datum,
     },
+    [`${idPraefix}-ARBZG-ERSATZRUHETAG-SONNTAG`]: { wert: ersatzruhetagSonntagTage, datum },
+    [`${idPraefix}-ARBZG-ERSATZRUHETAG-FEIERTAG`]: { wert: ersatzruhetagFeiertagWochen, datum },
+    [`${idPraefix}-ARBZG-SONNTAGE-FREI`]: { wert: mindestSonntageFreiImJahr, datum },
     [`${idPraefix}-BETRIEB-RUHEZEIT`]: { wert: ruhezeitStunden, datum },
     [`${idPraefix}-BETRIEB-SCHICHTDAUER`]: { wert: schichtStunden, datum },
     [`${idPraefix}-BETRIEB-PAUSE-6H`]: {
@@ -3041,26 +3114,39 @@ export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
     },
   };
 
-  /* Bei gesetzten nachtKlassen/frei die Musterregel exakt auf den Kontext zuschneiden. */
-  const angepassteRegeln = regeln.map((r) => {
-    if (r.id === `${idPraefix}-NACHTFOLGE` && (Array.isArray(k.nachtKlassen) || typeof k.frei === "string")) {
-      return {
-        ...r,
-        parameter: {
-          ...r.parameter,
-          ...(Array.isArray(k.nachtKlassen) && k.nachtKlassen.length ? { klassen: k.nachtKlassen } : {}),
-          ...(typeof k.frei === "string" && k.frei ? { frei: k.frei } : {}),
-        },
-      };
-    }
-    return r;
-  });
+  /* § 11 ArbZG-Regeln (Mehrwochen-/Jahreszeitraum) werden hier nur geprüft,
+     wenn die entsprechenden Zeitraum-Kennzahlen im Kontext übergeben wurden;
+     andernfalls übernimmt server/lib/regelwerk.mjs die kalenderübergreifende Prüfung.
+     Bei gesetzten nachtKlassen/frei wird die Musterregel auf den Kontext zugeschnitten. */
+  const s11Aktiv = new Map([
+    [`${idPraefix}-ARBZG-ERSATZRUHETAG-SONNTAG`, hatS11Sonntag],
+    [`${idPraefix}-ARBZG-ERSATZRUHETAG-FEIERTAG`, hatS11Feiertag],
+    [`${idPraefix}-ARBZG-SONNTAGE-FREI`, hatS11SonntageFrei],
+  ]);
+  const angepassteRegeln = regeln
+    .filter((r) => !s11Aktiv.has(r.id) || s11Aktiv.get(r.id) === true)
+    .map((r) => {
+      if (r.id === `${idPraefix}-NACHTFOLGE` && (Array.isArray(k.nachtKlassen) || typeof k.frei === "string")) {
+        return {
+          ...r,
+          parameter: {
+            ...r.parameter,
+            ...(Array.isArray(k.nachtKlassen) && k.nachtKlassen.length ? { klassen: k.nachtKlassen } : {}),
+            ...(typeof k.frei === "string" && k.frei ? { frei: k.frei } : {}),
+          },
+        };
+      }
+      return r;
+    });
 
   const arbzgRegelIds = new Set([
     `${idPraefix}-ARBZG-RUHEZEIT`,
     `${idPraefix}-ARBZG-SCHICHTDAUER`,
     `${idPraefix}-ARBZG-PAUSE-6H`,
     `${idPraefix}-ARBZG-PAUSE-9H`,
+    `${idPraefix}-ARBZG-ERSATZRUHETAG-SONNTAG`,
+    `${idPraefix}-ARBZG-ERSATZRUHETAG-FEIERTAG`,
+    `${idPraefix}-ARBZG-SONNTAGE-FREI`,
   ]);
 
   const lauf = regelsatzPruefen(angepassteRegeln, regelKontexte);
@@ -3090,6 +3176,7 @@ export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
   }
 
   const pflegeEinheit = istObjekt(k.pebem) ? k.pebem : (istObjekt(k.pflegeEinheit) ? k.pflegeEinheit : null);
+  const pebemDatum = datum ?? rohDatum;
   const pebemPruefung = pflegeEinheit
     ? pruefePflegePersonalquoteS113c(regelwerk, {
       einheit: pflegeEinheit,
@@ -3097,8 +3184,8 @@ export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
       qualifikationen: k.qualifikationen,
       pflegeNiveaus: k.pflegeNiveaus,
       mandant: k.mandant,
-      heute: k.heute,
-      stichtag: k.stichtag,
+      heute: pebemDatum,
+      stichtag: pebemDatum,
     })
     : null;
 
@@ -3177,7 +3264,7 @@ export function berechneRegelwerkPruefsumme(regelwerk) {
  * @returns {{ ok: true, json: string, pruefsumme: string, paket: object } | { ok: false, code: string, fehler: string[] }}
  */
 export function exportiereBranchenregelwerk(regelwerk, { exportiertAm = null } = {}) {
-  if (exportiertAm !== null && exportiertAm !== undefined && (typeof exportiertAm !== "string" || exportiertAm.length > 40 || !ISO_ZEIT_RE.test(exportiertAm))) {
+  if (exportiertAm !== null && exportiertAm !== undefined && !isoZeitGueltig(exportiertAm)) {
     return { ok: false, code: "ZEITSTEMPEL_UNGUELTIG", fehler: ["exportiertAm muss ein gültiger ISO-Zeitstempel oder null sein."] };
   }
   const val = validiereBranchenregelwerk(regelwerk);
@@ -3280,7 +3367,7 @@ export function importiereBranchenregelwerk(eingabe, { maxBytes = MAX_IMPORT_BYT
   if (roh.schemaVersion !== BRANCHENREGELWERK_SCHEMA_VERSION) {
     return { ok: false, code: "SCHEMA_VERSION_UNGUELTIG", fehler: [`Nicht unterstützte Schema-Version (erwartet: ${BRANCHENREGELWERK_SCHEMA_VERSION}).`] };
   }
-  if (roh.exportiertAm !== null && roh.exportiertAm !== undefined && (typeof roh.exportiertAm !== "string" || roh.exportiertAm.length > 40 || !ISO_ZEIT_RE.test(roh.exportiertAm))) {
+  if (roh.exportiertAm !== null && roh.exportiertAm !== undefined && !isoZeitGueltig(roh.exportiertAm)) {
     return { ok: false, code: "ZEITSTEMPEL_UNGUELTIG", fehler: ["exportiertAm muss ein gültiger ISO-Zeitstempel oder null sein."] };
   }
   if (typeof roh.pruefsumme !== "string" || !HEX64_RE.test(roh.pruefsumme)) {
@@ -3507,7 +3594,7 @@ function bereinigeInneresRegelwerkFuerBetriebsrat(rw) {
           } else if (pk === "stand" || pk === "gueltigVon" || pk === "gueltigBis") {
             pbAus[pk] = tagGueltig(pv) ? pv : null;
           } else if (pk === "geprueftAm") {
-            pbAus.geprueftAm = tagGueltig(pv) || (typeof pv === "string" && ISO_ZEIT_RE.test(pv) && tagGueltig(pv.slice(0, 10))) ? pv : null;
+            pbAus.geprueftAm = tagGueltig(pv) || isoZeitGueltig(pv) ? pv : null;
           } else if (pk === "pebemVersion" || pk === "quelle" || pk === "fundstelle" || pk === "hinweis") {
             pbAus[pk] = typeof pv === "string" && !enthaeltPersonenmerkmal(pv) ? pv : null;
           }

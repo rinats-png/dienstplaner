@@ -90,16 +90,49 @@ const freiOpt = (p, r) => {
   return p.frei;
 };
 
-/** Gemeinsamer Kopf: Regel holen, Wirkung/Gültigkeit prüfen, Zeitraum lesen. */
+/** Gemeinsamer Kopf: Regel holen, Wirkung/Gültigkeit prüfen, Zeitraum lesen.
+ *  Ohne expliziten `stichtag`/`datum` wird ein Zeitraum, der `gueltigAb` oder
+ *  `gueltigBis` überlappt, an den Geltungsgrenzen geschnitten (definite
+ *  Verstöße bleiben „verletzt“, sonst fail-closed „offen“). */
 function kopf(regelOderId, typ, kontext) {
   const r = holeRegel(regelOderId, typ);
   const k = istObjekt(kontext) ? kontext : {};
-  const nein = anwendung(r, k.stichtag || k.datum || k.bis);
-  if (nein) return { nein };
+  let effKontext = k;
+  let grenzUeberlappung = null;
+  const zeitraumRegel = typ === "musterregel" || typ === "blockregel" || typ === "wunschregel";
+  const rAb = r && istTag(r.gueltigAb) ? r.gueltigAb : null;
+  const rBis = r && istTag(r.gueltigBis) ? r.gueltigBis : null;
+  if (zeitraumRegel && !k.stichtag && !k.datum && istTag(k.von) && istTag(k.bis) && k.von <= k.bis && (rAb || rBis)) {
+    const wirkungCheck = anwendung({ ...r, gueltigAb: null, gueltigBis: null }, k.bis);
+    if (wirkungCheck) return { nein: wirkungCheck };
+    if ((rAb && rBis && rBis < rAb) || (rAb && k.bis < rAb) || (rBis && k.von > rBis)) {
+      return { nein: nichtAnwendbar(r, "ausserhalb_gueltigkeit", "Die Regel gilt in diesem Zeitraum nicht.") };
+    }
+    const effVon = rAb && k.von < rAb ? rAb : k.von;
+    const effBis = rBis && k.bis > rBis ? rBis : k.bis;
+    if (effVon !== k.von || effBis !== k.bis) {
+      effKontext = { ...k, von: effVon, bis: effBis };
+      grenzUeberlappung = { urspVon: k.von, urspBis: k.bis, effVon, effBis, gueltigAb: rAb, gueltigBis: rBis };
+    }
+  } else {
+    const nein = anwendung(r, k.stichtag || k.datum || k.bis);
+    if (nein) return { nein };
+  }
   if (r.parameter !== undefined && r.parameter !== null && !istObjekt(r.parameter))
     throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (parameter).`);
   ohnePersonenbewertung(r);
-  return { r, p: r.parameter || {}, k };
+  return { r, p: r.parameter || {}, k: effKontext, grenzUeberlappung };
+}
+
+function beendeMitGrenzHinweis(h, erg) {
+  if (!h.grenzUeberlappung || erg.status === "verletzt") return erg;
+  const g = h.grenzUeberlappung;
+  const bereich = `${g.gueltigAb || "offen"} bis ${g.gueltigBis || "offen"}`;
+  const text = `Der Zeitraum (${g.urspVon} bis ${g.urspBis}) überschreitet den Geltungszeitraum der Regel (${bereich}); geprüft wurde nur der Abschnitt ${g.effVon} bis ${g.effBis}. Bitte mit explizitem Stichtag prüfen.`;
+  const fakten = istObjekt(erg.fakten)
+    ? { ...erg.fakten, ...g, zeitraumUeberlapptGrenze: true }
+    : { ...g, zeitraumUeberlapptGrenze: true };
+  return offen(h.r, text, fakten);
 }
 const zeitraumFehlt = (r) => offen(r, "Der Zeitraum (von/bis) fehlt oder ist ungültig.", null);
 
@@ -155,9 +188,9 @@ export function musterregel(regelOderId, kontext) {
     }
     const fakten = { art: p.art, paare, verstoesse, unbekanntePaare: unbekannt };
     if (verstoesse.length) return verletzt(r, `${r.bezeichnung}: ${verstoesse.length} Verstoß(e), erster am ${verstoesse[0].tag} → ${verstoesse[0].folgetag}`, fakten);
-    if (paare === 0) return nichtAnwendbar(r, "voraussetzung_fehlt", "Der Zeitraum enthält kein Tagespaar.");
-    if (unbekannt) return offen(r, `${unbekannt} Tagespaar(e) mit unbekanntem Dienst`, fakten);
-    return erfuellt(r, `${r.bezeichnung}: erfüllt`, fakten);
+    if (paare === 0) return beendeMitGrenzHinweis(h, nichtAnwendbar(r, "voraussetzung_fehlt", "Der Zeitraum enthält kein Tagespaar."));
+    if (unbekannt) return beendeMitGrenzHinweis(h, offen(r, `${unbekannt} Tagespaar(e) mit unbekanntem Dienst`, fakten));
+    return beendeMitGrenzHinweis(h, erfuellt(r, `${r.bezeichnung}: erfüllt`, fakten));
   }
   if (p.art === "hoechstensFolge") {
     const klassen = klassenListe(p.klassen, r, "klassen");
@@ -191,8 +224,8 @@ export function musterregel(regelOderId, kontext) {
     }
     const fakten = { art: p.art, max, danachFrei: danach, verstoesse, unsicher };
     if (verstoesse.length) return verletzt(r, `${r.bezeichnung}: ${verstoesse.length} Verstoß(e), erster ab ${verstoesse[0].von}`, fakten);
-    if (unsicher) return offen(r, "Block am Rand des Zeitraums oder Tage ohne Angabe", fakten);
-    return erfuellt(r, `${r.bezeichnung}: erfüllt`, fakten);
+    if (unsicher) return beendeMitGrenzHinweis(h, offen(r, "Block am Rand des Zeitraums oder Tage ohne Angabe", fakten));
+    return beendeMitGrenzHinweis(h, erfuellt(r, `${r.bezeichnung}: erfüllt`, fakten));
   }
   if (p.art === "montagFrei") {
     /* Montag frei nach einem Wochenende in `klassen` (WP-I7 Teil 5, Betreiberentscheidung 26.11.: konfigurierbare betriebliche Vorgabe,
@@ -216,9 +249,9 @@ export function musterregel(regelOderId, kontext) {
     }
     const fakten = { art: p.art, wochenenden, verstoesse, unsicher };
     if (verstoesse.length) return verletzt(r, `${r.bezeichnung}: ${verstoesse.length} Verstoß(e), erster am ${verstoesse[0].tag}`, fakten);
-    if (unsicher) return offen(r, "Wochenende oder Montag ohne Angabe", fakten);
-    if (!wochenenden) return nichtAnwendbar(r, "voraussetzung_fehlt", "Im Zeitraum liegt kein Wochenende mit diesen Diensten.");
-    return erfuellt(r, `${r.bezeichnung}: erfüllt`, fakten);
+    if (unsicher) return beendeMitGrenzHinweis(h, offen(r, "Wochenende oder Montag ohne Angabe", fakten));
+    if (!wochenenden) return beendeMitGrenzHinweis(h, nichtAnwendbar(r, "voraussetzung_fehlt", "Im Zeitraum liegt kein Wochenende mit diesen Diensten."));
+    return beendeMitGrenzHinweis(h, erfuellt(r, `${r.bezeichnung}: erfüllt`, fakten));
   }
   throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (art).`);
 }
@@ -273,9 +306,9 @@ export function blockregel(regelOderId, kontext) {
   }
   const fakten = { bloecke: bewertet, verstoesse, randbloecke, unsicher };
   if (verstoesse.length) return verletzt(r, `${r.bezeichnung}: ${verstoesse.length} von ${bewertet} Block/Blöcken uneinheitlich, erster ab ${verstoesse[0].tage[0]}`, fakten);
-  if (!bewertet) return randbloecke.length ? offen(r, "Kein Block liegt ganz im Zeitraum", fakten) : nichtAnwendbar(r, "voraussetzung_fehlt", "Der Zeitraum enthält keinen Block.");
-  if (unsicher) return offen(r, `${unsicher} Block/Blöcke mit unbekanntem Dienst`, fakten);
-  return erfuellt(r, `${r.bezeichnung}: erfüllt`, fakten);
+  if (!bewertet) return beendeMitGrenzHinweis(h, randbloecke.length ? offen(r, "Kein Block liegt ganz im Zeitraum", fakten) : nichtAnwendbar(r, "voraussetzung_fehlt", "Der Zeitraum enthält keinen Block."));
+  if (unsicher) return beendeMitGrenzHinweis(h, offen(r, `${unsicher} Block/Blöcke mit unbekanntem Dienst`, fakten));
+  return beendeMitGrenzHinweis(h, erfuellt(r, `${r.bezeichnung}: erfüllt`, fakten));
 }
 
 /* --------------------------------------------------------------------------
@@ -355,7 +388,7 @@ export function wunschregel(regelOderId, kontext) {
   if (!liste) return zeitraumFehlt(r);
 
   const gemeint = liste.filter((d) => (hatWt && wt.includes(dow(d))) || (hatDaten && daten.includes(d)));
-  if (!gemeint.length) return nichtAnwendbar(r, "voraussetzung_fehlt", "Im Zeitraum liegt kein Wunschtag.");
+  if (!gemeint.length) return beendeMitGrenzHinweis(h, nichtAnwendbar(r, "voraussetzung_fehlt", "Im Zeitraum liegt kein Wunschtag."));
   const nicht = [];
   let unbekannt = 0;
   for (const d of gemeint) {
@@ -370,8 +403,8 @@ export function wunschregel(regelOderId, kontext) {
     /* Nie mehr als ein Hinweis, auch bei hoechsteStufe "recht" im Eintrag. */
     return { regelId: r.id, status: "verletzt", befund: befund({ ...r, hoechsteStufe: "hinweis", folge: "keine" }, "hinweis", text, fakten), offen: false, text, fakten };
   }
-  if (unbekannt) return offen(r, `${unbekannt} Wunschtag(e) ohne bekannten Dienst`, fakten);
-  return erfuellt(r, `${r.bezeichnung}: alle ${gemeint.length} Wunschtag(e) erfüllt`, fakten);
+  if (unbekannt) return beendeMitGrenzHinweis(h, offen(r, `${unbekannt} Wunschtag(e) ohne bekannten Dienst`, fakten));
+  return beendeMitGrenzHinweis(h, erfuellt(r, `${r.bezeichnung}: alle ${gemeint.length} Wunschtag(e) erfüllt`, fakten));
 }
 
 /**
