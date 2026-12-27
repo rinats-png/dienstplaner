@@ -11,10 +11,27 @@
    sind sauber per Alias aufgelöst.
    ========================================================================== */
 import { AVR_QUELLEN_STAND, AVR_REGIONEN, AVR_TARIFVORLAGE_ABWEICHUNGEN, avrDiakonieFuerRegion } from "./avr-diakonie-quellen-2026-2027.mjs";
-import { BDSW_RECHERCHE_STAND, BDSW_BUNDESLAENDER_CODES, bdswQuellenFuerLand, bdswZusammenfassungJeLand } from "./bdsw-quellen-2026-2027.mjs";
-import { BRANCHEN_REGELN_25_STAND, GESETZLICHE_BASISWERTE_2026_2027, holeGesetzlichenWertAmStichtag, regelnFuerPaket } from "./branchen-regeln-25-2026-2027.mjs";
+import {
+  BDSW_RECHERCHE_STAND,
+  BDSW_BUNDESLAENDER_CODES,
+  BDSW_BUNDESGESETZE,
+  bdswQuellenFuerLand,
+  bdswZusammenfassungJeLand,
+} from "./bdsw-quellen-2026-2027.mjs";
+import {
+  BRANCHEN_REGELN_25_STAND,
+  AKTIVE_Z5_BRANCHENPAKETE_8,
+  EPISTEMISCHE_MARKER as BRANCHEN_REGELN_25_MARKER,
+  GESETZLICHE_BASISWERTE_2026_2027,
+  auditZusammenfassung,
+  holeGesetzlichenWertAmStichtag,
+  regelnFuerPaket,
+} from "./branchen-regeln-25-2026-2027.mjs";
 import {
   PEBEM_QUELLEN_STAND,
+  PEBEM_QUALIFIKATIONSSTUFEN,
+  PEBEM_BUNDESANHALTSWERTE_S113C,
+  PEBEM_S113C_ABSATZ_UEBERSICHT,
   PEBEM_S43B_ABGRENZUNG,
   PEBEM_AMBULANT_FN12_ABGRENZUNG,
   PEBEM_BUNDESLAENDER_LRV_STATUS,
@@ -151,15 +168,36 @@ export function branchenTarifdatenReferenz(paketId, { stichtag = null, land = nu
     .filter((b) => Array.isArray(b.pakete) && b.pakete.includes(paketId))
     .map((b) => holeGesetzlichenWertAmStichtag(b.id, effektiverStichtag))
     .filter((e) => e !== null);
+  const regelAudit25 = regelnFuerPaket(paketId);
 
   let bdsw = null;
   if (istBdsw) {
     const landQuellen = landCode ? bdswQuellenFuerLand(landCode, effektiverStichtag) : null;
     if (landCode && !landQuellen) return null;
+    const zusammenfassung = bdswZusammenfassungJeLand(effektiverStichtag);
+    if (!zusammenfassung) return null;
+    const bundesgesetzeVerifiziert = BDSW_BUNDESGESETZE.filter((e) => (
+      e.marker !== "NICHT_OEFFENTLICH_OFFEN"
+      && (e.gueltigAb === null || effektiverStichtag >= e.gueltigAb)
+      && (e.gueltigBis === null || effektiverStichtag <= e.gueltigBis)
+    ));
+    const verifizierteEintraege = landQuellen
+      ? landQuellen.eintraege.filter((e) => e.marker !== "NICHT_OEFFENTLICH_OFFEN")
+      : [];
+    const offeneEintraegeAnzahl = landQuellen
+      ? landQuellen.offeneEintraege.length
+      : zusammenfassung.reduce((summe, l) => summe + l.offen, 0);
+    const verifizierteLaenderGesamt = zusammenfassung.filter(
+      (l) => l.verifiziertTarifregister + l.verifiziertVerband > 0,
+    ).length;
     bdsw = {
       laenderCodes: BDSW_BUNDESLAENDER_CODES,
       land: landQuellen,
-      zusammenfassung: bdswZusammenfassungJeLand(effektiverStichtag),
+      verifizierteEintraege,
+      offeneEintraegeAnzahl,
+      verifizierteLaenderGesamt,
+      bundesgesetzeVerifiziert,
+      zusammenfassung,
     };
   }
 
@@ -184,11 +222,30 @@ export function branchenTarifdatenReferenz(paketId, { stichtag = null, land = nu
       abgrenzungS43b: PEBEM_S43B_ABGRENZUNG,
       standardVersion: PEBEM_STANDARD_VERSIONEN[0],
       bundesversion,
+      bundesversionen: istAmbulant ? null : PEBEM_BUNDESVERSIONEN_2026_2027,
+      bundesanhaltswerte: istAmbulant ? null : PEBEM_BUNDESANHALTSWERTE_S113C,
+      qualifikationsstufen: istAmbulant ? null : PEBEM_QUALIFIKATIONSSTUFEN,
+      absatzUebersicht: istAmbulant ? null : PEBEM_S113C_ABSATZ_UEBERSICHT,
       lrvStatus: !istAmbulant && landCode && Object.prototype.hasOwnProperty.call(PEBEM_BUNDESLAENDER_LRV_STATUS, landCode)
         ? PEBEM_BUNDESLAENDER_LRV_STATUS[landCode]
         : null,
     };
   }
+
+  const quellenAbdeckung = {
+    regelnGesamt: regelAudit25.length,
+    regelnAufgeloestGesetzlich: regelAudit25.filter((r) => r.loesungsStatus === "aufgeloest_gesetzlich").length,
+    regelnTeilaufgeloest: regelAudit25.filter((r) => r.loesungsStatus === "teilaufgeloest_gesetzlich_plus_null").length,
+    regelnNochNull: regelAudit25.filter((r) => r.loesungsStatus === "unbestaetigt_null").length,
+    gesetzlicheBasisGesamt: gesetzlicheBasis.length,
+    gesetzlicheBasisVerifiziert: gesetzlicheBasis.filter((b) => b.epistemischerMarker === BRANCHEN_REGELN_25_MARKER.PRIMAERQUELLE).length,
+    gesetzlicheBasisVorlaeufig: gesetzlicheBasis.filter((b) => b.epistemischerMarker === BRANCHEN_REGELN_25_MARKER.OEFFENTLICH_VORLAEUFIG).length,
+    gesetzlicheBasisOffenNull: gesetzlicheBasis.filter((b) => b.epistemischerMarker === BRANCHEN_REGELN_25_MARKER.UNBESTAETIGT_NULL).length,
+    pebemBundeswerteVerfuegbar: !!(pebem && pebem.anwendbar && pebem.bundesanhaltswerte),
+    bdswVerifizierteLaender: bdsw ? bdsw.verifizierteLaenderGesamt : 0,
+    verifizierteWerteNutzbar: true,
+    nichtOeffentlicheFelderNull: true,
+  };
 
   return tiefFrieren({
     paketId,
@@ -197,10 +254,66 @@ export function branchenTarifdatenReferenz(paketId, { stichtag = null, land = nu
     pruefstatus: "vorlaeufig",
     grundgeruest: true,
     sperrt: false,
-    regelAudit25: regelnFuerPaket(paketId),
+    quellenAbdeckung,
+    regelAudit25,
     gesetzlicheBasis,
     bdsw,
     avr,
     pebem,
+  });
+}
+
+/**
+ * Kompakte, server-seitige Katalog- und Tarifeditor-Übersicht über alle 8 Z5-Pakete.
+ * Trennt verifizierte Primärquellen (direkt als Referenz/Vorschlag nutzbar) strikt von
+ * nicht-öffentlichen oder betrieblichen `wert: null`-Feldern (Z07).
+ * @param {{ stichtag?: string | null }} [opt]
+ */
+export function tarifdatenKatalogReferenz({ stichtag = null } = {}) {
+  const effektiverStichtag = stichtag === null || stichtag === undefined ? BRANCHEN_REGELN_25_STAND : stichtag;
+  if (!tagGueltig(effektiverStichtag)) return null;
+  const bdswZusammenfassung = bdswZusammenfassungJeLand(effektiverStichtag);
+  if (!bdswZusammenfassung) return null;
+  const pakete = {};
+  for (const paketId of AKTIVE_Z5_BRANCHENPAKETE_8) {
+    const ref = branchenTarifdatenReferenz(paketId, { stichtag: effektiverStichtag });
+    if (!ref) return null;
+    pakete[paketId] = {
+      paketId,
+      familie: ref.familie,
+      pruefstatus: ref.pruefstatus,
+      grundgeruest: ref.grundgeruest,
+      sperrt: false,
+      quellenAbdeckung: ref.quellenAbdeckung,
+      pebemAnwendbar: ref.pebem ? ref.pebem.anwendbar : null,
+    };
+  }
+  const pebemBundesversion = PEBEM_BUNDESVERSIONEN_2026_2027.find((v) => (
+    (v.gueltigVon === null || effektiverStichtag >= v.gueltigVon)
+    && (v.gueltigBis === null || effektiverStichtag <= v.gueltigBis)
+  )) || null;
+  return tiefFrieren({
+    stichtag: effektiverStichtag,
+    quellenStand: TARIFDATEN_QUELLEN_STAND,
+    pruefstatus: "vorlaeufig",
+    grundgeruest: true,
+    sperrt: false,
+    auditZusammenfassung25: auditZusammenfassung(),
+    bdsw: {
+      laenderGesamt: bdswZusammenfassung.length,
+      verifizierteLaenderGesamt: bdswZusammenfassung.filter(
+        (l) => l.verifiziertTarifregister + l.verifiziertVerband > 0,
+      ).length,
+      offeneEintraegeGesamt: bdswZusammenfassung.reduce((summe, l) => summe + l.offen, 0),
+      laender: bdswZusammenfassung,
+    },
+    pebem: {
+      rechtsgrundlage: PEBEM_BUNDESANHALTSWERTE_S113C.rechtsgrundlage,
+      versorgungsformGeltung: PEBEM_BUNDESANHALTSWERTE_S113C.versorgungsformGeltung,
+      abgrenzungFn12Code: PEBEM_AMBULANT_FN12_ABGRENZUNG.code,
+      bundesversion: pebemBundesversion,
+      bundesanhaltswerte: PEBEM_BUNDESANHALTSWERTE_S113C,
+    },
+    pakete,
   });
 }

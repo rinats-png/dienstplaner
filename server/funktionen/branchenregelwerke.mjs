@@ -31,6 +31,7 @@ import {
   waehleRegelwerkFuerStichtag,
 } from "../lib/branchenregelwerke.mjs";
 import { PEBEM_STANDARD_VERSIONEN, PEBEM_VERSORGUNGSFORMEN } from "../lib/modul-pebem.mjs";
+import { PEBEM_BUNDESANHALTSWERTE_S113C, tarifdatenKatalogReferenz } from "../lib/tarifdaten/index.mjs";
 
 /* ==========================================================================
    HTTP-ENDPUNKT: BRANCHENREGELWERKE (BDSW & AVR Diakonie)
@@ -62,7 +63,8 @@ const PEBEM_UEBERSICHT = Object.freeze({
   pruefstatus: PEBEM_STANDARD ? PEBEM_STANDARD.pruefstatus : "vorlaeufig",
   versorgungsformen: PEBEM_VERSORGUNGSFORMEN,
   standardVersionen: PEBEM_STANDARD_VERSIONEN,
-  hinweis: "Nur lesende Übersicht: Konkrete § 113c-Anhaltswerte, Fachkraft-Zielanteile und Landesrahmenverträge sind extern zu prüfen; unbestätigte Felder bleiben null bzw. vorläufig.",
+  bundesanhaltswerte: PEBEM_BUNDESANHALTSWERTE_S113C,
+  hinweis: "Nur lesende Übersicht: Bundesrechtliche § 113c-VZÄ-Obergrenzen (bundesanhaltswerte, 0 null-Felder) sind als Referenz nutzbar; landesrechtliche Mindestausstattungen, Fachkraft-Zielanteile und Landesrahmenverträge bleiben extern zu prüfen (null/vorläufig).",
 });
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
@@ -242,6 +244,7 @@ export default async function branchenregelwerke(req) {
         versionsKette,
         versionsAuswahl,
         pebem: PEBEM_UEBERSICHT,
+        tarifdatenKatalog: tarifdatenKatalogReferenz({ stichtag: stichtagParam }),
         darfSchreiben: rolle === "leitung" && darf(rolle, "org.edit") && s.demo !== true,
       }, 200);
     }

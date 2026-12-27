@@ -260,6 +260,12 @@ describe("W28-PB35-BACKEND #6-server: Prüfsumme auf GET & Versionsketten-Diagno
     expect(gClean.daten.integritaet.ok).toBe(true);
     expect(gClean.daten.integritaet.fehlerAnzahl).toBe(0);
     expect(gClean.daten.regelwerke.every((e) => e.integritaetOk === true && e.integritaetCode === "OK" && e.integritaetWarnung === null)).toBe(true);
+    expect(gClean.daten.pebem.bundesanhaltswerte.hilfskraftOhneAusbildung.pg1).toBe(0.0872);
+    expect(JSON.stringify(gClean.daten.pebem.bundesanhaltswerte)).not.toContain(":null");
+    expect(gClean.daten.tarifdatenKatalog.bdsw.laenderGesamt).toBe(16);
+    expect(Object.keys(gClean.daten.tarifdatenKatalog.pakete)).toHaveLength(8);
+    expect(gClean.daten.tarifdatenKatalog.pruefstatus).toBe("vorlaeufig");
+    expect(gClean.daten.tarifdatenKatalog.sperrt).toBe(false);
 
     // Manipuliere gespeicherten Inhalt ohne Prüfsumme zu aktualisieren -> fail-closed Warnung auf GET (Leitung & BR)
     const key = branchenregelwerkeSchluessel(raum, "m-w28");
