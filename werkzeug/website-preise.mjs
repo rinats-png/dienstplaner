@@ -49,9 +49,19 @@ export const Z04_ZURUECKGESTELLT = new Set([
   "komplexe_bos",
 ]);
 
-function z04Filtern(pakete) {
+const istZ04Id = (v) => typeof v === "string" && Z04_ZURUECKGESTELLT.has(v.trim().toLowerCase());
+
+export function z04Filtern(pakete) {
   return pakete && Array.isArray(pakete.liste)
-    ? { ...pakete, liste: pakete.liste.filter((p) => !Z04_ZURUECKGESTELLT.has(p && p.id)) }
+    ? {
+      ...pakete,
+      liste: pakete.liste.filter((p) => (
+        p && typeof p === "object"
+        && !istZ04Id(p.id)
+        && !istZ04Id(p.aliasVon)
+        && !istZ04Id(p.aliasFuer)
+      )),
+    }
     : pakete;
 }
 

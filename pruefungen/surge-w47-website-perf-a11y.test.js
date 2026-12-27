@@ -8,6 +8,9 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
 import { pythonFinden, bauModus, PYTHON_FEHLT_TEXT, WEBSITE_QUELLE } from "../e2e/website.mjs";
+import { Z04_ZURUECKGESTELLT, z04Filtern, websitePreisDaten, websitePreisDatenAusSnapshot } from "../werkzeug/website-preise.mjs";
+import { AKTUELLE_PREISVERSION, preisversion } from "../server/lib/preise.mjs";
+import { oeffentlichenSnapshotErstellen } from "../server/lib/preisverwaltung.mjs";
 
 const lin = (c) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
 const lum = (h) => { const v = [1, 3, 5].map((i) => lin(parseInt(h.slice(i, i + 2), 16))); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
@@ -344,8 +347,18 @@ describe("SURGE-W47: WCAG 2.2 AA Härtungen (W17 P2-02/P3-01/P3-02, W59 P1/P3) &
       expect(branchen).toContain("Die acht Branchenpakete sind Teil des geplanten Angebots zum Kundenstart");
       expect(branchen).not.toContain("weitere-branchen");
       expect(branchen).not.toContain("13 weitere");
-      for (const z04 of ["Gastronomie", "Hotellerie", "Einzelhandel", "Veranstaltung", "Freizeit und Sport", "Transport und Verkehr", "Feuerwehr", "Krankentransport", "Leitstellen", "Luftrettung", "Komplexe BOS"]) {
-        expect(branchen, `Z04 ${z04} darf nicht beworben werden`).not.toContain(z04);
+      const z04Begriffe = [
+        "Gastronomie", "Hotellerie", "Einzelhandel", "Reinigung", "Veranstaltung",
+        "Freizeit und Sport", "Transport und Verkehr", "Feuerwehr", "Krankentransport",
+        "Leitstellen", "Rettungsdienst", "Luftrettung", "Komplexe BOS",
+      ];
+      for (const seite of ["index.html", "branchen.html", "preise.html", "faq.html"]) {
+        const html = readFileSync(join(r.out, seite), "utf8");
+        expect(html, `${seite}: kein Link auf #weitere-branchen`).not.toContain("weitere-branchen");
+        expect(html, `${seite}: keine 13-weitere-Zählung`).not.toContain("13 weitere");
+        for (const z04 of z04Begriffe) {
+          expect(html, `${seite}: Z04 ${z04} darf nicht beworben werden`).not.toContain(z04);
+        }
       }
 
       const ds = readFileSync(join(r.out, "datenschutz.html"), "utf8");
@@ -359,5 +372,41 @@ describe("SURGE-W47: WCAG 2.2 AA Härtungen (W17 P2-02/P3-01/P3-02, W59 P1/P3) &
     } finally {
       rmSync(r.out, { recursive: true, force: true });
     }
+  });
+
+  it("W11 Z04: websitePreisDaten, websitePreisDatenAusSnapshot und z04Filtern filtern alle 13 Z04-Positionen inkl. Normalisierung & Alias", () => {
+    expect(Z04_ZURUECKGESTELLT.size).toBe(13);
+    const live = websitePreisDaten();
+    expect(live.pakete.liste.some((p) => Z04_ZURUECKGESTELLT.has(String(p.id).toLowerCase()))).toBe(false);
+    expect(live.pakete.liste.filter((p) => !p.aliasVon).map((p) => p.id).sort()).toEqual([
+      "ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht",
+      "logistik", "pflege", "sicherheit", "werk_objektschutz",
+    ]);
+
+    const pubSnap = oeffentlichenSnapshotErstellen(preisversion(AKTUELLE_PREISVERSION));
+    const mitZ04 = {
+      ...pubSnap,
+      pakete: [
+        ...pubSnap.pakete,
+        { id: "  Feuerwehr  ", name: "Feuerwehr", preis: 149, kategorie: "specialized" },
+        { id: "FREIZEIT_SPORT", name: "Freizeit und Sport", preis: 49, kategorie: "standard" },
+      ],
+    };
+    const ausSnap = websitePreisDatenAusSnapshot(mitZ04);
+    expect(ausSnap.buchungAktiv).toBe(false);
+    expect(ausSnap.pakete.liste.some((p) => Z04_ZURUECKGESTELLT.has(String(p.id).trim().toLowerCase()))).toBe(false);
+    expect(ausSnap.pakete.liste.length).toBeGreaterThanOrEqual(8);
+
+    const gefiltert = z04Filtern({
+      liste: [
+        { id: "pflege" },
+        { id: "  Gastronomie " },
+        { id: "alias_a", aliasVon: "RETTUNGSDIENST" },
+        { id: "alias_b", aliasFuer: " komplexe_bos " },
+        { id: "sicherheit" },
+        null,
+      ],
+    });
+    expect(gefiltert.liste.map((p) => p.id)).toEqual(["pflege", "sicherheit"]);
   });
 });

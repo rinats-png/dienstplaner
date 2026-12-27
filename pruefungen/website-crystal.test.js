@@ -89,8 +89,8 @@ const Z5_TEXT_SHA = {
   "sicherheit.html": "65f7dde839a117b51743d84cf7681a2f7b9f1689dbf901773235e46eac9f0936",
   "wissen.html": "31cde91553e5f66dae5b4dd53ea18f9612beff5128174bd61418b8e906192418",
   "preise.html": "af20abc1e4047a424c943fff5aff6336dea3c060f3d9c2790652fd21edfccf1c",
-  /* NEU-3A/§6 (Bundle-Y, 2026-12-24) + SURGE-W133 + W30 + W11 (Z04: nur die 8 aktiven Z03-Pakete). */
-  "branchen.html": "c2ee4b4bca383372b1a0db037770864795fca9e6b26b9cb9e22c3822fdff4cff",
+  /* NEU-3A/§6 (Bundle-Y, 2026-12-24) + SURGE-W133 + W30 + W11 (Z04: nur die 8 aktiven Z03-Pakete, MODUL_ZUSATZ neutralisiert). */
+  "branchen.html": "9fc9e1665f9989e898b3447849380b922ab9ca6121513607d3d9ad85ed1646cc",
   "faq.html": "4286a51b0529aa4d1a0bdb97770a9ba39f85a102a1374328407779879f40172e",
   "404.html": "5127dfe60df6587e477da90277364f7a90520f2328562bed423b234d5e84facc",
 };

@@ -335,7 +335,7 @@ PAKET_TESTBETRIEB = ("Nur im Pilotbetrieb nach Freischaltung durch den Betreiber
 # Hinweis je Modul, wo der Umfang hinter dem Namen zurückbleibt (WP-22). Was die Registry-Beschreibung selbst sagt
 # (Bereitschaft: kein Konto, Nr. 13), steht nicht noch einmal hier.
 MODUL_ZUSATZ = {
-    "bereichsplan": "„Wachabteilung“ ist die Bezeichnung der Einheit im Rettungsdienst; eine eigene "
+    "bereichsplan": "„Wachabteilung“ ist ein historischer Einheitsbegriff; eine eigene "
                     "Wachabteilungsfunktion gibt es nicht.",
 }
 for _p in PAKET_DATEN.values():
@@ -659,7 +659,7 @@ def paket_branchen_desc():
         return ("Branchenpakete für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen "
                 "sind noch nicht buchbar. Ein Rechenkern, fachliche Erweiterungen darüber.")
     if not offen:
-        return ("Acht Branchenpakete in den Kategorien Standard, Professional und Specialized. "
+        return (f"{_wort_zahl(len(frei), gross=True)} Branchenpakete in den Kategorien Standard, Professional und Specialized. "
                 "Ein Rechenkern, fachliche Erweiterungen darüber.")
     return ("Branchenpakete in den Kategorien Standard, Professional und Specialized: "
             f"{len(frei)} im Rechner wählbar, {len(offen)} in Vorbereitung.")
@@ -1895,16 +1895,20 @@ def intelligence_abschnitt():
     zp_einh = zahl(ZUSATZ_PAKET_BLOCK.get("einheiten"))
     if zp_preis is not None and zp_einh is not None:
         zp_kz = kennzeichnung(ZUSATZ_PAKET_BLOCK)
+        zp_einh_txt = f"{int(zp_einh):,}".replace(",", ".")
         zp_html = (
             '<p class="klein"><strong>Laufendes Zusatzpaket (getrennt von Einmal-Nachbuchungen):</strong> '
-            + f'{int(zp_einh):,} KI-Einheiten/Monat für <strong>{euro_de(zp_preis)} netto/Monat</strong>'.replace(",", ".")
+            + f"{zp_einh_txt} KI-Einheiten/Monat für <strong>{euro_de(zp_preis)} netto/Monat</strong>"
             + (f" ({zp_kz})" if zp_kz else "") + ".</p>"
         )
     nb_liste = NACHBUCH_BLOCK.get("liste", [])
     nb_html = ""
     if nb_liste:
+        def _einh_txt(v):
+            return f"{int(v):,}".replace(",", ".")
         nb_zeilen = "".join(
-            f'<tr><td>{int(n["einheiten"]):,} Einheiten</td><td><strong>{euro_de(n["preis"])} netto</strong></td></tr>'.replace(",", ".")
+            f'<tr><td>{_einh_txt(n["einheiten"])} Einheiten</td>'
+            f'<td><strong>{euro_de(n["preis"])} netto</strong></td></tr>'
             for n in nb_liste if isinstance(n, dict) and zahl(n.get("einheiten")) is not None and zahl(n.get("preis")) is not None
         )
         nb_html = (
