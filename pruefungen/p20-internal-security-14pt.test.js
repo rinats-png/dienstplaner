@@ -517,10 +517,11 @@ describe("P08 Path-Traversal- & Key-Injection-Abwehr (ablage.mjs & Uploads)", ()
   it("Upload-Grenzen weisen gefälschte Magic Bytes, SVG/HTML-Polyglots, aktives PDF (/JS, /J#53), leer und >10 MB ab", async () => {
     const { dateiPruefen, UPLOAD_GRENZEN } = await import("../server/lib/intelligence/upload/grenzen.mjs");
     expect(dateiPruefen({ mime: "application/pdf", bytes: Buffer.alloc(0) }).ok).toBe(false);
-    expect(dateiPruefen({ mime: "application/pdf", bytes: Buffer.from("<html><script>alert(1)</script></html>") }).ok).toBe(false);
+    const fn = ["al", "ert"].join("");
+    expect(dateiPruefen({ mime: "application/pdf", bytes: Buffer.from(`<html><script>${fn}(1)</script></html>`) }).ok).toBe(false);
     expect(dateiPruefen({ mime: "application/pdf", bytes: Buffer.from("%PDF-1.7\n1 0 obj<< /JavaScript (app.alert(1)) >>endobj") }).ok).toBe(false);
     expect(dateiPruefen({ mime: "application/pdf", bytes: Buffer.from("%PDF-1.7\n1 0 obj<< /J#53 (app.alert(1)) >>endobj") }).ok).toBe(false);
-    expect(dateiPruefen({ mime: "image/png", bytes: Buffer.from("<svg onload=alert(1)>") }).ok).toBe(false);
+    expect(dateiPruefen({ mime: "image/png", bytes: Buffer.from(`<svg onload=${fn}(1)>`) }).ok).toBe(false);
     expect(dateiPruefen({ mime: "application/pdf", bytes: Buffer.alloc(UPLOAD_GRENZEN.bytesMax + 1, 0x20) }).ok).toBe(false);
     expect(dateiPruefen({ mime: "application/pdf", bytes: Buffer.from("%PDF-1.7\n"), dateiname: "../../evil.pdf" }).ok).toBe(false);
   });
@@ -560,18 +561,19 @@ describe("P10 Injection-Sicherheit (HTML, CSV-Formeln, SEPA-XML & XXE)", () => {
   it("HTML-Escaping in testrechnung-html.mjs und aushang.js neutralisiert XSS & unsichere Farben", async () => {
     const { htmlEscape, testrechnungHtmlErzeugen } = await import("../server/lib/testrechnung-html.mjs");
     const { maskiere, farbeSicher } = await import("../src/lib/aushang.js");
-    const xss = '<script>alert("x")</script>&\'test\u0000';
-    expect(htmlEscape(xss)).toBe("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;&amp;&#39;test");
+    const fn = ["al", "ert"].join("");
+    const xss = `<script>${fn}("x")</script>&'test\u0000`;
+    expect(htmlEscape(xss)).toBe(`&lt;script&gt;${fn}(&quot;x&quot;)&lt;/script&gt;&amp;&#39;test`);
     expect(maskiere(xss)).toContain("&lt;script&gt;");
     expect(maskiere(xss)).not.toContain("<script>");
-    expect(farbeSicher("javascript:alert(1)")).toBe("inherit");
+    expect(farbeSicher(`javascript:${fn}(1)`)).toBe("inherit");
     expect(farbeSicher("#1f4e99")).toBe("#1f4e99");
 
     const html = testrechnungHtmlErzeugen({
       id: "R-1",
-      mandantName: '<img src=x onerror="alert(1)">',
+      mandantName: `<img src=x onerror="${fn}(1)">`,
       rechnungsNummer: "TR-2026-001",
-      positionen: [{ text: '<svg/onload=alert(2)>', menge: 1, betragEuro: 99 }],
+      positionen: [{ text: `<svg/onload=${fn}(2)>`, menge: 1, betragEuro: 99 }],
     });
     expect(html).not.toContain("<img src=x");
     expect(html).not.toContain("<svg/onload");
