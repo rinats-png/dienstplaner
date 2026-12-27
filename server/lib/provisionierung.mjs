@@ -505,12 +505,14 @@ export async function testansprueche(store, { jetzt, loeschen, zurueckhalten = f
       vermerk.testanspruchFaellig += 1;
       if (!loeschen) { if (zurueckhalten) vermerk.testanspruchZurueckgehalten += 1; continue; }
       /* Unter derselben Folge wie die Reservierung: erneut lesen, erst dann löschen. */
+      let abgebrochen = false;
       const weg = await nacheinander(k, async () => {
-        if (abbruch()) return false;
+        if (abbruch()) { abgebrochen = true; return false; }
         if (!abgelaufen(await store.get(k, { type: "json" }))) return false;
         await store.delete(k);
         return true;
       });
+      if (abgebrochen) return true;
       if (weg) vermerk.testanspruchGeloescht += 1;
     } catch (e) { fehler(e); }
   }

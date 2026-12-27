@@ -274,6 +274,55 @@ describe("ID 83: Kooperativer abbruch in aufraeumen-Teiljobs & Überwachungs-Dra
     expect(vTest.testanspruchFaellig).toBe(1);
   });
 
+  it("testansprueche meldet Abbruch auf dem letzten Schlüssel in nacheinander und datenschutzLauf überschreibt Vermerk nicht", async () => {
+    const sDirekt = memStore({
+      "testanspruch:letzter": { zeit: "2020-01-01T00:00:00Z" },
+    });
+    const vDirekt = { testanspruchGeloescht: 0, testanspruchFaellig: 0, testanspruchZurueckgehalten: 0, fehler: [] };
+    let direktStopp = false;
+    const origDirektGet = sDirekt.get.bind(sDirekt);
+    sDirekt.get = async (k) => {
+      const r = await origDirektGet(k);
+      if (k === "testanspruch:letzter") direktStopp = true;
+      return r;
+    };
+    const direktAbbr = await testansprueche(sDirekt, {
+      jetzt: new Date("2026-12-27T10:00:00Z"),
+      loeschen: true,
+      vermerk: vDirekt,
+      abbruch: () => direktStopp,
+    });
+    expect(direktAbbr).toBe(true);
+    expect(vDirekt.testanspruchFaellig).toBe(1);
+    expect(vDirekt.testanspruchGeloescht).toBe(0);
+    expect(sDirekt.daten.has("testanspruch:letzter")).toBe(true);
+
+    const vorherigerVermerk = { zeit: "2026-12-26T00:00:00.000Z", vorherig: true };
+    const sLauf = memStore({
+      [DS_VERMERK]: vorherigerVermerk,
+      "testanspruch:letzter": { zeit: "2020-01-01T00:00:00Z" },
+    });
+    let laufStopp = false;
+    const origLaufGet = sLauf.get.bind(sLauf);
+    sLauf.get = async (k) => {
+      const r = await origLaufGet(k);
+      if (k === "testanspruch:letzter") laufStopp = true;
+      return r;
+    };
+    const erg = await datenschutzLauf(sLauf, {
+      jetzt: new Date("2026-12-27T10:00:00Z"),
+      modus: "an",
+      spur: false,
+      regeln: alleBestaetigt(),
+      abbruch: () => laufStopp,
+    });
+    expect(erg.abgebrochen).toBe(true);
+    expect(erg.testanspruchFaellig).toBe(1);
+    expect(erg.testanspruchGeloescht).toBe(0);
+    expect(sLauf.daten.has("testanspruch:letzter")).toBe(true);
+    expect(sLauf.daten.get(DS_VERMERK)).toEqual(vorherigerVermerk);
+  });
+
   it("spurAufraeumen und spurFristLauf respektieren abbruch ohne Vermerk-Überschreiben", async () => {
     const tmp = await neuesTemp("spur");
     envSetzen({ CENTRIC_DATEN: tmp, CENTRIC_ABLAGE: "dateien" });
