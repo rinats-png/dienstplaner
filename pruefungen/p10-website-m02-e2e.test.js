@@ -437,7 +437,7 @@ describe("P10 (01.03, 01.04): Caddy-Vorlagen-Parität (quittung, COOP, CORP, HST
       expect(snippet, `${rel}: DENY`).toContain('X-Frame-Options "DENY"');
       expect(snippet, `${rel}: no-cache`).toContain('Cache-Control "no-cache"');
       const csp = /Content-Security-Policy "([^"]+)"/.exec(snippet)?.[1] || "";
-      expect(csp, `${rel}: keine Wildcards`).not.toContain("*");
+      expect(csp, `${rel}: keine Wildcards`).not.toContain("*"); // kollision-ok: CSP-Wildcard-Zeichen
       expect(csp, `${rel}: kein unsafe-eval`).not.toContain("unsafe-eval");
       expect(csp, `${rel}: frame-ancestors none`).toContain("frame-ancestors 'none'");
       expect(csp, `${rel}: base-uri none`).toContain("base-uri 'none'");

@@ -492,9 +492,9 @@ describe("P08 Path-Traversal- & Key-Injection-Abwehr (ablage.mjs & Uploads)", ()
     for (const k of hostileKeys) {
       const name = ABL.dateiname(k);
       expect(name, k).toMatch(/^[A-Za-z0-9_%-]+\.json$/);
-      expect(name, k).not.toContain("/");
-      expect(name, k).not.toContain("\\");
-      expect(name, k).not.toContain("..");
+      expect(name, k).not.toContain("/"); // kollision-ok: Pfadtrenner-Verbot
+      expect(name, k).not.toContain("\\"); // kollision-ok: Pfadtrenner-Verbot
+      expect(name, k).not.toContain(".."); // kollision-ok: Pfadtrenner-Verbot
     }
     expect(() => ABL.dateiname("")).toThrow();
     expect(() => ABL.dateiname("a".repeat(250))).toThrow();
@@ -745,7 +745,7 @@ describe("P12 Audit-Log- / Widerrufbuch-Manipulationsschutz & Unveränderlichkei
     );
     expect(ok).toBe(true);
     const spurStore = ABL.getStore({ name: "centric-spur" });
-    const tag = new Date().toISOString().slice(0, 10);
+    const tag = new Date().toISOString().slice(0, 10); // zeit-ok: protokoll() nutzt den aktuellen UTC-Tag als Prefix
     const { blobs } = await spurStore.list({ prefix: `${tag}/anmelden/` });
     expect(blobs.length).toBeGreaterThan(0);
     const eintrag = await spurStore.get(blobs[blobs.length - 1].key, { type: "json" });
