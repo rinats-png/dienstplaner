@@ -69,17 +69,20 @@ export function uebergangMeldungen(m, heute) {
 
 /**
  * Lauf (Aufräumtakt): für jeden Betrieb mit gemeinsamen Codes und fälligem Übergang die Mitteilungen schreiben.
- * Ändert keine Codes. @param {any} store @param {{ jetzt?: Date }} [o] @returns {Promise<{ gemeldet: number, fehler: number }>}
+ * Ändert keine Codes. @param {any} store @param {{ jetzt?: Date, abbruch?: () => boolean }} [o] @returns {Promise<{ gemeldet: number, fehler: number, abgebrochen?: boolean }>}
  */
-export async function uebergangLauf(store, { jetzt = new Date() } = {}) {
+export async function uebergangLauf(store, { jetzt = new Date(), abbruch = () => false } = {}) {
+  if (abbruch()) return { gemeldet: 0, fehler: 0, abgebrochen: true };
   const konten = await alleKontenStreng(store);
   const inv = zugangsInventur(konten, { jetzt: jetzt.getTime() });
   const raeume = [...new Set(inv.betriebe.filter((b) => gemeinsam(b) > 0).map((b) => b.raum))];
   const heute = betriebstag(jetzt);
-  let gemeldet = 0, fehler = 0;
+  let gemeldet = 0, fehler = 0, abgebrochen = false;
   for (const raum of raeume) {
+    if (abbruch()) { abgebrochen = true; break; }
     try {
       await unterRaumsperre(raum, async () => {
+        if (abbruch()) { abgebrochen = true; return; }
         const mit = await bestandLesenStreng(store, raum);
         const liste = mit && mit.bestand && Array.isArray(mit.bestand.mandanten) ? mit.bestand.mandanten : [];
         let neu = 0, geaendert = 0;
@@ -98,13 +101,14 @@ export async function uebergangLauf(store, { jetzt = new Date() } = {}) {
           return { ...m, einstellungen: marke, nachrichten: [...(Array.isArray(m.nachrichten) ? m.nachrichten : []), ...n] };
         });
         if (!geaendert) return;
+        if (abbruch()) { abgebrochen = true; return; }
         const erg = await bestandSchreiben(store, raum, { ...mit.bestand, mandanten }, { erwarteterStand: mit.stand, durch: "B-3 Übergang" });
         if (erg && erg.ok === false) { fehler += 1; return; }
         gemeldet += neu;
       });
     } catch { fehler += 1; }
   }
-  return { gemeldet, fehler };
+  return abgebrochen ? { gemeldet, fehler, abgebrochen: true } : { gemeldet, fehler };
 }
 
 /**

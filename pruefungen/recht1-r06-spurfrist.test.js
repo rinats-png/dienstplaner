@@ -141,7 +141,7 @@ describe("Verdrahtung", () => {
     const q = await readFile(path.join(WURZEL, "server.mjs"), "utf8");
     expect(q).toMatch(/import \{ spurFristLauf \} from "\.\/server\/lib\/spurfrist\.mjs"/);
     const lauf = q.slice(q.indexOf("const AUFRAEUMEN_TAKT_MS"), q.indexOf("setInterval(lauf, AUFRAEUMEN_TAKT_MS)"));
-    expect(lauf).toMatch(/await spurFristLauf\(getStore\(\{ name: "centric", consistency: "strong" \}\)\)/);
+    expect(lauf).toMatch(/await spurFristLauf\(getStore\(\{ name: "centric", consistency: "strong" \}\)(?:,\s*\{ abbruch: \(\) => beendet \})?\)/);
   });
   it("die Betreiber-Lage behält die bisherige gelegentliche Bereinigung (kein ersatzloser Wegfall)", async () => {
     const q = await readFile(path.join(WURZEL, "server/funktionen/lage.mjs"), "utf8");

@@ -982,7 +982,7 @@ if (kiLoeschungNachholenQuelle && !beendet) {
    vermerken; ein Alarmkanal erst mit CENTRIC_ALARM_WEBHOOK. */
 const ueberwachungStoppen = (process.env.CENTRIC_UEBERWACHUNG || "an").trim().toLowerCase() !== "aus"
   ? ueberwachungStarten()
-  : () => {};
+  : () => Promise.resolve();
 
 /* ---------------------------------------------------------------------------
    Täglicher Löschlauf für abgelaufene Testbetriebe
@@ -1030,7 +1030,8 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
            der Vorschau wird nur berichtet — gelöscht wird erst nach bewusster
            Aktivierung (.env.example). */
         const modus = modusAusUmgebung();
-        const d = await datenschutzLauf(getStore({ name: "centric", consistency: "strong" }), { modus });
+        const d = await datenschutzLauf(getStore({ name: "centric", consistency: "strong" }), { modus, abbruch: () => beendet });
+        if (d.abgebrochen) { console.log("Datenschutzlauf: wegen Beenden abgebrochen"); return; }
         if (d.uebersprungen) console.log(`Datenschutzlauf: ${modus === "aus" ? "abgeschaltet" : "übersprungen, ein anderer läuft noch"}`);
         else console.log(`Datenschutzlauf (${modus}): ${d.raeume} Räume, ${d.geaendert.length} Betriebe bereinigt, `
           + `${d.faellig.length} fällig (Vorschau), ${d.sicherungenGeloescht} Sicherungen entfernt, `
@@ -1048,7 +1049,8 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
          Modus des Datenschutzlaufs. Gelöscht wird nur bei bestätigter Löschregel (AUFB-SPUR-01,
          AUFB-SELBSTSTART-HERKUNFT-01, loeschregeln.mjs); sonst nur gezählt (lib/spurfrist.mjs). */
       try {
-        const f = await spurFristLauf(getStore({ name: "centric", consistency: "strong" }));
+        const f = await spurFristLauf(getStore({ name: "centric", consistency: "strong" }), { abbruch: () => beendet });
+        if (f.abgebrochen) { console.log("Spurfrist: wegen Beenden abgebrochen"); return; }
         console.log(`Spurfrist: Spur ${f.spur.loescht ? `${f.spur.geloescht} gelöscht` : `${f.spur.faellig} fällig (Regel vorläufig)`}, `
           + `Herkunft ${f.herkunft.loescht ? `${f.herkunft.entfernt} entfernt` : `${f.herkunft.faellig} fällig (Regel vorläufig)`}`
           + `${f.spur.fehler || f.herkunft.fehler ? `, Fehler: ${f.spur.fehler || f.herkunft.fehler}` : ""}`);
@@ -1059,7 +1061,8 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
       /* B2 (18.12.2026): Anfragen des Kontaktformulars ohne Mailzustellung liegen höchstens 30 Tage in der Ablage des
          Betreibers (lib/kontakt-eingang.mjs); der Lauf entfernt, was darüber liegt. Ohne Eintrag schreibt er nichts. */
       try {
-        const k = await eingangFristLauf(getStore({ name: "centric", consistency: "strong" }));
+        const k = await eingangFristLauf(getStore({ name: "centric", consistency: "strong" }), { abbruch: () => beendet });
+        if (k.abgebrochen) { console.log("Kontakt-Eingang: wegen Beenden abgebrochen"); return; }
         if (k.entfernt || k.fehler) console.log(`Kontakt-Eingang: ${k.entfernt} entfernt${k.fehler ? `, Fehler: ${k.fehler}` : ""}`);
       } catch (e) {
         console.error("Kontakt-Eingang fehlgeschlagen:", e && e.message ? e.message : e);
@@ -1068,7 +1071,8 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
       /* B-3 (b): ab Tag 61 nach der Aktivierung je Betrieb ein Hinweis an die Leitung (nur App), kein Entzug
          (lib/b3-uebergang.mjs). Ohne aktivierten Betrieb (Entwurfsmodell aus) schreibt der Lauf nichts. */
       try {
-        const u = await uebergangLauf(getStore({ name: "centric", consistency: "strong" }));
+        const u = await uebergangLauf(getStore({ name: "centric", consistency: "strong" }), { abbruch: () => beendet });
+        if (u.abgebrochen) { console.log("B-3 Übergang: wegen Beenden abgebrochen"); return; }
         if (u.gemeldet || u.fehler) console.log(`B-3 Übergang: ${u.gemeldet} Hinweise, ${u.fehler} Fehler`);
       } catch (e) {
         console.error("B-3 Übergang fehlgeschlagen:", e && e.message ? e.message : e);
@@ -1077,7 +1081,8 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
       /* Variante C, C4 (F22 1b): Altfehler in früheren Monaten an die Leitung des Betriebs melden (lib/altfehler-hinweis.mjs).
          Ändert und sperrt nichts. Ohne CENTRIC_TEILPUT_INKREMENTELL liest und schreibt der Lauf nichts. */
       try {
-        const a = await altfehlerLauf(getStore({ name: "centric", consistency: "strong" }));
+        const a = await altfehlerLauf(getStore({ name: "centric", consistency: "strong" }), { abbruch: () => beendet });
+        if (a.abgebrochen) { console.log("Hinweislauf Altfehler: wegen Beenden abgebrochen"); return; }
         /* Mit Schalter an immer eine Zeile (Kontrolle nach dem Einschalten); aus: `raeume` ist 0, keine Zeile. */
         if (a.raeume || a.gemeldet || a.fehler) console.log(`Hinweislauf Altfehler: ${a.raeume} Räume geprüft, ${a.gemeldet} Betriebe gemeldet, ${a.fehler} Fehler`);
       } catch (e) {
@@ -1087,7 +1092,8 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
       /* W62: wartende Vergaben des Lohnfreigaberechts verfallen nach 30 Tagen ohne Betreiberfreigabe; Hinweis an Leitung und
          Person nur in der App (lib/lohnfreigabe-verfall.mjs). Ohne CENTRIC_LOHN_FREIGABE_PERSON schreibt der Lauf nichts. */
       try {
-        const v = await verfallLauf(getStore({ name: "centric", consistency: "strong" }));
+        const v = await verfallLauf(getStore({ name: "centric", consistency: "strong" }), { abbruch: () => beendet });
+        if (v.abgebrochen) { console.log("Lohnfreigaberecht Verfall: wegen Beenden abgebrochen"); return; }
         if (v.verfallen || v.fehler) console.log(`Lohnfreigaberecht Verfall: ${v.verfallen} verfallen, ${v.fehler} Fehler`);
       } catch (e) {
         console.error("Lohnfreigaberecht Verfall fehlgeschlagen:", e && e.message ? e.message : e);
@@ -1330,7 +1336,7 @@ function beenden(signal) {
   if (STAPEL_INTERVALL_TIMER) { clearInterval(STAPEL_INTERVALL_TIMER); STAPEL_INTERVALL_TIMER = null; }
   if (AUSFALL_START_TIMER) { clearTimeout(AUSFALL_START_TIMER); AUSFALL_START_TIMER = null; }
   if (AUSFALL_INTERVALL_TIMER) { clearInterval(AUSFALL_INTERVALL_TIMER); AUSFALL_INTERVALL_TIMER = null; }
-  ueberwachungStoppen();
+  const ueberwachungDrain = ueberwachungStoppen();
   const planerDrain = planerAutoSchedulerStoppen();
   const tarifRabattDrain = tarifRabattTaktStoppen();
   if (batchNachtlaufTaktStoppen) batchNachtlaufTaktStoppen();
@@ -1350,6 +1356,7 @@ function beenden(signal) {
   const jobsFertig = Promise.race([
     Promise.allSettled([
       Promise.allSettled([...laufendeJobs]),
+      ueberwachungDrain,
       planerDrain,
       tarifRabattDrain,
       nachtlaufDrain,
