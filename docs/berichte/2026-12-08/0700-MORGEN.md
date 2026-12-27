@@ -8,7 +8,6 @@ Produktion läuft unverändert und gesund. Die Auslieferung W204/W248 ist geprü
 ## 2. Ergebnisse
 - Endprüfung der Lieferlinie (Commit `ac344e3b`) abgeschlossen (Punkt 5).
 - API-Überbrückung getestet (Sonnet, Opus), lokale Obergrenze 190 USD, Einstellungen für eine native API-Sitzung angelegt (unerprobt).
-- Werkzeug-Roadmap um den Prüfauftrag externe Werkzeuge ergänzt (vorgemerkt, nichts geprüft).
 - W251 geprüft (integrierbar), noch nicht integriert.
 
 ## 3. Produktive Auslieferungen
@@ -43,14 +42,13 @@ Abo-Woche 100 %, Reset heute 13:00. API verbraucht 0,0066 von 190 USD. Stand des
 | Website-Freigabe | Commit `9dcf6ae1` freigeben und per Termius ausliefern | warten; Aussagen bleiben |
 | W204-Image | noch nicht entscheiden, Freigabebericht folgt | – |
 | W247-1 | ja (eine Zeile `deploy/haertung-soll.json`) | nein: Testisolation bleibt unintegriert |
-| Neustart Claude Code | nach dem Reset | ohne Neustart keine Messung der Werkzeugbereinigung |
 | E-DEPLOY-Paket | nach Review der Zweige | bis dahin Freigabegrenze nur Selbstbindung |
 | BD-4 (mit BD-2/3/6) | Zählregeln der Wochenhöchstzeit festlegen | bis dahin nur Erfassung |
 
 Weitere ältere Punkte stehen unverändert in der lokalen Entscheidungsliste.
 
-## 10. Nächste Schritte (Vormittag)
-Wegen des Kontingents nur Sparbetrieb. Ab 13:00: Wiederanlauf, die 5 Browserfälle klären, restliche Prüfläufe, Image, Startprobe, Sicherung/Wiederherstellung, Freigabebericht; Sammelintegration; Arbeitstakt neu anlegen; danach SkillSpector.
+## 10. Offene Nachweise
+Die fünf Browserfälle, die übrigen Prüfläufe, das Image, der Probestart sowie die Sicherungs- und Wiederherstellungsprobe standen noch aus.
 
 ## 11. Gesamtfortschritt
 Keine belastbare Prozentzahl. Kritischer Pfad: W204-Nachweise, dann deine Freigabe. Eine Terminprognose gebe ich erst nach geklärten Browserfällen.

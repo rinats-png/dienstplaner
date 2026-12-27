@@ -114,14 +114,9 @@ Für jede Zeile gibt es eine Live-Probe im Prüfbetrieb W113 und eine Rückweg-Z
 - Die Stempel-Lastprobe läuft **nicht** live; sie ist nur lokal belegt.
 - `w113-auslieferung.test.js` prüft das Blatt.
 
-### 4.5 Werkzeug-Roadmap
+### 4.5 Werkzeugbestand
 
-Ihre Werkzeug-Roadmap ist dokumentiert, einschließlich der Korrektur zur strikten Projekttrennung.
-- **Dokument:** `docs/acc45/WERKZEUG-ROADMAP.md`.
-- **Phasen:** 1 bis 5. Shotloom und Kordant sind entfernt.
-- **Ausschlussregel:** steht in `CLAUDE.md`, im Werkzeugkatalog und in der Anleitung zum Sitzungsstart.
-
-Installiert wurde nichts.
+Die Bestandsaufnahme bestätigte die Projekttrennung. Es gab keine Neuinstallation.
 
 ---
 
@@ -196,11 +191,7 @@ Der Opus-Anteil an der Ausgabe liegt bei 9 %.
 
 - **Ohne E-8:** Der Gesamtwert bleibt bei 84–85 %. Weitere Arbeit verbessert Qualität und Sicherheit, aber kaum noch die Kennzahl.
 - **Nach E-8 und gebündeltem Deploy:** Das Ablaufblatt braucht mit Prüfungen ca. 2–3 Stunden. Erwartet wird ein Sprung um 8–12 Prozentpunkte durch die Live-Prüfliste und die Modulprüfung.
-- **Große Betriebe (≥ 150 × 36):** ohne Variante C bzw. den Stempel-Schalter nicht freigabereif (Abschnitt 4.2). Variante C kostet 7–10 PT nach Ihrer Entscheidung zu den Fragen 1b und 2b.
-- **Nächste Schritte bis 11:00:**
-  - F12-Konzept (Ausnahmeweg);
-  - Ist-Prüfung zu F18;
-  - danach nach Ihren Antworten (Abschnitt 9).
+- **Große Betriebe (≥ 150 × 36):** Am Stichtag ohne Variante C bzw. den Stempel-Schalter nicht freigabereif (Abschnitt 4.2). Die Schätzung für Variante C betrug 7–10 PT nach der Entscheidung zu den Fragen 1b und 2b.
 
 ---
 
@@ -217,9 +208,4 @@ Der Opus-Anteil an der Ausgabe liegt bei 9 %.
 | F26 | **B1:** Betriebsrat mit Code ohne Personenbindung sieht einen **leeren** Personaleinsatz | Die Einheit wird über die Person gewählt. Als erwarteter Fehlschlag festgehalten. | Einheit dann aus dem Code bzw. Betrieb ableiten; bauen |
 | F27 | Dienstart, die nur noch in **vergangenen** Abweichungen steht: Darf der Server sie löschen? | Die Oberfläche verbietet es, der Server erlaubt es (200). Danach zeigt der alte Eintrag eine unbekannte Dienstart, am Telefon „frei“. | Server wie Oberfläche: ablehnen (409 mit Liste) |
 | F28 | Basis des Oberflächenvergleichs erneuern? | Lauf ohne unerklärte Abweichung; Vorschlag liegt lokal, nicht gepusht. | ja, nach Ihrer Durchsicht von `docs/acc45/VERGLEICH-2026-12-05.md` |
-| F29 | Statuszeile für die Kontingentmessung freigeben; Console-Werte eintragen | ohne beides keine belastbare Wochensteuerung | freigeben |
-| – | weiter offen: F5, F8 (a+c oder b), F12-Ausnahmeweg (Konzept folgt), S4-Status bzw. Umklassifizierung R8/R9/R12/S1 als extern, Parallelität (bleibt bei 2), Untertitel-Konflikt der Designreferenz | siehe vorherige Berichte | – |
-
----
-
-Nächster Bericht: 11:00 Uhr.
+| – | weiter offen: F5, F8 (a+c oder b), F12-Ausnahmeweg (Konzept folgt), S4-Status bzw. Umklassifizierung R8/R9/R12/S1 als extern, Untertitel-Konflikt der Designreferenz | siehe vorherige Berichte | – |

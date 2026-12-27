@@ -87,11 +87,29 @@ describe("acc45-backlog: bereit, brief, fortschritt", () => {
     if (zweit) { expect(zweit).toMatch(/^Abhängigkeiten erfüllt, aber BLOCKED \(Prüfung nötig, \d+\):/); expect(zweit).toMatch(/Grund laut Notiz: /); }
   });
 
-  it("brief: Auftrag mit Feldern, Abhängigkeiten samt Status, Standardregeln und Vorab-Checkliste", () => {
-    const text = BL.brief(BL.paketeAus(FIXTURE), "WP-10");
-    for (const teil of ["Auftrag WP-10: Paket WP-10", "Akzeptanz: Akzeptanz WP-10", "Tests: Tests WP-10",
-      "Dateien: werkzeug/x.mjs", "Branch: acc45/", "Abhängigkeiten: WP-01 (INTEGRATED), WP-03 (VERIFIED)",
-      "Regeln:", "Vorab-Checkliste:", "Öffentliches Repo", "rot auf dem alten Stand"]) expect(text).toContain(teil);
+  it("brief: Paketdaten, Akzeptanz und Belege ohne Arbeitsvorgaben oder freie Notizen", () => {
+    const pakete = BL.paketeAus(FIXTURE);
+    const paket = pakete.find((p) => p.id === "WP-10");
+    Object.assign(paket, {
+      agent: "Testbearbeiter", modell: "Testmodell", notiz: "Interne Notiz",
+      konfliktzonen: ["App.jsx"], nachweis: "Beleg 1", akzeptanz: "Akzeptanz\nWP-10",
+    });
+    const text = BL.brief(pakete, "WP-10");
+    expect(text.split("\n")).toEqual([
+      "Paket WP-10: Paket WP-10",
+      "Strang acc45, Priorität P1, Aufwand 1 PT, Status READY",
+      `Branch: ${paket.branch}`,
+      "Abhängigkeiten: WP-01 (INTEGRATED), WP-03 (VERIFIED)",
+      "Konfliktzonen: App.jsx",
+      `Statusstufen: ${BL.STUFEN.map((k) => `${k}=nein`).join(", ")}`,
+      "Akzeptanz: Akzeptanz WP-10",
+      "Tests: Tests WP-10",
+      "Dateien: werkzeug/x.mjs",
+      "Nachweis: Beleg 1",
+    ]);
+    expect(text).toContain("Branch: acc45/");
+    expect(text).not.toContain(paket.notiz);
+    expect(BL.brief(pakete, "WP-09")).not.toContain("Nachweis:");
     expect(BL.brief(BL.paketeAus(FIXTURE), "WP-99")).toBeNull();
     expect(BL.main(["brief", "WP-99"], sammeln().say)).toBe(2);
     expect(BL.main(["unbekannt"], sammeln().say)).toBe(2);
@@ -394,6 +412,20 @@ describe("naechstes-paket: Lage bereit / blockiert / Schreibkonflikt", () => {
     steuerung: { stand: "2026-12-07", pruefung: "sonnet", ...s },
   });
   const ids = (liste) => liste.map((e) => e.id);
+
+  it("CLI: Abhängigkeiten und Status ohne Modellzuweisung oder Startauftrag", () => {
+    const daten = BL.paketeAus([paket("A", "INTEGRATED"), paket("B", "READY", { abh: ["A"] })]);
+    const s = sammeln(), j = sammeln();
+    expect(naechstesPaket([], s.say, daten)).toBe(0);
+    expect(s.text()).toContain("BEREIT: 1");
+    expect(s.text()).toContain("nach A (INTEGRATED)");
+    expect(s.text()).not.toContain("sonnet");
+    expect(s.text()).toMatch(/^OFFEN auf Zweig: 0\n/);
+    expect(naechstesPaket(["--json"], j.say, daten)).toBe(0);
+    const { bereit } = JSON.parse(j.text());
+    expect(bereit[0]).toMatchObject({ id: "B", status: "READY", abhaengigkeiten: ["A (INTEGRATED)"] });
+    expect(bereit[0]).not.toHaveProperty("pruefung");
+  });
 
   it("Abschluss einer Abhängigkeit macht ein BLOCKED-Paket ohne Handarbeit bereit", () => {
     const vorher = [paket("A", "REVIEW"), paket("B", "BLOCKED", { abh: ["A"] })];

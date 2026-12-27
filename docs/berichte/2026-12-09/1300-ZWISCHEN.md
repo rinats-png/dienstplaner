@@ -11,7 +11,6 @@ Keine neue persönliche Handlung. Die Anmeldung und Sichtprüfung der ausgeliefe
 ## 3. Fortschritt seit 07:00
 - Nachpflege integriert: Dummy-Schnittstelle in `werkzeug/isoliert.sh` (Isolation unverändert, Chromium meldet nicht mehr „offline“), Fokusrahmen auf dunklen Flächen mit geprüftem Kontrast, korrigierter Hinweistext zur Plandatenfrist.
 - Unabhängiges Opus-Review: Urteil „mit Auflagen“, alle umgesetzt (Streckenprüfung schließt bei Lesefehler, Test erkennt Standardrouten ohne Gateway, ehrlicherer Text, Rücknahme einer unsicheren Tabellenergänzung).
-- Wiederanlaufstand aktualisiert.
 
 ## 4. Pakete
 Integriert: `sammel/nachpflege-0912`. Ausgeliefert: nichts Neues (Auslieferung des Morgens bleibt `b698166b`). Laufend: keine Agenten.
@@ -41,4 +40,4 @@ Die verbliebenen Pakete (WP-19.8, IMP-8, WP-I24, N14/WP48.9/Variante C, E-DEPLOY
 Woche 11,0 % (seit 05:15 unverändert), Reset Di 15.12. 13:00 (144 h). Rate 0,27 %/h (6 h: 0,0; 24 h: 0,54) gegen verträglich ca. 0,51 %/h; Prognose bei Reset 50 %. Status: **unterhalb – zusätzliche Kapazität möglich**. Die Telemetrie meldet „stagniert“ (Wert seit über 7 h gleich, ganze Prozente); die Messung läuft, ob der tatsächliche Verbrauch so niedrig ist, ist nicht gesondert belegt. Modelle seit 07:00: Sonnet (Nachpflege), Opus (Review); Haiku nicht. Modus abo, API 0,0066 USD.
 
 ## 13. Nachmittag
-Auslieferung der Nachpflege bündeln (nächstes Release), Datenverträglichkeitswerkzeug nachziehen, Rest-Nachpflege (Erneuter Lauf der drei Browsertests isoliert). Weitere Pakete nur innerhalb des eingefrorenen Umfangs; Entscheidungen des Betreibers beschleunigen die größeren Pakete. 19:00 Tagesabschluss; Erfolgskontrolle 10.12.
+Offen waren die Auslieferung der Nachpflege, der Abgleich der Datenverträglichkeit und drei isolierte Browsertests.

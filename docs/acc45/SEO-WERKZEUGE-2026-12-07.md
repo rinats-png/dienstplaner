@@ -2,7 +2,7 @@
 
 Statische Sichtung flacher Klone (README, Lizenz, Manifest, Installationsskripte/Hooks, stichprobenartige Suche nach Netzzielen). **Nichts ausgeführt oder installiert**, keine Konten, keine API-Aufrufe.
 Das ist kein vollständiges Code-Audit: „keine Telemetrie gefunden“ heißt nur, dass die Stichprobe keine zeigte. Vor jedem Einsatz Version/SHA pinnen und gezielt nachprüfen.
-Tokenwerte sind Schätzungen (Dateigröße / 4), nicht gemessen. Phasenkürzel A0–A4: siehe [`WERKZEUG-ROADMAP.md`](WERKZEUG-ROADMAP.md).
+Tokenwerte sind Schätzungen anhand der Dateigröße.
 
 | Repository (Commit) | Lizenz | Zweck | Netzziele, Telemetrie, Installation | Kosten | Überschneidung | Tokens (Schätzung) | Empfehlung |
 |---|---|---|---|---|---|---|---|

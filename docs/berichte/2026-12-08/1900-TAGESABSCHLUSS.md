@@ -27,7 +27,7 @@ Zwei Website-Auslieferungen produktiv abgenommen, die offene Sammelintegration a
 
 **Später:** Bestätigung zweier Löschregeln und Umgang mit Push-Benachrichtigungen bis zur rechtlichen Klärung (Vorlagen vorbereitet); BD-4 (Berechnung der Wochenhöchstarbeitszeit; bis dahin wird sie nur erfasst).
 
-**Persönliche Handlungen, nicht dringend:** mobile Push-Benachrichtigung in den Einstellungen aktivieren; beim geplanten Neustart eine Sitzung mit `claude --advisor opus` starten (Erprobung am E-DEPLOY-Installer).
+Die mobile Push-Benachrichtigung war noch deaktiviert.
 
 ## 3. Fortschritt seit 13:00
 - WEB-2 (14:56) und WEB-3 (16:45) ausgeliefert und abgenommen, jeweils mit unabhängiger Gegenprobe (26 von 26 Dateien).
@@ -35,7 +35,6 @@ Zwei Website-Auslieferungen produktiv abgenommen, die offene Sammelintegration a
 - W204/W248: Leistungsrückgang beim Speichern gefunden und behoben; Endprüfung, Image, Startprobe, Rückweg- und Wiederherstellungsprobe, abgesichertes Auslieferungsskript.
 - Sammelintegration `3d49dacd` (18:36).
 - E-DEPLOY: Ausführer, Website-Weg, Freigabe-Workflows und Installer, mehrere Reviewrunden.
-- Arbeitsweise, Modellverteilung und Werkzeug-Ergänzungen in den Projektregeln verankert.
 
 ## 4. Pakete
 | Stand | Pakete |
@@ -86,8 +85,8 @@ Playwright und Vitest (Abnahme; Browsertest deckte eine unbelegte Zusage auf), E
 - **Status: oberhalb – Anpassung erforderlich.** Anpassung: abends und nachts höchstens ein bis zwei Agenten, keine doppelten Reviews, lange Läufe ohne Zwischenabfragen. Reserve 10–15 % wird gehalten.
 - Wirkung der Modellverteilung: noch nicht belastbar messbar (erst wenige Stunden).
 
-## 13. Nächste Schritte
-Nacht, ohne dich: E-DEPLOY-Erprobung (AP7) vorbereiten, Folgepunkte aus dem Integrationsreview, Unterlagen zur neuen Datenart und Prüfpaket RECHT-1, soweit der Verbrauch es zulässt. Nach „W204-REL ja“: Auslieferung (nicht rund um die nächtliche Sicherung).
+## 13. Offener Stand
+E-DEPLOY (AP7), Befunde aus dem Integrationsreview, Unterlagen zur neuen Datenart und RECHT-1 waren offen. Die Auslieferung von W204 setzte die Freigabe voraus.
 
 ## 14. Gesamtfortschritt und Prognosen
 Kritischer Pfad heute: W204-REL (eine Antwort), dann E-DEPLOY bis zur Einrichtung, parallel Rechtsprüfung. E-DEPLOY: Erprobung und Anleitung in den nächsten Tagen erreichbar; die Einrichtung hängt von deinen Entscheidungen ab. Ein Fertigstellungsgrad in Prozent wäre derzeit nicht seriös.

@@ -1,22 +1,7 @@
 # Verbindliche Betreiberentscheidungen vom 06.12.2026
 
-Grundlage: `BETREIBER-ABSTIMMUNG-2026-12-06.md` einschließlich der Betreiberantworten. Alle Entscheidungen sind verbindlich. Frühere
-Grundsatzentscheidungen bleiben bestehen, soweit nicht ausdrücklich geändert (geändert wird nur N-08 b). Die kontrollierte
-Entwicklungspause bis E-8 bleibt; keine neuen umfangreichen Aufträge vor E-8; keine kostenpflichtigen externen Dienste ohne
-ausdrückliche Zustimmung; Berichtspause bis Di 08.12.2026 13:00 MEZ. Kurze Bestätigung genügt, kein Fortschrittsbericht.
-
-## Verbindliche Arbeitsreihenfolge
-1. Kontrollierte Pause bis E-8.
-2. E-8 durchführen und vollständig abnehmen (Mo 07.12., Termius am Smartphone, Uhrzeit folgt; keine Durchführung ohne den Betreiber).
-3. W204 als separate Sicherheitslieferung.
-4. Vergleichsorakel vervollständigen (N-14) und produktionsnahe Ausgangsmessung (WP-48.9).
-5. Variante C gemäß F22 umsetzen.
-6. Vollständige Last- und Regressionsabnahme.
-7. Weitere beschlossene Pakete nach Priorität und Abhängigkeit.
-8. Repository- und Registry-Privatisierung vollständig vorbereiten (Umstellung nur mit gesonderter Bestätigung).
-9. Vorgemerkte Entwicklungswerkzeuge nach Kontingentreset gezielt prüfen.
-
-Unabhängige Arbeiten dürfen nach Wiederaufnahme parallelisiert werden, sofern sie keine Auslieferung oder Abnahme gefährden.
+Grundlage: `BETREIBER-ABSTIMMUNG-2026-12-06.md` einschließlich der Betreiberantworten. Die Änderung betraf N-08 b.
+Kostenpflichtige externe Leistungen waren ohne ausdrückliche Zustimmung ausgeschlossen.
 
 ## Entscheidungen
 
@@ -34,19 +19,19 @@ Unabhängige Arbeiten dürfen nach Wiederaufnahme parallelisiert werden, sofern 
 | N-10 | Selbstauskunft bildet die relevanten Fassungen der eigenen Schichtmodelle mit Gültigkeitsbeginn und Tagen ab, ohne Daten anderer; vor Aktivierung der Planwirkung vollständig umsetzen und prüfen | **neu zu planen** (vor Planwirkung) |
 | N-11 | Liste früherer Personalnummern darf nicht unkontrolliert durch Einzelanonymisierung entfallen; zweckgebunden, zugriffsgeschützt, zeitlich begrenzt; wirksame Löschung durch den Löschlauf nach rechtlicher Prüfung; keine Dauerspeicherung aus rein technischen Gründen | gebaut (W204); Frist und Löschnachweis **rechtlich zu prüfen** |
 | N-12 | Option a: keinen zusätzlichen Mechanismus bis zur ersten konkreten Kundenanfrage; Text „Bis zu 50 gleichzeitig wirksame interne Vorgaben; erweiterter Umfang auf Anfrage.“ bleibt; keine 100 oder 200 ohne Bedarf, Lastnachweis, gesonderte Entscheidung | umgesetzt (W192) |
-| N-13 | F39 bleibt: privat. Nach E-8 vorbereiten: unnötige Actions-Läufe auf Arbeitszweigen reduzieren; veraltete Prüfungen abbrechen (ohne Pflichtprüfungen zu umgehen); lokale Prüfung auf dem Lenovo; eigene isolierte Runner untersuchen; GitHub-Plan, Kontingent, Kosten, Ausgabenlimit prüfen; Branch-Schutz und Produktionsfreigaben unabhängig von der Sichtbarkeit; öffentliche Rohabrufe ersetzen; GHCR für spätere Privatisierung vorbereiten (authentifizierte Abrufe, minimale Rechte, sicherer Rückweg); **widersprüchliche Aussage zur aktuellen GHCR-Sichtbarkeit in der Doku korrigieren**; Qualität nicht aus Kostengründen abschaffen. **Umstellung von Repo und Registry nur mit gesonderter Betreiberbestätigung** | Vorbereitung teils Doku (F39), Rest nach E-8 |
+| N-13 | F39 sah eine spätere Umstellung auf privat vor. Branch-Schutz, Pflichtprüfungen, Produktionsfreigaben, minimale Rechte und sicherer Rückweg blieben Voraussetzung. **Umstellung von Repo und Registry nur mit gesonderter Betreiberbestätigung** | Vorbereitung teils Doku (F39) |
 | N-14 | Vergleichsorakel nach E-8 um Schichtverantwortung, Planung, BR/MAV mit Personenbindung und MAV mit Einheitszuordnung ergänzen; Prüfnetz vor Variante C vollständig; alte Basis erhalten; keine unerklärten Abweichungen | nach E-8 |
 | E-8 | Mo 07.12.2026 über Termius am Smartphone, Uhrzeit folgt; Bündel unverändert; Anleitung und Nachweise bereit; keine Durchführung ohne den Betreiber | Anleitung bereit |
 | F37 | Rechtliche Prüfung abwarten; keine Variante A–D vorzeitig wählen oder aktivieren; danach konservativste tragfähige Variante vorlegen; Konzepte und Tests erhalten | zurückgestellt |
-| F23 | Externe fachliche und rechtliche Prüfung R-1 bis R-10 bestätigt; vorbereitete elf offene Prüffälle als Grundlage; Unterlagen für eine qualifizierte externe Stelle vollständig und verständlich vorbereiten; **Beauftragung (kostenpflichtig) durch den Betreiber**; keine rechtlichen Antworten erfinden, offene Tests nicht durch angenommene Ergebnisse schließen | Prüffälle vorbereitet (`A7-R-FAELLE.md`); Unterlagenpaket **neu zu planen** |
+| F23 | Für die fachliche und rechtliche Prüfung R-1 bis R-10 waren elf Prüffälle vorbereitet. Die damalige Entscheidung sah eine externe Prüfung vor. Eine kostenpflichtige Beauftragung war dem Betreiber vorbehalten. Keine angenommenen Prüfergebnisse. | Prüffälle vorbereitet (`A7-R-FAELLE.md`) |
 | P2-38 | Option c: bis zu konkretem Kundenbedarf zurückstellen; nicht vor Variante C und deren Lastabnahme; Konzepte erhalten; bei Wiederaufnahme volle Risikobewertung (Zeitdaten, Integritätsschutz, Migration, Mitbestimmung); kein unnötiger Umbau der Zeiterfassung | zurückgestellt |
 | WP-48.9 | Nach E-8 und W204 produktionsnahe Vergleichsmessung vor Variante C, danach erneut nach Variante C unter vergleichbaren Bedingungen. Matrix 60/150/400 × 12/24/36, parallele Stempel, Teil-PUT, Monatsabschlüsse, andere Mandanten unter Last, Speicher und Fehlerantworten; reproduzierbar; die zwei Fehlerantworten von Betrieb B gezielt untersuchen; nur isolierte Testumgebungen mit synthetischen Daten, keine Gefährdung der Produktion; neue Speicherarchitektur erst nach Last-, Integritäts-, Sicherheits- und Regressionsabnahme | Vormerkung `LASTABNAHME-VORMERKUNG.md` |
 | F22 | Variante C bleibt verbindlich, keine erneute Grundsatzentscheidung | nach E-8 |
 
-## Offene rechtliche Prüfungen, Freigaben und persönliche Betreiberhandlungen (gesondert)
+## Am 06.12.2026 offene Prüfungen und Freigaben
 
-**Rechtliche/fachliche Prüfungen (extern, nicht erfunden):** F23 (R-1 bis R-10, elf offene Fälle); F37 (Varianten A–D); N-07 Fristen (Übergaben, Zuordnungen, Nachweise, Vermerke, S-9); N-08 a § 13 JArbSchG; N-06 Restkanal (DSB); N-09 d Normzitate je Vertretungsart; N-11 Aufbewahrungsfrist der Nummernliste; N-05 b Ein-Personen-Betrieb vor produktiver Aktivierung.
+**Rechtliche/fachliche Prüfungen:** F23 (R-1 bis R-10, elf offene Fälle); F37 (Varianten A–D); N-07 Fristen (Übergaben, Zuordnungen, Nachweise, Vermerke, S-9); N-08 a § 13 JArbSchG; N-06 Restkanal (DSB); N-09 d Normzitate je Vertretungsart; N-11 Aufbewahrungsfrist der Nummernliste; N-05 b Ein-Personen-Betrieb vor produktiver Aktivierung.
 
-**Freigaben des Betreibers:** Beauftragung der externen Prüfstelle (kostenpflichtig, F23); Umstellung Repo und Registry auf privat (N-13); Einschalten von F32/N-04 (nach Inventur und Beteiligung der MAV); Produktivschaltung von Löschwirkungen (N-07); Aktivierung von Variante C nach Lastabnahme.
+**Freigaben des Betreibers:** etwaige kostenpflichtige Beauftragung (F23); Umstellung Repo und Registry auf privat (N-13); Einschalten von F32/N-04 (nach Inventur und Beteiligung der MAV); Produktivschaltung von Löschwirkungen (N-07); Aktivierung von Variante C nach Lastabnahme.
 
-**Persönliche Handlungen:** E-8 am Mo 07.12.2026 (Uhrzeit nennen); Abnahme E-8; danach Freigabe der W204-Lieferung.
+**Persönliche Handlungen:** E-8 am Mo 07.12.2026; Abnahme E-8; danach Freigabe der W204-Lieferung.

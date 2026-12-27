@@ -1,7 +1,7 @@
 # Betreiberentscheidungen zum Bericht 04.12.2026, 11:00 (verbindlich)
 
 Quelle: Betreibernachricht vom 04.12.2026 nach dem 11:00-Bericht, im Gespräch übermittelt. Hier steht eine Kurzfassung; maßgeblich ist der Wortlaut des Betreibers.
-Bezug: `docs/berichte/2026-12-04/1100-FORTSCHRITT.md`, Abschnitt 9. Frühere Entscheidungen bleiben gültig, soweit hier nichts anderes steht.
+Bezug: `docs/berichte/2026-12-04/1100-FORTSCHRITT.md`, Abschnitt 9.
 
 | Nr. | Thema | Entscheidung | Bedingungen und Grenzen | Umsetzung |
 |---|---|---|---|---|
@@ -9,8 +9,4 @@ Bezug: `docs/berichte/2026-12-04/1100-FORTSCHRITT.md`, Abschnitt 9. Frühere Ent
 | 2 | Preisversion 24.11.2026 | Bleibt unverändert historisch. Neue Buchungen technisch nur unter der jeweils aktuell freigegebenen Preisversion. | Keine rückwirkende Preisänderung, keine Änderung historischer Abrechnungsnachweise. Klinik enthält Pflege ohne Doppelberechnung (P-4). | Worker-Auftrag |
 | 3 | Branchenpakete | Technische Freischaltung aller vier Pakete für **autorisierte synthetische Prüfbetriebe** genehmigt. | Keine kostenpflichtige Buchung, keine Rechnung, keine Änderung realer Verträge, keine kommerzielle Freigabe. Nach E-8 alle zwölf Module vollständig prüfen (Rollen, Rechte, Datenisolation, Bedienabläufe, Modulschalter, Paketzuordnung); getrennte Prüfbetriebe synthetisch und kontrolliert einrichten. Geteilter Dienst: Ein Stempelpaar über die Unterbrechung wird **Prüffall**; Originaldaten unverändert, keine automatische Kürzung, keine erfundene Pause. | nach E-8 (Koordinator); Prüffall: Worker-Auftrag |
 | 4 | B3-2 | Leseansicht und Assistent nach den bestehenden Mustern der Betriebslage. | Keine neuen Gestaltungssysteme oder unnötigen Komponenten, keine Abweichung von der CENTRIC-Identität. Keine automatische Sperrung oder Veränderung von Zugängen außerhalb beschlossener Regeln. | Worker-Auftrag |
-| 5 | Berichtszeiten | Ab sofort 07:00 (Morgenbericht inkl. Nacht), 11:00, 15:00, 19:00, 23:00 (Tagesabschluss), Europe/Berlin. Nächster Bericht 15:00 (13:00 entfällt). | Genau ein nächster Berichtstermin, keine parallelen Ketten. 23:00–07:00 keine Berichte, Entwicklung läuft weiter. Berichte getrennt vom ungeprüften Stand committen und pushen. | erledigt (Termin 15:00 angelegt, 13:00 gelöscht) |
-| 6 | Dringende Meldungen | Sofort melden (Sicherheit, Produktionsausfall, zwingende Betreiberhandlung) **und** im nächsten regulären Bericht im festen Abschnitt „Dringende Meldungen und offene Betreiberhandlungen“ aufführen. | Angaben: Zeitpunkt, Ursache, Auswirkungen, Maßnahmen, Status, nötige Betreiberhandlung. Unerledigtes in allen folgenden Berichten wiederholen. Fehlende Antwort ist nie Zustimmung. Nicht dringende Entscheidungen gebündelt. | ab 15:00 |
-| 7 | Dauerbetrieb | Unverändert (04.12. 09:00 Nr. 7). Ausschöpfung des Wochenkontingents vor Dienstag akzeptiert. | – | laufend |
-| 8 | Externe Skills | mattpocock/skills: nur Prinzipien. marketingskills: für die kommerzielle Phase vorgemerkt. TokenEconomizer und Cua Driver vorgemerkt. | Siehe `docs/acc45/WERKZEUGE-2026-12-03.md`. Keine zweite Steuerung, keine Website-Neuüberarbeitung, keine kostenpflichtigen Dienste, keine Werbung oder Kundenansprache, kein ungeprüftes Tracking. Fertigstellung hat Vorrang. | erledigt (Doku) |
 | 9 | Aktuelle Fertigstellung | Vollläufe und Reviews abschließen; Testzahlen eindeutig als bestanden, fehlgeschlagen, übersprungen auflösen; keine ungeklärten Fehlschläge als grün werten. Branchenmodule und B3/A5 integrieren, gesammelt ausliefern und prüfen. E-8 mit hoher Priorität. | – | laufend |

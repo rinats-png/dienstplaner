@@ -1,6 +1,6 @@
 # Isolierte Prüfung Cloudflare Code Mode (W220, 07.12.2026)
 
-Auftrag: `ENTSCHEIDUNG-BETREIBER-2026-12-07.md`, Ergänzung „Cloudflare Code Mode“. Vorwissen: `WERKZEUG-ROADMAP.md`, Abschnitte „Code Mode“ (hier nicht wiederholt).
+
 
 ## Ergebnis
 

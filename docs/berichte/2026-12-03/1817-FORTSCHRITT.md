@@ -26,7 +26,7 @@ Grundlage:
 
 | Arbeit | Worker | Ergebnis | Stand |
 |---|---|---|---|
-| Sitzungsstart ergänzt statt überschreibt | Koordinator | `einhaengen.py an/aus/zeigen` mit Sicherung, Protokoll und gezieltem Rückbau; vier Fälle in einer Projekt-Attrappe erprobt | 2475ab55 |
+| Ergänzende Konfiguration | Koordinator | Sicherung, Protokoll und gezielter Rückbau in vier Fällen mit einer Projekt-Attrappe erprobt | 2475ab55 |
 | Repomix fest gepinnt | Koordinator | 1.19.0 (MIT), lokal in `.werkzeuge/rpx`, keine Telemetrie im Paket gefunden | 2475ab55 |
 | E6-3 Moduleinstellungen | W15 | Parametermaske für Kontimodelle, nur `org.edit`, 11 Tests | f20be54c |
 | E6-6 Anlagen | W15 | Leerer Zustand verweist auf „Anlagen pflegen“, Schild „Anlage“ | 453b7dfb |
@@ -111,7 +111,7 @@ Grundlage:
 | MWG | CSS/a11y-Abfragen W16 | – |
 | fast-check | im Volllauf (Preisberechnung) | – |
 | Playwright/axe | Vorher-Nachher-Bilder, e2e-Prüfsatz | Grundlage des Designreviews |
-| Context Mode, Serena, Ponytail-/ECC-Plugins | vorbereitet, Einhängen erst beim nächsten Sitzungsstart | – |
+| Context Mode, Serena, Ponytail-/ECC-Plugins | vorbereitet, nicht aktiv | – |
 | Cua Driver | Erprobung nach Dienstag geplant | – |
 
 ## 6. Ressourcen, Workerzahl, Modelle, Verbrauch
@@ -126,9 +126,9 @@ Grundlage:
 - `centric-dp:fff3cbf8` healthy (3 h), Caddy healthy.
 - Last 0,01. Platte 24 von 232 GB.
 
-**Worker (§8):**
+**Worker:**
 - Im Moment arbeitet keiner. W15–W18 und beide Reviews sind abgeschlossen.
-- Rahmen nach der Betreibervorgabe von 16:45: ein dauerhaft arbeitender Sonnet-Worker, bei Bedarf ein zweiter, höchstens zwei gleichzeitig einschließlich Reviewer. Opus nur gezielt. Das wurde eingehalten; gleichzeitig waren nie mehr als zwei aktiv.
+- Gleichzeitig waren höchstens zwei Worker aktiv.
 
 **Modelle:**
 - Sonnet für W15–W18.
@@ -162,8 +162,4 @@ Grundlage:
    - Acronis/Object Storage;
    - Anthropic-Schlüssel und AVV.
 
-## 8. Nächste Schritte
-
-- Nach der Website-Auslieferung: Live-Prüfung, dann Kennzahlen und Stand nachziehen.
-- Nächster App-Deploy, gebündelt: E6-3, E6-6, Z10-Nachweis. Danach Live-Prüfung durch einen frischen Worker.
-- Dauer-Worker: nächste begonnene Funktion aus `funktionen.json` (Status „entschieden, in Umsetzung“), ohne Betreiberentscheidung umsetzbar.
+Für die Website fehlte der Live-Nachweis. E6-3, E6-6 und der Z10-Nachweis waren für eine spätere App-Auslieferung vorgesehen.

@@ -5,7 +5,7 @@ Der 19:00-Bericht entfiel wegen des WSL-Ausfalls (Abschaltung 16:55:48, Wiederan
 
 ## 2. Offene Betreiberentscheidungen und persönliche Handlungen
 - 🟠 SSH-Agent: Socket vorhanden, Agent antwortet nicht; Passphrase-Eingabe am Lenovo nötig (für VPS-Arbeiten).
-- Scharfschalten des Watchdogs (cron `*/2 * * * *`, siehe README in `~/development/scripts/centric-infrastruktur/`): Freigabe erbeten; Empfehlung ja, nach Trockenlauf.
+- Für die Aktivierung des Watchdogs fehlte die Freigabe.
 - REL-APP-3 A1/R3 (Gründungsstatus, IONOS-AVV-Originale, Sichtprüfung Interessentendaten): nur der Betreiber kann klären. Beleg für die Sammelantwort vom 10.12. liegt nicht vor.
 - ICRM: Quelle nennen (nirgends auffindbar). Codex CLI global installiert, in keiner Roadmap: gewollt?
 - PEN-1 bis PEN-8: weiter offen, Vorbereitung lokal; keine Kontaktaufnahme.
@@ -40,8 +40,8 @@ Tatsächlich genutzt: Graphify (neu aufgebaut, VERWENDBAR), Vitest, Playwright, 
 ## 12. Kontingent
 Wochenverbrauch 21,0 %, Reset Di 15.12. 13:00 (≈112 h). Rate 0,14 %/h (24 h: 0,28). Prognose 36 % bei Reset; Telemetrie stagniert, daher nur eingeschränkt belastbar. Nachhaltig zulässig ≈0,59 %/h. Status: unterhalb des Korridors, zusätzliche Kapazität möglich. Stillstand ≈3,5 h (16:55–20:16) ist keine Effizienz. Modus abo, API 0,0066 von 190 USD. Agenten heute Abend: bis zu 5 parallel (Sonnet).
 
-## 13. Nächste Schritte
-Viewport-Abschluss auswerten; Rückwegzweig prüfen; 149ebb06 und R3.1 in nächstes Bündel; Sicherungsprobe vorbereiten; Morgenbericht 07:00 mit Nettobacklog.
+## 13. Offener Stand
+Noch offen waren die Viewport-Auswertung, der Rückwegnachweis, die Integration von 149ebb06 und R3.1 sowie die Sicherungsprobe.
 
 ## 14. Gesamtfortschritt
 REL-APP-3: 2 von 7 Bedingungen erfüllt (B-A2, Jahresgrenzenfix; nicht ausgeliefert). Kein Termin ohne Betreiberangaben zu A1 belastbar.

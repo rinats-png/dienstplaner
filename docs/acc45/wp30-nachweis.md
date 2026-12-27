@@ -10,7 +10,7 @@ Betreiberentscheidung 2026-11-03: Mail und Push bleiben **verpflichtender** Best
 | implementiert | ja (Code, Doku, Prüfungen auf diesem Branch) |
 | lokal getestet | ja (Zahlen unten) |
 | CI `Prüfung` | siehe Bericht des Agenten (Lauf-IDs dort) |
-| reviewt (unabhängig, Sicherheit/Datenschutz: Opus-Review nach `MODELL-ROUTING.md`) | Review erfolgt: „integrierbar mit Auflagen“; Befunde B1–B7 und Hinweise behoben (Abschnitt 9); unabhängiges Delta-Review dazu erfolgt, Befunde F1–F8 behoben (Abschnitt 11); **Nachprüfung von F1–F8 offen** |
+| reviewt (unabhängig, Sicherheit/Datenschutz: Opus-Review) | Review erfolgt: „integrierbar mit Auflagen“; Befunde B1–B7 und Hinweise behoben (Abschnitt 9); unabhängiges Delta-Review dazu erfolgt, Befunde F1–F8 behoben (Abschnitt 11); **Nachprüfung von F1–F8 offen** |
 | in `integration/centric-complete` integriert | **nein** |
 | auf Staging erprobt | **nein** |
 | in Produktion | **nein**; echte Zustellung nie versucht |
@@ -202,7 +202,7 @@ Wahl der Aufbewahrungsfrist des Zustellprotokolls (Verzeichnis der Verarbeitungs
 
 ## 9. Nachtrag Opus-Review
 
-Unabhängiges Review (Opus, Sicherheit/Datenschutz nach `MODELL-ROUTING.md`): **integrierbar mit Auflagen**, B1/B2 vor der
+Unabhängiges Review (Opus, Sicherheit/Datenschutz): **integrierbar mit Auflagen**, B1/B2 vor der
 Scharfschaltung. Alle Befunde sind auf diesem Branch behoben; je Punkt zuerst eine Prüfung, die auf dem Stand vor der
 Behebung **rot** war (Quelldateien auf `HEAD` zurückgesetzt, neue Prüfungen gelaufen), danach grün; dazu Mutanten.
 Kein echter Sendeversuch, kein Schlüssel, keine Personendaten (Attrappen wie in Abschnitt 3).

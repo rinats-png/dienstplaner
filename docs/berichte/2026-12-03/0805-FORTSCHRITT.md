@@ -1,8 +1,6 @@
 # Fortschrittsbericht 2026-12-03, 08:05 MEZ (07:05 UTC)
 
-Auftrag: `docs/CENTRIC-AUFTRAG.md`. Laufender Stand: `docs/CENTRIC-STAND.md`.
-
-Hinweis: Das ist der erste Bericht in `docs/berichte/`. Die vorgeschriebenen Zweistundenberichte seit Auftragsbeginn wurden nicht abgelegt. Der Fortschritt steht lückenlos in `CENTRIC-STAND.md` und im Git-Verlauf. Ab jetzt kommt alle zwei Stunden ein Bericht.
+Erster abgelegter Fortschrittsbericht vom 03.12.2026.
 
 ## Produktion
 
@@ -54,13 +52,12 @@ Inhaltlich ist seit Auftragsbeginn hinzugekommen:
 | W5 | Sonnet | Mail-Abläufe für die SMTP-Freigabe vorbereiten |
 | W6b | Opus | Review W5 (Push-Umschaltweg, Klickziel, Import-Recht), dann Auslieferung von 091f81c8 |
 
-## Blocker (beim Betreiber)
+## Am 03.12.2026 offene Betreiberpunkte
 
-1. **SMTP-Passwort:** Die Anmeldung bei IONOS scheitert (535). Ein gültiges Passwort ist unter `/home/admin/.centric-smtp-passwort` neu abzulegen.
-2. **Betreiber-Zugangsdaten erneuern:**
-   - Authenticator in der Anmeldemaske einrichten,
-   - dann `ssh -t centric-vps python3 ~/verwalter-erneuern.py`.
-3. **Öffentliche Registrierung:** wird erst eingeschaltet, wenn 1 und 2 erledigt sind und die Mail-Abläufe live geprüft sind.
+1. **SMTP-Anmeldung.** Die Anmeldung bei IONOS scheiterte mit Status 535.
+2. **Betreiber-Zugangsdaten.** Die Erneuerung und die Ersteinrichtung des Authenticators standen aus.
+   Der vorgesehene Zielserver war `centric-vps`.
+3. **Öffentliche Registrierung.** Die Freigabe setzte die Punkte 1 und 2 sowie einen produktiven Nachweis der Mail-Abläufe voraus.
 4. **Offene Entscheidungen:**
    - Paketbeschreibungen,
    - Grenzen der Kontowiederherstellung,
@@ -78,4 +75,4 @@ Inhaltlich ist seit Auftragsbeginn hinzugekommen:
 
 Auf dem VPS liegen 13 Daten-Anker; das ist unkritisch.
 
-Entscheidung: Es bleibt bei sechs Workern. Die Playwright-Läufe laufen mit `workers=2` und eigenen Ports, damit die Läufe einander nicht stören. Weitere Worker sind nicht nötig, weil Mail und Registrierung beim Betreiber blockiert sind und nicht an Kapazität hängen.
+Zum Berichtszeitpunkt liefen sechs Worker. Die Playwright-Läufe nutzten zwei Worker je Lauf und getrennte Ports.

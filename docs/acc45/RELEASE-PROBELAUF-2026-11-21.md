@@ -48,27 +48,27 @@ mit Steuerzeichen, und seine `RELEASE-UNFERTIG.json` hat noch kein Feld `ssotPak
 
 ## 3. Blockaden: technisch lösbar oder Betreiberhandlung
 
-Einordnung als Bewertung des Bearbeiters, nicht als Entscheidung. „Technisch“ heißt: Claude kann es ohne Freigabe im
+Einordnung als Bewertung des Bearbeiters, nicht als Entscheidung. „Technisch“ heißt: Entwicklung kann es ohne Freigabe im
 Repository erledigen. „Betreiber“ heißt: Freigabe, Handlung am System oder Entscheidung nötig.
 
 | Gate | Blockade | Art | Nächster Schritt |
 |---|---|---|---|
 | G1 | Checks auf dem Kopf noch nicht abgeschlossen; `compose` in widersprüchlichem Zustand | technisch | Lauf auf dem echten Kandidaten (`main`) neu abwarten; bleibt `compose` hängen, den Lauf neu anstoßen (nur Prüf-Workflow, kein Deploy) |
 | G2 | 217 PRs ohne prüfbaren Beleg | teils technisch | Beleglage nacharbeiten: SSOT-Stufe `reviewt` und Tabellen in `REVIEW-NACHWEIS*.md` dort ergänzen, wo ein Review tatsächlich stattfand (nur mit echtem Beleg, nichts erfinden). Rest: Betreiber bestätigt in `reviewBestaetigt` |
-| G2 | 149 Commits ohne PR (frühere Direkt-Merges, `DIREKTMERGE-ABGLEICH-2026-11-13.md`) | Betreiber | `akzeptierteCommits` mit Grund je Commit (volle 40 Zeichen); vorbereitende Liste kann Claude erstellen |
-| G3 | `vorlagenHashes` fehlen | Betreiber (vorbereitet technisch) | Claude erzeugt die Hashes mit `--vorlagen-hashes --kandidat <main-commit> --basis 274bfa0…`; der Betreiber quittiert sie in der Freigabedatei |
-| G4 | kein Bild, kein Digest, keine Bildangaben | Betreiber | Kandidat nach `main` (B-9, Claude per PR), Bildbau „Auslieferung“ mit `bauen=true`, `ausliefern=false` (P3-2, Auslösung durch den Betreiber); danach Bildangaben per `docker buildx imagetools inspect` (REL-3) |
+| G2 | 149 Commits ohne PR (frühere Direkt-Merges, `DIREKTMERGE-ABGLEICH-2026-11-13.md`) | Betreiber | `akzeptierteCommits` mit Grund je Commit (volle 40 Zeichen); vorbereitende Liste kann Entwicklung erstellen |
+| G3 | `vorlagenHashes` fehlen | Betreiber (vorbereitet technisch) | Entwicklung erzeugt die Hashes mit `--vorlagen-hashes --kandidat <main-commit> --basis 274bfa0…`; der Betreiber quittiert sie in der Freigabedatei |
+| G4 | kein Bild, kein Digest, keine Bildangaben | Betreiber | Kandidat nach `main` (B-9, Entwicklung per PR), Bildbau „Auslieferung“ mit `bauen=true`, `ausliefern=false` (P3-2, Auslösung durch den Betreiber); danach Bildangaben per `docker buildx imagetools inspect` (REL-3) |
 | G5 | W-1 bis W-9 und Startblock geändert | Betreiber | Migrationsfreigabe in der Freigabedatei (`migration.freigegeben`, `abgedeckt`, Probebericht); Grundlage `PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md` §3.2 |
 | G6 | Sicherungs- und Probe-Nachweise fehlen | Betreiber | Sicherung außer Haus (< 26 h), Restore-Probe und Widerrufbuch-Probe (< 35 Tage), vor dem ersten Wechsel K0–K11; drei Statusdateien ohne Personendaten unter `docs/acc45/releases/<id>/nachweise/` |
 | G7 | Rückweg nicht festgelegt | Betreiber | `rueckweg.strategie` sowie O-1/O-2 in der Freigabedatei |
 | G8 | 14 unfertige P0/P1-Pakete im Kandidaten | teils technisch, teils Betreiber | technisch: Pakete fertigstellen und SSOT ehrlich nachziehen (z. B. WP-14c, REL-1 nach Review/Merge, WP-16/16c Abschluss). Betreiber: `akzeptiertePakete` mit Grund für Pakete, deren Code nur hinter Schalter AUS liegt (z. B. WP-48 hinter `CENTRIC_TEILSPEICHERUNG`), oder Entscheidungen (E-9, OPT-4, WP-19-Module). Kein Teil-Release (§2) |
 | G9 | WP-14c, WP-07b, ABN-A2, ABN-S2 offen | teils technisch, teils Betreiber | WP-14c, WP-07b: Review abschließen, Status nachziehen. ABN-A2, ABN-S2: Code-Korrektur oder `akzeptierteBefunde` mit Grund |
-| G10 | Kandidat nicht auf `main`, keine Freigabedatei | Betreiber | Listen-PR (Claude), Merge und Freigabedatei mit `basisCommit` (Betreiber); Branch-Schutz P3-3 als Voraussetzung für belastbare Belege |
+| G10 | Kandidat nicht auf `main`, keine Freigabedatei | Betreiber | Listen-PR (Entwicklung), Merge und Freigabedatei mit `basisCommit` (Betreiber); Branch-Schutz P3-3 als Voraussetzung für belastbare Belege |
 
 **Kurzfassung.** Technisch ohne Freigabe lösbar: G1 (abwarten/neu anstoßen), Teile von G2 (Belege nacharbeiten), Teile
 von G8 und G9 (Pakete abschließen, SSOT ehrlich nachziehen) und die Vorbereitung von G3 und G2-Listen. Betreiberhandlung
 nötig: G4 (Bildbau auslösen), G5 (Migrationsfreigabe), G6 (Sicherung und Proben), G7 (Rückweg), G10 (Freigabedatei,
-Merge nach `main`), dazu die Annahmen in G2, G8 und G9. Kein Gate ist im jetzigen Stand allein durch Claude auf GO zu
+Merge nach `main`), dazu die Annahmen in G2, G8 und G9. Kein Gate ist im jetzigen Stand allein durch Entwicklung auf GO zu
 bringen.
 
 ## 4. Beobachtungen zum Werkzeug

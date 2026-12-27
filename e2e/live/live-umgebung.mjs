@@ -1,7 +1,7 @@
 /* ==========================================================================
    LIVE-PRÜFSUITE gegen die echte Produktion — Umgebung und Hilfen (ohne Playwright-Fixtures)
 
-   Betreiberauftrag (docs/CENTRIC-AUFTRAG.md, Abschnitt Live-Prüfung): die Anwendung auf der realen öffentlichen Adresse mit
+   Die Anwendung auf der realen öffentlichen Adresse mit
    eigenen, klar erkennbaren Prüfbetrieben prüfen. Diese Suite ist ausdrücklich opt-in und NIE Teil eines CI-Pflichtlaufs:
      - eigene Konfiguration (e2e/live/playwright.live.config.mjs), Dateiendung .live.mjs (die Hauptsuite sammelt nur
        *.spec.mjs), kein package.json-Skript, kein Workflow;

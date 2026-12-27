@@ -1,10 +1,6 @@
-# Betreiber-Abstimmung 06.12.2026 (intern, für den nächsten regulären Bericht)
+# Technische und fachliche Abwägungen vom 06.12.2026
 
-**Alle Punkte sind inzwischen entschieden:** `ENTSCHEIDUNG-BETREIBER-2026-12-06.md` ist maßgeblich; die Empfehlungen unten sind Vorlage, nicht Beschluss.
-
-Auftrag des Betreibers vom 06.12.: R9-Risiko bewerten, getroffene Entscheidungen mit dem Wiederanlaufstand abgleichen, Lastziele
-dokumentieren, offene Entscheidungen mit Optionen, Risiken und Empfehlung bereitstellen. Berichtspause bleibt; dringende
-Sicherheitsmeldungen ausgenommen. Nichts in diesem Dokument ändert Produktion, Bündel oder Schalter.
+Für den damaligen Stand dokumentierte Risiken und Entscheidungen. Keine aktuelle Betriebsfreigabe.
 
 ## 1. R9: verbleibendes Risiko bis zur Auslieferung nach E-8
 
@@ -29,14 +25,11 @@ Abgleich der Stände zeigt es genauer:
 
 **Vorübergehende Schutzmaßnahmen:** Technisch ist keine Sofortmaßnahme nötig oder zulässig (keine Produktionsänderung; das
 Bündel bleibt eingefroren). Organisatorisch genügt: (1) nach den Akten liegen in Produktion nur synthetische Daten und
-Prüfbetriebe (`CLAUDE.md` Sicherheit); das bleibt bis zur Auslieferung so, keine echten Zeit- und Lohndaten, keine neuen
+Prüfbetriebe; das bleibt bis zur Auslieferung so, keine echten Zeit- und Lohndaten, keine neuen
 Kundenbetriebe mit Lohnvorbereitung; (2) Registrierung bleibt aus (`CENTRIC_PUBLIC_REGISTRATION=false`), damit keine neuen
 Konten entstehen. Die Anzahl echter Nutzer ist aus dem Repo nicht ablesbar; wenn es welche gibt, ändert sich die Bewertung
 (dann Meldung und Entscheidung N-01).
 
-**Empfehlung:** Montag das Bündel unverändert ausliefern (strikt besser als heute) und W204 als eigene, kleine zweite Lieferung
-in den Tagen danach (Prüfung auf Datenkopie, Sicherung, Rückweg). Ins Bündel aufnehmen würde es neu einfrieren, F22 verlangt aber
-„das Bündel wird nicht vergrößert“.
 
 ## 2. Abgleich bereits getroffener Entscheidungen mit dem Wiederanlaufstand
 
@@ -97,20 +90,13 @@ Alle Aufwände sind Schätzungen. „Ohne Entscheidung“ nennt die Folge des Au
 - **Betreiberhandlungen vor Montag:** E-8-Zeit nennen (siehe oben). Keine weitere Handlung nötig.
 - **Dringende Meldungen** werden sofort gesendet, auch in der Berichtspause.
 
-## 5. Betreiberantwort vom 06.12. (verbindlich, nach dem Abgleich)
+## 5. Betreiberantwort vom 06.12.
 
 - **E-8 am Montag wie vorgesehen**, Uhrzeit folgt gesondert. Bündel unverändert.
 - **W204 als separate, vollständig geprüfte Sicherheitslieferung möglichst unmittelbar nach erfolgreichem E-8-Deployment und dessen Abnahme** (damit ist N-01 entschieden: Option a, zeitlich eng).
-- **Annahme „nur synthetische Daten in Produktion“ gilt nicht als bestätigter Nachweis.** Sie bleibt Aktenstand (`CLAUDE.md`). Gibt es Hinweise auf echte Nutzer oder eine höhere Gefährdung, wird sofort gemeldet (auch in der Berichtspause). Der Abschnitt 1 ist entsprechend zu lesen: Die Bewertung „niedrig“ beruht auf dieser unbestätigten Annahme.
+- **Annahme „nur synthetische Daten in Produktion“ gilt nicht als bestätigter Nachweis.** Sie bleibt Aktenstand. Gibt es Hinweise auf echte Nutzer oder eine höhere Gefährdung, wird sofort gemeldet. Der Abschnitt 1 ist entsprechend zu lesen: Die Bewertung „niedrig“ beruht auf dieser unbestätigten Annahme.
 - **F18 bleibt unverändert.** Auch aggregierte technische Zähler dürfen keine mittelbare Rekonstruktion personenbezogener Leseaktivitäten
   ermöglichen. Der in Abschnitt 2 genannte „Zähler ohne Person und ohne Werte“ ist deshalb **nicht** als freigegeben zu verstehen;
   jeder Zähler braucht vorher eine Prüfung auf Rückschluss (Granularität, Zeitauflösung, Kleingruppen). Bis dahin wird keiner gebaut.
-- **Die 19 offenen Entscheidungen** (14 neue Detailfragen und 5 ältere Punkte) bearbeitet der Betreiber anhand dieses Dokuments.
-- **Keine weiteren Entwicklungsaufträge.** Kontrollierte Pause beider Worker bis zur nächsten Anweisung bzw. E-8. API-Guthaben unangetastet.
-  Berichtspause unverändert.
 
-### Vorbereitung W204-Lieferung (nur Planung, nichts ausgeführt)
-1. Nach E-8: Abnahme des Bündels abwarten (Betreiber).
-2. W204-Stand `acc45` (Volllauf grün, Opus „ja“) als eigener Commit/Bild; Sicherung vor und nach; Probestart auf Datenkopie; Rückweg auf das dann laufende Bündel-Bild (Digest, nicht lokale Image-ID); `zustand/` nicht zurückspielen.
-3. Neue Schalter bleiben aus; Bündel-Inhalt wird nicht angefasst.
-4. Datenmigration: `frueherePersonalnummern` entsteht beim ersten Speichern; frühere Umnummerierungen sind nicht erkennbar (Restrisiko, dokumentiert in `W67-INTERNE-BLOCKER.md`).
+Hinweis zur Datenmigration: `frueherePersonalnummern` entsteht beim ersten Speichern; frühere Umnummerierungen sind nicht erkennbar (Restrisiko, dokumentiert in `W67-INTERNE-BLOCKER.md`).

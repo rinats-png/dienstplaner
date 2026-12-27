@@ -12,7 +12,7 @@
 //
 // Exitcodes: 0 nichts zu tun · 10 Wechsel zur API ausgeführt/empfohlen · 11 Rückkehr zum Abo · 12 Pause (Budget)
 //            20 unklar (fail-closed, nichts getan) · 21 Halt (Fehler, Quittung nötig) · 2 Bedienfehler
-// Verzeichnis: CENTRIC_API_DIR (Vorgabe ~/.config/centric-api); Werkzeug: CENTRIC_API_BIN (Vorgabe ~/.local/bin/centric-api).
+// Verzeichnis: CENTRIC_API_DIR (Vorgabe ~/.config/centric-api); Kein Standardprogramm für externe Aufrufe.
 // Schlüssel- und Einstellungsdateien werden nie gelesen.
 import { readFileSync, writeFileSync, appendFileSync, openSync, closeSync, unlinkSync, mkdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -173,7 +173,7 @@ function pfade(env) {
     D, mess: path.join(D, "kontingent.jsonl"), buch: path.join(D, "verbrauch.jsonl"), zyklus: path.join(D, "zyklus.json"),
     modus: path.join(D, "modus"), signale: path.join(D, "wechsel-signale.jsonl"), zustand: path.join(D, "wechsel-zustand.json"),
     protokoll: path.join(D, "wechsel.jsonl"), sperre: path.join(D, "wechsel.sperre"),
-    bin: env.CENTRIC_API_BIN || path.join(homedir(), ".local", "bin", "centric-api"),
+    bin: env.CENTRIC_API_BIN,
   };
 }
 const lies = (p) => { try { return readFileSync(p, "utf8"); } catch (e) { if (e.code === "ENOENT") return null; throw e; } };
@@ -213,8 +213,8 @@ export function main(argv, { env = process.env, stdin = "", aus = console.log } 
     const datei = rest.find((x) => !x.startsWith("--") && x !== opt("--jetzt"));
     let text = datei ? lies(datei) ?? "" : stdin;
     if (rest.includes("--abfragen")) {
-      // Ein einziger /usage-Lauf über die Abo-Anmeldung (ohne --bare), keine Wiederholung. Nicht freigegeben, siehe Doku.
-      const r = spawnSync(env.CENTRIC_CLAUDE_BIN || "claude", ["-p", "/usage", "--output-format", "stream-json", "--verbose"],
+      if (!path.isAbsolute(env.CENTRIC_CLAUDE_BIN || "")) { aus("Kein absoluter Pfad zum Abfrageprogramm"); return CODE.halt; }
+      const r = spawnSync(env.CENTRIC_CLAUDE_BIN, ["-p", "/usage", "--output-format", "stream-json", "--verbose"],
         { encoding: "utf8", timeout: 60000, env: { PATH: env.PATH ?? "", HOME: env.HOME ?? "" } });
       text = r.status === 0 ? r.stdout : "";
     }
@@ -252,6 +252,7 @@ export function main(argv, { env = process.env, stdin = "", aus = console.log } 
   let fd = null;
   const eigeneSperre = `${process.pid} ${randomBytes(8).toString("hex")}`;
   if (ausfuehren) {
+    if (!path.isAbsolute(P.bin || "")) { aus("Kein absoluter Pfad zum Wechselprogramm"); return CODE.halt; }
     mkdirSync(P.D, { recursive: true, mode: 0o700 });
     // Eine Instanz; eine liegengebliebene Sperre löst nur die Betreiberquittung (keine automatische Übernahme).
     try { fd = openSync(P.sperre, "wx", 0o600); } catch { aus("api-wechsel: Sperre besteht (läuft bereits oder Abbruch) – quittung nötig"); return CODE.halt; }

@@ -1,12 +1,6 @@
-# Isolierte Bewertung TokenEconomizer (W221, 07.12.2026)
+# TokenEconomizer · technische Befunde vom 07.12.2026
 
-Auftrag: `ENTSCHEIDUNG-BETREIBER-2026-12-07.md`, Ergänzungen 2 und 3. Quelle: `https://github.com/microsoft/TokenEconomizer`, Stand `7993da53b42288263e2837c96707a2fc30f90066` (30.11.2026), MIT, Version 0.1.0.
-
-## Ergebnis
-
-**Empfehlung: nicht installieren.** Die Quelle ist das erwartete Werkzeug (Forschungsprojekt Microsoft Research / Berkeley, Plugin mit Hooks). In der Voreinstellung schreibt es selbsttätig Sperrregeln in `.claude/settings.local.json`. Im Nachbau mit synthetischen Sitzungen sperrte es nach 5 Sitzungen ohne Nutzung unter anderem `SendMessage`, `SubagentHandback`, `EnterWorktree`, `CronCreate`, `CronList`, Serena- und Context-Mode-Leserwerkzeuge. Das trifft Worker-Steuerung, Berichtserinnerungen und Pflichtwerkzeuge.
-
-Der einzige für uns erkennbare Hebel (lange Liste ungenutzter Werkzeuge) lässt sich ohne das Werkzeug prüfen: nicht benötigte claude.ai-Konnektoren und Plugins für dieses Projekt abschalten (Betreiberentscheidung, noch nicht erprobt).
+Historische Befunde zum Messzeitpunkt. Daraus folgt keine Freigabe.
 
 ## Was es ist
 
@@ -60,26 +54,6 @@ Eingespeiste Texte (Umlenkung, Fakten) entstehen per Modell aus Sitzungsinhalten
 - Reviews und Tests selbst ruft es nicht ab und überspringt es nicht. Aber: Der Loop guard könnte gewollt wiederholte Fehlschläge (Mutationstests, rote Orakelläufe) als Schleife werten und umlenken (nicht erprobt).
 - Gegenmittel, falls je erprobt: `toolprune=off` (oder `propose` mit `toolprune_protect`), `loopguard=off`, `microskills=off`. Dann bleibt kein Sparmechanismus übrig, bei `propose` nur ein Vorschlag.
 
-## Einsparpotenzial
-
-- Herstellerangabe: 18,4 bis 30,9 % geringere mittlere Kosten auf SWE-Bench (kurze, getrennte Einzelaufgaben in sechs Repos). **Hier nicht nachvollzogen, nicht übertragbar belegt.**
-- **Loop guard:** wirkt laut `controller.py` nicht in Subagenten. Unsere Umsetzung läuft überwiegend in Subagenten.
-- **Micro-skills:** nur `SessionStart` eingehängt; Subagenten bekämen die Fakten vermutlich nicht (abgeleitet). Überschneidet sich mit `CLAUDE.md`, Memory und Worker-Regeln.
-- **Tool pruning:** größter möglicher Hebel. Gemessen: Liste verzögerter Werkzeuge bis **1 361 Namen, 63 401 Zeichen**; genutzt wurden im Fenster 14 verschiedene Werkzeuge. **Geschätzt** (Zeichen/4) rund 16 000 Tokens je Kontext, bei rund 66 000 Tokens im ersten Aufruf eines Subagenten. Ob Sperrregeln diese Zeilen hier tatsächlich einsparen und wie viel die MCP-Serveranweisungen ausmachen: **nicht gemessen**.
-- Gegenrechnung: Seitenaufrufe, 80 ms je Werkzeugaufruf, sieben Slash-Befehle im Kontext, Neuschreiben des Prompt-Caches bei geänderter Werkzeugliste in fortgesetzten Gesprächen.
-
-## Wechselwirkungen
-
-| Mit | Einordnung (nicht gemeinsam erprobt) |
-|---|---|
-| Graphify, Repomix | Aufrufe über `Bash`, von Sperren nicht betroffen. Die optionale Repo-Karte wäre ein redundantes drittes Werkzeug |
-| RTK | laut Hersteller verträglich (`rtk`-Präfix wird erkannt) |
-| Code Mode (W220: nicht einführen) | innere Werkzeuge wären für die Nutzungszählung unsichtbar und könnten als ungenutzt gesperrt werden |
-| `CLAUDE.md` | wird nach den gelesenen Teilen nicht geändert; eingespeiste Fakten wären eine zweite, ungeprüfte Anweisungsquelle |
-| Skills, Hooks | `Skill` ist geschützt; zusätzliche Hooks neben Context Mode |
-| MCP-Werkzeuge | wichtigstes Ziel der Sperren, auch Serena und Context Mode. Vorhandene Verbote bleiben |
-| Opus/Sonnet | brächte Haiku als drittes Modell (abstellbar über `claude_paid_model`); Sperren gelten auch für Opus-Reviewer |
-
 ## Baseline (vor jeder Optimierung)
 
 Fenster: 06.12. 23:00 UTC (07.12. 00:00 MEZ) bis 07.12. ca. 03:47 UTC. **Momentaufnahme mit laufenden Agenten.** Nur Zähler und Werkzeugnamen aus den lokalen Protokollen, keine Inhalte. Aufrufe je Zeile enthalten je einen Eintrag ohne Modellangabe und Zähler. „Gewichtet“ = neu + 1,25 × Cache geschrieben + 0,1 × Cache gelesen + 5 × Ausgabe; Rechengröße zum Vergleich, **kein Preis**, Modelle nicht addieren.
@@ -96,17 +70,3 @@ Fenster: 06.12. 23:00 UTC (07.12. 00:00 MEZ) bis 07.12. ca. 03:47 UTC. **Momenta
 - Summe Sonnet (163 Aufrufe mit Zählern): neu 362, Cache geschrieben 1 123 037, gelesen 28 934 613, Ausgabe 179 162. Opus (14): 28, 118 126, 1 355 328, 8 818.
 - Dauer = erster bis letzter Eintrag im Fenster, einschließlich Wartezeiten.
 - **Erfolgsquote und Qualität:** W218 hat ein Opus-Review mit dokumentierter Abdeckungslücke (`123bbe08`). W219 und W220 haben Commits, ihr Reviewstand war zum Messzeitpunkt hier nicht belegt. **Eine Erfolgsquote ist nicht gemessen.**
-- **Nicht gemessen:** Kosten in USD, Kontingentanteil je Worker, Anteil von Systemtext, Werkzeugliste und `CLAUDE.md` am Kontext.
-
-## Messverfahren je Optimierung
-
-1. **Eine Änderung je Messung.** Vorher festhalten: Version oder Commit, Claude-Code-Version, Konfigurationsunterschied, Rückweg.
-2. **Vergleichsaufgaben** (gleicher Ausgangscommit, gleicher Brief, gleiches Modell), je mindestens 3 Läufe vorher und nachher: (a) lesende Wirkungsanalyse mit bekannter Lösung, (b) kleine Änderung mit vorgegebenem Test, (c) Review eines Diffs mit absichtlich eingebauten Fehlern. Die Läufe kosten Kontingent; vorher Umfang festlegen.
-3. **Tokens:** `werkzeug/sitzung-verbrauch.py <protokoll> --ab … --bis …` je Protokoll; erster Aufruf getrennt (Grundlast). Das Skript nennt kein Modell; Modelle vorerst getrennt je Protokoll zuordnen.
-4. **Kosten:** gewichtete Einheiten je Modell einschließlich aller Zusatzaufrufe der Optimierung. USD nur, wenn tatsächlich abgerechnet (Extra Usage/API); Kontingentwerte nur, wenn aktuell, sonst „nicht gemessen“.
-5. **Dauer:** Median je Vergleichsaufgabe; Rechnerlast notieren.
-6. **Erfolgsquote:** Anteil der Läufe, die das vorab festgelegte Abnahmekriterium ohne Nacharbeit erfüllen. Für laufende Pakete zusätzlich: ohne Nachbesserung integriert / alle.
-7. **Qualität:** Opus-Befunde je Paket nach Schwere, rote Tests nach Integration, bei (c) gefundene von eingebauten Fehlern. Blind gegenüber der Variante bewerten, wo möglich.
-8. **Abbruch und Rücknahme:** sofort, wenn ein Pflichtwerkzeug, eine Sperre, eine Prüfung oder ein Review berührt ist oder die Qualität sinkt. Übernahme nur bei Einsparung, die größer ist als die Streuung der Läufe. Drei Läufe zeigen nur große Effekte; kleine bleiben „nicht belegt“.
-
-Vorschlag für die erste Optimierung (nur mit Betreiberentscheidung): ungenutzte Konnektoren/Plugins projektbezogen abschalten und nach diesem Verfahren messen.

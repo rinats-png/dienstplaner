@@ -38,8 +38,8 @@ Betreiberentscheidungen (A1/REL-APP-3, Wartung). Unabhängige Arbeit läuft weit
 ## 12. Kontingent
 Woche 17,0 %, Reset Di 15.12. 13:00 (120 h). Rate 0,17 %/h (6 h: 0,15; 24 h: 0,18), Prognose bei Reset 37 % (Schätzung). Status: **unterhalb – zusätzliche Kapazität möglich**. Engpass sind Reviews, Integrationen und Entscheidungen, nicht Kapazität.
 
-## 13. Nächste Schritte
-Integration WP-I20; weitere unabhängige Stränge starten; Variante C Messlauf nachts; Release-Paket für den Entwicklungsstand nach der Entscheidung vorbereiten.
+## 13. Offener Stand
+Die Integration von WP-I20, der Messlauf für Variante C und das Release-Paket standen aus.
 
 ## 14. Fertigstellungsprognose (Schätzung, nominale Plan-Personentage)
 Technik ohne Sprachmodell-Intelligence ≈ 70 %, Sicherheitsreife ≈ 50 %, Produktionsreife ≈ 30 %, Vermarktungsfähigkeit ≈ 15 %. Entscheidungsfreie Arbeit: optimistisch 18.12., realistisch 23.12., konservativ 15.01.2027. Details lokal.

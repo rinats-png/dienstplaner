@@ -62,7 +62,6 @@ Entschieden und nicht erneut vorgelegt: D-01 (Variante A, vorübergehend), D-02 
 ## 9. Entwicklungs- und Produktionsstand
 - **Produktion:** `centric-dp:73c41fed` (REL-APP-3), Schalter unverändert (Selbststart aus, öffentlicher Demozugang laut Betreiberstand an, Selbstregistrierung aus).
 - **Entwicklung:** `acc45/steuerung-archiv` (Remote `3ffb37a0`; lokal mit Berichten/Doku weiter, nicht gepusht); Bündel 1112f/1112h und die Zweige aus Abschnitt 4 stehen aus.
-- **Wiederanlaufstand** in `docs/CENTRIC-STAND.md` aktualisiert.
 
 ## 10. Blockaden und Risiken
 - D-04 hält Härtung/PUSH-1 und den Import-Nachzug.
@@ -81,15 +80,8 @@ Entschieden und nicht erneut vorgelegt: D-01 (Variante A, vorübergehend), D-02 
 - **Korridor/Prognose:** Intensivorientierung 30–32 % erreicht; Prognose 74 % bei Reset liegt unter der Obergrenze (34 % heute, 85–90 % Wochenende) mit mehr als zehn Punkten Reserve. **Status: unterhalb des Korridors bis Reset – zusätzliche Kapazität möglich.** Hinweis: Abend und Nacht sind bisher nicht ausgelastet; das ist die messbare Lücke des Tages.
 - **Rechnerlast:** nicht durchgehend gemessen; Integrationsläufe ca. 14 min je Volllauf.
 
-## 13. Nächste Schritte (Abend/Nacht, autonom, ohne Betreiberfreigabe)
-1. Bündel 1112h bilden und integrieren (`umask 022`, Volllauf): `preise/version-1211-1112`, `doku/auftrag-1112`, `doku/selbststart-hinweise-1112`.
-2. 2FA-Browserfehler @390 untersuchen (isoliert, ein Lauf), Delta-Review; danach Zwischenabnahme und Nachbesserung: Browserlauf, 1024×768-Vollnachlauf.
-3. ZEIT- und INTEL-Zweige nach Wächterfehler-Nacharbeit zu einem Bündel integrieren (Volllauf).
-4. Demodaten-Löschung nach 14 Tagen (Beschluss Nr. 83) als eigenes Paket; I-03 Schalter `CENTRIC_AUFRAEUMEN` in der Produktion belegen.
-5. Überführung des ausgelieferten Standes in `release/rel-app-3` (PR), `FREIGEGEBENE-IMAGES.md` fortschreiben.
-6. Nachprüfung der Produktion: Logs und Acronis-/restic-Lauf am Folgetag 02:30/04:00 UTC lesend kontrollieren.
-7. Nächstes Release (NEU-01 C) vorbereiten: Kandidat aus integrierten, geprüften Paketen; Auslieferung nur mit Review, Sicherung, Rückweg und Betreiber-Digestfreigabe, solange die Befugnis nicht rückwirkend greift.
-8. Berichte: Morgenbericht 12.12. 07:00.
+## 13. Offener Stand
+Die Integration von 1112h, die 2FA-Browserprüfung und der 1024×768-Nachlauf sowie die ZEIT- und INTEL-Zweige standen aus. Die Löschung von Demodaten nach 14 Tagen (Beschluss Nr. 83) und der Nachweis zum Schalter `CENTRIC_AUFRAEUMEN` blieben offen. Für NEU-01 C waren Review, Sicherung, Rückweg und Digestfreigabe vorgesehen.
 
 ## 14. Gesamtfortschritt und Prognosen
 - **Meilenstein heute:** erstmals seit REL-APP-2 eine tatsächliche produktive Auslieferung (REL-APP-3) mit belegtem Rückweg. Der Livegang war bis 13:00 durch Rechtstext-Marker, Digestfreigabe und Skriptbeleg blockiert; danach lief er auf dem kürzesten sicheren Weg in etwa drei Stunden bis zur Umschaltung.

@@ -13,18 +13,7 @@ Eingegangen am 05.12.2026 im Anschluss an den 07:00-Bericht und hier sinngemäß
 | F26 | B1 beheben: Der Geltungsbereich eines BR-Zugangs ohne Personenbindung wird serverseitig aus den tatsächlich eingeräumten Berechtigungen bestimmt. **Keine automatische Erweiterung auf den ganzen Betrieb.** Ist er nicht eindeutig, erscheint ein verständlicher Hinweis. Datenschutz- und Sichtbarkeitsregeln bleiben. Der erwartete Fehlschlag B1 wird durch einen bestandenen Regressionstest ersetzt. | bauen |
 | F27 | Bestätigt: Der Server lehnt das Löschen einer Dienstart mit relevanten historischen oder aktuellen Bezügen ab; Oberfläche und Server stimmen überein; historische Dienste erscheinen nie als „frei“. Prüfen, ob die bestehende Archivierung bzw. Deaktivierung genügt (historische Bezüge erhalten, keine neue Verwendung). | bauen |
 | F28 | Basis **nicht** erneuern. Vorher: B1 beheben, die 18 nicht einzeln belegten Blöcke prüfen, Daten- und Zahlenabweichungen fachlich einordnen, bewusste Änderungen dokumentieren, erneuter reproduzierbarer Lauf. Keine Regressionen legitimieren; die alte Basis bleibt; die neue erst nach Nachweis und gesonderter Freigabe. | nach F26 |
-| F29 | Statuszeile freigegeben: nur lesend und datensparsam; keine Zugangsdaten oder Inhalte übermitteln; keine zusätzlichen Modellaufrufe. Wochenkontingent getrennt von Output- bzw. Cache-Messungen ausweisen. Reduzierung um ca. 10 % bleibt. Zweiter Worker nach Verbrauch, Aufgaben und Reviews: keine künstliche Beschäftigung, aber keine vermeidbaren mehrstündigen Wartezeiten bei sinnvoller Arbeit. | eingerichtet (projektlokal) |
-| – | F12 und F18 wie angekündigt abschließen. F5 und F8 kompakt erneut vorlegen. API-Verbrauch 0,0033 USD zuordnen (Herkunft, Guthaben bzw. Workspace). API-Minimaltests und Überbrückung unterliegen weiter den Freigaberegeln. | Bericht 11:00 |
-| – | Werkzeug-Roadmap: Die strikte Projekttrennung ist bestätigt; die fünf Phasen bleiben unverändert. | – |
-
-**Prioritäten:**
-1. E-8 und das bestehende Auslieferungsbündel.
-2. Live-Prüfungen und Branchenmodulabnahme.
-3. Bestehende Sicherheits- und Datenschutzbefunde schließen.
-4. Skalierbarkeit über Variante C.
-5. Übrige Fertigstellung und Abnahmen.
-
-Keine unnötigen Funktionserweiterungen.
+| F29 | Statuszeile freigegeben: nur lesend und datensparsam; keine Zugangsdaten oder Inhalte übermitteln; keine zusätzlichen Modellaufrufe. | eingerichtet (projektlokal) |
 
 ## Eingefrorenes E-8-Auslieferungsbündel
 
@@ -32,14 +21,8 @@ Keine unnötigen Funktionserweiterungen.
 - Das Ablaufblatt §13 beschreibt genau dieses Bündel.
 - Alles, was danach auf `acc45/steuerung-archiv` integriert wird (F24, F26, F27, F23-Vorbereitung, Variante C usw.), gehört **nicht** zu E-8. Es folgt in einer späteren, eigenen Auslieferung.
 
-## Planung bis E-8 (Betreibernachricht 05.12., vormittags)
+## Umfang der damaligen Freigabe für E-8
 
-E-8 findet voraussichtlich **am Montag, 07.12.2026**, statt, über Termius auf dem Smartphone. Die Uhrzeit bestätigt der Betreiber gesondert. Bis dahin gilt:
-- Alle von E-8 unabhängigen Entwicklungs-, Sicherheits- und Abnahmearbeiten laufen weiter.
-- Betreiberentscheidungen und fachliche Abnahmen werden vorbereitet.
-- Das Prüfnetz für Variante C wird vorbereitet.
-- **Der Auslieferungskandidat bleibt stabil:** Tag `e8-buendel-2026-12-05`. Neue Änderungen bleiben getrennt für eine nachgelagerte Auslieferung.
-- Das Ablaufblatt wird mit Prüfsummen, Voraussetzungen und Rückwegen aktuell gehalten.
-- Für Montag entsteht eine smartphonegerechte Anleitung, die nur die persönlichen Betreiberhandlungen enthält: `docs/acc45/E8-SMARTPHONE-ANLEITUNG.md` (W175).
-- Keine eigenmächtige Durchführung von E-8, keine Umgehung von Sicherheitsvorgaben. Dringende Produktions- und Sicherheitsprobleme werden sofort gemeldet.
-- Keine künstliche Beschäftigung; Kontingentsteuerung und Berichtsrhythmus bleiben unverändert.
+- Die Freigabe bezog sich ausschließlich auf den Kandidaten `e8-buendel-2026-12-05`. Spätere Änderungen waren ausgeschlossen.
+- Anleitung für die persönlichen Betreiberhandlungen: `docs/acc45/E8-SMARTPHONE-ANLEITUNG.md` (W175).
+- Die Durchführung von E-8 setzte die Mitwirkung des Betreibers voraus.

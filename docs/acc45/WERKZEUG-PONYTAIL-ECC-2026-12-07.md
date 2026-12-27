@@ -1,23 +1,10 @@
-# W230: Ponytail und ECC, Evaluation mit Messung (07.12.2026)
+# Ponytail und ECC · technische Befunde vom 07.12.2026
 
-Ergänzt `WERKZEUG-ERPROBUNG-2026-12-03.md` (Abschnitte 5 und 6) und `V2-EXTERNE-WERKZEUGE-PRUEFUNG.md`; Bekanntes wird nicht wiederholt.
-
-## Ergebnis
-
-| Werkzeug / Baustein | Status | Entscheidung |
-|---|---|---|
-| Ponytail, Skill-Texte `ponytail`, `ponytail-review` | recherchiert, evaluiert; **Nutzen nicht nachgewiesen** | nicht integrieren |
-| Ponytail, Plugin (Hooks und Band-Modul) | recherchiert (Quellcode gelesen) | **ausgeschlossen** |
-| ECC `silent-failure-hunter` | recherchiert, evaluiert; **Nutzen nicht nachgewiesen** | nicht integrieren |
-| ECC `security-review`, `search-first`, `context-budget` | recherchiert | ausgeschlossen |
-| ECC `pr-test-analyzer`, `security-reviewer`, `iterative-retrieval` | recherchiert, nicht erprobt | nicht integrieren |
-| ECC als Gesamtsystem/Installer/Hooks | bereits ausgeschlossen (03.12.) | bleibt |
-
-Nichts ist installiert, konfiguriert oder aktiv. **Konfigurationsschritt für den Koordinator: keiner.**
+Historische Befunde zum Messzeitpunkt. Daraus folgt keine Freigabe.
 
 ## Quellen und Pins
 
-- „Ponytail“ ist `https://github.com/DietrichGebert/ponytail`, belegt durch `docs/CENTRIC-AUFTRAG.md` Abschnitt 9 (Werkzeugkatalog). `dev2842000/ponytail-graphify` ist dort ein eigener Eintrag und bleibt verworfen.
+
 - Ponytail: Tag `v5.3.3` = `7801d061243d7b753bad0e0b3c057cd250b11755` (29.10.2026), MIT, `package.json` ohne Installations-Lifecycle. Der Pin vom 03.12. (`ebd8654c…`) ist der Stand von `main`; gegenüber dem Tag weichen unter `skills/` und `hooks/` nur vier Hook-Dateien ab, die Skill-Texte sind gleich.
   - SHA-256 `skills/ponytail/SKILL.md`: `9badd22a32e19cb884e46dfa8d3aae82bb81dfa5484105b8b4f0262df823a509`
   - SHA-256 `skills/ponytail-review/SKILL.md`: `33fe4ebe22a460924e5d4a261e223df22e409cc94ab76182bee9fb91a3ef022e`
@@ -78,9 +65,3 @@ Wirkung bei offen formulierten Aufträgen (wo Überbau eher entsteht), Langzeitw
 ### Grenzen der Isolation
 
 Die Verzeichnisgrenze der Läufe war eine Anweisung, keine technische Sperre. Lauf B (Umsetzung) meldete selbst ein kurz angelegtes und wieder gelöschtes Hilfsskript eine Ebene über seinem Verzeichnis, innerhalb des Scratchpads.
-
-## Folgerungen
-
-1. Keine Integration. Die Arbeitsprinzipien in `WERKZEUGE-2026-12-03.md` bleiben unverändert und gelten nicht als Werkzeugintegration. Reviews und Sicherheitsprüfungen bleiben wie bisher.
-2. `SITZUNGSSTART-WERKZEUGE.md` sieht in „Ablauf beim nächsten Start“, Schritt 3, noch die Installation von `ponytail@ponytail` und `ecc@ecc` vor. Empfehlung an den Koordinator: Schritt streichen (hier nicht geändert).
-3. Neu prüfen nur bei konkretem Anlass, etwa wiederholt festgestelltem Überbau in Worker-Diffs. Dann nur den Skill-Text in einen einzelnen Umsetzungsauftrag geben, nie in Reviewer, und mit mindestens drei Aufgaben je Variante messen.

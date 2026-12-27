@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* ==========================================================================
-   NAECHSTES-PAKET — Lage aus der SSOT (nur lesend, W229)
+   NAECHSTES-PAKET — Paketstatus und Konfliktzonen (nur lesend)
 
      node werkzeug/naechstes-paket.mjs [--json]
 
@@ -16,10 +16,9 @@
    blockiert  Blockadegrund, unerledigte Abhängigkeit, BLOCKED ohne beides
               (Quellfehler) oder geschützte Pfade ohne steuerung.freigabe.
 
-   Rang: steuerung.rang (Betreiberreihenfolge), dann Priorität, Restaufwand, ID.
+   Sortierung nach hinterlegtem Rang, Priorität, Restaufwand und ID.
    Exit 0 mit mindestens einem bereiten Paket, 1 ohne, 2 bei Fehler.
-   Schreibt nichts, ruft kein Netz auf. Keine Lease, kein Supervisor
-   (docs/archiv/prozess-v1/ bleibt außer Betrieb).
+   Schreibt nichts, ruft kein Netz auf.
    ========================================================================== */
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -55,7 +54,7 @@ export function lage(pakete) {
       || mitte(restAufwand(a)) - mitte(restAufwand(b)) || a.id.localeCompare(b.id));
   const fehlt = (p) => p.abhaengigkeiten.filter((a) => !ERLEDIGT.includes(nach.get(a)?.status));
   const eintrag = (p, mehr = {}) => ({
-    id: p.id, titel: p.titel, prio: p.prio, status: p.status, rang: p.steuerung.rang, pruefung: p.steuerung.pruefung,
+    id: p.id, titel: p.titel, prio: p.prio, status: p.status, rang: p.steuerung.rang,
     branch: p.branch, abhaengigkeiten: p.abhaengigkeiten.map((a) => `${a} (${nach.get(a)?.status ?? "unbekannt"})`),
     gibtFrei: aktuell.filter((q) => q.abhaengigkeiten.includes(p.id)).map((q) => q.id), ...mehr,
   });
@@ -83,7 +82,7 @@ export function lage(pakete) {
   return r;
 }
 
-/** Hinweise: offene Pakete, deren Zweig schon vollständig im aktuellen Stand liegt (Status nachführen). */
+/** Offene Pakete, deren Zweig schon vollständig im aktuellen Stand liegt. */
 function integrierteZweige(offen, wurzel = REPO) {
   const git = (...a) => { try { execFileSync("git", a, { cwd: wurzel, stdio: "ignore" }); return true; } catch { return false; } };
   return offen.filter((p) => p.branch && [`origin/${p.branch}`, p.branch].some((z) => git("rev-parse", "--verify", "-q", z))
@@ -99,10 +98,9 @@ export function main(argv, say = (s) => console.log(s), pakete = null) {
   const l = lage(liste);
   const code = l.bereit.length ? 0 : 1;
   if (argv.includes("--json")) { say(JSON.stringify(l, null, 2)); return code; }
-  const kopf = (e) => `  ${e.id}  ${e.prio}${e.rang ? ` Rang ${e.rang}` : ""}  Prüfung ${e.pruefung}`;
+  const kopf = (e) => `  ${e.id}  ${e.prio}${e.rang ? ` Rang ${e.rang}` : ""}`;
   const frei = (e) => (e.gibtFrei.length ? `; gibt frei: ${e.gibtFrei.join(", ")}` : "");
-  say(`Nächstes Paket: ${l.bereit[0]?.id ?? "keines bereit"}`);
-  say(`\nOFFEN auf Zweig (zuerst abschließen): ${l.offen.length}`);
+  say(`OFFEN auf Zweig: ${l.offen.length}`);
   for (const e of l.offen) say(`${kopf(e)}  ${e.status}  ${e.branch ?? "ohne Zweig"}${frei(e)}`);
   say(`\nBEREIT: ${l.bereit.length}`);
   for (const e of l.bereit) say(`${kopf(e)}  ${e.titel}${e.abhaengigkeiten.length ? `; nach ${e.abhaengigkeiten.join(", ")}` : ""}${frei(e)}`);
@@ -110,8 +108,8 @@ export function main(argv, say = (s) => console.log(s), pakete = null) {
   for (const e of l.konflikt) say(`${kopf(e)}  mit ${e.mit.map((x) => `${x.id} (${x.was.join(", ")})`).join("; ")}`);
   say(`\nBLOCKIERT: ${l.blockiert.length}`);
   for (const e of l.blockiert) say(`  ${e.id}  ${e.prio}  ${e.gruende.join("; ")}${e.branch && OFFEN.includes(e.status) ? `  (Zweig ${e.branch})` : ""}`);
-  say(`\nAltbestand ohne Steuerangaben (nie vorgeschlagen): ${l.altbestand}`);
-  if (!pakete) for (const id of integrierteZweige([...l.offen, ...l.blockiert.filter((e) => OFFEN.includes(e.status))])) say(`HINWEIS ${id}: Zweig liegt vollständig in HEAD, Status in der SSOT nachführen.`);
+  say(`\nAltbestand ohne Steuerangaben: ${l.altbestand}`);
+  if (!pakete) for (const id of integrierteZweige([...l.offen, ...l.blockiert.filter((e) => OFFEN.includes(e.status))])) say(`HINWEIS ${id}: Zweig liegt vollständig in HEAD.`);
   return code;
 }
 
