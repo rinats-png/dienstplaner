@@ -43,7 +43,7 @@ import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 import v8 from "node:v8";
 import { schreibvorgang, FREMDE_TMP_ALTER_MS } from "./schreibhalt.mjs";
-import { inHaeppchen, tiefEinfrierenSchritte } from "./nachgeben.mjs";
+import { inHaeppchen, tiefEinfrierenSchritte, tiefGefrorenMerken } from "./nachgeben.mjs";
 
 const STORE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const FASSUNG = 1;
@@ -352,6 +352,16 @@ async function umschlagLesenGeteilt(datei) {
   const umschlag = umschlagAusText(roh.toString("utf8"), datei);
   if (umschlag.typ !== "json") return { umschlag, inhalt, bytes: roh.length };
   await inHaeppchen(tiefEinfrierenSchritte(umschlag));
+  /* Freshly parsed JSON contains zero pre-frozen objects, so the whole envelope and shard field containers are proven deeply frozen. */
+  tiefGefrorenMerken(umschlag);
+  if (umschlag.daten && typeof umschlag.daten === "object") {
+    tiefGefrorenMerken(umschlag.daten);
+    const felder = umschlag.daten.felder;
+    if (felder && typeof felder === "object" && !Array.isArray(felder)) {
+      tiefGefrorenMerken(felder);
+      for (const v of Object.values(felder)) tiefGefrorenMerken(v);
+    }
+  }
   const eintrag = { inhalt, bytes: roh.length, umschlag };
   const grenze = geteiltGrenze();
   if (roh.length * 2 > grenze) return eintrag;

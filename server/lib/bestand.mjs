@@ -37,7 +37,7 @@ import { loeschwegKontrolliertAn } from "./schalter.mjs";
 import { zerlegen, kernAbdruck, abdruckNormal, monatVon, MONATSFELDER, SPAETE_FELDER,
   kernSchluessel, scherbenSchluessel, gleicheEintraege,
   zerlegenSchritte, zusammensetzenSchritte, abdruckSchritte, scherbenKennungenSchritte } from "./scherben.mjs";
-import { inHaeppchen, haeppchenUhr, tiefKopieSchritte, tiefEinfrierenSchritte, jsonBytesSchritte, monatsTeileMerken, monatsTeileMap, hatMonatsTeile, TAKT } from "./nachgeben.mjs";
+import { inHaeppchen, haeppchenUhr, tiefKopieSchritte, tiefEinfrierenSchritte, istTiefGefroren, tiefGefrorenMerken, jsonBytesSchritte, monatsTeileMerken, monatsTeileMap, hatMonatsTeile, TAKT } from "./nachgeben.mjs";
 import { ketteAn } from "./kette.mjs";
 import { ereignis } from "./gesund-zaehler.mjs";
 import { protokoll } from "./schutz.mjs";
@@ -134,10 +134,35 @@ const epocheGueltig = (e) => typeof e === "string" && /^[0-9a-f]{8,64}$/.test(e)
 
 /** Sperrobjekt → WeakMap(Ablage → { marke, wert }) */
 const LESECACHE = new WeakMap();
+/** Sperrobjekt → WeakMap(Ablage → { roh, stand, epoche, ohneJournal }) — nur nachweislich tief eingefrorener Kern unter derselben Sperre. */
+const KERN_SPERRCACHE = new WeakMap();
 
 function lesecacheLeeren(raum) {
   const k = sperrKontext(raum);
-  if (k) LESECACHE.delete(k);
+  if (k) {
+    LESECACHE.delete(k);
+    KERN_SPERRCACHE.delete(k);
+  }
+}
+
+function kernSperrcacheSetzen(store, raum, roh, ohneJournal) {
+  const k = sperrKontext(raum);
+  if (!k || !ohneJournal || !store || typeof store !== "object" || !roh || !istObjekt(roh.data) || !istTiefGefroren(roh.data)) return;
+  let jeAblage = KERN_SPERRCACHE.get(k);
+  if (!jeAblage) { jeAblage = new WeakMap(); KERN_SPERRCACHE.set(k, jeAblage); }
+  jeAblage.set(store, {
+    roh,
+    ohneJournal: true,
+    stand: roh.metadata?.stand ?? null,
+    epoche: roh.metadata?.epoche ?? null,
+  });
+}
+
+function kernSperrcacheLesen(store, raum) {
+  const k = sperrKontext(raum);
+  if (!k || !store || typeof store !== "object") return null;
+  const jeAblage = KERN_SPERRCACHE.get(k);
+  return jeAblage ? jeAblage.get(store) || null : null;
 }
 
 /** Woran erkannt wird, dass sich die Platte seit dem Lesen bewegt hat. null: Journal liegt (nicht merken). */
@@ -640,7 +665,9 @@ async function lesen(store, raum, streng, opt = {}) {
     try { return await arbeit(); } catch (e) { throw unlesbar(raum, was, e); }
   };
   const journal = () => kritisch("Schreibjournal", () => journalLesen(store, raum));
-  const kernStand = () => kritisch("Kern", () => store.getMetadata(kernSchluessel(raum)))
+  const kernStand = () => kritisch("Kern", () => (nurKern && typeof store.getWithMetadata === "function"
+    ? store.getWithMetadata(kernSchluessel(raum), GETEILT_LESEN)
+    : store.getMetadata(kernSchluessel(raum))))
     .then((m) => (m ? m.metadata?.stand ?? null : null));
 
   /* Ein einziger Durchgang, wenn kein Schreiber dazwischenkommen kann. */
@@ -862,17 +889,33 @@ async function auswahlBestandBauen(raum, kernDaten, liste, weiter) {
       }
       const ziel = {};
       const nachMonat = new Map();
+      let alleQuellenTiefGefroren = true;
+      let feldReiheOk = true;
+      let z = 0;
       for (let i = 0; i < meine.length; i++) {
         const s = meine[i];
         const src = quellen[i];
         if (src) {
-          Object.assign(ziel, src);
-          if (typeof src === "object" && !Array.isArray(src) && Object.keys(src).length > 0) nachMonat.set(s.monat, src);
+          if (!istTiefGefroren(src)) alleQuellenTiefGefroren = false;
+          if (typeof src === "object" && !Array.isArray(src)) {
+            const ks = Object.keys(src);
+            for (let j = 0; j < ks.length; j++) {
+              const k = ks[j];
+              ziel[k] = src[k];
+              if ((++z & 255) === 0) await weiter();
+            }
+            if (ks.length > 0) nachMonat.set(s.monat, src);
+          } else {
+            Object.assign(ziel, src);
+            if (Array.isArray(src) && src.length > 0) feldReiheOk = false;
+            else if (!Array.isArray(src)) feldReiheOk = false;
+          }
         }
         await weiter();
       }
       Object.freeze(ziel);
-      monatsTeileMerken(ziel, nachMonat);
+      if (alleQuellenTiefGefroren) tiefGefrorenMerken(ziel);
+      monatsTeileMerken(ziel, nachMonat, { reihenfolgeGleich: feldReiheOk });
       mCache[feld] = { quellen, obj: ziel };
       zusammen[feld] = ziel;
     }
@@ -905,11 +948,43 @@ async function geteiltEinmal(store, raum) {
     return alt.erg;
   }
   geteilterStandVergessen(raum);
-  const erg = await zusammenbauen({ kern, alt: null, scherben: new Map(blobs.map((b, i) => [b.key, gelesen[i].data])), etags: null }, raum, true);
-  const teile = monatsfelderUebernehmen(erg, kern.data, gelesen.map((g) => g.data), alt ? alt.teile : null);
+  const scherbenListe = gelesen.map((g) => g.data);
+  const vorherTeile = alt ? alt.teile : null;
+  const vorabFelder = vorabMonatsfelder(kern.data, scherbenListe, vorherTeile);
+  const erg = await zusammenbauen({ kern, alt: null, scherben: new Map(blobs.map((b, i) => [b.key, gelesen[i].data])), etags: null },
+    raum, true, false, false, vorabFelder);
+  const teile = monatsfelderUebernehmen(erg, kern.data, scherbenListe, vorherTeile);
+  /* Felder, die ausschließlich aus bewiesen tief eingefrorenen Scherbenfeldern (ohne Kernbeitrag) gemergt wurden,
+     nur flach einfrieren und als tief eingefroren markieren — spart das erneute Object.keys über alle Einträge. */
+  const ergMandanten = Array.isArray(erg.bestand?.mandanten) ? erg.bestand.mandanten : [];
+  const kernMandanten = Array.isArray(kern.data?.mandanten) ? kern.data.mandanten : [];
+  const mandantNachId = new Map();
+  for (let i = 0; i < ergMandanten.length; i++) {
+    const em = ergMandanten[i];
+    if (em && typeof em === "object" && typeof em.id === "string" && teile.has(em.id)) {
+      mandantNachId.set(em.id, { m: em, k: kernMandanten[i] });
+    }
+  }
+  for (const [mId, t] of teile) {
+    const paar = mandantNachId.get(mId);
+    if (!paar) continue;
+    for (const feld of MONATSFELDER) {
+      if (!t.leer.has(feld)) continue;
+      const feldObj = t.felder[feld];
+      if (!feldObj || typeof feldObj !== "object" || Array.isArray(feldObj) || Object.isFrozen(feldObj)) continue;
+      if (paar.k && feldObj === paar.k[feld]) continue;
+      if (t.scherben.every((sch) => {
+        const f = sch && sch.felder ? sch.felder[feld] : undefined;
+        return f === undefined || f === null || istTiefGefroren(f);
+      })) {
+        Object.freeze(feldObj);
+        tiefGefrorenMerken(feldObj);
+      }
+    }
+  }
   await tiefEinfrierenH(erg);
   /* Fest (lib/fest.mjs): jeder Betrieb und seine Feldwerte — Sicht und Versionen dürfen sich dazu Ergebnisse merken. */
-  for (const m of Array.isArray(erg.bestand?.mandanten) ? erg.bestand.mandanten : []) {
+  for (const m of ergMandanten) {
     if (!m || typeof m !== "object") continue;
     festMerken(m);
     for (const w of Object.values(m)) festMerken(w);
@@ -929,11 +1004,13 @@ async function geteiltEinmal(store, raum) {
       const feldObj = t.felder[feld];
       if (!feldObj || hatMonatsTeile(feldObj)) continue;
       const nachMonat = new Map();
+      let feldReiheOk = true;
       for (const [mon, sch] of ms) {
         const f = sch.felder && sch.felder[feld];
         if (f && typeof f === "object" && !Array.isArray(f) && Object.keys(f).length > 0) nachMonat.set(mon, f);
+        else if (f && Array.isArray(f) && f.length > 0) feldReiheOk = false;
       }
-      monatsTeileMerken(feldObj, nachMonat);
+      monatsTeileMerken(feldObj, nachMonat, { reihenfolgeGleich: feldReiheOk });
     }
   }
   const bytes = kern.bytes + gelesen.reduce((a, g) => a + g.bytes, 0);
@@ -952,26 +1029,67 @@ async function geteiltEinmal(store, raum) {
    Datei) und trägt der Kern in dem Feld beide Male nichts bei, ist das Ergebnis inhaltsgleich — dann wird das vorige
    (feste) Objekt übernommen, und was sich Sicht und Versionen dazu gemerkt haben, gilt weiter. Sonst bleibt das neu
    zusammengesetzte. Vor dem Einfrieren aufrufen. Ergebnis: die Angaben dieses Stands für den nächsten Vergleich. */
+function gleicheFeldScherben(scherben, alt, feld) {
+  if (!alt || alt.scherben.length !== scherben.length) return false;
+  for (let j = 0; j < scherben.length; j++) {
+    const sch = scherben[j], a = alt.scherben[j];
+    if (!sch || !a || sch.monat !== a.monat) return false;
+    if (sch !== a) {
+      const sf = sch.felder ? sch.felder[feld] : undefined;
+      const af = a.felder ? a.felder[feld] : undefined;
+      if (sf !== af || (sf !== undefined && sf !== null && !Object.isFrozen(sf))) return false;
+    }
+  }
+  return true;
+}
+
+const ohneMonatsBeitrag = (w) => w === undefined || w === null
+  || (typeof w === "object" && !Array.isArray(w) && Object.keys(w).length === 0);
+
+function vorabMonatsfelder(kernDaten, scherbenListe, vorher) {
+  if (!vorher || !kernDaten || !Array.isArray(kernDaten.mandanten)) return null;
+  const imKern = kernDaten.mandanten;
+  const vorab = new Map();
+  for (let i = 0; i < imKern.length; i++) {
+    const k = imKern[i];
+    if (!k || typeof k !== "object" || typeof k.id !== "string" || !k.id || vorab.has(k.id)
+      || imKern.some((x, j) => j !== i && x && typeof x === "object" && x.id === k.id)) continue;
+    const alt = vorher.get(k.id);
+    if (!alt) continue;
+    const scherben = scherbenListe.filter((sch) => sch && sch.mandantId === k.id);
+    if (!scherben.length) continue;
+    let map = null;
+    for (const feld of MONATSFELDER) {
+      if (!ohneMonatsBeitrag(k[feld]) || !alt.leer.has(feld) || !alt.felder[feld]) continue;
+      if (!gleicheFeldScherben(scherben, alt, feld)) continue;
+      if (!map) map = {};
+      map[feld] = alt.felder[feld];
+    }
+    if (map) vorab.set(k.id, map);
+  }
+  return vorab.size ? vorab : null;
+}
+
 function monatsfelderUebernehmen(erg, kernDaten, scherbenListe, vorher) {
   const teile = new Map();
   const neu = erg && erg.bestand && Array.isArray(erg.bestand.mandanten) ? erg.bestand.mandanten : [];
   const imKern = kernDaten && Array.isArray(kernDaten.mandanten) ? kernDaten.mandanten : [];
-  const ohneBeitrag = (w) => w === undefined || w === null
-    || (typeof w === "object" && !Array.isArray(w) && Object.keys(w).length === 0);
   for (let i = 0; i < neu.length; i++) {
     const m = neu[i], k = imKern[i];
     /* Nur ein Betrieb mit eigener, im Raum eindeutiger Kennung, den zusammensetzen neu gebaut hat (m !== k). */
     if (!m || typeof m !== "object" || !k || typeof k !== "object" || m === k || typeof m.id !== "string" || !m.id || teile.has(m.id)
       || neu.some((x, j) => j !== i && x && typeof x === "object" && x.id === m.id)) continue;
     const scherben = scherbenListe.filter((sch) => sch && sch.mandantId === m.id);
-    const leer = new Set(MONATSFELDER.filter((feld) => ohneBeitrag(k[feld])));
+    const leer = new Set(MONATSFELDER.filter((feld) => ohneMonatsBeitrag(k[feld])));
     const alt = vorher ? vorher.get(m.id) : null;
-    const gleicheScherben = !!alt && alt.scherben.length === scherben.length && scherben.every((sch, j) => sch === alt.scherben[j]);
     const felder = {};
     for (const feld of MONATSFELDER) {
       const w = m[feld];
       if (!Object.hasOwn(m, feld) || !w || typeof w !== "object" || Array.isArray(w)) continue;
-      if (gleicheScherben && leer.has(feld) && alt.leer.has(feld) && alt.felder[feld]) m[feld] = alt.felder[feld];
+      if (alt && leer.has(feld) && alt.leer.has(feld) && alt.felder[feld] && w !== alt.felder[feld]
+        && gleicheFeldScherben(scherben, alt, feld)) {
+        m[feld] = alt.felder[feld];
+      }
       felder[feld] = m[feld];
     }
     teile.set(m.id, { scherben, leer, felder });
@@ -1128,7 +1246,7 @@ export function voruebergehend(e) {
   return !!e && VORUEBERGEHEND_CODES.includes(/** @type {any} */ (e).code);
 }
 
-async function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segmente = false, ohneJournal = false) {
+async function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segmente = false, ohneJournal = false, vorabFelder = null) {
   if (!kern) {
     /* Noch nicht zerlegt? Dann liegt der Betrieb als ein Blob vor. Er wird
        hier gelesen, aber nicht angefasst — das Zerlegen geschieht beim
@@ -1164,7 +1282,7 @@ async function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segme
     }
   }
   const erg = {
-    bestand: await inHaeppchen(zusammensetzenSchritte(kern.data, liste)),
+    bestand: await inHaeppchen(zusammensetzenSchritte(kern.data, liste, vorabFelder)),
     stand: String(kern.metadata?.stand ?? 0),
     zeit: kern.metadata?.zeit || null,
     durch: kern.metadata?.durch || null,
@@ -1517,7 +1635,12 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   }
   const zeigerRoh = await streng("Standzeiger", () => store.get(STAND_ZEIGER(raum), { type: "json" }));
   const zeiger = zeigerRoh && Number.isFinite(Number(zeigerRoh.nr)) ? Number(zeigerRoh.nr) : null;
-  const kernMeta = await streng("Kern", () => store.getMetadata(kernSchluessel(raum)));
+  const kernMitMeta = typeof store.getWithMetadata === "function"
+    ? await streng("Kern", () => store.getWithMetadata(kernSchluessel(raum), GETEILT_LESEN))
+    : null;
+  const kernMeta = typeof store.getWithMetadata === "function"
+    ? kernMitMeta
+    : await streng("Kern", () => store.getMetadata(kernSchluessel(raum)));
   const kernStand = kernMeta && Number.isFinite(Number(kernMeta.metadata?.stand))
     ? Number(kernMeta.metadata.stand) : null;
 
@@ -1530,7 +1653,7 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
      Anfrage mitbringt. Der gespeicherte Kern trägt alle dafür nötigen Felder (Abschluss, Freigaben, Veröffentlichung).
      Bewusst frisch aus der Ablage gelesen, nie aus dem `gelesen` des Aufrufers (den er verändert haben könnte). */
   if (kernMeta && neuerBestand && Array.isArray(neuerBestand.mandanten)) {
-    const kernAlt = await streng("Kern", () => store.get(kernSchluessel(raum), { type: "json" }));
+    const kernAlt = kernMitMeta ? kernMitMeta.data : await streng("Kern", () => store.get(kernSchluessel(raum), { type: "json" }));
     merk.alt = kernAlt;
     neuerBestand = wirkungsbeginnFestschreiben(kernAlt, neuerBestand, { durch: nachweisWer, raum });
     /* F36 (W188): Plandaten vor dem Stichtag der Plandatenfrist, die gespeichert nicht (mehr) da sind, werden nicht
@@ -2172,7 +2295,11 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
     console.warn(`Bestand ${raum}: abgebrochenen Schreibvorgang aus dem Journal zu Ende geschrieben`);
   }
   const zeigerRoh = await streng("Standzeiger", () => store.get(STAND_ZEIGER(raum), { type: "json" }));
-  const kernRoh = await streng("Kern", () => store.getWithMetadata(kernSchluessel(raum), { type: "json" }));
+  const cachedKern = kernSperrcacheLesen(store, raum);
+  const kernRoh = cachedKern && cachedKern.ohneJournal && zeigerRoh
+    && Number(cachedKern.stand) === Number(zeigerRoh.nr) && cachedKern.epoche === zeigerRoh.epoche
+    ? cachedKern.roh
+    : await streng("Kern", () => store.getWithMetadata(kernSchluessel(raum), GETEILT_LESEN));
   const unbestimmt = { ok: false, grund: "unbestimmt" };
   if (!kernRoh || !istObjekt(kernRoh.data) || !zeigerRoh) return unbestimmt;
   const stand = Number(kernRoh.metadata?.stand);
@@ -2285,12 +2412,13 @@ async function auswahlLesen(store, raum, waehle) {
   };
   if (await streng("Schreibjournal", () => journalLesen(store, raum))) return null;
   const zeigerRoh = await streng("Standzeiger", () => store.get(STAND_ZEIGER(raum), { type: "json" }));
-  const kernRoh = await streng("Kern", () => store.getWithMetadata(kernSchluessel(raum), { type: "json" }));
+  const kernRoh = await streng("Kern", () => store.getWithMetadata(kernSchluessel(raum), GETEILT_LESEN));
   if (!kernRoh || !istObjekt(kernRoh.data) || !Array.isArray(kernRoh.data.mandanten) || !zeigerRoh) return null;
   const stand = Number(kernRoh.metadata?.stand);
   const epoche = kernRoh.metadata?.epoche;
   if (!Number.isFinite(stand) || stand < 1 || Number(zeigerRoh.nr) !== stand
       || !epocheGueltig(epoche) || zeigerRoh.epoche !== epoche) return null;
+  kernSperrcacheSetzen(store, raum, kernRoh, true);
   const abd = vermerkAbdruecke(await streng(`Vermerk ${stand}`, () => store.get(STAND(raum, stand), { type: "json" })));
   if (!abd) return null;
   const { blobs } = await streng("Verzeichnis der Scherben", () => store.list({ prefix: `scherbe:${raum}:` }));
@@ -2388,12 +2516,14 @@ async function auswahlLesen(store, raum, waehle) {
             const feldObj = m[feld];
             if (!feldObj || typeof feldObj !== "object" || Array.isArray(feldObj)) continue;
             const nachMonat = new Map();
+            let feldReiheOk = true;
             for (const [mon, s] of ms) {
               const f = s.felder && s.felder[feld];
               if (f && typeof f === "object" && !Array.isArray(f) && Object.keys(f).length > 0) nachMonat.set(mon, f);
+              else if (f && Array.isArray(f) && f.length > 0) feldReiheOk = false;
             }
             Object.freeze(feldObj);
-            monatsTeileMerken(feldObj, nachMonat);
+            monatsTeileMerken(feldObj, nachMonat, { reihenfolgeGleich: feldReiheOk });
           }
         }
       }

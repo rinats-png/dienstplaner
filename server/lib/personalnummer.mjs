@@ -160,7 +160,12 @@ export function fruehereNummern(p) {
   return [...new Set(l.map(personalnummerNorm).filter(Boolean))];
 }
 const gleichFlach = (a, b) => {
+  if (a === b) return true;
   const ka = Object.keys(a), kb = Object.keys(b);
-  return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && JSON.stringify(a[k]) === JSON.stringify(b[k]));
+  return ka.length === kb.length && ka.every((k) => {
+    if (!Object.hasOwn(b, k)) return false;
+    const av = a[k], bv = b[k];
+    return (av === bv && typeof av !== "bigint") || JSON.stringify(av) === JSON.stringify(bv);
+  });
 };
 

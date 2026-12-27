@@ -198,8 +198,8 @@ export function zusammensetzen(kern, scherbenListe) {
   return synchron(zusammensetzenSchritte(kern, scherbenListe));
 }
 
-/** zusammensetzen in Schritten (W131): eine Pause höchstens zwischen zwei Scherben bzw. Feldern. */
-export function* zusammensetzenSchritte(kern, scherbenListe) {
+/** zusammensetzen in Schritten (W131): eine Pause höchstens zwischen zwei Scherben bzw. alle 256 Schlüssel. */
+export function* zusammensetzenSchritte(kern, scherbenListe, wiederverwendet = null) {
   if (!kern || !Array.isArray(kern.mandanten)) return kern;
 
   /* Nach Betrieb bündeln, damit je Mandant nur einmal gearbeitet wird. */
@@ -210,19 +210,34 @@ export function* zusammensetzenSchritte(kern, scherbenListe) {
     jeMandant.get(s.mandantId).push(s);
   }
 
+  let z = 0;
   const mandanten = [];
   for (const m of kern.mandanten) {
     if (!m || typeof m !== "object") { mandanten.push(m); continue; }
     const meine = jeMandant.get(m.id);
     if (!meine || !meine.length) { mandanten.push(m); continue; }
+    const vorab = wiederverwendet ? wiederverwendet.get(m.id) : null;
     const zusammen = { ...m };
     for (const feld of MONATSFELDER) {
+      if (vorab && Object.hasOwn(vorab, feld)) {
+        zusammen[feld] = vorab[feld];
+        continue;
+      }
       if (SPAETE_FELDER.has(feld) && !(feld in m)
         && !meine.some((s) => s.felder && s.felder[feld] && Object.keys(s.felder[feld]).length)) continue;
       const ziel = { ...(m[feld] || {}) };
       for (const s of meine) {
         const src = s.felder && s.felder[feld];
-        if (src) Object.assign(ziel, src);
+        if (src && typeof src === "object") {
+          const ks = Object.keys(src);
+          for (let i = 0; i < ks.length; i++) {
+            const k = ks[i];
+            ziel[k] = src[k];
+            if ((++z & 255) === 0) yield;
+          }
+        } else if (src) {
+          Object.assign(ziel, src);
+        }
         yield;
       }
       zusammen[feld] = ziel;

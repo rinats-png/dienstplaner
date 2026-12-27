@@ -26,7 +26,7 @@
 import { createHash } from "node:crypto";
 import { BETRIEB } from "./sicht.mjs";
 import { MONATSFELDER, monatVon } from "./scherben.mjs";
-import { synchron, TAKT, monatsTeileMap } from "./nachgeben.mjs";
+import { synchron, TAKT, monatsTeileMap, istTiefGefroren } from "./nachgeben.mjs";
 import { teilwegAn, planNachtragAn, antragSegmentweiseAn } from "./schalter.mjs";
 import { istFest } from "./fest.mjs";
 
@@ -307,36 +307,65 @@ export function teileVersionen(sicht, mandantId) {
    Einträge bzw. nach jedem Segment eine Pause an; dieselben Werte in derselben Reihenfolge. */
 const MASKE = TAKT - 1;
 
-/* Feste Werte (lib/fest.mjs: Teile eines geteilten Stands, sie ändern sich nie): Version bzw. stabiler Text je Monat
-   werden einmal gerechnet und gemerkt. Dieselben Werte wie ohne Merken — version() und stabil() rechnen sie. */
+/* Feste Werte (lib/fest.mjs: Teile eines geteilten Stands, sie ändern sich nie): Versionen werden einmal gerechnet
+   und gemerkt (nur 32-Hex-Zeichen, nie mehr-MB-Strings). */
 const VERSION_FEST = new WeakMap();
-const TEXTE_FEST = new WeakMap();
-const STABIL_TEIL = new WeakMap();
+/** abwObj/LEER_FELD_SCHLUESSEL → WeakMap(erfObj/LEER_FELD_SCHLUESSEL → 32-Hex-Version). */
+const MONAT_VERSION = new WeakMap();
+const LEER_FELD_SCHLUESSEL = Object.freeze({});
 
-/** Wie stabil(x), aber kooperativ in Schritten mit TAKT-Yields (P42). Kleine Blätter (<= 16 Primitive) direkt per stabil(). */
-function* stabilSchritte(x, z) {
-  if (x === undefined) return "null";
-  if (x === null || typeof x !== "object") return JSON.stringify(x);
+/** 64-KB-Puffer für Streaming-SHA-256 (hält ein nachlaufendes High-Surrogate zurück, damit UTF-8 exakt identisch ist). */
+function erstelleHashPuffer(h) {
+  let puffer = "";
+  return {
+    schreibe(s) {
+      puffer += s;
+      if (puffer.length >= 65536) {
+        const last = puffer.charCodeAt(puffer.length - 1);
+        if (last >= 0xd800 && last <= 0xdbff) {
+          h.update(puffer.slice(0, -1));
+          puffer = puffer.slice(-1);
+        } else {
+          h.update(puffer);
+          puffer = "";
+        }
+      }
+    },
+    beenden() {
+      if (puffer) { h.update(puffer); puffer = ""; }
+      return h.digest("hex").slice(0, 32);
+    },
+  };
+}
+
+/** Wie stabil(x), aber direkt gestreamt und kooperativ in Schritten mit TAKT-Yields (ohne großen Gesamtstring im Heap). */
+function* stabilStreamSchritte(x, schreibe, z) {
+  if (x === undefined) { schreibe("null"); return; }
+  if (x === null || typeof x !== "object") { schreibe(/** @type {string} */ (JSON.stringify(x))); return; }
   if (Array.isArray(x)) {
-    let out = "[";
+    schreibe("[");
     for (let i = 0; i < x.length; i++) {
-      if (i) out += ",";
+      if (i) schreibe(",");
       const e = x[i];
-      out += e === undefined ? "null" : (e === null || typeof e !== "object" ? JSON.stringify(e) : yield* stabilSchritte(e, z));
+      if (e === undefined) schreibe("null");
+      else if (e === null || typeof e !== "object") schreibe(/** @type {string} */ (JSON.stringify(e)));
+      else yield* stabilStreamSchritte(e, schreibe, z);
       if ((++z.n & MASKE) === 0) yield;
     }
-    return `${out}]`;
+    schreibe("]");
+    return;
   }
   const ks = Object.keys(x).sort();
-  let out = "{";
+  schreibe("{");
   let erst = true;
   for (let i = 0; i < ks.length; i++) {
     const k = ks[i];
     const v = x[k];
     if (v === undefined) continue;
-    let sv;
+    schreibe(erst ? `${JSON.stringify(k)}:` : `,${JSON.stringify(k)}:`);
+    erst = false;
     if (v === null || typeof v !== "object") {
-      sv = JSON.stringify(v);
+      schreibe(/** @type {string} */ (JSON.stringify(v)));
     } else if (!Array.isArray(v)) {
       const vks = Object.keys(v);
       let klein = vks.length <= 16;
@@ -346,15 +375,14 @@ function* stabilSchritte(x, z) {
           if (vv !== null && typeof vv === "object") { klein = false; break; }
         }
       }
-      sv = klein ? stabil(v) : yield* stabilSchritte(v, z);
+      if (klein) schreibe(stabil(v));
+      else yield* stabilStreamSchritte(v, schreibe, z);
     } else {
-      sv = yield* stabilSchritte(v, z);
+      yield* stabilStreamSchritte(v, schreibe, z);
     }
-    out += erst ? `${JSON.stringify(k)}:${sv}` : `,${JSON.stringify(k)}:${sv}`;
-    erst = false;
     if ((++z.n & MASKE) === 0) yield;
   }
-  return `${out}}`;
+  schreibe("}");
 }
 
 function versionAuchFest(x) {
@@ -364,67 +392,90 @@ function versionAuchFest(x) {
   return v;
 }
 
-/** Ein Zellfeld → Map(Monat → stabiler Text der Einträge dieses Monats), Monate in der Folge ihres ersten Auftretens. In Schritten (W131). */
-function* monatsTexte(w) {
-  const fest = istFest(w);
-  if (fest) { const g = TEXTE_FEST.get(w); if (g) return g; }
-  const z = { n: 0 };
-  const teile = monatsTeileMap(w);
-  if (teile) {
-    const texte = new Map();
-    for (const [monat, o] of teile) {
-      let t = STABIL_TEIL.get(o);
-      if (t === undefined) {
-        t = yield* stabilSchritte(o, z);
-        STABIL_TEIL.set(o, t);
-      }
-      texte.set(monat, t);
-      yield;
+/** Streamt den stabilen Monatsinhalt { abweichungen: {…}, erfassung: {…} } direkt in SHA-256 (nur 32-Hex-Zeichen gemerkt). */
+function* monatVersionSchritte(abwObj, erfObj, abwFest, erfFest, z) {
+  const kAbw = abwObj === undefined ? LEER_FELD_SCHLUESSEL : abwObj;
+  const kErf = erfObj === undefined ? LEER_FELD_SCHLUESSEL : erfObj;
+  const kannMerken = abwFest && erfFest && typeof kAbw === "object" && kAbw !== null && typeof kErf === "object" && kErf !== null;
+  if (kannMerken) {
+    const sub = MONAT_VERSION.get(kAbw);
+    if (sub) {
+      const gemerkt = sub.get(kErf);
+      if (gemerkt !== undefined) return gemerkt;
     }
-    if (fest) TEXTE_FEST.set(w, texte);
-    return texte;
   }
-  const je = new Map();
-  const ks = Object.keys(w);
-  for (let i = 0; i < ks.length; i++) {
-    if (((i + 1) & MASKE) === 0) yield;
-    const k = ks[i];
-    const monat = monatVon(k) || "ohne";
-    let o = je.get(monat);
-    if (!o) { o = {}; je.set(monat, o); }
-    o[k] = w[k];
+  const h = createHash("sha256");
+  const p = erstelleHashPuffer(h);
+  p.schreibe("{");
+  for (let i = 0; i < ZELLFELDER_SORTIERT.length; i++) {
+    const f = ZELLFELDER_SORTIERT[i];
+    const obj = f === "abweichungen" ? abwObj : erfObj;
+    p.schreibe(i ? `,${JSON.stringify(f)}:` : `${JSON.stringify(f)}:`);
+    if (obj) yield* stabilStreamSchritte(obj, p.schreibe, z);
+    else p.schreibe(LEER);
   }
-  const texte = new Map();
-  for (const [monat, o] of je) { texte.set(monat, yield* stabilSchritte(o, z)); yield; }
-  if (fest) TEXTE_FEST.set(w, texte);
-  return texte;
+  p.schreibe("}");
+  const digest = p.beenden();
+  if (kannMerken) {
+    let sub = MONAT_VERSION.get(kAbw);
+    if (!sub) { sub = new WeakMap(); MONAT_VERSION.set(kAbw, sub); }
+    sub.set(kErf, digest);
+  }
+  return digest;
 }
 
 /* Der stabile Text eines Monatsinhalts { abweichungen: {…}, erfassung: {…} } ist die Folge der Zellfelder in sortierter
-   Reihenfolge mit dem stabilen Text je Feld — so lässt er sich je Feld getrennt rechnen (und für feste Felder merken). */
+   Reihenfolge mit dem stabilen Text je Feld. */
 const ZELLFELDER_SORTIERT = [...ZELLFELDER].sort();
 const LEER = stabil({});
 
-/** teileVersionen in Schritten (W131). */
+/** teileVersionen in Schritten (W131), gestreamt ohne große STABIL_TEIL-Strings im Heap. */
 export function* teileVersionenSchritte(sicht, mandantId) {
   const m = sichtBetrieb(sicht, mandantId);
   if (!m) return {};
   const aus = {};
   for (const feld of Object.keys(m)) if (KERNFELDER.includes(feld)) { aus[`kern:${feld}`] = versionAuchFest(m[feld]); yield; }
   /* Dieselben Monate in derselben Folge wie monatsInhalte: erst die des ersten Zellfelds, dann neue des nächsten. */
-  const texte = new Map();
+  const quellen = new Map();
+  const festJeFeld = new Map();
   const monate = [];
   const gesehen = new Set();
   for (const feld of ZELLFELDER) {
     const w = m[feld];
     if (!w || typeof w !== "object" || Array.isArray(w)) continue;
-    const t = yield* monatsTexte(w);
-    texte.set(feld, t);
-    for (const monat of t.keys()) if (!gesehen.has(monat)) { gesehen.add(monat); monate.push(monat); }
+    const teile = monatsTeileMap(w);
+    if (teile) {
+      quellen.set(feld, teile);
+      festJeFeld.set(feld, istFest(w) ? "feld" : "teil");
+      for (const monat of teile.keys()) if (!gesehen.has(monat)) { gesehen.add(monat); monate.push(monat); }
+      yield;
+      continue;
+    }
+    const je = new Map();
+    const ks = Object.keys(w);
+    for (let i = 0; i < ks.length; i++) {
+      if (((i + 1) & MASKE) === 0) yield;
+      const k = ks[i];
+      const monat = monatVon(k) || "ohne";
+      let o = je.get(monat);
+      if (!o) { o = {}; je.set(monat, o); }
+      o[k] = w[k];
+    }
+    quellen.set(feld, je);
+    festJeFeld.set(feld, false);
+    for (const monat of je.keys()) if (!gesehen.has(monat)) { gesehen.add(monat); monate.push(monat); }
   }
+  const abwMap = quellen.get("abweichungen");
+  const erfMap = quellen.get("erfassung");
+  const abwArt = festJeFeld.get("abweichungen") || false;
+  const erfArt = festJeFeld.get("erfassung") || false;
+  const z = { n: 0 };
   for (const monat of monate) {
-    const text = `{${ZELLFELDER_SORTIERT.map((f) => `${JSON.stringify(f)}:${texte.get(f)?.get(monat) ?? LEER}`).join(",")}}`;
-    aus[`${mandantId}::${monat}`] = createHash("sha256").update(text).digest("hex").slice(0, 32);
+    const abwObj = abwMap?.get(monat);
+    const erfObj = erfMap?.get(monat);
+    const abwFest = abwObj === undefined || abwArt === "feld" || (abwArt === "teil" && istTiefGefroren(abwObj));
+    const erfFest = erfObj === undefined || erfArt === "feld" || (erfArt === "teil" && istTiefGefroren(erfObj));
+    aus[`${mandantId}::${monat}`] = yield* monatVersionSchritte(abwObj, erfObj, abwFest, erfFest, z);
     yield;
   }
   return aus;
@@ -473,56 +524,43 @@ export function beruehrteVersionen(sicht, mandantId, beruehrt) {
   return synchron(beruehrteVersionenSchritte(sicht, mandantId, beruehrt));
 }
 
-/** beruehrteVersionen in Schritten (W131): nutzt monatsTeileMap/STABIL_TEIL und kooperative stabilSchritte. */
+/** beruehrteVersionen in Schritten (W131): Streaming-SHA-256 mit MONAT_VERSION-Cache (ohne STABIL_TEIL-Strings). */
 export function* beruehrteVersionenSchritte(sicht, mandantId, beruehrt) {
   const m = sichtBetrieb(sicht, mandantId);
   if (!m) return {};
   const aus = {};
   const z = { n: 0 };
   for (const feld of beruehrt.kern) {
-    const s = yield* stabilSchritte(m[feld], z);
-    aus[`kern:${feld}`] = createHash("sha256").update(s).digest("hex").slice(0, 32);
+    const h = createHash("sha256");
+    const p = erstelleHashPuffer(h);
+    yield* stabilStreamSchritte(m[feld], p.schreibe, z);
+    aus[`kern:${feld}`] = p.beenden();
     yield;
   }
   const monate = new Set(beruehrt.monate);
   if (!monate.size) return aus;
-  const texte = new Map();
+  const teilMaps = new Map();
+  const festJeFeld = new Map();
   const fehlendeFelder = [];
   for (const feld of ZELLFELDER) {
     const w = m[feld];
     if (!w || typeof w !== "object" || Array.isArray(w)) continue;
     const teile = monatsTeileMap(w);
     if (!teile) { fehlendeFelder.push(feld); continue; }
-    const ft = new Map();
-    for (const monat of monate) {
-      const o = teile.get(monat);
-      if (!o) { ft.set(monat, LEER); continue; }
-      let t = STABIL_TEIL.get(o);
-      if (t === undefined) {
-        t = yield* stabilSchritte(o, z);
-        STABIL_TEIL.set(o, t);
-      }
-      ft.set(monat, t);
-      yield;
-    }
-    texte.set(feld, ft);
+    teilMaps.set(feld, teile);
+    festJeFeld.set(feld, istFest(w) ? "feld" : "teil");
   }
   const inhalte = fehlendeFelder.length ? yield* monatsInhalte(m, monate, fehlendeFelder) : null;
+  const abwTeile = teilMaps.get("abweichungen");
+  const erfTeile = teilMaps.get("erfassung");
+  const abwArt = festJeFeld.get("abweichungen") || false;
+  const erfArt = festJeFeld.get("erfassung") || false;
   for (const monat of monate) {
-    let text = "{";
-    for (let i = 0; i < ZELLFELDER_SORTIERT.length; i++) {
-      const f = ZELLFELDER_SORTIERT[i];
-      const ft = texte.get(f);
-      let st;
-      if (ft) st = ft.get(monat) ?? LEER;
-      else {
-        const obj = inhalte?.get(monat)?.[f];
-        st = obj ? yield* stabilSchritte(obj, z) : LEER;
-      }
-      text += i ? `,${JSON.stringify(f)}:${st}` : `${JSON.stringify(f)}:${st}`;
-    }
-    text += "}";
-    aus[`${mandantId}::${monat}`] = createHash("sha256").update(text).digest("hex").slice(0, 32);
+    const abwObj = abwTeile ? abwTeile.get(monat) : inhalte?.get(monat)?.abweichungen;
+    const erfObj = erfTeile ? erfTeile.get(monat) : inhalte?.get(monat)?.erfassung;
+    const abwFest = abwObj === undefined || abwArt === "feld" || (abwArt === "teil" && istTiefGefroren(abwObj));
+    const erfFest = erfObj === undefined || erfArt === "feld" || (erfArt === "teil" && istTiefGefroren(erfObj));
+    aus[`${mandantId}::${monat}`] = yield* monatVersionSchritte(abwObj, erfObj, abwFest, erfFest, z);
     yield;
   }
   return aus;
