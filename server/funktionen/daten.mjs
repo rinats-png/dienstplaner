@@ -4248,7 +4248,7 @@ async function behandeln(req, context, ctx) {
           for (const p of mAlt.personen) {
             if (!p || da.has(String(p.id))) continue;
             const ids = (Array.isArray(mAlt.nachrichten) ? mAlt.nachrichten : []).filter((n) => n && String(n.personId) === String(p.id)).map((n) => String(n.id));
-            await personAnonymisiertBereinigen(store, s.bestand, zuSchreiben, mAlt.id, p.id);
+            await personAnonymisiertBereinigen(store, s.bestand, jetzt.bestand, mAlt.id, p.id);
             await personBereinigen(store, s.bestand, mAlt.id, p.id, ids);
             await standEntfernen(store, s.bestand, p.id, mAlt.id);   // WP-I24
           }

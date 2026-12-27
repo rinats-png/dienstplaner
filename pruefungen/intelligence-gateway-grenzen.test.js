@@ -151,7 +151,7 @@ describe("Inert: nirgends verdrahtet", () => {
       const t = readFileSync(p, "utf8");
       expect(t).not.toMatch(/ANTHROPIC|OPENAI/i);
       expect(t).not.toMatch(/^[ \t]*CENTRIC_KI_(?:ANBIETER|ALIAS|MAC)_SCHLUESSEL(?:_VORHER)?[ \t]*=/m);
-      expect(t).not.toMatch(/^#[ \t]*CENTRIC_KI_(?:ANBIETER|ALIAS|MAC)_SCHLUESSEL(?:_VORHER)?=[ \t]*\S/m);
+      expect(t).not.toMatch(/^#[ \t]*CENTRIC_KI_(?:ANBIETER|ALIAS|MAC)_SCHLUESSEL(?:_VORHER)?[ \t]*=[ \t]*\S/m);
       for (const name of ["CENTRIC_KI_ANBIETER_SCHLUESSEL", "CENTRIC_KI_ALIAS_SCHLUESSEL", "CENTRIC_KI_MAC_SCHLUESSEL", "CENTRIC_KI_MAC_SCHLUESSEL_VORHER"]) {
         if (t.includes(name)) expect(t).toMatch(new RegExp(`^#[ \\t]*${name}=[ \\t]*$`, "m"));
       }
