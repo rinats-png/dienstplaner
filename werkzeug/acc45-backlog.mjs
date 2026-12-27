@@ -314,7 +314,7 @@ export const STANDARDREGELN = [
 export const VORAB_CHECKLISTE = [
   "Basis aktuell? (git fetch; Branch von origin/integration/centric-complete)",
   "Abhängigkeiten wirklich integriert (node werkzeug/acc45-backlog.mjs bereit)?",
-  "Dateibesitz laut docs/acc45/AGENTS.md geklärt (Konfliktzonen: ein Schreiber zur Zeit)?",
+  "Dateibesitz laut AGENTS.md geklärt (Konfliktzonen: ein Schreiber zur Zeit)?",
   "Akzeptanzkriterien als Tests formuliert, bevor Code geändert wird?",
   "Alle Schreibwege und Rollen bedacht (PUT, Anlegen, Wiederherstellen, Stempeln, Werkzeuge; SV/BR/MA)?",
 ];

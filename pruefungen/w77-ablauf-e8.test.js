@@ -1,5 +1,5 @@
 // W77: Ablaufblatt E-8 und gebündeltes Deploy. Ein einziger Compose-Aufruf (compose.yml + compose.override.yml im
-// App-Verzeichnis, CLAUDE.md „Betrieb“), lebende Anleitungen angeglichen, keine kaputten Abschnittsverweise in
+// App-Verzeichnis, AGENTS.md „Betrieb“), lebende Anleitungen angeglichen, keine kaputten Abschnittsverweise in
 // DIREKT-DEPLOY, offene Punkte als Entscheidung markiert.
 import { describe, it, expect } from "vitest";
 import { readFile } from "node:fs/promises";

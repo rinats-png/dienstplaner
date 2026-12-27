@@ -7,7 +7,7 @@
   ],
   "protected_paths": [
     "DESIGN.md",
-    "CLAUDE.md",
+    "AGENTS.md",
     "src/v4/tokens.js",
     "src/v4/stil.js",
     "src/v4/thema.js",

@@ -1,7 +1,7 @@
 # Workflow: Worker-Start & Triage (`worker-start.md`)
 
 1. **UI-Relevanz-Triage zuerst bestimmen (`AGENTS.md`):**
-   - `NONE`: Keine UI-Relevanz -> `skills/centric-crystal/SKILL.md` **nicht** laden. Arbeit nach `CLAUDE.md` ausführen.
+   - `NONE`: Keine UI-Relevanz -> `skills/centric-crystal/SKILL.md` **nicht** laden. Arbeit nach `AGENTS.md` ausführen.
    - `INDIRECT`: Backend-/Validierungstexte, Fehlermeldungen, Listen-/Tabellenfelder, Druck-/Mailvorlagen -> `SKILL.md` + betroffene `references/` laden.
    - `DIRECT`: JSX, CSS, Tokens, Crystal 1.5, Icons, Motion, A11y, Responsive, Review -> `SKILL.md` + gezielte `references/` laden.
 2. **Betriebsmodus wählen:** `QUICK`, `STANDARD`, `DEEP`, `AUDIT`, `MOTION`, `REVIEW`, `GUARD` oder `REFERENCE`.

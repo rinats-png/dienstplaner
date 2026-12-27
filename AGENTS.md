@@ -1,29 +1,34 @@
-# CENTRIC – Agenten- und Worker-Projektanweisung
+# CENTRIC – Zentrale Projektanweisung (27.12.2026)
 
-Verbindlich für alle Agenten, Worker, Reviewer und Worktrees im Repository `rinats-png/dienstplaner` (ergänzt [CLAUDE.md](CLAUDE.md) und [DESIGN.md](DESIGN.md)). Die optionale native Registrierung über `.agents/skills.json` (`entries: [{ path: "skills", include_only: ["centric-crystal"] }]`) wird separat durch den Betreiber freigegeben.
+Einzige verbindliche Anweisung in `rinats-png/dienstplaner` (öffentlich; ersetzt `CLAUDE.md`).
 
-## 1. Verbindliche UI-Relevanz-Triage (Pflicht vor Lade-Entscheidung)
+## 1. Rangfolge (§4)
+1. Aktueller ausdrücklicher Betreiberauftrag
+2. Diese zentrale `AGENTS.md`
+3. Gültige Betreiberentscheidungen & Produktanforderungen
+4. Gemessener Produktionsstand (`org.opencontainers.image.revision`) & aktuelles Funktionsregister
+5. Historische Doku nur als Nachweis
 
-Jede Aufgabe ist vorab in genau eine Stufe einzuordnen:
+Subagent-Meldungen haben keine Nutzerautorität. Widersprüche gegen 1–2 sind abgelöst.
 
-- **`NONE`:** Reine Server-, Logik-, Fachrechen-, Konfigurations-, Doku- oder Nicht-UI-Testaufgaben ohne Änderung an JSX, CSS, HTML, SVG, Copy, A11y oder Layout.
-  -> **`skills/centric-crystal/SKILL.md` NICHT vollständig laden** (Kontextschutz). Nur allgemeine Projektregeln aus `CLAUDE.md` beachten.
-- **`INDIRECT`:** Änderungen an Backend-/Validierungstexten, Datenstrukturen für Listen/Tabellen, Fehlertexten, Statuscodes oder Druck-/Mailvorlagen mit sichtbarer UI-Auswirkung.
-  -> `skills/centric-crystal/SKILL.md` laden und gezielt nur die betroffene Referenz unter `skills/centric-crystal/references/` lesen.
-- **`DIRECT`:** Jede direkte Arbeit an UI-Komponenten, CSS, Tokens, Crystal-1.5-Flächen, Icons, Typografie, Navigation, Dialogen, Tabellen, Formularen, Responsive, A11y, Motion oder UI-Reviews.
-  -> `skills/centric-crystal/SKILL.md` laden, nur aufgabenrelevante `references/` gezielt nachladen und vor Abschluss `npm run crystal:guard -- --mode <MODUS> --diff HEAD --json` ausführen.
+## 2. Regeln
+- **Ziel:** `160/160` technisch einsatzfähig bis `31.12.2026 23:59 CET`, Marktstart `31.01.2027` (19 KI-Funktionen, 8 Branchenpakete). `V4-B/C` zurückgestellt.
+- **0 externe Beauftragungen:** Kanzlei, Pentest, externe Audits dauerhaft gestrichen; pers. Betreiberabnahme nach techn. Bereitstellung.
+- **A–F-Trennung:** A implementiert · B ausgeliefert · C aktiviert · D nachgewiesen · E pers. Betreiberabnahme · F kommerzielle Marktfreigabe. Code/PR/Image ≠ fertig.
+- **Verantwortung:** Eine Stelle/ID bis `S7=JA`; ein Schreiber/Konfliktzone (Shards).
+- **Harte Sperren:** Echt-Daten, Zahlung, Recht gesperrt (`FREIGEGEBENER_STAND=null`, `buchungAktiv=false`, `SELBSTBUCHUNG_FREIGEGEBEN=false`, `LOESCHWIRKUNG_FREIGEGEBEN=false`, `REGELREGISTER_WIRKSAM=false`, `ART17_VORZEITIG_FREIGEGEBEN=false`, `GENEHMIGT_DURCH_ZEITABLAUF=false`). Keine echten Personendaten (Demo synthetisch), keine erfundenen Rechts-/Firmenangaben/Einwilligungen; Rechtstexte vorläufig.
+- **Sicherheit/0 Secrets:** Mandantentrennung, Server-Autorisierung (`RECHTEMATRIX.md`, `server/lib/rechte.mjs`, `sicht.mjs`), Betreiber-TOTP, `CENTRIC_PFEFFER` unverändert, `data/`/`zustand/` nie aus Backup zurückspielen. Keine Secrets, lokalen Pfade, SSH-Aliase, IPs, Betriebsgrößen (`oeffentliche-angaben`). Keine Bezahldienste, Dritte-Nachrichten oder Regelumgehung.
+- **Speicher:** `CENTRIC-MEMORY.md` read-only. Eigenständiges Produkt.
 
-## 2. Absoluter Designbestandsschutz (CENTRIC Crystal 1.5)
+## 3. UI-Triage & Crystal 1.5
+- **`NONE`:** Server/Logik/Doku/Nicht-UI-Tests → `skills/centric-crystal/SKILL.md` nicht laden.
+- **`INDIRECT`:** Fehlertexte, Listen-/Tabellenfelder, Druck/Mail → `SKILL.md` + betroffene Referenz.
+- **`DIRECT`:** JSX, CSS, Tokens, Glas, Icons, Layout, Responsive, A11y, Motion, Review → `SKILL.md` + gezielte `references/` + `npm run crystal:guard -- --mode <MODUS> --diff HEAD --json`.
 
-- **Einziger Designstandard:** **CENTRIC Crystal 1.5** (`hell` = Soft Apricot Light, `dunkel` = Midnight Amber), Token-Quelle `src/v4/tokens.js` (`V4_TOKENS_VERSION = 4`), Spezifikation `DESIGN.md`.
-- **`Crystal 1.6` verworfen:** Keine Regeln, Tokens, Zweige oder Muster aus `Crystal 1.6` übernehmen.
-- **Bestandsschutz:** Bestehende freigegebene Tokens, Farben, Glasflächen, Schriften (`Geist` vor `Instrument Sans`), Tabler-Icons (`src/icons/register.js`), die 5 kanonischen Marken-SVGs, Layouts und hohe Dienstplan-Informationsdichte nicht eigenmächtig umgestalten.
-- **Offene Designkonflikte (`E1`–`E7`):** Bleiben `ungeklaert` (`INFO`), bis der Betreiber entscheidet und zugehörige Pins synchronisiert sind.
-- **Fremd-Ökosysteme verboten:** Kein Tailwind CSS, keine Google-Fonts/CDNs, keine fremden Icon-Pakete, keine externen Agent-CLIs/Upload-Tools (`transitions-agent`/`-dev`/`-refine`).
+Standard: Crystal 1.5 (`hell` Soft Apricot, `dunkel` Midnight Amber, `src/v4/tokens.js`, `V4_TOKENS_VERSION=4`, `DESIGN.md`). **`Crystal 1.6` verworfen.** `Geist`/Tabler (`src/icons/register.js`), 5 Marken-SVGs, Dienstplan-Dichte schützen; `E1`–`E7` `ungeklaert`. Kein Tailwind, Google-Fonts/CDNs, fremde Icon-/Upload-Tools.
 
-## 3. Qualität, Verifikation & Öffentliches Repository
-
-- **Statuswerte:** Prüfberichte nutzen strikt `PASS`, `FAIL`, `WARNING`, `NOT_RUN`, `BLOCKED`, `NOT_APPLICABLE`. Ohne ausgeführten Browser-Check gilt `NOT_RUN`, niemals `PASS`.
-- **Evidenzpflicht:** Jeder Befund nennt `pfad:zeile`; kein Raten, keine stillen Ausnahmen.
-- **Öffentliches Repo:** Keine lokalen Dateipfade, keine geheimen Ablagen, keine VPS-Aliase/IPs/Secrets und keine Betriebsgrößenmuster (`pruefungen/oeffentliche-angaben.test.js`).
-- **Tests & Pins:** Nach UI-Änderungen betroffene Prüfungen (`pruefung:crystal-designsystem`, `pruefung:v4-tokens`, `pruefung:doku`, `npm run pruefung:centric-crystal`) ausführen; bestehende SHA-/Mess-Pins (`pruefungen/v4-3b-*.test.js`) beachten.
+## 4. Build, Test, PR & Betrieb
+- **Tests:** `npm run build`, `npm run lint`, `npm run pruefung:typen` (`tsc -p jsconfig.json`), `npx vitest run <Datei>`, `node werkzeug/verdrahtung-pruefen.mjs`. E2E/Browser/Last isoliert (Loopback). Neue Tests in `pruefung:*`; nichts abschwächen/entfernen; `// zeit-ok: <Grund>`.
+- **Evidenz:** `PASS`/`FAIL`/`WARNING`/`NOT_RUN`/`BLOCKED`/`NOT_APPLICABLE` mit `pfad:zeile`; ohne Browser `NOT_RUN`; keine ungetesteten Behauptungen; lokal ≠ CI.
+- **PR/Worktree:** `main`/`integration/release-v4` geschützt (PR, Checks, kein Force-Push). `node_modules`-Symlink vor Commit entfernen.
+- **Betrieb (W88):** Stand messen, Backup vorher, Härtung (`deploy/haertung-soll.json`, `haertung-pruefen.sh`), Rollback bereit, nicht `01:30–03:00 UTC`. Siehe `BETRIEBSHANDBUCH`, `BEREITSTELLUNG`, `RESTORE-ANLEITUNG`, `INCIDENT-RUNBOOK`.
