@@ -16,6 +16,7 @@
       RAM-only (ohne process.env / gateway/), während `zaehlerspeicher.mjs` die
       dauerhaften Tages-/Monatszähler führt.
    ========================================================================== */
+// zeit-ok: Echte Kindprozess-Laufzeitprüfung (node server.mjs) und relative Ablauf-TTLs; kein Kalender-/Stichtagsbezug.
 import { describe, it, expect, afterEach } from "vitest";
 import { mkdtemp, mkdir, rm, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

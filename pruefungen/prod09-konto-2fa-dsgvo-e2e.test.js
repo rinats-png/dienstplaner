@@ -362,6 +362,14 @@ function aktuellerTotp(geheimnisB32, versatzSchritte = 0) {
   return hotp(roh, schrittZu(Date.now()) + versatzSchritte);
 }
 
+/** Verhindert 30-Sekunden-Fensterwechsel zwischen -2 / -1 / 0 TOTP-Prüfschritten im Live-HTTP-Lauf. */
+async function warteAufTotpFenster(mindestRestMs = 5000) {
+  const restMs = 30_000 - (Date.now() % 30_000);
+  if (restMs < mindestRestMs) {
+    await new Promise((resolve) => setTimeout(resolve, restMs + 200));
+  }
+}
+
 async function serverStoppen() {
   if (!serverProzess) return;
   const proc = serverProzess;
@@ -507,6 +515,7 @@ beforeAll(async () => {
   betreiberGeheimnis = beg.daten.geheimnis;
   expect(betreiberGeheimnis).toMatch(/^[A-Z2-7]{32}$/);
 
+  await warteAufTotpFenster();
   const best = await httpAnfrage("/api/anmelden", {
     methode: "POST",
     rumpf: {
@@ -725,7 +734,8 @@ describe("PROD-09 · 2. Konto-Lebenszyklus, E-Mail-Bestätigung & Testraum unter
     const kontoGeheimnis = zfBeg.daten.geheimnis;
     expect(kontoGeheimnis).toMatch(/^[A-Z2-7]{32}$/);
 
-    // ±2 Schritte TOTP-Drift wird bei Bestätigung abgelehnt
+    // ±2 Schritte TOTP-Drift wird bei Bestätigung abgelehnt (selbes 30-s-Fenster sichern)
+    await warteAufTotpFenster();
     const zfDrift2 = await httpAnfrage("/api/account/anmelden", {
       methode: "POST",
       rumpf: {
