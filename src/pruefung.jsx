@@ -25,7 +25,7 @@ import { orgSchluessel, orgAnzeigeName, orgNameMerken } from "../server/lib/impo
 import { planKennzahlen, planeMonat, rechnungsIdHash } from "./lib/fachlogik.js";
 /* W80 F7: das Urteil über die Besetzung und die Erkennung „Bedarf nicht festgelegt“ gibt es nur einmal. */
 import { besetzungUrteil } from "../server/lib/engine/plan.mjs";
-import { mindestTagOffen } from "../server/lib/isteinfrieren.mjs";
+import { mindestTagOffen, imDienstImMonat } from "../server/lib/isteinfrieren.mjs";
 import { sollMonat, gutschriftTag } from "../server/lib/monatssoll.mjs";
 /* Den Planungsassistenten (planeMonat) und die Klartexte seiner Gründe gibt es nur einmal (fachlogik.js, assistentGruende.js). */
 import { offenText } from "./lib/assistentGruende.js";
@@ -3117,7 +3117,7 @@ function datevSaetze(m, ym) {
   const la = m.lohnarten || LOHNARTEN_STD;
   const zeilen = [];
   for (const p of m.personen) {
-    if (!imDienst(p, `${ym}-28`)) continue;
+    if (!imDienstImMonat(p, ym)) continue;
     const w = zuschlagWert(m, p, ym);
     const kto = stundenkonto(m, p, ym);
     const eintrag = (schluessel, stunden) => {

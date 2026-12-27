@@ -282,7 +282,43 @@ describe("Konten und Befunde nach sichtbereich", () => {
 /* Commit 1e.2: Abrechnungsdaten rechnen mit der Zeiterfassung, die die
    Schichtverantwortung für andere Bereiche nicht mehr bekommt. */
 describe("Abrechnungsdaten nach sichtbereich", () => {
-  it("nur Personen mit sichtbaren Kontodaten", () => {
-    expect(funktion("Abrechnungsdaten")).toContain("imDienst(p, `${ym}-28`) && kontoSichtbar(sitz, p)");
+  it("nur Personen mit sichtbaren Kontodaten (A-5 Variante A: personAktivInLohnausgabe)", async () => {
+    const fn = funktion("Abrechnungsdaten");
+    expect(fn).toContain("const st = freezeStatus(m, ym);");
+    expect(fn).toContain("personAktivInLohnausgabe(m, p, ym, st) && kontoSichtbar(sitz, p)");
+    const { readFileSync } = await import("node:fs");
+    const ausgabenSrc = readFileSync("src/app/aktionen/ausgaben.js", "utf8");
+    expect(ausgabenSrc).toContain("const st = freezeStatus(m, ym2);");
+    expect(ausgabenSrc).toContain("personAktivInLohnausgabe(m, x, ym2, st) && kontoSichtbar(k.sitz, x)");
+  });
+
+  it("A-5 Variante A & P07: Austritt vor dem 28. zählt offen und im neuen Freeze, Alt-Freeze i: 0 bleibt ausgeschlossen", async () => {
+    const { personAktivInLohnausgabe } = await import("../src/lib/fachlogik.js");
+    const mOffen = {
+      id: "m1",
+      monatsabschluss: {},
+      istEingefroren: {},
+      personen: [
+        { id: "p-aus", eintritt: "2026-01-01", austritt: "2026-10-15" },
+        { id: "p-vor", eintritt: "2026-01-01", austritt: "2026-09-30" },
+        { id: "p-neu", eintritt: "2026-10-29", austritt: null },
+      ],
+    };
+    expect(personAktivInLohnausgabe(mOffen, mOffen.personen[0], "2026-10", null)).toBe(true);
+    expect(personAktivInLohnausgabe(mOffen, mOffen.personen[1], "2026-10", null)).toBe(false);
+    expect(personAktivInLohnausgabe(mOffen, mOffen.personen[2], "2026-10", null)).toBe(true);
+    // Historischer Alt-Freeze (i: 0) bleibt ausgeschlossen (P07), unbekannter/gelöschter Freeze fail-closed false.
+    const mAlt = {
+      ...mOffen,
+      monatsabschluss: { "2026-10": { abgeschlossen: true, schema: 3 } },
+      istEingefroren: {
+        "*|2026-10": { v: 3, da: {}, la: {} },
+        "p-aus|2026-10": { i: 0 },
+        "p-neu|2026-10": { i: 1 },
+      },
+    };
+    expect(personAktivInLohnausgabe(mAlt, mAlt.personen[0], "2026-10")).toBe(false);
+    expect(personAktivInLohnausgabe(mAlt, mAlt.personen[2], "2026-10")).toBe(true);
+    expect(personAktivInLohnausgabe(mAlt, mAlt.personen[0], "2026-10", { unbekannt: true, grund: "geloescht" })).toBe(false);
   });
 });
