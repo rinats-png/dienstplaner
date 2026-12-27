@@ -145,6 +145,7 @@ export const VERBESSERN_GRENZE = Object.freeze({ personenTage: 200000, stellen: 
 /** Explizite DoS-Gesamtobergrenzen bei entkoppelter Einheiten-Partitionierung (analog erfuellungsbericht.mjs BERICHT_GRENZE.planbefundGesamt). */
 export const VERBESSERN_AUFWAND_GESAMT = VERBESSERN_GRENZE.aufwand * 10;
 export const VERBESSERN_PLANBEFUND_GESAMT = VERBESSERN_GRENZE.planbefund * 10;
+export const VERBESSERN_VORGABEN_GESAMT = VORGABEN_WIRKUNG_GRENZE.aufwand * 10;
 /** Arbeit einer Planprüfung je Person über die Tage hinaus (Lauf 10 Tage davor, 2 danach; Ersatzruhe je Kalendermonat ± 56 Tage). */
 const PRUEF_ZUSCHLAG = 12 + 2 * (31 + 2 * 56);
 /** Ersatzruhe: Reichweite, in der ein Tag eine Monatsansicht berühren kann (wie einsatz.mjs: Rand 56 + Feiertagsfrist 55). */
@@ -486,17 +487,40 @@ export function ergebnisArtVon(r) {
  *   angeheftet: number, blockiert: number, ohneZulaessige: number, nichtBewertbar: number, datenOffen: boolean, tageOffen: boolean,
  *   nichtBewertet: string[], aufwand: any, tageswunsch?: any }}
  */
-/** Prüft fail-closed, ob `m` im Monat `ym` für planVerbessern / Abgleich / Nachrechnung entkoppelt nach Einheiten zerlegbar ist. */
+/** Prüft fail-closed, ob `m` im Monat `ym` samt Umgebung für planVerbessern / Abgleich / Nachrechnung entkoppelt nach Einheiten zerlegbar ist. */
 function verbessernPartitionPruefen(m, ym, tage, aufwandOpt) {
-  const archiviert = new Set(m.dienstarten.filter((d) => d && d.archiviert === true).map((d) => String(d.id)));
+  if (!istObjekt(m) || !istObjekt(m.einstellungen) || !Array.isArray(m.dienstarten) || !Array.isArray(m.personen)) return null;
+  const uStart = umgebung(m, tage[0]).a;
+  const uEnde = umgebung(m, tage[tage.length - 1]).b;
+  const archiviert = new Set();
+  for (const d of m.dienstarten) {
+    if (!d || d.archiviert !== true) continue;
+    archiviert.add(String(d.id));
+    if (istObjekt(d.mindest) && Object.values(d.mindest).some((w) => typeof w === "number" && w > 0)) return null;
+    if (istObjekt(d.mindestQual) && Object.values(d.mindestQual).some((w) => typeof w === "number" && w > 0)) return null;
+  }
   if (archiviert.size && istObjekt(m.abweichungen)) {
     for (const [k, v] of Object.entries(m.abweichungen)) {
-      if (k.length >= 10 && k.slice(-10, -3) === ym && archiviert.has(String(v))) return null;
+      if (k.length < 11) continue;
+      const tag = k.slice(-10);
+      if (tag >= uStart && tag <= uEnde && archiviert.has(String(v))) return null;
+    }
+  }
+  for (const p of m.personen) {
+    if (!p || !Array.isArray(p.zugehoerigkeit)) continue;
+    for (const z of p.zugehoerigkeit) {
+      if (!istObjekt(z)) return null;
+      if (typeof z.ab === "string" && z.ab > uStart && z.ab <= uEnde) return null;
     }
   }
   const angeboten = m.dienstarten.filter((d) => !(d && d.archiviert === true));
   const opt = aufwandOpt !== undefined ? { aufwand: aufwandOpt } : {};
-  return einheitenPartitionPruefen(m, ym, tage, opt, angeboten, PLANER_STANDARD.aufwand);
+  const part = einheitenPartitionPruefen(m, ym, tage, opt, angeboten, PLANER_STANDARD.aufwand);
+  if (!part) return null;
+  /* Fail-closed: keine Person (z. B. in einer Einheit ausschließlich mit imSchichtdienst === false) darf aus der Partition fallen. */
+  const personenInTeilen = part.teile.reduce((s, t) => s + t.personen.length, 0);
+  if (personenInTeilen !== m.personen.length) return null;
+  return part;
 }
 
 /** Ordnet Personenkennungen eindeutig ihrem Teilbetrieb zu; null bei Dubletten. */
@@ -539,7 +563,7 @@ function tageswunschZusammenfassen(liste, m) {
   const z = (x) => (klein ? null : x);
   const art = (a) => ({ erfuellt: z(a.erfuellt), nichtErfuellt: z(a.nichtErfuellt), unbekannt: z(a.unbekannt) });
   return {
-    status: nichtErfuellt > 0 ? "verletzt" : !unbekannt ? "erfuellt" : "nicht-bewertbar",
+    status: nichtErfuellt > 0 ? "verletzt" : !unbekannt && erfuellt > 0 ? "erfuellt" : "nicht-bewertbar",
     personen,
     ...(klein ? { kleineGruppe: true } : {}),
     erfuellt: z(erfuellt), nichtErfuellt: z(nichtErfuellt), unbekannt: z(unbekannt),
@@ -581,6 +605,8 @@ function verbessernPartitioniertRechnen(m, ym, o, anh, part, tage) {
   const nTeile = part.teile.length;
   const grenzeGesamt = Math.min(nTeile * grenzeJeTeil, VERBESSERN_AUFWAND_GESAMT);
   const pbGrenzeGesamt = Math.min(nTeile * pbGrenzeJeTeil, VERBESSERN_PLANBEFUND_GESAMT);
+  /* vorgabenAufwand gilt je entkoppeltem Teilbetrieb und ist über alle Partitionen hart auf VERBESSERN_VORGABEN_GESAMT begrenzt. */
+  const teilVorgabenAufwand = Math.min(vorgabenAufwand, Math.floor(VERBESSERN_VORGABEN_GESAMT / nTeile));
   const von = ersterTag(tage, o.heute);
   const freigegeben = freigegebeneMonate(m).has(ym);
   if (!von) {
@@ -595,6 +621,7 @@ function verbessernPartitioniertRechnen(m, ym, o, anh, part, tage) {
   }
   const aenderungen = [];
   const twListe = [];
+  let twVorhanden = false, twPersonen = 0;
   const nbSet = new Set(["ausgleichszeitraum", "wunsch"]);
   let konflikte = 0, konflikteAbgeschnitten = 0, unveraendert = 0, mitgeloest = 0, ungeprueft = 0;
   let angeheftet = 0, blockiert = 0, ohneZulaessige = 0, nichtBewertbar = 0;
@@ -605,16 +632,18 @@ function verbessernPartitioniertRechnen(m, ym, o, anh, part, tage) {
     const mTeil = teilBetriebBauen(m, part, i);
     const restAufwand = Math.min(grenzeJeTeil, grenzeGesamt - verbrauchtGes);
     const restPb = Math.min(pbGrenzeJeTeil, pbGrenzeGesamt - pbVerbrauchtGes);
-    const r = verbessernRechnen(mTeil, ym, { ...o, aufwand: restAufwand, planbefundAufwand: restPb }, anh);
+    const r = verbessernRechnen(mTeil, ym, { ...o, aufwand: restAufwand, planbefundAufwand: restPb, vorgabenAufwand: teilVorgabenAufwand }, anh, true);
     if (!r || !r.ok) {
-      if (r && r.grund === "aufwand" && restAufwand < grenzeJeTeil) {
+      if (r && r.grund === "aufwand") {
+        const globalErschoepft = restAufwand < grenzeJeTeil;
+        const gesamtBasis = Number.isInteger(r.basisAufwand) && globalErschoepft ? verbrauchtGes + r.basisAufwand : null;
         return {
           ...nein("aufwand"),
-          grundDetail: "aufwand_basis_ueber_grenze",
-          ...(Number.isInteger(r.basisAufwand) ? { basisAufwand: r.basisAufwand } : {}),
+          grundDetail: globalErschoepft ? "aufwand_basis_ueber_grenze" : "teilbetrieb_ueber_grenze",
+          ...(gesamtBasis !== null ? { basisAufwand: gesamtBasis } : {}),
           aufwand: {
             grenze: grenzeGesamt, verbraucht: verbrauchtGes, ausgeschoepft: true,
-            planbefund: { grenze: pbGrenzeGesamt, verbraucht: pbVerbrauchtGes, ausgeschoepft: pbAusgeschoepft },
+            planbefund: { grenze: pbGrenzeGesamt, verbraucht: pbVerbrauchtGes, ausgeschoepft: pbAusgeschoepft || Boolean(r.aufwand?.planbefund?.ausgeschoepft) },
           },
         };
       }
@@ -626,13 +655,14 @@ function verbessernPartitioniertRechnen(m, ym, o, anh, part, tage) {
     if (r.aufwand.planbefund.ausgeschoepft) pbAusgeschoepft = true;
     if (r.datenOffen) datenOffen = true;
     for (const k of r.nichtBewertet) nbSet.add(k);
-    if (r.tageswunsch) twListe.push(r.tageswunsch);
+    if (r.tageswunsch) { twVorhanden = true; twPersonen += r.tageswunsch.personen; }
     konflikte += r.konflikte;
     konflikteAbgeschnitten += r.konflikteAbgeschnitten;
-    angeheftet += r.angeheftet;
-    blockiert += r.blockiert;
     if (!gekappt && aenderungen.length + r.aenderungen.length <= VERBESSERN_GRENZE.aenderungen) {
       aenderungen.push(...r.aenderungen);
+      if (r.tageswunsch) twListe.push(r.tageswunsch);
+      angeheftet += r.angeheftet;
+      blockiert += r.blockiert;
       unveraendert += r.unveraendert;
       mitgeloest += r.mitgeloest;
       ungeprueft += r.ungeprueft;
@@ -641,10 +671,13 @@ function verbessernPartitioniertRechnen(m, ym, o, anh, part, tage) {
     } else {
       gekappt = true;
       ausgeschoepft = true;
-      ungeprueft += r.aenderungen.length + r.ungeprueft + r.unveraendert + r.mitgeloest + r.nichtBewertbar;
+      /* r.nichtBewertbar ist bereits Teilmenge von r.unveraendert und wird hier nicht doppelt gezählt. */
+      ungeprueft += r.aenderungen.length + r.ungeprueft + r.unveraendert + r.mitgeloest;
     }
   }
-  const tw = tageswunschZusammenfassen(twListe, m);
+  const tw = gekappt
+    ? (twVorhanden ? { status: "nicht-bewertbar", grund: "aufwand", personen: twPersonen } : null)
+    : tageswunschZusammenfassen(twListe, m);
   const ergebnis = {
     ok: true, ym, startwert, monatFreigegeben: freigegeben, aenderungen,
     konflikte, konflikteAbgeschnitten, unveraendert, mitgeloest, ungeprueft, angeheftet, blockiert,
@@ -657,7 +690,7 @@ function verbessernPartitioniertRechnen(m, ym, o, anh, part, tage) {
     partition: { art: "einheiten", teile: nTeile, personen: m.personen.length },
     ...(tw ? { tageswunsch: tw } : {}),
   };
-  const g = abgleichRechnen(m, ym, ergebnis, o.heute, anh, vorgabenAufwand);
+  const g = abgleichRechnen(m, ym, ergebnis, o.heute, anh, teilVorgabenAufwand);
   if (!g.ok) return g;
   return ergebnis;
 }
@@ -680,8 +713,8 @@ function neutralOrdnen(liste, da, startwert, wunsch = null) {
   return out;
 }
 
-/** @param {any} m @param {string} ym @param {any} o @param {any} anh @returns {any} */
-function verbessernRechnen(m, ym, o, anh) {
+/** @param {any} m @param {string} ym @param {any} o @param {any} anh @param {boolean} [istTeilbetrieb] @returns {any} */
+function verbessernRechnen(m, ym, o, anh, istTeilbetrieb = false) {
   const j = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7));
   const nTage = dim_(j, mo - 1);
   const P = Math.max(1, m.personen.length);
@@ -733,7 +766,7 @@ function verbessernRechnen(m, ym, o, anh) {
   if (!leisten(pruefKosten(P, nPruef), pruefKosten(P, nPruef, st), 0, 0)) {
     return {
       ...nein("aufwand"),
-      grundDetail: m.personen.length >= PLANER_PARTITION_SCHWELLE ? "monolithisch_nicht_partitionierbar" : "aufwand_basis_ueber_grenze",
+      grundDetail: istTeilbetrieb ? "teilbetrieb_ueber_grenze" : (m.personen.length >= PLANER_PARTITION_SCHWELLE ? "monolithisch_nicht_partitionierbar" : "aufwand_basis_ueber_grenze"),
       basisAufwand: pruefKosten(P, nPruef, st) + schlussKosten(P, Lmax, W, 0, st),
       aufwand: aufwandAus(),
     };
@@ -1174,6 +1207,12 @@ export function verbesserungAbgleich(m, ym, ergebnis, opt) {
 /** Form eines Rangvektors: genau die Schlüssel der Rangfolge, Zahlen ≥ 0 oder null. */
 const rangForm = (r) => istObjekt(r) && Object.keys(r).length === VERBESSERN_RANGFOLGE.length && VERBESSERN_RANGFOLGE.every((k) => hat(r, k) && zahlOderNull(r[k]));
 const genauSchluessel = (x, erlaubt) => istObjekt(x) && Object.keys(x).length === erlaubt.length && erlaubt.every((k) => hat(x, k));
+/**
+ * Form der Aufwandsangabe.
+ * @param {any} a
+ * @param {number} [grenzeMax]
+ * @param {number} [pbMax]
+ */
 const aufwandForm = (a, grenzeMax = VERBESSERN_GRENZE.aufwand, pbMax = VERBESSERN_GRENZE.planbefund) =>
   genauSchluessel(a, VERBESSERN_SCHLUESSEL.aufwand) && ganz(a.grenze, 0, grenzeMax) && ganz(a.verbraucht, 0, a.grenze)
   && typeof a.ausgeschoepft === "boolean" && genauSchluessel(a.planbefund, VERBESSERN_SCHLUESSEL.planbefund)
@@ -1286,6 +1325,9 @@ function bestandAbgleich(m, ym, liste, heute, anh, vorgabenAufwand, nachrechnen,
       if (iv === undefined || in_ === undefined || iv !== in_) return passtNicht("bestand");
       gruppen[iv].push(x);
     }
+    /* vorgabenAufwand gilt je aktivem Teilbetrieb und ist über alle Partitionen hart auf VERBESSERN_VORGABEN_GESAMT begrenzt. */
+    const aktiveGruppen = gruppen.filter((gr) => gr.length > 0).length;
+    const teilVorgabenAufwand = aktiveGruppen ? Math.min(vorgabenAufwand, Math.floor(VERBESSERN_VORGABEN_GESAMT / aktiveGruppen)) : vorgabenAufwand;
     let kostenSum = 0, pbSum = 0;
     const vorher = { gesetz: 0, qualifikation: 0, besetzung: 0, muss: 0, soll: 0, verteilung: 0 };
     const nachher = { gesetz: 0, qualifikation: 0, besetzung: 0, muss: 0, soll: 0, verteilung: 0 };
@@ -1298,7 +1340,7 @@ function bestandAbgleich(m, ym, liste, heute, anh, vorgabenAufwand, nachrechnen,
       const kTeil = schlussKosten(pTeil, nTage + 2 * (R + 7), W, nTeil, staendeVon(mTeil));
       const pbTeil = 2 * nTeil * planbefundAufwandHoechst(mTeil, j);
       if (kostenSum + kTeil > VERBESSERN_AUFWAND_GESAMT || pbSum + pbTeil > VERBESSERN_PLANBEFUND_GESAMT) return nein("aufwand");
-      const rt = bestandAbgleich(mTeil, ym, gruppen[i], heute, anh, vorgabenAufwand, nachrechnen, null);
+      const rt = bestandAbgleich(mTeil, ym, gruppen[i], heute, anh, teilVorgabenAufwand, nachrechnen, null);
       if (!rt.ok) return rt;
       kostenSum += kTeil;
       pbSum += pbTeil;

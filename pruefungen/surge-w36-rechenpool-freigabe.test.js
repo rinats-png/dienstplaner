@@ -120,6 +120,8 @@ describe("SURGE-W36 · 19.02 RECHENPOOL_FREIGABE-Vertrag & WP-I9-IONOS-Nachweis"
       poolMessungen: 33,
       fehlerGesamt: 0,
       ok: true,
+      maxPoolLoopDelayP95Ms: 1.71,
+      maxRssGesamtMb: 401.8,
     });
     expect(RECHENPOOL_WPI9_IONOS_NACHWEIS.offeneKriterien).toEqual([
       "BETREIBERFREIGABE_ENDWERTE",

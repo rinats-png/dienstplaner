@@ -140,8 +140,8 @@ const ENGINE_CODE = Object.freeze({ monat_abgeschlossen: "monat-abgeschlossen", 
 const PRUEFUNGEN = Object.freeze(["form", "kennung", "tag", "wirkung", "bestand", "dublette", "vorwert", "nachwert", "angeheftet", "vorgabe", "verdraengt",
   "nachpruefung", "ersatzruhe", "istdaten", "neuer_befund", "ausloeser"]);
 /** Feste Kennungen für `aufwand-erschoepft`-Ursachen (nie Freitext, nie Personenbezug). */
-const AUFWAND_DETAILS = Object.freeze(["monolithisch_nicht_partitionierbar", "aufwand_basis_ueber_grenze"]);
-const engineNein = (r) => {
+const AUFWAND_DETAILS = Object.freeze(["monolithisch_nicht_partitionierbar", "teilbetrieb_ueber_grenze", "aufwand_basis_ueber_grenze"]);
+export const engineNein = (r) => {
   const code = ENGINE_CODE[r && r.grund] || "pruefung-fehlgeschlagen";
   if (code === "verbesserung-abgelehnt" && PRUEFUNGEN.includes(r.pruefung)) return nein(code, { pruefung: r.pruefung });
   if (code === "aufwand-erschoepft" && AUFWAND_DETAILS.includes(r && r.grundDetail)) {

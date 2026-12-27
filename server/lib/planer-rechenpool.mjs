@@ -53,13 +53,15 @@
    Grenzen: vorläufig, FREIGABE OFFEN — B-4-Messungen auf IONOS-VPS liegen vor:
    App #123 (2026-12-26, 400 MA typisch: planeVorschlag 972 ms, planVerbessern
    307 ms, RSS 167.8 MB), App #132 (2026-12-26, 400 MA Szenario „viele“,
-   Containerlimit 2048m, Faden 192/24 MB: planeVorschlag Median 2999 ms / Max
-   3200 ms, planVerbessern 303 ms, planerEinstieg 3069 ms, RSS max 134.8 MB;
-   parallele Event-Loop-Latenz 0/1/2 Fäden: p95 = 0.37 / 0.68 / 6.56 ms,
-   RSS 82.9 / 161.6 / 216.7 MB, alle Läufe ok=true) und App #137 (2026-12-27,
-   400+1000 MA typisch+viele mono+partition, 1+2 Fäden: fehlerGesamt=0,
-   ok=true, max pool loopDelay p95=1.71 ms). Offen bleibt ausschließlich die
-   formale Betreiberfreigabe der Endwerte (BETREIBERFREIGABE_ENDWERTE).
+   Containerlimit 2048m, Faden 192/24 MB; Einzelaufgabe max RSS 134.8 MB bei
+   uebernahmeAnwenden, planeVorschlag Median 2999 ms / Max 3200 ms,
+   planVerbessern 303 ms, planerEinstieg 3069 ms; parallele Event-Loop-Latenz
+   0/1/2 Fäden: p95 = 0.37 / 0.68 / 6.56 ms, Gesamt-RSS 82.9 / 161.6 / 216.7 MB,
+   alle Läufe ok=true; Beleg LIVE-B4-1902-IONOS-APP132-2026-12-26.json) und
+   App #137 (2026-12-27, 400+1000 MA typisch+viele mono+partition, 1+2 Fäden:
+   fehlerGesamt=0, ok=true, maxPoolLoopDelayP95Ms=1.71 ms, maxRssGesamtMb=401.8;
+   Beleg LIVE-WPI9-2001-IONOS-APP137-2026-12-27.log). Offen bleibt ausschließlich
+   die formale Betreiberfreigabe der Endwerte (BETREIBERFREIGABE_ENDWERTE).
    ========================================================================== */
 import { Worker } from "node:worker_threads";
 import { randomBytes, createHash } from "node:crypto";
@@ -264,8 +266,10 @@ export function rechenpoolVorpruefung(roh = {}, {
 
 /**
  * Detaillierter Fail-Closed-Freigabebericht für 19.02 / B-4 anhand des gemessenen
- * WP-I9-IONOS-Teilnachweises (400 Personen, Szenario typisch) und der drei noch
- * offenen B-4-Messplan-/Betreiberkriterien. Öffnet keinerlei Schranke.
+ * IONOS-Nachweises (RECHENPOOL_WPI9_IONOS_NACHWEIS: App #132 400 MA „viele“ 0/1/2 Fäden
+ * sowie App #137 400+1000 MA) und der explizit übergebenen Nachweis-/Freigabe-Flags.
+ * Öffnet keinerlei Schranke; `RECHENPOOL_FREIGABE` bleibt bis `BETREIBERFREIGABE_ENDWERTE`
+ * unverändert „vorläufig, FREIGABE OFFEN“.
  * @param {Record<string, any>} [roh]
  * @param {{ szenarioVieleFaden2048m?: boolean, paralleleAnfragelatenz?: boolean, betreiberFreigabe?: boolean, fadenBudgetMaxMb?: number }} [opt]
  */
