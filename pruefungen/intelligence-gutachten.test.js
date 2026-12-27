@@ -3,7 +3,7 @@
 
    zeit-ok: keine Uhr in der Prüfung; die Plantage liegen fest im Jahr 2099.
 
-   G1  Konstante GUTACHTEN_AN an (seit 17.12.2026), PLANERTEXT_AN aus (Vorgabe); nur der Parameter `an` der Prüfungen schaltet das Gutachten aus: 404 vor Sitzung und Rumpf.
+   G1  Konstanten GUTACHTEN_AN (seit 17.12.2026) und PLANERTEXT_AN (F13-Gate; Live-LLM strikt hinter CENTRIC_KI_ANBIETER_LIVE=ja + W112-B) an; nur der Parameter `an` der Prüfungen schaltet das Gutachten aus: 404 vor Sitzung und Rumpf.
    G2  Betrieb ohne F18: nicht vorhanden. Nur Leitung und Planung (wirksame Rolle).
    G3  Nur Zählwerte und Tage: kein Name, keine Kennung, keine Abwesenheit, keine Begründung; nichts wird geschrieben.
    G4  Mandantentrennung, strenger Rumpf, kein Modell, kein Netz.

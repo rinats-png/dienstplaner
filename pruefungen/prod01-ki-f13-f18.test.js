@@ -9,8 +9,8 @@
         Kleingruppenschutz), Variantenvergleich (ausgewogen/wunschnah/stabil,
         Rangfolge, „nicht-bewertbar“ != 0, keine Prozente/Scores/PII),
         `variantenVergleichText`, `planvorschlagKennzahlenGeprueft`, P-10-Sperren.
-     3. 54-F13 LLM-Transport via W112-B `gemini_generate`: E-17-Gate (`PLANERTEXT_AN=false`
-        sperrt fail-closed mit 0 Aufrufen), explizite Test-Freigabe mit Neon/Carbon,
+     3. 54-F13 LLM-Transport via W112-B `gemini_generate`: F13-/E-17-Gate (`PLANERTEXT_AN=true`,
+        explizites `planertextFreigegeben=false` sperrt fail-closed mit 0 Aufrufen), explizite Test-Freigabe mit Neon/Carbon,
         `store: false`, `x-goog-api-key`, `kostenfenster`, Stufe-2 `creditsFreigabe >= 8`,
         RBAC/Demo/BR-Pause/Notschalter & P-10-Gegenrechnung.
      4. 54-F18: strukturierte Plan-Gutachten-Synthese, verifizierbare Prüfbelege (`belege`),

@@ -2,14 +2,15 @@
    F13 PLANVORSCHLAG — ERKLÄRTEXT ZUM ERFÜLLUNGSBERICHT (WP-I34)
 
    Feste Sätze mit den Zählwerten des geprüften Berichts (server/lib/engine/erfuellungsbericht.mjs). Kein Modell, keine Person,
-   kein Name, kein Freitext. Aktiv für den geschützten deterministischen Pfad (analog GUTACHTEN_AN, 17.12.2026): geschützt durch
-   Rolle (leitung/planer), Mandantenbindung, 2FA, kiBetriebsEntscheidung("F13"), BR-Pause und kiNotschalterGreift.
-   Ein optionaler LLM-Aufruf bleibt strikt hinter CENTRIC_KI_ANBIETER_LIVE=ja und den vollständigen W112-B-Gates gesperrt.
-   Alle Gesetzesaussagen tragen stets „rechtlich nicht geprüft“; die persönliche Betreiberbewertung vor produktivem Live-LLM-Einsatz
-   mit echten Beschäftigtendaten bleibt offen.
+   kein Name, kein Freitext. `PLANERTEXT_AN = true` öffnet das F13-Funktions-/E-17-Gate (analog GUTACHTEN_AN, 17.12.2026):
+   Der deterministische Pfad ist sofort nutzbar und geschützt durch Rolle (leitung/planer), Mandantenbindung, 2FA,
+   kiBetriebsEntscheidung("F13"), BR-Pause und kiNotschalterGreift. Ein Live-LLM-Aufruf wird durch `PLANERTEXT_AN` allein NICHT
+   ausgelöst, sondern bleibt strikt getrennt hinter `CENTRIC_KI_ANBIETER_LIVE=ja` + vollständigen W112-B-Gates +
+   `CENTRIC_KI_MODUS=an` + Betriebssteuerung (`F13`) + Credits gesperrt. Alle Gesetzesaussagen tragen stets „rechtlich nicht geprüft“;
+   die persönliche Betreiberbewertung (EU-KI-VO / Art. 22 DSGVO) vor produktivem Live-LLM-Einsatz mit echten Beschäftigtendaten bleibt offen.
    ========================================================================== */
 
-/** Harte Konstante, nicht über die Umgebung schaltbar (deterministischer Pfad offen; Notschalter über CENTRIC_KI_NOTSCHALTER). */
+/** Harte Konstante, nicht über die Umgebung schaltbar (öffnet das F13-Funktions-/E-17-Gate; Notschalter über CENTRIC_KI_NOTSCHALTER). */
 export const PLANERTEXT_AN = /** @type {boolean} */ (true);
 
 const NAME = Object.freeze({ gesetz: "Gesetzliche Regeln", qualifikation: "Qualifikation", besetzung: "Besetzung", muss: "Muss-Vorgaben",

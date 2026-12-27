@@ -33,6 +33,7 @@ import path from "node:path";
 import { BERICHT_RANGFOLGE, AUSSAGE_VORSCHLAG } from "../server/lib/engine/erfuellungsbericht.mjs";
 import { PLANERTEXT_AN } from "../server/lib/planer-erklaerung.mjs";
 import { F13_TRANSPARENZ } from "../server/lib/intelligence/funktionen/planvorschlag-fakten.mjs";
+import { laufenderKiDispatcher } from "../server/lib/intelligence/hilfe/gateway.mjs";
 
 const WURZEL = path.resolve(import.meta.dirname, "..");
 const PFAD = "/api/planvorschlag-erklaerung";
@@ -308,7 +309,7 @@ describe("Wave-32 54-F13: Gate-Konstante (PLANERTEXT_AN=true deterministisch, an
     expect(modul.config.kiDispatcher).toBe(true);
   });
 
-  it("liefert 404 mit 0 Dispatcher-Aufrufen bei explizit geschlossenem `an` (auch mit Live-Schaltern) und 200 deterministisch via default() ohne Dispatcher", async () => {
+  it("liefert 404 mit 0 Dispatcher-Aufrufen bei explizit geschlossenem `an` (auch mit Live-Schaltern) und 200 deterministisch via default() bei unvollständiger Live-Env (laufenderKiDispatcher() === null)", async () => {
     process.env.CENTRIC_KI_ANBIETER_LIVE = "ja";
     process.env.CENTRIC_GEMINI_GLOBAL_FREIGABE = "ja";
     expect(modul.config.aktiv()).toBe(true);
@@ -328,7 +329,10 @@ describe("Wave-32 54-F13: Gate-Konstante (PLANERTEXT_AN=true deterministisch, an
     expect(spy.status).not.toHaveBeenCalled();
     expect(spy.ausfuehren).not.toHaveBeenCalled();
 
-    const det = await anfrageJson(await modul.default(reqFuer(rumpf, { token: T.lt }), {}));
+    /* Unvollständige Live-Env (ohne Schlüssel/AVV/Budget) → fail-closed null, 0 Netzaufrufe, rein deterministisch. */
+    const liveDisp = laufenderKiDispatcher();
+    expect(liveDisp).toBeNull();
+    const det = await anfrageJson(await modul.default(reqFuer(rumpf, { token: T.lt }), { dispatcher: liveDisp }));
     expect(det.status).toBe(200);
     expect(det.daten.ok).toBe(true);
     expect(det.daten.quelle).toBe("berechnet");

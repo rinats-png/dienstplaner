@@ -25,9 +25,10 @@ import { planvorschlagMitDispatcher } from "../lib/intelligence/funktionen/planv
        { bericht, varianten?, ym?, creditsFreigabe? }
 
    Strikt fail-closed hinter der harten Konstante `PLANERTEXT_AN` (Vorgabe:
-   `true` in `server/lib/planer-erklaerung.mjs` für den geschützten
-   deterministischen Pfad; LLM bleibt strikt hinter `CENTRIC_KI_ANBIETER_LIVE=ja`
-   und den vollständigen W112-B-Gates, Notschalter über `CENTRIC_KI_NOTSCHALTER`):
+   `true` in `server/lib/planer-erklaerung.mjs` — öffnet das F13-Funktions-/E-17-Gate:
+   deterministisch sofort nutzbar; Live-LLM bleibt strikt getrennt hinter
+   `CENTRIC_KI_ANBIETER_LIVE=ja` + vollständigen W112-B-Gates + `CENTRIC_KI_MODUS=an`
+   + Betriebssteuerung + Credits; Notschalter über `CENTRIC_KI_NOTSCHALTER`):
    - Bei `an !== true`: 404 vor jeder Methoden-, Origin-, Sitzungs- oder
      Rumpfprüfung (0 Dispatcher-Aufrufe).
    - Bei aktivem Gate (`PLANERTEXT_AN === true` bzw. Prüf-Parameter `an === true`):
@@ -160,8 +161,8 @@ function pruefeVarianten(mandant, rohVarianten) {
   return aus;
 }
 
-/** Frische Prüfung von E-17-Gate, Raumtor, streng gelesenem Bestand, wirksamer Rolle und Betriebsfreigabe (fail-closed). */
-async function frischFrei(s, an) {
+/** Frische Prüfung von E-17-Gate, Raumtor, streng gelesenem Bestand, Pflicht-2FA, wirksamer Rolle und Betriebsfreigabe (fail-closed). */
+async function frischFrei(s, an, req) {
   if (an !== true) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
   try {
     const tor = await sitzungsRaumTor(store(), s);
@@ -178,6 +179,10 @@ async function frischFrei(s, an) {
   }
   if (!neu || !neu.bestand) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
   const rolleWirksam = wirksameRolle(s, neu.bestand);
+  if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
+    if (req) await sitzungBeenden(merkmalAus(req));
+    return { ok: false, status: 401, daten: { fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" } };
+  }
   if (!PLANUNG.has(rolleWirksam) || !rolleDarf(funktionEintrag("F13"), rolleWirksam)) {
     return { ok: false, status: 403, daten: { fehler: "Keine Berechtigung." } };
   }
@@ -282,8 +287,8 @@ export async function planvorschlagErklaerungBehandeln(req, an = PLANERTEXT_AN, 
       : undefined;
     const creditsFreigabe = hatRumpfFreigabe ? rumpf.creditsFreigabe : optFreigabe;
 
-    /* Nach asynchronen Schritten (Tarifprüfung, Bremse, req.text) Gate, Raumtor, Bestand, Rolle und Betrieb erneut prüfen. */
-    const frisch = await frischFrei(s, an);
+    /* Nach asynchronen Schritten (Tarifprüfung, Bremse, req.text) Gate, Raumtor, Bestand, Pflicht-2FA, Rolle und Betrieb erneut prüfen. */
+    const frisch = await frischFrei(s, an, req);
     if (!frisch.ok) return frisch.response || antwort(frisch.daten, frisch.status);
 
     const bericht = pruefeBericht(frisch.mandant, rumpf.bericht);
@@ -304,7 +309,7 @@ export async function planvorschlagErklaerungBehandeln(req, an = PLANERTEXT_AN, 
       kiSteuerung: frisch.mandant.einstellungen && typeof frisch.mandant.einstellungen === "object"
         ? frisch.mandant.einstellungen.kiSteuerung
         : undefined,
-      notschalter: false,
+      notschalter: kiNotschalterGreift(s.bestand, frisch.mandant.id),
       dispatcher,
       ...(creditsFreigabe !== undefined ? { creditsFreigabe } : {}),
     });
@@ -315,9 +320,9 @@ export async function planvorschlagErklaerungBehandeln(req, an = PLANERTEXT_AN, 
       return antwort({ ok: false, fehler: grund }, 400);
     }
 
-    /* Nach optionalem KI-Aufruf Gate, Raumtor, Rolle, Betrieb, Notschalter und Credits erneut prüfen (fail-closed). */
+    /* Nach optionalem KI-Aufruf Gate, Raumtor, Pflicht-2FA, Rolle, Betrieb, Notschalter und Credits erneut prüfen (fail-closed). */
     if (ergebnis.zusammenfassung && ergebnis.zusammenfassung.verfuegbar === true) {
-      const nach = await frischFrei(s, an);
+      const nach = await frischFrei(s, an, req);
       if (!nach.ok) return nach.response || antwort(nach.daten, nach.status);
       if (creditsGesperrt(nach.mandant)) return antwort({ fehler: "Gibt es nicht." }, 404);
     }

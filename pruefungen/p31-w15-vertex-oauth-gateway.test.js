@@ -17,7 +17,7 @@
         Mandanten-Isolation via `AsyncLocalStorage`).
      4. P1 (`UB-03`): `config.kiDispatcher === true` auf `F8`
         (`schichtmodell-analyse.mjs`) und `F16`/`F17` (`regel-erklaerer.mjs`);
-        `PLANERTEXT_AN` bleibt `false`.
+        `PLANERTEXT_AN` ist `true` (öffnet F13-Gate; Live-LLM strikt hinter `CENTRIC_KI_ANBIETER_LIVE=ja` + W112-B).
    ========================================================================== */
 // zeit-ok: feste Prüftage.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

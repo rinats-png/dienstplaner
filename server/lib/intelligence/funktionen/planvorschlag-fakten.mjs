@@ -12,9 +12,10 @@
    - Geprüfte unpersönliche `kennzahl.wert`-Faktenquelle und P-10-Gegenrechnung
      (sperrt Prozente, Scores, Personenbewertungen und ungeprüfte Zahlen).
    - Fail-closed Dispatcher-Brücke für Gemini Developer API / Vertex AI (Stufe 2:
-     Gemini Neon im Qualitätsprofil, Eskalation Stufe 3: Gemini Carbon) unter
-     Wahrung des `PLANERTEXT_AN`-Gates (`true` für den geschützten deterministischen
-     Pfad; LLM bleibt strikt hinter `CENTRIC_KI_ANBIETER_LIVE=ja` + W112-B-Gates).
+     Gemini Neon im Qualitätsprofil, Eskalation Stufe 3: Gemini Carbon).
+     `PLANERTEXT_AN=true` öffnet das F13-Funktions-/E-17-Gate (deterministisch
+     sofort nutzbar; Live-LLM bleibt strikt getrennt hinter `CENTRIC_KI_ANBIETER_LIVE=ja`
+     + W112-B-Gates + `CENTRIC_KI_MODUS=an` + Betriebssteuerung + Credits).
 
    Strang-C-konform: kein Import aus `gateway/`, keine Umgebungsvariablen, kein Netz,
    kein Schreiben in den Bestand.
