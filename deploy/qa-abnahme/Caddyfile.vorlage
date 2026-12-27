@@ -28,10 +28,13 @@
 		defer
 		X-Robots-Tag "noindex, nofollow, noarchive"
 		Cache-Control "no-store"
-		?Strict-Transport-Security "max-age=31536000"
+		?Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		?X-Content-Type-Options "nosniff"
 		?X-Frame-Options "SAMEORIGIN"
 		?Referrer-Policy "no-referrer"
+		?Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=()"
+		?Cross-Origin-Opener-Policy "same-origin"
+		?Cross-Origin-Resource-Policy "same-origin"
 		-Server
 		-X-Powered-By
 	}
