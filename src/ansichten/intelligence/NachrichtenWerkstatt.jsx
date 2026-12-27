@@ -214,7 +214,7 @@ export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eing
   if (!WERKSTATT_ROLLEN.includes(rolle)) return null;
   const vorlagen = Array.isArray(katalog && katalog.vorlagen) ? katalog.vorlagen : [];
   const vorlage = vorlagen.find((v) => v && v.id === eingaben.vorlage) || null;
-  const sprachen = Array.isArray(katalog && katalog.sprachen) ? katalog.sprachen.filter((s) => SPRACHEN[s]) : ["de"];
+  const sprachen = Array.isArray(katalog && katalog.sprachen) ? katalog.sprachen.filter((s) => Object.prototype.hasOwnProperty.call(SPRACHEN, s)) : ["de"];
   const auswahlFremd = sprachen.includes(eingaben.sprache) && Object.prototype.hasOwnProperty.call(FREMDSPRACHEN_HINWEISE, eingaben.sprache)
     ? eingaben.sprache
     : null;
