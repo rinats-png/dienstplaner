@@ -2,7 +2,7 @@
    Vier-Augen-Prinzip als Standard; die zweite freigebende Person muss keine zweite Leitung sein. Eine andere
    personengebundene, ausdrücklich für die Lohnfreigabe berechtigte Person des Betriebs darf die zweite Freigabe geben —
    ohne Selbstfreigabe, ohne Mehrfachidentität, ohne pauschale Rechteerweiterung. Gibt es keine zweite berechtigte Person,
-   bleibt die reguläre Freigabe gesperrt. Stichtag frühestens 2027-02, keine automatische globale Aktivierung: Einführung je
+   bleibt die reguläre Freigabe gesperrt. Stichtag frühestens 2027-01 (NEU-3B; zuvor 2027-02), keine automatische globale Aktivierung: Einführung je
    Betrieb durch den Betreiber (zweiter Faktor, Protokoll), mindestens ein Monat Vorankündigung, nie rückwirkend.
    Dunkel: CENTRIC_LOHN_FREIGABE_PERSON (Einzelrecht) und CENTRIC_LOHN_FREIGABE_STANDARD_AB (frühester Monat, Notaus).
    Über den echten Serverweg (server/funktionen/daten.mjs), Wegwerfablage, erfundene Daten. */

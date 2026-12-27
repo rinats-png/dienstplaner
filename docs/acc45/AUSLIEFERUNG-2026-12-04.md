@@ -33,7 +33,7 @@ Commits: dbe7ee0b, 368cc2f8, b73b51b3, 1a07e92b, acc03aa0, b3631615, a05d6ca2, d
 
 **Schalter**
 - `CENTRIC_LOHN_FREIGABE_PERSON` ist **neu** (`schalter-aus`, nur genau `true`).
-- `CENTRIC_LOHN_FREIGABE_STANDARD_AB` (`konfiguration`, in Produktion leer) hat eine **neue Bedeutung**. Der Wert allein stellt keinen Betrieb mehr um. Wirksam wird der Standard nur nach einer Einführung je Betrieb durch den Betreiber. Der früheste Monat ist jetzt `2027-02` statt `2027-01`.
+- `CENTRIC_LOHN_FREIGABE_STANDARD_AB` (`konfiguration`, in Produktion leer) hat eine **neue Bedeutung**. Der Wert allein stellt keinen Betrieb mehr um. Wirksam wird der Standard nur nach einer Einführung je Betrieb durch den Betreiber. Der früheste Monat war in W52 `2027-02` und ist seit NEU-3B (24.12.2026) `2027-01`.
 
 **Datenfelder**
 - `person.angelegtAm`: ein Serverstempel, **immer** gesetzt, auch ohne Schalter.

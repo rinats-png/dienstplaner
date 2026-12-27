@@ -1,8 +1,8 @@
 /* S7 nach Betreiberentscheidung 04.12.2026 Nr. 8 (W47): Die zweite Freigabe ist Standard. Lohnfreigabe, Storno und die
    Kennzeichnung veralteter Folgemonate wirken als Standard ab einem Stichtag (Abrechnungsmonat). Seit der Entscheidung
-   04.12.2026 09:00 Nr. 1 (W52) je Betrieb: CENTRIC_LOHN_FREIGABE_STANDARD_AB ist nur noch der früheste Monat (ab 2027-02) und
+   04.12.2026 09:00 Nr. 1 (W52) je Betrieb: CENTRIC_LOHN_FREIGABE_STANDARD_AB ist nur noch der früheste Monat (seit NEU-3B ab 2027-01, zuvor 2027-02) und
    Notaus; wirksam wird der Standard erst mit der Einführung im Betrieb (einstellungen.lohnFreigabeStandard, Betreiberweg,
-   pruefungen/s7-person-lohnfreigabe.test.js). Die Monate dieser Datei liegen deshalb ab 2027-02 (VOR = 2027-01);
+   pruefungen/s7-person-lohnfreigabe.test.js). Die Monate dieser Datei liegen ab 2027-02 (VOR = 2027-01, weiterhin vor dem gesetzten Wert);
    der Ausnahmeweg für Betriebe mit genau einer freigabeberechtigten Person gilt nur für Korrekturen mit Anlass „gesetzlich“,
    mit Pflichtbegründung und Protokoll, dunkel hinter CENTRIC_LOHN_AUSNAHME_GESETZLICH. Über den echten Serverweg
    (server/funktionen/daten.mjs), Wegwerfablage im Temp-Verzeichnis, erfundene Daten. */
@@ -46,7 +46,7 @@ afterAll(async () => {
   if (zustand) await rm(zustand, { recursive: true, force: true });
 });
 afterEach(() => { for (const k of SCHALTER) delete process.env[k]; vi.setSystemTime(new Date(JETZT)); standardFuerBetrieb = null; });
-/** W52: Standard frühestens ab 2027-02 möglich (Umgebung) und im Betrieb ab `ab` eingeführt (wie nach dem Betreiberweg). */
+/** W52: Standard im Test ab 2027-02 gesetzt (Umgebung; Untergrenze seit NEU-3B: 2027-01) und im Betrieb ab `ab` eingeführt (wie nach dem Betreiberweg). */
 const standardAb = async (ab) => {
   process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-02";
   standardFuerBetrieb = ab;

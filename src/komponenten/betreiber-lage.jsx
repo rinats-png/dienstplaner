@@ -409,7 +409,7 @@ export function TarifShadowKarte({ shadow }) {
           <span style={{ color: C.dim, ...NUM }}>
             {`Protokollfenster: ${zahl(shadow.gesamt)}, seit Neustart: ${zahl(shadow.prozessZaehler.gesamt)}`}
           </span>
-          {shadow.letztesEreignis && (
+          {typeof shadow.letztesEreignis === "string" && shadow.letztesEreignis && (
             <span style={{ color: C.dimmer }}>{`Zuletzt ${zeitText(shadow.letztesEreignis)}`}</span>
           )}
         </div>
