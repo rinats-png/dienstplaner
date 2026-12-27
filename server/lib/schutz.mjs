@@ -1668,9 +1668,10 @@ export async function spurLesen(tage) {
   const heute = new Date();
   for (let i = 0; i < (tage || 7); i++) {
     const d = new Date(heute.getTime() - i * 86400000).toISOString().slice(0, 10);
-    /* Bewusst ausgeschlossen: „lesen“ und „auskunft“ (W170 / F18: pruefungen/w170-f18-br-lesen.test.js). */
+    /* Bewusst ausgeschlossen: „lesen“ und „auskunft“ (W170 / F18: pruefungen/w170-f18-br-lesen.test.js).
+       FB5-02 (inkl. Nachzug info/ki): Altplan-Upload (f7b, weißlistenbereinigt) und KI-Hilfe-Gateway (weißlistenbereinigt). */
     for (const art of ["anmelden", "anmelden-konto", "betrieb-waehlen", "demo", "demos", "einladung", "einrichten",
-      "fehler", "import", "kontakt", "konto-sitzung", "loeschbuch", "loeschen", "loeschlauf", "lohnfreigabe",
+      "fehler", "import", "info", "ki", "kontakt", "konto-sitzung", "loeschbuch", "loeschen", "loeschlauf", "lohnfreigabe",
       "moduldaten", "passwort-setzen", "passwort-vergessen", "passwort-zuruecksetzen", "planhistorie",
       "registrierung", "rueckmeldung", "schreiben", "sicherung", "sicherungsschluessel", "starten",
       "verifizieren", "vertretung", "verwalter", "vollausgabe", "widerrufstand", "zugaenge", "zugang",
