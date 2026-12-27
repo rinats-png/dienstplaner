@@ -125,7 +125,7 @@ Mit der Verarbeitung befasste Personen sind zur Vertraulichkeit verpflichtet ode
 
 ## § 12 Haftung, Rangfolge, Schluss
 
-Art. 82 DSGVO bleibt unberührt. Die Haftungsregelung ist mit AGB § 8 abzustimmen (Prüfpunkt der externen Rechtsprüfung). Bei Widerspruch geht dieser Vertrag dem Hauptvertrag hinsichtlich der Auftragsverarbeitung vor. Es gilt deutsches Recht, soweit zulässig. Abschluss und Vertretungsbefugnis: Für den Auftragsverarbeiter unterzeichnet die oben genannte natürliche Person; die Vertretungsbefugnis des Verantwortlichen bestätigt der Kunde bei Unterzeichnung.
+Art. 82 DSGVO bleibt unberührt. Die Haftungsregelung ist mit AGB § 8 abzustimmen (Prüfpunkt der persönlichen Betreiber-Abschlussprüfung; ohne externe Beauftragung). Bei Widerspruch geht dieser Vertrag dem Hauptvertrag hinsichtlich der Auftragsverarbeitung vor. Es gilt deutsches Recht, soweit zulässig. Abschluss und Vertretungsbefugnis: Für den Auftragsverarbeiter unterzeichnet die oben genannte natürliche Person; die Vertretungsbefugnis des Verantwortlichen bestätigt der Kunde bei Unterzeichnung.
 
 ---
 
