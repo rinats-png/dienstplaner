@@ -1060,5 +1060,102 @@ describe("ID 20.01: partitionierter Abgleich & Nachrechnung bei 400 MA mit koste
       ok: false,
       grund: "ergebnis_passt_nicht",
     });
+    // (5) Einheitenuebergreifender Ersatz mit gueltigem partition-Objekt wird in verbesserungAbgleich abgewiesen (bestand).
+    expect(verbesserungAbgleich(m, "2026-12", { ...r, aenderungen: [{ ...r.aenderungen[0], nachPersonId: "u1-p05" }] }, { heute: "2026-12-30" })).toEqual({
+      ok: false,
+      grund: "ergebnis_passt_nicht",
+      pruefung: "bestand",
+    });
+  });
+
+  it("summiert wirkung ueber mehrere Einheiten in verbesserungNachrechnen und bricht bei einem Teilfehler atomar ab", () => {
+    const m = betrieb400Entkoppelt();
+    // Zusaetzlicher Ruhezeitkonflikt in Einheit 2 (S am 2026-12-30, F am 2026-12-31) bei u2-p40; Ersatz u2-p41 ist frei.
+    m.abweichungen["u2-p40|2026-12-30"] = "S";
+    m.abweichungen["u2-p40|2026-12-31"] = "F";
+    const mf = deepFreeze(m);
+    const r = /** @type {any} */ (planVerbessern(mf, "2026-12", { heute: "2026-12-30" }));
+    expect(r.ok).toBe(true);
+    expect(r.partition).toEqual({ art: "einheiten", teile: 4, personen: 400 });
+    const c0 = r.aenderungen.find((a) => a.vonPersonId === "u0-p50");
+    const c2 = r.aenderungen.find((a) => a.vonPersonId === "u2-p40");
+    expect(c0).toMatchObject({ grund: "qualifikation" });
+    expect(c2).toMatchObject({ grund: "ruhezeit" });
+    const ohneW = [c0, c2].map(({ wirkung: _w, ...x }) => x);
+
+    const nr = /** @type {any} */ (verbesserungNachrechnen(mf, "2026-12", ohneW, { heute: "2026-12-30" }));
+    expect(nr.ok).toBe(true);
+    for (const stufe of ["gesetz", "qualifikation", "besetzung", "muss"]) {
+      expect(nr.wirkung.vorher[stufe], `vorher.${stufe}`).toBe(c0.wirkung.vorher[stufe] + c2.wirkung.vorher[stufe]);
+      expect(nr.wirkung.nachher[stufe], `nachher.${stufe}`).toBe(c0.wirkung.nachher[stufe] + c2.wirkung.nachher[stufe]);
+    }
+    expect(nr.wirkung.vorher.gesetz - nr.wirkung.nachher.gesetz).toBe(1);
+    expect(nr.wirkung.vorher.qualifikation - nr.wirkung.nachher.qualifikation).toBe(1);
+
+    // Ein fehlerhafter Eintrag in Einheit 2 fuehrt zum atomaren Abbruch des gesamten Batches.
+    const nrFail = verbesserungNachrechnen(mf, "2026-12", [ohneW[0], { ...ohneW[1], dienstId: "S" }], { heute: "2026-12-30" });
+    expect(nrFail).toMatchObject({ ok: false, grund: "ergebnis_passt_nicht" });
+  });
+
+  it("begrenzt P*nTage, dienstarten*nTage und partition.personen fail-closed (aufwand / form)", () => {
+    const baueGross = (einheiten, jeEinheit, extraDienste = 0) => {
+      const m = baueLeerenBetrieb({ name: "Testbetrieb Grossgrenze", branche: "pflege", email: "test@example.org", land: "HE", raum: "r-test" }).mandanten[0];
+      m.einstellungen = { ...m.einstellungen, ruhezeit: 11, maxFolge: 5, maxNachtFolge: 3 };
+      m.einheiten = Array.from({ length: einheiten }, (_, u) => ({ id: `e-${u}`, name: `Station ${u}` }));
+      const basisDienst = { ...m.dienstarten[0], id: "F", name: "Fruehdienst", kurz: "F", start: "06:00", ende: "14:00", dauer: 8, pause: 30, mindest: TAEGLICH(0), mindestQual: {} };
+      m.dienstarten = [
+        basisDienst,
+        { ...m.dienstarten[1], id: "S", name: "Spaetdienst", kurz: "S", start: "14:00", ende: "22:00", dauer: 8, pause: 30, mindest: TAEGLICH(0), mindestQual: {} },
+        ...Array.from({ length: extraDienste }, (_, k) => ({ ...basisDienst, id: `D${k}`, name: `D${k}`, kurz: `D${k}` })),
+      ];
+      m.personen = [];
+      for (let u = 0; u < einheiten; u++) {
+        for (let i = 0; i < jeEinheit; i++) {
+          m.personen.push({
+            id: `g${u}-p${String(i).padStart(2, "0")}`,
+            vorname: "Testvorname",
+            nachname: NACHNAMEN[(u + i) % NACHNAMEN.length],
+            geburtstag: "1985-05-05",
+            eintritt: "2020-01-01",
+            bereich: `e-${u}`,
+            zugehoerigkeit: [{ einheitId: `e-${u}`, ab: "2020-01-01" }],
+            wochenstunden: 40,
+            status: "aktiv",
+            imSchichtdienst: true,
+            qualifikationen: [],
+          });
+        }
+      }
+      return m;
+    };
+    const aenderung = (von, nach) => ({ typ: "ersetzen", datum: "2026-12-31", dienstId: "F", vonPersonId: von, nachPersonId: nach, grund: "ruhezeit" });
+    const dummyErgebnis = (teile, personen) => ({
+      ok: true, ym: "2026-12", startwert: 1, monatFreigegeben: false, aenderungen: [],
+      konflikte: 0, konflikteAbgeschnitten: 0, unveraendert: 0, mitgeloest: 0, ungeprueft: 0, angeheftet: 0,
+      blockiert: 0, ohneZulaessige: 0, nichtBewertbar: 0, datenOffen: false, tageOffen: true,
+      nichtBewertet: ["ausgleichszeitraum", "wunsch"],
+      aufwand: { grenze: 1000, verbraucht: 0, ausgeschoepft: false, planbefund: { grenze: 1000, verbraucht: 0, ausgeschoepft: false } },
+      partition: { art: "einheiten", teile, personen },
+    });
+
+    // (1) P * nTage > 200000 (6500 * 31 = 201500) -> aufwand (fail closed)
+    const mP = baueGross(65, 100);
+    expect(mP.personen.length * 31).toBeGreaterThan(VERBESSERN_GRENZE.personenTage);
+    expect(verbesserungNachrechnen(mP, "2026-12", [aenderung("g0-p00", "g0-p01")], { heute: "2026-12-30" })).toEqual({ ok: false, grund: "aufwand" });
+    expect(verbesserungAbgleich(mP, "2026-12", dummyErgebnis(65, mP.personen.length), { heute: "2026-12-30" })).toEqual({ ok: false, grund: "aufwand" });
+
+    // (2) dienstarten * nTage > 20000 (650 * 31 = 20150) -> aufwand (fail closed)
+    const mD = baueGross(2, 60, 648);
+    expect(mD.dienstarten.length * 31).toBeGreaterThan(VERBESSERN_GRENZE.stellen);
+    expect(verbesserungNachrechnen(mD, "2026-12", [aenderung("g0-p00", "g0-p01")], { heute: "2026-12-30" })).toEqual({ ok: false, grund: "aufwand" });
+    expect(verbesserungAbgleich(mD, "2026-12", dummyErgebnis(2, mD.personen.length), { heute: "2026-12-30" })).toEqual({ ok: false, grund: "aufwand" });
+
+    // (3) e.partition.personen > Math.floor(VERBESSERN_GRENZE.personenTage / 28) -> form (fail closed)
+    const maxP = Math.floor(VERBESSERN_GRENZE.personenTage / 28);
+    expect(verbesserungAbgleich(betrieb400Entkoppelt(), "2026-12", dummyErgebnis(4, maxP + 1), { heute: "2026-12-30" })).toEqual({
+      ok: false,
+      grund: "ergebnis_passt_nicht",
+      pruefung: "form",
+    });
   });
 });

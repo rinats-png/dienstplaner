@@ -1242,7 +1242,7 @@ function abgleichRechnen(m, ym, e, heute, anh, vorgabenAufwand) {
   let part = null;
   if (istObjekt(e) && hat(e, "partition")) {
     if (!genauSchluessel(e.partition, S_.partition) || e.partition.art !== "einheiten"
-      || !ganz(e.partition.teile, 2, 10000) || !ganz(e.partition.personen, PLANER_PARTITION_SCHWELLE, 100000)) return passtNicht("form");
+      || !ganz(e.partition.teile, 2, 10000) || !ganz(e.partition.personen, PLANER_PARTITION_SCHWELLE, Math.floor(VERBESSERN_GRENZE.personenTage / 28))) return passtNicht("form");
     part = verbessernPartitionPruefen(m, ym, monatsTage(ym), undefined);
     if (!part || part.teile.length !== e.partition.teile || m.personen.length !== e.partition.personen) return passtNicht("bestand");
     const { partition: _p, ...ohne } = e; // eslint-disable-line no-unused-vars
@@ -1308,6 +1308,7 @@ function bestandAbgleich(m, ym, liste, heute, anh, vorgabenAufwand, nachrechnen,
   /* Angemeldet, was gerechnet wird: vier Planprüfungen je Stand (der Rang nutzt dieselben Ergebnisse); die Verteilung der
      Nachrechnung kommt unten dazu. */
   const kosten = schlussKosten(P, nTage + 2 * (R + 7), W, n, staendeVon(m));
+  if (partOpt !== null && (P * nTage > VERBESSERN_GRENZE.personenTage || m.dienstarten.length * nTage > VERBESSERN_GRENZE.stellen)) return nein("aufwand");
   const ueberGrenze = P * nTage > VERBESSERN_GRENZE.personenTage || kosten > VERBESSERN_GRENZE.aufwand
     || 2 * n * planbefundAufwandHoechst(m, j) > VERBESSERN_GRENZE.planbefund;
   /* Entkoppelte Einheiten-Partitionierung: geprüfte partOpt aus abgleichRechnen immer nutzen; bei Nachrechnung dieselbe
