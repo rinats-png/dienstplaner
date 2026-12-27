@@ -369,9 +369,9 @@ describe("A-6: Mehrarbeit als Kontostand bezeichnet", { timeout: 120000 }, () =>
   it("Blatt zum Gegenlesen und Lohnausgabe nennen Lohnart 1200 „Kontostand“ und erklären es; die Datei bleibt im Format", () => {
     const m = zuAlle(betrieb());
     const t = A.lohnausgabeText(m, OKT);
-    expect(t).toMatch(/1200 {6}Mehrarbeit \(Kontostand\)/);
+    expect(t).toMatch(/1200 {6}Mehrarbeit \(Kontostand, vorläufig\)/);
     expect(t).toMatch(/Stand des Stundenkontos zum Monatsende/);
-    expect(A.datevCSV(m, OKT)).toMatch(/;1200;Mehrarbeit;/);
+    expect(A.datevCSV(m, OKT)).toMatch(/;1200;"Mehrarbeit \(Kontostand, vorläufig\)";/);
     expect(A.mehrarbeitNr(m, OKT)).toBe("1200");
     expect(A.mehrarbeitNr({ ...betrieb(), lohnarten: { mehrarbeit: { nr: "2200", text: "MA" } } }, "2026-11")).toBe("2200");
   });
