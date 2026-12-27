@@ -70,10 +70,11 @@ export const AUSSAGE_VORSCHLAG = "keine_befunde_in_eigenen_einteilungen";
 /**
  * Obergrenzen je Bericht: Personentage des Monats (Besetzung nachrechnen), Stellen (Tag × Dienst), gelistete Konflikte;
  * Nachprüfung der eigenen Einteilungen in Personenprüfungen (dieselbe Rechnung wie die Reserve des Planers, Obergrenze des Planer-Aufwands)
- * und in Personentagen der Planbefunde (dieselbe Obergrenze wie der Planer, 40 Mio, unverändert); Vorbereitung der Verteilung.
+ * und in Personentagen der Planbefunde (je unpartitioniertem Lauf oder je entkoppelter Partition dieselbe Obergrenze wie der Planer, 40 Mio,
+ * unverändert; über alle Partitionen zusätzlich eine explizite Gesamtobergrenze von 400 Mio gegen DoS); Vorbereitung der Verteilung.
  */
 export const BERICHT_GRENZE = Object.freeze({ personenTage: 200000, stellen: 20000, konflikte: 500,
-  nachpruefung: PLANER_GRENZE.aufwand, planbefund: PLANBEFUND_GRENZE, verteilung: PLANER_GRENZE.aufwand });
+  nachpruefung: PLANER_GRENZE.aufwand, planbefund: PLANBEFUND_GRENZE, planbefundGesamt: PLANBEFUND_GRENZE * 10, verteilung: PLANER_GRENZE.aufwand });
 /** Verteilung: Spannweite und Überschreitung erst ab dieser Gruppengröße (kleine Gruppen deuten sonst auf Personen).
  *  Die zentrale Mindestgruppe (kleingruppe.mjs, Betreiberentscheidung 2026-11-29: keine parallelen Konstanten; bis dahin 3).
  *  Der Bericht ist operativ (Leitung, Planung): es gilt die Untergrenze, eine betriebliche Erhöhung betrifft die Ausgaben an den Betriebsrat. */
@@ -309,9 +310,22 @@ function berichtRechnen(m, e, mitWunsch) {
     if (npAufwand > BERICHT_GRENZE.nachpruefung) return nein("aufwand");
   } else if (n * (P + 1 + 2 * W) + 2 * nTage * P > BERICHT_GRENZE.nachpruefung) return nein("aufwand");
   /* Planbefunde: die Nachprüfung rechnet den fertigen Plan je Person einmal (Zwischenergebnisse, planer.mjs nachpruefen) — je Einteilung
-     der Teil ohne sie, je Person der Teil des Plans, genau für diesen Monat (planbefundAufwandMonat; nie über planbefundAufwandHoechst). */
+     der Teil ohne sie, je Person der Teil des Plans, genau für diesen Monat (planbefundAufwandMonat; nie über planbefundAufwandHoechst).
+     Bei entkoppelten Einheiten analog npAufwand je Teilbetrieb gegen BERICHT_GRENZE.planbefund sowie mit explizitem Gesamtschutz
+     BERICHT_GRENZE.planbefundGesamt gegen DoS geprüft. */
   const pb = planbefundAufwandMonat(m, e.ym);
-  if (n * pb.jeEinteilung + Math.min(n, P) * pb.jePerson > BERICHT_GRENZE.planbefund) return nein("aufwand");
+  if (gesetztJeTeil && part) {
+    let pbGesamt = 0;
+    for (let i = 0; i < part.teile.length; i++) {
+      const ni = gesetztJeTeil[i].length;
+      if (!ni) continue;
+      const Pi = Math.max(1, part.teile[i].personen.length);
+      const pbTeil = ni * pb.jeEinteilung + Math.min(ni, Pi) * pb.jePerson;
+      if (pbTeil > BERICHT_GRENZE.planbefund) return nein("aufwand");
+      pbGesamt += pbTeil;
+      if (pbGesamt > BERICHT_GRENZE.planbefundGesamt) return nein("aufwand");
+    }
+  } else if (n * pb.jeEinteilung + Math.min(n, P) * pb.jePerson > BERICHT_GRENZE.planbefund) return nein("aufwand");
 
   /* Abgleich Bestand ↔ Vorschlag (O(|Abweichungen|)): Jede eigene Einteilung einmal, bekannte Person und bekannter Dienst, im Monat,
      im Stand gesetzt und dort anders als im Bestand; jeder Schlüssel, in dem sich Vorschlag und Bestand unterscheiden (Wert oder
