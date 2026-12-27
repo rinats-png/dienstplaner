@@ -116,7 +116,8 @@ export function personAdresse(p) {
 export function adressWert(adresse) {
   const a = String(adresse).trim().toLowerCase();
   const pfeffer = process.env.CENTRIC_PFEFFER;
-  if (pfeffer) return createHmac("sha256", pfeffer).update(`mailbestaetigt:${a}`).digest("hex").slice(0, 32);
+  if (typeof pfeffer === "string" && pfeffer.trim())
+    return createHmac("sha256", pfeffer).update(`mailbestaetigt:${a}`).digest("hex").slice(0, 32);
   return istProduktion() ? null : h(`mailbestaetigt:${a}`);
 }
 

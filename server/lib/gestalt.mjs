@@ -711,6 +711,8 @@ function mengeGeprueft(m) {
    vollständig geprüft wurden (nur Datenwerte aus JSON/GETEILT; ein tieferer Aufruf hat bereits alle Ebenen
    bis tiefe 12 abgedeckt). WeakMap gibt Speicher automatisch frei, sobald ein Objekt verdrängt wird. */
 const GEPRUEFT_TIEFE = new WeakMap();
+/** W30: Nur obere Ebenen (Bestand/Liste/Betrieb/Feld, einschl. Monatsteile) merken — verhindert WeakMap-Churn auf Blattobjekten. */
+const GEPRUEFT_CACHE_TIEFE_MAX = 3;
 
 /** Pfadtext nur bei einem tatsächlichen Befund aus der Elternkette bauen (keine Allokation auf Blättern). */
 function pfadVon(node, schluessel, istArray) {
@@ -769,7 +771,7 @@ function* istTeilbaumSauber(wurzel, basisTiefe, z) {
       }
     }
   }
-  GEPRUEFT_TIEFE.set(wurzel, basisTiefe);
+  if (basisTiefe <= GEPRUEFT_CACHE_TIEFE_MAX) GEPRUEFT_TIEFE.set(wurzel, basisTiefe);
   return true;
 }
 
@@ -789,7 +791,7 @@ function* laengeGeprueftSchritte(wurzel) {
     const eintrag = /** @type {any} */ (stapel.pop());
     if (eintrag.abschliessen) {
       const done = eintrag.abschliessen;
-      if (done.fest) {
+      if (done.fest && done.tiefe <= GEPRUEFT_CACHE_TIEFE_MAX) {
         const prev = GEPRUEFT_TIEFE.get(done.obj);
         if (prev === undefined || done.tiefe < prev) GEPRUEFT_TIEFE.set(done.obj, done.tiefe);
       }
@@ -817,7 +819,7 @@ function* laengeGeprueftSchritte(wurzel) {
           if (!(yield* istTeilbaumSauber(t, tiefe, z))) { alleSauber = false; break; }
         }
         if (alleSauber) {
-          GEPRUEFT_TIEFE.set(wert, tiefe);
+          if (tiefe <= GEPRUEFT_CACHE_TIEFE_MAX) GEPRUEFT_TIEFE.set(wert, tiefe);
           continue;
         }
       }
@@ -870,7 +872,7 @@ function* laengeGeprueftSchritte(wurzel) {
     /* Blatt-Objekt ohne ungelöste Kinder sofort abschließen (spart Marker-Pop). */
     if (wertFest && stapel.length === kinderStart) {
       stapel.length = startLen;
-      if (kindNode.fest) {
+      if (kindNode.fest && tiefe <= GEPRUEFT_CACHE_TIEFE_MAX) {
         const prev = GEPRUEFT_TIEFE.get(wert);
         if (prev === undefined || tiefe < prev) GEPRUEFT_TIEFE.set(wert, tiefe);
       }

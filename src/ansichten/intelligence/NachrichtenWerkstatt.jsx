@@ -41,14 +41,14 @@ export const FREMDSPRACHEN_HINWEISE = Object.freeze({
   pl: Object.freeze({
     label: "Polski",
     entwurfLabel: "Wersja robocza (niesprawdzona)",
-    hinweis: "To tłumaczenie zostało wstępnie sformułowane i nie zostało sprawdzone przez osobę biegle władającą językiem ani uprawnioną osobę. Prosimy o weryfikację przed wysłaniem.",
-    modellHinweis: "To tłumaczenie zostało wygenerowane automatycznie i nie zostało sprawdzone przez osobę biegle władającą językiem ani uprawnioną osobę. Prosimy o weryfikację przed wysłaniem.",
+    hinweis: "To tłumaczenie zostało wstępnie sformułowane i nie zostało sprawdzone przez osobę biegle władającą językiem ani przez inną wykwalifikowaną osobę. Prosimy o weryfikację przed wysłaniem.",
+    modellHinweis: "To tłumaczenie zostało wygenerowane automatycznie i nie zostało sprawdzone przez osobę biegle władającą językiem ani przez inną wykwalifikowaną osobę. Prosimy o weryfikację przed wysłaniem.",
   }),
   tr: Object.freeze({
     label: "Türkçe",
     entwurfLabel: "Taslak (kontrol edilmedi)",
-    hinweis: "Bu çeviri önceden hazırlanmıştır ve ana dili konuşan veya yetkin bir kişi tarafından kontrol edilmemiştir. Göndermeden önce lütfen kontrol ettirin.",
-    modellHinweis: "Bu çeviri otomatik olarak oluşturulmuştur ve ana dili konuşan veya yetkin bir kişi tarafından kontrol edilmemiştir. Göndermeden önce lütfen kontrol ettirin.",
+    hinweis: "Bu çeviri önceden hazırlanmıştır ve bu dili ana dili olarak konuşan veya yetkin bir kişi tarafından kontrol edilmemiştir. Göndermeden önce lütfen kontrol ettirin.",
+    modellHinweis: "Bu çeviri otomatik olarak oluşturulmuştur ve bu dili ana dili olarak konuşan veya yetkin bir kişi tarafından kontrol edilmemiştir. Göndermeden önce lütfen kontrol ettirin.",
   }),
 });
 export const WERKSTATT_TEXTE = Object.freeze({

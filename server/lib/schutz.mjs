@@ -1668,9 +1668,10 @@ export async function spurLesen(tage) {
   const heute = new Date();
   for (let i = 0; i < (tage || 7); i++) {
     const d = new Date(heute.getTime() - i * 86400000).toISOString().slice(0, 10);
-    /* Bewusst ausgeschlossen: „lesen“ und „auskunft“ (W170 / F18: pruefungen/w170-f18-br-lesen.test.js). */
+    /* Bewusst ausgeschlossen: „lesen“ und „auskunft“ (W170 / F18: pruefungen/w170-f18-br-lesen.test.js).
+       FB5-02 (inkl. Nachzug info/ki): Altplan-Upload (f7b, weißlistenbereinigt) und KI-Hilfe-Gateway (weißlistenbereinigt). */
     for (const art of ["anmelden", "anmelden-konto", "betrieb-waehlen", "demo", "demos", "einladung", "einrichten",
-      "fehler", "import", "kontakt", "konto-sitzung", "loeschbuch", "loeschen", "loeschlauf", "lohnfreigabe",
+      "fehler", "import", "info", "ki", "kontakt", "konto-sitzung", "loeschbuch", "loeschen", "loeschlauf", "lohnfreigabe",
       "moduldaten", "passwort-setzen", "passwort-vergessen", "passwort-zuruecksetzen", "planhistorie",
       "registrierung", "rueckmeldung", "schreiben", "sicherung", "sicherungsschluessel", "starten",
       "verifizieren", "vertretung", "verwalter", "vollausgabe", "widerrufstand", "zugaenge", "zugang",
@@ -1727,15 +1728,17 @@ export function spurFuerBetreiber(z) {
  * `trocken`: nur zählen. Ein Fehler wird zurückgegeben, nicht verschluckt (RECHT-1 R-06): Vorher endete
  * jeder Fehler still in `catch {}`, ein Ausfall war von „nichts fällig“ nicht zu unterscheiden.
  * Schlüssel ohne Tag am Anfang (JJJJ-MM-TT) bleiben unberührt.
- * @param {{ jetzt?: Date, trocken?: boolean }} [o]
- * @returns {Promise<{ faellig: number, geloescht: number, fehler: string|null }>}
+ * @param {{ jetzt?: Date, trocken?: boolean, abbruch?: () => boolean }} [o]
+ * @returns {Promise<{ faellig: number, geloescht: number, fehler: string|null, abgebrochen?: boolean }>}
  */
-export async function spurAufraeumen({ jetzt = new Date(), trocken = false } = {}) {
+export async function spurAufraeumen({ jetzt = new Date(), trocken = false, abbruch = () => false } = {}) {
   const erg = { faellig: 0, geloescht: 0, fehler: /** @type {string|null} */ (null) };
+  if (abbruch()) return { ...erg, abgebrochen: true };
   try {
     const grenze = new Date(jetzt.getTime() - SPUR_TAGE * 86400000).toISOString().slice(0, 10);
     const { blobs } = await spur().list();
     for (const b of blobs) {
+      if (abbruch()) return { ...erg, abgebrochen: true };
       const tag = String(b.key).split("/")[0];
       if (!/^\d{4}-\d{2}-\d{2}$/.test(tag) || tag >= grenze) continue;
       erg.faellig += 1;

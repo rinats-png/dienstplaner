@@ -246,6 +246,97 @@ describe("W30 stempelZiel: abschnitt2 nach Mitternacht (Unit)", () => {
     expect(stempelZiel(mH, P, "start", new Date("2026-10-25T06:01:00Z"))) // 07:01 MEZ (4 h 1 min nach 03:00 MEZ)
       .toEqual({ datum: "2026-10-25", markierungen: [], konfliktAm: null });
   });
+
+  it("blockiert paar2 auch, wenn eGestern erst nach a1.bis beginnt und z2 überlappt", () => {
+    const t = new Date("2026-11-04T00:00:00Z"); // 01:00 MEZ
+    // Nach a1.bis (22:00) gestartet, bis in z2 (01:00–04:00) gelaufen -> heute
+    const ueberlapp = betrieb({
+      einstempeln: { [`a1|${TAG_G}`]: { start: "22:30", ende: "01:30", startAm: "2026-11-03T21:30:00Z", endeAm: "2026-11-04T00:30:00Z" } },
+    });
+    expect(stempelZiel(ueberlapp, P, "start", t))
+      .toEqual({ datum: TAG_H, markierungen: [], konfliktAm: null });
+
+    // Exakt an z2.von (01:00) geendet -> ebenfalls kein zweites Paar
+    const grenze = betrieb({
+      einstempeln: { [`a1|${TAG_G}`]: { start: "22:30", ende: "01:00", startAm: "2026-11-03T21:30:00Z", endeAm: "2026-11-04T00:00:00Z" } },
+    });
+    expect(stempelZiel(grenze, P, "start", t))
+      .toEqual({ datum: TAG_H, markierungen: [], konfliktAm: null });
+
+    // Nach a1.bis gestartet, aber vor z2.von (00:30 < 01:00) beendet -> weiterhin paar2
+    const davor = betrieb({
+      einstempeln: { [`a1|${TAG_G}`]: { start: "22:30", ende: "00:30", startAm: "2026-11-03T21:30:00Z", endeAm: "2026-11-03T23:30:00Z" } },
+    });
+    expect(stempelZiel(davor, P, "start", t))
+      .toEqual({ datum: TAG_G, markierungen: [], konfliktAm: null, paar2: true });
+  });
+
+  it("Jahreswechsel Silvester: 2026-12-31 → 2027-01-01", () => {
+    const silvester = "2026-12-31";
+    const neujahr = "2027-01-01";
+    const m = betrieb({
+      gestern: silvester,
+      heute: neujahr,
+      einstempeln: paar1Zu(silvester, "2026-12-31T17:00:00Z", "2026-12-31T21:00:00Z"),
+    });
+    expect(stempelZiel(m, P, "start", new Date("2027-01-01T00:00:00Z")))
+      .toEqual({ datum: silvester, markierungen: [], konfliktAm: null, paar2: true });
+
+    // Exakt um 00:05 MEZ am Neujahrstag (z2.von === 1440)
+    const m00 = betrieb({
+      gestern: silvester,
+      heute: neujahr,
+      dienstGestern: "G0",
+      einstempeln: paar1Zu(silvester, "2026-12-31T17:00:00Z", "2026-12-31T21:00:00Z"),
+    });
+    expect(stempelZiel(m00, P, "start", new Date("2026-12-31T23:05:00Z")))
+      .toEqual({ datum: silvester, markierungen: [], konfliktAm: null, paar2: true });
+
+    // z2.von < 1440 greift auch an Silvester nicht
+    const m23 = betrieb({
+      gestern: silvester,
+      heute: neujahr,
+      dienstGestern: "G23",
+      einstempeln: paar1Zu(silvester, "2026-12-31T17:00:00Z", "2026-12-31T21:00:00Z"),
+    });
+    expect(stempelZiel(m23, P, "start", new Date("2027-01-01T00:00:00Z")))
+      .toEqual({ datum: neujahr, markierungen: [], konfliktAm: null });
+
+    // Toleranzgrenze z2.ende (04:00 MEZ) + 4 h = 08:00 MEZ (07:00Z)
+    expect(stempelZiel(m, P, "start", new Date("2027-01-01T07:00:00Z")))
+      .toEqual({ datum: silvester, markierungen: [], konfliktAm: null, paar2: true });
+    expect(stempelZiel(m, P, "start", new Date("2027-01-01T07:01:00Z")))
+      .toEqual({ datum: neujahr, markierungen: [], konfliktAm: null });
+
+    // Neujahrs-Frühdienst (06:00): 04:59 MEZ noch Silvester, ab Mittelpunkt 05:00 MEZ Neujahr
+    const mFrueh = betrieb({
+      gestern: silvester,
+      heute: neujahr,
+      dienstHeute: "F",
+      einstempeln: paar1Zu(silvester, "2026-12-31T17:00:00Z", "2026-12-31T21:00:00Z"),
+    });
+    expect(stempelZiel(mFrueh, P, "start", new Date("2027-01-01T03:59:00Z")))
+      .toEqual({ datum: silvester, markierungen: [], konfliktAm: null, paar2: true });
+    expect(stempelZiel(mFrueh, P, "start", new Date("2027-01-01T04:00:00Z")))
+      .toEqual({ datum: neujahr, markierungen: [], konfliktAm: null });
+
+    // geraeteDatum rund um den Jahreswechsel
+    expect(stempelZiel(m, P, "start", new Date("2027-01-01T00:00:00Z"), neujahr))
+      .toEqual({ datum: silvester, markierungen: [], konfliktAm: null, paar2: true });
+    expect(stempelZiel(m, P, "start", new Date("2027-01-01T00:00:00Z"), silvester))
+      .toEqual({ datum: silvester, markierungen: [], konfliktAm: null, paar2: true });
+    expect(stempelZiel(m, P, "start", new Date("2027-01-01T00:00:00Z"), "2026-12-30"))
+      .toEqual({ datum: silvester, markierungen: ["GERAETEDATUM_ABWEICHEND"], konfliktAm: null, paar2: true });
+
+    // Überlappendes eGestern nach a1.bis an Silvester -> Neujahr ohne paar2
+    const mUeberlapp = betrieb({
+      gestern: silvester,
+      heute: neujahr,
+      einstempeln: { [`a1|${silvester}`]: { start: "22:30", ende: "01:30", startAm: "2026-12-31T21:30:00Z", endeAm: "2027-01-01T00:30:00Z" } },
+    });
+    expect(stempelZiel(mUeberlapp, P, "start", new Date("2027-01-01T00:00:00Z")))
+      .toEqual({ datum: neujahr, markierungen: [], konfliktAm: null });
+  });
 });
 
 describe("W30 /api/stempeln: zweiter Abschnitt nach Mitternacht ohne datum (Integration)", () => {
@@ -390,5 +481,29 @@ describe("W30 /api/stempeln: zweiter Abschnitt nach Mitternacht ohne datum (Inte
     const datenQ = readFileSync(path.join(path.resolve(import.meta.dirname, ".."), "server/funktionen/daten.mjs"), "utf8");
     expect(datenQ).not.toContain("m.stempel");
     expect(datenQ).toContain('const zweiterAbschnittOffen = art === "start" && !((m.einstempeln || {})[`${person.id}|${heute}`])');
+  });
+
+  it("Silvester 2026-12-31 → 2027-01-01 ohne datum: start 01:00 und ende 04:00 buchen abschnitt2 auf 2026-12-31", async () => {
+    await raumSetzen("w30-silvester", betrieb({
+      gestern: "2026-12-31",
+      heute: "2027-01-01",
+      einstempeln: paar1Zu("2026-12-31", "2026-12-31T17:00:00Z", "2026-12-31T21:00:00Z"),
+      erfassung: { "a1|2026-12-31": { start: "18:00", ende: "22:00", bestaetigt: true, grund: "" } },
+    }));
+    zeitAuf("2027-01-01T00:00:00Z"); // 01:00 MEZ
+    const s2 = await stempeln("w30-silvester", { art: "start", clientEventId: evId(41) });
+    expect(s2.status, s2.roh).toBe(200);
+    expect(s2).toMatchObject({ datum: "2026-12-31", abschnitt: 2, zeit: "01:00" });
+
+    zeitAuf("2027-01-01T03:00:00Z"); // 04:00 MEZ
+    const e2 = await stempeln("w30-silvester", { art: "ende", clientEventId: evId(42) });
+    expect(e2.status, e2.roh).toBe(200);
+    expect(e2).toMatchObject({ datum: "2026-12-31", abschnitt: 2, zeit: "04:00" });
+    expect(e2.erfassung).toMatchObject({ start: "18:00", ende: "22:00", bestaetigt: true, zweiterAbschnitt: { start: "01:00", ende: "04:00" } });
+
+    const m = await raumStand("w30-silvester");
+    expect(Object.keys(m.einstempeln)).toEqual(["a1|2026-12-31"]);
+    expect(m.einstempeln["a1|2026-12-31"].abschnitt2.endeDatum).toBe("2027-01-01");
+    expect(istZeitFuer(m, P, "2026-12-31", GET_MN).std).toBe(7);
   });
 });

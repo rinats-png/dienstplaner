@@ -1,0 +1,386 @@
+/* ==========================================================================
+   Wave 30 — Dokumentenupload & OCR (55-F7B / 58)
+
+   Verifiziert:
+     1. Parität der 19 PDF-Aktivinhalt-Schlüsselwörter zwischen `grenzen.mjs`,
+        `strukturpruefung.mjs` und `deploy/dok-lokal/ocr-lokal/server.mjs`
+        sowie HTTP-422-Abweisung (`OCR_AKTIVER_INHALT`, inkl. `#xx`-Hex-Maskierung)
+        vor jedem Kindprozess-Start und ohne `/tmp`-Reste.
+     2. Quarantäne-Lebenszyklus- & Lösch-Kantenfälle (`erzeugeUploadDienst`):
+        sofortiges `bytes = null` bei `scan_befall`, `inhalt_veraendert`,
+        `scan_unmoeglich`, `abbruch`, `uebernommen` und Fristablauf, harter
+        7-Tage-Deckel (`fristMaxMs`), EXIF-/Metadaten-Bereinigung und
+        Fail-Closed-Verhalten von `bereinigtenInhalt`.
+     3. PII-Schwärzungs-Kantenfälle (`textSchwaerzen` + `schwaerzeTabellenVorschau`):
+        `\p{Cf}`-Umgehung, verschleierte E-Mails, `dobAlleDaten` vs `dobMaxJahr`,
+        Schichtzeiten-Schutz (`0600-1400`), NUL-/Surrogat-Fail-Closed.
+     4. Unveränderte Standard-Schalter (`ALTPLAN_UPLOAD_AN === false`,
+        `CENTRIC_DOK_FAIL_CLOSED_SCANNER` & `CENTRIC_DOK_ERZWINGE_DSFA` Default `false`)
+        sowie Vollständigkeit/Link-Hygiene von `deploy/dok-lokal/README.md`
+        (`O-2`, `O-3`, `RUN-DOK-LOKAL-DEPLOY-W113`) und `WP-E26-DSFA-ALTPLAN-LOKAL.md`.
+   ========================================================================== */
+import { describe, it, expect, afterEach } from "vitest";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+  ALTPLAN_UPLOAD_AN,
+  istErzwingeDsfaLokalAktiv,
+  istFailClosedOhneScannerAktiv,
+} from "../server/funktionen/altplan-upload.mjs";
+import { UPLOAD_GRENZEN } from "../server/lib/intelligence/upload/grenzen.mjs";
+import { erzeugeUploadDienst } from "../server/lib/intelligence/upload/dienst.mjs";
+import { erzeugeSpeicherAttrappe } from "../server/lib/intelligence/quarantaene/speicher.mjs";
+import { crc32 } from "../server/lib/intelligence/upload/metadaten.mjs";
+import { sha256 } from "../server/lib/intelligence/upload/scan.mjs";
+import {
+  SCHWAERZUNG_PLATZHALTER,
+  textSchwaerzen,
+} from "../server/lib/intelligence/upload/schwaerzung.mjs";
+import { schwaerzeTabellenVorschau } from "../server/lib/intelligence/lokal-dokument/pipeline.mjs";
+import {
+  OCR_FEHLER_CODES,
+  erzeugeOcrServer,
+} from "../deploy/dok-lokal/ocr-lokal/server.mjs";
+
+const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const PFADE = Object.freeze({
+  grenzen: path.join(WURZEL, "server", "lib", "intelligence", "upload", "grenzen.mjs"),
+  struktur: path.join(WURZEL, "server", "lib", "intelligence", "lokal-dokument", "strukturpruefung.mjs"),
+  ocrServer: path.join(WURZEL, "deploy", "dok-lokal", "ocr-lokal", "server.mjs"),
+  dokReadme: path.join(WURZEL, "deploy", "dok-lokal", "README.md"),
+  dsfa: path.join(WURZEL, "docs", "datenschutz", "WP-E26-DSFA-ALTPLAN-LOKAL.md"),
+});
+
+const FESTE_ZEIT_MS = Date.parse("2026-12-27T06:00:00.000Z");
+const SITZUNG_LT = Object.freeze({
+  bestand: "w30dok",
+  betrieb: "m-w30",
+  person: "lt-1",
+  rolle: "leitung",
+});
+
+const SAUBER_PDF = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF\n", "latin1");
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function pngChunk(typ, daten) {
+  const typBuf = Buffer.from(typ, "ascii");
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(daten.length, 0);
+  const crcIn = Buffer.concat([typBuf, daten]);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(crcIn), 0);
+  return Buffer.concat([len, typBuf, daten, crcBuf]);
+}
+
+function bauePngMitTextChunk() {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(1, 0);
+  ihdr.writeUInt32BE(1, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  const idatDaten = Buffer.from([0x78, 0x9c, 0x63, 0x60, 0x60, 0x60, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01]);
+  const textDaten = Buffer.from("Author\0Anna Musterfrau GPS 52.52,13.40", "latin1");
+  return Buffer.concat([
+    PNG_SIG,
+    pngChunk("IHDR", ihdr),
+    pngChunk("tEXt", textDaten),
+    pngChunk("IDAT", idatDaten),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+function extrahierePdfAktivTokens(dateiPfad, varName) {
+  const text = readFileSync(dateiPfad, "utf8");
+  const re = new RegExp(`const ${varName} = /\\\\/\\(([^)]+)\\)\\(\\?!\\[A-Za-z0-9\\]\\)/;`);
+  const treffer = re.exec(text);
+  expect(treffer, `${varName} nicht gefunden in ${dateiPfad}`).not.toBeNull();
+  return treffer[1].split("|").sort();
+}
+
+function pruefeMarkdownHygiene(dateiPfad) {
+  const inhalt = readFileSync(dateiPfad, "utf8");
+  const verz = path.dirname(dateiPfad);
+  const kaputt = [];
+  for (const [, ziel] of inhalt.matchAll(/\]\(([^)\s]+)\)/g)) {
+    if (/^(?:https?:|mailto:|#)/.test(ziel)) continue;
+    const ohneAnker = ziel.split("#")[0];
+    if (!ohneAnker) continue;
+    if (!existsSync(path.resolve(verz, ohneAnker))) kaputt.push(ziel);
+  }
+  expect(kaputt, `Kaputte Verweise in ${dateiPfad}`).toEqual([]);
+  const fremdeIps = [...inhalt.matchAll(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g)]
+    .map((m) => m[0])
+    .filter((ip) => ip !== "127.0.0.1" && ip !== "0.0.0.0");
+  expect(fremdeIps, `Fremde IP-Adressen in ${dateiPfad}`).toEqual([]);
+  expect(inhalt).not.toMatch(/sha256:[0-9a-f]{64}/i);
+  return inhalt;
+}
+
+const aufraeumer = [];
+afterEach(async () => {
+  while (aufraeumer.length > 0) {
+    await aufraeumer.pop()();
+  }
+});
+
+describe("Wave 30 (1): PDF-Aktivinhalt-Parität in ocr-lokal/server.mjs", () => {
+  it("hält exakt dieselben 19 PDF-Aktivinhalt-Schlüsselwörter in grenzen, strukturpruefung und ocr-lokal", () => {
+    const grenzenTokens = extrahierePdfAktivTokens(PFADE.grenzen, "PDF_AKTIV");
+    const strukturTokens = extrahierePdfAktivTokens(PFADE.struktur, "PDF_AKTIV_MUSTER");
+    const ocrTokens = extrahierePdfAktivTokens(PFADE.ocrServer, "PDF_AKTIV_MUSTER");
+
+    expect(grenzenTokens).toHaveLength(19);
+    expect(strukturTokens).toEqual(grenzenTokens);
+    expect(ocrTokens).toEqual(grenzenTokens);
+    for (const neu of ["ResetForm", "Rendition", "Sound", "Movie", "Filespec", "GoTo3DView"]) {
+      expect(ocrTokens).toContain(neu);
+    }
+  });
+
+  it("weist die 6 nachgezogenen PDF-Schlüsselwörter (auch #xx-maskiert) vor jedem Kindprozess mit 422 ab", async () => {
+    const tmpWurzel = mkdtempSync(path.join(tmpdir(), "centric-w30-ocr-"));
+    let aufrufe = 0;
+    const srv = erzeugeOcrServer({
+      tmpWurzel,
+      logger: () => {},
+      ausfuehren: async () => {
+        aufrufe += 1;
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    });
+    const info = await srv.starten({ host: "127.0.0.1", port: 0 });
+    aufraeumer.push(async () => {
+      await srv.schliessen();
+      rmSync(tmpWurzel, { recursive: true, force: true });
+    });
+
+    const url = `http://127.0.0.1:${info.port}/ocr`;
+    const boeseTokens = [
+      "/ResetForm",
+      "/Rendition",
+      "/Sound",
+      "/Movie",
+      "/Filespec",
+      "/GoTo3DView",
+      "/Re#73etForm",
+      "/File#73pec",
+      "/GoTo3D#56iew",
+    ];
+    for (const token of boeseTokens) {
+      const pdf = Buffer.from(`%PDF-1.4\n1 0 obj<</Type/Catalog/Action<<${token}(x)>>>>endobj\n%%EOF\n`, "latin1");
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/pdf" },
+        body: pdf,
+      });
+      expect(res.status, token).toBe(422);
+      expect(await res.json(), token).toEqual({ ok: false, code: OCR_FEHLER_CODES.AKTIVER_INHALT });
+    }
+    expect(aufrufe).toBe(0);
+    expect(readdirSync(tmpWurzel)).toEqual([]);
+  });
+});
+
+describe("Wave 30 (2): Quarantäne-Lösch- & Metadaten-Kantenfälle (erzeugeUploadDienst)", () => {
+  function baueDienst({ scanner, schwaerzer = null, fristen, uhr } = {}) {
+    const speicher = erzeugeSpeicherAttrappe();
+    const audits = [];
+    let seq = 0;
+    const dienst = erzeugeUploadDienst({
+      schalter: () => true,
+      speicher,
+      scanner,
+      schwaerzer,
+      audit: (e) => { audits.push(e); },
+      jetzt: uhr || (() => FESTE_ZEIT_MS),
+      zufallId: () => `w30objekt_${String(++seq).padStart(10, "0")}`,
+      fristen,
+    });
+    const rohZuId = (id) => {
+      const k = speicher.schluessel("f7b:").find((s) => s.endsWith(`:${id}`));
+      return k ? speicher.roh(k) : null;
+    };
+    return { dienst, speicher, audits, rohZuId };
+  }
+
+  it("deckelt Löschfristen hart auf 7 Tage (fristMaxMs)", () => {
+    const speicher = erzeugeSpeicherAttrappe();
+    expect(() => erzeugeUploadDienst({
+      schalter: () => true,
+      speicher,
+      fristen: { offenMs: UPLOAD_GRENZEN.fristMaxMs + 1 },
+    })).toThrow();
+    expect(() => erzeugeUploadDienst({
+      schalter: () => true,
+      speicher,
+      fristen: { freigegebenMs: UPLOAD_GRENZEN.fristMaxMs + 1 },
+    })).toThrow();
+  });
+
+  it("nullt Bytes sofort bei scan_befall, scan_unmoeglich, inhalt_veraendert und Fristablauf", async () => {
+    // 1. scan_befall
+    const befallFall = baueDienst({
+      scanner: { pruefe: async (bytes) => ({ urteil: "befall", sha256: sha256(bytes) }) },
+    });
+    const b1 = await befallFall.dienst.hochladen(SITZUNG_LT, { mime: "application/pdf", bytes: SAUBER_PDF });
+    const b1Erg = await befallFall.dienst.pruefen(SITZUNG_LT, b1.id);
+    expect(b1Erg).toMatchObject({ zustand: "verworfen", grund: "scan_befall", ablauf: null });
+    expect(befallFall.rohZuId(b1.id).bytes).toBeNull();
+
+    // 2. scan_unmoeglich nach scanVersucheMax (= 3)
+    const kaputtFall = baueDienst({
+      scanner: { pruefe: async () => { throw new Error("DAEMON_DOWN"); } },
+    });
+    const u1 = await kaputtFall.dienst.hochladen(SITZUNG_LT, { mime: "application/pdf", bytes: SAUBER_PDF });
+    expect((await kaputtFall.dienst.pruefen(SITZUNG_LT, u1.id)).zustand).toBe("neu");
+    expect((await kaputtFall.dienst.pruefen(SITZUNG_LT, u1.id)).zustand).toBe("neu");
+    const u1End = await kaputtFall.dienst.pruefen(SITZUNG_LT, u1.id);
+    expect(u1End).toMatchObject({ zustand: "verworfen", grund: "scan_unmoeglich", ablauf: null });
+    expect(kaputtFall.rohZuId(u1.id).bytes).toBeNull();
+
+    // 3. inhalt_veraendert (manipulierte gespeicherte Bytes -> sofort verworfen)
+    const tamperFall = baueDienst({
+      scanner: { pruefe: async (bytes) => ({ urteil: "sauber", sha256: sha256(bytes) }) },
+    });
+    const t1 = await tamperFall.dienst.hochladen(SITZUNG_LT, { mime: "application/pdf", bytes: SAUBER_PDF });
+    const roh = tamperFall.rohZuId(t1.id);
+    roh.bytes = Buffer.from("%PDF-1.4\nmanipuliert\n%%EOF\n", "latin1");
+    const t1Erg = await tamperFall.dienst.pruefen(SITZUNG_LT, t1.id);
+    expect(t1Erg).toMatchObject({ zustand: "verworfen", grund: "inhalt_veraendert", ablauf: null });
+    expect(tamperFall.rohZuId(t1.id).bytes).toBeNull();
+
+    // 4. Fristablauf (offenMs) -> UPLOAD_NICHT_GEFUNDEN & sofort null, Tombstone nach >7 Tagen entfernt
+    let zeit = FESTE_ZEIT_MS;
+    const fristFall = baueDienst({
+      scanner: { pruefe: async (bytes) => ({ urteil: "sauber", sha256: sha256(bytes) }) },
+      fristen: { offenMs: 60_000, freigegebenMs: 60_000 },
+      uhr: () => zeit,
+    });
+    const f1 = await fristFall.dienst.hochladen(SITZUNG_LT, { mime: "application/pdf", bytes: SAUBER_PDF });
+    zeit += 60_000;
+    await expect(fristFall.dienst.lesen(SITZUNG_LT, f1.id)).rejects.toMatchObject({ code: "UPLOAD_NICHT_GEFUNDEN" });
+    expect(fristFall.rohZuId(f1.id)).toMatchObject({ zustand: "verworfen", grund: "frist", bytes: null });
+    zeit += UPLOAD_GRENZEN.fristMaxMs + 1;
+    await fristFall.dienst.aufraeumen(SITZUNG_LT);
+    expect(fristFall.rohZuId(f1.id)).toBeNull();
+  });
+
+  it("bereinigt PNG-tEXt-Metadaten fail-closed und sperrt PDF sowie fehlenden Schwärzer bei Boxen", async () => {
+    const pngMitMeta = bauePngMitTextChunk();
+    const fall = baueDienst({
+      scanner: { pruefe: async (bytes) => ({ urteil: "sauber", sha256: sha256(bytes) }) },
+    });
+
+    // PNG: freigegeben -> tEXt entfernt, GPS/Name nicht mehr in Ausgabebytes
+    const p1 = await fall.dienst.hochladen(SITZUNG_LT, { mime: "image/png", bytes: pngMitMeta });
+    await fall.dienst.pruefen(SITZUNG_LT, p1.id);
+    await fall.dienst.freigeben(SITZUNG_LT, p1.id);
+    const bereinigt = await fall.dienst.bereinigtenInhalt(SITZUNG_LT, p1.id);
+    expect(bereinigt.entfernt).toEqual({ tEXt: 1 });
+    expect(bereinigt.bytes.toString("latin1")).not.toContain("Anna Musterfrau");
+    expect(bereinigt.bytes.toString("latin1")).not.toContain("52.52");
+
+    // Nicht-leere Box ohne konfigurierten Schwärzer -> SCHWAERZUNG_NICHT_KONFIGURIERT
+    await expect(fall.dienst.bereinigtenInhalt(SITZUNG_LT, p1.id, {
+      schwaerzungsBoxen: [{ x: 0.1, y: 0.1, breite: 0.2, hoehe: 0.2 }],
+    })).rejects.toMatchObject({ code: "SCHWAERZUNG_NICHT_KONFIGURIERT" });
+
+    // PDF wird von bereinigtenInhalt fail-closed mit UPLOAD_TYP abgewiesen
+    const pdf1 = await fall.dienst.hochladen(SITZUNG_LT, { mime: "application/pdf", bytes: SAUBER_PDF });
+    await fall.dienst.pruefen(SITZUNG_LT, pdf1.id);
+    await fall.dienst.freigeben(SITZUNG_LT, pdf1.id);
+    await expect(fall.dienst.bereinigtenInhalt(SITZUNG_LT, pdf1.id)).rejects.toMatchObject({ code: "UPLOAD_TYP" });
+  });
+});
+
+describe("Wave 30 (3): PII-Schwärzungs-Kantenfälle (58)", () => {
+  it("entfernt unsichtbare Formatzeichen, verschleierte E-Mails und schützt Schichtzeiten", () => {
+    const roh = [
+      "DE\u200b89 3704 0044 0532 0130 00",
+      "erika.muster [at] klinik-test punkt de",
+      "Geburtsdatum: 14.08.88",
+      "Dienstplan 2026-12-27 Schicht 0600-1400",
+      "SVNR 12\u200c140888 M 012",
+    ].join(" | ");
+    const erg = textSchwaerzen(roh);
+    expect(erg.ok).toBe(true);
+    expect(erg.text).toContain(SCHWAERZUNG_PLATZHALTER.iban);
+    expect(erg.text).toContain(SCHWAERZUNG_PLATZHALTER.email);
+    expect(erg.text).toContain(SCHWAERZUNG_PLATZHALTER.geburtsdatum);
+    expect(erg.text).toContain(SCHWAERZUNG_PLATZHALTER.svnr);
+    expect(erg.text).toContain("0600-1400");
+    expect(erg.text).toContain("2026-12-27");
+    expect(erg.text).not.toContain("3704 0044");
+    expect(erg.text).not.toContain("klinik-test");
+  });
+
+  it("reagiert fail-closed auf NUL-Bytes, unpaarige Surrogate und überlange Texte", () => {
+    for (const schlecht of ["text\0byte", "kaputt\uD800wert", "a".repeat(25)]) {
+      const opts = schlecht.length === 25 ? { maxZeichen: 20 } : undefined;
+      const erg = textSchwaerzen(schlecht, opts);
+      expect(erg.ok).toBe(false);
+      expect(erg.text).toBe("");
+    }
+    const alleDaten = textSchwaerzen("Eintrag 2026-12-27", { dobAlleDaten: true });
+    expect(alleDaten.ok).toBe(true);
+    expect(alleDaten.text).toBe(`Eintrag ${SCHWAERZUNG_PLATZHALTER.geburtsdatum}`);
+  });
+
+  it("kombiniert Klarnamen- und Kennungsschwärzung in schwaerzeTabellenVorschau", () => {
+    const vorschau = schwaerzeTabellenVorschau(
+      {
+        kopfzeile: ["Name", "Hinweis"],
+        zeilen: [["Anna Beispiel", "Tel 030 12345678 / anna@beispiel.de"]],
+      },
+      { personen: [{ id: "p1", vorname: "Anna", nachname: "Beispiel" }] },
+    );
+    expect(vorschau.angewandt).toBe(true);
+    expect(vorschau.vorschauZeilen.join("\n")).toContain("[PERSON-1]");
+    expect(vorschau.vorschauZeilen.join("\n")).not.toContain("Anna Beispiel");
+    expect(vorschau.vorschauZeilen.join("\n")).not.toContain("anna@beispiel.de");
+  });
+});
+
+describe("Wave 30 (4): Standard-Tore & Dokumentation (O-2, O-3, W113, DSFA)", () => {
+  it("lässt alle Default-Schalter fail-closed bzw. auf gepinntem false", () => {
+    expect(ALTPLAN_UPLOAD_AN).toBe(false);
+    expect(istFailClosedOhneScannerAktiv({})).toBe(false);
+    expect(istErzwingeDsfaLokalAktiv({})).toBe(false);
+  });
+
+  it("dokumentiert O-2, O-3, W113-Env-Schalter und DSFA-Vorbehalt vollständig und link-hygienisch", () => {
+    const readme = pruefeMarkdownHygiene(PFADE.dokReadme);
+    for (const pflicht of [
+      "cvdupdate",
+      "PrivateMirror",
+      "DNSDatabaseInfo no",
+      "ScriptedUpdates no",
+      "sigtool --info",
+      "429 Too Many Requests",
+      "swapoff -a",
+      "fs.suid_dumpable = 0",
+      "ulimit -c 0",
+      "WP-48.9",
+      "RUN-DOK-LOKAL-DEPLOY-W113-2026-12-26.sh",
+      "CENTRIC_DOK_FAIL_CLOSED_SCANNER",
+      "CENTRIC_DOK_ERZWINGE_DSFA",
+      "CENTRIC_DOK_SCANNER_TIMEOUT_MS",
+      "CENTRIC_DOK_OCR_TIMEOUT_MS",
+      "ResetForm",
+      "GoTo3DView",
+    ]) {
+      expect(readme, `README.md fehlt: ${pflicht}`).toContain(pflicht);
+    }
+
+    const dsfa = pruefeMarkdownHygiene(PFADE.dsfa);
+    expect(dsfa).toContain("CENTRIC_DOK_FAIL_CLOSED_SCANNER");
+    expect(dsfa).toContain("CENTRIC_DOK_ERZWINGE_DSFA");
+    expect(dsfa).toContain("OCR_MAX_GLEICHZEITIG=1");
+    expect(dsfa).toContain("cvdupdate");
+    expect(dsfa).toMatch(/\[x\]\s+\*\*NICHT FREIGEGEBEN/);
+    expect(dsfa).toMatch(/\[\s\]\s+\*\*FREIGEGEBEN UNTER AUFLAGEN/);
+  });
+});

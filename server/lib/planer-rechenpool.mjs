@@ -605,9 +605,11 @@ export function rechenpoolErzeugen(einst = {}) {
       const wirkung = planwirkungForm(e.wirkung);
       if (!wirkung) return { ok: false, code: C.ungueltig, grund: "wirkung" };
       aufraeumen();
-      /* C1: Größe der Kopie VOR dem Kopieren schätzen (obere Schranke, höchstens O(Grenze)); passt sie nicht in den Rest der Bytegrenze der
-         Warteschlange, wird unten abgewiesen (nach dem Teilen eines laufenden gleichen Auftrags, der keine Kopie braucht). */
+      /* C1: Größe der Kopie VOR dem Kopieren schätzen (obere Schranke, höchstens O(Grenze)). Ein einzelner Bestand über der ganzen
+         Bytegrenze wird sofort vor structuredClone/vorschlagBasis abgewiesen (DoS-/Speicherschutz); kumulatives Überlaufen erst nach
+         Wiederverwendung laufender gleicher Aufträge. */
       const bestandByte = ergebnisGroesse(e.bestand, G.warteschlangeMb * 1048576);
+      if (bestandByte === Infinity) { zaehler.abgelehnt++; zaehler.abgelehntSpeicher++; return { ok: false, code: C.ausgelastet, grund: "speicher" }; }
       let kopie;
       try { kopie = structuredClone(e.bestand); } catch { return { ok: false, code: C.ungueltig, grund: "bestand" }; }
       const basis = vorschlagBasis(kopie, e.ym);
@@ -626,7 +628,7 @@ export function rechenpoolErzeugen(einst = {}) {
       const grund = akt.length >= G.warteschlange ? "gesamt" : akt.filter((a) => a.raumKey === rk).length >= G.jeRaum ? "raum"
         : akt.filter((a) => a.mandantKey === mk).length >= G.jeMandant ? "mandant"
           : akt.filter((a) => a.besitzKey === bk).length >= G.jeBesitzer ? "besitzer"
-            : bestandByte === Infinity || warteByte() + bestandByte > G.warteschlangeMb * 1048576 ? "speicher" : null;
+            : warteByte() + bestandByte > G.warteschlangeMb * 1048576 ? "speicher" : null;
       if (grund) { zaehler.abgelehnt++; if (grund === "speicher") zaehler.abgelehntSpeicher++; return { ok: false, code: C.ausgelastet, grund }; }
       const prioritaet = e.prioritaet === "auto" ? "auto" : "interaktiv";
       const a = {

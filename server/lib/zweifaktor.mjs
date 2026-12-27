@@ -152,15 +152,17 @@ export function otpauthAdresse(geheimnisB32, konto, aussteller = "CENTRIC") {
    Verschlüsselung in der Ablage
    -------------------------------------------------------------------------- */
 
+const pfefferGesetzt = (p = process.env.CENTRIC_PFEFFER) => typeof p === "string" && p.trim().length > 0;
+
 /** @returns {Buffer|null} */
 function schluesselAusPfeffer() {
   const p = process.env.CENTRIC_PFEFFER;
-  if (!p) return null;
+  if (!pfefferGesetzt(p)) return null;
   return Buffer.from(hkdfSync("sha256", Buffer.from(p), Buffer.from("centric-zweifaktor"),
     Buffer.from("totp-geheimnis-v1"), 32));
 }
 
-export const zweifaktorMoeglich = () => !!process.env.CENTRIC_PFEFFER;
+export const zweifaktorMoeglich = () => pfefferGesetzt();
 
 /* Fassung 2 bindet die Kapsel an ihre id (GCM mit AAD = id): Eine Kapsel,
    die jemand mit Schreibzugriff auf die Ablage unter eine andere id
@@ -213,7 +215,7 @@ const normieren = (code) => String(code || "").toUpperCase().replace(/[^A-Z0-9]/
 /** HMAC mit dem Pfeffer — ohne Pfeffer kein Wert, also auch kein Treffer. */
 function codeHashV1(code) {
   const p = process.env.CENTRIC_PFEFFER;
-  if (!p) return null;
+  if (!pfefferGesetzt(p)) return null;
   return createHmac("sha256", p).update(`wiederherstellung:${normieren(code)}`).digest("hex");
 }
 
@@ -262,7 +264,7 @@ export function wiederherstellungZerlegen(code) {
 /** Eigener Schlüssel aus dem Pfeffer (HKDF), getrennt vom TOTP-Schlüssel. */
 function whSchluessel() {
   const p = process.env.CENTRIC_PFEFFER;
-  if (!p) return null;
+  if (!pfefferGesetzt(p)) return null;
   return Buffer.from(hkdfSync("sha256", Buffer.from(p), Buffer.from("centric-zweifaktor"),
     Buffer.from("wiederherstellung-v2"), 32));
 }

@@ -37,6 +37,12 @@ export const GEMINI_ENV_NAMEN = Object.freeze({
   fensterBudgetEuro: "CENTRIC_KI_FENSTER_BUDGET_EURO",
 });
 
+export const GEMINI_SCHLUESSEL_STATUS = Object.freeze([
+  "vorgesehen",
+  "hinterlegt",
+  "authentifiziert",
+]);
+
 const STANDARD_VERTEX_BASIS = "https://europe-west3-aiplatform.googleapis.com/v1";
 const STANDARD_DEV_BASIS = "https://generativelanguage.googleapis.com/v1beta";
 const VERTEX_OAUTH_TOKEN_URI = ["https://oauth2", "googleapis.com"].join(".") + "/token";
@@ -282,7 +288,11 @@ export function endpunktAusEnv(env, jetzt = Date.now) {
   const avvDatum = String(eigen(env, GEMINI_ENV_NAMEN.avvDatum) || "").trim();
   const liveAktiv = eigen(env, GEMINI_ENV_NAMEN.liveSchalter) === "ja";
   const schluessel = eigen(env, GEMINI_ENV_NAMEN.schluessel);
+  const schluesselGesetzt = schluessel !== undefined && schluessel !== null
+    && (typeof schluessel !== "string" || schluessel.trim() !== "");
   const schluesselOk = schluesselWertOk(schluessel, protokoll);
+  const schluesselStatus = schluesselOk ? "hinterlegt" : "vorgesehen";
+  const schluesselFormatFehler = schluesselGesetzt && !schluesselOk;
   const urlOk = basisUrlPruefen(basisUrl).ok;
   const vertexOk = protokoll !== "vertex_gemini" || (/^[a-z][a-z0-9-]{4,62}$/.test(projekt) && /^[a-z0-9-]{2,32}$/.test(region));
   let jetztMs;
@@ -311,6 +321,10 @@ export function endpunktAusEnv(env, jetzt = Date.now) {
     avvDatum,
     liveAktiv,
     schluesselOk,
+    schluesselStatus,
+    schluesselFormatFehler,
+    authentifiziert: false,
+    authentifizierungStatus: "nicht_geprueft",
     urlOk,
     vertexOk,
     avvOk,
@@ -353,6 +367,10 @@ export function geminiLaufzeitStatus(env = {}, jetzt = Date.now) {
     klarnamenGesperrt: true,
     bereit: fehlend.length === 0,
     fehlend: Object.freeze(fehlend),
+    schluesselStatus: e.schluesselStatus,
+    schluesselFormatFehler: e.schluesselFormatFehler,
+    authentifiziert: e.authentifiziert,
+    authentifizierungStatus: e.authentifizierungStatus,
     modelle: Object.freeze({
       stufe1: stufeId(1),
       stufe2: stufeId(2),

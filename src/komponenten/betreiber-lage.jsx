@@ -31,7 +31,7 @@ export const pruefName = (k) => NAMEN[k] || k;
 
 const ART = { anmelden: "Anmeldung", demo: "Demo", einrichten: "Einrichtung", schreiben: "Speichern", zustellen: "Zustellung",
   sicherung: "Sicherung", zugaenge: "Zugänge", starten: "Selbststart", fehler: "Fehler", registrierung: "Registrierung",
-  verifizieren: "Bestätigung", kontakt: "Kontakt", lohnfreigabe: "Lohnfreigabe" };
+  verifizieren: "Bestätigung", kontakt: "Kontakt", lohnfreigabe: "Lohnfreigabe", info: "Altplan-Upload", ki: "KI-Gateway" };
 export const artName = (a) => ART[a] || a;
 
 export const TAGE = [["1", "Letzter Tag"], ["7", "Letzte 7 Tage"], ["30", "Letzte 30 Tage"]];
@@ -374,11 +374,66 @@ export function ZugangsinventurKarte({ inventur }) {
     </Card>);
 }
 
+/** Karte „Tarif-Durchsetzung (Shadow-Telemetrie)“ aus GET /lage.tarifShadow (fail-closed, PII-frei). */
+export function TarifShadowKarte({ shadow }) {
+  const gueltig = istObjekt(shadow)
+    && (shadow.durchsetzung === "aus" || shadow.durchsetzung === "protokoll" || shadow.durchsetzung === "strikt")
+    && typeof shadow.befundeImFenster === "boolean"
+    && ganzzahl(shadow.gesamt) !== null
+    && istObjekt(shadow.prozessZaehler)
+    && ganzzahl(shadow.prozessZaehler.gesamt) !== null;
+  const modusTon = gueltig ? (shadow.durchsetzung === "strikt" ? "ok" : shadow.durchsetzung === "aus" ? "warn" : undefined) : "warn";
+  const topListe = (arr, feld) => (Array.isArray(arr) ? arr : [])
+    .filter((x) => istObjekt(x) && typeof x[feld] === "string" && /^[A-Za-z0-9_:/-]{1,60}$/.test(x[feld]) && ganzzahl(x.anzahl) !== null)
+    .slice(0, 6)
+    .map((x) => `${x[feld]} (${zahl(x.anzahl)})`);
+  const nachFunktion = gueltig ? topListe(shadow.nachFunktion, "funktionsNr") : [];
+  const nachCode = gueltig ? topListe(shadow.nachCode, "code") : [];
+  const nachTarif = gueltig ? topListe(shadow.prozessZaehler.nachTarif, "tarif") : [];
+  const nachWeg = gueltig ? topListe(shadow.nachWeg, "weg") : [];
+
+  return (
+    <Card style={{ marginBottom: 20 }}>
+      <CardHead right={gueltig ? <Pill size="sm" tone={modusTon}>{`Modus ${shadow.durchsetzung}`}</Pill> : null}>
+        Tarif-Durchsetzung (Shadow)</CardHead>
+      {!gueltig ? (
+        <div style={zeile()} role="status">
+          <Pill size="sm" tone="warn">nicht lesbar</Pill>
+          <span style={{ color: C.dim }}>Tarif-Shadow-Daten nicht verfügbar.</span>
+        </div>
+      ) : (<>
+        <div style={zeile()} role="status">
+          <Pill size="sm" tone={shadow.befundeImFenster ? "warn" : "ok"}>
+            {shadow.befundeImFenster ? "Befunde offen" : "0 Befunde"}
+          </Pill>
+          <span style={{ color: C.dim, ...NUM }}>
+            {`Protokollfenster: ${zahl(shadow.gesamt)}, seit Neustart: ${zahl(shadow.prozessZaehler.gesamt)}`}
+          </span>
+          {typeof shadow.letztesEreignis === "string" && shadow.letztesEreignis && (
+            <span style={{ color: C.dimmer }}>{`Zuletzt ${zeitText(shadow.letztesEreignis)}`}</span>
+          )}
+        </div>
+        {(nachFunktion.length > 0 || nachCode.length > 0 || nachTarif.length > 0 || nachWeg.length > 0) && (
+          <div style={{ ...zeile(), color: C.dim, ...NUM }}>
+            {nachFunktion.length > 0 && <span>{`Funktionen: ${nachFunktion.join(", ")}`}</span>}
+            {nachCode.length > 0 && <span>{`Codes: ${nachCode.join(", ")}`}</span>}
+            {nachTarif.length > 0 && <span>{`Tarife (Prozess): ${nachTarif.join(", ")}`}</span>}
+            {nachWeg.length > 0 && <span>{`Pfade: ${nachWeg.join(", ")}`}</span>}
+          </div>
+        )}
+      </>)}
+      <div style={{ ...zeile(), color: C.dim }}>
+        Aggregiert ohne Personen- oder Mandantenbezug. Lese-Pfade erscheinen nicht im dauerhaften Protokoll; der Prozesszähler gilt seit dem letzten Neustart.
+      </div>
+    </Card>);
+}
+
 /** Zusammenfassung der Lage-Karten aus GET /lage (ohne Zustand, prüfbar ohne Server). */
 export function BetreiberLageInhalt({ d, tage, art, ausgang, setze, laeuft }) {
   return (<>
     <RegistrierungKarte eintraege={d && d.registrierung} />
     <ZugangsinventurKarte inventur={d && d.zugangsinventur} />
+    <TarifShadowKarte shadow={d && d.tarifShadow} />
     <ProtokollInhalt d={d} tage={tage} art={art} ausgang={ausgang} setze={setze} laeuft={laeuft} />
   </>);
 }

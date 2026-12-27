@@ -22,10 +22,42 @@
    ========================================================================== */
 import { kanonischerStatus, regelWirkung, zeitpunktIso } from "./regelstatus.mjs";
 import { istBetreuungsQualifikation } from "./modul-pflegequal.mjs";
+import {
+  PEBEM_QUELLEN_STAND,
+  PEBEM_EPISTEMISCHE_MARKER,
+  PEBEM_BUNDESLAND_CODES,
+  PEBEM_RECHTSQUELLEN_2026_2027,
+  PEBEM_QUALIFIKATIONSSTUFEN,
+  PEBEM_BUNDESANHALTSWERTE_S113C,
+  PEBEM_S113C_ABSATZ_UEBERSICHT,
+  PEBEM_S43B_ABGRENZUNG,
+  PEBEM_AMBULANT_FN12_ABGRENZUNG,
+  PEBEM_BUNDESLAENDER_LRV_STATUS,
+  PEBEM_BUNDESVERSIONEN_2026_2027,
+  PEBEM_INACCESSIBLE_DOKUMENTE,
+  PEBEM_BETREIBERPAKET_OFFEN,
+} from "./tarifdaten/pflege-pebem-quellen-2026-2027.mjs";
+
+export {
+  PEBEM_QUELLEN_STAND,
+  PEBEM_EPISTEMISCHE_MARKER,
+  PEBEM_BUNDESLAND_CODES,
+  PEBEM_RECHTSQUELLEN_2026_2027,
+  PEBEM_QUALIFIKATIONSSTUFEN,
+  PEBEM_BUNDESANHALTSWERTE_S113C,
+  PEBEM_S113C_ABSATZ_UEBERSICHT,
+  PEBEM_S43B_ABGRENZUNG,
+  PEBEM_AMBULANT_FN12_ABGRENZUNG,
+  PEBEM_BUNDESLAENDER_LRV_STATUS,
+  PEBEM_BUNDESVERSIONEN_2026_2027,
+  PEBEM_INACCESSIBLE_DOKUMENTE,
+  PEBEM_BETREIBERPAKET_OFFEN,
+};
 
 export const PEBEM_VERSORGUNGSFORMEN = Object.freeze(["vollstationaer", "ambulant"]);
 export const PEBEM_PFLEGEGRADE = Object.freeze(["pg1", "pg2", "pg3", "pg4", "pg5"]);
 export const PEBEM_STAND_WARN_TAGE = 365;
+const ERLAUBTE_QUALIFIKATIONSSTUFEN = new Set(Object.keys(PEBEM_QUALIFIKATIONSSTUFEN));
 
 const UNSICHERE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 const ERLAUBTE_PRUEFSTATUS = new Set(["geprueft", "vorlaeufig", "zurueckgezogen"]);
@@ -140,6 +172,32 @@ export function pruefePebemFassung(fassung, { heute } = {}) {
         }
         if (typeof v !== "number" || !Number.isFinite(v) || v < 0) {
           fehler.push(`anhaltswerte.${k} muss eine nicht-negative, endliche Zahl sein.`);
+        }
+      }
+    }
+  }
+
+  if (fassung.anhaltswerteNachQualifikation !== null && fassung.anhaltswerteNachQualifikation !== undefined) {
+    if (!istObjekt(fassung.anhaltswerteNachQualifikation)) {
+      fehler.push("anhaltswerteNachQualifikation muss null oder ein Objekt nach Qualifikationsstufe sein.");
+    } else {
+      for (const [stufe, pgMap] of Object.entries(fassung.anhaltswerteNachQualifikation)) {
+        if (!voll(stufe) || UNSICHERE_SCHLUESSEL.has(stufe) || !ERLAUBTE_QUALIFIKATIONSSTUFEN.has(stufe)) {
+          fehler.push(`anhaltswerteNachQualifikation enthält eine unzulässige Qualifikationsstufe „${stufe.slice(0, 40)}“.`);
+          continue;
+        }
+        if (!istObjekt(pgMap)) {
+          fehler.push(`anhaltswerteNachQualifikation.${stufe} muss ein Objekt mit nicht-negativen Zahlen je Pflegegrad sein.`);
+          continue;
+        }
+        for (const [pgKey, val] of Object.entries(pgMap)) {
+          if (!voll(pgKey) || UNSICHERE_SCHLUESSEL.has(pgKey) || !PEBEM_PFLEGEGRADE.includes(pgKey)) {
+            fehler.push(`anhaltswerteNachQualifikation.${stufe} enthält einen ungültigen Pflegegrad-Schlüssel „${pgKey.slice(0, 40)}“.`);
+            continue;
+          }
+          if (typeof val !== "number" || !Number.isFinite(val) || val < 0) {
+            fehler.push(`anhaltswerteNachQualifikation.${stufe}.${pgKey} muss eine nicht-negative, endliche Zahl sein.`);
+          }
         }
       }
     }
@@ -298,6 +356,67 @@ const normalPflegegrad = (k) => {
 };
 
 /**
+ * Gemeinsame § 43b-Sperrprüfung für qualifikationenInZaehlung (inkl. Shadowing-
+ * und Objekt-Bypass-Abwehr). Liefert qMap und betreuungsIds zur Weiterprüfung.
+ * @param {any} qualifikationen
+ * @param {any} qualifikationenInZaehlung
+ * @param {string[]} fehler
+ */
+function pruefeBetreuungsSperreInZaehlung(qualifikationen, qualifikationenInZaehlung, fehler) {
+  if (qualifikationen !== undefined && qualifikationen !== null && !Array.isArray(qualifikationen)) {
+    fehler.push("qualifikationen muss eine Liste sein.");
+  }
+  const qListe = Array.isArray(qualifikationen) ? qualifikationen : [];
+  const qMap = new Map();
+  const betreuungsIds = new Set();
+  for (const q of qListe) {
+    if (!istObjekt(q) || !voll(q.id)) continue;
+    const qKey = q.id.trim();
+    const istBetr = istBetreuungsQualifikation(q);
+    if (istBetr) betreuungsIds.add(qKey);
+    if (!qMap.has(qKey) || istBetr) qMap.set(qKey, q);
+  }
+  if (qualifikationenInZaehlung !== undefined && qualifikationenInZaehlung !== null && !Array.isArray(qualifikationenInZaehlung)) {
+    fehler.push("qualifikationenInZaehlung muss eine Liste sein.");
+  }
+  const inZaehlung = Array.isArray(qualifikationenInZaehlung) ? qualifikationenInZaehlung : [];
+  for (const eintrag of inZaehlung) {
+    if (istObjekt(eintrag)) {
+      if (eintrag.id !== undefined && eintrag.id !== null && !voll(eintrag.id)) {
+        fehler.push("qualifikationenInZaehlung enthält einen ungültigen Eintrag.");
+        continue;
+      }
+      const qId = voll(eintrag.id) ? eintrag.id.trim() : null;
+      const qRef = qId ? qMap.get(qId) : null;
+      if (istBetreuungsQualifikation(eintrag)) {
+        fehler.push(`Betreuungsqualifikation „${String(eintrag.name || qId || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
+      } else if (qId && (betreuungsIds.has(qId) || (qRef && istBetreuungsQualifikation(qRef)))) {
+        fehler.push(`Betreuungsqualifikation „${String((qRef && qRef.name) || qId || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
+      } else if (qId && !qRef) {
+        fehler.push(`Unbekannte Qualifikations-ID „${qId.slice(0, 40)}“ in qualifikationenInZaehlung.`);
+      } else if (!qId && !voll(eintrag.name) && !voll(eintrag.grundlage) && !voll(eintrag.merkmal)) {
+        fehler.push("qualifikationenInZaehlung enthält einen ungültigen Eintrag.");
+      }
+      continue;
+    }
+    if (typeof eintrag !== "string" || !eintrag.trim()) {
+      fehler.push("qualifikationenInZaehlung enthält einen ungültigen Eintrag.");
+      continue;
+    }
+    const qKey = eintrag.trim();
+    const qObj = qMap.get(qKey);
+    if (!qObj) {
+      fehler.push(`Unbekannte Qualifikations-ID „${qKey.slice(0, 40)}“ in qualifikationenInZaehlung.`);
+      continue;
+    }
+    if (betreuungsIds.has(qKey) || istBetreuungsQualifikation(qObj)) {
+      fehler.push(`Betreuungsqualifikation „${String(qObj.name || qObj.id || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
+    }
+  }
+  return { qMap, betreuungsIds };
+}
+
+/**
  * Bewertet eine Pflegeeinheit nach § 113c SGB XI (PeBeM) rein hinweisgebend.
  * Niemals eine harte Besetzungssperre (`sperrt: false`).
  *
@@ -364,56 +483,7 @@ export function bewertePebemEinheit(einheit, {
   }
 
   // Betreuungskraft-Sperre (§ 43b SGB XI über istBetreuungsQualifikation aus modul-pflegequal.mjs) + unbekannte IDs abweisen
-  if (qualifikationen !== undefined && qualifikationen !== null && !Array.isArray(qualifikationen)) {
-    fehler.push("qualifikationen muss eine Liste sein.");
-  }
-  const qListe = Array.isArray(qualifikationen) ? qualifikationen : [];
-  const qMap = new Map();
-  const betreuungsIds = new Set();
-  for (const q of qListe) {
-    if (!istObjekt(q) || !voll(q.id)) continue;
-    const qKey = q.id.trim();
-    const istBetr = istBetreuungsQualifikation(q);
-    if (istBetr) betreuungsIds.add(qKey);
-    if (!qMap.has(qKey) || istBetr) qMap.set(qKey, q);
-  }
-  if (einheit.qualifikationenInZaehlung !== undefined && einheit.qualifikationenInZaehlung !== null && !Array.isArray(einheit.qualifikationenInZaehlung)) {
-    fehler.push("qualifikationenInZaehlung muss eine Liste sein.");
-  }
-  const inZaehlung = Array.isArray(einheit.qualifikationenInZaehlung) ? einheit.qualifikationenInZaehlung : [];
-  for (const eintrag of inZaehlung) {
-    if (istObjekt(eintrag)) {
-      if (eintrag.id !== undefined && eintrag.id !== null && !voll(eintrag.id)) {
-        fehler.push("qualifikationenInZaehlung enthält einen ungültigen Eintrag.");
-        continue;
-      }
-      const qId = voll(eintrag.id) ? eintrag.id.trim() : null;
-      const qRef = qId ? qMap.get(qId) : null;
-      if (istBetreuungsQualifikation(eintrag)) {
-        fehler.push(`Betreuungsqualifikation „${String(eintrag.name || qId || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
-      } else if (qId && (betreuungsIds.has(qId) || (qRef && istBetreuungsQualifikation(qRef)))) {
-        fehler.push(`Betreuungsqualifikation „${String((qRef && qRef.name) || qId || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
-      } else if (qId && !qRef) {
-        fehler.push(`Unbekannte Qualifikations-ID „${qId.slice(0, 40)}“ in qualifikationenInZaehlung.`);
-      } else if (!qId && !voll(eintrag.name) && !voll(eintrag.grundlage) && !voll(eintrag.merkmal)) {
-        fehler.push("qualifikationenInZaehlung enthält einen ungültigen Eintrag.");
-      }
-      continue;
-    }
-    if (typeof eintrag !== "string" || !eintrag.trim()) {
-      fehler.push("qualifikationenInZaehlung enthält einen ungültigen Eintrag.");
-      continue;
-    }
-    const qKey = eintrag.trim();
-    const qObj = qMap.get(qKey);
-    if (!qObj) {
-      fehler.push(`Unbekannte Qualifikations-ID „${qKey.slice(0, 40)}“ in qualifikationenInZaehlung.`);
-      continue;
-    }
-    if (betreuungsIds.has(qKey) || istBetreuungsQualifikation(qObj)) {
-      fehler.push(`Betreuungsqualifikation „${String(qObj.name || qObj.id || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
-    }
-  }
+  const { qMap, betreuungsIds } = pruefeBetreuungsSperreInZaehlung(qualifikationen, einheit.qualifikationenInZaehlung, fehler);
   if (pflegeNiveaus !== undefined && pflegeNiveaus !== null && !Array.isArray(pflegeNiveaus)) {
     fehler.push("pflegeNiveaus muss eine Liste sein.");
   }
@@ -580,5 +650,279 @@ export function bewertePebemEinheit(einheit, {
       zielErreicht,
       anhaltswerte: istObjekt(fassung.anhaltswerte) ? { ...fassung.anhaltswerte } : null,
     },
+  };
+}
+
+/**
+ * Normalisiert und prüft ein optionales Bundesland-Kürzel gegen die 16 Länder.
+ * @param {any} bundesland
+ * @param {string[]} fehler
+ */
+function bundeslandPruefen(bundesland, fehler) {
+  if (bundesland === null || bundesland === undefined) return null;
+  if (typeof bundesland !== "string") {
+    fehler.push("bundesland muss ein zweistelliges Länderkürzel oder null sein.");
+    return undefined;
+  }
+  const code = bundesland.trim().toUpperCase();
+  if (!Object.prototype.hasOwnProperty.call(PEBEM_BUNDESLAENDER_LRV_STATUS, code)) {
+    fehler.push(`Unbekanntes Bundesland-Kürzel „${bundesland.slice(0, 20)}“.`);
+    return undefined;
+  }
+  return code;
+}
+
+/**
+ * Wählt die zeitlich passende bundesrechtliche § 113c-Referenzfassung (2026→2027).
+ * Landesrahmenverträge (§ 75 Abs. 1 i. V. m. § 113c Abs. 5 SGB XI) bleiben strikt
+ * offen (`landesrahmenvertragOffen: true`, keine erfundenen Länderwerte).
+ * Niemals eine harte Besetzungssperre (`sperrt: false`).
+ *
+ * @param {string} stichtag JJJJ-MM-TT
+ * @param {{ bundesland?: string | null }} [opt]
+ */
+export function waehlePebemBundesfassung(stichtag, { bundesland = null } = {}) {
+  const fehler = [];
+  if (!tagGueltig(stichtag)) fehler.push("stichtag ist kein gültiges Datum (JJJJ-MM-TT).");
+  const landCode = bundeslandPruefen(bundesland, fehler);
+  if (fehler.length > 0) {
+    return {
+      ok: false,
+      anwendbar: false,
+      fehler,
+      fassung: null,
+      landesrahmenvertrag: null,
+      landesrahmenvertragOffen: true,
+      sperrt: false,
+    };
+  }
+  const landesrahmenvertrag = landCode ? PEBEM_BUNDESLAENDER_LRV_STATUS[landCode] : null;
+  const fassung = PEBEM_BUNDESVERSIONEN_2026_2027.find((v) =>
+    v.gueltigVon <= stichtag && (v.gueltigBis === null || stichtag <= v.gueltigBis)) || null;
+  if (!fassung) {
+    return {
+      ok: true,
+      anwendbar: false,
+      grund: `Kein 2026/2027-Bundesquellenpaket für Stichtag ${stichtag} hinterlegt (verfügbar ab 2026-01-01).`,
+      fassung: null,
+      landesrahmenvertrag,
+      landesrahmenvertragOffen: true,
+      sperrt: false,
+    };
+  }
+  return {
+    ok: true,
+    anwendbar: true,
+    fassung,
+    uebergangAbs3Aktiv: fassung.uebergangAbs3Aktiv,
+    pflegefachassistenzGesetzAktiv: fassung.pflegefachassistenzGesetzAktiv,
+    ausbildungsfristAbs3Bis: fassung.ausbildungsfristAbs3Bis,
+    landesrahmenvertrag,
+    landesrahmenvertragOffen: true,
+    pruefstatus: fassung.pruefstatus,
+    wirkung: regelWirkung(fassung.pruefstatus),
+    sperrt: false,
+  };
+}
+
+const rundeVzae4 = (x) => {
+  const r = Math.round((x + Number.EPSILON) * 10000) / 10000;
+  return r === 0 ? 0 : r;
+};
+
+/**
+ * Berechnet die bundesrechtlichen Personalanhaltswerte (VZÄ-OBERGRENZEN) nach
+ * § 113c Abs. 1 Nr. 1–3 SGB XI für eine vollstationäre Pflegeeinheit.
+ *
+ * Grundsätze:
+ *   - Strikte Versorgungstrennung (FN-12): nur "vollstationaer" berechenbar.
+ *   - Strikte Trennung von § 43b SGB XI: Betreuungskräfte werden abgewiesen,
+ *     wenn sie in qualifikationenInZaehlung stehen, und separat in betreuungGetrennt
+ *     ausgewiesen.
+ *   - Ergebnis sind ausschließlich Obergrenzen für Pflegesatzvereinbarungen —
+ *     KEINE Mindestpersonalausstattung und KEINE verbindliche Mindest-Fachkraftquote.
+ *   - Niemals eine harte Besetzungssperre (`sperrt: false`).
+ *
+ * @param {Record<string, number> | null | undefined} bewohnerNachPflegegrad
+ * @param {{ stichtag?: string | null, versorgungsform?: string | null, bundesland?: string | null, betreuung?: number | null, qualifikationen?: any[], qualifikationenInZaehlung?: any[] }} [opt]
+ */
+export function berechnePebemObergrenzenS113c(bewohnerNachPflegegrad, {
+  stichtag = null,
+  versorgungsform = "vollstationaer",
+  bundesland = null,
+  betreuung = null,
+  qualifikationen = [],
+  qualifikationenInZaehlung = [],
+} = {}) {
+  const warnungen = [];
+  const fehler = [];
+
+  if (versorgungsform !== "vollstationaer") {
+    const grund = versorgungsform === "ambulant"
+      ? "Ambulante Versorgung ist von § 113c SGB XI (vollstationäre PeBeM) getrennt — maßgeblich ist der jeweilige Landesrahmenvertrag (FN-12)."
+      : (versorgungsform === "teilstationaer" || versorgungsform === "tagespflege" || versorgungsform === "nachtpflege")
+        ? `Versorgungsform „${versorgungsform}“ unterliegt nicht den vollstationären Obergrenzen nach § 113c Abs. 1 SGB XI — getrennt bewerten (FN-12).`
+        : (versorgungsform === "gemischt" || versorgungsform === "beides")
+          ? "Gemischte Versorgungsformen dürfen nicht vermischt werden — bitte vollstationär und ambulant getrennt erfassen (Landesrahmenvertrag FN-12)."
+          : "Versorgungsform fehlt oder ist unbekannt — keine Vermischung mit vollstationärer Bemessung (Landesrahmenvertrag FN-12).";
+    return {
+      ok: true,
+      zustand: "nicht_anwendbar",
+      stufe: "hinweis",
+      versorgungsform: typeof versorgungsform === "string" ? versorgungsform : null,
+      grund,
+      obergrenzen: null,
+      landesrahmenvertragOffen: true,
+      mindestPersonalausstattung: null,
+      pruefstatus: "vorlaeufig",
+      wirkung: "hinweis",
+      sperrt: false,
+      fehler: [],
+      warnungen: [grund],
+    };
+  }
+
+  let bundesAuswahl = null;
+  if (stichtag !== null && stichtag !== undefined) {
+    bundesAuswahl = waehlePebemBundesfassung(stichtag, { bundesland });
+    if (!bundesAuswahl.ok) fehler.push(...bundesAuswahl.fehler);
+    else if (!bundesAuswahl.anwendbar) warnungen.push(bundesAuswahl.grund);
+  } else {
+    bundeslandPruefen(bundesland, fehler);
+    warnungen.push("Kein Stichtag übergeben — Übergangsstatus 2026→2027 (§ 113c Abs. 3 SGB XI / PflFAssG) nicht zeitlich aufgelöst.");
+  }
+
+  const landCode = (bundesland !== null && bundesland !== undefined && typeof bundesland === "string")
+    ? bundesland.trim().toUpperCase()
+    : null;
+  const landesrahmenvertrag = (landCode && Object.prototype.hasOwnProperty.call(PEBEM_BUNDESLAENDER_LRV_STATUS, landCode))
+    ? PEBEM_BUNDESLAENDER_LRV_STATUS[landCode]
+    : null;
+  warnungen.push(landesrahmenvertrag
+    ? landesrahmenvertrag.hinweis
+    : "Landesrahmenvertrag (§ 75 Abs. 1 i. V. m. § 113c Abs. 5 SGB XI) nicht hinterlegt — Obergrenzen sind keine Mindestpersonalausstattung.");
+
+  // § 43b SGB XI Sperre in qualifikationenInZaehlung
+  pruefeBetreuungsSperreInZaehlung(qualifikationen, qualifikationenInZaehlung, fehler);
+
+  const betreuungGetrennt = zahlPruefen(betreuung, "betreuung", fehler);
+
+  const erfasst = new Map();
+  const fehlendeGrade = [];
+  if (!istObjekt(bewohnerNachPflegegrad)) {
+    fehler.push("bewohnerNachPflegegrad muss ein Objekt (pg1–pg5) sein.");
+  } else {
+    for (const [k, v] of Object.entries(bewohnerNachPflegegrad)) {
+      const nk = normalPflegegrad(k);
+      if (!nk) {
+        fehler.push(`Unbekannter Pflegegrad-Schlüssel „${k}“ (erwartet pg1–pg5).`);
+        continue;
+      }
+      if (erfasst.has(nk)) {
+        fehler.push(`Doppelter Pflegegrad-Schlüssel für „${nk}“ (z. B. pg1 und 1 zugleich).`);
+        continue;
+      }
+      const n = zahlPruefen(v, `bewohnerNachPflegegrad.${k}`, fehler);
+      if (typeof n === "number") erfasst.set(nk, n);
+    }
+    for (const pg of PEBEM_PFLEGEGRADE) {
+      if (!erfasst.has(pg)) fehlendeGrade.push(pg);
+    }
+  }
+
+  const summeBewohner = [...erfasst.values()].reduce((a, b) => a + b, 0);
+  if (!Number.isFinite(summeBewohner) || summeBewohner > 1e11) {
+    fehler.push("bewohnerNachPflegegrad: Summe läuft über (nicht endlich oder unplausibel groß).");
+  }
+
+  const fassung = bundesAuswahl && bundesAuswahl.fassung ? bundesAuswahl.fassung : null;
+  if (fehler.length > 0) {
+    return {
+      ok: false,
+      zustand: "ungueltig",
+      stufe: "achtung",
+      versorgungsform,
+      pebemVersion: fassung ? fassung.version : null,
+      quellenUrl: PEBEM_BUNDESANHALTSWERTE_S113C.quellenUrl,
+      landesrahmenvertrag,
+      landesrahmenvertragOffen: true,
+      mindestPersonalausstattung: null,
+      pruefstatus: "vorlaeufig",
+      wirkung: "hinweis",
+      sperrt: false,
+      fehler,
+      warnungen,
+      obergrenzen: null,
+    };
+  }
+
+  if (fehlendeGrade.length > 0) {
+    warnungen.push(`Fehlende Pflegegrad-Angaben: ${fehlendeGrade.join(", ")} (mit 0 angesetzt).`);
+  }
+
+  const werte = PEBEM_BUNDESANHALTSWERTE_S113C;
+  let hk = 0;
+  let ass = 0;
+  let fk = 0;
+  const jePflegegrad = {};
+  for (const pg of PEBEM_PFLEGEGRADE) {
+    const anzahl = erfasst.has(pg) ? erfasst.get(pg) : 0;
+    const pHk = anzahl * werte.hilfskraftOhneAusbildung[pg];
+    const pAss = anzahl * werte.assistenzMinEinJahr[pg];
+    const pFk = anzahl * werte.fachkraft[pg];
+    const pGes = pHk + pAss + pFk;
+    hk += pHk;
+    ass += pAss;
+    fk += pFk;
+    jePflegegrad[pg] = Object.freeze({
+      bewohner: anzahl,
+      hilfskraftOhneAusbildung: rundeVzae4(pHk),
+      assistenzMinEinJahr: rundeVzae4(pAss),
+      fachkraft: rundeVzae4(pFk),
+      gesamt: rundeVzae4(pGes),
+    });
+  }
+
+  const gesamtRoh = hk + ass + fk;
+  const hkR = rundeVzae4(hk);
+  const assR = rundeVzae4(ass);
+  const fkR = rundeVzae4(fk);
+  const gesamtR = rundeVzae4(gesamtRoh);
+  const fkAnteil = gesamtRoh > 0 ? rundeVzae4(fk / gesamtRoh) : null;
+
+  return {
+    ok: true,
+    zustand: "vorlaeufig",
+    stufe: "hinweis",
+    versorgungsform,
+    pebemVersion: fassung ? fassung.version : "113c-abs1-matrix",
+    stand: fassung ? fassung.stand : PEBEM_QUELLEN_STAND,
+    quelle: fassung ? fassung.quelle : werte.rechtsgrundlage,
+    fundstelle: fassung ? fassung.fundstelle : "§ 113c Abs. 1 Nr. 1–3 SGB XI",
+    quellenUrl: werte.quellenUrl,
+    epistemischerStatus: werte.epistemischerStatus,
+    rechtscharakter: werte.rechtscharakter,
+    uebergangAbs3Aktiv: fassung ? fassung.uebergangAbs3Aktiv : null,
+    pflegefachassistenzGesetzAktiv: fassung ? fassung.pflegefachassistenzGesetzAktiv : null,
+    pruefstatus: "vorlaeufig",
+    wirkung: "hinweis",
+    sperrt: false,
+    landesrahmenvertrag,
+    landesrahmenvertragOffen: true,
+    mindestPersonalausstattung: null,
+    fehlendeGrade,
+    fehler: [],
+    warnungen,
+    obergrenzen: Object.freeze({
+      bewohnerGesamt: summeBewohner === 0 ? 0 : summeBewohner,
+      hilfskraftOhneAusbildung: hkR,
+      assistenzMinEinJahr: assR,
+      fachkraft: fkR,
+      gesamt: gesamtR,
+      abgeleiteterFachkraftAnteilObergrenze: fkAnteil,
+      verbindlicheMindestQuote: false,
+      betreuungGetrennt: betreuungGetrennt ?? null,
+      jePflegegrad: Object.freeze(jePflegegrad),
+    }),
   };
 }

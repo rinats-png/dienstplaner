@@ -117,28 +117,34 @@ export function betriebMitHinweis(m, befunde, { heute, jetzt }) {
 /**
  * Der Lauf im täglichen Takt. Je Raum unter der Raumsperre streng lesen; geschrieben wird nur, wenn es etwas Neues zu
  * melden gibt. Ein unlesbarer oder gerade gesperrter Raum zählt als Fehler und hält die anderen nicht auf.
- * @param {any} store @param {{ jetzt?: Date }} [o]
- * @returns {Promise<{ raeume: number, gemeldet: number, fehler: number }>}
+ * @param {any} store @param {{ jetzt?: Date, abbruch?: () => boolean }} [o]
+ * @returns {Promise<{ raeume: number, gemeldet: number, fehler: number, abgebrochen?: boolean }>}
  */
-export async function altfehlerLauf(store, { jetzt = new Date() } = {}) {
+export async function altfehlerLauf(store, { jetzt = new Date(), abbruch = () => false } = {}) {
   const ergebnis = { raeume: 0, gemeldet: 0, fehler: 0 };
   if (!teilputInkrementellAn()) return ergebnis;
+  if (abbruch()) return { ...ergebnis, abgebrochen: true };
   const heute = betriebstag(jetzt);
   const raeume = (await store.list({ prefix: "kern:" })).blobs.map((b) => b.key.slice("kern:".length));
+  let abgebrochen = false;
   for (const raum of raeume) {
+    if (abbruch()) { abgebrochen = true; break; }
     try {
       await unterRaumsperre(raum, async () => {
+        if (abbruch()) { abgebrochen = true; return; }
         const mit = await bestandLesenStreng(store, raum);
         if (!mit || !mit.bestand || !Array.isArray(mit.bestand.mandanten)) return;
         ergebnis.raeume += 1;
         let neu = 0;
         const mandanten = [];
         for (const m of mit.bestand.mandanten) {
+          if (abbruch()) { abgebrochen = true; return; }
           const mitHinweis = betriebMitHinweis(m, await inHaeppchen(altfehlerSchritte(m, heute)), { heute, jetzt });
           if (mitHinweis) neu += 1;
           mandanten.push(mitHinweis || m);
         }
         if (!neu) return;
+        if (abbruch()) { abgebrochen = true; return; }
         const erg = await bestandSchreiben(store, raum, { ...mit.bestand, mandanten },
           { erwarteterStand: mit.stand, durch: "Hinweislauf Altfehler" });
         if (erg && erg.ok === false) { ergebnis.fehler += 1; return; }
@@ -146,5 +152,5 @@ export async function altfehlerLauf(store, { jetzt = new Date() } = {}) {
       });
     } catch { ergebnis.fehler += 1; }
   }
-  return ergebnis;
+  return abgebrochen ? { ...ergebnis, abgebrochen: true } : ergebnis;
 }

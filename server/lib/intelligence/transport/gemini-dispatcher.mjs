@@ -11,6 +11,7 @@
    ========================================================================== */
 
 import { STARTSTUFE, startstufe } from "../gateway/router.mjs";
+import { FUNKTIONS_TOKEN_LIMITS } from "../gateway/limits.mjs";
 import {
   GEMINI_FUNKTIONS_KATALOG_19,
   geminiLaufzeitStatus,
@@ -38,12 +39,15 @@ const tief = (o) => {
 export function geminiKatalogParitaetPruefen() {
   const funktionsEintraege = GEMINI_FUNKTIONS_KATALOG_19.filter((e) => e.code !== "GATEWAY");
   const katalogCodes = new Map();
+  const doppelteCodes = [];
   for (const e of funktionsEintraege) {
+    if (katalogCodes.has(e.code)) doppelteCodes.push(e.code);
     katalogCodes.set(e.code, e.stufe);
   }
   const routerCodes = Object.keys(STARTSTUFE);
   const fehlendImKatalog = routerCodes.filter((c) => !katalogCodes.has(c));
   const fehlendInStartstufe = [...katalogCodes.keys()].filter((c) => !Object.hasOwn(STARTSTUFE, c));
+  const fehlendInTokenLimits = routerCodes.filter((c) => !Object.hasOwn(FUNKTIONS_TOKEN_LIMITS, c));
   const stufenAbweichungen = [];
   for (const c of routerCodes) {
     if (katalogCodes.has(c) && katalogCodes.get(c) !== STARTSTUFE[c]) {
@@ -58,8 +62,10 @@ export function geminiKatalogParitaetPruefen() {
   const ok =
     anzahlGesamt === 19 &&
     anzahlFunktionen === 18 &&
+    doppelteCodes.length === 0 &&
     fehlendImKatalog.length === 0 &&
     fehlendInStartstufe.length === 0 &&
+    fehlendInTokenLimits.length === 0 &&
     stufenAbweichungen.length === 0 &&
     lokaleWegeAusgeschlossen;
 
@@ -67,8 +73,10 @@ export function geminiKatalogParitaetPruefen() {
     ok,
     anzahlGesamt,
     anzahlFunktionen,
+    doppelteCodes,
     fehlendImKatalog,
     fehlendInStartstufe,
+    fehlendInTokenLimits,
     stufenAbweichungen,
     lokaleWegeAusgeschlossen,
   });
@@ -126,6 +134,11 @@ export function geminiAktivierungsVorpruefung(env = {}) {
   if (!status.bereit) {
     hinweise.push(`Aktivierung noch gesperrt: ${status.fehlend.join(", ")}.`);
   }
+  if (status.schluesselStatus === "vorgesehen") {
+    hinweise.push("API-Schlüssel ist nur vorgesehen (noch nicht gültig hinterlegt; keine Authentifizierung erfolgt).");
+  } else if (!status.authentifiziert) {
+    hinweise.push("API-Schlüssel ist formal hinterlegt, aber offline nicht authentifiziert (kein bezahlter Aufruf erfolgt).");
+  }
   if (status.globalPseudonymisiertFreigegeben) {
     hinweise.push("gemini_generate läuft im Modus global_pseudonymisiert (0 Klarnamen; API-Call-Logging in Google AI Studio deaktivieren).");
   } else if (!status.euDatenresidenz) {
@@ -162,6 +175,9 @@ function dispatcherAusLaufzeit(laufzeit, env, jetzt) {
     return Object.freeze({
       bereit: Boolean(laufzeitAktiv && paritaet.ok),
       fehlend: gate.fehlend,
+      schluesselStatus: basisStatus.schluesselStatus,
+      authentifiziert: basisStatus.authentifiziert,
+      authentifizierungStatus: basisStatus.authentifizierungStatus,
       anbieter: basisStatus.anbieter,
       protokoll: basisStatus.protokoll,
       region: basisStatus.region,

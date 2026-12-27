@@ -682,8 +682,10 @@ describe("W13 §1: 19-Funktions-Katalog-Parität & 53 (gemini_generate) Fail-Clo
       ok: true,
       anzahlGesamt: 19,
       anzahlFunktionen: 18,
+      doppelteCodes: [],
       fehlendImKatalog: [],
       fehlendInStartstufe: [],
+      fehlendInTokenLimits: [],
       stufenAbweichungen: [],
       lokaleWegeAusgeschlossen: true,
     });

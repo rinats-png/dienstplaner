@@ -483,33 +483,40 @@ export const TESTANSPRUCH_MONATE = 12;
 
 /**
  * Abgelaufene Anspruchsvermerke zählen (Vorschau, zurückgehalten) oder löschen. Wirft nie; Fehler stehen im Vermerk.
- * @param {any} store @param {{jetzt: Date, loeschen: boolean, zurueckhalten?: boolean, vermerk: any}} o
+ * @param {any} store @param {{jetzt: Date, loeschen: boolean, zurueckhalten?: boolean, vermerk: any, abbruch?: () => boolean}} o
+ * @returns {Promise<boolean>} true, wenn kooperativ abgebrochen wurde
  */
-export async function testansprueche(store, { jetzt, loeschen, zurueckhalten = false, vermerk }) {
+export async function testansprueche(store, { jetzt, loeschen, zurueckhalten = false, vermerk, abbruch = () => false }) {
+  if (abbruch()) return true;
   const grenze = new Date(jetzt.getTime());
   grenze.setUTCMonth(grenze.getUTCMonth() - TESTANSPRUCH_MONATE);
   const fehler = (e) => vermerk.fehler.push({ raum: null, grund: `testanspruch: ${String((e && e.message) || e).slice(0, 160)}` });
   let schluessel;
   try { schluessel = (await store.list({ prefix: "testanspruch:" })).blobs.map((/** @type {any} */ b) => b.key); }
-  catch (e) { fehler(e); return; }
+  catch (e) { fehler(e); return false; }
   const abgelaufen = (v) => {
     const t = v && typeof v.zeit === "string" ? Date.parse(v.zeit) : NaN;
     return Number.isFinite(t) && t < grenze.getTime();
   };
   for (const k of schluessel) {
+    if (abbruch()) return true;
     try {
       if (!abgelaufen(await store.get(k, { type: "json" }))) continue;
       vermerk.testanspruchFaellig += 1;
       if (!loeschen) { if (zurueckhalten) vermerk.testanspruchZurueckgehalten += 1; continue; }
       /* Unter derselben Folge wie die Reservierung: erneut lesen, erst dann löschen. */
+      let abgebrochen = false;
       const weg = await nacheinander(k, async () => {
+        if (abbruch()) { abgebrochen = true; return false; }
         if (!abgelaufen(await store.get(k, { type: "json" }))) return false;
         await store.delete(k);
         return true;
       });
+      if (abgebrochen) return true;
       if (weg) vermerk.testanspruchGeloescht += 1;
     } catch (e) { fehler(e); }
   }
+  return false;
 }
 
 /**

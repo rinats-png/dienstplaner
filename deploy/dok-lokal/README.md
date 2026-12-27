@@ -85,6 +85,37 @@ Da `centric-dok-clamav` kein Netz nach außen besitzt (`dok-isoliert` mit `inter
    ```
 3. **Schreibgeschützte Einbindung (`:ro`):** [`../compose.dok-lokal.yml`](../compose.dok-lokal.yml) bindet `./clamav-db:/var/lib/clamav:ro` nur lesend ein. Fehlt beim Containerstart eine `.cvd`-/`cld`-Datei unter `/var/lib/clamav`, bricht `clamd-start.sh` sofort fail-closed mit Exit-Code `1` ab.
 
+### 3.1 Offizieller Offline-CVD-Spiegel- & Versorgungsplan (`O-3`)
+
+Grundlage sind die offiziellen ClamAV-Dokumentationen ([Private Mirror Setup](https://docs.clamav.net/appendix/CvdPrivateMirror.html), [Signature Database Updates](https://docs.clamav.net/manual/Usage/SignatureManagement.html)). Der Produktiv-Sidecar selbst führt **nie** `freshclam` aus und besitzt keinen Internetzugang (`dok-isoliert` mit `internal: true`).
+
+| Strategie | Werkzeug auf dem Update-Host | Dateitypen | Bandbreite & Eignung |
+|---|---|---|---|
+| **Variante A (empfohlen bei mehreren Hosts/VPS)** | `cvdupdate` (Python >= 3.6, offizielles ClamAV-Paket) | `.cvd` + inkrementelle `.cdiff`-Patches | Reproduziert die offizielle CDN-Struktur lokal hinter einem internen HTTP-Server; schützt vor `database.clamav.net`-Rate-Limits |
+| **Variante B (einfacher Einzel-Host-Spiegel)** | `freshclam` auf separatem Update-Host (`CompressLocalDatabase yes`) | Vollständige `.cvd`/`.cld`-Dateien (`main`, `daily`, `bytecode`) | Kein Patch-Mirror nötig; Clients prüfen per HTTP-Range-Request |
+| **Variante C (vollständig air-gapped)** | Manueller Transfer von einem geprüften Online-Host auf Staging-Verzeichnis | `main.cvd`, `daily.cvd`, `bytecode.cvd` | Höchste Netztrennung; erfordert manuellen/geplanten Prüf- und Rotationsprozess |
+
+**Konfigurations- und Rate-Limit-Vorgaben (offizielle ClamAV-Regeln):**
+
+- **Interne Clients mit `freshclam`** (nur falls künftig ein Update-Host nachgelagert wird, **niemals** im `clamav-lokal`-Sidecar): `PrivateMirror http://<interner-spiegel>` statt `DatabaseMirror`; in vollständig abgeschotteten Netzen zusätzlich `DNSDatabaseInfo no` (schaltet DNS-TXT-Abfragen ab und nutzt HTTP-Range-Requests) sowie bei Voll-DB-Spiegeln ohne `.cdiff` `ScriptedUpdates no`.
+- **CDN-Richtlinien (`database.clamav.net`):** HTTP `429 Too Many Requests` / `403 Forbidden` greifen bei zu häufigem Abruf (> 1×/Stunde), unkoordinierten Cloud-IPs oder End-of-Life-(EOL-)Versionen von ClamAV/`freshclam`. Ausnahmen auf dem öffentlichen CDN werden nicht gewährt; DNS-Prüfungen erfolgen über `current.cvd.clamav.net`.
+- **Kryptografische Integritätsprüfung & Frische (`O-3`):** Offizielle `.cvd`-Dateien sind digital signiert. Vor jeder Rotation im Staging-Verzeichnis:
+  ```bash
+  # 1. Kopf-, Signatur- und Altersprüfung (main, daily, bytecode)
+  for db in main daily bytecode; do
+    f="$(ls /pfad/staging/${db}.c[vl]d 2>/dev/null | head -n1)"
+    [ -f "$f" ] || { echo "FEHLER: ${db}.c[vl]d fehlt" >&2; exit 1; }
+    head -c 11 "$f" | grep -q '^ClamAV-VDB:'
+    sigtool --info "$f"
+  done
+  # 2. Ladeprobe gegen das Staging-Verzeichnis (ohne Sidecar zu beeinflussen)
+  clamscan --version -d /pfad/staging
+  # 3. Frischegrenze prüfen (Datei-mtime): daily älter als 7 Tage -> Rollout/Alarm auslösen
+  find /pfad/staging -maxdepth 1 -name 'daily.c[vl]d' -mtime +7 | grep -q . && echo "FEHLER: daily > 7 Tage" >&2
+  ```
+  *(Hinweis zur Altersprüfung: `find … -mtime +7` prüft nur die lokale Datei-Änderungszeit `mtime`, die beim Kopieren ohne `-p` zurückgesetzt werden kann; maßgeblich für das tatsächliche Signaturalter ist der von `sigtool --info "$f"` ausgegebene `Build time`-Zeitstempel aus dem signierten VDB-Header.)*
+- **Atomare Rotation & Überwachung:** Nach erfolgreicher Prüfung erfolgt der Wechsel atomar (wie oben via `clamav-db.neu` → `mv` → `docker restart centric-dok-clamav`, weil Bind-Mounts sonst auf das alte Inode zeigen). Nur die letzten 2 `clamav-db.alt-*`-Stände aufbewahren. Ein täglicher Host-Check überwacht das Alter von `daily.c[vl]d` (Warnung ab > 4 Tage, hartes Gate / Alarm ab > 7 Tage, übereinstimmend mit `CLAMAV_DB_MAX_ALTER_TAGE=7` in `RUN-DOK-LOKAL-DEPLOY-W113-2026-12-26.sh`).
+
 ---
 
 ## 4. Verifikationsschritte
@@ -95,8 +126,13 @@ Da `centric-dok-clamav` kein Netz nach außen besitzt (`dok-isoliert` mit `inter
 # 1. Compose-Isolationsinvarianten & dynamische EICAR-Ablehnung prüfen
 node werkzeug/dok-sidecar-pruefung.mjs --compose deploy/compose.dok-lokal.yml --overlay
 
-# 2. Dockerfile-, OCR-Server- & DSFA-Vertragstests ausführen
-npx vitest run --maxWorkers=1 pruefungen/surge-w39-dok-sidecar-docker.test.js
+# 2. Dockerfile-, OCR-Server-, P1-Schalter- & DSFA-Vertragstests ausführen
+npx vitest run --maxWorkers=1 \
+  pruefungen/surge-w39-dok-sidecar-docker.test.js \
+  pruefungen/prod37-dok-lokal-p1.test.js \
+  pruefungen/wave27-ops-dok-fixes.test.js \
+  pruefungen/wave28-altplan-ocr.test.js \
+  pruefungen/wave30-dok-ocr.test.js
 ```
 
 ### 4.2 Laufzeitprüfung auf einem freigegebenen Staging-/Zielhost mit Docker
@@ -116,3 +152,60 @@ docker inspect --format '{{.Name}} ro={{.HostConfig.ReadonlyRootfs}} caps={{.Hos
 Erwartetes Ergebnis:
 - `ro=true`, `caps=[ALL]`, `ports=map[]`, `health=healthy` für beide Container (`clamdscan --ping 1:1` bzw. `tesseract --list-langs` mit `deu`, `pdftotext` und `http://127.0.0.1:8080/health`).
 - `ALTPLAN_UPLOAD_AN` bleibt `false`; ohne explizite Freigabe liefert `POST /api/altplan-upload` weiterhin `404 UPLOAD_AUS`.
+
+---
+
+## 5. Host-Härtung & Read-Only-Container-Checkliste (`O-2`)
+
+> `memswap_limit == mem_limit` sperrt containerseitig zusätzlichen Swap, verhindert auf einem Linux-Host mit aktivem unverschlüsseltem Swap jedoch nicht, dass der Kernel flüchtige Seiten (`tmpfs`/Prozessspeicher) auslagert. Die folgenden Punkte sind **vor** jedem Echtdatenbetrieb auf dem Ziel-VPS zu prüfen und in der DSFA (`O-2`) zu dokumentieren:
+
+- [ ] **Swap deaktivieren oder verschlüsseln:** Status prüfen (`swapon --show`, `free -m`). Laut Host-Aufnahme (`W136`) war unverschlüsselter Swap vorbelastet (`385 MiB / 2047 MiB`). Entweder dauerhaft abschalten (`sudo swapoff -a` und Swap-Eintrag in `/etc/fstab` auskommentieren, sofern RAM-Puffer ausreicht) oder auf LUKS/`dm-crypt` mit ephemerem Zufallsschlüssel (`/dev/urandom`) umstellen.
+- [ ] **Core-Dumps systemweit und in Docker sperren:**
+  - Kernel (`sysctl`): `fs.suid_dumpable = 0` und `kernel.core_pattern = |/bin/false` persistent unter `/etc/sysctl.d/99-centric-coredump.conf` setzen (`sysctl --system`).
+  - PAM/Shell-Limits: `* hard core 0` und `* soft core 0` in `/etc/security/limits.d/99-centric-core.conf` (`ulimit -c 0`; Session-Prüfung: `ulimit -c` liefert `0`).
+  - Docker-Daemon (`/etc/docker/daemon.json`): `"default-ulimits": { "core": { "Name": "core", "Hard": 0, "Soft": 0 } }` sowie im systemd-Drop-in `LimitCORE=0`.
+  - Laufzeitprüfung: `docker exec centric-dok-ocr-lokal sh -c 'ulimit -c'` liefert `0`.
+- [ ] **Read-Only-Container & Isolation prüfen:**
+  - `ReadonlyRootfs == true`, `CapDrop == [ALL]`, `SecurityOpt` enthält `no-new-privileges:true`, `Ports == map[]` (0 Host-Ports), `User == 100:101` (`clamav`) bzw. `1000:1000` (`ocr-lokal`).
+  - Alle `tmpfs`-Mounts (`/tmp`, `/run/clamav`) tragen `noexec,nosuid,nodev`; `/var/lib/clamav` ist `:ro` eingebunden.
+  - `pids_limit: 64`, `mem_limit == memswap_limit` (`1536m` für `clamav`, `768m` für `ocr-lokal`), `OCR_MAX_GLEICHZEITIG=1`, `PDF_SEITEN_MAX=20`.
+  - Docker-Netz `dok-isoliert` hat `Internal == true`; Egress-Negativtest aus `centric-dok-ocr-lokal` (`wget -T 4 -qO- http://<externes-ziel>/` → Fehlschlag, automatisiert in `RUN-DOK-LOKAL-DEPLOY-W113-2026-12-26.sh`) ist `PASS`.
+  - `deploy/haertung-pruefen.py` gegen `centric-dp-web` und [`../haertung-soll.json`](../haertung-soll.json) nach Umschaltung `PASS`.
+- [ ] **`WP-48.9`-Ausschlussregel einhalten (OOM-Schutz):** `centric-dp-web` (`2048m`) + `clamav` (`1536m`) + `ocr-lokal` (`768m`) + `WP-48.9` (`3072m`) = `7424 MiB` Cgroup-Limits gegenüber ~`6188 MiB` verfügbarem VPS-RAM. `dok-lokal` darf **niemals** parallel zu `WP-48.9` laufen (`wp48_ausschluss_pruefen()` in `RUN-DOK-LOKAL-DEPLOY-W113-2026-12-26.sh` erzwingt Abbruch).
+- [ ] **RSS-Nachkontrolle beim Erststart:** `docker stats --no-stream centric-dok-clamav centric-dok-ocr-lokal`; bei `centric-dok-clamav` > `1305 MiB` (> 85 % von `1536m`) Speicherlimit vor Produktivnahme neu dimensionieren.
+
+---
+
+## 6. `RUN-DOK-LOKAL-DEPLOY-W113` & Umgebungsvariablen-Leitfaden (`PROD-37`)
+
+Das Rollout-Skript `RUN-DOK-LOKAL-DEPLOY-W113-2026-12-26.sh` (abgelegt außerhalb des öffentlichen Repositories im vertraulichen Betreiber-Protokollverzeichnis `PROTOKOLLE/`) läuft standardmäßig im **Trockenlauf** (keine Mutation, kein Docker, kein Netz) und erst mit `--ausfuehren` in den Phasen `pruefen` → `build` → `db` → `rollout` → `smoke` (`DSFA_E26_FREIGABE=ja` Pflicht für `rollout`).
+
+### 6.1 Umgebungsvariablen & Produktivempfehlung
+
+| Variable | Standard im Quellcode | Empfehlung gehärteter Betrieb | Wirkung & Hinweis |
+|---|---|---|---|
+| `ALTPLAN_UPLOAD_AN` *(Konstante)* | `false` *(unveränderlich)* | `false` *(nie ändern)* | Hartes externes Upload-Tor in [`../../server/funktionen/altplan-upload.mjs`](../../server/funktionen/altplan-upload.mjs); ohne `CENTRIC_ALTPLAN_UPLOAD_LOKAL=true` liefert jeder Endpunkt außer `/status` HTTP `404 UPLOAD_AUS`. |
+| `CENTRIC_ALTPLAN_UPLOAD_LOKAL` | nicht gesetzt (`false`) | Erst nach unterzeichneter `D-E26` auf `true` | Öffnet ausschließlich den lokalen 0-€-Verarbeitungsweg ohne externe Anbieter. |
+| `CENTRIC_DOK_FAIL_CLOSED_SCANNER` | **`false`** *(in Tests gepinnt)* | **`true`** | Erzwingt bei nicht erreichbarem/gestörtem ClamAV-Sidecar HTTP `503` (inkl. sofortiger Quarantäne-Löschung `bytes: null`) statt Rückfall auf `lokal_struktur`. **Standard bleibt `false`** (gepinnt durch `prod37-dok-lokal-p1.test.js` und [`../../docs/acc45/RELEASE-SCHALTER.json`](../../docs/acc45/RELEASE-SCHALTER.json)). |
+| `CENTRIC_DOK_ERZWINGE_DSFA` | **`false`** *(in Tests gepinnt)* | **`true`** *(solange keine Code-Freigabe `dsfaFreigabe=true` vorliegt)* | Sperrt auch den lokalen Modus fail-closed mit HTTP `503 UPLOAD_DSFA_AUSSTEHEND` vor Rumpflesung/Quarantäne, solange `dsfaFreigabe` im Code `false` ist. **Standard bleibt `false`** (gepinnt durch `prod37-dok-lokal-p1.test.js` und [`../../docs/acc45/RELEASE-SCHALTER.json`](../../docs/acc45/RELEASE-SCHALTER.json)). Hinweis: Ist dieser Schalter aktiv, schlagen Live-Upload-Smokes bewusst mit `503` fehl, bis Option A/B (vgl. `WP-E26` `O-5`) umgesetzt ist. |
+| `CENTRIC_DOK_SCANNER_TIMEOUT_MS` | `30000` (ms) | `30000` (ms) | Wanduhr-Frist für TCP-`zINSTREAM` (gültig `100..60000` ms), abgestimmt auf `CLAMD_CONF_ReadTimeout=30`. |
+| `CENTRIC_DOK_OCR_TIMEOUT_MS` | `30000` (ms) | `30000` (ms) | Wanduhr-Frist für `POST /ocr` (gültig `100..60000` ms), abgestimmt auf `OCR_TIMEOUT_MS=30000`. |
+| `CENTRIC_ALTPLAN_CLAMAV_HOST` / `_PORT` | nicht gesetzt / `3310` | `clamav` / `3310` *(durch Overlay)* | Strikte Hostname-Allowlist (`clamav`, `centric-dok-clamav`, `127.0.0.1`, `localhost`). |
+| `CENTRIC_ALTPLAN_OCR_URL` | nicht gesetzt | `http://ocr-lokal:8080/ocr` *(durch Overlay)* | Strikte URL-Allowlist ohne Credentials, Query, Hash, `%`-Encoding oder Redirects. |
+| `CLAMAV_DIGEST` / `OCR_LOKAL_DIGEST` | Pflicht im Overlay | Gepinnte `sha256:...`-Digests | Kein Tag, kein `:latest`, `pull_policy: never`. |
+
+Alle oben genannten Runtime-Variablen sind in [`../haertung-soll.json`](../haertung-soll.json) freigegeben. Bei einem Rollback über `rueckbau()` wird `CENTRIC_ALTPLAN_UPLOAD_LOKAL=false` gesetzt, `CENTRIC_ALTPLAN_CLAMAV_*` sowie `CENTRIC_ALTPLAN_OCR_URL` werden aus `.env` entfernt und `centric-dp-web` ohne Overlay und ohne `dok-isoliert` neu erzeugt.
+
+---
+
+## 7. Quarantäne, PDF-Aktivinhalt-Sperre, EXIF-Bereinigung & Schwärzung
+
+| Schutzebene | Modul / Datei | Garantierter Vertrag |
+|---|---|---|
+| **In-Memory-Quarantäne & Zustandsautomat** | [`../../server/lib/intelligence/quarantaene/speicher.mjs`](../../server/lib/intelligence/quarantaene/speicher.mjs), [`../../server/lib/intelligence/upload/dienst.mjs`](../../server/lib/intelligence/upload/dienst.mjs) | Flüchtiger Prozessspeicher (`f7b:<mandantHash24>:<objektId>`), **nie** auf Host-Volumes oder in Restic-Backups. Zustände `neu → geprueft → freigegeben → verworfen`, SHA-256-Inhaltsbindung (`U6`). Sofortiges Nullen (`bytes: null`) bei `scan_befall`, `scan_unmoeglich` (ab `3` Fehlversuchen), `inhalt_veraendert`, `abbruch`, `uebernommen` und Fristablauf (Vorgabe `24 h`, harter Deckel `7 Tage` = `fristMaxMs`); Verwerfungsnachweis wird nach `7 Tagen` gelöscht. |
+| **PDF-Aktivinhalt-Sperre (Parität App ↔ OCR)** | [`../../server/lib/intelligence/upload/grenzen.mjs`](../../server/lib/intelligence/upload/grenzen.mjs), [`../../server/lib/intelligence/lokal-dokument/strukturpruefung.mjs`](../../server/lib/intelligence/lokal-dokument/strukturpruefung.mjs), [`ocr-lokal/server.mjs`](ocr-lokal/server.mjs) | Alle drei Prüfschichten blockieren exakt dieselben **19 aktiven PDF-Schlüsselwörter** inkl. `#xx`-Hex-Maskierung (`/JavaScript`, `/JS`, `/Launch`, `/EmbeddedFile`, `/EmbeddedFiles`, `/OpenAction`, `/AA`, `/RichMedia`, `/XFA`, `/SubmitForm`, `/ImportData`, `/GoToR`, `/GoToE`, `/ResetForm`, `/Rendition`, `/Sound`, `/Movie`, `/Filespec`, `/GoTo3DView`) sowie Script-/HTML-Polyglots und überhöhte Seitenzahlen (`50` im Parser, `20` in `ocr-lokal`). |
+| **XLSX-/CSV-Sicherheitsgrenzen** | [`../../server/lib/intelligence/lokal-dokument/strukturpruefung.mjs`](../../server/lib/intelligence/lokal-dokument/strukturpruefung.mjs) | Begrenzter ZIP-Leser (kein ZIP64, keine Verschlüsselung, max. `512` Einträge, `20 MiB` entpackt, Faktor `100:1`), Sperre gegen Makros (`vbaProject.bin`, `activeX`, `oleObject`, `externalLinks`) und XXE (`<!DOCTYPE`, `<!ENTITY`); CSV-Sperre gegen Binär-/HTML-/Script-/DDE-Ausdrücke. |
+| **EXIF-/Metadaten-Bereinigung (JPEG/PNG)** | [`../../server/lib/intelligence/upload/metadaten.mjs`](../../server/lib/intelligence/upload/metadaten.mjs), [`../../server/lib/intelligence/lokal-dokument/tabellen.mjs`](../../server/lib/intelligence/lokal-dokument/tabellen.mjs) | Entfernt binär auf privatem Puffer-Schnappschuss JPEG `APP0`(Zusatz/Thumbnail)/`APP1..APP15`/`COM` und PNG-Hilfschunks außerhalb der Allowlist (`tEXt`, `zTXt`, `iTXt`, `eXIf`, `tIME`, `iCCP`, `caBX`, `sPLT`), fail-closed bei nicht normalisierter EXIF-Orientation (`!== 1`) oder CMYK/YCCK. *Hinweis:* Beim optionalen `ocr-lokal`-Aufruf (`extrahiereDokument`) gehen die Roh-Bytes über `dok-isoliert` (`internal: true`) nur in den flüchtigen `/tmp`-`tmpfs`-Ordner (sofortige `finally`-Löschung, 0 Speicherung/Logging); `tabellen.mjs` und `dienst.bereinigtenInhalt()` bereinigen die Bildmetadaten für die App-Auswertung/Herausgabe. |
+| **Deterministische PII- & Box-Schwärzung** | [`../../server/lib/intelligence/upload/schwaerzung.mjs`](../../server/lib/intelligence/upload/schwaerzung.mjs), [`../../server/lib/intelligence/lokal-dokument/pipeline.mjs`](../../server/lib/intelligence/lokal-dokument/pipeline.mjs) | Lineare, backtracking-freie Schwärzung nach NFKC-Normalisierung und `\p{Cf}`-Entfernung: Klarnamen (`[PERSON-n]`), Personalnummer (`[PNR-n]` / `[PERSONALNUMMER_ENTFERNT]`), E-Mail (inkl. `[at]`/`dot`), IBAN, SVNR, Steuer-ID, Geburtsdatum (`dobMaxJahr: 2012` ohne Etikett, alle Jahre mit Etikett) und Telefon (ohne Schichtzeiten wie `0600-1400` falsch zu treffen); fail-closed bei NUL-Bytes, unpaarigen Surrogaten oder Längenüberschreitung. Geometrischer Box-Validator (`schwaerzungsBoxenPruefen`) sperrt nicht-leere Boxen ohne konfigurierten `schwaerzer` (`503 SCHWAERZUNG_NICHT_KONFIGURIERT`). |
+
+Relevante Nachweistests: `pruefungen/prod04-f7b-58-hardening.test.js`, `pruefungen/prod26-malware-scanner-contract.test.js`, `pruefungen/prod37-dok-lokal-p1.test.js`, `pruefungen/p27-w06-f7b-eicar-isolation.test.js`, `pruefungen/p27-w07-58-schwaerzung.test.js`, `pruefungen/b10-f7b-metadaten-schwaerzung.test.js`, `pruefungen/p36-w02-altplan-upload-hygiene.test.js`, `pruefungen/wave27-ops-dok-fixes.test.js`, `pruefungen/wave28-altplan-ocr.test.js`, `pruefungen/wave30-dok-ocr.test.js`.

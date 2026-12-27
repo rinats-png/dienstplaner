@@ -114,15 +114,18 @@ export async function eingangAendern(store, { id, status, loeschen = false }) {
 /**
  * Täglicher Lauf: Einträge über der Frist entfernen. Wirft nie.
  * @param {any} store
- * @param {{jetzt?: number}} [o]
- * @returns {Promise<{entfernt: number, fehler: string|null}>}
+ * @param {{jetzt?: number, abbruch?: () => boolean}} [o]
+ * @returns {Promise<{entfernt: number, fehler: string|null, abgebrochen?: boolean}>}
  */
-export async function eingangFristLauf(store, { jetzt = Date.now() } = {}) {
+export async function eingangFristLauf(store, { jetzt = Date.now(), abbruch = () => false } = {}) {
+  if (abbruch()) return { entfernt: 0, fehler: null, abgebrochen: true };
   try {
     return await unterRaumsperre(KONTAKT_SPERRE, async () => {
+      if (abbruch()) return { entfernt: 0, fehler: null, abgebrochen: true };
       const roh = ablageListe(await store.get(EINGANG_SCHLUESSEL, { type: "json" }));
       if (!roh.ok) return { entfernt: 0, fehler: "korrupt" };
       const ok = roh.eintraege.filter((e) => frisch(e, jetzt));
+      if (abbruch()) return { entfernt: 0, fehler: null, abgebrochen: true };
       if (ok.length !== roh.eintraege.length) await store.setJSON(EINGANG_SCHLUESSEL, ok);
       return { entfernt: roh.eintraege.length - ok.length, fehler: null };
     });
