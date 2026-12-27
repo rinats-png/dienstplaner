@@ -26,6 +26,7 @@ import { PLANERTEXT_AN, vorschlagText, variantenVergleichText } from "../../plan
 import { kiBetriebsEntscheidung } from "../../ki-steuerung.mjs";
 import { dim_ } from "../../regelwerk.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
+import { sperrlisteBilden, leckPruefen, textPruefen } from "../leckpruefung.mjs";
 import { ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
 
 const tief = (o) => {
@@ -497,6 +498,8 @@ export function planvorschlagGegenrechnung(a) {
  *   notschalter?: boolean,
  *   dispatcher?: { status: () => any, ausfuehren: Function } | null,
  *   creditsFreigabe?: number,
+ *   rohMandant?: any,
+ *   sperrliste?: any,
  * }} o
  */
 export async function planvorschlagMitDispatcher(o) {
@@ -542,6 +545,28 @@ export async function planvorschlagMitDispatcher(o) {
     : undefined;
 
   try {
+    /** @type {any} */
+    let sperrliste = null;
+    if (o.sperrliste !== undefined) {
+      if (!textPruefen("", o.sperrliste).ok) return basis;
+      sperrliste = o.sperrliste;
+    } else if (o.rohMandant !== undefined) {
+      const idGueltig = (v) => (typeof v === "string" && v.trim().length > 0) || (typeof v === "number" && Number.isFinite(v));
+      if (!istObj(o.rohMandant) || !idGueltig(o.rohMandant.id)) return basis;
+      if (sitzung.mandantId !== undefined && sitzung.mandantId !== null && String(o.rohMandant.id) !== String(sitzung.mandantId)) {
+        return basis;
+      }
+      sperrliste = sperrlisteBilden(o.rohMandant, typeof sitzung.bestand === "string" ? { raum: sitzung.bestand } : {});
+      if (!textPruefen("", sperrliste).ok) return basis;
+    } else {
+      return basis;
+    }
+    const pruefVarianten = varianten.map((v) => {
+      if (!istObj(v)) return v;
+      const { schluessel, ...rest } = v;
+      return schluessel !== undefined ? [rest, schluessel] : rest;
+    });
+    if (!leckPruefen({ bericht: o.bericht, varianten: pruefVarianten }, sperrliste).ok) return basis;
     const st = o.dispatcher.status();
     if (!st || st.bereit !== true) return basis;
     const [j, mo] = ym.split("-").map(Number);
@@ -568,6 +593,9 @@ export async function planvorschlagMitDispatcher(o) {
     const fakten = planvorschlagKennzahlenGeprueft(o.bericht, varianten) || [];
     const jeRef = new Map(fakten.map((f) => [f.ref, f.wert]));
     if (!ausgabeZahlenInMenge({ text }, new Set(jeRef.values()), { jeRef, erlaubteDaten: [von, bis] })) {
+      return basis;
+    }
+    if (!textPruefen(text, sperrliste).ok) {
       return basis;
     }
     return {

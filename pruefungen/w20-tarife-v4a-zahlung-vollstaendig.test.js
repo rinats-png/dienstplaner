@@ -415,7 +415,8 @@ describe("W20 Abnahme-Suite — IDs 59, 60, 61, 62, 63, 64-V4-A, 65, 66, 67", ()
       idempotenzSchluessel: "idem-w20-mandat-01",
     });
     expect(mRes.ok).toBe(true);
-    expect(anfragen[0].headers["idempotency-key"]).toBe("idem-w20-mandat-01");
+    expect(anfragen[0].headers["idempotency-key"]).toMatch(/^c_[0-9a-f]{64}$/);
+    expect(anfragen[0].headers["idempotency-key"]).not.toBe("idem-w20-mandat-01");
     expect(anfragen[0].redirect).toBe("error");
     expect(JSON.stringify(mRes)).not.toContain(SYNTH_IBAN_DE);
     expect(JSON.stringify(mRes)).not.toContain(SYNTH_PSP_KEY);

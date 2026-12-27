@@ -139,12 +139,16 @@ export async function altplanBehandeln(req, optionen = {}) {
     if (t.status !== "ok") return mitTarifHinweis(antwort({ status: "nicht_erkannt", grund: t.grund, maskierung }), tarifAP.erg);
     if (!t.zeilen.length) return mitTarifHinweis(antwort({ status: "nicht_erkannt", grund: "leer", uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), maskierung }), tarifAP.erg);
 
-    /* Nach Bremse, req.json(), Maskierung und Parsing Raumtor, Bestand, Rolle und Notschalter erneut prüfen (fail-closed). */
+    /* Nach Bremse, req.json(), Maskierung und Parsing Raumtor, Bestand, Pflicht-2FA, Rolle und Notschalter erneut prüfen (fail-closed). */
     const vorTor = await sitzungsRaumTor(store(), s);
     if (vorTor) return vorTor;
     const vorGelesen = await bestandLesen(store(), s.bestand);
     const vorBestand = vorGelesen && vorGelesen.bestand;
     const vorRolle = wirksameRolle(s, vorBestand);
+    if (rollenSitzungOhneFaktor(s, vorRolle)) {
+      await sitzungBeenden(merkmalAus(req));
+      return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+    }
     if (vorRolle !== "leitung") return antwort({ fehler: "Keine Berechtigung." }, 403);
     const vorMandant = eigenerMandant(vorBestand, s);
     if (!vorMandant || kiNotschalterGreift(s.bestand, vorMandant.id)) return antwort({ fehler: "Gibt es nicht." }, 404);
@@ -167,6 +171,10 @@ export async function altplanBehandeln(req, optionen = {}) {
       const nachGelesen = await bestandLesen(store(), s.bestand);
       const nachBestand = nachGelesen && nachGelesen.bestand;
       const nachRolle = wirksameRolle(s, nachBestand);
+      if (rollenSitzungOhneFaktor(s, nachRolle)) {
+        await sitzungBeenden(merkmalAus(req));
+        return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+      }
       if (nachRolle !== "leitung") return antwort({ fehler: "Keine Berechtigung." }, 403);
       const nachMandant = eigenerMandant(nachBestand, s);
       const nachOk = !!nachMandant && !kiNotschalterGreift(s.bestand, nachMandant.id)

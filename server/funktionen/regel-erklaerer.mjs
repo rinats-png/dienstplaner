@@ -158,12 +158,16 @@ async function regelZusammenfassungHolen(dispatcher, funktion, sitzung, sperrlis
   }
 }
 
-async function nachPruefungRegel(s, funktion) {
+async function nachPruefungRegel(s, funktion, req) {
   const nachTor = await sitzungsRaumTor(store(), s);
   if (nachTor) return nachTor;
   const nachGelesen = await bestandLesen(store(), s.bestand);
   const nachBestand = nachGelesen && nachGelesen.bestand;
   const nachRolle = wirksameRolle(s, nachBestand);
+  if (rollenSitzungOhneFaktor(s, nachRolle)) {
+    if (req) await sitzungBeenden(merkmalAus(req));
+    return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+  }
   if (!rolleDarf(funktionEintrag(funktion), nachRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
   const nachMandant = eigenerMandant(nachBestand, s);
   const nachOk = !!nachMandant && !kiNotschalterGreift(s.bestand, nachMandant.id)
@@ -290,7 +294,7 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
             erlaubteDatenF16,
           );
           if (zusammenfassung) {
-            const sperre = await nachPruefungRegel(s, "F16");
+            const sperre = await nachPruefungRegel(s, "F16", req);
             if (sperre) return sperre;
           }
         }
@@ -321,7 +325,7 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
         [heuteTag],
       );
       if (zusammenfassung) {
-        const sperre = await nachPruefungRegel(s, "F17");
+        const sperre = await nachPruefungRegel(s, "F17", req);
         if (sperre) return sperre;
       }
     }

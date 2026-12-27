@@ -163,13 +163,13 @@ describe("P30-W03 — Zahlungsadapter-Vertrag, Live-PSP-Gate & HTTP-Härtung (ID
     // Pfadtraversal über mandatId darf keinen Netzaufruf auslösen
     for (const badId of [".", "..", "a/b", "a\\b", "id%2f1", "id?x=1", "id#frag", "bad\r\nid"]) {
       expect((await adapter.mandatPruefen({ mandatId: badId })).ok, badId).toBe(false);
-      expect((await adapter.mandatAktivieren({ mandatId: badId })).ok, badId).toBe(false);
-      expect((await adapter.mandatWiderrufen({ mandatId: badId })).ok, badId).toBe(false);
+      expect((await adapter.mandatAktivieren({ mandantId: "m-p30", mandatId: badId })).ok, badId).toBe(false);
+      expect((await adapter.mandatWiderrufen({ mandantId: "m-p30", mandatId: badId })).ok, badId).toBe(false);
     }
 
     // Header-Injection / ungültiger Idempotenz-Schlüssel
     for (const badKey of ["idem\r\nX-Inject: 1", "idem\u0000x", "", "   ", "x".repeat(129), 12345]) {
-      const res = await adapter.mandatAktivieren({ mandatId: "mandat-ok-01", idempotenzSchluessel: badKey });
+      const res = await adapter.mandatAktivieren({ mandantId: "m-p30", mandatId: "mandat-ok-01", idempotenzSchluessel: badKey });
       expect(res.ok, String(badKey)).toBe(false);
       expect(res.code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
     }
@@ -184,8 +184,8 @@ describe("P30-W03 — Zahlungsadapter-Vertrag, Live-PSP-Gate & HTTP-Härtung (ID
 
     // Ungültige Beträge (NaN, 0, negativ, Float, Infinity, > 10 Mio. EUR)
     for (const badBetrag of [NaN, 0, -1, 12.5, Infinity, -Infinity, Number.MAX_SAFE_INTEGER, 1_000_000_001]) {
-      expect((await adapter.vorabankuenigungErstellen({ mandatId: "mandat-ok-01", betragCent: badBetrag })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
-      expect((await adapter.einzugAnstossen({ mandatId: "mandat-ok-01", betragCent: badBetrag })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
+      expect((await adapter.vorabankuenigungErstellen({ mandantId: "m-p30", mandatId: "mandat-ok-01", betragCent: badBetrag })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
+      expect((await adapter.einzugAnstossen({ mandantId: "m-p30", mandatId: "mandat-ok-01", betragCent: badBetrag })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
     }
     expect(aufrufe).toBe(0);
 

@@ -23,6 +23,22 @@ export const KOSTENFENSTER_STANDARD = Object.freeze({
   budgetMikroEuro: 2.5 * MIKRO_JE_EURO,
 });
 
+const VOR_TRANSPORT_SYMBOL = Symbol.for("centric.ki.vorTransport");
+const NICHT_WIEDERHOLBAR_SYMBOL = Symbol.for("centric.ki.nichtWiederholbar");
+const KOSTENFENSTER_STOPPS = new WeakSet();
+
+function markiereKostenfensterStopp(res) {
+  KOSTENFENSTER_STOPPS.add(res);
+  Object.defineProperty(res, VOR_TRANSPORT_SYMBOL, { value: true, enumerable: false });
+  Object.defineProperty(res, NICHT_WIEDERHOLBAR_SYMBOL, { value: true, enumerable: false });
+  return res;
+}
+
+/** Prüft, ob eine 429-Antwort lokal vom Kostenfenster (ohne Netzaufruf) stammt. */
+export function istKostenfensterStopp(res) {
+  return Boolean(res && typeof res === "object" && KOSTENFENSTER_STOPPS.has(res));
+}
+
 const ganzPositiv = (v) => Number.isSafeInteger(v) && v > 0;
 const ganzNichtNegativ = (v) => Number.isSafeInteger(v) && v >= 0;
 
@@ -178,7 +194,7 @@ export function kostenfensterTransport(innen, opt) {
     }
     const beleg = fenster.reservieren(maxMikro);
     if (beleg === null) {
-      return { status: 429 };
+      return markiereKostenfensterStopp({ status: 429 });
     }
     let res;
     try {

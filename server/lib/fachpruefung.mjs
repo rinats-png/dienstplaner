@@ -309,6 +309,20 @@ let stichtagQuelle = (/** @type {any} */ _m) => null;
 export function schichtmodellStichtagSetzen(quelle) {
   stichtagQuelle = typeof quelle === "function" ? quelle : (() => quelle);
 }
+/** @type {{ lesen: () => any, mit: <T>(snap: any, fn: () => T) => T } | null} */
+let schalterSnapshotHaken = null;
+/** Optionaler Server-Haken (schichtmodell-wirkung.mjs): koppelt opake Schalter-Snapshots ohne schalter.mjs im Rechenbaum. */
+export function schichtmodellSnapshotHakenSetzen(haken) {
+  schalterSnapshotHaken = haken && typeof haken.lesen === "function" && typeof haken.mit === "function"
+    ? Object.freeze({ lesen: haken.lesen, mit: haken.mit }) : null;
+}
+export function schichtmodellSnapshotLesen() {
+  return schalterSnapshotHaken ? schalterSnapshotHaken.lesen() : null;
+}
+/** @template T @param {any} snap @param {() => T} fn @returns {T} */
+export function mitSchichtmodellSnapshot(snap, fn) {
+  return schalterSnapshotHaken ? schalterSnapshotHaken.mit(snap, fn) : fn();
+}
 /* W71 [S]: Planwirkung als DATEN für einen Rechenlauf (Planer-Faden, planer-rechenworker.mjs). Der Faden liest keinen Schalter und hat
    keinen Raum der Anfrage; der Hauptprozess ermittelt den Zustand je Betrieb (planer-auftrag.mjs planwirkungFuerFaden) und gibt ihn mit:
    { an, raum, betrieb, stichtag }. Wirksam nur bei an === true, Betriebskennung und Monatserstem als Stichtag, und nur für genau diesen

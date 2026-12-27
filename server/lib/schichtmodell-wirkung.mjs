@@ -13,8 +13,8 @@
    (Datenweg, auch ohne server.mjs geprüft). Vorbedingungen:
    docs/acc45/IMP-6-MEHRFACHMODELLE.md, „Planwirkung“.
    ========================================================================== */
-import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen } from "./fachpruefung.mjs";
-import { schichtmodellWirkungWirksam } from "./schalter.mjs";
+import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen, schichtmodellSnapshotHakenSetzen } from "./fachpruefung.mjs";
+import { schichtmodellWirkungWirksam, schichtmodellSchalterLesen, mitSchichtmodellSchalter } from "./schalter.mjs";
 import { stichtagJeBetrieb } from "./schichtmodell-sperre.mjs";
 
 export { wirkungsbeginnServer, wirkungsbeginnFestschreiben, wirkungsbeginnUebersicht, wirkungsbeginnHeuteSetzen, WIRKUNG_AB_FELD } from "./schichtmodell-sperre.mjs";
@@ -26,6 +26,7 @@ export { wirkungsbeginnServer, wirkungsbeginnFestschreiben, wirkungsbeginnUebers
 export function schichtmodellWirkungVerbinden() {
   schichtmodellWirkungSetzen(schichtmodellWirkungWirksam);
   schichtmodellStichtagSetzen(stichtagJeBetrieb);
+  schichtmodellSnapshotHakenSetzen({ lesen: schichtmodellSchalterLesen, mit: mitSchichtmodellSchalter });
 }
 
 schichtmodellWirkungVerbinden();

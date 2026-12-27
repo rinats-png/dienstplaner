@@ -58,6 +58,16 @@ const CACHE_MAX_EINTRAEGE = 16;
 const PROTOKOLL_SET = new Set(TRANSPORT_PROTOKOLLE);
 const HEADER_NAME_RE = /^[A-Za-z0-9-]+$/;
 const HEADER_NAME_MAX_LEN = 64;
+const MODELL_KENNUNG_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const RETRY_AFTER_MAX_MS = 60_000;
+
+function hatSteuerzeichen(text) {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
 const VERBOTENE_AUTH_KOEPFE = new Set([
   "host",
   "content-type",
@@ -215,9 +225,24 @@ function ausgabeAusText(text) {
   if (geparst && ("text" in geparst || "bausteine" in geparst)) {
     return geparst;
   }
-  /* Ungültige oder schemafremde JSON-Objekte (z. B. "{kaputt" oder '{"foo":"bar"}') fail-closed ablehnen. */
-  if (trimmed.startsWith("{")) return null;
+  /* Ungültige oder schemafremde JSON-Objekte/-Arrays (z. B. "{kaputt", '{"foo":"bar"}', "[1,2]") fail-closed ablehnen. */
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) return null;
   return { text };
+}
+
+function retryAfterMsLesen(res, jetztMs) {
+  const roh = res && res.headers && typeof res.headers.get === "function" ? res.headers.get("retry-after") : null;
+  if (typeof roh !== "string") return null;
+  const wert = roh.trim();
+  if (!wert) return null;
+  if (/^\d+$/.test(wert)) {
+    const sek = Number(wert);
+    if (!Number.isFinite(sek) || sek < 0) return null;
+    return Math.min(RETRY_AFTER_MAX_MS, Math.floor(sek * 1000));
+  }
+  const zielMs = Date.parse(wert);
+  if (!Number.isFinite(zielMs) || !Number.isFinite(jetztMs)) return null;
+  return Math.min(RETRY_AFTER_MAX_MS, Math.max(0, Math.floor(zielMs - jetztMs)));
 }
 
 function nutzlastBauen(protokoll, eingabe) {
@@ -524,10 +549,15 @@ export function erzeugeHttpTransport(o) {
             signal: ctrl.signal,
           });
           if (!res || !Number.isInteger(res.status)) return { ok: false, status: 503 };
-          if (res.status === 408) return { ok: false, status: 408 };
-          if (res.status === 429) return { ok: false, status: 429 };
-          if (res.status === 400 || res.status === 401 || res.status === 403) return { ok: false, status: 401 };
-          if (res.status < 200 || res.status > 299) return { ok: false, status: 503 };
+          if (res.status < 200 || res.status > 299) {
+            if (res.body && typeof res.body.cancel === "function") {
+              await res.body.cancel().catch(() => { /* Stromabbruch bei OAuth-Fehlerstatus */ });
+            }
+            if (res.status === 408) return { ok: false, status: 408 };
+            if (res.status === 429) return { ok: false, status: 429 };
+            if (res.status === 400 || res.status === 401 || res.status === 403) return { ok: false, status: 401 };
+            return { ok: false, status: 503 };
+          }
           const gelesen = await textBegrenztLesen(res, TOKEN_ANTWORT_MAX_BYTES);
           if (gelesen.zuGross) return { ok: false, status: 502 };
           const daten = tokenAntwortPruefen(jsonParsenSicher(gelesen.text));
@@ -560,11 +590,17 @@ export function erzeugeHttpTransport(o) {
 
   return async function transport(eingabe) {
     if (!eingabe || typeof eingabe !== "object") return { status: 400 };
-    if (typeof eingabe.schluessel !== "string" || eingabe.schluessel.trim().length < 20) {
+    if (typeof eingabe.schluessel !== "string") {
       return { status: 401 };
     }
-    const rohSchluessel = eingabe.schluessel;
-    const istSaKandidat = protokoll === "vertex_gemini" && rohSchluessel.trim().startsWith("{");
+    const istSaKandidat = protokoll === "vertex_gemini" && eingabe.schluessel.trim().startsWith("{");
+    if (!istSaKandidat && hatSteuerzeichen(eingabe.schluessel)) {
+      return { status: 401 };
+    }
+    const rohSchluessel = eingabe.schluessel.trim();
+    if (rohSchluessel.length < 20) {
+      return { status: 401 };
+    }
     let sa = null;
     if (istSaKandidat) {
       sa = serviceAccountPruefen(rohSchluessel);
@@ -572,6 +608,10 @@ export function erzeugeHttpTransport(o) {
       if (customHeader) return { status: 400 };
     } else if (protokoll !== "vertex_gemini" && istFremderServiceAccountJson(rohSchluessel)) {
       return { status: 401 };
+    }
+    if ((protokoll === "gemini_generate" || protokoll === "vertex_gemini")
+      && (typeof eingabe.modell !== "string" || !MODELL_KENNUNG_RE.test(eingabe.modell))) {
+      return { status: 400 };
     }
 
     const payloadText = JSON.stringify(nutzlastBauen(protokoll, eingabe));
@@ -618,7 +658,11 @@ export function erzeugeHttpTransport(o) {
         tokenCache.delete(sa.cacheKey);
       }
       if (res.status < 200 || res.status > 299) {
-        return { status: res.status };
+        const retryAfterMs = (res.status === 429 || res.status === 503) ? retryAfterMsLesen(res, Number(jetzt())) : null;
+        if (res.body && typeof res.body.cancel === "function") {
+          await res.body.cancel().catch(() => { /* Stromabbruch bei Fehlerstatus */ });
+        }
+        return retryAfterMs !== null ? { status: res.status, retryAfterMs } : { status: res.status };
       }
       const gelesen = await textBegrenztLesen(res, antwortBytesMax);
       if (gelesen.zuGross) return { status: 413 };

@@ -149,7 +149,7 @@ function synthBestand(extra = {}) {
   return { version: 9, mandanten: [mandant] };
 }
 
-function testUmgebung({ env = offenesEnv(), bestand = synthBestand(), fetchFn, tarifFuer = () => "intelligence", zusatzpaketeFuer, faktenquelle, maxWiederholungen = 1, fristMs = 3000 } = {}) {
+function testUmgebung({ env = offenesEnv(), bestand = synthBestand(), fetchFn, tarifFuer = () => "intelligence", zusatzpaketeFuer, faktenquelle, maxWiederholungen = 1, fristMs = 3000, circuitBreaker } = {}) {
   const auditEvents = [];
   const f = fetchFn || vi.fn(async () => geminiOk("Die gepruefte Uebersicht liegt vor."));
   const deps = {
@@ -169,6 +169,7 @@ function testUmgebung({ env = offenesEnv(), bestand = synthBestand(), fetchFn, t
     namenspolitik: NAMENSPOLITIK,
     faktenquelle,
     fristMs,
+    ...(circuitBreaker !== undefined ? { circuitBreaker } : {}),
     zeiten: { stufeMs: 2000, deadlineMs: 5000, maxWiederholungen, minRestMs: 0 },
     schlafen: async () => {},
     fetchFn: f,
@@ -350,7 +351,7 @@ describe("P30-W04: Determinismus <-> Gemini-ParitÃ¤t bei Timeout, 429, 5xx, ungÃ
     const maskiertesPaket = JSON.stringify(maskiert.paket);
 
     for (const [label, impl] of fehlerSzenarien) {
-      const { dispatcher, laufzeit, fetchFn } = testUmgebung({ bestand, fetchFn: vi.fn(impl), maxWiederholungen: 0 });
+      const { dispatcher, laufzeit, fetchFn } = testUmgebung({ bestand, fetchFn: vi.fn(impl), maxWiederholungen: 0, circuitBreaker: { schwelle: 20 } });
       const f1 = await erklaeren({ sitzung: SITZUNG_LT, anfrage: { art: "zelle", personId: "x1", datum: TAG }, heute: HEUTE, ladeBestand: async () => bestand, schalter: SCHALTER_AN, funktionenFreigegeben: ["F1"], dispatcher });
       expect(f1.zusammenfassung, `F1 ${label}`).toEqual({ verfuegbar: false, text: ERKLAERER_TEXT });
 

@@ -30,7 +30,6 @@
    ========================================================================== */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
-import net from "node:net";
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
@@ -65,7 +64,7 @@ import {
   pruefeAltplanPlausibilitaet,
   LokaleVerarbeitungFehler,
 } from "../lib/intelligence/lokal-dokument/pipeline.mjs";
-import { ocrGesundHttpPruefen } from "../lib/intelligence/lokal-dokument/sidecar.mjs";
+import { pruefeSidecarGesundheit } from "../lib/intelligence/lokal-dokument/sidecar.mjs";
 import { erzeugeSpeicherAttrappe } from "../lib/intelligence/quarantaene/speicher.mjs";
 
 /** Harte Freigabekonstante für das alte externe Upload-Tor: Vorgabe AUS (404). */
@@ -169,7 +168,6 @@ const standardAudit = async (ereignis) => {
 const standardStore = () => getStore({ name: "centric", consistency: "strong" });
 
 const SIDECAR_SONDE_FRIST_MS = 500;
-const SIDECAR_PING_MAX_BYTES = 64;
 const ERLAUBTE_SIDECAR_CODES = new Set(Object.values(SIDECAR_CODES));
 
 const sidecarCodeSauber = (code) =>
@@ -189,94 +187,41 @@ function revalidiereSidecarKonfig(konfig) {
   if (konfig.ocrUrl !== null && konfig.ocrUrl !== undefined && String(konfig.ocrUrl).trim()) {
     env[SIDECAR_KONFIG_ENV.ocrUrl] = String(konfig.ocrUrl);
   }
-  return leseSidecarKonfig(env);
-}
-
-/** Nur lesender TCP-PING gegen den intern validierten ClamAV-Sidecar (kurze Frist, keine Rohdaten). */
-function tcpClamavPing({ host, port, fristMs }) {
-  return new Promise((resolve) => {
-    let abgeschlossen = false;
-    const teile = [];
-    let summe = 0;
-    let socket = null;
-    const timer = setTimeout(() => beende(false, SIDECAR_CODES.FRIST), fristMs);
-    if (typeof timer.unref === "function") timer.unref();
-
-    const beende = (erreichbar, code) => {
-      if (abgeschlossen) return;
-      abgeschlossen = true;
-      clearTimeout(timer);
-      if (socket) socket.destroy();
-      resolve(Object.freeze({ erreichbar, code }));
-    };
-
-    try {
-      socket = net.createConnection({ host, port });
-    } catch {
-      beende(false, SIDECAR_CODES.NICHT_ERREICHBAR);
-      return;
-    }
-    socket.setTimeout(fristMs);
-    socket.on("timeout", () => beende(false, SIDECAR_CODES.FRIST));
-    socket.on("error", () => beende(false, SIDECAR_CODES.NICHT_ERREICHBAR));
-    socket.on("close", () => beende(false, SIDECAR_CODES.NICHT_ERREICHBAR));
-    socket.on("connect", () => {
-      if (abgeschlossen) return;
-      try { socket.write("zPING\0"); } catch { beende(false, SIDECAR_CODES.NICHT_ERREICHBAR); }
-    });
-    socket.on("data", (chunk) => {
-      if (abgeschlossen) return;
-      summe += chunk.length;
-      if (summe > SIDECAR_PING_MAX_BYTES) {
-        beende(false, SIDECAR_CODES.FEHLER);
-        return;
-      }
-      teile.push(chunk);
-      const roh = Buffer.concat(teile).toString("utf8");
-      if (roh.includes("\0") || roh.includes("\n")) {
-        const sauber = roh.replace(/\0/g, "").trim();
-        beende(/^PONG$/i.test(sauber), /^PONG$/i.test(sauber) ? null : SIDECAR_CODES.FEHLER);
-      }
-    });
-    socket.on("end", () => {
-      const sauber = Buffer.concat(teile).toString("utf8").replace(/\0/g, "").trim();
-      beende(/^PONG$/i.test(sauber), /^PONG$/i.test(sauber) ? null : SIDECAR_CODES.NICHT_ERREICHBAR);
-    });
+  const validiert = leseSidecarKonfig(env);
+  const clamavFehler = validiert.clamavFehler || (!validiert.clamavKonfiguriert && konfig.clamavFehler === true);
+  const ocrFehler = validiert.ocrFehler || (!validiert.ocrKonfiguriert && konfig.ocrFehler === true);
+  if (clamavFehler === validiert.clamavFehler && ocrFehler === validiert.ocrFehler) return validiert;
+  return Object.freeze({
+    ...validiert,
+    clamavFehler,
+    ocrFehler,
   });
 }
 
 /**
  * Erzeugt eine rein lesende Standard-Statussonde für die konfigurierten Sidecars.
+ * Nutzt `pruefeSidecarGesundheit` aus `sidecar.mjs` als einzige Implementierung.
  * Liefert ausschließlich Booleans, feste Codes (`SIDECAR_CODES`) und den festen
  * Rückfallhinweis — keine Host-Pfade, keine Binärversionen, keine Secrets.
  */
 function erzeugeSidecarStatusProbe(konfig, fristMs = SIDECAR_SONDE_FRIST_MS) {
   const k = konfig || leseSidecarKonfig({});
   return async function sidecarStatusSonde() {
-    const clamTask = k.clamavKonfiguriert
-      ? tcpClamavPing({ host: k.clamavHost, port: k.clamavPort, fristMs })
-      : Promise.resolve(Object.freeze({
-        erreichbar: false,
-        code: k.clamavFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : SIDECAR_CODES.NICHT_KONFIGURIERT,
-      }));
-    const ocrTask = k.ocrKonfiguriert && k.ocrHealthUrl
-      ? ocrGesundHttpPruefen({ url: k.ocrHealthUrl, fristMs })
-      : Promise.resolve(Object.freeze({
-        erreichbar: false,
-        code: k.ocrKonfiguriert ? SIDECAR_CODES.UNGUELTIGES_ZIEL
-          : (k.ocrFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : SIDECAR_CODES.NICHT_KONFIGURIERT),
-      }));
-    const [clam, ocr] = await Promise.all([clamTask, ocrTask]);
-    const fehlend = [...new Set([clam.code, ocr.code].filter(Boolean))];
+    const gesund = await pruefeSidecarGesundheit({ konfig: k, fristMs });
+    const clamCode = gesund.clamav.code;
+    const ocrCode = k.ocrKonfiguriert && !k.ocrHealthUrl
+      ? SIDECAR_CODES.UNGUELTIGES_ZIEL
+      : gesund.ocr.code;
+    const fehlend = [...new Set([clamCode, ocrCode].filter(Boolean))];
     return Object.freeze({
-      uploadBereit: clam.erreichbar,
-      auswertungBereit: clam.erreichbar && ocr.erreichbar,
+      uploadBereit: gesund.uploadBereit,
+      auswertungBereit: gesund.auswertungBereit,
       fehlend: Object.freeze(fehlend),
       meldungen: Object.freeze(fehlend.length > 0 ? [SIDECAR_RUECKFALL_HINWEIS] : []),
-      clamavErreichbar: clam.erreichbar,
-      ocrErreichbar: ocr.erreichbar,
-      clamavCode: clam.code,
-      ocrCode: ocr.code,
+      clamavErreichbar: gesund.clamav.erreichbar,
+      ocrErreichbar: gesund.ocr.erreichbar,
+      clamavCode: clamCode,
+      ocrCode,
     });
   };
 }
@@ -598,13 +543,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         const dsfaLokalErlaubt = !erzwingeDsfaLokal || dsfaFreigabe;
         const dsfaLokalVorbehalt = Boolean(lokalModus && !dsfaFreigabe && !erzwingeDsfaLokal);
         const dsfaHinweis = (!dsfaFreigabe && lokalModus) ? DSFA_LOKAL_VORBEHALT_HINWEIS : null;
-        const uploadBereit = lokalModus
-          ? (aktiviert && dsfaLokalErlaubt)
-          : (aktiviert && scannerBereit && dsfaFreigabe);
         const ocrBereit = aktiviert && ocrSt.bereit === true;
-        const lokalBereit = lokalModus
-          ? (aktiviert && dsfaLokalErlaubt)
-          : (aktiviert && lokalSt.bereit === true);
         let lokaleWerkzeuge = null;
         let rohProbe = null;
         if (werkzeugProbe) {
@@ -644,6 +583,12 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           && !clamavFehler
           && clamavErreichbar,
         );
+        const uploadBereit = lokalModus
+          ? (aktiviert && dsfaLokalErlaubt && (!failClosedOhneScanner || lokalClamavAktiv))
+          : (aktiviert && scannerBereit && dsfaFreigabe);
+        const lokalBereit = lokalModus
+          ? (aktiviert && dsfaLokalErlaubt && (!failClosedOhneScanner || lokalClamavAktiv))
+          : (aktiviert && lokalSt.bereit === true);
         const lokalPruefart = lokalClamavAktiv ? "clamav_sidecar" : PRUEFART_LOKAL_STRUKTUR;
         const sidecar = {
           konfiguriert: sidecarKonfiguriert,
@@ -763,6 +708,29 @@ export function erzeugeAltplanUploadHandler(o = {}) {
                 /* Best-Effort: verhindert offene Quarantäne-Leichen nach 503 */
               }
             }
+            if (!befall) {
+              const scannerFehlt = sidecarMeta.sidecarCode === SIDECAR_CODES.NICHT_KONFIGURIERT
+                || sidecarMeta.sidecarCode === SIDECAR_CODES.UNGUELTIGES_ZIEL;
+              const betrieb12 = createHash("sha256")
+                .update(JSON.stringify([sitzungKern.bestand, String(sitzungKern.betrieb)]))
+                .digest("hex")
+                .slice(0, 12);
+              try {
+                await auditFn(Object.freeze({
+                  art: "f7b.abgelehnt",
+                  rolle: sitzungKern.rolle,
+                  betrieb: betrieb12,
+                  objekt: endStand.id,
+                  zustand: endStand.zustand,
+                  typ: endStand.typ,
+                  groesse: endStand.groesse,
+                  anlass: scannerFehlt ? "scanner_fehlt" : "scan_unmoeglich",
+                  code: scannerFehlt ? "SCANNER_NICHT_KONFIGURIERT" : "UPLOAD_INTERN",
+                }));
+              } catch {
+                /* Ein Ausfall der Audit-Senke darf die 503-Abweisung nie verdecken */
+              }
+            }
             return antwort({
               fehler: befall
                 ? (sidecarMeta.clamavAktiv
@@ -778,7 +746,6 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           }
           const monatHeader = (req.headers.get("x-altplan-monat") || "").trim();
           const monat = /^\d{4}-(0[1-9]|1[0-2])$/.test(monatHeader) ? monatHeader : null;
-          let lokaleAuswertung = verarbeiteAltplanDokumentLokal({ mime, bytes, mandant, monat });
           let ocrSidecarMeta = null;
           const ocrSidecarAktiv = Boolean(
             sidecarAdapter
@@ -786,40 +753,95 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             && sidecarAdapter.konfig
             && sidecarAdapter.konfig.ocrKonfiguriert === true,
           );
-          const brauchtOcr = mime === "image/png"
-            || mime === "image/jpeg"
-            || (mime === "application/pdf" && lokaleAuswertung.hatTextlayer === false && lokaleAuswertung.quelle !== "pdf_ungueltig");
-          if (ocrSidecarAktiv && brauchtOcr) {
+          const sidecarStatusFuerOcr = sidecarStatusSicherLesen(sidecarAdapter);
+          const ocrSidecarFehler = Boolean(
+            (sidecarAdapter && sidecarAdapter.konfig && sidecarAdapter.konfig.ocrFehler === true)
+            || (sidecarStatusFuerOcr && sidecarStatusFuerOcr.ocrFehler === true),
+          );
+          const istBild = mime === "image/png" || mime === "image/jpeg";
+          const ocrSidecarAusfuehren = async () => {
             try {
               const ocrErg = await sidecarAdapter.extrahiereDokument({ mime, bytes });
               if (ocrErg && ocrErg.verwendet === true && ocrErg.ergebnis) {
+                return {
+                  ocrErgebnis: ocrErg.ergebnis,
+                  meta: {
+                    ocrSidecarVerwendet: true,
+                    ocrSidecarRueckfall: false,
+                    ocrSidecarCode: null,
+                  },
+                };
+              }
+              return {
+                ocrErgebnis: null,
+                meta: {
+                  ocrSidecarVerwendet: false,
+                  ocrSidecarRueckfall: true,
+                  ocrSidecarCode: sidecarCodeSauber(ocrErg && ocrErg.sidecarCode) || SIDECAR_CODES.FEHLER,
+                },
+              };
+            } catch {
+              return {
+                ocrErgebnis: null,
+                meta: {
+                  ocrSidecarVerwendet: false,
+                  ocrSidecarRueckfall: true,
+                  ocrSidecarCode: SIDECAR_CODES.FEHLER,
+                },
+              };
+            }
+          };
+          let lokaleAuswertung;
+          if (istBild) {
+            let ocrErgebnis = null;
+            if (ocrSidecarAktiv) {
+              const ocrRun = await ocrSidecarAusfuehren();
+              ocrErgebnis = ocrRun.ocrErgebnis;
+              ocrSidecarMeta = ocrRun.meta;
+            } else if (ocrSidecarFehler) {
+              ocrSidecarMeta = {
+                ocrSidecarVerwendet: false,
+                ocrSidecarRueckfall: true,
+                ocrSidecarCode: SIDECAR_CODES.UNGUELTIGES_ZIEL,
+              };
+            }
+            lokaleAuswertung = verarbeiteAltplanDokumentLokal({
+              mime,
+              bytes,
+              mandant,
+              monat,
+              ...(ocrErgebnis ? { ocrErgebnis } : {}),
+            });
+          } else {
+            lokaleAuswertung = verarbeiteAltplanDokumentLokal({ mime, bytes, mandant, monat });
+            const brauchtPdfOcr = mime === "application/pdf"
+              && lokaleAuswertung.hatTextlayer === false
+              && lokaleAuswertung.quelle !== "pdf_ungueltig";
+            if (brauchtPdfOcr && ocrSidecarAktiv) {
+              const ocrRun = await ocrSidecarAusfuehren();
+              ocrSidecarMeta = ocrRun.meta;
+              if (ocrRun.ocrErgebnis) {
                 lokaleAuswertung = verarbeiteAltplanDokumentLokal({
                   mime,
                   bytes,
                   mandant,
                   monat,
-                  ocrErgebnis: ocrErg.ergebnis,
+                  ocrErgebnis: ocrRun.ocrErgebnis,
                 });
-                ocrSidecarMeta = {
-                  ocrSidecarVerwendet: true,
-                  ocrSidecarRueckfall: false,
-                  ocrSidecarCode: null,
-                };
-              } else {
-                ocrSidecarMeta = {
-                  ocrSidecarVerwendet: false,
-                  ocrSidecarRueckfall: true,
-                  ocrSidecarCode: sidecarCodeSauber(ocrErg && ocrErg.sidecarCode) || SIDECAR_CODES.FEHLER,
-                };
               }
-            } catch {
+            } else if (brauchtPdfOcr && ocrSidecarFehler) {
               ocrSidecarMeta = {
                 ocrSidecarVerwendet: false,
                 ocrSidecarRueckfall: true,
-                ocrSidecarCode: SIDECAR_CODES.FEHLER,
+                ocrSidecarCode: SIDECAR_CODES.UNGUELTIGES_ZIEL,
               };
             }
           }
+          lokaleAuswertung = Object.freeze({
+            ...lokaleAuswertung,
+            pruefart: sidecarMeta.pruefart,
+            clamavAktiv: sidecarMeta.clamavAktiv,
+          });
           const gesamtHinweis = sidecarMeta.sidecarHinweis
             || (ocrSidecarMeta && ocrSidecarMeta.ocrSidecarRueckfall ? SIDECAR_RUECKFALL_HINWEIS : null);
           return antwort({

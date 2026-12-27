@@ -218,6 +218,9 @@ jobs:
       - name: P30 Härtungen (W01-W12)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:p30-gesamt
+      - name: Querschnitt, N14 Orakel Modulzugang
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-orakel-zugang
   vitest-2:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -331,9 +334,6 @@ jobs:
       - name: Teilspeicherung, Variante C Rahmen, Kette und Orakel-Gegenproben
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:wp48-varc
-      - name: Querschnitt, N14 Orakel Modulzugang
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:querschnitt-orakel-zugang
   vitest-3:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest

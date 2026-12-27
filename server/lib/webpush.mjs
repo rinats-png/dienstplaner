@@ -21,6 +21,7 @@
 
 import { pushEndpunktErlaubt } from "./pushziel.mjs";
 import { pushBetriebBeobachten } from "./push-betrieb.mjs";
+import { retryAfterSekunden } from "./post.mjs";
 
 /* Die Positivliste der Push-Dienste hat genau eine Quelle: ./pushziel.mjs
    (SI-01 + WP-30 + Parser-Gleichlauf S1). Hier nur weitergereicht, damit
@@ -105,9 +106,17 @@ export async function sendePush(anmeldung, titel, text, ziel, opt = {}) {
   } catch (e) {
     const status = e && Number.isInteger(e.statusCode) ? e.statusCode : undefined;
     const klasse = status === undefined ? "temporaer" : pushKlasse(status);
+    const retryRaw = e && e.headers && (e.headers["retry-after"] || e.headers["Retry-After"]);
+    const retryAfterS = (status === 429 || status === 503) ? retryAfterSekunden(retryRaw, 3600) : undefined;
     /* Nur der Statuscode — der Text des Dienstes enthält den Endpunkt. */
-    return { ok: false, erloschen: klasse === "erloschen", klasse, status,
-      fehler: status !== undefined ? `http-${status}` : e && e.zeitUm ? "zeit" : "netz" };
+    return {
+      ok: false,
+      erloschen: klasse === "erloschen",
+      klasse,
+      status,
+      fehler: status !== undefined ? `http-${status}` : e && e.zeitUm ? "zeit" : "netz",
+      ...(retryAfterS !== undefined ? { retryAfterS } : {}),
+    };
   } finally {
     clearTimeout(wecker);
   }

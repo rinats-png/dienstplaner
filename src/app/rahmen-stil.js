@@ -65,7 +65,12 @@ export const rahmenStil = () => `
 /* ----------------------------- Unterreiter ------------------------------ */
 .unterleiste{height:auto; min-height:calc(var(--unter-hoehe) + 4px); padding-block:4px;}
 .unterleiste nav{gap:4px; row-gap:4px; align-items:center; flex-wrap:wrap; overflow-x:visible; padding-left:calc(var(--luft) - 14px); padding-right:var(--luft); -webkit-mask-image:none; mask-image:none;}
-.utab{height:36px; padding:0 14px; border-bottom:0; border-radius:var(--r-pille); font-size:13px; font-weight:500;}
+/* ID 81 / W12 (APP144): transition:none verhindert beim Themenwechsel (hell <-> dunkel) den 140-ms-Übergang aus
+   gestalt/stil.js (Hintergrund kippt sofort, Schriftfarbe hinkt nach -> Kontrast ~1,1:1). Farben über Tokens statt
+   eingebackenem JS-Farbwert (C.dim/C.text), damit auch inaktive .utab und :hover in Midnight Amber stimmen. */
+.utab{height:36px; padding:0 14px; border-bottom:0; border-radius:var(--r-pille); font-size:13px; font-weight:500;
+  color:var(--v4-dim, var(--c-dim)); transition:none;}
+.utab:hover{color:var(--v4-text, var(--c-text));}
 .utab.on{background:var(--rahmen-kachel); color:var(--v4-text, var(--c-text)); box-shadow:var(--schatten);}
 
 /* --------------------------- Telefon-Reiter ----------------------------- */

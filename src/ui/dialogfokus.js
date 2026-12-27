@@ -14,6 +14,43 @@ import { useEffect, useRef, useState } from "react";
 const FOKUSIERBAR = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), '
   + 'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+const imGesperrtenFieldset = (el) => {
+  if (!el.closest?.("fieldset[disabled]")) return false;
+  let k = el.parentElement;
+  let gesehen = false;
+  while (k) {
+    if (k.tagName === "FIELDSET" && (k.disabled || k.hasAttribute?.("disabled"))) {
+      gesehen = true;
+      const legend = Array.from(k.children || []).find((c) => c.tagName === "LEGEND");
+      if (!legend || !(legend === el || legend.contains?.(el))) return true;
+    }
+    k = k.parentElement;
+  }
+  return !gesehen;
+};
+
+export function istFokusierbar(el) {
+  if (!el || el.disabled || el.hidden || el.inert) return false;
+  if (el.hasAttribute?.("hidden") || el.hasAttribute?.("inert") || el.getAttribute?.("aria-hidden") === "true") return false;
+  if (el.closest?.('[hidden], [inert], [aria-hidden="true"]')) return false;
+  if (imGesperrtenFieldset(el)) return false;
+  if (el.checkVisibility?.({ checkVisibilityCSS: true }) === false) return false;
+  try {
+    if (typeof getComputedStyle === "function") {
+      const eigen = getComputedStyle(el);
+      if (eigen && (eigen.display === "none" || eigen.visibility === "hidden")) return false;
+      const wurzel = typeof document !== "undefined" ? document.body : null;
+      let k = el.parentElement;
+      while (k && k !== wurzel) {
+        const stil = getComputedStyle(k);
+        if (stil && stil.display === "none") return false;
+        k = k.parentElement;
+      }
+    }
+  } catch { /* Test-Stub ohne vollständiges Element */ }
+  return true;
+}
+
 /* Wird der Auslöser beim Neuzeichnen ersetzt (die Zelle eines Plans nach einer Änderung, die Karte nach „Raus“), fiele der Fokus beim
    Schließen auf die Seite. Gemerkt wird deshalb die Stelle (Eltern und Platz); ersatzweise bekommt das oberste noch offene Blatt den Fokus. */
 export function merkeStelle(e) {
@@ -96,7 +133,7 @@ export function useDialogFokus(ref, offen, onClose, zuoberst = false) {
         return;
       }
       if (e.key !== "Tab" || !ref.current) return;
-      const felder = [...ref.current.querySelectorAll(FOKUSIERBAR)];
+      const felder = [...ref.current.querySelectorAll(FOKUSIERBAR)].filter(istFokusierbar);
       if (felder.length === 0) { e.preventDefault(); ref.current.focus(); return; }
       const erste = felder[0];
       const letzte = felder[felder.length - 1];

@@ -196,7 +196,7 @@ describe("2. registrierungBereit: fail-closed bei Platzhaltern/Prüfsummen-Drift
     CENTRIC_PFEFFER: PFEFFER,
     CENTRIC_BASIS: "https://app.example.invalid",
     RESEND_API_KEY: ["re", "test", "w32", "nicht", "echt"].join("_"),
-    CENTRIC_ABSENDER: "CENTRIC <noreply@example.invalid>",
+    CENTRIC_ABSENDER: "CENTRIC <noreply@betrieb.example>",
   };
 
   async function saubererSpeicher() {

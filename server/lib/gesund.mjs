@@ -67,6 +67,7 @@ import { zugangseintraegeLage } from "./fruehere-kennungen.mjs";
 import { kontoWiderrufbuchLage, kontoWiderrufbuchUnklar } from "./kontowiderrufbuch.mjs";
 import { widerrufbuchSicherungPruefen } from "./widerrufbuchsicherung.mjs";
 import { loeschbuchGesund } from "./loeschbuch.mjs";
+import { retryAfterSekunden } from "./post.mjs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { getStore, ablageWurzel } from "./ablage.mjs";
@@ -626,24 +627,57 @@ export function alarmWebhookUrlPruefen(roh) {
   return { ok: true, url: parsed.toString().replace(/\/+$/, "") };
 }
 
-/** Webhook-Sender: POST JSON, 10 s Zeitgrenze, Fehler werden nur geloggt. */
-export function webhookSender(url, { urlPruefen = alarmWebhookUrlPruefen } = {}) {
+const WEBHOOK_MAX_VERSUCHE = 3;
+const WEBHOOK_WARTEZEITEN_MS = [250, 1000];
+const WEBHOOK_RETRY_AFTER_MAX_MS = 5000;
+
+const istRedirectFehler = (e) => {
+  const msg = String((e && e.message) || "");
+  const causeMsg = String((e && e.cause && e.cause.message) || "");
+  return /redirect/i.test(msg) || /redirect/i.test(causeMsg);
+};
+
+/** Webhook-Sender: POST JSON, 10 s Zeitgrenze, begrenzte Wiederholung bei 429/5xx/Netzfehlern (nie bei 3xx/4xx/Redirect). */
+export function webhookSender(url, {
+  urlPruefen = alarmWebhookUrlPruefen,
+  maxVersuche = WEBHOOK_MAX_VERSUCHE,
+  wartezeitenMs = WEBHOOK_WARTEZEITEN_MS,
+  warten = (ms) => new Promise((ok) => { const t = setTimeout(ok, ms); t.unref?.(); }),
+} = {}) {
   const pruef = typeof urlPruefen === "function" ? urlPruefen(url) : alarmWebhookUrlPruefen(url);
+  const versucheMax = Number.isInteger(maxVersuche) ? Math.min(Math.max(1, maxVersuche), 5) : WEBHOOK_MAX_VERSUCHE;
+  const pausen = Array.isArray(wartezeitenMs) && wartezeitenMs.length ? wartezeitenMs : WEBHOOK_WARTEZEITEN_MS;
   return async (nachricht) => {
     if (!pruef || !pruef.ok) {
       console.error(`Alarm: Webhook-URL abgewiesen (${(pruef && "grund" in pruef && pruef.grund) || "UNGUELTIG"})`);
-      return;
+      return { ok: false, versuche: 0, fehler: "url" };
     }
-    try {
-      /* redirect: "error" (Review N2) — ein Alarm folgt keiner Umleitung zu
-         einem anderen Ziel. */
-      const r = await fetch(pruef.url, { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify(nachricht), redirect: "error", signal: AbortSignal.timeout(10000) });
-      if (!r.ok) console.error(`Alarm: Webhook antwortete ${r.status}`);
-      await r.body?.cancel?.().catch(() => {});
-    } catch (e) {
-      console.error(`Alarm: Webhook nicht erreichbar (${e && /** @type {any} */ (e).name || "Fehler"})`);
+    const rumpf = JSON.stringify(nachricht);
+    for (let versuch = 1; versuch <= versucheMax; versuch += 1) {
+      let warteMs = 0;
+      try {
+        /* redirect: "error" (Review N2) — ein Alarm folgt keiner Umleitung zu
+           einem anderen Ziel. */
+        const r = await fetch(pruef.url, { method: "POST", headers: { "content-type": "application/json" },
+          body: rumpf, redirect: "error", signal: AbortSignal.timeout(10000) });
+        const retryAfter = (r.status === 429 || r.status === 503)
+          ? (retryAfterSekunden(r.headers?.get?.("retry-after"), WEBHOOK_RETRY_AFTER_MAX_MS / 1000) ?? 0) * 1000
+          : 0;
+        try { await r.body?.cancel?.(); } catch { /* Best-Effort */ }
+        if (r.ok) return { ok: true, versuche: versuch, status: r.status };
+        console.error(`Alarm: Webhook antwortete ${r.status}`);
+        const wiederholen = r.status === 429 || (r.status >= 500 && r.status <= 599);
+        if (!wiederholen || versuch >= versucheMax) return { ok: false, versuche: versuch, status: r.status };
+        warteMs = Math.max(Number(pausen[Math.min(versuch - 1, pausen.length - 1)]) || 0, retryAfter);
+      } catch (e) {
+        const name = (e && /** @type {any} */ (e).name) || "Fehler";
+        console.error(`Alarm: Webhook nicht erreichbar (${name})`);
+        if (istRedirectFehler(e) || versuch >= versucheMax) return { ok: false, versuche: versuch, fehler: name };
+        warteMs = Math.max(0, Number(pausen[Math.min(versuch - 1, pausen.length - 1)]) || 0);
+      }
+      if (warteMs > 0) await warten(Math.min(warteMs, WEBHOOK_RETRY_AFTER_MAX_MS));
     }
+    return { ok: false, versuche: versucheMax, fehler: "unbekannt" };
   };
 }
 

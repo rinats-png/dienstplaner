@@ -59,11 +59,13 @@ export function SwUpdateBanner({ onNeuLaden } = {}) {
   });
   const [laeuft, setLaeuft] = useState(false);
   const neuladenRef = useRef(onNeuLaden);
+  const aufraeumenRef = useRef(null);
   neuladenRef.current = onNeuLaden;
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
     const beiUpdate = (e) => {
+      if (typeof aufraeumenRef.current === "function") aufraeumenRef.current();
       const w = (e && e.detail && e.detail.waiting)
         || (typeof SP.swUpdateWartend === "function" ? SP.swUpdateWartend() : null)
         || null;
@@ -73,29 +75,37 @@ export function SwUpdateBanner({ onNeuLaden } = {}) {
     window.addEventListener(SP.SW_UPDATE_EREIGNIS, beiUpdate);
     const schonDa = typeof SP.swUpdateWartend === "function" ? SP.swUpdateWartend() : null;
     if (schonDa) setZustand((alt) => (alt.offen ? alt : { offen: true, wartend: schonDa }));
-    return () => window.removeEventListener(SP.SW_UPDATE_EREIGNIS, beiUpdate);
+    return () => {
+      window.removeEventListener(SP.SW_UPDATE_EREIGNIS, beiUpdate);
+      if (typeof aufraeumenRef.current === "function") aufraeumenRef.current();
+    };
   }, []);
 
   if (!zustand.offen) return null;
 
   const aktivierenUndNeuLaden = () => {
-    if (laeuft) return;
+    if (laeuft || aufraeumenRef.current) return;
     setLaeuft(true);
     let erledigt = false;
     let timer = null;
     const sw = typeof navigator !== "undefined" ? navigator.serviceWorker : null;
-    const fertig = () => {
-      if (erledigt) return;
+    const abbauen = () => {
       erledigt = true;
-      if (timer !== null) clearTimeout(timer);
+      if (timer !== null) { clearTimeout(timer); timer = null; }
       if (sw && typeof sw.removeEventListener === "function") {
         sw.removeEventListener("controllerchange", fertig);
       }
+      aufraeumenRef.current = null;
+    };
+    const fertig = () => {
+      if (erledigt) return;
+      abbauen();
       const fn = neuladenRef.current || (() => {
         if (typeof window !== "undefined" && window.location) window.location.reload();
       });
       fn();
     };
+    aufraeumenRef.current = abbauen;
 
     const ziel = zustand.wartend || (typeof SP.swUpdateWartend === "function" ? SP.swUpdateWartend() : null);
     if (ziel && typeof ziel.postMessage === "function") {

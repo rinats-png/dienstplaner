@@ -33,7 +33,8 @@
    ========================================================================== */
 import { synchron, vereinigtSchritte, monatsTeil } from "./nachgeben.mjs";
 import { einheitAm, imDienst, einheitDienst, teilzeitDienst, landFuerEinheit, nachtAnteil, nachtschwelle, eintrittFehlt,
-  planDienst, schichtmodellWirkungAm, imSchichtdienstAm, hatServerFolge } from "./fachpruefung.mjs";
+  planDienst, schichtmodellWirkungAm, imSchichtdienstAm, hatServerFolge,
+  schichtmodellSnapshotLesen, mitSchichtmodellSnapshot } from "./fachpruefung.mjs";
 import { between, dow, addDays, toMin, fenster, uhrsprung, uhrversatz, dim_, pad, dauerAm } from "./regelwerk.mjs";
 import { zweiterAbschnittLage, ohneZeiten, nachtFenster, nachtAnteilMinuten, dauer } from "./schutzpruefung.mjs";
 import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND, bereitschaftBegleitfelder, bereitschaftAusFreeze, bereitschaftKontoMinuten } from "./lohnrechnung.mjs";
@@ -139,20 +140,33 @@ function feldIstLeer(o) {
 function monatsFeldJePerson(feldObj, mon, tageLen) {
   if (feldIstLeer(feldObj)) return LEER_MONAT_MAP;
   const byPerson = new Map();
+  const c0 = mon.charCodeAt(0), c1 = mon.charCodeAt(1), c2 = mon.charCodeAt(2), c3 = mon.charCodeAt(3);
+  const c4 = mon.charCodeAt(4), c5 = mon.charCodeAt(5), c6 = mon.charCodeAt(6);
+  let lastPid = null;
+  let lastArr = null;
   const ks = Object.keys(feldObj);
   for (let j = 0; j < ks.length; j += 1) {
     const k = ks[j];
     const sep = k.indexOf("|");
-    if (sep < 0 || k.length !== sep + 11 || k.indexOf("|", sep + 1) >= 0) continue;
-    if (!k.startsWith(mon, sep + 1) || k.charCodeAt(sep + 8) !== 45) continue;
+    if (sep < 0 || k.length !== sep + 11) continue;
+    if (k.charCodeAt(sep + 1) !== c0 || k.charCodeAt(sep + 2) !== c1 || k.charCodeAt(sep + 3) !== c2
+      || k.charCodeAt(sep + 4) !== c3 || k.charCodeAt(sep + 5) !== c4 || k.charCodeAt(sep + 6) !== c5
+      || k.charCodeAt(sep + 7) !== c6 || k.charCodeAt(sep + 8) !== 45) continue;
     const d1 = k.charCodeAt(sep + 9) - 48;
     const d2 = k.charCodeAt(sep + 10) - 48;
     if (d1 < 0 || d1 > 3 || d2 < 0 || d2 > 9) continue;
     const tagIdx = d1 * 10 + d2 - 1;
     if (tagIdx < 0 || tagIdx >= tageLen) continue;
     const pid = k.slice(0, sep);
-    let arr = byPerson.get(pid);
-    if (!arr) { arr = new Array(tageLen); byPerson.set(pid, arr); }
+    let arr;
+    if (pid === lastPid) {
+      arr = lastArr;
+    } else {
+      arr = byPerson.get(pid);
+      if (!arr) { arr = new Array(tageLen); byPerson.set(pid, arr); }
+      lastPid = pid;
+      lastArr = arr;
+    }
     arr[tagIdx] = feldObj[k];
   }
   return byPerson.size ? byPerson : LEER_MONAT_MAP;
@@ -161,25 +175,66 @@ function monatsFeldJePerson(feldObj, mon, tageLen) {
 function feldAlleMonateJePerson(feldObj) {
   const byMonat = new Map();
   if (feldIstLeer(feldObj)) return byMonat;
+  const tageLenByMon = new Map();
+  let lastMon = "";
+  let lastByPerson = null;
+  let lastTageLen = 0;
+  let lastPid = null;
+  let lastArr = null;
   const ks = Object.keys(feldObj);
   for (let j = 0; j < ks.length; j += 1) {
     const k = ks[j];
     const sep = k.indexOf("|");
-    if (sep < 0 || k.length !== sep + 11 || k.indexOf("|", sep + 1) >= 0) continue;
+    if (sep < 0 || k.length !== sep + 11) continue;
     if (k.charCodeAt(sep + 5) !== 45 || k.charCodeAt(sep + 8) !== 45) continue;
+    const y1 = k.charCodeAt(sep + 1) - 48;
+    const y2 = k.charCodeAt(sep + 2) - 48;
+    const y3 = k.charCodeAt(sep + 3) - 48;
+    const y4 = k.charCodeAt(sep + 4) - 48;
+    if ((y1 | y2 | y3 | y4) < 0 || y1 > 9 || y2 > 9 || y3 > 9 || y4 > 9) continue;
+    const m1 = k.charCodeAt(sep + 6) - 48;
+    const m2 = k.charCodeAt(sep + 7) - 48;
+    if (m1 < 0 || m1 > 1 || m2 < 0 || m2 > 9) continue;
+    const mo = m1 * 10 + m2;
+    if (mo < 1 || mo > 12) continue;
     const d1 = k.charCodeAt(sep + 9) - 48;
     const d2 = k.charCodeAt(sep + 10) - 48;
     if (d1 < 0 || d1 > 3 || d2 < 0 || d2 > 9) continue;
-    const mon = k.slice(sep + 1, sep + 8);
-    if (!MONAT_RE.test(mon)) continue;
-    const tageLen = tageDes(mon).length;
     const tagIdx = d1 * 10 + d2 - 1;
-    if (tagIdx < 0 || tagIdx >= tageLen) continue;
-    let byPerson = byMonat.get(mon);
-    if (!byPerson) { byPerson = new Map(); byMonat.set(mon, byPerson); }
+    if (tagIdx < 0) continue;
+    const mon = k.slice(sep + 1, sep + 8);
+    let byPerson;
+    let tageLen;
+    if (mon === lastMon) {
+      byPerson = lastByPerson;
+      tageLen = lastTageLen;
+    } else {
+      byPerson = byMonat.get(mon);
+      if (!byPerson) {
+        byPerson = new Map();
+        byMonat.set(mon, byPerson);
+        tageLen = tageDes(mon).length;
+        tageLenByMon.set(mon, tageLen);
+      } else {
+        tageLen = tageLenByMon.get(mon);
+      }
+      lastMon = mon;
+      lastByPerson = byPerson;
+      lastTageLen = tageLen;
+      lastPid = null;
+      lastArr = null;
+    }
+    if (tagIdx >= tageLen) continue;
     const pid = k.slice(0, sep);
-    let arr = byPerson.get(pid);
-    if (!arr) { arr = new Array(tageLen); byPerson.set(pid, arr); }
+    let arr;
+    if (pid === lastPid) {
+      arr = lastArr;
+    } else {
+      arr = byPerson.get(pid);
+      if (!arr) { arr = new Array(tageLen); byPerson.set(pid, arr); }
+      lastPid = pid;
+      lastArr = arr;
+    }
     arr[tagIdx] = feldObj[k];
   }
   return byMonat;
@@ -348,10 +403,11 @@ export function planTag(m, p, d, merk = new Map()) {
   return { dienstId: ausArten.length ? null : basis, plan, arten: ausArten };
 }
 
-function planTagSchnell(m, p, d, merk, pAbw, hatAbwIdx, tagIdx, mon, tage) {
+function planTagSchnell(m, p, d, merk, pAbw, hatAbwIdx, tagIdx, mon, tage, wirkungMonat = null, pHatServerFolge = hatServerFolge(p)) {
   if (!imDienst(p, d)) return null;
   const eid = einheitAm(p, d);
-  const plan = !schichtmodellWirkungAm(d, m) && !hatServerFolge(p)
+  const wirkung = wirkungMonat === null ? schichtmodellWirkungAm(d, m) : wirkungMonat;
+  const plan = !wirkung && !pHatServerFolge
     ? (eid && !p.springer && imSchichtdienstAm(p, d) ? teilzeitDienst(m, p, d, einheitDienstMonat(m, mon, tage, eid, merk)[tagIdx]) : null)
     : planDienst(m, p, d, eid);
   const ab = hatAbwIdx ? (pAbw ? pAbw[tagIdx] : undefined) : abweichungFuer(m, p.id, d, merk);
@@ -843,6 +899,21 @@ export function istEinfrieren(m, monat) {
   return synchron(istEinfrierenSchritte(m, monat));
 }
 
+function* mitSchalterSchritte(snap, it) {
+  let fertig = false;
+  try {
+    let r = mitSchichtmodellSnapshot(snap, () => it.next());
+    while (!r.done) {
+      yield r.value;
+      r = mitSchichtmodellSnapshot(snap, () => it.next());
+    }
+    fertig = true;
+    return r.value;
+  } finally {
+    if (!fertig && typeof it.return === "function") mitSchichtmodellSnapshot(snap, () => it.return());
+  }
+}
+
 /**
  * Dasselbe als Schritte (W139, lib/nachgeben.mjs): `yield` nach jeder Person in beiden Gängen und nach jedem Monat
  * des Kontos — für inHaeppchen. Dieselben Schritte in derselben Reihenfolge (Verzeichnis der Dienste, Gedächtnis).
@@ -851,6 +922,7 @@ export function istEinfrieren(m, monat) {
 export function* istEinfrierenSchritte(m, monat) {
   /* P2-12 (Variante B): nur ein echter Monat „JJJJ-MM" (01–12) — „2026-13" würde sonst still in den Folgemonat rollen. */
   if (typeof monat !== "string" || !MONAT_RE.test(monat)) throw new RangeError(`Ungültiger Monat: ${String(monat)}`);
+  const schalterSnap = schichtmodellSnapshotLesen();
   const merk = new Map();
   const ctx = einfrierKontext(m);
   const aus = {};
@@ -871,8 +943,10 @@ export function* istEinfrierenSchritte(m, monat) {
   /* Die abgeschlossenen Vormonate mit der Kennung ihres Abschlusses (WP-16, Nachtrag vierter Review A-1). */
   const vs = Object.fromEntries(vormonate(monat).filter((x) => abgeschlossenerEintrag(m, x))
     .map((x) => [x, abschlussKennung(abgeschlossenerEintrag(m, x))]));
-  for (const p of liste(m.personen)) {
-    const pm = personMonat(m, p, monat, tage, merk, ctx, ref, aus, summen);
+  const personen = liste(m.personen);
+  for (let pi = 0; pi < personen.length; pi += 1) {
+    const p = personen[pi];
+    const pm = mitSchichtmodellSnapshot(schalterSnap, () => personMonat(m, p, monat, tage, merk, ctx, ref, aus, summen));
     if (!pm) continue;
     aus[`${p.id}|${monat}`] = pm;
     yield;
@@ -904,7 +978,8 @@ export function* istEinfrierenSchritte(m, monat) {
   const monEnde = monatsende(monat);
   const monErster = `${monat}-01`;
   const vormon = vormonate(monat);
-  for (const p of liste(m.personen)) {
+  for (let pi = 0; pi < personen.length; pi += 1) {
+    const p = personen[pi];
     const k = `${p.id}|${monat}`;
     const pm = aus[k];
     if (!pm) continue;
@@ -920,18 +995,19 @@ export function* istEinfrierenSchritte(m, monat) {
     const neustart = neustartIm(p, basisAb, monEnde), ab = neustart || basisAb;
     const vorBeginn = ab.slice(0, 7) > monat;
     const ka = ab.slice(0, 7) === monat && ab !== monErster
-      ? { ab, ig: r2(summeAusTagen(w, monat, p.id, ab).ig + bereitschaftKontoStd(m, p.id, ab, monEnde, bIndex)), s: sollZeitraum(m, p, ab, monEnde) } : null;
+      ? { ab, ig: r2(summeAusTagen(w, monat, p.id, ab).ig + bereitschaftKontoStd(m, p.id, ab, monEnde, bIndex)),
+        s: mitSchichtmodellSnapshot(schalterSnap, () => sollZeitraum(m, p, ab, monEnde)) } : null;
     const dieser = ka ? { ig: ka.ig, s: ka.s } : { ig: t.ig, s: pm.s };
     /* Anfang des Jahres (E-KONTO-3 A, stundenkonto-uebertrag.mjs): bis 2026 und im ersten Kontojahr der Stundenübertrag,
        danach der Endsaldo des Vorjahres nach der Regel des Betriebs — abgeleitet, festgehalten in ue und uj. null: Der
        Vorjahressaldo ist nicht rechenbar — dann auch das Konto nicht (Prüffall kontoFehlt), nie geschätzt. */
     const ja = vorBeginn ? { anfang: p.stundenuebertrag || 0, art: "start" } : neustart ? { anfang: 0, art: "neustart" }
-      : yield* jahresAnfangSchritte(m, p, jahr, merk, ctx);
+      : yield* mitSchalterSchritte(schalterSnap, jahresAnfangSchritte(m, p, jahr, merk, ctx));
     /* E-KONTO-2 B: Wirkt ein Startsaldo (ja.startsaldo), ist er der Anfang (ue) und bleibt mit Tag und Stunden festgehalten (sa);
        ohne ihn bleibt der Eintrag byte-gleich wie bisher. */
     const ue = ja ? (ja.art === "start" && !ja.startsaldoAngerechnet && !ja.startsaldo ? p.stundenuebertrag || 0 : ja.anfang) : null;
     if (ja && ja.art === "uebertrag") uebertragen = true;
-    const konto = vorBeginn || !ja ? null : yield* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ja.anfang, kb, vormon);
+    const konto = vorBeginn || !ja ? null : yield* mitSchalterSchritte(schalterSnap, kontoBisSchritte(m, p, monat, dieser, merk, ctx, ja.anfang, kb, vormon));
     pm.g = t.g; pm.gg = t.gg; pm.ig = t.ig; pm.br = t.br; pm.ue = ue; pm.k = konto;
     if (ja && ja.art === "uebertrag") pm.uj = { v: ja.vorjahr, n: ja.nichtUebertragen, r: regelKurz(ja.regel) };
     if (ja && ja.startsaldo && !vorBeginn) pm.sa = { ab: ja.startsaldo.ab, h: ja.startsaldo.stunden };
@@ -1027,7 +1103,15 @@ function einfrierKontext(m) {
     planZuschlagCache: new Map(),
     nachtschwelleWert: nachtschwelle(m.einstellungen || {}),
     dauerAmCache: new Map(),
-    keineWirkungJeMonat: new Map() };
+    wirkungJeMonat: new Map(),
+    landJeEinheit: new Map() };
+}
+
+function landJeEinheitGemerkt(m, ctx, eid) {
+  if (ctx.landJeEinheit.has(eid)) return ctx.landJeEinheit.get(eid);
+  const land = landFuerEinheit(m, eid);
+  ctx.landJeEinheit.set(eid, land);
+  return land;
 }
 
 function dauerAmGemerkt(ctx, d, x) {
@@ -1038,9 +1122,17 @@ function dauerAmGemerkt(ctx, d, x) {
   return v;
 }
 
-function keineWirkungImMonat(m, ctx, mon, letzterTag) {
-  let v = ctx.keineWirkungJeMonat.get(mon);
-  if (v === undefined) { v = !schichtmodellWirkungAm(letzterTag, m); ctx.keineWirkungJeMonat.set(mon, v); }
+/**
+ * Monotonie von schichtmodellWirkungAm über gültige Kalendertage:
+ * false = im ganzen Monat aus, true = im ganzen Monat an, null = Stichtag liegt mitten im Monat (je Tag prüfen).
+ */
+function wirkungImMonat(m, ctx, mon, ersterTag, letzterTag) {
+  let v = ctx.wirkungJeMonat.get(mon);
+  if (v !== undefined) return v;
+  if (!schichtmodellWirkungAm(letzterTag, m)) v = false;
+  else if (schichtmodellWirkungAm(ersterTag, m)) v = true;
+  else v = null;
+  ctx.wirkungJeMonat.set(mon, v);
   return v;
 }
 
@@ -1107,12 +1199,12 @@ function erfIdxFuerMonat(m, ctx, mon, tageLen) {
   return cached;
 }
 
-function planZuschlagTag(voll, m, p, eid, d, x, ctx) {
-  const land = landFuerEinheit(m, eid);
-  let jeTag = ctx.planZuschlagCache.get(x);
-  if (!jeTag) { jeTag = new Map(); ctx.planZuschlagCache.set(x, jeTag); }
-  const k = `${d}\0${land || ""}`;
-  let entry = jeTag.get(k);
+function planZuschlagTag(voll, p, landKey, tagIdx, tageLen, d, x, ctx) {
+  let jeLand = ctx.planZuschlagCache.get(x);
+  if (!jeLand) { jeLand = new Map(); ctx.planZuschlagCache.set(x, jeLand); }
+  let arr = jeLand.get(landKey);
+  if (!arr) { arr = new Array(tageLen); jeLand.set(landKey, arr); }
+  let entry = arr[tagIdx];
   if (entry === undefined) {
     const plan = nullZ();
     zuschlagTagAddieren(voll, p, d, x, plan, RECHEN_STAND, null);
@@ -1123,14 +1215,14 @@ function planZuschlagTag(voll, m, p, eid, d, x, ctx) {
       samstag: plan.samstag,
       isNacht: nachtAnteilAm(d, x, ctx.einst) >= ctx.nachtschwelleWert,
     };
-    jeTag.set(k, entry);
+    arr[tagIdx] = entry;
   }
   return entry;
 }
 
-function sollEinfachGemerkt(m, p, mon, tage, ctx, eid) {
+function sollEinfachGemerkt(m, p, mon, tage, ctx, eid, wirkungMonat = wirkungImMonat(m, ctx, mon, tage[0], tage[tage.length - 1])) {
   if (sollServerAktiv() || typeof p.wochenstunden !== "number" || !Number.isFinite(p.wochenstunden)) return sollMonat(m, p, mon);
-  if (!keineWirkungImMonat(m, ctx, mon, tage[tage.length - 1]) || hatServerFolge(p)
+  if (wirkungMonat !== false || hatServerFolge(p)
     || p.springer || p.imSchichtdienst === false || (p.schichtdienstAb && p.schichtdienstAb > tage[0])
     || (p.teilzeit && p.teilzeit.aktiv) || p.status === "gesperrt"
     || p.eintritt === null || p.eintritt === "" || (p.eintritt && p.eintritt > tage[0])
@@ -1151,86 +1243,177 @@ export function imDienstImMonat(p, monat) {
 
 /** Die Tage (direkt in `ziel`) und der Monatseintrag (Soll, Zuschläge, Zugehörigkeit) einer Person — null, wenn nie im Dienst. */
 function personMonat(m, p, monat, tage, merk, ctx, ref, ziel, summen) {
+  const tageLen = tage.length;
+  const ersterTag = tage[0];
+  const letzterTag = tage[tageLen - 1];
   const pidStr = typeof p.id === "string" ? p.id : String(p.id);
+  const prefix = `${pidStr}|`;
   const ohnePipe = !pidStr.includes("|");
   const voll = ohnePipe ? vollFuerMonat(m, ctx, monat) : ctx.voll;
-  const abwIdx = ohnePipe ? abwIdxFuerMonat(m, ctx, monat, tage.length) : null;
-  const erfIdx = ohnePipe ? erfIdxFuerMonat(m, ctx, monat, tage.length) : null;
+  const hasVollErf = !voll.sichtIstDaten;
+  const abwIdx = ohnePipe ? abwIdxFuerMonat(m, ctx, monat, tageLen) : null;
+  const erfIdx = ohnePipe ? erfIdxFuerMonat(m, ctx, monat, tageLen) : null;
+  const hasAbwIdx = abwIdx !== null;
+  const hasErfIdx = erfIdx !== null && hasVollErf;
   const pAbw = abwIdx ? abwIdx.get(pidStr) : null;
   const pErf = erfIdx ? erfIdx.get(pidStr) : null;
   const j = Number(monat.slice(0, 4));
   const dstJahrOk = j >= 2000 && j <= 2999;
   const mo = monat.slice(5, 7);
   const ohneDstMonat = dstJahrOk && mo !== "03" && mo !== "10";
-  const zuschlagSchnell = !voll.sichtIstDaten && !ctx.zb && RECHEN_STAND >= RECHEN_STAND_IST;
-  const einhInfo = festeEinheitImMonat(p, tage[0], tage[tage.length - 1]);
-  const folgetagSelbeEinheit = einhInfo.fest && einheitAm(p, addDays(tage[tage.length - 1], 1)) === einhInfo.id;
+  const zuschlagSchnell = hasVollErf && !ctx.zb && RECHEN_STAND >= RECHEN_STAND_IST;
+  const wirkungMonat = wirkungImMonat(m, ctx, monat, ersterTag, letzterTag);
+  const pHatServerFolge = hatServerFolge(p);
+  const einhInfo = festeEinheitImMonat(p, ersterTag, letzterTag);
+  const einhFest = einhInfo.fest;
+  const einhRaw = einhFest ? einhInfo.id : null;
+  const eidFest = einhFest ? (einhRaw ?? null) : null;
+  const landKey = einhFest ? `${monat}\0${landJeEinheitGemerkt(m, ctx, eidFest) || ""}` : "";
+  const folgetagSelbeEinheit = einhFest && einheitAm(p, addDays(letzterTag, 1)) === einhRaw;
+  const vollImDienst = p.status !== "gesperrt" && p.eintritt !== null && p.eintritt !== ""
+    && (!p.eintritt || p.eintritt <= ersterTag) && (!p.austritt || p.austritt >= letzterTag)
+    && !(Array.isArray(p.unterbrechungen) && p.unterbrechungen.length > 0);
+  const pAbws = abwesenheitenImMonat(m, p.id, ersterTag, letzterTag, merk);
+  const keineAbws = pAbws.length === 0;
+  const hatPosten = postenKarteFuer(m, merk).size > 0;
+  const hatTz = !!(p.teilzeit && p.teilzeit.aktiv);
+  const imSchichtOhneAb = p.imSchichtdienst !== false && (!p.schichtdienstAb || p.schichtdienstAb <= ersterTag);
+  const einfachPlan = einhFest && !p.springer && wirkungMonat === false && !pHatServerFolge
+    && imSchichtOhneAb && !hatTz && !hatPosten;
+  const einhArr = einfachPlan && einhRaw ? einheitDienstMonat(m, monat, tage, einhRaw, merk) : null;
   let im = false, u, naechte = 0, g = 0, gg = 0, ber = 0, ruf = 0;
   const z = { nacht: 0, sonntag: 0, feiertag: 0, samstag: 0 };
   const herkunft = zuschlagHerkunftLeer();
   const planH = herkunft.plan;
-  for (let i = 0; i < tage.length; i += 1) {
-    const d = tage[i];
-    const t = planTagSchnell(m, p, d, merk, pAbw, abwIdx !== null, i, monat, tage);
-    if (!t) continue;
-    const eid = einheitAm(p, d) ?? null;
-    if (!im) { im = true; u = eid; }
-    const uT = eid !== u ? { u: eid } : {};
-    const k = `${p.id}|${d}`;
-    if (t.arten.length) {
-      /* Gutschrift in Höhe des Tagessolls (gutschriftTag, monatssoll.mjs): gs = nach der Arbeitszeitverteilung (2026-12-12 Nr. 1),
-         gt = nach der Schichtfolge (Entscheidung 15.12.2026), vo = ungeklärt. Ohne Modell fehlen alle drei (Altregel über pl und w). */
-      const gr = gutschriftTag(m, p, d);
-      const fest = typeof gr.stunden === "number" ? { [gr.grundlage === "folge" ? "gt" : "gs"]: gr.stunden } : {};
-      const wStd = Number.isFinite(Number(p.wochenstunden)) ? Number(p.wochenstunden) : 0;
-      ziel[k] = { a: t.arten, ...(t.plan ? { pl: 1 } : {}), w: wStd,
-        ...fest, ...(gr.offen ? { vo: 1 } : {}), ...uT };
-      if (abwBezahlt(abwHoechste(t.arten))) {
-        if (typeof gr.stunden === "number" && Number.isFinite(gr.stunden)) gg += gr.stunden;
-        else if (t.plan) gg += wStd / 5;
+  if (einfachPlan && vollImDienst && keineAbws) {
+    im = true;
+    u = eidFest;
+    for (let i = 0; i < tageLen; i += 1) {
+      const abV = hasAbwIdx ? (pAbw ? pAbw[i] : undefined) : abweichungFuer(m, p.id, tage[i], merk);
+      const dienstId = abV !== undefined ? (abV === "-" ? null : abV) : (einhArr ? einhArr[i] : null);
+      const d = tage[i];
+      let x;
+      let k = null;
+      if (dienstId) {
+        x = ctx.da.get(dienstId);
+      } else if (hasErfIdx) {
+        x = pErf && pErf[i] && pErf[i].ungeplant === true ? ungeplanterDienst(voll, p, d) : null;
+      } else {
+        x = ungeplanterDienst(voll, p, d);
       }
-      continue;
+      if (!x) continue;
+      let e;
+      if (hasErfIdx) {
+        e = pErf ? pErf[i] : null;
+      } else {
+        k = prefix + d;
+        e = voll.erfassung ? voll.erfassung[k] : null;
+      }
+      if (k === null) k = prefix + d;
+      let std;
+      if (zuschlagSchnell && !e && ctx.daDauer.has(x) && (i + 1 < tageLen || folgetagSelbeEinheit)) {
+        const ohneDst = ohneDstMonat || (dstJahrOk && i < 23);
+        std = ohneDst ? ctx.daDauer.get(x) : dauerAmGemerkt(ctx, d, x);
+        ziel[k] = { d: ref(x), std };
+        const pz = planZuschlagTag(voll, p, landKey, i, tageLen, d, x, ctx);
+        if (pz.nacht) { z.nacht += pz.nacht; planH.nacht += pz.nacht; }
+        if (pz.sonntag) { z.sonntag += pz.sonntag; planH.sonntag += pz.sonntag; }
+        if (pz.feiertag) { z.feiertag += pz.feiertag; planH.feiertag += pz.feiertag; }
+        if (pz.samstag) { z.samstag += pz.samstag; planH.samstag += pz.samstag; }
+        if (pz.isNacht) naechte++;
+        g += ohneDst ? ctx.daGewertet.get(x) : gewertet(x, Number(std));
+      } else {
+        const ist = istZeitFuer(voll, p, d, x);
+        std = ist.std;
+        const eintrag = { d: ref(x), std };
+        if (ist.erfasst) eintrag.e = 1;
+        if (ist.zurPruefung) eintrag.p = 1;
+        ziel[k] = eintrag;
+        zuschlagTagNachGrundlage(voll, p, d, x, z, RECHEN_STAND, ctx.zb, herkunft);
+        if (nachtAnteilAm(d, x, ctx.einst) >= ctx.nachtschwelleWert) naechte++;
+        g += gewertet(x, Number(std));
+      }
+      if (x.form === "bereitschaft" || x.form === "ruf") {
+        const stdRoh = std !== null && std !== undefined && Number.isFinite(Number(std)) ? Number(std) : dauerAm(d, x);
+        const stdB = Number.isFinite(stdRoh) && stdRoh >= 0 ? stdRoh : 0;
+        if (x.form === "bereitschaft") ber += stdB;
+        else ruf += stdB;
+      }
     }
-    const x = t.dienstId ? ctx.da.get(t.dienstId)
-      : (erfIdx !== null && !voll.sichtIstDaten
-        ? (pErf && pErf[i] && pErf[i].ungeplant === true ? ungeplanterDienst(voll, p, d) : null)
-        : ungeplanterDienst(voll, p, d));
-    if (!x) continue;
-    const e = (erfIdx !== null && !voll.sichtIstDaten)
-      ? (pErf ? pErf[i] : null)
-      : (voll.erfassung ? voll.erfassung[k] : null);
-    let std;
-    if (zuschlagSchnell && !e && ctx.daDauer.has(x) && einhInfo.fest && (i + 1 < tage.length || folgetagSelbeEinheit)) {
-      const ohneDst = ohneDstMonat || (dstJahrOk && i < 23);
-      std = ohneDst ? ctx.daDauer.get(x) : dauerAmGemerkt(ctx, d, x);
-      ziel[k] = { d: ref(x), std, ...uT };
-      const pz = planZuschlagTag(voll, m, p, eid, d, x, ctx);
-      if (pz.nacht) { z.nacht += pz.nacht; planH.nacht += pz.nacht; }
-      if (pz.sonntag) { z.sonntag += pz.sonntag; planH.sonntag += pz.sonntag; }
-      if (pz.feiertag) { z.feiertag += pz.feiertag; planH.feiertag += pz.feiertag; }
-      if (pz.samstag) { z.samstag += pz.samstag; planH.samstag += pz.samstag; }
-      if (pz.isNacht) naechte++;
-      g += ohneDst ? ctx.daGewertet.get(x) : gewertet(x, Number(std));
-    } else {
-      const ist = istZeitFuer(voll, p, d, x);
-      std = ist.std;
-      ziel[k] = { d: ref(x), std, ...(ist.erfasst ? { e: 1 } : {}), ...(ist.zurPruefung ? { p: 1 } : {}), ...uT };
-      /* 5B (Rechenstand 5): Nacht/Sonntag/Feiertag auf der bestätigten Ist-Zeit; Herkunft gekennzeichnet (zh). */
-      zuschlagTagNachGrundlage(voll, p, d, x, z, RECHEN_STAND, ctx.zb, herkunft);
-      if (nachtAnteilAm(d, x, ctx.einst) >= ctx.nachtschwelleWert) naechte++;
-      g += gewertet(x, Number(std));
+  } else {
+    for (let i = 0; i < tageLen; i += 1) {
+      const d = tage[i];
+      const t = planTagSchnell(m, p, d, merk, pAbw, hasAbwIdx, i, monat, tage, wirkungMonat, pHatServerFolge);
+      if (!t) continue;
+      const eid = einhFest ? eidFest : (einheitAm(p, d) ?? null);
+      if (!im) { im = true; u = eid; }
+      const k = prefix + d;
+      if (t.arten.length) {
+        /* Gutschrift in Höhe des Tagessolls (gutschriftTag, monatssoll.mjs): gs = nach der Arbeitszeitverteilung (2026-12-12 Nr. 1),
+           gt = nach der Schichtfolge (Entscheidung 15.12.2026), vo = ungeklärt. Ohne Modell fehlen alle drei (Altregel über pl und w). */
+        const gr = gutschriftTag(m, p, d);
+        const wStd = Number.isFinite(Number(p.wochenstunden)) ? Number(p.wochenstunden) : 0;
+        const eintrag = { a: t.arten };
+        if (t.plan) eintrag.pl = 1;
+        eintrag.w = wStd;
+        if (typeof gr.stunden === "number") eintrag[gr.grundlage === "folge" ? "gt" : "gs"] = gr.stunden;
+        if (gr.offen) eintrag.vo = 1;
+        if (eid !== u) eintrag.u = eid;
+        ziel[k] = eintrag;
+        if (abwBezahlt(abwHoechste(t.arten))) {
+          if (typeof gr.stunden === "number" && Number.isFinite(gr.stunden)) gg += gr.stunden;
+          else if (t.plan) gg += wStd / 5;
+        }
+        continue;
+      }
+      const x = t.dienstId ? ctx.da.get(t.dienstId)
+        : (hasErfIdx
+          ? (pErf && pErf[i] && pErf[i].ungeplant === true ? ungeplanterDienst(voll, p, d) : null)
+          : ungeplanterDienst(voll, p, d));
+      if (!x) continue;
+      const e = hasErfIdx
+        ? (pErf ? pErf[i] : null)
+        : (voll.erfassung ? voll.erfassung[k] : null);
+      let std;
+      if (zuschlagSchnell && !e && ctx.daDauer.has(x) && einhFest && (i + 1 < tageLen || folgetagSelbeEinheit)) {
+        const ohneDst = ohneDstMonat || (dstJahrOk && i < 23);
+        std = ohneDst ? ctx.daDauer.get(x) : dauerAmGemerkt(ctx, d, x);
+        ziel[k] = eid !== u ? { d: ref(x), std, u: eid } : { d: ref(x), std };
+        const pz = planZuschlagTag(voll, p, landKey, i, tageLen, d, x, ctx);
+        if (pz.nacht) { z.nacht += pz.nacht; planH.nacht += pz.nacht; }
+        if (pz.sonntag) { z.sonntag += pz.sonntag; planH.sonntag += pz.sonntag; }
+        if (pz.feiertag) { z.feiertag += pz.feiertag; planH.feiertag += pz.feiertag; }
+        if (pz.samstag) { z.samstag += pz.samstag; planH.samstag += pz.samstag; }
+        if (pz.isNacht) naechte++;
+        g += ohneDst ? ctx.daGewertet.get(x) : gewertet(x, Number(std));
+      } else {
+        const ist = istZeitFuer(voll, p, d, x);
+        std = ist.std;
+        const eintrag = { d: ref(x), std };
+        if (ist.erfasst) eintrag.e = 1;
+        if (ist.zurPruefung) eintrag.p = 1;
+        if (eid !== u) eintrag.u = eid;
+        ziel[k] = eintrag;
+        /* 5B (Rechenstand 5): Nacht/Sonntag/Feiertag auf der bestätigten Ist-Zeit; Herkunft gekennzeichnet (zh). */
+        zuschlagTagNachGrundlage(voll, p, d, x, z, RECHEN_STAND, ctx.zb, herkunft);
+        if (nachtAnteilAm(d, x, ctx.einst) >= ctx.nachtschwelleWert) naechte++;
+        g += gewertet(x, Number(std));
+      }
+      if (x.form === "bereitschaft" || x.form === "ruf") {
+        const stdRoh = std !== null && std !== undefined && Number.isFinite(Number(std)) ? Number(std) : dauerAm(d, x);
+        const stdB = Number.isFinite(stdRoh) && stdRoh >= 0 ? stdRoh : 0;
+        if (x.form === "bereitschaft") ber += stdB;
+        else ruf += stdB;
+      }
     }
-    const stdRoh = std !== null && std !== undefined && Number.isFinite(Number(std)) ? Number(std) : dauerAm(d, x);
-    const stdB = Number.isFinite(stdRoh) && stdRoh >= 0 ? stdRoh : 0;
-    if (x.form === "bereitschaft") ber += stdB;
-    else if (x.form === "ruf") ruf += stdB;
   }
   if (!im) return null;
   if (summen) summen.set(`${p.id}|${monat}`, { g: r2(g), gg: r2(gg), ig: r2(g + gg), br: [r2(ber), r2(ruf)] });
-  const s = einhInfo.fest ? sollEinfachGemerkt(m, p, monat, tage, ctx, einhInfo.id) : sollMonat(m, p, monat);
+  const s = einhFest ? sollEinfachGemerkt(m, p, monat, tage, ctx, einhRaw, wirkungMonat) : sollMonat(m, p, monat);
   /* Arbeitstage der Verteilung wie zum Abschluss (urlaubskonto): Der Abschluss ändert den Urlaubsstand nicht, eine spätere
      Änderung erreicht den Monat nicht. Ohne Verteilung fehlt das Feld. */
-  const az = azvEintraege(p).map((e) => ({ ab: e.ab, tage: [...e.tage] }));
+  const azRoh = azvEintraege(p);
+  const az = azRoh.length ? azRoh.map((e) => ({ ab: e.ab, tage: [...e.tage] })) : null;
   const zh = herkunftKompakt(herkunft);
   return { ...(Number.isFinite(s) ? { s } : {}), z: [r2(z.nacht), r2(z.sonntag), r2(z.feiertag), r2(z.samstag)], ...(zh ? { zh } : {}),
     /* P05 / A-5 Variante A: `personMonat` bricht ohne einen einzigen Diensttag oben ab (`!im`); wer im Monat im Dienst
@@ -1238,7 +1421,7 @@ function personMonat(m, p, monat, tage, merk, ctx, ref, ziel, summen) {
        enden ohnehin am Austrittstag. RECHEN_STAND bleibt bewusst auf 5 (kein unnötiges Aufbrechen bestehender
        Alt-Abschluss-Hashes); historische Freezes tragen weiter ihr gespeichertes i: 0 und werden über
        datevHinweise.ausgetreten ehrlich ausgewiesen (P07). */
-    nn: naechte, i: 1, u: u ?? null, ...(az.length ? { az } : {}) };
+    nn: naechte, i: 1, u: u ?? null, ...(az ? { az } : {}) };
 }
 
 /** Die Monate des Jahres vor diesem ("2026-10" → "2026-01" … "2026-09"). */
@@ -1306,10 +1489,11 @@ function istGesamtOffen(m, p, mon, merk, ctx, ab = null) {
   const vollImDienst = p.status !== "gesperrt" && p.eintritt !== null && p.eintritt !== ""
     && (!p.eintritt || p.eintritt <= ersterTag) && (!p.austritt || p.austritt >= letzterTag)
     && !(Array.isArray(p.unterbrechungen) && p.unterbrechungen.length > 0);
-  const keineWirkung = keineWirkungImMonat(m, ctx, mon, letzterTag);
+  const wirkungMonat = wirkungImMonat(m, ctx, mon, ersterTag, letzterTag);
+  const pHatServerFolge = hatServerFolge(p);
   const einhInfo = vollImDienst ? festeEinheitImMonat(p, ersterTag, letzterTag) : { fest: false, id: null };
   const abwsMon = abwesenheitenImMonat(m, p.id, ersterTag, letzterTag, merk);
-  const schnellPfad = vollImDienst && keineWirkung && !hatServerFolge(p) && einhInfo.fest
+  const schnellPfad = vollImDienst && wirkungMonat === false && !pHatServerFolge && einhInfo.fest
     && !p.springer && p.imSchichtdienst !== false && (!p.schichtdienstAb || p.schichtdienstAb <= ersterTag)
     && !(p.teilzeit && p.teilzeit.aktiv) && postenKarteFuer(m, merk).size === 0
     && abwsMon.length === 0 && abwIdx !== null && erfIdx !== null && !voll.sichtIstDaten;
@@ -1373,7 +1557,7 @@ function istGesamtOffen(m, p, mon, merk, ctx, ab = null) {
   for (let i = 0; i < tage.length; i += 1) {
     const d = tage[i];
     if (ab && d < ab) continue;
-    const t = planTagSchnell(m, p, d, merk, pAbw, abwIdx !== null, i, mon, tage);
+    const t = planTagSchnell(m, p, d, merk, pAbw, abwIdx !== null, i, mon, tage, wirkungMonat, pHatServerFolge);
     if (!t) continue;
     if (t.arten.length) {
       if (abwBezahlt(abwHoechste(t.arten))) {

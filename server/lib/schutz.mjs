@@ -1273,6 +1273,7 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
   let eigeneZeit = null;
   /** Vorläufige prozesslokale Sperre dieses Aufrufs (nur bis setJSON(sperreSchluessel) gelingt). */
   let vorlaeufigeSperre = null;
+  let eigenerVermerk = null;
   const lokalGezaehlt = () => {
     if (lokalStand === null) {
       eigeneZeit = lokalZaehlen(schluessel, lage.ende + g.fenster * 1000);
@@ -1375,7 +1376,6 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
        Versuch trotzdem gezählt. */
     const hatAtomar = !!(process.env.REDIS_REST_URL && process.env.REDIS_REST_TOKEN);
     const lokalN = lokalGezaehlt();
-    let eigenerVermerk = null;
     /* Drei Quellen, absteigend nach Verlässlichkeit. Genommen wird der
        höchste Wert: Wer auf irgendeinem Weg über der Grenze liegt, ist
        über der Grenze. Alle drei gleitend gelesen.
@@ -1454,9 +1454,11 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
     const fehler = String(e && /** @type {any} */ (e).message || e).slice(0, 120);
     ausfallMelden(artSchluessel, fehler);
     const n = lokalGezaehlt();
+    const eigen = { herkunft: eigenerVermerk, lokal: schluessel, zeit: eigeneZeit };
+    const extra = { ...(zurueck.length ? { zurueck } : {}), eigen };
     if (n > g.versuche)
-      return { frei: false, wartet: g.sperre, grund: "zu viele Versuche", fehler };
-    return { frei: true, uebrig: Math.max(0, Math.floor(g.versuche - n)), fehler };
+      return { frei: false, wartet: g.sperre, grund: "zu viele Versuche", fehler, ...extra };
+    return { frei: true, uebrig: Math.max(0, Math.floor(g.versuche - n)), fehler, ...extra };
   }
 }
 
@@ -1529,7 +1531,7 @@ export async function vermerkeZuruecknehmen(b) {
  * @param {any} b Ergebnis von bremse() mit frei === true
  */
 export async function eigeneVermerkeZuruecknehmen(b) {
-  if (!b || b.frei !== true) return;
+  if (!b || (b.frei !== true && !(b.fehler && b.grund === "zu viele Versuche"))) return;
   await vermerkeZuruecknehmen(b);
   const e = b.eigen;
   if (!e || typeof e !== "object") return;

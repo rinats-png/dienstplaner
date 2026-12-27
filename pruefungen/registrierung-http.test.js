@@ -572,6 +572,7 @@ describe("Routing und Protokoll", () => {
       "versandNachAntwort aus ../lib/registrierung.mjs",
       "accountSchluessel aus ../lib/accounts.mjs",
       "bremse aus ../lib/schutz.mjs",
+      "eigeneVermerkeZuruecknehmen aus ../lib/schutz.mjs",
       "emailVerifizieren aus ../lib/registrierung.mjs",
       "getStore aus ../lib/ablage.mjs",
       "herkunftErlaubt aus ../lib/schutz.mjs",

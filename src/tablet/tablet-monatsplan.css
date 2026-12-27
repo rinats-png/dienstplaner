@@ -779,12 +779,14 @@ table.tmp-raster {
     display: flex;
     align-items: center;
     justify-content: center;
+    min-height: var(--tmp-ziel, 44px);
     padding: 10px 0 6px;
     cursor: grab;
     touch-action: none;
     background: transparent;
     border: 0;
     width: 100%;
+    box-sizing: border-box;
   }
 
   .tmp-panel-griff-balken {
@@ -814,6 +816,27 @@ table.tmp-raster {
   width: 100%;
   max-height: 62dvh;
   border-radius: 24px 24px 0 0;
+}
+
+.tmp-panel[data-ausrichtung="unten"] .tmp-panel-griff {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tmp-ziel, 44px);
+  padding: 10px 0 6px;
+  cursor: grab;
+  touch-action: none;
+  background: transparent;
+  border: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.tmp-panel[data-ausrichtung="unten"] .tmp-panel-griff-balken {
+  width: 44px;
+  height: 5px;
+  border-radius: 999px;
+  background-color: var(--tmp-linie-stark);
 }
 
 .tmp-panel-kopf {

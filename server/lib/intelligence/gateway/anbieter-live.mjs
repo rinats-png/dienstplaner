@@ -57,6 +57,9 @@ const DATUM = /^(\d{4})-(\d{2})-(\d{2})$/;
 const KENNUNG = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const BAUSTEIN_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const TEXT_MAX = 20_000;
+const VOR_TRANSPORT_SYMBOL = Symbol.for("centric.ki.vorTransport");
+const NICHT_WIEDERHOLBAR_SYMBOL = Symbol.for("centric.ki.nichtWiederholbar");
+const RETRY_AFTER_MAX_MS = 60_000;
 
 const eigen = (o, n) => (o && typeof o === "object" && Object.hasOwn(o, n) ? o[n] : undefined);   // nie über die Prototypkette
 
@@ -218,11 +221,19 @@ export function erzeugeLiveAnbieter(o = {}) {
       }
       if (signal && signal.aborted) throw new AnbieterFehler("zeit", "abgebrochen");
       const status = r && typeof r === "object" ? r.status : undefined;
+      const vorTransport = Boolean(r && typeof r === "object" && r[VOR_TRANSPORT_SYMBOL] === true);
+      const nichtWiederholbar = Boolean(r && typeof r === "object" && r[NICHT_WIEDERHOLBAR_SYMBOL] === true);
+      const retryAfterMs = r && typeof r === "object" && Number.isSafeInteger(r.retryAfterMs)
+        && r.retryAfterMs >= 0 && r.retryAfterMs <= RETRY_AFTER_MAX_MS
+        ? r.retryAfterMs
+        : null;
       if (status === 408) throw new AnbieterFehler("zeit", "Zeitüberschreitung");
       if (status === 413) throw new AnbieterFehler("zu_gross", "Eingabegrenze");
-      if (status === 429) throw new AnbieterFehler("begrenzt", "Ratenbegrenzung");
+      if (status === 429) throw new AnbieterFehler("begrenzt", "Ratenbegrenzung", { vorTransport, nichtWiederholbar, retryAfterMs });
       if (Number.isInteger(status) && status >= 400 && status < 500) throw new AnbieterFehler("ungueltig", "Status");
-      if (!Number.isInteger(status) || status < 200 || status > 299) throw new AnbieterFehler("nicht_verfuegbar", "Status");
+      if (!Number.isInteger(status) || status < 200 || status > 299) {
+        throw new AnbieterFehler("nicht_verfuegbar", "Status", { vorTransport, nichtWiederholbar, retryAfterMs });
+      }
       const d = r.daten;
       if (!d || typeof d !== "object" || Array.isArray(d)) throw new AnbieterFehler("ungueltig", "leer");
       if (d.abbruch === "laenge") throw new AnbieterFehler("zu_gross", "Ausgabegrenze");

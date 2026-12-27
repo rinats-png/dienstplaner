@@ -175,6 +175,21 @@ describe("SURGE-W43: Viewport-, Touch-, Icon-Rail-, WCAG- & Typo-Polish", () => 
     expect(rahmenCss).not.toMatch(/color:\s*var\(--c-text\)/);
   });
 
+  it("ID 81 / W12: .utab nutzt transition:none + Live-Tokens und erreicht >= 4,5:1 in hell, dunkel und V4_MODI.kontrast", () => {
+    expect(rahmenCss).toMatch(/\.utab\{[^}]*color:\s*var\(--v4-dim,\s*var\(--c-dim\)\);[^}]*transition:\s*none;/);
+    expect(rahmenCss).toContain(".utab:hover{color:var(--v4-text, var(--c-text));}");
+    for (const thema of ["hell", "dunkel"]) {
+      const normal = V4_FARBEN[thema];
+      const kontrast = { ...normal, ...V4_MODI.kontrast.farben[thema] };
+      for (const [modus, f] of [["normal", normal], ["kontrast", kontrast]]) {
+        expect(kontrastVon(f.text, f.flaeche), `${thema}/${modus} .utab.on`).toBeGreaterThanOrEqual(4.5);
+        expect(kontrastVon(f.dim, f.flaeche), `${thema}/${modus} .utab auf flaeche`).toBeGreaterThanOrEqual(4.5);
+        expect(kontrastVon(f.dim, f.bg), `${thema}/${modus} .utab auf bg`).toBeGreaterThanOrEqual(4.5);
+        expect(kontrastVon(f.accent, f.accentLight), `${thema}/${modus} Tablet .utab.on`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it("W18 P3-02: Schichtübergabe schreibt das Substantiv im Untertitel je Branche groß („Die Schichtübergabe“)", () => {
     const src = lies("src/ansichten/schichtuebergabe.jsx");
     expect(src).toContain('sub={`Die ${begriff(m, "uebergabe")} hält fest, was die übernehmende Schicht wissen muss.');

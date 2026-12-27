@@ -27,6 +27,7 @@ import {
   LOKAL_DATEITYPEN,
   erzeugeLokalenMalwarePruefer,
 } from "./strukturpruefung.mjs";
+import { bildMetadatenBereinigen } from "../upload/metadaten.mjs";
 
 export const SIDECAR_KONFIG_ENV = Object.freeze({
   clamavHost: "CENTRIC_ALTPLAN_CLAMAV_HOST",
@@ -273,8 +274,8 @@ function konfigAusOverrideOderEnv(konfig, env) {
     ocrFristMs,
     clamavKonfiguriert,
     ocrKonfiguriert,
-    clamavFehler: clam.fehler,
-    ocrFehler: ocr.fehler,
+    clamavFehler: clam.fehler || (!clamavKonfiguriert && eigen(konfig, "clamavFehler") === true),
+    ocrFehler: ocr.fehler || (!ocrKonfiguriert && eigen(konfig, "ocrFehler") === true),
     konfiguriert: clamavKonfiguriert || ocrKonfiguriert,
   });
 }
@@ -505,7 +506,7 @@ export async function ocrGesundHttpPruefen({ url, fristMs, signal } = {}) {
     res = await fetch(ziel.url, {
       method: "GET",
       redirect: "error",
-      headers: { accept: "application/json, text/plain" },
+      headers: { accept: "application/json" },
       signal: kombSignal,
     });
   } catch (err) {
@@ -514,55 +515,51 @@ export async function ocrGesundHttpPruefen({ url, fristMs, signal } = {}) {
     }
     return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.NICHT_ERREICHBAR });
   }
-  if (!res || res.status !== 200) {
+  if (!res || res.status !== 200 || !(res.headers && typeof res.headers.get === "function" && istJsonContentType(res))) {
     if (res && res.body && typeof res.body.cancel === "function") {
       await res.body.cancel().catch(() => {});
     }
     return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FEHLER });
   }
-  if (res.headers && typeof res.headers.get === "function" && istJsonContentType(res)) {
-    const laengeHeader = res.headers.get("content-length");
-    if (laengeHeader && /^\d+$/.test(laengeHeader.trim()) && Number(laengeHeader.trim()) > CLAM_MAX_ANTWORT_BYTES) {
-      if (res.body && typeof res.body.cancel === "function") {
-        await res.body.cancel().catch(() => {});
-      }
-      return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FEHLER });
+  const laengeHeader = res.headers.get("content-length");
+  if (laengeHeader && /^\d+$/.test(laengeHeader.trim()) && Number(laengeHeader.trim()) > CLAM_MAX_ANTWORT_BYTES) {
+    if (res.body && typeof res.body.cancel === "function") {
+      await res.body.cancel().catch(() => {});
     }
-    try {
-      let rawBuf;
-      if (res.body && typeof res.body.getReader === "function") {
-        const reader = res.body.getReader();
-        const teile = [];
-        let summe = 0;
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          summe += value.byteLength;
-          if (summe > CLAM_MAX_ANTWORT_BYTES) {
-            await reader.cancel().catch(() => {});
-            return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FEHLER });
-          }
-          teile.push(Buffer.from(value));
+    return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FEHLER });
+  }
+  try {
+    let rawBuf;
+    if (res.body && typeof res.body.getReader === "function") {
+      const reader = res.body.getReader();
+      const teile = [];
+      let summe = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        summe += value.byteLength;
+        if (summe > CLAM_MAX_ANTWORT_BYTES) {
+          await reader.cancel().catch(() => {});
+          return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FEHLER });
         }
-        rawBuf = Buffer.concat(teile);
-      } else {
-        rawBuf = Buffer.from(await res.arrayBuffer());
+        teile.push(Buffer.from(value));
       }
-      if (rawBuf.byteLength > CLAM_MAX_ANTWORT_BYTES) {
-        return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FEHLER });
-      }
-      const daten = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(rawBuf));
-      if (!istObjekt(daten) || (Object.hasOwn(daten, "ok") && daten.ok !== true)) {
-        return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FEHLER });
-      }
-    } catch (err) {
-      if (kombSignal.aborted || (err && (err.name === "TimeoutError" || err.name === "AbortError"))) {
-        return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FRIST });
-      }
+      rawBuf = Buffer.concat(teile);
+    } else {
+      rawBuf = Buffer.from(await res.arrayBuffer());
+    }
+    if (rawBuf.byteLength > CLAM_MAX_ANTWORT_BYTES) {
       return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FEHLER });
     }
-  } else if (res.body && typeof res.body.cancel === "function") {
-    await res.body.cancel().catch(() => {});
+    const daten = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(rawBuf));
+    if (!istObjekt(daten) || daten.ok !== true) {
+      return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FEHLER });
+    }
+  } catch (err) {
+    if (kombSignal.aborted || (err && (err.name === "TimeoutError" || err.name === "AbortError"))) {
+      return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FRIST });
+    }
+    return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FEHLER });
   }
   return Object.freeze({ erreichbar: true, code: null });
 }
@@ -1050,16 +1047,37 @@ export function erzeugeSidecarAdapterHook(o = {}) {
         hinweis: SIDECAR_RUECKFALL_HINWEIS,
       });
     }
+    /* Trust-Boundary: Der Upload-Pfad ruft extrahiereDokument nur nach sauberer
+       ClamAV-/Strukturprüfung auf. Ziel ist ausschließlich der netzisolierte Sidecar
+       (`dok-isoliert`, `internal: true`, flüchtiges `/tmp` mit `finally`-Löschung).
+       Rückfall auf Originalbytes erfolgt nur, wenn `bildMetadatenBereinigen` fehlschlägt
+       (z. B. nicht normalisierte EXIF-Orientierung !== 1 oder minimale Test-Stubs). */
+    let ocrBytes = schnapp.bytes;
+    let metadatenBereinigt = null;
+    let metadatenGrund = null;
+    if (mime === "image/png" || mime === "image/jpeg") {
+      const sollFormat = mime === "image/png" ? "png" : "jpeg";
+      const bereinigt = bildMetadatenBereinigen(schnapp.bytes);
+      if (bereinigt.ok && bereinigt.format === sollFormat && bereinigt.bytes instanceof Uint8Array
+        && bereinigt.bytes.length >= 1 && bereinigt.bytes.length <= bytesMax) {
+        ocrBytes = Buffer.from(bereinigt.bytes);
+        metadatenBereinigt = true;
+      } else {
+        metadatenBereinigt = false;
+        metadatenGrund = bereinigt && typeof bereinigt.grund === "string" ? bereinigt.grund : "METADATEN_FEHLER";
+      }
+    }
     try {
       const res = await ocrAusfuehrer({
-        bytes: schnapp.bytes,
+        bytes: ocrBytes,
         mime,
         url: konfig.ocrUrl,
         fristMs: ocrFristMs,
         signal,
       });
       if (!istObjekt(res) || !ERLAUBTE_FORMATE.has(eigen(res, "format"))
-        || typeof eigen(res, "inhalt") !== "string" || eigen(res, "inhalt").includes("\0")) {
+        || typeof eigen(res, "inhalt") !== "string" || eigen(res, "inhalt").includes("\0")
+        || eigen(res, "inhalt").trim().length < 1) {
         throw { sidecarCode: SIDECAR_CODES.FEHLER };
       }
       return Object.freeze({
@@ -1068,6 +1086,8 @@ export function erzeugeSidecarAdapterHook(o = {}) {
         pruefart: "ocr_sidecar",
         clamavAktiv: false,
         sidecarCode: null,
+        metadatenBereinigt,
+        metadatenGrund,
         ergebnis: Object.freeze({
           format: eigen(res, "format"),
           inhalt: eigen(res, "inhalt"),
@@ -1082,6 +1102,8 @@ export function erzeugeSidecarAdapterHook(o = {}) {
         pruefart: PRUEFART_LOKAL_STRUKTUR,
         clamavAktiv: false,
         sidecarCode: fehlerCodeAusGrund(err),
+        metadatenBereinigt,
+        metadatenGrund,
         ergebnis: null,
         hinweis: SIDECAR_RUECKFALL_HINWEIS,
       });

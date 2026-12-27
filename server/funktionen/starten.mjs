@@ -1,6 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
 import { randomInt } from "node:crypto";
-import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bremse, eigeneVermerkeZuruecknehmen, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { hatSteuerzeichen } from "../lib/adressen.mjs";
 import { ablageSchluessel, erstanmeldefrist } from "../lib/codes.mjs";
 import { kontoSchreiben } from "../lib/konten.mjs";
@@ -117,6 +117,11 @@ export default async (req) => {
 
     const k = kennung(req, null);
     const b = await bremse("starten", k);
+    if (b.fehler) {
+      await eigeneVermerkeZuruecknehmen(b);
+      await protokoll("starten", k, "fehler", "Bremse nicht prüfbar");
+      return antwort({ fehler: "Das hat nicht geklappt. Versuch es noch einmal." }, 503);
+    }
     if (!b.frei) {
       await protokoll("starten", k, "gebremst", b.grund);
       return zuVielAntwort(b.wartet);

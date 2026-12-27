@@ -740,12 +740,17 @@ async function wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung = fals
   const m = await mitgliedschaftLesen(store, konto.id, raum);
   const index = await store.get(raummitgliedSchluessel(raum, konto.id), { type: "json" })
     .catch(() => null);
-  const person = m && m.person
-    ? (gelesen.bestand.mandanten[m.betrieb] || {}).personen?.some(
-      (p) => p && String(p.id) === String(m.person))
+  const mandant = m ? gelesen.bestand.mandanten[m.betrieb] : null;
+  const mandantPasst = !!(m && mandant && mandant.id === m.mandantId);
+  const person = mandantPasst && m.person
+    ? mandant.personen?.some((p) => p && String(p.id) === String(m.person))
     : false;
 
-  if (m && index && person) {
+  if (m && index && mandantPasst && person) {
+    const laeuftAb = typeof mandant.laeuftAb === "string" && Number.isFinite(Date.parse(mandant.laeuftAb))
+      ? mandant.laeuftAb : undefined;
+    const branche = typeof mandant.branche === "string" && BRANCHEN.some((b) => b.id === mandant.branche)
+      ? mandant.branche : undefined;
     /* OPT-1-F (Review #166, Blocker 3): Verlangt der Aufrufer die Ersteinrichtung, liefert auch ein
        wiederaufgenommener Vorgang den an dieses Konto gebundenen Code — sonst bliebe die Leitung unter Pflicht
        ausgesperrt. Er entsteht vor dem Verbrauch des Anspruchs; scheitert er, bleibt alles, wie es war. */
@@ -754,7 +759,7 @@ async function wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung = fals
       /** @type {{ok: boolean, grund?: string, code?: string, bis?: string}} */
       const ec = await ersteinrichtungscodeAnlegen(store, {
         raum, mandantId: String(m.mandantId), betrieb: m.betrieb, person: String(m.person),
-        name: (gelesen.bestand.mandanten[m.betrieb] || {}).name || raum, jetzt, accountId: konto.id,
+        name: mandant.name || raum, ...(laeuftAb ? { laeuftAb } : {}), jetzt, accountId: konto.id,
       }).catch((e) => ({ ok: false, grund: textVon(e) }));
       if (!ec.ok || !ec.code) return { ok: false, grund: `ersteinrichtung: ${grundVon(ec)}` };
       ersteinrichtungCode = { code: ec.code, bis: ec.bis };
@@ -763,6 +768,8 @@ async function wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung = fals
     const verbraucht = await testbetriebVerbrauchen(store, konto.id);
     if (!verbraucht.ok) return { ok: false, grund: `verbrauch: ${grundVon(verbraucht)}` };
     return { ok: true, raum, mitgliedschaft: m, person: m.person, wiederaufgenommen: true,
+      ...(laeuftAb ? { laeuftAb } : {}),
+      ...(branche ? { branche } : {}),
       ...(ersteinrichtungCode ? { ersteinrichtung: ersteinrichtungCode } : {}) };
   }
 

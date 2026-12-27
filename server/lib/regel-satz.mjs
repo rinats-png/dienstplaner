@@ -14,11 +14,11 @@ import { pruefeVorgabe, vorgabeTestlauf } from "./vorgaben.mjs";
 
 export const SATZ_MAX = 200;
 
-const MERKMAL = /krank|gesund|fehlzeit|leistung|zuverl|unzuverl|verhalten|diagnos|schwanger|behinder|disziplin|attest|\barzt|ärzt|reha\b|rückenleid|psych|therap|chronisch|allerg|medikament|mutterschutz|stillzeit|religi|gewerkschaft/i;
+const MERKMAL = /krank|gesund|fehlzeit|leistung|zuverl|unzuverl|verhalten|diagnos|schwanger|behinder|disziplin|attest|\barzt|ärzt|reha\b|rückenleid|psych|therap|chronisch|allerg|medikament|mutterschutz|stillzeit|religi|gewerkschaft|depress|burnout|migr[äa]n|diabetes|epileps|asthma|bandscheib/i;
 /* Normalisierte Merkmalssonden (wie nachrichten-werkstatt.mjs: unsichtbare Zeichen, NFKC, Doppelgänger, getrennte Buchstaben). */
-const MERKMAL_NORM = /krank|erkrank|gesund|fehlzeit|arbeitsunfaehig|leistung|zuverl|unzuverl|verhalten|diagnos|schwanger|behinder|disziplin|attest|\barzt|aerzt|\breha\b|\bau\b|rueckenleid|psych|therap|chronisch|allerg|medikament|mutterschutz|stillzeit|religi|gewerkschaft|grippe|covid|corona|fieber|quarant|infekt|erkaelt/;
+const MERKMAL_NORM = /krank|erkrank|gesund|fehlzeit|arbeitsunfaehig|leistung|zuverl|unzuverl|verhalten|diagnos|schwanger|behinder|disziplin|attest|\barzt|aerzt|\breha\b|\bau\b|rueckenleid|psych|therap|chronisch|allerg|medikament|mutterschutz|stillzeit|religi|gewerkschaft|grippe|covid|corona|fieber|quarant|infekt|erkaelt|depress|burnout|migrae?n|diabetes|epileps|asthma|bandscheib/;
 /* Auf zusammengezogenen Einzelzeichen nur Stämme >= 4 Zeichen (ohne „\bau\b“), damit „Gruppe A u. Gruppe B“ erlaubt bleibt. */
-const MERKMAL_ZUSAMMEN = /krank|erkrank|gesund|fehlzeit|arbeitsunfaehig|leistung|zuverl|unzuverl|verhalten|diagnos|schwanger|behinder|disziplin|attest|\barzt|aerzt|\breha\b|rueckenleid|psych|therap|chronisch|allerg|medikament|mutterschutz|stillzeit|religi|gewerkschaft|grippe|covid|corona|fieber|quarant|infekt|erkaelt/;
+const MERKMAL_ZUSAMMEN = /krank|erkrank|gesund|fehlzeit|arbeitsunfaehig|leistung|zuverl|unzuverl|verhalten|diagnos|schwanger|behinder|disziplin|attest|\barzt|aerzt|\breha\b|rueckenleid|psych|therap|chronisch|allerg|medikament|mutterschutz|stillzeit|religi|gewerkschaft|grippe|covid|corona|fieber|quarant|infekt|erkaelt|depress|burnout|migrae?n|diabetes|epileps|asthma|bandscheib/;
 /* Eigenständige Sonde „A-U“ / „A.U.“ / „A U“ / „A - U“ (Großbuchstaben oder Punkt); lässt kleingeschriebenes „u.“ durch. */
 const AU_SONDE = /(^|[\s(,;:])A(?:\.\s*|\s*[-/._]\s*|\s+)U(?=$|[\s.,;:)!?])/;
 const FREMDE_SCHRIFT = /\p{Script=Cyrillic}|\p{Script=Greek}/u;

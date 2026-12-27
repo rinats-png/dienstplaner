@@ -17,6 +17,12 @@
 
 import { createHash } from "node:crypto";
 import { bestandKernLesenStreng, journalSchluessel } from "./bestand.mjs";
+import { FRIST_S9_HINWEIS, LOESCHUNG_DURCH_VERTRAGSENDE, VERTRAG_STATUS_ALLE, vertragPruefen } from "./vertragsstatus.mjs";
+
+const MANDANT_ID_MUSTER = /^[A-Za-z0-9._-]{1,120}$/;
+const istEchterUtcTag = (t) => typeof t === "string" && /^\d{4}-\d{2}-\d{2}$/.test(t)
+  && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
+  && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
 
 /** Raum-Präfixe (<art>:<raum>:) je Zeile der Vorschau. Vollständigkeit gegen raumloeschung.mjs prüft w14-loeschvorschau.test.js. */
 export const GEZAEHLT = Object.freeze({
@@ -136,11 +142,57 @@ export async function loeschVorschau(store, raum) {
   const liste = await lesen("selbststarts");
   if (Array.isArray(liste) && liste.some((x) => x && x.raum === raum)) { umfang.weitere++; abdruck.push("selbststarts"); }
 
+  /* S-9 (nur lesend, ohne Änderung am Löschverhalten; bei unversehrten Verträgen bleibt `stand` unverändert,
+     unlesbare oder ungültige Einträge fließen über vermerkeUnlesbar fail-closed in `stand` und `art = "kunde"` ein):
+     Vertragsstatus-Einträge unter `vertrag:<raum>:` bleiben von raumLoeschen ausdrücklich unberührt; hier erscheinen
+     nur Kennung, Status und ggf. validiertes UTC-Enddatum (ohne PII). */
+  const vertraege = [];
+  let vertraegeUnlesbar = 0;
+  const vertragPraefix = `vertrag:${raum}:`;
+  let vertragKeys = [];
+  try {
+    vertragKeys = (await store.list({ prefix: vertragPraefix })).blobs.map((b) => b.key).sort();
+  } catch {
+    vertraegeUnlesbar += 1;
+    vermerkeUnlesbar(`${vertragPraefix}*`);
+  }
+  for (const key of vertragKeys) {
+    if (!key.startsWith(vertragPraefix)) continue;
+    const mandantId = key.slice(vertragPraefix.length);
+    if (!MANDANT_ID_MUSTER.test(mandantId) || /^\.+$/.test(mandantId)) {
+      vertraegeUnlesbar += 1;
+      vermerkeUnlesbar(key);
+      continue;
+    }
+    try {
+      const v = await store.get(key, { type: "json" });
+      if (!v || typeof v !== "object" || Array.isArray(v)
+        || v.raum !== raum || v.mandantId !== mandantId
+        || vertragPruefen(v).ok !== true) {
+        vertraegeUnlesbar += 1;
+        vermerkeUnlesbar(key);
+        continue;
+      }
+      const status = typeof v.status === "string" && VERTRAG_STATUS_ALLE.includes(v.status) ? v.status : "unbekannt";
+      const vertragsendeAm = istEchterUtcTag(v.vertragsendeAm) ? v.vertragsendeAm : null;
+      vertraege.push({ mandantId, status, vertragsendeAm });
+    } catch {
+      vertraegeUnlesbar += 1;
+      vermerkeUnlesbar(key);
+    }
+  }
+
   const [art, grund] = artBestimmen(raum, { betriebe, unlesbar, demozugaenge, kundenzugaenge, mitgliedschaften: mitglieder.length });
   const stand = createHash("sha256").update(JSON.stringify([1, raum, art, abdruck])).digest("hex");
   return {
     raum, art, echterKundenraum: art === "kunde", grund,
     betriebe: betriebe.map(({ name, status, personen }) => ({ name, status, personen })),
     umfang, nichtLesbar: unlesbar.length, stand, bestaetigung: bestaetigungFuer(raum, art),
+    s9Hinweis: {
+      loeschungDurchVertragsende: LOESCHUNG_DURCH_VERTRAGSENDE,
+      hinweis: FRIST_S9_HINWEIS,
+      vertraege,
+      nichtLesbar: vertraegeUnlesbar,
+    },
   };
 }

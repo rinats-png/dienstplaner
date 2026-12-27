@@ -78,6 +78,7 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
   if (an !== true || !gutachtenSchalterAn()) return antwort({ fehler: "Gibt es nicht." }, 404);
 
   try {
+    const sitzungsToken = merkmalAus(req);
     const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
     /* BE-E7b: Löschbuch-Freigabe des Raums, bevor der Raum gelesen wird (Schalter aus: kein Lesen, null). */
@@ -90,7 +91,7 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
     const bestand = gelesen && gelesen.bestand;
     const rolleWirksam = wirksameRolle(s, bestand);
     if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
-      await sitzungBeenden(merkmalAus(req));
+      await sitzungBeenden(sitzungsToken);
       return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
     }
     if (!PLANUNG.has(rolleWirksam)) return antwort({ fehler: "Keine Berechtigung." }, 403);
@@ -116,8 +117,8 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
 
     const rumpf = await req.json().catch(() => null);
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
-    /* Nach asynchronen Schritten (Bremse, req.json) Killswitch, Raumtor, Bestand, Rolle und Betrieb erneut prüfen. */
-    const frisch = await frischFrei(s, an);
+    /* Nach asynchronen Schritten (Bremse, req.json) Killswitch, Raumtor, Bestand, Pflicht-2FA, Rolle und Betrieb erneut prüfen. */
+    const frisch = await frischFrei(s, an, sitzungsToken);
     if (!frisch.ok) return frisch.response || antwort(frisch.daten, frisch.status);
     const sitzung = { ...s, rolle: frisch.rolleWirksam, person: String(s.person) };
     const frischMandant = eigenerMandant(frisch.bestand, s);
@@ -140,9 +141,9 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
       ...(dispatcher ? { dispatcher, rohMandant: frischMandant } : {}),
       ...(!hatRumpfFreigabe && optFreigabe !== undefined ? { creditsFreigabe: optFreigabe } : {}),
     });
-    /* Nach optionalem KI-Aufruf Notschalter, Pause, Raumtor, Rolle, Betrieb und Credit-Sperre erneut prüfen (fail-closed). */
+    /* Nach optionalem KI-Aufruf Notschalter, Pause, Raumtor, Pflicht-2FA, Rolle, Betrieb und Credit-Sperre erneut prüfen (fail-closed). */
     if (r.zusammenfassung && r.zusammenfassung.verfuegbar === true) {
-      const nach = await frischFrei(s, an);
+      const nach = await frischFrei(s, an, sitzungsToken);
       if (!nach.ok) return nach.response || antwort(nach.daten, nach.status);
       if (creditsGesperrt(eigenerMandant(nach.bestand, s))) return antwort({ fehler: "Gibt es nicht." }, 404);
     }
@@ -152,8 +153,8 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
     if (!r.leer) {
       try {
         auftragId = await verbessernZaehlAuftrag({ store: store(), sitzung, ym: r.ym, jetzt: new Date(), auswerten: async (ergebnis) => {
-          /* Killswitch, Raumtor, Rolle oder Betriebssperre, während der Auftrag wartete oder rechnete: keine Zahlen. */
-          const aktuell = await frischFrei(s, an);
+          /* Killswitch, Raumtor, Pflicht-2FA, Rolle oder Betriebssperre, während der Auftrag wartete oder rechnete: keine Zahlen. */
+          const aktuell = await frischFrei(s, an, sitzungsToken);
           if (!aktuell.ok) return null;
           return verbesserungZaehlen({ sitzung: { ...s, rolle: aktuell.rolleWirksam, person: String(s.person) }, bestand: aktuell.bestand, ym: r.ym, heute: laufenderTag(), ergebnis });
         } });
@@ -178,8 +179,8 @@ export const config = {
   kiDispatcher: true,
 };
 
-/** Frische Prüfung von Killswitch, Raumtor, streng gelesenem Bestand, wirksamer Rolle und Betriebsfreigabe (fail-closed). */
-async function frischFrei(s, an) {
+/** Frische Prüfung von Killswitch, Raumtor, streng gelesenem Bestand, Pflicht-2FA, wirksamer Rolle und Betriebsfreigabe (fail-closed). */
+async function frischFrei(s, an, sitzungsToken) {
   if (an !== true || !gutachtenSchalterAn()) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
   try {
     const tor = await sitzungsRaumTor(store(), s);
@@ -194,6 +195,10 @@ async function frischFrei(s, an) {
   }
   if (!neu) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
   const rolleWirksam = wirksameRolle(s, neu.bestand);
+  if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
+    if (sitzungsToken) await sitzungBeenden(sitzungsToken);
+    return { ok: false, status: 401, daten: { fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" } };
+  }
   if (!PLANUNG.has(rolleWirksam)) return { ok: false, status: 403, daten: { fehler: "Keine Berechtigung." } };
   if (!betriebFrei(s, eigenerMandant(neu.bestand, s))) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
   return { ok: true, bestand: neu.bestand, rolleWirksam };

@@ -3,9 +3,9 @@
 
    Prüft:
      1. `ocrGesundHttpPruefen` (aus `server/lib/intelligence/lokal-dokument/sidecar.mjs`):
-        - 200 JSON `{"ok":true}` und 200 `text/plain` -> `erreichbar: true, code: null`.
-        - Non-200 (503, 500, 404, 204), 200 `{"ok":false}`, defektes JSON,
-          Nicht-Objekt-JSON und zu große Antworten (> 4 KiB) -> `SIDECAR_FEHLER`.
+        - 200 JSON `{"ok":true}` -> `erreichbar: true, code: null`.
+        - Non-200 (503, 500, 404, 204), 200 `text/plain`, 200 `text/html`, 200 `{}`,
+          200 `{"ok":false}`, defektes JSON, Nicht-Objekt-JSON und > 4 KiB -> `SIDECAR_FEHLER`.
         - 302-Redirect (`redirect: "error"`) und schließender Roh-TCP-Socket
           (ehemals falsch-positiv bei `tcpErreichbarProbe`) -> `SIDECAR_NICHT_ERREICHBAR`.
         - Hängende Antwort / Body-Stall und vorab abgebrochenes Signal -> `SIDECAR_FRIST`.
@@ -226,7 +226,7 @@ afterAll(async () => {
 });
 
 describe("W28-ALTPLAN-OCR: ocrGesundHttpPruefen (HTTP /health fail-closed)", () => {
-  it("akzeptiert 200 JSON {ok:true} und 200 text/plain", async () => {
+  it("akzeptiert ausschließlich 200 JSON {ok:true} und weist text/plain, text/html sowie {} ab", async () => {
     const jsonOk = await starteHttpStub((req, res) => {
       if (req.method === "GET" && req.url === "/health") {
         res.writeHead(200, { "content-type": "application/json" });
@@ -241,14 +241,20 @@ describe("W28-ALTPLAN-OCR: ocrGesundHttpPruefen (HTTP /health fail-closed)", () 
       code: null,
     });
 
-    const textOk = await starteHttpStub((_req, res) => {
-      res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
-      res.end("ok");
-    });
-    expect(await ocrGesundHttpPruefen({ url: textOk.healthUrl, fristMs: 500 })).toEqual({
-      erreichbar: true,
-      code: null,
-    });
+    for (const [ct, body] of [
+      ["text/plain; charset=utf-8", "ok"],
+      ["text/html; charset=utf-8", "<html>ok</html>"],
+      ["application/json", "{}"],
+    ]) {
+      const schlecht = await starteHttpStub((_req, res) => {
+        res.writeHead(200, { "content-type": ct });
+        res.end(body);
+      });
+      expect(await ocrGesundHttpPruefen({ url: schlecht.healthUrl, fristMs: 500 }), `${ct}:${body}`).toEqual({
+        erreichbar: false,
+        code: SIDECAR_CODES.FEHLER,
+      });
+    }
   });
 
   it("weist Non-200, 200 {ok:false}, defektes JSON, Nicht-Objekt-JSON und >4 KiB fail-closed ab", async () => {

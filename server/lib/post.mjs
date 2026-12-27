@@ -18,7 +18,48 @@
    ========================================================================== */
 
 import { istProduktion } from "./umgebung.mjs";
-import { smtpKonfig, smtpGewaehlt, sendeSmtp } from "./post-smtp.mjs";
+import { smtpKonfig, smtpGewaehlt, smtpStatus, adresseGueltig, sendeSmtp } from "./post-smtp.mjs";
+
+function absenderDomain(roh) {
+  const wert = String(roh ?? "").trim();
+  if (!wert || /[\r\n\0]/.test(wert)) return null;
+  const m = /^([^<>]*)<([^<>]*)>\s*$/.exec(wert);
+  const adresse = (m ? m[2] : wert).trim();
+  if (!adresseGueltig(adresse)) return null;
+  const domain = adresse.split("@")[1] || "";
+  return domain.includes(".") ? domain : null;
+}
+
+/** Erkennt Resend-Sandbox-Absender (`resend.dev` und Subdomains) über denselben Parser wie `resendAbsenderGueltig`. */
+export function istResendSandboxAbsender(roh) {
+  const domain = absenderDomain(roh);
+  return !!domain && /(^|\.)resend\.dev$/i.test(domain);
+}
+
+/** Prüft eine Resend-Absenderadresse (einzige Quelle für Zustellung, Versand, Einrichtung und Registrierung). */
+export function resendAbsenderGueltig(roh) {
+  const domain = absenderDomain(roh);
+  return !!domain && !/(^|\.)example\.invalid$/i.test(domain) && !/(^|\.)resend\.dev$/i.test(domain);
+}
+
+/** Ist genau ein Mailweg vollständig und widerspruchsfrei eingerichtet? (nur ja/nein, nie ein Wert) */
+export function mailwegKonfiguriert(env = process.env) {
+  const smtp = smtpStatus(env);
+  if (smtp === "konfiguriert") return true;
+  if (smtp !== "aus") return false;
+  return !!String(env.RESEND_API_KEY ?? "").trim() && resendAbsenderGueltig(env.CENTRIC_ABSENDER);
+}
+
+/** Liest Retry-After (nur positive ganze Sekunden); übergroße Ziffernfolgen (> MAX_SAFE_INTEGER) werden auf `maxSekunden` gedeckelt. */
+export function retryAfterSekunden(headerWert, maxSekunden = 3600) {
+  if (typeof headerWert !== "string") return undefined;
+  const s = headerWert.trim();
+  if (!/^\d+$/.test(s)) return undefined;
+  const n = Number(s);
+  if (n <= 0) return undefined;
+  const deckel = Number.isInteger(maxSekunden) && maxSekunden > 0 ? maxSekunden : 3600;
+  return Number.isSafeInteger(n) ? Math.min(n, deckel) : deckel;
+}
 
 /** Frist für eine Anfrage an den Mailanbieter (Nachtrag 2, F2). Gilt für
     jeden Anbieter-Weg dieser Datei; ein späterer Adapter übernimmt sie. */
@@ -57,8 +98,8 @@ export async function sendeMail(an, betreff, text, opt = {}) {
     return { ok: false, fehler: "Empfängeradresse enthält unzulässige Steuerzeichen.", klasse: "dauerhaft", ursache: "empfaenger" };
   if (typeof betreff !== "string" || /[\r\n\0]/.test(betreff))
     return { ok: false, fehler: "Betreff enthält unzulässige Zeilenumbrüche.", klasse: "dauerhaft" };
-  const schluessel = process.env.RESEND_API_KEY;
-  const absender = process.env.CENTRIC_ABSENDER || "CENTRIC <kein-absender@example.invalid>";
+  const schluessel = String(process.env.RESEND_API_KEY ?? "").trim();
+  const absender = String(process.env.CENTRIC_ABSENDER ?? "").trim() || "CENTRIC <kein-absender@example.invalid>";
   if (!schluessel) {
     // Trockenlauf: nichts geht hinaus, aber der Ablauf ist prüfbar
     return { ok: true, trocken: true, an, betreff };
@@ -78,7 +119,17 @@ export async function sendeMail(an, betreff, text, opt = {}) {
       let rumpf = null;
       try { rumpf = JSON.parse(fehler); } catch { /* kein JSON: nur der Status zählt */ }
       const { klasse, ursache } = mailFehler(a.status, rumpf);
-      return { ok: false, fehler: fehler.slice(0, 200), status: a.status, klasse, ...(ursache ? { ursache } : {}) };
+      const retryAfterS = (a.status === 429 || a.status === 503)
+        ? retryAfterSekunden(a.headers?.get?.("retry-after"))
+        : undefined;
+      return {
+        ok: false,
+        fehler: fehler.slice(0, 200),
+        status: a.status,
+        klasse,
+        ...(ursache ? { ursache } : {}),
+        ...(retryAfterS !== undefined ? { retryAfterS } : {}),
+      };
     }
     const d = await a.json();
     return { ok: true, id: d.id };
@@ -162,6 +213,6 @@ export const anwendungsAdresse = () =>
  */
 export const pruefLinkErlaubt = () =>
   !istProduktion()
-  && !process.env.RESEND_API_KEY
+  && !String(process.env.RESEND_API_KEY ?? "").trim()
   && !smtpGewaehlt() /* ein gewählter echter Versandweg schließt den Prüflink aus, auch fehlerhaft */
   && process.env.CENTRIC_PRUEFLINK === "ja";

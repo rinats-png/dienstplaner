@@ -2,6 +2,7 @@ import { rechtstextStand } from "../lib/einwilligung.mjs";
 import { schichtmodellWirkungAn, schichtmodellWirkungAb, schichtmodellWirkungAbRoh, SCHICHTMODELL_WIRKUNG_FRUEHESTENS,
   schichtmodellWirkungBetriebStichtag } from "../lib/schalter.mjs";
 import { smtpStatus } from "../lib/post-smtp.mjs";
+import { mailwegKonfiguriert, resendAbsenderGueltig, istResendSandboxAbsender } from "../lib/post.mjs";
 import { getStore } from "../lib/ablage.mjs";
 import { randomInt } from "node:crypto";
 import { istProduktion } from "../lib/umgebung.mjs";
@@ -387,7 +388,7 @@ export default async (req) => {
     const absender = (process.env.CENTRIC_ABSENDER || "").trim();
     /* Resends Sandbox-Adresse stellt ausschließlich an den Kontoinhaber
        zu. Sie ist gesetzt und funktioniert — nur eben nicht für Kunden. */
-    const sandbox = /@resend\.dev$/i.test(absender);
+    const sandbox = istResendSandboxAbsender(absender);
 
     const warnungen = [];
     if (!gesetzt("CENTRIC_PFEFFER"))
@@ -404,10 +405,13 @@ export default async (req) => {
       warnungen.push("Der SMTP-Weg ist gewählt, aber fehlerhaft eingerichtet (docs/MAIL-SMTP-IONOS.md). Es geht keine E-Mail hinaus.");
     else if (!gesetzt("RESEND_API_KEY") && smtp !== "konfiguriert")
       warnungen.push("RESEND_API_KEY fehlt. Es geht keine E-Mail hinaus.");
-    else if (smtp === "aus" && (sandbox || !absender))
+    else if (smtp === "aus" && sandbox)
       warnungen.push("CENTRIC_ABSENDER steht auf der Sandbox-Adresse von Resend. "
         + "Nachrichten erreichen nur den Kontoinhaber, alle übrigen verschwinden "
         + "ohne Fehlermeldung.");
+    else if (smtp === "aus" && !resendAbsenderGueltig(absender))
+      warnungen.push("CENTRIC_ABSENDER ist leer, ungültig oder eine Platzhalteradresse. "
+        + "Es geht keine gültige E-Mail hinaus.");
     if (gesetzt("VAPID_PUBLIC") !== gesetzt("VAPID_PRIVATE"))
       warnungen.push("Vom VAPID-Paar ist nur eine Hälfte gesetzt. So lässt sich "
         + "keine Push-Mitteilung versenden.");
@@ -420,7 +424,7 @@ export default async (req) => {
     /* Betriebsbereitschaft der mailabhängigen öffentlichen Wege (Betreiberentscheidung 2026-12-02): „an“ heißt nicht „betriebsbereit“.
        Registrierung und Kontowiederherstellung gelten erst mit funktionierendem Mailweg als bereit (SMTP konfiguriert, oder Resend-Schlüssel
        mit eigener, nicht-Sandbox-Absenderadresse). Nie ein Wert, nur ja/nein. */
-    const mailweg = smtp === "konfiguriert" || (gesetzt("RESEND_API_KEY") && !!absender && !sandbox);
+    const mailweg = mailwegKonfiguriert();
     const schalterAn = { registrierung: process.env.CENTRIC_PUBLIC_REGISTRATION === "true",
       kontowiederherstellung: (process.env.CENTRIC_KONTOWIEDERHERSTELLUNG || "").trim() === "1" };
     /* Z10 (W27, Low-1): dieselbe Prüfung wie der Weg (kontowiederherstellung-zugang.mjs): Schalter UND wirksames
@@ -483,7 +487,7 @@ export default async (req) => {
       umgebung: {
         pfeffer: gesetzt("CENTRIC_PFEFFER"),
         ursprungsschluessel: gesetzt("CENTRIC_ADMIN"),
-        mailversand: gesetzt("RESEND_API_KEY") || smtp === "konfiguriert",
+        mailversand: mailweg,
         smtp, /* nur „konfiguriert“, „fehlerhaft“ oder „aus“ — nie ein Wert */
         absender: absender || null,
         absenderIstSandbox: sandbox,

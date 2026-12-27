@@ -70,7 +70,7 @@ const gesetztEnv = (name) => !!(process.env[name] || "").trim();
 const resendAbsenderGueltig = (roh) => {
   const wert = String(roh || "").trim();
   if (!wert || /[\r\n\0]/.test(wert)) return false;
-  const m = /^(.*)<([^<>]*)>\s*$/.exec(wert);
+  const m = /^([^<>]*)<([^<>]*)>\s*$/.exec(wert);
   const adresse = (m ? m[2] : wert).trim();
   if (!adresseGueltig(adresse)) return false;
   const domain = adresse.split("@")[1] || "";

@@ -272,8 +272,15 @@ describe("SURGE-W46 (3): W23 P1-3b — Vite-Chunk-Aufteilung & SW-Precache-Integ
         const u = new URL(typeof input === "string" ? input : input.url, HERKUNFT);
         if (u.pathname === "/") return new Response(indexHtml, { status: 200, headers: { "content-type": "text/html" } });
         const rel = u.pathname.replace(/^\//, "");
-        if (dateiInhalte.has(rel)) return new Response(dateiInhalte.get(rel), { status: 200 });
-        return new Response(`geruest:${u.pathname}`, { status: 200 });
+        const mimeFuer = (p) => (p.endsWith(".js") || p.endsWith(".mjs") ? "application/javascript"
+          : p.endsWith(".css") ? "text/css"
+            : p.endsWith(".woff2") ? "font/woff2"
+              : p.endsWith(".svg") ? "image/svg+xml"
+                : p.endsWith(".png") ? "image/png"
+                  : p.endsWith(".webmanifest") || p.endsWith(".json") ? "application/json"
+                    : "application/octet-stream");
+        if (dateiInhalte.has(rel)) return new Response(dateiInhalte.get(rel), { status: 200, headers: { "content-type": mimeFuer(rel) } });
+        return new Response(`geruest:${u.pathname}`, { status: 200, headers: { "content-type": mimeFuer(u.pathname) } });
       };
       const caches = {
         open: async (name) => {

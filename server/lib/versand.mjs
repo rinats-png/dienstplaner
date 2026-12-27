@@ -83,8 +83,7 @@
 
 import { createHash, createHmac } from "node:crypto";
 import { istProduktion } from "./umgebung.mjs";
-import { sendeMail, anwendungsAdresse } from "./post.mjs";
-import { smtpStatus } from "./post-smtp.mjs";
+import { sendeMail, anwendungsAdresse, mailwegKonfiguriert } from "./post.mjs";
 import { sendePush } from "./webpush.mjs";
 import { pushBetriebBeobachten } from "./push-betrieb.mjs";
 import { ZUSTELLARTEN, istNotruf } from "./mitteilungen.mjs";
@@ -505,7 +504,10 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
       return endgueltig("gescheitert", { grund: "versuche", code, klasse });
     }
     zustellEreignis(kanal, "zurueck");
-    const naechster = new Date(naechsterVersuch(versuch, jetzt, plan)).toISOString();
+    const retryAfterMs = r && Number.isInteger(r.retryAfterS) && r.retryAfterS > 0
+      ? Math.min(r.retryAfterS, 3600) * 1000
+      : 0;
+    const naechster = new Date(Math.max(naechsterVersuch(versuch, jetzt, plan), jetzt + retryAfterMs)).toISOString();
     await schreiben("fehler", { code, klasse, naechster });
     await store.setJSON(wk, { raum, mandantId: m.id, nid: String(n.id), kanal, naechster });
     return "offen";
@@ -773,10 +775,8 @@ export async function zustellStatusEigene(store, raum, m, personId) {
 /** Wie ist der Versand eingerichtet? Nur ja/nein — nie ein Wert. */
 export function zustellKonfiguration() {
   const gesetzt = (x) => !!(process.env[x] || "").trim();
-  const smtp = smtpStatus();
   return {
-    mail: smtp === "konfiguriert"
-      || (smtp === "aus" && gesetzt("RESEND_API_KEY") && gesetzt("CENTRIC_ABSENDER") && !/@resend\.dev\b/i.test(process.env.CENTRIC_ABSENDER || "")),
+    mail: mailwegKonfiguriert(),
     push: gesetzt("VAPID_PUBLIC") && gesetzt("VAPID_PRIVATE"),
   };
 }

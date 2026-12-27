@@ -133,12 +133,16 @@ export function TabletDienstPanel({
   }, [offen, eintragsKey]);
 
   useEffect(() => {
-    if (!offen) return undefined;
+    if (!offen || typeof document === "undefined") return undefined;
     const taste = (e) => {
-      if (e.key === "Escape" && onAbbrechen) onAbbrechen();
+      if (e.key !== "Escape" || !onAbbrechen) return;
+      if (document.querySelector?.('[aria-modal="true"]')) return;
+      if (typeof e.preventDefault === "function") e.preventDefault();
+      if (typeof e.stopPropagation === "function") e.stopPropagation();
+      onAbbrechen();
     };
-    window.addEventListener("keydown", taste);
-    return () => window.removeEventListener("keydown", taste);
+    document.addEventListener("keydown", taste);
+    return () => document.removeEventListener("keydown", taste);
   }, [offen, onAbbrechen]);
 
   if (!offen) return null;

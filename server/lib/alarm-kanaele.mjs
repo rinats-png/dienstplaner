@@ -32,7 +32,7 @@ export function meldungsText(n) {
 
 /**
  * Ein Sender für alle eingerichteten Kanäle.
- * @param {{store: any, webhook?: ((n: any) => Promise<void>) | null, mail?: typeof sendeMail, push?: typeof sendePush}} o
+ * @param {{store: any, webhook?: ((n: any) => Promise<unknown>) | null, mail?: typeof sendeMail, push?: typeof sendePush}} o
  */
 export function kanaeleSender({ store, webhook = null, mail = sendeMail, push = sendePush }) {
   return async (n) => {

@@ -279,9 +279,9 @@ describe("SURGE W04 — Payment / Invoice / SEPA / Laufzeit Hardening (IDs 65/66
       expect((await psp.mandatErstellen({ mandantId: "m-w04", iban: SYNTH_IBAN_DE, schema: "UNBEKANNT" })).ok).toBe(false);
       expect((await psp.mandatErstellen({ mandantId: "m-w04", iban: SYNTH_IBAN_DE, sequenztyp: "FALSCH" })).ok).toBe(false);
       expect((await psp.mandatErstellen({ mandantId: "   ", iban: SYNTH_IBAN_DE })).ok).toBe(false);
-      expect((await psp.vorabankuenigungErstellen({ mandatId: "md-1", betragCent: 500, waehrung: "USD" })).ok).toBe(false);
-      expect((await psp.vorabankuenigungErstellen({ mandatId: "md-1", betragCent: 500, einzugsdatum: "2027-02-30" })).ok).toBe(false);
-      expect((await psp.einzugAnstossen({ mandatId: "md-1", betragCent: 500, waehrung: "CHF" })).ok).toBe(false);
+      expect((await psp.vorabankuenigungErstellen({ mandantId: "m-w04", mandatId: "md-1", betragCent: 500, waehrung: "USD" })).ok).toBe(false);
+      expect((await psp.vorabankuenigungErstellen({ mandantId: "m-w04", mandatId: "md-1", betragCent: 500, einzugsdatum: "2027-02-30" })).ok).toBe(false);
+      expect((await psp.einzugAnstossen({ mandantId: "m-w04", mandatId: "md-1", betragCent: 500, waehrung: "CHF" })).ok).toBe(false);
       expect(calls).toBe(0);
     });
   });
@@ -466,16 +466,16 @@ describe("SURGE W04 — Payment / Invoice / SEPA / Laufzeit Hardening (IDs 65/66
       });
 
       // Zu kurzer oder IBAN-haltiger Idempotenz-Schlüssel -> 0 Netzaufrufe
-      expect((await psp.einzugAnstossen({ mandatId: "md-1", betragCent: 1000, idempotenzSchluessel: "kurz" })).ok).toBe(false);
-      expect((await psp.einzugAnstossen({ mandatId: "md-1", betragCent: 1000, idempotenzSchluessel: `idem-${SYNTH_IBAN_DE}` })).ok).toBe(false);
+      expect((await psp.einzugAnstossen({ mandantId: "m-w04", mandatReferenz: "md-1", betragCent: 1000, idempotenzSchluessel: "kurz" })).ok).toBe(false);
+      expect((await psp.einzugAnstossen({ mandantId: "m-w04", mandatReferenz: "md-1", betragCent: 1000, idempotenzSchluessel: `idem-${SYNTH_IBAN_DE}` })).ok).toBe(false);
       expect(netzCalls).toBe(0);
 
       // Erster Aufruf OK, zweiter Aufruf mit gleichem Schlüssel und anderem Betrag -> IDEMPOTENZ_KONFLIKT ohne 2. Netzaufruf
-      const ok1 = await psp.einzugAnstossen({ mandatId: "md-1", betragCent: 1000, idempotenzSchluessel: "idem-psp-konflikt-01" });
+      const ok1 = await psp.einzugAnstossen({ mandantId: "m-w04", mandatReferenz: "md-1", betragCent: 1000, idempotenzSchluessel: "idem-psp-konflikt-01" });
       expect(ok1.ok).toBe(true);
       expect(netzCalls).toBe(1);
 
-      const konf = await psp.einzugAnstossen({ mandatId: "md-1", betragCent: 2500, idempotenzSchluessel: "idem-psp-konflikt-01" });
+      const konf = await psp.einzugAnstossen({ mandantId: "m-w04", mandatReferenz: "md-1", betragCent: 2500, idempotenzSchluessel: "idem-psp-konflikt-01" });
       expect(konf.ok).toBe(false);
       expect(konf.code).toBe(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
       expect(netzCalls).toBe(1);

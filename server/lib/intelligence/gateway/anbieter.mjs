@@ -49,23 +49,35 @@ export const ANBIETER_FEHLERKLASSEN = Object.freeze(["zeit", "begrenzt", "nicht_
 /** Felder, die ein Adapter vom Gateway bekommt (WP-I18: inkl. Modellkennung und Ausgabegrenze), ohne `signal`. */
 export const ANBIETER_EINGABE_FELDER = Object.freeze(["funktion", "stufe", "schemaVersion", "paket", "fremdtext", "modellKennung", "maxAusgabeTokens"]);
 const WIEDERHOLBAR = new Set(["begrenzt", "nicht_verfuegbar"]);
+const RETRY_AFTER_MAX_MS = 60_000;
+const VOR_TRANSPORT_KLASSEN = new Set(["nicht_freigegeben", "begrenzt", "nicht_verfuegbar"]);
 export const ANBIETER_ID_MUSTER = /^[a-z0-9][a-z0-9_.:-]{0,39}$/;
 
 export class AnbieterFehler extends Error {
-  /** @param {string} klasse @param {string} [meldung] @param {{ vorTransport?: boolean }} [optionen] */
+  /** @param {string} klasse @param {string} [meldung] @param {{ vorTransport?: boolean, nichtWiederholbar?: boolean, retryAfterMs?: number | null }} [optionen] */
   constructor(klasse, meldung = "Anbieterfehler", optionen = {}) {
     super(meldung);
     this.name = "AnbieterFehler";
     this.klasse = ANBIETER_FEHLERKLASSEN.includes(klasse) ? klasse : "nicht_verfuegbar";
-    this.vorTransport = this.klasse === "nicht_freigegeben" && optionen?.vorTransport === true;
+    this.vorTransport = VOR_TRANSPORT_KLASSEN.has(this.klasse) && optionen?.vorTransport === true;
+    this.nichtWiederholbar = optionen?.nichtWiederholbar === true;
+    this.retryAfterMs = Number.isSafeInteger(optionen?.retryAfterMs)
+      && optionen.retryAfterMs >= 0
+      && optionen.retryAfterMs <= RETRY_AFTER_MAX_MS
+      ? optionen.retryAfterMs
+      : null;
   }
-  get wiederholbar() { return WIEDERHOLBAR.has(this.klasse); }
+  get wiederholbar() { return !this.nichtWiederholbar && WIEDERHOLBAR.has(this.klasse); }
 }
 
 /** Jeder andere Fehler wird zu einer Klasse ohne seinen Text (A3). */
 export function alsAnbieterFehler(e) {
   if (e instanceof AnbieterFehler) {
-    return new AnbieterFehler(e.klasse, "Anbieterfehler", { vorTransport: e.vorTransport === true });
+    return new AnbieterFehler(e.klasse, "Anbieterfehler", {
+      vorTransport: e.vorTransport === true,
+      nichtWiederholbar: e.nichtWiederholbar === true,
+      retryAfterMs: e.retryAfterMs,
+    });
   }
   return new AnbieterFehler("nicht_verfuegbar", "Anbieterfehler");
 }
@@ -103,11 +115,11 @@ function einmal(anbieter, eingabe, ms, ausstehend, aussen) {
   let timer;
   let hoeren;
   const frist = new Promise((_, nein) => {
-    timer = setTimeout(() => { ctrl.abort(); nein(new AnbieterFehler("zeit", "Frist")); }, Math.max(1, ms));
+    timer = setTimeout(() => { ctrl.abort(new DOMException("Frist", "TimeoutError")); nein(new AnbieterFehler("zeit", "Frist")); }, Math.max(1, ms));
     if (timer && typeof timer.unref === "function") timer.unref();
     /* A6: Ein äußeres Abbruchsignal (Notschalter, Pause) bricht den laufenden Aufruf sofort ab. */
     if (aussen) {
-      const ab = () => { ctrl.abort(); nein(new AnbieterFehler("zeit", "abgebrochen")); };
+      const ab = () => { ctrl.abort(new DOMException("Abbruch", "AbortError")); nein(new AnbieterFehler("zeit", "abgebrochen")); };
       if (aussen.aborted) ab(); else { aussen.addEventListener("abort", ab, { once: true }); hoeren = () => aussen.removeEventListener("abort", ab); }
     }
   });
@@ -165,8 +177,12 @@ export async function aufrufen(o) {
       return { ausgabe: r.ausgabe, nutzung, versuche: versuch };
     } catch (e) {
       const f = alsAnbieterFehler(e);
-      if (!f.wiederholbar || versuch > maxWiederholungen || deadline - jetzt() < minRest) throw f;
-      await schlafen(Math.min(50 * 2 ** (versuch - 1), Math.max(0, deadline - jetzt())));
+      const rest = deadline - jetzt();
+      if (!f.wiederholbar || versuch > maxWiederholungen || rest < minRest) throw f;
+      const backoff = 50 * 2 ** (versuch - 1);
+      const warte = f.retryAfterMs !== null && f.retryAfterMs > 0 ? Math.max(backoff, f.retryAfterMs) : backoff;
+      if (rest - warte <= 0 || rest - warte < minRest) throw f;
+      await schlafen(warte);
     }
   }
 }

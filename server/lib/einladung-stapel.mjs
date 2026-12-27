@@ -40,9 +40,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { unterRaumsperre } from "./raumsperre.mjs";
 import { bestandLesenStreng } from "./bestand.mjs";
 import { einladungAusstellen, einladungRechtePruefen, aktiverZugangVorhanden, personenMitZugang, personenMitOffenerEinladung, offeneEinladungen } from "./einladungen.mjs";
-import { bremse, bremseVorschau, kennung as bremsKennung, protokoll } from "./schutz.mjs";
-import { sendeMail, anwendungsAdresse } from "./post.mjs";
-import { smtpKonfig } from "./post-smtp.mjs";
+import { bremse, bremseVorschau, eigeneVermerkeZuruecknehmen, kennung as bremsKennung, protokoll } from "./schutz.mjs";
+import { sendeMail, anwendungsAdresse, mailwegKonfiguriert } from "./post.mjs";
 import { adresseBestaetigt, personAdresse } from "./mailbestaetigung.mjs";
 import { istTestOderDemoraum, testraumMailFrei, testraumMailTagMax, testraumMailGesamtMax } from "./testraum.mjs";
 import { aktivePerson, geltendePerson } from "./personengueltig.mjs";
@@ -95,17 +94,11 @@ const STAPEL_GRUND = Object.freeze({
 /* ------------------------------ Prüfhaken --------------------------------- */
 
 let mailWeg = sendeMail;
-let mailEingerichtetWeg = () => {
-  const s = smtpKonfig();
-  return s.zustand === "smtp" || !!process.env.RESEND_API_KEY;
-};
+let mailEingerichtetWeg = () => mailwegKonfiguriert();
 /** Nur für Prüfungen: der Versandweg und die Frage „ist ein Versandweg eingerichtet?“. Ohne Argument: Vorgabe. */
 export function stapelMailWeg(f, eingerichtet) {
   mailWeg = typeof f === "function" ? f : sendeMail;
-  mailEingerichtetWeg = typeof eingerichtet === "function" ? eingerichtet : () => {
-    const s = smtpKonfig();
-    return s.zustand === "smtp" || !!process.env.RESEND_API_KEY;
-  };
+  mailEingerichtetWeg = typeof eingerichtet === "function" ? eingerichtet : () => mailwegKonfiguriert();
 }
 
 /** Token, die im Arbeitsspeicher auf den Versand warten: Schlüssel Stapel|Person → { token, bis }. Nie in der Ablage. */
@@ -357,7 +350,7 @@ export async function stapelSteuern(store, { aktion, sitzung: s, bestand, k = ""
       if (!n) return { ok: true, geaendert: 0 };
       /* Die Berechtigung geht auf die wiederholende Leitung über (analog zu fortsetzen). */
       e.sitzung = { rolle: s.rolle, person: s.person ?? null, mandantId: m.id, betrieb: Number(s.betrieb ?? 0), bestand: s.bestand };
-      e.status = "laeuft"; e.aktualisiert = iso(nun); delete e.anhaltGrund; e.gestartet = e.gestartet || iso(nun);
+      e.status = "laeuft"; e.aktualisiert = iso(nun); delete e.anhaltGrund; delete e.naechster; e.gestartet = e.gestartet || iso(nun);
       e.laufStart = nun;
       await schreiben(store, schluessel, e);
       await protokoll("einladung", k, "erfolg", `stapel: ${n} Fehler wiederholt · ${e.id}`, wer);
@@ -368,7 +361,7 @@ export async function stapelSteuern(store, { aktion, sitzung: s, bestand, k = ""
       /* Die Berechtigung geht auf die fortsetzende Person über: Sie ist jetzt die, deren Rechte gelten. */
       e.sitzung = { rolle: s.rolle, person: s.person ?? null, mandantId: m.id, betrieb: Number(s.betrieb ?? 0), bestand: s.bestand };
       e.status = e.posten.some((p) => p.stand === "wartet" || p.stand === "laeuft") ? "laeuft" : "fertig";
-      e.aktualisiert = iso(nun); e.laufStart = nun; delete e.anhaltGrund;
+      e.aktualisiert = iso(nun); e.laufStart = nun; delete e.anhaltGrund; delete e.naechster;
       await schreiben(store, schluessel, e);
       await protokoll("einladung", k, "erfolg", `stapel fortgesetzt · ${e.id}`, wer);
       return { ok: true, geaendert: 1 };
@@ -538,6 +531,7 @@ async function postenBearbeiten(store, e, p, { jetzt, mail = mailWeg }) {
       return { weiter: true };
     }
     const z = await bremse("einladung", k);
+    if (z.fehler) { await eigeneVermerkeZuruecknehmen(z); await plaetzeFrei(); await zurueck(60); return { warte: 60 }; }
     if (!z.frei) { await plaetzeFrei(); await zurueck(z.wartet); return { warte: z.wartet }; }
     /** @type {any} */
     const r = await einladungAusstellen(store, { sitzung: s, bestand, personId: String(p.person), k, jetzt });
@@ -635,6 +629,7 @@ async function stapelDurchgang(store, schluessel, { jetzt, bis, proStapel, mail,
     const gewaehlt = await jeStapel(vorbereitet.raum, async () => {
       const e = await lesen(store, schluessel);
       if (!objekt(e) || e.id !== vorbereitet.id || e.status !== "laeuft") return null;
+      if (e.naechster > nun) return null;
       const p = e.posten.find((x) => x.stand === "wartet" && !(x.naechster > nun));
       if (!p) {
         if (!e.posten.some((x) => x.stand === "wartet" || x.stand === "laeuft")) { e.status = "fertig"; e.aktualisiert = iso(nun); await schreiben(store, schluessel, e); }
@@ -659,7 +654,17 @@ async function stapelDurchgang(store, schluessel, { jetzt, bis, proStapel, mail,
       await protokoll("einladung", raumKennung(vorbereitet.raum), "gebremst", `stapel angehalten · ${vorbereitet.id} · ${halt}`);
       break;
     }
-    if (r.warte) break;
+    if (r.warte) {
+      await jeStapel(vorbereitet.raum, async () => {
+        const e = await lesen(store, schluessel);
+        if (objekt(e) && e.id === vorbereitet.id && e.status === "laeuft") {
+          e.naechster = jetzt() + r.warte * 1000;
+          e.aktualisiert = iso(jetzt());
+          await schreiben(store, schluessel, e);
+        }
+      });
+      break;
+    }
   }
   return n;
 }
