@@ -660,3 +660,7 @@ Verzeichnis außerhalb von `CENTRIC_DATEN` und `CENTRIC_ZUSTAND` (Vorgabe: `~/si
 Optional kann mit `--restic-konfig` zusätzlich ein Backup mit dem Tag `regelregister-anker` in ein bestehendes
 restic-Repository geschrieben werden (ohne `forget`/`prune`). Geerbte restic-/Cloud-Zugangsdaten werden verworfen;
 Exit-Codes: `0` OK, `1` Prüffehler, `2` Konfiguration, `3` Abweichung/Rücksprung, `75` Sperre.
+Eine auskommentierte Cron-Vorlage (täglich `04:30 UTC`) liegt in `deploy/sicherung/crontab.beispiel`;
+sie darf erst aktiviert werden, sobald `regelregister-anker.json` existiert, und setzt einen Repo-Checkout
+voraus (`werkzeug/regelregister-anker.mjs`). `LOESCHWIRKUNG_FREIGEGEBEN` und `REGELREGISTER_WIRKSAM`
+bleiben davon unberührt (`false`).
