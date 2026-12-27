@@ -2,13 +2,13 @@
 /* ==========================================================================
    W217 (WP-48.9): Messlauf der Lastabnahme — Matrix, drei Durchläufe, maschinenlesbares Ergebnis, Auswertungsbericht
 
-   LOKALE MESSUNG (Laptop, WSL2): KEIN Produktionsnachweis. Läuft über den Handler im eigenen Prozess mit Wegwerfablage,
+   LOKALE MESSUNG (--umgebung <Name> / WP48_UMGEBUNG, Standard: unbekannt): KEIN Produktionsnachweis. Läuft über den Handler im eigenen Prozess mit Wegwerfablage,
    nie gegen einen Server, nie gegen die Produktion. Daten: nur synthetisch (wp48-lastdaten.mjs, fester Startwert).
    Nur Werkzeug; Produktcode unverändert.
 
      node werkzeug/wp48-lastlauf.mjs --aus <Verzeichnis> [--personen 60] [--monate 36] [--durchlaeufe 3]
                                      [--wiederholungen 20] [--b-takt 1000] [--ohne gleichwertig,stempel,dauerlast]
-                                     [--inkrementell]
+                                     [--inkrementell] [--umgebung <Name>]
      node werkzeug/wp48-lastlauf.mjs --bericht <ergebnis.json>      nur den Bericht neu aus dem Ergebnis erzeugen
 
    Je Zelle und Durchlauf (nacheinander, nie parallel):
@@ -26,8 +26,9 @@ import { gleichwertigMessen } from "./wp48-gleichwertig.mjs";
 import { zellen as alleZellen, MATRIX, bestandHash, lastBestand, SEED } from "./wp48-lastdaten.mjs";
 
 export const SCHEMA = "centric-wp48-last/1";
-export const KENNZEICHNUNG = "LOKALE MESSUNG (Laptop, WSL2, Node " + process.versions.node
+const kennzeichnungFuer = (ort) => "LOKALE MESSUNG (" + (String(ort || "").trim() || "unbekannt") + ", Node " + process.versions.node
   + ", Wegwerfablage, synthetische Daten): kein Produktionsnachweis, nicht auf den VPS übertragbar.";
+export const KENNZEICHNUNG = kennzeichnungFuer((process.env.WP48_UMGEBUNG || "").trim() || "unbekannt");
 /** Grenzen aus WP48-TEILSPEICHERUNG.md 4.4 Nr. 4 und 7 (Teile, die ABNAHME_ZIELE nicht trägt). */
 export const ZIELE_WEITERE = Object.freeze({ sperrZeitgrenzeMs: 15000, vermerkMaxKB: 10 });
 
@@ -200,7 +201,8 @@ async function main() {
   await mkdir(aus, { recursive: true });
   const zellenWahl = zellenAusArgs(arg);
   const parameter = parameterAusArgs(arg);
-  const e = { schema: SCHEMA, kennzeichnung: KENNZEICHNUNG, erzeugtAm: new Date().toISOString(), umgebung: umgebung(), seed: SEED, laufenderMonat: LAUFEND, inkrementell: parameter.inkrementell, parameter, zellen: [] };
+  const kennzeichnung = kennzeichnungFuer(wert("--umgebung") || process.env.WP48_UMGEBUNG || "unbekannt");
+  const e = { schema: SCHEMA, kennzeichnung, erzeugtAm: new Date().toISOString(), umgebung: umgebung(), seed: SEED, laufenderMonat: LAUFEND, inkrementell: parameter.inkrementell, parameter, zellen: [] };
   for (const c of zellenWahl) {
     const durchlaeufe = [];
     for (let nr = 1; nr <= parameter.durchlaeufe; nr++) {
