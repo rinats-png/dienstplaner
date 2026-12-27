@@ -270,7 +270,7 @@ describe("P29-W09 (64-V4-A): Grundtarife, Branchenpakete (8 Z5 / 13 Z1) & Regeln
       expect(V27.pakete[id], id).toBe(preis);
       expect(paketZustand(id), id).toBe(1);
       expect(paketBuchbar(id), id).toBe(false);
-      expect(webMap.get(id), id).toMatchObject({ preis, kategorie: kat, stufe: "geplant" });
+      expect(webMap.has(id), `${id} (Z04 nicht in website/preise.json)`).toBe(false);
     }
 
     // Die 4 gegenüber Excel-Stand 22.12.2026 am 24.12.2026 auf Z5 hochgestuften Pakete besitzen ihre Fachmodule.

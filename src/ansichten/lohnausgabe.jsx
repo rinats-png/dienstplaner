@@ -188,10 +188,10 @@ export function Lohnausgabe({ sitz, ym, akt, onOeffneKlaerung }) {
                     const zuw = mehrarbeitForm(m, ym) === "zuwachs";
                     if (zuw) {
                       if (/\bKontostand\b/.test(txt)) return txt.replace(/\bKontostand\b/, "Zuwachs");
-                      return /\bZuwachs\b/.test(txt) ? txt : `${txt} (Zuwachs)`;
+                      return /\bZuwachs\b/.test(txt) ? txt : `${txt} (Zuwachs, vorläufig)`;
                     }
                     if (/\bZuwachs\b/.test(txt)) return txt.replace(/\bZuwachs\b/, "Kontostand");
-                    return /\bKontostand\b/.test(txt) ? txt : `${txt} (Kontostand)`;
+                    return /\bKontostand\b/.test(txt) ? txt : `${txt} (Kontostand, vorläufig)`;
                   })()}</td>
                   <td style={{ textAlign: "right", ...NUM }}>{l.personen}</td>
                   <td style={{ textAlign: "right", fontWeight: 600, ...NUM }}>{n2(l.stunden)}</td>
