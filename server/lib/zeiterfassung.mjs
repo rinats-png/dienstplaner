@@ -343,13 +343,13 @@ function abschnitt2NachMitternacht(m, person, heute, gestern, eGestern, jetzt, z
   const daGestern = dienstGestern ? (m.dienstarten || []).find((x) => x && String(x.id) === String(dienstGestern)) : null;
   const g = daGestern ? geteilteAbschnitte(daGestern) : null;
   if (!g || !("abschnitte" in g)) return false;
-  const [a1, z2] = g.abschnitte;
+  const [, z2] = g.abschnitte;
   if (z2.von < 1440) return false;
   if (UHRZEIT_STUNDE.test(String(eGestern.start)) && UHRZEIT_STUNDE.test(String(eGestern.ende))) {
     const s1 = minuten(eGestern.start);
     let e1 = minuten(eGestern.ende);
     if (e1 <= s1) e1 += 1440;
-    if (s1 <= a1.bis && e1 >= z2.von) return false;
+    if (e1 >= z2.von) return false;
   }
   const z2EndeMs = berlinZeitpunkt(heute, daGestern.zweiterAbschnitt.ende);
   const jetztMs = jetzt.getTime();
