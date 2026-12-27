@@ -37,7 +37,7 @@ import { loeschwegKontrolliertAn } from "./schalter.mjs";
 import { zerlegen, kernAbdruck, abdruckNormal, monatVon, MONATSFELDER, SPAETE_FELDER,
   kernSchluessel, scherbenSchluessel, gleicheEintraege,
   zerlegenSchritte, zusammensetzenSchritte, abdruckSchritte, scherbenKennungenSchritte } from "./scherben.mjs";
-import { inHaeppchen, haeppchenUhr, tiefKopieSchritte, tiefEinfrierenSchritte, istTiefGefroren, tiefGefrorenMerken, jsonBytesSchritte, monatsTeileMerken, monatsTeileMap, hatMonatsTeile, TAKT } from "./nachgeben.mjs";
+import { inHaeppchen, haeppchenUhr, tiefKopieSchritte, tiefEinfrierenSchritte, istTiefGefroren, tiefGefrorenMerken, jsonBytesSchritte, jsonSchritte, monatsTeileMerken, monatsTeileMap, hatMonatsTeile, TAKT } from "./nachgeben.mjs";
 import { ketteAn } from "./kette.mjs";
 import { ereignis } from "./gesund-zaehler.mjs";
 import { protokoll } from "./schutz.mjs";
@@ -145,7 +145,7 @@ function lesecacheLeeren(raum) {
   }
 }
 
-function kernSperrcacheSetzen(store, raum, roh, ohneJournal) {
+function kernSperrcacheSetzen(store, raum, roh, ohneJournal, zusatz = null) {
   const k = sperrKontext(raum);
   if (!k || !ohneJournal || !store || typeof store !== "object" || !roh || !istObjekt(roh.data) || !istTiefGefroren(roh.data)) return;
   let jeAblage = KERN_SPERRCACHE.get(k);
@@ -155,6 +155,9 @@ function kernSperrcacheSetzen(store, raum, roh, ohneJournal) {
     ohneJournal: true,
     stand: roh.metadata?.stand ?? null,
     epoche: roh.metadata?.epoche ?? null,
+    zeigerRoh: zusatz ? zusatz.zeigerRoh : null,
+    abd: zusatz ? zusatz.abd : null,
+    blobs: zusatz ? zusatz.blobs : null,
   });
 }
 
@@ -396,8 +399,8 @@ export function bestandLesenStreng(store, raum, opt = {}) {
  * Altform (unzerlegt) kommt ganz, wie bei bestandLesenStreng. Kein Lesecache, keine Abdrücke.
  * @returns {Promise<object|null>} wie bestandLesenStreng; null nur, wenn es den Raum nicht gibt
  */
-export function bestandKernLesenStreng(store, raum) {
-  return lesen(store, raum, true, { nurKern: true });
+export function bestandKernLesenStreng(store, raum, opt = {}) {
+  return lesen(store, raum, true, { nurKern: true, geteilt: opt.geteilt === true });
 }
 
 function unlesbar(raum, was, e) {
@@ -442,6 +445,56 @@ export const journalSchluessel = JOURNAL;
 
 const pruefsummeVon = (schritte) => createHash("sha256").update(JSON.stringify(schritte)).digest("hex");
 
+const VOR_ETAGS = new WeakMap();
+const HASH_STUECK_ZEICHEN = 131072;
+
+async function sha256TeileAsync(teile, prefix = "", sep = "", suffix = "") {
+  const h = createHash("sha256");
+  const weiter = haeppchenUhr();
+  const speise = async (text) => {
+    let i = 0;
+    while (i < text.length) {
+      if (i > 0) await weiter();
+      let ende = Math.min(text.length, i + HASH_STUECK_ZEICHEN);
+      if (ende < text.length) {
+        const c = text.charCodeAt(ende - 1);
+        if (c >= 0xd800 && c <= 0xdbff) ende--;
+      }
+      h.update(text.slice(i, ende));
+      i = ende;
+    }
+  };
+  if (prefix) await speise(prefix);
+  for (let i = 0; i < teile.length; i++) {
+    if (i > 0 && sep) await speise(sep);
+    await speise(teile[i]);
+    if (i > 0) await weiter();
+  }
+  if (suffix) await speise(suffix);
+  return h.digest("hex");
+}
+
+async function pruefsummeAsync(schritte) {
+  const h = createHash("sha256");
+  let puffer = "";
+  const speise = (s) => {
+    puffer += s;
+    if (puffer.length >= HASH_STUECK_ZEICHEN) {
+      const last = puffer.charCodeAt(puffer.length - 1);
+      if (last >= 0xd800 && last <= 0xdbff) {
+        h.update(puffer.slice(0, -1));
+        puffer = puffer.slice(-1);
+      } else {
+        h.update(puffer);
+        puffer = "";
+      }
+    }
+  };
+  await inHaeppchen(jsonSchritte(schritte, speise));
+  if (puffer) h.update(puffer);
+  return h.digest("hex");
+}
+
 /**
  * P42: Serialisiert jeden Schritt-Wert einmalig für pruefsumme, journal:<raum> und schritteAusfuehren.
  * Byte-identisch zu JSON.stringify(schritte) — bei unerwarteter Schrittform direkter Rückfall auf JSON.stringify.
@@ -478,8 +531,10 @@ async function schritteVorbereiten(schritte, vorJson = null) {
     teile[i] = JSON.stringify(s);
   }
   await weiter();
+  const pruefsumme = komplett
+    ? await sha256TeileAsync(teile, "[", ",", "]")
+    : await pruefsummeAsync(schritte);
   const schritteJson = komplett ? `[${teile.join(",")}]` : JSON.stringify(schritte);
-  const pruefsumme = createHash("sha256").update(schritteJson).digest("hex");
   return { schritteJson, pruefsumme, wertJson };
 }
 
@@ -526,15 +581,18 @@ async function journalAbschliessen(store, raum) {
 
 async function schritteAusfuehren(store, schritte, wertJson = null) {
   const sammel = kannSammelSync(store);
+  const vorEtags = VOR_ETAGS.get(schritte) || null;
   for (let i = 0; i < schritte.length; i++) {
     const s = schritte[i];
     if (s.art === "setzen") {
       if (sammel) {
         const rohJson = wertJson && typeof wertJson[i] === "string" ? wertJson[i] : undefined;
+        const etag = vorEtags && typeof vorEtags[i] === "string" ? vorEtags[i] : undefined;
         if (wertJson) wertJson[i] = undefined;
         await store.setJSON(s.schluessel, s.wert, {
           ...(s.metadata ? { metadata: s.metadata } : {}),
           ...(rohJson !== undefined ? { rohJson, rohJsonVon: s.wert } : {}),
+          ...(rohJson !== undefined && etag !== undefined ? { etag } : {}),
           ohneDirSync: true,
         });
       } else {
@@ -591,9 +649,9 @@ async function begrenztGleichzeitig(liste, arbeit) {
 
 /** Kern, Altbestand und Scherben so lesen, wie sie gerade auf der Platte liegen.
     mitEtag (WP-48.6): je Scherbe zusätzlich der ETag der Ablage (derselbe Inhalt wie get). */
-async function rohLesen(store, raum, versuch, kritisch, mitEtag = false, nurKern = false) {
+async function rohLesen(store, raum, versuch, kritisch, mitEtag = false, nurKern = false, geteiltKern = false) {
   const kern = await kritisch("Kern",
-    () => store.getWithMetadata(kernSchluessel(raum), { type: "json" }));
+    () => store.getWithMetadata(kernSchluessel(raum), geteiltKern && nurKern ? GETEILT_LESEN : { type: "json" }));
   const alt = kern ? null : await kritisch("Altbestand",
     () => store.getWithMetadata(ALT(raum), { type: "json" }));
   /** @type {Map<string, any>} */
@@ -642,6 +700,7 @@ async function lesen(store, raum, streng, opt = {}) {
   /* WP-48.6: Abdrücke merken nur im strengen Lesen, auf Wunsch und mit eingeschalteter Kette. */
   /* Nur der Kern (bestandKernLesenStreng): keine Scherben, kein Lesecache, keine Abdrücke; vom Journal nur der Kern. */
   const nurKern = opt.nurKern === true;
+  const geteiltKern = !!(nurKern && opt.geteilt === true && ketteAn() && store && typeof store.getWithMetadata === "function");
   const segmente = !nurKern && !!(streng && opt.segmente && ketteAn() && store && typeof store.getWithMetadata === "function");
   const merken = !nurKern && !(ketteAn() && opt.merken === false);
   const ohneScherben = (r) => (nurKern ? { ...r, scherben: new Map() } : r);
@@ -673,7 +732,7 @@ async function lesen(store, raum, streng, opt = {}) {
   /* Ein einziger Durchgang, wenn kein Schreiber dazwischenkommen kann. */
   const einmal = async () => {
     const j = await journal();
-    const roh = await rohLesen(store, raum, versuch, kritisch, segmente, nurKern);
+    const roh = await rohLesen(store, raum, versuch, kritisch, segmente, nurKern, geteiltKern);
     return await zusammenbauen(ohneScherben(j ? ueberlagern(roh, raum, j) : roh), raum, streng, segmente, !j);
   };
   if (sperreGehalten(raum)) return streng && merken ? mitLesecache(store, raum, einmal) : einmal();
@@ -696,7 +755,7 @@ async function lesen(store, raum, streng, opt = {}) {
     try {
       const k1 = await kernStand();
       const j1 = await journal();
-      const roh = await rohLesen(store, raum, versuch, kritisch, false, nurKern);
+      const roh = await rohLesen(store, raum, versuch, kritisch, false, nurKern, geteiltKern);
       const j2 = await journal();
       const k2 = await kernStand();
       fehler = null;
@@ -1995,8 +2054,8 @@ async function festschreiben(store, raum, schritte, neuerStand, zeit, aufraeumen
     /* Festschreibepunkt: das Journal bekommt immer sein eigenes fh.sync() + dh.sync(). */
     await store.setJSON(JOURNAL(raum), journalObj, { rohJson: journalJson, rohJsonVon: journalObj });
   } else {
-    /* Große Mehrfach-Scherben-Schreibungen: kein doppelter wertJson[]+journalJson-RAM-Peak. */
-    await store.setJSON(JOURNAL(raum), { id, stand: neuerStand, zeit, schritte, pruefsumme: pruefsummeVon(schritte) });
+    /* Große Mehrfach-Scherben-Schreibungen: kein doppelter wertJson[]+journalJson-RAM-Peak, aber gestreamte Prüfsumme. */
+    await store.setJSON(JOURNAL(raum), { id, stand: neuerStand, zeit, schritte, pruefsumme: await pruefsummeAsync(schritte) });
   }
   await schritteAusfuehren(store, schritte, wertJson);
   wertJson = null;
@@ -2292,15 +2351,18 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   const streng = async (was, arbeit) => {
     try { return await arbeit(); } catch (e) { throw unlesbar(raum, was, e); }
   };
-  if (await journalAbschliessen(store, raum)) {
+  const cachedKern = kernSperrcacheLesen(store, raum);
+  if (!(cachedKern && cachedKern.ohneJournal) && await journalAbschliessen(store, raum)) {
     ereignis("journal");
     console.warn(`Bestand ${raum}: abgebrochenen Schreibvorgang aus dem Journal zu Ende geschrieben`);
   }
-  const zeigerRoh = await streng("Standzeiger", () => store.get(STAND_ZEIGER(raum), { type: "json" }));
-  const cachedKern = kernSperrcacheLesen(store, raum);
-  const kernRoh = cachedKern && cachedKern.ohneJournal && zeigerRoh
-    && Number(cachedKern.stand) === Number(zeigerRoh.nr) && cachedKern.epoche === zeigerRoh.epoche
-    ? cachedKern.roh
+  const cacheAktiv = kernSperrcacheLesen(store, raum);
+  const zeigerRoh = cacheAktiv && cacheAktiv.zeigerRoh
+    ? cacheAktiv.zeigerRoh
+    : await streng("Standzeiger", () => store.get(STAND_ZEIGER(raum), { type: "json" }));
+  const kernRoh = cacheAktiv && cacheAktiv.ohneJournal && zeigerRoh
+    && Number(cacheAktiv.stand) === Number(zeigerRoh.nr) && cacheAktiv.epoche === zeigerRoh.epoche
+    ? cacheAktiv.roh
     : await streng("Kern", () => store.getWithMetadata(kernSchluessel(raum), GETEILT_LESEN));
   const unbestimmt = { ok: false, grund: "unbestimmt" };
   if (!kernRoh || !istObjekt(kernRoh.data) || !zeigerRoh) return unbestimmt;
@@ -2308,9 +2370,14 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   const epoche = kernRoh.metadata?.epoche;
   if (!Number.isFinite(stand) || stand < 1 || Number(zeigerRoh.nr) !== stand
       || !epocheGueltig(epoche) || zeigerRoh.epoche !== epoche) return unbestimmt;
-  const abd = vermerkAbdruecke(await streng(`Vermerk ${stand}`, () => store.get(STAND(raum, stand), { type: "json" })));
+  const cachePasst = !!(cacheAktiv && cacheAktiv.ohneJournal && Number(cacheAktiv.stand) === stand && cacheAktiv.epoche === epoche);
+  const abd = cachePasst && cacheAktiv.abd
+    ? cacheAktiv.abd
+    : vermerkAbdruecke(await streng(`Vermerk ${stand}`, () => store.get(STAND(raum, stand), { type: "json" })));
   if (!abd) return unbestimmt;
-  const { blobs } = await streng("Verzeichnis der Scherben", () => store.list({ prefix: `scherbe:${raum}:` }));
+  const blobs = cachePasst && cacheAktiv.blobs
+    ? cacheAktiv.blobs
+    : (await streng("Verzeichnis der Scherben", () => store.list({ prefix: `scherbe:${raum}:` }))).blobs;
   const vorhanden = new Set(blobs.map((b) => scherbenKennung(raum, b.key)));
   const imVermerk = Object.keys(abd).filter((id) => id !== "kern");
   if (imVermerk.length !== vorhanden.size || imVermerk.some((id) => !vorhanden.has(id))) return unbestimmt;
@@ -2349,6 +2416,7 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   /** @type {Array<{art: "setzen"|"loeschen", schluessel: string, wert?: any, metadata?: object}>} */
   const schritte = [{ art: "setzen", schluessel: kernSchluessel(raum), wert: kernNeu,
     metadata: { zeit, durch, stand: neuerStand, epoche } }];
+  if (kernJson !== undefined) VOR_ETAGS.set(schritte, [`"${abdNeu.kern}"`]);
   const weiter = haeppchenUhr();
   for (const [id, s] of scherben) {
     await weiter();
@@ -2420,13 +2488,13 @@ async function auswahlLesen(store, raum, waehle) {
   const epoche = kernRoh.metadata?.epoche;
   if (!Number.isFinite(stand) || stand < 1 || Number(zeigerRoh.nr) !== stand
       || !epocheGueltig(epoche) || zeigerRoh.epoche !== epoche) return null;
-  kernSperrcacheSetzen(store, raum, kernRoh, true);
   const abd = vermerkAbdruecke(await streng(`Vermerk ${stand}`, () => store.get(STAND(raum, stand), { type: "json" })));
   if (!abd) return null;
   const { blobs } = await streng("Verzeichnis der Scherben", () => store.list({ prefix: `scherbe:${raum}:` }));
   const imVermerk = Object.keys(abd).filter((id) => id !== "kern");
   const vorhanden = new Set(blobs.map((b) => scherbenKennung(raum, b.key)));
   if (imVermerk.length !== vorhanden.size || imVermerk.some((id) => !vorhanden.has(id))) return null;
+  kernSperrcacheSetzen(store, raum, kernRoh, true, { zeigerRoh, abd, blobs });
   const gewaehlt = waehle(kernRoh.data);
   if (!Array.isArray(gewaehlt)) return null;
   const wahl = new Set(gewaehlt);

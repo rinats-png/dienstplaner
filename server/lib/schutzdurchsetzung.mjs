@@ -249,7 +249,7 @@ export const DIENSTART_BEZUEGE_MAX = 20;
 const nameVon = (p) => (p ? [p.vorname, p.nachname].filter(Boolean).join(" ") || String(p.id) : "unbekannt");
 
 /** Längster Rechenabschnitt ohne Nachgeben an die Event-Loop (Review B2). */
-export const HAEPPCHEN_MS = 15;
+export const HAEPPCHEN_MS = 1;
 /** Höchstens so lange rechnet der Server an einer Übermittlung; danach 503 „bitte erneut". */
 export const ZEITBUDGET_MS = 8000;
 
