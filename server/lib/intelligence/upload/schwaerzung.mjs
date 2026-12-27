@@ -476,7 +476,7 @@ const IBAN_LAENGE = new Map(Object.entries({
 
 const IBAN_START = /(?<![A-Za-z0-9])(AD|AT|BE|BG|CH|CY|CZ|DE|DK|EE|ES|FI|FR|GB|GI|GR|HR|HU|IE|IS|IT|LI|LT|LU|LV|MC|MT|NL|NO|PL|PT|RO|SE|SI|SK|SM|VA)[ -]?\d{2}/gi;
 const EMAIL_STANDARD = /(?<![A-Za-z0-9._%+-])(?:mailto:\s*)?[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}(?![A-Za-z0-9-])/gi;
-const EMAIL_VERSCHLEIERT = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}[ \t]{0,3}[([{][ \t]{0,2}(?:at|ät)[ \t]{0,2}[)\]}][ \t]{0,3}[A-Za-z0-9-]{1,60}(?:[ \t]{0,3}[([{][ \t]{0,2}(?:punkt|dot)[ \t]{0,2}[)\]}][ \t]{0,3}|[ \t]+(?:punkt|dot)[ \t]+|\.)[A-Za-z]{2,24}(?![A-Za-z0-9-])/gi;
+const EMAIL_VERSCHLEIERT = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}[ \t]{0,3}[([{][ \t]{0,2}(?:at|ät)[ \t]{0,2}[)\]}][ \t]{0,3}[A-Za-z0-9-]{1,60}(?:[ \t]{0,3}[([{][ \t]{0,2}(?:punkt|dot)[ \t]{0,2}[)\]}][ \t]{0,3}|[ \t]{1,3}(?:punkt|dot)[ \t]{1,3}|\.)[A-Za-z]{2,24}(?![A-Za-z0-9-])/gi;
 const EMAIL_WORTE = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}[ \t]+at[ \t]+[A-Za-z0-9-]{1,60}[ \t]+(?:punkt|dot)[ \t]+[A-Za-z]{2,24}(?![A-Za-z0-9-])/gi;
 const TLD_MUSTER = /^[A-Za-z]{2,24}$/;
 const SVNR_MUSTER = /(?<![A-Za-z0-9])\d{2}[ /-]?[0-9]{2}[ -]?[0-9]{2}[ -]?[0-9]{2}[ /-]?[A-Za-z][ /-]?[0-9]{2}[ -]?[0-9](?![A-Za-z0-9])/g;

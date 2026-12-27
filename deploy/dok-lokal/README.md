@@ -104,14 +104,16 @@ Grundlage sind die offiziellen ClamAV-Dokumentationen ([Private Mirror Setup](ht
   # 1. Kopf-, Signatur- und Altersprüfung (main, daily, bytecode)
   for db in main daily bytecode; do
     f="$(ls /pfad/staging/${db}.c[vl]d 2>/dev/null | head -n1)"
+    [ -f "$f" ] || { echo "FEHLER: ${db}.c[vl]d fehlt" >&2; exit 1; }
     head -c 11 "$f" | grep -q '^ClamAV-VDB:'
     sigtool --info "$f"
   done
   # 2. Ladeprobe gegen das Staging-Verzeichnis (ohne Sidecar zu beeinflussen)
   clamscan --version -d /pfad/staging
-  # 3. Frischegrenze prüfen: daily älter als 7 Tage -> Rollout/Alarm auslösen
+  # 3. Frischegrenze prüfen (Datei-mtime): daily älter als 7 Tage -> Rollout/Alarm auslösen
   find /pfad/staging -maxdepth 1 -name 'daily.c[vl]d' -mtime +7 | grep -q . && echo "FEHLER: daily > 7 Tage" >&2
   ```
+  *(Hinweis zur Altersprüfung: `find … -mtime +7` prüft nur die lokale Datei-Änderungszeit `mtime`, die beim Kopieren ohne `-p` zurückgesetzt werden kann; maßgeblich für das tatsächliche Signaturalter ist der von `sigtool --info "$f"` ausgegebene `Build time`-Zeitstempel aus dem signierten VDB-Header.)*
 - **Atomare Rotation & Überwachung:** Nach erfolgreicher Prüfung erfolgt der Wechsel atomar (wie oben via `clamav-db.neu` → `mv` → `docker restart centric-dok-clamav`, weil Bind-Mounts sonst auf das alte Inode zeigen). Nur die letzten 2 `clamav-db.alt-*`-Stände aufbewahren. Ein täglicher Host-Check überwacht das Alter von `daily.c[vl]d` (Warnung ab > 4 Tage, hartes Gate / Alarm ab > 7 Tage, übereinstimmend mit `CLAMAV_DB_MAX_ALTER_TAGE=7` in `RUN-DOK-LOKAL-DEPLOY-W113-2026-12-26.sh`).
 
 ---
