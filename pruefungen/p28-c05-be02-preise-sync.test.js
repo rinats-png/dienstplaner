@@ -234,6 +234,10 @@ describe("P28-C05 BE-02 Preisversion 2026-12-24", () => {
     expect(pj.creditZusatzpaket).toMatchObject({ id: "zusatz_500", preis: 15, credits: 500 });
     expect(pj.creditNachbuchungen.liste).toEqual([
       { id: "zusatz_500", einheiten: 500, credits: 500, preis: 15 },
+      { id: "nach_1000", einheiten: 1000, credits: 1000, preis: 25 },
+      { id: "nach_2500", einheiten: 2500, credits: 2500, preis: 49 },
+      { id: "nach_5000", einheiten: 5000, credits: 5000, preis: 89 },
+      { id: "nach_10000", einheiten: 10000, credits: 10000, preis: 159 },
     ]);
     expect(tv.preisversion).toBe("2026-12-24");
     expect(tv.buchungAktiv).toBe(false);

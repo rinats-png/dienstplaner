@@ -122,8 +122,13 @@ describe("B-08 / M22-NEW-D09: Branchenpaket-Register 2027 (4 Z5 + 2 Aliase + 17 
     for (const [id, preis] of Object.entries(v27.pakete)) {
       expect(ERLAUBTE_PREISE.has(preis), `${id}=${preis}`).toBe(true);
       const webEintrag = web.pakete.liste.find((x) => x.id === id);
-      expect(webEintrag, `website/preise.json: ${id}`).toBeTruthy();
-      expect(webEintrag.preis, `website Preis ${id}`).toBe(preis);
+      if (Z1_2027_PAKETE.includes(id)) {
+        // Z04 (2026-12-27): 13 zurückgestellte Branchenpakete werden auf der öffentlichen Website nicht mehr angeboten/gelistet.
+        expect(webEintrag, `website/preise.json darf Z04 nicht listen: ${id}`).toBeUndefined();
+      } else {
+        expect(webEintrag, `website/preise.json: ${id}`).toBeTruthy();
+        expect(webEintrag.preis, `website Preis ${id}`).toBe(preis);
+      }
       expect(Object.hasOwn(PAKET_ANZEIGENAMEN, id), `PAKET_ANZEIGENAMEN: ${id}`).toBe(true);
       expect(Object.hasOwn(BRANCHE_ZU_PAKET, id), `BRANCHE_ZU_PAKET: ${id}`).toBe(true);
     }
@@ -158,7 +163,7 @@ describe("B-08 / M22-NEW-D09: Branchenpaket-Register 2027 (4 Z5 + 2 Aliase + 17 
       expect(paketBuchbar(id), id).toBe(false);
       expect(paketZubuchenErlaubt(id, false), `${id} ohne Pilot`).toBe(false);
       expect(paketZubuchenErlaubt(id, true), `${id} im Pilot`).toBe(false);
-      expect(web.pakete.liste.find((x) => x.id === id).stufe, `website ${id}`).toBe("geplant");
+      expect(web.pakete.liste.find((x) => x.id === id), `website Z04 entfernt: ${id}`).toBeUndefined();
       expect(pruefePaketFreigaben({
         [id]: { stufe: "buchbar", datum: "2026-12-23", von: "Test", nachweis: "D-20 fehlt" },
       }, BRANCHENMODULE)).toEqual([`${id}: unbekanntes Paket`]);

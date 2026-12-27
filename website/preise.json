@@ -186,66 +186,6 @@
   "pakete": {
     "liste": [
       {
-        "stufe": "geplant",
-        "alsPreis": false,
-        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
-        "id": "gastronomie",
-        "preis": 49,
-        "kategorie": "standard",
-        "anrechnung": null,
-        "enthaelt": []
-      },
-      {
-        "stufe": "geplant",
-        "alsPreis": false,
-        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
-        "id": "hotellerie",
-        "preis": 49,
-        "kategorie": "standard",
-        "anrechnung": null,
-        "enthaelt": []
-      },
-      {
-        "stufe": "geplant",
-        "alsPreis": false,
-        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
-        "id": "einzelhandel",
-        "preis": 49,
-        "kategorie": "standard",
-        "anrechnung": null,
-        "enthaelt": []
-      },
-      {
-        "stufe": "geplant",
-        "alsPreis": false,
-        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
-        "id": "reinigung",
-        "preis": 49,
-        "kategorie": "standard",
-        "anrechnung": null,
-        "enthaelt": []
-      },
-      {
-        "stufe": "geplant",
-        "alsPreis": false,
-        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
-        "id": "veranstaltung",
-        "preis": 49,
-        "kategorie": "standard",
-        "anrechnung": null,
-        "enthaelt": []
-      },
-      {
-        "stufe": "geplant",
-        "alsPreis": false,
-        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
-        "id": "freizeit_sport",
-        "preis": 49,
-        "kategorie": "standard",
-        "anrechnung": null,
-        "enthaelt": []
-      },
-      {
         "stufe": "buchbar",
         "alsPreis": true,
         "id": "pflegeeinrichtungen",
@@ -434,16 +374,6 @@
         }
       },
       {
-        "stufe": "geplant",
-        "alsPreis": false,
-        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
-        "id": "transport_verkehr",
-        "preis": 99,
-        "kategorie": "professional",
-        "anrechnung": null,
-        "enthaelt": []
-      },
-      {
         "stufe": "buchbar",
         "alsPreis": true,
         "id": "werk_objektschutz",
@@ -626,66 +556,6 @@
             }
           ]
         }
-      },
-      {
-        "stufe": "geplant",
-        "alsPreis": false,
-        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
-        "id": "feuerwehr",
-        "preis": 149,
-        "kategorie": "specialized",
-        "anrechnung": 99,
-        "enthaelt": []
-      },
-      {
-        "stufe": "geplant",
-        "alsPreis": false,
-        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
-        "id": "krankentransport",
-        "preis": 149,
-        "kategorie": "specialized",
-        "anrechnung": 99,
-        "enthaelt": []
-      },
-      {
-        "stufe": "geplant",
-        "alsPreis": false,
-        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
-        "id": "leitstellen",
-        "preis": 199,
-        "kategorie": "specialized",
-        "anrechnung": 99,
-        "enthaelt": []
-      },
-      {
-        "stufe": "geplant",
-        "alsPreis": false,
-        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
-        "id": "rettungsdienst",
-        "preis": 199,
-        "kategorie": "specialized",
-        "anrechnung": 99,
-        "enthaelt": []
-      },
-      {
-        "stufe": "geplant",
-        "alsPreis": false,
-        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
-        "id": "luftrettung",
-        "preis": 249,
-        "kategorie": "specialized",
-        "anrechnung": 99,
-        "enthaelt": []
-      },
-      {
-        "stufe": "geplant",
-        "alsPreis": false,
-        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
-        "id": "komplexe_bos",
-        "preis": 249,
-        "kategorie": "specialized",
-        "anrechnung": 99,
-        "enthaelt": []
       }
     ]
   },
@@ -846,6 +716,30 @@
         "einheiten": 500,
         "credits": 500,
         "preis": 15
+      },
+      {
+        "id": "nach_1000",
+        "einheiten": 1000,
+        "credits": 1000,
+        "preis": 25
+      },
+      {
+        "id": "nach_2500",
+        "einheiten": 2500,
+        "credits": 2500,
+        "preis": 49
+      },
+      {
+        "id": "nach_5000",
+        "einheiten": 5000,
+        "credits": 5000,
+        "preis": 89
+      },
+      {
+        "id": "nach_10000",
+        "einheiten": 10000,
+        "credits": 10000,
+        "preis": 159
       }
     ]
   },
