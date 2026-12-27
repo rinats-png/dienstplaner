@@ -4983,12 +4983,12 @@ export function lohnausgabeText(m, ym) {
     ...lohnPruefZeilen(m, ym),
     ...lohnUngeprueftZeilen(m, ym),
     "Summen je Lohnart",
-    "—".repeat(58),
-    `${breite("Lohnart", 10)}${breite("Bezeichnung", 32)}${"Personen".padStart(9)}${"Stunden".padStart(11)}`,
-    ...summen.map((l) => `${breite(l.nr, 10)}${breite(l.text, 32)}`
+    "—".repeat(62),
+    `${breite("Lohnart", 10)}${breite("Bezeichnung", 36)}${"Personen".padStart(9)}${"Stunden".padStart(11)}`,
+    ...summen.map((l) => `${breite(l.nr, 10)}${breite(l.text, 36)}`
       + `${String(l.personen.size).padStart(9)}${n2(l.stunden).padStart(11)}`),
-    "—".repeat(58),
-    `${breite("", 42)}${String(new Set(z.map((x) => x.personalnummer)).size).padStart(9)}`
+    "—".repeat(62),
+    `${breite("", 46)}${String(new Set(z.map((x) => x.personalnummer)).size).padStart(9)}`
       + `${n2(z.reduce((a, x) => a + x.stunden, 0)).padStart(11)}`,
     "",
     `${zahl(z.length)} Lohnartensätze für ${zahl(new Set(z.map((x) => x.personalnummer)).size)} Personen.`,
