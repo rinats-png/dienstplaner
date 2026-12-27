@@ -18,12 +18,12 @@ export const NACHRICHTEN_SPRACHEN = Object.freeze(["de", "en", "pl", "tr"]);
 export const UEBERSETZUNG_HINWEIS = "Diese Übersetzung ist vorformuliert und nicht von einer sprachkundigen Person geprüft. Bitte vor dem Versand prüfen lassen.";
 export const UEBERSETZUNG_MODELL_HINWEIS = "Diese Übersetzung wurde automatisch erstellt und ist nicht von einer sprachkundigen Person geprüft. Bitte vor dem Versand prüfen lassen.";
 
-const STEUER_BEREICHE = [[0x00, 0x1f], [0x7f, 0x9f], [0x061c, 0x061c], [0x200b, 0x200f], [0x202a, 0x202e], [0x2060, 0x2064], [0x2066, 0x2069], [0xfeff, 0xfeff]];
+const STEUER_BEREICHE = [[0x00, 0x1f], [0x7f, 0x9f], [0x00ad, 0x00ad], [0x061c, 0x061c], [0x200b, 0x200f], [0x202a, 0x202e], [0x2060, 0x2064], [0x2066, 0x2069], [0x206a, 0x206f], [0xfeff, 0xfeff]];
 const hex4 = (n) => n.toString(16).padStart(4, "0");
 const STEUER_KLASSE = `[${STEUER_BEREICHE.map(([a, b]) => `\\u${hex4(a)}-\\u${hex4(b)}`).join("")}]`;
 const STEUER_TEST = new RegExp(STEUER_KLASSE);
 const STEUER_ALLE = new RegExp(STEUER_KLASSE, "g");
-const HTML_MUSTER = /<\s*\/?\s*[A-Za-z!?]|<!--|-->|(?:javascript|vbscript)\s*:|data\s*:\s*text\/html/i;
+const HTML_MUSTER = /<\s*\/?\s*[A-Za-z!?]|<!--|-->|(?:javascript|vbscript)\s*:|data\s*:\s*(?:text\/(?:html|javascript)|image\/svg\+xml|application\/xhtml\+xml)/i;
 const HTML_ESCAPE = Object.freeze({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" });
 const TAG_MUSTER = /^\d{4}-\d{2}-\d{2}$/;
 const MONAT_MUSTER = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -279,7 +279,7 @@ export function sprachenStrukturPruefen(referenzVorlagen, { jahr = 2026, maxBetr
       && (!Array.isArray(s.monateNominativ) || s.monateNominativ.length !== 12 || new Set(s.monateNominativ).size !== 12 || !s.monateNominativ.every(istSaubererEintrag))) {
       fehler.push(`${sprache}:MONATE_NOMINATIV_UNGUELTIG`);
     }
-    if (!istSaubererEintrag(s.freitextBetreff) || AUSLASSUNG_MUSTER.test(s.freitextBetreff) || [...s.freitextBetreff].length > maxB) {
+    if (!istSaubererEintrag(s.freitextBetreff) || AUSLASSUNG_MUSTER.test(s.freitextBetreff) || hatOffeneKlammer(s.freitextBetreff) || [...s.freitextBetreff].length > maxB) {
       fehler.push(`${sprache}:FREITEXT_BETREFF_FEHLT`);
     }
     for (const k of Object.keys(s.texte || {})) {

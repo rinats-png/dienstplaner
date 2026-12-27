@@ -168,23 +168,40 @@ describe("W13 / ID 82: Strikte Paritäts-, Diakritika-, Terminologie- & XSS-/BiD
     expect(uebersetzteVorlage("tr", "erinnerung_dienstplan").text).toContain("hatırlatma: Lütfen CENTRIC'teki çalışma planınızı kontrol edin.");
   });
 
-  it("enthaeltSteuerOderHtml und sprachenStrukturPruefen blockieren C1-Steuerzeichen, BiDi-Isolates, U+FFFD und HTML-/URI-XSS", () => {
+  it("enthaeltSteuerOderHtml und sprachenStrukturPruefen blockieren C1-Steuerzeichen, Soft-Hyphen, BiDi-Isolates/Formatzeichen, U+FFFD und HTML-/URI-XSS", () => {
     const gift = [
       "Text\u0085NEL",
       "Text\u009bCSI",
+      "Text\u00adSHY",
       "Text\u061cALM",
       "Text\u2066LRI\u2069",
       "Text\u2067RLI\u2069",
       "Text\u2068FSI\u2069",
+      "Text\u206aFMT\u206f",
       "<?xml version='1.0'?>",
       "vbscript:msgbox(1)",
       "data:text/html,<svg onload=alert(1)>",
+      "data:text/javascript,alert(1)",
+      "data:image/svg+xml,<svg/>",
+      "data:application/xhtml+xml,<html/>",
       "<svg/onload=alert(1)>",
     ];
     for (const g of gift) {
       expect(enthaeltSteuerOderHtml(g), g).toBe(true);
     }
-    expect(htmlTextEscapen("A\u0085B\u2066C\u2069<x>")).toBe("ABC&lt;x&gt;");
+    expect(htmlTextEscapen("A\u0085B\u00adC\u2066D\u2069\u206aE\u206f<x>")).toBe("ABCDE&lt;x&gt;");
+
+    // Negativproben: legitime Texte, Umlaute, ß/ẞ, Typografie, Apostroph & polnisches „Data:“ dürfen nicht blockiert werden
+    const erlaubt = [
+      "ÄÖÜ äöü Straße MAẞNAHME",
+      "„Dienstplan“ – 06:00 · 14:00 … 10 €",
+      "Lütfen CENTRIC'teki çalışma planınızı kontrol edin.",
+      "Data: środa, 4 listopada 2026",
+      "Data: 2026-11-04",
+    ];
+    for (const ok of erlaubt) {
+      expect(enthaeltSteuerOderHtml(ok), ok).toBe(false);
+    }
 
     const defekt = [{
       id: "schichtwechsel",
