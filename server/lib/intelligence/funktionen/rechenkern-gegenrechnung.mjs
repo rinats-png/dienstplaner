@@ -13,6 +13,7 @@ import { personalansatzKennzahlenGeprueft, personalansatzGegenrechnung, ausgabeZ
 import { schichtmodellKennzahlenGeprueft } from "./schichtmodell-fakten.mjs";
 import { gutachtenKennzahlenGeprueft, gutachtenGegenrechnung, gutachtenTextZulaessig } from "./gutachten.mjs";
 import { planvorschlagKennzahlenGeprueft, planvorschlagGegenrechnung, planvorschlagTextZulaessig } from "./planvorschlag-fakten.mjs";
+import { regelKonflikteFakten } from "../../vorgaben-konflikte.mjs";
 
 const LEITSTAND_FUNKTIONEN = new Set(["F4", "F11", "F12"]);
 const PERSONALANSATZ_FUNKTIONEN = new Set(["F10", "F14"]);
@@ -211,6 +212,11 @@ export function rechenkernGegenrechnungErzeugen(o) {
         if (istThenable(pvRoh) || !istObj(pvRoh) || !pvRoh.bericht) return { ok: false };
         const sollRoh = planvorschlagKennzahlenGeprueft(pvRoh.bericht, pvRoh.varianten);
         const soll = sollRoh ? kennzahlMap(sollRoh) : null;
+        const ist = kennzahlMap(domainFakten);
+        if (!soll || !ist || !mapsGleich(soll, ist)) return { ok: false };
+      } else if (funktion === "F17" && domainFakten.length > 0) {
+        const sollRoh = regelKonflikteFakten(sicht, zeitraum).filter((f) => f.feld === "kennzahl.wert");
+        const soll = kennzahlMap(sollRoh);
         const ist = kennzahlMap(domainFakten);
         if (!soll || !ist || !mapsGleich(soll, ist)) return { ok: false };
       } else if (domainFakten.length > 0) {

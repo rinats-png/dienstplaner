@@ -1122,6 +1122,8 @@ let SCHEDULER_TIMER = null;
 let SCHEDULER_START_TIMER = null;
 let SCHEDULER_LAEUFT = false;
 let SCHEDULER_GESTOPPT = false;
+/** @type {Promise<void> | null} */
+let SCHEDULER_AKTIVER_LAUF = null;
 
 /** Startet den restart-festen Hintergrund-Scheduler (Erholung + Raum-Sweep + Ausführungstakt).
  * @param {any} store
@@ -1135,25 +1137,32 @@ export function planerAutoSchedulerStarten(store, { taktMs, sweepTaktMs, env = p
   let erholtFertig = false;
   let letzterSweepMs = 0;
 
-  const tick = async () => {
-    if (SCHEDULER_LAEUFT || SCHEDULER_GESTOPPT || !planerAutoSchedulerAn(env)) return;
+  const tick = () => {
+    if (SCHEDULER_LAEUFT || SCHEDULER_GESTOPPT || !planerAutoSchedulerAn(env)) return Promise.resolve();
     SCHEDULER_LAEUFT = true;
-    try {
-      if (!erholtFertig) {
-        await planerAutoErholen(store);
-        erholtFertig = true;
+    /** @type {Promise<void>} */
+    let lauf;
+    lauf = (async () => {
+      try {
+        if (!erholtFertig) {
+          await planerAutoErholen(store);
+          erholtFertig = true;
+        }
+        if (!SCHEDULER_GESTOPPT && Date.now() - letzterSweepMs >= wirksamSweepMs) {
+          letzterSweepMs = Date.now();
+          const raeume = await raeumeAuflisten(store);
+          if (raeume.length && !SCHEDULER_GESTOPPT) await planerAutoSweep(store, { raeume, jetzt: new Date() });
+        }
+        if (!SCHEDULER_GESTOPPT) await planerAutoLauf(store, { direkt: false, abbruch: () => SCHEDULER_GESTOPPT });
+      } catch (e) {
+        console.error("Autonome Dienstplanung fehlgeschlagen:", e && e.message ? e.message : e);
+      } finally {
+        SCHEDULER_LAEUFT = false;
+        if (SCHEDULER_AKTIVER_LAUF === lauf) SCHEDULER_AKTIVER_LAUF = null;
       }
-      if (Date.now() - letzterSweepMs >= wirksamSweepMs) {
-        letzterSweepMs = Date.now();
-        const raeume = await raeumeAuflisten(store);
-        if (raeume.length && !SCHEDULER_GESTOPPT) await planerAutoSweep(store, { raeume, jetzt: new Date() });
-      }
-      if (!SCHEDULER_GESTOPPT) await planerAutoLauf(store, { direkt: false, abbruch: () => SCHEDULER_GESTOPPT });
-    } catch (e) {
-      console.error("Autonome Dienstplanung fehlgeschlagen:", e && e.message ? e.message : e);
-    } finally {
-      SCHEDULER_LAEUFT = false;
-    }
+    })();
+    SCHEDULER_AKTIVER_LAUF = lauf;
+    return lauf;
   };
 
   SCHEDULER_START_TIMER = setTimeout(() => {
@@ -1166,8 +1175,14 @@ export function planerAutoSchedulerStarten(store, { taktMs, sweepTaktMs, env = p
   return true;
 }
 
+/** Wartet auf einen ggf. noch laufenden Scheduler-Durchgang (wirft niemals). */
+export function planerAutoSchedulerDrain() {
+  return SCHEDULER_AKTIVER_LAUF ?? Promise.resolve();
+}
+
 export function planerAutoSchedulerStoppen() {
   SCHEDULER_GESTOPPT = true;
   if (SCHEDULER_START_TIMER) { clearTimeout(SCHEDULER_START_TIMER); SCHEDULER_START_TIMER = null; }
   if (SCHEDULER_TIMER) { clearInterval(SCHEDULER_TIMER); SCHEDULER_TIMER = null; }
+  return planerAutoSchedulerDrain();
 }

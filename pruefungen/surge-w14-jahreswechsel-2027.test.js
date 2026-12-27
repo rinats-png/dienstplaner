@@ -157,7 +157,7 @@ const LANDES_FEIERTAGE = {
   BW: ["Heilige Drei Könige", "Fronleichnam", "Allerheiligen"],
   BY: ["Heilige Drei Könige", "Fronleichnam", "Allerheiligen"],
   BE: ["Internationaler Frauentag"],
-  BB: ["Reformationstag"],
+  BB: ["Ostersonntag", "Pfingstsonntag", "Reformationstag"],
   HB: ["Reformationstag"],
   HH: ["Reformationstag"],
   HE: ["Fronleichnam"],
@@ -173,7 +173,7 @@ const LANDES_FEIERTAGE = {
 };
 
 const ERWARTETE_ANZAHL = {
-  BW: 12, BY: 12, BE: 10, BB: 10, HB: 10, HH: 10, HE: 10, MV: 11,
+  BW: 12, BY: 12, BE: 10, BB: 12, HB: 10, HH: 10, HE: 10, MV: 11,
   NI: 10, NW: 11, RP: 11, SL: 12, SN: 11, ST: 11, SH: 10, TH: 11,
 };
 
@@ -349,10 +349,10 @@ describe("2. Osterabhängige Feiertage 2027 & Zusammenspiel mit Sommerzeitbeginn
         );
       }
     }
-    /* Ostersonntag (2027-03-28) und Pfingstsonntag (2027-05-16) sind im bestehenden Vertrag reguläre Sonntage, keine Feiertagseinträge */
+    /* Ostersonntag (2027-03-28) und Pfingstsonntag (2027-05-16) sind nur in Brandenburg (§ 2 Abs. 1 FTG Brandenburg) gesetzliche Feiertage */
     for (const land of ALLE_LAENDER) {
-      expect(feiertag("2027-03-28", land)).toBeNull();
-      expect(feiertag("2027-05-16", land)).toBeNull();
+      expect(feiertag("2027-03-28", land), `Ostersonntag 2027 in ${land}`).toBe(land === "BB" ? "Ostersonntag" : null);
+      expect(feiertag("2027-05-16", land), `Pfingstsonntag 2027 in ${land}`).toBe(land === "BB" ? "Pfingstsonntag" : null);
     }
   });
 

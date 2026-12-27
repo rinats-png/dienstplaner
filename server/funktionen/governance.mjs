@@ -7,6 +7,9 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rech
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiSteuerungLesen } from "../lib/ki-steuerung.mjs";
+import { betriebstag } from "../lib/betriebszeit.mjs";
+import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
+import { WARNSTUFEN_2027 } from "../lib/intelligence/credits-vorgaben.mjs";
 import { governanceBlaetter } from "../lib/intelligence/governance.mjs";
 import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 import { RANGFOLGE } from "../lib/engine/planer.mjs";
@@ -30,6 +33,45 @@ export const GOVERNANCE_AN = true;
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+
+function kundenCreditStandAusBuchung(buchung) {
+  if (!buchung || !buchung.standEingabe) return null;
+  if (buchung.quelle !== "preisgestaltung") {
+    return buchung.gesperrt ? null : geminiKundenCreditStand(buchung.standEingabe);
+  }
+  const creditsGesamt = Number.isInteger(buchung.creditsGesamt) && buchung.creditsGesamt > 0
+    ? buchung.creditsGesamt
+    : buchung.standEingabe.creditsGesamt;
+  if (!Number.isInteger(creditsGesamt) || creditsGesamt <= 0) return null;
+  const verbrauchRoh = Number(buchung.standEingabe.verbrauchCredits);
+  const creditsVerbraucht = Number.isFinite(verbrauchRoh) && verbrauchRoh >= 0
+    ? Math.min(creditsGesamt, Math.round(verbrauchRoh))
+    : creditsGesamt;
+  const creditsRest = Math.max(0, creditsGesamt - creditsVerbraucht);
+  const auslastungProzent = Math.min(100, Math.round((creditsVerbraucht / creditsGesamt) * 100));
+  let warnstufe = null;
+  for (const schwelle of WARNSTUFEN_2027) {
+    if (auslastungProzent >= schwelle) warnstufe = schwelle;
+  }
+  const gesperrt = buchung.gesperrt === true || creditsRest <= 0;
+  const nachbuchungHinweis = gesperrt
+    ? "Das monatliche Credit-Kontingent ist ausgeschöpft. Es erfolgt keine automatische kostenpflichtige Nachbuchung."
+    : warnstufe === 90
+      ? "Mehr als 90 % des monatlichen Credit-Kontingents sind verbraucht. Zusatzpakete können nur aktiv gebucht werden."
+      : warnstufe === 75
+        ? "Mehr als 75 % des monatlichen Credit-Kontingents sind verbraucht."
+        : null;
+  return {
+    tarifId: buchung.standEingabe.tarifId,
+    creditsGesamt,
+    creditsVerbraucht,
+    creditsRest,
+    auslastungProzent,
+    warnstufe,
+    gesperrt,
+    nachbuchungHinweis,
+  };
+}
 
 export default (req) => governanceBehandeln(req);
 
@@ -62,16 +104,8 @@ export async function governanceBehandeln(req, an = GOVERNANCE_AN) {
     const bz = await bremse("governance", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
     const kiAnbieterBereit = geminiBetriebsStatus(process.env).bereit;
-    const buchung = mandant && mandant.intelligenceBuchung && typeof mandant.intelligenceBuchung === "object"
-      ? mandant.intelligenceBuchung
-      : null;
-    const credits = buchung
-      ? geminiKundenCreditStand({
-        tarifId: buchung.tarif,
-        zusatzpakete: Number.isInteger(buchung.zusatzpakete) ? buchung.zusatzpakete : 0,
-        verbrauchCredits: Number.isFinite(buchung.verbrauchCredits) ? buchung.verbrauchCredits : 0,
-      })
-      : null;
+    const buchung = kiBuchungAuswerten(mandant, betriebstag(new Date()).slice(0, 7));
+    const credits = kundenCreditStandAusBuchung(buchung);
     return antwort({ ...blaetter, kiAnbieterBereit, ...(credits ? { credits } : {}) });
   } catch (e) {
     if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);

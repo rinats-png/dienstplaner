@@ -83,10 +83,10 @@ describe("L — rein: Tarif im Monat und Wechsel mit Zustimmung", () => {
     expect([P.tarifImMonat(zwei, "2026-12"), P.tarifImMonat(zwei, "2027-02"), P.tarifImMonat(zwei, "2027-04")]).toEqual(["enterprise", "basis", "pro"]);
     expect(() => P.tarifImMonat(m, "2027-13")).toThrow(/Monat/);
   });
-  it("Wechsel: Folgemonat, Verlauf mit Zustimmung, Datum vom Server, Preisversion; der vereinbarte Tarif ist sofort der neue", () => {
+  it("Wechsel: Folgemonat, Verlauf mit Zustimmung, Datum vom Server, Preisversion; der laufende Tarif bleibt bis zum Wirkungsbeginn unverändert", () => {
     const w = P.tarifWechseln(vertrag(), ANGABE(), { heute: HEUTE, von: "Betreiber (synthetisch)" });
     expect(w.ok).toBe(true);
-    expect(w.felder.tarif).toBe("basis");
+    expect(w.felder.tarif).toBe("pro");
     expect(w.felder.tarifVerlauf).toEqual([{ ab: "2027-01", von_tarif: "pro", zu_tarif: "basis", datum: HEUTE, von: "Betreiber (synthetisch)",
       zustimmung: "Kundenschreiben vom 09.12.2026, AZ-SYN-7", preisversion: P.AKTUELLE_PREISVERSION, zweiterFaktor: true }]);
     const nachher = { ...vertrag(), ...w.felder };
@@ -314,7 +314,7 @@ describe("H — echter Handler POST /api/tarifwechsel", { timeout: 240000 }, () 
     expect(r.status, r.roh).toBe(404);
     expect((await gespeichert(raum)).mandanten[0]).not.toHaveProperty("tarifVerlauf");
   });
-  it("Erfolg: vereinbarter Tarif neu, Verlauf mit Zustimmung ab Folgemonat, Rechnungen unverändert, Protokoll ohne Bezugstext; Replay 401; zweiter Wechsel 409", async () => {
+  it("Erfolg: laufender Tarif bleibt bis zum Wirkungsbeginn, Verlauf mit Zustimmung ab Folgemonat, Rechnungen unverändert, Protokoll ohne Bezugstext; Replay 401; zweiter Wechsel 409", async () => {
     an();
     const raum = "w85-erfolg";
     await schreiben(raum);
@@ -323,10 +323,10 @@ describe("H — echter Handler POST /api/tarifwechsel", { timeout: 240000 }, () 
     const c = b.code();
     const r = await wechseln(b.t, { zweifaktor: c });
     expect(r.status, r.roh).toBe(200);
-    expect(r).toMatchObject({ ok: true, tarif: "basis", ab: "2027-01" });
+    expect(r).toMatchObject({ ok: true, tarif: "pro", ab: "2027-01" });
     const g = await gespeichert(raum);
     const m = g.mandanten[0];
-    expect(m.tarif).toBe("basis");
+    expect(m.tarif).toBe("pro");
     expect(m.tarifVerlauf).toEqual([expect.objectContaining({ ab: "2027-01", von_tarif: "pro", zu_tarif: "basis", von: "Betreiber",
       zustimmung: "Kundenschreiben vom 09.12.2026, AZ-SYN-7", preisversion: P.AKTUELLE_PREISVERSION, zweiterFaktor: true })]);
     expect(m.tarifVerlauf[0].datum).toMatch(/^2026-12-\d\d$/);
@@ -349,6 +349,6 @@ describe("H — echter Handler POST /api/tarifwechsel", { timeout: 240000 }, () 
     const put = await anfrage("/api/bestand", { methode: "PUT", token: b.t, rumpf: { bestand: u, etag: lese.etag } });
     expect(put.status, put.roh).toBe(422);
     expect(put.code).toBe(P.TARIFWECHSEL_CODE.EIGENER_WEG);
-    expect((await gespeichert(raum)).mandanten[0]).toMatchObject({ tarif: "basis" });
+    expect((await gespeichert(raum)).mandanten[0]).toMatchObject({ tarif: "pro" });
   });
 });

@@ -488,10 +488,19 @@ const NACHTRAG_C15_WUENSCHE_KONTRAST = [
     + '            <span style={{ fontSize: 12, color: C.dim, ...NUM }}>{Number(d.slice(8))}</span>{" "}'],
 ];
 
+const NACHTRAG_WAVE25Z_BERLIN = [
+  ['["Urlaub übrig", (() => { const r = urlaubskonto(m, p, Number(heute().slice(0, 4))).rest; return r == null ? "–" : `${r} Tage`; })()]',
+   '["Urlaub übrig", (() => { const r = urlaubskonto(m, p, new Date().getFullYear()).rest; return r == null ? "–" : `${r} Tage`; })()]'],
+];
+
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
   let rohAktuell = ohneW4VisPolish(MOBIL, ohneW12VisB7B9(MOBIL, lies(MOBIL)));
+  for (const [neu, alt] of NACHTRAG_WAVE25Z_BERLIN) {
+    if (rohAktuell.split(neu).length !== 2) throw new Error("Nachtrag Wave-25Z Berlin-Jahr nicht genau einmal: " + neu.slice(0, 60));
+    rohAktuell = rohAktuell.replace(neu, () => alt);
+  }
   for (const [neu, alt] of NACHTRAG_C15_WUENSCHE_KONTRAST) {
     if (rohAktuell.split(neu).length !== 2) throw new Error("Nachtrag C15 Wuensche Kontrast nicht genau einmal: " + neu.slice(0, 60));
     rohAktuell = rohAktuell.replace(neu, () => alt);

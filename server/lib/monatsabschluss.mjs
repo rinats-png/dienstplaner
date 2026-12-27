@@ -1674,10 +1674,35 @@ export function abgewiesenVermerken(m, monat, v) {
    -------------------------------------------------------------------------- */
 
 /**
+ * Personalangaben (`nm`) im eingefrorenen Ist anonymisierter oder entfernter
+ * Personen bereinigen — wie aufbewahrung.mjs (raeumen) und loeschbuch.mjs.
+ * Unverändert: dasselbe Objekt.
+ */
+function istEingefrorenPersonenRaeumen(ist, personen) {
+  const aktiv = new Set(personen.filter((p) => objekt(p) && p.anonym !== true).map((p) => String(p.id)));
+  let geaendert = false;
+  const neu = {};
+  for (const [k, v] of Object.entries(ist)) {
+    const pid = String(k).split("|")[0];
+    if (!k.startsWith("*|") && objekt(v) && Array.isArray(v.nm) && !aktiv.has(pid)) {
+      const marker = [pid, `Ausgeschieden ${pid.slice(-4)}`, ""];
+      if (v.nm.length !== 3 || v.nm[0] !== marker[0] || v.nm[1] !== marker[1] || v.nm[2] !== marker[2]) {
+        eigenSetzen(neu, k, { ...v, nm: marker });
+        geaendert = true;
+        continue;
+      }
+    }
+    eigenSetzen(neu, k, v);
+  }
+  return geaendert ? neu : ist;
+}
+
+/**
  * Beim Speichern gilt immer der gespeicherte Abschlussstand samt
  * eingefrorenem Ist — mitgeschickt ist beides wirkungslos. Einzige Folge der
  * Übermittlung: Wird eine Person anonymisiert oder entfernt, gehen ihre
- * abgewiesenen Stempel am Abschluss mit (Review M2).
+ * abgewiesenen Stempel am Abschluss (Review M2) und ihre Personalangaben
+ * (`nm`) im eingefrorenen Ist mit (Art. 17 DSGVO).
  */
 export function abschlussAusGespeichert(altM, neuM) {
   if (!objekt(neuM)) return neuM;
@@ -1688,6 +1713,8 @@ export function abschlussAusGespeichert(altM, neuM) {
   }
   if (Object.prototype.hasOwnProperty.call(aus, ABSCHLUSS_FELD) && Array.isArray(neuM.personen))
     aus[ABSCHLUSS_FELD] = abschlussPersonenRaeumen(aus[ABSCHLUSS_FELD], { personen: neuM.personen }).wert;
+  if (Object.prototype.hasOwnProperty.call(aus, IST_EINGEFROREN) && objekt(aus[IST_EINGEFROREN]) && Array.isArray(neuM.personen))
+    aus[IST_EINGEFROREN] = istEingefrorenPersonenRaeumen(aus[IST_EINGEFROREN], neuM.personen);
   return aus;
 }
 

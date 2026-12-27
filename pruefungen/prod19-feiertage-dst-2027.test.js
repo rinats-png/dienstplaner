@@ -62,7 +62,7 @@ const LANDES_ERWARTET = {
   BW: { anzahl: 12, extra: ["Heilige Drei Könige", "Fronleichnam", "Allerheiligen"] },
   BY: { anzahl: 12, extra: ["Heilige Drei Könige", "Fronleichnam", "Allerheiligen"] },
   BE: { anzahl: 10, extra: ["Internationaler Frauentag"] },
-  BB: { anzahl: 10, extra: ["Reformationstag"] },
+  BB: { anzahl: 12, extra: ["Ostersonntag", "Pfingstsonntag", "Reformationstag"] },
   HB: { anzahl: 10, extra: ["Reformationstag"] },
   HH: { anzahl: 10, extra: ["Reformationstag"] },
   HE: { anzahl: 10, extra: ["Fronleichnam"] },

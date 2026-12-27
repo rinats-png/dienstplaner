@@ -15,6 +15,8 @@ import {
 import { basisUrlPruefen } from "./url-pruefung.mjs";
 import { MIKRO_JE_EURO, WARNSTUFEN_2027 } from "../credits-vorgaben.mjs";
 import { KOSTENFENSTER_STANDARD } from "../limits/kostenfenster.mjs";
+import { geminiGuthabenPlan } from "../konfig/guthaben.mjs";
+import { betriebstag } from "../../betriebszeit.mjs";
 
 export const GEMINI_ENV_NAMEN = Object.freeze({
   liveSchalter: "CENTRIC" + "_KI_ANBIETER_LIVE",
@@ -45,7 +47,7 @@ const MAX_ZUSATZPAKETE_JE_MONAT = 50;
 const DATUM = /^(\d{4})-(\d{2})-(\d{2})$/;
 const eigen = (o, k) => (o && typeof o === "object" && Object.hasOwn(o, k) ? o[k] : undefined);
 
-/** Gültiges Kalenderdatum, nicht nach dem heutigen UTC-Tag (`jetztMs`); unbrauchbare Uhr → false (paritätisch zu `freigabeGate`). */
+/** Gültiges Kalenderdatum, nicht nach dem heutigen Betriebstag (Europe/Berlin, `jetztMs`); unbrauchbare Uhr → false (paritätisch zu `freigabeGate`). */
 function avvDatumGueltig(s, jetztMs) {
   const m = typeof s === "string" ? DATUM.exec(s) : null;
   if (!m) return false;
@@ -55,8 +57,7 @@ function avvDatumGueltig(s, jetztMs) {
   const d = new Date(Date.UTC(jahr, monat - 1, tag));
   if (!(d.getUTCFullYear() === jahr && d.getUTCMonth() === monat - 1 && d.getUTCDate() === tag)) return false;
   if (typeof jetztMs !== "number" || !Number.isFinite(jetztMs)) return false;
-  const n = new Date(jetztMs);
-  return d.getTime() <= Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate());
+  return s <= betriebstag(new Date(jetztMs));
 }
 
 function schluesselWertOk(schluessel, protokoll) {
@@ -115,11 +116,14 @@ const DEZIMAL_RE = /^\d+(?:\.\d{1,6})?$/;
 
 function optionalZahlAusEnv(env, key) {
   const roh = eigen(env, key);
-  if (roh === undefined || roh === null || String(roh).trim() === "") {
+  if (roh === undefined || roh === null || roh === "") {
     return { gesetzt: false, ok: true, wert: null };
   }
+  if (typeof roh !== "string" && typeof roh !== "number") {
+    return { gesetzt: true, ok: false, wert: null };
+  }
   const text = String(roh).trim();
-  if (!DEZIMAL_RE.test(text)) return { gesetzt: true, ok: false, wert: null };
+  if (text === "" || !DEZIMAL_RE.test(text)) return { gesetzt: true, ok: false, wert: null };
   const n = Number(text);
   if (!Number.isFinite(n)) return { gesetzt: true, ok: false, wert: null };
   return { gesetzt: true, ok: true, wert: n };
@@ -127,11 +131,25 @@ function optionalZahlAusEnv(env, key) {
 
 const zuMikro = (v) => Math.round(v * MIKRO_JE_EURO);
 const abrundenCentEuro = (mikro) => Math.floor(Math.max(0, mikro) / 10_000) / 100;
+const EUR_JE_USD_MIN = 0.1;
+const EUR_JE_USD_MAX = 5;
+
+function eurJeUsdAusEnv(env) {
+  const opt = optionalZahlAusEnv(env, GEMINI_ENV_NAMEN.eurJeUsd);
+  if (!opt.gesetzt) {
+    return { ok: true, wert: GEMINI_WECHSELKURS_VORGABE.euroJeUsd };
+  }
+  if (!opt.ok || opt.wert === null || opt.wert < EUR_JE_USD_MIN || opt.wert > EUR_JE_USD_MAX) {
+    return { ok: false, wert: GEMINI_WECHSELKURS_VORGABE.euroJeUsd };
+  }
+  return { ok: true, wert: opt.wert };
+}
 
 /**
  * Berechnet das effektive Produktivbudget (EUR) ohne Doppelverplanung von
  * Entwicklungs- und Produktivguthaben. Strikte Dezimalsyntax, Abrundung auf
- * ganze Cent in Integer-Mikroeuro; ungültige gesetzte Werte → fail-closed 0.
+ * ganze Cent in Integer-Mikroeuro; ungültige gesetzte Werte oder fehlende
+ * Entwicklungsreserve bei gesetztem Guthaben → fail-closed 0.
  * @param {Record<string, string | undefined>} env
  */
 export function geminiProduktivBudgetAusEnv(env = {}) {
@@ -142,14 +160,18 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
   const tagOpt = optionalZahlAusEnv(env, GEMINI_ENV_NAMEN.tagesbudgetGesamtEuro);
   const obergrenzeOpt = optionalZahlAusEnv(env, GEMINI_ENV_NAMEN.projektObergrenzeEuro);
   const fensterOpt = optionalZahlAusEnv(env, GEMINI_ENV_NAMEN.fensterBudgetEuro);
+  const kursOpt = eurJeUsdAusEnv(env);
+  const reserveFehltBeiGuthaben = verfuegbarOpt.gesetzt && !reserveOpt.gesetzt;
 
   const ungueltig =
     (monatOpt.gesetzt && (!monatOpt.ok || (monatOpt.wert ?? 0) < 0))
     || (verfuegbarOpt.gesetzt && (!verfuegbarOpt.ok || (verfuegbarOpt.wert ?? -1) < 0))
     || (reserveOpt.gesetzt && (!reserveOpt.ok || (reserveOpt.wert ?? -1) < 0))
+    || reserveFehltBeiGuthaben
     || (tagOpt.gesetzt && (!tagOpt.ok || (tagOpt.wert ?? 0) <= 0))
     || (obergrenzeOpt.gesetzt && (!obergrenzeOpt.ok || (obergrenzeOpt.wert ?? 0) <= 0))
-    || (fensterOpt.gesetzt && (!fensterOpt.ok || (fensterOpt.wert ?? 0) <= 0));
+    || (fensterOpt.gesetzt && (!fensterOpt.ok || (fensterOpt.wert ?? 0) <= 0))
+    || !kursOpt.ok;
 
   if (ungueltig) {
     return Object.freeze({
@@ -172,19 +194,16 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
   const fensterBasisEuro = fensterOpt.wert !== null ? fensterOpt.wert : KOSTENFENSTER_STANDARD.budgetEuro;
 
   let effektivesMonatsBudgetEuro;
-  if (verfuegbaresGuthabenEuro !== null) {
-    const restMikro = zuMikro(verfuegbaresGuthabenEuro) - zuMikro(entwicklungsReserveEuro);
-    effektivesMonatsBudgetEuro = Math.min(monatsbudgetGesamtEuro, abrundenCentEuro(restMikro));
-  } else if (entwicklungsReserveEuro > 0) {
-    const restMikro = zuMikro(monatsbudgetGesamtEuro) - zuMikro(entwicklungsReserveEuro);
-    effektivesMonatsBudgetEuro = abrundenCentEuro(restMikro);
-  } else {
-    effektivesMonatsBudgetEuro = monatsbudgetGesamtEuro;
-  }
-
-  if (projektObergrenzeEuro !== null) {
-    const obergrenzeNettoMikro = zuMikro(projektObergrenzeEuro) - zuMikro(fensterBasisEuro);
-    if (obergrenzeNettoMikro <= 0) {
+  if (verfuegbaresGuthabenEuro !== null && projektObergrenzeEuro !== null) {
+    const plan = geminiGuthabenPlan({
+      gcpGuthabenEuro: verfuegbaresGuthabenEuro,
+      prepaidEuro: 0,
+      entwicklungsReserveEuro,
+      projektObergrenzeEuro,
+      fensterBudgetEuro: fensterBasisEuro,
+      automatischeAufladungAktiv: false,
+    });
+    if (plan.fehler || !plan.bereit) {
       return Object.freeze({
         monatsbudgetGesamtEuro,
         verfuegbaresGuthabenEuro,
@@ -197,7 +216,35 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
         budgetFehler: true,
       });
     }
-    effektivesMonatsBudgetEuro = Math.min(effektivesMonatsBudgetEuro, abrundenCentEuro(obergrenzeNettoMikro));
+    effektivesMonatsBudgetEuro = Math.min(monatsbudgetGesamtEuro, plan.produktivMonatsBudgetEuro);
+  } else {
+    if (verfuegbaresGuthabenEuro !== null) {
+      const restMikro = zuMikro(verfuegbaresGuthabenEuro) - zuMikro(entwicklungsReserveEuro);
+      effektivesMonatsBudgetEuro = Math.min(monatsbudgetGesamtEuro, abrundenCentEuro(restMikro));
+    } else if (entwicklungsReserveEuro > 0) {
+      const restMikro = zuMikro(monatsbudgetGesamtEuro) - zuMikro(entwicklungsReserveEuro);
+      effektivesMonatsBudgetEuro = abrundenCentEuro(restMikro);
+    } else {
+      effektivesMonatsBudgetEuro = monatsbudgetGesamtEuro;
+    }
+
+    if (projektObergrenzeEuro !== null) {
+      const obergrenzeNettoMikro = zuMikro(projektObergrenzeEuro) - zuMikro(fensterBasisEuro);
+      if (obergrenzeNettoMikro <= 0) {
+        return Object.freeze({
+          monatsbudgetGesamtEuro,
+          verfuegbaresGuthabenEuro,
+          entwicklungsReserveEuro,
+          tagesbudgetGesamtEuro,
+          projektObergrenzeEuro,
+          fensterBudgetEuro: 0,
+          effektivesMonatsBudgetEuro: 0,
+          effektivesTagesBudgetEuro: 0,
+          budgetFehler: true,
+        });
+      }
+      effektivesMonatsBudgetEuro = Math.min(effektivesMonatsBudgetEuro, abrundenCentEuro(obergrenzeNettoMikro));
+    }
   }
 
   const effektivesTagesBudgetEuro = tagesbudgetGesamtEuro !== null
@@ -229,10 +276,8 @@ export function endpunktAusEnv(env, jetzt = Date.now) {
     ? (region === "europe-west3" ? STANDARD_VERTEX_BASIS : `https://${region}-aiplatform.googleapis.com/v1`)
     : STANDARD_DEV_BASIS;
   const basisUrl = String(eigen(env, GEMINI_ENV_NAMEN.basisUrl) || basisStandard).trim();
-  const eurJeUsdRoh = Number(eigen(env, GEMINI_ENV_NAMEN.eurJeUsd));
-  const eurJeUsd = Number.isFinite(eurJeUsdRoh) && eurJeUsdRoh > 0 && eurJeUsdRoh <= 5
-    ? eurJeUsdRoh
-    : GEMINI_WECHSELKURS_VORGABE.euroJeUsd;
+  const kurs = eurJeUsdAusEnv(env);
+  const eurJeUsd = kurs.wert;
   const budget = geminiProduktivBudgetAusEnv(env);
   const avvDatum = String(eigen(env, GEMINI_ENV_NAMEN.avvDatum) || "").trim();
   const liveAktiv = eigen(env, GEMINI_ENV_NAMEN.liveSchalter) === "ja";
@@ -253,6 +298,7 @@ export function endpunktAusEnv(env, jetzt = Date.now) {
     projekt,
     basisUrl,
     eurJeUsd,
+    eurJeUsdOk: kurs.ok,
     monatsbudgetGesamtEuro: budget.monatsbudgetGesamtEuro,
     verfuegbaresGuthabenEuro: budget.verfuegbaresGuthabenEuro,
     entwicklungsReserveEuro: budget.entwicklungsReserveEuro,
@@ -290,6 +336,7 @@ export function geminiLaufzeitStatus(env = {}, jetzt = Date.now) {
   else if (e.budgetFehler || e.effektivesMonatsBudgetEuro <= 0 || e.effektivesTagesBudgetEuro <= 0 || e.fensterBudgetEuro <= 0) {
     fehlend.push("PRODUKTIV_BUDGET_ERSCHOEPFT");
   }
+  if (!e.eurJeUsdOk) fehlend.push("EUR_JE_USD_UNGUELTIG");
   if (!e.urlOk) fehlend.push("BASIS_URL_UNGUELTIG");
   if (!e.vertexOk) fehlend.push("VERTEX_KONFIG_FEHLT");
   if (!(e.euResidenz || e.globalFreigabe)) fehlend.push("EU_RESIDENZ_FEHLT");
@@ -356,6 +403,21 @@ export const GEMINI_FUNKTIONS_KATALOG_19 = tief([
   { id: "54-F18", code: "F18", titel: "Plan-Gutachten", stufe: 2, modell: "gemini-4-hydrogen", modul: "server/lib/intelligence/funktionen/gutachten.mjs", modus: "deterministisch_plus_llm" },
   { id: "55-F7A", code: "F7A", titel: "Altplan-Übernahme (maskiert)", stufe: 1, modell: "gemini-3.5-flash-lite", modul: "server/lib/intelligence/funktionen/altplan-maskierung.mjs", modus: "deterministisch_plus_llm" },
 ]);
+
+/**
+ * Löst die Modellkennungen im 19-Funktions-Katalog für ein Profil (`"standard"` / `"qualitaet"`) auf.
+ * `GEMINI_FUNKTIONS_KATALOG_19` bleibt der unveränderte Standard-Katalog für Paritäts- und Spezifikationstests.
+ * @param {string} [profil]
+ */
+export function geminiFunktionsKatalogFuerProfil(profil = "standard") {
+  const p = typeof profil === "string" ? profil.trim().toLowerCase() : "standard";
+  if (p !== "qualitaet") return GEMINI_FUNKTIONS_KATALOG_19;
+  const katalog = geminiKatalogFuerProfil(p);
+  const stufeId = (s) => Object.entries(katalog).find(([, v]) => v.stufe === s)?.[0] || "";
+  return Object.freeze(
+    GEMINI_FUNKTIONS_KATALOG_19.map((e) => Object.freeze({ ...e, modell: stufeId(e.stufe) || e.modell })),
+  );
+}
 
 /**
  * Sicherer Laufzeitstatus (ausschließlich Booleans, Region, Protokoll, Modellkennungen).
@@ -462,9 +524,7 @@ export function geminiBetreiberUebersicht(opt = {}) {
     budgetSchutz: status.budgetSchutz,
     modellAnzahl: Object.keys(geminiKatalogFuerProfil(status.profil)).length,
     tarifDeckel,
-    funktionen19: status.profil === "qualitaet"
-      ? Object.freeze(GEMINI_FUNKTIONS_KATALOG_19.map((e) => Object.freeze({ ...e, modell: status.modelle[`stufe${e.stufe}`] || e.modell })))
-      : GEMINI_FUNKTIONS_KATALOG_19,
+    funktionen19: geminiFunktionsKatalogFuerProfil(status.profil),
     auslastung: zaehlerAuswerten(opt ? opt.zaehlerStand : null, opt ? opt.mandanten : []),
     envNamenOhneWerte: Object.freeze(Object.values(GEMINI_ENV_NAMEN)),
   });

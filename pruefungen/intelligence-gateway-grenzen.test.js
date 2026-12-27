@@ -145,11 +145,16 @@ describe("Inert: nirgends verdrahtet", () => {
     const alle = JSON.stringify({ d: pkg.dependencies, dd: pkg.devDependencies, o: pkg.optionalDependencies, p: pkg.peerDependencies });
     expect(alle).not.toMatch(/anthropic|openai|bedrock|@aws-sdk|langchain|ai-sdk/i);
   });
-  it(".env.example kennt keinen Anbieterschlüssel (BE-02: nur auskommentierter fail-closed Live-Schalter =aus erlaubt)", () => {
+  it(".env.example enthält keine echten Schlüssel (BE-02: nur auskommentierte fail-closed Platzhalter)", () => {
     const p = path.join(WURZEL, ".env.example");
     if (existsSync(p)) {
       const t = readFileSync(p, "utf8");
-      expect(t).not.toMatch(/CENTRIC_KI_ANBIETER_SCHLUESSEL|ANTHROPIC|OPENAI/i);
+      expect(t).not.toMatch(/ANTHROPIC|OPENAI/i);
+      expect(t).not.toMatch(/^[ \t]*CENTRIC_KI_(?:ANBIETER|ALIAS|MAC)_SCHLUESSEL(?:_VORHER)?[ \t]*=/m);
+      expect(t).not.toMatch(/^#[ \t]*CENTRIC_KI_(?:ANBIETER|ALIAS|MAC)_SCHLUESSEL(?:_VORHER)?[ \t]*=[ \t]*\S/m);
+      for (const name of ["CENTRIC_KI_ANBIETER_SCHLUESSEL", "CENTRIC_KI_ALIAS_SCHLUESSEL", "CENTRIC_KI_MAC_SCHLUESSEL", "CENTRIC_KI_MAC_SCHLUESSEL_VORHER"]) {
+        if (t.includes(name)) expect(t).toMatch(new RegExp(`^#[ \\t]*${name}=[ \\t]*$`, "m"));
+      }
       expect(t).not.toMatch(/^\s*CENTRIC_KI_ANBIETER_LIVE\s*=/m);
       if (/CENTRIC_KI_ANBIETER_LIVE/.test(t)) {
         expect(t).toMatch(/^#\s*CENTRIC_KI_ANBIETER_LIVE=aus\s*$/m);

@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { probeLauf, probeNachricht, zielHost } from "../werkzeug/alarm-probe.mjs";
 
 const GEHEIM_PFAD = "/hooks/T0000/B1111/geheim-token-xyz";
-const URL_OK = `https://alarm.example.org${GEHEIM_PFAD}?schluessel=abc123`;
+const URL_OK = `https://alarm.example.org${GEHEIM_PFAD}`;
 
 function lauf(argv, env, antwort = { ok: true, status: 200 }) {
   const aufrufe = [];
@@ -113,6 +113,20 @@ describe("Probealarm: Abbruch ohne Versand", () => {
     expect(r.aufrufe).toEqual([]);
     expect(r.text).not.toContain(GEHEIM_PFAD);
     expect(r.text).not.toContain("alarm.example.org");
+  });
+  it("Abfrage, Hash oder Zugangsdaten in der URL: Code 2, nichts gesendet, Wert nicht ausgegeben", async () => {
+    for (const url of [
+      `https://alarm.example.org${GEHEIM_PFAD}?schluessel=abc123`,
+      `https://alarm.example.org${GEHEIM_PFAD}#abc123`,
+      `https://nutzer:geheim-token-xyz@alarm.example.org${GEHEIM_PFAD}`,
+    ]) {
+      const r = await lauf(["--senden"], { CENTRIC_ALARM_WEBHOOK: url });
+      expect(r.code, url).toBe(2);
+      expect(r.aufrufe).toEqual([]);
+      expect(r.text).not.toContain(GEHEIM_PFAD);
+      expect(r.text).not.toContain("alarm.example.org");
+      ohneGeheimes(r.text);
+    }
   });
   it("unbekanntes Argument: Code 2, nichts gesendet", async () => {
     for (const argv of [["--send"], ["senden"], ["--senden", "--x"]]) {

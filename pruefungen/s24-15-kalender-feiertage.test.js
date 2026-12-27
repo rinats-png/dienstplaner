@@ -3,7 +3,7 @@
 
    Prüft:
    1. Alle 16 Bundesländer (gesetzliche Feiertage inkl. Landesfeiertage;
-      BB ohne Oster-/Pfingstsonntag gemäß bestehendem Vertrag).
+      BB inkl. Oster-/Pfingstsonntag nach § 2 Abs. 1 FTG Brandenburg).
    2. Bewegliche Feiertage (Ostern, Karfreitag, Ostermontag, Christi
       Himmelfahrt, Pfingstmontag, Fronleichnam, Buß- und Bettag) für
       2024, 2025, 2026, 2027, 2028 und 2100 sowie ungültige Eingaben.
@@ -65,7 +65,7 @@ const LANDESSPEZIFISCH = {
   BW: ["Heilige Drei Könige", "Fronleichnam", "Allerheiligen"],
   BY: ["Heilige Drei Könige", "Fronleichnam", "Allerheiligen"],
   BE: ["Internationaler Frauentag"],
-  BB: ["Reformationstag"], // Oster-/Pfingstsonntag gemäß bestehendem Vertrag nicht enthalten (rechnen-randfaelle.test.js)
+  BB: ["Ostersonntag", "Pfingstsonntag", "Reformationstag"],
   HB: ["Reformationstag"],
   HH: ["Reformationstag"],
   HE: ["Fronleichnam"],

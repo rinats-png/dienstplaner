@@ -30,6 +30,8 @@ let TAKT_START_TIMER = null;
 let TAKT_INTERVALL_TIMER = null;
 let TAKT_LAEUFT = false;
 let TAKT_GESTOPPT = false;
+/** @type {Promise<void> | null} */
+let TAKT_AKTIVER_LAUF = null;
 
 /**
  * Führt genau einen idempotenten Durchgang für Rabatte-Ablaufprüfung und
@@ -179,25 +181,34 @@ export function tarifRabattTaktStarten(store, optionen = {}) {
 
   TAKT_GESTOPPT = false;
 
-  const tick = async () => {
-    if (TAKT_LAEUFT || TAKT_GESTOPPT) return;
+  const tick = () => {
+    if (TAKT_LAEUFT || TAKT_GESTOPPT) return Promise.resolve();
     TAKT_LAEUFT = true;
-    try {
-      const jetzt = typeof optionen.jetztFn === "function" ? optionen.jetztFn() : undefined;
-      await tarifRabattLauf(store, {
-        ...(jetzt instanceof Date ? { jetzt } : {}),
-        abbruch: () => TAKT_GESTOPPT,
-        ...(optionen.tarifwechselAnFn ? { tarifwechselAnFn: optionen.tarifwechselAnFn } : {}),
-        ...(optionen.ablaufPruefenFn ? { ablaufPruefenFn: optionen.ablaufPruefenFn } : {}),
-        ...(optionen.stichtagPruefenFn ? { stichtagPruefenFn: optionen.stichtagPruefenFn } : {}),
-        ...(optionen.auditFn ? { auditFn: optionen.auditFn } : {}),
-        ...(optionen.bestandLesenFn ? { bestandLesenFn: optionen.bestandLesenFn } : {}),
-        ...(optionen.bestandSchreibenFn ? { bestandSchreibenFn: optionen.bestandSchreibenFn } : {}),
-        ...(optionen.logger ? { logger: optionen.logger } : {}),
-      });
-    } finally {
-      TAKT_LAEUFT = false;
-    }
+    /** @type {Promise<void>} */
+    let lauf;
+    lauf = (async () => {
+      try {
+        const jetzt = typeof optionen.jetztFn === "function" ? optionen.jetztFn() : undefined;
+        await tarifRabattLauf(store, {
+          ...(jetzt instanceof Date ? { jetzt } : {}),
+          abbruch: () => TAKT_GESTOPPT,
+          ...(optionen.tarifwechselAnFn ? { tarifwechselAnFn: optionen.tarifwechselAnFn } : {}),
+          ...(optionen.ablaufPruefenFn ? { ablaufPruefenFn: optionen.ablaufPruefenFn } : {}),
+          ...(optionen.stichtagPruefenFn ? { stichtagPruefenFn: optionen.stichtagPruefenFn } : {}),
+          ...(optionen.auditFn ? { auditFn: optionen.auditFn } : {}),
+          ...(optionen.bestandLesenFn ? { bestandLesenFn: optionen.bestandLesenFn } : {}),
+          ...(optionen.bestandSchreibenFn ? { bestandSchreibenFn: optionen.bestandSchreibenFn } : {}),
+          ...(optionen.logger ? { logger: optionen.logger } : {}),
+        });
+      } catch (e) {
+        (optionen.logger || console).error?.(`Tarif-/Rabatt-Takt fehlgeschlagen: ${e && e.message ? e.message : String(e)}`);
+      } finally {
+        TAKT_LAEUFT = false;
+        if (TAKT_AKTIVER_LAUF === lauf) TAKT_AKTIVER_LAUF = null;
+      }
+    })();
+    TAKT_AKTIVER_LAUF = lauf;
+    return lauf;
   };
 
   TAKT_START_TIMER = setTimeout(() => {
@@ -212,7 +223,12 @@ export function tarifRabattTaktStarten(store, optionen = {}) {
   return true;
 }
 
-/** Stoppt alle Timer des Tarif-/Rabatt-Takts sofort (idempotent). */
+/** Wartet auf einen ggf. noch laufenden Tarif-/Rabatt-Durchgang (wirft niemals). */
+export function tarifRabattTaktDrain() {
+  return TAKT_AKTIVER_LAUF ?? Promise.resolve();
+}
+
+/** Stoppt alle Timer des Tarif-/Rabatt-Takts sofort (idempotent) und liefert ein Drain-Promise auf einen laufenden Durchgang. */
 export function tarifRabattTaktStoppen() {
   TAKT_GESTOPPT = true;
   if (TAKT_START_TIMER) {
@@ -223,4 +239,5 @@ export function tarifRabattTaktStoppen() {
     clearInterval(TAKT_INTERVALL_TIMER);
     TAKT_INTERVALL_TIMER = null;
   }
+  return tarifRabattTaktDrain();
 }

@@ -1217,6 +1217,8 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
    --------------------------------------------------------------------------- */
 /** @type {null | (() => void)} */
 let batchNachtlaufTaktStoppen = null;
+/** @type {null | (() => Promise<void>)} */
+let batchNachtlaufTaktDrain = null;
 if (process.env.CENTRIC_KI_NACHTLAUF_AN === "1") {
   import(pathToFileURL(path.join(WURZEL, "server/lib/intelligence/transport/batch-nachtlauf-takt.mjs")).href)
     .then((m) => {
@@ -1224,6 +1226,7 @@ if (process.env.CENTRIC_KI_NACHTLAUF_AN === "1") {
       if (m.kiNachtlaufGateOffen(process.env)) {
         batchNachtlaufTaktStoppen = m.batchNachtlaufTaktStoppen;
         m.batchNachtlaufTaktStarten({ env: process.env });
+        batchNachtlaufTaktDrain = m.batchNachtlaufTaktDrain;
       }
     })
     .catch((e) => console.error("KI-Nachtlauf-Takt nicht ladbar:", e && e.message ? e.message : e));
@@ -1295,9 +1298,10 @@ function beenden(signal) {
   if (AUSFALL_START_TIMER) { clearTimeout(AUSFALL_START_TIMER); AUSFALL_START_TIMER = null; }
   if (AUSFALL_INTERVALL_TIMER) { clearInterval(AUSFALL_INTERVALL_TIMER); AUSFALL_INTERVALL_TIMER = null; }
   ueberwachungStoppen();
-  planerAutoSchedulerStoppen();
-  tarifRabattTaktStoppen();
+  const planerDrain = planerAutoSchedulerStoppen();
+  const tarifRabattDrain = tarifRabattTaktStoppen();
   if (batchNachtlaufTaktStoppen) batchNachtlaufTaktStoppen();
+  const nachtlaufDrain = batchNachtlaufTaktDrain ? batchNachtlaufTaktDrain() : Promise.resolve();
   preisversionTaktStoppen();
   console.log(`${signal}: Server wird beendet`);
   /* Wiederherstellungsschutz: Bindung noch einmal erneuern, damit eine Kopie aus diesem Lauf nach dem Zurückspielen
@@ -1310,12 +1314,15 @@ function beenden(signal) {
     if (h.fertig) console.log("Hintergrund: alle Arbeiten abgeschlossen");
     else console.warn(`Hintergrund: nach ${HINTERGRUND_FRIST_MS} ms noch ${h.offen} offen — Beenden trotzdem`);
   }, () => {});
-  const jobsFertig = laufendeJobs.size
-    ? Promise.race([
+  const jobsFertig = Promise.race([
+    Promise.allSettled([
       Promise.allSettled([...laufendeJobs]),
-      new Promise((r) => setTimeout(r, HINTERGRUND_FRIST_MS).unref()),
-    ])
-    : Promise.resolve();
+      planerDrain,
+      tarifRabattDrain,
+      nachtlaufDrain,
+    ]),
+    new Promise((r) => setTimeout(r, HINTERGRUND_FRIST_MS).unref()),
+  ]);
   server.close(() => { Promise.allSettled([bindungFertig, hintergrund, jobsFertig]).then(() => process.exit(0)); });
   if (typeof server.closeIdleConnections === "function") server.closeIdleConnections();
   setTimeout(() => { console.warn("Beenden erzwungen"); process.exit(0); }, 8_000).unref();

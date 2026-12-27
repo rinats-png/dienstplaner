@@ -33,9 +33,31 @@ const W25_RECHNUNGEN_ERSETZUNG = [
   ['          <Field label="Anschrift"><textarea className="inp" rows={3} value={(db?.betreiber || BETREIBER_LEER).anschrift}', '          <Field label="Anschrift"><textarea className="inp" rows={3} value={(db.betreiber || BETREIBER_LEER).anschrift}'],
   ['          rechnungsausgang={rechnungen}', '          rechnungsausgang={db.rechnungen || []}'],
 ];
-const ohneW25 = (d, t) => d === "src/ansichten/betreiberrechnungen.jsx"
-  ? W25_RECHNUNGEN_ERSETZUNG.reduce((acc, [neu, alt]) => acc.replace(neu, () => alt), t)
-  : t;
+/* W25Z-Tarif-Rollover in betreibermandanten.jsx vor W71-Rueckrechnung neutralisieren (identisch zu v4-3b-betreiber.test.js). */
+const W25Z_MANDANTEN_ERSETZUNG = [
+  ['import { AKTUELLE_PREISVERSION, tarifImMonat } from "../../server/lib/preise.mjs";',
+   'import { AKTUELLE_PREISVERSION } from "../../server/lib/preise.mjs";'],
+  ['  const aktuellTarif = tarifImMonat(s, laufend);\n  const tarife = stufenFuer(AKTUELLE_PREISVERSION).filter((t) => t.id !== aktuellTarif);',
+   '  const tarife = stufenFuer(AKTUELLE_PREISVERSION).filter((t) => t.id !== s?.tarif);'],
+  ['  const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === "string" && e.ab > laufend);\n  const stufen = stufenFuer(preisversionFuer(s));\n  const name = (stufen.find((t) => t.id === aktuellTarif) || { name: aktuellTarif || "—" }).name;\n  const zielName = vorgemerkt ? (stufen.find((t) => t.id === vorgemerkt.zu_tarif) || { name: vorgemerkt.zu_tarif || "—" }).name : null;',
+   '  const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === "string" && e.ab > laufend);\n  const name = (stufenFuer(preisversionFuer(s)).find((t) => t.id === s.tarif) || { name: s.tarif || "—" }).name;'],
+  ['    <Pill size="sm">{vorgemerkt ? `${zielName} ab ${vorgemerkt.ab}` : name}</Pill>',
+   '    <Pill size="sm">{vorgemerkt ? `${name} ab ${vorgemerkt.ab}` : name}</Pill>'],
+];
+const ohneW25 = (d, t) => {
+  if (d === "src/ansichten/betreiberrechnungen.jsx") {
+    return W25_RECHNUNGEN_ERSETZUNG.reduce((acc, [neu, alt]) => acc.replace(neu, () => alt), t);
+  }
+  if (d === "src/ansichten/betreibermandanten.jsx") {
+    return W25Z_MANDANTEN_ERSETZUNG.reduce((acc, [neu, alt], i) => {
+      if (acc.split(neu).length !== 2) {
+        throw new Error(`W25Z-Nachtrag in ${d} (Stelle ${i + 1}) nicht genau einmal`);
+      }
+      return acc.replace(neu, () => alt);
+    }, t);
+  }
+  return t;
+};
 
 describe("W71: Betreiber- und Abrechnungs-Härtungen", () => {
   it("ohneW71Nachtrag rechnet alle 8 Dateien strikt genau einmal zurück", () => {

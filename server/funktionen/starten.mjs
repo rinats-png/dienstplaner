@@ -171,7 +171,7 @@ export default async (req) => {
       return antwort({ fehler: EINWILLIGUNG_HINWEISE[ew.grund], code: `einwilligung-${ew.grund}` }, ew.grund === "stand" ? 409 : 400);
     }
 
-    const erlaubteBranchen = ["sicherheit", "pflege", "klinik", "industrie", "sonstige"];
+    const erlaubteBranchen = ["sicherheit", "pflege", "klinik", "industrie", "ambulante_pflege", "logistik", "werk_objektschutz", "komplexe_wechselschicht", "sonstige"];
     const br = erlaubteBranchen.includes(branche) ? branche : "sonstige";
     /* Das Bundesland entscheidet über die Feiertage — falsch geraten ist
        schlechter als nachgefragt, deshalb Hessen als Vorgabe und änderbar. */

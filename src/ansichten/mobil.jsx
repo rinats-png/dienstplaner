@@ -639,7 +639,7 @@ export function MMehr({ sitz, akt, oeffnen, aufRechner }) {
 
       <MKarte style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
         {[["Auslastung", ausl.pct == null ? "–" : `${ausl.pct} %`], ["Wochenstunden", `${n1(p.wochenstunden)} h`],
-          ["Urlaub übrig", (() => { const r = urlaubskonto(m, p, new Date().getFullYear()).rest; return r == null ? "–" : `${r} Tage`; })()]].map(([l, v]) => (
+          ["Urlaub übrig", (() => { const r = urlaubskonto(m, p, Number(heute().slice(0, 4))).rest; return r == null ? "–" : `${r} Tage`; })()]].map(([l, v]) => (
           <div key={l} style={{ flex: "1 1 90px" }}>
             <div style={{ fontSize: 11.5, color: C.dimmer }}>{l}</div>
             <div style={{ fontSize: 19, fontWeight: 650, marginTop: 3, ...NUM }}>{v}</div>

@@ -134,6 +134,22 @@ export const S1_SPEZIFIKATIONEN_F13_F18 = tiefEinfrieren({
   F18: F18_SPEZIFIKATION,
 });
 
+/**
+ * Löst eine S1-Spezifikation (`F13`, `F16`, `F17`, `F18`) für das übergebene Profil auf
+ * (ohne Umgebungszugriff: unter `"qualitaet"` erhalten Stufe-2-Funktionen `gemini-4-neon`).
+ * @param {"F13"|"F16"|"F17"|"F18"} code
+ * @param {string} [profil]
+ */
+export function spezifikationFuerProfil(code, profil = "standard") {
+  if (!Object.hasOwn(S1_SPEZIFIKATIONEN_F13_F18, code)) return null;
+  const spec = S1_SPEZIFIKATIONEN_F13_F18[code];
+  const p = typeof profil === "string" ? profil.trim().toLowerCase() : "standard";
+  if (p === "qualitaet" && spec.stufe === 2) {
+    return Object.freeze({ ...spec, modell: "gemini-4-neon" });
+  }
+  return spec;
+}
+
 const STUFEN = ["kritisch", "Warnung", "Hinweis"];
 const SONSTIGE = Object.freeze({ art: "weitere", thema: "Weitere Prüfungen zu einzelnen Einträgen. Art und Grund nennt das Gutachten nicht.",
   naechsterSchritt: "Die genannten Tage in der Prüfung öffnen." });

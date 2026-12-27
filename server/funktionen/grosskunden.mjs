@@ -314,9 +314,12 @@ export function mandantGrenzpruefung(mandant, heute, opts = {}) {
     const standortSchwelle = typeof v.individuellAb.standorte === "number"
       ? v.individuellAb.standorte - 1
       : null;
+    const laufenderTarif = mandant
+      ? (monat && /^\d{4}-(0[1-9]|1[0-2])$/.test(monat) ? tarifImMonat(mandant, monat) : mandant.tarif)
+      : undefined;
     const bestandsschutzAktiv = opts.istNeukunde !== true
       && opts.wachstumsschutzAbgelaufen !== true
-      && mandant && mandant.tarif === "corporate"
+      && laufenderTarif === "corporate"
       && aktiveMa <= 550;
     const maUeberschritten = aktiveMa > maSchwelle && !bestandsschutzAktiv;
     const standorteUeberschritten = standortSchwelle !== null && standorte > standortSchwelle;

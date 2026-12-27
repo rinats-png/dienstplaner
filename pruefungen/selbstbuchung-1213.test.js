@@ -125,7 +125,7 @@ describe("Selbstbuchung", () => {
     expect(r.status, r.roh).toBe(200);
     expect(r.historie).toMatchObject([{ art: "tarif", von: "basis", zu: "pro", ab: "2027-01", preisNeu: 249 }]);
     const m = await gespeichert("sb-c");
-    expect(m.tarif).toBe("pro");
+    expect(m.tarif).toBe("basis");
     expect(m.tarifVerlauf).toMatchObject([{ von_tarif: "basis", zu_tarif: "pro", ab: "2027-01" }]);
     expect(option(r, "tarif", "enterprise").code).toBe("TARIFWECHSEL_VORGEMERKT");
   });

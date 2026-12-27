@@ -14,11 +14,16 @@ export const istDemoGutachten = () => {
   try { return typeof zugangsdaten === "function" && zugangsdaten()?.demo === true; } catch { return false; }
 };
 
+export const GUTACHTEN_KI_CREDITS = 8;
 export const GUTACHTEN_ROLLEN = Object.freeze(["leitung", "planer"]);
 export const GUTACHTEN_UI = Object.freeze({
   titel: "Plan-Gutachten", knopf: "Gutachten erstellen", wartet: "Wird berechnet …", gut: "Gut aufgebaut", konflikte: "Konflikte",
   eng: "Wo es eng werden kann", empfehlung: "Empfehlung", tage: "Tage", weitere: "weitere", schritt: "Möglicher Schritt",
   probe: "Tage ohne Ersatz bei Ausfall", belege: "Prüfbelege (Zählwerte)",
+  kiKnopf: `KI-Zusammenfassung erstellen (${GUTACHTEN_KI_CREDITS} Credits)`,
+  kiBestaetigung: `Die KI-Zusammenfassung verbraucht bis zu ${GUTACHTEN_KI_CREDITS} Credits. Bitte ausdrücklich freigeben, um fortzufahren.`,
+  kiFreigeben: `Mit ${GUTACHTEN_KI_CREDITS} Credits freigeben`,
+  kiAbbrechen: "Abbrechen",
   kiTransparenz: "KI-gestützter Entwurf · nicht veröffentlicht · rechtlich nicht geprüft · keine Personenbewertung.",
   verbessern: "Weg zum verbesserten Plan", verbessernLaeuft: "Verbesserungen werden berechnet …",
   verbessernFehlt: "Die Verbesserungen konnten nicht berechnet werden.", ansehen: "Optimierten Vorschlag ansehen",
@@ -114,6 +119,7 @@ export function PlanGutachten({ ym, sitz, oeffneTag = null, zeigeVerbessern = ()
   const rolle = sitz && sitz.person && sitz.person.rolle;
   const [frei, setFrei] = useState(false);
   const [s, setS] = useState({ busy: false, ergebnis: null, meldung: "" });
+  const [kiBestaetigungOffen, setKiBestaetigungOffen] = useState(false);
   const nr = useRef(0);
   useEffect(() => {
     let aktiv = true;
@@ -123,11 +129,13 @@ export function PlanGutachten({ ym, sitz, oeffneTag = null, zeigeVerbessern = ()
   }, [status, rolle]);
   /* Ein Gutachten gehört zu genau einem Monat; beim Verlassen laufende Auftragsabfragen beenden. */
   useEffect(() => { const z = nr; z.current++; setS({ busy: false, ergebnis: null, meldung: "" }); return () => { z.current++; }; }, [ym]);
+  useEffect(() => { setKiBestaetigungOffen(false); }, [ym]);
   if (!frei || !GUTACHTEN_ROLLEN.includes(rolle)) return null;
-  const holen = async () => {
+  const holen = async (opt = null) => {
     const meins = ++nr.current;
+    setKiBestaetigungOffen(false);
     setS({ busy: true, ergebnis: null, meldung: "" });
-    const r = await gutachtenHolen(ym, laden);
+    const r = opt ? await gutachtenHolen(ym, laden, opt) : await gutachtenHolen(ym, laden);
     if (nr.current !== meins) return;
     const id = r.ergebnis && r.ergebnis.verbesserung && r.ergebnis.verbesserung.auftragId;
     setS({ busy: false, ...r, rechnet: !!id });
@@ -135,10 +143,31 @@ export function PlanGutachten({ ym, sitz, oeffneTag = null, zeigeVerbessern = ()
     const v = await verbesserungHolen(id, { gilt: () => nr.current === meins });
     if (nr.current === meins) setS({ busy: false, ...r, rechnet: false, verbessert: v, ohneZahlen: !v });
   };
+  const kannKiAnfordern = Boolean(
+    s.ergebnis
+    && !s.ergebnis.leer
+    && !(s.ergebnis.zusammenfassung && s.ergebnis.zusammenfassung.verfuegbar === true),
+  );
   return (
     <Card still className="noprint planer-panel" data-testid="plan-gutachten" role="region" aria-label={GUTACHTEN_UI.titel}>
       <h2 className="abschnitt-titel">{GUTACHTEN_UI.titel}</h2>
-      <Btn disabled={s.busy} onClick={holen}>{GUTACHTEN_UI.knopf}</Btn>
+      <Btn disabled={s.busy} onClick={() => holen()}>{GUTACHTEN_UI.knopf}</Btn>
+      {kannKiAnfordern && !kiBestaetigungOffen && (
+        <Btn size="sm" kind="quiet" disabled={s.busy} data-testid="gutachten-ki-anfordern" onClick={() => setKiBestaetigungOffen(true)}>
+          {GUTACHTEN_UI.kiKnopf}
+        </Btn>
+      )}
+      {kannKiAnfordern && kiBestaetigungOffen && (
+        <div role="group" aria-label={GUTACHTEN_UI.kiKnopf} data-testid="gutachten-ki-bestaetigung">
+          <p>{GUTACHTEN_UI.kiBestaetigung}</p>
+          <Btn size="sm" disabled={s.busy} data-testid="gutachten-ki-freigeben" onClick={() => holen({ creditsFreigabe: GUTACHTEN_KI_CREDITS })}>
+            {GUTACHTEN_UI.kiFreigeben}
+          </Btn>
+          <Btn size="sm" kind="quiet" disabled={s.busy} onClick={() => setKiBestaetigungOffen(false)}>
+            {GUTACHTEN_UI.kiAbbrechen}
+          </Btn>
+        </div>
+      )}
       <div role="status" aria-live="polite">{s.busy ? GUTACHTEN_UI.wartet : s.meldung}<GutachtenText ergebnis={s.ergebnis} oeffneTag={oeffneTag} />
         {s.rechnet && <p>{GUTACHTEN_UI.verbessernLaeuft}</p>}{s.ohneZahlen && <p>{GUTACHTEN_UI.verbessernFehlt}</p>}
         {s.verbessert && <Saetze titel={GUTACHTEN_UI.verbessern} saetze={s.verbessert.saetze} />}

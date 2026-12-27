@@ -10,6 +10,7 @@ import { ROLLEN, ROLLEN_VORGABE } from "../lib/rollen.js";
 import {
   preisversion,
   preisversionFuer,
+  tarifImMonat,
   tarifVon,
   inklusivPaketeVon,
   inklusivPaketeAuswaehlen,
@@ -58,10 +59,11 @@ export function Preisgestaltung({ m, p, akt }) {
 
   const sonder = !!g.sonderpreis;
   const heuteTag = heute();
+  const laufenderMonat = heuteTag.slice(0, 7);
   const wirksamAb = folgemonatsanfang(heuteTag);
   const wirkungsMonat = wirksamAb.slice(0, 7);
   const pv = preisversion(preisversionFuer(m, wirkungsMonat));
-  const tarifInfo = tarifVon(pv, m && m.tarif);
+  const tarifInfo = tarifVon(pv, m ? tarifImMonat(m, laufenderMonat) : undefined);
   const maxInkl = tarifInfo && tarifInfo.paketeInklusive > 0 ? tarifInfo.paketeInklusive : 0;
   const hatInklusiv = maxInkl > 0;
   const paketPreis = (id) => (Object.hasOwn(pv.pakete, id) ? pv.pakete[id] : pv.pakete[kanonischesPaket(id)]);

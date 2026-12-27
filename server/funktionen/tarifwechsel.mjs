@@ -23,6 +23,7 @@
    ========================================================================== */
 import { randomBytes } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
+import { betriebstag } from "../lib/betriebszeit.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesen, bestandLesenStreng, bestandSchreiben, unterRaumsperre, voruebergehend } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
@@ -44,6 +45,7 @@ import {
   preisversion,
   preisversionFuer,
   preisversionImMonat,
+  tarifImMonat,
   tarifVon,
   tarifWechselVorschau,
   automatischeHochstufungZumFolgemonat,
@@ -93,7 +95,7 @@ function hatVerbotenenSchluessel(wert) {
 }
 
 const defaultStore = () => getStore({ name: "centric", consistency: "strong" });
-const heutigerTag = () => new Date().toISOString().slice(0, 10);
+const heutigerTag = () => betriebstag();
 const neueId = () => randomBytes(8).toString("hex");
 const mandantKey = (bestand, mandantId) => `${String(bestand || "")}::${String(mandantId || "")}`;
 const sauberText = (x, max = 120) => [...String(x || "")]
@@ -598,10 +600,11 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
             unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif, grund: "tarifverlauf_unlesbar" });
             return;
           }
-          if (mandantObj.tarif !== aktuell.zielTarif) {
+          const aktuellerMandantTarif = tarifImMonat(mandantObj, stichtag.slice(0, 7));
+          if (aktuellerMandantTarif !== aktuell.zielTarif) {
             const verlaufEintrag = {
               ab: vm.wirksamAb.slice(0, 7),
-              von_tarif: typeof mandantObj.tarif === "string" && mandantObj.tarif ? mandantObj.tarif : vonTarif,
+              von_tarif: typeof aktuellerMandantTarif === "string" && aktuellerMandantTarif ? aktuellerMandantTarif : vonTarif,
               zu_tarif: aktuell.zielTarif,
               datum: stichtag,
               von: akteurName,

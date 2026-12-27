@@ -16,7 +16,7 @@
 import { Icon } from "../gestalt/icons.jsx";
 import { klickbar } from "../ui/bausteine.jsx";
 import { n1, zweiterZeiten } from "../lib/format.js";
-import { fKurz, DOW, MON } from "../lib/datum.js";
+import { fKurz, DOW, MON, heute } from "../lib/datum.js";
 import { dow } from "../regelwerk.js";
 import { ersatzVorschlaege } from "../lib/fachlogik.js";
 import { SELBSTPLAN_STATUS } from "../lib/selbstplanung.js";
@@ -191,8 +191,7 @@ export function PruefUebersicht({ sitz, befunde, von, bis, oeffneTag }) {
 
 /** Heute, falls im Zeitraum; sonst der erste Tag. */
 function heuteIn(von, bis) {
-  const d = new Date();
-  const h = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const h = heute();
   return h >= von && h <= bis ? h : von;
 }
 

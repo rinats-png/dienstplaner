@@ -30,6 +30,7 @@ import { aktivePreisversionId, preisversionBekannt } from "../../preise.mjs";
 import { bestandFuerRolle } from "../../rechte.mjs";
 import { f8ImTarif } from "../../schichtmodell-analyse.mjs";
 import { faktenquelleErzeugen } from "../../engine/rechenkern.mjs";
+import { regelKonflikteFakten } from "../../vorgaben-konflikte.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
 import { vergleichImLauf } from "../funktionen/aenderungs-kontext.mjs";
 import { leitstandFaktenquelle } from "../funktionen/leitstand-fakten.mjs";
@@ -115,19 +116,72 @@ let prozessCache = null;
 let prozessLaden = null;
 /** @type {WeakMap<object, { mandantId: string, istHilfe: boolean }>} */
 const aufrufKontext = new WeakMap();
-/** @type {AsyncLocalStorage<{ sicht: any, heute: string, imTarif: boolean, parameter?: any, planvorschlag?: { bericht: any, varianten?: any[] } }>} */
+/** @type {AsyncLocalStorage<{ sicht: any, heute: string, imTarif: boolean, parameter?: any, planvorschlag?: { bericht: any, varianten?: any[] }, ausfaelle?: Array<{ datum: string, dienst: string | number }>, ausschluss?: Array<{ datum: string, personId: string | number }> }>} */
 const aufrufFaktenSpeicher = new AsyncLocalStorage();
 
+const F3_TAG_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
+const F3_AUSSCHLUSS_MAX = 2000;
+const F3_AUSSCHLUSS_FELDER = new Set(["kandidat.zulaessig", "kandidat.hinderung", "kandidat.spielraum", "ruhezeit.ist"]);
+
+const istTag = (s) => typeof s === "string" && F3_TAG_ISO_RE.test(s)
+  && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
+  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+
 /**
- * Bindet den mandantengebundenen Fakten- und Gegenrechnungskontext (inkl. F14-`parameter` und F13-`planvorschlag`)
+ * Bindet den mandantengebundenen Fakten- und Gegenrechnungskontext (inkl. F3-`ausfaelle`/`ausschluss`, F14-`parameter` und F13-`planvorschlag`)
  * an den aktuellen asynchronen Gateway-Aufruf.
  * @template T
- * @param {{ sicht: any, heute: string, imTarif: boolean, parameter?: any, planvorschlag?: { bericht: any, varianten?: any[] } }} kontextWerte
+ * @param {{ sicht: any, heute: string, imTarif: boolean, parameter?: any, planvorschlag?: { bericht: any, varianten?: any[] }, ausfaelle?: Array<{ datum: string, dienst: string | number }>, ausschluss?: Array<{ datum: string, personId: string | number }> }} kontextWerte
  * @param {() => T} arbeit
  * @returns {T}
  */
 export function mitAufrufFaktenKontext(kontextWerte, arbeit) {
   return aufrufFaktenSpeicher.run(kontextWerte, arbeit);
+}
+
+function f3AusfaelleFuerZeitraum(roh, zeitraum) {
+  if (!Array.isArray(roh) || !zeitraum || !istTag(zeitraum.von) || !istTag(zeitraum.bis) || zeitraum.von > zeitraum.bis) return [];
+  const gesehen = new Set();
+  const aus = [];
+  for (const eintrag of roh) {
+    if (!eintrag || typeof eintrag !== "object") continue;
+    if (!istTag(eintrag.datum) || eintrag.datum < zeitraum.von || eintrag.datum > zeitraum.bis) continue;
+    if (typeof eintrag.dienst === "number") {
+      if (!Number.isFinite(eintrag.dienst)) continue;
+    } else if (typeof eintrag.dienst !== "string") {
+      continue;
+    }
+    const dienst = String(eintrag.dienst);
+    if (!dienst) continue;
+    const key = `${eintrag.datum}|${dienst}`;
+    if (gesehen.has(key)) continue;
+    gesehen.add(key);
+    aus.push({ datum: eintrag.datum, dienst });
+    if (aus.length >= 5) break;
+  }
+  return aus;
+}
+
+/**
+ * RB-5 & Mehrfachausfall: Liest die (datum, personId)-Ausschlüsse für F3-Kandidatenfakten.
+ * Rückgabe `null` bei ungültigem/überlaufendem Ausschluss (fail closed: keine F3-Ersatzkandidaten).
+ */
+function f3AusschlussFuerZeitraum(roh, zeitraum) {
+  if (roh === undefined || roh === null) return new Set();
+  if (!Array.isArray(roh) || roh.length > F3_AUSSCHLUSS_MAX) return null;
+  if (!zeitraum || !istTag(zeitraum.von) || !istTag(zeitraum.bis) || zeitraum.von > zeitraum.bis) return null;
+  const menge = new Set();
+  for (const eintrag of roh) {
+    if (!eintrag || typeof eintrag !== "object" || !istTag(eintrag.datum)) return null;
+    if (typeof eintrag.personId === "number") {
+      if (!Number.isFinite(eintrag.personId)) return null;
+    } else if (typeof eintrag.personId !== "string" || !eintrag.personId) {
+      return null;
+    }
+    if (eintrag.datum < zeitraum.von || eintrag.datum > zeitraum.bis) continue;
+    menge.add(`${eintrag.datum}|${String(eintrag.personId)}`);
+  }
+  return menge;
 }
 
 export function erzeugeProzessFaktenUndGegenrechnung() {
@@ -138,6 +192,18 @@ export function erzeugeProzessFaktenUndGegenrechnung() {
   const gutachtenQuelle = gutachtenFaktenquelle(heuteAktiv);
   const planvorschlagQuelle = planvorschlagFaktenquelle(() => aufrufFaktenSpeicher.getStore()?.planvorschlag ?? null);
   const faktenquelle = (a) => {
+    if (a.funktion === "F3") {
+      const store = aufrufFaktenSpeicher.getStore();
+      const ausfaelle = f3AusfaelleFuerZeitraum(store?.ausfaelle, a.zeitraum);
+      if (!ausfaelle.length) return kernQuelle(a);
+      const ausschluss = f3AusschlussFuerZeitraum(store?.ausschluss, a.zeitraum);
+      if (ausschluss === null) return kernQuelle(a);
+      const rohFakten = faktenquelleErzeugen({ heute: heuteAktiv, vergleich: vergleichImLauf, ausfaelle })(a);
+      if (!ausschluss.size) return rohFakten;
+      /* RB-5 & Mehrfachausfall: ausgeschlossene Personen dürfen am selben Tag weder als Kandidat noch als Near-Miss ins LLM-Paket. */
+      return rohFakten.filter((f) => !(f.person !== undefined && f.datum !== undefined
+        && F3_AUSSCHLUSS_FELDER.has(f.feld) && ausschluss.has(`${f.datum}|${String(f.person)}`)));
+    }
     if (a.funktion === "F4" || a.funktion === "F11" || a.funktion === "F12") return leitstandQuelle(a);
     if (a.funktion === "F8") return schichtmodellQuelle(a);
     if (a.funktion === "F10" || a.funktion === "F14") {
@@ -146,6 +212,9 @@ export function erzeugeProzessFaktenUndGegenrechnung() {
         imTarif: ctx?.imTarif === true,
         ...(ctx?.parameter !== undefined ? { parameter: ctx.parameter } : {}),
       })(a);
+    }
+    if (a.funktion === "F17") {
+      return [...kernQuelle(a), ...regelKonflikteFakten(a.sicht, a.zeitraum)];
     }
     if (a.funktion === "F18") {
       return [...kernQuelle(a), ...gutachtenQuelle(a)];
@@ -160,6 +229,12 @@ export function erzeugeProzessFaktenUndGegenrechnung() {
     sichtFuer: () => aufrufFaktenSpeicher.getStore()?.sicht ?? null,
     heute: heuteAktiv,
     vergleich: vergleichImLauf,
+    ausfaelle: (x) => {
+      if (!(x && x.paket && x.paket.funktion === "F3")) return [];
+      const store = aufrufFaktenSpeicher.getStore();
+      if (f3AusschlussFuerZeitraum(store?.ausschluss, x.paket.zeitraum) === null) return [];
+      return f3AusfaelleFuerZeitraum(store?.ausfaelle, x.paket.zeitraum);
+    },
     personalansatz: () => {
       const ctx = aufrufFaktenSpeicher.getStore();
       return {
@@ -318,11 +393,13 @@ async function mitMandantenKontext(sitzung, funktion, arbeit, zusatz = {}) {
     mandantId,
     refs: vorher ? vorher.refs + 1 : 1,
   });
+  const ausfaelle = funktion === "F3" && zusatz && typeof zusatz === "object" ? zusatz.ausfaelle : undefined;
+  const ausschluss = funktion === "F3" && zusatz && typeof zusatz === "object" ? zusatz.ausschluss : undefined;
   const parameter = funktion === "F14" && zusatz && typeof zusatz === "object" ? zusatz.parameter : undefined;
   const planvorschlag = funktion === "F13" && zusatz && typeof zusatz === "object" ? zusatz.planvorschlag : undefined;
   try {
     return await mitAufrufFaktenKontext(
-      { sicht, heute, imTarif, parameter, planvorschlag },
+      { sicht, heute, imTarif, ausfaelle, ausschluss, parameter, planvorschlag },
       () => arbeit(eintrag, sitzungLokal),
     );
   } finally {
@@ -449,6 +526,8 @@ export function laufenderKiDispatcher() {
 
     try {
       const anfrage = eingabe && eingabe.anfrage && typeof eingabe.anfrage === "object" ? eingabe.anfrage : {};
+      const ausfaelle = funktion === "F3" && eingabe && typeof eingabe === "object" ? eingabe.ausfaelle : undefined;
+      const ausschluss = funktion === "F3" && eingabe && typeof eingabe === "object" ? eingabe.ausschluss : undefined;
       const parameter = funktion === "F14" && eingabe && typeof eingabe === "object" ? eingabe.parameter : undefined;
       const planvorschlag = funktion === "F13" && eingabe && typeof eingabe === "object" ? eingabe.planvorschlag : undefined;
       const ergebnis = await mitMandantenKontext(
@@ -458,7 +537,7 @@ export function laufenderKiDispatcher() {
           const ziel = funktion === "F9" ? eintrag.produkt.hilfeGateway() : eintrag.produkt.gateway;
           return ziel.ausfuehren(sitzungLokal, { ...anfrage, funktion });
         },
-        { parameter, planvorschlag },
+        { ausfaelle, ausschluss, parameter, planvorschlag },
       );
       return Object.freeze({
         ok: true,

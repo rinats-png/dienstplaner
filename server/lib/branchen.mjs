@@ -93,6 +93,13 @@ const MASERN = {
   nurStatus: true,
   grundlage: "§ 20 Abs. 8, 9 IfSG — nur das Vorliegen erfassen, keine Impfdaten",
 };
+const MASERN_AMBULANT = {
+  name: "Masernschutz — Status", kurz: "MSG",
+  ebene: "bund", bezug: "taetigkeit", gueltigMonate: null, nachweisPflicht: false, fachkraft: false,
+  nurStatus: true,
+  grundlage: "§ 20 Abs. 8, 9 i.V.m. § 23 Abs. 3 Satz 1 Nr. 11 IfSG — nur bei ambulanter Intensivpflege "
+    + "in Einrichtungen, Wohngruppen oder sonstigen gemeinschaftlichen Wohnformen; nur Vorliegen erfassen, keine Impfdaten",
+};
 const STAPLER = {
   name: "Flurförderzeug (Staplerschein)", kurz: "STA",
   ebene: "betrieb", bezug: "taetigkeit", gueltigMonate: 12, nachweisPflicht: false, fachkraft: false,
@@ -149,6 +156,29 @@ export const BRANCHEN = [
     ]),
   },
   {
+    id: "ambulante_pflege", name: "Ambulante Pflege", einheit: "Pflegeteam", gruppe: "pflege",
+    paket: "ambulante_pflege",
+    qualifikationen: katalog([
+      { name: "Pflegefachkraft", kurz: "PFK",
+        ebene: "bund", bezug: "person", gueltigMonate: null, nachweisPflicht: true, fachkraft: true,
+        grundlage: "§§ 1, 4 PflBG — Erlaubnis zum Führen der Berufsbezeichnung" },
+      { name: "Pflegeassistenz", kurz: "PA",
+        ebene: "land", bezug: "person", gueltigMonate: null, nachweisPflicht: false, fachkraft: false,
+        grundlage: "Landesrecht — Bezeichnung und Umfang sind je Bundesland verschieden" },
+      { name: "Fahrerlaubnis B", kurz: "PKW",
+        ebene: "bund", bezug: "taetigkeit", gueltigMonate: null, nachweisPflicht: false, fachkraft: false,
+        grundlage: "§ 6 FeV — nur für Einsätze mit Dienstfahrzeug oder Pkw im Tourendienst" },
+      ERSTE_HILFE,
+      { name: "Hygieneunterweisung", kurz: "HYG",
+        ebene: "bund", bezug: "einrichtung", intervallBetrieblich: true, gueltigMonate: 12,
+        nachweisPflicht: true, fachkraft: false,
+        grundlage: "§ 23 Abs. 3 Satz 1 Nr. 11 IfSG (nur bei ambulanter Intensivpflege in Einrichtungen, "
+          + "Wohngruppen oder sonstigen gemeinschaftlichen Wohnformen); im Übrigen nach Landesrecht "
+          + "(z. B. MedHygVO) und Hygieneplan des Pflegedienstes" },
+      MASERN_AMBULANT,
+    ]),
+  },
+  {
     id: "klinik", name: "Klinik", einheit: "Station", gruppe: "pflege", paket: "klinik",
     quote: { tag: 0.50, nacht: 0.50 },
     qualifikationen: katalog([
@@ -198,6 +228,28 @@ export const BRANCHEN = [
         grundlage: "§§ 10, 28 WaffG, § 10 AWaffV — nur bei tatsächlich bewaffnetem Einsatz, "
           + "kein allgemeiner Qualifikationsnachweis des Gewerbes" },
       ERSTE_HILFE,
+      ...GLEICHWERTIG_34A,
+    ]),
+  },
+  {
+    id: "werk_objektschutz", name: "Werk- & Objektschutz", einheit: "Schichtgruppe", gruppe: "sicherheit",
+    paket: "werk_objektschutz",
+    qualifikationen: katalog([
+      /* Wie im Sicherheitsdienst ist die Unterrichtung vorbelegt, nicht die Sachkunde. */
+      { name: "Unterrichtung § 34a GewO", kurz: "UNT", s34a: "unterrichtung",
+        ebene: "bund", bezug: "taetigkeit", gueltigMonate: null, nachweisPflicht: true, fachkraft: true,
+        grundlage: "§ 34a Abs. 1a GewO, §§ 4 ff. BewachV — mindestens 40 Unterrichtsstunden, "
+          + "genügt für die meisten Bewachungstätigkeiten" },
+      { name: "Sachkundeprüfung § 34a GewO", kurz: "SK", s34a: "sachkunde",
+        ebene: "bund", bezug: "taetigkeit", gueltigMonate: null, nachweisPflicht: false, fachkraft: false,
+        grundlage: "§ 34a Abs. 1a Satz 2 GewO — nur für die dort genannten Tätigkeiten, etwa Kontrollgänge im "
+          + "öffentlichen Verkehrsraum, Schutz vor Ladendieben und Bewachung im Einlassbereich" },
+      { name: "Zuverlässigkeit geprüft — Status", kurz: "ZUV", s34a: "zuverlaessigkeit",
+        ebene: "bund", bezug: "person", gueltigMonate: 60, nachweisPflicht: true, fachkraft: false,
+        nurStatus: true,
+        grundlage: "§ 34a Abs. 1 Satz 3 GewO, § 8 BewachV — Regelüberprüfung durch die Behörde" },
+      ERSTE_HILFE,
+      BRANDSCHUTZHELFER,
       ...GLEICHWERTIG_34A,
     ]),
   },
@@ -315,7 +367,20 @@ export const BRANCHEN = [
     ]),
   },
   {
+    id: "komplexe_wechselschicht", name: "Komplexe Wechselschicht", einheit: "Schichtgruppe",
+    gruppe: "technik", paket: "komplexe_wechselschicht",
+    qualifikationen: katalog([
+      UNTERWEISUNG,
+      { name: "Maschinen- und Anlagenunterweisung", kurz: "MAU",
+        ebene: "bund", bezug: "taetigkeit", gueltigMonate: 12, nachweisPflicht: true, fachkraft: false,
+        grundlage: "§ 12 BetrSichV — je Arbeitsmittel, vor der ersten Verwendung und danach regelmäßig" },
+      ERSTE_HILFE,
+      BRANDSCHUTZHELFER,
+    ]),
+  },
+  {
     id: "logistik", name: "Logistik und Fahrpersonal", einheit: "Team", gruppe: "fahren",
+    paket: "logistik",
     qualifikationen: katalog([
       { name: "Fahrerlaubnis C/CE", kurz: "CE",
         ebene: "bund", bezug: "taetigkeit", gueltigMonate: 60, nachweisPflicht: true, fachkraft: false,

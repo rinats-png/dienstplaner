@@ -9,6 +9,12 @@
    Rein: keine Ablage, keine Uhr, kein Netz.
    ========================================================================== */
 
+import {
+  ibanNormalisieren,
+  bicNormalisieren,
+  glaeubigerIdNormalisieren,
+} from "./zahlungsadapter.mjs";
+
 export const GRUENDUNGSSTATUS_WERTE = Object.freeze(["offen", "in_vorbereitung", "gegruendet"]);
 
 export const BETREIBER_STAMMDATEN_LEER = Object.freeze({
@@ -114,6 +120,30 @@ export function betreiberstammdatenPruefen(eingabe) {
     return { ok: false, fehler: "Währung muss ein 3-stelliger ISO-Code in Großbuchstaben sein (z. B. EUR).", feld: "waehrung" };
   }
 
+  if (erg.iban !== "") {
+    const ibanNorm = ibanNormalisieren(erg.iban);
+    if (!ibanNorm) {
+      return { ok: false, fehler: "Ungültige IBAN (Format oder ISO-13616-MOD-97-Prüfziffer).", feld: "iban" };
+    }
+    erg.iban = ibanNorm;
+  }
+
+  if (erg.bic !== "") {
+    const bicNorm = bicNormalisieren(erg.bic);
+    if (!bicNorm) {
+      return { ok: false, fehler: "Ungültige BIC (ISO 9362, 8 oder 11 Zeichen).", feld: "bic" };
+    }
+    erg.bic = bicNorm;
+  }
+
+  if (erg.glaeubigerId !== "") {
+    const gidNorm = glaeubigerIdNormalisieren(erg.glaeubigerId);
+    if (!gidNorm) {
+      return { ok: false, fehler: "Ungültige SEPA-Gläubiger-ID (Format oder MOD-97-Prüfziffer).", feld: "glaeubigerId" };
+    }
+    erg.glaeubigerId = gidNorm;
+  }
+
   if (Object.hasOwn(roh, "gruendungsstatus") && roh.gruendungsstatus !== undefined && roh.gruendungsstatus !== null) {
     if (typeof roh.gruendungsstatus !== "string" || !GRUENDUNGSSTATUS_WERTE.includes(roh.gruendungsstatus)) {
       return { ok: false, fehler: `Gründungsstatus muss eines von ${GRUENDUNGSSTATUS_WERTE.join(", ")} sein.`, feld: "gruendungsstatus" };
@@ -163,8 +193,17 @@ export function betreiberstammdatenPruefen(eingabe) {
   return { ok: true, daten: erg };
 }
 
+/** @type {readonly (readonly [string, (roh: unknown) => string])[]} */
+const BANK_FELD_VALIDATOREN = Object.freeze([
+  ["iban", ibanNormalisieren],
+  ["bic", bicNormalisieren],
+  ["glaeubigerId", glaeubigerIdNormalisieren],
+]);
+
 /**
  * Normalisiert gespeicherte Betreiberstammdaten mit sicheren Standardwerten.
+ * Ungültige Legacy-Werte in `iban`, `bic` oder `glaeubigerId` leeren nur das
+ * jeweilige Einzelfeld, damit übrige Stammdaten erhalten bleiben.
  * @param {unknown} roh
  */
 export function betreiberstammdatenNormalisieren(roh) {
@@ -173,6 +212,13 @@ export function betreiberstammdatenNormalisieren(roh) {
   const gefiltert = {};
   for (const k of BETREIBER_STAMMDATEN_FELDER) {
     if (Object.hasOwn(obj, k)) gefiltert[k] = obj[k];
+  }
+  for (const [feld, normalisieren] of BANK_FELD_VALIDATOREN) {
+    if (!Object.hasOwn(gefiltert, feld) || gefiltert[feld] === undefined || gefiltert[feld] === null) continue;
+    const wert = gefiltert[feld];
+    if (!textOk(wert, TEXT_LAENGEN[feld]) || (wert.trim() !== "" && !normalisieren(wert))) {
+      gefiltert[feld] = "";
+    }
   }
   const p = betreiberstammdatenPruefen(gefiltert);
   return p.ok ? p.daten : { ...BETREIBER_STAMMDATEN_LEER };

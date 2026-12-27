@@ -14,6 +14,7 @@ import { funktionEintrag, rolleDarf } from "../lib/intelligence/positivliste.mjs
 import { SATZ_MAX, satzUebersetzen } from "../lib/regel-satz.mjs";
 import { vorgabenKonflikte } from "../lib/vorgaben-konflikte.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
+import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
 import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 import { ausgabeZahlenInMenge } from "../lib/intelligence/funktionen/personalansatz-fakten.mjs";
 import { sperrlisteBilden, textPruefen } from "../lib/intelligence/leckpruefung.mjs";
@@ -60,19 +61,12 @@ const antwort = (d, status = 200, extraKopf = {}) => new Response(JSON.stringify
   },
 });
 
-export function creditsGesperrt(mandant) {
-  const b = mandant && mandant.intelligenceBuchung;
-  if (b === undefined || b === null) return false;
-  if (typeof b !== "object" || Array.isArray(b)) return true;
-  if (b.zusatzpakete !== undefined && !Number.isInteger(b.zusatzpakete)) return true;
-  if (b.verbrauchCredits !== undefined && (typeof b.verbrauchCredits !== "number" || !Number.isFinite(b.verbrauchCredits) || b.verbrauchCredits < 0)) {
-    return true;
-  }
-  const stand = geminiKundenCreditStand({
-    tarifId: b.tarif,
-    zusatzpakete: b.zusatzpakete === undefined ? 0 : b.zusatzpakete,
-    verbrauchCredits: b.verbrauchCredits === undefined ? 0 : b.verbrauchCredits,
-  });
+export function creditsGesperrt(mandant, monat = betriebstag(new Date()).slice(0, 7)) {
+  const b = kiBuchungAuswerten(mandant, monat);
+  if (b.quelle === "keine") return false;
+  if (b.gesperrt) return true;
+  if (b.quelle === "preisgestaltung") return false;
+  const stand = geminiKundenCreditStand(b.standEingabe);
   return !stand || stand.gesperrt === true;
 }
 
@@ -279,7 +273,12 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
           if (ergebnis.status === "vorschlag" && ergebnis.vorgabe) {
             zahlenSammeln(ergebnis.vorgabe.parameter, erlaubteWerte);
           }
+          for (const m of satzBereinigt.matchAll(URSACHE_ZAHL_MUSTER)) {
+            const n = Number(m[0].replace(",", "."));
+            if (Number.isFinite(n)) erlaubteWerte.add(Object.is(n, -0) ? 0 : n);
+          }
           const heuteTag = betriebstag(new Date());
+          const erlaubteDatenF16 = [heuteTag, ...(satzBereinigt.match(/\b\d{4}-\d{2}-\d{2}\b/g) || [])];
           const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
           zusammenfassung = await regelZusammenfassungHolen(
             dispatcher,
@@ -288,7 +287,7 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
             sperrliste,
             { zeitraum: { von: heuteTag, bis: heuteTag }, fremdtext: [satzBereinigt] },
             erlaubteWerte,
-            [heuteTag],
+            erlaubteDatenF16,
           );
           if (zusammenfassung) {
             const sperre = await nachPruefungRegel(s, "F16");

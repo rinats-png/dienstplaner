@@ -926,12 +926,15 @@ export function buchungPreisversionPruefen(neuM, altM, heute = paketTag()) {
    TARIFWECHSEL MIT ZUSTIMMUNG (W85 F2; Betreiberentscheidung: „Ausdrückliche Zustimmung erforderlich. Keine rückwirkenden
    Änderungen bestehender Abrechnungen.“)
 
-   `tarif` ist der vereinbarte Tarif. `tarifVerlauf` (nur der Server schreibt ihn, über POST /api/tarifwechsel, dunkel
-   hinter CENTRIC_TARIFWECHSEL_ZUSTIMMUNG) hält jeden Wechsel mit Wirkungsbeginn (Monatserster, frühestens der Folgemonat),
-   dem Tarif davor, der Zustimmung (Bezug auf die Zustimmung des Kunden: Freitext oder Aktenzeichen), Datum vom Server,
-   wer, und der Preisversion. Abrechnung und Grenzen lesen den Tarif des jeweiligen Monats (tarifImMonat); ein Bestand
-   ohne Verlauf hat seinen Tarif „seit jeher“ (Lazy-Upgrade, nichts wird umgeschrieben). Ab dem letzten Wirkungsbeginn
-   gilt der vereinbarte Tarif. Gespeicherte Rechnungen bleiben unveränderlich (rechnungsausgang.mjs).
+   `tarif` hält lediglich den zuletzt geschriebenen Basistarif — nicht zwingend den im laufenden Monat wirksamen Tarif,
+   sobald ein vorgemerkter Wechsel aus `tarifVerlauf` fällig geworden ist. Aufrufer MÜSSEN für den wirksamen Tarif eines
+   jeden Monats `tarifImMonat(m, monat)` verwenden. `tarifVerlauf` (nur der Server schreibt ihn, über POST /api/tarifwechsel,
+   dunkel hinter CENTRIC_TARIFWECHSEL_ZUSTIMMUNG) hält jeden Wechsel mit Wirkungsbeginn (Monatserster, frühestens der
+   Folgemonat), dem Tarif davor, der Zustimmung (Bezug auf die Zustimmung des Kunden: Freitext oder Aktenzeichen), Datum vom
+   Server, wer, und der Preisversion. Bei einem künftigen Wirkungsbeginn (`ab > laufender Monat`) bleibt `tarif` unverändert
+   auf dem zuletzt wirksamen Tarif; der geplante Wechsel steht ausschließlich in `tarifVerlauf`. Ein Bestand ohne Verlauf hat
+   seinen Tarif „seit jeher“ (Lazy-Upgrade, nichts wird umgeschrieben). Gespeicherte Rechnungen bleiben unveränderlich
+   (rechnungsausgang.mjs).
    Rückweg 5a1dca7b: Der alte Stand verwirft das Feld nicht (Beleg W85), kennt es aber nicht und liest den vereinbarten
    Tarif auch für den laufenden Monat.
    -------------------------------------------------------------------------- */
@@ -1019,7 +1022,8 @@ export function tarifWechseln(m, r, { heute, von, zweiterFaktor = true }) {
   const v = verlaufVon(m);
   if (v.some((e) => e.ab > laufend))
     return absage(409, TARIFWECHSEL_CODE.VORGEMERKT, "Für diesen Vertrag ist schon ein Tarifwechsel vorgemerkt. Er muss erst wirksam sein.");
-  if (r.zu === m.tarif) return absage(422, TARIFWECHSEL_CODE.UNVERAENDERT, "Der Vertrag hat diesen Tarif schon.");
+  const aktuellerTarif = tarifImMonat(m, laufend);
+  if (r.zu === aktuellerTarif) return absage(422, TARIFWECHSEL_CODE.UNVERAENDERT, "Der Vertrag hat diesen Tarif schon.");
   const ab = r.ab === undefined ? folgemonatVon(heute) : r.ab;
   const aktivId = aktivePreisversionId();
   const pv = preisversionFuer(m, ab);
@@ -1028,7 +1032,7 @@ export function tarifWechseln(m, r, { heute, von, zweiterFaktor = true }) {
       + `Dieser Vertrag rechnet ab ${ab} mit der Preisversion ${pv}; zuerst den Vertrag umstellen (Preisversion wechseln), dann den Tarif ändern.`);
   const eintrag = { ab, von_tarif: tarifImMonat(m, monatPlus(ab, -1)), zu_tarif: r.zu, datum: heute, von: von.trim(),
     zustimmung: r.zustimmung.trim(), preisversion: aktivId, zweiterFaktor };
-  return { ok: true, eintrag, felder: { tarif: r.zu, [TARIF_VERLAUF_FELD]: [...(Array.isArray(roh) ? roh : []), eintrag] } };
+  return { ok: true, eintrag, felder: { tarif: ab > laufend ? aktuellerTarif : r.zu, [TARIF_VERLAUF_FELD]: [...(Array.isArray(roh) ? roh : []), eintrag] } };
 }
 
 /**

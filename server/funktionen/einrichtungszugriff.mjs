@@ -718,7 +718,7 @@ export function konflikteErkennen(vorgang, mandant) {
  * Standorte sowie Schwellenwerte 100 / 500 MA.
  */
 export function preisAuswirkungBerechnen(vorgang, mandant, ms = jetztMs()) {
-  const heute = new Date(ms).toISOString().slice(0, 10);
+  const heute = betriebstag(ms);
   const monat = heute.slice(0, 7);
   const stichtag = `${monat}-01`;
   const personenStichtag = abrechnungsStichtag(monat, heute);

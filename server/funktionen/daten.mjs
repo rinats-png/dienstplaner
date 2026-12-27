@@ -4248,6 +4248,7 @@ async function behandeln(req, context, ctx) {
           for (const p of mAlt.personen) {
             if (!p || da.has(String(p.id))) continue;
             const ids = (Array.isArray(mAlt.nachrichten) ? mAlt.nachrichten : []).filter((n) => n && String(n.personId) === String(p.id)).map((n) => String(n.id));
+            await personAnonymisiertBereinigen(store, s.bestand, jetzt.bestand, mAlt.id, p.id);
             await personBereinigen(store, s.bestand, mAlt.id, p.id, ids);
             await standEntfernen(store, s.bestand, p.id, mAlt.id);   // WP-I24
           }
@@ -6475,6 +6476,15 @@ async function behandeln(req, context, ctx) {
         const ansichtS = (m, kette) => ({ ...buchungsAngebot(m, kontextS),
           historie: kette.map(({ nr, art, am, zu, von, ab, preisAlt, preisNeu }) => ({ nr, art, am, zu, von, ab, preisAlt, preisNeu })) });
         if (!schreibtS) return antwort(ansichtS(mS, hS.kette));
+        if (schreibtS && anfrageS !== true) {
+          const lS = await annahmeLesenVerankert(store, s.bestand, betriebS, { mitAnker: true });
+          if (!lS.ok)
+            return antwort({ fehler: "Die gespeicherten Vertragsunterlagen sind nicht lesbar. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
+          if (offeneKuendigung(lS.kette, vS.vertrag, kontextS.heute))
+            return antwort({ fehler: "Es liegt eine offene Kündigung vor. Selbstbuchung ist nicht möglich.", code: "OFFENE_KUENDIGUNG" }, 409);
+          if (typeof vS.vertrag.vertragsendeAm === "string" && kontextS.heute >= vS.vertrag.vertragsendeAm)
+            return antwort({ fehler: "Der Vertrag ist beendet. Selbstbuchung ist nicht möglich.", code: "VERTRAG_BEENDET" }, 409);
+        }
         const rS = buchungRechnen(mS, { bereich: bereichS, zu: zuS, ...(aktionS === undefined ? {} : { aktion: aktionS }) }, kontextS);
         const eintragS = { am: new Date().toISOString(), person: String(s.person) };
         if (anfrageS === true) {

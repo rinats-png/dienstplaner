@@ -63,6 +63,7 @@ export const WERKSTATT_TEXTE = Object.freeze({
   entwurfUngeprueft: "Dieser Entwurf ist nicht geprüft und nicht veröffentlicht. Bitte vor dem Versand prüfen.",
   pruefstandOffen: "Prüfstand: noch nicht fachlich geprüft und nicht muttersprachlich freigegeben.",
   uebersetzungFehlt: "Eine Übersetzung ist für eigene Stichworte derzeit nicht verfügbar; gezeigt wird die deutsche Fassung.",
+  freitextUebersetzungVorab: "Eigene Stichworte werden nur automatisch übersetzt, wenn die automatische Übersetzung aktiviert und verfügbar ist; sonst bleibt die deutsche Fassung erhalten.",
   entwurfVeraltet: "Die Sprache wurde geändert. Bitte den Entwurf neu erstellen.",
   eingabe: "Bitte eine Vorlage und die verlangten Angaben wählen oder Stichworte schreiben (3 bis 200 Zeichen).",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
@@ -108,6 +109,29 @@ export async function werkstattAusfuehren(anfrage, laden) {
   } catch { return { ergebnis: null, meldung: WERKSTATT_TEXTE.fehler }; }
 }
 
+/** Prüft fail-closed, ob eine Antwort eine gültige Modell-Kennzeichnung für einen unveröffentlichten Entwurf trägt. */
+const modellKennzeichnungGueltig = (e) => !!e && typeof e === "object"
+  && !!e.modell && typeof e.modell === "object" && !Array.isArray(e.modell) && e.modell.status === "fertig"
+  && !!e.modell.kennzeichnung && typeof e.modell.kennzeichnung === "object" && !Array.isArray(e.modell.kennzeichnung)
+  && e.modell.kennzeichnung.kiGestuetzt === true
+  && e.modell.kennzeichnung.entwurf === true
+  && e.modell.kennzeichnung.veroeffentlicht !== true;
+
+/** Gemeinsames fail-closed-Prädikat für einen aktuellen, gültigen Freitext-Modellentwurf (geteilt von WerkstattFormular und WerkstattEntwurf). */
+export function hatGueltigeModellUebersetzung(ergebnis, eingabenSprache) {
+  if (!ergebnis || typeof ergebnis !== "object") return false;
+  const entwurfVeraltet = eingabenSprache !== undefined
+    && ergebnis.status === "ok"
+    && spracheAufloesen(ergebnis.sprache) !== spracheAufloesen(eingabenSprache);
+  return !entwurfVeraltet
+    && ergebnis.status === "ok"
+    && !!ergebnis.vorlage && typeof ergebnis.vorlage === "object" && ergebnis.vorlage.id === "freitext"
+    && !!ergebnis.entwurf && typeof ergebnis.entwurf === "object" && !Array.isArray(ergebnis.entwurf)
+    && !!ergebnis.uebersetzung && typeof ergebnis.uebersetzung === "object" && !Array.isArray(ergebnis.uebersetzung)
+    && ergebnis.uebersetzung.status === "modell"
+    && modellKennzeichnungGueltig(ergebnis);
+}
+
 /** Der Entwurf, die Herkunft und die Empfänger; `bearbeitet` und `onText` gehören dem Behälter. */
 export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKopieren, kopiert }) {
   if (!WERKSTATT_ROLLEN.includes(rolle)) return null;
@@ -116,13 +140,14 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
   if (e.status === "abgelehnt") return <p role="status">{text(e.text) || WERKSTATT_TEXTE.fehler}</p>;
   if (e.status !== "ok" || !e.entwurf || typeof e.entwurf !== "object") return null;
   const modellFertig = !!e.modell && typeof e.modell === "object" && e.modell.status === "fertig";
-  const modellKenn = modellFertig && e.modell.kennzeichnung && typeof e.modell.kennzeichnung === "object" ? e.modell.kennzeichnung : null;
-  if (modellFertig && (!modellKenn || modellKenn.kiGestuetzt !== true || modellKenn.entwurf !== true || modellKenn.veroeffentlicht === true)) {
+  if (modellFertig && !modellKennzeichnungGueltig(e)) {
     return <p role="status">{WERKSTATT_TEXTE.fehler}</p>;
   }
+  const modellKenn = modellFertig ? e.modell.kennzeichnung : null;
   const uebersObj = e.uebersetzung && typeof e.uebersetzung === "object" ? e.uebersetzung : null;
   const uebersNichtVerfuegbar = !!uebersObj && uebersObj.status === "nicht_verfuegbar";
-  const uebersModell = !!uebersObj && uebersObj.status === "modell";
+  const uebersModellRoh = !!uebersObj && uebersObj.status === "modell";
+  const uebersModell = hatGueltigeModellUebersetzung(e);
   const fremdSpracheRoh = spracheAufloesen(e.sprache);
   const fremdSprache = !uebersNichtVerfuegbar && Object.prototype.hasOwnProperty.call(FREMDSPRACHEN_HINWEISE, fremdSpracheRoh)
     ? fremdSpracheRoh
@@ -136,7 +161,7 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
   const uebersHinweis = uebersNichtVerfuegbar
     ? WERKSTATT_TEXTE.uebersetzungFehlt
     : (fremdInfo || uebersObj
-      ? (text(uebersObj && uebersObj.hinweis) || (!uebersGeprueft ? standardHinweis : ""))
+      ? ((!uebersModellRoh || uebersModell ? text(uebersObj && uebersObj.hinweis) : "") || (!uebersGeprueft ? standardHinweis : ""))
       : "");
   const fremdHinweisText = fremdInfo ? (uebersModell ? fremdInfo.modellHinweis : fremdInfo.hinweis) : "";
   const aktuell = typeof bearbeitetText === "string" ? bearbeitetText : text(e.entwurf.text);
@@ -195,6 +220,7 @@ export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eing
   const auswahlFreitext = eingaben.vorlage === "freitext";
   const entwurfVeraltet = !!ergebnis && typeof ergebnis === "object" && ergebnis.status === "ok"
     && spracheAufloesen(ergebnis.sprache) !== spracheAufloesen(eingaben.sprache);
+  const hatModellUebersetzung = hatGueltigeModellUebersetzung(ergebnis, eingaben.sprache);
   const liste = (a) => (Array.isArray(a) ? a.filter((x) => x && (typeof x.id === "string" || typeof x.id === "number")) : []);
   const braucht = (p) => !!vorlage && Array.isArray(vorlage.parameter) && vorlage.parameter.includes(p);
   return (
@@ -242,8 +268,17 @@ export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eing
           data-uebersetzung-geprueft={String(UEBERSETZUNG_PRUEFSTAND.geprueft)}
           data-muttersprachlich-freigegeben={String(UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben)}
         >
-          <p lang="de">{auswahlFreitext ? UEBERSETZUNG_MODELL_HINWEIS : UEBERSETZUNG_HINWEIS} {WERKSTATT_TEXTE.pruefstandOffen}</p>
-          <p lang={auswahlFremd}>{`${auswahlInfo.label} · ${auswahlInfo.entwurfLabel}: ${auswahlFreitext ? auswahlInfo.modellHinweis : auswahlInfo.hinweis}`}</p>
+          {auswahlFreitext && !hatModellUebersetzung ? (
+            <>
+              <p lang="de">{WERKSTATT_TEXTE.freitextUebersetzungVorab} {WERKSTATT_TEXTE.pruefstandOffen}</p>
+              <p lang={auswahlFremd}>{`${auswahlInfo.label} · ${auswahlInfo.entwurfLabel}`}</p>
+            </>
+          ) : (
+            <>
+              <p lang="de">{auswahlFreitext ? UEBERSETZUNG_MODELL_HINWEIS : UEBERSETZUNG_HINWEIS} {WERKSTATT_TEXTE.pruefstandOffen}</p>
+              <p lang={auswahlFremd}>{`${auswahlInfo.label} · ${auswahlInfo.entwurfLabel}: ${auswahlFreitext ? auswahlInfo.modellHinweis : auswahlInfo.hinweis}`}</p>
+            </>
+          )}
         </div>
       ) : null}
       <Btn style={KNOPF_STIL} onClick={onLos} disabled={busy}>{WERKSTATT_TEXTE.knopf}</Btn>

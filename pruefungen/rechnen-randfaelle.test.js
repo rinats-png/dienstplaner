@@ -63,8 +63,8 @@ describe("Dienst über Mitternacht, Monats-/Jahreswechsel, Zeitumstellung", () =
 });
 
 describe("Feiertage je Bundesland 2026", () => {
-  it("Anzahl je Land (ohne regionale; BB ohne Oster- und Pfingstsonntag, siehe Bericht)", () => {
-    const soll = { BW: 12, BY: 12, BE: 10, BB: 10, HB: 10, HH: 10, HE: 10, MV: 11, NI: 10, NW: 11, RP: 11, SL: 12, SN: 11, ST: 11, SH: 10, TH: 11 };
+  it("Anzahl je Land (ohne regionale; BB inkl. Oster- und Pfingstsonntag nach § 2 Abs. 1 FTG Brandenburg)", () => {
+    const soll = { BW: 12, BY: 12, BE: 10, BB: 12, HB: 10, HH: 10, HE: 10, MV: 11, NI: 10, NW: 11, RP: 11, SL: 12, SN: 11, ST: 11, SH: 10, TH: 11 };
     for (const [land, n] of Object.entries(soll)) expect([land, Object.keys(feiertage(2026, land)).length]).toEqual([land, n]);
   });
   it("bewegliche und Landesfeiertage", () => {

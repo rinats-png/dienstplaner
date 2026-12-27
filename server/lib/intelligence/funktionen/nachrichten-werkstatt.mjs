@@ -254,6 +254,8 @@ export async function nachrichtenEntwurf(o) {
   /* Eingabewarnung: Stichworte mit Gesundheits-, Kontakt- oder Namensangaben werden nicht verarbeitet (und nie wiederholt). */
   if (frei) {
     if (verboten([stichworte], sperrlisteVoll) || fremdGesundheit(stichworte)) return abgelehnt("eingabe_gesperrt");
+    /* werte.Hinweis steht ausschließlich in der deutschen Quellvorlage FREITEXT_VORLAGE.text (original.text / lang="de");
+       deshalb bleibt die Großschreibung strikt "de-DE", damit z. B. „infoabend morgen“ nicht zu „İnfoabend morgen“ wird. */
     werte.Hinweis = satzEnde(erstGross(stichworte));
   } else {
     /* Geschlossene Katalogvorlagen: dynamische Betriebsbezeichnungen ({Dienstart}, {Einheit}) immer gegen die volle Sperrliste
