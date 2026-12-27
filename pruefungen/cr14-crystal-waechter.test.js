@@ -57,13 +57,6 @@ export const ALT_PETROL_ALLOWLIST = Object.freeze({
       { zeile: 24, muster: /^"#0f766e":\s*"#126369",$/i, wert: "#0f766e", maxTreffer: 1 },
     ],
   },
-  "src/pruefung.jsx": {
-    grund: "Interne Selbsttest-Kopie leererMandant() (nur über selbsttestLaden()); produktive Anlage in mandant-anlage.js und leerbetrieb.mjs bereinigt (CR-12)",
-    regeln: [
-      { zeile: 5048, muster: /^pool:\s*false,\s*farbe:\s*"#017070"\s*\}\],$/i, wert: "#017070", maxTreffer: 1 },
-      { zeile: 5054, muster: /^pause:\s*30,\s*farbe:\s*"#017070",\s*ort:\s*"",\s*posten:\s*false,\s*quelle:\s*null,$/i, wert: "#017070", maxTreffer: 1 },
-    ],
-  },
 });
 
 /** Dokumentierte, bewusst nicht in Guard 3 blockierte Alt-Schriftstellen. */
@@ -383,7 +376,7 @@ describe("CR-14-GUARD 6: Negativ-Selbsttest der Wächter-Helferfunktionen", () =
     expect(findeAltPetrol("a{color:#1f4e99;background:#8f412b}<img src='/marke/centric15-logo.svg'>", "src/ok.css")).toEqual([]);
   });
 
-  it("Allowlist für aushang.js und pruefung.jsx ist zeilen-, muster- und mengenexakt gepinnt", () => {
+  it("Allowlist für aushang.js ist zeilen-, muster- und mengenexakt gepinnt; pruefung.jsx hat keine Ausnahme mehr", () => {
     const aushangDoppelt = `${"\n".repeat(22)}  "#017070": "#1f4e99",\n  "#017070": "#1f4e99",`;
     expect(findeAltPetrol(aushangDoppelt, "src/lib/aushang.js")).toEqual(["src/lib/aushang.js:24: #017070"]);
     const aushangAlpha = `${"\n".repeat(22)}  "#01707080": "#1f4e99",`;
@@ -391,12 +384,15 @@ describe("CR-14-GUARD 6: Negativ-Selbsttest der Wächter-Helferfunktionen", () =
     const aushangOk = `${"\n".repeat(22)}  "#017070": "#1f4e99",\n  "#0f766e": "#126369",`;
     expect(findeAltPetrol(aushangOk, "src/lib/aushang.js")).toEqual([]);
 
-    const pruefungZeilen = Array(5055).fill("");
-    pruefungZeilen[5047] = '      pool: false, farbe: "#017070" }],';
-    pruefungZeilen[5053] = '        pause: 30, farbe: "#017070", ort: "", posten: false, quelle: null,';
-    expect(findeAltPetrol(pruefungZeilen.join("\n"), "src/pruefung.jsx")).toEqual([]);
-    pruefungZeilen[10] = '/* Kommentar mit #017070 */';
-    expect(findeAltPetrol(pruefungZeilen.join("\n"), "src/pruefung.jsx")).toEqual(["src/pruefung.jsx:11: #017070"]);
+    expect(ALT_PETROL_ALLOWLIST["src/pruefung.jsx"]).toBeUndefined();
+    const altHex = `#${"017070"}`;
+    const pruefungZeilen = Array(5057).fill("");
+    pruefungZeilen[5049] = `      pool: false, farbe: "${altHex}" }],`;
+    pruefungZeilen[5055] = `        pause: 30, farbe: "${altHex}", ort: "", posten: false, quelle: null,`;
+    expect(findeAltPetrol(pruefungZeilen.join("\n"), "src/pruefung.jsx")).toEqual([
+      `src/pruefung.jsx:5050: ${altHex}`,
+      `src/pruefung.jsx:5056: ${altHex}`,
+    ]);
   });
 
   it("extrahiereAusgabeTeilePython ignoriert Kommentare, ohne bei ungeschlossenem /* folgenden Code zu blinden", () => {
