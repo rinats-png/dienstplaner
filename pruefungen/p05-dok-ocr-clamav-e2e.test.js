@@ -31,6 +31,7 @@
           - RBAC (Mitarbeiter 403), Mandantenisolation (404), Audit-Weißliste (0 PII/Inhalt)
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
@@ -52,6 +53,7 @@ import { crc32 } from "../server/lib/intelligence/upload/metadaten.mjs";
 import { AUDIT_ARTEN_F7B, UPLOAD_CODES } from "../server/lib/intelligence/upload/dienst.mjs";
 import { EICAR_SHA256, erzeugeEicarTestPuffer } from "../werkzeug/dok-sidecar-pruefung.mjs";
 import { createHash } from "node:crypto";
+import { erzeugeUploadDienst } from "../server/lib/intelligence/upload/dienst.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const FESTE_ZEIT_MS = Date.parse("2026-12-27T12:00:00.000Z");
@@ -452,6 +454,7 @@ describe("P05 (55-F7B / 58): Vollketten-E2E mit Mock-ClamAV (INSTREAM) & Mock-OC
       clamavAktiv: true,
       hinweis: null,
     });
+    expect(statusRes.daten.offeneTore).not.toContain("scanner_daemon");
     expect(clam.pings).toBe(1);
     expect(ocr.healthAufrufe).toBe(1);
 
@@ -737,6 +740,7 @@ describe("P05 (55-F7B / 58): Vollketten-E2E mit Mock-ClamAV (INSTREAM) & Mock-OC
     expect(res503.daten).toMatchObject({
       code: "UPLOAD_INTERN",
       zustand: "verworfen",
+      grund: "scan_unmoeglich",
       pruefart: PRUEFART_LOKAL_STRUKTUR,
       clamavAktiv: false,
       sidecarRueckfall: false,
@@ -767,6 +771,7 @@ describe("P05 (55-F7B / 58): Vollketten-E2E mit Mock-ClamAV (INSTREAM) & Mock-OC
     expect(resOhne.daten).toMatchObject({
       code: "UPLOAD_INTERN",
       zustand: "verworfen",
+      grund: "scan_unmoeglich",
       sidecarRueckfall: false,
       sidecarCode: SIDECAR_CODES.NICHT_KONFIGURIERT,
     });
@@ -792,5 +797,188 @@ describe("P05 (55-F7B / 58): Vollketten-E2E mit Mock-ClamAV (INSTREAM) & Mock-OC
     expect(dsfaRes.http).toBe(503);
     expect(dsfaRes.daten.code).toBe("UPLOAD_DSFA_AUSSTEHEND");
     expect(speicherDsfa.schluessel("f7b:")).toEqual([]);
+  });
+
+  it("mappt 422 OCR_SEITENLIMIT explizit, prüft ocr-lokal-Healthcheck und räumt abgelaufene Quarantäne periodisch auf", async () => {
+    // 1. 422 OCR_SEITENLIMIT → SIDECAR_SEITENLIMIT + expliziter Hinweis
+    const clam = await starteMockClamav();
+    const limitOcr = http.createServer((req, res) => {
+      req.resume();
+      req.on("end", () => {
+        res.writeHead(422, { "content-type": "application/json", connection: "close" });
+        res.end(JSON.stringify({ ok: false, code: "OCR_SEITENLIMIT" }));
+      });
+    });
+    serverZumSchliessen.push(() => new Promise((resolve) => limitOcr.close(() => resolve())));
+    await new Promise((resolve) => limitOcr.listen(0, "127.0.0.1", resolve));
+    const ocrPort = limitOcr.address().port;
+
+    process.env.CENTRIC_ALTPLAN_UPLOAD_LOKAL = "true";
+    process.env[SIDECAR_KONFIG_ENV.clamavHost] = clam.host;
+    process.env[SIDECAR_KONFIG_ENV.clamavPort] = String(clam.port);
+    process.env[SIDECAR_KONFIG_ENV.ocrUrl] = `http://127.0.0.1:${ocrPort}/ocr`;
+
+    let jetztMs = FESTE_ZEIT_MS;
+    const speicher = erzeugeSpeicherAttrappe();
+    const auditEvents = [];
+    const hLimit = uploadMod.erzeugeAltplanUploadHandler({
+      store: laden,
+      speicher,
+      audit: (e) => auditEvents.push(e),
+      jetzt: () => jetztMs,
+      aufraeumIntervallMs: 0,
+    });
+    const limitRes = await anfrage(hLimit, "/api/altplan-upload", {
+      methode: "POST",
+      token: T.lt,
+      contentType: "application/pdf",
+      body: SAUBER_PDF_OHNE_TEXTLAYER,
+    });
+    expect(limitRes.http).toBe(201);
+    expect(limitRes.daten).toMatchObject({
+      zustand: "geprueft",
+      pruefart: "clamav_sidecar",
+      clamavAktiv: true,
+      ocrSidecarVerwendet: false,
+      ocrSidecarRueckfall: true,
+      ocrSidecarCode: SIDECAR_CODES.SEITENLIMIT,
+    });
+    expect(limitRes.daten.sidecarHinweis).toContain("20 Seiten");
+    const limitKey = speicher.schluessel("f7b:").find((k) => k.endsWith(`:${limitRes.daten.id}`));
+    expect(speicher.roh(limitKey).bytes).not.toBeNull();
+
+    // 2. Periodischer Aufräumlauflauf nullt abgelaufene In-Memory-Bytes auch ohne weitere Uploads desselben Mandanten
+    jetztMs = FESTE_ZEIT_MS + 25 * 3_600_000;
+    const geloescht = await hLimit.aufraeumen();
+    expect(geloescht).toBe(1);
+    expect(speicher.roh(limitKey)).toMatchObject({ zustand: "verworfen", grund: "frist", bytes: null });
+    expect(auditEvents.some((e) => e.art === "f7b.verworfen" && e.anlass === "frist" && e.objekt === limitRes.daten.id)).toBe(true);
+    pruefeAuditEintraegeOhnePii(auditEvents);
+
+    // 3. Intervall-Timer räumt ebenfalls automatisch auf (gebundenes Polling statt festem setTimeout) und kappt Überlauf > 24 h
+    const speicherTimer = erzeugeSpeicherAttrappe();
+    let timerJetzt = FESTE_ZEIT_MS;
+    const hTimer = uploadMod.erzeugeAltplanUploadHandler({
+      store: laden,
+      speicher: speicherTimer,
+      audit: () => {},
+      jetzt: () => timerJetzt,
+      aufraeumIntervallMs: 25,
+    });
+    serverZumSchliessen.push(() => hTimer.aufraeumenStoppen());
+    const tRes = await anfrage(hTimer, "/api/altplan-upload", {
+      methode: "POST",
+      token: T.lt,
+      contentType: "application/pdf",
+      body: SAUBER_PDF_OHNE_TEXTLAYER,
+    });
+    const tKey = speicherTimer.schluessel("f7b:").find((k) => k.endsWith(`:${tRes.daten.id}`));
+    expect(speicherTimer.roh(tKey).bytes).not.toBeNull();
+    timerJetzt = FESTE_ZEIT_MS + 25 * 3_600_000;
+    for (let i = 0; i < 200 && speicherTimer.roh(tKey)?.bytes !== null; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    hTimer.aufraeumenStoppen();
+    expect(speicherTimer.roh(tKey)).toMatchObject({ zustand: "verworfen", grund: "frist", bytes: null });
+
+    const hCap = uploadMod.erzeugeAltplanUploadHandler({
+      store: laden,
+      speicher: erzeugeSpeicherAttrappe(),
+      audit: () => {},
+      aufraeumIntervallMs: 9_999_999_999,
+    });
+    expect(hCap.aufraeumIntervallMs()).toBe(86_400_000);
+    hCap.aufraeumenStoppen();
+
+    // 4. compose.dok-lokal.yml Healthcheck prüft pdfinfo + pdftoppm + tesseract + /health (kein pdftotext)
+    const composeText = readFileSync(path.resolve("deploy/compose.dok-lokal.yml"), "utf8");
+    expect(composeText).toContain("pdfinfo -v");
+    expect(composeText).toContain("pdftoppm -v");
+    expect(composeText).toContain("tesseract --list-langs");
+    expect(composeText).toContain("http://127.0.0.1:8080/health");
+    expect(composeText).not.toContain("pdftotext -v");
+  });
+
+  it("serialisiert dienstLokal.pruefen() und aufraeumen() über geteilte sperrMap (kein Byte-Resurrection-Rennen) und prüft Key-Bindung", async () => {
+    const speicher = erzeugeSpeicherAttrappe();
+    let jetztMs = FESTE_ZEIT_MS;
+    let scanGestartet;
+    let scanFreigeben;
+    const warteAufScan = new Promise((resolve) => { scanGestartet = resolve; });
+    const darfScanBeenden = new Promise((resolve) => { scanFreigeben = resolve; });
+
+    const sidecarSlow = {
+      konfig: leseSidecarKonfig({}),
+      pruefeStatus: () => ({ konfiguriert: true, clamavKonfiguriert: true, ocrKonfiguriert: false }),
+      pruefeDokument: async ({ bytes }) => {
+        scanGestartet();
+        await darfScanBeenden;
+        return {
+          urteil: "sauber",
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+          pruefart: "clamav_sidecar",
+          clamavAktiv: true,
+          sidecarVerwendet: true,
+          rueckfall: false,
+        };
+      },
+    };
+
+    process.env.CENTRIC_ALTPLAN_UPLOAD_LOKAL = "true";
+    const handler = uploadMod.erzeugeAltplanUploadHandler({
+      store: laden,
+      speicher,
+      sidecarAdapter: sidecarSlow,
+      audit: () => {},
+      jetzt: () => jetztMs,
+      aufraeumIntervallMs: 0,
+    });
+
+    const uploadPromise = anfrage(handler, "/api/altplan-upload", {
+      methode: "POST",
+      token: T.lt,
+      contentType: "application/pdf",
+      body: SAUBER_PDF_OHNE_TEXTLAYER,
+    });
+    await warteAufScan;
+
+    const schluesselListe = speicher.schluessel("f7b:");
+    expect(schluesselListe).toHaveLength(1);
+    const objektKey = schluesselListe[0];
+    expect(speicher.roh(objektKey).zustand).toBe("neu");
+
+    // Ablauf überschreiten und parallel aufraeumen() starten: muss hinter der geteilten sperrMap warten
+    jetztMs = FESTE_ZEIT_MS + 25 * 3_600_000;
+    let aufraeumenFertig = false;
+    const aufraeumenPromise = handler.aufraeumen().then((n) => {
+      aufraeumenFertig = true;
+      return n;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(aufraeumenFertig).toBe(false);
+    expect(speicher.roh(objektKey).zustand).toBe("neu");
+
+    // Scan freigeben: erst prüft dienstLokal fertig, direkt danach nullt aufraeumen() das abgelaufene Objekt
+    scanFreigeben();
+    const [uploadRes, geloescht] = await Promise.all([uploadPromise, aufraeumenPromise]);
+    expect(uploadRes.http).toBe(201);
+    expect(geloescht).toBe(1);
+    expect(speicher.roh(objektKey)).toMatchObject({ zustand: "verworfen", grund: "frist", bytes: null });
+
+    // Key-Bindung: inkonsistenter Speicher-Schlüssel unter f7b: wird von aufraeumenAlle() ignoriert
+    const mandantHex = "a".repeat(24);
+    const fremdKey = `f7b:${"b".repeat(24)}:InkonsistenterEintrag01`;
+    speicher.schreiben(fremdKey, {
+      id: "InkonsistenterEintrag01",
+      mandant: mandantHex,
+      zustand: "neu",
+      kurz: "pdf",
+      groesse: 10,
+      ablauf: FESTE_ZEIT_MS - 1,
+      bytes: Buffer.from("0123456789"),
+    });
+    const dTest = erzeugeUploadDienst({ schalter: () => true, speicher, jetzt: () => FESTE_ZEIT_MS });
+    expect(await dTest.aufraeumenAlle()).toBe(0);
+    expect(speicher.roh(fremdKey).zustand).toBe("neu");
   });
 });

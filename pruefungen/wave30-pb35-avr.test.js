@@ -19,6 +19,15 @@ const SECHS_PFLICHTFELDER = [
   "gueltigBis",
 ];
 
+const P004_KATEGORIEN = [
+  "oeffentlich_recherchierbar",
+  "nicht_oeffentlich_tarif",
+  "regional_unterschiedlich",
+  "betriebsspezifisch_konfigurierbar",
+  "fachlich_bewusst_nicht_pauschal",
+  "fehlende_implementierung",
+];
+
 describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
   describe("Schema-Integrität & Immutabilität", () => {
     it("liefert alle registrierten Regionen tief gefroren und mit gültiger MVG.EKD-Referenz", () => {
@@ -61,6 +70,7 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
         expect(dok.herausgeber.trim().length).toBeGreaterThan(5);
         expect(dok.url).toMatch(/^https:\/\//);
         expect(dok.epistemischerStatus).toBe("offen");
+        expect(P004_KATEGORIEN).toContain(dok.p004Kategorie);
         expect(dok.wert).toBeNull();
         expect(AVR_REGIONEN).toContain(dok.region);
       }
@@ -413,19 +423,85 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
   });
 
   describe("Fail-Closed Null-Guards & Eingabevalidierung", () => {
+    it("verifiziert AVR-Bayern gegen die offizielle PDF-Ausgabe Stand 01.01.2027 inkl. Stichtagsgrenzen und hält offene Felder fail-closed", () => {
+      const by2025 = avrDiakonieFuerRegion("avr-bayern", "2025-12-31").daten;
+      expect(by2025.entgeltrunde.wert).toBeNull();
+      expect(by2025.anlage3Tabelle.wert).toBeNull();
+      expect(by2025.jahressonderzahlung.wert).toBeNull();
+      expect(by2025.schichtzulagen.schichtMonat.wert).toBeNull();
+      expect(by2025.schichtzulagen.schichtMitBdZusatzMonat.wert).toBeNull();
+      expect(by2025.schichtzulagen.wechselschichtMonat.wert).toBeNull();
+      expect(by2025.schichtzulagen.vertretungszuschlaege.wert).toBeNull();
+      expect(by2025.zuschlaege.ueberstunden.wert).toBeNull();
+      expect(by2025.zuschlaege.samstag.wert).toBeNull();
+      expect(by2025.arbeitszeit.freieSonntageProMonatSoll.wert).toBeNull();
+
+      const by2026Feb = avrDiakonieFuerRegion("avr-bayern", "2026-02-28").daten;
+      expect(by2026Feb.gueltigkeit.epistemischerStatus).toBe("primaerquelle_teilweise");
+      expect(by2026Feb.entgeltrunde.wert).toMatchObject({ linearProzent: 3.0, mindestbetragEur: 110 });
+      expect(by2026Feb.anlage3Tabelle.wert.stufenBezeichnungen[5]).toBe("Sonderstufe");
+      expect(by2026Feb.anlage3Tabelle.wert.zeilen).toHaveLength(13);
+      expect(by2026Feb.anlage3Tabelle.wert.zeilen[0]).toMatchObject({ eg: "E 02" });
+      expect(by2026Feb.schichtzulagen.schichtMonat.wert).toBe(50);
+      expect(by2026Feb.schichtzulagen.schichtMitBdZusatzMonat.wert).toBeNull();
+      expect(by2026Feb.schichtzulagen.wechselschichtMonat.wert).toBe(155);
+      expect(by2026Feb.zuschlaege.samstag.wert).toBeNull();
+
+      const by2026Dec = avrDiakonieFuerRegion("avr-bayern", "2026-12-31").daten;
+      expect(by2026Dec.arbeitszeit.wochenstundenVollzeit.wert).toBe(40);
+      expect(by2026Dec.arbeitszeit.stundenteiler.wert).toBe(173.92);
+      expect(by2026Dec.arbeitszeit.ausgleichszeitraum.wert).toBe("1_kalenderjahr");
+      expect(by2026Dec.arbeitszeit.freieSonntageProMonatSoll.wert).toBe(2);
+      expect(by2026Dec.arbeitszeit.ersatzruhetagFristWochen.wert).toBe(2);
+      expect(by2026Dec.ruhezeitUndPausen.ruhezeitStunden.wert).toBe(11);
+      expect(by2026Dec.nachtfenster.von.wert).toBe("21:00");
+      expect(by2026Dec.nachtfenster.bis.wert).toBe("06:00");
+      expect(by2026Dec.schichtzulagen.schichtMonat.wert).toBe(100);
+      expect(by2026Dec.schichtzulagen.schichtMitBdZusatzMonat.wert).toBe(30);
+      expect(by2026Dec.schichtzulagen.wechselschichtMonat.wert).toBe(250);
+      expect(by2026Dec.schichtzulagen.vertretungszuschlaege.wert).toMatchObject({ stufeI: 30, stufeII: 45, kurzfristigBis72h: 60 });
+      expect(by2026Dec.zuschlaege.ueberstunden.wert).toEqual({ "EG1-4": 30, "EG5-8": 25, EG9: 20, "EG10-14_EI-EIV": 15 });
+      expect(by2026Dec.zuschlaege.sonntag.wert).toEqual({ "EG1-4": 30, "EG5-14_EI-EIV": 25 });
+      expect(by2026Dec.zuschlaege.feiertagWerktag.wert).toBe(35);
+      expect(by2026Dec.zuschlaege.feiertagAmSonntag.wert).toBe(50);
+      expect(by2026Dec.zuschlaege.nacht.wert).toEqual({ "EG1-9": 25, "EG10-14": 20, mindestEurJeStunde: 3.5 });
+      expect(by2026Dec.zuschlaege.samstag.wert).toBeNull();
+      expect(by2026Dec.jahressonderzahlung.wert).toBe(85);
+      expect(by2026Dec.bereitschaftUndRufbereitschaft.stufenAllgemein.wert.map((s) => s.faktor)).toEqual([0.4, 0.5, 0.65, 0.8]);
+      expect(by2026Dec.bereitschaftUndRufbereitschaft.heimeTechnikSonstigeFaktor.wert).toBe(0.25);
+      expect(by2026Dec.bereitschaftUndRufbereitschaft.rufbereitschaftFaktor.wert).toBe(0.125);
+      expect(by2026Dec.urlaub.erholungsurlaub5TageWoche.wert).toBe(30);
+      expect(by2026Dec.urlaub.zusatzurlaubNachtStaffel.wert.stunden).toEqual([110, 220, 330, 450]);
+      expect(by2026Dec.offeneDokumente).toHaveLength(1);
+      expect(by2026Dec.offeneDokumente[0].url).toBe("https://ark-bayern.de/download/avr-bayern-stand-21-05-2026/?wpdmdl=6703");
+      expect(by2026Dec.offeneDokumente[0].wert).toBeNull();
+
+      const by2027Jan = avrDiakonieFuerRegion("avr-bayern", "2027-01-01").daten;
+      expect(by2027Jan.entgeltrunde.wert).toMatchObject({ linearProzent: 2.5, stufe6Ab: "2027-07-01" });
+      expect(by2027Jan.zuschlaege.samstag.wert).toBe(5);
+      expect(by2027Jan.anlage3Tabelle.wert.stufenBezeichnungen[5]).toBe("Sonderstufe");
+      expect(by2027Jan.anlage3Tabelle.wert.stufenlaufzeiten.stufe4Zu5Monate).toBe(84);
+
+      const by2027Jul = avrDiakonieFuerRegion("avr-bayern", "2027-07-01").daten;
+      expect(by2027Jul.anlage3Tabelle.wert.stufenBezeichnungen[5]).toBe("Stufe 6");
+      expect(by2027Jul.anlage3Tabelle.wert.stufenlaufzeiten).toMatchObject({ stufe4Zu5Monate: 72, stufe5Zu6Monate: 60 });
+
+      const by2028 = avrDiakonieFuerRegion("avr-bayern", "2028-01-01").daten;
+      expect(by2028.entgeltrunde.wert).toBeNull();
+      expect(by2028.anlage3Tabelle.wert).toBeNull();
+    });
+
     it("hält nicht zugängliche/unvollständige Regionalwerke strikt auf wert: null", () => {
-      for (const region of ["avr-bayern", "avr-mitteldeutschland"]) {
-        const d = avrDiakonieFuerRegion(region, AVR_QUELLEN_STAND).daten;
-        expect(d.gueltigkeit.epistemischerStatus).toBe("offen");
-        expect(d.arbeitszeit.wert).toBeNull();
-        expect(d.ruhezeitUndPausen.wert).toBeNull();
-        expect(d.nachtfenster.wert).toBeNull();
-        expect(d.zuschlaege.wert).toBeNull();
-        expect(d.schichtzulagen.wert).toBeNull();
-        expect(d.bereitschaftUndRufbereitschaft.wert).toBeNull();
-        expect(d.urlaub.wert).toBeNull();
-        expect(d.offeneDokumente.length).toBeGreaterThanOrEqual(1);
-      }
+      const d = avrDiakonieFuerRegion("avr-mitteldeutschland", AVR_QUELLEN_STAND).daten;
+      expect(d.gueltigkeit.epistemischerStatus).toBe("offen");
+      expect(d.arbeitszeit.wert).toBeNull();
+      expect(d.ruhezeitUndPausen.wert).toBeNull();
+      expect(d.nachtfenster.wert).toBeNull();
+      expect(d.zuschlaege.wert).toBeNull();
+      expect(d.schichtzulagen.wert).toBeNull();
+      expect(d.bereitschaftUndRufbereitschaft.wert).toBeNull();
+      expect(d.urlaub.wert).toBeNull();
+      expect(d.offeneDokumente.length).toBeGreaterThanOrEqual(1);
     });
 
     it("weist unbekannte Regionen, leere Eingaben, Prototype-Keys und ungültige Daten fail-closed ab", () => {
@@ -544,6 +620,28 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
         expect(rows).toHaveLength(4);
         for (const r of rows) {
           erwarteCent(r.erfahrungsstufe1, faktor, r.erfahrungsstufe2, `Baden ${datum} EG${r.eg}`);
+        }
+      }
+
+      // AVR-Bayern Anlage 3 (PDF S. 70–72): 2027-01-01 = 2026-01-01 * 1,025; Stundenentgelt = Monatsentgelt / 173,92 (40 * 4,348)
+      const by2026Rows = avrDiakonieFuerRegion("avr-bayern", "2026-01-01").daten.anlage3Tabelle.wert.zeilen;
+      const by2027Rows = avrDiakonieFuerRegion("avr-bayern", "2027-01-01").daten.anlage3Tabelle.wert.zeilen;
+      expect(by2026Rows).toHaveLength(13);
+      expect(by2027Rows).toHaveLength(13);
+      for (let i = 0; i < by2026Rows.length; i += 1) {
+        const r26 = by2026Rows[i];
+        const r27 = by2027Rows[i];
+        expect(r27.eg).toBe(r26.eg);
+        for (let s = 0; s < 6; s += 1) {
+          if (r26.monatsentgelt[s] === null) {
+            expect(r27.monatsentgelt[s]).toBeNull();
+            expect(r26.stundenentgelt[s]).toBeNull();
+            expect(r27.stundenentgelt[s]).toBeNull();
+            continue;
+          }
+          erwarteCent(r26.monatsentgelt[s], 102.5, r27.monatsentgelt[s], `Bayern ${r26.eg} S${s + 1} +2.5%`);
+          expect(Math.abs(Math.round(r26.stundenentgelt[s] * 100) - Math.round((r26.monatsentgelt[s] * 100) / 173.92))).toBeLessThanOrEqual(1);
+          expect(Math.abs(Math.round(r27.stundenentgelt[s] * 100) - Math.round((r27.monatsentgelt[s] * 100) / 173.92))).toBeLessThanOrEqual(1);
         }
       }
     });

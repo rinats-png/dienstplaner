@@ -499,6 +499,39 @@ const Q_DDN_EINIGUNG_20251203 = quelle({
   epistemischerStatus: "primaerquelle_teilweise",
 });
 
+const Q_AVR_BAYERN_2027 = quelle({
+  url: "https://ark-bayern.de/download/avr-bayern-stand-21-05-2026/?wpdmdl=6703",
+  herausgeber: "Diakonisches Werk Bayern / Arbeitsrechtliche Kommission Bayern (ARK Bayern)",
+  dokument: "AVR – Bayern, Arbeitsvertragsrichtlinien des Diakonischen Werkes Bayern (Stand vom 01. Januar 2027 — korrigierte Fassung)",
+  fundstelle: "Konsolidierte PDF-Ausgabe (218 S., PDF-1.6), §§ 16, 18, 19, 28, 29, 33, 36, 38, 39, 40, Anlage 3 (S. 70–72), Anlage 11 (S. 133–139); WP-Download-Manager-Slug lautet noch avr-bayern-stand-21-05-2026",
+  fassungStand: "2027-01-01",
+  gueltigAb: null,
+  gueltigBis: null,
+  epistemischerStatus: "primaerquelle_verifiziert",
+});
+
+const Q_ARKBY_20250723 = quelle({
+  url: "https://ark-bayern.de/2025/07/23/tarifrunde-2026/",
+  herausgeber: "Arbeitsrechtliche Kommission der Ev.-Luth. Kirche in Bayern (ARK Bayern)",
+  dokument: "ARK-Bayern-Pressemitteilung vom 23.07.2025 — Tarifrunde 2026 (Beschluss vom 22.07.2025)",
+  fundstelle: "Online-Mitteilung (+3 % mind. 110 € ab 01.01.2026 bis 31.12.2026, EG 2–3 +150 €; Schichtzulage ab 01.03.2026: 50→100 €, Wechselschicht: 155→250 €; JSZ 85 %)",
+  fassungStand: "2025-07-23",
+  gueltigAb: "2026-01-01",
+  gueltigBis: "2026-12-31",
+  epistemischerStatus: "primaerquelle_teilweise",
+});
+
+const Q_ARKBY_20260717 = quelle({
+  url: "https://ark-bayern.de/2026/07/17/gehaltserhoehung-diakonie-bayern/",
+  herausgeber: "Arbeitsrechtliche Kommission der Ev.-Luth. Kirche in Bayern (ARK Bayern)",
+  dokument: "ARK-Bayern-Pressemitteilung vom 17.07.2026 — Entgelterhöhung um 2,5 % ab 01.01.2027 (Beschluss vom 17.07.2026)",
+  fundstelle: "Online-Mitteilung (+2,5 % linear 01.01.–31.12.2027; Azubis/Praktikanten/Duale Stud. +75 €/Mo.; Stufe 6 ab 01.07.2027, Stufe 4→5: 84→72 Mo., Stufe 5→6: 60 Mo.; Samstagszuschlag 5 % ab 01.01.2027)",
+  fassungStand: "2026-07-17",
+  gueltigAb: "2027-01-01",
+  gueltigBis: "2027-12-31",
+  epistemischerStatus: "primaerquelle_teilweise",
+});
+
 /* ==========================================================================
    MVG.EKD REFERENZ (MITBESTIMMUNG BEI ARBEITSZEIT & DIENSTPLÄNEN)
    ========================================================================== */
@@ -741,6 +774,40 @@ const AVRHN_AERZTE_STUNDENENTGELT_20260101 = {
   "A 4": 47.64,
 };
 
+/** AVR-Bayern Anlage 3 — gültig ab 2026-01-01 (PDF Stand 01.01.2027 S. 70, Beschluss 22.07.2025; E 01 entfällt). */
+const AVR_BAYERN_ANLAGE3_20260101 = [
+  { eg: "E 02", monatsentgelt: [null, null, null, 2611.91, 2665.76, 2719.60], stundenentgelt: [null, null, null, 15.02, 15.33, 15.64] },
+  { eg: "E 03", monatsentgelt: [null, null, 2669.12, 2785.05, 2843.02, 2901.02], stundenentgelt: [null, null, 15.35, 16.01, 16.35, 16.68] },
+  { eg: "E 04", monatsentgelt: [null, 2854.06, 2976.58, 3101.99, 3164.70, 3227.41], stundenentgelt: [null, 16.41, 17.11, 17.84, 18.20, 18.56] },
+  { eg: "E 05", monatsentgelt: [null, 3057.69, 3193.98, 3330.26, 3398.37, 3466.51], stundenentgelt: [null, 17.58, 18.36, 19.15, 19.54, 19.93] },
+  { eg: "E 06", monatsentgelt: [3220.91, 3295.30, 3444.10, 3592.88, 3667.27, 3741.66], stundenentgelt: [18.52, 18.95, 19.80, 20.66, 21.09, 21.51] },
+  { eg: "E 07", monatsentgelt: [3487.58, 3569.19, 3732.38, 3899.14, 3983.20, 4067.24], stundenentgelt: [20.05, 20.52, 21.46, 22.42, 22.90, 23.39] },
+  { eg: "E 08", monatsentgelt: [3796.15, 3888.77, 4074.01, 4259.26, 4351.88, 4444.51], stundenentgelt: [21.83, 22.36, 23.42, 24.49, 25.02, 25.55] },
+  { eg: "E 09", monatsentgelt: [4163.40, 4265.95, 4471.03, 4676.15, 4778.70, 4881.23], stundenentgelt: [23.94, 24.53, 25.71, 26.89, 27.48, 28.07] },
+  { eg: "E 10", monatsentgelt: [4596.21, 4710.46, 4938.95, 5167.84, 5284.36, 5400.89], stundenentgelt: [26.43, 27.08, 28.40, 29.71, 30.38, 31.05] },
+  { eg: "E 11", monatsentgelt: [5103.46, 5233.11, 5494.12, 5755.16, 5885.68, 6016.18], stundenentgelt: [29.34, 30.09, 31.59, 33.09, 33.84, 34.59] },
+  { eg: "E 12", monatsentgelt: [5679.62, 5825.70, 6117.95, 6410.16, 6556.28, 6702.37], stundenentgelt: [32.66, 33.50, 35.18, 36.86, 37.70, 38.54] },
+  { eg: "E 13", monatsentgelt: [6382.40, 6547.49, 6877.69, 7207.91, 7373.01, 7538.11], stundenentgelt: [36.70, 37.65, 39.55, 41.44, 42.39, 43.34] },
+  { eg: "E 14", monatsentgelt: [7207.09, 7394.48, 7769.24, 8144.03, 8331.44, 8518.83], stundenentgelt: [41.44, 42.52, 44.67, 46.83, 47.90, 48.98] },
+];
+
+/** AVR-Bayern Anlage 3 — gültig ab 2027-01-01 (+2,5 % linear; identische Beträge ab 01.07.2027 mit Stufe 6; PDF S. 71–72, Beschluss 17.07.2026). */
+const AVR_BAYERN_ANLAGE3_20270101 = [
+  { eg: "E 02", monatsentgelt: [null, null, null, 2677.21, 2732.40, 2787.59], stundenentgelt: [null, null, null, 15.39, 15.71, 16.03] },
+  { eg: "E 03", monatsentgelt: [null, null, 2735.85, 2854.68, 2914.10, 2973.55], stundenentgelt: [null, null, 15.73, 16.41, 16.76, 17.10] },
+  { eg: "E 04", monatsentgelt: [null, 2925.41, 3050.99, 3179.54, 3243.82, 3308.10], stundenentgelt: [null, 16.82, 17.54, 18.28, 18.65, 19.02] },
+  { eg: "E 05", monatsentgelt: [null, 3134.13, 3273.83, 3413.52, 3483.33, 3553.17], stundenentgelt: [null, 18.02, 18.82, 19.63, 20.03, 20.43] },
+  { eg: "E 06", monatsentgelt: [3301.43, 3377.68, 3530.20, 3682.70, 3758.95, 3835.20], stundenentgelt: [18.98, 19.42, 20.30, 21.17, 21.61, 22.05] },
+  { eg: "E 07", monatsentgelt: [3574.77, 3658.42, 3825.69, 3996.62, 4082.78, 4168.92], stundenentgelt: [20.55, 21.04, 22.00, 22.98, 23.48, 23.97] },
+  { eg: "E 08", monatsentgelt: [3891.05, 3985.99, 4175.86, 4365.74, 4460.68, 4555.62], stundenentgelt: [22.37, 22.92, 24.01, 25.10, 25.65, 26.19] },
+  { eg: "E 09", monatsentgelt: [4267.49, 4372.60, 4582.81, 4793.05, 4898.17, 5003.26], stundenentgelt: [24.54, 25.14, 26.35, 27.56, 28.16, 28.77] },
+  { eg: "E 10", monatsentgelt: [4711.12, 4828.22, 5062.42, 5297.04, 5416.47, 5535.91], stundenentgelt: [27.09, 27.76, 29.11, 30.46, 31.14, 31.83] },
+  { eg: "E 11", monatsentgelt: [5231.05, 5363.94, 5631.47, 5899.04, 6032.82, 6166.58], stundenentgelt: [30.08, 30.84, 32.38, 33.92, 34.69, 35.46] },
+  { eg: "E 12", monatsentgelt: [5821.61, 5971.34, 6270.90, 6570.41, 6720.19, 6869.93], stundenentgelt: [33.47, 34.33, 36.06, 37.78, 38.64, 39.50] },
+  { eg: "E 13", monatsentgelt: [6541.96, 6711.18, 7049.63, 7388.11, 7557.34, 7726.56], stundenentgelt: [37.61, 38.59, 40.53, 42.48, 43.45, 44.43] },
+  { eg: "E 14", monatsentgelt: [7387.27, 7579.34, 7963.47, 8347.63, 8539.73, 8731.80], stundenentgelt: [42.48, 43.58, 45.79, 48.00, 49.10, 50.21] },
+];
+
 /* ==========================================================================
    OFFENE / NICHT ÖFFENTLICHE / 404-DOKUMENTE (EXAKT 6-FELD-METADATEN + null)
    ========================================================================== */
@@ -748,18 +815,19 @@ const AVRHN_AERZTE_STUNDENENTGELT_20260101 = {
 const OFFENE_DOKUMENTE = tiefFrieren([
   {
     // 6-Feld-Dokumentmetadaten:
-    dokument: "AVR-Bayern Onlineversion (vollständige konsolidierte Fassung inkl. § 39 & Anlagen)",
+    dokument: "AVR-Bayern — Anlage 3a Ärzte (Folgetabelle nach Stand 01.06.2026), Anlage 4 (Kinder- und Jugendhilfe-Anhang), Samstagszuschlag-Vorwert vor 01.01.2027 & Folgerunde ab 01.01.2028",
     herausgeber: "Diakonisches Werk Bayern / Arbeitsrechtliche Kommission Bayern (ARK Bayern)",
-    url: "https://www.diakonie-bayern.de/fileadmin/Bilder_Dateien/Mitarbeiten/AVR_Bayern_Onlineversion_03.11.2026.pdf",
-    fassungStand: "2026-11-03 (über URL referenziert, jedoch HTTP 404)",
+    url: "https://ark-bayern.de/download/avr-bayern-stand-21-05-2026/?wpdmdl=6703",
+    fassungStand: "2027-01-01",
     gueltigAb: null,
     gueltigBis: null,
     // Klassifizierung:
     region: "avr-bayern",
     epistemischerStatus: "offen",
-    zugang: "http_404",
+    zugang: "teilweise_offen",
+    p004Kategorie: "oeffentlich_recherchierbar",
     wert: null,
-    hinweis: "Direktlink lieferte am 2026-12-27 HTTP 404; Archivseite https://ark-bayern.de/beschluesse-avr-bayern-divo/ enthielt keinen direkten konsolidierten PDF-Abruf. Keine Werte aus Such-Snippets übernommen.",
+    hinweis: "§§ 16, 18, 19, 28, 29, 33, 36, 38, 39, 40, Anlage 3 (01.01.2026, 01.01.2027, 01.07.2027) und Anlage 11 sind aus der offiziellen korrigierten PDF-Ausgabe Stand 01.01.2027 (218 S., HTTP 200; WP-Download-Manager-Slug lautet noch avr-bayern-stand-21-05-2026) eingelesen. Offen bleiben Anlage 3a Ärzte (aktuell im PDF Stand 01.06.2026), Anlage 4 Anhang, § 39 Buchst. e Vorwert vor 01.01.2027 sowie die künftige Entgeltrunde ab 01.01.2028 (nicht_oeffentlich_tarif).",
   },
   {
     dokument: "AVR Diakonie Mitteldeutschland (konsolidierte PDF-Broschüre inkl. §§ 9–9j, 20, 20a, Anlage 8 & 9)",
@@ -771,6 +839,7 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     region: "avr-mitteldeutschland",
     epistemischerStatus: "offen",
     zugang: "verlagsurheberrecht",
+    p004Kategorie: "nicht_oeffentlich_tarif",
     wert: null,
     hinweis: "Öffentlich direkt verifiziert ist ausschließlich die Pressemitteilung vom 30.06.2025 (+3,0 % mind. 100 € ab 01.01.2026, +2,8 % ab 01.01.2027). Konsolidierter AVR-Text unterliegt Verlagsurheberrecht und ist nicht frei verlinkt.",
   },
@@ -784,6 +853,7 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     region: "avr-hn-hessen",
     epistemischerStatus: "offen",
     zugang: "teilweise_offen",
+    p004Kategorie: "nicht_oeffentlich_tarif",
     wert: null,
     hinweis: "Anlagen 2 & 2A (01.01.2026 bis mind. 30.06.2027) sowie § 30 Abs. 5 (Drs. 4/2025) sind vollständig verifiziert; Drs. 19/2026 (Anlage 1B/2B Pflege P3–P12) tritt erst mit der nächsten Entgelterhöhung, frühestens zum 01.07.2027, in Kraft.",
   },
@@ -797,6 +867,7 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     region: "avr-kw-hessen",
     epistemischerStatus: "offen",
     zugang: "teilweise_offen",
+    p004Kategorie: "nicht_oeffentlich_tarif",
     wert: null,
     hinweis: "Anlagen 2, 5, 8a, 9 und 10a (Drs. 5/2025, +4,0 % ab 01.01.2026 bis mind. 30.06.2027) sind verifiziert; Folgebeschlüsse nach 30.06.2027 liegen noch nicht vor.",
   },
@@ -810,6 +881,7 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     region: "avr-dwbo",
     epistemischerStatus: "offen",
     zugang: "teilweise_offen",
+    p004Kategorie: "nicht_oeffentlich_tarif",
     wert: null,
     hinweis: "Anlage 8 (Teile A & B inkl. 2027–2030 Staffeln) und Anlage 9 (01.01.2026–30.06.2027; West/Ost identisch) sind vollständig verifiziert; Anlage-9-Eurotabellen ab 01.07.2027 sind im Stand 2026-09-07 nicht enthalten.",
   },
@@ -823,8 +895,9 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     region: "bat-kf-rwl",
     epistemischerStatus: "offen",
     zugang: "teilweise_offen",
+    p004Kategorie: "nicht_oeffentlich_tarif",
     wert: null,
-    hinweis: "Anlage 5 (1100-5 ab 01.05.2026) und Anlage 6 (1100-6 inkl. KABl. 2026 I Nr. 34 S. 78–80 bis 2027) sind verifiziert; keine eigene Ruhezeitabweichung verifiziert (§ 5 ArbZG gilt); Folgeabschlüsse nach 31.03.2027 / 31.07.2027 offen.",
+    hinweis: "Anlage 4a (https://www.kirchenrecht-ekvw.de/document/7075, Ordnungsnr. 1100-4a, gültig ab 01.05.2026, ARR 28.05.2025), Anlage 5 (1100-5 ab 01.05.2026) und Anlage 6 (1100-6 inkl. KABl. 2026 I Nr. 34 S. 78–80 bis 2027) sind öffentlich HTTP 200 verifiziert; keine eigene Ruhezeitabweichung verifiziert (§ 5 ArbZG gilt); Folgeabschlüsse nach 31.03.2027 / 31.07.2027 offen.",
   },
   {
     dokument: "AR-AVR Baden — Detailabgleich übriger §§ 20, 20a, Anlage 8 sowie allgemeine Entgelttabelle Anlage 2",
@@ -836,6 +909,7 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     region: "avr-baden",
     epistemischerStatus: "offen",
     zugang: "teilweise_offen",
+    p004Kategorie: "regional_unterschiedlich",
     wert: null,
     hinweis: "Verifiziert sind § 9 Abs. 1, § 9a Abs. 3–4, § 15 Abs. 4a inkl. Ergänzungstabelle 59116.pdf (EG 1–4, 2026–2027), § 20a Buchst. d und § 28b (gestrichen seit 01.01.2022). Übrige Abweichungen und allgemeine Anlage-2-Tabellen bleiben null.",
   },
@@ -849,6 +923,7 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     region: "avr-wuerttemberg",
     epistemischerStatus: "offen",
     zugang: "teilweise_offen",
+    p004Kategorie: "oeffentlich_recherchierbar",
     wert: null,
     hinweis: "Verifiziert sind §§ 6 Abs. 1–2, 7 Abs. 5, 8 Abs. 1–6, 26 Abs. 1 (30 → 31 AT ab 2027) sowie BT-K § 46 Abs. 1. Gesamtstand-Datum, Entgeltrunde, Anlage G Euro-Beträge und BT-B Pflege bleiben null.",
   },
@@ -862,6 +937,7 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     region: "ktd-nord",
     epistemischerStatus: "offen",
     zugang: "teilweise_offen",
+    p004Kategorie: "oeffentlich_recherchierbar",
     wert: null,
     hinweis: "Konsolidierter Manteltext §§ 5–23 (ÄTV Nr. 33) ist vollständig verifiziert; Stundenentgelttabellen (S. 68–81), eine etwaige KTD-Ruhezeitabweichung sowie der § 19-Urlaubsvorwert vor 01.01.2027 bleiben null.",
   },
@@ -875,8 +951,9 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     region: "tv-dn-niedersachsen",
     epistemischerStatus: "offen",
     zugang: "teilweise_offen",
+    p004Kategorie: "oeffentlich_recherchierbar",
     wert: null,
-    hinweis: "12. ÄTV vom 02.12.2025 ist für Manteltext §§ 8–18, 32, Anlage IV A/B und Entgeltsteigerungen 2026/2027 vollständig verifiziert (PDF 12. ÄTV selbst ist ein Bild-Scan, genutzt wurde die durchgeschriebene Textfassung); Stundenentgelttabellen Teil B IV & etwaiger 13. ÄTV bleiben null.",
+    hinweis: "12. ÄTV vom 02.12.2025 ist für Manteltext §§ 8–18, 32, Anlage IV A/B und Entgeltsteigerungen 2026/2027 vollständig verifiziert (PDF 12. ÄTV selbst ist ein Bild-Scan, genutzt wurde die durchgeschriebene Textfassung); Stundenentgelttabellen Teil B IV (öffentlich im PDF) & etwaiger künftiger 13. ÄTV (nicht_oeffentlich_tarif) bleiben null.",
   },
 ]);
 
@@ -2134,6 +2211,196 @@ function baueTvDnNiedersachsen(stichtag) {
   };
 }
 
+function baueAvrBayern(stichtag) {
+  const entgeltrunde = stichtagAuswahl([
+    {
+      gueltigAb: "2026-01-01",
+      gueltigBis: "2026-12-31",
+      wert: { linearProzent: 3.0, mindestbetragEur: 110, eg2Bis3ErhoehungEur: 150, azubiEur: 75 },
+      quelle: Q_ARKBY_20250723,
+      hinweis: "ARK-Bayern-Beschluss vom 22.07.2025 (Pressemitteilung 23.07.2025): +3 % mind. 110 € ab 01.01.2026, Laufzeit bis 31.12.2026; EG 2–3 +150 €; EG 4–5 Zulage +50 € (Anlage 3b § 3); Azubis +75 €/Mo.",
+    },
+    {
+      gueltigAb: "2027-01-01",
+      gueltigBis: "2027-12-31",
+      wert: { linearProzent: 2.5, mindestbetragEur: null, azubiPraktikantDualEur: 75, stufe6Ab: "2027-07-01" },
+      quelle: Q_ARKBY_20260717,
+      hinweis: "ARK-Bayern-Beschluss vom 17.07.2026: +2,5 % linear 01.01.–31.12.2027; Azubis/Anerkennungspraktikanten/Duale Stud. +75 €/Mo.; ab 01.07.2027 Stufe 6 (Stufe 4→5: 84→72 Mo., Stufe 5→6: 60 Mo.).",
+    },
+  ], stichtag, "entgeltrunde", "Außerhalb der verifizierten AVR-Bayern-Entgeltrunden 2026–2027 (fail-closed null).");
+
+  const anlage3Tabelle = stichtagAuswahl([
+    {
+      gueltigAb: "2026-01-01",
+      gueltigBis: "2026-12-31",
+      wert: {
+        stufenBezeichnungen: ["Stufe 1", "Stufe 2", "Stufe 3", "Stufe 4", "Stufe 5", "Sonderstufe"],
+        stufenlaufzeiten: { stufe1Zu2Monate: 12, stufe2Zu3Monate: 24, stufe3Zu4Monate: 60, stufe4Zu5Monate: 84, sonderstufeGesamtMonate: 180 },
+        zeilen: AVR_BAYERN_ANLAGE3_20260101,
+      },
+      quelle: Q_AVR_BAYERN_2027,
+      hinweis: "Anlage 3 gültig ab 01.01.2026 (PDF S. 70, Beschluss 22.07.2025; E 01 entfällt; WP-Download-Manager-Slug lautet noch avr-bayern-stand-21-05-2026).",
+    },
+    {
+      gueltigAb: "2027-01-01",
+      gueltigBis: "2027-06-30",
+      wert: {
+        stufenBezeichnungen: ["Stufe 1", "Stufe 2", "Stufe 3", "Stufe 4", "Stufe 5", "Sonderstufe"],
+        stufenlaufzeiten: { stufe1Zu2Monate: 12, stufe2Zu3Monate: 24, stufe3Zu4Monate: 60, stufe4Zu5Monate: 84, sonderstufeGesamtMonate: 180 },
+        zeilen: AVR_BAYERN_ANLAGE3_20270101,
+      },
+      quelle: Q_AVR_BAYERN_2027,
+      hinweis: "Anlage 3 gültig ab 01.01.2027 (+2,5 % linear; PDF S. 71, Beschluss 17.07.2026; E 01 entfällt).",
+    },
+    {
+      gueltigAb: "2027-07-01",
+      gueltigBis: "2027-12-31",
+      wert: {
+        stufenBezeichnungen: ["Stufe 1", "Stufe 2", "Stufe 3", "Stufe 4", "Stufe 5", "Stufe 6"],
+        stufenlaufzeiten: { stufe1Zu2Monate: 12, stufe2Zu3Monate: 24, stufe3Zu4Monate: 60, stufe4Zu5Monate: 72, stufe5Zu6Monate: 60 },
+        zeilen: AVR_BAYERN_ANLAGE3_20270101,
+      },
+      quelle: Q_AVR_BAYERN_2027,
+      hinweis: "Anlage 3 gültig ab 01.07.2027 (identische Euro-Beträge wie 01.01.2027; Sonderstufe wird reguläre Stufe 6, Laufzeiten 72/60 Mo. gem. § 36 Abs. 3; PDF S. 32 & 72, Beschluss 17.07.2026).",
+    },
+  ], stichtag, "tabelle", "Anlage 3 außerhalb 2026-01-01..2027-12-31 in diesem Register nicht hinterlegt (fail-closed null).");
+
+  const freieSonntageProMonatSoll = stichtagAuswahl([
+    { gueltigAb: "2026-01-01", gueltigBis: null, wert: 2, quelle: Q_AVR_BAYERN_2027, hinweis: "§ 16 Abs. 5 Satz 5 AVR-Bayern (geändert ab 01.01.2026, Beschluss 22.07.2025; PDF S. 20)." },
+  ], stichtag, "sonntage_je_monat", "Vor 2026-01-01 wegen Änderungsfußnote § 16 Abs. 5 fail-closed null.");
+
+  const ersatzruhetagFristWochen = stichtagAuswahl([
+    { gueltigAb: "2026-01-01", gueltigBis: null, wert: 2, quelle: Q_AVR_BAYERN_2027, hinweis: "§ 16 Abs. 5 Satz 6 AVR-Bayern (innerhalb der folgenden zwei Wochen, außer Heim-/Internatsschulen; PDF S. 20–21)." },
+  ], stichtag, "wochen", "Vor 2026-01-01 wegen Änderungsfußnote § 16 Abs. 5 fail-closed null.");
+
+  const schichtMonat = stichtagAuswahl([
+    { gueltigAb: "2026-01-01", gueltigBis: "2026-02-28", wert: 50, quelle: Q_ARKBY_20250723, hinweis: "Vorwert bis 28.02.2026 laut ARK-Bayern-Pressemitteilung vom 23.07.2025 (Verdoppelung ab 01.03.2026 von 50 € auf 100 €)." },
+    { gueltigAb: "2026-03-01", gueltigBis: null, wert: 100, quelle: Q_AVR_BAYERN_2027, hinweis: "§ 38 Abs. 1 Satz 1 AVR-Bayern ab 01.03.2026 (≥ 25 % wechselnde Schichten bzw. geteilter Dienst; PDF S. 33–34)." },
+  ], stichtag, "eur_je_monat", "Vor 2026-01-01 nicht hinterlegt (fail-closed null).");
+
+  const schichtMitBdZusatzMonat = stichtagAuswahl([
+    { gueltigAb: "2026-03-01", gueltigBis: null, wert: 30, quelle: Q_AVR_BAYERN_2027, hinweis: "§ 38 Abs. 1 Satz 2 AVR-Bayern ab 01.03.2026 zusätzlich zur Schichtzulage bei BD nach § 16 Abs. 10 & Anlage 11 (PDF S. 34)." },
+  ], stichtag, "eur_je_monat", "Vor 2026-03-01 im PDF Stand 01.01.2027 nicht ausgewiesen (fail-closed null).");
+
+  const wechselschichtMonat = stichtagAuswahl([
+    { gueltigAb: "2026-01-01", gueltigBis: "2026-02-28", wert: 155, quelle: Q_ARKBY_20250723, hinweis: "Vorwert bis 28.02.2026 laut ARK-Bayern-Pressemitteilung vom 23.07.2025 (Erhöhung ab 01.03.2026 von 155 € auf 250 €)." },
+    { gueltigAb: "2026-03-01", gueltigBis: null, wert: 250, quelle: Q_AVR_BAYERN_2027, hinweis: "§ 38 Abs. 1a AVR-Bayern ab 01.03.2026 (Wechselschicht i. S. d. § 16 Abs. 12: ≥ 2 Nachtschichten/Mo.; PDF S. 21–22, 34)." },
+  ], stichtag, "eur_je_monat", "Vor 2026-01-01 nicht hinterlegt (fail-closed null).");
+
+  const ueberstunden = stichtagAuswahl([
+    { gueltigAb: "2026-01-01", gueltigBis: null, wert: { "EG1-4": 30, "EG5-8": 25, EG9: 20, "EG10-14_EI-EIV": 15 }, quelle: Q_AVR_BAYERN_2027, hinweis: "§ 39 Abs. 1 Buchst. a AVR-Bayern (PDF S. 34; Änderungsfußnoten 01.01.2026 / 01.01.2027)." },
+  ], stichtag, "prozent_staffel", "Vor 2026-01-01 wegen Änderungsfußnote § 39 fail-closed null.");
+
+  const sonntag = stichtagAuswahl([
+    { gueltigAb: "2026-01-01", gueltigBis: null, wert: { "EG1-4": 30, "EG5-14_EI-EIV": 25 }, quelle: Q_AVR_BAYERN_2027, hinweis: "§ 39 Abs. 1 Buchst. b AVR-Bayern (PDF S. 34)." },
+  ], stichtag, "prozent_staffel", "Vor 2026-01-01 wegen Änderungsfußnote § 39 fail-closed null.");
+
+  const feiertagWerktag = stichtagAuswahl([
+    { gueltigAb: "2026-01-01", gueltigBis: null, wert: 35, quelle: Q_AVR_BAYERN_2027, hinweis: "§ 39 Abs. 1 Buchst. c aa AVR-Bayern inkl. Ostersonntag und Pfingstsonntag (PDF S. 34)." },
+  ], stichtag, "prozent", "Vor 2026-01-01 wegen Änderungsfußnote § 39 fail-closed null.");
+
+  const feiertagAmSonntag = stichtagAuswahl([
+    { gueltigAb: "2026-01-01", gueltigBis: null, wert: 50, quelle: Q_AVR_BAYERN_2027, hinweis: "§ 39 Abs. 1 Buchst. c bb AVR-Bayern (PDF S. 34)." },
+  ], stichtag, "prozent", "Vor 2026-01-01 wegen Änderungsfußnote § 39 fail-closed null.");
+
+  const nacht = stichtagAuswahl([
+    { gueltigAb: "2026-01-01", gueltigBis: null, wert: { "EG1-9": 25, "EG10-14": 20, mindestEurJeStunde: 3.5 }, quelle: Q_AVR_BAYERN_2027, hinweis: "§ 39 Abs. 1 Buchst. d & Abs. 2 AVR-Bayern (21:00–06:00 Uhr; kein Bürodienst; Handwerksbetriebe 50 % hiervon; PDF S. 34)." },
+  ], stichtag, "prozent_staffel", "Vor 2026-01-01 wegen Änderungsfußnote § 39 fail-closed null.");
+
+  const samstag = stichtagAuswahl([
+    { gueltigAb: "2027-01-01", gueltigBis: null, wert: 5, quelle: Q_AVR_BAYERN_2027, hinweis: "§ 39 Abs. 1 Buchst. e AVR-Bayern (13:00–21:00 Uhr; ab 01.01.2027 lt. ARK-Bayern-Beschluss 17.07.2026 / Pressemitteilung 17.07.2026; PDF S. 34)." },
+  ], stichtag, "prozent", "Vor 2027-01-01 im PDF Stand 01.01.2027 nicht abgedruckt (Neuregelung auf 5 % erst ab 01.01.2027; fail-closed null).");
+
+  const jahressonderzahlung = stichtagAuswahl([
+    { gueltigAb: "2026-01-01", gueltigBis: null, wert: 85, quelle: Q_AVR_BAYERN_2027, hinweis: "§ 40 Abs. 2 AVR-Bayern ab 01.01.2026 (85 v. H. des Juli–September-Durchschnitts; Beschluss 22.07.2025; PDF S. 35)." },
+  ], stichtag, "prozent", "Vor 2026-01-01 wegen Änderungsfußnote § 40 fail-closed null.");
+
+  const vertretungszuschlaege = stichtagAuswahl([
+    {
+      gueltigAb: "2026-01-01",
+      gueltigBis: null,
+      wert: { stufeI: 30, stufeII: 45, kurzfristigBis72h: 60, maxProMonatSoll: 3, zeitfensterMaxStunden: 2 },
+      quelle: Q_AVR_BAYERN_2027,
+      hinweis: "Anlage 11 Abschnitt III §§ 1–3 (72-h-Frist ab 01.01.2026, Beschluss 22.07.2025; PDF S. 138–139).",
+    },
+  ], stichtag, "eur_je_dienst", "Vor 2026-01-01 wegen Inkrafttretensfußnote Anlage 11 III § 3 Abs. 2 fail-closed null.");
+
+  return {
+    region: "avr-bayern",
+    name: "AVR-Bayern (Diakonisches Werk Bayern / ARK Bayern)",
+    regelwerkTyp: "avr_regional_bayern",
+    anwendungsbereich: "Diakonische Einrichtungen im Bereich des Diakonischen Werkes Bayern (offizielle korrigierte PDF-Ausgabe Stand 01.01.2027, 218 S.; WP-Download-Manager-Slug lautet noch avr-bayern-stand-21-05-2026).",
+    gueltigkeit: {
+      stichtag,
+      primaerquelleStand: Q_AVR_BAYERN_2027.fassungStand,
+      epistemischerStatus: "primaerquelle_teilweise",
+    },
+    entgeltrunde,
+    anlage3Tabelle,
+    jahressonderzahlung,
+    arbeitszeit: {
+      wochenstundenVollzeit: wertEintrag(40, "stunden_je_woche", Q_AVR_BAYERN_2027, { gueltigAb: "2008-10-01", hinweis: "§ 16 Abs. 1 AVR-Bayern (Schulhausmeister 48 h/Wo.; Vollzeitkorridor per DV 38–42 h/Wo. gem. § 18 Abs. 1; PDF S. 20, 22)." }),
+      tagesstundenDurchschnitt: wertEintrag(8, "stunden_je_tag", Q_AVR_BAYERN_2027, { gueltigAb: "2008-10-01", hinweis: "§ 16 Abs. 2 AVR-Bayern (1/5 von 40 h; PDF S. 20)." }),
+      stundenteiler: wertEintrag(173.92, "stunden_je_monat", Q_AVR_BAYERN_2027, { hinweis: "§ 33 Abs. 5 Satz 3 AVR-Bayern (4,348 × 40 h; PDF S. 31)." }),
+      ausgleichszeitraum: wertEintrag("1_kalenderjahr", "zeitraum", Q_AVR_BAYERN_2027, { gueltigAb: "2008-10-01", hinweis: "§ 16 Abs. 1 Satz 5 & § 20 Abs. 2 AVR-Bayern (PDF S. 20, 22)." }),
+      freieSonntageProMonatSoll,
+      ersatzruhetagFristWochen,
+      dienstplanBekanntgabe: wertEintrag("15_des_vormonats", "frist", Q_AVR_BAYERN_2027, { gueltigAb: "2012-04-01", hinweis: "§ 16 Abs. 6a AVR-Bayern (Monatsplan: 15. des Vormonats; 4-Wochen-Plan: 2 Wochen vorher; PDF S. 21)." }),
+    },
+    ruhezeitUndPausen: {
+      ruhezeitStunden: wertEintrag(11, "stunden", Q_AVR_BAYERN_2027, { gueltigAb: "2017-05-01", hinweis: "§ 19 Abs. 1 AVR-Bayern verweist ausdrücklich auf § 5 ArbZG (mindestens 11 h; DV nach § 7 Abs. 1 Nr. 2/3, Abs. 2 Nr. 3 ArbZG zulässig; PDF S. 22)." }),
+      pausenRegel: wertEintrag("gesetzlich_arbzg_4", "verweis", Q_AVR_BAYERN_2027, { gueltigAb: "2017-05-01", hinweis: "§ 19 Abs. 1–3 AVR-Bayern (mindestens gem. § 4 ArbZG; Kurzpausen bezahlt, wenn Arbeitsplatz nicht verlassen werden kann; PDF S. 22)." }),
+    },
+    nachtfenster: {
+      von: wertEintrag("21:00", "uhrzeit", Q_AVR_BAYERN_2027, { hinweis: "§ 16 Abs. 9 AVR-Bayern (PDF S. 21)." }),
+      bis: wertEintrag("06:00", "uhrzeit", Q_AVR_BAYERN_2027),
+    },
+    zuschlaege: {
+      ueberstunden,
+      sonntag,
+      feiertagWerktag,
+      feiertagAmSonntag,
+      nacht,
+      samstag,
+    },
+    schichtzulagen: {
+      schichtMonat,
+      schichtMitBdZusatzMonat,
+      wechselschichtMonat,
+      vertretungszuschlaege,
+    },
+    bereitschaftUndRufbereitschaft: {
+      anlage: "Anlage 11 (Abschnitte I–III)",
+      stufenAllgemein: wertEintrag(
+        [
+          { stufe: "A", einsatzanteilVon: 0, einsatzanteilBis: 10, faktor: 0.40 },
+          { stufe: "B", einsatzanteilVon: 10, einsatzanteilBis: 25, faktor: 0.50 },
+          { stufe: "C", einsatzanteilVon: 25, einsatzanteilBis: 40, faktor: 0.65 },
+          { stufe: "D", einsatzanteilVon: 40, einsatzanteilBis: 49, faktor: 0.80 },
+        ],
+        "faktor_staffel",
+        Q_AVR_BAYERN_2027,
+        { gueltigAb: "2023-01-01", hinweis: "Anlage 11 Abschn. I § 2 Abs. 1 (PDF S. 134): Zuschlag ab 9. BD/Mo. +10 %, ab 13. BD/Mo. weitere +10 %; A→B bei > 3× nächtl. Einsatz 22–06 Uhr." },
+      ),
+      heimeTechnikSonstigeFaktor: wertEintrag(0.25, "faktor", Q_AVR_BAYERN_2027, { gueltigAb: "2023-01-01", hinweis: "Anlage 11 Abschn. I § 2 Abs. 1 UAbs. 4 (PDF S. 134): +15 % ab 9. BD/Mo." }),
+      maxBdProJahr: wertEintrag({ standard: 65, mitDv: 96, antrittspraemieAb66Eur: 18 }, "objekt", Q_AVR_BAYERN_2027, { gueltigAb: "2024-03-01", hinweis: "Anlage 11 Abschn. I § 1 Abs. 3 (PDF S. 133; Teilzeit anteilig gerundet seit 01.03.2024)." }),
+      freizeitausgleichMonate: wertEintrag(6, "monate", Q_AVR_BAYERN_2027, { gueltigAb: "2023-01-01", hinweis: "Anlage 11 Abschn. I § 3 Abs. 2 (PDF S. 134)." }),
+      maxDienststunden: wertEintrag({ standard: 16, pflegeBetreuungDv: 24, optOutWochenSchnittMax: 58 }, "objekt", Q_AVR_BAYERN_2027, { gueltigAb: "2023-01-01", hinweis: "Anlage 11 Abschn. I §§ 4–6 (PDF S. 135–136)." }),
+      rufbereitschaftFaktor: wertEintrag(0.125, "faktor", Q_AVR_BAYERN_2027, { gueltigAb: "2023-01-01", hinweis: "Anlage 11 Abschn. II §§ 1–3 (PDF S. 137–138): 12,5 %, 3 h Garantie außerhalb, max. 12/Mo., Ruhezeitkürzung ≤ ½ binnen 12 Mo." }),
+    },
+    urlaub: {
+      erholungsurlaub5TageWoche: wertEintrag(30, "arbeitstage_je_jahr", Q_AVR_BAYERN_2027, { gueltigAb: "2013-01-01", hinweis: "§ 28 Abs. 2 AVR-Bayern (Übertragung bis 30.04. gem. Abs. 5; PDF S. 28)." }),
+      zusatzurlaubNachtStaffel: wertEintrag(
+        { stunden: [110, 220, 330, 450], tage: [1, 2, 3, 4], bdNachtFaktor: 0.5, rufbereitschaftBeruecksichtigt: false },
+        "objekt",
+        Q_AVR_BAYERN_2027,
+        { gueltigAb: "2010-01-01", hinweis: "§ 29 Abs. 1–2 AVR-Bayern (Vorjahresbemessung; PDF S. 28–29)." },
+      ),
+    },
+    mvgEkd: AVR_MVG_EKD_REFERENZ,
+  };
+}
+
 function baueAvrMitteldeutschland(stichtag) {
   const entgeltrunde = stichtagAuswahl([
     { gueltigAb: "2026-01-01", gueltigBis: "2026-12-31", wert: { linearProzent: 3.0, mindestbetragEur: 100 }, quelle: Q_MD_PRESSE_20250630, hinweis: "Pressemitteilung 30.06.2025 (~35.000 Mitarbeitende); Azubis +3,0 % mind. 50 €." },
@@ -2162,29 +2429,6 @@ function baueAvrMitteldeutschland(stichtag) {
   };
 }
 
-function baueOffeneRegion(region, name, anwendungsbereich, stichtag, grund) {
-  return {
-    region,
-    name,
-    regelwerkTyp: "avr_regional_offen",
-    anwendungsbereich,
-    gueltigkeit: {
-      stichtag,
-      primaerquelleStand: null,
-      epistemischerStatus: "offen",
-    },
-    entgeltrunde: offenerWert("entgeltrunde", grund),
-    arbeitszeit: offenerWert("objekt", grund),
-    ruhezeitUndPausen: offenerWert("objekt", grund),
-    nachtfenster: offenerWert("objekt", grund),
-    zuschlaege: offenerWert("objekt", grund),
-    schichtzulagen: offenerWert("objekt", grund),
-    bereitschaftUndRufbereitschaft: offenerWert("objekt", grund),
-    urlaub: offenerWert("objekt", grund),
-    mvgEkd: AVR_MVG_EKD_REFERENZ,
-  };
-}
-
 /* ==========================================================================
    REGIONS-REGISTRY & ALIASE
    ========================================================================== */
@@ -2200,13 +2444,7 @@ const REGION_BAUER = Object.freeze({
   "avr-hn-hessen": baueAvrHnHessen,
   "ktd-nord": baueKtdNord,
   "tv-dn-niedersachsen": baueTvDnNiedersachsen,
-  "avr-bayern": (stichtag) => baueOffeneRegion(
-    "avr-bayern",
-    "AVR-Bayern (Diakonisches Werk Bayern / ARK Bayern)",
-    "Diakonische Einrichtungen in Bayern (Online-PDF unter verlinkter URL lieferte HTTP 404).",
-    stichtag,
-    "AVR_Bayern_Onlineversion_03.11.2026.pdf lieferte am 2026-12-27 HTTP 404; keine Werte aus Such-Snippets übernommen; siehe avrOffeneDokumente().",
-  ),
+  "avr-bayern": baueAvrBayern,
   "avr-mitteldeutschland": baueAvrMitteldeutschland,
 });
 

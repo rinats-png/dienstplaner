@@ -1279,9 +1279,11 @@ function AppInnen() {
   }, []);
   const ref = useRef(null); const erst = useRef(true); const verlauf = useRef([]);
 
+  const kmdAktivRef = useRef(false);
+  kmdAktivRef.current = false;
   useEffect(() => {
     const f = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setKmd((x) => !x); }
+      if ((e.ctrlKey || e.metaKey) && String(e.key || "").toLowerCase() === "k" && kmdAktivRef.current) { e.preventDefault(); setKmd((x) => !x); }
       /* WP-21: Escape schliesst die geoeffnete Seitenleiste (Telefon, Tablet); bei geschlossener ist es ein No-op. */
       if (e.key === "Escape") setSeiteOffen(false);
     };
@@ -2079,6 +2081,7 @@ function AppInnen() {
   const nurMitarbeiter = !istBetreiber && sitz.person.rolle === "mitarbeiter"
     && sitz.person.imSchichtdienst !== false;
   const zeigeMobil = nurMitarbeiter && !rechnerAnsicht;
+  kmdAktivRef.current = !istBetreiber && !zeigeMobil;
 
   const dialogBlock = (<>
     {verfDlg && <Verfuegbarkeit sitz={sitz} akt={akt} personId={verfDlg} onClose={() => setVerfDlg(null)} />}

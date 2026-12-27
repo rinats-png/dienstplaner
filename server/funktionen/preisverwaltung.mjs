@@ -44,6 +44,8 @@ import {
   datumGueltig,
   preisversion,
   preisversionBekannt,
+  preisversionImMonat,
+  tarifImMonat,
 } from "../lib/preise.mjs";
 import { mitarbeiterZaehlen } from "../lib/mitarbeiter-zaehlung.mjs";
 import {
@@ -763,11 +765,16 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
         } catch {
           return fehler(503, "WACHSTUMSSCHUTZ_NICHT_LESBAR", "Wachstumsschutzdaten derzeit nicht lesbar.");
         }
+        const monat = heute.slice(0, 7);
         const mz = Array.isArray(eigen.personen) ? mitarbeiterZaehlen(eigen, heute) : { aktiveGesamt: 0 };
-        const effVer = typeof eigen.preisversion === "string" && preisversionBekannt(eigen.preisversion)
-          ? eigen.preisversion
+        const rohVer = preisversionImMonat(eigen, monat);
+        const effVer = typeof rohVer === "string" && preisversionBekannt(rohVer)
+          ? rohVer
           : AKTUELLE_PREISVERSION;
-        const evalTarif = preisversion(effVer).tarife.some((t) => t.id === eigen.tarif) ? eigen.tarif : "basis";
+        const rohTarif = tarifImMonat(eigen, monat);
+        const evalTarif = typeof rohTarif === "string" && preisversion(effVer).tarife.some((t) => t.id === rohTarif)
+          ? rohTarif
+          : "basis";
         let erg;
         try {
           erg = await evaluierenUndPersistieren(s.bestand, eigen.id, effVer, evalTarif, mz, zustandDoc);
@@ -783,7 +790,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
             raum: s.bestand,
             mandantId: eigen.id,
             name: eigen.name || eigen.id,
-            tarif: eigen.tarif || "basis",
+            tarif: rohTarif || eigen.tarif || "basis",
             preisversion: effVer,
             bewertung: erg.bewertung,
             anzeige: wachstumsschutzAnzeige(erg.bewertung),
@@ -802,9 +809,14 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
           nichtPruefbar.push({ raum: m.raum, mandantId: m.id, grund: "Wachstumsschutzdaten derzeit nicht lesbar." });
           continue;
         }
+        const monat = heute.slice(0, 7);
         const mz = Array.isArray(m.mandant.personen) ? mitarbeiterZaehlen(m.mandant, heute) : { aktiveGesamt: 0 };
-        const effVer = preisversionBekannt(m.preisversion) ? m.preisversion : AKTUELLE_PREISVERSION;
-        const evalTarif = preisversion(effVer).tarife.some((t) => t.id === m.tarif) ? m.tarif : "basis";
+        const rohVer = preisversionImMonat(m.mandant, monat);
+        const effVer = typeof rohVer === "string" && preisversionBekannt(rohVer) ? rohVer : AKTUELLE_PREISVERSION;
+        const rohTarif = tarifImMonat(m.mandant, monat);
+        const evalTarif = typeof rohTarif === "string" && preisversion(effVer).tarife.some((t) => t.id === rohTarif)
+          ? rohTarif
+          : "basis";
         let erg;
         try {
           erg = await evaluierenUndPersistieren(m.raum, m.id, effVer, evalTarif, mz, zustandDoc);
@@ -820,8 +832,8 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
           raum: m.raum,
           mandantId: m.id,
           name: m.name,
-          tarif: m.tarif,
-          preisversion: m.preisversion,
+          tarif: rohTarif || m.tarif,
+          preisversion: effVer,
           bewertung: erg.bewertung,
           anzeige: wachstumsschutzAnzeige(erg.bewertung),
           override: erg.doc && erg.doc.override ? erg.doc.override : null,

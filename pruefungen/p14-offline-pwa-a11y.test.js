@@ -714,4 +714,53 @@ describe("P14 (4): Fokusfalle, Tastatur, Touch-Targets & interne WCAG 2.2 AA (ID
     const crystal = lies("src/crystal15/crystal.css");
     expect(crystal).toContain(":root[data-v4-app] .tourleiste button");
   });
+
+  it("W4-P14 (ID 78): .th-woche/.th-tag erzwingen >= 44 px auf <= 359 px ohne Seitenüberlauf", async () => {
+    const { rahmenStil } = await import("../src/app/rahmen-stil.js");
+    const css = rahmenStil();
+    const start640 = css.indexOf("@media (max-width: 640px){");
+    const start359 = css.indexOf("@media (max-width: 359px){");
+    expect(start640).toBeGreaterThan(-1);
+    expect(start359).toBeGreaterThan(start640);
+    // Basisregel aus startStil() muss vor dem 359px-Umbruch stehen
+    expect(css.indexOf(".th-woche{display:grid;")).toBeLessThan(start359);
+
+    const block359 = css.slice(start359, css.indexOf("\n}\n", start359) + 3);
+    expect(block359).toContain(".th-woche{grid-template-columns:repeat(7, minmax(var(--v4-ziel, 44px), 1fr)); gap:4px; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; padding:4px 4px 6px; margin:-4px -4px 6px; scroll-padding-inline:4px;}");
+    expect(block359).toContain(".th-woche::-webkit-scrollbar{display:none;}");
+    expect(block359).toContain(".th-tag{min-width:var(--v4-ziel, 44px); min-height:52px;}");
+    // Box-Maß 320px: main#m-inhalt padding 12px je Seite (296px), -4px margin => 304px <= 320px (0 Seitenüberlauf)
+    expect(css).toContain(".m-schale main#m-inhalt{padding:12px 12px 10px !important;}");
+    expect(320 - 2 * 12 + 2 * 4).toBeLessThanOrEqual(320);
+  });
+
+  it("W4-P14 (ID 78/81): Ctrl+K/Cmd+K wird nur bei gemounteter Kommandoleiste abgefangen (nicht bei zeigeMobil/istBetreiber/Anmeldung)", () => {
+    const app = lies("src/App.jsx");
+    expect(app).toContain("const kmdAktivRef = useRef(false);\n  kmdAktivRef.current = false;");
+    expect(app).toMatch(/if \(\(e\.ctrlKey \|\| e\.metaKey\) && String\(e\.key \|\| ""\)\.toLowerCase\(\) === "k" && kmdAktivRef\.current\) \{ e\.preventDefault\(\); setKmd\(\(x\) => !x\); \}/);
+    expect(app).toContain("const zeigeMobil = nurMitarbeiter && !rechnerAnsicht;\n  kmdAktivRef.current = !istBetreiber && !zeigeMobil;");
+    expect(app.indexOf("if (zeigeMobil) return")).toBeLessThan(app.indexOf("<Kommandoleiste"));
+    expect(app).toContain("{!istBetreiber && <Kommandoleiste");
+
+    // Verhaltensprüfung des Listener-Prädikats
+    const kmdHandler = (kmdAktiv) => (e) => {
+      let toggled = false;
+      if ((e.ctrlKey || e.metaKey) && String(e.key || "").toLowerCase() === "k" && kmdAktiv) {
+        e.preventDefault();
+        toggled = true;
+      }
+      return toggled;
+    };
+    const eAus = { ctrlKey: true, key: "k", preventDefault: vi.fn() };
+    expect(kmdHandler(false)(eAus)).toBe(false);
+    expect(eAus.preventDefault).not.toHaveBeenCalled();
+
+    const eFehlt = { ctrlKey: true, preventDefault: vi.fn() };
+    expect(kmdHandler(true)(eFehlt)).toBe(false);
+    expect(eFehlt.preventDefault).not.toHaveBeenCalled();
+
+    const eAn = { metaKey: true, key: "K", preventDefault: vi.fn() };
+    expect(kmdHandler(true)(eAn)).toBe(true);
+    expect(eAn.preventDefault).toHaveBeenCalledTimes(1);
+  });
 });

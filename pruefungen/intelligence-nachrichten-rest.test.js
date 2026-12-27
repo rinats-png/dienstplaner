@@ -6,7 +6,7 @@
    aus einem geschlossenen, vorformulierten Katalog (kein Modell), Stichworte und Fremdsprache über das Gateway nur mit Prüfung der Ausgabe.
    ========================================================================== */
 import { describe, it, expect, vi } from "vitest";
-import { nachrichtenEntwurf, NACHRICHTEN_VORLAGEN, F5_GRENZEN, F5_GRUENDE, F5_STICHWORTE, NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS, UEBERSETZUNG_MODELL_HINWEIS }
+import { nachrichtenEntwurf, NACHRICHTEN_VORLAGEN, F5_GRENZEN, F5_GRUENDE, F5_STICHWORTE, NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS, UEBERSETZUNG_MODELL_HINWEIS, UEBERSETZUNG_NICHT_VERFUEGBAR_HINWEIS }
   from "../server/lib/intelligence/funktionen/nachrichten-werkstatt.mjs";
 import { betrieb, bestand, S } from "./intelligence-gateway-fixture.mjs";
 
@@ -211,7 +211,8 @@ describe("Stichworte in Fremdsprache: nur über das Gateway, sonst deutscher Tex
     const r = await ruf(FREI);
     expect(r.entwurf.text).toBe("Guten Tag, ein Hinweis der Planung: Teamsitzung am Freitag im Gruppenraum, Beginn 15 Uhr. Vielen Dank.");
     expect(r.sprache).toBe("pl");
-    expect(r.uebersetzung).toEqual({ status: "nicht_verfuegbar", geprueft: false, hinweis: UEBERSETZUNG_HINWEIS });
+    expect(r.uebersetzung).toEqual({ status: "nicht_verfuegbar", geprueft: false, hinweis: UEBERSETZUNG_NICHT_VERFUEGBAR_HINWEIS });
+    expect(r.uebersetzung.hinweis).not.toContain("vorformuliert");
     expect(r.original).toBeUndefined();
   });
   it("mit Gateway: übersetzter Text wird übernommen, deutsche Fassung daneben, als nicht geprüft gekennzeichnet", async () => {

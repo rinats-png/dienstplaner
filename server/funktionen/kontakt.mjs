@@ -1,4 +1,4 @@
-import { bremse, gesamtGrenze, kennung, protokoll } from "../lib/schutz.mjs";
+import { bremse, gesamtGrenze, eigeneVermerkeZuruecknehmen, kennung, protokoll } from "../lib/schutz.mjs";
 import { sendeMail } from "../lib/post.mjs";
 import { mailBrauchbar } from "../lib/adressen.mjs";
 import { zuTief } from "../lib/rumpftiefe.mjs";
@@ -131,6 +131,11 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
     if (pfad === "/api/kontakt/quittung") {
       /* Eigener, fail-closed Zähler (`kontakt-quittung`: 30 / 10 Min.), getrennt von `kontakt` (5/h) und `verifizieren`. */
       const bq = await bremse("kontakt-quittung", k, null, { nurHerkunft: true });
+      if (bq.fehler) {
+        await eigeneVermerkeZuruecknehmen(bq);
+        await protokoll("kontakt", k, "fehler", "Quittungsbremse nicht prüfbar");
+        return antwort({ ok: false, consumed: false, fehler: "ausgelastet", hinweis: HINWEIS_AUSGELASTET }, 503, origin);
+      }
       if (!bq.frei) {
         await protokoll("kontakt", k, "gebremst", bq.grund);
         const wartet = Number(bq.wartet) || 60;
@@ -152,6 +157,11 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
     /* Je Herkunft zählt jede POST-Anfrage (auch 415/400/413 und verworfene). Die Gesamtgrenze (WEITERE.kontakt) zählt
        erst unten, nach Marke, Honigtopf und Eingabeprüfung (Review W13, M-1). */
     const b = await bremse("kontakt", k, null, { nurHerkunft: true });
+    if (b.fehler) {
+      await eigeneVermerkeZuruecknehmen(b);
+      await protokoll("kontakt", k, "fehler", "Bremse nicht prüfbar");
+      return antwort({ ok: false, fehler: "ausgelastet", hinweis: HINWEIS_AUSGELASTET }, 503, origin);
+    }
     if (!b.frei) {
       await protokoll("kontakt", k, "gebremst", b.grund);
       const wartet = Number(b.wartet) || 60;

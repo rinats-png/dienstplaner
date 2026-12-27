@@ -144,6 +144,7 @@ export async function personalansatzBehandeln(req, an = personalansatzSchalterAn
   if (!herkunftErlaubt(req)) return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
 
   try {
+    const sitzungsToken = merkmalAus(req);
     const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
     /* BE-E7b: Löschbuch-Freigabe des Raums, bevor der Raum gelesen wird (Schalter aus: kein Lesen, null). */
@@ -156,7 +157,7 @@ export async function personalansatzBehandeln(req, an = personalansatzSchalterAn
     const bestand = gelesen && gelesen.bestand;
     const rolleWirksam = wirksameRolle(s, bestand);
     if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
-      await sitzungBeenden(merkmalAus(req));
+      await sitzungBeenden(sitzungsToken);
       return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
     }
     if (!ROLLEN_SET.has(rolleWirksam)) return antwort({ fehler: "Keine Berechtigung." }, 403);
@@ -240,24 +241,43 @@ export async function personalansatzBehandeln(req, an = personalansatzSchalterAn
       if (!parameter) return antwort({ fehler: "Ungültig.", text: "Die Szenario-Parameter liegen außerhalb der zulässigen Grenzen." }, 400);
     }
 
-    const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
-    const sichtBestand = bestandFuerRolle(bestand, sitzung);
+    /* Nach asynchronen Schritten (Bremse, req.text, Parsing) Raumtor, Bestand, Pflicht-2FA, Rolle, Notschalter, Betriebssteuerung und Tarif erneut prüfen (fail-closed). */
+    const vorTor = await sitzungsRaumTor(store(), s);
+    if (vorTor) return vorTor;
+    const vorGelesen = await bestandLesenStreng(store(), s.bestand);
+    const vorBestand = vorGelesen && vorGelesen.bestand;
+    const vorRolle = wirksameRolle(s, vorBestand);
+    if (rollenSitzungOhneFaktor(s, vorRolle)) {
+      await sitzungBeenden(sitzungsToken);
+      return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+    }
+    if (!ROLLEN_SET.has(vorRolle) || !rolleDarf(funktionEintrag(funktion), vorRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+    const vorMandant = eigenerMandant(vorBestand, s);
+    if (!vorMandant) return antwort({ fehler: "Keine Berechtigung." }, 403);
+    if (kiNotschalterGreift(s.bestand, vorMandant.id) || kiBetriebsEntscheidung(vorMandant.einstellungen, funktion) !== "OK") {
+      return antwort({ fehler: "Gibt es nicht." }, 404);
+    }
+    const vorHeuteTag = betriebstag(new Date());
+    if (!personalansatzImTarif(vorMandant, vorHeuteTag)) return tarifAbweisung();
+
+    const sitzung = { ...s, rolle: vorRolle, person: String(s.person) };
+    const sichtBestand = bestandFuerRolle(vorBestand, sitzung);
     if (!sichtBestand || !Array.isArray(sichtBestand.mandanten) || sichtBestand.mandanten.length !== 1
-      || String(sichtBestand.mandanten[0]?.id) !== String(mandant.id)) {
+      || String(sichtBestand.mandanten[0]?.id) !== String(vorMandant.id)) {
       return antwort({ fehler: "Keine Berechtigung." }, 403);
     }
     const sicht = sichtBestand.mandanten[0];
     const zeitraum = { von, bis: addDays(von, tage - 1) };
 
-    const dispatcher = waehleDispatcher(optionen, mandant);
+    const dispatcher = waehleDispatcher(optionen, vorMandant);
     const ergebnis = await personalansatzMitDispatcher({
       dispatcher,
       sitzung,
       funktion: /** @type {"F10" | "F14"} */ (funktion),
       sicht,
-      rohMandant: mandant,
+      rohMandant: vorMandant,
       zeitraum,
-      heute: heuteTag,
+      heute: vorHeuteTag,
       ...(funktion === "F14" ? { parameter } : {}),
       imTarif: true,
     });
@@ -268,13 +288,17 @@ export async function personalansatzBehandeln(req, an = personalansatzSchalterAn
       return antwort({ ok: false, fehler: "Ungültige Eingabedaten." }, 400);
     }
     const kiGestuetzt = Boolean(ergebnis.zusammenfassung && ergebnis.zusammenfassung.verfuegbar === true);
-    /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter, Betriebssteuerung, Tarif und Credits erneut prüfen (fail-closed). */
+    /* Nach optionalem KI-Aufruf Raumtor, Pflicht-2FA, Rolle, Notschalter, Betriebssteuerung, Tarif und Credits erneut prüfen (fail-closed). */
     if (kiGestuetzt) {
       const nachTor = await sitzungsRaumTor(store(), s);
       if (nachTor) return nachTor;
       const nachGelesen = await bestandLesenStreng(store(), s.bestand);
       const nachBestand = nachGelesen && nachGelesen.bestand;
       const nachRolle = wirksameRolle(s, nachBestand);
+      if (rollenSitzungOhneFaktor(s, nachRolle)) {
+        await sitzungBeenden(sitzungsToken);
+        return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+      }
       if (!ROLLEN_SET.has(nachRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
       const nachMandant = eigenerMandant(nachBestand, s);
       const nachOk = !!nachMandant && !kiNotschalterGreift(s.bestand, nachMandant.id)
