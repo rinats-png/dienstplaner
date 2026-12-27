@@ -304,8 +304,11 @@ describe("W22 — 70 & 72: Vorschau-Datenschutzlauf & 30d-Einrichtungsaufbewahru
       modus: "vorschau",
       loeschwirkungFreigegeben: false,
       fristTage: 30,
+      erinnerungVorherTage: 7,
       geprueft: 2,
       kandidaten: [id31],
+      offeneKandidaten: [],
+      erinnerungen: [],
       geloescht: 0,
     });
     expect((await store.get(`einrichtungszugriff:${id31}`, { type: "json" })).personal).toHaveLength(1);

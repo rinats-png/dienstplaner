@@ -366,7 +366,7 @@ export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Dat
     } catch (e) {
       vermerk.fehler.push({ raum: null, grund: `Änderungsstände: ${String(e && e.message || e).slice(0, 120)}` });
     }
-    /* W20: 30-Tage-Aufbewahrungsprüfung für beendete Einrichtungsvorgänge (Vorschaumodus solange LOESCHWIRKUNG_FREIGEGEBEN=false). */
+    /* W20/P12: 30-Tage-Aufbewahrungsprüfung für beendete Vorgänge & offene Entwürfe (7d-Erinnerung; Vorschaumodus solange LOESCHWIRKUNG_FREIGEGEBEN=false). */
     try {
       const { einrichtungsAufbewahrungPruefen } = await import("../funktionen/einrichtungszugriff.mjs");
       const ez = await einrichtungsAufbewahrungPruefen(store, { ms: t });
@@ -375,10 +375,15 @@ export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Dat
         loeschwirkungFreigegeben: ez.loeschwirkungFreigegeben,
         geprueft: ez.geprueft,
         kandidaten: ez.kandidaten.length,
+        offeneKandidaten: Array.isArray(ez.offeneKandidaten) ? ez.offeneKandidaten.length : 0,
+        erinnerungen: Array.isArray(ez.erinnerungen) ? ez.erinnerungen.length : 0,
         geloescht: ez.geloescht,
       };
       if (ez.geloescht > 0) await protokoll("loeschlauf", "system", "erfolg", `Einrichtungszugriffe: ${ez.geloescht} bereinigt`);
       else if (ez.kandidaten.length > 0) await protokoll("loeschlauf", "system", "vorschau", `Einrichtungszugriffe: ${ez.kandidaten.length} Kandidaten zur Bereinigung (${ez.modus})`);
+      if (vermerk.einrichtungszugriff.erinnerungen > 0) {
+        await protokoll("loeschlauf", "system", "vorschau", `Einrichtungsentwürfe: ${vermerk.einrichtungszugriff.erinnerungen} 7-Tage-Erinnerung(en) vorgemerkt`);
+      }
     } catch (e) {
       vermerk.fehler.push({ raum: null, grund: `Einrichtungszugriffe: ${String(e && e.message || e).slice(0, 120)}` });
     }

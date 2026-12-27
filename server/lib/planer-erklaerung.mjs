@@ -2,11 +2,16 @@
    F13 PLANVORSCHLAG — ERKLÄRTEXT ZUM ERFÜLLUNGSBERICHT (WP-I34)
 
    Feste Sätze mit den Zählwerten des geprüften Berichts (server/lib/engine/erfuellungsbericht.mjs). Kein Modell, keine Person,
-   kein Name, kein Freitext. Vorgabe AUS (produktiv erst nach der externen Einordnung nach der KI-Verordnung, E-17).
+   kein Name, kein Freitext. `PLANERTEXT_AN = true` öffnet das F13-Funktions-/E-17-Gate (analog GUTACHTEN_AN, 17.12.2026):
+   Der deterministische Pfad ist sofort nutzbar und geschützt durch Rolle (leitung/planer), Mandantenbindung, 2FA,
+   kiBetriebsEntscheidung("F13"), BR-Pause und kiNotschalterGreift. Ein Live-LLM-Aufruf wird durch `PLANERTEXT_AN` allein NICHT
+   ausgelöst, sondern bleibt strikt getrennt hinter `CENTRIC_KI_ANBIETER_LIVE=ja` + vollständigen W112-B-Gates +
+   `CENTRIC_KI_MODUS=an` + Betriebssteuerung (`F13`) + Credits gesperrt. Alle Gesetzesaussagen tragen stets „rechtlich nicht geprüft“;
+   die persönliche Betreiberbewertung (EU-KI-VO / Art. 22 DSGVO) vor produktivem Live-LLM-Einsatz mit echten Beschäftigtendaten bleibt offen.
    ========================================================================== */
 
-/** Harte Konstante, nicht über die Umgebung schaltbar. */
-export const PLANERTEXT_AN = /** @type {boolean} */ (false);
+/** Harte Konstante, nicht über die Umgebung schaltbar (öffnet das F13-Funktions-/E-17-Gate; Notschalter über CENTRIC_KI_NOTSCHALTER). */
+export const PLANERTEXT_AN = /** @type {boolean} */ (true);
 
 const NAME = Object.freeze({ gesetz: "Gesetzliche Regeln", qualifikation: "Qualifikation", besetzung: "Besetzung", muss: "Muss-Vorgaben",
   soll: "Soll-Vorgaben", verteilung: "Verteilung", wunsch: "Wünsche" });

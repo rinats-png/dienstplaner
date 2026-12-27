@@ -672,7 +672,7 @@ describe("Jeder produktive Zugriffspfad prüft mit", () => {
     /* BE-12 / F7B (24.12.2026): altplan-upload.mjs, lagerwellen.mjs, revierkontrolle.mjs, tourenplan.mjs und wechselschicht.mjs lesen über arbeitssitzungLesen. */
     /* PB-35 (25.12.2026): branchenregelwerke.mjs liest die Sitzung über arbeitssitzungLesen. */
     /* W05c / ID 68 (27.12.2026): betreiber-wr4-status.mjs liest die Sitzung über arbeitssitzungLesen. */
-    /* W32-KI-F13 / 54-F13 (27.12.2026, dunkel hinter PLANERTEXT_AN=false): planvorschlag-erklaerung.mjs liest die Sitzung über arbeitssitzungLesen (Sonde: wave32-ki-f13.test.js). */
+    /* W32-KI-F13 / 54-F13 (27.12.2026, PLANERTEXT_AN=true; Live-LLM hinter CENTRIC_KI_ANBIETER_LIVE=ja + W112-B): planvorschlag-erklaerung.mjs liest die Sitzung über arbeitssitzungLesen (Sonde: wave32-ki-f13.test.js). */
     expect(leser.sort()).toEqual(["altplan-upload.mjs", "altplan.mjs", "ausfallvorschlag.mjs", "betreiber-wr4-status.mjs", "branchenregelwerke.mjs", "daten.mjs", "dienstmodell.mjs", "einladung-stapel.mjs", "einladung.mjs",
       "einrichtungszugriff.mjs", "einsatzauswertung.mjs", "erklaerer.mjs", "fragendaten.mjs", "governance.mjs", "grosskunden.mjs",
       "gutachten.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "ki-loeschkontrolle.mjs", "lage.mjs", "lagerwellen.mjs", "mitbestimmung.mjs", "nachrichtenwerkstatt.mjs", "personalansatz.mjs", "planaenderungen.mjs",

@@ -101,6 +101,8 @@ export function sollServerSetzen(x) {
   if (!Array.isArray(h) || h.length !== between(von, bis) + 1 || !h.every((v) => v === null || (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 24))) return;
   serverSoll = { person, von, bis, h };
 }
+/** true, solange eine Sollvorgabe des Servers (Teilrolle) aktiv ist. */
+export const sollServerAktiv = () => serverSoll !== null;
 /** Das Soll des Servers für Person und Tag (Grundlage „folge“) in Stunden, sonst null. */
 function serverSollAm(p, d) {
   if (serverSoll === null || !p || String(p.id) !== serverSoll.person || typeof d !== "string" || d < serverSoll.von || d > serverSoll.bis) return null;

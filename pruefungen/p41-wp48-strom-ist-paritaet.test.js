@@ -28,6 +28,7 @@ import path from "node:path";
 
 import { jsonSchritte, jsonBytesSchritte, jsonStrom, synchron, inHaeppchen, monatsTeileMerken, hatMonatsTeile } from "../server/lib/nachgeben.mjs";
 import { istEinfrieren } from "../server/lib/isteinfrieren.mjs";
+import { sollServerSetzen } from "../server/lib/monatssoll.mjs";
 import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen, schichtfolgeServerSetzen } from "../server/lib/fachpruefung.mjs";
 import { MONATSFELDER, scherbenSchluessel } from "../server/lib/scherben.mjs";
 import { dateiname } from "../server/lib/ablage.mjs";
@@ -268,6 +269,140 @@ describe("P41: isteinfrieren.mjs Integer-Index-Parität", () => {
       schichtmodellStichtagSetzen(() => null);
       schichtfolgeServerSetzen(null);
     }
+  });
+
+  it("wahrt Feiertags-Parität bei Einheitenwechsel über Monatsgrenze (Bundeslandwechsel am 01.11.) und bei Vor-Freeze", () => {
+    const m = {
+      id: "m-bl",
+      name: "Bundeslandwechsel",
+      bundesland: "BE",
+      anker: "2026-10-01",
+      zyklus: { wochen: 1, tage: ["N"] },
+      standorte: [
+        { id: "s-be", name: "Berlin", bundesland: "BE" },
+        { id: "s-nw", name: "NRW", bundesland: "NW" },
+      ],
+      einheiten: [
+        { id: "e-be", name: "BE", standortId: "s-be" },
+        { id: "e-nw", name: "NW", standortId: "s-nw" },
+      ],
+      dienstarten: [
+        { id: "N", name: "Nacht", kurz: "N", start: "21:15", ende: "06:15", pause: 30, form: "regel", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } },
+        { id: "B", name: "Bereitschaft", kurz: "B", start: "08:00", ende: "16:00", pause: 0, form: "bereitschaft", faktor: 0.5, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } },
+      ],
+      personen: [
+        { id: "p-be", vorname: "A", nachname: "BE", wochenstunden: 40, eintritt: "2026-01-01", zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e-be" }] },
+        { id: "p-wechsel", vorname: "B", nachname: "Wechsel", wochenstunden: 40, eintritt: "2026-01-01", zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e-be" }, { ab: "2026-11-01", einheitId: "e-nw" }] },
+        { id: "p-ber", vorname: "C", nachname: "Ber", wochenstunden: 40, eintritt: "2026-01-01", zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e-be" }] },
+      ],
+      abwesenheiten: [],
+      abweichungen: { "p-ber|2026-10-05": "B" },
+      erfassung: {},
+      einstellungen: {},
+    };
+    const fz = istEinfrieren(m, "2026-10");
+    // In BE ist 2026-11-01 kein Feiertag (Sonntag), in NW ist Allerheiligen (Feiertag).
+    expect(fz["p-wechsel|2026-10"].z[2]).toBeGreaterThan(fz["p-be|2026-10"].z[2]);
+    expect(fz["p-wechsel|2026-10"].z[1]).toBeLessThan(fz["p-be|2026-10"].z[1]);
+    expect(fz["p-wechsel|2026-10"].zh?.p).toEqual(fz["p-wechsel|2026-10"].z);
+    expect(fz["p-ber|2026-10"].br[0]).toBe(8);
+    // Wenn altFreeze bereits einen Eintrag im selben Monat hat, zählt summeAusTagen den Altbestand mit.
+    const mMitAlt = {
+      ...m,
+      istEingefroren: {
+        ...fz,
+        "p-be|2026-10-01": { d: 0, std: 10 },
+      },
+    };
+    // Mit Abweichung "-" am 02.10. entfällt die 8,5 h-Schicht, während der Vor-Freeze dort { d: 0, std: 8 } trägt →
+    // summeAusTagen übernimmt den vereinigten Vor-Freeze (264,5 - 8,5 + 8 = 264).
+    const mAltExtra = {
+      ...m,
+      abweichungen: { ...m.abweichungen, "p-be|2026-10-02": "-" },
+      istEingefroren: {
+        ...fz,
+        "p-be|2026-10-02": { d: 0, std: 8 },
+      },
+    };
+    expect(istEinfrieren(mAltExtra, "2026-10")["p-be|2026-10"].ig).toBe(fz["p-be|2026-10"].ig - 0.5);
+    // Leer-Feld-Parität zwischen ungescherbten {} und gemerkten monatsTeile
+    const mLeer = { ...m, abweichungen: {}, erfassung: {} };
+    expect(istEinfrieren(mitMonatsTeilen(mLeer), "2026-10")).toEqual(istEinfrieren(mLeer, "2026-10"));
+    expect(istEinfrieren(mMitAlt, "2026-10")["p-be|2026-10"].ig).toBe(fz["p-be|2026-10"].ig);
+  });
+
+  it("deckt sollServerSetzen, untermonatigen Einheiten-/Bundeslandwechsel, form:ruf + bezahlte Abwesenheit sowie ungescherbte Vormonate + undefined ab", () => {
+    const mBasis = {
+      id: "m-p3",
+      name: "P3-Parität",
+      bundesland: "BE",
+      anker: "2026-09-01",
+      zyklus: { wochen: 1, tage: ["F"] },
+      standorte: [
+        { id: "s-be", name: "Berlin", bundesland: "BE" },
+        { id: "s-nw", name: "NRW", bundesland: "NW" },
+      ],
+      einheiten: [
+        { id: "e-be", name: "BE", standortId: "s-be" },
+        { id: "e-nw", name: "NW", standortId: "s-nw" },
+      ],
+      dienstarten: [
+        { id: "F", name: "Früh", kurz: "F", start: "06:00", ende: "14:00", pause: 30, form: "regel", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } },
+        { id: "N", name: "Nacht", kurz: "N", start: "22:00", ende: "06:00", pause: 30, form: "regel", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } },
+        { id: "R", name: "Ruf", kurz: "R", start: "18:00", ende: "22:00", pause: 0, form: "ruf", faktor: 0.25, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } },
+      ],
+      personen: [
+        { id: "p1", vorname: "A", nachname: "One", wochenstunden: 40, eintritt: "2026-01-01", zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e-be" }] },
+        { id: "p2", vorname: "B", nachname: "Two", wochenstunden: 40, eintritt: "2026-01-01", zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e-be" }] },
+        { id: "p-mid", vorname: "C", nachname: "Mid", wochenstunden: 40, eintritt: "2026-01-01", zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e-be" }, { ab: "2026-10-15", einheitId: "e-nw" }] },
+        { id: "p-ruf", vorname: "D", nachname: "Ruf", wochenstunden: 40, eintritt: "2026-01-01", zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e-be" }] },
+      ],
+      abwesenheiten: [{ id: "u-ruf", personId: "p-ruf", art: "urlaub", von: "2026-10-12", bis: "2026-10-14", notiz: "" }],
+      abweichungen: {
+        "p1|2026-09-10": "N",
+        "p1|2026-10-05": undefined,
+        "p-mid|2026-10-14": "N",
+        "p-mid|2026-10-31": "N",
+        "p-ruf|2026-10-06": "R",
+      },
+      erfassung: {
+        "p1|2026-09-10": { start: "22:00", ende: "06:00", pause: 30, bestaetigt: true },
+        "p1|2026-10-05": undefined,
+        "p-ruf|2026-10-06": { start: "18:00", ende: "22:00", pause: 0, bestaetigt: true },
+      },
+      einstellungen: {},
+    };
+    // 1. sollServerSetzen darf nicht über einheitBasisSoll von p1 auf p2 leaken (und umgekehrt).
+    try {
+      const hOkt = Array(31).fill(5);
+      sollServerSetzen({ person: "p2", von: "2026-10-01", bis: "2026-10-31", h: hOkt });
+      const fzSoll = istEinfrieren(mBasis, "2026-10");
+      expect(fzSoll["p2|2026-10"].s).toBe(155);
+      expect(fzSoll["p1|2026-10"].s).not.toBe(155);
+      // Auch p1 zuerst mit eigenem Server-Soll prüfen -> p2 bleibt unverändert.
+      sollServerSetzen({ person: "p1", von: "2026-10-01", bis: "2026-10-31", h: Array(31).fill(3) });
+      const fzSoll2 = istEinfrieren(mBasis, "2026-10");
+      expect(fzSoll2["p1|2026-10"].s).toBe(93);
+      expect(fzSoll2["p2|2026-10"].s).toBe(fzSoll["p1|2026-10"].s);
+    } finally {
+      sollServerSetzen(null);
+    }
+    // 2. Parität ungescherbt (Vormonat + Abschlussmonat + undefined) vs. monatsTeile,
+    //    untermonatiger Einheiten-/Bundeslandwechsel (15.10. BE -> NW, inkl. 31.10. -> 01.11. Allerheiligen),
+    //    sowie form: "ruf" (br[1] = 4 h) + bezahlte Urlaubs-Gutschrift (gg = 24 h).
+    const mBereinigt = {
+      ...mBasis,
+      abweichungen: Object.fromEntries(Object.entries(mBasis.abweichungen).filter(([, v]) => v !== undefined)),
+      erfassung: Object.fromEntries(Object.entries(mBasis.erfassung).filter(([, v]) => v !== undefined)),
+    };
+    const fzRoh = istEinfrieren(mBasis, "2026-10");
+    const fzTeile = istEinfrieren(mitMonatsTeilen(mBereinigt), "2026-10");
+    expect(fzRoh).toEqual(fzTeile);
+    expect(fzRoh["p-mid|2026-10-15"].u).toBe("e-nw");
+    expect(fzRoh["p-mid|2026-10"].z[2]).toBeGreaterThan(fzRoh["p1|2026-10"].z[2]);
+    expect(fzRoh["p-ruf|2026-10"].br).toEqual([0, 4]);
+    // 3 Urlaubstage bei durchgehender 7-Tage-Folge ["F"] → Tagessoll 40/7 ≈ 5,7143 h → 17,14 h Gutschrift.
+    expect(fzRoh["p-ruf|2026-10"].gg).toBe(17.14);
   });
 });
 

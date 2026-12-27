@@ -18,12 +18,12 @@ export const NACHRICHTEN_SPRACHEN = Object.freeze(["de", "en", "pl", "tr"]);
 export const UEBERSETZUNG_HINWEIS = "Diese Übersetzung ist vorformuliert und nicht von einer sprachkundigen Person geprüft. Bitte vor dem Versand prüfen lassen.";
 export const UEBERSETZUNG_MODELL_HINWEIS = "Diese Übersetzung wurde automatisch erstellt und ist nicht von einer sprachkundigen Person geprüft. Bitte vor dem Versand prüfen lassen.";
 
-const STEUER_BEREICHE = [[0x00, 0x1f], [0x7f, 0x7f], [0x200b, 0x200f], [0x202a, 0x202e], [0x2060, 0x2064], [0xfeff, 0xfeff]];
+const STEUER_BEREICHE = [[0x00, 0x1f], [0x7f, 0x9f], [0x00ad, 0x00ad], [0x061c, 0x061c], [0x200b, 0x200f], [0x202a, 0x202e], [0x2060, 0x2064], [0x2066, 0x2069], [0x206a, 0x206f], [0xfeff, 0xfeff]];
 const hex4 = (n) => n.toString(16).padStart(4, "0");
 const STEUER_KLASSE = `[${STEUER_BEREICHE.map(([a, b]) => `\\u${hex4(a)}-\\u${hex4(b)}`).join("")}]`;
 const STEUER_TEST = new RegExp(STEUER_KLASSE);
 const STEUER_ALLE = new RegExp(STEUER_KLASSE, "g");
-const HTML_MUSTER = /<\s*\/?\s*[A-Za-z!]|<!--|-->|javascript\s*:/i;
+const HTML_MUSTER = /<\s*\/?\s*[A-Za-z!?]|<!--|-->|(?:javascript|vbscript)\s*:|data\s*:\s*(?:text\/(?:html|javascript)|image\/svg\+xml|application\/xhtml\+xml)/i;
 const HTML_ESCAPE = Object.freeze({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" });
 const TAG_MUSTER = /^\d{4}-\d{2}-\d{2}$/;
 const MONAT_MUSTER = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -83,7 +83,7 @@ const ENGLISCH = spracheEinfrieren({
     erinnerung_dienstplan: { betreff: "Schedule reminder: {Monat}",
       text: "Hello, a friendly reminder: please check your schedule in CENTRIC. Month: {Monat}. Thank you." },
     dienstbeginn_erinnerung: { betreff: "Shift reminder: {Datum}",
-      text: "Hello, a friendly reminder about the start of your shift, in case you are scheduled. Date: {Datum}. Shift: {Dienstart} ({Uhrzeit}), area: {Einheit}. Please check the schedule in CENTRIC. Thank you." },
+      text: "Hello, a friendly reminder about the start of your shift, if you are scheduled. Date: {Datum}. Shift: {Dienstart} ({Uhrzeit}), area: {Einheit}. Please check the schedule in CENTRIC. Thank you." },
   },
 });
 
@@ -103,9 +103,9 @@ const POLNISCH = spracheEinfrieren({
       text: "Dzień dobry, w grafiku dla obszaru {Einheit} nastąpiła zmiana. Data: {Datum}. Prosimy sprawdzić grafik w CENTRIC. Dziękujemy." },
     dienstplan_veroeffentlicht: { betreff: "Opublikowano grafik: {Monat}",
       text: "Dzień dobry, grafik został opublikowany. Miesiąc: {Monat}. Prosimy sprawdzić swoje dyżury w CENTRIC. Dziękujemy." },
-    erinnerung_dienstplan: { betreff: "Przypomnienie, grafik: {Monat}",
+    erinnerung_dienstplan: { betreff: "Przypomnienie o grafiku: {Monat}",
       text: "Dzień dobry, uprzejme przypomnienie: prosimy sprawdzić grafik w CENTRIC. Miesiąc: {Monat}. Dziękujemy." },
-    dienstbeginn_erinnerung: { betreff: "Przypomnienie, dyżur: {Datum}",
+    dienstbeginn_erinnerung: { betreff: "Przypomnienie o dyżurze: {Datum}",
       text: "Dzień dobry, uprzejme przypomnienie o początku dyżuru, jeśli są Państwo wpisani do grafiku. Data: {Datum}. Dyżur: {Dienstart} ({Uhrzeit}), obszar: {Einheit}. Prosimy sprawdzić grafik w CENTRIC. Dziękujemy." },
   },
 });
@@ -121,13 +121,13 @@ const TUERKISCH = spracheEinfrieren({
   texte: {
     schichtwechsel: { betreff: "Vardiya değişikliği: {Datum}",
       text: "Merhaba, vardiya değişikliği var. Tarih: {Datum}. Etkilenen vardiya: {Dienstart} ({Uhrzeit}), bölüm: {Einheit}. Lütfen CENTRIC'teki çalışma planınızı kontrol edin. Teşekkürler." },
-    planaenderung: { betreff: "Plan değişikliği: {Datum}",
+    planaenderung: { betreff: "Çalışma planı değişikliği: {Datum}",
       text: "Merhaba, {Einheit} bölümünün çalışma planında bir değişiklik var. Tarih: {Datum}. Lütfen CENTRIC'teki çalışma planınızı kontrol edin. Teşekkürler." },
     dienstplan_veroeffentlicht: { betreff: "Çalışma planı yayınlandı: {Monat}",
       text: "Merhaba, çalışma planı yayınlandı. Ay: {Monat}. Lütfen CENTRIC'te vardiyalarınıza bakın. Teşekkürler." },
-    erinnerung_dienstplan: { betreff: "Hatırlatma, çalışma planı: {Monat}",
-      text: "Merhaba, nazik bir hatırlatma: lütfen CENTRIC'teki çalışma planınızı kontrol edin. Ay: {Monat}. Teşekkürler." },
-    dienstbeginn_erinnerung: { betreff: "Hatırlatma, vardiya: {Datum}",
+    erinnerung_dienstplan: { betreff: "Çalışma planı hatırlatması: {Monat}",
+      text: "Merhaba, nazik bir hatırlatma: Lütfen CENTRIC'teki çalışma planınızı kontrol edin. Ay: {Monat}. Teşekkürler." },
+    dienstbeginn_erinnerung: { betreff: "Vardiya hatırlatması: {Datum}",
       text: "Merhaba, vardiyaya planlandıysanız vardiya başlangıcı için nazik bir hatırlatma. Tarih: {Datum}. Vardiya: {Dienstart} ({Uhrzeit}), bölüm: {Einheit}. Lütfen CENTRIC'teki çalışma planınıza bakın. Teşekkürler." },
   },
 });
@@ -206,7 +206,7 @@ const IBAN_FALSCHTREFFER_MUSTER = /[A-Z]{2}\d{2}[A-Z0-9]{11,30}/;
 const AUSLASSUNG_MUSTER = /\.\.\.|…/;
 const platzhalterSortiert = (text) => [...String(text).matchAll(PLATZHALTER_MUSTER)].map((m) => m[1]).sort();
 const istNichtLeererText = (w) => typeof w === "string" && w.trim().length > 0;
-const istSaubererEintrag = (w) => istNichtLeererText(w) && w.trim() === w && w.normalize("NFC") === w && !/ {2,}/.test(w) && !enthaeltSteuerOderHtml(w);
+const istSaubererEintrag = (w) => istNichtLeererText(w) && w.trim() === w && w.normalize("NFC") === w && !w.includes("\ufffd") && !/ {2,}/.test(w) && !enthaeltSteuerOderHtml(w);
 const hatOffeneKlammer = (text) => {
   const rest = String(text).replace(PLATZHALTER_MUSTER, "");
   return rest.includes("{") || rest.includes("}");
@@ -218,6 +218,9 @@ function textRohPruefen(fehler, praefix, feld, wert, erlaubt) {
     fehler.push(`${praefix}:${feld}:LEERER_TEXT`);
     return;
   }
+  if (wert.trim() !== wert) fehler.push(`${praefix}:${feld}:RAND_LEERRAUM`);
+  if (/ {2,}/.test(wert)) fehler.push(`${praefix}:${feld}:DOPPEL_LEERZEICHEN`);
+  if (wert.includes("\ufffd")) fehler.push(`${praefix}:${feld}:ERSETZUNGSZEICHEN`);
   if (wert.normalize("NFC") !== wert) fehler.push(`${praefix}:${feld}:NICHT_NFC`);
   if (STEUER_TEST.test(wert)) fehler.push(`${praefix}:${feld}:STEUER_ZEICHEN`);
   if (HTML_MUSTER.test(wert)) fehler.push(`${praefix}:${feld}:HTML_INHALT`);
@@ -266,17 +269,17 @@ export function sprachenStrukturPruefen(referenzVorlagen, { jahr = 2026, maxBetr
       fehler.push(`${sprache}:SPRACHDATEN_FEHLEN`);
       continue;
     }
-    if (!Array.isArray(s.wochentage) || s.wochentage.length !== 7 || !s.wochentage.every(istSaubererEintrag)) {
+    if (!Array.isArray(s.wochentage) || s.wochentage.length !== 7 || new Set(s.wochentage).size !== 7 || !s.wochentage.every(istSaubererEintrag)) {
       fehler.push(`${sprache}:WOCHENTAGE_UNGUELTIG`);
     }
-    if (!Array.isArray(s.monate) || s.monate.length !== 12 || !s.monate.every(istSaubererEintrag)) {
+    if (!Array.isArray(s.monate) || s.monate.length !== 12 || new Set(s.monate).size !== 12 || !s.monate.every(istSaubererEintrag)) {
       fehler.push(`${sprache}:MONATE_UNGUELTIG`);
     }
     if (s.monateNominativ !== undefined
-      && (!Array.isArray(s.monateNominativ) || s.monateNominativ.length !== 12 || !s.monateNominativ.every(istSaubererEintrag))) {
+      && (!Array.isArray(s.monateNominativ) || s.monateNominativ.length !== 12 || new Set(s.monateNominativ).size !== 12 || !s.monateNominativ.every(istSaubererEintrag))) {
       fehler.push(`${sprache}:MONATE_NOMINATIV_UNGUELTIG`);
     }
-    if (!istSaubererEintrag(s.freitextBetreff) || AUSLASSUNG_MUSTER.test(s.freitextBetreff) || [...s.freitextBetreff].length > maxB) {
+    if (!istSaubererEintrag(s.freitextBetreff) || AUSLASSUNG_MUSTER.test(s.freitextBetreff) || hatOffeneKlammer(s.freitextBetreff) || [...s.freitextBetreff].length > maxB) {
       fehler.push(`${sprache}:FREITEXT_BETREFF_FEHLT`);
     }
     for (const k of Object.keys(s.texte || {})) {
