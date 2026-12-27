@@ -89,8 +89,9 @@ export const BEREICHE = [
     ["abrechnung", "Abrechnungsdaten", "account.view.all"],
   ]},
   { id: "verwaltung", label: "Verwaltung", views: [
-    /* M-UI-3 (Betreiberentscheidung 2026-11-30 19:32): auch die Planung, für ihre eigene Betriebsansicht (App.jsx Betrieb: Standorte,
-       Jugendschutz, Branchenmodule ohne Schalter). Kein neues Recht: der Server entscheidet weiter (betriebAnsichtErlaubt). */
+    /* M-UI-3 (Betreiberentscheidung 2026-11-30 19:32): auch die Planung (eigene Betriebsansicht);
+       PB-35: auch der Betriebsrat, ausschließlich für die personenfreie Nur-Lesen-Einsicht in Branchenregelwerke.
+       Kein neues Recht: der Server entscheidet weiter (betriebAnsichtErlaubt). */
     ["betrieb", "Betrieb", "BETRIEB"],
     ["dienste", "Dienstarten", "org.edit"],
     ["einstellungen", "Einstellungen", null],
@@ -118,7 +119,8 @@ export function betriebAnsichtErlaubt(sitz) {
   if (!sitz || !sitz.person) return false;
   if (darf(sitz, "org.edit")) return true;
   const zugang = typeof sitz.zugangRolle === "string" && sitz.zugangRolle ? sitz.zugangRolle : sitz.person.rolle;
-  return sitz.person.rolle === "planer" && zugang === "planer";
+  return (sitz.person.rolle === "planer" && zugang === "planer")
+    || (sitz.person.rolle === "betriebsrat" && zugang === "betriebsrat");
 }
 
 /** Darf diese Sitzung die Ansicht öffnen? Die dritte Spalte in BEREICHE. */

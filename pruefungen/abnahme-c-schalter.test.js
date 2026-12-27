@@ -429,7 +429,15 @@ describe("D — statischer Importgraph: Gateway-Module ausschließlich über hil
     ];
     const relOhneHilfe = await sammeln(ohneHilfe);
     expect(relOhneHilfe.length).toBeGreaterThan(50);
-    const ERLAUBT_OHNE_HILFE = ["server/lib/intelligence/gateway/codes.mjs", "server/lib/intelligence/gateway/schalter.mjs"];
+    /* Y-OPS / Art.-17: über kiRaumBereinigen (raumLoeschen-Aufrufer) sind zusätzlich loeschlauf.mjs und dessen reine Speicher-/HMAC-Abhängigkeiten erreichbar — nie gateway.mjs, anbieter.mjs, anbieter-live.mjs oder attrappe.mjs. */
+    const ERLAUBT_OHNE_HILFE = [
+      "server/lib/intelligence/gateway/codes.mjs",
+      "server/lib/intelligence/gateway/schalter.mjs",
+      "server/lib/intelligence/gateway/loeschlauf.mjs",
+      "server/lib/intelligence/gateway/ergebnis.mjs",
+      "server/lib/intelligence/gateway/kanonisch.mjs",
+      "server/lib/intelligence/gateway/schluessel.mjs",
+    ];
     expect(
       relOhneHilfe.filter((d) => d.startsWith("server/lib/intelligence/gateway/") && !ERLAUBT_OHNE_HILFE.includes(d)),
       "unerwartete Gateway-Module außerhalb hilfe.mjs",

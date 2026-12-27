@@ -140,12 +140,27 @@ export const NACHTRAG_PROD20_APP = Object.freeze([
   ],
 ]);
 
+const NACHTRAG_PB35_P1_APP = Object.freeze([
+  [
+    "          <AnsichtFehlerSchutz kompakt>\n          <Suspense fallback={<AnsichtLadehinweis />}>\n            <BranchenregelwerkeEditor sitz={sitz} eingebettet stichtag={heute()} />\n          </Suspense>\n          </AnsichtFehlerSchutz>\n        </div>);\n    if (sitz.person?.rolle === \"betriebsrat\")\n      return (\n        <div>\n          <H1 sub=\"Nur-Lesen-Einsicht in Branchenregelwerke ohne personenbezogene Daten. Änderungen führt die Organisationsleitung.\">Branchenregelwerke (Betriebsrat)</H1>\n          <AnsichtFehlerSchutz kompakt>\n          <Suspense fallback={<AnsichtLadehinweis />}>\n            <BranchenregelwerkeEditor sitz={sitz} eingebettet stichtag={heute()} />\n          </Suspense>\n          </AnsichtFehlerSchutz>\n        </div>);",
+    "          <AnsichtFehlerSchutz kompakt>\n          <Suspense fallback={<AnsichtLadehinweis />}>\n            <BranchenregelwerkeEditor sitz={sitz} eingebettet />\n          </Suspense>\n          </AnsichtFehlerSchutz>\n        </div>);",
+  ],
+  [
+    "      {[\"leitung\", \"planer\"].includes(sitz.person?.rolle) && (\n        <AnsichtFehlerSchutz kompakt>\n        <Suspense fallback={<AnsichtLadehinweis />}>\n          <BranchenregelwerkeEditor sitz={sitz} eingebettet stichtag={heute()} />\n        </Suspense>\n        </AnsichtFehlerSchutz>\n      )}",
+    "      {[\"leitung\", \"planer\", \"betriebsrat\"].includes(sitz.person?.rolle) && (\n        <AnsichtFehlerSchutz kompakt>\n        <Suspense fallback={<AnsichtLadehinweis />}>\n          <BranchenregelwerkeEditor sitz={sitz} eingebettet />\n        </Suspense>\n        </AnsichtFehlerSchutz>\n      )}",
+  ],
+]);
+
 export function ohneSurgeW46App(datei, text) {
   if (datei !== "src/App.jsx") return text;
+  const ohnePb35P1 = NACHTRAG_PB35_P1_APP.reduce((t, [neu, alt], i) => {
+    if (t.split(neu).length !== 2) throw new Error(`PB35-P1-Stelle #${i} in src/App.jsx nicht genau einmal`);
+    return t.replace(neu, () => alt);
+  }, text);
   const ohneProd20 = NACHTRAG_PROD20_APP.reduce((t, [neu, alt], i) => {
     if (t.split(neu).length !== 2) throw new Error(`PROD-20-Stelle #${i} in src/App.jsx nicht genau einmal`);
     return t.replace(neu, () => alt);
-  }, text);
+  }, ohnePb35P1);
   return NACHTRAG_SURGE_W46_APP.reduce((t, [neu, alt], i) => {
     if (t.split(neu).length !== 2) throw new Error(`SURGE-W46-Stelle #${i} in src/App.jsx nicht genau einmal`);
     return t.replace(neu, () => alt);

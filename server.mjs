@@ -52,7 +52,7 @@ import { testbetriebeAufraeumen } from "./server/lib/aufraeumen.mjs";
 import { datenschutzLauf, modusAusUmgebung } from "./server/lib/datenschutzlauf.mjs";
 import { spurFristLauf } from "./server/lib/spurfrist.mjs";
 import { eingangFristLauf } from "./server/lib/kontakt-eingang.mjs";
-import { zustand, oeffentlich, detailErlaubt, detailInhalt, ueberwachungStarten } from "./server/lib/gesund.mjs";
+import { zustand, oeffentlich, detailErlaubt, detailInhalt, ueberwachungStarten, ausfallAlarmBeobachter } from "./server/lib/gesund.mjs";
 import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
 import { stapelLauf } from "./server/lib/einladung-stapel.mjs";
 import { planerAutoSchedulerStarten, planerAutoSchedulerStoppen } from "./server/lib/planer-auto.mjs";
@@ -176,6 +176,8 @@ const INHALT = {
 
 /** @type {null | (() => any)} */
 let dispatcherQuelle = null;
+/** @type {null | ((raum: string) => Promise<any>)} */
+let kiBereinigenQuelle = null;
 
 /** @returns {Promise<Route[]>} */
 async function funktionenLaden() {
@@ -184,6 +186,7 @@ async function funktionenLaden() {
   for (const datei of dateien) {
     const modul = await import(pathToFileURL(path.join(FUNKTIONEN, datei)).href);
     if (typeof modul.kiDispatcherHolen === "function") dispatcherQuelle = modul.kiDispatcherHolen;
+    if (typeof modul.kiRaumBereinigenHaken === "function") kiBereinigenQuelle = modul.kiRaumBereinigenHaken;
     const pfade = [].concat(modul.config && modul.config.path ? modul.config.path : []);
     if (typeof modul.default !== "function" || !pfade.length) {
       console.warn(`Funktion ${datei}: kein Handler oder kein Pfad — übersprungen`);
@@ -991,7 +994,10 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
         const v = await testbetriebeAufraeumen(
           getStore({ name: "centric", consistency: "strong" }),
           getStore({ name: "centric-sitzungen", consistency: "strong" }),
-          { abbruch: () => beendet });
+          {
+            abbruch: () => beendet,
+            ...(kiBereinigenQuelle ? { kiBereinigen: kiBereinigenQuelle } : {}),
+          });
         if (v.uebersprungen) console.log("Löschlauf: übersprungen, ein anderer läuft noch");
         else console.log(`Löschlauf: ${v.geprueft} Testräume geprüft, ${v.geloescht.length} gelöscht, `
           + `${v.fehler.length} Fehler`);
@@ -1232,14 +1238,18 @@ let AUSFALL_START_TIMER = null;
 let AUSFALL_INTERVALL_TIMER = null;
 {
   let ausfallLaeuft = false;
+  const ausfallAlarm = ausfallAlarmBeobachter();
   const ausfallTakt = () => {
     if (ausfallLaeuft || beendet || /** @type {boolean} */ (AUSFALLKETTE_AN) !== true) return;
     ausfallLaeuft = true;
     return jobVerfolgen((async () => {
       try {
         const store = getStore({ name: "centric", consistency: "strong" });
-        await ausfallNachfassen(store, {
-          bis: Date.now() + 25_000,
+        const frist = Date.now() + 25_000;
+        const maxLaeufe = 50;
+        const ergebnis = await ausfallNachfassen(store, {
+          bis: frist,
+          maxLaeufe,
           abbruch: () => beendet,
           opt: {
             versandAktiv: true,
@@ -1254,6 +1264,10 @@ let AUSFALL_INTERVALL_TIMER = null;
             protokoll: (zeile) => serverProtokoll("schreiben", "takt:ausfallkette", "ausfallkette", zeile, { rolle: "system" }),
           },
         });
+        if (!beendet && (ergebnis.ausgesetzt > 0 || (ergebnis.bearbeitet < maxLaeufe && Date.now() < frist))) {
+          await ausfallAlarm(ergebnis).catch((e) =>
+            console.error(`Ausfallkette-Alarm fehlgeschlagen (${e && e.name || "Fehler"})`));
+        }
       }
       catch (e) { console.error("Ausfallkette-Takt fehlgeschlagen:", e && e.message ? e.message : e); }
       finally { ausfallLaeuft = false; }

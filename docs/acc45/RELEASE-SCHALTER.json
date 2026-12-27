@@ -776,6 +776,22 @@
       "klasse": "konfiguration",
       "quelle": "server/lib/intelligence/lokal-dokument/sidecar.mjs (FEHL-02-A: optionale interne HTTP-URL fuer OCR-Sidecar aus deploy/compose.dok-lokal.yml; nur interne Allowlist, ohne Redirects; ohne Daemon fail-closed Rueckfall auf lokal_struktur)"
     },
+    "CENTRIC_DOK_FAIL_CLOSED_SCANNER": {
+      "klasse": "schalter-aus",
+      "quelle": "server/funktionen/altplan-upload.mjs (PROD-37: erzwingt im lokalen Upload-Weg HTTP 503 ohne erreichbaren ClamAV-Sidecar statt Rueckfall auf lokal_struktur; nur genau true; Vorgabe false)"
+    },
+    "CENTRIC_DOK_ERZWINGE_DSFA": {
+      "klasse": "schalter-aus",
+      "quelle": "server/funktionen/altplan-upload.mjs (PROD-37: erzwingt im lokalen Upload-Weg HTTP 503 UPLOAD_DSFA_AUSSTEHEND ohne dsfaFreigabe; nur genau true; Vorgabe false)"
+    },
+    "CENTRIC_DOK_SCANNER_TIMEOUT_MS": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/lokal-dokument/sidecar.mjs (PROD-37: optionale Wanduhr-Frist fuer ClamAV zINSTREAM in ms, begrenzt auf 100..60000 ms, Vorgabe 30000 ms passend zu ReadTimeout=30)"
+    },
+    "CENTRIC_DOK_OCR_TIMEOUT_MS": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/lokal-dokument/sidecar.mjs (PROD-37: optionale Wanduhr-Frist fuer HTTP POST /ocr in ms, begrenzt auf 100..60000 ms, Vorgabe 30000 ms passend zu OCR_TIMEOUT_MS=30000)"
+    },
     "CENTRIC_AUSFALLKETTE_TAKT_MS": {
       "klasse": "konfiguration",
       "quelle": "server/lib/ausfallkette.mjs, server.mjs (P0-C: Prüftakt des Ausfallkette-Workers in ms; wirkt nur im QA-Modus CENTRIC_QA_MODUS=1, geklemmt auf 200..30000 ms, Vorgabe 500 ms, sonst fest 30000 ms; Alt-Fallback AUSFALLKETTE_TAKT_MS nur bei ungesetztem CENTRIC_AUSFALLKETTE_TAKT_MS)"

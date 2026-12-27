@@ -13,6 +13,7 @@ import {
   ARBZG_HARTE_GRENZEN,
   BRANCHENREGELWERK_SCHEMA_VERSION,
   BRANCHENREGELWERK_VORLAGEN,
+  FAMILIEN,
   MAX_IMPORT_BYTES,
   MAX_REGELWERKE_JE_MANDANT,
   Z5_BRANCHENPAKET_PROFILE,
@@ -141,6 +142,11 @@ export default async function branchenregelwerke(req) {
       if (!LESE_ROLLEN.has(rolle)) return verboten();
       const mandant = eigenerMandant(bestand, s);
       if (!mandant) return nichtGefunden();
+      for (const param of ["mandantId", "stichtag", "familie", "branche"]) {
+        if (url.searchParams.getAll(param).length > 1) {
+          return antwort({ ok: false, code: "PARAMETER_DOPPELT", fehler: `Parameter „${param}“ darf nur einmal übergeben werden.` }, 422);
+        }
+      }
       const queryMandant = url.searchParams.get("mandantId");
       if (queryMandant !== null && String(queryMandant) !== String(mandant.id)) {
         return nichtGefunden();
@@ -149,14 +155,28 @@ export default async function branchenregelwerke(req) {
       if (stichtagParam !== null && !tagGueltig(stichtagParam)) {
         return antwort({ ok: false, code: "STICHTAG_UNGUELTIG", fehler: "Stichtag muss ein gültiges Datum (JJJJ-MM-TT) sein." }, 422);
       }
+      const familieRoh = url.searchParams.get("familie");
+      const familieParam = familieRoh !== null ? familieRoh.trim().toLowerCase() : null;
+      if (familieParam !== null && !FAMILIEN.includes(familieParam)) {
+        return antwort({ ok: false, code: "FAMILIE_UNGUELTIG", fehler: `Unbekannte Regelwerksfamilie (erlaubt: ${FAMILIEN.join(", ")}).` }, 422);
+      }
+      const brancheRoh = url.searchParams.get("branche");
+      const brancheParam = brancheRoh !== null ? brancheRoh.trim().toLowerCase() : null;
+      if (brancheParam !== null && !/^[a-z0-9][a-z0-9_.-]{0,63}$/.test(brancheParam)) {
+        return antwort({ ok: false, code: "BRANCHE_UNGUELTIG", fehler: "Ungültiger Branchenfilter." }, 422);
+      }
+      const filter = {
+        ...(familieParam ? { familie: familieParam } : {}),
+        ...(brancheParam ? { branche: brancheParam } : {}),
+      };
       const key = branchenregelwerkeSchluessel(s.bestand, mandant.id);
       const abl = await store().get(key, { type: "json" });
       const rohListe = abl && Array.isArray(abl.regelwerke) ? abl.regelwerke : [];
       const liste = rolle === "betriebsrat"
         ? rohListe.map(bereinigeBranchenregelwerkFuerBetriebsrat).filter(Boolean)
         : rohListe;
-      const versionsKette = pruefeVersionsKette(liste, { stichtag: stichtagParam });
-      const versionsAuswahl = stichtagParam ? waehleRegelwerkFuerStichtag(liste, stichtagParam) : null;
+      const versionsKette = pruefeVersionsKette(liste, { stichtag: stichtagParam, ...filter });
+      const versionsAuswahl = stichtagParam ? waehleRegelwerkFuerStichtag(liste, stichtagParam, filter) : null;
       await protokoll("lesen", kennung(req, s), "branchenregelwerke", `Liste: ${liste.length}`, { rolle, person: s.person, mandantId: mandant.id }).catch(() => {});
       return antwort({
         ok: true,
@@ -167,6 +187,7 @@ export default async function branchenregelwerke(req) {
         paketProfile: Z5_BRANCHENPAKET_PROFILE,
         regelwerke: liste,
         stichtag: stichtagParam,
+        filter: { familie: familieParam, branche: brancheParam },
         versionsKette,
         versionsAuswahl,
         pebem: PEBEM_UEBERSICHT,

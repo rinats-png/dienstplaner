@@ -579,3 +579,299 @@ describe("ID 73: Audit/Spur/30d (Read-only hash-chain & retention boundary check
     }
   });
 });
+
+describe("Y-OPS Regressionen (AUDIT-JOBS-ROOMDEL-APP133)", () => {
+  it("1. raumLoeschen-Aufrufer verdrahten kiBereinigen (kiRaumBereinigen) und lassen FIX-17 Klasse-B-Whitelist intakt", async () => {
+    const { testbetriebeAufraeumen, AUFBEWAHRUNG_TAGE } = await import("../server/lib/aufraeumen.mjs");
+    const { zurueckrollen } = await import("../server/lib/provisionierung.mjs");
+    const { ergebnisSchluessel, kontextSchluessel, VORMERKUNG_PRAEFIX } = await import("../server/lib/intelligence/gateway/ergebnis.mjs");
+    const { STORES } = await import("../werkzeug/ablage-sicherung.mjs");
+    const { TEST_PRAEFIX } = { TEST_PRAEFIX: "t-yops-" };
+
+    // FIX-17 whitelist intact (Wave-25X narrowed ki:nacht: -> ki:nacht:hb: so ki:nacht:erg: stays volatile)
+    expect(STORES["centric-ki-lauf"]).toEqual({
+      klasse: "B",
+      nur: ["ki:lk:", "ki:zaehler:", "ki:loeschung:", "ki:nacht:hb:"],
+    });
+
+    const { kiRaumBereinigen } = await import("../server/lib/intelligence/gateway/loeschlauf.mjs");
+    // All 5 direct entry callers wire kiRaumBereinigen + centric-ki-lauf; server.mjs binds via daten.mjs hook; server/lib/* stays strictly free of intelligence/ imports (Strang-C)
+    for (const rel of [
+      "server/funktionen/daten.mjs",
+      "server/funktionen/starten.mjs",
+      "server/funktionen/anmeldung.mjs",
+      "werkzeug/staging-aufraeumen.mjs",
+      "werkzeug/testbetrieb-anlegen.mjs",
+    ]) {
+      const quelle = readFileSync(path.join(WURZEL, rel), "utf8");
+      expect(quelle, rel).toContain("kiRaumBereinigen");
+      expect(quelle, rel).toContain("kiBereinigen");
+      expect(quelle, rel).toContain("centric-ki-lauf");
+    }
+    const serverQuelle = readFileSync(path.join(WURZEL, "server.mjs"), "utf8");
+    expect(serverQuelle, "server.mjs").toContain("kiRaumBereinigenHaken");
+    expect(serverQuelle, "server.mjs").toContain("kiBereinigen");
+    expect(serverQuelle, "server.mjs").not.toMatch(/intelligence\/gateway/);
+    for (const rel of ["server/lib/aufraeumen.mjs", "server/lib/provisionierung.mjs"]) {
+      const quelle = readFileSync(path.join(WURZEL, rel), "utf8");
+      expect(quelle, rel).toContain("kiBereinigen");
+      expect(quelle, rel).not.toMatch(/intelligence\//);
+    }
+
+    // Runtime: testbetriebeAufraeumen cleans expired room's KI entries & marker via injected kiBereinigen callback, preserves neighbor
+    const fp = "a".repeat(64);
+    const jetztMs = Date.UTC(2026, 11, 26, 12, 0, 0);
+    const abgelaufen = new Date(jetztMs - (AUFBEWAHRUNG_TAGE + 10) * 86_400_000).toISOString();
+    const rAlt = `${TEST_PRAEFIX}alt`;
+    const rNachbar = `${TEST_PRAEFIX}nachbar`;
+    const tmpDaten = await neuesTemp("yops-aufraeumen");
+    const prevDaten = process.env.CENTRIC_DATEN;
+    const prevAblage = process.env.CENTRIC_ABLAGE;
+    const prevLoeschbuch = process.env.CENTRIC_LOESCHBUCH;
+    process.env.CENTRIC_DATEN = tmpDaten;
+    process.env.CENTRIC_ABLAGE = "dateien";
+    process.env.CENTRIC_LOESCHBUCH = "false";
+    try {
+      const { getStore } = await import("../server/lib/ablage.mjs");
+      const store = getStore({ name: "centric", consistency: "strong" });
+      const sitzungen = getStore({ name: "centric-sitzungen", consistency: "strong" });
+      const kiDefault = getStore({ name: "centric-ki-lauf", consistency: "strong" });
+      await store.setJSON(`kern:${rAlt}`, {
+        version: 9,
+        mandanten: [{ id: "m1", status: "test", selbstAngelegt: true, laeuftAb: abgelaufen, personen: [] }],
+      });
+      await kiDefault.setJSON(ergebnisSchluessel(rAlt, fp), { art: "erg", raum: rAlt });
+      await kiDefault.setJSON(kontextSchluessel(rAlt, "ctx-00000001"), { art: "ktx", raum: rAlt });
+      await kiDefault.setJSON(ergebnisSchluessel(rNachbar, fp), { art: "erg", raum: rNachbar });
+
+      const auf = await testbetriebeAufraeumen(store, sitzungen, {
+        jetzt: jetztMs,
+        kiBereinigen: (r) => kiRaumBereinigen(kiDefault, r),
+      });
+      expect(auf.fehler).toEqual([]);
+      expect(auf.geloescht).toContain(rAlt);
+      expect(await kiDefault.get(ergebnisSchluessel(rAlt, fp), { type: "json" })).toBeNull();
+      expect(await kiDefault.get(kontextSchluessel(rAlt, "ctx-00000001"), { type: "json" })).toBeNull();
+      expect(await kiDefault.get(`${VORMERKUNG_PRAEFIX}${encodeURIComponent(rAlt)}`, { type: "json" })).toBeNull();
+      expect(await kiDefault.get(ergebnisSchluessel(rNachbar, fp), { type: "json" })).not.toBeNull();
+
+      // Runtime: zurueckrollen cleans target room's KI entries via injected kiBereinigen callback & preserves neighbor
+      const kiStore = memStore();
+      const rRueck = `${TEST_PRAEFIX}rueck`;
+      const store2 = memStore();
+      await store2.setJSON(`kern:${rRueck}`, { version: 9, mandanten: [{ id: "m2", personen: [] }] });
+      await store2.setJSON("account:acc-1", { id: "acc-1", testbetriebRaum: rRueck });
+      await kiStore.setJSON(ergebnisSchluessel(rRueck, fp), { art: "erg", raum: rRueck });
+      await kiStore.setJSON(kontextSchluessel(rRueck, "ctx-00000002"), { art: "ktx", raum: rRueck });
+      await kiStore.setJSON(ergebnisSchluessel(rNachbar, fp), { art: "erg", raum: rNachbar });
+      const resZurueck = await zurueckrollen(store2, memStore(), "acc-1", rRueck, {
+        kiBereinigen: (r) => kiRaumBereinigen(kiStore, r),
+      });
+      expect(resZurueck).toEqual({ ok: true });
+      expect(await kiStore.get(ergebnisSchluessel(rRueck, fp), { type: "json" })).toBeNull();
+      expect(await kiStore.get(kontextSchluessel(rRueck, "ctx-00000002"), { type: "json" })).toBeNull();
+      expect(await kiStore.get(ergebnisSchluessel(rNachbar, fp), { type: "json" })).not.toBeNull();
+    } finally {
+      if (prevDaten === undefined) delete process.env.CENTRIC_DATEN; else process.env.CENTRIC_DATEN = prevDaten;
+      if (prevAblage === undefined) delete process.env.CENTRIC_ABLAGE; else process.env.CENTRIC_ABLAGE = prevAblage;
+      if (prevLoeschbuch === undefined) delete process.env.CENTRIC_LOESCHBUCH; else process.env.CENTRIC_LOESCHBUCH = prevLoeschbuch;
+    }
+  });
+
+  it.skipIf(!LINUX)("2. deploy/sicherung-Skripte entfernen geerbtes RESTIC_REPOSITORY_FILE", async () => {
+    for (const rel of [
+      "deploy/sicherung/gemeinsam.sh",
+      "deploy/sicherung/widerrufbuch-init.sh",
+      "deploy/sicherung/widerrufbuch-sicherung.sh",
+    ]) {
+      expect(readFileSync(path.join(WURZEL, rel), "utf8"), rel).toMatch(/\bunset\b[^\n]*\bRESTIC_REPOSITORY_FILE\b/);
+    }
+
+    const h = await neuesTemp("yops-restic-repo-file");
+    const k = path.join(h, ".config", "centric-sicherung");
+    const stub = path.join(h, "stub");
+    const daten = path.join(h, "daten");
+    const zustand = path.join(h, "zustand");
+    const statusDir = path.join(h, "sicherung");
+    await mkdir(k, { recursive: true, mode: 0o700 });
+    await mkdir(stub, { recursive: true });
+    await mkdir(daten, { recursive: true });
+    await mkdir(zustand, { recursive: true });
+    await mkdir(statusDir, { recursive: true });
+    await writeFile(path.join(h, "dienst.env"), `CENTRIC_PFEFFER=${PFEFFER}\n`, { mode: 0o600 });
+    await writeFile(path.join(k, "ablage-pw"), ABLAGE_PW, { mode: 0o600 });
+    await writeFile(path.join(k, "wb-pw"), WB_PW, { mode: 0o600 });
+    await writeFile(path.join(k, "env"), `RESTIC_REPOSITORY=${path.join(h, "ablage-repo")}\nRESTIC_PASSWORD_FILE=${path.join(k, "ablage-pw")}\n`, { mode: 0o600 });
+    const repoFile = path.join(h, "injected-repo-file");
+    await writeFile(repoFile, "/evil/inherited/repo\n", { mode: 0o600 });
+
+    const seenEnv = path.join(h, "seen.env");
+    await writeFile(path.join(stub, "restic"), `#!/usr/bin/env bash
+printf 'RRF=%s\\n' "\${RESTIC_REPOSITORY_FILE-<UNSET>}" >> "$SEEN_ENV"
+if [[ "\${1:-}" == version ]]; then echo "restic 0.17.3"; exit 0; fi
+if [[ "\${1:-}" == cat ]]; then exit 0; fi
+if [[ "\${1:-}" == check ]]; then exit 0; fi
+exit 1
+`, { mode: 0o755 });
+    await writeFile(path.join(stub, "docker"), "#!/usr/bin/env bash\nexit 99\n", { mode: 0o755 });
+
+    // (a) Omitted RESTIC_REPOSITORY in config + inherited RESTIC_REPOSITORY_FILE -> Exit 78
+    const konfigOhneRepo = path.join(k, "ohne-repo.env");
+    await writeFile(konfigOhneRepo, [
+      `CENTRIC_PROD_IMAGE=ghcr.io/beispiel/centric@sha256:${"0".repeat(64)}`,
+      `CENTRIC_DATEN_PFAD=${daten}`,
+      `CENTRIC_ZUSTAND_PFAD=${zustand}`,
+      `CENTRIC_ENV_DATEI=${path.join(h, "dienst.env")}`,
+      `RESTIC_PASSWORD_FILE=${path.join(k, "wb-pw")}`,
+      `STATUS_VERZEICHNIS=${statusDir}`,
+      `RESTIC_BIN=${path.join(stub, "restic")}`,
+      `DOCKER_BIN=${path.join(stub, "docker")}`,
+      "ALARM_PING_URL=",
+      "",
+    ].join("\n"), { mode: 0o600 });
+    await chmod(konfigOhneRepo, 0o600);
+    const rFail = spawnSync("bash", [path.join(WURZEL, "deploy/sicherung/widerrufbuch-init.sh"), konfigOhneRepo], {
+      encoding: "utf8",
+      timeout: 30_000,
+      env: { PATH: `${stub}:${process.env.PATH}`, HOME: h, SEEN_ENV: seenEnv, RESTIC_REPOSITORY_FILE: repoFile },
+    });
+    expect(rFail.status).toBe(78);
+    expect(rFail.stderr).toMatch(/RESTIC_REPOSITORY fehlt/);
+    expect(existsSync(seenEnv)).toBe(false);
+
+    // (b) Valid config + inherited RESTIC_REPOSITORY_FILE -> restic sees RESTIC_REPOSITORY_FILE unset
+    const konfigOk = path.join(k, "widerrufbuch.env");
+    await writeFile(konfigOk, [
+      `CENTRIC_PROD_IMAGE=ghcr.io/beispiel/centric@sha256:${"0".repeat(64)}`,
+      `CENTRIC_DATEN_PFAD=${daten}`,
+      `CENTRIC_ZUSTAND_PFAD=${zustand}`,
+      `CENTRIC_ENV_DATEI=${path.join(h, "dienst.env")}`,
+      `RESTIC_REPOSITORY=${path.join(h, "wb-repo")}`,
+      `RESTIC_PASSWORD_FILE=${path.join(k, "wb-pw")}`,
+      `STATUS_VERZEICHNIS=${statusDir}`,
+      `RESTIC_BIN=${path.join(stub, "restic")}`,
+      `DOCKER_BIN=${path.join(stub, "docker")}`,
+      "ALARM_PING_URL=",
+      "",
+    ].join("\n"), { mode: 0o600 });
+    await chmod(konfigOk, 0o600);
+    const rInit = spawnSync("bash", [path.join(WURZEL, "deploy/sicherung/widerrufbuch-init.sh"), konfigOk], {
+      encoding: "utf8",
+      timeout: 30_000,
+      env: { PATH: `${stub}:${process.env.PATH}`, HOME: h, SEEN_ENV: seenEnv, RESTIC_REPOSITORY_FILE: repoFile },
+    });
+    expect(rInit.status, rInit.stderr).toBe(0);
+    const zeilen = readFileSync(seenEnv, "utf8").trim().split("\n");
+    expect(zeilen.length).toBeGreaterThanOrEqual(2);
+    expect(zeilen.every((z) => z === "RRF=<UNSET>")).toBe(true);
+
+    // (c) widerrufbuch-sicherung.sh also sees RESTIC_REPOSITORY_FILE unset when calling restic
+    await writeFile(seenEnv, "");
+    const rSich = spawnSync("bash", [path.join(WURZEL, "deploy/sicherung/widerrufbuch-sicherung.sh"), konfigOk], {
+      encoding: "utf8",
+      timeout: 30_000,
+      env: { PATH: `${stub}:${process.env.PATH}`, HOME: h, SEEN_ENV: seenEnv, RESTIC_REPOSITORY_FILE: repoFile },
+    });
+    // Exits 1 later because no Widerrufbuch exists in empty zustand, after restic version/cat ran
+    expect(rSich.status).toBe(1);
+    const sichZeilen = readFileSync(seenEnv, "utf8").trim().split("\n");
+    expect(sichZeilen.length).toBeGreaterThanOrEqual(2);
+    expect(sichZeilen.every((z) => z === "RRF=<UNSET>")).toBe(true);
+  });
+
+  it("3. ausfallNachfassen-Erschöpfung meldet PII-frei über alarmGeber (dedupliziert, Erinnerung, Entwarnung)", async () => {
+    const { ausfallAlarmBeobachter } = await import("../server/lib/gesund.mjs");
+    const { ausfallNachfassen, AUSFALL_WARTE_ENDGUELTIG_MAX_VERSUCHE, ketteSchluessel, warteSchluessel } =
+      await import("../server/lib/ausfallkette-takt.mjs");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const meldungen = [];
+    const senden = vi.fn(async (n) => { meldungen.push(n); });
+    const beobachten = ausfallAlarmBeobachter({ senden, wiederholungMs: 60_000 });
+    const t0 = Date.parse("2026-12-26T12:00:00Z");
+
+    // Healthy state before any failure: silent
+    expect(await beobachten({ bearbeitet: 0, uebersprungen: 0, ausgesetzt: 0 }, t0)).toBeNull();
+    expect(senden).not.toHaveBeenCalled();
+
+    // Feed real ausfallNachfassen exhaustion into ausfallAlarmBeobachter (no PII!)
+    const store = memStore();
+    const raum = "geheimraum-yops";
+    const mandant = "mandant-prod28-geheim";
+    const kette = "kette-prod28-geheim";
+    await store.setJSON(ketteSchluessel(raum, mandant, kette), {
+      id: kette, raum, mandantId: mandant, status: "wartet_antwort", version: 1, datum: "2099-01-10", dienstId: "F",
+    });
+    store.daten.set(`kern:${raum}`, "{kaputt");
+    await store.setJSON(warteSchluessel(raum, mandant, kette), {
+      raum, mandantId: mandant, ketteId: kette, erwarteteVersion: 1, grund: "frist",
+      versuche: AUSFALL_WARTE_ENDGUELTIG_MAX_VERSUCHE - 1,
+      faelligAt: new Date(t0 - 1000).toISOString(),
+    });
+    const erg = await ausfallNachfassen(store, { jetzt: new Date(t0), opt: { an: true } });
+    expect(erg.ausgesetzt).toBe(1);
+
+    expect(await beobachten(erg, t0)).toBe("alarm");
+    expect(meldungen).toHaveLength(1);
+    expect(meldungen[0]).toMatchObject({ dienst: "CENTRIC", art: "alarm", stufe: "warnung", betroffen: ["ausfallkette"] });
+    const roh = JSON.stringify(meldungen[0]);
+    expect(roh).not.toContain(raum);
+    expect(roh).not.toContain(mandant);
+    expect(roh).not.toContain(kette);
+    expect(roh).not.toContain("kaputt");
+
+    // Deduplicated before wiederholungMs, reminder at +wiederholungMs, recovery on ausgesetzt=0
+    expect(await beobachten({ ausgesetzt: 1 }, t0 + 10_000)).toBeNull();
+    expect(await beobachten({ ausgesetzt: 1 }, t0 + 60_000)).toBe("erinnerung");
+    expect(await beobachten({ ausgesetzt: 0 }, t0 + 70_000)).toBe("entwarnung");
+    expect(meldungen[2]).toMatchObject({ art: "entwarnung", stufe: "ok", betroffen: [] });
+
+    // server.mjs wires ausfallAlarmBeobachter to ausfallNachfassen return value guarded by !beendet
+    const serverSrc = readFileSync(path.join(WURZEL, "server.mjs"), "utf8");
+    expect(serverSrc).toContain("const ausfallAlarm = ausfallAlarmBeobachter();");
+    expect(serverSrc).toContain("const ergebnis = await ausfallNachfassen(store,");
+    expect(serverSrc).toMatch(/if \(!beendet[\s\S]{0,120}ausfallAlarm\(ergebnis\)/);
+  });
+
+  it("4. lage.mjs meldet VAPID nur getrimmt und nur wenn VAPID_PUBLIC UND VAPID_PRIVATE gesetzt sind", async () => {
+    const tmp = await neuesTemp("yops-lage-vapid");
+    const prev = {
+      CENTRIC_DATEN: process.env.CENTRIC_DATEN,
+      CENTRIC_ABLAGE: process.env.CENTRIC_ABLAGE,
+      CENTRIC_PFEFFER: process.env.CENTRIC_PFEFFER,
+      VAPID_PUBLIC: process.env.VAPID_PUBLIC,
+      VAPID_PRIVATE: process.env.VAPID_PRIVATE,
+    };
+    process.env.CENTRIC_DATEN = tmp;
+    process.env.CENTRIC_ABLAGE = "dateien";
+    process.env.CENTRIC_PFEFFER = PFEFFER;
+    try {
+      const lage = (await import("../server/funktionen/lage.mjs")).default;
+      const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+      const { token } = await sitzungAnlegen({ bestand: "r-yops-lage", name: "betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null }, 600_000);
+      const abrufen = async (pub, priv) => {
+        if (pub === undefined) delete process.env.VAPID_PUBLIC; else process.env.VAPID_PUBLIC = pub;
+        if (priv === undefined) delete process.env.VAPID_PRIVATE; else process.env.VAPID_PRIVATE = priv;
+        const r = await lage(new Request("http://pruef.invalid/lage?tage=1", {
+          headers: { host: "pruef.invalid", origin: "http://pruef.invalid", "x-forwarded-for": "10.28.0.1", authorization: `Bearer ${token}` },
+        }), {});
+        expect(r.status).toBe(200);
+        return (await r.json()).meldungen.kanaele.vapid;
+      };
+      expect(await abrufen(undefined, undefined)).toBeNull();
+      expect(await abrufen("pub-only", undefined)).toBeNull();
+      expect(await abrufen("pub-only", "   \t ")).toBeNull();
+      expect(await abrufen("   \t ", "priv-only")).toBeNull();
+      expect(await abrufen("  pub-trim-ok \n", "  priv-trim-ok ")).toBe("pub-trim-ok");
+    } finally {
+      for (const [k, v] of Object.entries(prev)) {
+        if (v === undefined) delete process.env[k]; else process.env[k] = v;
+      }
+    }
+  });
+
+  it("5. deploy/compose.yml setzt explizit stop_grace_period: 15s", () => {
+    const compose = readFileSync(path.join(WURZEL, "deploy/compose.yml"), "utf8");
+    expect(compose).toMatch(/^ {4}stop_grace_period: 15s$/m);
+  });
+});

@@ -13,6 +13,7 @@ import { erstleitungMarkeSchluessel } from "../lib/erstleitung.mjs";
 import { ersteinrichtungAbschliessen } from "../lib/widerrufbuch.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
+import { kiRaumBereinigen } from "../lib/intelligence/gateway/loeschlauf.mjs";
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import { sitzungsSpeicher } from "../lib/sitzungen.mjs";
 import { selbststartPersonengebundenAn } from "../lib/schalter.mjs";
@@ -271,7 +272,9 @@ export default async (req) => {
     } catch (e) {
       let rueck = "Raum entfernt";
       try {
-        const weg = await unterRaumsperre(raum, () => raumLoeschen(store(), sitzungsSpeicher(), raum));
+        const weg = await unterRaumsperre(raum, () => raumLoeschen(store(), sitzungsSpeicher(), raum, {
+          kiBereinigen: (r) => kiRaumBereinigen(getStore({ name: "centric-ki-lauf", consistency: "strong" }), r),
+        }));
         if (!weg.vollstaendig) rueck = `Raum nicht vollständig entfernt (${weg.fehler.length}), Ablauf ${laeuftAb}`;
       } catch { rueck = `Raum nicht entfernt, Ablauf ${laeuftAb}`; }
       await protokoll("starten", k, "fehler",

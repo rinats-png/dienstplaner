@@ -48,6 +48,7 @@
 import { getStore } from "../server/lib/ablage.mjs";
 import { bestandLesen, raumBelegt } from "../server/lib/bestand.mjs";
 import { raumLoeschen } from "../server/lib/raumloeschung.mjs";
+import { kiRaumBereinigen } from "../server/lib/intelligence/gateway/loeschlauf.mjs";
 import { sitzungsSpeicher } from "../server/lib/sitzungen.mjs";
 import { pfeffrig } from "../server/lib/codes.mjs";
 import { buchGeprueft, NACHTRAG_SCHLUESSEL } from "../server/lib/widerrufbuch.mjs";
@@ -197,7 +198,9 @@ const fehlerText = (/** @type {Array<{schluessel: string, grund: string}>} */ f)
 
 console.log("\nLöschen");
 for (const a of aufnahmen.filter((x) => x.vorhanden)) {
-  const r = await raumLoeschen(store, sitzungen, a.raum);
+  const r = await raumLoeschen(store, sitzungen, a.raum, {
+    kiBereinigen: (rm) => kiRaumBereinigen(getStore({ name: "centric-ki-lauf", consistency: "strong" }), rm),
+  });
   let index = 0;
   for (const b of (await store.list({ prefix: `feedperson:${a.raum}:` })).blobs) { await store.delete(b.key); index++; }
   pruef(`${a.raum}: gelöscht (${r.geloescht} Einträge, ${index} Kalender-Index)`, r.vollstaendig,

@@ -7,9 +7,11 @@ import { H1, Btn, Pill, Sel, Inp, Field } from "../ui/bausteine.jsx";
 import { sitzungsKopf, zugangsdaten } from "../speicher.js";
 import {
   AKTIVE_Z5_BRANCHENPAKETE,
+  ARBZG_HARTE_GRENZEN,
   BRANCHENREGELWERK_VORLAGEN,
   BUNDESLAENDER,
   MAX_IMPORT_BYTES,
+  MAX_REGELWERKE_JE_MANDANT,
   QUELLE_BETRIEBLICH,
   Z5_BRANCHENPAKET_PROFILE,
   berechneRegelwerkPruefsumme,
@@ -20,18 +22,22 @@ import {
   istRegelwerkGrundgeruest,
   offenePflegefelderZaehlen,
   pruefePflegePersonalquoteS113c,
+  pruefeVersionsKette,
   regelwerkGeltungAmStichtag,
   regelwerkWirkungStatus,
   validiereBranchenregelwerk,
   vorlageFuerBranchenpaket,
   vorlageKlonen,
+  waehleRegelwerkFuerStichtag,
 } from "../../server/lib/branchenregelwerke.mjs";
 import {
   EBENEN_LABEL,
   VORRANG_LABEL,
+  erstelleNachfolgefassung,
   feldFehlerText,
   mandantBranchenpaket,
 } from "../lib/branchenregelwerk-ui-hilfen.js";
+import { heute } from "../lib/datum.js";
 import "../crystal15/automatisierung-ui.css";
 
 const ENDPOINT = "/api/branchenregelwerke";
@@ -107,6 +113,17 @@ function feldEinheitLabel(einheit) {
 }
 
 const PERSONENMERKMAL_RE = /krank|gesund|fehlzeit|leistung|zuverl|verhalten|diagnos|schwanger|behinder|disziplin/i;
+const ID_RE = /^[a-z0-9][a-z0-9._-]{1,62}$/;
+const TAG_RE = /^\d{4}-\d{2}-\d{2}$/;
+const AUSWAHL_STATUS_LABEL = Object.freeze({
+  AKTIV: "aktive Fassung",
+  MEHRERE_GRUPPEN: "mehrere Gruppen aktiv",
+  ABGELAUFEN: "abgelaufen (ArbZG-Rückfall)",
+  NOCH_NICHT_GUELTIG: "noch nicht gültig (ArbZG-Rückfall)",
+  UEBERLAPPUNG: "Überlappung (ArbZG-Rückfall)",
+  KEINE_FASSUNG: "keine Fassung hinterlegt",
+  STICHTAG_UNGUELTIG: "ungültiger Stichtag",
+});
 
 function httpsUrlGueltig(url) {
   if (typeof url !== "string" || !url.startsWith("https:") || url[6] !== "/" || url[7] !== "/" || url.length <= 8 || url[8] === "/") return false;
@@ -246,6 +263,14 @@ export function BranchenregelwerkeEditor({
 
   const [vorlagen, setVorlagen] = useState(BRANCHENREGELWERK_VORLAGEN);
   const [gespeicherte, setGespeicherte] = useState(Array.isArray(initialRegelwerke) ? initialRegelwerke : []);
+  const [versionsKetteServer, setVersionsKetteServer] = useState(null);
+  const [versionsAuswahlServer, setVersionsAuswahlServer] = useState(null);
+  const [pebemUebersicht, setPebemUebersicht] = useState(null);
+  const [arbzgGrenzen, setArbzgGrenzen] = useState(null);
+  const [paketProfile, setPaketProfile] = useState(null);
+  const effektiverStichtag = (typeof stichtag === "string" && TAG_RE.test(stichtag)) ? stichtag : heute();
+  const effektivePaketProfile = paketProfile || Z5_BRANCHENPAKET_PROFILE;
+  const effektiveArbzgGrenzen = arbzgGrenzen || ARBZG_HARTE_GRENZEN;
   const startRegelwerk = () => (
     initialRegelwerk
       ? kloneRegelwerk(initialRegelwerk)
@@ -282,6 +307,8 @@ export function BranchenregelwerkeEditor({
     };
   });
   const fileRef = useRef(null);
+  const gespeicherteRef = useRef(gespeicherte);
+  gespeicherteRef.current = gespeicherte;
   const panelId = `${uid}-tabpanel`;
 
   const fetcher = apiFetch || (typeof fetch === "function" ? fetch : null);
@@ -289,39 +316,72 @@ export function BranchenregelwerkeEditor({
   useEffect(() => {
     if (!fetcher || !sitz || !rolleDarfLesen || istDemo || Array.isArray(initialRegelwerke)) return undefined;
     let abgebrochen = false;
-    fetcher(ENDPOINT, {
+    setVersionsKetteServer(null);
+    setVersionsAuswahlServer(null);
+    const url = `${ENDPOINT}?stichtag=${encodeURIComponent(effektiverStichtag)}`;
+    fetcher(url, {
       method: "GET",
       credentials: "same-origin",
       headers: sitzungsKopf(),
     })
       .then(async (r) => {
-        if (!r.ok) return;
+        if (!r.ok) {
+          if (!abgebrochen) {
+            setVersionsKetteServer(null);
+            setVersionsAuswahlServer(null);
+          }
+          return;
+        }
         const d = await r.json().catch(() => null);
-        if (abgebrochen || !d || !d.ok) return;
+        if (abgebrochen || !d || !d.ok) {
+          if (!abgebrochen) {
+            setVersionsKetteServer(null);
+            setVersionsAuswahlServer(null);
+          }
+          return;
+        }
         if (Array.isArray(d.vorlagen) && d.vorlagen.length) setVorlagen(d.vorlagen);
         if (Array.isArray(d.regelwerke)) setGespeicherte(d.regelwerke);
+        setVersionsKetteServer(d.versionsKette && typeof d.versionsKette === "object" ? d.versionsKette : null);
+        setVersionsAuswahlServer(d.versionsAuswahl && typeof d.versionsAuswahl === "object" ? d.versionsAuswahl : null);
+        if (d.pebem && typeof d.pebem === "object") setPebemUebersicht(d.pebem);
+        if (d.arbzgGrenzen && typeof d.arbzgGrenzen === "object") setArbzgGrenzen(d.arbzgGrenzen);
+        if (d.paketProfile && typeof d.paketProfile === "object") setPaketProfile(d.paketProfile);
         if (typeof d.darfSchreiben === "boolean") setDarfSchreibenServer(d.darfSchreiben);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!abgebrochen) {
+          setVersionsKetteServer(null);
+          setVersionsAuswahlServer(null);
+        }
+      });
     return () => { abgebrochen = true; };
-  }, [fetcher, sitz, rolleDarfLesen, istDemo, initialRegelwerke]);
+  }, [fetcher, sitz, rolleDarfLesen, istDemo, initialRegelwerke, effektiverStichtag]);
 
   const validierung = useMemo(() => validiereBranchenregelwerk(regelwerk), [regelwerk]);
   const konflikte = useMemo(
-    () => erkenneRegelwerkKonflikte(regelwerk, sitz && sitz.mandant ? sitz.mandant : null, { stichtag }),
-    [regelwerk, sitz, stichtag],
+    () => erkenneRegelwerkKonflikte(regelwerk, sitz && sitz.mandant ? sitz.mandant : null, { stichtag: effektiverStichtag }),
+    [regelwerk, sitz, effektiverStichtag],
   );
   const konfliktErklaerung = useMemo(
-    () => erklaereRegelwerkKonflikte(regelwerk, sitz && sitz.mandant ? sitz.mandant : null, { stichtag }),
-    [regelwerk, sitz, stichtag],
+    () => erklaereRegelwerkKonflikte(regelwerk, sitz && sitz.mandant ? sitz.mandant : null, { stichtag: effektiverStichtag }),
+    [regelwerk, sitz, effektiverStichtag],
   );
   const geltungStatus = useMemo(
-    () => regelwerkGeltungAmStichtag(regelwerk, stichtag),
-    [regelwerk, stichtag],
+    () => regelwerkGeltungAmStichtag(regelwerk, effektiverStichtag),
+    [regelwerk, effektiverStichtag],
+  );
+  const versionsKette = useMemo(
+    () => versionsKetteServer || (gespeicherte.length > 0 ? pruefeVersionsKette(gespeicherte, { stichtag: effektiverStichtag }) : null),
+    [versionsKetteServer, gespeicherte, effektiverStichtag],
+  );
+  const versionsAuswahl = useMemo(
+    () => versionsAuswahlServer || (gespeicherte.length > 0 ? waehleRegelwerkFuerStichtag(gespeicherte, effektiverStichtag) : null),
+    [versionsAuswahlServer, gespeicherte, effektiverStichtag],
   );
   const offene = useMemo(() => offenePflegefelderZaehlen(regelwerk), [regelwerk]);
   const istGrundgeruest = useMemo(() => istRegelwerkGrundgeruest(regelwerk), [regelwerk]);
-  const wirkung = useMemo(() => regelwerkWirkungStatus(regelwerk, { stichtag }), [regelwerk, stichtag]);
+  const wirkung = useMemo(() => regelwerkWirkungStatus(regelwerk, { stichtag: effektiverStichtag }), [regelwerk, effektiverStichtag]);
   const istGeaendert = useMemo(() => {
     if (Object.keys(roheingaben).length > 0) return true;
     try {
@@ -337,6 +397,11 @@ export function BranchenregelwerkeEditor({
     if (PERSONENMERKMAL_RE.test(n)) return "Die Bezeichnung darf kein Personenmerkmal (Gesundheit, Leistung, Fehlzeit, Verhalten) nennen.";
     return "";
   }, [regelwerk?.name]);
+  const idFehler = useMemo(() => {
+    const id = String(regelwerk?.id || "").trim();
+    if (!ID_RE.test(id)) return "Kennung muss 2–63 Zeichen (a–z, 0–9, Punkt, Minus, Unterstrich) enthalten.";
+    return "";
+  }, [regelwerk?.id]);
 
   const setzeZustand = (neu, text = null, ton = "accent") => {
     const klon = kloneRegelwerk(neu);
@@ -354,12 +419,41 @@ export function BranchenregelwerkeEditor({
     if (text) setMeldung({ ton, text });
   };
 
-  const mitVerwerfenSchutz = (label, ausfuehren) => {
+  const mitVerwerfenSchutz = (label, ausfuehren, aktionLabel = "Ja, verwerfen") => {
     if (!istGeaendert) {
       ausfuehren();
       return;
     }
-    setBestaetigung({ label, ausfuehren });
+    setBestaetigung({ label, ausfuehren, aktionLabel });
+  };
+
+  const nachfolgefassungAnlegen = () => {
+    const starten = () => {
+      const neu = erstelleNachfolgefassung(regelwerk, gespeicherte, effektiverStichtag);
+      if (!neu) return;
+      setRegelwerk(neu);
+      setRoheingaben({});
+      setExportJson("");
+      setExportSumme("");
+      setBestaetigung(null);
+      setMeldung({
+        ton: "accent",
+        text: `Nachfolgefassung „${neu.id}“ (${neu.gueltigAb} bis ${neu.gueltigBis}) als vorläufiger Entwurf angelegt — bitte prüfen und speichern.`,
+      });
+    };
+    mitVerwerfenSchutz(
+      "Ungespeicherte Änderungen verwerfen und eine neue Nachfolgefassung auf Basis der aktuellen Werte anlegen?",
+      starten,
+    );
+  };
+
+  const loeschenAnfragen = (zielId, zielName) => {
+    if (!darfSchreiben || istDemo || !zielId) return;
+    setBestaetigung({
+      label: `Gespeichertes Regelwerk „${zielName || zielId}“ (${zielId}) endgültig aus dem Betrieb löschen?`,
+      aktionLabel: "Ja, löschen",
+      ausfuehren: () => serverAktion("loeschen", { id: zielId }),
+    });
   };
 
   const waehleVorlage = (id) => {
@@ -375,7 +469,7 @@ export function BranchenregelwerkeEditor({
     const neu = vorlageFuerBranchenpaket(paketId);
     if (!neu) return;
     mitVerwerfenSchutz(
-      `Ungespeicherte Änderungen verwerfen und Grundgerüst für „${Z5_BRANCHENPAKET_PROFILE[paketId]?.label || paketId}“ laden?`,
+      `Ungespeicherte Änderungen verwerfen und Grundgerüst für „${effektivePaketProfile[paketId]?.label || paketId}“ laden?`,
       () => setzeZustand(neu, `Grundgerüst „${neu.name}“ geladen. Nicht belegte Tarifwerte bleiben bewusst leer („noch zu pflegen“).`),
     );
   };
@@ -543,6 +637,8 @@ export function BranchenregelwerkeEditor({
             const idx = prev.findIndex((e) => e && e.id === d.eintrag.id);
             return idx >= 0 ? prev.map((e, i) => (i === idx ? d.eintrag : e)) : [...prev, d.eintrag];
           });
+          setVersionsKetteServer(null);
+          setVersionsAuswahlServer(null);
         }
         if (d.regelwerk) {
           const klon = kloneRegelwerk(d.regelwerk);
@@ -551,6 +647,19 @@ export function BranchenregelwerkeEditor({
           setRoheingaben({});
         }
         setMeldung({ ton: "ok", text: aktion === "speichern" ? "Branchenregelwerk gespeichert (Prüfstatus: vorläufig)." : "Regelwerk importiert und gespeichert (Prüfstatus: vorläufig)." });
+      } else if (aktion === "loeschen") {
+        const geloeschtId = d.geloescht || extra.id;
+        setGespeicherte((prev) => prev.filter((e) => e && e.id !== geloeschtId));
+        setVersionsKetteServer(null);
+        setVersionsAuswahlServer(null);
+        setBestaetigung(null);
+        if (regelwerk.id === geloeschtId) {
+          const verbleibend = (Array.isArray(gespeicherteRef.current) ? gespeicherteRef.current : []).filter((e) => e && e.id !== geloeschtId);
+          const ersatz = verbleibend[0]?.regelwerk || startRegelwerk();
+          setzeZustand(ersatz, `Gespeichertes Regelwerk „${geloeschtId}“ wurde gelöscht.`, "ok");
+        } else {
+          setMeldung({ ton: "ok", text: `Gespeichertes Regelwerk „${geloeschtId}“ wurde gelöscht.` });
+        }
       }
     } catch {
       setMeldung({ ton: "danger", text: "Server derzeit nicht erreichbar." });
@@ -664,7 +773,8 @@ export function BranchenregelwerkeEditor({
   const schichtEintraege = Object.entries(regelwerk.schichtKorridore || {});
   const ausgleichEintraege = Object.entries(regelwerk.ausgleich || {});
   const aktiverTabId = vorlagen.some((v) => v.id === regelwerk.id) ? `${uid}-tab-${regelwerk.id}` : undefined;
-  const aktuellesPaketProfil = Z5_BRANCHENPAKET_PROFILE[paketAuswahl] || null;
+  const aktuellesPaketProfil = effektivePaketProfile[paketAuswahl] || null;
+  const aktuellGespeichert = gespeicherte.some((e) => e && e.id === regelwerk.id);
 
   if (!rolleDarfLesen) return null;
 
@@ -711,6 +821,7 @@ export function BranchenregelwerkeEditor({
             </Pill>
             {geltungStatus.status === "abgelaufen" && <Pill size="sm" tone="danger">abgelaufen</Pill>}
             {geltungStatus.status === "noch_nicht_gueltig" && <Pill size="sm" tone="warn">noch nicht gültig</Pill>}
+            <Pill size="sm" tone="accent">Stichtag: {effektiverStichtag}</Pill>
             {istGeaendert && <Pill size="sm" tone="accent">ungespeicherte Änderungen</Pill>}
           </div>
         </div>
@@ -762,7 +873,7 @@ export function BranchenregelwerkeEditor({
                 onChange={(e) => setPaketAuswahl(e.target.value)}
               >
                 {AKTIVE_Z5_BRANCHENPAKETE.map((pid) => {
-                  const p = Z5_BRANCHENPAKET_PROFILE[pid];
+                  const p = effektivePaketProfile[pid];
                   return <option key={pid} value={pid}>{p ? p.label : pid}</option>;
                 })}
               </Sel>
@@ -777,7 +888,7 @@ export function BranchenregelwerkeEditor({
 
         {gespeicherte.length > 0 && (
           <div className="p0-einlass">
-            <p className="p0-feldtag">Gespeicherte Regelwerke im Betrieb</p>
+            <p className="p0-feldtag">Gespeicherte Regelwerke im Betrieb ({gespeicherte.length}/{MAX_REGELWERKE_JE_MANDANT})</p>
             <div className="p0-aktionen">
               {gespeicherte.map((e) => (
                 <Btn
@@ -796,6 +907,57 @@ export function BranchenregelwerkeEditor({
             </div>
           </div>
         )}
+
+        {(versionsAuswahl || versionsKette) && (
+          <CrystalEinlass className="p0-einlass">
+            <div className="p0-auto-pills">
+              <p className="p0-feldtag">Geltungskette am Stichtag {effektiverStichtag}</p>
+              {versionsAuswahl && (
+                <Pill
+                  size="sm"
+                  tone={!versionsAuswahl.ok || versionsAuswahl.code === "UEBERLAPPUNG" ? "danger" : versionsAuswahl.code === "AKTIV" ? "ok" : "warn"}
+                >
+                  {AUSWAHL_STATUS_LABEL[versionsAuswahl.code] || versionsAuswahl.code}
+                </Pill>
+              )}
+              {versionsKette && versionsKette.nahtlos && <Pill size="sm" tone="ok">nahtlos</Pill>}
+              {versionsKette && versionsKette.luecken.length > 0 && (
+                <Pill size="sm" tone="warn">{versionsKette.luecken.length} Geltungslücke(n)</Pill>
+              )}
+              {versionsKette && versionsKette.ueberlappungen.length > 0 && (
+                <Pill size="sm" tone="danger">{versionsKette.ueberlappungen.length} Überlappung(en)</Pill>
+              )}
+            </div>
+            {versionsAuswahl && <p className="p0-hinweis">{versionsAuswahl.hinweis}</p>}
+            {versionsAuswahl && (versionsAuswahl.vorherigeFassung || versionsAuswahl.naechsteFassung) && (
+              <p className="p0-hinweis">
+                {versionsAuswahl.vorherigeFassung ? `Vorherige Fassung: ${versionsAuswahl.vorherigeFassung.name || versionsAuswahl.vorherigeFassung.id} (${versionsAuswahl.vorherigeFassung.gueltigAb || "offen"} bis ${versionsAuswahl.vorherigeFassung.gueltigBis || "offen"}). ` : ""}
+                {versionsAuswahl.naechsteFassung ? `Nächste Fassung: ${versionsAuswahl.naechsteFassung.name || versionsAuswahl.naechsteFassung.id} (${versionsAuswahl.naechsteFassung.gueltigAb || "offen"} bis ${versionsAuswahl.naechsteFassung.gueltigBis || "offen"}).` : ""}
+              </p>
+            )}
+            {versionsKette && versionsKette.ueberlappungen.length > 0 && (
+              <ul role="alert" className="p0-liste">
+                {versionsKette.ueberlappungen.map((u, i) => (
+                  <li key={i} className="p0-zeile" data-prio="kritisch">{u.text}</li>
+                ))}
+              </ul>
+            )}
+            {versionsKette && versionsKette.luecken.length > 0 && (
+              <ul role="status" className="p0-liste">
+                {versionsKette.luecken.map((l, i) => (
+                  <li key={i} className="p0-zeile" data-prio="hoch">{l.text}</li>
+                ))}
+              </ul>
+            )}
+          </CrystalEinlass>
+        )}
+
+        <CrystalEinlass className="p0-einlass">
+          <p className="p0-feldtag">Gesetzliche ArbZG-Unter- und Obergrenzen (unveränderlich)</p>
+          <p className="p0-hinweis">
+            Ruhezeit mind. {effektiveArbzgGrenzen.ruhezeitMinStunden} Std. (§ 5) · Werktag max. {effektiveArbzgGrenzen.maxWerktagOhneAusgleichStunden} Std. ohne / {effektiveArbzgGrenzen.maxWerktagMitAusgleichStunden} Std. mit Ausgleich innerhalb von {effektiveArbzgGrenzen.ausgleichWochenMax} Wochen (§ 3) · Pause ab 6 Std. {effektiveArbzgGrenzen.pauseAb6hMinMinuten} Min. / ab 9 Std. {effektiveArbzgGrenzen.pauseAb9hMinMinuten} Min. (§ 4) · Ersatzruhetag Sonntag {effektiveArbzgGrenzen.ersatzruhetagSonntagTage} Tage, Feiertag {effektiveArbzgGrenzen.ersatzruhetagFeiertagWochen} Wochen, mind. {effektiveArbzgGrenzen.mindestSonntageFreiImJahr} freie Sonntage/Jahr (§ 11).
+          </p>
+        </CrystalEinlass>
 
         <div className="p0-kennzahlen">
           <div className="p0-wert">
@@ -868,11 +1030,11 @@ export function BranchenregelwerkeEditor({
         )}
 
         {bestaetigung && (
-          <div role="region" aria-label="Änderungen verwerfen bestätigen" className="p0-auto-bestaetigung">
+          <div role="region" aria-label="Aktion bestätigen" className="p0-auto-bestaetigung">
             <p className="p0-hinweis">{bestaetigung.label}</p>
             <div className="p0-aktionen">
               <Btn kind="primary" disabled={laeuft} onClick={bestaetigung.ausfuehren}>
-                Ja, verwerfen
+                {bestaetigung.aktionLabel || "Ja, verwerfen"}
               </Btn>
               <Btn kind="plain" disabled={laeuft} onClick={() => setBestaetigung(null)}>
                 Abbrechen
@@ -882,16 +1044,32 @@ export function BranchenregelwerkeEditor({
         )}
 
         <div className="p0-aktionen">
-          <Btn kind="plain" disabled={laeuft || !darfSchreiben} onClick={() => serverAktion("pruefen", { regelwerk, ...(stichtag ? { stichtag } : {}) })}>
-            Gegen Server prüfen
-          </Btn>
-          <Btn kind="primary" disabled={laeuft || !darfSchreiben || !validierung.ok} onClick={() => serverAktion("speichern", { regelwerk })}>
-            Speichern
-          </Btn>
-          <Btn kind="plain" disabled={laeuft || !istGeaendert} onClick={aenderungenVerwerfenAnfragen}>
-            Änderungen verwerfen
-          </Btn>
-          {darfSchreiben && (
+          {!istBetriebsrat && (
+            <Btn kind="plain" disabled={laeuft || !darfSchreiben} onClick={() => serverAktion("pruefen", { regelwerk, stichtag: effektiverStichtag })}>
+              Gegen Server prüfen
+            </Btn>
+          )}
+          {!istBetriebsrat && (
+            <Btn kind="primary" disabled={laeuft || !darfSchreiben || !validierung.ok} onClick={() => serverAktion("speichern", { regelwerk })}>
+              Speichern
+            </Btn>
+          )}
+          {!istBetriebsrat && darfSchreiben && (
+            <Btn kind="plain" disabled={laeuft} onClick={nachfolgefassungAnlegen}>
+              Nachfolgefassung anlegen
+            </Btn>
+          )}
+          {!istBetriebsrat && darfSchreiben && aktuellGespeichert && (
+            <Btn kind="danger" disabled={laeuft} onClick={() => loeschenAnfragen(regelwerk.id, regelwerk.name)}>
+              Regelwerk löschen
+            </Btn>
+          )}
+          {!istBetriebsrat && (
+            <Btn kind="plain" disabled={laeuft || !istGeaendert} onClick={aenderungenVerwerfenAnfragen}>
+              Änderungen verwerfen
+            </Btn>
+          )}
+          {!istBetriebsrat && darfSchreiben && (
             <Btn kind="plain" disabled={laeuft} onClick={aufGrundgeruestZuruecksetzen}>
               Auf Grundgerüst zurücksetzen
             </Btn>
@@ -924,12 +1102,38 @@ export function BranchenregelwerkeEditor({
               onChange={(e) => setRegelwerk((prev) => ({ ...prev, name: e.target.value, pruefstatus: "vorlaeufig", grundgeruest: true }))}
             />
           </Field>
+          <Field label="Kennung (ID)" hint="Eindeutige Kennung je Fassung (z. B. paket-sicherheit-2027)." fehler={idFehler || undefined}>
+            <Inp
+              aria-label="Kennung (ID)"
+              value={regelwerk.id || ""}
+              disabled={!darfSchreiben || laeuft}
+              onChange={(e) => setRegelwerk((prev) => ({ ...prev, id: e.target.value.trim(), pruefstatus: "vorlaeufig", grundgeruest: true }))}
+            />
+          </Field>
           <Field label="Fassung" hint="Optionale Stichtagsfassung (z. B. 2026-entwurf oder 2027-entwurf).">
             <Inp
               placeholder="noch zu pflegen"
               value={regelwerk.version || ""}
               disabled={!darfSchreiben || laeuft}
               onChange={(e) => setRegelwerk((prev) => ({ ...prev, version: e.target.value.trim() === "" ? null : e.target.value, pruefstatus: "vorlaeufig", grundgeruest: true }))}
+            />
+          </Field>
+          <Field label="Vorgänger-Kennung" hint="Optionale Kennung der abgelösten Fassung.">
+            <Inp
+              aria-label="Vorgänger-Kennung"
+              placeholder="keine"
+              value={regelwerk.vorgaengerId || ""}
+              disabled={!darfSchreiben || laeuft}
+              onChange={(e) => setRegelwerk((prev) => ({ ...prev, vorgaengerId: e.target.value.trim() === "" ? null : e.target.value.trim(), pruefstatus: "vorlaeufig", grundgeruest: true }))}
+            />
+          </Field>
+          <Field label="Vorgänger-Fassung" hint="Optionale Fassungsangabe des Vorgängers.">
+            <Inp
+              aria-label="Vorgänger-Fassung"
+              placeholder="keine"
+              value={regelwerk.vorgaengerVersion || ""}
+              disabled={!darfSchreiben || laeuft}
+              onChange={(e) => setRegelwerk((prev) => ({ ...prev, vorgaengerVersion: e.target.value.trim() === "" ? null : e.target.value, pruefstatus: "vorlaeufig", grundgeruest: true }))}
             />
           </Field>
           <Field label="Gültig ab" hint="Optionaler Beginn des Geltungszeitraums (JJJJ-MM-TT).">
@@ -1202,6 +1406,7 @@ export function BranchenregelwerkeEditor({
           </div>
           <p className="p0-hinweis">
             {regelwerk.pflegePersonalbemessungS113c.hinweis}{" "}
+            {pebemUebersicht && pebemUebersicht.hinweis ? `${pebemUebersicht.hinweis} ` : ""}
             {httpsUrlGueltig(regelwerk.pflegePersonalbemessungS113c.quellenUrl) && (
               <a href={regelwerk.pflegePersonalbemessungS113c.quellenUrl} target="_blank" rel="noopener noreferrer">
                 Gesetzliche Quelle (§ 113c SGB XI)
@@ -1358,44 +1563,54 @@ export function BranchenregelwerkeEditor({
       <CrystalKarte className="p0-karte">
         <div className="p0-kopf">
           <div className="p0-titelgruppe">
-            <h2 className="p0-titel">Import und Export (JSON mit Prüfsumme)</h2>
-            <p className="p0-unter">Importe werden auf Größe, Tiefe, Schlüssel, Prüfsumme und ArbZG-Grenzen geprüft und stets als „vorläufig“ übernommen.</p>
+            <h2 className="p0-titel">{istBetriebsrat ? "Export (JSON mit Prüfsumme)" : "Import und Export (JSON mit Prüfsumme)"}</h2>
+            <p className="p0-unter">
+              {istBetriebsrat
+                ? "Personenfreier Export als JSON-Paket mit Prüfsumme (Import ist der Leitung vorbehalten)."
+                : "Importe werden auf Größe, Tiefe, Schlüssel, Prüfsumme und ArbZG-Grenzen geprüft und stets als „vorläufig“ übernommen."}
+            </p>
           </div>
         </div>
         <div className="p0-aktionen">
           <Btn kind="plain" disabled={laeuft || !validierung.ok} onClick={exportieren}>
             JSON-Export erstellen
           </Btn>
-          <Btn kind="plain" disabled={laeuft || !darfSchreiben || !importText.trim()} onClick={() => importAusText(importText)}>
-            JSON-Text importieren
-          </Btn>
-          {importText && (
-            <Btn kind="plain" disabled={laeuft} onClick={() => setImportText("")}>
-              Importtext leeren
-            </Btn>
+          {!istBetriebsrat && (
+            <>
+              <Btn kind="plain" disabled={laeuft || !darfSchreiben || !importText.trim()} onClick={() => importAusText(importText)}>
+                JSON-Text importieren
+              </Btn>
+              {importText && (
+                <Btn kind="plain" disabled={laeuft} onClick={() => setImportText("")}>
+                  Importtext leeren
+                </Btn>
+              )}
+              <Btn kind="plain" disabled={laeuft || !darfSchreiben} onClick={() => fileRef.current && fileRef.current.click()}>
+                JSON-Datei wählen
+              </Btn>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="application/json,.json"
+                aria-label="Branchenregelwerk-JSON-Datei importieren"
+                hidden
+                onChange={dateiGewaehlt}
+              />
+            </>
           )}
-          <Btn kind="plain" disabled={laeuft || !darfSchreiben} onClick={() => fileRef.current && fileRef.current.click()}>
-            JSON-Datei wählen
-          </Btn>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/json,.json"
-            aria-label="Branchenregelwerk-JSON-Datei importieren"
-            hidden
-            onChange={dateiGewaehlt}
-          />
         </div>
-        <Field label="JSON einfügen (Import)" hint="Nur gültige Exportpakete mit passender Prüfsumme werden akzeptiert.">
-          <textarea
-            className="inp"
-            rows={5}
-            aria-label="JSON für Import"
-            value={importText}
-            disabled={!darfSchreiben || laeuft}
-            onChange={(e) => setImportText(e.target.value)}
-          />
-        </Field>
+        {!istBetriebsrat && (
+          <Field label="JSON einfügen (Import)" hint="Nur gültige Exportpakete mit passender Prüfsumme werden akzeptiert.">
+            <textarea
+              className="inp"
+              rows={5}
+              aria-label="JSON für Import"
+              value={importText}
+              disabled={!darfSchreiben || laeuft}
+              onChange={(e) => setImportText(e.target.value)}
+            />
+          </Field>
+        )}
         {exportJson && (
           <Field label="Erstellter JSON-Export" hint={exportSumme ? `Prüfsumme: ${exportSumme}` : undefined}>
             <textarea

@@ -59,6 +59,7 @@ umask 077
 
 # shellcheck source=SCRIPTDIR/gemeinsam.sh
 . "$(dirname "${BASH_SOURCE[0]}")/gemeinsam.sh"
+unset RESTIC_REPOSITORY_FILE
 
 # Aufbewahrung — feste, dokumentierte Werte (nicht je Betrieb, nicht einstellbar).
 readonly AUFBEWAHRUNG_LETZTE=200

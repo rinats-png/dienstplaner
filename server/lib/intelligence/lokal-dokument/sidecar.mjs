@@ -32,6 +32,8 @@ export const SIDECAR_KONFIG_ENV = Object.freeze({
   clamavHost: "CENTRIC_ALTPLAN_CLAMAV_HOST",
   clamavPort: "CENTRIC_ALTPLAN_CLAMAV_PORT",
   ocrUrl: "CENTRIC_ALTPLAN_OCR_URL",
+  scannerTimeoutMs: "CENTRIC_DOK_SCANNER_TIMEOUT_MS",
+  ocrTimeoutMs: "CENTRIC_DOK_OCR_TIMEOUT_MS",
 });
 
 export const SIDECAR_CODES = Object.freeze({
@@ -48,7 +50,9 @@ export const SIDECAR_RUECKFALL_HINWEIS =
 const ERLAUBTE_CLAMAV_HOSTS = new Set(["clamav", "centric-dok-clamav", "127.0.0.1", "localhost"]);
 const ERLAUBTE_OCR_HOSTS = new Set(["ocr-lokal", "centric-dok-ocr-lokal", "127.0.0.1", "localhost"]);
 const STANDARD_CLAMAV_PORT = 3310;
-const STANDARD_FRIST_MS = 2_000;
+const STANDARD_FRIST_MS = 30_000;
+const STANDARD_SCANNER_FRIST_MS = 30_000;
+const STANDARD_OCR_FRIST_MS = 30_000;
 const MIN_FRIST_MS = 100;
 const MAX_FRIST_MS = 60_000;
 const GESUND_FRIST_MS = 1_000;
@@ -81,6 +85,8 @@ export const SIDECAR_GRENZEN = Object.freeze({
   clamavAntwortMaxBytes: CLAM_MAX_ANTWORT_BYTES,
   instreamChunkBytes: INSTREAM_CHUNK_BYTES,
   standardFristMs: STANDARD_FRIST_MS,
+  standardScannerFristMs: STANDARD_SCANNER_FRIST_MS,
+  standardOcrFristMs: STANDARD_OCR_FRIST_MS,
   minFristMs: MIN_FRIST_MS,
   maxFristMs: MAX_FRIST_MS,
   gesundFristMs: GESUND_FRIST_MS,
@@ -101,6 +107,15 @@ function fristNormalisieren(wert, vorgabe = STANDARD_FRIST_MS) {
   return Number.isFinite(wert) && wert >= MIN_FRIST_MS
     ? Math.min(Math.floor(wert), MAX_FRIST_MS)
     : vorgabe;
+}
+
+function timeoutAusEnv(roh, vorgabe) {
+  if (typeof roh === "number") return fristNormalisieren(roh, vorgabe);
+  if (typeof roh !== "string") return vorgabe;
+  if (hatSteuerzeichen(roh)) return vorgabe;
+  const text = roh.trim();
+  if (!/^\d+$/.test(text)) return vorgabe;
+  return fristNormalisieren(Number(text), vorgabe);
 }
 
 function bytesMaxNormalisieren(wert) {
@@ -216,6 +231,14 @@ export function leseSidecarKonfig(env = process.env) {
     eigen(quelle, SIDECAR_KONFIG_ENV.clamavPort),
   );
   const ocr = ocrZielPruefen(eigen(quelle, SIDECAR_KONFIG_ENV.ocrUrl));
+  const scannerFristMs = timeoutAusEnv(
+    eigen(quelle, SIDECAR_KONFIG_ENV.scannerTimeoutMs),
+    STANDARD_SCANNER_FRIST_MS,
+  );
+  const ocrFristMs = timeoutAusEnv(
+    eigen(quelle, SIDECAR_KONFIG_ENV.ocrTimeoutMs),
+    STANDARD_OCR_FRIST_MS,
+  );
   const clamavKonfiguriert = clam.host !== null;
   const ocrKonfiguriert = ocr.url !== null;
   return Object.freeze({
@@ -223,6 +246,8 @@ export function leseSidecarKonfig(env = process.env) {
     clamavPort: clam.port,
     ocrUrl: ocr.url,
     ocrHealthUrl: ocr.healthUrl,
+    scannerFristMs,
+    ocrFristMs,
     clamavKonfiguriert,
     ocrKonfiguriert,
     clamavFehler: clam.fehler,
@@ -235,6 +260,8 @@ function konfigAusOverrideOderEnv(konfig, env) {
   if (!istObjekt(konfig)) return leseSidecarKonfig(env);
   const clam = clamavZielPruefen(eigen(konfig, "clamavHost"), eigen(konfig, "clamavPort"));
   const ocr = ocrZielPruefen(eigen(konfig, "ocrUrl"));
+  const scannerFristMs = fristNormalisieren(eigen(konfig, "scannerFristMs"), STANDARD_SCANNER_FRIST_MS);
+  const ocrFristMs = fristNormalisieren(eigen(konfig, "ocrFristMs"), STANDARD_OCR_FRIST_MS);
   const clamavKonfiguriert = clam.host !== null;
   const ocrKonfiguriert = ocr.url !== null;
   return Object.freeze({
@@ -242,6 +269,8 @@ function konfigAusOverrideOderEnv(konfig, env) {
     clamavPort: clam.port,
     ocrUrl: ocr.url,
     ocrHealthUrl: ocr.healthUrl,
+    scannerFristMs,
+    ocrFristMs,
     clamavKonfiguriert,
     ocrKonfiguriert,
     clamavFehler: clam.fehler,
@@ -677,13 +706,25 @@ export async function pruefeSidecarGesundheit(o = {}) {
  *   ocrGesundPruefer?: Function | null,
  *   rueckfallPruefer?: { pruefe: (bytes: Uint8Array, opts?: { mime?: string }) => Promise<any> } | null,
  *   fristMs?: number,
+ *   scannerFristMs?: number,
+ *   ocrFristMs?: number,
  *   bytesMax?: number,
  *   failClosedOhneScanner?: boolean,
  * }} [o]
  */
 export function erzeugeSidecarAdapterHook(o = {}) {
   const konfig = konfigAusOverrideOderEnv(eigen(o, "konfig"), eigen(o, "env") || process.env);
-  const fristMs = fristNormalisieren(eigen(o, "fristMs"));
+  const basisFrist = eigen(o, "fristMs");
+  const hatBasisFrist = Number.isFinite(basisFrist) && basisFrist >= MIN_FRIST_MS;
+  const scannerFristMs = fristNormalisieren(
+    eigen(o, "scannerFristMs"),
+    hatBasisFrist ? fristNormalisieren(basisFrist, STANDARD_SCANNER_FRIST_MS) : konfig.scannerFristMs,
+  );
+  const ocrFristMs = fristNormalisieren(
+    eigen(o, "ocrFristMs"),
+    hatBasisFrist ? fristNormalisieren(basisFrist, STANDARD_OCR_FRIST_MS) : konfig.ocrFristMs,
+  );
+  const fristMs = hatBasisFrist ? fristNormalisieren(basisFrist, STANDARD_FRIST_MS) : scannerFristMs;
   const bytesMax = bytesMaxNormalisieren(eigen(o, "bytesMax"));
   const failClosedOhneScanner = eigen(o, "failClosedOhneScanner") === true;
   const clamavPruefer = typeof eigen(o, "clamavPruefer") === "function" ? eigen(o, "clamavPruefer") : clamavInstreamPruefen;
@@ -703,6 +744,8 @@ export function erzeugeSidecarAdapterHook(o = {}) {
     failClosedOhneScanner,
     bytesMax,
     fristMs,
+    scannerFristMs,
+    ocrFristMs,
     rueckfallPruefart: PRUEFART_LOKAL_STRUKTUR,
     clamavAktiv: false,
     hinweis: konfig.konfiguriert ? null : SIDECAR_RUECKFALL_HINWEIS,
@@ -823,7 +866,7 @@ export function erzeugeSidecarAdapterHook(o = {}) {
         mime,
         host: konfig.clamavHost,
         port: konfig.clamavPort,
-        fristMs,
+        fristMs: scannerFristMs,
         signal,
       };
       if (clamavPruefer === clamavInstreamPruefen) clamArgs.bytesMax = bytesMax;
@@ -961,7 +1004,7 @@ export function erzeugeSidecarAdapterHook(o = {}) {
         bytes: schnapp.bytes,
         mime,
         url: konfig.ocrUrl,
-        fristMs,
+        fristMs: ocrFristMs,
         signal,
       });
       if (!istObjekt(res) || !ERLAUBTE_FORMATE.has(eigen(res, "format"))
@@ -998,7 +1041,7 @@ export function erzeugeSidecarAdapterHook(o = {}) {
     const oGesund = istObjekt(opts) ? opts : {};
     return pruefeSidecarGesundheit({
       konfig,
-      fristMs: eigen(oGesund, "fristMs") ?? Math.min(fristMs, GESUND_FRIST_MS),
+      fristMs: eigen(oGesund, "fristMs") ?? Math.min(scannerFristMs, ocrFristMs, GESUND_FRIST_MS),
       signal: eigen(oGesund, "signal"),
       clamavPingPruefer: eigen(oGesund, "clamavPingPruefer") ?? clamavPingPruefer,
       ocrGesundPruefer: eigen(oGesund, "ocrGesundPruefer") ?? ocrGesundPruefer,
@@ -1030,13 +1073,19 @@ export function erzeugeSidecarAdapterHook(o = {}) {
  *   clamavPruefer?: Function | null,
  *   rueckfallPruefer?: { pruefe: (bytes: Uint8Array, opts?: { mime?: string }) => Promise<any> } | null,
  *   fristMs?: number,
+ *   scannerFristMs?: number,
  *   bytesMax?: number,
  * }} [o]
  */
 export function erzeugeFailClosedSidecarScannerAdapter(o = {}) {
   const cfg = istObjekt(o) ? o : {};
   const konfig = konfigAusOverrideOderEnv(eigen(cfg, "konfig"), eigen(cfg, "env") || process.env);
-  const fristMs = fristNormalisieren(eigen(cfg, "fristMs"));
+  const basisFrist = eigen(cfg, "fristMs");
+  const hatBasisFrist = Number.isFinite(basisFrist) && basisFrist >= MIN_FRIST_MS;
+  const fristMs = fristNormalisieren(
+    eigen(cfg, "scannerFristMs"),
+    hatBasisFrist ? fristNormalisieren(basisFrist, STANDARD_SCANNER_FRIST_MS) : konfig.scannerFristMs,
+  );
   const bytesMax = bytesMaxNormalisieren(eigen(cfg, "bytesMax"));
 
   if (!konfig.clamavKonfiguriert) {

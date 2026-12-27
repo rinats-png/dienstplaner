@@ -134,7 +134,7 @@ export async function kiRaumEintraegeLoeschen(store, raum) {
 }
 
 /**
- * @param {{ store: any, jetzt?: () => number, fristenTage?: { ergebnisTage?: number, kontextTage?: number },
+ * @param {{ store: any, schluesselbund?: any, jetzt?: () => number, fristenTage?: { ergebnisTage?: number, kontextTage?: number },
  *   modus?: "aus"|"vorschau"|"an", zufallId?: () => string }} o
  */
 export function erzeugeErgebnisSpeicher(o) {

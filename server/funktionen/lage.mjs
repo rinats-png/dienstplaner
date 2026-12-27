@@ -25,6 +25,8 @@ import { tarifShadowAuswertung, tarifShadowZaehler } from "../lib/tarif-weg.mjs"
    Adressen und keine Namen.
    ========================================================================== */
 
+const gesetztEnv = (name) => !!(process.env[name] || "").trim();
+
 const antwort = (d, status = 200) => new Response(JSON.stringify(d),
   { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 
@@ -33,12 +35,14 @@ async function meldungen(store) {
   const h = await historieLesen(store);
   const z = await zustand().catch(() => null);
   const k = (z && z.pruefungen && z.pruefungen.kapazitaet) || null;
+  const vapid = gesetztEnv("VAPID_PUBLIC") && gesetztEnv("VAPID_PRIVATE")
+    ? process.env.VAPID_PUBLIC.trim() : null;
   return {
     ereignisse: h.ereignisse, vorfaelle: h.vorfaelle, kapazitaet: k,
     /* Sicherungsstatus und übrige Prüfungen der Überwachung: nur Stufe und freigegebene Zahlen (lib/betrieb-lage.mjs). */
     betrieb: betriebZustand(z),
     kanaele: { mail: alarmMailAdresse(h.mail) || null, webhook: alarmWebhookUrlPruefen((process.env.CENTRIC_ALARM_WEBHOOK || "").trim()).ok,
-      pushGeraete: h.push.length, vapid: process.env.VAPID_PUBLIC || null },
+      pushGeraete: h.push.length, vapid },
   };
 }
 

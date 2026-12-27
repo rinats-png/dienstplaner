@@ -2587,6 +2587,8 @@ export async function zustellwerte() {
 /** @returns {Promise<Array<{nachricht: string, kanal: string, stand: string, versuche: number, zeit: string|null, grund?: string}>>} */
 export async function zustellStatusLaden() {
   if (!token) return [];
+  /* Demo- und Kontozugänge ohne Person erhalten vom Server 400 (GET /zustellung/status verlangt s.person). */
+  if (zugang && (zugang.person === null || zugang.person === undefined)) return [];
   try {
     const a = await fetch("/zustellung/status", { headers: kopf() });
     if (!a.ok) {

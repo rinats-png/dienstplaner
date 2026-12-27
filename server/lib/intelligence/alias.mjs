@@ -105,6 +105,11 @@ const kanonisch = (d) => JSON.stringify([d.v, d.verfahren, d.raum, d.betriebId, 
 const karteMac = (schluessel, d) => createHmac("sha256", schluessel).update(KARTE_MAC_PRAEFIX + kanonisch(d)).digest("hex");
 
 export class AliasKarte {
+  /** @type {string} */ raum;
+  /** @type {string} */ betriebId;
+  /** @type {number} */ betriebIndex;
+  /** @type {string} */ kontext;
+  /** @type {string} */ verfahren;
   /**
    * @param {{ schluessel: Uint8Array, raum: string, betriebId: string, betriebIndex: number, kontext: string }} o
    */

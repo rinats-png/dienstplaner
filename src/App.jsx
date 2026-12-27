@@ -854,7 +854,17 @@ function Betrieb({ sitz, akt }) {
             kontext={{ personenImDienst: (t, daId) => ((besetzung(m, t) || {})[daId] || { personen: [] }).personen }} />
           <AnsichtFehlerSchutz kompakt>
           <Suspense fallback={<AnsichtLadehinweis />}>
-            <BranchenregelwerkeEditor sitz={sitz} eingebettet />
+            <BranchenregelwerkeEditor sitz={sitz} eingebettet stichtag={heute()} />
+          </Suspense>
+          </AnsichtFehlerSchutz>
+        </div>);
+    if (sitz.person?.rolle === "betriebsrat")
+      return (
+        <div>
+          <H1 sub="Nur-Lesen-Einsicht in Branchenregelwerke ohne personenbezogene Daten. Änderungen führt die Organisationsleitung.">Branchenregelwerke (Betriebsrat)</H1>
+          <AnsichtFehlerSchutz kompakt>
+          <Suspense fallback={<AnsichtLadehinweis />}>
+            <BranchenregelwerkeEditor sitz={sitz} eingebettet stichtag={heute()} />
           </Suspense>
           </AnsichtFehlerSchutz>
         </div>);
@@ -961,10 +971,10 @@ function Betrieb({ sitz, akt }) {
 
       </div>
 
-      {["leitung", "planer", "betriebsrat"].includes(sitz.person?.rolle) && (
+      {["leitung", "planer"].includes(sitz.person?.rolle) && (
         <AnsichtFehlerSchutz kompakt>
         <Suspense fallback={<AnsichtLadehinweis />}>
-          <BranchenregelwerkeEditor sitz={sitz} eingebettet />
+          <BranchenregelwerkeEditor sitz={sitz} eingebettet stichtag={heute()} />
         </Suspense>
         </AnsichtFehlerSchutz>
       )}
