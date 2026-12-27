@@ -509,6 +509,21 @@ test.describe("E-10 Kontaktformular (Serverweg)", () => {
 
   test("Erfolg mit Quittung: Weiterleitung auf danke.html, personenfreie Quittung in sessionStorage, ohne Seitenscroll", async ({ page }) => {
     const quittung = "0123456789abcdef0123456789abcdef";
+    const quittungAnfragen = [];
+    let quittungAngekommen;
+    const warteAufAnfrage = new Promise((resolve) => { quittungAngekommen = resolve; });
+    let quittungFreigeben;
+    const warteAufFreigabe = new Promise((resolve) => { quittungFreigeben = resolve; });
+    await page.route("**/api/kontakt/quittung", async (r) => {
+      quittungAnfragen.push(JSON.parse(r.request().postData() || "{}"));
+      quittungAngekommen();
+      await warteAufFreigabe;
+      return r.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, consumed: true, anliegen: "kontakt", zustellung: "zugestellt" }),
+      });
+    });
     const gesendet = await oeffnen(page, 1280, {
       status: 200,
       body: {
@@ -522,18 +537,22 @@ test.describe("E-10 Kontaktformular (Serverweg)", () => {
     await ausfuellen(page);
     await page.getByRole("button", { name: "Anfrage senden" }).click();
     await expect(page).toHaveURL(/\/danke\.html$/, { timeout: 15000 });
-    await expect(page.locator("#danke-titel")).toHaveText("Vielen Dank für Ihre Anfrage.");
-    await expect(page.locator("#danke-ok")).toBeVisible();
-    await expect(page.locator("#danke-leer")).toBeHidden();
-    await expect(page.locator('[data-danke-art="kontakt"]')).toBeVisible();
-    await expect(page.locator("#danke-zustellung-weitergeleitet")).toBeVisible();
-    expect(gesendet).toHaveLength(1);
+    await warteAufAnfrage;
     const gespeichert = await page.evaluate(() => window.sessionStorage.getItem("centric_anfrage_quittung"));
     expect(gespeichert).toBeTruthy();
     expect(gespeichert).not.toContain("Rina Probe");
     expect(gespeichert).not.toContain("rina@example.org");
     expect(gespeichert).not.toContain("Wechseldienst");
     expect(JSON.parse(gespeichert)).toMatchObject({ q: quittung, a: "kontakt", z: "zugestellt" });
+    quittungFreigeben();
+    await expect(page.locator("#danke-titel")).toHaveText("Vielen Dank für Ihre Anfrage.");
+    await expect(page.locator("#danke-ok")).toBeVisible();
+    await expect(page.locator("#danke-leer")).toBeHidden();
+    await expect(page.locator('[data-danke-art="kontakt"]')).toBeVisible();
+    await expect(page.locator("#danke-zustellung-weitergeleitet")).toBeVisible();
+    expect(gesendet).toHaveLength(1);
+    expect(quittungAnfragen).toEqual([{ quittung }]);
+    expect(await page.evaluate(() => window.sessionStorage.getItem("centric_anfrage_quittung"))).toBeNull();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "Seitenscroll").toBe(true);
   });
 

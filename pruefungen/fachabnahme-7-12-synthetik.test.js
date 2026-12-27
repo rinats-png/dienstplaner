@@ -1017,16 +1017,17 @@ describe("Fachabnahme #11 — Export / DATEV & Abrechnung", () => {
     expect("status" in ab1).toBe(false);
     const mAb1 = ab1.mandant;
 
-    /* Feiertag (2h) verdrängt Sonntag (0h); Nacht = 8h; Bereitschaft 1500 = 8h; pAus vor dem 28. hat i=0 -> 0 Zeilen + Hinweis. */
+    /* Feiertag (2h) verdrängt Sonntag (0h); Nacht = 8h; Bereitschaft 1500 = 8h; pAus (Austritt 15.11.) erhält unter P05/A-5 Variante A Lohnzeilen bis zum Austritt + Hinweis. */
     const zeilen = datevAusFreeze(mAb1, ym);
     expect(zeilen.find((z) => z.personalnummer === "2001" && z.lohnart === "1400")?.stunden).toBe(8);
     expect(zeilen.find((z) => z.personalnummer === "2001" && z.lohnart === "1420")?.stunden).toBe(2);
     expect(zeilen.find((z) => z.personalnummer === "2001" && z.lohnart === "1410")).toBeUndefined();
     expect(zeilen.find((z) => z.personalnummer === "2001" && z.lohnart === "1500")?.stunden).toBe(8);
-    expect(zeilen.some((z) => z.personalnummer === "2002")).toBe(false);
+    expect(zeilen.find((z) => z.personalnummer === "2002" && z.lohnart === "1400")?.stunden).toBe(8);
 
     const hinweise = datevHinweise(mAb1, ym);
-    expect(hinweise.ausgetreten.map((x) => x.personalnummer)).toEqual(["2002"]);
+    /* P05/A-5 Variante A: datevHinweise.ausgetreten meldet nur historische Alt-Freezes mit i=0; neue Freezes setzen i=1. */
+    expect(hinweise.ausgetreten.map((x) => x.personalnummer)).toEqual([]);
 
     /* CSV-Export: UTF-8 BOM, CRLF, 8 Spalten, Neutralisierung von Formelzeichen (=CMD()). */
     const csv = datevCSV(mAb1, ym);

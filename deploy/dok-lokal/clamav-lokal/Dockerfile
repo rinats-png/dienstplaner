@@ -16,15 +16,18 @@
 
 FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 
-RUN apk upgrade --no-cache \
+# Vorab-Reservierung von clamav (100:101): apk upgrade (busybox-post-upgrade)
+# legt sonst klogd auf 100:101 an und verschiebt clamav auf 101:102.
+RUN addgroup -g 101 -S clamav \
+    && adduser -u 100 -S -G clamav -H -s /sbin/nologin clamav \
+    && apk upgrade --no-cache \
     && apk add --no-cache clamav-daemon clamav-scanner \
     && rm -f /usr/bin/freshclam /etc/clamav/freshclam.conf /etc/clamav/freshclam.conf.sample \
-    && if ! getent group clamav >/dev/null 2>&1; then addgroup -g 101 -S clamav; fi \
-    && if ! getent passwd clamav >/dev/null 2>&1; then adduser -u 100 -S -G clamav -H -s /sbin/nologin clamav; fi \
     && test "$(id -u clamav):$(id -g clamav)" = "100:101" \
     && mkdir -p /etc/clamav /var/lib/clamav /run/clamav \
     && chown 100:101 /run/clamav \
-    && chmod 0755 /etc/clamav /var/lib/clamav /run/clamav
+    && chmod 0755 /etc/clamav /var/lib/clamav \
+    && chmod 0750 /run/clamav
 
 RUN cat <<'EOF' > /etc/clamav/clamd.conf
 Foreground yes

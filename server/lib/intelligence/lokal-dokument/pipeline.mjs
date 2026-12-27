@@ -1140,35 +1140,48 @@ export function schwaerzeTabellenVorschau(tabelle, mandant, opt = {}) {
       rohZeilen.push(split[i]);
     }
   }
-  const schw = schwaerzeKlarnamenListe(rohZeilen, {
+  /* Strukturierte Kennungen zuerst via textSchwaerzen() (inkl. NFKC/\p{Cf}-Normalisierung,
+     verschleierte E-Mails, IBAN mod-97, SVNR, Steuer-ID, DOB, gelabelte PNR, Telefon),
+     danach Klarnamen-/unlabelte PNR-Schwärzung mit geschützten Platzhaltern. */
+  const kategorien = { klarnamen: 0, personalnummer: 0, email: 0, iban: 0, telefon: 0 };
+  let ersatzAnzahl = 0;
+  const vorbereitet = [];
+  const fehlerIndices = new Set();
+  for (let i = 0; i < rohZeilen.length; i += 1) {
+    const ts = textSchwaerzen(rohZeilen[i]);
+    if (!ts.ok) {
+      ersatzAnzahl += 1;
+      fehlerIndices.add(i);
+      vorbereitet.push("[ENTFERNT]");
+      continue;
+    }
+    if (ts.geaendert) {
+      ersatzAnzahl += ts.anzahl;
+      kategorien.email += ts.treffer.email;
+      kategorien.iban += ts.treffer.iban;
+      kategorien.telefon += ts.treffer.telefon;
+      kategorien.personalnummer += ts.treffer.personalnummer;
+      if (ts.treffer.svnr > 0) kategorien.svnr = (kategorien.svnr || 0) + ts.treffer.svnr;
+      if (ts.treffer.steuerId > 0) kategorien.steuerId = (kategorien.steuerId || 0) + ts.treffer.steuerId;
+      if (ts.treffer.geburtsdatum > 0) kategorien.geburtsdatum = (kategorien.geburtsdatum || 0) + ts.treffer.geburtsdatum;
+    }
+    vorbereitet.push(ts.text);
+  }
+  const schw = schwaerzeKlarnamenListe(vorbereitet, {
     personen,
     klarnamen: Array.isArray(o.klarnamen) ? o.klarnamen : undefined,
     einzelNachname: true,
   });
-  const kategorien = { ...schw.kategorien };
-  let ersatzAnzahl = schw.ersatzAnzahl;
-  const endZeilen = [];
-  if (schw.ok) {
-    for (const zeile of schw.texte) {
-      const ts = textSchwaerzen(zeile);
-      if (!ts.ok) {
-        ersatzAnzahl += 1;
-        endZeilen.push("[ENTFERNT]");
-        continue;
-      }
-      if (ts.geaendert) {
-        ersatzAnzahl += ts.anzahl;
-        kategorien.email += ts.treffer.email;
-        kategorien.iban += ts.treffer.iban;
-        kategorien.telefon += ts.treffer.telefon;
-        kategorien.personalnummer += ts.treffer.personalnummer;
-        if (ts.treffer.svnr > 0) kategorien.svnr = (kategorien.svnr || 0) + ts.treffer.svnr;
-        if (ts.treffer.steuerId > 0) kategorien.steuerId = (kategorien.steuerId || 0) + ts.treffer.steuerId;
-        if (ts.treffer.geburtsdatum > 0) kategorien.geburtsdatum = (kategorien.geburtsdatum || 0) + ts.treffer.geburtsdatum;
-      }
-      endZeilen.push(ts.text);
-    }
-  }
+  kategorien.klarnamen += schw.kategorien.klarnamen;
+  kategorien.personalnummer += schw.kategorien.personalnummer;
+  kategorien.email += schw.kategorien.email;
+  kategorien.iban += schw.kategorien.iban;
+  kategorien.telefon += schw.kategorien.telefon;
+  ersatzAnzahl += schw.ersatzAnzahl;
+  const endZeilen = schw.ok
+    ? schw.texte.map((z, i) => (fehlerIndices.has(i) ? "[ENTFERNT]" : z))
+    : rohZeilen.map(() => "[ENTFERNT]");
+  if (!schw.ok && rohZeilen.length > 0) ersatzAnzahl += rohZeilen.length;
   return Object.freeze({
     angewandt: ersatzAnzahl > 0,
     ersatzAnzahl,

@@ -768,7 +768,7 @@ export function herkunftKompakt(h) {
                         la: Lohnarten, zs: Zuschlagsregeln }
      "pid|JJJJ-MM"    Person, einmal je Monat:
                       { s: Soll, z: [Nacht, Sonntag, Feiertag, Samstag],
-                        nn: Nachtdienste, i: 1|0 (im Dienst am 28.), u: Einheit }
+                        nn: Nachtdienste, i: 1 (im Monat mindestens 1 Tag im Dienst, A-5 Variante A; historische Alt-Freezes können 0 tragen), u: Einheit }
      "pid|JJJJ-MM-TT" Tag: { d: ref, std, e?, p?, u? }  Dienst
                            { a, pl?, w, u? }            Abwesenheit
 
@@ -1143,6 +1143,12 @@ function sollEinfachGemerkt(m, p, mon, tage, ctx, eid) {
   return s;
 }
 
+/** War die Person im Monat `monat` an mindestens einem Tag im Dienst? (P05 / A-5 Variante A: Lohnzeilen bis zum Austritt). */
+export function imDienstImMonat(p, monat) {
+  if (!p || typeof monat !== "string" || !MONAT_RE.test(monat)) return false;
+  return tageDes(monat).some((d) => imDienst(p, d));
+}
+
 /** Die Tage (direkt in `ziel`) und der Monatseintrag (Soll, Zuschläge, Zugehörigkeit) einer Person — null, wenn nie im Dienst. */
 function personMonat(m, p, monat, tage, merk, ctx, ref, ziel, summen) {
   const pidStr = typeof p.id === "string" ? p.id : String(p.id);
@@ -1227,7 +1233,12 @@ function personMonat(m, p, monat, tage, merk, ctx, ref, ziel, summen) {
   const az = azvEintraege(p).map((e) => ({ ab: e.ab, tage: [...e.tage] }));
   const zh = herkunftKompakt(herkunft);
   return { ...(Number.isFinite(s) ? { s } : {}), z: [r2(z.nacht), r2(z.sonntag), r2(z.feiertag), r2(z.samstag)], ...(zh ? { zh } : {}),
-    nn: naechte, i: imDienst(p, `${monat}-28`) ? 1 : 0, u: u ?? null, ...(az.length ? { az } : {}) };
+    /* P05 / A-5 Variante A: `personMonat` bricht ohne einen einzigen Diensttag oben ab (`!im`); wer im Monat im Dienst
+       war (auch bei Austritt vor dem 28. oder Eintritt danach), wird mit i: 1 berücksichtigt — Stunden und Zuschläge
+       enden ohnehin am Austrittstag. RECHEN_STAND bleibt bewusst auf 5 (kein unnötiges Aufbrechen bestehender
+       Alt-Abschluss-Hashes); historische Freezes tragen weiter ihr gespeichertes i: 0 und werden über
+       datevHinweise.ausgetreten ehrlich ausgewiesen (P07). */
+    nn: naechte, i: 1, u: u ?? null, ...(az.length ? { az } : {}) };
 }
 
 /** Die Monate des Jahres vor diesem ("2026-10" → "2026-01" … "2026-09"). */
@@ -1750,8 +1761,8 @@ export function datevAusFreeze(m, mon) {
  *   vormonatGeaendert Vormonate, die beim Abschluss abgeschlossen waren und seitdem wiederöffnet und neu
  *                     abgeschlossen wurden (andere Kennung als in `vs`) — das Konto ist veraltet (Nachtrag vierter
  *                     Review A-1);
- *   ausgetreten       Personen im Freeze, die am 28. nicht im Dienst waren (Austritt oder Eintritt im Monat): keine
- *                     Zeilen — offene Produktentscheidung, nur gesagt (A-5);
+ *   ausgetreten       nur historische Alt-Freezes (vor A-5 Variante A, i: 0): Personen, die am 28. nicht im Dienst waren
+ *                     und damals keine Zeilen erhielten (P07: nicht rückwirkend verändert); neue Freezes setzen i: 1;
  *   uebertragGeaendert  Personen, deren Übertrag sich seit einem früher abgeschlossenen Monat des Jahres geändert hat
  *                     (`ue` dort anders) — der Übertrag hat keinen Jahresbezug (A-4), nichts umgerechnet;
  *   uebertragJahreswechsel  der Monat wurde erst im Folgejahr abgeschlossen — der Übertrag könnte schon der des

@@ -607,6 +607,8 @@ export const GRENZEN = {
      des Betreibers. Fünf je Stunde und Herkunft reichen für Korrekturen; die Sperre verdoppelt sich. Fail closed:
      Ein Plattenfehler am Sperreintrag lässt niemanden ungezählt Post verschicken. Gesamtgrenze in WEITERE. */
   kontakt: { versuche: 5, fenster: 3600, sperre: 3600, steigend: true, max: 86400, failClosed: true },
+  /* M02 Einmal-Quittung auf /danke.html: getrennter Zähler (nicht mit Mail-Verifizierung geteilt), fail-closed. */
+  "kontakt-quittung": { versuche: 30, fenster: 600, sperre: 600, failClosed: true },
   /* Ein Bestätigungslink wird auch von Mailprogrammen vorab geladen und von
      Menschen mehrfach angeklickt. Deshalb großzügiger: Das Raten eines
      256-Bit-Tokens verhindert seine Länge, nicht diese Bremse. Sie hält nur

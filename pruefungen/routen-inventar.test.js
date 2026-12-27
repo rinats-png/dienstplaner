@@ -159,6 +159,7 @@ export const INVENTAR = {
   /* E-10 Kontaktformular der Website (öffentlich, Schalter CENTRIC_KONTAKTFORMULAR, Vorgabe aus). */
   "/api/kontakt": ["kontakt-formular.test.js"],
   "/api/kontakt/marke": ["kontakt-formular.test.js"],
+  "/api/kontakt/quittung": ["kontakt-formular.test.js"],
   "/einrichten": ["server.test.js"],
   "/einrichten/verwalter": ["zweifaktor.test.js"],
   "/einrichten/umgebung": ["zweifaktor.test.js"],

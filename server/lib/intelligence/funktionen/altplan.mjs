@@ -27,6 +27,7 @@ import { addDays } from "../../regelwerk.mjs";
 import { mitMerkmalen, pruefen } from "../../engine/befunde.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
+import { sperrlisteBilden, textPruefen } from "../leckpruefung.mjs";
 import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
 import { KiFehler } from "../fehler.mjs";
@@ -151,8 +152,8 @@ function dispatcherBereit(d) {
   try { return d.status()?.bereit === true; } catch { return false; }
 }
 
-async function geminiF7aZusammenfassung(dispatcher, sitzung, von, bis, maskiertesPaket) {
-  if (!dispatcherBereit(dispatcher) || typeof maskiertesPaket !== "string") return null;
+async function geminiF7aZusammenfassung(dispatcher, sitzung, von, bis, maskiertesPaket, sperrliste) {
+  if (!dispatcherBereit(dispatcher) || typeof maskiertesPaket !== "string" || !sperrliste || !textPruefen("", sperrliste).ok) return null;
   const { f7aPaketPruefen } = await import("./altplan-maskierung.mjs");
   if (!f7aPaketPruefen(maskiertesPaket)) return null;
   const bisGekappt = tageZwischen(von, bis) + 1 > F7A_ZEITRAUM_MAX_TAGE ? addDays(von, F7A_ZEITRAUM_MAX_TAGE - 1) : bis;
@@ -168,6 +169,7 @@ async function geminiF7aZusammenfassung(dispatcher, sitzung, von, bis, maskierte
     const t = g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
     const k = g.kennzeichnung;
     if (!t || [...t].length > F7A_GEMINI_TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) return null;
+    if (!textPruefen(t, sperrliste).ok) return null;
     return {
       verfuegbar: true,
       text: t,
@@ -189,6 +191,7 @@ async function geminiF7aZusammenfassung(dispatcher, sitzung, von, bis, maskierte
  *   funktionenFreigegeben?: Iterable<string>,
  *   dispatcher?: { status: () => { bereit: boolean }, ausfuehren: (e: any) => Promise<any> } | null,
  *   maskiertesPaket?: string | null,
+ *   sperrliste?: any,
  * }} o
  */
 export async function altplanVorschau(o) {
@@ -207,6 +210,7 @@ export async function altplanVorschau(o) {
   const bestand = await o.ladeBestand(sitzung.bestand);
   const idx = betriebIndexAusSitzung(sitzung, bestand);
   if (idx === null) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
+  const rohAusBestand = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten[idx] : null;
   const r = rechenbar(sichtVon(bestand, sitzung, idx));
   if (r.personen.length > ALTPLAN_GRENZEN.personen) throw EINGABE();
 
@@ -298,7 +302,10 @@ export async function altplanVorschau(o) {
   bericht.kuerzelUnbekannt = [...unbekannt.values()].slice(0, ALTPLAN_GRENZEN.bericht);
   let zusammenfassung = { verfuegbar: false, text: F7A_TEXT };
   if (!fremdeSitzung(sitzung) && dispatcherBereit(o.dispatcher) && o.maskiertesPaket) {
-    const ki = await geminiF7aZusammenfassung(o.dispatcher, sitzung, von, bis, o.maskiertesPaket);
+    const sperrliste = o.sperrliste !== undefined
+      ? o.sperrliste
+      : (istObj(rohAusBestand) ? sperrlisteBilden(rohAusBestand, { raum: sitzung.bestand }) : null);
+    const ki = await geminiF7aZusammenfassung(o.dispatcher, sitzung, von, bis, o.maskiertesPaket, sperrliste);
     if (ki) zusammenfassung = ki;
   }
   return {

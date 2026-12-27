@@ -23,8 +23,9 @@ import { STUFEN, stufenFuer as tarifstufenFuer } from "../stufen.js";
 import { preisversion, preisversionImMonat, tarifImMonat, tarifVon, preisRechnen, rabattEingaben, inklusivPaketeVon, istHistorischePreisversion, rabattfaehig } from "../../server/lib/preise.mjs";
 import { abrechnungsStichtag, planerEingabenFuerTarif, planerZugaengeZaehlen } from "../../server/lib/planer-zaehlung.mjs";
 import { intelligenceRechnungsEingaben, zustimmungGueltig } from "../../server/lib/intelligence-buchung.mjs";
-import { eingefrorenerMonat, eingefrorenerTag, abschlussLuecke, freezeStatus, feiertagFuer, zuschlagTagNachGrundlage, zuschlagHerkunftLeer, zuschlagStand, eingefrorenerBetrieb, eingefrorenFuerPerson, datevAusFreeze, datevHinweise, abschlussLuecken, abschlussLueckeText,
+import { eingefrorenerMonat, eingefrorenerTag, abschlussLuecke, freezeStatus, imDienstImMonat, feiertagFuer, zuschlagTagNachGrundlage, zuschlagHerkunftLeer, zuschlagStand, eingefrorenerBetrieb, eingefrorenFuerPerson, datevAusFreeze, datevHinweise, abschlussLuecken, abschlussLueckeText,
   ohneEintrittPrueffaelle, ohneEintrittFallText, OHNE_EINTRITT_TEXT, mindestWerte, mindestVorhanden, mindestLuecken, mindestUngueltig, mindestFeldStatus } from "../../server/lib/isteinfrieren.mjs";
+export { imDienstImMonat, freezeStatus, eingefrorenerMonat };
 /* A-4: Mindestbesetzung robust lesen, ohne den Bestand zu verändern. Ein Altstand ohne mindest rechnet als 0
    (kein Absturz) und wird als „Mindestbesetzung fehlt" gezeigt (mindestVorhanden) — nie still gespeichert. */
 export { mindestWerte, mindestVorhanden, mindestLuecken, mindestUngueltig, mindestFeldStatus };
@@ -4397,6 +4398,15 @@ export function offeneUebergaben(m, tage = 3, einheitId = null) {
  * Unvollendeter Monat: nur geleistete (bis gestern) oder bestätigte Dienste und keine Mehrarbeit (der Kontostand rechnet mit dem ganzen
  * Monat). Nur die ausdrücklich vorläufige Ausgabe (`mitPlan`) enthält die Planzeit des ganzen Monats.
  */
+/** P05 / A-5 Variante A + P07: Zählt die Person in `ym` für die Lohnausgabe (und `ohneNummer`-Prüfung)?
+ *  Unbekannter/gelöschter Freeze → false; gespeichertes `fm.i` (0/1) gilt unverändert; Schema 1 ohne `fm.i` behält
+ *  die alte 28.-Grenze (P07); offene Monate nutzen `imDienstImMonat(p, ym)` (alle Tage bis zum Austritt). */
+export function personAktivInLohnausgabe(m, p, ym, st = freezeStatus(m, ym)) {
+  if (st && st.unbekannt) return false;
+  const fm = eingefrorenerMonat(m, p, ym);
+  return fm && (fm.i === 0 || fm.i === 1) ? fm.i === 1 : (st ? imDienst(p, `${ym}-28`) : imDienstImMonat(p, ym));
+}
+
 export function datevSaetze(m, ym, { mitPlan = false } = {}) {
   const st = freezeStatus(m, ym);
   if (st && st.unbekannt) return [];
@@ -4413,8 +4423,7 @@ export function datevSaetze(m, ym, { mitPlan = false } = {}) {
   const stichtag = !mitPlan && monatUnvollendet(m, ym) ? heute() : null;
   const zeilen = [];
   for (const p of m.personen) {
-    const fm = eingefrorenerMonat(m, p, ym);
-    if (fm && (fm.i === 0 || fm.i === 1) ? fm.i !== 1 : !imDienst(p, `${ym}-28`)) continue;
+    if (!personAktivInLohnausgabe(m, p, ym, st)) continue;
     /* Freeze fehlt (N3): keine Zeilen statt 0 h — die Lohnausgabe nennt den Prüffall (lohnPruefZeilen, exportWarnung). */
     if (abschlussLuecke(m, p, ym)) continue;
     const w = zuschlagWert(m, p, ym, stichtag);
@@ -4536,13 +4545,14 @@ export function mehrarbeitNr(m, ym) {
 export const KONTOSTAND_TEXT = "Mehrarbeit = Stand des Stundenkontos zum Monatsende (Übertrag + alle Monate des Jahres), "
   + "kein Zuwachs dieses Monats — nicht über mehrere Monate addieren.";
 /**
- * Personen, die im Monat beschäftigt waren, aber am 28. nicht (Austritt oder Eintritt im Monat): Sie bekommen keine
- * Zeilen (Produktentscheidung offen, WP-16 Nachtrag vierter Review A-5) — die Lohnausgabe sagt es. Abgeschlossen
- * (Schema 3) aus dem Freeze, sonst aus dem Personalstamm.
+ * Personen, die im Monat beschäftigt waren, aber in historischen Alt-Abschlüssen (vor A-5 Variante A, P07) am 28. nicht
+ * im Dienst waren und deshalb keine Zeilen erhielten. Offen (A-5 Variante A) und neue Schema-3-Abschlüsse geben Lohnzeilen
+ * bis zum Austritt aus — dort ist die Liste leer.
  */
 export function ohneZeilenImMonat(m, ym) {
   const h = datevHinweise(m, ym);
   if (h && !h.unbekannt && !h.nichtReproduzierbar) return h.ausgetreten;
+  if (!h || h.unbekannt) return [];
   const [y, mo] = ym.split("-").map(Number);
   const tage = Array.from({ length: dim_(y, mo - 1) }, (_, i) => `${ym}-${pad(i + 1)}`);
   return m.personen.filter((p) => !imDienst(p, `${ym}-28`) && tage.some((d) => imDienst(p, d)))
@@ -4554,7 +4564,7 @@ export function ohneZeilenText(m, ym) {
   if (!l.length) return [];
   const datum = (x) => `${x.slice(8, 10)}.${x.slice(5, 7)}.${x.slice(0, 4)}`;
   return [`HINWEIS: ${l.length === 1 ? "1 Person" : `${l.length} Personen`} am 28. nicht im Dienst — ausgetreten – Zeilen nicht ausgegeben `
-    + "(auch keine Zuschläge, Bereitschaft oder Mehrarbeit; offene Entscheidung, siehe Nachweis WP-16):",
+    + "(auch keine Zuschläge, Bereitschaft oder Mehrarbeit; Alt-Abschluss vor A-5 Variante A, P07):",
   ...l.map((x) => `  ${x.nachname || "?"}, ${x.vorname || "?"} (${x.personalnummer})${x.austritt ? `, Austritt ${datum(x.austritt)}` : ", Eintritt nach dem 28."}`), ""];
 }
 

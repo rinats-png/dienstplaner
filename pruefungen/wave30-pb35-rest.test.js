@@ -154,6 +154,17 @@ describe("W30 PB-35 Rest: 8 Z5-Branchenpakete & 25/25 REGELN_BRANCHEN", () => {
     /* TV-L Wochenstunden bleiben strikt null */
     expect(holeGesetzlichenWertAmStichtag("TVL-BASIS-2026-2027", "2026-04-01")?.wert.wochenstunden).toBeNull();
     expect(holeGesetzlichenWertAmStichtag("TVL-BASIS-2026-2027", "2027-03-01")?.wert.entgelterhoehungProzent).toBe(2.0);
+
+    /* 7. PpUGVÄndV (BGBl. 2026 I Nr. 334, in Kraft 2026-11-10) verifiziert; kombinierter PPP-RL-Verweis bleibt null */
+    expect(holeGesetzlichenWertAmStichtag("PPUGV-2026-7AENDV", "2026-11-09")).toBeNull();
+    const ppugv7 = holeGesetzlichenWertAmStichtag("PPUGV-2026-7AENDV", "2026-11-10");
+    expect(ppugv7?.pruefstatus).toBe("geprueft");
+    expect(ppugv7?.epistemischerMarker).toBe(EPISTEMISCHE_MARKER.PRIMAERQUELLE);
+    expect(ppugv7?.quellenUrl).toBe("https://www.recht.bund.de/eli/bund/bgbl-1/2026/334");
+    expect(ppugv7?.wert).toMatchObject({ bgblNummer: "2026 I Nr. 334", inKraftAm: "2026-11-10" });
+    const ppprl = holeGesetzlichenWertAmStichtag("KLINIK-PPUGV-PPPRL-VERWEIS", "2026-12-27");
+    expect(ppprl?.wert).toBeNull();
+    expect(ppprl?.pruefstatus).toBe("vorlaeufig");
   });
 
   it("arbeitet fail-closed bei ungültigen Stichtagen, unbekannten Paketen/IDs und null-Feldern", () => {

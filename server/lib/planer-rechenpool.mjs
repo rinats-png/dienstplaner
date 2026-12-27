@@ -50,13 +50,18 @@
    sondern nur über die bestehende serverseitige Prüfung auf frisch gelesenem
    Stand (vorschlagBasis-Vergleich, uebernahmePruefen, verbesserungNachrechnen).
 
-   Grenzen: vorläufig, FREIGABE OFFEN — Teilnachweis WP-I9 auf IONOS-VPS App #123
-   (2026-12-26, 400 Personen Szenario typisch: planeVorschlag 972 ms, planVerbessern
-   307 ms, planerEinstieg 1127 ms, RSS-Spitze 167.8 MB) liegt vor; für die endgültige
-   Freigabe gemäß B-4-Messplan (docs/acc45/WP-I7-nachweis.md, „B-4 Berechnungsarchitektur“,
-   RELEASE-PROZESS.md) fehlen noch Szenario „viele“ im Worker-Faden unter Containerlimit
-   2048m (192/24 MB), parallele Anfragelatenz unter 0/1/2 laufenden Fäden sowie die
-   formale Betreiberfreigabe der Endwerte.
+   Grenzen: vorläufig, FREIGABE OFFEN — B-4-Messungen auf IONOS-VPS liegen vor:
+   App #123 (2026-12-26, 400 MA typisch: planeVorschlag 972 ms, planVerbessern
+   307 ms, RSS 167.8 MB), App #132 (2026-12-26, 400 MA Szenario „viele“,
+   Containerlimit 2048m, Faden 192/24 MB; Einzelaufgabe max RSS 134.8 MB bei
+   uebernahmeAnwenden, planeVorschlag Median 2999 ms / Max 3200 ms,
+   planVerbessern 303 ms, planerEinstieg 3069 ms; parallele Event-Loop-Latenz
+   0/1/2 Fäden: p95 = 0.37 / 0.68 / 6.56 ms, Gesamt-RSS 82.9 / 161.6 / 216.7 MB,
+   alle Läufe ok=true; Beleg LIVE-B4-1902-IONOS-APP132-2026-12-26.json) und
+   App #137 (2026-12-27, 400+1000 MA typisch+viele mono+partition, 1+2 Fäden:
+   fehlerGesamt=0, ok=true, maxPoolLoopDelayP95Ms=1.71 ms, maxRssGesamtMb=401.8;
+   Beleg LIVE-WPI9-2001-IONOS-APP137-2026-12-27.log). Offen bleibt ausschließlich
+   die formale Betreiberfreigabe der Endwerte (BETREIBERFREIGABE_ENDWERTE).
    ========================================================================== */
 import { Worker } from "node:worker_threads";
 import { randomBytes, createHash } from "node:crypto";
@@ -66,21 +71,48 @@ import { RECHENWORKER_MARKE } from "./planer-rechenworker.mjs";
 /** Kennzeichen aller Grenzwerte dieses Moduls (bleibt ehrlich offen bis alle B-4-Kriterien erfüllt sind). */
 export const RECHENPOOL_FREIGABE = "vorläufig, FREIGABE OFFEN";
 
-/** Verifizierter WP-I9-Teilnachweis auf Zielhardware (IONOS-VPS App #123, 2026-12-26) samt offenen B-4-Restkriterien (19.02). */
+/** Verifizierter WP-I9-/B-4-Nachweis auf Zielhardware (IONOS-VPS App #123, #132 und #137, 2026-12-26/27) samt offenem Restkriterium (19.02). */
 export const RECHENPOOL_WPI9_IONOS_NACHWEIS = Object.freeze({
   datum: "2026-12-26",
-  umgebung: "IONOS-VPS App #123",
+  umgebung: "IONOS-VPS App #132",
   personenMax: 400,
-  szenario: "typisch",
-  planeVorschlagMs: 972,
-  planVerbessernMs: 307,
-  planerEinstiegMs: 1127,
-  erfuellungsberichtMs: 79,
-  uebernahmeAnwendenMs: 371,
-  rssSpitzeMb: 167.8,
+  szenario: "viele",
+  containerMemory: "2048m",
+  workerOldSpaceMb: 192,
+  workerYoungSpaceMb: 24,
+  planeVorschlagMs: 2999,
+  planeVorschlagMaxMs: 3200,
+  planVerbessernMs: 303,
+  planerEinstiegMs: 3069,
+  erfuellungsberichtMs: 226,
+  uebernahmeAnwendenMs: 1322,
+  nachpruefenMs: 169,
+  vorschlagBasisMs: 31,
+  verbesserungNachrechnenMs: 18,
+  rssSpitzeMb: 216.7,
+  paralleleLatenz: Object.freeze({
+    faden0P95Ms: 0.37,
+    faden0RssMb: 82.9,
+    faden1P95Ms: 0.68,
+    faden1RssMb: 161.6,
+    faden2P95Ms: 6.56,
+    faden2RssMb: 216.7,
+  }),
+  grossmandantApp137: Object.freeze({
+    datum: "2026-12-27",
+    umgebung: "IONOS-VPS App #137",
+    groessen: Object.freeze([400, 1000]),
+    szenarien: Object.freeze(["typisch", "viele"]),
+    layouts: Object.freeze(["mono", "partition"]),
+    poolFaeden: Object.freeze([1, 2]),
+    direktBloecke: 24,
+    poolMessungen: 33,
+    fehlerGesamt: 0,
+    ok: true,
+    maxPoolLoopDelayP95Ms: 1.71,
+    maxRssGesamtMb: 401.8,
+  }),
   offeneKriterien: Object.freeze([
-    "SZENARIO_VIELE_UND_FADENLIMIT_2048M",
-    "PARALLELE_ANFRAGELATENZ_0_1_2_FAEDEN",
     "BETREIBERFREIGABE_ENDWERTE",
   ]),
 });
@@ -234,8 +266,10 @@ export function rechenpoolVorpruefung(roh = {}, {
 
 /**
  * Detaillierter Fail-Closed-Freigabebericht für 19.02 / B-4 anhand des gemessenen
- * WP-I9-IONOS-Teilnachweises (400 Personen, Szenario typisch) und der drei noch
- * offenen B-4-Messplan-/Betreiberkriterien. Öffnet keinerlei Schranke.
+ * IONOS-Nachweises (RECHENPOOL_WPI9_IONOS_NACHWEIS: App #132 400 MA „viele“ 0/1/2 Fäden
+ * sowie App #137 400+1000 MA) und der explizit übergebenen Nachweis-/Freigabe-Flags.
+ * Öffnet keinerlei Schranke; `RECHENPOOL_FREIGABE` bleibt bis `BETREIBERFREIGABE_ENDWERTE`
+ * unverändert „vorläufig, FREIGABE OFFEN“.
  * @param {Record<string, any>} [roh]
  * @param {{ szenarioVieleFaden2048m?: boolean, paralleleAnfragelatenz?: boolean, betreiberFreigabe?: boolean, fadenBudgetMaxMb?: number }} [opt]
  */

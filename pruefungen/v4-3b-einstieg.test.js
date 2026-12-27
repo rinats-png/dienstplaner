@@ -157,7 +157,8 @@ const ATTRIBUTE_BASIS = {
   [ZF]: [14, "12e5e21c19f458b093cecf429a0c675e187f03088eb772e151d5597a64dd8858"],
   /* Pin-Neubasierung 2026-12-03 (W6c, I.11): Hinweis „Träger nicht benachrichtigt" in der Freigabe — 50 → 51 (role="alert"). */
   [VERLUST]: [51, "8be40f89b266ae55e8ec6837269ba0f5f66fb3e232cb0d801eb04a48f33d4e04"],
-  [ANMELDUNG]: [1, "1bef8392e6dae3a3727c6548c17c852965d385dd2a019294291344e070c54cb2"],
+  /* Pin-Neubasierung 2026-12-27 (W12-A11Y-ANMELDUNG): dekorative Rollen-Kürzel BE/{r.kurz} mit aria-hidden="true" (1 → 3 Attribute), redundantes aria-label in klickbar() entfernt; keine Form-/Farbwerte, keine neuen Inline-Stile. */
+  [ANMELDUNG]: [3, "48523e3861d8f7fa6e57a5e00f3a8902aa0b6d860a529146fa02747831dec95e"],
 };
 
 /** Pin-Neubasierung 2026-12-02: Betreiber-Ersteinrichtung des zweiten Faktors in der Anmeldemaske (Betreiberentscheidung),
@@ -240,7 +241,8 @@ const NEUBASIS_SHA256 = {
   /* Pin-Neubasierung 2026-12-20 (EXT-W4-TEXTE-WIDERSPRUECHE): rechtstexte.jsx ergänzt oeffentlicherRechtstext() zum Entfernen interner Redaktions-Prüflisten/Dateiverweise vor der öffentlichen Anzeige; hatPlatzhalter() bleibt auf Rohdaten aktiv, keine Form-/Farbwerte, keine neuen Inline-Stile. */
   /* Pin-Neubasierung 2026-12-20 (S24-13): oeffentlicherRechtstext() entfernt zusätzlich die zwei internen DATENFLUSSBERICHT.md-Verweise aus datenschutz.md; keine Form-/Farbwerte, keine neuen Inline-Stile. */
   /* Pin-Neubasierung 2026-12-27 (W32-RECHT-P0, PR #905): oeffentlicherRechtstext() erweitert die interne Strip-Regex um "persönliche Betreiber-Abschlussprüfung" (P0 § 2); keine Form-/Farbwerte, keine neuen Inline-Stile. */
-  "src/rechtstexte.jsx": "3daf70b1898176a69f0a1a119f31b03d56775b329a6899bf52b377888d4be7b0",
+  /* Pin-Neubasierung 2026-12-27 (W12-TOUCH-44PX): Schließen-Knopf in RechtFenster und Links in RechtLeiste auf max(44px, var(--v4-ziel, 44px)) Touch-Zielgröße (WCAG 2.5.8 / Crystal 1.5 Mobile & Tablet); keine neuen Form-/Farbliterale, keine neuen Inline-Stile. */
+  "src/rechtstexte.jsx": "9c64cfcd7da878f8babca0dafa00b51998265903f1999023eb545f92f1d95e7e",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, R5): main.jsx Preisansicht 2026-12-19 (Tarifgrenzen/Standortbeschreibung aus preise.mjs, keine neuen Inline-Stile/Form-Literale). */
   /* Pin-Neubasierung 2026-12-20 (PR #757, P0-ABRECHNUNG-01): src/main.jsx:377 übergibt a.stufe.paketeFrei an leistungenAnzeige(...)
@@ -259,6 +261,8 @@ const NEUBASIS_SHA256 = {
   "src/marke.jsx": "2d043fc0b1ab5b50956abdf0f2bb70447a05d87c71b93b17983a3b7c316cc4de",
   /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, W12): betreiber-2fa.jsx ZBtn auf minHeight 44px + aria-busy/aria-live/type. */
   "src/betreiber-2fa.jsx": "061125311d03c4e66994569653d6596262cc1fe66a35cb6edb62c1e46d84bfe8",
+  /* Pin-Neubasierung 2026-12-27 (W12-A11Y-ANMELDUNG): anmeldung.jsx dekorative Kürzel BE/{r.kurz} aria-hidden="true" und doppelte klickbar()-Labels entfernt (0 neue Form-/Farbliterale, 0 neue Inline-Stile). */
+  "src/ansichten/anmeldung.jsx": "82ca416388b2869ad1a9f181b8e058ff0220ada73aeabfa2a1de01c3f7febeef",
 };
 
 /** Basis b9ab081a: Anzahl „transition“ je Datei (ohne Kommentare). */

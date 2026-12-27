@@ -176,8 +176,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
           const luecke = b.diff < 0 || b.qualFehlt;
           return (
             <div key={d.id} className={`karte c15f-karte c15f-asym schichtkarte${luecke ? " luecke" : ""}`}
-              {...klickbar(() => (luecke) && darfBesetzen
-                ? akt.oeffneSchnellbesetzung(d0, d.id) : oeffneTag(d0))}>
+              {...(luecke && darfBesetzen ? {} : klickbar(() => oeffneTag(d0)))}>
               <div className="kopf" style={{ flexWrap: "wrap", alignItems: "flex-start", gap: "8px 10px" }}>
                 <Zelle da={d} size={24} />
                 <div style={{ minWidth: 0, flex: "1 1 130px" }}>
@@ -197,7 +196,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
               {b.qualFehlt && <div style={{ marginTop: 9 }}><Pill size="sm" tone="danger">Qualifikation fehlt</Pill></div>}
               {luecke && darfBesetzen && (
                 <div style={{ marginTop: 11 }}>
-                  <Btn size="sm" kind="primary" onClick={(ev) => { if (ev) ev.stopPropagation();
+                  <Btn size="sm" kind="primary" aria-label={`Besetzen oder anfragen: ${d.name}`} onClick={(ev) => { if (ev) ev.stopPropagation();
                     akt.oeffneSchnellbesetzung(d0, d.id); }}>Besetzen oder anfragen</Btn>
                 </div>)}
             </div>);

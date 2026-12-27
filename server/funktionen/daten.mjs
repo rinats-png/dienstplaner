@@ -2867,13 +2867,16 @@ async function behandeln(req, context, ctx) {
         /* Auswertungskarten der Oberfläche: nur Kennzeichen (Leitung; Hinweise auch Planung); Inhalt und Rechte beim jeweiligen Weg. */
         ...(s.rolle === "leitung" && s.demo !== true && vorgabenProbelaufAn() ? { vorgabenProbelauf: true } : {}),
         ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && leitstandHinweiseAn() ? { leitstandHinweise: true } : {}),
-        /* 54-F12: Nur ein Kennzeichen für die Anzeige gespeicherter KI-Nachtlauf-Entwürfe; Rechte und Gates prüft GET /api/leitstand-hinweise selbst. */
+        /* 54-F12/F11/F4: Nur Kennzeichen für die Anzeige gespeicherter KI-Nachtlauf-Entwürfe; Rechte und Gates prüft GET /api/leitstand-hinweise selbst. */
         ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && s.nurSicherung !== true
           && s.intelligence !== true && s.platzhalter !== true
           && leitstandHinweiseAn() && process.env.CENTRIC_KI_MODUS === "an"
           && !!eigenerBestandG && !kiNotschalterGreift(s.bestand, eigenerBestandG.id)
-          && kiBetriebsEntscheidung(eigenerBestandG.einstellungen, "F12") === "OK"
-          ? { leitstandNachtlauf: true } : {}),
+          ? {
+            ...(kiBetriebsEntscheidung(eigenerBestandG.einstellungen, "F12") === "OK" ? { leitstandNachtlauf: true } : {}),
+            ...(kiBetriebsEntscheidung(eigenerBestandG.einstellungen, "F11") === "OK" ? { leitstandNachtlaufF11: true } : {}),
+            ...(s.rolle === "leitung" && kiBetriebsEntscheidung(eigenerBestandG.einstellungen, "F4") === "OK" ? { leitstandNachtlaufF4: true } : {}),
+          } : {}),
         /* 21.01: Server-Master der Ausfallkette (CENTRIC_AUSFALLKETTE_AN) — nur ein Kennzeichen für die Karte der Einstellungen; der Betriebs-Opt-in bleibt davon unabhängig. */
         ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && AUSFALLKETTE_AN === true ? { ausfallketteMaster: true } : {}),
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
@@ -3612,7 +3615,9 @@ async function behandeln(req, context, ctx) {
           }
           const altListeN = jetzt && jetzt.bestand && Array.isArray(jetzt.bestand.mandanten) ? jetzt.bestand.mandanten : [];
           const amN = new Date().toISOString();
-          for (const x of zuSchreiben.mandanten) {
+          let mandantenNNeu = null;
+          for (let miN = 0; miN < zuSchreiben.mandanten.length; miN++) {
+            const x = zuSchreiben.mandanten[miN];
             if (!x || typeof x !== "object") continue;
             const a = altListeN.find((y) => y && y.id === x.id) || null;
             let eintraege = [];
@@ -3634,9 +3639,28 @@ async function behandeln(req, context, ctx) {
                  Plandaten (gesperrt, vorläufige Regel, Teilausführung, Löschbuch `ohne`) und mit Löschbuch-Eintrag. */
               if (Array.isArray(g[NACHTRAG_FELD]))
                 g[NACHTRAG_FELD] = nachtraegeKuerzen(g[NACHTRAG_FELD], { anonym: anonymeKennungen(x.personen) }).liste;
-              if (Object.prototype.hasOwnProperty.call(g, NACHTRAG_FELD)) x[NACHTRAG_FELD] = g[NACHTRAG_FELD]; else delete x[NACHTRAG_FELD];
+              const hatNeu = Object.prototype.hasOwnProperty.call(g, NACHTRAG_FELD);
+              const hatAlt = Object.prototype.hasOwnProperty.call(x, NACHTRAG_FELD);
+              if (!hatNeu && !hatAlt) continue;
+              const altWertN = x[NACHTRAG_FELD];
+              const neuWertN = g[NACHTRAG_FELD];
+              const gleichListeN = Array.isArray(altWertN) && Array.isArray(neuWertN)
+                && altWertN.length === neuWertN.length
+                && altWertN.every((el, idx) => el === neuWertN[idx]);
+              if (hatNeu && hatAlt && (altWertN === neuWertN
+                || gleichListeN
+                || (Object.isFrozen(x) && JSON.stringify(altWertN) === JSON.stringify(neuWertN)))) continue;
+              if (Object.isFrozen(x)) {
+                const kopie = { ...x };
+                if (hatNeu) kopie[NACHTRAG_FELD] = neuWertN; else delete kopie[NACHTRAG_FELD];
+                if (!mandantenNNeu) mandantenNNeu = [...zuSchreiben.mandanten];
+                mandantenNNeu[miN] = kopie;
+              } else {
+                if (hatNeu) x[NACHTRAG_FELD] = neuWertN; else delete x[NACHTRAG_FELD];
+              }
             }
           }
+          if (mandantenNNeu) zuSchreiben.mandanten = mandantenNNeu;
         }
         let rechnungenNeu = null;
         if (s.rolle === "betreiber") {

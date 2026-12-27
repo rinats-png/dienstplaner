@@ -117,16 +117,40 @@ export function einheitenBedarfFehler(bestand, vorher = null) {
  */
 export function einheitenBedarfAngleichen(bestand, vorher = null) {
   let n = 0;
-  for (const m of liste(bestand && bestand.mandanten)) {
+  let mandantenNeu = null;
+  const mandanten = liste(bestand && bestand.mandanten);
+  for (let mi = 0; mi < mandanten.length; mi++) {
+    const m = mandanten[mi];
     if (!istObjekt(m) || !Array.isArray(m.einheiten)) continue;
     const alt = gespeicherteEinheiten(vorher, m.id);
-    for (const e of m.einheiten) {
+    let einheitenNeu = null;
+    for (let ei = 0; ei < m.einheiten.length; ei++) {
+      const e = m.einheiten[ei];
       if (!istObjekt(e) || !leer(e.bedarf)) continue;
       const g = alt.get(kennung(e.id));
-      if (g && !leer(g.bedarf)) { e.bedarf = JSON.parse(JSON.stringify(g.bedarf)); n += 1; }
-      else if (e.bedarf === null) delete e.bedarf;
+      const hatGespeichert = !!g && !leer(g.bedarf);
+      if (!hatGespeichert && e.bedarf !== null) continue;
+      const wert = hatGespeichert ? JSON.parse(JSON.stringify(g.bedarf)) : undefined;
+      if (hatGespeichert) n += 1;
+      if (Object.isFrozen(e)) {
+        const kopie = { ...e };
+        if (hatGespeichert) kopie.bedarf = wert; else delete kopie.bedarf;
+        if (!einheitenNeu) einheitenNeu = [...m.einheiten];
+        einheitenNeu[ei] = kopie;
+      } else {
+        if (hatGespeichert) e.bedarf = wert; else delete e.bedarf;
+      }
+    }
+    if (einheitenNeu) {
+      if (Object.isFrozen(m)) {
+        if (!mandantenNeu) mandantenNeu = [...bestand.mandanten];
+        mandantenNeu[mi] = { ...m, einheiten: einheitenNeu };
+      } else {
+        m.einheiten = einheitenNeu;
+      }
     }
   }
+  if (mandantenNeu) bestand.mandanten = mandantenNeu;
   return n;
 }
 

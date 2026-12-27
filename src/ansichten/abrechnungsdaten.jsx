@@ -1,8 +1,8 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useMemo, useRef, useEffect } from "react";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
-import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
-import { kontoSichtbar, planAnteilHinweis, zuschlagWert, zuschlagHerkunft, zuschlagHerkunftText, zuschlagGrundlageHinweis, ausgleichBedarf, istStunden, darfEinheit, pauseAnwesenheitFaelle, ungepruefteIstZeiten, betriebMitKonten } from "../lib/fachlogik.js";
+import { einheitAm } from "../../server/lib/fachpruefung.mjs";
+import { kontoSichtbar, planAnteilHinweis, zuschlagWert, zuschlagHerkunft, zuschlagHerkunftText, zuschlagGrundlageHinweis, ausgleichBedarf, istStunden, darfEinheit, pauseAnwesenheitFaelle, ungepruefteIstZeiten, betriebMitKonten, personAktivInLohnausgabe, freezeStatus } from "../lib/fachlogik.js";
 import { pruefHinweis, ZUR_PRUEFUNG_TEXT } from "../istdaten.js";
 import { H1, Seg, Btn, Card, CardHead, Avatar, Inp, Sel, Leer, Pill } from "../ui/bausteine.jsx";
 import { MON, heute } from "../lib/datum.js";
@@ -46,8 +46,11 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
   };
   /* Nur Personen, deren Kontodaten die Sicht enthält (kontoSichtbar) — für
      andere Bereiche fehlt der Schichtverantwortung die Erfassung seit 1e.2. */
-  const zeilen = useMemo(() => m.personen.filter((p) => imDienst(p, `${ym}-28`) && kontoSichtbar(sitz, p))
-    .map((p) => ({ p, z: zuschlagWert(m, p, ym), a: ausgleichBedarf(m, p, ym), ist: istStunden(m, p, ym) })), [m, ym, sitz]);
+  const zeilen = useMemo(() => {
+    const st = freezeStatus(m, ym);
+    return m.personen.filter((p) => personAktivInLohnausgabe(m, p, ym, st) && kontoSichtbar(sitz, p))
+      .map((p) => ({ p, z: zuschlagWert(m, p, ym), a: ausgleichBedarf(m, p, ym), ist: istStunden(m, p, ym) }));
+  }, [m, ym, sitz]);
   const summe = (f) => zeilen.reduce((a, z) => a + z.z.std[f], 0);
   const faellig = zeilen.filter((z) => z.a.faellig);
   const plan = planAnteilHinweis(m, ym);

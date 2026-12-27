@@ -31,6 +31,20 @@ function istValideF8Antwort(d) {
     && typeof d.hinweis === "string");
 }
 
+function istValideF8Erklaerung(e) {
+  return !!(e
+    && typeof e === "object"
+    && e.verfuegbar === true
+    && e.quelle === "gemini"
+    && typeof e.text === "string"
+    && e.text.trim().length > 0
+    && e.kennzeichnung
+    && typeof e.kennzeichnung === "object"
+    && e.kennzeichnung.kiGestuetzt === true
+    && e.kennzeichnung.entwurf === true
+    && e.kennzeichnung.veroeffentlicht === false);
+}
+
 function f8ZustandTon(zustand) {
   if (zustand === "regelkonform") return "ok";
   if (zustand === "Regelbefunde") return "danger";
@@ -242,6 +256,7 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
 
   if (!m) return null;
   const f8Analyse = f8Aktiv && f8Zustand && f8Zustand.mandantId === mId ? f8Zustand.daten : null;
+  const f8Erklaerung = f8Analyse && istValideF8Erklaerung(f8Analyse.erklaerung) ? f8Analyse.erklaerung : null;
   const gewaehlt = modelle.find((x) => x.id === vorschauId) || null;
 
   const vorschauPruefen = async (id) => {
@@ -455,11 +470,13 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
         <section
           className="karte-still p0-karte"
           data-funktion="F8"
-          aria-label="Schichtmodell-Analyse (ohne KI)"
+          aria-label={f8Erklaerung ? "Schichtmodell-Analyse (deterministisch, mit KI-Entwurf)" : "Schichtmodell-Analyse (ohne KI)"}
         >
           <div className="p0-kopf">
             <div className="p0-titelgruppe">
-              <h3 className="p0-titel">Schichtmodell-Analyse (deterministisch, ohne KI)</h3>
+              <h3 className="p0-titel">
+                {f8Erklaerung ? "Schichtmodell-Analyse (deterministisch, mit KI-Entwurf)" : "Schichtmodell-Analyse (deterministisch, ohne KI)"}
+              </h3>
               <p className="p0-unter">
                 Stichtag {f8Analyse.stichtag} · Zyklus {f8Analyse.zyklusTage} Tage
                 {typeof f8Analyse.betrachteteTage === "number" ? ` · betrachtet: ${f8Analyse.betrachteteTage} Tage` : ""}
@@ -519,6 +536,22 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
                 <li key={i} className="p0-auto-eintrag"><span>{satz}</span></li>
               ))}
             </ul>
+          )}
+
+          {f8Erklaerung && (
+            <section
+              className="p0-einlass p0-auto-entwurf"
+              aria-label="KI-Entwurf (nicht veröffentlicht)"
+              data-f8-erklaerung={f8Erklaerung.quelle}
+            >
+              <div className="p0-auto-pills">
+                <Pill tone="warn" size="sm">KI-Entwurf · nicht veröffentlicht</Pill>
+                <Pill tone={f8Erklaerung.kennzeichnung.geprueft === true ? "ok" : "neutral"} size="sm">
+                  {f8Erklaerung.kennzeichnung.geprueft === true ? "geprüft" : "ungeprüft"}
+                </Pill>
+              </div>
+              <p className="p0-hinweis p0-auto-entwurf-text">{f8Erklaerung.text.trim()}</p>
+            </section>
           )}
 
           <p className="p0-hinweis">{f8Analyse.hinweis}</p>

@@ -695,15 +695,27 @@ describe("§ 10.7 Abrechnungszeiträume & Austritt 2026-12-31 / A-5", () => {
 
     const mDez = abschliessenOk(m0, "2026-12", "2027-01-04");
     expect(mDez[IST_EINGEFROREN]["aus31|2026-12"].i).toBe(1);
-    expect(mDez[IST_EINGEFROREN]["aus20|2026-12"].i).toBe(0);
-    expect(datevAusFreeze(mDez, "2026-12").filter((z) => z.personalnummer === "aus20")).toEqual([]);
-    expect(datevHinweise(mDez, "2026-12").ausgetreten).toEqual(
+    // P05 / A-5 Variante A: Austritt am 20.12.2026 wird im neuen Freeze berücksichtigt (i: 1); nach Austritt (Januar 2027) keine Zeilen.
+    expect(mDez[IST_EINGEFROREN]["aus20|2026-12"].i).toBe(1);
+    expect(mDez[IST_EINGEFROREN]["aus20|2026-12"].k).toBeDefined();
+    expect(datevAusFreeze(mDez, "2026-12").some((z) => z.personalnummer === "aus20")).toBe(
+      Number(mDez[IST_EINGEFROREN]["aus20|2026-12"].k) > 0
+      || (mDez[IST_EINGEFROREN]["aus20|2026-12"].z || []).some((v) => v >= 0.01)
+      || (mDez[IST_EINGEFROREN]["aus20|2026-12"].br || []).some((v) => v >= 0.01),
+    );
+    expect(datevHinweise(mDez, "2026-12").ausgetreten).toEqual([]);
+    expect(ohneZeilenImMonat(mDez, "2026-12")).toEqual([]);
+    // P07: Ein historischer Alt-Freeze mit i: 0 bleibt ohne Zeilen und meldet weiterhin „ausgetreten“.
+    const mDezAlt = { ...mDez, [IST_EINGEFROREN]: { ...mDez[IST_EINGEFROREN], "aus20|2026-12": { ...mDez[IST_EINGEFROREN]["aus20|2026-12"], i: 0 } } };
+    expect(datevAusFreeze(mDezAlt, "2026-12").filter((z) => z.personalnummer === "aus20")).toEqual([]);
+    expect(datevHinweise(mDezAlt, "2026-12").ausgetreten).toEqual(
       expect.arrayContaining([expect.objectContaining({ personId: "aus20", austritt: "2026-12-20" })]),
     );
-    expect(ohneZeilenImMonat(mDez, "2026-12").map((x) => x.personId)).toContain("aus20");
+    expect(ohneZeilenImMonat(mDezAlt, "2026-12").map((x) => x.personId)).toContain("aus20");
 
     const mJan = abschliessenOk(mDez, "2027-01", "2027-02-03");
     expect(datevAusFreeze(mJan, "2027-01").filter((z) => z.personalnummer === "aus31")).toEqual([]);
+    expect(datevAusFreeze(mJan, "2027-01").filter((z) => z.personalnummer === "aus20")).toEqual([]);
 
     /* Urlaub: Austritt 2026-12-31 -> voller Anspruch 2026, kein Anspruch 2027, Rest = Abgeltung (kein Verfall). */
     const u26 = urlaubsBerechnung({ jahr: 2026, eintritt: "2020-01-01", austritt: "2026-12-31", arbeitstage: 5, referenz: 30 });

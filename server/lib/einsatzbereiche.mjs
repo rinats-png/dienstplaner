@@ -139,19 +139,39 @@ export function einsatzbereicheSchicht(alt, neu, { eigene, personErlaubt, ab = n
  * @param {any} bestand zu schreiben @param {any} vorher gespeichert @param {{ nurBekannte?: boolean }} [o]
  */
 export function einsatzbereicheAngleichen(bestand, vorher, { nurBekannte = false } = {}) {
+  if (!istObjekt(bestand) || !Array.isArray(bestand.mandanten)) return bestand;
   const alt = new Map((Array.isArray(vorher && vorher.mandanten) ? vorher.mandanten : []).filter(istObjekt).map((m) => [m.id, m]));
-  for (const m of Array.isArray(bestand && bestand.mandanten) ? bestand.mandanten : []) {
+  let mandantenNeu = null;
+  for (let mi = 0; mi < bestand.mandanten.length; mi++) {
+    const m = bestand.mandanten[mi];
     if (!istObjekt(m) || (m.einsatzbereiche !== undefined && m.einsatzbereiche !== null)) continue;
     const a = alt.get(m.id);
-    if (!a || !hat(a, "einsatzbereiche")) { delete m.einsatzbereiche; continue; }
-    if (!nurBekannte || !istObjekt(a.einsatzbereiche)) { m.einsatzbereiche = a.einsatzbereiche; continue; }
-    const personen = new Set(liste(m.personen).map((p) => String(p.id)));
-    const einheiten = new Set(liste(m.einheiten).map((e) => String(e.id)));
-    m.einsatzbereiche = Object.fromEntries(Object.entries(a.einsatzbereiche).filter(([k, v]) => {
-      const s = einsatzSchluessel(k);
-      return !!s && personen.has(s.pid) && typeof v === "string" && einheiten.has(v);
-    }));
+    let hatWert = true;
+    let wert;
+    if (!a || !hat(a, "einsatzbereiche")) {
+      if (!hat(m, "einsatzbereiche")) continue;
+      hatWert = false;
+    } else if (!nurBekannte || !istObjekt(a.einsatzbereiche)) {
+      wert = a.einsatzbereiche;
+    } else {
+      const personen = new Set(liste(m.personen).map((p) => String(p.id)));
+      const einheiten = new Set(liste(m.einheiten).map((e) => String(e.id)));
+      wert = Object.fromEntries(Object.entries(a.einsatzbereiche).filter(([k, v]) => {
+        const s = einsatzSchluessel(k);
+        return !!s && personen.has(s.pid) && typeof v === "string" && einheiten.has(v);
+      }));
+    }
+    if (hatWert && hat(m, "einsatzbereiche") && m.einsatzbereiche === wert) continue;
+    if (Object.isFrozen(m)) {
+      const kopie = { ...m };
+      if (hatWert) kopie.einsatzbereiche = wert; else delete kopie.einsatzbereiche;
+      if (!mandantenNeu) mandantenNeu = [...bestand.mandanten];
+      mandantenNeu[mi] = kopie;
+    } else {
+      if (hatWert) m.einsatzbereiche = wert; else delete m.einsatzbereiche;
+    }
   }
+  if (mandantenNeu) bestand.mandanten = mandantenNeu;
   return bestand;
 }
 
