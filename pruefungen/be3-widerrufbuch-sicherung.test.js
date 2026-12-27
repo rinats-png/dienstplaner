@@ -160,7 +160,7 @@ case "$cmd" in
     pfade=(); h=centric
     while [[ $# -gt 0 ]]; do case "$1" in --json) shift ;; --host) h="$2"; shift 2 ;; --tag|--retry-lock) shift 2 ;; *) pfade+=("$1"); shift ;; esac; done
     n=$(( $(ls "$repo/snapshots" | wc -l) + 1 ))
-    id="$(printf '%064x' "$n")"
+    id="$(printf '%08x%056x' "$n" "$n")"
     for p in "\${pfade[@]}"; do mkdir -p "$repo/snapshots/$id$(dirname "$p")"; cp -r "$p" "$repo/snapshots/$id$p"; done
     mkdir -p "$repo/hosts" "$repo/times"; printf '%s' "$h" > "$repo/hosts/$id"; date -u +%Y-%m-%dT%H:%M:%S.%NZ > "$repo/times/$id"
     echo '{"message_type":"status","percent_done":1}'

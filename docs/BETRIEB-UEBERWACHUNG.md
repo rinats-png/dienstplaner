@@ -41,11 +41,14 @@ Alte Sicherung oder gehäufte Fehler sind Warnungen.
 | `fehler` — gleitend über 15 min: 5xx-Antworten, unlesbare Räume, Journal-Wiederanläufe, Bremse fail-closed, `429-last` (Lastgrenze lehnte ehrliche Anfragen ab) | 5xx ≥ `CENTRIC_GESUND_5XX_WARNUNG` (10) oder `429-last` ≥ `CENTRIC_GESUND_429_WARNUNG` (20) oder eines der anderen ≥ 1 | — |
 | `anmeldebremse` — nur mit `CENTRIC_ALARM_ANMELDEBREMSE=true` (`ABN-S2 S2-d`), gleitend über 15 min: Abweisung an der Gesamtgrenze bei Anmeldung mit Zugangscode oder Einlösung | Abweisungen ≥ 1 (nur Name `anmeldebremse`, ändert keine Bremsgrenze) | — |
 
-`sicherung` braucht den Pfad zur Statusdatei der Sicherung
-(`STATUS_VERZEICHNIS/letzte-erfolgreiche.json`, WP-04) im Container: in
-`deploy/compose.yml` die beiden auskommentierten Zeilen
-(`CENTRIC_SICHERUNG_STATUS` und den Mount `:ro`). Ohne sie meldet die Prüfung
-„nicht eingerichtet“ und bleibt ok.
+`sicherung` braucht die atomare, geheimnisfreie Projektion der Statusdatei
+(`werkzeug/sicherung-status-projektion.mjs`, geschrieben vom Host-Job mit
+`CENTRIC_ZUSTAND_PFAD` nach `/zustand/sicherung-status/letzte-erfolgreiche.json`,
+kein dritter Bind-Mount). In `deploy/compose.yml` bleibt die Zeile
+`CENTRIC_SICHERUNG_STATUS` auskommentiert, bis die Projektion erstmals erzeugt
+wurde. Ohne die Variable meldet die Prüfung „nicht eingerichtet“ und bleibt ok;
+ist sie gesetzt und die Datei fehlt noch, antwortet `/gesund` mit HTTP 200
+(`{"status":"warnung"}`, Container bleibt healthy).
 
 Ergebnisse werden 10 s zwischengespeichert (`CENTRIC_GESUND_CACHE_MS`), und
 gleichzeitige Aufrufe teilen sich eine laufende Prüfung (single-flight) — ein
@@ -155,7 +158,7 @@ Nach Betreiberbeschluss **`D-14`** (`11.12.2026` / `22.12.2026` § 3, Doku-Stand
 
 1. Alarmkanal wählen (`CENTRIC_ALARM_WEBHOOK=https://…` in `.env` — die URL ist ein Geheimnis, gehört nie ins Repository) und in `alarm.env` die kostenfreie Benachrichtigung/Totmann-URL ohne Resend (`docs/BETRIEB-ALARMIERUNG.md`) prüfen.
 2. Externen Uptime-/Keyword-Monitor (UptimeRobot Free / HetrixTools Free inkl. TLS-Ablaufcheck), IONOS-Server-Benachrichtigungen und Healthchecks.io Free einrichten (Abschnitt 4; Notfall-Empfängeradresse getrennt von der IONOS-Domain; Einordnung als rein technische `0-PII`-Meldung in der Rechts-/DSE-Prüfung `BE-03`).
-3. **Statusdatei der Sicherung in `deploy/compose.yml`:** Ein zusätzlicher Bind-Mount `/sicherung-status:ro` für `CENTRIC_SICHERUNG_STATUS` verstößt aktuell gegen `deploy/haertung-soll.json` (zulässig sind genau `data` und `zustand`) und bleibt ohne bewusste Freigabe einer Härtungsänderung auskommentiert (`docs/betrieb/D23-BE05-WARTUNGSPLAN-RUNBOOK.md` Abschnitt 2). Für die Widerrufbuch-Sicherung (`BE-3`) nutzt `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS` dagegen `/zustand/sicherung-status/widerrufbuch-status.json` ohne weiteren Mount.
+3. **Statusdatei der Sicherung in `deploy/compose.yml`:** Ein zusätzlicher Bind-Mount `/sicherung-status:ro` für `CENTRIC_SICHERUNG_STATUS` verstößt gegen `deploy/haertung-soll.json` (zulässig sind genau `data` und `zustand`). Statt eines dritten Mounts legt `sicherung-ausser-haus.sh` mit `CENTRIC_ZUSTAND_PFAD` eine atomare, geheimnisfreie Projektion unter `/zustand/sicherung-status/letzte-erfolgreiche.json` ab (`werkzeug/sicherung-status-projektion.mjs`); in `deploy/compose.yml` bleibt `CENTRIC_SICHERUNG_STATUS` auskommentiert, bis die Projektion erstmals geschrieben wurde (`docs/betrieb/D23-BE05-WARTUNGSPLAN-RUNBOOK.md` Abschnitt 2). Für die Widerrufbuch-Sicherung (`BE-3`) nutzt `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS` entsprechend `/zustand/sicherung-status/widerrufbuch-status.json` ohne weiteren Mount.
 4. Schwellen nur bei Bedarf ändern (Variablen oben, `.env.example`).
 5. **Nach Gesellschaftsgründung (`D-13`):** Kontoinhaber-/Kontaktadresse der kostenfreien Monitoring- und Healthchecks-Konten gemeinsam mit dem IONOS-Vertrag/AVV auf die gegründete Gesellschaft (`UG`/`GmbH`) umschreiben.
 

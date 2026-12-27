@@ -100,7 +100,7 @@ beenden() {
   local code=$?
   trap - EXIT
   set +e
-  rm -f -- "${BACKUP_JSON:-}" 2>/dev/null
+  rm -f -- "${BACKUP_JSON:-}" "${STATUS_DATEI:+${STATUS_DATEI}.kandidat}" "${STATUS_DATEI:+${STATUS_DATEI}.kandidat.neu}" 2>/dev/null
   if [[ -n "$ARBEIT" ]]; then rm -rf -- "${ARBEIT:?}/vorher" "${ARBEIT:?}/nachher" 2>/dev/null; fi
   if [[ "$ERGEBNIS" == "gesperrt" ]]; then pfeffer_env_weg; exit "$CODE_GESPERRT"; fi
   if [[ "$ERGEBNIS" != "ok" ]]; then
@@ -121,22 +121,30 @@ trap beenden EXIT
 
 # Letzte erfolgreiche Zeit: bei Erfolg jetzt, sonst aus der bisherigen Statusdatei übernommen.
 status_schreiben() {
-  local ergebnis="$1" code="${2:-0}" letzte="" host="" dauer=$(($(date +%s) - START_S))
+  local ergebnis="$1" code="${2:-0}" letzte="" host="" dauer=$(($(date +%s) - START_S)) ziel_datei="$STATUS_DATEI"
   if [[ "$ergebnis" == "ok" ]]; then
     letzte="$START_ISO"
+    ziel_datei="$STATUS_DATEI.kandidat"
   elif [[ -f "$STATUS_DATEI" ]]; then
     letzte="$(json_text letzte_erfolgreiche <"$STATUS_DATEI" || true)"
   fi
   [[ "$letzte" =~ ^[0-9T:Z-]{0,25}$ ]] || letzte=""
   [[ "${RESTIC_HOST:-}" =~ ^[A-Za-z0-9._-]{1,64}$ ]] && host="$RESTIC_HOST"
   [[ "$code" =~ ^[0-9]{1,3}$ ]] || code=1
-  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"widerrufbuch","zeit":"%s","ergebnis":"%s","schritt":"%s","code":%d,"host":"%s","letzte_erfolgreiche":"%s","snapshot_id":"%s","snapshots":%d,"buecher":%d,"eintraege_codes":%d,"eintraege_konten":%d,"fehlend":%d,"nachweis":"%s","dauer_s":%d,"bild":"%s","repo":"%s","getrennt":"%s"}' \
+  status_ablegen "$ziel_datei" "$(printf '{"art":"widerrufbuch","zeit":"%s","ergebnis":"%s","schritt":"%s","code":%d,"host":"%s","letzte_erfolgreiche":"%s","snapshot_id":"%s","snapshots":%d,"buecher":%d,"eintraege_codes":%d,"eintraege_konten":%d,"fehlend":%d,"nachweis":"%s","dauer_s":%d,"bild":"%s","repo":"%s","getrennt":"%s"}' \
     "$START_ISO" "$ergebnis" "$SCHRITT" "$code" "$host" "$letzte" "$SNAPSHOT_ID" "$SNAPSHOTS" "$BUECHER_N" "$CODES_N" "$KONTEN_N" "$FEHLEND" "$NACHWEIS" "$dauer" "${CENTRIC_PROD_IMAGE##*@}" "$(repo_kennung)" "$GETRENNT")"
   # Für den Dienst: gesiegelte Projektion im Zustandsverzeichnis (gemeinsam.sh). Nach Erfolg zusammen mit den Kopien der Bücher —
-  # scheitert das, gilt der Lauf als gescheitert (der Dienst bekäme sonst keinen frischen Status). Bei einem Fehlerstatus nur
-  # bestmöglich: der Fehlschlag selbst darf nicht an der Bereitstellung scheitern.
+  # scheitert das, gilt der Lauf als gescheitert (der Dienst bekäme sonst keinen frischen Status). Erst nach erfolgreicher
+  # Veröffentlichung wird die Kandidatendatei atomar auf STATUS_DATEI umbenannt, damit bei einem Fehler die frühere
+  # letzte_erfolgreiche erhalten bleibt. Bei einem Fehlerstatus nur bestmöglich: der Fehlschlag selbst darf nicht an der
+  # Bereitstellung scheitern.
   if [[ "$ergebnis" == "ok" ]]; then
-    status_veroeffentlichen widerrufbuch "$STATUS_DATEI" "$STUFE" || { SCHRITT="veroeffentlichen"; return 1; }
+    if ! status_veroeffentlichen widerrufbuch "$ziel_datei" "$STUFE"; then
+      rm -f -- "$ziel_datei"
+      SCHRITT="veroeffentlichen"
+      return 1
+    fi
+    mv -f -- "$ziel_datei" "$STATUS_DATEI"
   else
     status_veroeffentlichen widerrufbuch "$STATUS_DATEI" || log "Hinweis: Fehlerstatus nicht für den Dienst veröffentlicht" >&2
   fi

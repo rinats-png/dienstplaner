@@ -50,7 +50,7 @@ diff -u <ENV_DATEI>.bak.<UTC_STEMPEL> <ENV_DATEI>
 - [ ] **`restic`-Ablagesicherung (`deploy/sicherung/sicherung-ausser-haus.sh`):**
   - `LOKAL_VERSCHLUESSELN=ja` (`S-6`) und Dateirechte (`0600` für Konfigurations-/Schlüsseldateien, `0700` für Verzeichnisse) prüfen.
   - Zweite Kopie von `kopien.schluessel`, `restic`-Passwort und `CENTRIC_PFEFFER` außerhalb des Servers im Passwortmanager verifizieren.
-- [ ] **Härtungshinweis zu `CENTRIC_SICHERUNG_STATUS`:** Ein zusätzlicher Bind-Mount `/sicherung-status:ro` in `compose.yml` **verstößt gegen `deploy/haertung-soll.json`** (zulässig sind genau `data` und `zustand`). Ohne bewusste Änderung von `haertung-soll.json` (inkl. Sicherheitsfreigabe) darf dieser Mount **nicht** aktiviert werden; die Überwachung der Widerrufbuch-Sicherung nutzt dagegen die **gesiegelte Projektion** innerhalb von `./zustand/sicherung-status/` (kein weiterer Mount nötig, siehe § 3).
+- [ ] **Härtungshinweis zu `CENTRIC_SICHERUNG_STATUS`:** Ein zusätzlicher Bind-Mount `/sicherung-status:ro` in `compose.yml` **verstößt gegen `deploy/haertung-soll.json`** (zulässig sind genau `data` und `zustand`) und darf **nicht** aktiviert werden. Stattdessen schreibt `sicherung-ausser-haus.sh` bei gesetztem `CENTRIC_ZUSTAND_PFAD` eine minimale, atomare Projektion nach `./zustand/sicherung-status/letzte-erfolgreiche.json` (`werkzeug/sicherung-status-projektion.mjs`; in `compose.yml` auskommentiert, bis die Projektion existiert; bei fehlender Datei antwortet `/gesund` mit HTTP 200 `warnung`). Die Überwachung der Widerrufbuch-Sicherung nutzt entsprechend die **gesiegelte Projektion** innerhalb von `./zustand/sicherung-status/` (kein weiterer Mount nötig, siehe § 3).
 
 ## 3. Widerrufbuch-Host-Job (`BE-3`) einrichten
 

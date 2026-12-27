@@ -274,10 +274,6 @@ if [[ -z "${CENTRIC_ZUSTAND_PFAD:-}" ]]; then
   log "WARNUNG: CENTRIC_ZUSTAND_PFAD nicht gesetzt — Statusprojektion übersprungen"
 elif [[ ! -d "$CENTRIC_ZUSTAND_PFAD" ]]; then
   log "WARNUNG: CENTRIC_ZUSTAND_PFAD ist kein Verzeichnis ($CENTRIC_ZUSTAND_PFAD) — Statusprojektion übersprungen"
-elif [[ -f "$PROJEKTION_SKRIPT" ]] && command -v node >/dev/null 2>&1; then
-  if ! node "$PROJEKTION_SKRIPT" --zustand "$CENTRIC_ZUSTAND_PFAD" --eingabe "$LETZTE_DATEI"; then
-    log "WARNUNG: Statusprojektion fehlgeschlagen — Sicherung außer Haus bleibt gültig"
-  fi
 else
   PROJ_Z_REAL="$(realpath -e -- "$CENTRIC_ZUSTAND_PFAD" 2>/dev/null || true)"
   PROJ_Z_NOFOLLOW="$(realpath -s -- "$CENTRIC_ZUSTAND_PFAD" 2>/dev/null || true)"
@@ -290,6 +286,10 @@ else
     log "WARNUNG: Statusprojektion fehlgeschlagen (Symlink in Eingabedatei) — Sicherung außer Haus bleibt gültig"
   elif [[ -z "$PROJ_D_REAL" || "$PROJ_Z_REAL" == "$PROJ_D_REAL" || "$PROJ_Z_REAL" == "$PROJ_D_REAL/"* || "$PROJ_D_REAL" == "$PROJ_Z_REAL/"* ]]; then
     log "WARNUNG: Statusprojektion fehlgeschlagen (Zustands- und Datenpfad überlappen) — Sicherung außer Haus bleibt gültig"
+  elif [[ -f "$PROJEKTION_SKRIPT" ]] && command -v node >/dev/null 2>&1; then
+    if ! node "$PROJEKTION_SKRIPT" --zustand "$PROJ_Z_REAL" --eingabe "$PROJ_E_REAL"; then
+      log "WARNUNG: Statusprojektion fehlgeschlagen — Sicherung außer Haus bleibt gültig"
+    fi
   elif ! im_bild -v "$PROJ_Z_REAL:/zustand" -v "$PROJ_E_REAL:/eingabe/letzte-erfolgreiche.json:ro" -- \
     werkzeug/sicherung-status-projektion.mjs --zustand /zustand --eingabe /eingabe/letzte-erfolgreiche.json; then
     log "WARNUNG: Statusprojektion fehlgeschlagen — Sicherung außer Haus bleibt gültig"
