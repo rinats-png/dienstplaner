@@ -667,9 +667,7 @@ async function lesen(store, raum, streng, opt = {}) {
     try { return await arbeit(); } catch (e) { throw unlesbar(raum, was, e); }
   };
   const journal = () => kritisch("Schreibjournal", () => journalLesen(store, raum));
-  const kernStand = () => kritisch("Kern", () => (nurKern && typeof store.getWithMetadata === "function"
-    ? store.getWithMetadata(kernSchluessel(raum), GETEILT_LESEN)
-    : store.getMetadata(kernSchluessel(raum))))
+  const kernStand = () => kritisch("Kern", () => store.getMetadata(kernSchluessel(raum)))
     .then((m) => (m ? m.metadata?.stand ?? null : null));
 
   /* Ein einziger Durchgang, wenn kein Schreiber dazwischenkommen kann. */

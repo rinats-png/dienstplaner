@@ -485,7 +485,25 @@ function dateiStore(name) {
      * @returns {Promise<{metadata:object, etag:string}|null>}
      */
     async getMetadata(schluessel) {
-      const u = await umschlagLesen(pfad(schluessel));
+      const datei = pfad(schluessel);
+      const alt = geteilt.get(datei);
+      if (alt) {
+        let roh;
+        try {
+          roh = await readFile(datei);
+        } catch (e) {
+          if (e && e.code === "ENOENT") { geteiltVergessen(datei); return null; }
+          throw e;
+        }
+        const inhalt = createHash("sha256").update(roh).digest("hex");
+        if (alt.inhalt === inhalt) {
+          return { metadata: alt.umschlag.metadata ? { ...alt.umschlag.metadata } : {}, etag: alt.umschlag.etag };
+        }
+        geteiltVergessen(datei);
+        const u = umschlagAusText(roh.toString("utf8"), datei);
+        return { metadata: u.metadata || {}, etag: u.etag };
+      }
+      const u = await umschlagLesen(datei);
       return u ? { metadata: u.metadata || {}, etag: u.etag } : null;
     },
 

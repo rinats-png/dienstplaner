@@ -56,7 +56,7 @@ import { personalnummerFristNeu } from "../server/lib/personalnummer.mjs";
 import { strukturAenderung } from "../server/lib/schutzdurchsetzung.mjs";
 
 let wurzel;
-let getStore, dateiname, geteiltLeeren;
+let getStore, dateiname, geteiltLeeren, geteiltStand;
 let B;
 
 function probeBestand({ personen = 8, monate = 4, id = "m-w26" } = {}) {
@@ -119,6 +119,7 @@ beforeAll(async () => {
   getStore = ablage.getStore;
   dateiname = ablage.dateiname;
   geteiltLeeren = ablage.geteiltLeeren;
+  geteiltStand = ablage.geteiltStand;
   B = await import("../server/lib/bestand.mjs");
 });
 
@@ -597,5 +598,46 @@ describe("Wave-26 WP-48.9: REV-16-WP48 regression tests", () => {
     const g2 = await B.bestandLesenGeteilt(mock, "r-rev16-sf");
     expect(g2.bestand.mandanten[0].erfassung).not.toBe(g1.bestand.mandanten[0].erfassung);
     expect(g2.bestand.mandanten[0].abweichungen["p1|2026-01-02"]).toBe("N");
+  });
+
+  it("ablage.getMetadata reuses geteilt cache without mutating treffer and fails closed on overwrite/delete/corrupt", async () => {
+    geteiltLeeren();
+    const store = getStore("w26meta");
+    const schluessel = "meta:key-1";
+    await store.setJSON(schluessel, { wert: "AAAA" }, { metadata: { stand: 7, epoche: "ep1" } });
+
+    const g = await store.getWithMetadata(schluessel, { type: "json", geteilt: true });
+    expect(g.metadata).toEqual({ stand: 7, epoche: "ep1" });
+    const trefferVorher = geteiltStand().treffer;
+
+    // 1. Cached hit: identical metadata/etag, treffer untouched, shallow-copied metadata
+    const m1 = await store.getMetadata(schluessel);
+    expect(m1).toEqual({ metadata: { stand: 7, epoche: "ep1" }, etag: g.etag });
+    expect(geteiltStand().treffer).toBe(trefferVorher);
+    m1.metadata.stand = 999;
+    const m2 = await store.getMetadata(schluessel);
+    expect(m2.metadata.stand).toBe(7);
+
+    // 2. Out-of-band same-length overwrite detected immediately
+    const datei = path.join(wurzel, "w26meta", dateiname(schluessel));
+    const rohAlt = await readFile(datei, "utf8");
+    const etagNeuHex = "e".repeat(g.etag.slice(1, -1).length);
+    const rohNeu = rohAlt.replace('"stand":7', '"stand":8').replace(g.etag.slice(1, -1), etagNeuHex);
+    expect(rohNeu.length).toBe(rohAlt.length);
+    await writeFile(datei, rohNeu, "utf8");
+    const m3 = await store.getMetadata(schluessel);
+    expect(m3.metadata.stand).toBe(8);
+    expect(m3.etag).toBe(`"${etagNeuHex}"`);
+
+    // 3. Re-cache then corrupt JSON -> fails closed
+    await store.getWithMetadata(schluessel, { type: "json", geteilt: true });
+    await writeFile(datei, "{kaputt", "utf8");
+    await expect(store.getMetadata(schluessel)).rejects.toThrow(/kein gültiger Umschlag/);
+
+    // 4. Re-write, re-cache, delete -> returns null
+    await store.setJSON(schluessel, { wert: "BBBB" }, { metadata: { stand: 9 } });
+    await store.getWithMetadata(schluessel, { type: "json", geteilt: true });
+    await store.delete(schluessel);
+    expect(await store.getMetadata(schluessel)).toBeNull();
   });
 });
