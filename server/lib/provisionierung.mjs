@@ -74,9 +74,7 @@ import { neueRaumKennung } from "./raumkennung.mjs";
 import { baueLeerenBetrieb } from "./leerbetrieb.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { bestandSchreiben, bestandLesen, raumBelegt, voruebergehend } from "./bestand.mjs";
-import { getStore } from "./ablage.mjs";
 import { raumLoeschen } from "./raumloeschung.mjs";
-import { kiRaumBereinigen } from "./intelligence/gateway/loeschlauf.mjs";
 import { unterRaumsperre, SELBSTSTARTS_SPERRE } from "./raumsperre.mjs";
 import { TESTTAGE } from "./aufraeumen.mjs";
 import {
@@ -336,11 +334,9 @@ const textVon = (e) => String((e && e.message) || e || "unbekannt").slice(0, 200
 export async function zurueckrollen(store, sitzungen, accountId, raum, opt = undefined) {
   let fehler = null;
   try {
-    const kiHaken = opt && typeof opt.kiBereinigen === "function"
-      ? opt.kiBereinigen
-      : (r) => kiRaumBereinigen((opt && opt.kiStore) || getStore({ name: "centric-ki-lauf", consistency: "strong" }), r);
+    const kiOpt = opt && typeof opt.kiBereinigen === "function" ? { kiBereinigen: opt.kiBereinigen } : undefined;
     /* Unter der Sperre des Raums — wie jede Löschung (raumsperre.mjs). */
-    const e = await unterRaumsperre(raum, () => raumLoeschen(store, sitzungen, raum, { kiBereinigen: kiHaken }));
+    const e = await unterRaumsperre(raum, () => raumLoeschen(store, sitzungen, raum, kiOpt));
     if (!e.vollstaendig) {
       fehler = e.fehler.map((f) => `${f.schluessel}: ${f.grund}`).join("; ").slice(0, 300);
     }
@@ -565,13 +561,13 @@ async function anspruchReservieren(store, konto, jetzt) {
  * `branche` (B1, Demo-Registrierung): die gewählte Branche; nur eine bekannte Kennung gilt, sonst „sonstige“ wie bisher.
  * Das Ergebnis trägt `demo: true`, wenn die Zustimmung des Kontos den Demo-Stand betraf (einwilligung.mjs).
  *
- * @param {{accountId?: unknown, jetzt?: () => number, ersteinrichtung?: boolean, branche?: unknown}} [o]
+ * @param {{accountId?: unknown, jetzt?: () => number, ersteinrichtung?: boolean, branche?: unknown, kiBereinigen?: (raum: string) => Promise<any>}} [o]
  * @returns {Promise<{ok: boolean, grund?: string, raum?: string,
  *   mitgliedschaft?: object, person?: string, wiederaufgenommen?: boolean,
  *   rollback?: string, ersteinrichtung?: {code: string, bis: string}, demo?: boolean, branche?: string}>}
  */
 export async function testbetriebFuerAccountAnlegen(store, sitzungen,
-  { accountId, jetzt = Date.now, ersteinrichtung = false, branche = undefined } = {}) {
+  { accountId, jetzt = Date.now, ersteinrichtung = false, branche = undefined, kiBereinigen = undefined } = {}) {
   if (!accountId || typeof accountId !== "string") return { ok: false, grund: "konto" };
 
   /* Vor der Reihe: Wer offensichtlich nicht berechtigt ist, wartet nicht
@@ -599,7 +595,7 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
     /* Ein begonnener Vorgang? Dann diesen zu Ende bringen, nicht einen
        zweiten anfangen. */
     if (konto.testbetriebRaum) {
-      const wieder = await wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung, jetzt });
+      const wieder = await wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung, jetzt, kiBereinigen });
       if (wieder) return wieder;
     }
 
@@ -634,7 +630,7 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
     if (!erstellt.ok) {
       /* Der Bestand kann halb geschrieben sein — abräumen und den Vermerk
          nur dann lösen, wenn wirklich nichts mehr steht. */
-      const weg = await zurueckrollen(store, sitzungen, konto.id, raum);
+      const weg = await zurueckrollen(store, sitzungen, konto.id, raum, { kiBereinigen });
       return { ok: false, grund: erstellt.grund || "bestand",
         ...(weg.ok ? {} : { rollback: weg.grund }) };
     }
@@ -655,7 +651,7 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
     }).catch((e) => ({ ok: false, grund: textVon(e) }));
 
     if (!mit.ok) {
-      const weg = await zurueckrollen(store, sitzungen, konto.id, raum);
+      const weg = await zurueckrollen(store, sitzungen, konto.id, raum, { kiBereinigen });
       return { ok: false, grund: `mitgliedschaft: ${grundVon(mit)}`,
         ...(weg.ok ? {} : { rollback: weg.grund }) };
     }
@@ -667,7 +663,7 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
     const index = await store.get(raummitgliedSchluessel(raum, konto.id), { type: "json" })
       .catch(() => null);
     if (!nachgelesen || !index) {
-      const weg = await zurueckrollen(store, sitzungen, konto.id, raum);
+      const weg = await zurueckrollen(store, sitzungen, konto.id, raum, { kiBereinigen });
       return { ok: false, grund: "mitgliedschaft-unvollstaendig",
         ...(weg.ok ? {} : { rollback: weg.grund }) };
     }
@@ -687,7 +683,7 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
         accountId: konto.id,
       }).catch((e) => ({ ok: false, grund: textVon(e) }));
       if (!ec.ok || !ec.code) {
-        const weg = await zurueckrollen(store, sitzungen, konto.id, raum);
+        const weg = await zurueckrollen(store, sitzungen, konto.id, raum, { kiBereinigen });
         return { ok: false, grund: `ersteinrichtung: ${grundVon(ec)}`,
           ...(weg.ok ? {} : { rollback: weg.grund }) };
       }
@@ -705,7 +701,7 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
          beginnt sauber. Bleibt der Raum stehen, sagt das Ergebnis es — und
          der Vermerk bleibt, damit der nächste Versuch ihn wiederfindet und
          nicht einen zweiten Raum anlegt. */
-      const weg = await zurueckrollen(store, sitzungen, konto.id, raum);
+      const weg = await zurueckrollen(store, sitzungen, konto.id, raum, { kiBereinigen });
       return { ok: false, grund: `verbrauch: ${grundVon(verbraucht)}`,
         ...(weg.ok ? {} : { rollback: weg.grund }) };
     }
@@ -722,7 +718,7 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
  * Bringt einen begonnenen Vorgang zu Ende — oder räumt ihn ab.
  * @returns {Promise<object|null>} ein Ergebnis, oder null für „neu beginnen"
  */
-async function wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung = false, jetzt = Date.now } = {}) {
+async function wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung = false, jetzt = Date.now, kiBereinigen = undefined } = {}) {
   const raum = konto.testbetriebRaum;
   /* Nur ein Raum, den es wirklich nicht gibt, wird abgeräumt. Ein
      vorübergehender Lesefehler hätte sonst den Vermerk gelöscht und einen
@@ -764,7 +760,7 @@ async function wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung = fals
   }
 
   /* Etwas fehlt: Der Raum wird abgeräumt, der Anspruch bleibt offen. */
-  const weg = await zurueckrollen(store, sitzungen, konto.id, raum);
+  const weg = await zurueckrollen(store, sitzungen, konto.id, raum, { kiBereinigen });
   return { ok: false, grund: "vorgang-unvollstaendig",
     ...(weg.ok ? {} : { rollback: weg.grund }) };
 }

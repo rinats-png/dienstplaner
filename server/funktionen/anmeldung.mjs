@@ -16,6 +16,7 @@ import {
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { leseAnteil, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
 import { testbetriebFuerAccountAnlegen, selbststartVermerken } from "../lib/provisionierung.mjs";
+import { kiRaumBereinigen } from "../lib/intelligence/gateway/loeschlauf.mjs";
 import { istDemoStand } from "../lib/einwilligung.mjs";
 import { sitzungsSpeicher } from "../lib/sitzungen.mjs";
 import { oeffentlicheRegistrierungOffen } from "./registrierung.mjs";
@@ -767,7 +768,12 @@ async function testbetriebAnlegen(req, k) {
   const gelesen = await rumpfLesen(req);
   if (!gelesen.ok) return gelesen.antwort;
   const wahl = typeof gelesen.daten.branche === "string" ? gelesen.daten.branche.slice(0, 40) : undefined;
-  const e = await testbetriebFuerAccountAnlegen(store(), sitzungsSpeicher(), { accountId: p.accountId, ersteinrichtung: mitCode, branche: wahl });
+  const e = await testbetriebFuerAccountAnlegen(store(), sitzungsSpeicher(), {
+    accountId: p.accountId,
+    ersteinrichtung: mitCode,
+    branche: wahl,
+    kiBereinigen: (r) => kiRaumBereinigen(getStore({ name: "centric-ki-lauf", consistency: "strong" }), r),
+  });
   if (!e.ok) {
     const g = String(e.grund || "");
     await protokoll("starten", k, "abgewiesen", `Konto-Testbetrieb: ${g.slice(0, 40)}`);

@@ -75,6 +75,7 @@ export async function ausfuehren(argv, env = process.env) {
     const { getStore } = await imp("server/lib/ablage.mjs");
     const { accountLesenPerMail } = await imp("server/lib/accounts.mjs");
     const { testbetriebFuerAccountAnlegen } = await imp("server/lib/provisionierung.mjs");
+    const { kiRaumBereinigen } = await imp("server/lib/intelligence/gateway/loeschlauf.mjs");
     const store = getStore({ name: "centric", consistency: "strong" });
     const sitzungen = getStore({ name: "centric-sitzungen", consistency: "strong" });
     /* Review W13 L-1: Ist ein Pfeffer gesetzt (Pflicht mit --ersteinrichtung), muss er zum Betrieb passen — geprüft gegen
@@ -89,8 +90,11 @@ export async function ausfuehren(argv, env = process.env) {
     const konto = await accountLesenPerMail(store, email);
     if (!konto || typeof konto.id !== "string") return nein("Zu dieser Adresse gibt es kein Konto. Nichts angelegt.");
     /* Ohne Schalter genau der bisherige Aufruf; mit Schalter ausdrücklich ersteinrichtung: true. */
-    const e = await testbetriebFuerAccountAnlegen(store, sitzungen,
-      { accountId: konto.id, ...(ersteinrichtung ? { ersteinrichtung: true } : {}) });
+    const e = await testbetriebFuerAccountAnlegen(store, sitzungen, {
+      accountId: konto.id,
+      ...(ersteinrichtung ? { ersteinrichtung: true } : {}),
+      kiBereinigen: (r) => kiRaumBereinigen(getStore({ name: "centric-ki-lauf", consistency: "strong" }), r),
+    });
     if (!e.ok) return nein(`${e.grund || "abgelehnt"}${e.rollback ? ` (Rückbau: ${e.rollback})` : ""}.`);
     const zeilen = [`Testbetrieb angelegt: Raum ${e.raum}${e.wiederaufgenommen ? " (Vorgang zu Ende gebracht)" : ""}.`];
     if (hinweis) zeilen.push(hinweis);

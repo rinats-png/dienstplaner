@@ -991,7 +991,13 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
         const v = await testbetriebeAufraeumen(
           getStore({ name: "centric", consistency: "strong" }),
           getStore({ name: "centric-sitzungen", consistency: "strong" }),
-          { abbruch: () => beendet });
+          {
+            abbruch: () => beendet,
+            kiBereinigen: async (r) => {
+              const m = await import(pathToFileURL(path.join(WURZEL, "server/lib/intelligence/gateway/loeschlauf.mjs")).href);
+              return m.kiRaumBereinigen(getStore({ name: "centric-ki-lauf", consistency: "strong" }), r);
+            },
+          });
         if (v.uebersprungen) console.log("Löschlauf: übersprungen, ein anderer läuft noch");
         else console.log(`Löschlauf: ${v.geprueft} Testräume geprüft, ${v.geloescht.length} gelöscht, `
           + `${v.fehler.length} Fehler`);

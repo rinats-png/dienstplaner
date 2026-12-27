@@ -594,21 +594,28 @@ describe("Y-OPS Regressionen (AUDIT-JOBS-ROOMDEL-APP133)", () => {
       nur: ["ki:lk:", "ki:zaehler:", "ki:loeschung:", "ki:nacht:hb:"],
     });
 
-    // All 5 callers wire kiRaumBereinigen + centric-ki-lauf
+    const { kiRaumBereinigen } = await import("../server/lib/intelligence/gateway/loeschlauf.mjs");
+    // All entry callers wire kiRaumBereinigen + centric-ki-lauf; server/lib/* stays strictly free of intelligence/ imports (Strang-C)
     for (const rel of [
+      "server.mjs",
       "server/funktionen/daten.mjs",
       "server/funktionen/starten.mjs",
-      "server/lib/aufraeumen.mjs",
-      "server/lib/provisionierung.mjs",
+      "server/funktionen/anmeldung.mjs",
       "werkzeug/staging-aufraeumen.mjs",
+      "werkzeug/testbetrieb-anlegen.mjs",
     ]) {
       const quelle = readFileSync(path.join(WURZEL, rel), "utf8");
       expect(quelle, rel).toContain("kiRaumBereinigen");
       expect(quelle, rel).toContain("kiBereinigen");
       expect(quelle, rel).toContain("centric-ki-lauf");
     }
+    for (const rel of ["server/lib/aufraeumen.mjs", "server/lib/provisionierung.mjs"]) {
+      const quelle = readFileSync(path.join(WURZEL, rel), "utf8");
+      expect(quelle, rel).toContain("kiBereinigen");
+      expect(quelle, rel).not.toMatch(/intelligence\//);
+    }
 
-    // Runtime: testbetriebeAufraeumen cleans expired room's KI entries & marker via default centric-ki-lauf store, preserves neighbor
+    // Runtime: testbetriebeAufraeumen cleans expired room's KI entries & marker via injected kiBereinigen callback, preserves neighbor
     const fp = "a".repeat(64);
     const jetztMs = Date.UTC(2026, 11, 26, 12, 0, 0);
     const abgelaufen = new Date(jetztMs - (AUFBEWAHRUNG_TAGE + 10) * 86_400_000).toISOString();
@@ -634,7 +641,10 @@ describe("Y-OPS Regressionen (AUDIT-JOBS-ROOMDEL-APP133)", () => {
       await kiDefault.setJSON(kontextSchluessel(rAlt, "ctx-00000001"), { art: "ktx", raum: rAlt });
       await kiDefault.setJSON(ergebnisSchluessel(rNachbar, fp), { art: "erg", raum: rNachbar });
 
-      const auf = await testbetriebeAufraeumen(store, sitzungen, { jetzt: jetztMs });
+      const auf = await testbetriebeAufraeumen(store, sitzungen, {
+        jetzt: jetztMs,
+        kiBereinigen: (r) => kiRaumBereinigen(kiDefault, r),
+      });
       expect(auf.fehler).toEqual([]);
       expect(auf.geloescht).toContain(rAlt);
       expect(await kiDefault.get(ergebnisSchluessel(rAlt, fp), { type: "json" })).toBeNull();
@@ -642,7 +652,7 @@ describe("Y-OPS Regressionen (AUDIT-JOBS-ROOMDEL-APP133)", () => {
       expect(await kiDefault.get(`${VORMERKUNG_PRAEFIX}${encodeURIComponent(rAlt)}`, { type: "json" })).toBeNull();
       expect(await kiDefault.get(ergebnisSchluessel(rNachbar, fp), { type: "json" })).not.toBeNull();
 
-      // Runtime: zurueckrollen cleans target room's KI entries via injected kiStore & preserves neighbor
+      // Runtime: zurueckrollen cleans target room's KI entries via injected kiBereinigen callback & preserves neighbor
       const kiStore = memStore();
       const rRueck = `${TEST_PRAEFIX}rueck`;
       const store2 = memStore();
@@ -651,7 +661,9 @@ describe("Y-OPS Regressionen (AUDIT-JOBS-ROOMDEL-APP133)", () => {
       await kiStore.setJSON(ergebnisSchluessel(rRueck, fp), { art: "erg", raum: rRueck });
       await kiStore.setJSON(kontextSchluessel(rRueck, "ctx-00000002"), { art: "ktx", raum: rRueck });
       await kiStore.setJSON(ergebnisSchluessel(rNachbar, fp), { art: "erg", raum: rNachbar });
-      const resZurueck = await zurueckrollen(store2, memStore(), "acc-1", rRueck, { kiStore });
+      const resZurueck = await zurueckrollen(store2, memStore(), "acc-1", rRueck, {
+        kiBereinigen: (r) => kiRaumBereinigen(kiStore, r),
+      });
       expect(resZurueck).toEqual({ ok: true });
       expect(await kiStore.get(ergebnisSchluessel(rRueck, fp), { type: "json" })).toBeNull();
       expect(await kiStore.get(kontextSchluessel(rRueck, "ctx-00000002"), { type: "json" })).toBeNull();
@@ -782,12 +794,14 @@ exit 1
     // Feed real ausfallNachfassen exhaustion into ausfallAlarmBeobachter (no PII!)
     const store = memStore();
     const raum = "geheimraum-yops";
-    await store.setJSON(ketteSchluessel(raum, "m1", "k1"), {
-      id: "k1", raum, mandantId: "m1", status: "wartet_antwort", version: 1, datum: "2099-01-10", dienstId: "F",
+    const mandant = "mandant-prod28-geheim";
+    const kette = "kette-prod28-geheim";
+    await store.setJSON(ketteSchluessel(raum, mandant, kette), {
+      id: kette, raum, mandantId: mandant, status: "wartet_antwort", version: 1, datum: "2099-01-10", dienstId: "F",
     });
     store.daten.set(`kern:${raum}`, "{kaputt");
-    await store.setJSON(warteSchluessel(raum, "m1", "k1"), {
-      raum, mandantId: "m1", ketteId: "k1", erwarteteVersion: 1, grund: "frist",
+    await store.setJSON(warteSchluessel(raum, mandant, kette), {
+      raum, mandantId: mandant, ketteId: kette, erwarteteVersion: 1, grund: "frist",
       versuche: AUSFALL_WARTE_ENDGUELTIG_MAX_VERSUCHE - 1,
       faelligAt: new Date(t0 - 1000).toISOString(),
     });
@@ -799,8 +813,8 @@ exit 1
     expect(meldungen[0]).toMatchObject({ dienst: "CENTRIC", art: "alarm", stufe: "warnung", betroffen: ["ausfallkette"] });
     const roh = JSON.stringify(meldungen[0]);
     expect(roh).not.toContain(raum);
-    expect(roh).not.toContain("m1");
-    expect(roh).not.toContain("k1");
+    expect(roh).not.toContain(mandant);
+    expect(roh).not.toContain(kette);
     expect(roh).not.toContain("kaputt");
 
     // Deduplicated before wiederholungMs, reminder at +wiederholungMs, recovery on ausgesetzt=0

@@ -69,10 +69,8 @@
    darf das Aufräumen nicht für immer blockieren.
    ========================================================================== */
 
-import { getStore } from "./ablage.mjs";
 import { protokoll } from "./schutz.mjs";
 import { raumLoeschen } from "./raumloeschung.mjs";
-import { kiRaumBereinigen } from "./intelligence/gateway/loeschlauf.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
 import { sitzungenAufraeumen } from "./sitzungsaufraeumen.mjs";
 import { bestandKernLesenStreng } from "./bestand.mjs";
@@ -210,9 +208,9 @@ async function kontenLesen(store, fehler) {
  *
  * @param {object} store      Store „centric"
  * @param {object} sitzungen  Store „centric-sitzungen"
- * @param {{ jetzt?: Date|number, aufbewahrungTage?: number, abbruch?: () => boolean, kiStore?: object, kiBereinigen?: (raum: string) => Promise<any> }} [o]
+ * @param {{ jetzt?: Date|number, aufbewahrungTage?: number, abbruch?: () => boolean, kiBereinigen?: (raum: string) => Promise<any> }} [o]
  */
-export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Date(), aufbewahrungTage = AUFBEWAHRUNG_TAGE, abbruch = () => false, kiStore = undefined, kiBereinigen = undefined } = {}) {
+export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Date(), aufbewahrungTage = AUFBEWAHRUNG_TAGE, abbruch = () => false, kiBereinigen = undefined } = {}) {
   const t = jetzt instanceof Date ? jetzt.getTime() : Number(jetzt);
   if (!Number.isFinite(t)) {
     return { zeit: "", geprueft: 0, geloescht: [], fehler: [{ raum: null, grund: "Ungültiger Zeitstempel" }], uebersprungen: true };
@@ -299,10 +297,12 @@ export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Dat
            gerade mitten in seiner Folge steckt, legte sonst nach dem Löschen
            wieder Scherben und Standvermerke ab — Waisen ohne Kern, die kein
            späterer Lauf mehr findet, weil er Räume an ihrem Kern erkennt. */
-        const kiHaken = typeof kiBereinigen === "function"
-          ? kiBereinigen
-          : (r) => kiRaumBereinigen(kiStore || getStore({ name: "centric-ki-lauf", consistency: "strong" }), r);
-        ergebnis = await unterRaumsperre(raum, () => raumLoeschen(store, sitzungen, raum, { kiBereinigen: kiHaken }));
+        ergebnis = await unterRaumsperre(raum, () => raumLoeschen(
+          store,
+          sitzungen,
+          raum,
+          typeof kiBereinigen === "function" ? { kiBereinigen } : undefined,
+        ));
       }
       catch (e) { ergebnis = { raum, geloescht: 0, vollstaendig: false,
         fehler: [{ schluessel: "?", grund: String(e && e.message || e).slice(0, 160) }] }; }
