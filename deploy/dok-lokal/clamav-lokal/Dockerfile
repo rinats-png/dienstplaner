@@ -26,7 +26,8 @@ RUN addgroup -g 101 -S clamav \
     && test "$(id -u clamav):$(id -g clamav)" = "100:101" \
     && mkdir -p /etc/clamav /var/lib/clamav /run/clamav \
     && chown 100:101 /run/clamav \
-    && chmod 0755 /etc/clamav /var/lib/clamav /run/clamav
+    && chmod 0755 /etc/clamav /var/lib/clamav \
+    && chmod 0750 /run/clamav
 
 RUN cat <<'EOF' > /etc/clamav/clamd.conf
 Foreground yes

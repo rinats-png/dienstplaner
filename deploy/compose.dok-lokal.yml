@@ -40,7 +40,7 @@ services:
     user: "100:101"
     read_only: true
     tmpfs:
-      - /tmp:size=64m,noexec,nosuid,nodev
+      - /tmp:size=64m,noexec,nosuid,nodev,uid=100,gid=101,mode=0700
       - /run/clamav:size=8m,noexec,nosuid,nodev,uid=100,gid=101,mode=0750
     cap_drop:
       - ALL
@@ -95,7 +95,7 @@ services:
     user: "1000:1000"
     read_only: true
     tmpfs:
-      - /tmp:size=128m,noexec,nosuid,nodev
+      - /tmp:size=128m,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700
     cap_drop:
       - ALL
     security_opt:

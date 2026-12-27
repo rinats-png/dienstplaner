@@ -37,6 +37,7 @@ import { crc32 } from "../server/lib/intelligence/upload/metadaten.mjs";
 import { sha256 } from "../server/lib/intelligence/upload/scan.mjs";
 import {
   SCHWAERZUNG_PLATZHALTER,
+  schwaerzeKlarnamenText,
   textSchwaerzen,
 } from "../server/lib/intelligence/upload/schwaerzung.mjs";
 import { schwaerzeTabellenVorschau } from "../server/lib/intelligence/lokal-dokument/pipeline.mjs";
@@ -338,12 +339,60 @@ describe("Wave 30 (3): PII-Schwärzungs-Kantenfälle (58)", () => {
       { personen: [{ id: "p1", vorname: "Anna", nachname: "Beispiel" }] },
     );
     expect(vorschau.angewandt).toBe(true);
-    expect(vorschau.vorschauZeilen.join("\n")).toContain("[PERSON-1]");
-    expect(vorschau.vorschauZeilen.join("\n")).toContain("[EMAIL]");
+    const out = vorschau.vorschauZeilen.join("\n");
+    expect(out).toContain("[PERSON-1]");
+    expect(out).toContain(SCHWAERZUNG_PLATZHALTER.email);
+    expect(out).toContain(SCHWAERZUNG_PLATZHALTER.telefon);
     expect(vorschau.kategorien.email).toBe(1);
-    expect(vorschau.vorschauZeilen.join("\n")).not.toContain("Anna Beispiel");
-    expect(vorschau.vorschauZeilen.join("\n")).not.toContain("anna@");
-    expect(vorschau.vorschauZeilen.join("\n")).not.toContain("anna@beispiel.de");
+    expect(vorschau.kategorien.telefon).toBe(1);
+    expect(out).not.toContain("Anna Beispiel");
+    expect(out).not.toContain("030 12345678");
+    expect(out).not.toContain("anna@");
+    expect(out).not.toContain("anna@beispiel.de");
+  });
+
+  it("schließt alle Review-P2/P3-Lecks (verschleierte/Unicode/\u200b E-Mails, IBAN+PNR, Personalnr vor Telefon, Platzhalter-Schutz)", () => {
+    const personen = [
+      { id: "p1", vorname: "Anna", nachname: "Beispiel", personalnummer: "3704" },
+      { id: "p2", vorname: "Max", nachname: "Müller" },
+      { id: "p3", vorname: "Tim", nachname: "Email" },
+      { id: "p4", vorname: "Eva", nachname: "Iban" },
+      { id: "p5", vorname: "Jan", nachname: "Telefon" },
+    ];
+    const zeilen = [
+      ["anna [at] beispiel.de", "verschleiert"],
+      ["anna\u200b@beispiel.de", "zws"],
+      ["DE\u200b89 3704 0044 0532 0130 00", "DE89 3704 0044 0532 0130 00"],
+      ["anna@müller.de", "jörg@beispiel.de"],
+      ["Personalnr: 0123-4567", "Tel 030 12345678"],
+      ["Tim Email", "Eva Iban / Jan Telefon / test@firma.de"],
+    ];
+
+    const vorschau = schwaerzeTabellenVorschau({ kopfzeile: ["A", "B"], zeilen }, { personen });
+    const vText = vorschau.vorschauZeilen.join("\n");
+    expect(vText).not.toMatch(/anna|jörg|jö|müller|3704|0130|0123-4567|030 12345678|test@firma/i);
+    expect(vorschau.kategorien.email).toBe(5);
+    expect(vorschau.kategorien.iban).toBe(2);
+    expect(vorschau.kategorien.telefon).toBe(1);
+    expect(vorschau.kategorien.personalnummer).toBe(1);
+    expect(vorschau.vorschauZeilen[5]).toContain(`Personalnr: ${SCHWAERZUNG_PLATZHALTER.personalnummer}`);
+    expect(vorschau.vorschauZeilen[5]).toContain(SCHWAERZUNG_PLATZHALTER.telefon);
+    expect(vorschau.vorschauZeilen[6]).toContain(SCHWAERZUNG_PLATZHALTER.email);
+
+    const direkt = schwaerzeKlarnamenText(
+      "anna [at] beispiel.de | anna\u200b@beispiel.de | DE\u200b89 3704 0044 0532 0130 00 | DE89 3704 0044 0532 0130 00 | anna@müller.de | jörg@beispiel.de | Personalnr: 0123-4567 | Tel 030 12345678 | Tim Email | Eva Iban | Jan Telefon",
+      { personen },
+    );
+    expect(direkt.ok).toBe(true);
+    expect(direkt.text).not.toMatch(/anna|jörg|jö|müller|3704|0130|0123-4567|030 12345678/i);
+    expect(direkt.text).toContain("[EMAIL]");
+    expect(direkt.text).toContain("[IBAN]");
+    expect(direkt.text).toContain("Personalnr: [PNR-1]");
+    expect(direkt.text).toContain("[TELEFON]");
+    expect(direkt.kategorien.email).toBe(4);
+    expect(direkt.kategorien.iban).toBe(2);
+    expect(direkt.kategorien.telefon).toBe(1);
+    expect(direkt.kategorien.personalnummer).toBe(1);
   });
 });
 

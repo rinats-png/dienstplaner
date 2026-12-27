@@ -213,7 +213,7 @@ export function schwaerzungsBoxenPruefen(eingabe, optionen) {
 }
 
 const MAX_SCHWAERZ_TEXT_ZEICHEN = 512 * 1024;
-const EMAIL_MUSTER = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const EMAIL_MUSTER = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8}(?![\p{L}\p{N}-])/gu;
 const IBAN_MUSTER = /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,7}(?:\s?[A-Z0-9]{1,3})?\b/g;
 const TEL_INTL_MUSTER = /\+\d{1,3}[\s/-]?\d{2,5}[\s/-]?\d{3,10}(?:[\s/-]?\d{1,6})?\b/g;
 const TEL_NAT_MUSTER = /\b0\d{2,4}[\s/-]\d{4,10}\b/g;
@@ -288,6 +288,30 @@ function schwaerzeEinenText(roh, regeln, zust, kategorien) {
     text = text.slice(0, MAX_SCHWAERZ_TEXT_ZEICHEN);
     gekuerzt = true;
   }
+  text = text
+    .replace(/\p{Cf}+/gu, "")
+    .normalize("NFKC")
+    .replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g, " ")
+    .replace(/[\u2010-\u2015\u2212]/g, "-");
+  if (text.length > MAX_SCHWAERZ_TEXT_ZEICHEN) {
+    text = text.slice(0, MAX_SCHWAERZ_TEXT_ZEICHEN);
+    gekuerzt = true;
+  }
+
+  let marke = "\uE000";
+  while (text.includes(marke)) marke += "_";
+  const geschuetzt = [];
+  const schuetze = (wert) => {
+    const id = geschuetzt.length;
+    geschuetzt.push(wert);
+    return `${marke}${id}\uE001`;
+  };
+  const wiederherstellen = (s) => {
+    if (geschuetzt.length === 0) return s;
+    const re = new RegExp(`${regexEscapen(marke)}(\\d+)\\uE001`, "g");
+    return s.replace(re, (_, idx) => geschuetzt[Number(idx)] ?? "");
+  };
+
   const personPlatzhalter = (schluessel) => {
     let m = zust.personenMap.get(schluessel);
     if (!m) {
@@ -307,37 +331,63 @@ function schwaerzeEinenText(roh, regeln, zust, kategorien) {
     return m;
   };
 
-  /* Strukturierte Kennungen (E-Mail, IBAN, Telefon) VOR Namen/PNR ersetzen, damit
-     ein Einzel-Nachname wie "Beispiel" in anna@beispiel.de nicht zu anna@[PERSON-1].de
-     zerstört wird und PNR-Ziffern keine IBAN-/Telefonnummern aufbrechen. */
+  /* Bereits gesetzte Platzhalter aus textSchwaerzen() schützen, damit Nachnamen wie
+     "Email", "Iban" oder "Telefon" keine bestehenden Platzhalter beschädigen. */
+  SCHUTZ_PLATZHALTER_MUSTER.lastIndex = 0;
+  text = text.replace(SCHUTZ_PLATZHALTER_MUSTER, (m) => schuetze(m));
+
+  /* Strukturierte Kennungen (E-Mail inkl. verschleiert, IBAN, gelabelte PNR, Telefon)
+     VOR Namen/unlabelter PNR ersetzen und sofort maskieren, damit Nachnamen/PNR-Ziffern
+     weder Adressen noch IBANs oder neue Platzhalter beschädigen. */
   EMAIL_MUSTER.lastIndex = 0;
-  text = text.replace(EMAIL_MUSTER, () => {
+  text = text.replace(EMAIL_MUSTER, (m) => {
+    const at = m.indexOf("@");
+    const domain = at >= 0 ? m.slice(at + 1) : "";
+    const labels = domain.split(".");
+    if (labels.length < 2 || !TLD_MUSTER.test(labels[labels.length - 1]) || labels.some((l) => !l.length)) {
+      return m;
+    }
     kategorien.email += 1;
-    return "[EMAIL]";
+    return schuetze("[EMAIL]");
+  });
+  EMAIL_VERSCHLEIERT.lastIndex = 0;
+  text = text.replace(EMAIL_VERSCHLEIERT, () => {
+    kategorien.email += 1;
+    return schuetze("[EMAIL]");
+  });
+  EMAIL_WORTE.lastIndex = 0;
+  text = text.replace(EMAIL_WORTE, () => {
+    kategorien.email += 1;
+    return schuetze("[EMAIL]");
   });
   IBAN_MUSTER.lastIndex = 0;
   text = text.replace(IBAN_MUSTER, (treffer) => {
     const kompakt = treffer.replace(/\s+/g, "");
     if (kompakt.length < 15 || kompakt.length > 34) return treffer;
     kategorien.iban += 1;
-    return "[IBAN]";
+    return schuetze("[IBAN]");
+  });
+  PNR_LABEL_MUSTER.lastIndex = 0;
+  text = text.replace(PNR_LABEL_MUSTER, (_, label, wert) => {
+    kategorien.personalnummer += 1;
+    return schuetze(`${label}: ${pnrPlatzhalter(String(wert))}`);
   });
   TEL_INTL_MUSTER.lastIndex = 0;
   text = text.replace(TEL_INTL_MUSTER, () => {
     kategorien.telefon += 1;
-    return "[TELEFON]";
+    return schuetze("[TELEFON]");
   });
   TEL_NAT_MUSTER.lastIndex = 0;
   text = text.replace(TEL_NAT_MUSTER, () => {
     kategorien.telefon += 1;
-    return "[TELEFON]";
+    return schuetze("[TELEFON]");
   });
   for (let i = 0; i < regeln.musterListe.length; i += 1) {
     const r = regeln.musterListe[i];
     r.re.lastIndex = 0;
     text = text.replace(r.re, () => {
       kategorien.klarnamen += 1;
-      return personPlatzhalter(r.schluessel);
+      return schuetze(personPlatzhalter(r.schluessel));
     });
   }
   for (let i = 0; i < regeln.pnrMuster.length; i += 1) {
@@ -345,15 +395,10 @@ function schwaerzeEinenText(roh, regeln, zust, kategorien) {
     r.re.lastIndex = 0;
     text = text.replace(r.re, () => {
       kategorien.personalnummer += 1;
-      return pnrPlatzhalter(r.nr);
+      return schuetze(pnrPlatzhalter(r.nr));
     });
   }
-  PNR_LABEL_MUSTER.lastIndex = 0;
-  text = text.replace(PNR_LABEL_MUSTER, (_, label, wert) => {
-    kategorien.personalnummer += 1;
-    return `${label}: ${pnrPlatzhalter(String(wert))}`;
-  });
-  return { text, gekuerzt };
+  return { text: wiederherstellen(text), gekuerzt };
 }
 
 /**
@@ -478,10 +523,11 @@ const IBAN_LAENGE = new Map(Object.entries({
 }));
 
 const IBAN_START = /(?<![A-Za-z0-9])(AD|AT|BE|BG|CH|CY|CZ|DE|DK|EE|ES|FI|FR|GB|GI|GR|HR|HU|IE|IS|IT|LI|LT|LU|LV|MC|MT|NL|NO|PL|PT|RO|SE|SI|SK|SM|VA)[ -]?\d{2}/gi;
-const EMAIL_STANDARD = /(?<![A-Za-z0-9._%+-])(?:mailto:\s*)?[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}(?![A-Za-z0-9-])/gi;
-const EMAIL_VERSCHLEIERT = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}[ \t]{0,3}[([{][ \t]{0,2}(?:at|ät)[ \t]{0,2}[)\]}][ \t]{0,3}[A-Za-z0-9-]{1,60}(?:[ \t]{0,3}[([{][ \t]{0,2}(?:punkt|dot)[ \t]{0,2}[)\]}][ \t]{0,3}|[ \t]{1,3}(?:punkt|dot)[ \t]{1,3}|\.)[A-Za-z]{2,24}(?![A-Za-z0-9-])/gi;
-const EMAIL_WORTE = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}[ \t]+at[ \t]+[A-Za-z0-9-]{1,60}[ \t]+(?:punkt|dot)[ \t]+[A-Za-z]{2,24}(?![A-Za-z0-9-])/gi;
-const TLD_MUSTER = /^[A-Za-z]{2,24}$/;
+const EMAIL_STANDARD = /(?<![\p{L}\p{N}._%+-])(?:mailto:\s*)?[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8}(?![\p{L}\p{N}-])/giu;
+const EMAIL_VERSCHLEIERT = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]{1,64}[ \t]{0,3}[([{][ \t]{0,2}(?:at|ät)[ \t]{0,2}[)\]}][ \t]{0,3}[\p{L}\p{N}-]{1,60}(?:[ \t]{0,3}[([{][ \t]{0,2}(?:punkt|dot)[ \t]{0,2}[)\]}][ \t]{0,3}|[ \t]{1,3}(?:punkt|dot)[ \t]{1,3}|\.)[\p{L}]{2,24}(?![\p{L}\p{N}-])/giu;
+const EMAIL_WORTE = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]{1,64}[ \t]+at[ \t]+[\p{L}\p{N}-]{1,60}[ \t]+(?:punkt|dot)[ \t]+[\p{L}]{2,24}(?![\p{L}\p{N}-])/giu;
+const TLD_MUSTER = /^[\p{L}]{2,24}$/u;
+const SCHUTZ_PLATZHALTER_MUSTER = /\[(?:IBAN_ENTFERNT|SVNR_ENTFERNT|STEUER_ID_ENTFERNT|GEBURTSDATUM_ENTFERNT|EMAIL_ENTFERNT|TELEFON_ENTFERNT|PERSONALNUMMER_ENTFERNT|ENTFERNT)\]/g;
 const SVNR_MUSTER = /(?<![A-Za-z0-9])\d{2}[ /-]?[0-9]{2}[ -]?[0-9]{2}[ -]?[0-9]{2}[ /-]?[A-Za-z][ /-]?[0-9]{2}[ -]?[0-9](?![A-Za-z0-9])/g;
 const STEUER_ETIKETT_MUSTER = /(?<![A-Za-zÄÖÜäöüß])((?:steuer-?(?:id|idnr\.?|identifikationsnummer)|st\.?-?idnr\.?|idnr\.?|tin)(?:\s*[:=#]\s*|\s+))((?:\d[ /-]?){10}\d)(?![A-Za-z0-9])/gi;
 const STEUER_OHNE_ETIKETT = /(?<![A-Za-z0-9+])[1-9](?:\d{10}|\d[ -]\d{3}[ -]\d{3}[ -]\d{3}|\d{2}[ -]\d{3}[ -]\d{3}[ -]\d{2})(?![A-Za-z0-9])/g;
