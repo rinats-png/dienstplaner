@@ -13,6 +13,8 @@
    - Geprüft wird nur innerhalb eines Betriebs (Mandantentrennung).
    ========================================================================== */
 
+import { istTiefGefroren } from "./nachgeben.mjs";
+
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
 /** Vergleichsform: getrimmt, Kleinbuchstaben; leer/fehlend → "" (nie ein Konflikt). */
@@ -34,6 +36,7 @@ export function personalnummerKonflikt(altBestand, neuBestand) {
   for (const m of (objekt(neuBestand) && Array.isArray(neuBestand.mandanten) ? neuBestand.mandanten : [])) {
     if (!objekt(m) || !Array.isArray(m.personen)) continue;
     const alt = altMd.get(m.id);
+    if (alt && alt.personen === m.personen && istTiefGefroren(m.personen)) continue;
     const altNr = new Map((alt && Array.isArray(alt.personen) ? alt.personen : [])
       .filter(objekt).map((p) => [String(p.id), personalnummerNorm(p.personalnummer)]));
     const personen = m.personen.filter(objekt);
@@ -74,6 +77,7 @@ export function personalnummerFristNeu(alt, neu, am, serverAnonym = null) {
   const mandanten = neu.mandanten.map((m) => {
     if (!objekt(m) || !Array.isArray(m.personen)) return m;
     const a = altM.find((x) => objekt(x) && x.id === m.id);
+    if (a && a.personen === m.personen && !serverAnonym && istTiefGefroren(a.personen)) return m;
     const vorher = new Map((a && Array.isArray(a.personen) ? a.personen : []).filter(objekt).map((x) => [String(x.id), x]));
     let hier = false;
     const personen = m.personen.map((x) => {
@@ -147,6 +151,7 @@ export function personalnummerVerlaufVoll(alt, neu, serverAnonym = null) {
     if (!objekt(m) || !Array.isArray(m.personen) || !m.personen.length) continue;
     const a = altMd.get(m.id);
     if (!a || !Array.isArray(a.personen) || !a.personen.length) continue;
+    if (a.personen === m.personen && !serverAnonym && istTiefGefroren(m.personen)) continue;
     const vorher = new Map();
     for (const y of a.personen) {
       if (!objekt(y)) continue;

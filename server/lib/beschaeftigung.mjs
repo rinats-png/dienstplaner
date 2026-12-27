@@ -6,8 +6,28 @@
    Tag der neuen Beschäftigung. Das Feld führt nur der Server (POST /api/wiedereintritt). Rein, läuft auch im Browser.
    ========================================================================== */
 
+import { istTiefGefroren } from "./nachgeben.mjs";
+
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const plus = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const PERSONEN_OHNE_UNTERBRECHUNG = new WeakMap();
+function personenOhneUnterbrechung(liste) {
+  if (!Array.isArray(liste) || !istTiefGefroren(liste)) return false;
+  const cached = PERSONEN_OHNE_UNTERBRECHUNG.get(liste);
+  if (cached !== undefined) return cached;
+  let sauber = true;
+  const ids = new Set();
+  for (let i = 0; i < liste.length; i++) {
+    const p = liste[i];
+    if (!p || typeof p !== "object" || Array.isArray(p)) { sauber = false; break; }
+    const key = String(p.id);
+    if (ids.has(key)) { sauber = false; break; }
+    ids.add(key);
+    if (p.unterbrechungen !== undefined || p.urlaubFrueher !== undefined) { sauber = false; break; }
+  }
+  PERSONEN_OHNE_UNTERBRECHUNG.set(liste, sauber);
+  return sauber;
+}
 
 /** Die Unterbrechungen der Person, aufsteigend (leer ohne Wiedereintritt). @param {any} p @returns {{von: string, ab: string}[]} */
 export const luecken = (p) => (p && Array.isArray(p.unterbrechungen) ? p.unterbrechungen.filter((u) => u && TAG.test(u.von) && TAG.test(u.ab)) : []);
@@ -60,6 +80,7 @@ export function neustartIm(p, ab, bis) {
  */
 export function beschaeftigungAusGespeichert(altM, neuM) {
   if (!neuM || !Array.isArray(neuM.personen)) return neuM;
+  if (altM && altM.personen === neuM.personen && personenOhneUnterbrechung(altM.personen)) return neuM;
   const alt = new Map((altM && Array.isArray(altM.personen) ? altM.personen : []).filter(Boolean).map((p) => [String(p.id), p]));
   let geaendert = false;
   const personen = neuM.personen.map((p) => {

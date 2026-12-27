@@ -52,6 +52,7 @@ import { KLEINGRUPPE_K, kleingruppeK } from "./kleingruppe.mjs";
 import { ENTWURFSMODELL_AN, betriebMarkiert } from "./entwurfsmodell.mjs";
 import { entwurfMarke } from "./entwurfsmarke.mjs";
 import { istFest, festMerken } from "./fest.mjs";
+import { istTiefGefroren, tiefGefrorenMerken } from "./nachgeben.mjs";
 
 /* Die vier Entscheidungen. Reduziert heißt: Die Regel ist eine Funktion. */
 export const VOLL = "voll";
@@ -1916,15 +1917,49 @@ export const VOLL_BETRIEB = Object.keys(BETRIEB).filter((f) => !VOLL_BETRIEB_WEG
 export const NUR_LEITUNG_FELDER = Object.freeze([SBV_FELD, VORURLAUB_FELD]);
 export const siehtLeitungsfelder = (rolle) => rolle === "leitung" || rolle === "kunde";
 
+/** Vorgerechnete erlaubte Feldsätze für vollPersonSicht (vermeidet Allokationen je Person auf 5.000-MA-Beständen). */
+const PERSONENFELDER_LEITUNG = Object.freeze([...PERSONENFELDER, ...NUR_LEITUNG_FELDER]);
+const VOLL_PERSON_LEITUNG = Object.freeze([...VOLL_PERSON, ...NUR_LEITUNG_FELDER]);
+const feldIndex = (liste) => new Map(liste.map((k, i) => [k, i]));
+const PERSONENFELDER_IDX = feldIndex(PERSONENFELDER);
+const VOLL_PERSON_IDX = feldIndex(VOLL_PERSON);
+const PERSONENFELDER_LEITUNG_IDX = feldIndex(PERSONENFELDER_LEITUNG);
+const VOLL_PERSON_LEITUNG_IDX = feldIndex(VOLL_PERSON_LEITUNG);
+
+/** true genau dann, wenn alle eigenen Schlüssel erlaubt und exakt in `nimm(p, felder)`-Reihenfolge stehen (byte-gleich). */
+function alleSchluesselErlaubtUndGeordnet(o, erlaubtIdx) {
+  let letzter = -1;
+  for (const k in o) {
+    if (!Object.prototype.hasOwnProperty.call(o, k)) continue;
+    const pos = erlaubtIdx.get(k);
+    if (pos === undefined || pos <= letzter) return false;
+    letzter = pos;
+  }
+  return true;
+}
+
+/** Eindeutiges Cache-/Herkunfts-Tag für `sitzung.person` (trennt `null`, `undefined` und String-IDs wie `"\0"` oder `"null"`). */
+export const ichTag = (v) => (v === null ? "N" : v === undefined ? "U" : `S:${String(v)}`);
+
 /** Eine Person in der Sicht von Planung und Leitung. */
-export function vollPersonSicht(p, ich, rolle) {
-  if (!p || typeof p !== "object") return p;
-  const felder = gleich(p.id, ich) ? PERSONENFELDER : VOLL_PERSON;
-  const aus = nimm(p, siehtLeitungsfelder(rolle) ? [...felder, ...NUR_LEITUNG_FELDER] : felder);
+export function vollPersonSicht(p, ich, rolle, istSicherFest = false) {
+  if (!istObj(p)) return p;
+  const istIch = gleich(p.id, ich);
+  const leitung = siehtLeitungsfelder(rolle);
+  const felder = istIch
+    ? (leitung ? PERSONENFELDER_LEITUNG : PERSONENFELDER)
+    : (leitung ? VOLL_PERSON_LEITUNG : VOLL_PERSON);
+  const erlaubtIdx = istIch
+    ? (leitung ? PERSONENFELDER_LEITUNG_IDX : PERSONENFELDER_IDX)
+    : (leitung ? VOLL_PERSON_LEITUNG_IDX : VOLL_PERSON_IDX);
+  const brauchtBuchung = p.kontobuchungen !== undefined && !leitung && !istIch;
+  const brauchtLohn = lohnfreigabePersonAn() && (leitung || istIch) && istObj(p.lohnfreigabe);
+  if ((istSicherFest || istFest(p) || istTiefGefroren(p)) && !brauchtBuchung && !brauchtLohn && alleSchluesselErlaubtUndGeordnet(p, erlaubtIdx)) return p;
+  const aus = nimm(p, felder);
   /* Den Grund einer Buchung lesen nur Leitung und die Person selbst. */
-  if (aus.kontobuchungen !== undefined && !siehtLeitungsfelder(rolle) && !gleich(p.id, ich)) aus.kontobuchungen = buchungenOhneGrund(aus.kontobuchungen);
+  if (brauchtBuchung) aus.kontobuchungen = buchungenOhneGrund(aus.kontobuchungen);
   /* W8-A: Einzelrecht „Lohnfreigabe“ (ohne Widerrufbuch-Generation `buch` und ohne Betreiber-Nachweis) — Leitung/Kunde für alle, Planung nur für sich selbst. */
-  if (lohnfreigabePersonAn() && (siehtLeitungsfelder(rolle) || gleich(p.id, ich)) && istObj(p.lohnfreigabe)) {
+  if (brauchtLohn) {
     const r = p.lohnfreigabe;
     const bf = istObj(r.betreiberFreigabe)
       ? { status: r.betreiberFreigabe.status,
@@ -1943,11 +1978,102 @@ export function vollPersonSicht(p, ich, rolle) {
 }
 const buchungenOhneGrund = (l) => liste(l).filter((b) => b && typeof b === "object").map((b) => nimm(b, ["id", "datum", "art", "stunden"]));
 
+/** WeakMap-Cache für projizierte personen-Listen auf tief eingefrorenen Beständen (5.000-MA-Schnellpfad). */
+const VOLL_PERSONEN_CACHE = new WeakMap();
+const SICHT_PERSONEN_QUELLE = new WeakMap();
+const VOLL_PERSONEN_CACHE_MAX = 8;
+
+/** Liefert die geprüfte Herkunft einer zwischengespeicherten personen-Projektion (nur bei unverändertem lohnfreigabe-Schalter). */
+export function sichtPersonenQuelle(liste) {
+  if (!liste || typeof liste !== "object") return null;
+  const info = SICHT_PERSONEN_QUELLE.get(liste);
+  if (!info || info.lohnTag !== (lohnfreigabePersonAn() ? "1" : "0")) return null;
+  return info;
+}
+
 /** Der Betrieb in der Sicht von Planung und Leitung. */
 export function betriebSichtVoll(m, sitzung) {
   if (!m || typeof m !== "object") return m;
   const aus = nimm(m, VOLL_BETRIEB);
-  if (Array.isArray(m.personen)) aus.personen = m.personen.map((p) => vollPersonSicht(p, sitzung.person, sitzung.rolle));
+  if (Array.isArray(m.personen)) {
+    const personenFest = istFest(m.personen) || istTiefGefroren(m.personen);
+    const leitung = siehtLeitungsfelder(sitzung.rolle);
+    const lohnAktiv = lohnfreigabePersonAn();
+    const rolleTag = leitung ? "L" : "P";
+    const lohnTag = lohnAktiv ? "1" : "0";
+    const cacheKey = `${rolleTag}|${lohnTag}|${ichTag(sitzung.person)}`;
+    let cache = personenFest ? VOLL_PERSONEN_CACHE.get(m.personen) : null;
+    const treffer = cache ? cache.get(cacheKey) : undefined;
+    if (treffer) {
+      aus.personen = treffer;
+    } else {
+      let alleGleich = true;
+      let rueckfuellbar = personenFest;
+      const gesehenIds = rueckfuellbar ? new Set() : null;
+      const listeNeu = new Array(m.personen.length);
+      for (let i = 0; i < m.personen.length; i++) {
+        const pAlt = m.personen[i];
+        if (rueckfuellbar) {
+          if (!istObj(pAlt)) {
+            rueckfuellbar = false;
+          } else {
+            const pid = String(pAlt.id);
+            if (gesehenIds.has(pid)) rueckfuellbar = false;
+            else gesehenIds.add(pid);
+            const istIch = gleich(pAlt.id, sitzung.person);
+            if (pAlt.kontobuchungen !== undefined && !leitung && !istIch) rueckfuellbar = false;
+            if (lohnAktiv && (leitung || istIch) && istObj(pAlt.lohnfreigabe)) rueckfuellbar = false;
+          }
+        }
+        const pNeu = vollPersonSicht(pAlt, sitzung.person, sitzung.rolle, personenFest);
+        listeNeu[i] = pNeu;
+        if (pNeu !== pAlt) alleGleich = false;
+      }
+      if (personenFest) {
+        let ergListe;
+        if (alleGleich) {
+          ergListe = m.personen;
+        } else {
+          for (let i = 0; i < listeNeu.length; i++) {
+            const pAlt = m.personen[i];
+            const pNeu = listeNeu[i];
+            if (pNeu !== pAlt && pNeu && typeof pNeu === "object") {
+              if (pNeu.kontobuchungen !== pAlt?.kontobuchungen && Array.isArray(pNeu.kontobuchungen)) {
+                for (let j = 0; j < pNeu.kontobuchungen.length; j++) {
+                  const b = pNeu.kontobuchungen[j];
+                  if (b && typeof b === "object") Object.freeze(b);
+                }
+                Object.freeze(pNeu.kontobuchungen);
+              }
+              if (pNeu.lohnfreigabe !== pAlt?.lohnfreigabe && istObj(pNeu.lohnfreigabe)) {
+                if (istObj(pNeu.lohnfreigabe.betreiberFreigabe)) Object.freeze(pNeu.lohnfreigabe.betreiberFreigabe);
+                Object.freeze(pNeu.lohnfreigabe);
+              }
+              Object.freeze(pNeu);
+            }
+          }
+          Object.freeze(listeNeu);
+          festMerken(listeNeu);
+          tiefGefrorenMerken(listeNeu);
+          ergListe = listeNeu;
+        }
+        if (!cache) {
+          cache = new Map();
+          VOLL_PERSONEN_CACHE.set(m.personen, cache);
+        } else if (cache.size >= VOLL_PERSONEN_CACHE_MAX) {
+          const aeltester = cache.keys().next().value;
+          cache.delete(aeltester);
+        }
+        cache.set(cacheKey, ergListe);
+        if (rueckfuellbar && ergListe !== m.personen) {
+          SICHT_PERSONEN_QUELLE.set(ergListe, { quelle: m.personen, rolleTag, lohnTag, ichTag: ichTag(sitzung.person) });
+        }
+        aus.personen = ergListe;
+      } else {
+        aus.personen = listeNeu;
+      }
+    }
+  }
   if (lohnfreigabePersonAn() && siehtLeitungsfelder(sitzung.rolle) && Array.isArray(m.lohnfreigabeVerlauf))
     aus.lohnfreigabeVerlauf = m.lohnfreigabeVerlauf;
   if (aus.einstellungen) aus.einstellungen = kiSteuerungSichtVoll(aus.einstellungen);

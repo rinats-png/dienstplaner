@@ -483,15 +483,16 @@ function wertStrukturGleich(a, b, tiefe = 0, budget = { n: 20000 }) {
 }
 
 /** W30/ID-85: Kanonisiert einen strukturell identischen Kern auf den tief eingefrorenen gespeicherten Kern
-    und nutzt/befüllt KERN_JSON_CACHE (WeakMap, Byte-Deckel über kernJsonPasst). Fail-closed bei jedem Unterschied. */
-function kernVorbereiten(kernNeu, kernAlt) {
+    und nutzt/befüllt KERN_JSON_CACHE (WeakMap, Byte-Deckel über kernJsonPasst); gibt bei kaltem Cache
+    während des SHA-256 kooperativ die Ereignisschleife frei. Fail-closed bei jedem Unterschied. */
+async function kernVorbereiten(kernNeu, kernAlt) {
   if (kernNeu !== kernAlt && istTiefGefroren(kernAlt) && wertStrukturGleich(kernNeu, kernAlt)) {
     kernNeu = kernAlt;
   }
   const kernCache = istTiefGefroren(kernNeu) ? KERN_JSON_CACHE.get(kernNeu) : null;
   if (kernCache) return { kern: kernNeu, json: kernCache.json, abd: kernCache.abd };
   const json = JSON.stringify(kernNeu);
-  const abd = createHash("sha256").update(json ?? "undefined").digest("hex").slice(0, 32);
+  const abd = (await sha256TeileAsync([json ?? "undefined"])).slice(0, 32);
   if (istTiefGefroren(kernNeu) && kernJsonPasst(json)) {
     KERN_JSON_CACHE.set(kernNeu, { json, abd });
   }
@@ -1792,7 +1793,7 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   let zNeu = await zerlegenH(neuerBestand);
   let vorKern = null;
   if (kernMeta && merk.alt) {
-    vorKern = kernVorbereiten(zNeu.kern, merk.alt);
+    vorKern = await kernVorbereiten(zNeu.kern, merk.alt);
     zNeu.kern = vorKern.kern;
   }
   let abdNeu = await abdrueckeVon(zNeu, info, vorKern ? vorKern.abd : null);
@@ -2468,7 +2469,7 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
     wirkungsbeginnFestschreiben(kernRoh.data, kern || kernRoh.data,
       { durch: merk && typeof nachweisDurch === "string" && nachweisDurch ? nachweisDurch : durch, jetzt: zeit, raum })),
   betriebstag());
-  const { kern: kernNeu, json: kernJson, abd: kernAbd } = kernVorbereiten(kernRohNeu, kernRoh.data);
+  const { kern: kernNeu, json: kernJson, abd: kernAbd } = await kernVorbereiten(kernRohNeu, kernRoh.data);
   const abdNeu = { ...abd, kern: kernAbd };
   let geschrieben = abdNeu.kern !== abd.kern ? 1 : 0;
   /** @type {Array<{art: "setzen"|"loeschen", schluessel: string, wert?: any, metadata?: object}>} */

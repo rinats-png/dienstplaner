@@ -28,9 +28,31 @@
 
 import { createHash } from "node:crypto";
 import { isoKalendertag } from "./betriebszeit.mjs";
+import { istTiefGefroren } from "./nachgeben.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const PERSONEN_SAUBER = new WeakMap();
+function personenSauber(liste) {
+  if (!Array.isArray(liste) || !istTiefGefroren(liste)) return false;
+  const cached = PERSONEN_SAUBER.get(liste);
+  if (cached !== undefined) return cached;
+  let sauber = true;
+  const ids = new Set();
+  for (let i = 0; i < liste.length; i++) {
+    const p = liste[i];
+    if (!istObjekt(p)) { sauber = false; break; }
+    const key = String(p.id);
+    if (ids.has(key)) { sauber = false; break; }
+    ids.add(key);
+    if (hat(p, FELD) || (hat(p, STEMPEL) && typeof p[STEMPEL] !== "string")) {
+      sauber = false;
+      break;
+    }
+  }
+  PERSONEN_SAUBER.set(liste, sauber);
+  return sauber;
+}
 
 /* W52-Review (b, c): Karenz und Mindestalter.
    KARENZ_TAGE 14: Zwischen Vergabe und erster Wirkung liegen zwei Wochen, in denen alle Leitungen und der Betreiber die
@@ -174,33 +196,38 @@ export function lohnfreigabeAusGespeichert(altM, neuM, o = {}) {
   const am = typeof o.am === "string" && Number.isFinite(Date.parse(o.am)) ? o.am : new Date().toISOString();
   const amTag = isoTag(am) || am.slice(0, 10);
   if (Array.isArray(neuM.personen)) {
-    const altMap = new Map();
-    if (Array.isArray(alt.personen)) {
-      for (let i = 0; i < alt.personen.length; i++) {
-        const ap = alt.personen[i];
-        if (istObjekt(ap)) {
-          const key = String(ap.id);
-          if (!altMap.has(key)) altMap.set(key, ap);
+    if (!(alt.personen === neuM.personen && o.altStempeln !== true && personenSauber(alt.personen))) {
+      const altMap = new Map();
+      if (Array.isArray(alt.personen)) {
+        for (let i = 0; i < alt.personen.length; i++) {
+          const ap = alt.personen[i];
+          if (istObjekt(ap)) {
+            const key = String(ap.id);
+            if (!altMap.has(key)) altMap.set(key, ap);
+          }
         }
       }
+      let pGeaendert = false;
+      const neuePersonen = neuM.personen.map((p) => {
+        if (!istObjekt(p)) return p;
+        const a = altMap.get(String(p.id)) || null;
+        const stempel = a ? (fristNeu(a, p) || (o.altStempeln === true && typeof a[STEMPEL] !== "string") ? am : a[STEMPEL])
+          : o.neueBehalten === true && typeof p[STEMPEL] === "string" && Number.isFinite(Date.parse(p[STEMPEL])) ? p[STEMPEL] : am;
+        const hatAltFeld = !!(a && istObjekt(a[FELD]));
+        const stempelGleich = typeof stempel === "string" ? p[STEMPEL] === stempel : !hat(p, STEMPEL);
+        if (!hatAltFeld && !hat(p, FELD) && stempelGleich) return p;
+        if (hatAltFeld && a.rolle === p.rolle && !austrittWirksamGeleert(a, p, amTag)
+          && stempelGleich && p[FELD] === a[FELD]) return p;
+        pGeaendert = true;
+        const { [FELD]: _weg, [STEMPEL]: _st, ...ohne0 } = p; // eslint-disable-line no-unused-vars
+        const ohne = typeof stempel === "string" ? { ...ohne0, [STEMPEL]: stempel } : ohne0;
+        if (!a || !istObjekt(a[FELD])) return ohne;
+        if (a.rolle !== p.rolle) { entfallen.push({ person: String(p.id), grund: "rolle" }); return ohne; }
+        if (austrittWirksamGeleert(a, p, amTag)) { entfallen.push({ person: String(p.id), grund: "austritt" }); return ohne; }
+        return { ...ohne, [FELD]: a[FELD] };
+      });
+      if (pGeaendert) aus.personen = neuePersonen;
     }
-    aus.personen = neuM.personen.map((p) => {
-      if (!istObjekt(p)) return p;
-      const a = altMap.get(String(p.id)) || null;
-      const stempel = a ? (fristNeu(a, p) || (o.altStempeln === true && typeof a[STEMPEL] !== "string") ? am : a[STEMPEL])
-        : o.neueBehalten === true && typeof p[STEMPEL] === "string" && Number.isFinite(Date.parse(p[STEMPEL])) ? p[STEMPEL] : am;
-      const hatAltFeld = !!(a && istObjekt(a[FELD]));
-      const stempelGleich = typeof stempel === "string" ? p[STEMPEL] === stempel : !hat(p, STEMPEL);
-      if (!hatAltFeld && !hat(p, FELD) && stempelGleich) return p;
-      if (hatAltFeld && a.rolle === p.rolle && !austrittWirksamGeleert(a, p, amTag)
-        && stempelGleich && p[FELD] === a[FELD]) return p;
-      const { [FELD]: _weg, [STEMPEL]: _st, ...ohne0 } = p; // eslint-disable-line no-unused-vars
-      const ohne = typeof stempel === "string" ? { ...ohne0, [STEMPEL]: stempel } : ohne0;
-      if (!a || !istObjekt(a[FELD])) return ohne;
-      if (a.rolle !== p.rolle) { entfallen.push({ person: String(p.id), grund: "rolle" }); return ohne; }
-      if (austrittWirksamGeleert(a, p, amTag)) { entfallen.push({ person: String(p.id), grund: "austritt" }); return ohne; }
-      return { ...ohne, [FELD]: a[FELD] };
-    });
   }
   const verlauf = [...(altVerlauf || []), ...entfallen.map(({ person, grund }) => ({ aktion: "entfallen", person, am, grund }))];
   if (altVerlauf || entfallen.length) aus[VERLAUF] = verlauf.slice(-EINZELRECHT_VERLAUF_MAX); else delete aus[VERLAUF];

@@ -34,6 +34,26 @@ import { einheitAm, einheitDienst, imDienst, schichtmodellLageAm, schichtmodellS
 import { abgeschlosseneMonate, monatText } from "./monatsabschluss.mjs";
 import { BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, gueltigesDatum, plusTage, modellVerzeichnis, IMPLIZIT, zuordnungenVon,
   anzuwendendesModell, modellLage, zwischen, FASSUNGEN_FELD, MONATSERSTER, fassungenVon } from "./schichtmodell-kern.mjs";
+import { istTiefGefroren } from "./nachgeben.mjs";
+
+const PERSONEN_OHNE_ZUORDNUNG = new WeakMap();
+function personenOhneZuordnung(liste) {
+  if (!Array.isArray(liste) || !istTiefGefroren(liste)) return false;
+  const cached = PERSONEN_OHNE_ZUORDNUNG.get(liste);
+  if (cached !== undefined) return cached;
+  let sauber = true;
+  const ids = new Set();
+  for (let i = 0; i < liste.length; i++) {
+    const p = liste[i];
+    if (!istObjekt(p)) { sauber = false; break; }
+    const key = String(p.id);
+    if (ids.has(key)) { sauber = false; break; }
+    ids.add(key);
+    if (Object.prototype.hasOwnProperty.call(p, ZUORDNUNG_FELD)) { sauber = false; break; }
+  }
+  PERSONEN_OHNE_ZUORDNUNG.set(liste, sauber);
+  return sauber;
+}
 
 /** Stabile Codes der inhaltlichen Absagen (403) des Schreibwegs: SCHICHTMODELL_<Code der Prüfung>, etwa
     SCHICHTMODELL_UEBERSCHNEIDUNG, SCHICHTMODELL_RUECKWIRKEND, SCHICHTMODELL_DIENSTART_VERWENDET. Die Oberfläche
@@ -340,7 +360,6 @@ const modelleGleich = (a, b) => gleich((Array.isArray(a) ? a : []).map(ohneModel
 export function schichtzuordnungZusammen(altM, neuM, { darf, person, jetzt, heute }) {
   if (!istObjekt(neuM) || !istObjekt(altM)) return { mandant: neuM };
   const wer = person === undefined || person === null ? null : String(person);
-  const altPersonen = new Map((Array.isArray(altM.personen) ? altM.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
 
   /* 1. Modelle des Betriebs. */
   let aus = neuM;
@@ -404,8 +423,15 @@ export function schichtzuordnungZusammen(altM, neuM, { darf, person, jetzt, heut
   const altVerz = modellVerzeichnis(altM);
   const tageGeaendert = new Set([...altVerz.keys()].filter((id) => modelleNeu.has(id) && !gleich(altVerz.get(id).tage, modelleNeu.get(id).tage)));
 
+  if (!modelleGeaendert && !fassungenGeaendert && !tageGeaendert.size
+    && altM.personen === aus.personen && personenOhneZuordnung(altM.personen)) {
+    return { mandant: aus };
+  }
+  const altPersonen = new Map((Array.isArray(altM.personen) ? altM.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+
   /* 2. Zuordnungen je Person. */
   if (Array.isArray(aus.personen)) {
+    let pGeaendert = false;
     const personen = [];
     for (const p of aus.personen) {
       if (!istObjekt(p)) { personen.push(p); continue; }
@@ -423,14 +449,16 @@ export function schichtzuordnungZusammen(altM, neuM, { darf, person, jetzt, heut
         const verwaist = (Array.isArray(behalten[ZUORDNUNG_FELD]) ? behalten[ZUORDNUNG_FELD] : [])
           .find((z) => istObjekt(z) && z.modellId !== BETRIEB_MODELL && !modelleNeu.has(z.modellId));
         if (verwaist) return { grund: `Schichtmodelle: Das Schichtmodell ${kennung(verwaist.modellId)} ist noch ${name} zugeordnet. Bitte zuerst die Zuordnung ändern.`, code: "MODELL_VERWENDET" };
+        if (behalten !== p) pGeaendert = true;
         personen.push(behalten);
         continue;
       }
       const fehler = pruefeZuordnungen(p[ZUORDNUNG_FELD], modelleNeu);
       if (fehler) return { grund: `Schichtmodell-Zuordnung (${name}): ${fehler.text}`, code: fehler.code };
+      pGeaendert = true;
       personen.push({ ...p, [ZUORDNUNG_FELD]: gestempelt(p[ZUORDNUNG_FELD], altListe, wer, jetzt) });
     }
-    aus = { ...aus, personen };
+    if (pGeaendert) aus = { ...aus, personen };
   }
 
   /* 3. Historischer Schutz für jede Person, deren anzuwendendes Modell sich ändert — auch mittelbar über geänderte
