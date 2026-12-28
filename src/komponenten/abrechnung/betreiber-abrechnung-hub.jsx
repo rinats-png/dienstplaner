@@ -208,6 +208,7 @@ export function BetreiberAbrechnungHub({
       <div
         id={panelId(aktiverTab)}
         role="tabpanel"
+        tabIndex={0}
         aria-labelledby={tabId(aktiverTab)}
         className="c15-abr-tabpanel"
       >

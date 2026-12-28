@@ -14,12 +14,14 @@ import { fileURLToPath } from "node:url";
 import {
   RechnungslaufArchivPanel,
   AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN,
+  sichererApiBasisPfad as sichererPfadLauf,
 } from "../src/komponenten/abrechnung/rechnungslauf-archiv-panel.jsx";
 import {
   OffenePostenExportPanel,
   ABRECHNUNG_SCHALTER_STANDARD,
   EXPORT_ARTEN,
   EXPORT_FORMATE,
+  sichererApiBasisPfad as sichererPfadOp,
 } from "../src/komponenten/abrechnung/offene-posten-export-panel.jsx";
 import {
   BetreiberAbrechnungHub,
@@ -81,6 +83,27 @@ const OP_DATEN = {
 describe("WR-09 RechnungslaufArchivPanel", () => {
   it("hält AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN strikt geschlossen", () => {
     expect(AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN).toBe(false);
+  });
+
+  it("härtet sichererApiBasisPfad gegen Protokoll-/Query-/Fragment-/Backslash-Injektion", () => {
+    for (const fn of [sichererPfadLauf, sichererPfadOp]) {
+      expect(fn("/api/abrechnung")).toBe("/api/abrechnung");
+      expect(fn("/api/v2/abrechnung/")).toBe("/api/v2/abrechnung");
+      for (const boese of ["/\\evil.example", "//evil.example", "/api?x=1", "/api#frag", "/api space", "https://evil.example", ""]) {
+        expect(fn(boese), boese).toBe("/api/abrechnung");
+      }
+    }
+  });
+
+  it("deaktiviert Retry planen bereits bei Status wiederholung_geplant", () => {
+    const html = renderToStaticMarkup(h(RechnungslaufArchivPanel, {
+      demo: false,
+      initialDaten: {
+        ...LAEUFE_DATEN,
+        ausnahmen: [{ id: "ax-2", typ: "Mail", kunde: "Haus Delta", status: "wiederholung_geplant" }],
+      },
+    }));
+    expect(html).toMatch(/disabled=""[^>]*>Retry planen</);
   });
 
   it("rendert Rechnungsläufe, WAL-Fortschritt, Kundenfehler, Ausnahmen & Archiv mit SHA-256", () => {
@@ -179,7 +202,7 @@ describe("WR-09 BetreiberAbrechnungHub & Barrierefreiheit", () => {
     expect(html).toContain('aria-label="Abrechnungsbereiche"');
     expect(html).toContain('role="tab"');
     expect(html).toContain('aria-selected="true"');
-    expect(html).toContain('role="tabpanel"');
+    expect(html).toMatch(/role="tabpanel"[^>]*tabindex="0"/);
     expect(html).toContain("Dashboard-Inhalt");
     expect(html).not.toContain("<h1"); // kollision-ok: Einbettungsprüfung auf zweites h1
   });

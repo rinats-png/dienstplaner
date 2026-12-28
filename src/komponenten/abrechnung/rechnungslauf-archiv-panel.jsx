@@ -52,10 +52,15 @@ const STATUS_TON = {
   leerlauf: "neutral",
 };
 
-function sichererApiBasisPfad(apiBase) {
+export function sichererApiBasisPfad(apiBase) {
   if (typeof apiBase !== "string") return "/api/abrechnung";
   const sauber = apiBase.trim().replace(/\/+$/, "");
-  return sauber.startsWith("/") && !sauber.startsWith("//") ? sauber : "/api/abrechnung";
+  return /^\/[A-Za-z0-9/_-]*$/.test(sauber) && !sauber.startsWith("//") ? sauber : "/api/abrechnung";
+}
+
+function dateinameSicher(wert, rueckfall) {
+  const sauber = String(wert || "").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120);
+  return sauber || rueckfall;
 }
 
 function tonFuer(status) {
@@ -247,7 +252,8 @@ export function RechnungslaufArchivPanel({
   };
 
   const dokumentLaden = async (pfad, dateinameFallback) => {
-    if (istDemo) return;
+    if (istDemo || laeuft) return;
+    setLaeuft(true);
     setFehler(null);
     try {
       const res = await fetch(`${basisPfad}${pfad}`, {
@@ -263,13 +269,15 @@ export function RechnungslaufArchivPanel({
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = dateinameFallback;
+      a.download = dateinameSicher(dateinameFallback, "dokument.bin");
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
       setFehler(e.message || "Dokument konnte nicht heruntergeladen werden.");
+    } finally {
+      setLaeuft(false);
     }
   };
 
@@ -484,7 +492,7 @@ export function RechnungslaufArchivPanel({
                         type="button"
                         size="sm"
                         kind="quiet"
-                        disabled={istDemo || laeuft || ax.status === "geklaert"}
+                        disabled={istDemo || laeuft || ax.status === "geklaert" || ax.status === "wiederholung_geplant"}
                         onClick={() => ausnahmeStatusSetzen(ax.id, "wiederholung_geplant")}
                       >
                         Retry planen
@@ -550,7 +558,7 @@ export function RechnungslaufArchivPanel({
             <Btn
               type="button"
               size="sm"
-              disabled={istDemo || archivGefiltert.length === 0}
+              disabled={istDemo || laeuft || archivGefiltert.length === 0}
               onClick={() => dokumentLaden(zipPfad, "rechnungsarchiv.zip")}
             >
               Batch-ZIP herunterladen
@@ -582,7 +590,7 @@ export function RechnungslaufArchivPanel({
                     <Btn
                       type="button"
                       size="sm"
-                      disabled={istDemo}
+                      disabled={istDemo || laeuft}
                       onClick={() => dokumentLaden(
                         `/archiv/${encodeURIComponent(doc.id)}/pdf`,
                         `${doc.rechnungsNummer || doc.id}.pdf`,
@@ -594,7 +602,7 @@ export function RechnungslaufArchivPanel({
                       type="button"
                       size="sm"
                       kind="quiet"
-                      disabled={istDemo}
+                      disabled={istDemo || laeuft}
                       onClick={() => dokumentLaden(
                         `/archiv/${encodeURIComponent(doc.id)}/xrechnung`,
                         `${doc.rechnungsNummer || doc.id}.xml`,

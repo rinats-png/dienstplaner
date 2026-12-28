@@ -52,10 +52,15 @@ const ALTERUNG_STANDARD = Object.freeze([
   { id: "60+", label: "> 60 Tage", anzahl: 0, betragEuro: 0 },
 ]);
 
-function sichererApiBasisPfad(apiBase) {
+export function sichererApiBasisPfad(apiBase) {
   if (typeof apiBase !== "string") return "/api/abrechnung";
   const sauber = apiBase.trim().replace(/\/+$/, "");
-  return sauber.startsWith("/") && !sauber.startsWith("//") ? sauber : "/api/abrechnung";
+  return /^\/[A-Za-z0-9/_-]*$/.test(sauber) && !sauber.startsWith("//") ? sauber : "/api/abrechnung";
+}
+
+function dateinameSicher(wert, rueckfall) {
+  const sauber = String(wert || "").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120);
+  return sauber || rueckfall;
 }
 
 function euroText(wert) {
@@ -183,13 +188,30 @@ export function OffenePostenExportPanel({
   };
 
   const exportStarten = async (art, formatObj) => {
-    if (istDemo) return;
+    if (istDemo || laeuft) return;
+    const jahrText = exportJahr.trim();
+    const monatText = exportMonat.trim();
+    if (jahrText) {
+      const jahrNum = Number(jahrText);
+      if (!Number.isInteger(jahrNum) || jahrNum < 2020 || jahrNum > 2099) {
+        setFehler("Bitte ein gültiges Export-Jahr zwischen 2020 und 2099 eingeben.");
+        return;
+      }
+    }
+    if (monatText) {
+      const monatNum = Number(monatText);
+      if (!Number.isInteger(monatNum) || monatNum < 1 || monatNum > 12) {
+        setFehler("Bitte einen gültigen Export-Monat zwischen 1 und 12 eingeben.");
+        return;
+      }
+    }
+    setLaeuft(true);
     setFehler(null);
     setMeldung(null);
     try {
       const q = new URLSearchParams({ art, format: formatObj.id });
-      if (exportJahr.trim()) q.set("jahr", exportJahr.trim());
-      if (exportMonat.trim()) q.set("monat", exportMonat.trim());
+      if (jahrText) q.set("jahr", jahrText);
+      if (monatText) q.set("monat", monatText);
       const res = await fetch(`${basisPfad}/export?${q.toString()}`, {
         headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
@@ -203,14 +225,16 @@ export function OffenePostenExportPanel({
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${art}-${exportJahr || "alle"}.${formatObj.endung}`;
+      a.download = dateinameSicher(`${art}-${jahrText || "alle"}.${formatObj.endung}`, `export.${formatObj.endung}`);
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
       setMeldung(`Export „${art}“ (${formatObj.label}) heruntergeladen.`);
     } catch (e) {
       setFehler(e.message || "Export konnte nicht erstellt werden.");
+    } finally {
+      setLaeuft(false);
     }
   };
 
@@ -418,7 +442,7 @@ export function OffenePostenExportPanel({
                       type="button"
                       size="sm"
                       kind={fmt.id === "zip" ? "quiet" : undefined}
-                      disabled={istDemo}
+                      disabled={istDemo || laeuft}
                       onClick={() => exportStarten(art.id, fmt)}
                     >
                       {fmt.label}
