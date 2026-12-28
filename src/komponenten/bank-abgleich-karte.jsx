@@ -1,0 +1,778 @@
+/* Eigenständige Crystal-1.5-Komponente: Bank-/SEPA-/Abgleich-Verwaltung (W11-UI, § 5.6).
+   Zeigt alle 12 § 5.6 Bereiche innerhalb von BetreiberRechnungen:
+     1. Offene & bezahlte Rechnungen
+     2. Vorbereitete Zahlungsläufe (nur Vorschau / gesperrt)
+     3. Eingereichte & ausstehende Einzüge
+     4. Erfolgreiche Zahlungseingänge
+     5. Rücklastschriften (inkl. R-Code)
+     6. Ungeklärte Zahlungsvorgänge + manuelle Zuordnung mit Begründung
+     7. Nächste Fälligkeiten
+     8. Monatliche Zahlungssummen
+     9. Letzter erfolgreicher Bankdatenabruf
+    10. Status der Bankanbindung (GRENKE Business / EBICS 3.0 / unbestätigt, Sperren geschlossen)
+    11. Übersicht der erforderlichen Freigaben (technisch / persönlich / bankseitig)
+    12. Manueller XML-Dateiimport (camt.052/053/054, pain.002) als Rückfallebene
+   Keine Inline-Stile, keine Farb-Literale (src/crystal15/zahlungsstatus.css & --v4-* / --c15-*). */
+import { useState, useEffect, useCallback, useRef, useId } from "react";
+import { Card, CardHead, Btn, Pill, Inp, Sel, Field, Leer } from "../ui/bausteine.jsx";
+import { euroFormat } from "../lib/testrechnung-html.js";
+import { sitzungsKopf, zugangsdaten } from "../speicher.js";
+import { CODEFELD } from "../lib/eingabefelder.js";
+import "../crystal15/zahlungsstatus.css";
+
+const XML_MAX_BYTES = 512 * 1024;
+const XML_FORMATE = [
+  { id: "camt.052", label: "camt.052 (Tagesauszug / untertägig)" },
+  { id: "camt.053", label: "camt.053 (Kontoauszug)" },
+  { id: "camt.054", label: "camt.054 (Einzelmeldung)" },
+  { id: "pain.002", label: "pain.002 (Statusbericht)" },
+];
+
+const SPERREN_STANDARD = Object.freeze({
+  LIVE_ZAHLUNG_FREIGEGEBEN: false,
+  SEPA_AUTO_EINZUG_ERLAUBT: false,
+  BUCHUNG_AKTIV: false,
+  SELBSTBUCHUNG_FREIGEGEBEN: false,
+});
+
+const FREIGABEN_STANDARD = Object.freeze({
+  technisch: [
+    { id: "tech-bank-adapter", bezeichnung: "Bank-/EBICS-Adapter & Parser (PR #920 / #921)", status: "offen" },
+    { id: "tech-harte-sperren", bezeichnung: "Harte Zahlungssperren im Quellcode geschlossen", status: "geschlossen" },
+  ],
+  persoenlich: [
+    { id: "pers-live-freigabe", bezeichnung: "Persönliche Betreiberfreigabe für Live-Zahlungen", status: "offen" },
+    { id: "pers-auto-einzug", bezeichnung: "Persönliche Freigabe für automatischen SEPA-Einzug", status: "offen" },
+    { id: "pers-recht", bezeichnung: "Rechts-/Datenschutzfreigabe & Go-Live-Abnahme", status: "offen" },
+  ],
+  bankseitig: [
+    { id: "bank-ebics-vertrag", bezeichnung: "GRENKE Business / EBICS 3.0 Zugang (unbestätigt)", status: "unbestaetigt" },
+    { id: "bank-schluessel", bezeichnung: "INI / HIA / HPB Schlüsselaustausch & Teilnehmerfreischaltung", status: "offen" },
+    { id: "bank-glaeubiger", bezeichnung: "Aktive Gläubiger-ID & Lastschrift-Mandatsfreigabe", status: "offen" },
+  ],
+});
+
+const STATUS_LABEL = {
+  offen: "Offen",
+  geschlossen: "Geschlossen",
+  unbestaetigt: "Unbestätigt",
+  test_bereit: "Testbereit",
+  pruefen: "Prüfen",
+  vorschau_gesperrt: "Vorschau (gesperrt)",
+  zugeordnet: "Zugeordnet",
+  ok: "OK",
+};
+
+const STATUS_TON = {
+  offen: "warn",
+  geschlossen: "ok",
+  unbestaetigt: "neutral",
+  test_bereit: "accent",
+  pruefen: "danger",
+  vorschau_gesperrt: "neutral",
+  zugeordnet: "ok",
+  ok: "ok",
+};
+
+function standardZustand(rechnungen = []) {
+  const liste = Array.isArray(rechnungen) ? rechnungen : [];
+  const offenEuro = liste.reduce((s, r) => s + (Number.isFinite(Number(r?.brutto)) ? Number(r.brutto) : 0), 0);
+  return {
+    rechnungen: {
+      offen: [],
+      bezahlt: [],
+      ueberfaellig: [],
+      ruecklastschrift: [],
+      zusammenfassung: {
+        anzahlGesamt: liste.length,
+        anzahlOffen: 0,
+        anzahlBezahlt: 0,
+        anzahlUeberfaellig: 0,
+        anzahlRuecklastschrift: 0,
+        offenEuro: 0,
+        bezahltEuro: 0,
+        ueberfaelligEuro: 0,
+        ruecklastschriftEuro: 0,
+        vorschauBruttoEuro: Math.round(offenEuro * 100) / 100,
+      },
+    },
+    zahlungslaeufe: [],
+    einzuege: { eingereicht: [], ausstehend: [], gesamtEuro: 0 },
+    zahlungseingaenge: [],
+    ruecklastschriften: [],
+    ungeklaerte: [],
+    zuordnungsZiele: [],
+    naechsteFaelligkeiten: [],
+    monatlicheSummen: [],
+    letzterBankabruf: null,
+    importHistorie: [],
+    bankanbindung: {
+      bank: "GRENKE Business",
+      protokoll: "EBICS 3.0",
+      verifizierungsstatus: "unbestaetigt",
+      modus: "aus",
+      sperren: SPERREN_STANDARD,
+      liveUebertragungErlaubt: false,
+      parserVerfuegbar: false,
+    },
+    sperren: SPERREN_STANDARD,
+    freigaben: FREIGABEN_STANDARD,
+    maxXmlBytes: XML_MAX_BYTES,
+  };
+}
+
+function tonFuer(status) {
+  return STATUS_TON[status] || "neutral";
+}
+
+function labelFuer(status) {
+  return STATUS_LABEL[status] || String(status || "Unbekannt");
+}
+
+function euroText(wert) {
+  const n = Number(wert);
+  return euroFormat(Number.isFinite(n) ? n : 0);
+}
+
+function zeitText(iso) {
+  if (typeof iso !== "string" || !iso) return "";
+  return iso.replace("T", " ").slice(0, 16);
+}
+
+export function BankAbgleichKarte({
+  rechnungen = [],
+  standardMonat = "",
+  headers = null,
+  demo = false,
+  initialDaten = null,
+}) {
+  const basisId = useId();
+  const istDemo = demo === true || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
+  const [daten, setDaten] = useState(() => initialDaten || standardZustand(rechnungen));
+  const [ladeStatus, setLadeStatus] = useState(istDemo ? "demo" : "bereit");
+  const [fehler, setFehler] = useState(null);
+  const [meldung, setMeldung] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+
+  const [laufMonat, setLaufMonat] = useState(standardMonat || "");
+  const [zweifaktorCode, setZweifaktorCode] = useState("");
+
+  const [xmlFormat, setXmlFormat] = useState("camt.053");
+  const [xmlDateiname, setXmlDateiname] = useState("");
+  const [xmlInhalt, setXmlInhalt] = useState("");
+  const dateiInputRef = useRef(null);
+
+  const [klaerVorgangId, setKlaerVorgangId] = useState("");
+  const [klaerRechnungId, setKlaerRechnungId] = useState("");
+  const [klaerBegruendung, setKlaerBegruendung] = useState("");
+
+  const laden = useCallback(async () => {
+    if (istDemo || initialDaten) return;
+    setLadeStatus("laedt");
+    setFehler(null);
+    try {
+      const res = await fetch("/api/bank-abgleich/uebersicht", {
+        headers: sitzungsKopf(headers),
+        credentials: "same-origin",
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        throw new Error((json && json.fehler) || "Bank- und Abgleichsübersicht konnte nicht geladen werden.");
+      }
+      setDaten(json);
+      setLadeStatus("geladen");
+    } catch (e) {
+      setLadeStatus("fehler");
+      setFehler(e.message || "Bank- und Abgleichsübersicht konnte nicht geladen werden.");
+    }
+  }, [headers, istDemo, initialDaten]);
+
+  useEffect(() => {
+    if (!istDemo && !initialDaten) laden();
+  }, [istDemo, initialDaten, laden]);
+
+  const offeneUngeklaerte = (Array.isArray(daten.ungeklaerte) ? daten.ungeklaerte : []).filter((u) => u && u.status !== "zugeordnet");
+  const ziele = Array.isArray(daten.zuordnungsZiele) ? daten.zuordnungsZiele : [];
+  const sperren = daten.sperren || daten.bankanbindung?.sperren || SPERREN_STANDARD;
+  const anbindung = daten.bankanbindung || standardZustand().bankanbindung;
+  const freigaben = daten.freigaben || FREIGABEN_STANDARD;
+  const zusammen = daten.rechnungen?.zusammenfassung || standardZustand().rechnungen.zusammenfassung;
+  const einzuege = daten.einzuege || { eingereicht: [], ausstehend: [], gesamtEuro: 0 };
+  const zahlungslaeufe = Array.isArray(daten.zahlungslaeufe) ? daten.zahlungslaeufe : [];
+  const eingaenge = Array.isArray(daten.zahlungseingaenge) ? daten.zahlungseingaenge : [];
+  const ruecklasten = Array.isArray(daten.ruecklastschriften) ? daten.ruecklastschriften : [];
+  const ungeklaerte = Array.isArray(daten.ungeklaerte) ? daten.ungeklaerte : [];
+  const faelligkeiten = Array.isArray(daten.naechsteFaelligkeiten) ? daten.naechsteFaelligkeiten : [];
+  const monate = Array.isArray(daten.monatlicheSummen) ? daten.monatlicheSummen : [];
+  const importe = Array.isArray(daten.importHistorie) ? daten.importHistorie : [];
+
+  const vorschauLaufVorbereiten = async (ev) => {
+    ev.preventDefault();
+    if (istDemo) return;
+    setLaeuft(true);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const res = await fetch("/api/bank-abgleich/lauf-vorbereiten", {
+        method: "POST",
+        headers: sitzungsKopf(headers),
+        credentials: "same-origin",
+        body: JSON.stringify({
+          monat: laufMonat || undefined,
+          modus: "test",
+          zweifaktorCode: zweifaktorCode.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        throw new Error((json && json.fehler) || "Vorschau-Lauf konnte nicht vorbereitet werden.");
+      }
+      setZweifaktorCode("");
+      setMeldung(`Vorschau-Lauf ${json.lauf?.id || ""} erstellt (gesperrt, keine Übertragung an die Bank).`);
+      await laden();
+    } catch (e) {
+      setFehler(e.message || "Vorschau-Lauf konnte nicht vorbereitet werden.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const xmlDateiAuswaehlen = async (ev) => {
+    setFehler(null);
+    setMeldung(null);
+    const datei = ev.target.files && ev.target.files[0];
+    if (!datei) {
+      setXmlDateiname("");
+      setXmlInhalt("");
+      return;
+    }
+    if (datei.size > XML_MAX_BYTES) {
+      setFehler("Die ausgewählte XML-Datei überschreitet das Limit von 512 KB.");
+      if (dateiInputRef.current) dateiInputRef.current.value = "";
+      return;
+    }
+    try {
+      const text = await datei.text();
+      setXmlDateiname(datei.name || "import.xml");
+      setXmlInhalt(text);
+    } catch {
+      setFehler("Die ausgewählte XML-Datei konnte nicht gelesen werden.");
+    }
+  };
+
+  const xmlImportieren = async (ev) => {
+    ev.preventDefault();
+    if (istDemo) return;
+    if (!xmlInhalt.trim()) {
+      setFehler("Bitte zuerst eine XML-Datei auswählen oder XML-Inhalt einfügen.");
+      return;
+    }
+    setLaeuft(true);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const res = await fetch("/api/bank-abgleich/import", {
+        method: "POST",
+        headers: sitzungsKopf(headers),
+        credentials: "same-origin",
+        body: JSON.stringify({
+          format: xmlFormat,
+          dateiname: xmlDateiname || `${xmlFormat}.xml`,
+          xml: xmlInhalt,
+          zweifaktorCode: zweifaktorCode.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        throw new Error((json && json.fehler) || "XML-Import wurde abgewiesen.");
+      }
+      setZweifaktorCode("");
+      setXmlInhalt("");
+      setXmlDateiname("");
+      if (dateiInputRef.current) dateiInputRef.current.value = "";
+      setMeldung(`XML-Import (${xmlFormat}) abgeschlossen.`);
+      await laden();
+    } catch (e) {
+      setFehler(e.message || "XML-Import wurde abgewiesen.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const manuellZuordnen = async (ev) => {
+    ev.preventDefault();
+    if (istDemo) return;
+    if (!klaerVorgangId || !klaerRechnungId || klaerBegruendung.trim().length < 10) {
+      setFehler("Bitte Vorgang, Rechnung und eine Begründung (mindestens 10 Zeichen) angeben.");
+      return;
+    }
+    setLaeuft(true);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const res = await fetch("/api/bank-abgleich/klaeren", {
+        method: "POST",
+        headers: sitzungsKopf(headers),
+        credentials: "same-origin",
+        body: JSON.stringify({
+          vorgangId: klaerVorgangId,
+          rechnungId: klaerRechnungId,
+          begruendung: klaerBegruendung.trim(),
+          zweifaktorCode: zweifaktorCode.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        throw new Error((json && json.fehler) || "Manuelle Zuordnung fehlgeschlagen.");
+      }
+      setZweifaktorCode("");
+      setKlaerVorgangId("");
+      setKlaerRechnungId("");
+      setKlaerBegruendung("");
+      setMeldung("Vorgang manuell zugeordnet und im Prüfprotokoll dokumentiert.");
+      await laden();
+    } catch (e) {
+      setFehler(e.message || "Manuelle Zuordnung fehlgeschlagen.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  return (
+    <Card className="c15-bank-karte">
+      <CardHead>Bank, SEPA &amp; Abgleich (gesperrt / Testmodus)</CardHead>
+
+      <div className="c15-bank-kopf">
+        <div className="c15-bank-kopf-gruppe">
+          <Pill tone="neutral">{anbindung.bank || "GRENKE Business"}</Pill>
+          <Pill tone="neutral">{anbindung.protokoll || "EBICS 3.0"}</Pill>
+          <Pill tone={tonFuer(anbindung.verifizierungsstatus)}>{labelFuer(anbindung.verifizierungsstatus)}</Pill>
+          <Pill tone="warn">{`Modus: ${anbindung.modus || "aus"}`}</Pill>
+        </div>
+        <div className="c15-bank-kopf-gruppe">
+          {!istDemo && (
+            <Btn size="sm" kind="quiet" disabled={laeuft || ladeStatus === "laedt"} onClick={laden}>
+              Aktualisieren
+            </Btn>
+          )}
+        </div>
+      </div>
+
+      {istDemo && (
+        <p className="c15-bank-ok" role="status">
+          Demo-Ansicht: Keine Live-Abfragen und keine Bankübertragung. Alle Zahlungssperren sind geschlossen.
+        </p>
+      )}
+      {fehler && <p className="c15-bank-fehler" role="alert">{fehler}</p>}
+      {meldung && <p className="c15-bank-ok" role="status" aria-live="polite">{meldung}</p>}
+
+      {/* 10. Status der Bankanbindung & 9. Letzter erfolgreicher Bankdatenabruf */}
+      <section className="c15-bank-bereich" aria-labelledby={`${basisId}-status`}>
+        <h3 id={`${basisId}-status`} className="c15-bank-titel">
+          Status der Bankanbindung &amp; letzter Bankdatenabruf
+        </h3>
+        <div className="c15-bank-kpis">
+          <div className="c15-bank-kachel">
+            <span className="c15-bank-kachel-label">Bankanbindung</span>
+            <span className="c15-bank-kachel-wert">{anbindung.bank || "GRENKE Business"}</span>
+            <span className="c15-bank-kachel-sub">{`${anbindung.protokoll || "EBICS 3.0"} · ${labelFuer(anbindung.verifizierungsstatus)}`}</span>
+          </div>
+          <div className="c15-bank-kachel">
+            <span className="c15-bank-kachel-label">Betriebsmodus</span>
+            <span className="c15-bank-kachel-wert">{anbindung.modus === "test" ? "Test" : "Aus"}</span>
+            <span className="c15-bank-kachel-sub">Live-Übertragung gesperrt</span>
+          </div>
+          <div className="c15-bank-kachel">
+            <span className="c15-bank-kachel-label">Letzter erfolgreicher Bankdatenabruf</span>
+            <span className="c15-bank-kachel-wert">
+              {daten.letzterBankabruf?.zeitpunkt ? zeitText(daten.letzterBankabruf.zeitpunkt) : "Noch kein Abruf"}
+            </span>
+            <span className="c15-bank-kachel-sub">
+              {daten.letzterBankabruf?.quelle || "Keine Live-Verbindung aktiv"}
+            </span>
+          </div>
+        </div>
+        <div className="c15-bank-sperren" aria-label="Harte Zahlungssperren">
+          {Object.entries(sperren).map(([name, aktiv]) => (
+            <Pill key={name} tone={aktiv ? "danger" : "ok"}>
+              {`${name}: ${aktiv ? "offen" : "geschlossen"}`}
+            </Pill>
+          ))}
+        </div>
+      </section>
+
+      {/* 1. Offene & bezahlte Rechnungen */}
+      <section className="c15-bank-bereich" aria-labelledby={`${basisId}-rechnungen`}>
+        <h3 id={`${basisId}-rechnungen`} className="c15-bank-titel">
+          Offene &amp; bezahlte Rechnungen
+        </h3>
+        <div className="c15-bank-kpis">
+          <div className="c15-bank-kachel">
+            <span className="c15-bank-kachel-label">Offen (inkl. überfällig / RL)</span>
+            <span className="c15-bank-kachel-wert">{euroText(zusammen.offenEuro)}</span>
+            <span className="c15-bank-kachel-sub">{`${zusammen.anzahlOffen || 0} Rechnungen`}</span>
+          </div>
+          <div className="c15-bank-kachel">
+            <span className="c15-bank-kachel-label">Bezahlt</span>
+            <span className="c15-bank-kachel-wert">{euroText(zusammen.bezahltEuro)}</span>
+            <span className="c15-bank-kachel-sub">{`${zusammen.anzahlBezahlt || 0} Rechnungen`}</span>
+          </div>
+          <div className="c15-bank-kachel">
+            <span className="c15-bank-kachel-label">Überfällig</span>
+            <span className="c15-bank-kachel-wert">{euroText(zusammen.ueberfaelligEuro)}</span>
+            <span className="c15-bank-kachel-sub">{`${zusammen.anzahlUeberfaellig || 0} Rechnungen`}</span>
+          </div>
+          <div className="c15-bank-kachel">
+            <span className="c15-bank-kachel-label">Rücklastschriften</span>
+            <span className="c15-bank-kachel-wert">{euroText(zusammen.ruecklastschriftEuro)}</span>
+            <span className="c15-bank-kachel-sub">{`${zusammen.anzahlRuecklastschrift || 0} Vorgänge`}</span>
+          </div>
+        </div>
+        <p className="c15-bank-hinweis">
+          Quelle: lesende Zusammenfassung aus dem bestehenden Zahlungsstatus (kein paralleles Rechnungssystem).
+        </p>
+      </section>
+
+      {/* Gemeinsames 2FA-Feld für Betreiber-Aktionen */}
+      {!istDemo && (
+        <section className="c15-bank-bereich" aria-labelledby={`${basisId}-2fa`}>
+          <h3 id={`${basisId}-2fa`} className="c15-bank-titel">
+            Bestätigungscode für Schreibaktionen (2FA)
+          </h3>
+          <div className="c15-bank-form-reihe">
+            <Field label="Frischer Code aus der Authenticator-App">
+              <Inp
+                {...CODEFELD}
+                value={zweifaktorCode}
+                maxLength={16}
+                placeholder="6-stelliger Code"
+                onChange={(e) => setZweifaktorCode(e.target.value)}
+              />
+            </Field>
+          </div>
+          <p className="c15-bank-hinweis">
+            Erforderlich für Vorschau-Lauf, manuellen XML-Import und manuelle Zuordnung.
+          </p>
+        </section>
+      )}
+
+      {/* 2. Vorbereitete Zahlungsläufe (nur Vorschau / gesperrt) */}
+      <section className="c15-bank-bereich" aria-labelledby={`${basisId}-laeufe`}>
+        <h3 id={`${basisId}-laeufe`} className="c15-bank-titel">
+          Vorbereitete Zahlungsläufe (nur Vorschau / gesperrt)
+        </h3>
+        <form className="c15-bank-form" onSubmit={vorschauLaufVorbereiten}>
+          <div className="c15-bank-form-reihe">
+            <Field label="Abrechnungsmonat für Vorschau">
+              <Inp
+                type="month"
+                value={laufMonat}
+                onChange={(e) => setLaufMonat(e.target.value)}
+              />
+            </Field>
+            <div className="c15-bank-aktionen">
+              <Btn type="submit" size="sm" disabled={istDemo || laeuft}>
+                Vorschau-Lauf vorbereiten
+              </Btn>
+              <Btn type="button" size="sm" kind="quiet" disabled>
+                Live-Übertragung gesperrt
+              </Btn>
+            </div>
+          </div>
+        </form>
+        {zahlungslaeufe.length === 0 ? (
+          <Leer titel="Keine vorbereiteten Zahlungsläufe" text="Vorschau-Läufe werden lokal protokolliert und niemals automatisch an die Bank übertragen." />
+        ) : (
+          <div className="c15-bank-liste">
+            {zahlungslaeufe.map((lauf) => (
+              <div key={lauf.id} className="c15-bank-zeile">
+                <div className="c15-bank-zeile-info">
+                  <strong>{`${lauf.id} · Monat ${lauf.monat || "—"}`}</strong>
+                  <span className="c15-bank-zeile-meta">{`${lauf.anzahl || 0} Rechnungen · ${zeitText(lauf.erstelltAm)}`}</span>
+                  <Pill tone="neutral">{labelFuer(lauf.status || "vorschau_gesperrt")}</Pill>
+                </div>
+                <span className="c15-bank-betrag">{euroText(lauf.summeEuro)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 3. Eingereichte & ausstehende Einzüge */}
+      <section className="c15-bank-bereich" aria-labelledby={`${basisId}-einzuege`}>
+        <h3 id={`${basisId}-einzuege`} className="c15-bank-titel">
+          Eingereichte &amp; ausstehende Einzüge
+        </h3>
+        {(einzuege.eingereicht?.length || 0) === 0 && (einzuege.ausstehend?.length || 0) === 0 ? (
+          <p className="c15-bank-hinweis">
+            Aktuell keine eingereichten oder ausstehenden Einzüge (automatischer SEPA-Einzug ist gesperrt).
+          </p>
+        ) : (
+          <div className="c15-bank-liste">
+            {[...(einzuege.eingereicht || []), ...(einzuege.ausstehend || [])].map((e) => (
+              <div key={e.id} className="c15-bank-zeile">
+                <div className="c15-bank-zeile-info">
+                  <strong>{e.referenz || e.id}</strong>
+                  <span className="c15-bank-zeile-meta">{`${e.datum || "—"} · ${e.quelle || "—"}`}</span>
+                  <Pill tone="neutral">{e.status || "ausstehend"}</Pill>
+                </div>
+                <span className="c15-bank-betrag">{euroText(e.betragEuro)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 4. Erfolgreiche Zahlungseingänge */}
+      <section className="c15-bank-bereich" aria-labelledby={`${basisId}-eingaenge`}>
+        <h3 id={`${basisId}-eingaenge`} className="c15-bank-titel">
+          Erfolgreiche Zahlungseingänge
+        </h3>
+        {eingaenge.length === 0 ? (
+          <p className="c15-bank-hinweis">Noch keine verbuchten Zahlungseingänge vorhanden.</p>
+        ) : (
+          <div className="c15-bank-liste">
+            {eingaenge.map((e) => (
+              <div key={e.id} className="c15-bank-zeile">
+                <div className="c15-bank-zeile-info">
+                  <strong>{e.referenz || e.id}</strong>
+                  <span className="c15-bank-zeile-meta">{`${e.datum || "—"} · Quelle: ${e.quelle || "—"}`}</span>
+                </div>
+                <span className="c15-bank-betrag">{euroText(e.betragEuro)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 5. Rücklastschriften (inkl. R-Code) */}
+      <section className="c15-bank-bereich" aria-labelledby={`${basisId}-rl`}>
+        <h3 id={`${basisId}-rl`} className="c15-bank-titel">
+          Rücklastschriften (inkl. R-Code)
+        </h3>
+        {ruecklasten.length === 0 ? (
+          <p className="c15-bank-hinweis">Keine Rücklastschriften erfasst.</p>
+        ) : (
+          <div className="c15-bank-liste">
+            {ruecklasten.map((rl) => (
+              <div key={rl.id} className="c15-bank-zeile">
+                <div className="c15-bank-zeile-info">
+                  <strong>{rl.rechnungsNummer || rl.rechnungId || rl.id}</strong>
+                  <span className="c15-bank-zeile-meta">
+                    {`${rl.datum || "—"} · R-Code: ${rl.grundcode || "unbekannt"}${rl.hinweis ? ` · ${rl.hinweis}` : ""}`}
+                  </span>
+                  <Pill tone="danger">{`R-Code ${rl.grundcode || "unbekannt"}`}</Pill>
+                </div>
+                <span className="c15-bank-betrag">{euroText(rl.betragEuro)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 6. Ungeklärte Zahlungsvorgänge + manuelle Zuordnung */}
+      <section className="c15-bank-bereich" aria-labelledby={`${basisId}-ungeklaert`}>
+        <h3 id={`${basisId}-ungeklaert`} className="c15-bank-titel">
+          Ungeklärte Zahlungsvorgänge &amp; manuelle Zuordnung
+        </h3>
+        {ungeklaerte.length === 0 ? (
+          <p className="c15-bank-hinweis">Keine ungeklärten Zahlungsvorgänge vorhanden.</p>
+        ) : (
+          <div className="c15-bank-liste">
+            {ungeklaerte.map((v) => (
+              <div key={v.id} className="c15-bank-zeile">
+                <div className="c15-bank-zeile-info">
+                  <strong>{v.referenz || v.id}</strong>
+                  <span className="c15-bank-zeile-meta">{`${v.datum || "—"} · ${v.grund || "Ungeklärt"}`}</span>
+                  <Pill tone={tonFuer(v.status)}>{labelFuer(v.status)}</Pill>
+                  {v.zuordnung && (
+                    <span className="c15-bank-zeile-meta">
+                      {`Zugeordnet zu ${v.zuordnung.rechnungsNummer || v.zuordnung.rechnungId} · Begründung: ${v.zuordnung.begruendung}`}
+                    </span>
+                  )}
+                </div>
+                <span className="c15-bank-betrag">{euroText(v.betragEuro)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <form className="c15-bank-form" onSubmit={manuellZuordnen}>
+          <div className="c15-bank-form-reihe">
+            <Field label="Ungeklärter Vorgang">
+              <Sel value={klaerVorgangId} onChange={(e) => setKlaerVorgangId(e.target.value)} disabled={istDemo || offeneUngeklaerte.length === 0}>
+                <option value="">Bitte wählen</option>
+                {offeneUngeklaerte.map((v) => (
+                  <option key={v.id} value={v.id}>{`${v.id} (${euroText(v.betragEuro)})`}</option>
+                ))}
+              </Sel>
+            </Field>
+            <Field label="Zielrechnung">
+              <Sel value={klaerRechnungId} onChange={(e) => setKlaerRechnungId(e.target.value)} disabled={istDemo || ziele.length === 0}>
+                <option value="">Bitte wählen</option>
+                {ziele.map((z) => (
+                  <option key={z.id} value={z.id}>{`${z.rechnungsNummer || z.id} (${euroText(z.bruttoEuro)})`}</option>
+                ))}
+              </Sel>
+            </Field>
+          </div>
+          <Field label="Dokumentierte Begründung (mind. 10 Zeichen)">
+            <textarea
+              className="inp"
+              rows={2}
+              value={klaerBegruendung}
+              maxLength={500}
+              disabled={istDemo}
+              placeholder="z. B. Überweisung ohne Rechnungsnummer, per Kontoauszug abgeglichen"
+              onChange={(e) => setKlaerBegruendung(e.target.value)}
+            />
+          </Field>
+          <div className="c15-bank-aktionen">
+            <Btn type="submit" size="sm" disabled={istDemo || laeuft || offeneUngeklaerte.length === 0}>
+              Manuell zuordnen
+            </Btn>
+          </div>
+        </form>
+      </section>
+
+      {/* 7. Nächste Fälligkeiten */}
+      <section className="c15-bank-bereich" aria-labelledby={`${basisId}-faellig`}>
+        <h3 id={`${basisId}-faellig`} className="c15-bank-titel">
+          Nächste Fälligkeiten
+        </h3>
+        {faelligkeiten.length === 0 ? (
+          <p className="c15-bank-hinweis">Keine offenen Fälligkeiten.</p>
+        ) : (
+          <div className="c15-bank-liste">
+            {faelligkeiten.map((f) => (
+              <div key={f.rechnungId} className="c15-bank-zeile">
+                <div className="c15-bank-zeile-info">
+                  <strong>{f.rechnungsNummer || f.rechnungId}</strong>
+                  <span className="c15-bank-zeile-meta">{`${f.mandantName || "—"} · fällig am ${f.faelligAm}`}</span>
+                  <Pill tone={f.istUeberfaellig ? "danger" : "neutral"}>{f.istUeberfaellig ? "Überfällig" : "Fällig"}</Pill>
+                </div>
+                <span className="c15-bank-betrag">{euroText(f.bruttoEuro)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 8. Monatliche Zahlungssummen */}
+      <section className="c15-bank-bereich" aria-labelledby={`${basisId}-monate`}>
+        <h3 id={`${basisId}-monate`} className="c15-bank-titel">
+          Monatliche Zahlungssummen
+        </h3>
+        {monate.length === 0 ? (
+          <p className="c15-bank-hinweis">Noch keine monatlichen Zahlungssummen verfügbar.</p>
+        ) : (
+          <div className="c15-bank-scroll">
+            <table className="c15-bank-tabelle">
+              <thead>
+                <tr>
+                  <th scope="col">Monat</th>
+                  <th scope="col" className="c15-bank-zahl">Rechnungen</th>
+                  <th scope="col" className="c15-bank-zahl">Offen</th>
+                  <th scope="col" className="c15-bank-zahl">Bezahlt</th>
+                  <th scope="col" className="c15-bank-zahl">Rücklastschrift</th>
+                  <th scope="col" className="c15-bank-zahl">Eingänge</th>
+                </tr>
+              </thead>
+              <tbody>
+                {monate.map((m) => (
+                  <tr key={m.monat}>
+                    <td>{m.monat}</td>
+                    <td className="c15-bank-zahl">{m.rechnungenAnzahl || 0}</td>
+                    <td className="c15-bank-zahl">{euroText(m.offenEuro)}</td>
+                    <td className="c15-bank-zahl">{euroText(m.bezahltEuro)}</td>
+                    <td className="c15-bank-zahl">{euroText(m.ruecklastschriftEuro)}</td>
+                    <td className="c15-bank-zahl">{euroText(m.eingaengeEuro)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* 11. Übersicht der erforderlichen Freigaben */}
+      <section className="c15-bank-bereich" aria-labelledby={`${basisId}-freigaben`}>
+        <h3 id={`${basisId}-freigaben`} className="c15-bank-titel">
+          Erforderliche Freigaben (technisch / persönlich / bankseitig)
+        </h3>
+        <div className="c15-bank-freigaben">
+          {[
+            { schluessel: "technisch", titel: "Technisch" },
+            { schluessel: "persoenlich", titel: "Persönlich" },
+            { schluessel: "bankseitig", titel: "Bankseitig" },
+          ].map(({ schluessel, titel }) => (
+            <div key={schluessel} className="c15-bank-freigabe-spalte">
+              <strong>{titel}</strong>
+              {(Array.isArray(freigaben[schluessel]) ? freigaben[schluessel] : []).map((punkt) => (
+                <div key={punkt.id} className="c15-bank-zeile-info">
+                  <span className="c15-bank-zeile-meta">{punkt.bezeichnung}</span>
+                  <Pill tone={tonFuer(punkt.status)}>{labelFuer(punkt.status)}</Pill>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 12. Manueller XML-Dateiimport (camt.052/053/054, pain.002) */}
+      <section className="c15-bank-bereich" aria-labelledby={`${basisId}-import`}>
+        <h3 id={`${basisId}-import`} className="c15-bank-titel">
+          Manueller XML-Dateiimport (camt.052/053/054, pain.002)
+        </h3>
+        <p className="c15-bank-hinweis">
+          Rückfallebene ohne automatischen Bankabruf (max. 512 KB).
+          {anbindung.parserVerfuegbar
+            ? " Parser aktiv."
+            : " Parser in diesem Stand noch nicht eingebunden (fail-closed)."}
+        </p>
+        <form className="c15-bank-form" onSubmit={xmlImportieren}>
+          <div className="c15-bank-form-reihe">
+            <Field label="Dateiformat">
+              <Sel value={xmlFormat} onChange={(e) => setXmlFormat(e.target.value)} disabled={istDemo}>
+                {XML_FORMATE.map((f) => (
+                  <option key={f.id} value={f.id}>{f.label}</option>
+                ))}
+              </Sel>
+            </Field>
+            <Field label="XML-Datei auswählen (.xml, max. 512 KB)">
+              <input
+                ref={dateiInputRef}
+                type="file"
+                accept=".xml,application/xml,text/xml"
+                className="c15-bank-datei"
+                disabled={istDemo}
+                onChange={xmlDateiAuswaehlen}
+              />
+            </Field>
+          </div>
+          <div className="c15-bank-aktionen">
+            <Btn type="submit" size="sm" disabled={istDemo || laeuft || !xmlInhalt.trim()}>
+              XML prüfen &amp; importieren
+            </Btn>
+            {xmlDateiname && <Pill tone="neutral">{xmlDateiname}</Pill>}
+          </div>
+        </form>
+        {importe.length > 0 && (
+          <div className="c15-bank-liste">
+            {importe.map((imp) => (
+              <div key={imp.id} className="c15-bank-zeile">
+                <div className="c15-bank-zeile-info">
+                  <strong>{`${imp.format} · ${imp.dateiname}`}</strong>
+                  <span className="c15-bank-zeile-meta">
+                    {`${zeitText(imp.importiertAm)} · ${imp.buchungenAnzahl || 0} Eingänge · ${imp.ungeklaertAnzahl || 0} ungeklärt`}
+                  </span>
+                </div>
+                <Pill tone="ok">{labelFuer(imp.ergebnis || "ok")}</Pill>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </Card>
+  );
+}
