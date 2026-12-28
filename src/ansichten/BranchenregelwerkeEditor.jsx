@@ -280,6 +280,7 @@ export function BranchenregelwerkeEditor({
   const [pebemUebersicht, setPebemUebersicht] = useState(null);
   const [arbzgGrenzen, setArbzgGrenzen] = useState(null);
   const [paketProfile, setPaketProfile] = useState(null);
+  const [tarifdatenKatalogServer, setTarifdatenKatalogServer] = useState(null);
   const [serverIntegritaetsWarnungen, setServerIntegritaetsWarnungen] = useState([]);
   const [serverPruefErgebnis, setServerPruefErgebnis] = useState(null);
   const effektiverStichtag = (typeof stichtag === "string" && TAG_RE.test(stichtag)) ? stichtag : heute();
@@ -341,9 +342,18 @@ export function BranchenregelwerkeEditor({
     })
       .then(async (r) => {
         if (!r.ok) {
+          const fehlerDaten = await r.json().catch(() => null);
           if (!abgebrochen) {
             setVersionsKetteServer(null);
             setVersionsAuswahlServer(null);
+            setTarifdatenKatalogServer(null);
+            setMeldung({
+              ton: "danger",
+              quelle: "laden",
+              text: (fehlerDaten && typeof fehlerDaten.fehler === "string" && fehlerDaten.fehler.trim())
+                ? fehlerDaten.fehler.trim()
+                : `Gespeicherte Branchenregelwerke konnten nicht geladen werden (HTTP ${r.status}).`,
+            });
           }
           return;
         }
@@ -352,6 +362,14 @@ export function BranchenregelwerkeEditor({
           if (!abgebrochen) {
             setVersionsKetteServer(null);
             setVersionsAuswahlServer(null);
+            setTarifdatenKatalogServer(null);
+            setMeldung({
+              ton: "danger",
+              quelle: "laden",
+              text: (d && typeof d.fehler === "string" && d.fehler.trim())
+                ? d.fehler.trim()
+                : "Gespeicherte Branchenregelwerke konnten nicht geladen werden (ungültige Serverantwort).",
+            });
           }
           return;
         }
@@ -363,12 +381,20 @@ export function BranchenregelwerkeEditor({
         if (d.pebem && typeof d.pebem === "object") setPebemUebersicht(d.pebem);
         if (d.arbzgGrenzen && typeof d.arbzgGrenzen === "object") setArbzgGrenzen(d.arbzgGrenzen);
         if (d.paketProfile && typeof d.paketProfile === "object") setPaketProfile(d.paketProfile);
+        setTarifdatenKatalogServer(d.tarifdatenKatalog && typeof d.tarifdatenKatalog === "object" ? d.tarifdatenKatalog : null);
         if (typeof d.darfSchreiben === "boolean") setDarfSchreibenServer(d.darfSchreiben);
+        setMeldung((alt) => (alt && alt.quelle === "laden" ? null : alt));
       })
       .catch(() => {
         if (!abgebrochen) {
           setVersionsKetteServer(null);
           setVersionsAuswahlServer(null);
+          setTarifdatenKatalogServer(null);
+          setMeldung({
+            ton: "danger",
+            quelle: "laden",
+            text: "Gespeicherte Branchenregelwerke konnten nicht geladen werden. Bitte Verbindung prüfen und erneut versuchen.",
+          });
         }
       });
     return () => { abgebrochen = true; };
@@ -472,7 +498,7 @@ export function BranchenregelwerkeEditor({
     setBestaetigung({
       label: `Gespeichertes Regelwerk „${zielName || zielId}“ (${zielId}) endgültig aus dem Betrieb löschen?`,
       aktionLabel: "Ja, löschen",
-      ausfuehren: () => serverAktion("loeschen", { id: zielId }),
+      ausfuehren: () => serverAktion("loeschen", { id: zielId, stichtag: effektiverStichtag }),
     });
   };
 
@@ -816,7 +842,7 @@ export function BranchenregelwerkeEditor({
       let paketObj = null;
       try { paketObj = JSON.parse(rohText); } catch { paketObj = null; }
       if (paketObj) {
-        const vorschau = await serverAktion("importieren", { paket: paketObj, uebernehmen: false });
+        const vorschau = await serverAktion("importieren", { paket: paketObj, uebernehmen: false, stichtag: effektiverStichtag });
         if (!vorschau.ok) return;
         const vd = vorschau.daten || {};
         const zielRw = vd.regelwerk || imp.regelwerk;
@@ -837,7 +863,7 @@ export function BranchenregelwerkeEditor({
           aktionLabel: gespeicherteRef.current.some((e) => e && e.id === zielRw.id)
             ? "Ja, überschreiben und speichern"
             : "Ja, importieren und speichern",
-          ausfuehren: () => serverAktion("importieren", { paket: paketObj, uebernehmen: true }),
+          ausfuehren: () => serverAktion("importieren", { paket: paketObj, uebernehmen: true, stichtag: effektiverStichtag }),
         });
         return;
       }
@@ -1127,6 +1153,25 @@ export function BranchenregelwerkeEditor({
           </CrystalEinlass>
         )}
 
+        {tarifdatenKatalogServer && (
+          <CrystalEinlass className="p0-einlass">
+            <div className="p0-auto-pills">
+              <p className="p0-feldtag">Tarifdaten-Referenzregister (nur lesend)</p>
+              <Pill size="sm" tone="warn">
+                {tarifdatenKatalogServer.pruefstatus === "vorlaeufig" ? "vorläufig" : String(tarifdatenKatalogServer.pruefstatus || "vorläufig")}
+              </Pill>
+              {tarifdatenKatalogServer.sperrt === false && <Pill size="sm" tone="ok">nicht sperrend</Pill>}
+            </div>
+            <p className="p0-hinweis">
+              {`Erfasste Branchenpakete: ${tarifdatenKatalogServer.pakete && typeof tarifdatenKatalogServer.pakete === "object" ? Object.keys(tarifdatenKatalogServer.pakete).length : 0}`}
+              {tarifdatenKatalogServer.bdsw && Number.isFinite(Number(tarifdatenKatalogServer.bdsw.laenderGesamt))
+                ? ` · Sicherheitsgewerbe-Länderregister: ${tarifdatenKatalogServer.bdsw.laenderGesamt} Länder`
+                : ""}
+              {". Referenzdaten sind schreibgeschützt und ersetzen keine betriebliche Tarifprüfung."}
+            </p>
+          </CrystalEinlass>
+        )}
+
         <CrystalEinlass className="p0-einlass">
           <p className="p0-feldtag">Gesetzliche ArbZG-Unter- und Obergrenzen (unveränderlich)</p>
           <p className="p0-hinweis">
@@ -1331,7 +1376,7 @@ export function BranchenregelwerkeEditor({
             </Btn>
           )}
           {!istBetriebsrat && (
-            <Btn kind="primary" disabled={laeuft || !darfSchreiben || !validierung.ok} onClick={() => serverAktion("speichern", { regelwerk })}>
+            <Btn kind="primary" disabled={laeuft || !darfSchreiben || !validierung.ok} onClick={() => serverAktion("speichern", { regelwerk, stichtag: effektiverStichtag })}>
               Speichern
             </Btn>
           )}
