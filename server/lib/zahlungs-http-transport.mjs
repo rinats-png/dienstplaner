@@ -515,6 +515,7 @@ export function erzeugePersistenteIdempotenzSpeicher(optionen = {}) {
         const bekannt = memErgebnisse.get(schluessel);
         if (bekannt && bekannt.ablaufMs > jetzt) {
           if (bekannt.signatur !== signatur) return { status: "konflikt" };
+          if (bekannt.status === "unklar") return { status: "unklar" };
           memLocks.set(schluessel, signatur);
           return { status: "bekannt_identisch" };
         }
@@ -530,6 +531,9 @@ export function erzeugePersistenteIdempotenzSpeicher(optionen = {}) {
           const gueltig = !Number.isFinite(bekannt.ablaufMs) || bekannt.ablaufMs > jetzt;
           if (gueltig && bekannt.signatur !== signatur) {
             return { status: "konflikt" };
+          }
+          if (gueltig && bekannt.status === "unklar") {
+            return { status: "unklar" };
           }
           if (gueltig) {
             const acquired = hatAtomar
@@ -579,6 +583,11 @@ export function erzeugePersistenteIdempotenzSpeicher(optionen = {}) {
             memLocks.delete(schluessel);
             return { status: "konflikt" };
           }
+          if (gueltig && nachLock.status === "unklar") {
+            await (typeof store.delete === "function" ? store.delete(lKey) : store.setJSON(lKey, null)).catch(() => {});
+            memLocks.delete(schluessel);
+            return { status: "unklar" };
+          }
           if (gueltig) return { status: "bekannt_identisch" };
         }
         return { status: "belegt" };
@@ -590,7 +599,7 @@ export function erzeugePersistenteIdempotenzSpeicher(optionen = {}) {
 
     async abschliessen(schluessel, signatur, status = "abgeschlossen") {
       const jetzt = jetztMsFn();
-      const ergebnisStatus = status === "unklar" ? "unklar" : "abgeschlossen";
+      const ergebnisStatus = status === "unklar" || status === "timeout_unklar" ? status : "abgeschlossen";
       if (!store) {
         memAufraeumen(jetzt);
         if (memErgebnisse.has(schluessel)) memErgebnisse.delete(schluessel);
@@ -599,27 +608,26 @@ export function erzeugePersistenteIdempotenzSpeicher(optionen = {}) {
         memLocks.delete(schluessel);
         return;
       }
-      try {
-        await store.setJSON(ergKey(schluessel), { signatur, status: ergebnisStatus, erstelltMs: jetzt, ablaufMs: jetzt + ttlMs });
-      } finally {
-        memLocks.delete(schluessel);
-        if (typeof store.delete === "function") await store.delete(lockKey(schluessel)).catch(() => {});
-        else await store.setJSON(lockKey(schluessel), null).catch(() => {});
-      }
+      // Lock wird erst nach erfolgreichem Persistieren von ergKey freigegeben.
+      await store.setJSON(ergKey(schluessel), { signatur, status: ergebnisStatus, erstelltMs: jetzt, ablaufMs: jetzt + ttlMs });
+      memLocks.delete(schluessel);
+      if (typeof store.delete === "function") await store.delete(lockKey(schluessel)).catch(() => {});
+      else await store.setJSON(lockKey(schluessel), null).catch(() => {});
     },
 
-    async alsUnklarMerken(schluessel, signatur) {
+    async alsUnklarMerken(schluessel, signatur, status = "unklar") {
       const jetzt = jetztMsFn();
+      const unklarStatus = status === "timeout_unklar" ? "timeout_unklar" : "unklar";
       if (!store) {
         memAufraeumen(jetzt);
         if (memErgebnisse.has(schluessel)) memErgebnisse.delete(schluessel);
-        memErgebnisse.set(schluessel, { signatur, status: "unklar", ablaufMs: jetzt + ttlMs });
+        memErgebnisse.set(schluessel, { signatur, status: unklarStatus, ablaufMs: jetzt + ttlMs });
         memAufraeumen(jetzt);
         memLocks.delete(schluessel);
         return true;
       }
       try {
-        await store.setJSON(ergKey(schluessel), { signatur, status: "unklar", erstelltMs: jetzt, ablaufMs: jetzt + ttlMs });
+        await store.setJSON(ergKey(schluessel), { signatur, status: unklarStatus, erstelltMs: jetzt, ablaufMs: jetzt + ttlMs });
         memLocks.delete(schluessel);
         if (typeof store.delete === "function") await store.delete(lockKey(schluessel)).catch(() => {});
         else await store.setJSON(lockKey(schluessel), null).catch(() => {});
@@ -764,16 +772,16 @@ export function erzeugePspHttpAdapter(o = {}) {
     let fetchGestartet = false;
     let lockHalten = false;
 
-    async function unklarPersistieren() {
+    async function unklarPersistieren(status = "unklar") {
       if (gepruefterIdemKey === null || idemSignatur === null) return true;
       if (typeof idempotenzSpeicher.alsUnklarMerken === "function") {
-        const ok = await idempotenzSpeicher.alsUnklarMerken(gepruefterIdemKey, idemSignatur);
+        const ok = await idempotenzSpeicher.alsUnklarMerken(gepruefterIdemKey, idemSignatur, status);
         if (ok) abgeschlossen = true;
         else lockHalten = true;
         return ok;
       }
       try {
-        await idempotenzSpeicher.abschliessen(gepruefterIdemKey, idemSignatur, "unklar");
+        await idempotenzSpeicher.abschliessen(gepruefterIdemKey, idemSignatur, status);
         abgeschlossen = true;
         return true;
       } catch {
@@ -791,6 +799,16 @@ export function erzeugePspHttpAdapter(o = {}) {
             code: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT,
             wiederholbar: false,
             fehler: "Idempotenz-Schlüssel wurde bereits mit abweichenden Parametern verwendet.",
+          };
+          protokollieren(aktion, f);
+          return f;
+        }
+        if (claim.status === "unklar") {
+          const f = {
+            ok: false,
+            code: "PSP_ERGEBNIS_UNKLAR",
+            wiederholbar: false,
+            fehler: "Vorherige Anfrage hat einen unklaren Zustand hinterlassen; kein blinder Neuversand.",
           };
           protokollieren(aktion, f);
           return f;
@@ -826,7 +844,7 @@ export function erzeugePspHttpAdapter(o = {}) {
         signal: ctrl.signal,
       });
       if (!res || !Number.isInteger(res.status)) {
-        await unklarPersistieren();
+        await unklarPersistieren("timeout_unklar");
         const erg = {
           ok: false,
           code: "PSP_NICHT_VERFUEGBAR",
@@ -898,7 +916,7 @@ export function erzeugePspHttpAdapter(o = {}) {
       return erg;
     } catch {
       if (fetchGestartet) {
-        await unklarPersistieren();
+        await unklarPersistieren("timeout_unklar");
       }
       const erg = {
         ok: false,

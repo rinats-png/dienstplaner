@@ -836,6 +836,8 @@ export function erzeugeBankSchnittstelle(optionen = {}) {
       historieAnhaengen(auftrag, zielStatus, "wiederholung_bestaetigt", zEnde);
       await speicher.setJSON(auftragKey(auftrag.auftragId), auftrag);
       return { ok: true, auftrag: klon(auftrag) };
+    } catch {
+      return fehler(BANK_FEHLERCODES.BANK_SPEICHER_FEHLER, "Auftrag konnte nicht sicher gespeichert werden.");
     } finally {
       await speicher.delete(lKey).catch(() => {});
     }

@@ -662,25 +662,98 @@ describe("ID 66 Gaps #2, #5 & #6 — Resolver, Registry & persistente PSP-Idempo
       idempotenzSchluessel: "idem-gap6-badjson",
     })).code).toBe(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
 
-    // P1 #3: Fehler in abschliessen() nach HTTP 200 -> PSP_ERGEBNIS_UNKLAR, wiederholbar: false
-    const halbKaputt = {
-      async pruefenUndBelegen() { return { status: "belegt" }; },
-      async abschliessen() { throw new Error("DISK_FULL"); },
-      async alsUnklarMerken() { return true; },
-      async freigeben() {},
-    };
-    const aAbschlErr = erzeugePspHttpAdapter({
+    // P2 #1: Identischer Retry nach HTTP 200 ungültigem JSON oder zu großem Body -> kein blinder Re-POST (PSP_ERGEBNIS_UNKLAR, wiederholbar: false)
+    let badJsonRetryCalls = 0;
+    const aBadJsonRetry = erzeugePspHttpAdapter({
       basisUrl: "https://psp.example/v1",
       apiSchluessel: SYNTH_API_KEY,
       testModusNurPruefung: true,
-      idempotenzSpeicher: halbKaputt,
-      fetchFn: async () => new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } }),
+      idempotenzStore: realStore,
+      fetchFn: async () => {
+        badJsonRetryCalls += 1;
+        return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+      },
     });
-    expect(await aAbschlErr.einzugAnstossen({
+    expect(await aBadJsonRetry.einzugAnstossen({
+      mandantId: "m-gap6",
+      mandatReferenz: "MDT-1",
+      betragCent: 6600,
+      idempotenzSchluessel: "idem-gap6-badjson",
+    })).toMatchObject({ ok: false, code: "PSP_ERGEBNIS_UNKLAR", wiederholbar: false });
+    expect(badJsonRetryCalls).toBe(0);
+
+    let oversizeCalls = 0;
+    const aOversize = erzeugePspHttpAdapter({
+      basisUrl: "https://psp.example/v1",
+      apiSchluessel: SYNTH_API_KEY,
+      antwortBytesMax: 64,
+      testModusNurPruefung: true,
+      idempotenzStore: realStore,
+      fetchFn: async () => {
+        oversizeCalls += 1;
+        return new Response(JSON.stringify({ pad: "x".repeat(200) }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    expect((await aOversize.einzugAnstossen({
+      mandantId: "m-gap6",
+      mandatReferenz: "MDT-1",
+      betragCent: 4400,
+      idempotenzSchluessel: "idem-gap6-oversize",
+    })).code).toBe("PSP_ANTWORT_ZU_GROSS");
+    expect((await aOversize.einzugAnstossen({
       mandantId: "m-gap6",
       mandatReferenz: "MDT-1",
       betragCent: 5500,
-      idempotenzSchluessel: "idem-gap6-abschl",
+      idempotenzSchluessel: "idem-gap6-oversize",
+    })).code).toBe(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
+    expect(await aOversize.einzugAnstossen({
+      mandantId: "m-gap6",
+      mandatReferenz: "MDT-1",
+      betragCent: 4400,
+      idempotenzSchluessel: "idem-gap6-oversize",
     })).toMatchObject({ ok: false, code: "PSP_ERGEBNIS_UNKLAR", wiederholbar: false });
+    expect(oversizeCalls).toBe(1);
+
+    // P1 & P2 #3: Echter erzeugePersistenteIdempotenzSpeicher, bei dem setJSON auf :erg: wirft -> Lock bleibt gesetzt, Folgeruf => IDEMPOTENZ_IN_BEARBEITUNG (0 weitere Fetches)
+    const fehlerStore = erzeugeSpeicherAttrappe();
+    const origSetJson = fehlerStore.setJSON.bind(fehlerStore);
+    fehlerStore.setJSON = async (key, val) => {
+      if (String(key).includes(":erg:")) throw new Error("DISK_FULL");
+      return origSetJson(key, val);
+    };
+    const lockSpeicher = erzeugePersistenteIdempotenzSpeicher({
+      store: fehlerStore,
+      praefix: "bad:prefix/overflow",
+      jetztMs: () => FESTE_MS,
+    });
+    let lockFetchCalls = 0;
+    const aLockHold = erzeugePspHttpAdapter({
+      basisUrl: "https://psp.example/v1",
+      apiSchluessel: SYNTH_API_KEY,
+      testModusNurPruefung: true,
+      idempotenzSpeicher: lockSpeicher,
+      fetchFn: async () => {
+        lockFetchCalls += 1;
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+      },
+    });
+    expect(await aLockHold.einzugAnstossen({
+      mandantId: "m-gap6",
+      mandatReferenz: "MDT-1",
+      betragCent: 5500,
+      idempotenzSchluessel: "idem-gap6-lockhold",
+    })).toMatchObject({ ok: false, code: "PSP_ERGEBNIS_UNKLAR", wiederholbar: false });
+    expect(await aLockHold.einzugAnstossen({
+      mandantId: "m-gap6",
+      mandatReferenz: "MDT-1",
+      betragCent: 5500,
+      idempotenzSchluessel: "idem-gap6-lockhold",
+    })).toMatchObject({ ok: false, code: "IDEMPOTENZ_IN_BEARBEITUNG", wiederholbar: true });
+    expect(lockFetchCalls).toBe(1);
+    // Ungültiges Präfix fällt sauber auf "psp-idempotenz" zurück
+    expect([...fehlerStore.daten.keys()].every((k) => k.startsWith("psp-idempotenz:lock:"))).toBe(true);
   });
 });
