@@ -102,7 +102,7 @@ describe("M22 / BE-01 Zahlungsadapter (anbieterunabhängige Schnittstelle)", () 
       expect(liveZahlungFreigegeben()).toBe(false);
       expect(BUCHUNG_AKTIV).toBe(false);
       expect(SELBSTBUCHUNG_FREIGEGEBEN).toBe(false);
-      expect(ANBIETER).toEqual(["rechnung", "testausgang"]);
+      expect(ANBIETER).toEqual(["rechnung", "testausgang", "sepa_lastschrift", "ueberweisung"]);
       expect(optInBereitschaft().externBlockiert).toContain("buchungAktiv");
       expect(optInBereitschaft().externBlockiert).toContain("SELBSTBUCHUNG_FREIGEGEBEN");
 

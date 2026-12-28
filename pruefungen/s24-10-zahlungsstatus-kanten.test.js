@@ -707,7 +707,7 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
 
   describe("6. buchungAktiv=false & Go-Live-Sperren", () => {
     it("hält buchungAktiv=false, SELBSTBUCHUNG_FREIGEGEBEN=false und erlaubt keine externen PSP-Anbieter", () => {
-      expect(ANBIETER).toEqual(["rechnung", "testausgang"]);
+      expect(ANBIETER).toEqual(["rechnung", "testausgang", "sepa_lastschrift", "ueberweisung"]);
       expect(SELBSTBUCHUNG_FREIGEGEBEN).toBe(false);
       expect(optInBereitschaft().externBlockiert).toContain("buchungAktiv");
       expect(optInBereitschaft().externBlockiert).toContain("SELBSTBUCHUNG_FREIGEGEBEN");

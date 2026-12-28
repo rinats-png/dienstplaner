@@ -47,6 +47,18 @@ import {
   verzugTermine,
   mandantVerzugAuswerten,
 } from "../lib/zahlungsverzug.mjs";
+import {
+  ADAPTER_FEHLERCODES,
+  EREIGNIS_TYPEN,
+  RUECKLASTSCHRIFT_R_CODES,
+  auditDetailsBereinigen,
+  pspEreignisAbgleichen,
+  zuBasisRuecklastschriftCode,
+} from "../lib/zahlungsadapter.mjs";
+import {
+  SEPA_AUTO_EINZUG_ERLAUBT,
+  mandatStatusUebergangErlaubt,
+} from "../lib/sepa-mandat.mjs";
 
 export const ZAHLUNG_SCHLUESSEL = "zahlung:zustand";
 export const ZAHLUNG_VERSION = 1;
@@ -70,6 +82,14 @@ export const ERLAUBTE_UEBERGAENGE = Object.freeze({
 });
 
 export const RUECKLASTSCHRIFT_CODES = Object.freeze(["AC01", "AC04", "AM04", "MD01", "sonstige"]);
+export const SEPA_R_CODES = RUECKLASTSCHRIFT_R_CODES;
+export const MANDAT_WIDERRUF_R_CODES = Object.freeze(["MD01", "MD06", "MS02", "SL01"]);
+export const MANDAT_SPERR_GRUENDE = Object.freeze({
+  MD01: "mandat_fehlt_oder_widerrufen",
+  MD06: "erstattung_durch_zahler",
+  MS02: "ablehnung_durch_zahler",
+  SL01: "spezifischer_dienst_mandat_sperren",
+});
 export const MAHNSTATUS = Object.freeze([
   "keine",
   "hinweis_entwurf",
@@ -77,10 +97,16 @@ export const MAHNSTATUS = Object.freeze([
   "mahnung_2_entwurf",
   "geklaert",
 ]);
-export const ANBIETER = Object.freeze(["rechnung", "testausgang"]);
+export const ANBIETER = Object.freeze(["rechnung", "testausgang", "sepa_lastschrift", "ueberweisung"]);
 export const AUDIT_MAX = 1000;
 export const RUMPF_MAX_BYTES = 64 * 1024;
 const BETRAG_MAX_EURO = 10000000;
+const GEBUEHR_MAX_CENT = 100_000_000;
+const EREIGNIS_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+const MASKIERTE_IBAN_RE = /[A-Z]{2}\*\*\.\.\.[A-Z0-9]{4}/;
+const MANDAT_WIDERRUF_SET = new Set(MANDAT_WIDERRUF_R_CODES);
+const SEPA_R_CODE_SET = new Set(SEPA_R_CODES);
+const EREIGNIS_TYP_SET = new Set(EREIGNIS_TYPEN);
 
 const betragEuroGueltig = (v) =>
   typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= BETRAG_MAX_EURO
@@ -236,8 +262,12 @@ function kundenRechnungBereinigen(r) {
           id: r.letzteRuecklastschrift.id,
           datum: r.letzteRuecklastschrift.datum,
           grundcode: r.letzteRuecklastschrift.grundcode,
+          rTransaktionscode: r.letzteRuecklastschrift.rTransaktionscode || r.letzteRuecklastschrift.grundcode,
+          gebuehrCent: Number.isSafeInteger(r.letzteRuecklastschrift.gebuehrCent) ? r.letzteRuecklastschrift.gebuehrCent : 0,
           hinweis: r.letzteRuecklastschrift.hinweis || "",
           mahnstatus: r.letzteRuecklastschrift.mahnstatus || "keine",
+          mandatWiderrufenZuPruefen: r.letzteRuecklastschrift.mandatWiderrufenZuPruefen === true,
+          mandatSperrGrund: r.letzteRuecklastschrift.mandatSperrGrund || null,
           erfasstAm: r.letzteRuecklastschrift.erfasstAm,
         }
       : null,
@@ -267,6 +297,372 @@ function mahnstatusFuerStufe(stufe) {
   if (stufe >= 7) return "mahnung_2_entwurf";
   if (stufe >= 3) return "mahnung_1_entwurf";
   return "hinweis_entwurf";
+}
+
+function enthaeltKlartextIban(s) {
+  if (typeof s !== "string" || s.length < 15) return false;
+  const bereinigt = auditDetailsBereinigen(s);
+  return typeof bereinigt === "string" && bereinigt !== s && MASKIERTE_IBAN_RE.test(bereinigt);
+}
+
+function gebuehrCentPruefen(roh) {
+  if (roh === undefined || roh === null) return { ok: true, wert: 0 };
+  if (typeof roh !== "number" || !Number.isSafeInteger(roh) || roh < 0 || roh > GEBUEHR_MAX_CENT) {
+    return { ok: false, wert: 0 };
+  }
+  return { ok: true, wert: roh };
+}
+
+function mandatSperrMetadaten(rTransaktionscode) {
+  const widerrufenZuPruefen = MANDAT_WIDERRUF_SET.has(rTransaktionscode);
+  const mandatSperrGrund = widerrufenZuPruefen ? (MANDAT_SPERR_GRUENDE[rTransaktionscode] || null) : null;
+  const mandatStatusVorschlag = widerrufenZuPruefen && mandatStatusUebergangErlaubt("aktiv", "widerrufen")
+    ? "widerrufen"
+    : null;
+  return {
+    mandatWiderrufenZuPruefen: widerrufenZuPruefen,
+    mandatSperrGrund,
+    mandatStatusVorschlag,
+    autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+  };
+}
+
+function mahnstatusOhneRueckschritt(aktuell, wunsch) {
+  const akt = MAHNSTATUS.includes(aktuell) ? aktuell : "keine";
+  const ziel = MAHNSTATUS.includes(wunsch) ? wunsch : "hinweis_entwurf";
+  if (akt === "geklaert" && ziel !== "geklaert") return ziel;
+  const aktRang = MAHN_RANG[akt] ?? 0;
+  const zielRang = MAHN_RANG[ziel] ?? 0;
+  return zielRang > aktRang ? ziel : akt;
+}
+
+/**
+ * Gleicht ein verifiziertes Bank-/PSP-Ereignis (insbesondere alle 22 SEPA-R-Codes
+ * sowie bezahlt/fehlgeschlagen/widerrufen/eingereicht) strikt idempotent und
+ * mandantengetrennt gegen `zahlung:zustand` ab und schreibt den Befund persistent.
+ * Verletzt niemals `SEPA_AUTO_EINZUG_ERLAUBT=false` (keine automatischen Bankaufrufe).
+ * @param {any} store
+ * @param {Record<string, any>} ereignis
+ * @param {{ jetztIso?: string, urheber?: string, raum?: string | null, mahnstatus?: string }} [opts]
+ */
+export async function ruecklastschriftAusBankEreignisBuchen(store, ereignis, opts = {}) {
+  const s = store || storeStandard();
+  const o = istObjekt(opts) ? opts : {};
+  const jetztIso = typeof o.jetztIso === "string" && o.jetztIso.trim() ? o.jetztIso.trim() : jetztIsoStandard();
+  const urheber = typeof o.urheber === "string" && o.urheber.trim() ? o.urheber.trim() : "bank-webhook";
+  const raumFilter = typeof o.raum === "string" && o.raum.trim() ? o.raum.trim() : null;
+
+  if (!istObjekt(ereignis) || hatVerbotenenSchluessel(ereignis) || zuTief(ereignis)) {
+    return { ok: false, status: 400, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Ungültiges Bankereignis." };
+  }
+  const ereignisId = typeof ereignis.ereignisId === "string" ? ereignis.ereignisId.trim() : "";
+  if (!EREIGNIS_ID_RE.test(ereignisId) || enthaeltKlartextIban(ereignisId)) {
+    return { ok: false, status: 422, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "ereignisId fehlt oder ist ungültig." };
+  }
+  const mandantId = textSauber(ereignis.mandantId, 120);
+  if (!mandantId || enthaeltKlartextIban(mandantId)) {
+    return { ok: false, status: 422, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "mandantId fehlt oder ist ungültig." };
+  }
+  const typ = typeof ereignis.typ === "string" ? ereignis.typ.trim() : "";
+  if (!EREIGNIS_TYP_SET.has(typ)) {
+    return { ok: false, status: 422, code: ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG, fehler: "Unbekannter Ereignistyp." };
+  }
+  const datum = ereignis.datum !== undefined && ereignis.datum !== null
+    ? String(ereignis.datum).trim()
+    : betriebstag(jetztIso);
+  if (!datumGueltig(datum)) {
+    return { ok: false, status: 422, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Datum muss JJJJ-MM-TT sein." };
+  }
+  if (ereignis.grundcode !== undefined && ereignis.grundcode !== null
+    && (typeof ereignis.grundcode !== "string" || !SEPA_R_CODE_SET.has(ereignis.grundcode))) {
+    return { ok: false, status: 422, code: ADAPTER_FEHLERCODES.R_CODE_UNGUELTIG, fehler: "Unbekannter SEPA-R-Code." };
+  }
+  const gebuehrPruefung = gebuehrCentPruefen(ereignis.gebuehrCent);
+  if (!gebuehrPruefung.ok) {
+    return { ok: false, status: 422, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "gebuehrCent muss eine nicht-negative ganze Zahl (Cent) sein." };
+  }
+  const wunschMahnstatus = o.mahnstatus !== undefined ? o.mahnstatus : (ereignis.mahnstatus === undefined ? "hinweis_entwurf" : ereignis.mahnstatus);
+  if (!MAHNSTATUS.includes(wunschMahnstatus)) {
+    return { ok: false, status: 422, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Ungültiger Mahnstatus." };
+  }
+  const hinweisRoh = ereignis.hinweis !== undefined && ereignis.hinweis !== null && String(ereignis.hinweis).trim() !== ""
+    ? textSauber(String(auditDetailsBereinigen(String(ereignis.hinweis))), 500, true)
+    : "";
+  if (hinweisRoh === null) {
+    return { ok: false, status: 422, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Hinweis ist ungültig (max. 500 Zeichen)." };
+  }
+  const normEreignis = {
+    ...ereignis,
+    ereignisId,
+    mandantId,
+    typ,
+    datum,
+    gebuehrCent: gebuehrPruefung.wert,
+    hinweis: hinweisRoh,
+  };
+
+  return zahlungAendern(s, (depot) => {
+    const sichtbare = raumFilter
+      ? depot.rechnungen.filter((r) => !r.raum || r.raum === raumFilter)
+      : depot.rechnungen;
+
+    const abgleich = pspEreignisAbgleichen(normEreignis, sichtbare);
+    if (!abgleich.ok) {
+      const code = abgleich.code || ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG;
+      const status = (code === ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT || code === ADAPTER_FEHLERCODES.MANDAT_MANDANT_KONFLIKT)
+        ? 409
+        : 422;
+      return { ok: false, status, code, fehler: abgleich.fehler || "Bankereignis konnte nicht abgeglichen werden." };
+    }
+
+    const ziel = depot.rechnungen.find((x) => x.id === abgleich.rechnungId);
+    if (!ziel) {
+      return { ok: false, status: 404, code: ADAPTER_FEHLERCODES.EINZUG_NICHT_GEFUNDEN, fehler: "Rechnung nicht gefunden." };
+    }
+
+    // Cross-Rechnungs-Idempotenzschutz (auch bei Zuordnung über endeZuEndeId)
+    for (const r of sichtbare) {
+      if (r.mandantId !== mandantId || r.id === ziel.id) continue;
+      const doppeltRl = Array.isArray(r.ruecklastschriften) && r.ruecklastschriften.some((x) => istObjekt(x) && x.ereignisId === ereignisId);
+      const doppeltVl = Array.isArray(r.verlauf) && r.verlauf.some((x) => istObjekt(x) && x.ereignisId === ereignisId);
+      if (doppeltRl || doppeltVl) {
+        return {
+          ok: false,
+          status: 409,
+          code: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT,
+          fehler: "ereignisId wurde bereits für eine andere Rechnung dieses Mandanten verbucht.",
+        };
+      }
+    }
+
+    if (abgleich.idempotent) {
+      const vorhandenRl = Array.isArray(ziel.ruecklastschriften)
+        ? ziel.ruecklastschriften.find((x) => istObjekt(x) && x.ereignisId === ereignisId) || null
+        : null;
+      const vorhandenRCode = vorhandenRl?.rTransaktionscode || null;
+      const vorhandenSperr = vorhandenRCode ? mandatSperrMetadaten(vorhandenRCode) : {
+        mandatWiderrufenZuPruefen: false,
+        mandatSperrGrund: null,
+        mandatStatusVorschlag: null,
+      };
+      return {
+        ok: true,
+        status: 200,
+        idempotent: true,
+        aktion: abgleich.aktion,
+        rechnungId: ziel.id,
+        rechnungsNummer: ziel.rechnungsNummer,
+        mandantId: ziel.mandantId,
+        vonStatus: abgleich.vonStatus,
+        zuStatus: abgleich.zuStatus,
+        rechnung: ziel,
+        ruecklastschrift: vorhandenRl,
+        mandatPruefenEmpfohlen: vorhandenRl?.mandatWiderrufenZuPruefen === true,
+        mandatWiderrufenZuPruefen: vorhandenRl?.mandatWiderrufenZuPruefen ?? vorhandenSperr.mandatWiderrufenZuPruefen,
+        mandatSperrGrund: vorhandenRl?.mandatSperrGrund ?? vorhandenSperr.mandatSperrGrund,
+        mandatStatusVorschlag: vorhandenRl?.mandatStatusVorschlag ?? vorhandenSperr.mandatStatusVorschlag,
+      };
+    }
+
+    if (abgleich.aktion === "keine_aenderung") {
+      return {
+        ok: true,
+        status: 200,
+        idempotent: false,
+        aktion: abgleich.aktion,
+        rechnungId: ziel.id,
+        rechnungsNummer: ziel.rechnungsNummer,
+        mandantId: ziel.mandantId,
+        vonStatus: ziel.status,
+        zuStatus: ziel.status,
+        rechnung: ziel,
+        ruecklastschrift: null,
+        mandatPruefenEmpfohlen: false,
+        mandatWiderrufenZuPruefen: false,
+        mandatSperrGrund: null,
+        mandatStatusVorschlag: null,
+      };
+    }
+
+    if (typeof ziel.datum === "string" && datum < ziel.datum) {
+      return {
+        ok: false,
+        status: 422,
+        code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG,
+        fehler: "Ereignisdatum darf nicht vor dem Rechnungsdatum liegen.",
+      };
+    }
+
+    const alterStatus = ziel.status;
+    ziel.verlauf = Array.isArray(ziel.verlauf) ? ziel.verlauf : [];
+
+    if (typ === "ruecklastschrift" || typ === "widerrufen") {
+      const rTransaktionscode = abgleich.ruecklastschrift?.rTransaktionscode || (typ === "widerrufen" ? "MD01" : "sonstige");
+      const grundcode = zuBasisRuecklastschriftCode(rTransaktionscode);
+      const sperr = mandatSperrMetadaten(rTransaktionscode);
+      const neuerMahnstatus = mahnstatusOhneRueckschritt(ziel.mahnstatus, wunschMahnstatus);
+      const eintrag = {
+        id: neueId("rl"),
+        ereignisId,
+        typ,
+        betragCent: abgleich.ruecklastschrift?.betragCent ?? null,
+        datum,
+        grundcode,
+        rTransaktionscode,
+        gebuehrCent: gebuehrPruefung.wert,
+        hinweis: hinweisRoh,
+        mahnstatus: neuerMahnstatus,
+        mandatWiderrufenZuPruefen: sperr.mandatWiderrufenZuPruefen,
+        mandatSperrGrund: sperr.mandatSperrGrund,
+        mandatStatusVorschlag: sperr.mandatStatusVorschlag,
+        erfasstAm: jetztIso,
+        erfasstVon: urheber,
+      };
+      ziel.status = "ruecklastschrift";
+      ziel.mahnstatus = neuerMahnstatus;
+      ziel.letzteRuecklastschrift = eintrag;
+      ziel.ruecklastschriften = Array.isArray(ziel.ruecklastschriften) ? ziel.ruecklastschriften : [];
+      ziel.ruecklastschriften.unshift(eintrag);
+      ziel.verlauf.push({
+        status: "ruecklastschrift",
+        von: alterStatus,
+        zeit: jetztIso,
+        datum,
+        urheber,
+        ereignisId,
+        typ,
+        grundcode,
+        rTransaktionscode,
+        gebuehrCent: gebuehrPruefung.wert,
+        ...(abgleich.ruecklastschrift?.betragCent !== null && abgleich.ruecklastschrift?.betragCent !== undefined
+          ? { betragCent: abgleich.ruecklastschrift.betragCent }
+          : {}),
+      });
+      ziel.geaendertAm = jetztIso;
+      auditAnhaengen(depot, {
+        aktion: "ruecklastschrift",
+        rechnungId: ziel.id,
+        mandantId: ziel.mandantId,
+        raum: ziel.raum || null,
+        urheber,
+        zeit: jetztIso,
+        details: {
+          ereignisId,
+          typ,
+          grundcode,
+          rTransaktionscode,
+          gebuehrCent: gebuehrPruefung.wert,
+          datum,
+          mahnstatus: neuerMahnstatus,
+          mandatWiderrufenZuPruefen: sperr.mandatWiderrufenZuPruefen,
+          mandatSperrGrund: sperr.mandatSperrGrund,
+          von: alterStatus,
+        },
+      });
+      return {
+        ok: true,
+        status: 200,
+        idempotent: false,
+        aktion: abgleich.aktion,
+        rechnungId: ziel.id,
+        rechnungsNummer: ziel.rechnungsNummer,
+        mandantId: ziel.mandantId,
+        vonStatus: alterStatus,
+        zuStatus: "ruecklastschrift",
+        rechnung: ziel,
+        ruecklastschrift: eintrag,
+        mandatPruefenEmpfohlen: abgleich.mandatPruefenEmpfohlen === true || sperr.mandatWiderrufenZuPruefen,
+        mandatWiderrufenZuPruefen: sperr.mandatWiderrufenZuPruefen,
+        mandatSperrGrund: sperr.mandatSperrGrund,
+        mandatStatusVorschlag: sperr.mandatStatusVorschlag,
+      };
+    }
+
+    if (typ === "bezahlt") {
+      ziel.status = "bezahlt";
+      if (ziel.mahnstatus && ziel.mahnstatus !== "keine") {
+        ziel.mahnstatus = "geklaert";
+      }
+      ziel.verlauf.push({
+        status: "bezahlt",
+        von: alterStatus,
+        zeit: jetztIso,
+        datum,
+        urheber,
+        ereignisId,
+        typ: "bezahlt",
+        ...(normEreignis.betragCent !== undefined && normEreignis.betragCent !== null ? { betragCent: normEreignis.betragCent } : {}),
+      });
+      ziel.geaendertAm = jetztIso;
+      auditAnhaengen(depot, {
+        aktion: "statuswechsel",
+        rechnungId: ziel.id,
+        mandantId: ziel.mandantId,
+        raum: ziel.raum || null,
+        urheber,
+        zeit: jetztIso,
+        details: { ereignisId, typ: "bezahlt", von: alterStatus, zu: "bezahlt", datum },
+      });
+      return {
+        ok: true,
+        status: 200,
+        idempotent: false,
+        aktion: "bezahlt",
+        rechnungId: ziel.id,
+        rechnungsNummer: ziel.rechnungsNummer,
+        mandantId: ziel.mandantId,
+        vonStatus: alterStatus,
+        zuStatus: "bezahlt",
+        rechnung: ziel,
+        ruecklastschrift: null,
+        mandatPruefenEmpfohlen: false,
+        mandatWiderrufenZuPruefen: false,
+        mandatSperrGrund: null,
+        mandatStatusVorschlag: null,
+      };
+    }
+
+    // typ === "fehlgeschlagen"
+    const neuerMahnstatus = mahnstatusOhneRueckschritt(ziel.mahnstatus, "hinweis_entwurf");
+    ziel.status = "ueberfaellig";
+    ziel.mahnstatus = neuerMahnstatus;
+    ziel.verlauf.push({
+      status: "ueberfaellig",
+      von: alterStatus,
+      zeit: jetztIso,
+      datum,
+      urheber,
+      ereignisId,
+      typ: "fehlgeschlagen",
+    });
+    ziel.geaendertAm = jetztIso;
+    auditAnhaengen(depot, {
+      aktion: "statuswechsel",
+      rechnungId: ziel.id,
+      mandantId: ziel.mandantId,
+      raum: ziel.raum || null,
+      urheber,
+      zeit: jetztIso,
+      details: { ereignisId, typ: "fehlgeschlagen", von: alterStatus, zu: "ueberfaellig", datum, mahnstatus: neuerMahnstatus },
+    });
+    return {
+      ok: true,
+      status: 200,
+      idempotent: false,
+      aktion: "fehlgeschlagen",
+      rechnungId: ziel.id,
+      rechnungsNummer: ziel.rechnungsNummer,
+      mandantId: ziel.mandantId,
+      vonStatus: alterStatus,
+      zuStatus: "ueberfaellig",
+      rechnung: ziel,
+      ruecklastschrift: null,
+      mandatPruefenEmpfohlen: false,
+      mandatWiderrufenZuPruefen: false,
+      mandatSperrGrund: null,
+      mandatStatusVorschlag: null,
+    };
+  });
 }
 
 function verzugUebersichtBauen(rechnungen, heute, kulanzTage) {
@@ -937,9 +1333,23 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       if (!id) return jsonAntwort({ fehler: "Rechnungs-ID fehlt." }, 400);
       const datum = r.daten.datum ? String(r.daten.datum).trim() : betriebstag(jetztIso);
       if (!datumGueltig(datum)) return jsonAntwort({ fehler: "Datum muss JJJJ-MM-TT sein." }, 422);
-      const grundcode = r.daten.grundcode;
-      if (!RUECKLASTSCHRIFT_CODES.includes(grundcode)) {
-        return jsonAntwort({ fehler: `Ungültiger Rücklastschrift-Grundcode. Erlaubt: ${RUECKLASTSCHRIFT_CODES.join(", ")}.` }, 422);
+      const rawGrundcode = r.daten.grundcode;
+      if (typeof rawGrundcode !== "string" || !SEPA_R_CODE_SET.has(rawGrundcode)) {
+        return jsonAntwort({ fehler: `Ungültiger Rücklastschrift-Grundcode. Erlaubt: ${SEPA_R_CODES.join(", ")}.` }, 422);
+      }
+      const rTransaktionscode = rawGrundcode;
+      const grundcode = zuBasisRuecklastschriftCode(rTransaktionscode);
+      const gebuehrPruefung = gebuehrCentPruefen(r.daten.gebuehrCent);
+      if (!gebuehrPruefung.ok) {
+        return jsonAntwort({ fehler: "gebuehrCent muss eine nicht-negative ganze Zahl (Cent) sein." }, 422);
+      }
+      let ereignisId = null;
+      if (r.daten.ereignisId !== undefined && r.daten.ereignisId !== null && String(r.daten.ereignisId).trim() !== "") {
+        const eid = typeof r.daten.ereignisId === "string" ? r.daten.ereignisId.trim() : "";
+        if (!EREIGNIS_ID_RE.test(eid) || enthaeltKlartextIban(eid)) {
+          return jsonAntwort({ fehler: "ereignisId ist ungültig." }, 422);
+        }
+        ereignisId = eid;
       }
       const hinweis = r.daten.hinweis !== undefined && r.daten.hinweis !== null && String(r.daten.hinweis).trim() !== ""
         ? textSauber(String(r.daten.hinweis), 500)
@@ -949,12 +1359,29 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       if (!MAHNSTATUS.includes(mahnstatus)) {
         return jsonAntwort({ fehler: `Ungültiger Mahnstatus. Erlaubt: ${MAHNSTATUS.join(", ")}.` }, 422);
       }
+      const sperr = mandatSperrMetadaten(rTransaktionscode);
 
       const erg = await zahlungAendern(store, (depot) => {
         const ziel = depot.rechnungen.find((x) => x.id === id);
         if (!ziel) return { ok: false, status: 404, fehler: "Rechnung nicht gefunden." };
         if (!eintragErlaubtQa(ziel)) {
           return { ok: false, status: 403, fehler: "Zugriff auf fremden Mandanten nicht erlaubt." };
+        }
+        if (ereignisId) {
+          for (const inv of depot.rechnungen) {
+            if (inv.mandantId !== ziel.mandantId) continue;
+            const vorhanden = Array.isArray(inv.ruecklastschriften)
+              ? inv.ruecklastschriften.find((x) => istObjekt(x) && x.ereignisId === ereignisId)
+              : null;
+            if (!vorhanden) continue;
+            if (inv.id !== ziel.id
+              || (vorhanden.rTransaktionscode || vorhanden.grundcode) !== rTransaktionscode
+              || vorhanden.datum !== datum
+              || (Number.isSafeInteger(vorhanden.gebuehrCent) ? vorhanden.gebuehrCent : 0) !== gebuehrPruefung.wert) {
+              return { ok: false, status: 409, code: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, fehler: "ereignisId wurde bereits mit abweichenden Daten verbucht." };
+            }
+            return { ok: true, status: 200, idempotent: true, rechnung: ziel, ruecklastschrift: vorhanden };
+          }
         }
         if (!statusUebergangErlaubt(ziel.status, "ruecklastschrift")) {
           return {
@@ -970,23 +1397,40 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
             fehler: "Rücklastschrift-Datum darf nicht vor dem Rechnungsdatum liegen.",
           };
         }
+        const neuerMahnstatus = mahnstatusOhneRueckschritt(ziel.mahnstatus, mahnstatus);
         const eintrag = {
           id: neueId("rl"),
+          ...(ereignisId ? { ereignisId } : {}),
           datum,
           grundcode,
+          rTransaktionscode,
+          gebuehrCent: gebuehrPruefung.wert,
           hinweis,
-          mahnstatus,
+          mahnstatus: neuerMahnstatus,
+          mandatWiderrufenZuPruefen: sperr.mandatWiderrufenZuPruefen,
+          mandatSperrGrund: sperr.mandatSperrGrund,
+          mandatStatusVorschlag: sperr.mandatStatusVorschlag,
           erfasstAm: jetztIso,
           erfasstVon: urheber,
         };
         const alterStatus = ziel.status;
         ziel.status = "ruecklastschrift";
-        ziel.mahnstatus = mahnstatus;
+        ziel.mahnstatus = neuerMahnstatus;
         ziel.letzteRuecklastschrift = eintrag;
         ziel.ruecklastschriften = Array.isArray(ziel.ruecklastschriften) ? ziel.ruecklastschriften : [];
         ziel.ruecklastschriften.unshift(eintrag);
         ziel.verlauf = Array.isArray(ziel.verlauf) ? ziel.verlauf : [];
-        ziel.verlauf.push({ status: "ruecklastschrift", von: alterStatus, zeit: jetztIso, urheber, grundcode });
+        ziel.verlauf.push({
+          status: "ruecklastschrift",
+          von: alterStatus,
+          zeit: jetztIso,
+          datum,
+          urheber,
+          ...(ereignisId ? { ereignisId } : {}),
+          grundcode,
+          rTransaktionscode,
+          gebuehrCent: gebuehrPruefung.wert,
+        });
         ziel.geaendertAm = jetztIso;
         auditAnhaengen(depot, {
           aktion: "ruecklastschrift",
@@ -995,7 +1439,17 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
           raum: ziel.raum || null,
           urheber,
           zeit: jetztIso,
-          details: { grundcode, datum, mahnstatus, von: alterStatus },
+          details: {
+            ...(ereignisId ? { ereignisId } : {}),
+            grundcode,
+            rTransaktionscode,
+            gebuehrCent: gebuehrPruefung.wert,
+            datum,
+            mahnstatus: neuerMahnstatus,
+            mandatWiderrufenZuPruefen: sperr.mandatWiderrufenZuPruefen,
+            mandatSperrGrund: sperr.mandatSperrGrund,
+            von: alterStatus,
+          },
         });
         return { ok: true, status: 200, rechnung: ziel, ruecklastschrift: eintrag };
       });

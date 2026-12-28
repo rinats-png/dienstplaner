@@ -26,9 +26,11 @@
    ========================================================================== */
 
 import { createHash } from "node:crypto";
+import { getStore } from "../lib/ablage.mjs";
 import {
   webhookSignaturPruefen,
   erzeugePspHttpAdapter,
+  pspAdapterAusUmgebung,
 } from "../lib/zahlungs-http-transport.mjs";
 import {
   LIVE_ZAHLUNG_FREIGEGEBEN,
@@ -39,6 +41,7 @@ import {
   aliasFeldAufloesen,
   auditDetailsBereinigen,
 } from "../lib/zahlungsadapter.mjs";
+import { ruecklastschriftAusBankEreignisBuchen } from "./zahlungsstatus.mjs";
 import { zuTief } from "../lib/rumpftiefe.mjs";
 import { bremse, kennung, zuVielAntwort } from "../lib/schutz.mjs";
 
@@ -50,6 +53,8 @@ export const PSP_WEBHOOK_ZEITSTEMPEL_KOPF = "x-centric-psp-zeitstempel";
 export const PSP_WEBHOOK_GEHEIMNIS_MIN = 24;
 export const PSP_IDEMPOTENZ_MAX = 10_000;
 export const PSP_IDEMPOTENZ_TTL_MS = 24 * 60 * 60 * 1000;
+export const PSP_IDEMPOTENZ_LEASE_MS = 60 * 1000;
+export const PSP_IDEMPOTENZ_PRAEFIX = "psp:idempotenz:";
 
 const EREIGNIS_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 const FELD_ID_RE = /^[A-Za-z0-9._:-]{1,120}$/;
@@ -152,6 +157,119 @@ export function erzeugeIdempotenzSpeicher(opt = {}) {
 const STANDARD_IDEMPOTENZ = erzeugeIdempotenzSpeicher();
 /** @type {Set<string>} */
 const STANDARD_IN_ARBEIT = new Set();
+
+function idempotenzDateischluessel(id) {
+  return `${PSP_IDEMPOTENZ_PRAEFIX}${createHash("sha256").update(String(id)).digest("hex")}`;
+}
+
+/**
+ * Persistenter, store-gestützter Idempotenzspeicher mit atomarer In-Flight-Lease
+ * (über `store.setJSONWennNeu`, kompatibel mit `ablage.mjs`) gegen Replay,
+ * Mehrfachbuchung nach Neustart und gleichzeitige Doppelzustellungen.
+ * @param {any} store
+ * @param {{ ttlMs?: number, leaseMs?: number }} [opt]
+ */
+export function erzeugePersistenterIdempotenzSpeicher(store, opt = {}) {
+  if (!store || typeof store.get !== "function" || typeof store.setJSON !== "function") {
+    throw new Error("Persistenter Idempotenzspeicher benötigt einen gültigen Store.");
+  }
+  const ttlMs = Number.isInteger(opt.ttlMs) && opt.ttlMs >= 1000
+    ? opt.ttlMs
+    : PSP_IDEMPOTENZ_TTL_MS;
+  const leaseMs = Number.isInteger(opt.leaseMs) && opt.leaseMs >= 1000
+    ? opt.leaseMs
+    : PSP_IDEMPOTENZ_LEASE_MS;
+  const hatAtomar = typeof store.setJSONWennNeu === "function";
+  const hatDelete = typeof store.delete === "function";
+
+  async function lesen(id) {
+    const roh = await store.get(idempotenzDateischluessel(id), { type: "json" });
+    return roh && typeof roh === "object" && !Array.isArray(roh) ? roh : null;
+  }
+
+  async function beanspruchen(id, signatur = null, jetztMs = Date.now()) {
+    const k = idempotenzDateischluessel(id);
+    const leaseDaten = {
+      zustand: "in_arbeit",
+      signatur,
+      leaseBisMs: jetztMs + leaseMs,
+      ablaufMs: jetztMs + ttlMs,
+    };
+    if (hatAtomar) {
+      const angelegt = await store.setJSONWennNeu(k, leaseDaten);
+      if (angelegt) return { status: "beansprucht" };
+    }
+    const alt = await lesen(id);
+    if (!alt || !Number.isFinite(alt.ablaufMs) || alt.ablaufMs <= jetztMs) {
+      if (hatAtomar && hatDelete && alt) {
+        await store.delete(k).catch(() => {});
+        const neu = await store.setJSONWennNeu(k, leaseDaten);
+        return { status: neu ? "beansprucht" : "in_arbeit" };
+      }
+      await store.setJSON(k, leaseDaten);
+      return { status: "beansprucht" };
+    }
+    if (alt.zustand === "erledigt") {
+      if (alt.signatur !== null && alt.signatur !== undefined && signatur !== null && alt.signatur !== signatur) {
+        return { status: "konflikt" };
+      }
+      return { status: "identisch" };
+    }
+    if (alt.zustand === "in_arbeit") {
+      if (Number.isFinite(alt.leaseBisMs) && alt.leaseBisMs > jetztMs) {
+        return { status: "in_arbeit" };
+      }
+      await store.setJSON(k, leaseDaten);
+      return { status: "beansprucht" };
+    }
+    await store.setJSON(k, leaseDaten);
+    return { status: "beansprucht" };
+  }
+
+  async function abschliessen(id, signatur = null, jetztMs = Date.now()) {
+    await store.setJSON(idempotenzDateischluessel(id), {
+      zustand: "erledigt",
+      signatur,
+      ablaufMs: jetztMs + ttlMs,
+    });
+  }
+
+  async function freigeben(id) {
+    if (hatDelete) {
+      await store.delete(idempotenzDateischluessel(id)).catch(() => {});
+      return;
+    }
+    await store.setJSON(idempotenzDateischluessel(id), {
+      zustand: "frei",
+      signatur: null,
+      ablaufMs: 0,
+    });
+  }
+
+  return Object.freeze({
+    persistent: true,
+    async hat(id, jetztMs = Date.now()) {
+      const alt = await lesen(id);
+      return Boolean(alt && alt.zustand === "erledigt" && alt.ablaufMs > jetztMs);
+    },
+    async abgleichen(id, signatur, jetztMs = Date.now()) {
+      const alt = await lesen(id);
+      if (!alt || !Number.isFinite(alt.ablaufMs) || alt.ablaufMs <= jetztMs || alt.zustand !== "erledigt") {
+        return "unbekannt";
+      }
+      if (alt.signatur !== null && alt.signatur !== undefined && signatur !== null && alt.signatur !== signatur) {
+        return "konflikt";
+      }
+      return "identisch";
+    },
+    async merken(id, jetztMs = Date.now(), signatur = null) {
+      await abschliessen(id, signatur, jetztMs);
+    },
+    beanspruchen,
+    abschliessen,
+    freigeben,
+  });
+}
 
 function antwortJson(daten, status, zusatzKoepfe = {}) {
   return new Response(JSON.stringify(daten), {
@@ -381,6 +499,7 @@ function protokolliere(auditFn, geheimnis, eintrag) {
  * @param {Request} req
  * @param {{
  *   env?: NodeJS.ProcessEnv | Record<string, string | undefined>,
+ *   store?: any,
  *   aktiv?: boolean,
  *   geheimnis?: string,
  *   jetztSek?: number | (() => number),
@@ -388,7 +507,7 @@ function protokolliere(auditFn, geheimnis, eintrag) {
  *   maxBytes?: number,
  *   adapter?: ReturnType<typeof erzeugePspHttpAdapter>,
  *   abgleichFn?: (e: { ereignis: Record<string, any>, ergebnis: Record<string, any> }) => Promise<Record<string, any>> | Record<string, any>,
- *   idempotenzSpeicher?: ReturnType<typeof erzeugeIdempotenzSpeicher>,
+ *   idempotenzSpeicher?: ReturnType<typeof erzeugeIdempotenzSpeicher> | ReturnType<typeof erzeugePersistenterIdempotenzSpeicher>,
  *   inArbeit?: Set<string>,
  *   audit?: (e: Record<string, any>) => void,
  * }} [opt]
@@ -487,60 +606,131 @@ export async function pspWebhookBehandeln(req, opt = {}) {
   const idempotenzSchluessel = ereignis.mandantId
     ? JSON.stringify([ereignis.mandantId, ereignis.ereignisId])
     : ereignis.ereignisId;
-  const idempotenz = opt.idempotenzSpeicher || STANDARD_IDEMPOTENZ;
+  const store = opt.store || null;
+  const idempotenz = opt.idempotenzSpeicher
+    || (store ? erzeugePersistenterIdempotenzSpeicher(store) : STANDARD_IDEMPOTENZ);
   const inArbeit = opt.inArbeit || STANDARD_IN_ARBEIT;
   const jetztMs = Math.round(jetztSek * 1000);
+  const nutztPersistenteLease = typeof idempotenz.beanspruchen === "function";
 
-  const idemStatus = typeof idempotenz.abgleichen === "function"
-    ? idempotenz.abgleichen(idempotenzSchluessel, ereignisSignatur, jetztMs)
-    : (idempotenz.hat(idempotenzSchluessel, jetztMs) ? "identisch" : "unbekannt");
+  let leaseGehalten = false;
+  let commitErfolgt = false;
 
-  if (idemStatus === "konflikt") {
-    protokolliere(auditFn, geheimnisSauber, {
-      bereich: "psp_webhook",
-      status: 409,
-      code: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT,
-      ereignisId: ereignis.ereignisId,
-      typ: ereignis.typ,
-    });
-    return fehlerAntwort(409, ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, "ereignisId wurde bereits mit abweichendem Inhalt verarbeitet.");
-  }
+  if (nutztPersistenteLease) {
+    let claim;
+    try {
+      claim = await idempotenz.beanspruchen(idempotenzSchluessel, ereignisSignatur, jetztMs);
+    } catch {
+      protokolliere(auditFn, geheimnisSauber, {
+        bereich: "psp_webhook",
+        status: 503,
+        code: "IDEMPOTENZ_NICHT_VERFUEGBAR",
+        ereignisId: ereignis.ereignisId,
+        typ: ereignis.typ,
+      });
+      return fehlerAntwort(503, "IDEMPOTENZ_NICHT_VERFUEGBAR", "Idempotenzspeicher ist derzeit nicht verfügbar.");
+    }
+    if (claim.status === "konflikt") {
+      protokolliere(auditFn, geheimnisSauber, {
+        bereich: "psp_webhook",
+        status: 409,
+        code: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT,
+        ereignisId: ereignis.ereignisId,
+        typ: ereignis.typ,
+      });
+      return fehlerAntwort(409, ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, "ereignisId wurde bereits mit abweichendem Inhalt verarbeitet.");
+    }
+    if (claim.status === "identisch") {
+      protokolliere(auditFn, geheimnisSauber, {
+        bereich: "psp_webhook",
+        status: 200,
+        code: "EREIGNIS_BEREITS_VERARBEITET",
+        ereignisId: ereignis.ereignisId,
+        typ: ereignis.typ,
+        duplikat: true,
+      });
+      return antwortJson({
+        ok: true,
+        duplikat: true,
+        verarbeitet: false,
+        ereignisId: ereignis.ereignisId,
+        typ: ereignis.typ,
+        code: "EREIGNIS_BEREITS_VERARBEITET",
+        liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
+        buchungAktiv: BUCHUNG_AKTIV,
+      }, 200);
+    }
+    if (claim.status === "in_arbeit") {
+      protokolliere(auditFn, geheimnisSauber, {
+        bereich: "psp_webhook",
+        status: 409,
+        code: "EREIGNIS_IN_BEARBEITUNG",
+        ereignisId: ereignis.ereignisId,
+        typ: ereignis.typ,
+      });
+      return fehlerAntwort(409, "EREIGNIS_IN_BEARBEITUNG", "Ereignis wird bereits verarbeitet.");
+    }
+    leaseGehalten = true;
+  } else {
+    const idemStatus = typeof idempotenz.abgleichen === "function"
+      ? await idempotenz.abgleichen(idempotenzSchluessel, ereignisSignatur, jetztMs)
+      : ((await idempotenz.hat(idempotenzSchluessel, jetztMs)) ? "identisch" : "unbekannt");
 
-  if (idemStatus === "identisch") {
-    protokolliere(auditFn, geheimnisSauber, {
-      bereich: "psp_webhook",
-      status: 200,
-      code: "EREIGNIS_BEREITS_VERARBEITET",
-      ereignisId: ereignis.ereignisId,
-      typ: ereignis.typ,
-      duplikat: true,
-    });
-    return antwortJson({
-      ok: true,
-      duplikat: true,
-      verarbeitet: false,
-      ereignisId: ereignis.ereignisId,
-      typ: ereignis.typ,
-      code: "EREIGNIS_BEREITS_VERARBEITET",
-      liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-      buchungAktiv: BUCHUNG_AKTIV,
-    }, 200);
-  }
+    if (idemStatus === "konflikt") {
+      protokolliere(auditFn, geheimnisSauber, {
+        bereich: "psp_webhook",
+        status: 409,
+        code: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT,
+        ereignisId: ereignis.ereignisId,
+        typ: ereignis.typ,
+      });
+      return fehlerAntwort(409, ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, "ereignisId wurde bereits mit abweichendem Inhalt verarbeitet.");
+    }
 
-  if (inArbeit.has(idempotenzSchluessel)) {
-    protokolliere(auditFn, geheimnisSauber, {
-      bereich: "psp_webhook",
-      status: 409,
-      code: "EREIGNIS_IN_BEARBEITUNG",
-      ereignisId: ereignis.ereignisId,
-      typ: ereignis.typ,
-    });
-    return fehlerAntwort(409, "EREIGNIS_IN_BEARBEITUNG", "Ereignis wird bereits verarbeitet.");
+    if (idemStatus === "identisch") {
+      protokolliere(auditFn, geheimnisSauber, {
+        bereich: "psp_webhook",
+        status: 200,
+        code: "EREIGNIS_BEREITS_VERARBEITET",
+        ereignisId: ereignis.ereignisId,
+        typ: ereignis.typ,
+        duplikat: true,
+      });
+      return antwortJson({
+        ok: true,
+        duplikat: true,
+        verarbeitet: false,
+        ereignisId: ereignis.ereignisId,
+        typ: ereignis.typ,
+        code: "EREIGNIS_BEREITS_VERARBEITET",
+        liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
+        buchungAktiv: BUCHUNG_AKTIV,
+      }, 200);
+    }
+
+    if (inArbeit.has(idempotenzSchluessel)) {
+      protokolliere(auditFn, geheimnisSauber, {
+        bereich: "psp_webhook",
+        status: 409,
+        code: "EREIGNIS_IN_BEARBEITUNG",
+        ereignisId: ereignis.ereignisId,
+        typ: ereignis.typ,
+      });
+      return fehlerAntwort(409, "EREIGNIS_IN_BEARBEITUNG", "Ereignis wird bereits verarbeitet.");
+    }
   }
 
   inArbeit.add(idempotenzSchluessel);
+  const idempotenzAbschliessen = async () => {
+    if (nutztPersistenteLease && typeof idempotenz.abschliessen === "function") {
+      await idempotenz.abschliessen(idempotenzSchluessel, ereignisSignatur, jetztMs);
+    } else {
+      await idempotenz.merken(idempotenzSchluessel, jetztMs, ereignisSignatur);
+    }
+    commitErfolgt = true;
+  };
   try {
-    // Standardadapter ist absichtlich ohne basisUrl/apiSchluessel/fetchFn: 0 Netzaufrufe, LIVE_GESPERRT.
+    // Standardadapter liest bei gesetztem Store/Umgebung über pspAdapterAusUmgebung; bleibt fail-closed LIVE_GESPERRT.
     const adapter = opt.adapter || erzeugePspHttpAdapter({ anbieterId: "psp-webhook-inaktiv" });
     const ergebnis = await adapter.ereignisVerarbeiten(geheimnisEntfernen(ereignis, geheimnisSauber));
 
@@ -583,7 +773,7 @@ export async function pspWebhookBehandeln(req, opt = {}) {
           abgleichStatus === 503 ? "Abgleich konnte derzeit nicht durchgeführt werden." : "Ereignis konnte fachlich nicht abgeglichen werden.",
         );
       }
-      idempotenz.merken(idempotenzSchluessel, jetztMs, ereignisSignatur);
+      await idempotenzAbschliessen();
       const quelleMeta = ergebnis.daten && typeof ergebnis.daten === "object" ? ergebnis.daten : ergebnis;
       const zusatzMeta = {};
       if (typeof quelleMeta.mandatPruefenEmpfohlen === "boolean" || (abgleichRoh && typeof abgleichRoh.mandatPruefenEmpfohlen === "boolean")) {
@@ -604,6 +794,8 @@ export async function pspWebhookBehandeln(req, opt = {}) {
           ...(typeof abgleichRoh.aktion === "string" ? { aktion: abgleichRoh.aktion } : {}),
           ...(typeof abgleichRoh.zuStatus === "string" ? { zuStatus: abgleichRoh.zuStatus } : {}),
           ...(typeof abgleichRoh.idempotent === "boolean" ? { idempotent: abgleichRoh.idempotent } : {}),
+          ...(typeof abgleichRoh.mandatWiderrufenZuPruefen === "boolean" ? { mandatWiderrufenZuPruefen: abgleichRoh.mandatWiderrufenZuPruefen } : {}),
+          ...(typeof abgleichRoh.mandatSperrGrund === "string" ? { mandatSperrGrund: abgleichRoh.mandatSperrGrund } : {}),
         };
       }
       protokolliere(auditFn, geheimnisSauber, {
@@ -629,7 +821,7 @@ export async function pspWebhookBehandeln(req, opt = {}) {
     }
 
     if (ergebnis && ergebnis.code === ADAPTER_FEHLERCODES.LIVE_GESPERRT) {
-      idempotenz.merken(idempotenzSchluessel, jetztMs, ereignisSignatur);
+      await idempotenzAbschliessen();
       protokolliere(auditFn, geheimnisSauber, {
         bereich: "psp_webhook",
         status: 202,
@@ -693,13 +885,28 @@ export async function pspWebhookBehandeln(req, opt = {}) {
     });
     return fehlerAntwort(500, "WEBHOOK_FEHLER", "Interner Fehler bei der Webhook-Verarbeitung.");
   } finally {
+    if (leaseGehalten && !commitErfolgt && typeof idempotenz.freigeben === "function") {
+      await idempotenz.freigeben(idempotenzSchluessel).catch(() => {});
+    }
     inArbeit.delete(idempotenzSchluessel);
   }
 }
 
 /** @param {Request} req */
 export default function pspWebhookDefault(req) {
-  return pspWebhookBehandeln(req);
+  if (!pspWebhookAktiv(process.env)) {
+    return Promise.resolve(fehlerAntwort(404, "NICHT_AKTIV", "Nicht gefunden."));
+  }
+  const store = getStore({ name: "centric", consistency: "strong" });
+  const { adapter } = pspAdapterAusUmgebung(process.env);
+  return pspWebhookBehandeln(req, {
+    env: process.env,
+    store,
+    adapter,
+    abgleichFn: ({ ereignis }) => ruecklastschriftAusBankEreignisBuchen(store, ereignis, {
+      urheber: "psp-webhook",
+    }),
+  });
 }
 
 export const config = {
