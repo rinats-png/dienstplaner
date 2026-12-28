@@ -19,6 +19,7 @@
 
 import { createHash } from "node:crypto";
 import { heuteBerlin } from "./zeiterfassung.mjs";
+import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import {
   AKTUELLE_PREISVERSION,
   FREIMONATE_VARIANTEN,
@@ -27,6 +28,7 @@ import {
   aktivePreisversionId,
   datumGueltig,
   istPrioritySupportId,
+  neukundenStatusBestimmen,
   normalisiereTarifSchluessel,
   overrideImZeitraum,
   preisCacheAktualisieren,
@@ -289,7 +291,7 @@ export const VERBOTENE_SNAPSHOT_SCHLUESSEL = new Set([
   "sondervertraege", "entwuerfe", "marge", "modellKosten",
   "entfernteOeffentlicheAngebote", "kundenOverride", "interneNotiz",
   "begruendung", "kostenloseTage", "mandantId", "mandanten", "raum",
-  "override", "preisgestaltung", "rabattProzent", "sonderrabattProzent", "zusatzrabattProzent", "zusatzrabattGueltigBis",
+  "override", "preisgestaltung", "rabattProzent", "sonderrabattProzent", "zusatzrabattProzent", "zusatzrabattGueltigBis", "istNeukunde",
 ]);
 const VERBOTENE_ANGEBOT_BEGRIFFE = [
   "erweiterter_api_zugang",
@@ -1258,7 +1260,7 @@ export function oeffentlichenSnapshotErstellen(versionDaten) {
 /**
  * Erstellt die verbindliche Auswirkungsübersicht vor einer Veröffentlichung (§ 26).
  */
-export async function auswirkungsUebersicht(store, versionId, { mandanten = [] } = {}) {
+export async function auswirkungsUebersicht(store, versionId, { mandanten = [], stichtag } = {}) {
   const versionen = (await store.get(PREISVERWALTUNG_VERSIONEN_KEY, { type: "json" })) || {};
   const ziel = Object.hasOwn(versionen, versionId) ? versionen[versionId].daten : (Object.hasOwn(PREISVERSIONEN, versionId) ? PREISVERSIONEN[versionId] : null);
   if (!ziel) throw new Error(`Unbekannte Preisversion: ${versionId}`);
@@ -1315,9 +1317,16 @@ export async function auswirkungsUebersicht(store, versionId, { mandanten = [] }
 
   let unveraenderteSondervertraege = 0;
   let potenziellBetroffeneBestandskunden = 0;
+  let neukundenAnzahl = 0;
+  let bestandskundenAnzahl = 0;
+  let altbestandAbgeleitetAnzahl = 0;
   let umsatzAuswirkungMonatEuro = 0;
   for (const m of Array.isArray(mandanten) ? mandanten : []) {
     if (!m || typeof m !== "object") continue;
+    const nk = neukundenStatusBestimmen(m.mandant || m, stichtag);
+    if (nk.istNeukunde) neukundenAnzahl++;
+    else bestandskundenAnzahl++;
+    if (nk.altbestand) altbestandAbgeleitetAnzahl++;
     if (m.sondervertrag || m.override) {
       unveraenderteSondervertraege++;
       continue;
@@ -1335,11 +1344,102 @@ export async function auswirkungsUebersicht(store, versionId, { mandanten = [] }
     betroffeneProdukte: vergleiche.map((v) => v.produkt),
     vergleiche,
     betroffeneNeukunden: "alle künftigen Neukunden ab Gültigkeitsdatum",
+    neukundenAnzahl,
+    bestandskundenAnzahl,
+    altbestandAbgeleitetAnzahl,
     potenziellBetroffeneBestandskunden,
     unveraenderteSondervertraege,
     umsatzAuswirkungMonatEuro,
     hinweis: "Keine automatische Änderung bestehender Verträge.",
   };
+}
+
+/**
+ * Persistiert `mandant.istNeukunde` (strikt boolean, Betreiber-only + frischer 2FA-Code,
+ * atomar unter Raumsperre + SHA-256-Audit-Kette; Rollback von `kern:<raum>` bei Audit-Fehler).
+ */
+export async function mandantNeukundeSetzen(store, {
+  raum,
+  mandantId,
+  istNeukunde,
+  begruendung = "",
+  sitzung,
+  jetzt = new Date().toISOString(),
+  stichtag,
+  zweifaktorCode,
+  k = "preisverwaltung-neukunde",
+  faktorPruefFn = null,
+}) {
+  if (!sitzung || sitzung.rolle !== "betreiber") {
+    return { ok: false, status: 403, code: "FORBIDDEN", fehler: "Nur Betreiber dürfen den Neukundenstatus ändern." };
+  }
+  if (typeof istNeukunde !== "boolean") {
+    return { ok: false, status: 422, code: "NEUKUNDE_UNGUELTIG", fehler: "istNeukunde muss ein Wahrheitswert (boolean) sein." };
+  }
+  if (!SCHLUESSEL_TEIL.test(String(raum || "")) || !SCHLUESSEL_TEIL.test(String(mandantId || ""))
+    || String(raum).includes("..") || String(mandantId).includes("..") || raum === "." || mandantId === ".") {
+    return { ok: false, status: 422, code: "ANGABE_UNGUELTIG", fehler: "Ungültiger Raum oder mandantId." };
+  }
+  const pruefer = typeof faktorPruefFn === "function"
+    ? faktorPruefFn
+    : (await import("./betreiber-zweifaktor.mjs")).betreiberFaktorFrisch;
+  const faktor = await pruefer({ store, k, sitzung, code: zweifaktorCode });
+  if (faktor && faktor.antwort) {
+    return { ok: false, status: faktor.antwort.status, code: "ZWEIFAKTOR_ERFORDERLICH", antwort: faktor.antwort };
+  }
+
+  return unterRaumsperre(raum, async () => {
+    const gelesen = await bestandLesenStreng(store, raum);
+    if (!gelesen || !gelesen.bestand || !Array.isArray(gelesen.bestand.mandanten)) {
+      return { ok: false, status: 404, code: "RAUM_NICHT_GEFUNDEN", fehler: "Mandantenraum nicht gefunden." };
+    }
+    const idx = gelesen.bestand.mandanten.findIndex((m) => m && typeof m === "object" && m.id === mandantId);
+    if (idx < 0) {
+      return { ok: false, status: 404, code: "MANDANT_NICHT_GEFUNDEN", fehler: "Mandant nicht gefunden." };
+    }
+    const globalHistRoh = await store.get(PREISVERWALTUNG_HISTORIE_KEY, { type: "json" });
+    if (globalHistRoh !== null && globalHistRoh !== undefined) {
+      const globalCheck = preisverwaltungHistoriePruefen(globalHistRoh);
+      if (!globalCheck.ok) {
+        throw new Error(
+          globalCheck.fehlerIndex === -1
+            ? "Audit-Kette ist beschädigt (fail-closed)."
+            : `Audit-Kette ist beschädigt an Eintrag ${globalCheck.fehlerIndex} (fail-closed).`,
+        );
+      }
+    }
+    const vorherMandant = gelesen.bestand.mandanten[idx];
+    const vorherWert = typeof vorherMandant.istNeukunde === "boolean" ? vorherMandant.istNeukunde : null;
+    const aktualisiertMandant = { ...vorherMandant, istNeukunde };
+    const neuBestand = {
+      ...gelesen.bestand,
+      mandanten: gelesen.bestand.mandanten.map((m, i) => (i === idx ? aktualisiertMandant : m)),
+    };
+    const akteur = betreiberAkteurHash(sitzung);
+    const geschrieben = await bestandSchreiben(store, raum, neuBestand, { erwarteterStand: gelesen.stand, durch: akteur });
+    if (!geschrieben || geschrieben.ok === false) {
+      return { ok: false, status: 409, code: "STAND_KONFLIKT", fehler: "Bestand wurde parallel geändert; bitte erneut versuchen." };
+    }
+    try {
+      await historieAnhaengen(
+        store,
+        "mandant_neukunde_gesetzt",
+        { raum, mandantId, vorher: vorherWert, istNeukunde, begruendung: String(begruendung || "").slice(0, 200), bearbeiter: akteur },
+        jetzt,
+      );
+    } catch (err) {
+      await bestandSchreiben(store, raum, gelesen.bestand, { erwarteterStand: geschrieben.stand, durch: akteur }).catch(() => {});
+      throw err;
+    }
+    return {
+      ok: true,
+      raum,
+      mandantId,
+      istNeukunde,
+      neukundenStatus: neukundenStatusBestimmen(aktualisiertMandant, stichtag),
+      aktualisiertAm: String(jetzt),
+    };
+  });
 }
 
 /**
