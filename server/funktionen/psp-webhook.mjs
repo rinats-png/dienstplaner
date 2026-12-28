@@ -169,6 +169,19 @@ function idempotenzSperrSchluessel(dateischluessel) {
   return `@psp-idempotenz:${dateischluessel}`;
 }
 
+/** @type {Map<string, { bereinigtZuletztMs: number, sweepZeiger: number }>} */
+const SWEEP_ZUSTAENDE = new Map();
+
+function sweepZustandFuer() {
+  const schluessel = `centric::${process.env.CENTRIC_DATEN || "/data"}`;
+  let zustand = SWEEP_ZUSTAENDE.get(schluessel);
+  if (!zustand) {
+    zustand = { bereinigtZuletztMs: 0, sweepZeiger: 0 };
+    SWEEP_ZUSTAENDE.set(schluessel, zustand);
+  }
+  return zustand;
+}
+
 /**
  * Persistenter, store-gestützter Idempotenzspeicher mit atomarer In-Flight-Lease
  * (über `store.setJSONWennNeu` + `unterRaumsperre` + per-Claim-`leaseToken`)
@@ -196,8 +209,7 @@ export function erzeugePersistenterIdempotenzSpeicher(store, opt = {}) {
   const hatAtomar = typeof store.setJSONWennNeu === "function";
   const hatDelete = typeof store.delete === "function";
   const hatList = typeof store.list === "function";
-  let bereinigtZuletztMs = 0;
-  let sweepZeiger = 0;
+  const sweepZustand = sweepZustandFuer();
 
   async function lesenNachKey(k) {
     const roh = await store.get(k, { type: "json" });
@@ -226,7 +238,7 @@ export function erzeugePersistenterIdempotenzSpeicher(store, opt = {}) {
       .map((b) => (b && typeof b.key === "string" ? b.key : ""))
       .filter((key) => key.startsWith(PSP_IDEMPOTENZ_PRAEFIX));
     if (!kandidaten.length) return 0;
-    const start = sweepZeiger % kandidaten.length;
+    const start = sweepZustand.sweepZeiger % kandidaten.length;
     const anzahl = Math.min(limit, kandidaten.length);
     let geloescht = 0;
     for (let i = 0; i < anzahl; i += 1) {
@@ -245,13 +257,14 @@ export function erzeugePersistenterIdempotenzSpeicher(store, opt = {}) {
         // Einzelner Lesefehler darf den restlichen Sweep nicht abbrechen.
       }
     }
-    sweepZeiger = (start + anzahl) % kandidaten.length;
+    const rest = kandidaten.length - geloescht;
+    sweepZustand.sweepZeiger = rest > 0 ? Math.max(0, start + anzahl - geloescht) % rest : 0;
     return geloescht;
   }
 
   async function beanspruchen(id, signatur = null, jetztMs = Date.now()) {
-    if (hatList && hatDelete && jetztMs - bereinigtZuletztMs >= aufraeumIntervallMs) {
-      bereinigtZuletztMs = jetztMs;
+    if (hatList && hatDelete && jetztMs - sweepZustand.bereinigtZuletztMs >= aufraeumIntervallMs) {
+      sweepZustand.bereinigtZuletztMs = jetztMs;
       await abgelaufeneBereinigen(jetztMs, aufraeumMaxProAufruf).catch(() => {});
     }
     const k = idempotenzDateischluessel(id);

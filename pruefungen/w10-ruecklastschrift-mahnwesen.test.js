@@ -641,6 +641,74 @@ describe("W10-RTX (ID 66 Gaps #1/#4/#6): Webhook-Verdrahtung, Persistente Idempo
     expect(verlaufKonf.json.code).toBe(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
   });
 
+  it("behält Sweep-Throttle (5 min) und rotierenden sweepZeiger über mehrere pspWebhookBehandeln()-Aufrufe", async () => {
+    const vorherDaten = process.env.CENTRIC_DATEN;
+    const sweepWurzel = await mkdtemp(path.join(tmpdir(), "centric-w10-sweep-"));
+    process.env.CENTRIC_DATEN = sweepWurzel;
+    try {
+      const { getStore } = await import("../server/lib/ablage.mjs");
+      const basisStore = getStore({ name: "centric", consistency: "strong" });
+      let listAufrufe = 0;
+      const gezaehlterStore = {
+        get: (...a) => basisStore.get(...a),
+        setJSON: (...a) => basisStore.setJSON(...a),
+        setJSONWennNeu: (...a) => basisStore.setJSONWennNeu(...a),
+        delete: (...a) => basisStore.delete(...a),
+        list: (...a) => {
+          listAufrufe += 1;
+          return basisStore.list(...a);
+        },
+      };
+
+      // 30 gültige Einträge vor Index 30 + 3 abgelaufene Einträge jenseits Index 25
+      for (let i = 0; i < 30; i += 1) {
+        await basisStore.setJSON(`${webhookMod.PSP_IDEMPOTENZ_PRAEFIX}${String(i).padStart(64, "0")}`, {
+          zustand: "erledigt",
+          signatur: "sig-live",
+          ablaufMs: (FEST_SEK + 3600) * 1000,
+        });
+      }
+      const abgelaufenKeys = [1, 2, 3].map(
+        (n) => `${webhookMod.PSP_IDEMPOTENZ_PRAEFIX}${"f".repeat(63)}${n}`,
+      );
+      for (const k of abgelaufenKeys) {
+        await basisStore.setJSON(k, {
+          zustand: "erledigt",
+          signatur: "sig-exp",
+          ablaufMs: (FEST_SEK - 10) * 1000,
+        });
+      }
+
+      const env = { CENTRIC_PSP_WEBHOOK_AN: "1", CENTRIC_PSP_WEBHOOK_GEHEIMNIS: WEBHOOK_TEST_WERT };
+      const mockAdapter = { ereignisVerarbeiten: async () => ({ ok: true, daten: {} }) };
+      const aufruf = (id, sek) => webhookMod.pspWebhookBehandeln(
+        baueWebhookReq({ ereignisId: id, mandantId: "m-w10-a", typ: "bezahlt", datum: "2026-12-28", betragCent: 100 }, { tsSek: sek }),
+        { env, store: gezaehlterStore, jetztSek: sek, adapter: mockAdapter, abgleichFn: async () => ({ ok: true }) },
+      );
+
+      // Aufruf 1: erster Sweep prüft Index 0..24 -> listAufrufe = 1, abgelaufene ff...-Keys noch vorhanden
+      expect((await aufruf("evt-sw-1", FEST_SEK)).status).toBe(200);
+      expect(listAufrufe).toBe(1);
+      for (const k of abgelaufenKeys) {
+        expect(await basisStore.get(k, { type: "json" })).not.toBeNull();
+      }
+
+      // Aufruf 2 (60 s später, innerhalb 5-min-Throttle): kein redundantes list()
+      expect((await aufruf("evt-sw-2", FEST_SEK + 60)).status).toBe(200);
+      expect(listAufrufe).toBe(1);
+
+      // Aufruf 3 (301 s später, nach 5-min-Throttle): sweepZeiger rotiert ab Index 25 und löscht alle abgelaufenen Keys
+      expect((await aufruf("evt-sw-3", FEST_SEK + 301)).status).toBe(200);
+      expect(listAufrufe).toBe(2);
+      for (const k of abgelaufenKeys) {
+        expect(await basisStore.get(k, { type: "json" })).toBeNull();
+      }
+    } finally {
+      process.env.CENTRIC_DATEN = vorherDaten;
+      await rm(sweepWurzel, { recursive: true, force: true });
+    }
+  });
+
   it("fängt synchrone Fehler in pspWebhookDefault fail-closed als 503 WEBHOOK_NICHT_KONFIGURIERT ohne Fehlerleak ab", async () => {
     process.env.CENTRIC_PSP_WEBHOOK_AN = "1";
     process.env.CENTRIC_PSP_WEBHOOK_GEHEIMNIS = WEBHOOK_TEST_WERT;
