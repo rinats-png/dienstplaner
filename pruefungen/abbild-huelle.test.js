@@ -35,6 +35,7 @@ const PAKETE = Object.keys(JSON.parse(lies("package.json")).dependencies || {});
    in den beiden Werkzeugen ist es die Definition von imp(), deren Aufrufe verfolgt werden. */
 const BEKANNT_BERECHNET = {
   "server.mjs": 2,
+  "server/funktionen/ki-kosten.mjs": 2,
   "werkzeug/betreiber-2fa-zuruecksetzen.mjs": 1,
   "werkzeug/ersteinrichtungscode-neu.mjs": 1,
 };

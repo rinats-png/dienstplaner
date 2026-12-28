@@ -51,7 +51,7 @@ describe("VISB7-F05: Betreiber-.unterleiste bleibt einzeilig und scrollbar", () 
     expect(css).toMatch(new RegExp(`@media \\(forced-colors:\\s*active\\)\\s*\\{\\s*${NAV_SEL}\\s*\\{[^}]*scrollbar-color:\\s*CanvasText Canvas;[^}]*mask-image:\\s*none`));
     expect(css).toMatch(new RegExp(`@media print\\s*\\{\\s*${NAV_SEL}\\s*\\{[^}]*overflow:\\s*visible;[^}]*flex-wrap:\\s*wrap;[^}]*mask-image:\\s*none`));
     expect(FARB_RE.test(ohneKommentar(css))).toBe(false);
-    expect(NAV_BETREIBER).toHaveLength(19);
+    expect(NAV_BETREIBER).toHaveLength(20);
   });
 });
 
@@ -66,7 +66,7 @@ describe("VISB7-F09: TabletNavigation nutzt vorhandene, eindeutige Icons statt F
     }
   });
 
-  it("alle 19 Betreiber-Einträge sind eindeutig und jeder Bereich von BEREICHE hat eindeutige Icons", () => {
+  it("alle 20 Betreiber-Einträge sind eindeutig und jeder Bereich von BEREICHE hat eindeutige Icons", () => {
     const betreiberIcons = NAV_BETREIBER.map(([id]) => TABLET_NAV_ICONS[id]);
     expect(new Set(betreiberIcons).size).toBe(NAV_BETREIBER.length);
     for (const bereich of BEREICHE) {
@@ -75,7 +75,7 @@ describe("VISB7-F09: TabletNavigation nutzt vorhandene, eindeutige Icons statt F
     }
   });
 
-  it("rendert in der Tablet-Rail alle 48 Kunden- und 19 Betreiber-Buttons ohne Fallback-Quadrat-Punkt-Icon", () => {
+  it("rendert in der Tablet-Rail alle 48 Kunden- und 20 Betreiber-Buttons ohne Fallback-Quadrat-Punkt-Icon", () => {
     const kundeIds = NAV_KUNDE.map(([id]) => id);
     expect(kundeIds).toHaveLength(48);
     const kundeHtml = renderToStaticMarkup(h(TabletNavigation, {
@@ -87,7 +87,7 @@ describe("VISB7-F09: TabletNavigation nutzt vorhandene, eindeutige Icons statt F
     expect(kundeHtml).not.toMatch(FALLBACK_SVG_RE);
 
     const betreiberIds = NAV_BETREIBER.map(([id]) => id);
-    expect(betreiberIds).toHaveLength(19);
+    expect(betreiberIds).toHaveLength(20);
     const betreiberHtml = renderToStaticMarkup(h(TabletNavigation, {
       eintraege: NAV_BETREIBER.map(([id, label]) => ({ id, label, gruppe: "Betreiberkonsole" })),
       aktivId: "mandanten",

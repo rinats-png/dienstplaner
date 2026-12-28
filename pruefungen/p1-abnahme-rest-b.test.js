@@ -43,19 +43,6 @@ function ersterSamstagAb(iso) {
   }
   return d;
 }
-const D_34A = ersterSamstagAb(addDays(STICHTAG, 10));
-const D_F3_VOR = addDays(STICHTAG, 4);
-const D_F3 = addDays(STICHTAG, 5);
-const MONAT_GESTERN = GESTERN.slice(0, 7);
-const ALT_ISO = new Date(JETZT_INIT.getTime() - 60 * 86400_000).toISOString();
-const ANKER = montagDerWoche(JETZT_INIT);
-
-function naechsterMonatErster(iso) {
-  const y = Number(iso.slice(0, 4));
-  const m = Number(iso.slice(5, 7));
-  return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
-}
-
 function ersterDiOderMiAb(iso) {
   let d = iso;
   for (let i = 0; i < 7; i++) {
@@ -64,6 +51,18 @@ function ersterDiOderMiAb(iso) {
     d = addDays(d, 1);
   }
   return d;
+}
+const D_34A = ersterSamstagAb(addDays(STICHTAG, 10));
+const D_F3 = ersterDiOderMiAb(addDays(STICHTAG, 4));
+const D_F3_VOR = addDays(D_F3, -1);
+const MONAT_GESTERN = GESTERN.slice(0, 7);
+const ALT_ISO = new Date(JETZT_INIT.getTime() - 60 * 86400_000).toISOString();
+const ANKER = montagDerWoche(JETZT_INIT);
+
+function naechsterMonatErster(iso) {
+  const y = Number(iso.slice(0, 4));
+  const m = Number(iso.slice(5, 7));
+  return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
 }
 
 const NAECHSTER_ERSTER = naechsterMonatErster(STICHTAG);

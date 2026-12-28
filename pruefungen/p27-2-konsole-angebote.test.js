@@ -175,10 +175,10 @@ afterAll(() => {
 });
 
 describe("P27-2 Architektur- & Sicherheits-Invarianten", () => {
-  it("AKTUELLE_PREISVERSION ist 2026-12-24 (BE-02); NAV_BETREIBER bleibt exakt 19; alle 13 §-24-Bereiche vorhanden", () => {
+  it("AKTUELLE_PREISVERSION ist 2026-12-24 (BE-02); NAV_BETREIBER bleibt exakt 20; alle 13 §-24-Bereiche vorhanden", () => {
     expect(AKTUELLE_PREISVERSION).toBe("2026-12-24");
     expect(PREISVERSION_2027).toBe("2026-12-21");
-    expect(NAV_BETREIBER).toHaveLength(19);
+    expect(NAV_BETREIBER).toHaveLength(20);
     expect(KAUFMAENNISCH_BEREICHE).toHaveLength(13);
     expect(KAUFMAENNISCH_BEREICHE.map((b) => b.id)).toEqual([
       "tarife", "branchenpakete", "intelligence", "zusatzleistungen", "dienstleistungen",

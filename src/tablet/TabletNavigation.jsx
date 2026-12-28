@@ -73,7 +73,7 @@ export const TABLET_NAV_ICONS = Object.freeze({
   mitnahme: "export",
   datenschutz: "schloss",
   rechtliches: "info",
-  // Betreiberkonsole (19/19 eindeutig)
+  // Betreiberkonsole (20/20 eindeutig)
   mandanten: "personen",
   selbststarts: "pfeil-rechts",
   demos: "stern",
@@ -81,6 +81,7 @@ export const TABLET_NAV_ICONS = Object.freeze({
   einrichtungszugriff: "schluessel",
   adressen: "nadel",
   rechnungen: "euro",
+  kikosten: "pruefliste",
   rabatte: "tarif",
   tarife: "saeulen",
   rechner: "rechner",

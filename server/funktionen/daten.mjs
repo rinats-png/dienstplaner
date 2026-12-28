@@ -8369,24 +8369,27 @@ async function behandeln(req, context, ctx) {
                   zeitraum: zrLH,
                   heute: heuteLH,
                 });
+                const nachTorLH = await sitzungsRaumTor(store, s);
+                if (nachTorLH) return nachTorLH;
+                const gNach = await bestandLesenStreng(store, s.bestand);
+                const nachRolleLH = (s0.nurSicherung || s0.rolle === "betreiber" || s0.person === null || s0.person === undefined)
+                  ? s.rolle : wirksameRolle(s0, gNach && gNach.bestand);
+                if (rollenSitzungOhneFaktor(s0, nachRolleLH)) {
+                  await sitzungBeenden(merkmalAus(req));
+                  return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+                }
+                if (kiFn === "F4" ? nachRolleLH !== "leitung" : !["leitung", "planer"].includes(nachRolleLH)) {
+                  await protokoll("lesen", kH, "abgewiesen", `Leitstand-Hinweise · Rolle ${nachRolleLH}`, wer);
+                  return antwort({ ok: false, code: "keine-berechtigung", fehler: "keine-berechtigung" }, 403);
+                }
                 const zf = kiErgLH && kiErgLH.zusammenfassung;
                 if (zf && zf.verfuegbar === true && zf.kennzeichnung
                   && zf.kennzeichnung.kiGestuetzt === true
                   && zf.kennzeichnung.entwurf === true
                   && zf.kennzeichnung.veroeffentlicht === false) {
-                  const nachTorLH = await sitzungsRaumTor(store, s);
-                  if (nachTorLH) return nachTorLH;
-                  const gNach = await bestandLesenStreng(store, s.bestand);
-                  const nachRolleLH = (s0.nurSicherung || s0.rolle === "betreiber" || s0.person === null || s0.person === undefined)
-                    ? s.rolle : wirksameRolle(s0, gNach && gNach.bestand);
-                  if (rollenSitzungOhneFaktor(s0, nachRolleLH)) {
-                    await sitzungBeenden(merkmalAus(req));
-                    return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
-                  }
                   const mNach = gNach && gNach.bestand ? eigenerMandant(gNach.bestand, s) : null;
                   if (process.env.CENTRIC_KI_MODUS === "an"
                     && injLH.status()?.bereit === true
-                    && (kiFn === "F4" ? nachRolleLH === "leitung" : ["leitung", "planer"].includes(nachRolleLH))
                     && mNach && !kiNotschalterGreift(s.bestand, mNach.id)
                     && kiBetriebsEntscheidung(mNach.einstellungen, kiFn) === "OK"
                     && !creditsBlockiert(mNach)) {

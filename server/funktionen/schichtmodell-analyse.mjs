@@ -237,6 +237,10 @@ export async function schichtmodellAnalyseBehandeln(req, optionen = {}) {
       const nachGelesen = await bestandLesenStreng(store(), s.bestand);
       const nachBestand = nachGelesen && nachGelesen.bestand;
       const nachRolle = wirksameRolle(s, nachBestand);
+      if (rollenSitzungOhneFaktor(s, nachRolle)) {
+        await sitzungBeenden(merkmalAus(req));
+        return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+      }
       if (!F8_ROLLEN_SET.has(nachRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
       const nachMandant = eigenerMandant(nachBestand, s);
       const nachOk = !!nachMandant && !kiNotschalterGreift(s.bestand, nachMandant.id)

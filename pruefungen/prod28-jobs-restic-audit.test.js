@@ -591,7 +591,7 @@ describe("Y-OPS Regressionen (AUDIT-JOBS-ROOMDEL-APP133)", () => {
     // FIX-17 whitelist intact (Wave-25X narrowed ki:nacht: -> ki:nacht:hb: so ki:nacht:erg: stays volatile)
     expect(STORES["centric-ki-lauf"]).toEqual({
       klasse: "B",
-      nur: ["ki:lk:", "ki:zaehler:", "ki:loeschung:", "ki:nacht:hb:"],
+      nur: ["ki:lk:", "ki:zaehler:", "ki:loeschung:", "ki:nacht:hb:", "ki:kosten:"],
     });
 
     const { kiRaumBereinigen } = await import("../server/lib/intelligence/gateway/loeschlauf.mjs");

@@ -154,7 +154,8 @@ function pruefeBau(dir, { vorschauErwartet = false } = {}) {
       const href = m[1];
       if (/^(https?:|mailto:|tel:)/.test(href)) continue;
       const [rawBase, frag] = href.split("#");
-      const base = rawBase.split("?")[0];
+      const baseRoh = rawBase.split("?")[0];
+      const base = f === "404.html" ? baseRoh.replace(/^\/+/, "") : baseRoh;
       const target = base || f;
       expect(idsJeSeite.has(target), `${f}: toter interner Link ${href}`).toBe(true);
       if (frag) expect(idsJeSeite.get(target).has(frag), `${f}: toter Anker ${href}`).toBe(true);

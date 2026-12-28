@@ -99,6 +99,45 @@ const AUSGABE_TOKEN_VORGABE = 8000;
 const ZEITEN_VORGABE = Object.freeze({ stufeMs: 45_000, deadlineMs: 120_000, maxWiederholungen: 2, minRestMs: 10_000, zaehlerMs: 2_000, schalterTaktMs: 250, schalterFristMs: 1_000 });
 const schlafenVorgabe = (ms) => new Promise((r) => { const t = setTimeout(r, ms); if (t.unref) t.unref(); });
 const zufallIdVorgabe = () => randomBytes(12).toString("base64url");
+const BERLIN_TAG_GW = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Berlin",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+const berlinDatum = (ms) => {
+  const teile = BERLIN_TAG_GW.formatToParts(new Date(ms));
+  const j = teile.find((t) => t.type === "year")?.value;
+  const m = teile.find((t) => t.type === "month")?.value;
+  const d = teile.find((t) => t.type === "day")?.value;
+  return `${j}-${m}-${d}`;
+};
+const NULL_TOKENS = Object.freeze({
+  eingabeUncached: 0,
+  cache: 0,
+  toolUse: 0,
+  eingabeGesamt: 0,
+  ausgabeKandidaten: 0,
+  thinking: 0,
+  ausgabeGesamt: 0,
+  gesamt: 0,
+});
+const PROTOK_KATEGORIEN = new Set(["kunde", "pilot", "demo", "test", "entwicklung"]);
+const PROTOK_VERARBEITUNG = new Set(["synchron", "batch", "nachtlauf", "sonst"]);
+const PROTOK_STATUS_ERLAUBT = new Set([
+  "ok",
+  "fehler",
+  "zeit",
+  "begrenzt",
+  "nicht_verfuegbar",
+  "ungueltig",
+  "schema",
+  "zu_gross",
+  "nicht_freigegeben",
+  "safety_block",
+  "prompt_block",
+  "vor_transport",
+]);
 
 /** Kanonische Anfrage-Prüfsumme (nur für die Wiederholungssperre; nie protokolliert). */
 /** L-26: die Anhebung auf eine höhere Stufe wurde im vorVersuch abgelehnt — kein Aufruf dieser Stufe, fester Rückfall. */
@@ -139,6 +178,10 @@ const fingerprint = (a) => createHash("sha256").update(kanonisch([a.funktion, a.
  *   requireHartTagesKosten?: boolean,
  *   kostenMaxJeStufe: (stufe: number) => number,    // Pflicht (I-a), B9: konservativer Höchstwert in Mikroeuro je Aufruf
  *   kostenIst: (stufe: number, nutzung: { eingabeToken: number|null, ausgabeToken: number|null }) => number|null,   // Pflicht (I-a): Istkosten in Mikroeuro
+ *   aufrufProtokollSenke?: (ereignis: object) => void | Promise<void>,
+ *   aufrufMetaKontext?: (sitzung: any, funktion: string) => Record<string, any> | null,
+ *   aufrufKostenInfo?: { anbieter?: string, protokoll?: string, preisKatalogStand?: string|null, wechselkursEuroJeUsd?: number|null, regionalFaktor?: number|null, kategorie?: string, verarbeitungsArt?: string },
+ *   funktionInfoFuer?: (code: string) => { id?: string, code?: string, titel?: string } | null,
  * }} o
  */
 export function erzeugeGateway(o) {
@@ -197,6 +240,10 @@ export function erzeugeGateway(o) {
   const ausgabeTokenMax = o.ausgabeTokenMax === undefined ? AUSGABE_TOKEN_VORGABE : o.ausgabeTokenMax;
   if (!posZahl(ausgabeTokenMax) || !Number.isInteger(ausgabeTokenMax) || ausgabeTokenMax > 1_000_000) throw new GatewayFehler("KI_GROESSE", "Ungültige Ausgabegrenze.");
   const jetzt = o.jetzt || (() => Date.now());
+  const aufrufProtokollSenke = typeof o.aufrufProtokollSenke === "function" ? o.aufrufProtokollSenke : null;
+  const aufrufMetaKontext = typeof o.aufrufMetaKontext === "function" ? o.aufrufMetaKontext : null;
+  const aufrufKostenInfo = o.aufrufKostenInfo && typeof o.aufrufKostenInfo === "object" ? o.aufrufKostenInfo : {};
+  const funktionInfoFuer = typeof o.funktionInfoFuer === "function" ? o.funktionInfoFuer : null;
   const schlafen = o.schlafen || schlafenVorgabe;
   const zufallId = o.zufallId || zufallIdVorgabe;
   const speicher = o.ergebnisSpeicher || null;
@@ -424,6 +471,35 @@ export function erzeugeGateway(o) {
     let gedeckt = null;
     let ausgeliefert = false;
     let gemeldet = false;
+    const versuchProtokolle = [];
+    let versuchGesamtNr = 0;
+    let reservierteCreditsBisher = 0;
+    let letzteReservierteKostenMikro = kStart;
+    const metaKontext = (() => {
+      if (!aufrufMetaKontext) return {};
+      try {
+        const k = aufrufMetaKontext(sitzung, anfrage.funktion);
+        return k && typeof k === "object" && !Array.isArray(k) ? k : {};
+      } catch {
+        return {};
+      }
+    })();
+    const verarbeitungsArt = PROTOK_VERARBEITUNG.has(metaKontext.verarbeitungsArt)
+      ? metaKontext.verarbeitungsArt
+      : (PROTOK_VERARBEITUNG.has(aufrufKostenInfo.verarbeitungsArt) ? aufrufKostenInfo.verarbeitungsArt : "synchron");
+    const kategorie = PROTOK_KATEGORIEN.has(metaKontext.kategorie)
+      ? metaKontext.kategorie
+      : (PROTOK_KATEGORIEN.has(aufrufKostenInfo.kategorie)
+        ? aufrufKostenInfo.kategorie
+        : (anbieter.id === "attrappe" ? "test" : "kunde"));
+    const funktionInfo = (() => {
+      const roh = funktionInfoFuer ? funktionInfoFuer(anfrage.funktion) : null;
+      return {
+        id: roh && typeof roh.id === "string" && roh.id ? roh.id : anfrage.funktion,
+        code: roh && typeof roh.code === "string" && roh.code ? roh.code : anfrage.funktion,
+        titel: roh && typeof roh.titel === "string" && roh.titel ? roh.titel : anfrage.funktion,
+      };
+    })();
     /** Adapteraufrufe, die nach Frist/Abbruch noch laufen können (G13). */
     const ausstehend = [];
     /** G15: Notschalter/Pause werden während der Aufrufe zyklisch geprüft und brechen sie ab. */
@@ -522,6 +598,9 @@ export function erzeugeGateway(o) {
             if (!an.ok || !(await limits.dauerhaft(beleg, zeiten.zaehlerMs))) {
               throw new AnhebungAbgelehnt(an.ok ? "KI_LIMIT" : (an.code === "KI_KONTINGENT" ? "KI_KONTINGENT" : "KI_LIMIT"));
             }
+            letzteReservierteKostenMikro = kS;
+          } else {
+            letzteReservierteKostenMikro = kStart;
           }
           aufrufeGesamt++;
           gedeckt = { credits: beleg.credits, kostenMax: beleg.kostenMax };
@@ -546,7 +625,105 @@ export function erzeugeGateway(o) {
             maxWiederholungen: zeiten.maxWiederholungen, deadline: Math.min(deadline, sStart + zeiten.stufeMs),
             minRestMs: zeiten.minRestMs, jetzt, schlafen, ausstehend, signal: stopp.signal,
             /* Vor JEDEM Versuch neu prüfen; ab dem ersten tatsächlichen Versuch gilt die Aktion als verbraucht (B2/B7). */
-            vorVersuch: async () => { await weiterDarf(); await nachbuchen(); stufeErreicht = stufe; verbraucht = true; versucheStufe++; } });
+            vorVersuch: async () => { await weiterDarf(); await nachbuchen(); stufeErreicht = stufe; verbraucht = true; versucheStufe++; },
+            aufVersuchEnde: (info) => {
+              if (!aufrufProtokollSenke) return;
+              versuchGesamtNr += 1;
+              const m = info.meta || {};
+              const ts = Number(jetzt());
+              const tsOk = Number.isFinite(ts) ? ts : Date.now();
+              const hatVorTransport = info.vorTransport === true || m.vorTransport === true;
+              const deltaCredits = hatVorTransport ? 0 : Math.max(0, beleg.credits - reservierteCreditsBisher);
+              if (!hatVorTransport) reservierteCreditsBisher = beleg.credits;
+              const tokens = hatVorTransport ? NULL_TOKENS : (m.tokens || (info.nutzung ? {
+                eingabeUncached: info.nutzung.eingabeToken ?? 0,
+                cache: 0,
+                toolUse: 0,
+                eingabeGesamt: info.nutzung.eingabeToken ?? 0,
+                ausgabeKandidaten: info.nutzung.ausgabeToken ?? 0,
+                thinking: 0,
+                ausgabeGesamt: info.nutzung.ausgabeToken ?? 0,
+                gesamt: (info.nutzung.eingabeToken ?? 0) + (info.nutzung.ausgabeToken ?? 0),
+              } : NULL_TOKENS));
+              let kostenQuelle = m.kostenQuelle || (info.ok ? "anbieter_usage" : "unbekannt");
+              let kostenIstMikro = null;
+              if (hatVorTransport) {
+                kostenQuelle = "nicht_abgerechnet_vor_transport";
+                kostenIstMikro = 0;
+              } else if (kostenQuelle === "nicht_abgerechnet_prompt_block" || kostenQuelle === "nicht_abgerechnet_fehler") {
+                kostenIstMikro = 0;
+              } else if (kostenQuelle === "anbieter_usage" || kostenQuelle === "batch_usage") {
+                let ist;
+                try {
+                  const rechnerInput = verarbeitungsArt === "batch"
+                    ? { ...tokens, eingabeToken: tokens.eingabeGesamt, ausgabeToken: tokens.ausgabeGesamt, batch: true }
+                    : { ...tokens, eingabeToken: tokens.eingabeGesamt, ausgabeToken: tokens.ausgabeGesamt };
+                  ist = o.kostenIst(info.stufe, rechnerInput);
+                } catch {
+                  ist = null;
+                }
+                if (Number.isSafeInteger(ist) && ist >= 0) {
+                  kostenIstMikro = ist;
+                  kostenQuelle = verarbeitungsArt === "batch" ? "batch_usage" : "anbieter_usage";
+                } else {
+                  kostenIstMikro = null;
+                  kostenQuelle = "unbekannt";
+                }
+              }
+              const statusRoh = hatVorTransport
+                ? "vor_transport"
+                : (m.status || (info.ok ? "ok" : (info.fehlerKlasse || "fehler")));
+              const status = PROTOK_STATUS_ERLAUBT.has(statusRoh) ? statusRoh : "fehler";
+              const mandantRoh = typeof metaKontext.mandantId === "string" && metaKontext.mandantId
+                ? metaKontext.mandantId
+                : (typeof sitzung.mandantId === "string" && sitzung.mandantId ? sitzung.mandantId : null);
+              versuchProtokolle.push({
+                v: 1,
+                vorgangId: auftragId,
+                aufrufId: `${auftragId}-${versuchGesamtNr}`,
+                mandantId: mandantRoh,
+                betriebHash: betriebId,
+                vertragId: typeof metaKontext.vertragId === "string" && metaKontext.vertragId ? metaKontext.vertragId : null,
+                preisversion: typeof metaKontext.preisversion === "string" && metaKontext.preisversion ? metaKontext.preisversion : null,
+                tarifId: typeof metaKontext.tarifId === "string" && metaKontext.tarifId ? metaKontext.tarifId : null,
+                zusatzpaketeAnzahl: Number.isSafeInteger(metaKontext.zusatzpaketeAnzahl) && metaKontext.zusatzpaketeAnzahl >= 0
+                  ? metaKontext.zusatzpaketeAnzahl
+                  : null,
+                kategorie,
+                funktionId: funktionInfo.id,
+                funktionCode: funktionInfo.code,
+                funktionTitel: funktionInfo.titel,
+                zeitpunktIso: new Date(tsOk).toISOString(),
+                datumBerlin: berlinDatum(tsOk),
+                abrechnungsMonat: berlinDatum(tsOk).slice(0, 7),
+                anbieter: typeof aufrufKostenInfo.anbieter === "string" && aufrufKostenInfo.anbieter ? aufrufKostenInfo.anbieter : anbieter.id,
+                protokoll: typeof aufrufKostenInfo.protokoll === "string" && aufrufKostenInfo.protokoll ? aufrufKostenInfo.protokoll : "anbieter_neutral",
+                modell: modellKennung,
+                modellVersion: m.modellVersion ?? null,
+                stufe: info.stufe,
+                verarbeitungsArt,
+                tokens,
+                creditsReserviert: deltaCredits,
+                creditsVerbraucht: 0,
+                kostenReserviertMikro: hatVorTransport ? 0 : Math.max(0, letzteReservierteKostenMikro),
+                kostenIstMikro,
+                kostenQuelle,
+                preisKatalogStand: typeof aufrufKostenInfo.preisKatalogStand === "string" ? aufrufKostenInfo.preisKatalogStand : null,
+                wechselkursEuroJeUsd: typeof aufrufKostenInfo.wechselkursEuroJeUsd === "number" && Number.isFinite(aufrufKostenInfo.wechselkursEuroJeUsd)
+                  ? aufrufKostenInfo.wechselkursEuroJeUsd
+                  : null,
+                regionalFaktor: typeof aufrufKostenInfo.regionalFaktor === "number" && Number.isFinite(aufrufKostenInfo.regionalFaktor)
+                  ? aufrufKostenInfo.regionalFaktor
+                  : null,
+                status,
+                httpStatus: hatVorTransport ? null : (m.httpStatus ?? null),
+                finishReason: m.finishReason ?? null,
+                antwortzeitMs: m.antwortzeitMs ?? info.dauerMs,
+                versuchNr: versuchGesamtNr,
+                wiederholungen: Math.max(0, info.versuch - 1),
+                abgleichStatus: "offen",
+              });
+            } });
         } catch (e) {
           if (versucheStufe > 0) kostenUnbekannt = true;
           if (e instanceof AnhebungAbgelehnt) {
@@ -681,6 +858,22 @@ export function erzeugeGateway(o) {
         });
         await limits.dauerhaft(beleg, zeiten.zaehlerMs);
       } catch { /* primären Rückgabewert oder Fehler nie überdecken */ }
+      if (aufrufProtokollSenke && versuchProtokolle.length > 0) {
+        const finaleCredits = verbraucht ? Math.max(0, gebuchteCreditsFinal - erstattungsCreditsFinal) : 0;
+        if (finaleCredits > 0) {
+          let zielIdx = -1;
+          for (let i = versuchProtokolle.length - 1; i >= 0; i -= 1) {
+            if (versuchProtokolle[i].status === "ok") { zielIdx = i; break; }
+          }
+          if (zielIdx < 0) zielIdx = versuchProtokolle.length - 1;
+          versuchProtokolle[zielIdx].creditsVerbraucht = finaleCredits;
+        }
+        try {
+          await Promise.allSettled(
+            versuchProtokolle.map((ev) => Promise.resolve().then(() => aufrufProtokollSenke(Object.freeze(ev)))),
+          );
+        } catch { /* Verbrauchsprotokoll stört nie Rückgabe oder Fehler */ }
+      }
       alarmieren(betriebKey);
     }
   }

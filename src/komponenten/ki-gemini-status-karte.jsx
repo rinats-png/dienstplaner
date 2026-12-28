@@ -5,14 +5,21 @@
    Ausschließlich --v4-* Tokens, 0 Farb-Literale, 0 Inline-Stile.
    ========================================================================== */
 
-import { Card, CardHead, Pill } from "../ui/bausteine.jsx";
+import { Btn, Card, CardHead, Pill } from "../ui/bausteine.jsx";
 import "../crystal15/ki-gemini-status.css";
 
 const euro = (v) => (typeof v === "number" && Number.isFinite(v)
   ? `${v.toFixed(2).replace(".", ",")} €`
   : "—");
 
-export function KiGeminiStatusKarte({ uebersicht = null }) {
+function ersteZahl(...werte) {
+  for (const w of werte) {
+    if (typeof w === "number" && Number.isFinite(w)) return w;
+  }
+  return null;
+}
+
+export function KiGeminiStatusKarte({ uebersicht = null, onOeffneKiKosten = null }) {
   if (!uebersicht || typeof uebersicht !== "object" || !uebersicht.status) return null;
   const st = uebersicht.status;
   const fehlend = Array.isArray(st.fehlend) ? st.fehlend : [];
@@ -22,6 +29,16 @@ export function KiGeminiStatusKarte({ uebersicht = null }) {
     : [];
   const auslastung = uebersicht.auslastung || {};
   const modelle = st.modelle || {};
+  const budgetSchutz = uebersicht.budgetSchutz && typeof uebersicht.budgetSchutz === "object"
+    ? uebersicht.budgetSchutz
+    : null;
+  const eff = budgetSchutz && budgetSchutz.effektiv && typeof budgetSchutz.effektiv === "object"
+    ? budgetSchutz.effektiv
+    : budgetSchutz;
+  const budgetMonat = eff ? ersteZahl(eff.monatEuro, eff.monat, eff.monatLimitEuro, budgetSchutz.monatEuro) : null;
+  const budgetTag = eff ? ersteZahl(eff.tagEuro, eff.tag, eff.tagLimitEuro, budgetSchutz.tagEuro) : null;
+  const budget10Min = eff ? ersteZahl(eff.zehnMinEuro, eff.zehnMin, eff.zehnMinutenEuro, eff.fenster10MinEuro, budgetSchutz.zehnMinEuro) : null;
+  const budgetProjekt = eff ? ersteZahl(eff.projektEuro, eff.projekt, eff.projektLimitEuro, budgetSchutz.projektEuro) : null;
 
   return (
     <Card data-testid="ki-gemini-status-karte">
@@ -55,6 +72,23 @@ export function KiGeminiStatusKarte({ uebersicht = null }) {
           <span className="c15-gem-wert">{auslastung.aufrufeGesamt ?? 0}</span>
         </div>
       </div>
+
+      {budgetSchutz && (
+        <div className="c15-gem-hinweis" data-testid="ki-gemini-budgetschutz">
+          <div className="c15-gem-zeile">
+            <span>Effektiver Budgetschutz (Monat / Tag / 10-Min / Projekt)</span>
+            <strong>{`${euro(budgetMonat)} / ${euro(budgetTag)} / ${euro(budget10Min)} / ${euro(budgetProjekt)}`}</strong>
+          </div>
+        </div>
+      )}
+
+      {typeof onOeffneKiKosten === "function" && (
+        <div className="c15-gem-hinweis">
+          <Btn size="sm" kind="quiet" onClick={onOeffneKiKosten}>
+            KI-Kosten &amp; Verbrauch öffnen
+          </Btn>
+        </div>
+      )}
 
       {uebersicht.euHinweis && <div className="c15-gem-hinweis">{uebersicht.euHinweis}</div>}
 

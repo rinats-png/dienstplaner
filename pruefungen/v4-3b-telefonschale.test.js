@@ -591,8 +591,14 @@ const ohneSurgeW43Stil = (datei, text) => (datei !== STIL ? text : text.replace(
   "@media (pointer: coarse), (max-width: 1024px){\n  .achtungszeile{min-height:44px; align-items:center; box-sizing:border-box;}\n}\n",
   "",
 ));
+const ohneD01MenueScroll = (datei, text) => {
+  if (datei !== STIL) return text;
+  const neu = "  max-width:min(92vw, 420px); max-height:calc(100dvh - 80px); overflow-y:auto; overscroll-behavior:contain;\n  animation:blattauf .16s cubic-bezier(.4,0,.2,1);}";
+  const alt = "  max-width:min(92vw, 420px); animation:blattauf .16s cubic-bezier(.4,0,.2,1);}";
+  return text.split(neu).length === 2 ? text.replace(neu, alt) : text;
+};
 function rueckgerechnetStil(tabelle = STIL_ZUORDNUNG) {
-  let t = ohneSurgeW43Stil(STIL, ohneW110Kopfband(STIL, ohnePerf1212(STIL, ohneCr12LegacyCss(STIL, ohneFcColormixRest(STIL, ohneCrystalIconsLandscape(STIL, lies(STIL)))))));   // Crystal-Icons + W110 Kopfband + CR-12-APP-FIX + FC-P2-COLORMIX-REST + SURGE-W43, danach wie bisher
+  let t = ohneD01MenueScroll(STIL, ohneSurgeW43Stil(STIL, ohneW110Kopfband(STIL, ohnePerf1212(STIL, ohneCr12LegacyCss(STIL, ohneFcColormixRest(STIL, ohneCrystalIconsLandscape(STIL, lies(STIL))))))));   // Crystal-Icons + W110 Kopfband + CR-12-APP-FIX + FC-P2-COLORMIX-REST + SURGE-W43 + D-01, danach wie bisher
   for (const s of tabelle) t = t.split(s.nachher).join(s.vorher);
   return t;
 }

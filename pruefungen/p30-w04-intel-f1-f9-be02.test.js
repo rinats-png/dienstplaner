@@ -269,7 +269,7 @@ describe("P30-W04: HTTP-Transport-Härtung (Thought-Filter, Safety, ungültiges 
     });
     expect(erg.ausgabe).toEqual({ text: "Die gepruefte Antwort lautet." });
     expect(JSON.stringify(erg.ausgabe)).not.toContain("Gedankengang");
-    expect(erg.nutzung).toEqual({ eingabeToken: 125, ausgabeToken: 55 });
+    expect(erg.nutzung).toEqual({ eingabeToken: 100, ausgabeToken: 55 });
   });
 
   it("weist blockierte finishReason/promptFeedback und kaputte JSON-Objekte sofort mit Status 422 (ohne Retry) ab", async () => {

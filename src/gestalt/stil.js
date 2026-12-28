@@ -64,7 +64,8 @@ export const gestaltStil = () => `
 /* ------------------------------ 3. Menüs ---------------------------------- */
 .menue{position:absolute; top:calc(100% + 8px); z-index:60; background:${C.flaeche}; border:1px solid ${C.line};
   border-radius:var(--r-gross); box-shadow:var(--schatten-blatt); padding:8px;
-  max-width:min(92vw, 420px); animation:blattauf .16s cubic-bezier(.4,0,.2,1);}
+  max-width:min(92vw, 420px); max-height:calc(100dvh - 80px); overflow-y:auto; overscroll-behavior:contain;
+  animation:blattauf .16s cubic-bezier(.4,0,.2,1);}
 .menue.rechts{right:0;} .menue.links{left:0;}
 .menue-punkt{display:flex; align-items:center; gap:12px; width:100%; min-height:40px;
   border:0; background:transparent; color:${C.text}; font-family:inherit; font-size:13.5px;

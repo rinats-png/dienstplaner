@@ -151,12 +151,35 @@ const NACHTRAG_PB35_P1_APP = Object.freeze([
   ],
 ]);
 
+const NACHTRAG_W_KIM_04_APP = Object.freeze([
+  [
+    "const BetreiberRechnungen = lazyBenannt(() => import(\"./ansichten/betreiberrechnungen.jsx\"), \"BetreiberRechnungen\");\nconst BetreiberKiKosten = lazyBenannt(() => import(\"./ansichten/betreiber-ki-kosten.jsx\"), \"BetreiberKiKosten\");",
+    "const BetreiberRechnungen = lazyBenannt(() => import(\"./ansichten/betreiberrechnungen.jsx\"), \"BetreiberRechnungen\");",
+  ],
+  [
+    "  const [detail, setDetail] = useState(null);\n  const [kiKostenMandantId, setKiKostenMandantId] = useState(null);",
+    "  const [detail, setDetail] = useState(null);",
+  ],
+  [
+    "            detail ? <BetreiberDetail db={db} akt={akt} mandantId={detail} zurueck={() => setDetail(null)}\n              oeffneKiKosten={(mid) => { setKiKostenMandantId(mid); setDetail(null); setView(\"kikosten\"); }} /> : <>",
+    "            detail ? <BetreiberDetail db={db} akt={akt} mandantId={detail} zurueck={() => setDetail(null)} /> : <>",
+  ],
+  [
+    "              {aktiveView === \"rechnungen\" && <BetreiberRechnungen db={db} akt={akt} />}\n              {aktiveView === \"kikosten\" && <BetreiberKiKosten db={db} sitz={sitz}\n                initialMandantId={kiKostenMandantId} onClearInitialMandant={() => setKiKostenMandantId(null)} />}",
+    "              {aktiveView === \"rechnungen\" && <BetreiberRechnungen db={db} akt={akt} />}",
+  ],
+]);
+
 export function ohneSurgeW46App(datei, text) {
   if (datei !== "src/App.jsx") return text;
+  const ohneWKim04 = NACHTRAG_W_KIM_04_APP.reduce((t, [neu, alt], i) => {
+    if (t.split(neu).length !== 2) throw new Error(`W-KIM-04-Stelle #${i} in src/App.jsx nicht genau einmal`);
+    return t.replace(neu, () => alt);
+  }, text);
   const ohnePb35P1 = NACHTRAG_PB35_P1_APP.reduce((t, [neu, alt], i) => {
     if (t.split(neu).length !== 2) throw new Error(`PB35-P1-Stelle #${i} in src/App.jsx nicht genau einmal`);
     return t.replace(neu, () => alt);
-  }, text);
+  }, ohneWKim04);
   const ohneProd20 = NACHTRAG_PROD20_APP.reduce((t, [neu, alt], i) => {
     if (t.split(neu).length !== 2) throw new Error(`PROD-20-Stelle #${i} in src/App.jsx nicht genau einmal`);
     return t.replace(neu, () => alt);

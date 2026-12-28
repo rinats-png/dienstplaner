@@ -1,0 +1,1129 @@
+/* ==========================================================================
+   BETREIBER-HANDLER: INTELLIGENCE – KOSTEN & VERBRAUCH (auto-geladen über server.mjs)
+
+   Alle 7 ausschließlich für reguläre Betreiber-Sitzungen mit 2FA bestimmten
+   Endpunkte unter eigenem Betreiber-Präfix `/api/betreiber/ki-kosten/*`:
+     GET  /api/betreiber/ki-kosten/uebersicht?zeitraum=&von=&bis=&kategorie=
+     GET  /api/betreiber/ki-kosten/kunden?zeitraum=&suche=&tarif=&warnstatus=&sort=&richtung=
+     GET  /api/betreiber/ki-kosten/kunden/:mandantId?zeitraum=&von=&bis=
+     POST /api/betreiber/ki-kosten/simulation
+     POST /api/betreiber/ki-kosten/google-import
+     POST /api/betreiber/ki-kosten/guthaben-stand
+     GET  /api/betreiber/ki-kosten/export?format=json|csv&zeitraum=
+
+   Schranken (fail closed, § 11):
+   - Auto-loaded über `server.mjs` (`export default` + `config.path`).
+   - Strikt keine Importe aus dem externen Sprachmodell-Verbindungsmodul.
+   - Ausschließlich `arbeitssitzungLesen`; kein Lesen fremder Kundenräume.
+   - 401 ohne Sitzung oder bei `s.zweifaktor !== true` (Sitzung wird beendet).
+   - 403 bei Nicht-Betreiberrolle oder Sonderzugängen (`demo`, `nurSicherung`,
+     `intelligence`, `platzhalter`, `support`).
+   - POST erfordert `herkunftErlaubt(req)` (403), Byte-Limit (413), `zuTief` (400),
+     frische Sitzung (< 20 Min., 401) sowie `betreiberFaktorFrisch` für
+     mutierende Aktionen (`/google-import` bei `modus === "uebernehmen"`,
+     `/guthaben-stand`).
+   - Rate-Limit via `bremse("auskunft", kennungPerson(s))`.
+   - Kopfzeilen: `cache-control: no-store`, `x-content-type-options: nosniff`.
+   - Strikte Regex-Weißliste für `mandantId`, Pfad-Traversal-/Injektionsschutz.
+   - CSV-Export neutralisiert Formel-Injektionen (`=`, `+`, `-`, `@`, `\t`, `\r`).
+   - Rekursive Ausgabebereinigung: keine Prompts, Antworttexte, Klarnamen,
+     Schicht-/Gesundheitsdaten, API-Schlüssel, Projekt-IDs oder Tokens.
+   - Audit-Protokollierung (`protokoll("ki-kosten", ...)`) für Importe,
+     Guthaben-Updates, Exporte, Simulationen und abgewiesene Zugriffe.
+
+   Erwartete Monitoring-Module unter `server/lib/intelligence/monitoring/*.mjs`
+   (lazy geladen oder via `deps` injiziert; fehlende Module liefern 503):
+   - `verbrauch-speicher.mjs` (`verbrauchSpeicher`):
+       `verbrauchsUebersichtLesen({ store, zeitraum, von, bis, kategorie, jetzt })`
+       `verbrauchsEintraegeFuerMandant({ store, mandantId, zeitraum, von, bis, jetzt })`
+       `verbrauchsExportLesen({ store, zeitraum, von, bis, jetzt })`
+   - `kunden-zuordnung.mjs` (`kundenZuordnung`):
+       `kundenKostenListe({ store, verbrauch, zeitraum, suche, tarif, warnstatus, sort, richtung, jetzt })`
+       `kundenKostenDetail({ store, mandantId, verbrauch, zeitraum, von, bis, jetzt })`
+   - `wirtschaftlichkeit.mjs` (`wirtschaftlichkeit`):
+       `wirtschaftlichkeitBerechnen({ uebersicht, kunden, budgetStatus, jetzt })`
+       `simulationBerechnen({ eingabe, basisDaten, jetzt })`
+   - `google-abgleich.mjs` (`googleAbgleich`):
+       `googleBillingImportVorschau({ store, csv, format, zeitraum, unterSperre, jetzt })`
+       `googleBillingImportUebernehmen({ store, importId, vorschauBestaetigt, csv, format, zeitraum, unterSperre, jetzt })`
+       `googleAbgleichStatusLesen({ store, zeitraum, von, bis, jetzt })`
+   - `guthaben-status.mjs` (`guthabenStatus`):
+       `guthabenStatusLesen({ store, env, jetzt })`
+       `guthabenStandAktualisieren({ store, eingabe, env, unterSperre, jetzt })`
+   - `budget-ueberwachung.mjs` (`budgetUeberwachung`):
+       `budgetUeberwachungAuswerten({ store, verbrauch, kunden, guthaben, env, jetzt })`
+   ========================================================================== */
+
+import { getStore } from "../lib/ablage.mjs";
+import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { betreiberFaktorFrisch } from "../lib/betreiber-zweifaktor.mjs";
+import { herkunftErlaubt, bremse, kennungPerson, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { unterRaumsperre } from "../lib/raumsperre.mjs";
+import { betriebstag, kalendertagEcht } from "../lib/betriebszeit.mjs";
+import { geminiLaufzeitStatus } from "../lib/intelligence/transport/gemini-status.mjs";
+
+export const KI_KOSTEN_BASIS = "/api/betreiber/ki-kosten";
+export const KI_KOSTEN_SPERR_RAUM = "@ki-kosten-monitoring";
+
+const SICHERE_KOPFZEILEN = Object.freeze({
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+});
+
+const FRISCH_MS = 20 * 60 * 1000;
+const ZEITRAUM_MAX_TAGE = 3660;
+const MAX_BODY_SIMULATION_BYTES = 16 * 1024;
+const MAX_BODY_GUTHABEN_BYTES = 8 * 1024;
+const MAX_BODY_IMPORT_BYTES = 1024 * 1024;
+const MAX_CSV_ZEICHEN = 900 * 1024;
+const MAX_EURO_BETRAG = 1_000_000;
+const MAX_SANIER_TIEFE = 24;
+
+const MANDANT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const MONAT_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const KATEGORIE_RE = /^[A-Za-z0-9_-]{1,32}$/;
+const TARIF_RE = /^[a-z0-9_-]{1,32}$/;
+const IMPORT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/;
+const DEZIMAL_RE = /^\d+(?:\.\d{1,6})?$/;
+
+const ERLAUBTE_ZEITRAEUME = new Set([
+  "heute", "gestern", "7d", "7tage", "30d", "30tage", "monat", "vormonat", "quartal", "jahr", "individuell", "benutzerdefiniert", "alle",
+]);
+const ERLAUBTE_WARNSTATUS = new Set([
+  "", "alle", "ok", "gruen", "hinweis", "gelb", "warnung", "rot", "kritisch", "gesperrt", "ueberschritten",
+  "75", "90", "100", "negativ_db", "nicht_gebucht",
+]);
+const ERLAUBTE_SORT = new Set([
+  "kosten", "umsatz", "deckungsbeitrag", "marge", "credits", "aufrufe",
+  "auslastung", "mandantId", "tarif", "warnstatus", "name",
+  "kundennummer", "betrieb", "vertrag", "preisNettoEuro", "addOns",
+  "creditsGebucht", "creditsVerbraucht", "creditsRest", "creditsProzent",
+  "apiBudgetEuro", "kalkulierteKostenEuro", "reserviertEuro", "budgetRestEuro",
+  "budgetProzent", "trend", "deckungsbeitragEuro", "letzteNutzung", "prognoseEuro",
+]);
+const ERLAUBTE_IMPORT_FORMATE = new Set(["csv", "bigquery", "json"]);
+const VERBOTENE_JSON_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+const VERBOTENE_RUMPF_SCHLUESSEL = new Set([
+  "rolle", "zweifaktorStatus", "admin", "sitzung", "bestand", "raum", "demo", "support",
+  "nurSicherung", "intelligence", "platzhalter",
+]);
+const SENSIBLE_AUSGABE_SCHLUESSEL = new Set([
+  "prompt", "prompts", "systemprompt", "antwort", "antworttext", "rohtext",
+  "completion", "content", "inhalt", "freitext", "nachricht", "nachrichten",
+  "klarname", "klarnamen", "vorname", "nachname", "mitarbeitername", "personalname",
+  "email", "mail", "telefon", "mobil", "adresse", "dienstplan", "schicht", "schichten",
+  "abwesenheit", "abwesenheitsgrund", "krank", "krankheit", "gesundheit", "diagnose",
+  "apikey", "api_key", "schluessel", "apikeywert", "token", "secret", "passwort",
+  "password", "privatekey", "private_key", "clientemail", "client_email",
+  "serviceaccount", "projektid", "projekt_id", "zweifaktor", "totp",
+  "centric_ki_anbieter_schluessel", "centric_gemini_projekt", "csvroh", "rohdaten",
+]);
+const GEHEIM_TEXT_RE = /(?:AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._-]{12,})/;
+
+const MONITORING_MODULE = Object.freeze({
+  verbrauchSpeicher: "verbrauch-speicher.mjs",
+  kundenZuordnung: "kunden-zuordnung.mjs",
+  wirtschaftlichkeit: "wirtschaftlichkeit.mjs",
+  googleAbgleich: "google-abgleich.mjs",
+  guthabenStatus: "guthaben-status.mjs",
+  budgetUeberwachung: "budget-ueberwachung.mjs",
+});
+
+class ModulFehler extends Error {
+  constructor(status, code, nachricht) {
+    super(nachricht);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const jsonAntwort = (daten, status = 200, extraKopf = {}) => new Response(JSON.stringify(daten), {
+  status,
+  headers: {
+    "content-type": "application/json; charset=utf-8",
+    ...SICHERE_KOPFZEILEN,
+    ...extraKopf,
+  },
+});
+
+const standardSitzungStore = () => getStore({ name: "centric", consistency: "strong" });
+const standardKiStore = () => getStore({ name: "centric-ki-lauf", consistency: "strong" });
+
+function jetztMsAus(deps) {
+  if (deps && typeof deps.jetzt === "function") {
+    const wert = deps.jetzt();
+    if (Number.isFinite(wert)) return wert;
+  }
+  return Date.now();
+}
+
+const sitzungFrisch = (s, jetztMs) => !!(
+  s && Number.isFinite(s.seit) && s.seit <= jetztMs + 5000 && jetztMs - s.seit < FRISCH_MS
+);
+
+const neuAnmeldenAntwort = () => jsonAntwort(
+  { fehler: "Bitte neu anmelden.", code: "SITZUNG_NICHT_FRISCH", neuAnmelden: true },
+  401,
+);
+
+function auditSchreiben(deps, kennung, ausgang, zusatz, wer) {
+  const fn = (deps && typeof deps.protokollFn === "function") ? deps.protokollFn : protokoll;
+  return Promise.resolve(fn("ki-kosten", kennung, ausgang, zusatz, wer)).catch(() => {});
+}
+
+function ausgabeBereinigen(wert, tiefe = 0) {
+  if (tiefe > MAX_SANIER_TIEFE) return null;
+  if (wert === null || wert === undefined) return wert;
+  if (typeof wert === "boolean" || typeof wert === "number") {
+    return typeof wert === "number" && !Number.isFinite(wert) ? null : wert;
+  }
+  if (typeof wert === "string") {
+    return GEHEIM_TEXT_RE.test(wert) ? "[ENTFERNT]" : wert;
+  }
+  if (Array.isArray(wert)) {
+    return wert.map((eintrag) => ausgabeBereinigen(eintrag, tiefe + 1));
+  }
+  if (typeof wert === "object") {
+    const aus = {};
+    for (const [k, v] of Object.entries(wert)) {
+      const kNorm = k.toLowerCase();
+      if (VERBOTENE_JSON_SCHLUESSEL.has(kNorm) || SENSIBLE_AUSGABE_SCHLUESSEL.has(kNorm)) continue;
+      aus[k] = ausgabeBereinigen(v, tiefe + 1);
+    }
+    return aus;
+  }
+  return null;
+}
+
+/** CSV-Zelle mit Formelinjektionsschutz (OWASP: `=`, `+`, `-`, `@`, `\t`, `\r`). */
+export function csvZelleSicher(wert) {
+  if (typeof wert === "number") return Number.isFinite(wert) ? String(wert) : "";
+  const roh = wert === null || wert === undefined ? "" : String(wert);
+  const bereinigt = GEHEIM_TEXT_RE.test(roh) ? "[ENTFERNT]" : roh;
+  // eslint-disable-next-line no-control-regex
+  const sicher = /^(?:[\s\p{Cc}\p{Cf}"]*[=+\-@]|[ \u00A0\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0085"]*[\t\r])/u.test(bereinigt)
+    ? `'${bereinigt}`
+    : bereinigt;
+  if (/[",;\t\r\n]/.test(sicher)) return `"${sicher.replace(/"/g, '""')}"`;
+  return sicher;
+}
+
+function sichererExportDateiname(roh, ersatz) {
+  const s = String(roh || "")
+    .replace(/[\r\n\0"/\\]+/g, "-")
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/\.{2,}/g, "_")
+    .replace(/^[._-]+|[._-]+$/g, "");
+  return s || ersatz;
+}
+
+function verboteneSchluesselVorhanden(wert, tiefe = 0) {
+  if (tiefe > MAX_SANIER_TIEFE || !wert || typeof wert !== "object") return false;
+  if (Array.isArray(wert)) {
+    return wert.some((e) => verboteneSchluesselVorhanden(e, tiefe + 1));
+  }
+  for (const k of Object.keys(wert)) {
+    if (VERBOTENE_JSON_SCHLUESSEL.has(k)) return true;
+    if (verboteneSchluesselVorhanden(wert[k], tiefe + 1)) return true;
+  }
+  return false;
+}
+
+function pfadVerdaechtig(rohPfad) {
+  return /[%\\\0\r\n]|\/\/|\.\./.test(rohPfad);
+}
+
+function rohPfadAusUrl(rohUrl) {
+  if (typeof rohUrl !== "string") return "";
+  const ohneSchema = rohUrl.replace(/^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*/, "");
+  return ohneSchema.split(/[?#]/, 1)[0];
+}
+
+function datumTageDifferenz(von, bis) {
+  const a = Date.parse(`${von}T00:00:00.000Z`);
+  const b = Date.parse(`${bis}T00:00:00.000Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return Number.POSITIVE_INFINITY;
+  return Math.round((b - a) / 86_400_000);
+}
+
+function zeitraumParameterPruefen(searchParams, { mitKategorie = false } = {}) {
+  const zeitraumRoh = searchParams.get("zeitraum");
+  const zeitraum = zeitraumRoh === null || zeitraumRoh === "" ? "monat" : zeitraumRoh.trim();
+  if (!ERLAUBTE_ZEITRAEUME.has(zeitraum) && !MONAT_RE.test(zeitraum)) {
+    return { fehler: "Ungültiger Zeitraum." };
+  }
+  const vonRoh = searchParams.get("von");
+  const bisRoh = searchParams.get("bis");
+  const von = vonRoh === null || vonRoh === "" ? null : vonRoh.trim();
+  const bis = bisRoh === null || bisRoh === "" ? null : bisRoh.trim();
+  if (von !== null && !kalendertagEcht(von)) return { fehler: "Ungültiges Startdatum (JJJJ-MM-TT)." };
+  if (bis !== null && !kalendertagEcht(bis)) return { fehler: "Ungültiges Enddatum (JJJJ-MM-TT)." };
+  if (von !== null && bis !== null) {
+    if (von > bis) return { fehler: "Startdatum darf nicht nach dem Enddatum liegen." };
+    if (datumTageDifferenz(von, bis) > ZEITRAUM_MAX_TAGE) return { fehler: "Zeitraum überschreitet 10 Jahre." };
+  }
+  let kategorie = null;
+  if (mitKategorie) {
+    const katRoh = searchParams.get("kategorie");
+    if (katRoh !== null && katRoh !== "") {
+      const k = katRoh.trim();
+      if (!KATEGORIE_RE.test(k)) return { fehler: "Ungültige Kategorie." };
+      kategorie = k;
+    }
+  }
+  return { zeitraum, von, bis, kategorie };
+}
+
+function kundenFilterPruefen(searchParams) {
+  const zr = zeitraumParameterPruefen(searchParams);
+  if (zr.fehler) return zr;
+  const sucheRoh = searchParams.get("suche");
+  let suche = "";
+  if (sucheRoh !== null && sucheRoh !== "") {
+    if (sucheRoh.length > 80) return { fehler: "Suchbegriff ist zu lang." };
+    suche = sucheRoh.replace(/[\p{Cc}\p{Cf}]/gu, "").trim();
+  }
+  const tarifRoh = searchParams.get("tarif");
+  let tarif = "";
+  if (tarifRoh !== null && tarifRoh !== "") {
+    const t = tarifRoh.trim().toLowerCase();
+    if (!TARIF_RE.test(t)) return { fehler: "Ungültiger Tariffilter." };
+    tarif = t;
+  }
+  const warnRoh = searchParams.get("warnstatus");
+  const warnstatus = warnRoh === null ? "" : warnRoh.trim().toLowerCase();
+  if (!ERLAUBTE_WARNSTATUS.has(warnstatus)) return { fehler: "Ungültiger Warnstatus." };
+  const sortRoh = searchParams.get("sort");
+  const sort = sortRoh === null || sortRoh === "" ? "kosten" : sortRoh.trim();
+  if (!ERLAUBTE_SORT.has(sort)) return { fehler: "Ungültiges Sortierfeld." };
+  const richtungRoh = searchParams.get("richtung");
+  const richtung = richtungRoh === null || richtungRoh === "" ? "desc" : richtungRoh.trim().toLowerCase();
+  if (richtung !== "asc" && richtung !== "desc") return { fehler: "Ungültige Sortierrichtung." };
+  return { ...zr, suche, tarif, warnstatus, sort, richtung };
+}
+
+function dezimalZahlPruefen(wert, { min = 0, max = MAX_EURO_BETRAG, erforderlich = false } = {}) {
+  if (wert === undefined || wert === null || wert === "") {
+    return erforderlich ? { ok: false } : { ok: true, wert: undefined };
+  }
+  if (typeof wert === "number") {
+    if (!Number.isFinite(wert) || wert < min || wert > max) return { ok: false };
+    return { ok: true, wert };
+  }
+  if (typeof wert === "string") {
+    const s = wert.trim();
+    if (!DEZIMAL_RE.test(s)) return { ok: false };
+    const n = Number(s);
+    if (!Number.isFinite(n) || n < min || n > max) return { ok: false };
+    return { ok: true, wert: n };
+  }
+  return { ok: false };
+}
+
+function sichererBudgetStatus(deps, jetztMs) {
+  const env = (deps && deps.env && typeof deps.env === "object") ? deps.env : process.env;
+  return geminiLaufzeitStatus(env, () => jetztMs);
+}
+
+const ANRECHENBARKEIT_ERLAUBT = new Set([
+  "ungeprueft", "anrechenbar", "nicht_anrechenbar", "eingeschraenkt", "teilweise",
+]);
+const QUELLE_RE = /^[A-Za-zÄÖÜäöüß0-9_.:/\s,()\-+]{1,120}$/;
+
+async function monitoringModulLaden(name, deps) {
+  if (deps && Object.hasOwn(deps, name)) {
+    const inj = deps[name];
+    if (!inj) throw new ModulFehler(503, "MODUL_NICHT_VERFUEGBAR", "Monitoring-Modul ist nicht verfügbar.");
+    return inj;
+  }
+  const datei = MONITORING_MODULE[name];
+  if (!datei) throw new ModulFehler(503, "MODUL_NICHT_VERFUEGBAR", "Monitoring-Modul ist unbekannt.");
+  const dienstPfad = ["..", "lib", "intelligence", "monitoring", "ki-kosten-dienst.mjs"].join("/");
+  try {
+    const dienst = await import(/* @vite-ignore */ dienstPfad);
+    if (dienst && Object.hasOwn(dienst, name) && dienst[name]) return dienst[name];
+  } catch (e) {
+    if (!(e && (e.code === "ERR_MODULE_NOT_FOUND" || e.code === "MODULE_NOT_FOUND"))) throw e;
+  }
+  const pfad = ["..", "lib", "intelligence", "monitoring", datei].join("/");
+  try {
+    return await import(/* @vite-ignore */ pfad);
+  } catch (e) {
+    if (e && (e.code === "ERR_MODULE_NOT_FOUND" || e.code === "MODULE_NOT_FOUND")) {
+      throw new ModulFehler(503, "MODUL_NICHT_VERFUEGBAR", "Monitoring-Modul ist noch nicht verfügbar.");
+    }
+    throw e;
+  }
+}
+
+function modulFehlerAntwort(e) {
+  if (e instanceof ModulFehler) {
+    return jsonAntwort({ fehler: e.message, code: e.code }, e.status);
+  }
+  if (e && typeof e === "object") {
+    const status = Number(e.status);
+    if (status === 400 || status === 404 || status === 409 || status === 422 || status === 503) {
+      const code = typeof e.code === "string" && /^[A-Z0-9_]{2,64}$/.test(e.code) ? e.code : "KI_KOSTEN_FEHLER";
+      const nachricht = status === 503
+        ? "Kosten-Monitoring ist vorübergehend nicht verfügbar."
+        : (typeof e.message === "string" && e.message.length <= 200 ? e.message : "Anfrage konnte nicht verarbeitet werden.");
+      return jsonAntwort({ fehler: nachricht, code }, status);
+    }
+  }
+  return jsonAntwort({ fehler: "Serverfehler." }, 500);
+}
+
+async function betreiberPruefen(req, deps, aktion) {
+  const sitzungStore = (deps && deps.sitzungStore) || standardSitzungStore();
+  const lesen = (deps && deps.sitzungPruefen) || ((r) => arbeitssitzungLesen(r, { store: sitzungStore }));
+  const beenden = (deps && deps.sitzungBeendenFn) || sitzungBeenden;
+  const ergebnis = await lesen(req);
+  const s = ergebnis && ergebnis.sitzung;
+  if (!s) {
+    await auditSchreiben(deps, "unbekannt", "abgewiesen", `${aktion}: nicht angemeldet`);
+    return { antwort: jsonAntwort({ fehler: "Nicht angemeldet." }, 401) };
+  }
+  const k = kennungPerson(s);
+  if (s.rolle !== "betreiber") {
+    await auditSchreiben(deps, k, "abgewiesen", `${aktion}: Rolle nicht zulässig`, { rolle: s.rolle });
+    return { antwort: jsonAntwort({ fehler: "Nur für den Betreiber." }, 403) };
+  }
+  if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true) {
+    await auditSchreiben(deps, k, "abgewiesen", `${aktion}: Sonderzugang gesperrt`, { rolle: s.rolle });
+    return { antwort: jsonAntwort({ fehler: "Keine Berechtigung." }, 403) };
+  }
+  if (s.zweifaktor !== true) {
+    try {
+      await beenden(merkmalAus(req));
+    } catch {
+      await auditSchreiben(deps, k, "fehler", `${aktion}: Sitzungsende fehlgeschlagen`, { rolle: s.rolle });
+      return {
+        antwort: jsonAntwort(
+          { fehler: "Sitzung konnte nicht beendet werden. Bitte erneut anmelden." },
+          503,
+        ),
+      };
+    }
+    await auditSchreiben(deps, k, "abgewiesen", `${aktion}: fehlender zweiter Faktor`, { rolle: s.rolle });
+    return {
+      antwort: jsonAntwort(
+        { fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" },
+        401,
+      ),
+    };
+  }
+  if (deps && deps.bremsePruefen === false) return { sitzung: s, sitzungStore, kennung: k };
+  const bz = await ((deps && deps.bremseFn) || bremse)("auskunft", k);
+  if (!bz.frei) {
+    await auditSchreiben(deps, k, "abgewiesen", `${aktion}: Rate-Limit`, { rolle: s.rolle });
+    return { antwort: zuVielAntwort(bz.wartet) };
+  }
+  return { sitzung: s, sitzungStore, kennung: k };
+}
+
+async function betreiberSchreibFaktorPruefen(auth, deps, code, aktion) {
+  const s = auth.sitzung;
+  const k = auth.kennung;
+  if (s.zweifaktor !== true) {
+    await auditSchreiben(deps, k, "abgewiesen", `${aktion}: Sitzung ohne zweiten Faktor`, { rolle: s.rolle });
+    return jsonAntwort({
+      fehler: "Diese Aktion erfordert eine Anmeldung mit zweitem Faktor und einen frischen Code aus der App.",
+      zweifaktor: "einrichten",
+    }, 403);
+  }
+  if (!sitzungFrisch(s, jetztMsAus(deps))) {
+    await auditSchreiben(deps, k, "abgewiesen", `${aktion}: Sitzung nicht frisch`, { rolle: s.rolle });
+    return neuAnmeldenAntwort();
+  }
+  const pruefer = (deps && typeof deps.betreiberFaktorFrischFn === "function")
+    ? deps.betreiberFaktorFrischFn
+    : betreiberFaktorFrisch;
+  const faktor = await pruefer({ store: auth.sitzungStore, k, sitzung: s, code });
+  if (faktor && faktor.antwort) {
+    await auditSchreiben(deps, k, "abgewiesen", `${aktion}: zweiter Faktor abgewiesen`, { rolle: s.rolle });
+    return faktor.antwort;
+  }
+  if (!faktor || faktor.aktiv !== true) {
+    await auditSchreiben(deps, k, "abgewiesen", `${aktion}: kein zweiter Faktor aktiv`, { rolle: s.rolle });
+    return jsonAntwort({
+      fehler: "Diese Aktion erfordert einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
+      zweifaktor: "einrichten",
+    }, 403);
+  }
+  return null;
+}
+
+async function jsonRumpfPruefen(req, maxBytes) {
+  const laenge = Number(req.headers.get("content-length") || 0);
+  if (Number.isFinite(laenge) && laenge > maxBytes) {
+    return { antwort: jsonAntwort({ fehler: "Anfrage ist zu groß." }, 413) };
+  }
+  let roh;
+  try {
+    roh = await req.text();
+  } catch {
+    return { antwort: jsonAntwort({ fehler: "Anfragerumpf konnte nicht gelesen werden." }, 400) };
+  }
+  if (Buffer.byteLength(roh, "utf8") > maxBytes) {
+    return { antwort: jsonAntwort({ fehler: "Anfrage ist zu groß." }, 413) };
+  }
+  let rumpf = null;
+  try {
+    rumpf = JSON.parse(roh);
+  } catch {
+    return { antwort: jsonAntwort({ fehler: "Ungültiger JSON-Rumpf." }, 400) };
+  }
+  if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf)) {
+    return { antwort: jsonAntwort({ fehler: "JSON-Objekt erwartet." }, 400) };
+  }
+  if (zuTief(rumpf)) return { antwort: jsonAntwort(zuTiefRumpf(), 400) };
+  if (verboteneSchluesselVorhanden(rumpf)) {
+    return { antwort: jsonAntwort({ fehler: "Unzulässiger Schlüssel im Anfragerumpf." }, 400) };
+  }
+  for (const k of Object.keys(rumpf)) {
+    if (VERBOTENE_RUMPF_SCHLUESSEL.has(k)) {
+      return { antwort: jsonAntwort({ fehler: "Unzulässiges Steuerfeld im Anfragerumpf." }, 400) };
+    }
+  }
+  return { rumpf };
+}
+
+async function kiStoreAus(deps) {
+  return (deps && deps.kiStore) || (deps && deps.store) || standardKiStore();
+}
+
+function sperreAus(deps) {
+  return (deps && typeof deps.unterSperre === "function") ? deps.unterSperre : unterRaumsperre;
+}
+
+/** Handler 1: GET /api/betreiber/ki-kosten/uebersicht */
+export async function kiKostenUebersichtHandler(req, deps = {}) {
+  if (req.method !== "GET") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "GET" });
+  const auth = await betreiberPruefen(req, deps, "uebersicht");
+  if (auth.antwort) return auth.antwort;
+  const url = new URL(req.url);
+  const param = zeitraumParameterPruefen(url.searchParams, { mitKategorie: true });
+  if (param.fehler) return jsonAntwort({ fehler: param.fehler, code: "KI_KOSTEN_EINGABE" }, 400);
+  try {
+    const jetztMs = jetztMsAus(deps);
+    const kiStore = await kiStoreAus(deps);
+    const env = (deps && deps.env && typeof deps.env === "object") ? deps.env : process.env;
+    const verbrauchMod = await monitoringModulLaden("verbrauchSpeicher", deps);
+    const wirtschaftMod = await monitoringModulLaden("wirtschaftlichkeit", deps);
+    const guthabenMod = await monitoringModulLaden("guthabenStatus", deps);
+    const budgetMod = await monitoringModulLaden("budgetUeberwachung", deps);
+    const budgetStatus = sichererBudgetStatus(deps, jetztMs);
+    const verbrauch = await verbrauchMod.verbrauchsUebersichtLesen({
+      store: kiStore,
+      zeitraum: param.zeitraum,
+      von: param.von,
+      bis: param.bis,
+      kategorie: param.kategorie,
+      jetzt: () => jetztMs,
+    });
+    const guthaben = await guthabenMod.guthabenStatusLesen({ store: kiStore, env, jetzt: () => jetztMs });
+    let kunden = null;
+    try {
+      const kundenMod = await monitoringModulLaden("kundenZuordnung", deps);
+      kunden = await kundenMod.kundenKostenListe({
+        store: kiStore,
+        verbrauch,
+        zeitraum: param.zeitraum,
+        von: param.von,
+        bis: param.bis,
+        suche: "",
+        tarif: "",
+        warnstatus: "",
+        sort: "kosten",
+        richtung: "desc",
+        jetzt: () => jetztMs,
+      });
+    } catch (e) {
+      if (!(e instanceof ModulFehler)) throw e;
+    }
+    let googleAbgleich = null;
+    try {
+      const abgleichMod = await monitoringModulLaden("googleAbgleich", deps);
+      googleAbgleich = await abgleichMod.googleAbgleichStatusLesen({
+        store: kiStore,
+        zeitraum: param.zeitraum,
+        von: param.von,
+        bis: param.bis,
+        verbrauch,
+        jetzt: () => jetztMs,
+      });
+    } catch (e) {
+      if (!(e instanceof ModulFehler)) throw e;
+    }
+    const wirtschaftlichkeit = await wirtschaftMod.wirtschaftlichkeitBerechnen({
+      uebersicht: verbrauch,
+      kunden,
+      budgetStatus,
+      guthaben,
+      googleAbgleich,
+      jetzt: () => jetztMs,
+    });
+    const budgetErgebnis = await budgetMod.budgetUeberwachungAuswerten({
+      store: kiStore,
+      verbrauch,
+      kunden,
+      guthaben,
+      budgetStatus,
+      googleAbgleich,
+      env,
+      jetzt: () => jetztMs,
+    });
+    const kpisBase = (wirtschaftlichkeit && typeof wirtschaftlichkeit.kpis === "object" && wirtschaftlichkeit.kpis)
+      ? {
+        ...wirtschaftlichkeit.kpis,
+        buchungskapazitaetRest: budgetErgebnis?.kapazitaet?.restKunden ?? wirtschaftlichkeit.kpis.buchungskapazitaetRest ?? null,
+      }
+      : null;
+    const warnListe = Array.isArray(budgetErgebnis)
+      ? budgetErgebnis
+      : (Array.isArray(budgetErgebnis?.warnungen) ? budgetErgebnis.warnungen : []);
+    return jsonAntwort(ausgabeBereinigen({
+      ok: true,
+      zeitraum: param.zeitraum,
+      von: param.von,
+      bis: param.bis,
+      kategorie: param.kategorie,
+      standTag: betriebstag(new Date(jetztMs)),
+      budgetStatus,
+      verbrauch,
+      wirtschaftlichkeit,
+      guthaben,
+      warnungen: warnListe,
+      googleAbgleich,
+      ...(kpisBase ? { kpis: kpisBase } : {}),
+      ...(wirtschaftlichkeit?.diagramme ? { diagramme: wirtschaftlichkeit.diagramme } : {}),
+      ...(wirtschaftlichkeit?.p1Warnung !== undefined ? { p1Warnung: wirtschaftlichkeit.p1Warnung } : {}),
+      ...(Array.isArray(googleAbgleich?.datenWahrheit) ? { datenWahrheit: googleAbgleich.datenWahrheit } : {}),
+      ...(Array.isArray(googleAbgleich?.importHistorie) ? { importHistorie: googleAbgleich.importHistorie } : {}),
+      googleSynchronisiert: Boolean(googleAbgleich && googleAbgleich.googleSynchronisiert === true),
+      ...(Array.isArray(budgetErgebnis?.budgetEbenen) ? { budgetEbenen: budgetErgebnis.budgetEbenen } : {}),
+      ...(budgetErgebnis?.kapazitaet ? { kapazitaet: budgetErgebnis.kapazitaet } : {}),
+    }), 200);
+  } catch (e) {
+    return modulFehlerAntwort(e);
+  }
+}
+
+/** Handler 2: GET /api/betreiber/ki-kosten/kunden */
+export async function kiKostenKundenHandler(req, deps = {}) {
+  if (req.method !== "GET") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "GET" });
+  const auth = await betreiberPruefen(req, deps, "kunden");
+  if (auth.antwort) return auth.antwort;
+  const url = new URL(req.url);
+  const filter = kundenFilterPruefen(url.searchParams);
+  if (filter.fehler) return jsonAntwort({ fehler: filter.fehler, code: "KI_KOSTEN_EINGABE" }, 400);
+  try {
+    const jetztMs = jetztMsAus(deps);
+    const kiStore = await kiStoreAus(deps);
+    const verbrauchMod = await monitoringModulLaden("verbrauchSpeicher", deps);
+    const kundenMod = await monitoringModulLaden("kundenZuordnung", deps);
+    const verbrauch = await verbrauchMod.verbrauchsUebersichtLesen({
+      store: kiStore,
+      zeitraum: filter.zeitraum,
+      von: filter.von,
+      bis: filter.bis,
+      kategorie: null,
+      jetzt: () => jetztMs,
+    });
+    const ergebnis = await kundenMod.kundenKostenListe({
+      store: kiStore,
+      verbrauch,
+      zeitraum: filter.zeitraum,
+      von: filter.von,
+      bis: filter.bis,
+      suche: filter.suche,
+      tarif: filter.tarif,
+      warnstatus: filter.warnstatus,
+      sort: filter.sort,
+      richtung: filter.richtung,
+      jetzt: () => jetztMs,
+    });
+    return jsonAntwort(ausgabeBereinigen({
+      ok: true,
+      zeitraum: filter.zeitraum,
+      von: filter.von,
+      bis: filter.bis,
+      standTag: betriebstag(new Date(jetztMs)),
+      ...(ergebnis && typeof ergebnis === "object" && !Array.isArray(ergebnis) ? ergebnis : { kunden: ergebnis }),
+    }), 200);
+  } catch (e) {
+    return modulFehlerAntwort(e);
+  }
+}
+
+/** Handler 3: GET /api/betreiber/ki-kosten/kunden/:mandantId */
+export async function kiKostenKundeDetailHandler(req, mandantId, deps = {}) {
+  if (req.method !== "GET") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "GET" });
+  const auth = await betreiberPruefen(req, deps, "kunde-detail");
+  if (auth.antwort) return auth.antwort;
+  if (typeof mandantId !== "string" || !MANDANT_ID_RE.test(mandantId)) {
+    await auditSchreiben(deps, auth.kennung, "abgewiesen", "kunde-detail: ungültige Mandantenkennung", { rolle: auth.sitzung.rolle });
+    return jsonAntwort({ fehler: "Ungültige Mandantenkennung.", code: "KI_KOSTEN_MANDANT_UNGUELTIG" }, 400);
+  }
+  const url = new URL(req.url);
+  const queryMandant = url.searchParams.get("mandantId");
+  if (queryMandant !== null && queryMandant !== mandantId) {
+    await auditSchreiben(deps, auth.kennung, "abgewiesen", "kunde-detail: widersprüchlicher Mandantenparameter", { rolle: auth.sitzung.rolle });
+    return jsonAntwort({ fehler: "Widersprüchliche Mandantenkennung.", code: "KI_KOSTEN_MANDANT_KONFLIKT" }, 400);
+  }
+  const param = zeitraumParameterPruefen(url.searchParams);
+  if (param.fehler) return jsonAntwort({ fehler: param.fehler, code: "KI_KOSTEN_EINGABE" }, 400);
+  try {
+    const jetztMs = jetztMsAus(deps);
+    const kiStore = await kiStoreAus(deps);
+    const verbrauchMod = await monitoringModulLaden("verbrauchSpeicher", deps);
+    const kundenMod = await monitoringModulLaden("kundenZuordnung", deps);
+    const verbrauch = await verbrauchMod.verbrauchsEintraegeFuerMandant({
+      store: kiStore,
+      mandantId,
+      zeitraum: param.zeitraum,
+      von: param.von,
+      bis: param.bis,
+      jetzt: () => jetztMs,
+    });
+    const detail = await kundenMod.kundenKostenDetail({
+      store: kiStore,
+      mandantId,
+      verbrauch,
+      zeitraum: param.zeitraum,
+      von: param.von,
+      bis: param.bis,
+      jetzt: () => jetztMs,
+    });
+    if (!detail) return jsonAntwort({ fehler: "Mandant nicht gefunden.", code: "KI_KOSTEN_NICHT_GEFUNDEN" }, 404);
+    return jsonAntwort(ausgabeBereinigen({
+      ok: true,
+      mandantId,
+      zeitraum: param.zeitraum,
+      von: param.von,
+      bis: param.bis,
+      standTag: betriebstag(new Date(jetztMs)),
+      ...(detail && typeof detail === "object" && !Array.isArray(detail) ? detail : {}),
+      detail,
+    }), 200);
+  } catch (e) {
+    return modulFehlerAntwort(e);
+  }
+}
+
+/** Handler 4: POST /api/betreiber/ki-kosten/simulation */
+export async function kiKostenSimulationHandler(req, deps = {}) {
+  if (req.method !== "POST") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "POST" });
+  if (!herkunftErlaubt(req)) {
+    await auditSchreiben(deps, "unbekannt", "abgewiesen", "simulation: Herkunft abgewiesen");
+    return jsonAntwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+  }
+  const auth = await betreiberPruefen(req, deps, "simulation");
+  if (auth.antwort) return auth.antwort;
+  const jetztMs = jetztMsAus(deps);
+  if (!sitzungFrisch(auth.sitzung, jetztMs)) {
+    await auditSchreiben(deps, auth.kennung, "abgewiesen", "simulation: Sitzung nicht frisch", { rolle: auth.sitzung.rolle });
+    return neuAnmeldenAntwort();
+  }
+  const body = await jsonRumpfPruefen(req, MAX_BODY_SIMULATION_BYTES);
+  if (body.antwort) return body.antwort;
+  const eingabe = { ...body.rumpf };
+  delete eingabe.zweifaktor;
+  if (Object.hasOwn(eingabe, "mandantId") && eingabe.mandantId !== null && eingabe.mandantId !== "") {
+    if (typeof eingabe.mandantId !== "string" || !MANDANT_ID_RE.test(eingabe.mandantId)) {
+      return jsonAntwort({ fehler: "Ungültige Mandantenkennung.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+  }
+  try {
+    const kiStore = await kiStoreAus(deps);
+    const wirtschaftMod = await monitoringModulLaden("wirtschaftlichkeit", deps);
+    let basisDaten = null;
+    try {
+      const verbrauchMod = await monitoringModulLaden("verbrauchSpeicher", deps);
+      basisDaten = await verbrauchMod.verbrauchsUebersichtLesen({
+        store: kiStore,
+        zeitraum: "monat",
+        von: null,
+        bis: null,
+        kategorie: null,
+        jetzt: () => jetztMs,
+      });
+    } catch (e) {
+      if (!(e instanceof ModulFehler)) throw e;
+    }
+    const budgetStatus = sichererBudgetStatus(deps, jetztMs);
+    let guthaben = null;
+    try {
+      const guthabenMod = await monitoringModulLaden("guthabenStatus", deps);
+      guthaben = await guthabenMod.guthabenStatusLesen({
+        store: kiStore,
+        env: (deps && deps.env && typeof deps.env === "object") ? deps.env : process.env,
+        jetzt: () => jetztMs,
+      });
+    } catch (e) {
+      if (!(e instanceof ModulFehler)) throw e;
+    }
+    let kundenListe = [];
+    try {
+      const kundenMod = await monitoringModulLaden("kundenZuordnung", deps);
+      const kl = await kundenMod.kundenKostenListe({
+        store: kiStore,
+        verbrauch: basisDaten,
+        zeitraum: "monat",
+        jetzt: () => jetztMs,
+      });
+      if (Array.isArray(kl?.kunden)) {
+        kundenListe = kl.kunden
+          .filter((k) => k.kategorie === "kunde" && k.tarif && k.tarif !== "—")
+          .map((k) => ({
+            mandantId: k.mandantId,
+            tarifId: k.tarif,
+            budgetMikroEuro: typeof k.apiBudgetEuro === "number" ? Math.round(k.apiBudgetEuro * 1_000_000) : undefined,
+            verbrauchtMikroEuro: typeof k.kalkulierteKostenEuro === "number" ? Math.round(k.kalkulierteKostenEuro * 1_000_000) : 0,
+          }));
+      }
+    } catch (e) {
+      if (!(e instanceof ModulFehler)) throw e;
+    }
+    const ergebnis = await wirtschaftMod.simulationBerechnen({
+      eingabe,
+      basisDaten: {
+        ...budgetStatus,
+        ...(basisDaten && typeof basisDaten === "object" ? basisDaten : {}),
+        guthaben,
+        kundenListe,
+      },
+      jetzt: () => jetztMs,
+    });
+    await auditSchreiben(deps, auth.kennung, "ok", "simulation: berechnet", { rolle: auth.sitzung.rolle });
+    return jsonAntwort(ausgabeBereinigen({
+      ok: true,
+      standTag: betriebstag(new Date(jetztMs)),
+      ...(ergebnis && typeof ergebnis === "object" && !Array.isArray(ergebnis) ? ergebnis : {}),
+      simulation: ergebnis,
+    }), 200);
+  } catch (e) {
+    return modulFehlerAntwort(e);
+  }
+}
+
+/** Handler 5: POST /api/betreiber/ki-kosten/google-import */
+export async function kiKostenGoogleImportHandler(req, deps = {}) {
+  if (req.method !== "POST") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "POST" });
+  if (!herkunftErlaubt(req)) {
+    await auditSchreiben(deps, "unbekannt", "abgewiesen", "google-import: Herkunft abgewiesen");
+    return jsonAntwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+  }
+  const auth = await betreiberPruefen(req, deps, "google-import");
+  if (auth.antwort) return auth.antwort;
+  const jetztMs = jetztMsAus(deps);
+  if (!sitzungFrisch(auth.sitzung, jetztMs)) {
+    await auditSchreiben(deps, auth.kennung, "abgewiesen", "google-import: Sitzung nicht frisch", { rolle: auth.sitzung.rolle });
+    return neuAnmeldenAntwort();
+  }
+  const body = await jsonRumpfPruefen(req, MAX_BODY_IMPORT_BYTES);
+  if (body.antwort) return body.antwort;
+  const rumpf = body.rumpf;
+  const modusRoh = rumpf.modus === undefined || rumpf.modus === null || rumpf.modus === "" ? "vorschau" : String(rumpf.modus).trim();
+  if (modusRoh !== "vorschau" && modusRoh !== "uebernehmen") {
+    await auditSchreiben(deps, auth.kennung, "abgewiesen", "google-import: ungültiger Modus", { rolle: auth.sitzung.rolle });
+    return jsonAntwort({ fehler: "Modus muss „vorschau“ oder „uebernehmen“ sein.", code: "KI_KOSTEN_EINGABE" }, 400);
+  }
+  const formatRoh = rumpf.format === undefined || rumpf.format === null || rumpf.format === "" ? "csv" : String(rumpf.format).trim().toLowerCase();
+  if (!ERLAUBTE_IMPORT_FORMATE.has(formatRoh)) {
+    return jsonAntwort({ fehler: "Unbekanntes Importformat.", code: "KI_KOSTEN_EINGABE" }, 400);
+  }
+  if (rumpf.zeitraum !== undefined && rumpf.zeitraum !== null && rumpf.zeitraum !== "") {
+    if (typeof rumpf.zeitraum !== "string" || (!ERLAUBTE_ZEITRAEUME.has(rumpf.zeitraum) && !MONAT_RE.test(rumpf.zeitraum))) {
+      return jsonAntwort({ fehler: "Ungültiger Zeitraum.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+  }
+  const csvText = typeof rumpf.csv === "string" ? rumpf.csv : (typeof rumpf.inhalt === "string" ? rumpf.inhalt : undefined);
+  if (csvText !== undefined && csvText.length > MAX_CSV_ZEICHEN) {
+    return jsonAntwort({ fehler: "CSV-Inhalt ungültig oder zu groß.", code: "KI_KOSTEN_EINGABE" }, 400);
+  }
+  if ((rumpf.csv !== undefined && rumpf.csv !== null && typeof rumpf.csv !== "string")
+    || (rumpf.inhalt !== undefined && rumpf.inhalt !== null && typeof rumpf.inhalt !== "string")) {
+    return jsonAntwort({ fehler: "CSV-Inhalt ungültig oder zu groß.", code: "KI_KOSTEN_EINGABE" }, 400);
+  }
+  const dateiname = typeof rumpf.dateiname === "string" && rumpf.dateiname.trim()
+    ? sichererExportDateiname(rumpf.dateiname.trim(), `google-billing.${formatRoh}`)
+    : null;
+  if (rumpf.importId !== undefined && rumpf.importId !== null && rumpf.importId !== "") {
+    if (typeof rumpf.importId !== "string" || !IMPORT_ID_RE.test(rumpf.importId)) {
+      return jsonAntwort({ fehler: "Ungültige Import-ID.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+  }
+  if (modusRoh === "uebernehmen") {
+    const faktorFehler = await betreiberSchreibFaktorPruefen(auth, deps, rumpf.zweifaktor, "KI-Kosten Google-Import");
+    if (faktorFehler) return faktorFehler;
+    if (rumpf.vorschauBestaetigt !== true) {
+      return jsonAntwort({ fehler: "Übernahme erfordert eine bestätigte Vorschau.", code: "KI_KOSTEN_BESTAETIGUNG_FEHLT" }, 400);
+    }
+    if (typeof csvText !== "string" || csvText.trim() === "") {
+      return jsonAntwort({ fehler: "CSV-/JSON-Inhalt erforderlich.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+  } else if (typeof csvText !== "string" || csvText.trim() === "") {
+    return jsonAntwort({ fehler: "CSV-Inhalt erforderlich.", code: "KI_KOSTEN_EINGABE" }, 400);
+  }
+  try {
+    const kiStore = await kiStoreAus(deps);
+    const abgleichMod = await monitoringModulLaden("googleAbgleich", deps);
+    const unterSperre = sperreAus(deps);
+    const ergebnis = modusRoh === "vorschau"
+      ? await abgleichMod.googleBillingImportVorschau({
+        store: kiStore,
+        csv: csvText,
+        format: formatRoh,
+        dateiname,
+        zeitraum: rumpf.zeitraum || null,
+        unterSperre,
+        jetzt: () => jetztMs,
+      })
+      : await abgleichMod.googleBillingImportUebernehmen({
+        store: kiStore,
+        importId: rumpf.importId || null,
+        vorschauBestaetigt: true,
+        csv: typeof csvText === "string" ? csvText : null,
+        format: formatRoh,
+        dateiname,
+        zeitraum: rumpf.zeitraum || null,
+        unterSperre,
+        jetzt: () => jetztMs,
+      });
+    await auditSchreiben(deps, auth.kennung, "ok", `google-import: ${modusRoh} (${formatRoh})`, { rolle: auth.sitzung.rolle });
+    return jsonAntwort(ausgabeBereinigen({
+      ok: true,
+      modus: modusRoh,
+      ...(ergebnis && typeof ergebnis === "object" && !Array.isArray(ergebnis) ? ergebnis : {}),
+      ergebnis,
+    }), 200);
+  } catch (e) {
+    await auditSchreiben(deps, auth.kennung, "fehler", `google-import: ${modusRoh} fehlgeschlagen`, { rolle: auth.sitzung.rolle });
+    return modulFehlerAntwort(e);
+  }
+}
+
+/** Handler 6: POST /api/betreiber/ki-kosten/guthaben-stand */
+export async function kiKostenGuthabenStandHandler(req, deps = {}) {
+  if (req.method !== "POST") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "POST" });
+  if (!herkunftErlaubt(req)) {
+    await auditSchreiben(deps, "unbekannt", "abgewiesen", "guthaben-stand: Herkunft abgewiesen");
+    return jsonAntwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+  }
+  const auth = await betreiberPruefen(req, deps, "guthaben-stand");
+  if (auth.antwort) return auth.antwort;
+  const jetztMs = jetztMsAus(deps);
+  if (!sitzungFrisch(auth.sitzung, jetztMs)) {
+    await auditSchreiben(deps, auth.kennung, "abgewiesen", "guthaben-stand: Sitzung nicht frisch", { rolle: auth.sitzung.rolle });
+    return neuAnmeldenAntwort();
+  }
+  const body = await jsonRumpfPruefen(req, MAX_BODY_GUTHABEN_BYTES);
+  if (body.antwort) return body.antwort;
+  const rumpf = body.rumpf;
+  const faktorFehler = await betreiberSchreibFaktorPruefen(auth, deps, rumpf.zweifaktor, "KI-Kosten Guthaben-Stand");
+  if (faktorFehler) return faktorFehler;
+
+  const eingabe = {};
+  for (const feld of [
+    "restguthabenEuro",
+    "gesamtGuthabenEuro",
+    "verbrauchBisherEuro",
+    "entwicklungsReserveEuro",
+    "prepaidEuro",
+    "gcpGuthabenEuro",
+    "gcpGuthabenAnrechenbarEuro",
+    "reserviertAnderweitigEuro",
+    "projektObergrenzeEuro",
+  ]) {
+    if (!Object.hasOwn(rumpf, feld)) continue;
+    const p = dezimalZahlPruefen(rumpf[feld]);
+    if (!p.ok) return jsonAntwort({ fehler: `Ungültiger Betrag für ${feld}.`, code: "KI_KOSTEN_EINGABE" }, 400);
+    if (p.wert !== undefined) eingabe[feld] = p.wert;
+  }
+  if (Object.hasOwn(rumpf, "anrechenbarkeitStatus") && rumpf.anrechenbarkeitStatus !== null && rumpf.anrechenbarkeitStatus !== "") {
+    const anr = String(rumpf.anrechenbarkeitStatus).trim();
+    if (!ANRECHENBARKEIT_ERLAUBT.has(anr)) {
+      return jsonAntwort({ fehler: "Ungültiger Anrechenbarkeitsstatus.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe.anrechenbarkeitStatus = anr === "eingeschraenkt" ? "teilweise" : anr;
+  }
+  if (Object.hasOwn(rumpf, "stichtag") && rumpf.stichtag !== null && rumpf.stichtag !== "") {
+    if (typeof rumpf.stichtag !== "string" || !kalendertagEcht(rumpf.stichtag)) {
+      return jsonAntwort({ fehler: "Ungültiger Stichtag (JJJJ-MM-TT).", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe.stichtag = rumpf.stichtag;
+  }
+  if (Object.hasOwn(rumpf, "stichtagIso") && rumpf.stichtagIso !== null && rumpf.stichtagIso !== "") {
+    if (typeof rumpf.stichtagIso !== "string" || Number.isNaN(Date.parse(rumpf.stichtagIso))) {
+      return jsonAntwort({ fehler: "Ungültiger Stichtag (ISO-8601).", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe.stichtagIso = rumpf.stichtagIso;
+  }
+  if (Object.hasOwn(rumpf, "ablaufDatum") && rumpf.ablaufDatum !== null && rumpf.ablaufDatum !== "") {
+    if (typeof rumpf.ablaufDatum !== "string" || !kalendertagEcht(rumpf.ablaufDatum)) {
+      return jsonAntwort({ fehler: "Ungültiges Ablaufdatum (JJJJ-MM-TT).", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe.ablaufDatum = rumpf.ablaufDatum;
+  }
+  if (Object.hasOwn(rumpf, "quelle") && rumpf.quelle !== null && rumpf.quelle !== "") {
+    if (typeof rumpf.quelle !== "string" || !QUELLE_RE.test(rumpf.quelle.trim()) || GEHEIM_TEXT_RE.test(rumpf.quelle)) {
+      return jsonAntwort({ fehler: "Ungültige Quellenangabe.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe.quelle = rumpf.quelle.trim();
+  }
+  const hatSubstanz = ["restguthabenEuro", "gesamtGuthabenEuro", "prepaidEuro", "gcpGuthabenEuro", "entwicklungsReserveEuro"]
+    .some((feld) => Object.hasOwn(eingabe, feld));
+  if (!hatSubstanz) {
+    return jsonAntwort({ fehler: "Mindestens ein Guthaben-Wert ist erforderlich.", code: "KI_KOSTEN_EINGABE" }, 400);
+  }
+  if (!eingabe.quelle) {
+    return jsonAntwort({ fehler: "Quelle / Nachweisreferenz ist ein Pflichtfeld.", code: "KI_KOSTEN_EINGABE" }, 400);
+  }
+  try {
+    const kiStore = await kiStoreAus(deps);
+    const env = (deps && deps.env && typeof deps.env === "object") ? deps.env : process.env;
+    const guthabenMod = await monitoringModulLaden("guthabenStatus", deps);
+    const stand = await guthabenMod.guthabenStandAktualisieren({
+      store: kiStore,
+      eingabe,
+      env,
+      unterSperre: sperreAus(deps),
+      jetzt: () => jetztMs,
+    });
+    await auditSchreiben(deps, auth.kennung, "ok", "guthaben-stand: aktualisiert", { rolle: auth.sitzung.rolle });
+    return jsonAntwort(ausgabeBereinigen({ ok: true, guthaben: stand }), 200);
+  } catch (e) {
+    await auditSchreiben(deps, auth.kennung, "fehler", "guthaben-stand: fehlgeschlagen", { rolle: auth.sitzung.rolle });
+    return modulFehlerAntwort(e);
+  }
+}
+
+function exportAlsCsvErzeugen(rohDaten) {
+  const zeilen = Array.isArray(rohDaten && rohDaten.zeilen)
+    ? rohDaten.zeilen
+    : (Array.isArray(rohDaten) ? rohDaten : []);
+  const bereinigt = zeilen
+    .filter((z) => z && typeof z === "object" && !Array.isArray(z))
+    .map((z) => ausgabeBereinigen(z));
+  const spaltenSet = new Set();
+  for (const z of bereinigt) {
+    for (const k of Object.keys(z)) spaltenSet.add(k);
+  }
+  const spalten = Array.isArray(rohDaten && rohDaten.spalten)
+    ? rohDaten.spalten.filter((s) => typeof s === "string" && !SENSIBLE_AUSGABE_SCHLUESSEL.has(s.toLowerCase()) && !VERBOTENE_JSON_SCHLUESSEL.has(s.toLowerCase()))
+    : [...spaltenSet];
+  const kopf = spalten.map((s) => csvZelleSicher(s)).join(",");
+  const datenZeilen = bereinigt.map((z) => spalten.map((s) => csvZelleSicher(Object.hasOwn(z, s) ? z[s] : "")).join(","));
+  return [kopf, ...datenZeilen].join("\n");
+}
+
+/** Handler 7: GET /api/betreiber/ki-kosten/export?format=json|csv&zeitraum= */
+export async function kiKostenExportHandler(req, deps = {}) {
+  if (req.method !== "GET") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "GET" });
+  const auth = await betreiberPruefen(req, deps, "export");
+  if (auth.antwort) return auth.antwort;
+  const url = new URL(req.url);
+  const formatRoh = url.searchParams.get("format");
+  const format = formatRoh === null || formatRoh === "" ? "json" : formatRoh.trim().toLowerCase();
+  if (format !== "json" && format !== "csv") {
+    return jsonAntwort({ fehler: "Exportformat muss „json“ oder „csv“ sein.", code: "KI_KOSTEN_EINGABE" }, 400);
+  }
+  const param = zeitraumParameterPruefen(url.searchParams, { mitKategorie: true });
+  if (param.fehler) return jsonAntwort({ fehler: param.fehler, code: "KI_KOSTEN_EINGABE" }, 400);
+  try {
+    const jetztMs = jetztMsAus(deps);
+    const kiStore = await kiStoreAus(deps);
+    const verbrauchMod = await monitoringModulLaden("verbrauchSpeicher", deps);
+    const exportDaten = await verbrauchMod.verbrauchsExportLesen({
+      store: kiStore,
+      zeitraum: param.zeitraum,
+      von: param.von,
+      bis: param.bis,
+      kategorie: param.kategorie,
+      jetzt: () => jetztMs,
+    });
+    const bereinigt = ausgabeBereinigen(exportDaten);
+    const datumMarke = betriebstag(new Date(jetztMs));
+    await auditSchreiben(deps, auth.kennung, "ok", `export: ${format} (${param.zeitraum})`, { rolle: auth.sitzung.rolle });
+    if (format === "csv") {
+      const csvInhalt = exportAlsCsvErzeugen(bereinigt);
+      const dateiname = sichererExportDateiname(
+        bereinigt && bereinigt.dateiname ? bereinigt.dateiname : `ki-kosten-${datumMarke}.csv`,
+        `ki-kosten-${datumMarke}.csv`,
+      );
+      return new Response(csvInhalt, {
+        status: 200,
+        headers: {
+          "content-type": "text/csv; charset=utf-8",
+          "content-disposition": `attachment; filename="${dateiname}"`,
+          ...SICHERE_KOPFZEILEN,
+        },
+      });
+    }
+    const dateiname = sichererExportDateiname(
+      bereinigt && bereinigt.dateiname ? bereinigt.dateiname : `ki-kosten-${datumMarke}.json`,
+      `ki-kosten-${datumMarke}.json`,
+    );
+    return new Response(JSON.stringify({
+      ok: true,
+      zeitraum: param.zeitraum,
+      von: param.von,
+      bis: param.bis,
+      standTag: datumMarke,
+      daten: bereinigt,
+    }), {
+      status: 200,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "content-disposition": `attachment; filename="${dateiname}"`,
+        ...SICHERE_KOPFZEILEN,
+      },
+    });
+  } catch (e) {
+    return modulFehlerAntwort(e);
+  }
+}
+
+/** Zentraler Verteiler für alle 7 Routen des KI-Kosten-Monitorings. */
+export async function kiKostenBehandeln(req, deps = {}) {
+  const rohPfad = rohPfadAusUrl(req.url);
+  if (pfadVerdaechtig(rohPfad)) {
+    await auditSchreiben(deps, "unbekannt", "abgewiesen", "pfad: verdächtige Pfadsequenz");
+    return jsonAntwort({ fehler: "Ungültiger Pfad.", code: "KI_KOSTEN_PFAD_UNGUELTIG" }, 400);
+  }
+  const url = new URL(req.url);
+  const pfad = url.pathname;
+  if (pfadVerdaechtig(pfad)) {
+    await auditSchreiben(deps, "unbekannt", "abgewiesen", "pfad: verdächtige Pfadsequenz");
+    return jsonAntwort({ fehler: "Ungültiger Pfad.", code: "KI_KOSTEN_PFAD_UNGUELTIG" }, 400);
+  }
+  if (pfad === `${KI_KOSTEN_BASIS}/uebersicht`) return kiKostenUebersichtHandler(req, deps);
+  if (pfad === `${KI_KOSTEN_BASIS}/kunden`) return kiKostenKundenHandler(req, deps);
+  if (pfad.startsWith(`${KI_KOSTEN_BASIS}/kunden/`)) {
+    const rest = pfad.slice(`${KI_KOSTEN_BASIS}/kunden/`.length);
+    if (rest.includes("/")) {
+      await auditSchreiben(deps, "unbekannt", "abgewiesen", "pfad: verschachtelter Mandantenpfad");
+      return jsonAntwort({ fehler: "Ungültige Mandantenkennung.", code: "KI_KOSTEN_MANDANT_UNGUELTIG" }, 400);
+    }
+    return kiKostenKundeDetailHandler(req, rest, deps);
+  }
+  if (pfad === `${KI_KOSTEN_BASIS}/simulation`) return kiKostenSimulationHandler(req, deps);
+  if (pfad === `${KI_KOSTEN_BASIS}/google-import`) return kiKostenGoogleImportHandler(req, deps);
+  if (pfad === `${KI_KOSTEN_BASIS}/guthaben-stand`) return kiKostenGuthabenStandHandler(req, deps);
+  if (pfad === `${KI_KOSTEN_BASIS}/export`) return kiKostenExportHandler(req, deps);
+  return jsonAntwort({ fehler: "Unbekannter Pfad." }, 404);
+}
+
+export default (req) => kiKostenBehandeln(req);
+
+export const config = {
+  path: [
+    KI_KOSTEN_BASIS,
+    `${KI_KOSTEN_BASIS}/*`,
+  ],
+  rumpfMax: MAX_BODY_IMPORT_BYTES,
+  lesegrenze: true,
+};

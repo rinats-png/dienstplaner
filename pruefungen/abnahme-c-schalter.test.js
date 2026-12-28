@@ -220,7 +220,9 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
     expect(funktionen
       .replaceAll("/api/rabatte/ki-verbrauch", "")
       .replaceAll("/api/betreiber/ki-loeschkontrolle", "")
-      .replaceAll("ki-loeschkontrolle", "")).not.toMatch(/\bki\b|intelligence|gateway/i);
+      .replaceAll("ki-loeschkontrolle", "")
+      .replaceAll("/api/betreiber/ki-kosten", "")
+      .replaceAll("ki-kosten", "")).not.toMatch(/\bki\b|intelligence|gateway/i);
     expect(vorgabeLog).not.toContain(PFEFFER);
     expect(vorgabeLog).not.toContain(ADMIN);
     expect(vorgabeLog, "kein ausgehender Netzversuch").not.toMatch(/NETZWACHE/);

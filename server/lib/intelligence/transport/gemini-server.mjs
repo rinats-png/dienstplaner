@@ -198,6 +198,10 @@ export function erzeugeProduktivesGeminiGateway(optionen = {}) {
     fetchFn: optionen.fetchFn,
     jetzt: optionen.jetzt,
     katalog: optionen.katalog,
+    aufrufProtokollSenke: optionen.aufrufProtokollSenke,
+    aufrufMetaKontext: optionen.aufrufMetaKontext,
+    kategorie: optionen.kategorie,
+    verarbeitungsArt: optionen.verarbeitungsArt,
   };
 
   let laufzeit;

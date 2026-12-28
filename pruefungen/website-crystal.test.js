@@ -350,7 +350,8 @@ describe("website-crystal: SEO, Linkziele, Rechtstexte und Z5-Inhalt gleich wie 
         for (const l of seitenInventar(lesen(w, f)).links) {
           if (/^(https?:|mailto:|tel:)/.test(l)) continue;
           const [pfad0, anker] = l.split("#");
-          const pfad = pfad0.split("?")[0];
+          const pfadRoh = pfad0.split("?")[0];
+          const pfad = f === "404.html" ? pfadRoh.replace(/^\/+/, "") : pfadRoh;
           const ziel = pfad === "" ? f : pfad;
           if (ziel === "" || ziel === "/") continue;
           expect(existsSync(join(w, ziel)), `${f}: ${l}`).toBe(true);

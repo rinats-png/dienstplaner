@@ -109,6 +109,20 @@ const PREISGESTALTUNG_PAAR = [
   `<div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>`,
 ];
 
+const W_KIM_04_PAARE = [
+  [
+    `export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null, oeffneKiKosten = null }) {`,
+    `export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {`,
+  ],
+  [
+    `          {typeof oeffneKiKosten === "function" && (
+            <Btn kind="quiet" onClick={() => oeffneKiKosten(m.id)}>KI-Kosten &amp; Verbrauch öffnen</Btn>
+          )}
+`,
+    ``,
+  ],
+];
+
 export function ohneW24Z5Betreiberdetail(datei, text) {
   if (datei === "src/ansichten/preisgestaltung.jsx") {
     const [neu, alt] = PREISGESTALTUNG_PAAR;
@@ -117,6 +131,9 @@ export function ohneW24Z5Betreiberdetail(datei, text) {
   }
   if (datei !== "src/ansichten/betreiberdetail.jsx") return text;
   let aus = text;
+  for (const [neu, alt] of W_KIM_04_PAARE) {
+    if (aus.includes(neu)) aus = aus.replace(neu, alt);
+  }
   for (const [neu, alt] of PAARE) {
     if (!aus.includes(neu)) throw new Error("w24-z5-betreiberdetail-nachtrag: erwartete Stelle fehlt");
     aus = aus.replace(neu, alt);

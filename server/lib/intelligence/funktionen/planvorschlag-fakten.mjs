@@ -561,12 +561,54 @@ export async function planvorschlagMitDispatcher(o) {
     } else {
       return basis;
     }
+    const grundEntpacken = (eintrag) => {
+      if (!istObj(eintrag)) return eintrag;
+      const proto = Object.getPrototypeOf(eintrag);
+      if (proto !== Object.prototype && proto !== null) return eintrag;
+      if (!Object.prototype.hasOwnProperty.call(eintrag, "grund")) return eintrag;
+      if (typeof eintrag.grund !== "string" || !KENNUNG_RE.test(eintrag.grund)) return eintrag;
+      const { grund, ...rest } = eintrag;
+      return [rest, grund];
+    };
+    const berichtFuerLeckpruefung = (b) => {
+      if (!istObj(b)) return b;
+      const proto = Object.getPrototypeOf(b);
+      if (proto !== Object.prototype && proto !== null) return b;
+      const neu = { ...b };
+      if (Array.isArray(b.kategorien)) {
+        neu.kategorien = b.kategorien.map((k) => {
+          if (!istObj(k)) return k;
+          const kp = Object.getPrototypeOf(k);
+          if (kp !== Object.prototype && kp !== null) return k;
+          const kNeu = Array.isArray(k.vorgaben) ? { ...k, vorgaben: k.vorgaben.map(grundEntpacken) } : k;
+          return grundEntpacken(kNeu);
+        });
+      }
+      if (Array.isArray(b.konflikte)) {
+        neu.konflikte = b.konflikte.map(grundEntpacken);
+      }
+      if (istObj(b.zusammenfassung) && Array.isArray(b.zusammenfassung.vorgabenNichtImPlan)) {
+        const zp = Object.getPrototypeOf(b.zusammenfassung);
+        if (zp === Object.prototype || zp === null) {
+          neu.zusammenfassung = {
+            ...b.zusammenfassung,
+            vorgabenNichtImPlan: b.zusammenfassung.vorgabenNichtImPlan.map(grundEntpacken),
+          };
+        }
+      }
+      return neu;
+    };
     const pruefVarianten = varianten.map((v) => {
       if (!istObj(v)) return v;
+      const vp = Object.getPrototypeOf(v);
+      if (vp !== Object.prototype && vp !== null) return v;
       const { schluessel, ...rest } = v;
-      return schluessel !== undefined ? [rest, schluessel] : rest;
+      const mitBericht = Object.prototype.hasOwnProperty.call(rest, "bericht")
+        ? { ...rest, bericht: berichtFuerLeckpruefung(rest.bericht) }
+        : rest;
+      return schluessel !== undefined ? [mitBericht, schluessel] : mitBericht;
     });
-    if (!leckPruefen({ bericht: o.bericht, varianten: pruefVarianten }, sperrliste).ok) return basis;
+    if (!leckPruefen({ bericht: berichtFuerLeckpruefung(o.bericht), varianten: pruefVarianten }, sperrliste).ok) return basis;
     const st = o.dispatcher.status();
     if (!st || st.bereit !== true) return basis;
     const [j, mo] = ym.split("-").map(Number);

@@ -29,6 +29,7 @@ import * as ANB from "../server/lib/intelligence/gateway/anbieter.mjs";
 import * as LIVE from "../server/lib/intelligence/gateway/anbieter-live.mjs";
 import * as ERG from "../server/lib/intelligence/gateway/ergebnis.mjs";
 import { sperrlisteBilden } from "../server/lib/intelligence/leckpruefung.mjs";
+import { heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
 import { VERSIONEN, ZR, bestand, S, vollQuelle, schluesselbundTest, registryTest, SCHLUESSEL, testLimits, KOSTEN_TEST } from "./intelligence-gateway-fixture.mjs";
 /* Nachtrag I-a/I-b (Review W10): Gateways nur mit Kostenrechner (KOSTEN_TEST) und bereiten Limits (testLimits: Senke + geladener Stand). */
 
@@ -437,14 +438,13 @@ describe("Review-Auflagen B/C — Live-Adapter: AVV-Datum und Anbieterschlüssel
   const EIN = { funktion: "F2", stufe: 1, schemaVersion: "1.0", paket: { fakten: [] }, fremdtext: null, modellKennung: "platzhalter-stufe-1", maxAusgabeTokens: 800 };
   const okTransport = () => vi.fn(async () => ({ status: 200, daten: { ausgabe: { text: "Es liegen keine Fakten vor." }, nutzung: { eingabeToken: 10, ausgabeToken: 5 } } }));
   const klasse = async (p) => { try { await p; return "ok"; } catch (e) { return e.klasse || "?"; } };
-  const tagIso = (ms) => new Date(ms).toISOString().slice(0, 10);
   let netz;
   beforeEach(() => { netz = vi.fn(() => { throw new Error("kein Netz in Tests"); }); vi.stubGlobal("fetch", netz); });
   afterEach(() => { expect(netz).not.toHaveBeenCalled(); vi.unstubAllGlobals(); });
 
   it("B: AVV-Datum in der Zukunft → Gate geschlossen, kein Transportaufruf", async () => {
-    const morgen = tagIso(Date.now() + 86400_000);
-    const inEinemJahr = tagIso(Date.now() + 366 * 86400_000);
+    const morgen = tagePlus(heuteBerlin(), 1);
+    const inEinemJahr = tagePlus(heuteBerlin(), 366);
     for (const datum of [morgen, inEinemJahr]) {
       expect(LIVE.freigabeGate(KONF(datum)), datum).toMatchObject({ avv: false, offen: false });
       const tr = okTransport();

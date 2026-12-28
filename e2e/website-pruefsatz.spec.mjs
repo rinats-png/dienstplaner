@@ -209,7 +209,8 @@ test.describe("Website-Prüfsatz: Links, Pflichtseiten, Preise", () => {
     for (const seite of SEITEN) {
       const m = /<footer[\s\S]*?<\/footer>/.exec(readFileSync(path.join(wurzel, seite), "utf8"));
       if (!m) { ohne.push(`${seite}: kein footer`); continue; }
-      for (const p of PFLICHT) if (!m[0].includes(`href="${p}"`)) ohne.push(`${seite}: Footer ohne ${p}`);
+      const pfx = seite === "404.html" ? "/" : "";
+      for (const p of PFLICHT) if (!m[0].includes(`href="${pfx}${p}"`)) ohne.push(`${seite}: Footer ohne ${p}`);
     }
     expect(ohne).toEqual([]);
     /* Keine Rechtsbewertung: nur, dass die Seiten nicht leer sind. */

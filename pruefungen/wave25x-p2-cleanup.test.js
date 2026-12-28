@@ -182,7 +182,7 @@ describe("Wave-25X P1/P2 Cleanup", () => {
   });
 
   it("3. ablage-sicherung & schreibhalt sichern nur ki:nacht:hb:, nicht ki:nacht:erg:", () => {
-    expect(STORES["centric-ki-lauf"].nur).toEqual(["ki:lk:", "ki:zaehler:", "ki:loeschung:", "ki:nacht:hb:"]);
+    expect(STORES["centric-ki-lauf"].nur).toEqual(["ki:lk:", "ki:zaehler:", "ki:loeschung:", "ki:nacht:hb:", "ki:kosten:"]);
     const hbKey = "ki:nacht:hb:0123456789ab:n2026-12-25-F4-0123456789ab";
     const ergKey = "ki:nacht:erg:0123456789ab:n2026-12-25-F4-0123456789ab";
     expect(wirdGesichert("centric-ki-lauf", hbKey)).toBe(true);

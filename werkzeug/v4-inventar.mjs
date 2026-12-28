@@ -90,6 +90,7 @@ export const ZUORDNUNG = {
   "src/ansichten/betreibermeldungen.jsx": ["betreiber", "Meldungen der Überwachung"],
   "src/ansichten/betreiber-governance.jsx": ["betreiber", "Sicherungen, Datenschutz und Löschbuch (FB6-14)"],
   "src/ansichten/betreiber-ki-loeschkontrolle.jsx": ["betreiber", "Datenschutz und KI-Löschkontrolle (§ 6, W10)"],
+  "src/ansichten/betreiber-ki-kosten.jsx": ["betreiber", "KI-Kostenmonitoring, Verbrauch und Google-Abgleich (W-KIM-04)"],
   "src/ansichten/betreiberdienstmodelle.jsx": ["betreiber", "Dienstmodellvergleich und -übernahme je Mandant (P0-B, FB6-08)"],
   "src/ansichten/lohnfreigabe-freigaben.jsx": ["betreiber", "Betreiberfreigabe des Lohnfreigaberechts"],
   "src/ansichten/resturlaub-hinweise.jsx": ["einstellung", "Resturlaub-Hinweise: Schalter in Betrieb, Band der Anwendungsschale"],
@@ -594,6 +595,10 @@ export function ansichtenAusApp(appText) {
     }
   }
   for (const m of appText.matchAll(/import\s+([A-Z][A-Za-z0-9]*)\s+from\s*["'](\.\/[^"']+)["']/g)) {
+    const datei = importAufloesen("src/App.jsx", m[2]);
+    if (datei) komp.set(m[1], datei);
+  }
+  for (const m of appText.matchAll(/const\s+([A-Z][A-Za-z0-9]*)\s*=\s*lazyBenannt\(\(\)\s*=>\s*import\(["'](\.\/[^"']+)["']\)/g)) {
     const datei = importAufloesen("src/App.jsx", m[2]);
     if (datei) komp.set(m[1], datei);
   }

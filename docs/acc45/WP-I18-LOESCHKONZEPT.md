@@ -99,3 +99,13 @@ Legende: [x] technisch im Code umgesetzt und getestet; [ ] offen (Betreiber/Kanz
 4. Personenweise Einzellöschung (Verfahren, Aufwand).
 5. Verdrahtung `kiBereinigen` nach Merge von PR 159 (technisch, aufgeschoben).
 6. Rechtsprüfung: Rückschluss auf Personen (A5), Art. 22, Mitbestimmung.
+
+## 7. Kosten-Monitoring & Google-Billing-Abgleich (`D10`, Betreiber-Endpunkte `/api/betreiber/ki-kosten/*`)
+
+- **Datenkategorie `D10` (strikt personenfrei):** Ausschließlich kaufmännische und technische Kosten-Metadaten (`mandantId`, Tarifklasse, Funktionskategorie, Modellkennung, Credit-/Aufrufzähler, Kosten in Mikroeuro/Euro, Zeitraum, Guthaben-Stichtag, Abgleichstatus).
+- **Explizit ausgeschlossen (technisch bereinigt):** Keine Prompts, System-Prompts, Modell-Antworttexte, Klarnamen/Mitarbeiternamen, E-Mail-Adressen, Schicht-/Planungsdaten, Abwesenheitsgründe/Gesundheitsdaten, API-Schlüssel, Service-Account-Dateien, Projekt-IDs oder 2FA-Codes.
+- **Differenzierte Aufbewahrungsfristen (Entwurf zur Betreiber-/Steuerbestätigung):**
+  - **10 Jahre** für aggregierte kaufmännische Monats-, Jahres- und Abgleichssummen (Handels-/Steuerrecht, HGB/AO).
+  - **36 Monate** für detaillierte rohe Aufruf-Metadaten (personenfreie Einzelereignisse für Verbrauchsanalyse, Simulation und Rechnungsabgleich).
+- **TOM & Zugriffsschutz:** Zugriff ausschließlich über `/api/betreiber/ki-kosten/*` (Rolle `betreiber`, unbedingte 2FA-Pflicht, Sonderzugänge `demo`/`support`/`nurSicherung`/`intelligence`/`platzhalter` gesperrt, CSRF-Schutz, frische Sitzung `< 20 Min.` bei `POST`, `betreiberFaktorFrisch` bei `google-import` mit `modus: "uebernehmen"` und `guthaben-stand`, Rate-Limit, `no-store`/`nosniff`, Pfad-Traversal-Sperre, OWASP-CSV-Formelschutz, Audit-Protokoll `ki-kosten`). Keine Kopplung an das externe Sprachmodell-Verbindungsmodul.
+- **Google-Billing-Import:** Primär manueller CSV-Upload (`vorschau` → bestätigte `uebernehmen`-Aktion mit frischem 2FA-Code). Optionaler BigQuery-Export ausschließlich **read-only** mit minimalen IAM-Rechten (`roles/bigquery.dataViewer` auf dem Export-Dataset + `roles/bigquery.jobUser` im Projekt; keine Admin-/Editor-Rechte, Free-Tier-Kontingente beachten, keine Geheimnisse im Repository).

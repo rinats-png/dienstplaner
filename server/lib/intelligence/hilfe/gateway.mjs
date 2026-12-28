@@ -44,6 +44,7 @@ import { GatewayFehler } from "../gateway/codes.mjs";
 import { modusAusUmgebung } from "../gateway/schalter.mjs";
 import { erzeugeSchluesselbund, SCHLUESSEL_NAMEN } from "../gateway/schluessel.mjs";
 import { erzeugeZaehlerSpeicher } from "../gateway/zaehlerspeicher.mjs";
+import { erzeugeVerbrauchSpeicher } from "../monitoring/verbrauch-speicher.mjs";
 import { STARTSTUFE, startstufe } from "../gateway/router.mjs";
 import { GEMINI_ENV_NAMEN, GEMINI_FUNKTIONS_KATALOG_19 } from "../transport/gemini-status.mjs";
 import {
@@ -110,7 +111,7 @@ function schluesselbundAusEnvSicher(env) {
   }
 }
 
-/** @type {{ sig: string, produkt: any, zaehler: any, kontext: Map<string, { tarif: string|null, zusatzpakete: number, aktiv: boolean, mandantId: string, refs: number }> } | null} */
+/** @type {{ sig: string, produkt: any, zaehler: any, verbrauch: any, kontext: Map<string, { tarif: string|null, zusatzpakete: number, aktiv: boolean, mandantId: string, preisversion: string|null, vertragId: string|null, kategorie: string, refs: number }> } | null} */
 let prozessCache = null;
 /** @type {{ sig: string, versprechen: Promise<any> } | null} */
 let prozessLaden = null;
@@ -294,10 +295,20 @@ async function ladeProduktFuerProzess(env) {
   const versprechen = (async () => {
     const bund = schluesselbundAusEnvSicher(env);
     if (!bund) return null;
+    const kiLaufStore = getStore({ name: "centric-ki-lauf", consistency: "strong" });
     const zaehler = erzeugeZaehlerSpeicher({
-      store: getStore({ name: "centric-ki-lauf", consistency: "strong" }),
+      store: kiLaufStore,
       unterSperre: unterRaumsperre,
     });
+    let verbrauch = null;
+    try {
+      verbrauch = erzeugeVerbrauchSpeicher({
+        store: kiLaufStore,
+        unterSperre: unterRaumsperre,
+      });
+    } catch {
+      verbrauch = null;
+    }
     const startStand = await zaehler.laden();
     const kontext = new Map();
     const audit = erzeugeAudit({
@@ -353,11 +364,28 @@ async function ladeProduktFuerProzess(env) {
         laufzeit: () => (!globalNotschalterGesperrt(process.env) ? "an" : "aus"),
       },
       senke: zaehler.senke,
+      ...(verbrauch ? {
+        aufrufProtokollSenke: (ereignis) => verbrauch.erfassen(ereignis).catch(() => {}),
+        aufrufMetaKontext: (sitzung) => {
+          const ak = sitzung && typeof sitzung === "object" ? aufrufKontext.get(sitzung) : null;
+          const k = sitzung && typeof sitzung.bestand === "string"
+            ? kontext.get(`${sitzung.bestand}|${String(sitzung.betrieb ?? "")}`)
+            : null;
+          return {
+            mandantId: ak ? ak.mandantId : (k ? k.mandantId : null),
+            vertragId: k ? (k.vertragId ?? null) : null,
+            preisversion: k ? (k.preisversion ?? null) : null,
+            tarifId: k ? (k.tarif ?? null) : null,
+            zusatzpaketeAnzahl: k ? (k.zusatzpakete ?? 0) : 0,
+            kategorie: k && k.kategorie ? k.kategorie : "kunde",
+          };
+        },
+      } : {}),
       startStand,
     });
 
     if (!produkt) return null;
-    const neu = { sig, produkt, zaehler, kontext };
+    const neu = { sig, produkt, zaehler, verbrauch, kontext };
     if (envSignatur(process.env) === sig) prozessCache = neu;
     return neu;
   })();
@@ -421,11 +449,19 @@ async function mitMandantenKontext(sitzung, funktion, arbeit, zusatz = {}) {
   };
   const vorher = eintrag.kontext.get(betriebKey);
   aufrufKontext.set(sitzungLokal, { mandantId, istHilfe: funktion === "F9" });
+  const preisversion = typeof mandant.preisversion === "string" && preisversionBekannt(mandant.preisversion)
+    ? mandant.preisversion
+    : aktivePreisversionId();
+  const vertragId = typeof mandant.vertragId === "string" && mandant.vertragId ? mandant.vertragId : null;
+  const kategorie = mandant.pilot === true ? "pilot" : "kunde";
   eintrag.kontext.set(betriebKey, {
     tarif,
     zusatzpakete,
     aktiv: true,
     mandantId,
+    preisversion,
+    vertragId,
+    kategorie,
     refs: vorher ? vorher.refs + 1 : 1,
   });
   const ausfaelle = funktion === "F3" && zusatz && typeof zusatz === "object" ? zusatz.ausfaelle : undefined;

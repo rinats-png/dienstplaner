@@ -500,7 +500,7 @@ describe("src/speicher.js lies(): Schalter aus unverändert, an über das Fenste
     SP.teilwegUebernehmen(null);   // Voll-PUT (wie ohne Teilweg)
     /* Fremd: die Leitung ändert eine Zelle. */
     const gL = await anfrage("/api/bestand", { token: token.LT });
-    const fremd = kopie(gL.bestand); fremd.mandanten[0].abweichungen[`b1|${tag(3)}`] = "N";
+    const fremd = kopie(gL.bestand); fremd.mandanten[0].abweichungen[`b1|${tag(1)}`] = "N";
     expect((await anfrage("/api/bestand", { methode: "PUT", token: token.LT, rumpf: { bestand: fremd, etag: gL.etag, durch: "Pruefung" } })).status).toBe(200);
     /* Nachlesen, aber nicht übernommen (lokal steht eine eigene Änderung aus). */
     await SP.lies();
@@ -510,7 +510,7 @@ describe("src/speicher.js lies(): Schalter aus unverändert, an über das Fenste
         onKonflikt: () => fertig("konflikt"), onFehler: (l) => fertig(`fehler ${l && l.art}`) });
     });
     const g = await gespeichert(raum);
-    expect(g.bestand.mandanten[0].abweichungen[`b1|${tag(3)}`], `${lage}: fremde Änderung bleibt`).toBe("N");
+    expect(g.bestand.mandanten[0].abweichungen[`b1|${tag(1)}`], `${lage}: fremde Änderung bleibt`).toBe("N");
     expect(lage).not.toBe("gespeichert");
   });
 

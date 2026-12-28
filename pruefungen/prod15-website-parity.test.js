@@ -260,8 +260,8 @@ describe("PROD-15 (2): SEO & OG Metadaten auf allen 17 Seiten, Sitemap, Robots &
     }
 
     const html404 = readFileSync(join(distDir, "404.html"), "utf8");
-    expect(html404).toContain('href="index.html"');
-    expect(html404).toContain('href="kontakt.html"');
+    expect(html404).toContain('href="/index.html"');
+    expect(html404).toContain('href="/kontakt.html"');
   });
 });
 

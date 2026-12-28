@@ -115,7 +115,7 @@ describe("Intelligence HTTPS-Transport-Adapter (53)", () => {
           candidates: [{ content: { parts: [{ text: "Gemini OK" }] }, finishReason: "STOP" }],
           usageMetadata: { promptTokenCount: 70, cachedContentTokenCount: 30, candidatesTokenCount: 12 },
         },
-        erwartetEin: 100,
+        erwartetEin: 70,
       },
     ];
 

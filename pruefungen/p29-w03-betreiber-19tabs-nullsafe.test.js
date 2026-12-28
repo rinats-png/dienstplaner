@@ -19,6 +19,7 @@ import { MandantNeuAnlegen } from "../src/ansichten/mandantneuanlegen.jsx";
 import { Einrichtungszugriff } from "../src/ansichten/einrichtungszugriff.jsx";
 import { Adressaenderungen } from "../src/ansichten/adressaenderungen.jsx";
 import { BetreiberRechnungen } from "../src/ansichten/betreiberrechnungen.jsx";
+import { BetreiberKiKosten } from "../src/ansichten/betreiber-ki-kosten.jsx";
 import { BetreiberRabatte } from "../src/ansichten/betreiberrabatte.jsx";
 import { BetreiberTarife } from "../src/ansichten/betreiber-tarife.jsx";
 import { Mandantenrechner } from "../src/ansichten/mandantenrechner.jsx";
@@ -80,11 +81,11 @@ afterEach(() => {
 });
 
 describe("P29-W03: Alle 19 Betreiberkonsole-Tabs sind null-/undefined-/empty-/403-sicher (SSR)", () => {
-  it("deckt exakt alle 19 Tabs aus NAV_BETREIBER ab", () => {
-    expect(NAV_BETREIBER).toHaveLength(19);
+  it("deckt exakt alle 20 Tabs aus NAV_BETREIBER ab", () => {
+    expect(NAV_BETREIBER).toHaveLength(20);
     expect(NAV_BETREIBER.map(([id]) => id)).toEqual([
       "mandanten", "selbststarts", "demos", "neu", "einrichtungszugriff", "adressen",
-      "rechnungen", "rabatte", "tarife", "rechner", "grosskunden", "pakete",
+      "rechnungen", "kikosten", "rabatte", "tarife", "rechner", "grosskunden", "pakete",
       "meldungen", "sicherungen", "datenschutzbetreiber", "loeschbuch",
       "rueckmeldungen", "dienstmodelle", "zweifaktor",
     ]);
@@ -102,6 +103,7 @@ describe("P29-W03: Alle 19 Betreiberkonsole-Tabs sind null-/undefined-/empty-/40
       if (!(Array.isArray(db?.rechnungen) && db.rechnungen.some((x) => x === null))) {
         expect(() => render(BetreiberRechnungen, { db, akt: AKT_NOOP })).not.toThrow();
       }
+      expect(() => render(BetreiberKiKosten, { db, sitz: SITZ_BETREIBER })).not.toThrow();
       expect(() => render(BetreiberRabatte, { db })).not.toThrow();
       expect(() => render(BetreiberTarife, { db })).not.toThrow();
       expect(() => render(Mandantenrechner, { db })).not.toThrow();
@@ -177,6 +179,7 @@ describe("P29-W03: Alle 19 Betreiberkonsole-Tabs sind null-/undefined-/empty-/40
     vi.stubGlobal("fetch", fetch403);
 
     expect(() => render(BetreiberRechnungen, { db: null, akt: AKT_NOOP })).not.toThrow();
+    expect(() => render(BetreiberKiKosten, { db: null, sitz: SITZ_BETREIBER })).not.toThrow();
     expect(() => render(BetreiberMandanten, { db: null, akt: AKT_NOOP, oeffne: () => {} })).not.toThrow();
     expect(() => render(Selbststarts, { db: null, akt: AKT_NOOP })).not.toThrow();
     expect(() => render(Demozugaenge)).not.toThrow();

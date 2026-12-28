@@ -145,8 +145,16 @@ describe("Vertex AI EU & Reasoning-Token-Abrechnung (thoughtsTokenCount)", () =>
     expect(aufrufAuth).toBe(`Bearer ${TEST_KEY}`);
     expect(erg.status).toBe(200);
     expect(erg.daten.nutzung).toEqual({
-      eingabeToken: 1500,
+      eingabeToken: 1200,
+      eingabeGesamt: 1200,
+      eingabeUncached: 900,
+      cache: 300,
+      toolUse: 0,
       ausgabeToken: 650,
+      ausgabeGesamt: 650,
+      ausgabeKandidaten: 400,
+      thinking: 250,
+      gesamt: 1850,
     });
   });
 });

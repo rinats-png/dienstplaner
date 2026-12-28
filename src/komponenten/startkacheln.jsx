@@ -265,7 +265,7 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag, gehZu = null, einheit
   const status = soll === null ? "Für diesen Bereich ist kein Bedarf hinterlegt."
     : soll === 0 ? (ohneB ? "Bedarf nicht festgelegt." : "Heute ist kein Bedarf festgelegt.")
     : offen === 0 ? (ohneB ? `Besetzt, soweit Bedarf festgelegt ist; ${ohneB === 1 ? "ein Dienst" : `${ohneB} Dienste`} ohne festgelegten Bedarf.` : "Alle Dienste sind besetzt.")
-      : offen === 1 ? `Ein Platz im ${luecken[0].da.name} ist noch offen.`
+      : offen === 1 ? `Ein Platz ${luecken[0].da.name.toLowerCase().endsWith("schicht") ? "in der" : "im"} ${luecken[0].da.name} ist noch offen.`
         : `${offen} Plätze sind noch offen.`;
   const unter = luecken.length ? luecken.map((b) => `${b.da.name} ${b.anzahl}/${b.soll}`).join(" · ")
     : lage.stempelSicht ? `${lage.eingestempelt} von ${lage.eingeteilt} eingestempelt.` : `${lage.eingeteilt} eingeteilt.`;

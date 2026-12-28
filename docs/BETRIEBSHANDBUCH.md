@@ -342,6 +342,7 @@ Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die
 | `CENTRIC_PLANER_AUTO_SCHEDULER` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_ZUGANG_ZWEITE_LEITUNG` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_KI_ANBIETER_LIVE` | nur genau ja aktiviert externen Live-KI-Anbieter (Vorgabe aus) |
+| `CENTRIC_KI_BQ_NETZ_FREIGABE` | nur genau 1 (sonst aus) |
 | `CENTRIC_KI_BR_PAUSE` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_GUTACHTEN_AN` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_KORREKTUR_KLAERUNGSFRIST` | an | aus (Vorgabe an; nur aus schaltet ab) |
@@ -1978,6 +1979,13 @@ Neustart verwirft sie, übernommen ist dann nichts. Rücknahme-Datensätze liege
 |---|---|---|
 | `CENTRIC_KI_MODUS` | `aus` | Prozessschalter für den Intelligence-Adapter (`an` nur bei expliziter Freigabe; sonst fail-closed). |
 | `CENTRIC_KI_NACHTLAUF_AN` | `0` | Optionaler Nachtlauf-Takt für F4/F11/F12 (`1` nur zusammen mit `CENTRIC_KI_MODUS=an` und offenem BE-02-Gate). |
+| `CENTRIC_KI_BQ_NETZ_FREIGABE` | `0` | Optionales Netz-Opt-in (`1`) für den BigQuery-Cloud-Billing-Abgleich (`google-abgleich.mjs`, W-KIM-03); sonst fail-closed aus. |
+| `CENTRIC_KI_BQ_PROJEKT_ID` | leer | Optionale GCP-Projekt-ID für den BigQuery-Abgleich (`google-abgleich.mjs`). |
+| `CENTRIC_KI_BQ_DATASET` | leer | Optionales BigQuery-Dataset für den Google-Cloud-Billing-Export (`google-abgleich.mjs`). |
+| `CENTRIC_KI_BQ_TABELLE` | leer | Optionale BigQuery-Exporttabelle (`google-abgleich.mjs`). |
+| `CENTRIC_KI_BQ_REGION` | leer | Optionale BigQuery-Region (`google-abgleich.mjs`). |
+| `CENTRIC_KI_BQ_MAX_BYTES_BILLED` | Vorgabe | Byte-Deckel je BigQuery-Abfrage gegen unerwartete Kosten (`google-abgleich.mjs`). |
+| `CENTRIC_KI_BQ_SA_JSON` | leer | Optionales Service-Account-JSON (nur Server-`.env`, nie im Repo, nie ausgeben). |
 | `CENTRIC_PERSONALANSATZ_AN` | `false` | Schaltet `POST /api/personalansatz` (F10/F14, rein deterministisch, 0 LLM-Aufrufe) bei genau `true` frei. |
 | `CENTRIC_PSP_WEBHOOK_AN` | `0` | Schaltet `POST /api/psp-webhook` (Funktion 66, HMAC-SHA256) bei genau `1` frei; sonst `404`. |
 | `CENTRIC_PSP_WEBHOOK_GEHEIMNIS` | leer | Gemeinsames HMAC-Geheimnis für `POST /api/psp-webhook` (≥ 24 Zeichen, nach `.trim()` einheitlich für Prüfung/HMAC/Schwärzung, nur in Server-`.env`, nie im Repo). |
@@ -2055,3 +2063,50 @@ Sechs der sieben Konstanten unten sind reine Quelltext-Sperren (nicht über `.en
 - **E-Mail-Versand (SMTP aktiv; Resend ungenutzt gemäß D-14):** In Produktion läuft ausschließlich der SMTP-Weg über IONOS (`CENTRIC_MAIL_WEG=smtp`, `smtp.ionos.de:465`, TLSv1.3, `AUTH PLAIN`); Resend (`RESEND_API_KEY`) ist in Produktion nicht gesetzt und wird gemäß D-14 nicht eingesetzt. `versandKonfigVoraussetzungen()` (`server/lib/abrechnung/rechnung-versand-archiv.mjs`) prüft SMTP (`CENTRIC_MAIL_WEG=smtp`, `CENTRIC_SMTP_HOST`, `CENTRIC_SMTP_BENUTZER`, `CENTRIC_SMTP_PASSWORT`, `CENTRIC_SMTP_ABSENDER`) oder alternativ im Code hinterlegtes Resend (`RESEND_API_KEY`, `CENTRIC_ABSENDER`) gemäß `server/lib/post.mjs` / `server/lib/post-smtp.mjs`. Ohne konfigurierten Versandweg und ohne `AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN=true` erfolgt kein Versand (fail-closed). Für Alarmierungsmails bleibt Resend unzulässig (siehe [BETRIEB-ALARMIERUNG.md](BETRIEB-ALARMIERUNG.md)).
 - **XRechnung 3.0 / KoSIT:** `server/lib/abrechnung/rechnung-pdf-erechnung.mjs` erzeugt UBL-XML mit Customization-ID `urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0`. Im Code ist verbindlich der Hinweis „Technisch vorbereitet — keine externe Zertifizierungs-/Validierungsbehauptung“ hinterlegt; eine externe KoSIT-Validator-Abnahme liegt nicht vor.
 - **Produktivbetrieb / Übergangslösung:** Für den laufenden produktiven Betrieb bleibt die bisherige Excel-Verwaltung bis zur persönlichen Betreiberfreigabe und bewussten Öffnung der oben genannten Quelltext-Sperren ausdrücklich als **Übergangslösung** markiert.
+
+## 14. Intelligence – Kosten und Verbrauch (KI-Kosten-Monitoring)
+
+> **Abgrenzung:** Dieser Abschnitt dokumentiert die interne Betreiber-Schnittstelle `/api/betreiber/ki-kosten/*` (`server/funktionen/ki-kosten.mjs`). Sie liest ausschließlich personenfreie Verbrauchs- und Kosten-Metadaten aus `centric-ki-lauf` sowie den sicheren Laufzeitstatus aus `geminiLaufzeitStatus(env)`. Es bestehen **keine** Importe aus dem externen Sprachmodell-Verbindungsmodul; bestehende Rechts-, Zahlungs- und Buchungssperren bleiben unverändert geschlossen.
+
+### 14.1 Betreiber-Endpunkte und Sicherheitsschranken
+
+Alle 7 Routen werden über `server.mjs` (`funktionenLaden()`) automatisch geladen und unterliegen strikter Fail-Closed-Prüfung:
+
+- `GET  /api/betreiber/ki-kosten/uebersicht?zeitraum=&von=&bis=&kategorie=`
+- `GET  /api/betreiber/ki-kosten/kunden?zeitraum=&suche=&tarif=&warnstatus=&sort=&richtung=`
+- `GET  /api/betreiber/ki-kosten/kunden/:mandantId?zeitraum=&von=&bis=`
+- `POST /api/betreiber/ki-kosten/simulation`
+- `POST /api/betreiber/ki-kosten/google-import` (Vorschau oder Übernahme; Übernahme erfordert zusätzlich `vorschauBestaetigt: true` und `betreiberFaktorFrisch`)
+- `POST /api/betreiber/ki-kosten/guthaben-stand` (erfordert `betreiberFaktorFrisch`)
+- `GET  /api/betreiber/ki-kosten/export?format=json|csv&zeitraum=`
+
+Schranken: ausschließlich `arbeitssitzungLesen`, Rolle `betreiber`, unbedingte 2FA-Pflicht (`s.zweifaktor === true`, sonst Sitzungsabbruch und `401`), Sperre aller Sonderzugänge (`demo`, `nurSicherung`, `intelligence`, `platzhalter`, `support` → `403`), CSRF-Prüfung (`herkunftErlaubt`) und frische Sitzung (`< 20 Min.`) bei `POST`, Rate-Limit (`bremse("auskunft", ...)`), Kopfzeilen `cache-control: no-store` / `x-content-type-options: nosniff`, strikte `mandantId`-Weißliste (kein Pfad-Traversal), CSV-Formelschutz (`=`, `+`, `-`, `@`, `\t`, `\r` mit führendem `'`), rekursive Ausgabebereinigung (keine Prompts, Antworttexte, Klarnamen, Schicht-/Gesundheitsdaten, API-Schlüssel oder Projekt-IDs) sowie Audit-Protokollierung unter `ki-kosten`. Fehlen Monitoring-Module unter `server/lib/intelligence/monitoring/*.mjs`, antworten die Endpunkte fail-closed mit `503 MODUL_NICHT_VERFUEGBAR`.
+
+### 14.2 Effektive Test- und Schutzbudgets (fail-closed)
+
+Für den kontrollierten Test-/Startbetrieb gelten gestaffelte Budgetgrenzen ohne automatische Aufladung (Werte ausschließlich in der Server-`.env`, niemals im Repository):
+
+| Ebene | Beispiel-/Testbudget | Wirkung |
+|---|---|---|
+| Monatliches Gesamtbudget (`CENTRIC_KI_MONATSBUDGET_GESAMT`) | `10,00 €` | Deckel je Kalendermonat |
+| Tagesbudget (`CENTRIC_KI_TAGESBUDGET_GESAMT`) | `2,00 €` | Deckel je Betriebstag (`Europe/Berlin`) |
+| Kurzfrist-Kostenfenster (`CENTRIC_KI_FENSTER_BUDGET_EURO`) | `0,50 €` | Bremse gegen Bursts/Schleifen |
+| Projekt-Obergrenze (`CENTRIC_KI_PROJEKT_OBERGRENZE_EURO`) | `70,00 €` | Absoluter Projektdeckel (abzüglich Reserve/Fenster) |
+
+Ungültige Zahlenwerte oder fehlende Entwicklungsreserve bei gesetztem Guthaben führen fail-closed zu einem effektiven Budget von `0,00 €`.
+
+### 14.3 Google Billing CSV-Export und optionaler BigQuery-Abgleich (0 € Free Tier)
+
+1. **Standardweg ohne Cloud-Kopplung (CSV-Export):**
+   - In der Google Cloud Console unter *Billing → Reports* bzw. *Kostenbericht* den gewünschten Zeitraum filtern und als CSV exportieren.
+   - Die CSV-Datei im Betreiberbereich über `POST /api/betreiber/ki-kosten/google-import` zuerst mit `modus: "vorschau"` prüfen.
+   - Erst nach manueller Prüfung mit `modus: "uebernehmen"`, `vorschauBestaetigt: true` und frischem 2FA-Code übernehmen. Roh-CSV-Dateien werden weder protokolliert noch langfristig im Personenbestand gespeichert.
+2. **Optionaler BigQuery-Export (nur lesend, innerhalb des Free Tier):**
+   - In der Google Cloud Console *Billing Export → BigQuery Export (Standard usage cost)* auf ein eigenes EU-Dataset (z. B. Region `EU` / `europe-west3`) aktivieren.
+   - Eigenes Dienstkonto mit minimalen **Read-Only**-Rechten anlegen: ausschließlich `roles/bigquery.dataViewer` auf dem Export-Dataset und `roles/bigquery.jobUser` auf dem Projekt — **keine** Billing-Admin- oder Editor-Rollen.
+   - Kostenkontrolle auf `0,00 €`: BigQuery bietet dauerhaft kostenlose Kontingente (10 GB aktiver Speicher und 1 TB Abfragen/Monat). Vorab ein tägliches Abfrage-Byte-Limit im Projekt bzw. Budget-Alarme setzen und `maximum_bytes_billed` je Abfrage begrenzen.
+   - Zugangsdaten niemals ins Repository oder in öffentliche Dateien ablegen; nur serverseitig außerhalb des Repos bereitstellen.
+
+### 14.4 Datenminimierung und differenzierte Aufbewahrung
+
+Das Kosten-Monitoring verarbeitet ausschließlich nicht-personenbezogene Metadaten (Mandantenkennung, Tarifklasse, Modellkennung, Funktionskategorie, Token-/Credit-Zähler, Kosten in Mikroeuro/Euro, Zeitraum). Es werden keine Prompts, Modell-Antworten, Mitarbeiternamen, Schichtdaten oder Gesundheitsangaben gespeichert. Differenzierte Aufbewahrung: **10 Jahre** für aggregierte, kaufmännische Monats-/Rechnungsauswertungen (HGB/AO-Orientierung, rechtliche Bestätigung durch Betreiber/Steuerberatung) und **36 Monate** für detaillierte rohe Aufruf-Metadaten (Einzelereignisse für Wirtschaftlichkeits- und Google-Abgleich). Details siehe `docs/acc45/WP-I18-LOESCHKONZEPT.md`.

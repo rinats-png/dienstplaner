@@ -405,7 +405,7 @@ describe("W18: Exakte Nachabrechnung (Input/Output/Cache/Thinking), Rollup-Persi
       kostenMaxJeStufe: (s) => rechner.kostenMaxJeStufe(s),
       kostenIst: (s, n) => rechner.kostenIst(s, n),
     });
-    const erwarteteIstKosten = Math.ceil(((1500 * 0.30 + 600 * 2.50) * 1.10) - 1e-6); // 2145 µ€
+    const erwarteteIstKosten = Math.ceil(((1000 * 0.30 + 600 * 2.50) * 1.10) - 1e-6); // 1980 µ€
     const r = await t.gw.ausfuehren(S.leitung, { funktion: "F2", eingabe: { zeitraum: ZR } });
     expect(r.status).toBe("fertig");
     expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(1);

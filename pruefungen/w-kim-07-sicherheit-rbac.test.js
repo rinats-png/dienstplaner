@@ -1,0 +1,729 @@
+/* ==========================================================================
+   W-KIM-07 — BETREIBER-API KI-KOSTEN, SICHERHEIT/RBAC/2FA, ZÄHLER, L-03 & L-04
+
+   Geprüft:
+   - `server/funktionen/ki-kosten.mjs`:
+     * Auto-Load-Konfiguration (`config.path`), kein Import aus dem Sprachmodell-Gateway
+     * Alle 7 Routen: 401 (unangemeldet, fehlende 2FA + Sitzungsende), 503 (Abbruchfehler),
+       403 (Nicht-Betreiber, Demo/Sicherung/Intelligence/Platzhalter/Support), 405, 429
+     * Sicherheitsheader (`cache-control: no-store`, `x-content-type-options: nosniff`)
+     * POST: CSRF (`herkunftErlaubt`), frische Sitzung (< 20 Min.), Byte-Grenze (413),
+       `zuTief` (400), Prototyp-/Tampering-Schlüssel (400), `betreiberFaktorFrisch`
+       auf mutierenden Aktionen (`/google-import` bei `uebernehmen`, `/guthaben-stand`)
+     * Pfad-Traversal-, Query- und Mandanten-Tampering-Abwehr
+     * OWASP-CSV-Formelschutz (`=`, `+`, `-`, `@`, `\t`, `\r`)
+     * Zero-PII- & Geheimnis-Bereinigung in JSON, CSV und Audit-Protokollen
+     * Fail-closed 503 bei fehlenden Monitoring-Modulen
+   - `server/funktionen/ki-loeschkontrolle.mjs`:
+     * `zaehlerStandAusStore` erhält `kMonat` (`kostenMonatMikroEuro`) und `crTag` (`creditsTag`)
+   - `server/funktionen/schichtmodell-analyse.mjs` (`W-KI-05A` `L-03`):
+     * Post-KI `rollenSitzungOhneFaktor` beendet Sitzung und liefert 401
+   - `server/funktionen/daten.mjs` (`W-KI-05A` `L-04`):
+     * Role-Downgrade `leitung -> planer` während F4-Briefing liefert 403 statt 200
+   ========================================================================== */
+// zeit-ok: Session-Ablauf und Betriebstag-Prüfungen der HTTP-Handler gegen echte Server-Zeit
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  KI_KOSTEN_BASIS,
+  config as kiKostenConfig,
+  kiKostenBehandeln,
+  csvZelleSicher,
+} from "../server/funktionen/ki-kosten.mjs";
+import { zaehlerStandAusStore } from "../server/funktionen/ki-loeschkontrolle.mjs";
+
+const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const WIRT = "127.0.0.1:3000";
+const JETZT = Date.UTC(2026, 11, 28, 12, 0, 0);
+const SYNTH_API_KEY = ["AIza", "SyFakeTestKey0123456789abcdef"].join("");
+const SYNTH_BEARER = ["Bearer", "eyFakeTokenValue123456789"].join(" ");
+
+function mkAnfrage(pfad, { methode = "GET", body, herkunft = true, extraKopf = {} } = {}) {
+  const kopf = { host: WIRT, ...extraKopf };
+  if (herkunft) kopf.origin = typeof herkunft === "string" ? herkunft : `http://${WIRT}`;
+  if (methode !== "GET" && methode !== "HEAD" && !kopf["content-type"]) kopf["content-type"] = "application/json";
+  const init = { method: methode, headers: kopf };
+  if (methode !== "GET" && methode !== "HEAD" && body !== undefined) {
+    init.body = typeof body === "string" ? body : JSON.stringify(body);
+  }
+  return new Request(`http://${WIRT}${pfad}`, init);
+}
+
+function mkMonitoringDeps() {
+  const verbrauchDaten = {
+    monat: "2026-12",
+    kostenGesamtEuro: 4.25,
+    aufrufeGesamt: 42,
+    creditsGesamt: 310,
+    prompt: "GEHEIM_PROMPT_NIE_AUSGEBEN",
+    antworttext: "GEHEIM_ANTWORT_NIE_AUSGEBEN",
+    vorname: "Erika",
+    nachname: "Musterfrau",
+    krankheit: "GEHEIM_GESUNDHEIT",
+    notiz: `Lecktest ${SYNTH_API_KEY}`,
+  };
+  return {
+    verbrauchSpeicher: {
+      verbrauchsUebersichtLesen: vi.fn(async () => verbrauchDaten),
+      verbrauchsEintraegeFuerMandant: vi.fn(async ({ mandantId }) => ({ mandantId, kostenEuro: 1.5, credits: 100 })),
+      verbrauchsExportLesen: vi.fn(async () => ({
+        dateiname: "ki-kosten-2026-12.csv",
+        zeilen: [
+          {
+            mandantId: "m-01",
+            tarif: "intelligence",
+            kostenEuro: 1.25,
+            notiz: "=SUM(A1:A2)",
+            plus: "+1+1",
+            minus: "-cmd|calc",
+            at: "@HYPERLINK(1)",
+            tab: "\t=1+1",
+            cr: "\r=2+2",
+            prompt: "VERBOTEN_PROMPT",
+            vorname: "Verboten",
+            apiKey: SYNTH_API_KEY,
+            bearerInfo: SYNTH_BEARER,
+          },
+        ],
+      })),
+    },
+    kundenZuordnung: {
+      kundenKostenListe: vi.fn(async ({ suche, tarif, warnstatus, sort, richtung }) => ({
+        kunden: [
+          {
+            mandantId: "m-01",
+            tarif: "intelligence",
+            kostenEuro: 1.25,
+            credits: 100,
+            warnstatus: "ok",
+            klarname: "GEHEIM_KLARNAME",
+            email: "geheim@example.invalid",
+          },
+        ],
+        filter: { suche, tarif, warnstatus, sort, richtung },
+      })),
+      kundenKostenDetail: vi.fn(async ({ mandantId }) => (
+        mandantId === "m-01"
+          ? { mandantId, tarif: "intelligence", kostenEuro: 1.25, dienstplan: "GEHEIM_DIENSTPLAN" }
+          : null
+      )),
+    },
+    wirtschaftlichkeit: {
+      wirtschaftlichkeitBerechnen: vi.fn(async () => ({ umsatzEuro: 19, kostenEuro: 4.25, deckungsbeitragEuro: 14.75 })),
+      simulationBerechnen: vi.fn(async ({ eingabe }) => ({ szenario: eingabe.szenario || "basis", margeProzent: 62 })),
+    },
+    googleAbgleich: {
+      googleBillingImportVorschau: vi.fn(async () => ({ importId: "imp-001", zeilen: 3, differenzEuro: 0.12 })),
+      googleBillingImportUebernehmen: vi.fn(async ({ importId }) => ({ importId, uebernommen: true, zeilen: 3 })),
+      googleAbgleichStatusLesen: vi.fn(async () => ({ letzterImport: "2026-12-27", differenzEuro: 0.12 })),
+    },
+    guthabenStatus: {
+      guthabenStatusLesen: vi.fn(async () => ({ restguthabenEuro: 65.75, projektObergrenzeEuro: 70 })),
+      guthabenStandAktualisieren: vi.fn(async ({ eingabe }) => ({ ...eingabe, aktualisiert: true })),
+    },
+    budgetUeberwachung: {
+      budgetUeberwachungAuswerten: vi.fn(async () => ({ stufe: "ok", warnungen: [] })),
+    },
+  };
+}
+
+function mkDeps({ sitzung, faktorFn, beendenFn, bremseFn, monitoring = mkMonitoringDeps(), protokollFn } = {}) {
+  const logs = [];
+  const defaultSitzung = {
+    rolle: "betreiber",
+    person: "op-1",
+    zweifaktor: true,
+    seit: JETZT - 60_000,
+    demo: false,
+  };
+  return {
+    logs,
+    sitzungStore: { get: vi.fn(async () => null) },
+    kiStore: { get: vi.fn(async () => null) },
+    sitzungPruefen: vi.fn(async () => ({ sitzung: sitzung === undefined ? defaultSitzung : sitzung })),
+    sitzungBeendenFn: beendenFn || vi.fn(async () => {}),
+    bremseFn: bremseFn || vi.fn(async () => ({ frei: true, wartet: 0 })),
+    betreiberFaktorFrischFn: faktorFn || vi.fn(async ({ code }) => (
+      code === "123456"
+        ? { aktiv: true }
+        : { antwort: new Response(JSON.stringify({ fehler: "Zweiter Faktor ungültig." }), { status: 403, headers: { "content-type": "application/json" } }) }
+    )),
+    unterSperre: async (_r, fn) => fn(),
+    jetzt: () => JETZT,
+    env: {
+      CENTRIC_KI_MONATSBUDGET_GESAMT: "10",
+      CENTRIC_KI_TAGESBUDGET_GESAMT: "2",
+      CENTRIC_KI_FENSTER_BUDGET_EURO: "0.50",
+      CENTRIC_KI_PROJEKT_OBERGRENZE_EURO: "70",
+      CENTRIC_GEMINI_PROJEKT: "geheim-projekt-xyz",
+      CENTRIC_KI_ANBIETER_SCHLUESSEL: SYNTH_API_KEY,
+    },
+    protokollFn: protokollFn || (async (...args) => { logs.push(args); return true; }),
+    ...monitoring,
+  };
+}
+
+function expectSicherheitsHeader(res) {
+  expect(res.headers.get("cache-control")).toBe("no-store");
+  expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+}
+
+describe("ki-kosten.mjs: Modulkonfiguration & Strang-C-Grenze", () => {
+  it("exportiert Betreiber-Pfadpräfix ohne Sprachmodell-Gateway-Import oder verbotene Pfade", async () => {
+    expect(KI_KOSTEN_BASIS).toBe("/api/betreiber/ki-kosten");
+    expect(kiKostenConfig.path).toEqual(["/api/betreiber/ki-kosten", "/api/betreiber/ki-kosten/*"]);
+    const q = await readFile(path.join(WURZEL, "server/funktionen/ki-kosten.mjs"), "utf8");
+    const musterGw = ["intelligence", "gateway"].join("/");
+    const musterRoute = `"/${"ki"}"`;
+    expect(q).not.toContain(musterGw);
+    expect(q).not.toContain(musterRoute);
+    expect(q).toContain("arbeitssitzungLesen");
+    expect(q).not.toMatch(/\bsitzungLesen\b/);
+  });
+});
+
+describe("ki-kosten.mjs: Authentifizierung, RBAC, 2FA, Sonderzugänge & Rate-Limit", () => {
+  const alleRouten = [
+    ["GET", "/api/betreiber/ki-kosten/uebersicht"],
+    ["GET", "/api/betreiber/ki-kosten/kunden"],
+    ["GET", "/api/betreiber/ki-kosten/kunden/m-01"],
+    ["POST", "/api/betreiber/ki-kosten/simulation", { szenario: "test" }],
+    ["POST", "/api/betreiber/ki-kosten/google-import", { modus: "vorschau", csv: "col\nval" }],
+    ["POST", "/api/betreiber/ki-kosten/guthaben-stand", { restguthabenEuro: 50, zweifaktor: "123456" }],
+    ["GET", "/api/betreiber/ki-kosten/export?format=json"],
+  ];
+
+  it("alle 7 Routen liefern 401 ohne Sitzung + Sicherheitsheader + Audit-Eintrag", async () => {
+    for (const [methode, pfad, body] of alleRouten) {
+      const deps = mkDeps({ sitzung: null });
+      const res = await kiKostenBehandeln(mkAnfrage(pfad, { methode, body }), deps);
+      expect(res.status, `${methode} ${pfad}`).toBe(401);
+      expectSicherheitsHeader(res);
+      expect(deps.logs.some((l) => l[0] === "ki-kosten" && l[2] === "abgewiesen")).toBe(true);
+    }
+  });
+
+  it("alle 7 Routen beenden Betreibersitzung ohne 2FA und liefern 401", async () => {
+    for (const [methode, pfad, body] of alleRouten) {
+      const deps = mkDeps({
+        sitzung: { rolle: "betreiber", person: "op-1", zweifaktor: false, seit: JETZT - 10_000 },
+      });
+      const res = await kiKostenBehandeln(mkAnfrage(pfad, { methode, body }), deps);
+      expect(res.status, `${methode} ${pfad}`).toBe(401);
+      expect(deps.sitzungBeendenFn).toHaveBeenCalledTimes(1);
+      const json = await res.json();
+      expect(json.zweifaktor).toBe("neu-anmelden");
+      expectSicherheitsHeader(res);
+    }
+  });
+
+  it("liefert 503 wenn das Beenden einer Betreibersitzung ohne 2FA scheitert", async () => {
+    const deps = mkDeps({
+      sitzung: { rolle: "betreiber", person: "op-1", zweifaktor: false, seit: JETZT - 10_000 },
+      beendenFn: vi.fn(async () => { throw new Error("store down"); }),
+    });
+    const res = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/uebersicht"), deps);
+    expect(res.status).toBe(503);
+    expectSicherheitsHeader(res);
+  });
+
+  it("sperrt alle Nicht-Betreiberrollen (403) und Sonderzugänge inkl. support (403)", async () => {
+    for (const rolle of ["leitung", "planer", "subplaner", "betriebsrat", "mitarbeiter", "kunde"]) {
+      const deps = mkDeps({ sitzung: { rolle, person: "p-1", zweifaktor: true, seit: JETZT - 10_000 } });
+      const res = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/uebersicht"), deps);
+      expect(res.status, rolle).toBe(403);
+      expectSicherheitsHeader(res);
+    }
+    for (const flag of ["demo", "nurSicherung", "intelligence", "platzhalter", "support"]) {
+      const deps = mkDeps({
+        sitzung: { rolle: "betreiber", person: "op-1", zweifaktor: true, seit: JETZT - 10_000, [flag]: true },
+      });
+      const res = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/uebersicht"), deps);
+      expect(res.status, flag).toBe(403);
+      expectSicherheitsHeader(res);
+    }
+  });
+
+  it("erzwingt HTTP-Methoden (405) und Rate-Limit (429)", async () => {
+    const deps = mkDeps();
+    expect((await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/uebersicht", { methode: "POST", body: {} }), deps)).status).toBe(405);
+    expect((await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/guthaben-stand", { methode: "GET" }), deps)).status).toBe(405);
+    const depsLimit = mkDeps({ bremseFn: vi.fn(async () => ({ frei: false, wartet: 45 })) });
+    const res429 = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/uebersicht"), depsLimit);
+    expect(res429.status).toBe(429);
+  });
+});
+
+describe("ki-kosten.mjs: POST-Schutz (CSRF, Frische, Tiefe, Tampering, frische 2FA)", () => {
+  it("weist fremde Herkunft (403) und veraltete Sitzung >= 20 Min. (401) ab", async () => {
+    const deps = mkDeps();
+    const csrf = await kiKostenBehandeln(
+      mkAnfrage("/api/betreiber/ki-kosten/guthaben-stand", {
+        methode: "POST",
+        herkunft: "https://angreifer.example",
+        body: { restguthabenEuro: 50, zweifaktor: "123456" },
+      }),
+      deps,
+    );
+    expect(csrf.status).toBe(403);
+
+    const depsAlt = mkDeps({
+      sitzung: { rolle: "betreiber", person: "op-1", zweifaktor: true, seit: JETZT - 21 * 60_000 },
+    });
+    for (const pfad of ["/api/betreiber/ki-kosten/simulation", "/api/betreiber/ki-kosten/google-import", "/api/betreiber/ki-kosten/guthaben-stand"]) {
+      const res = await kiKostenBehandeln(mkAnfrage(pfad, { methode: "POST", body: { csv: "a\nb", restguthabenEuro: 1 } }), depsAlt);
+      expect(res.status, pfad).toBe(401);
+      expect((await res.json()).code).toBe("SITZUNG_NICHT_FRISCH");
+    }
+  });
+
+  it("weist zu tiefe JSON-Rümpfe, Prototyp-Schlüssel, Tampering-Felder und Übergröße ab", async () => {
+    const deps = mkDeps();
+    let tief = { x: 1 };
+    for (let i = 0; i < 70; i += 1) tief = { a: tief };
+    expect((await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/simulation", { methode: "POST", body: tief }), deps)).status).toBe(400);
+    expect((await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/simulation", { methode: "POST", body: '{"__proto__":{"x":1}}' }), deps)).status).toBe(400);
+    for (const feld of ["rolle", "bestand", "raum", "admin", "support"]) {
+      const res = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/simulation", { methode: "POST", body: { [feld]: "x" } }), deps);
+      expect(res.status, feld).toBe(400);
+    }
+    const gross = JSON.stringify({ note: "x".repeat(20_000) });
+    expect((await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/simulation", { methode: "POST", body: gross }), deps)).status).toBe(413);
+  });
+
+  it("erzwingt betreiberFaktorFrisch bei google-import uebernehmen und guthaben-stand", async () => {
+    const deps = mkDeps();
+    // Vorschau ohne TOTP-Code erlaubt (Session hat 2FA und ist frisch)
+    const vorschau = await kiKostenBehandeln(
+      mkAnfrage("/api/betreiber/ki-kosten/google-import", {
+        methode: "POST",
+        body: { modus: "vorschau", format: "csv", csv: "sku,cost\nflash,0.5" },
+      }),
+      deps,
+    );
+    expect(vorschau.status).toBe(200);
+    expect(deps.betreiberFaktorFrischFn).not.toHaveBeenCalled();
+
+    // Übernahme ohne gültigen TOTP -> 403
+    const impBad = await kiKostenBehandeln(
+      mkAnfrage("/api/betreiber/ki-kosten/google-import", {
+        methode: "POST",
+        body: { modus: "uebernehmen", importId: "imp-001", vorschauBestaetigt: true, zweifaktor: "000000" },
+      }),
+      deps,
+    );
+    expect(impBad.status).toBe(403);
+    expect(deps.googleAbgleich.googleBillingImportUebernehmen).not.toHaveBeenCalled();
+
+    // Übernahme ohne vorschauBestaetigt -> 400
+    const impUnbest = await kiKostenBehandeln(
+      mkAnfrage("/api/betreiber/ki-kosten/google-import", {
+        methode: "POST",
+        body: { modus: "uebernehmen", importId: "imp-001", zweifaktor: "123456" },
+      }),
+      deps,
+    );
+    expect(impUnbest.status).toBe(400);
+
+    // Übernahme mit gültigem TOTP + Bestätigung + CSV -> 200
+    const impOk = await kiKostenBehandeln(
+      mkAnfrage("/api/betreiber/ki-kosten/google-import", {
+        methode: "POST",
+        body: { modus: "uebernehmen", importId: "imp-001", vorschauBestaetigt: true, csv: "sku,cost\nflash,0.5", zweifaktor: "123456" },
+      }),
+      deps,
+    );
+    expect(impOk.status).toBe(200);
+    expect(deps.googleAbgleich.googleBillingImportUebernehmen).toHaveBeenCalledTimes(1);
+
+    // Guthaben ohne gültigen TOTP -> 403
+    const gutBad = await kiKostenBehandeln(
+      mkAnfrage("/api/betreiber/ki-kosten/guthaben-stand", {
+        methode: "POST",
+        body: { restguthabenEuro: 60, zweifaktor: "999999" },
+      }),
+      deps,
+    );
+    expect(gutBad.status).toBe(403);
+    expect(deps.guthabenStatus.guthabenStandAktualisieren).not.toHaveBeenCalled();
+
+    // Ungültige Beträge -> 400
+    const gutNeg = await kiKostenBehandeln(
+      mkAnfrage("/api/betreiber/ki-kosten/guthaben-stand", {
+        methode: "POST",
+        body: { restguthabenEuro: -5, zweifaktor: "123456" },
+      }),
+      deps,
+    );
+    expect(gutNeg.status).toBe(400);
+
+    // Guthaben ohne Quelle -> 400
+    const gutOhneQuelle = await kiKostenBehandeln(
+      mkAnfrage("/api/betreiber/ki-kosten/guthaben-stand", {
+        methode: "POST",
+        body: { restguthabenEuro: 60.5, stichtag: "2026-12-28", zweifaktor: "123456" },
+      }),
+      deps,
+    );
+    expect(gutOhneQuelle.status).toBe(400);
+
+    // Guthaben mit gültigem TOTP + Quelle -> 200 + Audit-Log ohne TOTP-Code
+    const gutOk = await kiKostenBehandeln(
+      mkAnfrage("/api/betreiber/ki-kosten/guthaben-stand", {
+        methode: "POST",
+        body: { restguthabenEuro: 60.5, stichtag: "2026-12-28", quelle: "Google AI Studio Billing", zweifaktor: "123456" },
+      }),
+      deps,
+    );
+    expect(gutOk.status).toBe(200);
+    expect(JSON.stringify(deps.logs)).not.toContain("123456");
+    expect(deps.logs.some((l) => l[2] === "ok" && String(l[3]).includes("guthaben-stand"))).toBe(true);
+  });
+});
+
+describe("ki-kosten.mjs: Pfad-Traversal, Mandanten-Isolation, CSV-Formelschutz, Zero-PII & 503", () => {
+  it("blockiert Pfad-Traversal, Encodings und Mandanten-Widersprüche", async () => {
+    const deps = mkDeps();
+    for (const pfad of [
+      "/api/betreiber/ki-kosten/kunden/..%2Fadmin",
+      "/api/betreiber/ki-kosten/kunden/a%5cb",
+      "/api/betreiber/ki-kosten/kunden/a/b",
+      "/api/betreiber/ki-kosten/kunden/m.01",
+      "/api/betreiber/ki-kosten/kunden/m-01?mandantId=m-02",
+    ]) {
+      const res = await kiKostenBehandeln(mkAnfrage(pfad), deps);
+      expect(res.status, pfad).toBe(400);
+    }
+    expect((await kiKostenBehandeln({ url: `http://${WIRT}/api/betreiber/ki-kosten/kunden/%2e%2e`, method: "GET", headers: new Headers() }, deps)).status).toBe(400);
+    expect([400, 404]).toContain((await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/kunden/%2e%2e"), deps)).status);
+    expect((await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/kunden/m-01"), deps)).status).toBe(200);
+    expect((await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/kunden/m-unbekannt"), deps)).status).toBe(404);
+    expect((await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/uebersicht?von=2026-02-30"), deps)).status).toBe(400);
+    expect((await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/uebersicht?von=2026-12-10&bis=2026-12-01"), deps)).status).toBe(400);
+    expect((await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/export?format=xml"), deps)).status).toBe(400);
+  });
+
+  it("bereinigt PII/Prompts/Secrets in JSON und neutralisiert OWASP-Formeln im CSV-Export", async () => {
+    const deps = mkDeps();
+    const resUeb = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/uebersicht"), deps);
+    expect(resUeb.status).toBe(200);
+    const txtUeb = await resUeb.text();
+    for (const verboten of [
+      "GEHEIM_PROMPT_NIE_AUSGEBEN",
+      "GEHEIM_ANTWORT_NIE_AUSGEBEN",
+      "Musterfrau",
+      "GEHEIM_GESUNDHEIT",
+      "geheim-projekt-xyz",
+      SYNTH_API_KEY,
+    ]) {
+      expect(txtUeb).not.toContain(verboten);
+    }
+    expect(txtUeb).toContain("[ENTFERNT]");
+
+    const resKunden = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/kunden?sort=kosten&richtung=desc"), deps);
+    const txtKunden = await resKunden.text();
+    expect(txtKunden).not.toContain("GEHEIM_KLARNAME");
+    expect(txtKunden).not.toContain("geheim@example.invalid");
+
+    const resCsv = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/export?format=csv&zeitraum=monat"), deps);
+    expect(resCsv.status).toBe(200);
+    expect(resCsv.headers.get("content-type")).toBe("text/csv; charset=utf-8");
+    expect(resCsv.headers.get("content-disposition")).toContain("attachment;");
+    expectSicherheitsHeader(resCsv);
+    const csv = await resCsv.text();
+    expect(csv).not.toContain("VERBOTEN_PROMPT");
+    expect(csv).not.toContain(SYNTH_API_KEY);
+    expect(csv).not.toContain(SYNTH_BEARER);
+    expect(csv).toContain("'=SUM(A1:A2)");
+    expect(csv).toContain("'+1+1");
+    expect(csv).toContain("'-cmd|calc");
+    expect(csv).toContain("'@HYPERLINK(1)");
+    expect(csv).toContain("'\t=1+1");
+    expect(csv).toContain("'\r=2+2");
+
+    expect(csvZelleSicher("=1+1")).toBe("'=1+1");
+    expect(csvZelleSicher("+cmd")).toBe("'+cmd");
+    expect(csvZelleSicher("-cmd")).toBe("'-cmd");
+    expect(csvZelleSicher("@foo")).toBe("'@foo");
+    expect(csvZelleSicher("\tfoo")).toBe("\"'\tfoo\"");
+    expect(csvZelleSicher("\rfoo")).toBe("\"'\rfoo\"");
+  });
+
+  it("antwortet fail-closed mit 503 wenn ein Monitoring-Modul fehlt oder null ist", async () => {
+    const deps = mkDeps({ monitoring: { ...mkMonitoringDeps(), verbrauchSpeicher: null } });
+    const res = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/uebersicht"), deps);
+    expect(res.status).toBe(503);
+    expect((await res.json()).code).toBe("MODUL_NICHT_VERFUEGBAR");
+    expectSicherheitsHeader(res);
+  });
+});
+
+describe("ki-loeschkontrolle.mjs: zaehlerStandAusStore erhält kMonat und crTag", () => {
+  it("übernimmt kMonat als kostenMonatMikroEuro und crTag als creditsTag sowie Legacy-Einträge", async () => {
+    const hashA = "a".repeat(16);
+    const hashB = "b".repeat(16);
+    const hashC = "c".repeat(16);
+    const store = {
+      async get() {
+        return {
+          v: 2,
+          betriebe: {
+            [hashA]: { monat: "2026-12", tag: "2026-12-28", crMonat: 120, crTag: 15, kMonat: 485_000, aufrufe: 9 },
+            [hashB]: { monat: "2026-12", tag: "2026-12-27", crMonat: 50, crTag: 12, kMonat: -100, aufrufe: 4 },
+            [hashC]: { monat: "2026-12", credits: 30, aufrufe: 2 },
+            badkey: { monat: "2026-12", crMonat: 1, aufrufe: 1 },
+          },
+        };
+      },
+    };
+    const res = await zaehlerStandAusStore(store, "2026-12", "2026-12-28");
+    expect(res.stand.betriebe[hashA]).toEqual({
+      credits: 120,
+      aufrufe: 9,
+      kostenMonatMikroEuro: 485_000,
+      creditsTag: 15,
+    });
+    // Negative Zwischensumme auf 0 gekappt, gestriger Tag liefert creditsTag 0
+    expect(res.stand.betriebe[hashB]).toEqual({
+      credits: 50,
+      aufrufe: 4,
+      kostenMonatMikroEuro: 0,
+      creditsTag: 0,
+    });
+    expect(res.stand.betriebe[hashC]).toEqual({
+      credits: 30,
+      aufrufe: 2,
+      kostenMonatMikroEuro: 0,
+      creditsTag: 0,
+    });
+    expect(res.zaehlerStatus).toMatchObject({ status: "degradiert", monat: "2026-12", uebersprungen: 1 });
+  });
+});
+
+describe("W-KI-05A L-03 & L-04: Post-KI 2FA- und Rollenprüfung", () => {
+  let wurzel, laden, daten, schichtMod, kontoSchreiben, ablageSchluessel, B, schutz, loeschbuch, sitzungen, grenze;
+  let seq = 0;
+  const ENV_ALT = {};
+
+  function envSetzen(key, wert) {
+    if (!(key in ENV_ALT)) ENV_ALT[key] = process.env[key];
+    if (wert === undefined) delete process.env[key]; else process.env[key] = wert;
+  }
+
+  function testMandant(id) {
+    const am = "2026-12-01T08:00:00.000Z";
+    const da = (did, start, ende, n) => ({
+      id: did, kurz: did, name: `Dienst${did}`, start, ende, pause: 30,
+      mindest: { mo_do: n, fr: n, sa: n, so: n },
+    });
+    return {
+      id,
+      name: `Haus ${id}`,
+      bundesland: "HB",
+      tarif: "enterprise",
+      anker: "2026-01-05",
+      zyklus: { tage: ["F", "F", "S", "S", "-", "-", "-"] },
+      einheiten: [{ id: "e1", name: "Gruppe 1", versatzTage: 0 }],
+      personen: [
+        { id: "lt", vorname: "Leit", nachname: "Test", rolle: "leitung", bereich: "e1", wochenstunden: 38, imSchichtdienst: false, qualifikationen: [], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+        { id: "p1", vorname: "Mita", nachname: "Eins", rolle: "mitarbeiter", bereich: "e1", wochenstunden: 38, qualifikationen: [], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+        { id: "p2", vorname: "Mita", nachname: "Zwei", rolle: "mitarbeiter", bereich: "e1", wochenstunden: 38, qualifikationen: [], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+      ],
+      qualifikationen: [],
+      dienstarten: [da("F", "06:00", "14:00", 1), da("S", "14:00", "22:00", 1)],
+      abweichungen: {
+        "2026-12-28": { e1: { F: ["p1"], S: [] } },
+      },
+      abwesenheiten: [],
+      einstellungen: {
+        ruhezeit: 11,
+        maxFolge: 6,
+        kiSteuerung: {
+          betrieb: { an: true, am, vonRolle: "leitung" },
+          funktionen: {
+            F4: { an: true, am, vonRolle: "leitung" },
+            F8: { an: true, am, vonRolle: "leitung" },
+          },
+          betriebsratFrage: { antwort: "nein", am, vonRolle: "leitung" },
+        },
+      },
+    };
+  }
+
+  async function api(handler, pfad, { methode = "POST", body = {}, token, ctx = {} } = {}) {
+    seq += 1;
+    const kopf = {
+      host: WIRT,
+      origin: `http://${WIRT}`,
+      "content-type": "application/json",
+      "x-forwarded-for": `10.77.0.${seq}`,
+    };
+    if (token) kopf.authorization = `Bearer ${token}`;
+    const res = await handler(new Request(`http://${WIRT}${pfad}`, {
+      method: methode,
+      headers: kopf,
+      body: JSON.stringify(body),
+    }), ctx);
+    let json = {};
+    try { json = await res.json(); } catch { /* leer */ }
+    return { status: res.status, json };
+  }
+
+  beforeAll(async () => {
+    wurzel = await mkdtemp(path.join(tmpdir(), "centric-wkim07-"));
+    envSetzen("CENTRIC_DATEN", wurzel);
+    envSetzen("CENTRIC_ABLAGE", "dateien");
+    envSetzen("CENTRIC_PFEFFER", "w-kim-07-test-pfeffer-lang-genug-0123456789");
+    envSetzen("CENTRIC_LEITSTAND_HINWEISE", "true");
+    envSetzen("CENTRIC_KI_MODUS", "an");
+    envSetzen("CENTRIC_KI_ANBIETER_LIVE", "ja");
+    envSetzen("CENTRIC_KI_ANBIETER_SCHLUESSEL", "SYNTH-KEY-OHNE-ECHTWERT-0123456789abcdef");
+    envSetzen("CENTRIC_GEMINI_ENDPUNKT", "vertex_gemini");
+    envSetzen("CENTRIC_GEMINI_PROJEKT", "synth-test-projekt");
+    envSetzen("CENTRIC_GEMINI_REGION", "europe-west3");
+    envSetzen("CENTRIC_KI_AVV_DATUM", "2026-01-15");
+    envSetzen("CENTRIC_KI_MONATSBUDGET_GESAMT", "10");
+    envSetzen("CENTRIC_KI_NOTSCHALTER", undefined);
+    envSetzen("CENTRIC_LOESCHBUCH", undefined);
+    envSetzen("CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT", "1");
+    vi.resetModules();
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    laden = () => getStore({ name: "centric", consistency: "strong" });
+    B = await import("../server/lib/bestand.mjs");
+    ({ kontoSchreiben } = await import("../server/lib/konten.mjs"));
+    ({ ablageSchluessel } = await import("../server/lib/codes.mjs"));
+    schutz = await import("../server/lib/schutz.mjs");
+    loeschbuch = await import("../server/lib/loeschbuch.mjs");
+    sitzungen = await import("../server/lib/sitzungen.mjs");
+    grenze = await import("../server/lib/tarifzugriff.mjs");
+    daten = (await import("../server/funktionen/daten.mjs")).default;
+    schichtMod = await import("../server/funktionen/schichtmodell-analyse.mjs");
+    schutz.GRENZEN.gutachten = { ...schutz.GRENZEN.gutachten, versuche: 100000 };
+    schutz.GRENZEN.lesen = { ...schutz.GRENZEN.lesen, versuche: 100000 };
+    loeschbuch.torLeeren?.();
+    grenze.tarifCacheLeeren?.();
+  });
+
+  afterAll(async () => {
+    for (const [k, v] of Object.entries(ENV_ALT)) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+    if (wurzel) await rm(wurzel, { recursive: true, force: true });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    envSetzen("CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT", "1");
+    envSetzen("CENTRIC_KI_MODUS", "an");
+  });
+
+  it("L-03: schichtmodell-analyse beendet Sitzung und gibt 401 bei post-KI rollenSitzungOhneFaktor", async () => {
+    const raum = "kim07-l03";
+    const m = testMandant("m-l03");
+    await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [m] }, { durch: "Test" });
+    const code = "L03A-B2C3-D4E5";
+    await kontoSchreiben(laden(), ablageSchluessel(code), {
+      name: "Leitung L03", bestand: raum, rolle: "leitung", person: "lt", betrieb: 0, mandantId: m.id,
+      angelegt: "2026-01-01T00:00:00.000Z",
+    });
+    // Vor dem KI-Aufruf ist 2FA-Pflicht für leitung noch aus -> Anmeldung klappt ohne zweifaktor
+    envSetzen("CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT", "");
+    const { token: tok } = await sitzungen.sitzungAnlegen({
+      bestand: raum, rolle: "leitung", person: "lt", betrieb: 0, mandantId: m.id, zweifaktor: false,
+    }, sitzungen.DAUER_STANDARD);
+    const dispatcher = {
+      status: () => ({ bereit: true }),
+      ausfuehren: vi.fn(async () => {
+        // Während des KI-Laufs wird die 2FA-Pflicht für leitung aktiviert
+        envSetzen("CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT", "1");
+        return {
+          ok: true,
+          modus: "gemini_gateway",
+          ergebnis: {
+            status: "fertig",
+            ergebnis: { text: "Schichtfolge ist am 2026-11-16 ausgewogen." },
+            kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
+          },
+        };
+      }),
+    };
+    const res = await api(schichtMod.default, "/api/schichtmodell-analyse", {
+      token: tok,
+      body: { stichtag: "2026-11-16" },
+      ctx: { dispatcher },
+    });
+    expect(dispatcher.ausfuehren, JSON.stringify(res)).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(401);
+    expect(res.json.zweifaktor).toBe("neu-anmelden");
+    expect(await sitzungen.sitzungLesen(new Request(`http://${WIRT}/api/schichtmodell-analyse`, { headers: { authorization: `Bearer ${tok}` } }))).toBeNull();
+  });
+
+  it("L-04: F4-Leitungsbriefing gibt 403 statt 200 bei Role-Downgrade leitung -> planer während KI-Aufruf", async () => {
+    const raum = "kim07-l04";
+    const m = testMandant("m-l04");
+    await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [m] }, { durch: "Test" });
+    envSetzen("CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT", "");
+
+    const { token: tok1 } = await sitzungen.sitzungAnlegen({
+      bestand: raum, rolle: "leitung", person: "lt", betrieb: 0, mandantId: m.id, zweifaktor: false,
+    }, sitzungen.DAUER_STANDARD);
+    const downgrade = async () => {
+      const g = await B.bestandLesen(laden(), raum);
+      const neu = structuredClone(g.bestand);
+      const person = neu.mandanten[0].personen.find((p) => p.id === "lt");
+      person.rolle = "planer";
+      await B.bestandSchreiben(laden(), raum, neu, { durch: "Downgrade" });
+    };
+    const dispMitEntwurf = {
+      status: () => ({ bereit: true }),
+      ausfuehren: vi.fn(async () => {
+        await downgrade();
+        return {
+          ok: true,
+          modus: "gemini_gateway",
+          ergebnis: {
+            status: "fertig",
+            ergebnis: { text: "Entwurf fuer die Leitung." },
+            kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
+          },
+        };
+      }),
+    };
+    const r1 = await api(daten, "/api/leitstand-hinweise", {
+      token: tok1,
+      body: { art: "briefing" },
+      ctx: { dispatcher: dispMitEntwurf },
+    });
+    expect(dispMitEntwurf.ausfuehren, JSON.stringify(r1)).toHaveBeenCalledTimes(1);
+    expect(r1.status).toBe(403);
+    expect(r1.json.code).toBe("keine-berechtigung");
+
+    // Zweiter Fall: Rolle wird zurück auf leitung gesetzt und fällt während KI-Call erneut auf planer (ohne KI-Entwurf)
+    const g2 = await B.bestandLesen(laden(), raum);
+    const reset = structuredClone(g2.bestand);
+    reset.mandanten[0].personen.find((p) => p.id === "lt").rolle = "leitung";
+    await B.bestandSchreiben(laden(), raum, reset, { durch: "Reset" });
+
+    const { token: tok2 } = await sitzungen.sitzungAnlegen({
+      bestand: raum, rolle: "leitung", person: "lt", betrieb: 0, mandantId: m.id, zweifaktor: false,
+    }, sitzungen.DAUER_STANDARD);
+    const dispNull = {
+      status: () => ({ bereit: true }),
+      ausfuehren: vi.fn(async () => {
+        await downgrade();
+        return null;
+      }),
+    };
+    const r2 = await api(daten, "/api/leitstand-hinweise", {
+      token: tok2,
+      body: { art: "briefing" },
+      ctx: { dispatcher: dispNull },
+    });
+    expect(dispNull.ausfuehren).toHaveBeenCalledTimes(1);
+    expect(r2.status).toBe(403);
+    expect(r2.json.code).toBe("keine-berechtigung");
+  });
+});

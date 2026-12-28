@@ -276,7 +276,7 @@ export function LohnfreigabeStandardSteuerung({ m, akt, offenVorgabe = null }) {
     </div>);
 }
 
-export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
+export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null, oeffneKiKosten = null }) {
   const mandanten = Array.isArray(db?.mandanten) ? db.mandanten.filter((x) => x && typeof x === "object") : [];
   const rechnungen = Array.isArray(db?.rechnungen) ? db.rechnungen : [];
   const mRoh = mandanten.find((x) => x.id === mandantId);
@@ -296,6 +296,9 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
       <Btn size="sm" kind="quiet" onClick={zurueck} style={{ marginBottom: 16 }}><Icon n="chevron-links" size={14} /> Alle Mandanten</Btn>
       <H1 sub={`${(BRANCHEN.find((b) => b[0] === s.branche) || [])[1]} · Tarif ${p.t.name} · ${stat(s.status).label}`}
         right={<div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
+          {typeof oeffneKiKosten === "function" && (
+            <Btn kind="quiet" onClick={() => oeffneKiKosten(m.id)}>KI-Kosten &amp; Verbrauch öffnen</Btn>
+          )}
           <Btn kind="primary" onClick={() => akt.rechnungStellen(m.id)}>Rechnung erzeugen</Btn>
           <Btn kind="danger" onClick={() => akt.loescheMandant(m.id)}>Löschen</Btn></div>}>{s.name}</H1>
 
