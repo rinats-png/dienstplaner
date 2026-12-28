@@ -319,6 +319,12 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
       expect(tvdn2027Jul.schichtzulagen.schichtMonat.wert).toMatchObject({ spanne18h: 180, spanne13h: 110 });
       expect(tvdn2027Jul.zuschlaege.sonntag.wert).toBe(30);
       expect(tvdn2027Jul.zuschlaege.nacht.wert).toEqual({ krankenhaeuser: 30, sonstige: 30 });
+      expect(tvdn2026Feb.stundenentgelttabellen.tabelle1aZeitzuschlaege.wert.zeilen[0]).toMatchObject({ eg: "A IV", stundenentgelt: 63.87, bereitschaftA2BisA4: 60.23 });
+      expect(tvdn2026Mrz.stundenentgelttabellen.tabelle1aZeitzuschlaege.wert.zeilen.find((r) => r.eg === "E 2")).toMatchObject({ stundenentgelt: 15.45, nachtNiedrig: 3.86, nachtHoch: 4.25 });
+      expect(tvdn2027Jul.stundenentgelttabellen.tabelle1aZeitzuschlaege.wert.zeilen.find((r) => r.eg === "E 2")).toMatchObject({ stundenentgelt: 16.03, sonntag: 4.81, nachtHoch: 4.81 });
+      expect(tvdn2027Jul.stundenentgelttabellen.tabelle1bUeberstunden.wert.zeilen.find((r) => r.eg === "E 8a").stufen).toEqual([null, [23.68, 5.92], [24.99, 6.25], [27.23, 6.81]]);
+      expect(avrDiakonieFuerRegion("tv-dn-niedersachsen", "2025-01-31").daten.stundenentgelttabellen.tabelle1aZeitzuschlaege.wert).toBeNull();
+      expect(avrDiakonieFuerRegion("tv-dn-niedersachsen", "2028-01-01").daten.stundenentgelttabellen.tabelle1aZeitzuschlaege.wert).toBeNull();
       expect(avrDiakonieFuerRegion("tv-dn-niedersachsen", "2028-01-01").daten.entgeltrunde.wert).toBeNull();
     });
 
@@ -342,9 +348,21 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
       expect(ktd2027Q1.schichtzulagen.wechselschichtMonat.wert).toBe(120);
       expect(ktd2027Q1.bereitschaftUndRufbereitschaft.bdFaktorAusserhalbKrankenhaus.wert).toBe(0.45);
       expect(ktd2027Q1.urlaub.erholungsurlaub5TageWoche.wert).toBe(31);
-      expect(avrDiakonieFuerRegion("ktd-nord", "2026-12-31").daten.urlaub.erholungsurlaub5TageWoche.wert).toBeNull();
+      expect(ktd2027Q1.stundenentgelttabellen.abteilung1.wert.zeilen.E8).toEqual([23.29, 24.63, 26.46, 29.14, 29.66]);
+      expect(ktd2027Q1.stundenentgelttabellen.abteilung4.wert.zeilen.EK15).toEqual([29.21, 31.05, 32.89, 35.56, 36.18]);
+      expect(ktd2027Q1.stundenentgelttabellen.abteilung5Aerzte.wert.zeilen.A1).toEqual([32.89, 34.76, 36.10, 38.40, 41.15, 42.28]);
+      expect(avrDiakonieFuerRegion("ktd-nord", "2026-12-31").daten.urlaub.erholungsurlaub5TageWoche.wert).toBe(30);
+      expect(avrDiakonieFuerRegion("ktd-nord", "2025-12-31").daten.urlaub.erholungsurlaub5TageWoche.wert).toBeNull();
+      expect(avrDiakonieFuerRegion("ktd-nord", "2025-02-01").daten.stundenentgelttabellen.abteilung1.wert.zeilen.E1).toEqual([14.10, 14.59, 15.10, 16.10, null]);
+      expect(avrDiakonieFuerRegion("ktd-nord", "2025-12-31").daten.stundenentgelttabellen.abteilung4.wert).toBeNull();
+      expect(avrDiakonieFuerRegion("ktd-nord", "2026-01-15").daten.stundenentgelttabellen.abteilung5Aerzte.wert.zeilen.A1[0]).toBe(32.24);
+      expect(avrDiakonieFuerRegion("ktd-nord", "2028-01-01").daten.stundenentgelttabellen.abteilung1.wert).toBeNull();
 
       const ktd2027Apr = avrDiakonieFuerRegion("ktd-nord", "2027-04-01").daten;
+      expect(ktd2027Apr.stundenentgelttabellen.abteilung1.wert.zeilen.E8).toEqual([23.75, 25.13, 26.99, 29.72, 30.25]);
+      expect(ktd2027Apr.stundenentgelttabellen.abteilung2.wert.zeilen.ES14).toEqual([36.10, 39.85, 43.64, 48.44, 49.31]);
+      expect(ktd2027Apr.stundenentgelttabellen.abteilung3.wert.zeilen.EP14).toEqual([36.10, 39.85, 43.64, 48.44, 49.31]);
+      expect(ktd2027Apr.stundenentgelttabellen.abteilung4.wert.zeilen.EK15).toEqual([29.79, 31.67, 33.55, 36.28, 36.90]);
       expect(ktd2027Apr.zuschlaege.nacht.wert).toBe(17.5);
       expect(ktd2027Apr.zuschlaege.sonntag.wert).toBe(50);
       expect(ktd2027Apr.schichtzulagen.schichtMonat.wert).toBe(80);
@@ -642,6 +660,78 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
           erwarteCent(r26.monatsentgelt[s], 102.5, r27.monatsentgelt[s], `Bayern ${r26.eg} S${s + 1} +2.5%`);
           expect(Math.abs(Math.round(r26.stundenentgelt[s] * 100) - Math.round((r26.monatsentgelt[s] * 100) / 173.92))).toBeLessThanOrEqual(1);
           expect(Math.abs(Math.round(r27.stundenentgelt[s] * 100) - Math.round((r27.monatsentgelt[s] * 100) / 173.92))).toBeLessThanOrEqual(1);
+        }
+      }
+    });
+
+    it("prüft KTD Nord (Abt. 1–5) und TV DN (Teil B IV Nr. 1a/1b) arithmetisch gegen die offiziellen PDF-Tabellen", () => {
+      const erwarteCt = (basis, pct, ist, label, tol = 1) => {
+        const sollCt = (Math.round(basis * 100) * pct) / 100;
+        const istCt = Math.round(ist * 100);
+        expect(Math.abs(istCt - sollCt), `${label}: soll ${sollCt.toFixed(2)} ct, ist ${istCt} ct`).toBeLessThanOrEqual(tol);
+      };
+
+      // TV DN Teil B IV Nr. 1a (alle 6 Zeiträume × 18 EG)
+      for (const datum of ["2025-02-01", "2026-01-15", "2026-03-01", "2026-07-01", "2027-01-01", "2027-07-01"]) {
+        const t = avrDiakonieFuerRegion("tv-dn-niedersachsen", datum).daten.stundenentgelttabellen.tabelle1aZeitzuschlaege.wert;
+        expect(t.zeilen, `1a ${datum}`).toHaveLength(18);
+        for (const r of t.zeilen) {
+          erwarteCt(r.stundenentgelt, t.sonntagProzent, r.sonntag, `1a ${datum} ${r.eg} so`);
+          erwarteCt(r.stundenentgelt, t.wochenfeiertagProzent, r.wochenfeiertag, `1a ${datum} ${r.eg} wt`);
+          if (t.vorfest24Und31DezProzent !== null) {
+            erwarteCt(r.stundenentgelt, t.vorfest24Und31DezProzent, r.vorfest24Und31Dez, `1a ${datum} ${r.eg} vf`);
+          }
+          if (t.nachtNiedrigProzent !== null) {
+            erwarteCt(r.stundenentgelt, t.nachtNiedrigProzent, r.nachtNiedrig, `1a ${datum} ${r.eg} nLow`);
+          }
+          erwarteCt(r.stundenentgelt, t.nachtHochProzent, r.nachtHoch, `1a ${datum} ${r.eg} nHigh`);
+          const bdBasis = r.bereitschaftA2BisA4 ?? r.stundenentgelt;
+          erwarteCt(bdBasis, t.bereitschaftZuschlagProzent, r.bereitschaftZuschlag, `1a ${datum} ${r.eg} bd`);
+        }
+      }
+
+      // TV DN Teil B IV Nr. 1b (alle 6 Zeiträume × 18 EG; E 8a startet bei Stufe 2; bekannter PDF-Druckwert A I S3 am 01.02.2025)
+      const uePct = (eg) => (/^E [2-4]$/.test(eg) ? 30 : /^E (5|6|7|8|8a)$/.test(eg) ? 25 : 15);
+      for (const datum of ["2025-02-01", "2026-01-15", "2026-03-01", "2026-07-01", "2027-01-01", "2027-07-01"]) {
+        const t = avrDiakonieFuerRegion("tv-dn-niedersachsen", datum).daten.stundenentgelttabellen.tabelle1bUeberstunden.wert;
+        expect(t.zeilen, `1b ${datum}`).toHaveLength(18);
+        for (const r of t.zeilen) {
+          if (r.eg === "E 8a") expect(r.stufen[0], `1b ${datum} E 8a S1`).toBeNull();
+          const pct = uePct(r.eg);
+          r.stufen.forEach((pair, idx) => {
+            if (!pair) return;
+            if (datum === "2025-02-01" && r.eg === "A I" && idx === 2) {
+              expect(pair).toEqual([31.54, 5.04]);
+              return;
+            }
+            erwarteCt(pair[0], pct, pair[1], `1b ${datum} ${r.eg} S${idx + 1}`);
+          });
+        }
+      }
+
+      // KTD Nord Abt. 1–4 (+3 % zum 01.03.2026, +2 % zum 01.04.2027; Toleranz ≤ 2 ct wegen Monatsentgelt-Rundung)
+      for (const abt of ["abteilung1", "abteilung2", "abteilung3", "abteilung4"]) {
+        const t26 = avrDiakonieFuerRegion("ktd-nord", "2026-03-01").daten.stundenentgelttabellen[abt].wert;
+        const t27 = avrDiakonieFuerRegion("ktd-nord", "2027-04-01").daten.stundenentgelttabellen[abt].wert;
+        expect(t26.teiler).toBe(169.58);
+        expect(t27.teiler).toBe(169.58);
+        for (const [eg, st26] of Object.entries(t26.zeilen)) {
+          const st27 = t27.zeilen[eg];
+          expect(st27, `${abt} ${eg}`).toBeDefined();
+          for (let i = 0; i < st26.length; i += 1) {
+            erwarteCt(st26[i], 102, st27[i], `KTD ${abt} ${eg} S${i + 1} +2%`, 2);
+          }
+        }
+      }
+      // KTD Nord Abt. 5 (Ärztinnen): +2 % ab 01.06.2026 (Teiler 173,93)
+      const a25 = avrDiakonieFuerRegion("ktd-nord", "2026-05-31").daten.stundenentgelttabellen.abteilung5Aerzte.wert;
+      const a26 = avrDiakonieFuerRegion("ktd-nord", "2026-06-01").daten.stundenentgelttabellen.abteilung5Aerzte.wert;
+      expect(a25.teiler).toBe(173.93);
+      expect(a26.teiler).toBe(173.93);
+      for (const [eg, st25] of Object.entries(a25.zeilen)) {
+        for (let i = 0; i < st25.length; i += 1) {
+          if (st25[i] === null) expect(a26.zeilen[eg][i]).toBeNull();
+          else erwarteCt(st25[i], 102, a26.zeilen[eg][i], `KTD Abt5 ${eg} S${i + 1} +2%`, 2);
         }
       }
     });
