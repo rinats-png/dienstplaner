@@ -381,6 +381,7 @@ function findeKonvertiertenVertrag(bestehendeVertraege, angebot) {
   if (!Array.isArray(bestehendeVertraege)) return null;
   const bestaetigteVersion = [...angebot.versionen].reverse().find((v) => v.status === "bestaetigt")?.version ?? angebot.version;
   for (const v of bestehendeVertraege) {
+    if (v?.raum !== angebot.raum || v?.mandantId !== angebot.mandantId) continue;
     const ref = v?.versionen?.[0]?.angebotRef;
     if (ref && ref.angebotId === angebot.angebotId
       && (ref.angebotVersion === angebot.version || ref.angebotVersion === bestaetigteVersion)) {
@@ -410,6 +411,10 @@ export function angebotInVertragUebernehmen(angebot, optionen = {}) {
   const stichtag = zuBerlinTag(optionen.stichtag ?? optionen.vertragStartDatum);
   if (!stichtag) {
     return absage("DATUM", "stichtag ist ungültig.", 422);
+  }
+  if ((optionen.raum !== undefined && optionen.raum !== angebot.raum)
+    || (optionen.mandantId !== undefined && optionen.mandantId !== angebot.mandantId)) {
+    return absage("MANDANT_KONFLIKT", "Raum oder Mandant weicht vom Angebot ab; Mandantenwechsel ist unzulässig.", 409);
   }
 
   const treffer = findeKonvertiertenVertrag(optionen.bestehendeVertraege, angebot);
@@ -453,8 +458,8 @@ export function angebotInVertragUebernehmen(angebot, optionen = {}) {
 
   /* Vereinbarte Konditionen & Positionen 1:1 aus dem Angebot übernehmen — KEIN Katalog-Re-Read! */
   const angelegt = vertragsLebenszyklusAnlegen({
-    raum: optionen.raum ?? angebot.raum,
-    mandantId: optionen.mandantId ?? angebot.mandantId,
+    raum: angebot.raum,
+    mandantId: angebot.mandantId,
     kundenId: optionen.kundenId ?? null,
     vertragsId: optionen.vertragsId ?? null,
     erstelltAm: stichtag,

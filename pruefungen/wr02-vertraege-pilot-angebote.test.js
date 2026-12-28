@@ -38,7 +38,7 @@ const NACHWEIS_OK = {
 const BASIS_POSITIONEN = [
   { id: "pos-grund", art: "grundtarif", bezeichnung: "Pro Grundtarif", menge: 1, einzelpreisCent: 19900, intervall: "monatlich" },
   { id: "pos-pflege-inkl", art: "addon_wiederkehrend", bezeichnung: "Pflegepaket inklusive (Klinik zu Pflege)", menge: 1, einzelpreisCent: 0, intervall: "monatlich", inklusiv: true },
-  { id: "pos-ki", art: "addon_wiederkehrend", bezeichnung: "Intelligence Paket S", menge: 1, einzelpreisCent: 4900, intervall: "monatlich", rabattfaehig: false },
+  { id: "pos-ki", art: "addon_wiederkehrend", bezeichnung: "Intelligence Paket S", menge: 1, einzelpreisCent: 4900, intervall: "monatlich", rabattfaehig: false, phasenBefreit: true },
   { id: "pos-setup", art: "einrichtungsgebuehr", bezeichnung: "Persoenliche Einrichtung", menge: 1, einzelpreisCent: 75000, intervall: "einmalig" },
 ];
 
@@ -217,6 +217,56 @@ describe("WR-02 — Vertrags-Lebenszyklus (W-R03 + W-R06)", () => {
     expect(standAktiv.abrechnungErlaubt).toBe(true);
     expect(standAktiv.summen.nettoMonatCent).toBe(24800);
 
+    // Zukünftig geplante Pilotumwandlung darf vor dem Stichtag NICHT als „umgewandelt“ erscheinen
+    const zukunftUmw = vertragsAenderungPlanen(pilot.lebenszyklus, {
+      heute: "2026-12-20",
+      gueltigAb: "2026-12-31",
+      durch: "betreiber-1",
+      grund: "pilot_umwandlung",
+      vertraglicheGrundlage: NACHWEIS_OK,
+    });
+    expect(zukunftUmw.ok).toBe(true);
+    expect(pilotStatusAuswerten(zukunftUmw.lebenszyklus, "2026-12-24").warnstufe).toBe("bald_ablaufend");
+    expect(pilotStatusAuswerten(zukunftUmw.lebenszyklus, "2026-12-31").warnstufe).toBe("umgewandelt");
+
+    // Pilotumwandlung aus `entwurf` wird fail-closed mit 409 abgewiesen
+    const entwurfLz = vertragsLebenszyklusAnlegen({
+      raum: "raum-wr02",
+      mandantId: "entwurf-haus",
+      erstelltAm: "2026-12-01",
+      gueltigAb: "2026-12-01",
+      durch: "betreiber-1",
+      tarifId: "pro",
+      startStatus: "entwurf",
+    }).lebenszyklus;
+    const entwurfUmw = vertragsAenderungPlanen(entwurfLz, {
+      heute: "2026-12-28",
+      gueltigAb: "2026-12-28",
+      durch: "betreiber-1",
+      grund: "pilot_umwandlung",
+      vertraglicheGrundlage: NACHWEIS_OK,
+    });
+    expect(entwurfUmw.ok).toBe(false);
+    expect(entwurfUmw.code).toBe("UEBERGANG");
+    expect(entwurfUmw.status).toBe(409);
+
+    // Nicht pilotbefreite Zusatzpositionen (Branding/SSO/Premium-Support) bleiben auch im Pilot kostenpflichtig!
+    const pilotMitExtras = vertragsLebenszyklusAnlegen({
+      raum: "raum-wr02",
+      mandantId: "pilot-extras",
+      erstelltAm: "2026-11-01",
+      gueltigAb: "2026-11-01",
+      durch: "betreiber-1",
+      tarifId: "pro",
+      positionen: [
+        ...BASIS_POSITIONEN,
+        { id: "pos-sso", art: "addon_wiederkehrend", bezeichnung: "SSO & Branding", menge: 1, einzelpreisCent: 9900, intervall: "monatlich" },
+      ],
+      phase: { modus: "pilot", startDatum: "2026-11-01" },
+    }).lebenszyklus;
+    expect(vertragStandAm(pilotMitExtras, "2026-11-10").summen.nettoMonatCent).toBe(9900);
+    expect(vertragStandAm(pilotMitExtras, "2026-11-10").summen.einrichtungsgebuehrCent).toBe(75000);
+
     // 30-Tage-Testphase: nur Grundtarif frei, Add-on sofort kostenpflichtig!
     const testBetrieb = vertragsLebenszyklusAnlegen({
       raum: "raum-wr02",
@@ -288,6 +338,29 @@ describe("WR-02 — Vertrags-Lebenszyklus (W-R03 + W-R06)", () => {
     });
     expect(zurueck.ok).toBe(true);
     expect(zurueck.version.vertragsendeAm).toBeNull();
+
+    // Ungültige Kündigungsfrist in vertragsAenderungPlanen → 422
+    const badFrist = vertragsAenderungPlanen(jahr.lebenszyklus, {
+      heute: "2026-12-28",
+      gueltigAb: "2026-12-28",
+      durch: "betreiber-1",
+      grund: "sonstige",
+      kuendigungsfristTage: -5,
+    });
+    expect(badFrist.ok).toBe(false);
+    expect(badFrist.code).toBe("KUENDIGUNGSFRIST");
+    expect(badFrist.status).toBe(422);
+
+    // Rücknahme ohne offene/geplante Kündigung → 409
+    const grundloseRueck = vertragsAenderungPlanen(jahr.lebenszyklus, {
+      heute: "2026-12-28",
+      gueltigAb: "2026-12-28",
+      durch: "betreiber-1",
+      grund: "kuendigung_zurueckgenommen",
+    });
+    expect(grundloseRueck.ok).toBe(false);
+    expect(grundloseRueck.code).toBe("KEINE_OFFENE_KUENDIGUNG");
+    expect(grundloseRueck.status).toBe(409);
   });
 
   it("wehrt Prototype-Pollution und Hash-Manipulation fail-closed ab", () => {
@@ -309,6 +382,14 @@ describe("WR-02 — Vertrags-Lebenszyklus (W-R03 + W-R06)", () => {
     expect(lebenszyklusPruefen(manipuliert).ok).toBe(false);
     expect(lebenszyklusPruefen(manipuliert).status).toBe(503);
     expect(vertragStandAm(manipuliert, "2026-12-15").status).toBe(503);
+
+    // Mandanten-Tausch im Lebenszyklus-Kopf → 503 VERTRAG_UNGUELTIG
+    const fremdMandant = structuredClone(start.lebenszyklus);
+    fremdMandant.mandantId = "anderer-mandant";
+    const mandantCheck = lebenszyklusPruefen(fremdMandant);
+    expect(mandantCheck.ok).toBe(false);
+    expect(mandantCheck.code).toBe("VERTRAG_UNGUELTIG");
+    expect(mandantCheck.status).toBe(503);
   });
 });
 
@@ -434,6 +515,41 @@ describe("WR-02 — Angebote & idempotente Vertragsübernahme (W-R19)", () => {
     expect(ohneTreffer.ok).toBe(false);
     expect(ohneTreffer.code).toBe("ANGEBOT_BEREITS_UEBERNOMMEN");
     expect(ohneTreffer.status).toBe(409);
+
+    // Mandanten-Abweichung bei Übernahme & Cross-Tenant-Treffer in bestehendeVertraege → 409 MANDANT_KONFLIKT / kein Leck
+    const reAssignRaum = angebotInVertragUebernehmen(bestaetigt.angebot, {
+      bestaetigungNachweis: NACHWEIS_OK,
+      vertragStartDatum: "2027-01-01",
+      stichtag: "2026-12-28",
+      durch: "betreiber-1",
+      raum: "fremder-raum",
+    });
+    expect(reAssignRaum.ok).toBe(false);
+    expect(reAssignRaum.code).toBe("MANDANT_KONFLIKT");
+    expect(reAssignRaum.status).toBe(409);
+
+    const reAssignMandant = angebotInVertragUebernehmen(bestaetigt.angebot, {
+      bestaetigungNachweis: NACHWEIS_OK,
+      vertragStartDatum: "2027-01-01",
+      stichtag: "2026-12-28",
+      durch: "betreiber-1",
+      mandantId: "fremder-mandant",
+    });
+    expect(reAssignMandant.ok).toBe(false);
+    expect(reAssignMandant.code).toBe("MANDANT_KONFLIKT");
+    expect(reAssignMandant.status).toBe(409);
+
+    const fremdVertrag = { ...structuredClone(uebernahme.vertrag), raum: "anderer-raum", mandantId: "anderer-mandant" };
+    const crossTenantMatch = angebotInVertragUebernehmen(uebernahme.angebot, {
+      bestaetigungNachweis: NACHWEIS_OK,
+      vertragStartDatum: "2027-01-01",
+      stichtag: "2026-12-28",
+      durch: "betreiber-1",
+      bestehendeVertraege: [fremdVertrag],
+    });
+    expect(crossTenantMatch.ok).toBe(false);
+    expect(crossTenantMatch.code).toBe("ANGEBOT_BEREITS_UEBERNOMMEN");
+    expect(crossTenantMatch.status).toBe(409);
   });
 
   it("weist unbestätigte, abgelaufene und abgelehnte Angebote fail-closed ab (409/422)", () => {

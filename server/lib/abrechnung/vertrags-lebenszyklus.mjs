@@ -317,6 +317,10 @@ export function positionNormalisieren(roh) {
   if (roh.art === "einrichtungsgebuehr" && roh.rabattfaehig === true) {
     return absage("POSITION_RABATTFAEHIG", "Einrichtungsgebühren sind separat und standardmäßig nicht rabattfähig.", 422);
   }
+  const phasenBefreit = roh.phasenBefreit === true;
+  if (phasenBefreit && roh.art !== "addon_wiederkehrend" && roh.art !== "grundtarif") {
+    return absage("POSITION_PHASENBEFREIT", "Nur Grundtarif oder wiederkehrende Branchen-/KI-Pakete dürfen pilotbefreit sein.", 422);
+  }
 
   const quelleHinweis = vermerkBereinigen(roh.quelleHinweis, 160);
   if (!quelleHinweis.ok) return quelleHinweis;
@@ -334,6 +338,7 @@ export function positionNormalisieren(roh) {
       inklusiv,
       kostenpflichtig,
       rabattfaehig,
+      ...(phasenBefreit ? { phasenBefreit: true } : {}),
       ...(roh.katalogRef !== undefined && roh.katalogRef !== null ? { katalogRef: String(roh.katalogRef) } : {}),
       quelleHinweis: quelleHinweis.wert,
     }),
@@ -431,8 +436,9 @@ export function positionenSummenBerechnen(positionen, { phaseAktiv = false, phas
     let phasenFrei = false;
     if (regel) {
       if (pos.art === "grundtarif" && regel.grundtarifKostenlos) phasenFrei = true;
-      else if (pos.art === "addon_wiederkehrend" && regel.ausgewaehltePaketeKostenlos) phasenFrei = true;
-      /* einrichtungsgebuehr & addon_einmalig bleiben auch im Pilot/Test separat berechenbar! */
+      else if (pos.art === "addon_wiederkehrend" && regel.ausgewaehltePaketeKostenlos && pos.phasenBefreit === true) phasenFrei = true;
+      /* Nicht pilotbefreite Zusatzpositionen (Branding, SSO, Spezialberichte, Premium-Support),
+         Einrichtungsgebühren & Einmalposten bleiben auch in der Pilotphase berechenbar! */
     }
 
     if (phasenFrei) {
@@ -713,6 +719,9 @@ export function lebenszyklusPruefen(lz) {
     if (!vertragPruefen(v.vertragBasis).ok) {
       return absage("VERTRAG_UNGUELTIG", `Basis-Vertragsstatus in Version ${i + 1} nicht unversehrt.`, 503);
     }
+    if (v.vertragBasis.raum !== lz.raum || v.vertragBasis.mandantId !== lz.mandantId) {
+      return absage("VERTRAG_UNGUELTIG", `Mandantenabweichung in Version ${i + 1}.`, 503);
+    }
     if (!zuBerlinTag(v.gueltigAb) || (v.gueltigBis !== null && (!zuBerlinTag(v.gueltigBis) || v.gueltigBis < v.gueltigAb))) {
       return absage("DATUM_UNGUELTIG", `Ungültiger Zeitraum in Version ${i + 1}.`, 503);
     }
@@ -847,12 +856,28 @@ export function vertragsAenderungPlanen(lz, aenderung) {
     grundlage = gP.wert;
   }
 
+  let kuendigungsfristTage = letzte.kuendigungsfristTage;
+  if (aenderung.kuendigungsfristTage !== undefined) {
+    if (aenderung.kuendigungsfristTage !== null
+      && (!Number.isSafeInteger(aenderung.kuendigungsfristTage) || aenderung.kuendigungsfristTage < 0 || aenderung.kuendigungsfristTage > 365)) {
+      return absage("KUENDIGUNGSFRIST", "kuendigungsfristTage muss null oder eine Ganzzahl (0..365) sein.", 422);
+    }
+    kuendigungsfristTage = aenderung.kuendigungsfristTage;
+  }
+
   let vertragBasis = letzte.vertragBasis;
   let geplanterStatus = letzte.geplanterStatus;
   let vertragsendeAm = letzte.vertragsendeAm;
   let phase = letzte.phase;
 
   if (aenderung.grund === "pilot_umwandlung") {
+    if (vertragBasis.status !== "testbetrieb") {
+      return absage(
+        "UEBERGANG",
+        `Pilotumwandlung erfordert Status „testbetrieb“ (aktuell: „${vertragBasis.status}“).`,
+        409,
+      );
+    }
     if (!grundlage) {
       return absage(
         "VERTRAGLICHE_GRUNDLAGE_FEHLT",
@@ -861,7 +886,7 @@ export function vertragsAenderungPlanen(lz, aenderung) {
       );
     }
     phase = letzte.phase ? tiefFrieren({ ...letzte.phase, beendetDurchUmwandlungAm: gueltigAb }) : null;
-    if (gueltigAb <= heute && vertragBasis.status === "testbetrieb") {
+    if (gueltigAb <= heute) {
       const aktiv = statusWechseln(vertragBasis, {
         nach: "aktiv",
         am: heute,
@@ -873,7 +898,7 @@ export function vertragsAenderungPlanen(lz, aenderung) {
       if (!aktiv.ok) return aktiv;
       vertragBasis = aktiv.vertrag;
       geplanterStatus = null;
-    } else if (gueltigAb > heute) {
+    } else {
       geplanterStatus = "aktiv";
     }
   } else if (aenderung.grund === "kuendigung") {
@@ -898,6 +923,9 @@ export function vertragsAenderungPlanen(lz, aenderung) {
       geplanterStatus = "gekuendigt";
     }
   } else if (aenderung.grund === "kuendigung_zurueckgenommen") {
+    if (vertragBasis.status !== "gekuendigt" && letzte.geplanterStatus !== "gekuendigt") {
+      return absage("KEINE_OFFENE_KUENDIGUNG", "Keine offene oder geplante Kündigung zur Rücknahme vorhanden.", 409);
+    }
     vertragsendeAm = null;
     gueltigBis = null;
     if (vertragBasis.status === "gekuendigt" && gueltigAb <= heute) {
@@ -933,7 +961,7 @@ export function vertragsAenderungPlanen(lz, aenderung) {
     phase,
     geplanterStatus,
     vertragsendeAm,
-    kuendigungsfristTage: aenderung.kuendigungsfristTage === undefined ? letzte.kuendigungsfristTage : aenderung.kuendigungsfristTage,
+    kuendigungsfristTage,
     angebotRef: letzte.angebotRef,
     vertraglicheGrundlage: grundlage,
     vertragBasis,
@@ -1086,14 +1114,17 @@ function pilotStatusFuerVersion(v, stichtag) {
   });
 }
 
-/** Wertet den aktuellen 60-Tage-Pilot- oder 30-Tage-Teststatus inklusive Fristenwarnung aus. */
+/** Wertet den aktuellen 60-Tage-Pilot- oder 30-Tage-Teststatus inklusive Fristenwarnung am Stichtag aus. */
 export function pilotStatusAuswerten(lz, stichtag) {
   const pruef = lebenszyklusPruefen(lz);
   if (!pruef.ok) return pruef;
   const tag = zuBerlinTag(stichtag);
   if (!tag) return absage("DATUM", "Ungültiger Stichtag.", 422);
-  const letzte = lz.versionen[lz.versionen.length - 1];
-  return tiefFrieren({ ok: true, stichtag: tag, ...pilotStatusFuerVersion(letzte, tag) });
+  const stand = vertragStandAm(lz, tag);
+  const zielVersion = stand.ok
+    ? stand.version
+    : (tag < lz.versionen[0].gueltigAb ? lz.versionen[0] : lz.versionen[lz.versionen.length - 1]);
+  return tiefFrieren({ ok: true, stichtag: tag, ...pilotStatusFuerVersion(zielVersion, tag) });
 }
 
 /**
