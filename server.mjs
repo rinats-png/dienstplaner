@@ -57,6 +57,7 @@ import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
 import { stapelLauf } from "./server/lib/einladung-stapel.mjs";
 import { planerAutoSchedulerStarten, planerAutoSchedulerStoppen } from "./server/lib/planer-auto.mjs";
 import { tarifRabattTaktStarten, tarifRabattTaktStoppen } from "./server/lib/tarif-rabatt-takt.mjs";
+import { rechnungslaufTaktStarten, rechnungslaufTaktStoppen } from "./server/lib/abrechnung/rechnungslauf-planer.mjs";
 import { preisversionAktivierungLauf } from "./server/lib/preisverwaltung.mjs";
 import { einladungStapelAn } from "./server/lib/schalter.mjs";
 import { pushBetriebBeobachten } from "./server/lib/push-betrieb.mjs";
@@ -1212,6 +1213,15 @@ planerAutoSchedulerStarten(getStore({ name: "centric", consistency: "strong" }))
 tarifRabattTaktStarten(getStore({ name: "centric", consistency: "strong" }));
 
 /* ---------------------------------------------------------------------------
+   Rechnungslauf-Takt (W-R09, lib/abrechnung/rechnungslauf-planer.mjs):
+   Idempotenter, stoppbarer Stundentakt. Fail-closed hinter der harten
+   Livesperre AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN = false (protokolliert nur
+   den Sperrzustand, erzeugt keine Live-Rechnungen). Gekoppelt an
+   CENTRIC_AUFRAEUMEN.
+   --------------------------------------------------------------------------- */
+rechnungslaufTaktStarten(getStore({ name: "centric", consistency: "strong" }));
+
+/* ---------------------------------------------------------------------------
    Preisversions-Scheduler (P27-5 / L-P1-03): täglicher, idempotenter Lauf zum
    Aktivieren fälliger "geplant"-Preisversionen ab `gueltigAb` (mit Audit, kein
    doppeltes Aktivieren). Gekoppelt an CENTRIC_AUFRAEUMEN.
@@ -1339,6 +1349,7 @@ function beenden(signal) {
   const ueberwachungDrain = ueberwachungStoppen();
   const planerDrain = planerAutoSchedulerStoppen();
   const tarifRabattDrain = tarifRabattTaktStoppen();
+  const rechnungslaufDrain = rechnungslaufTaktStoppen();
   if (batchNachtlaufTaktStoppen) batchNachtlaufTaktStoppen();
   const nachtlaufDrain = batchNachtlaufTaktDrain ? batchNachtlaufTaktDrain() : Promise.resolve();
   preisversionTaktStoppen();
@@ -1359,6 +1370,7 @@ function beenden(signal) {
       ueberwachungDrain,
       planerDrain,
       tarifRabattDrain,
+      rechnungslaufDrain,
       nachtlaufDrain,
     ]),
     new Promise((r) => setTimeout(r, HINTERGRUND_FRIST_MS).unref()),

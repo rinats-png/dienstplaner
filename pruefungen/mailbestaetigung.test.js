@@ -541,10 +541,18 @@ describe("Wächter (Befund §4.1): Zugangs- und Wiederherstellungsinformationen 
        Nr. 32/33 (geprüft 13.12.): alarm-kanaele.mjs sendet nur an die vom Betreiber in der Konsole hinterlegte eigene Adresse, fester Text.
        Stapeleinladung (geprüft 18.12.): einladung-stapel.mjs (Schalter CENTRIC_EINLADUNG_STAPEL, Vorgabe aus) schickt den Einladungslink der
        Leitung nur an die von der Person selbst bestätigte Adresse (adresseBestaetigt, in jedem Modus von CENTRIC_MAILBESTAETIGUNG, wie bei
-       Registrierung und Passwortlink), nur nach einladungAusstellen (Rolle, Mandant, Bremse); das Token liegt nie in der Ablage und wird der Leitung nie gezeigt. */
-    expect(nutzer.sort()).toEqual(["server/funktionen/kontakt.mjs", "server/lib/alarm-kanaele.mjs", "server/lib/einladung-stapel.mjs",
+       Registrierung und Passwortlink), nur nach einladungAusstellen (Rolle, Mandant, Bremse); das Token liegt nie in der Ablage und wird der Leitung nie gezeigt.
+       Rechnungsversand (PR #924, geprüft 28.12.): abrechnung/rechnung-versand-archiv.mjs versendet ausschließlich Kundenrechnungen an die im
+       Kundenstamm hinterlegte Rechnungsadresse (nie person.email, nie Zugangsdaten/Codes), hinter harter Sperre AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false,
+       mit empfaengerAdressePruefen(), Header-Injection-Schutz, Idempotenz- und Retry-Limit. */
+    expect(nutzer.sort()).toEqual(["server/funktionen/kontakt.mjs", "server/lib/abrechnung/rechnung-versand-archiv.mjs", "server/lib/alarm-kanaele.mjs", "server/lib/einladung-stapel.mjs",
       "server/lib/kontofaktor-benachrichtigung.mjs", "server/lib/mailbestaetigung.mjs", "server/lib/passwortzuruecksetzen.mjs",
       "server/lib/registrierung.mjs", "server/lib/verlustbenachrichtigung.mjs", "server/lib/versand.mjs"]);
+    /* Rechnungsversand: nie person.email, harte Live-Sperre false, Empfängerprüfung Pflicht. */
+    const rvCode = (await readFile(path.join(WURZEL, "server/lib/abrechnung/rechnung-versand-archiv.mjs"), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(rvCode).not.toMatch(/\bperson\.email\b|\bp\.email\b/);
+    expect(rvCode).toMatch(/AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN\s*=\s*false/);
+    expect(rvCode).toContain("empfaengerAdressePruefen(");
     /* Stapeleinladung: Prüfung der bestätigten Adresse hängt an keinem Modus (sonst ginge der Link bei „aus“ an eine ungeprüfte Adresse). */
     const stapelQuelle = (await readFile(path.join(WURZEL, "server/lib/einladung-stapel.mjs"), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
     expect(stapelQuelle).toContain("adresseBestaetigt(");
