@@ -42,6 +42,7 @@ import { ohneW12VisB7B9 } from "./w12-vis-b7-b9-nachtrag.mjs";
 import { ohneW19PinFixes } from "./w19-pin-fixes-nachtrag.mjs";
 import { ohneW20Kontimodelle, W20_KONTI_ZEILEN } from "./w20-kontimodelle-nachtrag.mjs";
 import { ohneW4W5Kern, W4W5_KERN_ZEILEN } from "./w4w5-kern-nachtrag.mjs";
+import { ohneB01Pb3606Kern, B01_KERN_ZEILEN, B01_KERN_INLINE } from "./b01-pb36-06-kern-nachtrag.mjs";
 import { ROLLEN, PRUEF_LISTE, betriebMitDaten, sitzungFuerOberflaeche, darfRolle } from "./hilfen/modulabnahme.mjs";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE }
   from "./v4-radiusstufen.mjs";
@@ -52,7 +53,7 @@ const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 /* W205 (P2-34 HI-1, w205-nachtrag.mjs): eindeutiger Key in pflegequal.jsx, vor dem Vergleich zurückgerechnet. */
 /* W7-B (6d9c7a2aa) und W17-A (w7b-w17a-nachtrag.mjs): Art.-16-Nachtrag-Hinweis und dienstId/einheitId-Rückfall in kern.jsx. */
 /* FB3-12 (fb312-kern-nachtrag.mjs): stale Formularstand und Entfernen der letzten Grenze in kern.jsx, vor dem Vergleich zurückgerechnet. */
-const lies = (d) => ohneW2E3Nachtrag(d, ohneW20aNachtrag(d, ohneW205(d, ohneModul1213(d, ohneVisFix2(d, ohneW12VisB7B9(d, ohneW7bW17aNachtrag(d, ohneFb312Nachtrag(d, ohneW19PinFixes(d, ohneW20Kontimodelle(d, ohneW4W5Kern(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n"))))))))))));
+const lies = (d) => ohneW2E3Nachtrag(d, ohneW20aNachtrag(d, ohneW205(d, ohneModul1213(d, ohneVisFix2(d, ohneW12VisB7B9(d, ohneW7bW17aNachtrag(d, ohneFb312Nachtrag(d, ohneW19PinFixes(d, ohneW20Kontimodelle(d, ohneW4W5Kern(d, ohneB01Pb3606Kern(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n")))))))))))));
 /** Inline-Stile der E-3-Maske (für den Zähler des Inventars, das die Dateien selbst liest). */
 const E3_INLINE = W2_E3_KERN_STUECKE.reduce((n, [neu, alt]) => n + (neu.match(/style=\{\{/g) || []).length - (alt.match(/style=\{\{/g) || []).length, 0);
 
@@ -240,7 +241,7 @@ describe("V4-3b Branchenmodule: Messung", () => {
     const e = jeHauptansicht(inv)[SCHNITT];
     expect(e.dateien).toBe(13 + BE12_Z3_DATEIEN.length);
     expect(e.sichtbar).toBe(13 + BE12_Z3_DATEIEN.length);
-    expect(e.zeilen).toBe(876 + W2_E3_KERN_ZEILEN + W7B_W17A_KERN_ZEILEN + W20A_KERN_ZEILEN + FB312_KERN_ZEILEN + W20_KONTI_ZEILEN + W4W5_KERN_ZEILEN + 2030);   // BE-12 Bundle-S: +1797 (4 neue *Ansicht.jsx) + Bundle-V: +17 + Bundle-W: +213 + W08: +3 (WechselschichtAnsicht darfGruppen RBAC-Split)
+    expect(e.zeilen).toBe(876 + W2_E3_KERN_ZEILEN + W7B_W17A_KERN_ZEILEN + W20A_KERN_ZEILEN + FB312_KERN_ZEILEN + W20_KONTI_ZEILEN + W4W5_KERN_ZEILEN + B01_KERN_ZEILEN + 2030);   // BE-12 Bundle-S: +1797 (4 neue *Ansicht.jsx) + Bundle-V: +17 + Bundle-W: +213 + W08: +3 (WechselschichtAnsicht darfGruppen RBAC-Split) + B01 PB-36-06: B01_KERN_ZEILEN
     expect(e.formLiterale).toBe(0);
     expect(e.farbLiterale).toBe(0);
     expect(e.farbrein).toBe(13 + BE12_Z3_DATEIEN.length);
@@ -251,7 +252,7 @@ describe("V4-3b Branchenmodule: Messung", () => {
     expect(e.ohneForm).toEqual(OHNE_FORM);
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht. */
     expect(e.voll).toBe(8 + BE12_Z3_DATEIEN.length);
-    expect(e.inlineStil).toBe(115 + E3_INLINE + W7B_W17A_KERN_INLINE + W20A_KERN_INLINE + FB312_KERN_INLINE + 185);   // BE-12 Bundle-S: +185 (43+58+32+52)
+    expect(e.inlineStil).toBe(115 + E3_INLINE + W7B_W17A_KERN_INLINE + W20A_KERN_INLINE + FB312_KERN_INLINE + B01_KERN_INLINE + 185);   // BE-12 Bundle-S: +185 (43+58+32+52)
     expect(e.dialog).toBe(1);
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort()).toEqual([...DATEIEN, ...BE12_Z3_DATEIEN].sort());
   }, 60000);

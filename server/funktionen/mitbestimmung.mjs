@@ -82,20 +82,30 @@ export default async function mitbestimmung(req) {
         return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal versuchen.", code: "ABLAGE_BESCHAEDIGT" }, 503);
       }
       const liste = alt ? alt.vorgaenge : [];
+      const version = alt && typeof alt.version === "number" && Number.isInteger(alt.version) && alt.version >= 0 ? alt.version : 0;
 
       if (req.method === "GET") {
         await protokoll("lesen", kennung(req, s), "mitbestimmung", `Liste, ${liste.length} Vorgänge`, spur);
-        return antwort({ vorgaenge: vorgaengeSichtbar(liste, akteur, betriebstag(jetzt)) });
+        const res = antwort({ version, vorgaenge: vorgaengeSichtbar(liste, akteur, betriebstag(jetzt)) });
+        res.headers.set("etag", `"mb-${version}"`);
+        return res;
+      }
+      if (rumpf.erwarteteVersion !== undefined && rumpf.erwarteteVersion !== version) {
+        await protokoll("schreiben", kennung(req, s), "abgewiesen", "Mitbestimmung: VERSION_KONFLIKT", spur);
+        return antwort({ fehler: "Der Stand wurde zwischenzeitlich geändert. Bitte neu laden.", text: "Der Stand wurde zwischenzeitlich geändert. Bitte neu laden.", code: "VERSION_KONFLIKT", version }, 409);
       }
       const r = mitbestimmungAktion(liste, rumpf, { akteur, jetzt, id: `mb-${randomUUID()}` });
       if (!r.ok) {
         await protokoll("schreiben", kennung(req, s), "abgewiesen", `Mitbestimmung: ${r.code}`, spur);
         return antwort({ fehler: r.fehler, text: r.fehler, code: r.code }, r.status);
       }
-      await store().setJSON(schluessel, { v: 1, mandantId: m.id, vorgaenge: r.liste });
+      const neuVersion = version + 1;
+      await store().setJSON(schluessel, { v: 1, version: neuVersion, mandantId: m.id, vorgaenge: r.liste });
       await protokoll("schreiben", kennung(req, s), "mitbestimmung",
         `${rumpf.aktion} · ${String(r.vorgang.id).slice(0, 40)} · ${r.vorgang.status}`, spur);
-      return antwort({ ok: true, vorgang: r.vorgang });
+      const res = antwort({ ok: true, version: neuVersion, vorgang: r.vorgang });
+      res.headers.set("etag", `"mb-${neuVersion}"`);
+      return res;
     });
   } catch (e) {
     if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal versuchen." }, 503);

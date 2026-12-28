@@ -500,7 +500,7 @@ export function TabletPersonalSplit({ sitz, ym, oeffnePerson, initialStandortId 
     <section className="tk-ansicht" aria-label="Tablet Mitarbeiterverwaltung">
       <div className="tk-kopf">
         <div className="tk-kopf-text">
-          <h1 className="tk-titel">Personal</h1>
+          <h2 className="tk-titel">Personal</h2>
           <p className="tk-unter">
             {gefiltert.length} von {gelistete.length} Mitarbeitenden angezeigt.
           </p>
@@ -577,9 +577,16 @@ export function TabletPersonalSplit({ sitz, ym, oeffnePerson, initialStandortId 
                     const istAktiv = aktivPerson && String(aktivPerson.id) === String(p.id);
                     const kuenftig = !eintrittFehlt(p) && Boolean(kuenftigerBeginn(p, d0)) && !p.austritt && p.status !== "gesperrt";
                     const eh = einheitMap.get(String(einheitAm(p, kuenftig ? kuenftigerBeginn(p, d0) : d0)));
+                    const rolleVoll = rollenName(m, p.rolle);
+                    const funktionText = typeof p.funktion === "string" ? p.funktion.trim() : "";
                     const austrittText = p.austritt
                       ? (p.austritt < d0 ? "ausgetreten" : `Austritt ${fDatum(p.austritt)}`)
                       : "";
+                    const zeilenUntertitel = [
+                      funktionText || (!eh || p.austritt ? rolleVoll : ""),
+                      eh ? eh.name : "",
+                      austrittText,
+                    ].filter(Boolean).join(" · ");
                     return (
                       <tr
                         key={p.id}
@@ -597,15 +604,16 @@ export function TabletPersonalSplit({ sitz, ym, oeffnePerson, initialStandortId 
                             </span>
                             <span className="tps-person-text">
                               <b>{p.nachname}, {p.vorname}</b>
-                              <small>
-                                {eh ? eh.name : (p.funktion || rollenName(m, p.rolle))}
-                                {austrittText ? ` · ${austrittText}` : ""}
-                              </small>
+                              <small title={zeilenUntertitel}>{zeilenUntertitel}</small>
                             </span>
                             {p.austritt ? (
                               <Pill tone="danger" size="sm">Aus</Pill>
                             ) : (
-                              <Pill size="sm">{rollenName(m, p.rolle).slice(0, 10)}</Pill>
+                              <span className="tps-rolle" title={rolleVoll}>
+                                <Pill size="sm">
+                                  <span className="tps-rolle-text">{rolleVoll}</span>
+                                </Pill>
+                              </span>
                             )}
                           </span>
                         </td>

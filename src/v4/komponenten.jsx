@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useId } from "react";
 import { Icon } from "../gestalt/icons.jsx";
-import { hintergrundInertSetzen } from "../ui/dialogfokus.js";
+import { hintergrundInertSetzen, istFokusierbar, merkeStelle, ersatzFokus } from "../ui/dialogfokus.js";
 
 /* ==========================================================================
    V4 GLASS — Basiskomponenten
@@ -40,6 +40,33 @@ export function V4Feld({ label, hinweis, fehler, id, className, ...eingabe }) {
     </div>);
 }
 
+const V4_FOKUSIERBAR = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), '
+  + 'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const istDialogZiel = (el) => {
+  if (!istFokusierbar(el)) return false;
+  if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) return false;
+  if (typeof el.getBoundingClientRect === "function") {
+    const r = el.getBoundingClientRect();
+    if (r && r.width <= 0 && r.height <= 0) return false;
+  }
+  return true;
+};
+
+const fokussiereErstes = (liste, rueckfall, abgewiesen) => {
+  for (const k of liste) {
+    if (!k || typeof k.focus !== "function") continue;
+    k.focus();
+    if (document.activeElement === k) {
+      if (abgewiesen) abgewiesen.delete(k);
+      return true;
+    }
+    if (abgewiesen) abgewiesen.add(k);
+  }
+  if (rueckfall && typeof rueckfall.focus === "function") rueckfall.focus();
+  return false;
+};
+
 /**
  * Dialog-Rahmen: role=dialog, aria-modal, Titel verbunden, Escape schließt,
  * Fokus geht hinein und kehrt beim Schließen zurück, Tab bleibt im Dialog.
@@ -50,29 +77,32 @@ export function V4Dialog({ titel, onSchliessen, glas = false, children }) {
   const schliessenRef = useRef(onSchliessen);
   schliessenRef.current = onSchliessen;
   useEffect(() => {
+    if (typeof document === "undefined") return undefined;
     const davor = document.activeElement;
     const el = ref.current;
+    const spur = merkeStelle(davor);
     const hintergrundFrei = hintergrundInertSetzen(el);
-    const fokussierbar = () => (el
-      ? [...el.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled):not([type="hidden"]),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])')]
-      : []);
-    const ziel = fokussierbar()[0] || el;
-    if (ziel && typeof ziel.focus === "function") ziel.focus();
+    const abgewiesen = new WeakSet();
+    const fokussierbar = () => (el ? [...el.querySelectorAll(V4_FOKUSIERBAR)].filter(istDialogZiel) : []);
+    fokussiereErstes(fokussierbar(), el, abgewiesen);
     const taste = (e) => {
       if (e.key === "Escape") { e.stopPropagation(); if (schliessenRef.current) schliessenRef.current(); return; }
       if (e.key !== "Tab" || !el) return;
       const f = fokussierbar();
       if (!f.length) { e.preventDefault(); if (typeof el.focus === "function") el.focus(); return; }
-      const a = f[0], z = f[f.length - 1];
-      if (!el.contains(document.activeElement)) { e.preventDefault(); (e.shiftKey ? z : a).focus(); return; }
-      if (e.shiftKey && (document.activeElement === a || document.activeElement === el)) { e.preventDefault(); z.focus(); }
-      else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+      if (!el.contains(document.activeElement)) { e.preventDefault(); fokussiereErstes(e.shiftKey ? [...f].reverse() : f, el, abgewiesen); return; }
+      const idx = f.indexOf(document.activeElement);
+      const amAnfang = document.activeElement === el || (idx >= 0 && f.slice(0, idx).every((x) => abgewiesen.has(x)));
+      const amEnde = idx >= 0 && f.slice(idx + 1).every((x) => abgewiesen.has(x));
+      if (e.shiftKey && amAnfang) { e.preventDefault(); fokussiereErstes([...f].reverse(), el, abgewiesen); }
+      else if (!e.shiftKey && amEnde) { e.preventDefault(); fokussiereErstes(f, el, abgewiesen); }
     };
     document.addEventListener("keydown", taste, true);
     return () => {
       document.removeEventListener("keydown", taste, true);
       hintergrundFrei();
       if (davor && typeof davor.focus === "function" && document.contains(davor)) davor.focus();
+      if (!davor || davor === document.body || document.activeElement !== davor) ersatzFokus(spur, el);
     };
   }, []);
   return (

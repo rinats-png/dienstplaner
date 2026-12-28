@@ -857,6 +857,27 @@
   white-space: nowrap;
 }
 
+.tps-rolle {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 44%;
+  display: inline-flex;
+}
+
+.tps-rolle .pille {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.tps-rolle-text {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Crystal-Initialen-Avatar (rein über Token --v4-akzent1..5) */
 .tps-avatar {
   width: 40px;

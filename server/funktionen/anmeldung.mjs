@@ -555,6 +555,11 @@ async function faktorAktion(k, b, tor, { email, passwort, zweifaktor, zweifaktor
 
 async function sitzungsstand(req, k) {
   const b = await bremse("konto-sitzung", k);
+  if (b.fehler) {
+    await eigeneVermerkeZuruecknehmen(b);
+    await protokoll("konto-sitzung", k, "fehler", "Bremse nicht prüfbar");
+    return antwort(NICHT_MOEGLICH, 503);
+  }
   if (!b.frei) return zuVielAntwort(b.wartet);
 
   const merkmal = merkmalAusKeks(req);
@@ -627,6 +632,11 @@ const kontoLesend = (p, raum) => ({ sitzung: `konto:${p.sitzungsId}`, betrieb: `
 
 async function mitgliedschaften(req, k) {
   const b = await bremse("konto-sitzung", k);
+  if (b.fehler) {
+    await eigeneVermerkeZuruecknehmen(b);
+    await protokoll("konto-sitzung", k, "fehler", "Bremse nicht prüfbar");
+    return antwort(NICHT_MOEGLICH, 503);
+  }
   if (!b.frei) return zuVielAntwort(b.wartet);
 
   const merkmal = merkmalAusKeks(req);
@@ -653,6 +663,11 @@ async function mitgliedschaften(req, k) {
 
 async function betriebOeffnen(req, k) {
   const b = await bremse("betrieb-waehlen", k);
+  if (b.fehler) {
+    await eigeneVermerkeZuruecknehmen(b);
+    await protokoll("betrieb-waehlen", k, "fehler", "Bremse nicht prüfbar");
+    return antwort(NICHT_MOEGLICH, 503);
+  }
   if (!b.frei) {
     await protokoll("betrieb-waehlen", k, "gebremst", b.grund);
     return zuVielAntwort(b.wartet);

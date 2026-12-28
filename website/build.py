@@ -1163,6 +1163,7 @@ def layout(slug, title, desc, body, hero_dark=False):
 <meta name="twitter:title" content="{title}">
 <meta name="twitter:description" content="{desc}">
 <meta name="twitter:image" content="{WEBSITE}/assets/vorschau.png">
+<meta name="twitter:image:alt" content="CENTRIC — Dienstplanung für rotierende Schichtbetriebe">
 {kopf_adressen(slug)}
 <link rel="icon" href="assets/marke/centric15-icon.svg" type="image/svg+xml">
 <link rel="icon" href="assets/marke/amber-icon.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">

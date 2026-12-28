@@ -702,6 +702,57 @@ describe("W-WEB-03: Consent-Banner, Basic Consent Mode V2 & Conversion-Engine", 
       expect(envTamper.doc.querySelector('[data-danke-art="vorfuehrung"]').hidden).toBe(true);
       expect(envTamper.win.dataLayer.map((a) => Array.from(a)).filter((a) => a[0] === "event")).toEqual([]);
 
+      // 2b2. Fehlendes Backend-Routing (404 ohne M02-Ablehnung { ok:false, consumed:false }): lokale Bestätigung bleibt erhalten,
+      // ehrlicher Hinweis auf fehlende Serverprüfung, sessionStorage bleibt 5 Min. erhalten, 0 Conversions
+      for (const unrouted404 of [
+        () => Promise.resolve({ ok: false, status: 404 }),
+        () => Promise.resolve({ ok: false, status: 404, json: () => Promise.reject(new SyntaxError("HTML 404")) }),
+        () => Promise.resolve({ ok: false, status: 404, json: () => { throw new SyntaxError("sync HTML 404"); } }),
+        () => Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ error: "Not Found" }) }),
+      ]) {
+        const ss404 = makeStorage({
+          initial: {
+            centric_anfrage_quittung: JSON.stringify({ q: "quittung_unrouted_12345678", a: "vorfuehrung", z: "zwischengespeichert", ts: now - 1000, c: false, consentAtSubmit: true }),
+          },
+        });
+        const env404 = runConsentEngine(adsCfg, consentJs, {
+          danke: true, nowMs: now,
+          localStorage: makeStorage({ initial: { centric_consent_v1: validConsent } }),
+          sessionStorage: ss404,
+          fetchImpl: unrouted404,
+        });
+        await flushMicrotasks();
+        expect(env404.doc.getElementById("danke-titel").textContent).toBe("Vielen Dank für Ihre Anfrage.");
+        expect(env404.doc.getElementById("danke-leer").hidden).toBe(true);
+        expect(env404.doc.getElementById("danke-ok").hidden).toBe(false);
+        expect(env404.doc.querySelector('[data-danke-art="vorfuehrung"]').hidden).toBe(false);
+        expect(env404.doc.getElementById("danke-zustellung-zwischengespeichert").hidden).toBe(true);
+        expect(env404.doc.getElementById("danke-zustellung-weitergeleitet").hidden).toBe(true);
+        expect(env404.doc.getElementById("danke-quittung-hinweis").textContent).toMatch(/404/);
+        expect(textDump(env404.doc.body)).not.toContain("quittung_unrouted_12345678");
+        expect(ss404.getItem("centric_anfrage_quittung")).not.toBeNull();
+        expect(env404.win.dataLayer.map((a) => Array.from(a)).filter((a) => a[0] === "event")).toEqual([]);
+      }
+      for (const unverifiedRec of [
+        { q: "quittung_missingz_123456789", a: "vorfuehrung", ts: now - 1000, c: false, consentAtSubmit: true },
+        { q: "quittung_tamperz_1234567890", a: "vorfuehrung", z: "zugestellt", ts: now - 1000, c: false, consentAtSubmit: true },
+      ]) {
+        const ssUnv = makeStorage({
+          initial: { centric_anfrage_quittung: JSON.stringify(unverifiedRec) },
+        });
+        const envUnv = runConsentEngine(adsCfg, consentJs, {
+          danke: true, nowMs: now,
+          localStorage: makeStorage({ initial: { centric_consent_v1: validConsent } }),
+          sessionStorage: ssUnv,
+          fetchImpl: () => Promise.resolve({ ok: false, status: 404 }),
+        });
+        await flushMicrotasks();
+        expect(envUnv.doc.getElementById("danke-zustellung-zwischengespeichert").hidden).toBe(true);
+        expect(envUnv.doc.getElementById("danke-zustellung-weitergeleitet").hidden).toBe(true);
+        expect(envUnv.doc.getElementById("danke-quittung-hinweis").textContent).toMatch(/404/);
+        expect(envUnv.win.dataLayer.map((a) => Array.from(a)).filter((a) => a[0] === "event")).toEqual([]);
+      }
+
       // 2c. Transiente Fehler (429/500/502/Netzwerk/fehlendes fetch): sessionStorage bleibt erhalten, ehrlicher Hinweis, 0 Conversions
       for (const transientFetch of [
         undefined,

@@ -273,6 +273,8 @@ describe("TABLET-07 — TabletModellvergleich (Ref 02)", () => {
     expect(html).toContain("geschützt");
     expect(html).toContain("Modell übernehmen");
     expect(html).toContain("Ruhezeitverletzung");
+    expect(html).not.toMatch(/<h1\b/i);
+    expect(html).toContain('<h2 class="tk-titel">Dienstmodellvergleich</h2>');
   });
 
   it("zeigt ehrlichen Leerzustand ohne Serverdaten (keine erfundenen Demo-Prozentzahlen)", () => {
@@ -358,6 +360,8 @@ describe("TABLET-08 — TabletNachbesetzung (Ref 03)", () => {
     expect(html).not.toContain("Anna");
     expect(html).not.toContain("Grippe");
     expect(html).not.toContain("p-1"); // kollision-ok: feste Personen-ID aus testMandant(), kein Zufallswert/Hash in der SSR-Ausgabe
+    expect(html).not.toMatch(/<h1\b/i);
+    expect(html).toContain('<h2 class="tnb-diensttitel">Offene Einsatzangebote</h2>');
   });
 
   it("rendert Leitungsansicht mit Mehrfachketten, Dienstkopf und Steueraktionen", () => {
@@ -400,6 +404,8 @@ describe("TABLET-08 — TabletNachbesetzung (Ref 03)", () => {
     expect(html).toContain("Suche pausieren");
     expect(html).toContain("Manuell besetzen");
     expect(html).not.toContain("krankmeldung_endgueltig");
+    expect(html).not.toMatch(/<h1\b/i);
+    expect(html).toContain('<h2 class="tk-titel">Nachbesetzung</h2>');
   });
 });
 
@@ -455,5 +461,70 @@ describe("TABLET-09 — TabletPersonalSplit (Ref 04)", () => {
       }),
     );
     expect(html).toContain("Nicht sichtbar");
+  });
+
+  it("DEF-JC-001/002/003: zeigt Funktion neben Einheit, nutzt kein h1 und kürzt Rollenpillen nicht mitten im Wort", () => {
+    const basis = testMandant();
+    const personenMitEinheit = basis.personen.map((p) => ({
+      ...p,
+      zugehoerigkeit: [{ ab: p.eintritt || "2022-01-01", einheitId: p.einheit }],
+    }));
+    const m = {
+      ...basis,
+      rollennamen: { mitarbeiter: "Arbeitnehmer" },
+      personen: personenMitEinheit,
+    };
+    const html = renderToStaticMarkup(
+      createElement(TabletPersonalSplit, {
+        sitz: { rolle: "leitung", mandant: m, person: m.personen[0] },
+        ym: "2026-12",
+      }),
+    );
+    expect(html).not.toMatch(/<h1\b/i);
+    expect(html).toContain('<h2 class="tk-titel">Personal</h2>');
+
+    const tbodyMatch = html.match(/<tbody>([\s\S]*?)<\/tbody>/);
+    expect(tbodyMatch).toBeTruthy();
+    const tbody = tbodyMatch[1];
+
+    // DEF-JC-001: gespeicherte Funktion bleibt trotz zugeordneter Einheit in der Masterliste sichtbar
+    expect(tbody).toContain("Stationsleitung · Team Alpha");
+    expect(tbody).toContain("Pflegefachkraft · Team Alpha");
+    expect(tbody).toContain("Springer · Team Beta");
+    expect(tbody).toContain('title="Pflegefachkraft · Team Alpha"');
+
+    // DEF-JC-003: volle Rollenbezeichnung mit title-Attribut statt .slice(0, 10)
+    expect(tbody).toContain('title="Organisationsleitung"');
+    expect(tbody).toContain('<span class="tps-rolle-text">Organisationsleitung</span>');
+    expect(tbody).toContain('title="Arbeitnehmer"');
+    expect(tbody).toContain('<span class="tps-rolle-text">Arbeitnehmer</span>');
+    expect(tbody).not.toContain(">Organisati<");
+    expect(tbody).not.toContain(">Arbeitnehm<");
+    expect(tbody).not.toContain(">Mitarbeite<");
+
+    const srcSplit = readFileSync(resolve(ROOT, "src/tablet/TabletPersonalSplit.jsx"), "utf8");
+    expect(srcSplit).not.toMatch(/rollenName\([^)]*\)\.slice\(\s*0\s*,\s*10\s*\)/);
+    expect(css).toMatch(/\.tps-rolle-text\s*\{[^}]*text-overflow:\s*ellipsis/s);
+    expect(css).toMatch(/\.tps-rolle-text\s*\{[^}]*white-space:\s*nowrap/s);
+
+    // Auch Mitarbeiter ohne gesetzte Funktion erhalten keine redundante doppelte Rollenanzeige in aktiver Zeile,
+    // aber den Rollennamen als Fallback bei ausgetretenen Personen ohne Funktion.
+    const mOhneFunktion = {
+      ...basis,
+      personen: [
+        { ...personenMitEinheit[1], funktion: "" },
+        { ...personenMitEinheit[2], funktion: "" },
+      ],
+    };
+    const htmlOhne = renderToStaticMarkup(
+      createElement(TabletPersonalSplit, {
+        sitz: { rolle: "leitung", mandant: mOhneFunktion, person: personenMitEinheit[0] },
+        ym: "2026-12",
+      }),
+    );
+    const tbodyOhne = htmlOhne.match(/<tbody>([\s\S]*?)<\/tbody>/)[1];
+    expect(tbodyOhne).toContain('title="Team Alpha"');
+    expect(tbodyOhne).toContain('<span class="tps-rolle-text">Mitarbeiter</span>');
+    expect(tbodyOhne).toContain("Mitarbeiter · Team Beta");
   });
 });

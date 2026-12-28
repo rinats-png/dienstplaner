@@ -126,7 +126,7 @@
     if (typeof rec.ts !== "number" || !isFinite(rec.ts)) return null;
     var age = Date.now() - rec.ts;
     if (age < 0 || age >= RECEIPT_TTL_MS) return null;
-    var z = typeof rec.z === "string" ? rec.z : "zugestellt";
+    var z = typeof rec.z === "string" ? rec.z : "";
     return {
       q: rec.q,
       a: rec.a,
@@ -277,19 +277,27 @@
 
   var SERVER_ZUSTELLUNGEN = ["zugestellt", "gespeichert"];
 
+  function clearDankeFallbackHinweis() {
+    var alt = document.getElementById("danke-quittung-hinweis");
+    if (alt && alt.parentNode) alt.parentNode.removeChild(alt);
+  }
+
   function setDankeLeer(titel, leer, ok) {
+    clearDankeFallbackHinweis();
     if (titel) titel.textContent = "Keine aktuelle Anfrage übermittelt.";
     if (leer) leer.hidden = false;
     if (ok) ok.hidden = true;
   }
 
   function setDankeChecking(titel, leer, ok) {
+    clearDankeFallbackHinweis();
     if (titel) titel.textContent = "Bestätigung wird geprüft …";
     if (leer) leer.hidden = true;
     if (ok) ok.hidden = true;
   }
 
   function setDankeTransient(titel, leer, ok) {
+    clearDankeFallbackHinweis();
     if (titel) {
       titel.textContent = "Ihre Anfrage wurde bereits übermittelt; der Bestätigungsstatus konnte gerade nicht geladen werden. "
         + "Bitte senden Sie das Formular nicht erneut ab — laden Sie diese Seite innerhalb von 5 Minuten erneut.";
@@ -298,7 +306,7 @@
     if (ok) ok.hidden = true;
   }
 
-  function applyDankeVerified(container, titel, leer, ok, receipt) {
+  function applyDankeReceiptBody(container, titel, leer, ok, receipt, clientFallback) {
     if (titel) titel.textContent = "Vielen Dank für Ihre Anfrage.";
     if (leer) leer.hidden = true;
     if (ok) ok.hidden = false;
@@ -308,9 +316,31 @@
     }
     var zWeiter = document.getElementById("danke-zustellung-weitergeleitet");
     var zZwischen = document.getElementById("danke-zustellung-zwischengespeichert");
-    var gespeichert = receipt.z === "gespeichert";
-    if (zWeiter) zWeiter.hidden = gespeichert;
-    if (zZwischen) zZwischen.hidden = !gespeichert;
+    if (clientFallback) {
+      if (zWeiter) zWeiter.hidden = true;
+      if (zZwischen) zZwischen.hidden = true;
+    } else {
+      var gespeichert = receipt.z === "gespeichert";
+      if (zWeiter) zWeiter.hidden = gespeichert;
+      if (zZwischen) zZwischen.hidden = !gespeichert;
+    }
+  }
+
+  function applyDankeVerified(container, titel, leer, ok, receipt) {
+    clearDankeFallbackHinweis();
+    applyDankeReceiptBody(container, titel, leer, ok, receipt, false);
+  }
+
+  function applyDankeUnverified(container, titel, leer, ok, receipt) {
+    applyDankeReceiptBody(container, titel, leer, ok, receipt, true);
+    clearDankeFallbackHinweis();
+    if (ok) {
+      ok.appendChild(el("p", {
+        id: "danke-quittung-hinweis",
+        "class": "danke-zustellung",
+        role: "status"
+      }, "Hinweis: Die serverseitige Einmal-Bestätigung konnte derzeit nicht abgerufen werden (Status 404). Ihre Bestätigung wird daher auf Grundlage dieser Browser-Sitzung angezeigt."));
+    }
   }
 
   /* Serverseitige Einmal-Entwertung (M02). Hinweis: Offene 5-Min.-Quittungen liegen nur im Arbeitsspeicher;
@@ -333,9 +363,34 @@
       })).then(function (res) {
         resStatus = res ? res.status : 0;
         if (!res || !res.ok) {
-          if (resStatus === 400 || resStatus === 404) {
+          if (resStatus === 400) {
             storageRemove("sessionStorage", RECEIPT_KEY);
             onDone({ status: "rejected", receipt: null });
+          } else if (resStatus === 404) {
+            /* Nur explizite M02-Ablehnung des Backends ({ ok: false, consumed: false }) verwirft die Quittung fail-closed.
+               Fehlt die Route (z. B. HTML-/Leer-404 vor Proxy-Freischaltung), bleibt die lokale Bestätigung erhalten
+               (ohne Conversion-Feuerung). */
+            if (typeof res.json !== "function") {
+              onDone({ status: "unavailable", receipt: receipt });
+              return null;
+            }
+            var jsonPromise;
+            try {
+              jsonPromise = Promise.resolve(res.json());
+            } catch (e) {
+              onDone({ status: "unavailable", receipt: receipt });
+              return null;
+            }
+            return jsonPromise.then(function (data) {
+              if (data && typeof data === "object" && data.ok === false && data.consumed === false) {
+                storageRemove("sessionStorage", RECEIPT_KEY);
+                onDone({ status: "rejected", receipt: null });
+              } else {
+                onDone({ status: "unavailable", receipt: receipt });
+              }
+            }, function () {
+              onDone({ status: "unavailable", receipt: receipt });
+            });
           } else {
             onDone({ status: "transient", receipt: null });
           }
@@ -392,6 +447,7 @@
     consumeServerReceipt(container, receipt, function (result) {
       if (!result || result.status !== "ok" || !result.receipt) {
         if (result && result.status === "transient") setDankeTransient(titel, leer, ok);
+        else if (result && result.status === "unavailable" && result.receipt) applyDankeUnverified(container, titel, leer, ok, result.receipt);
         else setDankeLeer(titel, leer, ok);
         return;
       }

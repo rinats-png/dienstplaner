@@ -118,6 +118,13 @@ function feldEinheitLabel(einheit) {
 }
 
 const PERSONENMERKMAL_RE = /krank|gesund|fehlzeit|leistung|zuverl|verhalten|diagnos|schwanger|behinder|disziplin/i;
+const PEBEM_PG_LABELS = Object.freeze([
+  ["pg1", "PG 1"],
+  ["pg2", "PG 2"],
+  ["pg3", "PG 3"],
+  ["pg4", "PG 4"],
+  ["pg5", "PG 5"],
+]);
 const ID_RE = /^[a-z0-9][a-z0-9._-]{1,62}$/;
 const TAG_RE = /^\d{4}-\d{2}-\d{2}$/;
 const AUSWAHL_STATUS_LABEL = Object.freeze({
@@ -619,6 +626,57 @@ export function BranchenregelwerkeEditor({
     });
   };
 
+  const aktualisierePebemZielanteil = (rohWert) => {
+    if (!darfSchreiben || laeuft) return;
+    const rohKey = "pebem.fachkraftAnteilZiel";
+    const w = eingabeZuWert(rohWert, "faktor");
+    merkeRoheingabe(rohKey, rohWert, w);
+    setRegelwerk((prev) => {
+      if (!prev.pflegePersonalbemessungS113c) return prev;
+      return {
+        ...prev,
+        pruefstatus: "vorlaeufig",
+        grundgeruest: true,
+        pflegePersonalbemessungS113c: {
+          ...prev.pflegePersonalbemessungS113c,
+          fachkraftAnteilZiel: w,
+          pruefstatus: "vorlaeufig",
+          sperrt: false,
+        },
+      };
+    });
+  };
+
+  const aktualisierePebemAnhaltswert = (pgKey, rohWert) => {
+    if (!darfSchreiben || laeuft) return;
+    const rohKey = `pebem.anhaltswerte.${pgKey}`;
+    const w = eingabeZuWert(rohWert, "faktor");
+    merkeRoheingabe(rohKey, rohWert, w);
+    setRegelwerk((prev) => {
+      if (!prev.pflegePersonalbemessungS113c) return prev;
+      const altAh = prev.pflegePersonalbemessungS113c.anhaltswerte && typeof prev.pflegePersonalbemessungS113c.anhaltswerte === "object"
+        ? { ...prev.pflegePersonalbemessungS113c.anhaltswerte }
+        : {};
+      if (w === null) {
+        delete altAh[pgKey];
+      } else {
+        altAh[pgKey] = w;
+      }
+      const nextAh = Object.keys(altAh).length > 0 ? altAh : null;
+      return {
+        ...prev,
+        pruefstatus: "vorlaeufig",
+        grundgeruest: true,
+        pflegePersonalbemessungS113c: {
+          ...prev.pflegePersonalbemessungS113c,
+          anhaltswerte: nextAh,
+          pruefstatus: "vorlaeufig",
+          sperrt: false,
+        },
+      };
+    });
+  };
+
   const serverAktion = async (aktion, extra = {}) => {
     if (istDemo || !darfSchreiben) {
       setMeldung({ ton: "warn", text: "Im Nur-Lesen- oder Demobetrieb sind Änderungen gesperrt." });
@@ -832,6 +890,39 @@ export function BranchenregelwerkeEditor({
   const istBdsw = regelwerk.familie === "bdsw";
   const istGesetzlich = regelwerk.familie === "gesetzlich";
   const zeigePebem = !istBdsw && !istGesetzlich && !!regelwerk.pflegePersonalbemessungS113c;
+  const pebemKonfig = zeigePebem ? regelwerk.pflegePersonalbemessungS113c : null;
+  const pebemKonfigAktiv = Boolean(
+    pebemKonfig && pebemKonfig.anwendbar !== false && pebemKonfig.versorgungsform !== "ambulant",
+  );
+  const pebemZielWert = pebemKonfig?.fachkraftAnteilZiel;
+  const pebemZielAnzeige = roheingaben["pebem.fachkraftAnteilZiel"] !== undefined
+    ? roheingaben["pebem.fachkraftAnteilZiel"]
+    : (typeof pebemZielWert === "number" && Number.isFinite(pebemZielWert) ? String(pebemZielWert) : "");
+  const pebemZielFehler = !pebemKonfigAktiv
+    ? ""
+    : roheingaben["pebem.fachkraftAnteilZiel"] !== undefined
+      ? "Bitte eine gültige Zahl zwischen 0 und 1 eingeben oder das Feld leer lassen."
+      : (pebemZielWert !== null && pebemZielWert !== undefined
+        && (typeof pebemZielWert !== "number" || !Number.isFinite(pebemZielWert) || pebemZielWert < 0 || pebemZielWert > 1))
+        ? "Der Fachkraft-Zielanteil muss zwischen 0 und 1 liegen (z. B. 0,5 für 50 %)."
+        : "";
+  const pebemAnhaltswertFehler = (pgKey) => {
+    if (!pebemKonfigAktiv) return "";
+    const rohKey = `pebem.anhaltswerte.${pgKey}`;
+    if (roheingaben[rohKey] !== undefined) {
+      return "Bitte eine gültige nicht-negative Zahl eingeben oder das Feld leer lassen.";
+    }
+    const val = pebemKonfig?.anhaltswerte?.[pgKey];
+    if (val !== undefined && val !== null && (typeof val !== "number" || !Number.isFinite(val) || val < 0)) {
+      return "Der Anhaltswert muss eine Zahl größer oder gleich 0 sein.";
+    }
+    return "";
+  };
+  const pebemRichtwerteOffen = Boolean(
+    pebemKonfig && (pebemKonfig.anhaltswerte === null || pebemKonfig.fachkraftAnteilZiel === null),
+  );
+  const pebemRichtwerteUngueltig = Boolean(pebemZielFehler)
+    || PEBEM_PG_LABELS.some(([pgKey]) => Boolean(pebemAnhaltswertFehler(pgKey)));
   const pebemPruefung = useMemo(() => {
     if (!zeigePebem) return null;
     const pg = {};
@@ -1603,6 +1694,69 @@ export function BranchenregelwerkeEditor({
               </a>
             )}
           </p>
+          {pebemKonfigAktiv && (
+            <CrystalEinlass className="p0-einlass">
+              <div className="p0-auto-pills">
+                <b>Betriebliche / LRV-Richtwerte (§ 113c SGB XI)</b>
+                <Pill
+                  size="sm"
+                  tone={pebemRichtwerteUngueltig ? "danger" : pebemRichtwerteOffen ? "warn" : "ok"}
+                >
+                  {pebemRichtwerteUngueltig ? "ungültig" : pebemRichtwerteOffen ? "noch zu pflegen" : "eingetragen"}
+                </Pill>
+              </div>
+              <p className="p0-hinweis">
+                Freiwillige Pflege betrieblicher oder im Landesrahmenvertrag belegter Werte (leer lassen = offen). Keine harte Sperre; jede Änderung bleibt vorläufig.
+              </p>
+              <div className="p0-raster">
+                <Field
+                  label="Fachkraft-Zielanteil (0–1)"
+                  hint="Verhältnis zwischen 0 und 1 (z. B. 0,5 für 50 %) — leer lassen für offen."
+                  fehler={pebemZielFehler || undefined}
+                >
+                  <Inp
+                    id={`${uid}-pebem-ziel`}
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="1"
+                    inputMode="decimal"
+                    placeholder="noch zu pflegen"
+                    value={pebemZielAnzeige}
+                    disabled={!darfSchreiben || laeuft}
+                    onChange={(e) => aktualisierePebemZielanteil(e.target.value)}
+                  />
+                </Field>
+                {PEBEM_PG_LABELS.map(([pgKey, pgLabel]) => {
+                  const rohKey = `pebem.anhaltswerte.${pgKey}`;
+                  const pgWert = pebemKonfig?.anhaltswerte?.[pgKey];
+                  const pgAnzeige = roheingaben[rohKey] !== undefined
+                    ? roheingaben[rohKey]
+                    : (typeof pgWert === "number" && Number.isFinite(pgWert) ? String(pgWert) : "");
+                  return (
+                    <Field
+                      key={pgKey}
+                      label={`Anhaltswert ${pgLabel}`}
+                      hint="Faktor (nicht-negative Zahl) — leer lassen für offen."
+                      fehler={pebemAnhaltswertFehler(pgKey) || undefined}
+                    >
+                      <Inp
+                        id={`${uid}-pebem-ah-${pgKey}`}
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        inputMode="decimal"
+                        placeholder="offen"
+                        value={pgAnzeige}
+                        disabled={!darfSchreiben || laeuft}
+                        onChange={(e) => aktualisierePebemAnhaltswert(pgKey, e.target.value)}
+                      />
+                    </Field>
+                  );
+                })}
+              </div>
+            </CrystalEinlass>
+          )}
           <div className="p0-raster">
             <Field label="Versorgungsform (Prüfkontext)" hint="Nur vollstationäre Pflege unterliegt § 113c SGB XI; ambulante Pflege richtet sich nach dem Landesrahmenvertrag.">
               <Sel

@@ -77,7 +77,15 @@ export function MeineSchichten({ sitz, akt, ym }) {
     if (!tausch.datum || !tausch.partnerId) return setFehler("Datum und Tauschpartner werden benötigt.");
     setSendet(true);
     try {
-      const r = await akt.stelleAntrag({ typ: "tausch", von: tausch.datum, bis: tausch.datum, partnerId: tausch.partnerId, text: tausch.text });
+      const meinDienstId = personTag(m, ich, tausch.datum).dienstId || "";
+      const r = await akt.stelleAntrag({
+        typ: "tausch",
+        von: tausch.datum,
+        bis: tausch.datum,
+        partnerId: tausch.partnerId,
+        ...(meinDienstId ? { dienstId: meinDienstId } : {}),
+        text: tausch.text,
+      });
       if (r && r.fehler) return setFehler(r.fehler);
       setAntrag((x) => (x === "tausch" ? null : x)); setTausch({ datum: "", partnerId: "", text: "" });
     } catch (e) {
@@ -300,7 +308,12 @@ export function MeineSchichten({ sitz, akt, ym }) {
           </div>) : (
           <div style={{ display: "grid", gap: 15 }}>
             <Field label="Dienst am" hint="Nur Tage, an denen du eingeteilt bist.">
-              <Sel value={tausch.datum} onChange={(e) => setTausch({ ...tausch, datum: e.target.value })}>
+              <Sel value={tausch.datum} onChange={(e) => {
+                const neuesDatum = e.target.value;
+                const partnerGueltig = tausch.partnerId && m.personen.some((p) => p.id === tausch.partnerId
+                  && p.id !== ich.id && p.imSchichtdienst !== false && imDienst(p, neuesDatum || heute()));
+                setTausch({ ...tausch, datum: neuesDatum, partnerId: partnerGueltig ? tausch.partnerId : "" });
+              }}>
                 <option value="">— wählen —</option>
                 {tage.filter((d) => personTag(m, ich, d).dienstId).map((d) => {
                   const da = map[personTag(m, ich, d).dienstId];
@@ -308,7 +321,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
             <Field label="Tauschpartner">
               <Sel value={tausch.partnerId} onChange={(e) => setTausch({ ...tausch, partnerId: e.target.value })}>
                 <option value="">— wählen —</option>
-                {m.personen.filter((p) => p.id !== ich.id && imDienst(p, heute()))
+                {m.personen.filter((p) => p.id !== ich.id && p.imSchichtdienst !== false && imDienst(p, tausch.datum || heute()))
                   .map((p) => <option key={p.id} value={p.id}>{p.nachname}, {p.vorname}</option>)}</Sel></Field>
             <Field label="Anmerkung"><Inp value={tausch.text} onChange={(e) => setTausch({ ...tausch, text: e.target.value })} /></Field>
             {fehler && <Fehlerband>{fehler}</Fehlerband>}

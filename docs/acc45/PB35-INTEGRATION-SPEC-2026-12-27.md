@@ -53,13 +53,13 @@ Stand: 2026-12-27 · Basis-Commit: `f294c4509225f839dcc80d03ac11b50c92b9e228` ·
 1. **W04-Datenmodul** (`server/lib/tarifdaten/branchen-regeln-25-2026-2027.mjs`) — rein additiv, null Konfliktfläche.
 2. **W03-PeBeM-Daten/Logik** → `modul-pebem.mjs` (`PEBEM_STANDARD_VERSIONEN` append-only).
 3. **W01-BDSW-Daten** + **W02-AVR-Daten** → `tarifvorlagen.mjs` (`TARIFVORLAGEN_REGIONAL_ENTWUERFE`) & `branchenregelwerke.mjs` (`BRANCHENREGELWERK_VORLAGEN`).
-4. **Gemeinsamer Wiring-PR** (nur eine Hand, nach Review von 1–3): Re-Exports, optionale Stichtags-Abfragen (`holeGesetzlichenWertAmStichtag`), `package.json`-Skriptaufnahme in `vitest-4` (`pruefung:tarife`, alternativ `vitest-8` `pruefung:surge-b1`), Update von `docs/`/`website/build.py` erst nach Betreiberentscheidung zu `BP-PB35-REST-01` & `BP-PB35-REST-02`.
+4. **Gemeinsamer Wiring-PR** (nur eine Hand, nach Review von 1–3): Re-Exports, optionale Stichtags-Abfragen (`holeGesetzlichenWertAmStichtag`), `package.json`-Skriptaufnahme in `vitest-4` (`pruefung:tarife`, alternativ `vitest-8` `pruefung:surge-b1`), Abgleich von `docs/`/`website/build.py` (Hinweis: `BP-PB35-REST-01` ist in `website/build.py:538-540` und `docs/ROADMAP.md:113` bereits harmonisiert; `BP-PB35-REST-02` bleibt offen bis zur Betreiberentscheidung).
 
 ## 4. Bekannte Bestandskonflikte & Drift (aus Audit 2026-12-27)
 
 - **Matrix 2026-12-24 vs. Code (`paketstand.mjs`)**: Die vier Pakete `ambulante_pflege`, `logistik`, `werk_objektschutz`, `komplexe_wechselschicht` stehen in `ACHT-BRANCHENPAKETE-30-KRITERIEN-MATRIX-2026-12-24.json` noch auf `g9_zustand_ist: 1`, im Code (`server/lib/paketstand.mjs`) seit 2026-12-24 (NEU-3A/§ 6) aber auf Zustand 5.
-- **Ambulante Pflege**: `website/build.py:544` führt „Tourenplanung (ohne Patienten-Klardaten), Pflegequalifikationen, Geteilte Dienste, Fachkraftquote und Übergabeprotokoll.“ auf, `docs/ROADMAP.md:139` schließt Tourenplanung aus (`BP-PB35-REST-01`).
-- **Logistik**: `website/build.py:545` beschreibt „Lager- und Verladewellenplanung, Anlagenbindung, Maschinenqualifikationen und Kontischichtmodelle.“, `server/lib/branchen.mjs:382` nennt „Logistik und Fahrpersonal“ (BKrFQG `:390`) (`BP-PB35-REST-02`).
+- **Ambulante Pflege**: `website/build.py:538-540` führt „Schicht-/Tourenrahmenplanung ohne Patienten-Klardaten (Versorgungsgebiete, Zeitfenster, Fahrzeitpuffer, Sollbesetzung, Pflichtqualifikationen), Pflegequalifikationen, Geteilte Dienste, Fachkraftquote (betrieblich konfigurierbar) und Übergabeprotokoll.“ auf; `docs/ROADMAP.md:113` schließt nur noch Patienten-Route/Karten-Tourenoptimierung (Klardaten) aus und verweist bereits auf `server/lib/modul-tourenplan.mjs` (`BP-PB35-REST-01`, harmonisiert).
+- **Logistik**: `website/build.py:541-543` beschreibt „Lager- und Verladewellenplanung, Anlagenbindung, Maschinenqualifikationen und Kontischichtmodelle (manuelle Tachograf-Prüfung nach VO (EG) Nr. 561/2006 / FPersV im Kern; keine automatische > 2,5 t-Geltungsbereichsprüfung).“, `server/lib/branchen.mjs:382` nennt „Logistik und Fahrpersonal“ (BKrFQG `:390`) (`BP-PB35-REST-02`).
 - **ArbZG-Reform**: Referentenentwurf Wochenarbeitszeit (Juni 2026) ist **nicht beschlossen**; das geltende ArbZG (8/10 h, 24 W., 11 h Ruhezeit) bleibt unverändert.
 - **D-05-Schutz**: Keine passwortgeschützten Verbands-PDFs (BDSW/AVR/TVöD/TV-L) ins Repository committen.
 

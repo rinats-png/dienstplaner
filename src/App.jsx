@@ -952,11 +952,17 @@ function Betrieb({ sitz, akt }) {
             <CardHead right={<Btn size="sm" onClick={akt.neueQual}>Hinzufügen</Btn>}>Qualifikationen</CardHead>
             <div style={{ padding: 22 }}>
               {m.qualifikationen.map((q) => (
-                <div key={q.id} style={{ display: "flex", gap: 11, alignItems: "center", marginBottom: 11 }}>
+                <div key={q.id} style={{ display: "flex", gap: 11, alignItems: "center", flexWrap: "wrap", marginBottom: 11 }}>
                   <Farbpunkt wert={q.farbe} onChange={(c) => akt.setzeQual(q.id, "farbe", c)}
                     titel={`Farbe von ${q.name}`} />
                   <Inp value={q.name} title={q.name} aria-label="Name der Qualifikation" onChange={(e) => akt.setzeQual(q.id, "name", e.target.value)} style={{ flex: 1 }} />
                   <Inp value={q.kurz} maxLength={4} aria-label="Kürzel der Qualifikation" onChange={(e) => akt.setzeQual(q.id, "kurz", e.target.value.toUpperCase())} style={{ width: 76 }} />
+                  {(["pflege", "ambulante_pflege", "klinik"].includes(m.branche) || (m.pakete || []).some((p) => ["pflege", "ambulante_pflege", "klinik"].includes(p)) || !!q.merkmal) && (
+                    <Sel value={q.merkmal || ""} aria-label={`Merkmal von ${q.name || "Qualifikation"}`}
+                      onChange={(e) => akt.setzeQual(q.id, "merkmal", e.target.value || undefined)}>
+                      <option value="">Standard</option>
+                      <option value="betreuung">Betreuung (§ 43b SGB XI)</option>
+                    </Sel>)}
                   <Btn size="sm" kind="danger" onClick={() => akt.loescheQual(q.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>
                 </div>))}
               <Erklaerkasten style={{ marginTop: 12 }}>

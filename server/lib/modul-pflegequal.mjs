@@ -58,19 +58,41 @@ const idOk = (s) => typeof s === "string" && s.length >= 1 && s.length <= 60;
    Bewusst nicht: andere Paragrafen (§ 43, § 43c, § 87a, § 143b, SGB XII), das bloße Wort „Betreuung“ oder „Betreuer“,
    rechtliche Betreuung (Betreuungsrecht, Berufsbetreuer) — eine Fehlerkennung nähme eine echte Pflegekraft aus der
    Zählung. Nicht aufgenommen: § 53b/§ 53c SGB XI und weitere Haus- oder Landesbezeichnungen; dafür das Merkmal.
-   Bekannte Grenze: Schreibweisen mit Bindestrich, weichem Trennstrich (U+00AD), Nullbreite (U+200B) oder fremden
-   Schriftzeichen umgehen die Erkennung (Befund H-2, offen). */
-const normal = (s) => s.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").replace(/paragra(?:ph|f)(?:en)?\.?/g, "§").replace(/§(?:\s*§)+/g, "§").trim();
-const NORM_MIT_ZEICHEN = /§\s*(?:43|87)\s*b(?![a-z0-9])/;
-const NORM_OHNE_ZEICHEN = /(?<![a-z0-9§])(?:43|87)\s*b(?:\s*abs\.?\s*\d+)?\s*sgb\s*xi(?![a-z0-9])/;
-const BEZEICHNUNG = /betreuungs(?:kr(?:a|ä|ae)ft|assist)|alltagsbegleit/;
+   Härtung (Befund H-2): Unsichtbare Format-/Nullbreitenzeichen (u. a. U+00AD, U+200B),
+   Bindestriche/Gedankenstriche sowie häufige kyrillische/griechische Verwechslungszeichen
+   werden vor der Erkennung normalisiert; für weitere Haus- oder Sonderbezeichnungen
+   bleibt das ausdrückliche Merkmal „betreuung“ maßgeblich. */
+const UNSICHTBAR = /[\p{Cf}\u034f\u115f\u1160\u180e\u3164\uffa0]/gu;
+const HOMOGLYPHEN = Object.freeze({
+  "\u0430": "a", "\u0432": "b", "\u0435": "e", "\u043a": "k", "\u043c": "m", "\u043d": "h",
+  "\u043e": "o", "\u0440": "p", "\u0441": "c", "\u0442": "t", "\u0443": "y", "\u0445": "x",
+  "\u0456": "i", "\u0455": "s", "\u0458": "j", "\u0433": "r", "\u0451": "e",
+  "\u03b1": "a", "\u03b2": "b", "\u03b5": "e", "\u03b9": "i", "\u03ba": "k", "\u03bd": "v",
+  "\u03bf": "o", "\u03c1": "p", "\u03c4": "t", "\u03c5": "u", "\u03c7": "x",
+  "\u0131": "i", "\u017f": "s", "\u0251": "a", "\u0261": "g",
+});
+const HOMOGLYPH_RE = /[\u0430\u0432\u0435\u043a\u043c\u043d\u043e\u0440\u0441\u0442\u0443\u0445\u0456\u0455\u0458\u0433\u0451\u03b1\u03b2\u03b5\u03b9\u03ba\u03bd\u03bf\u03c1\u03c4\u03c5\u03c7\u0131\u017f\u0251\u0261]/gu;
+const STRICHE = /[\p{Pd}\u2212]+/gu;
+const normal = (s) => s
+  .normalize("NFKC")
+  .replace(UNSICHTBAR, "")
+  .toLowerCase()
+  .replace(HOMOGLYPH_RE, (ch) => HOMOGLYPHEN[ch])
+  .replace(/\s+/gu, " ")
+  .replace(/paragra(?:ph|f)(?:en)?\.?/g, "§")
+  .replace(/§(?:\s*§)+/g, "§")
+  .trim();
+const NORM_MIT_ZEICHEN = /§[\s\p{Pd}\u2212]*(?:43|87)[\s\p{Pd}\u2212]*b(?![a-z0-9])/u;
+const NORM_OHNE_ZEICHEN = /(?<![a-z0-9§])(?:43|87)[\s\p{Pd}\u2212]*b(?:[\s\p{Pd}\u2212]*abs\.?[\s\p{Pd}\u2212]*\d+)?[\s\p{Pd}\u2212]*sgb[\s\p{Pd}\u2212]*xi(?![a-z0-9])/u;
+const BEZEICHNUNG = /betreuungs\s*(?:kr(?:a|ä|ae)ft|assist)|alltags\s*begleit/;
 const ERKANNT_SPEICHER = new Map();
 const erkannt = (s) => {
   if (typeof s !== "string") return false;
   const hit = ERKANNT_SPEICHER.get(s);
   if (hit !== undefined) return hit;
   const n = normal(s);
-  const res = NORM_MIT_ZEICHEN.test(n) || NORM_OHNE_ZEICHEN.test(n) || BEZEICHNUNG.test(n);
+  const nOhneStrich = n.replace(STRICHE, "");
+  const res = NORM_MIT_ZEICHEN.test(n) || NORM_OHNE_ZEICHEN.test(n) || BEZEICHNUNG.test(nOhneStrich);
   if (ERKANNT_SPEICHER.size > 4000) ERKANNT_SPEICHER.clear();
   ERKANNT_SPEICHER.set(s, res);
   return res;

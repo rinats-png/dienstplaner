@@ -76,7 +76,7 @@ describe("36 Abrechnungsdaten: Zuschlagsregeln", () => {
     for (const f of ['"aktiv", e.target.checked', '"name", e.target.value', '"art", e.target.value']) {
       expect(q).toContain(`akt.setzeZuschlag(z.id, ${f})`);
     }
-    expect(q).toContain('if (roh === "") akt.setzeZuschlag(z.id, "prozent", null); else if (Number.isFinite(Number(roh))) akt.setzeZuschlag(z.id, "prozent", Number(roh));');
+    expect(q).toContain('if (roh === "") akt.setzeZuschlag(z.id, "prozent", null); else if (Number.isFinite(Number(roh)) && Number(roh) >= 0) akt.setzeZuschlag(z.id, "prozent", Number(roh));');
   });
 });
 

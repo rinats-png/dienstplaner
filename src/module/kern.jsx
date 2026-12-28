@@ -173,6 +173,13 @@ export function AusnahmewegKarte({ m, mod, onAusfuehren, anfang }) {
 }
 
 const zahlText = (n) => String(n).replace(".", ",");
+const RECHTSGRUNDLAGE_TEXT = Object.freeze({
+  abs5: "§ 7 Abs. 5 ArbZG (höchstens 6 Kalendermonate)",
+  abs1: "§ 7 Abs. 1 ArbZG (i. V. m. § 7 Abs. 8, höchstens 12 Kalendermonate)",
+  abs2: "§ 7 Abs. 2 ArbZG (i. V. m. § 7 Abs. 8, höchstens 12 Kalendermonate)",
+  abs3: "§ 7 Abs. 3 ArbZG (i. V. m. § 7 Abs. 8, höchstens 12 Kalendermonate)",
+  abs8: "§ 7 Abs. 8 ArbZG (höchstens 12 Kalendermonate)",
+});
 
 /**
  * Einstellungsmaske einer betrieblichen Arbeitszeitgrenze (E-3). Dieselbe Prüfung wie der Server
@@ -182,26 +189,31 @@ const zahlText = (n) => String(n).replace(".", ",");
 export function GrenzeEinstellung({ m, mod, k, schema, e, liste, darfAendern, setze }) {
   const gespeichert = e && e.grundlagen && typeof e.grundlagen === "object" ? e.grundlagen[k] : undefined;
   const wertGespeichert = e && e.parameter && typeof e.parameter === "object" ? e.parameter[k] : undefined;
+  const gs = schema.grundlage;
+  const rechtsgrundlagen = Array.isArray(gs && gs.rechtsgrundlagen) && gs.rechtsgrundlagen.length ? gs.rechtsgrundlagen : null;
   const start = {
     wert: typeof wertGespeichert === "number" && wertGespeichert !== schema.standard ? String(wertGespeichert).replace(".", ",") : "",
     art: (gespeichert && gespeichert.art) || "tarifvertrag", bezeichnung: (gespeichert && gespeichert.bezeichnung) || "",
     fundstelle: (gespeichert && gespeichert.fundstelle) || "", gueltigVon: (gespeichert && gespeichert.gueltigVon) || "",
-    gueltigBis: (gespeichert && gespeichert.gueltigBis) || "" };
+    gueltigBis: (gespeichert && gespeichert.gueltigBis) || "",
+    ...(rechtsgrundlagen ? { rechtsgrundlage: (gespeichert && gespeichert.rechtsgrundlage) || "" } : {}) };
   const quelle = JSON.stringify([mod.id, k, wertGespeichert === undefined ? null : [wertGespeichert],
-    gespeichert ? [gespeichert.art || "", gespeichert.bezeichnung || "", gespeichert.fundstelle || "", gespeichert.gueltigVon || "", gespeichert.gueltigBis || ""] : null]);
+    gespeichert ? [gespeichert.art || "", gespeichert.bezeichnung || "", gespeichert.fundstelle || "", gespeichert.gueltigVon || "", gespeichert.gueltigBis || "", ...(rechtsgrundlagen ? [gespeichert.rechtsgrundlage || ""] : [])] : null]);
   const [fStand, setF] = useState(() => ({ ...start, _quelle: quelle }));
   const f = fStand._quelle === quelle ? fStand : { ...start, _quelle: quelle };
   if (fStand._quelle !== quelle) setF(f);
   const feld = (x) => (ev) => setF((y) => ({ ...(y._quelle === quelle ? y : { ...start, _quelle: quelle }), [x]: ev.target.value }));
   const stand = betrieblicheGrenzeStand(m, mod.id, k, heuteTag(), liste);
-  const gs = schema.grundlage;
   const einheit = gs.einheit || "h";
-  const maxWert = typeof gs.gesetzMax === "number" ? gs.gesetzMax : schema.max;
+  const maxWert = rechtsgrundlagen && f.rechtsgrundlage === "abs5"
+    ? (typeof gs.gesetzMax === "number" ? Math.min(gs.gesetzMax, 6) : 6)
+    : (typeof gs.gesetzMax === "number" ? gs.gesetzMax : schema.max);
   const feldLabel = einheit === "h" ? "Grenze in Stunden" : `Wert in ${einheit}`;
   const t = f.wert.trim().replace(",", ".");
   const wert = /^\d+(?:\.\d+)?$/.test(t) ? Number(t) : NaN;
   const grundlage = { art: f.art, bezeichnung: f.bezeichnung.trim(), fundstelle: f.fundstelle.trim(), gueltigVon: f.gueltigVon,
-    ...(f.gueltigBis ? { gueltigBis: f.gueltigBis } : {}) };
+    ...(f.gueltigBis ? { gueltigBis: f.gueltigBis } : {}),
+    ...(rechtsgrundlagen && f.rechtsgrundlage ? { rechtsgrundlage: f.rechtsgrundlage } : {}) };
   const basis = e && typeof e === "object" ? e : { an: false };
   const neu = { ...basis, parameter: { ...(basis.parameter || {}), [k]: wert }, grundlagen: { ...(basis.grundlagen || {}), [k]: grundlage } };
   const fehler = !t ? `${feldLabel} fehlt.` : Number.isNaN(wert) || !(wert > 0) ? `${feldLabel}: eine Zahl größer 0.` : pruefeModulEinstellung(mod.id, neu, liste);
@@ -214,13 +226,15 @@ export function GrenzeEinstellung({ m, mod, k, schema, e, liste, darfAendern, se
       ...(Object.keys(grundlagen).length || gespeichert !== undefined ? { grundlagen } : {}) });
   };
   const id = `grenze-${mod.id}-${k}`;
+  const standRgText = stand.grundlage && stand.grundlage.rechtsgrundlage
+    ? ` · ${RECHTSGRUNDLAGE_TEXT[stand.grundlage.rechtsgrundlage] || stand.grundlage.rechtsgrundlage}` : "";
   return (
     <section aria-label={gs.bezeichnung} style={{ ...RAHMEN, marginTop: 8, display: "grid", gap: 6 }}>
       <h4 style={{ margin: 0, fontSize: 14 }}>{gs.bezeichnung}</h4>
       <p style={{ margin: 0 }}>
         {stand.zustand === "keine" && (einheit === "h" ? "Keine betriebliche Grenze eingetragen — keine Prüfung." : `Keine Abweichung eingetragen (Vorgabe: ${zahlText(schema.standard)}).`)}
-        {stand.zustand === "wirksam" && `${zahlText(stand.wert)} ${einheit} · ${grenzeText(stand.grundlage)}, ${grundlageGueltigText(stand.grundlage)}.`}
-        {stand.zustand === "ausserhalb" && `${zahlText(stand.wert)} ${einheit} · ${grenzeText(stand.grundlage)}, ${grundlageGueltigText(stand.grundlage)} — gilt heute nicht, nicht geprüft.`}
+        {stand.zustand === "wirksam" && `${zahlText(stand.wert)} ${einheit} · ${grenzeText(stand.grundlage)}, ${grundlageGueltigText(stand.grundlage)}${standRgText}.`}
+        {stand.zustand === "ausserhalb" && `${zahlText(stand.wert)} ${einheit} · ${grenzeText(stand.grundlage)}, ${grundlageGueltigText(stand.grundlage)}${standRgText} — gilt heute nicht, nicht geprüft.`}
         {(stand.zustand === "ohneGrundlage" || stand.zustand === "ueberGesetz") && grenzeNichtWirksamText(stand, heuteTag())}
       </p>
       {gs.nichtGeprueft && <p style={{ margin: 0 }}><strong>Wird erfasst, aber noch nicht geprüft:</strong> CENTRIC meldet eine Überschreitung derzeit nirgends.</p>}
@@ -233,6 +247,12 @@ export function GrenzeEinstellung({ m, mod, k, schema, e, liste, darfAendern, se
             <input id={`${id}-wert`} value={f.wert} inputMode="decimal" onChange={feld("wert")} style={EINGABE} /></label>
           <label style={FELD}>Art der Grundlage<select value={f.art} onChange={feld("art")} style={EINGABE}>
             {Object.entries(GRENZE_GRUNDLAGE_ARTEN).map(([w, n]) => <option key={w} value={w}>{n}</option>)}</select></label>
+          {rechtsgrundlagen && (
+            <label style={FELD} htmlFor={`${id}-rechtsgrundlage`}>Rechtsgrundlage (§ 7 ArbZG)
+              <select id={`${id}-rechtsgrundlage`} value={f.rechtsgrundlage} onChange={feld("rechtsgrundlage")} style={EINGABE}>
+                <option value="">nicht ausdrücklich gewählt (Fallback über Fundstelle)</option>
+                {rechtsgrundlagen.map((rg) => <option key={rg} value={rg}>{RECHTSGRUNDLAGE_TEXT[rg] || rg}</option>)}
+              </select></label>)}
           <label style={FELD}>Bezeichnung (z. B. Name und Stand des Tarifvertrags)
             <input value={f.bezeichnung} maxLength={GRENZ_TEXT_MAX} onChange={feld("bezeichnung")} style={EINGABE} /></label>
           <label style={FELD}>Fundstelle (z. B. § oder Abschnitt)

@@ -67,7 +67,7 @@ export const PEBEM_RECHTSQUELLEN_2026_2027 = Object.freeze([
     titel: "§ 43b SGB XI — Inhalt der Leistung (zusätzliche Betreuung und Aktivierung)",
     herausgeber: "Bundesministerium der Justiz / Bundesamt für Justiz",
     rechtsgrundlage: "§ 43b SGB XI i. V. m. § 84 Abs. 8 und § 85 Abs. 8 SGB XI",
-    bgbl: null,
+    bgbl: "PSG II (BGBl. 2015 I S. 2424)",
     url: "https://www.gesetze-im-internet.de/sgb_11/__43b.html",
     inkraftSeit: "2017-01-01",
     stand: PEBEM_QUELLEN_STAND,
@@ -240,7 +240,7 @@ export const PEBEM_S43B_ABGRENZUNG = Object.freeze({
   inFachkraftquoteZaehlbar: false,
   inPflegekraefteZaehlbar: false,
   schluesselBundeseinheitlich: null,
-  schluesselHinweis: "Gesonderter Vergütungszuschlag nach § 84 Abs. 8 / § 85 Abs. 8 SGB XI; konkreter Schlüssel wird hier nicht als Bundesgesetz unterstellt (aus Vereinbarung/Landesrahmenvertrag extern prüfen).",
+  schluesselHinweis: "Gesonderter Vergütungszuschlag nach § 84 Abs. 8 / § 85 Abs. 8 SGB XI (in der Regel 1 VZÄ je 20 Pflegebedürftige bzw. 5 % der Personalaufwendungen als Finanzierungsmaßstab; anteilige Stellen/Abweichungen vereinbarungsabhängig — kein starrer § 113c-Personalschlüssel, niemals in § 113c eingerechnet).",
   epistemischerStatus: PEBEM_EPISTEMISCHE_MARKER.PRIMAERQUELLE_VERIFIZIERT,
 });
 

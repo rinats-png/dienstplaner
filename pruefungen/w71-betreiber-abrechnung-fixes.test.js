@@ -92,7 +92,7 @@ describe("W71: Betreiber- und Abrechnungs-Härtungen", () => {
     const q = lies("src/ansichten/abrechnungsdaten.jsx");
     expect(q).toContain('scope="col"');
     expect(q).toContain('if (roh === "") akt.setzeZuschlag(z.id, "prozent", null);');
-    expect(q).toContain('else if (Number.isFinite(Number(roh))) akt.setzeZuschlag(z.id, "prozent", Number(roh));');
+    expect(q).toContain('else if (Number.isFinite(Number(roh)) && Number(roh) >= 0) akt.setzeZuschlag(z.id, "prozent", Number(roh));');
   });
 
   it("lohnausgabe.jsx: synchrone useRef-Sperre in Klaerungsbericht.laden und scope=col", () => {

@@ -222,17 +222,28 @@ export async function einsatzBeantworten(k, id, ja) {
      lassen sich nicht löschen“), sichtbar als Meldung „nicht gespeichert“ nach der eigenen Zusage (Browserablauf A3). */
   try { await SP.schreibenAbschliessen(); } catch { /* der Speicher meldet gescheiterte Schreibvorgänge selbst */ }
   try { r = await (ja ? SP.einsatzZusagen : SP.einsatzAbsagen)({ anfrage: id }); }
-  catch { await k.serverstandNachladen((s) => s); k.melde(UNKLAR); return; }
+  catch {
+    await k.serverstandNachladen((s) => s);
+    k.melde(UNKLAR);
+    return { ok: false, code: "netzfehler", text: UNKLAR };
+  }
   const d = r && istObjekt(r.daten) ? r.daten : {};
-  if (d.neuAnmelden === true) { k.melde(String(d.text || d.fehler || "Bitte neu anmelden.")); return; }
+  if (d.neuAnmelden === true) {
+    const text = String(d.text || d.fehler || "Bitte neu anmelden.");
+    k.melde(text);
+    return { ok: false, code: "neu-anmelden", text };
+  }
   await k.serverstandNachladen((s) => s);
   if (r.status === 200 && d.ok === true && d.geschrieben === true) {
-    k.melde(ja ? "Zusage erfasst, du bist eingeteilt." : "Absage erfasst.");
-    return;
+    const text = ja ? "Zusage erfasst, du bist eingeteilt." : "Absage erfasst.";
+    k.melde(text);
+    return { ok: true, text };
   }
   /* planung-entscheidet: der Hinweistext des Servers (grundText nimmt d.text). */
   const t = ZUSAGE_TEXTE[d.code];
-  k.melde(t ? t() : grundText(d));
+  const text = t ? t() : grundText(d);
+  k.melde(text);
+  return { ok: false, code: d.code || "abgewiesen", text };
 }
 
 /**

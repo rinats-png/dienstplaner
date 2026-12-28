@@ -21,7 +21,11 @@ export function MailBestaetigung({ email }) {
   /* Neu lesen, wenn sich die Adresse ändert (eine neue Adresse ist unbestätigt). */
   useEffect(() => {
     let aktiv = true;
-    const t = setTimeout(() => { SP.mailBestaetigungStand().then((s) => { if (aktiv) setStand(s); }); }, 800);
+    const t = setTimeout(() => {
+      Promise.resolve(SP.mailBestaetigungStand())
+        .then((s) => { if (aktiv) setStand(s); })
+        .catch(() => { /* Netzwerk-/Lesefehler ignorieren; keine unbehandelte Ablehnung. */ });
+    }, 800);
     return () => { aktiv = false; clearTimeout(t); };
   }, [email]);
 

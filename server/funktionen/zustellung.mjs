@@ -1,6 +1,6 @@
 import { smtpStatus, adresseGueltig } from "../lib/post-smtp.mjs";
 import { getStore } from "../lib/ablage.mjs";
-import { bremse, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bremse, eigeneVermerkeZuruecknehmen, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { raumTor } from "../lib/loeschbuch.mjs";
@@ -272,6 +272,11 @@ export default async (req) => {
            Stunde allen übrigen die Sperre von einer Stunde gebracht, und eine Bestätigungsrunde im Betrieb scheiterte an der sechsten Person.
            Tagesgrenzen je Person, Adresse und Betrieb (lib/mailbestaetigung.mjs) bleiben unverändert. */
         const bz = await bremse("mailbestaetigung", kennungPerson(s));
+        if (bz.fehler) {
+          await eigeneVermerkeZuruecknehmen(bz);
+          await protokoll("zustellen", kz, "fehler", "Bremse nicht prüfbar");
+          return antwort({ fehler: "Die Anfrageprüfung ist gerade nicht verfügbar. Bitte später erneut versuchen." }, 503);
+        }
         if (!bz.frei) return zuVielAntwort(bz.wartet);
         const r = await bestaetigungAnfordern(store(), { raum: s.bestand, m, p });
         await protokoll("zustellen", kz, r.ok ? "mailbestaetigung-angefordert" : "mailbestaetigung-abgewiesen", r.ok ? null : r.grund);
@@ -288,6 +293,11 @@ export default async (req) => {
         return antwort({ fehler: absage[1], grund: r.grund }, absage[0]);
       }
       const bz = await bremse("mailbestaetigen", kennungPerson(s));   // je Person, nicht je Raum (siehe oben)
+      if (bz.fehler) {
+        await eigeneVermerkeZuruecknehmen(bz);
+        await protokoll("zustellen", kz, "fehler", "Bremse nicht prüfbar");
+        return antwort({ fehler: "Die Anfrageprüfung ist gerade nicht verfügbar. Bitte später erneut versuchen." }, 503);
+      }
       if (!bz.frei) return zuVielAntwort(bz.wartet);
       const rumpf = await req.json().catch(() => null);
       if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);   /* WP-19.5 Nachtrag (Review #505 A1): Tiefendeckel vor jeder Verwendung des Rumpfs. */

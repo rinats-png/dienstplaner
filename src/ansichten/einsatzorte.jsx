@@ -3,7 +3,7 @@ import { koordinateGueltig, EINSATZORT_ARTEN, RADIUS_MIN, RADIUS_MAX, EINSATZORT
 import { C } from "../farben.js";
 import { Pill, Btn, Card, CardHead, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { fDatum, heute } from "../lib/datum.js";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { koordinatenFelder } from "../stempelvorgang.js";
 
 
@@ -83,17 +83,38 @@ export function Einsatzorte({ sitz, akt }) {
     </Card>);
 }
 
-/** Zahlenfeld, das nur gültige Werte speichert (beim Verlassen). Leer = nicht gesetzt. */
+/** Zahlenfeld, das nur gültige Werte speichert (beim Ändern und Verlassen). Leer = nicht gesetzt. */
 export function GeoZahl({ label, wert, gueltig, hinweis, onCommit }) {
+  const norm = (v) => (v === null ? undefined : v);
   const [text, setText] = useState(wert === undefined || wert === null ? "" : String(wert));
-  useEffect(() => { setText(wert === undefined || wert === null ? "" : String(wert)); }, [wert]);
+  const zuletztGesendet = useRef(norm(wert));
+  useEffect(() => {
+    const w = norm(wert);
+    if (w !== zuletztGesendet.current) {
+      zuletztGesendet.current = w;
+      setText(w === undefined ? "" : String(w));
+    }
+  }, [wert]);
   const roh = text.trim().replace(",", ".");
   const zahl = roh === "" ? undefined : Number(roh);
-  const ok = zahl === undefined || gueltig(zahl);
+  const ok = zahl === undefined || (Number.isFinite(zahl) && gueltig(zahl));
+  const commit = (rohText) => {
+    const bereinigt = rohText.trim().replace(",", ".");
+    const z = bereinigt === "" ? undefined : Number(bereinigt);
+    if ((z === undefined || (Number.isFinite(z) && gueltig(z))) && z !== zuletztGesendet.current) {
+      zuletztGesendet.current = z;
+      onCommit(z);
+    }
+  };
   return (
     <Field label={label} hint={ok ? hinweis : "Ungültig — wird nicht gespeichert."}>
-      <Inp value={text} inputMode="decimal" aria-invalid={!ok ? "true" : undefined} onChange={(e) => setText(e.target.value)}
-        onBlur={() => { if (ok && zahl !== wert) onCommit(zahl); }}
+      <Inp value={text} inputMode="decimal" aria-invalid={!ok ? "true" : undefined}
+        onChange={(e) => {
+          const next = e.target.value;
+          setText(next);
+          commit(next);
+        }}
+        onBlur={() => commit(text)}
         style={ok ? undefined : { borderColor: C.danger }} /></Field>);
 }
 

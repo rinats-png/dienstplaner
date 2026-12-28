@@ -6,7 +6,7 @@ import { addDays, dow, pad, pISO } from "../regelwerk.js";
 import { zeitraumBisMonat, istVerfuegbar, ISTDATEN_TEXT } from "../istdaten.js";
 import { einheitAm, einheitDienst, abweichendVomBetriebsmodell } from "../../server/lib/fachpruefung.mjs";
 import { schichtmodellHinweis } from "../lib/schichtmodell-schalter.js";
-import { H1, Btn, klickbar, Pill, Avatar, Card, CardHead } from "../ui/bausteine.jsx";
+import { H1, Btn, klickbar, Pill, Avatar, Card, CardHead, Leer } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { Abschnittskopf, Leitraster, Seitenkarte, Namenschip, Punkt, Kennzahlen } from "../gestalt/ansichten.jsx";
 import { Zelle } from "../ui/leisten.jsx";
@@ -169,6 +169,12 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
 
       <Abschnittskopf titel="Besetzung heute"
         rechts={<Btn size="sm" onClick={() => oeffneTag(d0)}>Tag öffnen</Btn>} />
+      {(!Array.isArray(m.dienstarten) || m.dienstarten.length === 0) ? (
+        <Card className="c15f-karte">
+          <Leer titel="Noch keine Dienstarten"
+            text="Lege zunächst mindestens eine Dienstart an, damit die Besetzung für heute berechnet werden kann." />
+        </Card>
+      ) : (
       <div className="schichtreihe">
         {m.dienstarten.map((d) => {
           const b = bes[d.id];
@@ -202,6 +208,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
             </div>);
         })}
       </div>
+      )}
 
       <Leitraster seiteBreite={380}
         haupt={<>

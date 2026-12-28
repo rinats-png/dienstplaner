@@ -431,7 +431,9 @@ const OFFENE_PROVENIENZ = Object.freeze({
  * `quellenUrl`, `geprueftAm` sowie offene `null`-Felder nicht vollständig belegt und freigegeben sind.
  *
  * Nicht enthaltene / ausdrücklich offen (`wert: null`) gelassene Bereiche:
- *   - BDSW Bayern Sonntagszuschlag (Tag/Nacht): in Primärquelle nicht belegt → strikt `wert: null`
+ *   - BDSW Bayern Sonntagszuschlag (Tag/Nacht): kein direkter Primärtext-/PDF-Link vorhanden
+ *     (`bdsw-quellen-2026-2027.mjs` nennt 26 % / 3 % mit Verweis auf die Übersichtsseite `bdsw.de/tarifuebersichten`,
+ *     ohne direkten Volltext-Link zu LTV Nr. 39 Bayern § 6) → hier konservativ `wert: null` bis zur Volltextprüfung
  *   - BDSW Samstagszuschläge (alle 4 Regionen): nicht belegt → strikt `wert: null`
  *   - 36 BDSW- und 9 AVR-DD-Arbeitszeit-/Urlaubs-/Pausenfelder: strikt `null`
  *   - 11 weitere Bundesländer (NI, HB, HH, SH, MV, SN, ST, TH, HE, RP, SL) sowie Sparten-Tarifverträge
@@ -960,7 +962,7 @@ export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
         aktiv: false,
         zeitraumVon: "06:00",
         zeitraumBis: "20:00",
-        bedingung: "Unbestätigt — in öffentlichen Primärquellen nicht belegt; offen bis Volltextprüfung LTV Nr. 39 Bayern",
+        bedingung: "Offen bis Volltextprüfung LTV Nr. 39 Bayern (AVE BAnz AT 25.07.2025 B8): bdsw-quellen-2026-2027.mjs nennt 26 % nur über Übersichtsseite bdsw.de/tarifuebersichten ohne direkten PDF-Link; Paragrafenverweis (§ 6 vs. MTV) unbestätigt",
         bezugsbasis: "unbekannt",
         kumulativMitNacht: null,
         ...OFFENE_PROVENIENZ,
@@ -974,7 +976,7 @@ export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
         aktiv: false,
         zeitraumVon: "20:00",
         zeitraumBis: "06:00",
-        bedingung: "Unbestätigt — in öffentlichen Primärquellen nicht belegt; offen bis Volltextprüfung LTV Nr. 39 Bayern",
+        bedingung: "Offen bis Volltextprüfung LTV Nr. 39 Bayern (AVE BAnz AT 25.07.2025 B8): bdsw-quellen-2026-2027.mjs nennt 3 % nur über Übersichtsseite bdsw.de/tarifuebersichten ohne direkten PDF-Link; Paragrafenverweis (§ 6 vs. MTV) unbestätigt",
         bezugsbasis: "unbekannt",
         kumulativMitNacht: null,
         ...OFFENE_PROVENIENZ,
@@ -1040,12 +1042,12 @@ export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
     hinweise: [
       "Entwurfsdaten (vorläufig): Steuerfreie Grenzen nach § 3b EStG sind strikt vom arbeitsrechtlichen Tarifanspruch zu trennen.",
       "Nachtzuschlag (23 %) wird immer kumulativ (on-top) gezahlt; Feiertag Nacht (77 %) + Nacht (23 %) ergeben 100 % gesamt.",
-      "Sonntagszuschläge Tag/Nacht bleiben ausdrücklich null, da sie in öffentlichen Primärquellen nicht bestätigt sind (Sekundärquellen werden ausgeschlossen).",
+      "Sonntagszuschläge Tag/Nacht bleiben in dieser Vorlage konservativ null: bdsw-quellen-2026-2027.mjs führt 26 % / 3 % (VERIFIZIERT_VERBAND) nur mit Verweis auf die Übersichtsseite bdsw.de/tarifuebersichten (kein direkter Volltext-Link zu LTV Nr. 39 Bayern § 6).",
       "LTV Nr. 39 Bayern läuft am 2026-12-31 aus; Neuverhandlung für 2027 läuft lt. ver.di.",
     ],
     offeneFreigaben: [
       "Direkte PDF-Fundstelle, https://-quellenUrl und geprueftAm für LTV Nr. 39 Bayern & Folge-LTV 2027 hinterlegen",
-      "Sonntagszuschläge Tag (06:00–20:00 Uhr) und Nacht (20:00–06:00 Uhr) anhand LTV Nr. 39 Bayern verifizieren (derzeit strikt null)",
+      "Sonntagszuschläge Tag (06:00–20:00 Uhr) und Nacht (20:00–06:00 Uhr) sowie Paragrafenverweis (§ 6 vs. MTV) anhand LTV Nr. 39 Bayern Volltext verifizieren (hier konservativ null ggü. 26 % / 3 % in bdsw-quellen-2026-2027.mjs)",
       "Samstagszuschlag sowie Bezugsbasis für Feiertagszuschläge fachlich prüfen",
       "Arbeitszeit-, Urlaubs- und Pausenfelder (9 offene null-Felder) und eventuelle § 7 ArbZG-Öffnungsklauseln belegen",
       "Passwortgeschützte Verbands-PDFs niemals ins öffentliche Repo einchecken (D-05)",

@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { darf } from "../lib/berechtigung.js";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { montag, addDays, dow } from "../regelwerk.js";
 import { heute, fKurz, DOW } from "../lib/datum.js";
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
@@ -72,7 +72,66 @@ export function Lenkzeiten({ sitz, akt }) {
       vorwoche.length ? vorwoche.reduce((a, b) => a + b, 0) : null);
   }, [m, person, woche, tage]);
 
-  const setz = (d, feld, wert) => akt.setzeFahrzeit(person.id, d, feld, wert);
+  const [entwurf, setEntwurf] = useState({});
+  const timerRef = useRef({});
+  const pendingRef = useRef({});
+  const mountedRef = useRef(true);
+  const setzeRef = useRef(akt.setzeFahrzeit);
+  setzeRef.current = akt.setzeFahrzeit;
+
+  const flusheKey = useCallback((key) => {
+    if (timerRef.current[key]) {
+      clearTimeout(timerRef.current[key]);
+      delete timerRef.current[key];
+    }
+    const auftrag = pendingRef.current[key];
+    if (!auftrag) return;
+    delete pendingRef.current[key];
+    setzeRef.current(auftrag.pid, auftrag.d, auftrag.feld, auftrag.wert);
+    if (mountedRef.current) {
+      setEntwurf((prev) => {
+        if (!Object.prototype.hasOwnProperty.call(prev, key)) return prev;
+        const copy = { ...prev };
+        delete copy[key];
+        return copy;
+      });
+    }
+  }, []);
+
+  const flusheAlle = useCallback(() => {
+    for (const key of Object.keys(pendingRef.current)) flusheKey(key);
+  }, [flusheKey]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      flusheAlle();
+    };
+  }, [flusheAlle]);
+
+  const aktiverPersonId = person ? person.id : "";
+  useEffect(() => () => { flusheAlle(); }, [aktiverPersonId, woche, flusheAlle]);
+
+  const feldWert = (d, feld, fallback) => {
+    if (!person) return fallback;
+    const key = `${person.id}|${d}|${feld}`;
+    return Object.prototype.hasOwnProperty.call(entwurf, key) ? entwurf[key] : fallback;
+  };
+
+  const aendere = (d, feld, wert) => {
+    if (!person) return;
+    const key = `${person.id}|${d}|${feld}`;
+    setEntwurf((prev) => ({ ...prev, [key]: wert }));
+    pendingRef.current[key] = { pid: person.id, d, feld, wert };
+    if (timerRef.current[key]) clearTimeout(timerRef.current[key]);
+    timerRef.current[key] = setTimeout(() => flusheKey(key), 500);
+  };
+
+  const blurFeld = (d, feld) => {
+    if (!person) return;
+    flusheKey(`${person.id}|${d}|${feld}`);
+  };
 
   return (
     <div className="plan-kompakt lz-kompakt">
@@ -145,25 +204,29 @@ export function Lenkzeiten({ sitz, akt }) {
                             {DOW[dow(d)]} {fKurz(d)}</td>
                           <td data-label="Kennzeichen">
                             <Inp style={{ width: 110, padding: "6px 8px", minHeight: 34 }} disabled={!darfPflegen}
-                              value={e.kennzeichen || ""} placeholder="—"
-                              onChange={(ev) => setz(d, "kennzeichen", ev.target.value)}
+                              value={feldWert(d, "kennzeichen", e.kennzeichen || "")} placeholder="—"
+                              onChange={(ev) => aendere(d, "kennzeichen", ev.target.value)}
+                              onBlur={() => blurFeld(d, "kennzeichen")}
                               aria-label={`Kennzeichen am ${d}`} /></td>
                           <td data-label="Lenkzeit">
                             <Inp type="number" min="0" step="5" style={{ width: 84, padding: "6px 8px", minHeight: 34 }}
                               disabled={!darfPflegen}
-                              value={e.lenkzeit ?? ""} placeholder="—"
-                              onChange={(ev) => setz(d, "lenkzeit", ev.target.value)}
+                              value={feldWert(d, "lenkzeit", e.lenkzeit ?? "")} placeholder="—"
+                              onChange={(ev) => aendere(d, "lenkzeit", ev.target.value)}
+                              onBlur={() => blurFeld(d, "lenkzeit")}
                               aria-label={`Lenkzeit in Minuten am ${d}`} /></td>
                           <td data-label="Unterbrechungen">
                             <Inp style={{ width: 120, padding: "6px 8px", minHeight: 34 }} disabled={!darfPflegen}
-                              value={(e.unterbrechungen || []).join(", ")} placeholder="45 oder 15, 30"
-                              onChange={(ev) => setz(d, "unterbrechungen", ev.target.value)}
+                              value={feldWert(d, "unterbrechungen", (e.unterbrechungen || []).join(", "))} placeholder="45 oder 15, 30"
+                              onChange={(ev) => aendere(d, "unterbrechungen", ev.target.value)}
+                              onBlur={() => blurFeld(d, "unterbrechungen")}
                               aria-label={`Unterbrechungen in Minuten am ${d}`} /></td>
                           <td data-label="Ruhe davor">
                             <Inp type="number" min="0" step="15" style={{ width: 84, padding: "6px 8px", minHeight: 34 }}
                               disabled={!darfPflegen}
-                              value={e.ruhezeitDavor ?? ""} placeholder="—"
-                              onChange={(ev) => setz(d, "ruhezeitDavor", ev.target.value)}
+                              value={feldWert(d, "ruhezeitDavor", e.ruhezeitDavor ?? "")} placeholder="—"
+                              onChange={(ev) => aendere(d, "ruhezeitDavor", ev.target.value)}
+                              onBlur={() => blurFeld(d, "ruhezeitDavor")}
                               aria-label={`Ruhezeit vor dem Dienst am ${d}`} /></td>
                           <td data-label="Urteil" style={{ minWidth: 240, height: "auto", padding: "10px var(--pad-x)" }}>
                             <Pill size="sm" tone={r.urteil === "rot" ? "danger" : r.urteil === "grau" ? "neutral" : "ok"}>

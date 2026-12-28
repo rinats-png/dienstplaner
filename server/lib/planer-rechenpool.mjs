@@ -71,7 +71,7 @@ import { RECHENWORKER_MARKE } from "./planer-rechenworker.mjs";
 /** Kennzeichen aller Grenzwerte dieses Moduls (bleibt ehrlich offen bis alle B-4-Kriterien erfüllt sind). */
 export const RECHENPOOL_FREIGABE = "vorläufig, FREIGABE OFFEN";
 
-/** Verifizierter WP-I9-/B-4-Nachweis auf Zielhardware (IONOS-VPS App #123, #132 und #137, 2026-12-26/27) samt offenem Restkriterium (19.02). */
+/** Verifizierter WP-I9-/B-4-Nachweis auf Zielhardware (IONOS-VPS App #123, #132 und #137, 2026-12-26/27) samt offenem Restkriterium (19.02 / 20.01). */
 export const RECHENPOOL_WPI9_IONOS_NACHWEIS = Object.freeze({
   datum: "2026-12-26",
   umgebung: "IONOS-VPS App #132",

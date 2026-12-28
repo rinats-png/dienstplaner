@@ -321,7 +321,7 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
     <section className="tk-ansicht" aria-label="Tablet Dienstmodellvergleich">
       <div className="tk-kopf">
         <div className="tk-kopf-text">
-          <h1 className="tk-titel">Dienstmodellvergleich</h1>
+          <h2 className="tk-titel">Dienstmodellvergleich</h2>
           <p className="tk-unter">
             Echte Simulation gegen Personalbestand, Qualifikationen und Mindestbesetzung — ohne erfundene Werte.
           </p>
