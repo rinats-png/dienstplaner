@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { RECHTSTEXTE_ANGEZEIGT } from "../src/rechtstexte-anzeige.js";
 import { ALLE_RECHTSTEXTE, RECHTSTEXTE, RECHTSTEXTE_ZURUECKGEHALTEN, Rechtliches, RechtLeiste, RechtFenster, Rechtstext,
   hatPlatzhalter, oeffentlicherRechtstext } from "../src/rechtstexte.jsx";
+import { KI_DATENSCHUTZ_HINWEIS, KI_DATENSCHUTZ_HINWEIS_VERSION } from "../src/lib/ki-datenschutz-hinweis.js";
 
 /* Eine Zeile, die nur im jeweiligen Text vorkommt: die erste Abschnittsüberschrift (## …). */
 const ueberschrift = (t) => /^##\s+(.+)$/m.exec(t.text)[1];
@@ -101,5 +102,51 @@ describe("Rechtstexte: Anzeigeliste", () => {
     expect(gefiltert).not.toContain("B-02");
     expect(gefiltert).not.toContain("ZU_KLAEREN");
     expect(hatPlatzhalter(synthese)).toBe(true);
+  });
+
+  it("KI-Datenschutzhinweis (Gemini Developer API, Paid Services) ist tief eingefroren, konsistent und wird in datenschutz/agb/avv idempotent angeglichen", () => {
+    expect(KI_DATENSCHUTZ_HINWEIS_VERSION).toBe("2026-12-28-gemini-v1");
+    expect(Object.isFrozen(KI_DATENSCHUTZ_HINWEIS)).toBe(true);
+    expect(Object.isFrozen(KI_DATENSCHUTZ_HINWEIS.forbiddenData)).toBe(true);
+    expect(Object.isFrozen(KI_DATENSCHUTZ_HINWEIS.links)).toBe(true);
+    expect(Object.isFrozen(KI_DATENSCHUTZ_HINWEIS.volltextPunkte)).toBe(true);
+    expect(KI_DATENSCHUTZ_HINWEIS.version).toBe(KI_DATENSCHUTZ_HINWEIS_VERSION);
+    expect(KI_DATENSCHUTZ_HINWEIS.provider).toContain("Google Ireland Limited / Google LLC");
+    expect(KI_DATENSCHUTZ_HINWEIS.provider).toContain("Gemini Developer API");
+    expect(KI_DATENSCHUTZ_HINWEIS.abuseMonitoringDays).toBe(55);
+    expect(KI_DATENSCHUTZ_HINWEIS.optionalLogging).toBe("ausgeschaltet (optionale Aufbewahrung 7 Tage)");
+    expect(KI_DATENSCHUTZ_HINWEIS.zeroTraining).toBe(true);
+    expect(KI_DATENSCHUTZ_HINWEIS.zdrClaim).toBe(false);
+    expect(KI_DATENSCHUTZ_HINWEIS.euOnlyClaim).toBe(false);
+    expect(KI_DATENSCHUTZ_HINWEIS.pseudonymizationDefault).toBe(true);
+    expect(KI_DATENSCHUTZ_HINWEIS.forbiddenData).toEqual(["Gesundheitsdaten", "Diagnosen", "Patientendaten", "Bankdaten"]);
+    expect(KI_DATENSCHUTZ_HINWEIS.links.googleDpa).toBe("https://business.safety.google/processorterms/");
+    expect(KI_DATENSCHUTZ_HINWEIS.kurztext).toContain("55 Tage");
+    expect(KI_DATENSCHUTZ_HINWEIS.zustimmungText).toContain(KI_DATENSCHUTZ_HINWEIS_VERSION);
+    expect(KI_DATENSCHUTZ_HINWEIS.volltextPunkte.length).toBeGreaterThanOrEqual(8);
+    expect(JSON.stringify(KI_DATENSCHUTZ_HINWEIS)).not.toMatch(/[✓✕]/);
+
+    const dsHtml = renderToStaticMarkup(h(Rechtstext, { id: "datenschutz" }));
+    expect(dsHtml).toContain("Google Ireland Limited / Google LLC");
+    expect(dsHtml).toContain("Gemini Developer API");
+    expect(dsHtml).toContain("55 Tage");
+    expect(dsHtml).toContain("ausgeschaltet (optionale Aufbewahrung 7 Tage)");
+    expect(dsHtml).toContain("keine Zero-Data-Retention-Zusage");
+    expect(dsHtml).toContain("keine ausschließliche EU-Datenresidenz-Zusage");
+    expect(dsHtml).toContain("business.safety.google/processorterms/");
+    expect(dsHtml).not.toContain("Höchstspeicherfrist von 7 Tagen (bevorzugt Zero Data Retention mit 0 Tagen)");
+    expect(dsHtml).not.toContain("Tag-6-Erinnerung und Tag-7-Auto-Pause");
+
+    for (const id of ["datenschutz", "agb", "avv"]) {
+      const roh = ALLE_RECHTSTEXTE.find((t) => t.id === id).text;
+      const einmal = oeffentlicherRechtstext(roh, id);
+      const zweimal = oeffentlicherRechtstext(einmal, id);
+      expect(zweimal, `${id} idempotent`).toBe(einmal);
+      expect(einmal, `${id} nennt Google Gemini`).toContain("Gemini Developer API");
+      expect(einmal, `${id} nennt 55 Tage`).toContain("55 Tage");
+      expect(einmal, `${id} ohne 7-Tage-ZDR-Alttext`).not.toContain("bevorzugt Zero Data Retention mit 0 Tagen");
+      expect(einmal, `${id} ohne Anthropic-Laufzeitzeile`).not.toContain("KI-Anbieter (Anthropic direkt oder über Cloud-Plattform)");
+      expect(einmal, `${id} ohne Tag-7-Auto-Pause`).not.toContain("Tag-7-Auto-Pause");
+    }
   });
 });

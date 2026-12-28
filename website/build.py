@@ -1371,8 +1371,9 @@ def intelligence_optionen():
             continue
         kurz = f' — {t["kurz"]}' if t.get("kurz") else ""
         lab = f'{t.get("name", t["id"])}{kurz} ({"ab " if t.get("abPreis") else ""}{euro_de(pr)}/Mon.'
-        if zahl(t.get("einheiten")) is not None:
-            lab += ", " + f'{int(t["einheiten"]):,}'.replace(",", ".") + " Einh."
+        einh = zahl(t.get("credits")) if zahl(t.get("credits")) is not None else zahl(t.get("einheiten"))
+        if einh is not None:
+            lab += ", " + f'{int(einh):,}'.replace(",", ".") + " Credits"
         lab += ")"
         anf = ' data-anfrage="1"' if t.get("aufAnfrage") else ""
         opts.append(f'<option value="{t["id"]}" data-preis="{pr:g}"{anf}>{lab}</option>')
@@ -1880,26 +1881,29 @@ def intelligence_abschnitt():
     if not liste:
         return ""
     kz = kennzeichnung(INTEL_BLOCK)
+    def _credits_wert(obj):
+        c = zahl(obj.get("credits"))
+        return c if c is not None else zahl(obj.get("einheiten"))
     karten = "".join(
         f'<article class="karte"><h3>{t["name"]}</h3>'
         + (f'<p class="klein">{t["kurz"]}</p>' if t.get("kurz") else "")
         + f'<p class="tf-preis klein-preis"><b>{"ab " if t.get("abPreis") else ""}{euro_de(t["preis"])}</b>'
         f' <span>netto/Monat</span></p>'
-        + (f'<p class="klein">{int(t["einheiten"]):,} KI-Einheiten/Monat</p>'.replace(",", ".")
-           if zahl(t.get("einheiten")) is not None else '<p class="klein">Individuelles Kontingent auf Anfrage</p>')
+        + (f'<p class="klein">{int(_credits_wert(t)):,} Credits/Monat</p>'.replace(",", ".")
+           if _credits_wert(t) is not None else '<p class="klein">Individuelles Kontingent auf Anfrage</p>')
         + (f'<p class="klein">{kz}</p>' if kz else "")
         + '</article>'
         for t in liste if isinstance(t, dict) and zahl(t.get("preis")) is not None
     )
     zp_html = ""
     zp_preis = zahl(ZUSATZ_PAKET_BLOCK.get("preis"))
-    zp_einh = zahl(ZUSATZ_PAKET_BLOCK.get("einheiten"))
-    if zp_preis is not None and zp_einh is not None:
+    zp_credits = _credits_wert(ZUSATZ_PAKET_BLOCK)
+    if zp_preis is not None and zp_credits is not None:
         zp_kz = kennzeichnung(ZUSATZ_PAKET_BLOCK)
-        zp_einh_txt = f"{int(zp_einh):,}".replace(",", ".")
+        zp_credits_txt = f"{int(zp_credits):,}".replace(",", ".")
         zp_html = (
             '<p class="klein"><strong>Laufendes Zusatzpaket (getrennt von Einmal-Nachbuchungen):</strong> '
-            + f"{zp_einh_txt} KI-Einheiten/Monat für <strong>{euro_de(zp_preis)} netto/Monat</strong>"
+            + f"{zp_credits_txt} Credits/Monat für <strong>{euro_de(zp_preis)} netto/Monat</strong>"
             + (f" ({zp_kz})" if zp_kz else "") + ".</p>"
         )
     nb_liste = NACHBUCH_BLOCK.get("liste", [])
@@ -1908,22 +1912,34 @@ def intelligence_abschnitt():
         def _einh_txt(v):
             return f"{int(v):,}".replace(",", ".")
         nb_zeilen = "".join(
-            f'<tr><td>{_einh_txt(n["einheiten"])} Einheiten</td>'
+            f'<tr><td>{_einh_txt(_credits_wert(n))} Credits</td>'
             f'<td><strong>{euro_de(n["preis"])} netto</strong></td></tr>'
-            for n in nb_liste if isinstance(n, dict) and zahl(n.get("einheiten")) is not None and zahl(n.get("preis")) is not None
+            for n in nb_liste if isinstance(n, dict) and _credits_wert(n) is not None and zahl(n.get("preis")) is not None
         )
         nb_html = (
-            '<div class="tabelle-w" tabindex="0" role="region" aria-label="Einmalige KI-Nachbuchungen">'
+            '<div class="tabelle-w" tabindex="0" role="region" aria-label="Einmalige Credit-Nachbuchungen">'
             '<table class="tab"><thead><tr><th>Einmalige Nachbuchung (vom Paket getrennt)</th><th>Einmalpreis</th></tr></thead>'
             f'<tbody>{nb_zeilen}</tbody></table></div>'
         )
     warn = "/".join(f"{int(w)} %" for w in INTEL_WARN) if INTEL_WARN else "75/90/100 %"
+    ki_ds_hinweis = (
+        '<p class="klein"><strong>Datenschutzhinweis (optionale KI):</strong> '
+        'Produktivlaufzeit über Google Ireland Limited / Google LLC (Gemini Developer API, Paid Services; '
+        'Entwicklungswerkzeuge strikt getrennt). 55 Tage Aufbewahrung ausschließlich zur Missbrauchs- und '
+        'Richtlinienprüfung (Betreiberentscheidung 28.12.2026); optionales API-Logging ausgeschaltet '
+        '(optionale Aufbewahrung 7 Tage); kein Modelltraining; keine Zero-Data-Retention- oder reine '
+        'EU-Datenresidenz-Zusage (internationale Verarbeitung möglich). Grundlage: '
+        '<a href="https://business.safety.google/processorterms/" rel="noopener noreferrer">Google DPA</a>, '
+        'EU-US DPF / EU-SCCs, standardmäßige Pseudonymisierung, keine Gesundheits-, Diagnose-, Patienten- oder Bankdaten. '
+        'Details in der <a href="datenschutz.html#ki">Datenschutzerklärung</a> und unter '
+        '<a href="sicherheit.html#av">Sicherheit und AV</a>.</p>'
+    )
     return sect(
         kopfzeile("Intelligence", "Freiwillige KI-Erweiterungen — ohne KI-Nutzerlizenz",
                   f"Frei kombinierbar mit jedem Tarif. Warnung bei {warn} Verbrauch, keine automatische "
                   "kostenpflichtige Nachbuchung oder eigenmächtige Erhöhung, keine Blockade der regulären "
                   "Dienstplanung. Regelbasierte Prüfungen bleiben ohne Intelligence nutzbar.")
-        + f'<div class="intel-grid">{karten}</div>{zp_html}{nb_html}'
+        + f'<div class="intel-grid">{karten}</div>{zp_html}{nb_html}{ki_ds_hinweis}'
         + hinweis_satz(INTEL_BLOCK, ZUSATZ_PAKET_BLOCK, NACHBUCH_BLOCK, vorne="Stand der Intelligence-Beträge:"),
         "", "intelligence")
 
@@ -2142,8 +2158,11 @@ def preis_faq_liste():
          f"Nein, Intelligence ist freiwillig ({i_min} bis {i_max}"
          + (f", Enterprise ab {i_ent}" if i_ent else "")
          + f" netto/Monat, {euro_de(0)} KI-Nutzerlizenz). "
-         "Regelbasierte Prüfungen funktionieren ohne Intelligence."),
-        ("Was passiert bei verbrauchten KI-Einheiten?",
+         "Regelbasierte Prüfungen funktionieren ohne Intelligence. "
+         "Bei optionaler Nutzung läuft die Verarbeitung über Google Gemini Developer API (Paid Services, "
+         "55 Tage Missbrauchsprüfung, optionales API-Logging aus, kein Modelltraining, keine ZDR- oder reine "
+         "EU-Datenresidenz-Zusage, standardmäßige Pseudonymisierung; Details unter Datenschutz)."),
+        ("Was passiert bei verbrauchten Credits?",
          f"Sie erhalten Hinweise bei {warn}. Es gibt keine automatische Nachbuchung und keine Blockade der regulären Dienstplanung."),
         ("Kann ich meinen Tarif wechseln?",
          "Ein Tarifwechsel greift zum Ersten des Folgemonats nach Stichtagsprüfung. "
@@ -2281,7 +2300,8 @@ seiten["sicherheit.html"] = dict(
     dict(icon="schloss", h="Server in der EU",
          t="Betrieb der Anwendung und Website auf einem virtuellen Server der IONOS SE in Spanien (EU). "
            "Übertragung ausschließlich über TLS. Eine optionale, derzeit deaktivierte Google-Ads-Erfolgsmessung "
-           "gilt nur für die Marketingwebsite nach Einwilligung."),
+           "gilt nur für die Marketingwebsite nach Einwilligung. Bei optionaler KI-Nutzung (Google Gemini Developer API, "
+           "Paid Services) ist eine internationale Verarbeitung möglich (keine ausschließliche EU-Datenresidenz-Zusage)."),
     dict(icon="auge", h="Gestaffelte Zugriffstiefe",
          t="Sechs Rollen mit getrennten Rechten. Ein Sub-Planer ändert Einsätze nur in der "
            "eigenen Einheit. Rechte sind je Betrieb anpassbar."),
@@ -2316,6 +2336,7 @@ seiten["sicherheit.html"] = dict(
       <li>AV-Vertrag nach Artikel 28 DSGVO (derzeit im Entwurf)</li>
       <li>Verzeichnis der technischen und organisatorischen Maßnahmen (derzeit im Entwurf)</li>
       <li>Unterauftragsverarbeiter: IONOS-AVV (09.12.2026, Anhang 2 V4.6; eigene AV im Entwurf)</li>
+      <li>Optionale KI (CENTRIC Intelligence): Google Ireland Limited / Google LLC (Gemini Developer API, Paid Services; internationale Verarbeitung möglich, 55 Tage Missbrauchs- und Richtlinienprüfung, optionales API-Logging aus, kein Modelltraining, keine ZDR-Zusage; Entwicklungswerkzeuge strikt getrennt; kein unterzeichnetes Google-AVV-Datum unterstellt)</li>
       <li>Meldewege und Fristen bei Vorfällen (derzeit im Entwurf)</li>
       <li>Löschkonzept (derzeit im Entwurf)</li>
     </ul>
@@ -2350,9 +2371,11 @@ seiten["sicherheit.html"] = dict(
 {sect(kopfzeile("Häufige Fragen", "Datenschutz in der Praxis") +
       faq_liste([
           ("Wo liegen unsere Daten?",
-           "Auf einem virtuellen Server der IONOS SE in Spanien, einem Mitgliedstaat der EU. "
-           "Ein Verzeichnis der eingesetzten Dienstleister mit Sitz und Zweck ist Teil der "
-           "AV-Unterlagen."),
+           "Anwendung und Website laufen auf einem virtuellen Server der IONOS SE in Spanien, einem Mitgliedstaat der EU. "
+           "Bei optionaler Nutzung von CENTRIC Intelligence (Google Gemini Developer API, Paid Services) ist eine internationale "
+           "Verarbeitung außerhalb der EU (u. a. USA) möglich; es besteht keine ausschließliche EU-Datenresidenz-Zusage "
+           "(Grundlage: Google DPA, EU-US DPF / EU-SCCs, standardmäßige Pseudonymisierung). "
+           "Ein Verzeichnis der eingesetzten Dienstleister mit Sitz und Zweck ist Teil der AV-Unterlagen."),
           ("Nutzen Sie Tracker oder Werbe-Cookies?",
            "Die Anwendung CENTRIC (app.centric-dienstplanung.de) arbeitet vollständig ohne Tracker "
            "und ohne Werbe-Cookies. Die Anmeldung mit Zugangscode setzt kein Cookie; ihr "
@@ -2895,8 +2918,34 @@ belegt).</p>
 <p>E-Mail: IONOS SMTP (Anhang-1-Abgleich offen). Push: Browserhersteller (Abschnitt 6,
 Drittland möglich). Google Ads (nur öffentliche Marketingwebsite, derzeit deaktiviert;
 ausschließlich nach Einwilligung gemäß Abschnitt 3): Google Ireland Limited / Google LLC
-(USA, Drittland möglich). Die Anwendung CENTRIC bleibt hiervon vollständig frei. Externe KI
-ist nicht angebunden (keine Übermittlung).</p>
+(USA, Drittland möglich). Die Anwendung CENTRIC bleibt hiervon vollständig frei.</p>
+<h3 id="ki">Optionale KI-Funktionen (CENTRIC Intelligence)</h3>
+<p>Im Standardzustand ist die externe KI-Live-Anbindung in der Anwendung deaktiviert; ohne
+ausdrückliche Aktivierung und Freigabe werden keine Daten an einen KI-Anbieter übermittelt.
+Bei aktivierter Nutzung erfolgt die KI-Verarbeitung über die <strong>Google Gemini Developer API
+(Paid Services)</strong> von <strong>Google Ireland Limited</strong> (Irland) mit möglicher
+Übermittlung an <strong>Google LLC</strong> (USA) — nicht über Anthropic/Claude.
+Entwicklungswerkzeuge (Claude Code von Anthropic und Google Antigravity von Google) sind strikt
+von der produktiven Kundendatenverarbeitung getrennt und keine Produktiv-KI-Anbieter der
+Anwendung.</p>
+<p>Für die Gemini Developer API (Paid Services) gilt: <strong>55 Tage</strong> Aufbewahrung
+ausschließlich zur dokumentierten Missbrauchs- und Richtlinienprüfung durch Google (durch
+Betreiberentscheidung vom 28.12.2026 akzeptiert); optionales API-Logging ist
+<strong>ausgeschaltet</strong> (optionale Aufbewahrung 7 Tage bei projektseitiger Aktivierung);
+<strong>kein Modelltraining</strong> mit Eingaben oder Ausgaben unter Paid Services. Es besteht
+<strong>keine Zero-Data-Retention-Zusage</strong> (keine 0-Tage-Löschzusage) und
+<strong>keine ausschließliche EU-Datenresidenz-Zusage</strong> (internationale Verarbeitung
+außerhalb der EU, u. a. in den USA, ist möglich).</p>
+<p>Übermittlungsgrundlage sind das Google Data Processing Addendum
+(<a href="https://business.safety.google/processorterms/" rel="noopener noreferrer">business.safety.google/processorterms/</a>),
+das EU-US Data Privacy Framework (DPF) / EU-Standardvertragsklauseln (SCCs) sowie technische
+Schutzmaßnahmen: standardmäßige Pseudonymisierung (keine Klarnamen im Standardpfad), strikte
+Eingabe-Positivliste und Leckprüfung sowie der Ausschluss von Gesundheitsdaten, Diagnosen,
+Patientendaten und Bankdaten. KI-Ausgaben sind unverbindliche Vorschläge und Hinweise ohne
+automatische Personalentscheidungen; fachliche Prüfung und Bestätigung bleiben Aufgabe
+berechtigter Personen. Es wird kein bereits unterzeichnetes Google-AVV-Abschlussdatum
+unterstellt; vor produktiver Nutzung mit Echtdaten sind die erforderlichen Vereinbarungen zu
+prüfen und abzuschließen.</p>
 
 <h2>9. Ihre Rechte</h2>
 <p>Sie haben das Recht auf Auskunft (Artikel 15), Berichtigung (Artikel 16), Löschung
@@ -2923,7 +2972,11 @@ Unternehmern (§ 14 BGB). Abweichende Bedingungen nur bei schriftlicher Zustimmu
 
 <h2>§ 2 Gegenstand des Vertrags</h2>
 <p>Nutzung der aktuellen Software und Speicherung der Kundendaten; kein Quellcode-Anspruch.
-Prüffunktionen sind Hinweise, keine Rechtsberatung.</p>
+Prüffunktionen sind Hinweise, keine Rechtsberatung. Optionale KI-Funktionen (CENTRIC
+Intelligence) sind nur nach Aktivierung und Freigabe Vertragsbestandteil, liefern ausschließlich
+unverbindliche Vorschläge ohne automatische Personalentscheidungen und nutzen im Produktivbetrieb
+die Google Gemini Developer API (Paid Services; Details siehe
+<a href="datenschutz.html#ki">Datenschutzerklärung</a>).</p>
 
 <h2>§ 3 Testphase und Pilotzugang</h2>
 <p>Die Testphase beträgt 30 Tage ab Bereitstellung (nur Grundtarif kostenlos; Pakete,
@@ -2971,7 +3024,12 @@ grobe Fahrlässigkeit, Leben/Körper/Gesundheit, ProdHaftG, Garantien und zwinge
 Einfache Fahrlässigkeit wird bis zur Prüfung im Einzelvertrag geregelt.</p>
 
 <h2>§ 9 Datenschutz</h2>
-<p>Auftragsverarbeitung nur nach vorherigem Vertrag gemäß Artikel 28 DSGVO.</p>
+<p>Auftragsverarbeitung nur nach vorherigem Vertrag gemäß Artikel 28 DSGVO. Hinweise zur
+optionalen KI-Verarbeitung (Google Gemini Developer API, Paid Services; 55 Tage
+Missbrauchs- und Richtlinienprüfung, optionales API-Logging aus, kein Modelltraining, keine
+ZDR- oder reine EU-Datenresidenz-Zusage, standardmäßige Pseudonymisierung) stehen in der
+<a href="datenschutz.html#ki">Datenschutzerklärung</a>; es wird kein unterzeichnetes
+Google-AVV-Abschlussdatum unterstellt.</p>
 
 <h2>§ 10 Änderungen</h2>
 <p>Wesentliche Vertrags- oder Preisänderungen nur mit ausdrücklicher Zustimmung;
