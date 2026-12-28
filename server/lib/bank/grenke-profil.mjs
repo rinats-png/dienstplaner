@@ -26,13 +26,14 @@ const VERBOTENE_GEHEIMFELDER = new Set([
   "passwort",
   "password",
   "secret",
-  "apiSchluessel",
-  "apiKey",
-  "privateKey",
+  "apischluessel",
+  "apikey",
+  "privatekey",
+  "ebicskey",
   "schluessel",
   "zertifikat",
   "token",
-  "freigabeToken",
+  "freigabetoken",
 ]);
 const ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
 const CUTOFF_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
@@ -185,7 +186,8 @@ function hatVerbotenenSchluessel(wert, gesehen = new WeakSet()) {
     return wert.some((el) => hatVerbotenenSchluessel(el, gesehen));
   }
   for (const k of Object.keys(wert)) {
-    if (VERBOTENE_SCHLUESSEL.has(k) || VERBOTENE_GEHEIMFELDER.has(k)) return true;
+    const norm = k.toLowerCase().replace(/[_-]/g, "");
+    if (VERBOTENE_SCHLUESSEL.has(k) || VERBOTENE_GEHEIMFELDER.has(norm)) return true;
     if (hatVerbotenenSchluessel(wert[k], gesehen)) return true;
   }
   return false;

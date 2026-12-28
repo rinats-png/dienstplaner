@@ -105,6 +105,11 @@ describe("W07-BANK — GRENKE BANK AG Profil (EBICS 3.0 + FinTS Alternative)", (
 
   it("validiert Profile streng (maskierte IBAN, keine Secrets/PINs, SSRF-Hostschutz, explizite Bestätigungsreferenz)", () => {
     expect(bankProfilErstellen({ pin: "0".repeat(8) }).code).toBe("PROTOTYP_SCHLUESSEL");
+    expect(bankProfilErstellen({ PIN: "0".repeat(8) }).code).toBe("PROTOTYP_SCHLUESSEL");
+    expect(bankProfilErstellen({ api_key: "0".repeat(16) }).code).toBe("PROTOTYP_SCHLUESSEL");
+    expect(bankProfilErstellen({ private_key: "0".repeat(16) }).code).toBe("PROTOTYP_SCHLUESSEL");
+    expect(bankProfilErstellen({ freigabe_token: "0".repeat(16) }).code).toBe("PROTOTYP_SCHLUESSEL");
+    expect(bankProfilErstellen({ ebicsKey: "0".repeat(16) }).code).toBe("PROTOTYP_SCHLUESSEL");
     expect(bankProfilErstellen({ privateKey: "0".repeat(16) }).code).toBe("PROTOTYP_SCHLUESSEL");
     expect(bankProfilErstellen({ hostUrl: "http://bank.example/ebics" }).ok).toBe(false);
     expect(bankProfilErstellen({ hostUrl: "https://127.0.0.1/ebics" }).ok).toBe(false);
@@ -199,6 +204,15 @@ describe("W07-BANK — Bankunabhängige Schnittstelle, VEU-Freigabe, Disconnect-
       jetzt: () => FESTE_ZEIT,
       audit: (e) => audit.push(e),
     });
+
+    // P1 #1: VEU-Umgehung via erfordertFreigabe: false wird bei getrennt_persoenlich strikt abgewiesen
+    expect((await bank.auftragEinreichen({
+      mandantId: "m-bank-1",
+      idempotenzSchluessel: "bank-veu-bypass",
+      auftragsart: "CDD",
+      betragCent: 8900,
+      erfordertFreigabe: false,
+    })).code).toBe(BANK_FEHLERCODES.BANK_FREIGABE_ERFORDERLICH);
 
     // Limit-Verletzung vor Übertragung geblockt
     expect((await bank.auftragEinreichen({
@@ -306,6 +320,59 @@ describe("W07-BANK — Bankunabhängige Schnittstelle, VEU-Freigabe, Disconnect-
     expect(p2).toMatchObject({ ok: true, status: BANK_STATUS.WARTET_AUF_FREIGABE, wiederholungErlaubt: false });
     expect((await bank.wiederholen({ mandantId: "m-rec", auftragId: u2.auftragId })).code).toBe(BANK_FEHLERCODES.BANK_UEBERTRAGUNG_UNKLAR);
     expect(treiber.auftraegeZaehlen()).toBe(2);
+
+    // P2 #5: weiterhin unklarer Prüfstatus hält von === UEBERTRAGUNG_UNKLAR im Verlauf
+    treiber.naechstenFehlerEinreihen({ art: "unklar", statusNachPruefung: "unklar" });
+    const u3 = await bank.auftragEinreichen({
+      mandantId: "m-rec",
+      idempotenzSchluessel: "bank-rec-0003",
+      auftragsart: "CDD",
+      betragCent: 5000,
+    });
+    const p3 = await bank.uebertragungPruefen({ mandantId: "m-rec", auftragId: u3.auftragId });
+    expect(p3.bankStatus).toBe("unklar");
+    expect(p3.auftrag.verlauf.at(-1)).toMatchObject({
+      von: BANK_STATUS.UEBERTRAGUNG_UNKLAR,
+      zu: BANK_STATUS.UEBERTRAGUNG_UNKLAR,
+      ereignis: "pruefung_weiterhin_unklar",
+    });
+
+    // P1 #2: parallele wiederholen()-Aufrufe lösen nur genau eine Einreichung aus
+    let einreichCalls = 0;
+    let releaseRetry;
+    let signalRetryEntered;
+    const retryEntered = new Promise((r) => { signalRetryEntered = r; });
+    const raceTreiber = {
+      treiberId: "race-test-treiber",
+      protokoll: "synthetisch_test",
+      istTestTreiber: true,
+      async einreichen() {
+        einreichCalls += 1;
+        if (einreichCalls === 1) throw new Error("FIRST_TIMEOUT");
+        signalRetryEntered();
+        await new Promise((r) => { releaseRetry = r; });
+        return { ok: true, bankReferenz: "GRK-RACE-1", status: BANK_STATUS.WARTET_AUF_FREIGABE };
+      },
+      async freigabeStatusLesen() { return { ok: true, status: BANK_STATUS.WARTET_AUF_FREIGABE }; },
+      async freigabeBestaetigen() { return { ok: true, status: BANK_STATUS.FREIGEGEBEN }; },
+      async uebertragungStatusLesen() { return { ok: true, status: "nicht_eingegangen" }; },
+      async umsaetzeHolen() { return { ok: true, eintraege: [] }; },
+    };
+    const raceBank = erzeugeBankSchnittstelle({ treiber: raceTreiber, modus: "test", store, jetzt: () => FESTE_ZEIT });
+    const rUnklar = await raceBank.auftragEinreichen({
+      mandantId: "m-race",
+      idempotenzSchluessel: "bank-race-0001",
+      auftragsart: "CDD",
+      betragCent: 4900,
+    });
+    expect((await raceBank.uebertragungPruefen({ mandantId: "m-race", auftragId: rUnklar.auftragId })).wiederholungErlaubt).toBe(true);
+    const rp1 = raceBank.wiederholen({ mandantId: "m-race", auftragId: rUnklar.auftragId });
+    await retryEntered;
+    const rp2 = await raceBank.wiederholen({ mandantId: "m-race", auftragId: rUnklar.auftragId });
+    expect(rp2.code).toBe(BANK_FEHLERCODES.BANK_IDEMPOTENZ_IN_BEARBEITUNG);
+    releaseRetry();
+    expect((await rp1).ok).toBe(true);
+    expect(einreichCalls).toBe(2);
   });
 
   it("sichert persistente Idempotenz über Instanz-Neustart, atomare In-Flight-Locks und bereinigten Umsatzabruf", async () => {
@@ -382,10 +449,14 @@ describe("W07-BANK — Bankunabhängige Schnittstelle, VEU-Freigabe, Disconnect-
 
 describe("ID 66 Gaps #2, #5 & #6 — Resolver, Registry & persistente PSP-Idempotenz (mit realem Datei-Store)", () => {
   let tempDir = "";
+  let prevCentricDaten;
+  let prevCentricAblage;
 
   beforeEach(async () => {
     vi.useFakeTimers();
     vi.setSystemTime(FESTE_MS);
+    prevCentricDaten = process.env.CENTRIC_DATEN;
+    prevCentricAblage = process.env.CENTRIC_ABLAGE;
     tempDir = await mkdtemp(path.join(tmpdir(), "centric-w07-bank-"));
     process.env.CENTRIC_DATEN = tempDir;
     process.env.CENTRIC_ABLAGE = "dateien";
@@ -393,6 +464,10 @@ describe("ID 66 Gaps #2, #5 & #6 — Resolver, Registry & persistente PSP-Idempo
 
   afterEach(async () => {
     vi.useRealTimers();
+    if (prevCentricDaten === undefined) delete process.env.CENTRIC_DATEN;
+    else process.env.CENTRIC_DATEN = prevCentricDaten;
+    if (prevCentricAblage === undefined) delete process.env.CENTRIC_ABLAGE;
+    else process.env.CENTRIC_ABLAGE = prevCentricAblage;
     if (tempDir) await rm(tempDir, { recursive: true, force: true });
   });
 
@@ -407,6 +482,8 @@ describe("ID 66 Gaps #2, #5 & #6 — Resolver, Registry & persistente PSP-Idempo
     expect(registry.holen("unbekannt")).toBeNull();
     expect(registry.registrieren("bad/id", mockPsp).ok).toBe(false);
     expect(registry.registrieren("bank-prod", { ...mockBank, modus: "produktiv" }, "bank").code).toBe(ADAPTER_FEHLERCODES.LIVE_GESPERRT);
+    expect(registry.registrieren("bank-staging", { ...mockBank, modus: "staging" }, "bank").ok).toBe(false);
+    expect(registry.registrieren("bank-flag", { ...mockBank, liveZahlungFreigegeben: true }, "bank").code).toBe(ADAPTER_FEHLERCODES.LIVE_GESPERRT);
     expect(registry.auflisten().map((e) => e.id)).toEqual(["psp", "bank"]);
 
     const auswahl = zahlungsadapterAuswahlPruefen({
@@ -450,6 +527,7 @@ describe("ID 66 Gaps #2, #5 & #6 — Resolver, Registry & persistente PSP-Idempo
 
     let netzCalls = 0;
     let releaseCall = null;
+    let signalEntered = null;
     let failNext = false;
     const fakeFetch = async (_url, init) => {
       netzCalls += 1;
@@ -460,6 +538,11 @@ describe("ID 66 Gaps #2, #5 & #6 — Resolver, Registry & persistente PSP-Idempo
       if (releaseCall) {
         const w = releaseCall;
         releaseCall = null;
+        if (signalEntered) {
+          const s = signalEntered;
+          signalEntered = null;
+          s();
+        }
         await w.promise;
       }
       return new Response(JSON.stringify({ ok: true, id: `ez-${netzCalls}`, idem: init.headers["idempotency-key"] }), {
@@ -488,6 +571,7 @@ describe("ID 66 Gaps #2, #5 & #6 — Resolver, Registry & persistente PSP-Idempo
 
     // Paralleler Aufruf auf zweiter Instanz wird atomar durch setJSONWennNeu gestoppt
     let done;
+    const entered = new Promise((r) => { signalEntered = r; });
     releaseCall = { promise: new Promise((r) => { done = r; }) };
     const p1 = a1.einzugAnstossen({
       mandantId: "m-gap6",
@@ -495,8 +579,7 @@ describe("ID 66 Gaps #2, #5 & #6 — Resolver, Registry & persistente PSP-Idempo
       betragCent: 8900,
       idempotenzSchluessel: "idem-gap6-0001",
     });
-    // Kurz warten bis a1 den Datei-Lock angelegt hat (ohne echte Uhr-Abhängigkeit im Assert)
-    for (let i = 0; i < 20; i++) await Promise.resolve();
+    await entered;
     const p2 = await a2.einzugAnstossen({
       mandantId: "m-gap6",
       mandatReferenz: "MDT-1",
@@ -537,5 +620,67 @@ describe("ID 66 Gaps #2, #5 & #6 — Resolver, Registry & persistente PSP-Idempo
       idempotenzSchluessel: "idem-gap6-down",
     })).code).toBe("PSP_NICHT_VERFUEGBAR");
     expect(netzCalls).toBe(callsVor);
+
+    // P1 #3: Timeout & HTTP-2xx-invalid-JSON persistieren "unklar"-Eintrag -> abweichender Payload => IDEMPOTENZ_KONFLIKT
+    const aUnklarNet = erzeugePspHttpAdapter({
+      basisUrl: "https://psp.example/v1",
+      apiSchluessel: SYNTH_API_KEY,
+      testModusNurPruefung: true,
+      idempotenzStore: realStore,
+      fetchFn: async () => { throw new Error("NET_DROP"); },
+    });
+    expect((await aUnklarNet.einzugAnstossen({
+      mandantId: "m-gap6",
+      mandatReferenz: "MDT-1",
+      betragCent: 7700,
+      idempotenzSchluessel: "idem-gap6-netdrop",
+    })).code).toBe("PSP_NICHT_VERFUEGBAR");
+    expect((await a2.einzugAnstossen({
+      mandantId: "m-gap6",
+      mandatReferenz: "MDT-1",
+      betragCent: 8800,
+      idempotenzSchluessel: "idem-gap6-netdrop",
+    })).code).toBe(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
+
+    const aBadJson = erzeugePspHttpAdapter({
+      basisUrl: "https://psp.example/v1",
+      apiSchluessel: SYNTH_API_KEY,
+      testModusNurPruefung: true,
+      idempotenzStore: realStore,
+      fetchFn: async () => new Response("{kaputt", { status: 200, headers: { "content-type": "application/json" } }),
+    });
+    expect((await aBadJson.einzugAnstossen({
+      mandantId: "m-gap6",
+      mandatReferenz: "MDT-1",
+      betragCent: 6600,
+      idempotenzSchluessel: "idem-gap6-badjson",
+    })).code).toBe("PSP_ANTWORT_UNGUELTIG");
+    expect((await a2.einzugAnstossen({
+      mandantId: "m-gap6",
+      mandatReferenz: "MDT-1",
+      betragCent: 9900,
+      idempotenzSchluessel: "idem-gap6-badjson",
+    })).code).toBe(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
+
+    // P1 #3: Fehler in abschliessen() nach HTTP 200 -> PSP_ERGEBNIS_UNKLAR, wiederholbar: false
+    const halbKaputt = {
+      async pruefenUndBelegen() { return { status: "belegt" }; },
+      async abschliessen() { throw new Error("DISK_FULL"); },
+      async alsUnklarMerken() { return true; },
+      async freigeben() {},
+    };
+    const aAbschlErr = erzeugePspHttpAdapter({
+      basisUrl: "https://psp.example/v1",
+      apiSchluessel: SYNTH_API_KEY,
+      testModusNurPruefung: true,
+      idempotenzSpeicher: halbKaputt,
+      fetchFn: async () => new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } }),
+    });
+    expect(await aAbschlErr.einzugAnstossen({
+      mandantId: "m-gap6",
+      mandatReferenz: "MDT-1",
+      betragCent: 5500,
+      idempotenzSchluessel: "idem-gap6-abschl",
+    })).toMatchObject({ ok: false, code: "PSP_ERGEBNIS_UNKLAR", wiederholbar: false });
   });
 });

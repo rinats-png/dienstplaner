@@ -469,7 +469,7 @@ function fehlerIstWiederholbar(status) {
 export function erzeugePersistenteIdempotenzSpeicher(optionen = {}) {
   const opt = optionen && typeof optionen === "object" ? optionen : {};
   const store = opt.store && typeof opt.store === "object" ? opt.store : null;
-  const praefix = typeof opt.praefix === "string" && /^[a-z0-9._:-]{1,48}$/i.test(opt.praefix.trim())
+  const praefix = typeof opt.praefix === "string" && /^[a-z0-9_-]{1,40}$/i.test(opt.praefix.trim())
     ? opt.praefix.trim()
     : "psp-idempotenz";
   const maxEintraege = Number.isInteger(opt.maxEintraege) && opt.maxEintraege >= 1
@@ -478,7 +478,7 @@ export function erzeugePersistenteIdempotenzSpeicher(optionen = {}) {
   const ttlMs = Number.isInteger(opt.ttlMs) && opt.ttlMs >= 1000
     ? opt.ttlMs
     : 7 * 24 * 60 * 60 * 1000;
-  const jetztMsFn = typeof opt.jetztMs === "function" ? opt.jetztMs : () => Date.now();
+  const jetztMsFn = typeof opt.jetztMs === "function" ? opt.jetztMs : () => Date.now(); // zeit-ok: Fallback-Uhr falls kein fester Prüfzeitstempel injiziert
   const hatAtomar = Boolean(store && typeof store.setJSONWennNeu === "function");
 
   /** @type {Map<string, { signatur: string, ablaufMs: number }>} */
@@ -588,22 +588,45 @@ export function erzeugePersistenteIdempotenzSpeicher(optionen = {}) {
       }
     },
 
-    async abschliessen(schluessel, signatur) {
+    async abschliessen(schluessel, signatur, status = "abgeschlossen") {
       const jetzt = jetztMsFn();
+      const ergebnisStatus = status === "unklar" ? "unklar" : "abgeschlossen";
       if (!store) {
         memAufraeumen(jetzt);
         if (memErgebnisse.has(schluessel)) memErgebnisse.delete(schluessel);
-        memErgebnisse.set(schluessel, { signatur, ablaufMs: jetzt + ttlMs });
+        memErgebnisse.set(schluessel, { signatur, status: ergebnisStatus, ablaufMs: jetzt + ttlMs });
         memAufraeumen(jetzt);
         memLocks.delete(schluessel);
         return;
       }
       try {
-        await store.setJSON(ergKey(schluessel), { signatur, erstelltMs: jetzt, ablaufMs: jetzt + ttlMs });
+        await store.setJSON(ergKey(schluessel), { signatur, status: ergebnisStatus, erstelltMs: jetzt, ablaufMs: jetzt + ttlMs });
       } finally {
         memLocks.delete(schluessel);
         if (typeof store.delete === "function") await store.delete(lockKey(schluessel)).catch(() => {});
         else await store.setJSON(lockKey(schluessel), null).catch(() => {});
+      }
+    },
+
+    async alsUnklarMerken(schluessel, signatur) {
+      const jetzt = jetztMsFn();
+      if (!store) {
+        memAufraeumen(jetzt);
+        if (memErgebnisse.has(schluessel)) memErgebnisse.delete(schluessel);
+        memErgebnisse.set(schluessel, { signatur, status: "unklar", ablaufMs: jetzt + ttlMs });
+        memAufraeumen(jetzt);
+        memLocks.delete(schluessel);
+        return true;
+      }
+      try {
+        await store.setJSON(ergKey(schluessel), { signatur, status: "unklar", erstelltMs: jetzt, ablaufMs: jetzt + ttlMs });
+        memLocks.delete(schluessel);
+        if (typeof store.delete === "function") await store.delete(lockKey(schluessel)).catch(() => {});
+        else await store.setJSON(lockKey(schluessel), null).catch(() => {});
+        return true;
+      } catch {
+        // Lock bleibt absichtlich gesetzt, wenn weder Ergebnis noch Unklar-Status persistiert werden konnten.
+        return false;
       }
     },
 
@@ -738,6 +761,27 @@ export function erzeugePspHttpAdapter(o = {}) {
     if (timer.unref) timer.unref();
     let inArbeitGesetzt = false;
     let abgeschlossen = false;
+    let fetchGestartet = false;
+    let lockHalten = false;
+
+    async function unklarPersistieren() {
+      if (gepruefterIdemKey === null || idemSignatur === null) return true;
+      if (typeof idempotenzSpeicher.alsUnklarMerken === "function") {
+        const ok = await idempotenzSpeicher.alsUnklarMerken(gepruefterIdemKey, idemSignatur);
+        if (ok) abgeschlossen = true;
+        else lockHalten = true;
+        return ok;
+      }
+      try {
+        await idempotenzSpeicher.abschliessen(gepruefterIdemKey, idemSignatur, "unklar");
+        abgeschlossen = true;
+        return true;
+      } catch {
+        lockHalten = true;
+        return false;
+      }
+    }
+
     try {
       if (gepruefterIdemKey !== null && idemSignatur !== null) {
         const claim = await idempotenzSpeicher.pruefenUndBelegen(gepruefterIdemKey, idemSignatur);
@@ -773,6 +817,7 @@ export function erzeugePspHttpAdapter(o = {}) {
         }
         inArbeitGesetzt = true;
       }
+      fetchGestartet = true;
       const res = await fetchImpl(`${urlPruef.url}${pfad}`, {
         method: methode,
         headers: header,
@@ -781,6 +826,7 @@ export function erzeugePspHttpAdapter(o = {}) {
         signal: ctrl.signal,
       });
       if (!res || !Number.isInteger(res.status)) {
+        await unklarPersistieren();
         const erg = {
           ok: false,
           code: "PSP_NICHT_VERFUEGBAR",
@@ -792,11 +838,14 @@ export function erzeugePspHttpAdapter(o = {}) {
       }
       const gelesen = await antwortTextBegrenztLesen(res, antwortBytesMax);
       if (!gelesen.ok) {
+        if (res.status >= 200 && res.status <= 299) {
+          await unklarPersistieren();
+        }
         const erg = gelesen.code === "PSP_ANTWORT_ZU_GROSS"
           ? { ok: false, code: "PSP_ANTWORT_ZU_GROSS", wiederholbar: false, fehler: "Antwort zu groß." }
           : (gelesen.code === "PSP_ANTWORT_UNGUELTIG"
               ? { ok: false, code: "PSP_ANTWORT_UNGUELTIG", wiederholbar: false, fehler: "Antwort nicht lesbar." }
-              : { ok: false, code: "PSP_NICHT_VERFUEGBAR", wiederholbar: true, fehler: "Zahlungsdienstleister nicht erreichbar." });
+              : { ok: false, code: "PSP_NICHT_VERFUEGBAR", wiederholbar: res.status < 200 || res.status > 299, fehler: "Zahlungsdienstleister nicht erreichbar." });
         protokollieren(aktion, erg);
         return erg;
       }
@@ -817,6 +866,7 @@ export function erzeugePspHttpAdapter(o = {}) {
         try {
           daten = JSON.parse(text);
         } catch {
+          await unklarPersistieren();
           const erg = {
             ok: false,
             code: "PSP_ANTWORT_UNGUELTIG",
@@ -828,13 +878,28 @@ export function erzeugePspHttpAdapter(o = {}) {
         }
       }
       if (gepruefterIdemKey !== null && idemSignatur !== null) {
-        await idempotenzSpeicher.abschliessen(gepruefterIdemKey, idemSignatur);
-        abgeschlossen = true;
+        try {
+          await idempotenzSpeicher.abschliessen(gepruefterIdemKey, idemSignatur);
+          abgeschlossen = true;
+        } catch {
+          await unklarPersistieren();
+          const erg = {
+            ok: false,
+            code: "PSP_ERGEBNIS_UNKLAR",
+            wiederholbar: false,
+            fehler: "Antwort empfangen, Ergebnis konnte aber nicht sicher gespeichert werden.",
+          };
+          protokollieren(aktion, erg);
+          return erg;
+        }
       }
       const erg = sicherBereinigen({ ok: true, daten }, apiSchluessel);
       protokollieren(aktion, erg);
       return erg;
     } catch {
+      if (fetchGestartet) {
+        await unklarPersistieren();
+      }
       const erg = {
         ok: false,
         code: ctrl.signal.aborted ? "PSP_ZEITUEBERSCHREITUNG" : "PSP_NICHT_VERFUEGBAR",
@@ -844,7 +909,7 @@ export function erzeugePspHttpAdapter(o = {}) {
       protokollieren(aktion, erg);
       return erg;
     } finally {
-      if (inArbeitGesetzt && !abgeschlossen && gepruefterIdemKey !== null) {
+      if (inArbeitGesetzt && !abgeschlossen && !lockHalten && gepruefterIdemKey !== null) {
         await idempotenzSpeicher.freigeben(gepruefterIdemKey).catch(() => {});
       }
       clearTimeout(timer);
@@ -1362,7 +1427,10 @@ export function pspAdapterAusUmgebung(env = {}, optionen = {}) {
 
 function istBankAdapterGueltig(adapter) {
   if (!adapter || typeof adapter !== "object" || Array.isArray(adapter)) return false;
-  if (adapter.modus === "produktiv" && (!LIVE_ZAHLUNG_FREIGEGEBEN || !BUCHUNG_AKTIV)) return false;
+  if (hatVerbotenenSchluessel(adapter)) return false;
+  if ((!LIVE_ZAHLUNG_FREIGEGEBEN || !BUCHUNG_AKTIV) && adapter.modus !== "test") return false;
+  if (adapter.liveZahlungFreigegeben === true && !LIVE_ZAHLUNG_FREIGEGEBEN) return false;
+  if (adapter.buchungAktiv === true && !BUCHUNG_AKTIV) return false;
   return BANK_ADAPTER_PFLICHTMETHODEN.every((m) => typeof adapter[m] === "function");
 }
 
@@ -1391,11 +1459,18 @@ export function zahlungsAdapterRegistryErstellen(optionen = {}) {
     const sauberId = id.trim();
     if (typ === "bank") {
       if (!istBankAdapterGueltig(adapter)) {
+        const gesperrt = Boolean(
+          adapter
+          && typeof adapter === "object"
+          && (
+            (adapter.modus === "produktiv" && (!LIVE_ZAHLUNG_FREIGEGEBEN || !BUCHUNG_AKTIV))
+            || (adapter.liveZahlungFreigegeben === true && !LIVE_ZAHLUNG_FREIGEGEBEN)
+            || (adapter.buchungAktiv === true && !BUCHUNG_AKTIV)
+          ),
+        );
         return {
           ok: false,
-          code: adapter && adapter.modus === "produktiv" && !LIVE_ZAHLUNG_FREIGEGEBEN
-            ? ADAPTER_FEHLERCODES.LIVE_GESPERRT
-            : ADAPTER_FEHLERCODES.ADAPTER_VERTRAG_UNGUELTIG,
+          code: gesperrt ? ADAPTER_FEHLERCODES.LIVE_GESPERRT : ADAPTER_FEHLERCODES.ADAPTER_VERTRAG_UNGUELTIG,
           fehler: "Bankadapter erfüllt den Schnittstellenvertrag nicht oder ist produktiv gesperrt.",
         };
       }
@@ -1431,6 +1506,11 @@ export function zahlungsAdapterRegistryErstellen(optionen = {}) {
     }));
   }
 
+  /* Hinweis für die spätere Live-Aktivierung nach Bankfreigabe (BE-01):
+     Bankadapter (EBICS 3.0 / FinTS) nutzen die Methoden `auftragEinreichen`,
+     `freigabeBestaetigen` und `umsaetzeAbrufen`; `produktiverZahlungsadapterHolen`
+     erwartet jedoch den PSP-Vertrag `ADAPTER_PFLICHTMETHODEN`. Ein Bankkanal
+     muss bei Aktivierung daher über eine kleine Vertragsbrücke abgebildet werden. */
   function produktivenAdapterAufloesen(konfig = {}) {
     const cfg = konfig && typeof konfig === "object" ? konfig : {};
     return produktiverZahlungsadapterHolen({

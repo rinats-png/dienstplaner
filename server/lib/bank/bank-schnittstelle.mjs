@@ -386,6 +386,13 @@ export function erzeugeBankSchnittstelle(optionen = {}) {
       return fehler(BANK_FEHLERCODES.EINGABE_UNGUELTIG, "ausfuehrungsDatum muss JJJJ-MM-TT sein.");
     }
     const erfordertFreigabe = eingabe.erfordertFreigabe !== false;
+    const veuGetrennt = (profil.veuModus || "getrennt_persoenlich") === "getrennt_persoenlich";
+    if (veuGetrennt && eingabe.erfordertFreigabe === false) {
+      return fehler(
+        BANK_FEHLERCODES.BANK_FREIGABE_ERFORDERLICH,
+        "Getrennte persönliche Freigabe (VEU) kann bei diesem Bankprofil nicht umgangen werden.",
+      );
+    }
     const payloadHash = typeof eingabe.payloadHash === "string" && /^[0-9a-f]{64}$/i.test(eingabe.payloadHash.trim())
       ? eingabe.payloadHash.trim().toLowerCase()
       : kanonischHash({ auftragsart, betragCent: eingabe.betragCent, waehrung, anzahlTransaktionen, endeZuEndeId, ausfuehrungsDatum });
@@ -535,7 +542,7 @@ export function erzeugeBankSchnittstelle(optionen = {}) {
         auftrag.bankReferenz = antwort.bankReferenz.trim().slice(0, 80);
       }
       // Strikte Trennung: technische Übertragung erteilt niemals automatisch persönliche Freigabe.
-      const zielStatus = erfordertFreigabe || antwort.status === BANK_STATUS.WARTET_AUF_FREIGABE
+      const zielStatus = veuGetrennt || erfordertFreigabe || antwort.status === BANK_STATUS.WARTET_AUF_FREIGABE
         ? BANK_STATUS.WARTET_AUF_FREIGABE
         : BANK_STATUS.FREIGEGEBEN;
       historieAnhaengen(auftrag, zielStatus, "uebertragung_bestaetigt", zEnde, {
@@ -746,9 +753,7 @@ export function erzeugeBankSchnittstelle(optionen = {}) {
       return { ok: true, status: auftrag.status, bankStatus: s, wiederholungErlaubt: false, auftrag: klon(auftrag) };
     }
 
-    auftrag.status = BANK_STATUS.UEBERTRAGUNG_UNKLAR;
-    auftrag.geaendertAm = zeit;
-    auftrag.verlauf.push({ nr: auftrag.verlauf.length + 1, zeit, von: auftrag.status, zu: BANK_STATUS.UEBERTRAGUNG_UNKLAR, ereignis: "pruefung_weiterhin_unklar" });
+    historieAnhaengen(auftrag, BANK_STATUS.UEBERTRAGUNG_UNKLAR, "pruefung_weiterhin_unklar", zeit);
     await speicher.setJSON(auftragKey(auftrag.auftragId), auftrag);
     return { ok: true, status: auftrag.status, bankStatus: "unklar", wiederholungErlaubt: false, auftrag: klon(auftrag) };
   }
@@ -757,62 +762,83 @@ export function erzeugeBankSchnittstelle(optionen = {}) {
     const sperre = betriebsCheck();
     if (sperre) return sperre;
     if (!istObjekt(eingabe)) return fehler(BANK_FEHLERCODES.EINGABE_UNGUELTIG, "Ungültige Eingabe.");
-    const laden = await auftragLaden(eingabe.mandantId, eingabe.auftragId);
-    if (!laden.ok) return laden.antwort;
-    const { auftrag } = laden;
-    if (auftrag.status !== BANK_STATUS.UEBERTRAGUNG_UNKLAR || auftrag.wiederholungErlaubt !== true || auftrag.letztePruefung !== "nicht_eingegangen") {
-      return fehler(
-        BANK_FEHLERCODES.BANK_UEBERTRAGUNG_UNKLAR,
-        "Wiederholung erst zulässig, nachdem uebertragungPruefen 'nicht_eingegangen' bestätigt hat.",
-      );
-    }
+    const vorab = await auftragLaden(eingabe.mandantId, eingabe.auftragId);
+    if (!vorab.ok) return vorab.antwort;
 
-    const zeit = jetztFn();
-    auftrag.wiederholungErlaubt = false;
-    historieAnhaengen(auftrag, BANK_STATUS.IN_UEBERTRAGUNG, "wiederholung_gestartet", zeit);
-    await speicher.setJSON(auftragKey(auftrag.auftragId), auftrag);
-
-    let antwort;
+    const lKey = `bank:${modus}:lock:${vorab.auftrag.idempotenzHash}`;
+    let lockErhalten = false;
     try {
-      antwort = await treiber.einreichen({
-        auftragId: auftrag.auftragId,
-        mandantId: auftrag.mandantId,
-        modus,
-        idempotenzHash: auftrag.idempotenzHash,
-        auftragsart: auftrag.auftragsart,
-        betragCent: auftrag.betragCent,
-        waehrung: auftrag.waehrung,
-        anzahlTransaktionen: auftrag.anzahlTransaktionen,
-        endeZuEndeId: auftrag.endeZuEndeId,
-        ausfuehrungsDatum: auftrag.ausfuehrungsDatum,
-        payloadHash: auftrag.payloadHash,
-        erfordertFreigabe: auftrag.erfordertFreigabe,
-      });
+      lockErhalten = await speicher.setJSONWennNeu(lKey, { auftragId: vorab.auftrag.auftragId, aktion: "wiederholen", zeit: jetztFn() });
     } catch {
-      historieAnhaengen(auftrag, BANK_STATUS.UEBERTRAGUNG_UNKLAR, "wiederholung_verbindungsabbruch", jetztFn());
-      await speicher.setJSON(auftragKey(auftrag.auftragId), auftrag);
-      return fehler(BANK_FEHLERCODES.BANK_UEBERTRAGUNG_UNKLAR, "Wiederholung abgebrochen; erneute Prüfung erforderlich.", { auftrag: klon(auftrag) });
+      return fehler(BANK_FEHLERCODES.BANK_SPEICHER_FEHLER, "In-Flight-Sperre konnte nicht gesetzt werden.");
+    }
+    if (!lockErhalten) {
+      return fehler(BANK_FEHLERCODES.BANK_IDEMPOTENZ_IN_BEARBEITUNG, "Wiederholung wird bereits übertragen.", { wiederholbar: true });
     }
 
-    const zEnde = jetztFn();
-    if (!istObjekt(antwort) || antwort.ok !== true) {
-      const ziel = antwort && antwort.eindeutigAbgelehnt === true ? BANK_STATUS.ABGEWIESEN : BANK_STATUS.UEBERTRAGUNG_UNKLAR;
-      historieAnhaengen(auftrag, ziel, ziel === BANK_STATUS.ABGEWIESEN ? "bank_abweisung" : "antwort_unklar", zEnde);
-      await speicher.setJSON(auftragKey(auftrag.auftragId), auftrag);
-      return fehler(
-        ziel === BANK_STATUS.ABGEWIESEN ? (antwort.code || "BANK_ABGEWIESEN") : BANK_FEHLERCODES.BANK_UEBERTRAGUNG_UNKLAR,
-        "Wiederholung nicht erfolgreich.",
-        { auftrag: klon(auftrag) },
-      );
-    }
+    try {
+      const laden = await auftragLaden(eingabe.mandantId, eingabe.auftragId);
+      if (!laden.ok) return laden.antwort;
+      const { auftrag } = laden;
+      if (auftrag.status !== BANK_STATUS.UEBERTRAGUNG_UNKLAR || auftrag.wiederholungErlaubt !== true || auftrag.letztePruefung !== "nicht_eingegangen") {
+        return fehler(
+          BANK_FEHLERCODES.BANK_UEBERTRAGUNG_UNKLAR,
+          "Wiederholung erst zulässig, nachdem uebertragungPruefen 'nicht_eingegangen' bestätigt hat.",
+        );
+      }
 
-    if (typeof antwort.bankReferenz === "string" && antwort.bankReferenz.trim() && !STEUERZEICHEN_RE.test(antwort.bankReferenz)) {
-      auftrag.bankReferenz = antwort.bankReferenz.trim().slice(0, 80);
+      const zeit = jetztFn();
+      auftrag.wiederholungErlaubt = false;
+      historieAnhaengen(auftrag, BANK_STATUS.IN_UEBERTRAGUNG, "wiederholung_gestartet", zeit);
+      await speicher.setJSON(auftragKey(auftrag.auftragId), auftrag);
+
+      let antwort;
+      try {
+        antwort = await treiber.einreichen({
+          auftragId: auftrag.auftragId,
+          mandantId: auftrag.mandantId,
+          modus,
+          idempotenzHash: auftrag.idempotenzHash,
+          auftragsart: auftrag.auftragsart,
+          betragCent: auftrag.betragCent,
+          waehrung: auftrag.waehrung,
+          anzahlTransaktionen: auftrag.anzahlTransaktionen,
+          endeZuEndeId: auftrag.endeZuEndeId,
+          ausfuehrungsDatum: auftrag.ausfuehrungsDatum,
+          payloadHash: auftrag.payloadHash,
+          erfordertFreigabe: auftrag.erfordertFreigabe,
+        });
+      } catch {
+        historieAnhaengen(auftrag, BANK_STATUS.UEBERTRAGUNG_UNKLAR, "wiederholung_verbindungsabbruch", jetztFn());
+        await speicher.setJSON(auftragKey(auftrag.auftragId), auftrag);
+        return fehler(BANK_FEHLERCODES.BANK_UEBERTRAGUNG_UNKLAR, "Wiederholung abgebrochen; erneute Prüfung erforderlich.", { auftrag: klon(auftrag) });
+      }
+
+      const zEnde = jetztFn();
+      if (!istObjekt(antwort) || antwort.ok !== true) {
+        const ziel = antwort && antwort.eindeutigAbgelehnt === true ? BANK_STATUS.ABGEWIESEN : BANK_STATUS.UEBERTRAGUNG_UNKLAR;
+        historieAnhaengen(auftrag, ziel, ziel === BANK_STATUS.ABGEWIESEN ? "bank_abweisung" : "antwort_unklar", zEnde);
+        await speicher.setJSON(auftragKey(auftrag.auftragId), auftrag);
+        return fehler(
+          ziel === BANK_STATUS.ABGEWIESEN ? (antwort.code || "BANK_ABGEWIESEN") : BANK_FEHLERCODES.BANK_UEBERTRAGUNG_UNKLAR,
+          "Wiederholung nicht erfolgreich.",
+          { auftrag: klon(auftrag) },
+        );
+      }
+
+      if (typeof antwort.bankReferenz === "string" && antwort.bankReferenz.trim() && !STEUERZEICHEN_RE.test(antwort.bankReferenz)) {
+        auftrag.bankReferenz = antwort.bankReferenz.trim().slice(0, 80);
+      }
+      const veuGetrennt = (profil.veuModus || "getrennt_persoenlich") === "getrennt_persoenlich";
+      const zielStatus = veuGetrennt || auftrag.erfordertFreigabe
+        ? BANK_STATUS.WARTET_AUF_FREIGABE
+        : BANK_STATUS.FREIGEGEBEN;
+      historieAnhaengen(auftrag, zielStatus, "wiederholung_bestaetigt", zEnde);
+      await speicher.setJSON(auftragKey(auftrag.auftragId), auftrag);
+      return { ok: true, auftrag: klon(auftrag) };
+    } finally {
+      await speicher.delete(lKey).catch(() => {});
     }
-    const zielStatus = auftrag.erfordertFreigabe ? BANK_STATUS.WARTET_AUF_FREIGABE : BANK_STATUS.FREIGEGEBEN;
-    historieAnhaengen(auftrag, zielStatus, "wiederholung_bestaetigt", zEnde);
-    await speicher.setJSON(auftragKey(auftrag.auftragId), auftrag);
-    return { ok: true, auftrag: klon(auftrag) };
   }
 
   async function umsaetzeAbrufen(eingabe) {
