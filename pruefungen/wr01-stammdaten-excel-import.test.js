@@ -542,5 +542,21 @@ describe("WR-01 (W-R02) — Gehärteter XLSX-V4/BE-02-Import (ohne externe Paket
     };
     expect(excelV4ImportUebernehmen(vNested, { bestaetigt: true, modus: "test", zielDepot: depot }).ok).toBe(true);
     expect(Object.isFrozen(depot.kunden[0].meta)).toBe(true);
+
+    // P2-5: BLATT_FEHLT maskiert Klartext-IBAN im Blattnamen
+    const blattFehltZip = baueZip([
+      {
+        name: "xl/workbook.xml",
+        inhalt: `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Konto ${SYNTH_IBAN}" sheetId="1" r:id="rId999"/></sheets></workbook>`,
+      },
+      {
+        name: "xl/_rels/workbook.xml.rels",
+        inhalt: "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"/>",
+      },
+    ]);
+    const bf = excelV4ImportVorschau(blattFehltZip);
+    expect(bf.ok).toBe(false);
+    expect(bf.fehler[0].code).toBe("BLATT_FEHLT");
+    expect(JSON.stringify(bf)).not.toContain(SYNTH_IBAN);
   });
 });

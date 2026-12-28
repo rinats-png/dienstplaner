@@ -669,7 +669,7 @@ export function excelV4ImportVorschau(buffer, {
       const rid = sEl.attrs.id || "";
       const target = relMap.get(rid);
       if (!target || !dateien.has(target)) {
-        fehler.push({ code: "BLATT_FEHLT", meldung: `Arbeitsblatt „${blattName}“ verweist auf fehlende XML-Datei.` });
+        fehler.push({ code: "BLATT_FEHLT", meldung: sichereMeldung(`Arbeitsblatt „${blattName}“ verweist auf fehlende XML-Datei.`) });
         continue;
       }
       if (!Object.prototype.hasOwnProperty.call(V4_BLAETTER_MAP, blattName)) {
