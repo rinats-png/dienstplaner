@@ -282,6 +282,8 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
       expect(wue2025.bereitschaftUndRufbereitschaft.anlageGBtbTabelle.wert.anlageE[0]).toEqual(["P 16", 37.71]);
       expect(avrDiakonieFuerRegion("avr-wuerttemberg", "2025-03-31").daten.entgeltrunde.wert).toBeNull();
       expect(avrDiakonieFuerRegion("avr-wuerttemberg", "2025-03-31").daten.anlageATabelle.wert).toBeNull();
+      expect(avrDiakonieFuerRegion("avr-wuerttemberg", "2025-12-31").daten.bereitschaftUndRufbereitschaft.anlageGBtbTabelle.wert.handwerkAb2026).toBeNull();
+      expect(avrDiakonieFuerRegion("avr-wuerttemberg", "2026-01-01").daten.bereitschaftUndRufbereitschaft.anlageGBtbTabelle.wert.handwerkAb2026[0]).toEqual(["9a", 26.9]);
 
       const wue2026 = avrDiakonieFuerRegion("avr-wuerttemberg", "2026-12-31").daten;
       expect(wue2026.gueltigkeit.primaerquelleStand).toBe("2026-05-29");

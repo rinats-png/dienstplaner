@@ -1892,8 +1892,27 @@ function baueAvrWuerttemberg(stichtag) {
   ], stichtag, "tabelle_eur_je_stunde", "Anlage G BT-K außerhalb 01.04.2025–31.03.2027 nicht hinterlegt (fail-closed null).");
 
   const anlageGBtbTabelle = stichtagAuswahl([
-    { gueltigAb: "2025-04-01", gueltigBis: "2026-04-30", wert: AVR_WUE_ANLAGE_G_BTB["2025-04-01"], quelle: Q_WUERTTEMBERG_ANLAGE_G_BTB, hinweis: "Anlage G zu § 46 Abs. 4 BT-B 01.04.2025–30.04.2026 (Abschnitt III Maßgabe handwerklich erst ab 01.01.2026; WP-Slug lautet noch 2021-2022)." },
-    { gueltigAb: "2026-05-01", gueltigBis: "2027-03-31", wert: AVR_WUE_ANLAGE_G_BTB["2026-05-01"], quelle: Q_WUERTTEMBERG_ANLAGE_G_BTB, hinweis: "Anlage G zu § 46 Abs. 4 BT-B ab 01.05.2026 (Laufzeit mind. bis 31.03.2027; WP-Slug lautet noch 2021-2022)." },
+    {
+      gueltigAb: "2025-04-01",
+      gueltigBis: "2025-12-31",
+      wert: { ...AVR_WUE_ANLAGE_G_BTB["2025-04-01"], handwerkAb2026: null },
+      quelle: Q_WUERTTEMBERG_ANLAGE_G_BTB,
+      hinweis: "Anlage G zu § 46 Abs. 4 BT-B 01.04.2025–31.12.2025 (Abschnitt III Maßgabe handwerklich gilt erst ab 01.01.2026, daher fail-closed null; WP-Slug lautet noch 2021-2022).",
+    },
+    {
+      gueltigAb: "2026-01-01",
+      gueltigBis: "2026-04-30",
+      wert: AVR_WUE_ANLAGE_G_BTB["2025-04-01"],
+      quelle: Q_WUERTTEMBERG_ANLAGE_G_BTB,
+      hinweis: "Anlage G zu § 46 Abs. 4 BT-B 01.01.2026–30.04.2026 (inkl. Abschnitt III Maßgabe handwerklich ab 01.01.2026; WP-Slug lautet noch 2021-2022).",
+    },
+    {
+      gueltigAb: "2026-05-01",
+      gueltigBis: "2027-03-31",
+      wert: AVR_WUE_ANLAGE_G_BTB["2026-05-01"],
+      quelle: Q_WUERTTEMBERG_ANLAGE_G_BTB,
+      hinweis: "Anlage G zu § 46 Abs. 4 BT-B ab 01.05.2026 (Laufzeit mind. bis 31.03.2027; WP-Slug lautet noch 2021-2022).",
+    },
   ], stichtag, "tabelle_eur_je_stunde", "Anlage G BT-B außerhalb 01.04.2025–31.03.2027 nicht hinterlegt (fail-closed null).");
 
   const urlaub = stichtagAuswahl([
