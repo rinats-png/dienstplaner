@@ -160,33 +160,64 @@ function euroAnzeigeAusCent(cent) {
   return `${negativ ? "-" : ""}${gruppiert},${nach} €`;
 }
 
+function parseMengeScaled(roh) {
+  if (roh === undefined || roh === null || String(roh).trim() === "") {
+    return { text: "1", wert: 1n, skala: 1n };
+  }
+  const s = String(roh).trim().replace(/\s+/g, "").replace(",", ".");
+  const m = /^(-?)(\d+)(?:\.(\d{1,6}))?$/.exec(s);
+  if (!m) throw new Error("Ungültige Menge.");
+  const skala = 10n ** BigInt((m[3] || "").length);
+  const abs = BigInt(m[2]) * skala + BigInt(m[3] || "0");
+  const wert = m[1] === "-" ? -abs : abs;
+  return { text: s, wert, skala };
+}
+
+function multipliziereCentMitMenge(cent, menge) {
+  const prod = cent * menge.wert;
+  if (menge.skala === 1n) return prod;
+  const neg = prod < 0n;
+  const abs = neg ? -prod : prod;
+  const gerundet = (abs + menge.skala / 2n) / menge.skala;
+  return neg && gerundet !== 0n ? -gerundet : gerundet;
+}
+
+function teileCentDurchMenge(gesamtCent, menge) {
+  if (menge.wert === 0n) return 0n;
+  const num = gesamtCent * menge.skala;
+  const neg = num < 0n;
+  const abs = neg ? -num : num;
+  const denNeg = menge.wert < 0n;
+  const absDen = denNeg ? -menge.wert : menge.wert;
+  const gerundet = (abs + absDen / 2n) / absDen;
+  return (neg !== denNeg) && gerundet !== 0n ? -gerundet : gerundet;
+}
+
 function normalizePositionen(rechnung) {
   const roh = Array.isArray(rechnung && rechnung.positionen) ? rechnung.positionen : [];
   const defaultSatzH = steuersatzZuHundertstel(rechnung && rechnung.steuersatz !== undefined ? rechnung.steuersatz : 19);
   return roh.map((p, idx) => {
     const pos = istObj(p) ? p : {};
-    const mengeNum = Number(pos.menge === undefined ? 1 : String(pos.menge).replace(",", "."));
-    const menge = Number.isFinite(mengeNum) && mengeNum !== 0 ? mengeNum : 1;
-    const mengeStr = String(pos.menge ?? "1").trim() || "1";
+    const menge = parseMengeScaled(pos.menge);
     const satzH = pos.steuersatz !== undefined ? steuersatzZuHundertstel(pos.steuersatz) : defaultSatzH;
     let gesamtCent;
     if (pos.gesamtCent !== undefined) gesamtCent = centZuBigInt(pos.gesamtCent);
     else if (pos.betragCent !== undefined) gesamtCent = centZuBigInt(pos.betragCent);
     else if (pos.betrag !== undefined) gesamtCent = euroZuBigIntCent(pos.betrag);
-    else if (pos.einzelCent !== undefined) gesamtCent = centZuBigInt(pos.einzelCent) * BigInt(Math.round(menge));
-    else if (pos.einzel !== undefined) gesamtCent = euroZuBigIntCent(pos.einzel) * BigInt(Math.round(menge));
+    else if (pos.einzelCent !== undefined) gesamtCent = multipliziereCentMitMenge(centZuBigInt(pos.einzelCent), menge);
+    else if (pos.einzel !== undefined) gesamtCent = multipliziereCentMitMenge(euroZuBigIntCent(pos.einzel), menge);
     else gesamtCent = 0n;
 
     let einzelCent;
     if (pos.einzelCent !== undefined) einzelCent = centZuBigInt(pos.einzelCent);
     else if (pos.einzel !== undefined) einzelCent = euroZuBigIntCent(pos.einzel);
-    else if (Number.isInteger(menge) && menge !== 0) einzelCent = gesamtCent / BigInt(menge);
-    else einzelCent = gesamtCent;
+    else if (menge.wert !== 0n) einzelCent = teileCentDurchMenge(gesamtCent, menge);
+    else einzelCent = 0n;
 
     return {
       posNr: String(idx + 1),
       beschreibung: sauberText(pos.text ?? pos.beschreibung ?? `Position ${idx + 1}`, 300),
-      menge: sauberText(mengeStr, 20),
+      menge: sauberText(menge.text, 20),
       einheitCode: sauberText(pos.einheitCode || "C62", 10),
       einzelCent,
       gesamtCent,
@@ -210,19 +241,41 @@ function berechneSummen(rechnung, positionen) {
     steuerGruppen.set(key, gruppe);
   }
 
-  const rabattCent = rechnung.rabattCent !== undefined
+  const rohRabattCent = rechnung.rabattCent !== undefined
     ? centZuBigInt(rechnung.rabattCent)
     : (rechnung.rabattBetrag !== undefined ? euroZuBigIntCent(rechnung.rabattBetrag) : 0n);
+
+  let rabattCent = rohRabattCent;
+  // Rechnungsrabatt proportional über alle positiven Steuergruppen verteilen; keine Gruppe darf negativ werden.
+  if (rohRabattCent > 0n && steuerGruppen.size > 0) {
+    const sortiert = [...steuerGruppen.values()].sort((a, b) => (
+      b.basisCent > a.basisCent ? 1 : b.basisCent < a.basisCent ? -1 : 0
+    ));
+    const gesamtBasis = sortiert.reduce((s, g) => s + (g.basisCent > 0n ? g.basisCent : 0n), 0n);
+    rabattCent = rohRabattCent > gesamtBasis ? gesamtBasis : rohRabattCent;
+    if (gesamtBasis > 0n && rabattCent > 0n) {
+      let verteilt = 0n;
+      for (const g of sortiert) {
+        if (g.basisCent <= 0n) continue;
+        const anteil = (rabattCent * g.basisCent) / gesamtBasis;
+        const abzug = anteil > g.basisCent ? g.basisCent : anteil;
+        g.basisCent -= abzug;
+        verteilt += abzug;
+      }
+      let rest = rabattCent - verteilt;
+      for (const g of sortiert) {
+        if (rest <= 0n) break;
+        if (g.basisCent <= 0n) continue;
+        const abzug = rest > g.basisCent ? g.basisCent : rest;
+        g.basisCent -= abzug;
+        rest -= abzug;
+      }
+    }
+  }
 
   const nettoCent = rechnung.nettoCent !== undefined
     ? centZuBigInt(rechnung.nettoCent)
     : (zeilenSummeCent - rabattCent);
-
-  // Bei Rechnungsrabatt proportional auf die größte Steuergruppe anrechnen, falls keine explizite Basis vorliegt
-  if (rabattCent !== 0n && steuerGruppen.size > 0) {
-    const erste = [...steuerGruppen.values()].sort((a, b) => (b.basisCent > a.basisCent ? 1 : b.basisCent < a.basisCent ? -1 : 0))[0];
-    erste.basisCent -= rabattCent;
-  }
 
   const gruppen = [...steuerGruppen.values()].map((g) => {
     const steuerCent = berechneSteuerCentBigInt(g.basisCent, g.satzH);

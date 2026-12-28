@@ -48,6 +48,9 @@ function musterRechnung(extra = {}) {
     mandant: "Objektschutz Nord GmbH",
     anschrift: "Musterstraße 1\n20095 Hamburg",
     steuersatz: 19,
+    netto: 398,
+    steuer: 75.62,
+    brutto: 473.62,
     betreiber: {
       firma: "CENTRIC Dienstplanung",
       anschrift: "Hauptstraße 10, 10115 Berlin",
@@ -203,12 +206,54 @@ describe("W-R10: Mehrseitiges PDF & XRechnung 3.0 XML", () => {
     expect(r.xml).toContain("<cbc:AllowanceTotalAmount currencyID=\"EUR\">10.00</cbc:AllowanceTotalAmount>");
     expect(r.xml).toContain("ENTWURF / TESTRECHNUNG");
     expect(r.xml).not.toContain("\u0001");
-    expect(r.ustg14).toHaveProperty("ok");
+    expect(r.ustg14.ok).toBe(true);
 
     const stornoXml = xrechnungXmlErzeugen(musterRechnung({ art: "storno", bezug: "RE-2026-0001" }));
     expect(stornoXml.xml).toContain("<CreditNote ");
     expect(stornoXml.xml).toContain("<cbc:CreditNoteTypeCode>381</cbc:CreditNoteTypeCode>");
     expect(stornoXml.xml).toContain("<cbc:ID>RE-2026-0001</cbc:ID>");
+  });
+
+  it("rechnet gebrochene Mengen (2.5) und Menge 0 exakt in BigInt und verteilt Mehrsatz-Rabatt ohne negative Basis", () => {
+    const gebrochen = xrechnungXmlErzeugen(musterRechnung({
+      positionen: [
+        { text: "Beratungsstunden", menge: "2.5", einzelCent: 1000, steuersatz: 19 },
+        { text: "Komma-Stunden", menge: "2,5", einzelCent: 333, steuersatz: 19 },
+        { text: "Inklusivleistung", menge: "0", einzelCent: 5000, steuersatz: 19 },
+      ],
+    }));
+    // 2.5 * 1000 = 2500; 2.5 * 333 = 832.5 -> 833 (half-away-from-zero); 0 * 5000 = 0
+    expect(gebrochen.summen.zeilenSumme).toBe("33.33");
+    expect(gebrochen.summen.netto).toBe("33.33");
+    expect(gebrochen.xml).toContain("<cbc:InvoicedQuantity unitCode=\"C62\">0</cbc:InvoicedQuantity>");
+    expect(gebrochen.xml).toContain("<cbc:InvoicedQuantity unitCode=\"C62\">2.5</cbc:InvoicedQuantity>");
+
+    // Rabatt (1500 Cent) > größte einzelne Steuergruppe (1000 Cent) -> proportional auf 19% und 7%, keine negative Basis
+    const multiRabatt = xrechnungXmlErzeugen(musterRechnung({
+      rabattCent: 1500,
+      positionen: [
+        { text: "Satz 19", menge: "1", gesamtCent: 1000, steuersatz: 19 },
+        { text: "Satz 7", menge: "1", gesamtCent: 1000, steuersatz: 7 },
+      ],
+    }));
+    expect(multiRabatt.summen.netto).toBe("5.00");
+    // 250 Cent * 19% = 48 Cent, 250 Cent * 7% = 18 Cent -> 66 Cent
+    expect(multiRabatt.summen.steuer).toBe("0.66");
+    expect(multiRabatt.summen.brutto).toBe("5.66");
+    expect(multiRabatt.xml).not.toContain("<cbc:TaxableAmount currencyID=\"EUR\">-");
+
+    // Überrabatt (3000 > 2000) wird auf gesamtBasis (2000) gedeckelt -> netto 0.00
+    const ueberRabatt = xrechnungXmlErzeugen(musterRechnung({
+      rabattCent: 3000,
+      positionen: [
+        { text: "Satz 19", menge: "1", gesamtCent: 1000, steuersatz: 19 },
+        { text: "Satz 7", menge: "1", gesamtCent: 1000, steuersatz: 7 },
+      ],
+    }));
+    expect(ueberRabatt.summen.rabatt).toBe("20.00");
+    expect(ueberRabatt.summen.netto).toBe("0.00");
+    expect(ueberRabatt.summen.steuer).toBe("0.00");
+    expect(ueberRabatt.summen.brutto).toBe("0.00");
   });
 });
 
@@ -314,6 +359,40 @@ describe("W-R11: Automatisierter Rechnungsversand (fail-closed, Idempotenz, Retr
     expect(rDup).toMatchObject({ ok: false, code: "DOPPELVERSAND_BLOCKIERT", bereitsGesendet: true });
     expect(okMails).toHaveLength(1);
   });
+
+  it("bricht bei store.get()-Fehler fail-closed ab und glättet / in Mail-Anhängen (weist ../ ab)", async () => {
+    const { pdf } = rechnungPdfErzeugen(musterRechnung());
+    const defekterStore = { get: async () => { throw new Error("io-error"); }, setJSON: async () => {} };
+    let aufrufe = 0;
+    const rErr = await rechnungVersenden(defekterStore, {
+      mandantId: "mandant-nord",
+      empfaenger: "buchhaltung@kunde.example",
+      rechnungNummer: "RE-ERR-1",
+      betreff: "Rechnung RE-ERR-1",
+      pdf,
+    }, { testTransport: true, sendeMail: async () => { aufrufe += 1; return { ok: true }; } });
+    expect(rErr).toMatchObject({ ok: false, code: "ABLAGE_LESEFEHLER" });
+    expect(aufrufe).toBe(0);
+
+    const rSlash = await rechnungVersenden(store, {
+      mandantId: "mandant-nord",
+      empfaenger: "buchhaltung@kunde.example",
+      rechnungNummer: "RE/2026:10",
+      betreff: "Rechnung RE/2026:10",
+      pdf,
+      zeit: FESTER_ZEITPUNKT,
+    }, { testTransport: true, sendeMail: async (msg) => { expect(msg.anhaenge[0].dateiname.includes("/")).toBe(false); return { ok: true }; } });
+    expect(rSlash.ok).toBe(true);
+
+    const rTrav = await rechnungVersenden(store, {
+      mandantId: "mandant-nord",
+      empfaenger: "buchhaltung@kunde.example",
+      rechnungNummer: "../evil",
+      betreff: "Rechnung",
+      pdf,
+    }, { testTransport: true, sendeMail: async () => ({ ok: true }) });
+    expect(rTrav).toMatchObject({ ok: false, code: "ZIP_PFAD_UNGUELTIG" });
+  });
 });
 
 describe("W-R12: Dauerhaftes Archiv, Versionierung, Manipulationsschutz & ZIP-Export", () => {
@@ -378,18 +457,80 @@ describe("W-R12: Dauerhaftes Archiv, Versionierung, Manipulationsschutz & ZIP-Ex
     expect(zipErg.anzahlDokumente).toBe(2);
     expect(zipErg.anzahlDateien).toBe(5); // 2x PDF + 2x XML + manifest.json
     const extrahiert = leseZipUndPruefeCrc(zipErg.zip);
-    expect(extrahiert.get("2026/12/v-100_RE-2026-0001_v1.pdf").equals(Buffer.from(dok1.pdf))).toBe(true);
-    expect(extrahiert.get("2026/12/v-100_RE-2026-0001_v1.xml").toString("utf8")).toBe(xml1.xml);
-    expect(extrahiert.get("2026/12/v-100_RE-2026-0001_v2.pdf").equals(Buffer.from(dok2.pdf))).toBe(true);
+    expect(extrahiert.get(`2026/12/${a1.eintrag.dateinameBasis}.pdf`).equals(Buffer.from(dok1.pdf))).toBe(true);
+    expect(extrahiert.get(`2026/12/${a1.eintrag.dateinameBasis}.xml`).toString("utf8")).toBe(xml1.xml);
+    expect(extrahiert.get(`2026/12/${a2.eintrag.dateinameBasis}.pdf`).equals(Buffer.from(dok2.pdf))).toBe(true);
     expect(JSON.parse(extrahiert.get("manifest.json").toString("utf8")).anzahl).toBe(2);
 
-    // Manipulation erkennen (PDF-Bytes im Store geändert -> fail-closed bei Einzelabruf & ZIP)
-    const manipuliert = await store.get(a1.eintrag.archId, { type: "json" });
-    await store.setJSON(a1.eintrag.archId, { ...manipuliert, pdfBase64: Buffer.from("MANIPULIERT").toString("base64") });
-    expect(await archivEinzelLaden(store, { mandantId: "mandant-nord", archId: a1.eintrag.archId }))
-      .toMatchObject({ ok: false, code: "PRUEFSUMME_ABWEICHUNG" });
-    expect(await archivSammelZipErzeugen(store, { mandantId: "mandant-nord", jahr: "2026" }))
-      .toMatchObject({ ok: false, code: "PRUEFSUMME_ABWEICHUNG" });
+    // Manipulation erkennen (PDF-Bytes + Metadaten: istTestrechnung, aufbewahrungBis, dateinameBasis)
+    const original = await store.get(a1.eintrag.archId, { type: "json" });
+    for (const [label, patch] of [
+      ["pdfBase64", { pdfBase64: Buffer.from("MANIPULIERT").toString("base64") }],
+      ["istTestrechnung", { istTestrechnung: false }],
+      ["aufbewahrungBis", { aufbewahrungBis: "2099-12-31" }],
+      ["dateinameBasis", { dateinameBasis: "../evil" }],
+    ]) {
+      await store.setJSON(a1.eintrag.archId, { ...original, ...patch });
+      expect(await archivEinzelLaden(store, { mandantId: "mandant-nord", archId: a1.eintrag.archId }), label)
+        .toMatchObject({ ok: false, code: "PRUEFSUMME_ABWEICHUNG" });
+      expect(await archivSammelZipErzeugen(store, { mandantId: "mandant-nord", jahr: "2026" }), label)
+        .toMatchObject({ ok: false, code: "PRUEFSUMME_ABWEICHUNG" });
+    }
+    await store.setJSON(a1.eintrag.archId, original);
+  });
+
+  it("fail-closed bei Lesefehlern, Index-Schreibfehler-Rollback, Kollisionsfreiheit (: vs _) und Case-Insensitive-ZIP-Duplikat", async () => {
+    const { pdf } = rechnungPdfErzeugen(musterRechnung());
+    const geloescht = [];
+    const lesefehlerStore = {
+      get: async () => { throw new Error("corrupt-json"); },
+      setJSONWennNeu: async () => true,
+      setJSON: async () => {},
+      list: async () => ({ blobs: [] }),
+    };
+    expect(await archivAblegen(lesefehlerStore, {
+      mandantId: "mandant-nord", vertragId: "v-1", jahr: "2026", monat: "12", rechnungNummer: "RE-1", pdf,
+    })).toMatchObject({ ok: false, code: "ABLAGE_LESEFEHLER" });
+    expect(await archivEinzelLaden(lesefehlerStore, {
+      mandantId: "mandant-nord",
+      archId: (await archivAblegen(store, {
+        mandantId: "mandant-nord", vertragId: "v-1", jahr: "2026", monat: "12", rechnungNummer: "RE-OK", pdf, zeit: FESTER_ZEITPUNKT,
+      })).eintrag.archId,
+    })).toMatchObject({ ok: false, code: "ABLAGE_LESEFEHLER" });
+    await expect(archivSuchen(lesefehlerStore, { mandantId: "mandant-nord", jahr: "2026" })).rejects.toThrow();
+    expect(await archivSammelZipErzeugen(lesefehlerStore, { mandantId: "mandant-nord", jahr: "2026" }))
+      .toMatchObject({ ok: false, code: "ABLAGE_LESEFEHLER" });
+
+    // Rollback bei Fehler in setJSON(idxKey) verhindert verwaisten archId-Eintrag
+    const schreibfehlerStore = {
+      get: async () => null,
+      setJSONWennNeu: async () => true,
+      setJSON: async () => { throw new Error("disk-full"); },
+      delete: async (k) => { geloescht.push(k); },
+    };
+    expect(await archivAblegen(schreibfehlerStore, {
+      mandantId: "mandant-nord", vertragId: "v-rb", jahr: "2026", monat: "12", rechnungNummer: "RE-RB", pdf,
+    })).toMatchObject({ ok: false, code: "ARCHIV_INDEX_SCHREIBFEHLER" });
+    expect(geloescht).toHaveLength(1);
+
+    // ../ wird typisiert abgewiesen; RE:2026 und RE_2026 erhalten dank Hash-Suffix unterschiedliche Dateinamen
+    expect(await archivAblegen(store, {
+      mandantId: "mandant-nord", vertragId: "../bad", jahr: "2026", monat: "12", rechnungNummer: "RE-1", pdf,
+    })).toMatchObject({ ok: false, code: "ZIP_PFAD_UNGUELTIG" });
+    const k1 = await archivAblegen(store, {
+      mandantId: "mandant-nord", vertragId: "v-col", jahr: "2026", monat: "12", rechnungNummer: "RE:2026", pdf, zeit: FESTER_ZEITPUNKT,
+    });
+    const k2 = await archivAblegen(store, {
+      mandantId: "mandant-nord", vertragId: "v-col", jahr: "2026", monat: "12", rechnungNummer: "RE_2026", pdf, zeit: FESTER_ZEITPUNKT,
+    });
+    expect(k1.ok && k2.ok).toBe(true);
+    expect(k1.eintrag.dateinameBasis).not.toBe(k2.eintrag.dateinameBasis);
+
+    // Case-insensitive Duplikat im ZIP
+    expect(() => zipErstellen([
+      { name: "2026/12/RE-1.pdf", daten: "1" },
+      { name: "2026/12/re-1.pdf", daten: "2" },
+    ])).toThrow(/ZIP_DUPLIKAT/);
   });
 
   it("blockiert Zip-Slip-Pfade in zipDateinameBereinigen und zipErstellen", () => {

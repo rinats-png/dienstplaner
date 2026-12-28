@@ -86,6 +86,23 @@ export function zipDateinameBereinigen(roh) {
   return ergebnis;
 }
 
+const ZIP32_MAX_EINTRAEGE = 0xffff;
+const ZIP32_MAX_UINT32 = 0xffffffff;
+
+function sichereAnhangDateiname(basis, endung) {
+  if (typeof basis !== "string" || !basis.trim()) return { ok: false, fehler: "Dateiname leer." };
+  if (basis.includes("\0") || basis.includes("..") || STEUERZEICHEN_RE.test(basis) || /^[A-Za-z]:/.test(basis)) {
+    return { ok: false, fehler: "Dateiname enthält unzulässige Pfadzeichen." };
+  }
+  try {
+    const flach = basis.replace(/[\\/]+/g, "_");
+    const name = zipDateinameBereinigen(`${flach}.${endung}`);
+    return name.includes("/") ? { ok: false, fehler: "Pfadtrenner im Anhangnamen unzulässig." } : { ok: true, name };
+  } catch {
+    return { ok: false, fehler: "Dateiname ungültig." };
+  }
+}
+
 /**
  * Erzeugt ein standardkonformes PKZIP-Archiv (STORE/DEFLATE + CRC-32) ohne Fremdbibliotheken.
  * Fester DOS-Zeitstempel (1980-01-01) sorgt für deterministischen Output ohne Uhrzugriff.
@@ -95,6 +112,9 @@ export function zipDateinameBereinigen(roh) {
  */
 export function zipErstellen(eintraege, { komprimieren = true } = {}) {
   if (!Array.isArray(eintraege)) throw new Error("ZIP_EINGABE_UNGUELTIG: Array erwartet.");
+  if (eintraege.length > ZIP32_MAX_EINTRAEGE) {
+    throw new Error("ZIP_LIMIT_UEBERSCHRITTEN: Mehr als 65535 Einträge erfordern ZIP64.");
+  }
   const gesehen = new Set();
   const lokalTeile = [];
   const zentralTeile = [];
@@ -103,12 +123,16 @@ export function zipErstellen(eintraege, { komprimieren = true } = {}) {
   for (const e of eintraege) {
     if (!istObj(e)) throw new Error("ZIP_EINGABE_UNGUELTIG: Eintrag muss ein Objekt sein.");
     const name = zipDateinameBereinigen(e.name);
-    if (gesehen.has(name)) throw new Error(`ZIP_DUPLIKAT: Doppelter Eintrag ${name}.`);
-    gesehen.add(name);
+    const nameSchluessel = name.toLowerCase();
+    if (gesehen.has(nameSchluessel)) throw new Error(`ZIP_DUPLIKAT: Doppelter Eintrag ${name}.`);
+    gesehen.add(nameSchluessel);
     const nameBuf = Buffer.from(name, "utf8");
     const rohBuf = Buffer.isBuffer(e.daten)
       ? e.daten
       : (e.daten instanceof Uint8Array ? Buffer.from(e.daten) : Buffer.from(String(e.daten ?? ""), "utf8"));
+    if (rohBuf.length > ZIP32_MAX_UINT32) {
+      throw new Error("ZIP_LIMIT_UEBERSCHRITTEN: Dateigröße überschreitet ZIP32-Grenze.");
+    }
     const pruefsumme = crc32(rohBuf);
     let methode = 0;
     let payload = rohBuf;
@@ -118,6 +142,9 @@ export function zipErstellen(eintraege, { komprimieren = true } = {}) {
         methode = 8;
         payload = def;
       }
+    }
+    if (payload.length > ZIP32_MAX_UINT32 || offset > ZIP32_MAX_UINT32) {
+      throw new Error("ZIP_LIMIT_UEBERSCHRITTEN: Offset oder Nutzlast überschreitet ZIP32-Grenze.");
     }
 
     const lfh = Buffer.alloc(30);
@@ -155,9 +182,15 @@ export function zipErstellen(eintraege, { komprimieren = true } = {}) {
     zentralTeile.push(cdh, nameBuf);
 
     offset += lfh.length + nameBuf.length + payload.length;
+    if (offset > ZIP32_MAX_UINT32) {
+      throw new Error("ZIP_LIMIT_UEBERSCHRITTEN: Archivgröße überschreitet ZIP32-Grenze.");
+    }
   }
 
   const zentralBuf = Buffer.concat(zentralTeile);
+  if (zentralBuf.length > ZIP32_MAX_UINT32 || (offset + zentralBuf.length + 22) > ZIP32_MAX_UINT32) {
+    throw new Error("ZIP_LIMIT_UEBERSCHRITTEN: Zentralverzeichnis überschreitet ZIP32-Grenze.");
+  }
   const eocd = Buffer.alloc(22);
   eocd.writeUInt32LE(0x06054b50, 0);
   eocd.writeUInt16LE(0, 4);
@@ -254,10 +287,14 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
     }
   }
 
+  const pdfAnhangName = sichereAnhangDateiname(`${rechnungNummer}_v${version}`, "pdf");
+  if (!pdfAnhangName.ok) {
+    return { ok: false, code: "ZIP_PFAD_UNGUELTIG", fehler: pdfAnhangName.fehler };
+  }
   const pdfBuf = Buffer.from(a.pdf);
   const anhaenge = [
     {
-      dateiname: zipDateinameBereinigen(`${rechnungNummer}_v${version}.pdf`),
+      dateiname: pdfAnhangName.name,
       contentType: "application/pdf",
       datenBase64: pdfBuf.toString("base64"),
       sha256: sha256Hex(pdfBuf),
@@ -268,8 +305,12 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
       ? a.xml
       : (a.xml instanceof Uint8Array ? Buffer.from(a.xml) : Buffer.from(String(a.xml), "utf8"));
     if (xmlBuf.byteLength > 0) {
+      const xmlAnhangName = sichereAnhangDateiname(`${rechnungNummer}_v${version}`, "xml");
+      if (!xmlAnhangName.ok) {
+        return { ok: false, code: "ZIP_PFAD_UNGUELTIG", fehler: xmlAnhangName.fehler };
+      }
       anhaenge.push({
-        dateiname: zipDateinameBereinigen(`${rechnungNummer}_v${version}.xml`),
+        dateiname: xmlAnhangName.name,
         contentType: "application/xml",
         datenBase64: xmlBuf.toString("base64"),
         sha256: sha256Hex(xmlBuf),
@@ -281,7 +322,15 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
   const key = versandSchluessel(mandantId, idempotenzKey);
 
   return unterRaumsperre(`@rechvers:${kurzHash(mandantId)}`, async () => {
-    const bisher = await store.get(key, { type: "json" }).catch(() => null);
+    let bisher;
+    try {
+      bisher = await store.get(key, { type: "json" });
+    } catch {
+      return { ok: false, code: "ABLAGE_LESEFEHLER", idempotenzKey, fehler: "Versandprotokoll konnte nicht gelesen werden (fail-closed)." };
+    }
+    if (bisher !== null && !istObj(bisher)) {
+      return { ok: false, code: "ABLAGE_LESEFEHLER", idempotenzKey, fehler: "Versandprotokoll ist beschädigt (fail-closed)." };
+    }
     if (istObj(bisher) && bisher.status === "gesendet") {
       return {
         ok: false,
@@ -358,8 +407,37 @@ const archivIndexKey = (mandantId, jahr) => `recharchidx:${kurzHash(mandantId)}:
 const archivDokKey = (mandantId, jahr, monat, rechnungNummer, version) =>
   `recharch:${kurzHash(mandantId)}:${jahr}:${monat}:${kurzHash(rechnungNummer)}:v${version}`;
 
-const eintragPruefsumme = ({ archId, mandantId, vertragId, jahr, monat, rechnungNummer, version, pdfSha256, xmlSha256 }) =>
-  sha256Hex(JSON.stringify({ archId, mandantId, vertragId, jahr, monat, rechnungNummer, version, pdfSha256, xmlSha256: xmlSha256 || null }));
+const eintragPruefsumme = ({
+  archId,
+  mandantId,
+  vertragId,
+  jahr,
+  monat,
+  rechnungNummer,
+  version,
+  art,
+  istTestrechnung,
+  dateinameBasis,
+  erstellt,
+  aufbewahrungBis,
+  pdfSha256,
+  xmlSha256,
+}) => sha256Hex(JSON.stringify({
+  archId,
+  mandantId,
+  vertragId,
+  jahr,
+  monat,
+  rechnungNummer,
+  version,
+  art,
+  istTestrechnung,
+  dateinameBasis,
+  erstellt: erstellt ?? null,
+  aufbewahrungBis,
+  pdfSha256,
+  xmlSha256: xmlSha256 || null,
+}));
 
 /**
  * Legt ein unveränderliches Rechnungsdokument (PDF + optionales XML) im
@@ -409,14 +487,31 @@ export async function archivAblegen(store, eingabe) {
 
   return unterRaumsperre(`@recharch:${kurzHash(mandantId)}`, async () => {
     const idxKey = archivIndexKey(mandantId, jahr);
-    const indexAlt = await store.get(idxKey, { type: "json" }).catch(() => null);
-    const liste = Array.isArray(indexAlt) ? indexAlt : [];
+    let indexAlt;
+    try {
+      indexAlt = await store.get(idxKey, { type: "json" });
+    } catch {
+      return { ok: false, code: "ABLAGE_LESEFEHLER", fehler: "Archivindex konnte nicht gelesen werden (fail-closed)." };
+    }
+    if (indexAlt !== null && !Array.isArray(indexAlt)) {
+      return { ok: false, code: "ABLAGE_LESEFEHLER", fehler: "Archivindex ist beschädigt (fail-closed)." };
+    }
+    const liste = indexAlt || [];
     const maxVersion = liste
       .filter((x) => istObj(x) && x.rechnungNummer === rechnungNummer && x.monat === monat)
       .reduce((m, x) => Math.max(m, Number.isInteger(x.version) ? x.version : 0), 0);
     const version = maxVersion + 1;
     const archId = archivDokKey(mandantId, jahr, monat, rechnungNummer, version);
-    const dateinameBasis = zipDateinameBereinigen(`${vertragId}_${rechnungNummer}_v${version}`);
+    const basisHash = kurzHash(`${vertragId}|${rechnungNummer}`).slice(0, 8);
+    let dateinameBasis;
+    try {
+      dateinameBasis = zipDateinameBereinigen(`${vertragId}_${rechnungNummer}_${basisHash}_v${version}`);
+    } catch {
+      return { ok: false, code: "ZIP_PFAD_UNGUELTIG", fehler: "vertragId oder rechnungNummer enthält unzulässige Pfadzeichen." };
+    }
+    if (dateinameBasis.includes("/")) {
+      return { ok: false, code: "ZIP_PFAD_UNGUELTIG", fehler: "Pfadtrenner in vertragId oder rechnungNummer sind unzulässig." };
+    }
     const eintragSha256 = eintragPruefsumme({
       archId,
       mandantId,
@@ -425,6 +520,11 @@ export async function archivAblegen(store, eingabe) {
       monat,
       rechnungNummer,
       version,
+      art,
+      istTestrechnung,
+      dateinameBasis,
+      erstellt: zeit,
+      aufbewahrungBis,
       pdfSha256,
       xmlSha256,
     });
@@ -473,7 +573,14 @@ export async function archivAblegen(store, eingabe) {
       xmlBytes: xmlSha256 ? xmlBuf.byteLength : 0,
       eintragSha256,
     };
-    await store.setJSON(idxKey, [...liste, meta]);
+    try {
+      await store.setJSON(idxKey, [...liste, meta]);
+    } catch {
+      if (typeof store.delete === "function") {
+        await store.delete(archId).catch(() => {});
+      }
+      return { ok: false, code: "ARCHIV_INDEX_SCHREIBFEHLER", fehler: "Archivindex konnte nicht aktualisiert werden." };
+    }
     return { ok: true, eintrag: meta };
   });
 }
@@ -497,13 +604,15 @@ export async function archivSuchen(store, filter = {}) {
   /** @type {any[]} */
   let treffer = [];
   if (jahrFilter) {
-    const d = await store.get(archivIndexKey(mandantId, jahrFilter), { type: "json" }).catch(() => null);
-    if (Array.isArray(d)) treffer = d;
+    const d = await store.get(archivIndexKey(mandantId, jahrFilter), { type: "json" });
+    if (d !== null && !Array.isArray(d)) throw new Error("ABLAGE_LESEFEHLER: Archivindex beschädigt.");
+    if (d) treffer = d;
   } else {
     const { blobs } = await store.list({ prefix: praefix });
     for (const b of blobs) {
-      const d = await store.get(b.key, { type: "json" }).catch(() => null);
-      if (Array.isArray(d)) treffer.push(...d);
+      const d = await store.get(b.key, { type: "json" });
+      if (d !== null && !Array.isArray(d)) throw new Error("ABLAGE_LESEFEHLER: Archivindex beschädigt.");
+      if (d) treffer.push(...d);
     }
   }
 
@@ -549,8 +658,14 @@ export async function archivEinzelLaden(store, eingabe) {
     return { ok: false, code: "MANDANT_ABWEICHUNG", fehler: "Zugriff auf fremdes Archivdokument abgewiesen." };
   }
 
-  const dok = await store.get(archId, { type: "json" }).catch(() => null);
-  if (!istObj(dok)) return { ok: false, code: "NICHT_GEFUNDEN", fehler: "Archivdokument nicht gefunden." };
+  let dok;
+  try {
+    dok = await store.get(archId, { type: "json" });
+  } catch {
+    return { ok: false, code: "ABLAGE_LESEFEHLER", fehler: "Archivdokument konnte nicht gelesen werden (fail-closed)." };
+  }
+  if (dok === null) return { ok: false, code: "NICHT_GEFUNDEN", fehler: "Archivdokument nicht gefunden." };
+  if (!istObj(dok)) return { ok: false, code: "ABLAGE_LESEFEHLER", fehler: "Archivdokument ist beschädigt (fail-closed)." };
   if (dok.mandantId !== mandantId) {
     return { ok: false, code: "MANDANT_ABWEICHUNG", fehler: "Zugriff auf fremdes Archivdokument abgewiesen." };
   }
@@ -605,7 +720,12 @@ export async function archivEinzelLaden(store, eingabe) {
  * @param {{ mandantId: string, vertragId?: string, jahr?: string | number, monat?: string | number, rechnungNummer?: string, nurAktuellste?: boolean }} filter
  */
 export async function archivSammelZipErzeugen(store, filter = {}) {
-  const treffer = await archivSuchen(store, filter);
+  let treffer;
+  try {
+    treffer = await archivSuchen(store, filter);
+  } catch {
+    return { ok: false, code: "ABLAGE_LESEFEHLER", fehler: "Archivindex konnte nicht gelesen werden (fail-closed)." };
+  }
   if (!treffer.length) {
     return { ok: false, code: "KEINE_DOKUMENTE", fehler: "Keine passenden Archivdokumente gefunden." };
   }
@@ -616,17 +736,40 @@ export async function archivSammelZipErzeugen(store, filter = {}) {
     if (!geladen.ok) {
       return { ok: false, code: geladen.code, archId: t.archId, fehler: geladen.fehler };
     }
-    const pdfName = zipDateinameBereinigen(`${t.jahr}/${t.monat}/${t.dateinameBasis}.pdf`);
+    let pdfName;
+    let basisSauber;
+    try {
+      basisSauber = zipDateinameBereinigen(geladen.metadaten.dateinameBasis);
+      if (basisSauber.includes("/")) throw new Error("ZIP_PFAD_UNGUELTIG");
+      pdfName = zipDateinameBereinigen(`${geladen.metadaten.jahr}/${geladen.metadaten.monat}/${basisSauber}.pdf`);
+    } catch {
+      return { ok: false, code: "ZIP_PFAD_UNGUELTIG", archId: t.archId, fehler: "Ungültiger Archivdateiname." };
+    }
     zipEintraege.push({ name: pdfName, daten: geladen.pdf });
     let xmlName = null;
     if (geladen.xml !== null) {
-      xmlName = zipDateinameBereinigen(`${t.jahr}/${t.monat}/${t.dateinameBasis}.xml`);
+      try {
+        xmlName = zipDateinameBereinigen(`${geladen.metadaten.jahr}/${geladen.metadaten.monat}/${basisSauber}.xml`);
+      } catch {
+        return { ok: false, code: "ZIP_PFAD_UNGUELTIG", archId: t.archId, fehler: "Ungültiger Archivdateiname." };
+      }
       zipEintraege.push({ name: xmlName, daten: Buffer.from(geladen.xml, "utf8") });
     }
     manifest.push({ ...geladen.metadaten, pdfDatei: pdfName, ...(xmlName ? { xmlDatei: xmlName } : {}) });
   }
   zipEintraege.push({ name: "manifest.json", daten: Buffer.from(JSON.stringify({ mandantId: filter.mandantId, anzahl: manifest.length, eintraege: manifest }, null, 2), "utf8") });
-  const zip = zipErstellen(zipEintraege);
+  let zip;
+  try {
+    zip = zipErstellen(zipEintraege);
+  } catch (err) {
+    const msg = String((err && err.message) || "");
+    const code = msg.startsWith("ZIP_LIMIT_UEBERSCHRITTEN")
+      ? "ZIP_LIMIT_UEBERSCHRITTEN"
+      : msg.startsWith("ZIP_DUPLIKAT")
+        ? "ZIP_DUPLIKAT"
+        : "ZIP_PFAD_UNGUELTIG";
+    return { ok: false, code, fehler: "ZIP-Erstellung fehlgeschlagen." };
+  }
   return {
     ok: true,
     zip,
