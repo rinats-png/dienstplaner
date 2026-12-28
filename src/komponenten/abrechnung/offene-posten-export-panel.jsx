@@ -22,12 +22,12 @@ export const EXPORT_ARTEN = Object.freeze([
   { id: "rechnungsjournal", label: "Rechnungsjournal" },
   { id: "zahlungsjournal", label: "Zahlungsjournal" },
   { id: "offene_posten", label: "Offene Posten" },
-  { id: "monats_jahresauswertung", label: "Monats-/Jahresauswertung" },
+  { id: "monatsauswertung", label: "Monats-/Jahresauswertung" },
 ]);
 
 export const EXPORT_FORMATE = Object.freeze([
-  { id: "csv-bom", label: "UTF-8-BOM CSV", endung: "csv" },
-  { id: "datev-extf", label: "DATEV EXTF CSV", endung: "csv" },
+  { id: "csv", label: "UTF-8-BOM CSV", endung: "csv" },
+  { id: "datev_extf", label: "DATEV EXTF CSV", endung: "csv" },
   { id: "xlsx", label: "XLSX", endung: "xlsx" },
   { id: "zip", label: "ZIP-Bündel", endung: "zip" },
 ]);
@@ -66,6 +66,41 @@ function dateinameSicher(wert, rueckfall) {
 function euroText(wert) {
   const n = Number(wert);
   return euroFormat(Number.isFinite(n) ? n : 0);
+}
+
+function postenAusApiNormalisieren(payload, sperren) {
+  if (!payload || typeof payload !== "object") return standardDaten();
+  if (Array.isArray(payload.offenePosten)) return payload;
+  const posten = Array.isArray(payload.posten) ? payload.posten : [];
+  const offenePosten = posten.map((p) => ({
+    id: p.rechnungId || p.id || "",
+    rechnungsNummer: p.rechnungsNummer || p.rechnungId || p.id || "",
+    kunde: p.mandantId || p.kunde || "—",
+    faelligAm: p.faelligAm || "—",
+    ueberfaelligTage: Number(p.tageUeberfaellig) || 0,
+    offenEuro: Number.isFinite(Number(p.offenerSaldoCent)) ? Number(p.offenerSaldoCent) / 100 : 0,
+    mahnstufe: p.naechsteMahnstufe && p.naechsteMahnstufe.schluessel ? p.naechsteMahnstufe.schluessel : "keine",
+    mahngebuehrEuro: Number.isFinite(Number(p.mahngebuehrCent)) ? Number(p.mahngebuehrCent) / 100 : 0,
+  }));
+  return {
+    alterung: [...ALTERUNG_STANDARD],
+    offenePosten,
+    rechnungenAuswahl: offenePosten,
+    schalter: { ...ABRECHNUNG_SCHALTER_STANDARD, ...(sperren && typeof sperren === "object" ? sperren : {}) },
+  };
+}
+
+function exportBlobAusPayload(payload) {
+  if (payload && payload.kodierung === "base64" && typeof payload.inhaltBase64 === "string") {
+    const bin = atob(payload.inhaltBase64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: payload.mime || "application/octet-stream" });
+  }
+  if (payload && payload.kodierung === "utf8" && typeof payload.inhalt === "string") {
+    return new Blob([payload.inhalt], { type: payload.mime || "text/plain; charset=utf-8" });
+  }
+  return null;
 }
 
 function standardDaten() {
@@ -116,7 +151,7 @@ export function OffenePostenExportPanel({
     setLadeStatus("laedt");
     setFehler(null);
     try {
-      const res = await fetch(`${basisPfad}/offene-posten`, {
+      const res = await fetch(`${basisPfad}/mahnwesen`, {
         headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
       });
@@ -124,7 +159,8 @@ export function OffenePostenExportPanel({
       if (!res.ok || !json || json.ok === false) {
         throw new Error((json && json.fehler) || "Offene Posten konnten nicht geladen werden.");
       }
-      setDaten(json);
+      const payload = json.daten && typeof json.daten === "object" ? json.daten : json;
+      setDaten(postenAusApiNormalisieren(payload, json.sperren));
       setLadeStatus("geladen");
     } catch (e) {
       setLadeStatus("fehler");
@@ -159,15 +195,16 @@ export function OffenePostenExportPanel({
     setFehler(null);
     setMeldung(null);
     try {
-      const res = await fetch(`${basisPfad}/korrektur`, {
+      const res = await fetch(`${basisPfad}/korrekturen`, {
         method: "POST",
         headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
         body: JSON.stringify({
+          aktion: korrekturArt,
           art: korrekturArt,
-          originalRechnungId: korrekturRechnungId,
-          betragEuro: betragNum,
-          begruendung: korrekturGrund.trim(),
+          rechnungId: korrekturRechnungId,
+          ...(betragNum !== undefined ? { betragBruttoCent: Math.round(betragNum * 100) } : {}),
+          grund: korrekturGrund.trim(),
           zweifaktorCode: zweifaktorCode.trim() || undefined,
         }),
       });
@@ -216,16 +253,32 @@ export function OffenePostenExportPanel({
         headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
       });
+      const contentType = res.headers && typeof res.headers.get === "function"
+        ? (res.headers.get("content-type") || "")
+        : "";
       if (!res.ok) {
         const json = await res.json().catch(() => null);
         throw new Error((json && json.fehler) || "Export konnte nicht erstellt werden.");
       }
       if (typeof URL === "undefined" || typeof document === "undefined") return;
-      const blob = await res.blob();
+      let blob;
+      let dateiname = `${art}-${jahrText || "alle"}.${formatObj.endung}`;
+      if (contentType.includes("application/json")) {
+        const json = await res.json().catch(() => null);
+        if (!json || json.ok === false) {
+          throw new Error((json && json.fehler) || "Export konnte nicht erstellt werden.");
+        }
+        const payload = json.daten && typeof json.daten === "object" ? json.daten : json;
+        blob = exportBlobAusPayload(payload);
+        if (!blob) throw new Error("Exportdaten konnten nicht gelesen werden.");
+        if (typeof payload.dateiname === "string" && payload.dateiname) dateiname = payload.dateiname;
+      } else {
+        blob = await res.blob();
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = dateinameSicher(`${art}-${jahrText || "alle"}.${formatObj.endung}`, `export.${formatObj.endung}`);
+      a.download = dateinameSicher(dateiname, `export.${formatObj.endung}`);
       document.body.appendChild(a);
       a.click();
       a.remove();

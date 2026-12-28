@@ -107,28 +107,40 @@ function istObjekt(x) {
   return !!x && typeof x === "object" && !Array.isArray(x);
 }
 
+function centZuEuroOptional(wert) {
+  if (wert === null || wert === undefined || wert === "") return null;
+  const n = Number(wert);
+  return Number.isFinite(n) ? n / 100 : null;
+}
+
 function normalisiereDaten(eingang) {
-  const d = istObjekt(eingang) ? eingang : {};
+  const roh = istObjekt(eingang) ? eingang : {};
+  const d = istObjekt(roh.daten) ? { ...roh.daten, sperren: roh.sperren ?? roh.daten.sperren } : roh;
   const prognose = istObjekt(d.prognose) ? d.prognose : {};
+  const vertragsprognose = istObjekt(d.vertragsprognose) ? d.vertragsprognose : {};
   const fakturiert = istObjekt(d.fakturiert) ? d.fakturiert : {};
   const zahlung = istObjekt(d.zahlungseingang) ? d.zahlungseingang : {};
+  const forderungen = istObjekt(d.forderungen) ? d.forderungen : {};
   const vertraege = istObjekt(d.vertraege) ? d.vertraege : {};
   const sperrenRoh = istObjekt(d.sperren) ? d.sperren : {};
+  const zeitraumAusGrenzen = (typeof d.zeitraumVon === "string" && typeof d.zeitraumBis === "string" && d.zeitraumVon && d.zeitraumBis)
+    ? `${d.zeitraumVon} bis ${d.zeitraumBis}`
+    : "";
   return {
     prognose: {
-      mrr: prognose.mrr ?? d.mrr ?? null,
-      arr: prognose.arr ?? d.arr ?? null,
-      umsatzPrognose: prognose.umsatzPrognose ?? d.umsatzPrognose ?? null,
+      mrr: prognose.mrr ?? d.mrr ?? centZuEuroOptional(vertragsprognose.mrrCent),
+      arr: prognose.arr ?? d.arr ?? centZuEuroOptional(vertragsprognose.arrCent),
+      umsatzPrognose: prognose.umsatzPrognose ?? d.umsatzPrognose ?? centZuEuroOptional(vertragsprognose.prognose12MonateCent),
     },
     fakturiert: {
-      fakturierterUmsatz: fakturiert.fakturierterUmsatz ?? d.fakturierterUmsatz ?? null,
+      fakturierterUmsatz: fakturiert.fakturierterUmsatz ?? d.fakturierterUmsatz ?? centZuEuroOptional(fakturiert.fakturiertNettoCent),
       umsatzEntwicklung: fakturiert.umsatzEntwicklung ?? d.umsatzEntwicklung ?? null,
     },
     zahlungseingang: {
-      eingegangeneZahlungen: zahlung.eingegangeneZahlungen ?? d.eingegangeneZahlungen ?? null,
-      offeneForderungen: zahlung.offeneForderungen ?? d.offeneForderungen ?? null,
+      eingegangeneZahlungen: zahlung.eingegangeneZahlungen ?? d.eingegangeneZahlungen ?? centZuEuroOptional(zahlung.eingegangenCent),
+      offeneForderungen: zahlung.offeneForderungen ?? d.offeneForderungen ?? centZuEuroOptional(forderungen.offenCent),
       offeneForderungenAnzahl: zahlung.offeneForderungenAnzahl ?? d.offeneForderungenAnzahl ?? null,
-      ueberfaelligeForderungen: zahlung.ueberfaelligeForderungen ?? d.ueberfaelligeForderungen ?? null,
+      ueberfaelligeForderungen: zahlung.ueberfaelligeForderungen ?? d.ueberfaelligeForderungen ?? centZuEuroOptional(forderungen.ueberfaelligCent),
       ueberfaelligeForderungenAnzahl: zahlung.ueberfaelligeForderungenAnzahl ?? d.ueberfaelligeForderungenAnzahl ?? null,
       fehlgeschlageneAbbuchungen: zahlung.fehlgeschlageneAbbuchungen ?? d.fehlgeschlageneAbbuchungen ?? null,
       fehlgeschlageneAbbuchungenAnzahl: zahlung.fehlgeschlageneAbbuchungenAnzahl ?? d.fehlgeschlageneAbbuchungenAnzahl ?? null,
@@ -142,7 +154,7 @@ function normalisiereDaten(eingang) {
     },
     pilotListe: Array.isArray(d.pilotListe) ? d.pilotListe.filter(istObjekt) : [],
     handlungenListe: Array.isArray(d.handlungenListe) ? d.handlungenListe.filter(istObjekt) : [],
-    zeitraum: typeof d.zeitraum === "string" && d.zeitraum.trim() ? d.zeitraum.trim() : "",
+    zeitraum: typeof d.zeitraum === "string" && d.zeitraum.trim() ? d.zeitraum.trim() : zeitraumAusGrenzen,
     sperren: sperrenNormalisieren(sperrenRoh),
   };
 }
@@ -186,7 +198,7 @@ export function AbrechnungDashboard({
     setLadeStatus("laedt");
     setFehler(null);
     try {
-      const res = await fetch(`${effApiBase}/dashboard`, {
+      const res = await fetch(`${effApiBase}/uebersicht`, {
         headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
       });

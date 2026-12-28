@@ -907,6 +907,37 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         const code = typeof einzel.code === "string" ? einzel.code : "ARCHIV_FEHLER";
         return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: einzel.fehler || "Archivdokument nicht lesbar." };
       }
+      if (query.format === "pdf") {
+        const pdfBuf = Buffer.from(einzel.pdf);
+        return {
+          ok: true,
+          daten: {
+            metadaten: einzel.metadaten,
+            dateiname: `${einzel.metadaten.dateinameBasis}.pdf`,
+            mime: "application/pdf",
+            kodierung: "base64",
+            inhaltBase64: pdfBuf.toString("base64"),
+            bytes: pdfBuf.byteLength,
+          },
+        };
+      }
+      if (query.format === "xrechnung") {
+        if (einzel.xml === null) {
+          return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Kein XRechnung-XML für dieses Dokument archiviert." };
+        }
+        const xmlBuf = Buffer.from(einzel.xml, "utf8");
+        return {
+          ok: true,
+          daten: {
+            metadaten: einzel.metadaten,
+            dateiname: `${einzel.metadaten.dateinameBasis}.xml`,
+            mime: "application/xml; charset=utf-8",
+            kodierung: "base64",
+            inhaltBase64: xmlBuf.toString("base64"),
+            bytes: xmlBuf.byteLength,
+          },
+        };
+      }
       return {
         ok: true,
         daten: {
@@ -1008,11 +1039,16 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     return { ok: true, daten: { eintraege: zustand.korrekturBelege } };
   },
 
-  async korrekturFn({ store, aktion, daten, sitzung, jetztIso }) {
+  async korrekturFn({ store, aktion, daten, sitzung, vorgangId, jetztIso }) {
     const zuErg = await zustandAusStore(store);
     if (!zuErg.ok) return zuErg;
+    const zielRechnung = zuErg.zustand.rechnungen.find((x) => x.id === String(daten.rechnungId || ""));
     const eingabe = {
       ...daten,
+      mandantId: daten.mandantId || (zielRechnung ? zielRechnung.mandantId : undefined),
+      waehrung: daten.waehrung || (zielRechnung ? zielRechnung.waehrung : undefined),
+      ereignisId: daten.ereignisId || vorgangId,
+      korrekturNummer: daten.korrekturNummer || `KB-${vorgangId}`,
       datum: typeof daten.datum === "string" ? daten.datum : heuteAusIso(jetztIso),
       urheber: sitzung.akteur,
     };

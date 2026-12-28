@@ -87,6 +87,15 @@ export function tageBisFrist(stichtag, zielDatum) {
   return Math.round((zielMs - startMs) / 86_400_000);
 }
 
+function bytesZuBase64(bytes) {
+  let binaer = "";
+  const schritt = 0x8000;
+  for (let i = 0; i < bytes.length; i += schritt) {
+    binaer += String.fromCharCode(...bytes.subarray(i, i + schritt));
+  }
+  return btoa(binaer);
+}
+
 /** Validiert eine ausgewählte Excel-/CSV-Importdatei fail-closed. */
 export function excelImportDateiPruefen(datei, maxBytes = EXCEL_IMPORT_MAX_BYTES) {
   if (!datei || typeof datei !== "object") {
@@ -234,27 +243,30 @@ export function KundenVertraegePanel({
     setFehler(null);
     setMeldung(null);
     try {
-      const form = new FormData();
-      form.append("datei", dateiObj);
-      form.append("dryRun", "true");
-      const kopfRoh = sitzungsKopf(headersRef.current);
-      const kopfMultipart = Object.fromEntries(
-        Object.entries(kopfRoh).filter(([k]) => k.toLowerCase() !== "content-type"),
-      );
-      const res = await fetch(`${effApiBase}/excel-import/preview`, {
+      const puffer = typeof dateiObj.arrayBuffer === "function" ? new Uint8Array(await dateiObj.arrayBuffer()) : null;
+      if (!puffer || puffer.byteLength === 0) {
+        throw new Error("Die ausgewählte Datei konnte nicht gelesen werden.");
+      }
+      const res = await fetch(`${effApiBase}/excel-import`, {
         method: "POST",
-        headers: kopfMultipart,
+        headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
-        body: form,
+        body: JSON.stringify({
+          aktion: "vorschau",
+          modus: "vorschau",
+          dateiname: dateiObj.name,
+          xlsxBase64: bytesZuBase64(puffer),
+        }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json || json.ok === false) {
         dateiStatusLeeren();
         throw new Error((json && json.fehler) || "Trockenlauf-Vorschau fehlgeschlagen.");
       }
-      setVorschauId(typeof json.vorschauId === "string" && json.vorschauId.trim() ? json.vorschauId.trim() : "");
-      setVorschau(Array.isArray(json.vorschau) ? json.vorschau.filter(istObjekt) : []);
-      setDuplikate(Array.isArray(json.duplikate) ? json.duplikate.filter(istObjekt) : []);
+      const payload = istObjekt(json.daten) ? json.daten : json;
+      setVorschauId(typeof payload.vorschauId === "string" && payload.vorschauId.trim() ? payload.vorschauId.trim() : "");
+      setVorschau(Array.isArray(payload.vorschau) ? payload.vorschau.filter(istObjekt) : []);
+      setDuplikate(Array.isArray(payload.duplikate) ? payload.duplikate.filter(istObjekt) : (Array.isArray(payload.dubletten) ? payload.dubletten.filter(istObjekt) : []));
       setMeldung("Trockenlauf-Vorschau erstellt. Es wurden keine Verträge oder Rechnungen geändert.");
     } catch (e) {
       dateiStatusLeeren();
@@ -279,14 +291,16 @@ export function KundenVertraegePanel({
     setFehler(null);
     setMeldung(null);
     try {
-      const res = await fetch(`${effApiBase}/excel-import/confirm`, {
+      const res = await fetch(`${effApiBase}/excel-import`, {
         method: "POST",
         headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
         body: JSON.stringify({
+          aktion: "uebernehmen",
+          modus: "vorschau",
           ...(dateiName ? { dateiname: dateiName } : {}),
           ...(vorschauId ? { vorschauId } : {}),
-          dryRun: false,
+          vorschauBestaetigt: true,
           zweifaktorCode: zweifaktorCode.trim(),
         }),
       });

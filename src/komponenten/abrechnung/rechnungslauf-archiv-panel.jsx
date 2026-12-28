@@ -81,6 +81,19 @@ function euroText(wert) {
   return euroFormat(Number.isFinite(n) ? n : 0);
 }
 
+function antwortZuBlob(payload, jsonRes) {
+  if (payload && payload.kodierung === "base64" && typeof payload.inhaltBase64 === "string") {
+    const bin = atob(payload.inhaltBase64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: payload.mime || "application/octet-stream" });
+  }
+  if (payload && payload.kodierung === "utf8" && typeof payload.inhalt === "string") {
+    return new Blob([payload.inhalt], { type: payload.mime || "text/plain; charset=utf-8" });
+  }
+  return jsonRes.blob();
+}
+
 function standardDaten() {
   return {
     aktiverLauf: null,
@@ -134,15 +147,38 @@ export function RechnungslaufArchivPanel({
     setLadeStatus("laedt");
     setFehler(null);
     try {
-      const res = await fetch(`${basisPfad}/uebersicht`, {
-        headers: sitzungsKopf(headersRef.current),
-        credentials: "same-origin",
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json || json.ok === false) {
-        throw new Error((json && json.fehler) || "Rechnungsläufe und Archiv konnten nicht geladen werden.");
+      const kopf = sitzungsKopf(headersRef.current);
+      const [laufRes, ausnRes, dokRes] = await Promise.all([
+        fetch(`${basisPfad}/rechnungslauf`, { headers: kopf, credentials: "same-origin" }),
+        fetch(`${basisPfad}/ausnahmen`, { headers: kopf, credentials: "same-origin" }),
+        fetch(`${basisPfad}/dokumente`, { headers: kopf, credentials: "same-origin" }),
+      ]);
+      const [laufJson, ausnJson, dokJson] = await Promise.all([
+        laufRes.json().catch(() => null),
+        ausnRes.json().catch(() => null),
+        dokRes.json().catch(() => null),
+      ]);
+      if (!laufRes.ok || !laufJson || laufJson.ok === false) {
+        throw new Error((laufJson && laufJson.fehler) || "Rechnungsläufe konnten nicht geladen werden.");
       }
-      setDaten(json);
+      if (!ausnRes.ok || !ausnJson || ausnJson.ok === false) {
+        throw new Error((ausnJson && ausnJson.fehler) || "Ausnahmen konnten nicht geladen werden.");
+      }
+      if (!dokRes.ok || !dokJson || dokJson.ok === false) {
+        throw new Error((dokJson && dokJson.fehler) || "Archiv konnte nicht geladen werden.");
+      }
+      const laufDaten = laufJson.daten && typeof laufJson.daten === "object" ? laufJson.daten : laufJson;
+      const ausnDaten = ausnJson.daten && typeof ausnJson.daten === "object" ? ausnJson.daten : ausnJson;
+      const dokDaten = dokJson.daten && typeof dokJson.daten === "object" ? dokJson.daten : dokJson;
+      const testMonate = laufDaten.test && Array.isArray(laufDaten.test.monate) ? laufDaten.test.monate : [];
+      setDaten({
+        aktiverLauf: laufDaten.aktiverLauf || null,
+        laeufe: Array.isArray(laufDaten.laeufe) ? laufDaten.laeufe : testMonate,
+        kundenfehler: Array.isArray(laufDaten.kundenfehler) ? laufDaten.kundenfehler : [],
+        ausnahmen: Array.isArray(ausnDaten.eintraege) ? ausnDaten.eintraege : [],
+        archiv: Array.isArray(dokDaten.eintraege) ? dokDaten.eintraege : [],
+        schalter: laufJson.sperren || { AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN: false },
+      });
       setLadeStatus("geladen");
     } catch (e) {
       setLadeStatus("fehler");
@@ -166,11 +202,12 @@ export function RechnungslaufArchivPanel({
     setFehler(null);
     setMeldung(null);
     try {
-      const res = await fetch(`${basisPfad}/rechnungslauf/vorschau`, {
+      const res = await fetch(`${basisPfad}/rechnungslauf`, {
         method: "POST",
         headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
         body: JSON.stringify({
+          aktion: "vorschau",
           monat: laufMonat || undefined,
           abrechnungstag: tagNum,
           modus: "vorschau",
@@ -181,8 +218,9 @@ export function RechnungslaufArchivPanel({
       if (!res.ok || !json || json.ok === false) {
         throw new Error((json && json.fehler) || "Vorschau-Rechnungslauf konnte nicht gestartet werden.");
       }
+      const erg = json.daten && typeof json.daten === "object" ? json.daten : json;
       setZweifaktorCode("");
-      setMeldung(`Trockenlauf ${json.lauf?.id || ""} erstellt (keine Live-Erstellung, kein Versand).`);
+      setMeldung(`Trockenlauf ${erg.ausfuehrungsId || erg.lauf?.id || json.vorgangId || ""} erstellt (keine Live-Erstellung, kein Versand).`);
       await laden();
     } catch (e) {
       setFehler(e.message || "Vorschau-Rechnungslauf konnte nicht gestartet werden.");
@@ -191,19 +229,22 @@ export function RechnungslaufArchivPanel({
     }
   };
 
-  const kundenRetry = async (laufId, kundenId) => {
+  const kundenRetry = async (laufId, kundenId, raum = "") => {
     if (istDemo) return;
     setLaeuft(true);
     setFehler(null);
     setMeldung(null);
     try {
-      const res = await fetch(`${basisPfad}/rechnungslauf/retry`, {
+      const res = await fetch(`${basisPfad}/rechnungslauf`, {
         method: "POST",
         headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
         body: JSON.stringify({
+          aktion: "einzelkunde",
+          modus: "test",
+          monat: laufMonat || undefined,
           laufId,
-          kundenId,
+          kunde: { raum, mandantId: kundenId },
           zweifaktorCode: zweifaktorCode.trim() || undefined,
         }),
       });
@@ -226,12 +267,16 @@ export function RechnungslaufArchivPanel({
     setLaeuft(true);
     setFehler(null);
     setMeldung(null);
+    const aktion = zielStatus === "erledigt"
+      ? "erledigen"
+      : (zielStatus === "wiederholung_geplant" ? "wiederholen" : "klaerung");
     try {
-      const res = await fetch(`${basisPfad}/ausnahmen/status`, {
+      const res = await fetch(`${basisPfad}/ausnahmen`, {
         method: "POST",
         headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
         body: JSON.stringify({
+          aktion,
           ausnahmeId,
           status: zielStatus,
           zweifaktorCode: zweifaktorCode.trim() || undefined,
@@ -251,25 +296,43 @@ export function RechnungslaufArchivPanel({
     }
   };
 
-  const dokumentLaden = async (pfad, dateinameFallback) => {
+  const dokumentLaden = async (pfad, dateinameFallback, optionen = {}) => {
     if (istDemo || laeuft) return;
     setLaeuft(true);
     setFehler(null);
     try {
+      const methode = optionen.methode || "GET";
       const res = await fetch(`${basisPfad}${pfad}`, {
+        method: methode,
         headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
+        ...(methode === "POST" ? { body: JSON.stringify(optionen.body || {}) } : {}),
       });
+      const contentType = res.headers && typeof res.headers.get === "function"
+        ? (res.headers.get("content-type") || "")
+        : "";
       if (!res.ok) {
         const json = await res.json().catch(() => null);
         throw new Error((json && json.fehler) || "Dokument konnte nicht heruntergeladen werden.");
       }
       if (typeof URL === "undefined" || typeof document === "undefined") return;
-      const blob = await res.blob();
+      let blob;
+      let zielName = dateinameFallback;
+      if (contentType.includes("application/json")) {
+        const json = await res.json().catch(() => null);
+        if (!json || json.ok === false) {
+          throw new Error((json && json.fehler) || "Dokument konnte nicht heruntergeladen werden.");
+        }
+        const payload = json.daten && typeof json.daten === "object" ? json.daten : json;
+        blob = await antwortZuBlob(payload, res);
+        if (payload && typeof payload.dateiname === "string" && payload.dateiname) zielName = payload.dateiname;
+      } else {
+        blob = await res.blob();
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = dateinameSicher(dateinameFallback, "dokument.bin");
+      a.download = dateinameSicher(zielName, "dokument.bin");
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -303,12 +366,14 @@ export function RechnungslaufArchivPanel({
   const fortschrittGesamt = Number(aktiverLauf?.gesamt) > 0 ? Number(aktiverLauf.gesamt) : 0;
   const fortschrittWert = Math.min(Number(aktiverLauf?.verarbeitet) || 0, fortschrittGesamt || 0);
 
-  const zipQuery = new URLSearchParams();
-  if (filterKunde.trim()) zipQuery.set("kunde", filterKunde.trim());
-  if (filterVertrag.trim()) zipQuery.set("vertragId", filterVertrag.trim());
-  if (jahrNorm) zipQuery.set("jahr", jahrNorm);
-  if (filterMonat) zipQuery.set("monat", filterMonat);
-  const zipPfad = `/archiv/zip${zipQuery.toString() ? `?${zipQuery.toString()}` : ""}`;
+  const zipAuftrag = {
+    aktion: "zip",
+    ...(filterKunde.trim() ? { mandantId: filterKunde.trim() } : {}),
+    ...(filterVertrag.trim() ? { vertragId: filterVertrag.trim() } : {}),
+    ...(jahrNorm ? { jahr: jahrNorm } : {}),
+    ...(filterMonat ? { monat: filterMonat } : {}),
+    ...(zweifaktorCode.trim() ? { zweifaktorCode: zweifaktorCode.trim() } : {}),
+  };
 
   return (
     <Card className="c15-abr-karte">
@@ -559,7 +624,7 @@ export function RechnungslaufArchivPanel({
               type="button"
               size="sm"
               disabled={istDemo || laeuft || archivGefiltert.length === 0}
-              onClick={() => dokumentLaden(zipPfad, "rechnungsarchiv.zip")}
+              onClick={() => dokumentLaden("/dokumente", "rechnungsarchiv.zip", { methode: "POST", body: zipAuftrag })}
             >
               Batch-ZIP herunterladen
             </Btn>
@@ -592,7 +657,7 @@ export function RechnungslaufArchivPanel({
                       size="sm"
                       disabled={istDemo || laeuft}
                       onClick={() => dokumentLaden(
-                        `/archiv/${encodeURIComponent(doc.id)}/pdf`,
+                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || "")}&format=pdf`,
                         `${doc.rechnungsNummer || doc.id}.pdf`,
                       )}
                     >
@@ -604,7 +669,7 @@ export function RechnungslaufArchivPanel({
                       kind="quiet"
                       disabled={istDemo || laeuft}
                       onClick={() => dokumentLaden(
-                        `/archiv/${encodeURIComponent(doc.id)}/xrechnung`,
+                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || "")}&format=xrechnung`,
                         `${doc.rechnungsNummer || doc.id}.xml`,
                       )}
                     >

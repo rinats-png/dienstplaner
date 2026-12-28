@@ -6,7 +6,7 @@
    `vi.setSystemTime`). Dummy-Werte nutzen ausschließlich `"0".repeat(32)`.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -441,6 +441,36 @@ describe("WR-07 / W-R22 — Abrechnungs-API Sicherheit & Fail-Closed", () => {
     }), deps);
     expect(rMahn.status).toBe(403);
     expect((await rMahn.json()).code).toBe("AUTO_MAHNUNG_GESPERRT");
+  });
+
+  it("hält volle Pfad-Parität zwischen src/komponenten/abrechnung/*.jsx und ABRECHNUNG_PFADE (0x 404)", async () => {
+    const uiVerz = path.resolve("src/komponenten/abrechnung");
+    const dateien = (await readdir(uiVerz)).filter((f) => f.endsWith(".jsx"));
+    const gefundenePfade = new Set();
+    for (const datei of dateien) {
+      const quelle = await readFile(path.join(uiVerz, datei), "utf8");
+      for (const m of quelle.matchAll(/fetch\(\s*`\$\{(?:effApiBase|basisPfad)\}(\/[a-z0-9/_-]+)(?:\?[^`]*)?`/gi)) {
+        gefundenePfade.add(`/api/abrechnung${m[1]}`);
+      }
+      for (const m of quelle.matchAll(/dokumentLaden\(\s*["'`](\/[a-z0-9/_-]+)(?:\?[^"'`]*)?["'`]/gi)) {
+        gefundenePfade.add(`/api/abrechnung${m[1]}`);
+      }
+    }
+    expect(gefundenePfade.size).toBeGreaterThanOrEqual(7);
+    const { deps } = basisDeps();
+    for (const pfad of [...gefundenePfade].sort()) {
+      expect(ABRECHNUNG_PFADE, `nicht-kanonischer UI-Pfad: ${pfad}`).toContain(pfad);
+      const methode = pfad === "/api/abrechnung/excel-import" ? "POST" : "GET";
+      const res = await abrechnungBehandeln(
+        baueReq(pfad, methode === "POST" ? { methode: "POST", body: { aktion: "vorschau" } } : {}),
+        deps,
+      );
+      expect(res.status, `${methode} ${pfad}`).not.toBe(404);
+      if (res.status >= 400) {
+        const j = await res.json();
+        expect(j.code, `${methode} ${pfad}`).not.toBe("NICHT_GEFUNDEN");
+      }
+    }
   });
 
   it("läuft mit gemockten Fachmodulen sauber durch, maskiert IBANs und entfernt Secrets aus Eingabe/Antwort/Audit", async () => {

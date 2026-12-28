@@ -347,8 +347,8 @@ describe("WR-08 — Demo-Isolation (0 Fetches) & Crystal-1.5 CSS-/JSX-Hygiene", 
     const dashSrc = readFileSync(path.resolve("src/komponenten/abrechnung/abrechnung-dashboard.jsx"), "utf8");
     const kvSrc = readFileSync(path.resolve("src/komponenten/abrechnung/kunden-vertraege-panel.jsx"), "utf8");
     expect(dashSrc).toMatch(/if \(istDemo \|\| hatQuelle\) return;[\s\S]{0,200}fetch\(/);
-    expect(kvSrc).toMatch(/if \(istDemo\) return;[\s\S]{0,900}excel-import\/preview/);
-    expect(kvSrc).toMatch(/if \(istDemo \|\| liveGesperrt\) return;[\s\S]{0,600}excel-import\/confirm/);
+    expect(kvSrc).toMatch(/if \(istDemo\) return;[\s\S]{0,900}\/excel-import[\s\S]{0,300}aktion:\s*"vorschau"/);
+    expect(kvSrc).toMatch(/if \(istDemo \|\| liveGesperrt\) return;[\s\S]{0,600}\/excel-import[\s\S]{0,350}vorschauBestaetigt:\s*true/);
   });
 
   it("hält CSS- und JSX-Hygiene ein (0 Literale, 0 Inline-Stile, 0 undefinierte Tokens, 44px Touch)", () => {
