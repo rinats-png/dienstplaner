@@ -477,6 +477,15 @@ const NACHTRAG_W11_BANK = {
   ],
 };
 
+/* WR-07..09 / Track B (28.12.2026): BetreiberAbrechnungHub in betreiberrechnungen.jsx (kein Radius, keine Farbe). */
+const NACHTRAG_WR_ABRECHNUNG = {
+  datei: "src/ansichten/betreiberrechnungen.jsx",
+  stellen: [
+    ['\nimport { BetreiberAbrechnungHub } from "../komponenten/abrechnung/betreiber-abrechnung-hub.jsx";\nimport { AbrechnungDashboard } from "../komponenten/abrechnung/abrechnung-dashboard.jsx";\nimport { KundenVertraegePanel } from "../komponenten/abrechnung/kunden-vertraege-panel.jsx";', ''],
+    ['\n        <BetreiberAbrechnungHub\n          standardMonat={monat}\n          dashboardSlot={<AbrechnungDashboard />}\n          kundenVertraegeSlot={({ bereich }) => <KundenVertraegePanel key={bereich} initialTab={bereich} />}\n          rechnungenSlot={\n            <Card className="c15-abr-karte">\n              <CardHead>Rechnungen</CardHead>\n              <Leer\n                titel="Rechnungsausgang oben sichtbar"\n                text="Bestehender Rechnungsausgang, Rechnungslauf und PDF-/Word-Exporte stehen direkt oben in dieser Ansicht."\n              />\n            </Card>\n          }\n          zahlungenSlot={\n            <Card className="c15-abr-karte">\n              <CardHead>Zahlungen</CardHead>\n              <Leer\n                titel="Bank, SEPA & Abgleich oben sichtbar"\n                text="Zahlungsstatus, GRENKE-/EBICS-Status, Rücklastschriften und XML-Import stehen direkt oberhalb dieses Bereichs."\n              />\n            </Card>\n          }\n        />', ''],
+  ],
+};
+
 /* W65/W68 Sammelintegration (19.12.2026): ZahlungsstatusKarte + QaTestausgangKarte in betreiberrechnungen.jsx + Mobil-Monatsfeld (kein Radius, keine Farbe). */
 const NACHTRAG_W65_RECHNUNGEN = {
   datei: "src/ansichten/betreiberrechnungen.jsx",
@@ -1538,7 +1547,7 @@ function rueckgerechnet(datei) {
     for (const [neu, alt] of NACHTRAG_W33_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_PROD06_PREISGESTALTUNG, NACHTRAG_SURGE_W84_PREISGESTALTUNG, NACHTRAG_SURGE_W85_ANLEGEN, NACHTRAG_S24_28_ANLEGEN, ...NACHTRAG_P0_ABRECHNUNG, ...NACHTRAG_W69_AUDIT, ...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_FB615_RECHNUNGEN, NACHTRAG_W11_BANK, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_BE12_PAKETE, NACHTRAG_RETTUNG]) if (datei === n.datei)
+  for (const n of [NACHTRAG_PROD06_PREISGESTALTUNG, NACHTRAG_SURGE_W84_PREISGESTALTUNG, NACHTRAG_SURGE_W85_ANLEGEN, NACHTRAG_S24_28_ANLEGEN, ...NACHTRAG_P0_ABRECHNUNG, ...NACHTRAG_W69_AUDIT, ...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_FB615_RECHNUNGEN, NACHTRAG_WR_ABRECHNUNG, NACHTRAG_W11_BANK, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_BE12_PAKETE, NACHTRAG_RETTUNG]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };

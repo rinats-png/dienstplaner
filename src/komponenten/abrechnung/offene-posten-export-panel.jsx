@@ -1,0 +1,550 @@
+/* Crystal-1.5-Komponente: Offene Posten, Mahnwesen, Storno/Gutschrift,
+   Buchhaltungsexport & schreibgeschützte Freigabeschalter (WR-09 / W-R18 Teil 2).
+   Reine UI-Komponente mit `.c15-abr-*`-Klassen (CSS über PR #923 / WR-08 `abrechnung-modul.css`).
+   Alle 6 harten Freigabeschalter bleiben strikt geschlossen (nur lesend angezeigt).
+   Keine Inline-Stile, keine Farb-/box-shadow-Literale, kein XSS, 0 Fetches im Demo-Modus. */
+import { useState, useEffect, useCallback, useRef, useId } from "react";
+import { Card, CardHead, Btn, Pill, Inp, Sel, Field } from "../../ui/bausteine.jsx";
+import { euroFormat } from "../../lib/testrechnung-html.js";
+import { sitzungsKopf, zugangsdaten } from "../../speicher.js";
+import { CODEFELD } from "../../lib/eingabefelder.js";
+
+export const ABRECHNUNG_SCHALTER_STANDARD = Object.freeze({
+  LIVE_ZAHLUNG_FREIGEGEBEN: false,
+  SEPA_AUTO_EINZUG_ERLAUBT: false,
+  BUCHUNG_AKTIV: false,
+  AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN: false,
+  AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN: false,
+  AUTO_MAHNUNG_LIVE_FREIGEGEBEN: false,
+});
+
+export const EXPORT_ARTEN = Object.freeze([
+  { id: "rechnungsjournal", label: "Rechnungsjournal" },
+  { id: "zahlungsjournal", label: "Zahlungsjournal" },
+  { id: "offene_posten", label: "Offene Posten" },
+  { id: "monatsauswertung", label: "Monatsauswertung" },
+  { id: "jahresauswertung", label: "Jahresauswertung" },
+]);
+
+export const EXPORT_FORMATE = Object.freeze([
+  { id: "csv", label: "UTF-8-BOM CSV", endung: "csv" },
+  { id: "datev_extf", label: "DATEV EXTF CSV", endung: "csv" },
+  { id: "xlsx", label: "XLSX", endung: "xlsx" },
+  { id: "zip", label: "ZIP-Bündel", endung: "zip" },
+]);
+
+const MAHN_LABEL = {
+  keine: "Keine Mahnung",
+  info: "Hinweis (Entwurf)",
+  erinnerung_1: "1. Erinnerung (Entwurf)",
+  erinnerung_2: "2. Erinnerung (Entwurf)",
+  lesen_export_hinweis: "Lesen/Export-Hinweis (Entwurf)",
+  erinnerung: "Zahlungserinnerung (Entwurf)",
+};
+
+const KORREKTUR_ARTEN = [
+  { id: "storno", label: "Storno" },
+  { id: "gutschrift", label: "Gutschrift" },
+  { id: "teilkorrektur", label: "Teilkorrektur" },
+];
+
+const ALTERUNG_STANDARD = Object.freeze([
+  { id: "0-14", label: "0–14 Tage", anzahl: 0, betragEuro: 0 },
+  { id: "15-30", label: "15–30 Tage", anzahl: 0, betragEuro: 0 },
+  { id: "31-60", label: "31–60 Tage", anzahl: 0, betragEuro: 0 },
+  { id: "60+", label: "> 60 Tage", anzahl: 0, betragEuro: 0 },
+]);
+
+export function sichererApiBasisPfad(apiBase) {
+  if (typeof apiBase !== "string") return "/api/abrechnung";
+  const sauber = apiBase.trim().replace(/\/+$/, "");
+  return /^\/[A-Za-z0-9/_-]*$/.test(sauber) && !sauber.startsWith("//") ? sauber : "/api/abrechnung";
+}
+
+function dateinameSicher(wert, rueckfall) {
+  const sauber = String(wert || "").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120);
+  return sauber || rueckfall;
+}
+
+function euroText(wert) {
+  const n = Number(wert);
+  return euroFormat(Number.isFinite(n) ? n : 0);
+}
+
+export function postenAusApiNormalisieren(payload, sperren) {
+  if (!payload || typeof payload !== "object") return standardDaten();
+  if (Array.isArray(payload.offenePosten)) {
+    return {
+      ...payload,
+      rechnungenAuswahl: Array.isArray(payload.rechnungenAuswahl) && payload.rechnungenAuswahl.length > 0
+        ? payload.rechnungenAuswahl
+        : payload.offenePosten,
+    };
+  }
+  const posten = Array.isArray(payload.posten) ? payload.posten : [];
+  const offenePosten = posten.map((p) => ({
+    id: p.rechnungId || p.id || "",
+    rechnungsNummer: p.rechnungsNummer || p.rechnungId || p.id || "",
+    kunde: p.mandantId || p.kunde || "—",
+    faelligAm: p.faelligAm || "—",
+    ueberfaelligTage: Number(p.tageUeberfaellig) || 0,
+    offenEuro: Number.isFinite(Number(p.offenerSaldoCent)) ? Number(p.offenerSaldoCent) / 100 : 0,
+    mahnstufe: p.naechsteMahnstufe && p.naechsteMahnstufe.schluessel ? p.naechsteMahnstufe.schluessel : "keine",
+    mahngebuehrEuro: Number.isFinite(Number(p.mahngebuehrCent)) ? Number(p.mahngebuehrCent) / 100 : 0,
+  }));
+  return {
+    alterung: [...ALTERUNG_STANDARD],
+    offenePosten,
+    rechnungenAuswahl: Array.isArray(payload.rechnungenAuswahl) && payload.rechnungenAuswahl.length > 0
+      ? payload.rechnungenAuswahl
+      : offenePosten,
+    schalter: { ...ABRECHNUNG_SCHALTER_STANDARD, ...(sperren && typeof sperren === "object" ? sperren : {}) },
+  };
+}
+
+function exportBlobAusPayload(payload) {
+  if (payload && payload.kodierung === "base64" && typeof payload.inhaltBase64 === "string") {
+    const bin = atob(payload.inhaltBase64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: payload.mime || "application/octet-stream" });
+  }
+  if (payload && payload.kodierung === "utf8" && typeof payload.inhalt === "string") {
+    return new Blob([payload.inhalt], { type: payload.mime || "text/plain; charset=utf-8" });
+  }
+  return null;
+}
+
+function standardDaten() {
+  return {
+    alterung: [...ALTERUNG_STANDARD],
+    offenePosten: [],
+    rechnungenAuswahl: [],
+    schalter: { ...ABRECHNUNG_SCHALTER_STANDARD },
+  };
+}
+
+export function OffenePostenExportPanel({
+  initialDaten = null,
+  headers = null,
+  demo = false,
+  apiBase = "/api/abrechnung",
+  bereich = "alle",
+}) {
+  const basisId = useId();
+  const basisPfad = sichererApiBasisPfad(apiBase);
+  const istDemo = demo === true || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
+  const hatInitialDaten = initialDaten !== null && initialDaten !== undefined;
+
+  const [daten, setDaten] = useState(() => (initialDaten ? postenAusApiNormalisieren(initialDaten) : standardDaten()));
+  const [ladeStatus, setLadeStatus] = useState(istDemo ? "demo" : "bereit");
+  const [fehler, setFehler] = useState(null);
+  const [meldung, setMeldung] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+
+  const [korrekturArt, setKorrekturArt] = useState("storno");
+  const [korrekturRechnungId, setKorrekturRechnungId] = useState("");
+  const [korrekturBetrag, setKorrekturBetrag] = useState("");
+  const [korrekturGrund, setKorrekturGrund] = useState("");
+  const [zweifaktorCode, setZweifaktorCode] = useState("");
+
+  const [exportJahr, setExportJahr] = useState("2026");
+  const [exportMonat, setExportMonat] = useState("");
+
+  const headersRef = useRef(headers);
+  headersRef.current = headers;
+
+  const zeigeOp = bereich === "alle" || bereich === "offene-posten";
+  const zeigeExport = bereich === "alle" || bereich === "export";
+  const zeigeEinstellungen = bereich === "alle" || bereich === "einstellungen";
+
+  const laden = useCallback(async () => {
+    if (istDemo || hatInitialDaten) return;
+    setLadeStatus("laedt");
+    setFehler(null);
+    try {
+      const res = await fetch(`${basisPfad}/mahnwesen`, {
+        headers: sitzungsKopf(headersRef.current),
+        credentials: "same-origin",
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        throw new Error((json && json.fehler) || "Offene Posten konnten nicht geladen werden.");
+      }
+      const payload = json.daten && typeof json.daten === "object" ? json.daten : json;
+      setDaten(postenAusApiNormalisieren(payload, json.sperren));
+      setLadeStatus("geladen");
+    } catch (e) {
+      setLadeStatus("fehler");
+      setFehler(e.message || "Offene Posten konnten nicht geladen werden.");
+    }
+  }, [basisPfad, istDemo, hatInitialDaten]);
+
+  useEffect(() => {
+    if (!istDemo && !hatInitialDaten && (zeigeOp || zeigeEinstellungen)) laden();
+  }, [istDemo, hatInitialDaten, zeigeOp, zeigeEinstellungen, laden]);
+
+  const korrekturSpeichern = async (ev) => {
+    ev.preventDefault();
+    if (istDemo) return;
+    if (!korrekturRechnungId) {
+      setFehler("Bitte zuerst die Originalrechnung auswählen.");
+      return;
+    }
+    if (korrekturGrund.trim().length < 10) {
+      setFehler("Bitte eine dokumentierte Begründung mit mindestens 10 Zeichen angeben.");
+      return;
+    }
+    let betragNum;
+    if (korrekturArt !== "storno") {
+      betragNum = Number(korrekturBetrag.replace(",", "."));
+      if (!Number.isFinite(betragNum) || betragNum <= 0) {
+        setFehler(`Für eine ${korrekturArt === "gutschrift" ? "Gutschrift" : "Teilkorrektur"} ist ein gültiger Betrag größer 0,00 € erforderlich.`);
+        return;
+      }
+    }
+    setLaeuft(true);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const res = await fetch(`${basisPfad}/korrekturen`, {
+        method: "POST",
+        headers: sitzungsKopf(headersRef.current),
+        credentials: "same-origin",
+        body: JSON.stringify({
+          aktion: korrekturArt,
+          art: korrekturArt,
+          rechnungId: korrekturRechnungId,
+          ...(betragNum !== undefined ? { betragBruttoCent: Math.round(betragNum * 100) } : {}),
+          grund: korrekturGrund.trim(),
+          zweifaktorCode: zweifaktorCode.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        throw new Error((json && json.fehler) || "Korrekturbeleg konnte nicht erstellt werden.");
+      }
+      setZweifaktorCode("");
+      setKorrekturGrund("");
+      setKorrekturBetrag("");
+      setMeldung(`Korrektur (${korrekturArt}) zur Rechnung ${korrekturRechnungId} als Entwurf protokolliert.`);
+      await laden();
+    } catch (e) {
+      setFehler(e.message || "Korrekturbeleg konnte nicht erstellt werden.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const exportStarten = async (art, formatObj) => {
+    if (istDemo || laeuft) return;
+    const jahrText = exportJahr.trim();
+    const monatText = exportMonat.trim();
+    if (jahrText) {
+      const jahrNum = Number(jahrText);
+      if (!Number.isInteger(jahrNum) || jahrNum < 2020 || jahrNum > 2099) {
+        setFehler("Bitte ein gültiges Export-Jahr zwischen 2020 und 2099 eingeben.");
+        return;
+      }
+    }
+    if (monatText) {
+      if (!jahrText) {
+        setFehler("Für einen Monatsexport bitte auch das Export-Jahr (2020–2099) angeben.");
+        return;
+      }
+      const monatNum = Number(monatText);
+      if (!Number.isInteger(monatNum) || monatNum < 1 || monatNum > 12) {
+        setFehler("Bitte einen gültigen Export-Monat zwischen 1 und 12 eingeben.");
+        return;
+      }
+    }
+    setLaeuft(true);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const q = new URLSearchParams({ art, format: formatObj.id });
+      if (monatText) {
+        q.set("monat", `${jahrText}-${String(Number(monatText)).padStart(2, "0")}`);
+      } else if (jahrText) {
+        q.set("jahr", jahrText);
+      }
+      const res = await fetch(`${basisPfad}/export?${q.toString()}`, {
+        headers: sitzungsKopf(headersRef.current),
+        credentials: "same-origin",
+      });
+      const contentType = res.headers && typeof res.headers.get === "function"
+        ? (res.headers.get("content-type") || "")
+        : "";
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error((json && json.fehler) || "Export konnte nicht erstellt werden.");
+      }
+      if (typeof URL === "undefined" || typeof document === "undefined") return;
+      let blob;
+      let dateiname = `${art}-${jahrText || "alle"}.${formatObj.endung}`;
+      if (contentType.includes("application/json")) {
+        const json = await res.json().catch(() => null);
+        if (!json || json.ok === false) {
+          throw new Error((json && json.fehler) || "Export konnte nicht erstellt werden.");
+        }
+        const payload = json.daten && typeof json.daten === "object" ? json.daten : json;
+        blob = exportBlobAusPayload(payload);
+        if (!blob) throw new Error("Exportdaten konnten nicht gelesen werden.");
+        if (typeof payload.dateiname === "string" && payload.dateiname) dateiname = payload.dateiname;
+      } else {
+        blob = await res.blob();
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = dateinameSicher(dateiname, `export.${formatObj.endung}`);
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setMeldung(`Export „${art}“ (${formatObj.label}) heruntergeladen.`);
+    } catch (e) {
+      setFehler(e.message || "Export konnte nicht erstellt werden.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const alterung = Array.isArray(daten.alterung) && daten.alterung.length > 0
+    ? daten.alterung
+    : ALTERUNG_STANDARD;
+  const offenePosten = Array.isArray(daten.offenePosten) ? daten.offenePosten : [];
+  const auswahl = Array.isArray(daten.rechnungenAuswahl) && daten.rechnungenAuswahl.length > 0
+    ? daten.rechnungenAuswahl
+    : offenePosten;
+
+  /* Harte Sperren bleiben in dieser UI immer schreibgeschützt geschlossen (fail-closed). */
+  const schalterAnzeige = Object.keys(ABRECHNUNG_SCHALTER_STANDARD).map((name) => ({
+    name,
+    offen: false,
+  }));
+
+  return (
+    <Card className="c15-abr-karte">
+      <CardHead>
+        {bereich === "einstellungen"
+          ? "Abrechnungseinstellungen & Freigabeschalter (nur lesend)"
+          : bereich === "export"
+            ? "Buchhaltungsexport"
+            : bereich === "offene-posten"
+              ? "Offene Posten, Mahnwesen & Korrekturen"
+              : "Offene Posten, Buchhaltungsexport & Freigabeschalter"}
+      </CardHead>
+
+      {istDemo && (
+        <p className="c15-abr-hinweis" role="status">
+          Demo-Ansicht: Keine Serverabfragen, kein Live-Mahnversand und keine Buchhaltungsbuchungen.
+        </p>
+      )}
+      {fehler && <p className="c15-abr-fehler" role="alert">{fehler}</p>}
+      {meldung && <p className="c15-abr-ok" role="status" aria-live="polite">{meldung}</p>}
+
+      {zeigeOp && (
+        <>
+          <section className="c15-abr-bereich" aria-labelledby={`${basisId}-op`}>
+            <div className="c15-abr-kopf">
+              <h3 id={`${basisId}-op`} className="c15-abr-titel">
+                Offene Posten &amp; Fälligkeitsalterung (Mahnwesen)
+              </h3>
+              {!istDemo && !hatInitialDaten && (
+                <Btn size="sm" kind="quiet" disabled={laeuft || ladeStatus === "laedt"} onClick={laden}>
+                  Aktualisieren
+                </Btn>
+              )}
+            </div>
+
+            <div className="c15-abr-kpis">
+              {alterung.map((stufe) => (
+                <div key={stufe.id} className="c15-abr-kachel">
+                  <span className="c15-abr-kachel-label">{stufe.label}</span>
+                  <span className="c15-abr-kachel-wert">{euroText(stufe.betragEuro)}</span>
+                  <span className="c15-abr-kachel-sub">{`${stufe.anzahl || 0} Posten`}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="c15-abr-aktionen">
+              <Pill tone="neutral">Standard-Mahngebühr: 0,00 €</Pill>
+              <Btn type="button" size="sm" kind="quiet" disabled>
+                Live-Mahnversand gesperrt
+              </Btn>
+            </div>
+            <p className="c15-abr-hinweis">
+              Mahnstufen entstehen ausschließlich als Entwurf. Standard-Mahngebühr ist 0,00 € (keine automatische Gebührenfestsetzung).
+            </p>
+
+            {offenePosten.length === 0 ? (
+              <p className="c15-abr-hinweis">Keine offenen Posten vorhanden.</p>
+            ) : (
+              <div className="c15-abr-liste">
+                {offenePosten.map((op) => (
+                  <div key={op.id} className="c15-abr-zeile">
+                    <div className="c15-abr-zeile-info">
+                      <strong>{`${op.rechnungsNummer || op.id} · ${op.kunde || "—"}`}</strong>
+                      <span className="c15-abr-zeile-meta">
+                        {`Fällig: ${op.faelligAm || "—"} · ${op.ueberfaelligTage || 0} Tage überfällig · Gebühr: ${euroText(op.mahngebuehrEuro ?? 0)}`}
+                      </span>
+                    </div>
+                    <div className="c15-abr-aktionen">
+                      <Pill tone={op.mahnstufe && op.mahnstufe !== "keine" ? "warn" : "neutral"}>
+                        {MAHN_LABEL[op.mahnstufe] || op.mahnstufe || "Keine Mahnung"}
+                      </Pill>
+                      <span className="c15-abr-betrag">{euroText(op.offenEuro)}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="c15-abr-bereich" aria-labelledby={`${basisId}-korrektur`}>
+            <h3 id={`${basisId}-korrektur`} className="c15-abr-titel">
+              Storno, Gutschrift &amp; Teilkorrektur
+            </h3>
+            <form className="c15-abr-form" onSubmit={korrekturSpeichern}>
+              <div className="c15-abr-form-reihe">
+                <Field label="Korrekturart">
+                  <Sel value={korrekturArt} onChange={(e) => setKorrekturArt(e.target.value)} disabled={istDemo}>
+                    {KORREKTUR_ARTEN.map((k) => (
+                      <option key={k.id} value={k.id}>{k.label}</option>
+                    ))}
+                  </Sel>
+                </Field>
+                <Field label="Originalrechnung (verknüpft)">
+                  <Sel
+                    value={korrekturRechnungId}
+                    disabled={istDemo}
+                    onChange={(e) => setKorrekturRechnungId(e.target.value)}
+                  >
+                    <option value="">Bitte Rechnung wählen</option>
+                    {auswahl.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {`${r.rechnungsNummer || r.id} (${euroText(r.offenEuro ?? r.bruttoEuro)})`}
+                      </option>
+                    ))}
+                  </Sel>
+                </Field>
+                {korrekturArt !== "storno" && (
+                  <Field label="Korrekturbetrag (EUR)">
+                    <Inp
+                      type="text"
+                      inputMode="decimal"
+                      value={korrekturBetrag}
+                      disabled={istDemo}
+                      placeholder="z. B. 50,00"
+                      onChange={(e) => setKorrekturBetrag(e.target.value)}
+                    />
+                  </Field>
+                )}
+                {!istDemo && (
+                  <Field label="2FA-Bestätigungscode">
+                    <Inp
+                      {...CODEFELD}
+                      value={zweifaktorCode}
+                      maxLength={16}
+                      placeholder="6-stelliger Code"
+                      onChange={(e) => setZweifaktorCode(e.target.value)}
+                    />
+                  </Field>
+                )}
+              </div>
+              <Field label="Pflichtbegründung (mind. 10 Zeichen)">
+                <textarea
+                  className="inp"
+                  rows={2}
+                  maxLength={500}
+                  value={korrekturGrund}
+                  disabled={istDemo}
+                  placeholder="z. B. Vertragsänderung rückwirkend zum Monatsbeginn dokumentiert"
+                  onChange={(e) => setKorrekturGrund(e.target.value)}
+                />
+              </Field>
+              <div className="c15-abr-aktionen">
+                <Btn type="submit" size="sm" disabled={istDemo || laeuft}>
+                  Korrekturbeleg als Entwurf anlegen
+                </Btn>
+              </div>
+            </form>
+          </section>
+        </>
+      )}
+
+      {zeigeExport && (
+        <section className="c15-abr-bereich" aria-labelledby={`${basisId}-export`}>
+          <h3 id={`${basisId}-export`} className="c15-abr-titel">
+            Buchhaltungsexport (UTF-8-BOM CSV, DATEV EXTF, XLSX, ZIP)
+          </h3>
+          <div className="c15-abr-form-reihe">
+            <Field label="Export-Jahr">
+              <Inp
+                type="number"
+                min={2020}
+                max={2099}
+                value={exportJahr}
+                onChange={(e) => setExportJahr(e.target.value)}
+              />
+            </Field>
+            <Field label="Export-Monat (optional)">
+              <Inp
+                type="number"
+                min={1}
+                max={12}
+                value={exportMonat}
+                placeholder="1–12"
+                onChange={(e) => setExportMonat(e.target.value)}
+              />
+            </Field>
+          </div>
+
+          <div className="c15-abr-liste">
+            {EXPORT_ARTEN.map((art) => (
+              <div key={art.id} className="c15-abr-zeile">
+                <div className="c15-abr-zeile-info">
+                  <strong>{art.label}</strong>
+                </div>
+                <div className="c15-abr-aktionen">
+                  {EXPORT_FORMATE.map((fmt) => (
+                    <Btn
+                      key={`${art.id}-${fmt.id}`}
+                      type="button"
+                      size="sm"
+                      kind={fmt.id === "zip" ? "quiet" : undefined}
+                      disabled={istDemo || laeuft}
+                      onClick={() => exportStarten(art.id, fmt)}
+                    >
+                      {fmt.label}
+                    </Btn>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {zeigeEinstellungen && (
+        <section className="c15-abr-bereich" aria-labelledby={`${basisId}-schalter`}>
+          <h3 id={`${basisId}-schalter`} className="c15-abr-titel">
+            Harte Freigabeschalter (nur lesend)
+          </h3>
+          <div className="c15-abr-liste">
+            {schalterAnzeige.map((s) => (
+              <div key={s.name} className="c15-abr-zeile">
+                <div className="c15-abr-zeile-info">
+                  <strong>{s.name}</strong>
+                  <span className="c15-abr-zeile-meta">Nur über Code-Freigabe und Betreiber-Abnahme änderbar.</span>
+                </div>
+                <Pill tone={s.offen ? "danger" : "ok"}>{s.offen ? "offen" : "geschlossen"}</Pill>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </Card>
+  );
+}

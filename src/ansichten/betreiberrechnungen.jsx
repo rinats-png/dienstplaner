@@ -9,6 +9,9 @@ import { NUM } from "../ui/thema.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { ZahlungsstatusKarte } from "../komponenten/zahlungsstatus-karte.jsx";
 import { BankAbgleichKarte } from "../komponenten/bank-abgleich-karte.jsx";
+import { BetreiberAbrechnungHub } from "../komponenten/abrechnung/betreiber-abrechnung-hub.jsx";
+import { AbrechnungDashboard } from "../komponenten/abrechnung/abrechnung-dashboard.jsx";
+import { KundenVertraegePanel } from "../komponenten/abrechnung/kunden-vertraege-panel.jsx";
 import { QaTestausgangKarte } from "../komponenten/qa-testausgang-karte.jsx";
 import { betreiberMandantenAuswahl } from "../lib/eigene-datenraeume.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
@@ -90,6 +93,29 @@ export function BetreiberRechnungen({ db, akt }) {
         <BankAbgleichKarte
           rechnungen={rechnungen}
           standardMonat={monat}
+        />
+        <BetreiberAbrechnungHub
+          standardMonat={monat}
+          dashboardSlot={<AbrechnungDashboard />}
+          kundenVertraegeSlot={({ bereich }) => <KundenVertraegePanel key={bereich} initialTab={bereich} />}
+          rechnungenSlot={
+            <Card className="c15-abr-karte">
+              <CardHead>Rechnungen</CardHead>
+              <Leer
+                titel="Rechnungsausgang oben sichtbar"
+                text="Bestehender Rechnungsausgang, Rechnungslauf und PDF-/Word-Exporte stehen direkt oben in dieser Ansicht."
+              />
+            </Card>
+          }
+          zahlungenSlot={
+            <Card className="c15-abr-karte">
+              <CardHead>Zahlungen</CardHead>
+              <Leer
+                titel="Bank, SEPA & Abgleich oben sichtbar"
+                text="Zahlungsstatus, GRENKE-/EBICS-Status, Rücklastschriften und XML-Import stehen direkt oberhalb dieses Bereichs."
+              />
+            </Card>
+          }
         />
         {auswertungAn("qaTestausgang") && <QaTestausgangKarte aktiv />}
       </div>
