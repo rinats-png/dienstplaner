@@ -1,6 +1,8 @@
 # Technische Folgeaufgaben (nur belegte Lücken)
 
 **ENTWURF.** Abgeleitet aus `ABGLEICH-DOSSIER.md` (Stand `087fbe9`, 2026-11-07). Keine Aufgabe aktiviert Versand, Push, KI oder Löschmodus; keine Aufgabe berührt Produktion.
+> **Aktualisierung 2026-12-28:** Dauerhaftes Budget für freiwillige externe Prüfungen: **0,00 €** — die historische Kategorie `EX` („externe Rechtsprüfung“) bedeutet **interne Betreiberprüfung in eigener Verantwortung** (keine externe Kanzlei als Release-Blocker; gesetzliche Pflichten bleiben unberührt). Offene KI-Folgeaufgaben (Google Gemini Developer API Paid Services, `nicht live`): **W-KI-01A** (nicht unterstütztes Feld `store: false` aus nativem `:generateContent` entfernen, `http-transport.mjs:310` / `developer-api.mjs`), **BE-10A** (`positivliste.mjs:77` F9-KI auf `leitung`/`planer` beschränken; `mitarbeiter` und reine `kunde`-Konten nur deterministische Suche), echtes `CENTRIC_KI_AVV_DATUM`, TIA + Subprozessor-Check, AI-Studio-Logging AUS / max. 7 Tage (`rechtliches/ki-verordnung-intelligence.md`).
+
 Priorität: P0 (vor jeder Veröffentlichung der Rechtstexte/Pilot), P1 (vor Pilot mit Echtdaten), P2 (danach).
 Risikoklasse: **S** = sicherheitsrelevant → Opus-Review nötig · **N** = normal.
 Kategorie: **C** codeseitig direkt reparierbar · **BA** braucht Betreiberangaben · **EX** hängt von externer Rechtsprüfung ab. Änderungen an `rechtliches/*` gehören in den dortigen Textstrang (anderer Agent).

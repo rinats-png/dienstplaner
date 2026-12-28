@@ -1,6 +1,6 @@
 # Rechtstexte R3.2: Prüfpunkte für die persönliche Betreiber-Abschlussprüfung (ohne externe Beauftragung)
 
-Stand 2026-12-11. KI-gestützte Zusammenstellung, keine Rechtsberatung, keine Rechtsfreigabe. Grundlage: Betreiberentscheidung 11.12.2026 (REGEL-1 Option B: alle fünf angezeigten Texte bleiben; A1-G Option B: Gesellschaft nicht beurkundet, Anbieter ist die natürliche Person).
+Stand 2026-12-28 (Erststand 2026-12-11). KI-gestützte Zusammenstellung, keine Rechtsberatung, keine Rechtsfreigabe. Dauerhaftes Budget für freiwillige externe Prüfungen: **0,00 €** — sämtliche Prüfpunkte werden intern in persönlicher Betreiberverantwortung nachgehalten (gesetzliche Pflichten wie Art. 37 DSGVO / § 38 BDSG oder Art. 35 DSGVO beim Kundenbetrieb bleiben unberührt). Grundlage: Betreiberentscheidung 11.12.2026 (REGEL-1 Option B; A1-G Option B) und **28.12.2026 (Google Gemini Developer API Paid Services, 55-Tage-Missbrauchsüberwachung, kein ZDR, AI-Studio-Logs AUS / 7 Tage, kein Training)**.
 
 Zweck: In den Texten `rechtliches/impressum.md`, `datenschutz.md`, `agb.md`, `auftragsverarbeitung.md` und `verarbeitungsverzeichnis.md` stehen die Marken „ZU_KLAEREN“ nur noch für Angaben, die der Betreiber liefern oder entscheiden muss (Kennungen B-nn, `rechtliches/PLATZHALTER.md`). Rechtsfragen, die früher als Marke im Text standen, stehen hier gesammelt. Sie sind **nicht geklärt**; ihr Wegfall als Marke bedeutet keine rechtliche Freigabe. Alle fünf Texte tragen weiter den Status ENTWURF und damit den Warnhinweis in der Anwendung.
 
@@ -52,7 +52,8 @@ Zweck: In den Texten `rechtliches/impressum.md`, `datenschutz.md`, `agb.md`, `au
 | P-22 | Haftungsregelung im Verhältnis zu AGB § 8 und Art. 82 DSGVO. |
 | P-23 | Natürliche Person als Auftragsverarbeiter im Gründungsstadium; Folgen eines späteren Wechsels auf die Gesellschaft. |
 | P-24 | Drittlandfragen des Hosters (Support- und Konzernzugriffe), soweit die IONOS-Unterlagen sie nicht beantworten (B-12). |
-| P-25 | Cloud-Anforderungen im Gesundheitswesen (§ 393 SGB V, noch nicht gegengeprüft) vor produktiver Nutzung durch Leistungserbringer im SGB-V-Kontext (Klinik/Pflege) prüfen. |
+| P-25 | Cloud-Anforderungen im Gesundheitswesen (§ 393 SGB V, noch nicht gegengeprüft) vor produktiver Nutzung durch Leistungserbringer im SGB-V-Kontext (Klinik/Pflege) prüfen; **strikt keine Übermittlung von Gesundheits-, Patienten-, Diagnose- oder Art.-9-Daten an Google Gemini Developer API**. |
+| P-26 | **Google Gemini Developer API (Paid Services, `nicht live`):** Vor Aktivierung prüfen und abzeichnen: (1) echtes `CENTRIC_KI_AVV_DATUM` (nicht befüllt — niemals erfinden!), (2) `business.safety.google/services/` + aktive Subprozessoren (`business.safety.google/subprocessors/`, `cloud.google.com/terms/subprocessors`), (3) Google LLC EU-U.S. DPF-Abrufprotokoll + EU-SCCs + TIA, (4) AI-Studio-Logging AUS / max. 7 Tage (`GenerateContent`, `Interactions`), (5) ehrliche Offenlegung der 55-Tage-Missbrauchsüberwachung (kein ZDR, keine pauschale 7-Tage-Löschzusage; Betreiberentscheidung 28.12.2026), (6) Code-Abgleich W-KI-01A (`store: false` aus `:generateContent` entfernen) und BE-10A (F9 KI nur `leitung`/`planer`; BE-10B Variante A: keine autonome Entscheidung), (7) Vorab-Kundeninformation und Mitbestimmung (§ 87 Abs. 1 Nr. 6 BetrVG). |
 
 ## Interne Prüfpunkte nach Schließen der Marken in Impressum und Datenschutzerklärung (11.12.2026)
 
