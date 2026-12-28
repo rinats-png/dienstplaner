@@ -29,7 +29,7 @@ import { betreiberPflicht, betreiberFaktorFrisch } from "../lib/betreiber-zweifa
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
-import { LIVE_ZAHLUNG_FREIGEGEBEN, BUCHUNG_AKTIV, auditDetailsBereinigen } from "../lib/zahlungsadapter.mjs";
+import { LIVE_ZAHLUNG_FREIGEGEBEN, BUCHUNG_AKTIV, auditDetailsBereinigen, MANDAT_PRUEFEN_CODES } from "../lib/zahlungsadapter.mjs";
 import { SEPA_AUTO_EINZUG_ERLAUBT } from "../lib/sepa-mandat.mjs";
 import { SELBSTBUCHUNG_FREIGEGEBEN } from "../lib/selbstbuchung.mjs";
 import { unterRaumsperre, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT } from "../lib/raumsperre.mjs";
@@ -45,9 +45,17 @@ import { zahlungLesen } from "./zahlungsstatus.mjs";
 import { iso20022XmlParsen } from "../lib/bank/iso20022-leser.mjs";
 import { bankKonfigAusUmgebung } from "../lib/bank/bank-konfig.mjs";
 import { GRENKE_BANK_PROFIL, protokollNameNormalisieren } from "../lib/bank/grenke-profil.mjs";
+import {
+  ABRECHNUNG_ZUSTAND_KEY,
+  abrechnungZustandValidieren,
+  abgleichMitAbrechnungSynchronisieren,
+  rCodeNormalisieren,
+} from "../lib/bank/bank-abgleich.mjs";
+import { csvKontoauszugParsen } from "../lib/bank/csv-kontoauszug-leser.mjs";
 
 export const BANK_ABGLEICH_SCHLUESSEL = "bank:abgleich:zustand";
 export const BANK_ABGLEICH_SPERRE = "@bank-abgleich";
+export const ABRECHNUNG_SYNC_SPERRE = "@abrechnung-sync";
 export const BANK_ABGLEICH_VERSION = 1;
 
 export const BANK_ABGLEICH_PFADE = Object.freeze([
@@ -63,6 +71,7 @@ export const BANK_FORMATE = Object.freeze([
   "camt.053",
   "camt.054",
   "pain.002",
+  "csv",
 ]);
 
 export const BANK_SPERREN = Object.freeze({
@@ -74,6 +83,7 @@ export const BANK_SPERREN = Object.freeze({
 
 export const JSON_MAX_BYTES = 64 * 1024;
 export const XML_MAX_BYTES = 512 * 1024;
+export const CSV_MAX_BYTES = XML_MAX_BYTES;
 export const IMPORT_JSON_MAX_BYTES = 768 * 1024;
 export const BEGRUENDUNG_MIN = 10;
 export const BEGRUENDUNG_MAX = 500;
@@ -92,7 +102,6 @@ const STEUERZEICHEN_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/; // es
 const XML_VERBOTEN_RE = /<!\s*(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST)\b/i;
 const XML_START_RE = /^[\uFEFF\s]*<(?:[?]xml\b|[A-Za-z_][A-Za-z0-9_.:-]*[\s>/])/;
 const DATEINAME_ERLAUBT_RE = /[^A-Za-z0-9._-]/g;
-const MANDAT_PRUEFEN_CODES = new Set(["AC01", "AC04", "AC06", "AC13", "AG01", "MD01", "MD02", "MD06", "MD07", "RR01", "RR02", "RR03", "RR04", "SL01"]);
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const storeStandard = () => getStore({ name: "centric", consistency: "strong" });
@@ -144,6 +153,27 @@ function hatVerbotenenSchluessel(wert) {
   return false;
 }
 
+const IBAN_MUSTER_RE = /\b[A-Z]{2}\d{2}(?:[ \t-][A-Z0-9]{4}){2,7}(?:[ \t-][A-Z0-9]{1,4})?\b|\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/gi;
+
+function ibanTextMaskieren(wert) {
+  if (typeof wert !== "string") return "";
+  return wert.replace(IBAN_MUSTER_RE, (treffer) => {
+    let kandidat = treffer;
+    let suffix = "";
+    const letzteGruppe = /([ \t-]([a-z]{1,4}))$/.exec(kandidat);
+    if (letzteGruppe) {
+      const rest = kandidat.slice(0, letzteGruppe.index).replace(/[ \t-]/g, "");
+      if (rest.length >= 15 && rest.length <= 34) {
+        suffix = letzteGruppe[1];
+        kandidat = kandidat.slice(0, letzteGruppe.index);
+      }
+    }
+    const kompakt = kandidat.replace(/[ \t-]/g, "");
+    if (kompakt.length < 15 || kompakt.length > 34) return treffer;
+    return `[IBAN]${suffix}`;
+  });
+}
+
 function textBereinigen(wert, max = 300, min = 0) {
   if (typeof wert !== "string") return null;
   const roh = wert.trim();
@@ -164,11 +194,145 @@ function deterministischeId(praefix, teile) {
   return `${praefix}_${hash}`;
 }
 
-function dateinameBereinigen(wert) {
-  if (typeof wert !== "string") return "manuell.xml";
+function dateinameBereinigen(wert, fallback = "manuell.xml") {
+  if (typeof wert !== "string") return fallback;
   const basis = wert.split(/[/\\]/).pop() || "";
   const sauber = basis.trim().replace(DATEINAME_ERLAUBT_RE, "_").slice(0, 120);
-  return sauber || "manuell.xml";
+  return sauber || fallback;
+}
+
+function gebuehrenInfoAus(quelle, fallbackWaehrung = null) {
+  const roh = quelle && quelle.gebuehrenCent !== undefined && quelle.gebuehrenCent !== null
+    ? quelle.gebuehrenCent
+    : (quelle && quelle.gebuehrCent !== undefined && quelle.gebuehrCent !== null ? quelle.gebuehrCent : 0);
+  const gebuehrenCent = Number.isSafeInteger(roh) ? roh : 0;
+  const gebuehrCent = quelle && Number.isSafeInteger(quelle.gebuehrCent) && quelle.gebuehrCent !== 0
+    ? quelle.gebuehrCent
+    : (gebuehrenCent !== 0 ? gebuehrenCent : null);
+  const ccyRoh = quelle && typeof quelle.gebuehrenWaehrung === "string"
+    ? quelle.gebuehrenWaehrung.trim().toUpperCase()
+    : (gebuehrenCent !== 0 && typeof fallbackWaehrung === "string" ? fallbackWaehrung.trim().toUpperCase() : "");
+  const gebuehrenWaehrung = /^[A-Z]{3}$/.test(ccyRoh) ? ccyRoh : null;
+  const gebuehrenDetails = Array.isArray(quelle && quelle.gebuehrenDetails)
+    ? quelle.gebuehrenDetails.slice(0, 50).filter(istObjekt).map((d) => auditDetailsBereinigen(d))
+    : [];
+  return { gebuehrenCent, gebuehrCent, gebuehrenWaehrung, gebuehrenDetails };
+}
+
+function hatEigeneGebuehren(eintrag) {
+  if (!istObjekt(eintrag)) return false;
+  const hatBetrag = (eintrag.gebuehrenCent !== undefined && eintrag.gebuehrenCent !== null && eintrag.gebuehrenCent !== 0)
+    || (eintrag.gebuehrCent !== undefined && eintrag.gebuehrCent !== null && eintrag.gebuehrCent !== 0);
+  return hatBetrag || (Array.isArray(eintrag.gebuehrenDetails) && eintrag.gebuehrenDetails.length > 0);
+}
+
+async function abrechnungStoreVorabPruefen(store) {
+  let roh;
+  try {
+    roh = await store.get(ABRECHNUNG_ZUSTAND_KEY, { type: "json" });
+  } catch {
+    return { ok: false, code: "STORE_BESCHAEDIGT", fehler: "Buchhaltungszustand konnte nicht gelesen werden (fail-closed)." };
+  }
+  return abrechnungZustandValidieren(roh);
+}
+
+function standardCsvParser(csv, { maxBytes = CSV_MAX_BYTES } = {}) {
+  return csvKontoauszugParsen(csv, { maxBytes });
+}
+
+function csvParserAntwortZuNormal(erg, sha256 = "") {
+  if (!istObjekt(erg)) {
+    return { ok: false, code: "CSV_UNGUELTIG", fehler: "Ungültige CSV-Parser-Antwort." };
+  }
+  if (erg.ok === false) {
+    return {
+      ok: false,
+      code: textBereinigen(String(erg.code || "CSV_UNGUELTIG"), 60) || "CSV_UNGUELTIG",
+      fehler: textBereinigen(String(erg.fehler || "Die CSV-Datei konnte nicht verarbeitet werden."), 240) || "CSV ungültig.",
+    };
+  }
+  if (!Array.isArray(erg.eintraege)) {
+    return { ok: false, code: "CSV_UNGUELTIG", fehler: "CSV-Einträge fehlen." };
+  }
+  const zahlungseingaenge = [];
+  const ruecklastschriften = [];
+  const ungeklaerte = [];
+  const einzuege = [];
+  const basisHash = String(erg.sha256 || sha256 || "").slice(0, 12);
+
+  for (let i = 0; i < erg.eintraege.length; i++) {
+    const e = erg.eintraege[i];
+    if (!istObjekt(e)) continue;
+    const datum = datumKurz(e.buchungstag || e.wertstellung || "");
+    const ccy = typeof e.waehrung === "string" ? e.waehrung.trim().toUpperCase() : "";
+    const betragCent = Number.isSafeInteger(e.betragCent) ? Math.abs(e.betragCent) : 0;
+    const betragEuro = runde2(betragCent / 100);
+    const sollHaben = String(e.sollHaben || "").trim().toUpperCase();
+    const ref = textBereinigen(ibanTextMaskieren(String(e.endToEndId || e.verwendungszweck || e.id || `csv-${e.rohZeileNr || i + 1}`)), 140) || "";
+    const gebInfo = gebuehrenInfoAus(e, ccy);
+    const istRl = e.istRuecklastschrift === true || (sollHaben === "DBIT" && Boolean(e.rsnCd));
+
+    if (istRl) {
+      if (ccy !== "EUR") {
+        ungeklaerte.push({
+          id: deterministischeId("uk", ["csv", basisHash, "ccy-rl", ccy, ref, betragEuro, i]),
+          datum,
+          betragEuro,
+          referenz: ref,
+          grund: `Währungskonflikt (${ccy || "unbekannt"})`,
+        });
+      } else {
+        const normCode = rCodeNormalisieren(e.rsnCd);
+        ruecklastschriften.push({
+          id: deterministischeId("rl", ["csv", basisHash, ref, normCode.rCode, normCode.rohCode || "", betragEuro, i]),
+          datum,
+          betragEuro,
+          grundcode: normCode.rCode,
+          rCode: normCode.rCode,
+          rCodeKategorie: normCode.rCodeKategorie,
+          rohCode: normCode.rohCode,
+          hinweis: textBereinigen(ibanTextMaskieren(String(e.addtlInf || e.verwendungszweck || "")), 240) || "",
+          mandatPruefenEmpfohlen: MANDAT_PRUEFEN_CODES.has(normCode.rCode),
+          gebuehrCent: gebInfo.gebuehrCent,
+          gebuehrenCent: gebInfo.gebuehrenCent,
+          gebuehrenWaehrung: gebInfo.gebuehrenWaehrung,
+          gebuehrenDetails: gebInfo.gebuehrenDetails,
+          mahnstopp: true,
+        });
+      }
+    } else if (sollHaben === "CRDT" && betragCent > 0) {
+      if (ccy !== "EUR") {
+        ungeklaerte.push({
+          id: deterministischeId("uk", ["csv", basisHash, "ccy", ccy, ref, betragEuro, i]),
+          datum,
+          betragEuro,
+          referenz: ref,
+          grund: `Währungskonflikt (${ccy || "unbekannt"})`,
+        });
+      } else {
+        zahlungseingaenge.push({
+          id: deterministischeId("ze", ["csv", basisHash, ref, betragEuro, i]),
+          datum,
+          betragEuro,
+          referenz: ref,
+          ...(gebInfo.gebuehrenCent !== 0 ? {
+            gebuehrenCent: gebInfo.gebuehrenCent,
+            gebuehrenWaehrung: gebInfo.gebuehrenWaehrung,
+            gebuehrenDetails: gebInfo.gebuehrenDetails,
+          } : {}),
+        });
+      }
+    } else {
+      ungeklaerte.push({
+        id: deterministischeId("uk", ["csv", basisHash, "unbekannt", ref, betragEuro, i]),
+        datum,
+        betragEuro,
+        referenz: ref,
+        grund: "CSV-Zeile ohne eindeutige Zahlungszuordnung",
+      });
+    }
+  }
+  return { ok: true, zahlungseingaenge, ruecklastschriften, ungeklaerte, einzuege };
 }
 
 function monatGueltig(s) {
@@ -332,7 +496,12 @@ function standardXmlParser({ xml, format, sha256 = "" }) {
         ustrd: ntry.ustrd,
         rsnCd: ntry.rsnCd,
         addtlInf: ntry.addtlInf,
+        gebuehrCent: ntry.gebuehrCent,
+        gebuehrenCent: ntry.gebuehrenCent,
+        gebuehrenWaehrung: ntry.gebuehrenWaehrung,
+        gebuehrenDetails: ntry.gebuehrenDetails,
       }];
+    const ntryHatGeb = hatEigeneGebuehren(ntry);
 
     for (let tIdx = 0; tIdx < txListe.length; tIdx++) {
       const tx = txListe[tIdx];
@@ -342,6 +511,23 @@ function standardXmlParser({ xml, format, sha256 = "" }) {
       const txEuro = Number.isSafeInteger(txCent) ? runde2(txCent / 100) : 0;
       const ref = tx.endToEndId || tx.ustrd || tx.acctSvcrRef || ntryRef;
       const rsn = tx.rsnCd || ntry.rsnCd || null;
+      const nutzeNtryGeb = txListe.length === 1 && !hatEigeneGebuehren(tx);
+      const gebInfo = gebuehrenInfoAus(
+        nutzeNtryGeb
+          ? {
+            gebuehrenCent: ntry.gebuehrenCent,
+            gebuehrCent: ntry.gebuehrCent,
+            gebuehrenWaehrung: ntry.gebuehrenWaehrung,
+            gebuehrenDetails: ntry.gebuehrenDetails,
+          }
+          : {
+            gebuehrenCent: tx.gebuehrenCent,
+            gebuehrCent: tx.gebuehrCent,
+            gebuehrenWaehrung: tx.gebuehrenWaehrung,
+            gebuehrenDetails: tx.gebuehrenDetails,
+          },
+        ccy,
+      );
 
       if (ntry.istRuecklast || (cdtDbt === "DBIT" && Boolean(rsn))) {
         if (ccy !== "EUR") {
@@ -353,15 +539,21 @@ function standardXmlParser({ xml, format, sha256 = "" }) {
             grund: `Währungskonflikt (${ccy || "unbekannt"})`,
           });
         } else {
-          const rCode = rsn ? String(rsn).trim().toUpperCase() : "sonstige";
+          const normCode = rCodeNormalisieren(rsn);
           ruecklastschriften.push({
-            id: deterministischeId("rl", [format, basisHash, ref, rCode, txEuro, nIdx, tIdx]),
+            id: deterministischeId("rl", [format, basisHash, ref, normCode.rCode, normCode.rohCode || "", txEuro, nIdx, tIdx]),
             datum,
             betragEuro: txEuro,
-            grundcode: rCode,
+            grundcode: normCode.rCode,
+            rCode: normCode.rCode,
+            rCodeKategorie: normCode.rCodeKategorie,
+            rohCode: normCode.rohCode,
             hinweis: tx.addtlInf || tx.ustrd || ntry.addtlInf || "",
-            mandatPruefenEmpfohlen: MANDAT_PRUEFEN_CODES.has(rCode),
-            gebuehrCent: null,
+            mandatPruefenEmpfohlen: MANDAT_PRUEFEN_CODES.has(normCode.rCode),
+            gebuehrCent: gebInfo.gebuehrCent,
+            gebuehrenCent: gebInfo.gebuehrenCent,
+            gebuehrenWaehrung: gebInfo.gebuehrenWaehrung,
+            gebuehrenDetails: gebInfo.gebuehrenDetails,
           });
         }
       } else if (cdtDbt === "CRDT" && txEuro > 0) {
@@ -379,13 +571,51 @@ function standardXmlParser({ xml, format, sha256 = "" }) {
             datum,
             betragEuro: txEuro,
             referenz: ref,
+            ...(gebInfo.gebuehrenCent !== 0 ? {
+              gebuehrenCent: gebInfo.gebuehrenCent,
+              gebuehrenWaehrung: gebInfo.gebuehrenWaehrung,
+              gebuehrenDetails: gebInfo.gebuehrenDetails,
+            } : {}),
           });
         }
       }
     }
+
+    if (txListe.length > 1 && ntryHatGeb && !txListe.every(hatEigeneGebuehren)) {
+      const ntryGeb = gebuehrenInfoAus(ntry, ntry.waehrung);
+      ungeklaerte.push({
+        id: deterministischeId("uk", [format, basisHash, "chrgs-multi", ntryRef, ntryGeb.gebuehrenCent, nIdx]),
+        datum,
+        betragEuro: runde2(ntryGeb.gebuehrenCent / 100),
+        referenz: ntryRef,
+        grund: "Gebühren auf Buchungsebene nicht eindeutig auf mehrere Einzeltransaktionen aufteilbar",
+        gebuehrCent: ntryGeb.gebuehrCent,
+        gebuehrenCent: ntryGeb.gebuehrenCent,
+        gebuehrenWaehrung: ntryGeb.gebuehrenWaehrung,
+        gebuehrenDetails: ntryGeb.gebuehrenDetails,
+      });
+    }
   }
 
   return { ok: true, zahlungseingaenge, ruecklastschriften, ungeklaerte, einzuege };
+}
+
+function protokollAnzeigeAus(extraStatus, depot) {
+  const norm = extraStatus && typeof extraStatus.protokollNorm === "string"
+    ? extraStatus.protokollNorm
+    : (extraStatus && typeof extraStatus.protokoll === "string" ? extraStatus.protokoll.trim().toLowerCase() : "");
+  if (norm === "fints_hbci" || norm === "fints") return "FinTS/HBCI";
+  if (norm === "csv" || norm === "csv_kontoauszug") return "CSV-Kontoauszug";
+  if (norm === "ebics_3_0" || norm === "ebics30" || norm === "ebics 3.0") return "EBICS 3.0";
+  if (extraStatus && typeof extraStatus.protokoll === "string" && extraStatus.protokoll.trim()) {
+    return extraStatus.protokoll.trim();
+  }
+  const quelle = depot && depot.letzterBankabruf && typeof depot.letzterBankabruf.quelle === "string"
+    ? depot.letzterBankabruf.quelle
+    : "";
+  if (quelle === "manuell_csv") return "CSV-Kontoauszug";
+  const standardNorm = protokollNameNormalisieren(GRENKE_BANK_PROFIL.kanal);
+  return standardNorm === "fints_hbci" ? "FinTS/HBCI" : "EBICS 3.0";
 }
 
 function bankanbindungErstellen(deps, depot) {
@@ -400,7 +630,7 @@ function bankanbindungErstellen(deps, depot) {
     : "unbestaetigt";
   return {
     bank: "GRENKE Business",
-    protokoll: "EBICS 3.0",
+    protokoll: protokollAnzeigeAus(extraStatus, depot),
     verifizierungsstatus: verifizierung,
     unbestaetigt: extraStatus ? extraStatus.unbestaetigt !== false : true,
     ...(extraStatus && typeof extraStatus.konfigOk === "boolean" ? { konfigOk: extraStatus.konfigOk } : {}),
@@ -473,6 +703,7 @@ function leeresBankDepot() {
     ruecklastschriften: [],
     ungeklaerte: [],
     importHistorie: [],
+    importHashes: [],
     letzterBankabruf: null,
     audit: [],
   };
@@ -488,6 +719,7 @@ function depotNormalisieren(roh) {
     ruecklastschriften: Array.isArray(roh.ruecklastschriften) ? roh.ruecklastschriften.filter(istObjekt) : [],
     ungeklaerte: Array.isArray(roh.ungeklaerte) ? roh.ungeklaerte.filter(istObjekt) : [],
     importHistorie: Array.isArray(roh.importHistorie) ? roh.importHistorie.filter(istObjekt) : [],
+    importHashes: Array.isArray(roh.importHashes) ? roh.importHashes.filter((h) => typeof h === "string" && h.length > 0) : [],
     letzterBankabruf: istObjekt(roh.letzterBankabruf) ? roh.letzterBankabruf : null,
     audit: Array.isArray(roh.audit) ? roh.audit.filter(istObjekt) : [],
   };
@@ -555,7 +787,34 @@ function rechnungKurz(r) {
   };
 }
 
-function uebersichtAuswerten(rechnungen, bankDepot, heuteTag) {
+function abrechnungInfosAusZustand(abrZustand) {
+  const mahnstoppNachId = new Map();
+  const gebuehrenNachId = new Map();
+  if (!istObjekt(abrZustand)) return { mahnstoppNachId, gebuehrenNachId };
+  if (Array.isArray(abrZustand.rechnungen)) {
+    for (const r of abrZustand.rechnungen) {
+      if (!istObjekt(r) || !r.id) continue;
+      mahnstoppNachId.set(String(r.id), {
+        mahnstopp: r.mahnstopp === true,
+        mahnstoppGrund: textBereinigen(String(r.mahnstoppGrund || ""), 240) || null,
+      });
+    }
+  }
+  if (Array.isArray(abrZustand.buchungen)) {
+    for (const b of abrZustand.buchungen) {
+      if (!istObjekt(b) || !b.rechnungId || b.art !== "gebuehren") continue;
+      const bCcy = typeof b.waehrung === "string" && b.waehrung.trim() ? b.waehrung.trim().toUpperCase() : "EUR";
+      if (bCcy !== "EUR") continue;
+      const rid = String(b.rechnungId);
+      const wert = Number.isSafeInteger(b.betragCent) ? b.betragCent : 0;
+      gebuehrenNachId.set(rid, (gebuehrenNachId.get(rid) || 0) + wert);
+    }
+  }
+  return { mahnstoppNachId, gebuehrenNachId };
+}
+
+function uebersichtAuswerten(rechnungen, bankDepot, heuteTag, abrZustand = null) {
+  const { mahnstoppNachId, gebuehrenNachId } = abrechnungInfosAusZustand(abrZustand);
   const offen = [];
   const bezahlt = [];
   const ueberfaellig = [];
@@ -583,7 +842,14 @@ function uebersichtAuswerten(rechnungen, bankDepot, heuteTag) {
 
   for (const roh of rechnungen) {
     if (!istObjekt(roh) || !roh.id) continue;
-    const r = rechnungKurz(roh);
+    const msInfo = mahnstoppNachId.get(String(roh.id)) || { mahnstopp: roh.mahnstopp === true, mahnstoppGrund: null };
+    const gebCent = gebuehrenNachId.get(String(roh.id)) || 0;
+    const r = {
+      ...rechnungKurz(roh),
+      mahnstopp: msInfo.mahnstopp,
+      mahnstoppGrund: msInfo.mahnstoppGrund,
+      gebuehrenCent: gebCent,
+    };
     const m = monatEintrag(r.abrechnungsMonat);
     if (r.status !== "storniert") {
       m.rechnungenAnzahl += 1;
@@ -625,15 +891,27 @@ function uebersichtAuswerten(rechnungen, bankDepot, heuteTag) {
       offen.push(r);
       m.offenEuro = runde2(m.offenEuro + r.bruttoEuro);
       m.ruecklastschriftEuro = runde2(m.ruecklastschriftEuro + r.bruttoEuro);
+      const rlRohGrund = (istObjekt(roh.letzteRuecklastschrift) && textBereinigen(String(roh.letzteRuecklastschrift.grundcode || ""), 40)) || "unbekannt";
+      const normCode = rCodeNormalisieren(rlRohGrund === "unbekannt" ? null : rlRohGrund);
+      const rlGeb = gebuehrenInfoAus(roh.letzteRuecklastschrift, "EUR");
       ruecklastRechnungen.push({
         id: `rl_re_${r.id}`,
         rechnungId: r.id,
         rechnungsNummer: r.rechnungsNummer,
         mandantName: r.mandantName,
         datum: (istObjekt(roh.letzteRuecklastschrift) && datumKurz(roh.letzteRuecklastschrift.datum)) || r.datum,
-        grundcode: (istObjekt(roh.letzteRuecklastschrift) && textBereinigen(String(roh.letzteRuecklastschrift.grundcode || ""), 20)) || "unbekannt",
+        grundcode: normCode.rCode,
+        rCode: normCode.rCode,
+        rCodeKategorie: normCode.rCodeKategorie,
+        rohCode: normCode.rohCode,
         betragEuro: r.bruttoEuro,
-        mahnstatus: r.mahnstatus,
+        gebuehrCent: rlGeb.gebuehrCent,
+        gebuehrenCent: gebCent > 0 ? Math.max(rlGeb.gebuehrenCent, gebCent) : rlGeb.gebuehrenCent,
+        gebuehrenWaehrung: rlGeb.gebuehrenWaehrung,
+        gebuehrenDetails: rlGeb.gebuehrenDetails,
+        mahnstopp: msInfo.mahnstopp,
+        mahnstoppGrund: msInfo.mahnstoppGrund,
+        mahnstatus: msInfo.mahnstopp ? "mahnstopp" : r.mahnstatus,
         hinweis: (istObjekt(roh.letzteRuecklastschrift) && textBereinigen(String(roh.letzteRuecklastschrift.hinweis || ""), 240)) || "",
         quelle: "zahlung:zustand",
       });
@@ -662,12 +940,41 @@ function uebersichtAuswerten(rechnungen, bankDepot, heuteTag) {
   const rlSchluessel = new Set(ruecklastRechnungen.map((x) => `${x.rechnungId}:${x.datum}:${x.grundcode}`));
   const ruecklastschriften = [...ruecklastRechnungen];
   for (const rl of bankDepot.ruecklastschriften) {
-    const k = `${String(rl.rechnungId || "")}:${datumKurz(rl.datum)}:${String(rl.grundcode || "")}`;
+    const normCode = rCodeNormalisieren(rl.rohCode || rl.rCode || rl.grundcode);
+    const k = `${String(rl.rechnungId || "")}:${datumKurz(rl.datum)}:${normCode.rCode}`;
     if (!rlSchluessel.has(k)) {
       rlSchluessel.add(k);
-      ruecklastschriften.push(rl);
+      const msInfo = rl.rechnungId && mahnstoppNachId.has(String(rl.rechnungId))
+        ? mahnstoppNachId.get(String(rl.rechnungId))
+        : { mahnstopp: rl.mahnstopp === true, mahnstoppGrund: rl.mahnstoppGrund || null };
+      const gebInfo = gebuehrenInfoAus(rl, "EUR");
+      ruecklastschriften.push({
+        ...rl,
+        grundcode: normCode.rCode,
+        rCode: normCode.rCode,
+        rCodeKategorie: normCode.rCodeKategorie,
+        rohCode: normCode.rohCode,
+        gebuehrCent: gebInfo.gebuehrCent,
+        gebuehrenCent: gebInfo.gebuehrenCent,
+        gebuehrenWaehrung: gebInfo.gebuehrenWaehrung,
+        gebuehrenDetails: gebInfo.gebuehrenDetails,
+        mahnstopp: msInfo.mahnstopp,
+        mahnstoppGrund: msInfo.mahnstoppGrund,
+      });
     }
   }
+  let gebuehrenGesamtCent = 0;
+  let gebuehrenWaehrungKonflikt = false;
+  for (const x of ruecklastschriften) {
+    if (!Number.isSafeInteger(x.gebuehrenCent) || x.gebuehrenCent === 0) continue;
+    const ccy = typeof x.gebuehrenWaehrung === "string" ? x.gebuehrenWaehrung.trim().toUpperCase() : "";
+    if (ccy && ccy !== "EUR") {
+      gebuehrenWaehrungKonflikt = true;
+      continue;
+    }
+    gebuehrenGesamtCent += x.gebuehrenCent;
+  }
+  const anzahlMahnstopp = [...mahnstoppNachId.values()].filter((x) => x.mahnstopp).length;
 
   naechsteFaelligkeiten.sort((a, b) => a.faelligAm.localeCompare(b.faelligAm));
   const monatlicheSummen = [...monatsMap.values()]
@@ -701,10 +1008,13 @@ function uebersichtAuswerten(rechnungen, bankDepot, heuteTag) {
         anzahlBezahlt: bezahlt.length,
         anzahlUeberfaellig: ueberfaellig.length,
         anzahlRuecklastschrift: ruecklastRechnungen.length,
+        anzahlMahnstopp,
         offenEuro: summe(offen),
         bezahltEuro: summe(bezahlt),
         ueberfaelligEuro: summe(ueberfaellig),
         ruecklastschriftEuro: summe(ruecklastRechnungen.map((x) => ({ bruttoEuro: x.betragEuro }))),
+        gebuehrenEuro: gebuehrenWaehrungKonflikt ? null : runde2(gebuehrenGesamtCent / 100),
+        ...(gebuehrenWaehrungKonflikt ? { gebuehrenWaehrungKonflikt: true } : {}),
       },
     },
     zahlungslaeufe: [...bankDepot.zahlungslaeufe].reverse().slice(0, LISTE_AUSGABE_MAX),
@@ -770,6 +1080,7 @@ function parserErgebnisNormalisieren(erg, format, jetzt, importId) {
       const datum = datumKurz(x.datum) || jetzt.slice(0, 10);
       const referenz = textBereinigen(String(x.referenz || ""), 140) || "";
       const rechnungId = ID_RE.test(String(x.rechnungId || "")) ? String(x.rechnungId) : null;
+      const gebInfo = gebuehrenInfoAus(x, "EUR");
       const id = ID_RE.test(String(x.id || ""))
         ? String(x.id)
         : deterministischeId("ze", [format, "ze", datum, betragEuro, referenz, rechnungId, i]);
@@ -782,6 +1093,11 @@ function parserErgebnisNormalisieren(erg, format, jetzt, importId) {
         quelle: format,
         importId,
         gebuchtAm: jetzt,
+        ...(gebInfo.gebuehrenCent !== 0 ? {
+          gebuehrenCent: gebInfo.gebuehrenCent,
+          gebuehrenWaehrung: gebInfo.gebuehrenWaehrung,
+          gebuehrenDetails: gebInfo.gebuehrenDetails,
+        } : {}),
       }));
     }
   }
@@ -792,24 +1108,31 @@ function parserErgebnisNormalisieren(erg, format, jetzt, importId) {
       if (!istObjekt(x)) continue;
       const datum = datumKurz(x.datum) || jetzt.slice(0, 10);
       const betragEuro = betragWert(x.betragEuro);
-      const grundcode = textBereinigen(String(x.grundcode || x.rCode || "sonstige"), 20) || "sonstige";
+      const normCode = rCodeNormalisieren(x.rohCode || x.rCode || x.grundcode);
       const mandatPruefenEmpfohlen = typeof x.mandatPruefenEmpfohlen === "boolean"
         ? x.mandatPruefenEmpfohlen
-        : MANDAT_PRUEFEN_CODES.has(grundcode.toUpperCase());
-      const gebuehrCent = Number.isSafeInteger(x.gebuehrCent) && x.gebuehrCent >= 0 ? x.gebuehrCent : null;
+        : MANDAT_PRUEFEN_CODES.has(normCode.rCode);
+      const gebInfo = gebuehrenInfoAus(x, "EUR");
       const rechnungId = ID_RE.test(String(x.rechnungId || "")) ? String(x.rechnungId) : null;
       const rechnungsNummer = rechnungsNummerSicher(x.rechnungsNummer, "");
       const hinweis = textBereinigen(String(x.hinweis || ""), 240) || "";
       const id = ID_RE.test(String(x.id || ""))
         ? String(x.id)
-        : deterministischeId("rl", [format, "rl", datum, betragEuro, grundcode, rechnungId, rechnungsNummer, i]);
+        : deterministischeId("rl", [format, "rl", datum, betragEuro, normCode.rCode, normCode.rohCode || "", rechnungId, rechnungsNummer, i]);
       ruecklastschriften.push(auditDetailsBereinigen({
         id,
         datum,
         betragEuro,
-        grundcode,
+        grundcode: normCode.rCode,
+        rCode: normCode.rCode,
+        rCodeKategorie: normCode.rCodeKategorie,
+        rohCode: normCode.rohCode,
         mandatPruefenEmpfohlen,
-        gebuehrCent,
+        gebuehrCent: gebInfo.gebuehrCent,
+        gebuehrenCent: gebInfo.gebuehrenCent,
+        gebuehrenWaehrung: gebInfo.gebuehrenWaehrung,
+        gebuehrenDetails: gebInfo.gebuehrenDetails,
+        mahnstopp: x.mahnstopp !== false,
         rechnungId,
         rechnungsNummer,
         hinweis,
@@ -827,6 +1150,7 @@ function parserErgebnisNormalisieren(erg, format, jetzt, importId) {
       const betragEuro = betragWert(x.betragEuro);
       const referenz = textBereinigen(String(x.referenz || ""), 140) || "";
       const grund = textBereinigen(String(x.grund || "Keine eindeutige Rechnungszuordnung"), 200) || "Ungeklärt";
+      const gebInfo = gebuehrenInfoAus(x, "EUR");
       const id = ID_RE.test(String(x.id || ""))
         ? String(x.id)
         : deterministischeId("uk", [format, "uk", datum, betragEuro, referenz, grund, i]);
@@ -840,6 +1164,12 @@ function parserErgebnisNormalisieren(erg, format, jetzt, importId) {
         importId,
         status: "offen",
         zuordnung: null,
+        ...(gebInfo.gebuehrenCent !== 0 || gebInfo.gebuehrenDetails.length > 0 ? {
+          gebuehrCent: gebInfo.gebuehrCent,
+          gebuehrenCent: gebInfo.gebuehrenCent,
+          gebuehrenWaehrung: gebInfo.gebuehrenWaehrung,
+          gebuehrenDetails: gebInfo.gebuehrenDetails,
+        } : {}),
       }));
     }
   }
@@ -887,6 +1217,9 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
   const herkunftFn = typeof deps.herkunftFn === "function" ? deps.herkunftFn : herkunftErlaubt;
   const protokollFn = typeof deps.protokollFn === "function" ? deps.protokollFn : protokoll;
   const xmlParserFn = deps.xmlParser === undefined ? standardXmlParser : deps.xmlParser;
+  const csvParserFn = deps.csvParser === undefined ? standardCsvParser : deps.csvParser;
+  const syncAktiv = deps.syncAbrechnung !== false;
+  const erzwingeSync = deps.syncAbrechnung === true;
   const rechnungenLesenFn = typeof deps.rechnungenLesenFn === "function"
     ? deps.rechnungenLesenFn
     : async (store) => (await zahlungLesen(store)).rechnungen;
@@ -973,10 +1306,15 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
       }
 
       if (pfad === "/api/bank-abgleich/uebersicht") {
-        const [rechnungenRoh, depotRoh] = await Promise.all([
+        const [rechnungenRoh, depotRoh, abrVorab] = await Promise.all([
           rechnungenLesenFn(store),
           qaRaum ? Promise.resolve(leeresBankDepot()) : bankAbgleichLesen(store),
+          qaRaum ? Promise.resolve({ ok: true, vorhanden: false, zustand: null }) : abrechnungStoreVorabPruefen(store),
         ]);
+        if (!abrVorab.ok) {
+          return fehler(503, abrVorab.code || "STORE_BESCHAEDIGT", abrVorab.fehler || "Buchhaltungszustand ist beschädigt (fail-closed).");
+        }
+        const abrRoh = abrVorab.vorhanden ? abrVorab.zustand : null;
         let sichereRechnungen = Array.isArray(rechnungenRoh) ? rechnungenRoh : [];
         if (qaRaum) {
           const qaMandanten = await qaRaumMandanten(store, qaRaum);
@@ -992,7 +1330,7 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
             && eintragPasstZuRaum(e, qaRaum, String(e.mandantId), qaEinzelRaum.get(String(e.mandantId)) === true));
         }
         const bankanbindung = bankanbindungErstellen(deps, depotRoh);
-        const daten = uebersichtAuswerten(sichereRechnungen, depotRoh, heuteTag);
+        const daten = uebersichtAuswerten(sichereRechnungen, depotRoh, heuteTag, abrRoh);
         return jsonAntwort({
           ok: true,
           stand: jetzt,
@@ -1128,41 +1466,94 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
         }
         const format = typeof daten.format === "string" ? daten.format.trim().toLowerCase() : "";
         if (!FORMAT_MENGE.has(format)) {
-          return fehler(400, "FORMAT_UNGUELTIG", "Unterstützte Formate: camt.052, camt.053, camt.054, pain.002.");
-        }
-        if (typeof daten.xml !== "string" || !daten.xml.trim()) {
-          return fehler(400, "XML_FEHLT", "Bitte eine XML-Datei oder XML-Inhalt angeben.");
-        }
-        const byteLaenge = Buffer.byteLength(daten.xml, "utf8");
-        if (byteLaenge > XML_MAX_BYTES) {
-          return fehler(413, "XML_ZU_GROSS", "Die XML-Datei überschreitet die zulässige Größe von 512 KB.");
-        }
-        const xmlTrim = daten.xml.trim();
-        if (XML_VERBOTEN_RE.test(xmlTrim)) {
-          return fehler(422, "XML_UNZULAESSIG", "XML mit externen Entitäten oder DOCTYPE wird abgelehnt.");
-        }
-        if (!XML_START_RE.test(xmlTrim) || !xmlTrim.endsWith(">")) {
-          return fehler(422, "XML_UNGUELTIG", "Die übergebene Datei ist kein wohlgeformtes XML-Dokument.");
+          return fehler(400, "FORMAT_UNGUELTIG", "Unterstützte Formate: camt.052, camt.053, camt.054, pain.002, csv.");
         }
 
-        const dateiname = dateinameBereinigen(daten.dateiname);
-        const sha256 = createHash("sha256").update(daten.xml, "utf8").digest("hex");
-
-        if (typeof xmlParserFn !== "function") {
-          await protokollFn("bank-abgleich", k, "import-gesperrt", `XML-Parser fehlt (${format})`).catch(() => {});
-          return fehler(
-            503,
-            "PARSER_NICHT_VERFUEGBAR",
-            "Der XML-Parser ist in diesem Stand noch nicht eingebunden. Die Datei wurde sicher abgewiesen.",
-            { format, sha256, dateiname, groesseBytes: byteLaenge },
-          );
-        }
-
+        const istCsv = format === "csv";
+        let rohInhalt;
+        let byteLaenge;
+        let dateiname;
+        let sha256;
         let geparst;
-        try {
-          geparst = await xmlParserFn({ xml: xmlTrim, format, dateiname, sha256 });
-        } catch {
-          return fehler(422, "XML_UNGUELTIG", "Die XML-Datei konnte nicht sicher verarbeitet werden.", { format, sha256 });
+
+        if (istCsv) {
+          const csvText = typeof daten.csv === "string"
+            ? daten.csv
+            : (typeof daten.inhalt === "string" ? daten.inhalt : "");
+          if (!csvText.trim()) {
+            return fehler(400, "CSV_FEHLT", "Bitte eine CSV-Datei oder CSV-Inhalt angeben.");
+          }
+          byteLaenge = Buffer.byteLength(csvText, "utf8");
+          if (byteLaenge > CSV_MAX_BYTES) {
+            return fehler(413, "CSV_ZU_GROSS", "Die CSV-Datei überschreitet die zulässige Größe von 512 KB.");
+          }
+          rohInhalt = csvText;
+          dateiname = dateinameBereinigen(daten.dateiname, "manuell.csv");
+          sha256 = createHash("sha256").update(csvText, "utf8").digest("hex");
+
+          if (typeof csvParserFn !== "function") {
+            await protokollFn("bank-abgleich", k, "import-gesperrt", "CSV-Parser fehlt").catch(() => {});
+            return fehler(
+              503,
+              "PARSER_NICHT_VERFUEGBAR",
+              "Der CSV-Parser ist in diesem Stand noch nicht eingebunden. Die Datei wurde sicher abgewiesen.",
+              { format, sha256, dateiname, groesseBytes: byteLaenge },
+            );
+          }
+
+          let csvRohErg;
+          try {
+            csvRohErg = await csvParserFn(rohInhalt, { dateiname, sha256, maxBytes: CSV_MAX_BYTES });
+          } catch (e) {
+            if (e && e.code === "PARSER_NICHT_VERFUEGBAR") {
+              return fehler(
+                503,
+                "PARSER_NICHT_VERFUEGBAR",
+                "Der CSV-Parser ist in diesem Stand noch nicht eingebunden. Die Datei wurde sicher abgewiesen.",
+                { format, sha256, dateiname, groesseBytes: byteLaenge },
+              );
+            }
+            return fehler(422, "CSV_UNGUELTIG", "Die CSV-Datei konnte nicht sicher verarbeitet werden.", { format, sha256 });
+          }
+          const csvNormal = csvParserAntwortZuNormal(csvRohErg, sha256);
+          if (!csvNormal.ok) {
+            return fehler(422, csvNormal.code, csvNormal.fehler, { format, sha256 });
+          }
+          geparst = csvNormal;
+        } else {
+          if (typeof daten.xml !== "string" || !daten.xml.trim()) {
+            return fehler(400, "XML_FEHLT", "Bitte eine XML-Datei oder XML-Inhalt angeben.");
+          }
+          byteLaenge = Buffer.byteLength(daten.xml, "utf8");
+          if (byteLaenge > XML_MAX_BYTES) {
+            return fehler(413, "XML_ZU_GROSS", "Die XML-Datei überschreitet die zulässige Größe von 512 KB.");
+          }
+          const xmlTrim = daten.xml.trim();
+          if (XML_VERBOTEN_RE.test(xmlTrim)) {
+            return fehler(422, "XML_UNZULAESSIG", "XML mit externen Entitäten oder DOCTYPE wird abgelehnt.");
+          }
+          if (!XML_START_RE.test(xmlTrim) || !xmlTrim.endsWith(">")) {
+            return fehler(422, "XML_UNGUELTIG", "Die übergebene Datei ist kein wohlgeformtes XML-Dokument.");
+          }
+
+          dateiname = dateinameBereinigen(daten.dateiname, "manuell.xml");
+          sha256 = createHash("sha256").update(daten.xml, "utf8").digest("hex");
+
+          if (typeof xmlParserFn !== "function") {
+            await protokollFn("bank-abgleich", k, "import-gesperrt", `XML-Parser fehlt (${format})`).catch(() => {});
+            return fehler(
+              503,
+              "PARSER_NICHT_VERFUEGBAR",
+              "Der XML-Parser ist in diesem Stand noch nicht eingebunden. Die Datei wurde sicher abgewiesen.",
+              { format, sha256, dateiname, groesseBytes: byteLaenge },
+            );
+          }
+
+          try {
+            geparst = await xmlParserFn({ xml: xmlTrim, format, dateiname, sha256 });
+          } catch {
+            return fehler(422, "XML_UNGUELTIG", "Die XML-Datei konnte nicht sicher verarbeitet werden.", { format, sha256 });
+          }
         }
 
         const importId = neueId("imp");
@@ -1170,10 +1561,10 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
         if (!norm || norm.fehlerCode === "ZU_VIELE_BUCHUNGEN") {
           return fehler(
             422,
-            norm && norm.fehlerCode ? norm.fehlerCode : "XML_UNGUELTIG",
+            norm && norm.fehlerCode ? norm.fehlerCode : (istCsv ? "CSV_UNGUELTIG" : "XML_UNGUELTIG"),
             norm && norm.fehlerCode
-              ? `Die XML-Datei enthält zu viele Einträge (max. ${PARSER_ARRAY_MAX} je Kategorie).`
-              : "Die XML-Datei entspricht nicht dem erwarteten Format.",
+              ? `Die Datei enthält zu viele Einträge (max. ${PARSER_ARRAY_MAX} je Kategorie).`
+              : "Die Datei entspricht nicht dem erwarteten Format.",
             { format, sha256 },
           );
         }
@@ -1193,12 +1584,20 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           importiertVon: akteur,
         };
 
+        let abrVorab = { ok: true, vorhanden: false };
+        if (syncAktiv) {
+          abrVorab = await abrechnungStoreVorabPruefen(store);
+          if (!abrVorab.ok) {
+            return fehler(503, abrVorab.code || "STORE_BESCHAEDIGT", abrVorab.fehler || "Buchhaltungszustand ist beschädigt (fail-closed).");
+          }
+        }
+
         const importErg = await bankAbgleichAendern(store, (depot) => {
-          if (depot.importHistorie.some((imp) => imp && imp.sha256 === sha256)) {
+          if (depot.importHashes.includes(sha256) || depot.importHistorie.some((imp) => imp && imp.sha256 === sha256)) {
             return {
               status: 409,
               code: "IMPORT_DUPLIKAT",
-              fehler: "Diese XML-Datei (gleicher SHA-256-Prüfwert) wurde bereits importiert.",
+              fehler: "Diese Datei (gleicher SHA-256-Prüfwert) wurde bereits importiert.",
             };
           }
           const bekanntZe = new Set(depot.zahlungseingaenge.map((x) => x.id));
@@ -1224,16 +1623,17 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           for (const u of neuUk) depot.ungeklaerte.push(u);
           for (const z of neuEz) depot.einzuege.push(z);
           depot.importHistorie.push(importEintrag);
+          depot.importHashes.push(sha256);
           depot.letzterBankabruf = {
             zeitpunkt: jetzt,
-            quelle: `manuell_xml:${format}`,
+            quelle: istCsv ? "manuell_csv" : `manuell_xml:${format}`,
             status: "ok",
             hinweis: `Manueller Import (${dateiname})`,
           };
           depot.audit.push(auditDetailsBereinigen({
             id: neueId("ba"),
             zeit: jetzt,
-            aktion: "xml_import",
+            aktion: istCsv ? "csv_import" : "xml_import",
             importId,
             urheber: akteur,
             details: {
@@ -1252,8 +1652,46 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           return fehler(importErg.status, importErg.code, importErg.fehler, { format, sha256 });
         }
 
-        await protokollFn("bank-abgleich", k, "import", `XML-Import ${format} (${importId})`).catch(() => {});
-        return jsonAntwort({ ok: true, import: importEintrag });
+        let abrechnungSync = null;
+        if (syncAktiv) {
+          const abrVorhanden = erzwingeSync || daten.synchronisieren === true || abrVorab.vorhanden;
+          if (abrVorhanden) {
+            const syncMandantId = typeof daten.mandantId === "string" && daten.mandantId.trim()
+              ? daten.mandantId.trim()
+              : null;
+            const mitMandant = (liste) => (syncMandantId ? liste.map((e) => ({ ...e, mandantId: syncMandantId })) : liste);
+            const syncErg = await unterRaumsperre(ABRECHNUNG_SYNC_SPERRE, () => abgleichMitAbrechnungSynchronisieren(
+              store,
+              {
+                zahlungseingaenge: mitMandant(norm.eingaenge),
+                ruecklastschriften: mitMandant(norm.ruecklastschriften),
+                ungeklaerte: mitMandant(norm.ungeklaerte),
+              },
+              {
+                mandantId: syncMandantId,
+                stichtag: heuteTag,
+                urheber: akteur,
+                rechnungenEinmischen: false,
+              },
+            ));
+            if (!syncErg.ok) {
+              return fehler(503, syncErg.code || "STORE_BESCHAEDIGT", syncErg.fehler || "Abrechnungsabgleich fehlgeschlagen.");
+            }
+            abrechnungSync = {
+              anzahlSynchronisiert: syncErg.anzahlSynchronisiert,
+              uebersprungenDuplikate: syncErg.uebersprungenDuplikate,
+              fehlerAnzahl: syncErg.fehlerListe.length,
+              autoMahnungLiveFreigegeben: syncErg.autoMahnungLiveFreigegeben,
+            };
+          }
+        }
+
+        await protokollFn("bank-abgleich", k, "import", `${istCsv ? "CSV" : "XML"}-Import ${format} (${importId})`).catch(() => {});
+        return jsonAntwort({
+          ok: true,
+          import: importEintrag,
+          ...(abrechnungSync ? { abrechnungSync } : {}),
+        });
       }
 
       if (pfad === "/api/bank-abgleich/klaeren") {
@@ -1278,6 +1716,14 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
         }
         if (zielRechnung.status === "storniert") {
           return fehler(409, "RECHNUNG_STORNIERT", "Eine stornierte Rechnung kann nicht manuell zugeordnet werden.");
+        }
+
+        let abrVorab = { ok: true, vorhanden: false };
+        if (syncAktiv) {
+          abrVorab = await abrechnungStoreVorabPruefen(store);
+          if (!abrVorab.ok) {
+            return fehler(503, abrVorab.code || "STORE_BESCHAEDIGT", abrVorab.fehler || "Buchhaltungszustand ist beschädigt (fail-closed).");
+          }
         }
 
         const zielNummer = rechnungsNummerSicher(zielRechnung.rechnungsNummer, zielRechnung.id);
@@ -1316,8 +1762,52 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
         });
 
         if (erg.status !== 200) return fehler(erg.status, erg.code, erg.fehler);
+        let abrechnungSync = null;
+        if (syncAktiv) {
+          const abrVorhanden = erzwingeSync || daten.synchronisieren === true || abrVorab.vorhanden;
+          if (abrVorhanden) {
+            const betragCent = Math.round(betragWert(erg.vorgang.betragEuro) * 100);
+            const syncErg = await unterRaumsperre(ABRECHNUNG_SYNC_SPERRE, () => abgleichMitAbrechnungSynchronisieren(
+              store,
+              {
+                zahlungen: betragCent > 0 ? [{
+                  ereignisId: `bank-manuell:${vorgangId}:${rechnungId}`,
+                  rechnungId,
+                  mandantId: zielRechnung.mandantId || null,
+                  betragCent,
+                  waehrung: "EUR",
+                  datum: datumKurz(erg.vorgang.datum) || heuteTag,
+                  referenz: erg.vorgang.referenz || vorgangId,
+                  quelle: "manuell",
+                  urheber: akteur,
+                  notiz: begruendung,
+                }] : [],
+              },
+              {
+                mandantId: zielRechnung.mandantId || null,
+                stichtag: heuteTag,
+                urheber: akteur,
+                rechnungenEinmischen: false,
+              },
+            ));
+            if (!syncErg.ok) {
+              return fehler(503, syncErg.code || "STORE_BESCHAEDIGT", syncErg.fehler || "Abrechnungsabgleich fehlgeschlagen.");
+            }
+            abrechnungSync = {
+              anzahlSynchronisiert: syncErg.anzahlSynchronisiert,
+              uebersprungenDuplikate: syncErg.uebersprungenDuplikate,
+              fehlerAnzahl: syncErg.fehlerListe.length,
+              autoMahnungLiveFreigegeben: syncErg.autoMahnungLiveFreigegeben,
+            };
+          }
+        }
         await protokollFn("bank-abgleich", k, "klaeren", `Manuelle Zuordnung ${vorgangId} -> ${rechnungId}`).catch(() => {});
-        return jsonAntwort({ ok: true, vorgang: erg.vorgang, auditId: erg.auditId });
+        return jsonAntwort({
+          ok: true,
+          vorgang: erg.vorgang,
+          auditId: erg.auditId,
+          ...(abrechnungSync ? { abrechnungSync } : {}),
+        });
       }
 
       return fehler(404, "NICHT_GEFUNDEN", "Gibt es nicht.");

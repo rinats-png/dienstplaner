@@ -25,6 +25,7 @@ import {
   auditDetailsBereinigen,
 } from "../zahlungsadapter.mjs";
 import { GRENKE_BANK_PROFIL, EBICS_AUFTRAGSARTEN } from "./grenke-profil.mjs";
+import { normalisiereBankProtokoll } from "./bank-konfig.mjs";
 
 export const BANK_STATUS = Object.freeze({
   ENTWURF: "entwurf",
@@ -216,7 +217,9 @@ export function bankTreiberVertragPruefen(treiber) {
   if (!treiberId) {
     return fehler(BANK_FEHLERCODES.BANK_TREIBER_UNGUELTIG, "Banktreiber benötigt eine gültige treiberId.");
   }
-  if (!BANK_PROTOKOLLE.includes(treiber.protokoll)) {
+  const normProtokoll = normalisiereBankProtokoll(treiber.protokoll, "kanal")
+    || (typeof treiber.protokoll === "string" && BANK_PROTOKOLLE.includes(treiber.protokoll) ? treiber.protokoll : null);
+  if (!normProtokoll) {
     return fehler(BANK_FEHLERCODES.BANK_TREIBER_UNGUELTIG, "Unbekanntes Bankprotokoll.");
   }
   if (typeof treiber.istTestTreiber !== "boolean") {
@@ -236,7 +239,7 @@ export function bankTreiberVertragPruefen(treiber) {
   return {
     ok: true,
     treiberId,
-    protokoll: treiber.protokoll,
+    protokoll: normProtokoll,
     istTestTreiber: treiber.istTestTreiber,
   };
 }

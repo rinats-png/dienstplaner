@@ -101,7 +101,7 @@ export const RUECKLASTSCHRIFT_R_CODES = Object.freeze([
 ]);
 
 const BASIS_R_CODES = new Set(["AC01", "AC04", "AM04", "MD01", "sonstige"]);
-const MANDAT_PRUEFEN_CODES = new Set(["AC01", "AC04", "AC06", "AC13", "AG01", "MD01", "MD02", "MD06", "MD07", "RR01", "RR02", "RR03", "RR04", "SL01"]);
+export const MANDAT_PRUEFEN_CODES = new Set(["AC01", "AC04", "AC06", "AC13", "AG01", "MD01", "MD02", "MD06", "MD07", "RR01", "RR02", "RR03", "RR04", "SL01"]);
 
 export const ZUORDNUNG_ARTEN = Object.freeze([
   "exakt",

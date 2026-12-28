@@ -25,8 +25,64 @@
 
 import { createHash } from "node:crypto";
 import { iso20022XmlParsen } from "./iso20022-leser.mjs";
+import { csvKontoauszugParsen } from "./csv-kontoauszug-leser.mjs";
+import { auditDetailsBereinigen, MANDAT_PRUEFEN_CODES } from "../zahlungsadapter.mjs";
+import {
+  AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
+  rCodeNormalisieren,
+  zustandErstellen,
+  zahlungVerbuchen,
+  ruecklastschriftVerbuchen,
+  mahnstoppSetzen,
+  mahnstoppAufheben,
+  stornoErstellen,
+  teilkorrekturErstellen,
+  gutschriftErstellen,
+  rechnungSaldoBerechnen,
+  offenePostenBerechnen,
+} from "../abrechnung/korrektur-mahnwesen.mjs";
 
-export const BANK_ABGLEICH_SPEICHER_KEY = "bank:abgleich:zustand";
+export { rCodeNormalisieren };
+export const BANK_ABGLEICH_SPEICHER_KEY = "bank:abgleich:konto";
+export const ABRECHNUNG_ZUSTAND_KEY = "abrechnung:buchhaltung:zustand";
+const ABRECHNUNG_PFLICHTLISTEN = Object.freeze([
+  "rechnungen",
+  "korrekturBelege",
+  "buchungen",
+  "mahnverlauf",
+  "ereignisIds",
+  "audit",
+]);
+
+/**
+ * Validiert den Rohinhalt von `ABRECHNUNG_ZUSTAND_KEY` streng fail-closed
+ * (Version + Pflichtlisten). Gibt niemals stillschweigend einen leeren
+ * Zustand für beschädigte Daten zurück.
+ */
+export function abrechnungZustandValidieren(roh) {
+  if (roh === null || roh === undefined) {
+    return { ok: true, vorhanden: false, zustand: zustandErstellen({}) };
+  }
+  if (!roh || typeof roh !== "object" || Array.isArray(roh)) {
+    return { ok: false, code: "STORE_BESCHAEDIGT", fehler: "Buchhaltungszustand ist beschädigt (fail-closed)." };
+  }
+  if (roh.version !== 1) {
+    return { ok: false, code: "STORE_BESCHAEDIGT", fehler: "Buchhaltungszustand hat eine ungültige Version (fail-closed)." };
+  }
+  for (const feld of ABRECHNUNG_PFLICHTLISTEN) {
+    if (!Array.isArray(roh[feld])) {
+      return { ok: false, code: "STORE_BESCHAEDIGT", fehler: `Buchhaltungszustand unvollständig (${feld}, fail-closed).` };
+    }
+  }
+  if (roh.historie !== undefined && !Array.isArray(roh.historie)) {
+    return { ok: false, code: "STORE_BESCHAEDIGT", fehler: "Buchhaltungszustand unvollständig (historie, fail-closed)." };
+  }
+  try {
+    return { ok: true, vorhanden: true, zustand: zustandErstellen(roh) };
+  } catch {
+    return { ok: false, code: "STORE_BESCHAEDIGT", fehler: "Buchhaltungszustand ist beschädigt (fail-closed)." };
+  }
+}
 export const ABGLEICH_STATUS = Object.freeze([
   "offen",
   "bezahlt",
@@ -46,10 +102,10 @@ export const KLAERUNG_GRUENDE = Object.freeze([
   "nicht_gebucht",
   "mandant_konflikt",
   "storno_konflikt",
+  "gebuehren_zuordnung_unklar",
 ]);
 const NICHT_BEZAHLT_END = new Set(["bezahlt", "ueberzahlt", "storniert"]);
 const IGNORIERTE_END_TO_END = new Set(["NOTPROVIDED", "N/A", "-"]);
-const MANDAT_PRUEFEN_CODES = new Set(["AC01", "AC04", "AC06", "AC13", "AG01", "MD01", "MD02", "MD06", "MD07", "RR01", "RR02", "RR03", "RR04", "SL01"]);
 const WAEHRUNG_MUSTER = /^[A-Z]{3}$/;
 
 const kurzHash = (wert) => createHash("sha256").update(String(wert)).digest("hex").slice(0, 16);
@@ -296,26 +352,70 @@ function gutschriftAnwenden(zustand, r, { betragCent, waehrung, referenz, buchun
   return { ok: true, vorStatus, nachStatus: r.status };
 }
 
-function ruecklastAnwenden(zustand, r, { betragCent, waehrung, referenz, buchungsDatum, quelleTyp, msgId, rsnCd, addtlInf, gebuehrCent = null, weg, zeit }) {
+function gebuehrenNormalisieren(quelle, fallbackWaehrung = null) {
+  const rohGeb = quelle && quelle.gebuehrenCent !== undefined && quelle.gebuehrenCent !== null
+    ? quelle.gebuehrenCent
+    : (quelle && quelle.gebuehrCent !== undefined && quelle.gebuehrCent !== null ? quelle.gebuehrCent : 0);
+  const gebuehrenCent = Number.isSafeInteger(rohGeb) ? rohGeb : 0;
+  const gebuehrCent = quelle && Number.isSafeInteger(quelle.gebuehrCent) && quelle.gebuehrCent !== 0
+    ? quelle.gebuehrCent
+    : (gebuehrenCent !== 0 ? gebuehrenCent : null);
+  const gebuehrenWaehrung = waehrungNorm(quelle && quelle.gebuehrenWaehrung)
+    || (gebuehrenCent !== 0 ? waehrungNorm(fallbackWaehrung) : null);
+  const gebuehrenDetails = Array.isArray(quelle && quelle.gebuehrenDetails)
+    ? quelle.gebuehrenDetails.slice(0, 50).filter((d) => d && typeof d === "object").map((d) => auditDetailsBereinigen(d))
+    : [];
+  return { gebuehrenCent, gebuehrCent, gebuehrenWaehrung, gebuehrenDetails };
+}
+
+function hatEigeneGebuehren(eintrag) {
+  if (!eintrag || typeof eintrag !== "object") return false;
+  const hatBetrag = (eintrag.gebuehrenCent !== undefined && eintrag.gebuehrenCent !== null && eintrag.gebuehrenCent !== 0)
+    || (eintrag.gebuehrCent !== undefined && eintrag.gebuehrCent !== null && eintrag.gebuehrCent !== 0);
+  return hatBetrag || (Array.isArray(eintrag.gebuehrenDetails) && eintrag.gebuehrenDetails.length > 0);
+}
+
+function ruecklastAnwenden(zustand, r, {
+  betragCent,
+  waehrung,
+  referenz,
+  buchungsDatum,
+  quelleTyp,
+  msgId,
+  rsnCd,
+  addtlInf,
+  gebuehrCent = null,
+  gebuehrenCent = 0,
+  gebuehrenWaehrung = null,
+  gebuehrenDetails = [],
+  weg,
+  zeit,
+}) {
   const txCcy = waehrungNorm(waehrung);
   const rechnungCcy = waehrungNorm(r.waehrung);
   if (!txCcy || !rechnungCcy || txCcy !== rechnungCcy) {
     return { ok: false, grund: "waehrung_konflikt" };
   }
   const vorStatus = r.status;
-  const rsnNorm = typeof rsnCd === "string" && rsnCd.trim() ? rsnCd.trim().toUpperCase() : null;
-  const mandatPruefenEmpfohlen = Boolean(rsnNorm && MANDAT_PRUEFEN_CODES.has(rsnNorm));
-  const gebuehrWert = Number.isSafeInteger(gebuehrCent) && gebuehrCent >= 0 ? gebuehrCent : null;
+  const normCode = rCodeNormalisieren(rsnCd);
+  const mandatPruefenEmpfohlen = MANDAT_PRUEFEN_CODES.has(normCode.rCode);
+  const gebInfo = gebuehrenNormalisieren({ gebuehrCent, gebuehrenCent, gebuehrenWaehrung, gebuehrenDetails }, txCcy);
   r.bezahltCent = Math.max(0, r.bezahltCent - betragCent);
   r.restbetragCent = Math.max(0, r.betragCent - r.bezahltCent);
   r.ueberzahlungCent = Math.max(0, r.bezahltCent - r.betragCent);
   r.status = "ruecklastschrift";
   r.ruecklastschriften.push({
     referenz,
-    rsnCd: rsnCd || null,
+    rsnCd: normCode.rCode,
+    rCode: normCode.rCode,
+    rCodeKategorie: normCode.rCodeKategorie,
+    rohCode: normCode.rohCode,
     addtlInf: addtlInf || null,
     mandatPruefenEmpfohlen,
-    gebuehrCent: gebuehrWert,
+    gebuehrCent: gebInfo.gebuehrCent,
+    gebuehrenCent: gebInfo.gebuehrenCent,
+    gebuehrenWaehrung: gebInfo.gebuehrenWaehrung,
+    gebuehrenDetails: gebInfo.gebuehrenDetails,
     betragCent,
     buchungsDatum,
     quelleTyp,
@@ -331,12 +431,16 @@ function ruecklastAnwenden(zustand, r, { betragCent, waehrung, referenz, buchung
     referenz,
     quelleTyp,
     msgId,
-    rsnCd: rsnCd || null,
+    rsnCd: normCode.rCode,
+    rCode: normCode.rCode,
+    rCodeKategorie: normCode.rCodeKategorie,
+    rohCode: normCode.rohCode,
+    gebuehrenCent: gebInfo.gebuehrenCent,
     betragCent,
     vorStatus,
     nachStatus: r.status,
   });
-  return { ok: true, vorStatus, nachStatus: r.status };
+  return { ok: true, vorStatus, nachStatus: r.status, rCode: normCode.rCode, rohCode: normCode.rohCode, gebuehrenCent: gebInfo.gebuehrenCent };
 }
 
 function batchSchluessel(ntry, sha256, idx, scope) {
@@ -583,16 +687,36 @@ function postenVerarbeiten(zustand, posten, meta) {
   }
 
   /* Einzelposten oder vollständig aufgeschlüsselter Sammler (z. B. camt.054 mit TxDtls) */
+  const ntryGeb = gebuehrenNormalisieren(ntry, ntryWaehrung);
+  const ntryHatGeb = hatEigeneGebuehren(ntryGeb);
   const txListe = ntry.txDetails.length > 0
-    ? ntry.txDetails.map((tx) => ({
-      ...tx,
-      betragCent: Number.isInteger(tx.betragCent) ? tx.betragCent : ntry.betragCent,
-      waehrung: waehrungNorm(tx.waehrung || ntryWaehrung),
-      cdtDbtInd: tx.cdtDbtInd || ntry.cdtDbtInd,
-      rsnCd: tx.rsnCd || ntry.rsnCd,
-      addtlInf: tx.addtlInf || ntry.addtlInf,
-      ustrd: tx.ustrd || ntry.ustrd,
-    }))
+    ? ntry.txDetails.map((tx) => {
+      const nutzeNtryGeb = ntry.txDetails.length === 1 && !hatEigeneGebuehren(tx);
+      const txGeb = gebuehrenNormalisieren(
+        nutzeNtryGeb
+          ? ntryGeb
+          : {
+            gebuehrenCent: tx.gebuehrenCent,
+            gebuehrCent: tx.gebuehrCent,
+            gebuehrenWaehrung: tx.gebuehrenWaehrung,
+            gebuehrenDetails: tx.gebuehrenDetails,
+          },
+        waehrungNorm(tx.waehrung || ntryWaehrung),
+      );
+      return {
+        ...tx,
+        betragCent: Number.isInteger(tx.betragCent) ? tx.betragCent : ntry.betragCent,
+        waehrung: waehrungNorm(tx.waehrung || ntryWaehrung),
+        cdtDbtInd: tx.cdtDbtInd || ntry.cdtDbtInd,
+        rsnCd: tx.rsnCd || ntry.rsnCd,
+        addtlInf: tx.addtlInf || ntry.addtlInf,
+        ustrd: tx.ustrd || ntry.ustrd,
+        gebuehrenCent: txGeb.gebuehrenCent,
+        gebuehrCent: txGeb.gebuehrCent,
+        gebuehrenWaehrung: txGeb.gebuehrenWaehrung,
+        gebuehrenDetails: txGeb.gebuehrenDetails,
+      };
+    })
     : [{
       acctSvcrRef: ntry.acctSvcrRef,
       endToEndId: ntry.endToEndId,
@@ -603,9 +727,16 @@ function postenVerarbeiten(zustand, posten, meta) {
       ustrd: ntry.ustrd,
       rsnCd: ntry.rsnCd,
       addtlInf: ntry.addtlInf,
+      gebuehrenCent: ntryGeb.gebuehrenCent,
+      gebuehrCent: ntryGeb.gebuehrCent,
+      gebuehrenWaehrung: ntryGeb.gebuehrenWaehrung,
+      gebuehrenDetails: ntryGeb.gebuehrenDetails,
       txId: null,
     }];
   const istEinzelBuchung = !ntry.istSammel && txListe.length === 1;
+  const ntryGebUnverteilt = ntry.txDetails.length > 1
+    && ntryHatGeb
+    && !ntry.txDetails.every(hatEigeneGebuehren);
 
   let offenerSammler = Object.hasOwn(zustand.offeneSammler, bKey) ? zustand.offeneSammler[bKey] : null;
   if (offenerSammler && (offenerSammler.mandantId || null) !== (mandantId || null)) {
@@ -637,6 +768,7 @@ function postenVerarbeiten(zustand, posten, meta) {
 
     const istRuecklast = ntry.istRuecklast || (tx.cdtDbtInd === "DBIT" && Boolean(tx.rsnCd));
     if (istRuecklast) {
+      const normCode = rCodeNormalisieren(tx.rsnCd);
       const treffer = rechnungSuchen(zustand, tx, { mandantId, nurOffene: false });
       if (treffer.status === "gefunden") {
         const erg = ruecklastAnwenden(zustand, treffer.rechnung, {
@@ -648,6 +780,10 @@ function postenVerarbeiten(zustand, posten, meta) {
           msgId,
           rsnCd: tx.rsnCd,
           addtlInf: tx.addtlInf,
+          gebuehrCent: tx.gebuehrCent,
+          gebuehrenCent: tx.gebuehrenCent,
+          gebuehrenWaehrung: tx.gebuehrenWaehrung,
+          gebuehrenDetails: tx.gebuehrenDetails,
           weg: treffer.weg,
           zeit,
         });
@@ -661,7 +797,14 @@ function postenVerarbeiten(zustand, posten, meta) {
             betragCent: tx.betragCent,
             waehrung: tx.waehrung || ntryWaehrung,
             cdtDbtInd: "DBIT",
-            rsnCd: tx.rsnCd,
+            rsnCd: normCode.rCode,
+            rCode: normCode.rCode,
+            rCodeKategorie: normCode.rCodeKategorie,
+            rohCode: normCode.rohCode,
+            addtlInf: tx.addtlInf || null,
+            gebuehrenCent: tx.gebuehrenCent || 0,
+            gebuehrenWaehrung: tx.gebuehrenWaehrung || null,
+            gebuehrenDetails: Array.isArray(tx.gebuehrenDetails) ? tx.gebuehrenDetails : [],
             rechnungId: treffer.rechnung.id,
             buchungsDatum: ntry.buchungsDatum,
             ustrd: tx.ustrd,
@@ -682,7 +825,14 @@ function postenVerarbeiten(zustand, posten, meta) {
           betragCent: tx.betragCent,
           waehrung: tx.waehrung || ntryWaehrung,
           cdtDbtInd: "DBIT",
-          rsnCd: tx.rsnCd,
+          rsnCd: normCode.rCode,
+          rCode: normCode.rCode,
+          rCodeKategorie: normCode.rCodeKategorie,
+          rohCode: normCode.rohCode,
+          addtlInf: tx.addtlInf || null,
+          gebuehrenCent: tx.gebuehrenCent || 0,
+          gebuehrenWaehrung: tx.gebuehrenWaehrung || null,
+          gebuehrenDetails: Array.isArray(tx.gebuehrenDetails) ? tx.gebuehrenDetails : [],
           endToEndId: tx.endToEndId,
           mndtId: tx.mndtId,
           ustrd: tx.ustrd,
@@ -750,6 +900,34 @@ function postenVerarbeiten(zustand, posten, meta) {
       for (const k of txKeys) zustand.gebuchteReferenzen[k] = zeit;
     } else {
       for (const k of txKeys) zustand.gebuchteReferenzen[k] = zeit;
+    }
+  }
+
+  /* <Ntry>/<Chrgs> bei mehreren TxDtls ohne Einzelgebühren niemals multiplizieren oder verwerfen. */
+  if (ntryGebUnverteilt) {
+    const chrgsKey = `${scope}|${sha256}|${posten.idx}|chrgs`;
+    if (!Object.hasOwn(zustand.gebuchteReferenzen, chrgsKey)) {
+      const kl = klaerungAnlegen(zustand, {
+        grund: "gebuehren_zuordnung_unklar",
+        mandantId: mandantId || null,
+        quelleTyp: typ,
+        msgId,
+        referenz: ntry.acctSvcrRef || bKey,
+        batchKey: bKey,
+        betragCent: ntryGeb.gebuehrenCent,
+        gesamtBuchungBetragCent: ntry.betragCent,
+        waehrung: ntryGeb.gebuehrenWaehrung || ntryWaehrung,
+        cdtDbtInd: ntry.cdtDbtInd,
+        gebuehrenCent: ntryGeb.gebuehrenCent,
+        gebuehrenWaehrung: ntryGeb.gebuehrenWaehrung,
+        gebuehrenDetails: ntryGeb.gebuehrenDetails,
+        buchungsDatum: ntry.buchungsDatum,
+        ustrd: ntry.ustrd,
+        hinweis: "Gebühr auf Buchungsebene konnte nicht eindeutig auf mehrere Einzeltransaktionen verteilt werden.",
+      }, zeit);
+      zusammenfassung.klaerungen += 1;
+      neueKlaerungen.push(kl.id);
+      zustand.gebuchteReferenzen[chrgsKey] = zeit;
     }
   }
 
@@ -883,26 +1061,87 @@ async function laufAusfuehren(store, zustand, {
   };
 }
 
+function csvParserLaden(injiziert) {
+  if (typeof injiziert === "function") return injiziert;
+  return csvKontoauszugParsen;
+}
+
+function csvZuParsedNormalisieren(csvErg) {
+  if (!csvErg || typeof csvErg !== "object" || csvErg.ok !== true || !Array.isArray(csvErg.eintraege)) {
+    throw new Error((csvErg && csvErg.code) || "CSV_UNGUELTIG");
+  }
+  const sha256 = typeof csvErg.sha256 === "string" && csvErg.sha256.trim()
+    ? csvErg.sha256.trim()
+    : createHash("sha256").update(JSON.stringify(csvErg.eintraege)).digest("hex");
+  const eintraege = csvErg.eintraege.map((e, idx) => {
+    if (!e || typeof e !== "object") {
+      throw new Error("CSV_EINTRAG_UNGUELTIG");
+    }
+    const ccy = waehrungNorm(e.waehrung);
+    if (!ccy) {
+      throw new Error("CSV_WAEHRUNG_UNGUELTIG");
+    }
+    const sollHabenRoh = typeof e.sollHaben === "string" ? e.sollHaben.trim().toUpperCase() : "";
+    if (sollHabenRoh !== "DBIT" && sollHabenRoh !== "CRDT") {
+      throw new Error("CSV_SOLL_HABEN_UNGUELTIG");
+    }
+    const cdtDbtInd = sollHabenRoh;
+    if (!Number.isSafeInteger(e.betragCent) || e.betragCent < 0) {
+      throw new Error("CSV_BETRAG_UNGUELTIG");
+    }
+    const betragCent = e.betragCent;
+    const gebInfo = gebuehrenNormalisieren(e, ccy);
+    const istRuecklast = e.istRuecklastschrift === true || (cdtDbtInd === "DBIT" && Boolean(e.rsnCd));
+    return {
+      acctSvcrRef: e.id ? String(e.id) : `csv-${e.rohZeileNr || idx + 1}`,
+      ntryRef: e.id ? String(e.id) : `csv-${e.rohZeileNr || idx + 1}`,
+      endToEndId: e.endToEndId ? String(e.endToEndId) : null,
+      mndtId: e.mandatId ? String(e.mandatId) : null,
+      iban: null,
+      betragCent,
+      waehrung: ccy,
+      cdtDbtInd,
+      status: "BOOK",
+      gebucht: true,
+      buchungsDatum: e.buchungstag || e.wertstellung || null,
+      valutaDatum: e.wertstellung || e.buchungstag || null,
+      ustrd: typeof e.verwendungszweck === "string" ? e.verwendungszweck : null,
+      istSammel: false,
+      sammelOhneDetails: false,
+      sammelUnvollstaendig: false,
+      waehrungsKonflikt: false,
+      betragsOderWaehrungsKonflikt: false,
+      istRuecklast,
+      rsnCd: e.rsnCd || null,
+      addtlInf: e.addtlInf || null,
+      gebuehrenCent: gebInfo.gebuehrenCent,
+      gebuehrCent: gebInfo.gebuehrCent,
+      gebuehrenWaehrung: gebInfo.gebuehrenWaehrung,
+      gebuehrenDetails: gebInfo.gebuehrenDetails,
+      txDetails: [],
+    };
+  });
+  return {
+    typ: "csv",
+    msgId: `csv:${sha256.slice(0, 16)}`,
+    sha256,
+    eintraege,
+    statusMeldungen: [],
+  };
+}
+
 /**
- * Verarbeitet eine ISO-20022-XML-Nachricht (automatischer Abruf oder manueller Dateiimport).
- * @param {{
- *   store: { get: Function, setJSON: Function },
- *   xml: string | Uint8Array | Buffer,
- *   quelle?: "auto_abruf" | "datei_import",
- *   mandantId?: string | null,
- *   rechnungen?: any[],
- *   jetzt: string | Date | (() => string | Date),
- *   unterbrechenNach?: number | null,
- *   laufId?: string | null,
- *   unterzahlungMaxCent?: number,
- * }} o
+ * Verarbeitet eine ISO-20022-XML-Nachricht oder (mit `format: "csv"` +
+ * `csvParser`) einen CSV-Kontoauszug.
  */
 export async function bankImportVerarbeiten(o) {
   if (!o || typeof o !== "object") throw new Error("Import-Optionen fehlen.");
   const zeit = zeitStempel(o.jetzt);
   const quelle = o.quelle === "auto_abruf" ? "auto_abruf" : "datei_import";
   const mandantId = mandantIdPruefen(o.mandantId);
-  const parsed = iso20022XmlParsen(o.xml);
+  const parsed = o.format === "csv" || (o.csv !== undefined && o.xml === undefined)
+    ? csvZuParsedNormalisieren(await (await csvParserLaden(o.csvParser))(o.csv, o.csvOptionen || {}))
+    : iso20022XmlParsen(o.xml);
   const zustand = await zustandLaden(o.store);
   rechnungenEinmischen(zustand, o.rechnungen);
 
@@ -1137,5 +1376,383 @@ export async function abgleichStatusLesen({ store, mandantId = null }) {
       offeneLaeufe: offeneLaeufe.length,
       importe: importe.length,
     },
+  };
+}
+
+function isoTagAus(wert, fallback) {
+  if (typeof wert === "string" && /^\d{4}-\d{2}-\d{2}/.test(wert.trim())) {
+    return wert.trim().slice(0, 10);
+  }
+  return fallback;
+}
+
+function abrechnungsRechnungAusBank(r, fallbackDatum) {
+  if (!r || typeof r !== "object" || !r.id || !r.mandantId) return null;
+  const bruttoCent = Number.isSafeInteger(r.bruttoCent) && r.bruttoCent >= 0
+    ? r.bruttoCent
+    : (Number.isSafeInteger(r.betragCent) && r.betragCent >= 0 ? r.betragCent : null);
+  if (bruttoCent === null) return null;
+  const nettoCent = Number.isSafeInteger(r.nettoCent) && r.nettoCent >= 0 ? r.nettoCent : bruttoCent;
+  return {
+    id: String(r.id),
+    mandantId: String(r.mandantId),
+    rechnungsNummer: r.rechnungsNummer ? String(r.rechnungsNummer) : String(r.id),
+    ausgestelltAm: isoTagAus(r.ausgestelltAm || r.datum, fallbackDatum),
+    ...(r.faelligAm ? { faelligAm: isoTagAus(r.faelligAm, fallbackDatum) } : {}),
+    nettoCent,
+    bruttoCent,
+    waehrung: waehrungNorm(r.waehrung) || "EUR",
+    istEntwurf: r.istEntwurf === true,
+    istTestrechnung: r.istTestrechnung === true,
+    inKlaerung: r.inKlaerung === true,
+    mahnstopp: r.mahnstopp === true,
+  };
+}
+
+/**
+ * Synchronisiert Abgleichergebnisse (Zahlungen, Teil-/Überzahlungen, aufgelöste
+ * Sammler, Rücklastschriften inkl. `Chrgs`-Gebühren und normalisiertem R-Code,
+ * Klärungsfälle, Korrekturen, Mahnstopp und Wiederaufnahme) idempotent per
+ * `ereignisId` in `ABRECHNUNG_ZUSTAND_KEY` über `korrektur-mahnwesen.mjs`.
+ */
+export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebnis = null, opt = {}) {
+  if (!store || typeof store.get !== "function" || typeof store.setJSON !== "function") {
+    throw new Error("Persistenter Store (`get`/`setJSON`) fehlt.");
+  }
+  const urheber = typeof opt.urheber === "string" && opt.urheber.trim()
+    ? opt.urheber.trim()
+    : "system:bank-abgleich";
+  const stichtag = isoTagAus(opt.stichtag || opt.datum || opt.jetzt, "2026-12-28");
+  const filterMandant = mandantIdPruefen(opt.mandantId);
+
+  let rohAbrechnung;
+  try {
+    rohAbrechnung = await store.get(ABRECHNUNG_ZUSTAND_KEY, { type: "json" });
+  } catch {
+    return { ok: false, code: "STORE_BESCHAEDIGT", fehler: "Buchhaltungszustand konnte nicht gelesen werden (fail-closed)." };
+  }
+  const validiert = abrechnungZustandValidieren(rohAbrechnung);
+  if (!validiert.ok) {
+    return { ok: false, code: validiert.code, fehler: validiert.fehler };
+  }
+  let zustand = validiert.zustand;
+
+  const quelle = abgleichErgebnis && typeof abgleichErgebnis === "object"
+    ? abgleichErgebnis
+    : await zustandLaden(store);
+
+  const vorherHash = createHash("sha256").update(JSON.stringify(zustand)).digest("hex");
+  let anzahlSynchronisiert = 0;
+  let uebersprungenDuplikate = 0;
+  const fehlerListe = [];
+  const beruehrteRechnungen = new Set();
+
+  /* 1. Fehlende Rechnungen optional einmischen (bestehende unveränderliche Originale bleiben unangetastet). */
+  if (opt.rechnungenEinmischen !== false) {
+    const kandidatListen = [
+      Array.isArray(opt.rechnungen) ? opt.rechnungen : [],
+      Array.isArray(quelle.rechnungen) ? quelle.rechnungen : [],
+    ];
+    const bekannt = new Set(zustand.rechnungen.map((r) => r.id));
+    const neueRechnungen = [];
+    for (const liste of kandidatListen) {
+      for (const roh of liste) {
+        const mapped = abrechnungsRechnungAusBank(roh, stichtag);
+        if (!mapped || bekannt.has(mapped.id)) continue;
+        if (filterMandant && mapped.mandantId !== filterMandant) continue;
+        bekannt.add(mapped.id);
+        neueRechnungen.push(mapped);
+      }
+    }
+    if (neueRechnungen.length > 0) {
+      zustand = zustandErstellen({
+        ...zustand,
+        rechnungen: [...zustand.rechnungen, ...neueRechnungen],
+      });
+    }
+  }
+
+  const verarbeiteErgebnis = (erg, rechnungId, ereignisId, schritt) => {
+    if (erg.ok) {
+      zustand = erg.zustand;
+      anzahlSynchronisiert += 1;
+      if (rechnungId) beruehrteRechnungen.add(String(rechnungId));
+      return;
+    }
+    if (erg.code === "DUPLIKAT_EREIGNIS") {
+      uebersprungenDuplikate += 1;
+      return;
+    }
+    fehlerListe.push({ schritt, rechnungId: rechnungId || null, ereignisId: ereignisId || null, code: erg.code, fehler: erg.fehler });
+  };
+
+  /* 2. Zahlungseingänge aus bank:abgleich:konto-Rechnungen oder expliziter Liste */
+  const zahlungsListe = [];
+  if (Array.isArray(quelle.zahlungen)) {
+    for (const z of quelle.zahlungen) if (z && typeof z === "object") zahlungsListe.push(z);
+  }
+  if (Array.isArray(quelle.zahlungseingaenge)) {
+    for (const z of quelle.zahlungseingaenge) {
+      if (!z || typeof z !== "object") continue;
+      const betragCent = Number.isSafeInteger(z.betragCent)
+        ? z.betragCent
+        : (Number.isFinite(Number(z.betragEuro)) ? Math.round(Number(z.betragEuro) * 100) : null);
+      if (!betragCent || betragCent <= 0) continue;
+      let zielRechnungId = z.rechnungId || null;
+      if (!zielRechnungId && typeof z.referenz === "string" && z.referenz.trim()) {
+        const treffer = zustand.rechnungen.filter((r) => (!filterMandant || r.mandantId === filterMandant)
+          && enthaeltRechnungsNummer(z.referenz, r.rechnungsNummer));
+        if (treffer.length === 1) zielRechnungId = treffer[0].id;
+      }
+      if (!zielRechnungId) continue;
+      zahlungsListe.push({
+        ereignisId: z.ereignisId || `bank-ze:${z.id || `${zielRechnungId}:${z.referenz || ""}:${betragCent}`}`,
+        rechnungId: zielRechnungId,
+        mandantId: z.mandantId,
+        betragCent,
+        waehrung: z.waehrung || "EUR",
+        datum: isoTagAus(z.datum || z.buchungsDatum || z.gebuchtAm, stichtag),
+        referenz: z.referenz || z.id || zielRechnungId,
+        quelle: z.quelle === "manuell" ? "manuell" : "auto",
+        urheber: z.urheber || urheber,
+        notiz: z.quelle ? `Bankabgleich ${z.quelle}` : "Bankabgleich",
+      });
+    }
+  }
+  if (Array.isArray(quelle.rechnungen)) {
+    for (const r of quelle.rechnungen) {
+      if (!r || !Array.isArray(r.zahlungen)) continue;
+      if (filterMandant && r.mandantId !== filterMandant) continue;
+      r.zahlungen.forEach((z, idx) => {
+        zahlungsListe.push({
+          ereignisId: z.ereignisId || `bank-ze:${r.id}:${z.referenz || idx}:${z.betragCent}`,
+          rechnungId: r.id,
+          mandantId: r.mandantId,
+          betragCent: z.betragCent,
+          waehrung: z.waehrung || r.waehrung || "EUR",
+          datum: isoTagAus(z.buchungsDatum || z.datum || z.erfasstAm, stichtag),
+          referenz: z.referenz || `ZE-${r.id}-${idx}`,
+          quelle: z.abgleichWeg === "manuell" ? "manuell" : "auto",
+          urheber: z.urheber || urheber,
+          notiz: z.quelleTyp ? `Bankabgleich ${z.quelleTyp} (${z.abgleichWeg || "auto"})` : "Bankabgleich",
+        });
+      });
+    }
+  }
+  for (const z of zahlungsListe) {
+    if (filterMandant && (!z.mandantId || String(z.mandantId) !== filterMandant)) continue;
+    const scopedMandantId = filterMandant ? (z.mandantId || filterMandant) : z.mandantId;
+    const erg = zahlungVerbuchen(zustand, {
+      ereignisId: z.ereignisId,
+      rechnungId: z.rechnungId,
+      mandantId: scopedMandantId,
+      art: z.art || "zahlung",
+      quelle: z.quelle || "auto",
+      betragCent: z.betragCent,
+      waehrung: z.waehrung,
+      datum: isoTagAus(z.datum || z.buchungsDatum, stichtag),
+      referenz: z.referenz || z.ereignisId,
+      urheber: z.urheber || urheber,
+      notiz: z.notiz || "Bankabgleich",
+    });
+    verarbeiteErgebnis(erg, z.rechnungId, z.ereignisId, "zahlung");
+  }
+
+  /* 3. Rücklastschriften + Chrgs-Gebühren */
+  const rlListe = [];
+  if (Array.isArray(quelle.ruecklastschriften)) {
+    for (const rl of quelle.ruecklastschriften) {
+      if (!rl || typeof rl !== "object") continue;
+      let zielRechnungId = rl.rechnungId || null;
+      if (!zielRechnungId && (rl.rechnungsNummer || rl.referenz)) {
+        const suchText = String(rl.rechnungsNummer || rl.referenz);
+        const treffer = zustand.rechnungen.filter((r) => (!filterMandant || r.mandantId === filterMandant)
+          && enthaeltRechnungsNummer(suchText, r.rechnungsNummer));
+        if (treffer.length === 1) zielRechnungId = treffer[0].id;
+      }
+      rlListe.push({
+        ...rl,
+        ereignisId: rl.ereignisId || (rl.id ? `bank-rl:${rl.id}` : undefined),
+        rechnungId: zielRechnungId,
+      });
+    }
+  }
+  if (Array.isArray(quelle.rechnungen)) {
+    for (const r of quelle.rechnungen) {
+      if (!r || !Array.isArray(r.ruecklastschriften)) continue;
+      if (filterMandant && r.mandantId !== filterMandant) continue;
+      r.ruecklastschriften.forEach((rl, idx) => {
+        rlListe.push({
+          ereignisId: rl.ereignisId || `bank-rl:${r.id}:${rl.referenz || idx}:${rl.betragCent}`,
+          rechnungId: r.id,
+          mandantId: r.mandantId,
+          betragCent: rl.betragCent,
+          waehrung: rl.waehrung || r.waehrung || "EUR",
+          datum: isoTagAus(rl.buchungsDatum || rl.datum || rl.erfasstAm, stichtag),
+          referenz: rl.referenz || `RL-${r.id}-${idx}`,
+          rsnCd: rl.rohCode || rl.rCode || rl.rsnCd,
+          addtlInf: rl.addtlInf,
+          gebuehrenCent: Number.isSafeInteger(rl.gebuehrenCent)
+            ? rl.gebuehrenCent
+            : (Number.isSafeInteger(rl.gebuehrCent) ? rl.gebuehrCent : 0),
+          gebuehrenWaehrung: rl.gebuehrenWaehrung || r.waehrung || "EUR",
+          gebuehrenDetails: Array.isArray(rl.gebuehrenDetails) ? rl.gebuehrenDetails : [],
+          mahnstoppSetzen: rl.mahnstoppSetzen !== false,
+          quelle: rl.abgleichWeg === "manuell" ? "manuell" : "auto",
+          urheber: rl.urheber || urheber,
+        });
+      });
+    }
+  }
+  for (const rl of rlListe) {
+    if (!rl.rechnungId) continue;
+    if (filterMandant && (!rl.mandantId || String(rl.mandantId) !== filterMandant)) continue;
+    const scopedMandantId = filterMandant ? (rl.mandantId || filterMandant) : rl.mandantId;
+    const betragCent = Number.isSafeInteger(rl.betragCent)
+      ? rl.betragCent
+      : (Number.isFinite(Number(rl.betragEuro)) ? Math.round(Number(rl.betragEuro) * 100) : null);
+    if (!betragCent || betragCent <= 0) continue;
+    const erg = ruecklastschriftVerbuchen(zustand, {
+      ereignisId: rl.ereignisId,
+      rechnungId: rl.rechnungId,
+      mandantId: scopedMandantId,
+      betragCent,
+      waehrung: rl.waehrung,
+      datum: isoTagAus(rl.datum || rl.buchungsDatum, stichtag),
+      referenz: rl.referenz || rl.ereignisId,
+      rsnCd: rl.rohCode || rl.rsnCd || rl.rCode || rl.grundcode,
+      addtlInf: rl.addtlInf || rl.hinweis,
+      gebuehrenCent: Number.isSafeInteger(rl.gebuehrenCent)
+        ? rl.gebuehrenCent
+        : (Number.isSafeInteger(rl.gebuehrCent) ? rl.gebuehrCent : 0),
+      gebuehrenWaehrung: rl.gebuehrenWaehrung,
+      gebuehrenDetails: rl.gebuehrenDetails,
+      mahnstoppSetzen: rl.mahnstoppSetzen !== false,
+      klaerungBeiFehlendemEingang: true,
+      quelle: rl.quelle || "auto",
+      urheber: rl.urheber || urheber,
+    });
+    verarbeiteErgebnis(erg, rl.rechnungId, rl.ereignisId, "ruecklastschrift");
+  }
+
+  /* 4. Ungeklärte Vorgänge (auditierbarer Verlauf; mit rechnungId zusätzlich Mahnstopp) */
+  const klListe = [
+    ...(Array.isArray(quelle.klaerungsfaelle) ? quelle.klaerungsfaelle : []),
+    ...(Array.isArray(quelle.klaerungen) ? quelle.klaerungen : []),
+    ...(Array.isArray(quelle.ungeklaerte) ? quelle.ungeklaerte.filter((u) => u && u.status !== "zugeordnet") : []),
+  ].filter((kl) => kl && typeof kl === "object" && kl.status !== "geloest");
+  for (const kl of klListe) {
+    if (filterMandant && (!kl.mandantId || String(kl.mandantId) !== filterMandant)) continue;
+    const scopedMandantId = filterMandant ? (kl.mandantId || filterMandant) : kl.mandantId;
+    const eid = kl.ereignisId || `bank-kl:${kl.id || kurzHash(JSON.stringify(kl))}`;
+    if (zustand.ereignisIds.includes(eid)) {
+      uebersprungenDuplikate += 1;
+      continue;
+    }
+    if (kl.rechnungId) {
+      const msErg = mahnstoppSetzen(zustand, {
+        ereignisId: eid,
+        rechnungId: kl.rechnungId,
+        mandantId: scopedMandantId,
+        grund: `Unklare Zuordnung: ${kl.grund || "Prüfung erforderlich"}`,
+        urheber: kl.urheber || urheber,
+        datum: isoTagAus(kl.buchungsDatum || kl.erstelltAm || kl.datum, stichtag),
+      });
+      verarbeiteErgebnis(msErg, kl.rechnungId, eid, "klaerung");
+    } else {
+      const bereinigt = auditDetailsBereinigen({
+        datum: isoTagAus(kl.buchungsDatum || kl.erstelltAm || kl.datum, stichtag),
+        ereignisId: eid,
+        aktion: "klaerung_erfasst",
+        mandantId: kl.mandantId || null,
+        grund: kl.grund || "Unklare Zuordnung",
+        referenz: kl.referenz || null,
+        betragCent: Number.isSafeInteger(kl.betragCent) ? kl.betragCent : null,
+      });
+      zustand = zustandErstellen({
+        ...zustand,
+        ereignisIds: [...zustand.ereignisIds, eid],
+        audit: [...zustand.audit, { id: `wr06-aud-${zustand.audit.length + 1}`, zeit: bereinigt.datum, ...bereinigt }],
+        historie: [...(Array.isArray(zustand.historie) ? zustand.historie : []), { id: `wr06-his-${(zustand.historie || []).length + 1}`, ...bereinigt }],
+      });
+      anzahlSynchronisiert += 1;
+    }
+  }
+
+  /* 5. Explizite Korrekturen (storno / teilkorrektur / gutschrift) */
+  if (Array.isArray(quelle.korrekturen)) {
+    for (const k of quelle.korrekturen) {
+      if (!k || typeof k !== "object") continue;
+      if (filterMandant && (!k.mandantId || String(k.mandantId) !== filterMandant)) continue;
+      const scopedMandantId = filterMandant ? (k.mandantId || filterMandant) : k.mandantId;
+      const fn = k.art === "storno"
+        ? stornoErstellen
+        : (k.art === "teilkorrektur" ? teilkorrekturErstellen : (k.art === "gutschrift" ? gutschriftErstellen : null));
+      if (!fn) continue;
+      const erg = fn(zustand, { ...k, mandantId: scopedMandantId, datum: isoTagAus(k.datum, stichtag), urheber: k.urheber || urheber });
+      verarbeiteErgebnis(erg, k.rechnungId, k.ereignisId, `korrektur_${k.art}`);
+    }
+  }
+
+  /* 6. Explizite Mahnstopps */
+  if (Array.isArray(quelle.mahnstopps)) {
+    for (const ms of quelle.mahnstopps) {
+      if (!ms || typeof ms !== "object") continue;
+      if (filterMandant && (!ms.mandantId || String(ms.mandantId) !== filterMandant)) continue;
+      const scopedMandantId = filterMandant ? (ms.mandantId || filterMandant) : ms.mandantId;
+      const erg = mahnstoppSetzen(zustand, {
+        ...ms,
+        mandantId: scopedMandantId,
+        datum: isoTagAus(ms.datum, stichtag),
+        urheber: ms.urheber || urheber,
+      });
+      verarbeiteErgebnis(erg, ms.rechnungId, ms.ereignisId, "mahnstopp");
+    }
+  }
+
+  /* 7. Wiederaufnahmen (Mahnstopp aufheben) */
+  if (Array.isArray(quelle.wiederaufnahmen)) {
+    for (const wa of quelle.wiederaufnahmen) {
+      if (!wa || typeof wa !== "object") continue;
+      if (filterMandant && (!wa.mandantId || String(wa.mandantId) !== filterMandant)) continue;
+      const scopedMandantId = filterMandant ? (wa.mandantId || filterMandant) : wa.mandantId;
+      const erg = mahnstoppAufheben(zustand, {
+        ...wa,
+        mandantId: scopedMandantId,
+        datum: isoTagAus(wa.datum, stichtag),
+        urheber: wa.urheber || urheber,
+      });
+      verarbeiteErgebnis(erg, wa.rechnungId, wa.ereignisId, "wiederaufnahme");
+    }
+  }
+
+  const nachherHash = createHash("sha256").update(JSON.stringify(zustand)).digest("hex");
+  if (nachherHash !== vorherHash) {
+    await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, zustand);
+  }
+
+  const salden = {};
+  for (const rid of beruehrteRechnungen) {
+    const s = rechnungSaldoBerechnen(zustand, rid, { stichtag });
+    if (s) salden[rid] = s;
+  }
+  const offenePostenBasis = filterMandant
+    ? zustandErstellen({
+      ...zustand,
+      rechnungen: zustand.rechnungen.filter((r) => r.mandantId === filterMandant),
+      mahnverlauf: zustand.mahnverlauf.filter((m) => m.mandantId === filterMandant),
+    })
+    : zustand;
+  const offenePosten = offenePostenBerechnen(offenePostenBasis, { stichtag });
+
+  return {
+    ok: true,
+    autoMahnungLiveFreigegeben: AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
+    anzahlSynchronisiert,
+    uebersprungenDuplikate,
+    fehlerListe,
+    salden,
+    offenePosten,
+    zustand,
   };
 }
