@@ -1,0 +1,922 @@
+/* ==========================================================================
+   MONATLICHER RECHNUNGSLAUF-PLANER (WR-04 / W-R09)
+
+   Serverseitige Planung, WAL-gesicherte Ausführung, Nachholung verpasster
+   Monate und Einzelkunden-Wiederholung — vollständig entkoppelt von der
+   konkreten Rechnungserzeugung über `rechnungErstellenFn`.
+
+   Schutzregeln:
+     - Harte Livesperre: `AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN = false`.
+       `modus: "produktiv"` wird fail-closed mit `LIVE_GESPERRT` abgewiesen.
+       `modus: "vorschau"` und `modus: "test"` verbrauchen keine Live-Zähler
+       und verändern keinen Live-Zustand.
+     - Zeitrechnung ausschließlich in `Europe/Berlin` (DST-sicher über
+       `betriebstag` aus `../betriebszeit.mjs`), Abrechnungstag 1..28.
+     - WAL-Checkpoints je Lauf und je Kunde (`offen` → `in_arbeit` →
+       `erstellt` / `uebersprungen` / `fehler`), serialisiert über
+       `unterRaumsperre` plus `ausfuehrungsId`-Lease gegen Doppelabrechnung
+       bei Absturz oder Neustart.
+     - Strenge Fehlerisolation: 1 fehlerhafter Kunde blockiert niemals die
+       übrigen Kunden; Fehler landen redigiert in `ausnahme-warteschlange.mjs`.
+   ========================================================================== */
+
+import { randomBytes } from "node:crypto";
+import { BETRIEBSZONE, betriebstag } from "../betriebszeit.mjs";
+import { unterRaumsperre } from "../raumsperre.mjs";
+import { auditDetailsBereinigen } from "../zahlungsadapter.mjs";
+import {
+  ausnahmeEintragen,
+  istNichtWiederholbarerCode,
+  textFuerAblageBereinigen,
+} from "./ausnahme-warteschlange.mjs";
+
+/** Harte Produktivsperre für den automatischen Rechnungslauf (darf nicht eigenmächtig geöffnet werden). */
+export const AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN = false;
+
+export const RECHNUNGSLAUF_ZUSTAND_KEY = "abrechnung:rechnungslauf:zustand";
+export const RECHNUNGSLAUF_TEST_KEY = "abrechnung:rechnungslauf:test";
+export const RECHNUNGSLAUF_SPERRE = "@abrechnung-rechnungslauf";
+export const RECHNUNGSLAUF_ZONE = BETRIEBSZONE;
+export const RECHNUNGSLAUF_STANDARD_TAG = 1;
+export const RECHNUNGSLAUF_MAX_NACHHOL_MONATE = 12;
+export const RECHNUNGSLAUF_LEASE_TTL_MS = 10 * 60 * 1000;
+
+export const RECHNUNGSLAUF_MODUS = Object.freeze({
+  VORSCHAU: "vorschau",
+  TEST: "test",
+  PRODUKTIV: "produktiv",
+});
+
+export const RECHNUNGSLAUF_STATUS = Object.freeze({
+  OFFEN: "offen",
+  IN_ARBEIT: "in_arbeit",
+  ERSTELLT: "erstellt",
+  UEBERSPRUNGEN: "uebersprungen",
+  FEHLER: "fehler",
+});
+
+const MONAT_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const KENNUNG_RE = /^[A-Za-z0-9_.:-]{1,120}$/;
+const ABGESCHLOSSEN_KUNDEN_STATUS = new Set([RECHNUNGSLAUF_STATUS.ERSTELLT, RECHNUNGSLAUF_STATUS.UEBERSPRUNGEN]);
+const istKundeNichtWiederholbar = (stand) => (
+  !!stand && (stand.wiederholbar === false || istNichtWiederholbarerCode(stand.fehlerCode))
+);
+
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const neueAusfuehrungsId = () => `rl_${randomBytes(8).toString("hex")}`;
+const kundenKey = (raum, mandantId) => `${raum}::${mandantId}`;
+const zustandKeyFuerModus = (modus) => (modus === RECHNUNGSLAUF_MODUS.TEST ? RECHNUNGSLAUF_TEST_KEY : RECHNUNGSLAUF_ZUSTAND_KEY);
+
+function zeitpunktMs(jetzt) {
+  if (jetzt === undefined || jetzt === null) return Date.now();
+  const d = jetzt instanceof Date ? jetzt : new Date(jetzt);
+  const ms = d.getTime();
+  if (!Number.isFinite(ms)) throw new RangeError("Ungültiger Zeitpunkt.");
+  return ms;
+}
+
+const sauberText = textFuerAblageBereinigen;
+
+function monatZuIndex(monat) {
+  return Number(monat.slice(0, 4)) * 12 + (Number(monat.slice(5, 7)) - 1);
+}
+
+function indexZuMonat(idx) {
+  const jahr = Math.floor(idx / 12);
+  const m = (idx % 12) + 1;
+  return `${String(jahr).padStart(4, "0")}-${String(m).padStart(2, "0")}`;
+}
+
+function zustandPruefen(roh) {
+  if (roh === null || roh === undefined) {
+    return { ok: true, doc: { version: 1, letzterAbgeschlossenerMonat: null, laeufe: {} } };
+  }
+  if (!istObjekt(roh) || !istObjekt(roh.laeufe)) {
+    return { ok: false, fehler: "Rechnungslauf-Zustand ist beschädigt (fail-closed)." };
+  }
+  if (roh.letzterAbgeschlossenerMonat !== null && roh.letzterAbgeschlossenerMonat !== undefined
+    && (typeof roh.letzterAbgeschlossenerMonat !== "string" || !MONAT_RE.test(roh.letzterAbgeschlossenerMonat))) {
+    return { ok: false, fehler: "letzterAbgeschlossenerMonat ist ungültig (fail-closed)." };
+  }
+  return {
+    ok: true,
+    doc: {
+      version: Number.isInteger(roh.version) ? roh.version : 1,
+      letzterAbgeschlossenerMonat: roh.letzterAbgeschlossenerMonat || null,
+      laeufe: { ...roh.laeufe },
+    },
+  };
+}
+
+function kundeNormalisieren(k) {
+  if (!istObjekt(k)) return null;
+  const raum = typeof k.raum === "string" ? k.raum.trim() : "";
+  const mandantId = typeof k.mandantId === "string" ? k.mandantId.trim() : "";
+  if (!KENNUNG_RE.test(raum) || !KENNUNG_RE.test(mandantId) || raum.includes("..") || mandantId.includes("..")) {
+    return null;
+  }
+  return { ...k, raum, mandantId };
+}
+
+function kundenDeduplizieren(liste) {
+  const gesehen = new Set();
+  const sauber = [];
+  let ungueltig = 0;
+  for (const roh of Array.isArray(liste) ? liste : []) {
+    const k = kundeNormalisieren(roh);
+    if (!k) {
+      ungueltig += 1;
+      continue;
+    }
+    const key = kundenKey(k.raum, k.mandantId);
+    if (gesehen.has(key)) continue;
+    gesehen.add(key);
+    sauber.push(k);
+  }
+  return { kunden: sauber, ungueltig };
+}
+
+function laufIstAbgeschlossen(lauf) {
+  if (!lauf || !istObjekt(lauf.kunden)) return false;
+  const werte = Object.values(lauf.kunden);
+  if (!werte.length) return lauf.status === "abgeschlossen";
+  return werte.every((k) => istObjekt(k) && ABGESCHLOSSEN_KUNDEN_STATUS.has(k.status));
+}
+
+function letzterMonatFortschreiben(doc, abgeschlossenerMonat) {
+  if (!doc.letzterAbgeschlossenerMonat) {
+    /* Nur übernehmen, wenn kein früherer Lauf im Zustand noch offen/fehlerhaft ist. */
+    const frueherOffen = Object.values(doc.laeufe).some((l) => (
+      istObjekt(l)
+      && typeof l.monat === "string"
+      && l.monat < abgeschlossenerMonat
+      && l.status !== "abgeschlossen"
+    ));
+    if (!frueherOffen) doc.letzterAbgeschlossenerMonat = abgeschlossenerMonat;
+    return;
+  }
+  let zeiger = monatZuIndex(doc.letzterAbgeschlossenerMonat) + 1;
+  while (true) {
+    const m = indexZuMonat(zeiger);
+    const l = doc.laeufe[m];
+    if (l && l.status === "abgeschlossen") {
+      doc.letzterAbgeschlossenerMonat = m;
+      zeiger += 1;
+    } else {
+      break;
+    }
+  }
+}
+
+/**
+ * Validiert den konfigurierten monatlichen Abrechnungstag (1..28).
+ * @param {unknown} tag
+ * @returns {{ ok: true, tag: number } | { ok: false, fehler: string }}
+ */
+export function abrechnungstagPruefen(tag) {
+  if (typeof tag !== "number" || !Number.isInteger(tag) || tag < 1 || tag > 28) {
+    return { ok: false, fehler: "Abrechnungstag muss eine ganze Zahl zwischen 1 und 28 sein." };
+  }
+  return { ok: true, tag };
+}
+
+/**
+ * Ermittelt DST-sicher in `Europe/Berlin`, welcher Abrechnungsmonat (`JJJJ-MM`)
+ * zum Zeitpunkt `jetzt` spätestens fällig ist.
+ * @param {Date|string|number} [jetzt]
+ * @param {number} [abrechnungstag] 1..28
+ * @param {string} [zone]
+ * @returns {{ stichtag: string, monat: string, tag: number, abrechnungstag: number }}
+ */
+export function faelligerMonat(jetzt, abrechnungstag = RECHNUNGSLAUF_STANDARD_TAG, zone = RECHNUNGSLAUF_ZONE) {
+  const tagPr = abrechnungstagPruefen(abrechnungstag);
+  if (!tagPr.ok) throw new RangeError(tagPr.fehler);
+  const stichtag = betriebstag(new Date(zeitpunktMs(jetzt)), zone);
+  const aktuellerMonat = stichtag.slice(0, 7);
+  const lokalerTag = Number(stichtag.slice(8, 10));
+  const monat = lokalerTag >= tagPr.tag
+    ? aktuellerMonat
+    : indexZuMonat(monatZuIndex(aktuellerMonat) - 1);
+  return { stichtag, monat, tag: lokalerTag, abrechnungstag: tagPr.tag };
+}
+
+/**
+ * Berechnet verpasste Monate in deterministischer aufsteigender Reihenfolge
+ * (begrenzt, damit kein unbegrenzter Rückstau in einem Lauf abgearbeitet wird).
+ * @param {string|null|undefined} letzterAbgeschlossenerMonat
+ * @param {string} zielMonat
+ * @param {number} [maxMonate]
+ * @returns {{ monate: string[], begrenzt: boolean, verbleibend: number }}
+ */
+export function verpassteMonateBerechnen(
+  letzterAbgeschlossenerMonat,
+  zielMonat,
+  maxMonate = RECHNUNGSLAUF_MAX_NACHHOL_MONATE,
+) {
+  if (!MONAT_RE.test(String(zielMonat || ""))) {
+    throw new RangeError(`Ungültiger Zielmonat: ${String(zielMonat)}`);
+  }
+  const limit = Number.isInteger(maxMonate) && maxMonate >= 1 ? maxMonate : RECHNUNGSLAUF_MAX_NACHHOL_MONATE;
+  if (!letzterAbgeschlossenerMonat) {
+    return { monate: [zielMonat], begrenzt: false, verbleibend: 0 };
+  }
+  if (!MONAT_RE.test(letzterAbgeschlossenerMonat)) {
+    throw new RangeError(`Ungültiger Referenzmonat: ${String(letzterAbgeschlossenerMonat)}`);
+  }
+  const start = monatZuIndex(letzterAbgeschlossenerMonat) + 1;
+  const ende = monatZuIndex(zielMonat);
+  if (start > ende) {
+    return { monate: [], begrenzt: false, verbleibend: 0 };
+  }
+  const gesamt = ende - start + 1;
+  const anzahl = Math.min(gesamt, limit);
+  const monate = [];
+  for (let i = 0; i < anzahl; i++) {
+    monate.push(indexZuMonat(start + i));
+  }
+  return {
+    monate,
+    begrenzt: gesamt > limit,
+    verbleibend: Math.max(0, gesamt - limit),
+  };
+}
+
+function storeVerfuegbar(store, schreibend) {
+  if (!store || typeof store.get !== "function") return false;
+  if (schreibend && typeof store.setJSON !== "function") return false;
+  return true;
+}
+
+function leaseAktiv(lauf, eigeneId, jetztMs, ttlMs, uebernahme) {
+  if (uebernahme || !lauf || !lauf.lease || !lauf.lease.ausfuehrungsId) return false;
+  if (lauf.lease.ausfuehrungsId === eigeneId) return false;
+  const seitMs = Date.parse(lauf.lease.gehaltenSeit || "");
+  if (!Number.isFinite(seitMs)) return true; // fail-closed bei fehlendem/defektem Lease-Zeitstempel
+  return jetztMs - seitMs < ttlMs;
+}
+
+function kundeAktivGesperrt(stand, lauf, jetztMs, ttlMs, uebernahme) {
+  if (uebernahme || !stand || stand.status !== RECHNUNGSLAUF_STATUS.IN_ARBEIT) return false;
+  const refZeit = stand.aktualisiertAm || (lauf && lauf.lease && lauf.lease.gehaltenSeit) || "";
+  const refMs = Date.parse(refZeit);
+  if (!Number.isFinite(refMs)) return true; // fail-closed bei fehlendem/defektem Zeitstempel
+  return jetztMs - refMs < ttlMs;
+}
+
+async function fehlerInWarteschlange(store, ausnahmeFn, { raum, mandantId, monat, ausfuehrungsId, code, fehler, wiederholbar, jetzt }) {
+  const istTimeout = istNichtWiederholbarerCode(code);
+  const art = istTimeout ? "zahlungs_timeout" : "rechnungslauf";
+  const daten = {
+    raum,
+    mandantId,
+    art,
+    fehlerCode: code || "RECHNUNGSLAUF_FEHLER",
+    meldung: fehler || "Rechnungserzeugung fehlgeschlagen.",
+    dedupKey: `rechnungslauf:${monat}:${raum}:${mandantId}`,
+    monat,
+    ausfuehrungsId,
+    wiederholbar: istTimeout ? false : wiederholbar !== false,
+  };
+  try {
+    if (typeof ausnahmeFn === "function") return await ausnahmeFn(daten);
+    return await ausnahmeEintragen(store, daten, { jetzt });
+  } catch {
+    return { ok: false, code: "AUSNAHME_EINTRAG_FEHLGESCHLAGEN" };
+  }
+}
+
+/**
+ * Führt einen monatlichen Rechnungslauf (oder eine Vorschau) aus.
+ * @param {any} store
+ * @param {{
+ *   modus?: "vorschau"|"test"|"produktiv",
+ *   jetzt?: Date|string|number,
+ *   abrechnungstag?: number,
+ *   zone?: string,
+ *   monat?: string,
+ *   kunden?: Array<{ raum: string, mandantId: string, [k: string]: any }>,
+ *   rechnungErstellenFn?: (kunde: any, ctx: any) => Promise<any>|any,
+ *   ausnahmeFn?: (daten: any) => Promise<any>|any,
+ *   maxNachholMonate?: number,
+ *   leaseTtlMs?: number,
+ *   ausfuehrungsId?: string,
+ *   uebernahme?: boolean,
+ *   abbruch?: () => boolean,
+ * }} [optionen]
+ */
+export async function rechnungslaufAusfuehren(store, optionen = {}) {
+  const modus = optionen.modus || RECHNUNGSLAUF_MODUS.VORSCHAU;
+  if (!Object.values(RECHNUNGSLAUF_MODUS).includes(modus)) {
+    return { ok: false, status: 422, code: "MODUS_UNGUELTIG", fehler: `Unbekannter Modus: ${String(modus).slice(0, 40)}.` };
+  }
+  if (modus === RECHNUNGSLAUF_MODUS.PRODUKTIV && AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN !== true) {
+    return {
+      ok: false,
+      status: 403,
+      code: "LIVE_GESPERRT",
+      fehler: "Automatischer produktiver Rechnungslauf ist gesperrt (AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN=false).",
+    };
+  }
+
+  const tagPr = abrechnungstagPruefen(optionen.abrechnungstag ?? RECHNUNGSLAUF_STANDARD_TAG);
+  if (!tagPr.ok) return { ok: false, status: 422, code: "ABRECHNUNGSTAG_UNGUELTIG", fehler: tagPr.fehler };
+
+  let jetztMs;
+  let faellig;
+  try {
+    jetztMs = zeitpunktMs(optionen.jetzt);
+    faellig = faelligerMonat(jetztMs, tagPr.tag, optionen.zone || RECHNUNGSLAUF_ZONE);
+  } catch (e) {
+    return { ok: false, status: 422, code: "ZEIT_UNGUELTIG", fehler: e && e.message ? e.message : String(e) };
+  }
+  const jetztIso = new Date(jetztMs).toISOString();
+  const istVorschau = modus === RECHNUNGSLAUF_MODUS.VORSCHAU;
+
+  if (optionen.monat !== undefined && optionen.monat !== null && !MONAT_RE.test(optionen.monat)) {
+    return { ok: false, status: 422, code: "MONAT_UNGUELTIG", fehler: "Ungültiger Monat (JJJJ-MM erwartet)." };
+  }
+
+  if (!storeVerfuegbar(store, !istVorschau)) {
+    return { ok: false, status: 503, code: "STORE_NICHT_VERFUEGBAR", fehler: "Ablage derzeit nicht verfügbar." };
+  }
+  if (!istVorschau && typeof optionen.rechnungErstellenFn !== "function") {
+    return { ok: false, status: 422, code: "RECHNUNG_FN_FEHLT", fehler: "rechnungErstellenFn ist außerhalb der Vorschau Pflicht." };
+  }
+
+  const { kunden, ungueltig } = kundenDeduplizieren(optionen.kunden);
+  const stateKey = zustandKeyFuerModus(modus);
+  const abbruch = typeof optionen.abbruch === "function" ? optionen.abbruch : () => false;
+  const leaseTtlMs = Number.isInteger(optionen.leaseTtlMs) && optionen.leaseTtlMs >= 0
+    ? optionen.leaseTtlMs
+    : RECHNUNGSLAUF_LEASE_TTL_MS;
+
+  let rohZustand;
+  try {
+    rohZustand = await store.get(stateKey, { type: "json" });
+  } catch {
+    return { ok: false, status: 503, code: "STORE_NICHT_LESBAR", fehler: "Rechnungslauf-Zustand derzeit nicht lesbar." };
+  }
+  const pr = zustandPruefen(rohZustand);
+  if (!pr.ok) {
+    return { ok: false, status: 500, code: "ZUSTAND_BESCHAEDIGT", fehler: pr.fehler };
+  }
+
+  const nachhol = optionen.monat
+    ? { monate: [optionen.monat], begrenzt: false, verbleibend: 0 }
+    : verpassteMonateBerechnen(pr.doc.letzterAbgeschlossenerMonat, faellig.monat, optionen.maxNachholMonate);
+
+  /* Vorschau: keinerlei Schreibzugriffe, kein Verbrauch von Live-Zählern oder Ausnahmen. */
+  if (istVorschau) {
+    const monatsErgebnisse = [];
+    for (const monat of nachhol.monate) {
+      const altLauf = pr.doc.laeufe[monat] || null;
+      const eintraege = [];
+      for (const k of kunden) {
+        const key = kundenKey(k.raum, k.mandantId);
+        const stand = altLauf && istObjekt(altLauf.kunden) ? altLauf.kunden[key] : null;
+        if (stand && ABGESCHLOSSEN_KUNDEN_STATUS.has(stand.status)) {
+          eintraege.push({ raum: k.raum, mandantId: k.mandantId, status: stand.status, rechnungsNr: stand.rechnungsNr || null, vorschau: true });
+          continue;
+        }
+        if (typeof optionen.rechnungErstellenFn === "function") {
+          const v = await optionen.rechnungErstellenFn(k, {
+            monat,
+            modus,
+            vorschau: true,
+            stichtag: faellig.stichtag,
+            ausfuehrungsId: null,
+          });
+          eintraege.push({
+            raum: k.raum,
+            mandantId: k.mandantId,
+            status: v && v.ok === false ? RECHNUNGSLAUF_STATUS.FEHLER : RECHNUNGSLAUF_STATUS.OFFEN,
+            vorschau: true,
+            ergebnis: v ? (typeof v === "string" ? sauberText(v) : auditDetailsBereinigen(v)) : null,
+          });
+        } else {
+          eintraege.push({ raum: k.raum, mandantId: k.mandantId, status: RECHNUNGSLAUF_STATUS.OFFEN, vorschau: true });
+        }
+      }
+      monatsErgebnisse.push({ monat, eintraege });
+    }
+    return {
+      ok: true,
+      modus,
+      stichtag: faellig.stichtag,
+      zielMonat: faellig.monat,
+      liveZaehlerVerbraucht: false,
+      ungueltigeKunden: ungueltig,
+      begrenzt: nachhol.begrenzt,
+      verbleibend: nachhol.verbleibend,
+      monate: monatsErgebnisse,
+    };
+  }
+
+  const ausfuehrungsId = typeof optionen.ausfuehrungsId === "string" && KENNUNG_RE.test(optionen.ausfuehrungsId)
+    ? optionen.ausfuehrungsId
+    : neueAusfuehrungsId();
+
+  const monatsErgebnisse = [];
+  let abgebrochen = false;
+  let gesamtErstellt = 0;
+  let gesamtUebersprungen = 0;
+  let gesamtFehler = 0;
+
+  for (const monat of nachhol.monate) {
+    if (abbruch()) {
+      abgebrochen = true;
+      break;
+    }
+
+    /* Lease-Übernahme und Kunden-Initialisierung atomar unter RECHNUNGSLAUF_SPERRE. */
+    const startErg = await unterRaumsperre(RECHNUNGSLAUF_SPERRE, async () => {
+      const aktuellRoh = await store.get(stateKey, { type: "json" });
+      const aktPr = zustandPruefen(aktuellRoh);
+      if (!aktPr.ok) return { ok: false, status: 500, code: "ZUSTAND_BESCHAEDIGT", fehler: aktPr.fehler };
+      const doc = aktPr.doc;
+      const lauf = istObjekt(doc.laeufe[monat])
+        ? { ...doc.laeufe[monat], kunden: istObjekt(doc.laeufe[monat].kunden) ? { ...doc.laeufe[monat].kunden } : {} }
+        : {
+            monat,
+            modus,
+            ausfuehrungsId,
+            status: RECHNUNGSLAUF_STATUS.OFFEN,
+            gestartetAm: jetztIso,
+            abgeschlossenAm: null,
+            lease: null,
+            kunden: {},
+          };
+
+      if (leaseAktiv(lauf, ausfuehrungsId, jetztMs, leaseTtlMs, optionen.uebernahme === true)) {
+        return { ok: false, status: 409, code: "LAUF_GESPERRT", fehler: `Rechnungslauf ${monat} wird bereits ausgeführt.` };
+      }
+
+      lauf.ausfuehrungsId = ausfuehrungsId;
+      lauf.status = RECHNUNGSLAUF_STATUS.IN_ARBEIT;
+      lauf.lease = { ausfuehrungsId, gehaltenSeit: jetztIso };
+      for (const k of kunden) {
+        const key = kundenKey(k.raum, k.mandantId);
+        if (!lauf.kunden[key]) {
+          lauf.kunden[key] = {
+            raum: k.raum,
+            mandantId: k.mandantId,
+            status: RECHNUNGSLAUF_STATUS.OFFEN,
+            ausfuehrungsId: null,
+            rechnungsNr: null,
+            fehlerCode: null,
+            fehler: null,
+            versuche: 0,
+            aktualisiertAm: jetztIso,
+          };
+        }
+      }
+      doc.laeufe[monat] = lauf;
+      await store.setJSON(stateKey, doc);
+      return { ok: true, lauf };
+    });
+
+    if (!startErg.ok) {
+      return {
+        ok: false,
+        status: startErg.status,
+        code: startErg.code,
+        fehler: startErg.fehler,
+        monat,
+        monate: monatsErgebnisse,
+      };
+    }
+
+    let erstellt = 0;
+    let uebersprungen = 0;
+    let fehler = 0;
+    const eintraege = [];
+
+    try {
+      for (const k of kunden) {
+        if (abbruch()) {
+          abgebrochen = true;
+          break;
+        }
+        const key = kundenKey(k.raum, k.mandantId);
+
+        const checkpointVor = await unterRaumsperre(RECHNUNGSLAUF_SPERRE, async () => {
+          const aktPr = zustandPruefen(await store.get(stateKey, { type: "json" }));
+          if (!aktPr.ok) return { ok: false, code: "ZUSTAND_BESCHAEDIGT" };
+          const doc = aktPr.doc;
+          const lauf = doc.laeufe[monat];
+          const stand = lauf.kunden[key];
+          if (ABGESCHLOSSEN_KUNDEN_STATUS.has(stand.status)) {
+            return { ok: true, skip: true, stand: { ...stand } };
+          }
+          if (istKundeNichtWiederholbar(stand)) {
+            return { ok: true, skip: true, nichtWiederholbar: true, stand: { ...stand } };
+          }
+          const wiederaufnahme = stand.status === RECHNUNGSLAUF_STATUS.IN_ARBEIT;
+          const kundenAusfId = wiederaufnahme && stand.ausfuehrungsId ? stand.ausfuehrungsId : ausfuehrungsId;
+          stand.status = RECHNUNGSLAUF_STATUS.IN_ARBEIT;
+          stand.ausfuehrungsId = kundenAusfId;
+          stand.versuche = (Number.isInteger(stand.versuche) ? stand.versuche : 0) + 1;
+          stand.aktualisiertAm = jetztIso;
+          if (lauf.lease && lauf.lease.ausfuehrungsId === ausfuehrungsId) {
+            lauf.lease.gehaltenSeit = jetztIso;
+          }
+          await store.setJSON(stateKey, doc);
+          return { ok: true, skip: false, wiederaufnahme, kundenAusfId };
+        });
+
+        if (!checkpointVor.ok) {
+          return { ok: false, status: 500, code: checkpointVor.code, monat, monate: monatsErgebnisse };
+        }
+        if (checkpointVor.skip) {
+          if (checkpointVor.nichtWiederholbar) {
+            fehler += 1;
+            eintraege.push({
+              raum: k.raum,
+              mandantId: k.mandantId,
+              status: RECHNUNGSLAUF_STATUS.FEHLER,
+              fehlerCode: checkpointVor.stand.fehlerCode || "NICHT_WIEDERHOLBAR",
+              nichtWiederholbar: true,
+              klaerungErforderlich: true,
+            });
+            continue;
+          }
+          if (checkpointVor.stand.status === RECHNUNGSLAUF_STATUS.ERSTELLT) erstellt += 1;
+          else uebersprungen += 1;
+          eintraege.push({ raum: k.raum, mandantId: k.mandantId, status: checkpointVor.stand.status, uebersprungenBereitsErledigt: true });
+          continue;
+        }
+
+        let ergebnis;
+        try {
+          const rohErg = await unterRaumsperre(k.raum, () => optionen.rechnungErstellenFn(k, {
+            monat,
+            modus,
+            vorschau: false,
+            stichtag: faellig.stichtag,
+            ausfuehrungsId: checkpointVor.kundenAusfId,
+            wiederaufnahme: checkpointVor.wiederaufnahme,
+          }));
+          if (rohErg && rohErg.ok === true) {
+            ergebnis = {
+              ok: true,
+              status: rohErg.status === RECHNUNGSLAUF_STATUS.UEBERSPRUNGEN
+                ? RECHNUNGSLAUF_STATUS.UEBERSPRUNGEN
+                : RECHNUNGSLAUF_STATUS.ERSTELLT,
+              rechnungsNr: typeof rohErg.rechnungsNr === "string" ? sauberText(rohErg.rechnungsNr, 80) : null,
+            };
+          } else {
+            const errCode = sauberText((rohErg && rohErg.code) || "RECHNUNGSLAUF_FEHLER", 80);
+            ergebnis = {
+              ok: false,
+              code: errCode,
+              fehler: sauberText((rohErg && (rohErg.fehler || rohErg.meldung)) || "Rechnungserzeugung fehlgeschlagen.", 400),
+              wiederholbar: !(rohErg && rohErg.wiederholbar === false) && !istNichtWiederholbarerCode(errCode),
+            };
+          }
+        } catch (e) {
+          const errCode = sauberText((e && e.code) || "EXCEPTION", 80);
+          ergebnis = {
+            ok: false,
+            code: errCode,
+            fehler: sauberText(e && e.message ? e.message : String(e), 400),
+            wiederholbar: !istNichtWiederholbarerCode(errCode),
+          };
+        }
+
+        await unterRaumsperre(RECHNUNGSLAUF_SPERRE, async () => {
+          const aktPr = zustandPruefen(await store.get(stateKey, { type: "json" }));
+          if (!aktPr.ok) return;
+          const doc = aktPr.doc;
+          const stand = doc.laeufe[monat].kunden[key];
+          stand.aktualisiertAm = jetztIso;
+          if (ergebnis.ok) {
+            stand.status = ergebnis.status;
+            stand.rechnungsNr = ergebnis.rechnungsNr;
+            stand.fehlerCode = null;
+            stand.fehler = null;
+            stand.wiederholbar = true;
+          } else {
+            stand.status = RECHNUNGSLAUF_STATUS.FEHLER;
+            stand.fehlerCode = ergebnis.code;
+            stand.fehler = ergebnis.fehler;
+            stand.wiederholbar = ergebnis.wiederholbar !== false && !istNichtWiederholbarerCode(ergebnis.code);
+          }
+          await store.setJSON(stateKey, doc);
+        });
+
+        if (ergebnis.ok) {
+          if (ergebnis.status === RECHNUNGSLAUF_STATUS.ERSTELLT) erstellt += 1;
+          else uebersprungen += 1;
+          eintraege.push({ raum: k.raum, mandantId: k.mandantId, status: ergebnis.status, rechnungsNr: ergebnis.rechnungsNr });
+        } else {
+          fehler += 1;
+          await fehlerInWarteschlange(store, optionen.ausnahmeFn, {
+            raum: k.raum,
+            mandantId: k.mandantId,
+            monat,
+            ausfuehrungsId: checkpointVor.kundenAusfId,
+            code: ergebnis.code,
+            fehler: ergebnis.fehler,
+            wiederholbar: ergebnis.wiederholbar,
+            jetzt: jetztMs,
+          });
+          eintraege.push({
+            raum: k.raum,
+            mandantId: k.mandantId,
+            status: RECHNUNGSLAUF_STATUS.FEHLER,
+            fehlerCode: ergebnis.code,
+            fehler: ergebnis.fehler,
+          });
+        }
+      }
+    } finally {
+      await unterRaumsperre(RECHNUNGSLAUF_SPERRE, async () => {
+        const aktPr = zustandPruefen(await store.get(stateKey, { type: "json" }));
+        if (!aktPr.ok) return;
+        const doc = aktPr.doc;
+        const lauf = doc.laeufe[monat];
+        if (!lauf) return;
+        if (lauf.lease && lauf.lease.ausfuehrungsId === ausfuehrungsId) {
+          lauf.lease = null;
+        }
+        if (!abgebrochen && laufIstAbgeschlossen(lauf)) {
+          lauf.status = "abgeschlossen";
+          lauf.abgeschlossenAm = jetztIso;
+          letzterMonatFortschreiben(doc, monat);
+        } else if (Object.values(lauf.kunden).some((s) => istObjekt(s) && s.status === RECHNUNGSLAUF_STATUS.FEHLER)) {
+          lauf.status = "teilweise_fehlerhaft";
+        } else {
+          lauf.status = RECHNUNGSLAUF_STATUS.OFFEN;
+        }
+        await store.setJSON(stateKey, doc);
+      });
+    }
+
+    gesamtErstellt += erstellt;
+    gesamtUebersprungen += uebersprungen;
+    gesamtFehler += fehler;
+    monatsErgebnisse.push({
+      monat,
+      erstellt,
+      uebersprungen,
+      fehler,
+      abgeschlossen: !abgebrochen && fehler === 0,
+      eintraege,
+    });
+  }
+
+  return {
+    ok: true,
+    modus,
+    ausfuehrungsId,
+    stichtag: faellig.stichtag,
+    zielMonat: faellig.monat,
+    abgebrochen,
+    liveZaehlerVerbraucht: false,
+    ungueltigeKunden: ungueltig,
+    begrenzt: nachhol.begrenzt,
+    verbleibend: nachhol.verbleibend,
+    erstellt: gesamtErstellt,
+    uebersprungen: gesamtUebersprungen,
+    fehler: gesamtFehler,
+    monate: monatsErgebnisse,
+  };
+}
+
+/**
+ * Manuelle Trockenlauf-Vorschau ohne Live-Zähler- oder Zustandsänderung.
+ * @param {any} store
+ * @param {Parameters<typeof rechnungslaufAusfuehren>[1]} [optionen]
+ */
+export function laufVorschau(store, optionen = {}) {
+  return rechnungslaufAusfuehren(store, { ...optionen, modus: RECHNUNGSLAUF_MODUS.VORSCHAU });
+}
+
+/**
+ * Wiederholt gezielt genau einen Kunden für einen Abrechnungsmonat, ohne andere
+ * Kunden zu berühren oder bereits erstellte Rechnungen doppelt auszuführen.
+ * @param {any} store
+ * @param {{
+ *   modus?: "test"|"produktiv",
+ *   monat: string,
+ *   kunde: { raum: string, mandantId: string, [k: string]: any },
+ *   rechnungErstellenFn: (kunde: any, ctx: any) => Promise<any>|any,
+ *   ausnahmeFn?: (daten: any) => Promise<any>|any,
+ *   jetzt?: Date|string|number,
+ *   ausfuehrungsId?: string,
+ *   leaseTtlMs?: number,
+ *   uebernahme?: boolean,
+ * }} optionen
+ */
+export async function einzelKundeWiederholen(store, optionen) {
+  const modus = optionen && optionen.modus ? optionen.modus : RECHNUNGSLAUF_MODUS.TEST;
+  if (modus === RECHNUNGSLAUF_MODUS.PRODUKTIV && AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN !== true) {
+    return {
+      ok: false,
+      status: 403,
+      code: "LIVE_GESPERRT",
+      fehler: "Produktive Einzelkunden-Wiederholung ist gesperrt (AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN=false).",
+    };
+  }
+  if (modus !== RECHNUNGSLAUF_MODUS.TEST && modus !== RECHNUNGSLAUF_MODUS.PRODUKTIV) {
+    return { ok: false, status: 422, code: "MODUS_UNGUELTIG", fehler: "Ungültiger Modus für Einzelkunden-Wiederholung." };
+  }
+  if (!optionen || !MONAT_RE.test(String(optionen.monat || ""))) {
+    return { ok: false, status: 422, code: "MONAT_UNGUELTIG", fehler: "Ungültiger Monat (JJJJ-MM erwartet)." };
+  }
+  const kunde = kundeNormalisieren(optionen.kunde);
+  if (!kunde) {
+    return { ok: false, status: 422, code: "KUNDE_UNGUELTIG", fehler: "Ungültiger Kunde (raum/mandantId)." };
+  }
+  if (typeof optionen.rechnungErstellenFn !== "function") {
+    return { ok: false, status: 422, code: "RECHNUNG_FN_FEHLT", fehler: "rechnungErstellenFn fehlt." };
+  }
+  if (!storeVerfuegbar(store, true)) {
+    return { ok: false, status: 503, code: "STORE_NICHT_VERFUEGBAR", fehler: "Ablage derzeit nicht verfügbar." };
+  }
+
+  const jetztMs = zeitpunktMs(optionen.jetzt);
+  const jetztIso = new Date(jetztMs).toISOString();
+  const stichtag = betriebstag(new Date(jetztMs), RECHNUNGSLAUF_ZONE);
+  const stateKey = zustandKeyFuerModus(modus);
+  const key = kundenKey(kunde.raum, kunde.mandantId);
+  const monat = optionen.monat;
+  const leaseTtlMs = Number.isInteger(optionen.leaseTtlMs) && optionen.leaseTtlMs >= 0
+    ? optionen.leaseTtlMs
+    : RECHNUNGSLAUF_LEASE_TTL_MS;
+  const uebernahme = optionen.uebernahme === true;
+  const ausfuehrungsId = typeof optionen.ausfuehrungsId === "string" && KENNUNG_RE.test(optionen.ausfuehrungsId)
+    ? optionen.ausfuehrungsId
+    : neueAusfuehrungsId();
+
+  const vor = await unterRaumsperre(RECHNUNGSLAUF_SPERRE, async () => {
+    const aktPr = zustandPruefen(await store.get(stateKey, { type: "json" }));
+    if (!aktPr.ok) return { ok: false, status: 500, code: "ZUSTAND_BESCHAEDIGT", fehler: aktPr.fehler };
+    const doc = aktPr.doc;
+    const lauf = istObjekt(doc.laeufe[monat])
+      ? { ...doc.laeufe[monat], kunden: istObjekt(doc.laeufe[monat].kunden) ? { ...doc.laeufe[monat].kunden } : {} }
+      : {
+          monat,
+          modus,
+          ausfuehrungsId,
+          status: RECHNUNGSLAUF_STATUS.OFFEN,
+          gestartetAm: jetztIso,
+          abgeschlossenAm: null,
+          lease: null,
+          kunden: {},
+        };
+    if (leaseAktiv(lauf, ausfuehrungsId, jetztMs, leaseTtlMs, uebernahme)) {
+      return { ok: false, status: 409, code: "LAUF_GESPERRT", fehler: `Rechnungslauf ${monat} wird bereits ausgeführt.` };
+    }
+    const stand = lauf.kunden[key] || {
+      raum: kunde.raum,
+      mandantId: kunde.mandantId,
+      status: RECHNUNGSLAUF_STATUS.OFFEN,
+      ausfuehrungsId: null,
+      rechnungsNr: null,
+      fehlerCode: null,
+      fehler: null,
+      wiederholbar: true,
+      versuche: 0,
+      aktualisiertAm: jetztIso,
+    };
+    if (ABGESCHLOSSEN_KUNDEN_STATUS.has(stand.status)) {
+      return { ok: true, idempotent: true, status: stand.status, rechnungsNr: stand.rechnungsNr || null };
+    }
+    if (istKundeNichtWiederholbar(stand)) {
+      return {
+        ok: false,
+        status: 409,
+        code: "NICHT_WIEDERHOLBAR",
+        fehler: "Unklare Zahlung / Timeout darf nicht automatisch wiederholt werden.",
+        monat,
+        raum: kunde.raum,
+        mandantId: kunde.mandantId,
+      };
+    }
+    if (kundeAktivGesperrt(stand, lauf, jetztMs, leaseTtlMs, uebernahme)) {
+      return {
+        ok: false,
+        status: 409,
+        code: "LAUF_GESPERRT",
+        fehler: `Kunde ${kunde.mandantId} wird für ${monat} bereits verarbeitet.`,
+      };
+    }
+    const wiederaufnahme = stand.status === RECHNUNGSLAUF_STATUS.IN_ARBEIT;
+    stand.status = RECHNUNGSLAUF_STATUS.IN_ARBEIT;
+    stand.ausfuehrungsId = wiederaufnahme && stand.ausfuehrungsId ? stand.ausfuehrungsId : ausfuehrungsId;
+    stand.versuche = (Number.isInteger(stand.versuche) ? stand.versuche : 0) + 1;
+    stand.aktualisiertAm = jetztIso;
+    lauf.lease = { ausfuehrungsId, gehaltenSeit: jetztIso };
+    lauf.kunden[key] = stand;
+    doc.laeufe[monat] = lauf;
+    await store.setJSON(stateKey, doc);
+    return { ok: true, idempotent: false, wiederaufnahme, kundenAusfId: stand.ausfuehrungsId };
+  });
+
+  if (!vor.ok || vor.idempotent) return vor;
+
+  let ergebnis;
+  try {
+    const rohErg = await unterRaumsperre(kunde.raum, () => optionen.rechnungErstellenFn(kunde, {
+      monat,
+      modus,
+      vorschau: false,
+      einzelWiederholung: true,
+      stichtag,
+      ausfuehrungsId: vor.kundenAusfId,
+      wiederaufnahme: vor.wiederaufnahme,
+    }));
+    if (rohErg && rohErg.ok === true) {
+      ergebnis = {
+        ok: true,
+        status: rohErg.status === RECHNUNGSLAUF_STATUS.UEBERSPRUNGEN
+          ? RECHNUNGSLAUF_STATUS.UEBERSPRUNGEN
+          : RECHNUNGSLAUF_STATUS.ERSTELLT,
+        rechnungsNr: typeof rohErg.rechnungsNr === "string" ? sauberText(rohErg.rechnungsNr, 80) : null,
+      };
+    } else {
+      const errCode = sauberText((rohErg && rohErg.code) || "RECHNUNGSLAUF_FEHLER", 80);
+      ergebnis = {
+        ok: false,
+        code: errCode,
+        fehler: sauberText((rohErg && (rohErg.fehler || rohErg.meldung)) || "Wiederholung fehlgeschlagen.", 400),
+        wiederholbar: !(rohErg && rohErg.wiederholbar === false) && !istNichtWiederholbarerCode(errCode),
+      };
+    }
+  } catch (e) {
+    const errCode = sauberText((e && e.code) || "EXCEPTION", 80);
+    ergebnis = {
+      ok: false,
+      code: errCode,
+      fehler: sauberText(e && e.message ? e.message : String(e), 400),
+      wiederholbar: !istNichtWiederholbarerCode(errCode),
+    };
+  } finally {
+    await unterRaumsperre(RECHNUNGSLAUF_SPERRE, async () => {
+      const aktPr = zustandPruefen(await store.get(stateKey, { type: "json" }));
+      if (!aktPr.ok) return;
+      const doc = aktPr.doc;
+      const lauf = doc.laeufe[monat];
+      if (!lauf) return;
+      if (lauf.lease && lauf.lease.ausfuehrungsId === ausfuehrungsId) {
+        lauf.lease = null;
+      }
+      if (ergebnis) {
+        const stand = lauf.kunden[key];
+        stand.aktualisiertAm = jetztIso;
+        if (ergebnis.ok) {
+          stand.status = ergebnis.status;
+          stand.rechnungsNr = ergebnis.rechnungsNr;
+          stand.fehlerCode = null;
+          stand.fehler = null;
+          stand.wiederholbar = true;
+          if (laufIstAbgeschlossen(lauf)) {
+            lauf.status = "abgeschlossen";
+            lauf.abgeschlossenAm = jetztIso;
+            letzterMonatFortschreiben(doc, monat);
+          }
+        } else {
+          stand.status = RECHNUNGSLAUF_STATUS.FEHLER;
+          stand.fehlerCode = ergebnis.code;
+          stand.fehler = ergebnis.fehler;
+          stand.wiederholbar = ergebnis.wiederholbar !== false && !istNichtWiederholbarerCode(ergebnis.code);
+          lauf.status = "teilweise_fehlerhaft";
+        }
+      }
+      await store.setJSON(stateKey, doc);
+    });
+  }
+
+  if (!ergebnis.ok) {
+    await fehlerInWarteschlange(store, optionen.ausnahmeFn, {
+      raum: kunde.raum,
+      mandantId: kunde.mandantId,
+      monat,
+      ausfuehrungsId: vor.kundenAusfId,
+      code: ergebnis.code,
+      fehler: ergebnis.fehler,
+      wiederholbar: ergebnis.wiederholbar,
+      jetzt: jetztMs,
+    });
+    return {
+      ok: false,
+      status: 502,
+      code: ergebnis.code,
+      fehler: ergebnis.fehler,
+      monat,
+      raum: kunde.raum,
+      mandantId: kunde.mandantId,
+    };
+  }
+
+  return {
+    ok: true,
+    idempotent: false,
+    monat,
+    raum: kunde.raum,
+    mandantId: kunde.mandantId,
+    status: ergebnis.status,
+    rechnungsNr: ergebnis.rechnungsNr,
+  };
+}
