@@ -49,7 +49,11 @@ import {
   istEinzelRaum,
   brauchtEinzelRaumPruefung,
 } from "../lib/qa-raum.mjs";
-import { kundeStammdatenPruefen } from "../lib/abrechnung/abrechnung-modell.mjs";
+import {
+  kanonischeIdNormalisieren,
+  kundeStammdatenPruefen,
+  textOhneKlartextIban,
+} from "../lib/abrechnung/abrechnung-modell.mjs";
 import {
   vertragsLebenszyklusAnlegen,
   vertragsAenderungPlanen,
@@ -72,10 +76,24 @@ import {
   einzelKundeWiederholen,
 } from "../lib/abrechnung/rechnungslauf-planer.mjs";
 import {
+  archivAblegen,
+  empfaengerAdressePruefen,
+  rechnungVersenden,
+  versandStatusLesen,
+  versandKonfigVoraussetzungen,
   archivSuchen,
   archivEinzelLaden,
   archivSammelZipErzeugen,
 } from "../lib/abrechnung/rechnung-versand-archiv.mjs";
+import { istProduktion } from "../lib/umgebung.mjs";
+import {
+  KONFORMITAETS_HINWEIS,
+  centZuDezimal,
+  rechnungPdfErzeugen,
+  xmlEscape,
+  xrechnungXmlErzeugen,
+} from "../lib/abrechnung/rechnung-pdf-erechnung.mjs";
+import { pdfText } from "../lib/angebot-pdf.mjs";
 import {
   zustandErstellen,
   stornoErstellen,
@@ -474,7 +492,7 @@ function findeLiveSchalterRekursiv(wert, gesehen = new WeakSet()) {
   return null;
 }
 
-function livePruefungFuerEingabe(daten, route) {
+function livePruefungFuerEingabe(daten, route, opt = {}) {
   if (daten.modus !== undefined && daten.modus !== null && daten.modus !== "") {
     if (typeof daten.modus !== "string") {
       return { fehlerAntwort: fehler(400, "MODUS_UNGUELTIG", "Ungültiger Modus.") };
@@ -505,7 +523,10 @@ function livePruefungFuerEingabe(daten, route) {
     if (!AKTION_RE.test(aktionNorm)) {
       return { fehlerAntwort: fehler(400, "AKTION_UNGUELTIG", "Ungültige Aktion.") };
     }
-    if (route.liveAktionen.includes(aktionNorm)) {
+    const dokumentTestVersand = route.bereich === "dokumente"
+      && aktionNorm === "versenden"
+      && opt.versandTestTransportAktiv === true;
+    if (route.liveAktionen.includes(aktionNorm) && !dokumentTestVersand) {
       const sperreName = route.liveSperre;
       const offen = sperreName ? sperrenStand()[sperreName] === true : false;
       if (!offen) {
@@ -625,11 +646,27 @@ function exportFehlerCode(err) {
 }
 
 function fehlerStatusFuerCode(code, standard = 422) {
-  if (code === "LIVE_GESPERRT" || code === "AUTO_MAHNUNG_GESPERRT" || code === "MANDANT_ABWEICHUNG") return 403;
+  if (
+    code === "LIVE_GESPERRT"
+    || code === "AUTO_MAHNUNG_GESPERRT"
+    || code === "MANDANT_ABWEICHUNG"
+    || code === "VERSAND_GESPERRT"
+  ) return 403;
   if (code === "NICHT_GEFUNDEN" || code === "KEINE_DOKUMENTE" || code === "RECHNUNG_NICHT_GEFUNDEN") return 404;
-  if (code === "ANGEBOT_BEREITS_UEBERNOMMEN" || code === "BEREITS_ERLEDIGT" || code === "SIEGEL_UNGUELTIG") return 409;
+  if (
+    code === "ANGEBOT_BEREITS_UEBERNOMMEN"
+    || code === "BEREITS_ERLEDIGT"
+    || code === "SIEGEL_UNGUELTIG"
+    || code === "DOPPELVERSAND_BLOCKIERT"
+  ) return 409;
   if (code === "ZU_GROSS") return 413;
-  if (code === "SPEICHER_UNGUELTIG") return 503;
+  if (code === "VERSUCHE_ERSCHOEPFT") return 429;
+  if (
+    code === "SPEICHER_UNGUELTIG"
+    || code === "ABLAGE_LESEFEHLER"
+    || code === "MAILWEG_NICHT_KONFIGURIERT"
+    || code === "VERSAND_FEHLGESCHLAGEN"
+  ) return 503;
   return standard;
 }
 
@@ -650,6 +687,246 @@ async function qaMandantEinzelRaumPruefen(store, qaRaum, qaMandanten, mandantId)
   if (!mid || !qaMandanten.has(mid)) return false;
   const raeume = await raeumeMitMandant(store, mid);
   return istEinzelRaum(store, raeume, qaRaum);
+}
+
+function rechnungZeitraumTeile(rechnung) {
+  const mon = typeof rechnung.abrechnungsMonat === "string" && ISO_MONAT_RE.test(rechnung.abrechnungsMonat)
+    ? rechnung.abrechnungsMonat
+    : (typeof rechnung.monat === "string" && ISO_MONAT_RE.test(rechnung.monat) ? rechnung.monat : "");
+  if (mon) {
+    return { jahr: mon.slice(0, 4), monat: mon.slice(5, 7) };
+  }
+  if (typeof rechnung.datum === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rechnung.datum)) {
+    return { jahr: rechnung.datum.slice(0, 4), monat: rechnung.datum.slice(5, 7) };
+  }
+  const jahr = Number.isInteger(rechnung.jahr) ? String(rechnung.jahr) : "2026";
+  return { jahr, monat: "01" };
+}
+
+function betragZiffernDe(cent) {
+  const dez = centZuDezimal(cent);
+  const negativ = dez.startsWith("-");
+  const [ganz, nach] = (negativ ? dez.slice(1) : dez).split(".");
+  const gruppiert = ganz.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `${negativ ? "-" : ""}${gruppiert},${nach}`;
+}
+
+function rechnungZuDokumentInput(rechnung, istTestrechnung = true) {
+  const istTestEff = istTestrechnung !== false || rechnung.modus !== "produktiv";
+  const monat = typeof rechnung.abrechnungsMonat === "string" && rechnung.abrechnungsMonat
+    ? rechnung.abrechnungsMonat
+    : (typeof rechnung.monat === "string" ? rechnung.monat : "");
+  const zeitraum = typeof rechnung.zeitraum === "string" && rechnung.zeitraum
+    ? rechnung.zeitraum
+    : (rechnung.leistungszeitraumVon && rechnung.leistungszeitraumBis
+      ? `${rechnung.leistungszeitraumVon} bis ${rechnung.leistungszeitraumBis}`
+      : monat);
+  return {
+    nummer: rechnung.nummer,
+    art: rechnung.art === "storno" ? "storno" : "rechnung",
+    status: rechnung.modus === "entwurf" ? "entwurf" : (rechnung.modus === "test" ? "test" : rechnung.status),
+    modus: istTestEff ? (rechnung.modus === "entwurf" ? "entwurf" : "test") : "produktiv",
+    istTestrechnung: istTestEff,
+    mandantId: rechnung.mandantId,
+    mandant: rechnung.mandant || rechnung.mandantName || rechnung.mandantId,
+    anschrift: rechnung.anschrift || rechnung.mandantAnschrift || "",
+    vertragId: rechnung.vertragId,
+    datum: rechnung.datum,
+    ...(rechnung.faellig ? { faellig: rechnung.faellig } : {}),
+    ...(monat ? { monat } : {}),
+    ...(zeitraum ? { zeitraum } : {}),
+    steuersatz: rechnung.steuersatz !== undefined ? rechnung.steuersatz : rechnung.ustSatz,
+    nettoCent: rechnung.nettoCent,
+    steuerCent: rechnung.steuerCent,
+    bruttoCent: rechnung.bruttoCent,
+    waehrung: rechnung.waehrung || "EUR",
+    betreiber: istObjekt(rechnung.betreiber) ? rechnung.betreiber : {},
+    // Hinweis: rabattAbzugCent aus rechnungErstellen ist bereits als negative Position enthalten (kein rabattCent setzen).
+    positionen: Array.isArray(rechnung.positionen) ? rechnung.positionen : [],
+    ...(typeof rechnung.leitwegId === "string" && rechnung.leitwegId ? { leitwegId: rechnung.leitwegId } : {}),
+    ...(typeof rechnung.mandatsRef === "string" && rechnung.mandatsRef ? { mandatsRef: rechnung.mandatsRef } : {}),
+    ...(rechnung.sepaEinzug === true ? { sepaEinzug: true } : {}),
+    ...(typeof rechnung.bezug === "string" && rechnung.bezug ? { bezug: rechnung.bezug } : {}),
+  };
+}
+
+function dokumentKonsistenzPruefen(dokRechnung, pdfErg, xmlErg) {
+  const waehrung = dokRechnung.waehrung || "EUR";
+  const sollNetto = centZuDezimal(dokRechnung.nettoCent);
+  const sollSteuer = centZuDezimal(dokRechnung.steuerCent);
+  const sollBrutto = centZuDezimal(dokRechnung.bruttoCent);
+  if (xmlErg.summen.netto !== sollNetto || xmlErg.summen.steuer !== sollSteuer || xmlErg.summen.brutto !== sollBrutto) {
+    return { ok: false, grund: "Summenabweichung zwischen Rechnung und XRechnung-XML." };
+  }
+  const xml = xmlErg.xml;
+  const buyerRef = String(dokRechnung.leitwegId || dokRechnung.vertragId || dokRechnung.mandantId || "OHNE-REFERENZ").slice(0, 80);
+  const xmlPflicht = [
+    `<cbc:ID>${xmlEscape(dokRechnung.nummer)}</cbc:ID>`,
+    `<cbc:DocumentCurrencyCode>${xmlEscape(waehrung)}</cbc:DocumentCurrencyCode>`,
+    `<cbc:TaxExclusiveAmount currencyID="${xmlEscape(waehrung)}">${sollNetto}</cbc:TaxExclusiveAmount>`,
+    `<cbc:TaxAmount currencyID="${xmlEscape(waehrung)}">${sollSteuer}</cbc:TaxAmount>`,
+    `<cbc:TaxInclusiveAmount currencyID="${xmlEscape(waehrung)}">${sollBrutto}</cbc:TaxInclusiveAmount>`,
+    `<cbc:PayableAmount currencyID="${xmlEscape(waehrung)}">${sollBrutto}</cbc:PayableAmount>`,
+    `<cbc:BuyerReference>${xmlEscape(buyerRef)}</cbc:BuyerReference>`,
+    `<cbc:RegistrationName>${xmlEscape(dokRechnung.mandant)}</cbc:RegistrationName>`,
+  ];
+  if (dokRechnung.monat) {
+    xmlPflicht.push(`<cbc:Description>${xmlEscape(dokRechnung.zeitraum || dokRechnung.monat)}</cbc:Description>`);
+  }
+  for (const teil of xmlPflicht) {
+    if (!xml.includes(teil)) {
+      return { ok: false, grund: "XRechnung-XML stimmt nicht mit Rechnungsdaten überein." };
+    }
+  }
+  const pdfTextRoh = Buffer.from(pdfErg.pdf).toString("latin1");
+  if (!pdfTextRoh.startsWith("%PDF-")) {
+    return { ok: false, grund: "Erzeugtes PDF hat keinen gültigen Header." };
+  }
+  const pdfPflicht = [
+    pdfText(String(dokRechnung.nummer || "").slice(0, 40)),
+    pdfText(String(dokRechnung.vertragId || "").slice(0, 40)),
+    pdfText(String(dokRechnung.datum || "").slice(0, 20)),
+    pdfText(String(dokRechnung.zeitraum || dokRechnung.monat || "").slice(0, 40)),
+    betragZiffernDe(dokRechnung.nettoCent),
+    betragZiffernDe(dokRechnung.steuerCent),
+    betragZiffernDe(dokRechnung.bruttoCent),
+  ].filter(Boolean);
+  for (const teil of pdfPflicht) {
+    if (!pdfTextRoh.includes(teil)) {
+      return { ok: false, grund: "PDF-Inhalt stimmt nicht mit Rechnungsdaten überein." };
+    }
+  }
+  if (dokRechnung.istTestrechnung && (pdfErg.wasserzeichen !== true || xmlErg.istTestrechnung !== true)) {
+    return { ok: false, grund: "Test-/Entwurfskennzeichnung in PDF oder XRechnung fehlt." };
+  }
+  return { ok: true };
+}
+
+function rechnungDokumenteErzeugenUndPruefen(rechnung, { istTestrechnung = true } = {}) {
+  if (!istObjekt(rechnung) || !rechnung.nummer || !rechnung.mandantId || !rechnung.vertragId) {
+    return { ok: false, status: 422, code: "RECHNUNG_UNGUELTIG", fehler: "Rechnungsdaten für Dokumentenerzeugung sind unvollständig." };
+  }
+  const waehrung = rechnung.waehrung || "EUR";
+  if (waehrung !== "EUR") {
+    return { ok: false, status: 422, code: "WAEHRUNG_UNGUELTIG", fehler: "XRechnung unterstützt ausschließlich EUR." };
+  }
+  const dokRechnung = rechnungZuDokumentInput(rechnung, istTestrechnung);
+  const genOpt = {
+    istTestrechnung: dokRechnung.istTestrechnung,
+    modus: dokRechnung.modus,
+    ...(dokRechnung.leitwegId ? { leitwegId: dokRechnung.leitwegId } : {}),
+  };
+  let pdfErg;
+  let xmlErg;
+  try {
+    pdfErg = rechnungPdfErzeugen(dokRechnung, genOpt);
+    xmlErg = xrechnungXmlErzeugen(dokRechnung, genOpt);
+  } catch (e) {
+    return {
+      ok: false,
+      status: 422,
+      code: "DOKUMENT_ERZEUGUNG_FEHLGESCHLAGEN",
+      fehler: e && e.message ? e.message : "PDF-/XRechnung-Erzeugung fehlgeschlagen.",
+    };
+  }
+  const konsistenz = dokumentKonsistenzPruefen(dokRechnung, pdfErg, xmlErg);
+  if (!konsistenz.ok) {
+    return { ok: false, status: 422, code: "DOKUMENT_KONSISTENZFEHLER", fehler: konsistenz.grund };
+  }
+  return {
+    ok: true,
+    dokRechnung,
+    pdfErg,
+    xmlErg,
+    konformitaetsHinweis: pdfErg.konformitaetsHinweis || KONFORMITAETS_HINWEIS,
+  };
+}
+
+async function rechnungDokumenteErzeugenUndArchivieren(store, rechnung, { zeit, istTestrechnung = true } = {}) {
+  const gen = rechnungDokumenteErzeugenUndPruefen(rechnung, { istTestrechnung });
+  if (!gen.ok) return gen;
+  const { jahr, monat } = rechnungZeitraumTeile(rechnung);
+  const archErg = await archivAblegen(store, {
+    mandantId: rechnung.mandantId,
+    vertragId: rechnung.vertragId,
+    jahr,
+    monat,
+    rechnungNummer: rechnung.nummer,
+    art: gen.dokRechnung.art,
+    istTestrechnung: gen.dokRechnung.istTestrechnung,
+    pdf: gen.pdfErg.pdf,
+    xml: gen.xmlErg.xml,
+    zeit,
+  });
+  if (!archErg.ok) {
+    const code = typeof archErg.code === "string" ? archErg.code : "ARCHIV_FEHLER";
+    return {
+      ok: false,
+      status: fehlerStatusFuerCode(code),
+      code,
+      fehler: archErg.fehler || "Archivierung fehlgeschlagen.",
+    };
+  }
+  return {
+    ok: true,
+    archId: archErg.eintrag.archId,
+    pdfSha256: archErg.eintrag.pdfSha256,
+    xmlSha256: archErg.eintrag.xmlSha256,
+    konformitaetsHinweis: gen.konformitaetsHinweis,
+    pdfBytes: gen.pdfErg.bytes,
+    xmlBytes: gen.xmlErg.bytes,
+    pdf: gen.pdfErg.pdf,
+    xml: gen.xmlErg.xml,
+    metadaten: archErg.eintrag,
+  };
+}
+
+function dokumentKurzMeta(dokErg) {
+  return {
+    archId: dokErg.archId,
+    pdfSha256: dokErg.pdfSha256,
+    xmlSha256: dokErg.xmlSha256,
+    konformitaetsHinweis: dokErg.konformitaetsHinweis,
+  };
+}
+
+async function bestehendesArchivKurzMeta(store, rechnung) {
+  const { jahr, monat } = rechnungZeitraumTeile(rechnung);
+  const treffer = await archivSuchen(store, {
+    mandantId: rechnung.mandantId,
+    jahr,
+    monat,
+    rechnungNummer: rechnung.nummer,
+    nurAktuellste: true,
+  });
+  if (!treffer.length) return null;
+  const eintrag = treffer[treffer.length - 1];
+  return {
+    archId: eintrag.archId,
+    pdfSha256: eintrag.pdfSha256,
+    xmlSha256: eintrag.xmlSha256,
+    konformitaetsHinweis: KONFORMITAETS_HINWEIS,
+  };
+}
+
+function binaerDokumentAntwort({ metadaten, dateiname, mime, datenBuf, sha256, quelle, konformitaetsHinweis }) {
+  if (datenBuf.byteLength > DOWNLOAD_MAX_BYTES) {
+    return { ok: false, status: 413, code: "ZU_GROSS", fehler: "Dokument überschreitet das Download-Limit." };
+  }
+  return {
+    ok: true,
+    daten: {
+      metadaten,
+      dateiname,
+      mime,
+      kodierung: "base64",
+      inhaltBase64: datenBuf.toString("base64"),
+      bytes: datenBuf.byteLength,
+      sha256,
+      quelle,
+      konformitaetsHinweis,
+    },
+  };
 }
 
 /** @type {Record<string, (ctx: any) => Promise<any>>} */
@@ -828,6 +1105,82 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", fehler: "Zugriff außerhalb des zugewiesenen Einzel-QA-Raums ist gesperrt." };
         }
       }
+      if (query.format !== undefined && query.format !== "") {
+        const formatNorm = String(query.format).trim().toLowerCase();
+        if (formatNorm !== "pdf" && formatNorm !== "xrechnung") {
+          return { ok: false, status: 422, code: "FORMAT_UNGUELTIG", fehler: "Erlaubte Formate: pdf, xrechnung." };
+        }
+        const { jahr, monat } = rechnungZeitraumTeile(rechnung);
+        const treffer = await archivSuchen(store, {
+          mandantId: rechnung.mandantId,
+          jahr,
+          monat,
+          rechnungNummer: rechnung.nummer,
+          nurAktuellste: true,
+        });
+        if (treffer.length > 0) {
+          const arch = await archivEinzelLaden(store, {
+            mandantId: rechnung.mandantId,
+            archId: treffer[treffer.length - 1].archId,
+          });
+          if (!arch.ok) {
+            const code = typeof arch.code === "string" ? arch.code : "ARCHIV_FEHLER";
+            return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: arch.fehler || "Archivdokument nicht lesbar." };
+          }
+          if (formatNorm === "pdf") {
+            return binaerDokumentAntwort({
+              metadaten: arch.metadaten,
+              dateiname: `${arch.metadaten.dateinameBasis}.pdf`,
+              mime: "application/pdf",
+              datenBuf: Buffer.from(arch.pdf),
+              sha256: arch.metadaten.pdfSha256,
+              quelle: "archiv",
+              konformitaetsHinweis: KONFORMITAETS_HINWEIS,
+            });
+          }
+          if (arch.xml !== null) {
+            return binaerDokumentAntwort({
+              metadaten: arch.metadaten,
+              dateiname: `${arch.metadaten.dateinameBasis}.xml`,
+              mime: "application/xml; charset=utf-8",
+              datenBuf: Buffer.from(arch.xml, "utf8"),
+              sha256: arch.metadaten.xmlSha256,
+              quelle: "archiv",
+              konformitaetsHinweis: KONFORMITAETS_HINWEIS,
+            });
+          }
+        }
+        const gen = rechnungDokumenteErzeugenUndPruefen(rechnung, { istTestrechnung: rechnung.modus !== "produktiv" });
+        if (!gen.ok) return gen;
+        const metaOnDemand = {
+          rechnungNummer: rechnung.nummer,
+          mandantId: rechnung.mandantId,
+          vertragId: rechnung.vertragId,
+          jahr,
+          monat,
+          istTestrechnung: gen.dokRechnung.istTestrechnung,
+        };
+        if (formatNorm === "pdf") {
+          return binaerDokumentAntwort({
+            metadaten: metaOnDemand,
+            dateiname: `${rechnung.nummer}.pdf`,
+            mime: "application/pdf",
+            datenBuf: Buffer.from(gen.pdfErg.pdf),
+            sha256: gen.pdfErg.sha256,
+            quelle: "on_demand",
+            konformitaetsHinweis: gen.konformitaetsHinweis,
+          });
+        }
+        return binaerDokumentAntwort({
+          metadaten: metaOnDemand,
+          dateiname: `${rechnung.nummer}.xml`,
+          mime: "application/xml; charset=utf-8",
+          datenBuf: Buffer.from(gen.xmlErg.xml, "utf8"),
+          sha256: gen.xmlErg.sha256,
+          quelle: "on_demand",
+          konformitaetsHinweis: gen.konformitaetsHinweis,
+        });
+      }
       return { ok: true, daten: { eintrag: rechnung } };
     }
     const zuErg = await zustandAusStore(store);
@@ -851,6 +1204,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       const code = typeof erg.code === "string" ? erg.code : "RECHNUNG_FEHLER";
       return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.nachricht || erg.fehler || "Rechnungserstellung abgewiesen." };
     }
+    let dokumente = null;
     if (erg.rechnung) {
       const zuErg = await zustandAusStore(store);
       if (!zuErg.ok) return zuErg;
@@ -875,8 +1229,21 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         });
         await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, neuZustand);
       }
+      dokumente = erg.idempotent === true ? await bestehendesArchivKurzMeta(store, r) : null;
+      if (!dokumente) {
+        const dokErg = await rechnungDokumenteErzeugenUndArchivieren(store, r, {
+          zeit: jetztIso,
+          istTestrechnung: true,
+        });
+        if (!dokErg.ok) return dokErg;
+        dokumente = dokumentKurzMeta(dokErg);
+      }
     }
-    return { ok: true, status: 201, daten: erg };
+    return {
+      ok: true,
+      status: 201,
+      daten: dokumente ? { ...erg, dokumente } : erg,
+    };
   },
 
   async laeufeLesenFn({ store, qaRaum, qaMandanten }) {
@@ -914,38 +1281,77 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         fehler: "Automatischer produktiver Rechnungslauf ist gesperrt (AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN=false).",
       };
     }
+    const vorlage = istObjekt(daten.rechnungVorlage) ? daten.rechnungVorlage : {};
+    const archivierte = new Map();
+    const erstellenUndArchivieren = async (kunde, ctx) => {
+      const rErg = await rechnungErstellen(store, {
+        ...vorlage,
+        ...(typeof kunde.vertragId === "string" && kunde.vertragId ? { vertragId: kunde.vertragId } : {}),
+        ...(typeof kunde.mandantName === "string" && kunde.mandantName ? { mandantName: kunde.mandantName } : {}),
+        ...(typeof kunde.mandantAnschrift === "string" && kunde.mandantAnschrift ? { mandantAnschrift: kunde.mandantAnschrift } : {}),
+        modus: "test",
+        mandantId: kunde.mandantId,
+        abrechnungsMonat: ctx.monat,
+        jetztIso,
+      });
+      if (!rErg.ok || !rErg.rechnung) return rErg;
+      const r = rErg.rechnung;
+      let dokMeta = rErg.idempotent === true ? await bestehendesArchivKurzMeta(store, r) : null;
+      if (!dokMeta) {
+        const dokErg = await rechnungDokumenteErzeugenUndArchivieren(store, r, {
+          zeit: jetztIso,
+          istTestrechnung: true,
+        });
+        if (!dokErg.ok) {
+          return { ok: false, code: dokErg.code, fehler: dokErg.fehler };
+        }
+        dokMeta = dokumentKurzMeta(dokErg);
+      }
+      archivierte.set(r.nummer, dokMeta);
+      archivierte.set(`${ctx.monat}::${kunde.raum}::${kunde.mandantId}`, dokMeta);
+      return { ...rErg, rechnungsNr: r.nummer, dokumente: dokMeta };
+    };
     if (aktion === "einzelkunde" || aktion === "wiederholen") {
-      return einzelKundeWiederholen(store, {
+      const erg = await einzelKundeWiederholen(store, {
         modus: "test",
         monat: daten.monat,
         kunde: daten.kunde,
         jetzt: jetztIso,
         ausfuehrungsId: vorgangId,
-        rechnungErstellenFn: async (kunde, ctx) => rechnungErstellen(store, {
-          ...(istObjekt(daten.rechnungVorlage) ? daten.rechnungVorlage : {}),
-          modus: "test",
-          mandantId: kunde.mandantId,
-          abrechnungsMonat: ctx.monat,
-          jetztIso,
-        }),
+        rechnungErstellenFn: erstellenUndArchivieren,
       });
+      if (erg && erg.ok === true) {
+        const key = `${erg.monat}::${erg.raum}::${erg.mandantId}`;
+        const dokMeta = (erg.rechnungsNr && archivierte.get(erg.rechnungsNr)) || archivierte.get(key) || null;
+        return dokMeta ? { ...erg, dokumente: dokMeta } : erg;
+      }
+      return erg;
     }
     if (modusRoh === "test") {
-      return rechnungslaufAusfuehren(store, {
+      const erg = await rechnungslaufAusfuehren(store, {
         modus: "test",
         abrechnungstag: daten.abrechnungstag,
         monat: daten.monat || undefined,
         jetzt: jetztIso,
         kunden: Array.isArray(daten.kunden) ? daten.kunden : [],
         ausfuehrungsId: vorgangId,
-        rechnungErstellenFn: async (kunde, ctx) => rechnungErstellen(store, {
-          ...(istObjekt(daten.rechnungVorlage) ? daten.rechnungVorlage : {}),
-          modus: "test",
-          mandantId: kunde.mandantId,
-          abrechnungsMonat: ctx.monat,
-          jetztIso,
-        }),
+        rechnungErstellenFn: erstellenUndArchivieren,
       });
+      if (erg && erg.ok === true && Array.isArray(erg.monate)) {
+        const monate = erg.monate.map((m) => ({
+          ...m,
+          eintraege: Array.isArray(m.eintraege)
+            ? m.eintraege.map((e) => {
+                const dokMeta = (e.rechnungsNr && archivierte.get(e.rechnungsNr))
+                  || archivierte.get(`${m.monat}::${e.raum}::${e.mandantId}`)
+                  || null;
+                return dokMeta ? { ...e, dokumente: dokMeta } : e;
+              })
+            : m.eintraege,
+        }));
+        return { ...erg, monate };
+      }
+      return erg;
     }
     return laufVorschau(store, {
       abrechnungstag: daten.abrechnungstag,
@@ -957,6 +1363,41 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
   },
 
   async dokumenteLesenFn({ store, query, qaRaum, qaMandanten }) {
+    if (query.ansicht === "versandstatus") {
+      if (!query.mandantId) {
+        return { ok: false, status: 422, code: "MANDANT_ID_FEHLT", fehler: "mandantId ist für den Versandstatus Pflicht." };
+      }
+      if (qaRaum && qaMandanten) {
+        const erlaubt = await qaMandantEinzelRaumPruefen(store, qaRaum, qaMandanten, query.mandantId);
+        if (!erlaubt) {
+          return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", fehler: "Zugriff in geteiltem oder fremdem QA-Raum ist gesperrt." };
+        }
+      }
+      if (query.version !== undefined && query.version !== "" && (!/^\d+$/.test(query.version) || Number(query.version) < 1)) {
+        return { ok: false, status: 422, code: "EINGABE_UNGUELTIG", fehler: "version muss eine positive ganze Zahl sein." };
+      }
+      if (!query.idempotenzKey && !query.rechnungNummer) {
+        return { ok: false, status: 422, code: "EINGABE_UNGUELTIG", fehler: "rechnungNummer oder idempotenzKey ist für den Versandstatus Pflicht." };
+      }
+      const version = query.version ? Number(query.version) : 1;
+      const status = await versandStatusLesen(store, {
+        mandantId: query.mandantId,
+        idempotenzKey: query.idempotenzKey,
+        rechnungNummer: query.rechnungNummer,
+        version,
+      });
+      if (!status.ok) {
+        const code = typeof status.code === "string" ? status.code : "ABLAGE_LESEFEHLER";
+        return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: status.fehler || "Versandstatus konnte nicht gelesen werden." };
+      }
+      return {
+        ok: true,
+        daten: {
+          status,
+          voraussetzungen: versandKonfigVoraussetzungen(),
+        },
+      };
+    }
     if (query.archId && !query.mandantId) {
       return { ok: false, status: 422, code: "MANDANT_ID_FEHLT", fehler: "mandantId ist für Einzelabruf eines Archivdokuments Pflicht." };
     }
@@ -1056,7 +1497,159 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     return { ok: true, daten: { eintraege: [] } };
   },
 
-  async dokumentFn({ store, aktion, daten }) {
+  async dokumentFn({ store, aktion, daten, jetztIso, versandTestTransport }) {
+    if (aktion === "erzeugen") {
+      const rechnungNummer = typeof daten.rechnungNummer === "string" ? daten.rechnungNummer.trim() : "";
+      if (!rechnungNummer) {
+        return { ok: false, status: 422, code: "RECHNUNG_NUMMER_FEHLT", fehler: "rechnungNummer ist Pflicht." };
+      }
+      const einzel = await rechnungLesen(store, rechnungNummer);
+      if (!einzel || einzel.ok !== true || !einzel.rechnung) {
+        const code = einzel && typeof einzel.code === "string" ? einzel.code : "NICHT_GEFUNDEN";
+        const msg = (einzel && (einzel.nachricht || einzel.fehler)) || "Rechnung nicht gefunden.";
+        const status = /nicht gefunden/i.test(String(msg)) ? 404 : fehlerStatusFuerCode(code);
+        return { ok: false, status, code, fehler: msg };
+      }
+      if (typeof daten.mandantId === "string" && daten.mandantId.trim() && daten.mandantId.trim() !== einzel.rechnung.mandantId) {
+        return { ok: false, status: 403, code: "MANDANT_ABWEICHUNG", fehler: "Rechnung gehört zu einem anderen Mandanten." };
+      }
+      const dokErg = await rechnungDokumenteErzeugenUndArchivieren(store, einzel.rechnung, {
+        zeit: jetztIso,
+        istTestrechnung: einzel.rechnung.modus !== "produktiv",
+      });
+      if (!dokErg.ok) return dokErg;
+      return {
+        ok: true,
+        status: 201,
+        daten: {
+          archId: dokErg.archId,
+          version: dokErg.metadaten.version,
+          pdfSha256: dokErg.pdfSha256,
+          xmlSha256: dokErg.xmlSha256,
+          pdfBytes: dokErg.pdfBytes,
+          xmlBytes: dokErg.xmlBytes,
+          konformitaetsHinweis: dokErg.konformitaetsHinweis,
+          metadaten: dokErg.metadaten,
+        },
+      };
+    }
+    if (aktion === "versenden") {
+      const mandantId = typeof daten.mandantId === "string" ? daten.mandantId.trim() : "";
+      if (!mandantId) {
+        return { ok: false, status: 422, code: "MANDANT_ID_FEHLT", fehler: "mandantId ist für den Rechnungsversand Pflicht." };
+      }
+      if (daten.empfaenger !== undefined && daten.empfaenger !== null && daten.empfaenger !== "") {
+        const empfCheck = empfaengerAdressePruefen(daten.empfaenger);
+        if (!empfCheck.ok) {
+          return { ok: false, status: 422, code: empfCheck.grund, fehler: "Empfängeradresse abgewiesen." };
+        }
+      }
+      const kundenErg = await listeAusStore(store, ABRECHNUNG_KUNDEN_KEY);
+      if (!kundenErg.ok) return kundenErg;
+      const kundeId = typeof daten.kundeId === "string" && daten.kundeId.trim() ? daten.kundeId.trim() : "";
+      const kandidaten = kundenErg.eintraege.filter((e) => (
+        istObjekt(e)
+        && e.mandantId === mandantId
+        && (!kundeId || e.kundeId === kundeId)
+      ));
+      if (!kandidaten.length) {
+        return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Kein passender Kundenstammsatz für diesen Mandanten gefunden." };
+      }
+      const kunde = kandidaten.find((e) => typeof e.rechnungsempfaenger === "string" && e.rechnungsempfaenger.trim()) || kandidaten[0];
+      const empfaenger = typeof kunde.rechnungsempfaenger === "string" ? kunde.rechnungsempfaenger : "";
+      if (!empfaenger) {
+        return { ok: false, status: 422, code: "EMPFAENGER_FEHLT", fehler: "Im Kundenstamm ist kein Rechnungsempfänger hinterlegt." };
+      }
+
+      let archId = typeof daten.archId === "string" && daten.archId.trim() ? daten.archId.trim() : "";
+      if (!archId) {
+        const rechnungNummer = typeof daten.rechnungNummer === "string" ? daten.rechnungNummer.trim() : "";
+        if (!rechnungNummer) {
+          return { ok: false, status: 422, code: "ARCHIV_EINGABE_UNGUELTIG", fehler: "archId oder rechnungNummer ist für den Versand Pflicht." };
+        }
+        if (daten.version !== undefined && daten.version !== null && (!Number.isInteger(daten.version) || daten.version < 1)) {
+          return { ok: false, status: 422, code: "EINGABE_UNGUELTIG", fehler: "version muss eine positive ganze Zahl sein." };
+        }
+        let treffer;
+        try {
+          treffer = await archivSuchen(store, {
+            mandantId,
+            rechnungNummer,
+            jahr: daten.jahr,
+            monat: daten.monat,
+          });
+        } catch {
+          return { ok: false, status: 503, code: "ABLAGE_LESEFEHLER", fehler: "Archivindex konnte nicht gelesen werden (fail-closed)." };
+        }
+        if (Number.isInteger(daten.version)) {
+          treffer = treffer.filter((t) => t.version === daten.version);
+        }
+        if (!treffer.length) {
+          return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Kein archiviertes Dokument gefunden." };
+        }
+        archId = treffer[treffer.length - 1].archId;
+      }
+
+      const geladen = await archivEinzelLaden(store, { mandantId, archId });
+      if (!geladen.ok) {
+        const code = typeof geladen.code === "string" ? geladen.code : "ARCHIV_FEHLER";
+        return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: geladen.fehler || "Archivdokument nicht lesbar." };
+      }
+
+      const betreff = typeof daten.betreff === "string" && daten.betreff.length > 0
+        ? daten.betreff
+        : `Ihre Rechnung ${geladen.metadaten.rechnungNummer}`;
+      const text = typeof daten.text === "string" && daten.text.length > 0
+        ? daten.text
+        : `Anbei erhalten Sie Ihre Rechnung ${geladen.metadaten.rechnungNummer} (Version ${geladen.metadaten.version}) im PDF-Format${geladen.xml !== null ? " sowie als XRechnung-XML" : ""}.`;
+      const nutzeTestTransport = typeof versandTestTransport === "function" && !istProduktion();
+      const versandErg = await rechnungVersenden(store, {
+        mandantId,
+        empfaenger,
+        rechnungNummer: geladen.metadaten.rechnungNummer,
+        version: geladen.metadaten.version,
+        betreff,
+        text,
+        pdf: geladen.pdf,
+        xml: geladen.xml,
+        idempotenzKey: typeof daten.idempotenzKey === "string" ? daten.idempotenzKey : undefined,
+        zeit: jetztIso,
+      }, nutzeTestTransport ? { testTransport: true, sendeMail: versandTestTransport } : {});
+
+      if (!versandErg.ok) {
+        const code = typeof versandErg.code === "string" ? versandErg.code : "VERSAND_FEHLGESCHLAGEN";
+        const status = code === "VERSAND_FEHLGESCHLAGEN" && versandErg.klasse === "dauerhaft"
+          ? 422
+          : fehlerStatusFuerCode(code);
+        return {
+          ok: false,
+          status,
+          code,
+          fehler: versandErg.fehler || "Rechnungsversand wurde abgewiesen.",
+          details: {
+            ...(versandErg.status ? { status: versandErg.status } : {}),
+            ...(versandErg.klasse ? { klasse: versandErg.klasse } : {}),
+            ...(versandErg.idempotenzKey ? { idempotenzKey: versandErg.idempotenzKey } : {}),
+            ...(Number.isInteger(versandErg.versuche) ? { versuche: versandErg.versuche } : {}),
+            ...(Number.isInteger(versandErg.maxVersuche) ? { maxVersuche: versandErg.maxVersuche } : {}),
+            ...(versandErg.bereitsGesendet ? { bereitsGesendet: true } : {}),
+            ...(versandErg.dauerhaftAbgebrochen ? { dauerhaftAbgebrochen: true } : {}),
+            ...(versandErg.empfaengerHash ? { empfaengerHash: versandErg.empfaengerHash } : {}),
+          },
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        daten: {
+          ...versandErg,
+          archId: geladen.metadaten.archId,
+          rechnungNummer: geladen.metadaten.rechnungNummer,
+          version: geladen.metadaten.version,
+          testTransport: nutzeTestTransport,
+        },
+      };
+    }
     if (aktion === "zip" || aktion === "sammel_zip") {
       const zipErg = await archivSammelZipErzeugen(store, {
         mandantId: daten.mandantId,
@@ -1085,7 +1678,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         },
       };
     }
-    return { ok: false, status: 400, code: "AKTION_UNGUELTIG", fehler: "Erlaubte Aktion für Dokumente: zip." };
+    return { ok: false, status: 400, code: "AKTION_UNGUELTIG", fehler: "Erlaubte Aktionen für Dokumente: erzeugen, zip, versenden." };
   },
 
   async mahnwesenLesenFn({ store, query, qaRaum, qaMandanten, jetztIso }) {
@@ -1236,13 +1829,8 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     return { ok: true, daten: { vorschauId, ...vorschau } };
   },
 
-  async excelUebernehmenFn({ store, daten }) {
+  async excelUebernehmenFn({ store, daten, jetztIso }) {
     const vorschauId = typeof daten.vorschauId === "string" ? daten.vorschauId.trim() : "";
-    const altRoh = await store.get(ABRECHNUNG_IMPORT_VORSCHAU_KEY, { type: "json" });
-    const eintrag = istObjekt(altRoh) ? altRoh[vorschauId] : null;
-    if (!eintrag || !istObjekt(eintrag.vorschau)) {
-      return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Import-Vorschau nicht gefunden." };
-    }
     const modusRoh = typeof daten.modus === "string" ? daten.modus.trim().toLowerCase() : "vorschau";
     if (modusRoh === "produktiv") {
       return {
@@ -1253,15 +1841,568 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       };
     }
     const modus = modusRoh === "test" ? "test" : "vorschau";
-    const erg = excelV4ImportUebernehmen(eintrag.vorschau, {
-      bestaetigt: daten.vorschauBestaetigt === true,
-      modus,
-    });
-    if (!erg.ok) {
-      const code = typeof erg.code === "string" ? erg.code : "EXCEL_UEBERNAHME_FEHLER";
-      return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Import-Übernahme abgewiesen." };
+    const bestaetigt = daten.vorschauBestaetigt === true;
+
+    if (modus !== "test" || !bestaetigt) {
+      const altRoh = await store.get(ABRECHNUNG_IMPORT_VORSCHAU_KEY, { type: "json" });
+      const eintrag = istObjekt(altRoh) && hasOwn(altRoh, vorschauId) ? altRoh[vorschauId] : null;
+      if (!eintrag || !istObjekt(eintrag.vorschau)) {
+        return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Import-Vorschau nicht gefunden." };
+      }
+      const erg = excelV4ImportUebernehmen(eintrag.vorschau, { bestaetigt, modus });
+      if (!erg.ok) {
+        const code = typeof erg.code === "string" ? erg.code : "EXCEL_UEBERNAHME_FEHLER";
+        return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Import-Übernahme abgewiesen." };
+      }
+      return { ok: true, daten: erg };
     }
-    return { ok: true, daten: erg };
+
+    const spaltenWert = (row, kandidaten) => {
+      if (!istObjekt(row)) return null;
+      for (const k of kandidaten) {
+        if (hasOwn(row, k) && row[k] !== null && row[k] !== undefined && String(row[k]).trim() !== "") {
+          const ber = textOhneKlartextIban(String(row[k]).trim());
+          return STEUERZEICHEN_RE.test(ber) ? null : ber;
+        }
+      }
+      return null;
+    };
+    const normWert = (wert) => (wert === null || wert === undefined ? "" : String(wert).trim().toLowerCase().replace(/\s+/g, " "));
+    const kundenNrNorm = (roh) => kanonischeIdNormalisieren(roh, "kundenNummer") || kanonischeIdNormalisieren(roh, "kundeId");
+    const sicherKurzText = (wert, max = 40) => (
+      typeof wert === "string" && wert.length > 0 && wert.length <= max && !STEUERZEICHEN_RE.test(wert) ? wert : null
+    );
+    const snapshotZuruecksetzen = async (key, existierte, altWert) => {
+      if (!existierte && typeof store.delete === "function") {
+        await store.delete(key);
+      } else {
+        await store.setJSON(key, altWert);
+      }
+    };
+
+    return unterRaumsperre("@abrechnung-excel-import", async () => {
+      const vorschauenRoh = await store.get(ABRECHNUNG_IMPORT_VORSCHAU_KEY, { type: "json" });
+      if (vorschauenRoh !== null && vorschauenRoh !== undefined && !istObjekt(vorschauenRoh)) {
+        return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Vorschauspeicher ist beschädigt (fail-closed)." };
+      }
+      const vorschauenAlt = istObjekt(vorschauenRoh) ? { ...vorschauenRoh } : {};
+      const eintrag = hasOwn(vorschauenAlt, vorschauId) ? vorschauenAlt[vorschauId] : null;
+      if (!eintrag || !istObjekt(eintrag.vorschau)) {
+        return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Import-Vorschau nicht gefunden." };
+      }
+      if (hatVerbotenenSchluessel(eintrag.vorschau)) {
+        return { ok: false, status: 422, code: "VORSCHAU_UNGUELTIG", fehler: "Import-Vorschau enthält unzulässige Schlüssel." };
+      }
+
+      const strukturCheck = excelV4ImportUebernehmen(
+        { ...eintrag.vorschau, dubletten: [] },
+        { bestaetigt: true, modus: "vorschau" },
+      );
+      if (!strukturCheck.ok) {
+        const code = typeof strukturCheck.code === "string" ? strukturCheck.code : "EXCEL_UEBERNAHME_FEHLER";
+        return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: strukturCheck.fehler || "Import-Übernahme abgewiesen." };
+      }
+
+      const rohKunden = Array.isArray(eintrag.vorschau.blaetter?.Kunden?.eintraege)
+        ? eintrag.vorschau.blaetter.Kunden.eintraege
+        : [];
+      const rohVertraege = Array.isArray(eintrag.vorschau.blaetter?.Vertraege?.eintraege)
+        ? eintrag.vorschau.blaetter.Vertraege.eintraege
+        : [];
+      const quelleHash = eintrag.vorschau.quelleHash;
+
+      if (eintrag.uebernommen === true) {
+        const duplikate = [];
+        for (const row of rohKunden) {
+          const kNr = spaltenWert(row, ["Kunden-ID", "kundenNr", "kundenNummer", "kundeId"]) || "";
+          const mId = spaltenWert(row, ["CENTRIC Betriebs-ID", "mandantId"]) || "";
+          duplikate.push({
+            blatt: "Kunden",
+            art: kNr ? "kundenNummer" : "mandantId",
+            schluessel: normWert(kNr || mId),
+            zeile: istObjekt(row) && Number.isInteger(row._zeile) ? row._zeile : null,
+            grund: "bereits_uebernommen",
+          });
+        }
+        for (const row of rohVertraege) {
+          const vId = spaltenWert(row, ["Vertrags-ID", "vertragId", "vertragsId"]) || "";
+          duplikate.push({
+            blatt: "Vertraege",
+            art: "vertragId",
+            schluessel: normWert(vId),
+            zeile: istObjekt(row) && Number.isInteger(row._zeile) ? row._zeile : null,
+            grund: "bereits_uebernommen",
+          });
+        }
+        return {
+          ok: true,
+          daten: {
+            ok: true,
+            ausgefuehrt: false,
+            persistiert: false,
+            bereitsUebernommen: true,
+            modus: "test",
+            vorschauId,
+            quelleHash,
+            uebernommenAm: eintrag.uebernommenAm || null,
+            kundenAnzahl: 0,
+            vertraegeAnzahl: 0,
+            angelegteKundenIds: [],
+            angelegteVertraegeIds: [],
+            duplikate,
+            uebersprungeneKunden: rohKunden.length,
+            uebersprungeneVertraege: rohVertraege.length,
+          },
+        };
+      }
+
+      const kundenRoh = await store.get(ABRECHNUNG_KUNDEN_KEY, { type: "json" });
+      const kundenExistierte = kundenRoh !== null && kundenRoh !== undefined;
+      if (kundenExistierte && !Array.isArray(kundenRoh)) {
+        return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Abrechnungsliste ist beschädigt (fail-closed)." };
+      }
+      const vertraegeRoh = await store.get(ABRECHNUNG_VERTRAEGE_KEY, { type: "json" });
+      const vertraegeExistierte = vertraegeRoh !== null && vertraegeRoh !== undefined;
+      if (vertraegeExistierte && !Array.isArray(vertraegeRoh)) {
+        return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Abrechnungsliste ist beschädigt (fail-closed)." };
+      }
+      const kundenAlt = kundenExistierte ? [...kundenRoh] : [];
+      const vertraegeAlt = vertraegeExistierte ? [...vertraegeRoh] : [];
+
+      const bestehendKundeByNr = new Map();
+      const bestehendKundeByMandant = new Map();
+      const bestehendKundeByNamePlz = new Map();
+      const gueltigKundenNr = new Map();
+      for (const k of kundenAlt) {
+        if (!istObjekt(k)) continue;
+        const nr = k.kundenNr || k.kundenNummer || k.kundeId || "";
+        const mId = k.mandantId || "";
+        const name = k.unternehmensname || k.firma || "";
+        const plz = (istObjekt(k.rechnungsAnschrift) && k.rechnungsAnschrift.plz) || k.plz || "";
+        const nrN = normWert(nr);
+        const mN = normWert(mId);
+        if (nrN && !bestehendKundeByNr.has(nrN)) bestehendKundeByNr.set(nrN, k);
+        if (mN && !bestehendKundeByMandant.has(mN)) bestehendKundeByMandant.set(mN, k);
+        if (nrN && mN && !gueltigKundenNr.has(nrN)) gueltigKundenNr.set(nrN, { kundenNr: String(nr), mandantId: String(mId) });
+        const npN = name && plz ? `${normWert(name)}|${normWert(plz)}` : "";
+        if (npN && !bestehendKundeByNamePlz.has(npN)) bestehendKundeByNamePlz.set(npN, k);
+      }
+
+      const bestehendVertragById = new Map();
+      const bestehendVertragByAngebot = new Map();
+      for (const v of vertraegeAlt) {
+        if (!istObjekt(v)) continue;
+        const vIdN = normWert(v.vertragId || v.vertragsId);
+        const aIdN = normWert(v.angebotId);
+        if (vIdN && !bestehendVertragById.has(vIdN)) bestehendVertragById.set(vIdN, v);
+        if (aIdN && !bestehendVertragByAngebot.has(aIdN)) bestehendVertragByAngebot.set(aIdN, v);
+      }
+
+      const jetztWert = typeof jetztIso === "string" && jetztIso ? jetztIso : null;
+      const neueKunden = [];
+      const angelegteKundenIds = [];
+      const neueVertraege = [];
+      const angelegteVertraegeIds = [];
+      const duplikate = [];
+      let uebersprungeneKunden = 0;
+      let uebersprungeneVertraege = 0;
+
+      const batchKundeByNr = new Map();
+      const batchKundeByMandant = new Map();
+      const batchKundeByNamePlz = new Map();
+
+      for (const row of rohKunden) {
+        if (!istObjekt(row) || hatVerbotenenSchluessel(row)) {
+          return { ok: false, status: 422, code: "EXCEL_IMPORT_UNGUELTIG", fehler: "Kundenzeile ist ungültig oder enthält unzulässige Schlüssel." };
+        }
+        const kundenNr = kundenNrNorm(spaltenWert(row, ["Kunden-ID", "kundenNr", "kundenNummer", "kundeId"]));
+        const mandantId = kanonischeIdNormalisieren(spaltenWert(row, ["CENTRIC Betriebs-ID", "mandantId"]), "mandantId");
+        const firma = spaltenWert(row, ["Firma", "Unternehmensname", "unternehmensname", "firma"]);
+        const zeile = Number.isInteger(row._zeile) ? row._zeile : null;
+        if (!kundenNr || !mandantId || !firma) {
+          return {
+            ok: false,
+            status: 422,
+            code: "EXCEL_IMPORT_UNGUELTIG",
+            fehler: `Kundenzeile${zeile ? ` ${zeile}` : ""}: Kunden-ID, CENTRIC Betriebs-ID (mandantId) und Firma sind Pflicht.`,
+          };
+        }
+        const plz = spaltenWert(row, ["PLZ", "plz"]);
+        const strasse = spaltenWert(row, ["Strasse", "Straße", "strasse"]);
+        const ort = spaltenWert(row, ["Ort", "ort"]);
+        const landRoh = spaltenWert(row, ["Land", "land"]);
+        const land = landRoh ? landRoh.toUpperCase() : "DE";
+        if (landRoh && !/^[A-Z]{2}$/.test(land)) {
+          return { ok: false, status: 422, code: "EXCEL_IMPORT_UNGUELTIG", fehler: `Kundenzeile${zeile ? ` ${zeile}` : ""}: ungültiger Ländercode.` };
+        }
+        const raum = spaltenWert(row, ["Raum", "raum"]);
+        if (raum && (!ID_RE.test(raum) || raum.includes(".."))) {
+          return { ok: false, status: 422, code: "EXCEL_IMPORT_UNGUELTIG", fehler: `Kundenzeile${zeile ? ` ${zeile}` : ""}: ungültige Raumkennung.` };
+        }
+        const statusRoh = spaltenWert(row, ["Status", "status"]);
+        const status = statusRoh ? sicherKurzText(statusRoh.toLowerCase(), 40) : null;
+        if (statusRoh && !status) {
+          return { ok: false, status: 422, code: "EXCEL_IMPORT_UNGUELTIG", fehler: `Kundenzeile${zeile ? ` ${zeile}` : ""}: ungültiger Status.` };
+        }
+
+        const kNrN = normWert(kundenNr);
+        const mN = normWert(mandantId);
+        const npN = plz ? `${normWert(firma)}|${normWert(plz)}` : "";
+
+        const altByNr = bestehendKundeByNr.get(kNrN);
+        if (altByNr && normWert(altByNr.mandantId) && normWert(altByNr.mandantId) !== mN) {
+          return {
+            ok: false,
+            status: 422,
+            code: "EXCEL_REFERENZ_UNGUELTIG",
+            fehler: `Kunden-ID „${kundenNr}“ ist bereits mit einer abweichenden mandantId verknüpft.`,
+          };
+        }
+        const altByM = bestehendKundeByMandant.get(mN);
+        const altByMNr = altByM ? normWert(altByM.kundenNr || altByM.kundenNummer || altByM.kundeId) : "";
+        if (altByM && altByMNr && altByMNr !== kNrN) {
+          return {
+            ok: false,
+            status: 422,
+            code: "EXCEL_REFERENZ_UNGUELTIG",
+            fehler: `mandantId „${mandantId}“ ist bereits mit einer abweichenden Kunden-ID verknüpft.`,
+          };
+        }
+        const batchByNr = batchKundeByNr.get(kNrN);
+        if (batchByNr && normWert(batchByNr.mandantId) !== mN) {
+          return {
+            ok: false,
+            status: 422,
+            code: "EXCEL_REFERENZ_UNGUELTIG",
+            fehler: `Widersprüchliche mandantId für Kunden-ID „${kundenNr}“ innerhalb des Imports.`,
+          };
+        }
+        const batchByM = batchKundeByMandant.get(mN);
+        if (batchByM && normWert(batchByM.kundenNr) !== kNrN) {
+          return {
+            ok: false,
+            status: 422,
+            code: "EXCEL_REFERENZ_UNGUELTIG",
+            fehler: `Widersprüchliche Kunden-ID für mandantId „${mandantId}“ innerhalb des Imports.`,
+          };
+        }
+
+        const dupArtAlt = altByM ? "mandantId" : (altByNr ? "kundenNummer" : (npN && bestehendKundeByNamePlz.has(npN) ? "name_plz" : null));
+        if (dupArtAlt) {
+          uebersprungeneKunden += 1;
+          duplikate.push({
+            blatt: "Kunden",
+            art: dupArtAlt,
+            schluessel: dupArtAlt === "mandantId" ? mN : (dupArtAlt === "kundenNummer" ? kNrN : npN),
+            kundenNr,
+            mandantId,
+            zeile,
+            grund: "bereits_vorhanden",
+          });
+          continue;
+        }
+        const dupArtBatch = batchByM ? "mandantId" : (batchByNr ? "kundenNummer" : (npN && batchKundeByNamePlz.has(npN) ? "name_plz" : null));
+        if (dupArtBatch) {
+          uebersprungeneKunden += 1;
+          duplikate.push({
+            blatt: "Kunden",
+            art: dupArtBatch,
+            schluessel: dupArtBatch === "mandantId" ? mN : (dupArtBatch === "kundenNummer" ? kNrN : npN),
+            kundenNr,
+            mandantId,
+            zeile,
+            grund: "batch_duplikat",
+          });
+          continue;
+        }
+
+        const kundeObj = auditDetailsBereinigen({
+          kundeId: kundenNr,
+          kundenNr,
+          kundenNummer: kundenNr,
+          mandantId,
+          unternehmensname: firma,
+          firma,
+          ...(plz ? { plz } : {}),
+          ...(strasse && plz && ort ? { rechnungsAnschrift: { strasse, plz, ort, land } } : {}),
+          ...(raum ? { raum } : {}),
+          ...(status ? { status } : {}),
+          ...(zeile !== null ? { importZeile: zeile } : {}),
+          importQuelle: "excel-v4",
+          importHash: quelleHash,
+          importiertAm: jetztWert,
+          istTestimport: true,
+        });
+        neueKunden.push(kundeObj);
+        angelegteKundenIds.push(kundenNr);
+        batchKundeByNr.set(kNrN, kundeObj);
+        batchKundeByMandant.set(mN, kundeObj);
+        if (npN) batchKundeByNamePlz.set(npN, kundeObj);
+        gueltigKundenNr.set(kNrN, { kundenNr, mandantId });
+      }
+
+      const batchVertragById = new Map();
+      const batchVertragByAngebot = new Map();
+
+      for (const row of rohVertraege) {
+        if (!istObjekt(row) || hatVerbotenenSchluessel(row)) {
+          return { ok: false, status: 422, code: "EXCEL_IMPORT_UNGUELTIG", fehler: "Vertragszeile ist ungültig oder enthält unzulässige Schlüssel." };
+        }
+        const vertragId = kanonischeIdNormalisieren(spaltenWert(row, ["Vertrags-ID", "vertragId", "vertragsId"]), "vertragId");
+        const kundenNr = kundenNrNorm(spaltenWert(row, ["Kunden-ID", "kundenNr", "kundenNummer", "kundeId"]));
+        const zeile = Number.isInteger(row._zeile) ? row._zeile : null;
+        if (!vertragId || !kundenNr) {
+          return {
+            ok: false,
+            status: 422,
+            code: "EXCEL_REFERENZ_UNGUELTIG",
+            fehler: `Vertragszeile${zeile ? ` ${zeile}` : ""}: Vertrags-ID und Kunden-ID sind Pflicht.`,
+          };
+        }
+        const mandantIdInputRoh = spaltenWert(row, ["CENTRIC Betriebs-ID", "mandantId"]);
+        const mandantIdInput = mandantIdInputRoh ? kanonischeIdNormalisieren(mandantIdInputRoh, "mandantId") : null;
+        if (mandantIdInputRoh && !mandantIdInput) {
+          return { ok: false, status: 422, code: "EXCEL_IMPORT_UNGUELTIG", fehler: `Vertragszeile${zeile ? ` ${zeile}` : ""}: ungültige mandantId.` };
+        }
+
+        const kNrN = normWert(kundenNr);
+        const kundeRef = gueltigKundenNr.get(kNrN);
+        if (!kundeRef) {
+          return {
+            ok: false,
+            status: 422,
+            code: "EXCEL_REFERENZ_UNGUELTIG",
+            fehler: `Vertrag „${vertragId}“ verweist auf unbekannten Kunden „${kundenNr}“.`,
+          };
+        }
+        if (mandantIdInput && normWert(mandantIdInput) !== normWert(kundeRef.mandantId)) {
+          return {
+            ok: false,
+            status: 422,
+            code: "EXCEL_REFERENZ_UNGUELTIG",
+            fehler: `Vertrag „${vertragId}“: mandantId stimmt nicht mit Kunde „${kundenNr}“ überein.`,
+          };
+        }
+        const mandantId = kundeRef.mandantId;
+        const mN = normWert(mandantId);
+
+        const altByM = bestehendKundeByMandant.get(mN);
+        const altByMNr = altByM ? normWert(altByM.kundenNr || altByM.kundenNummer || altByM.kundeId) : "";
+        if (altByM && altByMNr && altByMNr !== kNrN) {
+          return { ok: false, status: 422, code: "EXCEL_REFERENZ_UNGUELTIG", fehler: `Vertrag „${vertragId}“: widersprüchliche Kunden-/Mandantenzuordnung.` };
+        }
+        const batchByM = batchKundeByMandant.get(mN);
+        if (batchByM && normWert(batchByM.kundenNr) !== kNrN) {
+          return { ok: false, status: 422, code: "EXCEL_REFERENZ_UNGUELTIG", fehler: `Vertrag „${vertragId}“: widersprüchliche Kunden-/Mandantenzuordnung.` };
+        }
+
+        const angebotIdRoh = spaltenWert(row, ["Angebots-ID", "angebotId"]);
+        const angebotId = angebotIdRoh ? kanonischeIdNormalisieren(angebotIdRoh, "angebotId") : null;
+        if (angebotIdRoh && !angebotId) {
+          return { ok: false, status: 422, code: "EXCEL_IMPORT_UNGUELTIG", fehler: `Vertragszeile${zeile ? ` ${zeile}` : ""}: ungültige Angebots-ID.` };
+        }
+        const tarifRoh = spaltenWert(row, ["Tarif", "Tarif-ID", "tarif"]);
+        const tarif = tarifRoh ? sicherKurzText(tarifRoh, 80) : null;
+        if (tarifRoh && !tarif) {
+          return { ok: false, status: 422, code: "EXCEL_IMPORT_UNGUELTIG", fehler: `Vertragszeile${zeile ? ` ${zeile}` : ""}: ungültiger Tarif.` };
+        }
+        const statusRoh = spaltenWert(row, ["Status", "status"]);
+        const status = statusRoh ? sicherKurzText(statusRoh.toLowerCase(), 40) : "entwurf";
+        if (statusRoh && !status) {
+          return { ok: false, status: 422, code: "EXCEL_IMPORT_UNGUELTIG", fehler: `Vertragszeile${zeile ? ` ${zeile}` : ""}: ungültiger Status.` };
+        }
+        const beginnAm = spaltenWert(row, ["Beginn", "Vertragsbeginn", "beginnAm", "gueltigAb"]);
+        if (beginnAm && !istIsoDatum(beginnAm)) {
+          return { ok: false, status: 422, code: "EXCEL_IMPORT_UNGUELTIG", fehler: `Vertragszeile${zeile ? ` ${zeile}` : ""}: beginnAm muss JJJJ-MM-TT sein.` };
+        }
+        const raum = spaltenWert(row, ["Raum", "raum"]);
+        if (raum && (!ID_RE.test(raum) || raum.includes(".."))) {
+          return { ok: false, status: 422, code: "EXCEL_IMPORT_UNGUELTIG", fehler: `Vertragszeile${zeile ? ` ${zeile}` : ""}: ungültige Raumkennung.` };
+        }
+
+        const vIdN = normWert(vertragId);
+        const aIdN = angebotId ? normWert(angebotId) : "";
+
+        const altV = bestehendVertragById.get(vIdN);
+        if (altV) {
+          const altVKNr = normWert(altV.kundenNr || altV.kundenNummer || altV.kundeId);
+          const altVMId = normWert(altV.mandantId);
+          if ((altVKNr && altVKNr !== kNrN) || (altVMId && altVMId !== mN)) {
+            return {
+              ok: false,
+              status: 422,
+              code: "EXCEL_REFERENZ_UNGUELTIG",
+              fehler: `Vertrag „${vertragId}“ ist bereits mit einem anderen Kunden oder Mandanten verknüpft.`,
+            };
+          }
+        }
+        const altVA = aIdN ? bestehendVertragByAngebot.get(aIdN) : null;
+        if (altVA) {
+          const altVAKNr = normWert(altVA.kundenNr || altVA.kundenNummer || altVA.kundeId);
+          const altVAMId = normWert(altVA.mandantId);
+          if ((altVAKNr && altVAKNr !== kNrN) || (altVAMId && altVAMId !== mN)) {
+            return {
+              ok: false,
+              status: 422,
+              code: "EXCEL_REFERENZ_UNGUELTIG",
+              fehler: `Angebots-ID „${angebotId}“ ist bereits mit einem anderen Kunden oder Mandanten verknüpft.`,
+            };
+          }
+        }
+        const batchV = batchVertragById.get(vIdN);
+        if (batchV && (normWert(batchV.kundenNr) !== kNrN || normWert(batchV.mandantId) !== mN)) {
+          return {
+            ok: false,
+            status: 422,
+            code: "EXCEL_REFERENZ_UNGUELTIG",
+            fehler: `Widersprüchliche Verknüpfung für Vertrag „${vertragId}“ innerhalb des Imports.`,
+          };
+        }
+        const batchVA = aIdN ? batchVertragByAngebot.get(aIdN) : null;
+        if (batchVA && (normWert(batchVA.kundenNr) !== kNrN || normWert(batchVA.mandantId) !== mN)) {
+          return {
+            ok: false,
+            status: 422,
+            code: "EXCEL_REFERENZ_UNGUELTIG",
+            fehler: `Widersprüchliche Verknüpfung für Angebots-ID „${angebotId}“ innerhalb des Imports.`,
+          };
+        }
+
+        const dupArtAlt = altV ? "vertragId" : (altVA ? "angebotId" : null);
+        if (dupArtAlt) {
+          uebersprungeneVertraege += 1;
+          duplikate.push({
+            blatt: "Vertraege",
+            art: dupArtAlt,
+            schluessel: dupArtAlt === "vertragId" ? vIdN : aIdN,
+            vertragId,
+            kundenNr,
+            mandantId,
+            zeile,
+            grund: "bereits_vorhanden",
+          });
+          continue;
+        }
+        const dupArtBatch = batchV ? "vertragId" : (batchVA ? "angebotId" : null);
+        if (dupArtBatch) {
+          uebersprungeneVertraege += 1;
+          duplikate.push({
+            blatt: "Vertraege",
+            art: dupArtBatch,
+            schluessel: dupArtBatch === "vertragId" ? vIdN : aIdN,
+            vertragId,
+            kundenNr,
+            mandantId,
+            zeile,
+            grund: "batch_duplikat",
+          });
+          continue;
+        }
+
+        const vertragObj = auditDetailsBereinigen({
+          vertragId,
+          vertragsId: vertragId,
+          kundenNr,
+          kundeId: kundenNr,
+          kundenNummer: kundenNr,
+          mandantId,
+          ...(angebotId ? { angebotId } : {}),
+          ...(tarif ? { tarif } : {}),
+          status,
+          ...(beginnAm ? { beginnAm } : {}),
+          ...(raum ? { raum } : {}),
+          ...(zeile !== null ? { importZeile: zeile } : {}),
+          importQuelle: "excel-v4",
+          importHash: quelleHash,
+          importiertAm: jetztWert,
+          istTestimport: true,
+        });
+        neueVertraege.push(vertragObj);
+        angelegteVertraegeIds.push(vertragId);
+        batchVertragById.set(vIdN, vertragObj);
+        if (aIdN) batchVertragByAngebot.set(aIdN, vertragObj);
+      }
+
+      const kundenGeschrieben = neueKunden.length > 0;
+      const vertraegeGeschrieben = neueVertraege.length > 0;
+      const kundenGesamt = kundenGeschrieben ? [...kundenAlt, ...neueKunden] : kundenAlt;
+      const vertraegeGesamt = vertraegeGeschrieben ? [...vertraegeAlt, ...neueVertraege] : vertraegeAlt;
+
+      let kundenCommitOk = false;
+      let vertraegeCommitOk = false;
+      try {
+        if (kundenGeschrieben) {
+          await store.setJSON(ABRECHNUNG_KUNDEN_KEY, kundenGesamt);
+          kundenCommitOk = true;
+        }
+        if (vertraegeGeschrieben) {
+          await store.setJSON(ABRECHNUNG_VERTRAEGE_KEY, vertraegeGesamt);
+          vertraegeCommitOk = true;
+        }
+        const neuVorschauen = {
+          ...vorschauenAlt,
+          [vorschauId]: {
+            ...eintrag,
+            uebernommen: true,
+            uebernommenAm: jetztWert,
+            uebernommenModus: "test",
+            uebernommenErgebnis: {
+              kundenAnzahl: angelegteKundenIds.length,
+              vertraegeAnzahl: angelegteVertraegeIds.length,
+              angelegteKundenIds,
+              angelegteVertraegeIds,
+              uebersprungeneKunden,
+              uebersprungeneVertraege,
+            },
+          },
+        };
+        await store.setJSON(ABRECHNUNG_IMPORT_VORSCHAU_KEY, neuVorschauen);
+      } catch {
+        let rollbackOk = true;
+        if (vertraegeCommitOk) {
+          try {
+            await snapshotZuruecksetzen(ABRECHNUNG_VERTRAEGE_KEY, vertraegeExistierte, vertraegeAlt);
+          } catch {
+            rollbackOk = false;
+          }
+        }
+        if (kundenCommitOk) {
+          try {
+            await snapshotZuruecksetzen(ABRECHNUNG_KUNDEN_KEY, kundenExistierte, kundenAlt);
+          } catch {
+            rollbackOk = false;
+          }
+        }
+        return {
+          ok: false,
+          status: 503,
+          code: rollbackOk ? "EXCEL_IMPORT_SPEICHERFEHLER" : "EXCEL_IMPORT_ROLLBACK_FEHLER",
+          fehler: rollbackOk
+            ? "Import fehlgeschlagen; vorheriger Stand wurde vollständig wiederhergestellt."
+            : "Import und automatisches Zurücksetzen sind fehlgeschlagen (manuelle Prüfung erforderlich).",
+        };
+      }
+
+      return {
+        ok: true,
+        daten: {
+          ok: true,
+          ausgefuehrt: true,
+          persistiert: true,
+          bereitsUebernommen: false,
+          modus: "test",
+          vorschauId,
+          quelleHash,
+          kundenAnzahl: angelegteKundenIds.length,
+          vertraegeAnzahl: angelegteVertraegeIds.length,
+          angelegteKundenIds,
+          angelegteVertraegeIds,
+          duplikate,
+          uebersprungeneKunden,
+          uebersprungeneVertraege,
+        },
+      };
+    });
   },
 
   async exportFn({ store, methode, query, daten, qaRaum, qaMandanten, jetztIso }) {
@@ -1423,7 +2564,12 @@ function depErgebnisFehlerAntwort(erg) {
   const code = typeof erg.code === "string" && FEHLERCODE_RE.test(erg.code) ? erg.code : "ABRECHNUNG_FEHLER";
   const textRoh = typeof erg.fehler === "string" ? erg.fehler : "Die Aktion wurde abgewiesen.";
   const text = String(auditDetailsBereinigen(textRoh)).slice(0, 300) || "Die Aktion wurde abgewiesen.";
-  return fehler(status, code, text);
+  const extra = {};
+  if (istObjekt(erg.details)) {
+    const sauberDetails = auditDetailsBereinigen(erg.details);
+    if (istObjekt(sauberDetails)) extra.details = sauberDetails;
+  }
+  return fehler(status, code, text, extra);
 }
 
 /**
@@ -1439,6 +2585,9 @@ export function erzeugeAbrechnungHandler(deps = {}) {
   const bremseFn = typeof deps.bremseFn === "function" ? deps.bremseFn : bremse;
   const herkunftFn = typeof deps.herkunftFn === "function" ? deps.herkunftFn : herkunftErlaubt;
   const protokollFn = typeof deps.protokollFn === "function" ? deps.protokollFn : protokoll;
+  const versandTestTransport = typeof deps.versandTestTransport === "function" && !istProduktion()
+    ? deps.versandTestTransport
+    : null;
 
   async function frischerFaktor({ store, k, sitzung, code }) {
     const faktor = await faktorPruefFn({ store, k, sitzung, code });
@@ -1608,7 +2757,9 @@ export function erzeugeAbrechnungHandler(deps = {}) {
       });
       if (faktorErg.antwort) return faktorErg.antwort;
 
-      const livePruef = livePruefungFuerEingabe(daten, route);
+      const livePruef = livePruefungFuerEingabe(daten, route, {
+        versandTestTransportAktiv: versandTestTransport !== null,
+      });
       if (livePruef.fehlerAntwort) return livePruef.fehlerAntwort;
       if (livePruef.liveGesperrt) {
         await protokollFn("abrechnung", k, "gesperrt", `Live-Sperre auf ${route.bereich}`).catch(() => {});
@@ -1656,6 +2807,7 @@ export function erzeugeAbrechnungHandler(deps = {}) {
         vorgangId,
         jetztIso: jetzt,
         sperren: sperrenStand(),
+        ...(route.bereich === "dokumente" && versandTestTransport ? { versandTestTransport } : {}),
       }));
 
       if (rawErg && rawErg.ok === false) return depErgebnisFehlerAntwort(rawErg);

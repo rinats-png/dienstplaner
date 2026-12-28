@@ -17,8 +17,10 @@
    ========================================================================== */
 
 import { createHash } from "node:crypto";
+import net from "node:net";
 import { deflateRawSync } from "node:zlib";
-import { mailwegKonfiguriert } from "../post.mjs";
+import { mailwegKonfiguriert, resendAbsenderGueltig } from "../post.mjs";
+import { kodiereKopfzeile, kodiereQp, punktPolsterung, smtpStatus, ZEILE_MAX, PUFFER_MAX } from "../post-smtp.mjs";
 import { USTG_AUFBEWAHRUNG_JAHRE } from "../rechnungsausgang.mjs";
 import { unterRaumsperre } from "../raumsperre.mjs";
 
@@ -209,6 +211,545 @@ export function zipErstellen(eintraege, { komprimieren = true } = {}) {
 const versandSchluessel = (mandantId, idempotenzKey) =>
   `rechvers:${kurzHash(mandantId)}:${kurzHash(idempotenzKey)}`;
 
+const CONTENT_TYPE_RE = /^[A-Za-z0-9.+-]+\/[A-Za-z0-9.+-]+$/;
+const BASE64_SAUBER_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+const SMTP_HOST_RE = /^[A-Za-z0-9.:-]+$/;
+const SMTP_ZEILEN_MAX = 100;
+const SMTP_MIN_TIMEOUT_MS = 50;
+const SMTP_MAX_TIMEOUT_MS = 60_000;
+
+function absenderPruefenUndZerlegen(roh) {
+  if (typeof roh !== "string") return { ok: false, grund: "ABSENDER_FEHLT" };
+  if (STEUERZEICHEN_RE.test(roh) || /[\r\n\0]/.test(roh)) return { ok: false, grund: "HEADER_INJECTION" };
+  const s = roh.trim();
+  const m = /^(.*)<([^<>]*)>\s*$/.exec(s);
+  const adresse = (m ? m[2] : s).trim();
+  const name = m ? m[1].trim().replace(/^"(.*)"$/, "$1") : "";
+  if (/["\\]/.test(name)) return { ok: false, grund: "HEADER_INJECTION" };
+  const adr = empfaengerAdressePruefen(adresse);
+  if (!adr.ok) return { ok: false, grund: adr.grund === "HEADER_INJECTION" ? "HEADER_INJECTION" : "ABSENDER_UNGUELTIG" };
+  return { ok: true, adresse: adr.adresse, name };
+}
+
+function base64Umbruch(b64) {
+  const sauber = String(b64 || "").replace(/[\r\n\s]+/g, "");
+  if (!sauber || sauber.length % 4 !== 0 || !BASE64_SAUBER_RE.test(sauber)) {
+    throw new Error("ANHANG_BASE64_UNGUELTIG: Ungültige Base64-Anhangdaten.");
+  }
+  const zeilen = [];
+  for (let i = 0; i < sauber.length; i += 76) {
+    zeilen.push(sauber.slice(i, i + 76));
+  }
+  return zeilen.join("\r\n");
+}
+
+function dotSicherQp(text) {
+  return kodiereQp(text)
+    .split("\r\n")
+    .map((zeile) => {
+      if (!zeile.startsWith(".")) return zeile;
+      const sicher = `=2E${zeile.slice(1)}`;
+      if (sicher.length <= 76) return sicher;
+      const schnitt = sicher.slice(0, 75).endsWith("=")
+        ? 74
+        : (sicher.slice(0, 74).endsWith("=") ? 73 : 75);
+      const rest = sicher.slice(schnitt);
+      const restSicher = rest.startsWith(".") ? `=2E${rest.slice(1)}` : rest;
+      return `${sicher.slice(0, schnitt)}=\r\n${restSicher}`;
+    })
+    .join("\r\n");
+}
+
+function mimeAnhangDateinameParam(roh) {
+  if (typeof roh !== "string" || !roh.trim()) throw new Error("ANHANG_NAME_UNGUELTIG: Dateiname leer.");
+  if (STEUERZEICHEN_RE.test(roh) || /[\r\n\0"\\/;]/.test(roh) || roh.includes("..")) {
+    throw new Error("ANHANG_NAME_UNGUELTIG: Unzulässige Zeichen im Dateinamen.");
+  }
+  const name = roh.trim().slice(0, 120);
+  if (/^[A-Za-z0-9._-]+$/.test(name)) {
+    return { ascii: name, param: `filename="${name}"`, nameParam: `name="${name}"` };
+  }
+  const fallback = name.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "") || "anhang";
+  return {
+    ascii: fallback,
+    param: `filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+    nameParam: `name="${fallback}"`,
+  };
+}
+
+/**
+ * Erzeugt eine RFC-5322-/RFC-2045-konforme `multipart/mixed`-Nachricht mit
+ * CRLF-Zeilenenden, dot-stuffing-sicherem Quoted-Printable-Textkörper,
+ * strenger Header-Injection-Prüfung, RFC-2047-UTF-8-Kopfzeilen und
+ * 76-Zeichen-umgebrochenen Base64-Anhängen (PDF + XRechnung-XML).
+ *
+ * @param {{
+ *   von: string,
+ *   an: string,
+ *   betreff: string,
+ *   text?: string,
+ *   anhaenge?: Array<{ dateiname: string, contentType: string, datenBase64?: string, daten?: Uint8Array | Buffer | string }>,
+ *   idempotenzKey?: string,
+ *   datum?: Date | string,
+ * }} eingabe
+ */
+export function mimeNachrichtBauen(eingabe) {
+  const e = istObj(eingabe) ? eingabe : {};
+  const vonPr = absenderPruefenUndZerlegen(e.von);
+  if (!vonPr.ok) throw new Error(`HEADER_UNGUELTIG: ${vonPr.grund}.`);
+  const anPr = empfaengerAdressePruefen(e.an);
+  if (!anPr.ok) throw new Error(`HEADER_UNGUELTIG: ${anPr.grund}.`);
+  if (typeof e.betreff !== "string" || !e.betreff.trim() || STEUERZEICHEN_RE.test(e.betreff) || /[\r\n\0]/.test(e.betreff)) {
+    throw new Error("HEADER_UNGUELTIG: BETREFF_UNGUELTIG.");
+  }
+  const idempotenzKey = typeof e.idempotenzKey === "string" ? e.idempotenzKey : "";
+  if (idempotenzKey && (STEUERZEICHEN_RE.test(idempotenzKey) || /[\r\n\0]/.test(idempotenzKey) || idempotenzKey.length > 256)) {
+    throw new Error("HEADER_UNGUELTIG: IDEMPOTENZ_KEY_UNGUELTIG.");
+  }
+
+  const anhaengeListe = Array.isArray(e.anhaenge) ? e.anhaenge : [];
+  const teileB64 = [];
+  for (const a of anhaengeListe) {
+    if (!istObj(a)) throw new Error("ANHANG_UNGUELTIG: Anhang muss ein Objekt sein.");
+    const ct = typeof a.contentType === "string" ? a.contentType.trim() : "";
+    if (!ct || STEUERZEICHEN_RE.test(ct) || /[\r\n\0;]/.test(ct) || !CONTENT_TYPE_RE.test(ct)) {
+      throw new Error("HEADER_UNGUELTIG: CONTENT_TYPE_UNGUELTIG.");
+    }
+    const nameInfo = mimeAnhangDateinameParam(a.dateiname);
+    let b64Roh;
+    if (typeof a.datenBase64 === "string" && a.datenBase64.length > 0) {
+      b64Roh = a.datenBase64;
+    } else if (a.daten instanceof Uint8Array || Buffer.isBuffer(a.daten)) {
+      b64Roh = Buffer.from(a.daten).toString("base64");
+    } else if (typeof a.daten === "string" && a.daten.length > 0) {
+      b64Roh = Buffer.from(a.daten, "utf8").toString("base64");
+    } else {
+      throw new Error("ANHANG_UNGUELTIG: Anhangdaten fehlen.");
+    }
+    teileB64.push({ nameInfo, ct, b64Wrapped: base64Umbruch(b64Roh) });
+  }
+
+  const textRoh = typeof e.text === "string" ? e.text : "Anbei erhalten Sie Ihre Rechnung im PDF-Format.";
+  const qpText = dotSicherQp(textRoh);
+  const seed = `${idempotenzKey}|${anPr.adresse}|${e.betreff.trim()}|${qpText.length}|${teileB64.length}`;
+  let boundary = `centric-${kurzHash(seed)}`;
+  let suffix = 0;
+  while (
+    qpText.includes(boundary)
+    || teileB64.some((p) => p.b64Wrapped.includes(boundary))
+  ) {
+    suffix += 1;
+    boundary = `centric-${kurzHash(`${seed}:${suffix}`)}`;
+  }
+
+  const domain = vonPr.adresse.split("@")[1];
+  const msgHash = sha256Hex(`${seed}|${vonPr.adresse}|${boundary}`).slice(0, 24);
+  const messageId = `<${msgHash}@${domain}>`;
+  const zeitObj = e.datum instanceof Date
+    ? e.datum
+    : (typeof e.datum === "string" && e.datum.trim() && !Number.isNaN(Date.parse(e.datum))
+      ? new Date(e.datum)
+      : new Date());
+  const dateHeader = zeitObj.toUTCString().replace("GMT", "+0000");
+
+  const sonderName = vonPr.name && /^[\x20-\x7e]*$/.test(vonPr.name) && /[^A-Za-z0-9 !#$%&'*+\-/=?^_`{|}~]/.test(vonPr.name);
+  const vonZeile = vonPr.name
+    ? `${sonderName ? `"${vonPr.name}"` : kodiereKopfzeile(vonPr.name)} <${vonPr.adresse}>`
+    : vonPr.adresse;
+
+  const kopf = [
+    `From: ${vonZeile}`,
+    `To: ${anPr.adresse}`,
+    `Subject: ${kodiereKopfzeile(e.betreff.trim())}`,
+    `Date: ${dateHeader}`,
+    `Message-ID: ${messageId}`,
+    "Auto-Submitted: auto-generated",
+    ...(idempotenzKey.trim() ? [`X-Idempotency-Key: ${idempotenzKey.trim()}`] : []),
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+  ].join("\r\n");
+
+  const mimeTeile = [
+    `--${boundary}`,
+    "Content-Type: text/plain; charset=UTF-8",
+    "Content-Transfer-Encoding: quoted-printable",
+    "",
+    qpText,
+  ];
+  for (const p of teileB64) {
+    mimeTeile.push(
+      `--${boundary}`,
+      `Content-Type: ${p.ct}; ${p.nameInfo.nameParam}`,
+      `Content-Disposition: attachment; ${p.nameInfo.param}`,
+      "Content-Transfer-Encoding: base64",
+      "",
+      p.b64Wrapped,
+    );
+  }
+  mimeTeile.push(`--${boundary}--`, "");
+
+  return {
+    nachricht: `${kopf}\r\n\r\n${mimeTeile.join("\r\n")}`,
+    boundary,
+    messageId,
+    vonAdresse: vonPr.adresse,
+    anAdresse: anPr.adresse,
+  };
+}
+
+function smtpAntwortKlasse(code) {
+  if (code >= 400 && code < 500) return "temporaer";
+  if (code >= 500 && code < 600) return "dauerhaft";
+  return "temporaer";
+}
+
+function smtpHostPruefen(roh) {
+  if (typeof roh !== "string") throw new Error("SMTP_KONFIG_UNGUELTIG: Host fehlt.");
+  if (STEUERZEICHEN_RE.test(roh) || /\s/.test(roh)) throw new Error("SMTP_KONFIG_UNGUELTIG: Host enthält unzulässige Zeichen.");
+  const s = roh.trim();
+  const sauber = s.startsWith("[") && s.endsWith("]") ? s.slice(1, -1) : s;
+  if (!sauber || !SMTP_HOST_RE.test(sauber)) throw new Error("SMTP_KONFIG_UNGUELTIG: Host ungültig.");
+  return sauber;
+}
+
+/**
+ * Schlanker `node:net`-SMTP-Client (EHLO → MAIL FROM → RCPT TO → DATA mit
+ * RFC-5321-Dot-Stuffing → QUIT) für isolierte Loopback-E2E-Prüfungen.
+ * Produktiver Außenversand bleibt an `post.mjs` / `post-smtp.mjs` (TLS+AUTH)
+ * und `AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false` gebunden.
+ *
+ * @param {{ host: string, port: number, von: string, timeoutMs?: number, ehloName?: string }} konfig
+ */
+export function smtpTransportErstellen({ host, port, von, timeoutMs = 5000, ehloName = "centric.local" }) {
+  const hostSauber = smtpHostPruefen(host);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("SMTP_KONFIG_UNGUELTIG: Port muss zwischen 1 und 65535 liegen.");
+  }
+  const vonPr = absenderPruefenUndZerlegen(von);
+  if (!vonPr.ok) throw new Error(`SMTP_KONFIG_UNGUELTIG: ${vonPr.grund}.`);
+  if (typeof ehloName !== "string" || !ehloName.trim() || STEUERZEICHEN_RE.test(ehloName) || /\s/.test(ehloName)) {
+    throw new Error("SMTP_KONFIG_UNGUELTIG: EHLO-Name ungültig.");
+  }
+  const fristMs = Number.isInteger(timeoutMs)
+    ? Math.max(SMTP_MIN_TIMEOUT_MS, Math.min(timeoutMs, SMTP_MAX_TIMEOUT_MS))
+    : 5000;
+
+  return async function sendeUeberSmtp(nachricht) {
+    let gebaut;
+    try {
+      gebaut = mimeNachrichtBauen({
+        von,
+        an: nachricht && nachricht.an,
+        betreff: nachricht && nachricht.betreff,
+        text: nachricht && nachricht.text,
+        anhaenge: nachricht && nachricht.anhaenge,
+        idempotenzKey: nachricht && nachricht.idempotenzKey,
+        datum: nachricht && nachricht.datum,
+      });
+    } catch (err) {
+      return {
+        ok: false,
+        klasse: "dauerhaft",
+        fehler: String((err && err.message) || "MIME_UNGUELTIG").slice(0, 160),
+      };
+    }
+
+    /** @type {net.Socket | null} */
+    let socket = null;
+    let puffer = "";
+    let pufferBytes = 0;
+    /** @type {string[]} */
+    let akku = [];
+    /** @type {Array<{ code: number, zeilen: string[] }>} */
+    const fertig = [];
+    /** @type {Error | null} */
+    let defekt = null;
+    /** @type {null | { ok: (v: { code: number, zeilen: string[] }) => void, nein: (e: Error) => void }} */
+    let wartet = null;
+
+    const wecken = () => {
+      if (!wartet) return;
+      if (defekt) {
+        const w = wartet;
+        wartet = null;
+        w.nein(defekt);
+      } else if (fertig.length > 0) {
+        const w = wartet;
+        wartet = null;
+        const naechste = fertig.shift();
+        if (naechste) w.ok(naechste);
+      }
+    };
+
+    const leseAntwort = () => new Promise((ok, nein) => {
+      wartet = { ok, nein };
+      wecken();
+    });
+
+    const schreibe = (daten) => new Promise((ok, nein) => {
+      if (!socket || socket.destroyed || defekt) {
+        nein(defekt || new Error("SMTP_VERBINDUNG_GESCHLOSSEN"));
+        return;
+      }
+      socket.write(daten, "utf8", (err) => (err ? nein(err) : ok()));
+    });
+
+    const quitBestEffort = () => {
+      if (!socket || socket.destroyed) return;
+      try {
+        socket.write("QUIT\r\n", "utf8", () => {});
+      } catch {
+        // Socket bereits beendet
+      }
+    };
+
+    try {
+      socket = net.connect({ host: hostSauber, port });
+      socket.setTimeout(fristMs, () => {
+        defekt = defekt || new Error("SMTP_TIMEOUT");
+        wecken();
+        socket?.destroy();
+      });
+      socket.on("data", (chunk) => {
+        pufferBytes += chunk.length;
+        if (pufferBytes > PUFFER_MAX) {
+          defekt = defekt || new Error("SMTP_ANTWORT_ZU_GROSS");
+          wecken();
+          socket?.destroy();
+          return;
+        }
+        puffer += chunk.toString("utf8");
+        for (;;) {
+          const i = puffer.indexOf("\r\n");
+          if (i < 0) {
+            if (puffer.length > ZEILE_MAX + 1) {
+              defekt = defekt || new Error("SMTP_ZEILE_ZU_LANG");
+              wecken();
+              socket?.destroy();
+            }
+            break;
+          }
+          const zeile = puffer.slice(0, i);
+          puffer = puffer.slice(i + 2);
+          pufferBytes = Buffer.byteLength(puffer, "utf8");
+          if (zeile.length > ZEILE_MAX || akku.length >= SMTP_ZEILEN_MAX) {
+            defekt = defekt || new Error("SMTP_ANTWORT_ZU_GROSS");
+            wecken();
+            socket?.destroy();
+            break;
+          }
+          akku.push(zeile);
+          if (/^\d{3}( |$)/.test(zeile)) {
+            fertig.push({ code: Number(akku[0].slice(0, 3)), zeilen: akku.map((z) => z.slice(4)) });
+            akku = [];
+          }
+        }
+        wecken();
+      });
+      socket.on("error", (err) => {
+        defekt = defekt || err;
+        wecken();
+      });
+      socket.on("close", () => {
+        defekt = defekt || new Error("SMTP_VERBINDUNG_BEENDET");
+        wecken();
+      });
+
+      const pruefeSchritt = (antw, istOk, schritt) => {
+        if (istOk(antw.code)) return null;
+        quitBestEffort();
+        return {
+          ok: false,
+          klasse: smtpAntwortKlasse(antw.code),
+          code: antw.code,
+          fehler: `SMTP_${schritt}_${antw.code}`,
+        };
+      };
+
+      const begr = await leseAntwort();
+      const fBegr = pruefeSchritt(begr, (c) => c >= 200 && c < 300, "GREETING");
+      if (fBegr) return fBegr;
+
+      await schreibe(`EHLO ${ehloName.trim()}\r\n`);
+      const ehlo = await leseAntwort();
+      const fEhlo = pruefeSchritt(ehlo, (c) => c >= 200 && c < 300, "EHLO");
+      if (fEhlo) return fEhlo;
+
+      await schreibe(`MAIL FROM:<${gebaut.vonAdresse}>\r\n`);
+      const mailFrom = await leseAntwort();
+      const fFrom = pruefeSchritt(mailFrom, (c) => c >= 200 && c < 300, "MAIL_FROM");
+      if (fFrom) return fFrom;
+
+      await schreibe(`RCPT TO:<${gebaut.anAdresse}>\r\n`);
+      const rcpt = await leseAntwort();
+      const fRcpt = pruefeSchritt(rcpt, (c) => c >= 200 && c < 300, "RCPT_TO");
+      if (fRcpt) return fRcpt;
+
+      await schreibe("DATA\r\n");
+      const dataStart = await leseAntwort();
+      const fData = pruefeSchritt(dataStart, (c) => c === 354, "DATA");
+      if (fData) return fData;
+
+      const bodyGepolstert = punktPolsterung(gebaut.nachricht);
+      const abschluss = bodyGepolstert.endsWith("\r\n") ? ".\r\n" : "\r\n.\r\n";
+      await schreibe(`${bodyGepolstert}${abschluss}`);
+      const dataEnde = await leseAntwort();
+      const fEnde = pruefeSchritt(dataEnde, (c) => c >= 200 && c < 300, "DATA_END");
+      if (fEnde) return fEnde;
+
+      quitBestEffort();
+      return { ok: true, id: gebaut.messageId, code: dataEnde.code };
+    } catch (err) {
+      return {
+        ok: false,
+        klasse: "temporaer",
+        fehler: String((err && err.message) || "SMTP_NETZFEHLER").slice(0, 120),
+      };
+    } finally {
+      if (socket && !socket.destroyed) socket.destroy();
+    }
+  };
+}
+
+/**
+ * Liest den persistierten Versandstatus (`rechvers:*`) mandantengebunden,
+ * ohne Klartext-E-Mail-Adressen offenzulegen (nur `empfaengerHash`).
+ *
+ * @param {any} store
+ * @param {{ mandantId: string, idempotenzKey?: string, rechnungNummer?: string, version?: number }} eingabe
+ */
+export async function versandStatusLesen(store, eingabe = {}) {
+  const e = istObj(eingabe) ? eingabe : {};
+  const mandantId = typeof e.mandantId === "string" ? e.mandantId.trim() : "";
+  const rechnungNummer = typeof e.rechnungNummer === "string" ? e.rechnungNummer.trim() : "";
+  const version = Number.isInteger(e.version) && e.version >= 1 ? e.version : 1;
+  const idempotenzKey = typeof e.idempotenzKey === "string" && e.idempotenzKey.trim()
+    ? e.idempotenzKey.trim()
+    : (mandantId && rechnungNummer ? `${mandantId}:${rechnungNummer}:v${version}` : "");
+
+  if (!store || !mandantId || !idempotenzKey) {
+    return {
+      ok: false,
+      code: "EINGABE_UNGUELTIG",
+      fehler: "Store, mandantId und rechnungNummer oder idempotenzKey sind Pflicht.",
+    };
+  }
+
+  const key = versandSchluessel(mandantId, idempotenzKey);
+  let bisher;
+  try {
+    bisher = await store.get(key, { type: "json" });
+  } catch {
+    return {
+      ok: false,
+      code: "ABLAGE_LESEFEHLER",
+      idempotenzKey,
+      fehler: "Versandstatus konnte nicht gelesen werden (fail-closed).",
+    };
+  }
+  if (bisher === null) {
+    return {
+      ok: true,
+      gefunden: false,
+      mandantId,
+      rechnungNummer: rechnungNummer || null,
+      version,
+      idempotenzKey,
+      empfaengerHash: null,
+      status: "ausstehend",
+      versuche: 0,
+      maxVersuche: RECHNUNG_VERSAND_MAX_VERSUCHE,
+      letzteKlasse: null,
+      dauerhaftAbgebrochen: false,
+      zeit: null,
+      anhaenge: [],
+    };
+  }
+  if (!istObj(bisher)) {
+    return {
+      ok: false,
+      code: "ABLAGE_LESEFEHLER",
+      idempotenzKey,
+      fehler: "Versandprotokoll ist beschädigt (fail-closed).",
+    };
+  }
+  if (bisher.mandantId !== mandantId) {
+    return {
+      ok: false,
+      code: "MANDANT_ABWEICHUNG",
+      idempotenzKey,
+      fehler: "Zugriff auf fremdes Versandprotokoll abgewiesen.",
+    };
+  }
+  const letzteKlasse = typeof bisher.letzteKlasse === "string" ? bisher.letzteKlasse : null;
+  return {
+    ok: true,
+    gefunden: true,
+    mandantId: bisher.mandantId,
+    rechnungNummer: typeof bisher.rechnungNummer === "string" ? bisher.rechnungNummer : (rechnungNummer || null),
+    version: Number.isInteger(bisher.version) ? bisher.version : version,
+    idempotenzKey: typeof bisher.idempotenzKey === "string" ? bisher.idempotenzKey : idempotenzKey,
+    empfaengerHash: typeof bisher.empfaengerHash === "string" ? bisher.empfaengerHash : null,
+    status: typeof bisher.status === "string" ? bisher.status : "unbekannt",
+    versuche: Number.isInteger(bisher.versuche) ? bisher.versuche : 0,
+    maxVersuche: Number.isInteger(bisher.maxVersuche) ? bisher.maxVersuche : RECHNUNG_VERSAND_MAX_VERSUCHE,
+    letzteKlasse,
+    dauerhaftAbgebrochen: bisher.status === "fehler" && letzteKlasse === "dauerhaft",
+    zeit: typeof bisher.zeit === "string" ? bisher.zeit : null,
+    anhaenge: Array.isArray(bisher.anhaenge)
+      ? bisher.anhaenge.map((x) => ({
+          dateiname: String((x && x.dateiname) || ""),
+          contentType: String((x && x.contentType) || ""),
+          sha256: String((x && x.sha256) || ""),
+        }))
+      : [],
+  };
+}
+
+/**
+ * Gibt ausschließlich die Struktur der externen Versandvoraussetzungen zurück
+ * (abgestimmt auf `server/lib/post.mjs` und `server/lib/post-smtp.mjs`),
+ * niemals Konfigurationswerte oder Geheimnisse.
+ *
+ * @param {Record<string, string | undefined>} [env]
+ */
+export function versandKonfigVoraussetzungen(env = process.env) {
+  const e = istObj(env) ? env : {};
+  const smtpZustand = smtpStatus(e);
+  const konfiguriert = mailwegKonfiguriert(e);
+  const resendFehlt = [];
+  if (!String(e.RESEND_API_KEY ?? "").trim()) resendFehlt.push("RESEND_API_KEY");
+  if (!resendAbsenderGueltig(e.CENTRIC_ABSENDER)) resendFehlt.push("CENTRIC_ABSENDER");
+  const smtpPflicht = ["CENTRIC_SMTP_HOST", "CENTRIC_SMTP_BENUTZER", "CENTRIC_SMTP_PASSWORT", "CENTRIC_SMTP_ABSENDER"];
+  const smtpFehlt = smtpPflicht.filter((k) => !String(e[k] ?? "").trim());
+  const smtpGewaehltFlag = String(e.CENTRIC_MAIL_WEG ?? "").trim().toLowerCase() === "smtp";
+  const aktiverMailweg = smtpZustand === "konfiguriert"
+    ? "smtp"
+    : (smtpZustand === "fehlerhaft" ? "smtp_fehlerhaft" : (konfiguriert ? "resend" : "nicht_konfiguriert"));
+
+  return {
+    mailwegKonfiguriert: konfiguriert,
+    aktiverMailweg,
+    smtpStatus: smtpZustand,
+    konflikt: smtpZustand === "fehlerhaft",
+    liveSchalterOffen: AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN === true,
+    erforderlicheUmgebungsvariablen: {
+      alternativResend: ["RESEND_API_KEY", "CENTRIC_ABSENDER"],
+      alternativSmtp: [
+        "CENTRIC_MAIL_WEG=smtp",
+        "CENTRIC_SMTP_HOST",
+        "CENTRIC_SMTP_BENUTZER",
+        "CENTRIC_SMTP_PASSWORT",
+        "CENTRIC_SMTP_ABSENDER",
+      ],
+      optionaleSmtp: ["CENTRIC_SMTP_PORT", "CENTRIC_SMTP_SICHER"],
+      fehlendResend: resendFehlt,
+      fehlendSmtp: smtpGewaehltFlag ? smtpFehlt : ["CENTRIC_MAIL_WEG=smtp", ...smtpFehlt],
+    },
+    erforderlicheBetreiberhandlung: ["AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN"],
+  };
+}
+
 /**
  * Automatischer Rechnungsversand (fail-closed solange AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN=false).
  * Im Testbetrieb mit explizitem `testTransport: true` und injiziertem `sendeMail` werden
@@ -337,7 +878,21 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
         code: "DOPPELVERSAND_BLOCKIERT",
         bereitsGesendet: true,
         idempotenzKey,
+        empfaengerHash: typeof bisher.empfaengerHash === "string" ? bisher.empfaengerHash : null,
         versuche: Number(bisher.versuche) || 1,
+      };
+    }
+    if (istObj(bisher) && bisher.status === "fehler" && bisher.letzteKlasse === "dauerhaft") {
+      return {
+        ok: false,
+        code: "DAUERHAFT_ABGELEHNT",
+        status: "fehler",
+        klasse: "dauerhaft",
+        dauerhaftAbgebrochen: true,
+        idempotenzKey,
+        empfaengerHash: typeof bisher.empfaengerHash === "string" ? bisher.empfaengerHash : null,
+        versuche: Number(bisher.versuche) || 1,
+        maxVersuche,
       };
     }
     const versucheBisher = istObj(bisher) && Number.isInteger(bisher.versuche) ? bisher.versuche : 0;
@@ -346,6 +901,7 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
         ok: false,
         code: "VERSUCHE_ERSCHOEPFT",
         idempotenzKey,
+        empfaengerHash: istObj(bisher) && typeof bisher.empfaengerHash === "string" ? bisher.empfaengerHash : null,
         versuche: versucheBisher,
         maxVersuche,
       };
@@ -385,6 +941,7 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
         ok: true,
         status: "gesendet",
         idempotenzKey,
+        empfaengerHash: eintrag.empfaengerHash,
         versuche: versuch,
         anhaenge: eintrag.anhaenge,
       };
@@ -394,7 +951,9 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
       code: "VERSAND_FEHLGESCHLAGEN",
       status: "fehler",
       klasse: eintrag.letzteKlasse,
+      dauerhaftAbgebrochen: eintrag.letzteKlasse === "dauerhaft",
       idempotenzKey,
+      empfaengerHash: eintrag.empfaengerHash,
       versuche: versuch,
       maxVersuche,
     };

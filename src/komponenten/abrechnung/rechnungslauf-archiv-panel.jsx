@@ -165,11 +165,21 @@ export function RechnungslaufArchivPanel({
   const [filterVertrag, setFilterVertrag] = useState("");
   const [filterJahr, setFilterJahr] = useState("");
   const [filterMonat, setFilterMonat] = useState("");
+  const [dokumentNummer, setDokumentNummer] = useState("");
+  const [vorschauPdf, setVorschauPdf] = useState(null);
 
   const headersRef = useRef(headers);
   headersRef.current = headers;
   const filterKundeRef = useRef(filterKunde);
   filterKundeRef.current = filterKunde;
+  const vorschauUrlRef = useRef(null);
+
+  useEffect(() => () => {
+    if (vorschauUrlRef.current && typeof URL !== "undefined") {
+      URL.revokeObjectURL(vorschauUrlRef.current);
+      vorschauUrlRef.current = null;
+    }
+  }, []);
 
   const zeigeLaeufe = bereich === "alle" || bereich === "laeufe";
   const zeigeArchiv = bereich === "alle" || bereich === "archiv";
@@ -335,6 +345,29 @@ export function RechnungslaufArchivPanel({
     }
   };
 
+  const antwortZuDatei = async (res, dateinameFallback) => {
+    const contentType = res.headers && typeof res.headers.get === "function"
+      ? (res.headers.get("content-type") || "")
+      : "";
+    if (!res.ok) {
+      const json = await res.json().catch(() => null);
+      throw new Error((json && json.fehler) || "Dokument konnte nicht geladen werden.");
+    }
+    if (contentType.includes("application/json")) {
+      const json = await res.json().catch(() => null);
+      if (!json || json.ok === false) {
+        throw new Error((json && json.fehler) || "Dokument konnte nicht geladen werden.");
+      }
+      const payload = json.daten && typeof json.daten === "object" ? json.daten : json;
+      const blob = await antwortZuBlob(payload, res);
+      const zielName = payload && typeof payload.dateiname === "string" && payload.dateiname
+        ? payload.dateiname
+        : dateinameFallback;
+      return { blob, dateiname: zielName, payload };
+    }
+    return { blob: await res.blob(), dateiname: dateinameFallback, payload: null };
+  };
+
   const dokumentLaden = async (pfad, dateinameFallback, optionen = {}) => {
     if (istDemo || laeuft) return;
     setLaeuft(true);
@@ -347,37 +380,87 @@ export function RechnungslaufArchivPanel({
         credentials: "same-origin",
         ...(methode === "POST" ? { body: JSON.stringify(optionen.body || {}) } : {}),
       });
-      const contentType = res.headers && typeof res.headers.get === "function"
-        ? (res.headers.get("content-type") || "")
-        : "";
-      if (!res.ok) {
-        const json = await res.json().catch(() => null);
-        throw new Error((json && json.fehler) || "Dokument konnte nicht heruntergeladen werden.");
-      }
+      const { blob, dateiname } = await antwortZuDatei(res, dateinameFallback);
       if (typeof URL === "undefined" || typeof document === "undefined") return;
-      let blob;
-      let zielName = dateinameFallback;
-      if (contentType.includes("application/json")) {
-        const json = await res.json().catch(() => null);
-        if (!json || json.ok === false) {
-          throw new Error((json && json.fehler) || "Dokument konnte nicht heruntergeladen werden.");
-        }
-        const payload = json.daten && typeof json.daten === "object" ? json.daten : json;
-        blob = await antwortZuBlob(payload, res);
-        if (payload && typeof payload.dateiname === "string" && payload.dateiname) zielName = payload.dateiname;
-      } else {
-        blob = await res.blob();
-      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = dateinameSicher(zielName, "dokument.bin");
+      a.download = dateinameSicher(dateiname, "dokument.bin");
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
       setFehler(e.message || "Dokument konnte nicht heruntergeladen werden.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const pdfVorschauSchliessen = () => {
+    if (vorschauUrlRef.current && typeof URL !== "undefined") {
+      URL.revokeObjectURL(vorschauUrlRef.current);
+      vorschauUrlRef.current = null;
+    }
+    setVorschauPdf(null);
+  };
+
+  const pdfVorschauOeffnen = async (pfad, titel) => {
+    if (istDemo || laeuft) return;
+    setLaeuft(true);
+    setFehler(null);
+    try {
+      const res = await fetch(`${basisPfad}${pfad}`, {
+        headers: sitzungsKopf(headersRef.current),
+        credentials: "same-origin",
+      });
+      const { blob, payload } = await antwortZuDatei(res, "vorschau.pdf");
+      if (typeof URL === "undefined") return;
+      if (vorschauUrlRef.current) URL.revokeObjectURL(vorschauUrlRef.current);
+      const url = URL.createObjectURL(blob);
+      vorschauUrlRef.current = url;
+      setVorschauPdf({
+        url,
+        titel,
+        sha256: payload && typeof payload.sha256 === "string"
+          ? payload.sha256
+          : (payload?.metadaten?.pdfSha256 || ""),
+        quelle: payload && payload.quelle === "archiv" ? "Archiv" : "Direkt erzeugt",
+      });
+    } catch (e) {
+      setFehler(e.message || "PDF-Vorschau konnte nicht geladen werden.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const dokumentErzeugen = async () => {
+    const nummer = dokumentNummer.trim();
+    if (istDemo || laeuft || !nummer) return;
+    setLaeuft(true);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const res = await fetch(`${basisPfad}/dokumente`, {
+        method: "POST",
+        headers: sitzungsKopf(headersRef.current),
+        credentials: "same-origin",
+        body: JSON.stringify({
+          aktion: "erzeugen",
+          rechnungNummer: nummer,
+          zweifaktorCode: zweifaktorCode.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        throw new Error((json && json.fehler) || "PDF und XRechnung konnten nicht erzeugt werden.");
+      }
+      const erg = json.daten && typeof json.daten === "object" ? json.daten : json;
+      setZweifaktorCode("");
+      setMeldung(`PDF und XRechnung für ${nummer} archiviert (Version ${erg.version || 1}, SHA-256: ${shaKurz(erg.pdfSha256)}).`);
+      await laden();
+    } catch (e) {
+      setFehler(e.message || "PDF und XRechnung konnten nicht erzeugt werden.");
     } finally {
       setLaeuft(false);
     }
@@ -660,7 +743,73 @@ export function RechnungslaufArchivPanel({
             </Field>
           </div>
 
+          <div className="c15-abr-form-reihe">
+            <Field label="Rechnungsnummer (PDF & XRechnung)">
+              <Inp
+                value={dokumentNummer}
+                disabled={istDemo}
+                placeholder="z. B. TEST-2026-000001"
+                onChange={(e) => setDokumentNummer(e.target.value)}
+              />
+            </Field>
+            {!zeigeLaeufe && !istDemo && (
+              <Field label="2FA-Bestätigungscode">
+                <Inp
+                  {...CODEFELD}
+                  value={zweifaktorCode}
+                  maxLength={16}
+                  placeholder="6-stelliger Code"
+                  onChange={(e) => setZweifaktorCode(e.target.value)}
+                />
+              </Field>
+            )}
+          </div>
+
           <div className="c15-abr-aktionen">
+            <Btn
+              type="button"
+              size="sm"
+              disabled={istDemo || laeuft || !dokumentNummer.trim()}
+              onClick={dokumentErzeugen}
+            >
+              PDF &amp; XRechnung erzeugen
+            </Btn>
+            <Btn
+              type="button"
+              size="sm"
+              kind="quiet"
+              disabled={istDemo || laeuft || !dokumentNummer.trim()}
+              onClick={() => pdfVorschauOeffnen(
+                `/rechnungen?nummer=${encodeURIComponent(dokumentNummer.trim())}&format=pdf`,
+                `PDF-Vorschau ${dokumentNummer.trim()}`,
+              )}
+            >
+              PDF-Vorschau
+            </Btn>
+            <Btn
+              type="button"
+              size="sm"
+              kind="quiet"
+              disabled={istDemo || laeuft || !dokumentNummer.trim()}
+              onClick={() => dokumentLaden(
+                `/rechnungen?nummer=${encodeURIComponent(dokumentNummer.trim())}&format=pdf`,
+                `${dokumentNummer.trim()}.pdf`,
+              )}
+            >
+              PDF laden
+            </Btn>
+            <Btn
+              type="button"
+              size="sm"
+              kind="quiet"
+              disabled={istDemo || laeuft || !dokumentNummer.trim()}
+              onClick={() => dokumentLaden(
+                `/rechnungen?nummer=${encodeURIComponent(dokumentNummer.trim())}&format=xrechnung`,
+                `${dokumentNummer.trim()}.xml`,
+              )}
+            >
+              XRechnung laden
+            </Btn>
             <Btn
               type="button"
               size="sm"
@@ -670,6 +819,27 @@ export function RechnungslaufArchivPanel({
               Batch-ZIP herunterladen
             </Btn>
           </div>
+
+          {vorschauPdf && (
+            <div className="c15-abr-vorschau" role="region" aria-label={vorschauPdf.titel}>
+              <div className="c15-abr-vorschau-kopf">
+                <div className="c15-abr-zeile-info">
+                  <strong>{vorschauPdf.titel}</strong>
+                  <span className="c15-abr-zeile-meta">
+                    {`Quelle: ${vorschauPdf.quelle}${vorschauPdf.sha256 ? ` · SHA-256: ${shaKurz(vorschauPdf.sha256)}` : ""}`}
+                  </span>
+                </div>
+                <Btn type="button" size="sm" kind="quiet" onClick={pdfVorschauSchliessen}>
+                  Vorschau schließen
+                </Btn>
+              </div>
+              <iframe
+                className="c15-abr-vorschau-rahmen"
+                title={vorschauPdf.titel}
+                src={vorschauPdf.url}
+              />
+            </div>
+          )}
 
           {archivGefiltert.length === 0 ? (
             <Leer
@@ -693,6 +863,18 @@ export function RechnungslaufArchivPanel({
                     <Pill tone={tonFuer(doc.status || "abgeschlossen")}>
                       {labelFuer(doc.status || "abgeschlossen")}
                     </Pill>
+                    <Btn
+                      type="button"
+                      size="sm"
+                      kind="quiet"
+                      disabled={istDemo || laeuft}
+                      onClick={() => pdfVorschauOeffnen(
+                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || mandantId || filterKunde.trim() || "")}&format=pdf`,
+                        `PDF-Vorschau ${doc.rechnungsNummer || doc.id}`,
+                      )}
+                    >
+                      Vorschau
+                    </Btn>
                     <Btn
                       type="button"
                       size="sm"

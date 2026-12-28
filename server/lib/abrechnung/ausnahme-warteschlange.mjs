@@ -388,7 +388,7 @@ function mandantStimmt(eintrag, optionen) {
  * @param {any} store
  * @param {string} id
  * @param {{
- *   wiederholenFn: (eintrag: any) => Promise<any>|any,
+ *   wiederholenFn?: (eintrag: any) => Promise<any>|any,
  *   jetzt?: Date|string|number,
  *   raum?: string,
  *   mandantId?: string,

@@ -32,14 +32,19 @@ import {
 
 /** Harte Produktivsperre für den automatischen Rechnungslauf (darf nicht eigenmächtig geöffnet werden). */
 export const AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN = false;
+const autoRechnungslaufLiveOffen = () => Boolean(AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN);
 
 export const RECHNUNGSLAUF_ZUSTAND_KEY = "abrechnung:rechnungslauf:zustand";
 export const RECHNUNGSLAUF_TEST_KEY = "abrechnung:rechnungslauf:test";
+export const RECHNUNGSLAUF_TAKT_KEY = "abrechnung:rechnungslauf:takt";
+export const RECHNUNGSLAUF_TEST_TAKT_KEY = "abrechnung:rechnungslauf:test:takt";
 export const RECHNUNGSLAUF_SPERRE = "@abrechnung-rechnungslauf";
 export const RECHNUNGSLAUF_ZONE = BETRIEBSZONE;
 export const RECHNUNGSLAUF_STANDARD_TAG = 1;
 export const RECHNUNGSLAUF_MAX_NACHHOL_MONATE = 12;
 export const RECHNUNGSLAUF_LEASE_TTL_MS = 10 * 60 * 1000;
+export const RECHNUNGSLAUF_START_MS = 90_000;
+export const RECHNUNGSLAUF_INTERVALL_MS = 60 * 60 * 1000;
 
 export const RECHNUNGSLAUF_MODUS = Object.freeze({
   VORSCHAU: "vorschau",
@@ -66,6 +71,7 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const neueAusfuehrungsId = () => `rl_${randomBytes(8).toString("hex")}`;
 const kundenKey = (raum, mandantId) => `${raum}::${mandantId}`;
 const zustandKeyFuerModus = (modus) => (modus === RECHNUNGSLAUF_MODUS.TEST ? RECHNUNGSLAUF_TEST_KEY : RECHNUNGSLAUF_ZUSTAND_KEY);
+const taktKeyFuerModus = (modus) => (modus === RECHNUNGSLAUF_MODUS.TEST ? RECHNUNGSLAUF_TEST_TAKT_KEY : RECHNUNGSLAUF_TAKT_KEY);
 
 function zeitpunktMs(jetzt) {
   if (jetzt === undefined || jetzt === null) return Date.now();
@@ -171,7 +177,7 @@ function letzterMonatFortschreiben(doc, abgeschlossenerMonat) {
 /**
  * Validiert den konfigurierten monatlichen Abrechnungstag (1..28).
  * @param {unknown} tag
- * @returns {{ ok: true, tag: number } | { ok: false, fehler: string }}
+ * @returns {{ ok: boolean, tag?: number, fehler?: string }}
  */
 export function abrechnungstagPruefen(tag) {
   if (typeof tag !== "number" || !Number.isInteger(tag) || tag < 1 || tag > 28) {
@@ -309,7 +315,7 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
   if (!Object.values(RECHNUNGSLAUF_MODUS).includes(modus)) {
     return { ok: false, status: 422, code: "MODUS_UNGUELTIG", fehler: `Unbekannter Modus: ${String(modus).slice(0, 40)}.` };
   }
-  if (modus === RECHNUNGSLAUF_MODUS.PRODUKTIV && AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN !== true) {
+  if (modus === RECHNUNGSLAUF_MODUS.PRODUKTIV && !autoRechnungslaufLiveOffen()) {
     return {
       ok: false,
       status: 403,
@@ -710,7 +716,7 @@ export function laufVorschau(store, optionen = {}) {
  */
 export async function einzelKundeWiederholen(store, optionen) {
   const modus = optionen && optionen.modus ? optionen.modus : RECHNUNGSLAUF_MODUS.TEST;
-  if (modus === RECHNUNGSLAUF_MODUS.PRODUKTIV && AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN !== true) {
+  if (modus === RECHNUNGSLAUF_MODUS.PRODUKTIV && !autoRechnungslaufLiveOffen()) {
     return {
       ok: false,
       status: 403,
@@ -919,4 +925,381 @@ export async function einzelKundeWiederholen(store, optionen) {
     status: ergebnis.status,
     rechnungsNr: ergebnis.rechnungsNr,
   };
+}
+
+/* ==========================================================================
+   HINTERGRUND-TAKT (W-R09)
+
+   Idempotenter, stoppbarer Server-Takt analog zu `tarif-rabatt-takt.mjs`:
+     - Gekoppelt an `CENTRIC_AUFRAEUMEN` (Vorgabe `an`; `aus` schaltet ab).
+       Es gibt keinen eigenen ENV-Schalter für die Livesperre.
+     - Beide Timer (`setTimeout` + `setInterval`) sind `.unref()`'d und über
+       `rechnungslaufTaktStoppen()` beim Herunterfahren sofort stoppbar.
+     - In-Prozess-Re-Entrancy-Schutz (`TAKT_LAEUFT`) plus `RECHNUNGSLAUF_SPERRE`
+       plus Lease-Wiederaufnahme über `RECHNUNGSLAUF_LEASE_TTL_MS`.
+     - Fail-closed: Solange `modus !== "test"` und
+       `AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN !== true`, wird ein strukturierter
+       Sperrzustand (`gesperrt_live_schalter`) unter `RECHNUNGSLAUF_TAKT_KEY`
+       abgelegt — ohne Live-Rechnungen, ohne Änderung an `RECHNUNGSLAUF_ZUSTAND_KEY`
+       und ohne Log-Flut je Takt.
+   ========================================================================== */
+
+let TAKT_START_TIMER = null;
+let TAKT_INTERVALL_TIMER = null;
+let TAKT_LAEUFT = false;
+let TAKT_GESTOPPT = false;
+let TAKT_GESPERRT_GELOGGT = false;
+let TAKT_AKTUELLE_START_MS = RECHNUNGSLAUF_START_MS;
+let TAKT_AKTUELLES_INTERVALL_MS = RECHNUNGSLAUF_INTERVALL_MS;
+/** @type {Promise<any> | null} */
+let TAKT_AKTIVER_LAUF = null;
+/** @type {Record<string, any> | null} */
+let TAKT_LETZTER_STATUS = null;
+
+function taktZeitpunktMs(opt) {
+  if (opt && typeof opt.clock === "function") return zeitpunktMs(opt.clock());
+  if (opt && opt.jetzt !== undefined && opt.jetzt !== null) return zeitpunktMs(opt.jetzt);
+  if (opt && typeof opt.jetztFn === "function") return zeitpunktMs(opt.jetztFn());
+  return Date.now();
+}
+
+async function naechsterFaelligerMonatErmitteln(store, stateKey, jetztMs, abrechnungstag, zone, maxNachholMonate) {
+  const faellig = faelligerMonat(jetztMs, abrechnungstag, zone);
+  if (!storeVerfuegbar(store, false)) {
+    return { faellig, naechsterFaelligerMonat: faellig.monat, letzterAbgeschlossenerMonat: null, zustandFehler: null };
+  }
+  let roh;
+  try {
+    roh = await store.get(stateKey, { type: "json" });
+  } catch {
+    return { faellig, naechsterFaelligerMonat: faellig.monat, letzterAbgeschlossenerMonat: null, zustandFehler: "store_nicht_lesbar" };
+  }
+  const pr = zustandPruefen(roh);
+  if (!pr.ok) {
+    return { faellig, naechsterFaelligerMonat: faellig.monat, letzterAbgeschlossenerMonat: null, zustandFehler: pr.fehler };
+  }
+  const letzter = pr.doc.letzterAbgeschlossenerMonat;
+  if (!letzter) {
+    return { faellig, naechsterFaelligerMonat: faellig.monat, letzterAbgeschlossenerMonat: null, zustandFehler: null };
+  }
+  const verpasste = verpassteMonateBerechnen(letzter, faellig.monat, maxNachholMonate);
+  const naechster = verpasste.monate.length > 0
+    ? verpasste.monate[0]
+    : indexZuMonat(monatZuIndex(faellig.monat) + 1);
+  return { faellig, naechsterFaelligerMonat: naechster, letzterAbgeschlossenerMonat: letzter, zustandFehler: null };
+}
+
+async function taktStatusSpeichern(store, key, statusDoc) {
+  if (!storeVerfuegbar(store, true)) return false;
+  try {
+    await unterRaumsperre(RECHNUNGSLAUF_SPERRE, async () => {
+      await store.setJSON(key, statusDoc);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Liefert den aktuellen Status des Rechnungslauf-Hintergrundtakts (nur Metadaten).
+ */
+export function rechnungslaufTaktStatus() {
+  return {
+    aktiv: Boolean(TAKT_START_TIMER || TAKT_INTERVALL_TIMER),
+    laeuft: TAKT_LAEUFT,
+    gestoppt: TAKT_GESTOPPT,
+    liveFreigegeben: autoRechnungslaufLiveOffen(),
+    startVerzoegerungMs: TAKT_AKTUELLE_START_MS,
+    intervallMs: TAKT_AKTUELLES_INTERVALL_MS,
+    status: TAKT_LETZTER_STATUS ? TAKT_LETZTER_STATUS.status : "wartend",
+    letzterTaktIso: TAKT_LETZTER_STATUS ? TAKT_LETZTER_STATUS.letzterTaktIso : null,
+    naechsterFaelligerMonat: TAKT_LETZTER_STATUS ? TAKT_LETZTER_STATUS.naechsterFaelligerMonat : null,
+    letzterStand: TAKT_LETZTER_STATUS ? { ...TAKT_LETZTER_STATUS } : null,
+  };
+}
+
+/**
+ * Führt genau einen idempotenten Takt-Durchgang des Rechnungslauf-Planers aus.
+ * Solange `modus !== "test"` und `AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN !== true`,
+ * wird fail-closed `gesperrt_live_schalter` protokolliert, ohne Rechnungen zu
+ * erzeugen oder Kundendaten zu verändern.
+ *
+ * @param {any} store
+ * @param {{
+ *   modus?: "produktiv"|"vorschau"|"test"|string,
+ *   clock?: () => Date|string|number,
+ *   jetzt?: Date|string|number,
+ *   jetztFn?: () => Date|string|number,
+ *   abrechnungstag?: number,
+ *   zone?: string,
+ *   kunden?: Array<{ raum: string, mandantId: string, [k: string]: any }>,
+ *   rechnungErstellenFn?: (kunde: any, ctx: any) => Promise<any>|any,
+ *   ausnahmeFn?: (daten: any) => Promise<any>|any,
+ *   maxNachholMonate?: number,
+ *   leaseTtlMs?: number,
+ *   ausfuehrungsId?: string,
+ *   uebernahme?: boolean,
+ *   abbruch?: () => boolean,
+ *   logger?: { log?: Function, error?: Function },
+ * }} [opt]
+ */
+export async function rechnungslaufTaktEinmalig(store, opt = {}) {
+  const logger = opt && opt.logger ? opt.logger : console;
+  const liveFreigegeben = autoRechnungslaufLiveOffen();
+
+  let jetztMs;
+  try {
+    jetztMs = taktZeitpunktMs(opt);
+  } catch (e) {
+    const fehlerDoc = {
+      status: "fehler",
+      modus: typeof opt.modus === "string" ? sauberText(opt.modus, 40) : RECHNUNGSLAUF_MODUS.PRODUKTIV,
+      liveFreigegeben,
+      letzterTaktIso: new Date().toISOString(),
+      naechsterFaelligerMonat: null,
+      fehlerCode: "ZEIT_UNGUELTIG",
+      fehler: sauberText(e && e.message ? e.message : String(e), 200),
+    };
+    TAKT_LETZTER_STATUS = { ...fehlerDoc };
+    return { ok: false, uebersprungen: true, code: "ZEIT_UNGUELTIG", ...fehlerDoc };
+  }
+  const jetztIso = new Date(jetztMs).toISOString();
+
+  if (TAKT_LAEUFT) {
+    return {
+      ok: true,
+      uebersprungen: true,
+      status: "bereits_aktiv",
+      grund: "reentrancy_schutz",
+      liveFreigegeben,
+      letzterTaktIso: jetztIso,
+    };
+  }
+
+  const tagPr = abrechnungstagPruefen(opt.abrechnungstag ?? RECHNUNGSLAUF_STANDARD_TAG);
+  if (!tagPr.ok) {
+    const fehlerDoc = {
+      status: "fehler",
+      modus: typeof opt.modus === "string" ? sauberText(opt.modus, 40) : RECHNUNGSLAUF_MODUS.PRODUKTIV,
+      liveFreigegeben,
+      letzterTaktIso: jetztIso,
+      naechsterFaelligerMonat: null,
+      fehlerCode: "ABRECHNUNGSTAG_UNGUELTIG",
+      fehler: tagPr.fehler,
+    };
+    TAKT_LETZTER_STATUS = { ...fehlerDoc };
+    return { ok: false, uebersprungen: true, code: "ABRECHNUNGSTAG_UNGUELTIG", ...fehlerDoc };
+  }
+
+  const zone = opt.zone || RECHNUNGSLAUF_ZONE;
+  const istTestModus = opt.modus === RECHNUNGSLAUF_MODUS.TEST;
+  const stateKey = istTestModus ? RECHNUNGSLAUF_TEST_KEY : RECHNUNGSLAUF_ZUSTAND_KEY;
+  const taktKey = taktKeyFuerModus(istTestModus ? RECHNUNGSLAUF_MODUS.TEST : RECHNUNGSLAUF_MODUS.PRODUKTIV);
+
+  TAKT_LAEUFT = true;
+  /** @type {Promise<any>} */
+  const lauf = (async () => {
+    let erm;
+    try {
+      erm = await naechsterFaelligerMonatErmitteln(store, stateKey, jetztMs, tagPr.tag, zone, opt.maxNachholMonate);
+    } catch (e) {
+      const fehlerDoc = {
+        status: "fehler",
+        modus: istTestModus ? RECHNUNGSLAUF_MODUS.TEST : (typeof opt.modus === "string" ? sauberText(opt.modus, 40) : RECHNUNGSLAUF_MODUS.PRODUKTIV),
+        liveFreigegeben,
+        letzterTaktIso: jetztIso,
+        naechsterFaelligerMonat: null,
+        fehlerCode: "ZEIT_UNGUELTIG",
+        fehler: sauberText(e && e.message ? e.message : String(e), 200),
+      };
+      TAKT_LETZTER_STATUS = { ...fehlerDoc };
+      return { ok: false, uebersprungen: true, code: "ZEIT_UNGUELTIG", ...fehlerDoc };
+    }
+
+    if (!istTestModus && !liveFreigegeben) {
+      const statusDoc = {
+        status: "gesperrt_live_schalter",
+        modus: typeof opt.modus === "string" ? sauberText(opt.modus, 40) : RECHNUNGSLAUF_MODUS.PRODUKTIV,
+        liveFreigegeben: false,
+        letzterTaktIso: jetztIso,
+        stichtag: erm.faellig.stichtag,
+        zone,
+        abrechnungstag: tagPr.tag,
+        naechsterFaelligerMonat: erm.naechsterFaelligerMonat,
+        letzterAbgeschlossenerMonat: erm.letzterAbgeschlossenerMonat,
+      };
+      const gespeichert = await taktStatusSpeichern(store, RECHNUNGSLAUF_TAKT_KEY, statusDoc);
+      TAKT_LETZTER_STATUS = { ...statusDoc };
+      if (!TAKT_GESPERRT_GELOGGT) {
+        TAKT_GESPERRT_GELOGGT = true;
+        logger.log?.(
+          `Rechnungslauf-Takt gesperrt (AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN=false, nächster fälliger Monat: ${erm.naechsterFaelligerMonat}).`,
+        );
+      }
+      return {
+        ok: true,
+        uebersprungen: true,
+        ...statusDoc,
+        ...(gespeichert ? {} : { speicherFehler: true }),
+      };
+    }
+
+    const erg = await rechnungslaufAusfuehren(store, {
+      modus: RECHNUNGSLAUF_MODUS.TEST,
+      jetzt: jetztMs,
+      abrechnungstag: tagPr.tag,
+      zone,
+      kunden: opt.kunden,
+      rechnungErstellenFn: opt.rechnungErstellenFn,
+      ausnahmeFn: opt.ausnahmeFn,
+      maxNachholMonate: opt.maxNachholMonate,
+      leaseTtlMs: opt.leaseTtlMs,
+      ausfuehrungsId: opt.ausfuehrungsId,
+      uebernahme: opt.uebernahme,
+      abbruch: opt.abbruch,
+    });
+
+    if (!erg.ok) {
+      const istGesperrt = erg.code === "LAUF_GESPERRT";
+      const statusDoc = {
+        status: istGesperrt ? "gesperrt_lauf_aktiv" : "fehler",
+        modus: RECHNUNGSLAUF_MODUS.TEST,
+        liveFreigegeben,
+        letzterTaktIso: jetztIso,
+        stichtag: erm.faellig.stichtag,
+        zone,
+        abrechnungstag: tagPr.tag,
+        naechsterFaelligerMonat: erg.monat || erm.naechsterFaelligerMonat,
+        letzterAbgeschlossenerMonat: erm.letzterAbgeschlossenerMonat,
+        fehlerCode: erg.code,
+      };
+      await taktStatusSpeichern(store, taktKey, statusDoc);
+      TAKT_LETZTER_STATUS = { ...statusDoc };
+      return {
+        ok: false,
+        uebersprungen: istGesperrt,
+        code: erg.code,
+        ...statusDoc,
+        ergebnis: erg,
+      };
+    }
+
+    const nach = await naechsterFaelligerMonatErmitteln(store, stateKey, jetztMs, tagPr.tag, zone, opt.maxNachholMonate);
+    const monateListe = Array.isArray(erg.monate) ? erg.monate : [];
+    const status = erg.abgebrochen
+      ? "abgebrochen"
+      : (monateListe.length === 0
+          ? "nichts_faellig"
+          : (erg.fehler > 0 ? "teilweise_fehlerhaft" : "abgeschlossen"));
+    const statusDoc = {
+      status,
+      modus: RECHNUNGSLAUF_MODUS.TEST,
+      liveFreigegeben,
+      letzterTaktIso: jetztIso,
+      stichtag: erg.stichtag,
+      zone,
+      abrechnungstag: tagPr.tag,
+      naechsterFaelligerMonat: nach.naechsterFaelligerMonat,
+      letzterAbgeschlossenerMonat: nach.letzterAbgeschlossenerMonat,
+      erstellt: erg.erstellt,
+      uebersprungenKunden: erg.uebersprungen,
+      fehler: erg.fehler,
+    };
+    await taktStatusSpeichern(store, taktKey, statusDoc);
+    TAKT_LETZTER_STATUS = { ...statusDoc };
+    return {
+      ok: true,
+      ...statusDoc,
+      uebersprungen: monateListe.length === 0,
+      ergebnis: erg,
+    };
+  })();
+
+  TAKT_AKTIVER_LAUF = lauf;
+  try {
+    return await lauf;
+  } finally {
+    TAKT_LAEUFT = false;
+    if (TAKT_AKTIVER_LAUF === lauf) TAKT_AKTIVER_LAUF = null;
+  }
+}
+
+/**
+ * Startet den periodischen Rechnungslauf-Takt (beide Timer `.unref()`'d).
+ * Gekoppelt an `CENTRIC_AUFRAEUMEN` (Vorgabe `an`, `aus` schaltet ab).
+ *
+ * @param {any} store
+ * @param {{
+ *   startVerzoegerungMs?: number,
+ *   intervallMs?: number,
+ *   env?: NodeJS.ProcessEnv,
+ *   modus?: "produktiv"|"vorschau"|"test"|string,
+ *   clock?: () => Date|string|number,
+ *   jetztFn?: () => Date|string|number,
+ *   abrechnungstag?: number,
+ *   zone?: string,
+ *   kunden?: Array<{ raum: string, mandantId: string, [k: string]: any }>,
+ *   rechnungErstellenFn?: (kunde: any, ctx: any) => Promise<any>|any,
+ *   ausnahmeFn?: (daten: any) => Promise<any>|any,
+ *   maxNachholMonate?: number,
+ *   leaseTtlMs?: number,
+ *   logger?: { log?: Function, error?: Function },
+ * }} [opt]
+ */
+export function rechnungslaufTaktStarten(store, opt = {}) {
+  const env = opt.env || process.env;
+  if (TAKT_START_TIMER || TAKT_INTERVALL_TIMER) return false;
+  if (String(env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() === "aus") return false;
+
+  const startVerzoegerungMs = Number.isInteger(opt.startVerzoegerungMs) && opt.startVerzoegerungMs >= 0
+    ? opt.startVerzoegerungMs
+    : RECHNUNGSLAUF_START_MS;
+  const intervallMs = Number.isInteger(opt.intervallMs) && opt.intervallMs >= 10
+    ? opt.intervallMs
+    : RECHNUNGSLAUF_INTERVALL_MS;
+
+  TAKT_AKTUELLE_START_MS = startVerzoegerungMs;
+  TAKT_AKTUELLES_INTERVALL_MS = intervallMs;
+  TAKT_GESTOPPT = false;
+  TAKT_GESPERRT_GELOGGT = false;
+
+  const logger = opt.logger || console;
+  const tick = () => {
+    if (TAKT_LAEUFT || TAKT_GESTOPPT) return Promise.resolve();
+    return rechnungslaufTaktEinmalig(store, {
+      ...opt,
+      abbruch: () => TAKT_GESTOPPT,
+    }).catch((e) => {
+      logger.error?.(`Rechnungslauf-Takt fehlgeschlagen: ${e && e.message ? e.message : String(e)}`);
+    });
+  };
+
+  TAKT_START_TIMER = setTimeout(() => {
+    TAKT_START_TIMER = null;
+    tick();
+  }, startVerzoegerungMs);
+  TAKT_START_TIMER.unref();
+
+  TAKT_INTERVALL_TIMER = setInterval(tick, intervallMs);
+  TAKT_INTERVALL_TIMER.unref();
+
+  return true;
+}
+
+/**
+ * Stoppt alle Timer des Rechnungslauf-Takts sofort (idempotent) und liefert
+ * ein Drain-Promise auf einen ggf. noch laufenden Durchgang.
+ */
+export function rechnungslaufTaktStoppen() {
+  TAKT_GESTOPPT = true;
+  if (TAKT_START_TIMER) {
+    clearTimeout(TAKT_START_TIMER);
+    TAKT_START_TIMER = null;
+  }
+  if (TAKT_INTERVALL_TIMER) {
+    clearInterval(TAKT_INTERVALL_TIMER);
+    TAKT_INTERVALL_TIMER = null;
+  }
+  return TAKT_AKTIVER_LAUF ?? Promise.resolve();
 }

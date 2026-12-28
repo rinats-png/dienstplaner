@@ -1,0 +1,818 @@
+/* ==========================================================================
+   WR-11 — Technischer Rechnungsversand E2E über isoliertes Loopback-SMTP
+
+   Ausschließlich `127.0.0.1` Port `0` (`node:net`), 0 echte Mails, 0 neue
+   npm-Pakete, synthetische Daten in tmpdir(). Prüft `mimeNachrichtBauen`,
+   `smtpTransportErstellen`, `versandStatusLesen`,
+   `versandKonfigVoraussetzungen`, `rechnungVersenden` sowie die Verdrahtung
+   in `server/funktionen/abrechnung.mjs` (`GET/POST /api/abrechnung/dokumente`).
+   ========================================================================== */
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
+import { createHash } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import {
+  AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN,
+  RECHNUNG_VERSAND_MAX_VERSUCHE,
+  archivAblegen,
+  mimeNachrichtBauen,
+  smtpTransportErstellen,
+  versandStatusLesen,
+  versandKonfigVoraussetzungen,
+  rechnungVersenden,
+} from "../server/lib/abrechnung/rechnung-versand-archiv.mjs";
+import {
+  rechnungPdfErzeugen,
+  xrechnungXmlErzeugen,
+} from "../server/lib/abrechnung/rechnung-pdf-erechnung.mjs";
+import { erzeugeAbrechnungHandler } from "../server/funktionen/abrechnung.mjs";
+
+const WIRT = "127.0.0.1:3000";
+const FEST_ISO = "2026-12-28T10:00:00.000Z";
+const SYNTH_SECRET = "0".repeat(32);
+const ABSENDER = "CENTRIC Abrechnung <abrechnung@beispiel.invalid>";
+const EMPFAENGER = "buchhaltung@kunde-nord.example";
+
+const sha256Hex = (daten) => createHash("sha256").update(daten).digest("hex");
+
+function musterRechnung(nummer = "RE-2026-1101", mandantId = "m-smtp-1") {
+  return {
+    nummer,
+    art: "rechnung",
+    status: "entwurf",
+    datum: "2026-12-28",
+    faellig: "2027-01-11",
+    zeitraum: "Dezember 2026",
+    monat: "2026-12",
+    mandantId,
+    vertragId: "v-smtp-1",
+    mandant: "Kunde Nord GmbH",
+    anschrift: "Musterstraße 1\n20095 Hamburg",
+    steuersatz: 19,
+    netto: 398,
+    steuer: 75.62,
+    brutto: 473.62,
+    betreiber: {
+      firma: "CENTRIC Dienstplanung",
+      anschrift: "Hauptstraße 10, 10115 Berlin",
+      ustId: "DE123456789",
+      iban: "DE89370400440532013000",
+      bic: "COBADEFFXXX",
+      glaeubigerId: "DE98ZZZ09999999999",
+      bankname: "Musterbank",
+      email: "abrechnung@beispiel.invalid",
+    },
+    positionen: [
+      { text: "Basispaket Dienstplanung", menge: "1", einzelCent: 29900, gesamtCent: 29900, steuersatz: 19 },
+      { text: "Zusatzstandort", menge: "2", einzelCent: 4950, gesamtCent: 9900, steuersatz: 19 },
+    ],
+  };
+}
+
+function decodeEncodedWords(wert) {
+  return wert
+    .replace(/\r\n[ \t]+/g, " ")
+    .replace(/(\?=)[ \t]+(=\?)/g, "$1$2")
+    .replace(/=\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=/gi, (_, b64) => Buffer.from(b64, "base64").toString("utf8"));
+}
+
+function decodeQuotedPrintable(wert) {
+  const zusammen = wert.replace(/=\r\n/g, "");
+  const bytes = [];
+  for (let i = 0; i < zusammen.length; i += 1) {
+    if (zusammen[i] === "=" && /^[0-9A-Fa-f]{2}$/.test(zusammen.slice(i + 1, i + 3))) {
+      bytes.push(Number.parseInt(zusammen.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else {
+      bytes.push(zusammen.charCodeAt(i));
+    }
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
+function parseMimeNachricht(rohDaten) {
+  const trennerIdx = rohDaten.indexOf("\r\n\r\n");
+  expect(trennerIdx).toBeGreaterThan(0);
+  const kopfRoh = rohDaten.slice(0, trennerIdx);
+  const rumpfRoh = rohDaten.slice(trennerIdx + 4);
+  const kopfUngefaltet = kopfRoh.replace(/\r\n([ \t])/g, " ");
+  const headers = new Map();
+  for (const zeile of kopfUngefaltet.split("\r\n")) {
+    const pos = zeile.indexOf(":");
+    if (pos > 0) {
+      headers.set(zeile.slice(0, pos).trim().toLowerCase(), zeile.slice(pos + 1).trim());
+    }
+  }
+  const ct = headers.get("content-type") || "";
+  const bMatch = /boundary="([^"]+)"/.exec(ct);
+  expect(bMatch).not.toBeNull();
+  const boundary = bMatch[1];
+  const segmente = rumpfRoh
+    .split(`--${boundary}`)
+    .slice(1)
+    .filter((s) => !s.startsWith("--"))
+    .map((s) => s.replace(/^\r\n/, "").replace(/\r\n$/, ""));
+
+  const teile = segmente.map((seg) => {
+    const idx = seg.indexOf("\r\n\r\n");
+    const pHead = seg.slice(0, idx);
+    const pBody = seg.slice(idx + 4);
+    const ph = new Map();
+    for (const z of pHead.split("\r\n")) {
+      const p = z.indexOf(":");
+      if (p > 0) ph.set(z.slice(0, p).trim().toLowerCase(), z.slice(p + 1).trim());
+    }
+    const cte = (ph.get("content-transfer-encoding") || "").toLowerCase();
+    return {
+      headers: ph,
+      contentType: ph.get("content-type") || "",
+      disposition: ph.get("content-disposition") || "",
+      cte,
+      rawBody: pBody,
+      decoded: cte === "base64"
+        ? Buffer.from(pBody.replace(/\r\n/g, ""), "base64")
+        : (cte === "quoted-printable" ? decodeQuotedPrintable(pBody) : pBody),
+    };
+  });
+
+  return { headers, boundary, teile };
+}
+
+async function starteLoopbackSmtp(konfig = {}) {
+  const protokoll = {
+    verbindungen: 0,
+    empfangeneBytes: 0,
+    befehle: [],
+    nachrichten: [],
+  };
+  let offeneSockets = new Set();
+
+  const server = net.createServer((socket) => {
+    offeneSockets.add(socket);
+    socket.on("close", () => offeneSockets.delete(socket));
+    protokoll.verbindungen += 1;
+    if (konfig.stumm === true) {
+      return;
+    }
+
+    let puffer = "";
+    let inData = false;
+    let dataPuffer = "";
+    let aktuell = { mailFrom: "", rcptTo: [], rawData: "" };
+
+    socket.write("220 localhost ESMTP centric-mock\r\n");
+
+    socket.on("data", (chunk) => {
+      protokoll.empfangeneBytes += chunk.length;
+      puffer += chunk.toString("utf8");
+
+      while (!socket.destroyed) {
+        if (inData) {
+          const ende = puffer.indexOf("\r\n.\r\n");
+          if (ende < 0) return;
+          const roh = dataPuffer + puffer.slice(0, ende) + "\r\n";
+          puffer = puffer.slice(ende + 5);
+          dataPuffer = "";
+          inData = false;
+          // RFC 5321 § 4.5.2 un-dot-stuffing
+          const entpolstert = roh.replace(/(^|\r\n)\.\./g, "$1.");
+          aktuell.rawData = entpolstert;
+          const antwort = typeof konfig.beiDataEnde === "function"
+            ? konfig.beiDataEnde(protokoll.verbindungen, aktuell)
+            : { code: 250, text: "OK queued" };
+          if (antwort.code >= 200 && antwort.code < 300) {
+            protokoll.nachrichten.push({ ...aktuell });
+          }
+          socket.write(`${antwort.code} ${antwort.text}\r\n`);
+          continue;
+        }
+        const nl = puffer.indexOf("\r\n");
+        if (nl < 0) return;
+        const zeile = puffer.slice(0, nl);
+        puffer = puffer.slice(nl + 2);
+        protokoll.befehle.push(zeile);
+        const upper = zeile.toUpperCase();
+        if (upper.startsWith("EHLO ") || upper.startsWith("HELO ")) {
+          socket.write("250-localhost\r\n250-SIZE 10485760\r\n250 OK\r\n");
+        } else if (upper.startsWith("MAIL FROM:")) {
+          aktuell = { mailFrom: zeile.slice(10).trim(), rcptTo: [], rawData: "" };
+          socket.write("250 OK\r\n");
+        } else if (upper.startsWith("RCPT TO:")) {
+          aktuell.rcptTo.push(zeile.slice(8).trim());
+          const rcptAntw = typeof konfig.beiRcptTo === "function"
+            ? konfig.beiRcptTo(protokoll.verbindungen, zeile.slice(8).trim())
+            : { code: 250, text: "OK" };
+          socket.write(`${rcptAntw.code} ${rcptAntw.text}\r\n`);
+        } else if (upper === "DATA") {
+          inData = true;
+          dataPuffer = "";
+          socket.write("354 End data with <CR><LF>.<CR><LF>\r\n");
+        } else if (upper === "QUIT") {
+          socket.write("221 Bye\r\n");
+          socket.end();
+          return;
+        } else {
+          socket.write("250 OK\r\n");
+        }
+      }
+    });
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  const port = typeof addr === "object" && addr ? addr.port : 0;
+
+  return {
+    host: "127.0.0.1",
+    port,
+    protokoll,
+    async schliessen() {
+      for (const s of offeneSockets) s.destroy();
+      offeneSockets = new Set();
+      await new Promise((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+function baueReq(pfad, { methode = "GET", body = null } = {}) {
+  const koepfe = { host: WIRT };
+  if (methode === "POST") {
+    koepfe.origin = `http://${WIRT}`;
+    koepfe["content-type"] = "application/json";
+  }
+  return new Request(`http://${WIRT}${pfad}`, {
+    method: methode,
+    headers: koepfe,
+    body: methode === "POST" ? JSON.stringify(body ?? {}) : undefined,
+  });
+}
+
+function basisDeps(store, extra = {}) {
+  const sitzung = extra.sitzung !== undefined
+    ? extra.sitzung
+    : { rolle: "betreiber", konto: "k-betreiber-wr11", zweifaktor: true };
+  return {
+    store,
+    jetztIso: FEST_ISO,
+    sitzungLesenFn: async () => (sitzung ? { sitzung } : { sitzung: null }),
+    sitzungBeendenFn: async () => {},
+    merkmalAusFn: () => "merkmal-wr11",
+    betreiberPflichtFn: () => true,
+    faktorPruefFn: async () => ({ aktiv: true }),
+    bremseFn: async () => ({ frei: true, wartet: 0 }),
+    herkunftFn: (req) => req.headers.get("origin") === `http://${WIRT}`,
+    protokollFn: async () => {},
+    ...(extra.deps || {}),
+  };
+}
+
+let wurzel;
+let store;
+let B;
+const aktiveServer = [];
+
+async function merkeServer(s) {
+  aktiveServer.push(s);
+  return s;
+}
+
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.parse(FEST_ISO));
+  wurzel = await mkdtemp(path.join(tmpdir(), "centric-wr11-"));
+  process.env.CENTRIC_DATEN = wurzel;
+  process.env.CENTRIC_ABLAGE = "dateien";
+  process.env.CENTRIC_PFEFFER = SYNTH_SECRET;
+  const { getStore } = await import("../server/lib/ablage.mjs");
+  store = getStore({ name: "centric", consistency: "strong" });
+  B = await import("../server/lib/bestand.mjs");
+});
+
+afterEach(async () => {
+  while (aktiveServer.length > 0) {
+    const s = aktiveServer.pop();
+    await s.schliessen();
+  }
+});
+
+afterAll(async () => {
+  vi.useRealTimers();
+  if (wurzel) await rm(wurzel, { recursive: true, force: true });
+});
+
+async function kundeUndArchivAnlegen(handler, {
+  mandantId,
+  kundeId,
+  kundenNummer,
+  rechnungNummer,
+  empfaenger = EMPFAENGER,
+}) {
+  const rKunde = await handler(baueReq("/api/abrechnung/kunden", {
+    methode: "POST",
+    body: {
+      kunde: {
+        kundeId,
+        kundenNummer,
+        mandantId,
+        unternehmensname: "Kunde Nord GmbH",
+        rechnungsAnschrift: {
+          strasse: "Musterstraße 1",
+          plz: "20095",
+          ort: "Hamburg",
+          land: "DE",
+        },
+        rechnungsempfaenger: empfaenger,
+      },
+    },
+  }));
+  expect(rKunde.status).toBe(201);
+
+  const re = musterRechnung(rechnungNummer, mandantId);
+  const { pdf } = rechnungPdfErzeugen(re);
+  const { xml } = xrechnungXmlErzeugen(re);
+  const arch = await archivAblegen(store, {
+    mandantId,
+    vertragId: re.vertragId,
+    jahr: "2026",
+    monat: "12",
+    rechnungNummer,
+    istTestrechnung: true,
+    pdf,
+    xml,
+    zeit: FEST_ISO,
+  });
+  expect(arch.ok).toBe(true);
+  return {
+    arch: arch.eintrag,
+    pdf,
+    xml,
+    pdfSha256: sha256Hex(pdf),
+    xmlSha256: sha256Hex(Buffer.from(xml, "utf8")),
+  };
+}
+
+describe("W-R11: Loopback-SMTP E2E, Idempotenz, Retries & Fail-Closed", () => {
+  it("sendet PDF + XRechnung über echtes Loopback-SMTP mit verifizierten SHA-256-Prüfsummen und blockiert Doppelversand", async () => {
+    const smtp = await merkeServer(await starteLoopbackSmtp());
+    const transport = smtpTransportErstellen({
+      host: smtp.host,
+      port: smtp.port,
+      von: ABSENDER,
+      timeoutMs: 3000,
+    });
+    const handler = erzeugeAbrechnungHandler(basisDeps(store, {
+      deps: { versandTestTransport: transport },
+    }));
+
+    const setup = await kundeUndArchivAnlegen(handler, {
+      mandantId: "m-wr11-ok",
+      kundeId: "k-wr11-ok",
+      kundenNummer: "KD-1101",
+      rechnungNummer: "RE-2026-1101",
+    });
+
+    const betreff = "Ihre Rechnung RE-2026-1101 — Übersicht Dezember";
+    const text = "Guten Tag,\r\n.\r\n.Punktzeile im Textkörper.\r\nMit freundlichen Grüßen";
+    const rVersand = await handler(baueReq("/api/abrechnung/dokumente", {
+      methode: "POST",
+      body: {
+        aktion: "versenden",
+        mandantId: "m-wr11-ok",
+        archId: setup.arch.archId,
+        betreff,
+        text,
+      },
+    }));
+    const jVersand = await rVersand.json();
+    expect(rVersand.status).toBe(200);
+    expect(jVersand.ok).toBe(true);
+    expect(jVersand.daten).toMatchObject({
+      ok: true,
+      status: "gesendet",
+      versuche: 1,
+      testTransport: true,
+      archId: setup.arch.archId,
+      rechnungNummer: "RE-2026-1101",
+      version: 1,
+    });
+    expect(JSON.stringify(jVersand)).not.toContain(EMPFAENGER);
+
+    expect(smtp.protokoll.nachrichten).toHaveLength(1);
+    const empfangen = smtp.protokoll.nachrichten[0];
+    expect(empfangen.mailFrom).toBe("<abrechnung@beispiel.invalid>");
+    expect(empfangen.rcptTo).toEqual([`<${EMPFAENGER}>`]);
+    expect(empfangen.rawData).not.toMatch(/(?<!\r)\n/);
+
+    const parsed = parseMimeNachricht(empfangen.rawData);
+    expect(decodeEncodedWords(parsed.headers.get("subject"))).toBe(betreff);
+    expect(parsed.headers.get("to")).toBe(EMPFAENGER);
+    expect(parsed.headers.get("x-idempotency-key")).toBe("m-wr11-ok:RE-2026-1101:v1");
+    expect(parsed.teile).toHaveLength(3);
+
+    expect(parsed.teile[0].contentType).toContain("text/plain");
+    expect(parsed.teile[0].decoded).toBe(text);
+
+    const pdfTeil = parsed.teile[1];
+    expect(pdfTeil.contentType).toContain("application/pdf");
+    for (const zeile of pdfTeil.rawBody.split("\r\n")) {
+      expect(zeile.length).toBeLessThanOrEqual(76);
+    }
+    expect(sha256Hex(pdfTeil.decoded)).toBe(setup.pdfSha256);
+
+    const xmlTeil = parsed.teile[2];
+    expect(xmlTeil.contentType).toContain("application/xml");
+    for (const zeile of xmlTeil.rawBody.split("\r\n")) {
+      expect(zeile.length).toBeLessThanOrEqual(76);
+    }
+    expect(sha256Hex(xmlTeil.decoded)).toBe(setup.xmlSha256);
+
+    // Wiederholter Versand: idempotent blockiert, weiterhin exakt 1 Mail beim SMTP-Server
+    const rDup = await handler(baueReq("/api/abrechnung/dokumente", {
+      methode: "POST",
+      body: {
+        aktion: "versenden",
+        mandantId: "m-wr11-ok",
+        rechnungNummer: "RE-2026-1101",
+        version: 1,
+      },
+    }));
+    const jDup = await rDup.json();
+    expect(rDup.status).toBe(409);
+    expect(jDup.code).toBe("DOPPELVERSAND_BLOCKIERT");
+    expect(smtp.protokoll.nachrichten).toHaveLength(1);
+    expect(smtp.protokoll.verbindungen).toBe(1);
+
+    // Versandstatus + Voraussetzungen über GET abrufen (keine Klartext-E-Mail!)
+    const rStatus = await handler(baueReq(
+      "/api/abrechnung/dokumente?ansicht=versandstatus&mandantId=m-wr11-ok&rechnungNummer=RE-2026-1101",
+    ));
+    const jStatus = await rStatus.json();
+    expect(rStatus.status).toBe(200);
+    expect(JSON.stringify(jStatus)).not.toContain(EMPFAENGER);
+    expect(jStatus.daten.status).toMatchObject({
+      ok: true,
+      gefunden: true,
+      mandantId: "m-wr11-ok",
+      rechnungNummer: "RE-2026-1101",
+      version: 1,
+      status: "gesendet",
+      versuche: 1,
+      maxVersuche: RECHNUNG_VERSAND_MAX_VERSUCHE,
+      letzteKlasse: null,
+      dauerhaftAbgebrochen: false,
+      zeit: FEST_ISO,
+      idempotenzKey: "m-wr11-ok:RE-2026-1101:v1",
+    });
+    expect(jStatus.daten.status.empfaengerHash).toMatch(/^[a-f0-9]{16}$/);
+    expect(jStatus.daten.status.anhaenge.map((a) => a.sha256)).toEqual([setup.pdfSha256, setup.xmlSha256]);
+    expect(jStatus.daten.voraussetzungen).toMatchObject({
+      liveSchalterOffen: false,
+      erforderlicheBetreiberhandlung: ["AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN"],
+      erforderlicheUmgebungsvariablen: {
+        alternativResend: ["RESEND_API_KEY", "CENTRIC_ABSENDER"],
+        alternativSmtp: [
+          "CENTRIC_MAIL_WEG=smtp",
+          "CENTRIC_SMTP_HOST",
+          "CENTRIC_SMTP_BENUTZER",
+          "CENTRIC_SMTP_PASSWORT",
+          "CENTRIC_SMTP_ABSENDER",
+        ],
+      },
+    });
+  });
+
+  it("wiederholt temporäre 451-Fehler und liefert beim 3. Versuch erfolgreich aus", async () => {
+    const smtp = await merkeServer(await starteLoopbackSmtp({
+      beiDataEnde: (versuch) => (versuch < 3
+        ? { code: 451, text: "Try again later" }
+        : { code: 250, text: "OK accepted" }),
+    }));
+    const handler = erzeugeAbrechnungHandler(basisDeps(store, {
+      deps: {
+        versandTestTransport: smtpTransportErstellen({
+          host: smtp.host,
+          port: smtp.port,
+          von: ABSENDER,
+        }),
+      },
+    }));
+    await kundeUndArchivAnlegen(handler, {
+      mandantId: "m-wr11-451-ok",
+      kundeId: "k-wr11-451-ok",
+      kundenNummer: "KD-1102",
+      rechnungNummer: "RE-2026-1102",
+    });
+
+    const r1 = await handler(baueReq("/api/abrechnung/dokumente", {
+      methode: "POST",
+      body: { aktion: "versenden", mandantId: "m-wr11-451-ok", rechnungNummer: "RE-2026-1102" },
+    }));
+    expect(r1.status).toBe(503);
+    expect((await r1.json()).details).toMatchObject({ klasse: "temporaer", versuche: 1 });
+
+    const r2 = await handler(baueReq("/api/abrechnung/dokumente", {
+      methode: "POST",
+      body: { aktion: "versenden", mandantId: "m-wr11-451-ok", rechnungNummer: "RE-2026-1102" },
+    }));
+    expect(r2.status).toBe(503);
+    expect((await r2.json()).details).toMatchObject({ klasse: "temporaer", versuche: 2 });
+
+    const r3 = await handler(baueReq("/api/abrechnung/dokumente", {
+      methode: "POST",
+      body: { aktion: "versenden", mandantId: "m-wr11-451-ok", rechnungNummer: "RE-2026-1102" },
+    }));
+    const j3 = await r3.json();
+    expect(r3.status).toBe(200);
+    expect(j3.daten).toMatchObject({ ok: true, status: "gesendet", versuche: 3 });
+    expect(smtp.protokoll.verbindungen).toBe(3);
+    expect(smtp.protokoll.nachrichten).toHaveLength(1);
+  });
+
+  it("begrenzt anhaltende 451-Fehler strikt auf maxVersuche (VERSUCHE_ERSCHOEPFT)", async () => {
+    const smtp = await merkeServer(await starteLoopbackSmtp({
+      beiDataEnde: () => ({ code: 451, text: "Mailbox temporarily unavailable" }),
+    }));
+    const handler = erzeugeAbrechnungHandler(basisDeps(store, {
+      deps: {
+        versandTestTransport: smtpTransportErstellen({
+          host: smtp.host,
+          port: smtp.port,
+          von: ABSENDER,
+        }),
+      },
+    }));
+    await kundeUndArchivAnlegen(handler, {
+      mandantId: "m-wr11-451-max",
+      kundeId: "k-wr11-451-max",
+      kundenNummer: "KD-1103",
+      rechnungNummer: "RE-2026-1103",
+    });
+
+    for (let i = 1; i <= RECHNUNG_VERSAND_MAX_VERSUCHE; i += 1) {
+      const r = await handler(baueReq("/api/abrechnung/dokumente", {
+        methode: "POST",
+        body: { aktion: "versenden", mandantId: "m-wr11-451-max", rechnungNummer: "RE-2026-1103" },
+      }));
+      expect(r.status).toBe(503);
+      expect((await r.json()).details.versuche).toBe(i);
+    }
+
+    const rStop = await handler(baueReq("/api/abrechnung/dokumente", {
+      methode: "POST",
+      body: { aktion: "versenden", mandantId: "m-wr11-451-max", rechnungNummer: "RE-2026-1103" },
+    }));
+    const jStop = await rStop.json();
+    expect(rStop.status).toBe(429);
+    expect(jStop.code).toBe("VERSUCHE_ERSCHOEPFT");
+    expect(smtp.protokoll.verbindungen).toBe(RECHNUNG_VERSAND_MAX_VERSUCHE);
+    expect(smtp.protokoll.nachrichten).toHaveLength(0);
+  });
+
+  it("bricht bei dauerhaftem 550-Fehler sofort ab ohne weitere Retry-Schleife", async () => {
+    const smtp = await merkeServer(await starteLoopbackSmtp({
+      beiRcptTo: () => ({ code: 550, text: "User unknown" }),
+    }));
+    const handler = erzeugeAbrechnungHandler(basisDeps(store, {
+      deps: {
+        versandTestTransport: smtpTransportErstellen({
+          host: smtp.host,
+          port: smtp.port,
+          von: ABSENDER,
+        }),
+      },
+    }));
+    await kundeUndArchivAnlegen(handler, {
+      mandantId: "m-wr11-550",
+      kundeId: "k-wr11-550",
+      kundenNummer: "KD-1104",
+      rechnungNummer: "RE-2026-1104",
+    });
+
+    const r1 = await handler(baueReq("/api/abrechnung/dokumente", {
+      methode: "POST",
+      body: { aktion: "versenden", mandantId: "m-wr11-550", rechnungNummer: "RE-2026-1104" },
+    }));
+    const j1 = await r1.json();
+    expect(r1.status).toBe(422);
+    expect(j1.code).toBe("VERSAND_FEHLGESCHLAGEN");
+    expect(j1.details).toMatchObject({ klasse: "dauerhaft", dauerhaftAbgebrochen: true, versuche: 1 });
+
+    // Zweiter Versuch wird hart geblockt, SMTP wird NICHT erneut kontaktiert
+    const r2 = await handler(baueReq("/api/abrechnung/dokumente", {
+      methode: "POST",
+      body: { aktion: "versenden", mandantId: "m-wr11-550", rechnungNummer: "RE-2026-1104" },
+    }));
+    const j2 = await r2.json();
+    expect(r2.status).toBe(422);
+    expect(j2.code).toBe("DAUERHAFT_ABGELEHNT");
+    expect(j2.details).toMatchObject({ klasse: "dauerhaft", dauerhaftAbgebrochen: true, versuche: 1 });
+    expect(smtp.protokoll.verbindungen).toBe(1);
+
+    const status = await versandStatusLesen(store, {
+      mandantId: "m-wr11-550",
+      rechnungNummer: "RE-2026-1104",
+    });
+    expect(status).toMatchObject({
+      ok: true,
+      gefunden: true,
+      status: "fehler",
+      letzteKlasse: "dauerhaft",
+      dauerhaftAbgebrochen: true,
+      versuche: 1,
+    });
+    expect(JSON.stringify(status)).not.toContain(EMPFAENGER);
+  });
+
+  it("bleibt im Produktionspfad (ohne versandTestTransport sowie bei NODE_ENV=production) fail-closed bei 0 Bytes SMTP", async () => {
+    expect(AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN).toBe(false);
+    const smtp = await merkeServer(await starteLoopbackSmtp());
+    const handlerOhneTransport = erzeugeAbrechnungHandler(basisDeps(store));
+
+    await kundeUndArchivAnlegen(handlerOhneTransport, {
+      mandantId: "m-wr11-closed",
+      kundeId: "k-wr11-closed",
+      kundenNummer: "KD-1105",
+      rechnungNummer: "RE-2026-1105",
+    });
+
+    // 1. Ohne versandTestTransport -> 403 LIVE_GESPERRT
+    const rClosed = await handlerOhneTransport(baueReq("/api/abrechnung/dokumente", {
+      methode: "POST",
+      body: { aktion: "versenden", mandantId: "m-wr11-closed", rechnungNummer: "RE-2026-1105" },
+    }));
+    expect(rClosed.status).toBe(403);
+    expect((await rClosed.json()).code).toBe("LIVE_GESPERRT");
+
+    // 2. Direkter Aufruf von rechnungVersenden ohne testTransport -> VERSAND_GESPERRT
+    const { pdf } = rechnungPdfErzeugen(musterRechnung("RE-2026-1105", "m-wr11-closed"));
+    const rLib = await rechnungVersenden(store, {
+      mandantId: "m-wr11-closed",
+      empfaenger: EMPFAENGER,
+      rechnungNummer: "RE-2026-1105",
+      betreff: "Test",
+      pdf,
+    }, {
+      sendeMail: smtpTransportErstellen({ host: smtp.host, port: smtp.port, von: ABSENDER }),
+    });
+    expect(rLib).toMatchObject({ ok: false, code: "VERSAND_GESPERRT", liveFreigegeben: false });
+
+    // 3. NODE_ENV=production sperrt selbst injizierten versandTestTransport
+    const altNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      const handlerProd = erzeugeAbrechnungHandler(basisDeps(store, {
+        deps: {
+          versandTestTransport: smtpTransportErstellen({ host: smtp.host, port: smtp.port, von: ABSENDER }),
+        },
+      }));
+      const rProd = await handlerProd(baueReq("/api/abrechnung/dokumente", {
+        methode: "POST",
+        body: { aktion: "versenden", mandantId: "m-wr11-closed", rechnungNummer: "RE-2026-1105" },
+      }));
+      expect(rProd.status).toBe(403);
+      expect((await rProd.json()).code).toBe("LIVE_GESPERRT");
+    } finally {
+      if (altNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = altNodeEnv;
+    }
+
+    expect(smtp.protokoll.verbindungen).toBe(0);
+    expect(smtp.protokoll.empfangeneBytes).toBe(0);
+  });
+
+  it("weist Header-Injection ab, bevor irgendeine SMTP-Verbindung entsteht", async () => {
+    const smtp = await merkeServer(await starteLoopbackSmtp());
+    const transport = smtpTransportErstellen({ host: smtp.host, port: smtp.port, von: ABSENDER });
+    const handler = erzeugeAbrechnungHandler(basisDeps(store, {
+      deps: { versandTestTransport: transport },
+    }));
+
+    await kundeUndArchivAnlegen(handler, {
+      mandantId: "m-wr11-inj",
+      kundeId: "k-wr11-inj",
+      kundenNummer: "KD-1106",
+      rechnungNummer: "RE-2026-1106",
+    });
+
+    const rBadBetreff = await handler(baueReq("/api/abrechnung/dokumente", {
+      methode: "POST",
+      body: {
+        aktion: "versenden",
+        mandantId: "m-wr11-inj",
+        rechnungNummer: "RE-2026-1106",
+        betreff: "Rechnung\r\nBcc: evil@example.com",
+      },
+    }));
+    expect(rBadBetreff.status).toBe(422);
+    expect((await rBadBetreff.json()).code).toBe("BETREFF_UNGUELTIG");
+
+    const rBadEmpf = await handler(baueReq("/api/abrechnung/dokumente", {
+      methode: "POST",
+      body: {
+        aktion: "versenden",
+        mandantId: "m-wr11-inj",
+        rechnungNummer: "RE-2026-1106",
+        empfaenger: "ok@example.com\r\nBcc: evil@example.com",
+      },
+    }));
+    expect(rBadEmpf.status).toBe(422);
+    expect((await rBadEmpf.json()).code).toBe("HEADER_INJECTION");
+
+    expect(() => mimeNachrichtBauen({
+      von: ABSENDER,
+      an: "ok@example.com\r\nBcc: evil@example.com",
+      betreff: "Test",
+    })).toThrow(/HEADER_UNGUELTIG/);
+
+    const rDirect = await transport({
+      an: EMPFAENGER,
+      betreff: "Test\r\nBcc: evil@example.com",
+      text: "Hallo",
+      anhaenge: [],
+    });
+    expect(rDirect).toMatchObject({ ok: false, klasse: "dauerhaft" });
+
+    expect(smtp.protokoll.verbindungen).toBe(0);
+    expect(smtp.protokoll.empfangeneBytes).toBe(0);
+  });
+
+  it("schützt versandstatus im QA-Raum und leakt niemals Umgebungswerte", async () => {
+    const mkBetrieb = (id) => ({
+      id,
+      name: `Betrieb ${id}`,
+      einheiten: [{ id: "e1" }],
+      dienstarten: [{ id: "F", kurz: "F", name: "Früh", start: "06:00", ende: "14:00" }],
+      personen: [{ id: "p1", vorname: "Test", nachname: "Person", rolle: "leitung", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] }],
+      abweichungen: {},
+      abwesenheiten: [],
+      nachrichten: [],
+      notrufe: [],
+      anfragen: [],
+      einstellungen: {},
+    });
+    await B.bestandSchreiben(store, "qa-wr11-a", { version: 9, mandanten: [mkBetrieb("m-qa-wr11-einzel"), mkBetrieb("m-qa-wr11-shared")] }, { durch: "Test" });
+    await B.bestandSchreiben(store, "qa-wr11-b", { version: 9, mandanten: [mkBetrieb("m-qa-wr11-fremd"), mkBetrieb("m-qa-wr11-shared")] }, { durch: "Test" });
+
+    const altQaModus = process.env.CENTRIC_QA_MODUS;
+    process.env.CENTRIC_QA_MODUS = "1";
+    try {
+      const qaHandler = erzeugeAbrechnungHandler(basisDeps(store, {
+        sitzung: { rolle: "betreiber", konto: "k-qa-wr11", zweifaktor: true, bestand: "qa-wr11-a" },
+      }));
+
+      const rEigen = await qaHandler(baueReq(
+        "/api/abrechnung/dokumente?ansicht=versandstatus&mandantId=m-qa-wr11-einzel&rechnungNummer=RE-1",
+      ));
+      expect(rEigen.status).toBe(200);
+      const jEigen = await rEigen.json();
+      expect(jEigen.daten.status).toMatchObject({ ok: true, gefunden: false, status: "ausstehend" });
+
+      const rShared = await qaHandler(baueReq(
+        "/api/abrechnung/dokumente?ansicht=versandstatus&mandantId=m-qa-wr11-shared&rechnungNummer=RE-1",
+      ));
+      expect(rShared.status).toBe(403);
+
+      const rFremd = await qaHandler(baueReq(
+        "/api/abrechnung/dokumente?ansicht=versandstatus&mandantId=m-qa-wr11-fremd&rechnungNummer=RE-1",
+      ));
+      expect(rFremd.status).toBe(403);
+    } finally {
+      if (altQaModus === undefined) delete process.env.CENTRIC_QA_MODUS;
+      else process.env.CENTRIC_QA_MODUS = altQaModus;
+    }
+
+    const konfig = versandKonfigVoraussetzungen({
+      CENTRIC_MAIL_WEG: "smtp",
+      CENTRIC_SMTP_HOST: "smtp.beispiel.invalid",
+      CENTRIC_SMTP_PASSWORT: "platzhalter-beispiel-nie-leaken",
+      RESEND_API_KEY: "re_platzhalter_beispiel_nie_leaken",
+    });
+    expect(konfig.mailwegKonfiguriert).toBe(false);
+    expect(konfig.konflikt).toBe(true);
+    expect(konfig.liveSchalterOffen).toBe(false);
+    const konfigJson = JSON.stringify(konfig);
+    expect(konfigJson).not.toContain("platzhalter-beispiel-nie-leaken");
+    expect(konfigJson).not.toContain("re_platzhalter_beispiel_nie_leaken");
+    expect(konfigJson).not.toContain("smtp.beispiel.invalid");
+  });
+
+  it("klassifiziert hängenden SMTP-Server sicher als temporaer (Timeout)", async () => {
+    const smtp = await merkeServer(await starteLoopbackSmtp({ stumm: true }));
+    const transport = smtpTransportErstellen({
+      host: smtp.host,
+      port: smtp.port,
+      von: ABSENDER,
+      timeoutMs: 120,
+    });
+    const r = await transport({
+      an: EMPFAENGER,
+      betreff: "Timeout-Test",
+      text: "Test",
+      anhaenge: [],
+    });
+    expect(r).toMatchObject({ ok: false, klasse: "temporaer", fehler: "SMTP_TIMEOUT" });
+  });
+});
