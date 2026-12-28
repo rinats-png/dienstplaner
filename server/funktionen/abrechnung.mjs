@@ -377,6 +377,40 @@ async function rumpfLesen(req, maxBytes) {
   return { daten };
 }
 
+const LIVE_BOOLEANS_LOWER = new Set(LIVE_BOOLEANS.map((k) => k.toLowerCase()));
+
+function istLiveWahrWert(wert) {
+  if (wert === true || wert === 1) return true;
+  if (typeof wert === "string") {
+    const norm = wert.trim().toLowerCase();
+    return norm === "true" || norm === "1";
+  }
+  return false;
+}
+
+function findeLiveSchalterRekursiv(wert, gesehen = new WeakSet()) {
+  if (wert === null || wert === undefined || typeof wert !== "object") return null;
+  if (gesehen.has(wert)) return null;
+  gesehen.add(wert);
+  if (Array.isArray(wert)) {
+    for (const el of wert) {
+      const treffer = findeLiveSchalterRekursiv(el, gesehen);
+      if (treffer) return treffer;
+    }
+    return null;
+  }
+  for (const [k, v] of Object.entries(wert)) {
+    if (LIVE_BOOLEANS_LOWER.has(k.toLowerCase()) && istLiveWahrWert(v)) {
+      return k;
+    }
+    if (v && typeof v === "object") {
+      const treffer = findeLiveSchalterRekursiv(v, gesehen);
+      if (treffer) return treffer;
+    }
+  }
+  return null;
+}
+
 function livePruefungFuerEingabe(daten, route) {
   if (daten.modus !== undefined && daten.modus !== null && daten.modus !== "") {
     if (typeof daten.modus !== "string") {
@@ -393,13 +427,12 @@ function livePruefungFuerEingabe(daten, route) {
       return { fehlerAntwort: fehler(400, "MODUS_UNGUELTIG", "Erlaubte Modi: vorschau, test, entwurf, simulation, trockenlauf, aus.") };
     }
   }
-  for (const feld of LIVE_BOOLEANS) {
-    if (daten[feld] === true) {
-      return {
-        liveGesperrt: true,
-        grund: `Außenwirkung (${feld}) ist durch harte Sperre geschlossen.`,
-      };
-    }
+  const liveFeld = findeLiveSchalterRekursiv(daten);
+  if (liveFeld) {
+    return {
+      liveGesperrt: true,
+      grund: `Außenwirkung (${liveFeld}) ist durch harte Sperre geschlossen.`,
+    };
   }
   if (daten.aktion !== undefined && daten.aktion !== null && daten.aktion !== "") {
     if (typeof daten.aktion !== "string") {
@@ -450,12 +483,17 @@ async function qaWertFiltern(wert, { store, qaRaum, qaMandanten, einzelRaumCache
   gesehen.add(wert);
   try {
     const erlaubtFuerObjekt = async (obj) => {
-      if (!istObjekt(obj) || obj.mandantId === undefined || obj.mandantId === null || obj.mandantId === "") {
+      if (!istObjekt(obj)) return true;
+      if (typeof obj.raum === "string" && obj.raum.trim() && obj.raum.trim() !== qaRaum) {
+        return false;
+      }
+      if (obj.mandantId === undefined || obj.mandantId === null || obj.mandantId === "") {
         return true;
       }
       const mid = String(obj.mandantId);
       if (!qaMandanten.has(mid)) return false;
-      if (!einzelRaumCache.has(mid) && brauchtEinzelRaumPruefung(kandidaten, qaRaum, mid)) {
+      const quelle = Array.isArray(kandidaten) && kandidaten.length ? kandidaten : [obj];
+      if (!einzelRaumCache.has(mid) && brauchtEinzelRaumPruefung(quelle, qaRaum, mid)) {
         const raeume = await raeumeMitMandant(store, mid);
         einzelRaumCache.set(mid, istEinzelRaum(store, raeume, qaRaum));
       }
@@ -596,17 +634,42 @@ export function erzeugeAbrechnungHandler(deps = {}) {
 
       if (methode === "GET") {
         const query = queryParameterSicher(url);
-        if (typeof query.modus === "string" && LIVE_MODI.has(query.modus.trim().toLowerCase())) {
-          await protokollFn("abrechnung", k, "gesperrt", `Live-Modus auf ${route.bereich} abgewiesen`).catch(() => {});
-          return fehler(
-            403,
-            "LIVE_GESPERRT",
-            "Live-Ausführung ist durch harte Sperren geschlossen.",
-            { sperren: sperrenStand() },
-          );
+        if (query.modus !== undefined && query.modus !== "") {
+          const modusNorm = query.modus.trim().toLowerCase();
+          if (LIVE_MODI.has(modusNorm)) {
+            await protokollFn("abrechnung", k, "gesperrt", `Live-Modus auf ${route.bereich} abgewiesen`).catch(() => {});
+            return fehler(
+              403,
+              "LIVE_GESPERRT",
+              "Live-Ausführung ist durch harte Sperren geschlossen.",
+              { sperren: sperrenStand() },
+            );
+          }
+          if (!ERLAUBTE_MODI.has(modusNorm)) {
+            return fehler(400, "MODUS_UNGUELTIG", "Erlaubte Modi: vorschau, test, entwurf, simulation, trockenlauf, aus.");
+          }
+        }
+        for (const [qk, qv] of Object.entries(query)) {
+          if (LIVE_BOOLEANS_LOWER.has(qk.toLowerCase()) && istLiveWahrWert(qv)) {
+            await protokollFn("abrechnung", k, "gesperrt", `Live-Schalter (${qk}) auf ${route.bereich} abgewiesen`).catch(() => {});
+            return fehler(
+              403,
+              "LIVE_GESPERRT",
+              `Außenwirkung (${qk}) ist durch harte Sperre geschlossen.`,
+              { sperren: sperrenStand() },
+            );
+          }
         }
 
         const qaMandanten = qaRaum ? await qaRaumMandanten(store, qaRaum) : null;
+        if (qaRaum && qaMandanten) {
+          if (typeof query.raum === "string" && query.raum.trim() && query.raum.trim() !== qaRaum) {
+            return fehler(403, "KEINE_BERECHTIGUNG", "Zugriff außerhalb des zugewiesenen QA-Raums ist gesperrt.");
+          }
+          if (typeof query.mandantId === "string" && query.mandantId.trim() && !qaMandanten.has(query.mandantId.trim())) {
+            return fehler(403, "KEINE_BERECHTIGUNG", "Zugriff außerhalb des zugewiesenen QA-Raums ist gesperrt.");
+          }
+        }
         const leseFn = depFunktionAufloesen(deps, route, "GET", null);
         if (!leseFn) {
           return fehler(

@@ -218,31 +218,48 @@ describe("WR-07 / W-R22 — Abrechnungs-API Sicherheit & Fail-Closed", () => {
   it("isoliert qaBetreiberRaum beim Lesen und sperrt Schreibzugriffe strikt mit 403 QA_RAUM_SCHREIBGESPERRT", async () => {
     const vorherQa = process.env.CENTRIC_QA_MODUS;
     process.env.CENTRIC_QA_MODUS = "1";
+    let leseAufrufe = 0;
     try {
       const hQa = erzeugeAbrechnungHandler(basisDeps({
         sitzung: { rolle: "betreiber", konto: "k-qa", zweifaktor: true, bestand: "qa-a" },
         deps: {
-          rechnungenLesenFn: async () => ({
-            ok: true,
-            daten: {
-              eintraege: [
-                { id: "r-a", mandantId: "m-qa-a", raum: "qa-a", betragEuro: 100 },
-                { id: "r-b", mandantId: "m-qa-b", raum: "qa-b", betragEuro: 999 },
-              ],
-            },
-          }),
+          rechnungenLesenFn: async () => {
+            leseAufrufe += 1;
+            return {
+              ok: true,
+              daten: {
+                eintraege: [
+                  { id: "r-a", mandantId: "m-qa-a", raum: "qa-a", betragEuro: 100 },
+                  { id: "r-b", mandantId: "m-qa-b", raum: "qa-b", betragEuro: 999 },
+                  { id: "r-only-raum-b", raum: "qa-b", betragEuro: 555 },
+                ],
+              },
+            };
+          },
           rechnungFn: async () => ({ ok: true, daten: { geschrieben: true } }),
           vertragFn: async () => ({ ok: true, daten: { mandantId: "m-qa-b", raum: "qa-b" } }),
+          angebotFn: async () => ({ ok: true, daten: { raum: "qa-b" } }),
         },
       }).deps);
 
+      // Query-Pre-Check weist fremden mandantId / raum vor Aufruf von leseFn ab
+      const rQueryMandant = await hQa(baueReq("/api/abrechnung/rechnungen?mandantId=m-qa-b"));
+      expect(rQueryMandant.status).toBe(403);
+      const rQueryRaum = await hQa(baueReq("/api/abrechnung/rechnungen?raum=qa-b"));
+      expect(rQueryRaum.status).toBe(403);
+      expect(leseAufrufe).toBe(0);
+
       const rGet = await hQa(baueReq("/api/abrechnung/rechnungen"));
       expect(rGet.status).toBe(200);
+      expect(leseAufrufe).toBe(1);
       const jGet = await rGet.json();
       expect(jGet.daten.eintraege).toEqual([{ id: "r-a", mandantId: "m-qa-a", raum: "qa-a", betragEuro: 100 }]);
 
       const rFremdObj = await hQa(baueReq("/api/abrechnung/vertraege"));
       expect(rFremdObj.status).toBe(403);
+
+      const rFremdRaumOnly = await hQa(baueReq("/api/abrechnung/angebote"));
+      expect(rFremdRaumOnly.status).toBe(403);
 
       const rPost = await hQa(baueReq("/api/abrechnung/rechnungen", {
         methode: "POST",
@@ -276,9 +293,13 @@ describe("WR-07 / W-R22 — Abrechnungs-API Sicherheit & Fail-Closed", () => {
       ["/api/abrechnung/rechnungslauf", { aktion: "auto_lauf" }],
       ["/api/abrechnung/dokumente", { aktion: "versenden" }],
       ["/api/abrechnung/dokumente", { emailSenden: true }],
+      ["/api/abrechnung/dokumente", { optionen: { emailSenden: true } }],
+      ["/api/abrechnung/dokumente", { optionen: { emailSenden: "true" } }],
       ["/api/abrechnung/mahnwesen", { aktion: "mahnung_versenden" }],
       ["/api/abrechnung/mahnwesen", { autoMahnung: true }],
+      ["/api/abrechnung/mahnwesen", { liste: [{ autoMahnung: "1" }] }],
       ["/api/abrechnung/rechnungen", { liveEinzug: true }],
+      ["/api/abrechnung/rechnungen", { liveEinzug: 1 }],
       ["/api/abrechnung/excel-import", { aktion: "uebernehmen" }],
       ["/api/abrechnung/excel-import", { aktion: "uebernehmen", vorschauId: "vor-1", vorschauBestaetigt: false }],
     ];
@@ -290,6 +311,14 @@ describe("WR-07 / W-R22 — Abrechnungs-API Sicherheit & Fail-Closed", () => {
     const rGetLive = await h(baueReq("/api/abrechnung/rechnungslauf?modus=Produktiv"));
     expect(rGetLive.status).toBe(403);
     expect((await rGetLive.json()).code).toBe("LIVE_GESPERRT");
+
+    const rGetLiveFlag = await h(baueReq("/api/abrechnung/rechnungslauf?live=true"));
+    expect(rGetLiveFlag.status).toBe(403);
+    expect((await rGetLiveFlag.json()).code).toBe("LIVE_GESPERRT");
+
+    const rGetModusBad = await h(baueReq("/api/abrechnung/rechnungslauf?modus=foo"));
+    expect(rGetModusBad.status).toBe(400);
+    expect((await rGetModusBad.json()).code).toBe("MODUS_UNGUELTIG");
     expect(aufgerufen).toBe(0);
   });
 
