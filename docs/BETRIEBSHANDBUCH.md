@@ -2013,3 +2013,44 @@ Die optionale Bankanbindung (`server/lib/bank/bank-konfig.mjs`) bleibt im Standa
 1. Alle Punkte aus `bankAnschlussVoraussetzungen()` bankseitig bestätigen lassen (Kontoeröffnung GRENKE Business Einzelunternehmen, Bundesbank Gläubiger-ID, EBICS-3.0-Freischaltung samt Host-URL/HostID/PartnerID/UserID, INI/HIA/H3K-Schlüsselinitialisierung inkl. Freigabebrief, VEU-Unterschriftsklasse, Datei-/Betragslimits, `camt.054`-Einzelauflösung von Sammelgutschriften, FinTS-Fallback-Bestätigung).
 2. Werte ausschließlich in der Server-`.env` (Rechte 600, nie im Repo) hinterlegen und zuerst mit `CENTRIC_BANK_MODUS=test` über `bankKonfigAusUmgebung()` prüfen.
 3. Vor einem Produktivbetrieb müssen alle vier harten Code-Sperren (`LIVE_ZAHLUNG_FREIGEGEBEN`, `SEPA_AUTO_EINZUG_ERLAUBT`, `BUCHUNG_AKTIV`, `SELBSTBUCHUNG_FREIGEGEBEN`) per eigenständiger Betreiberfreigabe und Code-Release bewusst geöffnet werden; Umgebungsvariablen allein reichen niemals aus.
+
+## 13. Track B: Rechnungsautomatisierung & Excel-V4-Ablösung (W-R01 bis W-R24)
+
+> **Abgrenzung:** Dieser Abschnitt beschreibt ausschließlich **Track B** (interne Betreiber-Abrechnung, Bankabgleich und Excel-V4-Ablösung, `W-R01` bis `W-R24`). Track B ist **strikt getrennt** vom 160-Funktionen-Register. Budget für freiwillige externe Prüfungen: dauerhaft **`0,00 €`**. Zurückgestellte Punkte `A1–A6` werden hier nicht wieder geöffnet oder angefordert.
+
+### 13.1 Endpunkte, 2FA-/Betreiberpflicht & Fail-Closed-Defaults
+
+Beide Endpunktgruppen akzeptieren ausschließlich `arbeitssitzungLesen` (keine Legacy-Sitzung), sperren `demo`, `support`, `nurSicherung`, `intelligence`, `platzhalter` sowie alle Nicht-Betreiberrollen (`401`/`403`), verlangen bei aktiver `betreiberPflicht()` eine 2FA-Sitzung auch lesend sowie auf **jedem schreibenden `POST`** einen frischen zweiten Faktor (`betreiberFaktorFrisch`), prüfen CSRF (`herkunftErlaubt`), Rate-Limit (`bremse`) und JSON-Tiefe und blockieren Schreibvorgänge in raumgebundenen QA-Sitzungen (`403 QA_RAUM_SCHREIBGESPERRT`). Details stehen in [RECHTEMATRIX.md](../RECHTEMATRIX.md).
+
+- **`/api/abrechnung/*`** (`server/funktionen/abrechnung.mjs`, 12 Endpunkte: `uebersicht`, `kunden`, `vertraege`, `angebote`, `rechnungen`, `rechnungslauf`, `dokumente`, `mahnwesen`, `korrekturen`, `ausnahmen`, `excel-import`, `export`): Mutationen serialisiert über `unterRaumsperre("@abrechnung", ...)`, RMW-Zugriffe auf `abrechnung:buchhaltung:zustand` zusätzlich über den gemeinsamen Sperrschlüssel `unterRaumsperre("@abrechnung-zustand", ...)`. Defaults: `JSON_MAX_BYTES = 64 KiB`, `EXCEL_IMPORT_MAX_BYTES = 1 MiB` (JSON-Rumpf), `DOWNLOAD_MAX_BYTES = 2 MiB`; erlaubte Modi ausschließlich `vorschau`, `test`, `entwurf`, `simulation`, `trockenlauf`, `aus` — Live-/Außenwirkungs-Aktionen antworten fail-closed mit `403 LIVE_GESPERRT`.
+- **`/api/bank-abgleich/*`** (`server/funktionen/bank-abgleich.mjs`, 5 Endpunkte: `uebersicht`, `status`, `import`, `lauf-vorbereiten`, `klaeren`): Serialisierung über `unterRaumsperre("@bank-abgleich", ...)` bzw. den gemeinsamen Sperrschlüssel `unterRaumsperre("@abrechnung-zustand", ...)` für Synchronisationen in `abrechnung:buchhaltung:zustand`. Importformate: `camt.052`, `camt.053`, `camt.054`, `pain.002`, `csv` (`JSON_MAX_BYTES = 64 KiB`, `XML_MAX_BYTES` / `CSV_MAX_BYTES = 512 KiB`, `IMPORT_JSON_MAX_BYTES = 768 KiB`). Ohne Parser fail-closed (`503 PARSER_NICHT_VERFUEGBAR`), Live-Übertragungen immer `403 LIVE_GESPERRT`; keine Klartext-IBANs, BICs oder Geheimnisse in Zustand, Logs oder Antworten.
+
+### 13.2 `excel-v4-import` (Vorschau, Persistenz, Dublettenschutz, TTL & Byte-Budget)
+
+Modul: `server/lib/abrechnung/excel-v4-import.mjs` hinter `POST /api/abrechnung/excel-import`.
+
+- **Vorschau (`aktion: "vorschau"`):** Abhängigkeitsfreier ZIP-/XLSX-Leser (`node:zlib` + `node:crypto`, nur `stored`/`deflate`, kein ZIP64, keine Verschlüsselung, Pfad-Traversal-Schutz) und linearer XML-Parser (fail-closed bei `<!DOCTYPE`, `<!ENTITY`, `<!ATTLIST`, Tieflimit `32`, Knotenzahl `500 000`). Auswertung der 15 Blätter (`V4_BLAETTER_15`) mit BE-02-Vorrang (`server/lib/preise.mjs`), SHA-256-`quelleHash` und Abgleich gegen `abrechnung:kunden:zustand` / `abrechnung:vertraege:zustand`; Ablage unter `abrechnung:excel-vorschauen`.
+- **Persistenz (`aktion: "uebernehmen"`):** Erfordert geprüfte `vorschauId`, `vorschauBestaetigt: true` und `modus: "test"` (`modus: "produktiv"` → `403 LIVE_GESPERRT`). Läuft serialisiert unter `unterRaumsperre("@abrechnung-excel-import")` mit Rollback via `snapshotZuruecksetzen` bei Speicherfehler (`503 EXCEL_IMPORT_SPEICHERFEHLER` / `EXCEL_IMPORT_ROLLBACK_FEHLER`). Gespeicherte Einträge werden mit `importQuelle: "excel-v4"` und `istTestimport: true` markiert.
+- **Dublettenschutz & Idempotenz:** Prüfung gegen Bestand und innerhalb des Batches anhand `mandantId`, `kundenNummer`, `name_plz`, `vertragId` und `angebotId`; widersprüchliche `mandantId`-Verknüpfungen brechen fail-closed mit `422 EXCEL_REFERENZ_UNGUELTIG` ab. Wiederholter Aufruf für eine bereits übernommene Vorschau (`uebernommen === true`) liefert idempotent `ausgefuehrt: false`, `bereitsUebernommen: true`.
+- **Byte-Budget & Aufbewahrung/TTL:** HTTP-Routenlimit `EXCEL_IMPORT_MAX_BYTES = 1 MiB` JSON-Rumpf (Client-seitiges Rohdatei-Limit `.xlsx` max. `740 KiB` wegen Base64-Overhead; Bibliotheksgrenzen: `MAX_XLSX_BYTES = 16 MiB`, `MAX_ZIP_ENTRIES = 256`, `MAX_ENTRY_DECOMPRESSED_BYTES = 16 MiB`, `MAX_TOTAL_DECOMPRESSED_BYTES = 64 MiB`, `MAX_COMPRESSION_RATIO = 100`). Für `abrechnung:excel-vorschauen` gelten `MAX_IMPORT_VORSCHAUEN = 20`, eine Ablauf-TTL `IMPORT_VORSCHAU_TTL_MS = 24 h` sowie ein Serialisierungs-Byte-Budget `IMPORT_VORSCHAU_MAX_BYTES = 400 KiB` (abgelaufene bzw. älteste Einträge werden verdrängt). Davon getrennt gilt im Rechnungslauf-Scheduler (`server/lib/abrechnung/rechnungslauf-planer.mjs`) die Lease-TTL `RECHNUNGSLAUF_LEASE_TTL_MS = 10 Minuten` (`Europe/Berlin`, max. `12` Nachholmonate).
+
+### 13.3 Harte Compile-Time-Schutzschalter (nicht über `.env` schaltbar)
+
+Diese 7 Konstanten sind bewusst **nicht** als `CENTRIC_*`-Laufzeitvariablen in `variablen` von `docs/acc45/RELEASE-SCHALTER.json` geführt, sondern getrennt unter dem Top-Level-Schlüssel `kommerzielle_quelltext_sperren` dokumentiert. Eine Öffnung ist ausschließlich per eigenständigem Code-Release nach persönlicher Betreiberfreigabe zulässig.
+
+| Konstante | Wert | Quelle(n) |
+|---|---|---|
+| `AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN` | `false` | `server/funktionen/abrechnung.mjs`, `server/lib/abrechnung/abrechnung-modell.mjs`, `server/lib/abrechnung/rechnung-erstellung.mjs`, `server/lib/abrechnung/rechnungslauf-planer.mjs` |
+| `AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN` | `false` | `server/funktionen/abrechnung.mjs`, `server/lib/abrechnung/abrechnung-modell.mjs`, `server/lib/abrechnung/rechnung-versand-archiv.mjs` |
+| `AUTO_MAHNUNG_LIVE_FREIGEGEBEN` | `false` | `server/funktionen/abrechnung.mjs`, `server/lib/abrechnung/abrechnung-modell.mjs`, `server/lib/abrechnung/korrektur-mahnwesen.mjs` |
+| `LIVE_ZAHLUNG_FREIGEGEBEN` | `false` | `server/lib/zahlungsadapter.mjs` |
+| `SEPA_AUTO_EINZUG_ERLAUBT` | `false` | `server/lib/sepa-mandat.mjs` |
+| `BUCHUNG_AKTIV` | `false` | `server/lib/zahlungsadapter.mjs` |
+| `SELBSTBUCHUNG_FREIGEGEBEN` | `false` | `server/lib/selbstbuchung.mjs` |
+
+### 13.4 Externe/bankseitige Voraussetzungen & Übergangsbetrieb
+
+- **`BE-01` GRENKE Business (unbestätigt):** `GRENKE_BANK_PROFIL` (`server/lib/bank/grenke-profil.mjs`, Profil `grenke_business`) führt `unbestaetigt: true` und `liveZulaessig: false`. Alle 8 bankseitigen Voraussetzungen aus Abschnitt `12.8` stehen weiter aus.
+- **E-Mail-Versand (SMTP / Resend):** `versandKonfigVoraussetzungen()` (`server/lib/abrechnung/rechnung-versand-archiv.mjs`) prüft alternativ SMTP (`CENTRIC_MAIL_WEG=smtp`, `CENTRIC_SMTP_HOST`, `CENTRIC_SMTP_BENUTZER`, `CENTRIC_SMTP_PASSWORT`, `CENTRIC_SMTP_ABSENDER`) oder Resend (`RESEND_API_KEY`, `CENTRIC_ABSENDER` mit verifizierter Domain) gemäß `server/lib/post.mjs` / `server/lib/post-smtp.mjs`. Ohne konfigurierten Versandweg und ohne `AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN=true` erfolgt kein Versand (fail-closed). Für Alarmierungsmails bleibt Resend unzulässig (siehe [BETRIEB-ALARMIERUNG.md](BETRIEB-ALARMIERUNG.md)).
+- **XRechnung 3.0 / KoSIT:** `server/lib/abrechnung/rechnung-pdf-erechnung.mjs` erzeugt UBL-XML mit Customization-ID `urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0`. Im Code ist verbindlich der Hinweis „Technisch vorbereitet — keine externe Zertifizierungs-/Validierungsbehauptung“ hinterlegt; eine externe KoSIT-Validator-Abnahme liegt nicht vor.
+- **Produktivbetrieb / Übergangslösung:** Für den laufenden produktiven Betrieb bleibt die bisherige Excel-Verwaltung bis zur persönlichen Betreiberfreigabe und bewussten Öffnung der oben genannten Quelltext-Sperren ausdrücklich als **Übergangslösung** markiert.

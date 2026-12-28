@@ -151,17 +151,100 @@ function euroText(wert) {
   return euroFormat(Number.isFinite(n) ? n : 0);
 }
 
+const RECHNUNG_STATUS_LABEL = {
+  offen: "offen",
+  ueberfaellig: "überfällig",
+  teilbezahlt: "teilbezahlt",
+  bezahlt: "bezahlt",
+  storniert: "storniert",
+  erstattet: "erstattet",
+  mahnstopp: "Mahnstopp",
+  in_klaerung: "in Klärung",
+};
+
+const MAHNSTOPP_GRUND_MIN_ZEICHEN = 3;
+
+function rechnungStatusLabel(r) {
+  if (!r || typeof r !== "object") return "";
+  const roh = typeof r.status === "string" ? r.status.trim().toLowerCase() : "";
+  if (roh && RECHNUNG_STATUS_LABEL[roh]) return RECHNUNG_STATUS_LABEL[roh];
+  if (roh) return roh;
+  const offen = zahlOderNull(r.offenEuro);
+  if (offen !== null) return offen <= 0 ? "bezahlt" : "offen";
+  return "";
+}
+
+function rechnungAuswahlNormalisieren(eintrag) {
+  if (!eintrag || typeof eintrag !== "object") return null;
+  const id = String(eintrag.rechnungId || eintrag.id || "").trim();
+  if (!id) return null;
+  const offenEuroDirekt = zahlOderNull(eintrag.offenEuro);
+  const offenerSaldoCent = zahlOderNull(eintrag.offenerSaldoCent);
+  const offenEuro = offenEuroDirekt !== null
+    ? offenEuroDirekt
+    : (offenerSaldoCent !== null ? offenerSaldoCent / 100 : undefined);
+  const bruttoEuroDirekt = zahlOderNull(eintrag.bruttoEuro);
+  const bruttoCentRoh = zahlOderNull(eintrag.effektivesBruttoCent ?? eintrag.ursprungBruttoCent ?? eintrag.bruttoCent);
+  const bruttoEuro = bruttoEuroDirekt !== null
+    ? bruttoEuroDirekt
+    : (bruttoCentRoh !== null ? bruttoCentRoh / 100 : undefined);
+  const ustSatzProzent = zahlOderNull(eintrag.ustSatzProzent ?? eintrag.ustSatz ?? eintrag.mwstSatz ?? eintrag.steuersatz);
+  const statusRoh = typeof eintrag.status === "string" && eintrag.status.trim()
+    ? eintrag.status.trim().toLowerCase()
+    : (eintrag.hatVollstorno === true
+      ? "storniert"
+      : (offenEuro !== undefined ? (offenEuro <= 0 ? "bezahlt" : "offen") : null));
+  return {
+    ...eintrag,
+    id,
+    rechnungsNummer: eintrag.rechnungsNummer || id,
+    ...(offenEuro !== undefined ? { offenEuro } : {}),
+    ...(bruttoEuro !== undefined ? { bruttoEuro } : {}),
+    ...(statusRoh ? { status: statusRoh } : {}),
+    ...(ustSatzProzent !== null ? { ustSatzProzent } : {}),
+  };
+}
+
+function auswahlZusammenfuehren(primaerListe, offenePosten) {
+  const primaer = Array.isArray(primaerListe)
+    ? primaerListe.map(rechnungAuswahlNormalisieren).filter(Boolean)
+    : [];
+  const sekund = Array.isArray(offenePosten)
+    ? offenePosten.map(rechnungAuswahlNormalisieren).filter(Boolean)
+    : [];
+  const ergebnis = [];
+  const gesehen = new Set();
+  for (const eintrag of [...primaer, ...sekund]) {
+    if (gesehen.has(eintrag.id)) continue;
+    gesehen.add(eintrag.id);
+    ergebnis.push(eintrag);
+  }
+  return ergebnis;
+}
+
 export function postenAusApiNormalisieren(payload, sperren) {
   if (!payload || typeof payload !== "object") return standardDaten();
   const stichtag = typeof payload.stichtag === "string" ? payload.stichtag : null;
   if (Array.isArray(payload.offenePosten)) {
+    const offenePosten = payload.offenePosten.map((op) => {
+      if (!op || typeof op !== "object") return op;
+      return {
+        ...op,
+        mahnstopp: op.mahnstopp === true || op.stoppGrund === "mahnstopp",
+        ...(typeof op.mahnstoppGrund === "string" && op.mahnstoppGrund.trim()
+          ? { mahnstoppGrund: op.mahnstoppGrund.trim() }
+          : {}),
+      };
+    });
+    const auswahlQuelle = Array.isArray(payload.rechnungenAuswahl) && payload.rechnungenAuswahl.length > 0
+      ? payload.rechnungenAuswahl
+      : (Array.isArray(payload.alleRechnungen) && payload.alleRechnungen.length > 0 ? payload.alleRechnungen : []);
     return {
       ...payload,
       stichtag,
       alterung: alterungAusApiNormalisieren(payload.alterung),
-      rechnungenAuswahl: Array.isArray(payload.rechnungenAuswahl) && payload.rechnungenAuswahl.length > 0
-        ? payload.rechnungenAuswahl
-        : payload.offenePosten,
+      offenePosten,
+      rechnungenAuswahl: auswahlZusammenfuehren(auswahlQuelle, offenePosten),
     };
   }
   const posten = Array.isArray(payload.posten) ? payload.posten : [];
@@ -178,18 +261,23 @@ export function postenAusApiNormalisieren(payload, sperren) {
       offenEuro: Number.isFinite(Number(p.offenerSaldoCent)) ? Number(p.offenerSaldoCent) / 100 : 0,
       mahnstufe: p.naechsteMahnstufe && p.naechsteMahnstufe.schluessel ? p.naechsteMahnstufe.schluessel : "keine",
       mahngebuehrEuro: Number.isFinite(Number(p.mahngebuehrCent)) ? Number(p.mahngebuehrCent) / 100 : 0,
+      mahnstopp: p.mahnstopp === true || p.stoppGrund === "mahnstopp",
+      mahnstoppGrund: typeof p.mahnstoppGrund === "string" && p.mahnstoppGrund.trim() ? p.mahnstoppGrund.trim() : null,
+      inKlaerung: p.inKlaerung === true || p.stoppGrund === "in_klaerung",
+      status: typeof p.status === "string" && p.status.trim() ? p.status.trim() : "offen",
       ...(ustSatzProzent !== null ? { ustSatzProzent } : {}),
       ...(ursprungNettoCent !== null && Number.isSafeInteger(ursprungNettoCent) ? { ursprungNettoCent } : {}),
       ...(ursprungBruttoCent !== null && Number.isSafeInteger(ursprungBruttoCent) ? { ursprungBruttoCent } : {}),
     };
   });
+  const auswahlQuelle = Array.isArray(payload.rechnungenAuswahl) && payload.rechnungenAuswahl.length > 0
+    ? payload.rechnungenAuswahl
+    : (Array.isArray(payload.alleRechnungen) && payload.alleRechnungen.length > 0 ? payload.alleRechnungen : []);
   return {
     stichtag,
     alterung: alterungAusApiNormalisieren(payload.alterung),
     offenePosten,
-    rechnungenAuswahl: Array.isArray(payload.rechnungenAuswahl) && payload.rechnungenAuswahl.length > 0
-      ? payload.rechnungenAuswahl
-      : offenePosten,
+    rechnungenAuswahl: auswahlZusammenfuehren(auswahlQuelle, offenePosten),
     schalter: { ...ABRECHNUNG_SCHALTER_STANDARD, ...(sperren && typeof sperren === "object" ? sperren : {}) },
   };
 }
@@ -241,6 +329,7 @@ export function OffenePostenExportPanel({
   const [korrekturUstSatz, setKorrekturUstSatz] = useState("");
   const [korrekturGrund, setKorrekturGrund] = useState("");
   const [zweifaktorCode, setZweifaktorCode] = useState("");
+  const [mahnstoppGruende, setMahnstoppGruende] = useState({});
 
   const [exportJahr, setExportJahr] = useState(() => exportJahrStandard(initialDaten));
   const [exportMonat, setExportMonat] = useState("");
@@ -270,6 +359,7 @@ export function OffenePostenExportPanel({
       setLadeStatus("geladen");
     } catch (e) {
       setLadeStatus("fehler");
+      setMeldung(null);
       setFehler(e.message || "Offene Posten konnten nicht geladen werden.");
     }
   }, [basisPfad, istDemo, hatInitialDaten]);
@@ -277,6 +367,52 @@ export function OffenePostenExportPanel({
   useEffect(() => {
     if (!istDemo && !hatInitialDaten && (zeigeOp || zeigeEinstellungen)) laden();
   }, [istDemo, hatInitialDaten, zeigeOp, zeigeEinstellungen, laden]);
+
+  const mahnstoppUmschalten = async (rechnungId, aktion) => {
+    if (istDemo || laeuft) return;
+    if (aktion !== "mahnstopp" && aktion !== "mahnstopp_aufheben") return;
+    const grund = String(mahnstoppGruende[rechnungId] || "").trim();
+    if (grund.length < MAHNSTOPP_GRUND_MIN_ZEICHEN) {
+      setFehler(`Bitte eine Mahnstopp-Begründung mit mindestens ${MAHNSTOPP_GRUND_MIN_ZEICHEN} Zeichen angeben.`);
+      return;
+    }
+    setLaeuft(true);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const res = await fetch(`${basisPfad}/mahnwesen`, {
+        method: "POST",
+        headers: sitzungsKopf(headersRef.current),
+        credentials: "same-origin",
+        body: JSON.stringify({
+          aktion,
+          rechnungId,
+          grund,
+          zweifaktorCode: zweifaktorCode.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        throw new Error((json && json.fehler) || "Mahnstopp konnte nicht aktualisiert werden.");
+      }
+      setZweifaktorCode("");
+      setMahnstoppGruende((alt) => {
+        const neu = { ...alt };
+        delete neu[rechnungId];
+        return neu;
+      });
+      setMeldung(
+        aktion === "mahnstopp"
+          ? `Mahnstopp für Rechnung ${rechnungId} gesetzt.`
+          : `Mahnstopp für Rechnung ${rechnungId} aufgehoben.`,
+      );
+      await laden();
+    } catch (e) {
+      setFehler(e.message || "Mahnstopp konnte nicht aktualisiert werden.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
 
   const korrekturSpeichern = async (ev) => {
     ev.preventDefault();
@@ -477,7 +613,12 @@ export function OffenePostenExportPanel({
 
             <div className="c15-abr-aktionen">
               <Pill tone="neutral">Standard-Mahngebühr: 0,00 €</Pill>
-              <Btn type="button" size="sm" kind="quiet" disabled>
+              <Btn
+                type="button"
+                size="sm"
+                kind="quiet"
+                disabled={ABRECHNUNG_SCHALTER_STANDARD.AUTO_MAHNUNG_LIVE_FREIGEGEBEN !== true}
+              >
                 Live-Mahnversand gesperrt
               </Btn>
             </div>
@@ -485,26 +626,71 @@ export function OffenePostenExportPanel({
               Mahnstufen entstehen ausschließlich als Entwurf. Standard-Mahngebühr ist 0,00 € (keine automatische Gebührenfestsetzung).
             </p>
 
+            {!istDemo && offenePosten.length > 0 && (
+              <div className="c15-abr-form-reihe">
+                <Field label="2FA-Code (Mahnstopp)">
+                  <Inp
+                    {...CODEFELD}
+                    value={zweifaktorCode}
+                    maxLength={16}
+                    placeholder="6-stelliger Code"
+                    onChange={(e) => setZweifaktorCode(e.target.value)}
+                  />
+                </Field>
+              </div>
+            )}
+
             {offenePosten.length === 0 ? (
               <p className="c15-abr-hinweis">Keine offenen Posten vorhanden.</p>
             ) : (
               <div className="c15-abr-liste">
-                {offenePosten.map((op) => (
-                  <div key={op.id} className="c15-abr-zeile">
-                    <div className="c15-abr-zeile-info">
-                      <strong>{`${op.rechnungsNummer || op.id} · ${op.kunde || "—"}`}</strong>
-                      <span className="c15-abr-zeile-meta">
-                        {`Fällig: ${op.faelligAm || "—"} · ${op.ueberfaelligTage || 0} Tage überfällig · Gebühr: ${euroText(op.mahngebuehrEuro ?? 0)}`}
-                      </span>
+                {offenePosten.map((op) => {
+                  const istMahnstopp = op.mahnstopp === true;
+                  return (
+                    <div key={op.id} className="c15-abr-zeile">
+                      <div className="c15-abr-zeile-info">
+                        <strong>{`${op.rechnungsNummer || op.id} · ${op.kunde || "—"}`}</strong>
+                        <span className="c15-abr-zeile-meta">
+                          {`Fällig: ${op.faelligAm || "—"} · ${op.ueberfaelligTage || 0} Tage überfällig · Gebühr: ${euroText(op.mahngebuehrEuro ?? 0)}`}
+                        </span>
+                        {istMahnstopp && op.mahnstoppGrund && (
+                          <span className="c15-abr-zeile-meta">{`Mahnstopp-Grund: ${op.mahnstoppGrund}`}</span>
+                        )}
+                      </div>
+                      <div className="c15-abr-aktionen">
+                        {istMahnstopp && <Pill tone="warn">Mahnstopp aktiv</Pill>}
+                        <Pill tone={op.mahnstufe && op.mahnstufe !== "keine" ? "warn" : "neutral"}>
+                          {MAHN_LABEL[op.mahnstufe] || op.mahnstufe || "Keine Mahnung"}
+                        </Pill>
+                        <span className="c15-abr-betrag">{euroText(op.offenEuro)}</span>
+                      </div>
+                      <div className="c15-abr-zeile-steuer">
+                        <Field label={`Begründung Mahnstopp (${op.rechnungsNummer || op.id})`}>
+                          <Inp
+                            type="text"
+                            maxLength={500}
+                            value={mahnstoppGruende[op.id] || ""}
+                            disabled={istDemo}
+                            placeholder="z. B. Kundenrückfrage offen"
+                            onChange={(e) => {
+                              const wert = e.target.value;
+                              setMahnstoppGruende((alt) => ({ ...alt, [op.id]: wert }));
+                            }}
+                          />
+                        </Field>
+                        <Btn
+                          type="button"
+                          size="sm"
+                          kind="quiet"
+                          disabled={istDemo || laeuft || !op.id}
+                          onClick={() => mahnstoppUmschalten(op.id, istMahnstopp ? "mahnstopp_aufheben" : "mahnstopp")}
+                        >
+                          {istMahnstopp ? "Mahnstopp aufheben" : "Mahnstopp setzen"}
+                        </Btn>
+                      </div>
                     </div>
-                    <div className="c15-abr-aktionen">
-                      <Pill tone={op.mahnstufe && op.mahnstufe !== "keine" ? "warn" : "neutral"}>
-                        {MAHN_LABEL[op.mahnstufe] || op.mahnstufe || "Keine Mahnung"}
-                      </Pill>
-                      <span className="c15-abr-betrag">{euroText(op.offenEuro)}</span>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
@@ -529,11 +715,17 @@ export function OffenePostenExportPanel({
                     onChange={(e) => setKorrekturRechnungId(e.target.value)}
                   >
                     <option value="">Bitte Rechnung wählen</option>
-                    {auswahl.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {`${r.rechnungsNummer || r.id} (${euroText(r.offenEuro ?? r.bruttoEuro)})`}
-                      </option>
-                    ))}
+                    {auswahl.map((r) => {
+                      const betrag = r.offenEuro !== undefined && r.offenEuro !== null && Number(r.offenEuro) > 0
+                        ? r.offenEuro
+                        : (r.bruttoEuro ?? r.offenEuro);
+                      const statusText = rechnungStatusLabel(r);
+                      return (
+                        <option key={r.id} value={r.id}>
+                          {`${r.rechnungsNummer || r.id} (${euroText(betrag)}${statusText ? ` · ${statusText}` : ""})`}
+                        </option>
+                      );
+                    })}
                   </Sel>
                 </Field>
                 {korrekturArt !== "storno" && (

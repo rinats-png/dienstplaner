@@ -260,8 +260,15 @@ export function RechnungslaufArchivPanel({
   const [laeuft, setLaeuft] = useState(false);
 
   const [laufMonat, setLaufMonat] = useState(standardMonat || "");
+  const [laufMonatManuell, setLaufMonatManuell] = useState(false);
   const [abrechnungstag, setAbrechnungstag] = useState("1");
   const [zweifaktorCode, setZweifaktorCode] = useState("");
+
+  useEffect(() => {
+    if (!laufMonatManuell) {
+      setLaufMonat(standardMonat || "");
+    }
+  }, [standardMonat, laufMonatManuell]);
 
   const [filterMandant, setFilterMandant] = useState(mandantId || "");
   const [filterKunde, setFilterKunde] = useState("");
@@ -796,7 +803,10 @@ export function RechnungslaufArchivPanel({
                     type="month"
                     value={laufMonat}
                     disabled={istDemo}
-                    onChange={(e) => setLaufMonat(e.target.value)}
+                    onChange={(e) => {
+                      setLaufMonatManuell(true);
+                      setLaufMonat(e.target.value);
+                    }}
                   />
                 </Field>
                 <Field label="Abrechnungstag (1–28)">

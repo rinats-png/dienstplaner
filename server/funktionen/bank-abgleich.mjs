@@ -52,11 +52,22 @@ import {
   rCodeNormalisieren,
 } from "../lib/bank/bank-abgleich.mjs";
 import { csvKontoauszugParsen } from "../lib/bank/csv-kontoauszug-leser.mjs";
+import { rechnungSaldoBerechnen } from "../lib/abrechnung/korrektur-mahnwesen.mjs";
+import { ABRECHNUNG_ZUSTAND_SPERRE } from "./abrechnung.mjs";
 
 export const BANK_ABGLEICH_SCHLUESSEL = "bank:abgleich:zustand";
 export const BANK_ABGLEICH_SPERRE = "@bank-abgleich";
-export const ABRECHNUNG_SYNC_SPERRE = "@abrechnung-sync";
+export const ABRECHNUNG_SYNC_SPERRE = ABRECHNUNG_ZUSTAND_SPERRE;
 export const BANK_ABGLEICH_VERSION = 1;
+
+class StoreBeschaedigtFehler extends Error {
+  constructor(message, code = "STORE_BESCHAEDIGT") {
+    super(message || "Buchhaltungszustand ist beschädigt (fail-closed).");
+    this.name = "StoreBeschaedigtFehler";
+    this.code = code;
+    this.status = 503;
+  }
+}
 
 export const BANK_ABGLEICH_PFADE = Object.freeze([
   "/api/bank-abgleich/uebersicht",
@@ -986,7 +997,7 @@ function uebersichtAuswerten(rechnungen, bankDepot, heuteTag, abrZustand = null)
   const ausstehend = bankDepot.einzuege.filter((e) => e.status === "ausstehend" || e.status === "vorgemerkt");
 
   const zuordnungsZiele = rechnungen
-    .filter((r) => istObjekt(r) && r.id && r.status !== "storniert")
+    .filter((r) => istObjekt(r) && r.id && r.status !== "storniert" && r.status !== "entwurf" && r.istEntwurf !== true)
     .slice(0, LISTE_AUSGABE_MAX)
     .map((r) => ({
       id: String(r.id),
@@ -1207,6 +1218,91 @@ function zeitAusDeps(deps) {
   return jetztIsoStandard();
 }
 
+function abrechnungRechnungZuBankShape(r, abrZustand, stichtag, legacy = null) {
+  const saldo = rechnungSaldoBerechnen(abrZustand, r.id, { stichtag });
+  let status = "offen";
+  if (saldo.status === "storniert") status = "storniert";
+  else if (saldo.status === "bezahlt" || saldo.status === "erstattet") status = "bezahlt";
+  else if (saldo.status === "ruecklastschrift" || r.ruecklastschriftOffen === true) status = "ruecklastschrift";
+  else if (r.istEntwurf === true || saldo.status === "entwurf") status = "entwurf";
+  else if (saldo.tageUeberfaellig > 0) status = "ueberfaellig";
+
+  const mandantKey = String(r.mandantId || "").trim();
+  const legacyPassend = legacy && String(legacy.mandantId || "").trim() === mandantKey ? legacy : null;
+  const datum = datumKurz(r.ausgestelltAm);
+  const rechnungsNummer = rechnungsNummerSicher(r.rechnungsNummer, r.id);
+  const raum = typeof r.raum === "string" && r.raum.trim()
+    ? r.raum.trim()
+    : (legacyPassend && typeof legacyPassend.raum === "string" && legacyPassend.raum.trim() ? legacyPassend.raum.trim() : "");
+  return {
+    id: String(r.id),
+    rechnungsNummer,
+    mandantId: String(r.mandantId || (legacyPassend && legacyPassend.mandantId) || ""),
+    mandantName: textBereinigen(
+      String(r.mandantName || r.mandant || (legacyPassend && legacyPassend.mandantName) || r.mandantId || "Unbekannt"),
+      160,
+    ) || "Unbekannt",
+    ...(raum ? { raum } : {}),
+    abrechnungsMonat: monatGueltig(r.abrechnungsMonat) ? r.abrechnungsMonat : datum.slice(0, 7),
+    datum,
+    faelligAm: datumKurz(r.faelligAm),
+    status,
+    bruttoEuro: runde2(Number(r.bruttoCent || 0) / 100),
+    mahnstatus: r.mahnstopp === true
+      ? "mahnstopp"
+      : ((legacyPassend && typeof legacyPassend.mahnstatus === "string" && legacyPassend.mahnstatus) ? legacyPassend.mahnstatus : "keine"),
+    mahnstopp: r.mahnstopp === true,
+    mahnstoppGrund: textBereinigen(String(r.mahnstoppGrund || ""), 240) || null,
+    istTestrechnung: r.istTestrechnung === true,
+    anbieter: legacyPassend && typeof legacyPassend.anbieter === "string" && legacyPassend.anbieter ? legacyPassend.anbieter : "rechnung",
+    letzteRuecklastschrift: legacyPassend && istObjekt(legacyPassend.letzteRuecklastschrift) ? legacyPassend.letzteRuecklastschrift : null,
+    quelle: ABRECHNUNG_ZUSTAND_KEY,
+  };
+}
+
+async function standardRechnungenLesen(store, stichtagRoh) {
+  const stichtag = datumKurz(stichtagRoh) || jetztIsoStandard().slice(0, 10);
+  const zahlung = await zahlungLesen(store);
+  const legacyListe = Array.isArray(zahlung && zahlung.rechnungen) ? zahlung.rechnungen.filter(istObjekt) : [];
+  const abrErg = await abrechnungStoreVorabPruefen(store);
+  if (!abrErg.ok) {
+    throw new StoreBeschaedigtFehler(abrErg.fehler, abrErg.code || "STORE_BESCHAEDIGT");
+  }
+  if (!abrErg.vorhanden || !istObjekt(abrErg.zustand) || !Array.isArray(abrErg.zustand.rechnungen)) {
+    return legacyListe;
+  }
+
+  const mandantSchluessel = (mandantId, wert) => `${String(mandantId || "").trim()}\0${String(wert)}`;
+  const legacyNachId = new Map();
+  const legacyNachNummer = new Map();
+  for (const l of legacyListe) {
+    if (l.id) legacyNachId.set(mandantSchluessel(l.mandantId, l.id), l);
+    if (l.rechnungsNummer) legacyNachNummer.set(mandantSchluessel(l.mandantId, l.rechnungsNummer), l);
+  }
+
+  const zusammengefuehrt = [];
+  const gesehenIds = new Set();
+  const gesehenNummern = new Set();
+  for (const r of abrErg.zustand.rechnungen) {
+    if (!istObjekt(r) || !r.id) continue;
+    const id = String(r.id);
+    const nr = rechnungsNummerSicher(r.rechnungsNummer, id);
+    const idKey = mandantSchluessel(r.mandantId, id);
+    const nrKey = nr ? mandantSchluessel(r.mandantId, nr) : "";
+    const legacy = legacyNachId.get(idKey) || (nrKey ? legacyNachNummer.get(nrKey) : null) || null;
+    zusammengefuehrt.push(abrechnungRechnungZuBankShape(r, abrErg.zustand, stichtag, legacy));
+    gesehenIds.add(idKey);
+    if (nrKey) gesehenNummern.add(nrKey);
+  }
+  for (const l of legacyListe) {
+    const idKey = l.id ? mandantSchluessel(l.mandantId, l.id) : "";
+    const nrKey = l.rechnungsNummer ? mandantSchluessel(l.mandantId, l.rechnungsNummer) : "";
+    if ((idKey && gesehenIds.has(idKey)) || (nrKey && gesehenNummern.has(nrKey))) continue;
+    zusammengefuehrt.push(l);
+  }
+  return zusammengefuehrt;
+}
+
 export function erzeugeBankAbgleichHandler(deps = {}) {
   const sitzungLesenFn = typeof deps.sitzungLesenFn === "function" ? deps.sitzungLesenFn : arbeitssitzungLesen;
   const sitzungBeendenFn = typeof deps.sitzungBeendenFn === "function" ? deps.sitzungBeendenFn : sitzungBeenden;
@@ -1222,7 +1318,7 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
   const erzwingeSync = deps.syncAbrechnung === true;
   const rechnungenLesenFn = typeof deps.rechnungenLesenFn === "function"
     ? deps.rechnungenLesenFn
-    : async (store) => (await zahlungLesen(store)).rechnungen;
+    : async (store) => standardRechnungenLesen(store, zeitAusDeps(deps).slice(0, 10));
 
   async function frischerFaktor({ store, k, sitzung, code }) {
     const faktor = await faktorPruefFn({ store, k, sitzung, code });
@@ -1260,7 +1356,7 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
       const sitzungErg = await sitzungLesenFn(req, { store });
       const s = sitzungErg && sitzungErg.sitzung;
       if (!s) return fehler(401, "NICHT_ANGEMELDET", "Nicht angemeldet.");
-      if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
+      if (s.demo === true || s.support === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
         return fehler(403, "KEINE_BERECHTIGUNG", "Keine Berechtigung.");
       }
       if (s.rolle !== "betreiber") {
@@ -1306,15 +1402,15 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
       }
 
       if (pfad === "/api/bank-abgleich/uebersicht") {
-        const [rechnungenRoh, depotRoh, abrVorab] = await Promise.all([
-          rechnungenLesenFn(store),
-          qaRaum ? Promise.resolve(leeresBankDepot()) : bankAbgleichLesen(store),
-          qaRaum ? Promise.resolve({ ok: true, vorhanden: false, zustand: null }) : abrechnungStoreVorabPruefen(store),
-        ]);
+        const abrVorab = await abrechnungStoreVorabPruefen(store);
         if (!abrVorab.ok) {
           return fehler(503, abrVorab.code || "STORE_BESCHAEDIGT", abrVorab.fehler || "Buchhaltungszustand ist beschädigt (fail-closed).");
         }
-        const abrRoh = abrVorab.vorhanden ? abrVorab.zustand : null;
+        const [rechnungenRoh, depotRoh] = await Promise.all([
+          rechnungenLesenFn(store),
+          qaRaum ? Promise.resolve(leeresBankDepot()) : bankAbgleichLesen(store),
+        ]);
+        const abrRoh = (!qaRaum && abrVorab.vorhanden) ? abrVorab.zustand : null;
         let sichereRechnungen = Array.isArray(rechnungenRoh) ? rechnungenRoh : [];
         if (qaRaum) {
           const qaMandanten = await qaRaumMandanten(store, qaRaum);
@@ -1401,6 +1497,10 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           zielIds = new Set(daten.rechnungIds);
         }
 
+        const abrVorab = await abrechnungStoreVorabPruefen(store);
+        if (!abrVorab.ok) {
+          return fehler(503, abrVorab.code || "STORE_BESCHAEDIGT", abrVorab.fehler || "Buchhaltungszustand ist beschädigt (fail-closed).");
+        }
         const alleRechnungen = await rechnungenLesenFn(store);
         const liste = Array.isArray(alleRechnungen) ? alleRechnungen.filter(istObjekt) : [];
         const geeignet = liste.filter((r) => {
@@ -1660,7 +1760,7 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
               ? daten.mandantId.trim()
               : null;
             const mitMandant = (liste) => (syncMandantId ? liste.map((e) => ({ ...e, mandantId: syncMandantId })) : liste);
-            const syncErg = await unterRaumsperre(ABRECHNUNG_SYNC_SPERRE, () => abgleichMitAbrechnungSynchronisieren(
+            const syncErg = await unterRaumsperre(ABRECHNUNG_ZUSTAND_SPERRE, () => abgleichMitAbrechnungSynchronisieren(
               store,
               {
                 zahlungseingaenge: mitMandant(norm.eingaenge),
@@ -1708,6 +1808,11 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           );
         }
 
+        const abrVorab = await abrechnungStoreVorabPruefen(store);
+        if (!abrVorab.ok) {
+          return fehler(503, abrVorab.code || "STORE_BESCHAEDIGT", abrVorab.fehler || "Buchhaltungszustand ist beschädigt (fail-closed).");
+        }
+
         const alleRechnungen = await rechnungenLesenFn(store);
         const zielRechnung = (Array.isArray(alleRechnungen) ? alleRechnungen : [])
           .find((r) => istObjekt(r) && String(r.id) === rechnungId);
@@ -1717,13 +1822,8 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
         if (zielRechnung.status === "storniert") {
           return fehler(409, "RECHNUNG_STORNIERT", "Eine stornierte Rechnung kann nicht manuell zugeordnet werden.");
         }
-
-        let abrVorab = { ok: true, vorhanden: false };
-        if (syncAktiv) {
-          abrVorab = await abrechnungStoreVorabPruefen(store);
-          if (!abrVorab.ok) {
-            return fehler(503, abrVorab.code || "STORE_BESCHAEDIGT", abrVorab.fehler || "Buchhaltungszustand ist beschädigt (fail-closed).");
-          }
+        if (zielRechnung.status === "entwurf" || zielRechnung.istEntwurf === true) {
+          return fehler(409, "RECHNUNG_ENTWURF", "Eine Entwurfsrechnung kann nicht manuell zugeordnet werden.");
         }
 
         const zielNummer = rechnungsNummerSicher(zielRechnung.rechnungsNummer, zielRechnung.id);
@@ -1767,7 +1867,7 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           const abrVorhanden = erzwingeSync || daten.synchronisieren === true || abrVorab.vorhanden;
           if (abrVorhanden) {
             const betragCent = Math.round(betragWert(erg.vorgang.betragEuro) * 100);
-            const syncErg = await unterRaumsperre(ABRECHNUNG_SYNC_SPERRE, () => abgleichMitAbrechnungSynchronisieren(
+            const syncErg = await unterRaumsperre(ABRECHNUNG_ZUSTAND_SPERRE, () => abgleichMitAbrechnungSynchronisieren(
               store,
               {
                 zahlungen: betragCent > 0 ? [{
@@ -1812,6 +1912,9 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
 
       return fehler(404, "NICHT_GEFUNDEN", "Gibt es nicht.");
     } catch (e) {
+      if (e instanceof StoreBeschaedigtFehler || (e && e.code === "STORE_BESCHAEDIGT")) {
+        return fehler(503, e.code || "STORE_BESCHAEDIGT", e.message || "Buchhaltungszustand ist beschädigt (fail-closed).");
+      }
       if (voruebergehend(e) || (e && (e.code === SPERRE_ZEITGRENZE || e.code === SPERRE_GESTOPPT))) {
         return fehler(503, "NICHT_VERFUEGBAR", "Gerade nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.");
       }

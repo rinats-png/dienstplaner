@@ -101,7 +101,10 @@ import {
   teilkorrekturErstellen,
   gutschriftErstellen,
   zahlungVerbuchen,
+  rechnungSaldoBerechnen,
   offenePostenBerechnen,
+  mahnstoppSetzen,
+  mahnstoppAufheben,
   mahnungAusloesen,
   istIsoDatum,
 } from "../lib/abrechnung/korrektur-mahnwesen.mjs";
@@ -121,18 +124,34 @@ import {
   betreiberKpisBerechnen,
   exportErzeugen,
 } from "../lib/abrechnung/betreiber-kpi-export.mjs";
+import {
+  ABRECHNUNG_ZUSTAND_KEY,
+  abrechnungZustandValidieren,
+} from "../lib/bank/bank-abgleich.mjs";
 
 const ABRECHNUNG_KUNDEN_KEY = "abrechnung:kunden:zustand";
 const ABRECHNUNG_VERTRAEGE_KEY = "abrechnung:vertraege:zustand";
 const ABRECHNUNG_ANGEBOTE_KEY = "abrechnung:angebote:zustand";
-const ABRECHNUNG_ZUSTAND_KEY = "abrechnung:buchhaltung:zustand";
 const ABRECHNUNG_IMPORT_VORSCHAU_KEY = "abrechnung:excel-vorschauen";
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 const ISO_MONAT_RE = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const ISO_JAHR_RE = /^\d{4}$/;
 const MAX_IMPORT_VORSCHAUEN = 20;
+const IMPORT_VORSCHAU_TTL_MS = 24 * 60 * 60 * 1000;
+const IMPORT_VORSCHAU_MAX_BYTES = 400 * 1024;
+const MAX_KUNDE_HISTORIE = 50;
+const ERLAUBTE_MAHNENTWURF_STUFEN = new Set([1, 2, 3]);
+const UNVERAENDERLICHE_KUNDEN_FELDER = Object.freeze([
+  "raum",
+  "importQuelle",
+  "importHash",
+  "importZeile",
+  "importiertAm",
+  "istTestimport",
+]);
 
 export const ABRECHNUNG_SPERRE = "@abrechnung";
+export const ABRECHNUNG_ZUSTAND_SPERRE = "@abrechnung-zustand";
 
 export const AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN = false;
 export const AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false;
@@ -602,16 +621,17 @@ async function listeAusStore(store, key) {
 }
 
 async function zustandAusStore(store) {
-  const roh = await store.get(ABRECHNUNG_ZUSTAND_KEY, { type: "json" });
-  if (roh === null || roh === undefined) return { ok: true, zustand: zustandErstellen({}) };
-  if (!istObjekt(roh)) {
-    return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Buchhaltungszustand ist beschädigt (fail-closed)." };
-  }
+  let roh;
   try {
-    return { ok: true, zustand: zustandErstellen(roh) };
+    roh = await store.get(ABRECHNUNG_ZUSTAND_KEY, { type: "json" });
   } catch {
-    return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Buchhaltungszustand ist beschädigt (fail-closed)." };
+    return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Buchhaltungszustand konnte nicht gelesen werden (fail-closed)." };
   }
+  const valid = abrechnungZustandValidieren(roh);
+  if (!valid.ok) {
+    return { ok: false, status: 503, code: valid.code || "STORE_BESCHAEDIGT", fehler: valid.fehler || "Buchhaltungszustand ist beschädigt (fail-closed)." };
+  }
+  return { ok: true, zustand: valid.zustand };
 }
 
 function qaListeFiltern(eintraege, qaRaum, qaMandanten) {
@@ -666,6 +686,8 @@ function fehlerStatusFuerCode(code, standard = 422) {
     || code === "KLAERUNG_ERFORDERLICH"
     || code === "BEREITS_IN_ARBEIT"
     || code === "MAX_VERSUCHE_ERREICHT"
+    || code === "MANDANT_ZUORDNUNG_KONFLIKT"
+    || code === "MAHNUNG_GESTOPPT"
   ) return 409;
   if (code === "ZU_GROSS") return 413;
   if (code === "VERSUCHE_ERSCHOEPFT") return 429;
@@ -754,6 +776,14 @@ function rechnungZuDokumentInput(rechnung, istTestrechnung = true) {
     ...(typeof rechnung.leitwegId === "string" && rechnung.leitwegId ? { leitwegId: rechnung.leitwegId } : {}),
     ...(typeof rechnung.mandatsRef === "string" && rechnung.mandatsRef ? { mandatsRef: rechnung.mandatsRef } : {}),
     ...(rechnung.sepaEinzug === true ? { sepaEinzug: true } : {}),
+    ...(typeof rechnung.endToEndId === "string" && rechnung.endToEndId ? { endToEndId: rechnung.endToEndId } : {}),
+    ...(typeof rechnung.strasse === "string" && rechnung.strasse ? { strasse: rechnung.strasse } : {}),
+    ...(typeof rechnung.plz === "string" && rechnung.plz ? { plz: rechnung.plz } : {}),
+    ...(typeof rechnung.ort === "string" && rechnung.ort ? { ort: rechnung.ort } : {}),
+    ...(typeof rechnung.land === "string" && rechnung.land ? { land: rechnung.land } : {}),
+    ...(typeof rechnung.empfaengerEmail === "string" && rechnung.empfaengerEmail ? { empfaengerEmail: rechnung.empfaengerEmail } : {}),
+    ...(typeof rechnung.endpointId === "string" && rechnung.endpointId ? { endpointId: rechnung.endpointId } : {}),
+    ...(typeof rechnung.endpointScheme === "string" && rechnung.endpointScheme ? { endpointScheme: rechnung.endpointScheme } : {}),
     ...(typeof rechnung.bezug === "string" && rechnung.bezug ? { bezug: rechnung.bezug } : {}),
   };
 }
@@ -1045,10 +1075,105 @@ async function laufKundenAusStoreLaden(store, zielMonat, { qaRaum = null, qaMand
   return { ok: true, kunden };
 }
 
+function importVorschauIstAbgelaufen(eintrag, jetztMs) {
+  if (!istObjekt(eintrag) || typeof eintrag.erstelltAm !== "string") return true;
+  const erstelltMs = Date.parse(eintrag.erstelltAm);
+  if (!Number.isFinite(erstelltMs)) return true;
+  return (jetztMs - erstelltMs) > IMPORT_VORSCHAU_TTL_MS;
+}
+
+function importVorschauenBereinigen(rohMap, jetztIso, { extra = null, behaltenId = null } = {}) {
+  const jetztMs = Number.isFinite(Date.parse(jetztIso)) ? Date.parse(jetztIso) : 0;
+  const paare = [];
+  if (istObjekt(rohMap)) {
+    for (const [k, v] of Object.entries(rohMap)) {
+      if (VERBOTENE_SCHLUESSEL.has(k)) continue;
+      if (extra && k === extra[0]) continue;
+      if (k !== behaltenId && importVorschauIstAbgelaufen(v, jetztMs)) continue;
+      if (!istObjekt(v)) continue;
+      const ts = typeof v.erstelltAm === "string" && Number.isFinite(Date.parse(v.erstelltAm))
+        ? Date.parse(v.erstelltAm)
+        : 0;
+      paare.push([k, v, ts]);
+    }
+  }
+  paare.sort((a, b) => a[2] - b[2]);
+  if (extra) {
+    const extraTs = Number.isFinite(Date.parse(extra[1].erstelltAm)) ? Date.parse(extra[1].erstelltAm) : jetztMs;
+    paare.push([extra[0], extra[1], extraTs]);
+  }
+  const objektAusPaaren = (liste) => Object.fromEntries(liste.map(([k, v]) => [k, v]));
+  const verwerfbarerIndex = () => paare.findIndex(([k]) => k !== behaltenId && (!extra || k !== extra[0]));
+  while (paare.length > MAX_IMPORT_VORSCHAUEN) {
+    const idx = verwerfbarerIndex();
+    if (idx < 0) break;
+    paare.splice(idx, 1);
+  }
+  let map = objektAusPaaren(paare);
+  while (Buffer.byteLength(JSON.stringify(map), "utf8") > IMPORT_VORSCHAU_MAX_BYTES) {
+    const idx = verwerfbarerIndex();
+    if (idx < 0) {
+      return {
+        ok: false,
+        status: 413,
+        code: "ZU_GROSS",
+        fehler: "Import-Vorschau überschreitet das zulässige Speicherbudget.",
+      };
+    }
+    paare.splice(idx, 1);
+    map = objektAusPaaren(paare);
+  }
+  return { ok: true, map };
+}
+
+async function rechnungInZustandProjizieren(store, r, modus = "test") {
+  return unterRaumsperre(ABRECHNUNG_ZUSTAND_SPERRE, async () => {
+    const zuErg = await zustandAusStore(store);
+    if (!zuErg.ok) return zuErg;
+    const bereitsVorhanden = zuErg.zustand.rechnungen.some((x) => (
+      x.id === r.nummer
+      || x.rechnungsNummer === r.nummer
+      || (typeof r.siegel === "string" && r.siegel && x.siegel === r.siegel)
+    ));
+    if (bereitsVorhanden) return { ok: true, angelegt: false };
+    const mwstCent = Number.isSafeInteger(r.mwstCent)
+      ? r.mwstCent
+      : (Number.isSafeInteger(r.steuerCent) ? r.steuerCent : undefined);
+    const ustSatzProzent = typeof r.ustSatzProzent === "number" && Number.isFinite(r.ustSatzProzent)
+      ? r.ustSatzProzent
+      : (typeof r.ustSatz === "number" && Number.isFinite(r.ustSatz) ? r.ustSatz : undefined);
+    const eintrag = {
+      id: r.nummer,
+      rechnungsNummer: r.nummer,
+      mandantId: r.mandantId,
+      vertragId: r.vertragId,
+      ausgestelltAm: r.datum,
+      ...(r.faellig ? { faelligAm: r.faellig } : {}),
+      nettoCent: r.nettoCent,
+      ...(mwstCent !== undefined ? { mwstCent } : {}),
+      ...(ustSatzProzent !== undefined ? { ustSatzProzent } : {}),
+      bruttoCent: r.bruttoCent,
+      waehrung: r.waehrung || "EUR",
+      ...(Array.isArray(r.positionen) ? { positionen: positionenSicherKopieren(r.positionen) } : {}),
+      ...(typeof r.siegel === "string" && r.siegel ? { siegel: r.siegel } : {}),
+      istEntwurf: modus === "entwurf",
+      istTestrechnung: modus === "test",
+    };
+    const neuZustand = zustandErstellen({
+      ...zuErg.zustand,
+      rechnungen: [...zuErg.zustand.rechnungen, eintrag],
+    });
+    await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, neuZustand);
+    return { ok: true, angelegt: true };
+  });
+}
+
 function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivierte = new Map(), jetztIso }) {
+  const { modus: _ignoriertModus, vertragId: _ignoriertVertragId, ...vorlageSauber } = istObjekt(vorlage) ? vorlage : {};
+  let projektionKette = Promise.resolve();
   return async (kunde, ctx) => {
     const rErg = await rechnungErstellen(store, {
-      ...vorlage,
+      ...vorlageSauber,
       ...(typeof kunde.vertragId === "string" && kunde.vertragId ? { vertragId: kunde.vertragId } : {}),
       ...(typeof kunde.mandantName === "string" && kunde.mandantName ? { mandantName: kunde.mandantName } : {}),
       ...(typeof kunde.mandantAnschrift === "string" && kunde.mandantAnschrift ? { mandantAnschrift: kunde.mandantAnschrift } : {}),
@@ -1069,6 +1194,15 @@ function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivie
         return { ok: false, code: dokErg.code, fehler: dokErg.fehler };
       }
       dokMeta = dokumentKurzMeta(dokErg);
+    }
+    let projErg = { ok: true };
+    const aufgabe = projektionKette.then(async () => {
+      projErg = await rechnungInZustandProjizieren(store, r, "test");
+    });
+    projektionKette = aufgabe.catch(() => {});
+    await aufgabe;
+    if (!projErg.ok) {
+      return { ok: false, code: projErg.code, fehler: projErg.fehler };
     }
     archivierte.set(r.nummer, dokMeta);
     archivierte.set(`${ctx.monat}::${kunde.raum}::${kunde.mandantId}`, dokMeta);
@@ -1198,7 +1332,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     return { ok: true, daten: { eintraege } };
   },
 
-  async kundeFn({ store, daten }) {
+  async kundeFn({ store, daten, sitzung, jetztIso }) {
     const eingabe = istObjekt(daten.kunde) ? daten.kunde : daten;
     const pr = kundeStammdatenPruefen(eingabe);
     if (!pr.ok || !pr.kunde) {
@@ -1211,9 +1345,51 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     }
     const erg = await listeAusStore(store, ABRECHNUNG_KUNDEN_KEY);
     if (!erg.ok) return erg;
+    const bestehend = erg.eintraege.find((e) => istObjekt(e) && e.kundeId === pr.kunde.kundeId) || null;
+    let gespeichert = pr.kunde;
+    if (bestehend) {
+      const altMandant = typeof bestehend.mandantId === "string" ? bestehend.mandantId.trim() : "";
+      const neuMandant = typeof pr.kunde.mandantId === "string" ? pr.kunde.mandantId.trim() : "";
+      if (altMandant && neuMandant && altMandant !== neuMandant) {
+        return {
+          ok: false,
+          status: 409,
+          code: "MANDANT_ZUORDNUNG_KONFLIKT",
+          fehler: "Ein bestehender Kunde kann nicht stillschweigend einem anderen Mandanten zugeordnet werden.",
+        };
+      }
+      const unveraenderlich = {};
+      for (const feld of UNVERAENDERLICHE_KUNDEN_FELDER) {
+        if (hasOwn(bestehend, feld) && bestehend[feld] !== undefined) {
+          unveraenderlich[feld] = bestehend[feld];
+        }
+      }
+      const altHistorie = Array.isArray(bestehend.aenderungsHistorie)
+        ? bestehend.aenderungsHistorie.filter(istObjekt)
+        : [];
+      const geaenderteFelder = Object.keys(pr.kunde)
+        .filter((k) => (
+          k !== "aenderungsHistorie"
+          && !hasOwn(unveraenderlich, k)
+          && JSON.stringify(bestehend[k]) !== JSON.stringify(pr.kunde[k])
+        ))
+        .slice(0, 30);
+      const historienEintrag = {
+        zeit: jetztIso || jetztIsoStandard(),
+        aktion: "aktualisiert",
+        durch: (sitzung && sitzung.akteur) ? String(sitzung.akteur).slice(0, 80) : "unbekannt",
+        felder: geaenderteFelder,
+      };
+      gespeichert = {
+        ...pr.kunde,
+        ...(altMandant && !neuMandant ? { mandantId: altMandant } : {}),
+        ...unveraenderlich,
+        aenderungsHistorie: [...altHistorie, historienEintrag].slice(-MAX_KUNDE_HISTORIE),
+      };
+    }
     const gefiltert = erg.eintraege.filter((e) => !istObjekt(e) || e.kundeId !== pr.kunde.kundeId);
-    await store.setJSON(ABRECHNUNG_KUNDEN_KEY, [...gefiltert, pr.kunde]);
-    return { ok: true, status: 201, daten: { eintrag: pr.kunde } };
+    await store.setJSON(ABRECHNUNG_KUNDEN_KEY, [...gefiltert, gespeichert]);
+    return { ok: true, status: bestehend ? 200 : 201, daten: { eintrag: gespeichert } };
   },
 
   async vertraegeLesenFn({ store, query, qaRaum, qaMandanten }) {
@@ -1502,39 +1678,9 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     }
     let dokumente = null;
     if (erg.rechnung) {
-      const zuErg = await zustandAusStore(store);
-      if (!zuErg.ok) return zuErg;
       const r = erg.rechnung;
-      if (!zuErg.zustand.rechnungen.some((x) => x.id === r.nummer)) {
-        const mwstCent = Number.isSafeInteger(r.mwstCent)
-          ? r.mwstCent
-          : (Number.isSafeInteger(r.steuerCent) ? r.steuerCent : undefined);
-        const ustSatzProzent = typeof r.ustSatzProzent === "number" && Number.isFinite(r.ustSatzProzent)
-          ? r.ustSatzProzent
-          : (typeof r.ustSatz === "number" && Number.isFinite(r.ustSatz) ? r.ustSatz : undefined);
-        const eintrag = {
-          id: r.nummer,
-          rechnungsNummer: r.nummer,
-          mandantId: r.mandantId,
-          vertragId: r.vertragId,
-          ausgestelltAm: r.datum,
-          ...(r.faellig ? { faelligAm: r.faellig } : {}),
-          nettoCent: r.nettoCent,
-          ...(mwstCent !== undefined ? { mwstCent } : {}),
-          ...(ustSatzProzent !== undefined ? { ustSatzProzent } : {}),
-          bruttoCent: r.bruttoCent,
-          waehrung: r.waehrung || "EUR",
-          ...(Array.isArray(r.positionen) ? { positionen: positionenSicherKopieren(r.positionen) } : {}),
-          ...(typeof r.siegel === "string" && r.siegel ? { siegel: r.siegel } : {}),
-          istEntwurf: modus === "entwurf",
-          istTestrechnung: modus === "test",
-        };
-        const neuZustand = zustandErstellen({
-          ...zuErg.zustand,
-          rechnungen: [...zuErg.zustand.rechnungen, eintrag],
-        });
-        await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, neuZustand);
-      }
+      const projErg = await rechnungInZustandProjizieren(store, r, modus);
+      if (!projErg.ok) return projErg;
       dokumente = erg.idempotent === true ? await bestehendesArchivKurzMeta(store, r) : null;
       if (!dokumente) {
         const dokErg = await rechnungDokumenteErzeugenUndArchivieren(store, r, {
@@ -1599,7 +1745,17 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         fehler: "Automatischer produktiver Rechnungslauf ist gesperrt (AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN=false).",
       };
     }
-    const vorlage = istObjekt(daten.rechnungVorlage) ? daten.rechnungVorlage : {};
+    if (daten.rechnungVorlage !== undefined && daten.rechnungVorlage !== null) {
+      if (!istObjekt(daten.rechnungVorlage) || hatVerbotenenSchluessel(daten.rechnungVorlage)) {
+        return {
+          ok: false,
+          status: 400,
+          code: "RECHNUNG_VORLAGE_UNGUELTIG",
+          fehler: "rechnungVorlage muss ein gültiges Objekt ohne unzulässige Schlüssel sein.",
+        };
+      }
+    }
+    const { modus: _ignVorlageModus, ...vorlage } = istObjekt(daten.rechnungVorlage) ? daten.rechnungVorlage : {};
     const archivierte = new Map();
     const erstellenUndArchivieren = rechnungFuerLaufErstellenUndArchivieren(store, {
       vorlage,
@@ -2030,23 +2186,174 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       ? query.stichtag
       : heuteAusIso(jetztIso);
     const op = offenePostenBerechnen(zustand, { stichtag });
-    return { ok: true, daten: op };
+    const rechnungenAuswahl = zustand.rechnungen.map((r) => {
+      const saldo = rechnungSaldoBerechnen(zustand, r.id, { stichtag });
+      return {
+        id: r.id,
+        rechnungsNummer: r.rechnungsNummer,
+        mandantId: r.mandantId,
+        ausgestelltAm: r.ausgestelltAm,
+        faelligAm: r.faelligAm,
+        bruttoCent: r.bruttoCent,
+        bruttoEuro: r.bruttoCent / 100,
+        offenCent: saldo.offenerSaldoCent,
+        offenEuro: saldo.offenerSaldoCent / 100,
+        status: saldo.status,
+        istEntwurf: r.istEntwurf === true,
+        istTestrechnung: r.istTestrechnung === true,
+        mahnstopp: r.mahnstopp === true,
+        mahnstoppGrund: r.mahnstoppGrund || null,
+      };
+    });
+    return { ok: true, daten: { ...op, rechnungenAuswahl } };
   },
 
-  async mahnFn({ store, daten, sitzung, jetztIso }) {
-    const zuErg = await zustandAusStore(store);
-    if (!zuErg.ok) return zuErg;
-    const erg = mahnungAusloesen(zuErg.zustand, {
-      ...daten,
-      stichtag: typeof daten.stichtag === "string" ? daten.stichtag : heuteAusIso(jetztIso),
-      urheber: sitzung.akteur,
-      liveFreigegeben: false,
+  async mahnFn({ store, aktion, daten, sitzung, vorgangId, jetztIso }) {
+    return unterRaumsperre(ABRECHNUNG_ZUSTAND_SPERRE, async () => {
+      const zuErg = await zustandAusStore(store);
+      if (!zuErg.ok) return zuErg;
+      const aktionEff = typeof aktion === "string" && aktion
+        ? aktion.trim().toLowerCase()
+        : (typeof daten.aktion === "string" ? daten.aktion.trim().toLowerCase() : "");
+      const modusEff = typeof daten.modus === "string" ? daten.modus.trim().toLowerCase() : "";
+      const stichtag = daten.datum !== undefined
+        ? daten.datum
+        : (daten.stichtag !== undefined ? daten.stichtag : heuteAusIso(jetztIso));
+
+      if (aktionEff === "mahnstopp" || aktionEff === "mahnstopp_aufheben") {
+        const zielRechnung = zuErg.zustand.rechnungen.find((x) => x.id === String(daten.rechnungId || ""));
+        const fn = aktionEff === "mahnstopp" ? mahnstoppSetzen : mahnstoppAufheben;
+        const erg = fn(zuErg.zustand, {
+          ...daten,
+          mandantId: daten.mandantId || (zielRechnung ? zielRechnung.mandantId : undefined),
+          ereignisId: daten.ereignisId || vorgangId,
+          datum: stichtag,
+          urheber: sitzung.akteur,
+        });
+        if (!erg.ok) {
+          const code = typeof erg.code === "string" ? erg.code : "MAHNSTOPP_FEHLER";
+          return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Mahnstopp-Aktion abgewiesen." };
+        }
+        await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, erg.zustand);
+        return {
+          ok: true,
+          status: 200,
+          daten: {
+            aktion: aktionEff,
+            rechnung: erg.rechnung,
+            saldo: erg.saldo,
+            historieEintrag: erg.historieEintrag,
+            liveFreigegeben: false,
+          },
+        };
+      }
+
+      if (aktionEff === "entwurf" || (!aktionEff && modusEff === "entwurf")) {
+        if (modusEff === "produktiv") {
+          return { ok: false, status: 403, code: "AUTO_MAHNUNG_GESPERRT", fehler: "Automatisches Mahnwesen ist nicht freigegeben." };
+        }
+        const zielRechnung = zuErg.zustand.rechnungen.find((x) => x.id === String(daten.rechnungId || ""));
+        if (!zielRechnung) {
+          return { ok: false, status: 404, code: "RECHNUNG_NICHT_GEFUNDEN", fehler: "Rechnung nicht gefunden." };
+        }
+        if (daten.mandantId !== undefined && daten.mandantId !== null && String(daten.mandantId) !== String(zielRechnung.mandantId)) {
+          return { ok: false, status: 403, code: "MANDANT_ABWEICHUNG", fehler: "Mandant stimmt nicht mit der Rechnung überein." };
+        }
+        if (!istIsoDatum(stichtag)) {
+          return { ok: false, status: 422, code: "DATUM_UNGUELTIG", fehler: "stichtag/datum muss JJJJ-MM-TT sein." };
+        }
+        const stufe = daten.stufe === undefined || daten.stufe === null ? 1 : daten.stufe;
+        if (!Number.isInteger(stufe) || !ERLAUBTE_MAHNENTWURF_STUFEN.has(stufe)) {
+          return { ok: false, status: 422, code: "MAHNSTUFE_UNGUELTIG", fehler: "Unbekannte Mahnstufe (erlaubt: 1, 2, 3)." };
+        }
+        const ereignisId = typeof daten.ereignisId === "string" && daten.ereignisId.trim()
+          ? daten.ereignisId.trim().slice(0, 120)
+          : (vorgangId || neueId("mhe"));
+        if (zuErg.zustand.ereignisIds.includes(ereignisId)) {
+          return { ok: false, status: 409, code: "DUPLIKAT_EREIGNIS", fehler: "Dieser Mahnentwurf wurde bereits erstellt." };
+        }
+        const saldo = rechnungSaldoBerechnen(zuErg.zustand, zielRechnung.id, { stichtag });
+        if (
+          zielRechnung.istEntwurf === true
+          || zielRechnung.inKlaerung === true
+          || zielRechnung.mahnstopp === true
+          || saldo.offenerSaldoCent <= 0
+          || saldo.status === "bezahlt"
+          || saldo.status === "storniert"
+          || saldo.status === "erstattet"
+        ) {
+          return {
+            ok: false,
+            status: 409,
+            code: zielRechnung.istEntwurf === true ? "RECHNUNG_IST_ENTWURF" : "MAHNUNG_GESTOPPT",
+            fehler: zielRechnung.istEntwurf === true
+              ? "Für eine Entwurfsrechnung kann kein Mahnentwurf erstellt werden."
+              : "Rechnung ist ausgeglichen, storniert, gestoppt oder in Klärung.",
+          };
+        }
+        const entwurf = {
+          id: `mhe-${ereignisId}`,
+          ereignisId,
+          rechnungId: zielRechnung.id,
+          rechnungsNummer: zielRechnung.rechnungsNummer,
+          mandantId: zielRechnung.mandantId,
+          stufe,
+          datum: stichtag,
+          offenerSaldoCent: saldo.offenerSaldoCent,
+          mahngebuehrCent: 0,
+          status: "entwurf",
+          versendet: false,
+          liveFreigegeben: false,
+          istTestentwurf: zielRechnung.istTestrechnung === true,
+          urheber: sitzung.akteur,
+        };
+        const auditObj = auditDetailsBereinigen({
+          id: `wr06-aud-${zuErg.zustand.audit.length + 1}`,
+          zeit: stichtag,
+          aktion: "mahnentwurf_erstellt",
+          mandantId: zielRechnung.mandantId,
+          rechnungId: zielRechnung.id,
+          ereignisId,
+          stufe,
+          versendet: false,
+          liveFreigegeben: false,
+          urheber: sitzung.akteur,
+        });
+        const altHistorie = Array.isArray(zuErg.zustand.historie) ? zuErg.zustand.historie : [];
+        const hisObj = auditDetailsBereinigen({
+          id: `wr06-his-${altHistorie.length + 1}`,
+          datum: stichtag,
+          aktion: "mahnentwurf_erstellt",
+          mandantId: zielRechnung.mandantId,
+          rechnungId: zielRechnung.id,
+          ereignisId,
+          stufe,
+          versendet: false,
+          liveFreigegeben: false,
+          urheber: sitzung.akteur,
+        });
+        const neuZustand = zustandErstellen({
+          ...zuErg.zustand,
+          ereignisIds: [...zuErg.zustand.ereignisIds, ereignisId],
+          audit: [...zuErg.zustand.audit, auditObj],
+          historie: [...altHistorie, hisObj],
+        });
+        await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, neuZustand);
+        return { ok: true, status: 200, daten: { entwurf, versendet: false, liveFreigegeben: false } };
+      }
+
+      const erg = mahnungAusloesen(zuErg.zustand, {
+        ...daten,
+        stichtag: typeof daten.stichtag === "string" ? daten.stichtag : heuteAusIso(jetztIso),
+        urheber: sitzung.akteur,
+        liveFreigegeben: false,
+      });
+      if (!erg.ok) {
+        const code = typeof erg.code === "string" ? erg.code : "MAHNUNG_FEHLER";
+        return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Mahnung abgewiesen." };
+      }
+      return { ok: false, status: 403, code: "AUTO_MAHNUNG_GESPERRT", fehler: "Automatisches Mahnwesen ist nicht freigegeben." };
     });
-    if (!erg.ok) {
-      const code = typeof erg.code === "string" ? erg.code : "MAHNUNG_FEHLER";
-      return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Mahnung abgewiesen." };
-    }
-    return { ok: false, status: 403, code: "AUTO_MAHNUNG_GESPERRT", fehler: "Automatisches Mahnwesen ist nicht freigegeben." };
   },
 
   async korrekturenLesenFn({ store, qaRaum, qaMandanten }) {
@@ -2057,67 +2364,69 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
   },
 
   async korrekturFn({ store, aktion, daten, sitzung, vorgangId, jetztIso }) {
-    const zuErg = await zustandAusStore(store);
-    if (!zuErg.ok) return zuErg;
-    if (aktion === "zahlung") {
-      const modusRoh = daten.modus === undefined || daten.modus === null
-        ? "test"
-        : (typeof daten.modus === "string" ? daten.modus.trim().toLowerCase() : "");
-      if (modusRoh !== "test") {
-        return { ok: false, status: 403, code: "LIVE_GESPERRT", fehler: "Nur Test-Zahlungsbuchungen sind freigegeben (LIVE_ZAHLUNG_FREIGEGEBEN=false)." };
-      }
-      const quelleRoh = daten.quelle === undefined || daten.quelle === null
-        ? ""
-        : (typeof daten.quelle === "string" ? daten.quelle.trim().toLowerCase() : "__ungueltig__");
-      if (quelleRoh !== "" && quelleRoh !== "manuell" && quelleRoh !== "test") {
-        return { ok: false, status: 403, code: "LIVE_GESPERRT", fehler: "Automatische oder externe Zahlungsbuchungen sind gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN=false)." };
+    return unterRaumsperre(ABRECHNUNG_ZUSTAND_SPERRE, async () => {
+      const zuErg = await zustandAusStore(store);
+      if (!zuErg.ok) return zuErg;
+      if (aktion === "zahlung") {
+        const modusRoh = daten.modus === undefined || daten.modus === null
+          ? "test"
+          : (typeof daten.modus === "string" ? daten.modus.trim().toLowerCase() : "");
+        if (modusRoh !== "test") {
+          return { ok: false, status: 403, code: "LIVE_GESPERRT", fehler: "Nur Test-Zahlungsbuchungen sind freigegeben (LIVE_ZAHLUNG_FREIGEGEBEN=false)." };
+        }
+        const quelleRoh = daten.quelle === undefined || daten.quelle === null
+          ? ""
+          : (typeof daten.quelle === "string" ? daten.quelle.trim().toLowerCase() : "__ungueltig__");
+        if (quelleRoh !== "" && quelleRoh !== "manuell" && quelleRoh !== "test") {
+          return { ok: false, status: 403, code: "LIVE_GESPERRT", fehler: "Automatische oder externe Zahlungsbuchungen sind gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN=false)." };
+        }
+        const zielRechnung = zuErg.zustand.rechnungen.find((x) => x.id === String(daten.rechnungId || ""));
+        if (!zielRechnung) {
+          return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Rechnung nicht gefunden." };
+        }
+        if (zielRechnung.istTestrechnung !== true) {
+          return { ok: false, status: 403, code: "LIVE_GESPERRT", fehler: "Zahlungsbuchungen auf Nicht-Testrechnungen sind gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN=false)." };
+        }
+        const erg = zahlungVerbuchen(zuErg.zustand, {
+          ...daten,
+          mandantId: daten.mandantId || zielRechnung.mandantId,
+          waehrung: daten.waehrung || zielRechnung.waehrung,
+          ereignisId: daten.ereignisId || vorgangId,
+          art: typeof daten.art === "string" && daten.art.trim() ? daten.art.trim() : "zahlung",
+          quelle: "manuell",
+          istTestbuchung: true,
+          datum: typeof daten.datum === "string" ? daten.datum : heuteAusIso(jetztIso),
+          urheber: sitzung.akteur,
+        });
+        if (!erg.ok) {
+          const code = typeof erg.code === "string" ? erg.code : "ZAHLUNG_FEHLER";
+          return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Zahlungsbuchung abgewiesen." };
+        }
+        await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, erg.zustand);
+        return { ok: true, status: 201, daten: { buchung: erg.buchung, saldo: erg.saldo, istTestbuchung: true } };
       }
       const zielRechnung = zuErg.zustand.rechnungen.find((x) => x.id === String(daten.rechnungId || ""));
-      if (!zielRechnung) {
-        return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Rechnung nicht gefunden." };
-      }
-      if (zielRechnung.istTestrechnung !== true) {
-        return { ok: false, status: 403, code: "LIVE_GESPERRT", fehler: "Zahlungsbuchungen auf Nicht-Testrechnungen sind gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN=false)." };
-      }
-      const erg = zahlungVerbuchen(zuErg.zustand, {
+      const eingabe = {
         ...daten,
-        mandantId: daten.mandantId || zielRechnung.mandantId,
-        waehrung: daten.waehrung || zielRechnung.waehrung,
+        mandantId: daten.mandantId || (zielRechnung ? zielRechnung.mandantId : undefined),
+        waehrung: daten.waehrung || (zielRechnung ? zielRechnung.waehrung : undefined),
         ereignisId: daten.ereignisId || vorgangId,
-        art: typeof daten.art === "string" && daten.art.trim() ? daten.art.trim() : "zahlung",
-        quelle: "manuell",
-        istTestbuchung: true,
+        korrekturNummer: daten.korrekturNummer || `KB-${vorgangId}`,
         datum: typeof daten.datum === "string" ? daten.datum : heuteAusIso(jetztIso),
         urheber: sitzung.akteur,
-      });
+      };
+      let erg;
+      if (aktion === "storno") erg = stornoErstellen(zuErg.zustand, eingabe);
+      else if (aktion === "teilkorrektur") erg = teilkorrekturErstellen(zuErg.zustand, eingabe);
+      else if (aktion === "gutschrift") erg = gutschriftErstellen(zuErg.zustand, eingabe);
+      else return { ok: false, status: 400, code: "AKTION_UNGUELTIG", fehler: "Erlaubte Aktionen: storno, teilkorrektur, gutschrift, zahlung." };
       if (!erg.ok) {
-        const code = typeof erg.code === "string" ? erg.code : "ZAHLUNG_FEHLER";
-        return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Zahlungsbuchung abgewiesen." };
+        const code = typeof erg.code === "string" ? erg.code : "KORREKTUR_FEHLER";
+        return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Korrekturbeleg abgewiesen." };
       }
       await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, erg.zustand);
-      return { ok: true, status: 201, daten: { buchung: erg.buchung, saldo: erg.saldo, istTestbuchung: true } };
-    }
-    const zielRechnung = zuErg.zustand.rechnungen.find((x) => x.id === String(daten.rechnungId || ""));
-    const eingabe = {
-      ...daten,
-      mandantId: daten.mandantId || (zielRechnung ? zielRechnung.mandantId : undefined),
-      waehrung: daten.waehrung || (zielRechnung ? zielRechnung.waehrung : undefined),
-      ereignisId: daten.ereignisId || vorgangId,
-      korrekturNummer: daten.korrekturNummer || `KB-${vorgangId}`,
-      datum: typeof daten.datum === "string" ? daten.datum : heuteAusIso(jetztIso),
-      urheber: sitzung.akteur,
-    };
-    let erg;
-    if (aktion === "storno") erg = stornoErstellen(zuErg.zustand, eingabe);
-    else if (aktion === "teilkorrektur") erg = teilkorrekturErstellen(zuErg.zustand, eingabe);
-    else if (aktion === "gutschrift") erg = gutschriftErstellen(zuErg.zustand, eingabe);
-    else return { ok: false, status: 400, code: "AKTION_UNGUELTIG", fehler: "Erlaubte Aktionen: storno, teilkorrektur, gutschrift, zahlung." };
-    if (!erg.ok) {
-      const code = typeof erg.code === "string" ? erg.code : "KORREKTUR_FEHLER";
-      return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Korrekturbeleg abgewiesen." };
-    }
-    await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, erg.zustand);
-    return { ok: true, status: 201, daten: { beleg: erg.beleg, saldo: erg.saldo } };
+      return { ok: true, status: 201, daten: { beleg: erg.beleg, saldo: erg.saldo } };
+    });
   },
 
   async ausnahmenLesenFn({ store, query, qaRaum, qaMandanten }) {
@@ -2166,7 +2475,17 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       if (modusRoh !== "test") {
         return { ok: false, status: 403, code: "LIVE_GESPERRT", fehler: "Nur Test-Ausnahme-Wiederholungen sind freigegeben." };
       }
-      const vorlage = istObjekt(daten.rechnungVorlage) ? daten.rechnungVorlage : {};
+      if (daten.rechnungVorlage !== undefined && daten.rechnungVorlage !== null) {
+        if (!istObjekt(daten.rechnungVorlage) || hatVerbotenenSchluessel(daten.rechnungVorlage)) {
+          return {
+            ok: false,
+            status: 400,
+            code: "RECHNUNG_VORLAGE_UNGUELTIG",
+            fehler: "rechnungVorlage muss ein gültiges Objekt ohne unzulässige Schlüssel sein.",
+          };
+        }
+      }
+      const { modus: _ignVorlageModus, ...vorlage } = istObjekt(daten.rechnungVorlage) ? daten.rechnungVorlage : {};
       const archivierte = new Map();
       const erstellenUndArchivieren = rechnungFuerLaufErstellenUndArchivieren(store, {
         vorlage,
@@ -2267,7 +2586,23 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           ? daten.dateiBase64
           : (typeof daten.inhaltBase64 === "string" ? daten.inhaltBase64 : ""));
     const b64 = rohB64.replace(/\s+/g, "");
-    if (!b64 || b64.length % 4 !== 0 || b64.length > EXCEL_IMPORT_MAX_BYTES * 2 || !BASE64_RE.test(b64)) {
+    if (!b64) {
+      return {
+        ok: false,
+        status: 422,
+        code: "XLSX_BASE64_UNGUELTIG",
+        fehler: "Erwartet xlsxBase64 mit gültigem Base64-Inhalt.",
+      };
+    }
+    if (b64.length > EXCEL_IMPORT_MAX_BYTES) {
+      return {
+        ok: false,
+        status: 413,
+        code: "ZU_GROSS",
+        fehler: "Base64-Inhalt überschreitet das zulässige Größenlimit.",
+      };
+    }
+    if (b64.length % 4 !== 0 || !BASE64_RE.test(b64)) {
       return {
         ok: false,
         status: 422,
@@ -2276,6 +2611,14 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       };
     }
     const buf = Buffer.from(b64, "base64");
+    if (buf.length > EXCEL_IMPORT_MAX_BYTES) {
+      return {
+        ok: false,
+        status: 413,
+        code: "ZU_GROSS",
+        fehler: "Datei überschreitet das zulässige Größenlimit.",
+      };
+    }
     const kErg = await listeAusStore(store, ABRECHNUNG_KUNDEN_KEY);
     if (!kErg.ok) return kErg;
     const vErg = await listeAusStore(store, ABRECHNUNG_VERTRAEGE_KEY);
@@ -2297,13 +2640,14 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     }
     const vorschauId = neueId("vor");
     const altRoh = await store.get(ABRECHNUNG_IMPORT_VORSCHAU_KEY, { type: "json" });
-    const altMap = istObjekt(altRoh) ? { ...altRoh } : {};
-    const keys = Object.keys(altMap);
-    if (keys.length >= MAX_IMPORT_VORSCHAUEN) {
-      delete altMap[keys[0]];
+    if (altRoh !== null && altRoh !== undefined && !istObjekt(altRoh)) {
+      return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Vorschauspeicher ist beschädigt (fail-closed)." };
     }
-    altMap[vorschauId] = { vorschau, erstelltAm: jetztIso };
-    await store.setJSON(ABRECHNUNG_IMPORT_VORSCHAU_KEY, altMap);
+    const bereinigt = importVorschauenBereinigen(altRoh, jetztIso, {
+      extra: [vorschauId, { vorschau, erstelltAm: jetztIso }],
+    });
+    if (!bereinigt.ok) return bereinigt;
+    await store.setJSON(ABRECHNUNG_IMPORT_VORSCHAU_KEY, bereinigt.map);
     return { ok: true, daten: { vorschauId, ...vorschau } };
   },
 
@@ -2323,8 +2667,12 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
 
     if (modus !== "test" || !bestaetigt) {
       const altRoh = await store.get(ABRECHNUNG_IMPORT_VORSCHAU_KEY, { type: "json" });
+      if (altRoh !== null && altRoh !== undefined && !istObjekt(altRoh)) {
+        return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Vorschauspeicher ist beschädigt (fail-closed)." };
+      }
       const eintrag = istObjekt(altRoh) && hasOwn(altRoh, vorschauId) ? altRoh[vorschauId] : null;
-      if (!eintrag || !istObjekt(eintrag.vorschau)) {
+      const jetztMs = Number.isFinite(Date.parse(jetztIso)) ? Date.parse(jetztIso) : 0;
+      if (!eintrag || !istObjekt(eintrag.vorschau) || importVorschauIstAbgelaufen(eintrag, jetztMs)) {
         return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Import-Vorschau nicht gefunden." };
       }
       const erg = excelV4ImportUebernehmen(eintrag.vorschau, { bestaetigt, modus });
@@ -2358,7 +2706,8 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       }
       const vorschauenAlt = istObjekt(vorschauenRoh) ? { ...vorschauenRoh } : {};
       const eintrag = hasOwn(vorschauenAlt, vorschauId) ? vorschauenAlt[vorschauId] : null;
-      if (!eintrag || !istObjekt(eintrag.vorschau)) {
+      const jetztMs = Number.isFinite(Date.parse(jetztIso)) ? Date.parse(jetztIso) : 0;
+      if (!eintrag || !istObjekt(eintrag.vorschau) || importVorschauIstAbgelaufen(eintrag, jetztMs)) {
         return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Import-Vorschau nicht gefunden." };
       }
       if (hatVerbotenenSchluessel(eintrag.vorschau)) {
@@ -2810,23 +3159,27 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           await store.setJSON(ABRECHNUNG_VERTRAEGE_KEY, vertraegeGesamt);
           vertraegeCommitOk = true;
         }
-        const neuVorschauen = {
-          ...vorschauenAlt,
-          [vorschauId]: {
-            ...eintrag,
-            uebernommen: true,
-            uebernommenAm: jetztWert,
-            uebernommenModus: "test",
-            uebernommenErgebnis: {
-              kundenAnzahl: angelegteKundenIds.length,
-              vertraegeAnzahl: angelegteVertraegeIds.length,
-              angelegteKundenIds,
-              angelegteVertraegeIds,
-              uebersprungeneKunden,
-              uebersprungeneVertraege,
-            },
+        const aktualisierterEintrag = {
+          ...eintrag,
+          uebernommen: true,
+          uebernommenAm: jetztWert,
+          uebernommenModus: "test",
+          uebernommenErgebnis: {
+            kundenAnzahl: angelegteKundenIds.length,
+            vertraegeAnzahl: angelegteVertraegeIds.length,
+            angelegteKundenIds,
+            angelegteVertraegeIds,
+            uebersprungeneKunden,
+            uebersprungeneVertraege,
           },
         };
+        const bereinigtNeu = importVorschauenBereinigen(vorschauenAlt, jetztWert, {
+          extra: [vorschauId, aktualisierterEintrag],
+          behaltenId: vorschauId,
+        });
+        const neuVorschauen = bereinigtNeu.ok
+          ? bereinigtNeu.map
+          : { [vorschauId]: aktualisierterEintrag };
         await store.setJSON(ABRECHNUNG_IMPORT_VORSCHAU_KEY, neuVorschauen);
       } catch {
         let rollbackOk = true;
