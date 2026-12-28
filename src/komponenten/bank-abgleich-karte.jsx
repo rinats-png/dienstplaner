@@ -76,7 +76,6 @@ const STATUS_TON = {
 
 function standardZustand(rechnungen = []) {
   const liste = Array.isArray(rechnungen) ? rechnungen : [];
-  const offenEuro = liste.reduce((s, r) => s + (Number.isFinite(Number(r?.brutto)) ? Number(r.brutto) : 0), 0);
   return {
     rechnungen: {
       offen: [],
@@ -93,7 +92,6 @@ function standardZustand(rechnungen = []) {
         bezahltEuro: 0,
         ueberfaelligEuro: 0,
         ruecklastschriftEuro: 0,
-        vorschauBruttoEuro: Math.round(offenEuro * 100) / 100,
       },
     },
     zahlungslaeufe: [],
@@ -166,13 +164,17 @@ export function BankAbgleichKarte({
   const [klaerRechnungId, setKlaerRechnungId] = useState("");
   const [klaerBegruendung, setKlaerBegruendung] = useState("");
 
+  const headersRef = useRef(headers);
+  headersRef.current = headers;
+  const hatInitialDaten = initialDaten !== null && initialDaten !== undefined;
+
   const laden = useCallback(async () => {
-    if (istDemo || initialDaten) return;
+    if (istDemo || hatInitialDaten) return;
     setLadeStatus("laedt");
     setFehler(null);
     try {
       const res = await fetch("/api/bank-abgleich/uebersicht", {
-        headers: sitzungsKopf(headers),
+        headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
       });
       const json = await res.json().catch(() => null);
@@ -185,11 +187,11 @@ export function BankAbgleichKarte({
       setLadeStatus("fehler");
       setFehler(e.message || "Bank- und Abgleichsübersicht konnte nicht geladen werden.");
     }
-  }, [headers, istDemo, initialDaten]);
+  }, [istDemo, hatInitialDaten]);
 
   useEffect(() => {
-    if (!istDemo && !initialDaten) laden();
-  }, [istDemo, initialDaten, laden]);
+    if (!istDemo && !hatInitialDaten) laden();
+  }, [istDemo, hatInitialDaten, laden]);
 
   const offeneUngeklaerte = (Array.isArray(daten.ungeklaerte) ? daten.ungeklaerte : []).filter((u) => u && u.status !== "zugeordnet");
   const ziele = Array.isArray(daten.zuordnungsZiele) ? daten.zuordnungsZiele : [];
@@ -247,6 +249,8 @@ export function BankAbgleichKarte({
       return;
     }
     if (datei.size > XML_MAX_BYTES) {
+      setXmlDateiname("");
+      setXmlInhalt("");
       setFehler("Die ausgewählte XML-Datei überschreitet das Limit von 512 KB.");
       if (dateiInputRef.current) dateiInputRef.current.value = "";
       return;
@@ -256,6 +260,9 @@ export function BankAbgleichKarte({
       setXmlDateiname(datei.name || "import.xml");
       setXmlInhalt(text);
     } catch {
+      setXmlDateiname("");
+      setXmlInhalt("");
+      if (dateiInputRef.current) dateiInputRef.current.value = "";
       setFehler("Die ausgewählte XML-Datei konnte nicht gelesen werden.");
     }
   };
@@ -264,7 +271,7 @@ export function BankAbgleichKarte({
     ev.preventDefault();
     if (istDemo) return;
     if (!xmlInhalt.trim()) {
-      setFehler("Bitte zuerst eine XML-Datei auswählen oder XML-Inhalt einfügen.");
+      setFehler("Bitte zuerst eine XML-Datei auswählen.");
       return;
     }
     setLaeuft(true);

@@ -29,12 +29,22 @@ import { betreiberPflicht, betreiberFaktorFrisch } from "../lib/betreiber-zweifa
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
-import { LIVE_ZAHLUNG_FREIGEGEBEN, BUCHUNG_AKTIV } from "../lib/zahlungsadapter.mjs";
+import { LIVE_ZAHLUNG_FREIGEGEBEN, BUCHUNG_AKTIV, auditDetailsBereinigen } from "../lib/zahlungsadapter.mjs";
 import { SEPA_AUTO_EINZUG_ERLAUBT } from "../lib/sepa-mandat.mjs";
 import { SELBSTBUCHUNG_FREIGEGEBEN } from "../lib/selbstbuchung.mjs";
+import { unterRaumsperre, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT } from "../lib/raumsperre.mjs";
+import {
+  qaBetreiberRaum,
+  qaRaumMandanten,
+  raeumeMitMandant,
+  eintragPasstZuRaum,
+  istEinzelRaum,
+  brauchtEinzelRaumPruefung,
+} from "../lib/qa-raum.mjs";
 import { zahlungLesen } from "./zahlungsstatus.mjs";
 
 export const BANK_ABGLEICH_SCHLUESSEL = "bank:abgleich:zustand";
+export const BANK_ABGLEICH_SPERRE = "@bank-abgleich";
 export const BANK_ABGLEICH_VERSION = 1;
 
 export const BANK_ABGLEICH_PFADE = Object.freeze([
@@ -64,13 +74,9 @@ export const XML_MAX_BYTES = 512 * 1024;
 export const IMPORT_JSON_MAX_BYTES = 768 * 1024;
 export const BEGRUENDUNG_MIN = 10;
 export const BEGRUENDUNG_MAX = 500;
-const LAEUFE_MAX = 200;
-const IMPORTE_MAX = 200;
-const EINGAENGE_MAX = 500;
-const EINZUEGE_MAX = 500;
-const UNGEKLAERT_MAX = 500;
-const RUECKLAST_MAX = 500;
-const AUDIT_MAX = 500;
+const BANK_EINTRAG_CAP = 5000;
+const AUDIT_CAP = 10000;
+const PARSER_ARRAY_MAX = 2000;
 const LISTE_AUSGABE_MAX = 100;
 
 const PFAD_MENGE = new Set(BANK_ABGLEICH_PFADE);
@@ -80,8 +86,7 @@ const ID_RE = /^[A-Za-z0-9._:-]{1,80}$/;
 const MONAT_RE = /^(\d{4})-(\d{2})$/;
 const TAG_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const STEUERZEICHEN_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/; // eslint-disable-line no-control-regex
-const IBAN_MUSTER_RE = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,30}\b/gi;
-const XML_VERBOTEN_RE = /<!\s*(?:DOCTYPE|ENTITY)\b|\b(?:SYSTEM|PUBLIC)\s+["']/i;
+const XML_VERBOTEN_RE = /<!\s*(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST)\b/i;
 const XML_START_RE = /^[\uFEFF\s]*<(?:[?]xml\b|[A-Za-z_][A-Za-z0-9_.:-]*[\s>/])/;
 const DATEINAME_ERLAUBT_RE = /[^A-Za-z0-9._-]/g;
 
@@ -137,9 +142,22 @@ function hatVerbotenenSchluessel(wert) {
 
 function textBereinigen(wert, max = 300, min = 0) {
   if (typeof wert !== "string") return null;
-  const t = wert.trim();
-  if (t.length < min || t.length > max || STEUERZEICHEN_RE.test(t)) return null;
-  return t.replace(IBAN_MUSTER_RE, "[IBAN-ENTFERNT]");
+  const roh = wert.trim();
+  if (roh.length < min || roh.length > max || STEUERZEICHEN_RE.test(roh)) return null;
+  const sauber = auditDetailsBereinigen(roh);
+  return typeof sauber === "string" ? sauber.slice(0, max) : null;
+}
+
+function rechnungsNummerSicher(wert, rueckfall = "") {
+  const sauber = textBereinigen(String(wert || ""), 80);
+  if (sauber) return sauber;
+  const fb = textBereinigen(String(rueckfall || ""), 80);
+  return fb || "";
+}
+
+function deterministischeId(praefix, teile) {
+  const hash = createHash("sha256").update(JSON.stringify(teile)).digest("hex").slice(0, 16);
+  return `${praefix}_${hash}`;
 }
 
 function dateinameBereinigen(wert) {
@@ -293,49 +311,56 @@ function depotNormalisieren(roh) {
   };
 }
 
-/* Serialisierte Read-Modify-Write-Kette je Ablage-Wurzel (analog zahlungsstatus.mjs). */
-const ketten = new Map();
-function mutexFuer() {
-  const schluessel = `bank::${process.env.CENTRIC_DATEN || "/data"}`;
-  let k = ketten.get(schluessel);
-  if (!k) {
-    k = { p: Promise.resolve() };
-    ketten.set(schluessel, k);
-  }
-  return k;
-}
-
+/* Serialisierte Read-Modify-Write-Kette über `unterRaumsperre`.
+   Hinweis (Mehrknoten-Grenze): `ablage.mjs` bietet mit `setJSONWennNeu` nur Create-only,
+   kein allgemeines Update-CAS; `unterRaumsperre` serialisiert innerhalb eines Prozesses
+   (im Produktivbetrieb zusätzlich durch `prozesssperre.mjs` gegen Zweitprozesse geschützt). */
 export async function bankAbgleichLesen(store = storeStandard()) {
   const roh = await store.get(BANK_ABGLEICH_SCHLUESSEL, { type: "json" });
   return depotNormalisieren(roh);
 }
 
 export function bankAbgleichAendern(store, fn) {
-  const k = mutexFuer();
-  const lauf = k.p.then(async () => {
+  return unterRaumsperre(BANK_ABGLEICH_SPERRE, async () => {
     const depot = await bankAbgleichLesen(store);
     const vorher = JSON.stringify(depot);
     const ergebnis = await fn(depot);
-    if (depot.zahlungslaeufe.length > LAEUFE_MAX) depot.zahlungslaeufe = depot.zahlungslaeufe.slice(-LAEUFE_MAX);
-    if (depot.einzuege.length > EINZUEGE_MAX) depot.einzuege = depot.einzuege.slice(-EINZUEGE_MAX);
-    if (depot.zahlungseingaenge.length > EINGAENGE_MAX) depot.zahlungseingaenge = depot.zahlungseingaenge.slice(-EINGAENGE_MAX);
-    if (depot.ruecklastschriften.length > RUECKLAST_MAX) depot.ruecklastschriften = depot.ruecklastschriften.slice(-RUECKLAST_MAX);
-    if (depot.ungeklaerte.length > UNGEKLAERT_MAX) depot.ungeklaerte = depot.ungeklaerte.slice(-UNGEKLAERT_MAX);
-    if (depot.importHistorie.length > IMPORTE_MAX) depot.importHistorie = depot.importHistorie.slice(-IMPORTE_MAX);
-    if (depot.audit.length > AUDIT_MAX) depot.audit = depot.audit.slice(-AUDIT_MAX);
+    if (ergebnis && typeof ergebnis.status === "number" && ergebnis.status >= 400) {
+      return ergebnis;
+    }
     if (JSON.stringify(depot) !== vorher) {
       await store.setJSON(BANK_ABGLEICH_SCHLUESSEL, depot);
     }
     return ergebnis;
   });
-  k.p = lauf.then(() => {}, () => {});
-  return lauf;
+}
+
+function kapazitaetPruefen(depot, zusatz = {}) {
+  const grenzen = [
+    ["zahlungslaeufe", depot.zahlungslaeufe.length + (zusatz.zahlungslaeufe || 0), BANK_EINTRAG_CAP],
+    ["einzuege", depot.einzuege.length + (zusatz.einzuege || 0), BANK_EINTRAG_CAP],
+    ["zahlungseingaenge", depot.zahlungseingaenge.length + (zusatz.zahlungseingaenge || 0), BANK_EINTRAG_CAP],
+    ["ruecklastschriften", depot.ruecklastschriften.length + (zusatz.ruecklastschriften || 0), BANK_EINTRAG_CAP],
+    ["ungeklaerte", depot.ungeklaerte.length + (zusatz.ungeklaerte || 0), BANK_EINTRAG_CAP],
+    ["importHistorie", depot.importHistorie.length + (zusatz.importHistorie || 0), BANK_EINTRAG_CAP],
+    ["audit", depot.audit.length + (zusatz.audit || 0), AUDIT_CAP],
+  ];
+  for (const [bereich, gesamt, max] of grenzen) {
+    if (gesamt > max) {
+      return {
+        status: 409,
+        code: "KAPAZITAETSGRENZE_ERREICHT",
+        fehler: `Sicherheitsgrenze für ${bereich} erreicht (${max}). Es werden keine Daten stillschweigend verworfen.`,
+      };
+    }
+  }
+  return null;
 }
 
 function rechnungKurz(r) {
   return {
     id: String(r.id || ""),
-    rechnungsNummer: String(r.rechnungsNummer || r.id || ""),
+    rechnungsNummer: rechnungsNummerSicher(r.rechnungsNummer, r.id),
     mandantName: textBereinigen(String(r.mandantName || r.mandantId || "Unbekannt"), 160) || "Unbekannt",
     abrechnungsMonat: monatGueltig(r.abrechnungsMonat) ? r.abrechnungsMonat : datumKurz(r.datum).slice(0, 7),
     datum: datumKurz(r.datum),
@@ -476,7 +501,7 @@ function uebersichtAuswerten(rechnungen, bankDepot, heuteTag) {
     .slice(0, LISTE_AUSGABE_MAX)
     .map((r) => ({
       id: String(r.id),
-      rechnungsNummer: String(r.rechnungsNummer || r.id),
+      rechnungsNummer: rechnungsNummerSicher(r.rechnungsNummer, r.id),
       mandantName: textBereinigen(String(r.mandantName || r.mandantId || ""), 120) || "Unbekannt",
       bruttoEuro: betragWert(r.bruttoEuro),
       status: String(r.status || ""),
@@ -543,76 +568,114 @@ async function rumpfLesen(req, maxBytes) {
 
 function parserErgebnisNormalisieren(erg, format, jetzt, importId) {
   if (!istObjekt(erg) || erg.ok === false) return null;
+  for (const feld of ["zahlungseingaenge", "ruecklastschriften", "ungeklaerte", "einzuege"]) {
+    if (erg[feld] !== undefined && !Array.isArray(erg[feld])) return null;
+    if (Array.isArray(erg[feld]) && erg[feld].length > PARSER_ARRAY_MAX) {
+      return { fehlerCode: "ZU_VIELE_BUCHUNGEN" };
+    }
+  }
   const eingaenge = [];
   const ruecklastschriften = [];
   const ungeklaerte = [];
   const einzuege = [];
 
   if (Array.isArray(erg.zahlungseingaenge)) {
-    for (const x of erg.zahlungseingaenge.slice(0, 200)) {
+    for (let i = 0; i < erg.zahlungseingaenge.length; i++) {
+      const x = erg.zahlungseingaenge[i];
       if (!istObjekt(x)) continue;
       const betragEuro = betragWert(x.betragEuro);
       if (betragEuro <= 0) continue;
-      eingaenge.push({
-        id: ID_RE.test(String(x.id || "")) ? String(x.id) : neueId("ze"),
-        datum: datumKurz(x.datum) || jetzt.slice(0, 10),
+      const datum = datumKurz(x.datum) || jetzt.slice(0, 10);
+      const referenz = textBereinigen(String(x.referenz || ""), 140) || "";
+      const rechnungId = ID_RE.test(String(x.rechnungId || "")) ? String(x.rechnungId) : null;
+      const id = ID_RE.test(String(x.id || ""))
+        ? String(x.id)
+        : deterministischeId("ze", [format, "ze", datum, betragEuro, referenz, rechnungId, i]);
+      eingaenge.push(auditDetailsBereinigen({
+        id,
+        datum,
         betragEuro,
-        referenz: textBereinigen(String(x.referenz || ""), 140) || "",
-        rechnungId: ID_RE.test(String(x.rechnungId || "")) ? String(x.rechnungId) : null,
+        referenz,
+        rechnungId,
         quelle: format,
         importId,
         gebuchtAm: jetzt,
-      });
+      }));
     }
   }
 
   if (Array.isArray(erg.ruecklastschriften)) {
-    for (const x of erg.ruecklastschriften.slice(0, 200)) {
+    for (let i = 0; i < erg.ruecklastschriften.length; i++) {
+      const x = erg.ruecklastschriften[i];
       if (!istObjekt(x)) continue;
-      ruecklastschriften.push({
-        id: ID_RE.test(String(x.id || "")) ? String(x.id) : neueId("rl"),
-        datum: datumKurz(x.datum) || jetzt.slice(0, 10),
-        betragEuro: betragWert(x.betragEuro),
-        grundcode: textBereinigen(String(x.grundcode || x.rCode || "sonstige"), 20) || "sonstige",
-        rechnungId: ID_RE.test(String(x.rechnungId || "")) ? String(x.rechnungId) : null,
-        rechnungsNummer: textBereinigen(String(x.rechnungsNummer || ""), 80) || "",
-        hinweis: textBereinigen(String(x.hinweis || ""), 240) || "",
+      const datum = datumKurz(x.datum) || jetzt.slice(0, 10);
+      const betragEuro = betragWert(x.betragEuro);
+      const grundcode = textBereinigen(String(x.grundcode || x.rCode || "sonstige"), 20) || "sonstige";
+      const rechnungId = ID_RE.test(String(x.rechnungId || "")) ? String(x.rechnungId) : null;
+      const rechnungsNummer = rechnungsNummerSicher(x.rechnungsNummer, "");
+      const hinweis = textBereinigen(String(x.hinweis || ""), 240) || "";
+      const id = ID_RE.test(String(x.id || ""))
+        ? String(x.id)
+        : deterministischeId("rl", [format, "rl", datum, betragEuro, grundcode, rechnungId, rechnungsNummer, i]);
+      ruecklastschriften.push(auditDetailsBereinigen({
+        id,
+        datum,
+        betragEuro,
+        grundcode,
+        rechnungId,
+        rechnungsNummer,
+        hinweis,
         quelle: format,
         importId,
-      });
+      }));
     }
   }
 
   if (Array.isArray(erg.ungeklaerte)) {
-    for (const x of erg.ungeklaerte.slice(0, 200)) {
+    for (let i = 0; i < erg.ungeklaerte.length; i++) {
+      const x = erg.ungeklaerte[i];
       if (!istObjekt(x)) continue;
-      ungeklaerte.push({
-        id: ID_RE.test(String(x.id || "")) ? String(x.id) : neueId("uk"),
-        datum: datumKurz(x.datum) || jetzt.slice(0, 10),
-        betragEuro: betragWert(x.betragEuro),
-        referenz: textBereinigen(String(x.referenz || ""), 140) || "",
-        grund: textBereinigen(String(x.grund || "Keine eindeutige Rechnungszuordnung"), 200) || "Ungeklärt",
+      const datum = datumKurz(x.datum) || jetzt.slice(0, 10);
+      const betragEuro = betragWert(x.betragEuro);
+      const referenz = textBereinigen(String(x.referenz || ""), 140) || "";
+      const grund = textBereinigen(String(x.grund || "Keine eindeutige Rechnungszuordnung"), 200) || "Ungeklärt";
+      const id = ID_RE.test(String(x.id || ""))
+        ? String(x.id)
+        : deterministischeId("uk", [format, "uk", datum, betragEuro, referenz, grund, i]);
+      ungeklaerte.push(auditDetailsBereinigen({
+        id,
+        datum,
+        betragEuro,
+        referenz,
+        grund,
         quelle: format,
         importId,
         status: "offen",
         zuordnung: null,
-      });
+      }));
     }
   }
 
   if (Array.isArray(erg.einzuege)) {
-    for (const x of erg.einzuege.slice(0, 200)) {
+    for (let i = 0; i < erg.einzuege.length; i++) {
+      const x = erg.einzuege[i];
       if (!istObjekt(x)) continue;
+      const datum = datumKurz(x.datum) || jetzt.slice(0, 10);
+      const betragEuro = betragWert(x.betragEuro);
       const status = ["eingereicht", "ausstehend", "vorgemerkt"].includes(x.status) ? x.status : "ausstehend";
-      einzuege.push({
-        id: ID_RE.test(String(x.id || "")) ? String(x.id) : neueId("ez"),
-        datum: datumKurz(x.datum) || jetzt.slice(0, 10),
-        betragEuro: betragWert(x.betragEuro),
+      const referenz = textBereinigen(String(x.referenz || ""), 140) || "";
+      const id = ID_RE.test(String(x.id || ""))
+        ? String(x.id)
+        : deterministischeId("ez", [format, "ez", datum, betragEuro, status, referenz, i]);
+      einzuege.push(auditDetailsBereinigen({
+        id,
+        datum,
+        betragEuro,
         status,
-        referenz: textBereinigen(String(x.referenz || ""), 140) || "",
+        referenz,
         quelle: format,
         importId,
-      });
+      }));
     }
   }
 
@@ -692,19 +755,28 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
       const b = await bremseFn(methode === "GET" ? "lesen" : "schreiben", k);
       if (!b || !b.frei) return zuVielAntwort(b ? b.wartet : 60);
 
+      const qaRaum = qaBetreiberRaum(s);
+      if (qaRaum && methode === "POST") {
+        return fehler(
+          403,
+          "QA_RAUM_SCHREIBGESPERRT",
+          "Im raumgebundenen QA-Modus sind Schreibaktionen auf dem globalen Bankabgleich gesperrt.",
+        );
+      }
+
       const jetzt = zeitAusDeps(deps);
       const heuteTag = datumKurz(jetzt);
       const akteur = akteurHash(s);
 
       if (pfad === "/api/bank-abgleich/status") {
-        const depot = await bankAbgleichLesen(store);
+        const depot = qaRaum ? leeresBankDepot() : await bankAbgleichLesen(store);
         const bankanbindung = bankanbindungErstellen(deps, depot);
         return jsonAntwort({
           ok: true,
           stand: jetzt,
           bankanbindung,
           sperren: bankanbindung.sperren,
-          letzterBankabruf: depot.letzterBankabruf,
+          letzterBankabruf: qaRaum ? null : depot.letzterBankabruf,
           freigaben: freigabenErstellen(bankanbindung.parserVerfuegbar),
           unterstuetzteFormate: BANK_FORMATE,
           maxXmlBytes: XML_MAX_BYTES,
@@ -712,13 +784,26 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
       }
 
       if (pfad === "/api/bank-abgleich/uebersicht") {
-        const [rechnungen, depot] = await Promise.all([
+        const [rechnungenRoh, depotRoh] = await Promise.all([
           rechnungenLesenFn(store),
-          bankAbgleichLesen(store),
+          qaRaum ? Promise.resolve(leeresBankDepot()) : bankAbgleichLesen(store),
         ]);
-        const sichereRechnungen = Array.isArray(rechnungen) ? rechnungen : [];
-        const bankanbindung = bankanbindungErstellen(deps, depot);
-        const daten = uebersichtAuswerten(sichereRechnungen, depot, heuteTag);
+        let sichereRechnungen = Array.isArray(rechnungenRoh) ? rechnungenRoh : [];
+        if (qaRaum) {
+          const qaMandanten = await qaRaumMandanten(store, qaRaum);
+          const qaEinzelRaum = new Map();
+          for (const mid of qaMandanten) {
+            if (brauchtEinzelRaumPruefung(sichereRechnungen, qaRaum, mid)) {
+              const raeume = await raeumeMitMandant(store, mid);
+              qaEinzelRaum.set(mid, istEinzelRaum(store, raeume, qaRaum));
+            }
+          }
+          sichereRechnungen = sichereRechnungen.filter((e) => Boolean(e && typeof e === "object" && e.mandantId)
+            && qaMandanten.has(String(e.mandantId))
+            && eintragPasstZuRaum(e, qaRaum, String(e.mandantId), qaEinzelRaum.get(String(e.mandantId)) === true));
+        }
+        const bankanbindung = bankanbindungErstellen(deps, depotRoh);
+        const daten = uebersichtAuswerten(sichereRechnungen, depotRoh, heuteTag);
         return jsonAntwort({
           ok: true,
           stand: jetzt,
@@ -745,7 +830,27 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
       if (faktorErg.antwort) return faktorErg.antwort;
 
       if (pfad === "/api/bank-abgleich/lauf-vorbereiten") {
-        if (daten.modus === "live" || daten.einreichen === true || daten.uebertragen === true || daten.autoEinzug === true) {
+        let modusWahl = "test";
+        if (daten.modus !== undefined && daten.modus !== null && daten.modus !== "") {
+          if (typeof daten.modus !== "string") {
+            return fehler(400, "MODUS_UNGUELTIG", "Erlaubte Modi: test oder aus.");
+          }
+          const modusNorm = daten.modus.trim().toLowerCase();
+          if (modusNorm === "live") {
+            await protokollFn("bank-abgleich", k, "gesperrt", "Live-Zahlungslauf durch harte Sperre abgewiesen").catch(() => {});
+            return fehler(
+              403,
+              "LIVE_GESPERRT",
+              "Live-Zahlungsläufe und automatischer SEPA-Einzug sind durch harte Sperren geschlossen.",
+              { sperren: sperrenStand(), liveUebertragungErlaubt: false },
+            );
+          }
+          if (modusNorm !== "test" && modusNorm !== "aus") {
+            return fehler(400, "MODUS_UNGUELTIG", "Erlaubte Modi: test oder aus.");
+          }
+          modusWahl = modusNorm;
+        }
+        if (daten.einreichen === true || daten.uebertragen === true || daten.autoEinzug === true) {
           await protokollFn("bank-abgleich", k, "gesperrt", "Live-Zahlungslauf durch harte Sperre abgewiesen").catch(() => {});
           return fehler(
             403,
@@ -755,7 +860,6 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           );
         }
 
-        const modusWahl = daten.modus === "aus" ? "aus" : "test";
         let monatFilter = null;
         if (daten.monat !== undefined && daten.monat !== null && daten.monat !== "") {
           if (!monatGueltig(daten.monat)) return fehler(400, "MONAT_UNGUELTIG", "Ungültiger Monat (JJJJ-MM erwartet).");
@@ -774,7 +878,8 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
         const liste = Array.isArray(alleRechnungen) ? alleRechnungen.filter(istObjekt) : [];
         const geeignet = liste.filter((r) => {
           if (!["offen", "ueberfaellig"].includes(r.status)) return false;
-          if (monatFilter && r.abrechnungsMonat !== monatFilter) return false;
+          const reMonat = monatGueltig(r.abrechnungsMonat) ? r.abrechnungsMonat : datumKurz(r.datum).slice(0, 7);
+          if (monatFilter && reMonat !== monatFilter) return false;
           if (zielIds && !zielIds.has(String(r.id))) return false;
           return true;
         });
@@ -801,17 +906,21 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           hinweis: "Nur Vorschau. Keine Bankübertragung und kein automatischer SEPA-Einzug.",
         };
 
-        await bankAbgleichAendern(store, (depot) => {
+        const schreibErg = await bankAbgleichAendern(store, (depot) => {
+          const cap = kapazitaetPruefen(depot, { zahlungslaeufe: 1, audit: 1 });
+          if (cap) return cap;
           depot.zahlungslaeufe.push(lauf);
-          depot.audit.push({
+          depot.audit.push(auditDetailsBereinigen({
             id: neueId("ba"),
             zeit: jetzt,
             aktion: "lauf_vorbereitet",
             laufId: lauf.id,
             urheber: akteur,
             details: { anzahl: lauf.anzahl, summeEuro: lauf.summeEuro, modus: modusWahl, nurVorschau: true },
-          });
+          }));
+          return { status: 201, ok: true };
         });
+        if (schreibErg.status !== 201) return fehler(schreibErg.status, schreibErg.code, schreibErg.fehler);
 
         await protokollFn("bank-abgleich", k, "vorschau", `Vorschau-Lauf ${lauf.id} (${lauf.anzahl} Rechnungen)`).catch(() => {});
         return jsonAntwort({
@@ -864,8 +973,15 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
 
         const importId = neueId("imp");
         const norm = parserErgebnisNormalisieren(geparst, format, jetzt, importId);
-        if (!norm) {
-          return fehler(422, "XML_UNGUELTIG", "Die XML-Datei entspricht nicht dem erwarteten Format.", { format, sha256 });
+        if (!norm || norm.fehlerCode === "ZU_VIELE_BUCHUNGEN") {
+          return fehler(
+            422,
+            norm && norm.fehlerCode ? norm.fehlerCode : "XML_UNGUELTIG",
+            norm && norm.fehlerCode
+              ? `Die XML-Datei enthält zu viele Einträge (max. ${PARSER_ARRAY_MAX} je Kategorie).`
+              : "Die XML-Datei entspricht nicht dem erwarteten Format.",
+            { format, sha256 },
+          );
         }
 
         const importEintrag = {
@@ -883,15 +999,36 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           importiertVon: akteur,
         };
 
-        await bankAbgleichAendern(store, (depot) => {
+        const importErg = await bankAbgleichAendern(store, (depot) => {
+          if (depot.importHistorie.some((imp) => imp && imp.sha256 === sha256)) {
+            return {
+              status: 409,
+              code: "IMPORT_DUPLIKAT",
+              fehler: "Diese XML-Datei (gleicher SHA-256-Prüfwert) wurde bereits importiert.",
+            };
+          }
           const bekanntZe = new Set(depot.zahlungseingaenge.map((x) => x.id));
           const bekanntRl = new Set(depot.ruecklastschriften.map((x) => x.id));
           const bekanntUk = new Set(depot.ungeklaerte.map((x) => x.id));
           const bekanntEz = new Set(depot.einzuege.map((x) => x.id));
-          for (const e of norm.eingaenge) if (!bekanntZe.has(e.id)) { bekanntZe.add(e.id); depot.zahlungseingaenge.push(e); }
-          for (const r of norm.ruecklastschriften) if (!bekanntRl.has(r.id)) { bekanntRl.add(r.id); depot.ruecklastschriften.push(r); }
-          for (const u of norm.ungeklaerte) if (!bekanntUk.has(u.id)) { bekanntUk.add(u.id); depot.ungeklaerte.push(u); }
-          for (const z of norm.einzuege) if (!bekanntEz.has(z.id)) { bekanntEz.add(z.id); depot.einzuege.push(z); }
+          const neuZe = norm.eingaenge.filter((e) => !bekanntZe.has(e.id));
+          const neuRl = norm.ruecklastschriften.filter((r) => !bekanntRl.has(r.id));
+          const neuUk = norm.ungeklaerte.filter((u) => !bekanntUk.has(u.id));
+          const neuEz = norm.einzuege.filter((z) => !bekanntEz.has(z.id));
+          const cap = kapazitaetPruefen(depot, {
+            zahlungseingaenge: neuZe.length,
+            ruecklastschriften: neuRl.length,
+            ungeklaerte: neuUk.length,
+            einzuege: neuEz.length,
+            importHistorie: 1,
+            audit: 1,
+          });
+          if (cap) return cap;
+
+          for (const e of neuZe) depot.zahlungseingaenge.push(e);
+          for (const r of neuRl) depot.ruecklastschriften.push(r);
+          for (const u of neuUk) depot.ungeklaerte.push(u);
+          for (const z of neuEz) depot.einzuege.push(z);
           depot.importHistorie.push(importEintrag);
           depot.letzterBankabruf = {
             zeitpunkt: jetzt,
@@ -899,7 +1036,7 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
             status: "ok",
             hinweis: `Manueller Import (${dateiname})`,
           };
-          depot.audit.push({
+          depot.audit.push(auditDetailsBereinigen({
             id: neueId("ba"),
             zeit: jetzt,
             aktion: "xml_import",
@@ -913,8 +1050,13 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
               ruecklastschriftenAnzahl: norm.ruecklastschriften.length,
               ungeklaertAnzahl: norm.ungeklaerte.length,
             },
-          });
+          }));
+          return { status: 200, ok: true };
         });
+
+        if (importErg.status !== 200) {
+          return fehler(importErg.status, importErg.code, importErg.fehler, { format, sha256 });
+        }
 
         await protokollFn("bank-abgleich", k, "import", `XML-Import ${format} (${importId})`).catch(() => {});
         return jsonAntwort({ ok: true, import: importEintrag });
@@ -940,7 +1082,11 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
         if (!zielRechnung) {
           return fehler(404, "RECHNUNG_NICHT_GEFUNDEN", "Die ausgewählte Rechnung wurde nicht gefunden.");
         }
+        if (zielRechnung.status === "storniert") {
+          return fehler(409, "RECHNUNG_STORNIERT", "Eine stornierte Rechnung kann nicht manuell zugeordnet werden.");
+        }
 
+        const zielNummer = rechnungsNummerSicher(zielRechnung.rechnungsNummer, zielRechnung.id);
         const auditId = neueId("ba");
         const erg = await bankAbgleichAendern(store, (depot) => {
           const vorgang = depot.ungeklaerte.find((v) => String(v.id) === vorgangId);
@@ -948,16 +1094,18 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           if (vorgang.status === "zugeordnet") {
             return { status: 409, code: "BEREITS_ZUGEORDNET", fehler: "Dieser Vorgang ist bereits zugeordnet." };
           }
+          const cap = kapazitaetPruefen(depot, { audit: 1 });
+          if (cap) return cap;
           vorgang.status = "zugeordnet";
-          vorgang.zuordnung = {
+          vorgang.zuordnung = auditDetailsBereinigen({
             rechnungId: String(zielRechnung.id),
-            rechnungsNummer: String(zielRechnung.rechnungsNummer || zielRechnung.id),
+            rechnungsNummer: zielNummer,
             begruendung,
             zugeordnetAm: jetzt,
             zugeordnetVon: akteur,
             auditId,
-          };
-          depot.audit.push({
+          });
+          depot.audit.push(auditDetailsBereinigen({
             id: auditId,
             zeit: jetzt,
             aktion: "manuellZuordnen",
@@ -965,11 +1113,11 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
             rechnungId: String(zielRechnung.id),
             urheber: akteur,
             details: {
-              rechnungsNummer: vorgang.zuordnung.rechnungsNummer,
+              rechnungsNummer: zielNummer,
               betragEuro: betragWert(vorgang.betragEuro),
               begruendung,
             },
-          });
+          }));
           return { status: 200, ok: true, vorgang, auditId };
         });
 
@@ -980,7 +1128,7 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
 
       return fehler(404, "NICHT_GEFUNDEN", "Gibt es nicht.");
     } catch (e) {
-      if (voruebergehend(e)) {
+      if (voruebergehend(e) || (e && (e.code === SPERRE_ZEITGRENZE || e.code === SPERRE_GESTOPPT))) {
         return fehler(503, "NICHT_VERFUEGBAR", "Gerade nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.");
       }
       await protokollFn("fehler", kennungPerson(null), "bank-abgleich", "Fehler im Bankabgleich").catch(() => {});

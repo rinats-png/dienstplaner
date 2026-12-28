@@ -47,8 +47,18 @@ function speicherMock(start = {}) {
     async get(schl) {
       return map.has(schl) ? structuredClone(map.get(schl)) : null;
     },
+    async getWithMetadata(schl) {
+      if (!map.has(schl)) return null;
+      return { data: structuredClone(map.get(schl)), metadata: {} };
+    },
+    async getMetadata(schl) {
+      return map.has(schl) ? { metadata: {} } : null;
+    },
     async setJSON(schl, wert) {
       map.set(schl, structuredClone(wert));
+    },
+    async list({ prefix = "" } = {}) {
+      return { blobs: [...map.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) };
     },
     daten() {
       return Object.fromEntries([...map.entries()].map(([k, v]) => [k, structuredClone(v)]));
@@ -363,7 +373,7 @@ describe("bank-abgleich.mjs: Fachfunktionen (§ 5.6)", () => {
     const stand = store.daten()[BANK_ABGLEICH_SCHLUESSEL];
     expect(stand.zahlungseingaenge).toHaveLength(1);
     expect(stand.ungeklaerte[0].referenz).not.toContain("DE89370400440532013000");
-    expect(stand.ungeklaerte[0].referenz).toContain("[IBAN-ENTFERNT]");
+    expect(stand.ungeklaerte[0].referenz).toContain("DE**...3000");
     expect(stand.letzterBankabruf.zeitpunkt).toBe(FESTE_ZEIT);
 
     // Zu kurze Begründung -> 400
@@ -410,6 +420,183 @@ describe("bank-abgleich.mjs: Fachfunktionen (§ 5.6)", () => {
     }));
     expect(doppelt.status).toBe(409);
   });
+
+  it("deckt Review-Runde-1-Wächter ab: modus LIVE, unbekannter Modus, Parser-Fehler, Duplikat-SHA, storniert, 2FA-Einrichten, QA-Raum, IBAN-Separatoren & abrechnungsMonat-Fallback", async () => {
+    // 1. modus: "LIVE" -> 403 LIVE_GESPERRT, unbekannter Modus -> 400
+    const basis = handlerErstellen();
+    for (const m of ["LIVE", " Live ", "live"]) {
+      const r = await basis.handler(anfrage("/api/bank-abgleich/lauf-vorbereiten", {
+        method: "POST",
+        body: { modus: m, zweifaktorCode: "123456" },
+      }));
+      expect(r.status).toBe(403);
+      expect((await r.json()).code).toBe("LIVE_GESPERRT");
+    }
+    const falscherModus = await basis.handler(anfrage("/api/bank-abgleich/lauf-vorbereiten", {
+      method: "POST",
+      body: { modus: "sandbox", zweifaktorCode: "123456" },
+    }));
+    expect(falscherModus.status).toBe(400);
+    expect((await falscherModus.json()).code).toBe("MODUS_UNGUELTIG");
+
+    // 2. faktorPruefFn -> { aktiv: false } => 403 ZWEIFAKTOR_EINRICHTEN
+    const ohneAktiv = handlerErstellen({ faktorPruefFn: async () => ({ aktiv: false }) });
+    const zfRes = await ohneAktiv.handler(anfrage("/api/bank-abgleich/lauf-vorbereiten", {
+      method: "POST",
+      body: { monat: "2026-12" },
+    }));
+    expect(zfRes.status).toBe(403);
+    expect((await zfRes.json()).code).toBe("ZWEIFAKTOR_EINRICHTEN");
+
+    // 3. xmlParser wirft Ausnahme => 422 XML_UNGUELTIG ohne Rohdaten-Leak
+    const werfend = handlerErstellen({
+      extraDeps: {
+        xmlParser: async () => { throw new Error("Geheimer Stack DE89370400440532013000"); },
+      },
+    });
+    const errRes = await werfend.handler(anfrage("/api/bank-abgleich/import", {
+      method: "POST",
+      body: {
+        format: "camt.053",
+        xml: '<?xml version="1.0"?><Document><BkToCstmrStmt/></Document>',
+        zweifaktorCode: "123456",
+      },
+    }));
+    expect(errRes.status).toBe(422);
+    const errText = await errRes.text();
+    expect(JSON.parse(errText).code).toBe("XML_UNGUELTIG");
+    expect(errText).not.toContain("Geheimer Stack");
+
+    // 4. Duplikat-SHA-256 => 409 IMPORT_DUPLIKAT + deterministische ID + IBAN-Bindestrich/NBSP/Tab + SYSTEM-Text erlaubt + <!ELEMENT abgelehnt
+    const doppel = handlerErstellen({
+      extraDeps: {
+        xmlParser: async () => ({
+          ok: true,
+          zahlungseingaenge: [{ datum: "2026-12-27", betragEuro: 99, referenz: "IBAN DE89-3704\u00A00044\t0532-0130-00" }],
+          ungeklaerte: [{ datum: "2026-12-27", betragEuro: 50, referenz: "SYSTEM 'foo'", grund: "Test" }],
+        }),
+      },
+    });
+    const xmlMitSystem = '<?xml version="1.0"?><Document><Ustrd>SYSTEM \'foo\'</Ustrd></Document>';
+    const imp1 = await doppel.handler(anfrage("/api/bank-abgleich/import", {
+      method: "POST",
+      body: { format: "camt.053", dateiname: "eins.xml", xml: xmlMitSystem, zweifaktorCode: "123456" },
+    }));
+    expect(imp1.status).toBe(200);
+    const stand1 = doppel.store.daten()[BANK_ABGLEICH_SCHLUESSEL];
+    expect(stand1.zahlungseingaenge[0].id).toMatch(/^ze_[0-9a-f]{16}$/);
+    expect(stand1.zahlungseingaenge[0].referenz).not.toContain("0532-0130-00");
+    expect(stand1.zahlungseingaenge[0].referenz).toContain("DE**...3000");
+
+    const imp2 = await doppel.handler(anfrage("/api/bank-abgleich/import", {
+      method: "POST",
+      body: { format: "camt.053", dateiname: "zwei.xml", xml: xmlMitSystem, zweifaktorCode: "123456" },
+    }));
+    expect(imp2.status).toBe(409);
+    expect((await imp2.json()).code).toBe("IMPORT_DUPLIKAT");
+    expect(doppel.store.daten()[BANK_ABGLEICH_SCHLUESSEL].importHistorie).toHaveLength(1);
+
+    const dtdElem = await doppel.handler(anfrage("/api/bank-abgleich/import", {
+      method: "POST",
+      body: { format: "camt.053", xml: "<!ELEMENT foo ANY><Document/>", zweifaktorCode: "123456" },
+    }));
+    expect(dtdElem.status).toBe(422);
+    expect((await dtdElem.json()).code).toBe("XML_UNZULAESSIG");
+
+    // 5. klaeren auf stornierte Rechnung => 409 RECHNUNG_STORNIERT
+    const stornoStore = speicherMock({
+      [ZAHLUNG_SCHLUESSEL]: {
+        version: 1,
+        rechnungen: [
+          { id: "re-storno", rechnungsNummer: "RE-STORNO", status: "storniert", bruttoEuro: 50, datum: "2026-12-01", mandantId: "m-a" },
+          { id: "re-ohne-mon", rechnungsNummer: "RE-FB", status: "offen", bruttoEuro: 77, datum: "2026-10-15", mandantId: "m-a" },
+        ],
+        audit: [],
+      },
+      [BANK_ABGLEICH_SCHLUESSEL]: {
+        version: 1,
+        ungeklaerte: [{ id: "uk-storno", datum: "2026-12-20", betragEuro: 50, status: "offen", zuordnung: null }],
+        zahlungslaeufe: [],
+        einzuege: [],
+        zahlungseingaenge: [],
+        ruecklastschriften: [],
+        importHistorie: [],
+        letzterBankabruf: null,
+        audit: [],
+      },
+    });
+    const stornoFx = handlerErstellen({ store: stornoStore });
+    const stornoRes = await stornoFx.handler(anfrage("/api/bank-abgleich/klaeren", {
+      method: "POST",
+      body: { vorgangId: "uk-storno", rechnungId: "re-storno", begruendung: "Test auf stornierter Rechnung", zweifaktorCode: "123456" },
+    }));
+    expect(stornoRes.status).toBe(409);
+    expect((await stornoRes.json()).code).toBe("RECHNUNG_STORNIERT");
+
+    // 6. abrechnungsMonat-Fallback aus datum in lauf-vorbereiten
+    const fbLauf = await stornoFx.handler(anfrage("/api/bank-abgleich/lauf-vorbereiten", {
+      method: "POST",
+      body: { monat: "2026-10", zweifaktorCode: "123456" },
+    }));
+    expect(fbLauf.status).toBe(201);
+    expect((await fbLauf.json()).lauf.rechnungIds).toEqual(["re-ohne-mon"]);
+
+    // 7. QA-Raum-Isolation (CENTRIC_QA_MODUS=1 + s.bestand)
+    const vorherQa = process.env.CENTRIC_QA_MODUS;
+    process.env.CENTRIC_QA_MODUS = "1";
+    try {
+      const qaStore = speicherMock({
+        "bestand:qa-abnahme": { mandanten: [{ id: "m-qa", name: "QA Haus" }] },
+        "bestand:prod-raum": { mandanten: [{ id: "m-fremd", name: "Fremd Haus" }] },
+        [ZAHLUNG_SCHLUESSEL]: {
+          version: 1,
+          rechnungen: [
+            { id: "re-qa", raum: "qa-abnahme", mandantId: "m-qa", mandantName: "QA Haus", status: "offen", bruttoEuro: 100, datum: "2026-12-01", abrechnungsMonat: "2026-12" },
+            { id: "re-fremd", raum: "prod-raum", mandantId: "m-fremd", mandantName: "Fremd Haus", status: "offen", bruttoEuro: 999, datum: "2026-12-01", abrechnungsMonat: "2026-12" },
+          ],
+          audit: [],
+        },
+        [BANK_ABGLEICH_SCHLUESSEL]: {
+          version: 1,
+          zahlungslaeufe: [{ id: "lauf-global", monat: "2026-12", anzahl: 1, summeEuro: 999 }],
+          einzuege: [],
+          zahlungseingaenge: [],
+          ruecklastschriften: [],
+          ungeklaerte: [{ id: "uk-global", datum: "2026-12-10", betragEuro: 999, status: "offen" }],
+          importHistorie: [{ id: "imp-global", format: "camt.053", sha256: "abc" }],
+          letzterBankabruf: { zeitpunkt: FESTE_ZEIT, quelle: "global" },
+          audit: [],
+        },
+      });
+      const qaFx = handlerErstellen({
+        store: qaStore,
+        sitzung: { rolle: "betreiber", zweifaktor: true, bestand: "qa-abnahme", konto: "qa-betreiber" },
+      });
+
+      const qaUebersicht = await qaFx.handler(anfrage("/api/bank-abgleich/uebersicht"));
+      expect(qaUebersicht.status).toBe(200);
+      const qaJson = await qaUebersicht.json();
+      expect(qaJson.rechnungen.zusammenfassung.anzahlGesamt).toBe(1);
+      expect(qaJson.rechnungen.offen[0].id).toBe("re-qa");
+      expect(qaJson.zahlungslaeufe).toEqual([]);
+      expect(qaJson.ungeklaerte).toEqual([]);
+      expect(qaJson.importHistorie).toEqual([]);
+      expect(qaJson.letzterBankabruf).toBeNull();
+
+      const qaStatus = await qaFx.handler(anfrage("/api/bank-abgleich/status"));
+      expect((await qaStatus.json()).letzterBankabruf).toBeNull();
+
+      const qaPost = await qaFx.handler(anfrage("/api/bank-abgleich/lauf-vorbereiten", {
+        method: "POST",
+        body: { monat: "2026-12", zweifaktorCode: "123456" },
+      }));
+      expect(qaPost.status).toBe(403);
+      expect((await qaPost.json()).code).toBe("QA_RAUM_SCHREIBGESPERRT");
+    } finally {
+      if (vorherQa === undefined) delete process.env.CENTRIC_QA_MODUS;
+      else process.env.CENTRIC_QA_MODUS = vorherQa;
+    }
+  });
 });
 
 describe("BankAbgleichKarte & BetreiberRechnungen: SSR & Crystal 1.5", () => {
@@ -455,5 +642,8 @@ describe("BankAbgleichKarte & BetreiberRechnungen: SSR & Crystal 1.5", () => {
     const css = lies("src/crystal15/zahlungsstatus.css");
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\boklch\(/i);
     expect(css).not.toMatch(/transition\s*:\s*all\b/i);
+    expect(css).not.toContain("--v4-surface");
+    expect(css).toContain(".c15-bank-karte .inp");
+    expect(css).toContain(".c15-bank-karte .sel");
   });
 });

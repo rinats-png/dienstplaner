@@ -355,7 +355,7 @@
   padding: 12px;
   border: 1px solid var(--v4-line);
   border-radius: var(--v4-r-klein, 8px);
-  background: var(--v4-surface);
+  background: var(--v4-flaeche);
   min-width: 0;
 }
 
@@ -415,7 +415,7 @@
   padding: 10px 12px;
   border: 1px solid var(--v4-line);
   border-radius: var(--v4-r-klein, 8px);
-  background: var(--v4-surface);
+  background: var(--v4-flaeche);
   font-size: 13px;
   min-width: 0;
 }
@@ -462,7 +462,7 @@
   padding: 12px;
   border: 1px solid var(--v4-line);
   border-radius: var(--v4-r-klein, 8px);
-  background: var(--v4-surface);
+  background: var(--v4-flaeche);
   min-width: 0;
 }
 
@@ -540,6 +540,8 @@
 @media (max-width: 560px), (pointer: coarse) {
   .c15-bank-karte .btn,
   .c15-bank-karte .btn-sm,
+  .c15-bank-karte .inp,
+  .c15-bank-karte .sel,
   .c15-bank-datei {
     min-height: 44px;
   }
