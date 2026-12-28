@@ -21,7 +21,7 @@ const BUDGET_HARTE_GRENZE_MIKRO = 1_200_000; // 1.20 EUR
 const EU_FAKTOR_KONSERVATIV = 1.10;
 const GLOBAL_FAKTOR = 1.0;
 const EURO_JE_USD = 1.0;
-const LEDGER_STANDARD_PFAD = "/home/p15/.local/share/centric-vertraulich/antigravity/PROTOKOLLE/W-KI-GEMINI-VERBRAUCH-2026-12-28.jsonl";
+const LEDGER_STANDARD_PFAD = "";
 function ledgerPfadErmitteln(argv = process.argv.slice(2), env = process.env) {
   const idx = argv.indexOf("--ledger");
   if (idx >= 0 && typeof argv[idx + 1] === "string" && argv[idx + 1].trim()) return argv[idx + 1].trim();
@@ -667,8 +667,12 @@ function main() {
 
     if (!skipLedger && ledgerLines.length > 0 && existsSync(join(outDir))) {
       const ledgerPfad = ledgerPfadErmitteln();
-      appendFileSync(ledgerPfad, `${ledgerLines.join("\n")}\n`, { mode: 0o600 });
-      chmodSync(ledgerPfad, 0o600);
+      if (ledgerPfad) {
+        appendFileSync(ledgerPfad, `${ledgerLines.join("\n")}\n`, { mode: 0o600 });
+        chmodSync(ledgerPfad, 0o600);
+      } else {
+        console.warn("Hinweis: kein --ledger oder CENTRIC_KI_LEDGER_PFAD angegeben; Verbrauchs-Ledger übersprungen.");
+      }
     }
 
     const gesamt = aggregiereGruppe(details);

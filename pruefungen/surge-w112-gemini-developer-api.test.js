@@ -498,6 +498,14 @@ describe("W112 · Alle 19 KI-Funktionen & Modulhygiene", () => {
     }, () => FESTE_ZEIT_MS);
     expect(fremderHost.euResidenz).toBe(false);
 
+    const inkonsistenterEuHost = endpunktAusEnv({
+      [GEMINI_ENV_NAMEN.endpunkt]: "vertex_gemini",
+      [GEMINI_ENV_NAMEN.projekt]: "synth-projekt-eu",
+      [GEMINI_ENV_NAMEN.region]: "europe-west3",
+      [GEMINI_ENV_NAMEN.basisUrl]: "https://europe-west1-aiplatform.googleapis.com/v1",
+    }, () => FESTE_ZEIT_MS);
+    expect(inkonsistenterEuHost.euResidenz).toBe(false);
+
     const gueltigEuHost = endpunktAusEnv({
       [GEMINI_ENV_NAMEN.endpunkt]: "vertex_gemini",
       [GEMINI_ENV_NAMEN.projekt]: "synth-projekt-eu",

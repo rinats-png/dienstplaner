@@ -8386,7 +8386,7 @@ async function behandeln(req, context, ctx) {
                   const mNach = gNach && gNach.bestand ? eigenerMandant(gNach.bestand, s) : null;
                   if (process.env.CENTRIC_KI_MODUS === "an"
                     && injLH.status()?.bereit === true
-                    && ["leitung", "planer"].includes(nachRolleLH)
+                    && (kiFn === "F4" ? nachRolleLH === "leitung" : ["leitung", "planer"].includes(nachRolleLH))
                     && mNach && !kiNotschalterGreift(s.bestand, mNach.id)
                     && kiBetriebsEntscheidung(mNach.einstellungen, kiFn) === "OK"
                     && !creditsBlockiert(mNach)) {

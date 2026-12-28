@@ -60,11 +60,13 @@ const VERTEX_EU_REGIONEN = new Set([
   "europe-central2",
   "europe-southwest1",
 ]);
-const VERTEX_EU_HOST_RE = /^(aiplatform\.eu\.rep\.googleapis\.com|europe-[a-z0-9-]+-aiplatform\.googleapis\.com)$/;
-function istVertexEuBasisUrl(urlOk, basisUrl) {
-  if (!urlOk) return false;
+function istVertexEuBasisUrl(urlOk, basisUrl, region) {
+  if (!urlOk || !VERTEX_EU_REGIONEN.has(region)) return false;
+  const erwarteterHost = region === "eu"
+    ? "aiplatform.eu.rep.googleapis.com"
+    : `${region}-aiplatform.googleapis.com`;
   try {
-    return VERTEX_EU_HOST_RE.test(new URL(basisUrl).hostname.toLowerCase());
+    return new URL(basisUrl).hostname.toLowerCase() === erwarteterHost;
   } catch {
     return false;
   }
@@ -325,7 +327,7 @@ export function endpunktAusEnv(env, jetzt = Date.now) {
   let jetztMs;
   try { jetztMs = typeof jetzt === "function" ? jetzt() : undefined; } catch { jetztMs = undefined; }
   const avvOk = avvDatumGueltig(avvDatum, jetztMs);
-  const euResidenz = protokoll === "vertex_gemini" && VERTEX_EU_REGIONEN.has(region) && istVertexEuBasisUrl(urlOk, basisUrl);
+  const euResidenz = protokoll === "vertex_gemini" && istVertexEuBasisUrl(urlOk, basisUrl, region);
   const globalFreigabe = protokoll === "gemini_generate" && eigen(env, GEMINI_ENV_NAMEN.globalFreigabe) === "ja";
   const datenschutzModus = euResidenz ? "eu_datenresidenz" : (globalFreigabe ? "global_pseudonymisiert" : "gesperrt");
   return {
