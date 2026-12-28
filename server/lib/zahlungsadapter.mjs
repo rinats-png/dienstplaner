@@ -762,25 +762,118 @@ export function liveZahlungVoraussetzungenPruefen(konfig = {}) {
   });
 }
 
+function adapterKandidatAufloesen(konfig) {
+  const kanal = konfig.bevorzugterKanal === "bank" ? "bank" : "psp";
+  if (typeof konfig.adapterResolver === "function") {
+    return { kanal, adapter: konfig.adapterResolver(konfig) };
+  }
+  if (kanal === "bank" && konfig.bankAdapter !== undefined && konfig.bankAdapter !== null) {
+    return { kanal, adapter: konfig.bankAdapter };
+  }
+  if (kanal === "psp" && konfig.pspAdapter !== undefined && konfig.pspAdapter !== null) {
+    return { kanal, adapter: konfig.pspAdapter };
+  }
+  if (konfig.adapter !== undefined && konfig.adapter !== null) {
+    return { kanal, adapter: konfig.adapter };
+  }
+  return { kanal, adapter: null };
+}
+
+/**
+ * Prüft die konfigurierte Zahlungsadapter-Auswahl (Bank vs. PSP vs. Resolver)
+ * ohne Geheimnisse preiszugeben und ohne den Live-Betrieb zu öffnen.
+ * @param {Record<string, any>} [konfig]
+ */
+export function zahlungsadapterAuswahlPruefen(konfig = {}) {
+  const cfg = istObjekt(konfig) ? konfig : {};
+  const vor = liveZahlungVoraussetzungenPruefen(cfg);
+  const gewaehlterKanal = cfg.bevorzugterKanal === "bank" ? "bank" : "psp";
+  const hatResolver = typeof cfg.adapterResolver === "function";
+  const hatBankAdapter = Boolean(cfg.bankAdapter && typeof cfg.bankAdapter === "object");
+  const hatPspAdapter = Boolean(cfg.pspAdapter && typeof cfg.pspAdapter === "object");
+  return Object.freeze({
+    ok: false,
+    code: ADAPTER_FEHLERCODES.LIVE_GESPERRT,
+    gewaehlterKanal,
+    hatResolver,
+    hatBankAdapter,
+    hatPspAdapter,
+    bereitFuerLive: vor.bereitFuerLive,
+    liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
+    buchungAktiv: BUCHUNG_AKTIV,
+    blocker: vor.blocker,
+  });
+}
+
 /**
  * Produktiver Default-Einstieg: liefert fail-closed KEINEN Live-Adapter,
  * solange die kommerzielle Freigabe nicht im Code erteilt ist oder echte
  * Betreiber-Bank-/PSP-Zugangsdaten fehlen.
+ * Sobald beide harten Code-Sperren geöffnet und sämtliche Voraussetzungen
+ * erfüllt sind, löst dieser Einstieg den konfigurierten Adapter über
+ * `adapterResolver`, `bankAdapter` oder `pspAdapter` auf und prüft ihn gegen
+ * `zahlungsadapterVertragPruefen`.
  * @param {Record<string, any>} [konfig]
  */
 export function produktiverZahlungsadapterHolen(konfig = {}) {
-  const vor = liveZahlungVoraussetzungenPruefen(konfig);
+  const cfg = istObjekt(konfig) ? konfig : {};
+  const vor = liveZahlungVoraussetzungenPruefen(cfg);
+  if (!vor.bereitFuerLive) {
+    return {
+      ok: false,
+      aktiv: false,
+      liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
+      buchungAktiv: BUCHUNG_AKTIV,
+      betreiberBankBereit: vor.betreiberBankBereit,
+      pspBereit: vor.pspBereit,
+      blocker: [...vor.blocker],
+      adapter: null,
+      code: ADAPTER_FEHLERCODES.LIVE_GESPERRT,
+      fehler: "Kein aktiver Live-Zahlungsadapter freigegeben (LIVE_ZAHLUNG_FREIGEGEBEN = false, buchungAktiv = false).",
+    };
+  }
+  const { kanal, adapter } = adapterKandidatAufloesen(cfg);
+  if (!adapter) {
+    return {
+      ok: false,
+      aktiv: false,
+      liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
+      buchungAktiv: BUCHUNG_AKTIV,
+      betreiberBankBereit: vor.betreiberBankBereit,
+      pspBereit: vor.pspBereit,
+      blocker: ["ADAPTER_NICHT_KONFIGURIERT"],
+      adapter: null,
+      code: ADAPTER_FEHLERCODES.ADAPTER_VERTRAG_UNGUELTIG,
+      fehler: `Kein gültiger Zahlungsadapter für Kanal ${kanal} konfiguriert.`,
+    };
+  }
+  const vertrag = zahlungsadapterVertragPruefen(adapter);
+  if (!vertrag.ok) {
+    return {
+      ok: false,
+      aktiv: false,
+      liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
+      buchungAktiv: BUCHUNG_AKTIV,
+      betreiberBankBereit: vor.betreiberBankBereit,
+      pspBereit: vor.pspBereit,
+      blocker: [vertrag.code],
+      adapter: null,
+      code: vertrag.code,
+      fehler: vertrag.fehler,
+    };
+  }
   return {
-    ok: false,
-    aktiv: false,
+    ok: true,
+    aktiv: true,
     liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
     buchungAktiv: BUCHUNG_AKTIV,
     betreiberBankBereit: vor.betreiberBankBereit,
     pspBereit: vor.pspBereit,
-    blocker: [...vor.blocker],
-    adapter: null,
-    code: ADAPTER_FEHLERCODES.LIVE_GESPERRT,
-    fehler: "Kein aktiver Live-Zahlungsadapter freigegeben (LIVE_ZAHLUNG_FREIGEGEBEN = false, buchungAktiv = false).",
+    blocker: [],
+    kanal,
+    anbieterId: vertrag.anbieterId,
+    adapter,
+    code: "LIVE_BEREIT",
   };
 }
 

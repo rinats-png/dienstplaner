@@ -28,7 +28,9 @@ import {
   bicNormalisieren,
   glaeubigerIdNormalisieren,
   aliasFeldAufloesen,
+  zahlungsadapterVertragPruefen,
   liveZahlungVoraussetzungenPruefen,
+  produktiverZahlungsadapterHolen,
   auditDetailsBereinigen,
 } from "./zahlungsadapter.mjs";
 
@@ -52,6 +54,15 @@ const PFAD_ID_VERBOTEN_RE = /[/\\?#%\s]/;
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 const SEPA_REF_RE = /^[A-Za-z0-9+?:().,' -]{1,35}$/;
 const SCHEMAVERSIONEN = Object.freeze(["pain.008.001.02", "pain.008.001.08"]);
+const KANAL_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const BANK_ADAPTER_PFLICHTMETHODEN = Object.freeze([
+  "auftragEinreichen",
+  "freigabeStatus",
+  "freigabeBestaetigen",
+  "uebertragungPruefen",
+  "wiederholen",
+  "umsaetzeAbrufen",
+]);
 const UTF8_DEKODER = new TextDecoder("utf-8", { fatal: true });
 const VERBOTENE_AUTH_KOEPFE = new Set([
   "host",
@@ -328,9 +339,11 @@ function kanonischeSignatur(wert, hmacSchluessel = null) {
 }
 
 function mandantScopingSchluessel(mandantId, idemKey, hmacSchluessel) {
-  return createHmac("sha256", hmacSchluessel)
-    .update(JSON.stringify([mandantId, idemKey]), "utf8")
-    .digest("hex");
+  const payload = JSON.stringify([mandantId, idemKey]);
+  if (!hmacSchluessel) {
+    return createHash("sha256").update(payload, "utf8").digest("hex");
+  }
+  return createHmac("sha256", hmacSchluessel).update(payload, "utf8").digest("hex");
 }
 
 function ausgehenderIdempotenzKopf(mandantId, idemKey) {
@@ -440,6 +453,170 @@ function fehlerIstWiederholbar(status) {
 }
 
 /**
+ * Erzeugt einen optional store-gestützten, persistenten Idempotenz- und
+ * In-Flight-Sperrspeicher (ID 66 Gap #6).
+ * Nutzt `store.setJSONWennNeu` (atomar in `server/lib/ablage.mjs`), damit
+ * Mehrfach-Instanzen und Neustarts keine doppelten Abbuchungen auslösen.
+ * Ohne `store` wird ein abwärtskompatibler Prozessspeicher genutzt.
+ * @param {{
+ *   store?: any,
+ *   praefix?: string,
+ *   maxEintraege?: number,
+ *   ttlMs?: number,
+ *   jetztMs?: () => number,
+ * }} [optionen]
+ */
+export function erzeugePersistenteIdempotenzSpeicher(optionen = {}) {
+  const opt = optionen && typeof optionen === "object" ? optionen : {};
+  const store = opt.store && typeof opt.store === "object" ? opt.store : null;
+  const praefix = typeof opt.praefix === "string" && /^[a-z0-9._:-]{1,48}$/i.test(opt.praefix.trim())
+    ? opt.praefix.trim()
+    : "psp-idempotenz";
+  const maxEintraege = Number.isInteger(opt.maxEintraege) && opt.maxEintraege >= 1
+    ? opt.maxEintraege
+    : 10_000;
+  const ttlMs = Number.isInteger(opt.ttlMs) && opt.ttlMs >= 1000
+    ? opt.ttlMs
+    : 7 * 24 * 60 * 60 * 1000;
+  const jetztMsFn = typeof opt.jetztMs === "function" ? opt.jetztMs : () => Date.now();
+  const hatAtomar = Boolean(store && typeof store.setJSONWennNeu === "function");
+
+  /** @type {Map<string, { signatur: string, ablaufMs: number }>} */
+  const memErgebnisse = new Map();
+  /** @type {Map<string, string>} */
+  const memLocks = new Map();
+
+  const ergKey = (key) => `${praefix}:erg:${key}`;
+  const lockKey = (key) => `${praefix}:lock:${key}`;
+
+  function memAufraeumen(jetzt) {
+    for (const [k, v] of memErgebnisse) {
+      if (v.ablaufMs <= jetzt) memErgebnisse.delete(k);
+    }
+    while (memErgebnisse.size > maxEintraege) {
+      const alt = memErgebnisse.keys().next().value;
+      if (alt === undefined) break;
+      memErgebnisse.delete(alt);
+    }
+  }
+
+  return Object.freeze({
+    istPersistent: Boolean(store),
+    atomarerLock: store ? hatAtomar : true,
+
+    async pruefenUndBelegen(schluessel, signatur) {
+      const jetzt = jetztMsFn();
+      if (!store) {
+        memAufraeumen(jetzt);
+        const lockSig = memLocks.get(schluessel);
+        if (lockSig !== undefined) {
+          return { status: lockSig !== signatur ? "konflikt" : "in_bearbeitung" };
+        }
+        const bekannt = memErgebnisse.get(schluessel);
+        if (bekannt && bekannt.ablaufMs > jetzt) {
+          if (bekannt.signatur !== signatur) return { status: "konflikt" };
+          memLocks.set(schluessel, signatur);
+          return { status: "bekannt_identisch" };
+        }
+        memLocks.set(schluessel, signatur);
+        return { status: "belegt" };
+      }
+
+      try {
+        const lKey = lockKey(schluessel);
+        const eKey = ergKey(schluessel);
+        const bekannt = await store.get(eKey, { type: "json" });
+        if (bekannt && typeof bekannt === "object" && typeof bekannt.signatur === "string") {
+          const gueltig = !Number.isFinite(bekannt.ablaufMs) || bekannt.ablaufMs > jetzt;
+          if (gueltig && bekannt.signatur !== signatur) {
+            return { status: "konflikt" };
+          }
+          if (gueltig) {
+            const acquired = hatAtomar
+              ? Boolean(await store.setJSONWennNeu(lKey, { signatur, erstelltMs: jetzt }))
+              : (() => {
+                  if (memLocks.has(schluessel)) return false;
+                  memLocks.set(schluessel, signatur);
+                  return true;
+                })();
+            if (!acquired) {
+              const lockSatz = await store.get(lKey, { type: "json" });
+              const lockSig = (lockSatz && typeof lockSatz.signatur === "string") ? lockSatz.signatur : memLocks.get(schluessel);
+              return { status: lockSig && lockSig !== signatur ? "konflikt" : "in_bearbeitung" };
+            }
+            if (!hatAtomar) await store.setJSON(lKey, { signatur, erstelltMs: jetzt });
+            return { status: "bekannt_identisch" };
+          }
+        }
+
+        if (hatAtomar) {
+          const acquired = Boolean(await store.setJSONWennNeu(lKey, { signatur, erstelltMs: jetzt }));
+          if (!acquired) {
+            const lockSatz = await store.get(lKey, { type: "json" });
+            if (lockSatz && typeof lockSatz.signatur === "string" && lockSatz.signatur !== signatur) {
+              return { status: "konflikt" };
+            }
+            return { status: "in_bearbeitung" };
+          }
+        } else {
+          if (memLocks.has(schluessel)) {
+            return { status: memLocks.get(schluessel) !== signatur ? "konflikt" : "in_bearbeitung" };
+          }
+          const vorhLock = await store.get(lKey, { type: "json" });
+          if (vorhLock && typeof vorhLock === "object" && typeof vorhLock.signatur === "string") {
+            return { status: vorhLock.signatur !== signatur ? "konflikt" : "in_bearbeitung" };
+          }
+          memLocks.set(schluessel, signatur);
+          await store.setJSON(lKey, { signatur, erstelltMs: jetzt });
+        }
+
+        // Zweitprüfung nach Lock-Erwerb (schließt Race zwischen parallelem Abschluss und Lock).
+        const nachLock = await store.get(eKey, { type: "json" });
+        if (nachLock && typeof nachLock === "object" && typeof nachLock.signatur === "string") {
+          const gueltig = !Number.isFinite(nachLock.ablaufMs) || nachLock.ablaufMs > jetzt;
+          if (gueltig && nachLock.signatur !== signatur) {
+            await (typeof store.delete === "function" ? store.delete(lKey) : store.setJSON(lKey, null)).catch(() => {});
+            memLocks.delete(schluessel);
+            return { status: "konflikt" };
+          }
+          if (gueltig) return { status: "bekannt_identisch" };
+        }
+        return { status: "belegt" };
+      } catch {
+        memLocks.delete(schluessel);
+        return { status: "speicher_fehler" };
+      }
+    },
+
+    async abschliessen(schluessel, signatur) {
+      const jetzt = jetztMsFn();
+      if (!store) {
+        memAufraeumen(jetzt);
+        if (memErgebnisse.has(schluessel)) memErgebnisse.delete(schluessel);
+        memErgebnisse.set(schluessel, { signatur, ablaufMs: jetzt + ttlMs });
+        memAufraeumen(jetzt);
+        memLocks.delete(schluessel);
+        return;
+      }
+      try {
+        await store.setJSON(ergKey(schluessel), { signatur, erstelltMs: jetzt, ablaufMs: jetzt + ttlMs });
+      } finally {
+        memLocks.delete(schluessel);
+        if (typeof store.delete === "function") await store.delete(lockKey(schluessel)).catch(() => {});
+        else await store.setJSON(lockKey(schluessel), null).catch(() => {});
+      }
+    },
+
+    async freigeben(schluessel) {
+      memLocks.delete(schluessel);
+      if (!store) return;
+      if (typeof store.delete === "function") await store.delete(lockKey(schluessel)).catch(() => {});
+      else await store.setJSON(lockKey(schluessel), null).catch(() => {});
+    },
+  });
+}
+
+/**
  * Erzeugt einen anbieterunabhängigen PSP-HTTPS-Adapter gemäß `ADAPTER_PFLICHTMETHODEN`.
  * Solange `LIVE_ZAHLUNG_FREIGEGEBEN === false`, läuft ein HTTP-Aufruf ausschließlich bei
  * explizitem `testModusNurPruefung: true` UND injiziertem `fetchFn`.
@@ -453,6 +630,11 @@ function fehlerIstWiederholbar(status) {
  *   fetchFn?: typeof fetch,
  *   testModusNurPruefung?: boolean,
  *   betreiber?: any,
+ *   idempotenzStore?: any,
+ *   idempotenzSpeicher?: ReturnType<typeof erzeugePersistenteIdempotenzSpeicher>,
+ *   idempotenzHmacSchluessel?: string | Buffer,
+ *   idempotenzPraefix?: string,
+ *   idempotenzTtlMs?: number,
  *   audit?: (e: Record<string, any>) => void,
  * }} [o]
  */
@@ -479,11 +661,25 @@ export function erzeugePspHttpAdapter(o = {}) {
   const darfAufrufen = (liveErlaubt || testAktiv) && urlPruef.ok && apiSchluessel.length >= PSP_STANDARD.geheimnisMin;
   const fetchImpl = hatFetchFn ? cfg.fetchFn : globalThis.fetch;
   const auditFn = typeof cfg.audit === "function" ? cfg.audit : null;
-  const idempotenzHmacSchluessel = randomBytes(32);
-  /** @type {Map<string, string>} */
-  const idempotenzSignaturen = new Map();
-  /** @type {Map<string, string>} */
-  const inArbeitSignaturen = new Map();
+  const hatExternenIdemSpeicher = Boolean(
+    cfg.idempotenzStore
+    || (cfg.idempotenzSpeicher && typeof cfg.idempotenzSpeicher.pruefenUndBelegen === "function"),
+  );
+  const hatExplizitenHmac = (typeof cfg.idempotenzHmacSchluessel === "string" && cfg.idempotenzHmacSchluessel.length >= 16)
+    || (Buffer.isBuffer(cfg.idempotenzHmacSchluessel) && cfg.idempotenzHmacSchluessel.length >= 16);
+  const idempotenzHmacSchluessel = hatExplizitenHmac
+    ? cfg.idempotenzHmacSchluessel
+    : (hatExternenIdemSpeicher ? null : randomBytes(32));
+  const idempotenzSpeicher = cfg.idempotenzSpeicher
+    && typeof cfg.idempotenzSpeicher.pruefenUndBelegen === "function"
+    && typeof cfg.idempotenzSpeicher.abschliessen === "function"
+    && typeof cfg.idempotenzSpeicher.freigeben === "function"
+    ? cfg.idempotenzSpeicher
+    : erzeugePersistenteIdempotenzSpeicher({
+        store: cfg.idempotenzStore ?? null,
+        praefix: cfg.idempotenzPraefix,
+        ttlMs: cfg.idempotenzTtlMs,
+      });
 
   function protokollieren(aktion, ergebnis) {
     if (!auditFn) return;
@@ -531,36 +727,9 @@ export function erzeugePspHttpAdapter(o = {}) {
         return f;
       }
       gepruefterIdemKey = mandantScopingSchluessel(mandantId, idem, idempotenzHmacSchluessel);
-      idemSignatur = kanonischeSignatur({ aktion, methode, pfad, mandantId, body }, idempotenzHmacSchluessel);
-      const inArbeitSig = inArbeitSignaturen.get(gepruefterIdemKey);
-      if (inArbeitSig !== undefined) {
-        const f = inArbeitSig !== idemSignatur
-          ? {
-              ok: false,
-              code: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT,
-              wiederholbar: false,
-              fehler: "Idempotenz-Schlüssel wurde bereits mit abweichenden Parametern verwendet.",
-            }
-          : {
-              ok: false,
-              code: "IDEMPOTENZ_IN_BEARBEITUNG",
-              wiederholbar: true,
-              fehler: "Idempotente Anfrage wird bereits verarbeitet.",
-            };
-        protokollieren(aktion, f);
-        return f;
-      }
-      const bekannteSig = idempotenzSignaturen.get(gepruefterIdemKey);
-      if (bekannteSig !== undefined && bekannteSig !== idemSignatur) {
-        const f = {
-          ok: false,
-          code: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT,
-          wiederholbar: false,
-          fehler: "Idempotenz-Schlüssel wurde bereits mit abweichenden Parametern verwendet.",
-        };
-        protokollieren(aktion, f);
-        return f;
-      }
+      idemSignatur = cfg.idempotenzStore || cfg.idempotenzSpeicher
+        ? kanonischeSignatur({ aktion, methode, pfad, mandantId, body })
+        : kanonischeSignatur({ aktion, methode, pfad, mandantId, body }, idempotenzHmacSchluessel);
       header["idempotency-key"] = ausgehenderIdempotenzKopf(mandantId, idem);
     }
 
@@ -568,9 +737,40 @@ export function erzeugePspHttpAdapter(o = {}) {
     const timer = setTimeout(() => ctrl.abort(new DOMException("Frist", "TimeoutError")), fristMs);
     if (timer.unref) timer.unref();
     let inArbeitGesetzt = false;
+    let abgeschlossen = false;
     try {
       if (gepruefterIdemKey !== null && idemSignatur !== null) {
-        inArbeitSignaturen.set(gepruefterIdemKey, idemSignatur);
+        const claim = await idempotenzSpeicher.pruefenUndBelegen(gepruefterIdemKey, idemSignatur);
+        if (claim.status === "konflikt") {
+          const f = {
+            ok: false,
+            code: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT,
+            wiederholbar: false,
+            fehler: "Idempotenz-Schlüssel wurde bereits mit abweichenden Parametern verwendet.",
+          };
+          protokollieren(aktion, f);
+          return f;
+        }
+        if (claim.status === "in_bearbeitung") {
+          const f = {
+            ok: false,
+            code: "IDEMPOTENZ_IN_BEARBEITUNG",
+            wiederholbar: true,
+            fehler: "Idempotente Anfrage wird bereits verarbeitet.",
+          };
+          protokollieren(aktion, f);
+          return f;
+        }
+        if (claim.status === "speicher_fehler") {
+          const f = {
+            ok: false,
+            code: "PSP_NICHT_VERFUEGBAR",
+            wiederholbar: true,
+            fehler: "Idempotenzspeicher derzeit nicht erreichbar.",
+          };
+          protokollieren(aktion, f);
+          return f;
+        }
         inArbeitGesetzt = true;
       }
       const res = await fetchImpl(`${urlPruef.url}${pfad}`, {
@@ -628,11 +828,8 @@ export function erzeugePspHttpAdapter(o = {}) {
         }
       }
       if (gepruefterIdemKey !== null && idemSignatur !== null) {
-        if (idempotenzSignaturen.size >= 10_000 && !idempotenzSignaturen.has(gepruefterIdemKey)) {
-          const aeltester = idempotenzSignaturen.keys().next().value;
-          if (aeltester !== undefined) idempotenzSignaturen.delete(aeltester);
-        }
-        idempotenzSignaturen.set(gepruefterIdemKey, idemSignatur);
+        await idempotenzSpeicher.abschliessen(gepruefterIdemKey, idemSignatur);
+        abgeschlossen = true;
       }
       const erg = sicherBereinigen({ ok: true, daten }, apiSchluessel);
       protokollieren(aktion, erg);
@@ -647,7 +844,9 @@ export function erzeugePspHttpAdapter(o = {}) {
       protokollieren(aktion, erg);
       return erg;
     } finally {
-      if (inArbeitGesetzt && gepruefterIdemKey !== null) inArbeitSignaturen.delete(gepruefterIdemKey);
+      if (inArbeitGesetzt && !abgeschlossen && gepruefterIdemKey !== null) {
+        await idempotenzSpeicher.freigeben(gepruefterIdemKey).catch(() => {});
+      }
       clearTimeout(timer);
     }
   }
@@ -1115,6 +1314,11 @@ export function erzeugePspHttpAdapter(o = {}) {
  *   antwortBytesMax?: number,
  *   fetchFn?: typeof fetch,
  *   testModusNurPruefung?: boolean,
+ *   idempotenzStore?: any,
+ *   idempotenzSpeicher?: ReturnType<typeof erzeugePersistenteIdempotenzSpeicher>,
+ *   idempotenzHmacSchluessel?: string | Buffer,
+ *   idempotenzPraefix?: string,
+ *   idempotenzTtlMs?: number,
  *   audit?: (e: Record<string, any>) => void,
  * }} [optionen]
  */
@@ -1142,11 +1346,104 @@ export function pspAdapterAusUmgebung(env = {}, optionen = {}) {
     fetchFn: opt.fetchFn,
     testModusNurPruefung: opt.testModusNurPruefung === true,
     betreiber: opt.betreiber ?? null,
+    idempotenzStore: opt.idempotenzStore ?? null,
+    idempotenzSpeicher: opt.idempotenzSpeicher,
+    idempotenzHmacSchluessel: opt.idempotenzHmacSchluessel,
+    idempotenzPraefix: opt.idempotenzPraefix,
+    idempotenzTtlMs: opt.idempotenzTtlMs,
     audit: opt.audit,
   });
   return Object.freeze({
     adapter,
     status,
     blocker: vor.blocker,
+  });
+}
+
+function istBankAdapterGueltig(adapter) {
+  if (!adapter || typeof adapter !== "object" || Array.isArray(adapter)) return false;
+  if (adapter.modus === "produktiv" && (!LIVE_ZAHLUNG_FREIGEGEBEN || !BUCHUNG_AKTIV)) return false;
+  return BANK_ADAPTER_PFLICHTMETHODEN.every((m) => typeof adapter[m] === "function");
+}
+
+/**
+ * Anbieterunabhängige Registry für Bank- (EBICS 3.0 / FinTS) und PSP-Adapter
+ * (ID 66 Gap #5). Speichert niemals Zugangsdaten in der Metadaten-Ausgabe und
+ * hält den Produktivpfad fail-closed, solange die harten Sperren geschlossen sind.
+ * @param {{
+ *   standardKanal?: string,
+ *   bank?: Record<string, any> | null,
+ *   psp?: Record<string, any> | null,
+ * }} [optionen]
+ */
+export function zahlungsAdapterRegistryErstellen(optionen = {}) {
+  const opt = optionen && typeof optionen === "object" ? optionen : {};
+  const standardKanal = typeof opt.standardKanal === "string" && KANAL_ID_RE.test(opt.standardKanal.trim())
+    ? opt.standardKanal.trim()
+    : "psp";
+  /** @type {Map<string, { id: string, typ: "psp" | "bank", adapter: any }>} */
+  const eintraege = new Map();
+
+  function registrieren(id, adapter, typ = "psp") {
+    if (typeof id !== "string" || !KANAL_ID_RE.test(id.trim()) || VERBOTENE_SCHLUESSEL.has(id.trim())) {
+      return { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Ungültige Kanal-ID." };
+    }
+    const sauberId = id.trim();
+    if (typ === "bank") {
+      if (!istBankAdapterGueltig(adapter)) {
+        return {
+          ok: false,
+          code: adapter && adapter.modus === "produktiv" && !LIVE_ZAHLUNG_FREIGEGEBEN
+            ? ADAPTER_FEHLERCODES.LIVE_GESPERRT
+            : ADAPTER_FEHLERCODES.ADAPTER_VERTRAG_UNGUELTIG,
+          fehler: "Bankadapter erfüllt den Schnittstellenvertrag nicht oder ist produktiv gesperrt.",
+        };
+      }
+      eintraege.set(sauberId, { id: sauberId, typ: "bank", adapter });
+      return { ok: true, id: sauberId, typ: "bank" };
+    }
+    if (typ !== "psp") {
+      return { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "typ muss psp oder bank sein." };
+    }
+    const vertrag = zahlungsadapterVertragPruefen(adapter);
+    if (!vertrag.ok) return vertrag;
+    eintraege.set(sauberId, { id: sauberId, typ: "psp", adapter });
+    return { ok: true, id: sauberId, typ: "psp" };
+  }
+
+  if (opt.psp) registrieren("psp", opt.psp, "psp");
+  if (opt.bank) registrieren("bank", opt.bank, "bank");
+
+  function holen(id = standardKanal) {
+    if (typeof id !== "string") return null;
+    const eintrag = eintraege.get(id.trim());
+    return eintrag ? eintrag.adapter : null;
+  }
+
+  function auflisten() {
+    return [...eintraege.values()].map((e) => ({
+      id: e.id,
+      typ: e.typ,
+      anbieterId: typeof e.adapter.anbieterId === "string" ? e.adapter.anbieterId : e.id,
+      istMock: e.typ === "bank" ? e.adapter.modus !== "produktiv" : e.adapter.istMock === true,
+      liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
+      buchungAktiv: BUCHUNG_AKTIV,
+    }));
+  }
+
+  function produktivenAdapterAufloesen(konfig = {}) {
+    const cfg = konfig && typeof konfig === "object" ? konfig : {};
+    return produktiverZahlungsadapterHolen({
+      ...cfg,
+      adapterResolver: (k) => holen(k.bevorzugterKanal || standardKanal),
+    });
+  }
+
+  return Object.freeze({
+    standardKanal,
+    registrieren,
+    holen,
+    auflisten,
+    produktivenAdapterAufloesen,
   });
 }
