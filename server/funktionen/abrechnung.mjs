@@ -1155,6 +1155,9 @@ async function rechnungInZustandProjizieren(store, r, modus = "test") {
       bruttoCent: r.bruttoCent,
       waehrung: r.waehrung || "EUR",
       ...(Array.isArray(r.positionen) ? { positionen: positionenSicherKopieren(r.positionen) } : {}),
+      ...(typeof r.mandatsRef === "string" && r.mandatsRef.trim() ? { mandatsRef: r.mandatsRef.trim() } : {}),
+      ...(r.sepaEinzug === true ? { sepaEinzug: true } : {}),
+      ...(typeof r.endToEndId === "string" && r.endToEndId.trim() ? { endToEndId: r.endToEndId.trim() } : {}),
       ...(typeof r.siegel === "string" && r.siegel ? { siegel: r.siegel } : {}),
       istEntwurf: modus === "entwurf",
       istTestrechnung: modus === "test",
@@ -1658,7 +1661,80 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     const zuErg = await zustandAusStore(store);
     if (!zuErg.ok) return zuErg;
     const zustand = qaRaum && qaMandanten ? zustandFuerQaFiltern(zuErg.zustand, qaMandanten) : zuErg.zustand;
-    return { ok: true, daten: { eintraege: zustand.rechnungen } };
+    const pruefeSiegelRoh = query.pruefeSiegel === undefined || query.pruefeSiegel === null
+      ? ""
+      : String(query.pruefeSiegel).trim().toLowerCase();
+    if (pruefeSiegelRoh && pruefeSiegelRoh !== "0" && pruefeSiegelRoh !== "false" && pruefeSiegelRoh !== "1" && pruefeSiegelRoh !== "true") {
+      return { ok: false, status: 422, code: "EINGABE_UNGUELTIG", fehler: "Erlaubte Werte für pruefeSiegel: 0, 1, false, true." };
+    }
+    const RECHNUNGEN_SIEGEL_PRUEF_LIMIT = 50;
+    const sollSiegelPruefen = pruefeSiegelRoh === "1" || pruefeSiegelRoh === "true";
+    if (!sollSiegelPruefen) {
+      return {
+        ok: true,
+        daten: {
+          eintraege: zustand.rechnungen.map((r) => ({ ...r, siegelStatus: "unprueft_liste" })),
+          siegelPruefung: {
+            geprueft: false,
+            limit: RECHNUNGEN_SIEGEL_PRUEF_LIMIT,
+            status: "unprueft_liste",
+          },
+        },
+      };
+    }
+    const eintraege = [];
+    let anzahlGeprueft = 0;
+    let gueltig = 0;
+    let ungueltig = 0;
+    let nichtGefunden = 0;
+    let fehler = 0;
+    let nichtGeprueftLimit = 0;
+    for (const r of zustand.rechnungen) {
+      if (anzahlGeprueft >= RECHNUNGEN_SIEGEL_PRUEF_LIMIT) {
+        nichtGeprueftLimit += 1;
+        eintraege.push({ ...r, siegelStatus: "nicht_geprueft_limit" });
+        continue;
+      }
+      anzahlGeprueft += 1;
+      const nummer = r.rechnungsNummer || r.id;
+      const einzel = await rechnungLesen(store, nummer);
+      if (einzel && einzel.ok === true && einzel.rechnung) {
+        const siegelDrift = typeof r.siegel === "string" && r.siegel && einzel.rechnung.siegel !== r.siegel;
+        if (siegelDrift) {
+          ungueltig += 1;
+          eintraege.push({ ...r, siegelStatus: "ungueltig" });
+        } else {
+          gueltig += 1;
+          eintraege.push({ ...r, siegelStatus: "gueltig" });
+        }
+      } else if (einzel && einzel.code === "SIEGEL_UNGUELTIG") {
+        ungueltig += 1;
+        eintraege.push({ ...r, siegelStatus: "ungueltig" });
+      } else if (/nicht gefunden/i.test(String((einzel && (einzel.nachricht || einzel.fehler)) || ""))) {
+        nichtGefunden += 1;
+        eintraege.push({ ...r, siegelStatus: "nicht_gefunden" });
+      } else {
+        fehler += 1;
+        eintraege.push({ ...r, siegelStatus: "fehler" });
+      }
+    }
+    return {
+      ok: true,
+      daten: {
+        eintraege,
+        siegelPruefung: {
+          geprueft: true,
+          limit: RECHNUNGEN_SIEGEL_PRUEF_LIMIT,
+          anzahlGeprueft,
+          gueltig,
+          ungueltig,
+          nichtGefunden,
+          fehler,
+          nichtGeprueftLimit,
+          ok: ungueltig === 0 && fehler === 0,
+        },
+      },
+    };
   },
 
   async rechnungFn({ store, daten, jetztIso }) {

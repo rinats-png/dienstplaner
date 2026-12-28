@@ -231,6 +231,8 @@ function rechnungKlonen(r) {
   const waehrung = r.waehrung === undefined || r.waehrung === null
     ? "EUR"
     : waehrungPruefen(r.waehrung, { pflicht: true });
+  const mandatsRef = sauberText(r.mandatsRef, 35);
+  const endToEndId = sauberText(r.endToEndId, 35);
   return tief({
     id: String(r.id),
     mandantId: String(r.mandantId),
@@ -245,6 +247,9 @@ function rechnungKlonen(r) {
     bruttoCent,
     waehrung,
     ...(Array.isArray(r.positionen) ? { positionen: positionenSicherKlonen(r.positionen) } : {}),
+    ...(mandatsRef ? { mandatsRef } : {}),
+    ...(r.sepaEinzug === true ? { sepaEinzug: true } : {}),
+    ...(endToEndId ? { endToEndId } : {}),
     ...(typeof r.siegel === "string" && r.siegel ? { siegel: r.siegel } : {}),
     istEntwurf: r.istEntwurf === true,
     istTestrechnung: r.istTestrechnung === true,

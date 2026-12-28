@@ -354,6 +354,7 @@ export default async function branchenregelwerke(req) {
         }
         const neu = idx >= 0 ? bisher.map((e, i) => (i === idx ? eintrag : e)) : [...bisher, eintrag];
         const versionsKette = pruefeVersionsKette(neu, { stichtag: stichtagOpt });
+        const versionsAuswahl = stichtagOpt ? waehleRegelwerkFuerStichtag(neu, stichtagOpt) : null;
         await store().setJSON(key, { v: 1, mandantId: mandant.id, regelwerke: neu });
         await protokoll("schreiben", kennung(req, s), "branchenregelwerke", `speichern · ${bereinigt.id} · ${bereinigt.familie}`, spur).catch(() => {});
         return antwort({
@@ -366,6 +367,7 @@ export default async function branchenregelwerke(req) {
           konfliktErklaerung: erklaereRegelwerkKonflikte(bereinigt, mandant, { stichtag: stichtagOpt }),
           offenePflegefelder: val.offenePflegefelder,
           versionsKette,
+          versionsAuswahl,
           ueberlappungen: versionsKette.ueberlappungen,
         }, 200);
       }
@@ -385,6 +387,7 @@ export default async function branchenregelwerke(req) {
         const idx = bisher.findIndex((e) => e && e.id === imp.regelwerk.id);
         const neu = idx >= 0 ? bisher.map((e, i) => (i === idx ? eintrag : e)) : [...bisher, eintrag];
         const versionsKette = pruefeVersionsKette(neu, { stichtag: stichtagOpt });
+        const versionsAuswahl = stichtagOpt ? waehleRegelwerkFuerStichtag(neu, stichtagOpt) : null;
         const vorschau = rumpf.uebernehmen === false;
         if (!vorschau) {
           if (idx < 0 && bisher.length >= MAX_REGELWERKE_JE_MANDANT) {
@@ -405,18 +408,31 @@ export default async function branchenregelwerke(req) {
           konfliktErklaerung: erklaereRegelwerkKonflikte(imp.regelwerk, mandant, { stichtag: stichtagOpt }),
           offenePflegefelder: imp.validierung.offenePflegefelder,
           versionsKette,
+          versionsAuswahl,
           ueberlappungen: versionsKette.ueberlappungen,
         }, 200);
       }
 
       if (aktion === "loeschen") {
+        if (rumpf.stichtag !== undefined && rumpf.stichtag !== null && !tagGueltig(rumpf.stichtag)) {
+          return antwort({ ok: false, code: "STICHTAG_UNGUELTIG", fehler: "Stichtag muss ein gültiges Datum (JJJJ-MM-TT) sein." }, 422);
+        }
+        const stichtagOpt = typeof rumpf.stichtag === "string" ? rumpf.stichtag : null;
         const id = typeof rumpf.id === "string" ? rumpf.id.trim() : "";
         if (!id) return antwort({ ok: false, code: "ID_FEHLT", fehler: "Regelwerkskennung fehlt." }, 422);
         const neu = bisher.filter((e) => e && e.id !== id);
         if (neu.length === bisher.length) return nichtGefunden();
+        const versionsKette = pruefeVersionsKette(neu, { stichtag: stichtagOpt });
+        const versionsAuswahl = stichtagOpt ? waehleRegelwerkFuerStichtag(neu, stichtagOpt) : null;
         await store().setJSON(key, { v: 1, mandantId: mandant.id, regelwerke: neu });
         await protokoll("schreiben", kennung(req, s), "branchenregelwerke", `loeschen · ${id}`, spur).catch(() => {});
-        return antwort({ ok: true, geloescht: id }, 200);
+        return antwort({
+          ok: true,
+          geloescht: id,
+          versionsKette,
+          versionsAuswahl,
+          ueberlappungen: versionsKette.ueberlappungen,
+        }, 200);
       }
 
       return antwort({ ok: false, code: "AKTION_UNGUELTIG", fehler: "Unbekannte Aktion." }, 422);

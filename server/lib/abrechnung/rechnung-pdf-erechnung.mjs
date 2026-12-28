@@ -885,6 +885,8 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     `Aufbewahrungspflicht: ${USTG_AUFBEWAHRUNG_JAHRE} Jahre (§ 14b UStG).`,
   ];
 
+  const paymentId = sauberText(r.endToEndId, 35) || sauberText(r.nummer, 80);
+  const mandatsRefXml = sauberText(r.mandatsRef, 35);
   const xml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     `<${rootTag} xmlns="${ns}" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">`,
@@ -955,13 +957,18 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     "    </cac:Party>",
     "  </cac:AccountingCustomerParty>",
     "  <cac:PaymentMeans>",
-    `    <cbc:PaymentMeansCode>${r.mandatsRef || r.sepaEinzug ? "59" : "58"}</cbc:PaymentMeansCode>`,
-    ...(r.nummer ? [`    <cbc:PaymentID>${xmlEscape(r.nummer)}</cbc:PaymentID>`] : []),
+    `    <cbc:PaymentMeansCode>${mandatsRefXml || r.sepaEinzug ? "59" : "58"}</cbc:PaymentMeansCode>`,
+    ...(paymentId ? [`    <cbc:PaymentID>${xmlEscape(paymentId)}</cbc:PaymentID>`] : []),
     ...(bt.iban ? [
       "    <cac:PayeeFinancialAccount>",
       `      <cbc:ID>${xmlEscape(String(bt.iban).replace(/\s+/g, ""))}</cbc:ID>`,
       ...(bt.bic ? [`      <cac:FinancialInstitutionBranch><cbc:ID>${xmlEscape(bt.bic)}</cbc:ID></cac:FinancialInstitutionBranch>`] : []),
       "    </cac:PayeeFinancialAccount>",
+    ] : []),
+    ...(mandatsRefXml ? [
+      "    <cac:PaymentMandate>",
+      `      <cbc:ID>${xmlEscape(mandatsRefXml)}</cbc:ID>`,
+      "    </cac:PaymentMandate>",
     ] : []),
     "  </cac:PaymentMeans>",
     ...(r.faellig ? [
