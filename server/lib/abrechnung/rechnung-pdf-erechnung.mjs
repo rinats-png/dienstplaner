@@ -198,7 +198,8 @@ function normalizePositionen(rechnung) {
   const defaultSatzH = steuersatzZuHundertstel(rechnung && rechnung.steuersatz !== undefined ? rechnung.steuersatz : 19);
   return roh.map((p, idx) => {
     const pos = istObj(p) ? p : {};
-    const menge = parseMengeScaled(pos.menge);
+    const mengeQuelle = pos.mengeZahl !== undefined && pos.mengeZahl !== null ? pos.mengeZahl : pos.menge;
+    const menge = parseMengeScaled(mengeQuelle);
     const satzH = pos.steuersatz !== undefined ? steuersatzZuHundertstel(pos.steuersatz) : defaultSatzH;
     let gesamtCent;
     if (pos.gesamtCent !== undefined) gesamtCent = centZuBigInt(pos.gesamtCent);

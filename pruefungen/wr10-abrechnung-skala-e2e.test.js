@@ -1032,16 +1032,12 @@ describe("WR-10 (W-R23) — Ende-zu-Ende-Integration & Skalierung (50/100/250)",
     expect(geladen.rechnung.nettoCent).toBe(altSnap.nettoCent);
     expect(rechnungSiegelPruefen(geladen.rechnung).gueltig).toBe(true);
 
-    // Dokumentierter Cross-Module-Befund WR-03 -> WR-05: roh `menge: "1×"` wirft "Ungültige Menge."
-    expect(() => rechnungPdfErzeugen(geladen.rechnung, { zeit: FESTER_ZEITPUNKT })).toThrow(/Ungültige Menge/);
-
-    // PDF & XRechnung reproduzieren eingefrorene Beträge über den Brücken-Adapter
-    const reFuerDok = fuerDokumentExport(geladen.rechnung);
-    const pdf = rechnungPdfErzeugen(reFuerDok, { zeit: FESTER_ZEITPUNKT });
+    // Direkte Übergabe einer echten WR-03-Rechnung an WR-05 (PDF & XRechnung ohne Brücken-Adapter über pos.mengeZahl)
+    const pdf = rechnungPdfErzeugen(geladen.rechnung, { zeit: FESTER_ZEITPUNKT });
     expect(pdf.bytes).toBeGreaterThan(0);
     expect(Buffer.from(pdf.pdf).subarray(0, 5).toString("ascii")).toBe("%PDF-");
 
-    const xml = xrechnungXmlErzeugen(reFuerDok, { zeit: FESTER_ZEITPUNKT });
+    const xml = xrechnungXmlErzeugen(geladen.rechnung, { zeit: FESTER_ZEITPUNKT });
     expect(xml.profil).toBe("XRechnung-3.0-UBL");
     expect(String(xml.xml)).toContain(geladen.rechnung.bruttoEuroText);
 
