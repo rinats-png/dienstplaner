@@ -26,6 +26,7 @@ const XML_FORMATE = [
   { id: "camt.053", label: "camt.053 (Kontoauszug)" },
   { id: "camt.054", label: "camt.054 (Einzelmeldung)" },
   { id: "pain.002", label: "pain.002 (Statusbericht)" },
+  { id: "csv", label: "CSV-Kontoauszug" },
 ];
 
 const SPERREN_STANDARD = Object.freeze({
@@ -60,6 +61,8 @@ const STATUS_LABEL = {
   pruefen: "Prüfen",
   vorschau_gesperrt: "Vorschau (gesperrt)",
   zugeordnet: "Zugeordnet",
+  mahnstopp: "Mahnstopp",
+  wiederaufnahme: "Wiederaufnahme",
   ok: "OK",
 };
 
@@ -71,6 +74,8 @@ const STATUS_TON = {
   pruefen: "danger",
   vorschau_gesperrt: "neutral",
   zugeordnet: "ok",
+  mahnstopp: "warn",
+  wiederaufnahme: "ok",
   ok: "ok",
 };
 
@@ -217,7 +222,7 @@ export function BankAbgleichKarte({
     try {
       const res = await fetch("/api/bank-abgleich/lauf-vorbereiten", {
         method: "POST",
-        headers: sitzungsKopf(headers),
+        headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
         body: JSON.stringify({
           monat: laufMonat || undefined,
@@ -251,56 +256,65 @@ export function BankAbgleichKarte({
     if (datei.size > XML_MAX_BYTES) {
       setXmlDateiname("");
       setXmlInhalt("");
-      setFehler("Die ausgewählte XML-Datei überschreitet das Limit von 512 KB.");
+      setFehler("Die ausgewählte Datei überschreitet das Limit von 512 KB.");
       if (dateiInputRef.current) dateiInputRef.current.value = "";
       return;
     }
     try {
       const text = await datei.text();
-      setXmlDateiname(datei.name || "import.xml");
+      setXmlDateiname(datei.name || (xmlFormat === "csv" ? "import.csv" : "import.xml"));
       setXmlInhalt(text);
     } catch {
       setXmlDateiname("");
       setXmlInhalt("");
       if (dateiInputRef.current) dateiInputRef.current.value = "";
-      setFehler("Die ausgewählte XML-Datei konnte nicht gelesen werden.");
+      setFehler("Die ausgewählte Datei konnte nicht gelesen werden.");
     }
   };
 
   const xmlImportieren = async (ev) => {
     ev.preventDefault();
     if (istDemo) return;
+    const istCsv = xmlFormat === "csv";
     if (!xmlInhalt.trim()) {
-      setFehler("Bitte zuerst eine XML-Datei auswählen.");
+      setFehler(istCsv ? "Bitte zuerst eine CSV-Datei auswählen." : "Bitte zuerst eine XML-Datei auswählen.");
       return;
     }
     setLaeuft(true);
     setFehler(null);
     setMeldung(null);
     try {
-      const res = await fetch("/api/bank-abgleich/import", {
-        method: "POST",
-        headers: sitzungsKopf(headers),
-        credentials: "same-origin",
-        body: JSON.stringify({
+      const rumpf = istCsv
+        ? {
+          format: "csv",
+          dateiname: xmlDateiname || "kontoauszug.csv",
+          csv: xmlInhalt,
+          zweifaktorCode: zweifaktorCode.trim() || undefined,
+        }
+        : {
           format: xmlFormat,
           dateiname: xmlDateiname || `${xmlFormat}.xml`,
           xml: xmlInhalt,
           zweifaktorCode: zweifaktorCode.trim() || undefined,
-        }),
+        };
+      const res = await fetch("/api/bank-abgleich/import", {
+        method: "POST",
+        headers: sitzungsKopf(headersRef.current),
+        credentials: "same-origin",
+        body: JSON.stringify(rumpf),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json || json.ok === false) {
-        throw new Error((json && json.fehler) || "XML-Import wurde abgewiesen.");
+        throw new Error((json && json.fehler) || "Dateiimport wurde abgewiesen.");
       }
       setZweifaktorCode("");
       setXmlInhalt("");
       setXmlDateiname("");
       if (dateiInputRef.current) dateiInputRef.current.value = "";
-      setMeldung(`XML-Import (${xmlFormat}) abgeschlossen.`);
+      setMeldung(istCsv ? "CSV-Import (CSV-Kontoauszug) abgeschlossen." : `XML-Import (${xmlFormat}) abgeschlossen.`);
       await laden();
     } catch (e) {
-      setFehler(e.message || "XML-Import wurde abgewiesen.");
+      setFehler(e.message || "Dateiimport wurde abgewiesen.");
     } finally {
       setLaeuft(false);
     }
@@ -319,7 +333,7 @@ export function BankAbgleichKarte({
     try {
       const res = await fetch("/api/bank-abgleich/klaeren", {
         method: "POST",
-        headers: sitzungsKopf(headers),
+        headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
         body: JSON.stringify({
           vorgangId: klaerVorgangId,
@@ -352,7 +366,7 @@ export function BankAbgleichKarte({
       <div className="c15-bank-kopf">
         <div className="c15-bank-kopf-gruppe">
           <Pill tone="neutral">{anbindung.bank || "GRENKE Business"}</Pill>
-          <Pill tone="neutral">{anbindung.protokoll || "EBICS 3.0"}</Pill>
+          <Pill tone="neutral">{anbindung.protokoll || "Nicht konfiguriert"}</Pill>
           <Pill tone={tonFuer(anbindung.verifizierungsstatus)}>{labelFuer(anbindung.verifizierungsstatus)}</Pill>
           <Pill tone="warn">{`Modus: ${anbindung.modus || "aus"}`}</Pill>
         </div>
@@ -382,7 +396,7 @@ export function BankAbgleichKarte({
           <div className="c15-bank-kachel">
             <span className="c15-bank-kachel-label">Bankanbindung</span>
             <span className="c15-bank-kachel-wert">{anbindung.bank || "GRENKE Business"}</span>
-            <span className="c15-bank-kachel-sub">{`${anbindung.protokoll || "EBICS 3.0"} · ${labelFuer(anbindung.verifizierungsstatus)}`}</span>
+            <span className="c15-bank-kachel-sub">{`${anbindung.protokoll || "Nicht konfiguriert"} · ${labelFuer(anbindung.verifizierungsstatus)}`}</span>
           </div>
           <div className="c15-bank-kachel">
             <span className="c15-bank-kachel-label">Betriebsmodus</span>
@@ -552,7 +566,7 @@ export function BankAbgleichKarte({
         )}
       </section>
 
-      {/* 5. Rücklastschriften (inkl. R-Code) */}
+      {/* 5. Rücklastschriften (inkl. R-Code, Gebühren & Mahnstatus) */}
       <section className="c15-bank-bereich" aria-labelledby={`${basisId}-rl`}>
         <h3 id={`${basisId}-rl`} className="c15-bank-titel">
           Rücklastschriften (inkl. R-Code)
@@ -560,19 +574,57 @@ export function BankAbgleichKarte({
         {ruecklasten.length === 0 ? (
           <p className="c15-bank-hinweis">Keine Rücklastschriften erfasst.</p>
         ) : (
-          <div className="c15-bank-liste">
-            {ruecklasten.map((rl) => (
-              <div key={rl.id} className="c15-bank-zeile">
-                <div className="c15-bank-zeile-info">
-                  <strong>{rl.rechnungsNummer || rl.rechnungId || rl.id}</strong>
-                  <span className="c15-bank-zeile-meta">
-                    {`${rl.datum || "—"} · R-Code: ${rl.grundcode || "unbekannt"}${rl.hinweis ? ` · ${rl.hinweis}` : ""}`}
-                  </span>
-                  <Pill tone="danger">{`R-Code ${rl.grundcode || "unbekannt"}`}</Pill>
-                </div>
-                <span className="c15-bank-betrag">{euroText(rl.betragEuro)}</span>
-              </div>
-            ))}
+          <div className="c15-bank-scroll">
+            <table className="c15-bank-tabelle">
+              <thead>
+                <tr>
+                  <th scope="col">Beleg / Vorgang</th>
+                  <th scope="col">Datum</th>
+                  <th scope="col">R-Code</th>
+                  <th scope="col" className="c15-bank-zahl">Gebühren (Chrgs)</th>
+                  <th scope="col">Mahnstatus</th>
+                  <th scope="col" className="c15-bank-zahl">Betrag</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ruecklasten.map((rl) => {
+                  const normCode = rl.rCode || rl.grundcode || "sonstige";
+                  const rohCode = rl.rohCode && rl.rohCode !== normCode ? rl.rohCode : null;
+                  const gebCent = Number.isSafeInteger(rl.gebuehrenCent) && rl.gebuehrenCent >= 0
+                    ? rl.gebuehrenCent
+                    : (Number.isSafeInteger(rl.gebuehrCent) && rl.gebuehrCent >= 0 ? rl.gebuehrCent : 0);
+                  const istMahnstopp = rl.mahnstopp === true || rl.mahnstatus === "mahnstopp";
+                  const istWiederaufnahme = rl.mahnstopp === false && rl.wiederaufnahme === true;
+                  return (
+                    <tr key={rl.id}>
+                      <td>
+                        <strong>{rl.rechnungsNummer || rl.rechnungId || rl.id}</strong>
+                        {rl.hinweis && <div className="c15-bank-zeile-meta">{rl.hinweis}</div>}
+                      </td>
+                      <td>{rl.datum || "—"}</td>
+                      <td>
+                        <Pill tone="danger">{`R-Code ${normCode}`}</Pill>
+                        {rohCode && <div className="c15-bank-zeile-meta">{`Roh: ${rohCode}`}</div>}
+                      </td>
+                      <td className="c15-bank-zahl">
+                        {gebCent > 0
+                          ? <Pill tone="warn">{euroText(gebCent / 100)}</Pill>
+                          : euroText(0)}
+                      </td>
+                      <td>
+                        <Pill tone={istMahnstopp ? "warn" : (istWiederaufnahme ? "ok" : "neutral")}>
+                          {istMahnstopp ? "Mahnstopp" : (istWiederaufnahme ? "Wiederaufnahme" : "Prüfen")}
+                        </Pill>
+                        {istMahnstopp && rl.mahnstoppGrund && (
+                          <div className="c15-bank-zeile-meta">{rl.mahnstoppGrund}</div>
+                        )}
+                      </td>
+                      <td className="c15-bank-zahl">{euroText(rl.betragEuro)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </section>
@@ -726,13 +778,13 @@ export function BankAbgleichKarte({
         </div>
       </section>
 
-      {/* 12. Manueller XML-Dateiimport (camt.052/053/054, pain.002) */}
+      {/* 12. Manueller XML-Dateiimport (camt.052/053/054, pain.002) & CSV-Kontoauszug */}
       <section className="c15-bank-bereich" aria-labelledby={`${basisId}-import`}>
         <h3 id={`${basisId}-import`} className="c15-bank-titel">
-          Manueller XML-Dateiimport (camt.052/053/054, pain.002)
+          Manueller XML-Dateiimport (camt.052/053/054, pain.002) &amp; CSV-Kontoauszug
         </h3>
         <p className="c15-bank-hinweis">
-          Rückfallebene ohne automatischen Bankabruf (max. 512 KB).
+          Rückfallebene ohne automatischen Bankabruf (max. 512 KB, inkl. CSV-Kontoauszug).
           {anbindung.parserVerfuegbar
             ? " Parser aktiv."
             : " Parser in diesem Stand noch nicht eingebunden (fail-closed)."}
@@ -746,11 +798,11 @@ export function BankAbgleichKarte({
                 ))}
               </Sel>
             </Field>
-            <Field label="XML-Datei auswählen (.xml, max. 512 KB)">
+            <Field label={xmlFormat === "csv" ? "CSV-Datei auswählen (.csv, max. 512 KB)" : "XML-Datei auswählen (.xml, max. 512 KB)"}>
               <input
                 ref={dateiInputRef}
                 type="file"
-                accept=".xml,application/xml,text/xml"
+                accept=".xml,.csv,application/xml,text/xml,text/csv"
                 className="c15-bank-datei"
                 disabled={istDemo}
                 onChange={xmlDateiAuswaehlen}
@@ -759,7 +811,7 @@ export function BankAbgleichKarte({
           </div>
           <div className="c15-bank-aktionen">
             <Btn type="submit" size="sm" disabled={istDemo || laeuft || !xmlInhalt.trim()}>
-              XML prüfen &amp; importieren
+              {xmlFormat === "csv" ? "CSV prüfen & importieren" : "XML prüfen & importieren"}
             </Btn>
             {xmlDateiname && <Pill tone="neutral">{xmlDateiname}</Pill>}
           </div>

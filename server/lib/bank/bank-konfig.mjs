@@ -30,6 +30,28 @@ export const BANK_MODI = Object.freeze(["aus", "test", "produktiv"]);
 export const BANK_PROFILE = Object.freeze(["grenke_business"]);
 export const BANK_PROTOKOLLE = Object.freeze(["ebics30", "fints"]);
 
+/**
+ * Normalisiert Bankprotokoll-Namen zwischen Konfigurations- und Kanalformat (fail-closed).
+ * Akzeptiert ausschließlich die festen Aliase `ebics30`/`ebics_3_0` und `fints`/`fints_hbci`
+ * (Groß-/Kleinschreibung und Rand-Leerzeichen ignoriert). Unbekannte Werte,
+ * Steuerzeichen oder ungültige Zielformate ergeben `null`.
+ * @param {unknown} roh
+ * @param {"konfig" | "kanal"} [ziel]
+ * @returns {"ebics30" | "fints" | "ebics_3_0" | "fints_hbci" | null}
+ */
+export function normalisiereBankProtokoll(roh, ziel = "konfig") {
+  if (typeof roh !== "string" || STEUERZEICHEN_RE.test(roh)) return null;
+  if (ziel !== "konfig" && ziel !== "kanal") return null;
+  const norm = roh.trim().toLowerCase();
+  if (norm === "ebics30" || norm === "ebics_3_0") {
+    return ziel === "kanal" ? "ebics_3_0" : "ebics30";
+  }
+  if (norm === "fints" || norm === "fints_hbci") {
+    return ziel === "kanal" ? "fints_hbci" : "fints";
+  }
+  return null;
+}
+
 export const BANK_LIMIT_DEFAULTS = Object.freeze({
   maxTxJeDatei: 500,
   maxTxOberGrenze: 10_000,
@@ -150,10 +172,13 @@ export function bankKonfigAusUmgebung(env = process.env) {
   /** @type {string | null} */
   let protokoll = null;
   if (protokollEintrag.gesetzt) {
-    if (protokollEintrag.steuerzeichen || !BANK_PROTOKOLLE.includes(protokollEintrag.wert)) {
-      fehler.push({ feld: "CENTRIC_BANK_PROTOKOLL", code: "PROTOKOLL_UNGUELTIG", meldung: "CENTRIC_BANK_PROTOKOLL muss ebics30 oder fints sein." });
+    const normalisiert = protokollEintrag.steuerzeichen
+      ? null
+      : normalisiereBankProtokoll(protokollEintrag.wert, "konfig");
+    if (!normalisiert) {
+      fehler.push({ feld: "CENTRIC_BANK_PROTOKOLL", code: "PROTOKOLL_UNGUELTIG", meldung: "CENTRIC_BANK_PROTOKOLL muss ebics30 (ebics_3_0) oder fints (fints_hbci) sein." });
     } else {
-      protokoll = protokollEintrag.wert;
+      protokoll = normalisiert;
     }
   } else if (aktiv) {
     fehler.push({ feld: "CENTRIC_BANK_PROTOKOLL", code: "PFLICHTFELD_FEHLT", meldung: "CENTRIC_BANK_PROTOKOLL fehlt." });

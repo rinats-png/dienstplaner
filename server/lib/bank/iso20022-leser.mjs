@@ -32,6 +32,7 @@ const BETRAG_MUSTER = /^(\d+)(?:\.(\d{1,2}))?$/;
 const WAEHRUNG_MUSTER = /^[A-Z]{3}$/;
 const NAME_MUSTER = /^[A-Za-z_][\w.:-]*$/;
 const STATUS_MUSTER = /^[A-Z0-9]{1,10}$/;
+const CHARGE_BEARER_MUSTER = /^[A-Z0-9]{1,16}$/;
 const STANDARD_ENTITIES = Object.freeze({
   amp: "&",
   lt: "<",
@@ -472,6 +473,119 @@ function typErmitteln(root, namespace) {
   return { typ: typAusKind, nachricht, schemaVersion };
 }
 
+function chrgsAusKnoten(knoten, fallbackWaehrung) {
+  const chrgsListe = kinder(knoten, "Chrgs");
+  if (chrgsListe.length === 0) {
+    return {
+      vorhanden: false,
+      gebuehrenCent: 0,
+      gebuehrenWaehrung: null,
+      gebuehrenDetails: [],
+    };
+  }
+
+  let gesamt = 0n;
+  /** @type {string | null} */
+  let waehrung = null;
+  const details = [];
+
+  const waehrungSetzen = (ccy) => {
+    if (!ccy) return;
+    if (waehrung === null) {
+      waehrung = ccy;
+    } else if (waehrung !== ccy) {
+      fehler("GEBUEHREN_WAEHRUNG_KONFLIKT", "Gebühreneinträge enthalten unterschiedliche Währungen.");
+    }
+  };
+
+  for (const chrgs of chrgsListe) {
+    let blockTtl = 0n;
+    let blockHatTtl = false;
+    let blockRcrdSumme = 0n;
+    let blockRcrdCount = 0;
+
+    const ttlKnoten = kind(chrgs, "TtlChrgsAndTaxAmt");
+    if (ttlKnoten) {
+      const ttl = waehrungUndBetrag(ttlKnoten);
+      if (ttl.betragCent === null) {
+        fehler("BETRAG_FEHLT", "Gebührensumme (`Chrgs/TtlChrgsAndTaxAmt`) enthält keinen Betrag.");
+      }
+      waehrungSetzen(ttl.waehrung || fallbackWaehrung || null);
+      blockTtl = BigInt(ttl.betragCent);
+      blockHatTtl = true;
+    }
+
+    for (const rcrd of kinder(chrgs, "Rcrd")) {
+      const amtKnoten = kind(rcrd, "Amt");
+      if (!amtKnoten) {
+        fehler("BETRAG_FEHLT", "Gebühreneintrag (`Chrgs/Rcrd/Amt`) enthält keinen Betrag.");
+      }
+      const amt = waehrungUndBetrag(amtKnoten);
+      if (amt.betragCent === null) {
+        fehler("BETRAG_FEHLT", "Gebühreneintrag (`Chrgs/Rcrd/Amt`) enthält keinen Betrag.");
+      }
+      const rcrdWaehrung = amt.waehrung || fallbackWaehrung || null;
+      waehrungSetzen(rcrdWaehrung);
+
+      const cdtDbtRoh = textVon(rcrd, ["CdtDbtInd"]);
+      const cdtDbtInd = cdtDbtRoh ? cdtDbtRoh.toUpperCase() : null;
+      if (cdtDbtInd !== null && cdtDbtInd !== "CRDT" && cdtDbtInd !== "DBIT") {
+        fehler("CDTDBT_UNGUELTIG", "Gebühreneintrag (`Chrgs/Rcrd/CdtDbtInd`) muss `CRDT` oder `DBIT` sein.");
+      }
+
+      const inclRoh = textVon(rcrd, ["ChrgInclInd"]);
+      let inklusive = null;
+      if (inclRoh !== null) {
+        if (inclRoh === "true") inklusive = true;
+        else if (inclRoh === "false") inklusive = false;
+        else fehler("GEBUEHREN_UNGUELTIG", "Ungültiger boolescher Wert in `Chrgs/Rcrd/ChrgInclInd`.");
+      }
+
+      const tpCdRoh = textVon(rcrd, ["Tp", "Cd"]);
+      const typCode = tpCdRoh ? tpCdRoh.toUpperCase() : null;
+      const typPrtry = textVon(rcrd, ["Tp", "Prtry", "Id"]) || textVon(rcrd, ["Tp", "Prtry"]) || null;
+
+      const brRoh = textVon(rcrd, ["Br"]);
+      const traeger = brRoh ? brRoh.toUpperCase() : null;
+      if (traeger !== null && !CHARGE_BEARER_MUSTER.test(traeger)) {
+        fehler("GEBUEHREN_UNGUELTIG", "Ungültiger Gebührenträger-Code in `Chrgs/Rcrd/Br`.");
+      }
+
+      // DBIT (oder fehlender Indikator) = belastete Gebühr (+), CRDT = erstattete Gebühr (-).
+      blockRcrdSumme += (cdtDbtInd === "CRDT" ? -1n : 1n) * BigInt(amt.betragCent);
+      blockRcrdCount += 1;
+      details.push({
+        betragCent: amt.betragCent,
+        waehrung: rcrdWaehrung,
+        cdtDbtInd,
+        inklusive,
+        typCode,
+        typPrtry,
+        traeger,
+      });
+    }
+
+    // ISO-20022 TtlChrgsAndTaxAmt ist vorzeichenlos: bei reiner/netto CRDT-Erstattung
+    // passender Höhe bleibt das negative Erstattungsvorzeichen erhalten.
+    if (blockHatTtl && blockRcrdCount > 0 && blockRcrdSumme < 0n && blockTtl === -blockRcrdSumme) {
+      blockTtl = -blockTtl;
+    }
+    gesamt += blockHatTtl ? blockTtl : blockRcrdSumme;
+  }
+
+  const maxSafe = BigInt(Number.MAX_SAFE_INTEGER);
+  if (gesamt > maxSafe || gesamt < -maxSafe) {
+    fehler("BETRAG_UEBERLAUF", "Gebührenbetrag überschreitet den zulässigen Wertebereich.");
+  }
+
+  return {
+    vorhanden: true,
+    gebuehrenCent: Number(gesamt),
+    gebuehrenWaehrung: waehrung,
+    gebuehrenDetails: details,
+  };
+}
+
 function camtTxDetailParsen(tx, fallbackWaehrung, fallbackCdtDbt, fallbackAcctSvcrRef) {
   const refs = kind(tx, "Refs");
   const amtKnoten = kind(tx, "Amt")
@@ -483,6 +597,7 @@ function camtTxDetailParsen(tx, fallbackWaehrung, fallbackCdtDbt, fallbackAcctSv
   const cdtDbt = textVon(tx, ["CdtDbtInd"]) || fallbackCdtDbt;
   const ustrd = texteVon(tx, ["RmtInf", "Ustrd"]).join(" ") || null;
   const { rsnCd, addtlInf } = rsnAusKnoten(tx);
+  const chrgs = chrgsAusKnoten(tx, waehrung || fallbackWaehrung);
   const rltdPties = kind(tx, "RltdPties");
   const rltdAccts = kind(tx, "RltdAccts");
   const contraIban = textVon(rltdAccts, ["DbtrAcct", "Id", "IBAN"])
@@ -510,6 +625,9 @@ function camtTxDetailParsen(tx, fallbackWaehrung, fallbackCdtDbt, fallbackAcctSv
     addtlInf,
     contraIban,
     contraName,
+    gebuehrenCent: chrgs.gebuehrenCent,
+    gebuehrenWaehrung: chrgs.gebuehrenWaehrung,
+    gebuehrenDetails: chrgs.gebuehrenDetails,
   };
 }
 
@@ -599,6 +717,36 @@ function camtParsen(nachricht, typ) {
       const { rsnCd: ntryRsnCd, addtlInf: ntryAddtlInf } = rsnAusKnoten(ntry);
       const rsnCd = (allein && allein.rsnCd) || ntryRsnCd || null;
       const addtlInf = (allein && allein.addtlInf) || ntryAddtlInf || addtlNtryInf || null;
+      const ntryChrgs = chrgsAusKnoten(ntry, ntryWaehrung);
+      let gebuehrenCent = ntryChrgs.gebuehrenCent;
+      let gebuehrenWaehrung = ntryChrgs.gebuehrenWaehrung;
+      let gebuehrenDetails = ntryChrgs.gebuehrenDetails;
+      if (!ntryChrgs.vorhanden) {
+        const txMitGebuehren = txDetails.filter((t) => t.gebuehrenDetails.length > 0 || t.gebuehrenCent !== 0);
+        if (txMitGebuehren.length > 0) {
+          let summe = 0n;
+          /** @type {string | null} */
+          let txWaehrung = null;
+          const gesamtDetails = [];
+          for (const t of txMitGebuehren) {
+            if (t.gebuehrenWaehrung) {
+              if (txWaehrung === null) txWaehrung = t.gebuehrenWaehrung;
+              else if (txWaehrung !== t.gebuehrenWaehrung) {
+                fehler("GEBUEHREN_WAEHRUNG_KONFLIKT", "Gebühreneinträge auf TxDtls-Ebene enthalten unterschiedliche Währungen.");
+              }
+            }
+            summe += BigInt(t.gebuehrenCent);
+            for (const d of t.gebuehrenDetails) gesamtDetails.push({ ...d });
+          }
+          const maxSafe = BigInt(Number.MAX_SAFE_INTEGER);
+          if (summe > maxSafe || summe < -maxSafe) {
+            fehler("BETRAG_UEBERLAUF", "Gebührenbetrag überschreitet den zulässigen Wertebereich.");
+          }
+          gebuehrenCent = Number(summe);
+          gebuehrenWaehrung = txWaehrung;
+          gebuehrenDetails = gesamtDetails;
+        }
+      }
       const istRuecklast = cdtDbtInd === "DBIT" && (
         rvslInd
         || (rsnCd !== null && RUECKLAST_VERMERK_MUSTER.test(rsnCd))
@@ -635,6 +783,9 @@ function camtParsen(nachricht, typ) {
         ustrd: allein ? allein.ustrd : (addtlNtryInf || null),
         rsnCd,
         addtlInf,
+        gebuehrenCent,
+        gebuehrenWaehrung,
+        gebuehrenDetails,
         txDetails,
       };
       rptEintraege.push(eintrag);

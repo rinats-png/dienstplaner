@@ -18,6 +18,7 @@ import {
   glaeubigerIdNormalisieren,
 } from "../zahlungsadapter.mjs";
 import { pspBasisUrlPruefen } from "../zahlungs-http-transport.mjs";
+import { normalisiereBankProtokoll } from "./bank-konfig.mjs";
 
 const STEUERZEICHEN_RE = /[\u0000-\u001F\u007F]/; // eslint-disable-line no-control-regex
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
@@ -46,11 +47,8 @@ export const BANK_KANAELE = Object.freeze(["ebics_3_0", "fints_hbci"]);
  * @returns {"ebics_3_0" | "fints_hbci" | null}
  */
 export function protokollNameNormalisieren(name) {
-  if (typeof name !== "string") return null;
-  const norm = name.trim().toLowerCase();
-  if (norm === "ebics_3_0" || norm === "ebics30") return "ebics_3_0";
-  if (norm === "fints_hbci" || norm === "fints") return "fints_hbci";
-  return null;
+  const norm = normalisiereBankProtokoll(name, "kanal");
+  return norm === "ebics_3_0" || norm === "fints_hbci" ? norm : null;
 }
 
 export const EBICS_AUFTRAGSARTEN = Object.freeze({
@@ -313,8 +311,9 @@ export function bankProfilErstellen(eingabe = {}) {
     return { ok: false, code: "PROTOTYP_SCHLUESSEL", fehler: "Unzulässiger oder geheimer Schlüssel im Bankprofil." };
   }
 
-  const kanal = eingabe.kanal === undefined ? GRENKE_BANK_PROFIL.kanal : eingabe.kanal;
-  if (!BANK_KANAELE.includes(kanal)) {
+  const kanalRoh = eingabe.kanal === undefined ? GRENKE_BANK_PROFIL.kanal : eingabe.kanal;
+  const kanal = protokollNameNormalisieren(kanalRoh);
+  if (!kanal || !BANK_KANAELE.includes(kanal)) {
     return { ok: false, code: "BANK_PROFIL_UNGUELTIG", fehler: "kanal muss ebics_3_0 oder fints_hbci sein." };
   }
 
