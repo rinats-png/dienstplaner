@@ -114,7 +114,7 @@ Nie enthalten — weder in `leitung` noch in `sicherung`, auch nicht für die ei
 
 Nie in `EXPORT_BETRIEB` / der Vollausgabe enthalten:
 
-- **Vertrags-, Preis- und Betreiberangaben:** `tarif`, `preisgestaltung`, `preisversion`, `preisversionZustimmungen`, `rabattGrund`, `seit`, `bis`, `testTage`, `selbstAngelegt`, `kontakt`, `kontaktName`, `anschrift`, `ustId`, `notiz`, `raum`
+- **Vertrags-, Preis- und Betreiberangaben:** `tarif`, `preisgestaltung`, `preisversion`, `preisversionZustimmungen`, `istNeukunde`, `rabattGrund`, `seit`, `bis`, `testTage`, `selbstAngelegt`, `kontakt`, `kontaktName`, `anschrift`, `ustId`, `notiz`, `raum`
 - **Kein Bestandsfeld:** `session`
 - **Nur in separater Leitungs-Lesesicht (`betriebSichtVoll`):** `lohnfreigabeVerlauf`
 

@@ -42,6 +42,7 @@ import {
   PREISVERSIONEN,
   PREISVERSION_2027,
   datumGueltig,
+  neukundenStatusBestimmen,
   preisversion,
   preisversionBekannt,
   preisversionImMonat,
@@ -77,6 +78,7 @@ import {
   preisCacheAusStoreLaden,
   kundenOverrideSpeichern,
   kundenOverrideLesen,
+  mandantNeukundeSetzen,
   auswirkungsUebersicht,
   oeffentlichenSnapshotLesen,
   preisverwaltungVertragKey,
@@ -195,7 +197,7 @@ async function rumpfLesen(req) {
   return { daten: r };
 }
 
-async function mandantenZusammenfassungLesen(store, eigenRaum, qaRaum, qaMandanten) {
+async function mandantenZusammenfassungLesen(store, eigenRaum, qaRaum, qaMandanten, stichtag) {
   const liste = [];
   const nichtPruefbar = [];
   const raeume = [{ raum: eigenRaum, fremd: false }];
@@ -230,12 +232,15 @@ async function mandantenZusammenfassungLesen(store, eigenRaum, qaRaum, qaMandant
         } catch {
           nichtPruefbar.push({ raum: r.raum, mandantId: m.id, grund: "Override-Datensatz derzeit nicht lesbar." });
         }
+        const nk = neukundenStatusBestimmen(m, stichtag);
         liste.push({
           raum: r.raum,
           id: m.id,
           name: typeof m.name === "string" && m.name.trim() ? m.name.trim() : m.id,
           tarif: typeof m.tarif === "string" ? m.tarif : "basis",
           preisversion: typeof m.preisversion === "string" ? m.preisversion : AKTUELLE_PREISVERSION,
+          istNeukunde: nk.istNeukunde,
+          neukundenStatus: nk,
           sondervertrag: Boolean((m.preisgestaltung && m.preisgestaltung.sonderpreis) || (overrideDoc && overrideDoc.aktuell)),
           override: Boolean(overrideDoc && overrideDoc.aktuell),
           mandant: m,
@@ -407,7 +412,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
             && (!h.mandantId || (qaMandanten && qaMandanten.has(h.mandantId) && h.raum === qaRaum)))
           : historieRoh)
         : [];
-      const { mandanten, nichtPruefbar } = await mandantenZusammenfassungLesen(store, s.bestand, qaRaum, qaMandanten);
+      const { mandanten, nichtPruefbar } = await mandantenZusammenfassungLesen(store, s.bestand, qaRaum, qaMandanten, heute);
       const basisKataloge = {
         [AKTUELLE_PREISVERSION]: preisversion(AKTUELLE_PREISVERSION),
         [PREISVERSION_2027]: preisversion(PREISVERSION_2027),
@@ -540,9 +545,9 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
       const hatVersionId = daten.versionId !== undefined && daten.versionId !== null && String(daten.versionId).trim() !== "";
       const versionId = hatVersionId ? sauberTeil(daten.versionId, "") : AKTUELLE_PREISVERSION;
       if (!versionId) return fehler(422, "VERSION_UNGUELTIG", "Ungültige versionId.");
-      const { mandanten, nichtPruefbar } = await mandantenZusammenfassungLesen(store, s.bestand, qaRaum, qaMandanten);
+      const { mandanten, nichtPruefbar } = await mandantenZusammenfassungLesen(store, s.bestand, qaRaum, qaMandanten, heute);
       try {
-        const uebersicht = await auswirkungsUebersicht(store, versionId, { mandanten });
+        const uebersicht = await auswirkungsUebersicht(store, versionId, { mandanten, stichtag: heute });
         return antwort({ ok: true, auswirkung: uebersicht, nichtPruefbar });
       } catch (e) {
         if (e instanceof Error && e.message.startsWith("Unbekannte Preisversion:")) {
@@ -691,6 +696,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
     /* ---------- 8. Wachstumsschutz (Kunde: nur eigener Mandant; Betreiber: alle + Override) ---------- */
     if (pfad === "/api/preisverwaltung/wachstumsschutz") {
       if (methode !== "GET") return methodenFehler("GET");
+      await preisCacheAusStoreLaden(store);
       const zustandPruefen = (doc) => {
         if (doc === null || doc === undefined) return { ok: true };
         if (typeof doc !== "object" || Array.isArray(doc)) {
@@ -714,18 +720,19 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
         return JSON.stringify(altTage) !== JSON.stringify(neuZustand.ueberschreitungsTage || [])
           || JSON.stringify(altHinweise) !== JSON.stringify(neuZustand.ausgeloesteHinweise || []);
       };
-      const bewerteMandant = (doc, effVer, evalTarif, mz) => wachstumsschutzBewerten(doc || null, {
+      const bewerteMandant = (doc, effVer, evalTarif, mz, istNeukunde) => wachstumsschutzBewerten(doc || null, {
         versionId: effVer,
         tarifId: evalTarif,
         aktiveMitarbeiter: mz.aktiveGesamt,
         stichtag: heute,
         override: doc && doc.override ? doc.override : null,
+        istNeukunde: istNeukunde === true,
         antiUmgehungFlags: mz.antiUmgehungFlags || [],
       });
-      const evaluierenUndPersistieren = async (raum, mandantId, effVer, evalTarif, mz, zustandDocVor) => {
+      const evaluierenUndPersistieren = async (raum, mandantId, effVer, evalTarif, mz, zustandDocVor, istNeukunde) => {
         const vorCheck = zustandPruefen(zustandDocVor);
         if (!vorCheck.ok) return { ok: false, status: 500, code: "HISTORIE_BESCHAEDIGT", grund: vorCheck.grund };
-        const bewertungVor = bewerteMandant(zustandDocVor, effVer, evalTarif, mz);
+        const bewertungVor = bewerteMandant(zustandDocVor, effVer, evalTarif, mz, istNeukunde);
         if (!store || typeof store.setJSON !== "function" || !zustandGeaendert(zustandDocVor, bewertungVor.zustand)) {
           return { ok: true, bewertung: bewertungVor, doc: zustandDocVor || null, geschrieben: false };
         }
@@ -734,7 +741,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
           const aktuellRoh = await store.get(key, { type: "json" });
           const aktCheck = zustandPruefen(aktuellRoh);
           if (!aktCheck.ok) return { ok: false, status: 500, code: "HISTORIE_BESCHAEDIGT", grund: aktCheck.grund };
-          const frisch = bewerteMandant(aktuellRoh, effVer, evalTarif, mz);
+          const frisch = bewerteMandant(aktuellRoh, effVer, evalTarif, mz, istNeukunde);
           if (!zustandGeaendert(aktuellRoh, frisch.zustand)) {
             return { ok: true, bewertung: frisch, doc: aktuellRoh || null, geschrieben: false };
           }
@@ -775,9 +782,10 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
         const evalTarif = typeof rohTarif === "string" && preisversion(effVer).tarife.some((t) => t.id === rohTarif)
           ? rohTarif
           : "basis";
+        const nkEigen = neukundenStatusBestimmen(eigen, heute);
         let erg;
         try {
-          erg = await evaluierenUndPersistieren(s.bestand, eigen.id, effVer, evalTarif, mz, zustandDoc);
+          erg = await evaluierenUndPersistieren(s.bestand, eigen.id, effVer, evalTarif, mz, zustandDoc, nkEigen.istNeukunde);
         } catch {
           return fehler(503, "WACHSTUMSSCHUTZ_NICHT_GESPEICHERT", "Wachstumsschutzdaten konnten nicht fortgeschrieben werden.");
         }
@@ -790,7 +798,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
             raum: s.bestand,
             mandantId: eigen.id,
             name: eigen.name || eigen.id,
-            tarif: rohTarif || eigen.tarif || "basis",
+            tarif: evalTarif,
             preisversion: effVer,
             bewertung: erg.bewertung,
             anzeige: wachstumsschutzAnzeige(erg.bewertung),
@@ -799,7 +807,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
         });
       }
 
-      const { mandanten, nichtPruefbar } = await mandantenZusammenfassungLesen(store, s.bestand, qaRaum, qaMandanten);
+      const { mandanten, nichtPruefbar } = await mandantenZusammenfassungLesen(store, s.bestand, qaRaum, qaMandanten, heute);
       const eintraege = [];
       for (const m of mandanten) {
         let zustandDoc;
@@ -817,9 +825,10 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
         const evalTarif = typeof rohTarif === "string" && preisversion(effVer).tarife.some((t) => t.id === rohTarif)
           ? rohTarif
           : "basis";
+        const nk = m.neukundenStatus || neukundenStatusBestimmen(m.mandant, heute);
         let erg;
         try {
-          erg = await evaluierenUndPersistieren(m.raum, m.id, effVer, evalTarif, mz, zustandDoc);
+          erg = await evaluierenUndPersistieren(m.raum, m.id, effVer, evalTarif, mz, zustandDoc, nk.istNeukunde);
         } catch {
           nichtPruefbar.push({ raum: m.raum, mandantId: m.id, grund: "Wachstumsschutzdaten konnten nicht fortgeschrieben werden." });
           continue;
@@ -832,8 +841,10 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
           raum: m.raum,
           mandantId: m.id,
           name: m.name,
-          tarif: rohTarif || m.tarif,
+          tarif: evalTarif,
           preisversion: effVer,
+          istNeukunde: nk.istNeukunde,
+          neukundenStatus: nk,
           bewertung: erg.bewertung,
           anzeige: wachstumsschutzAnzeige(erg.bewertung),
           override: erg.doc && erg.doc.override ? erg.doc.override : null,
@@ -856,8 +867,16 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
       }
       const begr = sauberText(daten.begruendung, 500);
       if (!begr) return fehler(422, "BEGRUENDUNG_PFLICHT", "Begründung ist Pflicht.");
-      const ovPr = wachstumsschutzOverridePruefen(daten.override);
-      if (!ovPr.ok) return fehler(422, "OVERRIDE_UNGUELTIG", ovPr.grund);
+      const hatOverride = daten.override !== undefined;
+      const hatNeukunde = daten.istNeukunde !== undefined;
+      if (hatNeukunde && typeof daten.istNeukunde !== "boolean") {
+        return fehler(422, "NEUKUNDE_UNGUELTIG", "istNeukunde muss ein Wahrheitswert (boolean) sein.");
+      }
+      if (!hatOverride && !hatNeukunde) {
+        return fehler(422, "OVERRIDE_UNGUELTIG", "override oder istNeukunde ist erforderlich.");
+      }
+      const ovPr = hatOverride ? wachstumsschutzOverridePruefen(daten.override) : null;
+      if (ovPr && !ovPr.ok) return fehler(422, "OVERRIDE_UNGUELTIG", ovPr.grund);
 
       const fCheck = await frischerFaktor({
         store,
@@ -868,31 +887,81 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
       });
       if (fCheck.antwort) return fCheck.antwort;
 
-      const key = wachstumsschutzKey(raum, mandantId);
       const akteur = betreiberAkteurHash(s);
       return preisverwaltungSerialisiert(() => unterRaumsperre(raum, async () => {
-        const bisherRoh = await store.get(key, { type: "json" });
-        if (bisherRoh !== null && bisherRoh !== undefined
-          && (typeof bisherRoh !== "object" || Array.isArray(bisherRoh)
-            || (bisherRoh.historie !== undefined && !Array.isArray(bisherRoh.historie)))) {
-          return fehler(500, "HISTORIE_BESCHAEDIGT", "Wachstumsschutz-Historie ist beschädigt (fail-closed).");
+        const wsKey = hatOverride && ovPr ? wachstumsschutzKey(raum, mandantId) : null;
+        let bisher = {};
+        if (wsKey) {
+          const bisherRoh = await store.get(wsKey, { type: "json" });
+          if (bisherRoh !== null && bisherRoh !== undefined
+            && (typeof bisherRoh !== "object" || Array.isArray(bisherRoh)
+              || (bisherRoh.historie !== undefined && !Array.isArray(bisherRoh.historie)))) {
+            return fehler(500, "HISTORIE_BESCHAEDIGT", "Wachstumsschutz-Historie ist beschädigt (fail-closed).");
+          }
+          bisher = bisherRoh || {};
         }
-        const bisher = bisherRoh || {};
-        const bisherHistorie = Array.isArray(bisher.historie) ? bisher.historie : [];
-        const neu = {
-          ...bisher,
-          override: ovPr.override,
+        let neukundeRes = null;
+        if (hatNeukunde) {
+          neukundeRes = await mandantNeukundeSetzen(store, {
+            raum,
+            mandantId,
+            istNeukunde: daten.istNeukunde,
+            begruendung: begr,
+            sitzung: s,
+            jetzt,
+            stichtag: heute,
+            zweifaktorCode: daten.zweifaktor,
+            k,
+            /* Bereits oben genau einmal geprüft & verbraucht! */
+            faktorPruefFn: async () => ({ aktiv: true }),
+          });
+          if (!neukundeRes.ok) {
+            return fehler(neukundeRes.status || 422, neukundeRes.code || "NEUKUNDE_FEHLER", neukundeRes.fehler);
+          }
+        }
+        let overrideGespeichert = null;
+        if (wsKey && ovPr) {
+          const bisherHistorie = Array.isArray(bisher.historie) ? bisher.historie : [];
+          const neu = {
+            ...bisher,
+            override: ovPr.override,
+            begruendung: begr,
+            aktualisiertAm: jetzt,
+            aktualisiertVon: akteur,
+            historie: [
+              ...bisherHistorie,
+              { zeit: jetzt, akteur, begruendung: begr, override: ovPr.override },
+            ].slice(-100),
+          };
+          try {
+            await store.setJSON(wsKey, neu);
+          } catch {
+            if (neukundeRes) {
+              await auditFn("schreiben", k, "fehler", "wachstumsschutz-override-teilweise",
+                { rolle: "betreiber", weg: pfad, mandantId }).catch(() => {});
+              return antwort({
+                fehler: "istNeukunde wurde bereits gespeichert, der Wachstumsschutz-Override konnte jedoch nicht gespeichert werden. Bitte den Override erneut speichern.",
+                code: "TEILWEISE_GESPEICHERT",
+                istNeukundePersistiert: true,
+                istNeukunde: neukundeRes.istNeukunde,
+                overrideGespeichert: false,
+              }, 500);
+            }
+            return fehler(503, "WACHSTUMSSCHUTZ_NICHT_GESPEICHERT", "Wachstumsschutz-Override konnte nicht gespeichert werden.");
+          }
+          overrideGespeichert = neu.override;
+        }
+        await auditFn("schreiben", k, "ok", hatNeukunde && !hatOverride ? "mandant-neukunde" : "wachstumsschutz-override",
+          { rolle: "betreiber", weg: pfad, mandantId });
+        return antwort({
+          ok: true,
+          raum,
+          mandantId,
+          ...(overrideGespeichert !== null ? { override: overrideGespeichert } : {}),
+          ...(neukundeRes ? { istNeukunde: neukundeRes.istNeukunde, neukundenStatus: neukundeRes.neukundenStatus } : {}),
           begruendung: begr,
           aktualisiertAm: jetzt,
-          aktualisiertVon: akteur,
-          historie: [
-            ...bisherHistorie,
-            { zeit: jetzt, akteur, begruendung: begr, override: ovPr.override },
-          ].slice(-100),
-        };
-        await store.setJSON(key, neu);
-        await auditFn("schreiben", k, "ok", "wachstumsschutz-override", { rolle: "betreiber", weg: pfad, mandantId });
-        return antwort({ ok: true, raum, mandantId, override: neu.override, begruendung: begr, aktualisiertAm: jetzt });
+        });
       }));
     }
 

@@ -37,12 +37,12 @@ import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
 import { personAktivAm } from "../lib/planer-zaehlung.mjs";
 import {
   PREISVERSION_1219,
-  PREISVERSION_2027,
   istVersionAb2027,
   TARIF_RANG_VOLL,
   TARIFWECHSEL_CODE,
   datumGueltig,
   preisversion,
+  preisversionBekannt,
   preisversionFuer,
   preisversionImMonat,
   tarifImMonat,
@@ -54,9 +54,41 @@ import {
 } from "../lib/preise.mjs";
 import { laufzeitAm } from "../lib/vertragslaufzeit.mjs";
 import { pilotImZeitraum } from "../lib/paketstand.mjs";
-import { effektiverPreisAufloesen, kundenOverrideLesen, preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
+import {
+  effektiverPreisAufloesen,
+  kundenOverrideLesen,
+  preisCacheAusStoreLaden,
+  preisverwaltungSerialisiert,
+} from "../lib/preisverwaltung.mjs";
+import {
+  wachstumsschutzAnzeige,
+  wachstumsschutzBewerten,
+  wachstumsschutzSchluessel,
+  wachstumsschutzTarifwechselVermerken,
+  wachstumsschutzZustandPruefen,
+} from "../lib/wachstumsschutz.mjs";
 
 export const TARIFWECHSEL_ZUSTAND_KEY = "tarifwechsel:zustand";
+export const TARIFWECHSEL_STATUS = Object.freeze({
+  GEPLANT: "geplant",
+  LAUFEND: "laufend",
+  VOLLZOGEN: "vollzogen",
+  VERWORFEN: "verworfen",
+});
+export const TARIFWECHSEL_UEBERGAENGE = Object.freeze({
+  [TARIFWECHSEL_STATUS.GEPLANT]: Object.freeze([TARIFWECHSEL_STATUS.LAUFEND, TARIFWECHSEL_STATUS.VERWORFEN]),
+  [TARIFWECHSEL_STATUS.LAUFEND]: Object.freeze([
+    TARIFWECHSEL_STATUS.VOLLZOGEN,
+    TARIFWECHSEL_STATUS.GEPLANT,
+    TARIFWECHSEL_STATUS.VERWORFEN,
+  ]),
+  [TARIFWECHSEL_STATUS.VOLLZOGEN]: Object.freeze([]),
+  [TARIFWECHSEL_STATUS.VERWORFEN]: Object.freeze([]),
+});
+export function tarifwechselUebergangErlaubt(von, zu) {
+  const liste = Object.hasOwn(TARIFWECHSEL_UEBERGAENGE, von) ? TARIFWECHSEL_UEBERGAENGE[von] : null;
+  return Array.isArray(liste) && liste.includes(zu);
+}
 const RUMPF_MAX = 8192;
 const AUDIT_MAX = 200;
 const HISTORIE_MAX = 100;
@@ -123,8 +155,15 @@ function zustandAendern(store, fn) {
   const lauf = kette.then(async () => {
     const z = zustandNormal(await store.get(TARIFWECHSEL_ZUSTAND_KEY, { type: "json" }));
     const vorher = JSON.stringify(z);
-    const ergebnis = await fn(z);
-    if (JSON.stringify(z) !== vorher) {
+    let walDirty = false;
+    const walSchreiben = async () => {
+      if (store && typeof store.setJSON === "function") {
+        walDirty = true;
+        await store.setJSON(TARIFWECHSEL_ZUSTAND_KEY, z);
+      }
+    };
+    const ergebnis = await fn(z, { walSchreiben });
+    if (walDirty || JSON.stringify(z) !== vorher) {
       await store.setJSON(TARIFWECHSEL_ZUSTAND_KEY, z);
     }
     return ergebnis;
@@ -303,12 +342,156 @@ function eintragSicher(z, bestand, mandantId, defaultTarif = "basis", defaultVer
       tarif: defaultTarif,
       preisversion: defaultVersion,
       vorgemerkt: null,
+      wechselStatus: null,
+      letzterWechsel: null,
+      ausgefuehrteWechsel: [],
       rueckgangHinweis: null,
       klaerungOffen: false,
       historie: [],
     };
   }
   return { key, eintrag: z.mandanten[key] };
+}
+
+function ausfuehrungsIdVon(vm) {
+  if (vm && typeof vm.ausfuehrungsId === "string" && vm.ausfuehrungsId) return vm.ausfuehrungsId;
+  if (vm && typeof vm.id === "string" && vm.id) return `vm-${vm.id}`;
+  return neueId();
+}
+
+function ausgefuehrtenWechselMerken(eintrag, satz) {
+  if (!Array.isArray(eintrag.ausgefuehrteWechsel)) eintrag.ausgefuehrteWechsel = [];
+  if (!eintrag.ausgefuehrteWechsel.some((x) => x && x.ausfuehrungsId === satz.ausfuehrungsId)) {
+    eintrag.ausgefuehrteWechsel.push(satz);
+    if (eintrag.ausgefuehrteWechsel.length > HISTORIE_MAX) {
+      eintrag.ausgefuehrteWechsel.splice(0, eintrag.ausgefuehrteWechsel.length - HISTORIE_MAX);
+    }
+  }
+}
+
+function wechselBereitsVollzogen(eintrag, vm, ausfuehrungsId) {
+  if (vm && (vm.status === TARIFWECHSEL_STATUS.VOLLZOGEN || (typeof vm.vollzogenAm === "string" && vm.vollzogenAm))) {
+    return true;
+  }
+  if (
+    eintrag.letzterWechsel
+    && eintrag.letzterWechsel.status === TARIFWECHSEL_STATUS.VOLLZOGEN
+    && eintrag.letzterWechsel.ausfuehrungsId === ausfuehrungsId
+  ) {
+    return true;
+  }
+  if (Array.isArray(eintrag.ausgefuehrteWechsel) && eintrag.ausgefuehrteWechsel.some((x) => x && x.ausfuehrungsId === ausfuehrungsId)) {
+    return true;
+  }
+  return Array.isArray(eintrag.historie)
+    && eintrag.historie.some((h) => h && h.ereignis === "angewendet" && h.ausfuehrungsId === ausfuehrungsId);
+}
+
+async function wachstumsschutzLesenSicher(store, raum, mandantId) {
+  if (!store || typeof store.get !== "function" || !raum || !mandantId) {
+    return { ok: false, grund: "nicht_verfuegbar" };
+  }
+  let key;
+  try {
+    key = wachstumsschutzSchluessel(raum, mandantId);
+  } catch {
+    return { ok: false, grund: "ungueltiger_schluessel" };
+  }
+  try {
+    const doc = await store.get(key, { type: "json" });
+    const pr = wachstumsschutzZustandPruefen(doc);
+    if (!pr.ok) return { ok: false, grund: "beschaedigt", key };
+    return { ok: true, key, doc: doc || null };
+  } catch {
+    return { ok: false, grund: "nicht_lesbar", key };
+  }
+}
+
+function wachstumsschutzBewertungKompakt(wsDoc, { versionId, tarifId, aktiveMitarbeiter, stichtag }) {
+  if (!datumGueltig(stichtag)) return null;
+  if (typeof aktiveMitarbeiter !== "number" || !Number.isFinite(aktiveMitarbeiter) || aktiveMitarbeiter < 0) return null;
+  const effVer = typeof versionId === "string" && preisversionBekannt(versionId) ? versionId : PREISVERSION_1219;
+  const v = preisversion(effVer);
+  const effTarif = typeof tarifId === "string" && v.tarife.some((t) => t.id === tarifId) ? tarifId : "basis";
+  try {
+    const bewertung = wachstumsschutzBewerten(wsDoc || null, {
+      versionId: effVer,
+      tarifId: effTarif,
+      aktiveMitarbeiter,
+      stichtag,
+      override: wsDoc && wsDoc.override ? wsDoc.override : null,
+    });
+    return {
+      status: bewertung.status,
+      verbrauchtTage: bewertung.verbrauchtTage,
+      restTage: bewertung.restTage,
+      schutzTage: bewertung.schutzTage,
+      regulaerMax: bewertung.regulaerMax,
+      toleranzMax: bewertung.toleranzMax,
+      sofortKlaerung: bewertung.sofortKlaerung,
+      hinweisArt: bewertung.hinweisArt,
+      letzterTarifWechselAm: bewertung.zustand ? bewertung.zustand.letzterTarifWechselAm : null,
+      anzeige: wachstumsschutzAnzeige(bewertung),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Aktualisiert `letzterTarifWechselAm` im Wachstumsschutz-Datensatz.
+ * Lock-Reihenfolge identisch zu `preisverwaltung.mjs`: erst `preisverwaltungSerialisiert`,
+ * dann `unterRaumsperre(raum, ...)`. Niemals innerhalb eines bestehenden `unterRaumsperre` aufrufen!
+ */
+async function wachstumsschutzWechselSpeichern(store, { raum, mandantId, datum, tarif, aktualisiertAm }) {
+  if (!store || typeof store.get !== "function" || typeof store.setJSON !== "function") {
+    return { ok: false, aktualisiert: false, grund: "store_nicht_verfuegbar" };
+  }
+  let key;
+  try {
+    key = wachstumsschutzSchluessel(raum, mandantId);
+  } catch {
+    return { ok: false, aktualisiert: false, grund: "ungueltiger_schluessel" };
+  }
+  try {
+    return await preisverwaltungSerialisiert(() => unterRaumsperre(raum, async () => {
+      const aktuellRoh = await store.get(key, { type: "json" });
+      const vermerkt = wachstumsschutzTarifwechselVermerken(aktuellRoh, {
+        datum,
+        tarif,
+        aktualisiertAm,
+      });
+      if (!vermerkt.ok) {
+        return {
+          ok: false,
+          aktualisiert: false,
+          grund: "grund" in vermerkt ? vermerkt.grund : "Wachstumsschutz-Zustand ungültig.",
+        };
+      }
+      if (vermerkt.geaendert) {
+        await store.setJSON(key, vermerkt.zustand);
+      }
+      return {
+        ok: true,
+        aktualisiert: vermerkt.geaendert,
+        letzterTarifWechselAm: vermerkt.zustand.letzterTarifWechselAm,
+      };
+    }));
+  } catch {
+    return { ok: false, aktualisiert: false, grund: "speicherfehler" };
+  }
+}
+
+async function mandantImBestandLesen(store, bestandFn, raum, mandantId) {
+  if (!raum || !mandantId || typeof bestandFn !== "function") return null;
+  try {
+    const gelesen = await bestandFn(store, raum);
+    const b = gelesen && gelesen.bestand;
+    if (b && Array.isArray(b.mandanten)) {
+      return b.mandanten.find((m) => m && m.id === mandantId) || null;
+    }
+  } catch { /* fail-closed */ }
+  return null;
 }
 
 function auditEintragen(z, eintrag) {
@@ -463,7 +646,8 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
     };
   }
 
-  const ergebnis = await zustandAendern(store, async (z) => {
+  const wsUpdates = [];
+  const ergebnis = await zustandAendern(store, async (z, { walSchreiben }) => {
     const angewendet = [];
     const klaerungErforderlich = [];
     const verworfen = [];
@@ -475,7 +659,40 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
 
     for (const eintrag of kandidaten) {
       const vm = eintrag.vorgemerkt;
-      if (!vm || stichtag < vm.wirksamAb) {
+      if (!vm) {
+        unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif });
+        continue;
+      }
+
+      const ausfuehrungsId = ausfuehrungsIdVon(vm);
+      const vmStatus = typeof vm.status === "string" && vm.status ? vm.status : TARIFWECHSEL_STATUS.GEPLANT;
+
+      /* Strenge Idempotenzsperre: bereits vollzogene oder verworfene Wechsel niemals doppelt ausführen. */
+      if (wechselBereitsVollzogen(eintrag, vm, ausfuehrungsId)) {
+        eintrag.vorgemerkt = null;
+        eintrag.wechselStatus = TARIFWECHSEL_STATUS.VOLLZOGEN;
+        unveraendert.push({
+          mandantId: eintrag.mandantId,
+          bestand: eintrag.bestand,
+          tarif: eintrag.tarif,
+          grund: "bereits_vollzogen",
+          ausfuehrungsId,
+        });
+        continue;
+      }
+      if (vmStatus === TARIFWECHSEL_STATUS.VERWORFEN) {
+        eintrag.vorgemerkt = null;
+        eintrag.wechselStatus = TARIFWECHSEL_STATUS.VERWORFEN;
+        unveraendert.push({
+          mandantId: eintrag.mandantId,
+          bestand: eintrag.bestand,
+          tarif: eintrag.tarif,
+          grund: "bereits_verworfen",
+          ausfuehrungsId,
+        });
+        continue;
+      }
+      if (stichtag < vm.wirksamAb) {
         unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif });
         continue;
       }
@@ -505,9 +722,78 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
           }
         }
 
-        const versionId = mandantObj
-          ? preisversionImMonat(mandantObj, stichtag.slice(0, 7))
+        const monat = stichtag.slice(0, 7);
+        const rohVersion = mandantObj
+          ? preisversionImMonat(mandantObj, monat)
           : (eintrag.preisversion || vm.version || PREISVERSION_1219);
+        const versionId = typeof rohVersion === "string" && preisversionBekannt(rohVersion)
+          ? rohVersion
+          : (typeof eintrag.preisversion === "string" && preisversionBekannt(eintrag.preisversion) ? eintrag.preisversion : PREISVERSION_1219);
+        const rohVerlauf = mandantObj ? mandantObj.tarifVerlauf : undefined;
+
+        /* Absturz-Wiederherstellung: wurde `ausfuehrungsId` bereits in `tarifVerlauf` geschrieben, ohne Doppelbuchung abschließen. */
+        const bereitsInVerlauf = Array.isArray(rohVerlauf)
+          ? rohVerlauf.find((tv) => tv && typeof tv === "object" && tv.ausfuehrungsId === ausfuehrungsId)
+          : null;
+        if (bereitsInVerlauf && vmStatus === TARIFWECHSEL_STATUS.LAUFEND) {
+          const vonTarifW = typeof bereitsInVerlauf.von_tarif === "string" ? bereitsInVerlauf.von_tarif : eintrag.tarif;
+          const zuTarifW = typeof bereitsInVerlauf.zu_tarif === "string" ? bereitsInVerlauf.zu_tarif : vm.zielTarif;
+          const abschlussW = {
+            ereignis: "angewendet",
+            status: TARIFWECHSEL_STATUS.VOLLZOGEN,
+            ausfuehrungsId,
+            vonTarif: vonTarifW,
+            zuTarif: zuTarifW,
+            wirksamAb: vm.wirksamAb,
+            angewendetAm: stichtag,
+            vollzogenAm: stichtag,
+            grund: vm.grund,
+            version: versionId,
+            wiederhergestellt: true,
+          };
+          eintrag.tarif = zuTarifW;
+          eintrag.klaerungOffen = false;
+          eintrag.vorgemerkt = null;
+          eintrag.wechselStatus = TARIFWECHSEL_STATUS.VOLLZOGEN;
+          eintrag.letzterWechsel = { ...abschlussW };
+          ausgefuehrtenWechselMerken(eintrag, {
+            ausfuehrungsId,
+            vollzogenAm: stichtag,
+            vonTarif: vonTarifW,
+            zuTarif: zuTarifW,
+            wirksamAb: vm.wirksamAb,
+          });
+          historieEintragen(eintrag, abschlussW);
+          auditEintragen(z, {
+            zeit: stichtag,
+            ereignis: "angewendet",
+            mandantId: eintrag.mandantId,
+            bestand: eintrag.bestand,
+            vonTarif: vonTarifW,
+            zuTarif: zuTarifW,
+            wirksamAb: vm.wirksamAb,
+            grund: vm.grund,
+            rolle,
+          });
+          if (eintrag.bestand && eintrag.mandantId) {
+            wsUpdates.push({
+              index: angewendet.length,
+              raum: eintrag.bestand,
+              mandantId: eintrag.mandantId,
+              datum: stichtag,
+              tarif: zuTarifW,
+              aktualisiertAm: stichtag,
+            });
+          }
+          angewendet.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, ...abschlussW });
+          return;
+        }
+
+        const aktuellerMandantTarif = mandantObj ? tarifImMonat(mandantObj, monat) : null;
+        const effAktuellerTarif = mandantObj && Array.isArray(rohVerlauf) && rohVerlauf.length > 0 && typeof aktuellerMandantTarif === "string" && aktuellerMandantTarif
+          ? aktuellerMandantTarif
+          : eintrag.tarif;
+
         let aktuelleKennzahlen = null;
         if (mandantObj && Array.isArray(mandantObj.personen) && mandantObj.personen.length > 0) {
           aktuelleKennzahlen = kennzahlenAusMandant(mandantObj, stichtag);
@@ -519,27 +805,44 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
           aktuelleKennzahlen = pr.ok ? pr.kennzahlen : null;
         }
 
+        const wsLese = await wachstumsschutzLesenSicher(store, eintrag.bestand, eintrag.mandantId);
+        const wsBewertung = aktuelleKennzahlen
+          ? wachstumsschutzBewertungKompakt(wsLese.ok ? wsLese.doc : null, {
+            versionId,
+            tarifId: effAktuellerTarif,
+            aktiveMitarbeiter: aktuelleKennzahlen.aktiveMitarbeiter,
+            stichtag,
+          })
+          : null;
+
         const aktuell = aktuelleKennzahlen
           ? automatischeHochstufungZumFolgemonat(
-            { tarif: eintrag.tarif, preisversion: versionId },
+            { tarif: effAktuellerTarif, preisversion: versionId },
             aktuelleKennzahlen,
             stichtag,
             { versionId },
           )
           : null;
         const rangListe = TARIF_RANG_VOLL.filter((id) => id !== "individual" && !!tarifVon(preisversion(versionId), id));
-        const aktuellerRang = rangListe.indexOf(eintrag.tarif);
+        const aktuellerRang = rangListe.indexOf(effAktuellerTarif);
         const zielRang = aktuell && !aktuell.istGrosskunde ? rangListe.indexOf(aktuell.zielTarif) : -1;
         const nochBegruendet = !!aktuell
           && aktuell.hochstufung
           && (aktuell.istGrosskunde || (aktuellerRang >= 0 && zielRang > aktuellerRang));
 
         if (!nochBegruendet) {
+          if (!tarifwechselUebergangErlaubt(vmStatus, TARIFWECHSEL_STATUS.VERWORFEN)) {
+            unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif, grund: "ungueltiger_statusuebergang" });
+            return;
+          }
           eintrag.vorgemerkt = null;
           eintrag.klaerungOffen = false;
+          eintrag.wechselStatus = TARIFWECHSEL_STATUS.VERWORFEN;
           const verwerfung = {
             ereignis: "am_stichtag_verworfen",
-            vonTarif: eintrag.tarif,
+            status: TARIFWECHSEL_STATUS.VERWORFEN,
+            ausfuehrungsId,
+            vonTarif: effAktuellerTarif,
             zielTarif: vm.zielTarif,
             wirksamAb: vm.wirksamAb,
             verworfenAm: stichtag,
@@ -547,13 +850,14 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
             version: versionId,
             ...(aktuelleKennzahlen ? { kennzahlen: aktuelleKennzahlen } : {}),
           };
+          eintrag.letzterWechsel = { ...verwerfung };
           historieEintragen(eintrag, verwerfung);
           auditEintragen(z, {
             zeit: stichtag,
             ereignis: "am_stichtag_verworfen",
             mandantId: eintrag.mandantId,
             bestand: eintrag.bestand,
-            vonTarif: eintrag.tarif,
+            vonTarif: effAktuellerTarif,
             zuTarif: vm.zielTarif,
             wirksamAb: vm.wirksamAb,
             grund: "nicht_mehr_begruendet",
@@ -571,7 +875,7 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
               ereignis: "klaerung_faellig",
               mandantId: eintrag.mandantId,
               bestand: eintrag.bestand,
-              vonTarif: eintrag.tarif,
+              vonTarif: effAktuellerTarif,
               zuTarif: aktuell.zielTarif,
               wirksamAb: vm.wirksamAb,
               grund: aktuell.grund,
@@ -581,10 +885,13 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
           klaerungErforderlich.push({
             mandantId: eintrag.mandantId,
             bestand: eintrag.bestand,
-            tarif: eintrag.tarif,
+            tarif: effAktuellerTarif,
             zielTarif: aktuell.zielTarif,
             wirksamAb: vm.wirksamAb,
             grund: aktuell.grund,
+            ausfuehrungsId,
+            status: vmStatus,
+            ...(wsBewertung ? { wachstumsschutz: wsBewertung } : {}),
           });
           return;
         }
@@ -595,15 +902,40 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
           return;
         }
 
-        const vonTarif = eintrag.tarif;
-        /* Maßgeblichen Mandantenbestand synchron fortschreiben (fail-closed, ohne Rückwirkung auf Vormonate/Rechnungen). */
-        if (schreibenBestandFn && mandantObj && raumStand && raumStand.bestand && Array.isArray(raumStand.bestand.mandanten)) {
-          const rohVerlauf = mandantObj.tarifVerlauf;
+        if (vmStatus !== TARIFWECHSEL_STATUS.LAUFEND && !tarifwechselUebergangErlaubt(vmStatus, TARIFWECHSEL_STATUS.LAUFEND)) {
+          unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif, grund: "ungueltiger_statusuebergang" });
+          return;
+        }
+
+        const vonTarif = effAktuellerTarif;
+        const hatBestandSchreiben = !!(schreibenBestandFn && mandantObj && raumStand && raumStand.bestand && Array.isArray(raumStand.bestand.mandanten));
+        if (hatBestandSchreiben) {
           if (rohVerlauf !== undefined && !(Array.isArray(rohVerlauf) && rohVerlauf.every(verlaufEintragLesbar))) {
             unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif, grund: "tarifverlauf_unlesbar" });
             return;
           }
-          const aktuellerMandantTarif = tarifImMonat(mandantObj, stichtag.slice(0, 7));
+        }
+
+        /* Zustandsübergang `geplant` → `laufend` (mit `ausfuehrungsId` vor externem Schreibvorgang persistieren). */
+        const vorherStatus = vm.status;
+        const vorherGestartetAm = vm.gestartetAm;
+        vm.status = TARIFWECHSEL_STATUS.LAUFEND;
+        vm.ausfuehrungsId = ausfuehrungsId;
+        vm.gestartetAm = vm.gestartetAm || stichtag;
+        eintrag.wechselStatus = TARIFWECHSEL_STATUS.LAUFEND;
+        if (hatBestandSchreiben) {
+          await walSchreiben();
+        }
+
+        const zurueckZuGeplant = () => {
+          vm.status = vorherStatus || TARIFWECHSEL_STATUS.GEPLANT;
+          if (vorherGestartetAm) vm.gestartetAm = vorherGestartetAm;
+          else delete vm.gestartetAm;
+          eintrag.wechselStatus = vm.status;
+        };
+
+        /* Maßgeblichen Mandantenbestand synchron fortschreiben (fail-closed, ohne Rückwirkung auf Vormonate/Rechnungen). */
+        if (hatBestandSchreiben) {
           if (aktuellerMandantTarif !== aktuell.zielTarif) {
             const verlaufEintrag = {
               ab: vm.wirksamAb.slice(0, 7),
@@ -614,6 +946,7 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
               zustimmung: sauberText(`Automatische Hochstufung (${aktuell.grund})`, 120),
               preisversion: versionId,
               zweiterFaktor,
+              ausfuehrungsId,
             };
             const neuerBestand = {
               ...raumStand.bestand,
@@ -621,11 +954,25 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
                 ? { ...m, tarif: aktuell.zielTarif, tarifVerlauf: [...(Array.isArray(rohVerlauf) ? rohVerlauf : []), verlaufEintrag] }
                 : m)),
             };
-            const schrErg = await schreibenBestandFn(store, eintrag.bestand, neuerBestand, {
-              erwarteterStand: raumStand.stand ?? null,
-              durch: "Tarifwechsel-Stichtag",
-            });
+            let schrErg;
+            try {
+              schrErg = await schreibenBestandFn(store, eintrag.bestand, neuerBestand, {
+                erwarteterStand: raumStand.stand ?? null,
+                durch: "Tarifwechsel-Stichtag",
+              });
+            } catch {
+              /* Unklarer Ausgang nach Schreibversuch: `laufend` belassen, damit nächster Lauf per `ausfuehrungsId` sicher auflöst. */
+              unveraendert.push({
+                mandantId: eintrag.mandantId,
+                bestand: eintrag.bestand,
+                tarif: eintrag.tarif,
+                grund: "bestand_schreibfehler",
+                ausfuehrungsId,
+              });
+              return;
+            }
             if (!schrErg || schrErg.ok === false) {
+              zurueckZuGeplant();
               unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif, grund: "bestand_konflikt" });
               return;
             }
@@ -637,19 +984,38 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
           }
         }
 
+        if (!tarifwechselUebergangErlaubt(TARIFWECHSEL_STATUS.LAUFEND, TARIFWECHSEL_STATUS.VOLLZOGEN)) {
+          zurueckZuGeplant();
+          unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif, grund: "ungueltiger_statusuebergang" });
+          return;
+        }
+
         eintrag.tarif = aktuell.zielTarif;
         eintrag.klaerungOffen = false;
         eintrag.vorgemerkt = null;
+        eintrag.wechselStatus = TARIFWECHSEL_STATUS.VOLLZOGEN;
         if (aktuelleKennzahlen) eintrag.kennzahlen = aktuelleKennzahlen;
         const abschluss = {
           ereignis: "angewendet",
+          status: TARIFWECHSEL_STATUS.VOLLZOGEN,
+          ausfuehrungsId,
           vonTarif,
           zuTarif: aktuell.zielTarif,
           wirksamAb: vm.wirksamAb,
           angewendetAm: stichtag,
+          vollzogenAm: stichtag,
           grund: aktuell.grund,
           version: versionId,
+          ...(wsBewertung ? { wachstumsschutz: wsBewertung } : {}),
         };
+        eintrag.letzterWechsel = { ...abschluss };
+        ausgefuehrtenWechselMerken(eintrag, {
+          ausfuehrungsId,
+          vollzogenAm: stichtag,
+          vonTarif,
+          zuTarif: aktuell.zielTarif,
+          wirksamAb: vm.wirksamAb,
+        });
         historieEintragen(eintrag, abschluss);
         auditEintragen(z, {
           zeit: stichtag,
@@ -662,6 +1028,16 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
           grund: aktuell.grund,
           rolle,
         });
+        if (eintrag.bestand && eintrag.mandantId) {
+          wsUpdates.push({
+            index: angewendet.length,
+            raum: eintrag.bestand,
+            mandantId: eintrag.mandantId,
+            datum: stichtag,
+            tarif: aktuell.zielTarif,
+            aktualisiertAm: stichtag,
+          });
+        }
         angewendet.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, ...abschluss });
       };
 
@@ -674,6 +1050,18 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
 
     return { ok: true, stichtag, angewendet, klaerungErforderlich, verworfen, unveraendert };
   });
+
+  /* Nach Freigabe von `unterRaumsperre`: `letzterTarifWechselAm` im Wachstumsschutz nachführen. */
+  for (const upd of wsUpdates) {
+    const wsErg = await wachstumsschutzWechselSpeichern(store, upd);
+    const satz = ergebnis.angewendet[upd.index];
+    if (satz) {
+      satz.wachstumsschutzAktualisiert = wsErg.ok === true;
+      if (wsErg.ok && wsErg.letzterTarifWechselAm) {
+        satz.letzterTarifWechselAm = wsErg.letzterTarifWechselAm;
+      }
+    }
+  }
 
   if (ergebnis.angewendet.length || ergebnis.klaerungErforderlich.length || ergebnis.verworfen.length) {
     await auditFn(
@@ -785,17 +1173,64 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       if (!bzLesen.frei) return zuVielAntwort(bzLesen.wartet);
       const qMandant = url.searchParams.get("mandantId") || undefined;
       const qBestand = url.searchParams.get("bestand") || undefined;
+      const qStPr = stichtagPruefen(url.searchParams.get("stichtag"));
+      if (!qStPr.ok) return antwort({ fehler: qStPr.fehler }, 422);
+      const statusStichtag = qStPr.stichtag;
+      const statusMonat = statusStichtag.slice(0, 7);
       const ziel = await zielMandantAufloesen(s, bestandDaten, qMandant, qBestand, qaRaum, qaMandanten);
       if ("fehler" in ziel) return antwort({ fehler: ziel.fehler }, ziel.status);
 
+      const einzelMandant = ziel.mandant
+        || (s.rolle === "betreiber" && ziel.bestand && ziel.mandantId
+          ? await mandantImBestandLesen(store, bestandFn, ziel.bestand, ziel.mandantId)
+          : null);
+
       const z = await zustandLesen(store);
-      const eintraege = s.rolle === "betreiber" && !qMandant && !qBestand && !qaRaum
+      const rohEintraege = s.rolle === "betreiber" && !qMandant && !qBestand && !qaRaum
         ? Object.values(z.mandanten)
         : sichtbareEintraege(z, s, ziel);
+      const eintraege = [];
+      for (const e of rohEintraege) {
+        const mObj = einzelMandant && einzelMandant.id === e.mandantId ? einzelMandant : null;
+        const rohVer = mObj ? preisversionImMonat(mObj, statusMonat) : (e.preisversion || PREISVERSION_1219);
+        const effVer = typeof rohVer === "string" && preisversionBekannt(rohVer) ? rohVer : (e.preisversion || PREISVERSION_1219);
+        const rohTarif = mObj ? tarifImMonat(mObj, statusMonat) : e.tarif;
+        const effTarif = typeof rohTarif === "string" && rohTarif ? rohTarif : e.tarif;
+        const wsLese = await wachstumsschutzLesenSicher(store, e.bestand, e.mandantId);
+        let wsInfo = null;
+        if (wsLese.ok) {
+          const ma = e.kennzahlen && typeof e.kennzahlen.aktiveMitarbeiter === "number"
+            ? e.kennzahlen.aktiveMitarbeiter
+            : (mObj && Array.isArray(mObj.personen) ? kennzahlenAusMandant(mObj, statusStichtag).aktiveMitarbeiter : null);
+          if (ma !== null) {
+            wsInfo = wachstumsschutzBewertungKompakt(wsLese.doc, {
+              versionId: effVer,
+              tarifId: effTarif,
+              aktiveMitarbeiter: ma,
+              stichtag: statusStichtag,
+            });
+          } else if (wsLese.doc) {
+            wsInfo = {
+              status: null,
+              letzterTarifWechselAm: wsLese.doc.letzterTarifWechselAm || null,
+            };
+          }
+        }
+        eintraege.push({
+          ...e,
+          preisversionAktuell: effVer,
+          tarifAktuell: effTarif,
+          wechselStatus: e.vorgemerkt
+            ? (e.vorgemerkt.status || TARIFWECHSEL_STATUS.GEPLANT)
+            : (e.wechselStatus || null),
+          ...(wsInfo ? { wachstumsschutz: wsInfo } : {}),
+        });
+      }
       const geplant = eintraege.filter((e) => e.vorgemerkt).map((e) => ({
         mandantId: e.mandantId,
         bestand: e.bestand,
         ...e.vorgemerkt,
+        status: e.vorgemerkt.status || TARIFWECHSEL_STATUS.GEPLANT,
       }));
       const rueckgangHinweise = eintraege.filter((e) => e.rueckgangHinweis).map((e) => ({
         mandantId: e.mandantId,
@@ -805,7 +1240,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       const audit = s.rolle === "betreiber"
         ? z.audit.filter((a) => (!qMandant || a.mandantId === qMandant) && (!qaRaum || a.bestand === qaRaum) && (!qBestand || a.bestand === qBestand))
         : z.audit.filter((a) => a.bestand === ziel.bestand && a.mandantId === ziel.mandantId);
-      return antwort({ ok: true, eintraege, geplant, rueckgangHinweise, audit });
+      return antwort({ ok: true, stichtag: statusStichtag, eintraege, geplant, rueckgangHinweise, audit });
     }
 
     if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
@@ -838,14 +1273,30 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       if (cacheErg && cacheErg.ok === false) {
         return antwort({ fehler: "Preisverwaltung gerade nicht verfügbar." }, 503);
       }
+      const monat = stichtag.slice(0, 7);
+      const mandantObj = ziel.mandant
+        || (s.rolle === "betreiber" && ziel.mandantId
+          ? await mandantImBestandLesen(store, bestandFn, schreibBestand, ziel.mandantId)
+          : null);
+      const hatVerlauf = !!(mandantObj && Array.isArray(mandantObj.tarifVerlauf) && mandantObj.tarifVerlauf.length > 0);
+      const hatVersionZustimmung = !!(mandantObj && Array.isArray(mandantObj.preisversionZustimmungen) && mandantObj.preisversionZustimmungen.length > 0);
       const versionId = typeof body.preisversion === "string"
         ? body.preisversion
-        : (gespeichert && gespeichert.preisversion) || preisversionFuer(ziel.mandant);
+        : (hatVersionZustimmung && mandantObj
+          ? preisversionImMonat(mandantObj, monat)
+          : ((gespeichert && gespeichert.preisversion)
+            || (mandantObj ? preisversionImMonat(mandantObj, monat) : preisversionFuer(null))));
       let v;
       try { v = preisversion(versionId); } catch (e) { return antwort({ fehler: e.message }, 422); }
+      const monatTarif = mandantObj ? tarifImMonat(mandantObj, monat) : null;
       const tarifId = typeof body.tarif === "string"
         ? body.tarif
-        : (gespeichert && gespeichert.tarif) || (ziel.mandant && ziel.mandant.tarif) || "basis";
+        : (hatVerlauf && typeof monatTarif === "string" && monatTarif
+          ? monatTarif
+          : ((gespeichert && gespeichert.tarif)
+            || (typeof monatTarif === "string" && monatTarif ? monatTarif : null)
+            || (mandantObj && mandantObj.tarif)
+            || "basis"));
       if (!v.tarife.some((t) => t.id === tarifId)) return antwort({ fehler: `Unbekannter Tarif: ${tarifId}` }, 422);
 
       const opt = {
@@ -859,11 +1310,22 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       const rueckgang = rueckgangUnterGrenze(mandant, kzPr.kennzahlen, stichtag, opt);
       const upgradeDifferenz = hochstufung && hochstufung.wirksamAb
         ? upgradeDifferenzFuerMandant(
-          ziel.mandant || mandant,
+          mandantObj || mandant,
           versionId,
           hochstufung,
           hochstufung.wirksamAb,
         )
+        : null;
+      const wsLese = ziel.mandantId
+        ? await wachstumsschutzLesenSicher(store, schreibBestand, ziel.mandantId)
+        : { ok: false, grund: "kein_mandant" };
+      const wachstumsschutz = wsLese.ok
+        ? wachstumsschutzBewertungKompakt(wsLese.doc, {
+          versionId,
+          tarifId,
+          aktiveMitarbeiter: kzPr.kennzahlen.aktiveMitarbeiter,
+          stichtag,
+        })
         : null;
       let kundenOverride = null;
       if (ziel.mandantId) {
@@ -890,10 +1352,13 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       return antwort({
         ok: true,
         stichtag,
+        preisversion: versionId,
+        tarif: tarifId,
         vorschau,
         hochstufung,
         ...(upgradeDifferenz ? { upgradeDifferenz } : {}),
         rueckgang,
+        ...(wachstumsschutz ? { wachstumsschutz } : {}),
         effektiverPreis: {
           quelle: effektiverPreis.quelle,
           gesamt: effektiverPreis.gesamt,
@@ -916,21 +1381,35 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       if (cacheErg && cacheErg.ok === false) {
         return antwort({ fehler: "Preisverwaltung gerade nicht verfügbar." }, 503);
       }
+      const monat = stichtag.slice(0, 7);
+      const schreibBestand = ziel.bestand || "default";
+      const mandantObj = ziel.mandant
+        || (s.rolle === "betreiber"
+          ? await mandantImBestandLesen(store, bestandFn, schreibBestand, ziel.mandantId)
+          : null);
+      const wsLese = await wachstumsschutzLesenSicher(store, schreibBestand, ziel.mandantId);
       const ergebnis = await zustandAendern(store, (z) => {
+        const monatVersion = mandantObj ? preisversionImMonat(mandantObj, monat) : preisversionFuer({});
+        const monatTarif = mandantObj ? tarifImMonat(mandantObj, monat) : null;
+        const hatVerlauf = !!(mandantObj && Array.isArray(mandantObj.tarifVerlauf) && mandantObj.tarifVerlauf.length > 0);
+        const hatVersionZustimmung = !!(mandantObj && Array.isArray(mandantObj.preisversionZustimmungen) && mandantObj.preisversionZustimmungen.length > 0);
         const defaultVersion = typeof body.preisversion === "string"
           ? body.preisversion
-          : preisversionFuer(ziel.mandant || {});
+          : monatVersion;
         const defaultTarif = typeof body.tarif === "string"
           ? body.tarif
-          : (ziel.mandant && ziel.mandant.tarif) || "basis";
-        const schreibBestand = ziel.bestand || "default";
+          : ((typeof monatTarif === "string" && monatTarif) || (mandantObj && mandantObj.tarif) || "basis");
         const { eintrag } = eintragSicher(z, schreibBestand, ziel.mandantId, defaultTarif, defaultVersion);
 
         if (typeof body.preisversion === "string" && !eintrag.historie.length) {
           eintrag.preisversion = body.preisversion;
+        } else if (!body.preisversion && hatVersionZustimmung && preisversionBekannt(monatVersion)) {
+          eintrag.preisversion = monatVersion;
         }
         if (typeof body.tarif === "string" && !eintrag.historie.length) {
           eintrag.tarif = body.tarif;
+        } else if (!body.tarif && hatVerlauf && typeof monatTarif === "string" && monatTarif) {
+          eintrag.tarif = monatTarif;
         }
         let v;
         try { v = preisversion(eintrag.preisversion); } catch (e) { return { fehler: e.message, status: 422 }; }
@@ -945,21 +1424,50 @@ export async function tarifwechselBehandeln(req, deps = {}) {
         const mandant = { tarif: eintrag.tarif, preisversion: eintrag.preisversion };
         const hochstufung = automatischeHochstufungZumFolgemonat(mandant, kzPr.kennzahlen, stichtag, opt);
         const rueckgang = rueckgangUnterGrenze(mandant, kzPr.kennzahlen, stichtag, opt);
+        const wachstumsschutz = wsLese.ok
+          ? wachstumsschutzBewertungKompakt(wsLese.doc, {
+            versionId: eintrag.preisversion,
+            tarifId: eintrag.tarif,
+            aktiveMitarbeiter: kzPr.kennzahlen.aktiveMitarbeiter,
+            stichtag,
+          })
+          : null;
+
+        if (eintrag.vorgemerkt && eintrag.vorgemerkt.status === TARIFWECHSEL_STATUS.LAUFEND) {
+          return {
+            ok: true,
+            status: TARIFWECHSEL_STATUS.LAUFEND,
+            idempotent: true,
+            vorgemerkt: eintrag.vorgemerkt,
+            hochstufung,
+            ...(wachstumsschutz ? { wachstumsschutz } : {}),
+            ...(kzPr.zuordnungsHinweis ? { zuordnungsHinweis: kzPr.zuordnungsHinweis } : {}),
+            auditGrund: null,
+          };
+        }
 
         const verwerfeVorStichtag = () => {
           if (!eintrag.vorgemerkt || stichtag >= eintrag.vorgemerkt.wirksamAb) return null;
+          const vmAktuellStatus = eintrag.vorgemerkt.status || TARIFWECHSEL_STATUS.GEPLANT;
+          if (!tarifwechselUebergangErlaubt(vmAktuellStatus, TARIFWECHSEL_STATUS.VERWORFEN)) return null;
           const vorher = eintrag.vorgemerkt;
+          const vorherAusfId = ausfuehrungsIdVon(vorher);
           eintrag.vorgemerkt = null;
           eintrag.klaerungOffen = false;
-          historieEintragen(eintrag, {
+          eintrag.wechselStatus = TARIFWECHSEL_STATUS.VERWORFEN;
+          const satz = {
             ereignis: "automatisch_verworfen",
+            status: TARIFWECHSEL_STATUS.VERWORFEN,
+            ausfuehrungsId: vorherAusfId,
             vonTarif: vorher.vonTarif,
             zielTarif: vorher.zielTarif,
             wirksamAb: vorher.wirksamAb,
             verworfenAm: stichtag,
             grund: "unter_grenze_vor_stichtag",
             rolle,
-          });
+          };
+          eintrag.letzterWechsel = { ...satz };
+          historieEintragen(eintrag, satz);
           auditEintragen(z, {
             zeit: stichtag,
             ereignis: "automatisch_verworfen",
@@ -1004,6 +1512,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
             ...(verworfen ? { verworfen } : {}),
             rueckgangHinweis: eintrag.rueckgangHinweis,
             hochstufung,
+            ...(wachstumsschutz ? { wachstumsschutz } : {}),
             ...(kzPr.zuordnungsHinweis ? { zuordnungsHinweis: kzPr.zuordnungsHinweis } : {}),
             auditGrund: `rueckgang:${eintrag.tarif}->${rueckgang.empfohlenerTarif}`,
           };
@@ -1020,6 +1529,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
             vorgemerkt: eintrag.vorgemerkt,
             ...(verworfen ? { verworfen } : {}),
             hochstufung,
+            ...(wachstumsschutz ? { wachstumsschutz } : {}),
             ...(kzPr.zuordnungsHinweis ? { zuordnungsHinweis: kzPr.zuordnungsHinweis } : {}),
             auditGrund: verworfen
               ? `automatisch_verworfen:${verworfen.vonTarif}->${verworfen.zielTarif}:${verworfen.wirksamAb}`
@@ -1030,6 +1540,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
         /* Idempotenz: identische Vormerkung nicht doppelt schreiben oder auditieren. */
         if (
           eintrag.vorgemerkt
+          && (eintrag.vorgemerkt.status || TARIFWECHSEL_STATUS.GEPLANT) === TARIFWECHSEL_STATUS.GEPLANT
           && eintrag.vorgemerkt.zielTarif === hochstufung.zielTarif
           && eintrag.vorgemerkt.wirksamAb === hochstufung.wirksamAb
           && eintrag.vorgemerkt.grund === hochstufung.grund
@@ -1040,6 +1551,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
             idempotent: true,
             vorgemerkt: eintrag.vorgemerkt,
             hochstufung,
+            ...(wachstumsschutz ? { wachstumsschutz } : {}),
             ...(kzPr.zuordnungsHinweis ? { zuordnungsHinweis: kzPr.zuordnungsHinweis } : {}),
             auditGrund: null,
           };
@@ -1047,7 +1559,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
 
         const upgradeDifferenz = hochstufung && hochstufung.wirksamAb
           ? upgradeDifferenzFuerMandant(
-            { ...(ziel.mandant || {}), tarif: eintrag.tarif, preisversion: eintrag.preisversion },
+            { ...(mandantObj || {}), tarif: eintrag.tarif, preisversion: eintrag.preisversion },
             eintrag.preisversion,
             hochstufung,
             hochstufung.wirksamAb,
@@ -1055,6 +1567,8 @@ export async function tarifwechselBehandeln(req, deps = {}) {
           : null;
         eintrag.vorgemerkt = {
           id: neueId(),
+          ausfuehrungsId: neueId(),
+          status: TARIFWECHSEL_STATUS.GEPLANT,
           vonTarif: eintrag.tarif,
           zielTarif: hochstufung.zielTarif,
           grund: hochstufung.grund,
@@ -1069,6 +1583,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
           kennzahlen: kzPr.kennzahlen,
           hinweis: hochstufung.hinweis,
         };
+        eintrag.wechselStatus = TARIFWECHSEL_STATUS.GEPLANT;
         const ereignis = hochstufung.istGrosskunde ? "grosskundengrenze_vorgemerkt" : "vorgemerkt";
         auditEintragen(z, {
           zeit: stichtag,
@@ -1087,6 +1602,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
           idempotent: false,
           vorgemerkt: eintrag.vorgemerkt,
           hochstufung,
+          ...(wachstumsschutz ? { wachstumsschutz } : {}),
           ...(kzPr.zuordnungsHinweis ? { zuordnungsHinweis: kzPr.zuordnungsHinweis } : {}),
           auditGrund: `${ereignis}:${eintrag.tarif}->${hochstufung.zielTarif}:${hochstufung.wirksamAb}`,
         };
@@ -1112,6 +1628,13 @@ export async function tarifwechselBehandeln(req, deps = {}) {
         if (!eintrag || !eintrag.vorgemerkt) {
           return { fehler: "Keine vorgemerkte Änderung vorhanden.", status: 404 };
         }
+        const vmStatus = eintrag.vorgemerkt.status || TARIFWECHSEL_STATUS.GEPLANT;
+        if (vmStatus === TARIFWECHSEL_STATUS.LAUFEND || vmStatus === TARIFWECHSEL_STATUS.VOLLZOGEN || eintrag.vorgemerkt.vollzogenAm) {
+          return {
+            fehler: "Der Tarifwechsel wird bereits ausgeführt bzw. ist bereits vollzogen; eine Rücknahme ist nicht mehr möglich.",
+            status: 409,
+          };
+        }
         if (stichtag >= eintrag.vorgemerkt.wirksamAb) {
           return {
             fehler: `Der Stichtag ${eintrag.vorgemerkt.wirksamAb} ist bereits erreicht; eine Rücknahme ist nicht mehr möglich.`,
@@ -1119,16 +1642,23 @@ export async function tarifwechselBehandeln(req, deps = {}) {
           };
         }
         const vorher = eintrag.vorgemerkt;
+        const vorherAusfId = ausfuehrungsIdVon(vorher);
         eintrag.vorgemerkt = null;
-        historieEintragen(eintrag, {
+        eintrag.wechselStatus = TARIFWECHSEL_STATUS.VERWORFEN;
+        const satz = {
           ereignis: "zurueckgenommen",
+          status: TARIFWECHSEL_STATUS.VERWORFEN,
+          ausfuehrungsId: vorherAusfId,
           vonTarif: vorher.vonTarif,
           zielTarif: vorher.zielTarif,
           wirksamAb: vorher.wirksamAb,
           zurueckgenommenAm: stichtag,
+          verworfenAm: stichtag,
           grund: grundText,
           rolle,
-        });
+        };
+        eintrag.letzterWechsel = { ...satz };
+        historieEintragen(eintrag, satz);
         auditEintragen(z, {
           zeit: stichtag,
           ereignis: "zurueckgenommen",

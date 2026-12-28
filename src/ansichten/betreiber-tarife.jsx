@@ -2,13 +2,25 @@
    Preisquelle (Betreiberentscheidung 03.12.2026 P-1, P-7): Tarife sind hier nur lesbar. Die Zahlen stehen allein in der
    versionierten Preisquelle server/lib/preise.mjs; ein Vertrag rechnet mit seiner eigenen Version. Die frühere, hier
    editierbare Kopie `db.tarife` bleibt im Bestand (nicht gelöscht), bestimmt aber keinen Preis mehr (Migrationshinweis). */
-import { H1, Card, CardHead, Lab } from "../ui/bausteine.jsx";
+import { H1, Card, CardHead, Lab, Pill } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { leistungenAnzeige, stufenFuer } from "../stufen.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { NUM } from "../ui/thema.js";
 import { eur, zahl } from "../lib/format.js";
-import { AKTUELLE_PREISVERSION, ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1211, PREISVERSION_1219, PREISVERSION_2027, preisversion } from "../../server/lib/preise.mjs";
+import {
+  AKTUELLE_PREISVERSION,
+  ALTE_PREISVERSION,
+  PREISVERSION_1203,
+  PREISVERSION_1211,
+  PREISVERSION_1219,
+  PREISVERSION_2027,
+  datumGueltig,
+  neukundenStatusBestimmen,
+  preisversion,
+  preisversionImMonat,
+  tarifImMonat,
+} from "../../server/lib/preise.mjs";
 
 /* W14 L-1: auch paketeFrei (Enterprise: Altversion 2, 2026-12-03/12-11: 1, 2026-12-19: 2) — gleiche Felder wie werkzeug/tarifkopie-pruefen.mjs. */
 const KOPIE_FELDER = ["grund", "planerInklusive", "standorteInklusive", "paketeFrei"];
@@ -165,6 +177,83 @@ export function BetreiberTarife({ db }) {
           </div>
         </Card>
       )}
+      {(() => {
+        const stichtag = db && typeof db === "object" && typeof db.stichtag === "string" && datumGueltig(db.stichtag)
+          ? db.stichtag
+          : v.gueltigAb;
+        const rohMandanten = db && typeof db === "object" && Array.isArray(db.mandanten)
+          ? db.mandanten.filter((m) => m && typeof m === "object" && !Array.isArray(m))
+          : [];
+        const zeilen = rohMandanten.map((m, idx) => {
+          const nk = neukundenStatusBestimmen(m, stichtag);
+          const monat = (nk.stichtag || stichtag).slice(0, 7);
+          let tarifStand = "—";
+          let versionStand = "—";
+          try { tarifStand = tarifImMonat(m, monat) || "—"; } catch { /* fallback */ }
+          try { versionStand = preisversionImMonat(m, monat) || "—"; } catch { /* fallback */ }
+          return {
+            key: typeof m.id === "string" && m.id ? m.id : `m-${idx}`,
+            name: typeof m.name === "string" && m.name.trim() ? m.name.trim() : (typeof m.id === "string" && m.id ? m.id : `Mandant ${idx + 1}`),
+            nk,
+            tarifStand,
+            versionStand,
+          };
+        });
+        const neukunden = zeilen.filter((z) => z.nk.istNeukunde).length;
+        const bestandskunden = zeilen.length - neukunden;
+        const altbestand = zeilen.filter((z) => z.nk.altbestand).length;
+        return (
+          <Card style={{ marginTop: 18 }}>
+            <CardHead>Kundenstatus &amp; Bestandsschutz (Stichtag {stichtag})</CardHead>
+            <div style={{ padding: "14px 22px", display: "grid", gap: 12 }}>
+              <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 13, color: C.dim, ...NUM }}>
+                <span>Neukunden: <strong style={{ color: C.text }}>{zahl(neukunden)}</strong></span>
+                <span>Bestandskunden: <strong style={{ color: C.text }}>{zahl(bestandskunden)}</strong></span>
+                <span>Altbestand abgeleitet: <strong style={{ color: C.text }}>{zahl(altbestand)}</strong></span>
+              </div>
+              {zeilen.length === 0 ? (
+                <div style={{ fontSize: 13, color: C.dimmer }}>
+                  Keine Mandanten im aktuellen Stand. Neue Betriebe erhalten serverseitig <code>istNeukunde: true</code>;
+                  Altbestände ohne gespeichertes Merkmal werden konservativ mit Bestandsschutz abgeleitet.
+                </div>
+              ) : (
+                <div style={{ display: "grid", gap: 8 }}>
+                  {zeilen.map((z) => (
+                    <div
+                      key={z.key}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 12,
+                        flexWrap: "wrap",
+                        paddingTop: 8,
+                        borderTop: `1px solid ${C.lineSoft}`,
+                        fontSize: 13,
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <span style={{ fontWeight: 600, color: C.text }}>{z.name}</span>
+                        <Pill size="sm" tone={z.nk.istNeukunde ? "accent" : "ok"}>
+                          {z.nk.istNeukunde ? "Neukunde" : "Bestandskunde"}
+                        </Pill>
+                        {z.nk.altbestand ? (
+                          <Pill size="sm" tone="warn">Altbestand abgeleitet</Pill>
+                        ) : (
+                          <Pill size="sm" tone="neutral">persistiert</Pill>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 12.5, color: C.dim, ...NUM }}>
+                        Tarif: {z.tarifStand} · Preisversion: {z.versionStand}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Card>
+        );
+      })()}
       <Card style={{ marginTop: 18 }}>
         <CardHead>Historische Preisversionen (Bestandsschutz)</CardHead>
         <div style={{ padding: "16px 22px", fontSize: 13, color: C.dim, lineHeight: 1.55 }}>

@@ -1784,7 +1784,7 @@ const BETREIBER_OBEN = ["version", "stand", "betreiber", "tarife", "rechnungen",
    die Leitung sie per API setzen). Schreiben bleibt dem Betreiber möglich
    (KAUFMAENNISCHE_FELDER), ausgeliefert wird sie nicht. */
 const BETREIBER_BETRIEB = ["id", "raum", "selbstAngelegt", "name", "branche", "status", "tarif", "seit", "bis",
-  "stichtag", "testTage", "rabattGrund", "preisgestaltung", "preisversion", "preisversionZustimmungen", "pakete", "paketZustimmungen", "paketGrundlage", "kontakt", "kontaktName", "anschrift",
+  "stichtag", "testTage", "rabattGrund", "preisgestaltung", "preisversion", "preisversionZustimmungen", "istNeukunde", "pakete", "paketZustimmungen", "paketGrundlage", "kontakt", "kontaktName", "anschrift",
   "ustId", "einheitLabel", "rollennamen"];
 /* Adressänderungen (D1a): genau die Felder, die die Konsole für die
    Erkennung von Kontoübernahmen zeigt — wer (über die Rolle der Person),
@@ -1901,7 +1901,7 @@ export const VOLL_PERSON_WEG = ["kalenderGeheim", "kalenderVerweis", "kalenderSt
 export const VOLL_PERSON = PERSONENFELDER.filter((f) => !VOLL_PERSON_WEG.includes(f));
 /** Was Planung und Leitung im Betrieb nicht bekommen: Vertrag, Rechnungsangaben
     und die interne Notiz des Betreibers, die Raumkennung. */
-export const VOLL_BETRIEB_WEG = ["tarif", "preisgestaltung", "preisversion", "preisversionZustimmungen", "rabattGrund", "seit", "bis", "testTage",
+export const VOLL_BETRIEB_WEG = ["tarif", "preisgestaltung", "preisversion", "preisversionZustimmungen", "istNeukunde", "rabattGrund", "seit", "bis", "testTage",
   "selbstAngelegt", "kontakt", "kontaktName", "anschrift", "ustId", "notiz", "raum",
   /* Kein Bestandsfeld (Commit D1c) — auch nicht in Vollausgabe und Sicherung. */
   "session",

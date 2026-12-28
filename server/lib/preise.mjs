@@ -853,8 +853,76 @@ export function versionWechseln(m, von, heute) {
     preisversionZustimmungen: [...liste, { von: wer, datum: heute, von_version: alt, zu_version: aktivId }] } };
 }
 
-/** Die beiden Serverfelder der Preisversion. */
-export const PREISVERSION_FELDER = Object.freeze(["preisversion", "preisversionZustimmungen"]);
+/** Die Serverfelder der Preisversion und der Neukunden-/Bestandskunden-Abgrenzung (PB-33). */
+export const NEUKUNDE_FELD = "istNeukunde";
+export const PREISVERSION_FELDER = Object.freeze(["preisversion", "preisversionZustimmungen", NEUKUNDE_FELD]);
+
+/** Normalisiert `mandant.seit` auf einen gültigen UTC-Kalendertag (`JJJJ-MM-TT`), sonst `null`. */
+function seitTagNormalisieren(wert) {
+  if (typeof wert !== "string") return null;
+  const s = wert.trim();
+  if (datumGueltig(s)) return s;
+  if (MONAT.test(s) && Number(s.slice(5, 7)) >= 1 && Number(s.slice(5, 7)) <= 12) return `${s}-01`;
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s) && datumGueltig(s.slice(0, 10))) return s.slice(0, 10);
+  return null;
+}
+
+/**
+ * Reine, deterministische Bestimmung von Neu- vs. Bestandskunde (`PB-33`).
+ * - Persistiertes boolesches `mandant.istNeukunde` hat stets Vorrang (`quelle: "persistiert"`).
+ * - Altbestände ohne gespeichertes Boolean werden konservativ und ohne rückwirkende Mutation abgeleitet
+ *   (`quelle: "altbestand_abgeleitet"`, `altbestand: true`); im Zweifel gilt Bestandsschutz (`istNeukunde: false`).
+ *
+ * @param {any} mandant
+ * @param {string} [stichtag]  UTC-Tag `JJJJ-MM-TT` (Standard: `gueltigAb` der aktiven Preisversion)
+ * @returns {{ istNeukunde: boolean, quelle: "persistiert"|"altbestand_abgeleitet", altbestand: boolean, begruendung: string, stichtag: string|null }}
+ */
+export function neukundenStatusBestimmen(mandant, stichtag) {
+  const stichAngegeben = stichtag !== undefined && stichtag !== null && stichtag !== "";
+  const effStichtag = stichAngegeben
+    ? (datumGueltig(stichtag) ? stichtag : null)
+    : preisversion(aktivePreisversionId()).gueltigAb;
+  if (!effStichtag) {
+    return { istNeukunde: false, quelle: "altbestand_abgeleitet", altbestand: true, begruendung: "stichtag_ungueltig", stichtag: null };
+  }
+  if (!mandant || typeof mandant !== "object" || Array.isArray(mandant)) {
+    return { istNeukunde: false, quelle: "altbestand_abgeleitet", altbestand: true, begruendung: "kein_mandant", stichtag: effStichtag };
+  }
+  if (typeof mandant.istNeukunde === "boolean") {
+    return {
+      istNeukunde: mandant.istNeukunde,
+      quelle: "persistiert",
+      altbestand: false,
+      begruendung: mandant.istNeukunde ? "istNeukunde_true" : "istNeukunde_false",
+      stichtag: effStichtag,
+    };
+  }
+  const hatHistorischeVersion = versionGueltig(mandant.preisversion)
+    && preisversion(mandant.preisversion).gueltigAb < effStichtag;
+  if (hatHistorischeVersion) {
+    return { istNeukunde: false, quelle: "altbestand_abgeleitet", altbestand: true, begruendung: "preisversion_vor_stichtag", stichtag: effStichtag };
+  }
+  if (Array.isArray(mandant.preisversionZustimmungen) && mandant.preisversionZustimmungen.length > 0) {
+    return { istNeukunde: false, quelle: "altbestand_abgeleitet", altbestand: true, begruendung: "preisversion_zustimmungen", stichtag: effStichtag };
+  }
+  if (Array.isArray(mandant.tarifVerlauf) && mandant.tarifVerlauf.length > 0) {
+    return { istNeukunde: false, quelle: "altbestand_abgeleitet", altbestand: true, begruendung: "tarifverlauf_vorhanden", stichtag: effStichtag };
+  }
+  const seitTag = seitTagNormalisieren(mandant.seit);
+  if (seitTag && seitTag < effStichtag) {
+    return { istNeukunde: false, quelle: "altbestand_abgeleitet", altbestand: true, begruendung: "seit_vor_stichtag", stichtag: effStichtag };
+  }
+  if (mandant.preisversion !== undefined && mandant.preisversion !== null && !versionGueltig(mandant.preisversion)) {
+    return { istNeukunde: false, quelle: "altbestand_abgeleitet", altbestand: true, begruendung: "preisversion_unbekannt_bestandsschutz", stichtag: effStichtag };
+  }
+  if ((mandant.preisversion === undefined || mandant.preisversion === null) && seitTag && seitTag >= effStichtag) {
+    return { istNeukunde: false, quelle: "altbestand_abgeleitet", altbestand: true, begruendung: "preisversion_fehlt_bestandsschutz", stichtag: effStichtag };
+  }
+  if (seitTag && seitTag >= effStichtag) {
+    return { istNeukunde: true, quelle: "altbestand_abgeleitet", altbestand: true, begruendung: "seit_ab_stichtag", stichtag: effStichtag };
+  }
+  return { istNeukunde: false, quelle: "altbestand_abgeleitet", altbestand: true, begruendung: "ohne_historische_angaben_bestandsschutz", stichtag: effStichtag };
+}
 
 /** PUT, Teilweg, Wiederherstellen: beide Felder aus dem gespeicherten Stand (fehlen sie dort, fehlen sie). */
 export function preisfelderAusGespeichert(altM, neuM) {
@@ -866,12 +934,12 @@ export function preisfelderAusGespeichert(altM, neuM) {
   return aus;
 }
 
-/** Neuer Betrieb (Anlage, neuer Raum, Import): die aktuelle Version, keine Wechsel — was der Client schickt, zählt nicht. */
+/** Neuer Betrieb (Anlage, neuer Raum, Import): die aktuelle Version, keine Wechsel, `istNeukunde: true` — was der Client schickt, zählt nicht. */
 export function preisfelderNeu(m) {
   if (!m || typeof m !== "object" || Array.isArray(m)) return m;
   /* W85 F2: auch kein Tarifverlauf aus dem Client — ein neuer Vertrag hat seinen Tarif „seit jeher“. */
   const { [TARIF_VERLAUF_FELD]: _weg, ...ohne } = m; // eslint-disable-line no-unused-vars
-  return { ...ohne, preisversion: aktivePreisversionId(), preisversionZustimmungen: [] };
+  return { ...ohne, preisversion: aktivePreisversionId(), preisversionZustimmungen: [], [NEUKUNDE_FELD]: true };
 }
 
 /* --------------------------------------------------------------------------
