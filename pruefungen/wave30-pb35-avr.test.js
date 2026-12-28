@@ -274,18 +274,49 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
       expect(avrDiakonieFuerRegion("bat-kf-rwl", "2027-08-01").daten.bereitschaftUndRufbereitschaft.tvAerzteKfAnlage6.rettungsdienstEinsatzzuschlagEur.wert).toBeNull();
       expect(avrDiakonieFuerRegion("bat-kf-rwl", "2026-04-30").daten.bereitschaftUndRufbereitschaft.anlage5Tabellen2026.wert).toBeNull();
 
+      const wue2025 = avrDiakonieFuerRegion("avr-wuerttemberg", "2026-04-30").daten;
+      expect(wue2025.entgeltrunde.wert).toEqual({ linearProzent: 3.0, mindestbetragEur: 110 });
+      expect(wue2025.anlageATabelle.wert).toHaveLength(18);
+      expect(wue2025.anlageATabelle.wert[0].stufen[0]).toBe(5669.12);
+      expect(wue2025.bereitschaftUndRufbereitschaft.anlageGBtkTabelle.wert.anlageA[0]).toEqual(["EG 15", 36.23]);
+      expect(wue2025.bereitschaftUndRufbereitschaft.anlageGBtbTabelle.wert.anlageE[0]).toEqual(["P 16", 37.71]);
+      expect(avrDiakonieFuerRegion("avr-wuerttemberg", "2025-03-31").daten.entgeltrunde.wert).toBeNull();
+      expect(avrDiakonieFuerRegion("avr-wuerttemberg", "2025-03-31").daten.anlageATabelle.wert).toBeNull();
+      expect(avrDiakonieFuerRegion("avr-wuerttemberg", "2025-12-31").daten.bereitschaftUndRufbereitschaft.anlageGBtbTabelle.wert.handwerkAb2026).toBeNull();
+      expect(avrDiakonieFuerRegion("avr-wuerttemberg", "2026-01-01").daten.bereitschaftUndRufbereitschaft.anlageGBtbTabelle.wert.handwerkAb2026[0]).toEqual(["9a", 26.9]);
+
       const wue2026 = avrDiakonieFuerRegion("avr-wuerttemberg", "2026-12-31").daten;
-      expect(wue2026.entgeltrunde.wert).toBeNull();
+      expect(wue2026.gueltigkeit.primaerquelleStand).toBe("2026-05-29");
+      expect(wue2026.entgeltrunde.wert).toEqual({ linearProzent: 2.8, mindestbetragEur: null });
+      expect(wue2026.anlageATabelle.wert).toHaveLength(18);
+      expect(wue2026.anlageATabelle.wert[0].stufen[0]).toBe(5827.86);
       expect(wue2026.arbeitszeit.ausgleichszeitraum.wert).toBe("1_jahr");
+      expect(wue2026.arbeitszeit.anlageALaufzeitBis.wert).toBe("2027-03-31");
       expect(wue2026.nachtfenster.von.wert).toBe("21:00");
       expect(wue2026.schichtzulagen.wechselschichtMonat.wert).toBe(200);
       expect(wue2026.schichtzulagen.schichtMonat.wert).toBe(100);
+      expect(wue2026.schichtzulagen.pflegeWechselschichtMonatBtB.wert).toEqual({ staendigEurMonat: 250, nichtStaendigEurStunde: 1.47 });
+      expect(wue2026.schichtzulagen.einspringzuschlag.wert).toMatchObject({ eurJeDienst: 60, vorlaufStundenMax: 96, teilzeitKuerzung: false });
       expect(wue2026.bereitschaftUndRufbereitschaft.bereitschaftsdienstStufen.wert.map((s) => s.faktor)).toEqual([0.6, 0.75, 0.9]);
+      expect(wue2026.bereitschaftUndRufbereitschaft.bereitschaftsdienstStufenBtB.wert.einsatzanteilStaffel.map((s) => s.faktor)).toEqual([0.15, 0.25, 0.4, 0.55]);
+      expect(wue2026.bereitschaftUndRufbereitschaft.bereitschaftsdienstStufenBtB.wert.monatsanzahlZuschlag).toEqual({ bd1Bis8: 0.25, bd9Bis12: 0.35, abBd13: 0.45 });
+      expect(wue2026.bereitschaftUndRufbereitschaft.anlageGBtkTabelle.wert.aerzte[0]).toEqual(["§ 51 Abs. 3 BT-K", 50.49]);
+      expect(wue2026.bereitschaftUndRufbereitschaft.anlageGBtbTabelle.wert.handwerkAb2026[0]).toEqual(["9a", 27.65]);
       expect(wue2026.urlaub.erholungsurlaub5TageWoche.wert).toBe(30);
+      expect(wue2026.urlaub.zusatzurlaub.wert).toMatchObject({ wechselschichtJeMonate: 2, schichtJeMonate: 4, deckelTage: 6 });
+
       const wue2027 = avrDiakonieFuerRegion("avr-wuerttemberg", "2027-01-01").daten;
       expect(wue2027.urlaub.erholungsurlaub5TageWoche.wert).toBe(31);
+      expect(wue2027.entgeltrunde.wert).toEqual({ linearProzent: 2.8, mindestbetragEur: null });
       expect(wue2027.schichtzulagen.wechselschichtMonat.wert).toBeNull();
       expect(wue2027.schichtzulagen.schichtMonat.wert).toBeNull();
+      expect(wue2027.schichtzulagen.pflegeWechselschichtMonatBtB.wert).toBeNull();
+
+      const wue2027Apr = avrDiakonieFuerRegion("avr-wuerttemberg", "2027-04-01").daten;
+      expect(wue2027Apr.entgeltrunde.wert).toBeNull();
+      expect(wue2027Apr.anlageATabelle.wert).toBeNull();
+      expect(wue2027Apr.bereitschaftUndRufbereitschaft.anlageGBtkTabelle.wert).toBeNull();
+      expect(wue2027Apr.bereitschaftUndRufbereitschaft.anlageGBtbTabelle.wert).toBeNull();
 
       const tvdn2026Jan = avrDiakonieFuerRegion("tv-dn-niedersachsen", "2026-01-15").daten;
       expect(tvdn2026Jan.entgeltrunde.wert).toBeNull();
@@ -319,6 +350,12 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
       expect(tvdn2027Jul.schichtzulagen.schichtMonat.wert).toMatchObject({ spanne18h: 180, spanne13h: 110 });
       expect(tvdn2027Jul.zuschlaege.sonntag.wert).toBe(30);
       expect(tvdn2027Jul.zuschlaege.nacht.wert).toEqual({ krankenhaeuser: 30, sonstige: 30 });
+      expect(tvdn2026Feb.stundenentgelttabellen.tabelle1aZeitzuschlaege.wert.zeilen[0]).toMatchObject({ eg: "A IV", stundenentgelt: 63.87, bereitschaftA2BisA4: 60.23 });
+      expect(tvdn2026Mrz.stundenentgelttabellen.tabelle1aZeitzuschlaege.wert.zeilen.find((r) => r.eg === "E 2")).toMatchObject({ stundenentgelt: 15.45, nachtNiedrig: 3.86, nachtHoch: 4.25 });
+      expect(tvdn2027Jul.stundenentgelttabellen.tabelle1aZeitzuschlaege.wert.zeilen.find((r) => r.eg === "E 2")).toMatchObject({ stundenentgelt: 16.03, sonntag: 4.81, nachtHoch: 4.81 });
+      expect(tvdn2027Jul.stundenentgelttabellen.tabelle1bUeberstunden.wert.zeilen.find((r) => r.eg === "E 8a").stufen).toEqual([null, [23.68, 5.92], [24.99, 6.25], [27.23, 6.81]]);
+      expect(avrDiakonieFuerRegion("tv-dn-niedersachsen", "2025-01-31").daten.stundenentgelttabellen.tabelle1aZeitzuschlaege.wert).toBeNull();
+      expect(avrDiakonieFuerRegion("tv-dn-niedersachsen", "2028-01-01").daten.stundenentgelttabellen.tabelle1aZeitzuschlaege.wert).toBeNull();
       expect(avrDiakonieFuerRegion("tv-dn-niedersachsen", "2028-01-01").daten.entgeltrunde.wert).toBeNull();
     });
 
@@ -342,9 +379,21 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
       expect(ktd2027Q1.schichtzulagen.wechselschichtMonat.wert).toBe(120);
       expect(ktd2027Q1.bereitschaftUndRufbereitschaft.bdFaktorAusserhalbKrankenhaus.wert).toBe(0.45);
       expect(ktd2027Q1.urlaub.erholungsurlaub5TageWoche.wert).toBe(31);
-      expect(avrDiakonieFuerRegion("ktd-nord", "2026-12-31").daten.urlaub.erholungsurlaub5TageWoche.wert).toBeNull();
+      expect(ktd2027Q1.stundenentgelttabellen.abteilung1.wert.zeilen.E8).toEqual([23.29, 24.63, 26.46, 29.14, 29.66]);
+      expect(ktd2027Q1.stundenentgelttabellen.abteilung4.wert.zeilen.EK15).toEqual([29.21, 31.05, 32.89, 35.56, 36.18]);
+      expect(ktd2027Q1.stundenentgelttabellen.abteilung5Aerzte.wert.zeilen.A1).toEqual([32.89, 34.76, 36.10, 38.40, 41.15, 42.28]);
+      expect(avrDiakonieFuerRegion("ktd-nord", "2026-12-31").daten.urlaub.erholungsurlaub5TageWoche.wert).toBe(30);
+      expect(avrDiakonieFuerRegion("ktd-nord", "2025-12-31").daten.urlaub.erholungsurlaub5TageWoche.wert).toBeNull();
+      expect(avrDiakonieFuerRegion("ktd-nord", "2025-02-01").daten.stundenentgelttabellen.abteilung1.wert.zeilen.E1).toEqual([14.10, 14.59, 15.10, 16.10, null]);
+      expect(avrDiakonieFuerRegion("ktd-nord", "2025-12-31").daten.stundenentgelttabellen.abteilung4.wert).toBeNull();
+      expect(avrDiakonieFuerRegion("ktd-nord", "2026-01-15").daten.stundenentgelttabellen.abteilung5Aerzte.wert.zeilen.A1[0]).toBe(32.24);
+      expect(avrDiakonieFuerRegion("ktd-nord", "2028-01-01").daten.stundenentgelttabellen.abteilung1.wert).toBeNull();
 
       const ktd2027Apr = avrDiakonieFuerRegion("ktd-nord", "2027-04-01").daten;
+      expect(ktd2027Apr.stundenentgelttabellen.abteilung1.wert.zeilen.E8).toEqual([23.75, 25.13, 26.99, 29.72, 30.25]);
+      expect(ktd2027Apr.stundenentgelttabellen.abteilung2.wert.zeilen.ES14).toEqual([36.10, 39.85, 43.64, 48.44, 49.31]);
+      expect(ktd2027Apr.stundenentgelttabellen.abteilung3.wert.zeilen.EP14).toEqual([36.10, 39.85, 43.64, 48.44, 49.31]);
+      expect(ktd2027Apr.stundenentgelttabellen.abteilung4.wert.zeilen.EK15).toEqual([29.79, 31.67, 33.55, 36.28, 36.90]);
       expect(ktd2027Apr.zuschlaege.nacht.wert).toBe(17.5);
       expect(ktd2027Apr.zuschlaege.sonntag.wert).toBe(50);
       expect(ktd2027Apr.schichtzulagen.schichtMonat.wert).toBe(80);
@@ -353,6 +402,8 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
 
       const baden2027Feb = avrDiakonieFuerRegion("avr-baden", "2027-02-28").daten;
       expect(baden2027Feb.entgeltrunde.wert).toBeNull();
+      expect(baden2027Feb.nachtfenster.von.wert).toBe("21:00");
+      expect(baden2027Feb.nachtfenster.bis.wert).toBe("06:00");
       expect(baden2027Feb.erfahrungsstufe2ZuschlagEg1Bis4.wert).toEqual({ linearProzent: 2.0, geltungsbereich: "EG1-4_erfahrungsstufe_2" });
       expect(baden2027Feb.ergaenzungstabelleZu15.wert[0]).toMatchObject({ eg: 1, erfahrungsstufe1: 2577.49, erfahrungsstufe2: 2629.04 });
       expect(baden2027Feb.ruhezeitUndPausen.ruhezeitStunden.wert).toBe(11);
@@ -489,6 +540,91 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
       const by2028 = avrDiakonieFuerRegion("avr-bayern", "2028-01-01").daten;
       expect(by2028.entgeltrunde.wert).toBeNull();
       expect(by2028.anlage3Tabelle.wert).toBeNull();
+
+      // Anlage 3a Ärzte (PDF Stand 01.01.2027 S. 74, Beschluss ARK-Bayern 25.02.2025)
+      const byPreAerzte = avrDiakonieFuerRegion("avr-bayern", "2025-07-31").daten;
+      expect(byPreAerzte.anlage3aAerzteTabelle.wert).toBeNull();
+
+      const byMay26 = avrDiakonieFuerRegion("avr-bayern", "2026-05-31").daten;
+      expect(byMay26.anlage3aAerzteTabelle.wert.zeilen).toHaveLength(4);
+      expect(byMay26.anlage3aAerzteTabelle.wert.zeilen[0]).toMatchObject({ eg: "I", monatsentgelt: [5609.85, 5927.86, 6154.97, 6548.61, 7018.01, 7211.07] });
+      expect(byMay26.anlage3aAerzteTabelle.wert.zeilen[2].monatsentgelt.slice(3)).toEqual([null, null, null]);
+      expect(byMay26.anlage3aAerzteTabelle.wert.zeilen[3].monatsentgelt.slice(0, 2)).toEqual([10909.31, 11689.17]);
+
+      const byJun26 = avrDiakonieFuerRegion("avr-bayern", "2026-06-01").daten;
+      expect(byJun26.anlage3aAerzteTabelle.wert.zeilen).toHaveLength(4);
+      expect(byJun26.anlage3aAerzteTabelle.wert.zeilen[0]).toMatchObject({ eg: "I", monatsentgelt: [5722.05, 6046.42, 6278.07, 6679.58, 7158.37, 7355.29] });
+      expect(byJun26.anlage3aAerzteTabelle.wert.zeilen[1].monatsentgelt[5]).toBe(9698.61);
+      expect(byJun26.anlage3aAerzteTabelle.wert.zeilen[1].stundenentgelt[5]).toBe(55.76);
+      expect(byJun26.anlage3aAerzteTabelle.wert.zeilen[3].stundenentgelt.slice(0, 2)).toEqual([63.98, 68.55]);
+      expect(byJun26.anlage3aAerzteTabelle.hinweis).toMatch(/9\.698,61/);
+      expect(byJun26.anlage3aAerzteTabelle.hinweis).toMatch(/55,77 €\/h/);
+
+      // × 1,02-Prüfung für die 16 regulären Anlage-3a-Zellen (Ausnahme Originaldruck II St. 6: 9.698,61 statt 9.698,91)
+      let regulaere3aZellen = 0;
+      for (let r = 0; r < byMay26.anlage3aAerzteTabelle.wert.zeilen.length; r += 1) {
+        const z25 = byMay26.anlage3aAerzteTabelle.wert.zeilen[r];
+        const z26 = byJun26.anlage3aAerzteTabelle.wert.zeilen[r];
+        for (let i = 0; i < z25.monatsentgelt.length; i += 1) {
+          if (z25.monatsentgelt[i] === null) continue;
+          if (z25.eg === "II" && i === 5) {
+            expect(z26.monatsentgelt[i]).toBe(9698.61);
+            continue;
+          }
+          expect(z26.monatsentgelt[i], `3a ${z25.eg} St.${i + 1}`).toBe(Math.round(z25.monatsentgelt[i] * 1.02 * 100) / 100);
+          regulaere3aZellen += 1;
+        }
+      }
+      expect(regulaere3aZellen).toBe(16);
+
+      for (const tbl of [byMay26.anlage3aAerzteTabelle.wert.zeilen, byJun26.anlage3aAerzteTabelle.wert.zeilen]) {
+        for (const z of tbl) {
+          for (let i = 0; i < z.monatsentgelt.length; i += 1) {
+            if (z.monatsentgelt[i] === null) {
+              expect(z.stundenentgelt[i]).toBeNull();
+            } else {
+              const erwartetStd = Math.round((z.monatsentgelt[i] / 173.92) * 100) / 100;
+              expect(z.stundenentgelt[i], `${z.eg} St.${i + 1}`).toBe(erwartetStd);
+            }
+          }
+        }
+      }
+
+      // Anlage 4 Kinder- und Jugendhilfe (§ 78f SGB VIII, PDF S. 79–80)
+      expect(by2025.anlage4JugendhilfeTabelle.wert).toBeNull();
+      expect(by2028.anlage4JugendhilfeTabelle.wert).toBeNull();
+
+      const a426 = by2026Dec.anlage4JugendhilfeTabelle.wert;
+      const a427Jan = by2027Jan.anlage4JugendhilfeTabelle.wert;
+      const a427Jul = by2027Jul.anlage4JugendhilfeTabelle.wert;
+      expect(a426.stufenBezeichnungen).toHaveLength(5);
+      expect(a427Jan.stufenBezeichnungen).toHaveLength(5);
+      expect(a427Jul.stufenBezeichnungen).toHaveLength(6);
+      expect(a427Jul.stufenlaufzeiten).toMatchObject({ stufe4Zu5Monate: 72, stufe5Zu6Monate: 60 });
+      expect(a426.zeilen.map((z) => z.eg)).toEqual(["E 8", "E 9", "E 10", "E 11"]);
+      expect(a427Jan.zeilen[2].monatsentgelt[4]).toBe(5570.24);
+      expect(a427Jul.zeilen[2].monatsentgelt[4]).toBe(5570.55);
+      expect(by2027Jan.anlage4JugendhilfeTabelle.hinweis).toMatch(/5\.570,24/);
+
+      for (const tbl of [a426.zeilen, a427Jan.zeilen, a427Jul.zeilen]) {
+        for (const z of tbl) {
+          for (let i = 0; i < z.monatsentgelt.length; i += 1) {
+            expect(z.stundenentgelt[i], `Anl.4 ${z.eg} St.${i + 1}`).toBe(Math.round((z.monatsentgelt[i] / 173.92) * 100) / 100);
+          }
+        }
+      }
+      for (let r = 0; r < 4; r += 1) {
+        for (let i = 0; i < 5; i += 1) {
+          const exp = Math.round(a426.zeilen[r].monatsentgelt[i] * 1.025 * 100) / 100;
+          expect(a427Jul.zeilen[r].monatsentgelt[i], `Anl.4 2027-07 ${a426.zeilen[r].eg} St.${i + 1}`).toBe(exp);
+          if (!(r === 2 && i === 4)) {
+            expect(a427Jan.zeilen[r].monatsentgelt[i], `Anl.4 2027-01 ${a426.zeilen[r].eg} St.${i + 1}`).toBe(exp);
+          }
+        }
+      }
+
+      expect(by2026Dec.offeneDokumente[0].hinweis).toContain("Anlage 3a Ärzte (01.08.2025, 01.06.2026");
+      expect(by2026Dec.offeneDokumente[0].hinweis).toContain("Anlage 4 Kinder- und Jugendhilfe (01.01.2026, 01.01.2027, 01.07.2027");
     });
 
     it("hält nicht zugängliche/unvollständige Regionalwerke strikt auf wert: null", () => {
@@ -642,6 +778,110 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
           erwarteCent(r26.monatsentgelt[s], 102.5, r27.monatsentgelt[s], `Bayern ${r26.eg} S${s + 1} +2.5%`);
           expect(Math.abs(Math.round(r26.stundenentgelt[s] * 100) - Math.round((r26.monatsentgelt[s] * 100) / 173.92))).toBeLessThanOrEqual(1);
           expect(Math.abs(Math.round(r27.stundenentgelt[s] * 100) - Math.round((r27.monatsentgelt[s] * 100) / 173.92))).toBeLessThanOrEqual(1);
+        }
+      }
+
+      // AVR-Württemberg Anlage A & G (2025-04-01 → 2026-05-01 = +2,8 % für alle 106 bzw. 35/39 Zellen):
+      const wueA25 = avrDiakonieFuerRegion("avr-wuerttemberg", "2026-04-30").daten.anlageATabelle.wert;
+      const wueA26 = avrDiakonieFuerRegion("avr-wuerttemberg", "2026-05-01").daten.anlageATabelle.wert;
+      expect(wueA25).toHaveLength(18);
+      expect(wueA26).toHaveLength(18);
+      for (let i = 0; i < wueA25.length; i += 1) {
+        expect(wueA26[i].eg).toBe(wueA25[i].eg);
+        for (let s = 0; s < 6; s += 1) {
+          if (wueA25[i].stufen[s] === null) {
+            expect(wueA26[i].stufen[s]).toBeNull();
+            continue;
+          }
+          erwarteCent(wueA25[i].stufen[s], 102.8, wueA26[i].stufen[s], `Wue A EG${wueA25[i].eg} S${s + 1} +2.8%`);
+        }
+      }
+      const wueGBtk25 = avrDiakonieFuerRegion("avr-wuerttemberg", "2026-04-30").daten.bereitschaftUndRufbereitschaft.anlageGBtkTabelle.wert;
+      const wueGBtk26 = avrDiakonieFuerRegion("avr-wuerttemberg", "2026-05-01").daten.bereitschaftUndRufbereitschaft.anlageGBtkTabelle.wert;
+      for (const sec of ["anlageA", "aerzte", "anlageE"]) {
+        expect(wueGBtk26[sec]).toHaveLength(wueGBtk25[sec].length);
+        for (let i = 0; i < wueGBtk25[sec].length; i += 1) {
+          erwarteCent(wueGBtk25[sec][i][1], 102.8, wueGBtk26[sec][i][1], `Wue G BT-K ${sec} ${wueGBtk25[sec][i][0]}`);
+        }
+      }
+      const wueGBtb25 = avrDiakonieFuerRegion("avr-wuerttemberg", "2026-04-30").daten.bereitschaftUndRufbereitschaft.anlageGBtbTabelle.wert;
+      const wueGBtb26 = avrDiakonieFuerRegion("avr-wuerttemberg", "2026-05-01").daten.bereitschaftUndRufbereitschaft.anlageGBtbTabelle.wert;
+      for (const sec of ["anlageA", "anlageE", "handwerkAb2026"]) {
+        expect(wueGBtb26[sec]).toHaveLength(wueGBtb25[sec].length);
+        for (let i = 0; i < wueGBtb25[sec].length; i += 1) {
+          erwarteCent(wueGBtb25[sec][i][1], 102.8, wueGBtb26[sec][i][1], `Wue G BT-B ${sec} ${wueGBtb25[sec][i][0]}`);
+        }
+      }
+    });
+
+    it("prüft KTD Nord (Abt. 1–5) und TV DN (Teil B IV Nr. 1a/1b) arithmetisch gegen die offiziellen PDF-Tabellen", () => {
+      const erwarteCt = (basis, pct, ist, label, tol = 1) => {
+        const sollCt = (Math.round(basis * 100) * pct) / 100;
+        const istCt = Math.round(ist * 100);
+        expect(Math.abs(istCt - sollCt), `${label}: soll ${sollCt.toFixed(2)} ct, ist ${istCt} ct`).toBeLessThanOrEqual(tol);
+      };
+
+      // TV DN Teil B IV Nr. 1a (alle 6 Zeiträume × 18 EG)
+      for (const datum of ["2025-02-01", "2026-01-15", "2026-03-01", "2026-07-01", "2027-01-01", "2027-07-01"]) {
+        const t = avrDiakonieFuerRegion("tv-dn-niedersachsen", datum).daten.stundenentgelttabellen.tabelle1aZeitzuschlaege.wert;
+        expect(t.zeilen, `1a ${datum}`).toHaveLength(18);
+        for (const r of t.zeilen) {
+          erwarteCt(r.stundenentgelt, t.sonntagProzent, r.sonntag, `1a ${datum} ${r.eg} so`);
+          erwarteCt(r.stundenentgelt, t.wochenfeiertagProzent, r.wochenfeiertag, `1a ${datum} ${r.eg} wt`);
+          if (t.vorfest24Und31DezProzent !== null) {
+            erwarteCt(r.stundenentgelt, t.vorfest24Und31DezProzent, r.vorfest24Und31Dez, `1a ${datum} ${r.eg} vf`);
+          }
+          if (t.nachtNiedrigProzent !== null) {
+            erwarteCt(r.stundenentgelt, t.nachtNiedrigProzent, r.nachtNiedrig, `1a ${datum} ${r.eg} nLow`);
+          }
+          erwarteCt(r.stundenentgelt, t.nachtHochProzent, r.nachtHoch, `1a ${datum} ${r.eg} nHigh`);
+          const bdBasis = r.bereitschaftA2BisA4 ?? r.stundenentgelt;
+          erwarteCt(bdBasis, t.bereitschaftZuschlagProzent, r.bereitschaftZuschlag, `1a ${datum} ${r.eg} bd`);
+        }
+      }
+
+      // TV DN Teil B IV Nr. 1b (alle 6 Zeiträume × 18 EG; E 8a startet bei Stufe 2; bekannter PDF-Druckwert A I S3 am 01.02.2025)
+      const uePct = (eg) => (/^E [2-4]$/.test(eg) ? 30 : /^E (5|6|7|8|8a)$/.test(eg) ? 25 : 15);
+      for (const datum of ["2025-02-01", "2026-01-15", "2026-03-01", "2026-07-01", "2027-01-01", "2027-07-01"]) {
+        const t = avrDiakonieFuerRegion("tv-dn-niedersachsen", datum).daten.stundenentgelttabellen.tabelle1bUeberstunden.wert;
+        expect(t.zeilen, `1b ${datum}`).toHaveLength(18);
+        for (const r of t.zeilen) {
+          if (r.eg === "E 8a") expect(r.stufen[0], `1b ${datum} E 8a S1`).toBeNull();
+          const pct = uePct(r.eg);
+          r.stufen.forEach((pair, idx) => {
+            if (!pair) return;
+            if (datum === "2025-02-01" && r.eg === "A I" && idx === 2) {
+              expect(pair).toEqual([31.54, 5.04]);
+              return;
+            }
+            erwarteCt(pair[0], pct, pair[1], `1b ${datum} ${r.eg} S${idx + 1}`);
+          });
+        }
+      }
+
+      // KTD Nord Abt. 1–4 (+3 % zum 01.03.2026, +2 % zum 01.04.2027; Toleranz ≤ 2 ct wegen Monatsentgelt-Rundung)
+      for (const abt of ["abteilung1", "abteilung2", "abteilung3", "abteilung4"]) {
+        const t26 = avrDiakonieFuerRegion("ktd-nord", "2026-03-01").daten.stundenentgelttabellen[abt].wert;
+        const t27 = avrDiakonieFuerRegion("ktd-nord", "2027-04-01").daten.stundenentgelttabellen[abt].wert;
+        expect(t26.teiler).toBe(169.58);
+        expect(t27.teiler).toBe(169.58);
+        for (const [eg, st26] of Object.entries(t26.zeilen)) {
+          const st27 = t27.zeilen[eg];
+          expect(st27, `${abt} ${eg}`).toBeDefined();
+          for (let i = 0; i < st26.length; i += 1) {
+            erwarteCt(st26[i], 102, st27[i], `KTD ${abt} ${eg} S${i + 1} +2%`, 2);
+          }
+        }
+      }
+      // KTD Nord Abt. 5 (Ärztinnen): +2 % ab 01.06.2026 (Teiler 173,93)
+      const a25 = avrDiakonieFuerRegion("ktd-nord", "2026-05-31").daten.stundenentgelttabellen.abteilung5Aerzte.wert;
+      const a26 = avrDiakonieFuerRegion("ktd-nord", "2026-06-01").daten.stundenentgelttabellen.abteilung5Aerzte.wert;
+      expect(a25.teiler).toBe(173.93);
+      expect(a26.teiler).toBe(173.93);
+      for (const [eg, st25] of Object.entries(a25.zeilen)) {
+        for (let i = 0; i < st25.length; i += 1) {
+          if (st25[i] === null) expect(a26.zeilen[eg][i]).toBeNull();
+          else erwarteCt(st25[i], 102, a26.zeilen[eg][i], `KTD Abt5 ${eg} S${i + 1} +2%`, 2);
         }
       }
     });
