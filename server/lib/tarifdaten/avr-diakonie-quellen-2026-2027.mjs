@@ -624,7 +624,7 @@ const Q_AVR_BAYERN_2027 = quelle({
   url: "https://ark-bayern.de/download/avr-bayern-stand-21-05-2026/?wpdmdl=6703",
   herausgeber: "Diakonisches Werk Bayern / Arbeitsrechtliche Kommission Bayern (ARK Bayern)",
   dokument: "AVR – Bayern, Arbeitsvertragsrichtlinien des Diakonischen Werkes Bayern (Stand vom 01. Januar 2027 — korrigierte Fassung)",
-  fundstelle: "Konsolidierte PDF-Ausgabe (218 S., PDF-1.6, SHA-256 00858df6c27fe8916d642dbdf3ba23047a657479082ead57fffa6445285c02db), §§ 16, 18, 19, 28, 29, 33, 36, 38, 39, 40, Anlage 3 (S. 70–72), Anlage 3a Ärzte (S. 73–74), Anlage 11 (S. 133–139); WP-Download-Manager-Slug lautet noch avr-bayern-stand-21-05-2026",
+  fundstelle: "Konsolidierte PDF-Ausgabe (218 S., PDF-1.6, SHA-256 00858df6c27fe8916d642dbdf3ba23047a657479082ead57fffa6445285c02db), §§ 16, 18, 19, 28, 29, 33, 36, 38, 39, 40, Anlage 3 (S. 70–72), Anlage 3a Ärzte (S. 73–74), Anlage 4 (S. 79–80), Anlage 11 (S. 133–139); WP-Download-Manager-Slug lautet noch avr-bayern-stand-21-05-2026",
   fassungStand: "2027-01-01",
   gueltigAb: null,
   gueltigBis: null,
@@ -945,6 +945,30 @@ const AVR_BAYERN_ANLAGE3A_AERZTE_20260601 = [
   { eg: "IV", monatsentgelt: [11127.50, 11922.95, null, null, null, null], stundenentgelt: [63.98, 68.55, null, null, null, null] },
 ];
 
+/** AVR-Bayern Anlage 4 (Kinder- und Jugendhilfe, § 78f SGB VIII) — gültig ab 2026-01-01 bis 2026-12-31 (PDF Stand 01.01.2027 S. 79, Beschluss 22.07.2025). */
+const AVR_BAYERN_ANLAGE4_20260101 = [
+  { eg: "E 8", monatsentgelt: [3624.58, 3710.01, 4074.01, 4378.84, 4474.23], stundenentgelt: [20.84, 21.33, 23.42, 25.18, 25.73] },
+  { eg: "E 9", monatsentgelt: [3968.92, 4066.29, 4471.03, 4808.22, 4913.85], stundenentgelt: [22.82, 23.38, 25.71, 27.65, 28.25] },
+  { eg: "E 10", monatsentgelt: [4380.08, 4488.61, 4938.95, 5314.67, 5434.68], stundenentgelt: [25.18, 25.81, 28.40, 30.56, 31.25] },
+  { eg: "E 11", monatsentgelt: [4861.96, 4985.13, 5494.12, 5919.61, 6054.04], stundenentgelt: [27.96, 28.66, 31.59, 34.04, 34.81] },
+];
+
+/** AVR-Bayern Anlage 4 — gültig ab 2027-01-01 bis 2027-06-30 (+2,5 % linear; PDF S. 80, Beschluss 17.07.2026; E 10 St. 5 wörtlich 5.570,24 € im PDF). */
+const AVR_BAYERN_ANLAGE4_20270101 = [
+  { eg: "E 8", monatsentgelt: [3715.19, 3802.76, 4175.86, 4488.31, 4586.09], stundenentgelt: [21.36, 21.86, 24.01, 25.81, 26.37] },
+  { eg: "E 9", monatsentgelt: [4068.14, 4167.95, 4582.81, 4928.43, 5036.70], stundenentgelt: [23.39, 23.96, 26.35, 28.34, 28.96] },
+  { eg: "E 10", monatsentgelt: [4489.58, 4600.83, 5062.42, 5447.54, 5570.24], stundenentgelt: [25.81, 26.45, 29.11, 31.32, 32.03] },
+  { eg: "E 11", monatsentgelt: [4983.51, 5109.76, 5631.47, 6067.60, 6205.39], stundenentgelt: [28.65, 29.38, 32.38, 34.89, 35.68] },
+];
+
+/** AVR-Bayern Anlage 4 — gültig ab 2027-07-01 bis 2027-12-31 (Stufe 6 neu, Laufzeiten 72/60 Mo.; PDF S. 80, Beschluss 17.07.2026; E 10 St. 5 = 5.570,55 €). */
+const AVR_BAYERN_ANLAGE4_20270701 = [
+  { eg: "E 8", monatsentgelt: [3715.19, 3802.76, 4175.86, 4488.31, 4586.09, 4691.57], stundenentgelt: [21.36, 21.86, 24.01, 25.81, 26.37, 26.98] },
+  { eg: "E 9", monatsentgelt: [4068.14, 4167.95, 4582.81, 4928.43, 5036.70, 5152.54], stundenentgelt: [23.39, 23.96, 26.35, 28.34, 28.96, 29.63] },
+  { eg: "E 10", monatsentgelt: [4489.58, 4600.83, 5062.42, 5447.54, 5570.55, 5698.36], stundenentgelt: [25.81, 26.45, 29.11, 31.32, 32.03, 32.76] },
+  { eg: "E 11", monatsentgelt: [4983.51, 5109.76, 5631.47, 6067.60, 6205.39, 6348.11], stundenentgelt: [28.65, 29.38, 32.38, 34.89, 35.68, 36.50] },
+];
+
 /* ==========================================================================
    OFFENE / NICHT ÖFFENTLICHE / 404-DOKUMENTE (EXAKT 6-FELD-METADATEN + null)
    ========================================================================== */
@@ -952,7 +976,7 @@ const AVR_BAYERN_ANLAGE3A_AERZTE_20260601 = [
 const OFFENE_DOKUMENTE = tiefFrieren([
   {
     // 6-Feld-Dokumentmetadaten:
-    dokument: "AVR-Bayern — Anlage 3a Ärzte (künftige Folgetabelle nach Stand 01.06.2026), Anlage 4 (Kinder- und Jugendhilfe-Anhang), Samstagszuschlag-Vorwert vor 01.01.2027 & Folgerunde ab 01.01.2028",
+    dokument: "AVR-Bayern — Anlage 3a Ärzte (künftige Folgetabelle nach Stand 01.06.2026), Samstagszuschlag-Vorwert vor 01.01.2027 & Folgerunde ab 01.01.2028",
     herausgeber: "Diakonisches Werk Bayern / Arbeitsrechtliche Kommission Bayern (ARK Bayern)",
     url: "https://ark-bayern.de/download/avr-bayern-stand-21-05-2026/?wpdmdl=6703",
     fassungStand: "2027-01-01",
@@ -964,7 +988,7 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     zugang: "teilweise_offen",
     p004Kategorie: "oeffentlich_recherchierbar",
     wert: null,
-    hinweis: "§§ 16, 18, 19, 28, 29, 33, 36, 38, 39, 40, Anlage 3 (01.01.2026, 01.01.2027, 01.07.2027), Anlage 3a Ärzte (01.08.2025, 01.06.2026; PDF S. 74, SHA-256 00858df6c27fe8916d642dbdf3ba23047a657479082ead57fffa6445285c02db) und Anlage 11 sind aus der offiziellen korrigierten PDF-Ausgabe Stand 01.01.2027 (218 S., HTTP 200; WP-Download-Manager-Slug lautet noch avr-bayern-stand-21-05-2026) eingelesen. Offen bleiben eine künftige Folgetabelle zu Anlage 3a Ärzte nach Stand 01.06.2026, Anlage 4 Anhang (im PDF S. 79–80 abgedruckt, noch nicht extrahiert), § 39 Buchst. e Vorwert vor 01.01.2027 sowie die künftige Entgeltrunde ab 01.01.2028 (nicht_oeffentlich_tarif).",
+    hinweis: "§§ 16, 18, 19, 28, 29, 33, 36, 38, 39, 40, Anlage 3 (01.01.2026, 01.01.2027, 01.07.2027), Anlage 3a Ärzte (01.08.2025, 01.06.2026; PDF S. 74), Anlage 4 Kinder- und Jugendhilfe (01.01.2026, 01.01.2027, 01.07.2027; PDF S. 79–80) und Anlage 11 sind aus der offiziellen korrigierten PDF-Ausgabe Stand 01.01.2027 (218 S., SHA-256 00858df6c27fe8916d642dbdf3ba23047a657479082ead57fffa6445285c02db; WP-Download-Manager-Slug lautet noch avr-bayern-stand-21-05-2026) eingelesen. Offen bleiben ausschließlich eine künftige Folgetabelle zu Anlage 3a Ärzte nach Stand 01.06.2026, § 39 Buchst. e Vorwert vor 01.01.2027 sowie die künftige Entgeltrunde ab 01.01.2028 (nicht_oeffentlich_tarif).",
   },
   {
     dokument: "AVR Diakonie Mitteldeutschland (konsolidierte PDF-Broschüre inkl. §§ 9–9j, 20, 20a, Anlage 8 & 9)",
@@ -3353,9 +3377,45 @@ function baueAvrBayern(stichtag) {
         zeilen: AVR_BAYERN_ANLAGE3A_AERZTE_20260601,
       },
       quelle: Q_AVR_BAYERN_2027,
-      hinweis: "Anlage 3a Entgelttabelle Ärzte gültig ab 01.06.2026 (PDF Stand 01.01.2027 S. 74, Beschluss ARK-Bayern 25.02.2025; jüngster Stand im PDF, keine Folgetabelle enthalten). Hinweis: Gruppe II Stufe 6 druckt das PDF wörtlich 9.698,61 € / 55,76 € (rechnerisch +2,0 % ab 9.508,74 € wären 9.698,91 €; beide ergeben gerundet 55,76 €/h durch 173,92).",
+      hinweis: "Anlage 3a Entgelttabelle Ärzte gültig ab 01.06.2026 (PDF Stand 01.01.2027 S. 74, Beschluss ARK-Bayern 25.02.2025; jüngster Stand im PDF, keine Folgetabelle enthalten). Hinweis: Gruppe II Stufe 6 druckt das PDF wörtlich 9.698,61 € / 55,76 € (rechnerisch +2,0 % ab 9.508,74 € wären 9.698,91 €, also 55,77 €/h durch 173,92; der PDF-Wert 9.698,61 € ergibt gerundet 55,76 €/h).",
     },
   ], stichtag, "tabelle", "Anlage 3a Ärzte vor 2025-08-01 in diesem Register nicht hinterlegt (fail-closed null).");
+
+  const anlage4JugendhilfeTabelle = stichtagAuswahl([
+    {
+      gueltigAb: "2026-01-01",
+      gueltigBis: "2026-12-31",
+      wert: {
+        stufenBezeichnungen: ["Stufe 1", "Stufe 2", "Stufe 3", "Stufe 4", "Stufe 5"],
+        stufenlaufzeiten: { stufe1Zu2Monate: 12, stufe2Zu3Monate: 24, stufe3Zu4Monate: 60, stufe4Zu5Monate: 84, stufe5NachGesamtMonate: 180 },
+        zeilen: AVR_BAYERN_ANLAGE4_20260101,
+      },
+      quelle: Q_AVR_BAYERN_2027,
+      hinweis: "Anlage 4 Anhang Entgelttabelle Jugendhilfe (§ 78f SGB VIII) gültig ab 01.01.2026 (PDF Stand 01.01.2027 S. 79, Beschluss ARK-Bayern 22.07.2025).",
+    },
+    {
+      gueltigAb: "2027-01-01",
+      gueltigBis: "2027-06-30",
+      wert: {
+        stufenBezeichnungen: ["Stufe 1", "Stufe 2", "Stufe 3", "Stufe 4", "Stufe 5"],
+        stufenlaufzeiten: { stufe1Zu2Monate: 12, stufe2Zu3Monate: 24, stufe3Zu4Monate: 60, stufe4Zu5Monate: 84, stufe5NachGesamtMonate: 180 },
+        zeilen: AVR_BAYERN_ANLAGE4_20270101,
+      },
+      quelle: Q_AVR_BAYERN_2027,
+      hinweis: "Anlage 4 Entgelttabelle Jugendhilfe gültig ab 01.01.2027 (+2,5 % linear; PDF S. 80, Beschluss ARK-Bayern 17.07.2026). Hinweis: E 10 Stufe 5 druckt das PDF ab 01.01.2027 wörtlich 5.570,24 € / 32,03 € (rechnerisch +2,5 % ab 5.434,68 € wären 5.570,55 €, wie ab 01.07.2027 abgedruckt; beide ergeben gerundet 32,03 €/h durch 173,92).",
+    },
+    {
+      gueltigAb: "2027-07-01",
+      gueltigBis: "2027-12-31",
+      wert: {
+        stufenBezeichnungen: ["Stufe 1", "Stufe 2", "Stufe 3", "Stufe 4", "Stufe 5", "Stufe 6"],
+        stufenlaufzeiten: { stufe1Zu2Monate: 12, stufe2Zu3Monate: 24, stufe3Zu4Monate: 60, stufe4Zu5Monate: 72, stufe5Zu6Monate: 60 },
+        zeilen: AVR_BAYERN_ANLAGE4_20270701,
+      },
+      quelle: Q_AVR_BAYERN_2027,
+      hinweis: "Anlage 4 Entgelttabelle Jugendhilfe gültig ab 01.07.2027 (neue Stufe 6, Laufzeiten 72/60 Mo.; E 10 Stufe 5 = 5.570,55 €; PDF S. 80, Beschluss ARK-Bayern 17.07.2026).",
+    },
+  ], stichtag, "tabelle", "Anlage 4 Jugendhilfe außerhalb 2026-01-01..2027-12-31 in diesem Register nicht hinterlegt (fail-closed null).");
 
   const freieSonntageProMonatSoll = stichtagAuswahl([
     { gueltigAb: "2026-01-01", gueltigBis: null, wert: 2, quelle: Q_AVR_BAYERN_2027, hinweis: "§ 16 Abs. 5 Satz 5 AVR-Bayern (geändert ab 01.01.2026, Beschluss 22.07.2025; PDF S. 20)." },
@@ -3430,6 +3490,7 @@ function baueAvrBayern(stichtag) {
     entgeltrunde,
     anlage3Tabelle,
     anlage3aAerzteTabelle,
+    anlage4JugendhilfeTabelle,
     jahressonderzahlung,
     arbeitszeit: {
       wochenstundenVollzeit: wertEintrag(40, "stunden_je_woche", Q_AVR_BAYERN_2027, { gueltigAb: "2008-10-01", hinweis: "§ 16 Abs. 1 AVR-Bayern (Schulhausmeister 48 h/Wo.; Vollzeitkorridor per DV 38–42 h/Wo. gem. § 18 Abs. 1; PDF S. 20, 22)." }),

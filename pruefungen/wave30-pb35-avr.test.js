@@ -558,6 +558,24 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
       expect(byJun26.anlage3aAerzteTabelle.wert.zeilen[1].stundenentgelt[5]).toBe(55.76);
       expect(byJun26.anlage3aAerzteTabelle.wert.zeilen[3].stundenentgelt.slice(0, 2)).toEqual([63.98, 68.55]);
       expect(byJun26.anlage3aAerzteTabelle.hinweis).toMatch(/9\.698,61/);
+      expect(byJun26.anlage3aAerzteTabelle.hinweis).toMatch(/55,77 €\/h/);
+
+      // × 1,02-Prüfung für die 16 regulären Anlage-3a-Zellen (Ausnahme Originaldruck II St. 6: 9.698,61 statt 9.698,91)
+      let regulaere3aZellen = 0;
+      for (let r = 0; r < byMay26.anlage3aAerzteTabelle.wert.zeilen.length; r += 1) {
+        const z25 = byMay26.anlage3aAerzteTabelle.wert.zeilen[r];
+        const z26 = byJun26.anlage3aAerzteTabelle.wert.zeilen[r];
+        for (let i = 0; i < z25.monatsentgelt.length; i += 1) {
+          if (z25.monatsentgelt[i] === null) continue;
+          if (z25.eg === "II" && i === 5) {
+            expect(z26.monatsentgelt[i]).toBe(9698.61);
+            continue;
+          }
+          expect(z26.monatsentgelt[i], `3a ${z25.eg} St.${i + 1}`).toBe(Math.round(z25.monatsentgelt[i] * 1.02 * 100) / 100);
+          regulaere3aZellen += 1;
+        }
+      }
+      expect(regulaere3aZellen).toBe(16);
 
       for (const tbl of [byMay26.anlage3aAerzteTabelle.wert.zeilen, byJun26.anlage3aAerzteTabelle.wert.zeilen]) {
         for (const z of tbl) {
@@ -571,7 +589,42 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
           }
         }
       }
+
+      // Anlage 4 Kinder- und Jugendhilfe (§ 78f SGB VIII, PDF S. 79–80)
+      expect(by2025.anlage4JugendhilfeTabelle.wert).toBeNull();
+      expect(by2028.anlage4JugendhilfeTabelle.wert).toBeNull();
+
+      const a426 = by2026Dec.anlage4JugendhilfeTabelle.wert;
+      const a427Jan = by2027Jan.anlage4JugendhilfeTabelle.wert;
+      const a427Jul = by2027Jul.anlage4JugendhilfeTabelle.wert;
+      expect(a426.stufenBezeichnungen).toHaveLength(5);
+      expect(a427Jan.stufenBezeichnungen).toHaveLength(5);
+      expect(a427Jul.stufenBezeichnungen).toHaveLength(6);
+      expect(a427Jul.stufenlaufzeiten).toMatchObject({ stufe4Zu5Monate: 72, stufe5Zu6Monate: 60 });
+      expect(a426.zeilen.map((z) => z.eg)).toEqual(["E 8", "E 9", "E 10", "E 11"]);
+      expect(a427Jan.zeilen[2].monatsentgelt[4]).toBe(5570.24);
+      expect(a427Jul.zeilen[2].monatsentgelt[4]).toBe(5570.55);
+      expect(by2027Jan.anlage4JugendhilfeTabelle.hinweis).toMatch(/5\.570,24/);
+
+      for (const tbl of [a426.zeilen, a427Jan.zeilen, a427Jul.zeilen]) {
+        for (const z of tbl) {
+          for (let i = 0; i < z.monatsentgelt.length; i += 1) {
+            expect(z.stundenentgelt[i], `Anl.4 ${z.eg} St.${i + 1}`).toBe(Math.round((z.monatsentgelt[i] / 173.92) * 100) / 100);
+          }
+        }
+      }
+      for (let r = 0; r < 4; r += 1) {
+        for (let i = 0; i < 5; i += 1) {
+          const exp = Math.round(a426.zeilen[r].monatsentgelt[i] * 1.025 * 100) / 100;
+          expect(a427Jul.zeilen[r].monatsentgelt[i], `Anl.4 2027-07 ${a426.zeilen[r].eg} St.${i + 1}`).toBe(exp);
+          if (!(r === 2 && i === 4)) {
+            expect(a427Jan.zeilen[r].monatsentgelt[i], `Anl.4 2027-01 ${a426.zeilen[r].eg} St.${i + 1}`).toBe(exp);
+          }
+        }
+      }
+
       expect(by2026Dec.offeneDokumente[0].hinweis).toContain("Anlage 3a Ärzte (01.08.2025, 01.06.2026");
+      expect(by2026Dec.offeneDokumente[0].hinweis).toContain("Anlage 4 Kinder- und Jugendhilfe (01.01.2026, 01.01.2027, 01.07.2027");
     });
 
     it("hält nicht zugängliche/unvollständige Regionalwerke strikt auf wert: null", () => {
