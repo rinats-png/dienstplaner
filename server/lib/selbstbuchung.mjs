@@ -31,7 +31,7 @@ export const SELBSTBUCHUNG_FREIGEGEBEN = false;
 export const SELBSTBUCHUNG_ENV = "CENTRIC_SELBSTBUCHUNG_FREIGABE";
 let wirksam = SELBSTBUCHUNG_FREIGEGEBEN;
 export const selbstbuchungFreigegeben = (env = process.env) => (
-  wirksam === true || (!!env && env[SELBSTBUCHUNG_ENV] === "true")
+  wirksam === true || (!!env && env.CENTRIC_SELBSTBUCHUNG_FREIGABE === "true")
 );
 /** NUR FÜR PRÜFUNGEN: wirft außerhalb von vitest. */
 export function selbstbuchungFuerPruefungen(wert) {
