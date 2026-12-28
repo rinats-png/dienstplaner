@@ -23,6 +23,7 @@ const GEPINNT = [
   "CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE",   // W80 F6 (Entscheidung 04.12.2026 15:00): Stichtag der Altfeed-Sperre je Betrieb
   "CENTRIC_KETTE_AUS",
   "CENTRIC_KI_ANBIETER_LIVE",                 // BE-02 (Entscheidung 24.12.2026): Live-KI-Anbieter nur bei genau ja (Vorgabe aus)
+  "CENTRIC_KI_BQ_NETZ_FREIGABE",              // W-KIM-03: explizites Netz-Opt-in für BigQuery-Abruf nur bei genau 1 (sonst aus)
   "CENTRIC_KI_BR_PAUSE",                    // § 6.5 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
   "CENTRIC_KI_NACHTLAUF_AN",                // Wave-25H: optionaler KI-Batch-Nachtlauf-Takt nur bei genau 1 (sonst aus)
   "CENTRIC_KI_NOTSCHALTER",                 // WP-I16: Betreiber-Notschalter, sperrt nur
