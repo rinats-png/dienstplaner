@@ -1984,3 +1984,32 @@ Neustart verwirft sie, übernommen ist dann nichts. Rücknahme-Datensätze liege
 | `CENTRIC_PSP_BASIS_URL` | leer | HTTPS-Basis-URL des Zahlungsdienstleisters (`server/lib/zahlungs-http-transport.mjs`, Funktion 66; leer = kein Versand, fail-closed). |
 | `CENTRIC_PSP_API_SCHLUESSEL` | leer | API-Schlüssel des Zahlungsdienstleisters (`server/lib/zahlungs-http-transport.mjs`, Funktion 66; nur Server-`.env`, nie im Repo). |
 | `CENTRIC_PSP_AUTH_KOPF` | leer | Optionaler eigener HTTP-Authentifizierungskopf für den neutralen PSP-HTTP-Transport (`server/lib/zahlungs-http-transport.mjs`, Funktion 66; ohne Präfix `Bearer `; leer = Standard `authorization: Bearer <Schlüssel>`). |
+
+### 12.8 Bankanbindung (W12-KONFIG, Vorgabe: `aus` — harte Code-Sperren geschlossen)
+
+Die optionale Bankanbindung (`server/lib/bank/bank-konfig.mjs`) bleibt im Standard strikt auf `aus` (fail-closed).
+**Wichtig:** Alle vier harten Code-Sperren bleiben unverändert geschlossen (`LIVE_ZAHLUNG_FREIGEGEBEN=false`, `SEPA_AUTO_EINZUG_ERLAUBT=false`, `BUCHUNG_AKTIV=false`, `SELBSTBUCHUNG_FREIGEGEBEN=false`). Umgebungsvariablen können keine dieser Sperren öffnen — auch `CENTRIC_BANK_MODUS=produktiv` schlägt fail-closed fehl, solange eine Sperre `false` ist. Keine echten Kennungen, IBANs, Gläubiger-IDs oder Schlüssel im Repository ablegen.
+
+| Variable | Vorgabe | Wirkung |
+|---|---|---|
+| `CENTRIC_BANK_MODUS` | `aus` | Betriebsmodus (`aus`, `test` oder `produktiv`; sonst Validierungsfehler, fail-closed). |
+| `CENTRIC_BANK_PROFIL` | leer | Bankprofil (derzeit ausschließlich `grenke_business`; Pflicht bei `test`/`produktiv`). |
+| `CENTRIC_BANK_PROTOKOLL` | leer | Übertragungsprotokoll (`ebics30` oder `fints`; Pflicht bei `test`/`produktiv`). |
+| `CENTRIC_BANK_HOST_URL` | leer | HTTPS-Host-URL für EBICS 3.0 (nur HTTPS, ohne Zugangsdaten/Query/Hash, SSRF-geschützt; Pflicht bei `ebics30`). |
+| `CENTRIC_BANK_HOST_ID` | leer | Bankseitige EBICS-HostID (1–35 ASCII-Zeichen; Pflicht bei `ebics30`). |
+| `CENTRIC_BANK_PARTNER_ID` | leer | Bankseitige EBICS-PartnerID (1–35 ASCII-Zeichen; Pflicht bei `ebics30`). |
+| `CENTRIC_BANK_USER_ID` | leer | Bankseitige EBICS-UserID (1–35 ASCII-Zeichen; Pflicht bei `ebics30`). |
+| `CENTRIC_BANK_GLAEUBIGER_ID` | leer | Bundesbank-Gläubiger-ID (EPC MOD-97 geprüft; Pflicht bei `test`/`produktiv`, nie im Fehlertext ausgegeben). |
+| `CENTRIC_BANK_IBAN` | leer | Geschäftskonto-IBAN (ISO 13616 / MOD-97 geprüft; Ausgabe ausschließlich maskiert, Pflicht bei `test`/`produktiv`). |
+| `CENTRIC_BANK_FINTS_URL` | leer | Alternative HTTPS-URL für FinTS-Fallback (nur HTTPS, SSRF-geschützt; Pflicht bei `fints`). |
+| `CENTRIC_BANK_FINTS_BLZ` | leer | 8-stellige Bankleitzahl für FinTS-Fallback (Pflicht bei `fints`). |
+| `CENTRIC_BANK_FINTS_BENUTZER` | leer | Benutzerkennung für FinTS-Fallback (Pflicht bei `fints`). |
+| `CENTRIC_BANK_FINTS_PRODUKT_ID` | leer | FinTS-Produktregistrierungsnummer (Pflicht bei `fints`). |
+| `CENTRIC_BANK_MAX_TX_JE_DATEI` | `500` | Konservative Obergrenze für Transaktionen je Einreichungsdatei (1 bis 10000). |
+| `CENTRIC_BANK_MAX_BETRAG_CENT_JE_DATEI` | `2500000` | Konservative Obergrenze in Cent je Einreichungsdatei (1 bis 50000000). |
+| `CENTRIC_BANK_VEU_PFLICHT` | `true` | Verteilte Elektronische Unterschrift (VEU); im Modus `produktiv` zwingend `true`. |
+
+**Aktivierungsschritte für den Betreiber (erst nach Abschluss aller 8 bankseitigen Voraussetzungen):**
+1. Alle Punkte aus `bankAnschlussVoraussetzungen()` bankseitig bestätigen lassen (Kontoeröffnung GRENKE Business Einzelunternehmen, Bundesbank Gläubiger-ID, EBICS-3.0-Freischaltung samt Host-URL/HostID/PartnerID/UserID, INI/HIA/H3K-Schlüsselinitialisierung inkl. Freigabebrief, VEU-Unterschriftsklasse, Datei-/Betragslimits, `camt.054`-Einzelauflösung von Sammelgutschriften, FinTS-Fallback-Bestätigung).
+2. Werte ausschließlich in der Server-`.env` (Rechte 600, nie im Repo) hinterlegen und zuerst mit `CENTRIC_BANK_MODUS=test` über `bankKonfigAusUmgebung()` prüfen.
+3. Vor einem Produktivbetrieb müssen alle vier harten Code-Sperren (`LIVE_ZAHLUNG_FREIGEGEBEN`, `SEPA_AUTO_EINZUG_ERLAUBT`, `BUCHUNG_AKTIV`, `SELBSTBUCHUNG_FREIGEGEBEN`) per eigenständiger Betreiberfreigabe und Code-Release bewusst geöffnet werden; Umgebungsvariablen allein reichen niemals aus.
