@@ -374,7 +374,7 @@ describe("P03 · Gemini-HTTP-Adapter & Intelligence-Kern E2E (127.0.0.1:0)", () 
       expect(req.path, code).toBe(`/v1beta/models/${erwartetesModell}:generateContent`);
       expect(req.headers["x-goog-api-key"], code).toBe(MOCK_KEY);
       expect(req.path.includes(MOCK_KEY), code).toBe(false);
-      expect(req.bodyJson.store, `${code} store:false`).toBe(false);
+      expect(Object.hasOwn(req.bodyJson, "store"), `${code} ohne store`).toBe(false);
       expect(req.bodyJson.systemInstruction.parts[0].text, code).toBe(GEMINI_SYSTEM_ANWEISUNG);
       expect(req.bodyJson.generationConfig.responseMimeType, code).toBe("application/json");
 

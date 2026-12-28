@@ -281,7 +281,7 @@ describe("PROD-02 §2: 54-F9 Hilfe-Assistent (hilfe/gateway.mjs + W112-B Transpo
     expect(aufrufe[0].body).not.toContain(SYNTH_KEY);
     expect(aufrufe[0].body).not.toMatch(/elfriede|beispiel\.invalid|1234567|Kornblume/i);
     const body = JSON.parse(aufrufe[0].body);
-    expect(body.store).toBe(false);
+    expect(Object.hasOwn(body, "store")).toBe(false);
     expect(body.systemInstruction.parts[0].text).toBe(GEMINI_SYSTEM_ANWEISUNG);
     expect(body.generationConfig.responseMimeType).toBe("application/json");
 
@@ -401,7 +401,7 @@ describe("PROD-02 §3: 54-F12 Abschluss-Assistent (leitstand-hinweise.mjs, leits
     });
     expect(aufrufe).toHaveLength(1);
     expect(aufrufe[0].headers["x-goog-api-key"]).toBe(SYNTH_KEY);
-    expect(JSON.parse(aufrufe[0].body).store).toBe(false);
+    expect(Object.hasOwn(JSON.parse(aufrufe[0].body), "store")).toBe(false);
     expect(aufrufe[0].body).not.toMatch(/Elfriede|Kornblume|Dietmar|Mira|Testfall|Gundula/);
     const direktF12 = await produkt.gateway.ausfuehren(sitzLt, { funktion: "F12", eingabe: { zeitraum: zr } });
     expect(direktF12.status).toBe("fertig");
@@ -514,7 +514,7 @@ describe("PROD-02 §4: 54-F8, 54-F16, 54-F17 über W112-B Gemini Developer API T
     });
     expect(aufrufe).toHaveLength(1);
     expect(aufrufe[0].headers["x-goog-api-key"]).toBe(SYNTH_KEY);
-    expect(JSON.parse(aufrufe[0].body).store).toBe(false);
+    expect(Object.hasOwn(JSON.parse(aufrufe[0].body), "store")).toBe(false);
     expect(aufrufe[0].body).not.toMatch(/Elfriede|Kornblume|Mira|Testfall|Station e1/);
     const direktF8 = await produkt.gateway.ausfuehren(sitzLt, { funktion: "F8", eingabe: { zeitraum: { von: STICHTAG, bis: STICHTAG } } });
     expect(direktF8.status).toBe("fertig");
@@ -590,7 +590,7 @@ describe("PROD-02 §4: 54-F8, 54-F16, 54-F17 über W112-B Gemini Developer API T
     for (const a of aufrufe) {
       expect(a.url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent");
       expect(a.headers["x-goog-api-key"]).toBe(SYNTH_KEY);
-      expect(JSON.parse(a.body).store).toBe(false);
+      expect(Object.hasOwn(JSON.parse(a.body), "store")).toBe(false);
       expect(a.body).not.toMatch(/Elfriede|Kornblume|Dietmar|Heidefeld|Mira|Testfall|MinN|MaxN/);
     }
     const direktF17 = await produkt.gateway.ausfuehren(sitzPl, {

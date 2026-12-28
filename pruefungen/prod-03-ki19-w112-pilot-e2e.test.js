@@ -314,7 +314,7 @@ describe("PROD-03 · W112-B KI-19 Free-Pilot E2E (4-Schichten-Deckel, store:fals
     const bereit = geminiDeveloperApiBereitschaft(pilotEnv({ [LIVE_SCHALTER_NAME]: "aus" }), () => JETZT_MS);
     expect(bereit.bereit).toBe(false);
     expect(bereit.pruefpunkte.find((p) => p.id === "LIVE_SCHALTER")?.status).toBe("BLOCKED");
-    expect(bereit.pruefpunkte.find((p) => p.id === "ANWENDUNG_STORE_FALSE")?.status).toBe("PASS");
+    expect(bereit.pruefpunkte.find((p) => p.id === "ANWENDUNG_STORE_FALSE")?.status).toBe("NOT_APPLICABLE");
 
     const stack = baueW112PilotStack();
     expect(stack.produkt.laufzeit.kostenfenster.stand().budgetMikroEuro).toBe(KOSTENFENSTER_STANDARD.budgetMikroEuro);
@@ -357,7 +357,7 @@ describe("PROD-03 · W112-B KI-19 Free-Pilot E2E (4-Schichten-Deckel, store:fals
       expect(call.url.includes(PILOT_MOCK_KEY), code).toBe(false);
 
       const body = JSON.parse(call.bodyText);
-      expect(body.store, `${code} store:false`).toBe(false);
+      expect(Object.hasOwn(body, "store"), `${code} ohne store`).toBe(false);
       expect(body.systemInstruction.parts[0].text, `${code} systemInstruction`).toBe(GEMINI_SYSTEM_ANWEISUNG);
       expect(body.generationConfig.responseMimeType, `${code} JSON`).toBe("application/json");
 
@@ -412,7 +412,7 @@ describe("PROD-03 · W112-B KI-19 Free-Pilot E2E (4-Schichten-Deckel, store:fals
       kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false },
     });
     expect(stack.httpAufrufe).toHaveLength(1);
-    expect(JSON.parse(stack.httpAufrufe[0].bodyText).store).toBe(false);
+    expect(Object.hasOwn(JSON.parse(stack.httpAufrufe[0].bodyText), "store")).toBe(false);
   });
 
   it("Rollen-, Mandantenisolation & Betriebsrat (BR) strikt PII-frei (0 HTTP für BR/Betreiber, Notschalter isoliert Alpha)", async () => {

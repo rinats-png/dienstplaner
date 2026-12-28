@@ -40,6 +40,7 @@ import {
 import {
   GEMINI_ENV_NAMEN,
   GEMINI_FUNKTIONS_KATALOG_19,
+  endpunktAusEnv,
   geminiLaufzeitStatus,
   geminiProduktivBudgetAusEnv,
 } from "../server/lib/intelligence/transport/gemini-status.mjs";
@@ -260,7 +261,7 @@ describe("W112 · Produktivbudget aus Umgebung (Obergrenze & Fenster)", () => {
 });
 
 describe("W112 · Laufzeit: Kostenfenster vor dem Transport & gehärtete Nutzlast", () => {
-  it("sendet store:false, Systemanweisung, JSON-Antwortformat; Schlüssel nur im Header; bucht Ist-Kosten ins Fenster", async () => {
+  it("sendet kein store-Feld, Systemanweisung, JSON-Antwortformat und thinkingLevel low für gemini-4-neon; Schlüssel nur im Header; bucht Ist-Kosten ins Fenster", async () => {
     const aufrufe = [];
     const fetchFn = async (url, init) => {
       aufrufe.push({ url: String(url), headers: init.headers, body: String(init.body) });
@@ -285,9 +286,13 @@ describe("W112 · Laufzeit: Kostenfenster vor dem Transport & gehärtete Nutzlas
     expect(aufrufe[0].body.includes(TEST_KEY)).toBe(false);
     expect(aufrufe[0].headers["x-goog-api-key"]).toBe(TEST_KEY);
     const body = JSON.parse(aufrufe[0].body);
-    expect(body.store).toBe(false);
+    expect(Object.hasOwn(body, "store")).toBe(false);
     expect(body.systemInstruction.parts[0].text).toBe(GEMINI_SYSTEM_ANWEISUNG);
-    expect(body.generationConfig).toEqual({ maxOutputTokens: 500, responseMimeType: "application/json" });
+    expect(body.generationConfig).toEqual({
+      maxOutputTokens: 500,
+      responseMimeType: "application/json",
+      thinkingConfig: { thinkingLevel: "low" },
+    });
     // Neon global: (1000 × 3 + 500 × 15) / 1e6 USD × 1,0 × 1,0 €/USD = 10.500 µ€
     expect(laufzeit.kostenfenster.stand().belegtMikroEuro).toBe(10_500);
   });
@@ -346,7 +351,7 @@ describe("W112 · Netzfreie Betreiber-Bereitschaft & ehrliche Datenschutzfakten"
     expect(nach.SCHLUESSEL_HINTERLEGT).toBe("FAIL");
     expect(nach.LIVE_TEST_SYNTHETISCH).toBe("NOT_RUN");
     expect(nach.AI_STUDIO_LOGGING_AUS).toBe("NOT_RUN");
-    expect(nach.ANWENDUNG_STORE_FALSE).toBe("PASS");
+    expect(nach.ANWENDUNG_STORE_FALSE).toBe("NOT_APPLICABLE");
   });
 
   it("hinterlegter Schlüssel bei Live-Schalter aus: Schlüssel PASS, Gate bleibt zu, kein Geheimnis in der Ausgabe", () => {
@@ -387,7 +392,7 @@ describe("W112 · Netzfreie Betreiber-Bereitschaft & ehrliche Datenschutzfakten"
     expect(d.entwicklerLogsStandardTage).toBe(55);
     expect(d.trainingMitDatenBeiPaidServices).toBe(false);
     expect(d.kostenloseStufeFuerEwrZulaessig).toBe(false);
-    expect(d.anwendungSendetStoreFalse).toBe(true);
+    expect(d.anwendungSendetStoreFalse).toBe(false);
     expect(Object.isFrozen(d)).toBe(true);
     expect(d.voraussetzungen.length).toBeGreaterThanOrEqual(6);
   });
@@ -418,5 +423,62 @@ describe("W112 · Alle 19 KI-Funktionen & Modulhygiene", () => {
       expect(text.includes("process.env"), datei).toBe(false);
       expect(/from\s+["']\.\.\/gateway\//.test(text), datei).toBe(false);
     }
+  });
+
+  it("W-KI-03 GAP-1/2/4/6 & thinkingConfig-Scoping: eu multi-region, Tippfehler fail-closed, regionalFaktor, SA_KEY_ID min 1", async () => {
+    const eu = endpunktAusEnv({
+      [GEMINI_ENV_NAMEN.endpunkt]: "vertex_gemini",
+      [GEMINI_ENV_NAMEN.projekt]: "synth-projekt-eu",
+      [GEMINI_ENV_NAMEN.region]: "eu",
+    }, () => FESTE_ZEIT_MS);
+    expect(eu.euResidenz).toBe(true);
+    expect(eu.basisUrl).toBe("https://aiplatform.eu.rep.googleapis.com/v1");
+    expect(eu.urlOk).toBe(true);
+    expect(geminiLaufzeitStatus({
+      [GEMINI_ENV_NAMEN.endpunkt]: "vertex_gemini",
+      [GEMINI_ENV_NAMEN.projekt]: "synth-projekt-eu",
+      [GEMINI_ENV_NAMEN.region]: "eu",
+    }, () => FESTE_ZEIT_MS).regionalFaktor).toBe(1.1);
+
+    const typo = geminiLaufzeitStatus({ [GEMINI_ENV_NAMEN.endpunkt]: "gemini_generte" }, () => FESTE_ZEIT_MS);
+    expect(typo.bereit).toBe(false);
+    expect(typo.fehlend).toContain("ENDPUNKT_UNGUELTIG");
+
+    expect(geminiLaufzeitStatus({
+      [GEMINI_ENV_NAMEN.endpunkt]: "vertex_gemini",
+      [GEMINI_ENV_NAMEN.projekt]: "synth-projekt-us",
+      [GEMINI_ENV_NAMEN.region]: "us-central1",
+    }, () => FESTE_ZEIT_MS).regionalFaktor).toBe(1.1);
+
+    const sa1 = JSON.stringify({
+      type: "service_account",
+      client_email: "svc@synth-projekt.iam.gserviceaccount.com",
+      token_uri: "https://oauth2.googleapis.com/token",
+      private_key_id: "a",
+      private_key: "-----BEGIN PRIVATE KEY-----\n" + "A".repeat(80) + "\n-----END PRIVATE KEY-----",
+    });
+    expect(endpunktAusEnv({
+      [GEMINI_ENV_NAMEN.endpunkt]: "vertex_gemini",
+      [GEMINI_ENV_NAMEN.projekt]: "synth-projekt-eu",
+      [GEMINI_ENV_NAMEN.region]: "eu",
+      [GEMINI_ENV_NAMEN.schluessel]: sa1,
+    }, () => FESTE_ZEIT_MS).schluesselOk).toBe(true);
+
+    const aufrufe = [];
+    const tr = erzeugeHttpTransport({
+      basisUrl: "https://generativelanguage.googleapis.com/v1beta",
+      protokoll: "gemini_generate",
+      fetchFn: async (_url, init) => {
+        aufrufe.push(JSON.parse(String(init.body)));
+        return geminiAntwort("ok", { promptTokenCount: 1, candidatesTokenCount: 1 });
+      },
+    });
+    await tr({ modell: "gemini-3.5-flash-lite", maxAusgabeTokens: 200, funktion: "F1", stufe: 1, schemaVersion: 1, paket: {}, schluessel: TEST_KEY });
+    await tr({ modell: "gemini-4-neon", maxAusgabeTokens: 200, funktion: "F18", stufe: 2, schemaVersion: 1, paket: {}, schluessel: TEST_KEY });
+    await tr({ modell: "gemini-4-carbon", maxAusgabeTokens: 200, funktion: "F18", stufe: 3, schemaVersion: 1, paket: {}, schluessel: TEST_KEY });
+    for (const b of aufrufe) expect(Object.hasOwn(b, "store")).toBe(false);
+    expect(Object.hasOwn(aufrufe[0].generationConfig, "thinkingConfig")).toBe(false);
+    expect(aufrufe[1].generationConfig.thinkingConfig).toEqual({ thinkingLevel: "low" });
+    expect(Object.hasOwn(aufrufe[2].generationConfig, "thinkingConfig")).toBe(false);
   });
 });

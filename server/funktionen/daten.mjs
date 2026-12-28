@@ -8284,9 +8284,78 @@ async function behandeln(req, context, ctx) {
         store, s, funktionsNr: "R4", art: "lesen", k: kH, wer, protokollFn: protokoll,
       });
       if (!tarifLH.ok) return tarifLH.response;
-      const eH = await hinweiseAusgeben({ store, sitzung: s, rumpf, jetzt: new Date() });
+      const jetztLH = new Date();
+      const eH = await hinweiseAusgeben({ store, sitzung: s, rumpf, jetzt: jetztLH });
+      let datenLH = eH.daten;
+      if (eH.status === 200 && process.env.CENTRIC_KI_MODUS === "an") {
+        const kiFn = rumpf.art === "briefing" ? "F4" : rumpf.art === "fruehwarnungen" ? "F11" : rumpf.art === "abschluss" ? "F12" : null;
+        const eintraegeLH = rumpf.art === "fruehwarnungen" ? eH.daten.ereignisse : eH.daten.punkte;
+        if (kiFn && Array.isArray(eintraegeLH) && eintraegeLH.length > 0) {
+          try {
+            const injLH = context && context.dispatcher
+              && typeof context.dispatcher.status === "function"
+              && typeof context.dispatcher.ausfuehren === "function"
+              ? context.dispatcher
+              : (await import("../lib/intelligence/hilfe/gateway.mjs")).laufenderKiDispatcher();
+            if (injLH && injLH.status()?.bereit === true) {
+              const gLH = await bestandLesenStreng(store, s.bestand);
+              const mLH = gLH && gLH.bestand ? eigenerMandant(gLH.bestand, s) : null;
+              const heuteLH = betriebstag(jetztLH);
+              const monatLH = heuteLH.slice(0, 7);
+              const [{ kiBuchungAuswerten }, { geminiKundenCreditStand }] = await Promise.all([
+                import("../lib/intelligence-buchung.mjs"),
+                import("../lib/intelligence/transport/gemini-status.mjs"),
+              ]);
+              const creditsBlockiert = (mandant) => {
+                const b = kiBuchungAuswerten(mandant, monatLH);
+                if (b.quelle === "keine") return false;
+                if (b.gesperrt) return true;
+                if (b.quelle === "preisgestaltung") return false;
+                const stand = geminiKundenCreditStand(b.standEingabe);
+                return !stand || stand.gesperrt === true;
+              };
+              if (mLH && !kiNotschalterGreift(s.bestand, mLH.id)
+                && kiBetriebsEntscheidung(mLH.einstellungen, kiFn) === "OK"
+                && !creditsBlockiert(mLH)) {
+                const [{ leitstandMitDispatcher }, { betriebSichtVoll }] = await Promise.all([
+                  import("../lib/intelligence/funktionen/leitstand-fakten.mjs"),
+                  import("../lib/sicht.mjs"),
+                ]);
+                const zrLH = kiFn === "F12"
+                  ? {
+                    von: `${eH.daten.ym}-01`,
+                    bis: new Date(Date.UTC(Number(eH.daten.ym.slice(0, 4)), Number(eH.daten.ym.slice(5, 7)), 0)).toISOString().slice(0, 10),
+                  }
+                  : { von: eH.daten.von, bis: eH.daten.bis };
+                const kiErgLH = await leitstandMitDispatcher({
+                  dispatcher: injLH,
+                  sitzung: s,
+                  funktion: kiFn,
+                  sicht: betriebSichtVoll(mLH, s),
+                  rohMandant: mLH,
+                  zeitraum: zrLH,
+                  heute: heuteLH,
+                });
+                const zf = kiErgLH && kiErgLH.zusammenfassung;
+                if (zf && zf.verfuegbar === true && zf.kennzeichnung
+                  && zf.kennzeichnung.kiGestuetzt === true
+                  && zf.kennzeichnung.entwurf === true
+                  && zf.kennzeichnung.veroeffentlicht === false) {
+                  const gNach = await bestandLesenStreng(store, s.bestand);
+                  const mNach = gNach && gNach.bestand ? eigenerMandant(gNach.bestand, s) : null;
+                  if (mNach && !kiNotschalterGreift(s.bestand, mNach.id)
+                    && kiBetriebsEntscheidung(mNach.einstellungen, kiFn) === "OK"
+                    && !creditsBlockiert(mNach)) {
+                    datenLH = { ...eH.daten, zusammenfassung: zf };
+                  }
+                }
+              }
+            }
+          } catch { /* Fail-closed: deterministisches Ergebnis ohne KI-Kennzeichnung bleibt erhalten. */ }
+        }
+      }
       await protokoll("lesen", kH, eH.ausgang, `Leitstand-Hinweise · Rolle ${s.rolle}`, wer);
-      return mitTarifHinweis(antwort(eH.daten, eH.status), tarifLH.erg);
+      return mitTarifHinweis(antwort(datenLH, eH.status), tarifLH.erg);
     }
 
     /* ------ Gespeicherte KI-Nachtlauf-Entwürfe (54-F12/F11/F4, ki:nacht:erg:*, nur lesen, fail-closed) ------

@@ -292,7 +292,7 @@ describe("PROD-01 §1: Router STARTSTUFE, Qualitäts-Routing (Neon/Carbon) & Kat
     });
     expect(bereit.eskalationsModell).toBe("gemini-4-carbon");
     expect(bereit.pruefpunkte.find((p) => p.id === "LIVE_SCHALTER")?.status).toBe("BLOCKED");
-    expect(bereit.pruefpunkte.find((p) => p.id === "ANWENDUNG_STORE_FALSE")?.status).toBe("PASS");
+    expect(bereit.pruefpunkte.find((p) => p.id === "ANWENDUNG_STORE_FALSE")?.status).toBe("NOT_APPLICABLE");
     expect(bereit.pruefpunkte.find((p) => p.id === "KLARNAMEN_GESPERRT")?.status).toBe("PASS");
   });
 });
@@ -474,7 +474,8 @@ describe("PROD-01 §3: 54-F13 LLM-Transport (W112-B gemini_generate, E-17-Gate, 
     expect(httpCalls).toHaveLength(1);
     expect(httpCalls[0].url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent");
     expect(httpCalls[0].headers["x-goog-api-key"]).toBe(TEST_KEY);
-    expect(httpCalls[0].body.store).toBe(false);
+    expect(Object.hasOwn(httpCalls[0].body, "store")).toBe(false);
+    expect(httpCalls[0].body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: "low" });
     const bodyStr = JSON.stringify(httpCalls[0].body);
     expect(bodyStr).not.toContain("Vorname");
     expect(bodyStr).not.toContain("Nachname");
@@ -621,7 +622,7 @@ describe("PROD-01 §4: 54-F18 Plan-Gutachten Synthese, Prüfbelege, EU-KI-VO & W
     expect(aufrufe[1].url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-4-carbon:generateContent");
     for (const a of aufrufe) {
       expect(a.headers["x-goog-api-key"]).toBe(TEST_KEY);
-      expect(a.body.store).toBe(false);
+      expect(Object.hasOwn(a.body, "store")).toBe(false);
       expect(JSON.stringify(a.body)).not.toMatch(/Vorname|Nachname/);
     }
     expect(res.zusammenfassung).toEqual({

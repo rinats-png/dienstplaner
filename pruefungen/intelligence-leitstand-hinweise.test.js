@@ -194,4 +194,97 @@ describe("Schalter und Weg POST /api/leitstand-hinweise (echter Handler)", () =>
     expect(await rufe("LT", { art: "fruehwarnungen", betrieb: 1 })).toMatchObject({ status: 422, code: "anfrage-ungueltig" });
     expect(await rufe("LT", { art: "prognose" })).toMatchObject({ status: 422, code: "anfrage-ungueltig" });
   });
+
+  it("verdrahtet F4/F11/F12 auf POST /api/leitstand-hinweise bei CENTRIC_KI_MODUS=an über context.dispatcher (fail-closed)", async () => {
+    an();
+    const vorherModus = process.env.CENTRIC_KI_MODUS;
+    const vorherNot = process.env.CENTRIC_KI_NOTSCHALTER;
+    const daten = (await import("../server/funktionen/daten.mjs")).default;
+    const g = baueLeerenBetrieb({ name: "T-KI", branche: "pflege", email: "ki@example.org", land: "HE", raum: "r" });
+    const m = betrieb({ bedarf: 1 });
+    const kiAm = "2026-12-01T08:00:00.000Z";
+    m.einstellungen = {
+      ...m.einstellungen,
+      kiSteuerung: {
+        betrieb: { an: true, am: kiAm, vonRolle: "leitung" },
+        betriebsratFrage: { antwort: "nein", am: kiAm, vonRolle: "leitung" },
+        funktionen: {
+          F4: { an: true, am: kiAm, vonRolle: "leitung" },
+          F11: { an: true, am: kiAm, vonRolle: "leitung" },
+          F12: { an: true, am: kiAm, vonRolle: "leitung" },
+        },
+      },
+    };
+    g.mandanten[0] = { ...m, personen: [...m.personen, ...stab(m.einheiten[0].id)] };
+    const s = await U.raum("wpi29-ki-wire", g);
+    const aufrufe = [];
+    const disp = {
+      status: () => ({ bereit: true }),
+      ausfuehren: async (e) => {
+        aufrufe.push(e.funktion);
+        const text = e.funktion === "F4"
+          ? "Zusammenfassung: 7 offene Lücken im Zeitraum."
+          : e.funktion === "F11"
+            ? "Zusammenfassung: 22 Unterdeckungen im Zeitraum."
+            : "Zusammenfassung: Hinweise zum Abschluss; Zuschlagszuordnung, Vormonatsabweichung und fehlende Zeiterfassung wurden nicht bewertet.";
+        return {
+          ok: true,
+          modus: "gemini_gateway",
+          ergebnis: {
+            status: "fertig",
+            ergebnis: { text },
+            kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
+          },
+        };
+      },
+    };
+    const postCtx = async (wer, rumpf, ctx) => {
+      const req = new Request("http://127.0.0.1:3000/api/leitstand-hinweise", {
+        method: "POST",
+        headers: {
+          host: "127.0.0.1:3000",
+          origin: "http://127.0.0.1:3000",
+          "x-forwarded-for": "10.83.99.1",
+          "content-type": "application/json",
+          authorization: `Bearer ${s.t[wer]}`,
+        },
+        body: JSON.stringify(rumpf),
+      });
+      const res = await daten(req, ctx);
+      return { status: res.status, ...(await res.json()) };
+    };
+    try {
+      // Ohne CENTRIC_KI_MODUS=an: deterministisch ohne zusammenfassung, 0 Dispatcher-Aufrufe
+      delete process.env.CENTRIC_KI_MODUS;
+      delete process.env.CENTRIC_KI_NOTSCHALTER;
+      const aus = await postCtx("LT", { art: "briefing" }, { dispatcher: disp });
+      expect(aus.status).toBe(200);
+      expect(aus.zusammenfassung).toBeUndefined();
+      expect(aufrufe).toHaveLength(0);
+
+      // Mit CENTRIC_KI_MODUS=an: F4, F11, F12 erhalten geprüfte KI-Zusammenfassung
+      process.env.CENTRIC_KI_MODUS = "an";
+      const rF4 = await postCtx("LT", { art: "briefing" }, { dispatcher: disp });
+      const rF11 = await postCtx("PL", { art: "fruehwarnungen" }, { dispatcher: disp });
+      const rF12 = await postCtx("LT", { art: "abschluss", ym: "2026-11" }, { dispatcher: disp });
+      for (const r of [rF4, rF11, rF12]) {
+        expect(r.status).toBe(200);
+        expect(r.zusammenfassung).toMatchObject({
+          verfuegbar: true,
+          kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
+        });
+      }
+      expect(aufrufe).toEqual(["F4", "F11", "F12"]);
+
+      // Mit Notschalter: deterministisch 200 ohne zusammenfassung, 0 weitere Aufrufe
+      process.env.CENTRIC_KI_NOTSCHALTER = "true";
+      const rNot = await postCtx("LT", { art: "briefing" }, { dispatcher: disp });
+      expect(rNot.status).toBe(200);
+      expect(rNot.zusammenfassung).toBeUndefined();
+      expect(aufrufe).toHaveLength(3);
+    } finally {
+      if (vorherModus === undefined) delete process.env.CENTRIC_KI_MODUS; else process.env.CENTRIC_KI_MODUS = vorherModus;
+      if (vorherNot === undefined) delete process.env.CENTRIC_KI_NOTSCHALTER; else process.env.CENTRIC_KI_NOTSCHALTER = vorherNot;
+    }
+  });
 });
