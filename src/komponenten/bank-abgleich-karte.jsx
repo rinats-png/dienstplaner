@@ -470,7 +470,7 @@ export function BankAbgleichKarte({
         </h3>
         <form className="c15-bank-form" onSubmit={vorschauLaufVorbereiten}>
           <div className="c15-bank-form-reihe">
-            <Field label="Abrechnungsmonat für Vorschau">
+            <Field label="Vorschaumonat">
               <Inp
                 type="month"
                 value={laufMonat}

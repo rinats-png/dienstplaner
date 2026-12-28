@@ -29,6 +29,7 @@ const ZENTRAL = ["altplan", "altplan-upload", "ausfallvorschlag", "branchenregel
   "import", "lagerwellen", "mitbestimmung", "nachrichtenwerkstatt", "personalansatz", "planaenderungen", "planvorschlag-erklaerung", "preisverwaltung", "qa-testausgang", "rabatte", "regel-erklaerer", "revierkontrolle", "schichtmodell-analyse", "supportzugriff", "tarifwechsel", "tourenplan", "vertretung", "wechselschicht", "zahlungsstatus"];
 /** Ohne Prüfung; je Eintrag der Grund. */
 const OFFEN = {
+  "bank-abgleich": "Nur-Betreiber-Bankabgleich (W11-UI / W-R14) mit unbedingter 2FA-Pflicht (zweifaktor === true), liest keinen Kunden-Sitzungsraum (sonst 401/403)",
   "betreiber-wr4-status": "Nur-Betreiber-Statusroute (WR-4, rein lesend) mit unbedingter 2FA-Pflicht (zweifaktor === true), liest keinen Kunden-Sitzungsraum (sonst 401/403)",
   grosskunden: "Betreiber-Großkundenverwaltung, liest keinen Kunden-Sitzungsraum (nur Betreiber, sonst 403)",
   "ki-loeschkontrolle": "Nur-Betreiber-Route mit unbedingter 2FA-Pflicht (zweifaktor === true), liest keinen Kunden-Sitzungsraum (sonst 401/403)",
