@@ -283,6 +283,7 @@ describe("Übermittlungsprüfung & Live-Anbieter klarnamenGate", () => {
       optionaleLogsAus: true,
       optionaleFristTage: 0,
       missbrauchsUeberwachungTage: 55,
+      missbrauchsUeberwachungZweck: GOOGLE_MISSBRAUCH_AUSNAHME.zweck,
     };
     expect(klarnamenUebermittlungPruefen({ politik: KN_POLITIK, ...gOk }))
       .toMatchObject({ ok: true, missbrauchsAusnahmeAktiv: true, missbrauchsUeberwachungTage: 55 });
@@ -308,6 +309,7 @@ describe("Übermittlungsprüfung & Live-Anbieter klarnamenGate", () => {
       { ...gOk, missbrauchsUeberwachungTage: 56 },
       { ...gOk, missbrauchsUeberwachungTage: -1 },
       { ...gOk, missbrauchsUeberwachungZweck: "training" },
+      { ...gOk, missbrauchsUeberwachungZweck: undefined },
     ];
     for (const bad of schlecht) {
       expect(klarnamenUebermittlungPruefen({ politik: KN_POLITIK, ...bad }).ok, JSON.stringify(bad)).toBe(false);

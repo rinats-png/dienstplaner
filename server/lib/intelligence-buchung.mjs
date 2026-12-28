@@ -38,6 +38,7 @@ const nameGueltig = (x) => typeof x === "string" && x.trim() !== "" && x.length 
 /** Zustimmung gültig: Name, echtes Kalenderdatum, nicht später als der Monat, für den sie gilt. */
 export const zustimmungGueltig = (z, monat) => istObjekt(z) && nameGueltig(z.von) && datumGueltig(z.datum) && z.datum.slice(0, 7) <= monat;
 
+export const KI_DATENSCHUTZ_HINWEIS_VERSION = "2026-12-28-gemini-v1";
 const KI_DS_VERSION = /^[A-Za-z0-9._-]+$/;
 const KI_DS_SCHLUESSEL = new Set(["version", "zugestimmt", "datum", "von"]);
 

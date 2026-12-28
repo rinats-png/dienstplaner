@@ -856,6 +856,9 @@ export function erzeugeKiLoeschkontrolle(o) {
         if (!hatOptFrist) {
           throw new LoeschkontrolleFehler("KI_LK_EINGABE", "55-Tage-Ausnahme erfordert optionaleFristTage von 0 bis 7.");
         }
+        if (eingabe.missbrauchsUeberwachungZweck !== MISSBRAUCHS_AUSNAHME_ZWECK) {
+          throw new LoeschkontrolleFehler("KI_LK_EINGABE", "55-Tage-Ausnahme erfordert expliziten missbrauchsUeberwachungZweck.");
+        }
       }
     }
     const ausnahmeFelder = {
@@ -863,8 +866,8 @@ export function erzeugeKiLoeschkontrolle(o) {
       ...(hatOptLogs ? { optionaleLogsAus: true } : {}),
       ...(hatOptFrist ? { optionaleFristTage: eingabe.optionaleFristTage } : {}),
       ...(hatMissbrauchTage ? { missbrauchsUeberwachungTage: eingabe.missbrauchsUeberwachungTage } : {}),
-      ...(hatMissbrauchZweck || (hatMissbrauchTage && eingabe.missbrauchsUeberwachungTage > MAX_LOESCHFRIST_TAGE)
-        ? { missbrauchsUeberwachungZweck: MISSBRAUCHS_AUSNAHME_ZWECK }
+      ...(hatMissbrauchZweck
+        ? { missbrauchsUeberwachungZweck: eingabe.missbrauchsUeberwachungZweck }
         : {}),
     };
     const missbrauchsAusnahmeAktiv = hatMissbrauchTage
@@ -875,6 +878,9 @@ export function erzeugeKiLoeschkontrolle(o) {
     }
     if (loeschStatus === "zdr_vertraglich" && fristTage !== 0) {
       throw new LoeschkontrolleFehler("KI_LK_EINGABE", "zdr_vertraglich erfordert fristTage: 0.");
+    }
+    if (loeschStatus === "zdr_vertraglich" && hatMissbrauchTage && eingabe.missbrauchsUeberwachungTage > 0) {
+      throw new LoeschkontrolleFehler("KI_LK_EINGABE", "zdr_vertraglich ist bei missbrauchsUeberwachungTage > 0 unzulässig.");
     }
     const nachweisRef = zeichenToken(eingabe.nachweisRef, NACHWEIS_REF_RE, "nachweisRef", { optional: true });
     let nachweisStatus = eingabe.nachweisStatus === undefined ? "ausstehend" : eingabe.nachweisStatus;
@@ -1370,7 +1376,7 @@ export function erzeugeKiLoeschkontrolle(o) {
           ...(missbrauchsAusnahmeAktiv ? { effektiverAblaufAm } : {}),
         };
       })
-      .sort((a, b) => (a.fristAblaufAm - b.fristAblaufAm) || a.id.localeCompare(b.id));
+      .sort((a, b) => ((a.effektiverAblaufAm ?? a.fristAblaufAm) - (b.effektiverAblaufAm ?? b.fristAblaufAm)) || a.id.localeCompare(b.id));
 
     const gefiltert = angereichert.filter((v) => {
       switch (filter) {

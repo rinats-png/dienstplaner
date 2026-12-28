@@ -771,6 +771,7 @@ describe("§ 1.3 Enge 55-Tage-Ausnahme Google-Missbrauchsüberwachung (Betreiber
     optionaleLogsAus: true,
     optionaleFristTage: 0,
     missbrauchsUeberwachungTage: 55,
+    missbrauchsUeberwachungZweck: MISSBRAUCHS_AUSNAHME_ZWECK,
     ...extra,
   });
 
@@ -784,6 +785,13 @@ describe("§ 1.3 Enge 55-Tage-Ausnahme Google-Missbrauchsüberwachung (Betreiber
     expect(v.missbrauchsUeberwachungZweck).toBe(MISSBRAUCHS_AUSNAHME_ZWECK);
     expect(istGoogleMissbrauchsAusnahmeAktiv(v)).toBe(true);
     expect(effektiverFristAblauf(v)).toBe(T0 + 55 * TAG_MS);
+
+    /* Sortierung nutzt effektiverAblaufAm statt fristAblaufAm (REV-930 P3-1) */
+    const sSort = setup();
+    const v55 = await sSort.dienst.erfasseUebermittlung(googleAusnahme({ id: "vorgang-55", vorgangsRef: "ref-sort-55", fristTage: 1 }));
+    const v7 = await sSort.dienst.erfasseUebermittlung(basisUebermittlung({ id: "vorgang-07", vorgangsRef: "ref-sort-07", fristTage: 7 }));
+    expect(v55.fristAblaufAm).toBeLessThan(v7.fristAblaufAm);
+    expect((await sSort.dienst.uebersicht()).vorgaenge.map((x) => x.id)).toEqual(["vorgang-07", "vorgang-55"]);
 
     /* Tag 6, Tag 7 und Tag 30: keine Fehl-Erinnerung und keine Fehl-Pause */
     for (const tag of [6, 7, 30]) {
@@ -824,6 +832,8 @@ describe("§ 1.3 Enge 55-Tage-Ausnahme Google-Missbrauchsüberwachung (Betreiber
       googleAusnahme({ missbrauchsUeberwachungTage: -1 }),
       googleAusnahme({ missbrauchsUeberwachungTage: 12.5 }),
       googleAusnahme({ missbrauchsUeberwachungZweck: "training" }),
+      googleAusnahme({ missbrauchsUeberwachungZweck: undefined }),
+      googleAusnahme({ loeschStatus: "zdr_vertraglich", fristTage: 0 }),
       basisUebermittlung({ optionaleLogsAus: false }),
       basisUebermittlung({ optionaleFristTage: 8 }),
     ];

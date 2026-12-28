@@ -27,7 +27,7 @@ const AUSSERHALB_SICHTFENSTER_TEXT = "Bei eingeschalteter Planwirkung ändert di
 const PLATZHALTER_TEXT = "Dieser Zugang ist ein gemeinsamer Code und nicht an eine Person gebunden. Entscheiden können nur "
   + "personengebundene Zugänge — bitte mit einem persönlichen Zugang anmelden (Einladung durch die Leitung).";
 import { neueRaumKennung, expliziteKennungFehler, demoKennungFehler } from "../lib/raumkennung.mjs";
-import { loeschbuchAn, raumFreigabe, bestandVorFreigabe, raumGesperrtAntwort } from "../lib/loeschbuch.mjs";
+import { loeschbuchAn, raumFreigabe, bestandVorFreigabe, raumGesperrtAntwort, sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { angewandtSeit, leseFolgeVon } from "../lib/anwendungsfolge.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, eigeneVermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
@@ -6765,10 +6765,20 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Für diesen Betrieb ist kein laufender Vertrag erfasst.", code: "KEIN_LAUFENDER_VERTRAG" }, 409);
         await preisCacheAusStoreLaden(store);
         let kundenOverrideS = null;
+        let ovFehlerS = false;
         try {
           const ovS = await kundenOverrideLesen(store, { raum: s.bestand, mandantId: betriebS, sitzung: { ...s, mandantId: betriebS } });
-          if (ovS.ok && ovS.vertrag && ovS.vertrag.aktuell) kundenOverrideS = ovS.vertrag.aktuell;
-        } catch { /* fail-closed */ }
+          if (ovS && ovS.ok === true) {
+            kundenOverrideS = ovS.vertrag && ovS.vertrag.aktuell ? ovS.vertrag.aktuell : null;
+          } else {
+            ovFehlerS = true;
+          }
+        } catch {
+          ovFehlerS = true;
+        }
+        if (ovFehlerS) {
+          return antwort({ fehler: "Die gespeicherten Preisvereinbarungen sind nicht lesbar. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
+        }
         const kontextS = { heute: heuteBerlin(), von: String(s.name || "Leitung").replace(/[<>]/g, "").slice(0, 200), tarifwechsel: tarifwechselAn(), kundenOverride: kundenOverrideS };
         const ansichtS = (m, kette) => ({ ...buchungsAngebot(m, kontextS),
           historie: kette.map(({ nr, art, am, zu, von, ab, preisAlt, preisNeu, kiDatenschutzZustimmung }) => ({
@@ -8364,9 +8374,20 @@ async function behandeln(req, context, ctx) {
                   && zf.kennzeichnung.kiGestuetzt === true
                   && zf.kennzeichnung.entwurf === true
                   && zf.kennzeichnung.veroeffentlicht === false) {
+                  const nachTorLH = await sitzungsRaumTor(store, s);
+                  if (nachTorLH) return nachTorLH;
                   const gNach = await bestandLesenStreng(store, s.bestand);
+                  const nachRolleLH = (s0.nurSicherung || s0.rolle === "betreiber" || s0.person === null || s0.person === undefined)
+                    ? s.rolle : wirksameRolle(s0, gNach && gNach.bestand);
+                  if (rollenSitzungOhneFaktor(s0, nachRolleLH)) {
+                    await sitzungBeenden(merkmalAus(req));
+                    return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+                  }
                   const mNach = gNach && gNach.bestand ? eigenerMandant(gNach.bestand, s) : null;
-                  if (mNach && !kiNotschalterGreift(s.bestand, mNach.id)
+                  if (process.env.CENTRIC_KI_MODUS === "an"
+                    && injLH.status()?.bereit === true
+                    && ["leitung", "planer"].includes(nachRolleLH)
+                    && mNach && !kiNotschalterGreift(s.bestand, mNach.id)
                     && kiBetriebsEntscheidung(mNach.einstellungen, kiFn) === "OK"
                     && !creditsBlockiert(mNach)) {
                     datenLH = { ...eH.daten, zusammenfassung: zf };

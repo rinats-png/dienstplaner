@@ -31,7 +31,7 @@ const ERGEBNISSE = path.join(HIER, "ergebnisse", "axe");
 const AUSNAHMEN = ausnahmenLaden();
 const SCROLL_AUSNAHMEN = scrollAusnahmenLaden();
 const PFLICHT = ["impressum.html", "datenschutz.html", "agb.html", "barrierefreiheit.html"];
-const ERLAUBTE_EXTERNE_HOSTS = new Set(["app.centric-dienstplanung.de", "centric-dienstplanung.de"]);
+const ERLAUBTE_EXTERNE_HOSTS = new Set(["app.centric-dienstplanung.de", "centric-dienstplanung.de", "business.safety.google"]);
 
 /* Die Seitenliste ist fest (17 Seiten: 15 des Kandidaten, die Beispielseite demo.html und die Bestätigungsseite danke.html, Crystal 1.5). Kommt eine Seite dazu oder fällt eine weg, schlägt "Dateiliste" fehl
    und die Liste wird bewusst angepasst; so braucht das Laden der Spec keinen Bau (Playwright lädt sie in jedem Prozess). */
@@ -200,7 +200,7 @@ test.describe("Website-Prüfsatz: Links, Pflichtseiten, Preise", () => {
       }
     }
     expect(probleme).toEqual([]);
-    expect([...extern].sort(), "externe Linkziele (nur Navigation, nie abgerufen)").toEqual(["app.centric-dienstplanung.de"]);
+    expect([...extern].sort(), "externe Linkziele (nur Navigation, nie abgerufen)").toEqual(["app.centric-dienstplanung.de", "business.safety.google"]);
   });
 
   test("Pflichtseiten (Impressum, Datenschutz, AGB, Barrierefreiheit) vorhanden und in jedem Footer verlinkt", () => {

@@ -179,7 +179,7 @@ export function klarnamenLiveGate(konfig) {
           && zeroTraining
           && optLogsAus === true
           && typeof optFrist === "number" && Number.isInteger(optFrist) && optFrist >= 0 && optFrist <= 7
-          && zweckOk;
+          && zweck === MISSBRAUCHS_AUSNAHME_ZWECK;
         missbrauchOk = missbrauchsAusnahmeAktiv;
       }
     }

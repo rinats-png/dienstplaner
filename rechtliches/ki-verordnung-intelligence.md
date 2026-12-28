@@ -90,6 +90,6 @@ Unabhängig von der KI-Verordnung gelten **Verordnung (EU) 2016/679 (DSGVO)** (`
 - **`CENTRIC_KI_AVV_DATUM`:** nicht befüllt (kein angenommenes CDPA-Datum dokumentiert).
 - **Transfer Impact Assessment (TIA) & Unterauftragsverarbeiter-Prüfprotokoll:** durch den Betreiber noch zu erstellen und abzuzeichnen (inkl. Abgleich `business.safety.google/services/`, `business.safety.google/subprocessors/` und `cloud.google.com/terms/subprocessors`).
 - **AI-Studio-Logging-Nachweis (`AI_STUDIO_LOGGING_AUS`) & synthetischer Live-Test:** offline `NOT_RUN`.
-- **W-KI-01A (`store: false` entfernen) & BE-10A (F9-Rollen in `positivliste.mjs`):** auf Basis `48d3de3cd` noch nicht abgeschlossen.
+- **W-KI-01A (`store: false` entfernt) & BE-10A (F9-Rollen in `positivliste.mjs` auf `leitung`/`planer` beschränkt):** im Code umgesetzt (Live-Anbindung bleibt bis zum Abschluss der operativen Freigaben geschlossen).
 - **Fairness-/Diskriminierungsprüfung & konsolidierter EUR-Lex-Volltextabgleich (VO 2024/1689 + VO 2026/1744):** intern durch den Betreiber nachzuhalten.
 - **Hinweis zur früheren Zielvorgabe (Stand 2026-12-22):** Die damalige pauschale Formulierung „max. 7 Tage anbieterseitige Speicherfrist“ ist durch die **Betreiberentscheidung vom 28.12.2026** für die Gemini Developer API ausdrücklich ersetzt: **55 Tage Missbrauchsüberwachung** (kein ZDR), **optionale Entwickler-Logs AUS / 7 Tage**; eigene CENTRIC-Fristen (insb. F7B max. 7 Tage) bleiben unberührt.

@@ -91,7 +91,7 @@ const offen = () => { process.env.CENTRIC_VERTRAGSDATEN = "true"; process.env.CE
 const holen = (t) => anfrage("/api/selbstbuchung", { methode: "GET", token: t });
 const senden = (t, rumpf) => anfrage("/api/selbstbuchung", { token: t, rumpf });
 const option = (r, bereich, zu) => r.optionen.find((o) => o.bereich === bereich && o.zu === zu);
-const KI_DS_OK = Object.freeze({ version: "2026-12-28-v1", zugestimmt: true });
+const KI_DS_OK = Object.freeze({ version: "2026-12-28-gemini-v1", zugestimmt: true });
 const buchen = async (t, bereich, zu, extra = {}) => {
   const o = option(await holen(t), bereich, zu);
   const ki = bereich === "intelligence" && zu !== null ? { kiDatenschutzZustimmung: KI_DS_OK } : {};
@@ -302,14 +302,15 @@ describe("Selbstbuchung", () => {
       undefined,
       null,
       "true",
-      { version: "2026-12-28-v1", zugestimmt: false },
-      { version: "2026-12-28-v1", zugestimmt: "true" },
+      { version: "2026-12-28-v1", zugestimmt: true },
+      { version: "2026-12-28-gemini-v1", zugestimmt: false },
+      { version: "2026-12-28-gemini-v1", zugestimmt: "true" },
       { version: "", zugestimmt: true },
       { version: "bad version!", zugestimmt: true },
-      { version: "2026-12-28-v1", zugestimmt: true, datum: "2027-02-30" },
-      { version: "2026-12-28-v1", zugestimmt: true, datum: "2026-12-13" },
-      { version: "2026-12-28-v1", zugestimmt: true, von: "<script>" },
-      { version: "2026-12-28-v1", zugestimmt: true, extra: 1 },
+      { version: "2026-12-28-gemini-v1", zugestimmt: true, datum: "2027-02-30" },
+      { version: "2026-12-28-gemini-v1", zugestimmt: true, datum: "2026-12-13" },
+      { version: "2026-12-28-gemini-v1", zugestimmt: true, von: "<script>" },
+      { version: "2026-12-28-gemini-v1", zugestimmt: true, extra: 1 },
     ];
     for (const wert of unzulaessig) {
       const res = await senden(t, {
@@ -332,13 +333,13 @@ describe("Selbstbuchung", () => {
     expect(ok.status, ok.roh).toBe(200);
     expect(ok.aktivAb).toBe("2027-01-01");
     expect(ok.historie[0].kiDatenschutzZustimmung).toEqual({
-      version: "2026-12-28-v1",
+      version: "2026-12-28-gemini-v1",
       zugestimmt: true,
       datum: "2026-12-12",
       von: "Lena Leitung",
     });
     expect((await gespeichert("sb-kids")).preisgestaltung.intelligence.kiDatenschutzZustimmung).toEqual({
-      version: "2026-12-28-v1",
+      version: "2026-12-28-gemini-v1",
       zugestimmt: true,
       datum: "2026-12-12",
       von: "Lena Leitung",
@@ -356,8 +357,12 @@ describe("Selbstbuchung", () => {
     expect(IB.intelligenceBuchungFehler({ tarif: "intelligence", ab: "2027-01", zustimmung: { von: "Lena Leitung", datum: "2026-12-12" } }, AKTUELLE_PREISVERSION)).toBeNull();
     expect(IB.intelligenceBuchungFehler({
       tarif: "intelligence", ab: "2027-01", zustimmung: { von: "Lena Leitung", datum: "2026-12-12" },
-      kiDatenschutzZustimmung: { version: "2026-12-28-v1", zugestimmt: false, datum: "2026-12-12", von: "Lena Leitung" },
+      kiDatenschutzZustimmung: { version: "2026-12-28-gemini-v1", zugestimmt: false, datum: "2026-12-12", von: "Lena Leitung" },
     }, AKTUELLE_PREISVERSION)).toMatch(/KI-Datenschutz/);
+    // Historische Version bleibt bei Althistorie gültig, Parität Server/Client
+    expect(IB.kiDatenschutzZustimmungGueltig({ version: "2026-12-28-v1", zugestimmt: true, datum: "2026-12-12", von: "Lena Leitung" }, "2026-12")).toBe(true);
+    const { KI_DATENSCHUTZ_HINWEIS_VERSION: CLIENT_KI_DS_VERSION } = await import("../src/lib/ki-datenschutz-hinweis.js");
+    expect(SB.KI_DATENSCHUTZ_HINWEIS_VERSION).toBe(CLIENT_KI_DS_VERSION);
   });
 
   it("W-KI-06: Nachbuchungen (25/49/89/159 €), Erhalt bei Tarifwechsel, Reset beim Monatswechsel und Abrechnungsparität", async () => {
@@ -385,7 +390,7 @@ describe("Selbstbuchung", () => {
     const rWechsel = await buchen(t1, "intelligence", "plus");
     expect(rWechsel.status, rWechsel.roh).toBe(200);
     const mJan = await gespeichert("sb-nach");
-    expect(mJan.preisgestaltung.intelligence.frueher[0].kiDatenschutzZustimmung.version).toBe("2026-12-28-v1");
+    expect(mJan.preisgestaltung.intelligence.frueher[0].kiDatenschutzZustimmung.version).toBe("2026-12-28-gemini-v1");
     expect(IB.intelligenceImMonat(AKTUELLE_PREISVERSION, mJan, "2027-01")).toMatchObject({
       tarif: "intelligence", creditsGesamt: 2500, zusatzCredits: 500, nachbuchungEinheiten: 1000, budgetMikroEuro: 20_000_000,
     });

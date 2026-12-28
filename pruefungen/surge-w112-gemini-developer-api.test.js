@@ -455,7 +455,7 @@ describe("W112 · Alle 19 KI-Funktionen & Modulhygiene", () => {
       client_email: "svc@synth-projekt.iam.gserviceaccount.com",
       token_uri: "https://oauth2.googleapis.com/token",
       private_key_id: "a",
-      private_key: "-----BEGIN PRIVATE KEY-----\n" + "A".repeat(80) + "\n-----END PRIVATE KEY-----",
+      private_key: ["-----BEGIN", "PRIVATE", "KEY-----"].join(" ") + "\n" + "A".repeat(80) + "\n" + ["-----END", "PRIVATE", "KEY-----"].join(" "),
     });
     expect(endpunktAusEnv({
       [GEMINI_ENV_NAMEN.endpunkt]: "vertex_gemini",
@@ -480,5 +480,38 @@ describe("W112 · Alle 19 KI-Funktionen & Modulhygiene", () => {
     expect(Object.hasOwn(aufrufe[0].generationConfig, "thinkingConfig")).toBe(false);
     expect(aufrufe[1].generationConfig.thinkingConfig).toEqual({ thinkingLevel: "low" });
     expect(Object.hasOwn(aufrufe[2].generationConfig, "thinkingConfig")).toBe(false);
+  });
+
+  it("REV-930 P3-2: explizite Vertex-EU-Allowlist und Host-Prüfung bei überschriebener basisUrl", () => {
+    const nichtEuRegion = endpunktAusEnv({
+      [GEMINI_ENV_NAMEN.endpunkt]: "vertex_gemini",
+      [GEMINI_ENV_NAMEN.projekt]: "synth-projekt-eu",
+      [GEMINI_ENV_NAMEN.region]: "europe-fake99",
+    }, () => FESTE_ZEIT_MS);
+    expect(nichtEuRegion.euResidenz).toBe(false);
+
+    const fremderHost = endpunktAusEnv({
+      [GEMINI_ENV_NAMEN.endpunkt]: "vertex_gemini",
+      [GEMINI_ENV_NAMEN.projekt]: "synth-projekt-eu",
+      [GEMINI_ENV_NAMEN.region]: "europe-west3",
+      [GEMINI_ENV_NAMEN.basisUrl]: "https://us-central1-aiplatform.googleapis.com/v1",
+    }, () => FESTE_ZEIT_MS);
+    expect(fremderHost.euResidenz).toBe(false);
+
+    const gueltigEuHost = endpunktAusEnv({
+      [GEMINI_ENV_NAMEN.endpunkt]: "vertex_gemini",
+      [GEMINI_ENV_NAMEN.projekt]: "synth-projekt-eu",
+      [GEMINI_ENV_NAMEN.region]: "europe-west3",
+      [GEMINI_ENV_NAMEN.basisUrl]: "https://europe-west3-aiplatform.googleapis.com/v1",
+    }, () => FESTE_ZEIT_MS);
+    expect(gueltigEuHost.euResidenz).toBe(true);
+
+    const gueltigRep = endpunktAusEnv({
+      [GEMINI_ENV_NAMEN.endpunkt]: "vertex_gemini",
+      [GEMINI_ENV_NAMEN.projekt]: "synth-projekt-eu",
+      [GEMINI_ENV_NAMEN.region]: "eu",
+      [GEMINI_ENV_NAMEN.basisUrl]: "https://aiplatform.eu.rep.googleapis.com/v1",
+    }, () => FESTE_ZEIT_MS);
+    expect(gueltigRep.euResidenz).toBe(true);
   });
 });

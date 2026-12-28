@@ -45,6 +45,30 @@ export const GEMINI_SCHLUESSEL_STATUS = Object.freeze([
 
 const STANDARD_VERTEX_BASIS = "https://europe-west3-aiplatform.googleapis.com/v1";
 const STANDARD_DEV_BASIS = "https://generativelanguage.googleapis.com/v1beta";
+const VERTEX_EU_REGIONEN = new Set([
+  "eu",
+  "europe-west1",
+  "europe-west2",
+  "europe-west3",
+  "europe-west4",
+  "europe-west6",
+  "europe-west8",
+  "europe-west9",
+  "europe-west10",
+  "europe-west12",
+  "europe-north1",
+  "europe-central2",
+  "europe-southwest1",
+]);
+const VERTEX_EU_HOST_RE = /^(aiplatform\.eu\.rep\.googleapis\.com|europe-[a-z0-9-]+-aiplatform\.googleapis\.com)$/;
+function istVertexEuBasisUrl(urlOk, basisUrl) {
+  if (!urlOk) return false;
+  try {
+    return VERTEX_EU_HOST_RE.test(new URL(basisUrl).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
 const VERTEX_OAUTH_TOKEN_URI = ["https://oauth2", "googleapis.com"].join(".") + "/token";
 const SA_EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 const SA_KEY_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -301,7 +325,7 @@ export function endpunktAusEnv(env, jetzt = Date.now) {
   let jetztMs;
   try { jetztMs = typeof jetzt === "function" ? jetzt() : undefined; } catch { jetztMs = undefined; }
   const avvOk = avvDatumGueltig(avvDatum, jetztMs);
-  const euResidenz = protokoll === "vertex_gemini" && (region === "eu" || region.startsWith("europe-"));
+  const euResidenz = protokoll === "vertex_gemini" && VERTEX_EU_REGIONEN.has(region) && istVertexEuBasisUrl(urlOk, basisUrl);
   const globalFreigabe = protokoll === "gemini_generate" && eigen(env, GEMINI_ENV_NAMEN.globalFreigabe) === "ja";
   const datenschutzModus = euResidenz ? "eu_datenresidenz" : (globalFreigabe ? "global_pseudonymisiert" : "gesperrt");
   return {

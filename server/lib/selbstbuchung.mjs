@@ -20,7 +20,8 @@ import { preisversion, preisversionImMonat, tarifImMonat, tarifVon, tarifWechsel
 import { PAKET_ANZEIGENAMEN } from "./tarifempfehlung.mjs";
 import { effektiverPreisAufloesen } from "./preisverwaltung.mjs";
 import { abrechnungsStichtag, personAktivAm, planerEingabenFuerTarif } from "./planer-zaehlung.mjs";
-import { intelligenceBuchung, intelligenceImMonat, intelligenceRechnungsEingaben, intelligenceBuchungFehler, zustimmungGueltig, kiDatenschutzZustimmungGueltig } from "./intelligence-buchung.mjs";
+import { intelligenceBuchung, intelligenceImMonat, intelligenceRechnungsEingaben, intelligenceBuchungFehler, zustimmungGueltig, kiDatenschutzZustimmungGueltig, KI_DATENSCHUTZ_HINWEIS_VERSION } from "./intelligence-buchung.mjs";
+export { KI_DATENSCHUTZ_HINWEIS_VERSION };
 import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, istPaketAlias, kanonischesPaket, paketBekannt, paketBuchbar, pilotImZeitraum, abrechnungsGrund,
   zustimmungenBereinigen, grundlageBereinigen, paketKuendigung } from "./paketstand.mjs";
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
@@ -70,6 +71,9 @@ export function normalisiereKiDatenschutzZustimmung(eingabe, { heute, von }) {
   const version = typeof eingabe.version === "string" ? eingabe.version.trim() : "";
   if (!version || version.length > 64 || !KI_DS_VERSION_RE.test(version)) {
     return { ok: false, grund: "Die Version des KI-Datenschutzhinweises fehlt oder ist ungültig." };
+  }
+  if (version !== KI_DATENSCHUTZ_HINWEIS_VERSION) {
+    return { ok: false, grund: `Der KI-Datenschutzhinweis ist nicht aktuell (erwartet Version ${KI_DATENSCHUTZ_HINWEIS_VERSION}).` };
   }
   if (eingabe.datum !== undefined && (!datumGueltig(eingabe.datum) || eingabe.datum > heute)) {
     return { ok: false, grund: "Das Datum der KI-Datenschutz-Zustimmung ist ungültig oder liegt in der Zukunft." };
@@ -284,8 +288,8 @@ export function buchungRechnen(m, auftrag, k) {
       if (!intelligenceImMonat(AKTUELLE_PREISVERSION, m, jetzt)) return nein("KEIN_TARIF", "Zusatzcredits gibt es nur mit einem laufenden Intelligence-Tarif.");
       if (kiDatenschutzZustimmung !== undefined) {
         const pr = normalisiereKiDatenschutzZustimmung(kiDatenschutzZustimmung, { heute, von });
-        if (!pr.ok) return nein("KI_DATENSCHUTZ_ZUSTIMMUNG_FEHLT", pr.grund);
-        kiDsNorm = pr.wert;
+        if (!pr.ok) return nein("KI_DATENSCHUTZ_ZUSTIMMUNG_FEHLT", /** @type {{ ok: false, grund: string }} */ (pr).grund);
+        kiDsNorm = /** @type {{ ok: true, wert: any }} */ (pr).wert;
       }
       const zpId = v.creditZusatzpaket ? (v.creditZusatzpaket.id || "zusatz_500") : null;
       if (zu === undefined || zu === null || zu === zpId) {
@@ -323,8 +327,8 @@ export function buchungRechnen(m, auftrag, k) {
         return sonderNein("Herabstufung oder Kündigung während der Jahresvorauszahlung bearbeitet der Betreiber.");
       if (zu !== null && (kiDatenschutzZustimmung !== undefined || kiDatenschutzZustimmungPflicht === true)) {
         const pr = normalisiereKiDatenschutzZustimmung(kiDatenschutzZustimmung, { heute, von });
-        if (!pr.ok) return nein("KI_DATENSCHUTZ_ZUSTIMMUNG_FEHLT", pr.grund);
-        kiDsNorm = pr.wert;
+        if (!pr.ok) return nein("KI_DATENSCHUTZ_ZUSTIMMUNG_FEHLT", /** @type {{ ok: false, grund: string }} */ (pr).grund);
+        kiDsNorm = /** @type {{ ok: true, wert: any }} */ (pr).wert;
       }
       if (zu === null) neu = { ...b, bis: jetzt };
       else {

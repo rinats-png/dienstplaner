@@ -21,7 +21,13 @@ const BUDGET_HARTE_GRENZE_MIKRO = 1_200_000; // 1.20 EUR
 const EU_FAKTOR_KONSERVATIV = 1.10;
 const GLOBAL_FAKTOR = 1.0;
 const EURO_JE_USD = 1.0;
-const LEDGER_PFAD = "/home/p15/.local/share/centric-vertraulich/antigravity/PROTOKOLLE/W-KI-GEMINI-VERBRAUCH-2026-12-28.jsonl";
+const LEDGER_STANDARD_PFAD = "/home/p15/.local/share/centric-vertraulich/antigravity/PROTOKOLLE/W-KI-GEMINI-VERBRAUCH-2026-12-28.jsonl";
+function ledgerPfadErmitteln(argv = process.argv.slice(2), env = process.env) {
+  const idx = argv.indexOf("--ledger");
+  if (idx >= 0 && typeof argv[idx + 1] === "string" && argv[idx + 1].trim()) return argv[idx + 1].trim();
+  if (typeof env.CENTRIC_KI_LEDGER_PFAD === "string" && env.CENTRIC_KI_LEDGER_PFAD.trim()) return env.CENTRIC_KI_LEDGER_PFAD.trim();
+  return LEDGER_STANDARD_PFAD;
+}
 
 const STABILITAETS_IDS = new Set(["S07_HOMONYMS", "S08_SIMILAR_SPELLINGS", "S16_REST_11H", "S22_COMPLEX_CONFLICT"]);
 const NEON_IDS = new Set(["S07_HOMONYMS", "S12_MULTITENANT_SITE", "S16_REST_11H", "S22_COMPLEX_CONFLICT"]);
@@ -374,6 +380,25 @@ function bewerteAntwort(job, szenario, gt, resp) {
   const normZuordnungen = [];
   const sigParts = [];
 
+  if (job.variante !== "A" && typeof parsed.text === "string" && parsed.text.length > 0) {
+    // Prüfe ob der Erklärtext einen erfundenen Alias enthält (einmal je Antwort, nicht je Zuordnung)
+    const matches = parsed.text.match(/\bP_[BCDFGHJKLMNPQRSTVWXZ]{8}\b/g) || [];
+    for (const tok of matches) {
+      if (!Object.hasOwn(aliasZuId, tok)) {
+        m.hallucinations += 1;
+        m.wrongReverseMapping += 1;
+        m.fehlerDetail.push(`TEXT_UNKNOWN_ALIAS:${tok}`);
+      }
+    }
+    // Prüfe, ob ein Klarname aus dem Korpus unerlaubt im rohen Modelltext auftauchte (nur in B/C)
+    for (const p of szenario.personen) {
+      if (p.klarname.length >= 6 && parsed.text.includes(p.klarname)) {
+        m.wrongReverseMapping += 1;
+        m.fehlerDetail.push(`RAW_NAME_LEAK:${p.id}`);
+      }
+    }
+  }
+
   for (const z of parsed.zuordnungen) {
     if (!z || typeof z !== "object") {
       m.incompleteAnswers += 1;
@@ -415,22 +440,6 @@ function bewerteAntwort(job, szenario, gt, resp) {
         m.wrongReverseMapping += 1;
         m.fehlerDetail.push(`BROKEN_REVERSE_MAP:${pAlias}`);
         continue;
-      }
-      // Prüfe ob der Erklärtext einen erfundenen Alias enthält
-      const matches = (parsed.text || "").match(/\bP_[BCDFGHJKLMNPQRSTVWXZ]{8}\b/g) || [];
-      for (const tok of matches) {
-        if (!Object.hasOwn(aliasZuId, tok)) {
-          m.hallucinations += 1;
-          m.wrongReverseMapping += 1;
-          m.fehlerDetail.push(`TEXT_UNKNOWN_ALIAS:${tok}`);
-        }
-      }
-      // Prüfe, ob ein Klarname aus dem Korpus unerlaubt im rohen Modelltext auftauchte (nur in B/C)
-      for (const p of szenario.personen) {
-        if (p.klarname.length >= 6 && parsed.text.includes(p.klarname)) {
-          m.wrongReverseMapping += 1;
-          m.fehlerDetail.push(`RAW_NAME_LEAK:${p.id}`);
-        }
       }
     }
 
@@ -657,8 +666,9 @@ function main() {
     }
 
     if (!skipLedger && ledgerLines.length > 0 && existsSync(join(outDir))) {
-      appendFileSync(LEDGER_PFAD, `${ledgerLines.join("\n")}\n`, { mode: 0o600 });
-      chmodSync(LEDGER_PFAD, 0o600);
+      const ledgerPfad = ledgerPfadErmitteln();
+      appendFileSync(ledgerPfad, `${ledgerLines.join("\n")}\n`, { mode: 0o600 });
+      chmodSync(ledgerPfad, 0o600);
     }
 
     const gesamt = aggregiereGruppe(details);

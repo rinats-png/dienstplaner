@@ -283,6 +283,9 @@ const normalisiereKiHinweis = (h) => {
     verarbeitung: q.verarbeitung || [q.pseudonymizationDefault === true ? "Pseudonymisierung als Standard (keine Klarnamen im Standardpfad)." : "", verboten.trim()].filter(Boolean).join(" "),
     aufsicht: q.aufsicht || q.humanOversight || "",
     avvStatus: q.avvStatus || "",
+    devToolsSeparation: q.devToolsSeparation || "",
+    zustimmungText: q.zustimmungText || "",
+    links: q.links && typeof q.links === "object" ? q.links : null,
   };
 };
 export const KI_DATENSCHUTZ_HINWEIS_FALLBACK = Object.freeze(normalisiereKiHinweis(KI_DATENSCHUTZ_HINWEIS));
@@ -413,7 +416,7 @@ export function SelbstbuchungKarte({
             Abrechnungsbeginn: {wahl.ab} · Technische Aktivierung: {wahl.aktivAb || (wahl.bereich === "credits" ? stand.heute || stand.monat : `${wahl.ab}-01`)} · Zahlung per Rechnung/Überweisung bzw. nach gesonderter Freigabe per SEPA-Lastschrift (keine automatische Abbuchung).
           </div>
           {wahlKiPflicht && (
-            <section aria-label={kiHinweis.titel || "KI-Datenschutzhinweis"} data-ki-datenschutz-hinweis="" style={{ display: "grid", gap: 6, padding: 12, borderRadius: "var(--v4-r-sm)", background: "var(--v4-flaeche-still)", border: "1px solid var(--v4-line-soft)", fontSize: 13, lineHeight: 1.5, overflowWrap: "anywhere" }}>
+            <section aria-label={kiHinweis.titel || "KI-Datenschutzhinweis"} data-ki-datenschutz-hinweis="" style={{ display: "grid", gap: 6, padding: 12, borderRadius: "var(--v4-r-klein)", background: "var(--v4-flaeche-still)", border: "1px solid var(--v4-line-soft)", fontSize: 13, lineHeight: 1.5, overflowWrap: "anywhere" }}>
               <strong>{kiHinweis.titel} (Version {kiVersion})</strong>
               <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 4 }}>
                 {kiHinweis.anbieter ? <li><strong>Anbieter / Auftragsverarbeiter:</strong> {kiHinweis.anbieter}</li> : null}
@@ -422,8 +425,15 @@ export function SelbstbuchungKarte({
                 {kiHinweis.residenz ? <li><strong>Datenresidenz & Drittlandtransfer:</strong> {kiHinweis.residenz}</li> : null}
                 {kiHinweis.verarbeitung ? <li><strong>Datenumfang & Pseudonymisierung:</strong> {kiHinweis.verarbeitung}</li> : null}
                 {kiHinweis.aufsicht ? <li><strong>Menschliche Aufsicht:</strong> {kiHinweis.aufsicht}</li> : null}
+                {kiHinweis.devToolsSeparation ? <li><strong>Entwicklungswerkzeuge:</strong> {kiHinweis.devToolsSeparation}</li> : null}
                 {kiHinweis.avvStatus ? <li><strong>AVV-Status:</strong> {kiHinweis.avvStatus}</li> : null}
               </ul>
+              {kiHinweis.links && (kiHinweis.links.datenschutz || kiHinweis.links.sicherheitAv) ? (
+                <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 12.5, color: C.dim }}>
+                  {kiHinweis.links.datenschutz ? <a href={kiHinweis.links.datenschutz} style={{ color: "inherit", textDecoration: "underline" }}>Datenschutzerklärung (KI)</a> : null}
+                  {kiHinweis.links.sicherheitAv ? <a href={kiHinweis.links.sicherheitAv} style={{ color: "inherit", textDecoration: "underline" }}>Sicherheit & AV</a> : null}
+                </div>
+              ) : null}
             </section>
           )}
           <label style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer" }}>
@@ -432,7 +442,7 @@ export function SelbstbuchungKarte({
           {wahlKiPflicht && (
             <label style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer" }}>
               <input type="checkbox" data-ki-datenschutz-checkbox="" checked={kiDatenschutzZugestimmt} onChange={(e) => setKiDatenschutzZugestimmt(e.target.checked)} />
-              <span>Ich habe den KI-Datenschutzhinweis (Version {kiVersion}: Google Gemini Developer API Paid Services, 55-Tage-Missbrauchsprüfung, kein ZDR-/EU-Only-Versprechen, internationaler Drittlandtransfer) gelesen und bestätige ihn ausdrücklich.</span></label>
+              <span>{kiHinweis.zustimmungText || `Ich habe den KI-Datenschutzhinweis (Version ${kiVersion}: Google Gemini Developer API Paid Services, 55-Tage-Missbrauchsprüfung, kein ZDR-/EU-Only-Versprechen, internationaler Drittlandtransfer) gelesen und bestätige ihn ausdrücklich.`}</span></label>
           )}
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
             <Btn kind="quiet" onClick={() => waehlen(null)}>Abbrechen</Btn>

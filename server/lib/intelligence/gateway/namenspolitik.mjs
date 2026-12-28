@@ -192,6 +192,9 @@ export function klarnamenUebermittlungPruefen(eingabe) {
       if (eingabe.optionaleFristTage === undefined) {
         return Object.freeze({ ok: false, grund: "loeschfrist_ueberschritten" });
       }
+      if (eingabe.missbrauchsUeberwachungZweck !== GOOGLE_MISSBRAUCH_AUSNAHME.zweck) {
+        return Object.freeze({ ok: false, grund: "missbrauchsausnahme_nicht_erlaubt" });
+      }
       return Object.freeze({
         ok: true,
         grund: null,
