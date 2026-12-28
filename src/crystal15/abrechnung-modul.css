@@ -297,6 +297,7 @@
   color: var(--v4-danger);
   font-size: 13px;
   line-height: 1.45;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 

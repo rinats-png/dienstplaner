@@ -2345,7 +2345,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           return { ok: false, status: 422, code: "MAHNSTUFE_UNGUELTIG", fehler: "Unbekannte Mahnstufe (erlaubt: 1, 2, 3)." };
         }
         const bereinigteEreignisId = typeof daten.ereignisId === "string"
-          ? daten.ereignisId.replace(/[\u0000-\u001f\u007f]+/g, "").trim().slice(0, 120)
+          ? daten.ereignisId.replace(/\p{Cc}+/gu, "").trim().slice(0, 120)
           : "";
         const ereignisId = bereinigteEreignisId || (vorgangId || neueId("mhe"));
         if (zuErg.zustand.ereignisIds.includes(ereignisId)) {

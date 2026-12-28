@@ -423,7 +423,7 @@ async function zustandRuecksprungErheben({ nurLesen = false, env = process.env }
   const kopie = path.join(path.dirname(datei), LETZTE_KOPIE);
   /* Beglaubigung der Kopien (sicherungsstatus.mjs): in der Auslieferung zählt nur eine Kopie, deren Prüfsumme der Host gesiegelt
      hat — sonst ersetzte eine ältere, gültig gesiegelte Kopie die neue und verdeckte einen Rücksprung. */
-  const beglaubigung = await kopienPruefen(kopie, Object.values(BUECHER), { env });
+  const beglaubigung = await kopienPruefen(kopie, [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER)], { env });
   if (beglaubigung.fehler) return { fehlend: 0, buecher: [], fehler: beglaubigung.fehler };
   let fehlend = 0, kopien = 0;
   /** @type {string[]} */ const buecher = [];

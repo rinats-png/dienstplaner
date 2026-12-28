@@ -200,14 +200,19 @@ zusatz_ruecksprung_pruefen() {
       ZUSATZ_FEHLEND=$((ZUSATZ_FEHLEND + 1))
       continue
     fi
-    if ! python3 -I -c 'import sys; a=open(sys.argv[1],"rb").read(); b=open(sys.argv[2],"rb").read(len(a)); sys.exit(0 if len(b)==len(a) and b==a else 1)' "$prev" "$aktuell_verz/$z"; then
+    local rc=0
+    python3 -I -c 'import sys; a=open(sys.argv[1],"rb").read(); b=open(sys.argv[2],"rb").read(len(a)); sys.exit(0 if len(b)==len(a) and b==a else 1)' "$prev" "$aktuell_verz/$z" || rc=$?
+    if ((rc == 1)); then
       log "RÜCKSPRUNG (Zusatzbuch): $z ist kürzer oder weicht im gesicherten Präfix ab"
       ZUSATZ_FEHLEND=$((ZUSATZ_FEHLEND + 1))
+    elif ((rc != 0)); then
+      abbruch_konfig "python3-Präfixprüfung für $z fehlgeschlagen (Exit $rc)"
     fi
   done
 }
 
 konfig_pruefen
+command -v python3 >/dev/null 2>&1 || abbruch_konfig "python3 nicht gefunden"
 : "${CENTRIC_ZUSTAND_PFAD:=$(dirname "$CENTRIC_DATEN_PFAD")/zustand}"
 [[ -d "$CENTRIC_ZUSTAND_PFAD" ]] || abbruch_konfig "CENTRIC_ZUSTAND_PFAD ist kein Verzeichnis: $CENTRIC_ZUSTAND_PFAD"
 ZUSTAND_ECHT="$(realpath -e "$CENTRIC_ZUSTAND_PFAD")"

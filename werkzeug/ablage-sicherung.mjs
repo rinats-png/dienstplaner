@@ -2067,10 +2067,10 @@ export async function main(/** @type {string[]} */ argv) {
       const pfeffer = process.env.CENTRIC_PFEFFER;
       if (!String(pfeffer || "").trim()) throw new SicherungsFehler("CENTRIC_PFEFFER fehlt — ohne Pfeffer kann der Status nicht beglaubigt werden.", 2);
       let r;
-      try { r = await veroeffentlichen({ art: o.art, eingabe: o.eingabe, ziel: o.ziel, buecher: Object.values(BUECHER), pfeffer,
+      try { r = await veroeffentlichen({ art: o.art, eingabe: o.eingabe, ziel: o.ziel, buecher: [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER)], pfeffer,
         kopien: typeof o.kopien === "string" ? o.kopien : null }); }
       catch (e) { throw new SicherungsFehler(`Statusbereitstellung gescheitert: ${/** @type {Error} */ (e).message}`, 1); }
-      const g = await veroeffentlichtPruefen({ ziel: o.ziel, buecher: Object.values(BUECHER) });
+      const g = await veroeffentlichtPruefen({ ziel: o.ziel, buecher: [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER)] });
       /* Gegenprobe wie der Dienst: ein Status, den der Dienst nicht annähme, gilt nicht als veröffentlicht. */
       const diese = o.art === "widerrufbuch-probe" ? g.probe : g.job;
       console.log(`SICHERUNGSSTATUS veroeffentlicht=${r.datei} kopien=${r.kopien} lesbar=${diese === "ok" ? "ja" : "nein"} kopienstand=${g.kopien === "ok" ? "ok" : "nein"}`);
@@ -2080,7 +2080,7 @@ export async function main(/** @type {string[]} */ argv) {
     }
     if (befehl === "sicherungsstatus-pruefen") {
       if (typeof o.ziel !== "string") throw new SicherungsFehler(HILFE, 2);
-      const g = await veroeffentlichtPruefen({ ziel: o.ziel, buecher: Object.values(BUECHER) });
+      const g = await veroeffentlichtPruefen({ ziel: o.ziel, buecher: [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER)] });
       console.log(`SICHERUNGSSTATUS-PRUEFUNG job=${g.job} probe=${g.probe} kopien=${g.kopien} bereit=${g.ok ? "ja" : "nein"}`);
       return g.ok ? 0 : 1;
     }

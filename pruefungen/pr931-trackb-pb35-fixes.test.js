@@ -2,8 +2,8 @@
    PR #931 (Track B + PB-35 Fixes) — Verifikation aller 9 behobenen Lücken:
      1. W-R18[1] + W-R10[0]: TrackBRechnungenListe (GET /api/abrechnung/rechnungen,
         Siegelprüfung, Demo-Isolation, Fehlerzustand, Download), einheitlicher
-        PDF-/XRechnung-Weg in betreiberrechnungen.jsx (kein akt.rechnungPDF,
-        Word nur für Altbestand).
+        PDF-/XRechnung-Weg in betreiberrechnungen.jsx (akt.rechnungPDF nur für
+        Altbestand (!trackB), Word nur für Altbestand).
      2. W-R18 P3: Getrennte 2FA-Codes für Mahnstopp/Mahnentwurf vs. Korrekturen.
      3. W-R16[1]: Button „Mahnentwurf anlegen“ (POST aktion: "entwurf"),
         disabled bei Mahnstopp/Klärung/Demo; Live-Versand strikt gesperrt.

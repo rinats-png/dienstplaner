@@ -312,7 +312,7 @@ describe("4 — Sicherung → Schaden → Wiederherstellung byteweise", { timeou
 
   it("in ein leeres Ziel: jede gesicherte Datei byteweise gleich, flüchtige Sitzungen fehlen, Server startet und liefert den Stand", async () => {
     const ziel = path.join(await mkdtemp(path.join(tmpdir(), "centric-abnahme-c-ziel-")), "data");
-    aufraeumen.push(path.dirname(ziel), `${ziel}-zustand`);
+    aufraeumen.push(path.dirname(ziel), `${ziel}-zustand`, `${ziel}-sicherung-status.json`);
     const leer = await freierPort();
     const r = werkzeug("ablage-sicherung.mjs", ["wiederherstellen", "--sicherung", sicherung, "--ziel", ziel, "--server-url", `http://127.0.0.1:${leer}/gesund`]);
     expect(r.code, r.aus).toBe(0);
@@ -346,7 +346,7 @@ describe("4 — Sicherung → Schaden → Wiederherstellung byteweise", { timeou
 describe("5 — sauberes Beenden mit SIGTERM", { timeout: 120_000 }, () => {
   it.skipIf(process.platform === "win32")("laufende Anfrage wird beantwortet, Exit 0, Sperre frei", async () => {
     const d = await mkdtemp(path.join(tmpdir(), "centric-abnahme-c-sigterm-"));
-    aufraeumen.push(d, `${d}-zustand`);
+    aufraeumen.push(d, `${d}-zustand`, `${d}-sicherung-status.json`);
     const s = await starten(d);
     /* Das Ergebnis der Anfrage wird sofort festgehalten (Fehlerbehandler hängt von Anfang an dran), damit eine
        abgebrochene Verbindung nie als unbehandelte Ablehnung endet. Erwartung für eine Anfrage, die beim Beenden
