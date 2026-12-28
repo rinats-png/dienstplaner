@@ -113,6 +113,21 @@ function centZuEuroOptional(wert) {
   return Number.isFinite(n) ? n / 100 : null;
 }
 
+function entwicklungAusMonaten(monate) {
+  if (!Array.isArray(monate) || monate.length === 0) return null;
+  const sortiert = monate
+    .filter((m) => istObjekt(m) && Number.isFinite(Number(m.fakturiertNettoCent)))
+    .sort((a, b) => String(a.monat || "").localeCompare(String(b.monat || "")));
+  if (sortiert.length === 0) return null;
+  const aktuell = Number(sortiert[sortiert.length - 1].fakturiertNettoCent);
+  if (sortiert.length < 2) return { euro: aktuell / 100 };
+  const vorher = Number(sortiert[sortiert.length - 2].fakturiertNettoCent);
+  const delta = aktuell - vorher;
+  return vorher > 0
+    ? { euro: delta / 100, prozent: (delta / vorher) * 100 }
+    : { euro: delta / 100 };
+}
+
 function normalisiereDaten(eingang) {
   const roh = istObjekt(eingang) ? eingang : {};
   const d = istObjekt(roh.daten) ? { ...roh.daten, sperren: roh.sperren ?? roh.daten.sperren } : roh;
@@ -134,7 +149,7 @@ function normalisiereDaten(eingang) {
     },
     fakturiert: {
       fakturierterUmsatz: fakturiert.fakturierterUmsatz ?? d.fakturierterUmsatz ?? centZuEuroOptional(fakturiert.fakturiertNettoCent),
-      umsatzEntwicklung: fakturiert.umsatzEntwicklung ?? d.umsatzEntwicklung ?? null,
+      umsatzEntwicklung: fakturiert.umsatzEntwicklung ?? d.umsatzEntwicklung ?? entwicklungAusMonaten(d.umsatzEntwicklungMonate),
     },
     zahlungseingang: {
       eingegangeneZahlungen: zahlung.eingegangeneZahlungen ?? d.eingegangeneZahlungen ?? centZuEuroOptional(zahlung.eingegangenCent),
@@ -147,10 +162,10 @@ function normalisiereDaten(eingang) {
     },
     vertraege: {
       aktiveVertraege: vertraege.aktiveVertraege ?? d.aktiveVertraege ?? null,
-      neueKunden: vertraege.neueKunden ?? d.neueKunden ?? null,
+      neueKunden: vertraege.neueKunden ?? d.neueKunden ?? d.neukunden ?? null,
       kuendigungen: vertraege.kuendigungen ?? d.kuendigungen ?? null,
-      auslaufendePilotphasen: vertraege.auslaufendePilotphasen ?? d.auslaufendePilotphasen ?? null,
-      erforderlicheBetreiberhandlungen: vertraege.erforderlicheBetreiberhandlungen ?? d.erforderlicheBetreiberhandlungen ?? null,
+      auslaufendePilotphasen: vertraege.auslaufendePilotphasen ?? d.auslaufendePilotphasen ?? d.auslaufendePiloten ?? null,
+      erforderlicheBetreiberhandlungen: vertraege.erforderlicheBetreiberhandlungen ?? d.erforderlicheBetreiberhandlungen ?? d.offeneAktionen ?? null,
     },
     pilotListe: Array.isArray(d.pilotListe) ? d.pilotListe.filter(istObjekt) : [],
     handlungenListe: Array.isArray(d.handlungenListe) ? d.handlungenListe.filter(istObjekt) : [],
@@ -369,9 +384,15 @@ export function AbrechnungDashboard({
             data-kpi="fehlgeschlageneAbbuchungen"
           >
             <span className="c15-abr-kachel-label">Fehlgeschlagene Abbuchungen</span>
-            <span className="c15-abr-kachel-wert">{euroText(ansicht.zahlungseingang.fehlgeschlageneAbbuchungen)}</span>
+            <span className="c15-abr-kachel-wert">{anzahlText(ansicht.zahlungseingang.fehlgeschlageneAbbuchungen)}</span>
             <span className="c15-abr-kachel-sub">
-              {fordAnzahl(ansicht.zahlungseingang.fehlgeschlageneAbbuchungen, ansicht.zahlungseingang.fehlgeschlageneAbbuchungenAnzahl)}
+              {(ansicht.zahlungseingang.fehlgeschlageneAbbuchungen === null || ansicht.zahlungseingang.fehlgeschlageneAbbuchungen === undefined)
+                ? "Keine Daten geladen"
+                : (ansicht.zahlungseingang.fehlgeschlageneAbbuchungenAnzahl !== null && ansicht.zahlungseingang.fehlgeschlageneAbbuchungenAnzahl !== undefined
+                  ? `${anzahlText(ansicht.zahlungseingang.fehlgeschlageneAbbuchungenAnzahl)} Vorgänge`
+                  : (zaehlAusWert(ansicht.zahlungseingang.fehlgeschlageneAbbuchungen) > 0
+                    ? "! Rücklastschriften / Fehlbuchungen"
+                    : "Keine fehlgeschlagenen Abbuchungen"))}
             </span>
           </div>
         </div>

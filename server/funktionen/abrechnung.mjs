@@ -145,6 +145,7 @@ export const ABRECHNUNG_SPERREN = Object.freeze({
 
 export const JSON_MAX_BYTES = 64 * 1024;
 export const EXCEL_IMPORT_MAX_BYTES = 1024 * 1024;
+export const DOWNLOAD_MAX_BYTES = 2 * 1024 * 1024;
 
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 const EINGABE_GEHEIM_SCHLUESSEL = new Set([
@@ -624,10 +625,31 @@ function exportFehlerCode(err) {
 }
 
 function fehlerStatusFuerCode(code, standard = 422) {
-  if (code === "LIVE_GESPERRT" || code === "AUTO_MAHNUNG_GESPERRT") return 403;
+  if (code === "LIVE_GESPERRT" || code === "AUTO_MAHNUNG_GESPERRT" || code === "MANDANT_ABWEICHUNG") return 403;
   if (code === "NICHT_GEFUNDEN" || code === "KEINE_DOKUMENTE" || code === "RECHNUNG_NICHT_GEFUNDEN") return 404;
-  if (code === "ANGEBOT_BEREITS_UEBERNOMMEN" || code === "BEREITS_ERLEDIGT") return 409;
+  if (code === "ANGEBOT_BEREITS_UEBERNOMMEN" || code === "BEREITS_ERLEDIGT" || code === "SIEGEL_UNGUELTIG") return 409;
+  if (code === "ZU_GROSS") return 413;
+  if (code === "SPEICHER_UNGUELTIG") return 503;
   return standard;
+}
+
+function antwortBereinigenOhneBinaer(wert) {
+  if (istObjekt(wert) && wert.kodierung === "base64" && typeof wert.inhaltBase64 === "string") {
+    const { inhaltBase64, ...rest } = wert;
+    const bereinigtRest = auditDetailsBereinigen(rest);
+    if (!BASE64_RE.test(inhaltBase64)) {
+      return { ...bereinigtRest, inhaltBase64: "[ENTFERNT]" };
+    }
+    return { ...bereinigtRest, inhaltBase64 };
+  }
+  return auditDetailsBereinigen(wert);
+}
+
+async function qaMandantEinzelRaumPruefen(store, qaRaum, qaMandanten, mandantId) {
+  const mid = typeof mandantId === "string" ? mandantId.trim() : "";
+  if (!mid || !qaMandanten.has(mid)) return false;
+  const raeume = await raeumeMitMandant(store, mid);
+  return istEinzelRaum(store, raeume, qaRaum);
 }
 
 /** @type {Record<string, (ctx: any) => Promise<any>>} */
@@ -793,11 +815,20 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
   async rechnungenLesenFn({ store, query, qaRaum, qaMandanten }) {
     if (query.nummer) {
       const einzel = await rechnungLesen(store, query.nummer);
-      if (!einzel) return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Rechnung nicht gefunden." };
-      if (qaRaum && qaMandanten && einzel.mandantId && !qaMandanten.has(String(einzel.mandantId))) {
-        return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", fehler: "Zugriff außerhalb des zugewiesenen QA-Raums ist gesperrt." };
+      if (!einzel || einzel.ok !== true || !einzel.rechnung) {
+        const code = einzel && typeof einzel.code === "string" ? einzel.code : "NICHT_GEFUNDEN";
+        const msg = (einzel && (einzel.nachricht || einzel.fehler)) || "Rechnung nicht gefunden.";
+        const status = /nicht gefunden/i.test(String(msg)) ? 404 : fehlerStatusFuerCode(code);
+        return { ok: false, status, code, fehler: msg };
       }
-      return { ok: true, daten: { eintrag: einzel } };
+      const rechnung = einzel.rechnung;
+      if (qaRaum && qaMandanten) {
+        const erlaubt = await qaMandantEinzelRaumPruefen(store, qaRaum, qaMandanten, rechnung.mandantId);
+        if (!erlaubt) {
+          return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", fehler: "Zugriff außerhalb des zugewiesenen Einzel-QA-Raums ist gesperrt." };
+        }
+      }
+      return { ok: true, daten: { eintrag: rechnung } };
     }
     const zuErg = await zustandAusStore(store);
     if (!zuErg.ok) return zuErg;
@@ -818,7 +849,32 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     });
     if (!erg.ok) {
       const code = typeof erg.code === "string" ? erg.code : "RECHNUNG_FEHLER";
-      return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Rechnungserstellung abgewiesen." };
+      return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.nachricht || erg.fehler || "Rechnungserstellung abgewiesen." };
+    }
+    if (erg.rechnung) {
+      const zuErg = await zustandAusStore(store);
+      if (!zuErg.ok) return zuErg;
+      const r = erg.rechnung;
+      if (!zuErg.zustand.rechnungen.some((x) => x.id === r.nummer)) {
+        const eintrag = {
+          id: r.nummer,
+          rechnungsNummer: r.nummer,
+          mandantId: r.mandantId,
+          vertragId: r.vertragId,
+          ausgestelltAm: r.datum,
+          ...(r.faellig ? { faelligAm: r.faellig } : {}),
+          nettoCent: r.nettoCent,
+          bruttoCent: r.bruttoCent,
+          waehrung: r.waehrung || "EUR",
+          istEntwurf: modus === "entwurf",
+          istTestrechnung: modus === "test",
+        };
+        const neuZustand = zustandErstellen({
+          ...zuErg.zustand,
+          rechnungen: [...zuErg.zustand.rechnungen, eintrag],
+        });
+        await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, neuZustand);
+      }
     }
     return { ok: true, status: 201, daten: erg };
   },
@@ -901,13 +957,25 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
   },
 
   async dokumenteLesenFn({ store, query, qaRaum, qaMandanten }) {
+    if (query.archId && !query.mandantId) {
+      return { ok: false, status: 422, code: "MANDANT_ID_FEHLT", fehler: "mandantId ist für Einzelabruf eines Archivdokuments Pflicht." };
+    }
     if (query.archId && query.mandantId) {
+      if (qaRaum && qaMandanten) {
+        const erlaubt = await qaMandantEinzelRaumPruefen(store, qaRaum, qaMandanten, query.mandantId);
+        if (!erlaubt) {
+          return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", fehler: "Zugriff in geteiltem oder fremdem QA-Raum ist gesperrt." };
+        }
+      }
       const einzel = await archivEinzelLaden(store, { mandantId: query.mandantId, archId: query.archId });
       if (!einzel.ok) {
         const code = typeof einzel.code === "string" ? einzel.code : "ARCHIV_FEHLER";
         return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: einzel.fehler || "Archivdokument nicht lesbar." };
       }
       if (query.format === "pdf") {
+        if (einzel.pdf.byteLength > DOWNLOAD_MAX_BYTES) {
+          return { ok: false, status: 413, code: "ZU_GROSS", fehler: "PDF überschreitet das Download-Limit." };
+        }
         const pdfBuf = Buffer.from(einzel.pdf);
         return {
           ok: true,
@@ -924,6 +992,10 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       if (query.format === "xrechnung") {
         if (einzel.xml === null) {
           return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Kein XRechnung-XML für dieses Dokument archiviert." };
+        }
+        const xmlBytes = Buffer.byteLength(einzel.xml, "utf8");
+        if (xmlBytes > DOWNLOAD_MAX_BYTES) {
+          return { ok: false, status: 413, code: "ZU_GROSS", fehler: "XRechnung-XML überschreitet das Download-Limit." };
         }
         const xmlBuf = Buffer.from(einzel.xml, "utf8");
         return {
@@ -948,6 +1020,12 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       };
     }
     if (query.mandantId) {
+      if (qaRaum && qaMandanten) {
+        const erlaubt = await qaMandantEinzelRaumPruefen(store, qaRaum, qaMandanten, query.mandantId);
+        if (!erlaubt) {
+          return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", fehler: "Zugriff in geteiltem oder fremdem QA-Raum ist gesperrt." };
+        }
+      }
       const eintraege = await archivSuchen(store, {
         mandantId: query.mandantId,
         vertragId: query.vertragId,
@@ -961,6 +1039,8 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     if (qaRaum && qaMandanten) {
       const gesamt = [];
       for (const mandantId of qaMandanten) {
+        const erlaubt = await qaMandantEinzelRaumPruefen(store, qaRaum, qaMandanten, mandantId);
+        if (!erlaubt) continue;
         const treffer = await archivSuchen(store, {
           mandantId,
           vertragId: query.vertragId,
@@ -989,6 +1069,9 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       if (!zipErg.ok) {
         const code = typeof zipErg.code === "string" ? zipErg.code : "ARCHIV_ZIP_FEHLER";
         return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: zipErg.fehler || "ZIP-Erstellung fehlgeschlagen." };
+      }
+      if (zipErg.bytes > DOWNLOAD_MAX_BYTES) {
+        return { ok: false, status: 413, code: "ZU_GROSS", fehler: "ZIP-Archiv überschreitet das Download-Limit." };
       }
       return {
         ok: true,
@@ -1258,14 +1341,8 @@ function depFunktionAufloesen(deps, route, methode, aktionNorm) {
     if (hasOwn(deps, route.lesenDep)) {
       return typeof deps[route.lesenDep] === "function" ? deps[route.lesenDep] : null;
     }
-    if (hasOwn(deps, route.schreibenDep)) {
-      return typeof deps[route.schreibenDep] === "function" ? deps[route.schreibenDep] : null;
-    }
     if (route.lesenDep && typeof STANDARD_ABRECHNUNG_DEPS[route.lesenDep] === "function") {
       return STANDARD_ABRECHNUNG_DEPS[route.lesenDep];
-    }
-    if (route.schreibenDep && typeof STANDARD_ABRECHNUNG_DEPS[route.schreibenDep] === "function") {
-      return STANDARD_ABRECHNUNG_DEPS[route.schreibenDep];
     }
     return null;
   }
@@ -1508,7 +1585,7 @@ export function erzeugeAbrechnungHandler(deps = {}) {
           }
           nutzdaten = gef.wert;
         }
-        const bereinigt = auditDetailsBereinigen(nutzdaten ?? null);
+        const bereinigt = antwortBereinigenOhneBinaer(nutzdaten ?? null);
         return jsonAntwort({
           ok: true,
           bereich: route.bereich,
@@ -1582,7 +1659,7 @@ export function erzeugeAbrechnungHandler(deps = {}) {
       }));
 
       if (rawErg && rawErg.ok === false) return depErgebnisFehlerAntwort(rawErg);
-      const ergebnisDaten = auditDetailsBereinigen(
+      const ergebnisDaten = antwortBereinigenOhneBinaer(
         rawErg && rawErg.ok === true && rawErg.daten !== undefined ? rawErg.daten : (rawErg ?? null),
       );
       const auditKopf = auditDetailsBereinigen({

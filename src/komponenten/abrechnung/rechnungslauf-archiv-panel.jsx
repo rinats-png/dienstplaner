@@ -34,6 +34,9 @@ const STATUS_LABEL = {
   fehlgeschlagen: "Fehlgeschlagen",
   teilweise: "Teilweise fehlerhaft",
   offen: "Offen",
+  in_arbeit: "In Arbeit",
+  klaerung_erforderlich: "Klärung erforderlich",
+  erledigt: "Erledigt",
   wiederholung_geplant: "Wiederholung geplant",
   geklaert: "Geklärt",
   leerlauf: "Bereit",
@@ -47,10 +50,37 @@ const STATUS_TON = {
   fehlgeschlagen: "danger",
   teilweise: "warn",
   offen: "warn",
+  in_arbeit: "accent",
+  klaerung_erforderlich: "warn",
+  erledigt: "ok",
   wiederholung_geplant: "accent",
   geklaert: "ok",
   leerlauf: "neutral",
 };
+
+/** Normalisiert einen Archiveintrag (inkl. `archivSuchen`-Rückgabeformat). */
+export function archivEintragNormalisieren(d) {
+  if (!d || typeof d !== "object") return null;
+  const id = d.archId || d.id || "";
+  const rechnungsNummer = d.rechnungNummer || d.rechnungsNummer || id;
+  const monatNorm = d.monat !== undefined && d.monat !== null && String(d.monat).trim()
+    ? String(d.monat).trim().padStart(2, "0")
+    : "";
+  const zeitraum = d.zeitraum || (d.jahr && monatNorm ? `${String(d.jahr).trim()}-${monatNorm}` : "");
+  return {
+    ...d,
+    id,
+    mandantId: d.mandantId || "",
+    rechnungsNummer,
+    kunde: d.kunde || d.mandantId || "—",
+    vertragId: d.vertragId || "—",
+    zeitraum,
+    version: d.version || 1,
+    bruttoEuro: d.bruttoEuro !== undefined && d.bruttoEuro !== null ? d.bruttoEuro : null,
+    sha256: d.pdfSha256 || d.sha256 || "",
+    status: d.status || "abgeschlossen",
+  };
+}
 
 export function sichererApiBasisPfad(apiBase) {
   if (typeof apiBase !== "string") return "/api/abrechnung";
@@ -112,6 +142,7 @@ export function RechnungslaufArchivPanel({
   headers = null,
   demo = false,
   standardMonat = "",
+  mandantId = "",
   apiBase = "/api/abrechnung",
   bereich = "alle",
 }) {
@@ -148,10 +179,14 @@ export function RechnungslaufArchivPanel({
     setFehler(null);
     try {
       const kopf = sitzungsKopf(headersRef.current);
+      const dokQuery = new URLSearchParams();
+      const effMandantId = (mandantId || filterKunde || "").trim();
+      if (effMandantId) dokQuery.set("mandantId", effMandantId);
+      const dokPfad = `${basisPfad}/dokumente${dokQuery.toString() ? `?${dokQuery.toString()}` : ""}`;
       const [laufRes, ausnRes, dokRes] = await Promise.all([
         fetch(`${basisPfad}/rechnungslauf`, { headers: kopf, credentials: "same-origin" }),
         fetch(`${basisPfad}/ausnahmen`, { headers: kopf, credentials: "same-origin" }),
-        fetch(`${basisPfad}/dokumente`, { headers: kopf, credentials: "same-origin" }),
+        fetch(dokPfad, { headers: kopf, credentials: "same-origin" }),
       ]);
       const [laufJson, ausnJson, dokJson] = await Promise.all([
         laufRes.json().catch(() => null),
@@ -176,7 +211,9 @@ export function RechnungslaufArchivPanel({
         laeufe: Array.isArray(laufDaten.laeufe) ? laufDaten.laeufe : testMonate,
         kundenfehler: Array.isArray(laufDaten.kundenfehler) ? laufDaten.kundenfehler : [],
         ausnahmen: Array.isArray(ausnDaten.eintraege) ? ausnDaten.eintraege : [],
-        archiv: Array.isArray(dokDaten.eintraege) ? dokDaten.eintraege : [],
+        archiv: Array.isArray(dokDaten.eintraege)
+          ? dokDaten.eintraege.map(archivEintragNormalisieren).filter(Boolean)
+          : [],
         schalter: laufJson.sperren || { AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN: false },
       });
       setLadeStatus("geladen");
@@ -184,7 +221,7 @@ export function RechnungslaufArchivPanel({
       setLadeStatus("fehler");
       setFehler(e.message || "Rechnungsläufe und Archiv konnten nicht geladen werden.");
     }
-  }, [basisPfad, istDemo, hatInitialDaten]);
+  }, [basisPfad, istDemo, hatInitialDaten, mandantId, filterKunde]);
 
   useEffect(() => {
     if (!istDemo && !hatInitialDaten) laden();
@@ -269,7 +306,7 @@ export function RechnungslaufArchivPanel({
     setMeldung(null);
     const aktion = zielStatus === "erledigt"
       ? "erledigen"
-      : (zielStatus === "wiederholung_geplant" ? "wiederholen" : "klaerung");
+      : (zielStatus === "klaerung_erforderlich" ? "klaerung" : "wiederholen");
     try {
       const res = await fetch(`${basisPfad}/ausnahmen`, {
         method: "POST",
@@ -348,7 +385,9 @@ export function RechnungslaufArchivPanel({
   const laeufe = Array.isArray(daten.laeufe) ? daten.laeufe : [];
   const kundenfehler = Array.isArray(daten.kundenfehler) ? daten.kundenfehler : [];
   const ausnahmen = Array.isArray(daten.ausnahmen) ? daten.ausnahmen : [];
-  const archivRoh = Array.isArray(daten.archiv) ? daten.archiv : [];
+  const archivRoh = Array.isArray(daten.archiv)
+    ? daten.archiv.map(archivEintragNormalisieren).filter(Boolean)
+    : [];
 
   const kundeNorm = filterKunde.trim().toLowerCase();
   const vertragNorm = filterVertrag.trim().toLowerCase();
@@ -524,7 +563,7 @@ export function RechnungslaufArchivPanel({
                         type="button"
                         size="sm"
                         disabled={istDemo || laeuft}
-                        onClick={() => kundenRetry(kf.laufId, kf.kundenId)}
+                        onClick={() => kundenRetry(kf.laufId, kf.kundenId, kf.raum)}
                       >
                         Erneut versuchen
                       </Btn>
@@ -557,7 +596,7 @@ export function RechnungslaufArchivPanel({
                         type="button"
                         size="sm"
                         kind="quiet"
-                        disabled={istDemo || laeuft || ax.status === "geklaert" || ax.status === "wiederholung_geplant"}
+                        disabled={istDemo || laeuft || ax.status === "erledigt" || ax.status === "in_arbeit" || ax.status === "klaerung_erforderlich" || ax.status === "wiederholung_geplant"}
                         onClick={() => ausnahmeStatusSetzen(ax.id, "wiederholung_geplant")}
                       >
                         Retry planen
@@ -566,10 +605,10 @@ export function RechnungslaufArchivPanel({
                         type="button"
                         size="sm"
                         kind="quiet"
-                        disabled={istDemo || laeuft || ax.status === "geklaert"}
-                        onClick={() => ausnahmeStatusSetzen(ax.id, "geklaert")}
+                        disabled={istDemo || laeuft || ax.status === "erledigt"}
+                        onClick={() => ausnahmeStatusSetzen(ax.id, "erledigt")}
                       >
-                        Als geklärt markieren
+                        Als erledigt markieren
                       </Btn>
                     </div>
                   </div>
@@ -642,7 +681,7 @@ export function RechnungslaufArchivPanel({
                   <div className="c15-abr-zeile-info">
                     <strong>{`${doc.rechnungsNummer || doc.id} · v${doc.version || 1}`}</strong>
                     <span className="c15-abr-zeile-meta">
-                      {`${doc.kunde || "—"} · Vertrag ${doc.vertragId || "—"} · ${doc.zeitraum || "—"} · ${euroText(doc.bruttoEuro)}`}
+                      {`${doc.kunde || "—"} · Vertrag ${doc.vertragId || "—"} · ${doc.zeitraum || "—"}${doc.bruttoEuro !== null && doc.bruttoEuro !== undefined ? ` · ${euroText(doc.bruttoEuro)}` : ""}`}
                     </span>
                     <span className="c15-abr-zeile-meta" title={doc.sha256 || ""}>
                       {`SHA-256: ${shaKurz(doc.sha256)}`}
@@ -657,7 +696,7 @@ export function RechnungslaufArchivPanel({
                       size="sm"
                       disabled={istDemo || laeuft}
                       onClick={() => dokumentLaden(
-                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || "")}&format=pdf`,
+                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || mandantId || filterKunde.trim() || "")}&format=pdf`,
                         `${doc.rechnungsNummer || doc.id}.pdf`,
                       )}
                     >
@@ -669,7 +708,7 @@ export function RechnungslaufArchivPanel({
                       kind="quiet"
                       disabled={istDemo || laeuft}
                       onClick={() => dokumentLaden(
-                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || "")}&format=xrechnung`,
+                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || mandantId || filterKunde.trim() || "")}&format=xrechnung`,
                         `${doc.rechnungsNummer || doc.id}.xml`,
                       )}
                     >

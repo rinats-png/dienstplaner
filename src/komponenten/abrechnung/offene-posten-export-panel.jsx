@@ -22,7 +22,8 @@ export const EXPORT_ARTEN = Object.freeze([
   { id: "rechnungsjournal", label: "Rechnungsjournal" },
   { id: "zahlungsjournal", label: "Zahlungsjournal" },
   { id: "offene_posten", label: "Offene Posten" },
-  { id: "monatsauswertung", label: "Monats-/Jahresauswertung" },
+  { id: "monatsauswertung", label: "Monatsauswertung" },
+  { id: "jahresauswertung", label: "Jahresauswertung" },
 ]);
 
 export const EXPORT_FORMATE = Object.freeze([
@@ -34,9 +35,11 @@ export const EXPORT_FORMATE = Object.freeze([
 
 const MAHN_LABEL = {
   keine: "Keine Mahnung",
+  info: "Hinweis (Entwurf)",
+  erinnerung_1: "1. Erinnerung (Entwurf)",
+  erinnerung_2: "2. Erinnerung (Entwurf)",
+  lesen_export_hinweis: "Lesen/Export-Hinweis (Entwurf)",
   erinnerung: "Zahlungserinnerung (Entwurf)",
-  mahnung_1: "1. Mahnung (Entwurf)",
-  mahnung_2: "2. Mahnung (Entwurf)",
 };
 
 const KORREKTUR_ARTEN = [
@@ -68,9 +71,16 @@ function euroText(wert) {
   return euroFormat(Number.isFinite(n) ? n : 0);
 }
 
-function postenAusApiNormalisieren(payload, sperren) {
+export function postenAusApiNormalisieren(payload, sperren) {
   if (!payload || typeof payload !== "object") return standardDaten();
-  if (Array.isArray(payload.offenePosten)) return payload;
+  if (Array.isArray(payload.offenePosten)) {
+    return {
+      ...payload,
+      rechnungenAuswahl: Array.isArray(payload.rechnungenAuswahl) && payload.rechnungenAuswahl.length > 0
+        ? payload.rechnungenAuswahl
+        : payload.offenePosten,
+    };
+  }
   const posten = Array.isArray(payload.posten) ? payload.posten : [];
   const offenePosten = posten.map((p) => ({
     id: p.rechnungId || p.id || "",
@@ -85,7 +95,9 @@ function postenAusApiNormalisieren(payload, sperren) {
   return {
     alterung: [...ALTERUNG_STANDARD],
     offenePosten,
-    rechnungenAuswahl: offenePosten,
+    rechnungenAuswahl: Array.isArray(payload.rechnungenAuswahl) && payload.rechnungenAuswahl.length > 0
+      ? payload.rechnungenAuswahl
+      : offenePosten,
     schalter: { ...ABRECHNUNG_SCHALTER_STANDARD, ...(sperren && typeof sperren === "object" ? sperren : {}) },
   };
 }
@@ -124,7 +136,7 @@ export function OffenePostenExportPanel({
   const istDemo = demo === true || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
   const hatInitialDaten = initialDaten !== null && initialDaten !== undefined;
 
-  const [daten, setDaten] = useState(() => initialDaten || standardDaten());
+  const [daten, setDaten] = useState(() => (initialDaten ? postenAusApiNormalisieren(initialDaten) : standardDaten()));
   const [ladeStatus, setLadeStatus] = useState(istDemo ? "demo" : "bereit");
   const [fehler, setFehler] = useState(null);
   const [meldung, setMeldung] = useState(null);
@@ -184,10 +196,10 @@ export function OffenePostenExportPanel({
       return;
     }
     let betragNum;
-    if (korrekturArt === "teilkorrektur") {
+    if (korrekturArt !== "storno") {
       betragNum = Number(korrekturBetrag.replace(",", "."));
       if (!Number.isFinite(betragNum) || betragNum <= 0) {
-        setFehler("Für eine Teilkorrektur ist ein gültiger Betrag größer 0,00 € erforderlich.");
+        setFehler(`Für eine ${korrekturArt === "gutschrift" ? "Gutschrift" : "Teilkorrektur"} ist ein gültiger Betrag größer 0,00 € erforderlich.`);
         return;
       }
     }
@@ -236,6 +248,10 @@ export function OffenePostenExportPanel({
       }
     }
     if (monatText) {
+      if (!jahrText) {
+        setFehler("Für einen Monatsexport bitte auch das Export-Jahr (2020–2099) angeben.");
+        return;
+      }
       const monatNum = Number(monatText);
       if (!Number.isInteger(monatNum) || monatNum < 1 || monatNum > 12) {
         setFehler("Bitte einen gültigen Export-Monat zwischen 1 und 12 eingeben.");
@@ -247,8 +263,11 @@ export function OffenePostenExportPanel({
     setMeldung(null);
     try {
       const q = new URLSearchParams({ art, format: formatObj.id });
-      if (jahrText) q.set("jahr", jahrText);
-      if (monatText) q.set("monat", monatText);
+      if (monatText) {
+        q.set("monat", `${jahrText}-${String(Number(monatText)).padStart(2, "0")}`);
+      } else if (jahrText) {
+        q.set("jahr", jahrText);
+      }
       const res = await fetch(`${basisPfad}/export?${q.toString()}`, {
         headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
@@ -410,7 +429,7 @@ export function OffenePostenExportPanel({
                     ))}
                   </Sel>
                 </Field>
-                {korrekturArt === "teilkorrektur" && (
+                {korrekturArt !== "storno" && (
                   <Field label="Korrekturbetrag (EUR)">
                     <Inp
                       type="text"

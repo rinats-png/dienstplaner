@@ -14,8 +14,8 @@ import { CODEFELD } from "../../lib/eingabefelder.js";
 import "../../crystal15/abrechnung-modul.css";
 
 export const STANDARD_API_BASE = "/api/abrechnung";
-export const EXCEL_IMPORT_MAX_BYTES = 2 * 1024 * 1024;
-const ERLAUBTE_ENDUNGEN = Object.freeze([".xlsx", ".xls", ".csv"]);
+export const EXCEL_IMPORT_MAX_BYTES = 740 * 1024;
+const ERLAUBTE_ENDUNGEN = Object.freeze([".xlsx"]);
 const TAG_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 const SPERREN_STANDARD = Object.freeze({
@@ -96,7 +96,72 @@ function bytesZuBase64(bytes) {
   return btoa(binaer);
 }
 
-/** Validiert eine ausgewählte Excel-/CSV-Importdatei fail-closed. */
+/** Normalisiert die Vorschau-Antwort von `excelV4ImportVorschau` auf Tabellenzeilen und Duplikatwarnungen. */
+export function excelVorschauAusApiNormalisieren(payload) {
+  const p = istObjekt(payload) ? payload : {};
+  let vorschau = [];
+  if (Array.isArray(p.vorschau)) {
+    vorschau = p.vorschau.filter(istObjekt);
+  } else if (istObjekt(p.blaetter)) {
+    const kunden = istObjekt(p.blaetter.Kunden) && Array.isArray(p.blaetter.Kunden.eintraege)
+      ? p.blaetter.Kunden.eintraege.filter(istObjekt)
+      : [];
+    const vertraege = istObjekt(p.blaetter.Vertraege) && Array.isArray(p.blaetter.Vertraege.eintraege)
+      ? p.blaetter.Vertraege.eintraege.filter(istObjekt)
+      : [];
+    for (const k of kunden) {
+      vorschau.push({
+        zeile: k._zeile ?? vorschau.length + 1,
+        kundeName: k.Unternehmensname || k.unternehmensname || k["Kunden-ID"] || k.kundeId || "Kunde",
+        kundeId: k["Kunden-ID"] || k.kundeId || "",
+        tarif: "Kundenstamm",
+        preisversion: "V4",
+        monatNetto: null,
+        status: "ok",
+      });
+    }
+    for (const v of vertraege) {
+      vorschau.push({
+        zeile: v._zeile ?? vorschau.length + 1,
+        kundeName: v.Unternehmensname || v["Kunden-ID"] || v.kundeId || v["Vertrags-ID"] || "Vertrag",
+        kundeId: v["Kunden-ID"] || v.kundeId || "",
+        tarif: v.Tarif || v.tarif || "Vertrag",
+        preisversion: v.Preisversion || v.preisversion || "V4",
+        monatNetto: v.monatNetto ?? null,
+        status: "ok",
+      });
+    }
+    if (vorschau.length === 0) {
+      for (const [blattName, blatt] of Object.entries(p.blaetter)) {
+        if (istObjekt(blatt) && Number(blatt.zeilenAnzahl) > 0) {
+          vorschau.push({
+            zeile: Number(blatt.zeilenAnzahl),
+            kundeName: `${blattName} (${Number(blatt.zeilenAnzahl)} Zeilen)`,
+            tarif: "Blatt erkannt",
+            preisversion: "V4",
+            monatNetto: null,
+            status: "ok",
+          });
+        }
+      }
+    }
+  }
+  const dubRoh = Array.isArray(p.duplikate)
+    ? p.duplikate
+    : (Array.isArray(p.dubletten) ? p.dubletten : []);
+  const duplikate = dubRoh.filter(istObjekt).map((dup) => ({
+    ...dup,
+    zeile: dup.zeile ?? "—",
+    hinweis: dup.hinweis || `${dup.blatt || "Blatt"}: ${dup.art || "Dublette"}${dup.schluessel ? ` (${dup.schluessel})` : ""}`,
+  }));
+  return {
+    vorschauId: typeof p.vorschauId === "string" && p.vorschauId.trim() ? p.vorschauId.trim() : "",
+    vorschau,
+    duplikate,
+  };
+}
+
+/** Validiert eine ausgewählte Excel-V4-Importdatei (.xlsx) fail-closed. */
 export function excelImportDateiPruefen(datei, maxBytes = EXCEL_IMPORT_MAX_BYTES) {
   if (!datei || typeof datei !== "object") {
     return { ok: false, grund: "Keine Datei ausgewählt." };
@@ -104,7 +169,7 @@ export function excelImportDateiPruefen(datei, maxBytes = EXCEL_IMPORT_MAX_BYTES
   const name = typeof datei.name === "string" ? datei.name.trim() : "";
   const lower = name.toLowerCase();
   if (!name || !ERLAUBTE_ENDUNGEN.some((end) => lower.endsWith(end))) {
-    return { ok: false, grund: "Nur .xlsx, .xls oder .csv Dateien sind zulässig." };
+    return { ok: false, grund: "Nur .xlsx Dateien sind zulässig." };
   }
   const groesse = Number(datei.size);
   if (!Number.isFinite(groesse) || groesse <= 0) {
@@ -264,9 +329,10 @@ export function KundenVertraegePanel({
         throw new Error((json && json.fehler) || "Trockenlauf-Vorschau fehlgeschlagen.");
       }
       const payload = istObjekt(json.daten) ? json.daten : json;
-      setVorschauId(typeof payload.vorschauId === "string" && payload.vorschauId.trim() ? payload.vorschauId.trim() : "");
-      setVorschau(Array.isArray(payload.vorschau) ? payload.vorschau.filter(istObjekt) : []);
-      setDuplikate(Array.isArray(payload.duplikate) ? payload.duplikate.filter(istObjekt) : (Array.isArray(payload.dubletten) ? payload.dubletten.filter(istObjekt) : []));
+      const norm = excelVorschauAusApiNormalisieren(payload);
+      setVorschauId(norm.vorschauId);
+      setVorschau(norm.vorschau);
+      setDuplikate(norm.duplikate);
       setMeldung("Trockenlauf-Vorschau erstellt. Es wurden keine Verträge oder Rechnungen geändert.");
     } catch (e) {
       dateiStatusLeeren();
@@ -539,7 +605,7 @@ export function KundenVertraegePanel({
               {liveGesperrt && <Pill size="sm" tone="warn">LIVE_GESPERRT</Pill>}
             </div>
             <p className="c15-kv-hinweis">
-              Dateiauswahl (.xlsx, .xls, .csv, max. {Math.round(maxImportBytes / (1024 * 1024))} MB). Fehlerhafte, leere oder zu große Dateien werden sofort abgewiesen und leeren den bisherigen Dateistatus.
+              Dateiauswahl (.xlsx, max. {Math.floor(maxImportBytes / 1024)} KB). Fehlerhafte, leere oder zu große Dateien werden sofort abgewiesen und leeren den bisherigen Dateistatus.
             </p>
 
             <form className="c15-kv-form" onSubmit={vorschauLaden}>
@@ -548,7 +614,7 @@ export function KundenVertraegePanel({
                   <input
                     ref={dateiInputRef}
                     type="file"
-                    accept=".xlsx,.xls,.csv"
+                    accept=".xlsx"
                     className="c15-kv-datei"
                     disabled={istDemo || laeuft}
                     onChange={dateiAuswaehlen}

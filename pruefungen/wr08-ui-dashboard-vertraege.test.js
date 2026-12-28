@@ -20,9 +20,13 @@ import {
   EXCEL_IMPORT_MAX_BYTES,
   KundenVertraegePanel,
   excelImportDateiPruefen,
+  excelVorschauAusApiNormalisieren,
   sichereApiBase as kvSichereApiBase,
   tageBisFrist,
 } from "../src/komponenten/abrechnung/kunden-vertraege-panel.jsx";
+import { betreiberKpisBerechnen } from "../server/lib/abrechnung/betreiber-kpi-export.mjs";
+import { zustandErstellen } from "../server/lib/abrechnung/korrektur-mahnwesen.mjs";
+import { excelV4ImportVorschau } from "../server/lib/abrechnung/excel-v4-import.mjs";
 import {
   V4_ABSTAND,
   V4_BEWEGUNG,
@@ -322,8 +326,11 @@ describe("WR-08 — KundenVertraegePanel (W-R18 Teil 1: Kunden, Angebote, Vertr�
     expect(tageBisFrist("", "2027-01-29")).toBeNull();
     expect(tageBisFrist("2026-02-30", "2027-01-29")).toBeNull();
 
+    expect(EXCEL_IMPORT_MAX_BYTES).toBe(740 * 1024);
     expect(excelImportDateiPruefen(null).ok).toBe(false);
     expect(excelImportDateiPruefen({ name: "angriff.exe", size: 120 }).ok).toBe(false);
+    expect(excelImportDateiPruefen({ name: "import-v4.csv", size: 512 }).ok).toBe(false);
+    expect(excelImportDateiPruefen({ name: "import-v4.xls", size: 512 }).ok).toBe(false);
     expect(excelImportDateiPruefen({ name: "leer.xlsx", size: 0 }).ok).toBe(false);
     expect(excelImportDateiPruefen({ name: "gross.xlsx", size: EXCEL_IMPORT_MAX_BYTES + 1 }).ok).toBe(false);
     expect(excelImportDateiPruefen({ name: "import-v4.xlsx", size: 4096 })).toEqual({
@@ -331,7 +338,75 @@ describe("WR-08 — KundenVertraegePanel (W-R18 Teil 1: Kunden, Angebote, Vertr�
       name: "import-v4.xlsx",
       groesse: 4096,
     });
-    expect(excelImportDateiPruefen({ name: "import-v4.csv", size: 512 }).ok).toBe(true);
+  });
+
+  it("verarbeitet echte Rückgaben von betreiberKpisBerechnen und excelV4ImportVorschau ohne Feld-/Einheitenfehler", () => {
+    const zustand = zustandErstellen({
+      rechnungen: [
+        {
+          id: "r-1",
+          rechnungsNummer: "RE-2026-0001",
+          mandantId: "m-1",
+          ausgestelltAm: "2026-12-01",
+          faelligAm: "2026-12-15",
+          nettoCent: 10000,
+          bruttoCent: 11900,
+          waehrung: "EUR",
+        },
+      ],
+      buchungen: [
+        {
+          id: "b-1",
+          rechnungId: "r-1",
+          mandantId: "m-1",
+          art: "ruecklastschrift",
+          betragCent: 11900,
+          waehrung: "EUR",
+          datum: "2026-12-20",
+        },
+      ],
+    });
+    const realKpis = betreiberKpisBerechnen({
+      vertraege: [
+        {
+          status: "aktiv",
+          istPilot: true,
+          pilotEndetAm: "2027-01-10",
+          beginnAm: "2026-12-05",
+          monatspreisNettoCent: 5000,
+          waehrung: "EUR",
+        },
+      ],
+      zustand,
+      zeitraumVon: "2026-12-01",
+      zeitraumBis: "2026-12-31",
+      stichtag: "2026-12-28",
+    });
+    const htmlDash = renderToStaticMarkup(h(AbrechnungDashboard, { daten: realKpis, demo: true, stichtag: "2026-12-28" }));
+    expect(htmlDash).toContain('data-kpi="fehlgeschlageneAbbuchungen"');
+    expect(htmlDash).not.toMatch(/data-kpi="fehlgeschlageneAbbuchungen"[\s\S]{0,200}1,00\s*€/);
+    expect(htmlDash).toMatch(/data-kpi="fehlgeschlageneAbbuchungen"[\s\S]{0,200}>1</);
+    expect(htmlDash).toMatch(/data-kpi="neueKunden"[\s\S]{0,160}>1</);
+    expect(htmlDash).toMatch(/data-kpi="auslaufendePilotphasen"[\s\S]{0,160}>1</);
+    expect(htmlDash).toMatch(/data-kpi="erforderlicheBetreiberhandlungen"[\s\S]{0,160}>2</);
+    expect(htmlDash).toMatch(/data-kpi="umsatzEntwicklung"[\s\S]{0,160}100,00\s*€/);
+
+    const realVorschauFehler = excelV4ImportVorschau(Buffer.from("kein-zip", "utf8"));
+    const normLeer = excelVorschauAusApiNormalisieren(realVorschauFehler);
+    expect(normLeer.vorschau).toEqual([]);
+    const normStruktur = excelVorschauAusApiNormalisieren({
+      vorschauId: "vor_1",
+      blaetter: {
+        Kunden: { vorhanden: true, zeilenAnzahl: 1, eintraege: [{ _zeile: 2, Unternehmensname: "Pflege Muster", "Kunden-ID": "K-1" }] },
+        Vertraege: { vorhanden: true, zeilenAnzahl: 1, eintraege: [{ _zeile: 2, "Kunden-ID": "K-1", Tarif: "Basis", Preisversion: "V4" }] },
+      },
+      dubletten: [{ blatt: "Kunden", art: "name_plz", schluessel: "pflege muster|12345", zeile: 3 }],
+    });
+    expect(normStruktur.vorschauId).toBe("vor_1");
+    expect(normStruktur.vorschau).toHaveLength(2);
+    expect(normStruktur.vorschau[0].kundeName).toBe("Pflege Muster");
+    expect(normStruktur.vorschau[1].tarif).toBe("Basis");
+    expect(normStruktur.duplikate[0].hinweis).toContain("name_plz");
   });
 });
 

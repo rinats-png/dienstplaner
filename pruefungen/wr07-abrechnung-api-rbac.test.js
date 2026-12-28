@@ -17,10 +17,12 @@ import {
   AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN,
   AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
   JSON_MAX_BYTES,
+  DOWNLOAD_MAX_BYTES,
   erzeugeAbrechnungHandler,
   abrechnungBehandeln,
   config,
 } from "../server/funktionen/abrechnung.mjs";
+import { archivAblegen } from "../server/lib/abrechnung/rechnung-versand-archiv.mjs";
 import { LIVE_ZAHLUNG_FREIGEGEBEN, BUCHUNG_AKTIV } from "../server/lib/zahlungsadapter.mjs";
 import { SEPA_AUTO_EINZUG_ERLAUBT } from "../server/lib/sepa-mandat.mjs";
 import { SELBSTBUCHUNG_FREIGEGEBEN } from "../server/lib/selbstbuchung.mjs";
@@ -237,8 +239,8 @@ describe("WR-07 / W-R22 — Abrechnungs-API Sicherheit & Fail-Closed", () => {
             };
           },
           rechnungFn: async () => ({ ok: true, daten: { geschrieben: true } }),
-          vertragFn: async () => ({ ok: true, daten: { mandantId: "m-qa-b", raum: "qa-b" } }),
-          angebotFn: async () => ({ ok: true, daten: { raum: "qa-b" } }),
+          vertraegeLesenFn: async () => ({ ok: true, daten: { mandantId: "m-qa-b", raum: "qa-b" } }),
+          angeboteLesenFn: async () => ({ ok: true, daten: { raum: "qa-b" } }),
         },
       }).deps);
 
@@ -470,6 +472,163 @@ describe("WR-07 / W-R22 — Abrechnungs-API Sicherheit & Fail-Closed", () => {
         const j = await res.json();
         expect(j.code, `${methode} ${pfad}`).not.toBe("NICHT_GEFUNDEN");
       }
+    }
+  });
+
+  it("sichert GET gegen schreibenDep-Fallback, prüft rechnungLesen-Siegel/QA, schützt Base64 & QA-Dokumente und hält rechnungFn synchron", async () => {
+    let writeAufgerufen = 0;
+    const { deps } = basisDeps({
+      deps: {
+        vertragFn: async () => {
+          writeAufgerufen += 1;
+          return { ok: true, daten: { schreib: true } };
+        },
+      },
+    });
+    const rGetVt = await abrechnungBehandeln(baueReq("/api/abrechnung/vertraege"), deps);
+    expect(rGetVt.status).toBe(200);
+    expect(writeAufgerufen).toBe(0);
+
+    // rechnungFn -> rechnungenLesenFn -> korrekturFn Konsistenz + rechnungLesen(?nummer=)
+    const rCreate = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungen", {
+      methode: "POST",
+      body: {
+        modus: "test",
+        art: "einmalig",
+        mandantId: "m-sync-1",
+        vertragId: "vt-sync-1",
+        abrechnungsMonat: "2026-12",
+        ausstellungsDatum: "2026-12-28",
+        ustSatz: 19,
+        betreiber: { firma: "CENTRIC Test", anschrift: "Musterstr. 1, 10115 Berlin" },
+        positionen: [{ text: "Testpaket", mengeZahl: 1, einzelCent: 10000 }],
+      },
+    }), basisDeps().deps);
+    expect(rCreate.status).toBe(201);
+    const jCreate = await rCreate.json();
+    const rechnungsNr = jCreate.daten.rechnung.nummer;
+
+    const rListe = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungen"), basisDeps().deps);
+    expect(rListe.status).toBe(200);
+    const jListe = await rListe.json();
+    expect(jListe.daten.eintraege.some((x) => x.id === rechnungsNr)).toBe(true);
+
+    const rEinzel = await abrechnungBehandeln(baueReq(`/api/abrechnung/rechnungen?nummer=${encodeURIComponent(rechnungsNr)}`), basisDeps().deps);
+    expect(rEinzel.status).toBe(200);
+    expect((await rEinzel.json()).daten.eintrag.nummer).toBe(rechnungsNr);
+
+    const rNichtDa = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungen?nummer=TR-2026-9999"), basisDeps().deps);
+    expect(rNichtDa.status).toBe(404);
+
+    // Manipuliertes Siegel muss 409 SIEGEL_UNGUELTIG liefern
+    const rawKey = `abrechnung:rechnung:${rechnungsNr}`;
+    const original = await store.get(rawKey, { type: "json" });
+    await store.setJSON(rawKey, { ...original, bruttoCent: original.bruttoCent + 1 });
+    const rSiegel = await abrechnungBehandeln(baueReq(`/api/abrechnung/rechnungen?nummer=${encodeURIComponent(rechnungsNr)}`), basisDeps().deps);
+    expect(rSiegel.status).toBe(409);
+    expect((await rSiegel.json()).code).toBe("SIEGEL_UNGUELTIG");
+    await store.setJSON(rawKey, original);
+
+    // korrekturFn findet die synchronisierte Testrechnung
+    const rKorr = await abrechnungBehandeln(baueReq("/api/abrechnung/korrekturen", {
+      methode: "POST",
+      body: {
+        aktion: "storno",
+        rechnungId: rechnungsNr,
+        grund: "Vollstorno wegen Testkorrektur im E2E-Lauf.",
+      },
+    }), basisDeps().deps);
+    expect(rKorr.status).toBe(201);
+    expect((await rKorr.json()).daten.beleg.ursprungsRechnungId).toBe(rechnungsNr);
+
+    // archId ohne mandantId -> 422
+    const rOhneMand = await abrechnungBehandeln(baueReq("/api/abrechnung/dokumente?archId=recharch:abc:1"), basisDeps().deps);
+    expect(rOhneMand.status).toBe(422);
+    expect((await rOhneMand.json()).code).toBe("MANDANT_ID_FEHLT");
+
+    // Base64-Integrität (enthält IBAN-Muster als Rohbytes) + 413-Limit
+    const pdfPayload = Buffer.from(`%PDF-1.4\n${SYNTH_IBAN}\n%%EOF`, "utf8");
+    const abgelegt = await archivAblegen(store, {
+      mandantId: "m-dok-b64",
+      vertragId: "vt-b64",
+      rechnungNummer: "TR-2026-0007",
+      jahr: 2026,
+      monat: 12,
+      pdf: pdfPayload,
+      zeit: FEST_ISO,
+    });
+    expect(abgelegt.ok).toBe(true);
+    const rPdf = await abrechnungBehandeln(
+      baueReq(`/api/abrechnung/dokumente?archId=${encodeURIComponent(abgelegt.eintrag.archId)}&mandantId=m-dok-b64&format=pdf`),
+      basisDeps().deps,
+    );
+    expect(rPdf.status).toBe(200);
+    const jPdf = await rPdf.json();
+    expect(Buffer.from(jPdf.daten.inhaltBase64, "base64").equals(pdfPayload)).toBe(true);
+
+    const grossPdf = await archivAblegen(store, {
+      mandantId: "m-dok-b64",
+      vertragId: "vt-b64",
+      rechnungNummer: "TR-2026-0008",
+      jahr: 2026,
+      monat: 12,
+      pdf: Buffer.alloc(DOWNLOAD_MAX_BYTES + 1, 0x41),
+      zeit: FEST_ISO,
+    });
+    expect(grossPdf.ok).toBe(true);
+    const r413 = await abrechnungBehandeln(
+      baueReq(`/api/abrechnung/dokumente?archId=${encodeURIComponent(grossPdf.eintrag.archId)}&mandantId=m-dok-b64&format=pdf`),
+      basisDeps().deps,
+    );
+    expect(r413.status).toBe(413);
+    expect((await r413.json()).code).toBe("ZU_GROSS");
+
+    // Geteilter QA-Raum muss auf dokumenteLesenFn und rechnungenLesenFn?nummer= 403 liefern
+    const mkBetrieb = (id) => ({
+      id,
+      name: `Betrieb ${id}`,
+      einheiten: [{ id: "e1" }],
+      dienstarten: [{ id: "F", kurz: "F", name: "Früh", start: "06:00", ende: "14:00" }],
+      personen: [{ id: "p1", vorname: "Test", nachname: "Person", rolle: "leitung", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] }],
+      abweichungen: {},
+      abwesenheiten: [],
+      nachrichten: [],
+      notrufe: [],
+      anfragen: [],
+      einstellungen: {},
+    });
+    await B.bestandSchreiben(store, "qa-shared-1", { version: 9, mandanten: [mkBetrieb("m-qa-shared")] }, { durch: "Test" });
+    await B.bestandSchreiben(store, "qa-shared-2", { version: 9, mandanten: [mkBetrieb("m-qa-shared")] }, { durch: "Test" });
+    const sharedDok = await archivAblegen(store, {
+      mandantId: "m-qa-shared",
+      vertragId: "vt-sh",
+      rechnungNummer: "TR-2026-0009",
+      jahr: 2026,
+      monat: 12,
+      pdf: Buffer.from("%PDF-1.4\nshared\n%%EOF", "utf8"),
+      zeit: FEST_ISO,
+    });
+    expect(sharedDok.ok).toBe(true);
+    const vorherQa = process.env.CENTRIC_QA_MODUS;
+    process.env.CENTRIC_QA_MODUS = "1";
+    try {
+      const qaDeps = basisDeps({
+        sitzung: { rolle: "betreiber", konto: "k-qa-shared", zweifaktor: true, bestand: "qa-shared-1" },
+      }).deps;
+      const rSharedDok = await abrechnungBehandeln(
+        baueReq(`/api/abrechnung/dokumente?archId=${encodeURIComponent(sharedDok.eintrag.archId)}&mandantId=m-qa-shared&format=pdf`),
+        qaDeps,
+      );
+      expect(rSharedDok.status).toBe(403);
+
+      const rForeignRech = await abrechnungBehandeln(
+        baueReq(`/api/abrechnung/rechnungen?nummer=${encodeURIComponent(rechnungsNr)}`),
+        qaDeps,
+      );
+      expect(rForeignRech.status).toBe(403);
+    } finally {
+      if (vorherQa === undefined) delete process.env.CENTRIC_QA_MODUS;
+      else process.env.CENTRIC_QA_MODUS = vorherQa;
     }
   });
 

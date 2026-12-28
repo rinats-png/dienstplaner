@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import {
   RechnungslaufArchivPanel,
   AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN,
+  archivEintragNormalisieren,
   sichererApiBasisPfad as sichererPfadLauf,
 } from "../src/komponenten/abrechnung/rechnungslauf-archiv-panel.jsx";
 import {
@@ -21,8 +22,11 @@ import {
   ABRECHNUNG_SCHALTER_STANDARD,
   EXPORT_ARTEN,
   EXPORT_FORMATE,
+  postenAusApiNormalisieren,
   sichererApiBasisPfad as sichererPfadOp,
 } from "../src/komponenten/abrechnung/offene-posten-export-panel.jsx";
+import { zustandErstellen, offenePostenBerechnen } from "../server/lib/abrechnung/korrektur-mahnwesen.mjs";
+import { AUSNAHME_STATUS } from "../server/lib/abrechnung/ausnahme-warteschlange.mjs";
 import {
   BetreiberAbrechnungHub,
   ABRECHNUNG_TABS,
@@ -95,15 +99,74 @@ describe("WR-09 RechnungslaufArchivPanel", () => {
     }
   });
 
-  it("deaktiviert Retry planen bereits bei Status wiederholung_geplant", () => {
+  it("deaktiviert Retry planen bereits bei Status wiederholung_geplant und Als erledigt markieren bei erledigt", () => {
     const html = renderToStaticMarkup(h(RechnungslaufArchivPanel, {
       demo: false,
       initialDaten: {
         ...LAEUFE_DATEN,
-        ausnahmen: [{ id: "ax-2", typ: "Mail", kunde: "Haus Delta", status: "wiederholung_geplant" }],
+        ausnahmen: [
+          { id: "ax-2", typ: "Mail", kunde: "Haus Delta", status: "wiederholung_geplant" },
+          { id: "ax-3", typ: "PDF", kunde: "Haus Epsilon", status: AUSNAHME_STATUS.ERLEDIGT },
+        ],
       },
     }));
     expect(html).toMatch(/disabled=""[^>]*>Retry planen</);
+    expect(html).toMatch(/disabled=""[^>]*>Als erledigt markieren</);
+    expect(html).toContain("Erledigt");
+  });
+
+  it("normalisiert echte archivSuchen-Metadaten ohne erfundenen 0,00-€-Betrag und echte offenePostenBerechnen-Stufen", () => {
+    const realArch = {
+      archId: "recharch:abc:2026:12:RE-1:v2",
+      mandantId: "mand-real",
+      vertragId: "vt-99",
+      jahr: "2026",
+      monat: "12",
+      rechnungNummer: "RE-202612-099",
+      version: 2,
+      pdfSha256: "1234567890abcdef1234567890abcdef",
+    };
+    const normArch = archivEintragNormalisieren(realArch);
+    expect(normArch.id).toBe(realArch.archId);
+    expect(normArch.zeitraum).toBe("2026-12");
+    expect(normArch.sha256).toBe(realArch.pdfSha256);
+    expect(normArch.bruttoEuro).toBeNull();
+    const archHtml = renderToStaticMarkup(h(RechnungslaufArchivPanel, {
+      demo: true,
+      initialDaten: { ...LAEUFE_DATEN, archiv: [realArch] },
+    }));
+    expect(archHtml).toContain("RE-202612-099 · v2");
+    expect(archHtml).toContain("mand-real · Vertrag vt-99 · 2026-12");
+    expect(archHtml).toContain("SHA-256: 1234567890ab…abcdef");
+    expect(archHtml).not.toContain("2026-12 · 0,00");
+
+    const zu = zustandErstellen({
+      rechnungen: [
+        {
+          id: "r-op-1",
+          rechnungsNummer: "RE-OP-1",
+          mandantId: "m-op",
+          ausgestelltAm: "2026-12-01",
+          faelligAm: "2026-12-15",
+          nettoCent: 10000,
+          bruttoCent: 11900,
+          waehrung: "EUR",
+        },
+      ],
+    });
+    const realOp = offenePostenBerechnen(zu, { stichtag: "2026-12-20" });
+    const normOp = postenAusApiNormalisieren({
+      ...realOp,
+      rechnungenAuswahl: [{ id: "r-bezahlt", rechnungsNummer: "RE-BEZ-1", bruttoEuro: 50 }],
+    });
+    expect(normOp.offenePosten[0].mahnstufe).toBe("erinnerung_1");
+    expect(normOp.rechnungenAuswahl[0].id).toBe("r-bezahlt");
+    const opHtml = renderToStaticMarkup(h(OffenePostenExportPanel, {
+      demo: true,
+      initialDaten: realOp,
+    }));
+    expect(opHtml).toContain("1. Erinnerung (Entwurf)");
+    expect(opHtml).toContain("Jahresauswertung");
   });
 
   it("rendert Rechnungsläufe, WAL-Fortschritt, Kundenfehler, Ausnahmen & Archiv mit SHA-256", () => {
