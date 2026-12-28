@@ -14,12 +14,43 @@ import { zahl } from "../../lib/format.js";
 import { sitzungsKopf, zugangsdaten } from "../../speicher.js";
 import "../../crystal15/abrechnung-modul.css";
 
+export const STANDARD_API_BASE = "/api/abrechnung";
+
 export const SPERREN_STANDARD = Object.freeze({
   LIVE_ZAHLUNG_FREIGEGEBEN: false,
   SEPA_AUTO_EINZUG_ERLAUBT: false,
   BUCHUNG_AKTIV: false,
   SELBSTBUCHUNG_FREIGEGEBEN: false,
 });
+
+export function sichereApiBase(wert) {
+  if (typeof wert !== "string" || !wert || wert.startsWith("//") || !/^\/[A-Za-z0-9/_-]*$/.test(wert)) {
+    return STANDARD_API_BASE;
+  }
+  return wert.length > 1 && wert.endsWith("/") ? wert.slice(0, -1) : wert;
+}
+
+function sperrenNormalisieren(sperrenRoh) {
+  const basis = { ...SPERREN_STANDARD };
+  if (istObjekt(sperrenRoh)) {
+    for (const k of Object.keys(SPERREN_STANDARD)) basis[k] = sperrenRoh[k] === true;
+    for (const [k, v] of Object.entries(sperrenRoh)) {
+      if (/^AUTO_[A-Z0-9_]+_LIVE_FREIGEGEBEN$/.test(k)) basis[k] = v === true;
+    }
+  }
+  return basis;
+}
+
+function istLiveGesperrt(sperren) {
+  const s = istObjekt(sperren) ? sperren : SPERREN_STANDARD;
+  for (const k of Object.keys(SPERREN_STANDARD)) {
+    if (s[k] !== true) return true;
+  }
+  for (const [k, v] of Object.entries(s)) {
+    if (/^AUTO_[A-Z0-9_]+_LIVE_FREIGEGEBEN$/.test(k) && v !== true) return true;
+  }
+  return false;
+}
 
 export const DASHBOARD_KENNZAHLEN_W_R17 = Object.freeze([
   "mrr",
@@ -112,12 +143,7 @@ function normalisiereDaten(eingang) {
     pilotListe: Array.isArray(d.pilotListe) ? d.pilotListe.filter(istObjekt) : [],
     handlungenListe: Array.isArray(d.handlungenListe) ? d.handlungenListe.filter(istObjekt) : [],
     zeitraum: typeof d.zeitraum === "string" && d.zeitraum.trim() ? d.zeitraum.trim() : "",
-    sperren: {
-      ...SPERREN_STANDARD,
-      ...Object.fromEntries(
-        Object.keys(SPERREN_STANDARD).map((k) => [k, sperrenRoh[k] === true]),
-      ),
-    },
+    sperren: sperrenNormalisieren(sperrenRoh),
   };
 }
 
@@ -127,7 +153,10 @@ function zaehlAusWert(wert) {
   return Number.isFinite(n) ? n : 0;
 }
 
-function fordAnzahl(anzahl) {
+function fordAnzahl(betrag, anzahl) {
+  if ((betrag === null || betrag === undefined) && (anzahl === null || anzahl === undefined)) {
+    return "Keine Daten geladen";
+  }
   if (anzahl === null || anzahl === undefined) return "Euro-Betrag (Anzahl nicht übermittelt)";
   return `${anzahlText(anzahl)} Vorgänge`;
 }
@@ -138,11 +167,13 @@ export function AbrechnungDashboard({
   demo = false,
   headers = null,
   stichtag = "",
+  apiBase = STANDARD_API_BASE,
 }) {
   const basisId = useId();
   const istDemo = demo === true || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
   const quelle = daten ?? initialDaten;
   const hatQuelle = quelle !== null && quelle !== undefined;
+  const effApiBase = sichereApiBase(apiBase);
   const [zustand, setZustand] = useState(() => (hatQuelle ? normalisiereDaten(quelle) : null));
   const [ladeStatus, setLadeStatus] = useState(istDemo ? "demo" : (hatQuelle ? "geladen" : "bereit"));
   const [fehler, setFehler] = useState(null);
@@ -155,7 +186,7 @@ export function AbrechnungDashboard({
     setLadeStatus("laedt");
     setFehler(null);
     try {
-      const res = await fetch("/api/betreiber-abrechnung/dashboard", {
+      const res = await fetch(`${effApiBase}/dashboard`, {
         headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
       });
@@ -169,7 +200,7 @@ export function AbrechnungDashboard({
       setLadeStatus("fehler");
       setFehler((e && e.message) || "Abrechnungs-Dashboard konnte nicht geladen werden.");
     }
-  }, [istDemo, hatQuelle]);
+  }, [istDemo, hatQuelle, effApiBase]);
 
   useEffect(() => {
     if (!istDemo && !hatQuelle) laden();
@@ -178,7 +209,7 @@ export function AbrechnungDashboard({
   const ansicht = hatQuelle ? normalisiereDaten(quelle) : (zustand || normalisiereDaten(null));
   const hatDaten = hatQuelle || zustand !== null;
   const sperren = ansicht.sperren;
-  const liveGesperrt = !sperren.LIVE_ZAHLUNG_FREIGEGEBEN || !sperren.BUCHUNG_AKTIV;
+  const liveGesperrt = istLiveGesperrt(sperren);
   const anzeigeStichtag = typeof stichtag === "string" && /^\d{4}-\d{2}-\d{2}$/.test(stichtag) ? stichtag : "";
 
   return (
@@ -303,19 +334,22 @@ export function AbrechnungDashboard({
             <span className="c15-abr-kachel-label">Offene Forderungen</span>
             <span className="c15-abr-kachel-wert">{euroText(ansicht.zahlungseingang.offeneForderungen)}</span>
             <span className="c15-abr-kachel-sub">
-              {fordAnzahl(ansicht.zahlungseingang.offeneForderungenAnzahl)}
+              {fordAnzahl(ansicht.zahlungseingang.offeneForderungen, ansicht.zahlungseingang.offeneForderungenAnzahl)}
             </span>
           </div>
           <div
-            className={`c15-abr-kachel ${zaehlAusWert(ansicht.zahlungseingang.ueberfaelligeForderungen) > 0 ? "c15-abr-kachel-danger" : "c15-abr-kachel-zahlung"}`}
+            className={`c15-abr-kachel ${zaehlAusWert(ansicht.zahlungseingang.ueberfaelligeForderungen) > 0 || zaehlAusWert(ansicht.zahlungseingang.ueberfaelligeForderungenAnzahl) > 0 ? "c15-abr-kachel-danger" : "c15-abr-kachel-zahlung"}`}
             data-kpi="ueberfaelligeForderungen"
           >
             <span className="c15-abr-kachel-label">Überfällige Forderungen</span>
             <span className="c15-abr-kachel-wert">{euroText(ansicht.zahlungseingang.ueberfaelligeForderungen)}</span>
             <span className="c15-abr-kachel-sub">
-              {zaehlAusWert(ansicht.zahlungseingang.ueberfaelligeForderungen) > 0
-                ? `! ${fordAnzahl(ansicht.zahlungseingang.ueberfaelligeForderungenAnzahl)}`
-                : "Keine überfälligen Posten"}
+              {(ansicht.zahlungseingang.ueberfaelligeForderungen === null || ansicht.zahlungseingang.ueberfaelligeForderungen === undefined)
+                && (ansicht.zahlungseingang.ueberfaelligeForderungenAnzahl === null || ansicht.zahlungseingang.ueberfaelligeForderungenAnzahl === undefined)
+                ? "Keine Daten geladen"
+                : (zaehlAusWert(ansicht.zahlungseingang.ueberfaelligeForderungen) > 0 || zaehlAusWert(ansicht.zahlungseingang.ueberfaelligeForderungenAnzahl) > 0
+                  ? `! ${fordAnzahl(ansicht.zahlungseingang.ueberfaelligeForderungen, ansicht.zahlungseingang.ueberfaelligeForderungenAnzahl)}`
+                  : "Keine überfälligen Posten")}
             </span>
           </div>
           <div
@@ -325,7 +359,7 @@ export function AbrechnungDashboard({
             <span className="c15-abr-kachel-label">Fehlgeschlagene Abbuchungen</span>
             <span className="c15-abr-kachel-wert">{euroText(ansicht.zahlungseingang.fehlgeschlageneAbbuchungen)}</span>
             <span className="c15-abr-kachel-sub">
-              {fordAnzahl(ansicht.zahlungseingang.fehlgeschlageneAbbuchungenAnzahl)}
+              {fordAnzahl(ansicht.zahlungseingang.fehlgeschlageneAbbuchungen, ansicht.zahlungseingang.fehlgeschlageneAbbuchungenAnzahl)}
             </span>
           </div>
         </div>
@@ -376,6 +410,20 @@ export function AbrechnungDashboard({
           </div>
         </div>
 
+        {ansicht.pilotListe.length > 0 && (
+          <div className="c15-abr-aktionen-liste" aria-label="Auslaufende Pilotphasen">
+            {ansicht.pilotListe.map((p, idx) => (
+              <div key={typeof p.id === "string" && p.id ? p.id : `p-${idx}`} className="c15-abr-zeile">
+                <div className="c15-abr-zeile-info">
+                  <strong className="c15-kv-zeile-titel">{String(p.kundeName || p.titel || p.id || "Pilotphase")}</strong>
+                  {p.pilotEnde && <span className="c15-kv-zeile-meta">{`Pilotende: ${String(p.pilotEnde)}`}</span>}
+                </div>
+                <Pill size="sm" tone="warn">◆ Pilot läuft aus</Pill>
+              </div>
+            ))}
+          </div>
+        )}
+
         {ansicht.handlungenListe.length > 0 && (
           <div className="c15-abr-aktionen-liste" aria-label="Erforderliche Betreiberhandlungen">
             {ansicht.handlungenListe.map((h, idx) => (
@@ -395,7 +443,7 @@ export function AbrechnungDashboard({
 
       <section className="c15-abr-bereich" aria-labelledby={`${basisId}-sperren`}>
         <h3 id={`${basisId}-sperren`} className="c15-abr-titel">
-          Harte Produktivsperren (Quellcode)
+          Übermittelter Sperrstatus
         </h3>
         <div className="c15-abr-sperren">
           {Object.entries(sperren).map(([name, aktiv]) => (

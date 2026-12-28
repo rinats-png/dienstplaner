@@ -10,11 +10,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { AbrechnungDashboard, DASHBOARD_KENNZAHLEN_W_R17 } from "../src/komponenten/abrechnung/abrechnung-dashboard.jsx";
+import {
+  AbrechnungDashboard,
+  DASHBOARD_KENNZAHLEN_W_R17,
+  STANDARD_API_BASE,
+  sichereApiBase as dashSichereApiBase,
+} from "../src/komponenten/abrechnung/abrechnung-dashboard.jsx";
 import {
   EXCEL_IMPORT_MAX_BYTES,
   KundenVertraegePanel,
   excelImportDateiPruefen,
+  sichereApiBase as kvSichereApiBase,
   tageBisFrist,
 } from "../src/komponenten/abrechnung/kunden-vertraege-panel.jsx";
 import {
@@ -204,11 +210,31 @@ describe("WR-08 — AbrechnungDashboard (W-R17, 14 Kennzahlen & strikte Trennung
     expect(html).toContain("Rücklastschrift prüfen");
 
     // Sperren bleiben geschlossen
+    expect(html).toContain("Übermittelter Sperrstatus");
     expect(html).toContain("LIVE_GESPERRT");
     expect(html).toContain("LIVE_ZAHLUNG_FREIGEGEBEN: geschlossen");
     expect(html).toContain("SEPA_AUTO_EINZUG_ERLAUBT: geschlossen");
     expect(html).toContain("BUCHUNG_AKTIV: geschlossen");
     expect(html).toContain("SELBSTBUCHUNG_FREIGEGEBEN: geschlossen");
+
+    // AUTO_*_LIVE_FREIGEGEBEN hält LIVE_GESPERRT aktiv
+    const htmlAutoSperre = renderToStaticMarkup(h(AbrechnungDashboard, {
+      daten: {
+        ...MUSTER_DASHBOARD,
+        pilotListe: [{ id: "p1", kundeName: "Pilot Haus", pilotEnde: "2027-01-24" }],
+        sperren: {
+          LIVE_ZAHLUNG_FREIGEGEBEN: true,
+          SEPA_AUTO_EINZUG_ERLAUBT: true,
+          BUCHUNG_AKTIV: true,
+          SELBSTBUCHUNG_FREIGEGEBEN: true,
+          AUTO_RECHNUNG_LIVE_FREIGEGEBEN: false,
+        },
+      },
+      demo: true,
+    }));
+    expect(htmlAutoSperre).toContain("LIVE_GESPERRT");
+    expect(htmlAutoSperre).toContain("Pilot Haus");
+    expect(htmlAutoSperre).toContain("Pilotende: 2027-01-24");
   });
 
   it("rendert null-sicher ohne Fehler bei fehlenden oder leeren Daten", () => {
@@ -216,7 +242,26 @@ describe("WR-08 — AbrechnungDashboard (W-R17, 14 Kennzahlen & strikte Trennung
       const html = renderToStaticMarkup(h(AbrechnungDashboard, { daten: d }));
       expect(html).toContain("1. Prognose (Vertragsbasis)");
       expect(html).toContain("LIVE_GESPERRT");
+      expect(html).toContain("Keine Daten geladen");
+      expect(html).not.toContain("Keine überfälligen Posten");
       expect(html).toContain("—");
+    }
+    const htmlNurAnzahl = renderToStaticMarkup(h(AbrechnungDashboard, {
+      daten: { zahlungseingang: { ueberfaelligeForderungen: 0, ueberfaelligeForderungenAnzahl: 2 } },
+    }));
+    expect(htmlNurAnzahl).toContain("c15-abr-kachel-danger");
+    expect(htmlNurAnzahl).toContain("! 2 Vorgänge");
+  });
+
+  it("prüft apiBase strikt fail-closed auf /api/abrechnung", () => {
+    expect(STANDARD_API_BASE).toBe("/api/abrechnung");
+    for (const fn of [dashSichereApiBase, kvSichereApiBase]) {
+      expect(fn("/api/abrechnung")).toBe("/api/abrechnung");
+      expect(fn("/api/custom_v1/")).toBe("/api/custom_v1");
+      expect(fn("//evil.test/api")).toBe("/api/abrechnung");
+      expect(fn("https://evil.test/api")).toBe("/api/abrechnung");
+      expect(fn("/api/foo?bar=1")).toBe("/api/abrechnung");
+      expect(fn("")).toBe("/api/abrechnung");
     }
   });
 });
@@ -259,9 +304,9 @@ describe("WR-08 — KundenVertraegePanel (W-R18 Teil 1: Kunden, Angebote, Vertr�
     expect(html).toContain("Duplikatwarnung (Zeile 3)");
     expect(html).toContain("Bestandskunde bereits unter k-2 vorhanden.");
     expect(html).toContain("2FA-Bestätigungscode");
-    expect(html).toContain("Import gesperrt (LIVE_GESPERRT)");
+    expect(html).toMatch(/role="tabpanel"[^>]*aria-labelledby="[^"]+"/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Import gesperrt \(LIVE_GESPERRT\)<\/button>/);
     expect(html).toContain("LIVE_GESPERRT");
-    expect(html).toContain("disabled=\"\"");
   });
 
   it("rendert alle 4 Tabs leer/null-sicher", () => {
@@ -317,7 +362,7 @@ describe("WR-08 — Demo-Isolation (0 Fetches) & Crystal-1.5 CSS-/JSX-Hygiene", 
     for (const m of css.matchAll(/box-shadow\s*:\s*([^;]+);/gi)) {
       expect(m[1].trim(), `box-shadow literal: ${m[0]}`).toMatch(/^(?:none|var\(--(?:v4|c15)-[a-z0-9-]+\))$/);
     }
-    // 0 transition: all
+    // Keine pauschalen Übergänge
     expect(css).not.toMatch(/transition\s*:[^;]*\ball\b/i);
     // 0 undefinierte --v4-* / --c15-* Tokens (explizit ohne unerlaubte Alttokens)
     const verbotenSurface = ["--v4", "surface"].join("-");

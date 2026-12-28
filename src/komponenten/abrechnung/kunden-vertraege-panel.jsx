@@ -13,6 +13,7 @@ import { sitzungsKopf, zugangsdaten } from "../../speicher.js";
 import { CODEFELD } from "../../lib/eingabefelder.js";
 import "../../crystal15/abrechnung-modul.css";
 
+export const STANDARD_API_BASE = "/api/abrechnung";
 export const EXCEL_IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 const ERLAUBTE_ENDUNGEN = Object.freeze([".xlsx", ".xls", ".csv"]);
 const TAG_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -23,6 +24,35 @@ const SPERREN_STANDARD = Object.freeze({
   BUCHUNG_AKTIV: false,
   SELBSTBUCHUNG_FREIGEGEBEN: false,
 });
+
+export function sichereApiBase(wert) {
+  if (typeof wert !== "string" || !wert || wert.startsWith("//") || !/^\/[A-Za-z0-9/_-]*$/.test(wert)) {
+    return STANDARD_API_BASE;
+  }
+  return wert.length > 1 && wert.endsWith("/") ? wert.slice(0, -1) : wert;
+}
+
+function sperrenNormalisieren(sperrenRoh) {
+  const basis = { ...SPERREN_STANDARD };
+  if (istObjekt(sperrenRoh)) {
+    for (const k of Object.keys(SPERREN_STANDARD)) basis[k] = sperrenRoh[k] === true;
+    for (const [k, v] of Object.entries(sperrenRoh)) {
+      if (/^AUTO_[A-Z0-9_]+_LIVE_FREIGEGEBEN$/.test(k)) basis[k] = v === true;
+    }
+  }
+  return basis;
+}
+
+function istLiveGesperrt(sperren) {
+  const s = istObjekt(sperren) ? sperren : SPERREN_STANDARD;
+  for (const k of Object.keys(SPERREN_STANDARD)) {
+    if (s[k] !== true) return true;
+  }
+  for (const [k, v] of Object.entries(s)) {
+    if (/^AUTO_[A-Z0-9_]+_LIVE_FREIGEGEBEN$/.test(k) && v !== true) return true;
+  }
+  return false;
+}
 
 const TABS = Object.freeze([
   { id: "kunden", label: "Kunden" },
@@ -110,6 +140,7 @@ function normalisiereDaten(eingang) {
     angebote: Array.isArray(d.angebote) ? d.angebote.filter(istObjekt) : [],
     vertraege: Array.isArray(d.vertraege) ? d.vertraege.filter(istObjekt) : [],
     importVorschau: Array.isArray(d.importVorschau) ? d.importVorschau.filter(istObjekt) : [],
+    vorschauId: typeof d.vorschauId === "string" && d.vorschauId.trim() ? d.vorschauId.trim() : "",
     duplikate: Array.isArray(d.duplikate) ? d.duplikate.filter(istObjekt) : [],
   };
 }
@@ -123,19 +154,16 @@ export function KundenVertraegePanel({
   sperren = null,
   initialTab = "kunden",
   maxImportBytes = EXCEL_IMPORT_MAX_BYTES,
+  apiBase = STANDARD_API_BASE,
 }) {
   const basisId = useId();
   const istDemo = demo === true || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
+  const effApiBase = sichereApiBase(apiBase);
   const quelle = daten ?? initialDaten;
   const basis = normalisiereDaten(quelle);
 
-  const effSperren = {
-    ...SPERREN_STANDARD,
-    ...(istObjekt(sperren) ? Object.fromEntries(Object.keys(SPERREN_STANDARD).map((k) => [k, sperren[k] === true])) : {}),
-  };
-  const liveGesperrt = !effSperren.LIVE_ZAHLUNG_FREIGEGEBEN
-    || !effSperren.BUCHUNG_AKTIV
-    || !effSperren.SELBSTBUCHUNG_FREIGEGEBEN;
+  const effSperren = sperrenNormalisieren(sperren);
+  const liveGesperrt = istLiveGesperrt(effSperren);
 
   const gueltigerStartTab = TABS.some((t) => t.id === initialTab) ? initialTab : "kunden";
   const [tab, setTab] = useState(gueltigerStartTab);
@@ -144,6 +172,7 @@ export function KundenVertraegePanel({
   const [dateiName, setDateiName] = useState("");
   const [dateiGroesse, setDateiGroesse] = useState(0);
   const [dateiObj, setDateiObj] = useState(null);
+  const [vorschauId, setVorschauId] = useState(() => basis.vorschauId);
   const [vorschau, setVorschau] = useState(() => basis.importVorschau);
   const [duplikate, setDuplikate] = useState(() => basis.duplikate);
   const [zweifaktorCode, setZweifaktorCode] = useState("");
@@ -159,6 +188,7 @@ export function KundenVertraegePanel({
     setDateiName("");
     setDateiGroesse(0);
     setDateiObj(null);
+    setVorschauId("");
     setVorschau([]);
     setDuplikate([]);
     if (dateiInputRef.current) dateiInputRef.current.value = "";
@@ -211,7 +241,7 @@ export function KundenVertraegePanel({
       const kopfMultipart = Object.fromEntries(
         Object.entries(kopfRoh).filter(([k]) => k.toLowerCase() !== "content-type"),
       );
-      const res = await fetch("/api/betreiber-abrechnung/excel-import/preview", {
+      const res = await fetch(`${effApiBase}/excel-import/preview`, {
         method: "POST",
         headers: kopfMultipart,
         credentials: "same-origin",
@@ -222,6 +252,7 @@ export function KundenVertraegePanel({
         dateiStatusLeeren();
         throw new Error((json && json.fehler) || "Trockenlauf-Vorschau fehlgeschlagen.");
       }
+      setVorschauId(typeof json.vorschauId === "string" && json.vorschauId.trim() ? json.vorschauId.trim() : "");
       setVorschau(Array.isArray(json.vorschau) ? json.vorschau.filter(istObjekt) : []);
       setDuplikate(Array.isArray(json.duplikate) ? json.duplikate.filter(istObjekt) : []);
       setMeldung("Trockenlauf-Vorschau erstellt. Es wurden keine Verträge oder Rechnungen geändert.");
@@ -240,20 +271,21 @@ export function KundenVertraegePanel({
       setFehler("Bitte einen frischen 2FA-Bestätigungscode eingeben.");
       return;
     }
-    if (vorschau.length === 0) {
-      setFehler("Keine geprüfte Vorschau vorhanden.");
+    if (vorschau.length === 0 || (!dateiName && !vorschauId)) {
+      setFehler("Keine geprüfte Vorschau mit Dateiname oder Vorschau-ID vorhanden.");
       return;
     }
     setLaeuft(true);
     setFehler(null);
     setMeldung(null);
     try {
-      const res = await fetch("/api/betreiber-abrechnung/excel-import/confirm", {
+      const res = await fetch(`${effApiBase}/excel-import/confirm`, {
         method: "POST",
         headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
         body: JSON.stringify({
-          dateiname: dateiName,
+          ...(dateiName ? { dateiname: dateiName } : {}),
+          ...(vorschauId ? { vorschauId } : {}),
           dryRun: false,
           zweifaktorCode: zweifaktorCode.trim(),
         }),
@@ -266,6 +298,7 @@ export function KundenVertraegePanel({
       dateiStatusLeeren();
       setMeldung("Excel-V4-Import bestätigt.");
     } catch (e) {
+      setZweifaktorCode("");
       setFehler((e && e.message) || "Excel-V4-Import konnte nicht bestätigt werden.");
     } finally {
       setLaeuft(false);
@@ -273,6 +306,7 @@ export function KundenVertraegePanel({
   };
 
   const panelId = `${basisId}-panel`;
+  const panelTitelId = `${basisId}-panel-titel`;
 
   return (
     <Card className="c15-kv-karte">
@@ -312,10 +346,10 @@ export function KundenVertraegePanel({
         />
       </div>
 
-      <div id={panelId} role="tabpanel" className="c15-kv-bereich">
+      <div id={panelId} role="tabpanel" aria-labelledby={panelTitelId} className="c15-kv-bereich">
         {tab === "kunden" && (
           <>
-            <h3 className="c15-kv-titel">Kundenbestand</h3>
+            <h3 id={panelTitelId} className="c15-kv-titel">Kundenbestand</h3>
             <div className="c15-kv-form-reihe">
               <Field label="Kunden filtern (Name, ID, Tarif, Status)">
                 <Inp
@@ -360,7 +394,7 @@ export function KundenVertraegePanel({
 
         {tab === "angebote" && (
           <>
-            <h3 className="c15-kv-titel">Angebote (Versionshistorie &amp; Umwandlungsvorschau)</h3>
+            <h3 id={panelTitelId} className="c15-kv-titel">Angebote (Versionshistorie &amp; Umwandlungsvorschau)</h3>
             {basis.angebote.length === 0 ? (
               <Leer
                 titel="Keine Angebote vorhanden"
@@ -424,7 +458,7 @@ export function KundenVertraegePanel({
 
         {tab === "vertraege" && (
           <>
-            <h3 className="c15-kv-titel">Verträge (zeitliche Versionen, Pilot-/Test-Countdowns, Verlängerung &amp; Kündigung)</h3>
+            <h3 id={panelTitelId} className="c15-kv-titel">Verträge (zeitliche Versionen, Pilot-/Test-Countdowns, Verlängerung &amp; Kündigung)</h3>
             {basis.vertraege.length === 0 ? (
               <Leer
                 titel="Keine Verträge vorhanden"
@@ -487,7 +521,7 @@ export function KundenVertraegePanel({
         {tab === "import" && (
           <>
             <div className="c15-kv-zeile-kopf">
-              <h3 className="c15-kv-titel">Excel-V4-Import-Vorschau (Trockenlauf)</h3>
+              <h3 id={panelTitelId} className="c15-kv-titel">Excel-V4-Import-Vorschau (Trockenlauf)</h3>
               {liveGesperrt && <Pill size="sm" tone="warn">LIVE_GESPERRT</Pill>}
             </div>
             <p className="c15-kv-hinweis">
@@ -582,7 +616,7 @@ export function KundenVertraegePanel({
                     type="submit"
                     size="sm"
                     kind="primary"
-                    disabled={istDemo || liveGesperrt || laeuft || vorschau.length === 0 || !zweifaktorCode.trim()}
+                    disabled={istDemo || liveGesperrt || laeuft || vorschau.length === 0 || (!dateiName && !vorschauId) || !zweifaktorCode.trim()}
                   >
                     {liveGesperrt ? "Import gesperrt (LIVE_GESPERRT)" : "Import mit 2FA bestätigen"}
                   </Btn>
