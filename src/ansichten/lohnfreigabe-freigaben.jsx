@@ -293,9 +293,15 @@ const PAKET_NAMEN = PAKET_ANZEIGENAMEN;
 const BUCHUNGSART = { tarif: "Tarifwechsel", intelligence: "Intelligence", credits: "Zusatzcredits", paket: "Branchenpaket",
   "anfrage-tarif": "Anfrage Tarif", "anfrage-intelligence": "Anfrage Intelligence", "anfrage-credits": "Anfrage Zusatzcredits", "anfrage-paket": "Anfrage Branchenpaket" };
 const euroNetto = (n) => `${Number(n).toFixed(2).replace(".", ",")} € netto`;
+const creditPaketLabel = (id) => {
+  if (typeof id !== "string") return null;
+  if (!id.startsWith("nach_")) return null;
+  const zahl = Number(id.slice(5));
+  return Number.isFinite(zahl) && zahl > 0 ? `${zahl.toLocaleString("de-DE")} Credits` : id;
+};
 export const buchungText = (e) => [e.am.slice(0, 10), BUCHUNGSART[e.art] || e.art,
-  e.art.endsWith("intelligence") && e.zu === null ? "Kündigung" : e.art.endsWith("paket") && e.zu === null ? `Abbestellung${e.von ? ` ${e.von}` : ""}` : e.art.endsWith("credits") ? (typeof e.zu === "string" && e.zu.startsWith("nach_") ? e.zu : null) : e.zu,
-  e.ab ? `ab ${e.ab}` : null, e.preisNeu === null || e.preisNeu === undefined ? null : `${euroNetto(e.preisNeu)} je Monat`,
+  e.art.endsWith("intelligence") && e.zu === null ? "Kündigung" : e.art.endsWith("paket") && e.zu === null ? `Abbestellung${e.von ? ` ${e.von}` : ""}` : e.art.endsWith("credits") ? creditPaketLabel(e.zu) : e.zu,
+  e.ab ? `ab ${e.ab}` : null, e.preisNeu === null || e.preisNeu === undefined ? null : (e.art.endsWith("credits") ? `${euroNetto(e.preisNeu)} einmalig` : `${euroNetto(e.preisNeu)} je Monat`),
   e.kiDatenschutzZustimmung && e.kiDatenschutzZustimmung.version ? `KI-Datenschutz ${e.kiDatenschutzZustimmung.version}` : null].filter(Boolean).join(", ");
 /** Baut den Anfragekörper für POST /api/selbstbuchung; bei bereich: "paket" wird aktion ("buchen" | "abbestellen") explizit durchgereicht. */
 export const selbstbuchungAnfrage = (o, extra = {}) => ({
@@ -320,7 +326,7 @@ export const selbstbuchungMeldung = (o, ruecknahme = false) => {
   if (ruecknahme)
     return `Kündigung zurückgenommen (${euroNetto(o.preisNeu)} je Monat ab ${o.ab}). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
   if (o.bereich === "credits")
-    return `Gebucht: ${o.name} sofort für ${o.ab} (${euroNetto(o.preisNeu)} je Monat, ohne Übertrag). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
+    return `Gebucht: ${o.name} sofort für ${o.ab} (${euroNetto(o.preisNeu)} einmalig, ohne Übertrag). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
   return `Gebucht: ${o.name} ab ${o.ab} (${euroNetto(o.preisNeu)} je Monat). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
 };
 

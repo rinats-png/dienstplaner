@@ -2309,6 +2309,8 @@ export function BetreiberKiKosten({
           modus: "uebernehmen",
           format: importFormat,
           inhalt: importInhalt,
+          importId: importVorschau?.importId || null,
+          vorschauBestaetigt: Boolean(importVorschau),
           dateiname: importDateiname || `google-billing.${importFormat}`,
           zweifaktor: importZweifaktor.trim(),
         }),
@@ -2323,7 +2325,7 @@ export function BetreiberKiKosten({
     } finally {
       setImportLaeuft(false);
     }
-  }, [importFormat, importInhalt, importDateiname, importZweifaktor, ladeDaten]);
+  }, [importFormat, importInhalt, importDateiname, importVorschau, importZweifaktor, ladeDaten]);
 
   const handleGuthabenSpeichern = useCallback(async () => {
     setGuthabenLaeuft(true);

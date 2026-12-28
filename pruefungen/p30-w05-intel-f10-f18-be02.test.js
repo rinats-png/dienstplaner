@@ -372,7 +372,7 @@ describe("P30-W05: Schema-Validierung der LLM-Antworten & Adapter-Härtung", () 
       paket: {},
     });
     expect(erg.ausgabe).toEqual({ text: "Freigegebener Entwurf." });
-    expect(erg.nutzung).toEqual({ eingabeToken: 125, ausgabeToken: 100 });
+    expect(erg.nutzung).toEqual({ eingabeToken: 100, ausgabeToken: 100 });
   });
 
   it("weist unsichere finishReason-Werte und unerlaubte Extra-Felder im JSON fail-closed ab", async () => {

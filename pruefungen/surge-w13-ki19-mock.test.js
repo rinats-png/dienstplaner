@@ -847,7 +847,18 @@ describe("W13 §1: 19-Funktions-Katalog-Parität & 53 (gemini_generate) Fail-Clo
     expect(res.status).toBe(200);
     expect(res.daten.ausgabe).toEqual({ text: "Sauberer Entwurf." });
     expect(JSON.stringify(res.daten.ausgabe)).not.toContain("Reasoning-Kette");
-    expect(res.daten.nutzung).toEqual({ eingabeToken: 300, ausgabeToken: 100 });
+    expect(res.daten.nutzung).toEqual({
+      eingabeToken: 250,
+      eingabeGesamt: 250,
+      eingabeUncached: 200,
+      cache: 50,
+      toolUse: 0,
+      ausgabeToken: 100,
+      ausgabeGesamt: 100,
+      ausgabeKandidaten: 40,
+      thinking: 60,
+      gesamt: 350,
+    });
     expect(gesehen).toHaveLength(1);
     expect(gesehen[0].url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent");
     expect(gesehen[0].headers["x-goog-api-key"]).toBe(MOCK_TOKEN);

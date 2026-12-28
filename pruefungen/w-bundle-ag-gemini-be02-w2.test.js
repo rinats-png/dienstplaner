@@ -268,8 +268,10 @@ describe("BE-02 Welle 2: Endpunkte (ki-loeschkontrolle & governance)", () => {
     expect(text).not.toMatch(/\b(apiBudget|budgetMikroEuro|restErloesEuro|usd)\b/i);
     const body = JSON.parse(text);
     expect(body.kiAnbieterBereit).toBe(false);
-    expect(body.credits).toEqual({
+    expect(body.credits).toMatchObject({
       tarifId: "plus",
+      tarifName: "Intelligence Plus",
+      preisversion: "2026-12-24",
       creditsGesamt: 2500,
       creditsVerbraucht: 1900,
       creditsRest: 600,
@@ -277,6 +279,12 @@ describe("BE-02 Welle 2: Endpunkte (ki-loeschkontrolle & governance)", () => {
       warnstufe: 75,
       gesperrt: false,
       nachbuchungHinweis: "Mehr als 75 % des monatlichen Credit-Kontingents sind verbraucht.",
+      naechsteErneuerung: "2027-01-01",
+      zusatzpakete: { anzahl: 0, credits: 0 },
+      nachbuchungen: [],
+      verlaufTage: [],
     });
+    expect(Object.keys(body.credits)).toHaveLength(15);
+    expect(body.credits.vorschauJeAktion).toHaveLength(12);
   });
 });

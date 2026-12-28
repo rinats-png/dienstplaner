@@ -6,8 +6,16 @@ import { Card, Btn } from "../ui/bausteine.jsx";
 
 /** Bildschirm für einen Ladefehler: Text (string) oder { titel, text, neuladen?, demoAnlegen? }. */
 export function Ladefehlerseite({ ladefehler, onNeuLaden, onDemoAnlegen, onAbmelden }) {
+  const rohText = typeof ladefehler === "string" ? ladefehler : "";
+  const istNetzFehler = /^(failed to fetch|load failed|networkerror|network request failed)\b/i.test(rohText.trim());
   const f = typeof ladefehler === "string"
-    ? { titel: "Die Daten lassen sich nicht laden", text: ladefehler, neuladen: true }
+    ? {
+      titel: istNetzFehler ? "Keine Verbindung zum Server" : "Die Daten lassen sich nicht laden",
+      text: istNetzFehler
+        ? "Offline oder Server nicht erreichbar. Bitte Verbindung prüfen und erneut laden."
+        : ladefehler,
+      neuladen: true,
+    }
     : ladefehler;
   return (
     <div className="sw-root"><main aria-label="Ladefehler" style={{ minHeight: "100vh", display: "flex",

@@ -81,6 +81,7 @@ export const TABLET_NAV_ICONS = Object.freeze({
   einrichtungszugriff: "schluessel",
   adressen: "nadel",
   rechnungen: "euro",
+  kikosten: "pruefliste",
   rabatte: "tarif",
   tarife: "saeulen",
   rechner: "rechner",
