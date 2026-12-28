@@ -23,13 +23,17 @@
 
 import { crc32, deflateRawSync } from "node:zlib";
 import { auditDetailsBereinigen } from "../zahlungsadapter.mjs";
+import { preisversion, preisversionBekannt, prozentKaskadeCent, tarifVon, zuCent } from "../preise.mjs";
 import {
   istIsoDatum,
   zuBigIntCent,
   ausBigIntCent,
   tageZwischen,
+  tageAddieren,
   offenePostenBerechnen,
 } from "./korrektur-mahnwesen.mjs";
+import { vertragPruefen } from "../vertragsstatus.mjs";
+import { hashKanonisch, positionenSummenBerechnen, vertragStandAm } from "./vertrags-lebenszyklus.mjs";
 
 export const EXPORT_ARTEN = Object.freeze([
   "rechnungsjournal",
@@ -146,6 +150,391 @@ function monateZwischen(vonIso, bisIso) {
   return ergebnis;
 }
 
+const BEENDETE_VERTRAGSSTATUS = new Set([
+  "gekuendigt",
+  "vertragsende",
+  "abwicklung",
+  "pruefung",
+  "abgeschlossen",
+  "beendet",
+  "storniert",
+]);
+const INAKTIVE_VERTRAGSSTATUS = new Set(["entwurf", "pausiert", ...BEENDETE_VERTRAGSSTATUS]);
+
+const istObjekt = (wert) => !!wert && typeof wert === "object" && !Array.isArray(wert);
+
+const erstGueltigesDatum = (...kandidaten) => {
+  for (const k of kandidaten) {
+    if (istIsoDatum(k)) return k;
+  }
+  return null;
+};
+
+function versionenSortieren(versionen) {
+  return versionen
+    .filter(istObjekt)
+    .map((v, idx) => ({ v, idx }))
+    .sort((a, b) => {
+      const da = istIsoDatum(a.v.gueltigAb) ? a.v.gueltigAb : "9999-12-31";
+      const db = istIsoDatum(b.v.gueltigAb) ? b.v.gueltigAb : "9999-12-31";
+      if (da !== db) return da.localeCompare(db);
+      const va = Number.isSafeInteger(a.v.version) ? a.v.version : a.idx;
+      const vb = Number.isSafeInteger(b.v.version) ? b.v.version : b.idx;
+      return va - vb || a.idx - b.idx;
+    })
+    .map((e) => e.v);
+}
+
+function versionHashPruefen(v) {
+  const historie = istObjekt(v.vertragBasis) && Array.isArray(v.vertragBasis.historie) ? v.vertragBasis.historie : [];
+  const letzter = historie[historie.length - 1];
+  if (!letzter || typeof letzter.hash !== "string") return false;
+  return v.hash === hashKanonisch({
+    version: v.version,
+    gueltigAb: v.gueltigAb,
+    gueltigBis: v.gueltigBis,
+    erstelltAm: v.erstelltAm,
+    erstelltDurch: v.erstelltDurch,
+    grund: v.grund,
+    vermerk: v.vermerk,
+    tarifId: v.tarifId,
+    preisversion: v.preisversion,
+    zahlweise: v.zahlweise,
+    jahresAb: v.jahresAb,
+    standorte: v.standorte,
+    planer: v.planer,
+    positionen: v.positionen,
+    rabattProzent: v.rabattProzent,
+    phase: v.phase,
+    geplanterStatus: v.geplanterStatus,
+    vertragsendeAm: v.vertragsendeAm,
+    kuendigungsfristTage: v.kuendigungsfristTage,
+    angebotRef: v.angebotRef,
+    vertraglicheGrundlage: v.vertraglicheGrundlage,
+    vertragBasisHash: letzter.hash,
+    vorherHash: v.vorherHash,
+  });
+}
+
+function ruecknahmeKettePruefen(lz) {
+  const nullHash = "0".repeat(64);
+  if (!Array.isArray(lz.versionen) || lz.versionen.length === 0) return false;
+  let vorherHash = nullHash;
+  let vorher = null;
+  let hatRuecknahmeUeberlappung = false;
+  for (let i = 0; i < lz.versionen.length; i += 1) {
+    const ver = lz.versionen[i];
+    if (!istObjekt(ver) || ver.version !== i + 1 || ver.vorherHash !== vorherHash) return false;
+    if (!vertragPruefen(ver.vertragBasis).ok) return false;
+    if (ver.vertragBasis.raum !== lz.raum || ver.vertragBasis.mandantId !== lz.mandantId) return false;
+    if (!istIsoDatum(ver.gueltigAb) || (ver.gueltigBis !== null && (!istIsoDatum(ver.gueltigBis) || ver.gueltigBis < ver.gueltigAb))) {
+      return false;
+    }
+    if (vorher !== null) {
+      if (ver.gueltigAb <= vorher.gueltigAb) return false;
+      if (vorher.gueltigBis !== null && ver.gueltigAb <= vorher.gueltigBis) {
+        if (ver.grund !== "kuendigung_zurueckgenommen") return false;
+        hatRuecknahmeUeberlappung = true;
+      }
+    }
+    if (!versionHashPruefen(ver)) return false;
+    vorherHash = ver.hash;
+    vorher = ver;
+  }
+  return hatRuecknahmeUeberlappung;
+}
+
+function versionAmStichtag(sortiert, stichtag) {
+  const datiert = sortiert.filter((v) => istIsoDatum(v.gueltigAb));
+  if (datiert.length === 0) {
+    return sortiert.length > 0 ? { version: sortiert[sortiert.length - 1], effektivBis: null } : null;
+  }
+  let treffer = null;
+  for (let i = 0; i < datiert.length; i += 1) {
+    const ver = datiert[i];
+    const naechste = datiert[i + 1] ?? null;
+    const abgeleitetBis = naechste && naechste.gueltigAb > ver.gueltigAb
+      ? tageAddieren(naechste.gueltigAb, -1)
+      : null;
+    const eigenesBis = istIsoDatum(ver.gueltigBis) ? ver.gueltigBis : null;
+    const effektivBis = eigenesBis && abgeleitetBis
+      ? (eigenesBis < abgeleitetBis ? eigenesBis : abgeleitetBis)
+      : (eigenesBis ?? abgeleitetBis);
+    if (stichtag >= ver.gueltigAb && (effektivBis === null || stichtag <= effektivBis)) {
+      treffer = { version: ver, effektivBis };
+    }
+  }
+  return treffer;
+}
+
+function rohStatusAusVersion(ver, fallback = null) {
+  if (!istObjekt(ver)) return fallback;
+  if (typeof ver.status === "string" && ver.status) return ver.status;
+  if (ver.grund === "kuendigung_zurueckgenommen" && !ver.geplanterStatus) return "aktiv";
+  if (typeof ver.geplanterStatus === "string" && ver.geplanterStatus) return ver.geplanterStatus;
+  if (istObjekt(ver.vertragBasis) && typeof ver.vertragBasis.status === "string" && ver.vertragBasis.status) {
+    return ver.vertragBasis.status;
+  }
+  return fallback;
+}
+
+function mrrCentAusVersion(ver, vertrag, { phaseAktiv = false, phaseModus = null, istEchterLebenszyklus = false, istPilot = false, effStatus = "" } = {}) {
+  const ausPositionen = () => {
+    if (!Array.isArray(ver.positionen) || ver.positionen.length === 0) return null;
+    const summen = positionenSummenBerechnen(ver.positionen, {
+      phaseAktiv,
+      phaseModus,
+      rabattProzent: typeof ver.rabattProzent === "number" ? ver.rabattProzent : 0,
+    });
+    const monat = BigInt(summen.nettoMonatCent);
+    const jahr = BigInt(summen.nettoJahrCent);
+    return monat + (jahr > 0n ? (jahr + 6n) / 12n : 0n);
+  };
+  const ausKatalog = () => {
+    const pvId = typeof ver.preisversion === "string" ? ver.preisversion : null;
+    const tarifId = typeof ver.tarifId === "string" ? ver.tarifId : null;
+    if (!pvId || !tarifId || !preisversionBekannt(pvId)) return null;
+    const tarif = tarifVon(preisversion(pvId), tarifId);
+    if (!tarif || !Number.isFinite(tarif.grund) || tarif.grund < 0) return null;
+    const basisCent = zuCent(tarif.grund);
+    const rabatt = typeof ver.rabattProzent === "number" ? ver.rabattProzent : 0;
+    return BigInt(rabatt > 0 ? prozentKaskadeCent(basisCent, [rabatt]).restCent : basisCent);
+  };
+
+  if (istEchterLebenszyklus) {
+    if (effStatus === "testbetrieb" || istPilot) {
+      return ausPositionen() ?? 0n;
+    }
+    const posCent = ausPositionen();
+    if (posCent !== null) return posCent;
+    if (Number.isSafeInteger(ver.mrrCent) && ver.mrrCent >= 0) return BigInt(ver.mrrCent);
+    if (Number.isSafeInteger(ver.monatspreisNettoCent) && ver.monatspreisNettoCent >= 0) return BigInt(ver.monatspreisNettoCent);
+    return ausKatalog() ?? 0n;
+  }
+
+  if (istPilot || effStatus !== "aktiv") return 0n;
+  if (Number.isSafeInteger(ver.mrrCent) && ver.mrrCent >= 0) return BigInt(ver.mrrCent);
+  if (Number.isSafeInteger(ver.monatspreisNettoCent) && ver.monatspreisNettoCent >= 0) return BigInt(ver.monatspreisNettoCent);
+  const posCent = ausPositionen();
+  if (posCent !== null) return posCent;
+  const katCent = ausKatalog();
+  if (katCent !== null) return katCent;
+  if (Number.isSafeInteger(vertrag.mrrCent) && vertrag.mrrCent >= 0) return BigInt(vertrag.mrrCent);
+  if (Number.isSafeInteger(vertrag.monatspreisNettoCent) && vertrag.monatspreisNettoCent >= 0) return BigInt(vertrag.monatspreisNettoCent);
+  return 0n;
+}
+
+function vertragAuswerten(v, index, { zeitraumVon, zeitraumBis, stichtag }) {
+  const leer = {
+    aktiv: false,
+    mrrBig: 0n,
+    waehrung: v.waehrung,
+    neukunde: false,
+    kuendigung: false,
+    pilotAuslaufend: null,
+    pilotAbgelaufen: null,
+  };
+  const vertragsId = typeof v.vertragsId === "string" && v.vertragsId
+    ? v.vertragsId
+    : (typeof v.id === "string" && v.id ? v.id : null);
+  const mandantId = typeof v.mandantId === "string" && v.mandantId ? v.mandantId : null;
+  const vertragKey = vertragsId || mandantId || `vertrag-${index + 1}`;
+  const basisLabel = v.kundeName || v.titel || v.kundenId || mandantId || vertragsId || `Pilotphase ${index + 1}`;
+
+  /* Legacy flat contract object (ohne versionen[]) */
+  if (!Array.isArray(v.versionen)) {
+    const aktiv = v.status === "aktiv" && (!v.gekuendigtZum || v.gekuendigtZum > stichtag);
+    let mrrBig = 0n;
+    if (aktiv && v.istPilot !== true) {
+      if (Number.isSafeInteger(v.monatspreisNettoCent) && v.monatspreisNettoCent >= 0) {
+        mrrBig = BigInt(v.monatspreisNettoCent);
+      } else if (Number.isSafeInteger(v.mrrCent) && v.mrrCent >= 0) {
+        mrrBig = BigInt(v.mrrCent);
+      }
+    }
+    const pilotEnde = erstGueltigesDatum(v.pilotEndetAm, v.pilotBis);
+    let pilotAuslaufend = null;
+    let pilotAbgelaufen = null;
+    if (v.istPilot === true && pilotEnde) {
+      const rest = tageZwischen(stichtag, pilotEnde);
+      if (rest !== null && rest >= 0 && rest <= 30) {
+        pilotAuslaufend = { id: vertragKey, kundeName: basisLabel, pilotEnde, restTage: rest, vertragsId, mandantId };
+      } else if (rest !== null && rest < 0 && v.status !== "gekuendigt" && !BEENDETE_VERTRAGSSTATUS.has(v.status)) {
+        pilotAbgelaufen = { id: vertragKey, kundeName: basisLabel, pilotEnde, vertragsId, mandantId };
+      }
+    }
+    const kuendigungsDatum = erstGueltigesDatum(v.gekuendigtAm, v.kuendigungAm);
+    return {
+      aktiv,
+      mrrBig,
+      waehrung: v.waehrung,
+      neukunde: v.istNeukunde !== false && imZeitraum(erstGueltigesDatum(v.beginnAm, v.vertragsbeginn), zeitraumVon, zeitraumBis),
+      kuendigung: imZeitraum(kuendigungsDatum, zeitraumVon, zeitraumBis),
+      pilotAuslaufend,
+      pilotAbgelaufen,
+    };
+  }
+
+  /* Versionierter Vertrag / lebenszyklus (versionen[]) */
+  const sortiert = versionenSortieren(v.versionen);
+  if (sortiert.length === 0) return leer;
+  const v1 = sortiert[0];
+  const istEchterLebenszyklus = v.format === 1
+    && v.loeschungDurchVertragsende === false
+    && typeof v1.hash === "string"
+    && istObjekt(v1.vertragBasis);
+
+  let stand = null;
+  let effVersion = null;
+  let effektivBis = null;
+  if (istEchterLebenszyklus) {
+    const erg = vertragStandAm(v, stichtag);
+    if (erg.ok) {
+      stand = erg;
+      effVersion = erg.version;
+      effektivBis = erg.effektivGueltigBis;
+    } else if (erg.code === "UEBERLAPPUNG" && ruecknahmeKettePruefen(v)) {
+      /* vertragsAenderungPlanen erlaubt kuendigung_zurueckgenommen vor gueltigBis,
+         während lebenszyklusPruefen diese Überlappung ablehnt (Kette oben vollständig hash-geprüft). */
+      const treffer = versionAmStichtag(sortiert, stichtag);
+      if (treffer) {
+        effVersion = treffer.version;
+        effektivBis = treffer.effektivBis;
+      }
+    } else if (erg.code !== "KEIN_GUELTIGER_STAND") {
+      throw new Error(erg.code || "LEBENSZYKLUS_UNGUELTIG");
+    }
+  } else {
+    const treffer = versionAmStichtag(sortiert, stichtag);
+    if (treffer) {
+      effVersion = treffer.version;
+      effektivBis = treffer.effektivBis;
+    }
+  }
+
+  /* Kündigungsereignis über die Versionenhistorie (Rücknahme bis stichtag beachten) */
+  let offeneKuendigungDatum = null;
+  for (let i = 0; i < sortiert.length; i += 1) {
+    const ver = sortiert[i];
+    const ereignisDatum = erstGueltigesDatum(ver.erstelltAm, ver.gueltigAb);
+    if (ereignisDatum && ereignisDatum > stichtag) continue;
+    const curStatus = rohStatusAusVersion(ver, v.status ?? null);
+    const prevStatus = i > 0 ? rohStatusAusVersion(sortiert[i - 1], v.status ?? null) : null;
+    if (ver.grund === "kuendigung_zurueckgenommen") {
+      offeneKuendigungDatum = null;
+    } else if (ver.grund === "kuendigung" || (curStatus === "gekuendigt" && prevStatus !== "gekuendigt")) {
+      offeneKuendigungDatum = istEchterLebenszyklus
+        ? erstGueltigesDatum(ver.vertragBasis?.kuendigungAm, ver.kuendigungAm, ver.gekuendigtAm, ver.erstelltAm, ver.gueltigAb)
+        : erstGueltigesDatum(
+          ver.kuendigungAm,
+          ver.gekuendigtAm,
+          ver.erstelltAm,
+          prevStatus !== null ? ver.gueltigAb : null,
+          ver.kuendigungZum,
+          ver.gekuendigtZum,
+          ver.vertragsendeAm,
+          ver.gueltigAb,
+        );
+    }
+  }
+  const kuendigung = imZeitraum(offeneKuendigungDatum, zeitraumVon, zeitraumBis);
+
+  const effStatus = effVersion ? rohStatusAusVersion(effVersion, v.status ?? null) : null;
+  const beginnDatum = erstGueltigesDatum(
+    v.beginnAm,
+    v.vertragsbeginn,
+    v1.beginnAm,
+    v1.vertragBasis?.vertragsbeginn,
+    v1.gueltigAb,
+    v.gueltigAb,
+  );
+  const istExplizitBestand = v.istNeukunde === false || effVersion?.istNeukunde === false || (effVersion === null && v1.istNeukunde === false);
+  const neukunde = !istExplizitBestand
+    && effStatus !== "entwurf"
+    && !(effVersion === null && rohStatusAusVersion(v1, v.status ?? null) === "entwurf")
+    && imZeitraum(beginnDatum, zeitraumVon, zeitraumBis);
+
+  if (!effVersion) {
+    return {
+      ...leer,
+      neukunde,
+      kuendigung,
+    };
+  }
+
+  const umgewandeltAm = typeof effVersion.phase?.beendetDurchUmwandlungAm === "string"
+    ? effVersion.phase.beendetDurchUmwandlungAm
+    : null;
+  const phaseUmgewandelt = !!(umgewandeltAm && umgewandeltAm <= stichtag);
+  const phaseModus = effVersion.phase?.modus === "pilot" || effVersion.phase?.modus === "regulaer"
+    ? effVersion.phase.modus
+    : null;
+  const hatPilotModus = phaseModus === "pilot" && !phaseUmgewandelt;
+  const dtoPilotEnde = erstGueltigesDatum(effVersion.pilotBis, effVersion.pilotEndetAm, v.pilotBis, v.pilotEndetAm);
+  const phaseEnde = istIsoDatum(effVersion.phase?.endDatum) && !phaseUmgewandelt ? effVersion.phase.endDatum : null;
+  const pilotEnde = hatPilotModus
+    ? phaseEnde
+    : (phaseModus === "regulaer" || phaseUmgewandelt ? null : dtoPilotEnde);
+
+  const istPilot = !BEENDETE_VERTRAGSSTATUS.has(effStatus) && (
+    effVersion.istPilot === true
+    || effStatus === "pilot"
+    || hatPilotModus
+    || (!effVersion.phase && effVersion.istPilot !== false && pilotEnde !== null && (effStatus === "testbetrieb" || (effStatus === "aktiv" && pilotEnde >= stichtag)))
+  );
+
+  const kuendigungZumDatum = erstGueltigesDatum(
+    effVersion.kuendigungZum,
+    effVersion.gekuendigtZum,
+    effVersion.vertragsendeAm,
+    effVersion.vertragBasis?.vertragsendeAm,
+    v.kuendigungZum,
+    v.gekuendigtZum,
+  );
+  const beendetDurchDatum = (kuendigungZumDatum !== null && kuendigungZumDatum <= stichtag)
+    || (effektivBis !== null && effektivBis < stichtag);
+  const phaseAbgelaufen = stand
+    ? stand.phaseStatus.hatPhase && stand.phaseStatus.abgelaufen
+    : ((istPilot && pilotEnde !== null && pilotEnde < stichtag) || (phaseModus === "regulaer" && phaseEnde !== null && phaseEnde < stichtag));
+
+  const label = effVersion.kundeName || effVersion.titel || basisLabel;
+  let pilotAuslaufend = null;
+  let pilotAbgelaufen = null;
+  if (istPilot && pilotEnde) {
+    const rest = tageZwischen(stichtag, pilotEnde);
+    if (rest !== null && rest >= 0 && rest <= 30) {
+      pilotAuslaufend = { id: vertragKey, kundeName: label, pilotEnde, restTage: rest, vertragsId, mandantId };
+    } else if (rest !== null && rest < 0) {
+      pilotAbgelaufen = { id: vertragKey, kundeName: label, pilotEnde, vertragsId, mandantId };
+    }
+  }
+
+  const aktiv = !beendetDurchDatum
+    && !phaseAbgelaufen
+    && !INAKTIVE_VERTRAGSSTATUS.has(effStatus)
+    && (effStatus === "aktiv" || effStatus === "pilot" || effStatus === "testbetrieb");
+
+  const mrrBig = aktiv
+    ? mrrCentAusVersion(effVersion, v, {
+      phaseAktiv: stand ? stand.phaseStatus.aktiv : (istPilot || (phaseModus === "regulaer" && !phaseAbgelaufen)),
+      phaseModus: stand ? stand.phaseStatus.modus : phaseModus,
+      istEchterLebenszyklus,
+      istPilot,
+      effStatus,
+    })
+    : 0n;
+
+  return {
+    aktiv,
+    mrrBig,
+    waehrung: effVersion.waehrung ?? v.waehrung,
+    neukunde,
+    kuendigung,
+    pilotAuslaufend,
+    pilotAbgelaufen,
+  };
+}
+
 /**
  * Berechnet Betreiber-KPIs mit strikter Trennung von Vertragsprognose,
  * fakturiertem Umsatz, tatsächlichem Zahlungseingang und offenen Forderungen.
@@ -189,23 +578,43 @@ export function betreiberKpisBerechnen(eingabe = {}) {
   let neukunden = 0;
   let kuendigungen = 0;
   let auslaufendePiloten = 0;
+  const pilotListe = [];
+  const handlungenListe = [];
 
-  for (const v of vertraege) {
+  for (let i = 0; i < vertraege.length; i += 1) {
+    const v = vertraege[i];
     if (!v || typeof v !== "object") continue;
-    const aktiv = v.status === "aktiv" && (!v.gekuendigtZum || v.gekuendigtZum > stichtag);
-    if (aktiv) {
+    const aus = vertragAuswerten(v, i, { zeitraumVon, zeitraumBis, stichtag });
+    if (aus.aktiv) {
       aktiveVertraege += 1;
-      if (v.istPilot !== true && Number.isSafeInteger(v.monatspreisNettoCent) && v.monatspreisNettoCent >= 0) {
-        if (waehrungPruefen(v.waehrung)) mrrBig += BigInt(v.monatspreisNettoCent);
-      }
+      if (aus.mrrBig > 0n && waehrungPruefen(aus.waehrung)) mrrBig += aus.mrrBig;
     }
-    if (imZeitraum(v.beginnAm, zeitraumVon, zeitraumBis)) neukunden += 1;
-    if (imZeitraum(v.gekuendigtAm, zeitraumVon, zeitraumBis)) kuendigungen += 1;
-    if (v.istPilot === true && istIsoDatum(v.pilotEndetAm)) {
-      const rest = tageZwischen(stichtag, v.pilotEndetAm);
-      if (rest !== null && rest >= 0 && rest <= 30) auslaufendePiloten += 1;
+    if (aus.neukunde) neukunden += 1;
+    if (aus.kuendigung) kuendigungen += 1;
+    if (aus.pilotAuslaufend) {
+      auslaufendePiloten += 1;
+      pilotListe.push({
+        id: exportTextBereinigen(aus.pilotAuslaufend.id),
+        kundeName: exportTextBereinigen(aus.pilotAuslaufend.kundeName),
+        pilotEnde: aus.pilotAuslaufend.pilotEnde,
+        restTage: aus.pilotAuslaufend.restTage,
+        ...(aus.pilotAuslaufend.vertragsId ? { vertragsId: exportTextBereinigen(aus.pilotAuslaufend.vertragsId) } : {}),
+        ...(aus.pilotAuslaufend.mandantId ? { mandantId: exportTextBereinigen(aus.pilotAuslaufend.mandantId) } : {}),
+      });
+    }
+    if (aus.pilotAbgelaufen) {
+      handlungenListe.push({
+        id: `pilot-abgelaufen-${exportTextBereinigen(aus.pilotAbgelaufen.id)}`,
+        art: "pilot_abgelaufen",
+        titel: `Abgelaufene Pilotphase prüfen (${exportTextBereinigen(aus.pilotAbgelaufen.kundeName)})`,
+        hinweis: `Pilotende: ${aus.pilotAbgelaufen.pilotEnde} (keine automatische Umwandlung)`,
+        dringend: true,
+        ...(aus.pilotAbgelaufen.vertragsId ? { vertragsId: exportTextBereinigen(aus.pilotAbgelaufen.vertragsId) } : {}),
+        ...(aus.pilotAbgelaufen.mandantId ? { mandantId: exportTextBereinigen(aus.pilotAbgelaufen.mandantId) } : {}),
+      });
     }
   }
+  pilotListe.sort((a, b) => a.pilotEnde.localeCompare(b.pilotEnde) || a.id.localeCompare(b.id));
   const arrBig = mrrBig * 12n;
 
   /* 2. Fakturierter Umsatz im Zeitraum (ohne Entwürfe/Testrechnungen, abzgl. Stornos/Gutschriften) */
@@ -257,6 +666,7 @@ export function betreiberKpisBerechnen(eingabe = {}) {
     if (!b || !rechnungenById.has(b.rechnungId)) return false;
     return waehrungPruefen(b.waehrung ?? rechnungenById.get(b.rechnungId).waehrung);
   });
+  const ausgabeWaehrung = erkannteWaehrung || "EUR";
   let eingegangenBig = 0n;
   let fehlgeschlageneAbbuchungen = 0;
   for (const b of echteBuchungen) {
@@ -273,6 +683,18 @@ export function betreiberKpisBerechnen(eingabe = {}) {
       eingegangenBig -= betrag;
       fehlgeschlageneAbbuchungen += 1;
       if (m) m.eingegangen -= betrag;
+      const rech = rechnungenById.get(b.rechnungId);
+      const rechNr = exportTextBereinigen(b.rechnungsNummer || rech?.rechnungsNummer || b.rechnungId);
+      const mand = exportTextBereinigen(b.mandantId || rech?.mandantId || "");
+      handlungenListe.push({
+        id: `ruecklastschrift-${exportTextBereinigen(b.id || b.ereignisId || `${b.rechnungId}-${b.datum}-${fehlgeschlageneAbbuchungen}`)}`,
+        art: "ruecklastschrift",
+        titel: `Rücklastschrift prüfen ${rechNr}`,
+        hinweis: `Betrag: ${centZuKommaEuro(absBigInt(betrag))} ${ausgabeWaehrung} · Datum: ${b.datum}${mand ? ` (${mand})` : ""}`,
+        dringend: true,
+        rechnungId: exportTextBereinigen(b.rechnungId),
+        mandantId: mand,
+      });
     }
   }
 
@@ -286,8 +708,36 @@ export function betreiberKpisBerechnen(eingabe = {}) {
     audit: [],
   };
   const op = offenePostenBerechnen(zustandBasis, { stichtag, verzugAuswertenFn });
-  const inKlaerungAnzahl = op.posten.filter((p) => p.stoppGrund === "in_klaerung").length;
-  const ueberfaelligAnzahl = op.posten.filter((p) => p.tageUeberfaellig > 0).length;
+  const offeneForderungenAnzahl = op.posten.length;
+  let ueberfaelligAnzahl = 0;
+  for (const p of op.posten) {
+    const rechNr = exportTextBereinigen(p.rechnungsNummer || p.rechnungId);
+    const mand = exportTextBereinigen(p.mandantId || "");
+    if (p.tageUeberfaellig > 0) {
+      ueberfaelligAnzahl += 1;
+      handlungenListe.push({
+        id: `ueberfaellig-${exportTextBereinigen(p.rechnungId)}`,
+        art: "ueberfaellig",
+        titel: `Überfällige Forderung ${rechNr}`,
+        hinweis: `${p.tageUeberfaellig} Tage überfällig · ${centZuKommaEuro(p.offenerSaldoCent)} ${ausgabeWaehrung}${mand ? ` (${mand})` : ""}`,
+        dringend: p.tageUeberfaellig >= 14,
+        rechnungId: exportTextBereinigen(p.rechnungId),
+        mandantId: mand,
+      });
+    }
+    if (p.stoppGrund === "in_klaerung") {
+      handlungenListe.push({
+        id: `klaerung-${exportTextBereinigen(p.rechnungId)}`,
+        art: "in_klaerung",
+        titel: `Rechnung in Klärung ${rechNr}`,
+        hinweis: `Mahnung gestoppt · ${centZuKommaEuro(p.offenerSaldoCent)} ${ausgabeWaehrung}${mand ? ` (${mand})` : ""}`,
+        dringend: false,
+        rechnungId: exportTextBereinigen(p.rechnungId),
+        mandantId: mand,
+      });
+    }
+  }
+  handlungenListe.sort((a, b) => Number(b.dringend) - Number(a.dringend) || a.art.localeCompare(b.art) || a.id.localeCompare(b.id));
 
   const umsatzEntwicklungMonate = [...monatsMap.entries()].map(([monat, w]) => tief({
     monat,
@@ -298,7 +748,7 @@ export function betreiberKpisBerechnen(eingabe = {}) {
   }));
 
   return tief(auditDetailsBereinigen({
-    waehrung: erkannteWaehrung || "EUR",
+    waehrung: ausgabeWaehrung,
     zeitraumVon,
     zeitraumBis,
     stichtag,
@@ -313,10 +763,15 @@ export function betreiberKpisBerechnen(eingabe = {}) {
     },
     zahlungseingang: {
       eingegangenCent: ausBigIntCent(eingegangenBig),
+      offeneForderungenAnzahl,
+      ueberfaelligeForderungenAnzahl: ueberfaelligAnzahl,
+      fehlgeschlageneAbbuchungenAnzahl: fehlgeschlageneAbbuchungen,
     },
     forderungen: {
       offenCent: op.summeOffenCent,
       ueberfaelligCent: op.summeUeberfaelligCent,
+      offeneForderungenAnzahl,
+      ueberfaelligeForderungenAnzahl: ueberfaelligAnzahl,
     },
     mrrCent: ausBigIntCent(mrrBig),
     arrCent: ausBigIntCent(arrBig),
@@ -326,12 +781,17 @@ export function betreiberKpisBerechnen(eingabe = {}) {
     eingegangenCent: ausBigIntCent(eingegangenBig),
     offenCent: op.summeOffenCent,
     ueberfaelligCent: op.summeUeberfaelligCent,
+    offeneForderungenAnzahl,
+    ueberfaelligeForderungenAnzahl: ueberfaelligAnzahl,
+    fehlgeschlageneAbbuchungenAnzahl: fehlgeschlageneAbbuchungen,
     aktiveVertraege,
     neukunden,
     kuendigungen,
     auslaufendePiloten,
     fehlgeschlageneAbbuchungen,
-    offeneAktionen: ueberfaelligAnzahl + inKlaerungAnzahl + fehlgeschlageneAbbuchungen,
+    offeneAktionen: handlungenListe.length,
+    pilotListe,
+    handlungenListe,
     umsatzEntwicklungMonate,
   }));
 }

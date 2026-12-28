@@ -204,6 +204,18 @@ function mandantUndWaehrungPruefen(eingabe, rechnung) {
   return { ok: true };
 }
 
+function positionenSicherKlonen(liste) {
+  return liste.map((p) => {
+    if (!p || typeof p !== "object" || Array.isArray(p)) return p;
+    const kopie = {};
+    for (const [k, v] of Object.entries(p)) {
+      if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+      kopie[k] = Array.isArray(v) ? [...v] : (v && typeof v === "object" ? { ...v } : v);
+    }
+    return kopie;
+  });
+}
+
 function rechnungKlonen(r) {
   if (!r || typeof r !== "object" || !r.id || !r.mandantId || !r.rechnungsNummer) {
     throw new TypeError("Rechnung benötigt id, mandantId und rechnungsNummer.");
@@ -222,13 +234,18 @@ function rechnungKlonen(r) {
   return tief({
     id: String(r.id),
     mandantId: String(r.mandantId),
+    ...(r.vertragId !== undefined && r.vertragId !== null && r.vertragId !== "" ? { vertragId: String(r.vertragId) } : {}),
     rechnungsNummer: String(r.rechnungsNummer),
     ausgestelltAm: r.ausgestelltAm,
     faelligAm,
     zahlungszielTage,
     nettoCent,
+    ...(Number.isSafeInteger(r.mwstCent) && r.mwstCent >= 0 ? { mwstCent: r.mwstCent } : {}),
+    ...(typeof r.ustSatzProzent === "number" && Number.isFinite(r.ustSatzProzent) ? { ustSatzProzent: r.ustSatzProzent } : {}),
     bruttoCent,
     waehrung,
+    ...(Array.isArray(r.positionen) ? { positionen: positionenSicherKlonen(r.positionen) } : {}),
+    ...(typeof r.siegel === "string" && r.siegel ? { siegel: r.siegel } : {}),
     istEntwurf: r.istEntwurf === true,
     istTestrechnung: r.istTestrechnung === true,
     inKlaerung: r.inKlaerung === true,
@@ -467,6 +484,7 @@ export function zahlungVerbuchen(zustand, eingabe) {
     referenz,
     urheber,
     notiz: sauberText(eingabe.notiz, 240),
+    ...(eingabe.istTestbuchung === true ? { istTestbuchung: true } : {}),
   });
 
   const neuBasis = {
@@ -863,23 +881,92 @@ function korrekturBelegErstellen(zustand, art, eingabe) {
 
   let bruttoBig;
   let nettoBig;
+  let ustSatzProzent;
   if (art === "storno") {
     bruttoBig = maxBrutto;
     nettoBig = maxNetto;
+    const origNetto = zuBigIntCent(r.nettoCent);
+    const origBrutto = zuBigIntCent(r.bruttoCent);
+    const satzExplizit = r.ustSatzProzent ?? r.ustSatz ?? r.mwstSatz ?? r.steuersatz;
+    if (typeof satzExplizit === "number" && Number.isFinite(satzExplizit) && satzExplizit >= 0 && satzExplizit <= 100) {
+      ustSatzProzent = satzExplizit;
+    } else if (origNetto > 0n && origBrutto >= origNetto) {
+      ustSatzProzent = Number(((origBrutto - origNetto) * 10000n + origNetto / 2n) / origNetto) / 100;
+    } else {
+      ustSatzProzent = 0;
+    }
   } else {
     try {
       bruttoBig = zuBigIntCent(eingabe.betragBruttoCent);
-      nettoBig = eingabe.betragNettoCent !== undefined ? zuBigIntCent(eingabe.betragNettoCent) : bruttoBig;
     } catch {
       return { ok: false, code: "BETRAG_UNGUELTIG", fehler: "Korrekturbeträge müssen sichere Ganzzahlen in Cent sein." };
     }
-    if (bruttoBig <= 0n || nettoBig < 0n) {
+    if (bruttoBig <= 0n) {
       return { ok: false, code: "BETRAG_UNGUELTIG", fehler: "Korrekturbetrag muss positiv sein." };
     }
-    if (bruttoBig > maxBrutto || nettoBig > maxNetto) {
+    if (bruttoBig > maxBrutto) {
       return { ok: false, code: "UEBERKORREKTUR_GESPERRT", fehler: "Korrektur/Gutschrift übersteigt den verbleibenden Rechnungsbetrag." };
     }
+    const origNetto = zuBigIntCent(r.nettoCent);
+    const origBrutto = zuBigIntCent(r.bruttoCent);
+    const eingabeSatz = eingabe.ustSatzProzent ?? eingabe.ustSatz ?? eingabe.mwstSatz ?? eingabe.steuersatz;
+    const rechnungSatz = r.ustSatzProzent ?? r.ustSatz ?? r.mwstSatz ?? r.steuersatz;
+    const explizitSatz = eingabeSatz !== undefined && eingabeSatz !== null
+      ? eingabeSatz
+      : (rechnungSatz !== undefined && rechnungSatz !== null ? rechnungSatz : null);
+    if (eingabe.betragNettoCent !== undefined && eingabe.betragNettoCent !== null) {
+      try {
+        nettoBig = zuBigIntCent(eingabe.betragNettoCent);
+      } catch {
+        return { ok: false, code: "BETRAG_UNGUELTIG", fehler: "Korrekturbeträge müssen sichere Ganzzahlen in Cent sein." };
+      }
+      if (nettoBig < 0n || nettoBig > bruttoBig) {
+        return { ok: false, code: "BETRAG_UNGUELTIG", fehler: "Nettobetrag muss zwischen 0 und dem Bruttobetrag liegen." };
+      }
+      if (typeof explizitSatz === "number" && Number.isFinite(explizitSatz) && explizitSatz >= 0 && explizitSatz <= 100) {
+        ustSatzProzent = explizitSatz;
+      } else if (nettoBig > 0n) {
+        ustSatzProzent = Number(((bruttoBig - nettoBig) * 10000n + nettoBig / 2n) / nettoBig) / 100;
+      } else {
+        ustSatzProzent = 0;
+      }
+    } else if (explizitSatz !== null) {
+      if (typeof explizitSatz !== "number" || !Number.isFinite(explizitSatz) || explizitSatz < 0 || explizitSatz > 100) {
+        return { ok: false, code: "UST_SATZ_UNGUELTIG", fehler: "Ungültiger Umsatzsteuersatz." };
+      }
+      ustSatzProzent = explizitSatz;
+      const satzBp = BigInt(Math.round(explizitSatz * 100));
+      const nenner = 10000n + satzBp;
+      const erwartetesOrigBrutto = (2n * origNetto * nenner + 10000n) / 20000n;
+      const satzPasstZuRechnung = origBrutto === erwartetesOrigBrutto
+        || origBrutto === erwartetesOrigBrutto + 1n
+        || origBrutto + 1n === erwartetesOrigBrutto;
+      if (bruttoBig === maxBrutto && satzPasstZuRechnung) {
+        nettoBig = maxNetto;
+      } else {
+        nettoBig = (2n * bruttoBig * 10000n + nenner) / (2n * nenner);
+      }
+    } else if (bruttoBig === maxBrutto) {
+      nettoBig = maxNetto;
+      ustSatzProzent = origNetto > 0n && origBrutto >= origNetto
+        ? Number(((origBrutto - origNetto) * 10000n + origNetto / 2n) / origNetto) / 100
+        : 0;
+    } else if (origNetto > 0n && origBrutto > origNetto) {
+      nettoBig = (2n * bruttoBig * origNetto + origBrutto) / (2n * origBrutto);
+      ustSatzProzent = Number(((origBrutto - origNetto) * 10000n + origNetto / 2n) / origNetto) / 100;
+    } else {
+      nettoBig = bruttoBig;
+      ustSatzProzent = 0;
+    }
+    if (nettoBig > maxNetto) {
+      return { ok: false, code: "UEBERKORREKTUR_GESPERRT", fehler: "Korrektur/Gutschrift übersteigt den verbleibenden Rechnungsbetrag." };
+    }
+    const maxUst = maxBrutto - maxNetto;
+    if (bruttoBig - nettoBig > maxUst) {
+      return { ok: false, code: "UEBERKORREKTUR_GESPERRT", fehler: "Korrektur/Gutschrift übersteigt den verbleibenden Umsatzsteuerbetrag." };
+    }
   }
+  const ustBig = bruttoBig - nettoBig;
 
   const beleg = tief({
     id: `wr06-kb-${zustand.korrekturBelege.length + 1}`,
@@ -891,7 +978,9 @@ function korrekturBelegErstellen(zustand, art, eingabe) {
     mandantId: r.mandantId,
     datum: eingabe.datum,
     betragBruttoCent: -ausBigIntCent(bruttoBig),
-    betragNettoCent: -ausBigIntCent(nettoBig),
+    betragNettoCent: nettoBig === 0n ? 0 : -ausBigIntCent(nettoBig),
+    betragUstCent: ustBig === 0n ? 0 : -ausBigIntCent(ustBig),
+    ustSatzProzent,
     waehrung: r.waehrung,
     grund,
     urheber,
@@ -941,6 +1030,12 @@ export function offenePostenBerechnen(zustand, opt = {}) {
   const posten = [];
   let summeOffen = 0n;
   let summeUeberfaellig = 0n;
+  const alterungStufen = [
+    { id: "0-14", label: "0–14 Tage", anzahl: 0, betragBig: 0n },
+    { id: "15-30", label: "15–30 Tage", anzahl: 0, betragBig: 0n },
+    { id: "31-60", label: "31–60 Tage", anzahl: 0, betragBig: 0n },
+    { id: "60+", label: "> 60 Tage", anzahl: 0, betragBig: 0n },
+  ];
 
   for (const r of zustand.rechnungen) {
     if (r.istEntwurf) continue;
@@ -980,8 +1075,14 @@ export function offenePostenBerechnen(zustand, opt = {}) {
       }
     }
 
-    summeOffen += zuBigIntCent(saldo.offenerSaldoCent);
-    if (saldo.tageUeberfaellig > 0) summeUeberfaellig += zuBigIntCent(saldo.offenerSaldoCent);
+    const offenBig = zuBigIntCent(saldo.offenerSaldoCent);
+    summeOffen += offenBig;
+    if (saldo.tageUeberfaellig > 0) summeUeberfaellig += offenBig;
+    const alterungIdx = saldo.tageUeberfaellig <= 14
+      ? 0
+      : (saldo.tageUeberfaellig <= 30 ? 1 : (saldo.tageUeberfaellig <= 60 ? 2 : 3));
+    alterungStufen[alterungIdx].anzahl += 1;
+    alterungStufen[alterungIdx].betragBig += offenBig;
 
     posten.push(tief({
       ...saldo,
@@ -994,11 +1095,23 @@ export function offenePostenBerechnen(zustand, opt = {}) {
     }));
   }
 
+  const alterung = alterungStufen.map((b) => {
+    const betragCent = ausBigIntCent(b.betragBig);
+    return tief({
+      id: b.id,
+      label: b.label,
+      anzahl: b.anzahl,
+      betragCent,
+      betragEuro: betragCent / 100,
+    });
+  });
+
   return tief({
     stichtag,
     autoMahnungLiveFreigegeben: AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
     summeOffenCent: ausBigIntCent(summeOffen),
     summeUeberfaelligCent: ausBigIntCent(summeUeberfaellig),
+    alterung,
     posten,
   });
 }

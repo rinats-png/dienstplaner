@@ -11,13 +11,15 @@ import { ZahlungsstatusKarte } from "../komponenten/zahlungsstatus-karte.jsx";
 import { BankAbgleichKarte } from "../komponenten/bank-abgleich-karte.jsx";
 import { BetreiberAbrechnungHub } from "../komponenten/abrechnung/betreiber-abrechnung-hub.jsx";
 import { AbrechnungDashboard } from "../komponenten/abrechnung/abrechnung-dashboard.jsx";
-import { KundenVertraegePanel } from "../komponenten/abrechnung/kunden-vertraege-panel.jsx";
+import { KundenVertraegePanel, SPERREN_STANDARD } from "../komponenten/abrechnung/kunden-vertraege-panel.jsx";
 import { QaTestausgangKarte } from "../komponenten/qa-testausgang-karte.jsx";
 import { betreiberMandantenAuswahl } from "../lib/eigene-datenraeume.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
 
 export function BetreiberRechnungen({ db, akt }) {
   const [monat, setMonat] = useState(heute().slice(0, 7));
+  const [abrechnungRefreshKey, setAbrechnungRefreshKey] = useState(0);
+  const stichtag = heute();
   const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];
   const rechnungen = Array.isArray(db?.rechnungen) ? db.rechnungen : [];
   const offen = mandanten.filter((m) => stat(m?.status).zahlt);
@@ -96,24 +98,75 @@ export function BetreiberRechnungen({ db, akt }) {
         />
         <BetreiberAbrechnungHub
           standardMonat={monat}
-          dashboardSlot={<AbrechnungDashboard />}
-          kundenVertraegeSlot={({ bereich }) => <KundenVertraegePanel key={bereich} initialTab={bereich} />}
+          stichtag={stichtag}
+          sperren={SPERREN_STANDARD}
+          refreshKey={abrechnungRefreshKey}
+          onDatenGeaendert={() => setAbrechnungRefreshKey((k) => k + 1)}
+          dashboardSlot={<AbrechnungDashboard stichtag={stichtag} />}
+          kundenVertraegeSlot={({ bereich, stichtag: hubStichtag, sperren: hubSperren, refreshKey: hubRefreshKey, onDatenGeaendert: hubRefresh }) => (
+            <KundenVertraegePanel
+              key={bereich}
+              initialTab={bereich}
+              stichtag={hubStichtag || stichtag}
+              sperren={hubSperren ?? SPERREN_STANDARD}
+              refreshKey={hubRefreshKey}
+              onDatenGeaendert={hubRefresh}
+            />
+          )}
           rechnungenSlot={
             <Card className="c15-abr-karte">
-              <CardHead>Rechnungen</CardHead>
-              <Leer
-                titel="Rechnungsausgang oben sichtbar"
-                text="Bestehender Rechnungsausgang, Rechnungslauf und PDF-/Word-Exporte stehen direkt oben in dieser Ansicht."
-              />
+              <CardHead>Rechnungsausgang ({monat})</CardHead>
+              <div className="c15-abr-bereich">
+                <div className="c15-abr-kpis">
+                  <div className="c15-abr-kachel c15-abr-kachel-fakturiert">
+                    <span className="c15-abr-kachel-label">Erzeugte Rechnungen</span>
+                    <span className="c15-abr-kachel-wert">{zahl(rechnungen.length)}</span>
+                    <span className="c15-abr-kachel-sub">Aktueller Rechnungsausgang</span>
+                  </div>
+                  <div className="c15-abr-kachel c15-abr-kachel-fakturiert">
+                    <span className="c15-abr-kachel-label">Gesamtbetrag brutto</span>
+                    <span className="c15-abr-kachel-wert">{eur0(summe)}</span>
+                    <span className="c15-abr-kachel-sub">{`USt ${steuersatz} %`}</span>
+                  </div>
+                  <div className="c15-abr-kachel c15-abr-kachel-vertraege">
+                    <span className="c15-abr-kachel-label">Abzurechnende Mandanten</span>
+                    <span className="c15-abr-kachel-wert">{zahl(offen.length)}</span>
+                    <span className="c15-abr-kachel-sub">Status aktiv oder gekündigt</span>
+                  </div>
+                </div>
+                <p className="c15-abr-hinweis">
+                  {rechnungen.length > 0
+                    ? "PDF- und Word-Exporte sowie der Monatslauf stehen im Bereich Rechnungsausgang bereit."
+                    : "Es liegen noch keine erzeugten Rechnungen im aktuellen Bestand vor."}
+                </p>
+              </div>
             </Card>
           }
           zahlungenSlot={
             <Card className="c15-abr-karte">
-              <CardHead>Zahlungen</CardHead>
-              <Leer
-                titel="Bank, SEPA & Abgleich oben sichtbar"
-                text="Zahlungsstatus, GRENKE-/EBICS-Status, Rücklastschriften und XML-Import stehen direkt oberhalb dieses Bereichs."
-              />
+              <CardHead>Zahlungsstatus &amp; Bankabgleich</CardHead>
+              <div className="c15-abr-bereich">
+                <div className="c15-abr-kpis">
+                  <div className="c15-abr-kachel c15-abr-kachel-zahlung">
+                    <span className="c15-abr-kachel-label">Zahlungsziel</span>
+                    <span className="c15-abr-kachel-wert">{`${zahlungsziel} Tage`}</span>
+                    <span className="c15-abr-kachel-sub">Aus Betreiberangaben</span>
+                  </div>
+                  <div className="c15-abr-kachel c15-abr-kachel-zahlung">
+                    <span className="c15-abr-kachel-label">IBAN-Stammdaten</span>
+                    <span className="c15-abr-kachel-wert">{betreiber.iban ? "Hinterlegt" : "Fehlt"}</span>
+                    <span className="c15-abr-kachel-sub">Bankverbindung auf der Rechnung</span>
+                  </div>
+                  <div className="c15-abr-kachel c15-abr-kachel-warn">
+                    <span className="c15-abr-kachel-label">Live-Zahlung</span>
+                    <span className="c15-abr-kachel-wert">Gesperrt</span>
+                    <span className="c15-abr-kachel-sub">LIVE_GESPERRT · kein automatischer Einzug</span>
+                  </div>
+                </div>
+                <p className="c15-abr-hinweis">
+                  GRENKE-/EBICS-Status, Rücklastschriften und XML-Import werden in der Zahlungsstatus- und Bankabgleichskarte verwaltet.
+                </p>
+              </div>
             </Card>
           }
         />

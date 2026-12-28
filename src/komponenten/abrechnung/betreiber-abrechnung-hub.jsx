@@ -31,8 +31,8 @@ export function naechsterTabIndex(aktuell, taste, anzahl = ABRECHNUNG_TABS.lengt
   return start;
 }
 
-function slotAuswerten(slot, bereich) {
-  if (typeof slot === "function") return slot({ bereich });
+function slotAuswerten(slot, bereich, kontext) {
+  if (typeof slot === "function") return slot({ bereich, ...kontext });
   return slot || null;
 }
 
@@ -41,6 +41,10 @@ export function BetreiberAbrechnungHub({
   demo = false,
   headers = null,
   standardMonat = "",
+  stichtag = "",
+  sperren = null,
+  refreshKey = 0,
+  onDatenGeaendert = null,
   apiBase = "/api/abrechnung",
   initialLaeufeDaten = null,
   initialOpDaten = null,
@@ -69,37 +73,48 @@ export function BetreiberAbrechnungHub({
     tabWechseln(naechster);
   };
 
+  const slotKontext = {
+    stichtag,
+    sperren,
+    refreshKey,
+    onDatenGeaendert,
+    demo,
+    headers,
+    apiBase,
+    standardMonat,
+  };
+
   const inhaltRendern = () => {
     if (aktiverTab === "uebersicht") {
-      return slotAuswerten(dashboardSlot, "uebersicht") || (
+      return slotAuswerten(dashboardSlot, "uebersicht", slotKontext) || (
         <Card className="c15-abr-karte">
           <CardHead>Übersicht</CardHead>
           <Leer
             titel="Abrechnungsübersicht"
-            text="Kennzahlen und Vertragsstatus werden nach Integration von WR-08 hier angezeigt."
+            text="Für diese Ansicht sind aktuell keine Kennzahlen übergeben."
           />
         </Card>
       );
     }
     if (aktiverTab === "kunden" || aktiverTab === "angebote" || aktiverTab === "vertraege") {
       const etikett = ABRECHNUNG_TABS.find((t) => t.id === aktiverTab)?.label || aktiverTab;
-      return slotAuswerten(kundenVertraegeSlot, aktiverTab) || (
+      return slotAuswerten(kundenVertraegeSlot, aktiverTab, slotKontext) || (
         <Card className="c15-abr-karte">
           <CardHead>{etikett}</CardHead>
           <Leer
             titel={etikett}
-            text={`Das Modul „${etikett}“ wird über den gemeinsamen Slot mit WR-08 eingebunden.`}
+            text={`Der Bereich „${etikett}“ wird direkt im Kunden- und Vertragsmodul bereitgestellt, sobald ein Datenadapter verbunden ist.`}
           />
         </Card>
       );
     }
     if (aktiverTab === "rechnungen") {
-      return slotAuswerten(rechnungenSlot, "rechnungen") || (
+      return slotAuswerten(rechnungenSlot, "rechnungen", slotKontext) || (
         <Card className="c15-abr-karte">
           <CardHead>Rechnungen</CardHead>
           <Leer
             titel="Rechnungsausgang"
-            text="Bestehender Rechnungsausgang und Testrechnungen werden über diesen Slot eingebunden."
+            text="Rechnungsausgang, Rechnungslauf und Belegausgabe sind aktuell nicht in diesen Bereich eingebunden."
           />
         </Card>
       );
@@ -117,12 +132,12 @@ export function BetreiberAbrechnungHub({
       );
     }
     if (aktiverTab === "zahlungen") {
-      return slotAuswerten(zahlungenSlot, "zahlungen") || (
+      return slotAuswerten(zahlungenSlot, "zahlungen", slotKontext) || (
         <Card className="c15-abr-karte">
           <CardHead>Zahlungen</CardHead>
           <Leer
             titel="Bank, SEPA & Abgleich"
-            text="Die Bank-/SEPA-Abgleichsansicht wird über diesen Slot eingebunden."
+            text="Bank- und SEPA-Abgleichsdaten sind aktuell nicht in diesen Bereich eingebunden."
           />
         </Card>
       );

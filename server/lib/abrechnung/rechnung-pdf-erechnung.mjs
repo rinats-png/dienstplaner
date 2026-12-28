@@ -38,6 +38,124 @@ const RAND_R_MM = 194;
 const INHALT_B_MM = RAND_R_MM - RAND_L_MM;
 const MAX_TEXT_ZEICHEN = 500;
 const STEUERZEICHEN_OHNE_TAB = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g; // eslint-disable-line no-control-regex
+const RE_EMAIL_EINFACH = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
+const RE_SCHEME_ID = /^[0-9A-Z]{2,4}$/;
+const RE_LAND_ISO2 = /^[A-Z]{2}$/;
+const RE_PLZ_ORT_ZEILE = /^(?:([A-Z]{1,2})\s*-\s*)?(\d{4,10})\s+(\p{L}.*)$/u;
+const RE_LAND_DE = /^(?:DE|Deutschland|Germany)$/i;
+
+/** Strukturierter Fehler bei fehlenden EN-16931-/XRechnung-3.0-BR-DE-Pflichtangaben (ohne Werte-Leak). */
+export class XRechnungValidierungsFehler extends Error {
+  /**
+   * @param {string[]} fehlend
+   * @param {Record<string, any>} [details]
+   */
+  constructor(fehlend, details = {}) {
+    const liste = Array.isArray(fehlend) ? [...fehlend] : [];
+    super(`XRechnung 3.0 Pflichtfelder fehlen oder sind ungültig: ${liste.join(", ")}`);
+    this.name = "XRechnungValidierungsFehler";
+    this.code = "XRECHNUNG_PFLICHTFELDER_FEHLEN";
+    this.fehlend = Object.freeze(liste);
+    this.details = details;
+  }
+}
+
+/**
+ * Zerlegt kombinierte Anschriften (z. B. „Musterstraße 1\n20095 Hamburg“ oder „Teststraße 1, 10115 Berlin“)
+ * deterministisch in Straße, PLZ, Ort und Ländercode — ohne fehlende Angaben zu erfinden.
+ * Explizite Felder in `explizit` haben immer Vorrang.
+ * @param {string} [roh]
+ * @param {{ strasse?: string, plz?: string, ort?: string, land?: string }} [explizit]
+ */
+export function anschriftZerlegen(roh = "", explizit = {}) {
+  const e = istObj(explizit) ? explizit : {};
+  let strasse = sauberText(e.strasse, 200);
+  let plz = sauberText(e.plz, 20);
+  let ort = sauberText(e.ort, 120);
+  const landVorgabe = e.land !== undefined && e.land !== null && String(e.land).trim() !== "";
+  const landKandidat = landVorgabe ? sauberText(e.land, 10).toUpperCase() : "";
+  let land = RE_LAND_ISO2.test(landKandidat) ? landKandidat : "";
+  const landUngueltig = landVorgabe && !land;
+
+  const zeilen = String(roh ?? "")
+    .replace(STEUERZEICHEN_OHNE_TAB, "")
+    .split(/\r?\n/)
+    .map((z) => sauberText(z, 200))
+    .filter(Boolean);
+  const segmente = zeilen.length === 1 && zeilen[0].includes(",")
+    ? zeilen[0].split(",").map((s) => sauberText(s, 200)).filter(Boolean)
+    : zeilen;
+
+  if (segmente.length > 0 && RE_LAND_DE.test(segmente[segmente.length - 1])) {
+    segmente.pop();
+    if (!landVorgabe && !land) land = "DE";
+  }
+
+  let trefferIndex = -1;
+  for (let i = segmente.length - 1; i >= 0; i -= 1) {
+    const m = RE_PLZ_ORT_ZEILE.exec(segmente[i]);
+    if (m) {
+      trefferIndex = i;
+      if (!plz) plz = m[2];
+      if (!ort) ort = sauberText(m[3], 120);
+      if (!landVorgabe && !land && m[1]) {
+        land = m[1] === "D" ? "DE" : (RE_LAND_ISO2.test(m[1]) ? m[1] : "");
+      }
+      break;
+    }
+    if (segmente[i].includes(",")) {
+      const teile = segmente[i].split(",").map((s) => sauberText(s, 200)).filter(Boolean);
+      const letzte = teile[teile.length - 1];
+      const mTeil = letzte ? RE_PLZ_ORT_ZEILE.exec(letzte) : null;
+      if (mTeil) {
+        trefferIndex = i;
+        if (!plz) plz = mTeil[2];
+        if (!ort) ort = sauberText(mTeil[3], 120);
+        if (!landVorgabe && !land && mTeil[1]) {
+          land = mTeil[1] === "D" ? "DE" : (RE_LAND_ISO2.test(mTeil[1]) ? mTeil[1] : "");
+        }
+        if (!strasse) {
+          const davor = [...segmente.slice(0, i), ...teile.slice(0, -1)].filter(Boolean);
+          strasse = sauberText(davor.join(", "), 200);
+        }
+        break;
+      }
+    }
+  }
+
+  if (!strasse) {
+    if (trefferIndex >= 0) {
+      strasse = sauberText(segmente.slice(0, trefferIndex).join(", "), 200);
+    } else if (segmente.length > 0) {
+      strasse = sauberText(segmente.join(", "), 200);
+    }
+  }
+
+  if (!landVorgabe && !land) land = "DE";
+  return { strasse, plz, ort, land, landUngueltig };
+}
+
+function endpointAufloesen({ endpointId, endpointScheme, email }) {
+  const id = sauberText(endpointId, 200);
+  const scheme = sauberText(endpointScheme, 10).toUpperCase();
+  if (id) {
+    if (scheme) {
+      if (!RE_SCHEME_ID.test(scheme)) return { id: "", schemeID: "", fehler: "scheme_ungueltig" };
+      return { id, schemeID: scheme, fehler: null };
+    }
+    if (RE_EMAIL_EINFACH.test(id)) return { id, schemeID: "EM", fehler: null };
+    return { id: "", schemeID: "", fehler: "scheme_fehlt" };
+  }
+  const mail = sauberText(email, 200);
+  if (mail && RE_EMAIL_EINFACH.test(mail)) return { id: mail, schemeID: "EM", fehler: null };
+  return { id: "", schemeID: "", fehler: null };
+}
+
+function telefonBereinigen(wert) {
+  const tel = sauberText(wert, 60);
+  if (!tel || (tel.match(/\d/g) || []).length < 3) return "";
+  return tel;
+}
 
 const istObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const mm = (v) => (v * 72) / 25.4;
@@ -652,18 +770,72 @@ export function rechnungPdfErzeugen(rechnung, opt = {}) {
 /**
  * Erzeugt strukturiertes EN-16931 / XRechnung-3.0-UBL-XML (Invoice/CreditNote)
  * mit strengem XML-Escaping und exakter BigInt-Summenbildung.
+ * Erfindet keine fehlenden Adress-, Endpunkt- oder Kontaktdaten; im strengen
+ * Modus (`opt.strict === true` oder Nicht-Entwurf/Produktion) bricht die
+ * Erzeugung bei fehlenden EN-16931-/BR-DE-Pflichtfeldern fail-closed ab.
  * Erhebt ausdrücklich KEINE unbelegte Zertifizierungs-/Validierungsbehauptung.
  * @param {Record<string, any>} rechnung
- * @param {{ istTestrechnung?: boolean, modus?: string, leitwegId?: string }} [opt]
+ * @param {{ istTestrechnung?: boolean, modus?: string, leitwegId?: string, strict?: boolean, sellerEndpointId?: string, sellerEndpointScheme?: string, buyerEmail?: string, buyerEndpointId?: string, buyerEndpointScheme?: string }} [opt]
  */
 export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   const r = istObj(rechnung) ? rechnung : {};
   const bt = istObj(r.betreiber) ? r.betreiber : {};
+  const empfObj = istObj(r.empfaenger) ? r.empfaenger : (istObj(r.kunde) ? r.kunde : {});
   const positionen = normalizePositionen(r);
   const summen = berechneSummen(r, positionen);
   const wasserzeichen = istWasserzeichenAktiv(r, opt);
   const istStorno = r.art === "storno";
   const ustg14 = ustg14PflichtfelderPruefen(r, { ...opt, istErechnung: true });
+
+  const sellerAdr = anschriftZerlegen(bt.anschrift, {
+    strasse: bt.strasse ?? bt.streetName,
+    plz: bt.plz ?? bt.postalZone,
+    ort: bt.ort ?? bt.cityName,
+    land: bt.land ?? bt.countryCode,
+  });
+  const buyerAdr = anschriftZerlegen(r.anschrift || r.mandantAnschrift, {
+    strasse: r.strasse ?? r.streetName ?? r.empfaengerStrasse ?? empfObj.strasse,
+    plz: r.plz ?? r.postalZone ?? r.empfaengerPlz ?? empfObj.plz,
+    ort: r.ort ?? r.cityName ?? r.empfaengerOrt ?? empfObj.ort,
+    land: r.land ?? r.countryCode ?? r.empfaengerLand ?? empfObj.land,
+  });
+  const sellerEmailRoh = sauberText(bt.email, 200);
+  const sellerEmail = RE_EMAIL_EINFACH.test(sellerEmailRoh) ? sellerEmailRoh : "";
+  const sellerTelefon = telefonBereinigen(bt.telefon ?? bt.phone ?? bt.tel);
+  const sellerKontaktName = sauberText(bt.kontaktName ?? bt.ansprechpartner ?? bt.contactName, 120);
+  const sellerEndpoint = endpointAufloesen({
+    endpointId: opt.sellerEndpointId ?? bt.endpointId,
+    endpointScheme: opt.sellerEndpointScheme ?? bt.endpointScheme,
+    email: sellerEmail,
+  });
+  const buyerEndpoint = endpointAufloesen({
+    endpointId: opt.buyerEndpointId ?? r.buyerEndpointId ?? r.empfaengerEndpointId ?? r.endpointId ?? empfObj.endpointId,
+    endpointScheme: opt.buyerEndpointScheme ?? r.buyerEndpointScheme ?? r.empfaengerEndpointScheme ?? r.endpointScheme ?? empfObj.endpointScheme,
+    email: opt.buyerEmail ?? r.empfaengerEmail ?? r.rechnungEmail ?? r.email ?? empfObj.email,
+  });
+
+  const en16931Fehlend = [];
+  if (!sellerAdr.ort) en16931Fehlend.push("BT-37 (betreiber.ort / CityName)");
+  if (!sellerAdr.plz) en16931Fehlend.push("BT-38 (betreiber.plz / PostalZone)");
+  if (sellerAdr.landUngueltig) en16931Fehlend.push("BT-40 (betreiber.land / CountryCode)");
+  if (sellerEndpoint.fehler) en16931Fehlend.push("BT-34 (betreiber.endpointScheme / EndpointID)");
+  else if (!sellerEndpoint.id) en16931Fehlend.push("BT-34 (betreiber.endpointId|email / EndpointID)");
+  if (!sellerTelefon) en16931Fehlend.push("BT-42 / BR-DE-6 (betreiber.telefon / Contact/Telephone)");
+  if (!buyerAdr.ort) en16931Fehlend.push("BT-52 (ort / CityName)");
+  if (!buyerAdr.plz) en16931Fehlend.push("BT-53 (plz / PostalZone)");
+  if (buyerAdr.landUngueltig) en16931Fehlend.push("BT-55 (land / CountryCode)");
+  if (buyerEndpoint.fehler) en16931Fehlend.push("BT-49 (endpointScheme / EndpointID)");
+  else if (!buyerEndpoint.id) en16931Fehlend.push("BT-49 (empfaengerEmail|endpointId / EndpointID)");
+
+  const en16931 = {
+    ok: en16931Fehlend.length === 0,
+    fehlend: en16931Fehlend,
+  };
+  const strikt = opt.strict === true || !wasserzeichen;
+  if (strikt && !en16931.ok) {
+    throw new XRechnungValidierungsFehler(en16931.fehlend, { en16931, ustg14 });
+  }
+
   const rootTag = istStorno ? "CreditNote" : "Invoice";
   const ns = istStorno
     ? "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"
@@ -739,9 +911,14 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     ] : []),
     "  <cac:AccountingSupplierParty>",
     "    <cac:Party>",
+    ...(sellerEndpoint.id ? [
+      `      <cbc:EndpointID schemeID="${xmlEscape(sellerEndpoint.schemeID)}">${xmlEscape(sellerEndpoint.id)}</cbc:EndpointID>`,
+    ] : []),
     "      <cac:PostalAddress>",
-    `        <cbc:StreetName>${xmlEscape(bt.anschrift || "")}</cbc:StreetName>`,
-    "        <cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country>",
+    ...(sellerAdr.strasse ? [`        <cbc:StreetName>${xmlEscape(sellerAdr.strasse)}</cbc:StreetName>`] : []),
+    ...(sellerAdr.ort ? [`        <cbc:CityName>${xmlEscape(sellerAdr.ort)}</cbc:CityName>`] : []),
+    ...(sellerAdr.plz ? [`        <cbc:PostalZone>${xmlEscape(sellerAdr.plz)}</cbc:PostalZone>`] : []),
+    ...(sellerAdr.land ? [`        <cac:Country><cbc:IdentificationCode>${xmlEscape(sellerAdr.land)}</cbc:IdentificationCode></cac:Country>`] : []),
     "      </cac:PostalAddress>",
     ...(bt.ustId ? [
       "      <cac:PartyTaxScheme>",
@@ -752,18 +929,25 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     "      <cac:PartyLegalEntity>",
     `        <cbc:RegistrationName>${xmlEscape(bt.firma || "CENTRIC")}</cbc:RegistrationName>`,
     "      </cac:PartyLegalEntity>",
-    ...(bt.email ? [
+    ...((sellerKontaktName || sellerTelefon || sellerEmail) ? [
       "      <cac:Contact>",
-      `        <cbc:ElectronicMail>${xmlEscape(bt.email)}</cbc:ElectronicMail>`,
+      ...(sellerKontaktName ? [`        <cbc:Name>${xmlEscape(sellerKontaktName)}</cbc:Name>`] : []),
+      ...(sellerTelefon ? [`        <cbc:Telephone>${xmlEscape(sellerTelefon)}</cbc:Telephone>`] : []),
+      ...(sellerEmail ? [`        <cbc:ElectronicMail>${xmlEscape(sellerEmail)}</cbc:ElectronicMail>`] : []),
       "      </cac:Contact>",
     ] : []),
     "    </cac:Party>",
     "  </cac:AccountingSupplierParty>",
     "  <cac:AccountingCustomerParty>",
     "    <cac:Party>",
+    ...(buyerEndpoint.id ? [
+      `      <cbc:EndpointID schemeID="${xmlEscape(buyerEndpoint.schemeID)}">${xmlEscape(buyerEndpoint.id)}</cbc:EndpointID>`,
+    ] : []),
     "      <cac:PostalAddress>",
-    `        <cbc:StreetName>${xmlEscape(r.anschrift || "")}</cbc:StreetName>`,
-    "        <cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country>",
+    ...(buyerAdr.strasse ? [`        <cbc:StreetName>${xmlEscape(buyerAdr.strasse)}</cbc:StreetName>`] : []),
+    ...(buyerAdr.ort ? [`        <cbc:CityName>${xmlEscape(buyerAdr.ort)}</cbc:CityName>`] : []),
+    ...(buyerAdr.plz ? [`        <cbc:PostalZone>${xmlEscape(buyerAdr.plz)}</cbc:PostalZone>`] : []),
+    ...(buyerAdr.land ? [`        <cac:Country><cbc:IdentificationCode>${xmlEscape(buyerAdr.land)}</cbc:IdentificationCode></cac:Country>`] : []),
     "      </cac:PostalAddress>",
     "      <cac:PartyLegalEntity>",
     `        <cbc:RegistrationName>${xmlEscape(r.mandant || r.empfaengerName || "")}</cbc:RegistrationName>`,
@@ -806,6 +990,7 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     bytes: buf.byteLength,
     sha256: createHash("sha256").update(buf).digest("hex"),
     ustg14,
+    en16931,
     summen: {
       zeilenSumme: centZuDezimal(summen.zeilenSummeCent),
       rabatt: centZuDezimal(summen.rabattCent),
