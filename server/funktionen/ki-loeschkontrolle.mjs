@@ -153,7 +153,7 @@ async function jsonRumpfPruefen(req) {
 const ROLLUP_BETRIEB_RE = /^[0-9a-f]{16}$/;
 const MONAT_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-async function zaehlerStandAusStore(store, aktuellerMonat) {
+export async function zaehlerStandAusStore(store, aktuellerMonat, aktuellerTag = null) {
   if (!store || typeof store.get !== "function") {
     return { stand: null, zaehlerStatus: { status: "fehler", monat: aktuellerMonat, uebersprungen: 0, fehler: "ZAEHLER_STORE_FEHLT" } };
   }
@@ -187,7 +187,21 @@ async function zaehlerStandAusStore(store, aktuellerMonat) {
         continue;
       }
       const aufrufe = Number.isFinite(wert.aufrufe) ? wert.aufrufe : 0;
-      betriebe[k] = { credits, aufrufe };
+      const kostenMonatMikroEuro = Number.isFinite(wert.kMonat)
+        ? Math.max(0, Math.round(wert.kMonat))
+        : (Number.isFinite(wert.kostenMonatMikroEuro)
+          ? Math.max(0, Math.round(wert.kostenMonatMikroEuro))
+          : (Number.isFinite(wert.kostenMonat) ? Math.max(0, Math.round(wert.kostenMonat)) : 0));
+      const tagAbgelaufen = typeof aktuellerTag === "string"
+        && /^\d{4}-\d{2}-\d{2}$/.test(aktuellerTag)
+        && typeof wert.tag === "string"
+        && /^\d{4}-\d{2}-\d{2}$/.test(wert.tag)
+        && wert.tag !== aktuellerTag;
+      const creditsTagRoh = Number.isFinite(wert.crTag)
+        ? wert.crTag
+        : (Number.isFinite(wert.creditsTag) ? wert.creditsTag : 0);
+      const creditsTag = tagAbgelaufen ? 0 : Math.max(0, Math.round(creditsTagRoh));
+      betriebe[k] = { credits, aufrufe, kostenMonatMikroEuro, creditsTag };
     }
     const zaehlerStatus = uebersprungen > 0
       ? { status: "degradiert", monat: aktuellerMonat, uebersprungen, fehler: "ZAEHLER_EINTRAG_UNGUELTIG" }
@@ -214,10 +228,11 @@ export async function uebersichtHandler(req, deps = {}) {
     if (betriebHash !== null) eingabe.betriebHash = betriebHash;
     const r = await dienstAus(deps).uebersicht(eingabe);
     const jetztMs = deps && typeof deps.jetzt === "function" ? deps.jetzt() : Date.now();
-    const aktuellerMonat = betriebstag(new Date(jetztMs)).slice(0, 7);
+    const heuteTag = betriebstag(new Date(jetztMs));
+    const aktuellerMonat = heuteTag.slice(0, 7);
     const gelesenZaehler = deps && deps.zaehlerStand
       ? { stand: deps.zaehlerStand, zaehlerStatus: { status: "ok", monat: aktuellerMonat, uebersprungen: 0 } }
-      : await zaehlerStandAusStore((deps && deps.store) || standardStore(), aktuellerMonat);
+      : await zaehlerStandAusStore((deps && deps.store) || standardStore(), aktuellerMonat, heuteTag);
     const geminiLaufzeit = {
       ...geminiBetreiberUebersicht({
         env: (deps && deps.env) || process.env,
