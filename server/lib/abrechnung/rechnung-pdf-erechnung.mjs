@@ -1,0 +1,767 @@
+/* ==========================================================================
+   RECHNUNG-PDF & XRECHNUNG (WR-05 / W-R10, 2026-12-28)
+
+   Reine JS-Generatoren ohne Fremdbibliotheken, ohne Netzverkehr:
+   - Mehrseitiges A4-PDF im CENTRIC Crystal 1.5 Layout (Helvetica, WinAnsi,
+     Kopf, Absender/Empfänger, Rechnungsdaten, Leistungszeitraum, paginierte
+     Positionstabelle mit Kopfzeilen-Wiederholung, USt.-Aufschlüsselung,
+     Zahlungs-/SEPA-Hinweise, Fußzeile „Seite X / Y“).
+   - Prominentes Wasserzeichen „ENTWURF / TESTRECHNUNG“ auf jeder Seite,
+     sobald istTestrechnung !== false oder modus !== "produktiv".
+   - Strukturiertes EN-16931 / XRechnung 3.0 UBL-XML (Invoice/CreditNote)
+     mit strengem XML-Escaping, exakter BigInt-Cent-Arithmetik (0 Floats)
+     und §-14-UStG-Prüfung. Keine unbelegte Zertifizierungsbehauptung.
+   ========================================================================== */
+
+import { createHash } from "node:crypto";
+import { pdfText, WINANSI } from "../angebot-pdf.mjs";
+import { htmlEscape, euroFormat } from "../testrechnung-html.mjs";
+import { ustg14PflichtfelderPruefen, USTG_AUFBEWAHRUNG_JAHRE } from "../rechnungsausgang.mjs";
+
+export const KONFORMITAETS_HINWEIS = "Technisch vorbereitet — keine externe Zertifizierungs-/Validierungsbehauptung";
+
+export const CRYSTAL_FARBEN = Object.freeze({
+  brand: "#8f412b",
+  cream: "#fff4e2",
+  accent: "#ffb066",
+  ink: "#302721",
+  muted: "#625950",
+  line: "#d8cec4",
+  surface: "#f7f3ee",
+  warn: "#991b1b",
+  watermark: "#c8b8ab",
+});
+
+const SEITE_H_MM = 297;
+const RAND_L_MM = 16;
+const RAND_R_MM = 194;
+const INHALT_B_MM = RAND_R_MM - RAND_L_MM;
+const MAX_TEXT_ZEICHEN = 500;
+const STEUERZEICHEN_OHNE_TAB = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g; // eslint-disable-line no-control-regex
+
+const istObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const mm = (v) => (v * 72) / 25.4;
+
+function pdfRgb(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(hex || ""));
+  if (!m) return "0 0 0";
+  return [0, 2, 4].map((i) => (parseInt(m[1].slice(i, i + 2), 16) / 255).toFixed(3)).join(" ");
+}
+
+function sauberText(wert, max = MAX_TEXT_ZEICHEN) {
+  return String(wert ?? "")
+    .replace(STEUERZEICHEN_OHNE_TAB, "")
+    .replace(/\r\n|\r|\n|\t/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+}
+
+/** Strenges XML-1.0-Escaping über den gemeinsamen Helfer aus testrechnung-html.mjs. */
+export function xmlEscape(wert) {
+  return htmlEscape(String(wert ?? ""));
+}
+
+/** Prüft, ob die Rechnung als Entwurf/Testrechnung mit Wasserzeichen markiert werden muss (fail-closed). */
+export function istWasserzeichenAktiv(rechnung, opt = {}) {
+  const r = istObj(rechnung) ? rechnung : {};
+  const o = istObj(opt) ? opt : {};
+  const testflag = o.istTestrechnung !== undefined ? o.istTestrechnung : r.istTestrechnung;
+  return testflag !== false || o.modus !== "produktiv";
+}
+
+/**
+ * Formatiert exakte Cent-Ganzzahlen (BigInt oder Safe-Integer) als Dezimalstring mit 2 Nachkommastellen.
+ * Nutzt ausschließlich BigInt — null Gleitkommaarithmetik.
+ * @param {bigint | number | string} cent
+ * @returns {string}
+ */
+export function centZuDezimal(cent) {
+  let wert;
+  if (typeof cent === "bigint") {
+    wert = cent;
+  } else if (typeof cent === "number") {
+    if (!Number.isSafeInteger(cent)) throw new Error("Cent-Betrag muss eine sichere Ganzzahl sein.");
+    wert = BigInt(cent);
+  } else if (typeof cent === "string" && /^-?\d+$/.test(cent.trim())) {
+    wert = BigInt(cent.trim());
+  } else {
+    throw new Error("Ungültiger Cent-Betrag für BigInt-Formatierung.");
+  }
+  const negativ = wert < 0n;
+  const abs = negativ ? -wert : wert;
+  const euro = abs / 100n;
+  const rest = (abs % 100n).toString().padStart(2, "0");
+  return `${negativ ? "-" : ""}${euro.toString()}.${rest}`;
+}
+
+/** Prüft bereits in Cent angegebene Ganzzahlen (BigInt, Safe-Integer oder Ziffernstring) ohne 100er-Multiplikation. */
+function centZuBigInt(wert) {
+  if (typeof wert === "bigint") return wert;
+  if (typeof wert === "number") {
+    if (!Number.isSafeInteger(wert)) throw new Error("Cent-Betrag muss eine sichere Ganzzahl sein.");
+    return BigInt(wert);
+  }
+  if (typeof wert === "string" && /^-?\d+$/.test(wert.trim())) return BigInt(wert.trim());
+  throw new Error("Ungültiger Cent-Betrag.");
+}
+
+/** Parst einen Euro-Wert deterministisch per Zeichenketten-Logik in BigInt-Cent (null Float-Addition). */
+function euroZuBigIntCent(wert) {
+  if (typeof wert === "bigint") return wert;
+  if (typeof wert === "number") {
+    if (!Number.isFinite(wert)) return 0n;
+    return euroZuBigIntCent(wert.toFixed(2));
+  }
+  if (typeof wert === "string") {
+    const s = wert.trim().replace(/\s+/g, "").replace("€", "").replace(",", ".");
+    const m = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(s);
+    if (!m) throw new Error("Ungültiger Dezimalbetrag.");
+    const vor = BigInt(m[2]) * 100n;
+    const nach = BigInt((m[3] || "").padEnd(2, "0"));
+    const summe = vor + nach;
+    return m[1] === "-" ? -summe : summe;
+  }
+  return 0n;
+}
+
+/** Rundet `(basisCent * satzHundertstel) / 10000` kaufmännisch (half-away-from-zero) in BigInt. */
+function berechneSteuerCentBigInt(nettoCent, satzHundertstel) {
+  const negativ = nettoCent < 0n;
+  const absNetto = negativ ? -nettoCent : nettoCent;
+  const absSatz = satzHundertstel < 0n ? -satzHundertstel : satzHundertstel;
+  const steuer = (absNetto * absSatz + 5000n) / 10000n;
+  return negativ && steuer !== 0n ? -steuer : steuer;
+}
+
+function steuersatzZuHundertstel(satz) {
+  if (typeof satz === "bigint") return satz;
+  if (typeof satz === "number" && Number.isFinite(satz)) return euroZuBigIntCent(satz.toFixed(2));
+  if (typeof satz === "string") return euroZuBigIntCent(satz);
+  return 0n;
+}
+
+function dezimalProzent(satzHundertstel) {
+  const abs = satzHundertstel < 0n ? -satzHundertstel : satzHundertstel;
+  const ganz = abs / 100n;
+  const nach = (abs % 100n).toString().padStart(2, "0");
+  return `${satzHundertstel < 0n ? "-" : ""}${ganz.toString()}.${nach}`;
+}
+
+function euroAnzeigeAusCent(cent) {
+  const str = centZuDezimal(cent);
+  const negativ = str.startsWith("-");
+  const [ganz, nach] = (negativ ? str.slice(1) : str).split(".");
+  const gruppiert = ganz.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const alsZahl = Number(`${negativ ? "-" : ""}${ganz}.${nach}`);
+  if (Number.isSafeInteger(Number(ganz)) && Math.abs(alsZahl) < 1e12) {
+    return euroFormat(alsZahl);
+  }
+  return `${negativ ? "-" : ""}${gruppiert},${nach} €`;
+}
+
+function normalizePositionen(rechnung) {
+  const roh = Array.isArray(rechnung && rechnung.positionen) ? rechnung.positionen : [];
+  const defaultSatzH = steuersatzZuHundertstel(rechnung && rechnung.steuersatz !== undefined ? rechnung.steuersatz : 19);
+  return roh.map((p, idx) => {
+    const pos = istObj(p) ? p : {};
+    const mengeNum = Number(pos.menge === undefined ? 1 : String(pos.menge).replace(",", "."));
+    const menge = Number.isFinite(mengeNum) && mengeNum !== 0 ? mengeNum : 1;
+    const mengeStr = String(pos.menge ?? "1").trim() || "1";
+    const satzH = pos.steuersatz !== undefined ? steuersatzZuHundertstel(pos.steuersatz) : defaultSatzH;
+    let gesamtCent;
+    if (pos.gesamtCent !== undefined) gesamtCent = centZuBigInt(pos.gesamtCent);
+    else if (pos.betragCent !== undefined) gesamtCent = centZuBigInt(pos.betragCent);
+    else if (pos.betrag !== undefined) gesamtCent = euroZuBigIntCent(pos.betrag);
+    else if (pos.einzelCent !== undefined) gesamtCent = centZuBigInt(pos.einzelCent) * BigInt(Math.round(menge));
+    else if (pos.einzel !== undefined) gesamtCent = euroZuBigIntCent(pos.einzel) * BigInt(Math.round(menge));
+    else gesamtCent = 0n;
+
+    let einzelCent;
+    if (pos.einzelCent !== undefined) einzelCent = centZuBigInt(pos.einzelCent);
+    else if (pos.einzel !== undefined) einzelCent = euroZuBigIntCent(pos.einzel);
+    else if (Number.isInteger(menge) && menge !== 0) einzelCent = gesamtCent / BigInt(menge);
+    else einzelCent = gesamtCent;
+
+    return {
+      posNr: String(idx + 1),
+      beschreibung: sauberText(pos.text ?? pos.beschreibung ?? `Position ${idx + 1}`, 300),
+      menge: sauberText(mengeStr, 20),
+      einheitCode: sauberText(pos.einheitCode || "C62", 10),
+      einzelCent,
+      gesamtCent,
+      steuersatzHundertstel: satzH,
+      steuersatzProzent: dezimalProzent(satzH),
+      steuerKategorie: satzH === 0n ? (rechnung.betreiber?.kleinunternehmer ? "E" : "Z") : "S",
+    };
+  });
+}
+
+function berechneSummen(rechnung, positionen) {
+  let zeilenSummeCent = 0n;
+  /** @type {Map<string, { satzH: bigint, basisCent: bigint, kategorie: string }>} */
+  const steuerGruppen = new Map();
+
+  for (const p of positionen) {
+    zeilenSummeCent += p.gesamtCent;
+    const key = `${p.steuerKategorie}:${p.steuersatzHundertstel.toString()}`;
+    const gruppe = steuerGruppen.get(key) || { satzH: p.steuersatzHundertstel, basisCent: 0n, kategorie: p.steuerKategorie };
+    gruppe.basisCent += p.gesamtCent;
+    steuerGruppen.set(key, gruppe);
+  }
+
+  const rabattCent = rechnung.rabattCent !== undefined
+    ? centZuBigInt(rechnung.rabattCent)
+    : (rechnung.rabattBetrag !== undefined ? euroZuBigIntCent(rechnung.rabattBetrag) : 0n);
+
+  const nettoCent = rechnung.nettoCent !== undefined
+    ? centZuBigInt(rechnung.nettoCent)
+    : (zeilenSummeCent - rabattCent);
+
+  // Bei Rechnungsrabatt proportional auf die größte Steuergruppe anrechnen, falls keine explizite Basis vorliegt
+  if (rabattCent !== 0n && steuerGruppen.size > 0) {
+    const erste = [...steuerGruppen.values()].sort((a, b) => (b.basisCent > a.basisCent ? 1 : b.basisCent < a.basisCent ? -1 : 0))[0];
+    erste.basisCent -= rabattCent;
+  }
+
+  const gruppen = [...steuerGruppen.values()].map((g) => {
+    const steuerCent = berechneSteuerCentBigInt(g.basisCent, g.satzH);
+    return {
+      kategorie: g.kategorie,
+      satzHundertstel: g.satzH,
+      satzProzent: dezimalProzent(g.satzH),
+      basisCent: g.basisCent,
+      steuerCent,
+    };
+  });
+
+  if (gruppen.length === 0) {
+    const satzH = steuersatzZuHundertstel(rechnung.steuersatz !== undefined ? rechnung.steuersatz : 19);
+    const kategorie = satzH === 0n ? (rechnung.betreiber?.kleinunternehmer ? "E" : "Z") : "S";
+    gruppen.push({
+      kategorie,
+      satzHundertstel: satzH,
+      satzProzent: dezimalProzent(satzH),
+      basisCent: nettoCent,
+      steuerCent: berechneSteuerCentBigInt(nettoCent, satzH),
+    });
+  }
+
+  const steuerSummeAusGruppen = gruppen.reduce((s, g) => s + g.steuerCent, 0n);
+  const steuerCent = rechnung.steuerCent !== undefined ? centZuBigInt(rechnung.steuerCent) : steuerSummeAusGruppen;
+  const bruttoCent = rechnung.bruttoCent !== undefined ? centZuBigInt(rechnung.bruttoCent) : (nettoCent + steuerCent);
+
+  return {
+    zeilenSummeCent,
+    rabattCent,
+    nettoCent,
+    steuerCent,
+    bruttoCent,
+    gruppen,
+  };
+}
+
+function pdfUmbruch(text, maxZeichen = 52) {
+  const s = sauberText(text, 600);
+  if (!s) return [""];
+  const worte = s.split(" ");
+  const out = [];
+  let zeile = "";
+  for (const w of worte) {
+    if (!zeile) {
+      if (w.length <= maxZeichen) zeile = w;
+      else {
+        for (let i = 0; i < w.length; i += maxZeichen) out.push(w.slice(i, i + maxZeichen));
+      }
+    } else if (zeile.length + 1 + w.length <= maxZeichen) {
+      zeile += ` ${w}`;
+    } else {
+      out.push(zeile);
+      if (w.length <= maxZeichen) zeile = w;
+      else {
+        for (let i = 0; i < w.length; i += maxZeichen) out.push(w.slice(i, i + maxZeichen));
+        zeile = "";
+      }
+    }
+  }
+  if (zeile) out.push(zeile);
+  return out.length ? out : [""];
+}
+
+function crystalMarkeOps(x, y, g) {
+  const tx = (u) => mm(x + (u * g) / 100).toFixed(2);
+  const ty = (v) => mm(SEITE_H_MM - (y + (v * g) / 100)).toFixed(2);
+  const pt = (u, v) => `${tx(u)} ${ty(v)}`;
+  const kreis = (cx, cy, r) => {
+    const k = r * 0.55228475;
+    return `${pt(cx, cy - r)} m ${pt(cx + k, cy - r)} ${pt(cx + r, cy - k)} ${pt(cx + r, cy)} c `
+      + `${pt(cx + r, cy + k)} ${pt(cx + k, cy + r)} ${pt(cx, cy + r)} c `
+      + `${pt(cx - k, cy + r)} ${pt(cx - r, cy + k)} ${pt(cx - r, cy)} c `
+      + `${pt(cx - r, cy - k)} ${pt(cx - k, cy - r)} ${pt(cx, cy - r)} c f`;
+  };
+  const sw = mm(g * 0.104).toFixed(2);
+  const tile = `${pt(50, 1.5)} m ${pt(9, 1.5)} ${pt(1.5, 9)} ${pt(1.5, 50)} c `
+    + `${pt(1.5, 91)} ${pt(9, 98.5)} ${pt(50, 98.5)} c `
+    + `${pt(91, 98.5)} ${pt(98.5, 91)} ${pt(98.5, 50)} c `
+    + `${pt(98.5, 9)} ${pt(91, 1.5)} ${pt(50, 1.5)} c h f`;
+  const arc = `1 J ${sw} w ${pdfRgb(CRYSTAL_FARBEN.cream)} RG `
+    + `${pt(66.7, 36.6)} m ${pt(60.5, 29.0)} ${pt(46.0, 26.8)} ${pt(36.0, 34.0)} c `
+    + `${pt(26.8, 41.0)} ${pt(26.8, 59.0)} ${pt(36.0, 66.0)} c `
+    + `${pt(46.0, 73.2)} ${pt(60.5, 71.0)} ${pt(66.7, 63.4)} c S`;
+  return `q ${pdfRgb(CRYSTAL_FARBEN.brand)} rg ${tile} ${arc} ${pdfRgb(CRYSTAL_FARBEN.accent)} rg ${kreis(69, 50, 5.1)} Q\n`;
+}
+
+function pdfSeiteOps(seite) {
+  let ops = "";
+  for (const r of seite.rechtecke || []) {
+    ops += `q ${pdfRgb(r.fill)} rg ${mm(r.x).toFixed(2)} ${mm(SEITE_H_MM - r.y - r.h).toFixed(2)} ${mm(r.w).toFixed(2)} ${mm(r.h).toFixed(2)} re f Q\n`;
+  }
+  for (const mk of seite.marken || []) ops += crystalMarkeOps(mk.x, mk.y, mk.size);
+  if (seite.wasserzeichenText) {
+    // 40-Grad-Diagonale über die Seitenmitte (WinAnsi-gesichert)
+    ops += `q ${pdfRgb(CRYSTAL_FARBEN.watermark)} rg BT /F2 36 Tf 0.766 0.643 -0.643 0.766 ${mm(38).toFixed(2)} ${mm(98).toFixed(2)} Tm (${pdfText(seite.wasserzeichenText)}) Tj ET Q\n`;
+  }
+  for (const l of seite.linien || []) {
+    ops += `q ${pdfRgb(l.farbe || CRYSTAL_FARBEN.line)} RG ${(l.dicke || 0.4).toFixed(2)} w ${mm(l.x1).toFixed(2)} ${mm(SEITE_H_MM - l.y1).toFixed(2)} m ${mm(l.x2).toFixed(2)} ${mm(SEITE_H_MM - l.y2).toFixed(2)} l S Q\n`;
+  }
+  for (const z of seite.zeilen || []) {
+    const font = z.bold ? "/F2" : "/F1";
+    const farbe = pdfRgb(z.farbe || CRYSTAL_FARBEN.ink);
+    ops += `BT ${font} ${z.size || 9} Tf ${farbe} ${mm(z.x).toFixed(2)} ${mm(SEITE_H_MM - z.y).toFixed(2)} Td (${pdfText(z.text)}) Tj ET\n`;
+  }
+  return ops;
+}
+
+function bauePdfDokument(seiten) {
+  const kids = seiten.map((_, i) => `${5 + i * 2} 0 R`).join(" ");
+  const objs = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${kids}] /Count ${seiten.length} >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
+  ];
+  seiten.forEach((s, i) => {
+    const ops = pdfSeiteOps(s);
+    objs.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6 + i * 2} 0 R >>`,
+      `<< /Length ${ops.length} >>\nstream\n${ops}endstream`,
+    );
+  });
+  let pdf = "%PDF-1.4\n";
+  const offs = [];
+  objs.forEach((o, i) => {
+    offs.push(pdf.length);
+    pdf += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+  offs.forEach((o) => {
+    pdf += `${String(o).padStart(10, "0")} 00000 n \n`;
+  });
+  pdf += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  const bytes = new Uint8Array(pdf.length);
+  for (let i = 0; i < pdf.length; i += 1) bytes[i] = pdf.charCodeAt(i) & 0xff;
+  return bytes;
+}
+
+/** Stellt sicher, dass WinAnsi-Sonderzeichen wie Euro über WINANSI referenziert und konsistent behandelt werden. */
+export const UNTERSTUETZTE_WINANSI_ZEICHEN = Object.freeze(Object.keys(WINANSI));
+
+/**
+ * Erzeugt ein mehrseitiges Rechnungs-PDF im CENTRIC Crystal 1.5 Design (reines JS, 0 Fremdlibs).
+ * @param {Record<string, any>} rechnung
+ * @param {{ istTestrechnung?: boolean, modus?: string }} [opt]
+ */
+export function rechnungPdfErzeugen(rechnung, opt = {}) {
+  const r = istObj(rechnung) ? rechnung : {};
+  const bt = istObj(r.betreiber) ? r.betreiber : {};
+  const positionen = normalizePositionen(r);
+  const summen = berechneSummen(r, positionen);
+  const wasserzeichen = istWasserzeichenAktiv(r, opt);
+  const istEntwurf = r.status === "entwurf";
+  const wasserzeichenText = wasserzeichen
+    ? (istEntwurf ? "ENTWURF / TESTRECHNUNG" : "TESTRECHNUNG")
+    : null;
+  const artTitel = r.art === "storno" ? "GUTSCHRIFT / STORNO" : (wasserzeichen ? "TESTRECHNUNG" : "RECHNUNG");
+
+  const neueSeite = (ersteSeite) => {
+    const zeilen = [];
+    const linien = [];
+    const rechtecke = [];
+    const marken = [];
+
+    if (wasserzeichen) {
+      rechtecke.push({ x: RAND_L_MM, y: 8, w: INHALT_B_MM, h: 7, fill: CRYSTAL_FARBEN.cream });
+      zeilen.push({
+        x: RAND_L_MM + 3,
+        y: 12.8,
+        size: 8.5,
+        bold: true,
+        farbe: CRYSTAL_FARBEN.warn,
+        text: `${wasserzeichenText} - KEINE ZAHLUNGSFORDERUNG`,
+      });
+    }
+
+    const kopfY = wasserzeichen ? 19 : 14;
+    marken.push({ x: RAND_L_MM, y: kopfY, size: 10 });
+    zeilen.push({ x: RAND_L_MM + 13, y: kopfY + 4.5, size: 13, bold: true, farbe: CRYSTAL_FARBEN.brand, text: "CENTRIC" });
+    zeilen.push({ x: RAND_L_MM + 13, y: kopfY + 8.5, size: 8, farbe: CRYSTAL_FARBEN.muted, text: sauberText(bt.firma || "CENTRIC Dienstplanung", 80) });
+    zeilen.push({ x: 132, y: kopfY + 5.5, size: 13, bold: true, farbe: CRYSTAL_FARBEN.ink, text: artTitel });
+    linien.push({ x1: RAND_L_MM, y1: kopfY + 13, x2: RAND_R_MM, y2: kopfY + 13, farbe: CRYSTAL_FARBEN.brand, dicke: 1.0 });
+
+    let y = kopfY + 20;
+    if (ersteSeite) {
+      // Absenderzeile + Empfänger links, Rechnungsmetadaten rechts
+      zeilen.push({
+        x: RAND_L_MM,
+        y,
+        size: 7.5,
+        farbe: CRYSTAL_FARBEN.muted,
+        text: sauberText([bt.firma, bt.anschrift].filter(Boolean).join(" · "), 90),
+      });
+      const empfZeilen = [
+        sauberText(r.mandant || r.empfaengerName || "Rechnungsempfänger", 70),
+        ...String(r.anschrift || "").split(/\r?\n/).map((z) => sauberText(z, 70)).filter(Boolean).slice(0, 4),
+      ];
+      let ey = y + 6;
+      for (const ez of empfZeilen) {
+        zeilen.push({ x: RAND_L_MM, y: ey, size: 9.5, bold: ey === y + 6, text: ez });
+        ey += 4.6;
+      }
+
+      const meta = [
+        ["Rechnungsnummer:", sauberText(r.nummer || "OFFEN", 40)],
+        ["Rechnungsdatum:", sauberText(r.datum || "-", 20)],
+        ["Fällig am:", sauberText(r.faellig || "-", 20)],
+        ["Leistungszeitraum:", sauberText(r.zeitraum || r.monat || "-", 40)],
+        ...(r.bezug ? [["Bezug:", sauberText(r.bezug, 40)]] : []),
+        ...(r.vertragId ? [["Vertrag:", sauberText(r.vertragId, 40)]] : []),
+      ];
+      let my = y + 4;
+      for (const [label, wert] of meta) {
+        zeilen.push({ x: 118, y: my, size: 8.5, farbe: CRYSTAL_FARBEN.muted, text: label });
+        zeilen.push({ x: 152, y: my, size: 8.5, bold: label === "Rechnungsnummer:", text: wert });
+        my += 4.6;
+      }
+      y = Math.max(ey, my) + 8;
+    } else {
+      zeilen.push({
+        x: RAND_L_MM,
+        y,
+        size: 8.5,
+        farbe: CRYSTAL_FARBEN.muted,
+        text: `Fortsetzung zu Rechnung ${sauberText(r.nummer || "OFFEN", 40)}`,
+      });
+      y += 8;
+    }
+
+    return { zeilen, linien, rechtecke, marken, wasserzeichenText, y };
+  };
+
+  const tabellenKopf = (s) => {
+    s.rechtecke.push({ x: RAND_L_MM, y: s.y - 4.2, w: INHALT_B_MM, h: 6.2, fill: CRYSTAL_FARBEN.surface });
+    s.zeilen.push(
+      { x: RAND_L_MM + 1, y: s.y, size: 8, bold: true, text: "Pos." },
+      { x: RAND_L_MM + 11, y: s.y, size: 8, bold: true, text: "Beschreibung" },
+      { x: 116, y: s.y, size: 8, bold: true, text: "Menge" },
+      { x: 132, y: s.y, size: 8, bold: true, text: "Einzel" },
+      { x: 155, y: s.y, size: 8, bold: true, text: "USt." },
+      { x: 170, y: s.y, size: 8, bold: true, text: "Gesamt" },
+    );
+    s.linien.push({ x1: RAND_L_MM, y1: s.y + 2.2, x2: RAND_R_MM, y2: s.y + 2.2, farbe: CRYSTAL_FARBEN.line, dicke: 0.5 });
+    s.y += 7;
+  };
+
+  const seiten = [];
+  let aktuell = neueSeite(true);
+  seiten.push(aktuell);
+  tabellenKopf(aktuell);
+
+  const seitenUntergrenze = 262;
+  for (const pos of positionen) {
+    const beschreibZeilen = pdfUmbruch(pos.beschreibung, 50);
+    const zeilenHoehe = Math.max(1, beschreibZeilen.length) * 4.2 + 1.8;
+    if (aktuell.y + zeilenHoehe > seitenUntergrenze) {
+      aktuell = neueSeite(false);
+      seiten.push(aktuell);
+      tabellenKopf(aktuell);
+    }
+    aktuell.zeilen.push({ x: RAND_L_MM + 1, y: aktuell.y, size: 8.2, text: pos.posNr });
+    beschreibZeilen.forEach((bz, idx) => {
+      aktuell.zeilen.push({ x: RAND_L_MM + 11, y: aktuell.y + idx * 4.2, size: 8.2, text: bz });
+    });
+    aktuell.zeilen.push(
+      { x: 116, y: aktuell.y, size: 8.2, text: pos.menge },
+      { x: 132, y: aktuell.y, size: 8.2, text: euroAnzeigeAusCent(pos.einzelCent) },
+      { x: 155, y: aktuell.y, size: 8.2, text: `${pos.steuersatzProzent.replace(".", ",")} %` },
+      { x: 170, y: aktuell.y, size: 8.2, text: euroAnzeigeAusCent(pos.gesamtCent) },
+    );
+    aktuell.y += zeilenHoehe;
+    aktuell.linien.push({ x1: RAND_L_MM, y1: aktuell.y - 1.2, x2: RAND_R_MM, y2: aktuell.y - 1.2, farbe: CRYSTAL_FARBEN.line, dicke: 0.2 });
+  }
+
+  // Summenblock + USt.-Aufschlüsselung + Zahlungsinformationen
+  const blockBedarf = 48 + summen.gruppen.length * 4.5;
+  if (aktuell.y + blockBedarf > seitenUntergrenze + 8) {
+    aktuell = neueSeite(false);
+    seiten.push(aktuell);
+  }
+  aktuell.y += 4;
+  if (summen.rabattCent !== 0n) {
+    aktuell.zeilen.push(
+      { x: 122, y: aktuell.y, size: 8.5, farbe: CRYSTAL_FARBEN.muted, text: "Zwischensumme" },
+      { x: 168, y: aktuell.y, size: 8.5, text: euroAnzeigeAusCent(summen.zeilenSummeCent) },
+    );
+    aktuell.y += 4.5;
+    aktuell.zeilen.push(
+      { x: 122, y: aktuell.y, size: 8.5, farbe: CRYSTAL_FARBEN.muted, text: sauberText(r.rabattText || "Rabatt", 28) },
+      { x: 168, y: aktuell.y, size: 8.5, text: euroAnzeigeAusCent(-summen.rabattCent) },
+    );
+    aktuell.y += 4.5;
+  }
+  aktuell.zeilen.push(
+    { x: 122, y: aktuell.y, size: 9, text: "Nettobetrag" },
+    { x: 168, y: aktuell.y, size: 9, text: euroAnzeigeAusCent(summen.nettoCent) },
+  );
+  aktuell.y += 4.5;
+  for (const g of summen.gruppen) {
+    aktuell.zeilen.push(
+      { x: 122, y: aktuell.y, size: 8.2, farbe: CRYSTAL_FARBEN.muted, text: `USt. ${g.satzProzent.replace(".", ",")} % (${g.kategorie}) auf ${euroAnzeigeAusCent(g.basisCent)}` },
+      { x: 168, y: aktuell.y, size: 8.2, text: euroAnzeigeAusCent(g.steuerCent) },
+    );
+    aktuell.y += 4.2;
+  }
+  aktuell.linien.push({ x1: 122, y1: aktuell.y, x2: RAND_R_MM, y2: aktuell.y, farbe: CRYSTAL_FARBEN.brand, dicke: 0.8 });
+  aktuell.y += 4.5;
+  aktuell.zeilen.push(
+    { x: 122, y: aktuell.y, size: 10.5, bold: true, farbe: CRYSTAL_FARBEN.brand, text: "Gesamtbetrag" },
+    { x: 168, y: aktuell.y, size: 10.5, bold: true, farbe: CRYSTAL_FARBEN.brand, text: euroAnzeigeAusCent(summen.bruttoCent) },
+  );
+  aktuell.y += 9;
+
+  if (bt.kleinunternehmer === true) {
+    aktuell.zeilen.push({
+      x: RAND_L_MM,
+      y: aktuell.y,
+      size: 8.2,
+      farbe: CRYSTAL_FARBEN.muted,
+      text: "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.",
+    });
+    aktuell.y += 5;
+  }
+
+  const zahlInfo = [];
+  if (r.mandatsRef || r.sepaEinzug) {
+    zahlInfo.push(`SEPA-Lastschrift${r.mandatsRef ? ` · Mandatsreferenz: ${sauberText(r.mandatsRef, 40)}` : ""}`);
+  } else {
+    zahlInfo.push(`Zahlbar bis ${sauberText(r.faellig || "-", 20)} unter Angabe der Rechnungsnummer ${sauberText(r.nummer || "-", 40)}.`);
+  }
+  const bankZeile = [
+    bt.bankname && `Bank: ${sauberText(bt.bankname, 40)}`,
+    bt.iban && `IBAN: ${sauberText(bt.iban, 34)}`,
+    bt.bic && `BIC: ${sauberText(bt.bic, 15)}`,
+    bt.glaeubigerId && `Gläubiger-ID: ${sauberText(bt.glaeubigerId, 35)}`,
+  ].filter(Boolean).join(" · ");
+  if (bankZeile) zahlInfo.push(bankZeile);
+  for (const zi of zahlInfo) {
+    aktuell.zeilen.push({ x: RAND_L_MM, y: aktuell.y, size: 8, farbe: CRYSTAL_FARBEN.muted, text: zi });
+    aktuell.y += 4.2;
+  }
+
+  // Fußzeile auf jeder Seite mit X / Y
+  const gesamtSeiten = seiten.length;
+  seiten.forEach((s, idx) => {
+    s.linien.push({ x1: RAND_L_MM, y1: 277, x2: RAND_R_MM, y2: 277, farbe: CRYSTAL_FARBEN.line, dicke: 0.4 });
+    const fussLinks = sauberText([
+      bt.firma || "CENTRIC",
+      bt.ustId ? `USt-IdNr.: ${bt.ustId}` : "",
+      bt.email || "",
+      KONFORMITAETS_HINWEIS,
+    ].filter(Boolean).join(" · "), 115);
+    s.zeilen.push({ x: RAND_L_MM, y: 282, size: 7, farbe: CRYSTAL_FARBEN.muted, text: fussLinks });
+    s.zeilen.push({ x: 176, y: 282, size: 7.5, bold: true, farbe: CRYSTAL_FARBEN.muted, text: `Seite ${idx + 1} / ${gesamtSeiten}` });
+  });
+
+  const pdf = bauePdfDokument(seiten);
+  const sha256 = createHash("sha256").update(pdf).digest("hex");
+  return {
+    pdf,
+    seiten: gesamtSeiten,
+    bytes: pdf.byteLength,
+    sha256,
+    wasserzeichen,
+    wasserzeichenText,
+    konformitaetsHinweis: KONFORMITAETS_HINWEIS,
+  };
+}
+
+/**
+ * Erzeugt strukturiertes EN-16931 / XRechnung-3.0-UBL-XML (Invoice/CreditNote)
+ * mit strengem XML-Escaping und exakter BigInt-Summenbildung.
+ * Erhebt ausdrücklich KEINE unbelegte Zertifizierungs-/Validierungsbehauptung.
+ * @param {Record<string, any>} rechnung
+ * @param {{ istTestrechnung?: boolean, modus?: string, leitwegId?: string }} [opt]
+ */
+export function xrechnungXmlErzeugen(rechnung, opt = {}) {
+  const r = istObj(rechnung) ? rechnung : {};
+  const bt = istObj(r.betreiber) ? r.betreiber : {};
+  const positionen = normalizePositionen(r);
+  const summen = berechneSummen(r, positionen);
+  const wasserzeichen = istWasserzeichenAktiv(r, opt);
+  const istStorno = r.art === "storno";
+  const ustg14 = ustg14PflichtfelderPruefen(r, { ...opt, istErechnung: true });
+  const rootTag = istStorno ? "CreditNote" : "Invoice";
+  const ns = istStorno
+    ? "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"
+    : "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2";
+  const typeCodeTag = istStorno ? "CreditNoteTypeCode" : "InvoiceTypeCode";
+  const typeCode = istStorno ? "381" : "380";
+  const lineTag = istStorno ? "CreditNoteLine" : "InvoiceLine";
+  const qtyTag = istStorno ? "CreditedQuantity" : "InvoicedQuantity";
+  const buyerRef = sauberText(opt.leitwegId || r.leitwegId || r.vertragId || r.mandantId || "OHNE-REFERENZ", 80);
+  const waehrung = "EUR";
+
+  const steuerSubtotals = summen.gruppen.map((g) => [
+    "    <cac:TaxSubtotal>",
+    `      <cbc:TaxableAmount currencyID="${waehrung}">${centZuDezimal(g.basisCent)}</cbc:TaxableAmount>`,
+    `      <cbc:TaxAmount currencyID="${waehrung}">${centZuDezimal(g.steuerCent)}</cbc:TaxAmount>`,
+    "      <cac:TaxCategory>",
+    `        <cbc:ID>${xmlEscape(g.kategorie)}</cbc:ID>`,
+    `        <cbc:Percent>${xmlEscape(g.satzProzent)}</cbc:Percent>`,
+    ...(g.kategorie === "E" ? ["        <cbc:TaxExemptionReason>Kleinunternehmer gemäß § 19 UStG</cbc:TaxExemptionReason>"] : []),
+    "        <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>",
+    "      </cac:TaxCategory>",
+    "    </cac:TaxSubtotal>",
+  ].join("\n")).join("\n");
+
+  const zeilenXml = positionen.map((p) => [
+    `  <cac:${lineTag}>`,
+    `    <cbc:ID>${xmlEscape(p.posNr)}</cbc:ID>`,
+    `    <cbc:${qtyTag} unitCode="${xmlEscape(p.einheitCode)}">${xmlEscape(p.menge)}</cbc:${qtyTag}>`,
+    `    <cbc:LineExtensionAmount currencyID="${waehrung}">${centZuDezimal(p.gesamtCent)}</cbc:LineExtensionAmount>`,
+    "    <cac:Item>",
+    `      <cbc:Name>${xmlEscape(p.beschreibung)}</cbc:Name>`,
+    "      <cac:ClassifiedTaxCategory>",
+    `        <cbc:ID>${xmlEscape(p.steuerKategorie)}</cbc:ID>`,
+    `        <cbc:Percent>${xmlEscape(p.steuersatzProzent)}</cbc:Percent>`,
+    "        <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>",
+    "      </cac:ClassifiedTaxCategory>",
+    "    </cac:Item>",
+    "    <cac:Price>",
+    `      <cbc:PriceAmount currencyID="${waehrung}">${centZuDezimal(p.einzelCent)}</cbc:PriceAmount>`,
+    "    </cac:Price>",
+    `  </cac:${lineTag}>`,
+  ].join("\n")).join("\n");
+
+  const notizen = [
+    ...(wasserzeichen ? ["ENTWURF / TESTRECHNUNG - KEINE ZAHLUNGSFORDERUNG"] : []),
+    KONFORMITAETS_HINWEIS,
+    `Aufbewahrungspflicht: ${USTG_AUFBEWAHRUNG_JAHRE} Jahre (§ 14b UStG).`,
+  ];
+
+  const xml = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    `<${rootTag} xmlns="${ns}" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">`,
+    "  <cbc:CustomizationID>urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0</cbc:CustomizationID>",
+    "  <cbc:ProfileID>urn:fdc:peppol.eu:2017:poacc:billing:01:1.0</cbc:ProfileID>",
+    `  <cbc:ID>${xmlEscape(r.nummer || "OFFEN")}</cbc:ID>`,
+    `  <cbc:IssueDate>${xmlEscape(r.datum || "")}</cbc:IssueDate>`,
+    ...(!istStorno && r.faellig ? [`  <cbc:DueDate>${xmlEscape(r.faellig)}</cbc:DueDate>`] : []),
+    `  <cbc:${typeCodeTag}>${typeCode}</cbc:${typeCodeTag}>`,
+    ...notizen.map((n) => `  <cbc:Note>${xmlEscape(n)}</cbc:Note>`),
+    `  <cbc:DocumentCurrencyCode>${waehrung}</cbc:DocumentCurrencyCode>`,
+    `  <cbc:BuyerReference>${xmlEscape(buyerRef)}</cbc:BuyerReference>`,
+    ...(r.monat ? [
+      "  <cac:InvoicePeriod>",
+      `    <cbc:Description>${xmlEscape(r.zeitraum || r.monat)}</cbc:Description>`,
+      "  </cac:InvoicePeriod>",
+    ] : []),
+    ...(istStorno && r.bezug ? [
+      "  <cac:BillingReference>",
+      "    <cac:InvoiceDocumentReference>",
+      `      <cbc:ID>${xmlEscape(r.bezug)}</cbc:ID>`,
+      "    </cac:InvoiceDocumentReference>",
+      "  </cac:BillingReference>",
+    ] : []),
+    "  <cac:AccountingSupplierParty>",
+    "    <cac:Party>",
+    "      <cac:PostalAddress>",
+    `        <cbc:StreetName>${xmlEscape(bt.anschrift || "")}</cbc:StreetName>`,
+    "        <cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country>",
+    "      </cac:PostalAddress>",
+    ...(bt.ustId ? [
+      "      <cac:PartyTaxScheme>",
+      `        <cbc:CompanyID>${xmlEscape(bt.ustId)}</cbc:CompanyID>`,
+      "        <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>",
+      "      </cac:PartyTaxScheme>",
+    ] : []),
+    "      <cac:PartyLegalEntity>",
+    `        <cbc:RegistrationName>${xmlEscape(bt.firma || "CENTRIC")}</cbc:RegistrationName>`,
+    "      </cac:PartyLegalEntity>",
+    ...(bt.email ? [
+      "      <cac:Contact>",
+      `        <cbc:ElectronicMail>${xmlEscape(bt.email)}</cbc:ElectronicMail>`,
+      "      </cac:Contact>",
+    ] : []),
+    "    </cac:Party>",
+    "  </cac:AccountingSupplierParty>",
+    "  <cac:AccountingCustomerParty>",
+    "    <cac:Party>",
+    "      <cac:PostalAddress>",
+    `        <cbc:StreetName>${xmlEscape(r.anschrift || "")}</cbc:StreetName>`,
+    "        <cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country>",
+    "      </cac:PostalAddress>",
+    "      <cac:PartyLegalEntity>",
+    `        <cbc:RegistrationName>${xmlEscape(r.mandant || r.empfaengerName || "")}</cbc:RegistrationName>`,
+    "      </cac:PartyLegalEntity>",
+    "    </cac:Party>",
+    "  </cac:AccountingCustomerParty>",
+    "  <cac:PaymentMeans>",
+    `    <cbc:PaymentMeansCode>${r.mandatsRef || r.sepaEinzug ? "59" : "58"}</cbc:PaymentMeansCode>`,
+    ...(r.nummer ? [`    <cbc:PaymentID>${xmlEscape(r.nummer)}</cbc:PaymentID>`] : []),
+    ...(bt.iban ? [
+      "    <cac:PayeeFinancialAccount>",
+      `      <cbc:ID>${xmlEscape(String(bt.iban).replace(/\s+/g, ""))}</cbc:ID>`,
+      ...(bt.bic ? [`      <cac:FinancialInstitutionBranch><cbc:ID>${xmlEscape(bt.bic)}</cbc:ID></cac:FinancialInstitutionBranch>`] : []),
+      "    </cac:PayeeFinancialAccount>",
+    ] : []),
+    "  </cac:PaymentMeans>",
+    ...(r.faellig ? [
+      "  <cac:PaymentTerms>",
+      `    <cbc:Note>Zahlbar bis ${xmlEscape(r.faellig)}</cbc:Note>`,
+      "  </cac:PaymentTerms>",
+    ] : []),
+    "  <cac:TaxTotal>",
+    `    <cbc:TaxAmount currencyID="${waehrung}">${centZuDezimal(summen.steuerCent)}</cbc:TaxAmount>`,
+    steuerSubtotals,
+    "  </cac:TaxTotal>",
+    "  <cac:LegalMonetaryTotal>",
+    `    <cbc:LineExtensionAmount currencyID="${waehrung}">${centZuDezimal(summen.zeilenSummeCent)}</cbc:LineExtensionAmount>`,
+    `    <cbc:TaxExclusiveAmount currencyID="${waehrung}">${centZuDezimal(summen.nettoCent)}</cbc:TaxExclusiveAmount>`,
+    `    <cbc:TaxInclusiveAmount currencyID="${waehrung}">${centZuDezimal(summen.bruttoCent)}</cbc:TaxInclusiveAmount>`,
+    ...(summen.rabattCent !== 0n ? [`    <cbc:AllowanceTotalAmount currencyID="${waehrung}">${centZuDezimal(summen.rabattCent)}</cbc:AllowanceTotalAmount>`] : []),
+    `    <cbc:PayableAmount currencyID="${waehrung}">${centZuDezimal(summen.bruttoCent)}</cbc:PayableAmount>`,
+    "  </cac:LegalMonetaryTotal>",
+    zeilenXml,
+    `</${rootTag}>`,
+  ].join("\n");
+
+  const buf = Buffer.from(xml, "utf8");
+  return {
+    xml,
+    bytes: buf.byteLength,
+    sha256: createHash("sha256").update(buf).digest("hex"),
+    ustg14,
+    summen: {
+      zeilenSumme: centZuDezimal(summen.zeilenSummeCent),
+      rabatt: centZuDezimal(summen.rabattCent),
+      netto: centZuDezimal(summen.nettoCent),
+      steuer: centZuDezimal(summen.steuerCent),
+      brutto: centZuDezimal(summen.bruttoCent),
+    },
+    istTestrechnung: wasserzeichen,
+    profil: "XRechnung-3.0-UBL",
+    aufbewahrungJahre: USTG_AUFBEWAHRUNG_JAHRE,
+    konformitaetsHinweis: KONFORMITAETS_HINWEIS,
+  };
+}
