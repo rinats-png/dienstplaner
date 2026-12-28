@@ -11,6 +11,8 @@ import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 import {
   KONFORMITAETS_HINWEIS,
+  XRechnungValidierungsFehler,
+  anschriftZerlegen,
   centZuDezimal,
   xmlEscape,
   istWasserzeichenAktiv,
@@ -254,6 +256,156 @@ describe("W-R10: Mehrseitiges PDF & XRechnung 3.0 XML", () => {
     expect(ueberRabatt.summen.netto).toBe("0.00");
     expect(ueberRabatt.summen.steuer).toBe("0.00");
     expect(ueberRabatt.summen.brutto).toBe("0.00");
+  });
+
+  it("liefert BT-37/52, BT-38/53, BT-34/49 und BT-42/BR-DE-6 in gültiger UBL-Reihenfolge und parst kombinierte Anschriften ohne Werte zu erfinden", () => {
+    expect(anschriftZerlegen("Hauptstraße 10, 10115 Berlin")).toEqual({
+      strasse: "Hauptstraße 10",
+      plz: "10115",
+      ort: "Berlin",
+      land: "DE",
+      landUngueltig: false,
+    });
+    expect(anschriftZerlegen("c/o Verwaltung\nKlinikweg 5\nD-10115 Berlin\nDeutschland")).toEqual({
+      strasse: "c/o Verwaltung, Klinikweg 5",
+      plz: "10115",
+      ort: "Berlin",
+      land: "DE",
+      landUngueltig: false,
+    });
+    expect(anschriftZerlegen("Hauptstraße 10, 10115 Berlin", { strasse: "Marienplatz 1", plz: "80331", ort: "München" })).toEqual({
+      strasse: "Marienplatz 1",
+      plz: "80331",
+      ort: "München",
+      land: "DE",
+      landUngueltig: false,
+    });
+    expect(anschriftZerlegen("Hauptstraße 10")).toEqual({
+      strasse: "Hauptstraße 10",
+      plz: "",
+      ort: "",
+      land: "DE",
+      landUngueltig: false,
+    });
+    expect(anschriftZerlegen("10115 Berlin")).toEqual({
+      strasse: "",
+      plz: "10115",
+      ort: "Berlin",
+      land: "DE",
+      landUngueltig: false,
+    });
+
+    const voll = xrechnungXmlErzeugen(musterRechnung({
+      istTestrechnung: false,
+      status: "offen",
+      empfaengerEmail: "rechnungen@nord.example",
+      betreiber: {
+        ...musterRechnung().betreiber,
+        telefon: "+49 30 000000",
+        kontaktName: "Buchhaltung & Team",
+      },
+    }), { modus: "produktiv" });
+
+    expect(voll.en16931).toEqual({ ok: true, fehlend: [] });
+    expect(voll.konformitaetsHinweis).toBe(KONFORMITAETS_HINWEIS);
+    expect(voll.konformitaetsHinweis).toContain("keine externe Zertifizierungs-/Validierungsbehauptung");
+
+    const supplier = /<cac:AccountingSupplierParty>([\s\S]*?)<\/cac:AccountingSupplierParty>/.exec(voll.xml)?.[1] || "";
+    const customer = /<cac:AccountingCustomerParty>([\s\S]*?)<\/cac:AccountingCustomerParty>/.exec(voll.xml)?.[1] || "";
+    expect(supplier).toContain('<cbc:EndpointID schemeID="EM">abrechnung@betrieb.example</cbc:EndpointID>');
+    expect(supplier).toContain("<cbc:StreetName>Hauptstraße 10</cbc:StreetName>");
+    expect(supplier).toContain("<cbc:CityName>Berlin</cbc:CityName>");
+    expect(supplier).toContain("<cbc:PostalZone>10115</cbc:PostalZone>");
+    expect(supplier).toContain("<cbc:Name>Buchhaltung &amp; Team</cbc:Name>");
+    expect(supplier).toContain("<cbc:Telephone>+49 30 000000</cbc:Telephone>");
+    expect(supplier).toContain("<cbc:ElectronicMail>abrechnung@betrieb.example</cbc:ElectronicMail>");
+    expect(supplier.indexOf("<cbc:EndpointID")).toBeLessThan(supplier.indexOf("<cac:PostalAddress>"));
+    expect(supplier.indexOf("<cbc:StreetName>")).toBeLessThan(supplier.indexOf("<cbc:CityName>"));
+    expect(supplier.indexOf("<cbc:CityName>")).toBeLessThan(supplier.indexOf("<cbc:PostalZone>"));
+    expect(supplier.indexOf("<cbc:Name>")).toBeLessThan(supplier.indexOf("<cbc:Telephone>"));
+    expect(supplier.indexOf("<cbc:Telephone>")).toBeLessThan(supplier.indexOf("<cbc:ElectronicMail>"));
+
+    expect(customer).toContain('<cbc:EndpointID schemeID="EM">rechnungen@nord.example</cbc:EndpointID>');
+    expect(customer).toContain("<cbc:StreetName>Musterstraße 1</cbc:StreetName>");
+    expect(customer).toContain("<cbc:CityName>Hamburg</cbc:CityName>");
+    expect(customer).toContain("<cbc:PostalZone>20095</cbc:PostalZone>");
+    expect(customer.indexOf("<cbc:EndpointID")).toBeLessThan(customer.indexOf("<cac:PostalAddress>"));
+    expect(customer.indexOf("<cbc:StreetName>")).toBeLessThan(customer.indexOf("<cbc:CityName>"));
+    expect(customer.indexOf("<cbc:CityName>")).toBeLessThan(customer.indexOf("<cbc:PostalZone>"));
+
+    // Explizite EndpointID + schemeID (z. B. Leitweg-ID 0204) hat Vorrang
+    const customEp = xrechnungXmlErzeugen(musterRechnung({
+      endpointId: "04011000-12345-03",
+      endpointScheme: "0204",
+      betreiber: {
+        ...musterRechnung().betreiber,
+        endpointId: "DE123456789",
+        endpointScheme: "9930",
+        telefon: "+49 30 000000",
+      },
+    }), { strict: true });
+    expect(customEp.en16931).toEqual({ ok: true, fehlend: [] });
+    expect(customEp.xml).toContain('<cbc:EndpointID schemeID="9930">DE123456789</cbc:EndpointID>');
+    expect(customEp.xml).toContain('<cbc:EndpointID schemeID="0204">04011000-12345-03</cbc:EndpointID>');
+  });
+
+  it("lässt fehlende EN-16931-Felder im Entwurf leer (ohne Erfindung) und bricht im strikten/produktiven Modus fail-closed ab", () => {
+    const unvollstaendig = musterRechnung({
+      anschrift: "Nur Straße 7",
+      betreiber: {
+        firma: "CENTRIC Dienstplanung",
+        anschrift: "Nur Absenderstraße 1",
+        ustId: "DE123456789",
+        telefon: "-",
+      },
+    });
+
+    const entwurf = xrechnungXmlErzeugen(unvollstaendig);
+    expect(entwurf.en16931.ok).toBe(false);
+    expect(entwurf.en16931.fehlend).toEqual(expect.arrayContaining([
+      expect.stringContaining("BT-37"),
+      expect.stringContaining("BT-38"),
+      expect.stringContaining("BT-34"),
+      expect.stringContaining("BT-42 / BR-DE-6"),
+      expect.stringContaining("BT-52"),
+      expect.stringContaining("BT-53"),
+      expect.stringContaining("BT-49"),
+    ]));
+    expect(entwurf.xml).not.toContain("<cbc:CityName>");
+    expect(entwurf.xml).not.toContain("<cbc:PostalZone>");
+    expect(entwurf.xml).not.toContain("<cbc:EndpointID");
+    expect(entwurf.xml).not.toContain("<cbc:Telephone>");
+    expect(entwurf.xml).not.toContain("<cac:Contact>");
+
+    // Keine rohen Eingabewerte in Fehlermeldungen
+    expect(entwurf.en16931.fehlend.join(" ")).not.toContain("Nur Straße 7");
+    expect(entwurf.en16931.fehlend.join(" ")).not.toContain("Nur Absenderstraße 1");
+
+    // Strict-Modus und Produktivmodus werfen strukturierten XRechnungValidierungsFehler
+    expect(() => xrechnungXmlErzeugen(unvollstaendig, { strict: true })).toThrow(XRechnungValidierungsFehler);
+    let gefangen = null;
+    try {
+      xrechnungXmlErzeugen({ ...unvollstaendig, istTestrechnung: false, status: "offen" }, { modus: "produktiv" });
+    } catch (err) {
+      gefangen = err;
+    }
+    expect(gefangen).toBeInstanceOf(XRechnungValidierungsFehler);
+    expect(gefangen.code).toBe("XRECHNUNG_PFLICHTFELDER_FEHLEN");
+    expect(gefangen.fehlend).toEqual(expect.arrayContaining([
+      expect.stringContaining("BT-37"),
+      expect.stringContaining("BT-38"),
+      expect.stringContaining("BT-34"),
+      expect.stringContaining("BT-42 / BR-DE-6"),
+      expect.stringContaining("BT-52"),
+      expect.stringContaining("BT-53"),
+      expect.stringContaining("BT-49"),
+    ]));
+
+    // Nicht-E-Mail EndpointID ohne schemeID darf nicht geraten werden
+    expect(() => xrechnungXmlErzeugen(musterRechnung({
+      endpointId: "04011000-12345-03",
+      betreiber: { ...musterRechnung().betreiber, telefon: "+49 30 000000" },
+    }), { strict: true })).toThrow(XRechnungValidierungsFehler);
   });
 });
 

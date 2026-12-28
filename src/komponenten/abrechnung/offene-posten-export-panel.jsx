@@ -49,11 +49,91 @@ const KORREKTUR_ARTEN = [
 ];
 
 const ALTERUNG_STANDARD = Object.freeze([
-  { id: "0-14", label: "0–14 Tage", anzahl: 0, betragEuro: 0 },
-  { id: "15-30", label: "15–30 Tage", anzahl: 0, betragEuro: 0 },
-  { id: "31-60", label: "31–60 Tage", anzahl: 0, betragEuro: 0 },
-  { id: "60+", label: "> 60 Tage", anzahl: 0, betragEuro: 0 },
+  Object.freeze({ id: "0-14", label: "0–14 Tage", anzahl: 0, betragEuro: 0 }),
+  Object.freeze({ id: "15-30", label: "15–30 Tage", anzahl: 0, betragEuro: 0 }),
+  Object.freeze({ id: "31-60", label: "31–60 Tage", anzahl: 0, betragEuro: 0 }),
+  Object.freeze({ id: "60+", label: "> 60 Tage", anzahl: 0, betragEuro: 0 }),
 ]);
+
+const UST_SATZ_OPTIONEN = Object.freeze([
+  Object.freeze({ wert: "", label: "Aus Originalrechnung" }),
+  Object.freeze({ wert: "19", label: "19 %" }),
+  Object.freeze({ wert: "7", label: "7 %" }),
+  Object.freeze({ wert: "0", label: "0 %" }),
+]);
+
+function zahlOderNull(wert) {
+  if (wert === null || wert === undefined || wert === "") return null;
+  const n = Number(wert);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function euroZuCent(wert) {
+  if (typeof wert === "number") {
+    if (!Number.isFinite(wert) || wert <= 0) return null;
+    return euroZuCent(String(wert));
+  }
+  if (typeof wert !== "string") return null;
+  const sauber = wert.trim().replace(/\s+/g, "");
+  if (!sauber) return null;
+  let norm;
+  if (sauber.includes(",") && sauber.includes(".")) {
+    if (sauber.lastIndexOf(",") > sauber.lastIndexOf(".")) {
+      norm = sauber.replace(/\./g, "").replace(",", ".");
+    } else {
+      norm = sauber.replace(/,/g, "");
+    }
+  } else if (sauber.includes(",")) {
+    norm = sauber.replace(",", ".");
+  } else {
+    norm = sauber;
+  }
+  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(norm);
+  if (!m) return null;
+  const euro = BigInt(m[1]);
+  const cent = BigInt((m[2] || "").padEnd(2, "0"));
+  const gesamt = euro * 100n + cent;
+  if (gesamt <= 0n || gesamt > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return Number(gesamt);
+}
+
+export function bruttoZuNettoCent(bruttoCent, ustSatzProzent) {
+  if (!Number.isSafeInteger(bruttoCent) || bruttoCent < 0) return null;
+  if (typeof ustSatzProzent !== "number" || !Number.isFinite(ustSatzProzent) || ustSatzProzent < 0 || ustSatzProzent > 100) {
+    return null;
+  }
+  const bruttoBig = BigInt(bruttoCent);
+  const satzBp = BigInt(Math.round(ustSatzProzent * 100));
+  const nenner = 10000n + satzBp;
+  return Number((2n * bruttoBig * 10000n + nenner) / (2n * nenner));
+}
+
+function alterungAusApiNormalisieren(alterung) {
+  if (!Array.isArray(alterung) || alterung.length === 0) {
+    return ALTERUNG_STANDARD.map((b) => ({ ...b }));
+  }
+  return alterung.map((b) => {
+    const betragCent = zahlOderNull(b && b.betragCent);
+    const betragEuro = betragCent !== null
+      ? betragCent / 100
+      : (zahlOderNull(b && b.betragEuro) ?? 0);
+    const anzahlRoh = zahlOderNull(b && b.anzahl);
+    return {
+      id: String((b && b.id) || ""),
+      label: String((b && b.label) || (b && b.id) || ""),
+      anzahl: anzahlRoh !== null && anzahlRoh >= 0 ? Math.trunc(anzahlRoh) : 0,
+      ...(betragCent !== null && Number.isSafeInteger(betragCent) ? { betragCent } : {}),
+      betragEuro,
+    };
+  });
+}
+
+function exportJahrStandard(daten) {
+  const stichtag = daten && typeof daten.stichtag === "string" ? daten.stichtag.trim() : "";
+  const m = /^(\d{4})-\d{2}-\d{2}$/.exec(stichtag);
+  if (m) return m[1];
+  return String(new Date().getFullYear());
+}
 
 export function sichererApiBasisPfad(apiBase) {
   if (typeof apiBase !== "string") return "/api/abrechnung";
@@ -73,27 +153,39 @@ function euroText(wert) {
 
 export function postenAusApiNormalisieren(payload, sperren) {
   if (!payload || typeof payload !== "object") return standardDaten();
+  const stichtag = typeof payload.stichtag === "string" ? payload.stichtag : null;
   if (Array.isArray(payload.offenePosten)) {
     return {
       ...payload,
+      stichtag,
+      alterung: alterungAusApiNormalisieren(payload.alterung),
       rechnungenAuswahl: Array.isArray(payload.rechnungenAuswahl) && payload.rechnungenAuswahl.length > 0
         ? payload.rechnungenAuswahl
         : payload.offenePosten,
     };
   }
   const posten = Array.isArray(payload.posten) ? payload.posten : [];
-  const offenePosten = posten.map((p) => ({
-    id: p.rechnungId || p.id || "",
-    rechnungsNummer: p.rechnungsNummer || p.rechnungId || p.id || "",
-    kunde: p.mandantId || p.kunde || "—",
-    faelligAm: p.faelligAm || "—",
-    ueberfaelligTage: Number(p.tageUeberfaellig) || 0,
-    offenEuro: Number.isFinite(Number(p.offenerSaldoCent)) ? Number(p.offenerSaldoCent) / 100 : 0,
-    mahnstufe: p.naechsteMahnstufe && p.naechsteMahnstufe.schluessel ? p.naechsteMahnstufe.schluessel : "keine",
-    mahngebuehrEuro: Number.isFinite(Number(p.mahngebuehrCent)) ? Number(p.mahngebuehrCent) / 100 : 0,
-  }));
+  const offenePosten = posten.map((p) => {
+    const ustSatzProzent = zahlOderNull(p.ustSatzProzent ?? p.ustSatz ?? p.mwstSatz ?? p.steuersatz);
+    const ursprungNettoCent = zahlOderNull(p.ursprungNettoCent ?? p.nettoCent);
+    const ursprungBruttoCent = zahlOderNull(p.ursprungBruttoCent ?? p.bruttoCent);
+    return {
+      id: p.rechnungId || p.id || "",
+      rechnungsNummer: p.rechnungsNummer || p.rechnungId || p.id || "",
+      kunde: p.mandantId || p.kunde || "—",
+      faelligAm: p.faelligAm || "—",
+      ueberfaelligTage: Number(p.tageUeberfaellig) || 0,
+      offenEuro: Number.isFinite(Number(p.offenerSaldoCent)) ? Number(p.offenerSaldoCent) / 100 : 0,
+      mahnstufe: p.naechsteMahnstufe && p.naechsteMahnstufe.schluessel ? p.naechsteMahnstufe.schluessel : "keine",
+      mahngebuehrEuro: Number.isFinite(Number(p.mahngebuehrCent)) ? Number(p.mahngebuehrCent) / 100 : 0,
+      ...(ustSatzProzent !== null ? { ustSatzProzent } : {}),
+      ...(ursprungNettoCent !== null && Number.isSafeInteger(ursprungNettoCent) ? { ursprungNettoCent } : {}),
+      ...(ursprungBruttoCent !== null && Number.isSafeInteger(ursprungBruttoCent) ? { ursprungBruttoCent } : {}),
+    };
+  });
   return {
-    alterung: [...ALTERUNG_STANDARD],
+    stichtag,
+    alterung: alterungAusApiNormalisieren(payload.alterung),
     offenePosten,
     rechnungenAuswahl: Array.isArray(payload.rechnungenAuswahl) && payload.rechnungenAuswahl.length > 0
       ? payload.rechnungenAuswahl
@@ -117,7 +209,8 @@ function exportBlobAusPayload(payload) {
 
 function standardDaten() {
   return {
-    alterung: [...ALTERUNG_STANDARD],
+    stichtag: null,
+    alterung: ALTERUNG_STANDARD.map((b) => ({ ...b })),
     offenePosten: [],
     rechnungenAuswahl: [],
     schalter: { ...ABRECHNUNG_SCHALTER_STANDARD },
@@ -145,10 +238,11 @@ export function OffenePostenExportPanel({
   const [korrekturArt, setKorrekturArt] = useState("storno");
   const [korrekturRechnungId, setKorrekturRechnungId] = useState("");
   const [korrekturBetrag, setKorrekturBetrag] = useState("");
+  const [korrekturUstSatz, setKorrekturUstSatz] = useState("");
   const [korrekturGrund, setKorrekturGrund] = useState("");
   const [zweifaktorCode, setZweifaktorCode] = useState("");
 
-  const [exportJahr, setExportJahr] = useState("2026");
+  const [exportJahr, setExportJahr] = useState(() => exportJahrStandard(initialDaten));
   const [exportMonat, setExportMonat] = useState("");
 
   const headersRef = useRef(headers);
@@ -195,12 +289,23 @@ export function OffenePostenExportPanel({
       setFehler("Bitte eine dokumentierte Begründung mit mindestens 10 Zeichen angeben.");
       return;
     }
-    let betragNum;
+    let betragBruttoCent;
+    let ustSatzProzent;
     if (korrekturArt !== "storno") {
-      betragNum = Number(korrekturBetrag.replace(",", "."));
-      if (!Number.isFinite(betragNum) || betragNum <= 0) {
+      betragBruttoCent = euroZuCent(korrekturBetrag);
+      if (betragBruttoCent === null) {
         setFehler(`Für eine ${korrekturArt === "gutschrift" ? "Gutschrift" : "Teilkorrektur"} ist ein gültiger Betrag größer 0,00 € erforderlich.`);
         return;
+      }
+      if (korrekturUstSatz !== "") {
+        const satz = zahlOderNull(korrekturUstSatz);
+        if (satz !== null) {
+          ustSatzProzent = satz;
+        }
+      } else {
+        const gewaehlt = auswahl.find((r) => String(r.id) === String(korrekturRechnungId));
+        const rechnungUst = gewaehlt ? zahlOderNull(gewaehlt.ustSatzProzent ?? gewaehlt.ustSatz ?? gewaehlt.mwstSatz) : null;
+        if (rechnungUst !== null) ustSatzProzent = rechnungUst;
       }
     }
     setLaeuft(true);
@@ -215,7 +320,8 @@ export function OffenePostenExportPanel({
           aktion: korrekturArt,
           art: korrekturArt,
           rechnungId: korrekturRechnungId,
-          ...(betragNum !== undefined ? { betragBruttoCent: Math.round(betragNum * 100) } : {}),
+          ...(betragBruttoCent !== undefined ? { betragBruttoCent } : {}),
+          ...(ustSatzProzent !== undefined ? { ustSatzProzent } : {}),
           grund: korrekturGrund.trim(),
           zweifaktorCode: zweifaktorCode.trim() || undefined,
         }),
@@ -227,6 +333,7 @@ export function OffenePostenExportPanel({
       setZweifaktorCode("");
       setKorrekturGrund("");
       setKorrekturBetrag("");
+      setKorrekturUstSatz("");
       setMeldung(`Korrektur (${korrekturArt}) zur Rechnung ${korrekturRechnungId} als Entwurf protokolliert.`);
       await laden();
     } catch (e) {
@@ -430,16 +537,29 @@ export function OffenePostenExportPanel({
                   </Sel>
                 </Field>
                 {korrekturArt !== "storno" && (
-                  <Field label="Korrekturbetrag (EUR)">
-                    <Inp
-                      type="text"
-                      inputMode="decimal"
-                      value={korrekturBetrag}
-                      disabled={istDemo}
-                      placeholder="z. B. 50,00"
-                      onChange={(e) => setKorrekturBetrag(e.target.value)}
-                    />
-                  </Field>
+                  <>
+                    <Field label="Korrekturbetrag (EUR)">
+                      <Inp
+                        type="text"
+                        inputMode="decimal"
+                        value={korrekturBetrag}
+                        disabled={istDemo}
+                        placeholder="z. B. 50,00"
+                        onChange={(e) => setKorrekturBetrag(e.target.value)}
+                      />
+                    </Field>
+                    <Field label="USt-Satz">
+                      <Sel
+                        value={korrekturUstSatz}
+                        disabled={istDemo}
+                        onChange={(e) => setKorrekturUstSatz(e.target.value)}
+                      >
+                        {UST_SATZ_OPTIONEN.map((opt) => (
+                          <option key={opt.wert || "auto"} value={opt.wert}>{opt.label}</option>
+                        ))}
+                      </Sel>
+                    </Field>
+                  </>
                 )}
                 {!istDemo && (
                   <Field label="2FA-Bestätigungscode">

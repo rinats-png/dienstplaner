@@ -19,13 +19,20 @@ import {
 import {
   EXCEL_IMPORT_MAX_BYTES,
   KundenVertraegePanel,
+  SPERREN_STANDARD,
+  excelImportAntwortMeldung,
   excelImportDateiPruefen,
   excelVorschauAusApiNormalisieren,
+  kundenVertraegeLaden,
   sichereApiBase as kvSichereApiBase,
   tageBisFrist,
 } from "../src/komponenten/abrechnung/kunden-vertraege-panel.jsx";
+import { BetreiberAbrechnungHub } from "../src/komponenten/abrechnung/betreiber-abrechnung-hub.jsx";
+import { BetreiberRechnungen } from "../src/ansichten/betreiberrechnungen.jsx";
 import { betreiberKpisBerechnen } from "../server/lib/abrechnung/betreiber-kpi-export.mjs";
 import { zustandErstellen } from "../server/lib/abrechnung/korrektur-mahnwesen.mjs";
+import { vertragsLebenszyklusAnlegen } from "../server/lib/abrechnung/vertrags-lebenszyklus.mjs";
+import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
 import { excelV4ImportVorschau } from "../server/lib/abrechnung/excel-v4-import.mjs";
 import {
   V4_ABSTAND,
@@ -407,6 +414,235 @@ describe("WR-08 — KundenVertraegePanel (W-R18 Teil 1: Kunden, Angebote, Vertr�
     expect(normStruktur.vorschau[0].kundeName).toBe("Pflege Muster");
     expect(normStruktur.vorschau[1].tarif).toBe("Basis");
     expect(normStruktur.duplikate[0].hinweis).toContain("name_plz");
+  });
+
+  it("lädt Kunden, Angebote und Verträge per GET, normalisiert echte API-Formate und verschluckt keine Fehler", async () => {
+    const aufrufe = [];
+    const antworten = {
+      "/api/abrechnung/kunden": {
+        ok: true,
+        daten: { eintraege: [{ kundeId: "k-real-1", mandantId: "m-1", unternehmensname: "Seniorenresidenz Mitte" }] },
+        sperren: { LIVE_ZAHLUNG_FREIGEGEBEN: false, SEPA_AUTO_EINZUG_ERLAUBT: false, BUCHUNG_AKTIV: false, SELBSTBUCHUNG_FREIGEGEBEN: false },
+      },
+      "/api/abrechnung/angebote": {
+        ok: true,
+        daten: {
+          eintraege: [{
+            angebotId: "ang-real-1",
+            mandantId: "m-1",
+            tarifId: "enterprise",
+            status: "offen",
+            gueltigBis: "2027-02-28",
+            versionen: [{ version: 1, status: "entwurf", erstelltAm: "2027-01-05", vermerk: "Erstversion", summen: { nettoCent: 37900 } }],
+          }],
+        },
+        sperren: { LIVE_ZAHLUNG_FREIGEGEBEN: false, SEPA_AUTO_EINZUG_ERLAUBT: false, BUCHUNG_AKTIV: false, SELBSTBUCHUNG_FREIGEGEBEN: false },
+      },
+      "/api/abrechnung/vertraege": {
+        ok: true,
+        daten: {
+          eintraege: [{
+            vertragsId: "vt-real-1",
+            mandantId: "m-1",
+            versionen: [{
+              version: 1,
+              gueltigAb: "2027-01-01",
+              gueltigBis: null,
+              tarifId: "pro",
+              zahlweise: "monat",
+              kuendigungsfristTage: 30,
+              phase: { art: "pilot", endetAm: "2027-01-29" },
+              vertragBasis: { status: "aktiv" },
+            }],
+          }],
+        },
+        sperren: { LIVE_ZAHLUNG_FREIGEGEBEN: false, SEPA_AUTO_EINZUG_ERLAUBT: false, BUCHUNG_AKTIV: false, SELBSTBUCHUNG_FREIGEGEBEN: false },
+      },
+    };
+    const erg = await kundenVertraegeLaden({
+      apiBase: "/api/abrechnung",
+      fetchFn: async (url, init) => {
+        aufrufe.push({ url, method: init.method, credentials: init.credentials });
+        return { ok: true, status: 200, json: async () => antworten[url] };
+      },
+    });
+    expect(aufrufe).toEqual([
+      { url: "/api/abrechnung/kunden", method: "GET", credentials: "same-origin" },
+      { url: "/api/abrechnung/angebote", method: "GET", credentials: "same-origin" },
+      { url: "/api/abrechnung/vertraege", method: "GET", credentials: "same-origin" },
+    ]);
+    expect(erg.ok).toBe(true);
+    expect(erg.sperren.LIVE_ZAHLUNG_FREIGEGEBEN).toBe(false);
+
+    const kundenHtml = renderToStaticMarkup(h(KundenVertraegePanel, { daten: erg.daten, stichtag: STICHTAG, initialTab: "kunden", demo: true }));
+    expect(kundenHtml).toContain("Seniorenresidenz Mitte");
+    expect(kundenHtml).not.toContain("(W-R18)");
+    const angeboteHtml = renderToStaticMarkup(h(KundenVertraegePanel, { daten: erg.daten, stichtag: STICHTAG, initialTab: "angebote", demo: true }));
+    expect(angeboteHtml).toContain("Angebot enterprise");
+    expect(angeboteHtml).toContain("Erstversion");
+    expect(angeboteHtml).toContain("379,00");
+    const vertraegeHtml = renderToStaticMarkup(h(KundenVertraegePanel, { daten: erg.daten, stichtag: STICHTAG, initialTab: "vertraege", demo: true }));
+    expect(vertraegeHtml).toContain("vt-real-1");
+    expect(vertraegeHtml).toContain("Pilotphase (60 Tage): 14 Tage verbleibend (bis 2027-01-29)");
+    expect(vertraegeHtml).toContain("Kündigungsfrist: 30 Tage");
+
+    // Fehlerpfad: HTTP-Fehler wird explizit gemeldet (kein stilles Schlucken)
+    const fehlerErg = await kundenVertraegeLaden({
+      fetchFn: async (url) => (url.endsWith("/vertraege")
+        ? { ok: false, status: 503, json: async () => ({ ok: false, fehler: "Speicher vorübergehend gesperrt." }) }
+        : { ok: true, status: 200, json: async () => antworten[url] }),
+    });
+    expect(fehlerErg.ok).toBe(false);
+    expect(fehlerErg.fehler).toContain("Verträge: Speicher vorübergehend gesperrt.");
+
+    // Fehlerpfad: Unerwartetes Antwortformat
+    const formatErg = await kundenVertraegeLaden({
+      fetchFn: async (url) => (url.endsWith("/kunden")
+        ? { ok: true, status: 200, json: async () => ({ ok: true, daten: "kaputt" }) }
+        : { ok: true, status: 200, json: async () => antworten[url] }),
+    });
+    expect(formatErg.ok).toBe(false);
+    expect(formatErg.fehler).toContain("Kunden: Unerwartetes Antwortformat.");
+
+    // Fehlerpfad: Netzwerkfehler
+    const netzErg = await kundenVertraegeLaden({
+      fetchFn: async () => { throw new Error("Netzwerk getrennt"); },
+    });
+    expect(netzErg.ok).toBe(false);
+    expect(netzErg.fehler).toContain("Netzwerk getrennt");
+  });
+
+  it("rendert Pilot- und Testphasen-Countdown mit echtem vertragsLebenszyklusAnlegen-Schema", async () => {
+    const pilotLz = vertragsLebenszyklusAnlegen({
+      raum: "raum-wr08",
+      mandantId: "m-wr08-pilot",
+      vertragsId: "vt-wr08-pilot",
+      erstelltAm: "2027-01-01",
+      gueltigAb: "2027-01-01",
+      durch: "betreiber-1",
+      tarifId: "pro",
+      preisversion: AKTUELLE_PREISVERSION,
+      standorte: 1,
+      planer: 1,
+      phase: { modus: "pilot", startDatum: "2027-01-01" },
+    });
+    const testLz = vertragsLebenszyklusAnlegen({
+      raum: "raum-wr08",
+      mandantId: "m-wr08-test",
+      vertragsId: "vt-wr08-test",
+      erstelltAm: "2027-01-01",
+      gueltigAb: "2027-01-01",
+      durch: "betreiber-1",
+      tarifId: "pro",
+      preisversion: AKTUELLE_PREISVERSION,
+      standorte: 1,
+      planer: 1,
+      phase: { modus: "regulaer", startDatum: "2027-01-01" },
+    });
+    expect(pilotLz.ok && testLz.ok).toBe(true);
+    const pilotEnde = pilotLz.lebenszyklus.versionen[0].phase.endDatum;
+    const testEnde = testLz.lebenszyklus.versionen[0].phase.endDatum;
+
+    const erg = await kundenVertraegeLaden({
+      apiBase: "/api/abrechnung",
+      fetchFn: async (url) => {
+        if (url.endsWith("/vertraege")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              daten: { eintraege: [pilotLz.lebenszyklus, testLz.lebenszyklus] },
+              sperren: SPERREN_STANDARD,
+            }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({ ok: true, daten: { eintraege: [] }, sperren: SPERREN_STANDARD }) };
+      },
+    });
+    expect(erg.ok).toBe(true);
+    const html = renderToStaticMarkup(h(KundenVertraegePanel, {
+      daten: erg.daten,
+      stichtag: "2027-01-15",
+      initialTab: "vertraege",
+      demo: true,
+    }));
+    expect(html).toContain(`Pilotphase (60 Tage): ${tageBisFrist("2027-01-15", pilotEnde)} Tage verbleibend (bis ${pilotEnde})`);
+    expect(html).toContain(`Testphase (30 Tage): ${tageBisFrist("2027-01-15", testEnde)} Tage verbleibend (bis ${testEnde})`);
+  });
+
+  it("meldet Excel-V4-Import-Ergebnisse ehrlich und erzwingt Reload-Trigger & modus test", () => {
+    expect(excelImportAntwortMeldung({ ausgefuehrt: false, modus: "vorschau", kundenAnzahl: 2, vertraegeAnzahl: 1 })).toEqual({
+      text: "Vorschau geprüft — keine Übernahme ausgeführt.",
+      persistiert: false,
+      ton: "warn",
+    });
+
+    const nichtPersistiert = excelImportAntwortMeldung({ ausgefuehrt: true, modus: "test", kundenAnzahl: 2, vertraegeAnzahl: 1 });
+    expect(nichtPersistiert.persistiert).toBe(false);
+    expect(nichtPersistiert.ton).toBe("warn");
+    expect(nichtPersistiert.text).not.toContain("Excel-V4-Import bestätigt");
+    expect(nichtPersistiert.text).not.toContain("Test-Import gespeichert");
+    expect(nichtPersistiert.text).toContain("nicht dauerhaft gespeichert");
+
+    expect(excelImportAntwortMeldung({
+      ausgefuehrt: true,
+      persistiert: true,
+      modus: "test",
+      kundenAnzahl: 2,
+      vertraegeAnzahl: 1,
+    })).toEqual({
+      text: "Test-Import gespeichert: 2 Kunden, 1 Verträge.",
+      persistiert: true,
+      ton: "ok",
+    });
+
+    const kvSrc = readFileSync(path.resolve("src/komponenten/abrechnung/kunden-vertraege-panel.jsx"), "utf8");
+    expect(kvSrc).not.toContain("Excel-V4-Import bestätigt.");
+    expect(kvSrc).not.toMatch(/modus:\s*"produktiv"/);
+    expect(kvSrc).toContain('modus: "test"');
+    expect(kvSrc).toContain("if (ergebnis.persistiert)");
+    expect(kvSrc).toContain("await laden()");
+    expect(kvSrc).toContain("onDatenGeaendert()");
+    expect(kvSrc).toContain("Erneut versuchen");
+    expect(kvSrc).toContain("Test-Import mit 2FA bestätigen");
+    expect(kvSrc).toMatch(/useEffect\(\(\) => \{\s*if \(!istDemo && !hatQuelle\) laden\(\);\s*\}, \[istDemo, hatQuelle, laden, refreshKey\]\);/);
+
+    // Hub leitet stichtag/sperren/refreshKey weiter und nutzt keine veralteten WR-08-Platzhaltertexte
+    let erhaltenerKontext = null;
+    renderToStaticMarkup(h(BetreiberAbrechnungHub, {
+      demo: true,
+      initialTab: "kunden",
+      stichtag: STICHTAG,
+      sperren: SPERREN_STANDARD,
+      refreshKey: 7,
+      kundenVertraegeSlot: (ctx) => { erhaltenerKontext = ctx; return h("div", null, "Slot"); },
+    }));
+    expect(erhaltenerKontext.stichtag).toBe(STICHTAG);
+    expect(erhaltenerKontext.sperren).toEqual(SPERREN_STANDARD);
+    expect(erhaltenerKontext.refreshKey).toBe(7);
+
+    const hubSrc = readFileSync(path.resolve("src/komponenten/abrechnung/betreiber-abrechnung-hub.jsx"), "utf8");
+    expect(hubSrc).not.toContain("nach Integration von WR-08");
+    expect(hubSrc).not.toContain("Slot mit WR-08");
+
+    // BetreiberRechnungen enthält keine statischen "oben sichtbar"-Leer-Platzhalter und keine verbotenen Symbole
+    const rechnungenHtml = renderToStaticMarkup(h(BetreiberRechnungen, {
+      db: { mandanten: [], rechnungen: [], betreiber: { firma: "Demo GmbH", ustId: "", iban: "", steuersatz: 19, zahlungsziel: 14, anschrift: "" } },
+      akt: { setzeBetreiber: () => {}, rechnungslauf: () => {}, rechnungPDF: () => {}, rechnungWord: () => {} },
+    }));
+    expect(rechnungenHtml).not.toContain("oben sichtbar");
+    expect((rechnungenHtml.match(/<h1\b/g) || []).length).toBe(1);
+
+    for (const rel of [
+      "src/komponenten/abrechnung/kunden-vertraege-panel.jsx",
+      "src/komponenten/abrechnung/betreiber-abrechnung-hub.jsx",
+      "src/ansichten/betreiberrechnungen.jsx",
+    ]) {
+      const src = readFileSync(path.resolve(rel), "utf8");
+      expect(src, rel).not.toContain("\u2713");
+      expect(src, rel).not.toContain("\u2715");
+    }
   });
 });
 

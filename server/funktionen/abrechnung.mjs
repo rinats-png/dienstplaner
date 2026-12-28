@@ -57,6 +57,7 @@ import {
 import {
   vertragsLebenszyklusAnlegen,
   vertragsAenderungPlanen,
+  vertragStandAm,
 } from "../lib/abrechnung/vertrags-lebenszyklus.mjs";
 import {
   angebotAnlegen,
@@ -99,6 +100,7 @@ import {
   stornoErstellen,
   teilkorrekturErstellen,
   gutschriftErstellen,
+  zahlungVerbuchen,
   offenePostenBerechnen,
   mahnungAusloesen,
   istIsoDatum,
@@ -179,7 +181,7 @@ const EINGABE_GEHEIM_SCHLUESSEL = new Set([
   "clientsecret",
   "webhookgeheimnis",
 ]);
-const LIVE_MODI = new Set(["produktiv", "live", "echt", "auto", "produktivlauf", "echtbetrieb"]);
+const LIVE_MODI = new Set(["produktiv", "prod", "live", "echt", "auto", "produktivlauf", "echtbetrieb"]);
 const LIVE_BOOLEANS = Object.freeze([
   "live",
   "produktiv",
@@ -650,6 +652,7 @@ function fehlerStatusFuerCode(code, standard = 422) {
     code === "LIVE_GESPERRT"
     || code === "AUTO_MAHNUNG_GESPERRT"
     || code === "MANDANT_ABWEICHUNG"
+    || code === "MANDANT_KONFLIKT"
     || code === "VERSAND_GESPERRT"
   ) return 403;
   if (code === "NICHT_GEFUNDEN" || code === "KEINE_DOKUMENTE" || code === "RECHNUNG_NICHT_GEFUNDEN") return 404;
@@ -658,6 +661,11 @@ function fehlerStatusFuerCode(code, standard = 422) {
     || code === "BEREITS_ERLEDIGT"
     || code === "SIEGEL_UNGUELTIG"
     || code === "DOPPELVERSAND_BLOCKIERT"
+    || code === "DUPLIKAT_EREIGNIS"
+    || code === "NICHT_WIEDERHOLBAR"
+    || code === "KLAERUNG_ERFORDERLICH"
+    || code === "BEREITS_IN_ARBEIT"
+    || code === "MAX_VERSUCHE_ERREICHT"
   ) return 409;
   if (code === "ZU_GROSS") return 413;
   if (code === "VERSUCHE_ERSCHOEPFT") return 429;
@@ -929,6 +937,228 @@ function binaerDokumentAntwort({ metadaten, dateiname, mime, datenBuf, sha256, q
   };
 }
 
+async function snapshotZuruecksetzen(store, key, existierte, altWert) {
+  if (!existierte && typeof store.delete === "function") {
+    await store.delete(key);
+  } else {
+    await store.setJSON(key, altWert);
+  }
+}
+
+function positionenSicherKopieren(liste) {
+  return liste.map((p) => {
+    if (!istObjekt(p)) return p;
+    const kopie = {};
+    for (const [k, v] of Object.entries(p)) {
+      if (VERBOTENE_SCHLUESSEL.has(k)) continue;
+      kopie[k] = Array.isArray(v) ? [...v] : (istObjekt(v) ? { ...v } : v);
+    }
+    return kopie;
+  });
+}
+
+function anschriftZuText(wert) {
+  if (typeof wert === "string" && wert.trim()) return wert.trim();
+  if (!istObjekt(wert)) return "";
+  const strasse = typeof wert.strasse === "string" ? wert.strasse.trim() : "";
+  const plz = typeof wert.plz === "string" ? wert.plz.trim() : "";
+  const ort = typeof wert.ort === "string" ? wert.ort.trim() : "";
+  const land = typeof wert.land === "string" ? wert.land.trim() : "";
+  return [strasse, [plz, ort].filter(Boolean).join(" "), land && land !== "DE" ? land : ""]
+    .filter(Boolean)
+    .join(", ");
+}
+
+async function laufKundenAusStoreLaden(store, zielMonat, { qaRaum = null, qaMandanten = null, stichtag = "" } = {}) {
+  const aktiverQaRaum = typeof qaRaum === "string" && qaRaum.trim() ? qaRaum.trim() : null;
+  if (aktiverQaRaum && !(qaMandanten instanceof Set)) {
+    return { ok: true, kunden: [] };
+  }
+  const kErg = await listeAusStore(store, ABRECHNUNG_KUNDEN_KEY);
+  if (!kErg.ok) return kErg;
+  const vErg = await listeAusStore(store, ABRECHNUNG_VERTRAEGE_KEY);
+  if (!vErg.ok) return vErg;
+
+  const kundenNachMandant = new Map();
+  for (const k of kErg.eintraege) {
+    if (!istObjekt(k) || typeof k.mandantId !== "string" || !k.mandantId.trim()) continue;
+    const mid = k.mandantId.trim();
+    const kRaum = typeof k.raum === "string" && k.raum.trim() ? k.raum.trim() : "";
+    if (aktiverQaRaum && (kRaum !== aktiverQaRaum || !qaMandanten.has(mid))) continue;
+    const raumSchluessel = kRaum || "standard";
+    const key = `${raumSchluessel}::${mid}`;
+    if (!kundenNachMandant.has(key)) kundenNachMandant.set(key, k);
+  }
+
+  const monatStart = typeof zielMonat === "string" && ISO_MONAT_RE.test(zielMonat)
+    ? `${zielMonat}-01`
+    : (typeof stichtag === "string" && /^\d{4}-\d{2}-\d{2}$/.test(stichtag) ? stichtag : "");
+  const gesehen = new Set();
+  const kunden = [];
+  for (const v of vErg.eintraege) {
+    if (!istObjekt(v) || typeof v.mandantId !== "string" || !v.mandantId.trim()) continue;
+    const mandantId = v.mandantId.trim();
+    const vRaum = typeof v.raum === "string" && v.raum.trim() ? v.raum.trim() : "";
+    if (aktiverQaRaum && (vRaum !== aktiverQaRaum || !qaMandanten.has(mandantId))) continue;
+
+    let aktiv = false;
+    if (Array.isArray(v.versionen) && v.versionen.length > 0) {
+      if (!monatStart) continue;
+      const stand = vertragStandAm(v, monatStart);
+      aktiv = stand.ok === true
+        && istObjekt(stand.version)
+        && stand.abrechnungErlaubt === true
+        && (
+          (istObjekt(stand.version.vertragBasis) && stand.version.vertragBasis.status === "aktiv")
+          || stand.version.geplanterStatus === "aktiv"
+        );
+    } else {
+      aktiv = v.status === "aktiv";
+      const gueltigAb = typeof v.gueltigAb === "string" ? v.gueltigAb : null;
+      const gueltigBis = typeof v.gueltigBis === "string" ? v.gueltigBis : null;
+      if (monatStart && gueltigAb && gueltigAb > monatStart) continue;
+      if (monatStart && gueltigBis && gueltigBis < monatStart) continue;
+    }
+    if (!aktiv) continue;
+
+    const raumRoh = vRaum || "standard";
+    const schluessel = `${raumRoh}::${mandantId}`;
+    if (gesehen.has(schluessel)) continue;
+    gesehen.add(schluessel);
+
+    const stamm = kundenNachMandant.get(schluessel) || null;
+    const vertragId = typeof v.vertragsId === "string" && v.vertragsId.trim()
+      ? v.vertragsId.trim()
+      : (typeof v.vertragId === "string" && v.vertragId.trim() ? v.vertragId.trim() : "");
+    const mandantName = stamm
+      ? (stamm.unternehmensname || stamm.firma || stamm.name || "")
+      : "";
+    const mandantAnschrift = stamm ? anschriftZuText(stamm.rechnungsAnschrift || stamm.anschrift) : "";
+    kunden.push({
+      raum: raumRoh,
+      mandantId,
+      ...(vertragId ? { vertragId } : {}),
+      ...(mandantName ? { mandantName: String(mandantName) } : {}),
+      ...(mandantAnschrift ? { mandantAnschrift } : {}),
+    });
+  }
+  return { ok: true, kunden };
+}
+
+function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivierte = new Map(), jetztIso }) {
+  return async (kunde, ctx) => {
+    const rErg = await rechnungErstellen(store, {
+      ...vorlage,
+      ...(typeof kunde.vertragId === "string" && kunde.vertragId ? { vertragId: kunde.vertragId } : {}),
+      ...(typeof kunde.mandantName === "string" && kunde.mandantName ? { mandantName: kunde.mandantName } : {}),
+      ...(typeof kunde.mandantAnschrift === "string" && kunde.mandantAnschrift ? { mandantAnschrift: kunde.mandantAnschrift } : {}),
+      modus: "test",
+      mandantId: kunde.mandantId,
+      abrechnungsMonat: ctx.monat,
+      jetztIso,
+    });
+    if (!rErg.ok || !rErg.rechnung) return rErg;
+    const r = rErg.rechnung;
+    let dokMeta = rErg.idempotent === true ? await bestehendesArchivKurzMeta(store, r) : null;
+    if (!dokMeta) {
+      const dokErg = await rechnungDokumenteErzeugenUndArchivieren(store, r, {
+        zeit: jetztIso,
+        istTestrechnung: true,
+      });
+      if (!dokErg.ok) {
+        return { ok: false, code: dokErg.code, fehler: dokErg.fehler };
+      }
+      dokMeta = dokumentKurzMeta(dokErg);
+    }
+    archivierte.set(r.nummer, dokMeta);
+    archivierte.set(`${ctx.monat}::${kunde.raum}::${kunde.mandantId}`, dokMeta);
+    return { ...rErg, rechnungsNr: r.nummer, dokumente: dokMeta };
+  };
+}
+
+async function archivAlleMandantenSuchen(store, filter = {}) {
+  const jahrFilter = filter.jahr !== undefined && filter.jahr !== null && String(filter.jahr).trim()
+    ? String(filter.jahr).trim()
+    : null;
+  const monatFilter = filter.monat !== undefined && filter.monat !== null && String(filter.monat).trim()
+    ? String(filter.monat).trim().padStart(2, "0")
+    : null;
+  const vertragFilter = typeof filter.vertragId === "string" && filter.vertragId.trim() ? filter.vertragId.trim() : null;
+  const nummerFilter = typeof filter.rechnungNummer === "string" && filter.rechnungNummer.trim()
+    ? filter.rechnungNummer.trim()
+    : null;
+
+  const bekanntMandanten = new Set();
+  const kErg = await listeAusStore(store, ABRECHNUNG_KUNDEN_KEY);
+  if (!kErg.ok) return kErg;
+  for (const k of kErg.eintraege) {
+    if (istObjekt(k) && typeof k.mandantId === "string" && k.mandantId.trim()) {
+      bekanntMandanten.add(k.mandantId.trim());
+    }
+  }
+  const vErg = await listeAusStore(store, ABRECHNUNG_VERTRAEGE_KEY);
+  if (!vErg.ok) return vErg;
+  for (const v of vErg.eintraege) {
+    if (istObjekt(v) && typeof v.mandantId === "string" && v.mandantId.trim()) {
+      bekanntMandanten.add(v.mandantId.trim());
+    }
+  }
+
+  const nachArchId = new Map();
+  const aufnehmen = (eintraege) => {
+    for (const x of eintraege) {
+      if (!istObjekt(x) || typeof x.archId !== "string" || !x.archId) continue;
+      if (jahrFilter && x.jahr !== jahrFilter) continue;
+      if (monatFilter && x.monat !== monatFilter) continue;
+      if (vertragFilter && x.vertragId !== vertragFilter) continue;
+      if (nummerFilter && x.rechnungNummer !== nummerFilter) continue;
+      nachArchId.set(x.archId, x);
+    }
+  };
+
+  try {
+    if (typeof store.list === "function") {
+      const { blobs } = await store.list({ prefix: "recharchidx:" });
+      for (const b of Array.isArray(blobs) ? blobs : []) {
+        const d = await store.get(b.key, { type: "json" });
+        if (d !== null && d !== undefined && !Array.isArray(d)) {
+          return { ok: false, status: 503, code: "ABLAGE_LESEFEHLER", fehler: "Archivindex ist beschädigt (fail-closed)." };
+        }
+        if (Array.isArray(d)) aufnehmen(d);
+      }
+    } else if (jahrFilter) {
+      for (const mandantId of bekanntMandanten) {
+        const treffer = await archivSuchen(store, {
+          mandantId,
+          vertragId: vertragFilter || undefined,
+          jahr: jahrFilter,
+          monat: monatFilter || undefined,
+          rechnungNummer: nummerFilter || undefined,
+          nurAktuellste: filter.nurAktuellste === true,
+        });
+        aufnehmen(treffer);
+      }
+    }
+  } catch {
+    return { ok: false, status: 503, code: "ABLAGE_LESEFEHLER", fehler: "Archivindex konnte nicht gelesen werden (fail-closed)." };
+  }
+
+  let treffer = [...nachArchId.values()];
+  treffer.sort((a, b) => (
+    String(a.jahr || "").localeCompare(String(b.jahr || ""))
+    || String(a.monat || "").localeCompare(String(b.monat || ""))
+    || String(a.rechnungNummer || "").localeCompare(String(b.rechnungNummer || ""))
+    || ((Number(a.version) || 0) - (Number(b.version) || 0))
+    || String(a.mandantId || "").localeCompare(String(b.mandantId || ""))
+  ));
+  if (filter.nurAktuellste === true) {
+    const letzte = new Map();
+    for (const t of treffer) letzte.set(`${t.mandantId}:${t.jahr}:${t.monat}:${t.rechnungNummer}`, t);
+    treffer = [...letzte.values()];
+  }
+  return { ok: true, eintraege: treffer };
+}
+
 /** @type {Record<string, (ctx: any) => Promise<any>>} */
 const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
   async kpiFn({ store, query, qaRaum, qaMandanten, jetztIso }) {
@@ -1015,8 +1245,37 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       await store.setJSON(ABRECHNUNG_VERTRAEGE_KEY, neu);
       return { ok: true, status: 200, daten: { eintrag: aendErg.lebenszyklus } };
     }
+    const vEingabe = istObjekt(daten.vertrag) ? daten.vertrag : daten;
+    const rawKundenId = vEingabe.kundenId !== undefined ? vEingabe.kundenId : vEingabe.kundeId;
+    if (rawKundenId !== undefined && rawKundenId !== null && rawKundenId !== "") {
+      const kundenId = typeof rawKundenId === "string" ? rawKundenId.trim() : "";
+      if (!kundenId) {
+        return {
+          ok: false,
+          status: 422,
+          code: "KUNDE_UNBEKANNT",
+          fehler: "Die angegebene kundenId ist ungültig oder im Kundenstamm nicht vorhanden.",
+        };
+      }
+      const kErg = await listeAusStore(store, ABRECHNUNG_KUNDEN_KEY);
+      if (!kErg.ok) return kErg;
+      const mandantFilter = typeof vEingabe.mandantId === "string" ? vEingabe.mandantId.trim() : "";
+      const vorhanden = kErg.eintraege.some((e) => (
+        istObjekt(e)
+        && (e.kundeId === kundenId || e.kundenId === kundenId || e.kundenNummer === kundenId)
+        && (!mandantFilter || e.mandantId === mandantFilter)
+      ));
+      if (!vorhanden) {
+        return {
+          ok: false,
+          status: 422,
+          code: "KUNDE_UNBEKANNT",
+          fehler: "Die angegebene kundenId ist im Kundenstamm nicht vorhanden.",
+        };
+      }
+    }
     const angelegt = vertragsLebenszyklusAnlegen({
-      ...(istObjekt(daten.vertrag) ? daten.vertrag : daten),
+      ...vEingabe,
       durch: sitzung.akteur,
       erstelltAm: jetztIso,
     });
@@ -1067,16 +1326,53 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       }
       const neu = [...erg.eintraege];
       neu[idx] = res.angebot;
-      await store.setJSON(ABRECHNUNG_ANGEBOTE_KEY, neu);
-      if (aktion === "uebernehmen" && res.lebenszyklus) {
-        const vtErg = await listeAusStore(store, ABRECHNUNG_VERTRAEGE_KEY);
-        if (!vtErg.ok) return vtErg;
-        await store.setJSON(ABRECHNUNG_VERTRAEGE_KEY, [...vtErg.eintraege, res.lebenszyklus]);
+      const neuerVertrag = res.vertrag || res.lebenszyklus || null;
+      if (aktion === "uebernehmen" && neuerVertrag) {
+        const vtRoh = await store.get(ABRECHNUNG_VERTRAEGE_KEY, { type: "json" });
+        if (vtRoh !== null && vtRoh !== undefined && !Array.isArray(vtRoh)) {
+          return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Abrechnungsliste ist beschädigt (fail-closed)." };
+        }
+        const vertraegeExistierte = vtRoh !== null && vtRoh !== undefined;
+        const vertraegeAlt = Array.isArray(vtRoh) ? vtRoh : [];
+        let angeboteCommitOk = false;
+        let vertraegeCommitOk = false;
+        try {
+          await store.setJSON(ABRECHNUNG_ANGEBOTE_KEY, neu);
+          angeboteCommitOk = true;
+          await store.setJSON(ABRECHNUNG_VERTRAEGE_KEY, [...vertraegeAlt, neuerVertrag]);
+          vertraegeCommitOk = true;
+        } catch {
+          let rollbackOk = true;
+          if (vertraegeCommitOk) {
+            try {
+              await snapshotZuruecksetzen(store, ABRECHNUNG_VERTRAEGE_KEY, vertraegeExistierte, vertraegeAlt);
+            } catch {
+              rollbackOk = false;
+            }
+          }
+          if (angeboteCommitOk) {
+            try {
+              await snapshotZuruecksetzen(store, ABRECHNUNG_ANGEBOTE_KEY, true, erg.eintraege);
+            } catch {
+              rollbackOk = false;
+            }
+          }
+          return {
+            ok: false,
+            status: 503,
+            code: rollbackOk ? "ANGEBOT_UEBERNAHME_SPEICHERFEHLER" : "ANGEBOT_UEBERNAHME_ROLLBACK_FEHLER",
+            fehler: rollbackOk
+              ? "Vertragsübernahme fehlgeschlagen; vorheriger Stand wurde vollständig wiederhergestellt."
+              : "Vertragsübernahme und automatisches Zurücksetzen sind fehlgeschlagen (manuelle Prüfung erforderlich).",
+          };
+        }
+      } else {
+        await store.setJSON(ABRECHNUNG_ANGEBOTE_KEY, neu);
       }
       return {
         ok: true,
         status: 200,
-        daten: res.lebenszyklus ? { angebot: res.angebot, vertrag: res.lebenszyklus } : { angebot: res.angebot },
+        daten: neuerVertrag ? { angebot: res.angebot, vertrag: neuerVertrag } : { angebot: res.angebot },
       };
     }
     const angelegt = angebotAnlegen(istObjekt(daten.angebot) ? daten.angebot : daten);
@@ -1210,6 +1506,12 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       if (!zuErg.ok) return zuErg;
       const r = erg.rechnung;
       if (!zuErg.zustand.rechnungen.some((x) => x.id === r.nummer)) {
+        const mwstCent = Number.isSafeInteger(r.mwstCent)
+          ? r.mwstCent
+          : (Number.isSafeInteger(r.steuerCent) ? r.steuerCent : undefined);
+        const ustSatzProzent = typeof r.ustSatzProzent === "number" && Number.isFinite(r.ustSatzProzent)
+          ? r.ustSatzProzent
+          : (typeof r.ustSatz === "number" && Number.isFinite(r.ustSatz) ? r.ustSatz : undefined);
         const eintrag = {
           id: r.nummer,
           rechnungsNummer: r.nummer,
@@ -1218,8 +1520,12 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           ausgestelltAm: r.datum,
           ...(r.faellig ? { faelligAm: r.faellig } : {}),
           nettoCent: r.nettoCent,
+          ...(mwstCent !== undefined ? { mwstCent } : {}),
+          ...(ustSatzProzent !== undefined ? { ustSatzProzent } : {}),
           bruttoCent: r.bruttoCent,
           waehrung: r.waehrung || "EUR",
+          ...(Array.isArray(r.positionen) ? { positionen: positionenSicherKopieren(r.positionen) } : {}),
+          ...(typeof r.siegel === "string" && r.siegel ? { siegel: r.siegel } : {}),
           istEntwurf: modus === "entwurf",
           istTestrechnung: modus === "test",
         };
@@ -1251,8 +1557,20 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     const produktivStand = await store.get(RECHNUNGSLAUF_ZUSTAND_KEY, { type: "json" });
     const laufFiltern = (doc) => {
       if (!qaRaum || !qaMandanten || !istObjekt(doc)) return doc ?? null;
+      const laeufeGefiltert = istObjekt(doc.laeufe)
+        ? Object.fromEntries(
+            Object.entries(doc.laeufe).map(([monat, lauf]) => {
+              if (!istObjekt(lauf) || !istObjekt(lauf.kunden)) return [monat, lauf];
+              const kundenGefiltert = Object.fromEntries(
+                Object.entries(lauf.kunden).filter(([, k]) => qaListeFiltern([k], qaRaum, qaMandanten).length === 1),
+              );
+              return [monat, { ...lauf, kunden: kundenGefiltert }];
+            }),
+          )
+        : doc.laeufe;
       return {
         ...doc,
+        ...(istObjekt(doc.laeufe) ? { laeufe: laeufeGefiltert } : {}),
         ...(Array.isArray(doc.monate)
           ? {
               monate: doc.monate.map((m) => (istObjekt(m) && Array.isArray(m.eintraege)
@@ -1271,7 +1589,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     };
   },
 
-  async laufFn({ store, aktion, daten, vorgangId, jetztIso }) {
+  async laufFn({ store, aktion, daten, vorgangId, jetztIso, qaRaum = null, qaMandanten = null }) {
     const modusRoh = typeof daten.modus === "string" ? daten.modus.trim().toLowerCase() : "vorschau";
     if (modusRoh === "produktiv") {
       return {
@@ -1283,35 +1601,19 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     }
     const vorlage = istObjekt(daten.rechnungVorlage) ? daten.rechnungVorlage : {};
     const archivierte = new Map();
-    const erstellenUndArchivieren = async (kunde, ctx) => {
-      const rErg = await rechnungErstellen(store, {
-        ...vorlage,
-        ...(typeof kunde.vertragId === "string" && kunde.vertragId ? { vertragId: kunde.vertragId } : {}),
-        ...(typeof kunde.mandantName === "string" && kunde.mandantName ? { mandantName: kunde.mandantName } : {}),
-        ...(typeof kunde.mandantAnschrift === "string" && kunde.mandantAnschrift ? { mandantAnschrift: kunde.mandantAnschrift } : {}),
-        modus: "test",
-        mandantId: kunde.mandantId,
-        abrechnungsMonat: ctx.monat,
-        jetztIso,
-      });
-      if (!rErg.ok || !rErg.rechnung) return rErg;
-      const r = rErg.rechnung;
-      let dokMeta = rErg.idempotent === true ? await bestehendesArchivKurzMeta(store, r) : null;
-      if (!dokMeta) {
-        const dokErg = await rechnungDokumenteErzeugenUndArchivieren(store, r, {
-          zeit: jetztIso,
-          istTestrechnung: true,
-        });
-        if (!dokErg.ok) {
-          return { ok: false, code: dokErg.code, fehler: dokErg.fehler };
-        }
-        dokMeta = dokumentKurzMeta(dokErg);
-      }
-      archivierte.set(r.nummer, dokMeta);
-      archivierte.set(`${ctx.monat}::${kunde.raum}::${kunde.mandantId}`, dokMeta);
-      return { ...rErg, rechnungsNr: r.nummer, dokumente: dokMeta };
-    };
+    const erstellenUndArchivieren = rechnungFuerLaufErstellenUndArchivieren(store, {
+      vorlage,
+      archivierte,
+      jetztIso,
+    });
     if (aktion === "einzelkunde" || aktion === "wiederholen") {
+      if (qaRaum) {
+        const kRaum = istObjekt(daten.kunde) && typeof daten.kunde.raum === "string" ? daten.kunde.raum.trim() : "";
+        const kMandant = istObjekt(daten.kunde) && typeof daten.kunde.mandantId === "string" ? daten.kunde.mandantId.trim() : "";
+        if (!(qaMandanten instanceof Set) || kRaum !== qaRaum || !qaMandanten.has(kMandant)) {
+          return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", fehler: "Zugriff außerhalb des zugewiesenen QA-Raums ist gesperrt." };
+        }
+      }
       const erg = await einzelKundeWiederholen(store, {
         modus: "test",
         monat: daten.monat,
@@ -1327,13 +1629,35 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       }
       return erg;
     }
+    let laufKunden;
+    if (Array.isArray(daten.kunden) && daten.kunden.length > 0) {
+      if (qaRaum) {
+        laufKunden = qaMandanten instanceof Set
+          ? daten.kunden.filter((k) => (
+              istObjekt(k)
+              && typeof k.raum === "string" && k.raum.trim() === qaRaum
+              && typeof k.mandantId === "string" && qaMandanten.has(k.mandantId.trim())
+            ))
+          : [];
+      } else {
+        laufKunden = daten.kunden;
+      }
+    } else {
+      const autoErg = await laufKundenAusStoreLaden(store, daten.monat, {
+        qaRaum,
+        qaMandanten,
+        stichtag: heuteAusIso(jetztIso),
+      });
+      if (!autoErg.ok) return autoErg;
+      laufKunden = autoErg.kunden;
+    }
     if (modusRoh === "test") {
       const erg = await rechnungslaufAusfuehren(store, {
         modus: "test",
         abrechnungstag: daten.abrechnungstag,
         monat: daten.monat || undefined,
         jetzt: jetztIso,
-        kunden: Array.isArray(daten.kunden) ? daten.kunden : [],
+        kunden: laufKunden,
         ausfuehrungsId: vorgangId,
         rechnungErstellenFn: erstellenUndArchivieren,
       });
@@ -1357,13 +1681,22 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       abrechnungstag: daten.abrechnungstag,
       monat: daten.monat || undefined,
       jetzt: jetztIso,
-      kunden: Array.isArray(daten.kunden) ? daten.kunden : [],
+      kunden: laufKunden,
       ausfuehrungsId: vorgangId,
     });
   },
 
   async dokumenteLesenFn({ store, query, qaRaum, qaMandanten }) {
     if (query.ansicht === "versandstatus") {
+      if (!query.mandantId && !query.idempotenzKey && !query.rechnungNummer) {
+        return {
+          ok: true,
+          daten: {
+            status: null,
+            voraussetzungen: versandKonfigVoraussetzungen(),
+          },
+        };
+      }
       if (!query.mandantId) {
         return { ok: false, status: 422, code: "MANDANT_ID_FEHLT", fehler: "mandantId ist für den Versandstatus Pflicht." };
       }
@@ -1494,7 +1827,15 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       }
       return { ok: true, daten: { eintraege: gesamt } };
     }
-    return { ok: true, daten: { eintraege: [] } };
+    const alleErg = await archivAlleMandantenSuchen(store, {
+      vertragId: query.vertragId,
+      jahr: query.jahr,
+      monat: query.monat,
+      rechnungNummer: query.rechnungNummer,
+      nurAktuellste: query.nurAktuellste === "true",
+    });
+    if (!alleErg.ok) return alleErg;
+    return { ok: true, daten: { eintraege: alleErg.eintraege } };
   },
 
   async dokumentFn({ store, aktion, daten, jetztIso, versandTestTransport }) {
@@ -1718,6 +2059,44 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
   async korrekturFn({ store, aktion, daten, sitzung, vorgangId, jetztIso }) {
     const zuErg = await zustandAusStore(store);
     if (!zuErg.ok) return zuErg;
+    if (aktion === "zahlung") {
+      const modusRoh = daten.modus === undefined || daten.modus === null
+        ? "test"
+        : (typeof daten.modus === "string" ? daten.modus.trim().toLowerCase() : "");
+      if (modusRoh !== "test") {
+        return { ok: false, status: 403, code: "LIVE_GESPERRT", fehler: "Nur Test-Zahlungsbuchungen sind freigegeben (LIVE_ZAHLUNG_FREIGEGEBEN=false)." };
+      }
+      const quelleRoh = daten.quelle === undefined || daten.quelle === null
+        ? ""
+        : (typeof daten.quelle === "string" ? daten.quelle.trim().toLowerCase() : "__ungueltig__");
+      if (quelleRoh !== "" && quelleRoh !== "manuell" && quelleRoh !== "test") {
+        return { ok: false, status: 403, code: "LIVE_GESPERRT", fehler: "Automatische oder externe Zahlungsbuchungen sind gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN=false)." };
+      }
+      const zielRechnung = zuErg.zustand.rechnungen.find((x) => x.id === String(daten.rechnungId || ""));
+      if (!zielRechnung) {
+        return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Rechnung nicht gefunden." };
+      }
+      if (zielRechnung.istTestrechnung !== true) {
+        return { ok: false, status: 403, code: "LIVE_GESPERRT", fehler: "Zahlungsbuchungen auf Nicht-Testrechnungen sind gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN=false)." };
+      }
+      const erg = zahlungVerbuchen(zuErg.zustand, {
+        ...daten,
+        mandantId: daten.mandantId || zielRechnung.mandantId,
+        waehrung: daten.waehrung || zielRechnung.waehrung,
+        ereignisId: daten.ereignisId || vorgangId,
+        art: typeof daten.art === "string" && daten.art.trim() ? daten.art.trim() : "zahlung",
+        quelle: "manuell",
+        istTestbuchung: true,
+        datum: typeof daten.datum === "string" ? daten.datum : heuteAusIso(jetztIso),
+        urheber: sitzung.akteur,
+      });
+      if (!erg.ok) {
+        const code = typeof erg.code === "string" ? erg.code : "ZAHLUNG_FEHLER";
+        return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Zahlungsbuchung abgewiesen." };
+      }
+      await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, erg.zustand);
+      return { ok: true, status: 201, daten: { buchung: erg.buchung, saldo: erg.saldo, istTestbuchung: true } };
+    }
     const zielRechnung = zuErg.zustand.rechnungen.find((x) => x.id === String(daten.rechnungId || ""));
     const eingabe = {
       ...daten,
@@ -1732,7 +2111,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     if (aktion === "storno") erg = stornoErstellen(zuErg.zustand, eingabe);
     else if (aktion === "teilkorrektur") erg = teilkorrekturErstellen(zuErg.zustand, eingabe);
     else if (aktion === "gutschrift") erg = gutschriftErstellen(zuErg.zustand, eingabe);
-    else return { ok: false, status: 400, code: "AKTION_UNGUELTIG", fehler: "Erlaubte Aktionen: storno, teilkorrektur, gutschrift." };
+    else return { ok: false, status: 400, code: "AKTION_UNGUELTIG", fehler: "Erlaubte Aktionen: storno, teilkorrektur, gutschrift, zahlung." };
     if (!erg.ok) {
       const code = typeof erg.code === "string" ? erg.code : "KORREKTUR_FEHLER";
       return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Korrekturbeleg abgewiesen." };
@@ -1753,13 +2132,25 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     return { ok: true, daten: { zusammenfassung: erg.zusammenfassung, eintraege } };
   },
 
-  async ausnahmeFn({ store, aktion, daten, sitzung, jetztIso }) {
+  async ausnahmeFn({ store, aktion, daten, sitzung, vorgangId, jetztIso, qaRaum = null, qaMandanten = null }) {
     const id = typeof daten.id === "string" ? daten.id : (typeof daten.ausnahmeId === "string" ? daten.ausnahmeId : "");
     if (!id) return { ok: false, status: 422, code: "AUSNAHME_ID_FEHLT", fehler: "Ausnahme-ID fehlt." };
+    const aktiverQaRaum = typeof qaRaum === "string" && qaRaum.trim() ? qaRaum.trim() : null;
+    if (aktiverQaRaum) {
+      if (!(qaMandanten instanceof Set)) {
+        return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", fehler: "Zugriff außerhalb des zugewiesenen QA-Raums ist gesperrt." };
+      }
+      if (typeof daten.raum === "string" && daten.raum.trim() && daten.raum.trim() !== aktiverQaRaum) {
+        return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", fehler: "Zugriff außerhalb des zugewiesenen QA-Raums ist gesperrt." };
+      }
+      if (typeof daten.mandantId === "string" && daten.mandantId.trim() && !qaMandanten.has(daten.mandantId.trim())) {
+        return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", fehler: "Zugriff außerhalb des zugewiesenen QA-Raums ist gesperrt." };
+      }
+    }
     const opt = {
       akteur: sitzung.akteur,
       jetzt: jetztIso,
-      raum: daten.raum || undefined,
+      raum: aktiverQaRaum || daten.raum || undefined,
       mandantId: daten.mandantId || undefined,
     };
     if (aktion === "klaerung" || aktion === "zur_klaerung") {
@@ -1769,14 +2160,101 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       return ausnahmeErledigen(store, id, { ...opt, notiz: daten.notiz });
     }
     if (aktion === "wiederholen") {
+      const modusRoh = daten.modus === undefined || daten.modus === null
+        ? "test"
+        : (typeof daten.modus === "string" ? daten.modus.trim().toLowerCase() : "");
+      if (modusRoh !== "test") {
+        return { ok: false, status: 403, code: "LIVE_GESPERRT", fehler: "Nur Test-Ausnahme-Wiederholungen sind freigegeben." };
+      }
+      const vorlage = istObjekt(daten.rechnungVorlage) ? daten.rechnungVorlage : {};
+      const archivierte = new Map();
+      const erstellenUndArchivieren = rechnungFuerLaufErstellenUndArchivieren(store, {
+        vorlage,
+        archivierte,
+        jetztIso,
+      });
       return ausnahmeWiederholen(store, id, {
         ...opt,
-        wiederholenFn: async () => ({
-          ok: false,
-          wiederholbar: false,
-          code: "WIEDERHOLUNG_OHNE_ADAPTER",
-          fehler: "Kein ausführbarer Fachadapter für diese Ausnahme verbunden.",
-        }),
+        sofort: daten.sofort === true,
+        wiederholenFn: async (eintrag) => {
+          if (aktiverQaRaum && (eintrag.raum !== aktiverQaRaum || !qaMandanten.has(eintrag.mandantId))) {
+            return {
+              ok: false,
+              wiederholbar: false,
+              code: "KEINE_BERECHTIGUNG",
+              fehler: "Zugriff außerhalb des zugewiesenen QA-Raums ist gesperrt.",
+            };
+          }
+          if (eintrag.art === "zahlungs_timeout" || eintrag.art === "zahlung_unklar") {
+            return {
+              ok: false,
+              wiederholbar: false,
+              code: "NICHT_WIEDERHOLBAR",
+              fehler: "Unklare Zahlung / Timeout darf nicht automatisch wiederholt werden.",
+            };
+          }
+          if (eintrag.art === "rechnungslauf") {
+            if (!eintrag.monat || !eintrag.raum || !eintrag.mandantId) {
+              return {
+                ok: false,
+                wiederholbar: false,
+                code: "WIEDERHOLUNG_DATEN_UNVOLLSTAENDIG",
+                fehler: "Monat, Raum oder Mandant fehlen für die Rechnungslauf-Wiederholung.",
+              };
+            }
+            const autoErg = await laufKundenAusStoreLaden(store, eintrag.monat, {
+              qaRaum: aktiverQaRaum,
+              qaMandanten,
+              stichtag: heuteAusIso(jetztIso),
+            });
+            const treffer = autoErg && autoErg.ok === true
+              ? autoErg.kunden.find((k) => k.mandantId === eintrag.mandantId && k.raum === eintrag.raum)
+              : null;
+            const kunde = {
+              ...(treffer || {}),
+              raum: eintrag.raum,
+              mandantId: eintrag.mandantId,
+            };
+            const erg = await einzelKundeWiederholen(store, {
+              modus: "test",
+              monat: eintrag.monat,
+              kunde,
+              jetzt: jetztIso,
+              ausfuehrungsId: vorgangId,
+              rechnungErstellenFn: erstellenUndArchivieren,
+            });
+            if (erg && erg.ok === true) return erg;
+            const code = erg && typeof erg.code === "string" ? erg.code : "RECHNUNGSLAUF_FEHLER";
+            return {
+              ok: false,
+              wiederholbar: code !== "NICHT_WIEDERHOLBAR" && code !== "LIVE_GESPERRT" && code !== "MODUS_UNGUELTIG",
+              code,
+              fehler: (erg && erg.fehler) || "Einzelkunden-Wiederholung fehlgeschlagen.",
+            };
+          }
+          if (eintrag.art === "versand") {
+            return {
+              ok: false,
+              wiederholbar: false,
+              code: "VERSAND_LIVE_GESPERRT",
+              fehler: "Versand-Wiederholung ist ohne Live-Freigabe (AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN=false) gesperrt.",
+            };
+          }
+          if (eintrag.art === "bankimport") {
+            return {
+              ok: false,
+              wiederholbar: false,
+              code: "BANKIMPORT_MANUELL_ERFORDERLICH",
+              fehler: "Bankimport-Ausnahmen erfordern eine manuelle Prüfung im Bankabgleich.",
+            };
+          }
+          return {
+            ok: false,
+            wiederholbar: false,
+            code: "ART_NICHT_WIEDERHOLBAR",
+            fehler: "Für diese Ausnahmeart ist kein automatischer Wiederholungsadapter verfügbar.",
+          };
+        },
       });
     }
     return { ok: false, status: 400, code: "AKTION_UNGUELTIG", fehler: "Erlaubte Aktionen: klaerung, erledigen, wiederholen." };
@@ -1872,13 +2350,6 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     const sicherKurzText = (wert, max = 40) => (
       typeof wert === "string" && wert.length > 0 && wert.length <= max && !STEUERZEICHEN_RE.test(wert) ? wert : null
     );
-    const snapshotZuruecksetzen = async (key, existierte, altWert) => {
-      if (!existierte && typeof store.delete === "function") {
-        await store.delete(key);
-      } else {
-        await store.setJSON(key, altWert);
-      }
-    };
 
     return unterRaumsperre("@abrechnung-excel-import", async () => {
       const vorschauenRoh = await store.get(ABRECHNUNG_IMPORT_VORSCHAU_KEY, { type: "json" });
@@ -2361,14 +2832,14 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         let rollbackOk = true;
         if (vertraegeCommitOk) {
           try {
-            await snapshotZuruecksetzen(ABRECHNUNG_VERTRAEGE_KEY, vertraegeExistierte, vertraegeAlt);
+            await snapshotZuruecksetzen(store, ABRECHNUNG_VERTRAEGE_KEY, vertraegeExistierte, vertraegeAlt);
           } catch {
             rollbackOk = false;
           }
         }
         if (kundenCommitOk) {
           try {
-            await snapshotZuruecksetzen(ABRECHNUNG_KUNDEN_KEY, kundenExistierte, kundenAlt);
+            await snapshotZuruecksetzen(store, ABRECHNUNG_KUNDEN_KEY, kundenExistierte, kundenAlt);
           } catch {
             rollbackOk = false;
           }
@@ -2432,6 +2903,9 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       });
       if (Buffer.isBuffer(erg.daten) || erg.daten instanceof Uint8Array) {
         const buf = Buffer.from(erg.daten);
+        if (buf.byteLength > DOWNLOAD_MAX_BYTES) {
+          return { ok: false, status: 413, code: "ZU_GROSS", fehler: "Export überschreitet das Download-Limit." };
+        }
         return {
           ok: true,
           daten: {
@@ -2446,6 +2920,10 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         };
       }
       const text = String(erg.daten ?? "");
+      const textBytes = Buffer.byteLength(text, "utf8");
+      if (textBytes > DOWNLOAD_MAX_BYTES) {
+        return { ok: false, status: 413, code: "ZU_GROSS", fehler: "Export überschreitet das Download-Limit." };
+      }
       return {
         ok: true,
         daten: {
@@ -2453,7 +2931,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           mime: erg.mime,
           hinweis: erg.hinweis,
           zeilenAnzahl: erg.zeilenAnzahl,
-          bytes: Buffer.byteLength(text, "utf8"),
+          bytes: textBytes,
           kodierung: "utf8",
           inhalt: text,
         },
@@ -2804,6 +3282,8 @@ export function erzeugeAbrechnungHandler(deps = {}) {
         aktion: aktionNorm,
         daten: eingabeSauber,
         sitzung: { rolle: s.rolle, akteur },
+        qaRaum,
+        qaMandanten: null,
         vorgangId,
         jetztIso: jetzt,
         sperren: sperrenStand(),

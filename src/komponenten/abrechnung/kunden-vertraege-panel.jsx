@@ -1,12 +1,12 @@
-/* Crystal-1.5-Komponente: Kunden, Angebote, Verträge & Excel-V4-Import-Vorschau (W-R18 Teil 1).
+/* Crystal-1.5-Komponente: Kunden, Angebote, Verträge & Excel-V4-Import-Vorschau.
    Tabs:
      1. Kunden
      2. Angebote (Versionshistorie + Umwandlungsvorschau Angebot -> Vertrag)
      3. Verträge (zeitliche Versionen, 60-Tage-Pilot / 30-Tage-Test Countdown, Verlängerung/Kündigung)
      4. Excel-V4-Import-Vorschau (Dateiauswahl, Dry-Run-Vorschautabelle, Duplikatwarnungen,
-        Bestätigungsbutton mit 2FA-Code & LIVE_GESPERRT-Badge; leert veralteten Dateistatus bei Fehler/Übergröße)
+        Test-Übernahme mit 2FA-Code & LIVE_GESPERRT-Badge; leert veralteten Dateistatus bei Fehler/Übergröße)
    Null-sicher, SSR-sicher, 0 Demo-Fetches, 0 Inline-Stile, 0 Farb-Literale, 0 freie Systemuhr. */
-import { useState, useRef, useId } from "react";
+import { useState, useEffect, useCallback, useRef, useId } from "react";
 import { Card, CardHead, Btn, Pill, Inp, Field, Leer, Seg } from "../../ui/bausteine.jsx";
 import { euroFormat } from "../../lib/testrechnung-html.js";
 import { sitzungsKopf, zugangsdaten } from "../../speicher.js";
@@ -18,7 +18,7 @@ export const EXCEL_IMPORT_MAX_BYTES = 740 * 1024;
 const ERLAUBTE_ENDUNGEN = Object.freeze([".xlsx"]);
 const TAG_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
-const SPERREN_STANDARD = Object.freeze({
+export const SPERREN_STANDARD = Object.freeze({
   LIVE_ZAHLUNG_FREIGEGEBEN: false,
   SEPA_AUTO_EINZUG_ERLAUBT: false,
   BUCHUNG_AKTIV: false,
@@ -207,12 +207,210 @@ function fristText(label, gesamtTage, endeDatum, stichtag) {
   return `${label} (${gesamtTage} Tage): ${rest} Tage verbleibend (bis ${endeDatum})`;
 }
 
+function kundeNormalisieren(k) {
+  if (!istObjekt(k)) return null;
+  return {
+    ...k,
+    id: k.id || k.kundeId || k.kundenNummer || k.mandantId || "",
+    name: k.name || k.unternehmensname || k.kundeName || k.kundeId || k.mandantId || "",
+    status: k.status || (k.aktiv === false ? "inaktiv" : "erfasst"),
+    tarif: k.tarif || k.tarifId || "",
+    preisversion: k.preisversion || "",
+    istNeukunde: typeof k.istNeukunde === "boolean" ? k.istNeukunde : null,
+  };
+}
+
+function angebotNormalisieren(a) {
+  if (!istObjekt(a)) return null;
+  const versionenRoh = Array.isArray(a.versionen) ? a.versionen.filter(istObjekt) : [];
+  const versionen = versionenRoh.map((ver) => {
+    const nettoAusCent = istObjekt(ver.summen) && Number.isFinite(Number(ver.summen.nettoCent))
+      ? Number(ver.summen.nettoCent) / 100
+      : null;
+    return {
+      ...ver,
+      datum: ver.datum || ver.erstelltAm || "",
+      notiz: ver.notiz || ver.vermerk || "",
+      monatNetto: ver.monatNetto ?? nettoAusCent,
+    };
+  });
+  const letzte = versionen.length > 0 ? versionen[versionen.length - 1] : null;
+  return {
+    ...a,
+    id: a.id || a.angebotId || "",
+    kundeId: a.kundeId || a.kundenId || a.mandantId || "",
+    kundeName: a.kundeName || a.unternehmensname || a.mandantId || a.kundenId || "",
+    titel: a.titel || (a.tarifId ? `Angebot ${a.tarifId}` : "") || a.angebotId || "",
+    status: a.status || "entwurf",
+    gueltigBis: a.gueltigBis || "",
+    monatNetto: a.monatNetto ?? (letzte ? letzte.monatNetto : null),
+    versionen,
+  };
+}
+
+function vertragNormalisieren(v) {
+  if (!istObjekt(v)) return null;
+  const versionenRoh = Array.isArray(v.versionen) ? v.versionen.filter(istObjekt) : [];
+  const versionen = versionenRoh.map((tv) => ({
+    ...tv,
+    tarif: tv.tarif || tv.tarifId || "",
+    grund: tv.grund || tv.vermerk || "",
+    monatNetto: tv.monatNetto ?? (Number.isFinite(Number(tv.monatspreisNettoCent))
+      ? Number(tv.monatspreisNettoCent) / 100
+      : null),
+  }));
+  const letzte = versionen.length > 0 ? versionen[versionen.length - 1] : null;
+  const phase = letzte && istObjekt(letzte.phase) ? letzte.phase : null;
+  const zahlweiseLabel = letzte?.zahlweise === "jahr"
+    ? "jährlich"
+    : (letzte?.zahlweise === "monat" ? "monatlich" : "");
+  const fristLabel = Number.isFinite(Number(letzte?.kuendigungsfristTage))
+    ? `${Number(letzte.kuendigungsfristTage)} Tage`
+    : "";
+  return {
+    ...v,
+    id: v.id || v.vertragsId || "",
+    kundeName: v.kundeName || v.unternehmensname || v.kundenId || v.mandantId || v.vertragsId || "",
+    status: v.status || letzte?.vertragBasis?.status || letzte?.geplanterStatus || "unbekannt",
+    tarif: v.tarif || letzte?.tarifId || "",
+    verlaengerung: v.verlaengerung || zahlweiseLabel,
+    kuendigungsfrist: v.kuendigungsfrist || fristLabel,
+    gekuendigtZum: v.gekuendigtZum || letzte?.vertragsendeAm || "",
+    pilotEnde: v.pilotEnde || v.pilotEndetAm || (
+      (phase?.modus === "pilot" || phase?.art === "pilot")
+        ? (phase.endDatum || phase.endetAm || "")
+        : ""
+    ),
+    testEnde: v.testEnde || v.testEndetAm || (
+      (phase?.modus === "regulaer" || phase?.modus === "test" || phase?.art === "test" || phase?.art === "regulaer")
+        ? (phase.endDatum || phase.endetAm || "")
+        : ""
+    ),
+    monatNetto: v.monatNetto ?? (Number.isFinite(Number(v.monatspreisNettoCent))
+      ? Number(v.monatspreisNettoCent) / 100
+      : null),
+    versionen,
+  };
+}
+
+function apiListeExtrahieren(json, bereichKey) {
+  const nutz = istObjekt(json) && json.daten !== undefined ? json.daten : json;
+  if (Array.isArray(nutz)) return nutz.filter(istObjekt);
+  if (istObjekt(nutz)) {
+    if (Array.isArray(nutz.eintraege)) return nutz.eintraege.filter(istObjekt);
+    if (Array.isArray(nutz[bereichKey])) return nutz[bereichKey].filter(istObjekt);
+  }
+  return null;
+}
+
+function sperrenZusammenfuehren(liste) {
+  let hat = false;
+  const ergebnis = { ...SPERREN_STANDARD };
+  for (const s of liste) {
+    if (!istObjekt(s)) continue;
+    const norm = sperrenNormalisieren(s);
+    if (!hat) {
+      for (const [k, v] of Object.entries(norm)) ergebnis[k] = v === true;
+      hat = true;
+    } else {
+      for (const [k, v] of Object.entries(norm)) {
+        ergebnis[k] = ergebnis[k] === true && v === true;
+      }
+      for (const k of Object.keys(ergebnis)) {
+        if (!Object.prototype.hasOwnProperty.call(norm, k)) ergebnis[k] = false;
+      }
+    }
+  }
+  return hat ? ergebnis : null;
+}
+
+/** Lädt Kunden, Angebote und Verträge fail-closed über die Abrechnungs-API. */
+export async function kundenVertraegeLaden({
+  apiBase = STANDARD_API_BASE,
+  headers = null,
+  fetchFn = globalThis.fetch,
+} = {}) {
+  if (typeof fetchFn !== "function") {
+    return { ok: false, daten: null, sperren: null, fehler: "Keine HTTP-Schnittstelle verfügbar." };
+  }
+  const effApiBase = sichereApiBase(apiBase);
+  const kopf = sitzungsKopf(headers);
+  const endpunkte = [
+    { key: "kunden", label: "Kunden", pfad: `${effApiBase}/kunden` },
+    { key: "angebote", label: "Angebote", pfad: `${effApiBase}/angebote` },
+    { key: "vertraege", label: "Verträge", pfad: `${effApiBase}/vertraege` },
+  ];
+  const ergebnisse = await Promise.all(endpunkte.map(async (ep) => {
+    try {
+      const res = await fetchFn(ep.pfad, {
+        method: "GET",
+        headers: kopf,
+        credentials: "same-origin",
+      });
+      const json = await res.json().catch(() => null);
+      if (!res || !res.ok || !json || json.ok === false) {
+        const grund = (json && json.fehler) || (res && !res.ok ? `HTTP ${res.status}` : "Ungültige Serverantwort.");
+        return { key: ep.key, ok: false, fehler: `${ep.label}: ${grund}`, sperren: json?.sperren || null };
+      }
+      const liste = apiListeExtrahieren(json, ep.key);
+      if (!liste) {
+        return { key: ep.key, ok: false, fehler: `${ep.label}: Unerwartetes Antwortformat.`, sperren: json.sperren || null };
+      }
+      return { key: ep.key, ok: true, liste, sperren: json.sperren || null };
+    } catch (e) {
+      return { key: ep.key, ok: false, fehler: `${ep.label}: ${(e && e.message) || "Abruf fehlgeschlagen."}`, sperren: null };
+    }
+  }));
+  const sperren = sperrenZusammenfuehren(ergebnisse.map((r) => r.sperren));
+  const fehlerListe = ergebnisse.filter((r) => !r.ok).map((r) => r.fehler);
+  if (fehlerListe.length > 0) {
+    return { ok: false, daten: null, sperren, fehler: fehlerListe.join(" · ") };
+  }
+  const nachKey = Object.fromEntries(ergebnisse.map((r) => [r.key, r.liste]));
+  return {
+    ok: true,
+    daten: {
+      kunden: nachKey.kunden,
+      angebote: nachKey.angebote,
+      vertraege: nachKey.vertraege,
+    },
+    sperren,
+    fehler: null,
+  };
+}
+
+/** Formatiert eine ehrliche Statusmeldung zur Excel-V4-Import-Antwort ohne Falschbestätigung. */
+export function excelImportAntwortMeldung(payload) {
+  const p = istObjekt(payload) ? payload : {};
+  if (p.ausgefuehrt !== true) {
+    return {
+      text: "Vorschau geprüft — keine Übernahme ausgeführt.",
+      persistiert: false,
+      ton: "warn",
+    };
+  }
+  const kundenAnz = Number.isFinite(Number(p.kundenAnzahl)) ? Number(p.kundenAnzahl) : 0;
+  const vertraegeAnz = Number.isFinite(Number(p.vertraegeAnzahl)) ? Number(p.vertraegeAnzahl) : 0;
+  if (p.persistiert === true) {
+    return {
+      text: `Test-Import gespeichert: ${kundenAnz} Kunden, ${vertraegeAnz} Verträge.`,
+      persistiert: true,
+      ton: "ok",
+    };
+  }
+  return {
+    text: `Testlauf geprüft (nicht dauerhaft gespeichert): ${kundenAnz} Kunden, ${vertraegeAnz} Verträge.`,
+    persistiert: false,
+    ton: "warn",
+  };
+}
+
 function normalisiereDaten(eingang) {
   const d = istObjekt(eingang) ? eingang : {};
   return {
-    kunden: Array.isArray(d.kunden) ? d.kunden.filter(istObjekt) : [],
-    angebote: Array.isArray(d.angebote) ? d.angebote.filter(istObjekt) : [],
-    vertraege: Array.isArray(d.vertraege) ? d.vertraege.filter(istObjekt) : [],
+    kunden: Array.isArray(d.kunden) ? d.kunden.map(kundeNormalisieren).filter(Boolean) : [],
+    angebote: Array.isArray(d.angebote) ? d.angebote.map(angebotNormalisieren).filter(Boolean) : [],
+    vertraege: Array.isArray(d.vertraege) ? d.vertraege.map(vertragNormalisieren).filter(Boolean) : [],
     importVorschau: Array.isArray(d.importVorschau) ? d.importVorschau.filter(istObjekt) : [],
     vorschauId: typeof d.vorschauId === "string" && d.vorschauId.trim() ? d.vorschauId.trim() : "",
     duplikate: Array.isArray(d.duplikate) ? d.duplikate.filter(istObjekt) : [],
@@ -229,14 +427,23 @@ export function KundenVertraegePanel({
   initialTab = "kunden",
   maxImportBytes = EXCEL_IMPORT_MAX_BYTES,
   apiBase = STANDARD_API_BASE,
+  refreshKey = 0,
+  onDatenGeaendert = null,
 }) {
   const basisId = useId();
   const istDemo = demo === true || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
   const effApiBase = sichereApiBase(apiBase);
   const quelle = daten ?? initialDaten;
-  const basis = normalisiereDaten(quelle);
+  const hatQuelle = quelle !== null && quelle !== undefined;
+  const initBasis = normalisiereDaten(quelle);
 
-  const effSperren = sperrenNormalisieren(sperren);
+  const [geladenDaten, setGeladenDaten] = useState(null);
+  const [serverSperren, setServerSperren] = useState(null);
+  const [ladeStatus, setLadeStatus] = useState(istDemo ? "demo" : (hatQuelle ? "geladen" : "bereit"));
+  const [ladeFehler, setLadeFehler] = useState(null);
+
+  const basis = normalisiereDaten(hatQuelle ? quelle : geladenDaten);
+  const effSperren = sperren !== null ? sperrenNormalisieren(sperren) : sperrenNormalisieren(serverSperren);
   const liveGesperrt = istLiveGesperrt(effSperren);
 
   const gueltigerStartTab = TABS.some((t) => t.id === initialTab) ? initialTab : "kunden";
@@ -246,17 +453,49 @@ export function KundenVertraegePanel({
   const [dateiName, setDateiName] = useState("");
   const [dateiGroesse, setDateiGroesse] = useState(0);
   const [dateiObj, setDateiObj] = useState(null);
-  const [vorschauId, setVorschauId] = useState(() => basis.vorschauId);
-  const [vorschau, setVorschau] = useState(() => basis.importVorschau);
-  const [duplikate, setDuplikate] = useState(() => basis.duplikate);
+  const [vorschauId, setVorschauId] = useState(() => initBasis.vorschauId);
+  const [vorschau, setVorschau] = useState(() => initBasis.importVorschau);
+  const [duplikate, setDuplikate] = useState(() => initBasis.duplikate);
   const [zweifaktorCode, setZweifaktorCode] = useState("");
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
   const [meldung, setMeldung] = useState(null);
+  const [meldungTon, setMeldungTon] = useState("ok");
   const dateiInputRef = useRef(null);
+  const ladeLaufRef = useRef(0);
+  const istMontiertRef = useRef(true);
 
   const headersRef = useRef(headers);
   headersRef.current = headers;
+
+  useEffect(() => {
+    istMontiertRef.current = true;
+    return () => { istMontiertRef.current = false; };
+  }, []);
+
+  const laden = useCallback(async () => {
+    if (istDemo || hatQuelle) return;
+    const lauf = ++ladeLaufRef.current;
+    setLadeStatus("laedt");
+    setLadeFehler(null);
+    const erg = await kundenVertraegeLaden({
+      apiBase: effApiBase,
+      headers: headersRef.current,
+    });
+    if (lauf !== ladeLaufRef.current || !istMontiertRef.current) return;
+    if (erg.sperren) setServerSperren(erg.sperren);
+    if (!erg.ok) {
+      setLadeStatus("fehler");
+      setLadeFehler(erg.fehler || "Kunden, Angebote und Verträge konnten nicht geladen werden.");
+      return;
+    }
+    setGeladenDaten(erg.daten);
+    setLadeStatus("geladen");
+  }, [istDemo, hatQuelle, effApiBase]);
+
+  useEffect(() => {
+    if (!istDemo && !hatQuelle) laden();
+  }, [istDemo, hatQuelle, laden, refreshKey]);
 
   const dateiStatusLeeren = () => {
     setDateiName("");
@@ -292,6 +531,7 @@ export function KundenVertraegePanel({
     setDateiName(pruef.name);
     setDateiGroesse(pruef.groesse);
     setDateiObj(datei);
+    setVorschauId("");
     setVorschau([]);
     setDuplikate([]);
   };
@@ -333,6 +573,7 @@ export function KundenVertraegePanel({
       setVorschauId(norm.vorschauId);
       setVorschau(norm.vorschau);
       setDuplikate(norm.duplikate);
+      setMeldungTon("ok");
       setMeldung("Trockenlauf-Vorschau erstellt. Es wurden keine Verträge oder Rechnungen geändert.");
     } catch (e) {
       dateiStatusLeeren();
@@ -342,17 +583,38 @@ export function KundenVertraegePanel({
     }
   };
 
-  const importBestaetigen = async (ev) => {
-    ev.preventDefault();
-    if (istDemo || liveGesperrt) return;
+  const uebernahmeEingabePruefen = () => {
     if (!zweifaktorCode.trim()) {
       setFehler("Bitte einen frischen 2FA-Bestätigungscode eingeben.");
-      return;
+      return false;
     }
-    if (vorschau.length === 0 || (!dateiName && !vorschauId)) {
-      setFehler("Keine geprüfte Vorschau mit Dateiname oder Vorschau-ID vorhanden.");
-      return;
+    if (vorschau.length === 0 || !vorschauId) {
+      setFehler("Keine gültige Vorschau-ID vorhanden. Bitte zuerst eine Trockenlauf-Vorschau laden.");
+      return false;
     }
+    return true;
+  };
+
+  const importAntwortVerarbeiten = async (res) => {
+    const json = await res.json().catch(() => null);
+    const payload = json && istObjekt(json.daten) ? json.daten : json;
+    if (!res.ok || !json || json.ok === false || (istObjekt(payload) && payload.ok === false)) {
+      throw new Error((payload && payload.fehler) || (json && json.fehler) || "Excel-V4-Import konnte nicht bestätigt werden.");
+    }
+    const ergebnis = excelImportAntwortMeldung(payload);
+    setZweifaktorCode("");
+    setMeldungTon(ergebnis.ton);
+    setMeldung(ergebnis.text);
+    if (ergebnis.persistiert) {
+      dateiStatusLeeren();
+      if (typeof onDatenGeaendert === "function") onDatenGeaendert();
+      if (!hatQuelle) await laden();
+    }
+  };
+
+  const testImportBestaetigen = async () => {
+    if (istDemo) return;
+    if (!uebernahmeEingabePruefen()) return;
     setLaeuft(true);
     setFehler(null);
     setMeldung(null);
@@ -363,20 +625,44 @@ export function KundenVertraegePanel({
         credentials: "same-origin",
         body: JSON.stringify({
           aktion: "uebernehmen",
-          modus: "vorschau",
+          modus: "test",
           ...(dateiName ? { dateiname: dateiName } : {}),
-          ...(vorschauId ? { vorschauId } : {}),
+          vorschauId,
           vorschauBestaetigt: true,
           zweifaktorCode: zweifaktorCode.trim(),
         }),
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json || json.ok === false) {
-        throw new Error((json && json.fehler) || "Excel-V4-Import konnte nicht bestätigt werden.");
-      }
+      await importAntwortVerarbeiten(res);
+    } catch (e) {
       setZweifaktorCode("");
-      dateiStatusLeeren();
-      setMeldung("Excel-V4-Import bestätigt.");
+      setFehler((e && e.message) || "Test-Übernahme konnte nicht bestätigt werden.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const importBestaetigen = async (ev) => {
+    ev.preventDefault();
+    if (istDemo || liveGesperrt) return;
+    if (!uebernahmeEingabePruefen()) return;
+    setLaeuft(true);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const res = await fetch(`${effApiBase}/excel-import`, {
+        method: "POST",
+        headers: sitzungsKopf(headersRef.current),
+        credentials: "same-origin",
+        body: JSON.stringify({
+          aktion: "uebernehmen",
+          modus: "test",
+          ...(dateiName ? { dateiname: dateiName } : {}),
+          vorschauId,
+          vorschauBestaetigt: true,
+          zweifaktorCode: zweifaktorCode.trim(),
+        }),
+      });
+      await importAntwortVerarbeiten(res);
     } catch (e) {
       setZweifaktorCode("");
       setFehler((e && e.message) || "Excel-V4-Import konnte nicht bestätigt werden.");
@@ -389,8 +675,8 @@ export function KundenVertraegePanel({
   const panelTitelId = `${basisId}-panel-titel`;
 
   return (
-    <Card className="c15-kv-karte">
-      <CardHead>Kunden, Angebote, Verträge &amp; Excel-V4-Import (W-R18)</CardHead>
+    <Card className="c15-kv-karte" aria-busy={ladeStatus === "laedt" ? "true" : undefined}>
+      <CardHead>Kunden, Angebote, Verträge &amp; Excel-V4-Import</CardHead>
 
       <div className="c15-kv-kopf">
         <div className="c15-kv-kopf-gruppe">
@@ -405,6 +691,11 @@ export function KundenVertraegePanel({
           <Pill size="sm" tone="neutral">{`Kunden: ${basis.kunden.length}`}</Pill>
           <Pill size="sm" tone="neutral">{`Angebote: ${basis.angebote.length}`}</Pill>
           <Pill size="sm" tone="neutral">{`Verträge: ${basis.vertraege.length}`}</Pill>
+          {!istDemo && !hatQuelle && (
+            <Btn size="sm" kind="quiet" disabled={ladeStatus === "laedt" || laeuft} onClick={laden}>
+              Aktualisieren
+            </Btn>
+          )}
         </div>
       </div>
 
@@ -413,8 +704,33 @@ export function KundenVertraegePanel({
           Demo-Ansicht: Keine Netzabfragen, keine Imports und keine Vertragsänderungen.
         </p>
       )}
+      {ladeStatus === "laedt" && (
+        <p className="c15-kv-meldung-warn" role="status" aria-live="polite">
+          Kunden, Angebote und Verträge werden geladen …
+        </p>
+      )}
+      {ladeFehler && (
+        <div className="c15-kv-meldung-fehler" role="alert">
+          <div className="c15-kv-aktionen">
+            <span>{ladeFehler}</span>
+            {!istDemo && !hatQuelle && (
+              <Btn size="sm" kind="quiet" disabled={ladeStatus === "laedt"} onClick={laden}>
+                Erneut versuchen
+              </Btn>
+            )}
+          </div>
+        </div>
+      )}
       {fehler && <p className="c15-kv-meldung-fehler" role="alert">{fehler}</p>}
-      {meldung && <p className="c15-kv-meldung-ok" role="status" aria-live="polite">{meldung}</p>}
+      {meldung && (
+        <p
+          className={meldungTon === "warn" ? "c15-kv-meldung-warn" : "c15-kv-meldung-ok"}
+          role="status"
+          aria-live="polite"
+        >
+          {meldung}
+        </p>
+      )}
 
       <div className="c15-kv-tabs">
         <Seg
@@ -693,16 +1009,34 @@ export function KundenVertraegePanel({
                 </Field>
                 <div className="c15-kv-aktionen">
                   <Btn
+                    type="button"
+                    size="sm"
+                    disabled={istDemo || laeuft || vorschau.length === 0 || !vorschauId || !zweifaktorCode.trim()}
+                    onClick={testImportBestaetigen}
+                  >
+                    Test-Import mit 2FA bestätigen
+                  </Btn>
+                  <Btn
                     type="submit"
                     size="sm"
                     kind="primary"
-                    disabled={istDemo || liveGesperrt || laeuft || vorschau.length === 0 || (!dateiName && !vorschauId) || !zweifaktorCode.trim()}
+                    disabled={istDemo || liveGesperrt || laeuft || vorschau.length === 0 || !vorschauId || !zweifaktorCode.trim()}
                   >
                     {liveGesperrt ? "Import gesperrt (LIVE_GESPERRT)" : "Import mit 2FA bestätigen"}
                   </Btn>
                   {liveGesperrt && <Pill size="sm" tone="warn">LIVE_GESPERRT</Pill>}
                 </div>
               </div>
+              {vorschau.length > 0 && !vorschauId && (
+                <p className="c15-kv-hinweis">
+                  Hinweis: Eine Test-Übernahme setzt eine vom Server erzeugte Vorschau-ID voraus.
+                </p>
+              )}
+              {liveGesperrt && (
+                <p className="c15-kv-hinweis">
+                  Im gesperrten Live-Modus erfolgt ausschließlich eine Test-Übernahme (modus: test); produktive Buchungen und Verträge bleiben unverändert.
+                </p>
+              )}
             </form>
           </>
         )}

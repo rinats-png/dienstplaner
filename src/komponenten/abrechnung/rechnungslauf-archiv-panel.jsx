@@ -9,6 +9,7 @@ import { sitzungsKopf, zugangsdaten } from "../../speicher.js";
 import { CODEFELD } from "../../lib/eingabefelder.js";
 
 export const AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN = false;
+export const AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false;
 
 const MONATE = [
   { id: "", label: "Alle Monate" },
@@ -82,6 +83,94 @@ export function archivEintragNormalisieren(d) {
   };
 }
 
+/** Normalisiert Laufdaten inklusive echtem `RECHNUNGSLAUF_TEST_KEY`-Format (`laeufe: { [monat]: lauf }`). */
+export function laeufeAusApiNormalisieren(laufDaten) {
+  if (!laufDaten || typeof laufDaten !== "object") {
+    return { aktiverLauf: null, laeufe: [], kundenfehler: [] };
+  }
+  let laeufe = [];
+  if (Array.isArray(laufDaten.laeufe)) {
+    laeufe = laufDaten.laeufe;
+  } else if (laufDaten.test && laufDaten.test.laeufe && typeof laufDaten.test.laeufe === "object" && !Array.isArray(laufDaten.test.laeufe)) {
+    laeufe = Object.entries(laufDaten.test.laeufe)
+      .filter(([, lauf]) => lauf && typeof lauf === "object")
+      .sort(([a], [b]) => b.localeCompare(a))
+      .map(([monat, lauf]) => {
+        const kundenMap = lauf.kunden && typeof lauf.kunden === "object" && !Array.isArray(lauf.kunden) ? lauf.kunden : {};
+        const werte = Object.values(kundenMap).filter((k) => k && typeof k === "object");
+        const verarbeitet = werte.filter((k) => (
+          k.status === "erstellt" || k.status === "uebersprungen" || k.status === "abgeschlossen"
+        )).length;
+        const fehlerAnzahl = werte.filter((k) => k.status === "fehler").length;
+        const walStatus = lauf.walStatus
+          || (lauf.status === "abgeschlossen" ? "abgeschlossen" : (lauf.lease ? "laeuft" : "leerlauf"));
+        return {
+          id: lauf.ausfuehrungsId || `test-${monat}`,
+          monat: lauf.monat || monat,
+          modus: lauf.modus || "test",
+          abrechnungstag: lauf.abrechnungstag || null,
+          anzahl: werte.length,
+          verarbeitet,
+          gesamt: werte.length,
+          fehlerAnzahl,
+          status: lauf.status || "offen",
+          walStatus,
+          zeitpunkt: lauf.abgeschlossenAm || lauf.gestartetAm || "",
+          kunden: kundenMap,
+        };
+      });
+  } else if (laufDaten.test && Array.isArray(laufDaten.test.monate)) {
+    laeufe = laufDaten.test.monate;
+  }
+
+  let kundenfehler = Array.isArray(laufDaten.kundenfehler) ? laufDaten.kundenfehler : [];
+  if (kundenfehler.length === 0) {
+    const gesammelt = [];
+    for (const lauf of laeufe) {
+      if (!lauf || !lauf.kunden || typeof lauf.kunden !== "object") continue;
+      for (const k of Object.values(lauf.kunden)) {
+        if (!k || typeof k !== "object") continue;
+        if (k.status === "fehler" || k.fehlerCode) {
+          gesammelt.push({
+            laufId: lauf.id,
+            kundenId: k.mandantId || k.kundenId || "",
+            kunde: k.kunde || k.mandantId || k.kundenId || "",
+            raum: k.raum || "",
+            fehlerCode: k.fehlerCode || "FEHLER",
+            versuche: k.versuche || 1,
+            meldung: k.fehler || k.meldung || "",
+          });
+        }
+      }
+    }
+    kundenfehler = gesammelt;
+  }
+
+  const aktiverLauf = laufDaten.aktiverLauf || (laeufe.length > 0
+    ? {
+        id: laeufe[0].id,
+        status: laeufe[0].status || "leerlauf",
+        walStatus: laeufe[0].walStatus || "leerlauf",
+        verarbeitet: Number(laeufe[0].verarbeitet) || 0,
+        gesamt: Number(laeufe[0].gesamt ?? laeufe[0].anzahl) || 0,
+        zeitpunkt: laeufe[0].zeitpunkt || "",
+      }
+    : null);
+
+  return { aktiverLauf, laeufe, kundenfehler };
+}
+
+function euroEingabeZuCent(roh) {
+  const sauber = String(roh || "").trim().replace(/\s+/g, "");
+  const m = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(sauber);
+  if (!m) return null;
+  const euro = Number(m[1]);
+  const cent = Number((m[2] || "").padEnd(2, "0"));
+  if (!Number.isSafeInteger(euro) || !Number.isSafeInteger(cent)) return null;
+  const gesamt = euro * 100 + cent;
+  return Number.isSafeInteger(gesamt) && gesamt > 0 ? gesamt : null;
+}
+
 export function sichererApiBasisPfad(apiBase) {
   if (typeof apiBase !== "string") return "/api/abrechnung";
   const sauber = apiBase.trim().replace(/\/+$/, "");
@@ -131,8 +220,10 @@ function standardDaten() {
     kundenfehler: [],
     ausnahmen: [],
     archiv: [],
+    versand: null,
     schalter: {
       AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN: false,
+      AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN: false,
     },
   };
 }
@@ -151,7 +242,18 @@ export function RechnungslaufArchivPanel({
   const istDemo = demo === true || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
   const hatInitialDaten = initialDaten !== null && initialDaten !== undefined;
 
-  const [daten, setDaten] = useState(() => initialDaten || standardDaten());
+  const [daten, setDaten] = useState(() => {
+    if (!initialDaten) return standardDaten();
+    const norm = laeufeAusApiNormalisieren(initialDaten);
+    return {
+      ...standardDaten(),
+      ...initialDaten,
+      aktiverLauf: norm.aktiverLauf,
+      laeufe: norm.laeufe,
+      kundenfehler: norm.kundenfehler,
+      versand: initialDaten.versand || null,
+    };
+  });
   const [ladeStatus, setLadeStatus] = useState(istDemo ? "demo" : "bereit");
   const [fehler, setFehler] = useState(null);
   const [meldung, setMeldung] = useState(null);
@@ -161,17 +263,29 @@ export function RechnungslaufArchivPanel({
   const [abrechnungstag, setAbrechnungstag] = useState("1");
   const [zweifaktorCode, setZweifaktorCode] = useState("");
 
+  const [filterMandant, setFilterMandant] = useState(mandantId || "");
   const [filterKunde, setFilterKunde] = useState("");
   const [filterVertrag, setFilterVertrag] = useState("");
   const [filterJahr, setFilterJahr] = useState("");
   const [filterMonat, setFilterMonat] = useState("");
   const [dokumentNummer, setDokumentNummer] = useState("");
   const [vorschauPdf, setVorschauPdf] = useState(null);
+  const [zahlungRechnungId, setZahlungRechnungId] = useState("");
+  const [zahlungBetragEuro, setZahlungBetragEuro] = useState("");
+  const [zahlungReferenz, setZahlungReferenz] = useState("");
+  const [zahlungDatum, setZahlungDatum] = useState("");
+  const [zahlungEreignisId, setZahlungEreignisId] = useState("");
 
   const headersRef = useRef(headers);
   headersRef.current = headers;
-  const filterKundeRef = useRef(filterKunde);
-  filterKundeRef.current = filterKunde;
+  const filterMandantRef = useRef(filterMandant);
+  filterMandantRef.current = filterMandant;
+  const filterVertragRef = useRef(filterVertrag);
+  filterVertragRef.current = filterVertrag;
+  const filterJahrRef = useRef(filterJahr);
+  filterJahrRef.current = filterJahr;
+  const filterMonatRef = useRef(filterMonat);
+  filterMonatRef.current = filterMonat;
   const vorschauUrlRef = useRef(null);
 
   useEffect(() => () => {
@@ -184,6 +298,20 @@ export function RechnungslaufArchivPanel({
   const zeigeLaeufe = bereich === "alle" || bereich === "laeufe";
   const zeigeArchiv = bereich === "alle" || bereich === "archiv";
   const liveFreigegeben = AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN === true;
+  const versandFreigegeben = AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN === true;
+
+  const archivQueryBauen = useCallback((override = {}) => {
+    const dokQuery = new URLSearchParams();
+    const effMandantId = (override.mandantId !== undefined ? override.mandantId : (filterMandantRef.current || mandantId || "")).trim();
+    const effVertragId = (override.vertragId !== undefined ? override.vertragId : (filterVertragRef.current || "")).trim();
+    const effJahr = (override.jahr !== undefined ? override.jahr : (filterJahrRef.current || "")).trim();
+    const effMonat = (override.monat !== undefined ? override.monat : (filterMonatRef.current || "")).trim();
+    if (effMandantId) dokQuery.set("mandantId", effMandantId);
+    if (effVertragId) dokQuery.set("vertragId", effVertragId);
+    if (effJahr) dokQuery.set("jahr", effJahr);
+    if (effMonat) dokQuery.set("monat", effMonat);
+    return `${basisPfad}/dokumente${dokQuery.toString() ? `?${dokQuery.toString()}` : ""}`;
+  }, [basisPfad, mandantId]);
 
   const laden = useCallback(async () => {
     if (istDemo || hatInitialDaten) return;
@@ -191,19 +319,22 @@ export function RechnungslaufArchivPanel({
     setFehler(null);
     try {
       const kopf = sitzungsKopf(headersRef.current);
-      const dokQuery = new URLSearchParams();
-      const effMandantId = (mandantId || filterKundeRef.current || "").trim();
-      if (effMandantId) dokQuery.set("mandantId", effMandantId);
-      const dokPfad = `${basisPfad}/dokumente${dokQuery.toString() ? `?${dokQuery.toString()}` : ""}`;
-      const [laufRes, ausnRes, dokRes] = await Promise.all([
+      const dokPfad = archivQueryBauen();
+      const anfragen = [
         fetch(`${basisPfad}/rechnungslauf`, { headers: kopf, credentials: "same-origin" }),
         fetch(`${basisPfad}/ausnahmen`, { headers: kopf, credentials: "same-origin" }),
         fetch(dokPfad, { headers: kopf, credentials: "same-origin" }),
-      ]);
-      const [laufJson, ausnJson, dokJson] = await Promise.all([
+      ];
+      if (zeigeArchiv) {
+        anfragen.push(fetch(`${basisPfad}/dokumente?ansicht=versandstatus`, { headers: kopf, credentials: "same-origin" }));
+      }
+      const antworten = await Promise.all(anfragen);
+      const [laufRes, ausnRes, dokRes, versandRes] = antworten;
+      const [laufJson, ausnJson, dokJson, versandJson] = await Promise.all([
         laufRes.json().catch(() => null),
         ausnRes.json().catch(() => null),
         dokRes.json().catch(() => null),
+        versandRes ? versandRes.json().catch(() => null) : Promise.resolve(null),
       ]);
       if (!laufRes.ok || !laufJson || laufJson.ok === false) {
         throw new Error((laufJson && laufJson.fehler) || "Rechnungsläufe konnten nicht geladen werden.");
@@ -217,23 +348,30 @@ export function RechnungslaufArchivPanel({
       const laufDaten = laufJson.daten && typeof laufJson.daten === "object" ? laufJson.daten : laufJson;
       const ausnDaten = ausnJson.daten && typeof ausnJson.daten === "object" ? ausnJson.daten : ausnJson;
       const dokDaten = dokJson.daten && typeof dokJson.daten === "object" ? dokJson.daten : dokJson;
-      const testMonate = laufDaten.test && Array.isArray(laufDaten.test.monate) ? laufDaten.test.monate : [];
+      const versandDaten = versandRes && versandRes.ok && versandJson && versandJson.ok !== false
+        ? (versandJson.daten && typeof versandJson.daten === "object" ? versandJson.daten : versandJson)
+        : null;
+      const normLaeufe = laeufeAusApiNormalisieren(laufDaten);
       setDaten({
-        aktiverLauf: laufDaten.aktiverLauf || null,
-        laeufe: Array.isArray(laufDaten.laeufe) ? laufDaten.laeufe : testMonate,
-        kundenfehler: Array.isArray(laufDaten.kundenfehler) ? laufDaten.kundenfehler : [],
+        aktiverLauf: normLaeufe.aktiverLauf,
+        laeufe: normLaeufe.laeufe,
+        kundenfehler: normLaeufe.kundenfehler,
         ausnahmen: Array.isArray(ausnDaten.eintraege) ? ausnDaten.eintraege : [],
         archiv: Array.isArray(dokDaten.eintraege)
           ? dokDaten.eintraege.map(archivEintragNormalisieren).filter(Boolean)
           : [],
-        schalter: laufJson.sperren || { AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN: false },
+        versand: versandDaten,
+        schalter: laufJson.sperren || {
+          AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN: false,
+          AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN: false,
+        },
       });
       setLadeStatus("geladen");
     } catch (e) {
       setLadeStatus("fehler");
       setFehler(e.message || "Rechnungsläufe und Archiv konnten nicht geladen werden.");
     }
-  }, [basisPfad, istDemo, hatInitialDaten, mandantId]);
+  }, [archivQueryBauen, basisPfad, istDemo, hatInitialDaten, zeigeArchiv]);
 
   useEffect(() => {
     if (!istDemo && !hatInitialDaten) laden();
@@ -466,6 +604,109 @@ export function RechnungslaufArchivPanel({
     }
   };
 
+  const archivSuchenAusfuehren = async () => {
+    if (istDemo || laeuft) return;
+    setLaeuft(true);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const dokRes = await fetch(archivQueryBauen(), {
+        headers: sitzungsKopf(headersRef.current),
+        credentials: "same-origin",
+      });
+      const dokJson = await dokRes.json().catch(() => null);
+      if (!dokRes.ok || !dokJson || dokJson.ok === false) {
+        throw new Error((dokJson && dokJson.fehler) || "Archivsuche fehlgeschlagen.");
+      }
+      const dokDaten = dokJson.daten && typeof dokJson.daten === "object" ? dokJson.daten : dokJson;
+      const eintraege = Array.isArray(dokDaten.eintraege)
+        ? dokDaten.eintraege.map(archivEintragNormalisieren).filter(Boolean)
+        : [];
+      setDaten((alt) => ({ ...alt, archiv: eintraege }));
+      setMeldung(`${eintraege.length} Archivdokument(e) geladen.`);
+    } catch (e) {
+      setFehler(e.message || "Archivsuche fehlgeschlagen.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const versandstatusPruefen = async () => {
+    if (istDemo || laeuft) return;
+    setLaeuft(true);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const q = new URLSearchParams({ ansicht: "versandstatus" });
+      const effMandant = (filterMandant.trim() || mandantId || "").trim();
+      const effNummer = dokumentNummer.trim();
+      if (effMandant && effNummer) {
+        q.set("mandantId", effMandant);
+        q.set("rechnungNummer", effNummer);
+      }
+      const res = await fetch(`${basisPfad}/dokumente?${q.toString()}`, {
+        headers: sitzungsKopf(headersRef.current),
+        credentials: "same-origin",
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        throw new Error((json && json.fehler) || "Versandstatus konnte nicht geladen werden.");
+      }
+      const versandDaten = json.daten && typeof json.daten === "object" ? json.daten : json;
+      setDaten((alt) => ({ ...alt, versand: versandDaten }));
+      setMeldung("Versandstatus aktualisiert (Live-Versand bleibt gesperrt).");
+    } catch (e) {
+      setFehler(e.message || "Versandstatus konnte nicht geladen werden.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const testZahlungErfassen = async (ev) => {
+    ev.preventDefault();
+    if (istDemo || laeuft) return;
+    const betragCent = euroEingabeZuCent(zahlungBetragEuro);
+    if (!zahlungRechnungId.trim() || !zahlungReferenz.trim() || !betragCent) {
+      setFehler("Bitte Rechnungs-ID, positiven Betrag (EUR) und Referenz angeben.");
+      return;
+    }
+    setLaeuft(true);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const res = await fetch(`${basisPfad}/korrekturen`, {
+        method: "POST",
+        headers: sitzungsKopf(headersRef.current),
+        credentials: "same-origin",
+        body: JSON.stringify({
+          aktion: "zahlung",
+          modus: "test",
+          quelle: "manuell",
+          rechnungId: zahlungRechnungId.trim(),
+          betragCent,
+          referenz: zahlungReferenz.trim(),
+          ...(zahlungDatum.trim() ? { datum: zahlungDatum.trim() } : {}),
+          ...(zahlungEreignisId.trim() ? { ereignisId: zahlungEreignisId.trim() } : {}),
+          zweifaktorCode: zweifaktorCode.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        throw new Error((json && json.fehler) || "Testzahlung konnte nicht verbucht werden.");
+      }
+      const erg = json.daten && typeof json.daten === "object" ? json.daten : json;
+      setZweifaktorCode("");
+      setZahlungBetragEuro("");
+      setZahlungReferenz("");
+      setZahlungEreignisId("");
+      setMeldung(`Testzahlung erfasst (Beleg ${erg.buchung?.id || "gespeichert"}, Status: ${erg.saldo?.status || "aktualisiert"}).`);
+    } catch (e) {
+      setFehler(e.message || "Testzahlung konnte nicht verbucht werden.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
   const aktiverLauf = daten.aktiverLauf || null;
   const laeufe = Array.isArray(daten.laeufe) ? daten.laeufe : [];
   const kundenfehler = Array.isArray(daten.kundenfehler) ? daten.kundenfehler : [];
@@ -474,11 +715,13 @@ export function RechnungslaufArchivPanel({
     ? daten.archiv.map(archivEintragNormalisieren).filter(Boolean)
     : [];
 
+  const mandantNorm = filterMandant.trim().toLowerCase();
   const kundeNorm = filterKunde.trim().toLowerCase();
   const vertragNorm = filterVertrag.trim().toLowerCase();
   const jahrNorm = filterJahr.trim();
   const archivGefiltert = archivRoh.filter((d) => {
     if (!d || typeof d !== "object") return false;
+    if (mandantNorm && !String(d.mandantId || d.kunde || "").toLowerCase().includes(mandantNorm)) return false;
     if (kundeNorm && !String(d.kunde || "").toLowerCase().includes(kundeNorm)) return false;
     if (vertragNorm && !String(d.vertragId || "").toLowerCase().includes(vertragNorm)) return false;
     const zeitraum = String(d.zeitraum || "");
@@ -492,12 +735,21 @@ export function RechnungslaufArchivPanel({
 
   const zipAuftrag = {
     aktion: "zip",
-    ...(filterKunde.trim() ? { mandantId: filterKunde.trim() } : {}),
+    ...(filterMandant.trim() ? { mandantId: filterMandant.trim() } : (filterKunde.trim() ? { mandantId: filterKunde.trim() } : {})),
     ...(filterVertrag.trim() ? { vertragId: filterVertrag.trim() } : {}),
     ...(jahrNorm ? { jahr: jahrNorm } : {}),
     ...(filterMonat ? { monat: filterMonat } : {}),
     ...(zweifaktorCode.trim() ? { zweifaktorCode: zweifaktorCode.trim() } : {}),
   };
+  const versandVoraus = daten.versand && daten.versand.voraussetzungen && typeof daten.versand.voraussetzungen === "object"
+    ? daten.versand.voraussetzungen
+    : null;
+  const versandEnv = versandVoraus && versandVoraus.erforderlicheUmgebungsvariablen && typeof versandVoraus.erforderlicheUmgebungsvariablen === "object"
+    ? versandVoraus.erforderlicheUmgebungsvariablen
+    : null;
+  const versandEinzel = daten.versand && daten.versand.status && typeof daten.versand.status === "object"
+    ? daten.versand.status
+    : null;
 
   return (
     <Card className="c15-abr-karte">
@@ -710,6 +962,13 @@ export function RechnungslaufArchivPanel({
             Rechnungsarchiv (Versionen, SHA-256 &amp; Downloads)
           </h3>
           <div className="c15-abr-form-reihe">
+            <Field label="Mandant filtern">
+              <Inp
+                value={filterMandant}
+                placeholder="Mandant-ID (leer = alle)"
+                onChange={(e) => setFilterMandant(e.target.value)}
+              />
+            </Field>
             <Field label="Kunde filtern">
               <Inp
                 value={filterKunde}
@@ -741,6 +1000,26 @@ export function RechnungslaufArchivPanel({
                 ))}
               </Sel>
             </Field>
+          </div>
+
+          <div className="c15-abr-aktionen">
+            <Btn
+              type="button"
+              size="sm"
+              disabled={istDemo || laeuft}
+              onClick={archivSuchenAusfuehren}
+            >
+              Archiv suchen
+            </Btn>
+            <Btn
+              type="button"
+              size="sm"
+              kind="quiet"
+              disabled={istDemo || laeuft}
+              onClick={versandstatusPruefen}
+            >
+              Versandstatus prüfen
+            </Btn>
           </div>
 
           <div className="c15-abr-form-reihe">
@@ -869,7 +1148,7 @@ export function RechnungslaufArchivPanel({
                       kind="quiet"
                       disabled={istDemo || laeuft}
                       onClick={() => pdfVorschauOeffnen(
-                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || mandantId || filterKunde.trim() || "")}&format=pdf`,
+                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || filterMandant.trim() || mandantId || filterKunde.trim() || "")}&format=pdf`,
                         `PDF-Vorschau ${doc.rechnungsNummer || doc.id}`,
                       )}
                     >
@@ -880,7 +1159,7 @@ export function RechnungslaufArchivPanel({
                       size="sm"
                       disabled={istDemo || laeuft}
                       onClick={() => dokumentLaden(
-                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || mandantId || filterKunde.trim() || "")}&format=pdf`,
+                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || filterMandant.trim() || mandantId || filterKunde.trim() || "")}&format=pdf`,
                         `${doc.rechnungsNummer || doc.id}.pdf`,
                       )}
                     >
@@ -892,7 +1171,7 @@ export function RechnungslaufArchivPanel({
                       kind="quiet"
                       disabled={istDemo || laeuft}
                       onClick={() => dokumentLaden(
-                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || mandantId || filterKunde.trim() || "")}&format=xrechnung`,
+                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || filterMandant.trim() || mandantId || filterKunde.trim() || "")}&format=xrechnung`,
                         `${doc.rechnungsNummer || doc.id}.xml`,
                       )}
                     >
@@ -903,6 +1182,119 @@ export function RechnungslaufArchivPanel({
               ))}
             </div>
           )}
+
+          <div className="c15-abr-bereich" aria-labelledby={`${basisId}-versandstatus`}>
+            <h3 id={`${basisId}-versandstatus`} className="c15-abr-titel">
+              Versandstatus &amp; Voraussetzungen
+            </h3>
+            <div className="c15-abr-kopf-gruppe">
+              <Pill tone={versandFreigegeben ? "danger" : "ok"}>
+                {versandFreigegeben
+                  ? "AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN=true"
+                  : "Versand gesperrt (AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN=false)"}
+              </Pill>
+              <Pill tone="neutral">
+                {`Mailweg: ${versandVoraus?.aktiverMailweg || "nicht abgefragt"}`}
+              </Pill>
+              {versandVoraus?.smtpStatus && (
+                <Pill tone={versandVoraus.smtpStatus === "fehlerhaft" ? "danger" : "neutral"}>
+                  {`SMTP: ${versandVoraus.smtpStatus}`}
+                </Pill>
+              )}
+            </div>
+            {versandEnv ? (
+              <div className="c15-abr-liste">
+                <div className="c15-abr-zeile">
+                  <div className="c15-abr-zeile-info">
+                    <strong>Erforderliche Umgebungsvariablen (Resend)</strong>
+                    <span className="c15-abr-zeile-meta">
+                      {`${Array.isArray(versandEnv.alternativResend) ? versandEnv.alternativResend.join(", ") : "—"} · Fehlend: ${Array.isArray(versandEnv.fehlendResend) && versandEnv.fehlendResend.length ? versandEnv.fehlendResend.join(", ") : "keine"}`}
+                    </span>
+                  </div>
+                </div>
+                <div className="c15-abr-zeile">
+                  <div className="c15-abr-zeile-info">
+                    <strong>Erforderliche Umgebungsvariablen (SMTP)</strong>
+                    <span className="c15-abr-zeile-meta">
+                      {`${Array.isArray(versandEnv.alternativSmtp) ? versandEnv.alternativSmtp.join(", ") : "—"} · Fehlend: ${Array.isArray(versandEnv.fehlendSmtp) && versandEnv.fehlendSmtp.length ? versandEnv.fehlendSmtp.join(", ") : "keine"}`}
+                    </span>
+                  </div>
+                </div>
+                {Array.isArray(versandEnv.optionaleSmtp) && versandEnv.optionaleSmtp.length > 0 && (
+                  <p className="c15-abr-hinweis">
+                    {`Optionale SMTP-Variablen: ${versandEnv.optionaleSmtp.join(", ")}`}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="c15-abr-hinweis">
+                {istDemo
+                  ? "Demo-Ansicht: Keine Abfrage von Versandvoraussetzungen."
+                  : "Noch keine Versandvoraussetzungen geladen. „Versandstatus prüfen“ abfragen."}
+              </p>
+            )}
+            {versandEinzel && (
+              <p className="c15-abr-hinweis" role="status">
+                {`Dokumentstatus: ${versandEinzel.status || "unbekannt"} · Versuche: ${versandEinzel.versuche ?? 0} / ${versandEinzel.maxVersuche ?? "—"}${versandEinzel.empfaengerHash ? ` · Empfänger-Hash: ${shaKurz(versandEinzel.empfaengerHash)}` : ""}`}
+              </p>
+            )}
+          </div>
+
+          <div className="c15-abr-bereich" aria-labelledby={`${basisId}-testzahlung`}>
+            <h3 id={`${basisId}-testzahlung`} className="c15-abr-titel">
+              Manuelle Zahlung erfassen (nur Test / ohne Bankabruf)
+            </h3>
+            <form className="c15-abr-form" onSubmit={testZahlungErfassen}>
+              <div className="c15-abr-form-reihe">
+                <Field label="Rechnungs-ID (Zahlung)">
+                  <Inp
+                    value={zahlungRechnungId}
+                    disabled={istDemo}
+                    placeholder="z. B. TEST-2026-000001"
+                    onChange={(e) => setZahlungRechnungId(e.target.value)}
+                  />
+                </Field>
+                <Field label="Betrag (EUR)">
+                  <Inp
+                    value={zahlungBetragEuro}
+                    disabled={istDemo}
+                    inputMode="decimal"
+                    placeholder="z. B. 119,00"
+                    onChange={(e) => setZahlungBetragEuro(e.target.value)}
+                  />
+                </Field>
+                <Field label="Zahlungsreferenz">
+                  <Inp
+                    value={zahlungReferenz}
+                    disabled={istDemo}
+                    placeholder="z. B. TEST-REF-001"
+                    onChange={(e) => setZahlungReferenz(e.target.value)}
+                  />
+                </Field>
+                <Field label="Buchungsdatum">
+                  <Inp
+                    type="date"
+                    value={zahlungDatum}
+                    disabled={istDemo}
+                    onChange={(e) => setZahlungDatum(e.target.value)}
+                  />
+                </Field>
+                <Field label="Ereignis-ID (optional, Idempotenz)">
+                  <Inp
+                    value={zahlungEreignisId}
+                    disabled={istDemo}
+                    placeholder="automatisch"
+                    onChange={(e) => setZahlungEreignisId(e.target.value)}
+                  />
+                </Field>
+              </div>
+              <div className="c15-abr-aktionen">
+                <Btn type="submit" size="sm" disabled={istDemo || laeuft}>
+                  Zahlung erfassen (Test)
+                </Btn>
+              </div>
+            </form>
+          </div>
         </section>
       )}
     </Card>

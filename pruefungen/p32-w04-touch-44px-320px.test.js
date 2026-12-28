@@ -69,6 +69,7 @@ describe("P32-W04 — Crystal-1.5 CSS-Vertrag fuer 44-px-Touch-Ziele & 320-px-Fe
     const erwarteteSelektoren = [
       ":root[data-v4-app] .sprung",
       ":root[data-v4-app] .kopfleiste :is(.kopf-menue, .ikn, .suchknopf, .avatarknopf)",
+      ":root[data-v4-app] .seitenleiste .sfuss button",
       ":root[data-v4-app] .ikn.ikn-klein",
       ":root[data-v4-app] .st-pfeil",
       ":root[data-v4-app] button.c15f-pfeil",

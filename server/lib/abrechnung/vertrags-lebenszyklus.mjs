@@ -728,7 +728,7 @@ export function lebenszyklusPruefen(lz) {
     if (vorherAb !== null && v.gueltigAb <= vorherAb) {
       return absage("UEBERLAPPUNG", `Version ${i + 1} beginnt nicht strikt nach Version ${i}.`, 409);
     }
-    if (vorherBis !== null && v.gueltigAb <= vorherBis) {
+    if (vorherBis !== null && v.gueltigAb <= vorherBis && v.grund !== "kuendigung_zurueckgenommen") {
       return absage("UEBERLAPPUNG", `Version ${i + 1} überlappt das Enddatum von Version ${i}.`, 409);
     }
     const sollHash = versionHashBerechnen(v);
