@@ -458,6 +458,11 @@ describe("W-KIM-08: End-to-End HTTP-Kette über kiKostenBehandeln + echtem ki-ko
     expect(uNach.googleSynchronisiert).toBe(true);
     expect(uNach.kpis.bestaetigteGoogleKostenEuro).toBe(0.2);
     expect(uNach.importHistorie.length).toBe(1);
+    expect(uNach.importHistorie[0]).toMatchObject({
+      dateiname: "billing.csv",
+      format: "csv",
+      summeEuro: 0.2,
+    });
 
     // Leerer Guthaben-Snapshot wird fail-closed mit 400 abgewiesen (kein Überschreiben mit null)
     const r6leer = await kiKostenBehandeln(mkReq("/api/betreiber/ki-kosten/guthaben-stand", {

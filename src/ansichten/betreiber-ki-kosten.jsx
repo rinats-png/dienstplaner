@@ -402,9 +402,17 @@ function normalisiereBudgetEbenen(uebersicht) {
 
   return KI_KOSTEN_BUDGET_EBENEN.map((def) => {
     const e = karte.get(def.id) || {};
-    const verbraucht = ersterZahlWert(e.verbrauchtEuro, e.verbraucht, e.istEuro);
-    const limit = ersterZahlWert(e.limitEuro, e.limit, e.obergrenzeEuro);
-    const rest = ersterZahlWert(e.restEuro, e.rest, (verbraucht !== null && limit !== null) ? limit - verbraucht : null);
+    const einheit = e.einheit || (def.id === "L7" ? "credits" : "EUR");
+    const istCredits = einheit === "credits";
+    const verbraucht = istCredits
+      ? ersterZahlWert(e.verbrauchtCredits, e.verbraucht)
+      : ersterZahlWert(e.verbrauchtEuro, e.verbraucht, e.istEuro);
+    const limit = istCredits
+      ? ersterZahlWert(e.limitCredits, e.limit)
+      : ersterZahlWert(e.limitEuro, e.limit, e.obergrenzeEuro);
+    const rest = istCredits
+      ? ersterZahlWert(e.restCredits, e.rest, (verbraucht !== null && limit !== null) ? limit - verbraucht : null)
+      : ersterZahlWert(e.restEuro, e.rest, (verbraucht !== null && limit !== null) ? limit - verbraucht : null);
     const prozent = ersterZahlWert(
       e.prozent,
       e.auslastungProzent,
@@ -414,6 +422,7 @@ function normalisiereBudgetEbenen(uebersicht) {
     return {
       id: def.id,
       name: e.name || def.name,
+      einheit,
       verbraucht,
       limit,
       rest,
@@ -1582,9 +1591,9 @@ export function BetreiberKiKostenAnsicht({
                         <span className="c15-kik-meter-mark c15-kik-meter-mark--100" title="Limit 100 %" aria-hidden="true" />
                       </div>
                       <div className="c15-kik-budget-zahlen">
-                        <span>Verbraucht: {formatEuro(eb.verbraucht)}</span>
-                        <span>Limit: {formatEuro(eb.limit)}</span>
-                        <span>Rest: {formatEuro(eb.rest)}</span>
+                        <span>Verbraucht: {eb.einheit === "credits" ? (istZahl(eb.verbraucht) ? `${formatZahl(eb.verbraucht)} Credits` : "—") : formatEuro(eb.verbraucht)}</span>
+                        <span>Limit: {eb.einheit === "credits" ? (istZahl(eb.limit) ? `${formatZahl(eb.limit)} Credits` : "—") : formatEuro(eb.limit)}</span>
+                        <span>Rest: {eb.einheit === "credits" ? (istZahl(eb.rest) ? `${formatZahl(eb.rest)} Credits` : "—") : formatEuro(eb.rest)}</span>
                       </div>
                       {eb.hinweis && <span className="c15-kik-kpi-sub">{eb.hinweis}</span>}
                     </article>
