@@ -17,7 +17,7 @@
    ========================================================================== */
 
 import { createHash } from "node:crypto";
-import { inflateRawSync } from "node:zlib";
+import { crc32, inflateRawSync } from "node:zlib";
 import {
   AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
   AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN,
@@ -27,6 +27,7 @@ import {
   VERBOTENE_SCHLUESSEL,
   bereinigeFuerProtokoll,
   euroZuCent,
+  hatVerbotenenSchluessel,
   textOhneKlartextIban,
 } from "./abrechnung-modell.mjs";
 import { BUCHUNG_AKTIV, LIVE_ZAHLUNG_FREIGEGEBEN } from "../zahlungsadapter.mjs";
@@ -46,6 +47,30 @@ const UTF8_STRENG = new TextDecoder("utf-8", { fatal: true });
 const EOCD_SIG = 0x06054b50;
 const CD_SIG = 0x02014b50;
 const LFH_SIG = 0x04034b50;
+const VERBOTENE_ZIP_FLAGS = 0x0001 | 0x0008 | 0x0020 | 0x0040;
+const HEX_RE = /^[0-9a-fA-F]+$/;
+const DEZ_RE = /^[0-9]+$/;
+
+function sichereMeldung(text) {
+  const ber = bereinigeFuerProtokoll(String(text || ""));
+  return typeof ber === "string" ? ber : "Unbekannter Fehler.";
+}
+
+function tiefKlonUndFreeze(wert, gesehen = new WeakSet()) {
+  if (!wert || typeof wert !== "object") return wert;
+  if (gesehen.has(wert)) return null;
+  gesehen.add(wert);
+  if (Array.isArray(wert)) {
+    const arr = wert.map((el) => tiefKlonUndFreeze(el, gesehen));
+    return Object.freeze(arr);
+  }
+  const obj = {};
+  for (const [k, v] of Object.entries(wert)) {
+    if (VERBOTENE_SCHLUESSEL.has(k.toLowerCase())) continue;
+    obj[k] = tiefKlonUndFreeze(v, gesehen);
+  }
+  return Object.freeze(obj);
+}
 
 class ImportFehler extends Error {
   constructor(code, message) {
@@ -87,17 +112,19 @@ function zipEntpacken(buf, {
   const anzahlEintraege = buf.readUInt16LE(eocdPos + 10);
   const cdGroesse = buf.readUInt32LE(eocdPos + 12);
   const cdOffset = buf.readUInt32LE(eocdPos + 16);
-  if (anzahlEintraege === 0xffff || cdOffset === 0xffffffff) {
+  if (anzahlEintraege === 0xffff || cdGroesse === 0xffffffff || cdOffset === 0xffffffff) {
     throw new ImportFehler("ZIP_UNTERSTUETZT_NICHT", "ZIP64-Archive werden nicht unterstützt.");
   }
   if (anzahlEintraege > maxEntries) {
     throw new ImportFehler("ZIP_ZU_VIELE_EINTRAEGE", `Archiv enthält mehr als ${maxEntries} Einträge.`);
   }
-  if (cdOffset + cdGroesse > buf.length) {
-    throw new ImportFehler("ZIP_UNGUELTIG", "ZIP-Zentralverzeichnis liegt außerhalb der Datei.");
+  if (cdOffset > eocdPos || cdGroesse > eocdPos - cdOffset) {
+    throw new ImportFehler("ZIP_UNGUELTIG", "ZIP-Zentralverzeichnis liegt außerhalb des gültigen Archivbereichs.");
   }
 
   const dateien = new Map();
+  const geseheneNamen = new Set();
+  const bereiche = [];
   let pos = cdOffset;
   let gesamtBytes = 0;
 
@@ -107,12 +134,16 @@ function zipEntpacken(buf, {
     }
     const flags = buf.readUInt16LE(pos + 8);
     const methode = buf.readUInt16LE(pos + 10);
+    const cdCrc = buf.readUInt32LE(pos + 16);
     const compSize = buf.readUInt32LE(pos + 20);
     const uncompSize = buf.readUInt32LE(pos + 24);
     const nameLen = buf.readUInt16LE(pos + 28);
     const extraLen = buf.readUInt16LE(pos + 30);
     const commentLen = buf.readUInt16LE(pos + 32);
     const lfhOffset = buf.readUInt32LE(pos + 42);
+    if (compSize === 0xffffffff || uncompSize === 0xffffffff || lfhOffset === 0xffffffff) {
+      throw new ImportFehler("ZIP_UNTERSTUETZT_NICHT", "ZIP64-Einträge werden nicht unterstützt.");
+    }
     const nameEnd = pos + 46 + nameLen;
     if (nameEnd + extraLen + commentLen > cdOffset + cdGroesse) {
       throw new ImportFehler("ZIP_UNGUELTIG", "ZIP-Dateiname oder Metadaten ragen über das Verzeichnis hinaus.");
@@ -126,51 +157,90 @@ function zipEntpacken(buf, {
     }
     pos = nameEnd + extraLen + commentLen;
 
-    if (name.endsWith("/")) continue;
+    /* Flag- und Pfadsicherheitsprüfung strikt vor Verzeichnis-Übersprung und Extraktion. */
+    if ((flags & VERBOTENE_ZIP_FLAGS) !== 0) {
+      throw new ImportFehler("ZIP_FLAGS_UNZULAESSIG", "Unzulässige ZIP-Flags (Verschlüsselung, Data-Descriptor oder Patch) abgewiesen.");
+    }
     if (!pfadSicher(name)) {
       throw new ImportFehler("ZIP_PFAD_UNSICHER", "ZIP enthält einen unzulässigen Dateipfad.");
     }
-    if ((flags & 1) !== 0) {
-      throw new ImportFehler("ZIP_VERSCHLUESSELT", "Verschlüsselte XLSX/ZIP-Einträge werden abgewiesen.");
+    if (geseheneNamen.has(name)) {
+      throw new ImportFehler("ZIP_DUPLIKAT", "ZIP enthält doppelte Dateinamen.");
     }
-    if (uncompSize > maxEntryBytes) {
-      throw new ImportFehler("ZIP_BOMBE", `Eintrag „${name}“ überschreitet das Größenlimit.`);
-    }
-    if (compSize > 0 && uncompSize / compSize > maxRatio) {
-      throw new ImportFehler("ZIP_BOMBE", `Verdächtiges Kompressionsverhältnis bei Eintrag „${name}“.`);
-    }
-    if (lfhOffset + 30 > buf.length || buf.readUInt32LE(lfhOffset) !== LFH_SIG) {
+    geseheneNamen.add(name);
+
+    if (lfhOffset + 30 > cdOffset || buf.readUInt32LE(lfhOffset) !== LFH_SIG) {
       throw new ImportFehler("ZIP_UNGUELTIG", "Lokaler ZIP-Header fehlt oder ist ungültig.");
     }
+    const lfhFlags = buf.readUInt16LE(lfhOffset + 6);
+    const lfhMethode = buf.readUInt16LE(lfhOffset + 8);
+    const lfhCrc = buf.readUInt32LE(lfhOffset + 14);
+    const lfhCompSize = buf.readUInt32LE(lfhOffset + 18);
+    const lfhUncompSize = buf.readUInt32LE(lfhOffset + 22);
     const lfhNameLen = buf.readUInt16LE(lfhOffset + 26);
     const lfhExtraLen = buf.readUInt16LE(lfhOffset + 28);
-    const datenStart = lfhOffset + 30 + lfhNameLen + lfhExtraLen;
+    const lfhNameEnd = lfhOffset + 30 + lfhNameLen;
+    const datenStart = lfhNameEnd + lfhExtraLen;
     const datenEnde = datenStart + compSize;
-    if (datenEnde > buf.length) {
-      throw new ImportFehler("ZIP_UNGUELTIG", "ZIP-Nutzdaten liegen außerhalb der Datei.");
+    if (datenEnde > cdOffset || lfhNameEnd > cdOffset) {
+      throw new ImportFehler("ZIP_UNGUELTIG", "ZIP-Nutzdaten überschreiten das Zentralverzeichnis.");
+    }
+    if (lfhFlags !== flags || lfhMethode !== methode || lfhCrc !== cdCrc
+      || lfhCompSize !== compSize || lfhUncompSize !== uncompSize || lfhNameLen !== nameLen
+      || !buf.subarray(lfhOffset + 30, lfhNameEnd).equals(rohName)) {
+      throw new ImportFehler("ZIP_HEADER_ABWEICHUNG", "Lokaler ZIP-Header stimmt nicht mit dem Zentralverzeichnis überein.");
+    }
+    bereiche.push([lfhOffset, datenEnde]);
+
+    if (name.endsWith("/")) continue;
+    if (uncompSize > maxEntryBytes) {
+      throw new ImportFehler("ZIP_BOMBE", "Ein ZIP-Eintrag überschreitet das Größenlimit.");
+    }
+    if (compSize > 0 && uncompSize / compSize > maxRatio) {
+      throw new ImportFehler("ZIP_BOMBE", "Verdächtiges Kompressionsverhältnis in einem ZIP-Eintrag.");
     }
     const compDaten = buf.subarray(datenStart, datenEnde);
     let entpackt;
     if (methode === 0) {
+      if (compSize !== uncompSize) {
+        throw new ImportFehler("ZIP_UNGUELTIG", "Unkomprimierter ZIP-Eintrag hat inkonsistente Längenangaben.");
+      }
       if (compSize > maxEntryBytes) throw new ImportFehler("ZIP_BOMBE", "Unkomprimierter Eintrag überschreitet das Limit.");
       entpackt = Buffer.from(compDaten);
     } else if (methode === 8) {
+      if (compSize === 0) {
+        throw new ImportFehler("ZIP_UNGUELTIG", "Deflate-Eintrag ohne komprimierte Daten ist ungültig.");
+      }
       try {
         entpackt = inflateRawSync(compDaten, { maxOutputLength: maxEntryBytes });
       } catch {
-        throw new ImportFehler("ZIP_BOMBE", `Eintrag „${name}“ konnte nicht sicher entpackt werden (Limit oder beschädigt).`);
+        throw new ImportFehler("ZIP_BOMBE", "ZIP-Eintrag konnte nicht sicher entpackt werden (Limit oder beschädigt).");
       }
-      if (compSize > 0 && entpackt.length / compSize > maxRatio) {
-        throw new ImportFehler("ZIP_BOMBE", `Tatsächliches Kompressionsverhältnis überschreitet das Limit bei „${name}“.`);
+      if (entpackt.length !== uncompSize) {
+        throw new ImportFehler("ZIP_UNGUELTIG", "Entpackte Größe stimmt nicht mit dem ZIP-Header überein.");
+      }
+      if (entpackt.length / compSize > maxRatio) {
+        throw new ImportFehler("ZIP_BOMBE", "Tatsächliches Kompressionsverhältnis überschreitet das Limit.");
       }
     } else {
-      throw new ImportFehler("ZIP_METHODE_UNBEKANNT", `Nicht unterstützte ZIP-Kompression (${methode}).`);
+      throw new ImportFehler("ZIP_METHODE_UNBEKANNT", "Nicht unterstützte ZIP-Kompressionsmethode.");
+    }
+    if ((crc32(entpackt) >>> 0) !== cdCrc) {
+      throw new ImportFehler("ZIP_CRC_FEHLER", "CRC-32-Prüfsumme eines ZIP-Eintrags stimmt nicht überein.");
     }
     gesamtBytes += entpackt.length;
     if (gesamtBytes > maxTotalBytes) {
       throw new ImportFehler("ZIP_BOMBE", "Gesamte entpackte Größe überschreitet das Archivlimit.");
     }
     dateien.set(name, entpackt);
+  }
+
+  /* Überlappende Eintragsbereiche (Parser-Differential-Schutz) strikt ablehnen. */
+  bereiche.sort((a, b) => a[0] - b[0]);
+  for (let i = 1; i < bereiche.length; i += 1) {
+    if (bereiche[i][0] < bereiche[i - 1][1]) {
+      throw new ImportFehler("ZIP_UEBERLAPPUNG", "Überlappende ZIP-Eintragsbereiche erkannt.");
+    }
   }
   return dateien;
 }
@@ -199,15 +269,23 @@ function xmlEntitiesDekodieren(str) {
     else if (ent === "quot") aus += "\"";
     else if (ent === "apos") aus += "'";
     else if (ent.startsWith("#x") || ent.startsWith("#X")) {
-      const cp = Number.parseInt(ent.slice(2), 16);
-      if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff) throw new ImportFehler("XML_UNGUELTIG", "Ungültiger XML-Zeichencode.");
+      const hexTeil = ent.slice(2);
+      if (!HEX_RE.test(hexTeil)) throw new ImportFehler("XML_UNGUELTIG", "Ungültiger hexadezimaler XML-Zeichencode.");
+      const cp = Number.parseInt(hexTeil, 16);
+      if (!(cp === 0x09 || cp === 0x0a || cp === 0x0d || (cp >= 0x20 && cp <= 0xd7ff) || (cp >= 0xe000 && cp <= 0x10ffff))) {
+        throw new ImportFehler("XML_UNGUELTIG", "Unzulässiger XML-1.0-Zeichencode.");
+      }
       aus += String.fromCodePoint(cp);
     } else if (ent.startsWith("#")) {
-      const cp = Number.parseInt(ent.slice(1), 10);
-      if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff) throw new ImportFehler("XML_UNGUELTIG", "Ungültiger XML-Zeichencode.");
+      const dezTeil = ent.slice(1);
+      if (!DEZ_RE.test(dezTeil)) throw new ImportFehler("XML_UNGUELTIG", "Ungültiger dezimaler XML-Zeichencode.");
+      const cp = Number.parseInt(dezTeil, 10);
+      if (!(cp === 0x09 || cp === 0x0a || cp === 0x0d || (cp >= 0x20 && cp <= 0xd7ff) || (cp >= 0xe000 && cp <= 0x10ffff))) {
+        throw new ImportFehler("XML_UNGUELTIG", "Unzulässiger XML-1.0-Zeichencode.");
+      }
       aus += String.fromCodePoint(cp);
     } else {
-      throw new ImportFehler("XML_XXE_BLOCKIERT", `Unzulässige benannte XML-Entität „&${ent};“.`);
+      throw new ImportFehler("XML_XXE_BLOCKIERT", "Unzulässige benannte XML-Entität abgewiesen.");
     }
     i = semi + 1;
   }
@@ -263,6 +341,9 @@ function xmlParsen(buf) {
       stapel[stapel.length - 1].text += text.slice(lt + 9, ende);
       i = ende + 3;
       continue;
+    }
+    if (text.startsWith("<!", lt)) {
+      throw new ImportFehler("XML_UNGUELTIG", "Unzulässige oder unbekannte XML-Deklaration abgewiesen.");
     }
     if (text.startsWith("<?", lt)) {
       const ende = text.indexOf("?>", lt + 2);
@@ -417,7 +498,7 @@ function worksheetZeilenLesen(xmlBuf, sharedStrings, warnungen, blattName) {
         wert = vEl.text;
       } else if (typ === "e") {
         wert = null;
-        warnungen.push(`${blattName}!${c.attrs.r || "?"}: Excel-Fehlerzelle wurde als null übernommen.`);
+        warnungen.push(sichereMeldung(`${blattName}!${c.attrs.r || "?"}: Excel-Fehlerzelle wurde als null übernommen.`));
       } else if (vEl && vEl.text !== "") {
         const num = Number(vEl.text);
         wert = Number.isFinite(num) ? num : vEl.text;
@@ -438,9 +519,30 @@ function worksheetZeilenLesen(xmlBuf, sharedStrings, warnungen, blattName) {
 }
 
 function spaltenSchluesselSicher(name, fallbackIdx) {
-  const roh = typeof name === "string" ? name.trim() : "";
-  if (!roh || VERBOTENE_SCHLUESSEL.has(roh.toLowerCase())) return `spalte_${fallbackIdx + 1}`;
-  return roh;
+  const roh = typeof name === "string" ? textOhneKlartextIban(name.trim()) : "";
+  const bereinigt = roh ? sichereMeldung(roh) : "";
+  const norm = bereinigt.toLowerCase();
+  if (!bereinigt || norm === "_zeile" || VERBOTENE_SCHLUESSEL.has(norm)) {
+    return `spalte_${fallbackIdx + 1}`;
+  }
+  return bereinigt;
+}
+
+function kopfzeilenNormalisieren(zellen) {
+  const genutzt = new Set(["_zeile"]);
+  const aus = [];
+  for (let idx = 0; idx < zellen.length; idx += 1) {
+    const basis = spaltenSchluesselSicher(zellen[idx], idx);
+    let kandidat = basis;
+    let nr = 2;
+    while (genutzt.has(kandidat.toLowerCase()) || VERBOTENE_SCHLUESSEL.has(kandidat.toLowerCase())) {
+      kandidat = `${basis}_${nr}`;
+      nr += 1;
+    }
+    genutzt.add(kandidat.toLowerCase());
+    aus.push(kandidat);
+  }
+  return aus;
 }
 
 function normVergleich(wert) {
@@ -571,7 +673,7 @@ export function excelV4ImportVorschau(buffer, {
         continue;
       }
       if (!Object.prototype.hasOwnProperty.call(V4_BLAETTER_MAP, blattName)) {
-        unbekannteBlaetter.push(blattName);
+        unbekannteBlaetter.push(sichereMeldung(blattName));
         continue;
       }
       const def = V4_BLAETTER_MAP[blattName];
@@ -579,9 +681,7 @@ export function excelV4ImportVorschau(buffer, {
       const kopfObj = zeilen.find((z) => z.zeilenNr === def.kopfZeile)
         || zeilen.find((z) => z.zellen.filter((x) => x !== null && x !== undefined && x !== "").length >= 2)
         || null;
-      const kopfzeilen = kopfObj
-        ? kopfObj.zellen.map((x, idx) => spaltenSchluesselSicher(x, idx))
-        : [];
+      const kopfzeilen = kopfObj ? kopfzeilenNormalisieren(kopfObj.zellen) : [];
       const datenZeilen = kopfObj ? zeilen.filter((z) => z.zeilenNr > kopfObj.zeilenNr) : [];
       const eintraege = [];
       for (const z of datenZeilen) {
@@ -591,7 +691,7 @@ export function excelV4ImportVorschau(buffer, {
           const val = ci < z.zellen.length ? z.zellen[ci] : null;
           if (val !== null && val !== undefined && val !== "") hatWert = true;
           const schluessel = kopfzeilen[ci];
-          if (!VERBOTENE_SCHLUESSEL.has(schluessel.toLowerCase())) {
+          if (schluessel.toLowerCase() !== "_zeile" && !VERBOTENE_SCHLUESSEL.has(schluessel.toLowerCase())) {
             obj[schluessel] = val ?? null;
           }
         }
@@ -610,7 +710,7 @@ export function excelV4ImportVorschau(buffer, {
     }
   } catch (err) {
     const code = err instanceof ImportFehler ? err.code : "XLSX_LESEFEHLER";
-    const meldung = textOhneKlartextIban(err?.message || "Unbekannter Fehler beim Lesen der XLSX-Datei.");
+    const meldung = sichereMeldung(err?.message || "Unbekannter Fehler beim Lesen der XLSX-Datei.");
     fehler.push({ code, meldung });
   }
 
@@ -739,7 +839,8 @@ export function excelV4ImportUebernehmen(vorschau, {
   modus = "vorschau",
   zielDepot = null,
 } = {}) {
-  if (!vorschau || typeof vorschau !== "object" || vorschau.ok !== true || !HEX64_RE.test(vorschau.quelleHash || "")) {
+  if (!vorschau || typeof vorschau !== "object" || hatVerbotenenSchluessel(vorschau)
+    || vorschau.ok !== true || !HEX64_RE.test(vorschau.quelleHash || "")) {
     return { ok: false, code: "VORSCHAU_UNGUELTIG", fehler: "Es liegt keine fehlerfreie Import-Vorschau mit SHA-256 vor." };
   }
   if (bestaetigt !== true) {
@@ -761,11 +862,22 @@ export function excelV4ImportUebernehmen(vorschau, {
     return { ok: false, code: "VORSCHAU_HAT_FEHLER", fehler: "Import-Vorschau enthält Fehler." };
   }
   if (Array.isArray(vorschau.dubletten) && vorschau.dubletten.length > 0) {
-    return { ok: false, code: "DUBLETTEN_VORHANDEN", fehler: `Übernahme blockiert: ${vorschau.dubletten.length} Dublette(n) gefunden.`, dubletten: vorschau.dubletten };
+    return {
+      ok: false,
+      code: "DUBLETTEN_VORHANDEN",
+      fehler: `Übernahme blockiert: ${vorschau.dubletten.length} Dublette(n) gefunden.`,
+      dubletten: bereinigeFuerProtokoll(vorschau.dubletten),
+    };
   }
 
-  const uebernommeneKunden = bereinigeFuerProtokoll(vorschau.blaetter?.Kunden?.eintraege || []);
-  const uebernommeneVertraege = bereinigeFuerProtokoll(vorschau.blaetter?.Vertraege?.eintraege || []);
+  const rohKunden = vorschau.blaetter?.Kunden?.eintraege;
+  const rohVertraege = vorschau.blaetter?.Vertraege?.eintraege;
+  if ((rohKunden !== undefined && !Array.isArray(rohKunden))
+    || (rohVertraege !== undefined && !Array.isArray(rohVertraege))) {
+    return { ok: false, code: "VORSCHAU_UNGUELTIG", fehler: "Import-Einträge müssen als Array vorliegen." };
+  }
+  const uebernommeneKunden = bereinigeFuerProtokoll(rohKunden || []);
+  const uebernommeneVertraege = bereinigeFuerProtokoll(rohVertraege || []);
 
   if (modus === "vorschau") {
     return {
@@ -785,8 +897,8 @@ export function excelV4ImportUebernehmen(vorschau, {
     }
     const kundenZiel = Array.isArray(zielDepot.kunden) ? zielDepot.kunden : (zielDepot.kunden = []);
     const vertraegeZiel = Array.isArray(zielDepot.vertraege) ? zielDepot.vertraege : (zielDepot.vertraege = []);
-    kundenZiel.push(...uebernommeneKunden.map((k) => Object.freeze({ ...k })));
-    vertraegeZiel.push(...uebernommeneVertraege.map((v) => Object.freeze({ ...v })));
+    kundenZiel.push(...uebernommeneKunden.map((k) => tiefKlonUndFreeze(k)));
+    vertraegeZiel.push(...uebernommeneVertraege.map((v) => tiefKlonUndFreeze(v)));
     historie.push(Object.freeze({
       quelleHash: vorschau.quelleHash,
       modus,

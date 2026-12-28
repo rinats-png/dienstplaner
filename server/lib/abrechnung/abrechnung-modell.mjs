@@ -263,10 +263,29 @@ export function kanonischeIdNormalisieren(wert, art) {
 
 /* --- Exakte BigInt-/Ganzzahl-Cent-Arithmetik (kein Binärfloat-Drift) --- */
 
+function dezimalExponentAusrollen(str) {
+  const m = /^(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(str);
+  if (!m) return null;
+  const exp = Number.parseInt(m[3], 10);
+  if (!Number.isInteger(exp) || Math.abs(exp) > 30) return null;
+  const ganz = m[1];
+  const bruch = m[2] || "";
+  const ziffern = ganz + bruch;
+  const punktPos = ganz.length + exp;
+  if (punktPos <= 0) {
+    return `0.${"0".repeat(-punktPos)}${ziffern}`;
+  }
+  if (punktPos >= ziffern.length) {
+    return `${ziffern}${"0".repeat(punktPos - ziffern.length)}`;
+  }
+  return `${ziffern.slice(0, punktPos)}.${ziffern.slice(punktPos)}`;
+}
+
 /**
  * Konvertiert einen Euro-Betrag (Zahl, String im DE-/EN-Format oder `bigint` als ganze Euro)
  * verlustfrei über `BigInt` in eine sichere Cent-Ganzzahl. Liefert bei ungültigen Werten,
- * > 2 Nachkommastellen (sofern nicht `0`) oder Überlauf strikt `null`.
+ * mehrdeutigem Tausenderpunkt (`"1.200"`), > 2 Nachkommastellen (sofern nicht `0`) oder
+ * Überlauf strikt `null`.
  * @param {number | string | bigint | null | undefined} wert
  * @returns {number | null}
  */
@@ -281,14 +300,23 @@ export function euroZuCent(wert) {
   if (typeof wert === "number") {
     if (!Number.isFinite(wert)) return null;
     if (Object.is(wert, -0) || wert === 0) return 0;
-    roh = wert.toString();
-    if (/e/i.test(roh)) {
-      const fixed = wert.toFixed(6);
-      roh = fixed.replace(/\.?0+$/, "");
+    const str = wert.toString();
+    const negativZahl = str.startsWith("-");
+    const absStr = negativZahl ? str.slice(1) : str;
+    if (/[eE]/.test(absStr)) {
+      const ausgerollt = dezimalExponentAusrollen(absStr);
+      if (!ausgerollt) return null;
+      roh = negativZahl ? `-${ausgerollt}` : ausgerollt;
+    } else {
+      roh = str;
     }
   } else if (typeof wert === "string") {
-    roh = wert.trim().replace(/[\s\u00A0€]+/g, "");
-    if (!roh) return null;
+    /* Währungszeichen und Leerzeichen ausschließlich an den Rändern entfernen (niemals zwischen Ziffern). */
+    let t = wert.trim();
+    if (!t) return null;
+    t = t.replace(/^€[\s\u00A0]+/, "").replace(/^€/, "").replace(/[\s\u00A0]+€$/, "").replace(/€$/, "").trim();
+    if (!t) return null;
+    roh = t;
   } else {
     return null;
   }
@@ -319,6 +347,8 @@ export function euroZuCent(wert) {
   } else if (hatPunkt) {
     const teile = roh.split(".");
     if (teile.length > 2) return null;
+    /* Eindeutigkeit: genau drei Nachkommastellen nach einzelnem Punkt sind mehrdeutig (z. B. "1.200"). */
+    if (typeof wert === "string" && /^\d+\.\d{3}$/.test(roh)) return null;
   }
 
   const m = /^(\d+)(?:\.(\d+))?$/.exec(normalisiert);
@@ -464,9 +494,15 @@ export function kundeStammdatenPruefen(roh) {
   const ansprechpartner = roh.ansprechpartner === undefined || roh.ansprechpartner === null || roh.ansprechpartner === ""
     ? null
     : sauberText(roh.ansprechpartner, 120);
+  if (roh.ansprechpartner !== undefined && roh.ansprechpartner !== null && roh.ansprechpartner !== "" && !ansprechpartner) {
+    fehler.push("ansprechpartner ist ungültig.");
+  }
   const rechnungsempfaenger = roh.rechnungsempfaenger === undefined || roh.rechnungsempfaenger === null || roh.rechnungsempfaenger === ""
     ? null
     : sauberText(roh.rechnungsempfaenger, 160);
+  if (roh.rechnungsempfaenger !== undefined && roh.rechnungsempfaenger !== null && roh.rechnungsempfaenger !== "" && !rechnungsempfaenger) {
+    fehler.push("rechnungsempfaenger ist ungültig.");
+  }
   if (rechnungsempfaenger && rechnungsempfaenger.includes("@") && !EMAIL_RE.test(rechnungsempfaenger)) {
     fehler.push("rechnungsempfaenger enthält eine ungültige E-Mail-Adresse.");
   }
@@ -573,6 +609,7 @@ export function vertragsVersionSnapshotPruefen(roh) {
   if (!sauberText(pv, 40)) fehler.push("preisversion ist ungültig.");
 
   const positionen = [];
+  const gesehenePositionIds = new Set();
   if (!Array.isArray(roh.positionen)) {
     fehler.push("positionen muss ein Array sein.");
   } else {
@@ -584,18 +621,27 @@ export function vertragsVersionSnapshotPruefen(roh) {
       const positionsId = kanonischeIdNormalisieren(p.positionsId, "positionsId");
       const bezeichnung = sauberText(p.bezeichnung, 160);
       const menge = p.menge;
-      const einzelpreisCent = p.einzelpreisCent !== undefined
+      const hatCent = p.einzelpreisCent !== undefined;
+      const hatEuro = p.einzelpreisEuro !== undefined;
+      if (hatCent && hatEuro) {
+        fehler.push(`positionen[${idx}] darf nicht gleichzeitig einzelpreisCent und einzelpreisEuro setzen.`);
+      }
+      const einzelpreisCent = hatCent && !hatEuro
         ? (Number.isSafeInteger(p.einzelpreisCent) ? p.einzelpreisCent : null)
-        : euroZuCent(p.einzelpreisEuro);
+        : (hatEuro && !hatCent ? euroZuCent(p.einzelpreisEuro) : null);
       if (!positionsId) fehler.push(`positionen[${idx}].positionsId ungültig.`);
+      else if (gesehenePositionIds.has(positionsId)) fehler.push(`positionen[${idx}].positionsId ist doppelt vergeben.`);
+      else gesehenePositionIds.add(positionsId);
       if (!bezeichnung) fehler.push(`positionen[${idx}].bezeichnung fehlt.`);
       if (typeof menge !== "number" || !Number.isFinite(menge) || menge <= 0 || !Number.isInteger(menge)) {
         fehler.push(`positionen[${idx}].menge muss eine positive ganze Zahl sein.`);
       }
-      if (einzelpreisCent === null || einzelpreisCent < 0) {
+      if (!hatCent && !hatEuro) {
+        fehler.push(`positionen[${idx}].einzelpreis fehlt.`);
+      } else if (!(hatCent && hatEuro) && (einzelpreisCent === null || einzelpreisCent < 0)) {
         fehler.push(`positionen[${idx}].einzelpreis ist ungültig.`);
       }
-      if (positionsId && bezeichnung && Number.isInteger(menge) && menge > 0 && einzelpreisCent !== null && einzelpreisCent >= 0) {
+      if (positionsId && bezeichnung && Number.isInteger(menge) && menge > 0 && !(hatCent && hatEuro) && einzelpreisCent !== null && einzelpreisCent >= 0) {
         const gesamtBig = BigInt(menge) * BigInt(einzelpreisCent);
         if (gesamtBig > MAX_SAFE_BIG) {
           fehler.push(`positionen[${idx}] überschreitet den sicheren Cent-Bereich.`);

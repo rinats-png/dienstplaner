@@ -214,6 +214,11 @@ describe("WR-01 (W-R01) — Abrechnungs-Datenmodell, Schalter & Cent-Arithmetik"
     expect(euroZuCent(-0)).toBe(0);
     expect(euroZuCent(125n)).toBe(12500);
     expect(euroZuCent("12.345")).toBeNull();
+    expect(euroZuCent("1.200")).toBeNull();
+    expect(euroZuCent("1 € 2")).toBeNull();
+    expect(euroZuCent("1 200,00")).toBeNull();
+    expect(euroZuCent(1e-7)).toBeNull();
+    expect(euroZuCent(1e2)).toBe(10000);
     expect(euroZuCent(Number.NaN)).toBeNull();
     expect(euroZuCent(Number.POSITIVE_INFINITY)).toBeNull();
     expect(euroZuCent("99999999999999999999")).toBeNull();
@@ -283,6 +288,35 @@ describe("WR-01 (W-R01) — Abrechnungs-Datenmodell, Schalter & Cent-Arithmetik"
     expect(vOk.ok).toBe(true);
     expect(vOk.snapshot.gesamtNettoCent).toBe(29700);
     expect(Object.isFrozen(vOk.snapshot)).toBe(true);
+
+    // P2-6: expliziter Fehler bei ungültigem ansprechpartner/rechnungsempfaenger, doppelter positionsId & beiden Preisfeldern
+    const kBadAnsp = kundeStammdatenPruefen({
+      kundeId: "K-0002",
+      mandantId: "m-demo-2",
+      unternehmensname: "Test GmbH",
+      rechnungsAnschrift: { strasse: "Weg 1", plz: "10115", ort: "Berlin" },
+      ansprechpartner: "bad\u0000name",
+      rechnungsempfaenger: 12345,
+    });
+    expect(kBadAnsp.ok).toBe(false);
+    expect(kBadAnsp.fehler.join(" ")).toMatch(/ansprechpartner/);
+    expect(kBadAnsp.fehler.join(" ")).toMatch(/rechnungsempfaenger/);
+
+    const vDupPos = vertragsVersionSnapshotPruefen({
+      vertragId: "V-101",
+      kundeId: "K-0001",
+      mandantId: "m-demo-1",
+      version: 1,
+      gueltigAb: "2027-01-01",
+      positionen: [
+        { positionsId: "P-1", bezeichnung: "A", menge: 1, einzelpreisCent: 100 },
+        { positionsId: "P-1", bezeichnung: "B", menge: 1, einzelpreisEuro: "2,00" },
+        { positionsId: "P-2", bezeichnung: "C", menge: 1, einzelpreisCent: 100, einzelpreisEuro: "1,00" },
+      ],
+    });
+    expect(vDupPos.ok).toBe(false);
+    expect(vDupPos.fehler.join(" ")).toMatch(/doppelt/);
+    expect(vDupPos.fehler.join(" ")).toMatch(/gleichzeitig/);
 
     expect(textOhneKlartextIban(`Überweisung von ${SYNTH_IBAN}`)).not.toContain(SYNTH_IBAN);
     expect(JSON.stringify(bereinigeFuerProtokoll({ iban: SYNTH_IBAN, notiz: `Konto ${SYNTH_IBAN}` }))).not.toContain(SYNTH_IBAN);
@@ -431,5 +465,82 @@ describe("WR-01 (W-R02) — Gehärteter XLSX-V4/BE-02-Import (ohne externe Paket
       { name: "xl/_rels/workbook.xml.rels", inhalt: "<Relationships/>" },
     ]);
     expect(excelV4ImportVorschau(echteBombe).fehler[0].code).toBe("ZIP_BOMBE");
+
+    // P1-1: ZIP-Flags (Data-Descriptor 0x0008), Duplikate, CRC-Fehler, LFH-Abweichung & Überlappung
+    const badFlag = baueZip([
+      { name: "xl/workbook.xml", inhalt: "<workbook><sheets/></workbook>", flags: 0x0008 },
+      { name: "xl/_rels/workbook.xml.rels", inhalt: "<Relationships/>" },
+    ]);
+    expect(excelV4ImportVorschau(badFlag).fehler[0].code).toBe("ZIP_FLAGS_UNZULAESSIG");
+
+    const dupName = baueZip([
+      { name: "xl/workbook.xml", inhalt: "<workbook><sheets/></workbook>" },
+      { name: "xl/workbook.xml", inhalt: "<workbook><sheets/></workbook>" },
+      { name: "xl/_rels/workbook.xml.rels", inhalt: "<Relationships/>" },
+    ]);
+    expect(excelV4ImportVorschau(dupName).fehler[0].code).toBe("ZIP_DUPLIKAT");
+
+    const badCrc = Buffer.from(baueZip([
+      { name: "xl/workbook.xml", inhalt: "<workbook><sheets/></workbook>" },
+      { name: "xl/_rels/workbook.xml.rels", inhalt: "<Relationships/>" },
+    ]));
+    // CRC im CD und LFH identisch manipulieren, damit ZIP_CRC_FEHLER (nicht Header-Abweichung) greift
+    const cdPos = badCrc.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    badCrc.writeUInt32LE((badCrc.readUInt32LE(14) ^ 1) >>> 0, 14);
+    badCrc.writeUInt32LE((badCrc.readUInt32LE(cdPos + 16) ^ 1) >>> 0, cdPos + 16);
+    expect(excelV4ImportVorschau(badCrc).fehler[0].code).toBe("ZIP_CRC_FEHLER");
+
+    const lfhMismatch = Buffer.from(baueZip([
+      { name: "xl/workbook.xml", inhalt: "<workbook><sheets/></workbook>" },
+      { name: "xl/_rels/workbook.xml.rels", inhalt: "<Relationships/>" },
+    ]));
+    lfhMismatch.writeUInt16LE(0x0002, 6);
+    expect(excelV4ImportVorschau(lfhMismatch).fehler[0].code).toBe("ZIP_HEADER_ABWEICHUNG");
+
+    // P1-2: strenge numerische XML-Entitäten & unbekannte <!-Deklaration
+    for (const badXml of [
+      "<worksheet><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>&#65abc;</t></is></c></row></sheetData></worksheet>",
+      "<worksheet><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>&#x41zz;</t></is></c></row></sheetData></worksheet>",
+      "<worksheet><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>&#+65;</t></is></c></row></sheetData></worksheet>",
+      "<worksheet><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>&#0;</t></is></c></row></sheetData></worksheet>",
+      "<!FOO bar><worksheet><sheetData/></worksheet>",
+    ]) {
+      const z = baueSynthetischeV4Xlsx({}, { rawSheetOverride: { Start: badXml } });
+      expect(excelV4ImportVorschau(z).fehler[0].code, badXml).toBe("XML_UNGUELTIG");
+    }
+  });
+
+  it("härtet sparse/doppelte/_zeile-Kopfzeilen, Fehler-Maskierung & Uebernehmen-Eingabeprüfung (P2)", () => {
+    const xlsx = baueSynthetischeV4Xlsx({
+      Kunden: {
+        kopf: ["Kunden-ID", null, "_zeile", "Firma", "Firma", `IBAN ${SYNTH_IBAN}`],
+        zeilen: [["K-1", "x", 99, "A GmbH", "B GmbH", "ok"]],
+      },
+    });
+    const v = excelV4ImportVorschau(xlsx);
+    expect(v.ok).toBe(true);
+    expect(v.blaetter.Kunden.kopfzeilen[1]).toBe("spalte_2");
+    expect(v.blaetter.Kunden.kopfzeilen[2]).toBe("spalte_3");
+    expect(v.blaetter.Kunden.kopfzeilen[3]).toBe("Firma");
+    expect(v.blaetter.Kunden.kopfzeilen[4]).toBe("Firma_2");
+    expect(v.blaetter.Kunden.eintraege[0]._zeile).toBe(5);
+    expect(JSON.stringify(v)).not.toContain(SYNTH_IBAN);
+
+    // P2-7: Prototyp-Schlüssel & Nicht-Array in excelV4ImportUebernehmen abgewiesen + deep-freeze im Testdepot
+    const badPolluted = JSON.parse(`{"ok":true,"quelleHash":"${"0".repeat(64)}","__proto__":{"x":1}}`);
+    expect(excelV4ImportUebernehmen(badPolluted, { bestaetigt: true, modus: "test" }).code).toBe("VORSCHAU_UNGUELTIG");
+    const badArr = { ok: true, quelleHash: "0".repeat(64), fehler: [], dubletten: [], blaetter: { Kunden: { eintraege: "kein-array" } } };
+    expect(excelV4ImportUebernehmen(badArr, { bestaetigt: true, modus: "test" }).code).toBe("VORSCHAU_UNGUELTIG");
+
+    const depot = { kunden: [], vertraege: [], importHistorie: [] };
+    const vNested = {
+      ok: true,
+      quelleHash: "a".repeat(64),
+      fehler: [],
+      dubletten: [],
+      blaetter: { Kunden: { eintraege: [{ kundeId: "K-N", meta: { notiz: "x" } }] }, Vertraege: { eintraege: [] } },
+    };
+    expect(excelV4ImportUebernehmen(vNested, { bestaetigt: true, modus: "test", zielDepot: depot }).ok).toBe(true);
+    expect(Object.isFrozen(depot.kunden[0].meta)).toBe(true);
   });
 });
