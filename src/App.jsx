@@ -771,6 +771,7 @@ const Einrichtungszugriff = lazyBenannt(() => import("./ansichten/einrichtungszu
 const Demozugaenge = lazyBenannt(() => import("./ansichten/demozugaenge.jsx"), "Demozugaenge");
 const Adressaenderungen = lazyBenannt(() => import("./ansichten/adressaenderungen.jsx"), "Adressaenderungen");
 const BetreiberRechnungen = lazyBenannt(() => import("./ansichten/betreiberrechnungen.jsx"), "BetreiberRechnungen");
+const BetreiberKiKosten = lazyBenannt(() => import("./ansichten/betreiber-ki-kosten.jsx"), "BetreiberKiKosten");
 const BetreiberRabatte = lazyBenannt(() => import("./ansichten/betreiberrabatte.jsx"), "BetreiberRabatte");
 const Mandantenrechner = lazyBenannt(() => import("./ansichten/mandantenrechner.jsx"), "Mandantenrechner");
 const Pakete = lazyBenannt(() => import("./ansichten/pakete.jsx"), "Pakete");
@@ -1211,6 +1212,7 @@ function AppInnen() {
   const [tag, setTag] = useState(null);
   const [person, setPerson] = useState(null);
   const [detail, setDetail] = useState(null);
+  const [kiKostenMandantId, setKiKostenMandantId] = useState(null);
   const [hinweis, setHinweis] = useState(null);
   const [ausgabe, setAusgabe] = useState(null);
   const [krank, setKrank] = useState(null);
@@ -2169,7 +2171,8 @@ function AppInnen() {
           <AnsichtFehlerSchutz resetKey={`${aktiveView}:${detail || ""}`}>
           <Suspense fallback={<AnsichtLadehinweis />}>
           {istBetreiber ? (
-            detail ? <BetreiberDetail db={db} akt={akt} mandantId={detail} zurueck={() => setDetail(null)} /> : <>
+            detail ? <BetreiberDetail db={db} akt={akt} mandantId={detail} zurueck={() => setDetail(null)}
+              oeffneKiKosten={(mid) => { setKiKostenMandantId(mid); setDetail(null); setView("kikosten"); }} /> : <>
               {aktiveView === "mandanten" && <BetreiberMandanten db={db} akt={akt} oeffne={setDetail} />}
               {aktiveView === "neu" && (
                 <div>
@@ -2191,6 +2194,8 @@ function AppInnen() {
                   <Adressaenderungen db={db} />
                 </div>)}
               {aktiveView === "rechnungen" && <BetreiberRechnungen db={db} akt={akt} />}
+              {aktiveView === "kikosten" && <BetreiberKiKosten db={db} sitz={sitz}
+                initialMandantId={kiKostenMandantId} onClearInitialMandant={() => setKiKostenMandantId(null)} />}
               {aktiveView === "rabatte" && <BetreiberRabatte db={db} />}
               {aktiveView === "rechner" && <Mandantenrechner db={db} />}
               {aktiveView === "grosskunden" && <BetreiberGrosskunden />}
