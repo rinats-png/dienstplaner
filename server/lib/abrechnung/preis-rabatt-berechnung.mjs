@@ -901,10 +901,14 @@ export function berechnungErstellen(eingabe) {
 
   const allePositionen = [];
   const segmentBerichte = [];
-  /** @type {Array<Record<string, any>>} */
-  const gesammelteStandardRabatte = [];
-  const standardIdsGesehen = new Set();
   const verwendetePreisversionen = new Set();
+  const expliziteRabatte = Array.isArray(eingabe.rabatte) ? eingabe.rabatte : [];
+  const expliziteStandardRabatte = expliziteRabatte.filter((r) => istObjekt(r) && r.kategorie === "standard");
+  const expliziteNichtStandardRabatte = expliziteRabatte.filter((r) => !istObjekt(r) || r.kategorie !== "standard");
+  const mehrSegmentig = normSegmente.length > 1;
+  let nachStandardRabattfaehigBig = 0n;
+  let nachStandardNichtRabattfaehigBig = 0n;
+  const standardRabattHistorie = [];
 
   for (const { seg, von, bis, aktiveTage } of normSegmente) {
     const pvId = aufloesenPreisversion({
@@ -957,45 +961,62 @@ export function berechnungErstellen(eingabe) {
       stichtag: pruefStichtag,
     });
 
-    const kostenfreiDurchVertrag = rechnung.testbetrieb === true || rechnung.freimonat === true;
+    const tp = rechnung.testphase && typeof rechnung.testphase === "object" ? rechnung.testphase : null;
+    /* Legacy-Testbetrieb (ohne § 11 D-07 `testphase`) und Freimonat setzen den ganzen Monat auf 0 €;
+       bei `testphase` sind nur die von `preise.mjs` markierten Posten kostenfrei (z. B. `grund`, nicht KI/Einmaliges). */
+    const kostenfreiDurchVertrag = (rechnung.testbetrieb === true && !tp)
+      || rechnung.freimonat === true
+      || rechnung.freimonatAngewendet === true;
+    const tpBlockiertGrund = Boolean(
+      tp && (
+        (tp.aktiv && tp.grundtarifKostenlos)
+        || (tp.abgelaufen && tp.status !== "umgewandelt")
+        || (Array.isArray(rechnung.posten) && rechnung.posten.some(
+          (p) => p && p.art === "grund" && (p.kostenlosDurchTestphase || p.nichtAutomatischUmgewandelt),
+        ))
+      ),
+    );
+    const segPositionen = [];
 
     // Sonderpreis ersetzt ausschließlich den wiederkehrenden Tarifanteil; KI & Einmalposten bleiben unverändert erhalten.
     const sonder = istObjekt(seg.sonderpreis) ? seg.sonderpreis : null;
     if (sonder) {
-      const sonderMonatCentBig = sonder.monatsBetragCent !== undefined
-        ? zuBigIntCent(sonder.monatsBetragCent, "sonderpreis.monatsBetragCent")
-        : BigInt(zuCent(Number(sonder.monatsBetragEuro)));
-      if (sonderMonatCentBig < 0n) {
-        throw new AbrechnungPreisFehler(ABRECHNUNG_PREIS_FEHLERCODES.EINGABE_UNGUELTIG, "Sonderpreis darf nicht negativ sein.");
+      if (!tpBlockiertGrund) {
+        const sonderMonatCentBig = sonder.monatsBetragCent !== undefined
+          ? zuBigIntCent(sonder.monatsBetragCent, "sonderpreis.monatsBetragCent")
+          : BigInt(zuCent(Number(sonder.monatsBetragEuro)));
+        if (sonderMonatCentBig < 0n) {
+          throw new AbrechnungPreisFehler(ABRECHNUNG_PREIS_FEHLERCODES.EINGABE_UNGUELTIG, "Sonderpreis darf nicht negativ sein.");
+        }
+        const effSonderCentBig = kostenfreiDurchVertrag ? 0n : anteilHalfUpCent(sonderMonatCentBig, aktiveTage, grenzen.tage);
+        const sonderText = typeof sonder.bezeichnung === "string" && saubererText(sonder.bezeichnung, 240)
+          ? sonder.bezeichnung
+          : "Individuell vereinbarter Monatspreis";
+        segPositionen.push({
+          art: "grund",
+          text: sonderText,
+          mengeZahl: 1,
+          einmalig: false,
+          rabattfaehig: !kostenfreiDurchVertrag && sonder.rabattfaehig === true,
+          zeitraumVon: von,
+          zeitraumBis: bis,
+          anteilZaehler: aktiveTage,
+          anteilNenner: grenzen.tage,
+          monatsBetragCent: sichereCentZahl(sonderMonatCentBig, "monatsBetragCent"),
+          einzelCent: sichereCentZahl(effSonderCentBig, "einzelCent"),
+          betragCent: sichereCentZahl(effSonderCentBig, "betragCent"),
+          betragEuroText: bigIntCentZuEuroText(effSonderCentBig),
+          preisversion: pvId,
+          tarif: tarifId,
+          herkunft: "sonderpreis",
+        });
       }
-      const effSonderCentBig = kostenfreiDurchVertrag ? 0n : anteilHalfUpCent(sonderMonatCentBig, aktiveTage, grenzen.tage);
-      const sonderText = typeof sonder.bezeichnung === "string" && saubererText(sonder.bezeichnung, 240)
-        ? sonder.bezeichnung
-        : "Individuell vereinbarter Monatspreis";
-      allePositionen.push({
-        art: "grund",
-        text: sonderText,
-        mengeZahl: 1,
-        einmalig: false,
-        rabattfaehig: !kostenfreiDurchVertrag && sonder.rabattfaehig === true,
-        zeitraumVon: von,
-        zeitraumBis: bis,
-        anteilZaehler: aktiveTage,
-        anteilNenner: grenzen.tage,
-        monatsBetragCent: sichereCentZahl(sonderMonatCentBig, "monatsBetragCent"),
-        einzelCent: sichereCentZahl(effSonderCentBig, "einzelCent"),
-        betragCent: sichereCentZahl(effSonderCentBig, "betragCent"),
-        betragEuroText: bigIntCentZuEuroText(effSonderCentBig),
-        preisversion: pvId,
-        tarif: tarifId,
-        herkunft: "sonderpreis",
-      });
       for (const p of Array.isArray(rechnung.posten) ? rechnung.posten : []) {
         if (!p || typeof p !== "object") continue;
         if (p.kostenlosDurchTestphase || p.nichtAutomatischUmgewandelt) continue;
         if (p.status === "nicht berechnet" || p.status === "inklusive" || String(p.status || "").startsWith("in ")) continue;
         if (NICHT_RABATTFAEHIGE_ARTEN.has(p.art) || p.einmalig === true) {
-          allePositionen.push(positionAusPreisPosten(p, v, {
+          segPositionen.push(positionAusPreisPosten(p, v, {
             von, bis, aktiveTage, monatsTage: grenzen.tage, preisversionId: pvId, tarifId, kostenfrei: kostenfreiDurchVertrag,
           }));
         }
@@ -1007,20 +1028,45 @@ export function berechnungErstellen(eingabe) {
         if (p.status === "nicht berechnet") continue;
         if (p.art === "paket" && (p.status === "inklusive" || String(p.status || "").startsWith("in "))) continue;
         if (p.betrag === 0 && !p.kostenlosDurchOverride) continue;
-        allePositionen.push(positionAusPreisPosten(p, v, {
+        segPositionen.push(positionAusPreisPosten(p, v, {
           von, bis, aktiveTage, monatsTage: grenzen.tage, preisversionId: pvId, tarifId, kostenfrei: kostenfreiDurchVertrag,
         }));
       }
     }
 
-    // Standardrabatte aus `preise.mjs` / `rabatt-abrechnung.mjs` ableiten (keine Doppelrabattierung!).
-    if (!kostenfreiDurchVertrag) {
-      const kandidaten = standardRabatteAusPreisErgebnis(rechnung, v, von.slice(0, 7), zahlweise);
-      for (const k of kandidaten) {
-        if (standardIdsGesehen.has(k.id)) continue;
-        standardIdsGesehen.add(k.id);
-        gesammelteStandardRabatte.push(k);
+    let segRabattfaehigBig = 0n;
+    let segNichtRabattfaehigBig = 0n;
+    for (const pos of segPositionen) {
+      allePositionen.push(pos);
+      if (pos.rabattfaehig) {
+        segRabattfaehigBig += BigInt(pos.betragCent);
+      } else {
+        segNichtRabattfaehigBig += BigInt(pos.betragCent);
       }
+    }
+
+    // Standardrabatte strikt je Segment auf dessen eigene rabattfähige Basis anwenden (kein Überschwappen zwischen Segmenten!).
+    if (!kostenfreiDurchVertrag && (segRabattfaehigBig > 0n || segNichtRabattfaehigBig > 0n)) {
+      const segStandardKandidaten = standardRabatteAusPreisErgebnis(rechnung, v, von.slice(0, 7), zahlweise);
+      if (segStandardKandidaten.length > 0 || expliziteStandardRabatte.length > 0) {
+        const segRabatt = rabatteAnwenden({
+          rabattfaehigBasisCent: segRabattfaehigBig,
+          nichtRabattfaehigBasisCent: segNichtRabattfaehigBig,
+          stichtag: pruefStichtag,
+          rabatte: [...segStandardKandidaten, ...expliziteStandardRabatte],
+        });
+        nachStandardRabattfaehigBig += BigInt(segRabatt.rabattfaehigRestCent);
+        nachStandardNichtRabattfaehigBig += BigInt(segRabatt.nichtRabattfaehigRestCent);
+        for (const h of segRabatt.rabattHistorie) {
+          standardRabattHistorie.push(mehrSegmentig ? { ...h, zeitraumVon: von, zeitraumBis: bis } : h);
+        }
+      } else {
+        nachStandardRabattfaehigBig += segRabattfaehigBig;
+        nachStandardNichtRabattfaehigBig += segNichtRabattfaehigBig;
+      }
+    } else {
+      nachStandardRabattfaehigBig += segRabattfaehigBig;
+      nachStandardNichtRabattfaehigBig += segNichtRabattfaehigBig;
     }
 
     segmentBerichte.push({
@@ -1034,6 +1080,7 @@ export function berechnungErstellen(eingabe) {
       beschreibung: typeof seg.beschreibung === "string" && saubererText(seg.beschreibung, 160) ? seg.beschreibung : null,
       hatSonderpreis: Boolean(sonder),
       kostenfreiDurchVertrag,
+      ...(tpBlockiertGrund ? { testphaseBlockiertGrund: true } : {}),
     });
   }
 
@@ -1072,6 +1119,7 @@ export function berechnungErstellen(eingabe) {
         tarif: null,
         herkunft: "einmalposition",
       });
+      nachStandardNichtRabattfaehigBig += betragCentBig;
     }
   }
 
@@ -1086,14 +1134,17 @@ export function berechnungErstellen(eingabe) {
     }
   }
 
-  const expliziteRabatte = Array.isArray(eingabe.rabatte) ? eingabe.rabatte : [];
-  const rabattErgebnis = rabatteAnwenden({
-    rabattfaehigBasisCent: rabattfaehigBasisBig,
-    nichtRabattfaehigBasisCent: nichtRabattfaehigBasisBig,
+  const folgeRabattErgebnis = rabatteAnwenden({
+    rabattfaehigBasisCent: nachStandardRabattfaehigBig,
+    nichtRabattfaehigBasisCent: nachStandardNichtRabattfaehigBig,
     stichtag,
-    rabatte: [...gesammelteStandardRabatte, ...expliziteRabatte],
+    rabatte: expliziteNichtStandardRabatte,
     verwendeteEinmalRabatte: eingabe.verwendeteEinmalRabatte || null,
   });
+
+  const gesamtBasisBig = rabattfaehigBasisBig + nichtRabattfaehigBasisBig;
+  const nettoBig = BigInt(folgeRabattErgebnis.nettoCent);
+  const abzugBig = gesamtBasisBig - nettoBig;
 
   const basisSnapshot = {
     schemaVersion: BERECHNUNG_SCHEMA_VERSION,
@@ -1104,13 +1155,13 @@ export function berechnungErstellen(eingabe) {
     preisversionen: [...verwendetePreisversionen].sort(),
     segmente: segmentBerichte,
     positionen: allePositionen,
-    zwischensummeCent: rabattErgebnis.zwischensummeCent,
-    rabattfaehigBasisCent: rabattErgebnis.rabattfaehigBasisCent,
-    nichtRabattfaehigBasisCent: rabattErgebnis.nichtRabattfaehigBasisCent,
-    rabattAbzugCent: rabattErgebnis.rabattAbzugCent,
-    nettoCent: rabattErgebnis.nettoCent,
-    nettoEuroText: rabattErgebnis.nettoEuroText,
-    rabattHistorie: rabattErgebnis.rabattHistorie,
+    zwischensummeCent: sichereCentZahl(gesamtBasisBig, "zwischensummeCent"),
+    rabattfaehigBasisCent: sichereCentZahl(rabattfaehigBasisBig, "rabattfaehigBasisCent"),
+    nichtRabattfaehigBasisCent: sichereCentZahl(nichtRabattfaehigBasisBig, "nichtRabattfaehigBasisCent"),
+    rabattAbzugCent: sichereCentZahl(abzugBig, "rabattAbzugCent"),
+    nettoCent: sichereCentZahl(nettoBig, "nettoCent"),
+    nettoEuroText: bigIntCentZuEuroText(nettoBig),
+    rabattHistorie: [...standardRabattHistorie, ...folgeRabattErgebnis.rabattHistorie],
   };
 
   const snapshotSiegel = sha256Kanonisch(basisSnapshot);

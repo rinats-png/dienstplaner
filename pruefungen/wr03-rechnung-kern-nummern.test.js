@@ -17,6 +17,7 @@ import {
   kalenderTagInZeitzone,
   prozentRabattHalfUpCent,
   rabatteAnwenden,
+  sha256Kanonisch,
   sichereCentZahl,
   tageImMonat,
 } from "../server/lib/abrechnung/preis-rabatt-berechnung.mjs";
@@ -654,6 +655,150 @@ describe("WR-03: Rechnungserstellung, Nummernkreise, Idempotenz & Unveränderlic
     });
     expect(ohneCas.ok).toBe(false);
     expect(ohneCas.code).toBe(RECHNUNG_ERSTELLUNG_FEHLERCODES.SPEICHER_UNGUELTIG);
+  });
+
+  it("erkennt abweichendes ausstellungsDatum als IDEMPOTENZ_KONFLIKT und lehnt negative Snapshot-Werte ab (P2-3)", async () => {
+    const store = erstelleSpeicher();
+    const auftrag = {
+      modus: "test",
+      art: "monatlich",
+      mandantId: "m-datum",
+      vertragId: "v-datum",
+      abrechnungsMonat: "2026-12",
+      schluessel: "datum-check",
+      ausstellungsDatum: "2026-12-15",
+      ustSatz: 19,
+      positionen: [{ text: "Monatsabo", einzelCent: 10000, mengeZahl: 1 }],
+    };
+    const erst = await rechnungErstellen(store, auftrag);
+    expect(erst.ok).toBe(true);
+    const konfliktDatum = await rechnungErstellen(store, { ...auftrag, ausstellungsDatum: "2026-12-16" });
+    expect(konfliktDatum.ok).toBe(false);
+    expect(konfliktDatum.code).toBe(RECHNUNG_ERSTELLUNG_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
+    expect((await zaehlerStandLesen(store, { modus: "test", jahr: 2026 })).lfd).toBe(1);
+
+    const basisSnap = berechnungErstellen({
+      abrechnungsMonat: "2026-12",
+      stichtag: "2026-12-15",
+      preisversion: AKTUELLE_PREISVERSION,
+      tarif: "basis",
+      planer: 1,
+    });
+    const negPosOhneSiegel = JSON.parse(JSON.stringify(basisSnap));
+    delete negPosOhneSiegel.snapshotSiegel;
+    negPosOhneSiegel.positionen[0].betragCent = -100;
+    negPosOhneSiegel.nettoCent = -100;
+    const negPosSnap = { ...negPosOhneSiegel, snapshotSiegel: sha256Kanonisch(negPosOhneSiegel) };
+    const negPosRes = await rechnungErstellen(store, {
+      modus: "test",
+      art: "monatlich",
+      mandantId: "m-neg",
+      vertragId: "v-neg-1",
+      abrechnungsMonat: "2026-12",
+      ausstellungsDatum: "2026-12-15",
+      ustSatz: 19,
+      preisBerechnung: negPosSnap,
+    });
+    expect(negPosRes.ok).toBe(false);
+    expect(negPosRes.code).toBe(RECHNUNG_ERSTELLUNG_FEHLERCODES.EINGABE_UNGUELTIG);
+
+    const negRabattOhneSiegel = JSON.parse(JSON.stringify(basisSnap));
+    delete negRabattOhneSiegel.snapshotSiegel;
+    negRabattOhneSiegel.rabattAbzugCent = -50;
+    const negRabattSnap = { ...negRabattOhneSiegel, snapshotSiegel: sha256Kanonisch(negRabattOhneSiegel) };
+    const negRabattRes = await rechnungErstellen(store, {
+      modus: "test",
+      art: "monatlich",
+      mandantId: "m-neg",
+      vertragId: "v-neg-2",
+      abrechnungsMonat: "2026-12",
+      ausstellungsDatum: "2026-12-15",
+      ustSatz: 19,
+      preisBerechnung: negRabattSnap,
+    });
+    expect(negRabattRes.ok).toBe(false);
+    expect(negRabattRes.code).toBe(RECHNUNG_ERSTELLUNG_FEHLERCODES.EINGABE_UNGUELTIG);
+    expect((await zaehlerStandLesen(store, { modus: "test", jahr: 2026 })).lfd).toBe(1);
+  });
+
+  it("unterdrückt Sonderpreis-Grundtarif bei aktiver oder nicht umgewandelter Testphase (P2-1)", () => {
+    const aktivTest = berechnungErstellen({
+      abrechnungsMonat: "2026-12",
+      stichtag: "2026-12-10",
+      preisversion: AKTUELLE_PREISVERSION,
+      segmente: [{
+        von: "2026-12-01",
+        bis: "2026-12-31",
+        tarif: "pro",
+        intelligence: "intelligence",
+        testphase: { modus: "regulaer", startDatum: "2026-12-01", stichtag: "2026-12-10" },
+        sonderpreis: { bezeichnung: "Sonderpreis", monatsBetragCent: 40000 },
+      }],
+    });
+    expect(aktivTest.positionen.some((p) => p.art === "grund")).toBe(false);
+    expect(aktivTest.segmente[0].testphaseBlockiertGrund).toBe(true);
+    const kiRef = preisRechnen(AKTUELLE_PREISVERSION, { tarif: "pro", intelligence: "intelligence" });
+    const kiCent = zuCent(kiRef.posten.find((p) => p.art === "intelligence").betrag);
+    expect(aktivTest.nettoCent).toBe(kiCent);
+
+    const abgelaufenOhneUmwandlung = berechnungErstellen({
+      abrechnungsMonat: "2026-12",
+      stichtag: "2026-12-15",
+      preisversion: AKTUELLE_PREISVERSION,
+      segmente: [{
+        von: "2026-12-01",
+        bis: "2026-12-31",
+        tarif: "pro",
+        testphase: { modus: "regulaer", tagNr: 31, ausdruecklicheUmwandlung: false },
+        sonderpreis: { bezeichnung: "Sonderpreis", monatsBetragCent: 40000 },
+      }],
+    });
+    expect(abgelaufenOhneUmwandlung.positionen.some((p) => p.art === "grund")).toBe(false);
+    expect(abgelaufenOhneUmwandlung.nettoCent).toBe(0);
+    expect(abgelaufenOhneUmwandlung.segmente[0].testphaseBlockiertGrund).toBe(true);
+  });
+
+  it("begrenzt Standardrabatte strikt je Segment ohne Überschwappen bei untermonatigem Wechsel (P2-2)", () => {
+    const proRef = preisRechnen(AKTUELLE_PREISVERSION, { tarif: "pro", planer: 2 });
+    const seg1Basis = proRef.posten.reduce((s, p) => s + Number(anteilHalfUpCent(zuCent(p.betrag), 14, 31)), 0);
+    const seg2Basis = proRef.posten.reduce((s, p) => s + Number(anteilHalfUpCent(zuCent(p.betrag), 17, 31)), 0);
+
+    // Segment 1: Jahresvorauszahlung (10 %) -> nur Segment 1; Segment 2: monatlich -> 0 % Standardrabatt.
+    const wechselJahrAufMonat = berechnungErstellen({
+      abrechnungsMonat: "2026-12",
+      stichtag: "2026-12-15",
+      preisversion: AKTUELLE_PREISVERSION,
+      segmente: [
+        { von: "2026-12-01", bis: "2026-12-14", tarif: "pro", planer: 2, zahlweise: "jahr" },
+        { von: "2026-12-15", bis: "2026-12-31", tarif: "pro", planer: 2, zahlweise: "monat" },
+      ],
+    });
+    const seg1Abzug = Number(prozentRabattHalfUpCent(seg1Basis, 10));
+    expect(wechselJahrAufMonat.zwischensummeCent).toBe(seg1Basis + seg2Basis);
+    expect(wechselJahrAufMonat.rabattAbzugCent).toBe(seg1Abzug);
+    expect(wechselJahrAufMonat.nettoCent).toBe((seg1Basis - seg1Abzug) + seg2Basis);
+    expect(wechselJahrAufMonat.rabattHistorie).toHaveLength(1);
+    expect(wechselJahrAufMonat.rabattHistorie[0].zeitraumVon).toBe("2026-12-01");
+    expect(wechselJahrAufMonat.rabattHistorie[0].zeitraumBis).toBe("2026-12-14");
+
+    // Segment 1: Pilot (20 %); Segment 2: Jahresvorauszahlung (10 %); danach Zusatz 5 % auf den kombinierten Rest.
+    const wechselPilotAufJahr = berechnungErstellen({
+      abrechnungsMonat: "2026-12",
+      stichtag: "2026-12-15",
+      preisversion: AKTUELLE_PREISVERSION,
+      segmente: [
+        { von: "2026-12-01", bis: "2026-12-14", tarif: "pro", planer: 2, zahlweise: "monat", pilotrabatt: { seit: "2026-12-01", nummer: 1 } },
+        { von: "2026-12-15", bis: "2026-12-31", tarif: "pro", planer: 2, zahlweise: "jahr", pilotrabatt: null },
+      ],
+      rabatte: [{ id: "zusatz-5", art: "prozent", prozent: 5, dauer: "dauerhaft" }],
+    });
+    const pilotRest = seg1Basis - Number(prozentRabattHalfUpCent(seg1Basis, 20));
+    const jahrRest = seg2Basis - Number(prozentRabattHalfUpCent(seg2Basis, 10));
+    const kombiRest = pilotRest + jahrRest;
+    const zusatzAbzug = Number(prozentRabattHalfUpCent(kombiRest, 5));
+    expect(wechselPilotAufJahr.nettoCent).toBe(kombiRest - zusatzAbzug);
+    expect(wechselPilotAufJahr.rabattHistorie.some((h) => h.id === "preismodell:pilot" && h.zeitraumBis === "2026-12-14")).toBe(true);
+    expect(wechselPilotAufJahr.rabattHistorie.some((h) => h.id === "preismodell:jahresvorauszahlung" && h.zeitraumVon === "2026-12-15")).toBe(true);
   });
 
   it("bindet keine verbotene Zahlungsverzugs-Datei ein", () => {

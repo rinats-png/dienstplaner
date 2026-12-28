@@ -380,6 +380,12 @@ function positionenAusPreisSnapshot(snapshot) {
     const mengeZahl = Number.isSafeInteger(p.mengeZahl) && p.mengeZahl > 0 ? p.mengeZahl : 1;
     const betragCentBig = zuBigIntCent(p.betragCent, "snapshot.positionen.betragCent");
     const einzelCentBig = zuBigIntCent(p.einzelCent, "snapshot.positionen.einzelCent");
+    if (betragCentBig < 0n || einzelCentBig < 0n) {
+      throw new AbrechnungPreisFehler(
+        RECHNUNG_ERSTELLUNG_FEHLERCODES.EINGABE_UNGUELTIG,
+        "Negative Positionsbeträge sind im Preisberechnungs-Snapshot unzulässig.",
+      );
+    }
     summeBig += betragCentBig;
     const istAnteilig = p.anteilZaehler !== p.anteilNenner;
     const mengeText = istAnteilig
@@ -407,6 +413,12 @@ function positionenAusPreisSnapshot(snapshot) {
     });
   }
   const rabattAbzugBig = zuBigIntCent(snapshot.rabattAbzugCent, "snapshot.rabattAbzugCent");
+  if (rabattAbzugBig < 0n) {
+    throw new AbrechnungPreisFehler(
+      RECHNUNG_ERSTELLUNG_FEHLERCODES.EINGABE_UNGUELTIG,
+      "Negativer Rabattabzug ist im Preisberechnungs-Snapshot unzulässig.",
+    );
+  }
   if (rabattAbzugBig > 0n) {
     const negativ = -rabattAbzugBig;
     summeBig += negativ;
@@ -626,6 +638,7 @@ export async function rechnungErstellen(store, eingabe) {
   const idemHash = idempotenzHashErzeugen(idempotenzSchluessel);
   const eingabeHash = createHash("sha256").update(kanonischesJson({
     idempotenzSchluessel,
+    ausstellungsDatum,
     leistungszeitraumVon,
     leistungszeitraumBis,
     zahlungszielTage: eingabe.zahlungszielTage ?? null,
