@@ -98,15 +98,33 @@
   align-items: center;
   min-width: 0;
   max-width: 100%;
+  box-sizing: border-box;
+}
+
+.c15-abr-kopf-gruppe .pille,
+.c15-abr-aktionen .pille,
+.c15-abr-sperren .pille,
+.c15-kv-kopf-gruppe .pille,
+.c15-kv-sperren .pille {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+  line-height: 1.35;
+  text-align: left;
 }
 
 .c15-abr-bereich,
 .c15-kv-bereich {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--v4-abstand-3);
   padding: var(--v4-abstand-4);
   border-top: 1px solid var(--v4-line);
   min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .c15-abr-gruppe {
@@ -426,6 +444,22 @@
   overflow-wrap: anywhere;
 }
 
+.c15-abr-zeile-steuer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v4-abstand-2);
+  align-items: flex-end;
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.c15-abr-zeile-steuer > div {
+  flex: 1 1 min(100%, 220px);
+  min-width: 0;
+}
+
 .c15-kv-zeile-kopf {
   display: flex;
   flex-wrap: wrap;
@@ -674,6 +708,22 @@
   }
 }
 
+@media (max-width: 600px) {
+  .c15-abr-kopf-gruppe,
+  .c15-abr-kopf-gruppe .pille,
+  .c15-abr-sperren .pille,
+  .c15-abr-aktionen .pille,
+  .c15-kv-kopf-gruppe,
+  .c15-kv-kopf-gruppe .pille,
+  .c15-kv-sperren .pille {
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    box-sizing: border-box;
+  }
+}
+
 @media (max-width: 560px) {
   .c15-abr-kopf,
   .c15-abr-bereich,
@@ -705,6 +755,7 @@
 
   .c15-abr-kopf-gruppe .btn,
   .c15-abr-aktionen .btn,
+  .c15-abr-zeile-steuer .btn,
   .c15-kv-kopf-gruppe .btn,
   .c15-kv-aktionen .btn {
     flex: 1 1 auto;

@@ -594,6 +594,11 @@ describe("W-B15 Track-B Restlücken & W-B04", () => {
                 bruttoCent: 100,
                 waehrung: "EUR",
               }],
+              korrekturBelege: [],
+              buchungen: [],
+              mahnverlauf: [],
+              ereignisIds: [],
+              audit: [],
             };
           }
           return null;

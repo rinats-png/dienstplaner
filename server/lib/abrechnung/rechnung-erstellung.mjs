@@ -91,10 +91,19 @@ const IDEMPOTENZ_SCHLUESSEL_PREFIX = "abrechnung:idempotenz:";
 
 const istObjekt = (x) => Boolean(x) && typeof x === "object" && !Array.isArray(x);
 
-const hatProtokey = (obj) => {
-  if (!istObjekt(obj)) return false;
-  for (const k of Object.keys(obj)) {
+const hatProtokey = (wert, gesehen = new WeakSet()) => {
+  if (!wert || typeof wert !== "object") return false;
+  if (gesehen.has(wert)) return false;
+  gesehen.add(wert);
+  if (Array.isArray(wert)) {
+    for (const el of wert) {
+      if (hatProtokey(el, gesehen)) return true;
+    }
+    return false;
+  }
+  for (const k of Object.keys(wert)) {
     if (PROTOTYP_SCHLUESSEL.has(k)) return true;
+    if (hatProtokey(wert[k], gesehen)) return true;
   }
   return false;
 };
@@ -307,14 +316,126 @@ export async function zaehlerStandLesen(store, { modus, jahr }) {
   return tiefEinfrieren({ ok: true, modus, praefix, jahr, lfd, zuletztNummer });
 }
 
+const EMAIL_EINFACH_RE = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
+const LAND_ISO2_RE = /^[A-Z]{2}$/;
+const SCHEME_ID_RE = /^[0-9A-Z]{2,4}$/;
+const SEPA_MANDATSREF_RE = /^[A-Za-z0-9+?:().,'/ -]{1,35}$/;
+const SEPA_E2E_RE = /^[A-Za-z0-9+?:().,/-]{1,35}$/;
+
+const wertGesetzt = (wert) => (
+  wert !== undefined
+  && wert !== null
+  && !(typeof wert === "string" && wert.trim() === "")
+);
+
+const eingabeFehler = (nachricht) => new AbrechnungPreisFehler(
+  RECHNUNG_ERSTELLUNG_FEHLERCODES.EINGABE_UNGUELTIG,
+  nachricht,
+);
+
+function optionalesLand(wert, feldName = "land") {
+  if (!wertGesetzt(wert)) return null;
+  if (!saubererText(wert, 10)) throw eingabeFehler(`${feldName} ist ungültig.`);
+  const land = wert.trim().toUpperCase();
+  if (!LAND_ISO2_RE.test(land)) throw eingabeFehler(`${feldName} muss ein ISO-3166-1-Alpha-2-Ländercode sein.`);
+  return land;
+}
+
+function optionaleEmail(wert, feldName = "email") {
+  if (!wertGesetzt(wert)) return null;
+  if (!saubererText(wert, 200)) throw eingabeFehler(`${feldName} ist ungültig.`);
+  const mail = wert.trim();
+  if (!EMAIL_EINFACH_RE.test(mail)) throw eingabeFehler(`${feldName} hat ein ungültiges E-Mail-Format.`);
+  return mail;
+}
+
+function optionalesTelefon(wert, feldName = "telefon") {
+  if (!wertGesetzt(wert)) return null;
+  if (!saubererText(wert, 60)) throw eingabeFehler(`${feldName} ist ungültig.`);
+  const tel = wert.trim();
+  if ((tel.match(/\d/g) || []).length < 3) throw eingabeFehler(`${feldName} muss mindestens 3 Ziffern enthalten.`);
+  return tel;
+}
+
+function optionalerEndpoint(endpointIdRoh, endpointSchemeRoh, praefix = "") {
+  const idFeld = `${praefix}endpointId`;
+  const schemeFeld = `${praefix}endpointScheme`;
+  const hatId = wertGesetzt(endpointIdRoh);
+  const hatScheme = wertGesetzt(endpointSchemeRoh);
+  let endpointId = null;
+  let endpointScheme = null;
+  if (hatId) {
+    if (!saubererText(endpointIdRoh, 200)) throw eingabeFehler(`${idFeld} ist ungültig.`);
+    endpointId = endpointIdRoh.trim();
+  }
+  if (hatScheme) {
+    if (!saubererText(endpointSchemeRoh, 10)) throw eingabeFehler(`${schemeFeld} ist ungültig.`);
+    const scheme = endpointSchemeRoh.trim().toUpperCase();
+    if (!SCHEME_ID_RE.test(scheme)) throw eingabeFehler(`${schemeFeld} hat ein ungültiges Format.`);
+    if (!endpointId) throw eingabeFehler(`${schemeFeld} erfordert eine gesetzte ${idFeld}.`);
+    endpointScheme = scheme;
+  }
+  return { endpointId, endpointScheme };
+}
+
+function optionaleSepaRef(wert, regex, feldName) {
+  if (!wertGesetzt(wert)) return null;
+  if (!saubererText(wert, 35)) throw eingabeFehler(`${feldName} darf maximal 35 Zeichen lang sein und keine Steuerzeichen enthalten.`);
+  const ref = wert.trim();
+  if (!regex.test(ref) || ref.startsWith("/") || ref.endsWith("/") || ref.includes("//")) {
+    throw eingabeFehler(`${feldName} entspricht nicht dem ISO-20022-SEPA-Format (max. 35 Zeichen).`);
+  }
+  return ref;
+}
+
 function betreiberNormalisieren(roh) {
-  if (!istObjekt(roh) || hatProtokey(roh)) return {};
+  if (roh === undefined || roh === null) return {};
+  if (!istObjekt(roh) || hatProtokey(roh)) {
+    throw eingabeFehler("betreiber muss ein gültiges Objekt ohne unzulässige Schlüssel sein.");
+  }
+  const land = optionalesLand(roh.land, "betreiber.land");
+  const email = optionaleEmail(roh.email, "betreiber.email");
+  const telefon = optionalesTelefon(roh.telefon, "betreiber.telefon");
+  const { endpointId, endpointScheme } = optionalerEndpoint(roh.endpointId, roh.endpointScheme, "betreiber.");
   return {
     ...(saubererText(roh.firma, 160) ? { firma: roh.firma.trim() } : {}),
     ...(saubererText(roh.anschrift, 300) ? { anschrift: roh.anschrift.trim() } : {}),
+    ...(saubererText(roh.strasse, 200) ? { strasse: roh.strasse.trim() } : {}),
+    ...(saubererText(roh.plz, 20) ? { plz: roh.plz.trim() } : {}),
+    ...(saubererText(roh.ort, 120) ? { ort: roh.ort.trim() } : {}),
+    ...(land ? { land } : {}),
+    ...(email ? { email } : {}),
+    ...(telefon ? { telefon } : {}),
+    ...(saubererText(roh.kontaktName, 120) ? { kontaktName: roh.kontaktName.trim() } : {}),
+    ...(endpointId ? { endpointId } : {}),
+    ...(endpointScheme ? { endpointScheme } : {}),
     ...(saubererText(roh.steuernummer, 60) ? { steuernummer: roh.steuernummer.trim() } : {}),
     ...(saubererText(roh.ustId, 60) ? { ustId: roh.ustId.trim() } : {}),
     kleinunternehmer: roh.kleinunternehmer === true,
+  };
+}
+
+function kaeuferFelderNormalisieren(eingabe) {
+  if (!istObjekt(eingabe) || hatProtokey(eingabe)) {
+    throw eingabeFehler("Käuferfelder müssen ein gültiges Objekt ohne unzulässige Schlüssel sein.");
+  }
+  const land = optionalesLand(eingabe.land, "land");
+  const empfaengerEmail = optionaleEmail(eingabe.empfaengerEmail, "empfaengerEmail");
+  const { endpointId, endpointScheme } = optionalerEndpoint(eingabe.endpointId, eingabe.endpointScheme, "");
+  const mandatsRef = optionaleSepaRef(eingabe.mandatsRef, SEPA_MANDATSREF_RE, "mandatsRef");
+  const endToEndId = optionaleSepaRef(eingabe.endToEndId, SEPA_E2E_RE, "endToEndId");
+  return {
+    ...(saubererText(eingabe.strasse, 200) ? { strasse: eingabe.strasse.trim() } : {}),
+    ...(saubererText(eingabe.plz, 20) ? { plz: eingabe.plz.trim() } : {}),
+    ...(saubererText(eingabe.ort, 120) ? { ort: eingabe.ort.trim() } : {}),
+    ...(land ? { land } : {}),
+    ...(empfaengerEmail ? { empfaengerEmail } : {}),
+    ...(endpointId ? { endpointId } : {}),
+    ...(endpointScheme ? { endpointScheme } : {}),
+    ...(saubererText(eingabe.leitwegId, 80) ? { leitwegId: eingabe.leitwegId.trim() } : {}),
+    ...(mandatsRef ? { mandatsRef } : {}),
+    ...(eingabe.sepaEinzug === true ? { sepaEinzug: true } : {}),
+    ...(endToEndId ? { endToEndId } : {}),
   };
 }
 
@@ -554,7 +675,15 @@ export async function rechnungErstellen(store, eingabe) {
     faellig = kalenderTageAddieren(ausstellungsDatum, eingabe.zahlungszielTage);
   }
 
-  const betreiber = betreiberNormalisieren(eingabe.betreiber);
+  let betreiber;
+  try {
+    betreiber = betreiberNormalisieren(eingabe.betreiber);
+  } catch (err) {
+    const code = err instanceof AbrechnungPreisFehler
+      ? err.code
+      : RECHNUNG_ERSTELLUNG_FEHLERCODES.EINGABE_UNGUELTIG;
+    return fehlerErgebnis(code, err instanceof Error ? err.message : "Ungültige Betreiberfelder.");
+  }
   const ustSatz = eingabe.ustSatz;
   if (!Number.isInteger(ustSatz) || !ZULAESSIGE_UST_SAETZE.includes(ustSatz)) {
     return fehlerErgebnis(RECHNUNG_ERSTELLUNG_FEHLERCODES.UST_SATZ_UNGUELTIG, "Zulässige Umsatzsteuersätze sind ausschließlich 0 %, 7 % oder 19 %.");
@@ -610,6 +739,15 @@ export async function rechnungErstellen(store, eingabe) {
 
   const mandantName = saubererText(eingabe.mandantName, 160) ? eingabe.mandantName.trim() : null;
   const mandantAnschrift = saubererText(eingabe.mandantAnschrift, 300) ? eingabe.mandantAnschrift.trim() : null;
+  let kaeuferExtras;
+  try {
+    kaeuferExtras = kaeuferFelderNormalisieren(eingabe);
+  } catch (err) {
+    const code = err instanceof AbrechnungPreisFehler
+      ? err.code
+      : RECHNUNG_ERSTELLUNG_FEHLERCODES.EINGABE_UNGUELTIG;
+    return fehlerErgebnis(code, err instanceof Error ? err.message : "Ungültige Käufer- oder SEPA-Felder.");
+  }
   const zeitraum = `${leistungszeitraumVon} bis ${leistungszeitraumBis}`;
 
   const hinweise = [];
@@ -647,6 +785,7 @@ export async function rechnungErstellen(store, eingabe) {
     betreiber,
     mandantName,
     mandantAnschrift,
+    ...(Object.keys(kaeuferExtras).length > 0 ? { kaeuferExtras } : {}),
     positionen: posErgebnis.positionen,
     rabattAbzugCent: posErgebnis.rabattAbzugCent,
     nettoCent: sichereCentZahl(summen.nettoCentBig, "nettoCent"),
@@ -719,6 +858,7 @@ export async function rechnungErstellen(store, eingabe) {
         betreiber,
         ...(mandantName ? { mandant: mandantName } : {}),
         ...(mandantAnschrift ? { anschrift: mandantAnschrift } : {}),
+        ...kaeuferExtras,
         positionen: posErgebnis.positionen,
         ...(posErgebnis.preisberechnung ? { preisberechnung: posErgebnis.preisberechnung } : {}),
         rabattAbzugCent: posErgebnis.rabattAbzugCent,

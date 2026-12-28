@@ -911,5 +911,73 @@
       "klasse": "konfiguration",
       "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: VEU-Unterschriftspflicht true | false; Vorgabe true, im Modus produktiv zwingend true)"
     }
+  },
+  "kommerzielle_quelltext_sperren": {
+    "hinweis": "Harte Compile-Time-Quelltextkonstanten fuer Track B (Rechnungsautomatisierung & Excel-V4-Abloesung) sowie Zahlung/SEPA/Buchung. Bewusst getrennt von variablen: keine CENTRIC_*-Laufzeit-Umgebungsvariablen, nicht per .env oder Compose schaltbar; Oeffnung ausschliesslich per eigenstaendigem Code-Release nach persoenlicher Betreiberfreigabe.",
+    "konstanten": {
+      "AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN": {
+        "wert": false,
+        "art": "quelltext-konstante",
+        "bereich": "Track B (W-R01..W-R24)",
+        "quellen": [
+          "server/funktionen/abrechnung.mjs",
+          "server/lib/abrechnung/abrechnung-modell.mjs",
+          "server/lib/abrechnung/rechnung-erstellung.mjs",
+          "server/lib/abrechnung/rechnungslauf-planer.mjs"
+        ]
+      },
+      "AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN": {
+        "wert": false,
+        "art": "quelltext-konstante",
+        "bereich": "Track B (W-R01..W-R24)",
+        "quellen": [
+          "server/funktionen/abrechnung.mjs",
+          "server/lib/abrechnung/abrechnung-modell.mjs",
+          "server/lib/abrechnung/rechnung-versand-archiv.mjs"
+        ]
+      },
+      "AUTO_MAHNUNG_LIVE_FREIGEGEBEN": {
+        "wert": false,
+        "art": "quelltext-konstante",
+        "bereich": "Track B (W-R01..W-R24)",
+        "quellen": [
+          "server/funktionen/abrechnung.mjs",
+          "server/lib/abrechnung/abrechnung-modell.mjs",
+          "server/lib/abrechnung/korrektur-mahnwesen.mjs"
+        ]
+      },
+      "LIVE_ZAHLUNG_FREIGEGEBEN": {
+        "wert": false,
+        "art": "quelltext-konstante",
+        "bereich": "Zahlung / SEPA",
+        "quellen": [
+          "server/lib/zahlungsadapter.mjs"
+        ]
+      },
+      "SEPA_AUTO_EINZUG_ERLAUBT": {
+        "wert": false,
+        "art": "quelltext-konstante",
+        "bereich": "Zahlung / SEPA",
+        "quellen": [
+          "server/lib/sepa-mandat.mjs"
+        ]
+      },
+      "BUCHUNG_AKTIV": {
+        "wert": false,
+        "art": "quelltext-konstante",
+        "bereich": "Zahlung / SEPA",
+        "quellen": [
+          "server/lib/zahlungsadapter.mjs"
+        ]
+      },
+      "SELBSTBUCHUNG_FREIGEGEBEN": {
+        "wert": false,
+        "art": "quelltext-konstante",
+        "bereich": "Selbstbuchung",
+        "quellen": [
+          "server/lib/selbstbuchung.mjs"
+        ]
+      }
+    }
   }
 }
