@@ -1,0 +1,376 @@
+/* ==========================================================================
+   WR-07 / W-R22 — Abrechnungs-API RBAC, 2FA, CSRF, Isolation & Fail-Closed
+
+   Prüft `server/funktionen/abrechnung.mjs` vollständig ohne echte Zahlungen,
+   ohne echte Kundendaten und mit fester Systemuhr (`vi.useFakeTimers` +
+   `vi.setSystemTime`). Dummy-Werte nutzen ausschließlich `"0".repeat(32)`.
+   ========================================================================== */
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import {
+  ABRECHNUNG_PFADE,
+  ABRECHNUNG_SPERRE,
+  AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN,
+  AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN,
+  AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
+  JSON_MAX_BYTES,
+  erzeugeAbrechnungHandler,
+  abrechnungBehandeln,
+  config,
+} from "../server/funktionen/abrechnung.mjs";
+import { LIVE_ZAHLUNG_FREIGEGEBEN, BUCHUNG_AKTIV } from "../server/lib/zahlungsadapter.mjs";
+import { SEPA_AUTO_EINZUG_ERLAUBT } from "../server/lib/sepa-mandat.mjs";
+import { SELBSTBUCHUNG_FREIGEGEBEN } from "../server/lib/selbstbuchung.mjs";
+
+const WIRT = "127.0.0.1:3000";
+const FEST_ISO = "2026-12-28T09:00:00.000Z";
+const SYNTH_IBAN = "DE89370400440532013000";
+const SYNTH_SECRET = "0".repeat(32);
+
+let wurzel;
+let store;
+let B;
+
+function baueReq(pfad, {
+  methode = "GET",
+  body = null,
+  rohText = null,
+  contentType = "application/json",
+  origin = `http://${WIRT}`,
+  headers = {},
+} = {}) {
+  const koepfe = {
+    host: WIRT,
+    ...headers,
+  };
+  if (methode === "POST" && origin !== null) koepfe.origin = origin;
+  if (methode === "POST" && contentType !== null) koepfe["content-type"] = contentType;
+  return new Request(`http://${WIRT}${pfad}`, {
+    method: methode,
+    headers: koepfe,
+    body: methode === "POST"
+      ? (rohText !== null ? rohText : JSON.stringify(body ?? {}))
+      : undefined,
+  });
+}
+
+function basisDeps(extra = {}) {
+  const protokolle = [];
+  const sitzung = extra.sitzung !== undefined
+    ? extra.sitzung
+    : { rolle: "betreiber", konto: "k-betreiber-1", zweifaktor: true };
+  return {
+    protokolle,
+    deps: {
+      store,
+      jetztIso: FEST_ISO,
+      sitzungLesenFn: async () => (sitzung ? { sitzung } : { sitzung: null }),
+      sitzungBeendenFn: async () => {},
+      merkmalAusFn: () => "merkmal-test",
+      betreiberPflichtFn: () => true,
+      faktorPruefFn: async () => ({ aktiv: true }),
+      bremseFn: async () => ({ frei: true, wartet: 0 }),
+      herkunftFn: (req) => req.headers.get("origin") === `http://${WIRT}`,
+      protokollFn: async (...eintrag) => { protokolle.push(eintrag); },
+      ...extra.deps,
+    },
+  };
+}
+
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.parse(FEST_ISO));
+  wurzel = await mkdtemp(path.join(tmpdir(), "centric-wr07-"));
+  process.env.CENTRIC_DATEN = wurzel;
+  process.env.CENTRIC_ABLAGE = "dateien";
+  process.env.CENTRIC_PFEFFER = SYNTH_SECRET;
+
+  const { getStore } = await import("../server/lib/ablage.mjs");
+  store = getStore({ name: "centric", consistency: "strong" });
+  B = await import("../server/lib/bestand.mjs");
+
+  const mkBetrieb = (id) => ({
+    id,
+    name: `Betrieb ${id}`,
+    einheiten: [{ id: "e1" }],
+    dienstarten: [{ id: "F", kurz: "F", name: "Früh", start: "06:00", ende: "14:00" }],
+    personen: [{ id: "p1", vorname: "Test", nachname: "Person", rolle: "leitung", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] }],
+    abweichungen: {},
+    abwesenheiten: [],
+    nachrichten: [],
+    notrufe: [],
+    anfragen: [],
+    einstellungen: {},
+  });
+  await B.bestandSchreiben(store, "qa-a", { version: 9, mandanten: [mkBetrieb("m-qa-a")] }, { durch: "Test" });
+  await B.bestandSchreiben(store, "qa-b", { version: 9, mandanten: [mkBetrieb("m-qa-b")] }, { durch: "Test" });
+}, 30000);
+
+afterAll(async () => {
+  vi.useRealTimers();
+  if (wurzel) await rm(wurzel, { recursive: true, force: true });
+});
+
+describe("WR-07 / W-R22 — Abrechnungs-API Sicherheit & Fail-Closed", () => {
+  it("exportiert alle 12 Routen, Sperrkonstante, config und hält alle Live-Schalter hart geschlossen", () => {
+    expect(ABRECHNUNG_SPERRE).toBe("@abrechnung");
+    expect(AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN).toBe(false);
+    expect(AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN).toBe(false);
+    expect(AUTO_MAHNUNG_LIVE_FREIGEGEBEN).toBe(false);
+    expect(LIVE_ZAHLUNG_FREIGEGEBEN).toBe(false);
+    expect(BUCHUNG_AKTIV).toBe(false);
+    expect(SEPA_AUTO_EINZUG_ERLAUBT).toBe(false);
+    expect(SELBSTBUCHUNG_FREIGEGEBEN).toBe(false);
+    expect(ABRECHNUNG_PFADE).toEqual([
+      "/api/abrechnung/uebersicht",
+      "/api/abrechnung/kunden",
+      "/api/abrechnung/vertraege",
+      "/api/abrechnung/angebote",
+      "/api/abrechnung/rechnungen",
+      "/api/abrechnung/rechnungslauf",
+      "/api/abrechnung/dokumente",
+      "/api/abrechnung/mahnwesen",
+      "/api/abrechnung/korrekturen",
+      "/api/abrechnung/ausnahmen",
+      "/api/abrechnung/excel-import",
+      "/api/abrechnung/export",
+    ]);
+    expect(config).toEqual({ path: [...ABRECHNUNG_PFADE], lesegrenze: true });
+  });
+
+  it("weist unbekannte Pfade (404), falsche Methoden (405), fehlende Anmeldung (401) und fremde Rollen/Sonderflag-Sitzungen (403) ab", async () => {
+    const { deps } = basisDeps();
+    const h = erzeugeAbrechnungHandler(deps);
+
+    expect((await h(baueReq("/api/abrechnung/unbekannt"))).status).toBe(404);
+    expect((await h(baueReq("/api/abrechnung/uebersicht", { methode: "POST", body: {} }))).status).toBe(405);
+    expect((await h(baueReq("/api/abrechnung/excel-import", { methode: "GET" }))).status).toBe(405);
+
+    const hUnauth = erzeugeAbrechnungHandler(basisDeps({ sitzung: null }).deps);
+    expect((await hUnauth(baueReq("/api/abrechnung/uebersicht"))).status).toBe(401);
+
+    const verboten = [
+      { rolle: "leitung", konto: "k-lt", zweifaktor: true },
+      { rolle: "planer", konto: "k-pl", zweifaktor: true },
+      { rolle: "kunde", konto: "k-ku", zweifaktor: true },
+      { rolle: "betreiber", konto: "k-demo", zweifaktor: true, demo: true },
+      { rolle: "betreiber", konto: "k-sup", zweifaktor: true, support: true },
+      { rolle: "betreiber", konto: "k-sic", zweifaktor: true, nurSicherung: true },
+      { rolle: "betreiber", konto: "k-int", zweifaktor: true, intelligence: true },
+      { rolle: "betreiber", konto: "k-plh", zweifaktor: true, platzhalter: true },
+    ];
+    for (const s of verboten) {
+      const hs = erzeugeAbrechnungHandler(basisDeps({ sitzung: s }).deps);
+      const rGet = await hs(baueReq("/api/abrechnung/uebersicht"));
+      const rPost = await hs(baueReq("/api/abrechnung/rechnungen", { methode: "POST", body: { aktion: "entwurf" } }));
+      expect(rGet.status, JSON.stringify(s)).toBe(403);
+      expect(rPost.status, JSON.stringify(s)).toBe(403);
+    }
+  });
+
+  it("erzwingt Betreiber-2FA-Sitzung (401) und frischen 2FA-Faktor auf jeder POST-Route (403)", async () => {
+    let beendet = 0;
+    const hOhneSitzung2fa = erzeugeAbrechnungHandler(basisDeps({
+      sitzung: { rolle: "betreiber", konto: "k-b", zweifaktor: false },
+      deps: { sitzungBeendenFn: async () => { beendet += 1; } },
+    }).deps);
+    const r401 = await hOhneSitzung2fa(baueReq("/api/abrechnung/uebersicht"));
+    expect(r401.status).toBe(401);
+    expect((await r401.json()).code).toBe("ZWEIFAKTOR_PFLICHT");
+    expect(beendet).toBe(1);
+
+    const hOhneFrisch2fa = erzeugeAbrechnungHandler(basisDeps({
+      deps: {
+        faktorPruefFn: async () => ({ aktiv: false }),
+        vertragFn: async () => ({ ok: true, daten: { erstellt: true } }),
+      },
+    }).deps);
+    const r403 = await hOhneFrisch2fa(baueReq("/api/abrechnung/vertraege", {
+      methode: "POST",
+      body: { aktion: "anlegen" },
+    }));
+    expect(r403.status).toBe(403);
+    expect((await r403.json()).code).toBe("ZWEIFAKTOR_EINRICHTEN");
+  });
+
+  it("erzwingt CSRF-Schutz, Rate-Limit, Content-Type, Byte-Grenze, JSON-Tiefe und Prototyp-Pollution-Schutz", async () => {
+    const h = erzeugeAbrechnungHandler(basisDeps().deps);
+
+    expect((await h(baueReq("/api/abrechnung/kunden", { methode: "POST", origin: "https://fremd.example", body: {} }))).status).toBe(403);
+    expect((await h(baueReq("/api/abrechnung/kunden", { methode: "POST", contentType: "text/plain", rohText: "{}" }))).status).toBe(415);
+    expect((await h(baueReq("/api/abrechnung/kunden", { methode: "POST", rohText: "{kaputt" }))).status).toBe(400);
+    expect((await h(baueReq("/api/abrechnung/kunden", { methode: "POST", rohText: "[]" }))).status).toBe(400);
+    expect((await h(baueReq("/api/abrechnung/kunden", { methode: "POST", rohText: `{"a":"${"x".repeat(JSON_MAX_BYTES)}"}` }))).status).toBe(413);
+    expect((await h(baueReq("/api/abrechnung/kunden", { methode: "POST", rohText: `${"{\"a\":".repeat(70)}1${"}".repeat(70)}` }))).status).toBe(400);
+    expect((await h(baueReq("/api/abrechnung/kunden", { methode: "POST", rohText: '{"__proto__":{"admin":true}}' }))).status).toBe(400);
+    expect((await h(baueReq("/api/abrechnung/kunden", { methode: "POST", rohText: '{"nested":{"constructor":{"x":1}}}' }))).status).toBe(400);
+
+    const hLimit = erzeugeAbrechnungHandler(basisDeps({
+      deps: { bremseFn: async () => ({ frei: false, wartet: 45 }) },
+    }).deps);
+    const r429 = await hLimit(baueReq("/api/abrechnung/uebersicht"));
+    expect(r429.status).toBe(429);
+  });
+
+  it("isoliert qaBetreiberRaum beim Lesen und sperrt Schreibzugriffe strikt mit 403 QA_RAUM_SCHREIBGESPERRT", async () => {
+    const vorherQa = process.env.CENTRIC_QA_MODUS;
+    process.env.CENTRIC_QA_MODUS = "1";
+    try {
+      const hQa = erzeugeAbrechnungHandler(basisDeps({
+        sitzung: { rolle: "betreiber", konto: "k-qa", zweifaktor: true, bestand: "qa-a" },
+        deps: {
+          rechnungenLesenFn: async () => ({
+            ok: true,
+            daten: {
+              eintraege: [
+                { id: "r-a", mandantId: "m-qa-a", raum: "qa-a", betragEuro: 100 },
+                { id: "r-b", mandantId: "m-qa-b", raum: "qa-b", betragEuro: 999 },
+              ],
+            },
+          }),
+          rechnungFn: async () => ({ ok: true, daten: { geschrieben: true } }),
+          vertragFn: async () => ({ ok: true, daten: { mandantId: "m-qa-b", raum: "qa-b" } }),
+        },
+      }).deps);
+
+      const rGet = await hQa(baueReq("/api/abrechnung/rechnungen"));
+      expect(rGet.status).toBe(200);
+      const jGet = await rGet.json();
+      expect(jGet.daten.eintraege).toEqual([{ id: "r-a", mandantId: "m-qa-a", raum: "qa-a", betragEuro: 100 }]);
+
+      const rFremdObj = await hQa(baueReq("/api/abrechnung/vertraege"));
+      expect(rFremdObj.status).toBe(403);
+
+      const rPost = await hQa(baueReq("/api/abrechnung/rechnungen", {
+        methode: "POST",
+        body: { aktion: "entwurf" },
+      }));
+      expect(rPost.status).toBe(403);
+      expect((await rPost.json()).code).toBe("QA_RAUM_SCHREIBGESPERRT");
+    } finally {
+      if (vorherQa === undefined) delete process.env.CENTRIC_QA_MODUS;
+      else process.env.CENTRIC_QA_MODUS = vorherQa;
+    }
+  });
+
+  it("weist alle Live-Modi, Außenwirkungs-Flags und Excel-Import ohne Vorschau mit 403 LIVE_GESPERRT ab", async () => {
+    let aufgerufen = 0;
+    const zaehlen = async () => { aufgerufen += 1; return { ok: true }; };
+    const h = erzeugeAbrechnungHandler(basisDeps({
+      deps: {
+        laufFn: zaehlen,
+        dokumentFn: zaehlen,
+        mahnFn: zaehlen,
+        rechnungFn: zaehlen,
+        excelVorschauFn: zaehlen,
+        excelUebernehmenFn: zaehlen,
+      },
+    }).deps);
+
+    const sperrFaelle = [
+      ["/api/abrechnung/rechnungslauf", { modus: "produktiv" }],
+      ["/api/abrechnung/rechnungslauf", { modus: "  LIVE  " }],
+      ["/api/abrechnung/rechnungslauf", { aktion: "auto_lauf" }],
+      ["/api/abrechnung/dokumente", { aktion: "versenden" }],
+      ["/api/abrechnung/dokumente", { emailSenden: true }],
+      ["/api/abrechnung/mahnwesen", { aktion: "mahnung_versenden" }],
+      ["/api/abrechnung/mahnwesen", { autoMahnung: true }],
+      ["/api/abrechnung/rechnungen", { liveEinzug: true }],
+      ["/api/abrechnung/excel-import", { aktion: "uebernehmen" }],
+      ["/api/abrechnung/excel-import", { aktion: "uebernehmen", vorschauId: "vor-1", vorschauBestaetigt: false }],
+    ];
+    for (const [pfad, body] of sperrFaelle) {
+      const r = await h(baueReq(pfad, { methode: "POST", body }));
+      expect(r.status, `${pfad} ${JSON.stringify(body)}`).toBe(403);
+      expect((await r.json()).code).toBe("LIVE_GESPERRT");
+    }
+    const rGetLive = await h(baueReq("/api/abrechnung/rechnungslauf?modus=Produktiv"));
+    expect(rGetLive.status).toBe(403);
+    expect((await rGetLive.json()).code).toBe("LIVE_GESPERRT");
+    expect(aufgerufen).toBe(0);
+  });
+
+  it("antwortet ohne injizierte Fachmodule fail-closed mit 503 MODUL_NICHT_VERBUNDEN", async () => {
+    const { deps } = basisDeps();
+    for (const pfad of ABRECHNUNG_PFADE) {
+      if (pfad === "/api/abrechnung/excel-import") {
+        const r = await abrechnungBehandeln(baueReq(pfad, { methode: "POST", body: { aktion: "vorschau" } }), deps);
+        expect(r.status, pfad).toBe(503);
+        expect((await r.json()).code).toBe("MODUL_NICHT_VERBUNDEN");
+      } else {
+        const r = await abrechnungBehandeln(baueReq(pfad), deps);
+        expect(r.status, pfad).toBe(503);
+        expect((await r.json()).code).toBe("MODUL_NICHT_VERBUNDEN");
+      }
+    }
+  });
+
+  it("läuft mit gemockten Fachmodulen sauber durch, maskiert IBANs und entfernt Secrets aus Eingabe/Antwort/Audit", async () => {
+    let empfangeneEingabe = null;
+    const { deps, protokolle } = basisDeps({
+      deps: {
+        kpiFn: async () => ({ ok: true, daten: { offenAnzahl: 2, hinweis: `Konto ${SYNTH_IBAN}` } }),
+        vertragFn: async (ctx) => {
+          empfangeneEingabe = ctx.daten;
+          return {
+            ok: true,
+            status: 201,
+            daten: {
+              id: "vt-1",
+              iban: SYNTH_IBAN,
+              apiKey: SYNTH_SECRET,
+              beschreibung: `Lastschrift ${SYNTH_IBAN}`,
+            },
+          };
+        },
+        excelUebernehmenFn: async () => ({ ok: true, daten: { uebernommen: 3 } }),
+      },
+    });
+    const h = erzeugeAbrechnungHandler(deps);
+
+    const rKpi = await h(baueReq("/api/abrechnung/uebersicht"));
+    expect(rKpi.status).toBe(200);
+    const tKpi = await rKpi.text();
+    expect(tKpi).not.toContain(SYNTH_IBAN);
+    expect(JSON.parse(tKpi).daten.hinweis).toContain("DE**...3000");
+
+    const rVt = await h(baueReq("/api/abrechnung/vertraege", {
+      methode: "POST",
+      body: {
+        aktion: "entwurf",
+        modus: "vorschau",
+        zweifaktorCode: "123456",
+        secret: SYNTH_SECRET,
+        kunde: "Muster GmbH",
+      },
+    }));
+    expect(rVt.status).toBe(201);
+    const tVt = await rVt.text();
+    expect(tVt).not.toContain(SYNTH_IBAN);
+    expect(tVt).not.toContain(SYNTH_SECRET);
+    const jVt = JSON.parse(tVt);
+    expect(jVt.daten.iban).toBe("DE**...3000");
+    expect(jVt.daten.apiKey).toBe("[ENTFERNT]");
+    expect(empfangeneEingabe).not.toHaveProperty("zweifaktorCode");
+    expect(empfangeneEingabe).not.toHaveProperty("secret");
+    expect(JSON.stringify(protokolle)).not.toContain(SYNTH_IBAN);
+    expect(JSON.stringify(protokolle)).not.toContain(SYNTH_SECRET);
+
+    const rImp = await h(baueReq("/api/abrechnung/excel-import", {
+      methode: "POST",
+      body: { aktion: "uebernehmen", vorschauId: "vor-abc-1", vorschauBestaetigt: true },
+    }));
+    expect(rImp.status).toBe(200);
+    expect((await rImp.json()).daten).toEqual({ uebernommen: 3 });
+
+    const hThrow = erzeugeAbrechnungHandler(basisDeps({
+      deps: { kpiFn: async () => { throw new Error("internes-geheimnis-leakt-nie"); } },
+    }).deps);
+    const r500 = await hThrow(baueReq("/api/abrechnung/uebersicht"));
+    expect(r500.status).toBe(500);
+    expect(await r500.text()).not.toContain("internes-geheimnis-leakt-nie");
+  });
+});
