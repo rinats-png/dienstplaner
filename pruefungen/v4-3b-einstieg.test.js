@@ -1344,12 +1344,25 @@ const ohneSurgeW85 = (datei, t) => {
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabellen zurückgesetzt. Der Hinweis der Rollenwahl
  *  (anmeldung.jsx, vorher "0 8px 8px 0") trägt die Stufe in den zwei Langformen der rechten Ecken: Die Kurzform
  *  "0 var(…) var(…) 0" begänne nicht mit var( und zählte im Inventar weiter als Literal (RE_FORM_LITERAL). */
+const B09_MAILBEST_NEU =
+  '    const t = setTimeout(() => {\n'
+  + '      Promise.resolve(SP.mailBestaetigungStand())\n'
+  + '        .then((s) => { if (aktiv) setStand(s); })\n'
+  + '        .catch(() => { /* Netzwerk-/Lesefehler ignorieren; keine unbehandelte Ablehnung. */ });\n'
+  + '    }, 800);';
+const B09_MAILBEST_ALT = '    const t = setTimeout(() => { SP.mailBestaetigungStand().then((s) => { if (aktiv) setStand(s); }); }, 800);';
+const ohneB09MailBestaetigung = (datei, t) => {
+  if (datei !== "src/ansichten/mailbestaetigung.jsx") return t;
+  if (t.split(B09_MAILBEST_NEU).length !== 2) throw new Error("W-B09-Nachtrag in mailbestaetigung.jsx nicht genau einmal");
+  return t.replace(B09_MAILBEST_NEU, () => B09_MAILBEST_ALT);
+};
+
 const RE_STUFE = /borderTopRightRadius: "var\(--v4-r-([a-z]+)\)", borderBottomRightRadius: "var\(--v4-r-([a-z]+)\)"|borderRadius: "([^"]*var\(--v4-r-[a-z]+\)[^"]*)"/g;
 function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
   if (datei === MARKE) return { text: lies(datei), ersetzt: 0 };
-  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, ohneWCrystalB(datei, ohneVisFix1(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneWOp53Wp40A11y(datei, ohneP29W10Dialogfokus(datei, ohneSurgeW25(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, ohneProd18(datei, lies(datei))))))))))))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, ohneWCrystalB(datei, ohneVisFix1(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneWOp53Wp40A11y(datei, ohneP29W10Dialogfokus(datei, ohneSurgeW25(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, ohneProd18(datei, ohneB09MailBestaetigung(datei, lies(datei)))))))))))))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
@@ -1430,7 +1443,7 @@ describe("V4-3b Einstieg: Messung", () => {
     for (const [datei, stellen] of Object.entries(EINSTIEG_ZUORDNUNG)) {
       expect(dateien, datei).toContain(datei);
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);
-      expect(stufenIn(ohneWCrystalB(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, ohneProd18(datei, lies(datei)))))), datei).toEqual(stellen.map((s) => s.stufe));
+      expect(stufenIn(ohneWCrystalB(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, ohneProd18(datei, ohneB09MailBestaetigung(datei, lies(datei))))))), datei).toEqual(stellen.map((s) => s.stufe));
     }
     expect(Object.values(EINSTIEG_ZUORDNUNG).flat()).toHaveLength(37);
     /* Dateien ohne Tabelle tragen keine Radiusstufe. W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): konto.jsx hat keine Basis

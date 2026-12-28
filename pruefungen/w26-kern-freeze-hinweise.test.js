@@ -23,6 +23,7 @@
           8-spaltige DATEV-CSV-Format zu verändern.
    ========================================================================== */
 import { describe, it, expect, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -41,7 +42,7 @@ vi.mock("react", async (orig) => {
 });
 
 import { BranchenModule, GrenzeEinstellung, AuswahlGrenzeEinstellung } from "../src/module/kern.jsx";
-import { BRANCHENMODULE, branchenmoduleZusammen } from "../server/lib/branchenmodule.mjs";
+import { BRANCHENMODULE, AUSGLEICHS_RECHTSGRUNDLAGEN, branchenmoduleZusammen } from "../server/lib/branchenmodule.mjs";
 import { istEinfrieren, datevAusFreeze, datevHinweise } from "../server/lib/isteinfrieren.mjs";
 import { istStunden } from "../server/lib/engine/plan.mjs";
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
@@ -316,5 +317,94 @@ describe("B — Schema-3-Freeze, eingefrorener kontoModus & nicht-blockierende d
       expect(h.bereitschaftKontoOhneGrundlage).toBeUndefined();
       expect(h.bereitschaftUngeklaert).toBeUndefined();
     });
+  });
+});
+
+describe("PB-36-06 — GrenzeEinstellung Rechtsgrundlage-Auswahl für ausgleichsKalendermonate", () => {
+  function rendereGrenze(m, k, setze, alterStand) {
+    const e = m.einstellungen.branchenmodule.bereitschaftsdienst;
+    hook.aktiv = true;
+    hook.zustand = alterStand;
+    try {
+      const baum = GrenzeEinstellung({
+        m, mod: BEREIT_MOD, k, schema: BEREIT_MOD.parameter[k],
+        e, liste: BRANCHENMODULE, darfAendern: true, setze,
+      });
+      return { baum, zustand: hook.zustand };
+    } finally {
+      hook.aktiv = false;
+    }
+  }
+
+  it("zeigt exakt alle Backend-Enumwerte für ausgleichsKalendermonate und nicht für ausgleichsWochen", () => {
+    const m = betrieb({ grenze: 48 });
+    const htmlKm = renderToStaticMarkup(h(GrenzeEinstellung, {
+      m, mod: BEREIT_MOD, k: "ausgleichsKalendermonate", schema: BEREIT_MOD.parameter.ausgleichsKalendermonate,
+      e: m.einstellungen.branchenmodule.bereitschaftsdienst, liste: BRANCHENMODULE, darfAendern: true, setze: () => {},
+    }));
+    expect(htmlKm).toContain('id="grenze-bereitschaftsdienst-ausgleichsKalendermonate-rechtsgrundlage"');
+    for (const rg of AUSGLEICHS_RECHTSGRUNDLAGEN) expect(htmlKm).toContain(`value="${rg}"`);
+
+    const htmlW = renderToStaticMarkup(h(GrenzeEinstellung, {
+      m, mod: BEREIT_MOD, k: "ausgleichsWochen", schema: BEREIT_MOD.parameter.ausgleichsWochen,
+      e: m.einstellungen.branchenmodule.bereitschaftsdienst, liste: BRANCHENMODULE, darfAendern: true, setze: () => {},
+    }));
+    expect(htmlW).not.toContain("rechtsgrundlage");
+  });
+
+  it("abs5 kappt UI-Obergrenze auf 6 und sperrt Speichern bei 7; abs8 erlaubt 12 und speichert den Enum-Wert", () => {
+    const m = betrieb({ grenze: 48 });
+    const basisStand = {
+      wert: "7", art: "tarifvertrag", bezeichnung: "TV Klinik", fundstelle: "§ 7 ArbZG",
+      gueltigVon: "2026-01-01", gueltigBis: "", rechtsgrundlage: "abs5",
+      _quelle: JSON.stringify(["bereitschaftsdienst", "ausgleichsKalendermonate", null, null]),
+    };
+    const { baum: baum7 } = rendereGrenze(m, "ausgleichsKalendermonate", () => {}, basisStand);
+    const knoten7 = sammle(baum7);
+    const alert7 = knoten7.find((x) => x.type === "p" && x.props.role === "alert");
+    expect(String(alert7 && alert7.props.children)).toMatch(/Abs\. 5|höchstens 6/);
+    const speichern7 = knoten7.find((x) => x.type === "button" && x.props.children === "Grenze speichern");
+    expect(speichern7.props.disabled).toBe(true);
+    const label7 = knoten7.find((x) => x.type === "label" && Array.isArray(x.props.children) && x.props.children.some((c) => String(c).includes("höchstens 6")));
+    expect(label7).toBeDefined();
+
+    let gesendet = null;
+    const { baum: baum12 } = rendereGrenze(m, "ausgleichsKalendermonate", (_id, w) => { gesendet = w; }, {
+      ...basisStand, wert: "12", rechtsgrundlage: "abs8",
+    });
+    const speichern12 = sammle(baum12).find((x) => x.type === "button" && x.props.children === "Grenze speichern");
+    expect(speichern12.props.disabled).toBe(false);
+    speichern12.props.onClick();
+    expect(gesendet.grundlagen.ausgleichsKalendermonate.rechtsgrundlage).toBe("abs8");
+
+    const mSaved = { ...m, einstellungen: { ...m.einstellungen, branchenmodule: { ...m.einstellungen.branchenmodule, bereitschaftsdienst: gesendet } } };
+    const htmlSaved = renderToStaticMarkup(h(GrenzeEinstellung, {
+      m: mSaved, mod: BEREIT_MOD, k: "ausgleichsKalendermonate", schema: BEREIT_MOD.parameter.ausgleichsKalendermonate,
+      e: gesendet, liste: BRANCHENMODULE, darfAendern: true, setze: () => {},
+    }));
+    expect(htmlSaved).toContain("§ 7 Abs. 8 ArbZG");
+  });
+
+  it("lässt rechtsgrundlage bei leerer Auswahl weg (kein ungültiger Leerstring im Serverbestand)", () => {
+    const m = betrieb({ grenze: 48 });
+    let gesendet = null;
+    const { baum } = rendereGrenze(m, "ausgleichsKalendermonate", (_id, w) => { gesendet = w; }, {
+      wert: "6", art: "tarifvertrag", bezeichnung: "TV Klinik", fundstelle: "§ 7 Abs. 5 ArbZG",
+      gueltigVon: "2026-01-01", gueltigBis: "", rechtsgrundlage: "",
+      _quelle: JSON.stringify(["bereitschaftsdienst", "ausgleichsKalendermonate", null, null]),
+    });
+    const speichern = sammle(baum).find((x) => x.type === "button" && x.props.children === "Grenze speichern");
+    expect(speichern.props.disabled).toBe(false);
+    speichern.props.onClick();
+    expect(gesendet.grundlagen.ausgleichsKalendermonate).not.toHaveProperty("rechtsgrundlage");
+    const neuM = { ...m, einstellungen: { ...m.einstellungen, branchenmodule: { ...m.einstellungen.branchenmodule, bereitschaftsdienst: gesendet } } };
+    expect(branchenmoduleZusammen(m, neuM, { rolle: "leitung", person: "l1" }, true).grund).toBeUndefined();
+  });
+
+  it("Kommentar in bereitschaft-pflege.js entspricht dem umgesetzten Stand (R3/R4 im Server)", () => {
+    const src = readFileSync(new URL("../src/module/bereitschaft-pflege.js", import.meta.url), "utf8");
+    expect(src).not.toContain("Offen (fachlich, nicht Teil dieser Maske): Opt-out (R3), Ruhezeit (R4).");
+    expect(src).toContain("pruefeBereitschaftOptOut");
+    expect(src).toContain("ruhezeitNachEinsatzStunden");
   });
 });

@@ -445,6 +445,163 @@ describe("P29-W10 A11y-Dialoge: Fokusfalle, Escape, inert & ARIA", () => {
     expect(u.dokument.activeElement).toBe(u.ausloeser);
   });
 
+  it("V4Dialog: überspringt versteckte, gesperrte und Zero-Rect-Elemente; Rückfallfokus beim Öffnen & Schließen (ersatzFokus)", () => {
+    const mk = (tag, {
+      hidden = false, inert = false, disabled = false, attrs = {},
+      display = "block", visibility = "visible", checkVis = true,
+      rect = { width: 80, height: 32 }, rects = null, focusFn = null,
+    } = {}) => {
+      const k = knotenNeu(tag, { inert, attrs, focusFn: focusFn || ((el) => { u.dokument.activeElement = el; }) });
+      k.hidden = hidden;
+      k.disabled = disabled;
+      k.style = { display, visibility };
+      k.checkVisibility = () => checkVis;
+      k.getBoundingClientRect = () => rect;
+      k.getClientRects = () => (rects !== null ? rects : (rect.width > 0 || rect.height > 0 ? [rect] : []));
+      k.closest = (sel) => {
+        let cur = k;
+        while (cur) {
+          if (sel.includes("fieldset[disabled]") && cur.tagName === "FIELDSET" && cur.disabled) return cur;
+          if (sel.includes("[hidden]") && (cur.hidden || cur.hasAttribute("hidden"))) return cur;
+          if (sel.includes("[inert]") && (cur.inert || cur.hasAttribute("inert"))) return cur;
+          if (sel.includes('aria-hidden="true"') && cur.getAttribute("aria-hidden") === "true") return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      };
+      return k;
+    };
+
+    vi.stubGlobal("getComputedStyle", (el) => ({ display: el.style?.display || "block", visibility: el.style?.visibility || "visible" }));
+
+    const hiddenBtn = mk("button", { hidden: true });
+    const inertBtn = mk("button", { inert: true });
+    const disabledBtn = mk("button", { disabled: true });
+    const ariaHiddenBtn = mk("button", { attrs: { "aria-hidden": "true" } });
+    const displayNoneBtn = mk("button", { display: "none" });
+    const visHiddenBtn = mk("button", { visibility: "hidden" });
+    const checkVisFalseBtn = mk("button", { checkVis: false });
+    const zeroRectBtn = mk("button", { rect: { width: 0, height: 0 }, rects: [{ width: 0, height: 0 }] });
+    const emptyRectsBtn = mk("button", { rect: { width: 10, height: 10 }, rects: [] });
+    const verstecktEltern = mk("div", { display: "none" });
+    const kindImVersteckten = mk("button");
+    verstecktEltern.append(kindImVersteckten);
+
+    const fs = mk("fieldset", { disabled: true });
+    const legend1 = mk("legend");
+    const legendBtn = mk("button");
+    const legend2 = mk("legend");
+    const legend2Btn = mk("button");
+    const fsBtn = mk("button");
+    legend1.append(legendBtn);
+    legend2.append(legend2Btn);
+    fs.append(legend1, legend2, fsBtn);
+
+    const refusedBtn = mk("button", { focusFn: () => { /* Fokus abgelehnt */ } });
+    const sichtbar1 = legendBtn;
+    const sichtbar2 = mk("button");
+    const alle = [
+      hiddenBtn, inertBtn, disabledBtn, ariaHiddenBtn, displayNoneBtn, visHiddenBtn,
+      checkVisFalseBtn, zeroRectBtn, emptyRectsBtn, kindImVersteckten, fsBtn, legend2Btn,
+      sichtbar1, sichtbar2,
+    ];
+    u.dialog.append(verstecktEltern, fs, hiddenBtn, inertBtn, disabledBtn, ariaHiddenBtn,
+      displayNoneBtn, visHiddenBtn, checkVisFalseBtn, zeroRectBtn, emptyRectsBtn, refusedBtn, sichtbar2);
+    u.dialog.querySelectorAll = () => alle;
+    u.dialog.contains = (x) => x === u.dialog || alle.includes(x) || x === refusedBtn;
+    u.dialog.focus = () => { u.dokument.activeElement = u.dialog; };
+
+    // 1. Initialfokus überspringt ungültige Ziele -> landet auf erstem wirklich fokussierbarem Element (legendBtn)
+    const baum = V4Dialog({ titel: "Probe", onSchliessen: vi.fn(), children: null });
+    baum.props.children.props.ref.current = u.dialog;
+    let raeumer = haken.effekte.map((f) => f());
+    expect(u.dokument.activeElement).toBe(sichtbar1);
+
+    // Tab und Shift+Tab kreisen nur zwischen sichtbar1 (legendBtn) und sichtbar2
+    const t1 = taste("Tab");
+    u.dokument.activeElement = sichtbar2;
+    u.dokument.sende("keydown", t1);
+    expect(t1.preventDefault).toHaveBeenCalledTimes(1);
+    expect(u.dokument.activeElement).toBe(sichtbar1);
+
+    const st1 = taste("Tab", { shiftKey: true });
+    u.dokument.sende("keydown", st1);
+    expect(st1.preventDefault).toHaveBeenCalledTimes(1);
+    expect(u.dokument.activeElement).toBe(sichtbar2);
+
+    // Schließen bei ersetztem Auslöser -> ersatzFokus fokussiert neues Element an derselben Stelle
+    const ersatzKnopf = knotenNeu("button", { focusFn: (el) => { u.dokument.activeElement = el; } });
+    u.ausloeser.isConnected = false;
+    u.main.children[0] = ersatzKnopf;
+    raeumer.forEach((f) => f && f());
+    expect(u.main.inert).toBe(false);
+    expect(u.dokument.activeElement).toBe(ersatzKnopf);
+
+    // 2. Kein fokussierbares Element (nur versteckt/gesperrt/zero-rect/abgelehnt) -> Rückfall auf Dialog-Rahmen beim Öffnen,
+    // und ersatzFokus auf das nächste offene Blatt beim Schließen wenn kein Auslöser vorhanden ist (document.body).
+    haken.effekte.length = 0;
+    const anderesBlatt = knotenNeu("div", {
+      attrs: { "aria-modal": "true", tabindex: "-1" },
+      focusFn: (el) => { u.dokument.activeElement = el; },
+    });
+    u.dokument.activeElement = u.dokument.body;
+    u.dokument.querySelectorAll = (sel) => (sel.includes('aria-modal="true"') ? [anderesBlatt, u.dialog] : []);
+    u.dialog.querySelectorAll = () => [hiddenBtn, inertBtn, disabledBtn, ariaHiddenBtn, displayNoneBtn, visHiddenBtn, zeroRectBtn, emptyRectsBtn];
+    const baumLeer = V4Dialog({ titel: "Leer", onSchliessen: vi.fn(), children: null });
+    baumLeer.props.children.props.ref.current = u.dialog;
+    raeumer = haken.effekte.map((f) => f());
+    expect(u.dokument.activeElement).toBe(u.dialog);
+
+    const tLeer = taste("Tab");
+    u.dokument.sende("keydown", tLeer);
+    expect(tLeer.preventDefault).toHaveBeenCalledTimes(1);
+    expect(u.dokument.activeElement).toBe(u.dialog);
+
+    raeumer.forEach((f) => f && f());
+    expect(u.dokument.activeElement).toBe(anderesBlatt);
+
+    // 3. Lehnt das erste Ziel den Fokus ab, landet der Initialfokus auf dem nächsten gültigen Ziel (bzw. dem Dialog-Rahmen)
+    // und die Tab-/Shift+Tab-Falle umbricht sauber über abgelehnte Randziele.
+    haken.effekte.length = 0;
+    u.dokument.activeElement = u.dokument.body;
+    u.dialog.querySelectorAll = () => [refusedBtn, sichtbar1, sichtbar2];
+    const baumFallback = V4Dialog({ titel: "Fallback", onSchliessen: vi.fn(), children: null });
+    baumFallback.props.children.props.ref.current = u.dialog;
+    raeumer = haken.effekte.map((f) => f());
+    expect(u.dokument.activeElement).toBe(sichtbar1);
+    const stWrapRefused = taste("Tab", { shiftKey: true });
+    u.dokument.sende("keydown", stWrapRefused);
+    expect(stWrapRefused.preventDefault).toHaveBeenCalledTimes(1);
+    expect(u.dokument.activeElement).toBe(sichtbar2);
+    raeumer.forEach((f) => f && f());
+
+    haken.effekte.length = 0;
+    u.dokument.activeElement = u.dokument.body;
+    u.dialog.querySelectorAll = () => [sichtbar1, refusedBtn];
+    const baumEndeRefused = V4Dialog({ titel: "EndeRefused", onSchliessen: vi.fn(), children: null });
+    baumEndeRefused.props.children.props.ref.current = u.dialog;
+    raeumer = haken.effekte.map((f) => f());
+    expect(u.dokument.activeElement).toBe(sichtbar1);
+    const stProbeEnd = taste("Tab", { shiftKey: true });
+    u.dokument.sende("keydown", stProbeEnd);
+    expect(stProbeEnd.preventDefault).toHaveBeenCalledTimes(1);
+    expect(u.dokument.activeElement).toBe(sichtbar1);
+    const tWrapEnd = taste("Tab");
+    u.dokument.sende("keydown", tWrapEnd);
+    expect(tWrapEnd.preventDefault).toHaveBeenCalledTimes(1);
+    expect(u.dokument.activeElement).toBe(sichtbar1);
+    raeumer.forEach((f) => f && f());
+
+    haken.effekte.length = 0;
+    u.dokument.activeElement = u.dokument.body;
+    u.dialog.querySelectorAll = () => [refusedBtn];
+    const baumAlleAbgelehnt = V4Dialog({ titel: "AlleAbgelehnt", onSchliessen: vi.fn(), children: null });
+    baumAlleAbgelehnt.props.children.props.ref.current = u.dialog;
+    raeumer = haken.effekte.map((f) => f());
+    expect(u.dokument.activeElement).toBe(u.dialog);
+    raeumer.forEach((f) => f && f());
+  });
+
   it("RechtFenster: nutzt useDialogFokus (inert, Escape capture + stopPropagation, Tab-Falle, Rückgabe nach Freigabe)", () => {
     const html = renderToStaticMarkup(h(RechtFenster, { start: "impressum", onClose() {} }));
     expect(html).toContain('role="dialog"');

@@ -186,10 +186,10 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
                   aria-label={`Anlass des Zuschlags ${z.name}`}
                   onChange={(e) => akt.setzeZuschlag(z.id, "art", e.target.value)}>
                   {Object.entries(ZUSCHLAG_ANLASS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Sel>
-                <Inp type="number" value={typeof z.prozent === "number" && Number.isFinite(z.prozent) ? z.prozent : ""}
+                <Inp type="number" min={0} value={typeof z.prozent === "number" && Number.isFinite(z.prozent) ? z.prozent : ""}
                   placeholder={UNBESTIMMT_WERT_LABEL} disabled={!darf(sitz, "org.edit")} style={{ width: 96 }}
                   aria-label={`Zuschlag ${z.name} in Prozent`}
-                  onChange={(e) => { const roh = String(e.target.value).trim(); if (roh === "") akt.setzeZuschlag(z.id, "prozent", null); else if (Number.isFinite(Number(roh))) akt.setzeZuschlag(z.id, "prozent", Number(roh)); }} />
+                  onChange={(e) => { const roh = String(e.target.value).trim(); if (roh === "") akt.setzeZuschlag(z.id, "prozent", null); else if (Number.isFinite(Number(roh)) && Number(roh) >= 0) akt.setzeZuschlag(z.id, "prozent", Number(roh)); }} />
                 <span style={{ fontSize: 13, color: C.dimmer }}>%</span>
                 {darf(sitz, "org.edit") && <Btn size="sm" kind="danger" onClick={() => akt.loescheZuschlag(z.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>}
               </div>))}

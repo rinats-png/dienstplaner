@@ -29,6 +29,8 @@ export function EinsatzangeboteKarte({ sitz, akt }) {
   const m = sitz && sitz.mandant;
   const ich = sitz && sitz.person;
   const [status, setStatus] = useState("");
+  const [fehler, setFehler] = useState("");
+  const [laeuft, setLaeuft] = useState(null);
   if (!m || !ich) return null;
 
   const meineAngebote = (m.anfragen || []).filter(
@@ -37,6 +39,27 @@ export function EinsatzangeboteKarte({ sitz, akt }) {
   if (meineAngebote.length === 0) return null;
 
   const dienstartMap = Object.fromEntries((m.dienstarten || []).map((d) => [d.id, d]));
+
+  async function antworten(id, ja) {
+    if (!akt || typeof akt.beantworteEinsatz !== "function" || laeuft) return;
+    setLaeuft(id);
+    setFehler("");
+    setStatus("");
+    try {
+      const erg = await akt.beantworteEinsatz(id, ja);
+      if (erg === false || (erg && typeof erg === "object" && erg.ok === false)) {
+        setFehler((erg && (erg.text || erg.fehler)) || "Die Antwort konnte nicht gespeichert werden.");
+      } else if (erg === true || (erg && typeof erg === "object" && erg.ok === true)) {
+        setStatus((erg && erg.text) || (ja
+          ? "Zusage erfasst, du bist eingeteilt."
+          : "Angebot abgelehnt — die Anfrage wird bei Bedarf automatisch weitergeleitet."));
+      }
+    } catch (e) {
+      setFehler((e && e.message) || "Die Antwort konnte nicht gespeichert werden.");
+    } finally {
+      setLaeuft(null);
+    }
+  }
 
   return (
     <CrystalKarte className="p0-karte" aria-label="Meine Einsatzangebote">
@@ -53,6 +76,7 @@ export function EinsatzangeboteKarte({ sitz, akt }) {
       <ul className="p0-liste">
         {meineAngebote.map((a) => {
           const da = dienstartMap[a.dienstId];
+          const gesperrt = laeuft !== null;
           return (
             <li key={a.id} className="p0-einlass" style={{ display: "grid", gap: 10 }}>
               <div className="p0-zeile-text">
@@ -68,20 +92,16 @@ export function EinsatzangeboteKarte({ sitz, akt }) {
                 <Btn
                   kind="ok"
                   size="sm"
-                  onClick={() => {
-                    if (akt && akt.beantworteEinsatz) akt.beantworteEinsatz(a.id, true);
-                    setStatus("Zusage wird live gegen Ruhezeit und Planstatus geprüft …");
-                  }}
+                  disabled={gesperrt}
+                  onClick={() => antworten(a.id, true)}
                 >
                   Annehmen
                 </Btn>
                 <Btn
                   kind="quiet"
                   size="sm"
-                  onClick={() => {
-                    if (akt && akt.beantworteEinsatz) akt.beantworteEinsatz(a.id, false);
-                    setStatus("Angebot abgelehnt — die Anfrage wird bei Bedarf automatisch weitergeleitet.");
-                  }}
+                  disabled={gesperrt}
+                  onClick={() => antworten(a.id, false)}
                 >
                   Ablehnen
                 </Btn>
@@ -99,6 +119,7 @@ export function EinsatzangeboteKarte({ sitz, akt }) {
       </ul>
 
       {status && <p className="p0-hinweis" role="status" aria-live="polite">{status}</p>}
+      {fehler && <p className="p0-hinweis" role="alert" style={{ color: "var(--v4-danger)" }}>{fehler}</p>}
     </CrystalKarte>
   );
 }

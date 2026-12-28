@@ -175,9 +175,12 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
                             {abwArt(z.abw.art).label}</span>
                         </div>)}
                       {ueber && (
-                        <div style={{ position: "absolute", left: 0, width: `${((bis - 1440) / 1440) * 100}%`,
-                          top: 7, bottom: 7, borderRadius: "var(--v4-r-klein)", background: `${z.da.farbe}18`,
-                          borderLeft: `3px solid ${z.da.farbe}`, opacity: .65 }} />)}
+                        <div {...klickbar(() => oeffneTag(datum),
+                          `${fKurz(datum)}: ${z.da.name} ${z.da.start}–${z.da.ende}${zweiterZeiten(z.da)} (über Mitternacht)`)}
+                          title={`${z.da.name} ${z.da.start}–${z.da.ende}${zweiterZeiten(z.da)} (über Mitternacht)`}
+                          style={{ position: "absolute", left: 0, width: `${((bis - 1440) / 1440) * 100}%`,
+                            top: 7, bottom: 7, borderRadius: "var(--v4-r-klein)", cursor: "pointer",
+                            background: `${z.da.farbe}18`, borderLeft: `3px solid ${z.da.farbe}`, opacity: .65 }} />)}
                     </div>
                   </div>);
               })}
@@ -189,7 +192,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
       {modus !== "personen" && <Filterleiste suche={suche} setSuche={setSuche} platzhalter="Dienstart oder Person …"
         rechts={<>
           <label style={{ display: "flex", alignItems: "center", gap: 9, cursor: "pointer" }}>
-            <Schalter an={nurKnapp} onChange={() => setNurKnapp(!nurKnapp)} />
+            <Schalter an={nurKnapp} label="nur knappe Tage" onChange={() => setNurKnapp(!nurKnapp)} />
             <span style={{ fontSize: 13, color: C.dim }}>nur knappe Tage</span>
           </label>
           <Btn size="sm" kind="quiet" onClick={() => { setSuche(""); setNurKnapp(false); }}>Zurücksetzen</Btn>

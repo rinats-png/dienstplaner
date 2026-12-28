@@ -28,6 +28,7 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
   const darfVergeben = darf(sitz, "plan.edit.unit") || darf(sitz, "plan.edit.all");
   const [gewaehlt, setGewaehlt] = useState(null);
   const [neu, setNeu] = useState(null);
+  const [hinweis, setHinweis] = useState("");
 
   const alle = (m.ausschreibungen || []);
   const offen = alle.filter((a) => a.status === "offen" && a.datum >= heute())
@@ -255,7 +256,7 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
 
       {/* ------------------------ Ausschreiben -------------------------- */}
       {neu && (
-        <Sheet open onClose={() => setNeu(null)} titel="Schicht ausschreiben" width={520}>
+        <Sheet open onClose={() => { setHinweis(""); setNeu(null); }} titel="Schicht ausschreiben" width={520}>
           {(() => {
             const da = m.dienstarten.find((x) => x.id === neu.dienstId);
             const kand = ausschreibungKandidaten(m, { datum: neu.datum, dienstId: neu.dienstId });
@@ -285,13 +286,13 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
 
                 <Field label="Hinweis (freiwillig)"
                   hint="Ein Satz, warum die Schicht offen ist. Das erhöht die Bereitschaft spürbar.">
-                  <Inp id="as-hinweis" placeholder="z. B. Krankmeldung, kurzfristig" /></Field>
+                  <Inp value={hinweis} onChange={(e) => setHinweis(e.target.value)} placeholder="z. B. Krankmeldung, kurzfristig" /></Field>
 
                 <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-                  <Btn kind="quiet" onClick={() => setNeu(null)}>Abbrechen</Btn>
+                  <Btn kind="quiet" onClick={() => { setHinweis(""); setNeu(null); }}>Abbrechen</Btn>
                   <Btn kind="primary" disabled={moeglich === 0} onClick={() => {
-                    const el = document.getElementById("as-hinweis");
-                    akt.schreibeAus(neu.datum, neu.dienstId, el ? el.value : "");
+                    akt.schreibeAus(neu.datum, neu.dienstId, hinweis);
+                    setHinweis("");
                     setNeu(null);
                   }}>Ausschreiben</Btn>
                 </div>

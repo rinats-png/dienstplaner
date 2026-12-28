@@ -55,7 +55,7 @@ export function Selbstplanung({ sitz, akt, gehZu }) {
             aus selbstplanFortschritt/selbstplanLage, keine eigene Rechnung. */}
         {r && f && <SelbstplanRunde m={m} r={r} f={f} darfFuehren={darfFuehren} akt={akt} />}
 
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(240px,300px) minmax(0,1fr)",
+        <div className="zweispaltig" style={{ display: "grid", gridTemplateColumns: "minmax(240px,300px) minmax(0,1fr)",
           gap: 24, alignItems: "start" }}>
 
           {/* ------------------- Liste der Runden ------------------- */}

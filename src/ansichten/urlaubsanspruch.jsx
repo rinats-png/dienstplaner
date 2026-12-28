@@ -32,7 +32,10 @@ export function UrlaubsanspruchKarte({ sitz, m, p, akt, jahr, onOffen = null }) 
   /* Getippt, aber nicht gespeichert: Die Rechnung kennt es noch nicht — nicht übernehmen, beim Schließen nachfragen. */
   const offen = vor.trim().replace(",", ".") !== String(vorher ?? "") || ab !== ((sbv && sbv.ab) || "") || bis !== ((sbv && sbv.bis) || "");
   useEffect(() => { if (onOffen) onOffen(offen); }, [offen]);   // eslint-disable-line react-hooks/exhaustive-deps
-  if (!sitz || !sitz.person || !["leitung", "kunde"].includes(sitz.person.rolle)) return null;
+  /* Abgeglichen mit server/lib/sicht.mjs (siehtLeitungsfelder): Leitung und Altrolle „kunde“ (gesperrt über anonym-kundenrolle-pin).
+     Die Kundenrolle des Zugangs steht im Frontend an sitz.zugangRolle (sitz.rolle unterscheidet nur „betreiber“ vs. „kunde“). */
+  if (!sitz || sitz.rolle === "betreiber" || !sitz.person || !["leitung", "kunde"].includes(sitz.person.rolle)
+    || (sitz.zugangRolle && !["leitung", "kunde"].includes(sitz.zugangRolle))) return null;
 
   const n = arbeitstage.trim() ? zahlOderNull(arbeitstage) : vs ? vs.tage : null;
   /* Wiedereintritt: gerechnet wird der Beschäftigungszeitraum des Jahres (neue Wartezeit), nie die Lücke. */

@@ -103,7 +103,6 @@ export default async (req) => {
   }
 
   if (req.method === "POST") {
-    if (s.demo === true) return antwort({ fehler: "In der Demo nicht möglich." }, 403);
     const b = await bremse("schreiben", kennungPerson(s));
     if (!b.frei) return zuVielAntwort(b.wartet);
     let rumpf = null;

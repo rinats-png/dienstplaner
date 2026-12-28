@@ -1002,7 +1002,7 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     zugang: "verlagsurheberrecht",
     p004Kategorie: "nicht_oeffentlich_tarif",
     wert: null,
-    hinweis: "Öffentlich direkt verifiziert ist ausschließlich die Pressemitteilung vom 30.06.2025 (+3,0 % mind. 100 € ab 01.01.2026, +2,8 % ab 01.01.2027). Konsolidierter AVR-Text unterliegt Verlagsurheberrecht und ist nicht frei verlinkt.",
+    hinweis: "Öffentlich direkt verifiziert ist die Pressemitteilung vom 30.06.2025 (+3,0 % mind. 100 € ab 01.01.2026, +2,8 % ab 01.01.2027); die offizielle Mitteilung vom 07.06.2024 (https://www.diakonie-mitteldeutschland.de/deutliche-tarifverbesserungen-fuer-diakonie-mitarbeitende-beschlossen/) nennt zudem ab 01.01.2025 eine Erhöhung von 30 auf 31 Urlaubstage (ohne Abdruck von § 28a / 5-Tage-Woche / Zusatzurlaub). Konsolidierter AVR-Text unterliegt Verlagsurheberrecht (Hüthig Jehle Rehm GmbH) und ist nicht frei abrufbar.",
   },
   {
     dokument: "AVR.HN (Hessen und Nassau) — Folge-Entgelttabellen ab 01.07.2027 & Drs. 19/2026 Pflege (Anlagen 1B/2B P3–P12)",
@@ -1047,7 +1047,7 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     hinweis: "Anlage 8 (Teile A & B inkl. 2027–2030 Staffeln) und Anlage 9 (01.01.2026–30.06.2027; West/Ost identisch) sind vollständig verifiziert; Anlage-9-Eurotabellen ab 01.07.2027 sind im Stand 2026-09-07 nicht enthalten.",
   },
   {
-    dokument: "BAT-KF — abweichende Ruhezeit (§ 5 ArbZG gilt) & Folgetabellen nach 31.03.2027 / TV-Ärzte-KF nach 31.07.2027",
+    dokument: "BAT-KF — Folgetabellen nach 31.03.2027 / TV-Ärzte-KF nach 31.07.2027",
     herausgeber: "Arbeitsrechtliche Kommission Rheinland-Westfalen-Lippe (ARK-RWL) / EKvW",
     url: "https://www.kirchenrecht-ekvw.de/document/6103",
     fassungStand: "2026-04-22",
@@ -1058,7 +1058,7 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     zugang: "teilweise_offen",
     p004Kategorie: "nicht_oeffentlich_tarif",
     wert: null,
-    hinweis: "Anlage 4a (https://www.kirchenrecht-ekvw.de/document/7075, Ordnungsnr. 1100-4a, gültig ab 01.05.2026, ARR 28.05.2025), Anlage 5 (1100-5 ab 01.05.2026) und Anlage 6 (1100-6 inkl. KABl. 2026 I Nr. 34 S. 78–80 bis 2027) sind öffentlich HTTP 200 verifiziert; keine eigene Ruhezeitabweichung verifiziert (§ 5 ArbZG gilt); Folgeabschlüsse nach 31.03.2027 / 31.07.2027 offen.",
+    hinweis: "§ 6 Abs. 4 Satz 1–4 BAT-KF (1100, document/6105: bezahlte Kurzpausen im Schichtbetrieb, 11 h Ruhezeit, max. 2×/Wo. auf 9 h bei 13-Wochen-Ausgleich; ARR 26.10.2016, KABl. 2016 S. 438), Anlage 4a (https://www.kirchenrecht-ekvw.de/document/7075, Ordnungsnr. 1100-4a, gültig ab 01.05.2026, ARR 28.05.2025), Anlage 5 (1100-5 ab 01.05.2026) und Anlage 6 (1100-6 inkl. KABl. 2026 I Nr. 34 S. 78–80 bis 2027) sind öffentlich HTTP 200 verifiziert; Folgeabschlüsse nach 31.03.2027 / 31.07.2027 offen.",
   },
   {
     dokument: "AR-AVR Baden — Detailabgleich übriger §§ 20, 20a, Anlage 8, Urlaubs-Grunddauer & allgemeiner Entgelttabelle Anlage 2 (Einwendungsregister)",
@@ -1425,7 +1425,11 @@ function baueAvrDdBundAerzte(stichtag) {
       dienstplanFristSanktionProzent,
     },
     ruhezeitUndPausen: {
-      ruhezeitStunden: offenerWert("stunden", "Sondervorschriften im Einzelfall aus Anlage 8a & ArbZG § 5 zu prüfen (nicht vollständig extrahiert)."),
+      ruhezeitStunden: offenerWert(
+        "stunden",
+        "Anlage 8a § 1 Abs. 2 Satz 2 AVR.DD (avrdd_20260901.pdf S. 145) schließt § 9a ausdrücklich aus; kein eigener fester Ruhezeit-Stundensatz in Anlage 8a. Es gilt die gesetzliche Ruhezeit (§ 5 ArbZG, 11 h) vorbehaltlich der Öffnungsklauseln § 6 Abs. 4 (DV nach §§ 7, 12 ArbZG), § 9 Abs. 2 (BD bis 24 h) und § 11 Abs. 6 (S. 149, 152, 157).",
+        Q_AVRDD_202609,
+      ),
     },
     nachtfenster: {
       von: wertEintrag("21:00", "uhrzeit", Q_AVRDD_20260101, { hinweis: "Anlage 8a § 8 Abs. 3 (avrdd_20260101.pdf S. 150)." }),
@@ -1669,7 +1673,9 @@ function baueBatKfRwl(stichtag) {
       ausgleichszeitraum: wertEintrag("1_kalenderjahr", "zeitraum", Q_BATKF_EKVW, { hinweis: "§ 6 Abs. 3 Satz 1 BAT-KF." }),
     },
     ruhezeitUndPausen: {
-      ruhezeitStunden: offenerWert("stunden", "Keine abweichende BAT-KF-Ruhezeit verifiziert; § 5 ArbZG (11 h) bleibt zwingende Untergrenze."),
+      pausenRegel: wertEintrag("kurzpausen_schichtbetrieb_bezahlt", "normverweis", Q_BATKF_EKVW, { hinweis: "§ 6 Abs. 4 Satz 1–2 BAT-KF (ARR 26.10.2016, KABl. 2016 S. 438): in Schichtbetrieben auf Kurzpausen von angemessener Dauer aufteilbar; Zeit wird als Arbeitszeit gerechnet." }),
+      ruhezeitStunden: wertEintrag(11, "stunden", Q_BATKF_EKVW, { hinweis: "§ 6 Abs. 4 Satz 3 BAT-KF (ARR 26.10.2016, KABl. 2016 S. 438): ununterbrochene Ruhezeit von mindestens 11 Stunden." }),
+      ruhezeitKuerzungMinStunden: wertEintrag(9, "stunden", Q_BATKF_EKVW, { hinweis: "§ 6 Abs. 4 Satz 4 BAT-KF (ARR 26.10.2016, KABl. 2016 S. 438): zweimal pro Woche um bis zu 2 h verkürzbar, wenn die Art der Arbeit dies erfordert und Ausgleich innerhalb von 13 Wochen." }),
     },
     nachtfenster: {
       von: wertEintrag("21:00", "uhrzeit", Q_BATKF_EKVW, { hinweis: "§ 7 Abs. 5 BAT-KF." }),

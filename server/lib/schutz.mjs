@@ -613,13 +613,13 @@ export const GRENZEN = {
      Menschen mehrfach angeklickt. Deshalb großzügiger: Das Raten eines
      256-Bit-Tokens verhindert seine Länge, nicht diese Bremse. Sie hält nur
      jemanden auf, der es trotzdem versucht. */
-  verifizieren: { versuche: 30, fenster: 600, sperre: 600 },
+  verifizieren: { versuche: 30, fenster: 600, sperre: 600, failClosed: true },
   /* Das erste Passwort setzen: Der Nachweis ist 256 Bit lang, also geht es
      nicht ums Raten. Gebremst wird, weil jeder Versuch einen scrypt-Durchlauf
      kostet — ohne Grenze wäre der Endpunkt ein Rechenzeitverbrenner. Zehn
      Versuche je zehn Minuten lassen Raum für Tippfehler in einer
      Passwortregel und nicht mehr. */
-  "passwort-setzen": { versuche: 10, fenster: 600, sperre: 600 },
+  "passwort-setzen": { versuche: 10, fenster: 600, sperre: 600, failClosed: true },
   /* Passwort vergessen (lib/passwortzuruecksetzen.mjs): jede Anfrage kann eine Mail auslösen — wie die Registrierung
      ein mögliches Werkzeug gegen fremde Postfächer. Je Herkunft 5 je Stunde, steigend; dazu je Adresse (Prüfwert) und
      gesamt (WEITERE). failClosed: Ausfall der Zählerablage → 503, keine Mail. */

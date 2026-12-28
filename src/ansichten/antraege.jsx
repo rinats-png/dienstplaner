@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { darf } from "../lib/berechtigung.js";
 import { darfEntscheiden, abwArt } from "../lib/fachlogik.js";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
-import { heute, fLang, fKurz } from "../lib/datum.js";
+import { fLang, fKurz } from "../lib/datum.js";
 import { H1, Seg, Card, Leer, Pill, Btn } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
@@ -34,11 +34,10 @@ export function Antraege({ sitz, akt }) {
     const dMap = Object.fromEntries(da.map((d) => [d.id, d]));
     const pMap = new Map(pe.map((p) => [p.id, p]));
     const eMap = new Map(eh.map((e) => [e.id, e]));
-    const d0 = heute();
     const darfAlle = darf(sitz, "req.approve.all");
     const gefiltert = an.filter((a) => {
       const p = a && pMap.get(a.personId);
-      return p && (darfAlle || darfEntscheiden(sitz, einheitAm(p, d0)));
+      return p && (darfAlle || darfEntscheiden(sitz, einheitAm(p, a.von)));
     });
     let offen = 0;
     for (const a of gefiltert) if (a.status === "offen") offen += 1;
@@ -71,7 +70,7 @@ export function Antraege({ sitz, akt }) {
           : gezeigt.map((a, i) => {
             const p = personMap.get(a.personId);
             const partner = a.partnerId ? personMap.get(a.partnerId) || null : null;
-            const eh = einheitMap.get(einheitAm(p, heute()));
+            const eh = einheitMap.get(einheitAm(p, a.von));
             const t = a.typ === "tausch" ? personTag(m, p, a.von) : null;
             const einsatz = a.typ === "einsatz";
             /* Vor der Entscheidung: was der Tausch für beide bedeutet (nur ein offener Antrag, dem die Gegenseite zugestimmt hat). */

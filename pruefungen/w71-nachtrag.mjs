@@ -45,7 +45,7 @@ const ERSATZ = Object.freeze({
   ],
   "src/ansichten/abrechnungsdaten.jsx": [
     [
-      '                  onChange={(e) => { const roh = String(e.target.value).trim(); if (roh === "") akt.setzeZuschlag(z.id, "prozent", null); else if (Number.isFinite(Number(roh))) akt.setzeZuschlag(z.id, "prozent", Number(roh)); }} />',
+      '                  onChange={(e) => { const roh = String(e.target.value).trim(); if (roh === "") akt.setzeZuschlag(z.id, "prozent", null); else if (Number.isFinite(Number(roh)) && Number(roh) >= 0) akt.setzeZuschlag(z.id, "prozent", Number(roh)); }} />',
       '                  onChange={(e) => akt.setzeZuschlag(z.id, "prozent", Number(e.target.value))} />',
     ],
   ],

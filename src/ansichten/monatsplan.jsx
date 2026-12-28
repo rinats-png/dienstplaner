@@ -258,7 +258,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           <label style={{ display: "flex", alignItems: "center", gap: 9, cursor: "pointer" }}>
             <Schalter an={personen} label="Personen zeigen" onChange={() => setPersonen(!personen)} />
             <span style={{ fontSize: 13, color: C.dim }}>Personen zeigen</span></label>
-          <Btn size="sm" kind="quiet" onClick={() => { setSuche(""); setFilterDienst(""); setNurKnapp(false); }}>
+          <Btn size="sm" kind="quiet" onClick={() => { setSuche(""); setFilterDienst(""); setNurKnapp(false); setFilterQual(""); setFilterTeam(""); }}>
             Zurücksetzen</Btn>
         </>} />}>
       <Card className="mk-raster">

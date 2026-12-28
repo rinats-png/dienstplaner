@@ -33,13 +33,16 @@ export function Schichtuebergabe({ sitz, akt }) {
   const da = m.dienstarten.find((x) => x.id === dienstId);
   const folge = folgeDienst(m, dienstId);
   const einheit = m.einheiten.find((e) => e.id === (einheitId || sitz.person.bereich));
-  const darfSchreiben = darfEinheit(sitz, sitz.person.bereich) || darf(sitz, "plan.edit.unit");
+  const zielEinheitId = waehltEinheit(sitz) ? einheitId : eigeneEinheitVon(sitz);
+  const istPoolEinheit = !!(zielEinheitId && (m.einheiten || []).some((e) => e && String(e.id) === String(zielEinheitId) && e.pool));
+  const darfSchreiben = darf(sitz, "plan.edit.all")
+    || (!!zielEinheitId && !istPoolEinheit && darfEinheit(sitz, zielEinheitId));
 
   useEffect(() => {
     setF(vorhanden ? { lage: vorhanden.lage || "", offen: vorhanden.offen || "",
       vorkommnis: vorhanden.vorkommnis || "", material: vorhanden.material || "" }
       : { lage: "", offen: "", vorkommnis: "", material: "" });
-  }, [datum, dienstId, vorhanden]);
+  }, [datum, dienstId, einheitId, vorhanden]);
 
   return (
     <div>
@@ -83,6 +86,10 @@ export function Schichtuebergabe({ sitz, akt }) {
                 <small className="uv-leise">{einheit ? `${einheit.name} · ` : ""}Übergabe an die Folgeschicht{folge ? `: ${folge.name}` : ""}</small></span>
             </span></CardHead>
           <div className="uv uv-ueb-felder">
+            {!darfSchreiben && darf(sitz, "plan.edit.unit") && (
+              <div role="status" style={{ fontSize: 12.5, color: C.warn, lineHeight: 1.5 }}>
+                Ohne eigenen Bereich (oder im Pool) ist keine Übergabe möglich.
+              </div>)}
             {UEBERGABE_FELDER.map((feld) => (
               <Field key={feld.id} label={feld.label + (feld.pflicht ? " *" : "")} hint={feld.hinweis}>
                 <textarea className="inp" rows={feld.id === "lage" ? 4 : 2} value={f[feld.id]}

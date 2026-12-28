@@ -13,6 +13,7 @@ import * as SP from "../../speicher.js";
 import { zuteilungVeraltet, wunschBestaetigt } from "../../lib/veraltet.js";
 import { imDienstZeitraum } from "../../../server/lib/fachpruefung.mjs";
 import { behalten } from "../../lib/mitteilungsliste.js";
+import { warteAufSpeicherAck } from "../../lib/nachspeichern.js";
 
 /* Lagen, in denen der Server geantwortet und nichts geschrieben hat: Die Einrichtung geht dann nicht in den Stand. */
 const EINRICHTUNG_ABGEWIESEN = ["regel", "keinRecht", "abgewiesen", "kalendertag", "schichtmodell", "ruhezeit", "modulAus", "eintragFest", "zuGross"];
@@ -154,20 +155,42 @@ export function aktionenAssistenz(k) {
 
       /* --- Planungsassistent --- */
       oeffneAssistent: () => setAssist(true),
-      uebernehmeVorschlag: (erg) => mUpd((m) => {
-        const neue = Object.keys(erg.abweichungen).filter((k) => m.abweichungen[k] !== erg.abweichungen[k]);
-        const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
-        const aend = neue.map((k) => { const [pid, d] = k.split("|");
-          return { id: uid("c"), personId: pid, datum: d, von: "-", nach: erg.abweichungen[k], zeit: jetzt, vorlauf: vorlauf(d) }; });
-        const nachr = istFreigegeben(m, erg.ym) ? neue.map((k) => { const [pid, d] = k.split("|");
-          const da = m.dienstarten.find((x) => x.id === erg.abweichungen[k]);
-          return baueMitteilung(m, pid, "planGeaendert", `Zusätzlicher Dienst am ${fKurz(d)}`,
-            `${da ? da.name : ""} · durch die Planung ergänzt`, "meine"); }).filter(Boolean) : [];
-        melde(`${neue.length} Einteilungen übernommen.`);
-        return { ...m, abweichungen: erg.abweichungen,
-          aenderungen: [...aend, ...(m.aenderungen || [])].slice(0, 800),
-          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
-      }, "Planungsvorschlag übernommen"),
+      uebernehmeVorschlag: (erg) => {
+        const mid = sitz && sitz.mandant ? sitz.mandant.id : null;
+        const dbStand = ref && ref.current;
+        const aktM = (dbStand && Array.isArray(dbStand.mandanten) && mid
+          ? dbStand.mandanten.find((x) => x.id === mid) : null) || (sitz && sitz.mandant) || null;
+        const erwartete = aktM && erg && erg.abweichungen
+          ? Object.keys(erg.abweichungen).filter((key) => (aktM.abweichungen || {})[key] !== erg.abweichungen[key])
+            .map((key) => [key, erg.abweichungen[key]])
+          : [];
+        const erfolgText = `${erwartete.length} Einteilungen übernommen.`;
+        mUpd((m) => {
+          const abw = m.abweichungen || {};
+          const neue = Object.keys(erg.abweichungen).filter((key) => abw[key] !== erg.abweichungen[key]);
+          const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
+          const aend = neue.map((key) => { const [pid, d] = key.split("|");
+            return { id: uid("c"), personId: pid, datum: d, von: "-", nach: erg.abweichungen[key], zeit: jetzt, vorlauf: vorlauf(d) }; });
+          const nachr = istFreigegeben(m, erg.ym) ? neue.map((key) => { const [pid, d] = key.split("|");
+            const da = m.dienstarten.find((x) => x.id === erg.abweichungen[key]);
+            return baueMitteilung(m, pid, "planGeaendert", `Zusätzlicher Dienst am ${fKurz(d)}`,
+              `${da ? da.name : ""} · durch die Planung ergänzt`, "meine"); }).filter(Boolean) : [];
+          if (!mid || !SP.angemeldet()) melde(`${neue.length} Einteilungen übernommen.`);
+          return { ...m, abweichungen: erg.abweichungen,
+            aenderungen: [...aend, ...(m.aenderungen || [])].slice(0, 800),
+            nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
+        }, "Planungsvorschlag übernommen");
+        if (!mid || !SP.angemeldet()) return Promise.resolve({ ok: true });
+        if (!erwartete.length) { melde("Keine neuen Einteilungen zu übernehmen."); return Promise.resolve({ ok: true }); }
+        return warteAufSpeicherAck(
+          (b) => (b.mandanten || []).some((x) => x.id === mid && erwartete.every(([key, val]) => (x.abweichungen || {})[key] === val)),
+          {
+            fehlerText: "Der Planungsvorschlag ließ sich nicht speichern.",
+            onErfolg: () => melde(erfolgText),
+            onFehler: melde,
+          }
+        );
+      },
 
       /* --- Warnen statt sperren (E-19) ---
          Prüft die Einträge eines Vorgangs. Ohne ernsten Befund läuft die
@@ -208,14 +231,24 @@ export function aktionenAssistenz(k) {
 
       /* --- Freizeitausgleich --- */
       oeffneAusgleich: (pid) => setAusgl(pid),
-      planeFreischicht: (pid, d) => mUpd((m) => {
-        melde("Freischicht eingetragen, das Konto sinkt entsprechend.");
-        return { ...m, abwesenheiten: [...m.abwesenheiten,
-          { id: uid("a"), personId: pid, art: "ausgleich", von: d, bis: d, notiz: "Freizeitausgleich" }] };
-      }, "Freischicht geplant"),
+      planeFreischicht: (pid, d) => {
+        if (!pid || !d) return;
+        return mUpd((m) => {
+          if ((m.abwesenheiten || []).some((a) => a && a.personId === pid && a.art === "ausgleich" && a.von === d && a.bis === d)) {
+            melde("Für diesen Tag ist bereits eine Freischicht eingetragen.");
+            return m;
+          }
+          melde("Freischicht eingetragen, das Konto sinkt entsprechend.");
+          return { ...m, abwesenheiten: [...(m.abwesenheiten || []),
+            { id: uid("a"), personId: pid, art: "ausgleich", von: d, bis: d, notiz: "Freizeitausgleich" }] };
+        }, "Freischicht geplant");
+      },
 
       /* --- Zuschläge --- */
-      setzeZuschlag: (id, k, v) => mUpd((m) => ({ ...m, zuschlaege: (m.zuschlaege || []).map((z) => z.id === id ? { ...z, [k]: v } : z) }), null),
+      setzeZuschlag: (id, k, v) => {
+        if (k === "prozent" && v !== null && (typeof v !== "number" || !Number.isFinite(v) || v < 0)) return;
+        return mUpd((m) => ({ ...m, zuschlaege: (m.zuschlaege || []).map((z) => z.id === id ? { ...z, [k]: v } : z) }), null);
+      },
       neueZuschlagsregel: () => mUpd((m) => ({ ...m, zuschlaege: [...(m.zuschlaege || []),
         { id: uid("z"), name: "Neue Regel", art: "nacht", prozent: 0, aktiv: false }] }), "Zuschlagsregel angelegt"),
       loescheZuschlag: (id) => mUpd((m) => ({ ...m, zuschlaege: (m.zuschlaege || []).filter((z) => z.id !== id) }), "Zuschlagsregel gelöscht"),

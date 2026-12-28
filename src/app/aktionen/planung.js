@@ -17,6 +17,7 @@ import { rundeUmleiten } from "../../lib/entwurfsweg.js";
 import { WECK_STD, verfuegbarkeitsBild } from "../../lib/verfuegbarkeit.js";
 import { sondereinsatzLoeschbar } from "../../lib/belastung.js";
 import { behalten } from "../../lib/mitteilungsliste.js";
+import { warteAufSpeicherAck } from "../../lib/nachspeichern.js";
 
 export function aktionenPlanung(k) {
   const { mUpd, melde, ref, sitz, upd, wer } = k;
@@ -53,15 +54,66 @@ export function aktionenPlanung(k) {
       }, "Vorlage übernommen"),
 
       /* --- Sondereinsätze --- */
-      sondereinsatzAnlegen: (daten) => mUpd((m) => ({ ...m,
-        sondereinsaetze: [{ id: uid("se"), ...daten, pause: 0, zugeteilt: [],
-          angelegt: new Date().toISOString() }, ...(m.sondereinsaetze || [])].slice(0, 300) }),
-        "Sondereinsatz angelegt"),
-      sondereinsatzZuteilen: (id, personId) => mUpd((m) => ({ ...m,
-        sondereinsaetze: (m.sondereinsaetze || []).map((s) => s.id !== id ? s
-          : { ...s, zugeteilt: (s.zugeteilt || []).includes(personId)
-              ? (s.zugeteilt || []).filter((x) => x !== personId)
-              : [...(s.zugeteilt || []), personId] }) }), "Zuteilung geändert"),
+      sondereinsatzAnlegen: (daten) => {
+        const bez = String((daten && daten.bezeichnung) || "").trim();
+        if (!bez) {
+          const fehler = "Bitte eine Bezeichnung eingeben.";
+          melde(fehler);
+          return Promise.resolve({ ok: false, fehler });
+        }
+        const id = uid("se");
+        const mid = sitz && sitz.mandant ? sitz.mandant.id : null;
+        mUpd((m) => ({ ...m,
+          sondereinsaetze: [{ id, ...daten, bezeichnung: bez, pause: 0, zugeteilt: [],
+            angelegt: new Date().toISOString() }, ...(m.sondereinsaetze || [])].slice(0, 300) }),
+          "Sondereinsatz angelegt");
+        if (!mid) return Promise.resolve({ ok: true, id });
+        return warteAufSpeicherAck(
+          (b) => (b.mandanten || []).some((x) => x.id === mid && (x.sondereinsaetze || []).some((s) => s && s.id === id)),
+          { fehlerText: "Der Sondereinsatz ließ sich nicht speichern.", onFehler: melde }
+        ).then((r) => (r.ok ? { ...r, id } : r));
+      },
+      sondereinsatzZuteilen: (id, personId) => {
+        if (!id || !personId) {
+          const fehler = "Einsatz und Person werden benötigt.";
+          melde(fehler);
+          return Promise.resolve({ ok: false, fehler });
+        }
+        const mid = sitz && sitz.mandant ? sitz.mandant.id : null;
+        const dbStand = ref && ref.current;
+        const aktM = (dbStand && Array.isArray(dbStand.mandanten) && mid
+          ? dbStand.mandanten.find((x) => x.id === mid) : null) || (sitz && sitz.mandant) || null;
+        const einsatz = aktM ? (aktM.sondereinsaetze || []).find((s) => s && s.id === id) : null;
+        if (aktM && !einsatz) {
+          const fehler = "Der Sondereinsatz wurde nicht gefunden.";
+          melde(fehler);
+          return Promise.resolve({ ok: false, fehler });
+        }
+        const aktuell = einsatz ? (einsatz.zugeteilt || []) : [];
+        const sollEnthalten = !aktuell.includes(personId);
+        if (aktM && sollEnthalten && Array.isArray(aktM.personen)
+          && !aktM.personen.some((p) => p && p.id === personId)) {
+          const fehler = "Die gewählte Person wurde nicht gefunden.";
+          melde(fehler);
+          return Promise.resolve({ ok: false, fehler });
+        }
+        mUpd((m) => {
+          const s = (m.sondereinsaetze || []).find((x) => x.id === id);
+          if (!s) return m;
+          const liste = s.zugeteilt || [];
+          const enthalten = liste.includes(personId);
+          if (!enthalten && Array.isArray(m.personen) && !m.personen.some((p) => p && p.id === personId)) return m;
+          return { ...m, sondereinsaetze: (m.sondereinsaetze || []).map((x) => x.id !== id ? x
+            : { ...x, zugeteilt: enthalten ? liste.filter((p) => p !== personId) : [...liste, personId] }) };
+        }, "Zuteilung geändert");
+        if (!mid) return Promise.resolve({ ok: true });
+        return warteAufSpeicherAck(
+          (b) => (b.mandanten || []).some((x) => x.id === mid
+            && (x.sondereinsaetze || []).some((s) => s && s.id === id
+              && (s.zugeteilt || []).includes(personId) === sollEnthalten)),
+          { fehlerText: "Die Zuteilung ließ sich nicht speichern.", onFehler: melde }
+        );
+      },
       /* Befund 7 (W1-Livelauf 2026-12-03): löschen, wer anlegen darf; vergangen mit Zuteilung bleibt (belastung.js). */
       sondereinsatzLoeschen: (id) => mUpd((m) => {
         const s = (m.sondereinsaetze || []).find((x) => x.id === id);

@@ -3250,10 +3250,14 @@ export async function kalenderEinrichten(personId, alt) {
   return d;
 }
 
+/* Kompatibilitätsweg vor WP-24: POST /kalender/daten prüft die Eingabe und
+   antwortet mit { ok: true, termine, live: true }; gespeichert wird nichts, da
+   der Feed live aus dem Bestand rechnet (server/funktionen/kalender.mjs). */
 export async function kalenderDaten(geheim, name, betrieb, termine) {
   const a = await fetch("/kalender/daten", { method: "POST", headers: kopf(),
     body: JSON.stringify({ geheim, name, betrieb, termine }) });
-  const d = await a.json();
+  let d = {};
+  try { d = await a.json(); } catch { /* keine JSON-Antwort */ }
   if (!a.ok) throw new Error(d.fehler || "Die Termine konnten nicht übertragen werden.");
   return d;
 }

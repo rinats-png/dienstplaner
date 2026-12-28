@@ -327,6 +327,12 @@ async function verifizieren(req, k) {
   const { token } = gelesen.daten;
 
   const b = await bremse("verifizieren", k);
+  if (b.fehler) {
+    await eigeneVermerkeZuruecknehmen(b);
+    await protokoll("verifizieren", k, "fehler", "Bremse nicht prüfbar");
+    return antwort({ ok: false, fehler: "nicht-moeglich",
+      hinweis: "Das hat nicht geklappt. Bitte versuch es später noch einmal." }, 503);
+  }
   if (!b.frei) {
     await protokoll("verifizieren", k, "gebremst", b.grund);
     return zuVielAntwort(b.wartet);
@@ -379,6 +385,12 @@ async function erstesPasswort(req, k) {
      Rechenzeit. Gezählt wird je Herkunft; eine Adresse gibt es hier nicht,
      und der Nachweis taugt nicht als Zählschlüssel: Er ist ein Geheimnis. */
   const b = await bremse("passwort-setzen", k);
+  if (b.fehler) {
+    await eigeneVermerkeZuruecknehmen(b);
+    await protokoll("passwort-setzen", k, "fehler", "Bremse nicht prüfbar");
+    return antwort({ ok: false, fehler: "nicht-moeglich",
+      hinweis: "Das hat nicht geklappt. Bitte versuch es später noch einmal." }, 503);
+  }
   if (!b.frei) {
     await protokoll("passwort-setzen", k, "gebremst", b.grund);
     return zuVielAntwort(b.wartet);

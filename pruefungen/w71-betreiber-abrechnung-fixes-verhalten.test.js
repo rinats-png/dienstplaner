@@ -196,6 +196,8 @@ describe("W71 Betreiber- & Abrechnungs-Fixes: semantisches Verhalten (Parallel-P
     expect(prozentFeld).toBeDefined();
     prozentFeld.props.onChange({ target: { value: "nicht-zahl" } });
     expect(setzeZuschlag).not.toHaveBeenCalled();
+    prozentFeld.props.onChange({ target: { value: "-5" } });
+    expect(setzeZuschlag).not.toHaveBeenCalled();
     prozentFeld.props.onChange({ target: { value: "" } });
     expect(setzeZuschlag).toHaveBeenLastCalledWith("z1", "prozent", null);
     prozentFeld.props.onChange({ target: { value: "   " } });

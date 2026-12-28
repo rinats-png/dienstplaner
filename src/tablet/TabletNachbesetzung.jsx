@@ -367,7 +367,7 @@ export function TabletNachbesetzung({ sitz, akt, initialKetten = null, onManuell
           <CrystalKarte className="tnb-dienstkopf">
             <div className="tnb-dienstkopf-oben">
               <div className="tk-kopf-text">
-                <h1 className="tnb-diensttitel">Offene Einsatzangebote</h1>
+                <h2 className="tnb-diensttitel">Offene Einsatzangebote</h2>
                 <p className="tnb-dienstmeta">
                   Passende Schichten nach Ruhezeit und Qualifikation. Aus Datenschutzgründen ohne Angaben zu Ausfällen.
                 </p>
@@ -629,7 +629,7 @@ export function TabletNachbesetzung({ sitz, akt, initialKetten = null, onManuell
     <section className="tk-ansicht" aria-label="Tablet Nachbesetzung">
       <div className="tk-kopf">
         <div className="tk-kopf-text">
-          <h1 className="tk-titel">Nachbesetzung</h1>
+          <h2 className="tk-titel">Nachbesetzung</h2>
           <p className="tk-unter">
             Priorisierte Nachbesetzungsketten mit serverzeitgestütztem Frist-Countdown.
           </p>

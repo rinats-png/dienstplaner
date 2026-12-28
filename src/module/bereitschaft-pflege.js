@@ -23,7 +23,8 @@
                      Feld bereitschaft; jeder Tag geht einzeln durch die Prüfung des Servers.
    Der Server prüft Rechte (modul-wege.mjs), Form, Monatsabschluss, das
    Zwei-Jahres-Fenster und das wirkende Modul (bereitschaftZusammen).
-   Offen (fachlich, nicht Teil dieser Maske): Opt-out (R3), Ruhezeit (R4).
+   Nicht Teil dieser Maske (im Server umgesetzt): Opt-out (R3: pruefeBereitschaftOptOut,
+   optOutWirksamAm), Ruhezeit nach Inanspruchnahme (R4: ruhezeitNachEinsatzStunden).
    ========================================================================== */
 import { createElement as h, useState } from "react";
 import {

@@ -2,8 +2,8 @@
    KALENDER-LINK UMSTELLEN (W80 F6 [S]; Betreiberentscheidung 04.12.2026 15:00, F6)
 
    Altlinks (Kalender-Feeds ohne Herkunft, eingerichtet vor WP-24) gelten ab dem Stichtag des Betriebs nicht mehr
-   (frühestens 01.02.2027). Der Hinweis erscheint nur, wenn der Server ihn liefert (GET /kalender/umstellung, dunkel
-   hinter CENTRIC_KALENDER_UMSTELLUNG) — sonst zeichnet die Komponente nichts.
+   (frühestens 25.12.2026). Der Hinweis erscheint nur, wenn der Server ihn liefert (GET /kalender/umstellung,
+   Vorgabe an; nur „aus“ schaltet CENTRIC_KALENDER_UMSTELLUNG ab) — sonst zeichnet die Komponente nichts.
    - eigene Person mit Altlink: Datum, Anleitung, „Neuen Link erzeugen“ (der alte gilt danach sofort nicht mehr)
    - Leitung: nur die Zahl der Altlinks im eigenen Betrieb und das Datum — keine Namen (die Zahl liefert der Server
      nur einer Leitung; die Oberfläche entscheidet das nicht selbst)

@@ -254,6 +254,9 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
       expect(bat2026Jan.bereitschaftUndRufbereitschaft.tvAerzteKfAnlage6.anlageATabelle.wert).toBeNull();
 
       const bat2026 = avrDiakonieFuerRegion("bat-kf-rwl", "2026-12-31").daten;
+      expect(bat2026.ruhezeitUndPausen.pausenRegel.wert).toBe("kurzpausen_schichtbetrieb_bezahlt");
+      expect(bat2026.ruhezeitUndPausen.ruhezeitStunden.wert).toBe(11);
+      expect(bat2026.ruhezeitUndPausen.ruhezeitKuerzungMinStunden.wert).toBe(9);
       expect(bat2026.bereitschaftUndRufbereitschaft.anlage5Tabellen2026.wert.anlage1["15Ü"]).toBe(45.53);
       expect(bat2026.bereitschaftUndRufbereitschaft.tvAerzteKfAnlage6.nachtfenster.wert).toEqual({ von: "21:00", bis: "06:00" });
       expect(bat2026.bereitschaftUndRufbereitschaft.tvAerzteKfAnlage6.nachtZuschlagProzent.wert).toBe(22.5);

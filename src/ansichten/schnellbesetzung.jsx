@@ -15,6 +15,7 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
   const m = sitz.mandant;
   const [gewaehlt, setGewaehlt] = useState(null);
   const [text, setText] = useState(null);
+  const [fallbackLink, setFallbackLink] = useState(null);
   const da = m.dienstarten.find((x) => x.id === dienstId);
   const b = besetzung(m, datum)[dienstId];
   const liste = useMemo(() => ersatzVorschlaege(m, datum, dienstId), [m, datum, dienstId]);
@@ -29,8 +30,14 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
     const url = weg === "whatsapp" ? `https://wa.me/?text=${t}`
       : weg === "sms" ? `sms:?body=${t}`
       : `mailto:?subject=${encodeURIComponent("Dienstanfrage " + fKurz(datum))}&body=${t}`;
-    try { window.open(url, "_blank", "noopener,noreferrer"); } catch { setText(nachricht); }
-    akt.anfrageVermerken(datum, dienstId, weg);
+    let fehler = false;
+    try {
+      window.open(url, "_blank", "noopener,noreferrer");
+    } catch {
+      fehler = true;
+    }
+    setFallbackLink({ weg, url, fehler });
+    if (fehler) setText(nachricht);
   };
 
   return (
@@ -124,7 +131,24 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
           Die Nachricht wird im gewählten Dienst geöffnet, die Empfänger wählst du dort. Wer zusagt,
           wird anschließend hier eingetragen — die Prüfung läuft dann genauso.
         </div>
+        {fallbackLink && (
+          <div role="status" className="karte-still" style={{ padding: 12, marginTop: 12,
+            display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ fontSize: 12.5, color: C.dim, flex: "1 1 220px", lineHeight: 1.45 }}>
+              {fallbackLink.fehler
+                ? "Konnte den externen Dienst nicht automatisch öffnen. Öffne den Link direkt oder kopiere den Text unten."
+                : "Anfrage im gewählten Dienst geöffnet. Falls sich nichts geöffnet hat, nutze den direkten Link oder bestätige den Versand hier:"}
+            </span>
+            <a className="btn btn-sm btn-plain" href={fallbackLink.url} target="_blank" rel="noopener noreferrer"
+              onClick={() => { akt.anfrageVermerken(datum, dienstId, fallbackLink.weg); setFallbackLink(null); }}>
+              Anfrage direkt öffnen</a>
+            <Btn size="sm" kind="primary" onClick={() => {
+              akt.anfrageVermerken(datum, dienstId, fallbackLink.weg);
+              setFallbackLink(null);
+            }}>Als versandt vermerken</Btn>
+          </div>)}
         {text && <textarea readOnly value={text} onFocus={(e) => e.target.select()} className="inp"
+          aria-label="Anfragetext zum Kopieren"
           style={{ height: 150, marginTop: 12, fontSize: 12.5 }} />}
       </div>
     </Sheet>);

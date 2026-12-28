@@ -30,7 +30,7 @@ import { neueRaumKennung, expliziteKennungFehler, demoKennungFehler } from "../l
 import { loeschbuchAn, raumFreigabe, bestandVorFreigabe, raumGesperrtAntwort } from "../lib/loeschbuch.mjs";
 import { angewandtSeit, leseFolgeVon } from "../lib/anwendungsfolge.mjs";
 import { createHash, randomBytes } from "node:crypto";
-import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
+import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, eigeneVermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
   protokoll, protokoll as protokollDirekt, notbremse, notentlasten, lesenGrenze, lesenAnteilGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
   sperrAuswertungBeginnen, sperrAuswertungenAbwarten, betreiberStufe2Moeglich, betreiberStufe2Durchlassen, betreiberHerkunftMerken,
   betreiberAnker, leitungStufe2Moeglich, leitungStufe2Durchlassen, leitungHerkunftMerken, leitungHerkunftWiderrufen } from "../lib/schutz.mjs";
@@ -2145,6 +2145,11 @@ async function behandeln(req, context, ctx) {
       /* Auch das Auflisten wird gebremst — sonst ist es ein ungedeckelter
          Aufruf, der bei jedem Treffer den kompletten Kontenbestand liest. */
       const bDemo = await bremse("demos", kennung(req, null));
+      if (bDemo.fehler) {
+        await eigeneVermerkeZuruecknehmen(bDemo);
+        await protokoll("demos", kennung(req, null), "fehler", "Bremse nicht prüfbar");
+        return antwort({ fehler: "Die Anfrageprüfung ist gerade nicht verfügbar. Bitte später erneut versuchen." }, 503);
+      }
       if (!bDemo.frei) return zuVielAntwort(bDemo.wartet);
       const konten = await alleKonten(store);
       /* `gesperrt` gehört hierher wie überall sonst. Es fehlte, und damit war
@@ -2169,6 +2174,11 @@ async function behandeln(req, context, ctx) {
         return antwort({ ok: false, fehler: "Der Demozugang ist derzeit nicht freigeschaltet." }, 403);
       const kd = kennung(req, null);
       const bd = await bremse("demo", kd);
+      if (bd.fehler) {
+        await eigeneVermerkeZuruecknehmen(bd);
+        await protokoll("demo", kd, "fehler", "Bremse nicht prüfbar");
+        return antwort({ fehler: "Die Anfrageprüfung ist gerade nicht verfügbar. Bitte später erneut versuchen." }, 503);
+      }
       if (!bd.frei) return zuVielAntwort(bd.wartet);
       const { id } = rumpf;
       const konten = await alleKonten(store);
