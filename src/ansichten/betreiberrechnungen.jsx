@@ -8,6 +8,7 @@ import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { ZahlungsstatusKarte } from "../komponenten/zahlungsstatus-karte.jsx";
+import { BankAbgleichKarte } from "../komponenten/bank-abgleich-karte.jsx";
 import { QaTestausgangKarte } from "../komponenten/qa-testausgang-karte.jsx";
 import { betreiberMandantenAuswahl } from "../lib/eigene-datenraeume.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
@@ -85,6 +86,10 @@ export function BetreiberRechnungen({ db, akt }) {
           standardMonat={monat}
           rechnungsausgang={rechnungen}
           betreiberFirma={betreiber.firma}
+        />
+        <BankAbgleichKarte
+          rechnungen={rechnungen}
+          standardMonat={monat}
         />
         {auswertungAn("qaTestausgang") && <QaTestausgangKarte aktiv />}
       </div>

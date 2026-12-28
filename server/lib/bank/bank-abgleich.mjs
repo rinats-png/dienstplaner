@@ -49,10 +49,20 @@ export const KLAERUNG_GRUENDE = Object.freeze([
 ]);
 const NICHT_BEZAHLT_END = new Set(["bezahlt", "ueberzahlt", "storniert"]);
 const IGNORIERTE_END_TO_END = new Set(["NOTPROVIDED", "N/A", "-"]);
+const MANDAT_PRUEFEN_CODES = new Set(["AC01", "AC04", "AC06", "AC13", "AG01", "MD01", "MD02", "MD06", "MD07", "RR01", "RR02", "RR03", "RR04", "SL01"]);
 const WAEHRUNG_MUSTER = /^[A-Z]{3}$/;
 
 const kurzHash = (wert) => createHash("sha256").update(String(wert)).digest("hex").slice(0, 16);
 const mandantScope = (mandantId) => (mandantId ? String(mandantId).trim() : "__global__");
+function mandantIdPruefen(roh) {
+  if (roh === undefined || roh === null || roh === "") return null;
+  const sauber = String(roh).trim();
+  if (!sauber) return null;
+  if (sauber.includes("|")) {
+    throw new Error("Ungültige mandantId: Trennzeichen '|' ist nicht zulässig.");
+  }
+  return sauber;
+}
 const waehrungNorm = (wert) => {
   if (typeof wert !== "string") return null;
   const norm = wert.trim().toUpperCase();
@@ -286,13 +296,16 @@ function gutschriftAnwenden(zustand, r, { betragCent, waehrung, referenz, buchun
   return { ok: true, vorStatus, nachStatus: r.status };
 }
 
-function ruecklastAnwenden(zustand, r, { betragCent, waehrung, referenz, buchungsDatum, quelleTyp, msgId, rsnCd, addtlInf, weg, zeit }) {
+function ruecklastAnwenden(zustand, r, { betragCent, waehrung, referenz, buchungsDatum, quelleTyp, msgId, rsnCd, addtlInf, gebuehrCent = null, weg, zeit }) {
   const txCcy = waehrungNorm(waehrung);
   const rechnungCcy = waehrungNorm(r.waehrung);
   if (!txCcy || !rechnungCcy || txCcy !== rechnungCcy) {
     return { ok: false, grund: "waehrung_konflikt" };
   }
   const vorStatus = r.status;
+  const rsnNorm = typeof rsnCd === "string" && rsnCd.trim() ? rsnCd.trim().toUpperCase() : null;
+  const mandatPruefenEmpfohlen = Boolean(rsnNorm && MANDAT_PRUEFEN_CODES.has(rsnNorm));
+  const gebuehrWert = Number.isSafeInteger(gebuehrCent) && gebuehrCent >= 0 ? gebuehrCent : null;
   r.bezahltCent = Math.max(0, r.bezahltCent - betragCent);
   r.restbetragCent = Math.max(0, r.betragCent - r.bezahltCent);
   r.ueberzahlungCent = Math.max(0, r.bezahltCent - r.betragCent);
@@ -301,6 +314,8 @@ function ruecklastAnwenden(zustand, r, { betragCent, waehrung, referenz, buchung
     referenz,
     rsnCd: rsnCd || null,
     addtlInf: addtlInf || null,
+    mandatPruefenEmpfohlen,
+    gebuehrCent: gebuehrWert,
     betragCent,
     buchungsDatum,
     quelleTyp,
@@ -886,7 +901,7 @@ export async function bankImportVerarbeiten(o) {
   if (!o || typeof o !== "object") throw new Error("Import-Optionen fehlen.");
   const zeit = zeitStempel(o.jetzt);
   const quelle = o.quelle === "auto_abruf" ? "auto_abruf" : "datei_import";
-  const mandantId = o.mandantId ? String(o.mandantId).trim() : null;
+  const mandantId = mandantIdPruefen(o.mandantId);
   const parsed = iso20022XmlParsen(o.xml);
   const zustand = await zustandLaden(o.store);
   rechnungenEinmischen(zustand, o.rechnungen);
@@ -945,7 +960,7 @@ export async function abgleichWiederaufnehmen(o) {
   if (!lauf || lauf.status !== "unterbrochen") {
     return { ok: false, fehler: "LAUF_NICHT_GEFUNDEN" };
   }
-  const mandantId = o.mandantId ? String(o.mandantId).trim() : null;
+  const mandantId = mandantIdPruefen(o.mandantId);
   if (lauf.mandantId && mandantId !== lauf.mandantId) {
     return { ok: false, fehler: "MANDANT_KONFLIKT" };
   }
