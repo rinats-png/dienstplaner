@@ -690,6 +690,20 @@ describe("bank-abgleich.mjs: Fachfunktionen (§ 5.6)", () => {
           <RtrInf><Rsn><Cd>MD01</Cd></Rsn><AddtlInf>Kein Mandat</AddtlInf></RtrInf>
         </TxDtls></NtryDtls>
       </Ntry>
+      <Ntry>
+        <AcctSvcrRef>REF-RL-USD</AcctSvcrRef>
+        <Amt Ccy="USD">42.00</Amt>
+        <CdtDbtInd>DBIT</CdtDbtInd>
+        <RvslInd>true</RvslInd>
+        <Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-12-28</Dt></BookgDt>
+        <NtryDtls><TxDtls>
+          <Refs><EndToEndId>E2E-RL-USD</EndToEndId></Refs>
+          <Amt Ccy="USD">42.00</Amt>
+          <CdtDbtInd>DBIT</CdtDbtInd>
+          <RtrInf><Rsn><Cd>AM04</Cd></Rsn></RtrInf>
+        </TxDtls></NtryDtls>
+      </Ntry>
     </Stmt>
   </BkToCstmrStmt>
 </Document>`;
@@ -701,7 +715,7 @@ describe("bank-abgleich.mjs: Fachfunktionen (§ 5.6)", () => {
     expect(impCamt.status).toBe(200);
     const impCamtJson = await impCamt.json();
     expect(impCamtJson.import.buchungenAnzahl).toBe(1);
-    expect(impCamtJson.import.ungeklaertAnzahl).toBe(2); // Sammler ohne TxDtls + USD-Konflikt
+    expect(impCamtJson.import.ungeklaertAnzahl).toBe(3); // Sammler ohne TxDtls + USD-Gutschrift + USD-Rücklastschrift
     expect(impCamtJson.import.ruecklastschriftenAnzahl).toBe(1);
 
     const zustand1 = store.daten()[BANK_ABGLEICH_SCHLUESSEL];
@@ -709,11 +723,48 @@ describe("bank-abgleich.mjs: Fachfunktionen (§ 5.6)", () => {
     expect(zustand1.zahlungseingaenge[0].betragEuro).toBe(119);
     expect(zustand1.ungeklaerte.some((u) => u.grund.includes("camt.054"))).toBe(true);
     expect(zustand1.ungeklaerte.some((u) => u.grund.includes("Währung"))).toBe(true);
+    expect(zustand1.ungeklaerte.some((u) => u.referenz === "REF-RL-USD" && u.grund === "Währungskonflikt")).toBe(true);
     expect(zustand1.ruecklastschriften[0]).toMatchObject({
       grundcode: "MD01",
       mandatPruefenEmpfohlen: true,
       gebuehrCent: null,
     });
+
+    // 3b. USD-Kontoauszug mit Rücklastschrift AM04 trifft direkt den DBIT/Rücklast-Währungscheck
+    const camtUsdRlXml = `<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
+  <BkToCstmrStmt>
+    <GrpHdr><MsgId>MSG-E2E-USD-RL</MsgId><CreDtTm>2026-12-28T08:05:00Z</CreDtTm></GrpHdr>
+    <Stmt>
+      <Id>STMT-USD-1</Id>
+      <Acct><Ccy>USD</Ccy></Acct>
+      <Ntry>
+        <AcctSvcrRef>REF-RL-USD-DIRECT</AcctSvcrRef>
+        <Amt Ccy="USD">42.00</Amt>
+        <CdtDbtInd>DBIT</CdtDbtInd>
+        <RvslInd>true</RvslInd>
+        <Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-12-28</Dt></BookgDt>
+        <NtryDtls><TxDtls>
+          <Refs><EndToEndId>E2E-RL-USD-DIRECT</EndToEndId></Refs>
+          <Amt Ccy="USD">42.00</Amt>
+          <CdtDbtInd>DBIT</CdtDbtInd>
+          <RtrInf><Rsn><Cd>AM04</Cd></Rsn></RtrInf>
+        </TxDtls></NtryDtls>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>`;
+    const impUsdRl = await bankAbgleichBehandeln(anfrage("/api/bank-abgleich/import", {
+      method: "POST",
+      body: { format: "camt.053", dateiname: "e2e-usd-rl.xml", xml: camtUsdRlXml, zweifaktorCode: "123456" },
+    }), realDeps);
+    expect(impUsdRl.status).toBe(200);
+    const impUsdRlJson = await impUsdRl.json();
+    expect(impUsdRlJson.import.ruecklastschriftenAnzahl).toBe(0);
+    expect(impUsdRlJson.import.ungeklaertAnzahl).toBe(1);
+    const zustandUsd = store.daten()[BANK_ABGLEICH_SCHLUESSEL];
+    expect(zustandUsd.ungeklaerte.some((u) => u.referenz === "E2E-RL-USD-DIRECT" && u.grund === "Währungskonflikt (USD)")).toBe(true);
 
     // 4. Synthetisches pain.002: NIEMALS zahlungseingaenge (Invariante 1!)
     const pain002Xml = `<?xml version="1.0" encoding="UTF-8"?>

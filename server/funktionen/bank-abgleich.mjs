@@ -344,16 +344,26 @@ function standardXmlParser({ xml, format, sha256 = "" }) {
       const rsn = tx.rsnCd || ntry.rsnCd || null;
 
       if (ntry.istRuecklast || (cdtDbt === "DBIT" && Boolean(rsn))) {
-        const rCode = rsn ? String(rsn).trim().toUpperCase() : "sonstige";
-        ruecklastschriften.push({
-          id: deterministischeId("rl", [format, basisHash, ref, rCode, txEuro, nIdx, tIdx]),
-          datum,
-          betragEuro: txEuro,
-          grundcode: rCode,
-          hinweis: tx.addtlInf || tx.ustrd || ntry.addtlInf || "",
-          mandatPruefenEmpfohlen: MANDAT_PRUEFEN_CODES.has(rCode),
-          gebuehrCent: null,
-        });
+        if (ccy !== "EUR") {
+          ungeklaerte.push({
+            id: deterministischeId("uk", [format, basisHash, "ccy-rl", ccy, ref, txEuro, nIdx, tIdx]),
+            datum,
+            betragEuro: txEuro,
+            referenz: ref,
+            grund: `Währungskonflikt (${ccy || "unbekannt"})`,
+          });
+        } else {
+          const rCode = rsn ? String(rsn).trim().toUpperCase() : "sonstige";
+          ruecklastschriften.push({
+            id: deterministischeId("rl", [format, basisHash, ref, rCode, txEuro, nIdx, tIdx]),
+            datum,
+            betragEuro: txEuro,
+            grundcode: rCode,
+            hinweis: tx.addtlInf || tx.ustrd || ntry.addtlInf || "",
+            mandatPruefenEmpfohlen: MANDAT_PRUEFEN_CODES.has(rCode),
+            gebuehrCent: null,
+          });
+        }
       } else if (cdtDbt === "CRDT" && txEuro > 0) {
         if (ccy !== "EUR") {
           ungeklaerte.push({
