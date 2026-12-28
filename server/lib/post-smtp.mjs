@@ -154,7 +154,9 @@ function messageIdAusIdempotenz(idempotenz) {
   return createHash("sha256").update(`centric-smtp-message-id:${schluessel}`).digest("hex");
 }
 
-/** Die vollständige Nachricht (Kopf + Rumpf), noch ohne Dot-Stuffing. */
+/** Die vollständige Nachricht (Kopf + Rumpf), noch ohne Dot-Stuffing.
+ * @param {{ von: string, an: string, betreff: string, text: string, jetzt?: Date, id?: string }} args
+ */
 export function baueNachricht({ von, an, betreff, text, jetzt = new Date(), id = randomUUID() }) {
   const absender = zerlegeAbsender(von);
   if (!absender) throw new SmtpFehler("Absenderadresse ungültig.", "konfiguration", "absender");

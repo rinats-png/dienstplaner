@@ -65,10 +65,11 @@ function zaehleAktiveVertrauenspersonen(vpListe, buchEintraege) {
   for (const v of vpListe) {
     if (!v || v.status !== "aktiv" || widerrufen.has(v.id)) continue;
     if (!WR4_VERFAHREN.includes(v.verifikationsArt)) continue;
-    if (!v.hinterlegtVon || String(v.hinterlegtVon).trim() === String(v.personId).trim()) continue;
+    const pNorm = String(v.personId ?? "").trim().toLowerCase();
+    if (!v.hinterlegtVon || String(v.hinterlegtVon).trim().toLowerCase() === pNorm) continue;
     const buchEintrag = hinterlegt.get(v.id);
     if (!buchEintrag || buchEintrag.verfahren !== v.verifikationsArt) continue;
-    if (buchEintrag.akteur && String(buchEintrag.akteur) === String(v.personId)) continue;
+    if (buchEintrag.akteur && String(buchEintrag.akteur).trim().toLowerCase() === pNorm) continue;
     aktiv += 1;
   }
   return { aktiv, widerrufen };

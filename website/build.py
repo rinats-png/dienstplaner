@@ -4874,6 +4874,12 @@ KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am S
       for (var i = 0; i < teile.length; i++) teile[i].hidden = teile[i].getAttribute("data-nur") !== a;
     }
     if (location.hash === "#demo") document.getElementById("k-art-vorfuehrung").checked = true;
+    window.addEventListener("hashchange", function () {
+      if (location.hash === "#demo") {
+        var r = document.getElementById("k-art-vorfuehrung");
+        if (r) { r.checked = true; artZeigen(); }
+      }
+    });
     /* „Angebot anfragen“ (Preisseite) führt mit ?anliegen=angebot hierher: passendes Anliegen mit Textvorschlag. */
     if (/[?&]anliegen=angebot(&|$)/.test(location.search)) {
       document.getElementById("k-art-angebot").checked = true;

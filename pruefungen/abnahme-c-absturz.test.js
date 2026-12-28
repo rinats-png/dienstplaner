@@ -64,9 +64,12 @@ const mitAblage = async (wurzel, f) => {
 
 const umgebung = (d) => ({ CENTRIC_STATIK: statik, CENTRIC_DATEN: d, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER,
   NODE_ENV: "production", CENTRIC_AUFRAEUMEN: "aus", CENTRIC_ZUSTELL_TAKT: "aus", CENTRIC_UEBERWACHUNG: "aus",
-  CENTRIC_ZUSTAND: `${d}-zustand`, CENTRIC_VERTRAUTE_PROXYS: undefined, CENTRIC_ADMIN: undefined,
+  CENTRIC_ZUSTAND: `${d}-zustand`, CENTRIC_SICHERUNG_STATUS: `${d}-sicherung-status.json`, CENTRIC_VERTRAUTE_PROXYS: undefined, CENTRIC_ADMIN: undefined,
   CENTRIC_TEILSPEICHERUNG: undefined, CENTRIC_IMPORT_AKTIV: undefined, CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT: undefined });
-const starten = (d) => serverStarten({ cwd: WURZEL, env: umgebung(d), wartenMs: 30_000 });
+const starten = async (d) => {
+  await writeFile(`${d}-sicherung-status.json`, JSON.stringify({ zeit: new Date().toISOString() }));
+  return serverStarten({ cwd: WURZEL, env: umgebung(d), wartenMs: 30_000 });
+};
 const hartBeenden = async (s) => {
   if (s.kind.exitCode === null && s.kind.signalCode === null) {
     const ende = new Promise((r) => s.kind.once("exit", r));

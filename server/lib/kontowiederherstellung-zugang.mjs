@@ -93,6 +93,13 @@ function leitungsPersonen(bestand, t) {
     && String(p.id) !== String(t.person)).map((p) => String(p.id)));
 }
 
+const laeuftAbVorbei = (wert, ms) => {
+  if (!wert) return false;
+  const s = String(wert);
+  const abMs = /^\d{4}-\d{2}-\d{2}$/.test(s) ? Date.parse(`${s}T23:59:59.999Z`) : Date.parse(s);
+  return !Number.isFinite(abMs) || abMs < ms;
+};
+
 /**
  * L1 (Review E7-W): die Personen hinter den Zugangscodes des Betriebs, die nach DERSELBEN Regel freigeben dürften wie
  * in nochGueltigFuer — nicht gesperrt, nicht abgelaufen, mit Person, an diesen Raum, Betrieb und Mandanten gebunden,
@@ -101,13 +108,6 @@ function leitungsPersonen(bestand, t) {
  * @param {{raum: string, mandantId: string, betrieb: number, person: string}} t @param {number} ms
  * @returns {Set<string>}
  */
-const laeuftAbVorbei = (wert, ms) => {
-  if (!wert) return false;
-  const s = String(wert);
-  const abMs = /^\d{4}-\d{2}-\d{2}$/.test(s) ? Date.parse(`${s}T23:59:59.999Z`) : Date.parse(s);
-  return !Number.isFinite(abMs) || abMs < ms;
-};
-
 function leitungscodePersonen(konten, bestand, t, ms) {
   const aus = new Set();
   for (const e of Object.values(konten || {})) {
