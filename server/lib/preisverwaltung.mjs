@@ -17,6 +17,7 @@
      5. historisch        unveränderliche Rechnungen & abgelöste Preisversionen
    ========================================================================== */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
@@ -48,15 +49,22 @@ export const PREISVERWALTUNG_HISTORIE_KEY = "preisverwaltung:historie";
 
 const SCHLUESSEL_TEIL = /^[A-Za-z0-9_.-]{1,120}$/;
 const preisverwaltungKetten = new Map();
-/** Serialisiert globale `preisverwaltung:*`-Schreibwege je Ablage-Wurzel (verhindert Hashketten-Bruch). */
+const preisverwaltungAktiv = new AsyncLocalStorage();
+/** Serialisiert globale `preisverwaltung:*`-Schreibwege je Ablage-Wurzel (wiedereintrittsfähig per AsyncLocalStorage, verhindert Hashketten-Bruch). */
 export function preisverwaltungSerialisiert(fn) {
   const schluessel = `preisverwaltung::${process.env.CENTRIC_DATEN || "/data"}`;
+  const gehaltenSet = preisverwaltungAktiv.getStore();
+  if (gehaltenSet && gehaltenSet.has(schluessel)) return Promise.resolve().then(fn);
   let k = preisverwaltungKetten.get(schluessel);
   if (!k) {
     k = { p: Promise.resolve() };
     preisverwaltungKetten.set(schluessel, k);
   }
-  const lauf = k.p.then(fn);
+  const lauf = k.p.then(() => {
+    const neuSet = new Set(gehaltenSet || []);
+    neuSet.add(schluessel);
+    return preisverwaltungAktiv.run(neuSet, fn);
+  });
   k.p = lauf.then(() => {}, () => {});
   return lauf;
 }
@@ -1387,8 +1395,11 @@ export async function mandantNeukundeSetzen(store, {
   if (faktor && faktor.antwort) {
     return { ok: false, status: faktor.antwort.status, code: "ZWEIFAKTOR_ERFORDERLICH", antwort: faktor.antwort };
   }
+  if (!faktor || faktor.aktiv !== true) {
+    return { ok: false, status: 403, code: "ZWEIFAKTOR_ERFORDERLICH", fehler: "Zweiter Faktor ist nicht aktiv oder nicht frisch." };
+  }
 
-  return unterRaumsperre(raum, async () => {
+  return preisverwaltungSerialisiert(() => unterRaumsperre(raum, async () => {
     const gelesen = await bestandLesenStreng(store, raum);
     if (!gelesen || !gelesen.bestand || !Array.isArray(gelesen.bestand.mandanten)) {
       return { ok: false, status: 404, code: "RAUM_NICHT_GEFUNDEN", fehler: "Mandantenraum nicht gefunden." };
@@ -1424,11 +1435,27 @@ export async function mandantNeukundeSetzen(store, {
       await historieAnhaengen(
         store,
         "mandant_neukunde_gesetzt",
-        { raum, mandantId, vorher: vorherWert, istNeukunde, begruendung: String(begruendung || "").slice(0, 200), bearbeiter: akteur },
+        { raum, mandantId, vorher: vorherWert, istNeukunde, begruendung: String(begruendung || "").slice(0, 500), bearbeiter: akteur },
         jetzt,
       );
     } catch (err) {
-      await bestandSchreiben(store, raum, gelesen.bestand, { erwarteterStand: geschrieben.stand, durch: akteur }).catch(() => {});
+      let rbErr = null;
+      try {
+        const rbRes = await bestandSchreiben(store, raum, gelesen.bestand, { erwarteterStand: geschrieben.stand, durch: akteur });
+        if (!rbRes || rbRes.ok === false) {
+          rbErr = new Error(`Rollback von kern:${raum} lieferte Standkonflikt.`);
+        }
+      } catch (e) {
+        rbErr = e;
+      }
+      if (rbErr) {
+        const prim = err instanceof Error ? err.message : String(err);
+        const rb = rbErr instanceof Error ? rbErr.message : String(rbErr);
+        throw new AggregateError(
+          [err, rbErr],
+          `Audit-Kette fehlgeschlagen (${prim}); Rollback von kern:${raum} ebenfalls fehlgeschlagen (${rb}) — manuelle Konsistenzprüfung erforderlich.`,
+        );
+      }
       throw err;
     }
     return {
@@ -1439,7 +1466,7 @@ export async function mandantNeukundeSetzen(store, {
       neukundenStatus: neukundenStatusBestimmen(aktualisiertMandant, stichtag),
       aktualisiertAm: String(jetzt),
     };
-  });
+  }));
 }
 
 /**

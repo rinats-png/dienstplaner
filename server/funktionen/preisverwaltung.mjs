@@ -933,7 +933,22 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
               { zeit: jetzt, akteur, begruendung: begr, override: ovPr.override },
             ].slice(-100),
           };
-          await store.setJSON(wsKey, neu);
+          try {
+            await store.setJSON(wsKey, neu);
+          } catch {
+            if (neukundeRes) {
+              await auditFn("schreiben", k, "fehler", "wachstumsschutz-override-teilweise",
+                { rolle: "betreiber", weg: pfad, mandantId }).catch(() => {});
+              return antwort({
+                fehler: "istNeukunde wurde bereits gespeichert, der Wachstumsschutz-Override konnte jedoch nicht gespeichert werden. Bitte den Override erneut speichern.",
+                code: "TEILWEISE_GESPEICHERT",
+                istNeukundePersistiert: true,
+                istNeukunde: neukundeRes.istNeukunde,
+                overrideGespeichert: false,
+              }, 500);
+            }
+            return fehler(503, "WACHSTUMSSCHUTZ_NICHT_GESPEICHERT", "Wachstumsschutz-Override konnte nicht gespeichert werden.");
+          }
           overrideGespeichert = neu.override;
         }
         await auditFn("schreiben", k, "ok", hatNeukunde && !hatOverride ? "mandant-neukunde" : "wachstumsschutz-override",

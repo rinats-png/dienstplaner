@@ -15,6 +15,7 @@ import {
   PREISVERSION_1211,
   PREISVERSION_1219,
   PREISVERSION_2027,
+  datumGueltig,
   neukundenStatusBestimmen,
   preisversion,
   preisversionImMonat,
@@ -176,34 +177,34 @@ export function BetreiberTarife({ db }) {
           </div>
         </Card>
       )}
-      <Card style={{ marginTop: 18 }}>
-        <CardHead>Kundenstatus &amp; Bestandsschutz (Stichtag {v.gueltigAb})</CardHead>
-        {(() => {
-          const stichtag = db && typeof db === "object" && typeof db.stichtag === "string" && /^\d{4}-\d{2}-\d{2}$/.test(db.stichtag)
-            ? db.stichtag
-            : v.gueltigAb;
-          const rohMandanten = db && typeof db === "object" && Array.isArray(db.mandanten)
-            ? db.mandanten.filter((m) => m && typeof m === "object" && !Array.isArray(m))
-            : [];
-          const zeilen = rohMandanten.map((m, idx) => {
-            const nk = neukundenStatusBestimmen(m, stichtag);
-            const monat = (nk.stichtag || stichtag).slice(0, 7);
-            let tarifStand = "—";
-            let versionStand = "—";
-            try { tarifStand = tarifImMonat(m, monat) || "—"; } catch { /* fallback */ }
-            try { versionStand = preisversionImMonat(m, monat) || "—"; } catch { /* fallback */ }
-            return {
-              key: typeof m.id === "string" && m.id ? m.id : `m-${idx}`,
-              name: typeof m.name === "string" && m.name.trim() ? m.name.trim() : (typeof m.id === "string" && m.id ? m.id : `Mandant ${idx + 1}`),
-              nk,
-              tarifStand,
-              versionStand,
-            };
-          });
-          const neukunden = zeilen.filter((z) => z.nk.istNeukunde).length;
-          const bestandskunden = zeilen.length - neukunden;
-          const altbestand = zeilen.filter((z) => z.nk.altbestand).length;
-          return (
+      {(() => {
+        const stichtag = db && typeof db === "object" && typeof db.stichtag === "string" && datumGueltig(db.stichtag)
+          ? db.stichtag
+          : v.gueltigAb;
+        const rohMandanten = db && typeof db === "object" && Array.isArray(db.mandanten)
+          ? db.mandanten.filter((m) => m && typeof m === "object" && !Array.isArray(m))
+          : [];
+        const zeilen = rohMandanten.map((m, idx) => {
+          const nk = neukundenStatusBestimmen(m, stichtag);
+          const monat = (nk.stichtag || stichtag).slice(0, 7);
+          let tarifStand = "—";
+          let versionStand = "—";
+          try { tarifStand = tarifImMonat(m, monat) || "—"; } catch { /* fallback */ }
+          try { versionStand = preisversionImMonat(m, monat) || "—"; } catch { /* fallback */ }
+          return {
+            key: typeof m.id === "string" && m.id ? m.id : `m-${idx}`,
+            name: typeof m.name === "string" && m.name.trim() ? m.name.trim() : (typeof m.id === "string" && m.id ? m.id : `Mandant ${idx + 1}`),
+            nk,
+            tarifStand,
+            versionStand,
+          };
+        });
+        const neukunden = zeilen.filter((z) => z.nk.istNeukunde).length;
+        const bestandskunden = zeilen.length - neukunden;
+        const altbestand = zeilen.filter((z) => z.nk.altbestand).length;
+        return (
+          <Card style={{ marginTop: 18 }}>
+            <CardHead>Kundenstatus &amp; Bestandsschutz (Stichtag {stichtag})</CardHead>
             <div style={{ padding: "14px 22px", display: "grid", gap: 12 }}>
               <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 13, color: C.dim, ...NUM }}>
                 <span>Neukunden: <strong style={{ color: C.text }}>{zahl(neukunden)}</strong></span>
@@ -250,9 +251,9 @@ export function BetreiberTarife({ db }) {
                 </div>
               )}
             </div>
-          );
-        })()}
-      </Card>
+          </Card>
+        );
+      })()}
       <Card style={{ marginTop: 18 }}>
         <CardHead>Historische Preisversionen (Bestandsschutz)</CardHead>
         <div style={{ padding: "16px 22px", fontSize: 13, color: C.dim, lineHeight: 1.55 }}>

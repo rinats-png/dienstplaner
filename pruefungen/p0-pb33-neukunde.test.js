@@ -39,7 +39,7 @@ import {
   preisverwaltungHistoriePruefen,
 } from "../server/lib/preisverwaltung.mjs";
 import { preisverwaltungBehandeln } from "../server/funktionen/preisverwaltung.mjs";
-import { VOLL_BETRIEB, VOLL_BETRIEB_WEG, bestandSicht } from "../server/lib/sicht.mjs";
+import { VOLL_BETRIEB, VOLL_BETRIEB_WEG, bestandSicht, bestandSichtBetreiber } from "../server/lib/sicht.mjs";
 import { BetreiberTarife } from "../src/ansichten/betreiber-tarife.jsx";
 import { LIVE_ZAHLUNG_FREIGEGEBEN, BUCHUNG_AKTIV } from "../server/lib/zahlungsadapter.mjs";
 import { SEPA_AUTO_EINZUG_ERLAUBT } from "../server/lib/sepa-mandat.mjs";
@@ -241,6 +241,12 @@ describe("P0-PB33 — neukundenStatusBestimmen, Serverfelder, Sichtbarkeit & Sna
     });
     expect(neukundenStatusBestimmen({ seit: "2027-01-01", preisversion: "unbekannt" }, "2026-12-24")).toMatchObject({
       istNeukunde: false, altbestand: true, begruendung: "preisversion_unbekannt_bestandsschutz",
+    });
+    expect(neukundenStatusBestimmen({ seit: "2027-01-01" }, "2026-12-24")).toMatchObject({
+      istNeukunde: false, quelle: "altbestand_abgeleitet", altbestand: true, begruendung: "preisversion_fehlt_bestandsschutz",
+    });
+    expect(neukundenStatusBestimmen({ seit: "2027-01-01", preisversion: null }, "2026-12-24")).toMatchObject({
+      istNeukunde: false, quelle: "altbestand_abgeleitet", altbestand: true, begruendung: "preisversion_fehlt_bestandsschutz",
     });
     expect(neukundenStatusBestimmen({ seit: "2027-01-01", preisversion: PREISVERSION_BE02 }, "2026-12-24")).toMatchObject({
       istNeukunde: true, quelle: "altbestand_abgeleitet", altbestand: true, begruendung: "seit_ab_stichtag",
@@ -445,10 +451,138 @@ describe("P0-PB33 — Preisverwaltung HTTP (wachstumsschutz, uebersicht, auswirk
     })).rejects.toThrow(/Audit-Kette/);
     expect((await bestandLesenStreng(store, RAUM)).bestand.mandanten.find((m) => m.id === "m-neu-501").istNeukunde).toBe(false);
     await store.setJSON(PREISVERWALTUNG_HISTORIE_KEY, histBackup);
+
+    // P2 #2: mandantNeukundeSetzen fail-closed bei !faktor || faktor.aktiv !== true
+    for (const ergFaktor of [null, undefined, {}, { aktiv: false }]) {
+      const fRes = await mandantNeukundeSetzen(store, {
+        raum: RAUM,
+        mandantId: "m-neu-501",
+        istNeukunde: true,
+        begruendung: "2FA fehlt",
+        sitzung: { rolle: "betreiber", konto: "bt-pb33" },
+        faktorPruefFn: async () => ergFaktor,
+      });
+      expect(fRes).toMatchObject({ ok: false, status: 403, code: "ZWEIFAKTOR_ERFORDERLICH" });
+    }
+
+    // P2 #2: 500-Zeichen-Limit in Audit-Begründung + parallele Direktaufrufe ohne Hashketten-Bruch
+    const langeBegr = "B".repeat(350);
+    const [p1, p2] = await Promise.all([
+      mandantNeukundeSetzen(store, {
+        raum: RAUM,
+        mandantId: "m-neu-501",
+        istNeukunde: true,
+        begruendung: langeBegr,
+        sitzung: { rolle: "betreiber", konto: "bt-pb33" },
+        faktorPruefFn: faktorOk,
+      }),
+      mandantNeukundeSetzen(store, {
+        raum: RAUM,
+        mandantId: "m-bestand-501",
+        istNeukunde: false,
+        begruendung: "Paralleltest",
+        sitzung: { rolle: "betreiber", konto: "bt-pb33" },
+        faktorPruefFn: faktorOk,
+      }),
+    ]);
+    expect(p1.ok && p2.ok).toBe(true);
+    const histNachParallel = await store.get(PREISVERWALTUNG_HISTORIE_KEY, { type: "json" });
+    expect(preisverwaltungHistoriePruefen(histNachParallel).ok).toBe(true);
+    const langerEintrag = histNachParallel.find((e) => e.ereignis === "mandant_neukunde_gesetzt" && e.begruendung === langeBegr);
+    expect(langerEintrag).toBeTruthy();
+
+    // P2 #2: Rollback-Fehler nach Audit-Fehler wirft AggregateError
+    const rollbackFailStore = {
+      get: (...args) => store.get(...args),
+      getWithMetadata: (...args) => store.getWithMetadata(...args),
+      delete: (...args) => store.delete(...args),
+      list: (...args) => store.list(...args),
+      async setJSON(key, val, opts) {
+        if (key === PREISVERWALTUNG_HISTORIE_KEY) throw new Error("audit-schreibfehler");
+        if (key.includes(RAUM) && Array.isArray(val && val.mandanten)
+          && val.mandanten.find((m) => m && m.id === "m-neu-501")?.istNeukunde === true) {
+          throw new Error("rollback-schreibfehler");
+        }
+        return store.setJSON(key, val, opts);
+      },
+    };
+    await expect(mandantNeukundeSetzen(rollbackFailStore, {
+      raum: RAUM,
+      mandantId: "m-neu-501",
+      istNeukunde: false,
+      begruendung: "Rollback-Test",
+      sitzung: { rolle: "betreiber", konto: "bt-pb33" },
+      faktorPruefFn: faktorOk,
+    })).rejects.toBeInstanceOf(AggregateError);
+    // Zustand im echten Store sauber zurücksetzen für folgenden HTTP-Test
+    await mandantNeukundeSetzen(store, {
+      raum: RAUM,
+      mandantId: "m-neu-501",
+      istNeukunde: true,
+      begruendung: "Reset nach Rollback-Test",
+      sitzung: { rolle: "betreiber", konto: "bt-pb33" },
+      faktorPruefFn: faktorOk,
+    });
+
+    // P2 #4: Teilweiser Commit bei Fehler in store.setJSON(wsKey, neu) -> explizites 500 TEILWEISE_GESPEICHERT
+    const wsKeyZiel = `preisverwaltung:wachstumsschutz:${RAUM}:m-neu-501`;
+    const teilStore = {
+      get: (...args) => store.get(...args),
+      getWithMetadata: (...args) => store.getWithMetadata(...args),
+      delete: (...args) => store.delete(...args),
+      list: (...args) => store.list(...args),
+      async setJSON(key, val, opts) {
+        if (key === wsKeyZiel) throw new Error("ws-schreibfehler");
+        return store.setJSON(key, val, opts);
+      },
+    };
+    const teilRes = await callApi("/api/preisverwaltung/wachstumsschutz/override", {
+      methode: "POST",
+      token: bt,
+      rumpf: {
+        raum: RAUM,
+        mandantId: "m-neu-501",
+        istNeukunde: false,
+        override: { tage: 80 },
+        begruendung: "Teilfehler-Pruefung",
+      },
+      deps: { store: teilStore, betreiberFaktorFrischFn: faktorOk },
+    });
+    expect(teilRes.status, teilRes.text).toBe(500);
+    expect(teilRes.json).toMatchObject({
+      code: "TEILWEISE_GESPEICHERT",
+      istNeukundePersistiert: true,
+      istNeukunde: false,
+      overrideGespeichert: false,
+    });
+    expect((await bestandLesenStreng(store, RAUM)).bestand.mandanten.find((m) => m.id === "m-neu-501").istNeukunde).toBe(false);
   });
 });
 
 describe("P0-PB33 — BetreiberTarife Anzeige (Crystal 1.5, null-safe)", () => {
+  it("behält persistiertes istNeukunde durch bestandSichtBetreiber und zeigt Stichtag konsistent", () => {
+    const rohDb = {
+      version: 9,
+      stichtag: "2027-02-01",
+      mandanten: [
+        musterMandant("m-bt-neu", "Persistiert Neu GmbH", { istNeukunde: true, seit: "2026-01-01", preisversion: PREISVERSION_1219 }),
+      ],
+    };
+    const betreiberDb = bestandSichtBetreiber(rohDb);
+    expect(betreiberDb.mandanten[0].istNeukunde).toBe(true);
+    const html = renderToStaticMarkup(h(BetreiberTarife, { db: { ...betreiberDb, stichtag: "2027-02-01" } }));
+    expect(html).toContain("Kundenstatus &amp; Bestandsschutz (Stichtag 2027-02-01)");
+    expect(html).toContain("Persistiert Neu GmbH");
+    expect(html).toContain("Neukunde");
+    expect(html).toContain("persistiert");
+    expect(html).toContain(`Altbestand abgeleitet: <strong`);
+    expect(html).not.toContain(">Altbestand abgeleitet</span>");
+
+    const htmlUngueltig = renderToStaticMarkup(h(BetreiberTarife, { db: { ...betreiberDb, stichtag: "2026-02-30" } }));
+    expect(htmlUngueltig).not.toContain("2026-02-30");
+    expect(htmlUngueltig).toContain(`Kundenstatus &amp; Bestandsschutz (Stichtag ${PREISVERSION_BE02})`);
+  });
+
   it("zeigt Neukunde, Bestandskunde, Altbestand-Hinweis, Tarif/Preisversion ohne Hex-Farben", () => {
     const html = renderToStaticMarkup(h(BetreiberTarife, {
       db: {

@@ -915,6 +915,9 @@ export function neukundenStatusBestimmen(mandant, stichtag) {
   if (mandant.preisversion !== undefined && mandant.preisversion !== null && !versionGueltig(mandant.preisversion)) {
     return { istNeukunde: false, quelle: "altbestand_abgeleitet", altbestand: true, begruendung: "preisversion_unbekannt_bestandsschutz", stichtag: effStichtag };
   }
+  if ((mandant.preisversion === undefined || mandant.preisversion === null) && seitTag && seitTag >= effStichtag) {
+    return { istNeukunde: false, quelle: "altbestand_abgeleitet", altbestand: true, begruendung: "preisversion_fehlt_bestandsschutz", stichtag: effStichtag };
+  }
   if (seitTag && seitTag >= effStichtag) {
     return { istNeukunde: true, quelle: "altbestand_abgeleitet", altbestand: true, begruendung: "seit_ab_stichtag", stichtag: effStichtag };
   }
