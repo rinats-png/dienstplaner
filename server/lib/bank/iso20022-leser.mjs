@@ -150,14 +150,22 @@ function entitiesDekodieren(text) {
 
 function vorpruefungSicherheit(xml) {
   if (xml.includes("\0")) fehler("XML_NULLBYTE", "XML-Eingabe enthält unzulässige Nullbytes.");
-  /* CDATA-Inhalte für die DTD-/Entity-Deklarationssuche ausblenden, damit
-     legitime Verwendungszwecktexte nicht fälschlich als DTD gelten. */
-  const ohneCdata = xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "");
-  if (/<!\s*(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST|NOTATION|\[(?:INCLUDE|IGNORE))\b/i.test(ohneCdata)) {
-    fehler("XML_DTD_VERBOTEN", "DTD-, DOCTYPE- oder ENTITY-Deklarationen sind nicht zulässig.");
-  }
-  if (/<\?(?!xml(?:\s|\?>))/i.test(ohneCdata)) {
-    fehler("XML_PI_VERBOTEN", "Unzulässige Processing-Instruction im XML abgewiesen.");
+  /* Linearer Scan (O(n)) ohne Backtracking-Regex: überspringt gültige
+     CDATA-Bereiche und bricht bei ungeschlossenem `<![CDATA[` sofort ab. */
+  let pos = 0;
+  while (pos < xml.length) {
+    const cdStart = xml.indexOf("<![CDATA[", pos);
+    const segment = cdStart === -1 ? xml.slice(pos) : xml.slice(pos, cdStart);
+    if (/<!\s*(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST|NOTATION|\[(?:INCLUDE|IGNORE))\b/i.test(segment)) {
+      fehler("XML_DTD_VERBOTEN", "DTD-, DOCTYPE- oder ENTITY-Deklarationen sind nicht zulässig.");
+    }
+    if (/<\?(?!xml(?:\s|\?>))/i.test(segment)) {
+      fehler("XML_PI_VERBOTEN", "Unzulässige Processing-Instruction im XML abgewiesen.");
+    }
+    if (cdStart === -1) break;
+    const cdEnd = xml.indexOf("]]>", cdStart + 9);
+    if (cdEnd === -1) fehler("XML_SYNTAX", "Ungeschlossener CDATA-Abschnitt.");
+    pos = cdEnd + 3;
   }
 }
 
@@ -256,6 +264,10 @@ function xmlBaumParsen(rohXml, opt = {}) {
         }
         if (/\b(?:SYSTEM|PUBLIC)\b/i.test(dekl)) {
           fehler("XML_DTD_VERBOTEN", "Externe Referenz in XML-Deklaration nicht zulässig.");
+        }
+        const encMatch = /\bencoding\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(dekl);
+        if (encMatch && (encMatch[1] || encMatch[2] || "").trim().toUpperCase() !== "UTF-8") {
+          fehler("XML_ENCODING", "Nur UTF-8-Kodierung ist in ISO-20022-Nachrichten zulässig.");
         }
         xmlDeklGesehen = true;
         i = ende + 2;
@@ -414,8 +426,16 @@ function bkTxCdAusKnoten(ntry) {
 
 function namespaceErmitteln(root) {
   const nsAttr = root.prefix ? `xmlns:${root.prefix}` : "xmlns";
-  const ns = root.attr[nsAttr] || root.attr.xmlns || null;
-  return typeof ns === "string" && ns.trim() ? ns.trim() : null;
+  const direkt = typeof root.attr[nsAttr] === "string" ? root.attr[nsAttr].trim() : "";
+  const standard = typeof root.attr.xmlns === "string" ? root.attr.xmlns.trim() : "";
+  if (root.prefix && direkt && standard && direkt !== standard) {
+    fehler("ISO20022_NAMESPACE_KONFLIKT", "Widersprüchliche Namespace-Deklarationen auf `Document`.");
+  }
+  const ns = direkt || standard;
+  if (!ns) {
+    fehler("ISO20022_NAMESPACE_UNGUELTIG", "ISO-20022-Namespace auf `Document` fehlt oder ist leer.");
+  }
+  return ns;
 }
 
 function typErmitteln(root, namespace) {
@@ -431,17 +451,24 @@ function typErmitteln(root, namespace) {
   if (!typAusKind) {
     fehler("ISO20022_TYP_UNBEKANNT", "Nachrichtentyp wird nicht unterstützt (nur camt.052/053/054, pain.002).");
   }
-  let schemaVersion = null;
-  if (namespace) {
-    const m = /^urn:iso:std:iso:20022:tech:xsd:(camt\.052|camt\.053|camt\.054|pain\.002)\.(\d{3}\.\d{2})$/.exec(namespace);
-    if (!m) {
-      fehler("ISO20022_NAMESPACE_UNGUELTIG", "Unbekannter oder nicht unterstützter ISO-20022-Namespace.");
-    }
-    if (m[1] !== typAusKind) {
-      fehler("ISO20022_NAMESPACE_KONFLIKT", "Namespace und Nachrichtenelement stimmen nicht überein.");
-    }
-    schemaVersion = `${m[1]}.${m[2]}`;
+  if (nachricht.prefix !== root.prefix) {
+    fehler("ISO20022_NAMESPACE_KONFLIKT", "Namespace-Präfix des Nachrichtenelements weicht von `Document` ab.");
   }
+  const kindNsKey = nachricht.prefix ? `xmlns:${nachricht.prefix}` : "xmlns";
+  if (Object.hasOwn(nachricht.attr, kindNsKey) && nachricht.attr[kindNsKey].trim() !== namespace) {
+    fehler("ISO20022_NAMESPACE_KONFLIKT", "Namespace-Überschreibung auf dem Nachrichtenelement widerspricht `Document`.");
+  }
+  if (nachricht.prefix && Object.hasOwn(nachricht.attr, "xmlns") && nachricht.attr.xmlns.trim() !== namespace) {
+    fehler("ISO20022_NAMESPACE_KONFLIKT", "Standard-Namespace-Überschreibung auf dem Nachrichtenelement widerspricht `Document`.");
+  }
+  const m = /^urn:iso:std:iso:20022:tech:xsd:(camt\.052|camt\.053|camt\.054|pain\.002)\.(\d{3}\.\d{2})$/.exec(namespace);
+  if (!m) {
+    fehler("ISO20022_NAMESPACE_UNGUELTIG", "Unbekannter oder nicht unterstützter ISO-20022-Namespace.");
+  }
+  if (m[1] !== typAusKind) {
+    fehler("ISO20022_NAMESPACE_KONFLIKT", "Namespace und Nachrichtenelement stimmen nicht überein.");
+  }
+  const schemaVersion = `${m[1]}.${m[2]}`;
   return { typ: typAusKind, nachricht, schemaVersion };
 }
 
@@ -498,7 +525,11 @@ function camtParsen(nachricht, typ) {
     const berichtId = textVon(rpt, ["Id"]);
     const berichtCreDtTm = textVon(rpt, ["CreDtTm"]) || creDtTm;
     const iban = textVon(rpt, ["Acct", "Id", "IBAN"]);
-    const kontoWaehrung = textVon(rpt, ["Acct", "Ccy"]);
+    const kontoWaehrungRoh = textVon(rpt, ["Acct", "Ccy"]);
+    const kontoWaehrung = kontoWaehrungRoh ? kontoWaehrungRoh.toUpperCase() : null;
+    if (kontoWaehrung !== null && !WAEHRUNG_MUSTER.test(kontoWaehrung)) {
+      fehler("WAEHRUNG_UNGUELTIG", "Ungültiger ISO-4217-Währungscode auf Kontoebene.");
+    }
     const rptEintraege = [];
 
     for (const ntry of kinder(rpt, "Ntry")) {
@@ -530,7 +561,11 @@ function camtParsen(nachricht, typ) {
           if (nbRoh !== null) {
             if (!/^\d+$/.test(nbRoh)) fehler("BATCH_ANZAHL_UNGUELTIG", "Ungültige `Btch/NbOfTxs`-Anzahl.");
             const nb = Number(nbRoh);
-            btchNbOfTxs = (btchNbOfTxs ?? 0) + nb;
+            const summeNb = (btchNbOfTxs ?? 0) + nb;
+            if (!Number.isSafeInteger(nb) || !Number.isSafeInteger(summeNb)) {
+              fehler("BATCH_ANZAHL_UNGUELTIG", "Ungültige oder übergroße `Btch/NbOfTxs`-Anzahl.");
+            }
+            btchNbOfTxs = summeNb;
           }
           if (!btchMsgId) btchMsgId = textVon(btch, ["MsgId"]);
           if (!btchPmtInfId) btchPmtInfId = textVon(btch, ["PmtInfId"]);
@@ -540,15 +575,25 @@ function camtParsen(nachricht, typ) {
         }
       }
 
+      const ntryWaehrung = waehrung || kontoWaehrung || null;
+      const waehrungsKonflikt = !ntryWaehrung
+        || (waehrung !== null && kontoWaehrung !== null && waehrung !== kontoWaehrung)
+        || txDetails.some((t) => !t.waehrung || t.waehrung !== ntryWaehrung);
       const istSammel = (btchNbOfTxs !== null && btchNbOfTxs > 1) || txDetails.length > 1;
       const sammelOhneDetails = (btchNbOfTxs !== null && btchNbOfTxs > 1) && txDetails.length === 0;
-      const einzelBetragSumme = txDetails.every((t) => Number.isInteger(t.betragCent))
-        ? txDetails.reduce((s, t) => s + t.betragCent, 0)
+      const alleMitBetrag = txDetails.every((t) => Number.isSafeInteger(t.betragCent));
+      const alleRichtungGueltig = txDetails.every((t) => t.cdtDbtInd === "CRDT" || t.cdtDbtInd === "DBIT");
+      const sollNetto = (cdtDbtInd === "CRDT" ? 1n : -1n) * BigInt(betragCent);
+      const einzelNettoSumme = alleMitBetrag && alleRichtungGueltig
+        ? txDetails.reduce((s, t) => s + (t.cdtDbtInd === "CRDT" ? 1n : -1n) * BigInt(t.betragCent), 0n)
         : null;
       const anzahlStimmtNicht = btchNbOfTxs !== null && txDetails.length > 0 && txDetails.length !== btchNbOfTxs;
-      const summeStimmtNicht = txDetails.length > 0 && einzelBetragSumme !== null && einzelBetragSumme !== betragCent;
-      const fehlendeTxBetraege = istSammel && txDetails.length > 0 && einzelBetragSumme === null;
-      const sammelUnvollstaendig = istSammel && (anzahlStimmtNicht || summeStimmtNicht || fehlendeTxBetraege);
+      const richtungKonflikt = txDetails.length > 0 && !alleRichtungGueltig;
+      const summeStimmtNicht = txDetails.length > 0 && einzelNettoSumme !== null && einzelNettoSumme !== sollNetto;
+      const fehlendeTxBetraege = istSammel && txDetails.length > 0 && !alleMitBetrag;
+      const betragsOderWaehrungsKonflikt = richtungKonflikt || summeStimmtNicht || waehrungsKonflikt;
+      const sammelUnvollstaendig = (istSammel && (anzahlStimmtNicht || fehlendeTxBetraege || betragsOderWaehrungsKonflikt))
+        || (!istSammel && txDetails.length === 1 && betragsOderWaehrungsKonflikt);
 
       const allein = txDetails.length === 1 ? txDetails[0] : null;
       const { rsnCd: ntryRsnCd, addtlInf: ntryAddtlInf } = rsnAusKnoten(ntry);
@@ -568,7 +613,9 @@ function camtParsen(nachricht, typ) {
         ntryRef,
         acctSvcrRef: acctSvcrRef || (allein ? allein.acctSvcrRef : null) || null,
         betragCent,
-        waehrung: waehrung || kontoWaehrung || null,
+        waehrung: ntryWaehrung,
+        waehrungsKonflikt,
+        betragsOderWaehrungsKonflikt,
         cdtDbtInd,
         status,
         gebucht: status === "BOOK",

@@ -42,14 +42,22 @@ export const KLAERUNG_GRUENDE = Object.freeze([
   "mehrdeutig",
   "kein_treffer",
   "sammel_summe_abweichend",
+  "waehrung_konflikt",
   "nicht_gebucht",
   "mandant_konflikt",
   "storno_konflikt",
 ]);
 const NICHT_BEZAHLT_END = new Set(["bezahlt", "ueberzahlt", "storniert"]);
 const IGNORIERTE_END_TO_END = new Set(["NOTPROVIDED", "N/A", "-"]);
+const WAEHRUNG_MUSTER = /^[A-Z]{3}$/;
 
 const kurzHash = (wert) => createHash("sha256").update(String(wert)).digest("hex").slice(0, 16);
+const mandantScope = (mandantId) => (mandantId ? String(mandantId).trim() : "__global__");
+const waehrungNorm = (wert) => {
+  if (typeof wert !== "string") return null;
+  const norm = wert.trim().toUpperCase();
+  return WAEHRUNG_MUSTER.test(norm) ? norm : null;
+};
 
 function zeitStempel(jetzt) {
   if (typeof jetzt === "function") return zeitStempel(jetzt());
@@ -227,9 +235,14 @@ function unterzahlungGrenze(betragCent, opt) {
   return Math.min(500, Math.floor(betragCent / 10));
 }
 
-function gutschriftAnwenden(zustand, r, { betragCent, referenz, buchungsDatum, quelleTyp, msgId, weg, zeit, unterzahlungMaxCent }) {
+function gutschriftAnwenden(zustand, r, { betragCent, waehrung, referenz, buchungsDatum, quelleTyp, msgId, weg, zeit, unterzahlungMaxCent }) {
   if (r.status === "storniert") {
     return { ok: false, grund: "storno_konflikt" };
+  }
+  const txCcy = waehrungNorm(waehrung);
+  const rechnungCcy = waehrungNorm(r.waehrung);
+  if (!txCcy || !rechnungCcy || txCcy !== rechnungCcy) {
+    return { ok: false, grund: "waehrung_konflikt" };
   }
   const vorStatus = r.status;
   const neuBezahlt = r.bezahltCent + betragCent;
@@ -273,7 +286,12 @@ function gutschriftAnwenden(zustand, r, { betragCent, referenz, buchungsDatum, q
   return { ok: true, vorStatus, nachStatus: r.status };
 }
 
-function ruecklastAnwenden(zustand, r, { betragCent, referenz, buchungsDatum, quelleTyp, msgId, rsnCd, addtlInf, weg, zeit }) {
+function ruecklastAnwenden(zustand, r, { betragCent, waehrung, referenz, buchungsDatum, quelleTyp, msgId, rsnCd, addtlInf, weg, zeit }) {
+  const txCcy = waehrungNorm(waehrung);
+  const rechnungCcy = waehrungNorm(r.waehrung);
+  if (!txCcy || !rechnungCcy || txCcy !== rechnungCcy) {
+    return { ok: false, grund: "waehrung_konflikt" };
+  }
   const vorStatus = r.status;
   r.bezahltCent = Math.max(0, r.bezahltCent - betragCent);
   r.restbetragCent = Math.max(0, r.betragCent - r.bezahltCent);
@@ -303,19 +321,28 @@ function ruecklastAnwenden(zustand, r, { betragCent, referenz, buchungsDatum, qu
     vorStatus,
     nachStatus: r.status,
   });
+  return { ok: true, vorStatus, nachStatus: r.status };
 }
 
-function batchSchluessel(ntry, sha256, idx) {
-  if (ntry.acctSvcrRef) return `ref:${ntry.acctSvcrRef}`;
-  if (ntry.btchPmtInfId) return `pmt:${ntry.btchPmtInfId}`;
-  if (ntry.btchMsgId) return `msg:${ntry.btchMsgId}`;
-  return `hash:${sha256.slice(0, 16)}:${idx}`;
+function batchSchluessel(ntry, sha256, idx, scope) {
+  let basis;
+  if (ntry.acctSvcrRef) basis = `ref:${ntry.acctSvcrRef}`;
+  else if (ntry.btchPmtInfId) basis = `pmt:${ntry.btchPmtInfId}`;
+  else if (ntry.btchMsgId) basis = `msg:${ntry.btchMsgId}`;
+  else basis = `hash:${sha256.slice(0, 16)}:${idx}`;
+  return `${scope}|${basis}`;
 }
 
-function einzelTxKey(ntry, tx, txIdx, sha256, ntryIdx) {
+function einzelTxKeys(ntry, tx, txIdx, sha256, ntryIdx, scope, istEinzelBuchung) {
   const basis = tx.acctSvcrRef || ntry.acctSvcrRef || ntry.ntryRef || `${sha256.slice(0, 16)}:${ntryIdx}`;
   const fein = tx.txId || (istEchteEndToEnd(tx.endToEndId) ? tx.endToEndId : `idx${txIdx}`);
-  return `${ntry.cdtDbtInd}|${basis}|${fein}|${tx.betragCent}`;
+  const keys = [`${scope}|${ntry.cdtDbtInd}|${basis}|${fein}|${tx.betragCent}`];
+  const stabileRef = tx.acctSvcrRef || ntry.acctSvcrRef || null;
+  if (istEinzelBuchung && stabileRef) {
+    const ccy = waehrungNorm(tx.waehrung || ntry.waehrung) || "";
+    keys.push(`${scope}|single|${ntry.cdtDbtInd}|${stabileRef}|${tx.betragCent}|${ccy}`);
+  }
+  return keys;
 }
 
 function arbeitspostenErstellen(parsed) {
@@ -342,10 +369,11 @@ function leereZusammenfassung() {
 
 function postenVerarbeiten(zustand, posten, meta) {
   const { typ, msgId, sha256, mandantId, zeit, unterzahlungMaxCent, quelle, zusammenfassung, neueKlaerungen } = meta;
+  const scope = mandantScope(mandantId);
 
   if (posten.art === "pain002") {
     const m = posten.daten;
-    const dedupKey = `pain002|${msgId || sha256.slice(0, 16)}|${posten.idx}|${m.origEndToEndId || ""}|${m.status || ""}`;
+    const dedupKey = `${scope}|pain002|${msgId || sha256.slice(0, 16)}|${posten.idx}|${m.origEndToEndId || ""}|${m.status || ""}`;
     if (Object.hasOwn(zustand.gebuchteReferenzen, dedupKey)) {
       zusammenfassung.duplikateUebersprungen += 1;
       return;
@@ -409,7 +437,8 @@ function postenVerarbeiten(zustand, posten, meta) {
 
   /* CAMT-Eintrag (camt.052 / camt.053 / camt.054) */
   const ntry = posten.daten;
-  const bKey = batchSchluessel(ntry, sha256, posten.idx);
+  const ntryWaehrung = waehrungNorm(ntry.waehrung);
+  const bKey = batchSchluessel(ntry, sha256, posten.idx, scope);
 
   if (!ntry.gebucht) {
     /* PDNG / INFO aus camt.052 o. ä.: noch keine endgültige Buchung → niemals ausgleichen. */
@@ -428,11 +457,21 @@ function postenVerarbeiten(zustand, posten, meta) {
   /* HARTE INVARIANTE 2: Sammelgutschrift ohne vollständige TxDtls-Aufschlüsselung → zwingend Klärungsfall! */
   if (ntry.istSammel && (ntry.sammelOhneDetails || ntry.sammelUnvollstaendig || ntry.txDetails.length === 0)) {
     if (Object.hasOwn(zustand.aufgeloesteSammler, bKey)) {
-      zusammenfassung.duplikateUebersprungen += 1;
-      return;
-    }
-    if (!Object.hasOwn(zustand.offeneSammler, bKey)) {
-      const grund = ntry.sammelUnvollstaendig ? "sammel_summe_abweichend" : "wartet_auf_camt054";
+      const aufgeloest = zustand.aufgeloesteSammler[bKey];
+      const exakteZusammenfassung = ntry.sammelOhneDetails
+        && !ntry.sammelUnvollstaendig
+        && !ntry.waehrungsKonflikt
+        && aufgeloest.betragCent === ntry.betragCent
+        && aufgeloest.waehrung === ntryWaehrung
+        && (ntry.btchNbOfTxs === null || aufgeloest.anzahlTx === ntry.btchNbOfTxs);
+      if (exakteZusammenfassung) {
+        zusammenfassung.duplikateUebersprungen += 1;
+        return;
+      }
+      /* Widersprüchliche oder fehlerhafte Nachlieferung für bereits aufgelösten Sammler → Klärungsfall! */
+      const grund = ntry.waehrungsKonflikt || (aufgeloest.waehrung && aufgeloest.waehrung !== ntryWaehrung)
+        ? "waehrung_konflikt"
+        : "sammel_summe_abweichend";
       const kl = klaerungAnlegen(zustand, {
         grund,
         mandantId: mandantId || null,
@@ -442,7 +481,31 @@ function postenVerarbeiten(zustand, posten, meta) {
         batchKey: bKey,
         iban: ntry.iban,
         betragCent: ntry.betragCent,
-        waehrung: ntry.waehrung,
+        waehrung: ntryWaehrung,
+        cdtDbtInd: ntry.cdtDbtInd,
+        btchNbOfTxs: ntry.btchNbOfTxs,
+        buchungsDatum: ntry.buchungsDatum,
+        ustrd: ntry.ustrd,
+        rsnCd: ntry.rsnCd,
+      }, zeit);
+      zusammenfassung.klaerungen += 1;
+      neueKlaerungen.push(kl.id);
+      return;
+    }
+    if (!Object.hasOwn(zustand.offeneSammler, bKey)) {
+      const grund = ntry.waehrungsKonflikt
+        ? "waehrung_konflikt"
+        : (ntry.sammelUnvollstaendig ? "sammel_summe_abweichend" : "wartet_auf_camt054");
+      const kl = klaerungAnlegen(zustand, {
+        grund,
+        mandantId: mandantId || null,
+        quelleTyp: typ,
+        msgId,
+        referenz: ntry.acctSvcrRef || bKey,
+        batchKey: bKey,
+        iban: ntry.iban,
+        betragCent: ntry.betragCent,
+        waehrung: ntryWaehrung,
         cdtDbtInd: ntry.cdtDbtInd,
         btchNbOfTxs: ntry.btchNbOfTxs,
         buchungsDatum: ntry.buchungsDatum,
@@ -457,6 +520,7 @@ function postenVerarbeiten(zustand, posten, meta) {
         btchMsgId: ntry.btchMsgId || null,
         iban: ntry.iban,
         betragCent: ntry.betragCent,
+        waehrung: ntryWaehrung,
         btchNbOfTxs: ntry.btchNbOfTxs,
         buchungsDatum: ntry.buchungsDatum,
         mandantId: mandantId || null,
@@ -480,11 +544,35 @@ function postenVerarbeiten(zustand, posten, meta) {
     return;
   }
 
+  /* Einzelposten mit widersprüchlicher Währung, Richtung oder TxDtls-Summe → fail-closed Klärung. */
+  if (!ntry.istSammel && (ntry.sammelUnvollstaendig || ntry.waehrungsKonflikt || ntry.betragsOderWaehrungsKonflikt || !ntryWaehrung)) {
+    const grund = ntry.waehrungsKonflikt || !ntryWaehrung ? "waehrung_konflikt" : "sammel_summe_abweichend";
+    const kl = klaerungAnlegen(zustand, {
+      grund,
+      mandantId: mandantId || null,
+      quelleTyp: typ,
+      msgId,
+      referenz: ntry.acctSvcrRef || bKey,
+      batchKey: bKey,
+      iban: ntry.iban,
+      betragCent: ntry.betragCent,
+      waehrung: ntryWaehrung,
+      cdtDbtInd: ntry.cdtDbtInd,
+      buchungsDatum: ntry.buchungsDatum,
+      ustrd: ntry.ustrd,
+      rsnCd: ntry.rsnCd,
+    }, zeit);
+    zusammenfassung.klaerungen += 1;
+    neueKlaerungen.push(kl.id);
+    return;
+  }
+
   /* Einzelposten oder vollständig aufgeschlüsselter Sammler (z. B. camt.054 mit TxDtls) */
   const txListe = ntry.txDetails.length > 0
     ? ntry.txDetails.map((tx) => ({
       ...tx,
       betragCent: Number.isInteger(tx.betragCent) ? tx.betragCent : ntry.betragCent,
+      waehrung: waehrungNorm(tx.waehrung || ntryWaehrung),
       cdtDbtInd: tx.cdtDbtInd || ntry.cdtDbtInd,
       rsnCd: tx.rsnCd || ntry.rsnCd,
       addtlInf: tx.addtlInf || ntry.addtlInf,
@@ -495,18 +583,24 @@ function postenVerarbeiten(zustand, posten, meta) {
       endToEndId: ntry.endToEndId,
       mndtId: ntry.mndtId,
       betragCent: ntry.betragCent,
-      waehrung: ntry.waehrung,
+      waehrung: ntryWaehrung,
       cdtDbtInd: ntry.cdtDbtInd,
       ustrd: ntry.ustrd,
       rsnCd: ntry.rsnCd,
       addtlInf: ntry.addtlInf,
       txId: null,
     }];
+  const istEinzelBuchung = !ntry.istSammel && txListe.length === 1;
 
   let offenerSammler = Object.hasOwn(zustand.offeneSammler, bKey) ? zustand.offeneSammler[bKey] : null;
+  if (offenerSammler && (offenerSammler.mandantId || null) !== (mandantId || null)) {
+    offenerSammler = null;
+  }
   if (!offenerSammler && ntry.istSammel && ntry.txDetails.length > 0 && !ntry.sammelUnvollstaendig) {
     const kandidaten = Object.values(zustand.offeneSammler).filter((s) => (
-      s.betragCent === ntry.betragCent
+      (s.mandantId || null) === (mandantId || null)
+      && s.betragCent === ntry.betragCent
+      && (!s.waehrung || s.waehrung === ntryWaehrung)
       && (!s.iban || !ntry.iban || s.iban === ntry.iban)
       && (
         (ntry.btchPmtInfId && s.btchPmtInfId === ntry.btchPmtInfId)
@@ -519,8 +613,9 @@ function postenVerarbeiten(zustand, posten, meta) {
 
   for (let txIdx = 0; txIdx < txListe.length; txIdx += 1) {
     const tx = txListe[txIdx];
-    const txKey = einzelTxKey(ntry, tx, txIdx, sha256, posten.idx);
-    if (Object.hasOwn(zustand.gebuchteReferenzen, txKey)) {
+    const txKeys = einzelTxKeys(ntry, tx, txIdx, sha256, posten.idx, scope, istEinzelBuchung);
+    const txKey = txKeys[0];
+    if (txKeys.some((k) => Object.hasOwn(zustand.gebuchteReferenzen, k))) {
       zusammenfassung.duplikateUebersprungen += 1;
       continue;
     }
@@ -529,8 +624,9 @@ function postenVerarbeiten(zustand, posten, meta) {
     if (istRuecklast) {
       const treffer = rechnungSuchen(zustand, tx, { mandantId, nurOffene: false });
       if (treffer.status === "gefunden") {
-        ruecklastAnwenden(zustand, treffer.rechnung, {
+        const erg = ruecklastAnwenden(zustand, treffer.rechnung, {
           betragCent: tx.betragCent,
+          waehrung: tx.waehrung || ntryWaehrung,
           referenz: tx.acctSvcrRef || txKey,
           buchungsDatum: ntry.buchungsDatum,
           quelleTyp: typ,
@@ -540,7 +636,27 @@ function postenVerarbeiten(zustand, posten, meta) {
           weg: treffer.weg,
           zeit,
         });
-        zusammenfassung.ruecklastschrift += 1;
+        if (!erg.ok) {
+          const kl = klaerungAnlegen(zustand, {
+            grund: erg.grund,
+            mandantId: mandantId || null,
+            quelleTyp: typ,
+            msgId,
+            referenz: tx.acctSvcrRef || txKey,
+            betragCent: tx.betragCent,
+            waehrung: tx.waehrung || ntryWaehrung,
+            cdtDbtInd: "DBIT",
+            rsnCd: tx.rsnCd,
+            rechnungId: treffer.rechnung.id,
+            buchungsDatum: ntry.buchungsDatum,
+            ustrd: tx.ustrd,
+          }, zeit);
+          zusammenfassung.klaerungen += 1;
+          neueKlaerungen.push(kl.id);
+          alleVerarbeitet = false;
+        } else {
+          zusammenfassung.ruecklastschrift += 1;
+        }
       } else {
         const kl = klaerungAnlegen(zustand, {
           grund: treffer.status,
@@ -549,7 +665,7 @@ function postenVerarbeiten(zustand, posten, meta) {
           msgId,
           referenz: tx.acctSvcrRef || txKey,
           betragCent: tx.betragCent,
-          waehrung: tx.waehrung || ntry.waehrung,
+          waehrung: tx.waehrung || ntryWaehrung,
           cdtDbtInd: "DBIT",
           rsnCd: tx.rsnCd,
           endToEndId: tx.endToEndId,
@@ -561,7 +677,7 @@ function postenVerarbeiten(zustand, posten, meta) {
         neueKlaerungen.push(kl.id);
         alleVerarbeitet = false;
       }
-      zustand.gebuchteReferenzen[txKey] = zeit;
+      for (const k of txKeys) zustand.gebuchteReferenzen[k] = zeit;
       continue;
     }
 
@@ -570,6 +686,7 @@ function postenVerarbeiten(zustand, posten, meta) {
       if (treffer.status === "gefunden") {
         const erg = gutschriftAnwenden(zustand, treffer.rechnung, {
           betragCent: tx.betragCent,
+          waehrung: tx.waehrung || ntryWaehrung,
           referenz: tx.acctSvcrRef || txKey,
           buchungsDatum: ntry.buchungsDatum,
           quelleTyp: typ,
@@ -586,7 +703,7 @@ function postenVerarbeiten(zustand, posten, meta) {
             msgId,
             referenz: tx.acctSvcrRef || txKey,
             betragCent: tx.betragCent,
-            waehrung: tx.waehrung || ntry.waehrung,
+            waehrung: tx.waehrung || ntryWaehrung,
             cdtDbtInd: "CRDT",
             rechnungId: treffer.rechnung.id,
             buchungsDatum: ntry.buchungsDatum,
@@ -605,7 +722,7 @@ function postenVerarbeiten(zustand, posten, meta) {
           msgId,
           referenz: tx.acctSvcrRef || txKey,
           betragCent: tx.betragCent,
-          waehrung: tx.waehrung || ntry.waehrung,
+          waehrung: tx.waehrung || ntryWaehrung,
           cdtDbtInd: "CRDT",
           endToEndId: tx.endToEndId,
           mndtId: tx.mndtId,
@@ -615,9 +732,9 @@ function postenVerarbeiten(zustand, posten, meta) {
         zusammenfassung.klaerungen += 1;
         neueKlaerungen.push(kl.id);
       }
-      zustand.gebuchteReferenzen[txKey] = zeit;
+      for (const k of txKeys) zustand.gebuchteReferenzen[k] = zeit;
     } else {
-      zustand.gebuchteReferenzen[txKey] = zeit;
+      for (const k of txKeys) zustand.gebuchteReferenzen[k] = zeit;
     }
   }
 
@@ -627,6 +744,9 @@ function postenVerarbeiten(zustand, posten, meta) {
       aufgeloestAm: zeit,
       quelleTyp: typ,
       msgId,
+      mandantId: mandantId || null,
+      betragCent: ntry.betragCent,
+      waehrung: ntryWaehrung,
       anzahlTx: txListe.length,
     };
     if (offenerSammler) {
@@ -718,7 +838,10 @@ async function laufAusfuehren(store, zustand, {
     };
   }
 
-  zustand.importierteDateien[parsed.sha256] = {
+  const scope = mandantScope(mandantId);
+  const dateiKey = `${scope}|${parsed.sha256}`;
+  zustand.importierteDateien[dateiKey] = {
+    sha256: parsed.sha256,
     typ: parsed.typ,
     msgId: parsed.msgId,
     quelle,
@@ -727,7 +850,7 @@ async function laufAusfuehren(store, zustand, {
     anzahlPosten: arbeitsposten.length,
   };
   if (parsed.msgId) {
-    zustand.importierteMsgIds[`${parsed.typ}|${parsed.msgId}`] = parsed.sha256;
+    zustand.importierteMsgIds[`${scope}|${parsed.typ}|${parsed.msgId}`] = parsed.sha256;
   }
   delete zustand.offeneLaeufe[laufId];
   await zustandSpeichern(store, zustand);
@@ -768,8 +891,10 @@ export async function bankImportVerarbeiten(o) {
   const zustand = await zustandLaden(o.store);
   rechnungenEinmischen(zustand, o.rechnungen);
 
-  const msgKey = parsed.msgId ? `${parsed.typ}|${parsed.msgId}` : null;
-  if (Object.hasOwn(zustand.importierteDateien, parsed.sha256)
+  const scope = mandantScope(mandantId);
+  const dateiKey = `${scope}|${parsed.sha256}`;
+  const msgKey = parsed.msgId ? `${scope}|${parsed.typ}|${parsed.msgId}` : null;
+  if (Object.hasOwn(zustand.importierteDateien, dateiKey)
     || (msgKey && Object.hasOwn(zustand.importierteMsgIds, msgKey))) {
     auditAnhaengen(zustand, {
       zeit,
@@ -820,8 +945,11 @@ export async function abgleichWiederaufnehmen(o) {
   if (!lauf || lauf.status !== "unterbrochen") {
     return { ok: false, fehler: "LAUF_NICHT_GEFUNDEN" };
   }
-  const mandantId = o.mandantId ? String(o.mandantId).trim() : lauf.mandantId;
-  if (lauf.mandantId && mandantId && lauf.mandantId !== mandantId) {
+  const mandantId = o.mandantId ? String(o.mandantId).trim() : null;
+  if (lauf.mandantId && mandantId !== lauf.mandantId) {
+    return { ok: false, fehler: "MANDANT_KONFLIKT" };
+  }
+  if (!lauf.mandantId && mandantId) {
     return { ok: false, fehler: "MANDANT_KONFLIKT" };
   }
   const parsed = iso20022XmlParsen(o.xml);
@@ -862,7 +990,7 @@ export async function manuellZuordnen(o) {
   if (!kl || kl.status !== "offen") return { ok: false, fehler: "KLAERUNG_NICHT_OFFEN" };
 
   const mandantId = o.mandantId ? String(o.mandantId).trim() : null;
-  if (mandantId && kl.mandantId && kl.mandantId !== mandantId) {
+  if (kl.mandantId && (!mandantId || kl.mandantId !== mandantId)) {
     return { ok: false, fehler: "MANDANT_KONFLIKT" };
   }
 
@@ -871,7 +999,8 @@ export async function manuellZuordnen(o) {
     : (o.rechnungId ? [{ rechnungId: o.rechnungId, betragCent: kl.betragCent }] : []);
   if (!ziele.length) return { ok: false, fehler: "ZIEL_FEHLT" };
 
-  let summe = 0;
+  const klWaehrung = waehrungNorm(kl.waehrung);
+  let summe = 0n;
   const aufgeloest = [];
   for (const z of ziele) {
     if (!z || !z.rechnungId || !Number.isSafeInteger(z.betragCent) || z.betragCent <= 0) {
@@ -882,17 +1011,22 @@ export async function manuellZuordnen(o) {
     if (mandantId && r.mandantId !== mandantId) return { ok: false, fehler: "MANDANT_KONFLIKT" };
     if (kl.mandantId && r.mandantId !== kl.mandantId) return { ok: false, fehler: "MANDANT_KONFLIKT" };
     if (r.status === "storniert") return { ok: false, fehler: "STORNO_KONFLIKT" };
-    summe += z.betragCent;
+    const rechnungWaehrung = waehrungNorm(r.waehrung);
+    if (!klWaehrung || !rechnungWaehrung || klWaehrung !== rechnungWaehrung) {
+      return { ok: false, fehler: "WAEHRUNG_KONFLIKT" };
+    }
+    summe += BigInt(z.betragCent);
     aufgeloest.push({ rechnung: r, betragCent: z.betragCent });
   }
-  if (Number.isSafeInteger(kl.betragCent) && summe !== kl.betragCent) {
+  if (Number.isSafeInteger(kl.betragCent) && summe !== BigInt(kl.betragCent)) {
     return { ok: false, fehler: "SUMMEN_ABWEICHUNG" };
   }
 
   for (const item of aufgeloest) {
-    if (kl.cdtDbtInd === "DBIT" || kl.rsnCd) {
-      ruecklastAnwenden(zustand, item.rechnung, {
+    if (kl.cdtDbtInd === "DBIT") {
+      const rlErg = ruecklastAnwenden(zustand, item.rechnung, {
         betragCent: item.betragCent,
+        waehrung: klWaehrung,
         referenz: kl.referenz,
         buchungsDatum: kl.buchungsDatum,
         quelleTyp: kl.quelleTyp,
@@ -902,9 +1036,11 @@ export async function manuellZuordnen(o) {
         weg: "manuell",
         zeit,
       });
+      if (!rlErg.ok) return { ok: false, fehler: "WAEHRUNG_KONFLIKT" };
     } else {
-      gutschriftAnwenden(zustand, item.rechnung, {
+      const gsErg = gutschriftAnwenden(zustand, item.rechnung, {
         betragCent: item.betragCent,
+        waehrung: klWaehrung,
         referenz: kl.referenz,
         buchungsDatum: kl.buchungsDatum,
         quelleTyp: kl.quelleTyp,
@@ -913,6 +1049,7 @@ export async function manuellZuordnen(o) {
         zeit,
         unterzahlungMaxCent: o.unterzahlungMaxCent,
       });
+      if (!gsErg.ok) return { ok: false, fehler: gsErg.grund.toUpperCase() };
     }
     auditAnhaengen(zustand, {
       zeit,
@@ -931,7 +1068,15 @@ export async function manuellZuordnen(o) {
   kl.geloestVon = urheber;
   kl.loesungsGrund = grund;
   if (kl.batchKey && Object.hasOwn(zustand.offeneSammler, kl.batchKey)) {
-    zustand.aufgeloesteSammler[kl.batchKey] = { aufgeloestAm: zeit, quelleTyp: "manuell", urheber };
+    zustand.aufgeloesteSammler[kl.batchKey] = {
+      aufgeloestAm: zeit,
+      quelleTyp: "manuell",
+      urheber,
+      mandantId: kl.mandantId || null,
+      betragCent: kl.betragCent,
+      waehrung: klWaehrung,
+      anzahlTx: kl.btchNbOfTxs ?? aufgeloest.length,
+    };
     delete zustand.offeneSammler[kl.batchKey];
   }
 
@@ -961,7 +1106,7 @@ export async function abgleichStatusLesen({ store, mandantId = null }) {
   const audit = zustand.audit.filter(passt);
   const importe = Object.entries(zustand.importierteDateien)
     .filter(([, v]) => passt(v))
-    .map(([sha256, v]) => ({ sha256, ...v }));
+    .map(([key, v]) => ({ sha256: v.sha256 || key.split("|").at(-1), ...v }));
 
   return {
     rechnungen,

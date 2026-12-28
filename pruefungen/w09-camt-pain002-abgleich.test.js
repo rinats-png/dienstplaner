@@ -250,8 +250,8 @@ describe("W09-CAMT: Harte Invarianten & vollständiger Abgleich", () => {
     stand = await abgleichStatusLesen({ store, mandantId: "m-a" });
     expect(stand.rechnungen.find((r) => r.id === "r-1").status).toBe("bezahlt");
     expect(stand.rechnungen.find((r) => r.id === "r-2").status).toBe("bezahlt");
-    expect(stand.offeneSammler.some((s) => s.batchKey === "ref:BATCH-REF-53")).toBe(false);
-    expect(stand.offeneSammler.some((s) => s.batchKey === "ref:BATCH-BAD")).toBe(true);
+    expect(stand.offeneSammler.some((s) => s.batchKey === "m-a|ref:BATCH-REF-53")).toBe(false);
+    expect(stand.offeneSammler.some((s) => s.batchKey === "m-a|ref:BATCH-BAD")).toBe(true);
     expect(stand.klaerungsfaelle.find((k) => k.grund === "wartet_auf_camt054").status).toBe("geloest");
     expect(stand.klaerungsfaelle.find((k) => k.grund === "sammel_summe_abweichend").status).toBe("offen");
 
@@ -431,5 +431,130 @@ describe("W09-CAMT: Harte Invarianten & vollständiger Abgleich", () => {
     const stand = await abgleichStatusLesen({ store, mandantId: "m-a" });
     expect(stand.rechnungen.find((r) => r.id === "r-storno").status).toBe("storniert");
     expect(stand.klaerungsfaelle).toHaveLength(1);
+  });
+
+  it("Review Round 1 Regressionen: Währung, Cross-Tenant-Dedup, camt.053+054 ohne/mit txId, ReDoS, Netto-BigInt, Child-NS, CRDT-rsnCd", async () => {
+    // (a) Währungskonflikt (USD vs EUR) in Einzelposten, Rechnung & manuellZuordnen
+    const storeCcy = speicherErstellen();
+    const xUsd = camtWrap("camt.053.001.08", "BkToCstmrStmt", "Stmt", "M53-USD", `
+      <Ntry><Amt Ccy="USD">100.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><AcctSvcrRef>REF-USD</AcctSvcrRef><BookgDt><Dt>2026-12-28</Dt></BookgDt>
+        <NtryDtls><TxDtls><Refs><EndToEndId>E2E-RE-001</EndToEndId></Refs></TxDtls></NtryDtls></Ntry>`);
+    const rUsd = await bankImportVerarbeiten({ store: storeCcy, xml: xUsd, mandantId: "m-a", rechnungen: basisRechnungen(), jetzt: T1 });
+    expect(rUsd.zusammenfassung).toMatchObject({ bezahlt: 0, klaerungen: 1 });
+    const standCcy = await abgleichStatusLesen({ store: storeCcy, mandantId: "m-a" });
+    expect(standCcy.rechnungen.find((r) => r.id === "r-1").status).toBe("offen");
+    expect(standCcy.klaerungsfaelle[0].grund).toBe("waehrung_konflikt");
+    expect(await manuellZuordnen({
+      store: storeCcy,
+      klaerungId: standCcy.klaerungsfaelle[0].id,
+      rechnungId: "r-1",
+      mandantId: "m-a",
+      urheber: "betreiber:finanzen",
+      grund: "Falsche Währung darf nicht buchen",
+      jetzt: T2,
+    })).toEqual({ ok: false, fehler: "WAEHRUNG_KONFLIKT" });
+
+    // (b) Cross-Tenant: geteilte MsgId, AcctSvcrRef und offeneSammler isoliert + fehlende mandantId fail-closed
+    const storeIso = speicherErstellen();
+    const sharedXml = camtWrap("camt.053.001.08", "BkToCstmrStmt", "Stmt", "M53-SHARED", `
+      <Ntry><Amt Ccy="EUR">100.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><AcctSvcrRef>REF-ISO</AcctSvcrRef><BookgDt><Dt>2026-12-28</Dt></BookgDt>
+        <NtryDtls><TxDtls><Refs><EndToEndId>E2E-RE-001</EndToEndId></Refs></TxDtls></NtryDtls></Ntry>`);
+    const sharedXmlB = camtWrap("camt.053.001.08", "BkToCstmrStmt", "Stmt", "M53-SHARED", `
+      <Ntry><Amt Ccy="EUR">100.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><AcctSvcrRef>REF-ISO</AcctSvcrRef><BookgDt><Dt>2026-12-28</Dt></BookgDt>
+        <NtryDtls><TxDtls><Refs><EndToEndId>E2E-RE-999</EndToEndId></Refs></TxDtls></NtryDtls></Ntry>`);
+    const isoA = await bankImportVerarbeiten({ store: storeIso, xml: sharedXml, mandantId: "m-a", rechnungen: basisRechnungen(), jetzt: T1 });
+    const isoB = await bankImportVerarbeiten({ store: storeIso, xml: sharedXmlB, mandantId: "m-b", jetzt: T2 });
+    expect(isoA.zusammenfassung.bezahlt).toBe(1);
+    expect(isoB.zusammenfassung.bezahlt).toBe(1);
+    // Sammler von m-a darf nicht durch camt.054 von m-b aufgelöst werden
+    const samA = camtWrap("camt.053.001.08", "BkToCstmrStmt", "Stmt", "SAM-ISO-A", `
+      <Ntry><Amt Ccy="EUR">100.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><AcctSvcrRef>BATCH-ISO</AcctSvcrRef><BookgDt><Dt>2026-12-28</Dt></BookgDt>
+        <NtryDtls><Btch><PmtInfId>PMT-ISO</PmtInfId><NbOfTxs>2</NbOfTxs></Btch></NtryDtls></Ntry>`);
+    const samB = camtWrap("camt.054.001.08", "BkToCstmrDbtCdtNtfctn", "Ntfctn", "SAM-ISO-B", `
+      <Ntry><Amt Ccy="EUR">100.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><AcctSvcrRef>BATCH-ISO</AcctSvcrRef><BookgDt><Dt>2026-12-28</Dt></BookgDt>
+        <NtryDtls><Btch><PmtInfId>PMT-ISO</PmtInfId><NbOfTxs>2</NbOfTxs></Btch>
+        <TxDtls><Refs><EndToEndId>E2E-RE-999</EndToEndId></Refs><Amt Ccy="EUR">50.00</Amt></TxDtls>
+        <TxDtls><Refs><EndToEndId>E2E-RE-999</EndToEndId></Refs><Amt Ccy="EUR">50.00</Amt></TxDtls></NtryDtls></Ntry>`);
+    await bankImportVerarbeiten({ store: storeIso, xml: samA, mandantId: "m-a", jetzt: T2 });
+    const samResB = await bankImportVerarbeiten({ store: storeIso, xml: samB, mandantId: "m-b", jetzt: T3 });
+    expect(samResB.zusammenfassung.sammlerAufgeloest).toBe(0);
+    expect((await abgleichStatusLesen({ store: storeIso, mandantId: "m-a" })).offeneSammler).toHaveLength(1);
+    const klA = (await abgleichStatusLesen({ store: storeIso, mandantId: "m-a" })).klaerungsfaelle[0];
+    expect(await manuellZuordnen({ store: storeIso, klaerungId: klA.id, rechnungId: "r-1", urheber: "ops", grund: "Ohne Mandant", jetzt: T3 }))
+      .toEqual({ ok: false, fehler: "MANDANT_KONFLIKT" });
+
+    // (c) Doppelbuchungsschutz: camt.053 ohne txId + camt.054 mit txId auf derselben AcctSvcrRef
+    const storeTx = speicherErstellen();
+    const x53NoTx = camtWrap("camt.053.001.08", "BkToCstmrStmt", "Stmt", "M53-NOTX", `
+      <Ntry><Amt Ccy="EUR">100.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><AcctSvcrRef>REF-UNIFY</AcctSvcrRef><BookgDt><Dt>2026-12-28</Dt></BookgDt>
+        <NtryDtls><TxDtls><Refs><EndToEndId>E2E-RE-001</EndToEndId></Refs></TxDtls></NtryDtls></Ntry>`);
+    const x54WithTx = camtWrap("camt.054.001.08", "BkToCstmrDbtCdtNtfctn", "Ntfctn", "M54-WITHTX", `
+      <Ntry><Amt Ccy="EUR">100.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><AcctSvcrRef>REF-UNIFY</AcctSvcrRef><BookgDt><Dt>2026-12-28</Dt></BookgDt>
+        <NtryDtls><TxDtls><Refs><TxId>TX-UNIFY-1</TxId><EndToEndId>E2E-RE-001</EndToEndId></Refs></TxDtls></NtryDtls></Ntry>`);
+    expect((await bankImportVerarbeiten({ store: storeTx, xml: x53NoTx, mandantId: "m-a", rechnungen: basisRechnungen(), jetzt: T1 })).zusammenfassung.bezahlt).toBe(1);
+    const x54Dup = await bankImportVerarbeiten({ store: storeTx, xml: x54WithTx, mandantId: "m-a", jetzt: T2 });
+    expect(x54Dup.zusammenfassung).toMatchObject({ bezahlt: 0, duplikateUebersprungen: 1 });
+    expect((await abgleichStatusLesen({ store: storeTx, mandantId: "m-a" })).rechnungen.find((r) => r.id === "r-1").bezahltCent).toBe(10000);
+
+    // (d) Ungeschlossenes <![CDATA[ ohne quadratisches Backtracking (ReDoS-Schutz)
+    const startMs = performance.now();
+    const redos = "<![CDATA[".repeat(5000);
+    expect(() => iso20022XmlParsen(redos)).toThrow(Iso20022Fehler);
+    expect(performance.now() - startMs).toBeLessThan(200);
+
+    // (e) Gemischter CRDT/DBIT-Sammler (Netto-BigInt) & Einzel-TxDtls-Betragsabweichung & widersprüchlicher Spät-Sammler
+    const netOk = iso20022XmlParsen(camtWrap("camt.054.001.08", "BkToCstmrDbtCdtNtfctn", "Ntfctn", "M54-NET", `
+      <Ntry><Amt Ccy="EUR">100.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><AcctSvcrRef>NET-1</AcctSvcrRef><BookgDt><Dt>2026-12-28</Dt></BookgDt>
+        <NtryDtls><Btch><NbOfTxs>2</NbOfTxs></Btch>
+        <TxDtls><Amt Ccy="EUR">120.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Refs><EndToEndId>E2E-RE-001</EndToEndId></Refs></TxDtls>
+        <TxDtls><Amt Ccy="EUR">20.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><Refs><EndToEndId>E2E-RE-002</EndToEndId></Refs></TxDtls></NtryDtls></Ntry>`));
+    expect(netOk.eintraege[0].sammelUnvollstaendig).toBe(false);
+    const singleBad = iso20022XmlParsen(camtWrap("camt.053.001.08", "BkToCstmrStmt", "Stmt", "M53-SBAD", `
+      <Ntry><Amt Ccy="EUR">100.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><AcctSvcrRef>SBAD-1</AcctSvcrRef><BookgDt><Dt>2026-12-28</Dt></BookgDt>
+        <NtryDtls><TxDtls><Amt Ccy="EUR">99.00</Amt><Refs><EndToEndId>E2E-RE-001</EndToEndId></Refs></TxDtls></NtryDtls></Ntry>`));
+    expect(singleBad.eintraege[0].betragsOderWaehrungsKonflikt).toBe(true);
+    const storeLate = speicherErstellen();
+    await bankImportVerarbeiten({ store: storeLate, xml: camtWrap("camt.054.001.08", "BkToCstmrDbtCdtNtfctn", "Ntfctn", "M54-RES", `
+      <Ntry><Amt Ccy="EUR">300.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><AcctSvcrRef>B-CONF</AcctSvcrRef><BookgDt><Dt>2026-12-28</Dt></BookgDt>
+        <NtryDtls><Btch><NbOfTxs>2</NbOfTxs></Btch>
+        <TxDtls><Amt Ccy="EUR">100.00</Amt><Refs><EndToEndId>E2E-RE-001</EndToEndId></Refs></TxDtls>
+        <TxDtls><Amt Ccy="EUR">200.00</Amt><Refs><EndToEndId>E2E-RE-002</EndToEndId></Refs></TxDtls></NtryDtls></Ntry>`), mandantId: "m-a", rechnungen: basisRechnungen(), jetzt: T1 });
+    const confLate = await bankImportVerarbeiten({ store: storeLate, xml: camtWrap("camt.053.001.08", "BkToCstmrStmt", "Stmt", "M53-CONF", `
+      <Ntry><Amt Ccy="EUR">301.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><AcctSvcrRef>B-CONF</AcctSvcrRef><BookgDt><Dt>2026-12-28</Dt></BookgDt>
+        <NtryDtls><Btch><NbOfTxs>2</NbOfTxs></Btch></NtryDtls></Ntry>`), mandantId: "m-a", jetzt: T2 });
+    expect(confLate.zusammenfassung.klaerungen).toBe(1);
+
+    // (f) Kind-Namespace-Konflikt, fehlendes xmlns & nicht-UTF-8 encoding abgewiesen
+    expect(() => iso20022XmlParsen(
+      `<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt xmlns="urn:iso:std:iso:20022:tech:xsd:camt.054.001.08"/></Document>`,
+    )).toThrow(Iso20022Fehler);
+    expect(() => iso20022XmlParsen(`<Document><BkToCstmrStmt/></Document>`)).toThrow(Iso20022Fehler);
+    expect(() => iso20022XmlParsen(
+      `<?xml version="1.0" encoding="ISO-8859-1"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt/></Document>`,
+    )).toThrow(Iso20022Fehler);
+
+    // (g) CRDT mit rsnCd wird in manuellZuordnen als Gutschrift (nicht Rücklastschrift) gebucht
+    const storeRsn = speicherErstellen();
+    const crdtRsn = camtWrap("camt.053.001.08", "BkToCstmrStmt", "Stmt", "M53-CRDT-RSN", `
+      <Ntry><Amt Ccy="EUR">100.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><AcctSvcrRef>REF-RSN</AcctSvcrRef><BookgDt><Dt>2026-12-28</Dt></BookgDt>
+        <NtryDtls><TxDtls><RtrInf><Rsn><Cd>MS03</Cd></Rsn></RtrInf><RmtInf><Ustrd>Unklarer Eingang</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>`);
+    const rRsn = await bankImportVerarbeiten({ store: storeRsn, xml: crdtRsn, mandantId: "m-a", rechnungen: basisRechnungen(), jetzt: T1 });
+    const resMan = await manuellZuordnen({
+      store: storeRsn,
+      klaerungId: rRsn.neueKlaerungen[0],
+      rechnungId: "r-1",
+      mandantId: "m-a",
+      urheber: "betreiber:finanzen",
+      grund: "Gutschrift manuell bestätigt",
+      jetzt: T2,
+    });
+    expect(resMan.ok).toBe(true);
+    expect(resMan.zuordnungen[0].status).toBe("bezahlt");
+
+    // (h) abgleichWiederaufnehmen ohne mandantId für mandantengebundenen Lauf → MANDANT_KONFLIKT
+    const storeW = speicherErstellen();
+    const halb = await bankImportVerarbeiten({ store: storeW, xml: x53NoTx, mandantId: "m-a", rechnungen: basisRechnungen(), jetzt: T1, unterbrechenNach: 0 });
+    expect(await abgleichWiederaufnehmen({ store: storeW, laufId: halb.laufId, xml: x53NoTx, jetzt: T2 }))
+      .toEqual({ ok: false, fehler: "MANDANT_KONFLIKT" });
   });
 });
