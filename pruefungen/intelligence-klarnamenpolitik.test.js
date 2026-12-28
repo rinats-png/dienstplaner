@@ -15,6 +15,7 @@ import {
   NAMENSPOLITIK_WERTE,
   namenspolitikPruefen,
   KLARNAMEN_ID_POLITIK_WERTE,
+  GOOGLE_MISSBRAUCH_AUSNAHME,
   klarnamenPolitikPruefen,
   klarnamenUebermittlungPruefen,
   klarnamenZuordnungPruefen,
@@ -262,6 +263,68 @@ describe("Übermittlungsprüfung & Live-Anbieter klarnamenGate", () => {
     expect(await klasse(offen.erzeuge(EIN))).toBe("ok");
     expect(tr).toHaveBeenCalledTimes(1);
     expect(tr.mock.calls[0][0]).toMatchObject({ zeroTraining: true, loeschfristTage: 0 });
+  });
+
+  it("§ 1.3 Enge 55-Tage-Ausnahme Google-Missbrauchsüberwachung in namenspolitik und klarnamenLiveGate (fail-closed)", async () => {
+    expect(GOOGLE_MISSBRAUCH_AUSNAHME).toMatchObject({
+      anbieter: "google_gemini",
+      zweck: "missbrauchsueberwachung",
+      maxTage: 55,
+      optionaleFristTageMax: 7,
+      optionaleLogsAusPflicht: true,
+      zeroTrainingPflicht: true,
+    });
+    expect(Object.isFrozen(GOOGLE_MISSBRAUCH_AUSNAHME)).toBe(true);
+
+    const gOk = {
+      anbieter: "google_gemini",
+      zeroTraining: true,
+      loeschfristTage: 0,
+      optionaleLogsAus: true,
+      optionaleFristTage: 0,
+      missbrauchsUeberwachungTage: 55,
+      missbrauchsUeberwachungZweck: GOOGLE_MISSBRAUCH_AUSNAHME.zweck,
+    };
+    expect(klarnamenUebermittlungPruefen({ politik: KN_POLITIK, ...gOk }))
+      .toMatchObject({ ok: true, missbrauchsAusnahmeAktiv: true, missbrauchsUeberwachungTage: 55 });
+    expect(klarnamenLiveGate(gOk)).toEqual({
+      zeroTraining: true,
+      loeschfristTage: 0,
+      offen: true,
+      missbrauchsAusnahmeAktiv: true,
+      missbrauchsUeberwachungTage: 55,
+    });
+
+    /* Alle übrigen Fälle bleiben strikt gesperrt (fail-closed <= 7 Tage). */
+    const schlecht = [
+      { ...gOk, anbieter: "anderer" },
+      { ...gOk, anbieter: undefined },
+      { ...gOk, zeroTraining: false },
+      { ...gOk, optionaleLogsAus: false },
+      { ...gOk, optionaleLogsAus: undefined },
+      { ...gOk, optionaleFristTage: 8 },
+      { ...gOk, optionaleFristTage: undefined },
+      { ...gOk, loeschfristTage: 8 },
+      { ...gOk, loeschfristTage: 55 },
+      { ...gOk, missbrauchsUeberwachungTage: 56 },
+      { ...gOk, missbrauchsUeberwachungTage: -1 },
+      { ...gOk, missbrauchsUeberwachungZweck: "training" },
+      { ...gOk, missbrauchsUeberwachungZweck: undefined },
+    ];
+    for (const bad of schlecht) {
+      expect(klarnamenUebermittlungPruefen({ politik: KN_POLITIK, ...bad }).ok, JSON.stringify(bad)).toBe(false);
+      expect(klarnamenLiveGate(bad).offen, JSON.stringify(bad)).toBe(false);
+    }
+
+    const tr = vi.fn(async () => ({ status: 200, daten: { ausgabe: { text: "ok" }, nutzung: { eingabeToken: 5, ausgabeToken: 5 } } }));
+    const liveOk = erzeugeLiveAnbieter({ env: ENV(), konfig: KONF(), transport: tr, klarnamenGate: gOk });
+    expect(await (async () => { try { await liveOk.erzeuge(EIN); return "ok"; } catch (e) { return e.klasse; } })()).toBe("ok");
+    expect(tr.mock.calls[0][0]).toMatchObject({
+      zeroTraining: true,
+      loeschfristTage: 0,
+      missbrauchsAusnahmeAktiv: true,
+      missbrauchsUeberwachungTage: 55,
+    });
   });
 });
 

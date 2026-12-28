@@ -14,6 +14,9 @@ import { schichtmodellKennzahlenGeprueft } from "./schichtmodell-fakten.mjs";
 import { gutachtenKennzahlenGeprueft, gutachtenGegenrechnung, gutachtenTextZulaessig } from "./gutachten.mjs";
 import { planvorschlagKennzahlenGeprueft, planvorschlagGegenrechnung, planvorschlagTextZulaessig } from "./planvorschlag-fakten.mjs";
 import { regelKonflikteFakten } from "../../vorgaben-konflikte.mjs";
+import { personenzuordnungPruefen, rueckzuordnungPruefen, ARBGZ_MIN_RUHEZEIT_MIN } from "./personenzuordnung-pruefung.mjs";
+
+export { personenzuordnungPruefen, rueckzuordnungPruefen, ARBGZ_MIN_RUHEZEIT_MIN };
 
 const LEITSTAND_FUNKTIONEN = new Set(["F4", "F11", "F12"]);
 const PERSONALANSATZ_FUNKTIONEN = new Set(["F10", "F14"]);
@@ -96,6 +99,7 @@ function f5FremdtextZahlen(fremdtext) {
  *   vergleich?: any | ((a: { ausgabe: any, paket: any }) => any),
  *   personalansatz?: { parameter?: any, imTarif?: boolean } | ((a: { ausgabe: any, paket: any }) => { parameter?: any, imTarif?: boolean }),
  *   planvorschlag?: { bericht: any, varianten?: any[] } | ((a: { ausgabe: any, paket: any }) => { bericht: any, varianten?: any[] } | null),
+ *   personenzuordnung?: Record<string, any> | ((a: { ausgabe: any, paket: any }) => Record<string, any> | null),
  * }} o
  */
 export function rechenkernGegenrechnungErzeugen(o) {
@@ -121,6 +125,18 @@ export function rechenkernGegenrechnungErzeugen(o) {
       }
       if (funktion === "F18" && ausgabe.text !== undefined && !gutachtenTextZulaessig(ausgabe.text)) {
         return { ok: false };
+      }
+      /* Unabhängige deterministische Personenzuordnungs- und K04-Prüfung (fail closed bei jeder Abweichung). */
+      if (ausgabe.automatischUebernehmen === true || ausgabe.regelUebersteuern === true
+        || ausgabe.veroeffentlicht === true || (ausgabe.entscheidungsrecht !== undefined && ausgabe.entscheidungsrecht !== "mensch")) {
+        return { ok: false };
+      }
+      if (ausgabe.zuordnungen !== undefined || o.personenzuordnung !== undefined) {
+        const pzRoh = wertVon(o.personenzuordnung, a);
+        if (istThenable(pzRoh) || !istObj(pzRoh)) return { ok: false };
+        const zuordnungen = ausgabe.zuordnungen !== undefined ? ausgabe.zuordnungen : pzRoh.zuordnungen;
+        const pzErg = personenzuordnungPruefen({ ...pzRoh, zuordnungen, oberflaeche: ausgabe });
+        if (!pzErg || pzErg.ok !== true) return { ok: false };
       }
 
       const roheKennzahlen = [];

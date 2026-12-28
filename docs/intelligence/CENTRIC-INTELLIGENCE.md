@@ -1,7 +1,20 @@
 # CENTRIC Intelligence – Gesamtdokument
 
-**Stand:** 16.10.2026 (Fassung 7, erweitert Fassung 6 um interne Vorgaben, Planvorschlag und Plan-Gutachten)  
-**Status:** Planung. Es gibt noch keinen Intelligence-Code.  
+> **AKTIVER STATUS-HINWEIS (2026-12-28 — ersetzt historische Anbieter- und Prüfvermerke unten):**
+> Dieses Dokument dokumentiert unterhalb die **historische Planungsbasis vom 16.10.2026** (ursprünglich mit **Anthropic / Claude Haiku, Sonnet, Opus** und optionalem **AWS Bedrock Frankfurt** geplant). **Diese Anbieterplanung ist für den Produktivbetrieb vollständig abgelöst.**
+>
+> **Gültiger Zielstand (28.12.2026):**
+> - **Produktiv-KI-Anbieter:** **Google Ireland Limited / Google LLC — Google Gemini Developer API (`gemini_generate`, Paid Services)**; Qualitätsprofil: `gemini-3.5-flash-lite` (Stufe 1), `gemini-4-neon` (Stufe 2), `gemini-4-carbon` (Stufe 3); Standardalternative Stufe 2: `gemini-4-hydrogen`. **`55-F7B` und `58` bleiben strikt lokal ohne externe KI.** Live-Gate ist geschlossen (`CENTRIC_KI_ANBIETER_LIVE=aus`, `CENTRIC_KI_AVV_DATUM` **nicht befüllt** — **nicht live**).
+> - **Entwicklungswerkzeuge strikt getrennt:** **Claude Code (Anthropic)** und **Google Antigravity (Google)** sind ausschließlich Entwicklungswerkzeuge, keine Auftragsverarbeiter für Kundendaten (`rechtliches/tom-register.md`, T-24 offen).
+> - **Aufbewahrung & Drittland (Betreiberentscheidung 28.12.2026):** **Keine EU-Datenresidenz-Garantie** (global inkl. USA), **kein ZDR**, **55 Tage Missbrauchsüberwachung** (keine pauschale 7-Tage-Löschzusage hierfür), optionale AI-Studio-Entwicklerlogs (`GenerateContent`, `Interactions`) **AUS / max. 7 Tage**, **kein Modelltraining (Paid Services)**; eigene CENTRIC-Fristen (insb. F7B max. 7 Tage) bleiben unverlängert. Transfergrundlage: Google DPA (`https://business.safety.google/processorterms/`), EU-U.S. DPF (Google LLC aktiv, 28.12.2026), EU-SCCs, TIA (offen). Hinweis: Der auf nativem `:generateContent` nicht unterstützte Parameter `store: false` ist in `http-transport.mjs` entfernt (W-KI-01A umgesetzt).
+> - **Preise (BE-02 `2026-12-24`):** Intelligence `19 / 39 / 89 €` + Zusatzpaket `15 €` (500 Credits) + Nachbuchungen `25 / 49 / 89 / 159 €`; `apiBudget` (`8 / 20 / 35 €`, `+4 €`) ist ausschließlich eine interne Kostenobergrenze.
+> - **BE-10A / BE-10B Variante A / 0,00 € Externbudget:** `mitarbeiter` und reine `kunde`-Konten erhalten nur deterministische Nicht-KI-Hilfesuche, KI F9 nur `leitung`/`planer` (Code-Abgleich `positivliste.mjs:77` offen); keine autonome Entscheidung (Art. 22 DSGVO). Freiwillige externe Kanzlei-/Auditoren-/Pentest-Prüfungen sind **keine** Release-Blocker (dauerhaftes Externbudget **0,00 €**; interne Betreiberprüfung in eigener Verantwortung).
+> - **Verbindliche aktuelle Referenzen:** [`GEMINI-DEVELOPER-API.md`](GEMINI-DEVELOPER-API.md), [`../../rechtliches/ki-verordnung-intelligence.md`](../../rechtliches/ki-verordnung-intelligence.md), [`../../rechtliches/auftragsverarbeitung.md`](../../rechtliches/auftragsverarbeitung.md) (Anlage 2) und [`../../rechtliches/rechtsquellen.md`](../../rechtliches/rechtsquellen.md).
+>
+> Die nachfolgenden Abschnitte bleiben zur Nachvollziehbarkeit der Produkt- und Architekturhistorie unverändert als **historischer Planungsstand (16.10.2026)** erhalten.
+
+**Stand (historische Basis):** 16.10.2026 (Fassung 7, erweitert Fassung 6 um interne Vorgaben, Planvorschlag und Plan-Gutachten)  
+**Status (historische Basis):** Planung. Es gibt noch keinen Intelligence-Code.  
 **Zweck:** Alles an einer Stelle: wofür Intelligence da ist, was sie kann und was nicht, wie sie gebaut, eingeführt, abgesichert und bezahlt wird.
 
 > **Hinweis Regelregister (Oktober 2026):** Intelligence erklärt nur. Sie darf Regel-ID, Quelle, Fundstelle, Regelstand und Prüfstatus nennen, behandelt eine vorläufige Regel (`provisional`) oder einen Watchlist-Eintrag nie als geltendes Recht und stuft keinen Hinweis hoch. Siehe `docs/REGELWERK-REGISTRY.md`. E-19 bis E-21 bleiben unberührt.
@@ -837,17 +850,19 @@ Alle Werte stehen in der Konfiguration, nicht im Code, und werden nach dem erste
 
 ### 8.2 Voraussetzungen für „standardmäßig aktiv“ (E-1)
 
-1. **Auftragsverarbeitung:** Der gewählte Anbieter (als Option genannt: Anthropic, bzw. AWS EMEA SARL bei Nutzung von AWS Bedrock Frankfurt) müsste vor jeder Anbindung als Unterauftragsverarbeiter in AVV, Anlage 2, stehen, mit Verarbeitungsort (EU / Zero-Data-Retention), Drittlandgrundlage und der Zusage „kein Training“. Die eingesetzten Modelle würden in der Anlage benannt. Datenschutzerklärung und Verarbeitungsverzeichnis würden angepasst. **Stand 15.12.2026:** Die Anbieterentscheidung ist offen; kein Anbieter ist genehmigt oder angebunden (`rechtliches/auftragsverarbeitung.md`, Anlage 2: „nicht aktiv, nicht genehmigt“; `rechtliches/ki-verordnung-intelligence.md`). Diese Voraussetzung ist Soll-Spezifikation, keine Entscheidung.
+1. **Auftragsverarbeitung:** *(Historischer Planungsstand 16.10.2026 — abgelöst; siehe Banner oben und `GEMINI-DEVELOPER-API.md`.)* Aktiver Zielanbieter ist **Google Ireland Limited / Google LLC — Gemini Developer API (`gemini_generate`, Paid Services)** (Anthropic / AWS Bedrock abgelöst). `CENTRIC_KI_AVV_DATUM` ist derzeit **nicht befüllt**; Live-Gate geschlossen (**nicht live**). Vor Aktivierung: Google DPA (`business.safety.google/processorterms/`), Subprozessor-Check (`business.safety.google/subprocessors/`), DPF + SCCs + TIA, 55-Tage-Missbrauchsüberwachung offenlegen (kein ZDR), optionale AI-Studio-Logs AUS / max. 7 Tage, kein Modelltraining, AVV Anlage 2 / Datenschutzerklärung / VVT aktualisieren.
 2. **Mitbestimmung:** Bei der Einrichtung fragt CENTRIC: „Gibt es einen Betriebsrat, Personalrat oder eine MAV?“
    - **Ja:** Intelligence bleibt pausiert, bis die Leitung bestätigt, dass eine Vereinbarung vorliegt. Die Muster-Betriebsvereinbarung ist dort verlinkt.
    - **Nein:** Intelligence ist sofort aktiv.
    - Grundlage: § 87 Abs. 1 Nr. 6 BetrVG, BPersVG/LPersVG, MAVO und MVG – Beteiligung **vor** der Einführung.
 3. **Information der Beschäftigten:** Ein Text liegt bereit; KI-gestützte Inhalte sind gekennzeichnet.
 4. **Notschalter beim Betreiber.**
-5. **Datenschutz-Folgenabschätzung** (Art. 35 DSGVO) für F7B, weil Gesundheitsangaben im Dokument stehen können (Art. 9 DSGVO). Dazu ein Mustertext für die Kunden.
-6. **Externe Bestätigung der Einordnung nach der EU-KI-Verordnung** vor dem Produktivbetrieb (8.3).
+5. **Datenschutz-Folgenabschätzung** (Art. 35 DSGVO) für F7B / KI-Nutzung beim Kundenbetrieb (soweit Art. 35 greift; `55-F7B` und `58` bleiben strikt lokal ohne externe KI).
+6. **Interne KI-Verordnungs-Einordnung vor dem Produktivbetrieb** (8.3; Budget für freiwillige externe Prüfungen dauerhaft **0,00 €**, keine externe Kanzlei als Release-Blocker).
 
 ### 8.3 EU-KI-Verordnung und Verzeichnis der Modelle
+
+> **Aktualisierung 2026-12-28:** VO (EU) 2024/1689 i. d. F. VO (EU) 2026/1744: Art. 4/5 seit **02.02.2025**, GPAI seit **02.08.2025**, Art. 50 Transparenz seit **02.08.2026**, Anhang III verschoben auf **02.12.2027**, Anhang I auf **02.08.2028**. Bewertung erfolgt intern in eigener Betreiberverantwortung (0,00 € Externbudget); aktuelle Fassung in `../../rechtliches/ki-verordnung-intelligence.md`. Die nachfolgenden Zeilen spiegeln den historischen Stand vom 11.10./16.10.2026 wider.
 
 - **Stand:** Am 11.10.2026 hat die Auftraggeberseite die Funktionen A und B intern vorgeprüft (E-3). Ergebnis: Für A und B ist derzeit kein Ausschlussgrund erkannt. **Die endgültige Einordnung und die daraus folgenden Pflichten werden vor dem Produktivbetrieb extern bestätigt** (E-17). Bis dahin wird gegenüber Kunden nicht von „geprüft und zulässig“ gesprochen.
 - **F13 Planvorschlag und F18 Plan-Gutachten (E-20)** fallen unter „Arbeit zuweisen“. Nach Anhang III Nr. 4 Buchst. b ist ein System hochriskant, wenn es Aufgaben nach individuellem Verhalten oder persönlichen Merkmalen zuweist oder Leistung und Verhalten überwacht. Der Entwurf vermeidet das: Die Einteilung beruht nur auf Planfakten (Verfügbarkeit, Qualifikation, Vertragsstunden, Regeln, Wünsche). Es gibt keine Verhaltens-, Leistungs- oder Fehlzeitenprofile, und die Einteilung rechnet ein regelbasierter Rechenkern, nicht das Sprachmodell. Ob das für eine Einordnung außerhalb des Hochrisikobereichs reicht, ist **nicht entschieden**. F13 und F18 gehen ausdrücklich in die externe Einordnung (E-17) und werden erst danach produktiv. F16 und F17 kommen ebenfalls dazu, weil interne Vorgaben die Zuteilung beeinflussen.

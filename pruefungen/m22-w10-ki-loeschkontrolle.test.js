@@ -24,6 +24,10 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   TAG_MS,
+  MAX_LOESCHFRIST_TAGE,
+  GOOGLE_GEMINI_ANBIETER_ID,
+  MAX_MISSBRAUCHS_UEBERWACHUNG_TAGE,
+  MISSBRAUCHS_AUSNAHME_ZWECK,
   LOESCH_HINWEIS,
   LOESCH_PRAEFIX_LOG,
   LOESCH_LOG_KOPF_SCHLUESSEL,
@@ -31,6 +35,8 @@ import {
   pruefeProtokollKette,
   erzeugeKiLoeschkontrolle,
   erzeugeKlarnamenGateAdapter,
+  istGoogleMissbrauchsAusnahmeAktiv,
+  effektiverFristAblauf,
   vorgangGueltig,
   sperreGueltig,
 } from "../server/lib/ki-loeschkontrolle.mjs";
@@ -753,5 +759,108 @@ describe("Review-Fixes d0f4da09 (Blocker #2, Medium #3-#7, Minors)", () => {
       msg = e.message;
     }
     expect(msg).not.toMatch(/Weberknecht|Anna/);
+  });
+});
+
+describe("§ 1.3 Enge 55-Tage-Ausnahme Google-Missbrauchsüberwachung (Betreiberentscheidung 28.12.2026)", () => {
+  const googleAusnahme = (extra = {}) => basisUebermittlung({
+    anbieter: GOOGLE_GEMINI_ANBIETER_ID,
+    modell: "gemini-2.5-flash",
+    fristTage: 7,
+    zeroTraining: true,
+    optionaleLogsAus: true,
+    optionaleFristTage: 0,
+    missbrauchsUeberwachungTage: 55,
+    missbrauchsUeberwachungZweck: MISSBRAUCHS_AUSNAHME_ZWECK,
+    ...extra,
+  });
+
+  it("akzeptiert 55 Tage nur für google_gemini mit zeroTraining + optionaleLogsAus + optionaleFristTage <= 7 und unterdrückt Fehlalarme an Tag 6/7", async () => {
+    expect(MAX_LOESCHFRIST_TAGE).toBe(7);
+    expect(MAX_MISSBRAUCHS_UEBERWACHUNG_TAGE).toBe(55);
+    const s = setup();
+    const v = await s.dienst.erfasseUebermittlung(googleAusnahme());
+    expect(v.fristTage).toBe(7);
+    expect(v.missbrauchsUeberwachungTage).toBe(55);
+    expect(v.missbrauchsUeberwachungZweck).toBe(MISSBRAUCHS_AUSNAHME_ZWECK);
+    expect(istGoogleMissbrauchsAusnahmeAktiv(v)).toBe(true);
+    expect(effektiverFristAblauf(v)).toBe(T0 + 55 * TAG_MS);
+
+    /* Sortierung nutzt effektiverAblaufAm statt fristAblaufAm (REV-930 P3-1) */
+    const sSort = setup();
+    const v55 = await sSort.dienst.erfasseUebermittlung(googleAusnahme({ id: "vorgang-55", vorgangsRef: "ref-sort-55", fristTage: 1 }));
+    const v7 = await sSort.dienst.erfasseUebermittlung(basisUebermittlung({ id: "vorgang-07", vorgangsRef: "ref-sort-07", fristTage: 7 }));
+    expect(v55.fristAblaufAm).toBeLessThan(v7.fristAblaufAm);
+    expect((await sSort.dienst.uebersicht()).vorgaenge.map((x) => x.id)).toEqual(["vorgang-07", "vorgang-55"]);
+
+    /* Tag 6, Tag 7 und Tag 30: keine Fehl-Erinnerung und keine Fehl-Pause */
+    for (const tag of [6, 7, 30]) {
+      s.setNow(T0 + tag * TAG_MS);
+      const fr = await s.dienst.pruefeFristen({ raumRef: RAUM_REF, betriebHash: BETRIEB_HASH });
+      expect(fr.tag6Warnungen, `tag ${tag}`).toBe(0);
+      expect(fr.tag7Pausen, `tag ${tag}`).toBe(0);
+      expect(await s.dienst.pruefeFreigabe({ raumRef: RAUM_REF, betriebHash: BETRIEB_HASH }))
+        .toMatchObject({ erlaubt: true, klarnamenPausiert: false, grund: "frei" });
+      const ov = await s.dienst.uebersicht();
+      expect(ov.ampel).toBe("gelb");
+      expect(ov.vorgaenge[0].missbrauchsAusnahmeAktiv).toBe(true);
+      expect(ov.vorgaenge[0].tag6Warnung).toBe(false);
+      expect(ov.vorgaenge[0].tag7Ueberfaellig).toBe(false);
+    }
+
+    /* Tag 54: Erinnerung; Tag 55: automatische Pause */
+    s.setNow(T0 + 54 * TAG_MS);
+    expect((await s.dienst.pruefeFristen()).tag6Warnungen).toBe(1);
+    s.setNow(T0 + 55 * TAG_MS);
+    expect((await s.dienst.pruefeFristen()).tag7Pausen).toBe(1);
+    expect(await s.dienst.pruefeFreigabe({ raumRef: RAUM_REF, betriebHash: BETRIEB_HASH }))
+      .toMatchObject({ erlaubt: false, klarnamenPausiert: true });
+  });
+
+  it("bleibt strikt fail-closed (7 Tage) bei anderem Anbieter, fehlendem zeroTraining, aktiven Logs, >7d opt. Frist, >7d fristTage, >55d oder Manipulation", async () => {
+    const s = setup();
+    const schlecht = [
+      googleAusnahme({ anbieter: "extern-a" }),
+      googleAusnahme({ zeroTraining: false }),
+      googleAusnahme({ zeroTraining: undefined }),
+      googleAusnahme({ optionaleLogsAus: false }),
+      googleAusnahme({ optionaleLogsAus: undefined }),
+      googleAusnahme({ optionaleFristTage: 8 }),
+      googleAusnahme({ optionaleFristTage: undefined }),
+      googleAusnahme({ fristTage: 8 }),
+      googleAusnahme({ missbrauchsUeberwachungTage: 56 }),
+      googleAusnahme({ missbrauchsUeberwachungTage: -1 }),
+      googleAusnahme({ missbrauchsUeberwachungTage: 12.5 }),
+      googleAusnahme({ missbrauchsUeberwachungZweck: "training" }),
+      googleAusnahme({ missbrauchsUeberwachungZweck: undefined }),
+      googleAusnahme({ loeschStatus: "zdr_vertraglich", fristTage: 0 }),
+      basisUebermittlung({ optionaleLogsAus: false }),
+      basisUebermittlung({ optionaleFristTage: 8 }),
+    ];
+    for (const bad of schlecht) {
+      expect(await fehlerCode(s.dienst.erfasseUebermittlung(bad)), JSON.stringify(bad)).toBe("KI_LK_EINGABE");
+    }
+
+    /* Manipulierter Store-Eintrag → vorgangGueltig === false → fail-closed Pause */
+    const vOk = await s.dienst.erfasseUebermittlung(googleAusnahme());
+    expect(vorgangGueltig(vOk)).toBe(true);
+    expect(vorgangGueltig({ ...vOk, anbieter: "extern-a" })).toBe(false);
+    expect(vorgangGueltig({ ...vOk, zeroTraining: false })).toBe(false);
+    expect(vorgangGueltig({ ...vOk, optionaleLogsAus: false })).toBe(false);
+    expect(vorgangGueltig({ ...vOk, optionaleFristTage: 8 })).toBe(false);
+    expect(vorgangGueltig({ ...vOk, missbrauchsUeberwachungTage: 56 })).toBe(false);
+    await s.store.setJSON(`ki:lk:v:${vOk.id}`, { ...vOk, optionaleLogsAus: false });
+    expect(await s.dienst.pruefeFreigabe({ raumRef: RAUM_REF, betriebHash: BETRIEB_HASH }))
+      .toMatchObject({ erlaubt: false, klarnamenPausiert: true, grund: "vorgang_lesefehler", lesefehler: true });
+  });
+
+  it("Abwärtskompatibilität: Standard-Vorgang ohne Ausnahme bleibt exakt bei 7 Tagen (Pause an Tag 7)", async () => {
+    const s = setup();
+    const v = await s.dienst.erfasseUebermittlung(basisUebermittlung({ anbieter: "extern-a", fristTage: 7 }));
+    expect("missbrauchsUeberwachungTage" in v).toBe(false);
+    expect(istGoogleMissbrauchsAusnahmeAktiv(v)).toBe(false);
+    s.setNow(T0 + 7 * TAG_MS);
+    expect(await s.dienst.pruefeFreigabe({ raumRef: RAUM_REF, betriebHash: BETRIEB_HASH }))
+      .toMatchObject({ erlaubt: false, klarnamenPausiert: true, grund: "tag7_ueberfaellig" });
   });
 });

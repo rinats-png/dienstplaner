@@ -1,6 +1,6 @@
 # Offene Betreiberangaben in den Rechtstexten
 
-**Status: ENTWURF — wird in der Anwendung nicht angezeigt, liegt aber im öffentlichen Repository.** Revision R3.4, Stand 2026-12-22 (R3.3: 2026-12-19, R3.2: 2026-12-11, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereitet. Keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung.
+**Status: ENTWURF — wird in der Anwendung nicht angezeigt, liegt aber im öffentlichen Repository.** Revision R3.5, Stand 2026-12-28 (R3.4: 2026-12-22, R3.3: 2026-12-19, R3.2: 2026-12-11, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereitet. Keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung (interne Betreiberprüfung in eigener Verantwortung; dauerhaftes Budget für freiwillige externe Prüfungen: 0,00 €).
 
 Alle Dateien in diesem Ordner sind Arbeitsentwürfe. Seit Revision R2 gilt: Offene Punkte stehen als `[ZU_KLAEREN: …]` (früher `[BEISPIEL-…]`). Ein Platzhalter heißt: Die Tatsache ist nicht belegt; sie wird nicht erfunden und nicht aus dem Quelltext geraten. Suchen mit:
 
@@ -23,7 +23,7 @@ Bloßes Ersetzen der Platzhalter genügt nicht: Der Text muss danach gegen den t
 | O-09 | Sicherung außer Haus: Ziel, Region, Aufbewahrung, Wiederherstellungsprobe | AVV, TOM |
 | O-10 | Verfügbarkeitszusage (ja/nein, Messung, Wartung, Rechtsfolgen) | AGB § 6 |
 | O-11 | Preise, Tarife, Zahlungsziel, Kündigung (keine automatische Hochstufung, Tarifwechsel nur mit Zustimmung) | AGB |
-| O-12 | Verträge und Regionen für Mail-, Push- und KI-Dienstleister | AVV Anlage 2 |
+| O-12 | Verträge und Regionen für Mail-, Push- und KI-Dienstleister (Google Gemini Developer API Paid Services: `CENTRIC_KI_AVV_DATUM` nicht befüllt, TIA + Subprozessor-Check + AI-Studio-Logs AUS offen) | AVV Anlage 2 |
 | O-13 | Branchen- und Tarifverträge, Bundesländer, Betriebsvereinbarungen der Pilotkunden | `branchen-arbeitszeitrecht.md` |
 | O-14 | gewünschte Nutzung von Gesundheitsfeldern und Standortprüfung | `dsfa-screening.md` |
 | O-15 | Export- und Wechselprozess, technische Grenzen | `data-act-wechsel-export.md` |
@@ -44,9 +44,9 @@ Bisherige Einzelplatzhalter (`[BEISPIEL-FIRMA]`, `-STRASSE`, `-PLZ-ORT`, `-VERTR
 | O-06 | teilweise: IONOS-Vertrag zur Auftragsverarbeitung V1.4 (10/2026) am 09.12.2026 geschlossen, Anhang 2 V4.6 (Arsys, Acronis, 1&1 Mail & Media, Open-Xchange); Produktionsserver Spanien; offen: TOM-Dokumentation IONOS, Datenträgerverschlüsselung, Erfassung von Object Storage und E-Mail-Produkt |
 | O-07 | teilweise: Mailweg SMTP/IONOS, Resend nicht eingesetzt, Push-Schlüssel gesetzt (Betriebsunterlagen 03./04.12.); offen: aktueller Schalterstand nach REL-APP-2 |
 | O-09 | teilweise: restic täglich mit monatlicher Probe; IONOS/Acronis-Sicherung regelmäßig erfolgreich; offen: Backup-Speicherregion (nicht bestätigt), aktuelle externe Wiederherstellungsprobe (BETRIEB-1) |
-| O-12 | erledigt für Mail (kein Drittanbieter, Resend nicht eingesetzt); Push-Drittlandbewertung offen; KI nicht live |
+| O-12 | erledigt für Mail (kein Drittanbieter, Resend nicht eingesetzt); Push-Drittlandbewertung offen; **KI (Google Gemini Developer API Paid Services, nicht live):** Betreiberentscheidung 28.12.2026 zu 55 Tagen Missbrauchsüberwachung (kein ZDR, AI-Studio-Logs AUS / 7 Tage, kein Training); W-KI-01A (`store: false` in `http-transport.mjs` entfernt) und BE-10A (F9 KI in `positivliste.mjs` auf `leitung`/`planer` beschränkt) im Code umgesetzt; **offen:** echtes `CENTRIC_KI_AVV_DATUM` (niemals erfinden!), TIA-Abzeichnung, Subprozessor-Check |
 | O-16 | teilweise: keine Analyse-, Zahlungs-, CRM- oder Newsletterdienste; Steuerberatung und Alarmdienst offen |
-| neu | Echte Beschäftigtendaten: keine, nur synthetische Daten. Entwicklungswerkzeuge Claude Code und Google Antigravity getrennt von produktiven Auftragsverarbeitern; lesende Entwicklungszugriffe auf die Produktion vor Echtdaten regeln |
+| neu | Echte Beschäftigtendaten: keine, nur synthetische Daten. Entwicklungswerkzeuge **Claude Code (Anthropic)** und **Google Antigravity (Google)** strikt getrennt von produktiver KI-Verarbeitung (Google Gemini Developer API Paid Services) und von produktiven Auftragsverarbeitern; lesende Entwicklungszugriffe auf die Produktion vor Echtdaten regeln (T-24) |
 | Prüfvermerk 2026-12-22 | **Kunden-2FA-Abgleich (`K-07`):** `datenschutz.md`, `auftragsverarbeitung.md` (Anlage 1 Nr. 2) und `tom-register.md` (`T-05`) beschreiben jetzt einheitlich das im Quelltext vorhandene optionale TOTP für `leitung`, `planer`, `subplaner` und Altrolle `kunde` (`server/lib/zweifaktor.mjs`, `server/lib/betreiber-zweifaktor.mjs`; Pflichtschalter `CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT=1` aus). Für Beschäftigten- und Betriebsratszugänge gibt es keinen zweiten Faktor. `pruefungen/rechtstexte.test.js` ist entsprechend aktualisiert. |
 
 O-05, O-08, O-10, O-11, O-13 bis O-15, O-17, O-18 unverändert offen.

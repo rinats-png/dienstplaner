@@ -40,6 +40,7 @@ import {
   istHistorischePreisversion,
 } from "../preise.mjs";
 import { basisKonditionenAusPreis } from "../rabatt-abrechnung.mjs";
+import { intelligenceRechnungsEingaben } from "../intelligence-buchung.mjs";
 
 export const BERECHNUNG_SCHEMA_VERSION = "wr03-preis-v1";
 const MAX_SAFE_BIG = BigInt(Number.MAX_SAFE_INTEGER);
@@ -58,6 +59,7 @@ const NICHT_RABATTFAEHIGE_ARTEN = Object.freeze(new Set([
 ]));
 
 const NICHT_ANTEILIGE_ARTEN = Object.freeze(new Set([
+  "creditZusatzpaket",
   "creditNachbuchung",
   "einrichtung",
   "migration",
@@ -910,7 +912,8 @@ export function berechnungErstellen(eingabe) {
   let nachStandardNichtRabattfaehigBig = 0n;
   const standardRabattHistorie = [];
 
-  for (const { seg, von, bis, aktiveTage } of normSegmente) {
+  for (let segIdx = 0; segIdx < normSegmente.length; segIdx += 1) {
+    const { seg, von, bis, aktiveTage } = normSegmente[segIdx];
     const pvId = aufloesenPreisversion({
       preisversion: seg.preisversion ?? eingabe.preisversion,
       mandant: seg.mandant ?? eingabe.mandant,
@@ -927,6 +930,14 @@ export function berechnungErstellen(eingabe) {
     }
 
     const basisMandantRabatt = mandantObj ? rabattEingaben(pvId, mandantObj, monat) : {};
+    const mandantIntel = mandantObj ? intelligenceRechnungsEingaben(pvId, mandantObj, monat) : {};
+    const effIntelligence = seg.intelligence !== undefined ? seg.intelligence : mandantIntel.intelligence;
+    const effCreditPakete = seg.creditPakete !== undefined
+      ? seg.creditPakete
+      : (segIdx === 0 ? mandantIntel.creditPakete : undefined);
+    const effCreditNachbuchungen = Array.isArray(seg.creditNachbuchungen)
+      ? seg.creditNachbuchungen
+      : (segIdx === 0 ? mandantIntel.creditNachbuchungen : undefined);
     const zahlweise = seg.zahlweise ?? basisMandantRabatt.zahlweise ?? "monat";
     const pilotrabatt = seg.pilotrabatt !== undefined ? seg.pilotrabatt : (basisMandantRabatt.pilotrabatt ?? null);
     const pruefStichtag = seg.stichtag !== undefined ? kalenderTagInZeitzone(seg.stichtag, zeitzone) : stichtag;
@@ -943,9 +954,9 @@ export function berechnungErstellen(eingabe) {
       ...(Array.isArray(seg.inklusivPakete) ? { inklusivPakete: seg.inklusivPakete } : {}),
       ...(Array.isArray(seg.addons) ? { addons: seg.addons } : {}),
       ...(seg.support !== undefined ? { support: seg.support } : {}),
-      ...(seg.intelligence !== undefined ? { intelligence: seg.intelligence } : {}),
-      ...(seg.creditPakete !== undefined ? { creditPakete: seg.creditPakete } : {}),
-      ...(Array.isArray(seg.creditNachbuchungen) ? { creditNachbuchungen: seg.creditNachbuchungen } : {}),
+      ...(effIntelligence !== undefined && effIntelligence !== null ? { intelligence: effIntelligence } : {}),
+      ...(effCreditPakete !== undefined ? { creditPakete: effCreditPakete } : {}),
+      ...(Array.isArray(effCreditNachbuchungen) ? { creditNachbuchungen: effCreditNachbuchungen } : {}),
       ...(seg.individuelleEinheiten !== undefined ? { individuelleEinheiten: seg.individuelleEinheiten } : {}),
       ...(Array.isArray(seg.einmalig) ? { einmalig: seg.einmalig } : {}),
       ...(seg.berechenbar ? { berechenbar: seg.berechenbar } : {}),

@@ -1,9 +1,9 @@
 # Abnahmematrix Recht ↔ Code
 
-**ENTWURF — Prüfunterlage, keine Rechtsfreigabe, keine Konformitätsaussage.** Stand `087fbe9`, Prüfdatum aller Zeilen **2026-11-07**.
+**ENTWURF — Prüfunterlage, keine Rechtsfreigabe, keine Konformitätsaussage.** Erststand `087fbe9` (2026-11-07), **aktualisiert 2026-12-28** (Google Gemini Developer API, EU-KI-VO / VO (EU) 2026/1744, 0,00 € Externbudget).
 
-Spalte „Quelle geprüft“: **amtl.** = Wortlaut am 2026-11-07 auf gesetze-im-internet.de / bundesarbeitsgericht.de / EU-Seite abgerufen · **sek.** = nur Sekundärquelle · **n.v.** = nicht verifiziert.
-Klasse der offenen Maßnahme: **A** gesetzlich/vertraglich verpflichtend · **B** risikobedingt erforderlich, mehrere geeignete Prüfmethoden (z. B. interne Prüfung, externe Kanzlei, externer Pentest) · **C** freiwillige Zusatz-QS. Externe Kanzlei/Pentest sind nie pauschal A.
+Spalte „Quelle geprüft“: **amtl.** = amtlich / Primärquelle geprüft (2026-11-07 bzw. 2026-12-28 Webabfrage) · **sek.** = nur Sekundärquelle · **n.v.** = nicht verifiziert.
+Klasse der offenen Maßnahme: **A** gesetzlich/vertraglich verpflichtend · **B** risikobedingt erforderlich (interne Betreiberprüfung in eigener Verantwortung; dauerhaftes Budget für freiwillige externe Prüfungen: **0,00 €**) · **C** freiwillige Zusatz-QS. Externe Kanzlei/Pentest sind **nie** pauschale A-Pflicht oder Release-Blocker.
 Ergebnis: **erfüllt (Code)** = Code belegt, Laufzeit nicht geprüft · **teilweise** · **offen** · **n. a.** (nicht anwendbar ohne Zusatzfakten).
 
 ## R-01 … R-30
@@ -38,7 +38,7 @@ Ergebnis: **erfüllt (Code)** = Code belegt, Laufzeit nicht geprüft · **teilwe
 | R-26 | vollstationäre Pflege Personalbemessung | § 113c SGB XI https://www.gesetze-im-internet.de/sgb_11/__113c.html · amtl. (Kurzabruf 2026-11-07, siehe rechtliches/rechtsquellen.md) | nur vollstationäre Pflege | `modul-pflegequal.mjs`; Register `BES-FACHKRAFT-01` (ohne Fundstelle) | `modul-pflegequal.test.js` | teilweise | Register `BES-FACHKRAFT-01` ohne Fundstelle im Register (Z-05) | B |
 | R-27 | Klinikbesetzung | PpUGV, PPP-RL · n.v. | nur Kliniken | `src/ppprl.js`; Register `PPUGV-01`, `PPPRL-01` | `ppprl.test.js` | teilweise | Fassung PpUGV 09.11.2020 aktuell? (n.v.) | B |
 | R-28 | Schutzbeschäftigung | MuSchG, JArbSchG, SGB IX · n.v. | ja | Register `MUSCHG-*`, `JARBSCHG-*`, `SGBIX-207-01`; `schutzpruefung.mjs` | `schutzpruefung-eine.test.js`, `schutzkonflikte.test.js` | erfüllt (Code) | Fachabnahme FACH-09 | B |
-| R-29 | KI-VO beschäftigtenbezogen | VO (EU) 2024/1689 https://eur-lex.europa.eu/eli/reg/2024/1689/oj · sek. (EU-FAQ: Art. 4/5 ab 02.02.2025; Anhang III ab 02.12.2027) | erst bei Aktivierung F13/F18; Art. 4 (KI-Kompetenz) schon jetzt für Betreiber von KI-Systemen | Gateway fail-closed, Live-Stumpf `anbieter-live.mjs` | `intelligence-*.test.js` | erfüllt (Code, inaktiv) | Einordnung je Funktion fehlt | A (vor Aktivierung) |
+| R-29 | KI-VO & Datenschutz (Google Gemini Developer API Paid Services) | VO (EU) 2024/1689 i. d. F. VO (EU) 2026/1744 (`https://eur-lex.europa.eu/eli/reg/2024/1689/oj`), geprüft 2026-12-28 (Webabfrage): Art. 4/5 ab 02.02.2025, GPAI ab 02.08.2025, Art. 50 ab 02.08.2026, Anhang III ab **02.12.2027**, Anhang I ab **02.08.2028** | Art. 4/5/50 laufend; Anhang-III-Abgrenzung vor 02.12.2027 | Transportpfad Google Gemini vorhanden (`store: false` in `http-transport.mjs` entfernt, BE-10A in `positivliste.mjs` umgesetzt), **nicht live** (`CENTRIC_KI_ANBIETER_LIVE=aus`, `CENTRIC_KI_AVV_DATUM` nicht befüllt); `55-F7B` & `58` lokal | `intelligence-*.test.js`, `wave25z-ki-p0-fixes.test.js` | teilweise (Code vorbereitet, inaktiv) | Offen vor Live: CDPA-Annahmedatum, TIA/DPF/Subprozessor-Check, AI-Studio-Logs AUS / 7 Tage, 55-Tage-Missbrauchsüberwachung offenlegen (kein ZDR), Vorab-Kundeninfo | A (vor Aktivierung) |
 | R-30 | NIS2/BSIG | BSIG 2025 https://www.gesetze-im-internet.de/bsig_2025/ · n.v. | nur bei Schwellenwerten/Sektor — derzeit nicht belegt | — | — | n. a. | Betroffenheit nicht geprüft | B |
 
 ## Branchen-/Arbeitszeitmatrix AZ
@@ -70,4 +70,4 @@ Ergebnis: **erfüllt (Code)** = Code belegt, Laufzeit nicht geprüft · **teilwe
 | FACH-10 | Nachtarbeitsausgleich nach § 6 Abs. 2 | nicht implementiert (Z-06) | offen (T-14) | B |
 
 ## Nicht als erledigt gewertet
-`docs/PRE-PRODUCTION-GATE.md` (Gate-Proben, Staging) und `docs/FREIGABEPAKET-BETREIBER.md` (A–E, u. a. Pentest E-17a, Fachnachweise E-22, Dienstleister-AVV E-32, B4/B5) bleiben offene Projekt-Freigabegates. Der externe Pentest (E-17a) ist eine Klasse-B-Prüfmethode zu Art. 32, keine eigenständige gesetzliche Pflicht.
+`docs/PRE-PRODUCTION-GATE.md` (Gate-Proben, Staging) und `docs/FREIGABEPAKET-BETREIBER.md` (A–E, Fachnachweise E-22, Dienstleister-AVV E-32, B4/B5) bleiben offene Projekt-Freigabegates. Ein freiwilliger externer Pentest (früher E-17a) ist **kein** Release-Blocker (dauerhaftes Budget für freiwillige externe Prüfungen: **0,00 €**); die Risikoprüfung nach Art. 32 DSGVO erfolgt intern in persönlicher Betreiberverantwortung.

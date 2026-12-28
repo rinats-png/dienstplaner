@@ -77,6 +77,8 @@ describe("Geheimnis-Werkzeug: Freigabe für Commit b8e67edd ist eng", () => {
       "d06c3e2ac4b1674099d39b0ab8ec0eb7553ce865|pruefungen/tablet-auth-header.test.js|Zuweisung Geheimnis-Variable",
       "68aa0698405d5f32ffd13fa5a051b967231b8eb5|pruefungen/abn-a2-folge.test.js|Zuweisung Geheimnis-Variable",
       "49e5c1a1cc1d7e966c89babe3383fd698a805b9c|pruefungen/k4-p6-migration-bericht.test.js|privater Schlüssel (PEM)",
+      // PR #930 (28.12.2026): synthetische PEM-Kopfzeile im Service-Account-Formattest (1×27, in HEAD dynamisch zusammengesetzt).
+      "c985d51201dd1c83c3f6eb4127a74c01570fafc9|pruefungen/surge-w112-gemini-developer-api.test.js|privater Schlüssel (PEM)",
     ]);
     const e = FREIGABEN.filter((g) => g.commit === SHA);
     expect(e).toHaveLength(1);
@@ -243,6 +245,7 @@ describe("Geheimnis-Werkzeug: CI-SCAN-2 – Ausnahme für a969f45a ist auf genau
       "d06c3e2a|pruefungen/tablet-auth-header.test.js|1|36",
       "68aa0698|pruefungen/abn-a2-folge.test.js|1|37",
       "49e5c1a1|pruefungen/k4-p6-migration-bericht.test.js|1|27",
+      "c985d512|pruefungen/surge-w112-gemini-developer-api.test.js|1|27",
     ]);
   });
   it("der gemeldete Fall (ein Treffer, Länge 34) ist frei, nicht offen", async () => {

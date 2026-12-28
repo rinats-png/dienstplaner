@@ -85,7 +85,7 @@ describe("F1: bezug.schichtId ist kein Freitext-Kanal", () => {
     expect(paket.bezug.datum).toBe("2026-11-03");
   });
   it("Funktionen ohne Felder (F5, F9): jeder Bezug → KI_EINGABE", async () => {
-    for (const [funktion, s] of [["F5", LEITUNG], ["F9", LEITUNG], ["F9", sitzung("mitarbeiter", "a1")]]) {
+    for (const [funktion, s] of [["F5", LEITUNG], ["F9", LEITUNG], ["F9", sitzung("planer", "pl1")]]) {
       for (const bezug of [{ schichtId: "F" }, { einheitId: "e1" }, { datum: "2026-11-03" }, {}]) {
         expect(await code(bilden({ sitzung: s, funktion, eingabe: {}, bezug })), `${funktion} ${JSON.stringify(bezug)}`).toBe("KI_EINGABE");
       }
@@ -344,11 +344,11 @@ describe("F10: __proto__ und Schema-Schlüsselwörter", () => {
    ------------------------------------------------------------------------ */
 describe("zweite Tests (M5a, M7b, M12, M13)", () => {
   it("M12: Rolle mit eingeschränkter Sicht — was nur im Rohbestand steht, erreicht auch die Faktenquelle nicht", async () => {
+    expect(await code(bilden({ sitzung: sitzung("mitarbeiter", "a1"), funktion: "F9", eingabe: {}, faktenquelle: () => [] }))).toBe("KI_ROLLE");
     let gesehen = null;
-    await bilden({ sitzung: sitzung("mitarbeiter", "a1"), funktion: "F9", eingabe: {}, faktenquelle: ({ sicht }) => { gesehen = sicht; return []; } });
-    const ute = gesehen.personen.find((p) => p.id === "a2");
-    expect(ute.schwerbehindert).toBeUndefined();
-    expect(ute.geburtsdatum).toBeUndefined();
+    await bilden({ sitzung: sitzung("planer", "pl1"), funktion: "F9", eingabe: {}, faktenquelle: ({ sicht }) => { gesehen = sicht; return []; } });
+    expect(gesehen.tarif).toBeUndefined();
+    expect(gesehen.rabattGrund).toBeUndefined();
     gesehen = null;
     await bilden({ sitzung: sitzung("planer", "pl1"), faktenquelle: ({ sicht }) => { gesehen = sicht; return []; } });
     expect(gesehen.tarif).toBeUndefined();

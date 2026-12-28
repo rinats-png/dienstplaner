@@ -194,7 +194,8 @@ describe("S24-18: Hilfe (/api/hilfe/*)", () => {
 
     const fr = await anfrage(hilfe, "/api/hilfe/frage", { token: tMa, rumpf: { frage: "Wie kann ich stempeln?" } });
     expect(fr.status).toBe(200);
-    expect(fr.json.modell.status).toBe("nicht_verfuegbar");
+    /* BE-10A (28.12.2026): Mitarbeiter erhalten ausschließlich die deterministische Hilfesuche ({ status: "aus" }). */
+    expect(fr.json.modell.status).toBe("aus");
     expect(fr.json.art).toBe("regelbasiert");
 
     process.env.CENTRIC_HILFE_ASSISTENT = "irgendwas";

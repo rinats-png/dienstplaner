@@ -672,7 +672,7 @@ describe("P21 — 5. EU-KI-VO: menschliche Aufsicht, Pseudonymisierung & Transpa
       klarnamenZulaessig: false,
       trainingMitDatenBeiPaidServices: false,
       kostenloseStufeFuerEwrZulaessig: false,
-      anwendungSendetStoreFalse: true,
+      anwendungSendetStoreFalse: false,
     });
     expect(kiBetriebsEntscheidung({}, "F18")).toBe("KI_AUS");
   });

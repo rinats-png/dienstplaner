@@ -75,6 +75,21 @@ export const KLARNAMEN_ID_POLITIK_WERTE = Object.freeze({
   loeschfristTageMax: 7,
 });
 
+/**
+ * Enge Ausnahme (Betreiberentscheidung 28.12.2026) ausschließlich für
+ * Google Gemini Paid Tier Missbrauchsüberwachung / Policy-Enforcement (<= 55 Tage).
+ * Alle übrigen Fristen (optionale API-Logs, F7B-Originale, eigene Löschfristen,
+ * andere Anbieter, unbestätigte Konfigurationen) bleiben strikt bei <= 7 Tagen.
+ */
+export const GOOGLE_MISSBRAUCH_AUSNAHME = Object.freeze({
+  anbieter: "google_gemini",
+  zweck: "missbrauchsueberwachung",
+  maxTage: 55,
+  optionaleFristTageMax: 7,
+  optionaleLogsAusPflicht: true,
+  zeroTrainingPflicht: true,
+});
+
 const SCHLUESSEL_KN = Object.freeze(["version", ...Object.keys(KLARNAMEN_ID_POLITIK_WERTE)].sort());
 const VERSION_KN = /^np-kn-[0-9a-z.-]{1,32}$/;
 const INTERNE_ID_MUSTER = /^[A-Za-z0-9_.:-]{1,64}$/;
@@ -119,7 +134,20 @@ export function klarnamenPolitikPruefen(p) {
 
 /**
  * Prüft Vertrags- und Übermittlungsparameter für den Klarnamen-ID-Pfad (fail closed).
- * @param {{ politik: unknown, zeroTraining?: unknown, loeschfristTage?: unknown, gesundheitEnthalten?: unknown }} eingabe
+ * Optionale 55-Tage-Ausnahme gilt ausschließlich für `anbieter === "google_gemini"`
+ * mit `zeroTraining === true`, `optionaleLogsAus === true`, `optionaleFristTage <= 7`
+ * und `missbrauchsUeberwachungTage <= 55` (Zweck: Missbrauchsüberwachung / Policy-Enforcement).
+ * @param {{
+ *   politik: unknown,
+ *   zeroTraining?: unknown,
+ *   loeschfristTage?: unknown,
+ *   gesundheitEnthalten?: unknown,
+ *   anbieter?: unknown,
+ *   optionaleLogsAus?: unknown,
+ *   optionaleFristTage?: unknown,
+ *   missbrauchsUeberwachungTage?: unknown,
+ *   missbrauchsUeberwachungZweck?: unknown,
+ * }} eingabe
  */
 export function klarnamenUebermittlungPruefen(eingabe) {
   if (!einfachesObjekt(eingabe)) return Object.freeze({ ok: false, grund: "eingabe_ungueltig" });
@@ -133,6 +161,49 @@ export function klarnamenUebermittlungPruefen(eingabe) {
   if (eingabe.gesundheitEnthalten === true) return Object.freeze({ ok: false, grund: "gesundheit_gesperrt" });
   if (eingabe.gesundheitEnthalten !== undefined && eingabe.gesundheitEnthalten !== false) {
     return Object.freeze({ ok: false, grund: "eingabe_ungueltig" });
+  }
+  if (eingabe.optionaleLogsAus !== undefined && eingabe.optionaleLogsAus !== true) {
+    return Object.freeze({ ok: false, grund: "optionale_logs_nicht_aus" });
+  }
+  if (eingabe.optionaleFristTage !== undefined && (typeof eingabe.optionaleFristTage !== "number"
+    || !Number.isInteger(eingabe.optionaleFristTage)
+    || eingabe.optionaleFristTage < 0
+    || eingabe.optionaleFristTage > politik.loeschfristTageMax)) {
+    return Object.freeze({ ok: false, grund: "loeschfrist_ueberschritten" });
+  }
+  if (eingabe.missbrauchsUeberwachungZweck !== undefined
+    && eingabe.missbrauchsUeberwachungZweck !== GOOGLE_MISSBRAUCH_AUSNAHME.zweck) {
+    return Object.freeze({ ok: false, grund: "missbrauchsausnahme_nicht_erlaubt" });
+  }
+  if (eingabe.missbrauchsUeberwachungTage !== undefined) {
+    if (typeof eingabe.missbrauchsUeberwachungTage !== "number"
+      || !Number.isInteger(eingabe.missbrauchsUeberwachungTage)
+      || eingabe.missbrauchsUeberwachungTage < 0
+      || eingabe.missbrauchsUeberwachungTage > GOOGLE_MISSBRAUCH_AUSNAHME.maxTage) {
+      return Object.freeze({ ok: false, grund: "missbrauchsfrist_ueberschritten" });
+    }
+    if (eingabe.missbrauchsUeberwachungTage > politik.loeschfristTageMax) {
+      if (eingabe.anbieter !== GOOGLE_MISSBRAUCH_AUSNAHME.anbieter) {
+        return Object.freeze({ ok: false, grund: "missbrauchsausnahme_nicht_erlaubt" });
+      }
+      if (eingabe.optionaleLogsAus !== true) {
+        return Object.freeze({ ok: false, grund: "optionale_logs_nicht_aus" });
+      }
+      if (eingabe.optionaleFristTage === undefined) {
+        return Object.freeze({ ok: false, grund: "loeschfrist_ueberschritten" });
+      }
+      if (eingabe.missbrauchsUeberwachungZweck !== GOOGLE_MISSBRAUCH_AUSNAHME.zweck) {
+        return Object.freeze({ ok: false, grund: "missbrauchsausnahme_nicht_erlaubt" });
+      }
+      return Object.freeze({
+        ok: true,
+        grund: null,
+        politik,
+        missbrauchsAusnahmeAktiv: true,
+        missbrauchsUeberwachungTage: eingabe.missbrauchsUeberwachungTage,
+        missbrauchsUeberwachungZweck: GOOGLE_MISSBRAUCH_AUSNAHME.zweck,
+      });
+    }
   }
   return Object.freeze({ ok: true, grund: null, politik });
 }

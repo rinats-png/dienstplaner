@@ -24,6 +24,7 @@ import { C } from "./farben.js";
 import { Icon } from "./gestalt/icons.jsx";
 import { RECHTSTEXTE_ANGEZEIGT } from "./rechtstexte-anzeige.js";
 import { useDialogFokus } from "./ui/dialogfokus.js";
+import { KI_DATENSCHUTZ_HINWEIS } from "./lib/ki-datenschutz-hinweis.js";
 
 import impressumMd from "../rechtliches/impressum.md?raw";
 import datenschutzMd from "../rechtliches/datenschutz.md?raw";
@@ -63,8 +64,17 @@ function ZurueckgehaltenHinweis() {
 export const hatPlatzhalter = (t) => /\[BEISPIEL-|\[ZU_KLAEREN|Status:\s*ENTWURF/i.test(String(t || ""));
 /* Legal-Revision 2026-11-07: offene Betreiberangaben ([ZU_KLAEREN …]) und der Entwurfsstatus zählen mit, sonst erschiene ein Entwurf ohne Warnhinweis. */
 
+const KI_DATENSCHUTZ_ABSATZ =
+  `Für eine aktivierte Produktivnutzung von CENTRIC Intelligence gelten folgende Bedingungen: Anbieter ist ${KI_DATENSCHUTZ_HINWEIS.provider} (nicht Anthropic/Claude für den Produktivbetrieb; Entwicklungswerkzeuge wie Claude Code und Google Antigravity sind strikt von der produktiven Kundendatenverarbeitung getrennt). ${KI_DATENSCHUTZ_HINWEIS.abuseMonitoringNote} Optionales API-Logging ist ${KI_DATENSCHUTZ_HINWEIS.optionalLogging}; unter Paid Services erfolgt kein Modelltraining. Es besteht keine Zero-Data-Retention-Zusage (keine 0-Tage-Löschzusage) und keine ausschließliche EU-Datenresidenz-Zusage (internationale Verarbeitung außerhalb der EU, u. a. in den USA, ist möglich). Übermittlungsgrundlage sind das Google Data Processing Addendum (${KI_DATENSCHUTZ_HINWEIS.links.googleDpa}), EU-US Data Privacy Framework (DPF) / EU-Standardvertragsklauseln (SCCs) sowie technische Schutzmaßnahmen einschließlich standardmäßiger Pseudonymisierung und striktem Ausschluss von ${KI_DATENSCHUTZ_HINWEIS.forbiddenData.join(", ")}. ${KI_DATENSCHUTZ_HINWEIS.humanOversight} ${KI_DATENSCHUTZ_HINWEIS.avvStatus}`;
+
+const KI_AGB_ABSATZ =
+  `für eine aktivierte und freigegebene Nutzung von CENTRIC Intelligence gilt: Anbieter ist ${KI_DATENSCHUTZ_HINWEIS.provider} (Anthropic/Claude ist kein Produktiv-KI-Anbieter; Entwicklungswerkzeuge sind strikt getrennt). Es gelten ${KI_DATENSCHUTZ_HINWEIS.abuseMonitoringDays} Tage Aufbewahrung ausschließlich zur Missbrauchs- und Richtlinienprüfung (Betreiberentscheidung 28.12.2026), optionales API-Logging ${KI_DATENSCHUTZ_HINWEIS.optionalLogging}, kein Modelltraining, keine Zero-Data-Retention-Zusage und keine ausschließliche EU-Datenresidenz-Zusage (internationale Verarbeitung möglich). Grundlage sind das Google Data Processing Addendum (${KI_DATENSCHUTZ_HINWEIS.links.googleDpa}), EU-US DPF / EU-SCCs, standardmäßige Pseudonymisierung sowie der Ausschluss von ${KI_DATENSCHUTZ_HINWEIS.forbiddenData.join(", ")}; ${KI_DATENSCHUTZ_HINWEIS.humanOversight} ${KI_DATENSCHUTZ_HINWEIS.avvStatus}`;
+
+const KI_AVV_ZEILE =
+  `| KI-Anbieter (Produktivlaufzeit): ${KI_DATENSCHUTZ_HINWEIS.provider} | keine Live-Anbindung freigegeben (nicht live; BE-02 \`2026-12-24\`: kalkulatorisches \`apiBudget: 8 / 20 / 35 €\` sowie \`+4 €\` Zusatzpaket, Altversion \`2026-12-21\`: \`apiBudget: null\`); internationale Verarbeitung möglich (keine ausschließliche EU-Residenz, keine ZDR-Zusage) | nicht aktiv, nicht genehmigt; ${KI_DATENSCHUTZ_HINWEIS.abuseMonitoringDays} Tage Missbrauchs- und Richtlinienprüfung (Betreiberentscheidung 28.12.2026), optionales API-Logging ${KI_DATENSCHUTZ_HINWEIS.optionalLogging}, kein Modelltraining, Google DPA (${KI_DATENSCHUTZ_HINWEIS.links.googleDpa}), EU-US DPF / EU-SCCs, standardmäßige Pseudonymisierung, keine ${KI_DATENSCHUTZ_HINWEIS.forbiddenData.join(", ")}; kein unterzeichnetes AVV-Datum unterstellt |`;
+
 /** Entfernt interne Redaktions-Prüflisten und Dateiverweise vor der öffentlichen Anzeige; Rohdaten bleiben für hatPlatzhalter erhalten. */
-export function oeffentlicherRechtstext(quelle) {
+export function oeffentlicherRechtstext(quelle, id) {
   const zeilen = String(quelle || "").split("\n");
   const aus = [];
   let ueberspringen = false;
@@ -83,7 +93,27 @@ export function oeffentlicherRechtstext(quelle) {
       );
     }
   }
-  return aus.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
+  let text = aus.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
+  /* Idempotente Angleichung überholter KI-Entwurfssätze (7 Tage / ZDR / Anthropic-Laufzeit) an den verifizierten Gemini-Stand. */
+  if (!id || id === "datenschutz") {
+    text = text.replace(
+      /Für eine künftige Produktivschaltung sind eine anbieterseitige Höchstspeicherfrist von 7 Tagen \(bevorzugt Zero Data Retention mit 0 Tagen\), eine Tag-6-Erinnerung und Tag-7-Auto-Pause sowie eine Namenspolitik unter Ausschluss von Gesundheits-, Diagnose- und Bankdaten vorgesehen; Anbieter, Region, Vertrag \(AVV\/ZDR\), Drittlandgrundlage und Rechtsfreigabe sind vorher abzuschließen und diese Erklärung wird entsprechend aktualisiert\./g,
+      KI_DATENSCHUTZ_ABSATZ,
+    );
+  }
+  if (!id || id === "agb") {
+    text = text.replace(
+      /für die geplante Anbindung gelten eine maximale anbieterseitige Speicherfrist von 7 Tagen \(bevorzugt Zero Data Retention mit 0 Tagen\), eine Tag-6-Erinnerung und Tag-7-Auto-Pause sowie eine Namenspolitik unter Ausschluss von Gesundheits-, Diagnose- und Bankdaten \(Rechtsprüfung und Anbieterfreigabe offen\); siehe `ki-verordnung-intelligence\.md`\./g,
+      KI_AGB_ABSATZ,
+    );
+  }
+  if (!id || id === "avv") {
+    text = text.replace(
+      /^\| KI-Anbieter \(Anthropic direkt oder über Cloud-Plattform\) \|[^\n]*\|$/gm,
+      KI_AVV_ZEILE,
+    );
+  }
+  return text;
 }
 
 /* --------------------------------------------------------------------------
@@ -269,7 +299,7 @@ export function Rechtstext({ id }) {
           sie zu ersetzen, der Text ist auf den tatsächlichen Produktivstand abzugleichen
           und rechtlich zu prüfen. Er ist keine Rechtsberatung.
         </div>)}
-      {markdown(oeffentlicherRechtstext(eintrag.text))}
+      {markdown(oeffentlicherRechtstext(eintrag.text, eintrag.id))}
     </div>);
 }
 

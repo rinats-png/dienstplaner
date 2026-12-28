@@ -80,7 +80,7 @@ describe("Kette: Leitung und Planung bekommen einen gekennzeichneten Entwurf; di
     expect(r.modell.status).not.toBe("fertig");
     expect(t.anbieter.aufrufe).toHaveLength(0);
   });
-  it("Betriebsrat, Betreiber und Schichtverantwortung lösen nie aus; Beschäftigte nur mit festgelegtem Limit (hier gesetzt)", async () => {
+  it("Betriebsrat, Betreiber, Schichtverantwortung und Beschäftigte lösen nie aus (BE-10A: Beschäftigte erhalten deterministische Hilfe ohne KI)", async () => {
     for (const rolle of ["betriebsrat", "betreiber", "subplaner"]) {
       const t = bauen();
       const r = await t.frage(rolle);
@@ -88,7 +88,8 @@ describe("Kette: Leitung und Planung bekommen einen gekennzeichneten Entwurf; di
       expect(t.anbieter.aufrufe, rolle).toHaveLength(0);
     }
     const t = bauen();
-    expect((await t.frage("mitarbeiter")).modell.status).toBe("fertig");
+    expect((await t.frage("mitarbeiter")).modell).toEqual({ status: "aus" });
+    expect(t.anbieter.aufrufe).toHaveLength(0);
   });
   it("das Protokoll nennt weder Frage noch Texte noch Namen", async () => {
     const t = bauen();

@@ -32,6 +32,11 @@ import { createHash, randomBytes } from "node:crypto";
 
 export const TAG_MS = 86_400_000;
 export const MAX_LOESCHFRIST_TAGE = 7;
+export const GOOGLE_GEMINI_ANBIETER_ID = "google_gemini";
+export const MAX_MISSBRAUCHS_UEBERWACHUNG_TAGE = 55;
+export const MISSBRAUCHS_AUSNAHME_ZWECK = "missbrauchsueberwachung";
+export const MISSBRAUCHS_AUSNAHME_HINWEIS =
+  "Enge Ausnahme (Betreiberentscheidung 28.12.2026): Google Gemini Paid Tier bis 55 Tage nur für Missbrauchsüberwachung/Policy-Enforcement; optionale Logs aus, sonstige Frist <= 7 Tage.";
 
 export const LOESCH_PRAEFIX_VORGANG = "ki:lk:v:";
 export const LOESCH_PRAEFIX_SPERRE = "ki:lk:sperre:";
@@ -174,6 +179,11 @@ const VORGANG_ERLAUBTE_KEYS = new Set([
   "nachweisGeprueftAm",
   "aktualisiertAm",
   "nr",
+  "zeroTraining",
+  "optionaleLogsAus",
+  "optionaleFristTage",
+  "missbrauchsUeberwachungTage",
+  "missbrauchsUeberwachungZweck",
 ]);
 const NACHVERFOLGUNG_ERLAUBTE_KEYS = new Set([
   "erforderlich",
@@ -367,6 +377,38 @@ export function istVorgangAbgeschlossen(v) {
   return false;
 }
 
+/**
+ * Prüft, ob ein Vorgang die enge 55-Tage-Ausnahme für Google-Missbrauchsüberwachung
+ * vollständig und fail-closed erfüllt (alle übrigen Fälle bleiben strikt bei <= 7 Tagen).
+ */
+export function istGoogleMissbrauchsAusnahmeAktiv(v) {
+  return einfachesObjekt(v)
+    && v.anbieter === GOOGLE_GEMINI_ANBIETER_ID
+    && v.zeroTraining === true
+    && v.optionaleLogsAus === true
+    && typeof v.optionaleFristTage === "number"
+    && Number.isInteger(v.optionaleFristTage)
+    && v.optionaleFristTage >= 0
+    && v.optionaleFristTage <= MAX_LOESCHFRIST_TAGE
+    && typeof v.missbrauchsUeberwachungTage === "number"
+    && Number.isInteger(v.missbrauchsUeberwachungTage)
+    && v.missbrauchsUeberwachungTage > MAX_LOESCHFRIST_TAGE
+    && v.missbrauchsUeberwachungTage <= MAX_MISSBRAUCHS_UEBERWACHUNG_TAGE
+    && v.missbrauchsUeberwachungZweck === MISSBRAUCHS_AUSNAHME_ZWECK;
+}
+
+/**
+ * Effektiver Ablaufzeitpunkt eines Vorgangs:
+ * - Standard (alle Anbieter / F7B / optionale Logs / unbestätigte Konfig): `v.fristAblaufAm` (<= 7 Tage)
+ * - Nur bei gültiger enger Google-55-Tage-Missbrauchsausnahme: `v.uebermitteltAm + v.missbrauchsUeberwachungTage * TAG_MS` (<= 55 Tage)
+ */
+export function effektiverFristAblauf(v) {
+  if (istGoogleMissbrauchsAusnahmeAktiv(v)) {
+    return v.uebermitteltAm + v.missbrauchsUeberwachungTage * TAG_MS;
+  }
+  return v.fristAblaufAm;
+}
+
 /** Formprüfung eines gespeicherten Vorgangs (fail closed bei Beschädigung, strikte Schlüssel-Weißliste). */
 export function vorgangGueltig(v) {
   if (!einfachesObjekt(v)) return false;
@@ -399,6 +441,17 @@ export function vorgangGueltig(v) {
   if (v.nachweisGeprueftAm !== null && (!Number.isSafeInteger(v.nachweisGeprueftAm) || v.nachweisGeprueftAm < 0)) return false;
   if (!Number.isSafeInteger(v.aktualisiertAm) || v.aktualisiertAm < 0) return false;
   if (!Number.isInteger(v.nr) || v.nr < 1) return false;
+  if (Object.hasOwn(v, "zeroTraining") && typeof v.zeroTraining !== "boolean") return false;
+  if (Object.hasOwn(v, "optionaleLogsAus") && v.optionaleLogsAus !== true) return false;
+  if (Object.hasOwn(v, "optionaleFristTage")
+    && (typeof v.optionaleFristTage !== "number" || !Number.isInteger(v.optionaleFristTage)
+      || v.optionaleFristTage < 0 || v.optionaleFristTage > MAX_LOESCHFRIST_TAGE)) return false;
+  if (Object.hasOwn(v, "missbrauchsUeberwachungZweck") && v.missbrauchsUeberwachungZweck !== MISSBRAUCHS_AUSNAHME_ZWECK) return false;
+  if (Object.hasOwn(v, "missbrauchsUeberwachungTage")) {
+    if (typeof v.missbrauchsUeberwachungTage !== "number" || !Number.isInteger(v.missbrauchsUeberwachungTage)
+      || v.missbrauchsUeberwachungTage < 0 || v.missbrauchsUeberwachungTage > MAX_MISSBRAUCHS_UEBERWACHUNG_TAGE) return false;
+    if (v.missbrauchsUeberwachungTage > MAX_LOESCHFRIST_TAGE && !istGoogleMissbrauchsAusnahmeAktiv(v)) return false;
+  }
   return true;
 }
 
@@ -478,6 +531,11 @@ const ERLAUBT_UEBERMITTLUNG = new Set([
   "nachweisRef",
   "notizCode",
   "rolle",
+  "zeroTraining",
+  "optionaleLogsAus",
+  "optionaleFristTage",
+  "missbrauchsUeberwachungTage",
+  "missbrauchsUeberwachungZweck",
 ]);
 const ERLAUBT_FREIGABE = new Set(["raumRef", "betriebHash", "enthaeltKlarnamen"]);
 const ERLAUBT_FRISTEN = new Set(["raumRef", "betriebHash"]);
@@ -718,7 +776,7 @@ export function erzeugeKiLoeschkontrolle(o) {
     }
 
     const ueberfaellig = vorgaenge.filter(
-      (v) => v.enthaeltKlarnamen === true && now >= v.fristAblaufAm && !istVorgangAbgeschlossen(v),
+      (v) => v.enthaeltKlarnamen === true && now >= effektiverFristAblauf(v) && !istVorgangAbgeschlossen(v),
     );
     const ueberfaelligIds = ueberfaellig.map((v) => v.id).sort();
     const sperreAktiv = !!(sperre && sperre.klarnamenPausiert === true);
@@ -762,12 +820,67 @@ export function erzeugeKiLoeschkontrolle(o) {
     const now = jetztGueltigLesen();
     const uebermitteltAm = zeitstempelPruefen(eingabe.uebermitteltAm, now);
     const fristTage = fristTagePruefen(eingabe.fristTage);
+    const hatZeroTraining = Object.hasOwn(eingabe, "zeroTraining") && eingabe.zeroTraining !== undefined;
+    const hatOptLogs = Object.hasOwn(eingabe, "optionaleLogsAus") && eingabe.optionaleLogsAus !== undefined;
+    const hatOptFrist = Object.hasOwn(eingabe, "optionaleFristTage") && eingabe.optionaleFristTage !== undefined;
+    const hatMissbrauchTage = Object.hasOwn(eingabe, "missbrauchsUeberwachungTage") && eingabe.missbrauchsUeberwachungTage !== undefined;
+    const hatMissbrauchZweck = Object.hasOwn(eingabe, "missbrauchsUeberwachungZweck") && eingabe.missbrauchsUeberwachungZweck !== undefined;
+    if (hatZeroTraining && typeof eingabe.zeroTraining !== "boolean") {
+      throw new LoeschkontrolleFehler("KI_LK_EINGABE", "zeroTraining muss boolean sein.");
+    }
+    if (hatOptLogs && eingabe.optionaleLogsAus !== true) {
+      throw new LoeschkontrolleFehler("KI_LK_EINGABE", "Optionale Entwickler-/API-Logs müssen deaktiviert sein (optionaleLogsAus: true).");
+    }
+    if (hatOptFrist && (typeof eingabe.optionaleFristTage !== "number" || !Number.isInteger(eingabe.optionaleFristTage)
+      || eingabe.optionaleFristTage < 0 || eingabe.optionaleFristTage > MAX_LOESCHFRIST_TAGE)) {
+      throw new LoeschkontrolleFehler("KI_LK_EINGABE", "optionaleFristTage muss eine ganze Zahl von 0 bis 7 sein.");
+    }
+    if (hatMissbrauchZweck && eingabe.missbrauchsUeberwachungZweck !== MISSBRAUCHS_AUSNAHME_ZWECK) {
+      throw new LoeschkontrolleFehler("KI_LK_EINGABE", "Unzulässiger missbrauchsUeberwachungZweck.");
+    }
+    if (hatMissbrauchTage) {
+      if (typeof eingabe.missbrauchsUeberwachungTage !== "number" || !Number.isInteger(eingabe.missbrauchsUeberwachungTage)
+        || eingabe.missbrauchsUeberwachungTage < 0 || eingabe.missbrauchsUeberwachungTage > MAX_MISSBRAUCHS_UEBERWACHUNG_TAGE) {
+        throw new LoeschkontrolleFehler("KI_LK_EINGABE", "missbrauchsUeberwachungTage muss eine ganze Zahl von 0 bis 55 sein.");
+      }
+      if (eingabe.missbrauchsUeberwachungTage > MAX_LOESCHFRIST_TAGE) {
+        if (anbieter !== GOOGLE_GEMINI_ANBIETER_ID) {
+          throw new LoeschkontrolleFehler("KI_LK_EINGABE", "55-Tage-Missbrauchsüberwachung ist ausschließlich für google_gemini zulässig.");
+        }
+        if (eingabe.zeroTraining !== true) {
+          throw new LoeschkontrolleFehler("KI_LK_EINGABE", "55-Tage-Ausnahme erfordert zeroTraining: true.");
+        }
+        if (eingabe.optionaleLogsAus !== true) {
+          throw new LoeschkontrolleFehler("KI_LK_EINGABE", "55-Tage-Ausnahme erfordert optionaleLogsAus: true.");
+        }
+        if (!hatOptFrist) {
+          throw new LoeschkontrolleFehler("KI_LK_EINGABE", "55-Tage-Ausnahme erfordert optionaleFristTage von 0 bis 7.");
+        }
+        if (eingabe.missbrauchsUeberwachungZweck !== MISSBRAUCHS_AUSNAHME_ZWECK) {
+          throw new LoeschkontrolleFehler("KI_LK_EINGABE", "55-Tage-Ausnahme erfordert expliziten missbrauchsUeberwachungZweck.");
+        }
+      }
+    }
+    const ausnahmeFelder = {
+      ...(hatZeroTraining ? { zeroTraining: eingabe.zeroTraining } : {}),
+      ...(hatOptLogs ? { optionaleLogsAus: true } : {}),
+      ...(hatOptFrist ? { optionaleFristTage: eingabe.optionaleFristTage } : {}),
+      ...(hatMissbrauchTage ? { missbrauchsUeberwachungTage: eingabe.missbrauchsUeberwachungTage } : {}),
+      ...(hatMissbrauchZweck
+        ? { missbrauchsUeberwachungZweck: eingabe.missbrauchsUeberwachungZweck }
+        : {}),
+    };
+    const missbrauchsAusnahmeAktiv = hatMissbrauchTage
+      && eingabe.missbrauchsUeberwachungTage > MAX_LOESCHFRIST_TAGE;
     const loeschStatus = eingabe.loeschStatus === undefined ? "offen" : eingabe.loeschStatus;
     if (loeschStatus !== "offen" && loeschStatus !== "zdr_vertraglich") {
       throw new LoeschkontrolleFehler("KI_LK_EINGABE", "loeschStatus bei Erfassung nur „offen“ oder „zdr_vertraglich“.");
     }
     if (loeschStatus === "zdr_vertraglich" && fristTage !== 0) {
       throw new LoeschkontrolleFehler("KI_LK_EINGABE", "zdr_vertraglich erfordert fristTage: 0.");
+    }
+    if (loeschStatus === "zdr_vertraglich" && hatMissbrauchTage && eingabe.missbrauchsUeberwachungTage > 0) {
+      throw new LoeschkontrolleFehler("KI_LK_EINGABE", "zdr_vertraglich ist bei missbrauchsUeberwachungTage > 0 unzulässig.");
     }
     const nachweisRef = zeichenToken(eingabe.nachweisRef, NACHWEIS_REF_RE, "nachweisRef", { optional: true });
     let nachweisStatus = eingabe.nachweisStatus === undefined ? "ausstehend" : eingabe.nachweisStatus;
@@ -825,7 +938,7 @@ export function erzeugeKiLoeschkontrolle(o) {
       loeschStatus,
       nachweisStatus,
       nachweisRef,
-      erinnerungStatus: fristTage === 0 ? "nicht_erforderlich" : "ausstehend",
+      erinnerungStatus: (fristTage === 0 && !missbrauchsAusnahmeAktiv) ? "nicht_erforderlich" : "ausstehend",
       erinnerungAm: null,
       manuelleNachverfolgung: {
         erforderlich: false,
@@ -837,6 +950,7 @@ export function erzeugeKiLoeschkontrolle(o) {
       nachweisGeprueftAm: loeschStatus === "zdr_vertraglich" && nachweisStatus === "geprueft_ok" ? now : null,
       aktualisiertAm: now,
       nr: 1,
+      ...ausnahmeFelder,
     };
 
     await store.setJSON(vorgangSchluessel(id), vorgang);
@@ -907,7 +1021,8 @@ export function erzeugeKiLoeschkontrolle(o) {
       if (!v.enthaeltKlarnamen || istVorgangAbgeschlossen(v)) continue;
 
       try {
-        if (now >= v.fristAblaufAm) {
+        const ablaufAm = effektiverFristAblauf(v);
+        if (now >= ablaufAm) {
           let geaendert = false;
           const aktualisiert = { ...v, manuelleNachverfolgung: { ...v.manuelleNachverfolgung } };
           if (v.eskalationStatus !== "pausiert" && v.eskalationStatus !== "dsb_eskaliert") {
@@ -936,12 +1051,12 @@ export function erzeugeKiLoeschkontrolle(o) {
               scopeHash: v.scopeHash,
               anbieter: v.anbieter,
               modell: v.modell,
-              fristAblaufAm: v.fristAblaufAm,
+              fristAblaufAm: ablaufAm,
               loeschStatus: v.loeschStatus,
               eskalationStatus: aktualisiert.eskalationStatus,
             });
           }
-        } else if (now >= v.fristAblaufAm - TAG_MS && v.erinnerungStatus !== "gesendet") {
+        } else if (now >= ablaufAm - TAG_MS && v.erinnerungStatus !== "gesendet") {
           const notizCode = v.manuelleNachverfolgung.notizCode === "keine"
             ? "anbieter_bearbeitung_offen"
             : v.manuelleNachverfolgung.notizCode;
@@ -980,7 +1095,7 @@ export function erzeugeKiLoeschkontrolle(o) {
             scopeHash: v.scopeHash,
             anbieter: v.anbieter,
             modell: v.modell,
-            fristAblaufAm: v.fristAblaufAm,
+            fristAblaufAm: ablaufAm,
             loeschStatus: v.loeschStatus,
             eskalationStatus,
           });
@@ -1171,7 +1286,7 @@ export function erzeugeKiLoeschkontrolle(o) {
     const now = jetztGueltigLesen();
     const vorgaenge = await alleVorgaengeLesen(scopeHash);
     const offenUeberfaellig = vorgaenge.filter(
-      (v) => v.enthaeltKlarnamen === true && now >= v.fristAblaufAm && !istVorgangAbgeschlossen(v),
+      (v) => v.enthaeltKlarnamen === true && now >= effektiverFristAblauf(v) && !istVorgangAbgeschlossen(v),
     );
     if (offenUeberfaellig.length > 0) {
       throw new LoeschkontrolleFehler(
@@ -1247,17 +1362,21 @@ export function erzeugeKiLoeschkontrolle(o) {
     const angereichert = vorgaenge
       .map((v) => {
         const abgeschlossen = istVorgangAbgeschlossen(v);
-        const tag7Ueberfaellig = v.enthaeltKlarnamen && !abgeschlossen && now >= v.fristAblaufAm;
-        const tag6Warnung = v.enthaeltKlarnamen && !abgeschlossen && !tag7Ueberfaellig && now >= v.fristAblaufAm - TAG_MS;
+        const missbrauchsAusnahmeAktiv = istGoogleMissbrauchsAusnahmeAktiv(v);
+        const effektiverAblaufAm = effektiverFristAblauf(v);
+        const tag7Ueberfaellig = v.enthaeltKlarnamen && !abgeschlossen && now >= effektiverAblaufAm;
+        const tag6Warnung = v.enthaeltKlarnamen && !abgeschlossen && !tag7Ueberfaellig && now >= effektiverAblaufAm - TAG_MS;
         return {
           ...v,
           manuelleNachverfolgung: { ...v.manuelleNachverfolgung },
           abgeschlossen,
           tag6Warnung,
           tag7Ueberfaellig,
+          missbrauchsAusnahmeAktiv,
+          ...(missbrauchsAusnahmeAktiv ? { effektiverAblaufAm } : {}),
         };
       })
-      .sort((a, b) => (a.fristAblaufAm - b.fristAblaufAm) || a.id.localeCompare(b.id));
+      .sort((a, b) => ((a.effektiverAblaufAm ?? a.fristAblaufAm) - (b.effektiverAblaufAm ?? b.fristAblaufAm)) || a.id.localeCompare(b.id));
 
     const gefiltert = angereichert.filter((v) => {
       switch (filter) {

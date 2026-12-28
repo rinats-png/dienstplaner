@@ -46,7 +46,7 @@ export const GEMINI_DEV_API_DATENSCHUTZ = tief({
   zeroDataRetentionVerfuegbar: false,
   trainingMitDatenBeiPaidServices: false,
   kostenloseStufeFuerEwrZulaessig: false,
-  anwendungSendetStoreFalse: true,
+  anwendungSendetStoreFalse: false,
   klarnamenZulaessig: false,
   voraussetzungen: [
     "Paid Services über verknüpftes Cloud-Billing-Konto aktiv (Free Tier für EWR/CH/UK-Endnutzeranwendungen unzulässig).",
@@ -132,8 +132,8 @@ export function geminiDeveloperApiBereitschaft(env = {}, jetzt = Date.now) {
     ),
     punkt(
       "ANWENDUNG_STORE_FALSE",
-      "PASS",
-      "Transport sendet store: false bei jedem gemini_generate-Aufruf.",
+      "NOT_APPLICABLE",
+      "Die native Gemini-REST-API (:generateContent) lehnt das Feld store mit HTTP 400 ab; der Transport sendet kein store-Feld. Speicherung/Logging wird im Google-AI-Studio-Projekt gesteuert (siehe AI_STUDIO_LOGGING_AUS).",
     ),
     punkt(
       "PROFIL_QUALITAET",

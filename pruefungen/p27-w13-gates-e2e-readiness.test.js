@@ -979,8 +979,11 @@ describe("P27-W13 Teil 8: KI-Steuerung & Positivliste (ki-steuerung.mjs, positiv
       .toEqual({ erlaubt: false, code: "KI_PAUSIERT" });
     expect(KS.betriebsratKontenSperre(brPause.mandant, { ...brPause.mandant, personen: [] }).ok).toBe(false);
 
-    // Positivliste: strikter Rollen-/Feldschnitt
-    expect(PL.rolleDarf(PL.funktionEintrag("F9"), "mitarbeiter")).toBe(true);
+    // Positivliste: strikter Rollen-/Feldschnitt (BE-10A: F9 nur leitung/planer)
+    expect(PL.rolleDarf(PL.funktionEintrag("F9"), "mitarbeiter")).toBe(false);
+    expect(PL.rolleDarf(PL.funktionEintrag("F9"), "kunde")).toBe(false);
+    expect(PL.rolleDarf(PL.funktionEintrag("F9"), "leitung")).toBe(true);
+    expect(PL.rolleDarf(PL.funktionEintrag("F9"), "planer")).toBe(true);
     expect(PL.rolleDarf(PL.funktionEintrag("F1"), "mitarbeiter")).toBe(false);
     expect(PL.rolleDarf(PL.funktionEintrag("F4"), "leitung")).toBe(true);
     expect(PL.rolleDarf(PL.funktionEintrag("F4"), "planer")).toBe(false);

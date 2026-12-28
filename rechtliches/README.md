@@ -1,6 +1,6 @@
 # Rechtstexte CENTRIC — Index
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R3.4, Stand 2026-12-22 (R3.3: 2026-12-19, R3.2: 2026-12-11, R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). Alle Dateien sind KI-gestützt vorbereitete Arbeitsentwürfe ohne anwaltliche Prüfung: keine Rechtsberatung, kein Kanzleigutachten, keine Rechtsfreigabe, keine Aussage über DSGVO-Konformität oder Sicherheit des Produkts. Offene Tatsachen stehen als `[ZU_KLAEREN: …]`; sie dürfen nicht erraten werden. Seit R3.2 kennzeichnet die Marke nur noch Angaben, die der Betreiber liefern oder entscheiden muss (Kennungen B-nn in `PLATZHALTER.md`); offene Rechtsfragen stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`. Aktuelle Entwurfs-Preisversion ist `2026-12-24` (BE-02 auf Basis PREISARCHITEKTUR 2027); historische Preisversionen (`2026-12-21`, `2026-12-19` und älter) bleiben unverändert unter Bestandsschutz.
+**Status: ENTWURF — nicht veröffentlichen.** Revision R3.5, Stand 2026-12-28 (R3.4: 2026-12-22, R3.3: 2026-12-19, R3.2: 2026-12-11, R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). Alle Dateien sind KI-gestützt vorbereitete Arbeitsentwürfe ohne anwaltliche Prüfung (interne Betreiberprüfung in eigener Verantwortung; dauerhaftes Budget für freiwillige externe Prüfungen: 0,00 €): keine Rechtsberatung, kein Kanzleigutachten, keine Rechtsfreigabe, keine Aussage über DSGVO-Konformität oder Sicherheit des Produkts. Offene Tatsachen stehen als `[ZU_KLAEREN: …]`; sie dürfen nicht erraten werden. Seit R3.2 kennzeichnet die Marke nur noch Angaben, die der Betreiber liefern oder entscheiden muss (Kennungen B-nn in `PLATZHALTER.md`); offene Rechtsfragen stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`. Aktuelle Entwurfs-Preisversion ist `2026-12-24` (BE-02 auf Basis PREISARCHITEKTUR 2027); historische Preisversionen (`2026-12-21`, `2026-12-19` und älter) bleiben unverändert unter Bestandsschutz.
 
 Der Ordner `docs/legal/` enthält Prüf- und Abgleichsunterlagen (u. a. `DATENFLUSSBERICHT.md` mit dem Abgleich vom 09.12.2026).
 
@@ -22,6 +22,14 @@ Der Ordner `docs/legal/` enthält Prüf- und Abgleichsunterlagen (u. a. `DATENFL
 | `branchen-arbeitszeitrecht.md` | Arbeitszeit- und Branchenmatrix, Fachtests | nein | R1 (neu) |
 | `data-act-wechsel-export.md` | Exportfunktionen, Lücken | nein | R1 (neu) |
 | `rechtsquellen.md` | Normen, Fundstellen, Prüfstatus | nein | R3 (Ergänzung GmbHG) |
+
+## Revision R3.5 (2026-12-28): Google Gemini Developer API, 55-Tage-Missbrauchsüberwachung & 0,00 € Externbudget
+
+- **Produktiv-KI-Anbieter bereinigt:** Veraltete Anthropic-/Claude-Produktivverweise in allen aktiven Rechts- und Datenschutzdokumenten durch **Google Ireland Limited / Google LLC — Gemini Developer API (`gemini_generate`, Paid Services)** ersetzt (`gemini-3.5-flash-lite`, `gemini-4-neon`, `gemini-4-carbon`; Standardalternative `gemini-4-hydrogen`). Entwicklungswerkzeuge (**Claude Code / Anthropic**, **Google Antigravity / Google**) bleiben strikt getrennt (Maßnahme T-24 offen).
+- **Aufbewahrung & Drittland (Betreiberentscheidung 28.12.2026):** Dokumentierte **55-Tage-Missbrauchsüberwachung** (kein ZDR, keine pauschale 7-Tage-Löschzusage für Abuse Monitoring), optionale AI-Studio-Entwicklerlogs (`GenerateContent`, `Interactions`) AUS bzw. max. 7 Tage, kein Modelltraining (Paid Services), eigene CENTRIC-Fristen unverlängert (F7B max. 7 Tage), keine EU-Datenresidenz-Garantie (global inkl. USA; Google DPA + EU-U.S. DPF + EU-SCCs + TIA noch offen). `CENTRIC_KI_AVV_DATUM` ist **nicht befüllt** (nichts erfunden). Hinweis: Der auf nativem `:generateContent` nicht unterstützte Parameter `store: false` ist in `http-transport.mjs` entfernt (W-KI-01A umgesetzt).
+- **BE-10A / BE-10B Variante A / Preise:** BE-10A im Code umgesetzt (`mitarbeiter` und reine `kunde`-Konten nur deterministische Nicht-KI-Suche, KI F9 in `positivliste.mjs` auf `leitung`/`planer` beschränkt), keine autonome Entscheidung (Art. 22 DSGVO), Preise `19 / 39 / 89 €` + `15 €` Zusatzpaket + `25 / 49 / 89 / 159 €` Nachbuchungen (`apiBudget` nur interne Kostenobergrenze).
+- **0,00 € Externbudget:** Freiwillige externe Kanzlei-/Auditoren-/Pentest-/DPO-Beauftragungen sind keine Release-Blocker; interne Betreiberprüfung in eigener Verantwortung bei vollem Erhalt materieller gesetzlicher Pflichten.
+- **Primärquellen-Prüfung (28.12.2026):** Alle 9 Google-/DSGVO-Primär-URLs sowie EU-KI-VO (VO (EU) 2024/1689 i. d. F. VO (EU) 2026/1744) in `rechtsquellen.md` nachgetragen.
 
 ## Revision R3.4 (2026-12-22): Konsistenzabgleich (W3-Sync)
 

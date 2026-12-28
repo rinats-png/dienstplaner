@@ -45,9 +45,35 @@ export const GEMINI_SCHLUESSEL_STATUS = Object.freeze([
 
 const STANDARD_VERTEX_BASIS = "https://europe-west3-aiplatform.googleapis.com/v1";
 const STANDARD_DEV_BASIS = "https://generativelanguage.googleapis.com/v1beta";
+const VERTEX_EU_REGIONEN = new Set([
+  "eu",
+  "europe-west1",
+  "europe-west2",
+  "europe-west3",
+  "europe-west4",
+  "europe-west6",
+  "europe-west8",
+  "europe-west9",
+  "europe-west10",
+  "europe-west12",
+  "europe-north1",
+  "europe-central2",
+  "europe-southwest1",
+]);
+function istVertexEuBasisUrl(urlOk, basisUrl, region) {
+  if (!urlOk || !VERTEX_EU_REGIONEN.has(region)) return false;
+  const erwarteterHost = region === "eu"
+    ? "aiplatform.eu.rep.googleapis.com"
+    : `${region}-aiplatform.googleapis.com`;
+  try {
+    return new URL(basisUrl).hostname.toLowerCase() === erwarteterHost;
+  } catch {
+    return false;
+  }
+}
 const VERTEX_OAUTH_TOKEN_URI = ["https://oauth2", "googleapis.com"].join(".") + "/token";
 const SA_EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
-const SA_KEY_ID_RE = /^[A-Za-z0-9_-]{4,128}$/;
+const SA_KEY_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_ZUSATZPAKETE_JE_MONAT = 50;
 
 const DATUM = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -272,14 +298,17 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
 }
 
 export function endpunktAusEnv(env, jetzt = Date.now) {
-  const roh = String(eigen(env, GEMINI_ENV_NAMEN.endpunkt) || "vertex_gemini").trim().toLowerCase();
+  const roh = String(eigen(env, GEMINI_ENV_NAMEN.endpunkt) || "").trim().toLowerCase();
+  const endpunktUngueltig = roh !== "" && roh !== "gemini_generate" && roh !== "vertex_gemini";
   const protokoll = roh === "gemini_generate" ? "gemini_generate" : "vertex_gemini";
   const profilRoh = String(eigen(env, GEMINI_ENV_NAMEN.profil) || "standard").trim().toLowerCase();
   const profil = profilRoh === "qualitaet" ? "qualitaet" : "standard";
   const region = String(eigen(env, GEMINI_ENV_NAMEN.region) || "europe-west3").trim();
   const projekt = String(eigen(env, GEMINI_ENV_NAMEN.projekt) || "").trim();
   const basisStandard = protokoll === "vertex_gemini"
-    ? (region === "europe-west3" ? STANDARD_VERTEX_BASIS : `https://${region}-aiplatform.googleapis.com/v1`)
+    ? (region === "eu"
+      ? "https://aiplatform.eu.rep.googleapis.com/v1"
+      : (region === "europe-west3" ? STANDARD_VERTEX_BASIS : `https://${region}-aiplatform.googleapis.com/v1`))
     : STANDARD_DEV_BASIS;
   const basisUrl = String(eigen(env, GEMINI_ENV_NAMEN.basisUrl) || basisStandard).trim();
   const kurs = eurJeUsdAusEnv(env);
@@ -298,11 +327,12 @@ export function endpunktAusEnv(env, jetzt = Date.now) {
   let jetztMs;
   try { jetztMs = typeof jetzt === "function" ? jetzt() : undefined; } catch { jetztMs = undefined; }
   const avvOk = avvDatumGueltig(avvDatum, jetztMs);
-  const euResidenz = protokoll === "vertex_gemini" && region.startsWith("europe-");
+  const euResidenz = protokoll === "vertex_gemini" && istVertexEuBasisUrl(urlOk, basisUrl, region);
   const globalFreigabe = protokoll === "gemini_generate" && eigen(env, GEMINI_ENV_NAMEN.globalFreigabe) === "ja";
   const datenschutzModus = euResidenz ? "eu_datenresidenz" : (globalFreigabe ? "global_pseudonymisiert" : "gesperrt");
   return {
     protokoll,
+    endpunktUngueltig,
     profil,
     region,
     projekt,
@@ -343,6 +373,7 @@ export function endpunktAusEnv(env, jetzt = Date.now) {
 export function geminiLaufzeitStatus(env = {}, jetzt = Date.now) {
   const e = endpunktAusEnv(env, jetzt);
   const fehlend = [];
+  if (e.endpunktUngueltig) fehlend.push("ENDPUNKT_UNGUELTIG");
   if (!e.liveAktiv) fehlend.push("LIVE_SCHALTER_AUS");
   if (!e.schluesselOk) fehlend.push("SCHLUESSEL_FEHLT");
   if (!e.avvOk) fehlend.push("AVV_DATUM_FEHLT");
@@ -377,7 +408,9 @@ export function geminiLaufzeitStatus(env = {}, jetzt = Date.now) {
       stufe3: stufeId(3),
     }),
     wechselkursEuroJeUsd: e.eurJeUsd,
-    regionalFaktor: e.euResidenz ? GEMINI_PREISFAKTOREN.datenresidenzEu.faktor : GEMINI_PREISFAKTOREN.global.faktor,
+    regionalFaktor: (e.protokoll === "vertex_gemini" && e.region !== "global")
+      ? GEMINI_PREISFAKTOREN.datenresidenzEu.faktor
+      : GEMINI_PREISFAKTOREN.global.faktor,
     budgetSchutz: Object.freeze({
       monatsbudgetGesamtEuro: e.monatsbudgetGesamtEuro,
       verfuegbaresGuthabenEuro: e.verfuegbaresGuthabenEuro,

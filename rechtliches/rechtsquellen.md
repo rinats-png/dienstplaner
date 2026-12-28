@@ -1,6 +1,6 @@
 # Rechtsquellen
 
-**Status: ENTWURF — wird in der Anwendung nicht angezeigt, liegt aber im öffentlichen Repository.** Revision R3.2, Prüfdatum 2026-11-07, Ergänzungen 2026-12-09 (§§ 5a, 11 GmbHG) und 2026-12-11 (§ 147 AO, § 257 HGB). Keine Rechtsberatung, kein Kanzleigutachten. „Geprüft“ bedeutet ausschließlich: Die Fundstelle wurde am Prüfdatum in diesem Lauf über die genannte amtliche Seite abgerufen und die im Entwurf verwendete Aussage mit dem abgerufenen Text abgeglichen. Es bedeutet nicht, dass die Anwendung im Einzelfall richtig ist. „Aus Dossier übernommen, nicht gegengeprüft“ heißt: Die Quelle stammt aus dem externen Rechtsdossier; vor Verwendung ist sie amtlich zu prüfen und die Fassung zu notieren.
+**Status: ENTWURF — wird in der Anwendung nicht angezeigt, liegt aber im öffentlichen Repository.** Revision R3.5, Prüfdatum 2026-11-07, Ergänzungen 2026-12-09 (§§ 5a, 11 GmbHG), 2026-12-11 (§ 147 AO, § 257 HGB) und **2026-12-28 (9 Google-/DSGVO-Primärquellen, EU-U.S. DPF, VO (EU) 2024/1689 i. d. F. VO (EU) 2026/1744)**. Keine Rechtsberatung, kein Kanzleigutachten (interne Betreiberprüfung in eigener Verantwortung; dauerhaftes Budget für freiwillige externe Prüfungen: 0,00 €). „Geprüft“ bedeutet ausschließlich: Die Fundstelle wurde am Prüfdatum über die genannte amtliche bzw. Anbieter-Primärseite (oder Webabfrage auf diese URL) abgerufen und die im Entwurf verwendete Aussage abgeglichen. Es bedeutet nicht, dass die Anwendung im Einzelfall rechtlich abschließend freigegeben ist. „Aus Dossier übernommen, nicht gegengeprüft“ heißt: vor produktiver Verwendung manuell gegen den konsolidierten Volltext abgleichen.
 
 ## A. In diesem Lauf gegengeprüft
 
@@ -17,19 +17,28 @@
 | § 5a Abs. 1 GmbHG | https://www.gesetze-im-internet.de/gmbhg/__5a.html | Gesellschaft mit Stammkapital unter dem Mindeststammkapital muss die Bezeichnung „Unternehmergesellschaft (haftungsbeschränkt)“ oder „UG (haftungsbeschränkt)“ führen | Impressum (Firmenzusatz) | geprüft 2026-12-09 (Kurzabruf) |
 | § 147 Abs. 3 und 4 AO | https://www.gesetze-im-internet.de/ao_1977/__147.html | Aufbewahrung: Bücher, Aufzeichnungen, Jahresabschlüsse 10 Jahre; Buchungsbelege 8 Jahre; sonstige Unterlagen 6 Jahre; Fristbeginn mit dem Schluss des Kalenderjahres der Entstehung | Datenschutz § 7, VVT A6, Löschkonzept | geprüft 2026-12-11 (Inhaltsabgleich über abgerufene Seite; Wortlaut nicht zitiert) |
 | § 257 Abs. 4 und 5 HGB | https://www.gesetze-im-internet.de/hgb/__257.html | wie vor, für Kaufleute: 10, 8 und 6 Jahre; Fristbeginn mit Ablauf des Kalenderjahres | Datenschutz § 7, VVT A6, Löschkonzept | geprüft 2026-12-11 (Inhaltsabgleich; ob der Anbieter Kaufmann ist, ist offen) |
+| Verordnung (EU) 2016/679 (DSGVO), insb. Art. 4, 5, 6, 9, 12–22, 25, 28, 30, 32–36, 37, 44–46, 77, 82 | https://eur-lex.europa.eu/eli/reg/2016/679/oj | Grundsätze, Betroffenenrechte, Art. 22 (automatisierte Entscheidung), Art. 28 (AVV), Art. 44–46 (Drittlandtransfer: DPF/SCCs) | Datenschutz, AVV, VVT, TOM, DSFA, KI-Einordnung | geprüft 2026-12-28 (Webabfrage/Strukturabgleich; Volltextprüfung intern empfohlen) |
+| Verordnung (EU) 2024/1689 (KI-Verordnung) i. d. F. VO (EU) 2026/1744 („Digital Omnibus on AI“, angenommen 08.07.2026, in Kraft 27.07.2026) | https://eur-lex.europa.eu/eli/reg/2024/1689/oj | Art. 4/5 ab 02.02.2025 (erweitert um CSAM/nicht einvernehmliche intime Bilder), GPAI ab 02.08.2025, Art. 50 Transparenz ab 02.08.2026, Anhang III verschoben auf **02.12.2027**, Anhang I auf **02.08.2028** | KI-Einordnung | geprüft 2026-12-28 (Webabfrage auf EU-/EUR-Lex-Veröffentlichung; konsolidierter Volltextabgleich intern empfohlen) |
+| Gemini API Additional Terms of Service | https://ai.google.dev/gemini-api/terms | Vertragspartner (EWR/CH/UK: Google Ireland Limited / Google LLC), Paid Services ohne Modelltraining, DPA-Verweis, 55-Tage-Missbrauchsüberwachung | AVV, Datenschutz, VVT, KI-Einordnung | geprüft 2026-12-28 (Webabfrage) |
+| Gemini API Usage Policies & Abuse Monitoring | https://ai.google.dev/gemini-api/docs/usage-policies | Automatisierte/manuelle Missbrauchsprüfung, 55 Tage Aufbewahrung für Policy-Durchsetzung und rechtliche Pflichten | AVV, Datenschutz, Löschkonzept, KI-Einordnung | geprüft 2026-12-28 (Webabfrage) |
+| Gemini API Logs Policy | https://ai.google.dev/gemini-api/docs/logs-policy | Standardmäßig 55 Tage Logs für neue Paid-Projekte (ab 26.10.2026); in AI Studio konfigurierbar (7/14/28/55 Tage) oder deaktivierbar (`GenerateContent`, `Interactions`) | AVV, Datenschutz, Löschkonzept, `GEMINI-DEVELOPER-API.md` | geprüft 2026-12-28 (Webabfrage) |
+| Gemini API Zero Data Retention (ZDR) | https://ai.google.dev/gemini-api/docs/zdr | Kein pauschales ZDR auf der selbstverwalteten Gemini Developer API; erfordert Vertex AI für ZDR/EU-Residenz | AVV, Datenschutz, KI-Einordnung, `GEMINI-DEVELOPER-API.md` | geprüft 2026-12-28 (Webabfrage) |
+| Google Data Processing Addendum (Processor Terms) | https://business.safety.google/processorterms/ | *Data Processing Addendum for Products Where Google is a Data Processor* (DSGVO, SCCs, Drittland) | AVV, Datenschutz, VVT | geprüft 2026-12-28 (Webabfrage; Annahmedatum `CENTRIC_KI_AVV_DATUM` noch nicht befüllt) |
+| Google Services (Processor Terms Scope) | https://business.safety.google/services/ | Übersicht der von Googles Auftragsverarbeitungsbedingungen erfassten Dienste (Einzelabgleich vor AVV-Annahme erforderlich) | AVV, KI-Einordnung | geprüft 2026-12-28 (Webabfrage) |
+| Google Subprocessors | https://business.safety.google/subprocessors/ (und Cloud: https://cloud.google.com/terms/subprocessors) | Verzeichnis der Unterauftragsverarbeiter; konkrete aktive Einträge bei CDPA-Annahme vom Betreiber zu dokumentieren | AVV Anlage 2 | geprüft 2026-12-28 (Webabfrage) |
+| Google Generative AI Prohibited Use Policy | https://policies.google.com/terms/generative-ai/use-policy | Verbotene Nutzungen (u. a. CSAM, Malware, automatisierte Hochrisiko-Entscheidungen ohne menschliche Aufsicht) | KI-Einordnung, AGB | geprüft 2026-12-28 (Webabfrage) |
+| EU-U.S. Data Privacy Framework (Google LLC) | https://www.dataprivacyframework.gov | Google LLC aktiv unter EU-U.S. DPF (sowie UK Extension & Swiss-U.S. DPF) gelistet (Art. 45 DSGVO) | AVV § 7, Datenschutz § 10, VVT B5 | geprüft 2026-12-28 (Webabfrage; eigenes Abrufprotokoll bei Live-Schaltung ablegen) |
 
 ## B. Aus Dossier übernommen, nicht gegengeprüft
 
 | Norm | Fundstelle (amtlich) | Verwendet in | Status |
 |---|---|---|---|
-| Verordnung (EU) 2016/679 (DSGVO), insb. Art. 4, 5, 6, 9, 12 bis 22, 25, 28, 30, 32 bis 36, 37, 44 ff., 77, 82 | https://eur-lex.europa.eu/eli/reg/2016/679/oj/deu | Datenschutz, AVV, VVT, TOM, DSFA | nicht gegengeprüft |
 | §§ 26, 38 BDSG | https://www.gesetze-im-internet.de/bdsg_2018/__26.html | VVT-Muster, Datenschutz | nicht gegengeprüft |
 | § 25 TDDDG | https://www.gesetze-im-internet.de/ttdsg/__25.html | Datenschutz Abschnitt 5 | nicht gegengeprüft |
 | § 87 BetrVG | https://www.gesetze-im-internet.de/betrvg/__87.html | AGB, VVT, DSFA | nicht gegengeprüft |
 | §§ 3 bis 7, 9 bis 11 ArbZG | https://www.gesetze-im-internet.de/arbzg/ | Arbeitszeitmatrix AZ-01 bis AZ-06 | nicht gegengeprüft (nur § 16 geprüft) |
 | §§ 305 ff. BGB, § 14 BGB, § 536a BGB, § 38 ZPO | https://www.gesetze-im-internet.de/bgb/ | AGB | nicht gegengeprüft |
 | Verordnung (EU) 2023/2854 (Data Act), Kapitel VI | https://eur-lex.europa.eu/eli/reg/2023/2854/oj | AGB § 5 und § 11, Export | nicht gegengeprüft; Anwendbarkeit offen |
-| Verordnung (EU) 2024/1689 (KI-Verordnung), Art. 4, 5, 6, 26, Anhang III Nr. 4 | https://eur-lex.europa.eu/eli/reg/2024/1689/oj | KI-Einordnung | nicht gegengeprüft; die im Dossier genannten Anwendungsdaten (02.12.2027) sind nicht belegt |
 | § 18 Abs. 2 MStV | über die zuständige Landesmedienanstalt | Impressum | nicht gegengeprüft |
 | Verbraucherstreitbeilegungsgesetz | https://www.gesetze-im-internet.de/vsbg/ | Impressum | nicht gegengeprüft |
 | § 34a GewO, BewachV §§ 16 bis 20 | https://www.gesetze-im-internet.de/gewo/__34a.html | Sicherheitsdienst | nicht gegengeprüft |
@@ -37,7 +46,6 @@
 | PpUGV, PPP-RL | Gemeinsamer Bundesausschuss | Pflege, Klinik | nicht gegengeprüft |
 | BSIG (NIS2-Umsetzung) | https://www.gesetze-im-internet.de/bsig_2025/ | Betroffenheit offen | nicht gegengeprüft; keine Aussage zur Betroffenheit |
 | Listen der Aufsichtsbehörden zu Art. 35 Abs. 4, Leitlinien des EDSA | Behörden-Webseiten | DSFA-Screening | nicht abgerufen |
-| VO (EU) 2026/1744 (soweit einschlägig, Fundstelle noch zu verifizieren) | EUR-Lex (noch nicht abgerufen) | KI-VO / Änderungsrechtsakte (Prüfpunkt) | nicht gegengeprüft |
 | ADR (Gefahrgutrecht Straße) | BMDV / UNECE (noch nicht abgerufen) | Branchenpaket Logistik (Prüfpunkt) | nicht gegengeprüft |
 | BetrSichV | https://www.gesetze-im-internet.de/betrsichv_2015/ | Branchenpakete Industrie / Technik (Prüfpunkt) | nicht gegengeprüft |
 | § 43b SGB XI | https://www.gesetze-im-internet.de/sgb_11/__43b.html | Pflege / Betreuungskräfte (Prüfpunkt) | nicht gegengeprüft |

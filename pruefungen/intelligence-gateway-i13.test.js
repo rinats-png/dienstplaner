@@ -82,7 +82,7 @@ describe("Bedingung 6: Namenspolitik vor Freitext-Funktionen", () => {
   });
   it("ohne Namenspolitik: jede Freitext-Funktion (F5, F6, F9, F16) wird vor dem Anbieter verweigert", async () => {
     const t = bauen();
-    for (const [f, s] of [["F5", S.leitung], ["F6", S.leitung], ["F9", S.mitarbeiter], ["F16", S.planer]]) {
+    for (const [f, s] of [["F5", S.leitung], ["F6", S.leitung], ["F9", S.planer], ["F16", S.planer]]) {
       expect(await code(t.gw.ausfuehren(s, anfrage(f, { fremdtext: ["Bitte kurz erklären"] }))), f).toBe("KI_FUNKTION");
     }
     expect(t.anbieter.aufrufe.length).toBe(0);

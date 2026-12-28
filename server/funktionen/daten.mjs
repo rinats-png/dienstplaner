@@ -27,7 +27,7 @@ const AUSSERHALB_SICHTFENSTER_TEXT = "Bei eingeschalteter Planwirkung ändert di
 const PLATZHALTER_TEXT = "Dieser Zugang ist ein gemeinsamer Code und nicht an eine Person gebunden. Entscheiden können nur "
   + "personengebundene Zugänge — bitte mit einem persönlichen Zugang anmelden (Einladung durch die Leitung).";
 import { neueRaumKennung, expliziteKennungFehler, demoKennungFehler } from "../lib/raumkennung.mjs";
-import { loeschbuchAn, raumFreigabe, bestandVorFreigabe, raumGesperrtAntwort } from "../lib/loeschbuch.mjs";
+import { loeschbuchAn, raumFreigabe, bestandVorFreigabe, raumGesperrtAntwort, sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { angewandtSeit, leseFolgeVon } from "../lib/anwendungsfolge.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, eigeneVermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
@@ -79,7 +79,7 @@ import { mandantVerzugLesen } from "./zahlungsstatus.mjs";
 import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, kuendigungZuruecknehmen, offeneKuendigung } from "../lib/vertragsannahme.mjs";
 import { annahmeLesenVerankert, annahmeSchreibenVerankert, annahmeAnkerPfad } from "../lib/vertragsannahme-anker.mjs";
 import { vertragsannahmeAnkerWaechter } from "../lib/vertragsannahme-anker-pruef.mjs";
-import { selbstbuchungFreigegeben, buchungRechnen, buchungsAngebot, historieAnhaengen, historieLesen, historieSchreiben } from "../lib/selbstbuchung.mjs";
+import { selbstbuchungFreigegeben, buchungRechnen, buchungsAngebot, normalisiereKiDatenschutzZustimmung, historieAnhaengen, historieLesen, historieSchreiben } from "../lib/selbstbuchung.mjs";
 import { kundenOverrideLesen, preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
 import { tarifDurchsetzungModus } from "../lib/tarifzugriff.mjs";
 import {
@@ -6745,11 +6745,12 @@ async function behandeln(req, context, ctx) {
       if (schreibtS && !frisch(s)) return neuAnmelden();
       const bS = await bremse(schreibtS ? "schreiben" : "bestandlesen", kS);
       if (!bS.frei) return zuVielAntwort(bS.wartet);
-      const { bereich: bereichS, zu: zuS, aktion: aktionS, anfrage: anfrageS, gesamtpreis: preisS, zugestimmt: jaS, ...restS } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const { bereich: bereichS, zu: zuS, aktion: aktionS, anfrage: anfrageS, gesamtpreis: preisS, zugestimmt: jaS, kiDatenschutzZustimmung: kiDsS, ...restS } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
       if (schreibtS && (Object.keys(restS).length || !["tarif", "intelligence", "credits", "paket"].includes(bereichS)
         || !(zuS === undefined || zuS === null || (typeof zuS === "string" && zuS.length <= 40))
-        || !(aktionS === undefined || aktionS === "buchen" || aktionS === "abbestellen")))
-        return antwort({ fehler: "Angaben: bereich (tarif, intelligence, credits, paket), zu, aktion, gesamtpreis, zugestimmt oder anfrage." }, 400);
+        || !(aktionS === undefined || aktionS === "buchen" || aktionS === "abbestellen")
+        || ((bereichS === "tarif" || bereichS === "paket") && kiDsS !== undefined)))
+        return antwort({ fehler: "Angaben: bereich (tarif, intelligence, credits, paket), zu, aktion, gesamtpreis, zugestimmt, kiDatenschutzZustimmung (nur KI) oder anfrage." }, 400);
       return await unterRaumsperre(s.bestand, async () => {
         const gS = await bestandLesenStreng(store, s.bestand).catch(() => null);
         const mS = gS && gS.bestand ? eigenerMandant(gS.bestand, s) : null;
@@ -6764,13 +6765,26 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Für diesen Betrieb ist kein laufender Vertrag erfasst.", code: "KEIN_LAUFENDER_VERTRAG" }, 409);
         await preisCacheAusStoreLaden(store);
         let kundenOverrideS = null;
+        let ovFehlerS = false;
         try {
           const ovS = await kundenOverrideLesen(store, { raum: s.bestand, mandantId: betriebS, sitzung: { ...s, mandantId: betriebS } });
-          if (ovS.ok && ovS.vertrag && ovS.vertrag.aktuell) kundenOverrideS = ovS.vertrag.aktuell;
-        } catch { /* fail-closed */ }
+          if (ovS && ovS.ok === true) {
+            kundenOverrideS = ovS.vertrag && ovS.vertrag.aktuell ? ovS.vertrag.aktuell : null;
+          } else {
+            ovFehlerS = true;
+          }
+        } catch {
+          ovFehlerS = true;
+        }
+        if (ovFehlerS) {
+          return antwort({ fehler: "Die gespeicherten Preisvereinbarungen sind nicht lesbar. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
+        }
         const kontextS = { heute: heuteBerlin(), von: String(s.name || "Leitung").replace(/[<>]/g, "").slice(0, 200), tarifwechsel: tarifwechselAn(), kundenOverride: kundenOverrideS };
         const ansichtS = (m, kette) => ({ ...buchungsAngebot(m, kontextS),
-          historie: kette.map(({ nr, art, am, zu, von, ab, preisAlt, preisNeu }) => ({ nr, art, am, zu, von, ab, preisAlt, preisNeu })) });
+          historie: kette.map(({ nr, art, am, zu, von, ab, preisAlt, preisNeu, kiDatenschutzZustimmung }) => ({
+            nr, art, am, zu, von, ab, preisAlt, preisNeu,
+            ...(kiDatenschutzZustimmung ? { kiDatenschutzZustimmung } : {}),
+          })) });
         if (!schreibtS) return antwort(ansichtS(mS, hS.kette));
         if (schreibtS && anfrageS !== true) {
           const lS = await annahmeLesenVerankert(store, s.bestand, betriebS, { mitAnker: true });
@@ -6781,7 +6795,14 @@ async function behandeln(req, context, ctx) {
           if (typeof vS.vertrag.vertragsendeAm === "string" && kontextS.heute >= vS.vertrag.vertragsendeAm)
             return antwort({ fehler: "Der Vertrag ist beendet. Selbstbuchung ist nicht möglich.", code: "VERTRAG_BEENDET" }, 409);
         }
-        const rS = buchungRechnen(mS, { bereich: bereichS, zu: zuS, ...(aktionS === undefined ? {} : { aktion: aktionS }) }, kontextS);
+        const kiDsPflichtS = bereichS === "intelligence" && zuS !== null && anfrageS !== true;
+        const auftragS = {
+          bereich: bereichS,
+          zu: zuS,
+          ...(aktionS === undefined ? {} : { aktion: aktionS }),
+          ...(kiDsS === undefined || anfrageS === true ? {} : { kiDatenschutzZustimmung: kiDsS }),
+        };
+        const rS = buchungRechnen(mS, auftragS, kontextS);
         const eintragS = { am: new Date().toISOString(), person: String(s.person) };
         if (anfrageS === true) {
           if (rS.ok || !rS.sonderfall) return antwort({ fehler: "Dafür braucht es keine Anfrage beim Betreiber.", code: "KEINE_ANFRAGE" }, 409);
@@ -6797,9 +6818,21 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: rS.grund, code: rS.code }, rS.status);
         }
         if (jaS !== true) return antwort({ fehler: "Ohne ausdrückliche Zustimmung wird nichts gebucht.", code: "ZUSTIMMUNG_FEHLT" }, 422);
+        let kiDsWertS = undefined;
+        if (kiDsPflichtS || (bereichS === "credits" && kiDsS !== undefined)) {
+          const nKiS = normalisiereKiDatenschutzZustimmung(kiDsS, { heute: kontextS.heute, von: kontextS.von });
+          if (!nKiS.ok) {
+            await protokoll("schreiben", kS, "abgewiesen", "Selbstbuchung: KI_DATENSCHUTZ_ZUSTIMMUNG_FEHLT", wer);
+            return antwort({ fehler: nKiS.grund, code: "KI_DATENSCHUTZ_ZUSTIMMUNG_FEHLT" }, 422);
+          }
+          kiDsWertS = nKiS.wert;
+        }
         if (preisS !== rS.preisNeu)
           return antwort({ fehler: "Der Preis hat sich geändert. Bitte prüfe ihn neu. Nichts gebucht.", code: "PREIS_GEAENDERT" }, 409);
-        const ketteS = historieAnhaengen(hS.kette, { ...eintragS, art: bereichS, zu: rS.zu, von: rS.von, ab: rS.ab, preisAlt: rS.preisAlt, preisNeu: rS.preisNeu });
+        const ketteS = historieAnhaengen(hS.kette, {
+          ...eintragS, art: bereichS, zu: rS.zu, von: rS.von, ab: rS.ab, preisAlt: rS.preisAlt, preisNeu: rS.preisNeu,
+          ...(kiDsWertS ? { kiDatenschutzZustimmung: kiDsWertS } : {}),
+        });
         await historieSchreiben(store, s.bestand, betriebS, ketteS);
         const neuS = { ...mS, ...rS.felder };
         let schreibFehlerS = null;
@@ -6818,7 +6851,7 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts gebucht. Bitte neu laden." }, 409);
         }
         await protokoll("schreiben", kS, "erfolg", `Selbstbuchung ${bereichS}`, wer);
-        return antwort({ ok: true, ab: rS.ab, ...ansichtS(neuS, ketteS) });
+        return antwort({ ok: true, ab: rS.ab, aktivAb: rS.aktivAb, ...ansichtS(neuS, ketteS) });
       });
     }
 
@@ -8284,9 +8317,89 @@ async function behandeln(req, context, ctx) {
         store, s, funktionsNr: "R4", art: "lesen", k: kH, wer, protokollFn: protokoll,
       });
       if (!tarifLH.ok) return tarifLH.response;
-      const eH = await hinweiseAusgeben({ store, sitzung: s, rumpf, jetzt: new Date() });
+      const jetztLH = new Date();
+      const eH = await hinweiseAusgeben({ store, sitzung: s, rumpf, jetzt: jetztLH });
+      let datenLH = eH.daten;
+      if (eH.status === 200 && process.env.CENTRIC_KI_MODUS === "an") {
+        const kiFn = rumpf.art === "briefing" ? "F4" : rumpf.art === "fruehwarnungen" ? "F11" : rumpf.art === "abschluss" ? "F12" : null;
+        const eintraegeLH = rumpf.art === "fruehwarnungen" ? eH.daten.ereignisse : eH.daten.punkte;
+        if (kiFn && Array.isArray(eintraegeLH) && eintraegeLH.length > 0) {
+          try {
+            const injLH = context && context.dispatcher
+              && typeof context.dispatcher.status === "function"
+              && typeof context.dispatcher.ausfuehren === "function"
+              ? context.dispatcher
+              : null;
+            if (injLH && injLH.status()?.bereit === true) {
+              const gLH = await bestandLesenStreng(store, s.bestand);
+              const mLH = gLH && gLH.bestand ? eigenerMandant(gLH.bestand, s) : null;
+              const heuteLH = betriebstag(jetztLH);
+              const monatLH = heuteLH.slice(0, 7);
+              const [{ kiBuchungAuswerten }, { geminiKundenCreditStand }] = await Promise.all([
+                import("../lib/intelligence-buchung.mjs"),
+                import("../lib/intelligence/transport/gemini-status.mjs"),
+              ]);
+              const creditsBlockiert = (mandant) => {
+                const b = kiBuchungAuswerten(mandant, monatLH);
+                if (b.quelle === "keine") return false;
+                if (b.gesperrt) return true;
+                if (b.quelle === "preisgestaltung") return false;
+                const stand = geminiKundenCreditStand(b.standEingabe);
+                return !stand || stand.gesperrt === true;
+              };
+              if (mLH && !kiNotschalterGreift(s.bestand, mLH.id)
+                && kiBetriebsEntscheidung(mLH.einstellungen, kiFn) === "OK"
+                && !creditsBlockiert(mLH)) {
+                const [{ leitstandMitDispatcher }, { betriebSichtVoll }] = await Promise.all([
+                  import("../lib/intelligence/funktionen/leitstand-fakten.mjs"),
+                  import("../lib/sicht.mjs"),
+                ]);
+                const zrLH = kiFn === "F12"
+                  ? {
+                    von: `${eH.daten.ym}-01`,
+                    bis: new Date(Date.UTC(Number(eH.daten.ym.slice(0, 4)), Number(eH.daten.ym.slice(5, 7)), 0)).toISOString().slice(0, 10),
+                  }
+                  : { von: eH.daten.von, bis: eH.daten.bis };
+                const kiErgLH = await leitstandMitDispatcher({
+                  dispatcher: injLH,
+                  sitzung: s,
+                  funktion: kiFn,
+                  sicht: betriebSichtVoll(mLH, s),
+                  rohMandant: mLH,
+                  zeitraum: zrLH,
+                  heute: heuteLH,
+                });
+                const zf = kiErgLH && kiErgLH.zusammenfassung;
+                if (zf && zf.verfuegbar === true && zf.kennzeichnung
+                  && zf.kennzeichnung.kiGestuetzt === true
+                  && zf.kennzeichnung.entwurf === true
+                  && zf.kennzeichnung.veroeffentlicht === false) {
+                  const nachTorLH = await sitzungsRaumTor(store, s);
+                  if (nachTorLH) return nachTorLH;
+                  const gNach = await bestandLesenStreng(store, s.bestand);
+                  const nachRolleLH = (s0.nurSicherung || s0.rolle === "betreiber" || s0.person === null || s0.person === undefined)
+                    ? s.rolle : wirksameRolle(s0, gNach && gNach.bestand);
+                  if (rollenSitzungOhneFaktor(s0, nachRolleLH)) {
+                    await sitzungBeenden(merkmalAus(req));
+                    return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+                  }
+                  const mNach = gNach && gNach.bestand ? eigenerMandant(gNach.bestand, s) : null;
+                  if (process.env.CENTRIC_KI_MODUS === "an"
+                    && injLH.status()?.bereit === true
+                    && (kiFn === "F4" ? nachRolleLH === "leitung" : ["leitung", "planer"].includes(nachRolleLH))
+                    && mNach && !kiNotschalterGreift(s.bestand, mNach.id)
+                    && kiBetriebsEntscheidung(mNach.einstellungen, kiFn) === "OK"
+                    && !creditsBlockiert(mNach)) {
+                    datenLH = { ...eH.daten, zusammenfassung: zf };
+                  }
+                }
+              }
+            }
+          } catch { /* Fail-closed: deterministisches Ergebnis ohne KI-Kennzeichnung bleibt erhalten. */ }
+        }
+      }
       await protokoll("lesen", kH, eH.ausgang, `Leitstand-Hinweise · Rolle ${s.rolle}`, wer);
-      return mitTarifHinweis(antwort(eH.daten, eH.status), tarifLH.erg);
+      return mitTarifHinweis(antwort(datenLH, eH.status), tarifLH.erg);
     }
 
     /* ------ Gespeicherte KI-Nachtlauf-Entwürfe (54-F12/F11/F4, ki:nacht:erg:*, nur lesen, fail-closed) ------
@@ -9264,4 +9377,4 @@ export const kiDatenschutzlaufHaken = async (opt) => {
 
 /* ohneSitzungMax: Ohne bekannte Sitzung liest server.mjs nur kleine Rümpfe ein (die Wege ohne Anmeldung brauchen
    nicht mehr); größere werden mit 401 abgewiesen, ohne gelesen zu werden. */
-export const config = { path: ["/api/*"], ohneSitzungMax: 64 * 1024 };
+export const config = { path: ["/api/*"], ohneSitzungMax: 64 * 1024, kiDispatcher: true };

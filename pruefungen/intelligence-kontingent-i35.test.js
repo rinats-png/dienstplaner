@@ -178,6 +178,39 @@ describe("WP-I35: Crystal-1.5-Komponente IntelligenceKontingentVorschau", () => 
     expect(renderToStaticMarkup(h(IntelligenceKontingentVorschau, { mandant: null, monat: "kaputt" }))).toBe("");
   });
 
+  it("BE-02 (2026-12-24): Warnstufen 75/90/100 und Nachbuchungspakete (15/25/49/89/159 €) ohne API-Budget-Leak", () => {
+    const pv = intelligencePreisvorschau("2026-12-24");
+    expect(pv.warnstufen).toEqual([75, 90, 100]);
+    expect(pv.nachbuchungen.map((n) => [n.id, n.credits, n.preisNetto, n.verfuegbarInVersion])).toEqual([
+      ["zusatz_500", 500, 15, true],
+      ["nach_1000", 1000, 25, true],
+      ["nach_2500", 2500, 49, true],
+      ["nach_5000", 5000, 89, true],
+      ["nach_10000", 10000, 159, true],
+    ]);
+    expect(JSON.stringify(pv)).not.toMatch(/apiBudget/i);
+
+    const k74 = kontingentVorschau({
+      id: "be02", tarif: "basis", preisversion: "2026-12-24",
+      preisgestaltung: { intelligence: { tarif: "intelligence", ab: "2027-01", zustimmung: ZU("2026-12-12") } },
+    }, "2027-01", { verbrauchtCredits: 740 });
+    expect(k74.warnstufe).toBe(0);
+    const k75 = kontingentVorschau({
+      id: "be02", tarif: "basis", preisversion: "2026-12-24",
+      preisgestaltung: { intelligence: { tarif: "intelligence", ab: "2027-01", zustimmung: ZU("2026-12-12") } },
+    }, "2027-01", { verbrauchtCredits: 750 });
+    expect(k75.warnstufe).toBe(75);
+
+    const html = renderToStaticMarkup(h(IntelligenceKontingentVorschau, {
+      mandant: null, monat: "2027-01", preisversion: "2026-12-24",
+    }));
+    expect(html).toContain("Einmalige Nachbuchungspakete");
+    expect(html).toContain("1000 Credits");
+    expect(html).toContain("25,00");
+    expect(html).toContain("159,00");
+    expect(html).not.toMatch(/API-Budget/i);
+  });
+
   it("Quelltext ist browserfähig, rein lesend und die CSS nutzt nur Tokens", () => {
     const lib = lies("src/lib/intelligence-kontingent.js");
     const ui = lies("src/komponenten/intelligence-kontingent.jsx");

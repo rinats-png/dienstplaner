@@ -298,18 +298,22 @@ function nutzlastBauen(protokoll, eingabe) {
     };
   }
   if (protokoll === "gemini_generate" || protokoll === "vertex_gemini") {
-    const nutzlast = {
+    const generationConfig = {
+      maxOutputTokens: eingabe.maxAusgabeTokens,
+      responseMimeType: "application/json",
+    };
+    /* Live-Messung 2026-12-28 (Paid Tier 1): gemini-4-neon verbraucht bei default (high) und medium
+       bereits für 2-Fakten-JSON 473–512 Thinking-Tokens (MAX_TOKENS bei 512); low liefert STOP (262). */
+    if (eingabe.modell === "gemini-4-neon") {
+      generationConfig.thinkingConfig = { thinkingLevel: "low" };
+    }
+    /* Google :generateContent lehnt "store" mit HTTP 400 (Unknown name "store") ab;
+       Protokollierung wird projektseitig in Google AI Studio gesteuert. */
+    return {
       systemInstruction: { parts: [{ text: systemAnweisungFuerEingabe(eingabe) }] },
       contents: [{ role: "user", parts: [{ text: nutzerInhalt }] }],
-      generationConfig: {
-        maxOutputTokens: eingabe.maxAusgabeTokens,
-        responseMimeType: "application/json",
-      },
+      generationConfig,
     };
-    if (protokoll === "gemini_generate") {
-      nutzlast.store = false;
-    }
-    return nutzlast;
   }
   return {
     modell: eingabe.modell,

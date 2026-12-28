@@ -38,6 +38,32 @@ const nameGueltig = (x) => typeof x === "string" && x.trim() !== "" && x.length 
 /** Zustimmung gültig: Name, echtes Kalenderdatum, nicht später als der Monat, für den sie gilt. */
 export const zustimmungGueltig = (z, monat) => istObjekt(z) && nameGueltig(z.von) && datumGueltig(z.datum) && z.datum.slice(0, 7) <= monat;
 
+export const KI_DATENSCHUTZ_HINWEIS_VERSION = "2026-12-28-gemini-v1";
+const KI_DS_VERSION = /^[A-Za-z0-9._-]+$/;
+const KI_DS_SCHLUESSEL = new Set(["version", "zugestimmt", "datum", "von"]);
+
+/**
+ * Prüft eine vorvertragliche KI-Datenschutz-Zustimmung (`{ version, zugestimmt: true, datum, von }`).
+ * Nur für explizite Prüfung; Bestandsdatensätze ohne das Feld bleiben abwärtskompatibel.
+ * @param {any} z
+ * @param {string|null} [monat]
+ * @returns {boolean}
+ */
+export function kiDatenschutzZustimmungGueltig(z, monat = null) {
+  if (!istObjekt(z)) return false;
+  const proto = Object.getPrototypeOf(z);
+  if (proto !== Object.prototype && proto !== null) return false;
+  if (!Object.keys(z).every((k) => KI_DS_SCHLUESSEL.has(k))) return false;
+  if (z.zugestimmt !== true) return false;
+  if (typeof z.version !== "string") return false;
+  const ver = z.version.trim();
+  if (ver === "" || ver.length > 64 || !KI_DS_VERSION.test(ver)) return false;
+  if (!nameGueltig(z.von)) return false;
+  if (!datumGueltig(z.datum)) return false;
+  if (monat !== null && (typeof monat !== "string" || !MONAT.test(monat) || z.datum.slice(0, 7) > monat)) return false;
+  return true;
+}
+
 /** Die rohe Buchung eines Betriebs (oder null). */
 export const intelligenceBuchung = (m) => {
   const b = m && istObjekt(m) && istObjekt(m.preisgestaltung) ? m.preisgestaltung.intelligence : null;
@@ -251,11 +277,16 @@ export function intelligenceBuchungFehler(b, versionId) {
   if (!v.intelligence.some((x) => x.id === b.tarif)) return "Unbekannter Intelligence-Tarif.";
   if (typeof b.ab !== "string" || !MONAT.test(b.ab)) return "Der Beginnmonat fehlt oder ist ungültig.";
   if (!zustimmungGueltig(b.zustimmung, b.ab)) return "Ohne ausdrückliche Zustimmung (Name, Datum) gibt es keine kostenpflichtige Buchung.";
+  if (b.kiDatenschutzZustimmung !== undefined && !kiDatenschutzZustimmungGueltig(b.kiDatenschutzZustimmung, b.ab))
+    return "Die KI-Datenschutz-Zustimmung ist unvollständig oder ungültig (version, zugestimmt: true, datum, von).";
+  if (b.aktivAb !== undefined && (typeof b.aktivAb !== "string" || !datumGueltig(b.aktivAb) || b.aktivAb > `${b.ab}-01`))
+    return "Das technische Aktivierungsdatum ist ungültig.";
   if (b.bis !== undefined && (typeof b.bis !== "string" || !MONAT.test(b.bis) || b.bis < b.ab)) return "Das Ende liegt vor dem Beginn.";
   if (b.frueher !== undefined) {
     if (!Array.isArray(b.frueher)) return "Die früheren Zeiträume sind keine Liste.";
     for (const p of b.frueher) if (!istObjekt(p) || !v.intelligence.some((x) => x.id === p.tarif) || typeof p.ab !== "string" || !MONAT.test(p.ab)
-      || typeof p.bis !== "string" || !MONAT.test(p.bis) || p.bis < p.ab || p.bis >= b.ab || !zustimmungGueltig(p.zustimmung, p.ab))
+      || typeof p.bis !== "string" || !MONAT.test(p.bis) || p.bis < p.ab || p.bis >= b.ab || !zustimmungGueltig(p.zustimmung, p.ab)
+      || (p.kiDatenschutzZustimmung !== undefined && !kiDatenschutzZustimmungGueltig(p.kiDatenschutzZustimmung, p.ab)))
       return "Ein früherer Zeitraum ist ungültig.";
   }
   if (b.zusatzpakete !== undefined) {
@@ -264,6 +295,8 @@ export function intelligenceBuchungFehler(b, versionId) {
       if (!istObjekt(e) || typeof e.monat !== "string" || !MONAT.test(e.monat)) return "Ein Zusatzpaket braucht den Monat.";
       if (!Number.isInteger(e.anzahl) || e.anzahl < 1 || e.anzahl > ZUSATZPAKETE_JE_EINTRAG_MAX) return "Ungültige Zahl von Zusatzpaketen.";
       if (!zustimmungGueltig(e.zustimmung, e.monat)) return "Ohne ausdrückliche Zustimmung gibt es kein Zusatzpaket.";
+      if (e.kiDatenschutzZustimmung !== undefined && !kiDatenschutzZustimmungGueltig(e.kiDatenschutzZustimmung, e.monat))
+        return "Die KI-Datenschutz-Zustimmung eines Zusatzpakets ist ungültig.";
       if (!zeitraeume(b).some((p) => e.monat >= p.ab && (p.bis === undefined || e.monat <= p.bis))) return "Ein Zusatzpaket gilt nur in einem Monat des Intelligence-Tarifs.";
     }
     if (b.zusatzpakete.length && !(v.creditZusatzpaket && v.creditZusatzpaket.apiBudgetErhoehung > 0))
@@ -277,6 +310,8 @@ export function intelligenceBuchungFehler(b, versionId) {
       if (!katalog.some((k) => k.id === e.paketId)) return "Unbekanntes Nachbuchungspaket.";
       if (!Number.isInteger(e.anzahl) || e.anzahl < 1 || e.anzahl > ZUSATZPAKETE_JE_EINTRAG_MAX) return "Ungültige Zahl von Nachbuchungen.";
       if (!zustimmungGueltig(e.zustimmung, e.monat)) return "Ohne ausdrückliche Zustimmung gibt es keine Nachbuchung.";
+      if (e.kiDatenschutzZustimmung !== undefined && !kiDatenschutzZustimmungGueltig(e.kiDatenschutzZustimmung, e.monat))
+        return "Die KI-Datenschutz-Zustimmung einer Nachbuchung ist ungültig.";
       if (!zeitraeume(b).some((p) => e.monat >= p.ab && (p.bis === undefined || e.monat <= p.bis))) return "Eine Nachbuchung gilt nur in einem Monat des Intelligence-Tarifs.";
     }
     if (b.nachbuchungen.length && !katalog.length)

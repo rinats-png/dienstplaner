@@ -1001,13 +1001,19 @@ describe("W13 §2: E2E-Mock-Durchlauf jeder einzelnen der 19 KI-Funktionen (CENT
     expect(f8.ok).toBe(true);
     expect(f8.erklaerung.verfuegbar).toBe(true);
 
-    /* F9 Hilfe-Assistent (auch für Beschäftigte erlaubt!) */
+    /* F9 Hilfe-Assistent (BE-10A 28.12.2026: KI nur für leitung/planer; mitarbeiter erhält deterministische Suche "aus") */
     const f9 = await hilfeBeantworten({
-      rolle: "mitarbeiter", frage: "Wie funktioniert Einstempeln und Ausstempeln?",
-      modus: "an", gateway: stack.hilfeGw, sitzung: sitzMa,
+      rolle: "leitung", frage: "Wie funktioniert Einstempeln und Ausstempeln?",
+      modus: "an", gateway: stack.hilfeGw, sitzung: sitzLt,
     });
     expect(f9.ok).toBe(true);
     expect(f9.modell.status).toBe("fertig");
+    const f9Ma = await hilfeBeantworten({
+      rolle: "mitarbeiter", frage: "Wie funktioniert Einstempeln und Ausstempeln?",
+      modus: "an", gateway: stack.hilfeGw, sitzung: sitzMa,
+    });
+    expect(f9Ma.ok).toBe(true);
+    expect(f9Ma.modell.status).toBe("aus");
 
     /* F10 Personalansatz & F14 Was-wäre-wenn (+ vorgabeProbelauf) */
     const f10 = await personalansatzMitDispatcher({

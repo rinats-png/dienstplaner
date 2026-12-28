@@ -121,6 +121,8 @@ export const FREIGABEN = [
   { commit: "d06c3e2ac4b1674099d39b0ab8ec0eb7553ce865", datei: "pruefungen/tablet-auth-header.test.js", regel: "Zuweisung Geheimnis-Variable", treffer: 1, laenge: 36, grund: "synthetisches Testmerkmal im Tablet-Auth-Header-Test (in 680f15fcb umbenannt), kein echtes Token; genau ein Treffer der Länge 36; Verlauf nicht umschreibbar" },
   { commit: "68aa0698405d5f32ffd13fa5a051b967231b8eb5", datei: "pruefungen/abn-a2-folge.test.js", regel: "Zuweisung Geheimnis-Variable", treffer: 1, laenge: 37, grund: "synthetisches Testpasswort im ABN-A2-Folgetest (in 680f15fcb umbenannt), kein echtes Geheimnis; genau ein Treffer der Länge 37; Verlauf nicht umschreibbar" },
   { commit: "49e5c1a1cc1d7e966c89babe3383fd698a805b9c", datei: "pruefungen/k4-p6-migration-bericht.test.js", regel: "privater Schlüssel (PEM)", treffer: 1, laenge: 27, grund: "synthetische PEM-Kopfzeile als Lockvogel im Negativtest pruefeKlartextFrei (in 680f15fcb zusammengesetzt), kein Schlüsselmaterial; genau ein Treffer der Länge 27; Verlauf nicht umschreibbar" },
+  /* PR #930 (28.12.2026): synthetische PEM-Kopfzeile im Service-Account-Formattest (c985d512, in HEAD dynamisch zusammengesetzt), kein Schlüsselmaterial, genau 1× Länge 27. */
+  { commit: "c985d51201dd1c83c3f6eb4127a74c01570fafc9", datei: "pruefungen/surge-w112-gemini-developer-api.test.js", regel: "privater Schlüssel (PEM)", treffer: 1, laenge: 27, grund: "synthetische PEM-Kopfzeile im Service-Account-Formattest (Folgecommit setzt Muster dynamisch zusammen), kein Schlüsselmaterial; genau ein Treffer der Länge 27; Verlauf nicht umschreibbar" },
 ];
 
 /** Freigabe für einen einzelnen Treffer { commit, datei, regel } oder undefined.

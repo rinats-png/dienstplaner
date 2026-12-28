@@ -6,10 +6,11 @@ Wird ein Thema belegt und gewollt, entsteht eine Regel nach `docs/REGELWERK-REGI
 
 Felder: Thema · Rechtsquelle · Status · letzte Prüfung · nächste Prüfung · betroffene Regeln · Kommentar · Link · Inkrafttreten · Prüfstatus (immer `watchlist`).
 
-Stand der Einträge: 22.10.2026. Alle Angaben stammen aus Sekundärquellen und sind **nicht** an der Primärquelle geprüft, sofern nicht anders vermerkt.
+Stand der Alt-Einträge: 22.10.2026 (ergänzt 28.12.2026 um KI-VO/Digital Omnibus). Alle Angaben aus Sekundärquellen sind vor produktiver Berufung gegen den konsolidierten Volltext abzugleichen.
 
 | Thema | Rechtsquelle | Status | Letzte Prüfung | Nächste Prüfung | Betroffene Regeln | Kommentar | Link | Inkrafttreten |
 |---|---|---|---|---|---|---|---|---|
+| EU-KI-VO „Digital Omnibus on AI“ (Anhang-III-Frist) | VO (EU) 2024/1689 i. d. F. VO (EU) 2026/1744 | beobachten (Webabfrage 28.12.2026) | 28.12.2026 | vor Q3/2027 (harmonisierte Standards) | CENTRIC Intelligence (`F3`, `F13`, `F18`) | Art. 4/5 ab 02.02.2025, GPAI ab 02.08.2025, Art. 50 Transparenz ab 02.08.2026, Anhang III verschoben auf **02.12.2027**, Anhang I auf **02.08.2028**. `rechtliches/ki-verordnung-intelligence.md` entsprechend aktualisiert. | `https://eur-lex.europa.eu/eli/reg/2024/1689/oj` | teils in Kraft; Anhang III 02.12.2027 |
 | Reform der Arbeitszeitaufzeichnung und Wochenhöchstarbeitszeit | ArbZG, Koalitionsvorhaben | beobachten | 22.10.2026 | bei Referentenentwurf | AZ-TAG-01, AZ-AUSGLEICH-01 | Statt täglicher Höchstarbeitszeit eine wöchentliche vorgesehen. Entwurf nicht geprüft. | — | offen |
 | Kinderkrankengeld, Anspruchstage | § 45 Abs. 2a SGB V | beobachten | 22.10.2026 | Jahreswechsel | Abwesenheitsart `arbeitsverhinderung` | Tage je Kind/Jahr durch Gesetz befristet festgelegt. CENTRIC zählt keine Anspruchstage. | — | offen |
 | Pflegekompetenzgesetz, Pflegefachassistenz | PKG, PflFAssG | beobachten | 22.10.2026 | halbjährlich | PFLBG-AUFGABE-01, BES-FACHKRAFT-01 | Erweiterte Befugnisse und neue Qualifikation Pflegefachassistenz; Auswirkung auf Vorbehaltsaufgaben und Fachkraftquoten prüfen. | — | offen |

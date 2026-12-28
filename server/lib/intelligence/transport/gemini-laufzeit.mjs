@@ -94,7 +94,9 @@ export function erzeugeGeminiLaufzeit(deps) {
     registry,
     katalog,
     ausgabeTokenMax,
-    aufschlag: euResidenzOk ? GEMINI_PREISFAKTOREN.datenresidenzEu.faktor : GEMINI_PREISFAKTOREN.global.faktor,
+    aufschlag: (e.protokoll === "vertex_gemini" && e.region !== "global")
+      ? GEMINI_PREISFAKTOREN.datenresidenzEu.faktor
+      : GEMINI_PREISFAKTOREN.global.faktor,
     euroJeUsd: e.eurJeUsd,
   });
 

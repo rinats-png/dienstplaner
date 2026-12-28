@@ -314,7 +314,7 @@ describe("PROD-03 · W112-B KI-19 Free-Pilot E2E (4-Schichten-Deckel, store:fals
     const bereit = geminiDeveloperApiBereitschaft(pilotEnv({ [LIVE_SCHALTER_NAME]: "aus" }), () => JETZT_MS);
     expect(bereit.bereit).toBe(false);
     expect(bereit.pruefpunkte.find((p) => p.id === "LIVE_SCHALTER")?.status).toBe("BLOCKED");
-    expect(bereit.pruefpunkte.find((p) => p.id === "ANWENDUNG_STORE_FALSE")?.status).toBe("PASS");
+    expect(bereit.pruefpunkte.find((p) => p.id === "ANWENDUNG_STORE_FALSE")?.status).toBe("NOT_APPLICABLE");
 
     const stack = baueW112PilotStack();
     expect(stack.produkt.laufzeit.kostenfenster.stand().budgetMikroEuro).toBe(KOSTENFENSTER_STANDARD.budgetMikroEuro);
@@ -357,7 +357,7 @@ describe("PROD-03 · W112-B KI-19 Free-Pilot E2E (4-Schichten-Deckel, store:fals
       expect(call.url.includes(PILOT_MOCK_KEY), code).toBe(false);
 
       const body = JSON.parse(call.bodyText);
-      expect(body.store, `${code} store:false`).toBe(false);
+      expect(Object.hasOwn(body, "store"), `${code} ohne store`).toBe(false);
       expect(body.systemInstruction.parts[0].text, `${code} systemInstruction`).toBe(GEMINI_SYSTEM_ANWEISUNG);
       expect(body.generationConfig.responseMimeType, `${code} JSON`).toBe("application/json");
 
@@ -412,7 +412,7 @@ describe("PROD-03 · W112-B KI-19 Free-Pilot E2E (4-Schichten-Deckel, store:fals
       kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false },
     });
     expect(stack.httpAufrufe).toHaveLength(1);
-    expect(JSON.parse(stack.httpAufrufe[0].bodyText).store).toBe(false);
+    expect(Object.hasOwn(JSON.parse(stack.httpAufrufe[0].bodyText), "store")).toBe(false);
   });
 
   it("Rollen-, Mandantenisolation & Betriebsrat (BR) strikt PII-frei (0 HTTP für BR/Betreiber, Notschalter isoliert Alpha)", async () => {
@@ -430,14 +430,11 @@ describe("PROD-03 · W112-B KI-19 Free-Pilot E2E (4-Schichten-Deckel, store:fals
     }
     expect(stack.httpAufrufe).toHaveLength(0);
 
-    /* Mitarbeiter nur auf F9 (ohne Betriebsdaten), auf F1/F4/F7A/F18 abgelehnt */
-    for (const verboten of ["F1", "F4", "F7A", "F18"]) {
+    /* Mitarbeiter darf seit BE-10A (28.12.2026) auch F9-KI nicht aufrufen (nur deterministische Hilfesuche); F1/F4/F7A/F18/F9 abgelehnt */
+    for (const verboten of ["F1", "F4", "F7A", "F18", "F9"]) {
       const rMa = await stack.dispatcher.ausfuehren({ funktion: verboten, sitzung: sitzMa, anfrage: anfrageFuer(verboten, stack.alpha) });
       expect(rMa, `MA ${verboten}`).toMatchObject({ ok: false, modus: "fehler", grund: "KI_ROLLE" });
     }
-    const rMaF9 = await stack.dispatcher.ausfuehren({ funktion: "F9", sitzung: sitzMa, anfrage: anfrageFuer("F9", stack.alpha) });
-    expect(rMaF9.ok).toBe(true);
-    expect(rMaF9.ergebnis.status).toBe("fertig");
 
     /* Planer darf nicht auf F4 / F8 (nur Leitung) */
     for (const nurLt of ["F4", "F8"]) {

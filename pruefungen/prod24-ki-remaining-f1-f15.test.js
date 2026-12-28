@@ -279,7 +279,7 @@ describe("PROD-24 §1: 53 Gateway, STARTSTUFE-Parität & geschlossenes W112-B De
       expect(init.headers["x-goog-api-key"]).toBe(SYNTH_KEY);
       expect(String(url)).not.toContain(SYNTH_KEY);
       const body = JSON.parse(init.body);
-      expect(body.store).toBe(false);
+      expect(Object.hasOwn(body, "store")).toBe(false);
       expect(body.systemInstruction.parts[0].text).toBe(GEMINI_SYSTEM_ANWEISUNG);
       expect(body.generationConfig.responseMimeType).toBe("application/json");
       await new Promise((r) => setTimeout(r, 20));
@@ -324,7 +324,7 @@ describe("PROD-24 §2: 54-F1, 54-F2 & 54-F3 (W112-B, Neon, Leak- & Kennzeichnung
     const raw = bestand(baueRichBetrieb());
     const mockFetch = vi.fn(async (_url, init) => {
       const body = JSON.parse(init.body);
-      expect(body.store).toBe(false);
+      expect(Object.hasOwn(body, "store")).toBe(false);
       expect(init.headers["x-goog-api-key"]).toBe(SYNTH_KEY);
       expect(init.body).not.toMatch(/Anna|Weberknecht|Magen-Darm|Dr\. Klein|Grippe/i);
       return geminiAntwort("Die Planprüfung weist auf die bestehende Regelung hin.");
@@ -385,7 +385,7 @@ describe("PROD-24 §2: 54-F1, 54-F2 & 54-F3 (W112-B, Neon, Leak- & Kennzeichnung
     const mockFetch = vi.fn(async (url, init) => {
       urls.push(String(url));
       const body = JSON.parse(init.body);
-      expect(body.store).toBe(false);
+      expect(Object.hasOwn(body, "store")).toBe(false);
       expect(init.body).not.toMatch(/Anna|Weberknecht|Magen-Darm|Grippe/i);
       return geminiAntwort("Die berechneten Vorschläge beruhen auf den geprüften Planfakten.");
     });
@@ -496,7 +496,7 @@ describe("PROD-24 §3: 54-F4, 54-F11 & batch-lauf / batch-nachtlauf (W112-B, Kos
 
     const mockFetch = vi.fn(async (_url, init) => {
       const body = JSON.parse(init.body);
-      expect(body.store).toBe(false);
+      expect(Object.hasOwn(body, "store")).toBe(false);
       return geminiAntwort("Die Kennzahlen liegen für den gewählten Zeitraum vor.");
     });
     const { dispatcher } = baueW112Dispatcher(raw, mockFetch);

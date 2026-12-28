@@ -47,6 +47,7 @@ afterAll(async () => {
 afterEach(async () => {
   delete process.env.CENTRIC_VERTRAGSDATEN;
   delete process.env.CENTRIC_TARIFWECHSEL_ZUSTIMMUNG;
+  delete process.env.CENTRIC_SELBSTBUCHUNG_FREIGABE;
   SB.selbstbuchungFuerPruefungen(false);
   vi.setSystemTime(new Date(JETZT));
   for (const praefix of ["vertrag", "selbstbuchung:"])
@@ -90,9 +91,11 @@ const offen = () => { process.env.CENTRIC_VERTRAGSDATEN = "true"; process.env.CE
 const holen = (t) => anfrage("/api/selbstbuchung", { methode: "GET", token: t });
 const senden = (t, rumpf) => anfrage("/api/selbstbuchung", { token: t, rumpf });
 const option = (r, bereich, zu) => r.optionen.find((o) => o.bereich === bereich && o.zu === zu);
-const buchen = async (t, bereich, zu) => {
+const KI_DS_OK = Object.freeze({ version: "2026-12-28-gemini-v1", zugestimmt: true });
+const buchen = async (t, bereich, zu, extra = {}) => {
   const o = option(await holen(t), bereich, zu);
-  return senden(t, { bereich, zu, gesamtpreis: o.preisNeu, zugestimmt: true });
+  const ki = bereich === "intelligence" && zu !== null ? { kiDatenschutzZustimmung: KI_DS_OK } : {};
+  return senden(t, { bereich, zu, gesamtpreis: o.preisNeu, zugestimmt: true, ...ki, ...extra });
 };
 
 describe("Selbstbuchung", () => {
@@ -244,7 +247,7 @@ describe("Selbstbuchung", () => {
       const a = await datenMock(new Request(`http://${WIRT}/api/selbstbuchung`, {
         method: "POST",
         headers: { host: WIRT, origin: `http://${WIRT}`, "content-type": "application/json", authorization: `Bearer ${t}`, "x-forwarded-for": "10.216.99.1" },
-        body: JSON.stringify({ bereich: "intelligence", zu: "intelligence", gesamtpreis: 108, zugestimmt: true }),
+        body: JSON.stringify({ bereich: "intelligence", zu: "intelligence", gesamtpreis: 108, zugestimmt: true, kiDatenschutzZustimmung: KI_DS_OK }),
       }), {});
       expect(a.status).toBe(409);
       const body = await a.json();
@@ -262,5 +265,177 @@ describe("Selbstbuchung", () => {
       vi.doUnmock("../server/lib/selbstbuchung.mjs");
       errSpy.mockRestore();
     }
+  });
+
+  it("W-KI-06: Env-Schalter CENTRIC_SELBSTBUCHUNG_FREIGABE wirkt nur bei striktem 'true' und meldet selbstbuchung in /api/bestand", async () => {
+    expect(SB.SELBSTBUCHUNG_FREIGEGEBEN).toBe(false);
+    expect(SB.SELBSTBUCHUNG_ENV).toBe("CENTRIC_SELBSTBUCHUNG_FREIGABE");
+    for (const wert of [undefined, "", "false", "1", "TRUE", "yes", "true "]) {
+      if (wert === undefined) delete process.env.CENTRIC_SELBSTBUCHUNG_FREIGABE;
+      else process.env.CENTRIC_SELBSTBUCHUNG_FREIGABE = wert;
+      expect(SB.selbstbuchungFreigegeben(), String(wert)).toBe(false);
+    }
+    await haus("sb-env");
+    const t = await sitzung("sb-env");
+    process.env.CENTRIC_VERTRAGSDATEN = "true";
+    process.env.CENTRIC_SELBSTBUCHUNG_FREIGABE = "1";
+    expect((await holen(t)).status).toBe(404);
+    expect((await anfrage("/api/bestand", { methode: "GET", token: t })).selbstbuchung).toBeUndefined();
+
+    process.env.CENTRIC_SELBSTBUCHUNG_FREIGABE = "true";
+    expect(SB.selbstbuchungFreigegeben()).toBe(true);
+    const bestand = await anfrage("/api/bestand", { methode: "GET", token: t });
+    expect(bestand.status).toBe(200);
+    expect(bestand.selbstbuchung).toBe(true);
+    const ang = await holen(t);
+    expect(ang.status).toBe(200);
+    expect(ang.hinweis).not.toMatch(/Ungeprüfter Entwurf/i);
+    expect(ang.hinweis).toMatch(/Rechnung\/Überweisung.*SEPA-Lastschrift/i);
+    expect(ang.hinweis).not.toMatch(/Stripe/i);
+    expect(option(ang, "intelligence", "intelligence")).toMatchObject({ ab: "2027-01", aktivAb: "2027-01-01", preisAlt: 89, preisNeu: 108 });
+  });
+
+  it("W-KI-06: kiDatenschutzZustimmung ist bei Intelligence-Buchung/-Wechsel serverseitig Pflicht, manipulationssicher und abwärtskompatibel", async () => {
+    offen(); await haus("sb-kids");
+    const t = await sitzung("sb-kids");
+    const unzulaessig = [
+      undefined,
+      null,
+      "true",
+      { version: "2026-12-28-v1", zugestimmt: true },
+      { version: "2026-12-28-gemini-v1", zugestimmt: false },
+      { version: "2026-12-28-gemini-v1", zugestimmt: "true" },
+      { version: "", zugestimmt: true },
+      { version: "bad version!", zugestimmt: true },
+      { version: "2026-12-28-gemini-v1", zugestimmt: true, datum: "2027-02-30" },
+      { version: "2026-12-28-gemini-v1", zugestimmt: true, datum: "2026-12-13" },
+      { version: "2026-12-28-gemini-v1", zugestimmt: true, von: "<script>" },
+      { version: "2026-12-28-gemini-v1", zugestimmt: true, extra: 1 },
+    ];
+    for (const wert of unzulaessig) {
+      const res = await senden(t, {
+        bereich: "intelligence",
+        zu: "intelligence",
+        gesamtpreis: 108,
+        zugestimmt: true,
+        ...(wert === undefined ? {} : { kiDatenschutzZustimmung: wert }),
+      });
+      expect(res.status, JSON.stringify(wert)).toBe(422);
+      expect(res.code, JSON.stringify(wert)).toBe("KI_DATENSCHUTZ_ZUSTIMMUNG_FEHLT");
+    }
+    expect((await gespeichert("sb-kids")).preisgestaltung).toBeUndefined();
+    expect((await SB.historieLesen(laden(), "sb-kids", "m1")).kette).toEqual([]);
+    // Tarif/Paket weisen kiDatenschutzZustimmung ab
+    expect((await senden(t, { bereich: "tarif", zu: "pro", gesamtpreis: 249, zugestimmt: true, kiDatenschutzZustimmung: KI_DS_OK })).status).toBe(400);
+
+    // Gültige Buchung speichert serverseitig gestempelte Zustimmung in Betrieb + Hashkette
+    const ok = await buchen(t, "intelligence", "intelligence");
+    expect(ok.status, ok.roh).toBe(200);
+    expect(ok.aktivAb).toBe("2027-01-01");
+    expect(ok.historie[0].kiDatenschutzZustimmung).toEqual({
+      version: "2026-12-28-gemini-v1",
+      zugestimmt: true,
+      datum: "2026-12-12",
+      von: "Lena Leitung",
+    });
+    expect((await gespeichert("sb-kids")).preisgestaltung.intelligence.kiDatenschutzZustimmung).toEqual({
+      version: "2026-12-28-gemini-v1",
+      zugestimmt: true,
+      datum: "2026-12-12",
+      von: "Lena Leitung",
+    });
+
+    // Manipulation der kiDatenschutzZustimmung in der Hashkette wird erkannt (503)
+    const roh = await laden().get("selbstbuchung:sb-kids:m1", { type: "json" });
+    roh.eintraege[0].kiDatenschutzZustimmung.version = "2025-01-01-fake";
+    await laden().setJSON("selbstbuchung:sb-kids:m1", roh);
+    expect((await holen(t)).status).toBe(503);
+
+    // Abwärtskompatibilität: Alt-Historie ohne kiDatenschutzZustimmung und Alt-Buchung ohne Feld bleiben gültig
+    const altKette = SB.historieAnhaengen([], { art: "intelligence", am: JETZT, person: "l1", zu: "intelligence", ab: "2027-01", preisAlt: 89, preisNeu: 108 });
+    expect(SB.historieGueltig(altKette)).toBe(true);
+    expect(IB.intelligenceBuchungFehler({ tarif: "intelligence", ab: "2027-01", zustimmung: { von: "Lena Leitung", datum: "2026-12-12" } }, AKTUELLE_PREISVERSION)).toBeNull();
+    expect(IB.intelligenceBuchungFehler({
+      tarif: "intelligence", ab: "2027-01", zustimmung: { von: "Lena Leitung", datum: "2026-12-12" },
+      kiDatenschutzZustimmung: { version: "2026-12-28-gemini-v1", zugestimmt: false, datum: "2026-12-12", von: "Lena Leitung" },
+    }, AKTUELLE_PREISVERSION)).toMatch(/KI-Datenschutz/);
+    // Historische Version bleibt bei Althistorie gültig, Parität Server/Client
+    expect(IB.kiDatenschutzZustimmungGueltig({ version: "2026-12-28-v1", zugestimmt: true, datum: "2026-12-12", von: "Lena Leitung" }, "2026-12")).toBe(true);
+    const { KI_DATENSCHUTZ_HINWEIS_VERSION: CLIENT_KI_DS_VERSION } = await import("../src/lib/ki-datenschutz-hinweis.js");
+    expect(SB.KI_DATENSCHUTZ_HINWEIS_VERSION).toBe(CLIENT_KI_DS_VERSION);
+  });
+
+  it("W-KI-06: Nachbuchungen (25/49/89/159 €), Erhalt bei Tarifwechsel, Reset beim Monatswechsel und Abrechnungsparität", async () => {
+    const { berechnungErstellen } = await import("../server/lib/abrechnung/preis-rabatt-berechnung.mjs");
+    offen(); await haus("sb-nach");
+    const t0 = await sitzung("sb-nach");
+    expect((await buchen(t0, "intelligence", "intelligence")).status).toBe(200);
+
+    vi.setSystemTime(new Date("2027-01-10T09:00:00Z"));
+    const t1 = await sitzung("sb-nach");
+    const ang = await holen(t1);
+    expect(option(ang, "credits", undefined)).toMatchObject({ ab: "2027-01", aktivAb: "2027-01-10", preisAlt: 108, preisNeu: 123 });
+    expect(option(ang, "credits", "nach_1000")).toMatchObject({ ab: "2027-01", aktivAb: "2027-01-10", preisAlt: 108, preisNeu: 133 });
+    expect(option(ang, "credits", "nach_2500")).toMatchObject({ preisNeu: 157 });
+    expect(option(ang, "credits", "nach_5000")).toMatchObject({ preisNeu: 197 });
+    expect(option(ang, "credits", "nach_10000")).toMatchObject({ preisNeu: 267 });
+
+    expect((await buchen(t1, "credits", undefined)).status).toBe(200); // +500 Cr, +15 €
+    const rNach = await buchen(t1, "credits", "nach_1000"); // +1000 Cr, +25 €
+    expect(rNach.status, rNach.roh).toBe(200);
+    expect(rNach.stand.intelligence).toMatchObject({ name: "Intelligence", credits: 2500, zusatzCredits: 500, nachbuchungCredits: 1000 });
+    expect(FL.buchungText(rNach.historie[rNach.historie.length - 1])).toContain("nach_1000");
+
+    // Tarifwechsel im selben Monat bewahrt Nachbuchungen + frueher[].kiDatenschutzZustimmung
+    const rWechsel = await buchen(t1, "intelligence", "plus");
+    expect(rWechsel.status, rWechsel.roh).toBe(200);
+    const mJan = await gespeichert("sb-nach");
+    expect(mJan.preisgestaltung.intelligence.frueher[0].kiDatenschutzZustimmung.version).toBe("2026-12-28-gemini-v1");
+    expect(IB.intelligenceImMonat(AKTUELLE_PREISVERSION, mJan, "2027-01")).toMatchObject({
+      tarif: "intelligence", creditsGesamt: 2500, zusatzCredits: 500, nachbuchungEinheiten: 1000, budgetMikroEuro: 20_000_000,
+    });
+    // Monatswechsel: automatischer Reset auf Plus (2500 Cr, 0 Übertrag!)
+    expect(IB.intelligenceImMonat(AKTUELLE_PREISVERSION, mJan, "2027-02")).toMatchObject({
+      tarif: "plus", creditsGesamt: 2500, zusatzCredits: 0, nachbuchungEinheiten: 0, budgetMikroEuro: 20_000_000,
+    });
+
+    // Abrechnung: berechnungErstellen übernimmt Intelligence, Zusatzpaket & Nachbuchung automatisch, nicht rabattfähig, keine Doppelzählung bei Segmenten
+    const snap = berechnungErstellen({ abrechnungsMonat: "2027-01", mandant: mJan, zahlweise: "jahr" });
+    expect(snap.nichtRabattfaehigBasisCent).toBe((19 + 15 + 25) * 100);
+    const snapSeg = berechnungErstellen({
+      abrechnungsMonat: "2027-01",
+      mandant: mJan,
+      segmente: [
+        { von: "2027-01-01", bis: "2027-01-15", tarif: "basis" },
+        { von: "2027-01-16", bis: "2027-01-31", tarif: "pro" },
+      ],
+    });
+    expect(snapSeg.positionen.filter((p) => p.art === "creditZusatzpaket")).toHaveLength(1);
+    expect(snapSeg.positionen.filter((p) => p.art === "creditZusatzpaket")[0].betragCent).toBe(1500);
+    expect(snapSeg.positionen.filter((p) => p.art === "creditNachbuchung")).toHaveLength(1);
+    expect(snapSeg.positionen.filter((p) => p.art === "creditNachbuchung")[0].betragCent).toBe(2500);
+
+    // Kündigung ohne erneute KI-Datenschutz-Zustimmung möglich
+    vi.setSystemTime(new Date("2027-02-05T09:00:00Z"));
+    const t2 = await sitzung("sb-nach");
+    const rKuend = await buchen(t2, "intelligence", null);
+    expect(rKuend.status, rKuend.roh).toBe(200);
+    expect(IB.intelligenceImMonat(AKTUELLE_PREISVERSION, await gespeichert("sb-nach"), "2027-03")).toBeNull();
+  });
+
+  it("W-KI-06: SelbstbuchungKarte enthält KI-Datenschutz-Fallback-Konstanten, keine Farbliterale und keine ✓/✕-Literale", async () => {
+    const { readFileSync } = await import("node:fs");
+    expect(FL.KI_DATENSCHUTZ_HINWEIS_VERSION_FALLBACK).toBe("2026-12-28-gemini-v1");
+    expect(FL.KI_DATENSCHUTZ_HINWEIS_FALLBACK.anbieter).toMatch(/Google.*Gemini Developer API/i);
+    expect(FL.KI_DATENSCHUTZ_HINWEIS_FALLBACK.speicherung).toMatch(/55 Tage/);
+    expect(FL.KI_DATENSCHUTZ_HINWEIS_FALLBACK.residenz).toMatch(/DPF|SCC/i);
+    const src = readFileSync(path.resolve(import.meta.dirname, "../src/ansichten/lohnfreigabe-freigaben.jsx"), "utf8");
+    const sbBlock = src.slice(src.indexOf("/* ---- Nr. 67 / WP-I35: Selbstbuchung"), src.indexOf("function Erklaerungen"));
+    expect(sbBlock).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|✓|✕/i);
+    expect(sbBlock).toContain("data-ki-datenschutz-hinweis");
+    expect(sbBlock).toContain("data-ki-datenschutz-checkbox");
+    expect(sbBlock).toContain("Abrechnungsbeginn");
+    expect(sbBlock).toContain("Technische Aktivierung");
+    expect(sbBlock).toContain("setKiDatenschutzZugestimmt(false)");
   });
 });
