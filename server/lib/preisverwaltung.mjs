@@ -1267,6 +1267,9 @@ export function oeffentlichenSnapshotErstellen(versionDaten) {
 
 /**
  * Erstellt die verbindliche Auswirkungsübersicht vor einer Veröffentlichung (§ 26).
+ * @param {any} store
+ * @param {string} versionId
+ * @param {{ mandanten?: any[], stichtag?: string }} [optionen]
  */
 export async function auswirkungsUebersicht(store, versionId, { mandanten = [], stichtag } = {}) {
   const versionen = (await store.get(PREISVERWALTUNG_VERSIONEN_KEY, { type: "json" })) || {};

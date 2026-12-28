@@ -120,10 +120,13 @@ function fachpruefungsbericht(szenario, x) {
  *  die Sicht ohne Preisgrundlage (Planung, Beschäftigte, Betriebsrat …) bekommt nach der Katalogregel WEG nur die leere
  *  Liste und keine Version (sicht.mjs, wie die übrigen Vertragslisten). Jede andere Form oder ein anderer Wert ist rot. */
 const B5_VOLL = { preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] };
+const B5_VOLL_NEUKUNDE = { preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [], istNeukunde: true };
 const B5_WEG = { preisversionZustimmungen: [] };   // nach der Kopie (JSON) ohne den Schlüssel preisversion
 function preisfelder(szenario, x) {
   for (const f of x.b5 || []) {
-    const form = f.preisversion === undefined ? B5_WEG : B5_VOLL;
+    const form = f.preisversion === undefined
+      ? B5_WEG
+      : (Object.prototype.hasOwnProperty.call(f, "istNeukunde") ? B5_VOLL_NEUKUNDE : B5_VOLL);
     expect(f, `${szenario}: B-5 Preisfelder`).toStrictEqual(form);
   }
   delete x.b5;

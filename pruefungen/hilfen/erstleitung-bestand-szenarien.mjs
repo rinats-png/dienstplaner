@@ -251,8 +251,15 @@ export function preisfelderHerausnehmen(schritte, ablage) {
   const geh = (y) => {
     if (Array.isArray(y)) { for (const v of y) geh(v); return; }
     if (!istObjekt(y)) return;
-    if (Object.prototype.hasOwnProperty.call(y, "preisversion") || Object.prototype.hasOwnProperty.call(y, "preisversionZustimmungen")) {
-      aus.push({ preisversion: y.preisversion, preisversionZustimmungen: y.preisversionZustimmungen });
+    if (Object.prototype.hasOwnProperty.call(y, "preisversion")
+      || Object.prototype.hasOwnProperty.call(y, "preisversionZustimmungen")
+      || Object.prototype.hasOwnProperty.call(y, "istNeukunde")) {
+      const eintrag = { preisversion: y.preisversion, preisversionZustimmungen: y.preisversionZustimmungen };
+      if (Object.prototype.hasOwnProperty.call(y, "istNeukunde")) {
+        eintrag.istNeukunde = y.istNeukunde;
+        delete y.istNeukunde;
+      }
+      aus.push(eintrag);
       delete y.preisversion;
       delete y.preisversionZustimmungen;
     }

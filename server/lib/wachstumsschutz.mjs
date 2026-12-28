@@ -438,7 +438,7 @@ export function wachstumsschutzZustandPruefen(doc) {
  */
 export function wachstumsschutzTarifwechselVermerken(doc, eingabe) {
   const pr = wachstumsschutzZustandPruefen(doc);
-  if (!pr.ok) return pr;
+  if (!pr.ok) return { ok: false, grund: "grund" in pr ? pr.grund : "Wachstumsschutz-Zustand ungültig." };
   if (!eingabe || typeof eingabe.datum !== "string" || !datumGueltig(eingabe.datum)) {
     return { ok: false, grund: "Ungültiges Tarifwechsel-Datum (JJJJ-MM-TT erwartet)." };
   }

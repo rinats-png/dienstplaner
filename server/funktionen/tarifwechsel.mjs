@@ -461,7 +461,13 @@ async function wachstumsschutzWechselSpeichern(store, { raum, mandantId, datum, 
         tarif,
         aktualisiertAm,
       });
-      if (!vermerkt.ok) return { ok: false, aktualisiert: false, grund: vermerkt.grund };
+      if (!vermerkt.ok) {
+        return {
+          ok: false,
+          aktualisiert: false,
+          grund: "grund" in vermerkt ? vermerkt.grund : "Wachstumsschutz-Zustand ungültig.",
+        };
+      }
       if (vermerkt.geaendert) {
         await store.setJSON(key, vermerkt.zustand);
       }
