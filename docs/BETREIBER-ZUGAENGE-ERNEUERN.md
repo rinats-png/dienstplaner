@@ -170,7 +170,7 @@ erscheinen nur in den oben genannten Momenten.
    Seit WR-4 (`server/lib/betreiber-wiederherstellung.mjs`) ist dafür zusätzlich eine
    **bestätigte Vier-Augen-Zweitfreigabe** durch eine vorab ausdrücklich hinterlegte,
    aktive Vertrauensperson Pflicht (`CENTRIC_BETREIBER_WR4_FREIGABE=1`, `--fall W-…`,
-   Einmal-Token auf Zeile 2 der Standardeingabe). Die Vertrauensperson (`BE-06`: Ehefrau)
+   Einmal-Token auf Zeile 2 der Standardeingabe). Die Vertrauensperson (`BE-06`)
    ist festgelegt; ohne aktivierten WR-4-Schalter und ohne im Register hinterlegte
    Vertrauensperson bricht das Werkzeug **absichtlich fail-closed** ab — es gibt
    keinen Mastercode, keinen E-Mail-only-Reset und keinen Ein-Personen-Rückweg.
@@ -192,7 +192,7 @@ erscheinen nur in den oben genannten Momenten.
      --entrypoint node centric-dp-web \
      werkzeug/betreiber-wr4.mjs vertrauensperson-setzen \
      --stdin \
-     --person ehefrau-vp \
+     --person vertrauensperson-1 \
      --verfahren persoenlich \
      --hinterlegt-von betreiber-admin
    unset VP_Z VP_F

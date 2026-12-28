@@ -957,7 +957,7 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     "    </cac:Party>",
     "  </cac:AccountingCustomerParty>",
     "  <cac:PaymentMeans>",
-    `    <cbc:PaymentMeansCode>${mandatsRefXml || r.sepaEinzug ? "59" : "58"}</cbc:PaymentMeansCode>`,
+    `    <cbc:PaymentMeansCode>${mandatsRefXml ? "59" : "58"}</cbc:PaymentMeansCode>`,
     ...(paymentId ? [`    <cbc:PaymentID>${xmlEscape(paymentId)}</cbc:PaymentID>`] : []),
     ...(bt.iban ? [
       "    <cac:PayeeFinancialAccount>",

@@ -473,7 +473,7 @@ async function cmdVertrauenspersonSetzen(parsed, env, io) {
     const pp = await pfefferGegenpruefen(store, umg.pfeffer);
     if (!pp.ok) return fehler("text" in pp ? pp.text : "Pfeffer passt nicht zum Betrieb.");
 
-    if (!hatTraeger) {
+    {
       let konten;
       try {
         konten = await alleKontenStreng(store);
@@ -1037,14 +1037,12 @@ export async function ausfuehren(argv, env = process.env, io = {}) {
   if (!parsed.ok) return fehler(parsed.grund);
   if (parsed.hilfe) return { ok: true, text: hilfetext() };
 
-  if (!parsed.schalter.has("--dry-run")) {
-    const genutzteGeheimFlags = GEHEIM_CLI_FLAGS.filter((f) => parsed.optionen.has(f));
-    if (genutzteGeheimFlags.length > 0) {
-      const warnAus = io.aus || process.stderr;
-      warnAus.write(
-        `WARNUNG: ${genutzteGeheimFlags.join(", ")} wurde(n) als CLI-Flag übergeben (sichtbar in Shell-Historie und Prozessliste). Bitte stattdessen --stdin verwenden.\n`,
-      );
-    }
+  const genutzteGeheimFlags = GEHEIM_CLI_FLAGS.filter((f) => parsed.optionen.has(f));
+  if (genutzteGeheimFlags.length > 0) {
+    const warnAus = io.aus || process.stderr;
+    warnAus.write(
+      `WARNUNG: ${genutzteGeheimFlags.join(", ")} wurde(n) als CLI-Flag übergeben (sichtbar in Shell-Historie und Prozessliste). Bitte stattdessen --stdin verwenden.\n`,
+    );
   }
 
   return mitUmgebung(env, async () => {

@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useEffect, useCallback, useId } from "react";
+import { useState, useEffect, useCallback, useId, useRef } from "react";
 import { heute, fDatum } from "../lib/datum.js";
 import { stat, BETREIBER_LEER } from "../lib/fachlogik.js";
 import { H1, Inp, Btn, Pill, KpiRow, Kpi, Card, CardHead, Leer, Lab, Field } from "../ui/bausteine.jsx";
@@ -138,20 +138,30 @@ function RechnungsAusgabeAktionen({ rechnung, akt }) {
   };
 
   return (
-    <div className="c15-abr-aktionen">
-      <Btn size="sm" disabled={istDemo || Boolean(laeuft) || !nummer} onClick={() => laden("pdf")}>
-        {laeuft === "pdf" ? "Lädt…" : "PDF"}
-      </Btn>
-      <Btn size="sm" kind="quiet" disabled={istDemo || Boolean(laeuft) || !nummer} onClick={() => laden("xrechnung")}>
-        {laeuft === "xrechnung" ? "Lädt…" : "XRechnung"}
-      </Btn>
-      {!trackB && typeof akt?.rechnungWord === "function" && (
-        <Btn size="sm" kind="quiet" disabled={Boolean(laeuft)} onClick={() => akt.rechnungWord(rechnung)}>
-          Word (Altbestand)
-        </Btn>
-      )}
-      {fehler && <span className="c15-abr-fehler" role="alert">{fehler}</span>}
-    </div>
+    <>
+      <div className="c15-abr-aktionen">
+        {!trackB && typeof akt?.rechnungPDF === "function" ? (
+          <Btn size="sm" disabled={Boolean(laeuft)} onClick={() => akt.rechnungPDF(rechnung)}>
+            PDF
+          </Btn>
+        ) : (
+          <Btn size="sm" disabled={istDemo || Boolean(laeuft) || !nummer} onClick={() => laden("pdf")}>
+            {laeuft === "pdf" ? "Lädt…" : "PDF"}
+          </Btn>
+        )}
+        {trackB && (
+          <Btn size="sm" kind="quiet" disabled={istDemo || Boolean(laeuft) || !nummer} onClick={() => laden("xrechnung")}>
+            {laeuft === "xrechnung" ? "Lädt…" : "XRechnung"}
+          </Btn>
+        )}
+        {!trackB && typeof akt?.rechnungWord === "function" && (
+          <Btn size="sm" kind="quiet" disabled={Boolean(laeuft)} onClick={() => akt.rechnungWord(rechnung)}>
+            Word (Altbestand)
+          </Btn>
+        )}
+      </div>
+      {fehler && <p className="c15-abr-meldung-fehler" role="alert">{fehler}</p>}
+    </>
   );
 }
 
@@ -179,6 +189,9 @@ export function TrackBRechnungenListe({
   const [meldung, setMeldung] = useState(null);
   const [downloadAktiv, setDownloadAktiv] = useState(null);
 
+  const headersRef = useRef(headers);
+  headersRef.current = headers;
+
   const laden = useCallback(async ({ pruefeSiegel = false } = {}) => {
     if (istDemo) return;
     setLadeStatus("laedt");
@@ -188,7 +201,7 @@ export function TrackBRechnungenListe({
       const qs = pruefeSiegel ? "?pruefeSiegel=1" : "";
       const res = await fetch(`${basisPfad}/rechnungen${qs}`, {
         method: "GET",
-        headers: sitzungsKopf(headers),
+        headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
       });
       const json = await res.json().catch(() => null);
@@ -201,13 +214,15 @@ export function TrackBRechnungenListe({
       setLadeStatus("geladen");
       if (pruefeSiegel && daten.siegelPruefung) {
         const sp = daten.siegelPruefung;
-        setMeldung(`Siegelprüfung abgeschlossen: ${sp.gueltig || 0} gültig, ${sp.ungueltig || 0} ungültig, ${sp.nichtGefunden || 0} ohne Einzelbeleg.`);
+        setMeldung(
+          `Siegelprüfung abgeschlossen: ${sp.gueltig || 0} gültig, ${sp.ungueltig || 0} ungültig, ${sp.fehler || 0} Prüffehler, ${sp.nichtGefunden || 0} ohne Einzelbeleg, ${sp.nichtGeprueftLimit || 0} ungeprüft (Limit).`,
+        );
       }
     } catch (e) {
       setLadeStatus("fehler");
       setFehler(e?.message || "Rechnungen konnten nicht geladen werden.");
     }
-  }, [basisPfad, headers, istDemo]);
+  }, [basisPfad, istDemo]);
 
   useEffect(() => {
     if (!istDemo && !hatInitial) laden();
@@ -220,7 +235,7 @@ export function TrackBRechnungenListe({
     setFehler(null);
     setMeldung(null);
     try {
-      const erg = await abrechnungDokumentHerunterladen({ nummer, format, headers, apiBase: basisPfad });
+      const erg = await abrechnungDokumentHerunterladen({ nummer, format, headers: headersRef.current, apiBase: basisPfad });
       setMeldung(`Dokument „${erg.dateiname}“ (${format === "xrechnung" ? "XRechnung" : "PDF"}) heruntergeladen.`);
     } catch (e) {
       setFehler(e?.message || "Dokument konnte nicht geladen werden.");
@@ -242,13 +257,19 @@ export function TrackBRechnungenListe({
         <div className="c15-abr-kopf">
           <h3 id={`${basisId}-titel`} className="c15-abr-titel">Abrechnungsrechnungen (PDF &amp; XRechnung)</h3>
           <div className="c15-abr-kopf-gruppe">
-            {siegelPruefung && siegelPruefung.geprueft && (
-              <Pill tone={siegelPruefung.ok ? "ok" : "danger"}>
-                {siegelPruefung.ok
-                  ? `Siegel geprüft (${siegelPruefung.gueltig || 0})`
-                  : `Siegelprüfung auffällig (${siegelPruefung.ungueltig || 0})`}
-              </Pill>
-            )}
+            {siegelPruefung && siegelPruefung.geprueft && (() => {
+              const spUng = siegelPruefung.ungueltig || 0;
+              const spFeh = siegelPruefung.fehler || 0;
+              const spNf = siegelPruefung.nichtGefunden || 0;
+              const spLim = siegelPruefung.nichtGeprueftLimit || 0;
+              const spTon = spUng > 0 || spFeh > 0 ? "danger" : (spNf > 0 || spLim > 0 ? "warn" : "ok");
+              const spText = spTon === "ok"
+                ? `Siegel geprüft (${siegelPruefung.gueltig || 0})`
+                : spTon === "warn"
+                  ? `Siegel unvollständig (${spNf} fehlend, ${spLim} Limit)`
+                  : `Siegelprüfung auffällig (${spUng} ungültig, ${spFeh} Fehler, ${spNf} fehlend, ${spLim} Limit)`;
+              return <Pill tone={spTon}>{spText}</Pill>;
+            })()}
             <Btn type="button" size="sm" kind="quiet" disabled={istDemo || ladeStatus === "laedt" || Boolean(downloadAktiv)} onClick={() => laden({ pruefeSiegel: true })}>
               Siegel prüfen
             </Btn>

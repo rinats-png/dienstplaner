@@ -230,6 +230,7 @@ export function postenAusApiNormalisieren(payload, sperren) {
       if (!op || typeof op !== "object") return op;
       return {
         ...op,
+        inKlaerung: op.inKlaerung === true || op.stoppGrund === "in_klaerung",
         mahnstopp: op.mahnstopp === true || op.stoppGrund === "mahnstopp",
         ...(typeof op.mahnstoppGrund === "string" && op.mahnstoppGrund.trim()
           ? { mahnstoppGrund: op.mahnstoppGrund.trim() }

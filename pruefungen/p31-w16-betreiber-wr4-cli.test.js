@@ -307,7 +307,11 @@ describe("P31-W16 WR-4 Offline-CLI (werkzeug/betreiber-wr4.mjs)", () => {
       "--hinterlegt-von", "admin-warn",
     ]);
     expect(rDry.status, rDry.stderr).toBe(0);
-    expect(rDry.stderr).not.toContain("WARNUNG:");
+    expect(rDry.stderr).toContain("WARNUNG:");
+    expect(rDry.stderr).toContain("--zugang");
+    expect(rDry.stderr).toContain("--faktor");
+    expect(rDry.stderr).not.toContain(vpZ);
+    expect(rDry.stderr).not.toContain(vpF);
 
     const rWarnTr = runCli([
       "fall-eroeffnen",

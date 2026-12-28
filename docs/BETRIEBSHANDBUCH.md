@@ -2035,9 +2035,9 @@ Modul: `server/lib/abrechnung/excel-v4-import.mjs` hinter `POST /api/abrechnung/
 - **Dublettenschutz & Idempotenz:** Prüfung gegen Bestand und innerhalb des Batches anhand `mandantId`, `kundenNummer`, `name_plz`, `vertragId` und `angebotId`; widersprüchliche `mandantId`-Verknüpfungen brechen fail-closed mit `422 EXCEL_REFERENZ_UNGUELTIG` ab. Wiederholter Aufruf für eine bereits übernommene Vorschau (`uebernommen === true`) liefert idempotent `ausgefuehrt: false`, `bereitsUebernommen: true`.
 - **Byte-Budget & Aufbewahrung/TTL:** HTTP-Routenlimit `EXCEL_IMPORT_MAX_BYTES = 1 MiB` JSON-Rumpf (Client-seitiges Rohdatei-Limit `.xlsx` max. `740 KiB` wegen Base64-Overhead; Bibliotheksgrenzen: `MAX_XLSX_BYTES = 16 MiB`, `MAX_ZIP_ENTRIES = 256`, `MAX_ENTRY_DECOMPRESSED_BYTES = 16 MiB`, `MAX_TOTAL_DECOMPRESSED_BYTES = 64 MiB`, `MAX_COMPRESSION_RATIO = 100`). Für `abrechnung:excel-vorschauen` gelten `MAX_IMPORT_VORSCHAUEN = 20`, eine Ablauf-TTL `IMPORT_VORSCHAU_TTL_MS = 24 h` sowie ein Serialisierungs-Byte-Budget `IMPORT_VORSCHAU_MAX_BYTES = 400 KiB` (abgelaufene bzw. älteste Einträge werden verdrängt). Davon getrennt gilt im Rechnungslauf-Scheduler (`server/lib/abrechnung/rechnungslauf-planer.mjs`) die Lease-TTL `RECHNUNGSLAUF_LEASE_TTL_MS = 10 Minuten` (`Europe/Berlin`, max. `12` Nachholmonate).
 
-### 13.3 Harte Compile-Time-Schutzschalter (nicht über `.env` schaltbar)
+### 13.3 Kommerzielle Schutzschalter (Quelltext-Sperren & `.env`-Vorgabe)
 
-Diese 7 Konstanten sind bewusst **nicht** als `CENTRIC_*`-Laufzeitvariablen in `variablen` von `docs/acc45/RELEASE-SCHALTER.json` geführt, sondern getrennt unter dem Top-Level-Schlüssel `kommerzielle_quelltext_sperren` dokumentiert. Eine Öffnung ist ausschließlich per eigenständigem Code-Release nach persönlicher Betreiberfreigabe zulässig.
+Sechs der sieben Konstanten unten sind reine Quelltext-Sperren (nicht über `.env` schaltbar; Öffnung nur per eigenständigem Code-Release nach persönlicher Betreiberfreigabe). `SELBSTBUCHUNG_FREIGEGEBEN` steht im Quelltext ebenfalls auf `false`, wird aber in `selbstbuchungFreigegeben()` (`server/lib/selbstbuchung.mjs`) zusätzlich durch `CENTRIC_SELBSTBUCHUNG_FREIGABE === "true"` gegated (in `docs/acc45/RELEASE-SCHALTER.json` als `schalter-aus` klassifiziert, in Produktion ungesetzt). Alle 7 Sperren sind unter `kommerzielle_quelltext_sperren` dokumentiert.
 
 | Konstante | Wert | Quelle(n) |
 |---|---|---|
@@ -2047,7 +2047,7 @@ Diese 7 Konstanten sind bewusst **nicht** als `CENTRIC_*`-Laufzeitvariablen in `
 | `LIVE_ZAHLUNG_FREIGEGEBEN` | `false` | `server/lib/zahlungsadapter.mjs` |
 | `SEPA_AUTO_EINZUG_ERLAUBT` | `false` | `server/lib/sepa-mandat.mjs` |
 | `BUCHUNG_AKTIV` | `false` | `server/lib/zahlungsadapter.mjs` |
-| `SELBSTBUCHUNG_FREIGEGEBEN` | `false` | `server/lib/selbstbuchung.mjs` |
+| `SELBSTBUCHUNG_FREIGEGEBEN` | `false` (zus. `.env`: `CENTRIC_SELBSTBUCHUNG_FREIGABE`, prod ungesetzt) | `server/lib/selbstbuchung.mjs` |
 
 ### 13.4 Externe/bankseitige Voraussetzungen & Übergangsbetrieb
 

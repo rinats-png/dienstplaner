@@ -211,12 +211,13 @@ describe("PR #931 W-R18[1] + W-R10[0]: TrackBRechnungenListe & einheitlicher Dow
     expect(istTrackBRechnung({ nummer: "R-2026-ALT", mandant: "Altbetrieb" })).toBe(false);
   });
 
-  it("entfernt akt.rechnungPDF aus betreiberrechnungen.jsx und hält Crystal-1.5-Hygiene ein", () => {
+  it("trennt Track-B-Downloadweg strikt von Altbestand-PDF und hält Crystal-1.5-Hygiene ein", () => {
     const src = lies("src/ansichten/betreiberrechnungen.jsx");
-    expect(src).not.toContain("akt.rechnungPDF");
+    expect(src).toMatch(/!trackB && typeof akt\?\.rechnungPDF === "function"/);
     expect(src).toMatch(/!trackB && typeof akt\?\.rechnungWord === "function"/);
     expect(src).toContain("/rechnungen?nummer=");
     expect(src).toContain("TrackBRechnungenListe");
+    expect(src.slice(src.indexOf("export function TrackBRechnungenListe"))).not.toContain("akt.rechnungPDF");
     expect(src).not.toContain("\u2713");
     expect(src).not.toContain("\u2715");
 
@@ -567,7 +568,9 @@ describe("PR #931 W-R07[0] + W-R08[0]: SEPA-Projektion, BT-89/BT-83 XML & Listen
     const rOk = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungen?pruefeSiegel=1"), deps);
     expect(rOk.status).toBe(200);
     const jOk = await rOk.json();
-    expect(jOk.daten.siegelPruefung).toMatchObject({ geprueft: true, ok: true, gueltig: 1, ungueltig: 0 });
+    expect(jOk.daten.siegelPruefung).toMatchObject({
+      geprueft: true, ok: true, vollstaendig: true, warnung: false, gueltig: 1, ungueltig: 0, fehler: 0, nichtGefunden: 0, nichtGeprueftLimit: 0,
+    });
     expect(jOk.daten.eintraege[0].siegelStatus).toBe("gueltig");
 
     // Manipuliertes Einzelrechnungs-Siegel -> ungueltig
@@ -577,8 +580,17 @@ describe("PR #931 W-R07[0] + W-R08[0]: SEPA-Projektion, BT-89/BT-83 XML & Listen
     const rTamper = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungen?pruefeSiegel=1"), deps);
     expect(rTamper.status).toBe(200);
     const jTamper = await rTamper.json();
-    expect(jTamper.daten.siegelPruefung).toMatchObject({ geprueft: true, ok: false, gueltig: 0, ungueltig: 1 });
+    expect(jTamper.daten.siegelPruefung).toMatchObject({ geprueft: true, ok: false, warnung: false, gueltig: 0, ungueltig: 1 });
     expect(jTamper.daten.eintraege[0].siegelStatus).toBe("ungueltig");
+
+    // Fehlender Einzelbeleg -> ok: false, warnung: true (nie irreführend grün)
+    await store.setJSON(rawKey, orig);
+    await store.delete(rawKey);
+    const rMissing = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungen?pruefeSiegel=1"), deps);
+    expect(rMissing.status).toBe(200);
+    const jMissing = await rMissing.json();
+    expect(jMissing.daten.siegelPruefung).toMatchObject({ geprueft: true, ok: false, warnung: true, gueltig: 0, nichtGefunden: 1 });
+    expect(jMissing.daten.eintraege[0].siegelStatus).toBe("nicht_gefunden");
   });
 });
 

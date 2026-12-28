@@ -1731,7 +1731,9 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           nichtGefunden,
           fehler,
           nichtGeprueftLimit,
-          ok: ungueltig === 0 && fehler === 0,
+          vollstaendig: nichtGeprueftLimit === 0,
+          warnung: ungueltig === 0 && fehler === 0 && (nichtGefunden > 0 || nichtGeprueftLimit > 0),
+          ok: ungueltig === 0 && fehler === 0 && nichtGefunden === 0 && nichtGeprueftLimit === 0,
         },
       },
     };
@@ -2342,9 +2344,10 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         if (!Number.isInteger(stufe) || !ERLAUBTE_MAHNENTWURF_STUFEN.has(stufe)) {
           return { ok: false, status: 422, code: "MAHNSTUFE_UNGUELTIG", fehler: "Unbekannte Mahnstufe (erlaubt: 1, 2, 3)." };
         }
-        const ereignisId = typeof daten.ereignisId === "string" && daten.ereignisId.trim()
-          ? daten.ereignisId.trim().slice(0, 120)
-          : (vorgangId || neueId("mhe"));
+        const bereinigteEreignisId = typeof daten.ereignisId === "string"
+          ? daten.ereignisId.replace(/[\u0000-\u001f\u007f]+/g, "").trim().slice(0, 120)
+          : "";
+        const ereignisId = bereinigteEreignisId || (vorgangId || neueId("mhe"));
         if (zuErg.zustand.ereignisIds.includes(ereignisId)) {
           return { ok: false, status: 409, code: "DUPLIKAT_EREIGNIS", fehler: "Dieser Mahnentwurf wurde bereits erstellt." };
         }

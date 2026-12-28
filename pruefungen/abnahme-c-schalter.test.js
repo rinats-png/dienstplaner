@@ -33,6 +33,7 @@
 
    Aufruf: npx vitest run pruefungen/abnahme-c-schalter.test.js --testTimeout=120000
    ========================================================================== */
+// zeit-ok: echte Serverprozesse prüfen frische Sicherungs-Statuszeit für /gesund in NODE_ENV=production.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { HILFE_ART } from "../server/lib/intelligence/hilfe/assistent.mjs";   // 18.12.: Kennzeichnung der regelbasierten Hilfe im Status
@@ -89,7 +90,7 @@ const person = (id, rolle, einheit) => ({ id, vorname: `V${id}`, nachname: `N${i
 /** Eine eigene Ablage mit einem synthetischen Betrieb und Sitzungen für Leitung und Beschäftigte. */
 async function ablageAnlegen() {
   const daten = await mkdtemp(path.join(tmpdir(), "centric-abnahme-c-schalter-"));
-  aufraeumen.push(daten);
+  aufraeumen.push(daten, `${daten}-zustand`, `${daten}-sicherung-status.json`);
   const vorher = process.env.CENTRIC_DATEN;
   process.env.CENTRIC_DATEN = daten;
   try {

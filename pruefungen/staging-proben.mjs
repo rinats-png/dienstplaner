@@ -48,8 +48,10 @@ if (await fetch(`${BASIS}/gesund`).then(() => true).catch(() => false)) {
 
 const daten = await mkdtemp(path.join(tmpdir(), "centric-staging-proben-daten-"));
 const statik = await mkdtemp(path.join(tmpdir(), "centric-staging-proben-statik-"));
+const sicherungStatus = path.join(statik, "sicherung-status.json");
+await writeFile(sicherungStatus, JSON.stringify({ zeit: new Date().toISOString() }));
 await writeFile(path.join(statik, "index.html"), "<!doctype html><title>CENTRIC Proben</title>");
-const env = { ...process.env, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN };
+const env = { ...process.env, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN, CENTRIC_SICHERUNG_STATUS: sicherungStatus };
 for (const v of ["CENTRIC_PROBE_BASIS", "STAGING_PROBE_BASIS", "PROBE_BASIS", "PROBE_URL", "NODE_USE_ENV_PROXY"]) delete env[v];
 /* Wie im Container: CENTRIC_BASIS gesetzt (Link-Adresse des Servers) — die Proben lesen sie nicht. */
 env.CENTRIC_BASIS = "https://staging.example.invalid";

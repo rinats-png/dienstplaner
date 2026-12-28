@@ -459,6 +459,15 @@ async function zustandRuecksprungErheben({ nurLesen = false, env = process.env }
       if (hoechst && Number.isInteger(hoechst[art]) && hoechst[art] > z) f = Math.max(f, hoechst[art] - z);
       if (f > 0) { fehlend += f; buecher.push(n); }
     }
+    for (const z of Object.values(ZUSATZ_BUECHER)) {
+      let vorRoh = null;
+      try { vorRoh = await readFile(path.join(kopie, z)); } catch { vorRoh = null; }
+      if (!vorRoh || vorRoh.length === 0) continue;
+      let aktRoh = null;
+      try { aktRoh = await readFile(path.join(verz, z)); } catch { aktRoh = null; }
+      const zf = appendOnlyFehlend(aktRoh, vorRoh);
+      if (zf > 0) { fehlend += zf; buecher.push(z); }
+    }
   } catch (e) { return { fehlend: 0, buecher: [], fehler: String(/** @type {Error} */ (e).message || e).slice(0, 80) }; }
   /* Meldung des Jobs: Hat der Sicherungsjob gegen sein Repository außer Haus einen Rücksprung erkannt (Status „ruecksprung“,
      beglaubigt), gilt das hier wie ein Befund der Kopie. Die Kopie liegt im Zustandsverzeichnis und läge nach einem Schnappschuss

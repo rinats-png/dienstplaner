@@ -200,7 +200,7 @@ zusatz_ruecksprung_pruefen() {
       ZUSATZ_FEHLEND=$((ZUSATZ_FEHLEND + 1))
       continue
     fi
-    if ! cmp -s -n "$prev_len" -- "$prev" "$aktuell_verz/$z"; then
+    if ! python3 -I -c 'import sys; a=open(sys.argv[1],"rb").read(); b=open(sys.argv[2],"rb").read(len(a)); sys.exit(0 if len(b)==len(a) and b==a else 1)' "$prev" "$aktuell_verz/$z"; then
       log "RÜCKSPRUNG (Zusatzbuch): $z ist kürzer oder weicht im gesicherten Präfix ab"
       ZUSATZ_FEHLEND=$((ZUSATZ_FEHLEND + 1))
     fi
@@ -387,7 +387,7 @@ LETZTE="$STATUS_VERZEICHNIS/widerrufbuch-letzte"
 # bleibt liegen (eine ältere gültige Kopie ist nie ein falscher Befund, nur ein schwächerer).
 # W42: ohne -p (SC2174: -m gälte nur für die tiefste Ebene); STATUS_VERZEICHNIS legt konfig_pruefen an.
 [[ -d "$LETZTE" ]] || mkdir -m 700 -- "$LETZTE"
-for b in "${BUECHER[@]}"; do
+for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}"; do
   if [[ -f "$STUFE/$b" ]]; then
     install -m 600 -- "$STUFE/$b" "$LETZTE/.$b.neu"
     mv -f -T -- "$LETZTE/.$b.neu" "$LETZTE/$b"

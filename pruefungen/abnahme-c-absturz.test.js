@@ -141,7 +141,7 @@ beforeAll(async () => {
   statik = await mkdtemp(path.join(tmpdir(), "centric-abnahme-c-absturz-statik-"));
   await writeFile(path.join(statik, "index.html"), "<!doctype html><title>C</title>");
   daten = await mkdtemp(path.join(tmpdir(), "centric-abnahme-c-absturz-"));
-  aufraeumen.push(statik, daten, `${daten}-zustand`);
+  aufraeumen.push(statik, daten, `${daten}-zustand`, `${daten}-sicherung-status.json`);
   await mitAblage(daten, async (store) => {
     const m1 = { id: "m1", name: "Haus C", status: "aktiv", einheiten: [{ id: "e1", name: "WB 1", versatz: 0 }], standorte: [],
       zyklus: { wochen: 1, tage: ["-", "-", "-", "-", "-", "-", "-"] },

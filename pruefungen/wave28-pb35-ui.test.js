@@ -167,7 +167,7 @@ describe("W28-PB35-UI — Gap #3: Nachfolgefassung anlegen & Löschen", () => {
     expect(html).toContain("Regelwerk löschen");
 
     const editorQuelle = await readFile(path.join(WURZEL, "src/ansichten/BranchenregelwerkeEditor.jsx"), "utf8");
-    expect(editorQuelle).toContain('serverAktion("loeschen", { id: zielId })');
+    expect(editorQuelle).toContain('serverAktion("loeschen", { id: zielId, stichtag: effektiverStichtag })');
   });
 });
 
