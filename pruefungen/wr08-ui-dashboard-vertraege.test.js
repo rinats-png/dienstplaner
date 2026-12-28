@@ -1,0 +1,351 @@
+/* ==========================================================================
+   WR-08 — Betreiber-Dashboard (W-R17, 14 Kennzahlen + strikte Trennung) &
+   Kunden / Angebote / Verträge / Excel-V4-Import-Vorschau (W-R18 Teil 1)
+   ========================================================================== */
+// zeit-ok: feste Systemzeit (vi.useFakeTimers, nur Date) für deterministische SSR- und Fristprüfungen.
+
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { AbrechnungDashboard, DASHBOARD_KENNZAHLEN_W_R17 } from "../src/komponenten/abrechnung/abrechnung-dashboard.jsx";
+import {
+  EXCEL_IMPORT_MAX_BYTES,
+  KundenVertraegePanel,
+  excelImportDateiPruefen,
+  tageBisFrist,
+} from "../src/komponenten/abrechnung/kunden-vertraege-panel.jsx";
+import {
+  V4_ABSTAND,
+  V4_BEWEGUNG,
+  V4_BREAKPOINTS,
+  V4_CRYSTAL,
+  V4_FARBEN,
+  V4_FOKUS,
+  V4_GLASFORM,
+  V4_MODI,
+  V4_RADIEN,
+  V4_SCHRIFT,
+} from "../src/v4/tokens.js";
+
+const STICHTAG = "2027-01-15";
+const JETZT = "2027-01-15T10:00:00.000Z";
+
+const kebab = (s) => s.replace(/[A-Z]/g, (x) => `-${x.toLowerCase()}`);
+
+function definierteV4UndC15Tokens() {
+  const menge = new Set([
+    "--v4-glas", "--v4-glas-rand", "--v4-glas-grund", "--v4-glas-blur",
+    "--v4-verlauf-a", "--v4-verlauf-b", "--v4-verlauf-c",
+    "--v4-schatten", "--v4-schatten-blatt", "--v4-ueberlagerung",
+    "--v4-r-kachel", "--v4-r-mikro",
+    "--v4-schrift", "--v4-fokus-breite", "--v4-fokus-abstand", "--v4-ziel",
+    "--v4-kurz", "--v4-mittel", "--v4-kurve",
+    "--c15-filter", "--c15-radius", "--c15-radius-klein", "--c15-kantenbreite",
+  ]);
+  for (const k of Object.keys(V4_FARBEN.hell)) menge.add(`--v4-${kebab(k)}`);
+  for (const k of Object.keys(V4_FARBEN.dunkel)) menge.add(`--v4-${kebab(k)}`);
+  for (const k of Object.keys(V4_RADIEN)) menge.add(`--v4-r-${k}`);
+  for (const k of Object.keys(V4_ABSTAND)) menge.add(`--v4-abstand-${k}`);
+  for (const k of Object.keys(V4_BREAKPOINTS)) menge.add(`--v4-bp-${k}`);
+  for (const k of ["klein", "text", "gross", "titel", "anzeige"]) {
+    menge.add(`--v4-schrift-${k}`);
+    menge.add(`--v4-zeile-${k}`);
+  }
+  for (const k of Object.keys(V4_CRYSTAL.hell)) if (k !== "grundStuetzen") menge.add(`--c15-${kebab(k)}`);
+  for (const k of Object.keys(V4_CRYSTAL.dunkel)) if (k !== "grundStuetzen") menge.add(`--c15-${kebab(k)}`);
+  for (const k of Object.keys(V4_MODI.kontrast.crystal)) menge.add(`--c15-${kebab(k)}`);
+  void V4_FOKUS;
+  void V4_BEWEGUNG;
+  void V4_GLASFORM;
+  void V4_SCHRIFT;
+  return menge;
+}
+
+const MUSTER_DASHBOARD = {
+  zeitraum: "2027-01",
+  prognose: {
+    mrr: 4200,
+    arr: 50400,
+    umsatzPrognose: 4850,
+  },
+  fakturiert: {
+    fakturierterUmsatz: 3900,
+    umsatzEntwicklung: { prozent: 12.5, euro: 430 },
+  },
+  zahlungseingang: {
+    eingegangeneZahlungen: 2750,
+    offeneForderungen: 1150,
+    offeneForderungenAnzahl: 4,
+    ueberfaelligeForderungen: 380,
+    ueberfaelligeForderungenAnzahl: 2,
+    fehlgeschlageneAbbuchungen: 199,
+    fehlgeschlageneAbbuchungenAnzahl: 1,
+  },
+  vertraege: {
+    aktiveVertraege: 18,
+    neueKunden: 3,
+    kuendigungen: 1,
+    auslaufendePilotphasen: 2,
+    erforderlicheBetreiberhandlungen: 3,
+  },
+  handlungenListe: [
+    { id: "h1", titel: "Rücklastschrift prüfen", hinweis: "R-Code MD01", dringend: true },
+    { id: "h2", titel: "Pilotphase verlängern oder umwandeln", hinweis: "Frist in 9 Tagen", dringend: false },
+  ],
+};
+
+const MUSTER_KV = {
+  kunden: [
+    { id: "k-1", name: "Haus Sonnenschein", status: "aktiv", istNeukunde: true, tarif: "pro", preisversion: "2026-12-24" },
+    { id: "k-2", name: "Pflege Nord", status: "pilot", istNeukunde: false, tarif: "basis", preisversion: "2026-12-19" },
+  ],
+  angebote: [
+    {
+      id: "ang-10",
+      titel: "Angebot Enterprise Nord",
+      kundeId: "k-1",
+      kundeName: "Haus Sonnenschein",
+      status: "offen",
+      gueltigBis: "2027-02-15",
+      monatNetto: 379,
+      versionen: [
+        { version: 1, datum: "2027-01-02", status: "entwurf", monatNetto: 399, notiz: "Erstentwurf" },
+        { version: 2, datum: "2027-01-10", status: "offen", monatNetto: 379, notiz: "Pilotkondition geprüft" },
+      ],
+      umwandlungsvorschau: { tarif: "enterprise", monatNetto: 379, jahrNetto: 4548, kondition: "60 Tage Pilot" },
+    },
+  ],
+  vertraege: [
+    {
+      id: "v-100",
+      kundeName: "Pflege Nord",
+      status: "pilot",
+      tarif: "pro",
+      monatNetto: 199,
+      pilotEnde: "2027-01-29",
+      testEnde: "2027-01-20",
+      verlaengerung: "monatlich",
+      kuendigungsfrist: "1 Monat zum Monatsende",
+      gekuendigtZum: "2027-03-31",
+      versionen: [
+        { version: 1, gueltigAb: "2026-11-01", gueltigBis: "2026-12-31", tarif: "basis", monatNetto: 79, grund: "Start" },
+        { version: 2, gueltigAb: "2027-01-01", gueltigBis: null, tarif: "pro", monatNetto: 199, grund: "Upgrade" },
+      ],
+    },
+  ],
+  importVorschau: [
+    { zeile: 2, kundeName: "Import Klinik A", tarif: "pro", preisversion: "2026-12-24", monatNetto: 249, status: "ok" },
+    { zeile: 3, kundeName: "Pflege Nord", tarif: "basis", preisversion: "2026-12-19", monatNetto: 79, status: "pruefen" },
+  ],
+  duplikate: [
+    { zeile: 3, schluessel: "Pflege Nord", hinweis: "Bestandskunde bereits unter k-2 vorhanden." },
+  ],
+};
+
+let origFetch;
+
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(JETZT));
+  origFetch = globalThis.fetch;
+});
+
+afterEach(() => {
+  globalThis.fetch = origFetch;
+  vi.restoreAllMocks();
+});
+
+afterAll(() => {
+  vi.useRealTimers();
+});
+
+describe("WR-08 — AbrechnungDashboard (W-R17, 14 Kennzahlen & strikte Trennung)", () => {
+  it("rendert alle 14 Kennzahlen in 4 strikt getrennten Gruppen plus geschlossene Sperren", () => {
+    const html = renderToStaticMarkup(h(AbrechnungDashboard, {
+      daten: MUSTER_DASHBOARD,
+      stichtag: STICHTAG,
+      demo: true,
+    }));
+
+    expect(DASHBOARD_KENNZAHLEN_W_R17).toHaveLength(14);
+    for (const kpi of DASHBOARD_KENNZAHLEN_W_R17) {
+      expect(html, `missing data-kpi="${kpi}"`).toContain(`data-kpi="${kpi}"`);
+    }
+
+    // Strikte semantische & visuelle Trennung
+    expect(html).toContain("1. Prognose (Vertragsbasis)");
+    expect(html).toContain("Vertragsprognose · nicht fakturiert");
+    expect(html).toContain("2. Fakturiert (Rechnungsbasis)");
+    expect(html).toContain("Rechnungsbasis · nicht eingegangen");
+    expect(html).toContain("3. Zahlungseingang (Kontobasis)");
+    expect(html).toContain("Geldfluss · Konto &amp; offene Posten");
+    expect(html).toContain("4. Verträge &amp; Handlungen");
+    expect(html).toContain("Bestand &amp; offene Aufgaben");
+
+    // Alle 14 Kennzahlenwerte
+    expect(html).toContain("MRR (Monatlich wiederkehrend)");
+    expect(html).toContain("ARR (Jährlich hochgerechnet)");
+    expect(html).toContain("Umsatzprognose");
+    expect(html).toContain("Tatsächlich fakturierter Umsatz");
+    expect(html).toContain("Umsatzentwicklung");
+    expect(html).toContain("+12,5 %");
+    expect(html).toContain("Tatsächlich eingegangene Zahlungen");
+    expect(html).toContain("Offene Forderungen");
+    expect(html).toContain("Überfällige Forderungen");
+    expect(html).toContain("Fehlgeschlagene Abbuchungen");
+    expect(html).toContain("Aktive Verträge");
+    expect(html).toContain("Neue Kunden");
+    expect(html).toContain("Kündigungen");
+    expect(html).toContain("Auslaufende Pilotphasen");
+    expect(html).toContain("Erforderliche Betreiberhandlungen");
+    expect(html).toContain("Rücklastschrift prüfen");
+
+    // Sperren bleiben geschlossen
+    expect(html).toContain("LIVE_GESPERRT");
+    expect(html).toContain("LIVE_ZAHLUNG_FREIGEGEBEN: geschlossen");
+    expect(html).toContain("SEPA_AUTO_EINZUG_ERLAUBT: geschlossen");
+    expect(html).toContain("BUCHUNG_AKTIV: geschlossen");
+    expect(html).toContain("SELBSTBUCHUNG_FREIGEGEBEN: geschlossen");
+  });
+
+  it("rendert null-sicher ohne Fehler bei fehlenden oder leeren Daten", () => {
+    for (const d of [null, undefined, {}]) {
+      const html = renderToStaticMarkup(h(AbrechnungDashboard, { daten: d }));
+      expect(html).toContain("1. Prognose (Vertragsbasis)");
+      expect(html).toContain("LIVE_GESPERRT");
+      expect(html).toContain("—");
+    }
+  });
+});
+
+describe("WR-08 — KundenVertraegePanel (W-R18 Teil 1: Kunden, Angebote, Verträge, Excel-V4-Import)", () => {
+  it("rendert Kunden-Tab mit Neukunde-/Bestandskunden-Status", () => {
+    const html = renderToStaticMarkup(h(KundenVertraegePanel, { daten: MUSTER_KV, stichtag: STICHTAG, initialTab: "kunden", demo: true }));
+    expect(html).toContain("Haus Sonnenschein");
+    expect(html).toContain("Neukunde");
+    expect(html).toContain("Pflege Nord");
+    expect(html).toContain("Bestandskunde");
+    expect(html).toContain("LIVE_GESPERRT");
+  });
+
+  it("rendert Angebote-Tab mit Versionshistorie und Umwandlungsvorschau", () => {
+    const html = renderToStaticMarkup(h(KundenVertraegePanel, { daten: MUSTER_KV, stichtag: STICHTAG, initialTab: "angebote", demo: true }));
+    expect(html).toContain("Versionshistorie");
+    expect(html).toContain("Erstentwurf");
+    expect(html).toContain("Pilotkondition geprüft");
+    expect(html).toContain("Umwandlungsvorschau (Angebot → Vertrag, unverbindlich)");
+    expect(html).toContain("60 Tage Pilot");
+    expect(html).toContain("Umwandlung gesperrt (Vorschau)");
+    expect(html).toContain("LIVE_GESPERRT");
+  });
+
+  it("rendert Verträge-Tab mit zeitlichen Versionen, 60-Tage-Pilot/30-Tage-Test Countdown & Kündigung", () => {
+    const html = renderToStaticMarkup(h(KundenVertraegePanel, { daten: MUSTER_KV, stichtag: STICHTAG, initialTab: "vertraege", demo: true }));
+    expect(html).toContain("Zeitliche Vertragsversionen");
+    expect(html).toContain("2026-11-01 bis 2026-12-31");
+    expect(html).toContain("Pilotphase (60 Tage): 14 Tage verbleibend (bis 2027-01-29)");
+    expect(html).toContain("Testphase (30 Tage): 5 Tage verbleibend (bis 2027-01-20)");
+    expect(html).toContain("Verlängerung: monatlich");
+    expect(html).toContain("Gekündigt zum: 2027-03-31");
+  });
+
+  it("rendert Excel-V4-Import-Tab mit Dry-Run-Tabelle, Duplikatwarnung, 2FA-Feld & LIVE_GESPERRT", () => {
+    const html = renderToStaticMarkup(h(KundenVertraegePanel, { daten: MUSTER_KV, stichtag: STICHTAG, initialTab: "import", demo: false }));
+    expect(html).toContain("Excel-V4-Import-Vorschau (Trockenlauf)");
+    expect(html).toContain("Import Klinik A");
+    expect(html).toContain("Duplikatwarnung (Zeile 3)");
+    expect(html).toContain("Bestandskunde bereits unter k-2 vorhanden.");
+    expect(html).toContain("2FA-Bestätigungscode");
+    expect(html).toContain("Import gesperrt (LIVE_GESPERRT)");
+    expect(html).toContain("LIVE_GESPERRT");
+    expect(html).toContain("disabled=\"\"");
+  });
+
+  it("rendert alle 4 Tabs leer/null-sicher", () => {
+    for (const tab of ["kunden", "angebote", "vertraege", "import"]) {
+      const html = renderToStaticMarkup(h(KundenVertraegePanel, { daten: null, initialTab: tab }));
+      expect(html).toContain("LIVE_GESPERRT");
+    }
+  });
+
+  it("berechnet Frist-Resttage deterministisch und validiert Importdateien fail-closed", () => {
+    expect(tageBisFrist("2027-01-15", "2027-01-29")).toBe(14);
+    expect(tageBisFrist("2027-01-15", "2027-01-10")).toBe(-5);
+    expect(tageBisFrist("", "2027-01-29")).toBeNull();
+    expect(tageBisFrist("2026-02-30", "2027-01-29")).toBeNull();
+
+    expect(excelImportDateiPruefen(null).ok).toBe(false);
+    expect(excelImportDateiPruefen({ name: "angriff.exe", size: 120 }).ok).toBe(false);
+    expect(excelImportDateiPruefen({ name: "leer.xlsx", size: 0 }).ok).toBe(false);
+    expect(excelImportDateiPruefen({ name: "gross.xlsx", size: EXCEL_IMPORT_MAX_BYTES + 1 }).ok).toBe(false);
+    expect(excelImportDateiPruefen({ name: "import-v4.xlsx", size: 4096 })).toEqual({
+      ok: true,
+      name: "import-v4.xlsx",
+      groesse: 4096,
+    });
+    expect(excelImportDateiPruefen({ name: "import-v4.csv", size: 512 }).ok).toBe(true);
+  });
+});
+
+describe("WR-08 — Demo-Isolation (0 Fetches) & Crystal-1.5 CSS-/JSX-Hygiene", () => {
+  it("führt im Demo-Modus 0 fetch-Aufrufe aus und schützt jeden fetch-Pfad mit istDemo", () => {
+    const fetchSpy = vi.fn(() => { throw new Error("fetch im Demo-Modus verboten!"); });
+    globalThis.fetch = fetchSpy;
+
+    renderToStaticMarkup(h(AbrechnungDashboard, { demo: true, stichtag: STICHTAG }));
+    renderToStaticMarkup(h(KundenVertraegePanel, { demo: true, stichtag: STICHTAG, initialTab: "import" }));
+    expect(fetchSpy).toHaveBeenCalledTimes(0);
+
+    const dashSrc = readFileSync(path.resolve("src/komponenten/abrechnung/abrechnung-dashboard.jsx"), "utf8");
+    const kvSrc = readFileSync(path.resolve("src/komponenten/abrechnung/kunden-vertraege-panel.jsx"), "utf8");
+    expect(dashSrc).toMatch(/if \(istDemo \|\| hatQuelle\) return;[\s\S]{0,200}fetch\(/);
+    expect(kvSrc).toMatch(/if \(istDemo\) return;[\s\S]{0,900}excel-import\/preview/);
+    expect(kvSrc).toMatch(/if \(istDemo \|\| liveGesperrt\) return;[\s\S]{0,600}excel-import\/confirm/);
+  });
+
+  it("hält CSS- und JSX-Hygiene ein (0 Literale, 0 Inline-Stile, 0 undefinierte Tokens, 44px Touch)", () => {
+    const css = readFileSync(path.resolve("src/crystal15/abrechnung-modul.css"), "utf8");
+    const definiert = definierteV4UndC15Tokens();
+
+    // 0 Farb-Literale
+    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(css).not.toMatch(/\b(?:rgb|rgba|hsl|hsla)\(/i);
+    // 0 box-shadow-Literale (nur var(...) oder none)
+    for (const m of css.matchAll(/box-shadow\s*:\s*([^;]+);/gi)) {
+      expect(m[1].trim(), `box-shadow literal: ${m[0]}`).toMatch(/^(?:none|var\(--(?:v4|c15)-[a-z0-9-]+\))$/);
+    }
+    // 0 transition: all
+    expect(css).not.toMatch(/transition\s*:[^;]*\ball\b/i);
+    // 0 undefinierte --v4-* / --c15-* Tokens (explizit ohne unerlaubte Alttokens)
+    const verbotenSurface = ["--v4", "surface"].join("-");
+    const verbotenViolet = ["--v4", "violet"].join("-");
+    expect(css).not.toContain(verbotenSurface);
+    expect(css).not.toContain(verbotenViolet);
+    const genutzteTokens = [...css.matchAll(/--(?:v4|c15)-[a-z0-9-]+/g)].map((m) => m[0]);
+    expect(genutzteTokens.length).toBeGreaterThan(20);
+    for (const tok of new Set(genutzteTokens)) {
+      expect(definiert.has(tok), `undefiniertes Token: ${tok}`).toBe(true);
+    }
+    // 44px Touch-Regeln + A11y-Medienabfragen
+    expect(css).toMatch(/@media \(max-width: 560px\), \(pointer: coarse\)[\s\S]*min-height:\s*44px/);
+    expect(css).toMatch(/prefers-reduced-transparency:\s*reduce/);
+    expect(css).toMatch(/prefers-contrast:\s*more/);
+    expect(css).toMatch(/forced-colors:\s*active/);
+
+    // JSX: 0 Inline-Stile, 0 Farb-Literale, 0 freie Systemuhr
+    for (const rel of [
+      "src/komponenten/abrechnung/abrechnung-dashboard.jsx",
+      "src/komponenten/abrechnung/kunden-vertraege-panel.jsx",
+    ]) {
+      const src = readFileSync(path.resolve(rel), "utf8");
+      expect(src, rel).not.toMatch(/\bstyle\s*=\s*\{/);
+      expect(src, rel).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+      expect(src, rel).not.toMatch(/\b(?:rgb|rgba|hsl|hsla)\(/i);
+      expect(src, rel).not.toMatch(/Date\.now\(\)|new Date\(\)/);
+      expect(src, rel).not.toContain(verbotenViolet);
+    }
+  });
+});
