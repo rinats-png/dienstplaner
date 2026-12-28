@@ -422,4 +422,189 @@ describe("WR-04 / W-R21: Ausnahme-Warteschlange (Backoff, Timeout-Sperre, Kapazi
     expect(err).toMatchObject({ ok: false, status: 500, code: "WARTESCHLANGE_BESCHAEDIGT" });
     expect(kaputt.setCalls).toBe(0);
   });
+
+  it("Review-Runde-1 Regressionen: parallele Einzelretry-Sperre, ZAHLUNG_TIMEOUT-Wiederholsperre, defektes Lease, sonstige-Codes & Secret-Redaktion", async () => {
+    /* 1. Inline-Secret-Redaktion (inkl. secret token, Bearer, api_key=/password:) */
+    const secStore = memoryStore();
+    const eing = await ausnahmeEintragen(secStore, {
+      raum: "raum-a",
+      mandantId: "m1",
+      art: "versand",
+      meldung: "Versandfehler mit secret token abcdef und Bearer eyJhbGciOiJIUzI1NiJ9 api_key=sk_test_12345 password:geheim!",
+    }, { jetzt: "2027-04-01T08:00:00.000Z" });
+    expect(eing.ok).toBe(true);
+    expect(eing.eintrag.meldung).not.toContain("abcdef");
+    expect(eing.eintrag.meldung).not.toContain("eyJhbGciOiJIUzI1NiJ9");
+    expect(eing.eintrag.meldung).not.toContain("sk_test_12345");
+    expect(eing.eintrag.meldung).not.toContain("geheim!");
+
+    /* 2. NICHT_WIEDERHOLBARE_CODES greifen auch bei art: "sonstige" (Eintragen, Rückgabe, geworfene Exception) */
+    const codeEing = await ausnahmeEintragen(secStore, {
+      raum: "raum-a",
+      mandantId: "m1",
+      art: "sonstige",
+      fehlerCode: "LASTSCHRIFT_TIMEOUT",
+      meldung: "Unklarer Einzug",
+    }, { jetzt: "2027-04-01T08:00:00.000Z" });
+    expect(codeEing.eintrag).toMatchObject({ status: AUSNAHME_STATUS.KLAERUNG_ERFORDERLICH, wiederholbar: false });
+    const nieFn = vi.fn(async () => ({ ok: true }));
+    expect((await ausnahmeWiederholen(secStore, codeEing.eintrag.id, { sofort: true, wiederholenFn: nieFn })).code).toBe("NICHT_WIEDERHOLBAR");
+    expect(nieFn).not.toHaveBeenCalled();
+
+    const retCodeEing = await ausnahmeEintragen(secStore, {
+      raum: "raum-a",
+      mandantId: "m2",
+      art: "sonstige",
+      fehlerCode: "TEMP",
+    }, { jetzt: "2027-04-01T08:00:00.000Z" });
+    const retErg = await ausnahmeWiederholen(secStore, retCodeEing.eintrag.id, {
+      sofort: true,
+      wiederholenFn: async () => ({ ok: false, code: "ZAHLUNG_UNKLAR", fehler: "Antwort unklar" }),
+    });
+    expect(retErg).toMatchObject({ ok: false, status: 409, code: "KLAERUNG_ERFORDERLICH" });
+    expect(retErg.eintrag.wiederholbar).toBe(false);
+
+    const throwCodeEing = await ausnahmeEintragen(secStore, {
+      raum: "raum-a",
+      mandantId: "m3",
+      art: "sonstige",
+      fehlerCode: "TEMP",
+    }, { jetzt: "2027-04-01T08:00:00.000Z" });
+    const throwErg = await ausnahmeWiederholen(secStore, throwCodeEing.eintrag.id, {
+      sofort: true,
+      wiederholenFn: async () => {
+        const e = /** @type {Error & { code?: string }} */ (new Error("Lastschrift timeout"));
+        e.code = "LASTSCHRIFT_TIMEOUT";
+        throw e;
+      },
+    });
+    expect(throwErg).toMatchObject({ ok: false, status: 409, code: "KLAERUNG_ERFORDERLICH" });
+    expect(throwErg.eintrag.wiederholbar).toBe(false);
+
+    /* 3. Defektes/fehlendes gehaltenSeit -> fail-closed (LAUF_GESPERRT), nur mit uebernahme: true übernehmbar */
+    const defektLeaseStore = memoryStore({
+      [RECHNUNGSLAUF_TEST_KEY]: {
+        version: 1,
+        letzterAbgeschlossenerMonat: "2027-03",
+        laeufe: {
+          "2027-04": {
+            monat: "2027-04",
+            modus: "test",
+            ausfuehrungsId: "rl_defekt",
+            status: "in_arbeit",
+            gestartetAm: "2027-04-01T08:00:00.000Z",
+            lease: { ausfuehrungsId: "rl_defekt", gehaltenSeit: "kein-datum" },
+            kunden: {
+              "raum-a::m1": { raum: "raum-a", mandantId: "m1", status: "offen", versuche: 0 },
+            },
+          },
+        },
+      },
+    });
+    const runSpy = vi.fn(async () => ({ ok: true, rechnungsNr: "RE-1" }));
+    expect(await rechnungslaufAusfuehren(defektLeaseStore, {
+      modus: "test",
+      jetzt: "2027-04-01T12:00:00.000Z",
+      monat: "2027-04",
+      kunden: [{ raum: "raum-a", mandantId: "m1" }],
+      ausfuehrungsId: "rl_neu",
+      rechnungErstellenFn: runSpy,
+    })).toMatchObject({ ok: false, status: 409, code: "LAUF_GESPERRT" });
+    expect(runSpy).not.toHaveBeenCalled();
+
+    expect(await einzelKundeWiederholen(defektLeaseStore, {
+      modus: "test",
+      jetzt: "2027-04-01T12:00:00.000Z",
+      monat: "2027-04",
+      kunde: { raum: "raum-a", mandantId: "m1" },
+      ausfuehrungsId: "rl_einzel",
+      rechnungErstellenFn: runSpy,
+    })).toMatchObject({ ok: false, status: 409, code: "LAUF_GESPERRT" });
+    expect(runSpy).not.toHaveBeenCalled();
+
+    /* Explizite Übernahme funktioniert */
+    expect(await einzelKundeWiederholen(defektLeaseStore, {
+      modus: "test",
+      jetzt: "2027-04-01T12:00:00.000Z",
+      monat: "2027-04",
+      kunde: { raum: "raum-a", mandantId: "m1" },
+      ausfuehrungsId: "rl_einzel",
+      uebernahme: true,
+      rechnungErstellenFn: runSpy,
+    })).toMatchObject({ ok: true, status: "erstellt" });
+
+    /* 4. Paralleler einzelKundeWiederholen-Aufruf wird mit 409 LAUF_GESPERRT abgewiesen */
+    const raceStore = memoryStore();
+    let releaseRace;
+    const raceGate = new Promise((r) => { releaseRace = r; });
+    const raceCalls = [];
+    const raceFn = async () => {
+      raceCalls.push("run");
+      await raceGate;
+      return { ok: true, rechnungsNr: "RE-RACE" };
+    };
+    const r1 = einzelKundeWiederholen(raceStore, {
+      modus: "test",
+      jetzt: "2027-04-01T08:00:00.000Z",
+      monat: "2027-04",
+      kunde: { raum: "raum-a", mandantId: "mRace" },
+      ausfuehrungsId: "rl_race_1",
+      rechnungErstellenFn: raceFn,
+    });
+    /* Warten bis r1 den WAL-Status/Lease gesetzt hat */
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    const r2 = await einzelKundeWiederholen(raceStore, {
+      modus: "test",
+      jetzt: "2027-04-01T08:00:05.000Z",
+      monat: "2027-04",
+      kunde: { raum: "raum-a", mandantId: "mRace" },
+      ausfuehrungsId: "rl_race_2",
+      rechnungErstellenFn: raceFn,
+    });
+    expect(r2).toMatchObject({ ok: false, status: 409, code: "LAUF_GESPERRT" });
+    releaseRace();
+    expect(await r1).toMatchObject({ ok: true, status: "erstellt", rechnungsNr: "RE-RACE" });
+    expect(raceCalls).toHaveLength(1);
+
+    /* 5. Nach ZAHLUNG_TIMEOUT sperren SOWOHL rechnungslaufAusfuehren ALS AUCH einzelKundeWiederholen jede Neuausführung */
+    const toStore = memoryStore();
+    const toSpy = vi.fn(async () => ({ ok: false, code: "ZAHLUNG_TIMEOUT", fehler: "Gateway Timeout" }));
+    await rechnungslaufAusfuehren(toStore, {
+      modus: "test",
+      jetzt: "2027-04-01T08:00:00.000Z",
+      monat: "2027-04",
+      kunden: [{ raum: "raum-a", mandantId: "mTO" }],
+      rechnungErstellenFn: toSpy,
+    });
+    expect(toSpy).toHaveBeenCalledTimes(1);
+    const toStand = (await toStore.get(RECHNUNGSLAUF_TEST_KEY, { type: "json" })).laeufe["2027-04"].kunden["raum-a::mTO"];
+    expect(toStand.wiederholbar).toBe(false);
+
+    const erneutLauf = await rechnungslaufAusfuehren(toStore, {
+      modus: "test",
+      jetzt: "2027-04-01T09:00:00.000Z",
+      monat: "2027-04",
+      kunden: [{ raum: "raum-a", mandantId: "mTO" }],
+      rechnungErstellenFn: toSpy,
+    });
+    expect(erneutLauf.monate[0].eintraege[0]).toMatchObject({
+      status: "fehler",
+      fehlerCode: "ZAHLUNG_TIMEOUT",
+      nichtWiederholbar: true,
+      klaerungErforderlich: true,
+    });
+    expect(toSpy).toHaveBeenCalledTimes(1);
+
+    const erneutEinzel = await einzelKundeWiederholen(toStore, {
+      modus: "test",
+      jetzt: "2027-04-01T09:05:00.000Z",
+      monat: "2027-04",
+      kunde: { raum: "raum-a", mandantId: "mTO" },
+      rechnungErstellenFn: toSpy,
+    });
+    expect(erneutEinzel).toMatchObject({ ok: false, status: 409, code: "NICHT_WIEDERHOLBAR" });
+    expect(toSpy).toHaveBeenCalledTimes(1);
+  });
 });

@@ -24,7 +24,11 @@ import { randomBytes } from "node:crypto";
 import { BETRIEBSZONE, betriebstag } from "../betriebszeit.mjs";
 import { unterRaumsperre } from "../raumsperre.mjs";
 import { auditDetailsBereinigen } from "../zahlungsadapter.mjs";
-import { ausnahmeEintragen } from "./ausnahme-warteschlange.mjs";
+import {
+  ausnahmeEintragen,
+  istNichtWiederholbarerCode,
+  textFuerAblageBereinigen,
+} from "./ausnahme-warteschlange.mjs";
 
 /** Harte Produktivsperre für den automatischen Rechnungslauf (darf nicht eigenmächtig geöffnet werden). */
 export const AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN = false;
@@ -54,7 +58,9 @@ export const RECHNUNGSLAUF_STATUS = Object.freeze({
 const MONAT_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const KENNUNG_RE = /^[A-Za-z0-9_.:-]{1,120}$/;
 const ABGESCHLOSSEN_KUNDEN_STATUS = new Set([RECHNUNGSLAUF_STATUS.ERSTELLT, RECHNUNGSLAUF_STATUS.UEBERSPRUNGEN]);
-const NICHT_WIEDERHOLBARE_CODES = new Set(["ZAHLUNG_TIMEOUT", "ZAHLUNGS_TIMEOUT", "ZAHLUNG_UNKLAR", "LASTSCHRIFT_TIMEOUT"]);
+const istKundeNichtWiederholbar = (stand) => (
+  !!stand && (stand.wiederholbar === false || istNichtWiederholbarerCode(stand.fehlerCode))
+);
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const neueAusfuehrungsId = () => `rl_${randomBytes(8).toString("hex")}`;
@@ -69,10 +75,7 @@ function zeitpunktMs(jetzt) {
   return ms;
 }
 
-function sauberText(wert, max = 300) {
-  if (wert === null || wert === undefined) return "";
-  return String(auditDetailsBereinigen(String(wert))).slice(0, max);
-}
+const sauberText = textFuerAblageBereinigen;
 
 function monatZuIndex(monat) {
   return Number(monat.slice(0, 4)) * 12 + (Number(monat.slice(5, 7)) - 1);
@@ -248,12 +251,20 @@ function leaseAktiv(lauf, eigeneId, jetztMs, ttlMs, uebernahme) {
   if (uebernahme || !lauf || !lauf.lease || !lauf.lease.ausfuehrungsId) return false;
   if (lauf.lease.ausfuehrungsId === eigeneId) return false;
   const seitMs = Date.parse(lauf.lease.gehaltenSeit || "");
-  if (!Number.isFinite(seitMs)) return false;
+  if (!Number.isFinite(seitMs)) return true; // fail-closed bei fehlendem/defektem Lease-Zeitstempel
   return jetztMs - seitMs < ttlMs;
 }
 
+function kundeAktivGesperrt(stand, lauf, jetztMs, ttlMs, uebernahme) {
+  if (uebernahme || !stand || stand.status !== RECHNUNGSLAUF_STATUS.IN_ARBEIT) return false;
+  const refZeit = stand.aktualisiertAm || (lauf && lauf.lease && lauf.lease.gehaltenSeit) || "";
+  const refMs = Date.parse(refZeit);
+  if (!Number.isFinite(refMs)) return true; // fail-closed bei fehlendem/defektem Zeitstempel
+  return jetztMs - refMs < ttlMs;
+}
+
 async function fehlerInWarteschlange(store, ausnahmeFn, { raum, mandantId, monat, ausfuehrungsId, code, fehler, wiederholbar, jetzt }) {
-  const istTimeout = NICHT_WIEDERHOLBARE_CODES.has(String(code || "").toUpperCase());
+  const istTimeout = istNichtWiederholbarerCode(code);
   const art = istTimeout ? "zahlungs_timeout" : "rechnungslauf";
   const daten = {
     raum,
@@ -380,7 +391,7 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
             mandantId: k.mandantId,
             status: v && v.ok === false ? RECHNUNGSLAUF_STATUS.FEHLER : RECHNUNGSLAUF_STATUS.OFFEN,
             vorschau: true,
-            ergebnis: v ? auditDetailsBereinigen(v) : null,
+            ergebnis: v ? (typeof v === "string" ? sauberText(v) : auditDetailsBereinigen(v)) : null,
           });
         } else {
           eintraege.push({ raum: k.raum, mandantId: k.mandantId, status: RECHNUNGSLAUF_STATUS.OFFEN, vorschau: true });
@@ -497,12 +508,18 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
           if (ABGESCHLOSSEN_KUNDEN_STATUS.has(stand.status)) {
             return { ok: true, skip: true, stand: { ...stand } };
           }
+          if (istKundeNichtWiederholbar(stand)) {
+            return { ok: true, skip: true, nichtWiederholbar: true, stand: { ...stand } };
+          }
           const wiederaufnahme = stand.status === RECHNUNGSLAUF_STATUS.IN_ARBEIT;
           const kundenAusfId = wiederaufnahme && stand.ausfuehrungsId ? stand.ausfuehrungsId : ausfuehrungsId;
           stand.status = RECHNUNGSLAUF_STATUS.IN_ARBEIT;
           stand.ausfuehrungsId = kundenAusfId;
           stand.versuche = (Number.isInteger(stand.versuche) ? stand.versuche : 0) + 1;
           stand.aktualisiertAm = jetztIso;
+          if (lauf.lease && lauf.lease.ausfuehrungsId === ausfuehrungsId) {
+            lauf.lease.gehaltenSeit = jetztIso;
+          }
           await store.setJSON(stateKey, doc);
           return { ok: true, skip: false, wiederaufnahme, kundenAusfId };
         });
@@ -511,6 +528,18 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
           return { ok: false, status: 500, code: checkpointVor.code, monat, monate: monatsErgebnisse };
         }
         if (checkpointVor.skip) {
+          if (checkpointVor.nichtWiederholbar) {
+            fehler += 1;
+            eintraege.push({
+              raum: k.raum,
+              mandantId: k.mandantId,
+              status: RECHNUNGSLAUF_STATUS.FEHLER,
+              fehlerCode: checkpointVor.stand.fehlerCode || "NICHT_WIEDERHOLBAR",
+              nichtWiederholbar: true,
+              klaerungErforderlich: true,
+            });
+            continue;
+          }
           if (checkpointVor.stand.status === RECHNUNGSLAUF_STATUS.ERSTELLT) erstellt += 1;
           else uebersprungen += 1;
           eintraege.push({ raum: k.raum, mandantId: k.mandantId, status: checkpointVor.stand.status, uebersprungenBereitsErledigt: true });
@@ -536,19 +565,21 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
               rechnungsNr: typeof rohErg.rechnungsNr === "string" ? sauberText(rohErg.rechnungsNr, 80) : null,
             };
           } else {
+            const errCode = sauberText((rohErg && rohErg.code) || "RECHNUNGSLAUF_FEHLER", 80);
             ergebnis = {
               ok: false,
-              code: sauberText((rohErg && rohErg.code) || "RECHNUNGSLAUF_FEHLER", 80),
+              code: errCode,
               fehler: sauberText((rohErg && (rohErg.fehler || rohErg.meldung)) || "Rechnungserzeugung fehlgeschlagen.", 400),
-              wiederholbar: rohErg && rohErg.wiederholbar === false ? false : true,
+              wiederholbar: !(rohErg && rohErg.wiederholbar === false) && !istNichtWiederholbarerCode(errCode),
             };
           }
         } catch (e) {
+          const errCode = sauberText((e && e.code) || "EXCEPTION", 80);
           ergebnis = {
             ok: false,
-            code: sauberText((e && e.code) || "EXCEPTION", 80),
+            code: errCode,
             fehler: sauberText(e && e.message ? e.message : String(e), 400),
-            wiederholbar: true,
+            wiederholbar: !istNichtWiederholbarerCode(errCode),
           };
         }
 
@@ -563,10 +594,12 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
             stand.rechnungsNr = ergebnis.rechnungsNr;
             stand.fehlerCode = null;
             stand.fehler = null;
+            stand.wiederholbar = true;
           } else {
             stand.status = RECHNUNGSLAUF_STATUS.FEHLER;
             stand.fehlerCode = ergebnis.code;
             stand.fehler = ergebnis.fehler;
+            stand.wiederholbar = ergebnis.wiederholbar !== false && !istNichtWiederholbarerCode(ergebnis.code);
           }
           await store.setJSON(stateKey, doc);
         });
@@ -671,6 +704,8 @@ export function laufVorschau(store, optionen = {}) {
  *   ausnahmeFn?: (daten: any) => Promise<any>|any,
  *   jetzt?: Date|string|number,
  *   ausfuehrungsId?: string,
+ *   leaseTtlMs?: number,
+ *   uebernahme?: boolean,
  * }} optionen
  */
 export async function einzelKundeWiederholen(store, optionen) {
@@ -706,6 +741,10 @@ export async function einzelKundeWiederholen(store, optionen) {
   const stateKey = zustandKeyFuerModus(modus);
   const key = kundenKey(kunde.raum, kunde.mandantId);
   const monat = optionen.monat;
+  const leaseTtlMs = Number.isInteger(optionen.leaseTtlMs) && optionen.leaseTtlMs >= 0
+    ? optionen.leaseTtlMs
+    : RECHNUNGSLAUF_LEASE_TTL_MS;
+  const uebernahme = optionen.uebernahme === true;
   const ausfuehrungsId = typeof optionen.ausfuehrungsId === "string" && KENNUNG_RE.test(optionen.ausfuehrungsId)
     ? optionen.ausfuehrungsId
     : neueAusfuehrungsId();
@@ -726,6 +765,9 @@ export async function einzelKundeWiederholen(store, optionen) {
           lease: null,
           kunden: {},
         };
+    if (leaseAktiv(lauf, ausfuehrungsId, jetztMs, leaseTtlMs, uebernahme)) {
+      return { ok: false, status: 409, code: "LAUF_GESPERRT", fehler: `Rechnungslauf ${monat} wird bereits ausgeführt.` };
+    }
     const stand = lauf.kunden[key] || {
       raum: kunde.raum,
       mandantId: kunde.mandantId,
@@ -734,17 +776,38 @@ export async function einzelKundeWiederholen(store, optionen) {
       rechnungsNr: null,
       fehlerCode: null,
       fehler: null,
+      wiederholbar: true,
       versuche: 0,
       aktualisiertAm: jetztIso,
     };
     if (ABGESCHLOSSEN_KUNDEN_STATUS.has(stand.status)) {
       return { ok: true, idempotent: true, status: stand.status, rechnungsNr: stand.rechnungsNr || null };
     }
+    if (istKundeNichtWiederholbar(stand)) {
+      return {
+        ok: false,
+        status: 409,
+        code: "NICHT_WIEDERHOLBAR",
+        fehler: "Unklare Zahlung / Timeout darf nicht automatisch wiederholt werden.",
+        monat,
+        raum: kunde.raum,
+        mandantId: kunde.mandantId,
+      };
+    }
+    if (kundeAktivGesperrt(stand, lauf, jetztMs, leaseTtlMs, uebernahme)) {
+      return {
+        ok: false,
+        status: 409,
+        code: "LAUF_GESPERRT",
+        fehler: `Kunde ${kunde.mandantId} wird für ${monat} bereits verarbeitet.`,
+      };
+    }
     const wiederaufnahme = stand.status === RECHNUNGSLAUF_STATUS.IN_ARBEIT;
     stand.status = RECHNUNGSLAUF_STATUS.IN_ARBEIT;
     stand.ausfuehrungsId = wiederaufnahme && stand.ausfuehrungsId ? stand.ausfuehrungsId : ausfuehrungsId;
     stand.versuche = (Number.isInteger(stand.versuche) ? stand.versuche : 0) + 1;
     stand.aktualisiertAm = jetztIso;
+    lauf.lease = { ausfuehrungsId, gehaltenSeit: jetztIso };
     lauf.kunden[key] = stand;
     doc.laeufe[monat] = lauf;
     await store.setJSON(stateKey, doc);
@@ -773,47 +836,57 @@ export async function einzelKundeWiederholen(store, optionen) {
         rechnungsNr: typeof rohErg.rechnungsNr === "string" ? sauberText(rohErg.rechnungsNr, 80) : null,
       };
     } else {
+      const errCode = sauberText((rohErg && rohErg.code) || "RECHNUNGSLAUF_FEHLER", 80);
       ergebnis = {
         ok: false,
-        code: sauberText((rohErg && rohErg.code) || "RECHNUNGSLAUF_FEHLER", 80),
+        code: errCode,
         fehler: sauberText((rohErg && (rohErg.fehler || rohErg.meldung)) || "Wiederholung fehlgeschlagen.", 400),
-        wiederholbar: rohErg && rohErg.wiederholbar === false ? false : true,
+        wiederholbar: !(rohErg && rohErg.wiederholbar === false) && !istNichtWiederholbarerCode(errCode),
       };
     }
   } catch (e) {
+    const errCode = sauberText((e && e.code) || "EXCEPTION", 80);
     ergebnis = {
       ok: false,
-      code: sauberText((e && e.code) || "EXCEPTION", 80),
+      code: errCode,
       fehler: sauberText(e && e.message ? e.message : String(e), 400),
-      wiederholbar: true,
+      wiederholbar: !istNichtWiederholbarerCode(errCode),
     };
-  }
-
-  await unterRaumsperre(RECHNUNGSLAUF_SPERRE, async () => {
-    const aktPr = zustandPruefen(await store.get(stateKey, { type: "json" }));
-    if (!aktPr.ok) return;
-    const doc = aktPr.doc;
-    const lauf = doc.laeufe[monat];
-    const stand = lauf.kunden[key];
-    stand.aktualisiertAm = jetztIso;
-    if (ergebnis.ok) {
-      stand.status = ergebnis.status;
-      stand.rechnungsNr = ergebnis.rechnungsNr;
-      stand.fehlerCode = null;
-      stand.fehler = null;
-      if (laufIstAbgeschlossen(lauf)) {
-        lauf.status = "abgeschlossen";
-        lauf.abgeschlossenAm = jetztIso;
-        letzterMonatFortschreiben(doc, monat);
+  } finally {
+    await unterRaumsperre(RECHNUNGSLAUF_SPERRE, async () => {
+      const aktPr = zustandPruefen(await store.get(stateKey, { type: "json" }));
+      if (!aktPr.ok) return;
+      const doc = aktPr.doc;
+      const lauf = doc.laeufe[monat];
+      if (!lauf) return;
+      if (lauf.lease && lauf.lease.ausfuehrungsId === ausfuehrungsId) {
+        lauf.lease = null;
       }
-    } else {
-      stand.status = RECHNUNGSLAUF_STATUS.FEHLER;
-      stand.fehlerCode = ergebnis.code;
-      stand.fehler = ergebnis.fehler;
-      lauf.status = "teilweise_fehlerhaft";
-    }
-    await store.setJSON(stateKey, doc);
-  });
+      if (ergebnis) {
+        const stand = lauf.kunden[key];
+        stand.aktualisiertAm = jetztIso;
+        if (ergebnis.ok) {
+          stand.status = ergebnis.status;
+          stand.rechnungsNr = ergebnis.rechnungsNr;
+          stand.fehlerCode = null;
+          stand.fehler = null;
+          stand.wiederholbar = true;
+          if (laufIstAbgeschlossen(lauf)) {
+            lauf.status = "abgeschlossen";
+            lauf.abgeschlossenAm = jetztIso;
+            letzterMonatFortschreiben(doc, monat);
+          }
+        } else {
+          stand.status = RECHNUNGSLAUF_STATUS.FEHLER;
+          stand.fehlerCode = ergebnis.code;
+          stand.fehler = ergebnis.fehler;
+          stand.wiederholbar = ergebnis.wiederholbar !== false && !istNichtWiederholbarerCode(ergebnis.code);
+          lauf.status = "teilweise_fehlerhaft";
+        }
+      }
+      await store.setJSON(stateKey, doc);
+    });
+  }
 
   if (!ergebnis.ok) {
     await fehlerInWarteschlange(store, optionen.ausnahmeFn, {

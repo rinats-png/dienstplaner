@@ -46,6 +46,14 @@ export const NICHT_WIEDERHOLBARE_ARTEN = Object.freeze(
   new Set(["zahlungs_timeout", "zahlung_unklar"]),
 );
 
+export const NICHT_WIEDERHOLBARE_CODES = Object.freeze(
+  new Set(["ZAHLUNG_TIMEOUT", "ZAHLUNGS_TIMEOUT", "ZAHLUNG_UNKLAR", "LASTSCHRIFT_TIMEOUT"]),
+);
+
+export const istNichtWiederholbarerCode = (code) => (
+  NICHT_WIEDERHOLBARE_CODES.has(String(code || "").trim().toUpperCase())
+);
+
 export const AUSNAHME_STATUS = Object.freeze({
   OFFEN: "offen",
   IN_ARBEIT: "in_arbeit",
@@ -72,11 +80,24 @@ function zeitpunktMs(jetzt) {
   return ms;
 }
 
-function sauberText(wert, max = 300) {
+/**
+ * Bereinigt Freitext für Persistenz und Protokolle: maskiert IBANs und entfernt
+ * inline übergebene Zugangsdaten (`Bearer ...`, `secret token ...`, `key=val`).
+ * @param {unknown} wert
+ * @param {number} [max]
+ * @returns {string}
+ */
+export function textFuerAblageBereinigen(wert, max = 300) {
   if (wert === null || wert === undefined) return "";
-  const bereinigt = auditDetailsBereinigen(String(wert));
-  return String(bereinigt).slice(0, max);
+  let text = String(auditDetailsBereinigen(String(wert)));
+  text = text
+    .replace(/\b(Bearer\s+)\S+/gi, "$1[ENTFERNT]")
+    .replace(/\b(secret\s+token\s+)\S+/gi, "$1[ENTFERNT]")
+    .replace(/\b((?:api[_-]?key|secret|token|password|passwort)\s*[:=]\s*)\S+/gi, "$1[ENTFERNT]");
+  return text.slice(0, max);
 }
+
+const sauberText = textFuerAblageBereinigen;
 
 function kennungPruefen(wert, name) {
   const s = typeof wert === "string" ? wert.trim() : "";
@@ -184,10 +205,12 @@ export async function ausnahmeEintragen(store, eingabe, optionen = {}) {
     ? eingabe.maxVersuche
     : AUSNAHME_STANDARD_MAX_VERSUCHE;
 
+  const fehlerCodeRoh = sauberText(eingabe.fehlerCode || (NICHT_WIEDERHOLBARE_ARTEN.has(eingabe.art) ? eingabe.art.toUpperCase() : "FEHLER"), 80);
+  const codeGesperrt = istNichtWiederholbarerCode(fehlerCodeRoh);
   const artGesperrt = NICHT_WIEDERHOLBARE_ARTEN.has(eingabe.art);
-  const wiederholbar = !artGesperrt && eingabe.wiederholbar !== false;
+  const wiederholbar = !artGesperrt && !codeGesperrt && eingabe.wiederholbar !== false;
   const status = wiederholbar ? AUSNAHME_STATUS.OFFEN : AUSNAHME_STATUS.KLAERUNG_ERFORDERLICH;
-  const fehlerCode = sauberText(eingabe.fehlerCode || (artGesperrt ? eingabe.art.toUpperCase() : "FEHLER"), 80);
+  const fehlerCode = fehlerCodeRoh;
   const meldung = sauberText(eingabe.meldung || "Unbekannter Fehler in der Abrechnung.", 500);
   const details = eingabe.details !== undefined ? auditDetailsBereinigen(eingabe.details) : null;
   const dedupKey = typeof eingabe.dedupKey === "string" && eingabe.dedupKey.trim()
@@ -403,7 +426,7 @@ export async function ausnahmeWiederholen(store, id, optionen = {}) {
     if (eintrag.status === AUSNAHME_STATUS.ERLEDIGT) {
       return { ok: false, status: 409, code: "BEREITS_ERLEDIGT", eintrag: bereinigteKopie(eintrag) };
     }
-    if (eintrag.wiederholbar === false || NICHT_WIEDERHOLBARE_ARTEN.has(eintrag.art)) {
+    if (eintrag.wiederholbar === false || NICHT_WIEDERHOLBARE_ARTEN.has(eintrag.art) || istNichtWiederholbarerCode(eintrag.fehlerCode)) {
       eintrag.wiederholbar = false;
       eintrag.status = AUSNAHME_STATUS.KLAERUNG_ERFORDERLICH;
       eintrag.naechsterVersuchAm = null;
@@ -458,19 +481,21 @@ export async function ausnahmeWiederholen(store, id, optionen = {}) {
   let ausfuehrung;
   try {
     const erg = await optionen.wiederholenFn(bereinigteKopie(reservierung.eintrag));
+    const retCode = sauberText((erg && erg.code) || reservierung.eintrag.fehlerCode || "FEHLER", 80);
     ausfuehrung = erg && erg.ok === true
       ? { ok: true }
       : {
           ok: false,
-          wiederholbar: erg && erg.wiederholbar === false ? false : true,
-          fehlerCode: sauberText((erg && erg.code) || reservierung.eintrag.fehlerCode || "FEHLER", 80),
+          wiederholbar: !(erg && erg.wiederholbar === false) && !istNichtWiederholbarerCode(retCode),
+          fehlerCode: retCode,
           meldung: sauberText((erg && (erg.fehler || erg.meldung)) || "Wiederholung fehlgeschlagen.", 500),
         };
   } catch (e) {
+    const errCode = sauberText((e && e.code) || "EXCEPTION", 80);
     ausfuehrung = {
       ok: false,
-      wiederholbar: true,
-      fehlerCode: sauberText((e && e.code) || "EXCEPTION", 80),
+      wiederholbar: !istNichtWiederholbarerCode(errCode),
+      fehlerCode: errCode,
       meldung: sauberText(e && e.message ? e.message : String(e), 500),
     };
   }
