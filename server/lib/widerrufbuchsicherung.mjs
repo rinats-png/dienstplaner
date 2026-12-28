@@ -47,6 +47,8 @@ import path from "node:path";
 import { BUCH_DATEI, buchLesen } from "./widerrufbuch.mjs";
 import { KONTOBUCH_DATEI, kontobuchVereinen, kontobuchLesen, zustandRuecksprungSetzen } from "./kontowiderrufbuch.mjs";
 import { LOESCHBUCH_DATEI, loeschbuchVereinen, loeschbuchFehlend, loeschbuchLesen } from "./loeschbuch.mjs";
+import { WR4_VORGANGSBUCH } from "./betreiber-wiederherstellung.mjs";
+import { VERLUSTBUCH_DATEI } from "./verlustbuch.mjs";
 import { ENTWICKLUNGSUMGEBUNGEN } from "./umgebung.mjs";
 import { ART_JOB, ART_PROBE, NICHT_BEGLAUBIGT, statusLesen, kopienPruefen } from "./sicherungsstatus.mjs";
 
@@ -57,8 +59,29 @@ export const NACHLAUF_MINUTEN = 90;
 /** Name der Umgebungsvariable mit dem Pfad der Statusdatei im Container. */
 export const STATUS_VARIABLE = "CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS";
 
-/** Die Bücher: Art → Dateiname. */
+/** Die siegel-/ankergebundenen JSON-Bücher: Art → Dateiname. */
 export const BUECHER = Object.freeze({ codes: BUCH_DATEI, konten: KONTOBUCH_DATEI, loeschungen: LOESCHBUCH_DATEI });
+/** Zusätzliche Append-Only-Protokolle (JSONL) unter CENTRIC_ZUSTAND (separat von `BUECHER`, ohne Anker-/ID-Schema). */
+export const ZUSATZ_BUECHER = Object.freeze({ wr4: WR4_VORGANGSBUCH, verlust: VERLUSTBUCH_DATEI });
+
+/**
+ * Prüft ein Append-Only-Protokoll (JSONL) auf fehlende/gekürzte/veränderte Zeilen gegenüber dem gesicherten Stand.
+ * @param {Buffer|string|null|undefined} aktuellRoh
+ * @param {Buffer|string|null|undefined} vorherRoh
+ * @returns {number} 0 = unversehrt (gleich oder rein fortgeschrieben), >0 = Rücksprung/Veränderung
+ */
+export function appendOnlyFehlend(aktuellRoh, vorherRoh) {
+  if (vorherRoh === null || vorherRoh === undefined) return 0;
+  const vor = Buffer.isBuffer(vorherRoh) ? vorherRoh : Buffer.from(String(vorherRoh));
+  if (vor.length === 0) return 0;
+  const zeilen = (buf) => buf.toString("utf8").split("\n").filter((z) => z.trim().length > 0).length;
+  const vorZeilen = Math.max(1, zeilen(vor));
+  if (aktuellRoh === null || aktuellRoh === undefined) return vorZeilen;
+  const akt = Buffer.isBuffer(aktuellRoh) ? aktuellRoh : Buffer.from(String(aktuellRoh));
+  if (akt.length < vor.length) return Math.max(1, vorZeilen - zeilen(akt));
+  if (!akt.subarray(0, vor.length).equals(vor)) return vorZeilen;
+  return 0;
+}
 
 const istMap = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const CODES_ABSCHNITTE = ["eintraege", "verwalter", "betriebe", "regime"];
@@ -220,7 +243,7 @@ export async function widerrufbuchSicherungPruefen({ jetzt = Date.now() } = {}) 
   try {
     const { zustandsVerzeichnis } = await import("./schluesselepoche.mjs");
     const verz = zustandsVerzeichnis();
-    for (const n of Object.values(BUECHER)) {
+    for (const n of [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER)]) {
       try {
         const m = (await stat(path.join(verz, n))).mtimeMs;
         if (buchGeaendertMs === null || m > buchGeaendertMs) buchGeaendertMs = m;

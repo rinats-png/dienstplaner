@@ -47,11 +47,24 @@ function copyQuellen(dockerfile) {
 describe("Dockerfile COPY gegen .dockerignore", () => {
   const ignore = readFileSync(".dockerignore", "utf8");
   const quellen = copyQuellen(readFileSync("Dockerfile", "utf8"));
+  const torQuellen = copyQuellen(readFileSync("tor/Dockerfile", "utf8"));
 
-  it("findet COPY-Quellen", () => {
+  it("findet COPY-Quellen inkl. WR-4-CLI und verdeckte-eingabe in Dockerfile und tor/Dockerfile", () => {
     expect(quellen).toContain("werkzeug/betreiber-2fa-zuruecksetzen.mjs");
+    expect(quellen).toContain("werkzeug/betreiber-wr4.mjs");
+    expect(quellen).toContain("werkzeug/verdeckte-eingabe.mjs");
+    expect(torQuellen).toContain("werkzeug/betreiber-wr4.mjs");
+    expect(torQuellen).toContain("werkzeug/verdeckte-eingabe.mjs");
     expect(quellen.length).toBeGreaterThan(8);
   });
+
+  for (const q of torQuellen.filter((x) => x !== ".")) {
+    it(`tor/Dockerfile: ${q} ist im Bau-Kontext`, () => {
+      const pfad = q.replace(/^\.\//, "").replace(/\/+$/, "");
+      expect(existsSync(pfad), `${pfad} fehlt im Repository`).toBe(true);
+      expect(ausgeschlossen(pfad, ignore), `${pfad} steht durch .dockerignore nicht im Bau-Kontext`).toBe(false);
+    });
+  }
 
   for (const q of quellen.filter((x) => x !== ".")) {
     it(`${q} ist im Bau-Kontext`, () => {

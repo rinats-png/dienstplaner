@@ -597,5 +597,13 @@ describe("E7-W Zählung der Leitungen (leitungenAusserTraeger)", () => {
     /* l1 (einmal, zwei Codes) und „weg" (Person entfernt, Coderolle Leitung); p1 ist im Bestand Planer. */
     expect(leitungscodesAusserTraeger(konten, b, t, ms)).toBe(2);
     expect(leitungscodesAusserTraeger({}, b, t, ms)).toBe(0);
+    /* BUG-6c: reines Datum JJJJ-MM-TT gilt bis Tagesende (23:59:59.999Z), ungültiges Datum fail-closed abgelaufen. */
+    const datumKonten = {
+      heute: c("d1", { laeuftAb: "2026-11-10" }),
+      kaputt: c("d2", { laeuftAb: "kein-datum" }),
+    };
+    expect(leitungscodesAusserTraeger(datumKonten, b, t, Date.UTC(2026, 10, 10, 12, 0, 0))).toBe(1);
+    expect(leitungscodesAusserTraeger(datumKonten, b, t, Date.UTC(2026, 10, 10, 23, 59, 59, 999))).toBe(1);
+    expect(leitungscodesAusserTraeger(datumKonten, b, t, Date.UTC(2026, 10, 11, 0, 0, 0))).toBe(0);
   });
 });

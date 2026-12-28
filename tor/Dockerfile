@@ -54,6 +54,7 @@ COPY werkzeug/betreiber-2fa-zuruecksetzen.mjs werkzeug/betreiber-faktor-vorlauf.
 COPY werkzeug/verlustfaelle-pruefen.mjs werkzeug/registrierung-bereit.mjs ./werkzeug/
 COPY werkzeug/ersteinrichtungscode-neu.mjs werkzeug/alarm-probe.mjs werkzeug/sicherung-status-projektion.mjs ./werkzeug/
 COPY werkzeug/regelregister-anker.mjs ./werkzeug/
+COPY werkzeug/betreiber-wr4.mjs werkzeug/verdeckte-eingabe.mjs ./werkzeug/
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
       /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-v* \

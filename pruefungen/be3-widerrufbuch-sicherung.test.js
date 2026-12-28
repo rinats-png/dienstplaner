@@ -914,6 +914,56 @@ describe.skipIf(!BASH)("BE-3: eigener Sicherungsjob (Stub-restic, lokales Reposi
       if (vorher.S === undefined) delete process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS; else process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS = vorher.S;
     }
   }, LIMIT);
+
+  it("BUG-5: Append-Only-Zusatzbücher (WR-4 & Verlustbuch) werden gesichert und bei Kürzung/Änderung/Löschung als Rücksprung (Code 3) erkannt", async () => {
+    const wr4Pfad = path.join(ZUSTAND, "betreiber-wiederherstellungen.jsonl");
+    const verlustPfad = path.join(ZUSTAND, "verlust-eingeloest.jsonl");
+    const wr4Z1 = '{"v":1,"nr":1,"ereignis":"vp-hinterlegt"}\n';
+    const wr4Z2 = '{"v":1,"nr":2,"ereignis":"fall-eroeffnet"}\n';
+    const verlustZ1 = '{"v":1,"fall":"F-1","traeger":"t1","ersetzt":"h1"}\n';
+    try {
+      await writeFile(wr4Pfad, wr4Z1);
+      await writeFile(verlustPfad, verlustZ1);
+      let j = job();
+      expect(j.code, j.aus).toBe(0);
+      expect(await readFile(path.join(STATUSV, "widerrufbuch", "stufe", "betreiber-wiederherstellungen.jsonl"), "utf8")).toBe(wr4Z1);
+      expect(await readFile(path.join(STATUSV, "widerrufbuch", "stufe", "verlust-eingeloest.jsonl"), "utf8")).toBe(verlustZ1);
+
+      /* Append-only Fortschreibung bleibt erlaubt */
+      await writeFile(wr4Pfad, `${wr4Z1}${wr4Z2}`);
+      j = job();
+      expect(j.code, j.aus).toBe(0);
+      expect(probe().code).toBe(0);
+
+      /* Kürzung -> Job UND Probe melden Code 3 (ruecksprung), kein neuer Snapshot */
+      const vorher = await snapshots();
+      await writeFile(wr4Pfad, wr4Z1);
+      j = job();
+      expect(j.code, j.aus).toBe(3);
+      expect(await statusLesen()).toMatchObject({ ergebnis: "ruecksprung" });
+      expect(await snapshots()).toEqual(vorher);
+      expect(probe().code).toBe(3);
+
+      /* Präfix-Veränderung bei gleicher Länge -> Job UND Probe melden Code 3 */
+      await writeFile(wr4Pfad, `${wr4Z1.replace("nr\":1", "nr\":9")}${wr4Z2}`);
+      j = job();
+      expect(j.code, j.aus).toBe(3);
+      expect(await snapshots()).toEqual(vorher);
+      expect(probe().code).toBe(3);
+
+      /* Löschung -> Job UND Probe melden Code 3 */
+      await writeFile(wr4Pfad, `${wr4Z1}${wr4Z2}`);
+      await rm(verlustPfad);
+      j = job();
+      expect(j.code, j.aus).toBe(3);
+      expect(await snapshots()).toEqual(vorher);
+      expect(probe().code).toBe(3);
+    } finally {
+      await writeFile(wr4Pfad, `${wr4Z1}${wr4Z2}`);
+      await writeFile(verlustPfad, verlustZ1);
+      vergessen();
+    }
+  }, LIMIT);
 });
 
 describe("BE-3: Vereinigung verweigert, was nicht sicher ist — nichts angefasst", () => {

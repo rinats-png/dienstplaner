@@ -101,8 +101,10 @@ describe("P31-W16 WR-4 Offline-CLI (werkzeug/betreiber-wr4.mjs)", () => {
       const r = runCli(flag, { env: { CENTRIC_DATEN: "", CENTRIC_PFEFFER: "", CENTRIC_BETREIBER_WR4_FREIGABE: "" } });
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toContain("vertrauensperson-setzen");
+      expect(r.stdout).toContain("vertrauensperson-widerrufen");
       expect(r.stdout).toContain("fall-eroeffnen");
       expect(r.stdout).toContain("fall-freigeben");
+      expect(r.stdout).toContain("fall-zurueckziehen");
       expect(r.stdout).toContain("status");
       expect(r.stdout).not.toContain(PFEFFER_SYNTH);
     }
@@ -199,6 +201,18 @@ describe("P31-W16 WR-4 Offline-CLI (werkzeug/betreiber-wr4.mjs)", () => {
       expect(r.stderr).not.toContain(vpZ);
       expect(r.stderr).not.toContain(vpF);
     }
+
+    /* Groß-/Kleinschreibung bei Selbstbenennung */
+    const rSelfCase = runCli([
+      "vertrauensperson-setzen",
+      "--person", "Op-Self",
+      "--zugang", vpZ,
+      "--faktor", vpF,
+      "--verfahren", "persoenlich",
+      "--hinterlegt-von", "op-self",
+    ]);
+    expect(rSelfCase.status).toBe(1);
+    expect(rSelfCase.stderr).toContain("Vier-Augen");
 
     /* Selbstbenennung */
     const rSelf = runCli([
@@ -511,5 +525,131 @@ describe("P31-W16 WR-4 Offline-CLI (werkzeug/betreiber-wr4.mjs)", () => {
     const stTamper = runCli(["status"]);
     expect(stTamper.status).toBe(1);
     expect(stTamper.stderr).toContain("verändert");
+  });
+
+  it("gleicht --dry-run und status gegen das Vorgangsbuch ab, prüft Betreiberkollision ohne --traeger-* und bietet Widerruf/Rückzug offline", async () => {
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const C = await import("../server/lib/codes.mjs");
+    const K = await import("../server/lib/konten.mjs");
+    const Z = await import("../server/lib/betreiber-zweifaktor.mjs");
+
+    await mkdir(datenDir, { recursive: true, mode: 0o700 });
+    const store = getStore({ name: "centric", consistency: "strong" });
+    const betrCode = synth("W16", "BETR", "KOLL", "0001");
+    const schluessel = C.ablageSchluessel(betrCode);
+    await K.kontoSchreiben(store, schluessel, {
+      name: "Betreiber Kollision",
+      bestand: "raum-w16-koll",
+      rolle: "betreiber",
+      person: "Op-Koll",
+      betrieb: 0,
+      mandantId: null,
+      angelegt: "2026-12-25T10:00:00.000Z",
+    });
+
+    /* Kollision mit bestehendem Betreiberkonto auch OHNE --traeger-* Flags (case-insensitive Person, Zugang, Faktor-ID) */
+    const rKollPerson = runCli([
+      "vertrauensperson-setzen",
+      "--dry-run",
+      "--stdin",
+      "--person", "op-koll",
+      "--verfahren", "persoenlich",
+      "--hinterlegt-von", "admin-koll",
+    ], { input: `${synth("vp", "z", "kp")}\n${synth("vp", "f", "kp")}\n` });
+    expect(rKollPerson.status).toBe(1);
+    expect(rKollPerson.stderr).toContain("Betreiberkonto");
+
+    const rKollZugang = runCli([
+      "vertrauensperson-setzen",
+      "--dry-run",
+      "--stdin",
+      "--person", "vp-koll-anders",
+      "--verfahren", "persoenlich",
+      "--hinterlegt-von", "admin-koll",
+    ], { input: `${betrCode}\n${synth("vp", "f", "kz")}\n` });
+    expect(rKollZugang.status).toBe(1);
+    expect(rKollZugang.stderr).toContain("Betreiberkonto");
+
+    const rKollFaktor = runCli([
+      "vertrauensperson-setzen",
+      "--dry-run",
+      "--stdin",
+      "--person", "vp-koll-anders",
+      "--verfahren", "persoenlich",
+      "--hinterlegt-von", "admin-koll",
+    ], { input: `${synth("vp", "z", "kf")}\n${Z.betreiberZweifaktorId(schluessel)}\n` });
+    expect(rKollFaktor.status).toBe(1);
+    expect(rKollFaktor.stderr).toContain("Betreiberkonto");
+
+    /* Reguläre VP anlegen + Fall eröffnen */
+    const vpZ = synth("vp", "rev", "z");
+    const vpF = synth("vp", "rev", "f");
+    const setVp = runCli([
+      "vertrauensperson-setzen",
+      "--stdin",
+      "--person", "vp-rev-1",
+      "--verfahren", "persoenlich",
+      "--hinterlegt-von", "admin-rev",
+    ], { input: `${vpZ}\n${vpF}\n` });
+    expect(setVp.status, setVp.stderr).toBe(0);
+    const vpId = /VP-ID:\s*(vp-[0-9a-f]{16})/.exec(setVp.stdout)?.[1];
+    expect(vpId).toBeTruthy();
+
+    const open1 = runCli(["fall-eroeffnen", "--stdin"], { input: `${betrCode}\n` });
+    expect(open1.status, open1.stderr).toBe(0);
+    const fall1 = /Fall-ID:\s*(W-[A-Z0-9]+)/.exec(open1.stdout)?.[1];
+    expect(fall1).toBeTruthy();
+
+    /* fall-zurueckziehen --dry-run + echt (auch bei deaktiviertem WR-4-Schalter!) */
+    const dryCancel = runCli([
+      "fall-zurueckziehen", "--dry-run", "--fall", String(fall1), "--von", "admin-rev", "--grund", "probe",
+    ], { env: { CENTRIC_BETREIBER_WR4_FREIGABE: "" } });
+    expect(dryCancel.status, dryCancel.stderr).toBe(0);
+    expect(dryCancel.stdout).toContain("[DRY-RUN]");
+
+    const fallSnap = await store.get(`betreiber-wr4:fall:${fall1}`, { type: "json" });
+    const cancel = runCli([
+      "fall-zurueckziehen", "--fall", String(fall1), "--von", "admin-rev", "--grund", "abgebrochen",
+    ], { env: { CENTRIC_BETREIBER_WR4_FREIGABE: "" } });
+    expect(cancel.status, cancel.stderr).toBe(0);
+    expect(cancel.stdout).toContain("zurückgezogen");
+
+    /* Simulierter Ablage-Rollback für Fall 1 -> status und fall-freigeben --dry-run erkennen Buch-Ende */
+    await store.setJSON(`betreiber-wr4:fall:${fall1}`, fallSnap);
+    const stNachFallRollback = runCli(["status", "--fall", String(fall1)]);
+    expect(stNachFallRollback.status, stNachFallRollback.stderr).toBe(0);
+    expect(stNachFallRollback.stdout).toContain("stand=widerrufen");
+    expect(stNachFallRollback.stdout).toContain("offen=0");
+
+    const dryFreiNachRollback = runCli([
+      "fall-freigeben", "--dry-run", "--stdin",
+      "--fall", String(fall1), "--vp", String(vpId), "--verfahren", "persoenlich", "--aktenzeichen", "AZ-RB-1",
+    ], { input: `${vpZ}\n${vpF}\n` });
+    expect(dryFreiNachRollback.status).toBe(1);
+    expect(dryFreiNachRollback.stderr).toContain("bereits freigegeben, verwendet, widerrufen oder ist abgelaufen");
+
+    /* VP-Rollback: Snapshot -> widerrufen (auch bei Schalter AUS!) -> Snapshot zurück -> status & fall-eroeffnen --dry-run blockieren */
+    const regSnap = await store.get("betreiber-wr4:register", { type: "json" });
+    const dryRev = runCli([
+      "vertrauensperson-widerrufen", "--dry-run", "--vp", String(vpId), "--von", "admin-rev", "--grund", "probe",
+    ], { env: { CENTRIC_BETREIBER_WR4_FREIGABE: "" } });
+    expect(dryRev.status, dryRev.stderr).toBe(0);
+    expect(dryRev.stdout).toContain("[DRY-RUN]");
+
+    const rev = runCli([
+      "vertrauensperson-widerrufen", "--vp", String(vpId), "--von", "admin-rev", "--grund", "ersetzt",
+    ], { env: { CENTRIC_BETREIBER_WR4_FREIGABE: "" } });
+    expect(rev.status, rev.stderr).toBe(0);
+    expect(rev.stdout).toContain("widerrufen");
+
+    await store.setJSON("betreiber-wr4:register", regSnap);
+    const stNachVpRollback = runCli(["status"]);
+    expect(stNachVpRollback.status, stNachVpRollback.stderr).toBe(0);
+    expect(stNachVpRollback.stdout).toContain("1 gesamt, 0 aktiv");
+    expect(stNachVpRollback.stdout).toContain("widerrufen (buch)");
+
+    const dryOpenNachVpRollback = runCli(["fall-eroeffnen", "--dry-run", "--stdin"], { input: `${betrCode}\n` });
+    expect(dryOpenNachVpRollback.status).toBe(1);
+    expect(dryOpenNachVpRollback.stderr).toContain("Keine aktive Vertrauensperson");
   });
 });
