@@ -16,6 +16,7 @@ export const KONTINGENT_TEXTE = Object.freeze({
   keinTarif: "Kein Intelligence-Tarif gebucht.",
   keineRabatte: "Nicht rabattfähig. Monatliche Erneuerung ohne Übertrag und ohne automatische Überschreitung.",
   zukaufTitel: "Zusatzpaket Credits (gesperrt)",
+  nachbuchungenTitel: "Einmalige Nachbuchungspakete (Übersicht, kein Übertrag)",
   zukaufKnopf: "Zukauf (derzeit gesperrt)",
   datenUnlesbar: "Der Verbrauchsstand ist nicht lesbar (fail closed).",
 });
@@ -89,7 +90,7 @@ export function IntelligenceKontingentVorschau({
             <div className="c15k-kopf">
               <span>
                 <strong>{k.tarif.name}</strong>: {k.verbrauchtCredits} von {k.creditsGesamt} Credits verbraucht
-                {" "}(Rest {k.restCredits}{k.zusatzCredits > 0 ? `, davon ${k.zusatzCredits} Zusatz` : ""})
+                {" "}(Rest {k.restCredits}{k.zusatzCredits > 0 ? `, davon ${k.zusatzCredits} Zusatz` : ""}{k.nachbuchungCredits > 0 ? `, davon ${k.nachbuchungCredits} Nachbuchung` : ""})
               </span>
               <Pill size="sm" ton={ton}>
                 {k.warnstufe >= 100 ? "100 % erreicht" : k.warnstufe > 0 ? `Warnstufe ${k.warnstufe} %` : `${k.anteilProzent} % genutzt`}
@@ -152,6 +153,23 @@ export function IntelligenceKontingentVorschau({
               {sperrgruende.map((g) => <li key={g}>{g}</li>)}
             </ul>
           )}
+        </div>
+      )}
+      {Array.isArray(pv.nachbuchungen) && pv.nachbuchungen.length > 0 && (
+        <div className="c15k-einlass" aria-label={KONTINGENT_TEXTE.nachbuchungenTitel}>
+          <strong>{KONTINGENT_TEXTE.nachbuchungenTitel}</strong>
+          <ul className="c15k-tarife" aria-label="Nachbuchungspakete">
+            {pv.nachbuchungen.map((nb) => (
+              <li key={nb.id} className="c15k-tarif">
+                <strong>{nb.credits} Credits</strong>
+                <div className="c15k-preis">{eur(nb.preisNetto)}</div>
+                <div className="c15k-unter">
+                  netto einmalig im Monat · keine Auto-Nachbuchung
+                  {mitInternBudget && typeof nb.apiBudgetNetto === "number" ? ` · API-Budget +${eur(nb.apiBudgetNetto)}` : ""}
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </section>

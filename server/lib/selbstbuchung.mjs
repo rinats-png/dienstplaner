@@ -15,27 +15,74 @@
    ========================================================================== */
 import { createHash } from "node:crypto";
 import { vertragSchluessel } from "./vertragsstatus-ablage.mjs";
-import { preisversion, preisversionImMonat, tarifImMonat, tarifVon, tarifWechseln, rabattEingaben, inklusivPaketeVon, paketIstGekuendigt, AKTUELLE_PREISVERSION,
+import { preisversion, preisversionImMonat, tarifImMonat, tarifVon, tarifWechseln, rabattEingaben, inklusivPaketeVon, paketIstGekuendigt, datumGueltig, AKTUELLE_PREISVERSION,
   PREISVERSION_CODE, TARIFWECHSEL_CODE } from "./preise.mjs";
 import { PAKET_ANZEIGENAMEN } from "./tarifempfehlung.mjs";
 import { effektiverPreisAufloesen } from "./preisverwaltung.mjs";
 import { abrechnungsStichtag, personAktivAm, planerEingabenFuerTarif } from "./planer-zaehlung.mjs";
-import { intelligenceBuchung, intelligenceImMonat, intelligenceRechnungsEingaben, intelligenceBuchungFehler, zustimmungGueltig } from "./intelligence-buchung.mjs";
+import { intelligenceBuchung, intelligenceImMonat, intelligenceRechnungsEingaben, intelligenceBuchungFehler, zustimmungGueltig, kiDatenschutzZustimmungGueltig } from "./intelligence-buchung.mjs";
 import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, istPaketAlias, kanonischesPaket, paketBekannt, paketBuchbar, pilotImZeitraum, abrechnungsGrund,
   zustimmungenBereinigen, grundlageBereinigen, paketKuendigung } from "./paketstand.mjs";
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
 import { einheitAm } from "./fachpruefung.mjs";
 
 export const SELBSTBUCHUNG_FREIGEGEBEN = false;
+export const SELBSTBUCHUNG_ENV = "CENTRIC_SELBSTBUCHUNG_FREIGABE";
 let wirksam = SELBSTBUCHUNG_FREIGEGEBEN;
-export const selbstbuchungFreigegeben = () => wirksam;
+export const selbstbuchungFreigegeben = (env = process.env) => (
+  wirksam === true || (!!env && env[SELBSTBUCHUNG_ENV] === "true")
+);
 /** NUR FÜR PRÜFUNGEN: wirft außerhalb von vitest. */
 export function selbstbuchungFuerPruefungen(wert) {
   if (!process.env.VITEST) throw new Error("selbstbuchungFuerPruefungen: nur unter vitest");
   wirksam = wert === true;
 }
 
-export const SELBSTBUCHUNG_HINWEIS = "Alle Preise netto je Monat nach heutigem Personal- und Standortstand. Ungeprüfter Entwurf: Vertragsbedingungen sind noch nicht festgelegt. Nichts wird versendet.";
+export const SELBSTBUCHUNG_HINWEIS = "Alle Preise verstehen sich netto je Monat nach aktuellem Personal- und Standortstand. Tarif-, Branchenpaket- und Intelligence-Änderungen gelten ab dem Folgemonat (keine rückwirkende oder anteilige Berechnung; Zusatzcredits und Nachbuchungen gelten sofort für den laufenden Monat ohne Übertrag). Keine automatische Zahlung: Die Abrechnung erfolgt per Rechnung/Überweisung bzw. nach gesonderter Freigabe per SEPA-Lastschrift. Intelligence-Buchungen erfordern vorab die ausdrückliche Bestätigung des KI-Datenschutzhinweises.";
+
+const KI_DS_ERLAUBTE_KEYS = new Set(["version", "zugestimmt", "datum", "von"]);
+const KI_DS_VERSION_RE = /^[A-Za-z0-9._-]+$/;
+const nameSauber = (x) => typeof x === "string" && x.trim() !== "" && x.length <= 200
+  && [...x].every((c) => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127 && c !== "<" && c !== ">");
+
+/**
+ * Validiert und normalisiert die vorvertragliche KI-Datenschutz-Zustimmung aus einer Buchungsanfrage.
+ * Datum und Name werden serverseitig verbindlich gestempelt (`heute`, `von`); vom Client übergebene
+ * optionale `datum`/`von`-Felder werden streng geprüft (keine Zukunfts-/Fantasiedaten, keine Steuerzeichen).
+ * @param {any} eingabe
+ * @param {{ heute: string, von: string }} kontext
+ * @returns {{ ok: true, wert: { version: string, zugestimmt: true, datum: string, von: string } } | { ok: false, grund: string }}
+ */
+export function normalisiereKiDatenschutzZustimmung(eingabe, { heute, von }) {
+  if (!objekt(eingabe)) {
+    return { ok: false, grund: "Ohne ausdrückliche Bestätigung des KI-Datenschutzhinweises (Google Gemini API, 55-Tage-Missbrauchsprüfung, Drittlandtransfer) wird kein Intelligence-Tarif gebucht." };
+  }
+  const proto = Object.getPrototypeOf(eingabe);
+  if (proto !== Object.prototype && proto !== null) {
+    return { ok: false, grund: "Ungültige KI-Datenschutz-Zustimmung." };
+  }
+  if (!Object.keys(eingabe).every((k) => KI_DS_ERLAUBTE_KEYS.has(k))) {
+    return { ok: false, grund: "Unbekannte Felder in der KI-Datenschutz-Zustimmung." };
+  }
+  if (eingabe.zugestimmt !== true) {
+    return { ok: false, grund: "Bitte bestätige den KI-Datenschutzhinweis ausdrücklich (Kontrollkästchen)." };
+  }
+  const version = typeof eingabe.version === "string" ? eingabe.version.trim() : "";
+  if (!version || version.length > 64 || !KI_DS_VERSION_RE.test(version)) {
+    return { ok: false, grund: "Die Version des KI-Datenschutzhinweises fehlt oder ist ungültig." };
+  }
+  if (eingabe.datum !== undefined && (!datumGueltig(eingabe.datum) || eingabe.datum > heute)) {
+    return { ok: false, grund: "Das Datum der KI-Datenschutz-Zustimmung ist ungültig oder liegt in der Zukunft." };
+  }
+  if (eingabe.von !== undefined && !nameSauber(eingabe.von)) {
+    return { ok: false, grund: "Der Name in der KI-Datenschutz-Zustimmung ist ungültig." };
+  }
+  const wert = { version, zugestimmt: /** @type {true} */ (true), datum: heute, von };
+  if (!kiDatenschutzZustimmungGueltig(wert, heute.slice(0, 7))) {
+    return { ok: false, grund: "Die KI-Datenschutz-Zustimmung konnte nicht gültig erstellt werden." };
+  }
+  return { ok: true, wert };
+}
 
 const monatNach = (monat) => {
   const z = Number(monat.slice(0, 4)) * 12 + Number(monat.slice(5, 7));
@@ -195,19 +242,19 @@ const nein = (code, grund, sonder = false) => /** @type {any} */ ({ ok: false, c
 const sonderNein = (grund) => nein("BETREIBERFREIGABE", grund, true);
 
 /**
- * Rechnet eine Buchung, ohne zu schreiben. auftrag: { bereich: "tarif"|"intelligence"|"credits"|"paket", zu?, aktion? }
- * (zu: Tarif- oder Paketkennung; bei intelligence null = kündigen; bei paket optional aktion: "buchen"|"abbestellen").
- * Ergebnis ok: { felder (Änderung am Betrieb), ab, von, zu, preisAlt, preisNeu }.
+ * Rechnet eine Buchung, ohne zu schreiben. auftrag: { bereich: "tarif"|"intelligence"|"credits"|"paket", zu?, aktion?, kiDatenschutzZustimmung? }
+ * (zu: Tarif-, Nachbuchungs- oder Paketkennung; bei intelligence null = kündigen; bei paket optional aktion: "buchen"|"abbestellen").
+ * Ergebnis ok: { felder (Änderung am Betrieb), ab, aktivAb, von, zu, preisAlt, preisNeu }.
  * @param {any} m @param {any} auftrag
- * @param {{ heute: string, von: string, tarifwechsel: boolean, freigaben?: any, registry?: readonly any[], kundenOverride?: Record<string, any>|null }} k   freigaben/registry: Einspritzung für Prüfungen
+ * @param {{ heute: string, von: string, tarifwechsel: boolean, freigaben?: any, registry?: readonly any[], kundenOverride?: Record<string, any>|null, kiDatenschutzZustimmungPflicht?: boolean }} k   freigaben/registry: Einspritzung für Prüfungen
  * @returns {any}
  */
 export function buchungRechnen(m, auftrag, k) {
   if (!objekt(m) || !objekt(auftrag) || !objekt(k) || typeof k.heute !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(k.heute)) {
     return nein("ANGABEN", "Ungültige Buchungsangaben.");
   }
-  const { heute, von, tarifwechsel, freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE, kundenOverride = null } = k;
-  const { bereich, zu, aktion } = auftrag;
+  const { heute, von, tarifwechsel, freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE, kundenOverride = null, kiDatenschutzZustimmungPflicht = false } = k;
+  const { bereich, zu, aktion, kiDatenschutzZustimmung } = auftrag;
   const jetzt = heute.slice(0, 7);
   const ab = bereich === "credits" ? jetzt : monatNach(jetzt);
   const sonder = sonderfall(m, heute, freigaben, registry, kundenOverride);
@@ -232,12 +279,40 @@ export function buchungRechnen(m, auftrag, k) {
     const pg = objekt(m.preisgestaltung) ? m.preisgestaltung : {};
     if (b && intelligenceBuchungFehler(b, AKTUELLE_PREISVERSION)) return sonderNein("Die gespeicherte Intelligence-Buchung muss der Betreiber prüfen.");
     let neu;
+    let kiDsNorm = null;
     if (bereich === "credits") {
       if (!intelligenceImMonat(AKTUELLE_PREISVERSION, m, jetzt)) return nein("KEIN_TARIF", "Zusatzcredits gibt es nur mit einem laufenden Intelligence-Tarif.");
-      neu = { ...b, zusatzpakete: [...liste(b.zusatzpakete), { monat: jetzt, anzahl: 1, zustimmung }] };
-      vorher = b.tarif;
+      if (kiDatenschutzZustimmung !== undefined) {
+        const pr = normalisiereKiDatenschutzZustimmung(kiDatenschutzZustimmung, { heute, von });
+        if (!pr.ok) return nein("KI_DATENSCHUTZ_ZUSTIMMUNG_FEHLT", pr.grund);
+        kiDsNorm = pr.wert;
+      }
+      const zpId = v.creditZusatzpaket ? (v.creditZusatzpaket.id || "zusatz_500") : null;
+      if (zu === undefined || zu === null || zu === zpId) {
+        if (!v.creditZusatzpaket || !(Number.isFinite(v.creditZusatzpaket.apiBudgetErhoehung) && v.creditZusatzpaket.apiBudgetErhoehung > 0))
+          return sonderNein("Für diese Preisversion ist kein Zusatzpaket mit bestätigtem API-Budget verfügbar.");
+        neu = {
+          ...b,
+          zusatzpakete: [...liste(b.zusatzpakete), { monat: jetzt, anzahl: 1, zustimmung, ...(kiDsNorm ? { kiDatenschutzZustimmung: kiDsNorm } : {}) }],
+        };
+        vorher = b.tarif;
+        zielWert = b.tarif;
+      } else {
+        const katalog = Array.isArray(v.creditNachbuchungen) ? v.creditNachbuchungen : [];
+        const kat = typeof zu === "string" ? katalog.find((x) => x.id === zu) : null;
+        if (!kat) return nein("PAKET_UNBEKANNT", "Unbekanntes Nachbuchungspaket.");
+        const katBudget = typeof kat.apiBudgetErhoehung === "number" ? kat.apiBudgetErhoehung : kat.apiBudget;
+        if (!(typeof katBudget === "number" && Number.isFinite(katBudget) && katBudget > 0))
+          return sonderNein("Für dieses Nachbuchungspaket ist kein bestätigtes API-Budget verfügbar.");
+        neu = {
+          ...b,
+          nachbuchungen: [...liste(b.nachbuchungen), { monat: jetzt, paketId: kat.id, anzahl: 1, zustimmung, ...(kiDsNorm ? { kiDatenschutzZustimmung: kiDsNorm } : {}) }],
+        };
+        vorher = b.tarif;
+        zielWert = kat.id;
+      }
     } else {
-      if (b && b.ab > jetzt) return nein("VORGEMERKT", "Es ist schon eine Änderung vorgemerkt. Sie muss erst wirksam sein.");
+      if (b && b.ab > jetzt) return nein("VORGEMERKT", "Es ist schon eine Änderung vorgemerkt. Sie muss erst wirksam sein; für Korrekturen vorab bitte den Betreiber kontaktieren.");
       const laeuft = b && (b.bis === undefined || b.bis >= jetzt) ? v.intelligence.find((t) => t.id === b.tarif) : null;
       vorher = laeuft ? laeuft.id : null;
       const ziel = v.intelligence.find((t) => t.id === zu) || null;
@@ -246,10 +321,29 @@ export function buchungRechnen(m, auftrag, k) {
       if (ziel && laeuft && ziel.id === laeuft.id && b.bis === undefined) return nein("UNVERAENDERT", "Dieser Tarif läuft schon.");
       if (laeuft && (zu === null || ziel.preis < laeuft.preis) && imJahr(m, ab))
         return sonderNein("Herabstufung oder Kündigung während der Jahresvorauszahlung bearbeitet der Betreiber.");
+      if (zu !== null && (kiDatenschutzZustimmung !== undefined || kiDatenschutzZustimmungPflicht === true)) {
+        const pr = normalisiereKiDatenschutzZustimmung(kiDatenschutzZustimmung, { heute, von });
+        if (!pr.ok) return nein("KI_DATENSCHUTZ_ZUSTIMMUNG_FEHLT", pr.grund);
+        kiDsNorm = pr.wert;
+      }
       if (zu === null) neu = { ...b, bis: jetzt };
       else {
-        const frueher = b ? [...liste(b.frueher), { tarif: b.tarif, ab: b.ab, bis: b.bis !== undefined && b.bis < jetzt ? b.bis : jetzt, zustimmung: b.zustimmung }] : [];
-        neu = { tarif: zu, ab, zustimmung, ...(b && b.zusatzpakete ? { zusatzpakete: b.zusatzpakete } : {}), ...(frueher.length ? { frueher } : {}) };
+        const frueher = b ? [...liste(b.frueher), {
+          tarif: b.tarif,
+          ab: b.ab,
+          bis: b.bis !== undefined && b.bis < jetzt ? b.bis : jetzt,
+          zustimmung: b.zustimmung,
+          ...(b.kiDatenschutzZustimmung !== undefined ? { kiDatenschutzZustimmung: b.kiDatenschutzZustimmung } : {}),
+        }] : [];
+        neu = {
+          tarif: zu,
+          ab,
+          zustimmung,
+          ...(kiDsNorm ? { kiDatenschutzZustimmung: kiDsNorm } : {}),
+          ...(b && b.zusatzpakete ? { zusatzpakete: b.zusatzpakete } : {}),
+          ...(b && b.nachbuchungen ? { nachbuchungen: b.nachbuchungen } : {}),
+          ...(frueher.length ? { frueher } : {}),
+        };
       }
     }
     const f = intelligenceBuchungFehler(neu, AKTUELLE_PREISVERSION);
@@ -375,7 +469,8 @@ export function buchungRechnen(m, auftrag, k) {
       : (teile[0] || "der Individualgrenze");
     return sonderNein(`Ab ${grenzeText} bearbeitet der Betreiber den Vertrag.`);
   }
-  return { ok: true, felder, ab, von: vorher, zu: bereich === "credits" ? vorher : zielWert, preisAlt: alt.gesamt, preisNeu: neu.gesamt };
+  const aktivAb = bereich === "credits" ? heute : `${ab}-01`;
+  return { ok: true, felder, ab, aktivAb, von: vorher, zu: zielWert, preisAlt: alt.gesamt, preisNeu: neu.gesamt };
 }
 
 /** Die Auswahl für die Oberfläche: je Möglichkeit neuer Gesamtpreis oder der Grund, warum nicht. */
@@ -387,7 +482,7 @@ export function buchungsAngebot(m, k) {
   const option = (bereich, zu, name, aktion = undefined) => {
     const r = buchungRechnen(m, { bereich, zu, ...(aktion ? { aktion } : {}) }, k);
     return { bereich, zu, name, ...(aktion ? { aktion } : {}),
-      ...(r.ok ? { ab: r.ab, preisAlt: r.preisAlt, preisNeu: r.preisNeu } : { code: r.code, grund: r.grund, sonderfall: r.sonderfall }) };
+      ...(r.ok ? { ab: r.ab, aktivAb: r.aktivAb, preisAlt: r.preisAlt, preisNeu: r.preisNeu } : { code: r.code, grund: r.grund, sonderfall: r.sonderfall }) };
   };
   const g = intelligenceImMonat(preisversionImMonat(m, jetzt), m, jetzt);
   const b = intelligenceBuchung(m);
@@ -430,25 +525,39 @@ export function buchungsAngebot(m, k) {
     ...v.intelligence.filter((t) => !(b && b.tarif === t.id && b.bis === undefined)).map((t) => option("intelligence", t.id, t.credits === null ? `${t.name} (auf Anfrage)` : `${t.name}, ${t.credits} Credits je Monat`)),
     ...(b && b.bis === undefined ? [option("intelligence", null, "Intelligence kündigen")] : []),
     ...(g && v.creditZusatzpaket ? [option("credits", undefined, `${v.creditZusatzpaket.credits} Zusatzcredits, einmalig ${v.creditZusatzpaket.preis} € für ${jetzt}`)] : []),
+    ...(g && Array.isArray(v.creditNachbuchungen)
+      ? v.creditNachbuchungen
+          .filter((nb) => nb && typeof nb.id === "string" && nb.id !== (v.creditZusatzpaket && v.creditZusatzpaket.id) && nb.id !== "zusatz_500")
+          .filter((nb) => {
+            const budget = typeof nb.apiBudgetErhoehung === "number" ? nb.apiBudgetErhoehung : nb.apiBudget;
+            return typeof budget === "number" && Number.isFinite(budget) && budget > 0;
+          })
+          .map((nb) => option("credits", nb.id, `${nb.credits} Credits Nachbuchung, einmalig ${nb.preis} € für ${jetzt}`))
+      : []),
     ...paketOptionen,
   ];
   const tarif = v.tarife.find((t) => t.id === tarifImMonat(m, jetzt));
-  return { hinweis: SELBSTBUCHUNG_HINWEIS, optionen, stand: { monat: jetzt, tarif: tarif ? tarif.name : null,
-    intelligence: g ? { name: g.name, credits: g.creditsGesamt, zusatzCredits: g.zusatzCredits } : null,
+  return { hinweis: SELBSTBUCHUNG_HINWEIS, optionen, stand: { monat: jetzt, heute: k.heute, tarif: tarif ? tarif.name : null,
+    intelligence: g ? { name: g.name, credits: g.creditsGesamt, zusatzCredits: g.zusatzCredits, nachbuchungCredits: g.nachbuchungEinheiten || 0 } : null,
     pakete: gebucht,
     ...(Object.keys(gekuendigt).length ? { paketKuendigungen: gekuendigt } : {}) } };
 }
 
 /* ---- Historie ---- */
 const NULL_HASH = "0".repeat(64);
-const hashEintrag = (e) => createHash("sha256").update(JSON.stringify([e.nr, e.art, e.am, e.person, e.zu, e.von, e.ab, e.preisAlt, e.preisNeu, e.vorher])).digest("hex");
+const hashEintrag = (e) => createHash("sha256").update(JSON.stringify(
+  e.kiDatenschutzZustimmung !== undefined
+    ? [e.nr, e.art, e.am, e.person, e.zu, e.von, e.ab, e.preisAlt, e.preisNeu, e.vorher, e.kiDatenschutzZustimmung]
+    : [e.nr, e.art, e.am, e.person, e.zu, e.von, e.ab, e.preisAlt, e.preisNeu, e.vorher],
+)).digest("hex");
 export const historieGueltig = (kette) => Array.isArray(kette) && kette.every((e, i) =>
   !!e && e.nr === i + 1 && e.vorher === (i ? kette[i - 1].hash : NULL_HASH) && e.hash === hashEintrag(e));
 
-/** @param {any[]} kette @param {{ art: string, am: string, person: string, zu?: any, von?: any, ab?: any, preisAlt?: any, preisNeu?: any }} f */
+/** @param {any[]} kette @param {{ art: string, am: string, person: string, zu?: any, von?: any, ab?: any, preisAlt?: any, preisNeu?: any, kiDatenschutzZustimmung?: any }} f */
 export function historieAnhaengen(kette, f) {
   const e = { nr: kette.length + 1, art: f.art, am: f.am, person: f.person, zu: f.zu ?? null, von: f.von ?? null, ab: f.ab ?? null,
-    preisAlt: f.preisAlt ?? null, preisNeu: f.preisNeu ?? null, vorher: kette.length ? kette[kette.length - 1].hash : NULL_HASH };
+    preisAlt: f.preisAlt ?? null, preisNeu: f.preisNeu ?? null, vorher: kette.length ? kette[kette.length - 1].hash : NULL_HASH,
+    ...(f.kiDatenschutzZustimmung !== undefined ? { kiDatenschutzZustimmung: f.kiDatenschutzZustimmung } : {}) };
   return [...kette, { ...e, hash: hashEintrag(e) }];
 }
 

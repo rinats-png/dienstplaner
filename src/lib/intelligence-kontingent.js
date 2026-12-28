@@ -86,6 +86,22 @@ export function intelligencePreisvorschau(versionId = PREISVERSION_1219, opt = {
   const paketStufe = FREIGABE_STAND.creditZusatzpaket;
   const zp = v.creditZusatzpaket;
   const zusatzMoeglich = !!zp && typeof zp.apiBudgetErhoehung === "number" && Number.isFinite(zp.apiBudgetErhoehung) && zp.apiBudgetErhoehung > 0;
+  const warnstufen = Array.isArray(v.intelligenceWarnstufen) && v.intelligenceWarnstufen.length > 0
+    ? [...v.intelligenceWarnstufen]
+    : [...WARNSTUFEN];
+  const nachbuchungen = Array.isArray(v.creditNachbuchungen)
+    ? v.creditNachbuchungen.map((nb) => {
+      const budget = typeof nb.apiBudgetErhoehung === "number" ? nb.apiBudgetErhoehung : nb.apiBudget;
+      const verfuegbar = typeof budget === "number" && Number.isFinite(budget) && budget > 0;
+      return {
+        id: nb.id,
+        credits: typeof nb.credits === "number" ? nb.credits : nb.einheiten,
+        preisNetto: nb.preis,
+        verfuegbarInVersion: verfuegbar,
+        ...(mitIntern && verfuegbar ? { apiBudgetNetto: budget } : {}),
+      };
+    })
+    : [];
   return {
     version: v.id,
     gueltigAb: v.gueltigAb,
@@ -96,7 +112,7 @@ export function intelligencePreisvorschau(versionId = PREISVERSION_1219, opt = {
     paketStufe,
     paketHinweis: KONTINGENT_STUFEN_HINWEIS[paketStufe] || KONTINGENT_STUFEN_HINWEIS.geplant,
     nichtRabattfaehig: true,
-    warnstufen: [...WARNSTUFEN],
+    warnstufen,
     bestaetigungAbCredits: BESTAETIGUNG_AB_CREDITS,
     tarife: v.intelligence.map((t) => ({
       id: t.id,
@@ -114,6 +130,7 @@ export function intelligencePreisvorschau(versionId = PREISVERSION_1219, opt = {
       buchbar: false,
       ...(mitIntern && zusatzMoeglich ? { apiBudgetErhoehungNetto: zp.apiBudgetErhoehung } : {}),
     } : null,
+    nachbuchungen,
     sperre: guard,
   };
 }
@@ -201,6 +218,8 @@ export function kontingentVorschau(m, monat, opt = {}) {
   const restCredits = Math.max(0, gebucht.creditsGesamt - verbraucht);
   const vorab = aktionCredits > 0 ? vorabanzeige({
     tarif: gebucht.tarif,
+    versionId,
+    warnstufen: preisvorschau.warnstufen,
     grenzen: { credits: gebucht.creditsGesamt, budgetMikroEuro: gebucht.budgetMikroEuro },
     verbrauchtCredits: verbraucht,
     verbrauchtMikroEuro: budgetVerbraucht,
@@ -219,10 +238,11 @@ export function kontingentVorschau(m, monat, opt = {}) {
     creditsGesamt: gebucht.creditsGesamt,
     zusatzpakete: gebucht.zusatzpakete,
     zusatzCredits: gebucht.zusatzCredits,
+    nachbuchungCredits: gebucht.nachbuchungEinheiten || 0,
     verbrauchtCredits: verbraucht,
     restCredits,
     anteilProzent: Math.min(100, Math.round(anteil * 100)),
-    warnstufe: warnstufe(anteil),
+    warnstufe: warnstufe(anteil, preisvorschau.warnstufen),
     vorab,
     zukaufMoeglich: false,
     zukaufSperrgruende: zusatzSperren,

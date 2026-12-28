@@ -265,13 +265,27 @@ import { PAKET_ANZEIGENAMEN } from "../../server/lib/tarifempfehlung.mjs";
 import { kanonischesPaket, paketBuchbar } from "../../server/lib/paketstand.mjs";
 
 /* ---- Nr. 67 / WP-I35: Selbstbuchung (Leitung), dunkel ---- */
+/* Übergangskonstanten bis zur zentralen Integration von src/lib/ki-datenschutz-hinweis.js (W-KI-02B):
+   1-Zeilen-Tausch: import { KI_DATENSCHUTZ_HINWEIS, KI_DATENSCHUTZ_HINWEIS_VERSION } from "../lib/ki-datenschutz-hinweis.js"; */
+export const KI_DATENSCHUTZ_HINWEIS_VERSION_FALLBACK = "2026-12-28-v1";
+export const KI_DATENSCHUTZ_HINWEIS_FALLBACK = Object.freeze({
+  version: KI_DATENSCHUTZ_HINWEIS_VERSION_FALLBACK,
+  titel: "Vorvertraglicher KI-Datenschutzhinweis (CENTRIC Intelligence)",
+  anbieter: "Google Gemini Developer API (Paid Services)",
+  speicherung: "Missbrauchsprüfung bis zu 55 Tage durch Google; optionales Protokoll standardmäßig aus (bei Freigabe max. 7 Tage).",
+  training: "Kein Modelltraining mit Kundendaten (Paid Services).",
+  residenz: "Kein ZDR- und kein reines EU-Only-Versprechen; internationaler Drittlandtransfer auf Grundlage von EU-US DPF / SCCs.",
+  verarbeitung: "Pseudonymisierung als Standard; Klarnamen nur bei ausdrücklich freigegebener Betriebsrichtlinie.",
+  aufsicht: "Menschliche Aufsicht bleibt verbindlich — KI liefert Vorschläge, der Rechenkern prüft Regeln, die zuständige Person entscheidet.",
+});
 const PAKET_NAMEN = PAKET_ANZEIGENAMEN;
 const BUCHUNGSART = { tarif: "Tarifwechsel", intelligence: "Intelligence", credits: "Zusatzcredits", paket: "Branchenpaket",
   "anfrage-tarif": "Anfrage Tarif", "anfrage-intelligence": "Anfrage Intelligence", "anfrage-credits": "Anfrage Zusatzcredits", "anfrage-paket": "Anfrage Branchenpaket" };
 const euroNetto = (n) => `${Number(n).toFixed(2).replace(".", ",")} € netto`;
 export const buchungText = (e) => [e.am.slice(0, 10), BUCHUNGSART[e.art] || e.art,
-  e.art.endsWith("intelligence") && e.zu === null ? "Kündigung" : e.art.endsWith("paket") && e.zu === null ? `Abbestellung${e.von ? ` ${e.von}` : ""}` : e.art.endsWith("credits") ? null : e.zu,
-  e.ab ? `ab ${e.ab}` : null, e.preisNeu === null || e.preisNeu === undefined ? null : `${euroNetto(e.preisNeu)} je Monat`].filter(Boolean).join(", ");
+  e.art.endsWith("intelligence") && e.zu === null ? "Kündigung" : e.art.endsWith("paket") && e.zu === null ? `Abbestellung${e.von ? ` ${e.von}` : ""}` : e.art.endsWith("credits") ? (typeof e.zu === "string" && e.zu.startsWith("nach_") ? e.zu : null) : e.zu,
+  e.ab ? `ab ${e.ab}` : null, e.preisNeu === null || e.preisNeu === undefined ? null : `${euroNetto(e.preisNeu)} je Monat`,
+  e.kiDatenschutzZustimmung && e.kiDatenschutzZustimmung.version ? `KI-Datenschutz ${e.kiDatenschutzZustimmung.version}` : null].filter(Boolean).join(", ");
 /** Baut den Anfragekörper für POST /api/selbstbuchung; bei bereich: "paket" wird aktion ("buchen" | "abbestellen") explizit durchgereicht. */
 export const selbstbuchungAnfrage = (o, extra = {}) => ({
   bereich: o.bereich,
@@ -294,15 +308,22 @@ export const selbstbuchungMeldung = (o, ruecknahme = false) => {
     return `Abbestellt zum ${o.ab} (${euroNetto(o.preisNeu)} je Monat). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
   if (ruecknahme)
     return `Kündigung zurückgenommen (${euroNetto(o.preisNeu)} je Monat ab ${o.ab}). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
+  if (o.bereich === "credits")
+    return `Gebucht: ${o.name} sofort für ${o.ab} (${euroNetto(o.preisNeu)} je Monat, ohne Übertrag). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
   return `Gebucht: ${o.name} ab ${o.ab} (${euroNetto(o.preisNeu)} je Monat). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
 };
 
-/** Aus oder nicht für diese Sitzung: keine Karte. @param {{ vorgabe?: any }} p Vorgabe nur für die Prüfung */
-export function SelbstbuchungKarte({ vorgabe } = {}) {
+/** Aus oder nicht für diese Sitzung: keine Karte. @param {{ vorgabe?: any, kiDatenschutzHinweis?: any, kiDatenschutzVersion?: string }} p Vorgabe nur für die Prüfung */
+export function SelbstbuchungKarte({
+  vorgabe,
+  kiDatenschutzHinweis = KI_DATENSCHUTZ_HINWEIS_FALLBACK,
+  kiDatenschutzVersion = KI_DATENSCHUTZ_HINWEIS_VERSION_FALLBACK,
+} = {}) {
   const [daten, setDaten] = useState(vorgabe || null);
   const [ladeFehler, setLadeFehler] = useState(null);
   const [wahl, setWahl] = useState(null);
   const [zugestimmt, setZugestimmt] = useState(false);
+  const [kiDatenschutzZugestimmt, setKiDatenschutzZugestimmt] = useState(false);
   const [meldung, setMeldung] = useState(null);
   const [fehler, setFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
@@ -332,7 +353,12 @@ export function SelbstbuchungKarte({ vorgabe } = {}) {
     const k = kuendigungFuerAlias(o.zu);
     return k !== null && typeof k.zum === "string" && typeof stand.monat === "string" && k.zum > stand.monat;
   };
-  const waehlen = (o) => { setWahl(o); setZugestimmt(false); setFehler(null); setMeldung(null); };
+  const brauchtKiDatenschutz = (o) => !!o && o.bereich === "intelligence" && o.zu !== null;
+  const kiHinweis = kiDatenschutzHinweis && typeof kiDatenschutzHinweis === "object" ? kiDatenschutzHinweis : KI_DATENSCHUTZ_HINWEIS_FALLBACK;
+  const kiVersion = typeof kiDatenschutzVersion === "string" && kiDatenschutzVersion.trim()
+    ? kiDatenschutzVersion.trim()
+    : (typeof kiHinweis.version === "string" && kiHinweis.version.trim() ? kiHinweis.version.trim() : KI_DATENSCHUTZ_HINWEIS_VERSION_FALLBACK);
+  const waehlen = (o) => { setWahl(o); setZugestimmt(false); setKiDatenschutzZugestimmt(false); setFehler(null); setMeldung(null); };
   const senden = async (o, extra, text) => {
     setFehler(null); setMeldung(null); setLaeuft(true);
     try {
@@ -341,33 +367,67 @@ export function SelbstbuchungKarte({ vorgabe } = {}) {
     } catch (e) { setFehler(e.message); }
     finally { setLaeuft(false); }
   };
+  const wahlKiPflicht = brauchtKiDatenschutz(wahl);
+  const kannBuchen = !laeuft && zugestimmt && (!wahlKiPflicht || kiDatenschutzZugestimmt);
+  const buchungsExtra = () => ({
+    gesamtpreis: wahl.preisNeu,
+    zugestimmt,
+    ...(wahlKiPflicht ? {
+      kiDatenschutzZustimmung: {
+        version: kiVersion,
+        zugestimmt: kiDatenschutzZugestimmt,
+        ...(typeof stand.heute === "string" && /^\d{4}-\d{2}-\d{2}$/.test(stand.heute) ? { datum: stand.heute } : {}),
+      },
+    } : {}),
+  });
   return (
     <Card data-selbstbuchung="">
       <CardHead>Tarif und Intelligence buchen</CardHead>
-      <div style={{ padding: "0 var(--pad-x) 18px", display: "grid", gap: 12, fontSize: 13.5, lineHeight: 1.55 }}>
-        <div style={{ color: C.dim }}>{daten.hinweis}</div>
-        <div>Laufender Monat {stand.monat}: Tarif {stand.tarif || "unbekannt"}. {stand.intelligence
-          ? `${stand.intelligence.name}, Kontingent ${stand.intelligence.credits} Credits (davon Zusatz ${stand.intelligence.zusatzCredits}).`
+      <div style={{ padding: "0 var(--pad-x) 18px", display: "grid", gap: 12, fontSize: 13.5, lineHeight: 1.55, minWidth: 0 }}>
+        <div style={{ color: C.dim, overflowWrap: "anywhere" }}>{daten.hinweis}</div>
+        <div style={{ overflowWrap: "anywhere" }}>Laufender Monat {stand.monat}: Tarif {stand.tarif || "unbekannt"}. {stand.intelligence
+          ? `${stand.intelligence.name}, Kontingent ${stand.intelligence.credits} Credits (davon Zusatz ${stand.intelligence.zusatzCredits}${stand.intelligence.nachbuchungCredits > 0 ? `, Nachbuchung ${stand.intelligence.nachbuchungCredits}` : ""}).`
           : "Keine Intelligence gebucht."}{pakete.length ? ` Branchenpakete: ${pakete.join(", ")}.` : ""}{gekuendigtePakete.length ? ` Gekündigte Branchenpakete: ${gekuendigtePakete.map((id) => {
           const k = kuendigungEintrag(id);
           return k ? `${PAKET_NAMEN[id] || id} (gekündigt zum ${k.zum || "—"}, aktiv bis ${k.bis || "—"})` : null;
         }).filter(Boolean).join(", ")}.` : ""}</div>
         <ul aria-label="Buchungsmöglichkeiten" style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 8 }}>
-          {daten.optionen.map((o) => <li key={`${o.bereich}:${o.zu}:${o.aktion || ""}`} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
-            <span>{o.name}{o.grund ? <span style={{ display: "block", color: C.dim }}>{o.grund}</span> : null}</span>
+          {daten.optionen.map((o) => <li key={`${o.bereich}:${o.zu}:${o.aktion || ""}`} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", minWidth: 0 }}>
+            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{o.name}{o.grund ? <span style={{ display: "block", color: C.dim }}>{o.grund}</span> : null}</span>
             {o.grund
               ? (o.sonderfall ? <Btn kind="quiet" disabled={laeuft} onClick={() => senden(o, { anfrage: true }, "Die Anfrage ist vermerkt.")}>Beim Betreiber anfragen</Btn> : null)
               : <Btn disabled={laeuft} onClick={() => waehlen(o)}>{o.bereich === "paket" && o.aktion === "abbestellen" ? "Abbestellung prüfen" : istRuecknahme(o) ? "Kündigung zurücknehmen" : "Preis prüfen"}</Btn>}
           </li>)}
         </ul>
-        {wahl && <div role="group" aria-label="Buchung bestätigen" style={{ display: "grid", gap: 8 }}>
-          <div><strong>{wahl.name}</strong>: neuer Gesamtpreis {euroNetto(wahl.preisNeu)} für {wahl.bereich === "credits" ? `den Monat ${wahl.ab}` : `jeden Monat ab ${wahl.ab}`} (ohne diese {wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellung" : istRuecknahme(wahl) ? "Rücknahme der Kündigung" : "Buchung"} {euroNetto(wahl.preisAlt)}).</div>
-          <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+        {wahl && <div role="group" aria-label="Buchung bestätigen" style={{ display: "grid", gap: 10, padding: 14, borderRadius: "var(--v4-r-mittel)", background: "var(--v4-flaeche)", border: "1px solid var(--v4-line)", minWidth: 0 }}>
+          <div style={{ overflowWrap: "anywhere" }}><strong>{wahl.name}</strong>: neuer Gesamtpreis {euroNetto(wahl.preisNeu)} für {wahl.bereich === "credits" ? `den Monat ${wahl.ab}` : `jeden Monat ab ${wahl.ab}`} (ohne diese {wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellung" : istRuecknahme(wahl) ? "Rücknahme der Kündigung" : "Buchung"} {euroNetto(wahl.preisAlt)}).</div>
+          <div style={{ fontSize: 13, color: C.dim, overflowWrap: "anywhere" }}>
+            Abrechnungsbeginn: {wahl.ab} · Technische Aktivierung: {wahl.aktivAb || (wahl.bereich === "credits" ? stand.heute || stand.monat : `${wahl.ab}-01`)} · Zahlung per Rechnung/Überweisung bzw. nach gesonderter Freigabe per SEPA-Lastschrift (keine automatische Abbuchung).
+          </div>
+          {wahlKiPflicht && (
+            <section aria-label={kiHinweis.titel || "KI-Datenschutzhinweis"} data-ki-datenschutz-hinweis="" style={{ display: "grid", gap: 6, padding: 12, borderRadius: "var(--v4-r-sm)", background: "var(--v4-flaeche-still)", border: "1px solid var(--v4-line-soft)", fontSize: 13, lineHeight: 1.5, overflowWrap: "anywhere" }}>
+              <strong>{kiHinweis.titel} (Version {kiVersion})</strong>
+              <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 4 }}>
+                {kiHinweis.anbieter ? <li><strong>Anbieter / Auftragsverarbeiter:</strong> {kiHinweis.anbieter}</li> : null}
+                {kiHinweis.speicherung ? <li><strong>Speicherung & Missbrauchsprüfung:</strong> {kiHinweis.speicherung}</li> : null}
+                {kiHinweis.training ? <li><strong>Modelltraining:</strong> {kiHinweis.training}</li> : null}
+                {kiHinweis.residenz ? <li><strong>Datenresidenz & Drittlandtransfer:</strong> {kiHinweis.residenz}</li> : null}
+                {kiHinweis.verarbeitung ? <li><strong>Datenumfang & Pseudonymisierung:</strong> {kiHinweis.verarbeitung}</li> : null}
+                {kiHinweis.aufsicht ? <li><strong>Menschliche Aufsicht:</strong> {kiHinweis.aufsicht}</li> : null}
+              </ul>
+            </section>
+          )}
+          <label style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer" }}>
             <input type="checkbox" checked={zugestimmt} onChange={(e) => setZugestimmt(e.target.checked)} />
-            <span>Ich stimme diesem Gesamtpreis ausdrücklich zu.</span></label>
+            <span>Ich stimme diesem Gesamtpreis und der verbindlichen Buchung ausdrücklich zu.</span></label>
+          {wahlKiPflicht && (
+            <label style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer" }}>
+              <input type="checkbox" data-ki-datenschutz-checkbox="" checked={kiDatenschutzZugestimmt} onChange={(e) => setKiDatenschutzZugestimmt(e.target.checked)} />
+              <span>Ich habe den KI-Datenschutzhinweis (Version {kiVersion}: Google Gemini Developer API Paid Services, 55-Tage-Missbrauchsprüfung, kein ZDR-/EU-Only-Versprechen, internationaler Drittlandtransfer) gelesen und bestätige ihn ausdrücklich.</span></label>
+          )}
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
             <Btn kind="quiet" onClick={() => waehlen(null)}>Abbrechen</Btn>
-            <Btn kind="primary" disabled={laeuft || !zugestimmt} onClick={() => senden(wahl, { gesamtpreis: wahl.preisNeu, zugestimmt }, selbstbuchungMeldung(wahl, istRuecknahme(wahl)))}>{wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellen bestätigen" : istRuecknahme(wahl) ? "Kündigung zurücknehmen" : "Kostenpflichtig buchen"}</Btn>
+            <Btn kind="primary" disabled={!kannBuchen} onClick={() => senden(wahl, buchungsExtra(), selbstbuchungMeldung(wahl, istRuecknahme(wahl)))}>{wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellen bestätigen" : istRuecknahme(wahl) ? "Kündigung zurücknehmen" : "Kostenpflichtig buchen"}</Btn>
           </div>
         </div>}
         {meldung && <div role="status">{meldung}</div>}
