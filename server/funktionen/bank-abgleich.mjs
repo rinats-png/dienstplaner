@@ -42,6 +42,9 @@ import {
   brauchtEinzelRaumPruefung,
 } from "../lib/qa-raum.mjs";
 import { zahlungLesen } from "./zahlungsstatus.mjs";
+import { iso20022XmlParsen } from "../lib/bank/iso20022-leser.mjs";
+import { bankKonfigAusUmgebung } from "../lib/bank/bank-konfig.mjs";
+import { GRENKE_BANK_PROFIL, protokollNameNormalisieren } from "../lib/bank/grenke-profil.mjs";
 
 export const BANK_ABGLEICH_SCHLUESSEL = "bank:abgleich:zustand";
 export const BANK_ABGLEICH_SPERRE = "@bank-abgleich";
@@ -89,6 +92,7 @@ const STEUERZEICHEN_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/; // es
 const XML_VERBOTEN_RE = /<!\s*(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST)\b/i;
 const XML_START_RE = /^[\uFEFF\s]*<(?:[?]xml\b|[A-Za-z_][A-Za-z0-9_.:-]*[\s>/])/;
 const DATEINAME_ERLAUBT_RE = /[^A-Za-z0-9._-]/g;
+const MANDAT_PRUEFEN_CODES = new Set(["AC01", "AC04", "AC06", "AC13", "AG01", "MD01", "MD02", "MD06", "MD07", "RR01", "RR02", "RR03", "RR04", "SL01"]);
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const storeStandard = () => getStore({ name: "centric", consistency: "strong" });
@@ -211,10 +215,175 @@ function liveUebertragungErlaubt() {
     && s.SELBSTBUCHUNG_FREIGEGEBEN;
 }
 
+/**
+ * Standard-Statusabfrage auf Basis von `bankKonfigAusUmgebung()` und `GRENKE_BANK_PROFIL`
+ * (keine Secrets/URLs/Klartext-IBANs; `unbestaetigt: true` bleibt erhalten).
+ */
+function standardStatusFn() {
+  const konfig = bankKonfigAusUmgebung();
+  const protokollNorm = protokollNameNormalisieren(konfig.protokoll || GRENKE_BANK_PROFIL.kanal);
+  return {
+    verifizierungsstatus: GRENKE_BANK_PROFIL.unbestaetigt ? "unbestaetigt" : "test_bereit",
+    unbestaetigt: GRENKE_BANK_PROFIL.unbestaetigt === true,
+    konfigOk: konfig.ok === true,
+    konfigModus: konfig.modus === "test" ? "test" : "aus",
+    protokollNorm,
+    bankProfilId: GRENKE_BANK_PROFIL.profilId,
+    ibanMaskiert: konfig.ibanMaskiert || "",
+  };
+}
+
+/**
+ * Standard-XML-Parser über den abhängigkeitsfreien ISO-20022-Leser (`server/lib/bank/iso20022-leser.mjs`).
+ * Invarianten:
+ *   1. `pain.002` erzeugt NIEMALS `zahlungseingaenge`.
+ *   2. Sammelgutschriften ohne vollständige `TxDtls`, nicht gebuchte Einträge und
+ *      Betrags-/Währungskonflikte landen zwingend in `ungeklaerte`.
+ * @param {{ xml: string, format: string, dateiname?: string, sha256?: string }} eingabe
+ */
+function standardXmlParser({ xml, format, sha256 = "" }) {
+  const parsed = iso20022XmlParsen(xml, { maxBytes: XML_MAX_BYTES });
+  if (parsed.typ !== format) {
+    throw new Error("ISO20022_FORMAT_ABWEICHUNG");
+  }
+  const zahlungseingaenge = [];
+  const ruecklastschriften = [];
+  const ungeklaerte = [];
+  const einzuege = [];
+  const basisHash = (parsed.sha256 || sha256 || "").slice(0, 12);
+
+  if (parsed.typ === "pain.002") {
+    for (let i = 0; i < parsed.statusMeldungen.length; i++) {
+      const m = parsed.statusMeldungen[i];
+      const betragEuro = Number.isSafeInteger(m.betragCent) && m.betragCent > 0 ? runde2(m.betragCent / 100) : 0;
+      const ref = m.origEndToEndId || m.origPmtInfId || m.origMsgId || m.msgId || "";
+      const datum = datumKurz(m.reqdColltnDt || parsed.creDtTm || "");
+      if (m.status === "RJCT") {
+        ungeklaerte.push({
+          id: deterministischeId("uk", [format, basisHash, "rjct", m.ebene, ref, m.rsnCd || "", i]),
+          datum,
+          betragEuro,
+          referenz: ref,
+          grund: `pain.002 Ablehnung (RJCT${m.rsnCd ? `: ${m.rsnCd}` : ""})`,
+        });
+      } else {
+        einzuege.push({
+          id: deterministischeId("ez", [format, basisHash, m.ebene, ref, m.status || "", i]),
+          datum,
+          betragEuro,
+          status: m.status === "PDNG" || m.status === "RCVD" ? "ausstehend" : "eingereicht",
+          referenz: ref,
+        });
+      }
+    }
+    return { ok: true, zahlungseingaenge, ruecklastschriften, ungeklaerte, einzuege };
+  }
+
+  for (let nIdx = 0; nIdx < parsed.eintraege.length; nIdx++) {
+    const ntry = parsed.eintraege[nIdx];
+    const datum = datumKurz(ntry.buchungsDatum || ntry.valutaDatum || parsed.creDtTm || "");
+    const ntryEuro = Number.isSafeInteger(ntry.betragCent) ? runde2(ntry.betragCent / 100) : 0;
+    const ntryRef = ntry.acctSvcrRef || ntry.ntryRef || ntry.endToEndId || ntry.ustrd || "";
+
+    if (!ntry.gebucht) {
+      ungeklaerte.push({
+        id: deterministischeId("uk", [format, basisHash, "unbooked", ntryRef, ntry.status || "", nIdx]),
+        datum,
+        betragEuro: ntryEuro,
+        referenz: ntryRef,
+        grund: `Nicht gebucht (${ntry.status || "unbekannt"})`,
+      });
+      continue;
+    }
+
+    if (ntry.istSammel && (ntry.sammelOhneDetails || ntry.sammelUnvollstaendig || ntry.txDetails.length === 0)) {
+      const grund = ntry.waehrungsKonflikt
+        ? "Währungskonflikt in Sammelbuchung"
+        : (ntry.sammelUnvollstaendig ? "Sammelgutschrift unvollständig oder Summe abweichend" : "Sammelgutschrift wartet auf camt.054");
+      ungeklaerte.push({
+        id: deterministischeId("uk", [format, basisHash, "batch", ntryRef, ntryEuro, nIdx]),
+        datum,
+        betragEuro: ntryEuro,
+        referenz: ntryRef,
+        grund,
+      });
+      continue;
+    }
+
+    if (!ntry.istSammel && (ntry.sammelUnvollstaendig || ntry.waehrungsKonflikt || ntry.betragsOderWaehrungsKonflikt || !ntry.waehrung)) {
+      ungeklaerte.push({
+        id: deterministischeId("uk", [format, basisHash, "conflict", ntryRef, ntryEuro, nIdx]),
+        datum,
+        betragEuro: ntryEuro,
+        referenz: ntryRef,
+        grund: ntry.waehrungsKonflikt || !ntry.waehrung ? "Währungskonflikt" : "Betrags- oder Richtungskonflikt",
+      });
+      continue;
+    }
+
+    const txListe = ntry.txDetails.length > 0
+      ? ntry.txDetails
+      : [{
+        acctSvcrRef: ntry.acctSvcrRef,
+        endToEndId: ntry.endToEndId,
+        betragCent: ntry.betragCent,
+        waehrung: ntry.waehrung,
+        cdtDbtInd: ntry.cdtDbtInd,
+        ustrd: ntry.ustrd,
+        rsnCd: ntry.rsnCd,
+        addtlInf: ntry.addtlInf,
+      }];
+
+    for (let tIdx = 0; tIdx < txListe.length; tIdx++) {
+      const tx = txListe[tIdx];
+      const cdtDbt = tx.cdtDbtInd || ntry.cdtDbtInd;
+      const ccy = String(tx.waehrung || ntry.waehrung || "").trim().toUpperCase();
+      const txCent = Number.isSafeInteger(tx.betragCent) ? tx.betragCent : ntry.betragCent;
+      const txEuro = Number.isSafeInteger(txCent) ? runde2(txCent / 100) : 0;
+      const ref = tx.endToEndId || tx.ustrd || tx.acctSvcrRef || ntryRef;
+      const rsn = tx.rsnCd || ntry.rsnCd || null;
+
+      if (ntry.istRuecklast || (cdtDbt === "DBIT" && Boolean(rsn))) {
+        const rCode = rsn ? String(rsn).trim().toUpperCase() : "sonstige";
+        ruecklastschriften.push({
+          id: deterministischeId("rl", [format, basisHash, ref, rCode, txEuro, nIdx, tIdx]),
+          datum,
+          betragEuro: txEuro,
+          grundcode: rCode,
+          hinweis: tx.addtlInf || tx.ustrd || ntry.addtlInf || "",
+          mandatPruefenEmpfohlen: MANDAT_PRUEFEN_CODES.has(rCode),
+          gebuehrCent: null,
+        });
+      } else if (cdtDbt === "CRDT" && txEuro > 0) {
+        if (ccy !== "EUR") {
+          ungeklaerte.push({
+            id: deterministischeId("uk", [format, basisHash, "ccy", ccy, ref, txEuro, nIdx, tIdx]),
+            datum,
+            betragEuro: txEuro,
+            referenz: ref,
+            grund: `Währungskonflikt (${ccy || "unbekannt"})`,
+          });
+        } else {
+          zahlungseingaenge.push({
+            id: deterministischeId("ze", [format, basisHash, ref, txEuro, nIdx, tIdx]),
+            datum,
+            betragEuro: txEuro,
+            referenz: ref,
+          });
+        }
+      }
+    }
+  }
+
+  return { ok: true, zahlungseingaenge, ruecklastschriften, ungeklaerte, einzuege };
+}
+
 function bankanbindungErstellen(deps, depot) {
   const modusEingang = deps.modus === "test" ? "test" : "aus";
-  const parserVerfuegbar = typeof deps.xmlParser === "function";
-  const extraStatus = typeof deps.statusFn === "function" ? deps.statusFn(depot) : null;
+  const xmlParserFn = deps.xmlParser === undefined ? standardXmlParser : deps.xmlParser;
+  const statusFn = deps.statusFn === undefined ? standardStatusFn : deps.statusFn;
+  const parserVerfuegbar = typeof xmlParserFn === "function";
+  const extraStatus = typeof statusFn === "function" ? statusFn(depot) : null;
   const verifizierung = extraStatus && typeof extraStatus.verifizierungsstatus === "string"
     && ["unbestaetigt", "test_bereit"].includes(extraStatus.verifizierungsstatus)
     ? extraStatus.verifizierungsstatus
@@ -223,6 +392,9 @@ function bankanbindungErstellen(deps, depot) {
     bank: "GRENKE Business",
     protokoll: "EBICS 3.0",
     verifizierungsstatus: verifizierung,
+    unbestaetigt: extraStatus ? extraStatus.unbestaetigt !== false : true,
+    ...(extraStatus && typeof extraStatus.konfigOk === "boolean" ? { konfigOk: extraStatus.konfigOk } : {}),
+    ...(extraStatus && typeof extraStatus.protokollNorm === "string" ? { protokollNorm: extraStatus.protokollNorm } : {}),
     modus: liveUebertragungErlaubt() ? "aus" : modusEingang,
     sperren: sperrenStand(),
     liveUebertragungErlaubt: false,
@@ -611,6 +783,10 @@ function parserErgebnisNormalisieren(erg, format, jetzt, importId) {
       const datum = datumKurz(x.datum) || jetzt.slice(0, 10);
       const betragEuro = betragWert(x.betragEuro);
       const grundcode = textBereinigen(String(x.grundcode || x.rCode || "sonstige"), 20) || "sonstige";
+      const mandatPruefenEmpfohlen = typeof x.mandatPruefenEmpfohlen === "boolean"
+        ? x.mandatPruefenEmpfohlen
+        : MANDAT_PRUEFEN_CODES.has(grundcode.toUpperCase());
+      const gebuehrCent = Number.isSafeInteger(x.gebuehrCent) && x.gebuehrCent >= 0 ? x.gebuehrCent : null;
       const rechnungId = ID_RE.test(String(x.rechnungId || "")) ? String(x.rechnungId) : null;
       const rechnungsNummer = rechnungsNummerSicher(x.rechnungsNummer, "");
       const hinweis = textBereinigen(String(x.hinweis || ""), 240) || "";
@@ -622,6 +798,8 @@ function parserErgebnisNormalisieren(erg, format, jetzt, importId) {
         datum,
         betragEuro,
         grundcode,
+        mandatPruefenEmpfohlen,
+        gebuehrCent,
         rechnungId,
         rechnungsNummer,
         hinweis,
@@ -698,6 +876,7 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
   const bremseFn = typeof deps.bremseFn === "function" ? deps.bremseFn : bremse;
   const herkunftFn = typeof deps.herkunftFn === "function" ? deps.herkunftFn : herkunftErlaubt;
   const protokollFn = typeof deps.protokollFn === "function" ? deps.protokollFn : protokoll;
+  const xmlParserFn = deps.xmlParser === undefined ? standardXmlParser : deps.xmlParser;
   const rechnungenLesenFn = typeof deps.rechnungenLesenFn === "function"
     ? deps.rechnungenLesenFn
     : async (store) => (await zahlungLesen(store)).rechnungen;
@@ -932,6 +1111,11 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
       }
 
       if (pfad === "/api/bank-abgleich/import") {
+        if (daten.mandantId !== undefined && daten.mandantId !== null && daten.mandantId !== "") {
+          if (typeof daten.mandantId !== "string" || daten.mandantId.includes("|") || !ID_RE.test(daten.mandantId.trim())) {
+            return fehler(400, "MANDANT_UNGUELTIG", "Ungültige Mandanten-ID (Trennzeichen '|' nicht erlaubt).");
+          }
+        }
         const format = typeof daten.format === "string" ? daten.format.trim().toLowerCase() : "";
         if (!FORMAT_MENGE.has(format)) {
           return fehler(400, "FORMAT_UNGUELTIG", "Unterstützte Formate: camt.052, camt.053, camt.054, pain.002.");
@@ -954,7 +1138,7 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
         const dateiname = dateinameBereinigen(daten.dateiname);
         const sha256 = createHash("sha256").update(daten.xml, "utf8").digest("hex");
 
-        if (typeof deps.xmlParser !== "function") {
+        if (typeof xmlParserFn !== "function") {
           await protokollFn("bank-abgleich", k, "import-gesperrt", `XML-Parser fehlt (${format})`).catch(() => {});
           return fehler(
             503,
@@ -966,7 +1150,7 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
 
         let geparst;
         try {
-          geparst = await deps.xmlParser({ xml: xmlTrim, format, dateiname, sha256 });
+          geparst = await xmlParserFn({ xml: xmlTrim, format, dateiname, sha256 });
         } catch {
           return fehler(422, "XML_UNGUELTIG", "Die XML-Datei konnte nicht sicher verarbeitet werden.", { format, sha256 });
         }

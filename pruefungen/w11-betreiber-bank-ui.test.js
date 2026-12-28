@@ -30,8 +30,11 @@ import {
   BANK_SPERREN,
   XML_MAX_BYTES,
   erzeugeBankAbgleichHandler,
+  bankAbgleichBehandeln,
   config,
 } from "../server/funktionen/bank-abgleich.mjs";
+import { EBICS_AUFTRAGSARTEN, protokollNameNormalisieren } from "../server/lib/bank/grenke-profil.mjs";
+import { bankImportVerarbeiten } from "../server/lib/bank/bank-abgleich.mjs";
 import { ZAHLUNG_SCHLUESSEL } from "../server/funktionen/zahlungsstatus.mjs";
 import { BankAbgleichKarte } from "../src/komponenten/bank-abgleich-karte.jsx";
 import { BetreiberRechnungen } from "../src/ansichten/betreiberrechnungen.jsx";
@@ -311,7 +314,7 @@ describe("bank-abgleich.mjs: Fachfunktionen (§ 5.6)", () => {
   });
 
   it("lehnt manuellen XML-Import ohne Parser (503), bei XXE (422) und Übergröße (413) fail-closed ab", async () => {
-    const { handler } = handlerErstellen();
+    const { handler } = handlerErstellen({ extraDeps: { xmlParser: null } });
     const xml = '<?xml version="1.0"?><Document><BkToCstmrStmt/></Document>';
 
     const ohneParser = await handler(anfrage("/api/bank-abgleich/import", {
@@ -596,6 +599,175 @@ describe("bank-abgleich.mjs: Fachfunktionen (§ 5.6)", () => {
       if (vorherQa === undefined) delete process.env.CENTRIC_QA_MODUS;
       else process.env.CENTRIC_QA_MODUS = vorherQa;
     }
+  });
+
+  it("E2E mit echtem Default-iso20022XmlParsen & bankKonfigAusUmgebung + W-R14 Alignments (CD1, protokollNameNormalisieren, '|' verboten)", async () => {
+    // 1. W-R14: CD1 (unbestaetigt: true) & protokollNameNormalisieren
+    expect(EBICS_AUFTRAGSARTEN.CD1).toBeDefined();
+    expect(EBICS_AUFTRAGSARTEN.CD1.unbestaetigt).toBe(true);
+    expect(protokollNameNormalisieren("ebics_3_0")).toBe("ebics_3_0");
+    expect(protokollNameNormalisieren("ebics30")).toBe("ebics_3_0");
+    expect(protokollNameNormalisieren("fints_hbci")).toBe("fints_hbci");
+    expect(protokollNameNormalisieren("fints")).toBe("fints_hbci");
+    expect(protokollNameNormalisieren("unbekannt")).toBeNull();
+
+    // 2. Default-Deps über bankAbgleichBehandeln (OHNE xmlParser / statusFn Override!)
+    const store = speicherMock({ [ZAHLUNG_SCHLUESSEL]: beispielZahlungen() });
+    const realDeps = {
+      store,
+      jetztIso: FESTE_ZEIT,
+      betreiberPflichtFn: () => true,
+      sitzungLesenFn: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: true, konto: "betreiber-e2e" } }),
+      sitzungBeendenFn: async () => {},
+      merkmalAusFn: () => "merkmal-e2e",
+      herkunftFn: (req) => req.headers.get("origin") === ORIGIN,
+      bremseFn: async () => ({ frei: true }),
+      protokollFn: async () => {},
+      faktorPruefFn: async ({ code }) => (code === "123456" ? { aktiv: true } : { aktiv: false }),
+    };
+
+    const statusRes = await bankAbgleichBehandeln(anfrage("/api/bank-abgleich/status"), realDeps);
+    expect(statusRes.status).toBe(200);
+    const statusJson = await statusRes.json();
+    expect(statusJson.bankanbindung.parserVerfuegbar).toBe(true);
+    expect(statusJson.bankanbindung.unbestaetigt).toBe(true);
+    expect(statusJson.bankanbindung.verifizierungsstatus).toBe("unbestaetigt");
+    expect(statusJson.bankanbindung.liveUebertragungErlaubt).toBe(false);
+    expect(statusJson.bankanbindung.protokollNorm).toBe("ebics_3_0");
+    expect(statusJson.sperren).toEqual({
+      LIVE_ZAHLUNG_FREIGEGEBEN: false,
+      SEPA_AUTO_EINZUG_ERLAUBT: false,
+      BUCHUNG_AKTIV: false,
+      SELBSTBUCHUNG_FREIGEGEBEN: false,
+    });
+
+    // 3. Synthetisches camt.053: Einzelgutschrift EUR + Sammler ohne TxDtls + USD-Konflikt + Rücklastschrift MD01
+    const camt053Xml = `<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
+  <BkToCstmrStmt>
+    <GrpHdr><MsgId>MSG-E2E-1</MsgId><CreDtTm>2026-12-28T08:00:00Z</CreDtTm></GrpHdr>
+    <Stmt>
+      <Id>STMT-1</Id>
+      <Acct><Ccy>EUR</Ccy></Acct>
+      <Ntry>
+        <AcctSvcrRef>REF-SINGLE-1</AcctSvcrRef>
+        <Amt Ccy="EUR">119.00</Amt>
+        <CdtDbtInd>CRDT</CdtDbtInd>
+        <Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-12-28</Dt></BookgDt>
+        <NtryDtls><TxDtls>
+          <Refs><EndToEndId>RE-202612-001</EndToEndId></Refs>
+          <Amt Ccy="EUR">119.00</Amt>
+          <CdtDbtInd>CRDT</CdtDbtInd>
+        </TxDtls></NtryDtls>
+      </Ntry>
+      <Ntry>
+        <AcctSvcrRef>REF-BATCH-NO-TX</AcctSvcrRef>
+        <Amt Ccy="EUR">500.00</Amt>
+        <CdtDbtInd>CRDT</CdtDbtInd>
+        <Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-12-28</Dt></BookgDt>
+        <NtryDtls><Btch><NbOfTxs>2</NbOfTxs></Btch></NtryDtls>
+      </Ntry>
+      <Ntry>
+        <AcctSvcrRef>REF-USD-1</AcctSvcrRef>
+        <Amt Ccy="USD">50.00</Amt>
+        <CdtDbtInd>CRDT</CdtDbtInd>
+        <Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-12-28</Dt></BookgDt>
+      </Ntry>
+      <Ntry>
+        <AcctSvcrRef>REF-RL-MD01</AcctSvcrRef>
+        <Amt Ccy="EUR">89.00</Amt>
+        <CdtDbtInd>DBIT</CdtDbtInd>
+        <RvslInd>true</RvslInd>
+        <Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-12-28</Dt></BookgDt>
+        <NtryDtls><TxDtls>
+          <Refs><EndToEndId>E2E-RL-1</EndToEndId></Refs>
+          <Amt Ccy="EUR">89.00</Amt>
+          <CdtDbtInd>DBIT</CdtDbtInd>
+          <RtrInf><Rsn><Cd>MD01</Cd></Rsn><AddtlInf>Kein Mandat</AddtlInf></RtrInf>
+        </TxDtls></NtryDtls>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>`;
+
+    const impCamt = await bankAbgleichBehandeln(anfrage("/api/bank-abgleich/import", {
+      method: "POST",
+      body: { format: "camt.053", dateiname: "e2e-camt053.xml", xml: camt053Xml, zweifaktorCode: "123456" },
+    }), realDeps);
+    expect(impCamt.status).toBe(200);
+    const impCamtJson = await impCamt.json();
+    expect(impCamtJson.import.buchungenAnzahl).toBe(1);
+    expect(impCamtJson.import.ungeklaertAnzahl).toBe(2); // Sammler ohne TxDtls + USD-Konflikt
+    expect(impCamtJson.import.ruecklastschriftenAnzahl).toBe(1);
+
+    const zustand1 = store.daten()[BANK_ABGLEICH_SCHLUESSEL];
+    expect(zustand1.zahlungseingaenge[0].id).toMatch(/^ze_[0-9a-f]{16}$/);
+    expect(zustand1.zahlungseingaenge[0].betragEuro).toBe(119);
+    expect(zustand1.ungeklaerte.some((u) => u.grund.includes("camt.054"))).toBe(true);
+    expect(zustand1.ungeklaerte.some((u) => u.grund.includes("Währung"))).toBe(true);
+    expect(zustand1.ruecklastschriften[0]).toMatchObject({
+      grundcode: "MD01",
+      mandatPruefenEmpfohlen: true,
+      gebuehrCent: null,
+    });
+
+    // 4. Synthetisches pain.002: NIEMALS zahlungseingaenge (Invariante 1!)
+    const pain002Xml = `<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.002.001.10">
+  <CstmrPmtStsRpt>
+    <GrpHdr><MsgId>MSG-P002-1</MsgId><CreDtTm>2026-12-28T08:15:00Z</CreDtTm></GrpHdr>
+    <OrgnlPmtInfAndSts>
+      <OrgnlPmtInfId>PMT-1</OrgnlPmtInfId>
+      <TxInfAndSts>
+        <OrgnlEndToEndId>E2E-ACCP</OrgnlEndToEndId>
+        <TxSts>ACCP</TxSts>
+        <OrgnlTxRef><Amt><InstdAmt Ccy="EUR">119.00</InstdAmt></Amt></OrgnlTxRef>
+      </TxInfAndSts>
+      <TxInfAndSts>
+        <OrgnlEndToEndId>E2E-RJCT</OrgnlEndToEndId>
+        <TxSts>RJCT</TxSts>
+        <StsRsnInf><Rsn><Cd>AC04</Cd></Rsn></StsRsnInf>
+        <OrgnlTxRef><Amt><InstdAmt Ccy="EUR">249.00</InstdAmt></Amt></OrgnlTxRef>
+      </TxInfAndSts>
+    </OrgnlPmtInfAndSts>
+  </CstmrPmtStsRpt>
+</Document>`;
+
+    const impPain = await bankAbgleichBehandeln(anfrage("/api/bank-abgleich/import", {
+      method: "POST",
+      body: { format: "pain.002", dateiname: "e2e-pain002.xml", xml: pain002Xml, zweifaktorCode: "123456" },
+    }), realDeps);
+    expect(impPain.status).toBe(200);
+    const impPainJson = await impPain.json();
+    expect(impPainJson.import.buchungenAnzahl).toBe(0);
+    expect(impPainJson.import.einzuegeAnzahl).toBe(1);
+    expect(impPainJson.import.ungeklaertAnzahl).toBe(1);
+
+    // 5. Format-Abweichung -> 422
+    const mismatch = await bankAbgleichBehandeln(anfrage("/api/bank-abgleich/import", {
+      method: "POST",
+      body: { format: "camt.053", dateiname: "falsch.xml", xml: pain002Xml, zweifaktorCode: "123456" },
+    }), realDeps);
+    expect(mismatch.status).toBe(422);
+
+    // 6. '|' in mandantId wird abgewiesen (HTTP 400 + Core-Lib Fehler)
+    const pipeHttp = await bankAbgleichBehandeln(anfrage("/api/bank-abgleich/import", {
+      method: "POST",
+      body: { format: "camt.053", mandantId: "m-a|b", xml: camt053Xml, zweifaktorCode: "123456" },
+    }), realDeps);
+    expect(pipeHttp.status).toBe(400);
+    expect((await pipeHttp.json()).code).toBe("MANDANT_UNGUELTIG");
+
+    await expect(bankImportVerarbeiten({
+      store: speicherMock(),
+      xml: camt053Xml,
+      mandantId: "m-a|b",
+      jetzt: FESTE_ZEIT,
+    })).rejects.toThrow(/mandantId/);
   });
 });
 

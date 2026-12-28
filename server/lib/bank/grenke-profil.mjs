@@ -40,7 +40,27 @@ const CUTOFF_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 export const BANK_KANAELE = Object.freeze(["ebics_3_0", "fints_hbci"]);
 
+/**
+ * Normalisiert Protokollnamen zwischen `grenke-profil.mjs` und `bank-konfig.mjs` (fail-closed).
+ * @param {unknown} name
+ * @returns {"ebics_3_0" | "fints_hbci" | null}
+ */
+export function protokollNameNormalisieren(name) {
+  if (typeof name !== "string") return null;
+  const norm = name.trim().toLowerCase();
+  if (norm === "ebics_3_0" || norm === "ebics30") return "ebics_3_0";
+  if (norm === "fints_hbci" || norm === "fints") return "fints_hbci";
+  return null;
+}
+
 export const EBICS_AUFTRAGSARTEN = Object.freeze({
+  CD1: Object.freeze({
+    code: "CD1",
+    beschreibung: "SEPA-Basislastschrift (CORE, Erst-/Einmal-Sammler, pain.008)",
+    richtung: "upload",
+    schema: "pain.008.001.08",
+    unbestaetigt: true,
+  }),
   CDD: Object.freeze({
     code: "CDD",
     beschreibung: "SEPA-Basislastschrift (CORE, pain.008)",
