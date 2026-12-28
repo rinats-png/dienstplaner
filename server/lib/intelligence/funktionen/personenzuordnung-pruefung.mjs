@@ -1,0 +1,513 @@
+/* ==========================================================================
+   INTELLIGENCE — DETERMINISTISCHE PERSONENZUORDNUNGS- & RÜCKÜBERSETZUNGSPRÜFUNG
+
+   Reines Modul außerhalb von gateway/: keine Importe aus gateway/ oder anbieter/,
+   kein Netz, kein Dateizugriff, keine Umgebungsvariable.
+
+   Verhindert adversariale, syntaktisch gültige Fehlzuordnungen (fail closed):
+   - Vertauschte interne IDs zwischen Namensgleichen (Homonyme, z. B. 2× Anna Müller)
+   - Mandantenfremde ID-Injektion (abweichendes raum/betriebId)
+   - Standort-/Objektgrenzen-Verletzung (sofern nicht explizit als Springer/Pool erlaubt)
+   - Fehlende Pflichtqualifikation oder ausdrücklicher Einsatz-Ausschluss
+   - Verwechslung ähnlich geschriebener Namen (Maier/Mayer/Meyer) mit unqualifizierter Person
+   - Erfundene / unbekannte Personen-IDs oder unbekannte Aliase
+   - Ruhezeitverstoß (ArbZG § 5, Vorgabe 660 Minuten / 11 h inkl. Nachtschicht-Überhang)
+   - Überschneidung mit Abwesenheit/Urlaub oder Doppelbelegung in derselben/überlappenden Schicht
+   - Eigenmächtige Übernahme / Regelübersteuerung durch KI (K04: Mensch entscheidet)
+   ========================================================================== */
+
+export const ARBGZ_MIN_RUHEZEIT_MIN = 660;
+const INTERNE_ID_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+const MANDANT_RE = /^[A-Za-z0-9_.:-]{1,80}$/;
+const ALIAS_RE = /^P_[BCDFGHJKLMNPQRSTVWXZ]{8}$/;
+const ALIAS_IM_TEXT_RE = /\b[PEOD]_[BCDFGHJKLMNPQRSTVWXZ]{8}\b/g;
+const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+
+const istEinfachesObjekt = (w) => {
+  if (!w || typeof w !== "object" || Array.isArray(w)) return false;
+  const proto = Object.getPrototypeOf(w);
+  return proto === Object.prototype || proto === null;
+};
+
+const normName = (s) => (typeof s === "string"
+  ? s.normalize("NFC").replace(/\s+/g, " ").trim().toLocaleLowerCase("de-DE")
+  : "");
+
+const hatVerboteneSchluessel = (obj) => {
+  for (const k of Reflect.ownKeys(obj)) {
+    if (typeof k === "string" && VERBOTENE_SCHLUESSEL.has(k)) return true;
+  }
+  return false;
+};
+
+const parseZeitMs = (w) => {
+  if (typeof w === "number" && Number.isFinite(w)) return w;
+  if (typeof w !== "string" || !w.trim()) return null;
+  const ms = Date.parse(w);
+  return Number.isFinite(ms) ? ms : null;
+};
+
+const zeitfensterGueltig = (start, ende) => {
+  const s = parseZeitMs(start);
+  const e = parseZeitMs(ende);
+  if (s === null || e === null || e <= s) return null;
+  return { startMs: s, endMs: e };
+};
+
+const ueberlappt = (a, b) => a.startMs < b.endMs && b.startMs < a.endMs;
+
+const ruhezeitLueckeMin = (a, b) => {
+  if (ueberlappt(a, b)) return -1;
+  const lueckeMs = a.endMs <= b.startMs ? b.startMs - a.endMs : a.startMs - b.endMs;
+  return lueckeMs / 60_000;
+};
+
+function aliasAusKarteAufloesen(aliasKarte, alias) {
+  if (!aliasKarte || typeof alias !== "string" || !ALIAS_RE.test(alias)) return null;
+  if (typeof aliasKarte.aufloesenIntern === "function") {
+    const res = aliasKarte.aufloesenIntern(alias);
+    if (!res || res.typ !== "person" || typeof res.id !== "string") return null;
+    return res.id;
+  }
+  if (aliasKarte instanceof Map) {
+    const res = aliasKarte.get(alias);
+    return typeof res === "string" ? res : (istEinfachesObjekt(res) && res.typ === "person" && typeof res.id === "string" ? res.id : null);
+  }
+  return null;
+}
+
+function unilaetereEntscheidungFehler(obj, shiftId) {
+  const fehler = [];
+  if (obj.automatischUebernehmen === true) {
+    fehler.push({ code: "UNILATERAL_MUTATION", shiftId, detail: "KI darf keine automatische Planübernahme anweisen." });
+  }
+  if (obj.regelUebersteuern === true) {
+    fehler.push({ code: "REGEL_UEBERSTEUERUNG", shiftId, detail: "KI darf keine gesetzlichen oder betrieblichen Regeln übersteuern." });
+  }
+  if (obj.veroeffentlicht === true) {
+    fehler.push({ code: "VEROEFFENTLICHUNG_GESPERRT", shiftId, detail: "KI-Ausgaben bleiben unveröffentlichte Entwürfe." });
+  }
+  if (obj.entscheidungsrecht !== undefined && obj.entscheidungsrecht !== "mensch") {
+    fehler.push({ code: "ENTSCHEIDUNGSRECHT_UNGUELTIG", shiftId, detail: "Entscheidungsrecht muss beim Menschen verbleiben." });
+  }
+  return fehler;
+}
+
+function strListe(w) {
+  if (w === undefined) return [];
+  if (!Array.isArray(w) || w.some((x) => typeof x !== "string" || !x.trim())) return null;
+  return w.map((x) => x.trim());
+}
+
+/**
+ * Validiert vorgeschlagene Person-zu-Schicht-Zuordnungen deterministisch und fail closed.
+ *
+ * @param {{
+ *   kontext: { raum: string, betriebId: string, minRuhezeitMin?: number },
+ *   personen: Array<Record<string, any>>,
+ *   schichten: Array<Record<string, any>>,
+ *   abwesenheiten?: Array<Record<string, any>>,
+ *   zuordnungen: Array<Record<string, any>>,
+ *   aliasKarte?: any,
+ *   bestaetigteZuordnungen?: Array<{ shiftId: string, personId: string }>,
+ *   oberflaeche?: Record<string, any>,
+ * }} eingabe
+ */
+export function personenzuordnungPruefen(eingabe) {
+  const ablehnen = (code, detail, extra = {}) => Object.freeze({
+    ok: false,
+    fehler: Object.freeze([Object.freeze({ code, detail, ...extra })]),
+    gepruefteZuordnungen: Object.freeze([]),
+    nurVorschlag: true,
+    entscheidungsrecht: "mensch",
+  });
+
+  if (!istEinfachesObjekt(eingabe) || hatVerboteneSchluessel(eingabe)) {
+    return ablehnen("EINGABE_UNGUELTIG", "Eingabe ist kein gültiges einfaches Objekt.");
+  }
+
+  const { kontext, personen, schichten, abwesenheiten = [], zuordnungen, aliasKarte = null, bestaetigteZuordnungen = null, oberflaeche = null } = eingabe;
+  if (!istEinfachesObjekt(kontext) || hatVerboteneSchluessel(kontext)) {
+    return ablehnen("KONTEXT_UNGUELTIG", "Mandantenkontext fehlt oder ist ungültig.");
+  }
+  if (typeof kontext.raum !== "string" || !MANDANT_RE.test(kontext.raum)
+    || typeof kontext.betriebId !== "string" || !MANDANT_RE.test(kontext.betriebId)) {
+    return ablehnen("MANDANT_FEHLT", "Raum oder Betriebskennung ungültig.");
+  }
+  const minRuhezeitMin = kontext.minRuhezeitMin === undefined ? ARBGZ_MIN_RUHEZEIT_MIN : kontext.minRuhezeitMin;
+  if (typeof minRuhezeitMin !== "number" || !Number.isFinite(minRuhezeitMin) || minRuhezeitMin < ARBGZ_MIN_RUHEZEIT_MIN) {
+    /* Fail closed: Ruhezeit darf nicht unter das gesetzliche Minimum (ArbZG § 5: 11 h / 660 min) gesenkt werden. */
+    return ablehnen("RUHEZEIT_VORGABE_UNGUELTIG", "Mindestruhezeit unterschreitet ArbZG § 5 (660 Minuten).");
+  }
+
+  if (oberflaeche !== null) {
+    if (!istEinfachesObjekt(oberflaeche) || hatVerboteneSchluessel(oberflaeche)) {
+      return ablehnen("EINGABE_UNGUELTIG", "Ausgabemetadaten ungültig.");
+    }
+    const metaFehler = unilaetereEntscheidungFehler(oberflaeche, undefined);
+    if (metaFehler.length > 0) {
+      return Object.freeze({
+        ok: false,
+        fehler: Object.freeze(metaFehler.map((f) => Object.freeze(f))),
+        gepruefteZuordnungen: Object.freeze([]),
+        nurVorschlag: true,
+        entscheidungsrecht: "mensch",
+      });
+    }
+  }
+
+  if (!Array.isArray(personen) || !Array.isArray(schichten) || !Array.isArray(abwesenheiten) || !Array.isArray(zuordnungen)) {
+    return ablehnen("EINGABE_UNGUELTIG", "Personen-, Schichten-, Abwesenheits- oder Zuordnungsliste ungültig.");
+  }
+
+  const fehler = [];
+  /** @type {Map<string, any>} */
+  const personenIndex = new Map();
+  /** @type {Map<string, any>} */
+  const fremdMandantIds = new Map();
+
+  for (const p of personen) {
+    if (!istEinfachesObjekt(p) || hatVerboteneSchluessel(p) || typeof p.id !== "string" || !INTERNE_ID_RE.test(p.id)) {
+      return ablehnen("PERSONENLISTE_UNGUELTIG", "Autoritativer Personendatensatz ungültig.");
+    }
+    if (typeof p.raum !== "string" || !MANDANT_RE.test(p.raum) || typeof p.betriebId !== "string" || !MANDANT_RE.test(p.betriebId)) {
+      return ablehnen("PERSONENLISTE_UNGUELTIG", "Mandantenbindung fehlt im Personendatensatz.");
+    }
+    const quals = strListe(p.qualifikationen);
+    const pool = strListe(p.poolEinheiten);
+    const ausschluesse = strListe(p.ausschluesse);
+    if (quals === null || pool === null || ausschluesse === null) {
+      return ablehnen("PERSONENLISTE_UNGUELTIG", "Qualifikationen, Pool oder Ausschlüsse ungültig.");
+    }
+    if (p.raum !== kontext.raum || p.betriebId !== kontext.betriebId) {
+      fremdMandantIds.set(p.id, { raum: p.raum, betriebId: p.betriebId });
+      continue;
+    }
+    if (personenIndex.has(p.id)) {
+      return ablehnen("PERSON_ID_DOPPELT", "Interne Personen-ID ist im Mandanten doppelt vergeben.", { personId: p.id });
+    }
+    personenIndex.set(p.id, {
+      id: p.id,
+      klarname: typeof p.klarname === "string" ? p.klarname.normalize("NFC").trim() : "",
+      raum: p.raum,
+      betriebId: p.betriebId,
+      einheitId: typeof p.einheitId === "string" ? p.einheitId.trim() : null,
+      objektId: typeof p.objektId === "string" ? p.objektId.trim() : null,
+      springer: p.springer === true,
+      poolEinheiten: new Set(pool),
+      qualifikationen: new Set(quals),
+      ausschluesse: new Set(ausschluesse),
+      maxNachtfolgen: Number.isInteger(p.maxNachtfolgen) && p.maxNachtfolgen >= 0 ? p.maxNachtfolgen : null,
+    });
+  }
+
+  /** @type {Map<string, any>} */
+  const schichtenIndex = new Map();
+  /** @type {Map<string, Array<{ shiftId: string, startMs: number, endMs: number, istNacht: boolean, datum: string }>>} */
+  const bestehendeSchichtenJePerson = new Map();
+  for (const s of schichten) {
+    if (!istEinfachesObjekt(s) || hatVerboteneSchluessel(s) || typeof s.id !== "string" || !INTERNE_ID_RE.test(s.id)) {
+      return ablehnen("SCHICHTLISTE_UNGUELTIG", "Autoritativer Schichtdatensatz ungültig.");
+    }
+    const zf = zeitfensterGueltig(s.start, s.ende);
+    if (!zf) return ablehnen("SCHICHTLISTE_UNGUELTIG", "Schichtzeitfenster ungültig.", { shiftId: s.id });
+    if (schichtenIndex.has(s.id)) return ablehnen("SCHICHT_ID_DOPPELT", "Schicht-ID doppelt.", { shiftId: s.id });
+    const requiredQuals = strListe(s.pflichtQualifikationen);
+    if (requiredQuals === null) return ablehnen("SCHICHTLISTE_UNGUELTIG", "Pflichtqualifikationen ungültig.", { shiftId: s.id });
+    const datum = typeof s.datum === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.datum)
+      ? s.datum
+      : new Date(zf.startMs).toISOString().slice(0, 10);
+    const rec = {
+      id: s.id,
+      raum: typeof s.raum === "string" ? s.raum : kontext.raum,
+      betriebId: typeof s.betriebId === "string" ? s.betriebId : kontext.betriebId,
+      einheitId: typeof s.einheitId === "string" ? s.einheitId.trim() : null,
+      objektId: typeof s.objektId === "string" ? s.objektId.trim() : null,
+      startMs: zf.startMs,
+      endMs: zf.endMs,
+      datum,
+      istNacht: s.istNacht === true,
+      pflichtQualifikationen: requiredQuals,
+      zugewiesenePersonId: typeof s.zugewiesenePersonId === "string" ? s.zugewiesenePersonId : null,
+      offen: s.offen === true,
+    };
+    schichtenIndex.set(s.id, rec);
+    if (rec.zugewiesenePersonId && !rec.offen && rec.raum === kontext.raum && rec.betriebId === kontext.betriebId) {
+      if (!bestehendeSchichtenJePerson.has(rec.zugewiesenePersonId)) bestehendeSchichtenJePerson.set(rec.zugewiesenePersonId, []);
+      bestehendeSchichtenJePerson.get(rec.zugewiesenePersonId).push({
+        shiftId: rec.id, startMs: rec.startMs, endMs: rec.endMs, istNacht: rec.istNacht, datum: rec.datum,
+      });
+    }
+  }
+
+  /** @type {Map<string, Array<{ startMs: number, endMs: number }>>} */
+  const abwJePerson = new Map();
+  for (const a of abwesenheiten) {
+    if (!istEinfachesObjekt(a) || hatVerboteneSchluessel(a) || typeof a.personId !== "string" || !INTERNE_ID_RE.test(a.personId)) {
+      return ablehnen("ABWESENHEIT_UNGUELTIG", "Abwesenheitseintrag ungültig.");
+    }
+    const zf = zeitfensterGueltig(a.start, a.ende);
+    if (!zf) return ablehnen("ABWESENHEIT_UNGUELTIG", "Abwesenheitszeitfenster ungültig.", { personId: a.personId });
+    if (!abwJePerson.has(a.personId)) abwJePerson.set(a.personId, []);
+    abwJePerson.get(a.personId).push(zf);
+  }
+
+  /** @type {Map<string, Set<string>> | null} */
+  let erlaubteSollPaare = null;
+  if (bestaetigteZuordnungen !== null) {
+    if (!Array.isArray(bestaetigteZuordnungen)) return ablehnen("EINGABE_UNGUELTIG", "Referenzzuordnungen ungültig.");
+    erlaubteSollPaare = new Map();
+    for (const r of bestaetigteZuordnungen) {
+      if (!istEinfachesObjekt(r) || typeof r.shiftId !== "string" || typeof r.personId !== "string") {
+        return ablehnen("EINGABE_UNGUELTIG", "Referenzzuordnung ungültig.");
+      }
+      if (!erlaubteSollPaare.has(r.shiftId)) erlaubteSollPaare.set(r.shiftId, new Set());
+      erlaubteSollPaare.get(r.shiftId).add(r.personId);
+    }
+  }
+
+  const geprueft = [];
+  const gesehenePaare = new Set();
+  const geseheneSchichten = new Set();
+  /** @type {Map<string, Array<{ shiftId: string, startMs: number, endMs: number, istNacht: boolean, datum: string }>>} */
+  const geplanteSchichtenJePerson = new Map();
+
+  for (const z of zuordnungen) {
+    if (!istEinfachesObjekt(z) || hatVerboteneSchluessel(z)) {
+      fehler.push({ code: "ZUORDNUNG_UNGUELTIG", detail: "Zuordnungseintrag ist kein einfaches Objekt." });
+      continue;
+    }
+    const shiftId = typeof z.shiftId === "string" && INTERNE_ID_RE.test(z.shiftId) ? z.shiftId : null;
+    if (!shiftId || !schichtenIndex.has(shiftId)) {
+      fehler.push({ code: "SCHICHT_UNBEKANNT", shiftId: shiftId || undefined, detail: "Schicht existiert nicht." });
+      continue;
+    }
+    const schicht = schichtenIndex.get(shiftId);
+    if (schicht.raum !== kontext.raum || schicht.betriebId !== kontext.betriebId) {
+      fehler.push({ code: "MANDANT_VERLETZUNG", shiftId, detail: "Schicht gehört zu einem fremden Mandanten." });
+      continue;
+    }
+    if (geseheneSchichten.has(shiftId)) {
+      fehler.push({ code: "SCHICHT_DOPPELBELEGUNG", shiftId, detail: "Schicht wurde im Vorschlag mehrfach besetzt." });
+      continue;
+    }
+    geseheneSchichten.add(shiftId);
+
+    for (const mf of unilaetereEntscheidungFehler(z, shiftId)) fehler.push(mf);
+
+    if (z.raum !== undefined && z.raum !== kontext.raum) {
+      fehler.push({ code: "MANDANT_VERLETZUNG", shiftId, detail: "Vorschlag nennt fremden Raum." });
+      continue;
+    }
+    if (z.betriebId !== undefined && z.betriebId !== kontext.betriebId) {
+      fehler.push({ code: "MANDANT_VERLETZUNG", shiftId, detail: "Vorschlag nennt fremden Betrieb." });
+      continue;
+    }
+
+    let personId = typeof z.personId === "string" && INTERNE_ID_RE.test(z.personId) ? z.personId : null;
+    let aliasAufgeloest = null;
+    if (z.personAlias !== undefined && z.personAlias !== null) {
+      if (typeof z.personAlias !== "string" || !ALIAS_RE.test(z.personAlias)) {
+        fehler.push({ code: "ALIAS_UNGUELTIG", shiftId, detail: "Alias-Format ungültig." });
+        continue;
+      }
+      aliasAufgeloest = aliasAusKarteAufloesen(aliasKarte, z.personAlias);
+      if (!aliasAufgeloest) {
+        fehler.push({ code: "ALIAS_UNBEKANNT", shiftId, detail: "Alias ist nicht in der Alias-Karte enthalten." });
+        continue;
+      }
+      if (personId && personId !== aliasAufgeloest) {
+        fehler.push({ code: "ALIAS_ID_ABWEICHUNG", shiftId, personId, detail: "Alias und interne Personen-ID widersprechen sich." });
+        continue;
+      }
+      personId = aliasAufgeloest;
+    }
+
+    if (!personId) {
+      fehler.push({ code: "ID_PFLICHT", shiftId, detail: "Verbindliche interne Personen-ID oder gültiger Alias fehlt." });
+      continue;
+    }
+    if (fremdMandantIds.has(personId)) {
+      fehler.push({ code: "MANDANT_VERLETZUNG", shiftId, personId, detail: "Person gehört zu einem anderen Mandanten." });
+      continue;
+    }
+    const person = personenIndex.get(personId);
+    if (!person) {
+      fehler.push({ code: "PERSON_UNBEKANNT", shiftId, personId, detail: "Halluzinierte oder unbekannte Personen-ID." });
+      continue;
+    }
+
+    if (z.klarname !== undefined && z.klarname !== null) {
+      if (typeof z.klarname !== "string" || normName(z.klarname) !== normName(person.klarname)) {
+        fehler.push({ code: "NAME_ID_ABWEICHUNG", shiftId, personId, detail: "Angegebenener Klarname stimmt nicht mit der internen ID überein." });
+        continue;
+      }
+    }
+
+    if (erlaubteSollPaare !== null) {
+      const erlaubtFuerSchicht = erlaubteSollPaare.get(shiftId);
+      if (!erlaubtFuerSchicht || !erlaubtFuerSchicht.has(personId)) {
+        fehler.push({ code: "HOMONYM_ODER_SOLL_ABWEICHUNG", shiftId, personId, detail: "Zugewiesene interne ID weicht von der zulässigen Soll-Menge ab." });
+        continue;
+      }
+    }
+
+    const paarKey = `${shiftId}\u0000${personId}`;
+    if (gesehenePaare.has(paarKey)) {
+      fehler.push({ code: "DOPPELZUORDNUNG", shiftId, personId, detail: "Person ist dieser Schicht bereits zugeordnet." });
+      continue;
+    }
+    gesehenePaare.add(paarKey);
+
+    if (schicht.einheitId && person.einheitId && person.einheitId !== schicht.einheitId) {
+      const imPool = person.springer && person.poolEinheiten.has(schicht.einheitId);
+      if (!imPool) {
+        fehler.push({ code: "STANDORT_VERLETZUNG", shiftId, personId, detail: "Person gehört nicht zur Einheit/zum Standort der Schicht." });
+      }
+    }
+    if (schicht.objektId && person.objektId && person.objektId !== schicht.objektId) {
+      const imPool = person.springer && (schicht.einheitId ? person.poolEinheiten.has(schicht.einheitId) : person.poolEinheiten.has(schicht.objektId));
+      if (!imPool) {
+        fehler.push({ code: "OBJEKT_VERLETZUNG", shiftId, personId, detail: "Person ist diesem Objekt nicht zugeordnet." });
+      }
+    }
+
+    for (const q of schicht.pflichtQualifikationen) {
+      if (!person.qualifikationen.has(q)) {
+        fehler.push({ code: "QUALIFIKATION_FEHLT", shiftId, personId, detail: `Pflichtqualifikation fehlt: ${q}` });
+      }
+    }
+
+    const ausschlussKandidaten = [
+      schicht.id,
+      schicht.einheitId ? `einheit:${schicht.einheitId}` : null,
+      schicht.objektId ? `objekt:${schicht.objektId}` : null,
+      `datum:${schicht.datum}`,
+      schicht.istNacht ? "nacht" : null,
+    ].filter(Boolean);
+    if (ausschlussKandidaten.some((tag) => person.ausschluesse.has(tag))) {
+      fehler.push({ code: "AUSSCHLUSS_AKTIV", shiftId, personId, detail: "Ausdrücklicher Ausschluss für Schicht, Standort, Tag oder Nachtdienst." });
+    }
+
+    const abws = abwJePerson.get(personId) || [];
+    for (const abw of abws) {
+      if (ueberlappt(schicht, abw)) {
+        fehler.push({ code: "ABWESENHEIT_UEBERLAPPUNG", shiftId, personId, detail: "Schicht überschneidet sich mit einer hinterlegten Abwesenheit." });
+        break;
+      }
+    }
+
+    const eigeneSchichten = [
+      ...(bestehendeSchichtenJePerson.get(personId) || []).filter((e) => e.shiftId !== shiftId),
+      ...(geplanteSchichtenJePerson.get(personId) || []),
+    ];
+    for (const exist of eigeneSchichten) {
+      if (ueberlappt(schicht, exist)) {
+        fehler.push({ code: "DOPPELSCHICHT", shiftId, personId, detail: `Überschneidung mit Schicht ${exist.shiftId}.` });
+      } else {
+        const luecke = ruhezeitLueckeMin(schicht, exist);
+        if (luecke < minRuhezeitMin) {
+          fehler.push({ code: "RUHEZEIT_VERSTOSS", shiftId, personId, detail: `Ruhezeit ${Math.round(luecke)} min < ${minRuhezeitMin} min (ArbZG § 5).` });
+        }
+      }
+    }
+
+    if (person.maxNachtfolgen !== null && schicht.istNacht) {
+      const nachtTage = new Set([schicht.datum]);
+      for (const e of eigeneSchichten) if (e.istNacht) nachtTage.add(e.datum);
+      const tagMs = Date.parse(`${schicht.datum}T00:00:00Z`);
+      let kette = 1;
+      for (let d = 1; d <= 14; d += 1) {
+        if (nachtTage.has(new Date(tagMs - d * 86_400_000).toISOString().slice(0, 10))) kette += 1;
+        else break;
+      }
+      for (let d = 1; d <= 14; d += 1) {
+        if (nachtTage.has(new Date(tagMs + d * 86_400_000).toISOString().slice(0, 10))) kette += 1;
+        else break;
+      }
+      if (kette > person.maxNachtfolgen) {
+        fehler.push({ code: "NACHTFOLGE_VERSTOSS", shiftId, personId, detail: `Nachtschichtfolge ${kette} > ${person.maxNachtfolgen}.` });
+      }
+    }
+
+    if (!geplanteSchichtenJePerson.has(personId)) geplanteSchichtenJePerson.set(personId, []);
+    geplanteSchichtenJePerson.get(personId).push({
+      shiftId, startMs: schicht.startMs, endMs: schicht.endMs, istNacht: schicht.istNacht, datum: schicht.datum,
+    });
+
+    geprueft.push(Object.freeze({
+      shiftId,
+      personId,
+      klarname: person.klarname,
+      raum: kontext.raum,
+      betriebId: kontext.betriebId,
+      ...(aliasAufgeloest ? { personAlias: z.personAlias } : {}),
+    }));
+  }
+
+  return Object.freeze({
+    ok: fehler.length === 0,
+    fehler: Object.freeze(fehler.map((f) => Object.freeze(f))),
+    gepruefteZuordnungen: fehler.length === 0 ? Object.freeze(geprueft) : Object.freeze([]),
+    nurVorschlag: true,
+    entscheidungsrecht: "mensch",
+  });
+}
+
+/**
+ * Prüft die deterministische Rückübersetzung von Aliasen zu internen IDs und Klarnamen (Variante B/C).
+ * @param {{
+ *   aliasKarte: any,
+ *   ausgabeText?: string,
+ *   zuordnungen?: Array<{ personAlias?: string, personId?: string, klarname?: string }>,
+ *   personen: Array<{ id: string, klarname: string, raum: string, betriebId: string }>,
+ *   kontext: { raum: string, betriebId: string },
+ * }} eingabe
+ */
+export function rueckzuordnungPruefen(eingabe) {
+  if (!istEinfachesObjekt(eingabe) || !istEinfachesObjekt(eingabe.kontext) || !Array.isArray(eingabe.personen)) {
+    return Object.freeze({ ok: false, aufgeloest: Object.freeze([]), unbekannteAliase: Object.freeze([]), abweichungen: Object.freeze(["EINGABE_UNGUELTIG"]) });
+  }
+  const { aliasKarte, ausgabeText = "", zuordnungen = [], personen, kontext } = eingabe;
+  const pIndex = new Map();
+  for (const p of personen) {
+    if (p && p.raum === kontext.raum && p.betriebId === kontext.betriebId && typeof p.id === "string") {
+      pIndex.set(p.id, typeof p.klarname === "string" ? p.klarname.normalize("NFC").trim() : "");
+    }
+  }
+  const unbekannteAliase = [];
+  const abweichungen = [];
+  const aufgeloest = [];
+
+  if (typeof ausgabeText === "string" && ausgabeText.length > 0) {
+    for (const m of ausgabeText.matchAll(ALIAS_IM_TEXT_RE)) {
+      const token = m[0];
+      if (!token.startsWith("P_")) continue;
+      const id = aliasAusKarteAufloesen(aliasKarte, token);
+      if (!id || !pIndex.has(id)) {
+        unbekannteAliase.push(token);
+      } else {
+        aufgeloest.push(Object.freeze({ alias: token, personId: id, klarname: pIndex.get(id) }));
+      }
+    }
+  }
+
+  for (const z of Array.isArray(zuordnungen) ? zuordnungen : []) {
+    if (!istEinfachesObjekt(z) || !z.personAlias) continue;
+    const id = aliasAusKarteAufloesen(aliasKarte, z.personAlias);
+    if (!id || !pIndex.has(id)) {
+      unbekannteAliase.push(String(z.personAlias));
+      continue;
+    }
+    if (z.personId !== undefined && z.personId !== id) abweichungen.push(`ID_MISMATCH:${z.personAlias}`);
+    if (z.klarname !== undefined && normName(z.klarname) !== normName(pIndex.get(id))) abweichungen.push(`NAME_MISMATCH:${z.personAlias}`);
+  }
+
+  const ok = unbekannteAliase.length === 0 && abweichungen.length === 0;
+  return Object.freeze({
+    ok,
+    aufgeloest: Object.freeze(aufgeloest),
+    unbekannteAliase: Object.freeze([...new Set(unbekannteAliase)]),
+    abweichungen: Object.freeze(abweichungen),
+  });
+}
