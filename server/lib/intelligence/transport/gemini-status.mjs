@@ -77,9 +77,10 @@ const SA_KEY_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_ZUSATZPAKETE_JE_MONAT = 50;
 
 const DATUM = /^(\d{4})-(\d{2})-(\d{2})$/;
+const AVV_MIN_DATUM = "2024-01-01";
 const eigen = (o, k) => (o && typeof o === "object" && Object.hasOwn(o, k) ? o[k] : undefined);
 
-/** Gültiges Kalenderdatum, nicht nach dem heutigen Betriebstag (Europe/Berlin, `jetztMs`); unbrauchbare Uhr → false (paritätisch zu `freigabeGate`). */
+/** Gültiges Kalenderdatum (>= 2024-01-01), nicht nach dem heutigen Betriebstag (Europe/Berlin, `jetztMs`); unbrauchbare Uhr → false (paritätisch zu `freigabeGate`). */
 function avvDatumGueltig(s, jetztMs) {
   const m = typeof s === "string" ? DATUM.exec(s) : null;
   if (!m) return false;
@@ -89,7 +90,7 @@ function avvDatumGueltig(s, jetztMs) {
   const d = new Date(Date.UTC(jahr, monat - 1, tag));
   if (!(d.getUTCFullYear() === jahr && d.getUTCMonth() === monat - 1 && d.getUTCDate() === tag)) return false;
   if (typeof jetztMs !== "number" || !Number.isFinite(jetztMs)) return false;
-  return s <= betriebstag(new Date(jetztMs));
+  return s >= AVV_MIN_DATUM && s <= betriebstag(new Date(jetztMs));
 }
 
 function schluesselWertOk(schluessel, protokoll) {

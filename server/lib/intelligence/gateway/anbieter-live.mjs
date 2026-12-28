@@ -54,12 +54,79 @@ export const LIVE_SCHALTER_NAME = "CENTRIC" + "_KI_ANBIETER_LIVE";
 export const LIVE_SCHLUESSEL_NAME = "CENTRIC" + "_KI_ANBIETER_SCHLUESSEL";
 
 const DATUM = /^(\d{4})-(\d{2})-(\d{2})$/;
+const AVV_MIN_DATUM = "2024-01-01";
 const KENNUNG = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const BAUSTEIN_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const TEXT_MAX = 20_000;
 const VOR_TRANSPORT_SYMBOL = Symbol.for("centric.ki.vorTransport");
 const NICHT_WIEDERHOLBAR_SYMBOL = Symbol.for("centric.ki.nichtWiederholbar");
+const AUFRUF_META_SYMBOL = Symbol.for("centric.ki.aufrufMeta");
 const RETRY_AFTER_MAX_MS = 60_000;
+const BLOCK_FINISH_GRUENDE = new Set(["SAFETY", "RECITATION", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "IMAGE_SAFETY"]);
+
+function nullTokens() {
+  return Object.freeze({
+    eingabeUncached: 0,
+    cache: 0,
+    toolUse: 0,
+    eingabeGesamt: 0,
+    ausgabeKandidaten: 0,
+    thinking: 0,
+    ausgabeGesamt: 0,
+    gesamt: 0,
+  });
+}
+
+function tokensAusRoh(n) {
+  if (!n || typeof n !== "object" || Array.isArray(n)) return null;
+  const z = (v) => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= 1e9 ? v : null);
+  const hatAufschluesselung = z(n.eingabeUncached) !== null || z(n.cache) !== null || z(n.toolUse) !== null
+    || z(n.eingabeGesamt) !== null || z(n.ausgabeKandidaten) !== null || z(n.thinking) !== null || z(n.ausgabeGesamt) !== null;
+  if (hatAufschluesselung) {
+    const eingabeUncached = z(n.eingabeUncached) ?? 0;
+    const cache = z(n.cache) ?? 0;
+    const toolUse = z(n.toolUse) ?? 0;
+    const eingabeGesamt = z(n.eingabeGesamt) ?? (eingabeUncached + cache + toolUse);
+    const ausgabeKandidaten = z(n.ausgabeKandidaten) ?? 0;
+    const thinking = z(n.thinking) ?? 0;
+    const ausgabeGesamt = z(n.ausgabeGesamt) ?? (ausgabeKandidaten + thinking);
+    const gesamt = z(n.gesamt) ?? (eingabeGesamt + ausgabeGesamt);
+    return Object.freeze({
+      eingabeUncached,
+      cache,
+      toolUse,
+      eingabeGesamt,
+      ausgabeKandidaten,
+      thinking,
+      ausgabeGesamt,
+      gesamt,
+    });
+  }
+  const ein = z(n.eingabeToken);
+  const aus = z(n.ausgabeToken);
+  if (ein === null && aus === null) return null;
+  const e = ein ?? 0;
+  const a = aus ?? 0;
+  return Object.freeze({
+    eingabeUncached: e,
+    cache: 0,
+    toolUse: 0,
+    eingabeGesamt: e,
+    ausgabeKandidaten: a,
+    thinking: 0,
+    ausgabeGesamt: a,
+    gesamt: e + a,
+  });
+}
+
+function mitMeta(ziel, meta) {
+  Object.defineProperty(ziel, AUFRUF_META_SYMBOL, { value: Object.freeze(meta), enumerable: false });
+  return ziel;
+}
+
+function fehlerMitMeta(klasse, meldung, opt, meta) {
+  return mitMeta(new AnbieterFehler(klasse, meldung, opt), meta);
+}
 
 const eigen = (o, n) => (o && typeof o === "object" && Object.hasOwn(o, n) ? o[n] : undefined);   // nie über die Prototypkette
 
@@ -80,7 +147,7 @@ function berlinTag(jetztMs) {
   return `${jahr}-${monat}-${tag}`;
 }
 
-/** Gültiges Kalenderdatum, das nicht nach dem heutigen Betriebstag (Europe/Berlin, Uhr `jetztMs`) liegt; unbrauchbare Uhr → false (Auflage B). */
+/** Gültiges Kalenderdatum (>= 2024-01-01), das nicht nach dem heutigen Betriebstag (Europe/Berlin, Uhr `jetztMs`) liegt; unbrauchbare Uhr → false (Auflage B). */
 function datumGueltig(s, jetztMs) {
   const m = typeof s === "string" ? DATUM.exec(s) : null;
   if (!m) return false;
@@ -88,7 +155,7 @@ function datumGueltig(s, jetztMs) {
   if (!(d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]))) return false;
   if (typeof jetztMs !== "number" || !Number.isFinite(jetztMs)) return false;
   const heuteBerlin = berlinTag(jetztMs);
-  return typeof heuteBerlin === "string" && s <= heuteBerlin;
+  return typeof heuteBerlin === "string" && s >= AVV_MIN_DATUM && s <= heuteBerlin;
 }
 
 /** Auflage C: Leerraum zählt nicht; Vergleich ohne Leerraum und ohne Groß-/Kleinschreibung. */
@@ -230,6 +297,7 @@ export function erzeugeLiveAnbieter(o = {}) {
   const knFristOk = knFristRoh === undefined || (Number.isInteger(knFristRoh) && knFristRoh >= 1 && knFristRoh <= 30_000);
   const knFristMs = knFristRoh === undefined ? 1_000 : knFristRoh;
   const transport = o && typeof o.transport === "function" ? o.transport : null;
+  const jetzt = o && typeof o.jetzt === "function" ? o.jetzt : Date.now;
   const offen = schlussDa && schalterAn && gate.offen && transport !== null && (!mitKlarnamenGate || (knGate.offen && knFristOk));
 
   return Object.freeze({
@@ -237,14 +305,25 @@ export function erzeugeLiveAnbieter(o = {}) {
     modellOrt: /** @type {const} */ ("extern"),
     async erzeuge(eingabe) {
       /* Zwei Meldungen ohne Inhalt: Umgebung nicht gesetzt — oder gesetzt, aber Freigabe-Gate/Transport fehlt. */
-      if (!(schlussDa && schalterAn)) throw new AnbieterFehler("nicht_freigegeben", "nicht freigegeben", { vorTransport: true });
-      if (!offen) throw new AnbieterFehler("nicht_freigegeben", "nicht freigegeben (Freigabe-Gate WP-I18 geschlossen)", { vorTransport: true });
+      const vorTransportMeta = {
+        httpStatus: null,
+        modellVersion: null,
+        finishReason: null,
+        promptBlockReason: null,
+        kostenQuelle: "nicht_abgerechnet_vor_transport",
+        tokens: nullTokens(),
+        vorTransport: true,
+        antwortzeitMs: 0,
+        status: "vor_transport",
+      };
+      if (!(schlussDa && schalterAn)) throw fehlerMitMeta("nicht_freigegeben", "nicht freigegeben", { vorTransport: true }, vorTransportMeta);
+      if (!offen) throw fehlerMitMeta("nicht_freigegeben", "nicht freigegeben (Freigabe-Gate WP-I18 geschlossen)", { vorTransport: true }, vorTransportMeta);
       const e = eingabe && typeof eingabe === "object" ? eingabe : {};
       /* L5: Modell und Ausgabegrenze nur aus der Gateway-Eingabe. */
       if (typeof e.modellKennung !== "string" || !KENNUNG.test(e.modellKennung) || !Number.isInteger(e.maxAusgabeTokens) || e.maxAusgabeTokens <= 0)
-        throw new AnbieterFehler("ungueltig", "Eingabe unvollständig");
+        throw fehlerMitMeta("ungueltig", "Eingabe unvollständig", {}, { ...vorTransportMeta, status: "ungueltig" });
       const signal = e.signal;
-      if (signal && signal.aborted) throw new AnbieterFehler("zeit", "abgebrochen");
+      if (signal && signal.aborted) throw fehlerMitMeta("zeit", "abgebrochen", {}, { ...vorTransportMeta, status: "zeit" });
       if (knPruefe) {
         let erlaubt = false;
         let frist;
@@ -264,7 +343,7 @@ export function erzeugeLiveAnbieter(o = {}) {
             new Promise((r) => { frist = setTimeout(() => r(false), knFristMs); if (frist.unref) frist.unref(); }),
             abbruch,
           ]);
-          if (erg === "__aborted__" || (signal && signal.aborted)) throw new AnbieterFehler("zeit", "abgebrochen");
+          if (erg === "__aborted__" || (signal && signal.aborted)) throw fehlerMitMeta("zeit", "abgebrochen", {}, { ...vorTransportMeta, status: "zeit" });
           erlaubt = erg === true || (!!erg && typeof erg === "object" && erg.erlaubt === true);
         } catch (err) {
           if (err instanceof AnbieterFehler && err.klasse === "zeit") throw err;
@@ -273,10 +352,15 @@ export function erzeugeLiveAnbieter(o = {}) {
           clearTimeout(frist);
           if (abhoeren) abhoeren();
         }
-        if (signal && signal.aborted) throw new AnbieterFehler("zeit", "abgebrochen");
-        if (!erlaubt) throw new AnbieterFehler("nicht_freigegeben", "nicht freigegeben (Klarnamen-Gate pausiert)", { vorTransport: true });
+        if (signal && signal.aborted) throw fehlerMitMeta("zeit", "abgebrochen", {}, { ...vorTransportMeta, status: "zeit" });
+        if (!erlaubt) throw fehlerMitMeta("nicht_freigegeben", "nicht freigegeben (Klarnamen-Gate pausiert)", { vorTransport: true }, vorTransportMeta);
       }
       let r;
+      const tStart = Number(jetzt());
+      const dauerMs = () => {
+        const ende = Number(jetzt());
+        return Number.isFinite(tStart) && Number.isFinite(ende) ? Math.max(0, Math.round(ende - tStart)) : 0;
+      };
       try {
         const transportEingabe = {
           modell: e.modellKennung, maxAusgabeTokens: e.maxAusgabeTokens, funktion: e.funktion, stufe: e.stufe,
@@ -292,12 +376,24 @@ export function erzeugeLiveAnbieter(o = {}) {
         }
         r = await transport(transportEingabe);
       } catch (err) {
+        const ms = dauerMs();
         if ((signal && signal.aborted) || (err && typeof err === "object" && (err.name === "AbortError" || err.name === "TimeoutError")))
-          throw new AnbieterFehler("zeit", "abgebrochen");
-        if (err instanceof SyntaxError) throw new AnbieterFehler("ungueltig", "Antwort nicht lesbar");
-        throw new AnbieterFehler("nicht_verfuegbar", "Transportfehler");
+          throw fehlerMitMeta("zeit", "abgebrochen", {}, {
+            httpStatus: null, modellVersion: null, finishReason: null, promptBlockReason: null,
+            kostenQuelle: "unbekannt", tokens: nullTokens(), vorTransport: false, antwortzeitMs: ms, status: "zeit",
+          });
+        if (err instanceof SyntaxError)
+          throw fehlerMitMeta("ungueltig", "Antwort nicht lesbar", {}, {
+            httpStatus: null, modellVersion: null, finishReason: null, promptBlockReason: null,
+            kostenQuelle: "unbekannt", tokens: nullTokens(), vorTransport: false, antwortzeitMs: ms, status: "ungueltig",
+          });
+        throw fehlerMitMeta("nicht_verfuegbar", "Transportfehler", {}, {
+          httpStatus: null, modellVersion: null, finishReason: null, promptBlockReason: null,
+          kostenQuelle: "unbekannt", tokens: nullTokens(), vorTransport: false, antwortzeitMs: ms, status: "nicht_verfuegbar",
+        });
       }
-      if (signal && signal.aborted) throw new AnbieterFehler("zeit", "abgebrochen");
+      const ms = dauerMs();
+      const rawMeta = r && typeof r === "object" ? r[AUFRUF_META_SYMBOL] : null;
       const status = r && typeof r === "object" ? r.status : undefined;
       const vorTransport = Boolean(r && typeof r === "object" && r[VOR_TRANSPORT_SYMBOL] === true);
       const nichtWiederholbar = Boolean(r && typeof r === "object" && r[NICHT_WIEDERHOLBAR_SYMBOL] === true);
@@ -305,21 +401,59 @@ export function erzeugeLiveAnbieter(o = {}) {
         && r.retryAfterMs >= 0 && r.retryAfterMs <= RETRY_AFTER_MAX_MS
         ? r.retryAfterMs
         : null;
-      if (status === 408) throw new AnbieterFehler("zeit", "Zeitüberschreitung");
-      if (status === 413) throw new AnbieterFehler("zu_gross", "Eingabegrenze");
-      if (status === 429) throw new AnbieterFehler("begrenzt", "Ratenbegrenzung", { vorTransport, nichtWiederholbar, retryAfterMs });
-      if (Number.isInteger(status) && status >= 400 && status < 500) throw new AnbieterFehler("ungueltig", "Status");
+      const baueMeta = (ueber) => {
+        if (vorTransport) return { ...vorTransportMeta, antwortzeitMs: ms };
+        const fallbackHttp = Number.isInteger(status) && status >= 100 && status <= 599 ? status : null;
+        const baseTokens = (rawMeta && tokensAusRoh(rawMeta.tokens))
+          || (r && r.daten && tokensAusRoh(r.daten.nutzung))
+          || nullTokens();
+        const baseQuelle = rawMeta && typeof rawMeta.kostenQuelle === "string"
+          ? rawMeta.kostenQuelle
+          : (Number.isInteger(status) && status >= 400 && status <= 599 && status !== 408
+            ? "nicht_abgerechnet_fehler"
+            : (Number.isInteger(status) && status >= 200 && status <= 299 && r && r.daten && tokensAusRoh(r.daten.nutzung)
+              ? "anbieter_usage"
+              : "unbekannt"));
+        return {
+          httpStatus: rawMeta && rawMeta.httpStatus !== undefined ? rawMeta.httpStatus : fallbackHttp,
+          modellVersion: rawMeta ? (rawMeta.modellVersion ?? null) : null,
+          finishReason: rawMeta ? (rawMeta.finishReason ?? null) : null,
+          promptBlockReason: rawMeta ? (rawMeta.promptBlockReason ?? null) : null,
+          kostenQuelle: baseQuelle,
+          tokens: baseTokens,
+          vorTransport: false,
+          antwortzeitMs: rawMeta && Number.isSafeInteger(rawMeta.antwortzeitMs) ? rawMeta.antwortzeitMs : ms,
+          status: ueber,
+        };
+      };
+      if (signal && signal.aborted) {
+        throw fehlerMitMeta("zeit", "abgebrochen", {}, baueMeta("zeit"));
+      }
+      if (status === 408) throw fehlerMitMeta("zeit", "Zeitüberschreitung", {}, baueMeta("zeit"));
+      if (status === 413) throw fehlerMitMeta("zu_gross", "Eingabegrenze", {}, baueMeta("zu_gross"));
+      if (status === 429) throw fehlerMitMeta("begrenzt", "Ratenbegrenzung", { vorTransport, nichtWiederholbar, retryAfterMs }, baueMeta("begrenzt"));
+      if (Number.isInteger(status) && status >= 400 && status < 500) {
+        const metaGrund = rawMeta && rawMeta.promptBlockReason
+          ? "prompt_block"
+          : (rawMeta && rawMeta.finishReason && BLOCK_FINISH_GRUENDE.has(rawMeta.finishReason)
+            ? "safety_block"
+            : "ungueltig");
+        throw fehlerMitMeta("ungueltig", "Status", {}, baueMeta(metaGrund));
+      }
       if (!Number.isInteger(status) || status < 200 || status > 299) {
-        throw new AnbieterFehler("nicht_verfuegbar", "Status", { vorTransport, nichtWiederholbar, retryAfterMs });
+        throw fehlerMitMeta("nicht_verfuegbar", "Status", { vorTransport, nichtWiederholbar, retryAfterMs }, baueMeta("nicht_verfuegbar"));
       }
       const d = r.daten;
-      if (!d || typeof d !== "object" || Array.isArray(d)) throw new AnbieterFehler("ungueltig", "leer");
-      if (d.abbruch === "laenge") throw new AnbieterFehler("zu_gross", "Ausgabegrenze");
+      if (!d || typeof d !== "object" || Array.isArray(d)) throw fehlerMitMeta("ungueltig", "leer", {}, baueMeta("ungueltig"));
+      if (d.abbruch === "laenge") throw fehlerMitMeta("zu_gross", "Ausgabegrenze", {}, baueMeta("zu_gross"));
       if (d.abbruch !== undefined && d.abbruch !== null && d.abbruch !== "ende" && d.abbruch !== "stop")
-        throw new AnbieterFehler("ungueltig", "Abbruch");
-      if (!ausgabeSchemaOk(d.ausgabe)) throw new AnbieterFehler("schema", "Schema");
+        throw fehlerMitMeta("ungueltig", "Abbruch", {}, baueMeta("ungueltig"));
+      if (!ausgabeSchemaOk(d.ausgabe)) throw fehlerMitMeta("schema", "Schema", {}, baueMeta("schema"));
       const n = d.nutzung && typeof d.nutzung === "object" ? d.nutzung : {};
-      return { ausgabe: d.ausgabe, nutzung: { eingabeToken: n.eingabeToken, ausgabeToken: n.ausgabeToken } };
+      return mitMeta(
+        { ausgabe: d.ausgabe, nutzung: { eingabeToken: n.eingabeToken, ausgabeToken: n.ausgabeToken } },
+        baueMeta("ok"),
+      );
     },
     toJSON() { return { id: "live", freigegeben: offen }; },
     toString() { return "[LiveAnbieter]"; },

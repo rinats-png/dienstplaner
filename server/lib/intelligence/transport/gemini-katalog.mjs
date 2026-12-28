@@ -122,14 +122,59 @@ export function erzeugeGeminiKostenrechner(a) {
   const ausgabeMax = a.ausgabeTokenMax;
   const kurs = a.euroJeUsd ?? GEMINI_WECHSELKURS_VORGABE.euroJeUsd;
   const aufschlag = a.aufschlag ?? GEMINI_PREISFAKTOREN.datenresidenzEu.faktor;
+  const cacheFaktor = a.cacheFaktor ?? 1.0;
   if (!ganzePlus(eingabeMax) || !ganzePlus(ausgabeMax)) throw fehler("Tokengrenze");
   if (!preis(kurs) || kurs > 5 || !preis(aufschlag) || aufschlag < 1 || aufschlag > 3) throw fehler("Faktor/Kurs");
+  if (typeof cacheFaktor !== "number" || !Number.isFinite(cacheFaktor) || cacheFaktor < 0 || cacheFaktor > 1) throw fehler("cacheFaktor");
 
-  const rechneMikro = (eintrag, einTok, ausTok) => {
-    const usd = (einTok * eintrag.eingabeUsdJeMTok + ausTok * eintrag.ausgabeUsdJeMTok) / 1_000_000;
-    const exakt = usd * aufschlag * kurs * MIKRO_JE_EURO;
+  const rechneMikro = (eintrag, einTokEff, ausTok, rabattFaktor = 1.0) => {
+    const usd = (einTokEff * eintrag.eingabeUsdJeMTok + ausTok * eintrag.ausgabeUsdJeMTok) / 1_000_000;
+    const exakt = usd * aufschlag * kurs * rabattFaktor * MIKRO_JE_EURO;
     const mikro = Math.ceil(Math.max(0, exakt - 1e-6));
     return Number.isSafeInteger(mikro) ? mikro : null;
+  };
+
+  const tokenZahlOk = (v) => Number.isSafeInteger(v) && v >= 0;
+
+  const eingabeEffektiv = (n) => {
+    const hatTeile = Object.hasOwn(n, "eingabeUncached") && n.eingabeUncached !== undefined
+      || Object.hasOwn(n, "cache") && n.cache !== undefined
+      || Object.hasOwn(n, "toolUse") && n.toolUse !== undefined;
+    if (hatTeile) {
+      const uncached = n.eingabeUncached === undefined ? 0 : n.eingabeUncached;
+      const cache = n.cache === undefined ? 0 : n.cache;
+      const toolUse = n.toolUse === undefined ? 0 : n.toolUse;
+      if (!tokenZahlOk(uncached) || !tokenZahlOk(cache) || !tokenZahlOk(toolUse)) return null;
+      if (Object.hasOwn(n, "eingabeGesamt") && n.eingabeGesamt !== undefined) {
+        if (!tokenZahlOk(n.eingabeGesamt)) return null;
+        if (uncached === 0 && cache === 0 && toolUse === 0 && n.eingabeGesamt > 0) return n.eingabeGesamt;
+      }
+      /* Niemals cache zusätzlich auf eingabeGesamt addieren (verhindert Doppelzählung). */
+      return uncached + toolUse + cache * cacheFaktor;
+    }
+    if (Object.hasOwn(n, "eingabeGesamt") && n.eingabeGesamt !== undefined) {
+      return tokenZahlOk(n.eingabeGesamt) ? n.eingabeGesamt : null;
+    }
+    return tokenZahlOk(n.eingabeToken) ? n.eingabeToken : null;
+  };
+
+  const ausgabeEffektiv = (n) => {
+    const hatTeile = Object.hasOwn(n, "ausgabeKandidaten") && n.ausgabeKandidaten !== undefined
+      || Object.hasOwn(n, "thinking") && n.thinking !== undefined;
+    if (hatTeile) {
+      const kandidaten = n.ausgabeKandidaten === undefined ? 0 : n.ausgabeKandidaten;
+      const thinking = n.thinking === undefined ? 0 : n.thinking;
+      if (!tokenZahlOk(kandidaten) || !tokenZahlOk(thinking)) return null;
+      if (Object.hasOwn(n, "ausgabeGesamt") && n.ausgabeGesamt !== undefined) {
+        if (!tokenZahlOk(n.ausgabeGesamt)) return null;
+        if (kandidaten === 0 && thinking === 0 && n.ausgabeGesamt > 0) return n.ausgabeGesamt;
+      }
+      return kandidaten + thinking;
+    }
+    if (Object.hasOwn(n, "ausgabeGesamt") && n.ausgabeGesamt !== undefined) {
+      return tokenZahlOk(n.ausgabeGesamt) ? n.ausgabeGesamt : null;
+    }
+    return tokenZahlOk(n.ausgabeToken) ? n.ausgabeToken : null;
   };
 
   const eintragFuerStufe = (stufe) => {
@@ -144,6 +189,7 @@ export function erzeugeGeminiKostenrechner(a) {
     promptCaching: false,
     kurs,
     aufschlag,
+    cacheFaktor,
     /** Konservativer Höchstwert je Aufruf (Mikroeuro, für Vorab-Reservierung B9). */
     kostenMaxJeStufe(stufe, grenzen = null) {
       const e = eintragFuerStufe(stufe);
@@ -153,14 +199,15 @@ export function erzeugeGeminiKostenrechner(a) {
       const max = rechneMikro(e, ein, aus);
       return max === null ? Infinity : max;
     },
-    /** Tatsächliche Kosten nach Antwort (inkl. Thinking-/Cache-Tokens, oder null bei fehlenden Werten). */
+    /** Tatsächliche Kosten nach Antwort (aufgeschlüsselte Tokens oder Legacy { eingabeToken, ausgabeToken }, inkl. Batch-50-%-Abschlag). */
     kostenIst(stufe, nutzung) {
       const e = eintragFuerStufe(stufe);
       if (!e || !nutzung || typeof nutzung !== "object") return null;
-      const ein = nutzung.eingabeToken;
-      const aus = nutzung.ausgabeToken;
-      if (!Number.isSafeInteger(ein) || ein < 0 || !Number.isSafeInteger(aus) || aus < 0) return null;
-      return rechneMikro(e, ein, aus);
+      const ein = eingabeEffektiv(nutzung);
+      const aus = ausgabeEffektiv(nutzung);
+      if (ein === null || aus === null) return null;
+      const rabattFaktor = nutzung.batch === true ? 0.5 : 1.0;
+      return rechneMikro(e, ein, aus, rabattFaktor);
     },
   });
 }

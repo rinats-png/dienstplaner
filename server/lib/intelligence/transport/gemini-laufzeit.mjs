@@ -21,6 +21,7 @@ import { EINGABE_GRENZEN, EINGABE_ZUSCHLAG_TOKEN, Limits, funktionsTokenLimit } 
 import { erzeugeHilfeEinhaengung } from "../funktionen/hilfe-einhaengung.mjs";
 import { MIKRO_JE_EURO } from "../credits-vorgaben.mjs";
 import {
+  GEMINI_ABRUFDATUM,
   GEMINI_PREISFAKTOREN,
   geminiKatalogFuerProfil,
   geminiRegistryAusKatalog,
@@ -31,6 +32,7 @@ import { erzeugeKostenfenster, kostenfensterTransport, istKostenfensterStopp } f
 import { erzeugeCircuitBreaker, circuitBreakerTransport } from "../limits/circuit-breaker.mjs";
 import {
   GEMINI_ENV_NAMEN,
+  GEMINI_FUNKTIONS_KATALOG_19,
   mandantenBudgetGrenzen,
   endpunktAusEnv,
   geminiLaufzeitStatus,
@@ -76,6 +78,10 @@ export { GEMINI_ENV_NAMEN, mandantenBudgetGrenzen, geminiLaufzeitStatus };
  *   fetchFn?: typeof fetch,
  *   jetzt?: () => number,
  *   katalog?: Record<string, any>,
+ *   aufrufProtokollSenke?: (ereignis: object) => void | Promise<void>,
+ *   aufrufMetaKontext?: (sitzung: any, funktion: string) => Record<string, any> | null,
+ *   kategorie?: string,
+ *   verarbeitungsArt?: string,
  * }} deps
  */
 export function erzeugeGeminiLaufzeit(deps) {
@@ -223,6 +229,24 @@ export function erzeugeGeminiLaufzeit(deps) {
     jetzt: deps.jetzt,
   });
 
+  const regionalFaktor = (e.protokoll === "vertex_gemini" && e.region !== "global")
+    ? GEMINI_PREISFAKTOREN.datenresidenzEu.faktor
+    : GEMINI_PREISFAKTOREN.global.faktor;
+  const funktionByCode = new Map(GEMINI_FUNKTIONS_KATALOG_19.map((f) => [f.code, f]));
+  const funktionInfoFuer = (code) => {
+    const f = funktionByCode.get(code);
+    return f ? { id: f.id, code: f.code, titel: f.titel } : { id: code, code, titel: code };
+  };
+  const aufrufKostenInfo = Object.freeze({
+    anbieter: "google_gemini",
+    protokoll: e.protokoll,
+    preisKatalogStand: GEMINI_ABRUFDATUM,
+    wechselkursEuroJeUsd: e.eurJeUsd,
+    regionalFaktor,
+    ...(typeof deps.kategorie === "string" ? { kategorie: deps.kategorie } : {}),
+    ...(typeof deps.verarbeitungsArt === "string" ? { verarbeitungsArt: deps.verarbeitungsArt } : {}),
+  });
+
   const gateway = erzeugeGateway({
     anbieter,
     ladeBestand: deps.ladeBestand,
@@ -243,6 +267,10 @@ export function erzeugeGeminiLaufzeit(deps) {
     ...(deps.faktenquelle !== undefined ? { faktenquelle: deps.faktenquelle } : {}),
     ...(deps.gegenrechnung !== undefined ? { gegenrechnung: deps.gegenrechnung } : {}),
     ...(deps.hoechsteStufe !== undefined ? { hoechsteStufe: deps.hoechsteStufe } : {}),
+    ...(typeof deps.aufrufProtokollSenke === "function" ? { aufrufProtokollSenke: deps.aufrufProtokollSenke } : {}),
+    ...(typeof deps.aufrufMetaKontext === "function" ? { aufrufMetaKontext: deps.aufrufMetaKontext } : {}),
+    aufrufKostenInfo,
+    funktionInfoFuer,
     jetzt: deps.jetzt,
     requireHartTagesKosten: true,
     kostenMaxJeStufe: (stufe, grenzen) => kostenrechner.kostenMaxJeStufe(stufe, grenzen),
@@ -263,6 +291,10 @@ export function erzeugeGeminiLaufzeit(deps) {
     namenspolitik: deps.namenspolitik,
     ...(zeitenEff !== undefined ? { zeiten: zeitenEff } : {}),
     ...(deps.schlafen !== undefined ? { schlafen: deps.schlafen } : {}),
+    ...(typeof deps.aufrufProtokollSenke === "function" ? { aufrufProtokollSenke: deps.aufrufProtokollSenke } : {}),
+    ...(typeof deps.aufrufMetaKontext === "function" ? { aufrufMetaKontext: deps.aufrufMetaKontext } : {}),
+    aufrufKostenInfo,
+    funktionInfoFuer,
     jetzt: deps.jetzt,
     requireHartTagesKosten: true,
     kostenMaxJeStufe: (stufe, grenzen) => kostenrechner.kostenMaxJeStufe(stufe, grenzen),
