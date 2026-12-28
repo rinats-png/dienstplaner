@@ -90,9 +90,15 @@ async function standardAbruf(pfad, init = {}) {
 export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false, demo = false, sitz = null }) {
   const istDemo = demo === true || !!(sitz && sitz.demo === true)
     || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
+  const sitzZweifaktor = sitz && typeof sitz.zweifaktor === "boolean" ? sitz.zweifaktor : null;
+  const zugangZweifaktor = (() => {
+    const z = typeof zugangsdaten === "function" ? zugangsdaten() : null;
+    return z && typeof z.zweifaktor === "boolean" ? z.zweifaktor : null;
+  })();
+  const ohneZweifaktor = !istDemo && (sitzZweifaktor === false || (sitzZweifaktor === null && zugangZweifaktor === false));
   const [grants, setGrants] = useState([]);
   const [audit, setAudit] = useState([]);
-  const [laedt, setLaedt] = useState(!istDemo);
+  const [laedt, setLaedt] = useState(!istDemo && !ohneZweifaktor);
   const [aktionLaeuft, setAktionLaeuft] = useState(false);
   const [fehler, setFehler] = useState("");
   const [meldung, setMeldung] = useState("");
@@ -106,7 +112,7 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false,
   const [formFehler, setFormFehler] = useState("");
 
   const laden = useCallback(async () => {
-    if (istDemo) {
+    if (istDemo || ohneZweifaktor) {
       setGrants([]);
       setAudit([]);
       setFehler("");
@@ -124,7 +130,7 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false,
     } finally {
       setLaedt(false);
     }
-  }, [apiAufruf, istDemo]);
+  }, [apiAufruf, istDemo, ohneZweifaktor]);
 
   useEffect(() => {
     laden();
@@ -135,7 +141,7 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false,
   };
 
   const erstellen = async () => {
-    if (istDemo) return;
+    if (istDemo || ohneZweifaktor) return;
     setFormFehler("");
     setMeldung("");
     if (supportfallId.trim().length < 3) {
@@ -185,7 +191,7 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false,
   };
 
   const widerrufen = async (grantId) => {
-    if (istDemo) return;
+    if (istDemo || ohneZweifaktor) return;
     setFehler("");
     setMeldung("");
     setAktionLaeuft(true);
@@ -218,7 +224,7 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false,
           </Abschnitt>
           <Filterleiste
             rechts={
-              <Btn kind="plain" size="sm" onClick={laden} disabled={laedt || aktionLaeuft}>
+              <Btn kind="plain" size="sm" onClick={laden} disabled={laedt || aktionLaeuft || ohneZweifaktor}>
                 Aktualisieren
               </Btn>
             }
@@ -229,7 +235,7 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false,
           rubrik="Transparenz & Datenschutz (§ 19)"
           sub="Ohne Ihre ausdrückliche Freigabe hat der Support keinen Lesezugriff. Gesundheits-, Lohn- und Bankdaten sind technisch dauerhaft ausgeschlossen."
           right={
-            <Btn kind="plain" size="sm" onClick={laden} disabled={laedt || aktionLaeuft}>
+            <Btn kind="plain" size="sm" onClick={laden} disabled={laedt || aktionLaeuft || ohneZweifaktor}>
               Aktualisieren
             </Btn>
           }
@@ -238,7 +244,17 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false,
         </H1>
       )}
 
-      <KpiRow min={180}>
+      {ohneZweifaktor ? (
+        <Card still data-supportzugriff-2fa-hinweis="">
+          <Leer
+            symbol="shield-lock"
+            titel="Zwei-Faktor-Anmeldung erforderlich"
+            text="Für Support-Freigaben ist eine Anmeldung mit zweitem Faktor erforderlich. Bitte richten Sie die Zwei-Faktor-Anmeldung in Ihrem Konto ein und melden Sie sich anschließend erneut an, um Support-Freigaben einzusehen oder zu verwalten."
+          />
+        </Card>
+      ) : (
+        <>
+          <KpiRow min={180}>
         <Kpi label="Aktive Freigaben" value={aktiveGrants.length} tone={aktiveGrants.length ? "ok" : "text"} />
         <Kpi label="Vergangene / widerrufene" value={beendeteGrants.length} />
         <Kpi label="Protokollierte Lesezugriffe" value={leseZugriffe} tone={leseZugriffe ? "accent" : "text"} />
@@ -416,6 +432,8 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false,
           </div>
         )}
       </Card>
+        </>
+      )}
     </section>
   );
 }

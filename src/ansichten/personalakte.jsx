@@ -1,13 +1,14 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { kuenftigerBeginn, luecken, zeitraeume } from "../../server/lib/beschaeftigung.mjs";
+import { kuenftigerBeginn, luecken, zeitraeume, aktuellerBeginn } from "../../server/lib/beschaeftigung.mjs";
+import { austrittWertFehler } from "../../server/lib/austritt.mjs";
 import { useState } from "react";
 import { heute, fKurz, fDatum, MON, DOW } from "../lib/datum.js";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { kontoStandText, kontoVerlaufImJahr } from "../lib/kontostand.js";
 import { neuVergebenText, NEU_VERGEBEN_LEITUNG } from "../lib/zugangstexte.js";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
-import { kontoZeitraum, urlaubskonto, istStunden, sollStunden, stundenkonto, nachtJahr, darfEinheit, kontoSichtbar, abwArt, teilzeitProfil, kontoVerlauf, pauseAnwesenheitFaelle, ABW, eintrittUebernehmen } from "../lib/fachlogik.js";
-import { darf, krankRolle } from "../lib/berechtigung.js";
+import { kontoZeitraum, urlaubskonto, istStunden, sollStunden, stundenkonto, nachtJahr, darfEinheit, kontoSichtbar, abwArt, teilzeitProfil, kontoVerlauf, pauseAnwesenheitFaelle, ABW, eintrittUebernehmen, FENSTER } from "../lib/fachlogik.js";
+import { darf, krankRolle, nurPruefzugang } from "../lib/berechtigung.js";
 import { pad, alterAm, addDays } from "../regelwerk.js";
 import { Sheet } from "../ui/leisten.jsx";
 import { Pill, KpiRow, Kpi, Lab, Field, Inp, Sel, Schalter, Card, Btn } from "../ui/bausteine.jsx";
@@ -32,6 +33,7 @@ import { EinsatzAuswertungKarte, EinsatzNachweisKarte } from "../komponenten/ein
 import { ArbeitszeitverteilungKarte, OhneGutschriftHinweis } from "./arbeitszeitverteilung.jsx";
 import { UrlaubsanspruchKarte } from "./urlaubsanspruch.jsx";
 import { UrlaubsfristenKarte } from "./urlaubsfristen.jsx";
+import { Verfuegbarkeit } from "./verfuegbarkeit.jsx";
 import { darfHoechstzahlUeberschreiten } from "../warnstufen.js";
 import { pruefeBereitschaftOptOut, optOutWirksamAm, OPT_OUT_WIDERRUFSFRIST_MONATE, OPT_OUT_MAX_STUNDEN } from "../../server/lib/modul-bereitschaftsdienst.mjs";
 
@@ -152,6 +154,7 @@ function Wiedereintritt({ sitz, m, p, akt }) {
   const [einheitId, setEinheit] = useState("");
   const [fehler, setFehler] = useState(/** @type {string | null} */ (null));
   const [laeuft, setLaeuft] = useState(false);
+  const [bestaetigen, setBestaetigen] = useState(false);
   if (!sitz || !["leitung", "kunde"].includes(krankRolle(sitz)) || p.anonym) return null;
   const perioden = luecken(p).length ? zeitraeume(p) : null;
   const ausgetreten = !!p.austritt && p.austritt < heute() && !!akt.wiedereintritt && darf(sitz, "staff.edit");
@@ -168,15 +171,22 @@ function Wiedereintritt({ sitz, m, p, akt }) {
       : url && typeof url.rest === "number" && `Resturlaub ${ende.slice(0, 4)}: ${n1(url.rest)} Tage`,
   ].filter(Boolean);
 
-  const eintragen = async () => {
+  const eintragen = () => {
     if (laeuft) return;
     setFehler(null);
     if (!ab || !einheitId) return setFehler("Bitte Datum und Einheit wählen.");
-    if (!window.confirm(`Wiedereintritt ab ${fDatum(ab)} eintragen? Alle früheren Zugänge dieser Person enden endgültig.`)) return;
+    setBestaetigen(true);
+  };
+
+  const bestaetigtEintragen = async () => {
+    if (laeuft) return;
+    setFehler(null);
+    if (!ab || !einheitId) { setBestaetigen(false); return setFehler("Bitte Datum und Einheit wählen."); }
     setLaeuft(true);
     try {
       const r = await akt.wiedereintritt({ personId: p.id, ab, einheitId });
       if (r && r.fehler) setFehler(r.fehler);
+      else setBestaetigen(false);
     } catch (err) {
       setFehler((err && err.message) || "Der Wiedereintritt ließ sich nicht eintragen.");
     } finally {
@@ -193,12 +203,21 @@ function Wiedereintritt({ sitz, m, p, akt }) {
         <p>Wiedereintritt: dieselbe Person, neuer Zeitraum. Rolle danach „Beschäftigte“, alte Zugänge und Rechte leben nicht auf. {neuVergebenText("mitarbeiter")}{" "}
           „Austritt zurücknehmen“ ist nur für einen falsch eingetragenen Austritt gedacht.</p>
         <div data-entwurf="">
-          <Field label="Wiedereintritt ab"><Inp type="date" value={ab} min={addDays(p.austritt, 1)} onChange={(e) => setAb(e.target.value)} /></Field>
-          <Field label={m.einheitLabel}><Sel value={einheitId} onChange={(e) => setEinheit(e.target.value)}>
+          <Field label="Wiedereintritt ab"><Inp type="date" value={ab} min={addDays(p.austritt, 1)} onChange={(e) => { setAb(e.target.value); setBestaetigen(false); setFehler(null); }} /></Field>
+          <Field label={m.einheitLabel}><Sel value={einheitId} onChange={(e) => { setEinheit(e.target.value); setBestaetigen(false); setFehler(null); }}>
             <option value="">— wählen —</option>
             {m.einheiten.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel></Field>
           <Btn kind="primary" disabled={laeuft} onClick={eintragen}>Wiedereintritt eintragen</Btn>
         </div>
+        {bestaetigen && (
+          <Hinweisband ton="warn" titel="Wiedereintritt bestätigen" style={{ marginTop: 11 }}>
+            <div>Wiedereintritt ab {fDatum(ab)} eintragen? Alle früheren Zugänge dieser Person enden endgültig.</div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+              <Btn kind="primary" disabled={laeuft} onClick={bestaetigtEintragen}>Verbindlich eintragen</Btn>
+              <Btn kind="quiet" disabled={laeuft} onClick={() => setBestaetigen(false)}>Abbrechen</Btn>
+            </div>
+          </Hinweisband>
+        )}
       </>)}
       {fehler && <Fehlerband>{fehler}</Fehlerband>}
     </div>);
@@ -206,6 +225,23 @@ function Wiedereintritt({ sitz, m, p, akt }) {
 
 /** Wer erst später eintritt, hat Einheit und Standort am Eintrittstag (wie die Personalliste) — davor ist er nirgends. */
 const stichtag = (p, d0) => (!p.austritt && kuenftigerBeginn(p, d0)) || d0;
+
+/** Fasst das wöchentliche Verfügbarkeitsraster (7 × 3 Fenster, vgl. server/lib/engine/einsatz.mjs) lesbar zusammen. */
+function verfuegbarkeitZusammenfassung(v) {
+  if (!v || !v.aktiv) {
+    return { eingeschraenkt: false, frei: DOW.length * FENSTER.length, gesperrt: [] };
+  }
+  const raster = Array.isArray(v.raster) ? v.raster : [];
+  let frei = 0;
+  const gesperrt = [];
+  for (let d = 0; d < DOW.length; d++) {
+    for (const f of FENSTER) {
+      if (raster[d * 3 + f.id] !== false) frei += 1;
+      else gesperrt.push(`${DOW[d]} ${f.name}`);
+    }
+  }
+  return { eingeschraenkt: true, frei, gesperrt };
+}
 
 /** Steht in einem Feld mit eigenem Knopf etwas noch nicht Gespeichertes? Gespeichert ist, was im Bestand steht — auch
     nach der Rückfrage zu Einteilungen; wird sie abgebrochen, bleibt es ein Entwurf. */
@@ -232,6 +268,10 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
   const [urlaubOffen, setUrlaubOffen] = useState(false);
   const [fristenOffen, setFristenOffen] = useState(false);
   const [stammOffen, setStammOffen] = useState(false);
+  const [austrittOffen, setAustrittOffen] = useState(false);
+  const [austrittDatum, setAustrittDatum] = useState("");
+  const [austrittFehler, setAustrittFehler] = useState(/** @type {string | null} */ (null));
+  const [verfOffen, setVerfOffen] = useState(false);
   if (!p) return null;
   const jahr = Number(ym.slice(0, 4)), d0 = heute();
   const st = stichtag(p, d0), ab = vers.ab || st;
@@ -241,6 +281,16 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
   /* Schreibwege in der Personalakte entsprechen server/lib/rechte.mjs (einheitZusammen): nur mit staff.edit. */
   const editierbar = darf(sitz, "staff.edit");
   const zeigt = kontoSichtbar(sitz, p);
+  /* Verfügbarkeit: Bearbeiten exakt nach server/lib/rechte.mjs — SCHREIBEN_VOLL (leitung/planer/kunde mit staff.edit)
+     oder eigene Person (SELBST_FELDER, ohne Prüfzugang Betriebsrat). Fremde Personen für subplaner/betriebsrat: nur lesend. */
+  const istEigenePerson = !!sitz.person && p.id === sitz.person.id;
+  const kannVerfuegbarkeitBearbeiten = (editierbar && ["leitung", "planer", "kunde"].includes(krankRolle(sitz)))
+    || (istEigenePerson && !nurPruefzugang(sitz) && p.imSchichtdienst !== false);
+  const kannVerfuegbarkeitSehen = editierbar
+    || istEigenePerson
+    || darfEinheit(sitz, einheitAm(p, st))
+    || !!(p.verfuegbarkeit && typeof p.verfuegbarkeit === "object");
+  const verfZusammen = verfuegbarkeitZusammenfassung(p.verfuegbarkeit);
   const nm = Array.from({ length: 12 }, (_, i) => istStunden(m, p, `${jahr}-${pad(i + 1)}`).nacht);
   const maxN = Math.max(1, ...nm);
   /* A11Y-2 (Review #445): Monat der Ansicht; die Monatswerte als Text für Vorlesesoftware (nicht nur im title). */
@@ -251,14 +301,30 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
   const eintragen = () => {
     setFehler(null);
     if (form.bis < form.von) return setFehler("Das Ende liegt vor dem Beginn.");
-    const k = m.abwesenheiten.find((a) => a.personId === p.id && a.von <= form.bis && form.von <= a.bis);
+    const k = (m.abwesenheiten || []).find((a) => a.personId === p.id && a.von <= form.bis && form.von <= a.bis);
     if (k) return setFehler(`Überschneidet sich mit ${abwArt(k.art).label} vom ${fKurz(k.von)} bis ${fKurz(k.bis)}. Bestehenden Eintrag zuerst kürzen oder löschen.`);
     akt.neueAbwesenheit(p.id, form.art, form.von, form.bis);
   };
 
-  return (
+  const austrittUebernehmen = () => {
+    const datum = austrittDatum.trim();
+    if (!datum) { setAustrittFehler("Bitte ein Austrittsdatum (JJJJ-MM-TT) eingeben."); return; }
+    const grund = austrittWertFehler(datum, aktuellerBeginn(p));
+    if (grund) { setAustrittFehler(grund); return; }
+    const aktivL = (x) => x.rolle === "leitung" && (x.status === undefined || x.status === null || x.status === "aktiv")
+      && !x.anonym && !x.austritt && !x.zugangRuht;
+    if (p.rolle === "leitung" && !(m.personen || []).some((x) => x.id !== p.id && aktivL(x))) {
+      setAustrittFehler("Für die letzte Organisationsleitung kann kein Austritt eingetragen werden. Erst eine Nachfolge bestimmen.");
+      return;
+    }
+    setAustrittFehler(null);
+    setAustrittOffen(false);
+    akt.setzeAustritt(p.id, datum);
+  };
+
+  return (<>
     <Sheet open onClose={onClose} titel={`${p.vorname} ${p.nachname}`} width={800} sofort
-      erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw }, d0) && !urlaubOffen && !fristenOffen && !stammOffen}>
+      erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw }, d0) && !urlaubOffen && !fristenOffen && !stammOffen && !verfOffen}>
       <div style={{ display: "flex", gap: 9, alignItems: "center", marginBottom: 22, flexWrap: "wrap" }}>
         <Pill tone="accent">{e ? e.name : "ohne Zuordnung"}</Pill>{p.funktion && <Pill>{p.funktion}</Pill>}
         {(p.eintritt === null || p.eintritt === "") && <Pill tone="warn">Eintritt fehlt</Pill>}
@@ -315,6 +381,43 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
         <div className="karte" style={{ padding: 16, marginBottom: 22 }}>
           <EinsatzregelListe regeln={p.planungsregeln} />
         </div>)}
+
+      {kannVerfuegbarkeitSehen && (
+        <section aria-label="Verfügbarkeit" data-testid="personalakte-verfuegbarkeit" style={{ marginBottom: 22 }}>
+          <Lab style={{ marginBottom: 11 }}>Verfügbarkeit</Lab>
+          <Card style={{ padding: 16 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
+              <Pill size="sm" tone={!verfZusammen.eingeschraenkt ? "ok" : verfZusammen.frei < 8 ? "warn" : "neutral"}>
+                {verfZusammen.eingeschraenkt ? `${verfZusammen.frei} von 21 frei` : "Uneingeschränkt"}
+              </Pill>
+              {kannVerfuegbarkeitBearbeiten && !!akt && typeof akt.setzeVerfuegbarkeit === "function" && (
+                <Btn size="sm" onClick={() => setVerfOffen(true)}>Verfügbarkeit bearbeiten</Btn>
+              )}
+            </div>
+            <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.5, ...NUM }}>
+              {!verfZusammen.eingeschraenkt
+                ? "Jederzeit einsetzbar — keine wöchentliche Einschränkung hinterlegt."
+                : verfZusammen.gesperrt.length === 0
+                  ? "Einschränkung aktiv, aktuell sind alle 21 Zeitfenster freigegeben."
+                  : verfZusammen.frei === 0
+                    ? "Alle 21 wöchentlichen Zeitfenster sind gesperrt."
+                    : `Gesperrte Zeitfenster: ${verfZusammen.gesperrt.join(", ")}.`}
+            </div>
+            {verfZusammen.eingeschraenkt && verfZusammen.frei < 8 && (
+              <div style={{ fontSize: 12.5, color: C.warn, marginTop: 8, lineHeight: 1.45 }}>
+                Bei {verfZusammen.frei} freigegebenen Zeitfenstern ist eine Einplanung kaum möglich.
+              </div>
+            )}
+            {!kannVerfuegbarkeitBearbeiten && (
+              <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 8, lineHeight: 1.45 }}>
+                {nurPruefzugang(sitz)
+                  ? "Nur lesend (Prüfzugang)."
+                  : "Nur lesend — änderbar durch die Person selbst, Planung oder Leitung."}
+              </div>
+            )}
+          </Card>
+        </section>
+      )}
 
       {editierbar && (<>
         <Lab style={{ marginBottom: 11 }}>Beschäftigungsform</Lab>
@@ -508,7 +611,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
       <Card style={{ padding: 18, marginBottom: 22 }}>
         <textarea className="inp" rows={2} value={p.notiz || ""} disabled={!editierbar}
           placeholder="z. B. neu im Nachtdienst, ab Mai reduziert, kann Stapler fahren"
-          onChange={(e) => akt.setzePersonNotiz(p.id, e.target.value)} />
+          onChange={(e) => akt.setzePerson(p.id, "notiz", e.target.value)} />
         <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 9, lineHeight: 1.5 }}>
           Planungswissen, das sonst im Kopf bleibt. Sichtbar für alle mit Personalzugriff, nicht für
           die Person selbst.
@@ -557,9 +660,9 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
       </>)}
 
       <Lab style={{ marginBottom: 11 }}>Abwesenheiten</Lab>
-      {m.abwesenheiten.filter((a) => a.personId === p.id).length === 0 &&
+      {(m.abwesenheiten || []).filter((a) => a.personId === p.id).length === 0 &&
         <div style={{ fontSize: 13, color: C.dimmer, marginBottom: 16 }}>Keine Einträge.</div>}
-      {m.abwesenheiten.filter((a) => a.personId === p.id).sort((a, b) => (a.von < b.von ? -1 : 1)).map((a) => {
+      {(m.abwesenheiten || []).filter((a) => a.personId === p.id).sort((a, b) => (a.von < b.von ? -1 : 1)).map((a) => {
         const meta = abwArt(a.art), z = url.zeilen.find((r) => r.id === a.id);
         return (<div key={a.id} className="karte" style={{ display: "flex", justifyContent: "space-between",
           alignItems: "center", padding: "11px 14px", marginBottom: 8 }}>
@@ -599,17 +702,37 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
           {versFehler && <Fehlerband style={{ marginBottom: 11 }}>{versFehler}</Fehlerband>}
           <div style={{ fontSize: 12.5, color: C.dimmer, marginBottom: 14, lineHeight: 1.45 }}>
             Vergangene Monate bleiben unverändert — die Zuordnung gilt erst ab dem Stichtag.</div>
-          {p.zugehoerigkeit.length > 1 && <div style={{ fontSize: 12.5, color: C.dim, marginBottom: 14 }}>
-            Verlauf: {p.zugehoerigkeit.map((z) => `${fKurz(z.ab)} ${(m.einheiten.find((x) => x.id === z.einheitId) || {}).name || "?"}`).join(" → ")}</div>}
+          {(p.zugehoerigkeit || []).length > 1 && <div style={{ fontSize: 12.5, color: C.dim, marginBottom: 14 }}>
+            Verlauf: {(p.zugehoerigkeit || []).map((z) => `${fKurz(z.ab)} ${(m.einheiten.find((x) => x.id === z.einheitId) || {}).name || "?"}`).join(" → ")}</div>}
           {p.rolle === "leitung" && !["leitung", "kunde"].includes(krankRolle(sitz))
             ? <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.45 }}>Den Austritt einer Organisationsleitung ändert nur eine Organisationsleitung.</div>
             : !p.austritt
-            ? <Btn kind="danger" onClick={() => { const d = window.prompt("Austritt zum (JJJJ-MM-TT):", d0); if (d) akt.setzeAustritt(p.id, d); }}>Austritt eintragen</Btn>
+            ? (!austrittOffen
+              ? <Btn kind="danger" onClick={() => { setAustrittDatum(d0); setAustrittFehler(null); setAustrittOffen(true); }}>Austritt eintragen</Btn>
+              : (
+                <div data-austritt-form="" style={{ display: "grid", gap: 10 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, alignItems: "end" }}>
+                    <Field label="Austritt zum">
+                      <Inp type="date" value={austrittDatum} aria-invalid={austrittFehler ? "true" : undefined}
+                        onChange={(e2) => { setAustrittDatum(e2.target.value); setAustrittFehler(null); }} />
+                    </Field>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <Btn kind="danger" onClick={austrittUebernehmen}>Übernehmen</Btn>
+                      <Btn kind="quiet" onClick={() => { setAustrittOffen(false); setAustrittFehler(null); }}>Abbrechen</Btn>
+                    </div>
+                  </div>
+                  {austrittFehler && <Fehlerband>{austrittFehler}</Fehlerband>}
+                </div>
+              ))
             : <Btn onClick={() => akt.setzeAustritt(p.id, null)}>Austritt zurücknehmen</Btn>}
           {!(p.rolle === "leitung" && !["leitung", "kunde"].includes(krankRolle(sitz))) && <div data-austritt-zugang=""
             style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.45, marginTop: 6 }}>{austrittZugangText(p.austritt, heute(), p.rolle)}</div>}
           <Wiedereintritt sitz={sitz} m={m} p={p} akt={akt} />
         </div>
       </>)}
-    </Sheet>);
+    </Sheet>
+    {verfOffen && kannVerfuegbarkeitBearbeiten && (
+      <Verfuegbarkeit sitz={sitz} akt={akt} personId={p.id} onClose={() => setVerfOffen(false)} />
+    )}
+  </>);
 }

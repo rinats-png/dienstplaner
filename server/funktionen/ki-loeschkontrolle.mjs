@@ -21,7 +21,8 @@
 
 import { getStore } from "../lib/ablage.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { herkunftErlaubt, bremse, kennungPerson, zuVielAntwort } from "../lib/schutz.mjs";
+import { betreiberFaktorFrisch } from "../lib/betreiber-zweifaktor.mjs";
+import { herkunftErlaubt, bremse, kennungPerson, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
@@ -96,10 +97,46 @@ async function betreiberPruefen(req, deps) {
       ),
     };
   }
-  if (deps && deps.bremsePruefen === false) return { sitzung: s };
+  if (deps && deps.bremsePruefen === false) return { sitzung: s, sitzungStore: store };
   const bz = await ((deps && deps.bremseFn) || bremse)("auskunft", kennungPerson(s));
   if (!bz.frei) return { antwort: zuVielAntwort(bz.wartet) };
-  return { sitzung: s };
+  return { sitzung: s, sitzungStore: store };
+}
+
+const FRISCH_MS = 20 * 60 * 1000;
+const frisch = (s) => !!(s && s.seit && Date.now() - s.seit < FRISCH_MS);
+const neuAnmelden = () => jsonAntwort(
+  { fehler: "Bitte neu anmelden.", code: "SITZUNG_NICHT_FRISCH", neuAnmelden: true },
+  401,
+);
+
+async function betreiberSchreibFaktorPruefen(auth, deps, code, aktion) {
+  const s = auth.sitzung;
+  const k = kennungPerson(s);
+  if (s.zweifaktor !== true) {
+    await protokoll("zweifaktor", k, "abgewiesen", `${aktion}: Sitzung ohne zweiten Faktor`).catch(() => {});
+    return jsonAntwort({
+      fehler: "Diese Aktion erfordert eine Anmeldung mit zweitem Faktor und einen frischen Code aus der App.",
+      zweifaktor: "einrichten",
+    }, 403);
+  }
+  if (!frisch(s)) {
+    await protokoll("zweifaktor", k, "abgewiesen", `${aktion}: Sitzung nicht frisch`).catch(() => {});
+    return neuAnmelden();
+  }
+  const pruefer = (deps && typeof deps.betreiberFaktorFrischFn === "function")
+    ? deps.betreiberFaktorFrischFn
+    : betreiberFaktorFrisch;
+  const faktor = await pruefer({ store: auth.sitzungStore, k, sitzung: s, code });
+  if (faktor && faktor.antwort) return faktor.antwort;
+  if (!faktor || faktor.aktiv !== true) {
+    await protokoll("zweifaktor", k, "abgewiesen", `${aktion}: kein zweiter Faktor eingerichtet`).catch(() => {});
+    return jsonAntwort({
+      fehler: "Diese Aktion erfordert einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
+      zweifaktor: "einrichten",
+    }, 403);
+  }
+  return null;
 }
 
 async function jsonRumpfPruefen(req) {
@@ -200,7 +237,9 @@ function betreiberRumpfMitRolle(rumpf) {
   if (Object.hasOwn(rumpf, "rolle") && rumpf.rolle !== "betreiber") {
     throw new LoeschkontrolleFehler("KI_LK_EINGABE", "Unzulässige Rolle im Anfragerumpf.");
   }
-  return { ...rumpf, rolle: "betreiber" };
+  const rest = { ...rumpf };
+  delete rest.zweifaktor;
+  return { ...rest, rolle: "betreiber" };
 }
 
 /** Handler 2: POST /api/betreiber/ki-loeschkontrolle/anfrage-dokumentieren */
@@ -209,8 +248,13 @@ export async function anfrageDokumentierenHandler(req, deps = {}) {
   if (!herkunftErlaubt(req)) return jsonAntwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
   const auth = await betreiberPruefen(req, deps);
   if (auth.antwort) return auth.antwort;
+  if (!frisch(auth.sitzung)) return neuAnmelden();
   const body = await jsonRumpfPruefen(req);
   if (body.antwort) return body.antwort;
+  const faktorFehler = await betreiberSchreibFaktorPruefen(
+    auth, deps, body.rumpf && body.rumpf.zweifaktor, "KI-Löschkontrolle Anfrage",
+  );
+  if (faktorFehler) return faktorFehler;
   try {
     const r = await dienstAus(deps).anfrageDokumentieren(betreiberRumpfMitRolle(body.rumpf));
     return jsonAntwort(r, 200);
@@ -225,8 +269,13 @@ export async function nachweisPruefenHandler(req, deps = {}) {
   if (!herkunftErlaubt(req)) return jsonAntwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
   const auth = await betreiberPruefen(req, deps);
   if (auth.antwort) return auth.antwort;
+  if (!frisch(auth.sitzung)) return neuAnmelden();
   const body = await jsonRumpfPruefen(req);
   if (body.antwort) return body.antwort;
+  const faktorFehler = await betreiberSchreibFaktorPruefen(
+    auth, deps, body.rumpf && body.rumpf.zweifaktor, "KI-Löschkontrolle Nachweis",
+  );
+  if (faktorFehler) return faktorFehler;
   try {
     const r = await dienstAus(deps).nachweisPruefen(betreiberRumpfMitRolle(body.rumpf));
     return jsonAntwort(r, 200);
@@ -241,8 +290,13 @@ export async function wiederfreigabeHandler(req, deps = {}) {
   if (!herkunftErlaubt(req)) return jsonAntwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
   const auth = await betreiberPruefen(req, deps);
   if (auth.antwort) return auth.antwort;
+  if (!frisch(auth.sitzung)) return neuAnmelden();
   const body = await jsonRumpfPruefen(req);
   if (body.antwort) return body.antwort;
+  const faktorFehler = await betreiberSchreibFaktorPruefen(
+    auth, deps, body.rumpf && body.rumpf.zweifaktor, "KI-Löschkontrolle Wiederfreigabe",
+  );
+  if (faktorFehler) return faktorFehler;
   try {
     const r = await dienstAus(deps).wiederfreigabe(betreiberRumpfMitRolle(body.rumpf));
     return jsonAntwort(r, 200);

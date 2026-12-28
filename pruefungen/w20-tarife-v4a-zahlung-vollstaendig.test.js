@@ -608,8 +608,9 @@ describe("W20 Ende-zu-Ende: UB-04.1 Option C (Stammdaten/Steuer/PDF/HTML) + UB-0
 
   it("UB-04.1 Option C: Rechtsform offen/UG/GmbH/Einzelunternehmen, Steuersatz-Default & Kleinunternehmer-Parität + PDF/HTML", async () => {
     const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+    const faktorOk = async () => ({ aktiv: true });
     const bTok = (await sitzungAnlegen({
-      bestand: "w20-raum", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+      bestand: "w20-raum", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null, zweifaktor: true,
     }, 7 * 24 * 3600 * 1000)).token;
     const lTok = (await sitzungAnlegen({
       bestand: "w20-raum", name: "Lea Leitung", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m-w20",
@@ -648,7 +649,7 @@ describe("W20 Ende-zu-Ende: UB-04.1 Option C (Stammdaten/Steuer/PDF/HTML) + UB-0
           glaeubigerId: SYNTH_CREDITOR_OK,
         },
       },
-    }), { store, jetztIso: "2027-01-01T10:00:00.000Z" });
+    }), { store, jetztIso: "2027-01-01T10:00:00.000Z", betreiberFaktorFrischFn: faktorOk });
     expect(bt7.status).toBe(200);
 
     const rg7Res = await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
@@ -664,7 +665,7 @@ describe("W20 Ende-zu-Ende: UB-04.1 Option C (Stammdaten/Steuer/PDF/HTML) + UB-0
         datum: "2027-01-01",
         positionen: [{ text: "Basis", art: "grundtarif", betragEuro: 100 }],
       },
-    }), { store, jetztIso: "2027-01-01T10:00:00.000Z" });
+    }), { store, jetztIso: "2027-01-01T10:00:00.000Z", betreiberFaktorFrischFn: faktorOk });
     expect(rg7Res.status).toBe(201);
     const { rechnung: rg7 } = await rg7Res.json();
     expect(rg7.steuersatz).toBe(7);
@@ -756,8 +757,9 @@ describe("W20 Ende-zu-Ende: UB-04.1 Option C (Stammdaten/Steuer/PDF/HTML) + UB-0
 
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.parse("2027-01-29T12:00:00.000Z")); // Tag 14 ab 2027-01-15
+    const faktorOk = async () => ({ aktiv: true });
     const bTok = (await sitzungAnlegen({
-      bestand: "w20-raum", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+      bestand: "w20-raum", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null, zweifaktor: true,
     }, 7 * 24 * 3600 * 1000)).token;
     const lTok = (await sitzungAnlegen({
       bestand: "w20-raum", name: "Lea Leitung", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m-w20",
@@ -778,7 +780,7 @@ describe("W20 Ende-zu-Ende: UB-04.1 Option C (Stammdaten/Steuer/PDF/HTML) + UB-0
         hinweis: "Synthetische Rücklastschrift",
         mahnstatus: "hinweis_entwurf",
       },
-    }), { store, jetztIso: "2027-01-29T12:00:00.000Z" });
+    }), { store, jetztIso: "2027-01-29T12:00:00.000Z", betreiberFaktorFrischFn: faktorOk });
     expect(rlRes.status).toBe(200);
     expect((await rlRes.json()).rechnung.status).toBe("ruecklastschrift");
 

@@ -266,11 +266,12 @@ export function Kopfblock({
         <nav ref={leiste} aria-label={`Ansichten in ${aktBereich.label}`}>
           {aktBereich.views.map(([id, label]) => {
             const aktiv = id === aktiveView;
+            const n = zaehler[id] || 0;
             return (
               <button key={id} type="button" className={`utab${aktiv ? " on" : ""}`}
                 aria-current={aktiv ? "page" : undefined} onClick={() => onAnsicht(id)}>
-                {label}
-                <Zaehler n={zaehler[id] || 0} warn={zaehlerWarn[id]} klasse="uzahl" />
+                {n > 0 ? `${label} ` : label}
+                <Zaehler n={n} warn={zaehlerWarn[id]} klasse="uzahl" />
               </button>);
           })}
         </nav>

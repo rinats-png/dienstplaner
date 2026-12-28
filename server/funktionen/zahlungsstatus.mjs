@@ -23,10 +23,10 @@ import { randomBytes } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
-import { betreiberPflicht, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { betreiberPflicht, betreiberFaktorFrisch, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -878,7 +878,7 @@ async function sitzungAufloesen(req, store) {
     || s.intelligence === true || s.platzhalter === true) {
     return { fehler: jsonAntwort({ fehler: "Keine Berechtigung." }, 403) };
   }
-  const gelesen = await bestandLesen(store, s.bestand);
+  const gelesen = await bestandLesenStreng(store, s.bestand);
   const bestand = gelesen && gelesen.bestand;
   const m = bestand ? eigenerMandant(bestand, s) : null;
   if (!m) return { fehler: jsonAntwort({ fehler: "Keine Berechtigung." }, 403) };
@@ -891,6 +891,43 @@ async function sitzungAufloesen(req, store) {
     return { fehler: jsonAntwort({ fehler: "Keine Berechtigung." }, 403) };
   }
   return { sitzung: s, istBetreiber: false, mandantId: s.mandantId, raum: String(s.bestand), rolle };
+}
+
+const FRISCH_MS = 20 * 60 * 1000;
+const frisch = (s) => !!(s && s.seit && Date.now() - s.seit < FRISCH_MS);
+const neuAnmelden = () => jsonAntwort(
+  { fehler: "Bitte neu anmelden.", code: "SITZUNG_NICHT_FRISCH", neuAnmelden: true },
+  401,
+);
+
+function betreiberSitzungSchreibBereit(s) {
+  if (s.zweifaktor !== true) {
+    return jsonAntwort({
+      fehler: "Diese Aktion erfordert eine Anmeldung mit zweitem Faktor und einen frischen Code aus der App.",
+      zweifaktor: "einrichten",
+    }, 403);
+  }
+  if (!frisch(s)) return neuAnmelden();
+  return null;
+}
+
+async function betreiberSchreibFaktorPruefen({ store, s, k, code, aktion, faktorPruefFn }) {
+  const sitzungFehler = betreiberSitzungSchreibBereit(s);
+  if (sitzungFehler) {
+    await protokoll("zweifaktor", k, "abgewiesen", `${aktion}: Sitzung ohne zweiten Faktor oder nicht frisch`);
+    return sitzungFehler;
+  }
+  const pruefer = typeof faktorPruefFn === "function" ? faktorPruefFn : betreiberFaktorFrisch;
+  const faktor = await pruefer({ store, k, sitzung: s, code });
+  if (faktor && faktor.antwort) return faktor.antwort;
+  if (!faktor || faktor.aktiv !== true) {
+    await protokoll("zweifaktor", k, "abgewiesen", `${aktion}: kein zweiter Faktor eingerichtet`);
+    return jsonAntwort({
+      fehler: "Diese Aktion erfordert einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
+      zweifaktor: "einrichten",
+    }, 403);
+  }
+  return null;
 }
 
 function benutzerBezeichner(s) {
@@ -1060,9 +1097,17 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       });
     }
 
-    /* Ab hier ausschließlich schreibend → strikt Betreiber (nicht Demo)! */
+    /* Ab hier ausschließlich schreibend → strikt Betreiber (nicht Demo) + frische 2FA! */
     if (!istBetreiber) return jsonAntwort({ fehler: "Nur für den Betreiber." }, 403);
     if (s.demo === true) return jsonAntwort({ fehler: "In der Demo nicht möglich." }, 403);
+    const schreibBereit = betreiberSitzungSchreibBereit(s);
+    if (schreibBereit) {
+      await protokoll("zweifaktor", kennungPerson(s), "abgewiesen", "Zahlungsstatus: Sitzung ohne zweiten Faktor oder nicht frisch");
+      return schreibBereit;
+    }
+    const faktorPruefFn = typeof optionen.betreiberFaktorFrischFn === "function"
+      ? optionen.betreiberFaktorFrischFn
+      : betreiberFaktorFrisch;
 
     /* ---------- POST /api/zahlungsstatus (Anlage oder Statuswechsel) ---------- */
     if (pfad === "/api/zahlungsstatus" && req.method === "POST") {
@@ -1090,6 +1135,10 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
         if (r.daten.mahnstatus !== undefined && !MAHNSTATUS.includes(r.daten.mahnstatus)) {
           return jsonAntwort({ fehler: `Ungültiger Mahnstatus. Erlaubt: ${MAHNSTATUS.join(", ")}.` }, 422);
         }
+        const faktorFehler = await betreiberSchreibFaktorPruefen({
+          store, s, k: kennungPerson(s), code: r.daten.zweifaktor, aktion: "Zahlungsstatus Statuswechsel", faktorPruefFn,
+        });
+        if (faktorFehler) return faktorFehler;
         const erg = await zahlungAendern(store, (depot) => {
           const ziel = depot.rechnungen.find((x) => x.id === id);
           if (!ziel) return { ok: false, status: 404, fehler: "Rechnung nicht gefunden." };
@@ -1135,6 +1184,10 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
         }
         const pruef = betreiberstammdatenPruefen(r.daten.daten);
         if (!pruef.ok) return jsonAntwort({ fehler: pruef.fehler, feld: pruef.feld }, 422);
+        const faktorFehler = await betreiberSchreibFaktorPruefen({
+          store, s, k: kennungPerson(s), code: r.daten.zweifaktor, aktion: "Zahlungsstatus Betreiberdaten", faktorPruefFn,
+        });
+        if (faktorFehler) return faktorFehler;
         const erg = await zahlungAendern(store, (depot) => {
           depot.betreiberdaten = pruef.daten;
           auditAnhaengen(depot, {
@@ -1165,6 +1218,10 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
         if (bis !== null && !datumGueltig(bis)) {
           return jsonAntwort({ fehler: "kulanzVerlaengertBis muss JJJJ-MM-TT oder null sein." }, 422);
         }
+        const faktorFehler = await betreiberSchreibFaktorPruefen({
+          store, s, k: kennungPerson(s), code: r.daten.zweifaktor, aktion: "Zahlungsstatus Kulanz", faktorPruefFn,
+        });
+        if (faktorFehler) return faktorFehler;
         const erg = await zahlungAendern(store, (depot) => {
           const ziel = depot.rechnungen.find((x) => x.id === id);
           if (!ziel) return { ok: false, status: 404, fehler: "Rechnung nicht gefunden." };
@@ -1192,6 +1249,10 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       }
 
       if (aktion === "verzug_pruefen") {
+        const faktorFehler = await betreiberSchreibFaktorPruefen({
+          store, s, k: kennungPerson(s), code: r.daten.zweifaktor, aktion: "Zahlungsstatus Verzugsprüfung", faktorPruefFn,
+        });
+        if (faktorFehler) return faktorFehler;
         const heute = betriebstag(jetztIso);
         const erg = await zahlungAendern(store, (depot) => {
           const bt = betreiberstammdatenNormalisieren(depot.betreiberdaten);
@@ -1266,6 +1327,10 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
         if (qaRaum && wunschRaum !== qaRaum) {
           return jsonAntwort({ fehler: "Zugriff auf fremden Datenraum nicht erlaubt." }, 403);
         }
+        const faktorFehler = await betreiberSchreibFaktorPruefen({
+          store, s, k: kennungPerson(s), code: r.daten.zweifaktor, aktion: "Zahlungsstatus Rechnung anlegen", faktorPruefFn,
+        });
+        if (faktorFehler) return faktorFehler;
         const raeume = await raeumeMitMandant(store, v.rechnung.mandantId);
         if (wunschRaum) {
           if (Array.isArray(raeume) && raeume.length > 0 && !raeume.includes(wunschRaum)) {
@@ -1365,6 +1430,10 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       if (!MAHNSTATUS.includes(mahnstatus)) {
         return jsonAntwort({ fehler: `Ungültiger Mahnstatus. Erlaubt: ${MAHNSTATUS.join(", ")}.` }, 422);
       }
+      const faktorFehler = await betreiberSchreibFaktorPruefen({
+        store, s, k: kennungPerson(s), code: r.daten.zweifaktor, aktion: "Zahlungsstatus Rücklastschrift", faktorPruefFn,
+      });
+      if (faktorFehler) return faktorFehler;
       const sperr = mandatSperrMetadaten(rTransaktionscode);
 
       const erg = await zahlungAendern(store, (depot) => {
@@ -1485,5 +1554,6 @@ export const config = {
     "/api/zahlungsstatus/ruecklastschrift",
     "/api/zahlungsstatus/rechnung-html",
   ],
+  rumpfMax: RUMPF_MAX_BYTES,
   lesegrenze: true,
 };

@@ -25,7 +25,7 @@ import { randomBytes } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { bestandLesen, bestandLesenStreng, bestandSchreiben, unterRaumsperre, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesenStreng, bestandSchreiben, unterRaumsperre, voruebergehend } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { betreiberPflicht, betreiberFaktorFrisch, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
@@ -597,7 +597,7 @@ const eigenerWegAntwort = () => antwort({
  *   ziel?: { bestand: string|null, mandantId: string|null }|null,
  *   qaRaum?: string|null,
  *   auditFn?: typeof protokoll,
- *   bestandLesenFn?: typeof bestandLesen,
+ *   bestandLesenFn?: typeof bestandLesenStreng,
  *   bestandSchreibenFn?: typeof bestandSchreiben,
  * }} [deps]
  */
@@ -1114,7 +1114,7 @@ function upgradeDifferenzFuerMandant(mandantObj, versionId, hochstufung, wechsel
 /**
  * Haupt-Handler für `/api/tarifwechsel` und Unterrouten.
  * @param {Request} req
- * @param {{ store?: any, protokollFn?: typeof protokoll, sitzungLesenFn?: typeof arbeitssitzungLesen, bestandLesenFn?: typeof bestandLesen, bestandSchreibenFn?: typeof bestandSchreiben, betreiberFaktorFrischFn?: typeof betreiberFaktorFrisch, bremseFn?: typeof bremse }} [deps]
+ * @param {{ store?: any, protokollFn?: typeof protokoll, sitzungLesenFn?: typeof arbeitssitzungLesen, bestandLesenFn?: typeof bestandLesenStreng, bestandSchreibenFn?: typeof bestandSchreiben, betreiberFaktorFrischFn?: typeof betreiberFaktorFrisch, bremseFn?: typeof bremse }} [deps]
  */
 export async function tarifwechselBehandeln(req, deps = {}) {
   const url = new URL(req.url);
@@ -1125,7 +1125,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
   const store = deps.store || defaultStore();
   const auditFn = typeof deps.protokollFn === "function" ? deps.protokollFn : protokoll;
   const sitzungFn = typeof deps.sitzungLesenFn === "function" ? deps.sitzungLesenFn : arbeitssitzungLesen;
-  const bestandFn = typeof deps.bestandLesenFn === "function" ? deps.bestandLesenFn : bestandLesen;
+  const bestandFn = typeof deps.bestandLesenFn === "function" ? deps.bestandLesenFn : bestandLesenStreng;
   const bremseFn = typeof deps.bremseFn === "function" ? deps.bremseFn : bremse;
 
   try {

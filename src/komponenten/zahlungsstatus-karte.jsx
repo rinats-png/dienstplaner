@@ -2,10 +2,17 @@
    Betreiber-Modus (modus="betreiber"): Status setzen, Rücklastschrift erfassen, Testrechnung anlegen/herunterladen, Filter inkl. Rücklastschrift.
    Kunden-Modus (modus="kunde"): lesende Sicht auf eigene Rechnungen, Zahlungsstatus, Rücklastschrift-Hinweis & HTML-Download.
    Keine Inline-Stile, keine Farb-Literale (src/crystal15/zahlungsstatus.css & --v4-* / --c15-*). */
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useId } from "react";
 import { Card, CardHead, Btn, Pill, Inp, Sel, Field, Leer } from "../ui/bausteine.jsx";
 import { euroFormat, testrechnungHtmlErzeugen } from "../lib/testrechnung-html.js";
-import { sitzungsKopf } from "../speicher.js";
+import { CODEFELD } from "../lib/eingabefelder.js";
+import {
+  sitzungsKopf,
+  zahlungsstatusAnlegen,
+  zahlungsstatusStatusSetzen,
+  zahlungsstatusVerzugPruefen,
+  zahlungsstatusRuecklastschrift,
+} from "../speicher.js";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import {
   steuersatzPruefen,
@@ -74,6 +81,19 @@ function standardKopf(extraHeaders) {
   return sitzungsKopf(extraHeaders);
 }
 
+function zweifaktorFehlerText(e, fallback) {
+  if (e && e.zweifaktor === "neu-anmelden") {
+    return "Für diese Aktion ist eine Anmeldung mit zweitem Faktor (2FA) Pflicht. Bitte neu anmelden.";
+  }
+  if (e && e.zweifaktor === "einrichten") {
+    return e.message || "Bitte zuerst einen zweiten Faktor (2FA) einrichten.";
+  }
+  if (e && (e.zweifaktor === "erforderlich" || e.zweifaktor === "falsch")) {
+    return e.message || "Bitte einen aktuellen 6-stelligen Code aus der Authenticator-App eingeben.";
+  }
+  return (e && e.message) || fallback;
+}
+
 export function htmlHerunterladen(rechnung, betreiberdaten = null) {
   const html = testrechnungHtmlErzeugen({
     ...rechnung,
@@ -124,17 +144,40 @@ export function ZahlungsstatusKarte({
   betreiberFirma = "",
 }) {
   const istBetreiber = modus === "betreiber";
+  const basisId = useId();
   const [rechnungen, setRechnungen] = useState(null);
   const [verzugStatus, setVerzugStatus] = useState(null);
   const [verzugUebersicht, setVerzugUebersicht] = useState({});
   const [betreiberdaten, setBetreiberdaten] = useState(null);
   const [filterStatus, setFilterStatus] = useState("");
+  const [zweifaktorCode, setZweifaktorCode] = useState("");
+  const [zweifaktorFehler, setZweifaktorFehler] = useState(null);
   const [fehler, setFehler] = useState(null);
   const [meldung, setMeldung] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
   const [rlOffenId, setRlOffenId] = useState(null);
   const rlBoxRef = useRef(null);
   const rlAusloeserRef = useRef(null);
+
+  const zweifaktorCodePruefen = () => {
+    const code = zweifaktorCode.trim();
+    if (!code) {
+      const text = "Bitte einen aktuellen 6-stelligen Code aus der Authenticator-App eingeben.";
+      setZweifaktorFehler(text);
+      setFehler(text);
+      return null;
+    }
+    setZweifaktorFehler(null);
+    return code;
+  };
+
+  const fehlerAnzeigen = (e, fallback) => {
+    const text = zweifaktorFehlerText(e, fallback);
+    if (e && (e.zweifaktor === "erforderlich" || e.zweifaktor === "falsch")) {
+      setZweifaktorFehler(text);
+    }
+    setFehler(text);
+  };
 
   const rlSchliessen = useCallback(() => {
     setRlOffenId(null);
@@ -224,6 +267,8 @@ export function ZahlungsstatusKarte({
       setFehler(steuerPruefung.fehler);
       return;
     }
+    const zweifaktor = zweifaktorCodePruefen();
+    if (!zweifaktor) return;
     setLaeuft(true);
     setFehler(null);
     try {
@@ -234,31 +279,25 @@ export function ZahlungsstatusKarte({
         tarif: neuForm.tarif,
         paketId: neuForm.paketId,
       });
-      const res = await fetch("/api/zahlungsstatus", {
-        method: "POST",
-        headers: standardKopf(headers),
-        credentials: "same-origin",
-        body: JSON.stringify({
-          aktion: "anlegen",
-          mandantId: neuForm.mandantId.trim(),
-          mandantName: m ? (m.name || m.id) : neuForm.mandantId.trim(),
-          ...(standardMonat ? { abrechnungsMonat: standardMonat } : {}),
-          ...(betreiberFirma ? { betreiberFirma } : {}),
-          preisversion: preisversionId,
-          istTestrechnung: neuForm.istTestrechnung,
-          anbieter: neuForm.istTestrechnung ? "testausgang" : neuForm.anbieter,
-          positionen,
-          rabattBetragEuro: Math.max(0, Number(neuForm.rabattBetragEuro) || 0),
-          steuersatz: steuerPruefung.wert,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.fehler || "Testrechnung konnte nicht erstellt werden.");
+      const data = await zahlungsstatusAnlegen({
+        mandantId: neuForm.mandantId.trim(),
+        mandantName: m ? (m.name || m.id) : neuForm.mandantId.trim(),
+        ...(standardMonat ? { abrechnungsMonat: standardMonat } : {}),
+        ...(betreiberFirma ? { betreiberFirma } : {}),
+        preisversion: preisversionId,
+        istTestrechnung: neuForm.istTestrechnung,
+        anbieter: neuForm.istTestrechnung ? "testausgang" : neuForm.anbieter,
+        positionen,
+        rabattBetragEuro: Math.max(0, Number(neuForm.rabattBetragEuro) || 0),
+        steuersatz: steuerPruefung.wert,
+        zweifaktor,
+      }, headers);
       zeigeMeldung(`${neuForm.istTestrechnung ? "Testrechnung" : "Rechnung"} ${data.rechnung.rechnungsNummer} angelegt.`);
       await laden();
     } catch (e) {
-      setFehler(e.message || "Fehler beim Anlegen.");
+      fehlerAnzeigen(e, "Fehler beim Anlegen.");
     } finally {
+      setZweifaktorCode("");
       setLaeuft(false);
     }
   };
@@ -270,87 +309,71 @@ export function ZahlungsstatusKarte({
       setFehler(gebaut.fehler);
       return;
     }
+    const zweifaktor = zweifaktorCodePruefen();
+    if (!zweifaktor) return;
     setLaeuft(true);
     setFehler(null);
     try {
-      const res = await fetch("/api/zahlungsstatus", {
-        method: "POST",
-        headers: standardKopf(headers),
-        credentials: "same-origin",
-        body: JSON.stringify(gebaut.payload),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.fehler || "Rechnung konnte nicht übernommen werden.");
+      const data = await zahlungsstatusAnlegen({ ...gebaut.payload, zweifaktor }, headers);
       zeigeMeldung(`Rechnung ${data.rechnung.rechnungsNummer} unverändert in Zahlungsstatus übernommen.`);
       await laden();
     } catch (e) {
-      setFehler(e.message || "Übernahme fehlgeschlagen.");
+      fehlerAnzeigen(e, "Übernahme fehlgeschlagen.");
     } finally {
+      setZweifaktorCode("");
       setLaeuft(false);
     }
   };
 
   const statusSetzen = async (id, status) => {
+    const zweifaktor = zweifaktorCodePruefen();
+    if (!zweifaktor) return;
     setLaeuft(true);
     setFehler(null);
     try {
-      const res = await fetch("/api/zahlungsstatus", {
-        method: "POST",
-        headers: standardKopf(headers),
-        credentials: "same-origin",
-        body: JSON.stringify({ aktion: "status", id, status }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.fehler || "Status konnte nicht geändert werden.");
+      await zahlungsstatusStatusSetzen({ id, status, zweifaktor }, headers);
       zeigeMeldung(`Status auf „${STATUS_LABEL[status] || status}“ gesetzt.`);
       await laden();
     } catch (e) {
-      setFehler(e.message || "Statuswechsel fehlgeschlagen.");
+      fehlerAnzeigen(e, "Statuswechsel fehlgeschlagen.");
     } finally {
+      setZweifaktorCode("");
       setLaeuft(false);
     }
   };
 
   const ruecklastschriftSpeichern = async (id) => {
+    const zweifaktor = zweifaktorCodePruefen();
+    if (!zweifaktor) return;
     setLaeuft(true);
     setFehler(null);
     try {
-      const res = await fetch("/api/zahlungsstatus/ruecklastschrift", {
-        method: "POST",
-        headers: standardKopf(headers),
-        credentials: "same-origin",
-        body: JSON.stringify({ id, ...rlForm }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.fehler || "Rücklastschrift konnte nicht erfasst werden.");
+      await zahlungsstatusRuecklastschrift({ id, ...rlForm, zweifaktor }, headers);
       rlSchliessen();
       setRlForm((f) => ({ ...f, hinweis: "" }));
       zeigeMeldung("Rücklastschrift erfasst (kein automatischer E-Mail- oder Inkassoversand).");
       await laden();
     } catch (e) {
-      setFehler(e.message || "Erfassung fehlgeschlagen.");
+      fehlerAnzeigen(e, "Erfassung fehlgeschlagen.");
     } finally {
+      setZweifaktorCode("");
       setLaeuft(false);
     }
   };
 
   const verzugPruefen = async () => {
+    const zweifaktor = zweifaktorCodePruefen();
+    if (!zweifaktor) return;
     setLaeuft(true);
     setFehler(null);
     try {
-      const res = await fetch("/api/zahlungsstatus", {
-        method: "POST",
-        headers: standardKopf(headers),
-        credentials: "same-origin",
-        body: JSON.stringify({ aktion: "verzug_pruefen" }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.fehler || "Verzugsprüfung fehlgeschlagen.");
+      const data = await zahlungsstatusVerzugPruefen(zweifaktor, headers);
       zeigeMeldung(`Verzug geprüft: ${data.geaendert || 0} aktualisiert, ${(data.gesperrteMandanten || []).length} auf Lese-/Exportzugriff.`);
       await laden();
     } catch (e) {
-      setFehler(e.message || "Verzugsprüfung fehlgeschlagen.");
+      fehlerAnzeigen(e, "Verzugsprüfung fehlgeschlagen.");
     } finally {
+      setZweifaktorCode("");
       setLaeuft(false);
     }
   };
@@ -392,6 +415,32 @@ export function ZahlungsstatusKarte({
           <Btn size="sm" disabled={laeuft} onClick={laden}>Aktualisieren</Btn>
         </div>
       </div>
+
+      {istBetreiber && (
+        <section className="c15-bank-bereich" aria-labelledby={`${basisId}-2fa`}>
+          <h3 id={`${basisId}-2fa`} className="c15-bank-titel">
+            Bestätigungscode für Schreibaktionen (2FA)
+          </h3>
+          <div className="c15-bank-form-reihe">
+            <Field label="Frischer Code aus der Authenticator-App" fehler={zweifaktorFehler}>
+              <Inp
+                {...CODEFELD}
+                aria-label="Zweiter Faktor für Zahlungsstatus-Schreibaktionen"
+                value={zweifaktorCode}
+                maxLength={16}
+                placeholder="6-stelliger Code"
+                onChange={(e) => {
+                  setZweifaktorCode(e.target.value);
+                  if (zweifaktorFehler) setZweifaktorFehler(null);
+                }}
+              />
+            </Field>
+          </div>
+          <p className="c15-bank-hinweis">
+            Erforderlich für Rechnungsanlage, Übernahme, Statuswechsel, Verzugsprüfung und Rücklastschrift. Der Code wird nach dem Absenden sofort verworfen.
+          </p>
+        </section>
+      )}
 
       {istBetreiber && (
         <BetreiberStammdatenKarte

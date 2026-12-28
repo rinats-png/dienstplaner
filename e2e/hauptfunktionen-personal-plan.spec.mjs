@@ -173,21 +173,23 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 1: Personal, Dienstart,
     await expect(akte).toBeVisible();
     await akte.getByLabel("Wochenstunden", { exact: true }).fill("32");
     await expect.poll(async () => (await neuAufServer())[0].wochenstunden, { timeout: 20000 }).toBe(32);
-    /* Austritt: Rückfrage abbrechen → nichts; bestätigen mit Datum → Austritt */
-    const rf = rueckfragenSteuern(page);
-    rf.naechste({ abbrechen: true });
+    /* Austritt: Inline-Formular abbrechen → nichts; übernehmen mit Datum → Austritt */
     await akte.getByRole("button", { name: "Austritt eintragen" }).click();
-    await expect.poll(() => rf.gesehen.length).toBe(1);
-    expect(rf.gesehen[0]).toEqual({ typ: "prompt", text: "Austritt zum (JJJJ-MM-TT):", vorgabe: heute });
+    const austrittForm = akte.locator("[data-austritt-form]");
+    const austrittFeld = austrittForm.getByLabel("Austritt zum");
+    await expect(austrittFeld).toBeVisible();
+    await expect(austrittFeld).toHaveValue(heute);
+    await austrittForm.getByRole("button", { name: "Abbrechen" }).click();
     await expect(akte.getByRole("button", { name: "Austritt eintragen" })).toBeVisible();
     /* Nicht vakuös: Der Client schreibt erst WARTE = 1200 ms nach der letzten Änderung (src/speicher.js:28) — Netzruhe
        sagt darüber nichts. Darum eine weitere, sichtbare Änderung (Wochenstunden 33) und auf DEREN Ankunft warten: Derselbe
-       Voll-PUT trüge einen Austritt aus der abgebrochenen Rückfrage mit. Erst dann „kein Austritt“ prüfen. */
+       Voll-PUT trüge einen Austritt aus dem abgebrochenen Formular mit. Erst dann „kein Austritt“ prüfen. */
     await akte.getByLabel("Wochenstunden", { exact: true }).fill("33");
     await expect.poll(async () => (await neuAufServer())[0].wochenstunden, { timeout: 20000 }).toBe(33);
     expect((await neuAufServer())[0].austritt, "abgebrochen: kein Austritt").toBeNull();
-    rf.naechste({ text: AUSTRITT });
     await akte.getByRole("button", { name: "Austritt eintragen" }).click();
+    await austrittForm.getByLabel("Austritt zum").fill(AUSTRITT);
+    await austrittForm.getByRole("button", { name: "Übernehmen" }).click();
     await expect.poll(async () => (await neuAufServer())[0].austritt, { timeout: 20000 }).toBe(AUSTRITT);
     await expect(akte.getByRole("button", { name: "Austritt zurücknehmen" })).toBeVisible();
     await page.keyboard.press("Escape");
@@ -403,8 +405,8 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 1: Personal, Dienstart,
     await expect(akte).toBeVisible();
     await akte.getByLabel("Wiedereintritt ab").fill(heute);
     await akte.locator("[data-wiedereintritt] select").selectOption(C.einheit.id);
-    rueckfragenSteuern(page);
     await akte.getByRole("button", { name: "Wiedereintritt eintragen" }).click();
+    await akte.locator("[data-wiedereintritt]").getByRole("button", { name: "Verbindlich eintragen" }).click();
     await expect.poll(async () => (await mandant(C.lT)).personen.filter((p) => p.id === "w1").map((p) => [p.austritt, (p.unterbrechungen || []).map((u) => u.ab)]),
       { timeout: 20000 }).toEqual([[null, [heute]]]);
     await expect(akte.getByText("Beschäftigungszeiträume:")).toBeVisible();

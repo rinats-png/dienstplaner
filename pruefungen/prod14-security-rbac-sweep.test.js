@@ -716,6 +716,7 @@ describe("4. Cross-Tenant IDOR & QA-Raum-Betreiber-Isolation (rabatte, zahlungss
         rechnungsNummer: "RE-PROD14-ALPHA-GEHEIM",
         istTestrechnung: true,
         positionen: [{ text: "Klinik-Tarif", betragEuro: 999 }],
+        zweifaktor: btGlobal.frischerCode(),
       },
     }), { store, jetztIso: JETZT_ISO }));
     expect(zahAlphaRes.status).toBe(201);
@@ -794,12 +795,12 @@ describe("4. Cross-Tenant IDOR & QA-Raum-Betreiber-Isolation (rabatte, zahlungss
         methode: "POST",
         token: btQaBeta.token,
         rumpf: { aktion: "status", id: zielId, status: "storniert" },
-      }), { store, jetztIso: JETZT_ISO })).status).toBe(403);
+      }), { store, jetztIso: JETZT_ISO, betreiberFaktorFrischFn: async () => ({ aktiv: true }) })).status).toBe(403);
       expect((await zahlungMod.zahlungsstatusBehandeln(baueAnfrage("/api/zahlungsstatus/ruecklastschrift", {
         methode: "POST",
         token: btQaBeta.token,
         rumpf: { id: zielId, grundcode: "AM04", datum: "2026-12-20" },
-      }), { store, jetztIso: JETZT_ISO })).status).toBe(403);
+      }), { store, jetztIso: JETZT_ISO, betreiberFaktorFrischFn: async () => ({ aktiv: true }) })).status).toBe(403);
     }
 
     /* Globale Betreiberstammdaten dürfen durch raumgebundenen QA-Betreiber nicht überschrieben werden -> 403 */
@@ -1308,6 +1309,7 @@ describe("8. Prototype Pollution, Injektion & Path Traversal Abwehr", () => {
         rechnungsNummer: "../../evil\"header;name",
         istTestrechnung: true,
         positionen: [{ text: "Basis", betragEuro: 69 }],
+        zweifaktor: bt.frischerCode(),
       },
     }), { store, jetztIso: JETZT_ISO }));
     expect(angelegt.status).toBe(201);

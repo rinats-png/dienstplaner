@@ -1,6 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
-import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
@@ -89,7 +89,7 @@ export async function altplanBehandeln(req, optionen = {}) {
       || s.platzhalter === true || (typeof s.person !== "string" && typeof s.person !== "number"))
       return antwort({ fehler: "Keine Berechtigung." }, 403);
 
-    const gelesen = await bestandLesen(store(), s.bestand);
+    const gelesen = await bestandLesenStreng(store(), s.bestand);
     const bestand = gelesen && gelesen.bestand;
     const rolleWirksam = wirksameRolle(s, bestand);
     if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
@@ -142,7 +142,7 @@ export async function altplanBehandeln(req, optionen = {}) {
     /* Nach Bremse, req.json(), Maskierung und Parsing Raumtor, Bestand, Pflicht-2FA, Rolle und Notschalter erneut prüfen (fail-closed). */
     const vorTor = await sitzungsRaumTor(store(), s);
     if (vorTor) return vorTor;
-    const vorGelesen = await bestandLesen(store(), s.bestand);
+    const vorGelesen = await bestandLesenStreng(store(), s.bestand);
     const vorBestand = vorGelesen && vorGelesen.bestand;
     const vorRolle = wirksameRolle(s, vorBestand);
     if (rollenSitzungOhneFaktor(s, vorRolle)) {
@@ -168,7 +168,7 @@ export async function altplanBehandeln(req, optionen = {}) {
     if (vorschau.zusammenfassung && vorschau.zusammenfassung.verfuegbar === true) {
       const nachTor = await sitzungsRaumTor(store(), s);
       if (nachTor) return nachTor;
-      const nachGelesen = await bestandLesen(store(), s.bestand);
+      const nachGelesen = await bestandLesenStreng(store(), s.bestand);
       const nachBestand = nachGelesen && nachGelesen.bestand;
       const nachRolle = wirksameRolle(s, nachBestand);
       if (rollenSitzungOhneFaktor(s, nachRolle)) {

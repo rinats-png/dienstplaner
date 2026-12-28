@@ -364,7 +364,7 @@ describe("FB6-06 + FB6-14: Server-Persistenz (preisversion, 0 % USt.) & 2FA-Guar
         steuersatz: 0,
         positionen: [{ text: "Basis", art: "grundtarif", betragEuro: 69 }],
       },
-    }), { store, jetztIso: JETZT });
+    }), { store, jetztIso: JETZT, betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
     expect(ok.status).toBe(201);
     const rg = (await ok.json()).rechnung;
     expect(rg).toMatchObject({ steuersatz: 0, steuerEuro: 0, bruttoEuro: 69, preisversion: PREISVERSION_1211 });
@@ -380,7 +380,7 @@ describe("FB6-06 + FB6-14: Server-Persistenz (preisversion, 0 % USt.) & 2FA-Guar
         steuersatz: 0,
         positionen: [{ text: "Basis", art: "grundtarif", betragEuro: 69 }],
       },
-    }), { store, jetztIso: JETZT });
+    }), { store, jetztIso: JETZT, betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
     expect(badPv.status).toBe(422);
 
     const dup = await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
@@ -393,7 +393,7 @@ describe("FB6-06 + FB6-14: Server-Persistenz (preisversion, 0 % USt.) & 2FA-Guar
         steuersatz: 19,
         positionen: [{ text: "Doppelt", art: "grundtarif", betragEuro: 99 }],
       },
-    }), { store, jetztIso: JETZT });
+    }), { store, jetztIso: JETZT, betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
     expect(dup.status).toBe(409);
   });
 

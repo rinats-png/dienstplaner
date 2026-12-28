@@ -200,7 +200,7 @@ import { istAnlage } from "../lib/modul-anlagen.mjs";
 import { sofortAktion } from "../lib/plan-sofort.mjs";
 import { aufgabeEntscheidenAktion } from "../lib/plan-vorlaeufig-aktion.mjs";
 import { zusagenAktion, absagenAktion, sitzungKannZusagen } from "../lib/einsatz-zusagen.mjs";
-import { AUSFALLKETTE_AN, erkenneUnterbesetzungen, istAusfallketteAktiv, sichtbareKetteFuerApi } from "../lib/ausfallkette.mjs";
+import { AUSFALLKETTE_AN, erkenneUnterbesetzungen, ausfallketteAusloeserAusSpeichern, istAusfallketteAktiv, sichtbareKetteFuerApi } from "../lib/ausfallkette.mjs";
 import { ladeBetriebsketten, ketteSteuernAktion, ketteStartenOderAktualisieren, angebotZusagenInKette, ausfallStatusPlanungBenachrichtigen } from "../lib/ausfallkette-takt.mjs";
 import { istSystemAngebot } from "../lib/einsatzangebot.mjs";
 import { nachweisAktion, aktivierungAktion } from "../lib/entwurfsmodell-aktivierung.mjs";
@@ -288,6 +288,115 @@ function listeNurEntfernt(altListe, neuListe) {
     genutzt.add(idx);
     return true;
   });
+}
+function arrayFeldTarifModus(altWert, neuWert) {
+  if (neuWert !== undefined && neuWert !== null && !Array.isArray(neuWert)) return "nutzen";
+  const alt = Array.isArray(altWert) ? altWert : [];
+  const neu = Array.isArray(neuWert) ? neuWert : [];
+  if (isDeepStrictEqual(alt, neu)) return null;
+  return listeNurEntfernt(alt, neu) ? "entfernen" : "nutzen";
+}
+function schichtmodellFassungenTarifModus(altWert, neuWert) {
+  if (neuWert !== undefined && neuWert !== null && (typeof neuWert !== "object" || Array.isArray(neuWert))) return "nutzen";
+  const altObj = altWert && typeof altWert === "object" && !Array.isArray(altWert) ? altWert : {};
+  const neuObj = neuWert && typeof neuWert === "object" && !Array.isArray(neuWert) ? neuWert : {};
+  if (isDeepStrictEqual(altObj, neuObj)) return null;
+  for (const k of Object.keys(neuObj)) {
+    if (!Object.hasOwn(altObj, k) || !listeNurEntfernt(altObj[k], neuObj[k])) return "nutzen";
+  }
+  return "entfernen";
+}
+function personenListenTarifModus(altPersonen, neuPersonen, feld, { nurEntferntFn = listeNurEntfernt, filterFn = null } = {}) {
+  if (!Array.isArray(neuPersonen)) return null;
+  const altNachPid = new Map();
+  if (Array.isArray(altPersonen)) {
+    for (const p of altPersonen) {
+      if (p && typeof p === "object" && (typeof p.id === "string" || typeof p.id === "number")) {
+        altNachPid.set(String(p.id), p);
+      }
+    }
+  }
+  let geaendert = false;
+  let nurEntfernt = true;
+  for (const neuP of neuPersonen) {
+    if (!neuP || typeof neuP !== "object") continue;
+    const altP = (typeof neuP.id === "string" || typeof neuP.id === "number") ? altNachPid.get(String(neuP.id)) || null : null;
+    const neuRoh = neuP[feld];
+    if (neuRoh !== undefined && neuRoh !== null && !Array.isArray(neuRoh)) return "nutzen";
+    const altRoh = altP ? altP[feld] : undefined;
+    let altL = Array.isArray(altRoh) ? altRoh : [];
+    let neuL = Array.isArray(neuRoh) ? neuRoh : [];
+    if (filterFn) {
+      altL = altL.filter(filterFn);
+      neuL = neuL.filter(filterFn);
+    }
+    if (!isDeepStrictEqual(altL, neuL)) {
+      geaendert = true;
+      if (!nurEntferntFn(altL, neuL)) nurEntfernt = false;
+    }
+  }
+  if (!geaendert) return null;
+  return nurEntfernt ? "entfernen" : "nutzen";
+}
+function selbstplanungNurEntfernt(altListe, neuListe) {
+  if (listeNurEntfernt(altListe, neuListe)) return true;
+  if (!Array.isArray(altListe) || !Array.isArray(neuListe) || neuListe.length > altListe.length) return false;
+  const altNachId = new Map();
+  for (const r of altListe) {
+    if (!r || typeof r !== "object" || Array.isArray(r) || typeof r.id !== "string" || !r.id || altNachId.has(r.id)) return false;
+    altNachId.set(r.id, r);
+  }
+  const gesehen = new Set();
+  for (const neuR of neuListe) {
+    if (!neuR || typeof neuR !== "object" || Array.isArray(neuR) || typeof neuR.id !== "string" || !neuR.id || gesehen.has(neuR.id)) return false;
+    gesehen.add(neuR.id);
+    const altR = altNachId.get(neuR.id);
+    if (!altR) return false;
+    if (isDeepStrictEqual(altR, neuR)) continue;
+    const schluessel = new Set([...Object.keys(altR), ...Object.keys(neuR)]);
+    for (const k of schluessel) {
+      if (k === "eintraege" || k === "nichtUebernommen") {
+        if (!listeNurEntfernt(altR[k], neuR[k])) return false;
+      } else if (k === "status") {
+        if (altR.status !== neuR.status && !(altR.status === "offen" && neuR.status === "geschlossen")) return false;
+      } else if (k === "geschlossen") {
+        if (altR.status === "offen" && neuR.status === "geschlossen") continue;
+        if (!isDeepStrictEqual(altR.geschlossen, neuR.geschlossen)) return false;
+      } else if (!isDeepStrictEqual(altR[k], neuR[k])) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+function kompetenzNachweiseNurEntfernt(altListe, neuListe) {
+  if (listeNurEntfernt(altListe, neuListe)) return true;
+  if (!Array.isArray(altListe) || !Array.isArray(neuListe) || neuListe.length > altListe.length) return false;
+  const altNachId = new Map();
+  for (const e of altListe) {
+    if (!e || typeof e !== "object" || Array.isArray(e) || typeof e.kompetenzId !== "string" || !e.kompetenzId || altNachId.has(e.kompetenzId)) return false;
+    altNachId.set(e.kompetenzId, e);
+  }
+  const gesehen = new Set();
+  for (const neuE of neuListe) {
+    if (!neuE || typeof neuE !== "object" || Array.isArray(neuE) || typeof neuE.kompetenzId !== "string" || !neuE.kompetenzId || gesehen.has(neuE.kompetenzId)) return false;
+    gesehen.add(neuE.kompetenzId);
+    const altE = altNachId.get(neuE.kompetenzId);
+    if (!altE) return false;
+    if (isDeepStrictEqual(altE, neuE)) continue;
+    const neuZurueck = typeof neuE.zurueckgenommen === "string" && neuE.zurueckgenommen.length > 0;
+    if (!(!altE.zurueckgenommen && neuZurueck)) return false;
+    const schluessel = new Set([...Object.keys(altE), ...Object.keys(neuE)]);
+    for (const k of schluessel) {
+      if (k === "zurueckgenommen") continue;
+      if (k === "durch") {
+        if (neuE.durch !== undefined && neuE.durch !== null && typeof neuE.durch !== "string") return false;
+        continue;
+      }
+      if (!isDeepStrictEqual(altE[k], neuE[k])) return false;
+    }
+  }
+  return true;
 }
 const KI_STEUERUNG_ERLAUBTE_KEYS = new Set([
   "betrieb", "funktionen", "betriebsratFrage", "pause", "leitungPause", "systemSperre",
@@ -2820,12 +2929,17 @@ async function behandeln(req, context, ctx) {
       const strengG = s.rolle !== "betreiber" && !s.nurSicherung ? await erstleitungStreng(store, s.bestand, s.mandantId) : false;
       /* FB6-15: QA-Testausgang-Angebot über GET /api/bestand statt HTTP-404/403-Probe auf /api/qa/testausgang in Produktion. */
       const qaTestausgangG = s.rolle === "betreiber" && s.demo !== true && !s.nurSicherung && qaModusAktiv();
+      /* W-B20 (FINDING-01): Angebot der Betreiberfreigabe-Liste über GET /api/bestand statt HTTP-404-Probe bei jedem Seitenwechsel. */
+      const lohnfreigabeWartendG = s.rolle === "betreiber" && s.demo !== true && s.nurSicherung !== true
+        && s.intelligence !== true && s.platzhalter !== true && s0.zweifaktor === true && lohnfreigabePersonAn();
       if (!mit && lesenMonat) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
       if (!mit) return antwort({ bestand: null, etag: null,
         rolle: s.rolle, person: s.person, betrieb: s.betrieb, name: s.name,
         einheit: s.einheit ?? null, demo: s.demo === true, schreiben: schreibumfang(s.rolle), inhaber: stempelInhaber(s),
+        zweifaktor: s0.zweifaktor === true,
         merkenErlaubt: merkenErlaubt([s0.rolle, s.rolle], s0.zweifaktor === true), erstleitungStreng: strengG,
-        ...(qaTestausgangG ? { qaTestausgang: true } : {}) });
+        ...(qaTestausgangG ? { qaTestausgang: true } : {}),
+        ...(lohnfreigabeWartendG ? { lohnfreigabeWartend: true } : {}) });
       /* Ein gespeicherter Altbestand ohne gültige qualifikationen-Liste wird
          nur in der Antwort angeglichen — kein Schreibvorgang beim Lesen. */
       const angeglichenG0 = personenAngleichen(mit.bestand);
@@ -2877,6 +2991,7 @@ async function behandeln(req, context, ctx) {
         /* WP-48 Frühwarnung: nur Leitung/Planer/Betreiber, nur der eigene Raum, nur Prozent und Ja/Nein. */
         ...(bestandGroesseFuer(s.rolle, bytesG) ? { bestandGroesse: bestandGroesseFuer(s.rolle, bytesG) } : {}),
         /* SI-P4: Gilt der gemerkte Zugang noch? Die wirksame Rolle kann sich seit der Anmeldung geändert haben. */
+        zweifaktor: s0.zweifaktor === true,
         merkenErlaubt: merkenErlaubt([s0.rolle, s.rolle], s0.zweifaktor === true), erstleitungStreng: strengG,
         /* IMP-6/P2-24 B: Anzeige der Schichtmodell-Pflege nur mit Schalter (Vorgabe aus); fehlt die Angabe, bleibt sie aus. */
         ...(schichtmodellPflegeAn() ? { schichtmodellPflege: true } : {}),
@@ -2946,6 +3061,7 @@ async function behandeln(req, context, ctx) {
               ...(selbstbuchungFreigegeben() ? { selbstbuchung: true } : {}),
             } : {}),
         ...(qaTestausgangG ? { qaTestausgang: true } : {}),
+        ...(lohnfreigabeWartendG ? { lohnfreigabeWartend: true } : {}),
         /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
         /* W52: der Standard gilt je Betrieb — die Angabe sieht nur den eigenen Betrieb der Sitzung. */
         ...(lohnSchalterFuer(s.rolle, eigenerBestandG) ? { lohn: lohnSchalterFuer(s.rolle, eigenerBestandG) } : {}),
@@ -3592,6 +3708,50 @@ async function behandeln(req, context, ctx) {
                 modus: kiSteuerungNurEntfernt(altKi, neuKi) ? "entfernen" : "nutzen",
               });
             }
+            /* W-B17 (W-AUD-02): Pro-Schlüssel T3/T4/T5/P6/P9/P10/P21/S8 (Default Shadow-Mode "protokoll"). */
+            const nurStatusQualIds = new Set(
+              (Array.isArray(altM && altM.qualifikationen) ? altM.qualifikationen : [])
+                .filter((q) => q && typeof q === "object" && q.nurStatus === true && (typeof q.id === "string" || typeof q.id === "number"))
+                .map((q) => String(q.id)),
+            );
+            const t3Modus = personenListenTarifModus(altM && altM.personen, x.personen, "qualNachweise", {
+              filterFn: (e) => !(e && typeof e === "object" && (typeof e.qualId === "string" || typeof e.qualId === "number")
+                && nurStatusQualIds.has(String(e.qualId)) && (e.ablauf === null || e.ablauf === undefined)),
+            });
+            if (t3Modus) pruefungen.push({ funktionsNr: "T3", modus: t3Modus });
+            const t4Modi = [
+              arrayFeldTarifModus(altM && altM.kompetenzen, x.kompetenzen),
+              personenListenTarifModus(altM && altM.personen, x.personen, "kompetenzNachweise", { nurEntferntFn: kompetenzNachweiseNurEntfernt }),
+            ].filter(Boolean);
+            if (t4Modi.length) pruefungen.push({ funktionsNr: "T4", modus: t4Modi.every((m) => m === "entfernen") ? "entfernen" : "nutzen" });
+            const t5Modus = arrayFeldTarifModus(altM && altM.einarbeitung, x.einarbeitung);
+            if (t5Modus) pruefungen.push({ funktionsNr: "T5", modus: t5Modus });
+            const p6Modi = [
+              arrayFeldTarifModus(altM && altM.schichtmodelle, x.schichtmodelle),
+              schichtmodellFassungenTarifModus(altM && altM.schichtmodellFassungen, x.schichtmodellFassungen),
+              personenListenTarifModus(altM && altM.personen, x.personen, "schichtmodellZuordnungen"),
+            ].filter(Boolean);
+            if (p6Modi.length) pruefungen.push({ funktionsNr: "P6", modus: p6Modi.every((m) => m === "entfernen") ? "entfernen" : "nutzen" });
+            if (x.selbstplanung !== undefined && x.selbstplanung !== null && !Array.isArray(x.selbstplanung)) {
+              pruefungen.push({ funktionsNr: "P9", modus: "nutzen" });
+            } else {
+              const altSp = Array.isArray(altM && altM.selbstplanung) ? altM.selbstplanung : [];
+              const neuSp = Array.isArray(x.selbstplanung) ? x.selbstplanung : [];
+              if (!isDeepStrictEqual(altSp, neuSp)) {
+                pruefungen.push({ funktionsNr: "P9", modus: selbstplanungNurEntfernt(altSp, neuSp) ? "entfernen" : "nutzen" });
+              }
+            }
+            const p10Modus = arrayFeldTarifModus(altM && altM.sondereinsaetze, x.sondereinsaetze);
+            if (p10Modus) pruefungen.push({ funktionsNr: "P10", modus: p10Modus });
+            const altAbw = Array.isArray(altM && altM.abwesenheiten) ? altM.abwesenheiten : [];
+            const neuAbw = Array.isArray(x.abwesenheiten) ? x.abwesenheiten : [];
+            const altAusgl = altAbw.filter((e) => e && e.art === "ausgleich");
+            const neuAusgl = neuAbw.filter((e) => e && e.art === "ausgleich");
+            if (!isDeepStrictEqual(altAusgl, neuAusgl)) {
+              pruefungen.push({ funktionsNr: "P21", modus: listeNurEntfernt(altAusgl, neuAusgl) ? "entfernen" : "nutzen" });
+            }
+            const s8Modus = arrayFeldTarifModus(altM && altM.zuschlaege, x.zuschlaege);
+            if (s8Modus) pruefungen.push({ funktionsNr: "S8", modus: s8Modus });
             if (pruefungen.length) {
               const ergT = await tarifZugriffListePruefen({ store, s, betrieb: altM || x, pruefungen, pfad: teilweg ? "/api/bestand/teile" : "/api/bestand", art: "schreiben", k: ks, wer, protokollFn: protokoll });
               if (ergT.blockiert) {
@@ -4368,6 +4528,44 @@ async function behandeln(req, context, ctx) {
         }
       } catch (e) {
         await protokoll("fehler", ks, "planer-auto", String(e && e.message || e).slice(0, 200)).catch(() => {});
+      }
+      /* 21.01: Übrige Auslöser (abwesenheit, planaenderung, bedarfserhoehung, austritt_oder_quali) nach abgeschlossenem
+         Speichern über ketteStartenOderAktualisieren starten (strikt hinter AUSFALLKETTE_AN === true). */
+      if (AUSFALLKETTE_AN === true && s.rolle !== "betreiber" && !loeschweg) {
+        try {
+          const mAltAK = jetzt ? eigenerMandant(jetzt.bestand, s) : null;
+          const mNeuAK = eigenerMandant(zuSchreiben, s);
+          const fundeAK = mAltAK && mNeuAK
+            ? ausfallketteAusloeserAusSpeichern(mAltAK, mNeuAK, { heute: betriebstag(new Date()), masterAn: AUSFALLKETTE_AN })
+            : [];
+          for (const fund of fundeAK) {
+            await ketteStartenOderAktualisieren({
+              store,
+              raum: s.bestand,
+              mandantId: mNeuAK.id,
+              datum: fund.datum,
+              dienstId: fund.dienstId,
+              einheitId: fund.einheitId,
+              ausloeser: fund.ausloeser,
+              ausfallPersonId: fund.ausfallPersonId,
+              jetzt: new Date(),
+              opt: {
+                versandAktiv: AUSFALLKETTE_AN === true,
+                beiEskalation: (kette) => ausfallStatusPlanungBenachrichtigen(store, {
+                  raum: s.bestand,
+                  mandantId: mNeuAK.id,
+                  kette,
+                  jetzt: new Date(),
+                  masterAn: AUSFALLKETTE_AN,
+                  versandAktiv: AUSFALLKETTE_AN === true,
+                }),
+                protokoll: (zeile) => protokoll("schreiben", ks, "ausfallkette", zeile, wer),
+              },
+            });
+          }
+        } catch {
+          await protokoll("fehler", ks, "ausfallkette", "Ausfallkette-Start fehlgeschlagen").catch(() => {});
+        }
       }
       if (teilweg) return mitTarifHinweis(antwort(teilAntwort), tarifHinweisPut);
       if (loeschweg) ctx.loeschlaufAusgefuehrt = true;
@@ -5560,16 +5758,16 @@ async function behandeln(req, context, ctx) {
         if (!mZ) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
         const vzSperreZ = await zahlungsverzugSchreibsperre(store, s, mZ.id, kZ, wer, "zuschlagsbasis", antwort, mitZ.bestand);
         if (vzSperreZ) return vzSperreZ;
-        const tarifZ = await tarifZugriffPruefen({ store, s, betrieb: mZ, funktionsNr: "S6", pfad: "/api/zuschlagsbasis", art: "schreiben", k: kZ, wer });
+        const tarifZ = await tarifZugriffListePruefen({ store, s, betrieb: mZ, pruefungen: [{ funktionsNr: "S6", modus: "nutzen" }, { funktionsNr: "S8", modus: "nutzen" }], pfad: "/api/zuschlagsbasis", art: "schreiben", k: kZ, wer });
         if (tarifZ.blockiert) {
-          await protokoll("schreiben", kZ, "abgewiesen", `Tarifzugriff S6 (${tarifZ.code || tarifZ.status})`, wer);
+          await protokoll("schreiben", kZ, "abgewiesen", `Tarifzugriff ${tarifZ.funktionsNr || "S6"} (${tarifZ.code || tarifZ.status})`, wer);
           const fZ = tarifAntwortAus(tarifZ);
           return antwort(fZ.koerper, fZ.status);
         }
         const r = zuschlagsbasisSetzen(mZ, { zuschlagsbasis: rumpf && rumpf.zuschlagsbasis }, werZ, new Date());
         if ("status" in r) {
           await protokoll("schreiben", kZ, "abgewiesen", `Zuschlagsbasis: ${spurGrund(r.grund)}`, wer);
-          return antwort({ fehler: r.grund }, r.status);
+          return mitTarifHinweis(antwort({ fehler: r.grund }, r.status), tarifZ);
         }
         const ergZ = await bestandSchreiben(store, s.bestand,
           { ...mitZ.bestand, mandanten: mitZ.bestand.mandanten.map((x) => (x === mZ ? r.mandant : x)) },
@@ -5605,16 +5803,16 @@ async function behandeln(req, context, ctx) {
         if (!mR) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
         const vzSperreR = await zahlungsverzugSchreibsperre(store, s, mR.id, kR, wer, "zuschlagsregeln", antwort, mitR.bestand);
         if (vzSperreR) return vzSperreR;
-        const tarifR = await tarifZugriffPruefen({ store, s, betrieb: mR, funktionsNr: "S6", pfad: "/api/zuschlagsregeln", art: "schreiben", k: kR, wer });
+        const tarifR = await tarifZugriffListePruefen({ store, s, betrieb: mR, pruefungen: [{ funktionsNr: "S6", modus: "nutzen" }, { funktionsNr: "S8", modus: "nutzen" }], pfad: "/api/zuschlagsregeln", art: "schreiben", k: kR, wer });
         if (tarifR.blockiert) {
-          await protokoll("schreiben", kR, "abgewiesen", `Tarifzugriff S6 (${tarifR.code || tarifR.status})`, wer);
+          await protokoll("schreiben", kR, "abgewiesen", `Tarifzugriff ${tarifR.funktionsNr || "S6"} (${tarifR.code || tarifR.status})`, wer);
           const fR = tarifAntwortAus(tarifR);
           return antwort(fR.koerper, fR.status);
         }
         const r = zuschlagsregelnSetzen(mR, { zuschlaege: rumpf && rumpf.zuschlaege }, werR, new Date());
         if ("status" in r) {
           await protokoll("schreiben", kR, "abgewiesen", `Zuschlagsregeln: ${spurGrund(r.grund)}`, wer);
-          return antwort({ fehler: r.grund }, r.status);
+          return mitTarifHinweis(antwort({ fehler: r.grund }, r.status), tarifR);
         }
         const ergR = await bestandSchreiben(store, s.bestand,
           { ...mitR.bestand, mandanten: mitR.bestand.mandanten.map((x) => (x === mR ? r.mandant : x)) },
@@ -5919,6 +6117,9 @@ async function behandeln(req, context, ctx) {
         ...(aktionM === "lohnexport" || aktionM === "lohnexport-freigeben" || aktionM.startsWith("korrektur-")
           ? [{ funktionsNr: "S6", modus: aktionM === "korrektur-verwerfen" ? "entfernen" : "nutzen" }]
           : [{ funktionsNr: "S4", modus: "nutzen" }]),
+        ...(aktionM.startsWith("korrektur-")
+          ? [{ funktionsNr: "S7", modus: aktionM === "korrektur-verwerfen" ? "entfernen" : "nutzen" }]
+          : []),
         ...((abschlussSegmentweiseAn() || abschlussOhneSperreAn()) && ABSCHLUSS_SEGMENT_AKTIONEN.includes(aktionM)
           ? [{ funktionsNr: "S5", modus: "nutzen" }]
           : []),
@@ -7757,7 +7958,31 @@ async function behandeln(req, context, ctx) {
         const vzSperreA = await zahlungsverzugSchreibsperre(store, s, s.mandantId, kA, wer, "einsatz-absagen", antwort);
         if (vzSperreA) return vzSperreA;
       }
-      const eA = await absagenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      const eA = await absagenAktion({
+        store,
+        sitzung: s,
+        rumpf,
+        jetzt: new Date(),
+        ...(AUSFALLKETTE_AN === true
+          ? {
+            opt: {
+              sofortWeiterleiten: true,
+              versandAktiv: true,
+              ...(s.mandantId ? {
+                beiEskalation: (kette) => ausfallStatusPlanungBenachrichtigen(store, {
+                  raum: s.bestand,
+                  mandantId: kette.mandantId,
+                  kette,
+                  jetzt: new Date(),
+                  masterAn: AUSFALLKETTE_AN,
+                  versandAktiv: true,
+                }),
+              } : {}),
+              protokoll: (zeile) => protokoll("schreiben", kA, "ausfallkette", zeile, wer),
+            },
+          }
+          : {}),
+      });
       await protokoll("schreiben", kA, eA.ausgang, eA.spur, wer);
       return antwort(eA.daten, eA.status);
     }
@@ -7793,6 +8018,10 @@ async function behandeln(req, context, ctx) {
       const kAK = kennung(req, s);
       const bAK = await bremse("schreiben", kAK);
       if (!bAK.frei) return zuVielAntwort(bAK.wartet);
+      if (s.mandantId) {
+        const vzSperreAK = await zahlungsverzugSchreibsperre(store, s, s.mandantId, kAK, wer, "ausfallkette-steuern", antwort);
+        if (vzSperreAK) return vzSperreAK;
+      }
       const ketteId = rumpf && typeof rumpf.ketteId === "string" ? rumpf.ketteId : "";
       const aktion = rumpf && typeof rumpf.aktion === "string" ? rumpf.aktion : "";
       const eAK = await ketteSteuernAktion({

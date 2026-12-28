@@ -209,7 +209,7 @@ export function erzeugeServerNachtlaufOptionen(env = process.env) {
         }
         if (!gateOffen) return leererBericht("KI_AUS");
         const basis = await ladeNachtlaufBatchBasis(aktEnv);
-        const dispatcher = laufenderKiDispatcher();
+        const dispatcher = laufenderKiDispatcher(aktEnv);
         if (!basis || !dispatcher) return leererBericht("KI_AUS");
         const laufStore = getStore({ name: "centric-ki-lauf", consistency: "strong" });
         const nachtlauf = erzeugeBatchNachtlauf({

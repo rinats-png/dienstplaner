@@ -148,7 +148,7 @@ export async function fragendatenBehandeln(req, an = FRAGENDATEN_AN, optionen = 
       schalter: { prozess: () => "an", laufzeit: () => (betriebOk ? "an" : "aus") },
       funktionenFreigegeben: ["F6"],
       dispatcher: waehleDispatcher(optionen, mandant),
-      modellZuordnung: !!(optionen && optionen.modellZuordnung === true),
+      modellZuordnung: optionen && typeof optionen.modellZuordnung === "boolean" ? optionen.modellZuordnung : !!(optionen && optionen.dispatcher),
     }).catch((e) => { if (e && e.code === "KI_LIMIT") return { grenze: wartet }; throw e; });
     if (r.grenze !== undefined) return zuVielAntwort(r.grenze);
     /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter, Betriebssteuerung und Credits erneut prüfen (fail-closed). */

@@ -205,7 +205,7 @@ describe("UB-04.1 & UB-04.2 — End-to-End Handler (Stammdaten + Tag-14-Lese-/Ex
     basisEtag = geschr.stand;
 
     betreiberToken = (await sitzungAnlegen({
-      bestand: "ub04-raum", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+      bestand: "ub04-raum", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null, zweifaktor: true,
     })).token;
     leitungToken = (await sitzungAnlegen({
       bestand: "ub04-raum", name: "Lena Leitung", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m-ub04",
@@ -240,7 +240,7 @@ describe("UB-04.1 & UB-04.2 — End-to-End Handler (Stammdaten + Tag-14-Lese-/Ex
           steuersatz: 19,
         },
       },
-    }), { store, jetztIso: "2027-01-10T10:00:00.000Z" });
+    }), { store, jetztIso: "2027-01-10T10:00:00.000Z", betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
     expect(saved.status).toBe(200);
     const savedJson = await saved.json();
     expect(savedJson.betreiberdaten.gruendungsstatus).toBe("offen");
@@ -259,8 +259,9 @@ describe("UB-04.1 & UB-04.2 — End-to-End Handler (Stammdaten + Tag-14-Lese-/Ex
     const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.parse("2027-01-28T12:00:00.000Z")); // Tag 13 nach Fälligkeit 2027-01-15
+    const faktorOk = async () => ({ aktiv: true });
     const bTok = (await sitzungAnlegen({
-      bestand: "ub04-raum", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+      bestand: "ub04-raum", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null, zweifaktor: true,
     }, 7 * 24 * 3600 * 1000)).token;
     const lTok = (await sitzungAnlegen({
       bestand: "ub04-raum", name: "Lena Leitung", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m-ub04",
@@ -281,7 +282,7 @@ describe("UB-04.1 & UB-04.2 — End-to-End Handler (Stammdaten + Tag-14-Lese-/Ex
         datum: "2027-01-01",
         positionen: [{ text: "Business", art: "grundtarif", betragEuro: 249 }],
       },
-    }), { store, jetztIso: "2027-01-01T10:00:00.000Z" });
+    }), { store, jetztIso: "2027-01-01T10:00:00.000Z", betreiberFaktorFrischFn: faktorOk });
     expect(rgRes.status).toBe(201);
     const { rechnung } = await rgRes.json();
     expect(rechnung.faelligAm).toBe("2027-01-15");
@@ -303,7 +304,7 @@ describe("UB-04.1 & UB-04.2 — End-to-End Handler (Stammdaten + Tag-14-Lese-/Ex
     // Tag 14 -> verzug_pruefen aktualisiert Status & Mahnstufe (frische Sitzungen nach 24-h-Zeitsprung)
     vi.setSystemTime(Date.parse("2027-01-29T12:00:00.000Z"));
     const bTok14 = (await sitzungAnlegen({
-      bestand: "ub04-raum", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+      bestand: "ub04-raum", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null, zweifaktor: true,
     }, 7 * 24 * 3600 * 1000)).token;
     const lTok14 = (await sitzungAnlegen({
       bestand: "ub04-raum", name: "Lena Leitung", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m-ub04",
@@ -312,7 +313,7 @@ describe("UB-04.1 & UB-04.2 — End-to-End Handler (Stammdaten + Tag-14-Lese-/Ex
       method: "POST",
       token: bTok14,
       body: { aktion: "verzug_pruefen" },
-    }), { store, jetztIso: "2027-01-29T12:00:00.000Z" });
+    }), { store, jetztIso: "2027-01-29T12:00:00.000Z", betreiberFaktorFrischFn: faktorOk });
     expect(checkRes.status).toBe(200);
     const checkJson = await checkRes.json();
     expect(checkJson.gesperrteMandanten).toContain("m-ub04");
@@ -348,7 +349,7 @@ describe("UB-04.1 & UB-04.2 — End-to-End Handler (Stammdaten + Tag-14-Lese-/Ex
       method: "POST",
       token: bTok14,
       body: { aktion: "kulanz", id: rechnung.id, kulanzVerlaengertBis: "2027-02-05" },
-    }), { store, jetztIso: "2027-01-29T12:00:00.000Z" });
+    }), { store, jetztIso: "2027-01-29T12:00:00.000Z", betreiberFaktorFrischFn: faktorOk });
     expect(kulanzRes.status).toBe(200);
 
     const putKulanz = await datenHandler(req("/api/bestand", {
@@ -363,7 +364,7 @@ describe("UB-04.1 & UB-04.2 — End-to-End Handler (Stammdaten + Tag-14-Lese-/Ex
       method: "POST",
       token: bTok14,
       body: { aktion: "kulanz", id: rechnung.id, kulanzVerlaengertBis: null },
-    }), { store, jetztIso: "2027-01-29T12:00:00.000Z" });
+    }), { store, jetztIso: "2027-01-29T12:00:00.000Z", betreiberFaktorFrischFn: faktorOk });
     expect((await datenHandler(req("/api/bestand", {
       method: "PUT",
       token: lTok14,
@@ -374,7 +375,7 @@ describe("UB-04.1 & UB-04.2 — End-to-End Handler (Stammdaten + Tag-14-Lese-/Ex
       method: "POST",
       token: bTok14,
       body: { aktion: "status", id: rechnung.id, status: "bezahlt" },
-    }), { store, jetztIso: "2027-01-29T12:00:00.000Z" });
+    }), { store, jetztIso: "2027-01-29T12:00:00.000Z", betreiberFaktorFrischFn: faktorOk });
     expect(bezahltRes.status).toBe(200);
 
     const gNach = await (await datenHandler(req("/api/bestand", { token: lTok14 }))).json();

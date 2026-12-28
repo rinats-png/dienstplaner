@@ -1,6 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
-import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesen, bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
@@ -29,6 +29,7 @@ import { mitTarifHinweis, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
    ========================================================================== */
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
+const istFremdSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 
@@ -56,7 +57,7 @@ export default async (req) => {
        Ohne lesbaren Betrieb greift er wie für einen unbekannten Betrieb (nur eine Angabe für alle trifft dann). */
     const notschalter = (b) => { const m = b ? eigenerMandant(b, s) : null; return kiNotschalterGreift(s.bestand, m ? m.id : ""); };
     if (istStatus) {
-      const g = modus === "an" ? hilfeGateway() : null;
+      const g = modus === "an" && !istFremdSitzung(s) ? hilfeGateway() : null;
       if (!g) return antwort({ modus, modell: false, art: HILFE_ART });
       const gl = await bestandLesen(store(), s.bestand);
       const bSt = gl && gl.bestand;
@@ -99,6 +100,21 @@ export default async (req) => {
       : await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus,
         gateway: notschalter(bestand) ? null : hilfeGateway(), sitzung: hilfeSitzung });
     if (!r.ok) return mitTarifHinweis(antwort({ fehler: "Ungültig.", code: r.code, text: r.text }, 400), tarifH);
+    if (r.modell && r.modell.status === "fertig") {
+      const nachTor = await sitzungsRaumTor(store(), s);
+      if (nachTor) return nachTor;
+      const nachGelesen = await bestandLesenStreng(store(), s.bestand);
+      const nachBestand = nachGelesen && nachGelesen.bestand;
+      const nachRolle = wirksameRolle(s, nachBestand);
+      if (rollenSitzungOhneFaktor(s, nachRolle)) {
+        await sitzungBeenden(merkmalAus(req));
+        return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+      }
+      if (!sitzungsRolleBekannt(nachRolle) || nachRolle === "betreiber") return antwort({ fehler: "Keine Berechtigung." }, 403);
+      if (notschalter(nachBestand) || hilfeModus() !== "an") {
+        r.modell = { status: "nicht_verfuegbar", text: "nicht verfügbar" };
+      }
+    }
     return mitTarifHinweis(antwort(r), tarifH);
   } catch (e) {
     if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);

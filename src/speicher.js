@@ -863,6 +863,7 @@ export async function lies() {
   if (ueberFenster && !ausSpeicher) await offlineStandAuffrischen(daten, gelesenFuer);
   zugang = { rolle: daten.rolle, person: daten.person, betrieb: daten.betrieb,
     name: daten.name, demo: daten.demo === true, schreiben: daten.schreiben || "voll",
+    ...(typeof daten.zweifaktor === "boolean" ? { zweifaktor: daten.zweifaktor } : {}),
     /* WP-07: wem die Offline-Warteschlange gehört (Raum, Betrieb, Person der
        Sitzung als Prüfsumme). Auch aus dem Speicher des Dienstarbeiters — der
        gehört immer der aktuellen Anmeldung, denn Abmelden löscht ihn. */
@@ -2552,8 +2553,47 @@ export async function ausfallStatus() {
     return r.status === 200 && r.daten && typeof r.daten.verfuegbar === "boolean" ? { verfuegbar: r.daten.verfuegbar } : { verfuegbar: false };
   } catch { return { verfuegbar: false }; }
 }
-export async function ausfallLaden(anfrage) {
-  const r = await ruf("ausfallvorschlag", { method: "POST", body: JSON.stringify(anfrage) });
+export async function ausfallLaden(anfrage, opt = null) {
+  const freigabe = opt && typeof opt === "object" && Number.isInteger(opt.creditsFreigabe)
+    && opt.creditsFreigabe >= 0 && opt.creditsFreigabe <= 40
+    ? opt.creditsFreigabe
+    : (anfrage && typeof anfrage === "object" && Number.isInteger(anfrage.creditsFreigabe)
+      && anfrage.creditsFreigabe >= 0 && anfrage.creditsFreigabe <= 40
+      ? anfrage.creditsFreigabe
+      : undefined);
+  const body = freigabe !== undefined && anfrage && typeof anfrage === "object"
+    ? { ...anfrage, creditsFreigabe: freigabe }
+    : anfrage;
+  const r = await ruf("ausfallvorschlag", { method: "POST", body: JSON.stringify(body) });
+  return { status: r.status, daten: r.daten };
+}
+
+/* Personalansatz (F10) / Was wäre, wenn (F14), Planvorschlag-Erklärung (F13), Regel-Übersetzer (F16) und Regel-Konflikte (F17):
+   Der Server entscheidet alle Schalter, Rollen, Tarife und Credits fail-closed. */
+export async function personalansatzLaden(anfrage) {
+  const r = await ruf("personalansatz", { method: "POST", body: JSON.stringify(anfrage) });
+  return { status: r.status, daten: r.daten };
+}
+export async function planvorschlagErklaerungLaden(anfrage, opt = null) {
+  const freigabe = opt && typeof opt === "object" && Number.isInteger(opt.creditsFreigabe)
+    && opt.creditsFreigabe >= 0 && opt.creditsFreigabe <= 40
+    ? opt.creditsFreigabe
+    : (anfrage && typeof anfrage === "object" && Number.isInteger(anfrage.creditsFreigabe)
+      && anfrage.creditsFreigabe >= 0 && anfrage.creditsFreigabe <= 40
+      ? anfrage.creditsFreigabe
+      : undefined);
+  const body = freigabe !== undefined && anfrage && typeof anfrage === "object"
+    ? { ...anfrage, creditsFreigabe: freigabe }
+    : anfrage;
+  const r = await ruf("planvorschlag-erklaerung", { method: "POST", body: JSON.stringify(body) });
+  return { status: r.status, daten: r.daten };
+}
+export async function regelUebersetzenLaden(anfrage) {
+  const r = await ruf("regel-uebersetzen", { method: "POST", body: JSON.stringify(anfrage) });
+  return { status: r.status, daten: r.daten };
+}
+export async function regelKonflikteLaden() {
+  const r = await ruf("regel-konflikte", { method: "POST", body: JSON.stringify({}) });
   return { status: r.status, daten: r.daten };
 }
 
@@ -3980,6 +4020,97 @@ export async function objektberichtLesen({ objektId, von, bis, format = "json" }
   return d;
 }
 
+function rumpfMitZweifaktor(rumpf, extra = null) {
+  const quelle = rumpf && typeof rumpf === "object" ? rumpf : {};
+  const { zweifaktor, ...rest } = quelle;
+  const code = typeof zweifaktor === "string" ? zweifaktor.trim() : "";
+  return { ...rest, ...(extra || {}), ...(code ? { zweifaktor: code } : {}) };
+}
+
+/* W63 / W-B19: Zahlungsstatus-Schreibwege mit frischem 2FA-Code (ohne Sitzungsende bei fehlendem/falschem Code). */
+async function zahlungsstatusRuf(pfad, opt = {}) {
+  const { headers: extraHeaders = null, ...rest } = opt;
+  const gesendet = token;
+  let a;
+  try {
+    a = await fetch(pfad, {
+      ...rest,
+      headers: sitzungsKopf(extraHeaders),
+      credentials: "same-origin",
+    });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0 });
+  }
+  kontaktMerken(a);
+  const d = await a.json().catch(() => ({}));
+  if (a.status === 401) {
+    if (!(d && (d.zweifaktor === "erforderlich" || d.zweifaktor === "falsch"))) {
+      sitzungEndet(gesendet);
+    }
+    const f = new Error(d.fehler || "Nicht angemeldet.");
+    /** @type {any} */ (f).status = 401;
+    if (d.zweifaktor) /** @type {any} */ (f).zweifaktor = d.zweifaktor;
+    if (d.code) /** @type {any} */ (f).code = d.code;
+    throw f;
+  }
+  if (!a.ok) {
+    const f = new Error(satzBei503(a.status, d) || d.fehler || "Anfrage fehlgeschlagen.");
+    /** @type {any} */ (f).status = a.status;
+    if (d.zweifaktor) /** @type {any} */ (f).zweifaktor = d.zweifaktor;
+    if (d.code) /** @type {any} */ (f).code = d.code;
+    throw f;
+  }
+  return d;
+}
+/** @param {Record<string, any>} rumpf @param {Record<string, string>|null} [headers] */
+export function zahlungsstatusAnlegen(rumpf, headers = null) {
+  return zahlungsstatusRuf("/api/zahlungsstatus", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(rumpfMitZweifaktor(rumpf, { aktion: "anlegen" })),
+  });
+}
+/** @param {Record<string, any>} rumpf @param {Record<string, string>|null} [headers] */
+export function zahlungsstatusStatusSetzen(rumpf, headers = null) {
+  return zahlungsstatusRuf("/api/zahlungsstatus", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(rumpfMitZweifaktor(rumpf, { aktion: "status" })),
+  });
+}
+/** @param {Record<string, any>} daten @param {string} [zweifaktor] @param {Record<string, string>|null} [headers] */
+export function zahlungsstatusBetreiberdatenSpeichern(daten, zweifaktor = "", headers = null) {
+  return zahlungsstatusRuf("/api/zahlungsstatus", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(rumpfMitZweifaktor({ aktion: "betreiberdaten", daten, zweifaktor })),
+  });
+}
+/** @param {Record<string, any>} rumpf @param {Record<string, string>|null} [headers] */
+export function zahlungsstatusKulanzSetzen(rumpf, headers = null) {
+  return zahlungsstatusRuf("/api/zahlungsstatus", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(rumpfMitZweifaktor(rumpf, { aktion: "kulanz" })),
+  });
+}
+/** @param {string} [zweifaktor] @param {Record<string, string>|null} [headers] */
+export function zahlungsstatusVerzugPruefen(zweifaktor = "", headers = null) {
+  return zahlungsstatusRuf("/api/zahlungsstatus", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(rumpfMitZweifaktor({ aktion: "verzug_pruefen", zweifaktor })),
+  });
+}
+/** @param {Record<string, any>} rumpf @param {Record<string, string>|null} [headers] */
+export function zahlungsstatusRuecklastschrift(rumpf, headers = null) {
+  return zahlungsstatusRuf("/api/zahlungsstatus/ruecklastschrift", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(rumpfMitZweifaktor(rumpf)),
+  });
+}
+
 /* W-OP-57: Betreiber-API für KI-Löschkontrolle (5 Nur-Betreiber-Routen mit unbedingter 2FA-Pflicht). */
 async function kiLoeschkontrolleRuf(pfad, opt = {}) {
   const gesendet = token;
@@ -3992,10 +4123,13 @@ async function kiLoeschkontrolleRuf(pfad, opt = {}) {
   kontaktMerken(a);
   if (a.status === 401) {
     const d401 = await a.json().catch(() => ({}));
-    sitzungEndet(gesendet);
+    if (!(d401 && (d401.zweifaktor === "erforderlich" || d401.zweifaktor === "falsch"))) {
+      sitzungEndet(gesendet);
+    }
     const f = new Error(d401.fehler || "Nicht angemeldet.");
     /** @type {any} */ (f).status = 401;
     if (d401.zweifaktor) /** @type {any} */ (f).zweifaktor = d401.zweifaktor;
+    if (d401.code) /** @type {any} */ (f).code = d401.code;
     throw f;
   }
   return a;
@@ -4017,27 +4151,27 @@ export async function kiLoeschkontrolleUebersicht(eingabe = {}) {
   const a = await kiLoeschkontrolleRuf(`/api/betreiber/ki-loeschkontrolle${kiLoeschkontrolleQuery(eingabe)}`);
   return lohnfreigabeAntwort(a);
 }
-/** @param {{ vorgangId: string, erwarteteNr: number, notizCode?: string }} rumpf */
+/** @param {{ vorgangId: string, erwarteteNr: number, notizCode?: string, zweifaktor?: string }} rumpf */
 export async function kiLoeschkontrolleAnfrage(rumpf) {
   const a = await kiLoeschkontrolleRuf("/api/betreiber/ki-loeschkontrolle/anfrage-dokumentieren", {
     method: "POST",
-    body: JSON.stringify(rumpf),
+    body: JSON.stringify(rumpfMitZweifaktor(rumpf)),
   });
   return lohnfreigabeAntwort(a);
 }
-/** @param {{ vorgangId: string, erwarteteNr: number, ergebnis: "geprueft_ok" | "abgelehnt", nachweisRef?: string, notizCode?: string, dsbEskalieren?: boolean }} rumpf */
+/** @param {{ vorgangId: string, erwarteteNr: number, ergebnis: "geprueft_ok" | "abgelehnt", nachweisRef?: string, notizCode?: string, dsbEskalieren?: boolean, zweifaktor?: string }} rumpf */
 export async function kiLoeschkontrolleNachweis(rumpf) {
   const a = await kiLoeschkontrolleRuf("/api/betreiber/ki-loeschkontrolle/nachweis-pruefen", {
     method: "POST",
-    body: JSON.stringify(rumpf),
+    body: JSON.stringify(rumpfMitZweifaktor(rumpf)),
   });
   return lohnfreigabeAntwort(a);
 }
-/** @param {{ scopeHash?: string, raumRef?: string, betriebHash?: string, erwarteteNr: number, nachweisRef: string, bestaetigt: true }} rumpf */
+/** @param {{ scopeHash?: string, raumRef?: string, betriebHash?: string, erwarteteNr: number, nachweisRef: string, bestaetigt: true, zweifaktor?: string }} rumpf */
 export async function kiLoeschkontrolleWiederfreigabe(rumpf) {
   const a = await kiLoeschkontrolleRuf("/api/betreiber/ki-loeschkontrolle/wiederfreigabe", {
     method: "POST",
-    body: JSON.stringify(rumpf),
+    body: JSON.stringify(rumpfMitZweifaktor(rumpf)),
   });
   return lohnfreigabeAntwort(a);
 }

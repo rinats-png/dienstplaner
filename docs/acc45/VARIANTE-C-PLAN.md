@@ -385,7 +385,8 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   `personalnummerVerlaufVoll`, `paketKuendigungenFehler` (W26-CANCEL: prüft `preisgestaltung.paketKuendigungen` auf dem Mandantenkern), `rechnungenPruefen`, `schichtzuordnungProtokollZeilen`, `startsaldoEintragProtokollZeilen` (nur Protokollzeilen aus
   `personen[].startsaldo`, schreibt nichts in den Bestand), `startsaldoProtokollZeilen`,
   `uebertragProtokollZeilen`, `vertretungArtProtokollZeilen`, `kontobuchungProtokollZeilen`,
-  `kiSteuerungNurEntfernt`, `listeNurEntfernt`, `tarifZugriffListePruefen` (M22 W4+W5: reine Kern-/Tarifprüfungen).
+  `kiSteuerungNurEntfernt`, `listeNurEntfernt`, `tarifZugriffListePruefen` (M22 W4+W5: reine Kern-/Tarifprüfungen),
+  `arrayFeldTarifModus`, `personenListenTarifModus`, `schichtmodellFassungenTarifModus`, `selbstplanungNurEntfernt` (W-B17 / 08.03: reine Kern-/Tarifzugriff-Diffprüfungen für T3/T4/T5/P6/P9).
 - **M, Monatsdaten der Änderung** (Auswahl, I4): `abschlussWiderspruch`, `abweichungenTeilrollen`,
   `aenderungAusserhalbFenster`, `anonymeKennungen`, `beruehrteVersionenSchritte`, `direkteAenderungGesperrt`,
   `erfassungPauseFehlerSchritte`, `erfassungZweiterAbschnittFehlerSchritte`, `kalendertagFehlerSchritte`, `nachtraegeKuerzen`, `nachtragFormFehler`,

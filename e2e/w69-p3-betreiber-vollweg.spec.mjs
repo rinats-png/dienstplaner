@@ -1000,6 +1000,7 @@ for (const profil of PROFILE) {
     });
 
     test("4. ZahlungsstatusKarte + QaTestausgangKarte (CENTRIC_QA_MODUS=1 sichtbar & funktional)", async ({ browser }) => {
+      test.setTimeout(240_000);
       const btCtx = await neuerKontext(browser, qaEnv);
       const kdCtx = await neuerKontext(browser, qaEnv);
       const btPage = await btCtx.newPage();
@@ -1013,6 +1014,7 @@ for (const profil of PROFILE) {
         // ZahlungsstatusKarte: Testrechnung 1 -> Offen -> Rücklastschrift
         await expect(btPage.getByText("Zahlungsstatus, Rücklastschrift & Testrechnungen")).toBeVisible({ timeout: 15_000 });
         await btPage.getByLabel("Mandant für Testrechnung").selectOption("m-kunde");
+        await btPage.getByLabel("Zweiter Faktor für Zahlungsstatus-Schreibaktionen").fill(await frischerCode(qaEnv, "bt"));
         const create1P = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
         await btPage.getByRole("button", { name: "Testrechnung erzeugen" }).click();
         const create1Res = await create1P;
@@ -1020,10 +1022,12 @@ for (const profil of PROFILE) {
         const rlNr = (await create1Res.json()).rechnung.rechnungsNummer;
         const rlRow = btPage.locator(".c15-zahl-zeile").filter({ hasText: rlNr });
         await expect(rlRow).toHaveCount(1, { timeout: 15_000 });
+        await btPage.getByLabel("Zweiter Faktor für Zahlungsstatus-Schreibaktionen").fill(await frischerCode(qaEnv, "bt"));
         await rlRow.getByRole("button", { name: "→ Offen" }).click();
         await expect(rlRow.getByRole("button", { name: "Rücklastschrift" })).toBeVisible({ timeout: 15_000 });
         await rlRow.getByRole("button", { name: "Rücklastschrift" }).click();
         await btPage.getByLabel("Rücklastschrift Hinweis").fill("Bankrückläufer W69 Test");
+        await btPage.getByLabel("Zweiter Faktor für Zahlungsstatus-Schreibaktionen").fill(await frischerCode(qaEnv, "bt"));
         await btPage.getByRole("button", { name: "Rücklastschrift speichern" }).click();
         await expect(rlRow.getByText(/Bankrückläufer W69 Test/).first()).toBeVisible({ timeout: 15_000 });
 
@@ -1032,6 +1036,7 @@ for (const profil of PROFILE) {
         await btPage.getByLabel("Branchenpaket").selectOption("ohne");
         await btPage.getByLabel("Rabattbetrag").fill("20");
         await btPage.getByLabel("Umsatzsteuersatz", { exact: true }).fill("0");
+        await btPage.getByLabel("Zweiter Faktor für Zahlungsstatus-Schreibaktionen").fill(await frischerCode(qaEnv, "bt"));
         const create2P = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
         await btPage.getByRole("button", { name: "Testrechnung erzeugen" }).click();
         const create2Res = await create2P;
@@ -1052,9 +1057,11 @@ for (const profil of PROFILE) {
         expect(htmlText).toContain("W69 Alster Sicherheitsdienst GmbH");
         const bezRow = btPage.locator(".c15-zahl-zeile").filter({ hasText: rg0.rechnungsNummer });
         await expect(bezRow).toHaveCount(1, { timeout: 15_000 });
+        await btPage.getByLabel("Zweiter Faktor für Zahlungsstatus-Schreibaktionen").fill(await frischerCode(qaEnv, "bt"));
         const offen2P = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
         await bezRow.getByRole("button", { name: "→ Offen" }).click();
         expect((await offen2P).status()).toBe(200);
+        await btPage.getByLabel("Zweiter Faktor für Zahlungsstatus-Schreibaktionen").fill(await frischerCode(qaEnv, "bt"));
         const bezP = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
         await bezRow.getByRole("button", { name: "→ Bezahlt" }).click();
         expect((await bezP).status()).toBe(200);

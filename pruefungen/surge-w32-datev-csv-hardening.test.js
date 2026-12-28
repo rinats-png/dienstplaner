@@ -640,7 +640,7 @@ describe("3. Header- und Dateinamen-Härtung (Content-Disposition & Downloads)",
       { durch: "W32-Test" },
     );
 
-    betreiberToken = (await sitzungAnlegen({ bestand: "w32-raum", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null })).token;
+    betreiberToken = (await sitzungAnlegen({ bestand: "w32-raum", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null, zweifaktor: true })).token;
     leitungAToken = (await sitzungAnlegen({ bestand: "w32-raum", name: "Anna", rolle: "leitung", person: "la", betrieb: 0, mandantId: "m-a" })).token;
     leitungBToken = (await sitzungAnlegen({ bestand: "w32-raum", name: "Berta", rolle: "leitung", person: "lb", betrieb: 1, mandantId: "m-b" })).token;
   });
@@ -708,7 +708,7 @@ describe("3. Header- und Dateinamen-Härtung (Content-Disposition & Downloads)",
           positionen: [{ text: "Pro", art: "grundtarif", betragEuro: 149 }],
         },
       }),
-      { store, jetztIso: "2027-01-05T10:00:00.000Z" },
+      { store, jetztIso: "2027-01-05T10:00:00.000Z", betreiberFaktorFrischFn: async () => ({ aktiv: true }) },
     );
     expect(createRes.status).toBe(201);
     const { rechnung } = await createRes.json();

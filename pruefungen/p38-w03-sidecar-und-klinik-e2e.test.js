@@ -40,6 +40,7 @@ import path from "node:path";
 import { erzeugeEicarTestPuffer, EICAR_SHA256 } from "../werkzeug/dok-sidecar-pruefung.mjs";
 import { MIME_CSV, erzeugeSidecarAdapterHook } from "../server/lib/intelligence/lokal-dokument/pipeline.mjs";
 import { erzeugeSpeicherAttrappe } from "../server/lib/intelligence/quarantaene/speicher.mjs";
+import { crc32 } from "../server/lib/intelligence/upload/metadaten.mjs";
 import {
   DEMO_KLINIK_STICHTAG,
   demoKlinikBestand,
@@ -56,7 +57,17 @@ const WIRT = "127.0.0.1:3000";
 const FESTE_ZEIT_MS = Date.parse("2026-12-26T09:00:00.000Z");
 const BEFALL_SIGNATUR = "Win.Test.EICAR_HDB-1";
 const OCR_TSV = "Name\tMo\tDi\nKraft A\tF\tS\n";
-const MIN_PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const bauePngChunk = (typ, daten) => {
+  const payload = Buffer.concat([Buffer.from(typ, "ascii"), daten]);
+  const c = Buffer.alloc(4); c.writeUInt32BE(crc32(payload), 0);
+  const len = Buffer.alloc(4); len.writeUInt32BE(daten.length, 0);
+  return Buffer.concat([len, payload, c]);
+};
+const MIN_PNG = (() => {
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(1, 0); ihdr.writeUInt32BE(1, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const idat = Buffer.from([0x78, 0x9c, 0x63, 0x60, 0x60, 0x60, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01]);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), bauePngChunk("IHDR", ihdr), bauePngChunk("IDAT", idat), bauePngChunk("IEND", Buffer.alloc(0))]);
+})();
 const csvSauber = () => Buffer.from("Name;2027-01-01;Notiz\nKraft A;F;\n", "utf8");
 
 function starteClamavLoopback() {

@@ -46,6 +46,7 @@ import { hatAngebotsmarke, angeboteVerfallen, istSystemAngebot } from "./einsatz
 import { besetzung } from "./engine/plan.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
 import { AUSFALLKETTE_AN, istAusfallketteAktiv } from "./ausfallkette.mjs";
+import { angebotAbsagenInKette } from "./ausfallkette-takt.mjs";
 
 /** Codes und ihr Status. */
 export const ZUSAGE_STATUS = Object.freeze({
@@ -138,10 +139,10 @@ function planungMitteilen(m, a, ich, heute) {
  * Existenzorakel (angebot-unbekannt).
  * Wirkung: Status „abgelehnt“, Antwort und `abgesagtAm` als Vermerk für die Planung — kein Plan, keine Version. Gilt
  * unabhängig von Monat, Version und Aktivierung des Betriebs (der Plan bleibt unberührt).
- * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date, ausfallAn?: boolean }} a
+ * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date, ausfallAn?: boolean, opt?: Record<string, any> }} a
  * @returns {Promise<{ status: number, daten: any, ausgang: string, spur: string }>}
  */
-export async function absagenAktion({ store, sitzung, rumpf, jetzt, ausfallAn = AUSFALLKETTE_AN }) {
+export async function absagenAktion({ store, sitzung, rumpf, jetzt, ausfallAn = AUSFALLKETTE_AN, opt = {} }) {
   const rolle = istObjekt(sitzung) && typeof sitzung.rolle === "string" ? sitzung.rolle : "?";
   const ab = (e) => ({ ...e, ausgang: "abgewiesen", spur: `Einsatz abgesagt · Rolle ${rolle} · ${e.daten.code}` });
   if (!sitzungKannZusagen(sitzung)) return ab(nein("keine-berechtigung"));
@@ -150,12 +151,15 @@ export async function absagenAktion({ store, sitzung, rumpf, jetzt, ausfallAn = 
   const heute = betriebstag(jetzt);
   const am = jetzt.toISOString();
   const raum = String(sitzung.bestand);
-  return await unterRaumsperre(raum, async () => {
+  const vorErg = await unterRaumsperre(raum, async () => {
     const mit = await bestandLesenStreng(store, sitzung.bestand);
     const m = eigenerBetrieb(mit, sitzung);
     if (!istObjekt(m)) return ab(nein("betrieb-unbekannt"));
     const a = offenesAngebot(m, rumpf.anfrage, aktivePerson(m, sitzung.person, heute), { ausfallAn });
     if (!a) return ab(nein("angebot-unbekannt"));
+    if (istSystemAngebot(a) && istAusfallketteAktiv(m, ausfallAn)) {
+      return { delegiere: true, ketteId: a.ketteId, anfrageId: a.id };
+    }
     const vermerkt = { ...m, anfragen: m.anfragen.map((x) => (x === a
       ? { ...x, status: "abgelehnt", antwort: "Von der angefragten Person abgesagt", abgesagtAm: am } : x)) };
     const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? vermerkt : x)) };
@@ -166,37 +170,28 @@ export async function absagenAktion({ store, sitzung, rumpf, jetzt, ausfallAn = 
     } catch {
       return ab(nein("schreiben-unklar"));
     }
-    if (istSystemAngebot(a) && istAusfallketteAktiv(m, ausfallAn) && store && typeof store.setJSON === "function") {
-      try {
-        const kKey = `ausfallkette:${raum}:${m.id}:${a.ketteId}`;
-        const kette = typeof store.get === "function"
-          ? await store.get(kKey, { type: "json" })
-          : (typeof store.getJSON === "function" ? await store.getJSON(kKey) : null);
-        if (kette && typeof kette === "object" && !["BESETZT", "UEBERNOMMEN", "GELOEST_EXTERN", "ABGEBROCHEN", "PAUSIERT"].includes(kette.status)) {
-          const wKey = `ausfallwarte:${raum}:${m.id}:${a.ketteId}`;
-          const altWarte = typeof store.get === "function"
-            ? await store.get(wKey, { type: "json" })
-            : (typeof store.getJSON === "function" ? await store.getJSON(wKey) : null);
-          const altFaelligMs = altWarte && altWarte.faelligAt ? Date.parse(altWarte.faelligAt) : NaN;
-          const zustellungLaeuft = altWarte && typeof altWarte === "object" && altWarte.grund === "zustellung"
-            && altWarte.erwarteteVersion === (Number.isInteger(kette.version) ? kette.version : 0)
-            && Number.isFinite(altFaelligMs) && altFaelligMs <= jetzt.getTime();
-          if (!zustellungLaeuft) {
-            await store.setJSON(wKey, {
-              raum,
-              mandantId: String(m.id),
-              ketteId: a.ketteId,
-              faelligAt: am,
-              erwarteteVersion: Number.isInteger(kette.version) ? kette.version : 0,
-              grund: "ablehnung",
-              anfrageId: a.id,
-            });
-          }
-        }
-      } catch { /* Weiterleitungsauftrag wird beim nächsten Fristablauf spätestens nachgeholt */ }
-    }
     return { status: 200, ausgang: "erfolg", spur: `Einsatz abgesagt · Rolle ${rolle} · erfolg`, daten: { ok: true, geschrieben: true } };
   });
+  if (vorErg && vorErg.delegiere) {
+    try {
+      const ergK = await angebotAbsagenInKette({
+        store,
+        sitzung,
+        ketteId: vorErg.ketteId,
+        anfrageId: vorErg.anfrageId,
+        jetzt,
+        opt: { sofortWeiterleiten: false, ...opt, an: ausfallAn },
+      });
+      if (ergK.status === 200) {
+        return { status: 200, ausgang: "erfolg", spur: `Einsatz abgesagt · Rolle ${rolle} · erfolg`, daten: { ok: true, geschrieben: true } };
+      }
+      const code = ergK.daten && typeof ergK.daten.code === "string" ? ergK.daten.code : "konflikt";
+      return ab(nein(code));
+    } catch {
+      return ab(nein("schreiben-unklar"));
+    }
+  }
+  return vorErg;
 }
 
 /* M-12 (a): ohne Version — die Zelle direkt (wie bisher der PUT der Planung), Angebot, Einspringer und Lücke wie

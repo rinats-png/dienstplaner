@@ -14,11 +14,12 @@
      gleich  Statuscodes, Antwortrümpfe, angelegte/geänderte/entfernte
              Ablagedateien (Bestand, Zugänge, Sitzungen, Protokoll, Marken,
              Sicherungen) müssen der Basis entsprechen — bis auf die unten
-             einzeln benannten, dokumentierten Abweichungen (B-1, B-2, B-4, B-5, B-6, B-8, B-11, B-12;
+             einzeln benannten, dokumentierten Abweichungen (B-1, B-2, B-4, B-5, B-6, B-8, B-11, B-12, B-13;
              B-4 = Fachprüfungsbericht der Wiederherstellung, P2-21/PR #419;
              B-5 = Preisversion neuer Betriebe, Preisentscheidung 03.12.2026;
              B-11 = Höchststand des Widerrufstands als eigene Ablagedatei (P0, Rücksprungerkennung);
              B-12 = Crystal-1.5 Standard-Einheitsfarbe `#1D4ED8` statt `#017070` (CR-12, leerbetrieb.mjs);
+             B-13 = GET /api/bestand und GET /api/teile melden `zweifaktor` boolesch (W-B20 FINDING-02, ohne 2FA exakt `false`);
              B-6 = Serverstempel `angelegtAm` neuer Personen, W52 Nacharbeit 2
              Befund 2, Bericht 04.12. 09:00 Nr. 1 — fail-closed, ohne Schalter).
      kipp    die Vorgänge, die einen Betrieb auf das strenge Regime stellen,
@@ -64,6 +65,18 @@ function ohneStrengAngabe(szenario, x) {
     if (r && typeof r === "object" && !Array.isArray(r) && Object.prototype.hasOwnProperty.call(r, "erstleitungStreng")) {
       expect(r.erstleitungStreng, `${szenario} / ${s.schritt}: erstleitungStreng`).toBe(false);
       delete r.erstleitungStreng;
+    }
+  }
+}
+
+/** B-13 (W-B20 FINDING-02): GET /api/bestand und GET /api/teile melden zusätzlich `zweifaktor` — ohne 2FA-Anmeldung genau `false`. */
+function ohneZweifaktorAngabe(szenario, x) {
+  for (const s of x.schritte) {
+    const r = s.rumpf;
+    if (r && typeof r === "object" && !Array.isArray(r) && Object.prototype.hasOwnProperty.call(r, "schreiben")
+      && Object.prototype.hasOwnProperty.call(r, "zweifaktor")) {
+      expect(r.zweifaktor, `${szenario} / ${s.schritt}: zweifaktor`).toBe(false);
+      delete r.zweifaktor;
     }
   }
 }
@@ -321,6 +334,7 @@ function bereinigt(szenario, ist) {
   preisfelder(szenario, x);
   einheitFarbeCR12(szenario, x);
   ohneStrengAngabe(szenario, x);
+  ohneZweifaktorAngabe(szenario, x);
   bindungBeimUmschluesseln(szenario, x);
   fachpruefungsbericht(szenario, x);
   anmeldevermerk(szenario, x);
@@ -351,6 +365,7 @@ function ohneRegime(x) {
   for (const s of y.schritte) if (s.rumpf && Array.isArray(s.rumpf.zugaenge))
     for (const z of s.rumpf.zugaenge) delete z.erstanmeldung;
   ohneStrengAngabe("kipp", y);
+  ohneZweifaktorAngabe("kipp", y);
   anmeldevermerk("kipp", y);
   return y;
 }

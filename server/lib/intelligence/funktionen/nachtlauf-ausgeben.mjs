@@ -10,6 +10,7 @@ import { bestandLesenStreng } from "../../bestand.mjs";
 import { eigenerMandant } from "../../rechte.mjs";
 import { kiBetriebsEntscheidung } from "../../ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../../schalter.mjs";
+import { betriebIndexAusSitzung } from "../alias.mjs";
 import { sperrlisteBilden } from "../leckpruefung.mjs";
 import {
   NACHTLAUF_FUNKTIONEN,
@@ -62,9 +63,13 @@ function nachtlaufQueryPruefen(query) {
   return { ok: true, funktion, tag, einheit };
 }
 
-async function eigenerBetrieb(store, sitzung) {
+async function eigenerBetriebMitIndex(store, sitzung) {
   const g = await bestandLesenStreng(store, sitzung.bestand);
-  return g && g.bestand ? eigenerMandant(g.bestand, sitzung) : null;
+  if (!g || !g.bestand) return null;
+  const idx = betriebIndexAusSitzung(sitzung, g.bestand);
+  const m = eigenerMandant(g.bestand, sitzung);
+  if (idx === null || !m) return null;
+  return { mandant: m, betrieb: idx };
 }
 
 /** GET /api/leitstand-hinweise — liest ausschließlich gespeicherte `ki:nacht:erg:*`-Entwürfe des eigenen Betriebs (fail-closed, kein Modellaufruf). */
@@ -73,9 +78,10 @@ export async function nachtlaufErgebnisAusgeben({ store, kiStore, sitzung, query
   if (!q.ok) return nein(q.code);
   if (!sitzungOk(sitzung) || !NACHTLAUF_ROLLEN[q.funktion].includes(sitzung.rolle)) return nein("keine-berechtigung");
   if (!kiModusAn(env)) return nein("KI_AUS");
-  let m;
-  try { m = await eigenerBetrieb(store, sitzung); } catch { return nein("pruefung-fehlgeschlagen"); }
-  if (!m) return nein("betrieb-unbekannt");
+  let info;
+  try { info = await eigenerBetriebMitIndex(store, sitzung); } catch { return nein("pruefung-fehlgeschlagen"); }
+  if (!info) return nein("betrieb-unbekannt");
+  const { mandant: m, betrieb } = info;
   if (kiNotschalterGreift(sitzung.bestand, m.id)) return nein("ki-gesperrt");
   const entscheidung = kiBetriebsEntscheidung(m.einstellungen, q.funktion);
   if (entscheidung !== "OK") return nein(entscheidung);
@@ -85,7 +91,7 @@ export async function nachtlaufErgebnisAusgeben({ store, kiStore, sitzung, query
   const r = await nachtlaufErgebnisLesen({
     store: kiStore,
     bestand: sitzung.bestand,
-    betrieb: sitzung.betrieb,
+    betrieb,
     funktion: q.funktion,
     tag: q.tag,
     einheit: q.einheit,

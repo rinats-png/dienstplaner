@@ -115,7 +115,7 @@ export default async (req) => {
       buchEintraege: null,
       offeneFaelle: null,
       freigegebeneFaelle: null,
-    });
+    }, 503);
   }
 
   let vpListe;
@@ -143,7 +143,7 @@ export default async (req) => {
       buchEintraege: buch.eintraege.length,
       offeneFaelle: null,
       freigegebeneFaelle: null,
-    });
+    }, 503);
   }
 
   const { aktiv: aktiveVp, widerrufen } = zaehleAktiveVertrauenspersonen(vpListe, buch.eintraege);

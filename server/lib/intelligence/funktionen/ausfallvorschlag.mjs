@@ -532,9 +532,9 @@ async function geminiF3Zusammenfassung(dispatcher, sitzung, von, bis, creditsFre
     const key = `${e.datum}|${dienst}`;
     if (gesehen.has(key)) continue;
     gesehen.add(key);
-    ausfaelle.push({ datum: e.datum, dienst });
-    if (ausfaelle.length >= 5) break;
+    if (ausfaelle.length < 5) ausfaelle.push({ datum: e.datum, dienst });
   }
+  const ausfaelleGesamt = gesehen.size;
   const ausschluss = ausfaelle.length ? f3AusschlussListe(ausfaelle, anfrageAusfaelle, imFallAm) : [];
   if (ausschluss === null) return null;
   const anfrage = {
@@ -562,6 +562,9 @@ async function geminiF3Zusammenfassung(dispatcher, sitzung, von, bis, creditsFre
       text: t,
       quelle: "gemini",
       kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true },
+      ...(ausfaelleGesamt > ausfaelle.length
+        ? { hinweis: `KI-Zusammenfassung berücksichtigt die ersten ${ausfaelle.length} von ${ausfaelleGesamt} Ausfällen.` }
+        : {}),
     };
   } catch {
     return null;

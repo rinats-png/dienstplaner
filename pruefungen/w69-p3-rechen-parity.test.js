@@ -238,6 +238,8 @@ describe("W69 P3-Rechen-Parität: Großkunden, Mutex & XSS", () => {
     mockSitzung.nurSicherung = false;
     mockSitzung.intelligence = false;
     mockSitzung.platzhalter = false;
+    mockSitzung.zweifaktor = true;
+    mockSitzung.seit = Date.now(); // zeit-ok: relatives sitzung.seit gegen echte Server-Uhr (2FA-Frischeprüfung)
   });
 
   it("angebotRechnen vermeidet Doppelberechnung klinik→pflege und hält Zustandsübergänge terminal", () => {
@@ -328,6 +330,8 @@ describe("W69 P3-Rechen-Parität: Zahlungsstatus, Auth-Härtung & Cent-Genauigke
     mockSitzung.nurSicherung = false;
     mockSitzung.intelligence = false;
     mockSitzung.platzhalter = false;
+    mockSitzung.zweifaktor = true;
+    mockSitzung.seit = Date.now(); // zeit-ok: relatives sitzung.seit gegen echte Server-Uhr (2FA-Frischeprüfung)
   });
 
   it("hält storniert terminal und rechnet Rücklastschrift + Testrechnung centgenau", async () => {
@@ -337,6 +341,7 @@ describe("W69 P3-Rechen-Parität: Zahlungsstatus, Auth-Härtung & Cent-Genauigke
       expect(statusUebergangErlaubt("storniert", ziel)).toBe(false);
     }
 
+    const faktorOk = async () => ({ aktiv: true });
     const anlage = await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
       method: "POST",
       body: {
@@ -350,7 +355,7 @@ describe("W69 P3-Rechen-Parität: Zahlungsstatus, Auth-Härtung & Cent-Genauigke
         ],
         steuersatz: 19,
       },
-    }), { store: s, jetztIso: "2026-12-20T10:00:00.000Z" });
+    }), { store: s, jetztIso: "2026-12-20T10:00:00.000Z", betreiberFaktorFrischFn: faktorOk });
     expect(anlage.status).toBe(201);
     const { rechnung } = await anlage.json();
     expect(rechnung).toMatchObject({ nettoEuro: 379, steuerEuro: 72.01, bruttoEuro: 451.01 });
@@ -359,32 +364,32 @@ describe("W69 P3-Rechen-Parität: Zahlungsstatus, Auth-Härtung & Cent-Genauigke
     const badMahn = await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
       method: "POST",
       body: { aktion: "status", id: rechnung.id, status: "ueberfaellig", mahnstatus: "ungueltig" },
-    }), { store: s, jetztIso: "2026-12-20T10:01:00.000Z" });
+    }), { store: s, jetztIso: "2026-12-20T10:01:00.000Z", betreiberFaktorFrischFn: faktorOk });
     expect(badMahn.status).toBe(422);
 
     const badHinweis = await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
       method: "POST",
       body: { aktion: "status", id: rechnung.id, status: "ueberfaellig", hinweis: "x".repeat(501) },
-    }), { store: s, jetztIso: "2026-12-20T10:01:00.000Z" });
+    }), { store: s, jetztIso: "2026-12-20T10:01:00.000Z", betreiberFaktorFrischFn: faktorOk });
     expect(badHinweis.status).toBe(422);
 
     /* Rücklastschrift + Storno → terminal */
     const rl = await zahlungsstatusBehandeln(req("/api/zahlungsstatus/ruecklastschrift", {
       method: "POST",
       body: { id: rechnung.id, datum: "2026-12-20", grundcode: "AM04", mahnstatus: "mahnung_1_entwurf" },
-    }), { store: s, jetztIso: "2026-12-20T10:02:00.000Z" });
+    }), { store: s, jetztIso: "2026-12-20T10:02:00.000Z", betreiberFaktorFrischFn: faktorOk });
     expect(rl.status).toBe(200);
 
     const st = await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
       method: "POST",
       body: { aktion: "status", id: rechnung.id, status: "storniert" },
-    }), { store: s, jetztIso: "2026-12-20T10:03:00.000Z" });
+    }), { store: s, jetztIso: "2026-12-20T10:03:00.000Z", betreiberFaktorFrischFn: faktorOk });
     expect(st.status).toBe(200);
 
     const nachStorno = await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
       method: "POST",
       body: { aktion: "status", id: rechnung.id, status: "offen" },
-    }), { store: s, jetztIso: "2026-12-20T10:04:00.000Z" });
+    }), { store: s, jetztIso: "2026-12-20T10:04:00.000Z", betreiberFaktorFrischFn: faktorOk });
     expect(nachStorno.status).toBe(409);
 
     expect(testrechnungSummenBerechnen({

@@ -704,6 +704,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       await page.getByLabel("Branchenpaket").selectOption("ohne");
       await page.getByLabel("Rabattbetrag").fill("20");
       await page.getByLabel("Umsatzsteuersatz", { exact: true }).fill("0");
+      await page.getByLabel("Zweiter Faktor für Zahlungsstatus-Schreibaktionen").fill(await frischerTotp("bt2", hauptEnv.zugaenge.bt2));
       const zahlPostP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
       await page.getByRole("button", { name: "Testrechnung erzeugen" }).click();
       const zahlPost = await zahlPostP;
@@ -839,6 +840,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
   });
 
   test("4. FB2-20/FB6-18: Großkunden, Zahlungsstatus (Bezahlt & Rücklastschrift + Kundensicht) & BetreiberDienstmodelle (P0-B)", async ({ browser }) => {
+    test.setTimeout(240_000);
     const btCtx = await neuerKontext(browser, hauptEnv);
     const kdCtx = await neuerKontext(browser, hauptEnv);
     const btPage = await btCtx.newPage();
@@ -878,6 +880,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       await btPage.getByLabel("Rabattbetrag").fill("0");
       await btPage.getByLabel("Umsatzsteuersatz", { exact: true }).fill("19");
 
+      await btPage.getByLabel("Zweiter Faktor für Zahlungsstatus-Schreibaktionen").fill(await frischerTotp("bt4", hauptEnv.zugaenge.bt4));
       const create1P = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
       await btPage.getByRole("button", { name: "Testrechnung erzeugen" }).click();
       const create1Res = await create1P;
@@ -885,17 +888,20 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       const rlNr = (await create1Res.json()).rechnung.rechnungsNummer;
       const rlRow = btPage.locator(".c15-zahl-zeile").filter({ hasText: rlNr });
       await expect(rlRow).toHaveCount(1);
+      await btPage.getByLabel("Zweiter Faktor für Zahlungsstatus-Schreibaktionen").fill(await frischerTotp("bt4", hauptEnv.zugaenge.bt4));
       const offen1P = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
       await rlRow.getByRole("button", { name: "→ Offen" }).click();
       expect((await offen1P).status()).toBe(200);
       await expect(rlRow.getByRole("button", { name: "Rücklastschrift" })).toBeVisible();
       await rlRow.getByRole("button", { name: "Rücklastschrift" }).click();
       await btPage.getByLabel("Rücklastschrift Hinweis").fill("Bankrückläufer W3B");
+      await btPage.getByLabel("Zweiter Faktor für Zahlungsstatus-Schreibaktionen").fill(await frischerTotp("bt4", hauptEnv.zugaenge.bt4));
       const rlSaveP = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus/ruecklastschrift" && r.request().method() === "POST");
       await btPage.getByRole("button", { name: "Rücklastschrift speichern" }).click();
       expect((await rlSaveP).status()).toBe(200);
       await expect(rlRow).toContainText(/Bankrückläufer W3B/);
 
+      await btPage.getByLabel("Zweiter Faktor für Zahlungsstatus-Schreibaktionen").fill(await frischerTotp("bt4", hauptEnv.zugaenge.bt4));
       const create2P = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
       await btPage.getByRole("button", { name: "Testrechnung erzeugen" }).click();
       const create2Res = await create2P;
@@ -903,10 +909,12 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       const bezNr = (await create2Res.json()).rechnung.rechnungsNummer;
       const bezRow = btPage.locator(".c15-zahl-zeile").filter({ hasText: bezNr });
       await expect(bezRow).toHaveCount(1);
+      await btPage.getByLabel("Zweiter Faktor für Zahlungsstatus-Schreibaktionen").fill(await frischerTotp("bt4", hauptEnv.zugaenge.bt4));
       const offen2P = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
       await bezRow.getByRole("button", { name: "→ Offen" }).click();
       expect((await offen2P).status()).toBe(200);
       await expect(bezRow.getByRole("button", { name: "→ Bezahlt" })).toBeVisible();
+      await btPage.getByLabel("Zweiter Faktor für Zahlungsstatus-Schreibaktionen").fill(await frischerTotp("bt4", hauptEnv.zugaenge.bt4));
       const bezP = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
       await bezRow.getByRole("button", { name: "→ Bezahlt" }).click();
       expect((await bezP).status()).toBe(200);

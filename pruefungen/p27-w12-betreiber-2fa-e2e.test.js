@@ -1211,13 +1211,13 @@ describe("5. ID 73 — Meldungen, Sicherungen, Datenschutz, KI-Löschkontrolle, 
       expect((await rufeKi("/api/betreiber/ki-loeschkontrolle/anfrage-dokumentieren", {
         method: "POST",
         token: btKi,
-        body: { vorgangId: vorgang.id, erwarteteNr: ov.vorgaenge[0].nr, rolle: "leitung" },
+        body: { vorgangId: vorgang.id, erwarteteNr: ov.vorgaenge[0].nr, rolle: "leitung", zweifaktor: btA.frischerCode() },
       })).status).toBe(400);
 
       const anf = await rufeKi("/api/betreiber/ki-loeschkontrolle/anfrage-dokumentieren", {
         method: "POST",
         token: btKi,
-        body: { vorgangId: vorgang.id, erwarteteNr: ov.vorgaenge[0].nr },
+        body: { vorgangId: vorgang.id, erwarteteNr: ov.vorgaenge[0].nr, zweifaktor: btA.frischerCode() },
       });
       expect(anf.status, anf.roh).toBe(200);
       expect(anf.loeschStatus).toBe("angefragt");
@@ -1226,14 +1226,14 @@ describe("5. ID 73 — Meldungen, Sicherungen, Datenschutz, KI-Löschkontrolle, 
       const zuFrueh = await rufeKi("/api/betreiber/ki-loeschkontrolle/wiederfreigabe", {
         method: "POST",
         token: btKi,
-        body: { scopeHash: ov.sperren[0].scopeHash, erwarteteNr: ov.sperren[0].nr, nachweisRef: "wf-w12-0001", bestaetigt: true },
+        body: { scopeHash: ov.sperren[0].scopeHash, erwarteteNr: ov.sperren[0].nr, nachweisRef: "wf-w12-0001", bestaetigt: true, zweifaktor: btA.frischerCode() },
       });
       expect(zuFrueh.status).toBe(409);
 
       const nw = await rufeKi("/api/betreiber/ki-loeschkontrolle/nachweis-pruefen", {
         method: "POST",
         token: btKi,
-        body: { vorgangId: vorgang.id, erwarteteNr: anf.nr, ergebnis: "geprueft_ok", nachweisRef: "nw-w12-0001" },
+        body: { vorgangId: vorgang.id, erwarteteNr: anf.nr, ergebnis: "geprueft_ok", nachweisRef: "nw-w12-0001", zweifaktor: btA.frischerCode() },
       });
       expect(nw.status, nw.roh).toBe(200);
       expect(nw.loeschStatus).toBe("bestaetigt");
@@ -1242,13 +1242,13 @@ describe("5. ID 73 — Meldungen, Sicherungen, Datenschutz, KI-Löschkontrolle, 
       expect((await rufeKi("/api/betreiber/ki-loeschkontrolle/wiederfreigabe", {
         method: "POST",
         token: btKi,
-        body: { scopeHash: ov.sperren[0].scopeHash, erwarteteNr: ov.sperren[0].nr + 9, nachweisRef: "wf-w12-0001", bestaetigt: true },
+        body: { scopeHash: ov.sperren[0].scopeHash, erwarteteNr: ov.sperren[0].nr + 9, nachweisRef: "wf-w12-0001", bestaetigt: true, zweifaktor: btA.frischerCode() },
       })).status).toBe(409);
 
       const frei = await rufeKi("/api/betreiber/ki-loeschkontrolle/wiederfreigabe", {
         method: "POST",
         token: btKi,
-        body: { scopeHash: ov.sperren[0].scopeHash, erwarteteNr: ov.sperren[0].nr, nachweisRef: "wf-w12-0001", bestaetigt: true },
+        body: { scopeHash: ov.sperren[0].scopeHash, erwarteteNr: ov.sperren[0].nr, nachweisRef: "wf-w12-0001", bestaetigt: true, zweifaktor: btA.frischerCode() },
       });
       expect(frei.status, frei.roh).toBe(200);
       expect(frei.klarnamenPausiert).toBe(false);

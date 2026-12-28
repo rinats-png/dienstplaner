@@ -416,7 +416,7 @@ describe("W05c / ID 68: GET /api/betreiber/wr4/status", () => {
     });
 
     const res = await aufrufen("/api/betreiber/wr4/status", { token: bt.token });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(503);
     pruefeSicherheitsHeader(res.headers);
     expect(res.json).toEqual({
       ok: false,

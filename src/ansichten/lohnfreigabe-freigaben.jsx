@@ -44,11 +44,12 @@ export function LohnfreigabeFreigaben({ vorgabe, offenVorgabe, fehlerVorgabe } =
   const [hinweis, setHinweis] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
 
+  const wartendFreigeschaltet = auswertungAn("lohnfreigabeWartend");
   const laden = async () => {
     try { setDaten(await SP.lohnfreigabeWartend()); setListeFehlt(false); }
     catch (e) { setFehler(e?.message || "Vergaben konnten nicht geladen werden."); setListeFehlt(true); setDaten({ vergaben: [] }); }
   };
-  useEffect(() => { if (vorgabe === undefined) laden(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (vorgabe === undefined && wartendFreigeschaltet) laden(); }, [wartendFreigeschaltet]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const notwege = (<><VertretungBetreiberKarte api={SP} /><DatenrettungNotwegKarte api={SP} /></>);
   if (daten === null || daten === undefined) return notwege;

@@ -11,7 +11,7 @@
      - Persistenz über Reload (erneutes Lesen aus Dateiablage)
      - 0 Farb-Literale in src/crystal15/zahlungsstatus.css
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -141,17 +141,24 @@ describe("W63 Zahlung & Testrechnung — Pure Logik, XSS & Klinik-Pflege", () =>
 });
 
 describe("W63 Zahlung & Testrechnung — API, Rollen, Mandantentrennung & Persistenz", () => {
-  let wurzel, store, betreiberToken, leitungAToken, leitungBToken, mitarbeiterAToken;
+  let wurzel, store, betreiberToken, betreiberOhne2faToken, betreiberAltToken, leitungAToken, leitungBToken, mitarbeiterAToken, betreiberCode, betreiberAltCode;
 
   beforeAll(async () => {
     wurzel = await mkdtemp(path.join(tmpdir(), "centric-w63-zahlung-"));
     process.env.CENTRIC_DATEN = wurzel;
     process.env.CENTRIC_ABLAGE = "dateien";
     process.env.CENTRIC_PFEFFER = "pfeffer-w63-nur-fuer-pruefung-0123456789";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let btMs = Date.parse(JETZT);
+    vi.setSystemTime(new Date(btMs));
 
     const { getStore } = await import("../server/lib/ablage.mjs");
     const B = await import("../server/lib/bestand.mjs");
     const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+    const { kontoSchreiben } = await import("../server/lib/konten.mjs");
+    const { ablageSchluessel } = await import("../server/lib/codes.mjs");
+    const ZF = await import("../server/lib/zweifaktor.mjs");
+    const BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
 
     store = getStore({ name: "centric", consistency: "strong" });
 
@@ -184,9 +191,32 @@ describe("W63 Zahlung & Testrechnung — API, Rollen, Mandantentrennung & Persis
       ],
     }, { durch: "W63-Test" });
 
+    const btSchluessel = ablageSchluessel("W63B-BBBB-0001");
+    await kontoSchreiben(store, btSchluessel, {
+      name: "Betreiber-Test", bestand: "w63-raum", rolle: "betreiber", person: null, betrieb: 0,
+      angelegt: "2026-01-01T00:00:00.000Z",
+    });
+    const btFid = BZ.betreiberZweifaktorId(btSchluessel);
+    const btEin = await ZF.zweifaktorBeginnen(store, btFid, { name: "Betreiber-Test" });
+    const btGeheim = ZF.base32Dekodieren(btEin.geheimnis);
+    await ZF.zweifaktorBestaetigen(store, btFid, ZF.hotp(btGeheim, ZF.schrittZu(btMs)), btMs);
+    betreiberCode = () => { btMs += 30_000; vi.setSystemTime(new Date(btMs)); return ZF.hotp(btGeheim, ZF.schrittZu(btMs)); };
+    betreiberAltCode = () => ZF.hotp(btGeheim, ZF.schrittZu(btMs));
+
     betreiberToken = (await sitzungAnlegen({
       bestand: "w63-raum", name: "Betreiber-Test", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
-    })).token;
+      konto: btSchluessel, zweifaktor: true,
+    }, 24 * 3600 * 1000)).token;
+    betreiberOhne2faToken = (await sitzungAnlegen({
+      bestand: "w63-raum", name: "Betreiber-Ohne2FA", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+      konto: btSchluessel, zweifaktor: false,
+    }, 24 * 3600 * 1000)).token;
+    vi.setSystemTime(new Date(btMs - 25 * 60 * 1000));
+    betreiberAltToken = (await sitzungAnlegen({
+      bestand: "w63-raum", name: "Betreiber-Alt", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+      konto: btSchluessel, zweifaktor: true,
+    }, 24 * 3600 * 1000)).token;
+    vi.setSystemTime(new Date(btMs));
     leitungAToken = (await sitzungAnlegen({
       bestand: "w63-raum", name: "Anna Alpha", rolle: "leitung", person: "la", betrieb: 0, mandantId: "m-a",
     })).token;
@@ -199,6 +229,7 @@ describe("W63 Zahlung & Testrechnung — API, Rollen, Mandantentrennung & Persis
   });
 
   afterAll(async () => {
+    vi.useRealTimers();
     await rm(wurzel, { recursive: true, force: true });
   });
 
@@ -218,7 +249,20 @@ describe("W63 Zahlung & Testrechnung — API, Rollen, Mandantentrennung & Persis
   });
 
   it("durchläuft Lebenszyklus, blockt unerlaubte Übergänge (409), erfasst Rücklastschrift und persistiert", async () => {
-    /* Testrechnung anlegen (entwurf) */
+    /* Fail-closed: ohne 2FA-Flag (403), abgelaufene Sitzung (401), fehlender Code (401) */
+    expect((await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
+      method: "POST", token: betreiberOhne2faToken, body: { aktion: "verzug_pruefen" },
+    }), { store, jetztIso: JETZT })).status).toBe(403);
+    const altRes = await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
+      method: "POST", token: betreiberAltToken, body: { aktion: "verzug_pruefen" },
+    }), { store, jetztIso: JETZT });
+    expect(altRes.status).toBe(401);
+    expect((await altRes.json()).code).toBe("SITZUNG_NICHT_FRISCH");
+    expect((await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
+      method: "POST", token: betreiberToken, body: { aktion: "verzug_pruefen" },
+    }), { store, jetztIso: JETZT })).status).toBe(401);
+
+    /* Testrechnung anlegen (entwurf) mit echtem frischem TOTP-Code */
     const createRes = await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
       method: "POST",
       token: betreiberToken,
@@ -232,6 +276,7 @@ describe("W63 Zahlung & Testrechnung — API, Rollen, Mandantentrennung & Persis
         rabattBetragEuro: 20,
         rabattText: "Pilotnachlass",
         steuersatz: 19,
+        zweifaktor: betreiberCode(),
         positionen: [
           { text: "Enterprise", art: "grundtarif", betragEuro: 299 },
           { text: "Klinik", art: "paket", paketId: "klinik", betragEuro: 129 },
@@ -245,11 +290,16 @@ describe("W63 Zahlung & Testrechnung — API, Rollen, Mandantentrennung & Persis
     expect(rechnung.nettoEuro).toBe(408); // 299 + 129 + 0 (Pflege inkl.) - 20
     expect(rechnung.anbieter).toBe("testausgang");
 
+    /* Replay desselben TOTP-Codes wird abgewiesen (401) */
+    expect((await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
+      method: "POST", token: betreiberToken, body: { aktion: "status", id: rechnung.id, status: "offen", zweifaktor: betreiberAltCode() },
+    }), { store, jetztIso: JETZT })).status).toBe(401);
+
     /* Unerlaubt: entwurf → bezahlt → 409 */
     const bad = await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
       method: "POST",
       token: betreiberToken,
-      body: { aktion: "status", id: rechnung.id, status: "bezahlt" },
+      body: { aktion: "status", id: rechnung.id, status: "bezahlt", zweifaktor: betreiberCode() },
     }), { store, jetztIso: JETZT });
     expect(bad.status).toBe(409);
 
@@ -257,7 +307,7 @@ describe("W63 Zahlung & Testrechnung — API, Rollen, Mandantentrennung & Persis
     const offen = await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
       method: "POST",
       token: betreiberToken,
-      body: { aktion: "status", id: rechnung.id, status: "offen" },
+      body: { aktion: "status", id: rechnung.id, status: "offen", zweifaktor: betreiberCode() },
     }), { store, jetztIso: JETZT });
     expect(offen.status).toBe(200);
 
@@ -273,7 +323,7 @@ describe("W63 Zahlung & Testrechnung — API, Rollen, Mandantentrennung & Persis
     const rl = await zahlungsstatusBehandeln(req("/api/zahlungsstatus/ruecklastschrift", {
       method: "POST",
       token: betreiberToken,
-      body: { id: rechnung.id, datum: "2026-12-19", grundcode: "AM04", hinweis: "Deckung fehlt", mahnstatus: "mahnung_1_entwurf" },
+      body: { id: rechnung.id, datum: "2026-12-19", grundcode: "AM04", hinweis: "Deckung fehlt", mahnstatus: "mahnung_1_entwurf", zweifaktor: betreiberCode() },
     }), { store, jetztIso: JETZT });
     expect(rl.status).toBe(200);
     const rlData = await rl.json();
@@ -315,13 +365,13 @@ describe("W63 Zahlung & Testrechnung — API, Rollen, Mandantentrennung & Persis
     const storno = await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
       method: "POST",
       token: betreiberToken,
-      body: { aktion: "status", id: rechnung.id, status: "storniert" },
+      body: { aktion: "status", id: rechnung.id, status: "storniert", zweifaktor: betreiberCode() },
     }), { store, jetztIso: JETZT });
     expect(storno.status).toBe(200);
     const nachStorno = await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
       method: "POST",
       token: betreiberToken,
-      body: { aktion: "status", id: rechnung.id, status: "offen" },
+      body: { aktion: "status", id: rechnung.id, status: "offen", zweifaktor: betreiberCode() },
     }), { store, jetztIso: JETZT });
     expect(nachStorno.status).toBe(409);
   });

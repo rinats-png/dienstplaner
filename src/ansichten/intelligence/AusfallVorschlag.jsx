@@ -17,6 +17,7 @@ import { heute } from "../../lib/datum.js";
 import { ausfallStatus, ausfallLaden, zugangsdaten } from "../../speicher.js";
 
 export const AUSFALL_ROLLEN = Object.freeze(["leitung", "planer"]);
+export const AUSFALL_SPRACHVORSCHLAG_CREDITS = 8;
 export const istDemoAusfall = () => {
   try { return typeof zugangsdaten === "function" && zugangsdaten()?.demo === true; } catch { return false; }
 };
@@ -45,6 +46,10 @@ export const AUSFALL_TEXTE = Object.freeze({
   weitere: "Weitere ausgefallene Personen (gleicher Zeitraum, optional)", weitereWahl: "Person hinzufügen", entfernen: "Entfernen",
   vorgemerkt: "für diesen Ausfall vorgemerkt",
   stapelHinweis: "Bei mehreren Ausfällen gilt der erste Vorschlag für die folgenden Ausfälle als eingeteilt. So wird niemand doppelt vorgeschlagen.",
+  sprachKnopf: `Sprachvorschlag erstellen (${AUSFALL_SPRACHVORSCHLAG_CREDITS} Credits)`,
+  sprachBestaetigung: `Der Sprachvorschlag verbraucht bis zu ${AUSFALL_SPRACHVORSCHLAG_CREDITS} Credits. Bitte ausdrücklich freigeben, um fortzufahren.`,
+  sprachFreigeben: `Mit ${AUSFALL_SPRACHVORSCHLAG_CREDITS} Credits freigeben`,
+  sprachAbbrechen: "Abbrechen",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
   fehler: "Die Kandidaten konnten nicht berechnet werden. Bitte noch einmal versuchen.",
 });
@@ -145,21 +150,32 @@ export function AusfallVorschlag({ rolle, ergebnis }) {
 export const ausfallFrei = (s) => !!s && typeof s === "object" && s.verfuegbar === true;
 
 /** Fragt die Kandidaten ab. Gibt { ergebnis, meldung } zurück: nach 200 mit Liste das Ergebnis, sonst ein Satz in Worten; nichts wird verschluckt. */
-export async function ausfallAusfuehren(anfrage, laden) {
+export async function ausfallAusfuehren(anfrage, laden, opt = null) {
   if (!anfrage) return { ergebnis: null, meldung: AUSFALL_TEXTE.eingabe };
   try {
-    const r = await laden(anfrage);
+    const freigabe = opt && typeof opt === "object" && Number.isInteger(opt.creditsFreigabe)
+      && opt.creditsFreigabe >= 0 && opt.creditsFreigabe <= 40
+      ? opt.creditsFreigabe
+      : undefined;
+    const r = freigabe !== undefined ? await laden(anfrage, { creditsFreigabe: freigabe }) : await laden(anfrage);
     if (r && r.status === 200 && r.daten && Array.isArray(r.daten.ergebnisse)) return { ergebnis: r.daten, meldung: "" };
     return { ergebnis: null, meldung: r && r.status === 429 ? AUSFALL_TEXTE.zuViele : r && r.status === 400 ? AUSFALL_TEXTE.eingabe : AUSFALL_TEXTE.fehler };
   } catch { return { ergebnis: null, meldung: AUSFALL_TEXTE.fehler }; }
 }
 
 /** Die Eingaben und das Ergebnis; ohne eigenen Zustand (der Behälter AusfallKarte hält ihn). */
-export function AusfallFormular({ rolle, personen, personId, von, bis, busy, meldung, ergebnis, onPerson, onVon, onBis, onLos, weitere = [], onWeitere = null }) {
+export function AusfallFormular({ rolle, personen, personId, von, bis, busy, meldung, ergebnis, onPerson, onVon, onBis, onLos, weitere = [], onWeitere = null, sprachBestaetigungOffen = false, onSprachBestaetigung = null, onSprachFreigeben = null }) {
   if (!AUSFALL_ROLLEN.includes(rolle)) return null;
   const wahl = (Array.isArray(personen) ? personen : []).filter((p) => p && (typeof p.id === "string" || typeof p.id === "number"))
     .map((p) => ({ id: String(p.id), name: `${text(p.vorname)} ${text(p.nachname)}`.trim() || String(p.id) }))
     .sort((a, b) => a.name.localeCompare(b.name, "de"));
+  const kannSprachvorschlag = Boolean(
+    typeof onSprachBestaetigung === "function"
+    && typeof onSprachFreigeben === "function"
+    && ergebnis && typeof ergebnis === "object" && Array.isArray(ergebnis.ergebnisse)
+    && ergebnis.ergebnisse.some((x) => x && x.status === "ok")
+    && !(ergebnis.zusammenfassung && ergebnis.zusammenfassung.verfuegbar === true),
+  );
   return (
     <section aria-label={AUSFALL_TEXTE.titel} style={RAHMEN}>
       <h3 style={{ marginTop: 0 }}>{AUSFALL_TEXTE.titel}</h3>
@@ -193,7 +209,23 @@ export function AusfallFormular({ rolle, personen, personId, von, bis, busy, mel
                   <Btn onClick={() => onWeitere(weitere.filter((x) => x !== id))}>{AUSFALL_TEXTE.entfernen}</Btn></li>))}
             </ul>) : null}
         </div>) : null}
-      <Btn onClick={onLos} disabled={busy}>{AUSFALL_TEXTE.knopf}</Btn>
+      <Btn onClick={() => onLos()} disabled={busy}>{AUSFALL_TEXTE.knopf}</Btn>
+      {kannSprachvorschlag && !sprachBestaetigungOffen && (
+        <>{" "}<Btn size="sm" kind="quiet" disabled={busy} data-testid="ausfall-sprach-anfordern" onClick={() => onSprachBestaetigung(true)}>
+          {AUSFALL_TEXTE.sprachKnopf}
+        </Btn></>
+      )}
+      {kannSprachvorschlag && sprachBestaetigungOffen && (
+        <div role="group" aria-label={AUSFALL_TEXTE.sprachKnopf} data-testid="ausfall-sprach-bestaetigung" style={{ marginTop: 8 }}>
+          <p>{AUSFALL_TEXTE.sprachBestaetigung}</p>
+          <Btn size="sm" disabled={busy} data-testid="ausfall-sprach-freigeben" onClick={onSprachFreigeben}>
+            {AUSFALL_TEXTE.sprachFreigeben}
+          </Btn>{" "}
+          <Btn size="sm" kind="quiet" disabled={busy} onClick={() => onSprachBestaetigung(false)}>
+            {AUSFALL_TEXTE.sprachAbbrechen}
+          </Btn>
+        </div>
+      )}
       <p role="status" aria-live="polite">{busy ? AUSFALL_TEXTE.wartet : meldung}</p>
       <AusfallVorschlag rolle={rolle} ergebnis={ergebnis} />
     </section>);
@@ -212,6 +244,7 @@ export function AusfallKarte({ rolle, personen, status = ausfallStatus, laden = 
   const [busy, setBusy] = useState(false);
   const [antwort, setAntwort] = useState(null);
   const [meldung, setMeldung] = useState("");
+  const [sprachBestaetigungOffen, setSprachBestaetigungOffen] = useState(false);
   const aktiv = useRef(true);
   useEffect(() => {
     aktiv.current = true;
@@ -223,17 +256,24 @@ export function AusfallKarte({ rolle, personen, status = ausfallStatus, laden = 
   const waehlePerson = useCallback((id) => {
     setPersonId(id);
     setWeitere((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : prev));
+    setSprachBestaetigungOffen(false);
   }, []);
-  const los = useCallback(async () => {
+  const waehleVon = useCallback((v) => { setVon(v); setSprachBestaetigungOffen(false); }, []);
+  const waehleBis = useCallback((b) => { setBis(b); setSprachBestaetigungOffen(false); }, []);
+  const waehleWeitere = useCallback((w) => { setWeitere(w); setSprachBestaetigungOffen(false); }, []);
+  const los = useCallback(async (opt = null) => {
     const a = ausfallAnfrage(personId, von, bis, weitere);
+    setSprachBestaetigungOffen(false);
     setBusy(true); setMeldung(""); setAntwort(null);
-    const r = await ausfallAusfuehren(a, laden);
+    const r = opt ? await ausfallAusfuehren(a, laden, opt) : await ausfallAusfuehren(a, laden);
     if (aktiv.current) { setAntwort(r.ergebnis); setMeldung(r.meldung); setBusy(false); }
   }, [personId, von, bis, weitere, laden]);
+  const sprachFreigeben = useCallback(() => los({ creditsFreigabe: AUSFALL_SPRACHVORSCHLAG_CREDITS }), [los]);
   if (!frei || !AUSFALL_ROLLEN.includes(rolle)) return null;
   return (
     <div className="abschnitt">
       <AusfallFormular rolle={rolle} personen={personen} personId={personId} von={von} bis={bis} busy={busy} meldung={meldung} ergebnis={antwort}
-        onPerson={waehlePerson} onVon={setVon} onBis={setBis} onLos={los} weitere={weitere} onWeitere={setWeitere} />
+        onPerson={waehlePerson} onVon={waehleVon} onBis={waehleBis} onLos={los} weitere={weitere} onWeitere={waehleWeitere}
+        sprachBestaetigungOffen={sprachBestaetigungOffen} onSprachBestaetigung={setSprachBestaetigungOffen} onSprachFreigeben={sprachFreigeben} />
     </div>);
 }

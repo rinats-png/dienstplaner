@@ -649,6 +649,222 @@ export function sichtbareKetteFuerApi(k, { voll = true, eigene = null, imBereich
   return sichtbar;
 }
 
+const personGeplanterDienst = (m, p, d) => {
+  if (!m || !p || !d) return null;
+  const pt = personTag(m, p, d);
+  if (pt.abweichung && pt.abweichung !== "-") return String(pt.abweichung);
+  if (pt.abweichung === null && pt.plan && pt.plan !== "-") return String(pt.plan);
+  return null;
+};
+
+const istLueckeOffen = (b) => !!b && !b.bedarfOffen && Number.isFinite(b.soll) && b.soll > 0 && b.diff < 0;
+
+const qualIdSet = (p) => {
+  const s = new Set();
+  for (const q of Array.isArray(p && p.qualifikationen) ? p.qualifikationen : []) {
+    const id = typeof q === "string" ? q : (istObj(q) && q.id !== undefined ? String(q.id) : "");
+    if (id) s.add(id);
+  }
+  return s;
+};
+
+const AUSLOESER_PRIORITAET = Object.freeze({
+  austritt_oder_quali: 4,
+  abwesenheit: 3,
+  planaenderung: 2,
+  bedarfserhoehung: 1,
+});
+
+const abwesenheitSignatur = (a) => (istObj(a)
+  ? `${String(a.personId ?? "")}|${String(a.von ?? "")}|${String(a.bis ?? "")}|${String(a.art ?? "")}`
+  : "");
+
+const abwesenheitDecktTag = (liste, personId, tag) =>
+  liste.some((a) => istObj(a) && gleich(a.personId, personId) && typeof a.von === "string" && typeof a.bis === "string" && a.von <= tag && a.bis >= tag);
+
+/**
+ * Erkennt nach einem Speichervorgang (PUT /api/bestand, POST /api/bestand/teile) gezielt
+ * Unterbesetzungen für die 4 übrigen Auslöser (`abwesenheit`, `planaenderung`,
+ * `bedarfserhoehung`, `austritt_oder_quali`). Rein: keine Ablage, kein Versand.
+ * Ohne `masterAn === true` und Betriebs-Opt-in liefert die Funktion sofort `[]`.
+ * @param {any} mAlt
+ * @param {any} mNeu
+ * @param {{ heute?: string, tage?: number, maxTageAbwesenheit?: number, masterAn?: boolean }} [opt]
+ */
+export function ausfallketteAusloeserAusSpeichern(mAlt, mNeu, {
+  heute,
+  tage = 14,
+  maxTageAbwesenheit = 366,
+  masterAn = AUSFALLKETTE_AN,
+} = {}) {
+  if (!istObj(mAlt) || !istObj(mNeu) || !istAusfallketteAktiv(mNeu, masterAn) || !heute || !tagGueltig(heute)) return [];
+  const dauerTage = Math.max(1, Math.min(366, Number.isInteger(tage) ? tage : 14));
+  const maxAbwTage = Math.max(1, Math.min(366, Number.isInteger(maxTageAbwesenheit) ? maxTageAbwesenheit : 366));
+  const maxAbwTag = addDays(heute, maxAbwTage - 1);
+
+  const besAltCache = new Map();
+  const besNeuCache = new Map();
+  const besAlt = (d) => {
+    if (!besAltCache.has(d)) besAltCache.set(d, besetzung(mAlt, d));
+    return besAltCache.get(d);
+  };
+  const besNeu = (d) => {
+    if (!besNeuCache.has(d)) besNeuCache.set(d, besetzung(mNeu, d));
+    return besNeuCache.get(d);
+  };
+
+  const ergebnis = new Map();
+  const merke = (eintrag) => {
+    const schluessel = lueckeSchluessel(eintrag.datum, eintrag.dienstId, eintrag.einheitId);
+    const bisher = ergebnis.get(schluessel);
+    if (!bisher || (AUSLOESER_PRIORITAET[eintrag.ausloeser] || 0) > (AUSLOESER_PRIORITAET[bisher.ausloeser] || 0)) {
+      ergebnis.set(schluessel, { ...eintrag, schluessel });
+    }
+  };
+
+  const pAltList = Array.isArray(mAlt.personen) ? mAlt.personen.filter(istObj) : [];
+  const pNeuList = Array.isArray(mNeu.personen) ? mNeu.personen.filter(istObj) : [];
+  const pAltMap = new Map(pAltList.map((p) => [String(p.id), p]));
+  const pNeuMap = new Map(pNeuList.map((p) => [String(p.id), p]));
+
+  // 1. austritt_oder_quali (entfernt, inaktiv, Austritt neu/früher, Qualifikation verloren)
+  for (const pAlt of pAltList) {
+    const pid = String(pAlt.id);
+    const pNeu = pNeuMap.get(pid) || null;
+    const entfernt = !pNeu;
+    const warAktiv = pAlt.status === undefined || pAlt.status === null || pAlt.status === "aktiv";
+    const wurdeInaktiv = !!pNeu && warAktiv && pNeu.status !== undefined && pNeu.status !== null && pNeu.status !== "aktiv";
+    const austrittFrueher = !!pNeu && typeof pNeu.austritt === "string" && tagGueltig(pNeu.austritt)
+      && (typeof pAlt.austritt !== "string" || !tagGueltig(pAlt.austritt) || pNeu.austritt < pAlt.austritt);
+    let qualiEntfernt = false;
+    if (pNeu) {
+      const neuQ = qualIdSet(pNeu);
+      for (const q of qualIdSet(pAlt)) {
+        if (!neuQ.has(q)) { qualiEntfernt = true; break; }
+      }
+    }
+    if (!entfernt && !wurdeInaktiv && !austrittFrueher && !qualiEntfernt) continue;
+    const startTag = austrittFrueher && !entfernt && !wurdeInaktiv && !qualiEntfernt && pNeu.austritt > heute && pNeu.austritt <= maxAbwTag
+      ? pNeu.austritt
+      : heute;
+    for (let i = 0; i < dauerTage; i++) {
+      const d = addDays(startTag, i);
+      if (monatAbgeschlossen(mNeu, d.slice(0, 7))) continue;
+      const dienstId = personGeplanterDienst(mAlt, pAlt, d);
+      if (!dienstId) continue;
+      const bNeu = besNeu(d)[dienstId];
+      if (!istLueckeOffen(bNeu)) continue;
+      const bAlt = besAlt(d)[dienstId];
+      const verschlechtert = !bAlt || !Number.isFinite(bAlt.diff) || bNeu.diff < bAlt.diff || (qualiEntfernt && bNeu.qualFehlt && !bAlt.qualFehlt);
+      if (!verschlechtert) continue;
+      merke({
+        datum: d,
+        dienstId,
+        einheitId: personEinheitAm(pAlt, d) || "ALLE",
+        ausloeser: "austritt_oder_quali",
+        ausfallPersonId: pid,
+      });
+    }
+  }
+
+  // 2. abwesenheit (neu angelegte oder geänderte/verlängerte Abwesenheiten in mNeu.abwesenheiten)
+  const abwAlt = Array.isArray(mAlt.abwesenheiten) ? mAlt.abwesenheiten.filter(istObj) : [];
+  const abwNeu = Array.isArray(mNeu.abwesenheiten) ? mNeu.abwesenheiten.filter(istObj) : [];
+  const abwAltSigs = new Set(abwAlt.map(abwesenheitSignatur));
+  const abwAltById = new Map(abwAlt.filter((a) => a.id !== undefined).map((a) => [String(a.id), a]));
+  for (const a of abwNeu) {
+    if (a.personId === undefined || a.personId === null || typeof a.von !== "string" || typeof a.bis !== "string") continue;
+    if (!tagGueltig(a.von) || !tagGueltig(a.bis) || a.bis < a.von || a.bis < heute) continue;
+    const altById = a.id !== undefined ? abwAltById.get(String(a.id)) : null;
+    if (altById ? abwesenheitSignatur(altById) === abwesenheitSignatur(a) : abwAltSigs.has(abwesenheitSignatur(a))) continue;
+    const pid = String(a.personId);
+    const pNeu = pNeuMap.get(pid) || null;
+    const pAlt = pAltMap.get(pid) || null;
+    if (!pNeu && !pAlt) continue;
+    const von = a.von < heute ? heute : a.von;
+    const bis = a.bis > maxAbwTag ? maxAbwTag : a.bis;
+    for (let d = von; d <= bis; d = addDays(d, 1)) {
+      if (monatAbgeschlossen(mNeu, d.slice(0, 7))) continue;
+      if (abwesenheitDecktTag(abwAlt, pid, d)) continue;
+      const dienstId = (pNeu && personGeplanterDienst(mNeu, pNeu, d)) || (pAlt && personGeplanterDienst(mAlt, pAlt, d));
+      if (!dienstId) continue;
+      const bNeu = besNeu(d)[dienstId];
+      if (!istLueckeOffen(bNeu)) continue;
+      const bAlt = besAlt(d)[dienstId];
+      if (bAlt && Number.isFinite(bAlt.diff) && bNeu.diff >= bAlt.diff) continue;
+      merke({
+        datum: d,
+        dienstId,
+        einheitId: personEinheitAm(pNeu || pAlt, d) || "ALLE",
+        ausloeser: "abwesenheit",
+        ausfallPersonId: pid,
+      });
+    }
+  }
+
+  // 3. planaenderung (geänderte oder entfernte Abweichung in mNeu.abweichungen)
+  const devAlt = istObj(mAlt.abweichungen) ? mAlt.abweichungen : {};
+  const devNeu = istObj(mNeu.abweichungen) ? mNeu.abweichungen : {};
+  const devKeys = new Set([...Object.keys(devAlt), ...Object.keys(devNeu)]);
+  for (const key of devKeys) {
+    if (devAlt[key] === devNeu[key]) continue;
+    const sep = key.lastIndexOf("|");
+    if (sep <= 0) continue;
+    const pid = key.slice(0, sep);
+    const d = key.slice(sep + 1);
+    if (!tagGueltig(d) || d < heute || monatAbgeschlossen(mNeu, d.slice(0, 7))) continue;
+    const pAlt = pAltMap.get(pid) || null;
+    if (!pAlt) continue;
+    const dienstAlt = personGeplanterDienst(mAlt, pAlt, d);
+    if (!dienstAlt) continue;
+    const bNeu = besNeu(d)[dienstAlt];
+    if (!istLueckeOffen(bNeu)) continue;
+    const bAlt = besAlt(d)[dienstAlt];
+    if (bAlt && Number.isFinite(bAlt.diff) && bNeu.diff >= bAlt.diff) continue;
+    merke({
+      datum: d,
+      dienstId: dienstAlt,
+      einheitId: personEinheitAm(pAlt, d) || "ALLE",
+      ausloeser: "planaenderung",
+      ausfallPersonId: pid,
+    });
+  }
+
+  // 4. bedarfserhoehung (neue Dienstart oder erhöhter/geänderter Bedarf)
+  const daAltMap = new Map((Array.isArray(mAlt.dienstarten) ? mAlt.dienstarten.filter(istObj) : []).map((x) => [String(x.id), x]));
+  const daNeuList = Array.isArray(mNeu.dienstarten) ? mNeu.dienstarten.filter(istObj) : [];
+  const geaenderteDienste = daNeuList.filter((daNeu) => {
+    const daAlt = daAltMap.get(String(daNeu.id));
+    if (!daAlt) return true;
+    return JSON.stringify(daAlt.mindest ?? null) !== JSON.stringify(daNeu.mindest ?? null)
+      || (daAlt.bedarf ?? null) !== (daNeu.bedarf ?? null);
+  });
+  for (const daNeu of geaenderteDienste) {
+    const dienstId = String(daNeu.id);
+    const einheitId = daNeu.einheitId !== undefined && daNeu.einheitId !== null ? String(daNeu.einheitId) : "ALLE";
+    for (let i = 0; i < dauerTage; i++) {
+      const d = addDays(heute, i);
+      if (monatAbgeschlossen(mNeu, d.slice(0, 7))) continue;
+      const bNeu = besNeu(d)[dienstId];
+      if (!istLueckeOffen(bNeu)) continue;
+      const bAlt = besAlt(d)[dienstId];
+      if (bAlt && Number.isFinite(bAlt.soll) && bNeu.soll <= bAlt.soll && bNeu.diff >= bAlt.diff) continue;
+      merke({
+        datum: d,
+        dienstId,
+        einheitId,
+        ausloeser: "bedarfserhoehung",
+        ausfallPersonId: null,
+      });
+    }
+  }
+
+  return [...ergebnis.values()].sort((a, b) =>
+    (a.datum < b.datum ? -1 : a.datum > b.datum ? 1
+      : a.dienstId < b.dienstId ? -1 : a.dienstId > b.dienstId ? 1
+        : a.einheitId < b.einheitId ? -1 : a.einheitId > b.einheitId ? 1 : 0));
+}
+
 /**
  * Wendet einen autorisierten Steuerbefehl (Planung/Leitung) rein auf die Kette an (§ 6.8).
  * @param {any} kette

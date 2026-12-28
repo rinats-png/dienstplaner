@@ -78,25 +78,25 @@ const BEZEICHNER_CAMEL = /\b[a-zäöüß]+[A-ZÄÖÜ][A-Za-zäöüß0-9]*\b/g;
 const BEZEICHNER_UNTERSTRICH = /\b[A-Za-zäöüß0-9]+(?:[_:][A-Za-zäöüß0-9]+)+\b/g;
 /* Römische Ziffern, groß und klein (ⅳ → iv durch NFKC), mindestens zwei Zeichen; Wochentagskürzel Di/Mi sind ausgenommen.
    Ein einzelnes freistehendes x oder v (ⅹ, ⅴ) zählt ebenfalls. */
-const ROEMISCH = /\b(?!(?:di|mi)\b)(?=[MDCLXVI]{2,}\b)M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})(?!\w)/i;
-const ROEMISCH_EINZELN = /(?<![\w.])[xvlcdm](?![\w.])/i;
+const ROEMISCH = /(?<![\p{L}])(?!(?:di|mi)(?![\p{L}]))(?=[MDCLXVI]{2,}(?![\p{L}]))M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})(?![\p{L}])/iu;
+const ROEMISCH_EINZELN = /(?<![\p{L}.])[xvlcdm](?![\p{L}.])/iu;
 /* „ein Jahr“, „eine Woche“ … sind Mengenangaben mit Einheit, die das Paket nie hat. */
-const EIN_EINHEIT = /\b(?:ein|eine|einen|einem|einer)\s+(?:jahr|jahre|monat|monate|woche|wochen|sekunde|sekunden|minute|minuten|stunde|stunden|tag|tage|quartal|euro|cent)\b/i;
-const ABKUERZUNG_MENGE = /\b(?:mrd|tsd|mio|mill)\b/i;
+const EIN_EINHEIT = /(?<![\p{L}])(?:ein|eine|einen|einem|einer)\s+(?:jahr|jahre|monat|monate|woche|wochen|sekunde|sekunden|minute|minuten|stunde|stunden|tag|tage|quartal|euro|cent)(?![\p{L}])/iu;
+const ABKUERZUNG_MENGE = /(?<![\p{L}])(?:mrd|tsd|mio|mill)(?![\p{L}])/iu;
 /* „die 4. Woche“, „2. Schicht“: Ordnungszahl mit Punkt vor einer Zeit-/Dienstbezeichnung. */
 const ORDINAL_ZIFFER = /\d\.\s*(?:woche|monat|jahr|tag|quartal|schicht|dienst|mal)/i;
 /* Verkleidungen: halb/eineinhalb/anderthalb, -jährig/-stellig/-stündig …, Mal- und Faktorform an der Ziffer. */
-const MENGEN_ZUSAMMENSETZUNG = /\b\w*(?:einhalb|anderthalb|dritthalb|vierthalb|jährig|jaehrig|stellig|stündig|stuendig|minütig|minuetig|tägig|taegig|wöchig|woechig|monatig)\w*\b/i;
-const MAL_AN_ZIFFER = /\d\s*[-–]?\s*(?:fach|mal|x|×)(?![A-Za-zäöüß])|(?<![\w])[x×]\s*\d/i;
+const MENGEN_ZUSAMMENSETZUNG = /(?<![\p{L}])\p{L}*(?:einhalb|anderthalb|dritthalb|vierthalb|jährig|jaehrig|stellig|stündig|stuendig|minütig|minuetig|tägig|taegig|wöchig|woechig|monatig)\p{L}*(?![\p{L}])/iu;
+const MAL_AN_ZIFFER = /\d\s*[-–]?\s*(?:fach|mal|x|×)(?![\p{L}])|(?<![\p{L}])[x×]\s*\d/iu;
 const BRUCH = /\d\s*\/\s*\d/;
 const TAUSENDER = /\d{1,3}(?:[.,]\d{3})+(?!\d)/;
 const ZIFFER_BUCHSTABE = /\d[A-Za-zµ]/;
 const FREMDE_ZIFFER = /(?![0-9])[\p{Nd}\p{No}\p{Nl}]/u;
 
 /* Mengenwörter, die keine Zahlwort-Bausteine sind. */
-const MENGENWORT = /\b(?:dekade[n]?|handvoll|gros|schock|unz[äa]hlig[a-zäöüß]*|trio|duo|quartett[a-zäöüß]*|quintett[a-zäöüß]*|beide[rns]?|beiden|halb(?:e|er|en|es|em|jahr\w*|stündig\w*)?|h(?:ä|ae)lfte|\w*dutzend\w*|paar(?:e|en)?|\w*(?:drittel|viertel|f(?:ü|ue)nftel|sechstel|siebtel|achtel|zehntel)\w*|doppel\w*|verdoppel\w*|halbier\w*|mehrfach\w*|mehrere|einige|zahlreiche)\b/i;
+const MENGENWORT = /(?<![\p{L}])(?:dekade[n]?|handvoll|gros|schock|unz[äa]hlig\p{L}*|trio|duo|quartett\p{L}*|quintett\p{L}*|beide[rns]?|beiden|halb(?:e|er|en|es|em|jahr\p{L}*|stündig\p{L}*)?|h(?:ä|ae)lfte|\p{L}*dutzend\p{L}*|paar(?:e|en)?|\p{L}*(?:drittel|viertel|f(?:ü|ue)nftel|sechstel|siebtel|achtel|zehntel)\p{L}*|doppel\p{L}*|verdoppel\p{L}*|halbier\p{L}*|mehrfach\p{L}*|mehrere|zahlreiche)(?![\p{L}])/iu;
 /* Englische Zahl- und Mengenwörter. */
-const ENGLISCH = /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|half|quarter|dozen|first|second|third|fourth|fifth|twice|thrice|double|triple)s?\b/i;
+const ENGLISCH = /(?<![\p{L}])(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|half|quarter|dozen|first|second|third|fourth|fifth|twice|thrice|double|triple)s?(?![\p{L}])/iu;
 
 /* Zahlwörter werden in Bausteine zerlegt (zweiundzwanzigsten = zwei+und+zwanzig+sten); ein Wort ist
    ein Zahlwort, wenn es sich VOLLSTÄNDIG aus Bausteinen bilden lässt und mindestens ein Zahlstamm
@@ -113,7 +113,7 @@ const BAUSTEINE = [...STAEMME, ...KLEBER].sort((a, b) => b.length - a.length);
 
 function istZahlwort(wort) {
   const w = wort.toLowerCase();
-  if (w.length === 0 || w.length > 60 || w === "erst") return false;
+  if (w.length === 0 || w.length > 60 || w === "erst" || w === "erste") return false;
   const memo = new Map();
   const geh = (i, genutzt) => {
     if (i === w.length) return genutzt;
@@ -128,7 +128,15 @@ function istZahlwort(wort) {
   };
   return geh(0, false);
 }
-const zahlwoerterIn = (text) => text.split(/[^\p{L}]+/u).some(istZahlwort);
+const ACHTEN_ORDINAL_DAVOR = /(?<![\p{L}])(?:am|im|zum|dem|den|des|der)\s+$/iu;
+const zahlwoerterIn = (text) => {
+  for (const m of text.matchAll(/\p{L}+/gu)) {
+    const w = m[0];
+    if (w.toLowerCase() === "achten" && !ACHTEN_ORDINAL_DAVOR.test(text.slice(0, m.index))) continue;
+    if (istZahlwort(w)) return true;
+  }
+  return false;
+};
 
 /* Einheitenwörter → Einheitencode des Faktenpakets (EINHEITEN in schemas.mjs). */
 const EINHEIT_WORT = [[/^(?:minuten?|min)$/i, "min"], [/^(?:stunden?|std|h)$/i, "h"], [/^(?:tage|tagen|tag)$/i, "tage"],
@@ -241,23 +249,37 @@ export function erlaubtAusPaket(paket) {
       && f5Bloecke[0].text.startsWith("Stichworte: ")
       && f5Bloecke[1].text === "Sprache: en";
   }
-  /* F16 (Regel-Übersetzer): Zahlen, Zeiten und Daten aus dem vom Nutzer eingegebenen Regelsatz
-     (paket.fremdtext) sind belegt und dürfen in der optionalen KI-Zusammenfassung erscheinen. */
-  if (paket && paket.funktion === "F16" && Array.isArray(paket.fremdtext) && paket.fremdtext.length > 0) {
+  /* F16 (Regel-Übersetzer), F9 (Hilfe-Assistent) und F7A (maskierte Tabellenbeschreibung):
+     Zahlen, Zeiten und Daten aus paket.fremdtext sind belegt. Bei F9 werden „Frage: …“-Blöcke
+     übersprungen (keine Selbstbelegung durch Nutzereingabe) und Einheiten an die Zahl gebunden;
+     bei F7A werden nur alleinstehende Zahlen übernommen (keine Ziffern in Bezeichnern wie f7a-mask-v1). */
+  if (paket && (paket.funktion === "F16" || paket.funktion === "F9" || paket.funktion === "F7A")
+    && Array.isArray(paket.fremdtext) && paket.fremdtext.length > 0) {
+    const istF9 = paket.funktion === "F9";
+    const istF7A = paket.funktion === "F7A";
+    const zahlMuster = istF7A ? /(?<![\p{L}])\d+(?:[.,]\d+)?(?![\p{L}])/gu : ZAHL;
     for (const b of paket.fremdtext) {
       const t = typeof b === "string" ? b : (b && typeof b.text === "string" ? b.text : "");
       if (!t) continue;
       let rest = t.normalize("NFKC");
+      if (istF9 && !rest.trimStart().startsWith("Hilfetext ")) continue;
       for (const m of rest.matchAll(DATUM)) daten.add(m[0]);
       rest = rest.replace(DATUM, " ");
       for (const m of rest.matchAll(ZEIT)) zeiten.add(normZeit(m[0]));
       rest = rest.replace(ZEIT, " ");
-      for (const m of rest.matchAll(ZAHL)) {
+      for (const m of rest.matchAll(zahlMuster)) {
         const z = normZahl(m[0]);
         if (z === null) continue;
         zahlen.add(z);
         zahlenExakt.add(z);
-        ohneEinheit.add(z);
+        if (istF9 || istF7A) {
+          const eWort = einheitNach(rest, m.index + m[0].length);
+          const eCode = eWort ? einheitCode(eWort) : null;
+          if (eCode) einheiten[eCode].add(z);
+          else ohneEinheit.add(z);
+        } else {
+          ohneEinheit.add(z);
+        }
         const v = vorzeichen.get(z) || { neg: false, pos: false };
         v.pos = true;
         vorzeichen.set(z, v);
@@ -403,8 +425,8 @@ function einheitNach(text, ende) {
 function zahlenPruefen(rest, erlaubt, codes) {
   /* „minus 3,5“ / „plus 3,5“ vor einer Zahl sind Vorzeichen und werden wie „-3,5“ / „+3,5“ geprüft; alle anderen
      Vorzeichenwörter (Defizit, Überschuss, im Minus, negativ …) sind zweideutig und werden abgelehnt. */
-  const mitVz = rest.replace(/\bminus\s+(?=\d)/gi, "-").replace(/\bplus\s+(?=\d)/gi, "+");
-  if (/\b(?:minus|plus)\b/i.test(mitVz) || VORZEICHENWORT.test(mitVz)) codes.add("P-02");
+  const mitVz = rest.replace(/(?<![\p{L}])minus\s+(?=\d)/giu, "-").replace(/(?<![\p{L}])plus\s+(?=\d)/giu, "+");
+  if (/(?<![\p{L}])(?:minus|plus)(?![\p{L}])/iu.test(mitVz) || VORZEICHENWORT.test(mitVz)) codes.add("P-02");
   if (/\d/.test(mitVz) && RICHTUNGSWORT.test(mitVz)) codes.add("P-02");
   for (const m of mitVz.matchAll(ZAHL_MIT_VORZEICHEN)) {
     const [, vz, ziffern] = m;
@@ -424,8 +446,8 @@ function zahlenPruefen(rest, erlaubt, codes) {
     const einheitWort = einheitNach(mitVz, m.index + (vz ? vz.length : 0) + ziffern.length);
     const code = einheitWort ? einheitCode(einheitWort) : null;
     if (code) { if (!erlaubt.einheiten[code].has(z)) codes.add("P-02"); continue; }
-    /* Fundstelle („§ 5 ArbZG“, „Art. 9“): die Zahl stammt aus regel.fundstelle des Pakets, danach folgt der Gesetzesname. */
-    if (/(?:§|Art\.?)\s*$/i.test(mitVz.slice(0, m.index))) continue;
+    /* Fundstelle („§ 5 ArbZG“, „Art. 9“, „Artikel 15“): die Zahl stammt aus regel.fundstelle bzw. F9-Handbuchtext. */
+    if (/(?:§|Art\.?|Artikel)\s*$/iu.test(mitVz.slice(0, m.index))) continue;
     /* P8: Nach einer Zahl folgt nur ein bekanntes Einheitenwort oder ein Funktionswort — sonst (Sekunden, Wochen,
        Euro, Jahre, pro/je Woche, Dienste …) ist die Einheit unbekannt; auch hinter Klammer, Bindestrich, Schrägstrich. */
     if (einheitWort && !FUNKTIONSWORT.has(einheitWort.toLowerCase())) { codes.add("P-02"); continue; }

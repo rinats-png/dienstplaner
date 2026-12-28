@@ -546,9 +546,10 @@ beforeAll(async () => {
     });
     expect(rab.status, `Setup Rabatt ${k}: ${rab.text}`).toBe(201);
 
+    const btRech = await betreiberMitTotp();
     const rech = await httpAnfrage("/api/zahlungsstatus", {
       methode: "POST",
-      token: betreiberGlobal.token,
+      token: btRech.token,
       rumpf: {
         aktion: "anlegen",
         mandantId: MANDANTEN[k].id,
@@ -557,6 +558,7 @@ beforeAll(async () => {
         anbieter: "testausgang",
         istTestrechnung: true,
         positionen: [{ bezeichnung: `Tarif ${MANDANTEN[k].kanarie}`, menge: 1, einzelpreisEuro: 149 }],
+        zweifaktor: btRech.totp(),
       },
     });
     expect(rech.status, `Setup Rechnung ${k}: ${rech.text}`).toBe(201);

@@ -181,7 +181,7 @@ describe("W69 Fail-Closed Raumtrennung (CENTRIC_QA_MODUS=1 vs. Produktion)", () 
     const zahB = await aufruf(zahHandler, "/api/zahlungsstatus", {
       methode: "POST",
       token: tokenBetreiberA,
-      rumpf: { mandantId: "m-b", mandantName: "Fremd B", rechnungsNummer: "RE-W69-B1", istTestrechnung: true, positionen: [{ bezeichnung: "Basis", menge: 1, einzelpreisNetto: 79 }] },
+      rumpf: { mandantId: "m-b", mandantName: "Fremd B", rechnungsNummer: "RE-W69-B1", istTestrechnung: true, positionen: [{ bezeichnung: "Basis", menge: 1, einzelpreisNetto: 79 }], zweifaktor: codeBetreiberA() },
     });
     expect(zahB.status).toBe(201);
 
@@ -291,7 +291,7 @@ describe("W69 Fail-Closed Raumtrennung (CENTRIC_QA_MODUS=1 vs. Produktion)", () 
     const zahA = await aufruf(zahHandler, "/api/zahlungsstatus", {
       methode: "POST",
       token: tokenBetreiberA,
-      rumpf: { mandantId: "m-a", mandantName: "QA Betrieb A", rechnungsNummer: "RE-W69-A1", istTestrechnung: true, positionen: [{ bezeichnung: "Basis", menge: 1, einzelpreisNetto: 79 }] },
+      rumpf: { mandantId: "m-a", mandantName: "QA Betrieb A", rechnungsNummer: "RE-W69-A1", istTestrechnung: true, positionen: [{ bezeichnung: "Basis", menge: 1, einzelpreisNetto: 79 }], zweifaktor: codeBetreiberA() },
     });
     expect(zahA.status).toBe(201);
 

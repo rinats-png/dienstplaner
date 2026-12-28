@@ -1590,7 +1590,9 @@ function AppInnen() {
     /* RB-3: die Rolle des Zugangs (Token) mitführen. Ein Zugang der Altrolle „kunde" bekommt über den
        Rollenwähler eine beliebige Person zu sehen — plan.publish und die endgültige Krankmeldungsbestätigung
        entscheidet aber, wie auf dem Server, die Rolle des Zugangs (berechtigung.js). */
-    return { rolle: "kunde", db, mandant: m, person: p, zugangRolle: (SP.zugangsdaten() || {}).rolle || null };
+    const zweifaktor = (SP.zugangsdaten() || {}).zweifaktor;
+    return { rolle: "kunde", db, mandant: m, person: p, zugangRolle: (SP.zugangsdaten() || {}).rolle || null,
+      ...(typeof zweifaktor === "boolean" ? { zweifaktor } : {}) };
   }, [db]);
 
   /* Dichte: Die Einstellung der Person ist die Quelle — in den Einstellungen wie im Kopfmenü.
@@ -2486,7 +2488,7 @@ function AppInnen() {
         {postfach && !istBetreiber && <Nachrichten sitz={sitz} akt={akt} onClose={() => { akt.alleGelesen(); setPostfach(false); }} />}
       </Suspense>
       </AnsichtFehlerSchutz>
-      {person && !istBetreiber && <Personalakte sitz={sitz} personId={person} ym={ym} onClose={() => setPerson(null)} akt={akt} />}
+      {person && !istBetreiber && <Personalakte key={person} sitz={sitz} personId={person} ym={ym} onClose={() => setPerson(null)} akt={akt} />}
       {/* Der Warndialog steht zuletzt: Er öffnet sich aus anderen Blättern
           heraus (Krankmeldung, Personalakte) und muss über ihnen liegen. */}
       {warnung && !istBetreiber && <Warndialog sitz={sitz} vorgang={warnung} onClose={() => setWarnung(null)} />}
