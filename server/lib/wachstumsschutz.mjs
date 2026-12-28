@@ -38,6 +38,7 @@ export const WACHSTUMSSCHUTZ_VERBOTE = Object.freeze({
 });
 
 const PROTOTYP_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+const SCHLUESSEL_TEIL = /^[A-Za-z0-9_.-]{1,120}$/;
 const ERLAUBTE_OVERRIDE_FELDER = new Set([
   "tage",
   "toleranzProzent",
@@ -387,4 +388,77 @@ export function wachstumsschutzAnzeige(bewertung) {
     text,
     verbote: WACHSTUMSSCHUTZ_VERBOTE,
   };
+}
+
+/**
+ * Einheitlicher Ablageschlüssel für den Wachstumsschutz-Zustand eines Mandanten
+ * (identisch zu `preisverwaltung.mjs`, lehnt `..` und unzulässige Zeichen ab).
+ * @param {string} raum
+ * @param {string} mandantId
+ * @returns {string}
+ */
+export function wachstumsschutzSchluessel(raum, mandantId) {
+  const r = String(raum || "");
+  const m = String(mandantId || "");
+  if (!SCHLUESSEL_TEIL.test(r) || !SCHLUESSEL_TEIL.test(m) || r.includes("..") || m.includes("..")) {
+    throw new Error("Ungültiger Raum oder mandantId für Wachstumsschutz.");
+  }
+  return `preisverwaltung:wachstumsschutz:${r}:${m}`;
+}
+
+/**
+ * Prüft einen persistierten Wachstumsschutz-Datensatz auf strukturelle Integrität (fail-closed).
+ * @param {any} doc
+ * @returns {{ ok: true } | { ok: false, grund: string }}
+ */
+export function wachstumsschutzZustandPruefen(doc) {
+  if (doc === null || doc === undefined) return { ok: true };
+  if (!istObjekt(doc)) {
+    return { ok: false, grund: "Wachstumsschutz-Datensatz ist beschädigt (fail-closed)." };
+  }
+  if (doc.historie !== undefined && !Array.isArray(doc.historie)) {
+    return { ok: false, grund: "Wachstumsschutz-Historie ist beschädigt (fail-closed)." };
+  }
+  if (doc.ueberschreitungsTage !== undefined && !Array.isArray(doc.ueberschreitungsTage)) {
+    return { ok: false, grund: "Wachstumsschutz-Tage sind beschädigt (fail-closed)." };
+  }
+  if (doc.ausgeloesteHinweise !== undefined && !Array.isArray(doc.ausgeloesteHinweise)) {
+    return { ok: false, grund: "Wachstumsschutz-Hinweise sind beschädigt (fail-closed)." };
+  }
+  return { ok: true };
+}
+
+/**
+ * Aktualisiert `letzterTarifWechselAm` (und optional `tarif`) in einem bestehenden
+ * Wachstumsschutz-Datensatz, ohne Override, Historie oder rollierende
+ * Überschreitungstage zu verlieren oder zurückzusetzen (rein, fail-closed).
+ * @param {any} doc
+ * @param {{ datum: string, tarif?: string|null, aktualisiertAm?: string|null }} eingabe
+ * @returns {{ ok: true, zustand: Record<string, any>, geaendert: boolean } | { ok: false, grund: string }}
+ */
+export function wachstumsschutzTarifwechselVermerken(doc, eingabe) {
+  const pr = wachstumsschutzZustandPruefen(doc);
+  if (!pr.ok) return pr;
+  if (!eingabe || typeof eingabe.datum !== "string" || !datumGueltig(eingabe.datum)) {
+    return { ok: false, grund: "Ungültiges Tarifwechsel-Datum (JJJJ-MM-TT erwartet)." };
+  }
+  const basis = doc ? { ...doc } : {};
+  const bisherDatum = typeof basis.letzterTarifWechselAm === "string" && datumGueltig(basis.letzterTarifWechselAm)
+    ? basis.letzterTarifWechselAm
+    : null;
+  const neuesDatum = !bisherDatum || eingabe.datum >= bisherDatum ? eingabe.datum : bisherDatum;
+  const neuerTarif = typeof eingabe.tarif === "string" && eingabe.tarif.trim()
+    ? eingabe.tarif.trim()
+    : (typeof basis.tarif === "string" ? basis.tarif : null);
+  const geaendert = neuesDatum !== basis.letzterTarifWechselAm
+    || (neuerTarif !== null && neuerTarif !== basis.tarif);
+  const zustand = {
+    ...basis,
+    ...(neuerTarif !== null ? { tarif: neuerTarif } : {}),
+    ueberschreitungsTage: Array.isArray(basis.ueberschreitungsTage) ? [...basis.ueberschreitungsTage] : [],
+    ausgeloesteHinweise: Array.isArray(basis.ausgeloesteHinweise) ? [...basis.ausgeloesteHinweise] : [],
+    letzterTarifWechselAm: neuesDatum,
+    ...(eingabe.aktualisiertAm ? { aktualisiertAm: eingabe.aktualisiertAm } : {}),
+  };
+  return { ok: true, zustand, geaendert };
 }
