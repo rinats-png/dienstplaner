@@ -137,14 +137,16 @@ async function mailAn(an, { nach = 0 } = {}) {
 }
 
 /** Die gemeinsamen Anforderungen an jede Mail. */
-function gemeinsam(m, an, { links = 0 } = {}) {
+function gemeinsam(m, an, { links = 0, idempotent = false } = {}) {
   expect(m.auth, "Anmeldung am SMTP-Server").toBe(true);
   expect(m.von, "Umschlag MAIL FROM").toBe(ABSENDER_ADRESSE);
   expect(m.an, "Umschlag RCPT TO: genau der Empfänger").toEqual([an]);
   expect(m.kopf.from).toBe(ABSENDER);
   expect(m.kopf.to).toBe(an);
   expect(m.kopf.date).toMatch(/^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} \+0000$/);
-  expect(m.kopf["message-id"]).toMatch(/^<[0-9a-f-]{36}@centric-dienstplanung\.de>$/);
+  expect(m.kopf["message-id"]).toMatch(idempotent
+    ? /^<[0-9a-f]{64}@centric-dienstplanung\.de>$/
+    : /^<[0-9a-f-]{36}@centric-dienstplanung\.de>$/);
   expect(m.kopf["content-type"]).toBe("text/plain; charset=UTF-8");
   expect(m.kopf["mime-version"]).toBe("1.0");
   /* Mangel W5 (Live-Vorbereitung): Ohne Kennzeichnung antworten Abwesenheitsassistenten der Empfänger auf jede
@@ -407,7 +409,7 @@ describe("Mailbestätigung und Benachrichtigung", () => {
     expect(r.status, r.roh).toBe(200);
     expect(r.roh).not.toMatch(/\d{3}-?\d{3}/);          // der Code steht nie in der Antwort
     const m = await mailAn(AN.mailbest, { nach: vorher });
-    gemeinsam(m, AN.mailbest, { links: 0 });
+    gemeinsam(m, AN.mailbest, { links: 0, idempotent: true });
     expect(m.betreff).toMatch(/E-Mail-Adresse bestätigen/);
     const code = (/Bestätigungscode: ([A-Z0-9-]+)/.exec(m.text) || [])[1];
     expect(code, m.text).toBeTruthy();
@@ -427,7 +429,7 @@ describe("Mailbestätigung und Benachrichtigung", () => {
     const r = await anfrage("/zustellung/senden", { token: p.token, rumpf: { nachrichten: ["n-w5-antrag"] } });
     expect(r.status, r.roh).toBe(200);
     const m = await mailAn(AN.mitteilung, { nach: vorher });
-    gemeinsam(m, AN.mitteilung, { links: 0 });
+    gemeinsam(m, AN.mitteilung, { links: 0, idempotent: true });
     expect(m.betreff).toBe("Antrag entschieden — Haus Nord");
     expect(m.text).toContain(`Öffnen: ${APP}`);
     /* Ein zweiter Anstoß derselben Mitteilung schickt nichts mehr. */

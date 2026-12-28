@@ -31,7 +31,8 @@
      platz       freier Platz unter CENTRIC_DATEN — Warn-/Kritisch-Schwelle;
                  kritisch alarmiert als kritisch, nach außen aber „warnung“
      sicherung   Alter der letzten erfolgreichen Sicherung (WP-04), wenn
-                 CENTRIC_SICHERUNG_STATUS auf deren Statusdatei zeigt  → warnung
+                 CENTRIC_SICHERUNG_STATUS auf deren Statusdatei zeigt; in
+                 Produktion ohne Variable ebenfalls                     → warnung
      loeschlauf  letzter Lauf des Löschlaufs (aufraeumen:letzter)      → warnung
                  dazu Datenschutzlauf: Schutzsicherung gescheitert
                  (datenschutzlauf:letzter, art „sicherung“)            → warnung
@@ -71,6 +72,7 @@ import { retryAfterSekunden } from "./post.mjs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { getStore, ablageWurzel } from "./ablage.mjs";
+import { istProduktion } from "./umgebung.mjs";
 import { sperrZustand } from "./raumsperre.mjs";
 import { zaehlung, anmeldeflutZahl, einloeseflutZahl, FENSTER_MS } from "./gesund-zaehler.mjs";
 import { anmeldebremseAlarmAn } from "./schalter.mjs";
@@ -177,7 +179,12 @@ async function platzPruefen(g) {
 
 async function sicherungPruefen(g, jetzt) {
   const datei = (process.env.CENTRIC_SICHERUNG_STATUS || "").trim();
-  if (!datei) return { stufe: "ok", text: "nicht eingerichtet (CENTRIC_SICHERUNG_STATUS)" };
+  if (!datei) {
+    return {
+      stufe: istProduktion() ? "warnung" : "ok",
+      text: "nicht eingerichtet (CENTRIC_SICHERUNG_STATUS)",
+    };
+  }
   try {
     const st = JSON.parse(await readFile(datei, "utf8"));
     const zeit = Date.parse(st && st.zeit);

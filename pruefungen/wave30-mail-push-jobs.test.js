@@ -129,6 +129,8 @@ describe("ID 83: Echter SIGTERM-Kindprozess-Test (server.mjs)", { timeout: 60_00
     const zustand = await neuesTemp("srv-zustand");
     const statik = await neuesTemp("srv-statik");
     await writeFile(path.join(statik, "index.html"), "<!doctype html><title>W30</title>");
+    const sicherungStatus = path.join(zustand, "letzte-erfolgreiche.json");
+    await writeFile(sicherungStatus, JSON.stringify({ zeit: new Date().toISOString() }));
 
     const kiDir = path.join(daten, "centric-ki-lauf");
     const jetzt = Date.now();
@@ -145,6 +147,7 @@ describe("ID 83: Echter SIGTERM-Kindprozess-Test (server.mjs)", { timeout: 60_00
         NODE_ENV: "production",
         CENTRIC_DATEN: daten,
         CENTRIC_ZUSTAND: zustand,
+        CENTRIC_SICHERUNG_STATUS: sicherungStatus,
         CENTRIC_STATIK: statik,
         CENTRIC_ABLAGE: "dateien",
         CENTRIC_PFEFFER: PFEFFER,

@@ -61,12 +61,14 @@
    - gesendet, gescheitert und uebersprungen sind endgültig.
    - Crash-Fenster: Bricht ein Prozess nach dem externen Versand, aber vor dem
      Abschluss des Status ab, steht der Status auf „offen“. Nach OFFEN_FRIST
-     wiederholt nachfassen() den Versuch mit demselben Idempotency-Key (Mail,
-     beim Anbieter 24 Stunden wirksam) bzw. demselben Topic (Push, ersetzt
-     ein noch nicht abgeholtes Duplikat). Ein Rest bleibt: Sendet der Anbieter
-     nach mehr als 24 Stunden oder hat das Gerät die erste Push-Nachricht
-     schon abgeholt, kann sie ein zweites Mal ankommen. Höchstens
-     versucheMax() Versuche insgesamt.
+     wiederholt nachfassen() den Versuch mit demselben Idempotenzschlüssel
+     (Mail: bei Resend als Idempotency-Key, 24 Stunden wirksam; bei SMTP als
+     deterministische Message-ID aus opt.idempotenz, Deduplizierung hängt vom
+     empfangenden Mailserver ab) bzw. demselben Topic (Push, ersetzt ein noch
+     nicht abgeholtes Duplikat). Ein Rest bleibt: Sendet der Anbieter nach mehr
+     als 24 Stunden, dedupliziert der Mailserver nicht anhand der Message-ID
+     oder hat das Gerät die erste Push-Nachricht schon abgeholt, kann sie ein
+     zweites Mal ankommen. Höchstens versucheMax() Versuche insgesamt.
 
    Push-Register: push:<raum>:<mandantId>:<personId> — eine Anmeldung je
    Person (ein Gerät). Abmelden (E-9) entfernt sie nur, wenn sie zum Gerät
