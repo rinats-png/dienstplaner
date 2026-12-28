@@ -846,6 +846,70 @@
     "CENTRIC_PSP_AUTH_KOPF": {
       "klasse": "konfiguration",
       "quelle": "server/lib/zahlungs-http-transport.mjs (ID 66, W-P01: optionaler eigener HTTP-Authentifizierungskopf ohne Bearer-Präfix; Vorgabe leer = authorization: Bearer <Schlüssel>)"
+    },
+    "CENTRIC_BANK_MODUS": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: Betriebsmodus aus | test | produktiv; Vorgabe aus; öffnet keine harte Code-Sperre)"
+    },
+    "CENTRIC_BANK_PROFIL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: Bankprofil, derzeit nur grenke_business; Pflicht bei test/produktiv)"
+    },
+    "CENTRIC_BANK_PROTOKOLL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: Bankprotokoll ebics30 | fints; Pflicht bei test/produktiv)"
+    },
+    "CENTRIC_BANK_HOST_URL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: HTTPS-Host-URL für EBICS 3.0, SSRF-geschützt; Pflicht bei ebics30)"
+    },
+    "CENTRIC_BANK_HOST_ID": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: bankseitige EBICS-Host-ID, 1..35 ASCII-Zeichen; Pflicht bei ebics30)"
+    },
+    "CENTRIC_BANK_PARTNER_ID": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: bankseitige EBICS-Partner-ID, 1..35 ASCII-Zeichen; Pflicht bei ebics30)"
+    },
+    "CENTRIC_BANK_USER_ID": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: bankseitige EBICS-User-ID, 1..35 ASCII-Zeichen; Pflicht bei ebics30)"
+    },
+    "CENTRIC_BANK_GLAEUBIGER_ID": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: SEPA-Gläubiger-ID, EPC MOD-97 geprüft; Pflicht bei test/produktiv)"
+    },
+    "CENTRIC_BANK_IBAN": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: Geschäftskonto-IBAN, ISO 13616 / MOD-97 geprüft, nur maskiert ausgegeben; Pflicht bei test/produktiv)"
+    },
+    "CENTRIC_BANK_FINTS_URL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: HTTPS-URL für FinTS-Fallback, SSRF-geschützt; Pflicht bei fints)"
+    },
+    "CENTRIC_BANK_FINTS_BLZ": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: 8-stellige BLZ für FinTS-Fallback; Pflicht bei fints)"
+    },
+    "CENTRIC_BANK_FINTS_BENUTZER": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: Benutzerkennung für FinTS-Fallback; Pflicht bei fints)"
+    },
+    "CENTRIC_BANK_FINTS_PRODUKT_ID": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: Produktregistrierungsnummer für FinTS-Fallback; Pflicht bei fints)"
+    },
+    "CENTRIC_BANK_MAX_TX_JE_DATEI": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: Transaktionslimit je Einreichungsdatei, 1..10000, Vorgabe 500)"
+    },
+    "CENTRIC_BANK_MAX_BETRAG_CENT_JE_DATEI": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: Betragslimit in Cent je Einreichungsdatei, 1..50000000, Vorgabe 2500000)"
+    },
+    "CENTRIC_BANK_VEU_PFLICHT": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: VEU-Unterschriftspflicht true | false; Vorgabe true, im Modus produktiv zwingend true)"
     }
   }
 }
