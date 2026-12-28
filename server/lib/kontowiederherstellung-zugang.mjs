@@ -101,12 +101,19 @@ function leitungsPersonen(bestand, t) {
  * @param {{raum: string, mandantId: string, betrieb: number, person: string}} t @param {number} ms
  * @returns {Set<string>}
  */
+const laeuftAbVorbei = (wert, ms) => {
+  if (!wert) return false;
+  const s = String(wert);
+  const abMs = /^\d{4}-\d{2}-\d{2}$/.test(s) ? Date.parse(`${s}T23:59:59.999Z`) : Date.parse(s);
+  return !Number.isFinite(abMs) || abMs < ms;
+};
+
 function leitungscodePersonen(konten, bestand, t, ms) {
   const aus = new Set();
   for (const e of Object.values(konten || {})) {
     if (!e || typeof e !== "object" || e.gesperrt || e.rolle === "betreiber" || e.rolle === VERTRETUNG_ROLLE) continue;
     if (e.bestand !== t.raum || leer(e.person) || String(e.person) === String(t.person)) continue;
-    if ((e.laeuftAb && new Date(e.laeuftAb).getTime() < ms) || erstanmeldefristVersaeumt(e, ms)) continue;
+    if (laeuftAbVorbei(e.laeuftAb, ms) || erstanmeldefristVersaeumt(e, ms)) continue;
     const b = codeBindung(bestand, e);
     if (!b.ok || leer(b.mandantId) || String(b.mandantId) !== String(t.mandantId)) continue;
     const rolle = wirksameRolle({ rolle: e.rolle, person: e.person, betrieb: b.betrieb, mandantId: b.mandantId }, bestand);
@@ -225,7 +232,7 @@ async function vertretungNochGueltig(store, faktorIdFuer, ms, fr, e) {
 const nochGueltigFuer = (store, faktorIdFuer, ms) => async (fr) => {
   const e = await kontoLesenStreng(store, fr.schluessel);
   if (!e || e.gesperrt || e.rolle === "betreiber" || e.bestand !== fr.raum) return false;
-  if (e.laeuftAb && new Date(e.laeuftAb).getTime() < ms) return false;
+  if (laeuftAbVorbei(e.laeuftAb, ms)) return false;
   if (e.rolle === VERTRETUNG_ROLLE || fr.rolle === VERTRETUNG_ROLLE)
     return e.rolle === fr.rolle ? vertretungNochGueltig(store, faktorIdFuer, ms, fr, e) : false;
   if (leer(e.person) || String(e.person) !== String(fr.person)) return false;

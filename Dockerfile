@@ -116,6 +116,8 @@ COPY werkzeug/alarm-probe.mjs ./werkzeug/
 COPY werkzeug/sicherung-status-projektion.mjs ./werkzeug/
 # ID 72 (W210 M1): Externer Hashketten-Anker-Export für das Regelregister (standalone VPS ohne Host-Node).
 COPY werkzeug/regelregister-anker.mjs ./werkzeug/
+# § 20 WR-4: Offline-CLI für die Vier-Augen-Wiederherstellung (inkl. verdeckter Eingabe, keine Netzaufrufe).
+COPY werkzeug/betreiber-wr4.mjs werkzeug/verdeckte-eingabe.mjs ./werkzeug/
 
 # Datenverzeichnis gehört dem unprivilegierten Benutzer `node` (uid 1000).
 # Im Betrieb wird es durch einen Bind-Mount ersetzt (./data:/data).

@@ -302,16 +302,28 @@ describe("WR-4 (§ 20): Fail-Closed-Wächter & Technik ohne Personenbenennung (B
         })).ok, bad).toBe(false);
       }
 
+      /* Groß-/Kleinschreibung darf Selbstbenennung nicht umgehen. */
+      expect((await WR4.wr4VertrauenspersonHinterlegen({
+        store: s, personId: "Admin", zugangKennung: "z-case", faktorId: "f-case",
+        verifikationsArt: "persoenlich", hinterlegtVon: "admin", traeger, ms: T0, env: envAn, verz: sepZustand,
+      })).ok).toBe(false);
+
       const vp = await WR4.wr4VertrauenspersonHinterlegen({
         store: s, personId: "vp-synth-1", zugangKennung: "vp-synth-zugang-geheim", faktorId: "vp-synth-faktor-geheim",
         verifikationsArt: "hardware_token", hinterlegtVon: "admin", traeger, ms: T0, env: envAn, verz: sepZustand,
       });
       expect(vp.ok).toBe(true);
 
+      const rohRegister = await s.get("betreiber-wr4:register", { type: "json" });
+      expect(JSON.stringify(rohRegister)).not.toContain("vp-synth-zugang-geheim");
+      expect(JSON.stringify(rohRegister)).not.toContain("vp-synth-faktor-geheim");
+      expect(rohRegister.eintraege[0].zugangKennungHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(rohRegister.eintraege[0].faktorIdHash).toMatch(/^[0-9a-f]{64}$/);
+
       const liste = await WR4.wr4VertrauenspersonenListe(s);
       expect(liste).toHaveLength(1);
-      expect(liste[0].zugangKennungHash).toMatch(/^[0-9a-f]{16}$/);
-      expect(liste[0].faktorIdHash).toMatch(/^[0-9a-f]{16}$/);
+      expect(liste[0].zugangKennungHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(liste[0].faktorIdHash).toMatch(/^[0-9a-f]{64}$/);
       expect(JSON.stringify(liste)).not.toContain("vp-synth-zugang-geheim");
       expect(JSON.stringify(liste)).not.toContain("vp-synth-faktor-geheim");
 

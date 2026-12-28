@@ -26,6 +26,9 @@ werkzeug/*
 !werkzeug/sicherung-status-projektion.mjs
 # ID 72 (W210 M1): Regelregister-Anker-Export (Dockerfile + tor/Dockerfile, COPY werkzeug/regelregister-anker.mjs).
 !werkzeug/regelregister-anker.mjs
+# § 20 WR-4: Offline-CLI für Betreiber-Wiederherstellung inkl. verdeckter Eingabe (Dockerfile + tor/Dockerfile).
+!werkzeug/betreiber-wr4.mjs
+!werkzeug/verdeckte-eingabe.mjs
 # Der Bau setzt die Fassung des Dienstarbeiters (vite.config.js, WP-37).
 !werkzeug/sw-fassung.mjs
 # Der Bau legt die .br-Dateien an (vite.config.js).

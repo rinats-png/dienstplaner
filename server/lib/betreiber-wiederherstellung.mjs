@@ -58,6 +58,18 @@ const FALL_KEY = (fallId) => `betreiber-wr4:fall:${fallId}`;
 const TRAEGER_KEY = (traegerId) => `betreiber-wr4:traeger:${traegerId}`;
 const LAUFEND = Object.freeze(["offen", "freigegeben"]);
 const ENDZUSTAENDE = Object.freeze(["eingeloest", "widerrufen", "abgelaufen"]);
+/** Buch-Ereignisse, die einen WR-4-Fall endgültig beenden (geteilt mit Status- & CLI-Prüfung). */
+export const WR4_END_EREIGNISSE = Object.freeze([
+  "fall-eingeloest-beginn",
+  "fall-eingeloest",
+  "fall-widerrufen",
+  "fall-abgelaufen",
+]);
+/** Buch-Ereignisse, die eine erneute Freigabe eines WR-4-Falls sperren. */
+export const WR4_FREIGABE_SPERR_EREIGNISSE = Object.freeze([
+  "fall-freigegeben",
+  ...WR4_END_EREIGNISSE,
+]);
 
 /** Schalter für WR-4 Betreiber-Wiederherstellung. Vorgabe AUS (streng fail-closed). */
 export function wr4SchalterAn(env = process.env) {
@@ -81,6 +93,8 @@ const hashBytesGleich = (aHex, bHex) => {
 };
 
 const sha256Hex = (s) => createHash("sha256").update(String(s)).digest("hex");
+const istHex64 = (s) => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
+const personNorm = (w) => String(w ?? "").trim().toLowerCase();
 
 /** Eine neue WR-4-Fallkennung: 80 bit Zufall aus WIEDERHERSTELLUNG_ALPHABET. */
 export function wr4FallKennungNeu() {
@@ -147,6 +161,15 @@ const buchSchluessel = () => {
   if (!pfefferGesetzt()) throw new Error("CENTRIC_PFEFFER fehlt");
   return createHash("sha256").update(`centric-wr4-wiederherstellung-v1:${process.env.CENTRIC_PFEFFER}`).digest();
 };
+
+const registerSchluessel = () => {
+  if (!pfefferGesetzt()) throw new Error("CENTRIC_PFEFFER fehlt");
+  return createHash("sha256").update(`centric-wr4-register-v1:${process.env.CENTRIC_PFEFFER}`).digest();
+};
+
+/** Domänengetrennter 256-Bit-HMAC für Registerkennungen (nie ungesalzenes oder gekürztes SHA-256). */
+export const wr4RegisterHash = (bereich, wert) =>
+  createHmac("sha256", registerSchluessel()).update(`${bereich}:${String(wert ?? "")}`).digest("hex");
 
 const buchSiegel = (rest) =>
   createHmac("sha256", buchSchluessel()).update(JSON.stringify(rest)).digest("hex");
@@ -273,24 +296,32 @@ async function registerSchreibenIntern(store, eintraege) {
   await store.setJSON(REGISTER_KEY, { v: 1, eintraege });
 }
 
-/** Öffentliche Lesefunktion des Registers (ohne interne Hash-Details). Default: leere Liste. */
+/** Öffentliche Lesefunktion des Registers (ohne Klartext-Zugänge oder Alias-Hashes). Default: leere Liste. */
 export async function wr4VertrauenspersonenListe(store) {
   const liste = await registerLesenIntern(store);
-  return liste.map((e) => ({
-    id: e.id,
-    personId: e.personId,
-    zugangKennungHash: sha256Hex(`wr4-zugang:${e.zugangKennung}`).slice(0, 16),
-    faktorIdHash: sha256Hex(`wr4-faktor:${e.faktorId}`).slice(0, 16),
-    verifikationsArt: e.verifikationsArt,
-    hinterlegtVon: e.hinterlegtVon,
-    hinterlegtAm: e.hinterlegtAm,
-    wirksamAbMs: e.wirksamAbMs,
-    status: e.status,
-    widerrufenAm: e.widerrufenAm || null,
-    widerrufenVon: e.widerrufenVon || null,
-    widerrufGrund: e.widerrufGrund || null,
-    notiz: e.notiz || null,
-  }));
+  return liste.map((e) => {
+    const zugangKennungHash = istHex64(e.zugangKennungHash)
+      ? e.zugangKennungHash
+      : (typeof e.zugangKennung === "string" && e.zugangKennung ? wr4RegisterHash("wr4-zugang", e.zugangKennung) : null);
+    const faktorIdHash = istHex64(e.faktorIdHash)
+      ? e.faktorIdHash
+      : (typeof e.faktorId === "string" && e.faktorId ? wr4RegisterHash("wr4-faktor", e.faktorId) : null);
+    return {
+      id: e.id,
+      personId: e.personId,
+      zugangKennungHash,
+      faktorIdHash,
+      verifikationsArt: e.verifikationsArt,
+      hinterlegtVon: e.hinterlegtVon,
+      hinterlegtAm: e.hinterlegtAm,
+      wirksamAbMs: e.wirksamAbMs,
+      status: e.status,
+      widerrufenAm: e.widerrufenAm || null,
+      widerrufenVon: e.widerrufenVon || null,
+      widerrufGrund: e.widerrufGrund || null,
+      notiz: e.notiz || null,
+    };
+  });
 }
 
 /**
@@ -325,7 +356,7 @@ export async function wr4VertrauenspersonHinterlegen({
   if (!verfahren) {
     return { ok: false, grund: "Unzulässige Verifikationsart (kein E-Mail-only, kein SMS, kein Mastercode)." };
   }
-  if (von === pId) {
+  if (personNorm(von) === personNorm(pId)) {
     return { ok: false, grund: "Vier-Augen-Verstoß: Eine Person darf sich nicht selbst als Vertrauensperson hinterlegen." };
   }
   if (traeger) {
@@ -339,6 +370,9 @@ export async function wr4VertrauenspersonHinterlegen({
     }
   }
   return unterWr4Sperre(async () => {
+    if (!pfefferGesetzt()) {
+      return { ok: false, grund: "CENTRIC_PFEFFER fehlt — WR-4-Register ist nicht schreibbar." };
+    }
     const vpId = `vp-${randomBytes(8).toString("hex")}`;
     const buch = await wr4BuchSchreibenIntern({
       zeitMs: ms,
@@ -349,11 +383,15 @@ export async function wr4VertrauenspersonHinterlegen({
     }, { verz });
     if (!buch.ok) return { ok: false, grund: buch.grund };
 
+    const vpA = vpAliase(pId, zK, fId);
     const eintrag = {
       id: vpId,
       personId: pId,
-      zugangKennung: zK,
-      faktorId: fId,
+      zugangKennungHash: wr4RegisterHash("wr4-zugang", zK),
+      faktorIdHash: wr4RegisterHash("wr4-faktor", fId),
+      zugangAliasHashes: [...new Set(vpA.zugaenge.map((z) => wr4RegisterHash("wr4-zugang-alias", z)))],
+      personAliasHashes: [...new Set(vpA.personen.map((p) => wr4RegisterHash("wr4-person-alias", p)))],
+      faktorAliasHashes: [...new Set(vpA.faktoren.map((f) => wr4RegisterHash("wr4-faktor-alias", f)))],
       verifikationsArt: verfahren,
       hinterlegtVon: von,
       hinterlegtAm: new Date(ms).toISOString(),
@@ -484,8 +522,9 @@ function personVarianten(personId, zVar) {
   const p = typeof personId === "string" ? personId.trim() : "";
   const aus = new Set(zVar.map((z) => `betreiber:${z}`));
   if (p) {
-    aus.add(p);
-    if (p.startsWith("betreiber:")) {
+    const pLow = p.toLowerCase();
+    aus.add(pLow);
+    if (pLow.startsWith("betreiber:")) {
       for (const z of zugangVarianten(p.slice("betreiber:".length))) aus.add(`betreiber:${z}`);
     }
   }
@@ -529,18 +568,24 @@ function vpAliase(personId, zugangKennung, faktorId) {
 
 function vpImBuchGueltig(vp, buchEintraege, vorMs = Infinity) {
   if (!vp || vp.status !== "aktiv") return { ok: false, grund: "Vertrauensperson ist nicht aktiv." };
+  if (buchEintraege.some((e) => e && e.ereignis === "vp-widerrufen" && e.vpId === vp.id)) {
+    return { ok: false, grund: "Diese Vertrauensperson wurde widerrufen." };
+  }
   const vpVerfahren = verfahrenGueltig(vp.verifikationsArt);
   if (!vpVerfahren || vp.verifikationsArt !== vpVerfahren) {
     return { ok: false, grund: "Unzulässige Verifikationsart der Vertrauensperson." };
   }
-  const vpBuch = buchEintraege.find((e) => e.ereignis === "vp-hinterlegt" && e.vpId === vp.id);
+  if (!vp.hinterlegtVon || personNorm(vp.hinterlegtVon) === personNorm(vp.personId)) {
+    return { ok: false, grund: "Vier-Augen-Verstoß: Eine Person darf sich nicht selbst als Vertrauensperson hinterlegen." };
+  }
+  const vpBuch = buchEintraege.find((e) => e && e.ereignis === "vp-hinterlegt" && e.vpId === vp.id);
   if (!vpBuch) {
     return { ok: false, grund: "Vertrauensperson ist nicht im externen WR-4-Vorgangsbuch bestätigt." };
   }
   if (vpBuch.verfahren !== vpVerfahren) {
     return { ok: false, grund: "Verifikationsart der Vertrauensperson stimmt nicht mit dem Vorgangsbuch überein." };
   }
-  if (vpBuch.akteur && String(vpBuch.akteur) === String(vp.personId)) {
+  if (vpBuch.akteur && personNorm(vpBuch.akteur) === personNorm(vp.personId)) {
     return { ok: false, grund: "Vier-Augen-Verstoß: Selbstbenennung laut Vorgangsbuch." };
   }
   if (Number.isFinite(vorMs)) {
@@ -552,6 +597,13 @@ function vpImBuchGueltig(vp, buchEintraege, vorMs = Infinity) {
   }
   return { ok: true };
 }
+
+/** Exportierte Prüfung einer Vertrauensperson gegen das integritätsgeprüfte WR-4-Vorgangsbuch. */
+export const wr4VpImBuchGueltig = vpImBuchGueltig;
+
+const hatHashEintrag = (vp) =>
+  istHex64(vp.zugangKennungHash) && istHex64(vp.faktorIdHash)
+  && Array.isArray(vp.zugangAliasHashes) && Array.isArray(vp.personAliasHashes) && Array.isArray(vp.faktorAliasHashes);
 
 function traegerPruefen(traeger) {
   if (!traeger || typeof traeger !== "object") return null;
@@ -575,29 +627,97 @@ function vierAugenVerstoss(vp, traeger, bestaetigung = null) {
   if (vp.status !== "aktiv") return "Vertrauensperson ist nicht aktiv.";
   const vpVerfahren = verfahrenGueltig(vp.verifikationsArt);
   if (!vpVerfahren || vp.verifikationsArt !== vpVerfahren) return "Unzulässige Verifikationsart der Vertrauensperson.";
-  if (!vp.hinterlegtVon || String(vp.hinterlegtVon).trim() === String(vp.personId).trim()) {
+  if (!vp.hinterlegtVon || personNorm(vp.hinterlegtVon) === personNorm(vp.personId)) {
     return "Vier-Augen-Verstoß: Eine Person darf sich nicht selbst als Vertrauensperson hinterlegen.";
   }
+  if (personNorm(vp.personId) === personNorm(traeger.personId)) {
+    return "Vier-Augen-Verstoß: Träger darf nicht eigene Vertrauensperson sein.";
+  }
   const trAliase = traegerAliase(traeger);
-  const vpA = vpAliase(vp.personId, vp.zugangKennung, vp.faktorId);
-  if (mengenSchneidenSich(vpA.personen, trAliase.personen)) return "Vier-Augen-Verstoß: Träger darf nicht eigene Vertrauensperson sein.";
-  if (mengenSchneidenSich(vpA.zugaenge, trAliase.zugaenge)) return "Vier-Augen-Verstoß: Zugänge müssen verschieden sein.";
-  if (mengenSchneidenSich(vpA.faktoren, trAliase.faktoren)) return "Vier-Augen-Verstoß: Faktoren müssen verschieden sein.";
+  let hashesModus = false;
+  if (hatHashEintrag(vp)) {
+    hashesModus = true;
+    if (!pfefferGesetzt()) return "CENTRIC_PFEFFER fehlt — Vier-Augen-Prüfung nicht möglich.";
+    if (mengenSchneidenSich(vp.personAliasHashes, trAliase.personen.map((p) => wr4RegisterHash("wr4-person-alias", p)))) {
+      return "Vier-Augen-Verstoß: Träger darf nicht eigene Vertrauensperson sein.";
+    }
+    if (mengenSchneidenSich(vp.zugangAliasHashes, trAliase.zugaenge.map((z) => wr4RegisterHash("wr4-zugang-alias", z)))) {
+      return "Vier-Augen-Verstoß: Zugänge müssen verschieden sein.";
+    }
+    if (mengenSchneidenSich(vp.faktorAliasHashes, trAliase.faktoren.map((f) => wr4RegisterHash("wr4-faktor-alias", f)))) {
+      return "Vier-Augen-Verstoß: Faktoren müssen verschieden sein.";
+    }
+  } else if (typeof vp.zugangKennung === "string" && vp.zugangKennung
+    && typeof vp.faktorId === "string" && vp.faktorId
+    && !vp.zugangKennungHash && !vp.faktorIdHash) {
+    const vpA = vpAliase(vp.personId, vp.zugangKennung, vp.faktorId);
+    if (mengenSchneidenSich(vpA.personen, trAliase.personen)) return "Vier-Augen-Verstoß: Träger darf nicht eigene Vertrauensperson sein.";
+    if (mengenSchneidenSich(vpA.zugaenge, trAliase.zugaenge)) return "Vier-Augen-Verstoß: Zugänge müssen verschieden sein.";
+    if (mengenSchneidenSich(vpA.faktoren, trAliase.faktoren)) return "Vier-Augen-Verstoß: Faktoren müssen verschieden sein.";
+  } else {
+    return "Unvollständiger oder beschädigter Registereintrag der Vertrauensperson.";
+  }
   if (bestaetigung) {
-    if (!gleichFest(String(bestaetigung.zugangKennung || ""), String(vp.zugangKennung))) return "Zugang der Vertrauensperson stimmt nicht.";
+    const bestZ = String(bestaetigung.zugangKennung || "");
+    const bestF = String(bestaetigung.faktorId || "");
+    if (hashesModus) {
+      if (!hashBytesGleich(wr4RegisterHash("wr4-zugang", bestZ), vp.zugangKennungHash)) {
+        return "Zugang der Vertrauensperson stimmt nicht.";
+      }
+      if (!hashBytesGleich(wr4RegisterHash("wr4-faktor", bestF), vp.faktorIdHash)) {
+        return "Zweiter Faktor der Vertrauensperson stimmt nicht.";
+      }
+    } else {
+      if (!gleichFest(bestZ, String(vp.zugangKennung))) return "Zugang der Vertrauensperson stimmt nicht.";
+      if (!gleichFest(bestF, String(vp.faktorId))) return "Zweiter Faktor der Vertrauensperson stimmt nicht.";
+    }
     if (bestaetigung.personId !== undefined && bestaetigung.personId !== null
-      && (String(bestaetigung.personId) !== String(vp.personId) || String(bestaetigung.personId) === String(traeger.personId))) {
+      && (personNorm(bestaetigung.personId) !== personNorm(vp.personId) || personNorm(bestaetigung.personId) === personNorm(traeger.personId))) {
       return "Vier-Augen-Verstoß: Personenkennung der Bestätigung stimmt nicht mit der Vertrauensperson überein.";
     }
-    if (!gleichFest(String(bestaetigung.faktorId || ""), String(vp.faktorId))) return "Zweiter Faktor der Vertrauensperson stimmt nicht.";
     if (verfahrenGueltig(bestaetigung.verfahren) !== vpVerfahren) {
       return "Bestätigungsverfahren stimmt nicht mit der hinterlegten Verifikationsart der Vertrauensperson überein.";
     }
-    const bestA = vpAliase(bestaetigung.personId ?? vp.personId, bestaetigung.zugangKennung, bestaetigung.faktorId);
+    const bestA = vpAliase(bestaetigung.personId ?? vp.personId, bestZ, bestF);
     if (mengenSchneidenSich(bestA.zugaenge, trAliase.zugaenge)) return "Vier-Augen-Verstoß: Zugänge müssen verschieden sein.";
     if (mengenSchneidenSich(bestA.faktoren, trAliase.faktoren)) return "Vier-Augen-Verstoß: Faktoren müssen verschieden sein.";
   }
   return null;
+}
+
+/**
+ * Lesende Vier-Augen-, Buch- und Hash-Prüfung (für CLI --dry-run, ohne Hash- oder
+ * Alias-Details nach außen zu geben).
+ */
+export async function wr4VierAugenPruefen({
+  store,
+  traeger,
+  vpId = null,
+  bestaetigung = null,
+  buchEintraege,
+  vorMs = Infinity,
+}) {
+  const t = traegerPruefen(traeger);
+  if (!t) return { ok: false, grund: "Unvollständige Trägerangaben." };
+  const register = await registerLesenIntern(store);
+  if (vpId !== null) {
+    const vp = register.find((v) => v.id === vpId);
+    if (!vp) return { ok: false, grund: "Vertrauensperson nicht im Register hinterlegt." };
+    const buchPruef = vpImBuchGueltig(vp, buchEintraege, vorMs);
+    if (!buchPruef.ok) return { ok: false, grund: buchPruef.grund };
+    const verstoss = vierAugenVerstoss(vp, t, bestaetigung);
+    if (verstoss) return { ok: false, grund: verstoss };
+    return { ok: true, anzahl: 1 };
+  }
+  const imBuchAktiv = register.filter((v) => vpImBuchGueltig(v, buchEintraege, vorMs).ok);
+  if (imBuchAktiv.length === 0) {
+    return { ok: false, grund: "Keine aktive Vertrauensperson hinterlegt — Betreiber-Wiederherstellung bleibt gesperrt." };
+  }
+  const geeignet = imBuchAktiv.filter((v) => !vierAugenVerstoss(v, t));
+  if (geeignet.length === 0) {
+    return { ok: false, grund: "Vier-Augen-Verstoß: Keine vom Träger verschiedene aktive Vertrauensperson hinterlegt." };
+  }
+  return { ok: true, anzahl: geeignet.length };
 }
 
 /**
@@ -706,7 +826,7 @@ export async function wr4FallFreigeben({
     }
     if (buchStand.eintraege.some((e) =>
       e.fallId === fKey
-      && ["fall-freigegeben", "fall-eingeloest-beginn", "fall-eingeloest", "fall-widerrufen", "fall-abgelaufen"].includes(e.ereignis))) {
+      && WR4_FREIGABE_SPERR_EREIGNISSE.includes(e.ereignis))) {
       return { ok: false, grund: "Fall wurde bereits freigegeben, verwendet, widerrufen oder ist abgelaufen." };
     }
     const fall = await store.get(FALL_KEY(fKey), { type: "json" });
@@ -779,6 +899,11 @@ export async function wr4FallZurueckziehen({
   const fKey = wr4FallKennungLesen(fallId);
   if (!fKey) return { ok: false, grund: "Ungültige Fallkennung." };
   return unterWr4Sperre(async () => {
+    const buchStand = await wr4BuchLesenIntern({ verz });
+    if (!buchStand.ok) return { ok: false, grund: buchStand.grund };
+    if (buchStand.eintraege.some((e) => e.fallId === fKey && WR4_END_EREIGNISSE.includes(e.ereignis))) {
+      return { ok: false, grund: "Fall ist bereits abgeschlossen (laut Vorgangsbuch)." };
+    }
     const fall = await store.get(FALL_KEY(fKey), { type: "json" });
     if (!fall || fall.fallId !== fKey || !fall.traeger) return { ok: false, grund: "Fall nicht gefunden." };
     if (ENDZUSTAENDE.includes(fall.stand)) {
@@ -846,7 +971,7 @@ export async function wr4FreigabePruefenUndVormerken({
     }
     if (buchStand.eintraege.some((e) =>
       e.fallId === fKey
-      && ["fall-eingeloest-beginn", "fall-eingeloest", "fall-widerrufen", "fall-abgelaufen"].includes(e.ereignis))) {
+      && WR4_END_EREIGNISSE.includes(e.ereignis))) {
       return { ok: false, grund: "WR-4-Fall wurde bereits verwendet, widerrufen oder ist abgelaufen" };
     }
 

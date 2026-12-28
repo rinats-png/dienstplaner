@@ -23,7 +23,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { nachweisLage } from "../server/lib/widerrufbuchsicherung.mjs";
+import { appendOnlyFehlend, nachweisLage, ZUSATZ_BUECHER } from "../server/lib/widerrufbuchsicherung.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SICH = path.join(WURZEL, "deploy", "sicherung");
@@ -302,14 +302,32 @@ describe.skipIf(!LINUX)("T: Job und Probe prüfen die Trennung; Statusfelder", (
     }
   });
 
-  it("Statusformate: Job trägt „getrennt“; Probe trägt „getrennt“, „check“ und sichert alle drei Bücher", () => {
+  it("Statusformate: Job trägt „getrennt“; Probe trägt „getrennt“, „check“ und sichert alle drei Bücher + Zusatzbücher (JSONL)", () => {
     expect(lies(JOB)).toMatch(/"repo":"%s","getrennt":"%s"\}/);
     const p = lies(PROBE);
+    const j = lies(JOB);
     expect(p).toMatch(/"getrennt":"%s"/);
     expect(p).toMatch(/"check":"%s"/);
     expect(p).toMatch(/^readonly BUECHER=\(zugang-widerrufe\.json konto-widerrufe\.json loeschungen\.json\)/m);
+    expect(j).toMatch(/^readonly ZUSATZ_BUECHER=\(betreiber-wiederherstellungen\.jsonl verlust-eingeloest\.jsonl\)/m);
+    expect(p).toMatch(/^readonly ZUSATZ_BUECHER=\(betreiber-wiederherstellungen\.jsonl verlust-eingeloest\.jsonl\)/m);
+    expect(ZUSATZ_BUECHER).toEqual({
+      wr4: "betreiber-wiederherstellungen.jsonl",
+      verlust: "verlust-eingeloest.jsonl",
+    });
     expect(p).toMatch(/eigenes_repository_pruefen "\$KONFIG"/);
-    expect(lies(JOB)).toMatch(/eigenes_repository_pruefen "\$KONFIG"/);
+    expect(j).toMatch(/eigenes_repository_pruefen "\$KONFIG"/);
+  });
+
+  it("appendOnlyFehlend erkennt fehlende, gekürzte oder manipulierte Append-Only-Zeilen und toleriert Fortschreibung", () => {
+    const alt = '{"v":1,"nr":1}\n{"v":1,"nr":2}\n';
+    expect(appendOnlyFehlend(null, null)).toBe(0);
+    expect(appendOnlyFehlend("", "")).toBe(0);
+    expect(appendOnlyFehlend(alt, alt)).toBe(0);
+    expect(appendOnlyFehlend(`${alt}{"v":1,"nr":3}\n`, alt)).toBe(0);
+    expect(appendOnlyFehlend(null, alt)).toBe(2);
+    expect(appendOnlyFehlend('{"v":1,"nr":1}\n', alt)).toBe(1);
+    expect(appendOnlyFehlend('{"v":1,"nr":9}\n{"v":1,"nr":2}\n', alt)).toBe(2);
   });
 });
 
