@@ -822,6 +822,35 @@
       "werteform": "nur genau 1 (ohne Leerraum; sonst aus)",
       "quelle": "server/lib/intelligence/transport/batch-nachtlauf-takt.mjs (Wave-25H: optionaler KI-Batch-Nachtlauf-Takt; Vorgabe aus, erst ab offenem BE-02-Live-Gate)"
     },
+    "CENTRIC_KI_BQ_DATASET": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/monitoring/google-abgleich.mjs (W-KIM-03: optionales BigQuery-Dataset für Cloud-Billing-Export; leer = kein Export)"
+    },
+    "CENTRIC_KI_BQ_MAX_BYTES_BILLED": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/monitoring/google-abgleich.mjs (W-KIM-03: Obergrenze abgerechneter Bytes je BigQuery-Abfrage)"
+    },
+    "CENTRIC_KI_BQ_NETZ_FREIGABE": {
+      "klasse": "schalter-aus",
+      "werteform": "nur genau 1 (sonst aus)",
+      "quelle": "server/lib/intelligence/monitoring/google-abgleich.mjs (W-KIM-03: explizites Netz-Opt-in für ausgehenden BigQuery-Abruf; Vorgabe aus)"
+    },
+    "CENTRIC_KI_BQ_PROJEKT_ID": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/monitoring/google-abgleich.mjs (W-KIM-03: GCP-Projekt-ID für BigQuery-Abgleich; leer = inaktiv)"
+    },
+    "CENTRIC_KI_BQ_REGION": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/monitoring/google-abgleich.mjs (W-KIM-03: BigQuery-Dataset-Region; leer = inaktiv)"
+    },
+    "CENTRIC_KI_BQ_SA_JSON": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/monitoring/google-abgleich.mjs (W-KIM-03: optionales Service-Account-JSON nur in Server-.env, nie im Repo)"
+    },
+    "CENTRIC_KI_BQ_TABELLE": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/monitoring/google-abgleich.mjs (W-KIM-03: BigQuery-Exporttabelle für Cloud Billing; leer = inaktiv)"
+    },
     "CENTRIC_PERSONALANSATZ_AN": {
       "klasse": "schalter-aus",
       "quelle": "server/funktionen/personalansatz.mjs (Wave-25H: deterministische HTTP-Route POST /api/personalansatz für F10/F14; nur genau true; Vorgabe aus)"

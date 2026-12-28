@@ -1978,6 +1978,13 @@ Neustart verwirft sie, übernommen ist dann nichts. Rücknahme-Datensätze liege
 |---|---|---|
 | `CENTRIC_KI_MODUS` | `aus` | Prozessschalter für den Intelligence-Adapter (`an` nur bei expliziter Freigabe; sonst fail-closed). |
 | `CENTRIC_KI_NACHTLAUF_AN` | `0` | Optionaler Nachtlauf-Takt für F4/F11/F12 (`1` nur zusammen mit `CENTRIC_KI_MODUS=an` und offenem BE-02-Gate). |
+| `CENTRIC_KI_BQ_NETZ_FREIGABE` | `0` | Optionales Netz-Opt-in (`1`) für den BigQuery-Cloud-Billing-Abgleich (`google-abgleich.mjs`, W-KIM-03); sonst fail-closed aus. |
+| `CENTRIC_KI_BQ_PROJEKT_ID` | leer | Optionale GCP-Projekt-ID für den BigQuery-Abgleich (`google-abgleich.mjs`). |
+| `CENTRIC_KI_BQ_DATASET` | leer | Optionales BigQuery-Dataset für den Google-Cloud-Billing-Export (`google-abgleich.mjs`). |
+| `CENTRIC_KI_BQ_TABELLE` | leer | Optionale BigQuery-Exporttabelle (`google-abgleich.mjs`). |
+| `CENTRIC_KI_BQ_REGION` | leer | Optionale BigQuery-Region (`google-abgleich.mjs`). |
+| `CENTRIC_KI_BQ_MAX_BYTES_BILLED` | Vorgabe | Byte-Deckel je BigQuery-Abfrage gegen unerwartete Kosten (`google-abgleich.mjs`). |
+| `CENTRIC_KI_BQ_SA_JSON` | leer | Optionales Service-Account-JSON (nur Server-`.env`, nie im Repo, nie ausgeben). |
 | `CENTRIC_PERSONALANSATZ_AN` | `false` | Schaltet `POST /api/personalansatz` (F10/F14, rein deterministisch, 0 LLM-Aufrufe) bei genau `true` frei. |
 | `CENTRIC_PSP_WEBHOOK_AN` | `0` | Schaltet `POST /api/psp-webhook` (Funktion 66, HMAC-SHA256) bei genau `1` frei; sonst `404`. |
 | `CENTRIC_PSP_WEBHOOK_GEHEIMNIS` | leer | Gemeinsames HMAC-Geheimnis für `POST /api/psp-webhook` (≥ 24 Zeichen, nach `.trim()` einheitlich für Prüfung/HMAC/Schwärzung, nur in Server-`.env`, nie im Repo). |

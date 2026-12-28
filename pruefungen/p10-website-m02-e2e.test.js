@@ -548,8 +548,9 @@ describe("P10 (01.04): Website-Bau, W4-Rechtsseiten, OG-Metadaten, Stepper-CSS &
         expect(metaInhalt(html, "property", "og:image:width"), f).toBe("1200");
         expect(metaInhalt(html, "property", "og:image:height"), f).toBe("630");
         expect(metaInhalt(html, "property", "og:image:alt"), f).toBe(SOLL_OG_ALT);
-        for (const link of ['href="impressum.html"', 'href="datenschutz.html"', 'href="agb.html"', 'href="sicherheit.html#av"', 'href="barrierefreiheit.html"', 'href="datenschutz.html#cookies"']) {
-          expect(html, `${f}: Footer ${link}`).toContain(link);
+        const pfx = f === "404.html" ? "/" : "";
+        for (const link of ['impressum.html', 'datenschutz.html', 'agb.html', 'sicherheit.html#av', 'barrierefreiheit.html', 'datenschutz.html#cookies']) {
+          expect(html, `${f}: Footer href="${pfx}${link}"`).toContain(`href="${pfx}${link}"`);
         }
       }
 

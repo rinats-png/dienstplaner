@@ -441,8 +441,9 @@ describe("W-WEB-03: danke.html, Scripts, Footer & Datenschutzabgleich", () => {
 
       for (const f of seiten) {
         const html = readFileSync(join(dir, f), "utf8");
-        expect(html, `${f}: ads-config.js defer`).toContain('<script src="assets/ads-config.js" defer></script>');
-        expect(html, `${f}: consent-ads.js defer`).toContain('<script src="assets/consent-ads.js" defer></script>');
+        const pfx = f === "404.html" ? "/" : "";
+        expect(html, `${f}: ads-config.js defer`).toContain(`<script src="${pfx}assets/ads-config.js" defer></script>`);
+        expect(html, `${f}: consent-ads.js defer`).toContain(`<script src="${pfx}assets/consent-ads.js" defer></script>`);
         expect(html, `${f}: Footer-Link`).toContain('data-consent-open>Datenschutzeinstellungen</a>');
         expect(html, `${f}: keine Google-Ressourcen/Prefetch/Preconnect`).not.toMatch(/<(?:script|link|img|source|iframe)\b[^>]*(?:googletagmanager|google-analytics|dns-prefetch|preconnect)/i);
         expect(html, `${f}: kein altes Footer-Versprechen`).not.toContain("Ohne Tracker, ohne Werbe-Cookies, Server in der EU.");

@@ -367,7 +367,11 @@ describe("SURGE-W47: WCAG 2.2 AA Härtungen (W17 P2-02/P3-01/P3-02, W59 P1/P3) &
       expect(ds).not.toContain("[ZU_KLAEREN");
       for (const f of seiten.filter((x) => x !== "centric-website-einzeldatei.html")) {
         const html = readFileSync(join(r.out, f), "utf8");
-        expect(html, `${f}: AVV-Link im Footer unter Rechtliches`).toMatch(/<h2>Rechtliches<\/h2><ul>[\s\S]*?<a href="sicherheit\.html#av">AV-Vertrag \(AVV\)<\/a>/);
+        expect(html, `${f}: AVV-Link im Footer unter Rechtliches`).toMatch(
+          f === "404.html"
+            ? /<h2>Rechtliches<\/h2><ul>[\s\S]*?<a href="\/sicherheit\.html#av">AV-Vertrag \(AVV\)<\/a>/
+            : /<h2>Rechtliches<\/h2><ul>[\s\S]*?<a href="sicherheit\.html#av">AV-Vertrag \(AVV\)<\/a>/,
+        );
       }
     } finally {
       rmSync(r.out, { recursive: true, force: true });

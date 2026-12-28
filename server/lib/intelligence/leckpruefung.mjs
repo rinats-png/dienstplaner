@@ -316,6 +316,7 @@ const AT_ERSATZ = /[([{]\s*(at|ät)\s*[)\]}]/i;
 const SCHEMA_ADRESSE = /\b(https?|webcal|mailto|tel|ftp):|www\./i;
 const DATUM_ODER_ZEIT = /(?<!\d)[12]\d{3}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:T[0-2]\d:[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?(?:Z|[+-][0-2]\d:?[0-5]\d)?)?(?!\d)|(?<![:\d])\d{1,3}:[0-5]\d(?::[0-5]\d)?(?![:\d])/g;
 const DATUM_DE_KALENDER = /(?<!\d|\d\.|\d[-/])(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])\.([12]\d{3})(?!\d|\.\d|[-/]\d)/g;
+const GEBURTSDATUM_KONTEXT = /(?<![\p{L}])(?:geb\.?|geboren(?:e[rnms]?)?|geburtsdatum|geburtstag|jahrgang|dob)(?![\p{L}])[\s:.,-]{0,12}(?:(?:0?[1-9]|[12]\d|3[01])\.(?:0?[1-9]|1[0-2])\.(?:[12]\d{3}|\d{2})|[12]\d{3}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))/iu;
 const istGueltigesKalenderdatum = (t, m, j) => {
   const iso = `${j}-${m.padStart(2, "0")}-${t.padStart(2, "0")}`;
   const ts = Date.parse(`${iso}T00:00:00Z`);
@@ -462,6 +463,7 @@ function textBefunde(s, sp, befunde, pfad) {
       || wortSet.has(nr)) { add("PERSONALNUMMER"); break; }
   }
   for (const d of sp.daten) if (roh.includes(d)) { add("GEBURTSDATUM"); break; }
+  if (GEBURTSDATUM_KONTEXT.test(roh)) add("GEBURTSDATUM");
   if (sp.daten.size) {
     for (const m of roh.matchAll(DATUM_DE)) {
       const tag = m[1].padStart(2, "0"); const monat = m[2].padStart(2, "0");

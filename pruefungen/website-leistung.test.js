@@ -50,7 +50,7 @@ describe("website-leistung: Gewicht und Kopfangaben im Bau", () => {
         const html = readFileSync(join(wurzel, f), "utf8");
         const skripte = [...html.matchAll(/<script\b([^>]*)>/g)].map((m) => m[1]).filter((a) => /\bsrc="/.test(a));
         const blockierend = skripte.filter((a) => !/\b(defer|async)\b/.test(a) && !/type="module"/.test(a)).map((a) => /src="([^"]*)"/.exec(a)[1]);
-        expect(blockierend, `${f}: blockierende Skripte`).toEqual(["assets/thema.js"]);
+        expect(blockierend, `${f}: blockierende Skripte`).toEqual([f === "404.html" ? "/assets/thema.js" : "assets/thema.js"]);
         for (const m of html.matchAll(/<(?:script|link|img|source)\b[^>]*?\b(?:src|href)="([^"]*)"/g)) {
           const ziel = m[1];
           if (/<link\b[^>]*rel="(?:canonical|alternate)"/.test(m[0])) continue;

@@ -580,9 +580,10 @@ describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
         const knoepfe = [...html.matchAll(/<(a|button)\b[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => klartext(m[2]));
         expect(knoepfe.filter((t) => /testen/i.test(t)), `${f}: Knopf mit „testen“`).toEqual([]);
         expect(html, `${f}: Hinweis vor der Markteinführung`).toContain("Geplantes Angebot zum Kundenstart:");
-        expect(html, `${f}: Erscheinungsbild im Kopf`).toContain('<script src="assets/thema.js"></script>');
-        expect(html, `${f}: Favicon hell = centric15-icon`).toContain('href="assets/marke/centric15-icon.svg"');
-        expect(html, `${f}: Favicon dunkel = amber-icon`).toContain('href="assets/marke/amber-icon.svg"');
+        const pfx = f === "404.html" ? "/" : "";
+        expect(html, `${f}: Erscheinungsbild im Kopf`).toContain(`<script src="${pfx}assets/thema.js"></script>`);
+        expect(html, `${f}: Favicon hell = centric15-icon`).toContain(`href="${pfx}assets/marke/centric15-icon.svg"`);
+        expect(html, `${f}: Favicon dunkel = amber-icon`).toContain(`href="${pfx}assets/marke/amber-icon.svg"`);
         expect(html, `${f}: keine Kundenstimmen`).not.toMatch(/<blockquote|class="stimmen"/);
         expect(html, `${f}: keine Halle`).not.toMatch(/halle|three\.min/);
       }

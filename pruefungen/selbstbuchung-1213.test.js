@@ -384,7 +384,8 @@ describe("Selbstbuchung", () => {
     const rNach = await buchen(t1, "credits", "nach_1000"); // +1000 Cr, +25 €
     expect(rNach.status, rNach.roh).toBe(200);
     expect(rNach.stand.intelligence).toMatchObject({ name: "Intelligence", credits: 2500, zusatzCredits: 500, nachbuchungCredits: 1000 });
-    expect(FL.buchungText(rNach.historie[rNach.historie.length - 1])).toContain("nach_1000");
+    expect(FL.buchungText(rNach.historie[rNach.historie.length - 1])).toContain("1.000 Credits");
+    expect(FL.buchungText(rNach.historie[rNach.historie.length - 1])).toContain("einmalig");
 
     // Tarifwechsel im selben Monat bewahrt Nachbuchungen + frueher[].kiDatenschutzZustimmung
     const rWechsel = await buchen(t1, "intelligence", "plus");

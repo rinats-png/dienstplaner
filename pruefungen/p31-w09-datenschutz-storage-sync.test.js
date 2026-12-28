@@ -264,7 +264,7 @@ describe("P31-W09: Build, DIST-SHA256, HTML-Inhaltsfreiheit & Consent-Mode-V2-La
         const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
         for (const [, attrs, body] of scripts) {
           if (/type="application\/ld\+json"/i.test(attrs)) continue;
-          expect(attrs, `${seite}: externes script mit src`).toMatch(/\bsrc="assets\/[^"]+"/);
+          expect(attrs, `${seite}: externes script mit src`).toMatch(seite === "404.html" ? /\bsrc="\/assets\/[^"]+"/ : /\bsrc="assets\/[^"]+"/);
           expect(body.trim(), `${seite}: kein Inline-JS`).toBe("");
         }
         expect(html, `${seite}: kein Google-Tag vor Einwilligung`).not.toMatch(/<(?:script|link|img|source|iframe)\b[^>]*(?:googletagmanager|google-analytics|googleadservices|doubleclick|preconnect|dns-prefetch)/i);
