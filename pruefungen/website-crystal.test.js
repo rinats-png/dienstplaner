@@ -79,19 +79,20 @@ const bauprobe = MODUS === "lauf" ? it
    Pin-Nachzug 2026-12-25 (P31-W09): datenschutz.html (§ 2 Caddy-/Zugriffsdaten-Abgleich, § 3 Consent Mode V2 Basic Signale & Speicher-Typen).
    Pin-Nachzug 2026-12-26 (SURGE-W133): seitenweiter Footer Rechtliches „AV-Vertrag (AVV)“ / Hilfe „AV-Unterlagen“ & branchen.html Einleitung („Acht Branchenpakete …; 13 weitere Branchenpakete“).
    Pin-Nachzug 2026-12-27 (W30): Scope-/Entwurfshinweis-Abgleich in agb.html (§ 5 Entwurfshinweis ohne interne Kennung B-17), branchen.html und preise.html (ambulante_pflege: Schicht-/Tourenrahmenplanung ohne Patienten-Klardaten, Fachkraftquote betrieblich konfigurierbar; logistik: Tachograf-Prüfung im Kern ohne automatische > 2,5 t-Geltungsbereichsprüfung).
-   Pin-Nachzug 2026-12-27 (W11 Website #45): Z04 (13 zurückgestellte Branchen vollständig entfernt aus PAKETE, branchen.html, preise.html, faq.html, index.html), K01/K02 (laufendes Zusatzpaket getrennt von dynamischen Einmal-Nachbuchungen), B05 (agb.html § 5 Laufzeit/Kündigung mit erhaltenem Entwurfshinweis). */
+   Pin-Nachzug 2026-12-27 (W11 Website #45): Z04 (13 zurückgestellte Branchen vollständig entfernt aus PAKETE, branchen.html, preise.html, faq.html, index.html), K01/K02 (laufendes Zusatzpaket getrennt von dynamischen Einmal-Nachbuchungen), B05 (agb.html § 5 Laufzeit/Kündigung mit erhaltenem Entwurfshinweis).
+   Pin-Nachzug 2026-12-28 (W-KI-02B): Google Gemini Developer API (Paid Services) ehrlich in datenschutz.html (#ki), sicherheit.html (#av/EU-Karte/FAQ), agb.html (§§ 2, 9), preise.html & faq.html (55 Tage Missbrauchsprüfung, optionales API-Logging aus, kein Modelltraining, keine ZDR-/EU-only-Zusage, DPF/SCCs/Google DPA, Pseudonymisierung, Trennung Entwicklungswerkzeuge) sowie durchgängige Bezeichnung „Credits“ statt „KI-Einheiten“/„Einh.“. */
 const Z5_TEXT_SHA = {
   "impressum.html": "aabde578f9b48ecb701c581eafa7639cbebf0e3d24a3f20dfefb10747e28cd8a",
-  "datenschutz.html": "be3ded7d6eeb3653bb1d1d4d0096ffe9d35506bc77607ac16e1db3b8f571a965",
-  "agb.html": "9451ad353d43d551e5e7d27c24fd8793ade89eb174658b93b7715ad88d03fefd",
+  "datenschutz.html": "411212b4c0034a263717064022e1f71f11fb09815c01b596af477031bbb7b65c",
+  "agb.html": "1433e5b7d24d3b18268a446c24c297dba9747f2ec42074061fe77f4e8a1a7d22",
   "barrierefreiheit.html": "6a9e2cdc388b76d9768ed4779b862746f4d5294be72d741382d3c1cd2b82b426",
   "kontakt.html": "3bfad8200611beea499770a3197fee2130b81b364da98a7dc52497ec3e411df4",
-  "sicherheit.html": "65f7dde839a117b51743d84cf7681a2f7b9f1689dbf901773235e46eac9f0936",
+  "sicherheit.html": "21a16ca3e7420af1afdb3b963300c9113ae5d00842fcb652a40dbcb6fa10bfe4",
   "wissen.html": "31cde91553e5f66dae5b4dd53ea18f9612beff5128174bd61418b8e906192418",
-  "preise.html": "6e2e65925de2ec4380d4c90b6baef2721f9491e859568e8059cbad657c0a759d",
+  "preise.html": "187ee1c30c10b76497b2fbd5f88357fbc6d87e2d4dfff1a5f75958cc0f318319",
   /* NEU-3A/§6 (Bundle-Y, 2026-12-24) + SURGE-W133 + W30 + W11 (Z04: nur die 8 aktiven Z03-Pakete, MODUL_ZUSATZ neutralisiert). */
   "branchen.html": "9fc9e1665f9989e898b3447849380b922ab9ca6121513607d3d9ad85ed1646cc",
-  "faq.html": "4286a51b0529aa4d1a0bdb97770a9ba39f85a102a1374328407779879f40172e",
+  "faq.html": "256a3eb8b8e018b09124dd3d178b802d7e2d0927ce15ac27cf2e29e8881e068d",
   "404.html": "5127dfe60df6587e477da90277364f7a90520f2328562bed423b234d5e84facc",
 };
 const RECHNER = {
@@ -120,11 +121,12 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
    Pin-Nachzug 2026-12-25 (P31-W09): datenschutz.html (§ 2 Caddy-/Zugriffsdaten-Abgleich, § 3 Consent Mode V2 Basic Signale & Speicher-Typen).
    Pin-Nachzug 2026-12-26 (SURGE-W133): Footer Rechtliches „AV-Vertrag (AVV)“ / Hilfe „AV-Unterlagen“ & AVV-Verlinkung in datenschutz.html (§§ 5, 6; Rechtstextwortlaut unverändert).
    Pin-Nachzug 2026-12-27 (W30): agb.html § 5 ergänzt um Entwurfshinweis zu Laufzeit/Kündigungsfrist (ohne interne Kennung B-17).
-   Pin-Nachzug 2026-12-27 (W11 Website #45): agb.html § 5 an B05 angeglichen (Monatsvertrag zum Monatsende; Jahresvorauszahlung 12 Monate, danach monatliche Fortsetzung; Entwurfshinweis erhalten). */
+   Pin-Nachzug 2026-12-27 (W11 Website #45): agb.html § 5 an B05 angeglichen (Monatsvertrag zum Monatsende; Jahresvorauszahlung 12 Monate, danach monatliche Fortsetzung; Entwurfshinweis erhalten).
+   Pin-Nachzug 2026-12-28 (W-KI-02B): datenschutz.html (#ki) und agb.html (§§ 2, 9) an Google Gemini Developer API (Paid Services) angeglichen. */
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
   "impressum.html": "11b4f57161a0c41bb1cd46e442702b331cefa9f179b1a2628d3c7505e2dc8ce3",
-  "datenschutz.html": "6a1c758432e1f83fb91415460c036b47511237355b814dbe7a2dc0b0c5bb8459",
-  "agb.html": "bb15be5e76604207b486a79c2026cb08ede655422048de1876dee25c6fb74e91",
+  "datenschutz.html": "fd7a820e3433d5bed9c24f2cdbe244cc8a65fe4d57f57b655d88e8f80efca663",
+  "agb.html": "c758deab7115dbf2cf326aecf244e0d8c5bcc8770762d0b9d561e308921710d2",
   "barrierefreiheit.html": "4baad4b2f3b901c159b2c511925bcec4b6a2d40402be42f754ea233bc0509324",
 };
 const ohneHinweisBand = (html) => html.replace(/<aside\b[^>]*class="hinweis-band"[^>]*>[\s\S]*?<\/aside>/gi, "");
