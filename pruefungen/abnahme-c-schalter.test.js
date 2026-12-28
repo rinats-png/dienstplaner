@@ -263,7 +263,8 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
       expect(r["hilfe/status MA"].rumpf).toEqual({ modus: "an", modell: false, art: HILFE_ART });
       expect(r["hilfe/frage MA"].status).toBe(200);
       /* Ohne eingehängtes Gateway meldet die Antwort das Modell als nicht verfügbar — es gibt nur die Hilfetexte. */
-      expect(r["hilfe/frage MA"].rumpf.modell).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });
+      /* BE-10A (28.12.2026): Mitarbeiter erhalten ausschließlich die deterministische Hilfesuche ({ status: "aus" }). */
+      expect(r["hilfe/frage MA"].rumpf.modell).toEqual({ status: "aus" });
       expect(JSON.stringify(r["hilfe/frage MA"].rumpf)).not.toMatch(/anbieter|claude|gpt|antwortText/i);
       expect(s.log()).not.toMatch(/NETZWACHE/);
     } finally { await stoppen(s); }
@@ -287,7 +288,8 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
       const r = await proben(s);
       expect(r["hilfe/status MA"].rumpf).toEqual({ modus: "an", modell: false, art: HILFE_ART });
       expect(r["hilfe/frage MA"].status).toBe(200);
-      expect(r["hilfe/frage MA"].rumpf.modell).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });
+      /* BE-10A (28.12.2026): Mitarbeiter erhalten ausschließlich die deterministische Hilfesuche ({ status: "aus" }). */
+      expect(r["hilfe/frage MA"].rumpf.modell).toEqual({ status: "aus" });
       expect(s.log()).not.toMatch(/NETZWACHE/);
     } finally { await stoppen(s); }
   });

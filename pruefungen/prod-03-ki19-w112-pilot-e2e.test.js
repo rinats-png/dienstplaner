@@ -430,14 +430,11 @@ describe("PROD-03 · W112-B KI-19 Free-Pilot E2E (4-Schichten-Deckel, store:fals
     }
     expect(stack.httpAufrufe).toHaveLength(0);
 
-    /* Mitarbeiter nur auf F9 (ohne Betriebsdaten), auf F1/F4/F7A/F18 abgelehnt */
-    for (const verboten of ["F1", "F4", "F7A", "F18"]) {
+    /* Mitarbeiter darf seit BE-10A (28.12.2026) auch F9-KI nicht aufrufen (nur deterministische Hilfesuche); F1/F4/F7A/F18/F9 abgelehnt */
+    for (const verboten of ["F1", "F4", "F7A", "F18", "F9"]) {
       const rMa = await stack.dispatcher.ausfuehren({ funktion: verboten, sitzung: sitzMa, anfrage: anfrageFuer(verboten, stack.alpha) });
       expect(rMa, `MA ${verboten}`).toMatchObject({ ok: false, modus: "fehler", grund: "KI_ROLLE" });
     }
-    const rMaF9 = await stack.dispatcher.ausfuehren({ funktion: "F9", sitzung: sitzMa, anfrage: anfrageFuer("F9", stack.alpha) });
-    expect(rMaF9.ok).toBe(true);
-    expect(rMaF9.ergebnis.status).toBe("fertig");
 
     /* Planer darf nicht auf F4 / F8 (nur Leitung) */
     for (const nurLt of ["F4", "F8"]) {

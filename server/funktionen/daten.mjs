@@ -8329,7 +8329,7 @@ async function behandeln(req, context, ctx) {
               && typeof context.dispatcher.status === "function"
               && typeof context.dispatcher.ausfuehren === "function"
               ? context.dispatcher
-              : (await import("../lib/intelligence/hilfe/gateway.mjs")).laufenderKiDispatcher();
+              : null;
             if (injLH && injLH.status()?.bereit === true) {
               const gLH = await bestandLesenStreng(store, s.bestand);
               const mLH = gLH && gLH.bestand ? eigenerMandant(gLH.bestand, s) : null;
@@ -9377,4 +9377,4 @@ export const kiDatenschutzlaufHaken = async (opt) => {
 
 /* ohneSitzungMax: Ohne bekannte Sitzung liest server.mjs nur kleine Rümpfe ein (die Wege ohne Anmeldung brauchen
    nicht mehr); größere werden mit 401 abgewiesen, ohne gelesen zu werden. */
-export const config = { path: ["/api/*"], ohneSitzungMax: 64 * 1024 };
+export const config = { path: ["/api/*"], ohneSitzungMax: 64 * 1024, kiDispatcher: true };

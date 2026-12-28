@@ -49,7 +49,7 @@ export const NEU_SEIT_BASIS_W107 = Object.freeze({
     "src/ansichten/betreibermeldungen.jsx": Object.freeze([]),
     "src/ansichten/betreiberrabatte.jsx": Object.freeze([]),   // W62-W65 Sammelintegration (19.12.2026)
     "src/ansichten/einrichtungszugriff.jsx": Object.freeze(["pille", "mittel"]),   // W62-W65 Sammelintegration (19.12.2026)
-    "src/ansichten/lohnfreigabe-freigaben.jsx": Object.freeze(["mittel", "mittel", "mittel"]),
+    "src/ansichten/lohnfreigabe-freigaben.jsx": Object.freeze(["mittel", "mittel", "mittel", "klein", "mittel"]),   // W-KI-06 + REV-930 P3-4 (28.12.2026): KI-Datenschutzhinweis vor Buchung (var(--v4-r-klein) + bestehende Tokens)
   }),
 });
 
@@ -72,7 +72,7 @@ export const INLINE_STIL_W107 = Object.freeze({
   "src/ansichten/einladungen-stapel.jsx": 0,
   "src/ansichten/entwurfsmodell-steuerung.jsx": 18,   // 17.12.2026: neue Karte, nur vorhandene Bausteine
   "src/ansichten/ki-steuerung.jsx": 30,
-  "src/ansichten/lohnfreigabe-freigaben.jsx": 114,   // Nr. 67/WP-I35 13.12.2026: +9 (Karte Selbstbuchung samt Buchungsliste, nur vorhandene Muster und C.dim); Nr. 69/73 13.12.2026: +6 (Preisankündigung und Unterauftragsverarbeiter, nur Anzeige); Nr. 63/75 13.12.2026: +9 (Zahlungstermine, Erklärungen, Karte Vertragsunterlagen); Nr. 65/66/70 13.12.2026: +5 (Laufzeit und Termine in der Vertragsansicht); W215: +43 (Karten Vertragsdaten und Aufbewahrungsregister); Variante A 12.12.2026: +19 (Karte Identitätsklärung samt Trennung verknüpfter Einträge, nur vorhandene Muster); Klärung in eigenen Räumen 12.12.2026: +1 (Hinweisliste „nicht prüfbar“, Token C.danger)
+  "src/ansichten/lohnfreigabe-freigaben.jsx": 124,   // W-KI-06 + REV-930 P3-4 28.12.2026: +10 (Vorab-KI-Datenschutzhinweis & Bestätigungskästchen in SelbstbuchungKarte, nur V4/Crystal-Tokens); Nr. 67/WP-I35 13.12.2026: +9 (Karte Selbstbuchung samt Buchungsliste, nur vorhandene Muster und C.dim); Nr. 69/73 13.12.2026: +6 (Preisankündigung und Unterauftragsverarbeiter, nur Anzeige); Nr. 63/75 13.12.2026: +9 (Zahlungstermine, Erklärungen, Karte Vertragsunterlagen); Nr. 65/66/70 13.12.2026: +5 (Laufzeit und Termine in der Vertragsansicht); W215: +43 (Karten Vertragsdaten und Aufbewahrungsregister); Variante A 12.12.2026: +19 (Karte Identitätsklärung samt Trennung verknüpfter Einträge, nur vorhandene Muster); Klärung in eigenen Räumen 12.12.2026: +1 (Hinweisliste „nicht prüfbar“, Token C.danger)
   "src/ansichten/monatsplan-personen.jsx": 10,
   "src/ansichten/planer-steuerung.jsx": 0,
   "src/ansichten/planer-vorschlag.jsx": 0,

@@ -85,6 +85,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/vertragsstatus.mjs, server/lib/schalter.mjs (W215, N-07 c: GET /api/vertraege und POST /api/vertrag-aendern, Vertragsdaten in der Betreiberkonsole; Vertragsende löst keine Löschung aus; nur genau true)"
     },
+    "CENTRIC_SELBSTBUCHUNG_FREIGABE": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/selbstbuchung.mjs (W-KI-06: explizite Freigabe für GET/POST /api/selbstbuchung zusätzlich zu CENTRIC_VERTRAGSDATEN; Vorgabe false, nur genau true)"
+    },
     "CENTRIC_JARBSCHG13_HINWEIS": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/jarbschg13.mjs (W205, A-7: Hinweis „Freizeit unter 12 h“ für Jugendliche, § 13 JArbSchG; hart oder Hinweis nicht entschieden)",

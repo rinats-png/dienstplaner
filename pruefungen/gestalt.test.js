@@ -57,7 +57,9 @@ describe("Keine externen Ressourcen", () => {
       "src/regelregister.js",
       /* Geführte 2FA-Einrichtung: offizielle Bezugsquellen der Authenticator-Apps (Play Store, App Store) als reine Verweise,
          die nur ein Klick öffnet; die Anwendung lädt nichts davon (pruefungen/faktor-assistent-inhalt.test.js). */
-      "src/lib/faktor-assistent.js"];
+      "src/lib/faktor-assistent.js",
+      /* W-KI-02B: offizielle Google-DPA-/Bedingungs-Verweise im KI-Datenschutzhinweis (reine Datenangabe / Klicklink, nie geladen). */
+      "src/lib/ki-datenschutz-hinweis.js"];
     const funde = [];
     for (const p of QUELLEN) {
       if (ERLAUBT_DATEI.includes(rel(p))) continue;
