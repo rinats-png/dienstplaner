@@ -79,7 +79,7 @@ import { mandantVerzugLesen } from "./zahlungsstatus.mjs";
 import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, kuendigungZuruecknehmen, offeneKuendigung } from "../lib/vertragsannahme.mjs";
 import { annahmeLesenVerankert, annahmeSchreibenVerankert, annahmeAnkerPfad } from "../lib/vertragsannahme-anker.mjs";
 import { vertragsannahmeAnkerWaechter } from "../lib/vertragsannahme-anker-pruef.mjs";
-import { selbstbuchungFreigegeben, buchungRechnen, buchungsAngebot, historieAnhaengen, historieLesen, historieSchreiben } from "../lib/selbstbuchung.mjs";
+import { selbstbuchungFreigegeben, buchungRechnen, buchungsAngebot, normalisiereKiDatenschutzZustimmung, historieAnhaengen, historieLesen, historieSchreiben } from "../lib/selbstbuchung.mjs";
 import { kundenOverrideLesen, preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
 import { tarifDurchsetzungModus } from "../lib/tarifzugriff.mjs";
 import {
@@ -6745,11 +6745,12 @@ async function behandeln(req, context, ctx) {
       if (schreibtS && !frisch(s)) return neuAnmelden();
       const bS = await bremse(schreibtS ? "schreiben" : "bestandlesen", kS);
       if (!bS.frei) return zuVielAntwort(bS.wartet);
-      const { bereich: bereichS, zu: zuS, aktion: aktionS, anfrage: anfrageS, gesamtpreis: preisS, zugestimmt: jaS, ...restS } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const { bereich: bereichS, zu: zuS, aktion: aktionS, anfrage: anfrageS, gesamtpreis: preisS, zugestimmt: jaS, kiDatenschutzZustimmung: kiDsS, ...restS } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
       if (schreibtS && (Object.keys(restS).length || !["tarif", "intelligence", "credits", "paket"].includes(bereichS)
         || !(zuS === undefined || zuS === null || (typeof zuS === "string" && zuS.length <= 40))
-        || !(aktionS === undefined || aktionS === "buchen" || aktionS === "abbestellen")))
-        return antwort({ fehler: "Angaben: bereich (tarif, intelligence, credits, paket), zu, aktion, gesamtpreis, zugestimmt oder anfrage." }, 400);
+        || !(aktionS === undefined || aktionS === "buchen" || aktionS === "abbestellen")
+        || ((bereichS === "tarif" || bereichS === "paket") && kiDsS !== undefined)))
+        return antwort({ fehler: "Angaben: bereich (tarif, intelligence, credits, paket), zu, aktion, gesamtpreis, zugestimmt, kiDatenschutzZustimmung (nur KI) oder anfrage." }, 400);
       return await unterRaumsperre(s.bestand, async () => {
         const gS = await bestandLesenStreng(store, s.bestand).catch(() => null);
         const mS = gS && gS.bestand ? eigenerMandant(gS.bestand, s) : null;
@@ -6770,7 +6771,10 @@ async function behandeln(req, context, ctx) {
         } catch { /* fail-closed */ }
         const kontextS = { heute: heuteBerlin(), von: String(s.name || "Leitung").replace(/[<>]/g, "").slice(0, 200), tarifwechsel: tarifwechselAn(), kundenOverride: kundenOverrideS };
         const ansichtS = (m, kette) => ({ ...buchungsAngebot(m, kontextS),
-          historie: kette.map(({ nr, art, am, zu, von, ab, preisAlt, preisNeu }) => ({ nr, art, am, zu, von, ab, preisAlt, preisNeu })) });
+          historie: kette.map(({ nr, art, am, zu, von, ab, preisAlt, preisNeu, kiDatenschutzZustimmung }) => ({
+            nr, art, am, zu, von, ab, preisAlt, preisNeu,
+            ...(kiDatenschutzZustimmung ? { kiDatenschutzZustimmung } : {}),
+          })) });
         if (!schreibtS) return antwort(ansichtS(mS, hS.kette));
         if (schreibtS && anfrageS !== true) {
           const lS = await annahmeLesenVerankert(store, s.bestand, betriebS, { mitAnker: true });
@@ -6781,7 +6785,14 @@ async function behandeln(req, context, ctx) {
           if (typeof vS.vertrag.vertragsendeAm === "string" && kontextS.heute >= vS.vertrag.vertragsendeAm)
             return antwort({ fehler: "Der Vertrag ist beendet. Selbstbuchung ist nicht möglich.", code: "VERTRAG_BEENDET" }, 409);
         }
-        const rS = buchungRechnen(mS, { bereich: bereichS, zu: zuS, ...(aktionS === undefined ? {} : { aktion: aktionS }) }, kontextS);
+        const kiDsPflichtS = bereichS === "intelligence" && zuS !== null && anfrageS !== true;
+        const auftragS = {
+          bereich: bereichS,
+          zu: zuS,
+          ...(aktionS === undefined ? {} : { aktion: aktionS }),
+          ...(kiDsS === undefined || anfrageS === true ? {} : { kiDatenschutzZustimmung: kiDsS }),
+        };
+        const rS = buchungRechnen(mS, auftragS, kontextS);
         const eintragS = { am: new Date().toISOString(), person: String(s.person) };
         if (anfrageS === true) {
           if (rS.ok || !rS.sonderfall) return antwort({ fehler: "Dafür braucht es keine Anfrage beim Betreiber.", code: "KEINE_ANFRAGE" }, 409);
@@ -6797,9 +6808,21 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: rS.grund, code: rS.code }, rS.status);
         }
         if (jaS !== true) return antwort({ fehler: "Ohne ausdrückliche Zustimmung wird nichts gebucht.", code: "ZUSTIMMUNG_FEHLT" }, 422);
+        let kiDsWertS = undefined;
+        if (kiDsPflichtS || (bereichS === "credits" && kiDsS !== undefined)) {
+          const nKiS = normalisiereKiDatenschutzZustimmung(kiDsS, { heute: kontextS.heute, von: kontextS.von });
+          if (!nKiS.ok) {
+            await protokoll("schreiben", kS, "abgewiesen", "Selbstbuchung: KI_DATENSCHUTZ_ZUSTIMMUNG_FEHLT", wer);
+            return antwort({ fehler: nKiS.grund, code: "KI_DATENSCHUTZ_ZUSTIMMUNG_FEHLT" }, 422);
+          }
+          kiDsWertS = nKiS.wert;
+        }
         if (preisS !== rS.preisNeu)
           return antwort({ fehler: "Der Preis hat sich geändert. Bitte prüfe ihn neu. Nichts gebucht.", code: "PREIS_GEAENDERT" }, 409);
-        const ketteS = historieAnhaengen(hS.kette, { ...eintragS, art: bereichS, zu: rS.zu, von: rS.von, ab: rS.ab, preisAlt: rS.preisAlt, preisNeu: rS.preisNeu });
+        const ketteS = historieAnhaengen(hS.kette, {
+          ...eintragS, art: bereichS, zu: rS.zu, von: rS.von, ab: rS.ab, preisAlt: rS.preisAlt, preisNeu: rS.preisNeu,
+          ...(kiDsWertS ? { kiDatenschutzZustimmung: kiDsWertS } : {}),
+        });
         await historieSchreiben(store, s.bestand, betriebS, ketteS);
         const neuS = { ...mS, ...rS.felder };
         let schreibFehlerS = null;
@@ -6818,7 +6841,7 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts gebucht. Bitte neu laden." }, 409);
         }
         await protokoll("schreiben", kS, "erfolg", `Selbstbuchung ${bereichS}`, wer);
-        return antwort({ ok: true, ab: rS.ab, ...ansichtS(neuS, ketteS) });
+        return antwort({ ok: true, ab: rS.ab, aktivAb: rS.aktivAb, ...ansichtS(neuS, ketteS) });
       });
     }
 
