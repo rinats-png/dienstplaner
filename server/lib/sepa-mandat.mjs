@@ -1982,9 +1982,27 @@ export const SEPA_LEAD_TIME_TARGET2_STANDARD = Object.freeze({
   B2B: Object.freeze({ FRST: 1, RCUR: 1, OOFF: 1, FNAL: 1 }),
 });
 
-const E2E_CHAR_SANITIZE_RE = /[^A-Za-z0-9+?:().,'-]/g;
-const E2E_GUELTIG_RE = /^[A-Za-z0-9+?:().,'/-]{1,35}$/;
+const E2E_CHAR_SANITIZE_RE = /[^A-Za-z0-9+?:().,-]/g;
+const E2E_GUELTIG_RE = /^[A-Za-z0-9+?:().,/-]{1,35}$/;
 const GLAEUBIGER_ID_ISO_RE = /^[A-Z]{2}(\d{2})[A-Z0-9]{3}[A-Za-z0-9]{1,28}$/;
+
+function sicherMetadatenFeld(wert, max = 120) {
+  const sauber = textSauber(wert, max);
+  if (!sauber || ibanMusterEnthalten(sauber)) return null;
+  const bereinigt = auditDetailsBereinigen(sauber);
+  if (typeof bereinigt !== "string" || bereinigt !== sauber) return null;
+  return sauber;
+}
+
+function rechnungsVersuchSchluessel(mandantId, rechnungsNummer, versuch) {
+  const hash = stabileSignatur({
+    typ: "sepa-rechnung-dedup/v1",
+    mandantId,
+    rechnungsNummer,
+    versuch,
+  });
+  return `rechn_${hash.slice(0, 32)}`;
+}
 
 /* ---------- TARGET2-Bankarbeitstage (rein UTC, ohne Lokalzeit-Drift) ---------- */
 
@@ -2735,12 +2753,12 @@ export function sepaPain008LaufValidieren(eingabe) {
 
   const modus = eingabe.modus === undefined ? "vorschau" : eingabe.modus;
   if (!SEPA_MODI.includes(modus)) {
-    return fehler(SEPA_FEHLERCODES.MODUS_UNGUELTIG, `Unbekannter SEPA-Modus: ${String(modus)}.`);
+    return fehler(SEPA_FEHLERCODES.MODUS_UNGUELTIG, "Unbekannter SEPA-Modus.");
   }
-  if (modus === "produktiv" && (LIVE_ZAHLUNG_FREIGEGEBEN !== true || SEPA_AUTO_EINZUG_ERLAUBT !== true)) {
+  if (modus === "produktiv" && (LIVE_ZAHLUNG_FREIGEGEBEN !== true || SEPA_AUTO_EINZUG_ERLAUBT !== true || BUCHUNG_AKTIV !== true)) {
     return fehler(
       SEPA_FEHLERCODES.LIVE_GESPERRT,
-      "Produktive SEPA-Laufvalidierung/Freigabe ist gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN = false, SEPA_AUTO_EINZUG_ERLAUBT = false).",
+      "Produktive SEPA-Laufvalidierung/Freigabe ist gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN = false, SEPA_AUTO_EINZUG_ERLAUBT = false, BUCHUNG_AKTIV = false).",
     );
   }
 
@@ -2799,6 +2817,10 @@ export function sepaPain008LaufValidieren(eingabe) {
       schemas: res.schemas,
       maengel: res.maengel,
     });
+  }
+
+  if (gesamtSumBig > BigInt(Number.MAX_SAFE_INTEGER)) {
+    alleMaengel.push("Gesamtsumme überschreitet den sicheren Wertebereich.");
   }
 
   return {
@@ -2884,12 +2906,12 @@ export function sepaSammelEinzugErstellen(eingabe) {
     ? (eingabe.nurSynthetischeVorschau === true ? "synthetisch" : "vorschau")
     : eingabe.modus;
   if (!SEPA_MODI.includes(modus)) {
-    return fehler(SEPA_FEHLERCODES.MODUS_UNGUELTIG, `Unbekannter SEPA-Modus: ${String(modus)}.`);
+    return fehler(SEPA_FEHLERCODES.MODUS_UNGUELTIG, "Unbekannter SEPA-Modus.");
   }
-  if (modus === "produktiv" && (LIVE_ZAHLUNG_FREIGEGEBEN !== true || SEPA_AUTO_EINZUG_ERLAUBT !== true)) {
+  if (modus === "produktiv" && (LIVE_ZAHLUNG_FREIGEGEBEN !== true || SEPA_AUTO_EINZUG_ERLAUBT !== true || BUCHUNG_AKTIV !== true)) {
     return fehler(
       SEPA_FEHLERCODES.LIVE_GESPERRT,
-      "Produktive SEPA-Sammeleinzug-Erstellung ist gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN = false, SEPA_AUTO_EINZUG_ERLAUBT = false).",
+      "Produktive SEPA-Sammeleinzug-Erstellung ist gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN = false, SEPA_AUTO_EINZUG_ERLAUBT = false, BUCHUNG_AKTIV = false).",
     );
   }
 
@@ -2945,8 +2967,21 @@ export function sepaSammelEinzugErstellen(eingabe) {
   const autoTarget2Verschieben = eingabe.autoTarget2Verschieben === true;
   const preNotifPruefen = eingabe.preNotificationPruefen !== false;
   const alleOderNichts = eingabe.alleOderNichts === true;
-  const bereitsEingezogen = eingabe.bereitsEingezogen || null;
   const einzugKeysEintragen = eingabe.einzugKeysEintragen === true;
+  const bereitsEingezogen = eingabe.bereitsEingezogen ?? null;
+  if (bereitsEingezogen !== null) {
+    const hatLeser = typeof bereitsEingezogen === "object"
+      && !Array.isArray(bereitsEingezogen)
+      && (typeof bereitsEingezogen.has === "function" || typeof bereitsEingezogen.get === "function");
+    const hatSchreiber = !einzugKeysEintragen
+      || (typeof bereitsEingezogen.add === "function" || typeof bereitsEingezogen.set === "function");
+    if (!hatLeser || !hatSchreiber) {
+      return fehler(
+        SEPA_FEHLERCODES.EINGABE_UNGUELTIG,
+        "bereitsEingezogen muss has/get (und bei einzugKeysEintragen: true zusätzlich add/set) bereitstellen.",
+      );
+    }
+  }
   const standardFaelligkeit = eingabe.faelligkeitsDatum;
 
   if (standardFaelligkeit !== undefined && !datumGueltig(standardFaelligkeit)) {
@@ -2962,14 +2997,15 @@ export function sepaSammelEinzugErstellen(eingabe) {
   const abgelehnt = [];
   const ausgeschlossen = [];
   const geseheneEinzugKeys = new Set();
+  const geseheneRechnungsKeys = new Set();
   const geseheneE2e = new Set();
 
   const ablehnen = (index, pos, mandat, code, grund, ibanMaskiert = null) => {
     abgelehnt.push({
       index,
-      mandantId: typeof pos?.mandantId === "string" ? pos.mandantId.trim() : null,
-      rechnungsNummer: typeof pos?.rechnungsNummer === "string" ? pos.rechnungsNummer.trim() : null,
-      mandatReferenz: typeof mandat?.mandatReferenz === "string" ? mandat.mandatReferenz.trim() : null,
+      mandantId: sicherMetadatenFeld(pos?.mandantId, 120),
+      rechnungsNummer: sicherMetadatenFeld(pos?.rechnungsNummer, 120),
+      mandatReferenz: sicherMetadatenFeld(mandat?.mandatReferenz, SEPA_MANDAT_REF_MAX_LAENGE),
       ibanMaskiert,
       code,
       grund,
@@ -3001,7 +3037,7 @@ export function sepaSammelEinzugErstellen(eingabe) {
         index: i,
         mandantId,
         rechnungsNummer,
-        mandatReferenz: typeof mandat?.mandatReferenz === "string" ? mandat.mandatReferenz.trim() : null,
+        mandatReferenz: sicherMetadatenFeld(mandat?.mandatReferenz, SEPA_MANDAT_REF_MAX_LAENGE),
         code: SEPA_FEHLERCODES.RECHNUNG_STORNIERT,
         grund: "Stornierte Rechnung wird vom Sammeleinzug ausgeschlossen.",
       });
@@ -3012,9 +3048,9 @@ export function sepaSammelEinzugErstellen(eingabe) {
         index: i,
         mandantId,
         rechnungsNummer,
-        mandatReferenz: typeof mandat?.mandatReferenz === "string" ? mandat.mandatReferenz.trim() : null,
+        mandatReferenz: sicherMetadatenFeld(mandat?.mandatReferenz, SEPA_MANDAT_REF_MAX_LAENGE),
         code: SEPA_FEHLERCODES.RECHNUNG_NICHT_EINZUGSFAEHIG,
-        grund: `Rechnungsstatus ${String(pos.rechnungStatus)} ist nicht einzugsfähig.`,
+        grund: "Rechnungsstatus ist nicht einzugsfähig.",
       });
       continue;
     }
@@ -3033,7 +3069,7 @@ export function sepaSammelEinzugErstellen(eingabe) {
           index: i,
           mandantId,
           rechnungsNummer,
-          mandatReferenz: typeof mandat?.mandatReferenz === "string" ? mandat.mandatReferenz.trim() : null,
+          mandatReferenz: sicherMetadatenFeld(mandat?.mandatReferenz, SEPA_MANDAT_REF_MAX_LAENGE),
           code: betragErg.code,
           grund: betragErg.grund,
         });
@@ -3053,12 +3089,15 @@ export function sepaSammelEinzugErstellen(eingabe) {
       ablehnen(i, pos, mandat, SEPA_FEHLERCODES.MANDATSREF_UNGUELTIG, refPruef.fehler);
       continue;
     }
-    if (mandat.mandantId !== undefined && mandat.mandantId !== mandantId) {
-      ablehnen(i, pos, mandat, SEPA_FEHLERCODES.MANDAT_MANDANT_KONFLIKT, "Mandat gehört zu einem anderen Mandanten.");
+    if (typeof mandat.mandantId !== "string" || mandat.mandantId.trim() !== mandantId) {
+      ablehnen(i, pos, mandat, SEPA_FEHLERCODES.MANDAT_MANDANT_KONFLIKT, "Mandat fehlt Mandantenzuordnung oder gehört zu einem anderen Mandanten.");
       continue;
     }
     if (mandat.status !== "aktiv") {
-      ablehnen(i, pos, mandat, SEPA_FEHLERCODES.MANDAT_NICHT_AKTIV, `Mandat ist nicht aktiv (Status: ${String(mandat.status)}).`);
+      const statusGrund = SEPA_MANDAT_STATUS.includes(mandat.status)
+        ? `Mandat ist nicht aktiv (Status: ${mandat.status}).`
+        : "Mandat ist nicht aktiv (ungültiger Status).";
+      ablehnen(i, pos, mandat, SEPA_FEHLERCODES.MANDAT_NICHT_AKTIV, statusGrund);
       continue;
     }
     const schema = mandat.schema === undefined ? "CORE" : mandat.schema;
@@ -3170,23 +3209,37 @@ export function sepaSammelEinzugErstellen(eingabe) {
       }
     }
 
-    // Duplikat-Einzugsschutz & eindeutige EndToEndId.
+    // Duplikat-Einzugsschutz (Mandat+Rechnung+Versuch sowie Rechnung+Versuch über Ersatzmandate) & eindeutige EndToEndId.
     const versuch = pos.versuch === undefined ? 1 : pos.versuch;
     const dedupErg = einzugSchluesselErzeugen({ mandantId, mandatReferenz: refPruef.mandatReferenz, rechnungsNummer, versuch });
     if (!dedupErg.ok) {
       ablehnen(i, pos, mandat, dedupErg.code, dedupErg.fehler, maskiert);
       continue;
     }
-    if (geseheneEinzugKeys.has(dedupErg.einzugSchluessel) || dedupHat(bereitsEingezogen, dedupErg.einzugSchluessel)) {
+    const rechnKey = rechnungsVersuchSchluessel(mandantId, rechnungsNummer, versuch);
+    if (
+      geseheneEinzugKeys.has(dedupErg.einzugSchluessel)
+      || geseheneRechnungsKeys.has(rechnKey)
+      || dedupHat(bereitsEingezogen, dedupErg.einzugSchluessel)
+      || dedupHat(bereitsEingezogen, rechnKey)
+    ) {
       ablehnen(i, pos, mandat, SEPA_FEHLERCODES.DUPLIKAT_EINZUG, "Doppelter Einzug für Rechnung/Versuch blockiert.", maskiert);
       continue;
     }
-    const e2eErg = pos.endToEndId !== undefined
-      ? mandatsReferenzPruefen(pos.endToEndId)
-      : sepaEndToEndIdErzeugen({ rechnungsNummer, versuch });
-    const endToEndId = e2eErg.ok ? (e2eErg.endToEndId ?? e2eErg.mandatReferenz) : null;
-    if (!endToEndId || !E2E_GUELTIG_RE.test(endToEndId)) {
-      ablehnen(i, pos, mandat, SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "EndToEndId konnte nicht gebildet werden.", maskiert);
+    let endToEndId = null;
+    if (pos.endToEndId !== undefined) {
+      const e2eRoh = mandatsReferenzPruefen(pos.endToEndId);
+      if (e2eRoh.ok && E2E_GUELTIG_RE.test(e2eRoh.mandatReferenz)) {
+        endToEndId = e2eRoh.mandatReferenz;
+      }
+    } else {
+      const e2eErg = sepaEndToEndIdErzeugen({ rechnungsNummer, versuch });
+      if (e2eErg.ok && E2E_GUELTIG_RE.test(e2eErg.endToEndId)) {
+        endToEndId = e2eErg.endToEndId;
+      }
+    }
+    if (!endToEndId) {
+      ablehnen(i, pos, mandat, SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "EndToEndId fehlt oder entspricht nicht dem zulässigen ISO-Zeichensatz (ohne Leerzeichen/Apostroph).", maskiert);
       continue;
     }
     if (geseheneE2e.has(endToEndId.toLowerCase())) {
@@ -3209,12 +3262,14 @@ export function sepaSammelEinzugErstellen(eingabe) {
     }
 
     geseheneEinzugKeys.add(dedupErg.einzugSchluessel);
+    geseheneRechnungsKeys.add(rechnKey);
     geseheneE2e.add(endToEndId.toLowerCase());
     akzeptiert.push({
       mandantId,
       rechnungsNummer,
       versuch,
       einzugSchluessel: dedupErg.einzugSchluessel,
+      rechnungsSchluessel: rechnKey,
       endToEndId,
       mandatReferenz: refPruef.mandatReferenz,
       unterschriftsDatum,
@@ -3355,14 +3410,16 @@ ${pmtBloecke.join("\n")}
   const einzugSchluesselListe = akzeptiert.map((p) => p.einzugSchluessel);
   if (einzugKeysEintragen && bereitsEingezogen) {
     for (const p of akzeptiert) {
-      dedupEintragen(bereitsEingezogen, p.einzugSchluessel, {
+      const eintrag = {
         mandantId: p.mandantId,
         rechnungsNummer: p.rechnungsNummer,
         versuch: p.versuch,
         betragCent: p.betragCent,
         faelligkeitsDatum: p.faelligkeitsDatum,
         erstellungsDatum,
-      });
+      };
+      dedupEintragen(bereitsEingezogen, p.einzugSchluessel, eintrag);
+      dedupEintragen(bereitsEingezogen, p.rechnungsSchluessel, eintrag);
     }
   }
 

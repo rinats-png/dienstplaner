@@ -237,8 +237,12 @@ describe("W08-SEPA: TARGET2, Gläubiger-ID, EndToEndId & Vorankündigung", () =>
     expect(new Set([a.endToEndId, b.endToEndId, retry.endToEndId, lang.endToEndId]).size).toBe(4);
     for (const id of [a.endToEndId, b.endToEndId, retry.endToEndId, lang.endToEndId]) {
       expect(id.length).toBeLessThanOrEqual(35);
-      expect(id).toMatch(/^[A-Za-z0-9+?:().,'/-]{1,35}$/);
+      expect(id).toMatch(/^[A-Za-z0-9+?:().,/-]{1,35}$/);
     }
+    const apos = sepaEndToEndIdErzeugen({ rechnungsNummer: "RE'2026'01", versuch: 1 });
+    expect(apos.ok).toBe(true);
+    expect(apos.endToEndId).toMatch(/^[A-Za-z0-9+?:().,/-]{1,35}$/);
+    expect(apos.endToEndId).not.toContain("'");
     expect(vorankuendigungFristPruefen({ faelligkeitsDatum: DUE_OK, versandDatum: VERSAND_OK, schema: "CORE" }).ok).toBe(true);
     expect(vorankuendigungFristPruefen({ faelligkeitsDatum: DUE_OK, versandDatum: "2026-12-18", schema: "B2B", cor1: true }).code).toBe(SEPA_FEHLERCODES.COR1_SCHEMA_UNGUELTIG);
   });
@@ -322,8 +326,9 @@ describe("W08-SEPA: Lebenszyklus, Rabatte, Stornos, Duplikate & CORE/B2B-Trennun
       SEPA_FEHLERCODES.BETRAG_NICHT_POSITIV,
     ]);
 
-    // Persistenter Dedup-Speicher blockiert einen erneuten Lauf derselben akzeptierten Positionen.
-    expect(bereits.size).toBe(5);
+    // Persistenter Dedup-Speicher (Mandat+Rechnung+Versuch & Rechnung+Versuch) blockiert erneuten Lauf.
+    expect(bereits.size).toBe(1 + 4 * 2);
+    expect(res.einzugSchluesselListe.every((k) => bereits.has(k))).toBe(true);
     const zweiterLauf = sepaSammelEinzugErstellen({
       modus: "synthetisch",
       erstellungsZeitIso: CRE_ISO,
@@ -334,6 +339,20 @@ describe("W08-SEPA: Lebenszyklus, Rabatte, Stornos, Duplikate & CORE/B2B-Trennun
     expect(zweiterLauf.ok).toBe(false);
     expect(zweiterLauf.code).toBe(SEPA_FEHLERCODES.KEINE_GUELTIGEN_POSITIONEN);
     expect(zweiterLauf.abgelehnt.every((a) => a.code === SEPA_FEHLERCODES.DUPLIKAT_EINZUG)).toBe(true);
+
+    // Ersatzmandat für dieselbe (mandantId, rechnungsNummer, versuch: 1) wird ebenfalls als Duplikat blockiert.
+    const ersatzMandat = bauePosition(3, {
+      mandat: { ...reaktiviert.mandat, mandatReferenz: "MREF-ERSATZ-0003" },
+    });
+    const ersatzLauf = sepaSammelEinzugErstellen({
+      modus: "synthetisch",
+      erstellungsZeitIso: CRE_ISO,
+      glaeubiger: GLAEUBIGER_SYNTH,
+      bereitsEingezogen: bereits,
+      positionen: [ersatzMandat],
+    });
+    expect(ersatzLauf.ok).toBe(false);
+    expect(ersatzLauf.abgelehnt[0].code).toBe(SEPA_FEHLERCODES.DUPLIKAT_EINZUG);
 
     // Keine Klartext-IBANs oder BICs in Metadaten/Ablehnungen.
     const metaJson = JSON.stringify({
@@ -385,6 +404,163 @@ describe("W08-SEPA: Lebenszyklus, Rabatte, Stornos, Duplikate & CORE/B2B-Trennun
     });
     expect(verschoben.ok).toBe(true);
     expect(verschoben.dateien[0].transaktionen[0].faelligkeitsDatum).toBe("2026-12-28");
+  });
+
+  it("Review-Regressionen: XML-Escaping/Apostroph, 0 IBAN-Echo, Pflicht-mandantId, Dedup-Container, PmtInf-Tamper & TARGET2-Ablauf", () => {
+    const rohIban = SYNTHETISCHE_TEST_IBANS[2];
+
+    // (a) XML-Sonderzeichen & Apostroph in rechnungsNummer überleben escaping + Laufvalidierung.
+    const xssLauf = sepaSammelEinzugErstellen({
+      modus: "synthetisch",
+      erstellungsZeitIso: CRE_ISO,
+      glaeubiger: { ...GLAEUBIGER_SYNTH, name: "Firma <A> & \"B\" 'C'" },
+      positionen: [bauePosition(0, {
+        rechnungsNummer: "RE'2026-XSS-01",
+        verwendungszweck: "<script>&\"'Test",
+        mandat: { ...bauePosition(0).mandat, kontoinhaber: "Max <Mustermann> & 'Co'" },
+      })],
+    });
+    expect(xssLauf.ok).toBe(true);
+    expect(xssLauf.validierung.ok).toBe(true);
+    expect(xssLauf.dateien[0].xml).not.toContain("<script>");
+    expect(xssLauf.dateien[0].xml).toContain("&lt;script&gt;&amp;&quot;&apos;Test");
+    expect(xssLauf.dateien[0].transaktionen[0].endToEndId).not.toContain("'");
+
+    // Externe EndToEndId mit Leerzeichen oder Apostroph wird fail-closed abgelehnt.
+    for (const schlechtE2e of ["E2E MIT SPACE", "E2E'APOS"]) {
+      const e2eBad = sepaSammelEinzugErstellen({
+        modus: "synthetisch",
+        erstellungsZeitIso: CRE_ISO,
+        glaeubiger: GLAEUBIGER_SYNTH,
+        positionen: [bauePosition(0, { endToEndId: schlechtE2e })],
+      });
+      expect(e2eBad.ok, schlechtE2e).toBe(false);
+      expect(e2eBad.abgelehnt[0].code, schlechtE2e).toBe(SEPA_FEHLERCODES.EINGABE_UNGUELTIG);
+    }
+
+    // (b) Klartext-IBAN in mandantId / rechnungsNummer / mandatReferenz / mandat.status / rechnungStatus: 0 Echo!
+    const leakLauf = sepaSammelEinzugErstellen({
+      modus: "synthetisch",
+      erstellungsZeitIso: CRE_ISO,
+      glaeubiger: GLAEUBIGER_SYNTH,
+      positionen: [
+        bauePosition(1, { mandantId: rohIban }),
+        bauePosition(2, { rechnungsNummer: `RE-${rohIban}` }),
+        bauePosition(3, { mandat: { ...bauePosition(3).mandat, mandatReferenz: rohIban } }),
+        bauePosition(4, { mandat: { ...bauePosition(4).mandat, status: `kaputt-${rohIban}` } }),
+        bauePosition(5, { rechnungStatus: `status-${rohIban}` }),
+      ],
+    });
+    expect(leakLauf.ok).toBe(false);
+    expect(leakLauf.code).toBe(SEPA_FEHLERCODES.KEINE_GUELTIGEN_POSITIONEN);
+    expect(leakLauf.abgelehnt).toHaveLength(4);
+    expect(leakLauf.ausgeschlossen).toHaveLength(1);
+    const leakJson = JSON.stringify({ abgelehnt: leakLauf.abgelehnt, ausgeschlossen: leakLauf.ausgeschlossen });
+    expect(leakJson).not.toContain(rohIban);
+    expect(leakJson).not.toContain("kaputt-");
+    expect(leakJson).not.toContain("status-");
+
+    // (c) Fehlendes mandat.mandantId (undefined) wird fail-closed abgewiesen.
+    const ohneMandantId = bauePosition(6);
+    delete ohneMandantId.mandat.mandantId;
+    const mandantCheck = sepaSammelEinzugErstellen({
+      modus: "synthetisch",
+      erstellungsZeitIso: CRE_ISO,
+      glaeubiger: GLAEUBIGER_SYNTH,
+      positionen: [ohneMandantId],
+    });
+    expect(mandantCheck.ok).toBe(false);
+    expect(mandantCheck.abgelehnt[0].code).toBe(SEPA_FEHLERCODES.MANDAT_MANDANT_KONFLIKT);
+
+    // (d) Ungültiger bereitsEingezogen-Container wird abgewiesen; alleOderNichts lässt Speicher unverändert.
+    for (const schlecht of [{}, [], "set", { has: () => false }]) {
+      const badDedup = sepaSammelEinzugErstellen({
+        modus: "synthetisch",
+        erstellungsZeitIso: CRE_ISO,
+        glaeubiger: GLAEUBIGER_SYNTH,
+        bereitsEingezogen: schlecht,
+        einzugKeysEintragen: true,
+        positionen: [bauePosition(0)],
+      });
+      expect(badDedup.ok).toBe(false);
+      expect(badDedup.code).toBe(SEPA_FEHLERCODES.EINGABE_UNGUELTIG);
+    }
+    const dedupSet = new Set();
+    const aon = sepaSammelEinzugErstellen({
+      modus: "synthetisch",
+      erstellungsZeitIso: CRE_ISO,
+      glaeubiger: GLAEUBIGER_SYNTH,
+      bereitsEingezogen: dedupSet,
+      einzugKeysEintragen: true,
+      alleOderNichts: true,
+      positionen: [bauePosition(0), bauePosition(1, { mandat: { ...bauePosition(1).mandat, status: "widerrufen" } })],
+    });
+    expect(aon.ok).toBe(false);
+    expect(aon.code).toBe(SEPA_FEHLERCODES.LAUF_VALIDIERUNG_FEHLGESCHLAGEN);
+    expect(dedupSet.size).toBe(0);
+
+    // (e) Manipulation an PmtInf/CtrlSum und PmtInf/NbOfTxs + MAX_SAFE_INTEGER-Überlauf in Laufvalidierung.
+    const basis = xssLauf.dateien[0];
+    const pmtIdx = basis.xml.indexOf("<PmtInf>");
+    const pmtTeil = basis.xml.slice(pmtIdx);
+    const tamperPmtSum = basis.xml.slice(0, pmtIdx) + pmtTeil.replace(
+      `<CtrlSum>${basis.betragIso}</CtrlSum>`,
+      `<CtrlSum>${((basis.ctrlSumCent + 1) / 100).toFixed(2)}</CtrlSum>`,
+    );
+    expect(sepaPain008LaufValidieren({ modus: "synthetisch", xml: tamperPmtSum }).ok).toBe(false);
+    const tamperPmtNb = basis.xml.slice(0, pmtIdx) + pmtTeil.replace("<NbOfTxs>1</NbOfTxs>", "<NbOfTxs>2</NbOfTxs>");
+    expect(sepaPain008LaufValidieren({ modus: "synthetisch", xml: tamperPmtNb }).ok).toBe(false);
+
+    // Überlauf über MAX_SAFE_INTEGER hinweg über 91 einzelne noch gültige Dateien (je 999.999.999.999,00 EUR).
+    const xmlMaxEinzel = basis.xml
+      .replace(`<CtrlSum>${basis.betragIso}</CtrlSum>`, "<CtrlSum>999999999999.00</CtrlSum>")
+      .replace(`<CtrlSum>${basis.betragIso}</CtrlSum>`, "<CtrlSum>999999999999.00</CtrlSum>")
+      .replace(`<InstdAmt Ccy="EUR">${basis.betragIso}</InstdAmt>`, '<InstdAmt Ccy="EUR">999999999999.00</InstdAmt>');
+    const ueberlaufDateien = Array.from({ length: 91 }, (_, k) => xmlMaxEinzel.replace(
+      `<EndToEndId>${basis.transaktionen[0].endToEndId}</EndToEndId>`,
+      `<EndToEndId>E2E-OVF-${String(k + 1).padStart(3, "0")}</EndToEndId>`,
+    ));
+    const overflowPruef = sepaPain008LaufValidieren({
+      modus: "synthetisch",
+      dateien: ueberlaufDateien,
+      bankLimits: { maxTransaktionenJeDatei: 10, maxBetragCentJeDatei: Number.MAX_SAFE_INTEGER, unbestaetigt: true },
+    });
+    expect(overflowPruef.ok).toBe(false);
+    expect(overflowPruef.gesamtBetragCent).toBeNull();
+    expect(overflowPruef.maengel.some((m) => m === "Gesamtsumme überschreitet den sicheren Wertebereich.")).toBe(true);
+
+    // (f) autoTarget2Verschieben schiebt über gueltigBis oder 36-Monats-Grenze -> MANDAT_NICHT_AKTIV.
+    const ueberGueltigBis = sepaSammelEinzugErstellen({
+      modus: "synthetisch",
+      erstellungsZeitIso: CRE_ISO,
+      glaeubiger: GLAEUBIGER_SYNTH,
+      autoTarget2Verschieben: true,
+      positionen: [bauePosition(0, {
+        faelligkeitsDatum: "2026-12-26",
+        versandDatum: "2026-12-04",
+        mandat: { ...bauePosition(0).mandat, gueltigBis: "2026-12-27" },
+      })],
+    });
+    expect(ueberGueltigBis.ok).toBe(false);
+    expect(ueberGueltigBis.abgelehnt[0].code).toBe(SEPA_FEHLERCODES.MANDAT_NICHT_AKTIV);
+
+    const ueber36Monate = sepaSammelEinzugErstellen({
+      modus: "synthetisch",
+      erstellungsZeitIso: CRE_ISO,
+      glaeubiger: GLAEUBIGER_SYNTH,
+      autoTarget2Verschieben: true,
+      positionen: [bauePosition(0, {
+        faelligkeitsDatum: "2026-12-26", // wird auf 2026-12-28 verschoben
+        versandDatum: "2026-12-04",
+        mandat: {
+          ...bauePosition(0).mandat,
+          unterschriftsDatum: "2023-12-26",
+          aktivierungsDatum: "2023-12-27", // +36 Monate = 2026-12-27 < 2026-12-28
+        },
+      })],
+    });
+    expect(ueber36Monate.ok).toBe(false);
+    expect(ueber36Monate.abgelehnt[0].code).toBe(SEPA_FEHLERCODES.MANDAT_NICHT_AKTIV);
   });
 });
 
