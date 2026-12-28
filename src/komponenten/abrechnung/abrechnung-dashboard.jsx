@@ -346,7 +346,7 @@ export function AbrechnungDashboard({
           <h3 id={`${basisId}-zahlung`} className="c15-abr-titel">
             3. Zahlungseingang (Kontobasis)
           </h3>
-          <Pill size="sm" tone="ok">✓ Geldfluss · Konto &amp; offene Posten</Pill>
+          <Pill size="sm" tone="ok">Geldfluss · Konto &amp; offene Posten</Pill>
         </div>
         <p className="c15-abr-untertitel">
           Nur verbuchte Zahlungsbewegungen — strikt getrennt von Prognose und fakturierten Rechnungen.
