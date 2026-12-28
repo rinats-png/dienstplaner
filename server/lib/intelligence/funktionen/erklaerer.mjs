@@ -204,12 +204,16 @@ export async function erklaeren(o) {
   const kopf = { funktion, quelle: "berechnet", datum: a.datum, zusammenfassung: { verfuegbar: false, text: ERKLAERER_TEXT } };
   const [von, bis] = monat(a.datum);
 
+  let befundPersonId = null;
   const ergebnis = mitTagesdatum(o.heute, () => mitMerkmalen(() => false, () => {
     if (a.art === "befund") {
       if (a.einheit !== undefined && !m.einheiten.some((x) => gleich(x.id, a.einheit))) throw NICHT_DA();
       const befunde = a.einheit === undefined ? pruefen(m, von, bis) : pruefenEinheit(m, a.einheit, von, bis);
       const b = befunde.find((x) => x.id === a.befundId && x.datum === a.datum);
       if (!b) throw NICHT_DA();
+      if (b.personId !== null && b.personId !== undefined && m.personen.some((x) => gleich(x.id, b.personId))) {
+        befundPersonId = String(b.personId);
+      }
       return { ...kopf, befunde: [befundErklaeren(m, b)] };
     }
     const p = m.personen.find((x) => gleich(x.id, a.personId));
@@ -221,6 +225,7 @@ export async function erklaeren(o) {
   if (!dispatcherBereit(o.dispatcher)) return ergebnis;
   const bezug = { datum: a.datum };
   if (a.art === "zelle" && ROH_ID.test(a.personId)) bezug.personId = a.personId;
+  if (a.art === "befund" && befundPersonId && ROH_ID.test(befundPersonId)) bezug.personId = befundPersonId;
   if (a.art === "befund" && a.einheit && ROH_ID.test(a.einheit)) bezug.einheitId = a.einheit;
   const rohBasis = istObj(o.rohMandant) && ((o.rohMandant.id === undefined && m.id === undefined) || gleich(o.rohMandant.id, m.id))
     ? o.rohMandant

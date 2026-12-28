@@ -177,7 +177,7 @@ describe("Wave-25Z Rollover 2027 — Europe/Berlin statt UTC (2026-12-31T23:30:0
         status: "offen",
         positionen: [{ text: "Auto 1", betragEuro: 79 }],
       },
-    }), { store, jetztIso: ROLLOVER_ISO });
+    }), { store, jetztIso: ROLLOVER_ISO, betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
     expect(anl1.status).toBe(201);
     const rg1 = (await anl1.json()).rechnung;
     expect(rg1.datum).toBe("2027-01-01");
@@ -197,7 +197,7 @@ describe("Wave-25Z Rollover 2027 — Europe/Berlin statt UTC (2026-12-31T23:30:0
         status: "offen",
         positionen: [{ text: "Auto Retry", betragEuro: 79 }],
       },
-    }), { store, jetztIso: ROLLOVER_ISO });
+    }), { store, jetztIso: ROLLOVER_ISO, betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
     expect(anl2.status).toBe(201);
     const rg2 = (await anl2.json()).rechnung;
     expect(rg2.rechnungsNummer).toMatch(/^RE-202701-[0-9A-F]{4}$/);
@@ -215,13 +215,13 @@ describe("Wave-25Z Rollover 2027 — Europe/Berlin statt UTC (2026-12-31T23:30:0
         faelligAm: "2026-12-31",
         positionen: [{ text: "Dezember", betragEuro: 100 }],
       },
-    }), { store, jetztIso: ROLLOVER_ISO });
+    }), { store, jetztIso: ROLLOVER_ISO, betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
     expect(anlAlt.status).toBe(201);
     const rgAlt = (await anlAlt.json()).rechnung;
 
     const getRes = await zahlungsstatusBehandeln(httpReq("/api/zahlungsstatus", {
       token: betreiberToken,
-    }), { store, jetztIso: ROLLOVER_ISO });
+    }), { store, jetztIso: ROLLOVER_ISO, betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
     expect(getRes.status).toBe(200);
     const getBody = await getRes.json();
     const gef = getBody.rechnungen.find((r) => r.id === rgAlt.id);
@@ -231,7 +231,7 @@ describe("Wave-25Z Rollover 2027 — Europe/Berlin statt UTC (2026-12-31T23:30:0
       method: "POST",
       token: betreiberToken,
       body: { aktion: "verzug_pruefen" },
-    }), { store, jetztIso: ROLLOVER_ISO });
+    }), { store, jetztIso: ROLLOVER_ISO, betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
     expect(vzRes.status).toBe(200);
     const vzBody = await vzRes.json();
     expect(vzBody.geaendert).toBeGreaterThanOrEqual(1);
@@ -242,7 +242,7 @@ describe("Wave-25Z Rollover 2027 — Europe/Berlin statt UTC (2026-12-31T23:30:0
       method: "POST",
       token: betreiberToken,
       body: { id: rg1.id, grundcode: "AM04" },
-    }), { store, jetztIso: ROLLOVER_ISO });
+    }), { store, jetztIso: ROLLOVER_ISO, betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
     expect(rlRes.status).toBe(200);
     expect((await rlRes.json()).ruecklastschrift.datum).toBe("2027-01-01");
   });
@@ -369,7 +369,7 @@ describe("Wave-25Z Rollover 2027 — Europe/Berlin statt UTC (2026-12-31T23:30:0
         mandantId: "m-roll",
         posten: [{ text: "Grundtarif", art: "grundtarif", betragEuro: 79 }],
       },
-    }), { store, jetztIso: ROLLOVER_ISO });
+    }), { store, jetztIso: ROLLOVER_ISO, betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
     expect(vorschauRes.status).toBe(200);
     expect((await vorschauRes.json()).abrechnungsMonat).toBe("2027-01");
   });

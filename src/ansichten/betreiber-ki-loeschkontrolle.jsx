@@ -9,6 +9,7 @@
 import { useState, useEffect, useCallback } from "react";
 import * as SP from "../speicher.js";
 import { betreiberZugangPruefen } from "../lib/betreiber-zugang.js";
+import { CODEFELD } from "../lib/eingabefelder.js";
 import { H1, Btn, Card, CardHead, Leer, Pill, Field, Inp, Feldfehler } from "../ui/bausteine.jsx";
 import { KiGeminiStatusKarte } from "../komponenten/ki-gemini-status-karte.jsx";
 import "../crystal15/betreiber-ki-loeschkontrolle.css";
@@ -98,6 +99,12 @@ function fehlerText(e, fallback) {
   if (e && e.zweifaktor === "neu-anmelden") {
     return "Für diesen Betreiber-Bereich ist ein zweiter Faktor (2FA) Pflicht. Bitte neu anmelden.";
   }
+  if (e && e.zweifaktor === "einrichten") {
+    return (e && e.message) || "Bitte zuerst einen zweiten Faktor (2FA) einrichten.";
+  }
+  if (e && (e.zweifaktor === "erforderlich" || e.zweifaktor === "falsch")) {
+    return (e && e.message) || "Bitte einen aktuellen 6-stelligen Code aus der Authenticator-App eingeben.";
+  }
   return (e && e.message) || fallback;
 }
 
@@ -108,6 +115,8 @@ export function BetreiberKiLoeschkontrolleAnsicht({
   fehler = null,
   statusText = null,
   laeuft = false,
+  zweifaktorCode = "",
+  zweifaktorFehler = null,
   dialogSperre = null,
   nachweisRefEingabe = "",
   bestaetigt = false,
@@ -115,6 +124,7 @@ export function BetreiberKiLoeschkontrolleAnsicht({
   pruefRefEingabe = "",
   onNeuLaden = () => {},
   onFilter = () => {},
+  onZweifaktorCodeAendern = () => {},
   onAnfrageDokumentieren = () => {},
   onPruefDialogOeffnen = () => {},
   onPruefDialogAbbrechen = () => {},
@@ -196,6 +206,26 @@ export function BetreiberKiLoeschkontrolleAnsicht({
 
       {fehler && <div role="alert" className="c15-kilk-fehler">{fehler}</div>}
       {statusText && <div role="status" aria-live="polite" className="c15-kilk-status">{statusText}</div>}
+
+      <Card>
+        <CardHead>Bestätigungscode für Schreibaktionen (2FA)</CardHead>
+        <div className="c15-kilk-dialog">
+          <Field
+            label="Frischer Code aus der Authenticator-App"
+            hint="Erforderlich für Löschanfrage, Nachweisprüfung und Wiederfreigabe. Der Code wird nach dem Absenden sofort verworfen."
+            fehler={zweifaktorFehler}
+          >
+            <Inp
+              {...CODEFELD}
+              aria-label="Zweiter Faktor für KI-Löschkontrolle"
+              value={zweifaktorCode}
+              maxLength={16}
+              placeholder="6-stelliger Code"
+              onChange={(e) => onZweifaktorCodeAendern(e.target.value)}
+            />
+          </Field>
+        </div>
+      </Card>
 
       {sperren.filter((s) => s && s.klarnamenPausiert).length > 0 && (
         <Card>
@@ -375,11 +405,34 @@ export function BetreiberKiLoeschkontrolle({
   const [fehler, setFehler] = useState(null);
   const [statusText, setStatusText] = useState(null);
   const [laeuft, setLaeuft] = useState(vorgabeDaten === undefined);
+  const [zweifaktorCode, setZweifaktorCode] = useState("");
+  const [zweifaktorFehler, setZweifaktorFehler] = useState(null);
   const [dialogSperre, setDialogSperre] = useState(null);
   const [nachweisRefEingabe, setNachweisRefEingabe] = useState("");
   const [bestaetigt, setBestaetigt] = useState(false);
   const [pruefVorgangId, setPruefVorgangId] = useState(null);
   const [pruefRefEingabe, setPruefRefEingabe] = useState("");
+
+  const zweifaktorCodePruefen = () => {
+    const code = zweifaktorCode.trim();
+    if (!code) {
+      const text = "Bitte einen aktuellen 6-stelligen Code aus der Authenticator-App eingeben.";
+      setZweifaktorFehler(text);
+      setFehler(text);
+      setStatusText(null);
+      return null;
+    }
+    setZweifaktorFehler(null);
+    return code;
+  };
+
+  const fehlerAnzeigen = (e, fallback) => {
+    const text = fehlerText(e, fallback);
+    if (e && (e.zweifaktor === "erforderlich" || e.zweifaktor === "falsch")) {
+      setZweifaktorFehler(text);
+    }
+    setFehler(text);
+  };
 
   const laden = useCallback(async (f = filter) => {
     if (!zugang.ok) return;
@@ -412,17 +465,24 @@ export function BetreiberKiLoeschkontrolle({
   }
 
   const handleAnfrage = async (v) => {
+    const zweifaktor = zweifaktorCodePruefen();
+    if (!zweifaktor) return;
     setLaeuft(true); setFehler(null); setStatusText(null);
     try {
-      await sendeAnfrage({ vorgangId: v.id, erwarteteNr: v.nr, notizCode: "anfrage_gesendet" });
+      await sendeAnfrage({ vorgangId: v.id, erwarteteNr: v.nr, notizCode: "anfrage_gesendet", zweifaktor });
       setStatusText("Löschanfrage dokumentiert. Hinweis: Dies gilt NICHT als Löschbestätigung.");
       await laden(filter);
     } catch (e) {
-      setFehler(fehlerText(e, "Löschanfrage konnte nicht dokumentiert werden."));
-    } finally { setLaeuft(false); }
+      fehlerAnzeigen(e, "Löschanfrage konnte nicht dokumentiert werden.");
+    } finally {
+      setZweifaktorCode("");
+      setLaeuft(false);
+    }
   };
 
   const handleNachweis = async (v, ergebnis) => {
+    const zweifaktor = zweifaktorCodePruefen();
+    if (!zweifaktor) return;
     setLaeuft(true); setFehler(null); setStatusText(null);
     try {
       await sendeNachweis({
@@ -430,17 +490,23 @@ export function BetreiberKiLoeschkontrolle({
         erwarteteNr: v.nr,
         ergebnis,
         nachweisRef: pruefRefEingabe.trim() || undefined,
+        zweifaktor,
       });
       setPruefVorgangId(null);
       setPruefRefEingabe("");
       setStatusText(ergebnis === "geprueft_ok" ? "Nachweis als geprüft OK gespeichert." : "Nachweis abgelehnt.");
       await laden(filter);
     } catch (e) {
-      setFehler(fehlerText(e, "Nachweis konnte nicht gespeichert werden."));
-    } finally { setLaeuft(false); }
+      fehlerAnzeigen(e, "Nachweis konnte nicht gespeichert werden.");
+    } finally {
+      setZweifaktorCode("");
+      setLaeuft(false);
+    }
   };
 
   const handleWiederfreigabe = async (s) => {
+    const zweifaktor = zweifaktorCodePruefen();
+    if (!zweifaktor) return;
     setLaeuft(true); setFehler(null); setStatusText(null);
     try {
       await sendeWiederfreigabe({
@@ -448,6 +514,7 @@ export function BetreiberKiLoeschkontrolle({
         erwarteteNr: s.nr,
         nachweisRef: nachweisRefEingabe.trim(),
         bestaetigt: true,
+        zweifaktor,
       });
       setDialogSperre(null);
       setNachweisRefEingabe("");
@@ -455,8 +522,11 @@ export function BetreiberKiLoeschkontrolle({
       setStatusText("Wiederfreigabe erteilt.");
       await laden(filter);
     } catch (e) {
-      setFehler(fehlerText(e, "Wiederfreigabe wurde verweigert."));
-    } finally { setLaeuft(false); }
+      fehlerAnzeigen(e, "Wiederfreigabe wurde verweigert.");
+    } finally {
+      setZweifaktorCode("");
+      setLaeuft(false);
+    }
   };
 
   const handleExport = async (format) => {
@@ -476,6 +546,8 @@ export function BetreiberKiLoeschkontrolle({
       fehler={fehler}
       statusText={statusText}
       laeuft={laeuft}
+      zweifaktorCode={zweifaktorCode}
+      zweifaktorFehler={zweifaktorFehler}
       dialogSperre={dialogSperre}
       nachweisRefEingabe={nachweisRefEingabe}
       bestaetigt={bestaetigt}
@@ -483,6 +555,10 @@ export function BetreiberKiLoeschkontrolle({
       pruefRefEingabe={pruefRefEingabe}
       onNeuLaden={() => laden(filter)}
       onFilter={(f) => setFilter(f)}
+      onZweifaktorCodeAendern={(wert) => {
+        setZweifaktorCode(wert);
+        if (zweifaktorFehler) setZweifaktorFehler(null);
+      }}
       onAnfrageDokumentieren={handleAnfrage}
       onPruefDialogOeffnen={(v) => { setPruefVorgangId(v.id); setPruefRefEingabe(v.nachweisRef || ""); }}
       onPruefDialogAbbrechen={() => { setPruefVorgangId(null); setPruefRefEingabe(""); }}

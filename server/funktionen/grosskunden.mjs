@@ -45,8 +45,11 @@ import {
    Demo, Sicherung, Intelligence-Zugang oder Platzhalter; zweiter Faktor wird
    wie in anderen Betreiberfunktionen durchgesetzt).
 
-   Schwellenwerte (streng größer als):
-     > 500 aktive Mitarbeitende   ODER   > 4 Standorte
+   Schwellenwerte (streng größer als; maßgeblich ist `mandantGrenzpruefung` je Preisversion):
+     - Ab Preisversion 2027 / BE-02: > 500 aktive Mitarbeitende (Bestandsschutz Corporate bis 550)
+       ODER > 15 gezählte Planer (Standorte-Schwelle entfällt).
+     - Altverträge (≤ 2026-12-19): > 500 aktive Mitarbeitende ODER > 4 Standorte
+       ODER > 15 gezählte Planer.
 
    Preiskalkulation nutzt ausschließlich server/lib/preise.mjs als gemeinsame
    Basisquelle (inkl. Doppelberechnungsschutz klinik -> pflege). Individuelle
@@ -1800,12 +1803,24 @@ export async function grosskundenBehandeln(req, deps = {}) {
       const offeneWiedervorlagen = sichtbareWiedervorlagen.filter((w) => !w.erledigt).length;
       const ueberfaelligeWiedervorlagen = sichtbareWiedervorlagen.filter((w) => !w.erledigt && Boolean(w.faelligAm) && w.faelligAm < heute).length;
 
+      const aktVersion = preisversion(AKTUELLE_PREISVERSION);
+      const aktIndividuell = aktVersion && aktVersion.individuellAb ? aktVersion.individuellAb : {};
       return antwort({
         heute,
         preisversion: AKTUELLE_PREISVERSION,
         buchungAktiv: false,
         schwellen: istVersionAb2027(AKTUELLE_PREISVERSION)
-          ? { ma: GROSSKUNDE_MA_SCHWELLE, standorte: null, planer: null }
+          ? {
+            ma: typeof aktIndividuell.aktiveMitarbeiter === "number"
+              ? aktIndividuell.aktiveMitarbeiter - 1
+              : GROSSKUNDE_MA_SCHWELLE,
+            standorte: typeof aktIndividuell.standorte === "number"
+              ? aktIndividuell.standorte - 1
+              : null,
+            planer: typeof aktIndividuell.planer === "number"
+              ? aktIndividuell.planer - 1
+              : null,
+          }
           : { ma: GROSSKUNDE_MA_SCHWELLE, standorte: GROSSKUNDE_STANDORT_SCHWELLE, planer: GROSSKUNDE_PLANER_SCHWELLE },
         ...(istVersionAb2027(AKTUELLE_PREISVERSION)
           ? { altSchwellen: { ma: GROSSKUNDE_MA_SCHWELLE, standorte: GROSSKUNDE_STANDORT_SCHWELLE, planer: GROSSKUNDE_PLANER_SCHWELLE } }

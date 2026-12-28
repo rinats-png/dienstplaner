@@ -54,7 +54,7 @@ export function PebemHinweis({ m, einheit, fassung, heute }) {
   }
   if (!erg || typeof erg !== "object") return null;
   const statusText = PEBEM_STATUS_TEXT[erg.pruefstatus] || PEBEM_STATUS_TEXT.vorlaeufig;
-  const warnungen = (erg.warnungen || []).filter((t) => !(erg.zustand === "nicht_anwendbar" && t === erg.grund));
+  const warnungen = (erg.warnungen || []).filter((t) => !(erg.zustand === "nicht_anwendbar" && (t === erg.grund || /\(null\)/.test(t))));
   const k = erg.kennzahlen;
   return h("section", {
     className: "karte-still",

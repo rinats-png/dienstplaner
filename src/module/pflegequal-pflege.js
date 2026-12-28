@@ -16,6 +16,8 @@
    ========================================================================== */
 import { createElement as h } from "react";
 import { pruefePflegeNiveaus, pflegequalBefunde, PFLEGE_GRUPPEN, PFLEGE_VERSORGUNG, PFLEGE_GRENZEN } from "../../server/lib/modul-pflegequal.mjs";
+import { BRANCHENMODULE, modulAktiv } from "../../server/lib/branchenmodule.mjs";
+import { PEBEM_STANDARD_VERSIONEN } from "../../server/lib/modul-pebem.mjs";
 import { pruefeRegel } from "../../server/lib/regelbaukasten.mjs";
 import { PflegeVerteilung } from "./pflegequal.jsx";
 import { PebemHinweis } from "./pebem-hinweis.js";
@@ -84,9 +86,16 @@ export function PflegeQualErgaenzung({ k, register }) {
     ? pflegequalBefunde(k.m, { id: k.dienstId || "dienst", name: daName }, k.datum || k.heute || "",
       personen[0], personen, { auswerten: pruefeRegel, qualGueltig: k.qualGueltig, heute: k.heute || k.datum || "" })
     : [];
+  const hatEigenesPebem = !!(k && k.m && Object.prototype.hasOwnProperty.call(k.m, "pebem") && k.m.pebem !== undefined && k.m.pebem !== null);
+  const pebemAktiv = !!einheit && !!k && !!k.m && (hatEigenesPebem || modulAktiv(k.m, "pflegequal", BRANCHENMODULE));
   return h("div", { style: { display: "grid", gap: 10 } },
     h(PflegeVerteilung, { m: k.m, personenImDienst: personen, qualGueltig: k.qualGueltig, heute: k.heute }),
-    einheit && k && k.m && k.m.pebem ? h(PebemHinweis, { m: k.m, einheit, heute: k.heute || k.datum || undefined }) : null,
+    pebemAktiv ? h(PebemHinweis, {
+      m: k.m,
+      einheit,
+      fassung: hatEigenesPebem ? undefined : PEBEM_STANDARD_VERSIONEN[0],
+      heute: k.heute || k.datum || undefined,
+    }) : null,
     befunde.map((b, i) => h("p", { key: `${b.regelId || "pq"}-${i}`, role: "note", style: { margin: 0 } }, `Hinweis: ${b.text}`)),
     h(PflegeNiveausPflege, { m: k.m, schreibe: pflegeNiveausSchreibeVon(k, register) }),
     h(ModulParameterPflege, { k, modul: "pflegequal" }));

@@ -659,7 +659,7 @@ describe("SURGE W04 — Payment / Invoice / SEPA / Laufzeit Hardening (IDs 65/66
         mandanten: [{ id: "m-w04", name: "W04 Betrieb", einheiten: [], personen: [], dienstarten: [], plaene: {}, abwesenheiten: [], nachrichten: [], notrufe: [], anfragen: [] }],
       }, { durch: "W04-Test" });
       betreiberToken = (await sitzungAnlegen({
-        bestand: "w04-raum", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+        bestand: "w04-raum", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null, zweifaktor: true,
       })).token;
     });
 
@@ -795,6 +795,7 @@ describe("SURGE W04 — Payment / Invoice / SEPA / Laufzeit Hardening (IDs 65/66
         body: JSON.stringify(body),
       });
 
+      const faktorOk = async () => ({ aktiv: true });
       const anlage = await zahlungsstatusBehandeln(baueHttpReq({
         aktion: "anlegen",
         mandantId: "m-w04",
@@ -803,7 +804,7 @@ describe("SURGE W04 — Payment / Invoice / SEPA / Laufzeit Hardening (IDs 65/66
         datum: "2027-01-10",
         faelligAm: "2027-01-24",
         positionen: [{ text: "Basis", betragEuro: 89 }],
-      }), { store, jetztIso: "2027-01-10T10:00:00.000Z" });
+      }), { store, jetztIso: "2027-01-10T10:00:00.000Z", betreiberFaktorFrischFn: faktorOk });
       expect(anlage.status).toBe(201);
       const { rechnung } = await anlage.json();
 
@@ -812,14 +813,14 @@ describe("SURGE W04 — Payment / Invoice / SEPA / Laufzeit Hardening (IDs 65/66
         aktion: "kulanz",
         id: rechnung.id,
         kulanzVerlaengertBis: "2027-01-09",
-      }), { store, jetztIso: "2027-01-25T10:00:00.000Z" });
+      }), { store, jetztIso: "2027-01-25T10:00:00.000Z", betreiberFaktorFrischFn: faktorOk });
       expect(vorDatum.status).toBe(422);
 
       const falschTyp = await zahlungsstatusBehandeln(baueHttpReq({
         aktion: "kulanz",
         id: rechnung.id,
         kulanzVerlaengertBis: 20270201,
-      }), { store, jetztIso: "2027-01-25T10:00:00.000Z" });
+      }), { store, jetztIso: "2027-01-25T10:00:00.000Z", betreiberFaktorFrischFn: faktorOk });
       expect(falschTyp.status).toBe(422);
     });
   });

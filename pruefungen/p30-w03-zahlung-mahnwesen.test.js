@@ -523,8 +523,9 @@ describe("P30-W03 — UB-04.2 Mahnwesen Tag 0/3/7/14/28 & Randfälle (Nr. 63 / B
     vi.setSystemTime(Date.parse("2027-01-29T12:00:00.000Z"));
     try {
       const store = memStore();
+      const faktorOk = async () => ({ aktiv: true });
       const bTok = (await sitzungAnlegen({
-        bestand: "p30-w03-raum", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+        bestand: "p30-w03-raum", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null, zweifaktor: true,
       }, 7 * 24 * 3600 * 1000)).token;
 
       // 1. Reale positive Rechnung
@@ -541,7 +542,7 @@ describe("P30-W03 — UB-04.2 Mahnwesen Tag 0/3/7/14/28 & Randfälle (Nr. 63 / B
           datum: "2027-01-01",
           positionen: [{ text: "Business", betragEuro: 100 }],
         },
-      }), { store, jetztIso: "2027-01-01T10:00:00.000Z" });
+      }), { store, jetztIso: "2027-01-01T10:00:00.000Z", betreiberFaktorFrischFn: faktorOk });
       expect(rPos.status).toBe(201);
 
       // 2. Reale 0-EUR-Rechnung (z. B. 100 % Rabatt)
@@ -559,14 +560,14 @@ describe("P30-W03 — UB-04.2 Mahnwesen Tag 0/3/7/14/28 & Randfälle (Nr. 63 / B
           rabattBetragEuro: 100,
           positionen: [{ text: "Pilot", betragEuro: 100 }],
         },
-      }), { store, jetztIso: "2027-01-01T10:00:00.000Z" });
+      }), { store, jetztIso: "2027-01-01T10:00:00.000Z", betreiberFaktorFrischFn: faktorOk });
       expect(rNull.status).toBe(201);
 
       const p1 = await (await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
         method: "POST",
         token: bTok,
         body: { aktion: "verzug_pruefen" },
-      }), { store, jetztIso: "2027-01-29T12:00:00.000Z" })).json();
+      }), { store, jetztIso: "2027-01-29T12:00:00.000Z", betreiberFaktorFrischFn: faktorOk })).json();
       expect(p1.ok).toBe(true);
       expect(p1.geaendert).toBe(1);
       expect(p1.gesperrteMandanten).toEqual(["m-p30"]);
@@ -576,7 +577,7 @@ describe("P30-W03 — UB-04.2 Mahnwesen Tag 0/3/7/14/28 & Randfälle (Nr. 63 / B
         method: "POST",
         token: bTok,
         body: { aktion: "verzug_pruefen" },
-      }), { store, jetztIso: "2027-01-29T12:00:00.000Z" })).json();
+      }), { store, jetztIso: "2027-01-29T12:00:00.000Z", betreiberFaktorFrischFn: faktorOk })).json();
       expect(p2.geaendert).toBe(0);
 
       const depot = await zahlungLesen(store);

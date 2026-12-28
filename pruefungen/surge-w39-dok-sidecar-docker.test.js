@@ -45,6 +45,7 @@ import {
   erzeugeAltplanUploadHandler,
 } from "../server/funktionen/altplan-upload.mjs";
 import { erzeugeSidecarAdapterHook } from "../server/lib/intelligence/lokal-dokument/pipeline.mjs";
+import { crc32 } from "../server/lib/intelligence/upload/metadaten.mjs";
 import { dokSidecarPruefungAusfuehren } from "../werkzeug/dok-sidecar-pruefung.mjs";
 import { vorlageUnlesbar } from "../werkzeug/release-pruefung.mjs";
 
@@ -88,14 +89,29 @@ const PFADE = Object.freeze({
 const SAUBER_PDF = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF\n", "latin1");
 const AKTIV_PDF = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog/OpenAction<</S/JavaScript/JS(x)>>>>endobj\n%%EOF\n", "latin1");
 const AKTIV_HEX_PDF = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog/OpenAction<</S/J#61vaScript>>>>endobj\n%%EOF\n", "latin1");
-const SAUBER_PNG = Buffer.concat([
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  Buffer.from("synthetisch-png-nutzlast", "latin1"),
+const bauePngChunk = (typ, daten) => {
+  const payload = Buffer.concat([Buffer.from(typ, "ascii"), daten]);
+  const c = Buffer.alloc(4); c.writeUInt32BE(crc32(payload), 0);
+  const len = Buffer.alloc(4); len.writeUInt32BE(daten.length, 0);
+  return Buffer.concat([len, payload, c]);
+};
+const baueGueltigesPng = () => {
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(1, 0); ihdr.writeUInt32BE(1, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const idat = Buffer.from([0x78, 0x9c, 0x63, 0x60, 0x60, 0x60, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01]);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), bauePngChunk("IHDR", ihdr), bauePngChunk("IDAT", idat), bauePngChunk("IEND", Buffer.alloc(0))]);
+};
+const jpegSeg = (m, p) => Buffer.concat([Buffer.from([0xff, m, ((p.length + 2) >>> 8) & 0xff, (p.length + 2) & 0xff]), p]);
+const baueGueltigesJpeg = () => Buffer.concat([
+  Buffer.from([0xff, 0xd8]),
+  jpegSeg(0xe0, Buffer.concat([Buffer.from("JFIF\0", "ascii"), Buffer.from([1, 1, 0, 0, 1, 0, 1, 0, 0])])),
+  jpegSeg(0xdb, Buffer.concat([Buffer.from([0x00]), Buffer.alloc(64, 1)])),
+  jpegSeg(0xc4, Buffer.from([0x00, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x05])),
+  jpegSeg(0xc0, Buffer.from([8, 0, 1, 0, 1, 1, 1, 0x11, 0])),
+  jpegSeg(0xda, Buffer.from([1, 1, 0, 0, 63, 0])),
+  Buffer.from([0x00, 0xff, 0xd9]),
 ]);
-const SAUBER_JPEG = Buffer.concat([
-  Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
-  Buffer.from("synthetisch-jpg-nutzlast", "latin1"),
-]);
+const SAUBER_PNG = baueGueltigesPng();
+const SAUBER_JPEG = baueGueltigesJpeg();
 
 const TSV_KOPF = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext";
 const baueTsvZeile = (wort, left = 40, top = 80, conf = 94) =>

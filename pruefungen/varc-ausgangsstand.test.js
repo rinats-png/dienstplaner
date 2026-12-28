@@ -112,6 +112,7 @@ const KETTE = Object.freeze({
   altZu: "K", antwort: "R", entscheidetKorrekturen: "L", entscheidetL: "L", entscheidetSE: "L", finde: "L", gestaltVorab: "K",
   groesseMerken: "R", kiSteuerungNurEntfernt: "K", listeNurEntfernt: "K", pilotNrGeaendert: "K", pilotNummernGlobalPruefen: "A", sicherungenAusduennen: "A", sichtbarIn: "M",
   sitzungEntscheidetAlt: "L", tarifAntwortAus: "R", tarifZugriffListePruefen: "K",
+  arrayFeldTarifModus: "K", personenListenTarifModus: "K", schichtmodellFassungenTarifModus: "K", selbstplanungNurEntfernt: "K",
 });
 
 /** Die Kette von daten.mjs: vom Eintritt in die Raumsperre des Schreibwegs bis zu ihrem Ergebnis. */

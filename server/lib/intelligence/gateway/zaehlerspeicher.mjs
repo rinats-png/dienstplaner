@@ -59,8 +59,9 @@ function rollupGueltig(r) {
   const g = r.gesamt;
   if (!nurSchluessel(g, ["tag", "cr", "kTag"]) || !(g.tag === "" || MUSTER_TAG.test(g.tag)) || !ganzCR(g.cr)
     || (g.kTag !== undefined && !ganzK(g.kTag))) return false;
-  return Object.entries(r.betriebe).every(([k, b]) => MUSTER_B.test(k) && nurSchluessel(b, ["monat", "tag", "crMonat", "crTag", "kMonat"])
-    && datumOk(b) && ganzCR(b.crMonat) && ganzCR(b.crTag) && ganzK(b.kMonat));
+  return Object.entries(r.betriebe).every(([k, b]) => MUSTER_B.test(k) && nurSchluessel(b, ["monat", "tag", "crMonat", "crTag", "kMonat", "aufrufe"])
+    && datumOk(b) && ganzCR(b.crMonat) && ganzCR(b.crTag) && ganzK(b.kMonat)
+    && (b.aufrufe === undefined || (Number.isInteger(b.aufrufe) && b.aufrufe >= 0 && b.aufrufe <= GRENZE_CR)));
 }
 /** Altformat v1 (IE), nur lesen. */
 function rollupV1Gueltig(r) {
@@ -137,11 +138,15 @@ export function erzeugeZaehlerSpeicher(o) {
         if (roh === null || roh === undefined) continue;
         const e = lesbar(roh);
         if (!e) { ungueltig.push(key); continue; }
-        const b = roll.betriebe[e.b] || (roll.betriebe[e.b] = { monat: e.monat, tag: e.tag, crMonat: 0, crTag: 0, kMonat: 0 });
+        const b = roll.betriebe[e.b] || (roll.betriebe[e.b] = { monat: e.monat, tag: e.tag, crMonat: 0, crTag: 0, kMonat: 0, aufrufe: 0 });
         /* Z7: Summen sind NICHT gekappt (kommutativ, unabhängig von der Reihenfolge); gekappt wird erst beim Laden. */
-        if (e.monat > b.monat) { b.monat = e.monat; b.crMonat = 0; b.kMonat = 0; }
+        if (e.monat > b.monat) { b.monat = e.monat; b.crMonat = 0; b.kMonat = 0; b.aufrufe = 0; }
         if (e.tag > b.tag) { b.tag = e.tag; b.crTag = 0; }
-        if (e.monat === b.monat) { b.crMonat += e.cr; b.kMonat += e.k; }
+        if (e.monat === b.monat) {
+          b.crMonat += e.cr;
+          b.kMonat += e.k;
+          if (e.cr > 0 && (e.n === undefined || e.n === 1)) b.aufrufe = (b.aufrufe ?? 0) + 1;
+        }
         if (e.tag === b.tag) b.crTag += e.cr;
         if (e.tag > roll.gesamt.tag) roll.gesamt = { tag: e.tag, cr: 0, kTag: 0 };
         if (e.tag === roll.gesamt.tag) { roll.gesamt.cr += e.cr; roll.gesamt.kTag += e.k; }

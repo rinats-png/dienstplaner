@@ -1,6 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
-import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
@@ -161,7 +161,7 @@ async function regelZusammenfassungHolen(dispatcher, funktion, sitzung, sperrlis
 async function nachPruefungRegel(s, funktion, req) {
   const nachTor = await sitzungsRaumTor(store(), s);
   if (nachTor) return nachTor;
-  const nachGelesen = await bestandLesen(store(), s.bestand);
+  const nachGelesen = await bestandLesenStreng(store(), s.bestand);
   const nachBestand = nachGelesen && nachGelesen.bestand;
   const nachRolle = wirksameRolle(s, nachBestand);
   if (rollenSitzungOhneFaktor(s, nachRolle)) {
@@ -197,7 +197,7 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
     if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || FREMD(s)) return antwort({ fehler: "Keine Berechtigung." }, 403);
     if (typeof s.person !== "string" && typeof s.person !== "number") return antwort({ fehler: "Keine Berechtigung." }, 403);
 
-    const gelesen = await bestandLesen(store(), s.bestand);
+    const gelesen = await bestandLesenStreng(store(), s.bestand);
     const bestand = gelesen && gelesen.bestand;
     const rolleWirksam = wirksameRolle(s, bestand);
     if (rollenSitzungOhneFaktor(s, rolleWirksam)) {

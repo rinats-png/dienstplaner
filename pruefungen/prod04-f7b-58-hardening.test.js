@@ -58,6 +58,7 @@ import {
 } from "../server/lib/intelligence/lokal-dokument/pipeline.mjs";
 import { leseZipArchivBegrenzt } from "../server/lib/intelligence/lokal-dokument/strukturpruefung.mjs";
 import { erzeugeSpeicherAttrappe } from "../server/lib/intelligence/quarantaene/speicher.mjs";
+import { crc32 } from "../server/lib/intelligence/upload/metadaten.mjs";
 import { erzeugeEicarTestPuffer } from "../werkzeug/dok-sidecar-pruefung.mjs";
 import {
   AltplanUploadPanel,
@@ -72,6 +73,17 @@ const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const JPEG_SIG = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
 const pdf = (extra = "") => Buffer.from(`%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n${extra}\n%%EOF\n`, "latin1");
 const png = (extra = "harmlos-png-bytes") => Buffer.concat([PNG_SIG, Buffer.from(extra, "latin1")]);
+const bauePngChunk = (typ, daten) => {
+  const payload = Buffer.concat([Buffer.from(typ, "ascii"), daten]);
+  const c = Buffer.alloc(4); c.writeUInt32BE(crc32(payload), 0);
+  const len = Buffer.alloc(4); len.writeUInt32BE(daten.length, 0);
+  return Buffer.concat([len, payload, c]);
+};
+const gueltigesPng = () => {
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(1, 0); ihdr.writeUInt32BE(1, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const idat = Buffer.from([0x78, 0x9c, 0x63, 0x60, 0x60, 0x60, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01]);
+  return Buffer.concat([PNG_SIG, bauePngChunk("IHDR", ihdr), bauePngChunk("IDAT", idat), bauePngChunk("IEND", Buffer.alloc(0))]);
+};
 const jpeg = (extra = "harmlos-jpg-bytes") => Buffer.concat([JPEG_SIG, Buffer.from(extra, "latin1")]);
 
 const BASIS_CT = '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>';
@@ -609,7 +621,7 @@ describe("PROD-04 (3): OCR-Sidecar Runtime-Verdrahtung, Schwärzung & Offline-/T
       methode: "POST",
       token: T.lt,
       contentType: "image/png",
-      body: png(),
+      body: gueltigesPng(),
       headers: { "x-altplan-monat": "2027-01" },
     });
     expect(pngRes.http, pngRes.text).toBe(201);
@@ -671,7 +683,7 @@ describe("PROD-04 (3): OCR-Sidecar Runtime-Verdrahtung, Schwärzung & Offline-/T
       methode: "POST",
       token: T.lt,
       contentType: "image/png",
-      body: png(),
+      body: gueltigesPng(),
     });
     expect(res.http).toBe(201);
     expect(res.daten).toMatchObject({

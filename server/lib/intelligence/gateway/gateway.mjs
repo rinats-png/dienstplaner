@@ -210,9 +210,17 @@ export function erzeugeGateway(o) {
   }
   /* B9: Kostenhöchstwert je Stufe (ganze Mikroeuro ≥ 0, Pflicht) — der Kostenrechner (aus dem Anbieterkatalog, außerhalb des Gateways) liefert
      ihn mit konservativen Preisen; ein unlesbarer Wert sperrt die Stufe (fail closed). */
-  const kostenMax = (stufe) => {
+  const kostenMax = (stufe, fLimit = null) => {
+    const grenzen = fLimit
+      ? {
+        maxEingabeTokens: fLimit.maxEingabeTokens,
+        maxAusgabeTokens: Number.isSafeInteger(ausgabeTokenMax) && ausgabeTokenMax > 0
+          ? Math.min(ausgabeTokenMax, fLimit.maxAusgabeTokens)
+          : fLimit.maxAusgabeTokens,
+      }
+      : undefined;
     let v;
-    try { v = o.kostenMaxJeStufe(stufe); } catch { v = NaN; }
+    try { v = grenzen ? o.kostenMaxJeStufe(stufe, grenzen) : o.kostenMaxJeStufe(stufe); } catch { v = NaN; }
     return Number.isInteger(v) && v >= 0 ? v : null;
   };
   const alarmieren = (sitzungBetriebKey) => {
@@ -380,7 +388,7 @@ export function erzeugeGateway(o) {
     const effektiveAusgabeTokenMax = Number.isSafeInteger(ausgabeTokenMax) && ausgabeTokenMax > 0
       ? Math.min(ausgabeTokenMax, fLimit.maxAusgabeTokens)
       : fLimit.maxAusgabeTokens;
-    const kStart = kostenMax(kette[0]);
+    const kStart = kostenMax(kette[0], fLimit);
     if (kStart === null) { abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "kosten"); throw new GatewayFehler("KI_KONTINGENT", "Kosten nicht bestimmbar."); }
     let momentaufnahme;
     const lade = async (raum) => { if (momentaufnahme === undefined) momentaufnahme = await o.ladeBestand(raum); return momentaufnahme; };
@@ -508,7 +516,7 @@ export function erzeugeGateway(o) {
            scheitert die Dauerhaftigkeit, nimmt abschliessen den ungedeckten Teil zurück (L-29). */
         const nachbuchen = async () => {
           if (aufrufeGesamt > 0) {
-            const kS = kostenMax(stufe);
+            const kS = kostenMax(stufe, fLimit);
             const an = kS === null ? { ok: false, code: "KI_KONTINGENT" }
               : limits.anheben(beleg, { credits: Math.max(beleg.credits, creditsFuerStufe(stufe)), kostenMaxMikroEuro: beleg.kostenMax + kS });
             if (!an.ok || !(await limits.dauerhaft(beleg, zeiten.zaehlerMs))) {
@@ -695,7 +703,7 @@ export function erzeugeGateway(o) {
    * nötig ist. Prüft Schalter, Rolle und Freigabe der Funktion wie die Ausführung; bucht nichts, ruft nichts auf.
    */
   async function vorab(sitzung, { funktion } = /** @type {any} */ ({})) {
-    const { kette } = vorpruefen(sitzung, { funktion, eingabe: {} }, { ohneEingabe: true });
+    const { kette, fLimit } = vorpruefen(sitzung, { funktion, eingabe: {} }, { ohneEingabe: true });
     let bestand;
     try {
       bestand = await o.ladeBestand(sitzung.bestand);
@@ -710,7 +718,7 @@ export function erzeugeGateway(o) {
     }
     const credits = creditsFuerStufe(kette[0]);
     const betriebKey = `${sitzung.bestand}|${idx}`;
-    const kStart = kostenMax(kette[0]);
+    const kStart = kostenMax(kette[0], fLimit);
     return Object.freeze({ ...limits.vorab(betriebKey, credits, kStart ?? 0), creditsHoechstens: creditsFuerStufe(kette[kette.length - 1]) });
   }
 

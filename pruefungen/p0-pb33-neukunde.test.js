@@ -524,7 +524,7 @@ describe("P0-PB33 — Preisverwaltung HTTP (wachstumsschutz, uebersicht, auswirk
       faktorPruefFn: faktorOk,
     });
 
-    // P2 #4: Teilweiser Commit bei Fehler in store.setJSON(wsKey, neu) -> explizites 500 TEILWEISE_GESPEICHERT
+    // Atomarer Dual-Write: Fehler in store.setJSON(wsKey, neu) -> 503 ohne Teilcommit von istNeukunde
     const wsKeyZiel = `preisverwaltung:wachstumsschutz:${RAUM}:m-neu-501`;
     const teilStore = {
       get: (...args) => store.get(...args),
@@ -548,14 +548,39 @@ describe("P0-PB33 — Preisverwaltung HTTP (wachstumsschutz, uebersicht, auswirk
       },
       deps: { store: teilStore, betreiberFaktorFrischFn: faktorOk },
     });
-    expect(teilRes.status, teilRes.text).toBe(500);
+    expect(teilRes.status, teilRes.text).toBe(503);
     expect(teilRes.json).toMatchObject({
-      code: "TEILWEISE_GESPEICHERT",
-      istNeukundePersistiert: true,
-      istNeukunde: false,
-      overrideGespeichert: false,
+      code: "WACHSTUMSSCHUTZ_NICHT_GESPEICHERT",
     });
-    expect((await bestandLesenStreng(store, RAUM)).bestand.mandanten.find((m) => m.id === "m-neu-501").istNeukunde).toBe(false);
+    expect((await bestandLesenStreng(store, RAUM)).bestand.mandanten.find((m) => m.id === "m-neu-501").istNeukunde).toBe(true);
+    expect(await store.get(wsKeyZiel, { type: "json" })).toBeNull();
+
+    // Rollback von wsKey bei fehlgeschlagenem mandantNeukundeSetzen (Audit-Fehler)
+    const auditFailStore = {
+      get: (...args) => store.get(...args),
+      getWithMetadata: (...args) => store.getWithMetadata(...args),
+      delete: (...args) => store.delete(...args),
+      list: (...args) => store.list(...args),
+      async setJSON(key, val, opts) {
+        if (key === PREISVERWALTUNG_HISTORIE_KEY) throw new Error("audit-schreibfehler-dual");
+        return store.setJSON(key, val, opts);
+      },
+    };
+    const rbRes = await callApi("/api/preisverwaltung/wachstumsschutz/override", {
+      methode: "POST",
+      token: bt,
+      rumpf: {
+        raum: RAUM,
+        mandantId: "m-neu-501",
+        istNeukunde: false,
+        override: { tage: 80 },
+        begruendung: "Rollback-Dual-Pruefung",
+      },
+      deps: { store: auditFailStore, betreiberFaktorFrischFn: faktorOk },
+    });
+    expect(rbRes.status, rbRes.text).toBe(500);
+    expect((await bestandLesenStreng(store, RAUM)).bestand.mandanten.find((m) => m.id === "m-neu-501").istNeukunde).toBe(true);
+    expect(await store.get(wsKeyZiel, { type: "json" })).toBeNull();
   });
 });
 

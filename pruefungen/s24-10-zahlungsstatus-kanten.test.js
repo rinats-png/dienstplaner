@@ -158,6 +158,9 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
     if (wurzel) await rm(wurzel, { recursive: true, force: true });
   });
 
+  const FAKTOR_OK = async () => ({ aktiv: true });
+  const ZOPT = (s) => ({ store: s, jetztIso: JETZT, betreiberFaktorFrischFn: FAKTOR_OK });
+
   describe("1. Rechnungsunveränderlichkeit", () => {
     it("verweigert doppelte Rechnungsnummern (auch Groß-/Kleinschreibung und mandantenübergreifend) mit 409", async () => {
       const r1 = await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
@@ -171,7 +174,7 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
           faelligAm: "2026-12-24",
           positionen: [{ text: "Basis", art: "grundtarif", betragEuro: 79 }],
         },
-      }), { store, jetztIso: JETZT });
+      }), ZOPT(store));
       expect(r1.status).toBe(201);
       const id1 = (await r1.json()).rechnung.id;
 
@@ -185,7 +188,7 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
           rechnungsNummer: "RE-S24-UNIQ-1",
           positionen: [{ text: "Doppelt", betragEuro: 999 }],
         },
-      }), { store, jetztIso: JETZT });
+      }), ZOPT(store));
       expect(dupSame.status).toBe(409);
 
       // Fremder Mandant, andere Groß-/Kleinschreibung
@@ -198,7 +201,7 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
           rechnungsNummer: "re-s24-uniq-1",
           positionen: [{ text: "Kollision", betragEuro: 1 }],
         },
-      }), { store, jetztIso: JETZT });
+      }), ZOPT(store));
       expect(dupCase.status).toBe(409);
 
       // Originalrechnung bleibt unverändert und für m-a per Nummer abrufbar
@@ -230,7 +233,7 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
           positionen: [{ text: "Basis", art: "grundtarif", betragEuro: 100 }],
           steuersatz: 19,
         },
-      }), { store, jetztIso: JETZT });
+      }), ZOPT(store));
       expect(r.status).toBe(201);
       const orig = (await r.json()).rechnung;
 
@@ -245,7 +248,7 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
           rechnungsNummer: "RE-S24-IMM-2",
           positionen: [{ text: "Fake", betragEuro: 1 }],
         },
-      }), { store, jetztIso: JETZT });
+      }), ZOPT(store));
       expect(overwrite.status).toBe(201);
       const neueRechnung = (await overwrite.json()).rechnung;
       expect(neueRechnung.id).not.toBe(orig.id);
@@ -272,7 +275,7 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
           istTestrechnung: true,
           anbieter: "testausgang",
         },
-      }), { store, jetztIso: "2026-12-20T12:05:00.000Z" });
+      }), { store, jetztIso: "2026-12-20T12:05:00.000Z", betreiberFaktorFrischFn: FAKTOR_OK });
       expect(statusRes.status).toBe(200);
       const nach = (await statusRes.json()).rechnung;
       expect(nach).toMatchObject({
@@ -330,14 +333,14 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
           status: "offen",
           positionen: [{ text: "Basis", betragEuro: 79 }],
         },
-      }), { store, jetztIso: JETZT });
+      }), ZOPT(store));
       const id = (await r.json()).rechnung.id;
 
       const storno = await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
         method: "POST",
         token: betreiberToken,
         body: { aktion: "status", id, status: "storniert" },
-      }), { store, jetztIso: JETZT });
+      }), ZOPT(store));
       expect(storno.status).toBe(200);
 
       for (const ziel of ZAHLUNG_STATUS) {
@@ -345,7 +348,7 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
           method: "POST",
           token: betreiberToken,
           body: { aktion: "status", id, status: ziel },
-        }), { store, jetztIso: JETZT });
+        }), ZOPT(store));
         expect(res.status, `storniert->${ziel}`).toBe(409);
       }
 
@@ -353,7 +356,7 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
         method: "POST",
         token: betreiberToken,
         body: { id, datum: "2026-12-20", grundcode: "AM04" },
-      }), { store, jetztIso: JETZT });
+      }), ZOPT(store));
       expect(rlAfterStorno.status).toBe(409);
     });
 
@@ -367,7 +370,7 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
           rechnungsNummer: "RE-S24-LOOKUP-A",
           positionen: [{ text: "A", betragEuro: 10 }],
         },
-      }), { store, jetztIso: JETZT });
+      }), ZOPT(store));
       const rechnungA = (await rA.json()).rechnung;
 
       // Zweite Rechnung mit rechnungsNummer == id der ersten Rechnung
@@ -380,7 +383,7 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
           rechnungsNummer: rechnungA.id,
           positionen: [{ text: "B", betragEuro: 20 }],
         },
-      }), { store, jetztIso: JETZT });
+      }), ZOPT(store));
       expect(rB.status).toBe(201);
 
       const dlA = await zahlungsstatusBehandeln(
@@ -450,7 +453,7 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
             rechnungsNummer: `RE-S24-RACE-${i}`,
             positionen: [{ text: "Basis", betragEuro: 79 }],
           },
-        }), { jetztIso: JETZT })),
+        }), { jetztIso: JETZT, betreiberFaktorFrischFn: FAKTOR_OK })),
       );
       expect(ergebnisse.every((res) => res.status === 201)).toBe(true);
       const depot = await zahlungLesen(store);
@@ -468,7 +471,7 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
             rechnungsNummer: "RE-S24-RACE-DUP",
             positionen: [{ text: "Basis", betragEuro: 79 }],
           },
-        }), { jetztIso: JETZT })),
+        }), { jetztIso: JETZT, betreiberFaktorFrischFn: FAKTOR_OK })),
       );
       expect(dupRace.map((res) => res.status).sort()).toEqual([201, 409, 409, 409, 409]);
     });
@@ -564,7 +567,7 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
           faelligAm: "2026-12-29",
           positionen: [{ text: "Basis", betragEuro: 79 }],
         },
-      }), { store, jetztIso: JETZT });
+      }), ZOPT(store));
       const id = (await r.json()).rechnung.id;
 
       // Rücklastschrift im Entwurf -> 409
@@ -572,7 +575,7 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
         method: "POST",
         token: betreiberToken,
         body: { id, datum: "2026-12-16", grundcode: "AM04" },
-      }), { store, jetztIso: JETZT });
+      }), ZOPT(store));
       expect(rlEntwurf.status).toBe(409);
 
       // Öffnen
@@ -580,14 +583,14 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
         method: "POST",
         token: betreiberToken,
         body: { aktion: "status", id, status: "offen" },
-      }), { store, jetztIso: JETZT })).status).toBe(200);
+      }), ZOPT(store))).status).toBe(200);
 
       // Rückdatierte Rücklastschrift vor Rechnungsdatum -> 422
       const rlVorher = await zahlungsstatusBehandeln(req("/api/zahlungsstatus/ruecklastschrift", {
         method: "POST",
         token: betreiberToken,
         body: { id, datum: "2026-12-14", grundcode: "AC01" },
-      }), { store, jetztIso: JETZT });
+      }), ZOPT(store));
       expect(rlVorher.status).toBe(422);
 
       // Gültige erste Rücklastschrift mit hinweis: null
@@ -595,7 +598,7 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
         method: "POST",
         token: betreiberToken,
         body: { id, datum: "2026-12-16", grundcode: "AC01", hinweis: null },
-      }), { store, jetztIso: JETZT });
+      }), ZOPT(store));
       expect(rl1.status).toBe(200);
       expect((await rl1.json()).ruecklastschrift.hinweis).toBe("");
 
@@ -604,7 +607,7 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
         method: "POST",
         token: betreiberToken,
         body: { id, datum: "2026-12-18", grundcode: "MD01" },
-      }), { store, jetztIso: JETZT });
+      }), ZOPT(store));
       expect(rlDup.status).toBe(409);
 
       // Nach Wiederöffnung darf eine zweite Rücklastschrift erfasst werden (Verlauf bleibt vollständig)
@@ -612,13 +615,13 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
         method: "POST",
         token: betreiberToken,
         body: { aktion: "status", id, status: "offen" },
-      }), { store, jetztIso: JETZT })).status).toBe(200);
+      }), ZOPT(store))).status).toBe(200);
 
       const rl2 = await zahlungsstatusBehandeln(req("/api/zahlungsstatus/ruecklastschrift", {
         method: "POST",
         token: betreiberToken,
         body: { id, datum: "2026-12-19", grundcode: "AM04", mahnstatus: "mahnung_1_entwurf" },
-      }), { store, jetztIso: JETZT });
+      }), ZOPT(store));
       expect(rl2.status).toBe(200);
       const data2 = await rl2.json();
       expect(data2.rechnung.ruecklastschriften).toHaveLength(2);
@@ -689,9 +692,14 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
       )).status).toBe(403);
       expect((await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
         method: "POST",
+        token: betreiberToken,
+        body: { aktion: "verzug_pruefen" },
+      }), { store, jetztIso: JETZT })).status).toBe(403);
+      expect((await zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
+        method: "POST",
         token: qaBetreiberAToken,
         body: { aktion: "anlegen", mandantId: "m-b", rechnungsNummer: "RE-S24-QA-FORB", positionen: [{ text: "X", betragEuro: 10 }] },
-      }), { store, jetztIso: JETZT })).status).toBe(403);
+      }), ZOPT(store))).status).toBe(403);
       expect((await zahlungsstatusBehandeln(
         req("/api/zahlungsstatus/rechnung-html?id=RE-S24-IMM-2", { token: qaBetreiberAToken }),
         { store, jetztIso: JETZT },

@@ -45,7 +45,7 @@ async function kaltstart() {
   const { baueLeerenBetrieb } = await import("../server/lib/leerbetrieb.mjs");
   const { VERSION } = await import("../src/migration.js");
   const starten = (await import("../server/funktionen/starten.mjs")).default;
-  const zahlungsstatus = (await import("../server/funktionen/zahlungsstatus.mjs")).default;
+  const { zahlungsstatusBehandeln: zahlungsstatus } = await import("../server/funktionen/zahlungsstatus.mjs");
   const einrichtungszugriff = (await import("../server/funktionen/einrichtungszugriff.mjs")).default;
   const store = () => ablage.getStore({ name: "centric", consistency: "strong" });
 
@@ -139,7 +139,7 @@ describe("EGM-P1b — Cold-Start-Preiscache in starten, zahlungsstatus und einri
     await B.bestandSchreiben(store(), RAUM, g, { durch: "Pruefung" });
     const token = (await sitzungAnlegen({
       bestand: RAUM, name: "Synth Betreiber", rolle: "betreiber", person: "bt1", betrieb: 0,
-      mandantId: g.mandanten[0].id, einheit: null,
+      mandantId: g.mandanten[0].id, einheit: null, zweifaktor: true,
     }, 3600_000)).token;
 
     const rDyn = await zahlungsstatus(
@@ -154,7 +154,7 @@ describe("EGM-P1b — Cold-Start-Preiscache in starten, zahlungsstatus und einri
           positionen: [{ bezeichnung: "Basis", betragEuro: 99 }],
         },
       }),
-      { store: store() },
+      { store: store(), betreiberFaktorFrischFn: async () => ({ aktiv: true }) },
     );
     expect([200, 201]).toContain(rDyn.status);
     const bodyDyn = await rDyn.json();
@@ -172,7 +172,7 @@ describe("EGM-P1b — Cold-Start-Preiscache in starten, zahlungsstatus und einri
           positionen: [{ bezeichnung: "Basis", betragEuro: 99 }],
         },
       }),
-      { store: store() },
+      { store: store(), betreiberFaktorFrischFn: async () => ({ aktiv: true }) },
     );
     expect(rBad.status).toBe(422);
     expect((await rBad.json()).fehler).toContain("Unbekannte Preisversion");

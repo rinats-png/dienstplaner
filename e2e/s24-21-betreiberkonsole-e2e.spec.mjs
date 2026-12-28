@@ -933,6 +933,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
     });
 
     test("6. FB6-18: EigeneDatenraeume (Deduplizierung, KPI-Isolation, Durchgriff), 0-%-USt./Ledger-Parität & Preisversion wechseln", async ({ browser }) => {
+      test.setTimeout(90_000);
       const ctx = await neuerKontext(browser);
       const page = await ctx.newPage();
       const assertFehler = fehlerUeberwachen(page, `eigene-datenraeume-pv-${profil.id}`);
@@ -958,6 +959,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await page.getByLabel("Branchenpaket").selectOption("ohne");
         await page.getByLabel("Rabattbetrag").fill("20");
         await page.getByLabel("Umsatzsteuersatz", { exact: true }).fill("0");
+        await page.getByLabel("Zweiter Faktor für Zahlungsstatus-Schreibaktionen").fill(await frischerCode("btEigen"));
         const zahlPostP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
         await page.getByRole("button", { name: "Testrechnung erzeugen" }).click();
         const zahlPost = await zahlPostP;

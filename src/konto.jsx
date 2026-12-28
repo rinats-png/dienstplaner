@@ -11,6 +11,7 @@ import { CODEFELD, AUSWEISFELD } from "./lib/eingabefelder.js";
 import { HILFE_MAIL } from "./kontakt.js";
 import { RechtFenster, RECHTSTEXTE, hatPlatzhalter } from "./rechtstexte.jsx";
 import { RECHTSTEXT_STAND, RECHTSTEXTE_PFLICHT } from "./lib/rechtstext-stand.js"; import { DemoRegistrieren, BrancheWahl } from "./komponenten/demo-registrierung.jsx";
+import { DEMO_STAND, DEMO_KONTAKT } from "./lib/demo-rechtstexte.js";
 import { FaktorEinfuehrung, FaktorSchrittleiste, FaktorSchluessel, FaktorCodeHilfe, FaktorCodesVerwahren, FaktorNachEinrichtung }
   from "./komponenten/faktor-assistent.jsx";
 import { KontoFaktorStatusKarte } from "./komponenten/konto-faktor-karte.jsx";
@@ -26,6 +27,7 @@ const knopfStil = (F, aktiv) => ({ marginTop: 16, width: "100%", padding: "12px 
 const verweisStil = (F) => ({ border: "none", background: "transparent", color: F.accent, fontFamily: "inherit",
   fontSize: 13.5, fontWeight: 600, cursor: "pointer", padding: "12px 0 0", display: "block", textAlign: "left" });
 const verweisZentriertStil = (F) => ({ ...verweisStil(F), margin: "0 auto", textAlign: "center" });
+const regHinweisStil = (F) => ({ marginTop: 8, fontSize: 12.5, color: F.dim, textAlign: "center", lineHeight: 1.5 });
 
 function Feld({ id, label, F, fehler, ...rest }) {
   return (<>
@@ -646,24 +648,40 @@ export function KontoEinstieg({ F = C, api = K, start = null, hinweis = null, on
     return () => { weg = true; };
   }, [api]);
   const mitRegistrierung = !!angebot;
+  const demoAngebot = !!angebot && angebot.demo === true;
+  const registrierungGesperrtGrund = !mitRegistrierung ? null
+    : demoAngebot && angebot.rechtstextStand !== DEMO_STAND
+      ? "Demo-Registrierung derzeit nicht verfügbar. Bitte lade die Seite neu."
+      : demoAngebot && angebot.mailweg !== true
+        ? `Demo-Registrierung derzeit nicht verfügbar: Es ist kein E-Mail-Versand eingerichtet (Kontakt: ${DEMO_KONTAKT}).`
+        : !demoAngebot && !rechtstexteFreigegeben()
+          ? "Registrierung derzeit nicht verfügbar: Die Rechtstexte sind noch nicht freigegeben."
+          : !demoAngebot && angebot.rechtstextStand !== RECHTSTEXT_STAND
+            ? "Registrierung derzeit nicht verfügbar. Bitte lade die Seite neu."
+            : null;
+  const registrierungLabel = demoAngebot
+    ? (registrierungGesperrtGrund ? "Demo-Registrierung (derzeit nicht verfügbar)" : "Demo-Konto registrieren")
+    : (registrierungGesperrtGrund ? "Registrierung (derzeit nicht verfügbar)" : "Konto registrieren");
   return (
     <div style={{ marginTop: 18, maxWidth: 430, marginLeft: "auto", marginRight: "auto" }} data-konto-einstieg="">
-      {modus === null ? (
+      {modus === null ? (<>
         <div style={{ display: "flex", gap: 18, flexWrap: "wrap", justifyContent: "center" }}>
           <button type="button" style={{ ...verweisStil(F), padding: 0 }} onClick={() => setModus("anmelden")}>
             Mit E-Mail und Passwort anmelden</button>
           {mitRegistrierung && (
             <button type="button" style={{ ...verweisStil(F), padding: 0 }} onClick={() => setModus("registrieren")}>
-              {angebot && angebot.demo === true ? "Demo-Konto registrieren" : "Konto registrieren"}</button>)}
+              {registrierungLabel}</button>)}
         </div>
-      ) : (
+        {registrierungGesperrtGrund && (
+          <div id="konto-reg-hinweis" role="note" style={regHinweisStil(F)}>{registrierungGesperrtGrund}</div>)}
+      </>) : (
         <div style={{ border: `1px solid ${F.line}`, borderRadius: "var(--v4-r-gross)", padding: "18px 20px" }}>
           <div style={{ fontSize: 16, fontWeight: 640 }}>{modus === "anmelden" ? anmeldeTitel : angebot && angebot.demo === true ? "Demo-Konto registrieren" : "Konto registrieren"}</div>
           {hinweis && <Hinweis F={F}><span role="status" data-sitzungsende="">{hinweis}</span></Hinweis>}
           {modus === "anmelden" ? <KontoAnmelden F={F} api={api} onTitel={setAnmeldeTitel} />
             : angebot && angebot.demo === true ? <DemoRegistrieren F={F} api={api} angebot={angebot} onAnmelden={() => setModus("anmelden")} /> : <Registrieren F={F} api={api} angebot={angebot} onAnmelden={() => setModus("anmelden")} />}
           <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
-            {(modus === "registrieren" || mitRegistrierung) && (
+            {(modus === "registrieren" || (mitRegistrierung && !registrierungGesperrtGrund)) && (
               <button type="button" style={verweisStil(F)} onClick={() => setModus(modus === "anmelden" ? "registrieren" : "anmelden")}>
                 {modus === "anmelden" ? "Noch kein Konto? Registrieren" : "Schon registriert? Anmelden"}</button>)}
             {anmeldeTitel !== "Passwort vergessen" && <button type="button" style={{ ...verweisStil(F), color: F.dim }} onClick={() => setModus(null)}>Schließen</button>}

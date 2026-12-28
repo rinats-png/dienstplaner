@@ -51,7 +51,12 @@ async function reqJson(handler, pfad, { methode = "GET", token = null, rumpf = u
     method: methode,
     headers,
     ...(rumpf !== undefined ? { body: JSON.stringify(rumpf) } : {}),
-  }), { store: getStore("centric") });
+  }), {
+    store: getStore("centric"),
+    ...(pfad.startsWith("/api/zahlungsstatus") && methode === "POST"
+      ? { betreiberFaktorFrischFn: async () => ({ aktiv: true }) }
+      : {}),
+  });
   const text = await res.text();
   let json = null;
   try { json = JSON.parse(text); } catch { /* HTML */ }

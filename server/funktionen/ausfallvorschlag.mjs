@@ -69,7 +69,7 @@ export function creditsGesperrt(mandant, monat = laufenderTag().slice(0, 7)) {
   return !stand || stand.gesperrt === true;
 }
 
-function waehleDispatcher(optionen, mandant) {
+export function waehleDispatcher(optionen, mandant) {
   if (creditsGesperrt(mandant)) return null;
   const injiziert = optionen && optionen.dispatcher && typeof optionen.dispatcher.ausfuehren === "function"
     && typeof optionen.dispatcher.status === "function"
@@ -78,9 +78,12 @@ function waehleDispatcher(optionen, mandant) {
   if (injiziert) {
     try { return injiziert.status()?.bereit === true ? injiziert : null; } catch { return null; }
   }
+  /* Strang C (abnahme-c-schalter D): nur reiner BE-02-Status ohne gateway/*-Import.
+     Der kanonische Laufzeit-Dispatcher kommt über server.mjs (hilfe.mjs:kiDispatcherHolen → kontext.dispatcher).
+     Ohne injizierten Dispatcher bleibt dieser Weg fail-closed deterministisch. */
   try {
     const st = geminiBetriebsStatus();
-    if (!st || st.bereit !== true) return null;
+    if (!st || st.bereit !== true || (st.euDatenresidenz !== true && st.globalPseudonymisiertFreigegeben !== true)) return null;
   } catch { /* fail closed */ }
   return null;
 }

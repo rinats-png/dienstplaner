@@ -68,7 +68,7 @@ let wurzel, store, datenHandler, zahlungsMod, webhookMod, schutz, grenzenAlt, ko
 let betreiberToken, kundenTokenA, kundenTokenB;
 let reqNr = 0;
 
-async function httpAufruf(handler, pfad, { methode = "GET", token = null, body = null, extra = {} } = {}) {
+async function httpAufruf(handler, pfad, { methode = "GET", token = null, body = null, extra = {}, optionen = {} } = {}) {
   reqNr += 1;
   const headers = {
     host: WIRT,
@@ -82,7 +82,14 @@ async function httpAufruf(handler, pfad, { methode = "GET", token = null, body =
     method: methode,
     headers,
     body: body !== null ? (typeof body === "string" ? body : JSON.stringify(body)) : undefined,
-  }), { store, jetztIso: FEST_ISO });
+  }), {
+    store,
+    jetztIso: FEST_ISO,
+    ...(pfad.startsWith("/api/zahlungsstatus") && methode === "POST"
+      ? { betreiberFaktorFrischFn: async () => ({ aktiv: true }) }
+      : {}),
+    ...optionen,
+  });
   const text = await res.text();
   let json = {};
   try { json = JSON.parse(text); } catch { /* leer */ }
@@ -158,12 +165,16 @@ beforeAll(async () => {
     angelegt: "2026-01-01T00:00:00.000Z",
   });
 
+  const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
   const anmelden = async (code) => {
     const res = await httpAufruf(datenHandler, "/api/anmelden", { methode: "POST", body: { zugangscode: code } });
     expect(res.json.token, res.text).toBeTruthy();
     return res.json.token;
   };
-  betreiberToken = await anmelden("W10B-BBBB-0001");
+  betreiberToken = (await sitzungAnlegen({
+    bestand: "w10a", name: "Betreiber W10", rolle: "betreiber", person: "bt", betrieb: 0, mandantId: null,
+    konto: ablageSchluessel("W10B-BBBB-0001"), zweifaktor: true,
+  }, 24 * 3600 * 1000)).token;
   kundenTokenA = await anmelden("W10A-LLLL-0002");
   kundenTokenB = await anmelden("W10B-LLLL-0003");
 }, 60000);

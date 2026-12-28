@@ -935,7 +935,7 @@ describe("P08 E2E — Betreiber, Verwalter, 2FA, Support, S-9, WR-4 & Widerrufbu
     const wr4Original = await readFile(wr4BuchPfad, "utf8");
     await writeFile(wr4BuchPfad, `${wr4Original}{"v":1,"nr":999,"hmac":"manipuliert"}\n`, "utf8");
     const kaputtWr4 = await aufruf(wr4StatusHandler, "/api/betreiber/wr4/status", { token: btLogin.token });
-    expect(kaputtWr4.status).toBe(200);
+    expect(kaputtWr4.status).toBe(503);
     expect(kaputtWr4.json).toMatchObject({
       ok: false,
       aktiv: false,

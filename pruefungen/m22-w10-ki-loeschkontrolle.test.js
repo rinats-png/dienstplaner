@@ -388,8 +388,30 @@ describe("Betreiber-Handler (5 Routen, 2FA-Pflicht, Herkunft, no-store)", () => 
       store: s.store,
       dienst: s.dienst,
       bremsePruefen: false,
-      sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: true } }),
+      sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: true, seit: Date.now() } }), // zeit-ok: relatives sitzung.seit gegen echte Server-Uhr (2FA-Frischeprüfung)
+      betreiberFaktorFrischFn: async () => ({ aktiv: true }),
     };
+
+    /* Abgelaufene Sitzung (nicht frisch) wird auf allen 3 Schreibwegen mit 401 abgewiesen */
+    const staleDeps = {
+      store: s.store,
+      dienst: s.dienst,
+      bremsePruefen: false,
+      sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: true, seit: Date.now() - 25 * 60 * 1000 } }), // zeit-ok: relatives sitzung.seit (-25 Min.) gegen echte Server-Uhr (2FA-Frischeprüfung)
+      betreiberFaktorFrischFn: async () => ({ aktiv: true }),
+    };
+    for (const pfad of ["/anfrage-dokumentieren", "/nachweis-pruefen", "/wiederfreigabe"]) {
+      const stale = await kiLoeschkontrolleBehandeln(req(`${KI_LOESCHKONTROLLE_BASIS}${pfad}`, { methode: "POST", body: {} }), staleDeps);
+      expect(stale.status, `stale ${pfad}`).toBe(401);
+      expect((await stale.json()).code).toBe("SITZUNG_NICHT_FRISCH");
+    }
+    /* Ohne eingerichteten Faktor fail-closed 403 auf wiederfreigabe */
+    const ohneFaktor = await kiLoeschkontrolleBehandeln(
+      req(`${KI_LOESCHKONTROLLE_BASIS}/wiederfreigabe`, { methode: "POST", body: { scopeHash: "x", erwarteteNr: 1, nachweisRef: "wf-1", bestaetigt: true } }),
+      { ...deps, betreiberFaktorFrischFn: async () => ({ aktiv: false }) },
+    );
+    expect(ohneFaktor.status).toBe(403);
+    expect((await ohneFaktor.json()).zweifaktor).toBe("einrichten");
 
     const r1 = await kiLoeschkontrolleBehandeln(req(`${KI_LOESCHKONTROLLE_BASIS}?filter=tag7_ueberfaellig`), deps);
     expect(r1.status).toBe(200);
@@ -571,7 +593,13 @@ describe("Review-Fixes d0f4da09 (Blocker #2, Medium #3-#7, Minors)", () => {
       expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", nurSicherung: true, zweifaktor: true } }) })).status, pfad).toBe(403);
       expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", intelligence: true, zweifaktor: true } }) })).status, pfad).toBe(403);
     }
-    const adminDeps = { store: s.store, dienst: s.dienst, bremsePruefen: false, sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: true } }) };
+    const adminDeps = {
+      store: s.store,
+      dienst: s.dienst,
+      bremsePruefen: false,
+      sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: true, seit: Date.now() } }), // zeit-ok: relatives sitzung.seit gegen echte Server-Uhr (2FA-Frischeprüfung)
+      betreiberFaktorFrischFn: async () => ({ aktiv: true }),
+    };
     expect((await kiLoeschkontrolleBehandeln(mkReq(`${KI_LOESCHKONTROLLE_BASIS}/anfrage-dokumentieren`, "POST", { vorgangId: "lk-vorgang-0001", erwarteteNr: 1, rolle: "system" }), adminDeps)).status).toBe(400);
     expect((await kiLoeschkontrolleBehandeln(mkReq(`${KI_LOESCHKONTROLLE_BASIS}/export?format=`, "GET"), adminDeps)).status).toBe(400);
   });

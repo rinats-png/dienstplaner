@@ -42,11 +42,16 @@ vi.mock("../server/lib/ablage.mjs", async (importOriginal) => {
 vi.mock("../server/lib/arbeitssitzung.mjs", () => ({
   arbeitssitzungLesen: async () => ({ sitzung: { ...mockSitzung } }),
 }));
+let mockBestandStrengFehler = null;
 vi.mock("../server/lib/bestand.mjs", async (importOriginal) => {
   const orig = await importOriginal();
   return {
     ...orig,
     bestandLesen: async () => ({ bestand: { mandanten: [{ id: "m-a", personen: [] }] } }),
+    bestandLesenStreng: async () => {
+      if (mockBestandStrengFehler) throw mockBestandStrengFehler;
+      return { bestand: { mandanten: [{ id: "m-a", personen: [] }] } };
+    },
   };
 });
 vi.mock("../server/lib/loeschbuch.mjs", async (importOriginal) => {
@@ -110,6 +115,7 @@ describe("W69 P3 Sicherheitshärtung (4 Handler)", () => {
   beforeEach(() => {
     mockSitzung = { rolle: "betreiber", bestand: "raum-a", personId: "bt-1", name: "Admin", demo: false, zweifaktor: true, seit: Date.now() }; // zeit-ok: aktuelles Re-Auth-Fenster (< 20 min) für frisch(s)
     mock2faPflicht = false;
+    mockBestandStrengFehler = null;
     sitzungBeendet.mockClear();
     bremseAufrufe.length = 0;
   });
@@ -172,6 +178,16 @@ describe("W69 P3 Sicherheitshärtung (4 Handler)", () => {
       const res = await h.fn(req(h.pfad, { body: "{}" }));
       expect(res.status, `${h.name} 2FA`).toBe(401);
       expect(sitzungBeendet, `${h.name} sitzungBeenden`).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("schließt fail-closed (503) bei BESTAND_UNLESBAR im RBAC-Lookup (rabatte, zahlungsstatus, tarifwechsel)", async () => {
+    mock2faPflicht = false;
+    mockBestandStrengFehler = Object.assign(new Error("Bestand defekt"), { code: "BESTAND_UNLESBAR" });
+    mockSitzung = { rolle: "leitung", bestand: "raum-a", mandantId: "m-a", person: "p-1", zweifaktor: true, seit: Date.now() };
+    for (const h of HANDLER.filter((x) => !x.betreiberOnly)) {
+      const res = await h.fn(req(h.pfad, { body: "{}" }));
+      expect(res.status, `${h.name} BESTAND_UNLESBAR`).toBe(503);
     }
   });
 

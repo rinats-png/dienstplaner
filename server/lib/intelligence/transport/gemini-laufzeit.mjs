@@ -243,7 +243,7 @@ export function erzeugeGeminiLaufzeit(deps) {
     ...(deps.hoechsteStufe !== undefined ? { hoechsteStufe: deps.hoechsteStufe } : {}),
     jetzt: deps.jetzt,
     requireHartTagesKosten: true,
-    kostenMaxJeStufe: (stufe) => kostenrechner.kostenMaxJeStufe(stufe),
+    kostenMaxJeStufe: (stufe, grenzen) => kostenrechner.kostenMaxJeStufe(stufe, grenzen),
     kostenIst: (stufe, nutzung) => kostenrechner.kostenIst(stufe, nutzung),
   });
 
@@ -263,7 +263,7 @@ export function erzeugeGeminiLaufzeit(deps) {
     ...(deps.schlafen !== undefined ? { schlafen: deps.schlafen } : {}),
     jetzt: deps.jetzt,
     requireHartTagesKosten: true,
-    kostenMaxJeStufe: (stufe) => kostenrechner.kostenMaxJeStufe(stufe),
+    kostenMaxJeStufe: (stufe, grenzen) => kostenrechner.kostenMaxJeStufe(stufe, grenzen),
     kostenIst: (stufe, nutzung) => kostenrechner.kostenIst(stufe, nutzung),
   });
 

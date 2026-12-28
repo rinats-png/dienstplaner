@@ -1089,8 +1089,8 @@ export function erzeugeSidecarAdapterHook(o = {}) {
     /* Trust-Boundary: Der Upload-Pfad ruft extrahiereDokument nur nach sauberer
        ClamAV-/Strukturprüfung auf. Ziel ist ausschließlich der netzisolierte Sidecar
        (`dok-isoliert`, `internal: true`, flüchtiges `/tmp` mit `finally`-Löschung).
-       Rückfall auf Originalbytes erfolgt nur, wenn `bildMetadatenBereinigen` fehlschlägt
-       (z. B. nicht normalisierte EXIF-Orientierung !== 1 oder minimale Test-Stubs). */
+       Fail-Closed: Schlägt `bildMetadatenBereinigen` fehl, werden niemals unbereinigte
+       Originalbytes (EXIF/GPS/Metadaten) an den OCR-Sidecar gesendet. */
     let ocrBytes = schnapp.bytes;
     let metadatenBereinigt = null;
     let metadatenGrund = null;
@@ -1104,6 +1104,18 @@ export function erzeugeSidecarAdapterHook(o = {}) {
       } else {
         metadatenBereinigt = false;
         metadatenGrund = bereinigt && typeof bereinigt.grund === "string" ? bereinigt.grund : "METADATEN_FEHLER";
+        return Object.freeze({
+          verwendet: false,
+          rueckfall: true,
+          code: "UPLOAD_METADATEN",
+          pruefart: PRUEFART_LOKAL_STRUKTUR,
+          clamavAktiv: false,
+          sidecarCode: SIDECAR_CODES.FEHLER,
+          metadatenBereinigt,
+          metadatenGrund,
+          ergebnis: null,
+          hinweis: SIDECAR_RUECKFALL_HINWEIS,
+        });
       }
     }
     try {

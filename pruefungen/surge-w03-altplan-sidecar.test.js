@@ -63,6 +63,7 @@ import { scanAusfuehrenMitBefund, SCAN_CODES } from "../server/lib/intelligence/
 import { erzeugeUploadDienst } from "../server/lib/intelligence/upload/dienst.mjs";
 import { textSchwaerzen, schwaerzeKlarnamenText } from "../server/lib/intelligence/upload/schwaerzung.mjs";
 import { erzeugeSpeicherAttrappe, schluesselFuer } from "../server/lib/intelligence/quarantaene/speicher.mjs";
+import { crc32 } from "../server/lib/intelligence/upload/metadaten.mjs";
 import {
   EICAR_SHA256,
   INVARIANTE_CODES,
@@ -78,14 +79,29 @@ const ENV_EXAMPLE_PFAD = path.join(WURZEL, ".env.example");
 
 const SAUBER_PDF = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF\n", "latin1");
 const AKTIV_PDF = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog/OpenAction<</S/JavaScript/JS(x)>>>>endobj\n%%EOF\n", "latin1");
-const SAUBER_PNG = Buffer.concat([
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  Buffer.from("harmlos-png-inhalt", "latin1"),
+const bauePngChunk = (typ, daten) => {
+  const payload = Buffer.concat([Buffer.from(typ, "ascii"), daten]);
+  const c = Buffer.alloc(4); c.writeUInt32BE(crc32(payload), 0);
+  const len = Buffer.alloc(4); len.writeUInt32BE(daten.length, 0);
+  return Buffer.concat([len, payload, c]);
+};
+const baueGueltigesPng = () => {
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(1, 0); ihdr.writeUInt32BE(1, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const idat = Buffer.from([0x78, 0x9c, 0x63, 0x60, 0x60, 0x60, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01]);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), bauePngChunk("IHDR", ihdr), bauePngChunk("IDAT", idat), bauePngChunk("IEND", Buffer.alloc(0))]);
+};
+const jpegSeg = (m, p) => Buffer.concat([Buffer.from([0xff, m, ((p.length + 2) >>> 8) & 0xff, (p.length + 2) & 0xff]), p]);
+const baueGueltigesJpeg = () => Buffer.concat([
+  Buffer.from([0xff, 0xd8]),
+  jpegSeg(0xe0, Buffer.concat([Buffer.from("JFIF\0", "ascii"), Buffer.from([1, 1, 0, 0, 1, 0, 1, 0, 0])])),
+  jpegSeg(0xdb, Buffer.concat([Buffer.from([0x00]), Buffer.alloc(64, 1)])),
+  jpegSeg(0xc4, Buffer.from([0x00, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x05])),
+  jpegSeg(0xc0, Buffer.from([8, 0, 1, 0, 1, 1, 1, 0x11, 0])),
+  jpegSeg(0xda, Buffer.from([1, 1, 0, 0, 63, 0])),
+  Buffer.from([0x00, 0xff, 0xd9]),
 ]);
-const SAUBER_JPEG = Buffer.concat([
-  Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
-  Buffer.from("harmlos-jpg-inhalt", "latin1"),
-]);
+const SAUBER_PNG = baueGueltigesPng();
+const SAUBER_JPEG = baueGueltigesJpeg();
 const sha256Hex = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 const serverZumAufraeumen = [];
@@ -312,7 +328,7 @@ describe("Surge-W03: Adapter-Vertrag, SSRF-/Pfad-, Größen-, MIME- & Magic-Byte
     let ocrAufrufe = 0;
     const hook = erzeugeSidecarAdapterHook({
       konfig: { clamavHost: "127.0.0.1", clamavPort: 3310, ocrUrl: "http://127.0.0.1:8080/ocr" },
-      bytesMax: 128,
+      bytesMax: 160,
       clamavPruefer: async () => { clamAufrufe += 1; return { urteil: "sauber" }; },
       ocrAusfuehrer: async () => { ocrAufrufe += 1; return { format: "text", inhalt: "ok" }; },
     });

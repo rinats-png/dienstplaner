@@ -28,7 +28,7 @@ import { randomBytes } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { betreiberPflicht, betreiberFaktorFrisch, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
@@ -1155,7 +1155,7 @@ async function sitzungAufloesen(req, store) {
     || s.intelligence === true || s.platzhalter === true) {
     return { fehler: antwort({ fehler: "Keine Berechtigung." }, 403) };
   }
-  const gelesen = await bestandLesen(store, s.bestand);
+  const gelesen = await bestandLesenStreng(store, s.bestand);
   const bestand = gelesen && gelesen.bestand ? gelesen.bestand : null;
   const m = bestand ? eigenerMandant(bestand, s) : null;
   if (!m) return { fehler: antwort({ fehler: "Keine Berechtigung." }, 403) };
@@ -1751,7 +1751,7 @@ export async function rabatteBehandeln(req, optionen = {}) {
         if (typeof raumName !== "string" || !RAUM_SCHLUESSEL_TEIL.test(raumName) || raumName === "." || raumName.includes("..")) {
           return undefined;
         }
-        const daten = ((await bestandLesen(store, raumName)) || {}).bestand;
+        const daten = ((await bestandLesenStreng(store, raumName)) || {}).bestand;
         if (daten && Array.isArray(daten.mandanten)) {
           const mandant = daten.mandanten.find((m) => m && m.id === mandantId);
           if (mandant) return preisversionImMonat(mandant, monat);

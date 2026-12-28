@@ -636,6 +636,7 @@ describe("PROD-06 Bereich 66: Zahlungsprozesse, PSP-Webhook, SEPA-Mandat/pain.00
     }, 3_600_000)).token;
 
     // 1. Zahlungspflichtige Rechnung (fällig 2026-12-01, heute 2026-12-26 -> 25 Tage überfällig >= 14 Tage)
+    const faktorOk = async () => ({ aktiv: true });
     const anlegenBezahltPflichtig = await zahlungsstatusBehandeln(zahlungsAnfrage("/api/zahlungsstatus", {
       method: "POST",
       token: bTok,
@@ -652,7 +653,7 @@ describe("PROD-06 Bereich 66: Zahlungsprozesse, PSP-Webhook, SEPA-Mandat/pain.00
         positionen: [{ text: "Grundtarif (Basis)", art: "grundtarif", menge: "1", betragEuro: 89 }],
         steuersatz: 19,
       },
-    }), { store, jetztIso: START_ISO });
+    }), { store, jetztIso: START_ISO, betreiberFaktorFrischFn: faktorOk });
     expect(anlegenBezahltPflichtig.status).toBe(201);
     const rgId = (await anlegenBezahltPflichtig.json()).rechnung.id;
 
@@ -673,7 +674,7 @@ describe("PROD-06 Bereich 66: Zahlungsprozesse, PSP-Webhook, SEPA-Mandat/pain.00
         positionen: [{ text: "Freimonat", art: "grundtarif", menge: "1", betragEuro: 0 }],
         steuersatz: 19,
       },
-    }), { store, jetztIso: START_ISO });
+    }), { store, jetztIso: START_ISO, betreiberFaktorFrischFn: faktorOk });
     expect(anlegenNull.status).toBe(201);
 
     // 3. Kulanz bis 2027-01-10 gewähren
@@ -681,7 +682,7 @@ describe("PROD-06 Bereich 66: Zahlungsprozesse, PSP-Webhook, SEPA-Mandat/pain.00
       method: "POST",
       token: bTok,
       body: { aktion: "kulanz", id: rgId, kulanzVerlaengertBis: "2027-01-10", hinweis: "Bankwechsel Jahresende" },
-    }), { store, jetztIso: START_ISO });
+    }), { store, jetztIso: START_ISO, betreiberFaktorFrischFn: faktorOk });
     expect(kulanzRes.status).toBe(200);
 
     // 4. GET /api/zahlungsstatus (Kundensicht & Betreibersicht): leseUndExportNur muss false sein!

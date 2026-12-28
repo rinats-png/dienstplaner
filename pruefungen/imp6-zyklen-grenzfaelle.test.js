@@ -319,7 +319,8 @@ describe("D2. Wächter: nur bekannte Module lesen Zuordnungen und Modelldefiniti
        src/app/feldbezeichnungen.js — dort steht nur die deutsche Bezeichnung des Kernfelds, kein Lesen der Definitionen. */
     /* fachpruefung.mjs liest die Modelldefinitionen nur über den Kern (modellVerzeichnis), nennt das Feld also nicht. */
     /* planer-uebernahme.mjs nennt nur den Feldnamen der Zuordnung (Positivliste), nie das Feld der Modelldefinitionen. */
-    const MODELL_ERLAUBT = [...ERLAUBT.filter((r) => r !== "server/funktionen/daten.mjs" && r !== "server/lib/fachpruefung.mjs"
+    const MODELL_ERLAUBT = [...ERLAUBT.filter((r) => r !== "server/lib/fachpruefung.mjs"
+      /* W-B17 / 08.03 P6 Tarifzugriff: daten.mjs prüft nur Gleichheit/Entfernen auf schichtmodelle für arrayFeldTarifModus. */
       && r !== "server/lib/engine/planer-uebernahme.mjs" && r !== "server/lib/schichtmodell-sperre.mjs"
       /* monatssoll.mjs liest die Tagesfolge nur über den Kern (wie fachpruefung.mjs), nennt das Feld also nicht. */
       && r !== "server/lib/monatssoll.mjs"

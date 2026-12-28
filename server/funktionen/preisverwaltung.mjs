@@ -888,11 +888,12 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
       if (fCheck.antwort) return fCheck.antwort;
 
       const akteur = betreiberAkteurHash(s);
-      return preisverwaltungSerialisiert(() => unterRaumsperre(raum, async () => {
+      return await preisverwaltungSerialisiert(() => unterRaumsperre(raum, async () => {
         const wsKey = hatOverride && ovPr ? wachstumsschutzKey(raum, mandantId) : null;
+        let bisherRoh = null;
         let bisher = {};
         if (wsKey) {
-          const bisherRoh = await store.get(wsKey, { type: "json" });
+          bisherRoh = await store.get(wsKey, { type: "json" });
           if (bisherRoh !== null && bisherRoh !== undefined
             && (typeof bisherRoh !== "object" || Array.isArray(bisherRoh)
               || (bisherRoh.historie !== undefined && !Array.isArray(bisherRoh.historie)))) {
@@ -900,26 +901,29 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
           }
           bisher = bisherRoh || {};
         }
-        let neukundeRes = null;
         if (hatNeukunde) {
-          neukundeRes = await mandantNeukundeSetzen(store, {
-            raum,
-            mandantId,
-            istNeukunde: daten.istNeukunde,
-            begruendung: begr,
-            sitzung: s,
-            jetzt,
-            stichtag: heute,
-            zweifaktorCode: daten.zweifaktor,
-            k,
-            /* Bereits oben genau einmal geprüft & verbraucht! */
-            faktorPruefFn: async () => ({ aktiv: true }),
-          });
-          if (!neukundeRes.ok) {
-            return fehler(neukundeRes.status || 422, neukundeRes.code || "NEUKUNDE_FEHLER", neukundeRes.fehler);
+          const vorpruefung = await bestandLesenStreng(store, raum);
+          if (!vorpruefung || !vorpruefung.bestand || !Array.isArray(vorpruefung.bestand.mandanten)) {
+            return fehler(404, "RAUM_NICHT_GEFUNDEN", "Mandantenraum nicht gefunden.");
+          }
+          if (!vorpruefung.bestand.mandanten.some((m) => m && typeof m === "object" && m.id === mandantId)) {
+            return fehler(404, "MANDANT_NICHT_GEFUNDEN", "Mandant nicht gefunden.");
           }
         }
         let overrideGespeichert = null;
+        let wsGeschrieben = false;
+        const overrideZurueckrollen = async () => {
+          if (!wsGeschrieben) return true;
+          try {
+            if (bisherRoh === null || bisherRoh === undefined) await store.delete(wsKey);
+            else await store.setJSON(wsKey, bisherRoh);
+            return true;
+          } catch {
+            await auditFn("schreiben", k, "fehler", "wachstumsschutz-override-rollback-fehler",
+              { rolle: "betreiber", weg: pfad, mandantId }).catch(() => {});
+            return false;
+          }
+        };
         if (wsKey && ovPr) {
           const bisherHistorie = Array.isArray(bisher.historie) ? bisher.historie : [];
           const neu = {
@@ -935,21 +939,50 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
           };
           try {
             await store.setJSON(wsKey, neu);
+            wsGeschrieben = true;
           } catch {
-            if (neukundeRes) {
-              await auditFn("schreiben", k, "fehler", "wachstumsschutz-override-teilweise",
-                { rolle: "betreiber", weg: pfad, mandantId }).catch(() => {});
-              return antwort({
-                fehler: "istNeukunde wurde bereits gespeichert, der Wachstumsschutz-Override konnte jedoch nicht gespeichert werden. Bitte den Override erneut speichern.",
-                code: "TEILWEISE_GESPEICHERT",
-                istNeukundePersistiert: true,
-                istNeukunde: neukundeRes.istNeukunde,
-                overrideGespeichert: false,
-              }, 500);
-            }
             return fehler(503, "WACHSTUMSSCHUTZ_NICHT_GESPEICHERT", "Wachstumsschutz-Override konnte nicht gespeichert werden.");
           }
           overrideGespeichert = neu.override;
+        }
+        let neukundeRes = null;
+        if (hatNeukunde) {
+          try {
+            neukundeRes = await mandantNeukundeSetzen(store, {
+              raum,
+              mandantId,
+              istNeukunde: daten.istNeukunde,
+              begruendung: begr,
+              sitzung: s,
+              jetzt,
+              stichtag: heute,
+              zweifaktorCode: daten.zweifaktor,
+              k,
+              /* Bereits oben genau einmal geprüft & verbraucht! */
+              faktorPruefFn: async () => ({ aktiv: true }),
+            });
+          } catch (err) {
+            const rbOk = await overrideZurueckrollen();
+            if (!rbOk) {
+              return fehler(
+                500,
+                "ROLLBACK_FEHLGESCHLAGEN",
+                "istNeukunde konnte nicht gespeichert werden und der Wachstumsschutz-Override konnte nicht zurückgerollt werden.",
+              );
+            }
+            throw err;
+          }
+          if (!neukundeRes.ok) {
+            const rbOk = await overrideZurueckrollen();
+            if (!rbOk) {
+              return fehler(
+                500,
+                "ROLLBACK_FEHLGESCHLAGEN",
+                "istNeukunde konnte nicht gespeichert werden und der Wachstumsschutz-Override konnte nicht zurückgerollt werden.",
+              );
+            }
+            return fehler(neukundeRes.status || 422, neukundeRes.code || "NEUKUNDE_FEHLER", neukundeRes.fehler);
+          }
         }
         await auditFn("schreiben", k, "ok", hatNeukunde && !hatOverride ? "mandant-neukunde" : "wachstumsschutz-override",
           { rolle: "betreiber", weg: pfad, mandantId });

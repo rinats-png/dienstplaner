@@ -474,13 +474,16 @@ function laufendesHilfeGateway() {
  * oder strikt `null`, solange Gate, Schlüsselbund oder Prozess-/Notschalter
  * geschlossen sind (0 Netzaufrufe, keine Attrappe).
  *
+ * @param {Record<string, string | undefined>} [env]
  * @returns {{ status: () => any, ausfuehren: (eingabe: any) => Promise<any>, hilfeGateway: () => any } | null}
  */
-export function laufenderKiDispatcher() {
-  const env = process.env;
+export function laufenderKiDispatcher(env = process.env) {
+  const istProzessEnv = env === process.env;
   if (!geminiGatePruefen(env).offen) {
-    prozessCache = null;
-    prozessLaden = null;
+    if (istProzessEnv) {
+      prozessCache = null;
+      prozessLaden = null;
+    }
     return null;
   }
   if (modusAusUmgebung(env) !== "an") return null;
@@ -488,12 +491,14 @@ export function laufenderKiDispatcher() {
   if (!schluesselbundAusEnvSicher(env)) return null;
 
   function status() {
-    const envAktuell = process.env;
+    const envAktuell = istProzessEnv ? process.env : env;
     const gate = geminiGatePruefen(envAktuell);
     const bundOk = Boolean(schluesselbundAusEnvSicher(envAktuell));
     if (!gate.offen || !bundOk) {
-      prozessCache = null;
-      prozessLaden = null;
+      if (istProzessEnv) {
+        prozessCache = null;
+        prozessLaden = null;
+      }
     }
     const paritaet = geminiKatalogParitaetPruefen();
     const schalterAn = modusAusUmgebung(envAktuell) === "an" && !globalNotschalterGesperrt(envAktuell);
@@ -539,10 +544,13 @@ export function laufenderKiDispatcher() {
       });
     }
 
-    const gate = geminiGatePruefen(process.env);
+    const envAktuell = istProzessEnv ? process.env : env;
+    const gate = geminiGatePruefen(envAktuell);
     if (!gate.offen) {
-      prozessCache = null;
-      prozessLaden = null;
+      if (istProzessEnv) {
+        prozessCache = null;
+        prozessLaden = null;
+      }
       if (rueckfall) {
         const ergebnis = await rueckfall();
         return Object.freeze({
@@ -616,7 +624,7 @@ export function laufenderKiDispatcher() {
  * oder Schlüsselbund geschlossen sind (0 Netz-/Store-Aufrufe).
  *
  * @param {Record<string, string | undefined>} [env]
- * @returns {Promise<{ limits: any, kostenMaxJeStufe: (stufe: number) => number, funktionenFreigegeben: readonly string[], mitTarifKontext: (sitzung: any, mandant: any, arbeit: () => any) => any } | null>}
+ * @returns {Promise<{ limits: any, kostenMaxJeStufe: (stufe: number, grenzen?: any) => number, funktionenFreigegeben: readonly string[], mitTarifKontext: (sitzung: any, mandant: any, arbeit: () => any) => any } | null>}
  */
 export async function ladeNachtlaufBatchBasis(env = process.env) {
   if (!geminiGatePruefen(env).offen) {
@@ -641,7 +649,7 @@ export async function ladeNachtlaufBatchBasis(env = process.env) {
   }
   return Object.freeze({
     limits: produkt.limits,
-    kostenMaxJeStufe: (stufe) => produkt.kostenrechner.kostenMaxJeStufe(stufe),
+    kostenMaxJeStufe: (stufe, grenzen) => produkt.kostenrechner.kostenMaxJeStufe(stufe, grenzen),
     funktionenFreigegeben: BE02_FUNKTIONS_CODES,
     mitTarifKontext,
   });

@@ -26,7 +26,7 @@
    - DSFA (E-26) ist fest `false`.
    - OCR-/Vision-Pipeline bleibt `nicht_verbunden` und hart an BE-02 + Klarnamen-Gate gebunden.
    - Kein Test-Adapter und keine Test-Attrappe werden hier importiert oder verdrahtet.
-   - Kein Dateisystem-Schreiben vor DSFA/E-26: Quarantäne bleibt im Prozessspeicher.
+   - Quarantäne-Persistenz läuft über `ablage.mjs` (`f7b:<mandant>:<objekt>`, fail-closed ohne RAM-Rückfall).
    ========================================================================== */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
@@ -65,7 +65,7 @@ import {
   LokaleVerarbeitungFehler,
 } from "../lib/intelligence/lokal-dokument/pipeline.mjs";
 import { pruefeSidecarGesundheit } from "../lib/intelligence/lokal-dokument/sidecar.mjs";
-import { erzeugeSpeicherAttrappe } from "../lib/intelligence/quarantaene/speicher.mjs";
+import { SCHLUESSEL_PRAEFIX } from "../lib/intelligence/quarantaene/speicher.mjs";
 
 /** Harte Freigabekonstante für das alte externe Upload-Tor: Vorgabe AUS (404). */
 export const ALTPLAN_UPLOAD_AN = false;
@@ -166,6 +166,90 @@ const standardAudit = async (ereignis) => {
 };
 
 const standardStore = () => getStore({ name: "centric", consistency: "strong" });
+
+const BYTES_MARKER = "__f7bBytes";
+const BASE64_MUSTER = /^[A-Za-z0-9+/]*={0,2}$/;
+
+function kodierenQuarantaene(objekt) {
+  if (objekt === null) return null;
+  if (!objekt || typeof objekt !== "object" || Array.isArray(objekt)) {
+    throw new Error("QUARANTAENE_EINTRAG_UNGUELTIG");
+  }
+  const kopie = { ...objekt };
+  if (kopie.bytes instanceof Uint8Array) {
+    kopie.bytes = { [BYTES_MARKER]: "base64", wert: Buffer.from(kopie.bytes).toString("base64") };
+  } else if (kopie.bytes === null || kopie.bytes === undefined) {
+    kopie.bytes = null;
+  } else {
+    throw new Error("QUARANTAENE_BYTES_UNGUELTIG");
+  }
+  return kopie;
+}
+
+function dekodierenQuarantaene(objekt) {
+  if (objekt === null || objekt === undefined) return null;
+  if (typeof objekt !== "object" || Array.isArray(objekt)) return null;
+  const kopie = { ...objekt };
+  if (kopie.bytes === null || kopie.bytes === undefined) {
+    kopie.bytes = null;
+  } else if (
+    typeof kopie.bytes === "object"
+    && !Array.isArray(kopie.bytes)
+    && kopie.bytes[BYTES_MARKER] === "base64"
+    && typeof kopie.bytes.wert === "string"
+    && BASE64_MUSTER.test(kopie.bytes.wert)
+  ) {
+    kopie.bytes = Buffer.from(kopie.bytes.wert, "base64");
+  } else {
+    kopie.bytes = null;
+  }
+  return kopie;
+}
+
+function holeQuarantaeneStore(storeHolen) {
+  const st = storeHolen();
+  if (!st || typeof st.get !== "function" || typeof st.setJSON !== "function"
+    || typeof st.delete !== "function" || typeof st.list !== "function") {
+    throw new Error("QUARANTAENE_SPEICHER_NICHT_VERFUEGBAR");
+  }
+  return st;
+}
+
+/** Persistenter Quarantäne-Speicher über `ablage.mjs` (fail-closed, keine RAM-Attrappe). */
+function erzeugeAblageQuarantaeneSpeicher(storeHolen) {
+  const pruefeSchluessel = (k) => {
+    if (typeof k !== "string" || !k.startsWith(SCHLUESSEL_PRAEFIX)) {
+      throw new Error("QUARANTAENE_SCHLUESSEL_UNGUELTIG");
+    }
+  };
+  return {
+    async lesen(k) {
+      pruefeSchluessel(k);
+      const st = holeQuarantaeneStore(storeHolen);
+      return dekodierenQuarantaene(await st.get(k, { type: "json" }));
+    },
+    async schreiben(k, o) {
+      pruefeSchluessel(k);
+      const st = holeQuarantaeneStore(storeHolen);
+      await st.setJSON(k, kodierenQuarantaene(o));
+    },
+    async loeschen(k) {
+      pruefeSchluessel(k);
+      const st = holeQuarantaeneStore(storeHolen);
+      await st.delete(k);
+    },
+    async schluessel(praefix) {
+      if (typeof praefix !== "string" || !praefix.startsWith(SCHLUESSEL_PRAEFIX)) {
+        throw new Error("QUARANTAENE_PRAEFIX_UNGUELTIG");
+      }
+      const st = holeQuarantaeneStore(storeHolen);
+      const res = await st.list({ prefix: praefix });
+      const blobs = res && Array.isArray(res.blobs) ? res.blobs : [];
+      return blobs.map((b) => (b && typeof b.key === "string" ? b.key : ""))
+        .filter((k) => k.startsWith(praefix));
+    },
+  };
+}
 
 const SIDECAR_SONDE_FRIST_MS = 500;
 const QUARANTAENE_AUFRAEUM_INTERVALL_MS = 15 * 60_000;
@@ -381,7 +465,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     dsfaFreigabe: false,
     netzwerkIsoliert: false,
   });
-  const speicher = o.speicher || erzeugeSpeicherAttrappe();
+  const speicher = o.speicher || erzeugeAblageQuarantaeneSpeicher(storeHolen);
   const auditFn = typeof o.audit === "function" ? o.audit : standardAudit;
   const grenzen = o.grenzen ? { ...UPLOAD_GRENZEN, ...o.grenzen } : UPLOAD_GRENZEN;
   const lokalerPruefer = (nutztUmgebungsLokalModus || explizitLokalModus)
@@ -916,6 +1000,11 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           try {
             lokalErg = await lokalAdapter.auswerten({ mime, bytes, mandant: lokalMandant });
           } catch (e) {
+            try {
+              await aktiverDienst.verwerfen(sitzungKern, eintrag.id, { anlass: "abbruch" });
+            } catch {
+              /* Best-Effort: verhindert verwaiste Quarantäne-Einträge nach 503 */
+            }
             const code = e instanceof LokaleVerarbeitungFehler ? e.code : "LOKAL_FEHLER";
             return antwort({
               fehler: "Lokale Dokumentenverarbeitung derzeit nicht verfügbar.",
