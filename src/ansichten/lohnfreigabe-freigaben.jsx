@@ -264,20 +264,28 @@ const erklaerungText = (e) => (e.art === "kuendigung"
 import { PAKET_ANZEIGENAMEN } from "../../server/lib/tarifempfehlung.mjs";
 import { kanonischesPaket, paketBuchbar } from "../../server/lib/paketstand.mjs";
 
+import { KI_DATENSCHUTZ_HINWEIS, KI_DATENSCHUTZ_HINWEIS_VERSION } from "../lib/ki-datenschutz-hinweis.js";
+
 /* ---- Nr. 67 / WP-I35: Selbstbuchung (Leitung), dunkel ---- */
-/* Übergangskonstanten bis zur zentralen Integration von src/lib/ki-datenschutz-hinweis.js (W-KI-02B):
-   1-Zeilen-Tausch: import { KI_DATENSCHUTZ_HINWEIS, KI_DATENSCHUTZ_HINWEIS_VERSION } from "../lib/ki-datenschutz-hinweis.js"; */
-export const KI_DATENSCHUTZ_HINWEIS_VERSION_FALLBACK = "2026-12-28-v1";
-export const KI_DATENSCHUTZ_HINWEIS_FALLBACK = Object.freeze({
-  version: KI_DATENSCHUTZ_HINWEIS_VERSION_FALLBACK,
-  titel: "Vorvertraglicher KI-Datenschutzhinweis (CENTRIC Intelligence)",
-  anbieter: "Google Gemini Developer API (Paid Services)",
-  speicherung: "Missbrauchsprüfung bis zu 55 Tage durch Google; optionales Protokoll standardmäßig aus (bei Freigabe max. 7 Tage).",
-  training: "Kein Modelltraining mit Kundendaten (Paid Services).",
-  residenz: "Kein ZDR- und kein reines EU-Only-Versprechen; internationaler Drittlandtransfer auf Grundlage von EU-US DPF / SCCs.",
-  verarbeitung: "Pseudonymisierung als Standard; Klarnamen nur bei ausdrücklich freigegebener Betriebsrichtlinie.",
-  aufsicht: "Menschliche Aufsicht bleibt verbindlich — KI liefert Vorschläge, der Rechenkern prüft Regeln, die zuständige Person entscheidet.",
-});
+export const KI_DATENSCHUTZ_HINWEIS_VERSION_FALLBACK = KI_DATENSCHUTZ_HINWEIS_VERSION;
+const normalisiereKiHinweis = (h) => {
+  const q = h && typeof h === "object" ? h : KI_DATENSCHUTZ_HINWEIS;
+  const verboten = Array.isArray(q.forbiddenData) && q.forbiddenData.length
+    ? ` Ausschluss: ${q.forbiddenData.join(", ")}.`
+    : "";
+  return {
+    version: q.version || KI_DATENSCHUTZ_HINWEIS_VERSION,
+    titel: q.titel || "Vorvertraglicher KI-Datenschutzhinweis (CENTRIC Intelligence)",
+    anbieter: q.anbieter || q.provider || "",
+    speicherung: q.speicherung || [q.abuseMonitoringNote, q.optionalLogging ? `Optionales API-Logging: ${q.optionalLogging}.` : ""].filter(Boolean).join(" "),
+    training: q.training || (q.zeroTraining === true ? "Kein Modelltraining mit Kundendaten (Paid Services)." : ""),
+    residenz: q.residenz || [q.processingLocation, q.transferBasis].filter(Boolean).join(" "),
+    verarbeitung: q.verarbeitung || [q.pseudonymizationDefault === true ? "Pseudonymisierung als Standard (keine Klarnamen im Standardpfad)." : "", verboten.trim()].filter(Boolean).join(" "),
+    aufsicht: q.aufsicht || q.humanOversight || "",
+    avvStatus: q.avvStatus || "",
+  };
+};
+export const KI_DATENSCHUTZ_HINWEIS_FALLBACK = Object.freeze(normalisiereKiHinweis(KI_DATENSCHUTZ_HINWEIS));
 const PAKET_NAMEN = PAKET_ANZEIGENAMEN;
 const BUCHUNGSART = { tarif: "Tarifwechsel", intelligence: "Intelligence", credits: "Zusatzcredits", paket: "Branchenpaket",
   "anfrage-tarif": "Anfrage Tarif", "anfrage-intelligence": "Anfrage Intelligence", "anfrage-credits": "Anfrage Zusatzcredits", "anfrage-paket": "Anfrage Branchenpaket" };
@@ -354,10 +362,10 @@ export function SelbstbuchungKarte({
     return k !== null && typeof k.zum === "string" && typeof stand.monat === "string" && k.zum > stand.monat;
   };
   const brauchtKiDatenschutz = (o) => !!o && o.bereich === "intelligence" && o.zu !== null;
-  const kiHinweis = kiDatenschutzHinweis && typeof kiDatenschutzHinweis === "object" ? kiDatenschutzHinweis : KI_DATENSCHUTZ_HINWEIS_FALLBACK;
+  const kiHinweis = normalisiereKiHinweis(kiDatenschutzHinweis);
   const kiVersion = typeof kiDatenschutzVersion === "string" && kiDatenschutzVersion.trim()
     ? kiDatenschutzVersion.trim()
-    : (typeof kiHinweis.version === "string" && kiHinweis.version.trim() ? kiHinweis.version.trim() : KI_DATENSCHUTZ_HINWEIS_VERSION_FALLBACK);
+    : (typeof kiHinweis.version === "string" && kiHinweis.version.trim() ? kiHinweis.version.trim() : KI_DATENSCHUTZ_HINWEIS_VERSION);
   const waehlen = (o) => { setWahl(o); setZugestimmt(false); setKiDatenschutzZugestimmt(false); setFehler(null); setMeldung(null); };
   const senden = async (o, extra, text) => {
     setFehler(null); setMeldung(null); setLaeuft(true);
@@ -414,6 +422,7 @@ export function SelbstbuchungKarte({
                 {kiHinweis.residenz ? <li><strong>Datenresidenz & Drittlandtransfer:</strong> {kiHinweis.residenz}</li> : null}
                 {kiHinweis.verarbeitung ? <li><strong>Datenumfang & Pseudonymisierung:</strong> {kiHinweis.verarbeitung}</li> : null}
                 {kiHinweis.aufsicht ? <li><strong>Menschliche Aufsicht:</strong> {kiHinweis.aufsicht}</li> : null}
+                {kiHinweis.avvStatus ? <li><strong>AVV-Status:</strong> {kiHinweis.avvStatus}</li> : null}
               </ul>
             </section>
           )}

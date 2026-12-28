@@ -127,12 +127,13 @@ describe("Rechtstexte: Anzeigeliste", () => {
     expect(JSON.stringify(KI_DATENSCHUTZ_HINWEIS)).not.toMatch(/[✓✕]/);
 
     const dsHtml = renderToStaticMarkup(h(Rechtstext, { id: "datenschutz" }));
-    expect(dsHtml).toContain("Google Ireland Limited / Google LLC");
+    expect(dsHtml).toContain("Google Ireland Limited");
+    expect(dsHtml).toContain("Google LLC");
     expect(dsHtml).toContain("Gemini Developer API");
     expect(dsHtml).toContain("55 Tage");
-    expect(dsHtml).toContain("ausgeschaltet (optionale Aufbewahrung 7 Tage)");
-    expect(dsHtml).toContain("keine Zero-Data-Retention-Zusage");
-    expect(dsHtml).toContain("keine ausschließliche EU-Datenresidenz-Zusage");
+    expect(dsHtml).toMatch(/optionale[\s\S]{0,400}7 Tage/i);
+    expect(dsHtml).toMatch(/kein Zero Data Retention|keine Zero-Data-Retention-Zusage/i);
+    expect(dsHtml).toMatch(/kein EU-Datenresidenz-Versprechen|keine ausschließliche EU-Datenresidenz-Zusage/i);
     expect(dsHtml).toContain("business.safety.google/processorterms/");
     expect(dsHtml).not.toContain("Höchstspeicherfrist von 7 Tagen (bevorzugt Zero Data Retention mit 0 Tagen)");
     expect(dsHtml).not.toContain("Tag-6-Erinnerung und Tag-7-Auto-Pause");

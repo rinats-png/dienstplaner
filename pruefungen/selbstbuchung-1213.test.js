@@ -420,8 +420,8 @@ describe("Selbstbuchung", () => {
 
   it("W-KI-06: SelbstbuchungKarte enthält KI-Datenschutz-Fallback-Konstanten, keine Farbliterale und keine ✓/✕-Literale", async () => {
     const { readFileSync } = await import("node:fs");
-    expect(FL.KI_DATENSCHUTZ_HINWEIS_VERSION_FALLBACK).toBe("2026-12-28-v1");
-    expect(FL.KI_DATENSCHUTZ_HINWEIS_FALLBACK.anbieter).toMatch(/Google Gemini Developer API/i);
+    expect(FL.KI_DATENSCHUTZ_HINWEIS_VERSION_FALLBACK).toBe("2026-12-28-gemini-v1");
+    expect(FL.KI_DATENSCHUTZ_HINWEIS_FALLBACK.anbieter).toMatch(/Google.*Gemini Developer API/i);
     expect(FL.KI_DATENSCHUTZ_HINWEIS_FALLBACK.speicherung).toMatch(/55 Tage/);
     expect(FL.KI_DATENSCHUTZ_HINWEIS_FALLBACK.residenz).toMatch(/DPF|SCC/i);
     const src = readFileSync(path.resolve(import.meta.dirname, "../src/ansichten/lohnfreigabe-freigaben.jsx"), "utf8");
