@@ -250,8 +250,8 @@ const Q_WUERTTEMBERG_8 = quelle({
   url: "https://www.xn--avr-wrttemberg-ksb.de/teil-2-bestimmungen-zum-tvoed-allgemeiner-teil/abschnitt-ii-arbeitszeit/%C2%A7-8-ausgleich-fuer-sonderformen-der-arbeit/",
   herausgeber: "AVR-Württemberg Textausgabe (Diakonisches Werk Württemberg / Otto Bauer)",
   dokument: "AVR-Württemberg (Erstes Buch) — Teil 2 § 8 Ausgleich für Sonderformen der Arbeit",
-  fundstelle: "Online-Textausgabe § 8 Abs. 1–3, 5–6",
-  fassungStand: null,
+  fundstelle: "Online-Textausgabe § 8 Abs. 1–3, 5–6 (Sitemap lastmod 2026-05-27)",
+  fassungStand: "2026-05-27",
   gueltigAb: null,
   gueltigBis: null,
   epistemischerStatus: "primaerquelle_teilweise",
@@ -458,9 +458,119 @@ const Q_WUERTTEMBERG_26 = quelle({
 const Q_WUERTTEMBERG_46_BTK = quelle({
   url: "https://www.xn--avr-wrttemberg-ksb.de/%c2%a7-46-bereitschaftsdienstentgelt-seite-89/",
   herausgeber: "AVR-Württemberg Textausgabe (Diakonisches Werk Württemberg / Otto Bauer)",
-  dokument: "AVR-Württemberg (Erstes Buch) — Teil 3.1 Krankenhäuser (BT-K) § 46 Bereitschaftsdienstentgelt",
-  fundstelle: "Online-Textausgabe § 46 Abs. 1",
-  fassungStand: null,
+  dokument: "AVR-Württemberg (Erstes Buch) — Teil 3.2 Krankenhäuser (BT-K) § 46 Bereitschaftsdienstentgelt",
+  fundstelle: "Online-Textausgabe § 46 Abs. 1, 3–6 (Sitemap lastmod 2020-11-18)",
+  fassungStand: "2020-11-18",
+  gueltigAb: null,
+  gueltigBis: null,
+  epistemischerStatus: "primaerquelle_teilweise",
+});
+
+const Q_WUERTTEMBERG_39 = quelle({
+  url: "https://www.xn--avr-wrttemberg-ksb.de/%c2%a7-39-in-kraft-treten-laufzeit/",
+  herausgeber: "AVR-Württemberg Textausgabe (Diakonisches Werk Württemberg / Otto Bauer)",
+  dokument: "AVR-Württemberg (Erstes Buch) — Teil 2 § 39 In-Kraft-Treten, Laufzeit",
+  fundstelle: "Online-Textausgabe § 39 Abs. 4 Buchst. c (Anlagen A frühestens zum 31.03.2027 kündbar), Buchst. j (ab 01.01.2027)",
+  fassungStand: "2026-05-29",
+  gueltigAb: null,
+  gueltigBis: "2027-03-31",
+  epistemischerStatus: "primaerquelle_verifiziert",
+});
+
+const Q_WUERTTEMBERG_ANLAGE_A_2025 = quelle({
+  url: "https://www.xn--avr-wrttemberg-ksb.de/anlage-a-vka-1-april-2025-bis-30-april-2026/",
+  herausgeber: "AVR-Württemberg Textausgabe (Diakonisches Werk Württemberg / Otto Bauer)",
+  dokument: "AVR-Württemberg (Erstes Buch) — Teil 2 Anlage A (VKA) 1. April 2025 bis 30. April 2026",
+  fundstelle: "Online-Textausgabe Tabelle TVöD VKA EG 1–15 & 15 Ü (+3,0 % mind. 110 € ggü. Stand bis 31.03.2025; Sitemap lastmod 2026-05-27)",
+  fassungStand: "2026-05-27",
+  gueltigAb: "2025-04-01",
+  gueltigBis: "2026-04-30",
+  epistemischerStatus: "primaerquelle_verifiziert",
+});
+
+const Q_WUERTTEMBERG_ANLAGE_A_2026 = quelle({
+  url: "https://www.xn--avr-wrttemberg-ksb.de/anlage-a-vka-ab-1-mai-2026/",
+  herausgeber: "AVR-Württemberg Textausgabe (Diakonisches Werk Württemberg / Otto Bauer)",
+  dokument: "AVR-Württemberg (Erstes Buch) — Teil 2 Anlage A (VKA) ab 1. Mai 2026",
+  fundstelle: "Online-Textausgabe Tabelle TVöD VKA EG 1–15 & 15 Ü (+2,8 % linear ggü. 01.04.2025; Laufzeit § 39 Abs. 4 Buchst. c mind. bis 31.03.2027)",
+  fassungStand: "2026-05-27",
+  gueltigAb: "2026-05-01",
+  gueltigBis: "2027-03-31",
+  epistemischerStatus: "primaerquelle_verifiziert",
+});
+
+const Q_WUERTTEMBERG_ANLAGE_G_BTK = quelle({
+  url: "https://www.xn--avr-wrttemberg-ksb.de/erstes-buch-teil-3-2-anlage-g-zu-%c2%a7-46-abs-4-bt-k-bereitschaftsdienstentgelte-2021-2022/",
+  herausgeber: "AVR-Württemberg Textausgabe (Diakonisches Werk Württemberg / Otto Bauer)",
+  dokument: "AVR-Württemberg (Erstes Buch) — Teil 3.2 Anlage G zu § 46 Abs. 4 BT-K Bereitschaftsdienstentgelte 2025–2026",
+  fundstelle: "Online-Textausgabe Abschnitte I–III (EG 1–15/2Ü/15Ü, Ärzte, Anlage E P 5–P 16; Hinweis: WP-Slug lautet noch 2021-2022; Sitemap lastmod 2026-05-27)",
+  fassungStand: "2026-05-27",
+  gueltigAb: "2025-04-01",
+  gueltigBis: "2027-03-31",
+  epistemischerStatus: "primaerquelle_verifiziert",
+});
+
+const Q_WUERTTEMBERG_ANLAGE_G_BTB = quelle({
+  url: "https://www.xn--avr-wrttemberg-ksb.de/erstes-buch-teil-3-3-anlage-g-zu-%c2%a7-46-abs-4-bt-b-bereitschaftsdienstentgelt-2021-2022/",
+  herausgeber: "AVR-Württemberg Textausgabe (Diakonisches Werk Württemberg / Otto Bauer)",
+  dokument: "AVR-Württemberg (Erstes Buch) — Teil 3.3 Anlage G zu § 46 Abs. 4 BT-B Bereitschaftsdienstentgelt 2025–2026",
+  fundstelle: "Online-Textausgabe Abschnitte I–III (EG 1–15/15Ü, Anlage E P 5–P 16, Teil A Abschn. I Ziff. 2 / handwerklich ab 01.01.2026; Hinweis: WP-Slug lautet noch 2021-2022; Sitemap lastmod 2026-05-29)",
+  fassungStand: "2026-05-29",
+  gueltigAb: "2025-04-01",
+  gueltigBis: "2027-03-31",
+  epistemischerStatus: "primaerquelle_verifiziert",
+});
+
+const Q_WUERTTEMBERG_45_BTB = quelle({
+  url: "https://www.xn--avr-wrttemberg-ksb.de/%c2%a7-45-bereitschaftsdienst-und-rufbereitschaft-2/",
+  herausgeber: "AVR-Württemberg Textausgabe (Diakonisches Werk Württemberg / Otto Bauer)",
+  dokument: "AVR-Württemberg (Erstes Buch) — Teil 3.3 Pflege- und Betreuungseinrichtungen (BT-B) § 45 Bereitschaftsdienst und Rufbereitschaft",
+  fundstelle: "Online-Textausgabe § 45 Abs. 1–4, 8, 10 (Sitemap lastmod 2019-03-07)",
+  fassungStand: "2019-03-07",
+  gueltigAb: null,
+  gueltigBis: null,
+  epistemischerStatus: "primaerquelle_teilweise",
+});
+
+const Q_WUERTTEMBERG_46_BTB = quelle({
+  url: "https://www.xn--avr-wrttemberg-ksb.de/%c2%a7-46-bereitschaftsdienstentgelt/",
+  herausgeber: "AVR-Württemberg Textausgabe (Diakonisches Werk Württemberg / Otto Bauer)",
+  dokument: "AVR-Württemberg (Erstes Buch) — Teil 3.3 Pflege- und Betreuungseinrichtungen (BT-B) § 46 Bereitschaftsdienstentgelt",
+  fundstelle: "Online-Textausgabe § 46 Abs. 1–6 (Sitemap lastmod 2020-11-18)",
+  fassungStand: "2020-11-18",
+  gueltigAb: null,
+  gueltigBis: null,
+  epistemischerStatus: "primaerquelle_teilweise",
+});
+
+const Q_WUERTTEMBERG_49A_BTB = quelle({
+  url: "https://www.xn--avr-wrttemberg-ksb.de/%c2%a7-49a-ausgleich-fuer-sonderformen-der-arbeit/",
+  herausgeber: "AVR-Württemberg Textausgabe (Diakonisches Werk Württemberg / Otto Bauer)",
+  dokument: "AVR-Württemberg (Erstes Buch) — Teil 3.3 (BT-B) § 49a Ausgleich für Sonderformen der Arbeit",
+  fundstelle: "Online-Textausgabe § 49a Abs. 1–3 (Wechselschicht 250 € / 1,47 €/h, Dynamisierung nach 31.12.2026; Sitemap lastmod 2026-05-29)",
+  fassungStand: "2026-05-29",
+  gueltigAb: "2026-01-01",
+  gueltigBis: "2026-12-31",
+  epistemischerStatus: "primaerquelle_verifiziert",
+});
+
+const Q_WUERTTEMBERG_ERG_6_8 = quelle({
+  url: "https://www.xn--avr-wrttemberg-ksb.de/ergaenzungsbestimmung-zu-den-%c2%a7%c2%a7-6-bis-8/",
+  herausgeber: "AVR-Württemberg Textausgabe (Diakonisches Werk Württemberg / Otto Bauer)",
+  dokument: "AVR-Württemberg (Erstes Buch) — Ergänzungsbestimmung zu den §§ 6 bis 8 (kurzfristige Dienste an dienstfreien Tagen)",
+  fundstelle: "Online-Textausgabe Sätze 1–8 (60 € bis 96 h Vorlauf; Sitemap lastmod 2022-10-24)",
+  fassungStand: "2022-10-24",
+  gueltigAb: null,
+  gueltigBis: null,
+  epistemischerStatus: "primaerquelle_verifiziert",
+});
+
+const Q_WUERTTEMBERG_27 = quelle({
+  url: "https://www.xn--avr-wrttemberg-ksb.de/teil-2-bestimmungen-zum-tvoed-allgemeiner-teil/abschnitt-iv-urlaub-und-arbeitsbefreiung/%c2%a7-27-zusatzurlaub/",
+  herausgeber: "AVR-Württemberg Textausgabe (Diakonisches Werk Württemberg / Otto Bauer)",
+  dokument: "AVR-Württemberg (Erstes Buch) — Teil 2 § 27 Zusatzurlaub",
+  fundstelle: "Online-Textausgabe § 27 Abs. 1–4 (Sitemap lastmod 2020-11-18)",
+  fassungStand: "2020-11-18",
   gueltigAb: null,
   gueltigBis: null,
   epistemischerStatus: "primaerquelle_teilweise",
@@ -911,7 +1021,7 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     hinweis: "Anlage 4a (https://www.kirchenrecht-ekvw.de/document/7075, Ordnungsnr. 1100-4a, gültig ab 01.05.2026, ARR 28.05.2025), Anlage 5 (1100-5 ab 01.05.2026) und Anlage 6 (1100-6 inkl. KABl. 2026 I Nr. 34 S. 78–80 bis 2027) sind öffentlich HTTP 200 verifiziert; keine eigene Ruhezeitabweichung verifiziert (§ 5 ArbZG gilt); Folgeabschlüsse nach 31.03.2027 / 31.07.2027 offen.",
   },
   {
-    dokument: "AR-AVR Baden — Detailabgleich übriger §§ 20, 20a, Anlage 8 sowie allgemeine Entgelttabelle Anlage 2",
+    dokument: "AR-AVR Baden — Detailabgleich übriger §§ 20, 20a, Anlage 8, Urlaubs-Grunddauer & allgemeiner Entgelttabelle Anlage 2 (Einwendungsregister)",
     herausgeber: "Evangelische Landeskirche in Baden / Diakonisches Werk Baden",
     url: "https://www.kirchenrecht-baden.de/document/4083",
     fassungStand: "2025-07-30",
@@ -922,21 +1032,21 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     zugang: "teilweise_offen",
     p004Kategorie: "regional_unterschiedlich",
     wert: null,
-    hinweis: "Verifiziert sind § 9 Abs. 1, § 9a Abs. 3–4, § 15 Abs. 4a inkl. Ergänzungstabelle 59116.pdf (EG 1–4, 2026–2027), § 20a Buchst. d und § 28b (gestrichen seit 01.01.2022). Übrige Abweichungen und allgemeine Anlage-2-Tabellen bleiben null.",
+    hinweis: "Verifiziert sind § 9 Abs. 1, § 9a Abs. 1–4, § 9e Abs. 4 (Nachtarbeit 21:00–06:00 Uhr), § 15 Abs. 4a inkl. Ergänzungstabelle 59116.pdf (EG 1–4, 2026–2027), § 20a Buchst. d und § 28b (gestrichen seit 01.01.2022). Die EG 1–4 Erfahrungsstufe-1-Werte in 59116.pdf (01.03.2026 & 01.09.2026) entsprechen AVR.DD Anlage 2 centgenau; mangels öffentlichem badischem Einwendungsregister gem. § 3 Abs. 2 AR-AVR und konsolidierter badischer Gesamtausgabe bleiben entgeltrunde, übrige § 20a, schichtzulagen, Anlage 8 und Urlaubs-Grunddauer fail-closed null.",
   },
   {
-    dokument: "AVR-Württemberg (Erstes Buch) — Gesamtstand-Datum, allgemeine Entgeltrunde & Anlage G / BT-B Pflege Bereitschaftsdienst",
+    dokument: "AVR-Württemberg (Erstes Buch) — kein konsolidiertes Gesamtstand-Datum, eigene Ruhezeitabweichung (§ 5 ArbZG gilt), Dynamisierung § 8 Abs. 5–6 / § 49a Abs. 2 ab 01.01.2027 & Folgerunde nach 31.03.2027",
     herausgeber: "Diakonisches Werk Württemberg / Arbeitsrechtliche Kommission Württemberg",
     url: "https://www.xn--avr-wrttemberg-ksb.de/",
-    fassungStand: null,
+    fassungStand: "2026-05-29",
     gueltigAb: null,
     gueltigBis: null,
     region: "avr-wuerttemberg",
     epistemischerStatus: "offen",
     zugang: "teilweise_offen",
-    p004Kategorie: "oeffentlich_recherchierbar",
+    p004Kategorie: "nicht_oeffentlich_tarif",
     wert: null,
-    hinweis: "Verifiziert sind §§ 6 Abs. 1–2, 7 Abs. 5, 8 Abs. 1–6, 26 Abs. 1 (30 → 31 AT ab 2027) sowie BT-K § 46 Abs. 1. Gesamtstand-Datum, Entgeltrunde, Anlage G Euro-Beträge und BT-B Pflege bleiben null.",
+    hinweis: "Verifiziert sind §§ 6–8, 26 (30 → 31 AT ab 2027), 27, 39 Abs. 4 Buchst. c (31.03.2027), Ergänzungsbestimmung §§ 6–8 (60 € / 96 h), Anlage A (01.04.2025–31.03.2027), BT-K § 46 + Anlage G, BT-B §§ 45/46/49a + Anlage G (WP-Slugs lauten noch 2021-2022). Offen bleiben die Ruhezeitklausel (keine eigene Abweichung, § 5 ArbZG gilt) sowie künftige Dynamisierungsschritte nach 31.12.2026 / Folgetabellen nach 31.03.2027.",
   },
   {
     dokument: "KTD — abweichende Ruhezeit (§ 5 ArbZG gilt) & Folgerunde nach 31.12.2027",
@@ -1604,7 +1714,7 @@ function baueAvrBaden(stichtag) {
       primaerquelleStand: Q_BADEN_AR_AVR.fassungStand,
       epistemischerStatus: "primaerquelle_teilweise",
     },
-    entgeltrunde: offenerWert("entgeltrunde", "Allgemeine AR-AVR-Entgeltrunde / Anlage 2 nicht separat verifiziert; § 15 Abs. 4a (+2 %/+4 %) gilt ausschließlich für Erfahrungsstufe 2 der EG 1–4 (siehe erfahrungsstufe2ZuschlagEg1Bis4)."),
+    entgeltrunde: offenerWert("entgeltrunde", "Kein separates badisches Einwendungsregister (§ 3 Abs. 2 AR-AVR) bzw. vollständige Anlage-2-PDF veröffentlicht (59116.pdf EG 1–4 Erfahrungsstufe 1 stimmt 2026-03-01 & 2026-09-01 centgenau mit AVR.DD Anlage 2 überein); § 15 Abs. 4a (+2 %/+4 %) gilt ausschließlich für Erfahrungsstufe 2 der EG 1–4 (siehe erfahrungsstufe2ZuschlagEg1Bis4)."),
     erfahrungsstufe2ZuschlagEg1Bis4,
     ergaenzungstabelleZu15,
     arbeitszeit: {
@@ -1618,27 +1728,177 @@ function baueAvrBaden(stichtag) {
       ruhezeitKuerzungDvMinStunden: wertEintrag(9, "stunden", Q_BADEN_AR_AVR, { hinweis: "AR-AVR § 9a Abs. 4 (Ausgleich längstens 8 Wochen; max. 1×/Wo. oder 2×/14 Tage)." }),
     },
     nachtfenster: {
-      von: offenerWert("uhrzeit", "Nicht direkt aus AR-AVR Baden verifiziert."),
-      bis: offenerWert("uhrzeit", "Nicht direkt aus AR-AVR Baden verifiziert."),
+      von: wertEintrag("21:00", "uhrzeit", Q_BADEN_AR_AVR, { hinweis: "AR-AVR § 9e Abs. 4 (document/4083): Nachtarbeit ist die Arbeit zwischen 21.00 und 6.00 Uhr." }),
+      bis: wertEintrag("06:00", "uhrzeit", Q_BADEN_AR_AVR, { hinweis: "AR-AVR § 9e Abs. 4 (document/4083)." }),
     },
     zuschlaege: {
       vorfesttageOsternPfingstenOhneFa: wertEintrag(25, "prozent", Q_BADEN_AR_AVR, { hinweis: "AR-AVR zu § 20a Abs. 1 Buchst. d aa (nach 12:00 Uhr)." }),
       vorfesttageWeihnachtenNeujahrOhneFa: wertEintrag(100, "prozent", Q_BADEN_AR_AVR, { hinweis: "AR-AVR zu § 20a Abs. 1 Buchst. d bb (nach 12:00 Uhr)." }),
-      uebrigeZuschlaege: offenerWert("prozent", "Übrige § 20a-Abweichungen und aktuelle Rundschreiben nicht vollständig geprüft."),
+      uebrigeZuschlaege: offenerWert("prozent", "Dynamische Verweisung über § 3 Abs. 2 AR-AVR auf AVR.DD (§ 20a a–c, e); mangels öffentlichem badischem Einwendungsregister fail-closed null."),
     },
-    schichtzulagen: offenerWert("objekt", "Nicht direkt aus AR-AVR Baden verifiziert."),
-    bereitschaftUndRufbereitschaft: offenerWert("objekt", "Nicht direkt aus AR-AVR Baden verifiziert."),
+    schichtzulagen: offenerWert("objekt", "Nicht in AR-AVR 921.200 gesondert abgedruckt; dynamische Verweisung über § 3 Abs. 2 AR-AVR auf AVR.DD ohne öffentliches Einwendungsregister (fail-closed null)."),
+    bereitschaftUndRufbereitschaft: offenerWert("objekt", "AR-AVR § 9 Abs. 3 verweist auf Anlage 8 (dynamisch über § 3 Abs. 2 AR-AVR ohne öffentliches Einwendungsregister; fail-closed null)."),
     urlaub: {
-      erholungsurlaub5TageWoche: offenerWert("arbeitstage_je_jahr", "§ 28a Abs. 8 ergänzt (Übergangsmonat), Grunddauer verweist auf AVR.DD — § 28b ist seit 01.01.2022 gestrichen (GVBl. 2022 I Nr. 11 S. 38)."),
+      erholungsurlaub5TageWoche: offenerWert("arbeitstage_je_jahr", "§ 28a Abs. 8 ergänzt (Übergangsmonat), Grunddauer verweist dynamisch über § 3 Abs. 2 AR-AVR auf AVR.DD — § 28b ist seit 01.01.2022 gestrichen (GVBl. 2022 I Nr. 11 S. 38)."),
     },
     mvgEkd: AVR_MVG_EKD_REFERENZ,
   };
 }
 
+const AVR_WUE_ANLAGE_A_20250401 = [
+  { eg: "15", stufen: [5669.12, 6039.84, 6453.36, 7017.89, 7598.61, 7980.65] },
+  { eg: "14", stufen: [5153.96, 5489.64, 5928.03, 6414.51, 6956.78, 7346.09] },
+  { eg: "13", stufen: [4767.62, 5135.53, 5554.35, 6009.06, 6544.14, 6834.5] },
+  { eg: "12", stufen: [4295.43, 4718.78, 5213.52, 5762.47, 6406.61, 6712.24] },
+  { eg: "11", stufen: [4153.35, 4542.72, 4908.58, 5305.54, 5848.79, 6154.45] },
+  { eg: "10", stufen: [4012.19, 4317.28, 4664.1, 5040.24, 5459.1, 5596.64] },
+  { eg: "9c", stufen: [3901.48, 4173.64, 4469.61, 4788.53, 5131.37, 5377.14] },
+  { eg: "9b", stufen: [3676.89, 3929.0, 4089.07, 4562.79, 4843.49, 5168.65] },
+  { eg: "9a", stufen: [3558.96, 3772.32, 3986.06, 4461.84, 4569.48, 4844.33] },
+  { eg: "8", stufen: [3391.44, 3596.59, 3738.68, 3883.66, 4040.37, 4115.73] },
+  { eg: "7", stufen: [3205.23, 3441.58, 3582.38, 3724.47, 3860.94, 3935.06] },
+  { eg: "6", stufen: [3152.04, 3346.55, 3482.94, 3617.92, 3750.49, 3819.26] },
+  { eg: "5", stufen: [3038.99, 3227.67, 3355.11, 3490.06, 3615.47, 3680.28] },
+  { eg: "4", stufen: [2912.62, 3103.55, 3263.75, 3363.48, 3463.2, 3521.6] },
+  { eg: "3", stufen: [2872.69, 3078.02, 3127.99, 3242.21, 3327.92, 3406.43] },
+  { eg: "2", stufen: [2692.16, 2894.28, 2944.67, 3016.58, 3174.63, 3339.97] },
+  { eg: "1", stufen: [null, 2465.52, 2498.86, 2540.55, 2579.42, 2679.47] },
+  { eg: "15 Ü", stufen: [null, 6955.18, 7685.88, 8378.11, 8839.65, 8947.29] },
+];
+
+const AVR_WUE_ANLAGE_A_20260501 = [
+  { eg: "15", stufen: [5827.86, 6208.96, 6634.05, 7214.39, 7811.37, 8204.11] },
+  { eg: "14", stufen: [5298.27, 5643.35, 6094.01, 6594.12, 7151.57, 7551.78] },
+  { eg: "13", stufen: [4901.11, 5279.32, 5709.87, 6177.31, 6727.38, 7025.87] },
+  { eg: "12", stufen: [4415.7, 4850.91, 5359.5, 5923.82, 6586.0, 6900.18] },
+  { eg: "11", stufen: [4269.64, 4669.92, 5046.03, 5454.1, 6012.56, 6326.77] },
+  { eg: "10", stufen: [4124.53, 4438.16, 4794.69, 5181.37, 5611.95, 5753.35] },
+  { eg: "9c", stufen: [4010.72, 4290.5, 4594.76, 4922.61, 5275.05, 5527.7] },
+  { eg: "9b", stufen: [3779.84, 4039.01, 4203.56, 4690.55, 4979.11, 5313.37] },
+  { eg: "9a", stufen: [3658.61, 3877.94, 4097.67, 4586.77, 4697.43, 4979.97] },
+  { eg: "8", stufen: [3486.4, 3697.29, 3843.36, 3992.4, 4153.5, 4230.97] },
+  { eg: "7", stufen: [3294.98, 3537.94, 3682.69, 3828.76, 3969.05, 4045.24] },
+  { eg: "6", stufen: [3240.3, 3440.25, 3580.46, 3719.22, 3855.5, 3926.2] },
+  { eg: "5", stufen: [3124.08, 3318.04, 3449.05, 3587.78, 3716.7, 3783.33] },
+  { eg: "4", stufen: [2994.17, 3190.45, 3355.14, 3457.66, 3560.17, 3620.2] },
+  { eg: "3", stufen: [2953.13, 3164.2, 3215.57, 3332.99, 3421.1, 3501.81] },
+  { eg: "2", stufen: [2767.54, 2975.32, 3027.12, 3101.04, 3263.52, 3433.49] },
+  { eg: "1", stufen: [null, 2534.55, 2568.83, 2611.69, 2651.64, 2754.5] },
+  { eg: "15 Ü", stufen: [null, 7149.93, 7901.08, 8612.7, 9087.16, 9197.81] },
+];
+
+const AVR_WUE_ANLAGE_G_BTK = {
+  "2025-04-01": {
+    anlageA: [
+      ["EG 15", 36.23], ["EG 14", 33.41], ["EG 13", 31.96], ["EG 12", 30.22],
+      ["EG 11", 27.65], ["EG 10", 25.47], ["EG 9c", 25.39], ["EG 9b", 24.07],
+      ["EG 9a", 23.28], ["EG 8", 22.81], ["EG 7", 21.85], ["EG 6", 20.93],
+      ["EG 5", 20.11], ["EG 4", 19.16], ["EG 3", 18.41], ["EG 2 Ü", 17.67],
+      ["EG 2", 17.31], ["EG 1", 14.37], ["EG 15 Ü", 41.48],
+    ],
+    aerzte: [
+      ["§ 51 Abs. 3 BT-K", 49.11], ["§ 51 Abs. 4 BT-K", 46.06], ["II", 41.63], ["I", 34.26],
+    ],
+    anlageE: [
+      ["P 16", 32.85], ["P 15", 30.68], ["P 14", 28.99], ["P 13", 27.17],
+      ["P 12", 26.16], ["P 11", 25.22], ["P 10", 24.08], ["P 9", 23.7],
+      ["P 8", 22.66], ["P 7", 21.7], ["P 6", 20.11], ["P 5", 18.67],
+    ],
+  },
+  "2026-05-01": {
+    anlageA: [
+      ["EG 15", 37.24], ["EG 14", 34.35], ["EG 13", 32.85], ["EG 12", 31.07],
+      ["EG 11", 28.42], ["EG 10", 26.18], ["EG 9c", 26.1], ["EG 9b", 24.74],
+      ["EG 9a", 23.93], ["EG 8", 23.45], ["EG 7", 22.46], ["EG 6", 21.52],
+      ["EG 5", 20.67], ["EG 4", 19.7], ["EG 3", 18.93], ["EG 2 Ü", 18.16],
+      ["EG 2", 17.79], ["EG 1", 14.77], ["EG 15 Ü", 42.64],
+    ],
+    aerzte: [
+      ["§ 51 Abs. 3 BT-K", 50.49], ["§ 51 Abs. 4 BT-K", 47.35], ["II", 42.8], ["I", 35.22],
+    ],
+    anlageE: [
+      ["P 16", 33.77], ["P 15", 31.54], ["P 14", 29.8], ["P 13", 27.93],
+      ["P 12", 26.89], ["P 11", 25.93], ["P 10", 24.75], ["P 9", 24.36],
+      ["P 8", 23.29], ["P 7", 22.31], ["P 6", 20.67], ["P 5", 19.19],
+    ],
+  },
+};
+
+const AVR_WUE_ANLAGE_G_BTB = {
+  "2025-04-01": {
+    anlageA: [
+      ["EG 15", 42.31], ["EG 14", 39.05], ["EG 13", 35.8], ["EG 12", 35.1],
+      ["EG 11", 34.63], ["EG 10", 31.45], ["EG 9c", 27.59], ["EG 9b", 26.93],
+      ["EG 9a", 26.25], ["EG 8", 25.06], ["EG 7", 24.12], ["EG 6", 23.29],
+      ["EG 5", 21.86], ["EG 4", 21.17], ["EG 3", 20.56], ["EG 2", 19.93],
+      ["EG 1", 16.1], ["EG 15 Ü", 45.54],
+    ],
+    anlageE: [
+      ["P 16", 37.71], ["P 15", 34.92], ["P 14", 32.92], ["P 13", 30.97],
+      ["P 12", 29.48], ["P 11", 28.69], ["P 10", 27.22], ["P 9", 26.62],
+      ["P 8", 26.09], ["P 7", 25.11], ["P 6", 22.96], ["P 5", 21.16],
+    ],
+    handwerkAb2026: [
+      ["9a", 26.9], ["8", 25.93], ["7", 24.78], ["6", 23.82],
+      ["5", 22.78], ["4", 21.73], ["3", 20.87], ["2Ü", 20.0], ["2", 19.47],
+    ],
+  },
+  "2026-05-01": {
+    anlageA: [
+      ["EG 15", 43.49], ["EG 14", 40.14], ["EG 13", 36.8], ["EG 12", 36.08],
+      ["EG 11", 35.6], ["EG 10", 32.33], ["EG 9c", 28.36], ["EG 9b", 27.68],
+      ["EG 9a", 26.99], ["EG 8", 25.76], ["EG 7", 24.8], ["EG 6", 23.94],
+      ["EG 5", 22.47], ["EG 4", 21.76], ["EG 3", 21.14], ["EG 2", 20.49],
+      ["EG 1", 16.55], ["EG 15 Ü", 46.82],
+    ],
+    anlageE: [
+      ["P 16", 38.77], ["P 15", 35.9], ["P 14", 33.84], ["P 13", 31.84],
+      ["P 12", 30.31], ["P 11", 29.49], ["P 10", 27.98], ["P 9", 27.37],
+      ["P 8", 26.82], ["P 7", 25.81], ["P 6", 23.6], ["P 5", 21.75],
+    ],
+    handwerkAb2026: [
+      ["9a", 27.65], ["8", 26.66], ["7", 25.47], ["6", 24.49],
+      ["5", 23.42], ["4", 22.34], ["3", 21.45], ["2Ü", 20.56], ["2", 20.02],
+    ],
+  },
+};
+
 function baueAvrWuerttemberg(stichtag) {
+  const entgeltrunde = stichtagAuswahl([
+    {
+      gueltigAb: "2025-04-01",
+      gueltigBis: "2026-04-30",
+      wert: { linearProzent: 3.0, mindestbetragEur: 110 },
+      quelle: Q_WUERTTEMBERG_ANLAGE_A_2025,
+      hinweis: "Anlage A (VKA) 01.04.2025–30.04.2026 (+3,0 % mind. 110 € ggü. Stand bis 31.03.2025; 106/106 Zellen exakt geprüft).",
+    },
+    {
+      gueltigAb: "2026-05-01",
+      gueltigBis: "2027-03-31",
+      wert: { linearProzent: 2.8, mindestbetragEur: null },
+      quelle: Q_WUERTTEMBERG_ANLAGE_A_2026,
+      hinweis: "Anlage A (VKA) ab 01.05.2026 (+2,8 % linear ggü. 01.04.2025; 106/106 Zellen exakt geprüft; § 39 Abs. 4 Buchst. c: frühestens zum 31.03.2027 kündbar).",
+    },
+  ], stichtag, "entgeltrunde", "Außerhalb der verifizierten AVR-Wü/I-Anlage-A-Laufzeit 01.04.2025–31.03.2027 (fail-closed null).");
+
+  const anlageATabelle = stichtagAuswahl([
+    { gueltigAb: "2025-04-01", gueltigBis: "2026-04-30", wert: AVR_WUE_ANLAGE_A_20250401, quelle: Q_WUERTTEMBERG_ANLAGE_A_2025, hinweis: "Anlage A (VKA) EG 1–15 & 15 Ü, Stufen 1–6 (01.04.2025–30.04.2026)." },
+    { gueltigAb: "2026-05-01", gueltigBis: "2027-03-31", wert: AVR_WUE_ANLAGE_A_20260501, quelle: Q_WUERTTEMBERG_ANLAGE_A_2026, hinweis: "Anlage A (VKA) EG 1–15 & 15 Ü, Stufen 1–6 (ab 01.05.2026, Laufzeit mind. bis 31.03.2027 gem. § 39 Abs. 4 Buchst. c)." },
+  ], stichtag, "tabelle_eur_je_monat", "Anlage A außerhalb 01.04.2025–31.03.2027 nicht hinterlegt (fail-closed null).");
+
+  const anlageGBtkTabelle = stichtagAuswahl([
+    { gueltigAb: "2025-04-01", gueltigBis: "2026-04-30", wert: AVR_WUE_ANLAGE_G_BTK["2025-04-01"], quelle: Q_WUERTTEMBERG_ANLAGE_G_BTK, hinweis: "Anlage G zu § 46 Abs. 4 BT-K 01.04.2025–30.04.2026 (WP-Slug lautet noch 2021-2022)." },
+    { gueltigAb: "2026-05-01", gueltigBis: "2027-03-31", wert: AVR_WUE_ANLAGE_G_BTK["2026-05-01"], quelle: Q_WUERTTEMBERG_ANLAGE_G_BTK, hinweis: "Anlage G zu § 46 Abs. 4 BT-K ab 01.05.2026 (Laufzeit mind. bis 31.03.2027 gem. § 39 Abs. 4 Buchst. c; WP-Slug lautet noch 2021-2022)." },
+  ], stichtag, "tabelle_eur_je_stunde", "Anlage G BT-K außerhalb 01.04.2025–31.03.2027 nicht hinterlegt (fail-closed null).");
+
+  const anlageGBtbTabelle = stichtagAuswahl([
+    { gueltigAb: "2025-04-01", gueltigBis: "2026-04-30", wert: AVR_WUE_ANLAGE_G_BTB["2025-04-01"], quelle: Q_WUERTTEMBERG_ANLAGE_G_BTB, hinweis: "Anlage G zu § 46 Abs. 4 BT-B 01.04.2025–30.04.2026 (Abschnitt III Maßgabe handwerklich erst ab 01.01.2026; WP-Slug lautet noch 2021-2022)." },
+    { gueltigAb: "2026-05-01", gueltigBis: "2027-03-31", wert: AVR_WUE_ANLAGE_G_BTB["2026-05-01"], quelle: Q_WUERTTEMBERG_ANLAGE_G_BTB, hinweis: "Anlage G zu § 46 Abs. 4 BT-B ab 01.05.2026 (Laufzeit mind. bis 31.03.2027; WP-Slug lautet noch 2021-2022)." },
+  ], stichtag, "tabelle_eur_je_stunde", "Anlage G BT-B außerhalb 01.04.2025–31.03.2027 nicht hinterlegt (fail-closed null).");
+
   const urlaub = stichtagAuswahl([
-    { gueltigAb: "2026-01-01", gueltigBis: "2026-12-31", wert: 30, quelle: Q_WUERTTEMBERG_26, hinweis: "§ 26 Abs. 1 Satz 2 AVR-Wü/I (bis 31.12.2026; Online-Ausgabe ohne Gesamtstand-Datum)." },
-    { gueltigAb: "2027-01-01", gueltigBis: null, wert: 31, quelle: Q_WUERTTEMBERG_26, hinweis: "§ 26 Abs. 1 Satz 2 AVR-Wü/I ab 01.01.2027 (Hinweis in Online-Textausgabe)." },
+    { gueltigAb: "2026-01-01", gueltigBis: "2026-12-31", wert: 30, quelle: Q_WUERTTEMBERG_26, hinweis: "§ 26 Abs. 1 Satz 2 AVR-Wü/I (bis 31.12.2026)." },
+    { gueltigAb: "2027-01-01", gueltigBis: null, wert: 31, quelle: Q_WUERTTEMBERG_26, hinweis: "§ 26 Abs. 1 Satz 2 AVR-Wü/I ab 01.01.2027 (Kündigungsmöglichkeit § 39 Abs. 4 Buchst. j beachten)." },
   ], stichtag, "arbeitstage_je_jahr", "Vor 2026-01-01 nicht als 2026/2027-Referenz geladen (fail-closed null).");
 
   const wechselschichtMonat = stichtagAuswahl([
@@ -1649,20 +1909,26 @@ function baueAvrWuerttemberg(stichtag) {
     { gueltigAb: "2026-01-01", gueltigBis: "2026-12-31", wert: 100, quelle: Q_WUERTTEMBERG_8, hinweis: "§ 8 Abs. 6 AVR-Wü/I (nicht ständig: 0,59 €/h; auch für geteilten Dienst; Protokollerklärung: Dynamisierung nach 31.12.2026)." },
   ], stichtag, "eur_je_monat", "Ab 2027-01-01 wegen Dynamisierungsklausel (Protokollerklärung § 8 Abs. 5–6) bzw. vor 2026-01-01 fail-closed null.");
 
+  const pflegeWechselschichtMonatBtB = stichtagAuswahl([
+    { gueltigAb: "2026-01-01", gueltigBis: "2026-12-31", wert: { staendigEurMonat: 250, nichtStaendigEurStunde: 1.47 }, quelle: Q_WUERTTEMBERG_49A_BTB, hinweis: "§ 49a Abs. 2 BT-B (Dynamisierung bei allgemeinen Entgeltanpassungen nach 31.12.2026)." },
+  ], stichtag, "objekt", "Ab 2027-01-01 wegen Dynamisierungsklausel (§ 49a Abs. 2 Satz 3 BT-B) bzw. vor 2026-01-01 fail-closed null.");
+
   return {
     region: "avr-wuerttemberg",
     name: "AVR-Württemberg — Erstes Buch (TVöD-VKA-orientiert)",
     regelwerkTyp: "avr_wuerttemberg_eigenstaendig",
-    anwendungsbereich: "Diakonische Einrichtungen in Württemberg (kein AVR.DD-Abdruck, sondern TVöD-VKA-orientierte Eigenfassung).",
+    anwendungsbereich: "Diakonische Einrichtungen in Württemberg (TVöD-VKA-orientierte Eigenfassung; Online-Ausgabe ohne Gesamtstand-Datum, Sitemap zuletzt aktualisiert 2026-12-22, zitierte Tabellen lastmod 2026-05-27/29).",
     gueltigkeit: {
       stichtag,
-      primaerquelleStand: null,
+      primaerquelleStand: "2026-05-29",
       epistemischerStatus: "primaerquelle_teilweise",
     },
-    entgeltrunde: offenerWert("entgeltrunde", "Online-Textausgabe nennt kein konsolidiertes 2026/2027-Standdatum (Anlage A VKA ab 01.05.2026 separat veröffentlicht)."),
+    entgeltrunde,
+    anlageATabelle,
     arbeitszeit: {
-      wochenstundenVollzeit: wertEintrag(39, "stunden_je_woche", Q_WUERTTEMBERG_6, { hinweis: "§ 6 Abs. 1 AVR-Wü/I (Abs. 1a: einvernehmliche Erhöhung bis 42 h möglich)." }),
+      wochenstundenVollzeit: wertEintrag(39, "stunden_je_woche", Q_WUERTTEMBERG_6, { hinweis: "§ 6 Abs. 1 AVR-Wü/I (Abs. 1a: einvernehmliche Erhöhung bis 42 h möglich; frühestens kündbar 31.12.2029 gem. § 39 Abs. 4 Buchst. j)." }),
       ausgleichszeitraum: wertEintrag("1_jahr", "zeitraum", Q_WUERTTEMBERG_6, { hinweis: "§ 6 Abs. 2 AVR-Wü/I (bis zu 1 Jahr; bei ständiger Wechselschicht-/Schichtarbeit längerer Zeitraum zulässig)." }),
+      anlageALaufzeitBis: wertEintrag("2027-03-31", "datum", Q_WUERTTEMBERG_39, { hinweis: "§ 39 Abs. 4 Buchst. c AVR-Wü/I: Anlagen A frühestens zum 31.03.2027 kündbar." }),
     },
     ruhezeitUndPausen: {
       ruhezeitStunden: offenerWert("stunden", "Nicht direkt aus AVR-Wü verifiziert; § 5 ArbZG (11 h) gilt als Untergrenze."),
@@ -1679,12 +1945,19 @@ function baueAvrWuerttemberg(stichtag) {
       feiertagOhneFa: wertEintrag(135, "prozent", Q_WUERTTEMBERG_8, { hinweis: "§ 8 Abs. 1 Satz 2 Buchst. d (Deckel gesamt 235 %)." }),
       feiertagMitFa: wertEintrag(35, "prozent", Q_WUERTTEMBERG_8, { hinweis: "§ 8 Abs. 1 Satz 2 Buchst. d." }),
       vorfesttage24Und31Dez: wertEintrag(35, "prozent", Q_WUERTTEMBERG_8, { hinweis: "§ 8 Abs. 1 Satz 2 Buchst. e (ab 06:00 Uhr)." }),
-      samstag: wertEintrag(20, "prozent", Q_WUERTTEMBERG_8, { hinweis: "§ 8 Abs. 1 Satz 2 Buchst. f (13:00–21:00 Uhr, sofern keine Wechselschicht-/Schichtarbeit)." }),
+      samstag: wertEintrag(20, "prozent", Q_WUERTTEMBERG_8, { hinweis: "§ 8 Abs. 1 Satz 2 Buchst. f (13:00–21:00 Uhr; BT-B § 49a Abs. 1: auch in Wechselschicht-/Schichtarbeit)." }),
       konkurrenzregel: wertEintrag("hoechster_aus_c_bis_f", "regel", Q_WUERTTEMBERG_8, { hinweis: "§ 8 Abs. 1 Satz 3." }),
     },
     schichtzulagen: {
       wechselschichtMonat,
       schichtMonat,
+      pflegeWechselschichtMonatBtB,
+      einspringzuschlag: wertEintrag(
+        { eurJeDienst: 60, vorlaufStundenMax: 96, teilzeitKuerzung: false, ausgleichMonate: 2, ausgleichDringendMonate: 3 },
+        "objekt",
+        Q_WUERTTEMBERG_ERG_6_8,
+        { hinweis: "Ergänzungsbestimmung zu den §§ 6 bis 8 AVR-Wü/I (freiwillige kurzfristige Übernahme an dienstfreien Tagen)." },
+      ),
     },
     bereitschaftUndRufbereitschaft: {
       rufbereitschaftPauschale: wertEintrag({ moBisFr: 2, saSoFt: 4 }, "stundenentgelte_je_tag", Q_WUERTTEMBERG_8, { hinweis: "§ 8 Abs. 3 Satz 2." }),
@@ -1696,11 +1969,46 @@ function baueAvrWuerttemberg(stichtag) {
         ],
         "faktor_staffel",
         Q_WUERTTEMBERG_46_BTK,
-        { hinweis: "Teil 3.1 Krankenhäuser (BT-K) § 46 Abs. 1 AVR-Wü/I (Anlage G Euro-Beträge & BT-B Pflege offen)." },
+        { hinweis: "Teil 3.2 Krankenhäuser (BT-K) § 46 Abs. 1 AVR-Wü/I (Abs. 3: 28,5 %; Abs. 5: Feiertag +25 %; Abs. 6: Nacht +15 %)." },
       ),
+      bereitschaftsdienstStufenBtB: wertEintrag(
+        {
+          einsatzanteilStaffel: [
+            { stufe: "A", einsatzanteilVon: 0, einsatzanteilBis: 10, faktor: 0.15 },
+            { stufe: "B", einsatzanteilVon: 10, einsatzanteilBis: 25, faktor: 0.25 },
+            { stufe: "C", einsatzanteilVon: 25, einsatzanteilBis: 40, faktor: 0.40 },
+            { stufe: "D", einsatzanteilVon: 40, einsatzanteilBis: 49, faktor: 0.55 },
+          ],
+          monatsanzahlZuschlag: { bd1Bis8: 0.25, bd9Bis12: 0.35, abBd13: 0.45 },
+          erholungsheimeFaktor: 0.25,
+          erholungsheimeAbBd9Zusatz: 0.15,
+          nachtZuschlagProzent: 15,
+        },
+        "objekt",
+        Q_WUERTTEMBERG_46_BTB,
+        { hinweis: "Teil 3.3 Pflege- und Betreuungseinrichtungen (BT-B) § 46 Abs. 1, 3, 5 AVR-Wü/I." },
+      ),
+      bereitschaftsdienstGrenzenBtB: wertEintrag(
+        {
+          maxStundenNormal: { stufenAB: 16, stufenCD: 13 },
+          maxStundenDv: 24,
+          optOutWochenSchnittMax: { stufenAB: 58, stufenCD: 54 },
+        },
+        "objekt",
+        Q_WUERTTEMBERG_45_BTB,
+        { hinweis: "Teil 3.3 Pflege- und Betreuungseinrichtungen (BT-B) § 45 Abs. 2–4 AVR-Wü/I." },
+      ),
+      anlageGBtkTabelle,
+      anlageGBtbTabelle,
     },
     urlaub: {
       erholungsurlaub5TageWoche: urlaub,
+      zusatzurlaub: wertEintrag(
+        { wechselschichtJeMonate: 2, schichtJeMonate: 4, deckelTage: 6, gesamtDeckelStandard: 35, gesamtDeckelAb50Lj: 36 },
+        "objekt",
+        Q_WUERTTEMBERG_27,
+        { hinweis: "§ 27 Abs. 1 & 4 AVR-Wü/I (Gesamturlaubsdeckel gilt nicht für Abs. 1–2)." },
+      ),
     },
     mvgEkd: AVR_MVG_EKD_REFERENZ,
   };
