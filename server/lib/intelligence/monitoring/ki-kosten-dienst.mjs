@@ -48,7 +48,7 @@ import {
 } from "./budget-ueberwachung.mjs";
 import { MIKRO_JE_EURO } from "../credits-vorgaben.mjs";
 import { bestandKernLesenStreng } from "../../bestand.mjs";
-import { betriebstag, kalendertagEcht } from "../../betriebszeit.mjs";
+import { kalendertagEcht } from "../../betriebszeit.mjs";
 import { getStore } from "../../ablage.mjs";
 
 const ABRECHNUNG_ZUSTAND_KEY = "abrechnung:buchhaltung:zustand";
@@ -198,17 +198,29 @@ export function mandantMetadatenStrippen(m, raum = "") {
   const erlaubteFelder = [
     "seit",
     "kundennummer",
+    "kundeId",
     "preisversion",
     "preisgestaltung",
     "tarif",
     "vertrag",
+    "vertragsStatus",
     "intelligence",
     "gebucht",
+    "gesperrt",
+    "intelligenceGesperrt",
     "istTest",
+    "testbetrieb",
     "istDemo",
+    "demobetrieb",
     "istPilot",
+    "pilotbetrieb",
     "istEntwicklung",
+    "entwicklungsbetrieb",
     "kategorie",
+    "mandantTyp",
+    "typ",
+    "kostenpflichtig",
+    "istNeukunde",
     "demo",
     "test",
     "pilot",
@@ -530,7 +542,7 @@ function summenAusEreignissen(ereignisse) {
     kostenIstMikro,
     kostenReserviertMikro,
     durchschnittLatenzMs: latenzAnzahl > 0 ? Math.round(latenzSumme / latenzAnzahl) : null,
-    tokens: { eingabeToken, ausgabeToken, cacheToken, thinkingToken, toolUseToken, gesamt: eingabeToken + ausgabeToken + thinkingToken },
+    tokens: { eingabeToken, ausgabeToken, cacheToken, thinkingToken, toolUseToken, gesamt: eingabeToken + ausgabeToken },
     nachFunktion: [...nachFunktion.values()],
     nachModell: [...nachModell.values()],
     nachTag: [...nachTag.values()].sort((a, b) => a.datum.localeCompare(b.datum)),
@@ -602,22 +614,55 @@ function budgetEbenenZuUi(bewertung, budgetStatus) {
     ["L8", ebenen[6], "Prepaid- / Guthaben-Untergrenze", null],
   ];
   return karten.map(([id, e, name, fallbackLimit]) => {
-    const verbraucht = e && typeof e.verbrauchtMikroEuro === "number" ? mikroZuEuro(e.verbrauchtMikroEuro) : null;
-    const limit = e && typeof e.limitMikroEuro === "number" ? mikroZuEuro(e.limitMikroEuro) : fallbackLimit;
-    const rest = (verbraucht !== null && limit !== null) ? Math.round((limit - verbraucht) * 100) / 100 : null;
+    const istCredits = id === "L7";
+    const skaliere = (val) => (typeof val === "number" && Number.isFinite(val) ? (istCredits ? val : mikroZuEuro(val)) : null);
+    const verbraucht = e ? skaliere(e.verbraucht ?? e.verbrauchtMikroEuro) : null;
+    const limit = e && typeof (e.limit ?? e.limitMikroEuro) === "number"
+      ? skaliere(e.limit ?? e.limitMikroEuro)
+      : fallbackLimit;
+    const rest = e && typeof e.rest === "number"
+      ? skaliere(e.rest)
+      : ((verbraucht !== null && limit !== null) ? Math.round((limit - verbraucht) * 100) / 100 : null);
     const prozent = e && typeof e.auslastungProzent === "number"
       ? e.auslastungProzent
       : (verbraucht !== null && limit !== null && limit > 0 ? Math.round((verbraucht / limit) * 1000) / 10 : null);
     return {
       id,
       name,
-      verbrauchtEuro: verbraucht,
-      limitEuro: limit,
-      restEuro: rest,
+      einheit: istCredits ? "credits" : "EUR",
+      verbrauchtEuro: istCredits ? null : verbraucht,
+      limitEuro: istCredits ? null : limit,
+      restEuro: istCredits ? null : rest,
+      verbrauchtCredits: istCredits ? verbraucht : null,
+      limitCredits: istCredits ? limit : null,
+      restCredits: istCredits ? rest : null,
       prozent,
-      hinweis: e && !e.verfuegbar ? "Noch keine bestätigte Quelle im Zeitraum" : null,
+      hinweis: e && !e.verfuegbar ? (e.hinweis || "Noch keine bestätigte Quelle im Zeitraum") : null,
     };
   });
+}
+
+function ereignisInZeitraum(ev, zr, kategorie = null) {
+  if (kategorie && kategorie !== "alle" && ev.kategorie !== kategorie) return false;
+  const tag = ev.datumBerlin || (typeof ev.zeitpunktIso === "string" ? ev.zeitpunktIso.slice(0, 10) : null);
+  if (tag && zr.von && zr.von.length === 10 && tag < zr.von) return false;
+  if (tag && zr.bis && zr.bis.length === 10 && tag > zr.bis) return false;
+  const mon = ev.abrechnungsMonat || (tag ? tag.slice(0, 7) : null);
+  if (mon && zr.von && zr.von.length === 7 && mon < zr.von) return false;
+  if (mon && zr.bis && zr.bis.length === 7 && mon > zr.bis) return false;
+  return true;
+}
+
+function warnstatusPasst(wert, filter) {
+  const f = String(filter || "").trim().toLowerCase();
+  if (!f || f === "alle") return true;
+  const w = String(wert || "").trim().toLowerCase();
+  if (w === f) return true;
+  if (f === "ok" || f === "gruen") return w === "ok" || w === "gruen";
+  if (f === "hinweis") return w === "hinweis" || w === "75" || w === "nicht_gebucht";
+  if (f === "warnung" || f === "gelb") return w === "warnung" || w === "gelb" || w === "90";
+  if (f === "kritisch" || f === "rot") return w === "kritisch" || w === "rot" || w === "100" || w === "negativ_db" || w === "ueberschritten";
+  return false;
 }
 
 function erzeugeAdapter(standardOpts = {}) {
@@ -632,16 +677,7 @@ function erzeugeAdapter(standardOpts = {}) {
         store,
         zr.von && zr.bis && zr.von.slice(0, 7) === zr.bis.slice(0, 7) ? zr.von.slice(0, 7) : null,
       );
-      const gefiltert = rohEreignisse.filter((ev) => {
-        if (kategorie && kategorie !== "alle" && ev.kategorie !== kategorie) return false;
-        const tag = ev.datumBerlin || (typeof ev.zeitpunktIso === "string" ? ev.zeitpunktIso.slice(0, 10) : null);
-        if (tag && zr.von && zr.von.length === 10 && tag < zr.von) return false;
-        if (tag && zr.bis && zr.bis.length === 10 && tag > zr.bis) return false;
-        const mon = ev.abrechnungsMonat || (tag ? tag.slice(0, 7) : null);
-        if (mon && zr.von && zr.von.length === 7 && mon < zr.von) return false;
-        if (mon && zr.bis && zr.bis.length === 7 && mon > zr.bis) return false;
-        return true;
-      });
+      const gefiltert = rohEreignisse.filter((ev) => ereignisInZeitraum(ev, zr, kategorie));
       const detail = summenAusEreignissen(gefiltert);
       const aufrufeGesamt = Math.max(auswertung.summen?.aufrufe || 0, detail.aufrufe);
       const kostenIstMikro = Math.max(auswertung.summen?.kostenIstMikro || 0, detail.kostenIstMikro);
@@ -674,7 +710,7 @@ function erzeugeAdapter(standardOpts = {}) {
       const ms = jetztMs(jetzt);
       const zr = zeitraumAufloesen(zeitraum, von, bis, ms);
       const mon = zr.von && zr.bis && zr.von.slice(0, 7) === zr.bis.slice(0, 7) ? zr.von.slice(0, 7) : null;
-      const roh = await ereignisseFuerMonatLesen(store, mon, mandantId);
+      const roh = (await ereignisseFuerMonatLesen(store, mon, mandantId)).filter((ev) => ereignisInZeitraum(ev, zr));
       const summen = summenAusEreignissen(roh);
       return {
         mandantId,
@@ -694,11 +730,11 @@ function erzeugeAdapter(standardOpts = {}) {
       };
     },
 
-    async verbrauchsExportLesen({ store, zeitraum, von, bis, jetzt }) {
+    async verbrauchsExportLesen({ store, zeitraum, von, bis, kategorie = null, jetzt }) {
       const ms = jetztMs(jetzt);
       const zr = zeitraumAufloesen(zeitraum, von, bis, ms);
       const mon = zr.von && zr.bis && zr.von.slice(0, 7) === zr.bis.slice(0, 7) ? zr.von.slice(0, 7) : null;
-      const roh = await ereignisseFuerMonatLesen(store, mon);
+      const roh = (await ereignisseFuerMonatLesen(store, mon)).filter((ev) => ereignisInZeitraum(ev, zr, kategorie));
       const zeilen = roh.map((ev) => {
         const tok = istObjekt(ev.tokens) ? ev.tokens : {};
         return {
@@ -735,9 +771,9 @@ function erzeugeAdapter(standardOpts = {}) {
   };
 
   const kundenZuordnung = {
-    async kundenKostenListe({ store, verbrauch, zeitraum, suche = "", tarif = "", warnstatus = "", sort = "kosten", richtung = "desc", jetzt, hauptStore = null }) {
+    async kundenKostenListe({ store, verbrauch, zeitraum, von = null, bis = null, suche = "", tarif = "", warnstatus = "", sort = "kosten", richtung = "desc", jetzt, hauptStore = null }) {
       const ms = jetztMs(jetzt);
-      const zr = zeitraumAufloesen(zeitraum, null, null, ms);
+      const zr = zeitraumAufloesen(zeitraum, von, bis, ms);
       const { mandanten, rechnungen, zaehlerStand, grosskunden } = await mandantenUndRechnungenLaden({
         kiStore: store,
         hauptStore: hauptStore || standardOpts.hauptStore || null,
@@ -812,13 +848,14 @@ function erzeugeAdapter(standardOpts = {}) {
         kunden = kunden.filter((k) => String(k.tarif || "").toLowerCase() === tarif.toLowerCase());
       }
       if (warnstatus && warnstatus !== "alle") {
-        kunden = kunden.filter((k) => String(k.warnstatus || "").toLowerCase() === warnstatus.toLowerCase());
+        kunden = kunden.filter((k) => warnstatusPasst(k.warnstatus, warnstatus));
       }
 
       const faktor = richtung === "asc" ? 1 : -1;
       kunden.sort((a, b) => {
         const va = sortierWert(a, sort);
         const vb = sortierWert(b, sort);
+        if (va === vb) return 0;
         if (va === null || va === undefined) return 1;
         if (vb === null || vb === undefined) return -1;
         if (typeof va === "number" && typeof vb === "number") return (va - vb) * faktor;
@@ -962,7 +999,8 @@ function erzeugeAdapter(standardOpts = {}) {
 
       const tagNr = Number(berlinTagAusMs(ms).slice(8, 10)) || 1;
       const tageImMon = new Date(Date.UTC(Number(berlinTagAusMs(ms).slice(0, 4)), Number(berlinTagAusMs(ms).slice(5, 7)), 0)).getUTCDate();
-      const monatsendPrognoseEuro = kalkulierteApiKostenEuro !== null && tagNr > 0
+      const istLaufenderMonat = !uebersicht?.monat || uebersicht.monat === berlinMonatAusMs(ms);
+      const monatsendPrognoseEuro = istLaufenderMonat && kalkulierteApiKostenEuro !== null && tagNr > 0
         ? Math.round(((kalkulierteApiKostenEuro / tagNr) * tageImMon) * 100) / 100
         : null;
 
@@ -1062,9 +1100,12 @@ function erzeugeAdapter(standardOpts = {}) {
       const bs = budgetSchutzAus(basisDaten);
       const basisEingabe = {
         globalesMonatsbudgetMikroEuro: euroZuMikro(bs.effektivesMonatsBudgetEuro),
-        googleProjektobergrenzeEffektivMikroEuro: euroZuMikro(bs.projektObergrenzeEuro),
-        summeGebuchteBudgetsMikroEuro: 0,
-        anzahlKunden: 0,
+        googleProjektobergrenzeMikroEuro: euroZuMikro(bs.projektObergrenzeEuro),
+        fensterBudgetMikroEuro: euroZuMikro(bs.fensterBudgetEuro) ?? 0,
+        verfuegbaresGuthabenMikroEuro: euroZuMikro(basisDaten?.guthaben?.verfuegbarGesichertEuro ?? basisDaten?.verfuegbaresGuthabenEuro),
+        guthabenBestaetigt: Boolean(basisDaten?.guthaben && typeof basisDaten.guthaben.verfuegbarGesichertMikro === "number"),
+        entwicklungsReserveMikroEuro: euroZuMikro(basisDaten?.guthaben?.entwicklungsReserveEuro ?? basisDaten?.entwicklungsReserveEuro),
+        kunden: Array.isArray(basisDaten?.kundenListe) ? basisDaten.kundenListe : [],
       };
       const sim = kapazitaetsSimulation(basisEingabe, [{
         id: "betreiber_eingabe",
@@ -1074,11 +1115,16 @@ function erzeugeAdapter(standardOpts = {}) {
       }]);
       const sz = Array.isArray(sim?.szenarien) ? sim.szenarien[0] : (Array.isArray(sim) ? sim[0] : null);
       const stufe = sz && sz.gueltig && sz.stufen[0] ? sz.stufen[0] : null;
-      const deckung = stufe ? buchungsDeckungPruefen(basisEingabe, { tarif: "intelligence", anzahl: zusatzKunden }) : null;
       const zusatzApiBudgetEuro = stufe ? mikroZuEuro(stufe.zusaetzlichesBudgetMikroEuro) : null;
       const zusatzUmsatzNettoEuro = stufe ? mikroZuEuro(stufe.zusaetzlicherUmsatzNettoMikroEuro) : null;
       const zusatzDeckungsbeitragEuro = zusatzUmsatzNettoEuro !== null && zusatzApiBudgetEuro !== null
         ? Math.round((zusatzUmsatzNettoEuro - zusatzApiBudgetEuro) * 100) / 100
+        : null;
+      const deckung = stufe && zusatzKunden > 0
+        ? buchungsDeckungPruefen(basisEingabe, {
+          budgetMikroEuro: stufe.zusaetzlichesBudgetMikroEuro,
+          anzahl: 1,
+        })
         : null;
       const gedeckt = stufe ? stufe.gedeckt : null;
 
@@ -1100,11 +1146,12 @@ function erzeugeAdapter(standardOpts = {}) {
   };
 
   const googleAbgleich = {
-    async googleBillingImportVorschau({ store, csv, format = "csv", zeitraum = null, jetzt }) {
+    async googleBillingImportVorschau({ store, csv, format = "csv", dateiname = null, zeitraum = null, jetzt }) {
       const ms = jetztMs(jetzt);
-      const stand = await ladeGoogleImportStand(store, { zeitraum });
+      const stand = await ladeGoogleImportStand(store, { zeitraum: zeitraum ? zeitraumAufloesen(zeitraum, null, null, ms) : null });
       const vorschau = vorschauGoogleImport(csv, {
         format: format === "json" ? "json" : (format === "csv" ? "csv" : "auto"),
+        dateiname: dateiname || undefined,
         bekannteInhaltHashes: stand?.bekannteInhaltHashes || [],
         bekannteZeilenKeys: stand?.bekannteZeilenKeys || [],
         bekannteBezugsMap: stand?.bekannteBezugsMap || undefined,
@@ -1115,17 +1162,20 @@ function erzeugeAdapter(standardOpts = {}) {
         err.code = "KI_KOSTEN_IMPORT_UNGUELTIG";
         throw err;
       }
+      const zrLabel = vorschau.zeitraumBerlin
+        ? `${vorschau.zeitraumBerlin.von || "—"} bis ${vorschau.zeitraumBerlin.bis || "—"}`
+        : (zeitraum || berlinMonatAusMs(ms));
       return {
         ...vorschau,
-        zeitraum: zeitraum || vorschau.zeitraum || berlinMonatAusMs(ms),
-        zeilenAnzahl: vorschau.anzahlZeilen ?? vorschau.gueltigeZeilen ?? 0,
-        summeEuro: mikroZuEuro(vorschau.summeKostenMikro ?? vorschau.kostenMikro ?? null),
+        zeitraum: zrLabel,
+        zeilenAnzahl: vorschau.neueZeilenAnzahl ?? vorschau.zeilenGesamt ?? 0,
+        summeEuro: mikroZuEuro(vorschau.summen?.kostenMikro ?? null),
         differenzEuro: null,
         hinweise: vorschau.warnungen || [],
       };
     },
 
-    async googleBillingImportUebernehmen({ store, importId, csv, format = "csv", zeitraum = null, unterSperre, jetzt }) {
+    async googleBillingImportUebernehmen({ store, importId, csv, format = "csv", dateiname = null, zeitraum = null, unterSperre, jetzt }) {
       const ms = jetztMs(jetzt);
       const erg = await uebernehmeGoogleImport(
         store,
@@ -1133,6 +1183,7 @@ function erzeugeAdapter(standardOpts = {}) {
         csv,
         {
           format: format === "json" ? "json" : (format === "csv" ? "csv" : "auto"),
+          dateiname: dateiname || undefined,
           erwarteteImportId: importId || undefined,
           zeitraum: zeitraum || undefined,
           jetzt: () => ms,
@@ -1146,8 +1197,8 @@ function erzeugeAdapter(standardOpts = {}) {
       }
       return {
         ...erg,
-        uebernommen: true,
-        zeilenAnzahl: erg.uebernommeneZeilen ?? erg.anzahlZeilen ?? 0,
+        uebernommen: !erg.idempotentUebersprungen,
+        zeilenAnzahl: erg.neueZeilenAnzahl ?? 0,
       };
     },
 
@@ -1157,31 +1208,40 @@ function erzeugeAdapter(standardOpts = {}) {
       const stand = await ladeGoogleImportStand(store, { zeitraum: zr });
       const internMikro = typeof verbrauch?.kostenIstMikro === "number" ? verbrauch.kostenIstMikro : null;
       const reserviertMikro = typeof verbrauch?.kostenReserviertMikro === "number" ? verbrauch.kostenReserviertMikro : null;
-      const tokens = verbrauch?.tokens ?? null;
+      const normTokens = verbrauch?.tokens
+        ? {
+          eingabe: verbrauch.tokens.eingabeToken ?? verbrauch.tokens.eingabe ?? 0,
+          ausgabe: verbrauch.tokens.ausgabeToken ?? verbrauch.tokens.ausgabe ?? 0,
+          thinking: verbrauch.tokens.thinkingToken ?? verbrauch.tokens.thinking ?? 0,
+          gecacht: verbrauch.tokens.cacheToken ?? verbrauch.tokens.gecacht ?? 0,
+          gesamt: verbrauch.tokens.gesamt ?? ((verbrauch.tokens.eingabeToken ?? 0) + (verbrauch.tokens.ausgabeToken ?? 0)),
+        }
+        : null;
       const dw = datenWahrheitBerechnen({
         waehrung: "EUR",
         zeitraum: { von: zr.von, bis: zr.bis },
-        tokens,
+        tokens: normTokens,
         internKalkuliertMikro: internMikro,
         reserviertMikro,
         googleStand: stand,
         jetzt: () => ms,
       });
       const abgleich = googleAbgleichBerechnen({
-        internKalkuliertMikro: internMikro,
-        googleStand: stand,
-        zeitraum: { von: zr.von, bis: zr.bis },
+        googleZeilen: stand?.zeilen || [],
+        interneKostenMikro: internMikro ?? undefined,
+        waehrung: "EUR",
+        letzteAktualisierungIso: stand?.letzteAktualisierungIso || null,
         jetzt: () => ms,
       });
       const historie = Array.isArray(stand?.importe)
         ? stand.importe.map((imp) => ({
           id: imp.importId || imp.id,
-          zeitpunkt: imp.uebernommenAmIso || imp.zeitpunktIso || null,
+          zeitpunkt: imp.importiertAmIso || imp.uebernommenAmIso || null,
           dateiname: imp.dateiname || "Google-Export",
           format: imp.format || "csv",
-          zeitraum: imp.zeitraum || zr.monat,
-          zeilenAnzahl: imp.anzahlZeilen ?? imp.zeilen ?? 0,
-          summeEuro: mikroZuEuro(imp.kostenMikro ?? imp.summeKostenMikro ?? null),
+          zeitraum: imp.zeitraumBerlin ? `${imp.zeitraumBerlin.von || "—"} bis ${imp.zeitraumBerlin.bis || "—"}` : zr.monat,
+          zeilenAnzahl: imp.zeilenAnzahl ?? null,
+          summeEuro: mikroZuEuro(imp.kostenMikro ?? null),
           status: "übernommen",
         }))
         : [];
@@ -1207,6 +1267,13 @@ function erzeugeAdapter(standardOpts = {}) {
 
     async guthabenStandAktualisieren({ store, eingabe, unterSperre, jetzt }) {
       const ms = jetztMs(jetzt);
+      const quelle = typeof eingabe.quelle === "string" ? eingabe.quelle.trim() : "";
+      if (!quelle) {
+        const err = new Error("Quelle / Nachweisreferenz ist ein Pflichtfeld.");
+        err.status = 400;
+        err.code = "KI_KOSTEN_GUTHABEN_UNGUELTIG";
+        throw err;
+      }
       const anrRoh = typeof eingabe.anrechenbarkeitStatus === "string" ? eingabe.anrechenbarkeitStatus : "ungeprueft";
       const anrechenbarkeitStatus = ANRECHENBARKEIT_UI_ZU_INTERN[anrRoh] || "ungeprueft";
       const prepaidEuro = eingabe.prepaidEuro !== undefined
@@ -1231,9 +1298,7 @@ function erzeugeAdapter(standardOpts = {}) {
         entwicklungsReserveEuro: eingabe.entwicklungsReserveEuro ?? null,
         reserviertAnderweitigEuro: eingabe.reserviertAnderweitigEuro ?? null,
         projektObergrenzeEuro: eingabe.projektObergrenzeEuro ?? null,
-        quelle: typeof eingabe.quelle === "string" && eingabe.quelle.trim()
-          ? eingabe.quelle.trim()
-          : "Betreiber-Snapshot",
+        quelle,
         stichtagIso,
       };
       const erg = await speichereGuthabenSnapshot(
@@ -1273,6 +1338,21 @@ function erzeugeAdapter(standardOpts = {}) {
         ? euroZuMikro(guthaben.entwicklungsReserveEuro)
         : null;
 
+      const aktiveKunden = Array.isArray(kunden?.kunden)
+        ? kunden.kunden.filter((k) => k.kategorie === "kunde" && k.tarif && k.tarif !== "—")
+        : [];
+      const kundenFuerAnalyse = aktiveKunden.map((k) => ({
+        mandantId: k.mandantId,
+        tarifId: k.tarif,
+        budgetMikroEuro: euroZuMikro(k.apiBudgetEuro) ?? undefined,
+        verbrauchtMikroEuro: euroZuMikro(k.kalkulierteKostenEuro) ?? 0,
+      }));
+      const summeGebuchteBudgetsMikroEuro = kundenFuerAnalyse.reduce((s, k) => s + (k.budgetMikroEuro || 0), 0);
+      const maxRestRisikoMikroEuro = kundenFuerAnalyse.reduce(
+        (s, k) => s + Math.max(0, (k.budgetMikroEuro || 0) - k.verbrauchtMikroEuro),
+        0,
+      );
+
       const bewertung = achtEbenenBewerten({
         kundencredits: kunden?.gesamt
           ? { verbraucht: kunden.gesamt.creditsVerbraucht, limit: kunden.gesamt.creditsGebucht, quelle: "zuordnung" }
@@ -1293,7 +1373,7 @@ function erzeugeAdapter(standardOpts = {}) {
           ? { verbrauchtMikroEuro: istMikro, limitMikroEuro: projektLimitMikro, quelle: "env" }
           : null,
         verfuegbaresGuthaben: guthabenMikro !== null
-          ? { verfuegbarMikroEuro: guthabenMikro, benoetigtMikroEuro: kunden?.gesamt?.apiBudgetMikro ?? null, bestaetigt: true, quelle: guthaben?.quelle || "snapshot" }
+          ? { verfuegbarMikroEuro: guthabenMikro, benoetigtMikroEuro: summeGebuchteBudgetsMikroEuro, bestaetigt: true, quelle: guthaben?.quelle || "snapshot" }
           : null,
         entwicklungsreserve: reserveLimitMikro !== null
           ? { verbrauchtMikroEuro: 0, limitMikroEuro: reserveLimitMikro, getrenntVonKundenpool: true, quelle: guthaben?.quelle || "snapshot" }
@@ -1302,29 +1382,44 @@ function erzeugeAdapter(standardOpts = {}) {
       });
 
       const kapazitaet = kapazitaetsAnalyse({
+        kunden: kundenFuerAnalyse,
         globalesMonatsbudgetMikroEuro: monatsLimitMikro,
-        googleProjektobergrenzeEffektivMikroEuro: projektLimitMikro,
-        guthabenVerfuegbarMikroEuro: guthabenMikro,
-        entwicklungsreserveMikroEuro: reserveLimitMikro,
-        summeGebuchteBudgetsMikroEuro: kunden?.gesamt?.apiBudgetMikro ?? 0,
-        anzahlKunden: Array.isArray(kunden?.kunden) ? kunden.kunden.filter((k) => k.kategorie === "kunde").length : 0,
+        googleProjektobergrenzeMikroEuro: projektLimitMikro,
+        fensterBudgetMikroEuro: fensterLimitMikro ?? 0,
+        verfuegbaresGuthabenMikroEuro: guthabenMikro,
+        guthabenBestaetigt: guthabenMikro !== null,
+        entwicklungsReserveMikroEuro: reserveLimitMikro,
+        offeneReservierungenMikroEuro: typeof verbrauch?.kostenReserviertMikro === "number" ? verbrauch.kostenReserviertMikro : 0,
+        jetztMs: ms,
       });
 
       const rohWarnungen = betreiberWarnungenBerechnen({
-        heuteTagBerlin: betriebstag(new Date(ms)),
-        standIso,
-        googleSynchronisiert: Boolean(googleAbgleich && googleAbgleich.googleSynchronisiert === true),
-        googleLetzteSyncIso: googleAbgleich?.letzteAktualisierungIso || null,
-        guthabenVerfuegbarMikroEuro: guthabenMikro,
-        entwicklungsreserveMikroEuro: reserveLimitMikro,
-        monatsBudgetMikroEuro: monatsLimitMikro,
-        projektObergrenzeMikroEuro: projektLimitMikro,
-        summeKostenMikroEuro: istMikro,
-        anzahlAufrufe: verbrauch?.aufrufeGesamt ?? 0,
-        anzahlFehler: verbrauch?.fehlgeschlageneAufrufe ?? 0,
+        jetztMs: ms,
+        fehler: {
+          gesamtAufrufe: verbrauch?.aufrufeGesamt ?? 0,
+          fehlerAufrufe: verbrauch?.fehlgeschlageneAufrufe ?? 0,
+        },
+        projektDeckung: {
+          summeGebuchteKundenBudgetsMikroEuro: summeGebuchteBudgetsMikroEuro,
+          globalesMonatsbudgetMikroEuro: monatsLimitMikro,
+          googleProjektobergrenzeMikroEuro: projektLimitMikro,
+          fensterReserveMikroEuro: fensterLimitMikro ?? 0,
+        },
+        abrechnungsdaten: googleAbgleich && googleAbgleich.googleSynchronisiert === true
+          ? { vorhanden: true, standIso: googleAbgleich.letzteAktualisierungIso, jetztMs: ms }
+          : { vorhanden: false },
+        guthabenDeckung: guthabenMikro !== null
+          ? {
+            bestaetigt: true,
+            verfuegbarMikroEuro: guthabenMikro,
+            maxRestRisikoMikroEuro,
+            entwicklungsReserveMikroEuro: reserveLimitMikro ?? 0,
+            entwicklungsReserveVerbrauchtMikroEuro: 0,
+          }
+          : { bestaetigt: false },
       });
 
-      const warnListe = Array.isArray(rohWarnungen?.warnungen) ? rohWarnungen.warnungen : [];
+      const warnListe = Array.isArray(rohWarnungen) ? rohWarnungen : [];
       const alarmNachrichten = alarmNachrichtenErzeugen(warnListe, { zeitIso: standIso });
 
       return {
@@ -1341,7 +1436,8 @@ function erzeugeAdapter(standardOpts = {}) {
           schweregrad: w.stufe,
           tone: w.stufe === "kritisch" ? "danger" : (w.stufe === "warnung" ? "warn" : "info"),
           titel: w.titel || w.code,
-          text: w.meldung || w.hinweis || "",
+          text: w.beschreibung || w.empfehlung || "",
+          empfehlung: w.empfehlung || "",
           zeitpunkt: standIso,
         })),
         alarmNachrichten,

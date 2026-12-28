@@ -73,7 +73,7 @@ export const TABLET_NAV_ICONS = Object.freeze({
   mitnahme: "export",
   datenschutz: "schloss",
   rechtliches: "info",
-  // Betreiberkonsole (19/19 eindeutig)
+  // Betreiberkonsole (20/20 eindeutig)
   mandanten: "personen",
   selbststarts: "pfeil-rechts",
   demos: "stern",

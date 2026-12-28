@@ -93,6 +93,7 @@ const ERLAUBTE_ZEITRAEUME = new Set([
 ]);
 const ERLAUBTE_WARNSTATUS = new Set([
   "", "alle", "ok", "gruen", "hinweis", "gelb", "warnung", "rot", "kritisch", "gesperrt", "ueberschritten",
+  "75", "90", "100", "negativ_db", "nicht_gebucht",
 ]);
 const ERLAUBTE_SORT = new Set([
   "kosten", "umsatz", "deckungsbeitrag", "marge", "credits", "aufrufe",
@@ -530,6 +531,8 @@ export async function kiKostenUebersichtHandler(req, deps = {}) {
         store: kiStore,
         verbrauch,
         zeitraum: param.zeitraum,
+        von: param.von,
+        bis: param.bis,
         suche: "",
         tarif: "",
         warnstatus: "",
@@ -633,6 +636,8 @@ export async function kiKostenKundenHandler(req, deps = {}) {
       store: kiStore,
       verbrauch,
       zeitraum: filter.zeitraum,
+      von: filter.von,
+      bis: filter.bis,
       suche: filter.suche,
       tarif: filter.tarif,
       warnstatus: filter.warnstatus,
@@ -749,9 +754,47 @@ export async function kiKostenSimulationHandler(req, deps = {}) {
       if (!(e instanceof ModulFehler)) throw e;
     }
     const budgetStatus = sichererBudgetStatus(deps, jetztMs);
+    let guthaben = null;
+    try {
+      const guthabenMod = await monitoringModulLaden("guthabenStatus", deps);
+      guthaben = await guthabenMod.guthabenStatusLesen({
+        store: kiStore,
+        env: (deps && deps.env && typeof deps.env === "object") ? deps.env : process.env,
+        jetzt: () => jetztMs,
+      });
+    } catch (e) {
+      if (!(e instanceof ModulFehler)) throw e;
+    }
+    let kundenListe = [];
+    try {
+      const kundenMod = await monitoringModulLaden("kundenZuordnung", deps);
+      const kl = await kundenMod.kundenKostenListe({
+        store: kiStore,
+        verbrauch: basisDaten,
+        zeitraum: "monat",
+        jetzt: () => jetztMs,
+      });
+      if (Array.isArray(kl?.kunden)) {
+        kundenListe = kl.kunden
+          .filter((k) => k.kategorie === "kunde" && k.tarif && k.tarif !== "—")
+          .map((k) => ({
+            mandantId: k.mandantId,
+            tarifId: k.tarif,
+            budgetMikroEuro: typeof k.apiBudgetEuro === "number" ? Math.round(k.apiBudgetEuro * 1_000_000) : undefined,
+            verbrauchtMikroEuro: typeof k.kalkulierteKostenEuro === "number" ? Math.round(k.kalkulierteKostenEuro * 1_000_000) : 0,
+          }));
+      }
+    } catch (e) {
+      if (!(e instanceof ModulFehler)) throw e;
+    }
     const ergebnis = await wirtschaftMod.simulationBerechnen({
       eingabe,
-      basisDaten: basisDaten && typeof basisDaten === "object" ? { ...budgetStatus, ...basisDaten } : budgetStatus,
+      basisDaten: {
+        ...budgetStatus,
+        ...(basisDaten && typeof basisDaten === "object" ? basisDaten : {}),
+        guthaben,
+        kundenListe,
+      },
       jetzt: () => jetztMs,
     });
     await auditSchreiben(deps, auth.kennung, "ok", "simulation: berechnet", { rolle: auth.sitzung.rolle });
@@ -819,8 +862,8 @@ export async function kiKostenGoogleImportHandler(req, deps = {}) {
     if (rumpf.vorschauBestaetigt !== true) {
       return jsonAntwort({ fehler: "Übernahme erfordert eine bestätigte Vorschau.", code: "KI_KOSTEN_BESTAETIGUNG_FEHLT" }, 400);
     }
-    if (!rumpf.importId && (typeof csvText !== "string" || csvText.trim() === "")) {
-      return jsonAntwort({ fehler: "Import-ID oder CSV-Inhalt erforderlich.", code: "KI_KOSTEN_EINGABE" }, 400);
+    if (typeof csvText !== "string" || csvText.trim() === "") {
+      return jsonAntwort({ fehler: "CSV-/JSON-Inhalt erforderlich.", code: "KI_KOSTEN_EINGABE" }, 400);
     }
   } else if (typeof csvText !== "string" || csvText.trim() === "") {
     return jsonAntwort({ fehler: "CSV-Inhalt erforderlich.", code: "KI_KOSTEN_EINGABE" }, 400);
@@ -931,8 +974,13 @@ export async function kiKostenGuthabenStandHandler(req, deps = {}) {
     }
     eingabe.quelle = rumpf.quelle.trim();
   }
-  if (Object.keys(eingabe).length === 0) {
+  const hatSubstanz = ["restguthabenEuro", "gesamtGuthabenEuro", "prepaidEuro", "gcpGuthabenEuro", "entwicklungsReserveEuro"]
+    .some((feld) => Object.hasOwn(eingabe, feld));
+  if (!hatSubstanz) {
     return jsonAntwort({ fehler: "Mindestens ein Guthaben-Wert ist erforderlich.", code: "KI_KOSTEN_EINGABE" }, 400);
+  }
+  if (!eingabe.quelle) {
+    return jsonAntwort({ fehler: "Quelle / Nachweisreferenz ist ein Pflichtfeld.", code: "KI_KOSTEN_EINGABE" }, 400);
   }
   try {
     const kiStore = await kiStoreAus(deps);
@@ -983,7 +1031,7 @@ export async function kiKostenExportHandler(req, deps = {}) {
   if (format !== "json" && format !== "csv") {
     return jsonAntwort({ fehler: "Exportformat muss „json“ oder „csv“ sein.", code: "KI_KOSTEN_EINGABE" }, 400);
   }
-  const param = zeitraumParameterPruefen(url.searchParams);
+  const param = zeitraumParameterPruefen(url.searchParams, { mitKategorie: true });
   if (param.fehler) return jsonAntwort({ fehler: param.fehler, code: "KI_KOSTEN_EINGABE" }, 400);
   try {
     const jetztMs = jetztMsAus(deps);
@@ -994,6 +1042,7 @@ export async function kiKostenExportHandler(req, deps = {}) {
       zeitraum: param.zeitraum,
       von: param.von,
       bis: param.bis,
+      kategorie: param.kategorie,
       jetzt: () => jetztMs,
     });
     const bereinigt = ausgabeBereinigen(exportDaten);

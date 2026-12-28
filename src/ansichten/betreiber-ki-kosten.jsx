@@ -94,23 +94,23 @@ export const KI_KOSTEN_ANRECHENBARKEIT = Object.freeze([
 ]);
 
 export const KI_KOSTEN_BUCKETS = Object.freeze([
-  { code: "A", name: "Interne KI-Aufrufprotokollierung", defaultQuelle: "CENTRIC Server-Ledger", googleTz: false },
-  { code: "B", name: "Verifizierte Kunden-, Vertrags- & Umsatzdaten", defaultQuelle: "CENTRIC Abrechnung", googleTz: false },
-  { code: "C", name: "Google Cloud Billing Export", defaultQuelle: "Google Cloud Billing (CSV/JSON)", googleTz: true },
-  { code: "D", name: "Prepaid- & GCP-Guthabenstand", defaultQuelle: "Manueller verifizierter Snapshot", googleTz: true },
-  { code: "E", name: "Entwicklungs-, Test- & Demo-Verbrauch", defaultQuelle: "CENTRIC Kategorientrennung", googleTz: false },
-  { code: "F", name: "Prognose- & Hochrechnungsmodell", defaultQuelle: "Abgeleitete Laufzeitrechnung", googleTz: false },
-  { code: "G", name: "Abgleichsdifferenzen (CENTRIC vs. Google)", defaultQuelle: "Reconciliation-Engine", googleTz: true },
+  { code: "A", name: "Tatsächlich gemessener Tokenverbrauch", defaultQuelle: "CENTRIC Server-Ledger", googleTz: false },
+  { code: "B", name: "Intern kalkulierte API-Kosten", defaultQuelle: "CENTRIC Verbrauchsrechnung", googleTz: false },
+  { code: "C", name: "Reservierte, noch nicht abgerechnete Kosten", defaultQuelle: "CENTRIC Gateway-Reservierung", googleTz: false },
+  { code: "D", name: "Von Google ausgewiesene Kosten", defaultQuelle: "Google Cloud Billing (CSV/JSON)", googleTz: true },
+  { code: "E", name: "Verrechnete Google-Gutschriften und Guthaben", defaultQuelle: "Google Cloud Billing (CSV/JSON)", googleTz: true },
+  { code: "F", name: "Zahlungswirksame Netto-Kosten (D + E)", defaultQuelle: "Abgeleitete Abgleichsrechnung", googleTz: true },
+  { code: "G", name: "Ungeklärte Abweichungen (D - B)", defaultQuelle: "Reconciliation-Engine", googleTz: true },
 ]);
 
 export const KI_KOSTEN_BUDGET_EBENEN = Object.freeze([
   { id: "L1", name: "Globales Monatsbudget" },
   { id: "L2", name: "Globales Tagesbudget" },
   { id: "L3", name: "10-Minuten-Schutzfenster" },
-  { id: "L4", name: "Projekt-Obergrenze (Google/Vertex)" },
+  { id: "L4", name: "Projekt-Obergrenze (Google)" },
   { id: "L5", name: "Kunden-API-Budget (Monat)" },
   { id: "L6", name: "Entwicklungs- & Test-Reserve" },
-  { id: "L7", name: "Demo- & Pilot-Kontingent" },
+  { id: "L7", name: "Kundencredits (gesamt)" },
   { id: "L8", name: "Prepaid- / Guthaben-Untergrenze" },
 ]);
 
@@ -369,7 +369,7 @@ function normalisiereBuckets(uebersicht) {
     const d = karte.get(b.code) || {};
     const letzteSync = d.letzteSync || d.lastSync || d.aktualisiertAm || null;
     const hatSync = Boolean(letzteSync) && d.status !== "unsynchronisiert" && d.status !== "nicht_synchronisiert";
-    const statusLabel = d.syncStatus || d.status || (b.googleTz ? KI_KOSTEN_UNSYNC_TEXT : (hatSync ? "synchronisiert" : "keine Daten"));
+    const statusLabel = d.statusLabel || d.syncStatus || d.status || (b.googleTz ? KI_KOSTEN_UNSYNC_TEXT : (hatSync ? "synchronisiert" : "keine Daten"));
     const qualitaet = d.qualitaet || d.quality || (hatSync ? "verifiziert" : "offen");
     return {
       code: b.code,
@@ -2149,6 +2149,8 @@ export function BetreiberKiKosten({
     const qUebersicht = baueQuery({ zeitraum, von: zeitraum === "individuell" ? von : "", bis: zeitraum === "individuell" ? bis : "", kategorie });
     const qKunden = baueQuery({
       zeitraum,
+      von: zeitraum === "individuell" ? von : "",
+      bis: zeitraum === "individuell" ? bis : "",
       suche: kundenFilter.suche,
       tarif: kundenFilter.tarif,
       warnstatus: kundenFilter.warnstatus,
@@ -2214,7 +2216,13 @@ export function BetreiberKiKosten({
 
   const handleExport = useCallback(async (format) => {
     setFehler(null);
-    const q = baueQuery({ format, zeitraum });
+    const q = baueQuery({
+      format,
+      zeitraum,
+      von: zeitraum === "individuell" ? von : "",
+      bis: zeitraum === "individuell" ? bis : "",
+      kategorie,
+    });
     try {
       const res = await fetch(`/api/betreiber/ki-kosten/export${q}`, { credentials: "same-origin" });
       if (!res.ok) throw new Error(`Export fehlgeschlagen (HTTP ${res.status})`);
@@ -2234,7 +2242,7 @@ export function BetreiberKiKosten({
     } catch (e) {
       setFehler(e?.message || "Export konnte nicht erstellt werden.");
     }
-  }, [zeitraum]);
+  }, [zeitraum, von, bis, kategorie]);
 
   const handleSimulation = useCallback(async () => {
     setSimLaeuft(true);
@@ -2331,17 +2339,24 @@ export function BetreiberKiKosten({
     setGuthabenLaeuft(true);
     setGuthabenFehler(null);
     setMeldung(null);
+    const prepaid = optionalZahl(guthabenForm.prepaidEuro);
+    const quelleText = guthabenForm.quelle.trim();
+    if (prepaid === null || !quelleText) {
+      setGuthabenFehler("Bitte Prepaid-Guthaben (EUR) und Quelle / Nachweisreferenz angeben.");
+      setGuthabenLaeuft(false);
+      return;
+    }
     try {
       await jsonAnfrage("/api/betreiber/ki-kosten/guthaben-stand", {
         method: "POST",
         body: JSON.stringify({
-          prepaidEuro: optionalZahl(guthabenForm.prepaidEuro),
+          prepaidEuro: prepaid,
           gcpGuthabenEuro: optionalZahl(guthabenForm.gcpGuthabenEuro),
           anrechenbarkeitStatus: guthabenForm.anrechenbarkeitStatus,
           ablaufDatum: guthabenForm.ablaufDatum || null,
           entwicklungsReserveEuro: optionalZahl(guthabenForm.entwicklungsReserveEuro),
           reserviertAnderweitigEuro: optionalZahl(guthabenForm.reserviertAnderweitigEuro),
-          quelle: guthabenForm.quelle.trim() || null,
+          quelle: quelleText,
           projektObergrenzeEuro: optionalZahl(guthabenForm.projektObergrenzeEuro),
           zweifaktor: guthabenForm.zweifaktor.trim(),
         }),

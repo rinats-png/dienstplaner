@@ -45,6 +45,14 @@ function speicherMap() {
       if (opts && opts.type === "json") return klon(val);
       return typeof val === "string" ? val : JSON.stringify(val);
     },
+    async getMetadata(k) {
+      if (!daten.has(k)) return null;
+      return { etag: "1", metadata: { stand: 1 } };
+    },
+    async getWithMetadata(k) {
+      if (!daten.has(k)) return null;
+      return { data: klon(daten.get(k)), etag: "1", metadata: { stand: 1 } };
+    },
     async setJSON(k, v) {
       daten.set(k, klon(v));
     },
@@ -92,8 +100,11 @@ function synthMandant(i, monat = "2026-12") {
       version: "2026-12-24",
       intelligence: {
         tarif,
-        ab: i % 2 === 0 ? `${monat}-01` : "2026-06-01",
-        zusatzpakete: i % 5 === 0 ? 1 : 0,
+        ab: i % 2 === 0 ? monat : "2026-06",
+        zustimmung: { von: "Synthetische Leitung", datum: i % 2 === 0 ? `${monat}-01` : "2026-06-01" },
+        zusatzpakete: i % 5 === 0
+          ? [{ monat, anzahl: 1, zustimmung: { von: "Synthetische Leitung", datum: `${monat}-01` } }]
+          : [],
       },
     },
     // PII-Dummyfelder zum Beweis des strikten Strippings:
@@ -305,9 +316,28 @@ describe("W-KIM-08: End-to-End HTTP-Kette über kiKostenBehandeln + echtem ki-ko
     const dienst = erzeugeKiKostenDienst({ unterSperre: sofortSperre, hauptStore });
     const deps = mkBetreiberDeps(kiStore, hauptStore, dienst);
 
-    // Synthetischer Kunde + PII-Dummy in kern:raum-01
+    // Synthetischer zahlender Kunde + Testbetrieb (PII-Dummies in kern:raum-01)
     await hauptStore.setJSON("kern:raum-01", {
-      mandanten: [synthMandant(0)],
+      mandanten: [
+        {
+          ...synthMandant(1),
+          id: "m-001",
+          kategorie: "kunde",
+          istTest: false,
+          istPilot: false,
+          istDemo: false,
+          preisgestaltung: {
+            version: "2026-12-24",
+            intelligence: {
+              tarif: "intelligence",
+              ab: "2026-12",
+              zustimmung: { von: "Synthetische Leitung", datum: "2026-12-01" },
+              zusatzpakete: [],
+            },
+          },
+        },
+        { ...synthMandant(0), id: "m-test-01" },
+      ],
     });
     const sp = erzeugeVerbrauchSpeicher({ store: kiStore, unterSperre: sofortSperre, jetzt: () => JETZT });
     await sp.erfassen(synthEreignis(1, { kostenIstMikro: 125_000 }));
@@ -325,9 +355,18 @@ describe("W-KIM-08: End-to-End HTTP-Kette über kiKostenBehandeln + echtem ki-ko
     expect(JSON.stringify(u1)).not.toContain("Grippe");
     expect(u1.budgetStatus.budgetSchutz.effektivesMonatsBudgetEuro).toBe(10);
     expect(u1.budgetEbenen.find((e) => e.id === "L1").limitEuro).toBe(10);
+    expect(u1.budgetEbenen.find((e) => e.id === "L1").verbrauchtEuro).toBe(0.125);
+    expect(u1.budgetEbenen.find((e) => e.id === "L1").restEuro).toBe(9.875);
     expect(u1.budgetEbenen.find((e) => e.id === "L2").limitEuro).toBe(2);
     expect(u1.budgetEbenen.find((e) => e.id === "L3").limitEuro).toBe(0.5);
     expect(u1.budgetEbenen.find((e) => e.id === "L4").limitEuro).toBe(70);
+    expect(u1.budgetEbenen.find((e) => e.id === "L5").limitEuro).toBe(8);
+    expect(u1.budgetEbenen.find((e) => e.id === "L7").einheit).toBe("credits");
+    expect(u1.budgetEbenen.find((e) => e.id === "L7").limitCredits).toBe(1000);
+    expect(u1.verbrauch.tokens.gesamt).toBe(1500);
+    expect(u1.warnungen.some((w) => w.originalCode === "ABRECHNUNGSDATEN_FEHLEN_ODER_ALT")).toBe(true);
+    expect(u1.warnungen.some((w) => w.originalCode === "GUTHABENDECKUNG_UNZUREICHEND")).toBe(true);
+    expect(u1.kapazitaet.effektiverFreierSpielraumMikroEuro).not.toBeNull();
 
     // 2. Kundenliste & Einzelkundenanalyse
     const r2 = await kiKostenBehandeln(mkReq("/api/betreiber/ki-kosten/kunden?zeitraum=monat&sort=kalkulierteKostenEuro&richtung=desc"), deps);
@@ -348,8 +387,9 @@ describe("W-KIM-08: End-to-End HTTP-Kette über kiKostenBehandeln + echtem ki-ko
     expect(r4.status).toBe(200);
     const sim = await r4.json();
     expect(sim.zusatzApiBudgetEuro).toBeGreaterThan(0);
+    expect(sim.deckungPruefung.status).not.toBe("ungueltige_buchung");
 
-    // 4. Google-Billing-Import (2 Schritte + Duplikatschutz + negative Gutschrift)
+    // 4. Google-Billing-Import (2 Schritte + Import-ID-Bindung + Duplikatschutz + negative Gutschrift)
     const csv = [
       "Usage start time,Usage end time,Service description,SKU description,Currency,Cost,Credits",
       "2026-12-28T00:00:00-08:00,2026-12-28T01:00:00-08:00,Generative Language API,Gemini 3.5 Flash Lite Input,EUR,0.20,-0.05",
@@ -361,6 +401,22 @@ describe("W-KIM-08: End-to-End HTTP-Kette über kiKostenBehandeln + echtem ki-ko
     expect(r5v.status).toBe(200);
     const prev = await r5v.json();
     expect(prev.importId).toMatch(/^gimp_/);
+    expect(prev.zeilenAnzahl).toBe(1);
+    expect(prev.summeEuro).toBe(0.2);
+
+    // Manipulierte importId zur CSV-Datei wird fail-closed mit 409 abgewiesen
+    const r5mismatch = await kiKostenBehandeln(mkReq("/api/betreiber/ki-kosten/google-import", {
+      method: "POST",
+      body: {
+        modus: "uebernehmen",
+        format: "csv",
+        inhalt: csv,
+        importId: "gimp_0000000000000000",
+        vorschauBestaetigt: true,
+        zweifaktor: "654321",
+      },
+    }), deps);
+    expect(r5mismatch.status).toBe(409);
 
     const r5u = await kiKostenBehandeln(mkReq("/api/betreiber/ki-kosten/google-import", {
       method: "POST",
@@ -375,8 +431,10 @@ describe("W-KIM-08: End-to-End HTTP-Kette über kiKostenBehandeln + echtem ki-ko
       },
     }), deps);
     expect(r5u.status).toBe(200);
+    const impOk = await r5u.json();
+    expect(impOk.neueZeilenAnzahl).toBe(1);
 
-    // Zweiter Import identischer Datei wird idempotent behandelt
+    // Zweiter Import identischer Datei wird strikt idempotent übersprungen
     const r5dup = await kiKostenBehandeln(mkReq("/api/betreiber/ki-kosten/google-import", {
       method: "POST",
       body: {
@@ -388,7 +446,25 @@ describe("W-KIM-08: End-to-End HTTP-Kette über kiKostenBehandeln + echtem ki-ko
         zweifaktor: "654321",
       },
     }), deps);
-    expect([200, 409]).toContain(r5dup.status);
+    expect(r5dup.status).toBe(200);
+    const dupBody = await r5dup.json();
+    expect(dupBody.idempotentUebersprungen).toBe(true);
+    expect(dupBody.neueZeilenAnzahl).toBe(0);
+
+    // Übersicht NACH Google-Sync: Monat 2026-12 zeigt echte Kosten + Gutschriften + Import-Historie
+    const rNachSync = await kiKostenBehandeln(mkReq("/api/betreiber/ki-kosten/uebersicht?zeitraum=monat"), deps);
+    expect(rNachSync.status).toBe(200);
+    const uNach = await rNachSync.json();
+    expect(uNach.googleSynchronisiert).toBe(true);
+    expect(uNach.kpis.bestaetigteGoogleKostenEuro).toBe(0.2);
+    expect(uNach.importHistorie.length).toBe(1);
+
+    // Leerer Guthaben-Snapshot wird fail-closed mit 400 abgewiesen (kein Überschreiben mit null)
+    const r6leer = await kiKostenBehandeln(mkReq("/api/betreiber/ki-kosten/guthaben-stand", {
+      method: "POST",
+      body: { anrechenbarkeitStatus: "ungeprueft", zweifaktor: "654321" },
+    }), deps);
+    expect(r6leer.status).toBe(400);
 
     // 5. Guthaben-Snapshot mit 2FA (ungeprüftes GCP-Guthaben wird NICHT addiert!)
     const r6 = await kiKostenBehandeln(mkReq("/api/betreiber/ki-kosten/guthaben-stand", {
@@ -407,13 +483,22 @@ describe("W-KIM-08: End-to-End HTTP-Kette über kiKostenBehandeln + echtem ki-ko
     const gut = await r6.json();
     expect(gut.guthaben.verfuegbarGesichertMikro).toBe(15 * MIKRO_JE_EURO);
 
-    // 6. Export CSV + JSON (Formelschutz & Zero-PII)
-    const r7csv = await kiKostenBehandeln(mkReq("/api/betreiber/ki-kosten/export?format=csv&zeitraum=monat"), deps);
+    // 6. Export CSV + JSON (Formelschutz, Sub-Monat-Filter & Zero-PII)
+    const r7csv = await kiKostenBehandeln(mkReq("/api/betreiber/ki-kosten/export?format=csv&zeitraum=heute"), deps);
     expect(r7csv.status).toBe(200);
     const csvAus = await r7csv.text();
     expect(csvAus).toContain("mandantId");
     expect(csvAus).not.toContain("Musterfrau");
+    const r7gestern = await kiKostenBehandeln(mkReq("/api/betreiber/ki-kosten/export?format=csv&zeitraum=gestern"), deps);
+    expect(r7gestern.status).toBe(200);
+    expect((await r7gestern.text()).trim().split("\n")).toHaveLength(1);
     const r7json = await kiKostenBehandeln(mkReq("/api/betreiber/ki-kosten/export?format=json&zeitraum=monat"), deps);
     expect(r7json.status).toBe(200);
+
+    // 7. mandantMetadatenStrippen bewahrt testbetrieb & gesperrt
+    const stripped = mandantMetadatenStrippen({ id: "t-1", testbetrieb: true, gesperrt: true, personen: [{ name: "X" }] }, "r");
+    expect(stripped.testbetrieb).toBe(true);
+    expect(stripped.gesperrt).toBe(true);
+    expect(stripped.personen).toBeUndefined();
   });
 });

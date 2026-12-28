@@ -5207,7 +5207,7 @@ def main():
         html = re.sub(r"(<(?:div|section|header|footer|nav|main|aside|ul|ol|li|table|thead|tbody|form|figure|dl|noscript|body|html)(?: [^>]*)?>)\n(?=<)", r"\1", html)
         html = re.sub(r"(<meta[^>]*>|<link[^>]*>|<title>[^<]*</title>)\n", r"\1", html)
         if slug == "404.html":
-            html = re.sub(r'((?:href|src)=")(?!/|https?:|mailto:|data:|#|tel:)([^"]+)"', r'\1/\2"', html)
+            html = re.sub(r'(\s(?:href|src)=")(?:\./)?(?!/|https?:|mailto:|data:|#|tel:)([^"]+)"', r'\1/\2"', html)
         schreibe(os.path.join(OUT, slug), html)
 
     # Sitemap und robots

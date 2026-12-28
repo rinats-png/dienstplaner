@@ -328,11 +328,11 @@ describe("ki-kosten.mjs: POST-Schutz (CSRF, Frische, Tiefe, Tampering, frische 2
     );
     expect(impUnbest.status).toBe(400);
 
-    // Übernahme mit gültigem TOTP + Bestätigung -> 200
+    // Übernahme mit gültigem TOTP + Bestätigung + CSV -> 200
     const impOk = await kiKostenBehandeln(
       mkAnfrage("/api/betreiber/ki-kosten/google-import", {
         methode: "POST",
-        body: { modus: "uebernehmen", importId: "imp-001", vorschauBestaetigt: true, zweifaktor: "123456" },
+        body: { modus: "uebernehmen", importId: "imp-001", vorschauBestaetigt: true, csv: "sku,cost\nflash,0.5", zweifaktor: "123456" },
       }),
       deps,
     );
@@ -360,11 +360,21 @@ describe("ki-kosten.mjs: POST-Schutz (CSRF, Frische, Tiefe, Tampering, frische 2
     );
     expect(gutNeg.status).toBe(400);
 
-    // Guthaben mit gültigem TOTP -> 200 + Audit-Log ohne TOTP-Code
-    const gutOk = await kiKostenBehandeln(
+    // Guthaben ohne Quelle -> 400
+    const gutOhneQuelle = await kiKostenBehandeln(
       mkAnfrage("/api/betreiber/ki-kosten/guthaben-stand", {
         methode: "POST",
         body: { restguthabenEuro: 60.5, stichtag: "2026-12-28", zweifaktor: "123456" },
+      }),
+      deps,
+    );
+    expect(gutOhneQuelle.status).toBe(400);
+
+    // Guthaben mit gültigem TOTP + Quelle -> 200 + Audit-Log ohne TOTP-Code
+    const gutOk = await kiKostenBehandeln(
+      mkAnfrage("/api/betreiber/ki-kosten/guthaben-stand", {
+        methode: "POST",
+        body: { restguthabenEuro: 60.5, stichtag: "2026-12-28", quelle: "Google AI Studio Billing", zweifaktor: "123456" },
       }),
       deps,
     );

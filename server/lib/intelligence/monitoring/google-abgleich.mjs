@@ -512,10 +512,11 @@ export function modellAusSku(skuBeschreibung, dienstBeschreibung = "") {
 
 /* --- CSV-Schutz & RFC-4180 Parser ------------------------------------- */
 
-/** Neutralisiert CSV-Formula-Injection für exportierte Zellen. */
+/** Neutralisiert CSV-Formula-Injection für exportierte Zellen (OWASP). */
 export function csvZelleSicher(wert) {
   let s = String(wert ?? "");
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  // eslint-disable-next-line no-control-regex
+  if (/^(?:[\s\p{Cc}\p{Cf}"]*[=+\-@]|[ \u00A0\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0085"]*[\t\r])/u.test(s)) s = `'${s}`;
   if (/[;"\r\n,]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
 }
@@ -1311,6 +1312,14 @@ export async function uebernehmeGoogleImport(store, unterSperre, rohdaten, optio
       return { ok: false, fehler: vorschau.fehler, vorschau };
     }
 
+    if (optionen.erwarteteImportId && vorschau.importId !== optionen.erwarteteImportId) {
+      return {
+        ok: false,
+        fehler: "Import-ID passt nicht zur geprüften Vorschau (fail closed).",
+        vorschau,
+      };
+    }
+
     if (vorschau.dateiDuplikat || vorschau.neueZeilenAnzahl === 0) {
       return {
         ok: true,
@@ -1499,10 +1508,27 @@ export async function ladeGoogleImportStand(store, { waehrung = "EUR", zeitraum 
     if (!zeitraum || (!zeitraum.von && !zeitraum.bis)) return true;
     const d = z.usageStartBerlinDatum;
     if (!d) return false;
-    if (zeitraum.von && d < zeitraum.von) return false;
-    if (zeitraum.bis && d > zeitraum.bis) return false;
+    if (zeitraum.von) {
+      const cmp = zeitraum.von.length === 7 ? d.slice(0, 7) : d;
+      if (cmp < zeitraum.von) return false;
+    }
+    if (zeitraum.bis) {
+      const cmp = zeitraum.bis.length === 7 ? d.slice(0, 7) : d;
+      if (cmp > zeitraum.bis) return false;
+    }
     return true;
   });
+
+  const importeMeta = rohIndex.importe.map((meta) => ({
+    importId: meta.importId,
+    quelle: meta.quelle || null,
+    dateiname: meta.dateiname || null,
+    format: meta.format || null,
+    importiertAmIso: meta.importiertAmIso || null,
+    zeitraumBerlin: meta.zeitraumBerlin || null,
+    zeilenAnzahl: meta.zeilenAnzahl ?? meta.neueZeilenAnzahl ?? null,
+    kostenMikro: meta.kostenMikro ?? meta.summen?.kostenMikro ?? null,
+  }));
 
   if (effektiv.length === 0) {
     return {
@@ -1511,6 +1537,10 @@ export async function ladeGoogleImportStand(store, { waehrung = "EUR", zeitraum 
       kostenMikro: null,
       gutschriftenMikro: null,
       zeilen: [],
+      importe: importeMeta,
+      bekannteInhaltHashes: rohIndex.inhaltHashes,
+      bekannteZeilenKeys: rohIndex.zeilenKeys,
+      bekannteBezugsMap: rohIndex.bezugsMap,
       letzteAktualisierungIso: rohIndex.letzteAktualisierungIso,
       quelle,
       zeitzonenHinweis: ZEITZONEN_HINWEIS,
@@ -1530,6 +1560,10 @@ export async function ladeGoogleImportStand(store, { waehrung = "EUR", zeitraum 
       gutschriftenMikro: null,
       zeilen: effektiv,
       zeilenAnzahl: effektiv.length,
+      importe: importeMeta,
+      bekannteInhaltHashes: rohIndex.inhaltHashes,
+      bekannteZeilenKeys: rohIndex.zeilenKeys,
+      bekannteBezugsMap: rohIndex.bezugsMap,
       letzteAktualisierungIso: rohIndex.letzteAktualisierungIso,
       quelle,
       zeitzonenHinweis: ZEITZONEN_HINWEIS,
@@ -1546,6 +1580,10 @@ export async function ladeGoogleImportStand(store, { waehrung = "EUR", zeitraum 
     zahlungswirksamMikro: s.zahlungswirksamMikro,
     zeilen: effektiv,
     zeilenAnzahl: effektiv.length,
+    importe: importeMeta,
+    bekannteInhaltHashes: rohIndex.inhaltHashes,
+    bekannteZeilenKeys: rohIndex.zeilenKeys,
+    bekannteBezugsMap: rohIndex.bezugsMap,
     letzteAktualisierungIso: rohIndex.letzteAktualisierungIso,
     quelle,
     zeitzonenHinweis: ZEITZONEN_HINWEIS,
