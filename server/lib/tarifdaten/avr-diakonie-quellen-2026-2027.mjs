@@ -624,7 +624,7 @@ const Q_AVR_BAYERN_2027 = quelle({
   url: "https://ark-bayern.de/download/avr-bayern-stand-21-05-2026/?wpdmdl=6703",
   herausgeber: "Diakonisches Werk Bayern / Arbeitsrechtliche Kommission Bayern (ARK Bayern)",
   dokument: "AVR – Bayern, Arbeitsvertragsrichtlinien des Diakonischen Werkes Bayern (Stand vom 01. Januar 2027 — korrigierte Fassung)",
-  fundstelle: "Konsolidierte PDF-Ausgabe (218 S., PDF-1.6), §§ 16, 18, 19, 28, 29, 33, 36, 38, 39, 40, Anlage 3 (S. 70–72), Anlage 11 (S. 133–139); WP-Download-Manager-Slug lautet noch avr-bayern-stand-21-05-2026",
+  fundstelle: "Konsolidierte PDF-Ausgabe (218 S., PDF-1.6, SHA-256 00858df6c27fe8916d642dbdf3ba23047a657479082ead57fffa6445285c02db), §§ 16, 18, 19, 28, 29, 33, 36, 38, 39, 40, Anlage 3 (S. 70–72), Anlage 3a Ärzte (S. 73–74), Anlage 11 (S. 133–139); WP-Download-Manager-Slug lautet noch avr-bayern-stand-21-05-2026",
   fassungStand: "2027-01-01",
   gueltigAb: null,
   gueltigBis: null,
@@ -929,6 +929,22 @@ const AVR_BAYERN_ANLAGE3_20270101 = [
   { eg: "E 14", monatsentgelt: [7387.27, 7579.34, 7963.47, 8347.63, 8539.73, 8731.80], stundenentgelt: [42.48, 43.58, 45.79, 48.00, 49.10, 50.21] },
 ];
 
+/** AVR-Bayern Anlage 3a Ärzte — gültig ab 2025-08-01 bis 2026-05-31 (PDF Stand 01.01.2027 S. 74, Beschluss 25.02.2025). */
+const AVR_BAYERN_ANLAGE3A_AERZTE_20250801 = [
+  { eg: "I", monatsentgelt: [5609.85, 5927.86, 6154.97, 6548.61, 7018.01, 7211.07], stundenentgelt: [32.26, 34.08, 35.39, 37.65, 40.35, 41.46] },
+  { eg: "II", monatsentgelt: [7404.11, 8024.90, 8570.00, 8887.98, 9198.36, 9508.74], stundenentgelt: [42.57, 46.14, 49.28, 51.10, 52.89, 54.67] },
+  { eg: "III", monatsentgelt: [9274.08, 9819.15, 10598.97, null, null, null], stundenentgelt: [53.32, 56.46, 60.94, null, null, null] },
+  { eg: "IV", monatsentgelt: [10909.31, 11689.17, null, null, null, null], stundenentgelt: [62.73, 67.21, null, null, null, null] },
+];
+
+/** AVR-Bayern Anlage 3a Ärzte — gültig ab 2026-06-01 (PDF Stand 01.01.2027 S. 74, Beschluss 25.02.2025; II St. 6 wörtlich 9.698,61 € im PDF). */
+const AVR_BAYERN_ANLAGE3A_AERZTE_20260601 = [
+  { eg: "I", monatsentgelt: [5722.05, 6046.42, 6278.07, 6679.58, 7158.37, 7355.29], stundenentgelt: [32.90, 34.77, 36.10, 38.41, 41.16, 42.29] },
+  { eg: "II", monatsentgelt: [7552.19, 8185.40, 8741.40, 9065.74, 9382.33, 9698.61], stundenentgelt: [43.42, 47.06, 50.26, 52.13, 53.95, 55.76] },
+  { eg: "III", monatsentgelt: [9459.56, 10015.53, 10810.95, null, null, null], stundenentgelt: [54.39, 57.59, 62.16, null, null, null] },
+  { eg: "IV", monatsentgelt: [11127.50, 11922.95, null, null, null, null], stundenentgelt: [63.98, 68.55, null, null, null, null] },
+];
+
 /* ==========================================================================
    OFFENE / NICHT ÖFFENTLICHE / 404-DOKUMENTE (EXAKT 6-FELD-METADATEN + null)
    ========================================================================== */
@@ -936,7 +952,7 @@ const AVR_BAYERN_ANLAGE3_20270101 = [
 const OFFENE_DOKUMENTE = tiefFrieren([
   {
     // 6-Feld-Dokumentmetadaten:
-    dokument: "AVR-Bayern — Anlage 3a Ärzte (Folgetabelle nach Stand 01.06.2026), Anlage 4 (Kinder- und Jugendhilfe-Anhang), Samstagszuschlag-Vorwert vor 01.01.2027 & Folgerunde ab 01.01.2028",
+    dokument: "AVR-Bayern — Anlage 3a Ärzte (künftige Folgetabelle nach Stand 01.06.2026), Anlage 4 (Kinder- und Jugendhilfe-Anhang), Samstagszuschlag-Vorwert vor 01.01.2027 & Folgerunde ab 01.01.2028",
     herausgeber: "Diakonisches Werk Bayern / Arbeitsrechtliche Kommission Bayern (ARK Bayern)",
     url: "https://ark-bayern.de/download/avr-bayern-stand-21-05-2026/?wpdmdl=6703",
     fassungStand: "2027-01-01",
@@ -948,7 +964,7 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     zugang: "teilweise_offen",
     p004Kategorie: "oeffentlich_recherchierbar",
     wert: null,
-    hinweis: "§§ 16, 18, 19, 28, 29, 33, 36, 38, 39, 40, Anlage 3 (01.01.2026, 01.01.2027, 01.07.2027) und Anlage 11 sind aus der offiziellen korrigierten PDF-Ausgabe Stand 01.01.2027 (218 S., HTTP 200; WP-Download-Manager-Slug lautet noch avr-bayern-stand-21-05-2026) eingelesen. Offen bleiben Anlage 3a Ärzte (aktuell im PDF Stand 01.06.2026), Anlage 4 Anhang, § 39 Buchst. e Vorwert vor 01.01.2027 sowie die künftige Entgeltrunde ab 01.01.2028 (nicht_oeffentlich_tarif).",
+    hinweis: "§§ 16, 18, 19, 28, 29, 33, 36, 38, 39, 40, Anlage 3 (01.01.2026, 01.01.2027, 01.07.2027), Anlage 3a Ärzte (01.08.2025, 01.06.2026; PDF S. 74, SHA-256 00858df6c27fe8916d642dbdf3ba23047a657479082ead57fffa6445285c02db) und Anlage 11 sind aus der offiziellen korrigierten PDF-Ausgabe Stand 01.01.2027 (218 S., HTTP 200; WP-Download-Manager-Slug lautet noch avr-bayern-stand-21-05-2026) eingelesen. Offen bleiben eine künftige Folgetabelle zu Anlage 3a Ärzte nach Stand 01.06.2026, Anlage 4 Anhang (im PDF S. 79–80 abgedruckt, noch nicht extrahiert), § 39 Buchst. e Vorwert vor 01.01.2027 sowie die künftige Entgeltrunde ab 01.01.2028 (nicht_oeffentlich_tarif).",
   },
   {
     dokument: "AVR Diakonie Mitteldeutschland (konsolidierte PDF-Broschüre inkl. §§ 9–9j, 20, 20a, Anlage 8 & 9)",
@@ -3318,6 +3334,29 @@ function baueAvrBayern(stichtag) {
     },
   ], stichtag, "tabelle", "Anlage 3 außerhalb 2026-01-01..2027-12-31 in diesem Register nicht hinterlegt (fail-closed null).");
 
+  const anlage3aAerzteTabelle = stichtagAuswahl([
+    {
+      gueltigAb: "2025-08-01",
+      gueltigBis: "2026-05-31",
+      wert: {
+        stufenBezeichnungen: ["Stufe 1", "Stufe 2", "Stufe 3", "Stufe 4", "Stufe 5", "Stufe 6"],
+        zeilen: AVR_BAYERN_ANLAGE3A_AERZTE_20250801,
+      },
+      quelle: Q_AVR_BAYERN_2027,
+      hinweis: "Anlage 3a Entgelttabelle Ärzte gültig ab 01.08.2025 bis 31.05.2026 (PDF Stand 01.01.2027 S. 74, Beschluss ARK-Bayern 25.02.2025).",
+    },
+    {
+      gueltigAb: "2026-06-01",
+      gueltigBis: null,
+      wert: {
+        stufenBezeichnungen: ["Stufe 1", "Stufe 2", "Stufe 3", "Stufe 4", "Stufe 5", "Stufe 6"],
+        zeilen: AVR_BAYERN_ANLAGE3A_AERZTE_20260601,
+      },
+      quelle: Q_AVR_BAYERN_2027,
+      hinweis: "Anlage 3a Entgelttabelle Ärzte gültig ab 01.06.2026 (PDF Stand 01.01.2027 S. 74, Beschluss ARK-Bayern 25.02.2025; jüngster Stand im PDF, keine Folgetabelle enthalten). Hinweis: Gruppe II Stufe 6 druckt das PDF wörtlich 9.698,61 € / 55,76 € (rechnerisch +2,0 % ab 9.508,74 € wären 9.698,91 €; beide ergeben gerundet 55,76 €/h durch 173,92).",
+    },
+  ], stichtag, "tabelle", "Anlage 3a Ärzte vor 2025-08-01 in diesem Register nicht hinterlegt (fail-closed null).");
+
   const freieSonntageProMonatSoll = stichtagAuswahl([
     { gueltigAb: "2026-01-01", gueltigBis: null, wert: 2, quelle: Q_AVR_BAYERN_2027, hinweis: "§ 16 Abs. 5 Satz 5 AVR-Bayern (geändert ab 01.01.2026, Beschluss 22.07.2025; PDF S. 20)." },
   ], stichtag, "sonntage_je_monat", "Vor 2026-01-01 wegen Änderungsfußnote § 16 Abs. 5 fail-closed null.");
@@ -3390,6 +3429,7 @@ function baueAvrBayern(stichtag) {
     },
     entgeltrunde,
     anlage3Tabelle,
+    anlage3aAerzteTabelle,
     jahressonderzahlung,
     arbeitszeit: {
       wochenstundenVollzeit: wertEintrag(40, "stunden_je_woche", Q_AVR_BAYERN_2027, { gueltigAb: "2008-10-01", hinweis: "§ 16 Abs. 1 AVR-Bayern (Schulhausmeister 48 h/Wo.; Vollzeitkorridor per DV 38–42 h/Wo. gem. § 18 Abs. 1; PDF S. 20, 22)." }),

@@ -540,6 +540,38 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
       const by2028 = avrDiakonieFuerRegion("avr-bayern", "2028-01-01").daten;
       expect(by2028.entgeltrunde.wert).toBeNull();
       expect(by2028.anlage3Tabelle.wert).toBeNull();
+
+      // Anlage 3a Ärzte (PDF Stand 01.01.2027 S. 74, Beschluss ARK-Bayern 25.02.2025)
+      const byPreAerzte = avrDiakonieFuerRegion("avr-bayern", "2025-07-31").daten;
+      expect(byPreAerzte.anlage3aAerzteTabelle.wert).toBeNull();
+
+      const byMay26 = avrDiakonieFuerRegion("avr-bayern", "2026-05-31").daten;
+      expect(byMay26.anlage3aAerzteTabelle.wert.zeilen).toHaveLength(4);
+      expect(byMay26.anlage3aAerzteTabelle.wert.zeilen[0]).toMatchObject({ eg: "I", monatsentgelt: [5609.85, 5927.86, 6154.97, 6548.61, 7018.01, 7211.07] });
+      expect(byMay26.anlage3aAerzteTabelle.wert.zeilen[2].monatsentgelt.slice(3)).toEqual([null, null, null]);
+      expect(byMay26.anlage3aAerzteTabelle.wert.zeilen[3].monatsentgelt.slice(0, 2)).toEqual([10909.31, 11689.17]);
+
+      const byJun26 = avrDiakonieFuerRegion("avr-bayern", "2026-06-01").daten;
+      expect(byJun26.anlage3aAerzteTabelle.wert.zeilen).toHaveLength(4);
+      expect(byJun26.anlage3aAerzteTabelle.wert.zeilen[0]).toMatchObject({ eg: "I", monatsentgelt: [5722.05, 6046.42, 6278.07, 6679.58, 7158.37, 7355.29] });
+      expect(byJun26.anlage3aAerzteTabelle.wert.zeilen[1].monatsentgelt[5]).toBe(9698.61);
+      expect(byJun26.anlage3aAerzteTabelle.wert.zeilen[1].stundenentgelt[5]).toBe(55.76);
+      expect(byJun26.anlage3aAerzteTabelle.wert.zeilen[3].stundenentgelt.slice(0, 2)).toEqual([63.98, 68.55]);
+      expect(byJun26.anlage3aAerzteTabelle.hinweis).toMatch(/9\.698,61/);
+
+      for (const tbl of [byMay26.anlage3aAerzteTabelle.wert.zeilen, byJun26.anlage3aAerzteTabelle.wert.zeilen]) {
+        for (const z of tbl) {
+          for (let i = 0; i < z.monatsentgelt.length; i += 1) {
+            if (z.monatsentgelt[i] === null) {
+              expect(z.stundenentgelt[i]).toBeNull();
+            } else {
+              const erwartetStd = Math.round((z.monatsentgelt[i] / 173.92) * 100) / 100;
+              expect(z.stundenentgelt[i], `${z.eg} St.${i + 1}`).toBe(erwartetStd);
+            }
+          }
+        }
+      }
+      expect(by2026Dec.offeneDokumente[0].hinweis).toContain("Anlage 3a Ärzte (01.08.2025, 01.06.2026");
     });
 
     it("hält nicht zugängliche/unvollständige Regionalwerke strikt auf wert: null", () => {
