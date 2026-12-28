@@ -293,25 +293,78 @@ describe("W10-RTX (ID 66 Gaps #1/#4/#6): Webhook-Verdrahtung, Persistente Idempo
     expect((await rKonf.json()).code).toBe(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
   });
 
-  it("erzwingt persistente store-gestützte Idempotenz & atomare In-Flight-Lease (Restart, Parallel, 503-Retry, Lease-Ablauf)", async () => {
+  it("erzwingt persistente store-gestützte Idempotenz & atomare In-Flight-Lease (Restart, Parallel, 503-Retry, Lease-Ablauf, TOCTOU & TTL-Sweep)", async () => {
     const idem1 = webhookMod.erzeugePersistenterIdempotenzSpeicher(store, { ttlMs: 60_000, leaseMs: 5_000 });
     const idem2 = webhookMod.erzeugePersistenterIdempotenzSpeicher(store, { ttlMs: 60_000, leaseMs: 5_000 });
+    const idem3 = webhookMod.erzeugePersistenterIdempotenzSpeicher(store, { ttlMs: 60_000, leaseMs: 5_000 });
 
     const c1 = await idem1.beanspruchen("evt-lease-1", "sig-a", FEST_MS);
     expect(c1.status).toBe("beansprucht");
+    expect(c1.leaseToken).toMatch(/^[0-9a-f]{32}$/);
 
     // Zweite Instanz (anderer Prozess) sieht aktive Lease -> in_arbeit
     const c2 = await idem2.beanspruchen("evt-lease-1", "sig-a", FEST_MS + 1_000);
     expect(c2.status).toBe("in_arbeit");
 
-    // Nach Lease-Ablauf (abgestürzter Worker) darf übernommen werden
-    const c3 = await idem2.beanspruchen("evt-lease-1", "sig-a", FEST_MS + 6_000);
-    expect(c3.status).toBe("beansprucht");
+    // Fehlendes/falsches Token darf Lease weder abschließen noch freigeben
+    expect(await idem2.abschliessen("evt-lease-1", "sig-a", FEST_MS + 1_000)).toBe(false);
+    expect(await idem2.freigeben("evt-lease-1")).toBe(false);
+    expect(await idem2.freigeben("evt-lease-1", "falscher-token")).toBe(false);
 
-    await idem2.abschliessen("evt-lease-1", "sig-a", FEST_MS + 6_000);
+    // (a) Parallele Übernahme einer abgelaufenen Lease -> genau EIN Aufrufer gewinnt (kein TOCTOU)
+    const wettlauf = await Promise.all([
+      idem1.beanspruchen("evt-lease-1", "sig-a", FEST_MS + 6_000),
+      idem2.beanspruchen("evt-lease-1", "sig-a", FEST_MS + 6_000),
+      idem3.beanspruchen("evt-lease-1", "sig-a", FEST_MS + 6_000),
+    ]);
+    const gewinner = wettlauf.filter((x) => x.status === "beansprucht");
+    const verlierer = wettlauf.filter((x) => x.status === "in_arbeit");
+    expect(gewinner).toHaveLength(1);
+    expect(verlierer).toHaveLength(2);
+    const c3 = gewinner[0];
+    expect(c3.leaseToken).toMatch(/^[0-9a-f]{32}$/);
+    expect(c3.leaseToken).not.toBe(c1.leaseToken);
+
+    // (b) Veralteter Besitzer (c1) darf weder die neue aktive Lease freigeben noch abschließen
+    expect(await idem1.freigeben("evt-lease-1", c1.leaseToken)).toBe(false);
+    expect(await idem1.abschliessen("evt-lease-1", "sig-stale", FEST_MS + 6_500, c1.leaseToken)).toBe(false);
+    expect((await idem3.beanspruchen("evt-lease-1", "sig-a", FEST_MS + 6_500)).status).toBe("in_arbeit");
+
+    // Nur der aktuelle Besitzer (c3) darf abschließen
+    expect(await idem2.abschliessen("evt-lease-1", "sig-a", FEST_MS + 6_000, c3.leaseToken)).toBe(true);
+    // Auch nach Abschluss darf alter Besitzer (c1 oder c3) den erledigten Eintrag nicht löschen
+    expect(await idem1.freigeben("evt-lease-1", c1.leaseToken)).toBe(false);
+    expect(await idem2.freigeben("evt-lease-1", c3.leaseToken)).toBe(false);
+
     // Restart-Nachweis über neue Instanz idem1
     expect((await idem1.beanspruchen("evt-lease-1", "sig-a", FEST_MS + 7_000)).status).toBe("identisch");
     expect((await idem1.beanspruchen("evt-lease-1", "sig-b", FEST_MS + 7_000)).status).toBe("konflikt");
+
+    // TTL-Bereinigung löscht nur abgelaufene Einträge, lässt aktive erledigt & aktive in_arbeit-Leases unberührt
+    const abgelaufen = await idem1.beanspruchen("evt-ttl-expired", "sig-e", FEST_MS - 120_000);
+    expect(abgelaufen.status).toBe("beansprucht");
+    expect(await idem1.abschliessen("evt-ttl-expired", "sig-e", FEST_MS - 120_000, abgelaufen.leaseToken)).toBe(true);
+    const aktivLease = await idem1.beanspruchen("evt-ttl-active-lease", "sig-l", FEST_MS + 6_000);
+    expect(aktivLease.status).toBe("beansprucht");
+    const geloescht = await idem1.bereinigen(FEST_MS + 7_000, 100);
+    expect(geloescht).toBeGreaterThanOrEqual(1);
+    expect((await idem1.beanspruchen("evt-ttl-expired", "sig-e", FEST_MS + 7_000)).status).toBe("beansprucht");
+    expect((await idem1.beanspruchen("evt-lease-1", "sig-a", FEST_MS + 7_000)).status).toBe("identisch");
+    expect((await idem1.beanspruchen("evt-ttl-active-lease", "sig-l", FEST_MS + 7_000)).status).toBe("in_arbeit");
+
+    // Opportunistischer Sweep in beanspruchen() räumt abgelaufene Dateien ebenfalls automatisch ab
+    const idemSweep = webhookMod.erzeugePersistenterIdempotenzSpeicher(store, {
+      ttlMs: 1_000,
+      leaseMs: 1_000,
+      aufraeumIntervallMs: 1_000,
+      aufraeumMaxProAufruf: 50,
+    });
+    const exp2 = await idemSweep.beanspruchen("evt-ttl-sweep", "sig-s", FEST_MS - 10_000);
+    expect(await idemSweep.abschliessen("evt-ttl-sweep", "sig-s", FEST_MS - 10_000, exp2.leaseToken)).toBe(true);
+    await idemSweep.beanspruchen("evt-ttl-trigger", "sig-t", FEST_MS + 20_000);
+    const restKeys = await store.list({ prefix: webhookMod.PSP_IDEMPOTENZ_PRAEFIX });
+    const exp2Key = `${webhookMod.PSP_IDEMPOTENZ_PRAEFIX}${(await import("node:crypto")).createHash("sha256").update("evt-ttl-sweep").digest("hex")}`;
+    expect(restKeys.blobs.some((b) => b.key === exp2Key)).toBe(false);
 
     // Transientes 503 in abgleichFn gibt die persistente Lease frei, Retry gelingt
     let versuch = 0;
@@ -332,6 +385,19 @@ describe("W10-RTX (ID 66 Gaps #1/#4/#6): Webhook-Verdrahtung, Persistente Idempo
     const rReplay = await webhookMod.pspWebhookBehandeln(baueWebhookReq(body), { env, store, jetztSek: FEST_SEK, adapter: mockAdapter, abgleichFn: abgleich });
     expect(rReplay.status).toBe(200);
     expect((await rReplay.json()).duplikat).toBe(true);
+
+    // Verlorene Lease während Verarbeitung -> fail-closed 409 statt falschem 200
+    const lostLeaseSpeicher = {
+      beanspruchen: async () => ({ status: "beansprucht", leaseToken: "tok-lost" }),
+      abschliessen: async () => false,
+      freigeben: async () => false,
+    };
+    const rLost = await webhookMod.pspWebhookBehandeln(
+      baueWebhookReq({ ...body, ereignisId: "evt-lease-lost" }),
+      { env, idempotenzSpeicher: lostLeaseSpeicher, jetztSek: FEST_SEK, adapter: mockAdapter, abgleichFn: async () => ({ ok: true }) },
+    );
+    expect(rLost.status).toBe(409);
+    expect((await rLost.json()).code).toBe("EREIGNIS_IN_BEARBEITUNG");
   });
 
   it("akzeptiert alle 22 ISO-20022-SEPA-R-Codes + sonstige, gebuehrCent und Mandatswiderruf-Flags auf HTTP & Bank-Abgleich", async () => {
@@ -381,7 +447,7 @@ describe("W10-RTX (ID 66 Gaps #1/#4/#6): Webhook-Verdrahtung, Persistente Idempo
       expect(dup.json.rechnung.ruecklastschriften).toHaveLength(1);
     }
 
-    // Ablehnung ungültiger R-Codes, negativer/float gebuehrCent & Klartext-IBAN in ereignisId
+    // Ablehnung ungültiger R-Codes, negativer/float gebuehrCent, Nicht-String hinweis & Klartext-IBAN in ereignisId
     const invBad = await rechnungAnlegen("m-w10-a", "w10a", "RE-W10-BAD-01", { brutto: 50 });
     for (const badBody of [
       { id: invBad.id, grundcode: "XX99" },
@@ -389,6 +455,9 @@ describe("W10-RTX (ID 66 Gaps #1/#4/#6): Webhook-Verdrahtung, Persistente Idempo
       { id: invBad.id, grundcode: "AM04", gebuehrCent: 12.5 },
       { id: invBad.id, grundcode: "AM04", gebuehrCent: "350" },
       { id: invBad.id, grundcode: "AM04", ereignisId: "DE89370400440532013000" },
+      { id: invBad.id, grundcode: "AM04", hinweis: 123 },
+      { id: invBad.id, grundcode: "AM04", hinweis: { text: "obj" } },
+      { id: invBad.id, grundcode: "AM04", hinweis: ["arr"] },
     ]) {
       const rBad = await httpAufruf(zahlungsMod.zahlungsstatusBehandeln, "/api/zahlungsstatus/ruecklastschrift", {
         methode: "POST",
@@ -489,12 +558,24 @@ describe("W10-RTX (ID 66 Gaps #1/#4/#6): Webhook-Verdrahtung, Persistente Idempo
     expect(depotReplay.audit.length).toBe(auditVor);
     expect(depotReplay.rechnungen.find((x) => x.id === invA.id).ruecklastschriften).toHaveLength(1);
 
-    // 4. Cross-Invoice-Replay mit derselben ereignisId -> 409 IDEMPOTENZ_KONFLIKT
+    // 4. Cross-Invoice-Replay mit derselben ereignisId -> 409 IDEMPOTENZ_KONFLIKT (auch über Raumgrenze)
     const crossInv = await zahlungsMod.ruecklastschriftAusBankEreignisBuchen(store, {
       ...evMd06,
       rechnungsNummer: invA2.rechnungsNummer,
     }, { jetztIso: FEST_ISO });
     expect(crossInv).toMatchObject({ ok: false, status: 409, code: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT });
+
+    const invAOtherRaum = await rechnungAnlegen("m-w10-a", "w10a", "RE-W10-E2E-A-R2", { brutto: 249, datum: "2026-12-01", faelligAm: "2026-12-20" });
+    await zahlungsMod.zahlungAendern(store, (depot) => {
+      const target = depot.rechnungen.find((x) => x.id === invAOtherRaum.id);
+      if (target) target.raum = "w10b";
+      return { ok: true };
+    });
+    const crossRaum = await zahlungsMod.ruecklastschriftAusBankEreignisBuchen(store, {
+      ...evMd06,
+      rechnungsNummer: invAOtherRaum.rechnungsNummer,
+    }, { jetztIso: FEST_ISO, raum: "w10b" });
+    expect(crossRaum).toMatchObject({ ok: false, status: 409, code: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT });
 
     // 5. Cross-Tenant-Schutz -> 409 MANDAT_MANDANT_KONFLIKT
     const crossTenant = await zahlungsMod.ruecklastschriftAusBankEreignisBuchen(store, {
@@ -510,10 +591,18 @@ describe("W10-RTX (ID 66 Gaps #1/#4/#6): Webhook-Verdrahtung, Persistente Idempo
     expect(listB.status).toBe(200);
     expect(listB.json.rechnungen.every((x) => x.mandantId === "m-w10-b")).toBe(true);
 
-    // 6. Malformed Payload -> fail-closed ohne Absturz
+    // 6. Malformed Payload inkl. Nicht-String hinweis -> fail-closed ohne Absturz
     expect((await zahlungsMod.ruecklastschriftAusBankEreignisBuchen(store, null)).ok).toBe(false);
     expect((await zahlungsMod.ruecklastschriftAusBankEreignisBuchen(store, JSON.parse('{"__proto__":{"a":1}}'))).ok).toBe(false);
     expect((await zahlungsMod.ruecklastschriftAusBankEreignisBuchen(store, { ...evMd06, ereignisId: "evt-bad-betrag", betragCent: 100 })).ok).toBe(false);
+    for (const badHinweis of [123, { a: 1 }, ["x"], true]) {
+      const rHinweis = await zahlungsMod.ruecklastschriftAusBankEreignisBuchen(store, {
+        ...evMd06,
+        ereignisId: "evt-bad-hinweis",
+        hinweis: badHinweis,
+      }, { jetztIso: FEST_ISO });
+      expect(rHinweis).toMatchObject({ ok: false, status: 422, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG });
+    }
 
     // 7. bezahlt-Ereignis klärt Mahnstatus; eingereicht ändert nichts
     const eing = await zahlungsMod.ruecklastschriftAusBankEreignisBuchen(store, {
@@ -536,5 +625,43 @@ describe("W10-RTX (ID 66 Gaps #1/#4/#6): Webhook-Verdrahtung, Persistente Idempo
     expect(bez).toMatchObject({ ok: true, aktion: "bezahlt", zuStatus: "bezahlt" });
     const depotEnd = await zahlungsMod.zahlungLesen(store);
     expect(depotEnd.rechnungen.find((x) => x.id === invA.id).mahnstatus).toBe("geklaert");
+
+    // 8. POST /api/zahlungsstatus/ruecklastschrift prüft auch inv.verlauf auf ereignisId-Konflikt
+    const verlaufKonf = await httpAufruf(zahlungsMod.zahlungsstatusBehandeln, "/api/zahlungsstatus/ruecklastschrift", {
+      methode: "POST",
+      token: betreiberToken,
+      body: {
+        id: invA2.id,
+        ereignisId: "evt-w10-bezahlt-a",
+        datum: "2026-12-28",
+        grundcode: "AM04",
+      },
+    });
+    expect(verlaufKonf.status).toBe(409);
+    expect(verlaufKonf.json.code).toBe(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
+  });
+
+  it("fängt synchrone Fehler in pspWebhookDefault fail-closed als 503 WEBHOOK_NICHT_KONFIGURIERT ohne Fehlerleak ab", async () => {
+    process.env.CENTRIC_PSP_WEBHOOK_AN = "1";
+    process.env.CENTRIC_PSP_WEBHOOK_GEHEIMNIS = WEBHOOK_TEST_WERT;
+    vi.resetModules();
+    vi.doMock("../server/lib/ablage.mjs", () => ({
+      getStore: () => { throw new Error("internes-store-detail-geheim"); },
+    }));
+    try {
+      const modKaputt = await import("../server/funktionen/psp-webhook.mjs");
+      const res = await modKaputt.default(baueWebhookReq({ ereignisId: "evt-def-throw", typ: "bezahlt" }));
+      expect(res.status).toBe(503);
+      const text = await res.text();
+      expect(text).not.toContain("internes-store-detail-geheim");
+      expect(JSON.parse(text)).toEqual({
+        ok: false,
+        code: "WEBHOOK_NICHT_KONFIGURIERT",
+        fehler: "Webhook ist derzeit nicht verfügbar.",
+      });
+    } finally {
+      vi.doUnmock("../server/lib/ablage.mjs");
+      vi.resetModules();
+    }
   });
 });

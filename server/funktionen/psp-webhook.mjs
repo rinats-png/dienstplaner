@@ -25,8 +25,9 @@
    `ohneSitzungMax`) einbinden.
    ========================================================================== */
 
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
+import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import {
   webhookSignaturPruefen,
   erzeugePspHttpAdapter,
@@ -55,6 +56,8 @@ export const PSP_IDEMPOTENZ_MAX = 10_000;
 export const PSP_IDEMPOTENZ_TTL_MS = 24 * 60 * 60 * 1000;
 export const PSP_IDEMPOTENZ_LEASE_MS = 60 * 1000;
 export const PSP_IDEMPOTENZ_PRAEFIX = "psp:idempotenz:";
+const PSP_IDEMPOTENZ_AUFRAEUM_INTERVALL_MS = 5 * 60 * 1000;
+const PSP_IDEMPOTENZ_AUFRAEUM_MAX = 25;
 
 const EREIGNIS_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 const FELD_ID_RE = /^[A-Za-z0-9._:-]{1,120}$/;
@@ -162,12 +165,17 @@ function idempotenzDateischluessel(id) {
   return `${PSP_IDEMPOTENZ_PRAEFIX}${createHash("sha256").update(String(id)).digest("hex")}`;
 }
 
+function idempotenzSperrSchluessel(dateischluessel) {
+  return `@psp-idempotenz:${dateischluessel}`;
+}
+
 /**
  * Persistenter, store-gestützter Idempotenzspeicher mit atomarer In-Flight-Lease
- * (über `store.setJSONWennNeu`, kompatibel mit `ablage.mjs`) gegen Replay,
- * Mehrfachbuchung nach Neustart und gleichzeitige Doppelzustellungen.
+ * (über `store.setJSONWennNeu` + `unterRaumsperre` + per-Claim-`leaseToken`)
+ * gegen Replay, Mehrfachbuchung nach Neustart, TOCTOU-Übernahmen und
+ * gleichzeitige Doppelzustellungen.
  * @param {any} store
- * @param {{ ttlMs?: number, leaseMs?: number }} [opt]
+ * @param {{ ttlMs?: number, leaseMs?: number, aufraeumIntervallMs?: number, aufraeumMaxProAufruf?: number }} [opt]
  */
 export function erzeugePersistenterIdempotenzSpeicher(store, opt = {}) {
   if (!store || typeof store.get !== "function" || typeof store.setJSON !== "function") {
@@ -179,70 +187,164 @@ export function erzeugePersistenterIdempotenzSpeicher(store, opt = {}) {
   const leaseMs = Number.isInteger(opt.leaseMs) && opt.leaseMs >= 1000
     ? opt.leaseMs
     : PSP_IDEMPOTENZ_LEASE_MS;
+  const aufraeumIntervallMs = Number.isInteger(opt.aufraeumIntervallMs) && opt.aufraeumIntervallMs >= 1000
+    ? opt.aufraeumIntervallMs
+    : PSP_IDEMPOTENZ_AUFRAEUM_INTERVALL_MS;
+  const aufraeumMaxProAufruf = Number.isInteger(opt.aufraeumMaxProAufruf) && opt.aufraeumMaxProAufruf >= 1
+    ? Math.min(opt.aufraeumMaxProAufruf, 500)
+    : PSP_IDEMPOTENZ_AUFRAEUM_MAX;
   const hatAtomar = typeof store.setJSONWennNeu === "function";
   const hatDelete = typeof store.delete === "function";
+  const hatList = typeof store.list === "function";
+  let bereinigtZuletztMs = 0;
+  let sweepZeiger = 0;
 
-  async function lesen(id) {
-    const roh = await store.get(idempotenzDateischluessel(id), { type: "json" });
+  async function lesenNachKey(k) {
+    const roh = await store.get(k, { type: "json" });
     return roh && typeof roh === "object" && !Array.isArray(roh) ? roh : null;
   }
 
+  async function lesen(id) {
+    return lesenNachKey(idempotenzDateischluessel(id));
+  }
+
+  function aktiveLease(alt, jetztMs) {
+    return Boolean(alt && alt.zustand === "in_arbeit" && Number.isFinite(alt.leaseBisMs) && alt.leaseBisMs > jetztMs);
+  }
+
+  async function abgelaufeneBereinigen(jetztMs = Date.now(), maxPruefen = aufraeumMaxProAufruf) {
+    if (!hatList || !hatDelete) return 0;
+    const limit = Number.isInteger(maxPruefen) && maxPruefen >= 1 ? Math.min(maxPruefen, 500) : aufraeumMaxProAufruf;
+    let blobs;
+    try {
+      const res = await store.list({ prefix: PSP_IDEMPOTENZ_PRAEFIX });
+      blobs = Array.isArray(res && res.blobs) ? res.blobs : [];
+    } catch {
+      return 0;
+    }
+    const kandidaten = blobs
+      .map((b) => (b && typeof b.key === "string" ? b.key : ""))
+      .filter((key) => key.startsWith(PSP_IDEMPOTENZ_PRAEFIX));
+    if (!kandidaten.length) return 0;
+    const start = sweepZeiger % kandidaten.length;
+    const anzahl = Math.min(limit, kandidaten.length);
+    let geloescht = 0;
+    for (let i = 0; i < anzahl; i += 1) {
+      const k = kandidaten[(start + i) % kandidaten.length];
+      try {
+        const entfernt = await unterRaumsperre(idempotenzSperrSchluessel(k), async () => {
+          const alt = await lesenNachKey(k);
+          if (!alt) return false;
+          if (aktiveLease(alt, jetztMs)) return false;
+          if (Number.isFinite(alt.ablaufMs) && alt.ablaufMs > jetztMs) return false;
+          await store.delete(k);
+          return true;
+        });
+        if (entfernt) geloescht += 1;
+      } catch {
+        // Einzelner Lesefehler darf den restlichen Sweep nicht abbrechen.
+      }
+    }
+    sweepZeiger = (start + anzahl) % kandidaten.length;
+    return geloescht;
+  }
+
   async function beanspruchen(id, signatur = null, jetztMs = Date.now()) {
+    if (hatList && hatDelete && jetztMs - bereinigtZuletztMs >= aufraeumIntervallMs) {
+      bereinigtZuletztMs = jetztMs;
+      await abgelaufeneBereinigen(jetztMs, aufraeumMaxProAufruf).catch(() => {});
+    }
     const k = idempotenzDateischluessel(id);
+    const leaseToken = randomBytes(16).toString("hex");
     const leaseDaten = {
       zustand: "in_arbeit",
+      leaseToken,
       signatur,
       leaseBisMs: jetztMs + leaseMs,
       ablaufMs: jetztMs + ttlMs,
     };
-    if (hatAtomar) {
-      const angelegt = await store.setJSONWennNeu(k, leaseDaten);
-      if (angelegt) return { status: "beansprucht" };
-    }
-    const alt = await lesen(id);
-    if (!alt || !Number.isFinite(alt.ablaufMs) || alt.ablaufMs <= jetztMs) {
-      if (hatAtomar && hatDelete && alt) {
-        await store.delete(k).catch(() => {});
-        const neu = await store.setJSONWennNeu(k, leaseDaten);
-        return { status: neu ? "beansprucht" : "in_arbeit" };
+    return unterRaumsperre(idempotenzSperrSchluessel(k), async () => {
+      if (hatAtomar) {
+        const angelegt = await store.setJSONWennNeu(k, leaseDaten);
+        if (angelegt) return { status: "beansprucht", leaseToken };
       }
-      await store.setJSON(k, leaseDaten);
-      return { status: "beansprucht" };
-    }
-    if (alt.zustand === "erledigt") {
-      if (alt.signatur !== null && alt.signatur !== undefined && signatur !== null && alt.signatur !== signatur) {
-        return { status: "konflikt" };
+      const alt = await lesenNachKey(k);
+      if (!alt) {
+        if (hatAtomar) {
+          const neu = await store.setJSONWennNeu(k, leaseDaten);
+          return neu ? { status: "beansprucht", leaseToken } : { status: "in_arbeit" };
+        }
+        await store.setJSON(k, leaseDaten);
+        return { status: "beansprucht", leaseToken };
       }
-      return { status: "identisch" };
-    }
-    if (alt.zustand === "in_arbeit") {
-      if (Number.isFinite(alt.leaseBisMs) && alt.leaseBisMs > jetztMs) {
+      if (aktiveLease(alt, jetztMs)) {
         return { status: "in_arbeit" };
       }
+      if (!Number.isFinite(alt.ablaufMs) || alt.ablaufMs <= jetztMs) {
+        if (hatAtomar && hatDelete) {
+          await store.delete(k).catch(() => {});
+          const neu = await store.setJSONWennNeu(k, leaseDaten);
+          return neu ? { status: "beansprucht", leaseToken } : { status: "in_arbeit" };
+        }
+        await store.setJSON(k, leaseDaten);
+        return { status: "beansprucht", leaseToken };
+      }
+      if (alt.zustand === "erledigt") {
+        if (alt.signatur !== null && alt.signatur !== undefined && signatur !== null && alt.signatur !== signatur) {
+          return { status: "konflikt" };
+        }
+        return { status: "identisch" };
+      }
+      if (alt.zustand === "in_arbeit") {
+        // Lease ist abgelaufen (Serialisierung über unterRaumsperre verhindert Doppelübernahme).
+        await store.setJSON(k, leaseDaten);
+        return { status: "beansprucht", leaseToken };
+      }
+      if (hatAtomar && hatDelete) {
+        await store.delete(k).catch(() => {});
+        const neu = await store.setJSONWennNeu(k, leaseDaten);
+        return neu ? { status: "beansprucht", leaseToken } : { status: "in_arbeit" };
+      }
       await store.setJSON(k, leaseDaten);
-      return { status: "beansprucht" };
-    }
-    await store.setJSON(k, leaseDaten);
-    return { status: "beansprucht" };
-  }
-
-  async function abschliessen(id, signatur = null, jetztMs = Date.now()) {
-    await store.setJSON(idempotenzDateischluessel(id), {
-      zustand: "erledigt",
-      signatur,
-      ablaufMs: jetztMs + ttlMs,
+      return { status: "beansprucht", leaseToken };
     });
   }
 
-  async function freigeben(id) {
-    if (hatDelete) {
-      await store.delete(idempotenzDateischluessel(id)).catch(() => {});
-      return;
-    }
-    await store.setJSON(idempotenzDateischluessel(id), {
-      zustand: "frei",
-      signatur: null,
-      ablaufMs: 0,
+  async function abschliessen(id, signatur = null, jetztMs = Date.now(), leaseToken = null) {
+    if (typeof leaseToken !== "string" || !leaseToken) return false;
+    const k = idempotenzDateischluessel(id);
+    return unterRaumsperre(idempotenzSperrSchluessel(k), async () => {
+      const alt = await lesenNachKey(k);
+      if (!alt || alt.zustand !== "in_arbeit" || alt.leaseToken !== leaseToken) {
+        return false;
+      }
+      await store.setJSON(k, {
+        zustand: "erledigt",
+        signatur,
+        ablaufMs: jetztMs + ttlMs,
+      });
+      return true;
+    });
+  }
+
+  async function freigeben(id, leaseToken = null) {
+    if (typeof leaseToken !== "string" || !leaseToken) return false;
+    const k = idempotenzDateischluessel(id);
+    return unterRaumsperre(idempotenzSperrSchluessel(k), async () => {
+      const alt = await lesenNachKey(k);
+      if (!alt || alt.zustand !== "in_arbeit" || alt.leaseToken !== leaseToken) {
+        return false;
+      }
+      if (hatDelete) {
+        await store.delete(k).catch(() => {});
+        return true;
+      }
+      await store.setJSON(k, {
+        zustand: "frei",
+        signatur: null,
+        ablaufMs: 0,
+      });
+      return true;
     });
   }
 
@@ -263,11 +365,19 @@ export function erzeugePersistenterIdempotenzSpeicher(store, opt = {}) {
       return "identisch";
     },
     async merken(id, jetztMs = Date.now(), signatur = null) {
-      await abschliessen(id, signatur, jetztMs);
+      const k = idempotenzDateischluessel(id);
+      await unterRaumsperre(idempotenzSperrSchluessel(k), async () => {
+        await store.setJSON(k, {
+          zustand: "erledigt",
+          signatur,
+          ablaufMs: jetztMs + ttlMs,
+        });
+      });
     },
     beanspruchen,
     abschliessen,
     freigeben,
+    bereinigen: abgelaufeneBereinigen,
   });
 }
 
@@ -614,6 +724,7 @@ export async function pspWebhookBehandeln(req, opt = {}) {
   const nutztPersistenteLease = typeof idempotenz.beanspruchen === "function";
 
   let leaseGehalten = false;
+  let leaseToken = null;
   let commitErfolgt = false;
 
   if (nutztPersistenteLease) {
@@ -671,6 +782,7 @@ export async function pspWebhookBehandeln(req, opt = {}) {
       return fehlerAntwort(409, "EREIGNIS_IN_BEARBEITUNG", "Ereignis wird bereits verarbeitet.");
     }
     leaseGehalten = true;
+    leaseToken = typeof claim.leaseToken === "string" && claim.leaseToken ? claim.leaseToken : null;
   } else {
     const idemStatus = typeof idempotenz.abgleichen === "function"
       ? await idempotenz.abgleichen(idempotenzSchluessel, ereignisSignatur, jetztMs)
@@ -723,11 +835,13 @@ export async function pspWebhookBehandeln(req, opt = {}) {
   inArbeit.add(idempotenzSchluessel);
   const idempotenzAbschliessen = async () => {
     if (nutztPersistenteLease && typeof idempotenz.abschliessen === "function") {
-      await idempotenz.abschliessen(idempotenzSchluessel, ereignisSignatur, jetztMs);
+      const ok = await idempotenz.abschliessen(idempotenzSchluessel, ereignisSignatur, jetztMs, leaseToken);
+      if (ok === false) return false;
     } else {
       await idempotenz.merken(idempotenzSchluessel, jetztMs, ereignisSignatur);
     }
     commitErfolgt = true;
+    return true;
   };
   try {
     // Standardadapter liest bei gesetztem Store/Umgebung über pspAdapterAusUmgebung; bleibt fail-closed LIVE_GESPERRT.
@@ -773,7 +887,17 @@ export async function pspWebhookBehandeln(req, opt = {}) {
           abgleichStatus === 503 ? "Abgleich konnte derzeit nicht durchgeführt werden." : "Ereignis konnte fachlich nicht abgeglichen werden.",
         );
       }
-      await idempotenzAbschliessen();
+      const abgeschlossen = await idempotenzAbschliessen();
+      if (!abgeschlossen) {
+        protokolliere(auditFn, geheimnisSauber, {
+          bereich: "psp_webhook",
+          status: 409,
+          code: "EREIGNIS_IN_BEARBEITUNG",
+          ereignisId: ereignis.ereignisId,
+          typ: ereignis.typ,
+        });
+        return fehlerAntwort(409, "EREIGNIS_IN_BEARBEITUNG", "Lease wurde während der Verarbeitung abgelöst.");
+      }
       const quelleMeta = ergebnis.daten && typeof ergebnis.daten === "object" ? ergebnis.daten : ergebnis;
       const zusatzMeta = {};
       if (typeof quelleMeta.mandatPruefenEmpfohlen === "boolean" || (abgleichRoh && typeof abgleichRoh.mandatPruefenEmpfohlen === "boolean")) {
@@ -821,7 +945,17 @@ export async function pspWebhookBehandeln(req, opt = {}) {
     }
 
     if (ergebnis && ergebnis.code === ADAPTER_FEHLERCODES.LIVE_GESPERRT) {
-      await idempotenzAbschliessen();
+      const abgeschlossen = await idempotenzAbschliessen();
+      if (!abgeschlossen) {
+        protokolliere(auditFn, geheimnisSauber, {
+          bereich: "psp_webhook",
+          status: 409,
+          code: "EREIGNIS_IN_BEARBEITUNG",
+          ereignisId: ereignis.ereignisId,
+          typ: ereignis.typ,
+        });
+        return fehlerAntwort(409, "EREIGNIS_IN_BEARBEITUNG", "Lease wurde während der Verarbeitung abgelöst.");
+      }
       protokolliere(auditFn, geheimnisSauber, {
         bereich: "psp_webhook",
         status: 202,
@@ -886,27 +1020,31 @@ export async function pspWebhookBehandeln(req, opt = {}) {
     return fehlerAntwort(500, "WEBHOOK_FEHLER", "Interner Fehler bei der Webhook-Verarbeitung.");
   } finally {
     if (leaseGehalten && !commitErfolgt && typeof idempotenz.freigeben === "function") {
-      await idempotenz.freigeben(idempotenzSchluessel).catch(() => {});
+      await idempotenz.freigeben(idempotenzSchluessel, leaseToken).catch(() => {});
     }
     inArbeit.delete(idempotenzSchluessel);
   }
 }
 
 /** @param {Request} req */
-export default function pspWebhookDefault(req) {
+export default async function pspWebhookDefault(req) {
   if (!pspWebhookAktiv(process.env)) {
-    return Promise.resolve(fehlerAntwort(404, "NICHT_AKTIV", "Nicht gefunden."));
+    return fehlerAntwort(404, "NICHT_AKTIV", "Nicht gefunden.");
   }
-  const store = getStore({ name: "centric", consistency: "strong" });
-  const { adapter } = pspAdapterAusUmgebung(process.env);
-  return pspWebhookBehandeln(req, {
-    env: process.env,
-    store,
-    adapter,
-    abgleichFn: ({ ereignis }) => ruecklastschriftAusBankEreignisBuchen(store, ereignis, {
-      urheber: "psp-webhook",
-    }),
-  });
+  try {
+    const store = getStore({ name: "centric", consistency: "strong" });
+    const { adapter } = pspAdapterAusUmgebung(process.env);
+    return await pspWebhookBehandeln(req, {
+      env: process.env,
+      store,
+      adapter,
+      abgleichFn: ({ ereignis }) => ruecklastschriftAusBankEreignisBuchen(store, ereignis, {
+        urheber: "psp-webhook",
+      }),
+    });
+  } catch {
+    return fehlerAntwort(503, "WEBHOOK_NICHT_KONFIGURIERT", "Webhook ist derzeit nicht verfügbar.");
+  }
 }
 
 export const config = {

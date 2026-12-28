@@ -385,8 +385,11 @@ export async function ruecklastschriftAusBankEreignisBuchen(store, ereignis, opt
   if (!MAHNSTATUS.includes(wunschMahnstatus)) {
     return { ok: false, status: 422, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Ungültiger Mahnstatus." };
   }
-  const hinweisRoh = ereignis.hinweis !== undefined && ereignis.hinweis !== null && String(ereignis.hinweis).trim() !== ""
-    ? textSauber(String(auditDetailsBereinigen(String(ereignis.hinweis))), 500, true)
+  if (ereignis.hinweis !== undefined && ereignis.hinweis !== null && typeof ereignis.hinweis !== "string") {
+    return { ok: false, status: 422, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Hinweis muss Text sein (max. 500 Zeichen)." };
+  }
+  const hinweisRoh = typeof ereignis.hinweis === "string" && ereignis.hinweis.trim() !== ""
+    ? textSauber(String(auditDetailsBereinigen(ereignis.hinweis)), 500, true)
     : "";
   if (hinweisRoh === null) {
     return { ok: false, status: 422, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Hinweis ist ungültig (max. 500 Zeichen)." };
@@ -420,8 +423,8 @@ export async function ruecklastschriftAusBankEreignisBuchen(store, ereignis, opt
       return { ok: false, status: 404, code: ADAPTER_FEHLERCODES.EINZUG_NICHT_GEFUNDEN, fehler: "Rechnung nicht gefunden." };
     }
 
-    // Cross-Rechnungs-Idempotenzschutz (auch bei Zuordnung über endeZuEndeId)
-    for (const r of sichtbare) {
+    // Cross-Rechnungs-Idempotenzschutz über ALLE Rechnungen des Mandanten (auch außerhalb raumFilter)
+    for (const r of depot.rechnungen) {
       if (r.mandantId !== mandantId || r.id === ziel.id) continue;
       const doppeltRl = Array.isArray(r.ruecklastschriften) && r.ruecklastschriften.some((x) => istObjekt(x) && x.ereignisId === ereignisId);
       const doppeltVl = Array.isArray(r.verlauf) && r.verlauf.some((x) => istObjekt(x) && x.ereignisId === ereignisId);
@@ -1351,8 +1354,11 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
         }
         ereignisId = eid;
       }
-      const hinweis = r.daten.hinweis !== undefined && r.daten.hinweis !== null && String(r.daten.hinweis).trim() !== ""
-        ? textSauber(String(r.daten.hinweis), 500)
+      if (r.daten.hinweis !== undefined && r.daten.hinweis !== null && typeof r.daten.hinweis !== "string") {
+        return jsonAntwort({ fehler: "Hinweis muss Text sein (max. 500 Zeichen)." }, 422);
+      }
+      const hinweis = typeof r.daten.hinweis === "string" && r.daten.hinweis.trim() !== ""
+        ? textSauber(r.daten.hinweis, 500)
         : "";
       if (hinweis === null) return jsonAntwort({ fehler: "Hinweis ist ungültig (max. 500 Zeichen)." }, 422);
       const mahnstatus = r.daten.mahnstatus === undefined ? "hinweis_entwurf" : r.daten.mahnstatus;
@@ -1373,8 +1379,12 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
             const vorhanden = Array.isArray(inv.ruecklastschriften)
               ? inv.ruecklastschriften.find((x) => istObjekt(x) && x.ereignisId === ereignisId)
               : null;
-            if (!vorhanden) continue;
-            if (inv.id !== ziel.id
+            const imVerlauf = Array.isArray(inv.verlauf)
+              ? inv.verlauf.some((x) => istObjekt(x) && x.ereignisId === ereignisId)
+              : false;
+            if (!vorhanden && !imVerlauf) continue;
+            if (!vorhanden
+              || inv.id !== ziel.id
               || (vorhanden.rTransaktionscode || vorhanden.grundcode) !== rTransaktionscode
               || vorhanden.datum !== datum
               || (Number.isSafeInteger(vorhanden.gebuehrCent) ? vorhanden.gebuehrCent : 0) !== gebuehrPruefung.wert) {
