@@ -174,8 +174,9 @@ import { SPERRDATEI, VERALTET_MS } from "../server/lib/prozesssperre.mjs";
 import { KONTOBUCH_ANKER, KONTOBUCH_NACHTRAG, ACCOUNT_PRAEFIX, MITGLIED_PRAEFIX, MITGLIEDLAUF_PRAEFIX, kontobuchLesen,
   kontobuchNeu, kontobuchSchreiben, kontobuchEinsammeln, kontobuchNormalisieren, kontoFaktorSchluessel,
   faktorZahlen, passwortZahlen } from "../server/lib/kontowiderrufbuch.mjs";
-import { BUECHER, HOECHSTSTAND, vereinen as vereinenNach, fehlendeEintraege, eintragZahl, gemeinsameHerkunft }
+import { BUECHER, ZUSATZ_BUECHER, HOECHSTSTAND, appendOnlyFehlend, vereinen as vereinenNach, fehlendeEintraege, eintragZahl, gemeinsameHerkunft }
   from "../server/lib/widerrufbuchsicherung.mjs";
+import { wr4BuchLesen } from "../server/lib/betreiber-wiederherstellung.mjs";
 import { PROJEKTIONSARTEN, veroeffentlichen, veroeffentlichtPruefen } from "../server/lib/sicherungsstatus.mjs";
 
 /** Dieselbe Fassung wie server/lib/ablage.mjs (FASSUNG). */
@@ -1569,6 +1570,27 @@ export async function widerrufbuchPruefen({ zustand, vorher = null }) {
     try { aktuell[art] = await BUCH_LESER[art](z); }
     catch (e) { throw new SicherungsFehler(`${BUECHER[art]}: ${/** @type {Error} */ (e).message}`, 2); }
   }
+  const zusatzRoh = {};
+  for (const [zArt, zName] of Object.entries(ZUSATZ_BUECHER)) {
+    const zPfad = path.join(z, zName);
+    let roh = null;
+    try { roh = await readFile(zPfad); } catch (e) { if (/** @type {any} */ (e)?.code !== "ENOENT") throw new SicherungsFehler(`${zName}: nicht lesbar`, 2); }
+    if (roh === null) continue;
+    if (zArt === "wr4") {
+      const wr4 = await wr4BuchLesen({ verz: z });
+      if (!wr4.ok) throw new SicherungsFehler(`${zName}: ${wr4.grund || "HMAC-Prüfung fehlgeschlagen"}`, 2);
+    } else {
+      const zeilen = roh.toString("utf8").split("\n").filter((ln) => ln.trim().length > 0);
+      for (let i = 0; i < zeilen.length; i += 1) {
+        let obj;
+        try { obj = JSON.parse(zeilen[i]); } catch { throw new SicherungsFehler(`${zName}: ungültiges JSONL in Zeile ${i + 1}`, 2); }
+        if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+          throw new SicherungsFehler(`${zName}: ungültiger Eintrag in Zeile ${i + 1}`, 2);
+        }
+      }
+    }
+    zusatzRoh[zName] = roh;
+  }
   let fehlend = 0;
   if (vorher) {
     for (const k of await kopienFinden([vorher], { leerErlaubt: true })) {
@@ -1576,6 +1598,14 @@ export async function widerrufbuchPruefen({ zustand, vorher = null }) {
       if (aktuell[k.art] && !gemeinsameHerkunft(aktuell[k.art], alt))
         throw new SicherungsFehler(`Die Kopie ${k.datei} stammt aus einer anderen Umgebung (keine gemeinsame Kennung).`, 2);
       fehlend += fehlendeEintraege(aktuell[k.art], alt, /** @type {any} */ (k.art));
+    }
+    const vorStat = await stat(vorher).catch(() => null);
+    if (vorStat && vorStat.isDirectory()) {
+      for (const zName of Object.values(ZUSATZ_BUECHER)) {
+        let vorRoh = null;
+        try { vorRoh = await readFile(path.join(vorher, zName)); } catch { vorRoh = null; }
+        if (vorRoh && vorRoh.length > 0) fehlend += appendOnlyFehlend(zusatzRoh[zName] ?? null, vorRoh);
+      }
     }
   }
   return { ergebnis: fehlend ? "ruecksprung" : "ok", buecher: Object.values(aktuell).filter(Boolean).length,
@@ -2037,10 +2067,10 @@ export async function main(/** @type {string[]} */ argv) {
       const pfeffer = process.env.CENTRIC_PFEFFER;
       if (!String(pfeffer || "").trim()) throw new SicherungsFehler("CENTRIC_PFEFFER fehlt — ohne Pfeffer kann der Status nicht beglaubigt werden.", 2);
       let r;
-      try { r = await veroeffentlichen({ art: o.art, eingabe: o.eingabe, ziel: o.ziel, buecher: Object.values(BUECHER), pfeffer,
+      try { r = await veroeffentlichen({ art: o.art, eingabe: o.eingabe, ziel: o.ziel, buecher: [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER)], pfeffer,
         kopien: typeof o.kopien === "string" ? o.kopien : null }); }
       catch (e) { throw new SicherungsFehler(`Statusbereitstellung gescheitert: ${/** @type {Error} */ (e).message}`, 1); }
-      const g = await veroeffentlichtPruefen({ ziel: o.ziel, buecher: Object.values(BUECHER) });
+      const g = await veroeffentlichtPruefen({ ziel: o.ziel, buecher: [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER)] });
       /* Gegenprobe wie der Dienst: ein Status, den der Dienst nicht annähme, gilt nicht als veröffentlicht. */
       const diese = o.art === "widerrufbuch-probe" ? g.probe : g.job;
       console.log(`SICHERUNGSSTATUS veroeffentlicht=${r.datei} kopien=${r.kopien} lesbar=${diese === "ok" ? "ja" : "nein"} kopienstand=${g.kopien === "ok" ? "ok" : "nein"}`);
@@ -2050,7 +2080,7 @@ export async function main(/** @type {string[]} */ argv) {
     }
     if (befehl === "sicherungsstatus-pruefen") {
       if (typeof o.ziel !== "string") throw new SicherungsFehler(HILFE, 2);
-      const g = await veroeffentlichtPruefen({ ziel: o.ziel, buecher: Object.values(BUECHER) });
+      const g = await veroeffentlichtPruefen({ ziel: o.ziel, buecher: [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER)] });
       console.log(`SICHERUNGSSTATUS-PRUEFUNG job=${g.job} probe=${g.probe} kopien=${g.kopien} bereit=${g.ok ? "ja" : "nein"}`);
       return g.ok ? 0 : 1;
     }

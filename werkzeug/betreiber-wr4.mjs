@@ -7,14 +7,18 @@
    Stellvertreter-Logik aus E7-W, kein Mastercode, kein E-Mail-only/SMS-Reset.
 
    Unterbefehle:
-     vertrauensperson-setzen  Benennt eine ausdrückliche Vertrauensperson
-     fall-eroeffnen           Eröffnet einen WR-4-Wiederherstellungsfall
-     fall-freigeben           Erteilt die Zweitfreigabe (liefert Einmal-Token)
-     status                   Prüft Vorgangsbuch und zeigt bereinigten Stand
+     vertrauensperson-setzen      Benennt eine ausdrückliche Vertrauensperson
+     vertrauensperson-widerrufen  Widerruft eine Vertrauensperson und deren Fälle
+     fall-eroeffnen               Eröffnet einen WR-4-Wiederherstellungsfall
+     fall-freigeben               Erteilt die Zweitfreigabe (liefert Einmal-Token)
+     fall-zurueckziehen           Zieht einen offenen oder freigegebenen Fall zurück
+     status                       Prüft Vorgangsbuch und zeigt bereinigten Stand
 
    Sicherheit (fail-closed):
-     - Schreibbefehle erfordern CENTRIC_BETREIBER_WR4_FREIGABE=1,
-       CENTRIC_DATEN, CENTRIC_PFEFFER und ein nicht überlappendes
+     - Aktivierende Schreibbefehle (vertrauensperson-setzen, fall-eroeffnen,
+       fall-freigeben) erfordern CENTRIC_BETREIBER_WR4_FREIGABE=1; Widerruf
+       und Fall-Rückzug sind jederzeit offline möglich. Alle Schreibbefehle
+       erfordern CENTRIC_DATEN, CENTRIC_PFEFFER und ein nicht überlappendes
        CENTRIC_ZUSTAND.
      - Eingabe-Geheimnisse (Betreibercode, Zugangskennung, Faktor-ID,
        CENTRIC_PFEFFER) werden niemals in stdout, stderr, Trockenläufen oder
@@ -24,26 +28,31 @@
    Ausgang: 0 = Erfolg, 1 = abgelehnt / Fehler (nichts verändert).
    ========================================================================== */
 
-import { createHash, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { getStore } from "../server/lib/ablage.mjs";
 import {
   WR4_AKTENZEICHEN_MUSTER,
+  WR4_END_EREIGNISSE,
+  WR4_FREIGABE_SPERR_EREIGNISSE,
   WR4_VERBOTENE_VERFAHREN,
   WR4_VERFAHREN,
   wr4BuchLesen,
   wr4FallEroeffnen,
   wr4FallFreigeben,
   wr4FallKennungLesen,
+  wr4FallZurueckziehen,
   wr4SchalterAn,
   wr4VertrauenspersonenListe,
   wr4VertrauenspersonHinterlegen,
+  wr4VertrauenspersonWiderrufen,
+  wr4VierAugenPruefen,
+  wr4VpImBuchGueltig,
   wr4WirksamerStand,
 } from "../server/lib/betreiber-wiederherstellung.mjs";
 import { betreiberZweifaktorId } from "../server/lib/betreiber-zweifaktor.mjs";
 import { ablageSchluessel, altHash } from "../server/lib/codes.mjs";
-import { kontoLesenStreng } from "../server/lib/konten.mjs";
+import { alleKontenStreng, kontoLesenStreng } from "../server/lib/konten.mjs";
 import { pfefferGegenpruefen, NICHT_PRUEFBAR } from "../server/lib/pfeffer-pruefen.mjs";
 import { ablageBelegen } from "../server/lib/prozesssperre.mjs";
 import { EpochenFehler, zustandsVerzeichnis } from "../server/lib/schluesselepoche.mjs";
@@ -54,8 +63,10 @@ import { ueberschreiben, verdecktLesen } from "./verdeckte-eingabe.mjs";
 const VP_ID_MUSTER = /^vp-[0-9a-f]{16}$/;
 const UNTERBEFEHLE = Object.freeze([
   "vertrauensperson-setzen",
+  "vertrauensperson-widerrufen",
   "fall-eroeffnen",
   "fall-freigeben",
+  "fall-zurueckziehen",
   "status",
 ]);
 
@@ -103,6 +114,14 @@ const BEFEHL_OPTIONEN = {
     ]),
     schalter: new Set(["--dry-run", "--stdin", "--help", "-h", "--hilfe"]),
   },
+  "vertrauensperson-widerrufen": {
+    werte: new Set(["--vp", "--von", "--grund"]),
+    schalter: new Set(["--dry-run", "--help", "-h", "--hilfe"]),
+  },
+  "fall-zurueckziehen": {
+    werte: new Set(["--fall", "--von", "--grund"]),
+    schalter: new Set(["--dry-run", "--help", "-h", "--hilfe"]),
+  },
   status: {
     werte: new Set(["--fall"]),
     schalter: new Set(["--dry-run", "--help", "-h", "--hilfe"]),
@@ -115,10 +134,12 @@ export function hilfetext() {
     "Verwendung: node werkzeug/betreiber-wr4.mjs <unterbefehl> [optionen]",
     "",
     "Unterbefehle:",
-    "  vertrauensperson-setzen   Vertrauensperson im WR-4-Register hinterlegen",
-    "  fall-eroeffnen            WR-4-Wiederherstellungsfall eröffnen",
-    "  fall-freigeben            Zweitfreigabe für offenen Fall erteilen",
-    "  status                    Vorgangsbuch prüfen und bereinigten Stand zeigen",
+    "  vertrauensperson-setzen      Vertrauensperson im WR-4-Register hinterlegen",
+    "  vertrauensperson-widerrufen  Vertrauensperson und laufende Fälle widerrufen",
+    "  fall-eroeffnen               WR-4-Wiederherstellungsfall eröffnen",
+    "  fall-freigeben               Zweitfreigabe für offenen Fall erteilen",
+    "  fall-zurueckziehen           Offenen oder freigegebenen Fall zurückziehen",
+    "  status                       Vorgangsbuch prüfen und bereinigten Stand zeigen",
     "",
     "Optionen für vertrauensperson-setzen:",
     "  --person <id>             Personenkennung der Vertrauensperson (Pflicht)",
@@ -131,6 +152,11 @@ export function hilfetext() {
     "  --traeger-zugang <k>      Optionale Gegenprüfung gegen Träger-Zugang",
     "  --traeger-faktor <id>     Optionale Gegenprüfung gegen Träger-Faktor",
     "  --traeger-id <id>         Optionale Träger-ID für Gegenprüfung",
+    "",
+    "Optionen für vertrauensperson-widerrufen:",
+    "  --vp <vp-…>               VP-ID aus dem Register (Pflicht)",
+    "  --von <id>                Widerrufende Person (Pflicht)",
+    "  --grund <text>            Optionaler Grund (Vorgabe: widerrufen)",
     "",
     "Optionen für fall-eroeffnen:",
     "  (Betreibercode auf Zeile 1 via stdin/Pipe ODER explizite Träger-Flags)",
@@ -148,6 +174,11 @@ export function hilfetext() {
     "  --zugang <kennung>        Zugangskennung der VP (oder Zeile 1 via --stdin)",
     "  --faktor <id>             Zweiter Faktor der VP (oder Zeile 2 via --stdin)",
     "",
+    "Optionen für fall-zurueckziehen:",
+    "  --fall <W-…>              Gültige WR-4-Fallkennung (Pflicht)",
+    "  --von <id>                Zurückziehende Person (Pflicht)",
+    "  --grund <text>            Optionaler Grund (Vorgabe: zurueckgezogen)",
+    "",
     "Optionen für status:",
     "  --fall <W-…>              Optional auf einzelnen Fall filtern",
     "",
@@ -159,12 +190,13 @@ export function hilfetext() {
     "  CENTRIC_DATEN                     Pfad zum Datenordner",
     "  CENTRIC_PFEFFER                   Betriebs-Pfeffer (aus .env)",
     "  CENTRIC_ZUSTAND                   Externer Zustandsordner (nicht in CENTRIC_DATEN)",
-    "  CENTRIC_BETREIBER_WR4_FREIGABE=1  Für alle Schreibbefehle zwingend",
+    "  CENTRIC_BETREIBER_WR4_FREIGABE=1  Für vertrauensperson-setzen, fall-eroeffnen, fall-freigeben",
     "",
   ].join("\n");
 }
 
 const fehler = (text) => ({ ok: /** @type {const} */ (false), text: `FEHLER: ${text}\n` });
+const personNorm = (w) => String(w ?? "").trim().toLowerCase();
 
 /** Entfernt Steuerzeichen und schneidet sicher auf max Zeichen zu. */
 function bereinigtKurz(wert, max = 120) {
@@ -187,7 +219,7 @@ export function parseArgumente(argv) {
   const args = Array.isArray(argv) ? argv.map((x) => String(x)) : [];
   if (args.length === 0 || args[0] === "help" || args.includes("--help") || args.includes("-h") || args.includes("--hilfe")) {
     if (args.length === 0) {
-      return { ok: false, grund: "Unterbefehl fehlt (vertrauensperson-setzen, fall-eroeffnen, fall-freigeben, status). --help für Hilfe." };
+      return { ok: false, grund: `Unterbefehl fehlt (${UNTERBEFEHLE.join(", ")}). --help für Hilfe.` };
     }
     return { ok: true, hilfe: true, befehl: "help", optionen: new Map(), schalter: new Set() };
   }
@@ -394,7 +426,7 @@ async function cmdVertrauenspersonSetzen(parsed, env, io) {
   const hatTraeger = Boolean(tId || tPerson || tZugang || tFaktor);
 
   /* Vier-Augen-Prinzip vorab erzwingen (fail-closed, auch im --dry-run). */
-  if (hinterlegtVon === personId) {
+  if (personNorm(hinterlegtVon) === personNorm(personId)) {
     return fehler("Vier-Augen-Verstoß: Eine Person darf sich nicht selbst als Vertrauensperson hinterlegen.");
   }
   const zVarianten = (w) => {
@@ -405,11 +437,11 @@ async function cmdVertrauenspersonSetzen(parsed, env, io) {
     try { m.add(altHash(s)); } catch { /* leer */ }
     return [...m];
   };
+  const vpZVar = zVarianten(zugangKennung);
   if (hatTraeger) {
-    const vpZVar = zVarianten(zugangKennung);
     const trZVar = zVarianten(tZugang);
-    const vpPers = new Set([personId, ...vpZVar.map((z) => `betreiber:${z}`)]);
-    const trPers = new Set([...(tPerson ? [tPerson] : []), ...trZVar.map((z) => `betreiber:${z}`)]);
+    const vpPers = new Set([personNorm(personId), ...vpZVar.map((z) => `betreiber:${z}`)]);
+    const trPers = new Set([...(tPerson ? [personNorm(tPerson)] : []), ...trZVar.map((z) => `betreiber:${z}`)]);
     if ([...vpPers].some((p) => trPers.has(p))) {
       return fehler("Vier-Augen-Verstoß: Vertrauensperson muss eine andere Person als der Träger sein.");
     }
@@ -440,6 +472,49 @@ async function cmdVertrauenspersonSetzen(parsed, env, io) {
     const store = getStore({ name: "centric", consistency: "strong" });
     const pp = await pfefferGegenpruefen(store, umg.pfeffer);
     if (!pp.ok) return fehler("text" in pp ? pp.text : "Pfeffer passt nicht zum Betrieb.");
+
+    {
+      let konten;
+      try {
+        konten = await alleKontenStreng(store);
+      } catch {
+        return fehler("Betreiberkonten sind nicht lesbar — Vier-Augen-Prüfung nicht möglich.");
+      }
+      const vpPers = new Set([personNorm(personId), ...vpZVar.map((z) => `betreiber:${z}`)]);
+      const vpFak = [faktorId, ...vpZVar.map((z) => betreiberZweifaktorId(z))];
+      for (const [kontoKey, eintrag] of Object.entries(konten)) {
+        if (!eintrag || typeof eintrag !== "object" || eintrag.rolle !== "betreiber"
+          || eintrag.gesperrt || (typeof eintrag.ersetztDurch === "string" && eintrag.ersetztDurch)) {
+          continue;
+        }
+        const betrPers = new Set([`betreiber:${kontoKey}`]);
+        if (typeof eintrag.person === "string" && eintrag.person.trim()) {
+          betrPers.add(personNorm(eintrag.person));
+        }
+        if ([...vpPers].some((p) => betrPers.has(p))) {
+          return fehler("Vier-Augen-Verstoß: Vertrauensperson kollidiert mit einem bestehenden Betreiberkonto.");
+        }
+        if (vpZVar.includes(kontoKey)) {
+          return fehler("Vier-Augen-Verstoß: Zugang der Vertrauensperson kollidiert mit einem bestehenden Betreiberkonto.");
+        }
+        const betrZfId = betreiberZweifaktorId(kontoKey);
+        let faktorStand;
+        try {
+          faktorStand = await zweifaktorStand(store, betrZfId);
+        } catch {
+          return fehler("Faktorzustand eines Betreiberkontos ist nicht lesbar — fail-closed Abbruch.");
+        }
+        const betrFak = new Set([
+          betrZfId,
+          ...(faktorStand && typeof faktorStand.faktorKennung === "string" && faktorStand.faktorKennung
+            ? [faktorStand.faktorKennung]
+            : []),
+        ]);
+        if (vpFak.some((f) => betrFak.has(f))) {
+          return fehler("Vier-Augen-Verstoß: Zweiter Faktor der Vertrauensperson kollidiert mit einem bestehenden Betreiberkonto.");
+        }
+      }
+    }
 
     if (dryRun) {
       const buch = await wr4BuchLesen();
@@ -594,15 +669,8 @@ async function cmdFallEroeffnen(parsed, env, io) {
     if (dryRun) {
       const buch = await wr4BuchLesen();
       if (!buch.ok) return fehler(buch.grund);
-      const register = await wr4VertrauenspersonenListe(store);
-      const aktiveVp = register.filter((v) => v.status === "aktiv");
-      if (aktiveVp.length === 0) {
-        return fehler("Keine aktive Vertrauensperson hinterlegt — Betreiber-Wiederherstellung bleibt gesperrt.");
-      }
-      const andereVp = aktiveVp.filter((v) => v.personId !== traeger.personId);
-      if (andereVp.length === 0) {
-        return fehler("Vier-Augen-Verstoß: Keine vom Träger verschiedene aktive Vertrauensperson hinterlegt.");
-      }
+      const pruef = await wr4VierAugenPruefen({ store, traeger, buchEintraege: buch.eintraege });
+      if (!pruef.ok) return fehler(pruef.grund);
       const ep = await faktorEpoche();
       if (ep.gebunden && !ep.epoche) {
         return fehler("Schlüsselepoche nicht feststellbar — fail-closed Abbruch.");
@@ -613,7 +681,7 @@ async function cmdFallEroeffnen(parsed, env, io) {
           ...(pp.pruefbar ? [] : [NICHT_PRUEFBAR]),
           "[DRY-RUN] fall-eroeffnen: Prüfung bestanden (keine Änderungen geschrieben).",
           `  Träger-Person: ${traeger.personId}`,
-          `  Aktive Vertrauenspersonen (verschieden): ${andereVp.length}`,
+          `  Aktive Vertrauenspersonen (verschieden): ${pruef.anzahl}`,
           "",
         ].join("\n"),
       };
@@ -684,63 +752,33 @@ async function cmdFallFreigeben(parsed, env, io) {
     if (dryRun) {
       const buch = await wr4BuchLesen();
       if (!buch.ok) return fehler(buch.grund);
-      if (buch.eintraege.some((e) => e.ereignis === "vp-widerrufen" && e.vpId === vpId)) {
+      if (buch.eintraege.some((e) => e && e.ereignis === "vp-widerrufen" && e.vpId === vpId)) {
         return fehler("Diese Vertrauensperson wurde widerrufen.");
+      }
+      if (buch.eintraege.some((e) => e && e.fallId === fallId && WR4_FREIGABE_SPERR_EREIGNISSE.includes(e.ereignis))) {
+        return fehler("Fall wurde bereits freigegeben, verwendet, widerrufen oder ist abgelaufen.");
       }
       const fall = await store.get(`betreiber-wr4:fall:${fallId}`, { type: "json" });
       if (!fall || fall.fallId !== fallId || !fall.traeger) {
         return fehler("Fall nicht gefunden.");
       }
       const ep = await faktorEpoche();
+      if (ep.gebunden && !ep.epoche) {
+        return fehler("Schlüsselepoche nicht feststellbar — fail-closed Abbruch.");
+      }
       const stand = wr4WirksamerStand(fall, Date.now(), ep);
       if (stand !== "offen") {
         return fehler(`Fall kann nicht freigegeben werden (Stand: ${stand}).`);
       }
-      const register = await wr4VertrauenspersonenListe(store);
-      const vp = register.find((v) => v.id === vpId);
-      if (!vp) return fehler("Vertrauensperson nicht im Register hinterlegt.");
-      if (vp.status !== "aktiv") return fehler("Vertrauensperson ist nicht aktiv.");
-      if (!Number.isFinite(vp.wirksamAbMs) || vp.wirksamAbMs >= fall.eroeffnetMs) {
-        return fehler("Vertrauensperson muss bereits vor Eröffnung des Falls hinterlegt gewesen sein.");
-      }
-      const zVar = (w) => {
-        const s = String(w || "").trim();
-        if (!s) return [];
-        const m = new Set([s]);
-        try { m.add(ablageSchluessel(s)); } catch { /* leer */ }
-        try { m.add(altHash(s)); } catch { /* leer */ }
-        return [...m];
-      };
-      const vpZVar = zVar(zugangKennung);
-      const trZVar = [...new Set([...zVar(fall.traeger.zugangKennung), ...zVar(fall.traeger.altZugangKennung)])];
-      if (vp.personId === fall.traeger.personId || vpZVar.some((z) => `betreiber:${z}` === fall.traeger.personId)) {
-        return fehler("Vier-Augen-Verstoß: Träger darf nicht eigene Vertrauensperson sein.");
-      }
-      if (vpZVar.some((z) => trZVar.includes(z))) {
-        return fehler("Vier-Augen-Verstoß: Zugänge müssen verschieden sein.");
-      }
-      const trFak = new Set([
-        ...(fall.traeger.id ? [String(fall.traeger.id)] : []),
-        ...(fall.traeger.faktorKennung ? [String(fall.traeger.faktorKennung)] : []),
-        ...trZVar.map((z) => betreiberZweifaktorId(z)),
-      ]);
-      if ([faktorId, ...vpZVar.map((z) => betreiberZweifaktorId(z))].some((f) => trFak.has(f))) {
-        return fehler("Vier-Augen-Verstoß: Faktoren müssen verschieden sein.");
-      }
-      const gleichSicher = (a, b) => {
-        if (typeof a !== "string" || typeof b !== "string") return false;
-        const ba = Buffer.from(a, "utf8");
-        const bb = Buffer.from(b, "utf8");
-        return ba.length === bb.length && timingSafeEqual(ba, bb);
-      };
-      const zugangHash = createHash("sha256").update(`wr4-zugang:${zugangKennung}`).digest("hex").slice(0, 16);
-      const faktorHash = createHash("sha256").update(`wr4-faktor:${faktorId}`).digest("hex").slice(0, 16);
-      if (!gleichSicher(zugangHash, vp.zugangKennungHash) || !gleichSicher(faktorHash, vp.faktorIdHash)) {
-        return fehler("Zugang oder zweiter Faktor der Vertrauensperson stimmt nicht.");
-      }
-      if (vp.verifikationsArt !== verfahren) {
-        return fehler("Bestätigungsverfahren stimmt nicht mit der hinterlegten Verifikationsart der Vertrauensperson überein.");
-      }
+      const pruef = await wr4VierAugenPruefen({
+        store,
+        traeger: fall.traeger,
+        vpId,
+        bestaetigung: { zugangKennung, faktorId, verfahren, aktenzeichen },
+        buchEintraege: buch.eintraege,
+        vorMs: fall.eroeffnetMs,
+      });
+      if (!pruef.ok) return fehler(pruef.grund);
       return {
         ok: true,
         text: [
@@ -788,6 +826,109 @@ async function cmdFallFreigeben(parsed, env, io) {
   });
 }
 
+async function cmdVertrauenspersonWiderrufen(parsed, env) {
+  const dryRun = parsed.schalter.has("--dry-run");
+  const umg = umgebungPruefen(env, { schreibend: false });
+  if (!umg.ok) return fehler(umg.grund);
+
+  const vpId = String(parsed.optionen.get("--vp") || "").trim();
+  if (!VP_ID_MUSTER.test(vpId)) return fehler("Gültige Vertrauensperson (--vp vp-…) fehlt oder ist ungültig.");
+  const von = bereinigtKurz(parsed.optionen.get("--von"), 80);
+  if (!von) return fehler("--von fehlt (widerrufende Person).");
+  const grund = bereinigtKurz(parsed.optionen.get("--grund"), 120) || "widerrufen";
+
+  return mitOptionalerSperre(umg.daten, !dryRun, async () => {
+    const store = getStore({ name: "centric", consistency: "strong" });
+    const pp = await pfefferGegenpruefen(store, umg.pfeffer);
+    if (!pp.ok) return fehler("text" in pp ? pp.text : "Pfeffer passt nicht zum Betrieb.");
+
+    if (dryRun) {
+      const buch = await wr4BuchLesen();
+      if (!buch.ok) return fehler(buch.grund);
+      const register = await wr4VertrauenspersonenListe(store);
+      if (!register.some((v) => v.id === vpId)) return fehler("Unbekannte Vertrauensperson.");
+      return {
+        ok: true,
+        text: [
+          ...(pp.pruefbar ? [] : [NICHT_PRUEFBAR]),
+          "[DRY-RUN] vertrauensperson-widerrufen: Prüfung bestanden (keine Änderungen geschrieben).",
+          `  VP-ID: ${vpId}`,
+          `  Von: ${von}`,
+          `  Grund: ${grund}`,
+          "",
+        ].join("\n"),
+      };
+    }
+
+    const r = await wr4VertrauenspersonWiderrufen({ store, vpId, widerrufenVon: von, grund });
+    if (!r.ok) return fehler(("grund" in r && r.grund) || "Vertrauensperson konnte nicht widerrufen werden.");
+    return {
+      ok: true,
+      text: [
+        ...(pp.pruefbar ? [] : [NICHT_PRUEFBAR]),
+        "Vertrauensperson im WR-4-Register widerrufen.",
+        `VP-ID: ${r.vpId}`,
+        `Widerrufene Fälle: ${r.widerrufeneFaelle}`,
+        "",
+      ].join("\n"),
+    };
+  });
+}
+
+async function cmdFallZurueckziehen(parsed, env) {
+  const dryRun = parsed.schalter.has("--dry-run");
+  const umg = umgebungPruefen(env, { schreibend: false });
+  if (!umg.ok) return fehler(umg.grund);
+
+  const fallId = wr4FallKennungLesen(parsed.optionen.get("--fall"));
+  if (!fallId) return fehler("Gültige WR-4-Fallkennung (--fall W-…) fehlt oder ist ungültig.");
+  const von = bereinigtKurz(parsed.optionen.get("--von"), 80);
+  if (!von) return fehler("--von fehlt (zurückziehende Person).");
+  const grund = bereinigtKurz(parsed.optionen.get("--grund"), 120) || "zurueckgezogen";
+
+  return mitOptionalerSperre(umg.daten, !dryRun, async () => {
+    const store = getStore({ name: "centric", consistency: "strong" });
+    const pp = await pfefferGegenpruefen(store, umg.pfeffer);
+    if (!pp.ok) return fehler("text" in pp ? pp.text : "Pfeffer passt nicht zum Betrieb.");
+
+    if (dryRun) {
+      const buch = await wr4BuchLesen();
+      if (!buch.ok) return fehler(buch.grund);
+      if (buch.eintraege.some((e) => e && e.fallId === fallId && WR4_END_EREIGNISSE.includes(e.ereignis))) {
+        return fehler("Fall ist bereits abgeschlossen (laut Vorgangsbuch).");
+      }
+      const fall = await store.get(`betreiber-wr4:fall:${fallId}`, { type: "json" });
+      if (!fall || fall.fallId !== fallId || !fall.traeger) return fehler("Fall nicht gefunden.");
+      if (["eingeloest", "widerrufen", "abgelaufen"].includes(fall.stand)) {
+        return fehler(`Fall ist bereits abgeschlossen (${fall.stand}).`);
+      }
+      return {
+        ok: true,
+        text: [
+          ...(pp.pruefbar ? [] : [NICHT_PRUEFBAR]),
+          "[DRY-RUN] fall-zurueckziehen: Prüfung bestanden (keine Änderungen geschrieben).",
+          `  Fall-ID: ${fallId}`,
+          `  Von: ${von}`,
+          `  Grund: ${grund}`,
+          "",
+        ].join("\n"),
+      };
+    }
+
+    const r = await wr4FallZurueckziehen({ store, fallId, von, grund });
+    if (!r.ok) return fehler(("grund" in r && r.grund) || "WR-4-Fall konnte nicht zurückgezogen werden.");
+    return {
+      ok: true,
+      text: [
+        ...(pp.pruefbar ? [] : [NICHT_PRUEFBAR]),
+        "WR-4-Fall zurückgezogen (widerrufen).",
+        `Fall-ID: ${r.fallId}`,
+        "",
+      ].join("\n"),
+    };
+  });
+}
+
 async function cmdStatus(parsed, env) {
   const umg = umgebungPruefen(env, { schreibend: false });
   if (!umg.ok) return fehler(umg.grund);
@@ -821,32 +962,62 @@ async function cmdStatus(parsed, env) {
   const ep = brauchtEpoche ? await faktorEpoche() : { gebunden: false };
   const jetztMs = Date.now();
 
+  const widerrufen = new Set();
+  /** @type {Map<string, string>} */
+  const buchEndStand = new Map();
+  for (const e of buch.eintraege) {
+    if (!e || typeof e !== "object") continue;
+    if (e.ereignis === "vp-widerrufen" && e.vpId) widerrufen.add(e.vpId);
+    if (e.fallId && WR4_END_EREIGNISSE.includes(e.ereignis)) {
+      const zustand = e.ereignis === "fall-widerrufen"
+        ? "widerrufen"
+        : e.ereignis === "fall-abgelaufen"
+          ? "abgelaufen"
+          : "eingeloest";
+      buchEndStand.set(e.fallId, zustand);
+    }
+  }
+
   const faelle = faelleRoh
     .filter((f) => !filterFall || f.fallId === filterFall)
     .sort((a, b) => (a.eroeffnetMs || 0) - (b.eroeffnetMs || 0))
-    .map((f) => ({
-      fallId: f.fallId,
-      wirksamerStand: wr4WirksamerStand(f, jetztMs, ep),
-      eroeffnetAm: Number.isFinite(f.eroeffnetMs) ? new Date(f.eroeffnetMs).toISOString() : null,
-      bisAm: Number.isFinite(f.bisMs) ? new Date(f.bisMs).toISOString() : null,
-      freigabeVpId: f.freigabe ? f.freigabe.vpId : null,
-      freigabeVerfahren: f.freigabe ? f.freigabe.verfahren : null,
-      aktenzeichen: f.freigabe ? f.freigabe.aktenzeichen : null,
-    }));
+    .map((f) => {
+      let wirksamerStand = buchEndStand.get(f.fallId) || wr4WirksamerStand(f, jetztMs, ep);
+      if (wirksamerStand === "freigegeben" && f.freigabe && widerrufen.has(f.freigabe.vpId)) {
+        wirksamerStand = "widerrufen";
+      }
+      return {
+        fallId: f.fallId,
+        wirksamerStand,
+        eroeffnetAm: Number.isFinite(f.eroeffnetMs) ? new Date(f.eroeffnetMs).toISOString() : null,
+        bisAm: Number.isFinite(f.bisMs) ? new Date(f.bisMs).toISOString() : null,
+        freigabeVpId: f.freigabe ? f.freigabe.vpId : null,
+        freigabeVerfahren: f.freigabe ? f.freigabe.verfahren : null,
+        aktenzeichen: f.freigabe ? f.freigabe.aktenzeichen : null,
+      };
+    });
 
   if (filterFall && faelle.length === 0) {
     return fehler("WR-4-Fall nicht gefunden.");
   }
 
-  const aktiveVp = vpListe.filter((v) => v.status === "aktiv").length;
+  const aktiveVp = vpListe.filter((v) => wr4VpImBuchGueltig(v, buch.eintraege).ok).length;
+  const offeneFaelle = faelle.filter((f) => f.wirksamerStand === "offen").length;
+  const freigegebeneFaelle = faelle.filter((f) => f.wirksamerStand === "freigegeben").length;
   const letztesEreignis = buch.eintraege.length ? buch.eintraege[buch.eintraege.length - 1] : null;
+
+  const vpStatusText = (v) => {
+    if (v.status === "aktiv" && widerrufen.has(v.id)) return "widerrufen (buch)";
+    if (v.status === "aktiv" && !wr4VpImBuchGueltig(v, buch.eintraege).ok) return "unbestaetigt (buch)";
+    return v.status;
+  };
 
   const zeilen = [
     `WR-4-Schalter (CENTRIC_BETREIBER_WR4_FREIGABE): ${wr4SchalterAn(env) ? "AN (1)" : "AUS"}`,
     `Vorgangsbuch: integritätsgeprüft (${buch.eintraege.length} Einträge${letztesEreignis ? `, letztes Ereignis: ${letztesEreignis.ereignis} @ ${letztesEreignis.zeit}` : ""})`,
     `Vertrauenspersonen: ${vpListe.length} gesamt, ${aktiveVp} aktiv`,
-    ...vpListe.map((v) => `  - ${v.id} | person=${v.personId} | verfahren=${v.verifikationsArt} | status=${v.status}`),
-    `Fälle${filterFall ? ` (Filter ${filterFall})` : ""}: ${faelle.length}`,
+    ...vpListe.map((v) => `  - ${v.id} | person=${v.personId} | verfahren=${v.verifikationsArt} | status=${vpStatusText(v)}`),
+    `Fälle${filterFall ? ` (Filter ${filterFall})` : ""}: ${faelle.length} (offen=${offeneFaelle}, freigegeben=${freigegebeneFaelle})`,
     ...faelle.map((f) => `  - ${f.fallId} | stand=${f.wirksamerStand} | eroeffnet=${f.eroeffnetAm || "-"} | bis=${f.bisAm || "-"}${f.freigabeVpId ? ` | vp=${f.freigabeVpId} (${f.freigabeVerfahren}, ${f.aktenzeichen})` : ""}`),
     "",
   ];
@@ -866,24 +1037,26 @@ export async function ausfuehren(argv, env = process.env, io = {}) {
   if (!parsed.ok) return fehler(parsed.grund);
   if (parsed.hilfe) return { ok: true, text: hilfetext() };
 
-  if (!parsed.schalter.has("--dry-run")) {
-    const genutzteGeheimFlags = GEHEIM_CLI_FLAGS.filter((f) => parsed.optionen.has(f));
-    if (genutzteGeheimFlags.length > 0) {
-      const warnAus = io.aus || process.stderr;
-      warnAus.write(
-        `WARNUNG: ${genutzteGeheimFlags.join(", ")} wurde(n) als CLI-Flag übergeben (sichtbar in Shell-Historie und Prozessliste). Bitte stattdessen --stdin verwenden.\n`,
-      );
-    }
+  const genutzteGeheimFlags = GEHEIM_CLI_FLAGS.filter((f) => parsed.optionen.has(f));
+  if (genutzteGeheimFlags.length > 0) {
+    const warnAus = io.aus || process.stderr;
+    warnAus.write(
+      `WARNUNG: ${genutzteGeheimFlags.join(", ")} wurde(n) als CLI-Flag übergeben (sichtbar in Shell-Historie und Prozessliste). Bitte stattdessen --stdin verwenden.\n`,
+    );
   }
 
   return mitUmgebung(env, async () => {
     switch (parsed.befehl) {
       case "vertrauensperson-setzen":
         return cmdVertrauenspersonSetzen(parsed, env, io);
+      case "vertrauensperson-widerrufen":
+        return cmdVertrauenspersonWiderrufen(parsed, env);
       case "fall-eroeffnen":
         return cmdFallEroeffnen(parsed, env, io);
       case "fall-freigeben":
         return cmdFallFreigeben(parsed, env, io);
+      case "fall-zurueckziehen":
+        return cmdFallZurueckziehen(parsed, env);
       case "status":
         return cmdStatus(parsed, env);
       default:

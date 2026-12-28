@@ -115,10 +115,16 @@ async function leitung(req, ablage, art, bremsArt = "schreiben") {
 /** Die pseudonyme Kennung des Betreibers in Vermerken (kein Code, kein Schlüssel im Klartext). */
 const betreiberKennung = (konto) => `betreiber:${createHash("sha256").update(`e7w-betreiber|${konto}`).digest("hex").slice(0, 24)}`;
 /** Nutzbare Betreibercodes (nicht gesperrt, nicht umgeschlüsselt, nicht abgelaufen). Ein Lesefehler wirft. */
+const laeuftAbVorbei = (wert, ms) => {
+  if (!wert) return false;
+  const s = String(wert);
+  const abMs = /^\d{4}-\d{2}-\d{2}$/.test(s) ? Date.parse(`${s}T23:59:59.999Z`) : Date.parse(s);
+  return !Number.isFinite(abMs) || abMs < ms;
+};
 async function betreiberZugaenge(ablage, ms) {
   return Object.values(await alleKontenStreng(ablage)).filter((e) => e && typeof e === "object" && e.rolle === "betreiber"
     && !e.gesperrt && !(typeof e.ersetztDurch === "string" && e.ersetztDurch)
-    && !(e.laeuftAb && new Date(e.laeuftAb).getTime() < ms)).length;
+    && !laeuftAbVorbei(e.laeuftAb, ms)).length;
 }
 /**
  * Nr. 1: der einzige personengebundene Betreiber mit frischem zweitem Faktor. Immer ein Code aus der App (sechs

@@ -60,8 +60,9 @@
    alle Läufe ok=true; Beleg LIVE-B4-1902-IONOS-APP132-2026-12-26.json) und
    App #137 (2026-12-27, 400+1000 MA typisch+viele mono+partition, 1+2 Fäden:
    fehlerGesamt=0, ok=true, maxPoolLoopDelayP95Ms=1.71 ms, maxRssGesamtMb=401.8;
-   Beleg LIVE-WPI9-2001-IONOS-APP137-2026-12-27.log). Offen bleibt ausschließlich
-   die formale Betreiberfreigabe der Endwerte (BETREIBERFREIGABE_ENDWERTE).
+   Beleg LIVE-WPI9-2001-IONOS-APP137-2026-12-27.log) sowie App #147 (2026-12-28,
+   verifizierte IONOS-Messung ohne konkurrierende Last; P0-A5-Abgleich). Offen
+   bleibt ausschließlich die formale Betreiberfreigabe der Endwerte (BETREIBERFREIGABE_ENDWERTE).
    ========================================================================== */
 import { Worker } from "node:worker_threads";
 import { randomBytes, createHash } from "node:crypto";

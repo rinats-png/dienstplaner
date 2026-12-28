@@ -831,8 +831,25 @@ export function excelV4ImportVorschau(buffer, {
 /**
  * Übernimmt eine geprüfte Vorschau nur nach ausdrücklicher Bestätigung und niemals
  * im Modus `"produktiv"`, solange Live-Zahlungs-/Rechnungsschalter geschlossen sind.
+ * Mit übergebenem `zielDepot` werden tief geklonte, eingefrorene Datensätze dort abgelegt
+ * (`persistiert: true`); ohne `zielDepot` werden sie als tief gefrorene Arrays
+ * (`kunden`, `vertraege`) mit `persistiert: false` zurückgegeben.
  * @param {any} vorschau
  * @param {{ bestaetigt?: boolean, modus?: "vorschau" | "test" | "produktiv", zielDepot?: any }} [opt]
+ * @returns {{
+ *   ok: boolean,
+ *   code?: string,
+ *   fehler?: string,
+ *   dubletten?: any[],
+ *   ausgefuehrt?: boolean,
+ *   persistiert?: boolean,
+ *   modus?: "vorschau" | "test" | "produktiv",
+ *   quelleHash?: string,
+ *   kundenAnzahl?: number,
+ *   vertraegeAnzahl?: number,
+ *   kunden?: ReadonlyArray<any>,
+ *   vertraege?: ReadonlyArray<any>,
+ * }}
  */
 export function excelV4ImportUebernehmen(vorschau, {
   bestaetigt = false,
@@ -883,6 +900,7 @@ export function excelV4ImportUebernehmen(vorschau, {
     return {
       ok: true,
       ausgefuehrt: false,
+      persistiert: false,
       modus,
       quelleHash: vorschau.quelleHash,
       kundenAnzahl: uebernommeneKunden.length,
@@ -890,29 +908,54 @@ export function excelV4ImportUebernehmen(vorschau, {
     };
   }
 
-  if (zielDepot && typeof zielDepot === "object") {
-    const historie = Array.isArray(zielDepot.importHistorie) ? zielDepot.importHistorie : (zielDepot.importHistorie = []);
+  const hatZielDepot = zielDepot !== null && zielDepot !== undefined;
+  if (hatZielDepot && (typeof zielDepot !== "object" || Array.isArray(zielDepot) || hatVerbotenenSchluessel(zielDepot))) {
+    return { ok: false, code: "ZIELDEPOT_UNGUELTIG", fehler: "zielDepot muss ein gültiges Objekt ohne unzulässige Schlüssel sein." };
+  }
+
+  const kundenFrozen = Object.freeze(uebernommeneKunden.map((k) => tiefKlonUndFreeze(k)));
+  const vertraegeFrozen = Object.freeze(uebernommeneVertraege.map((v) => tiefKlonUndFreeze(v)));
+
+  if (hatZielDepot) {
+    if ((zielDepot.importHistorie !== undefined && !Array.isArray(zielDepot.importHistorie))
+      || (zielDepot.kunden !== undefined && !Array.isArray(zielDepot.kunden))
+      || (zielDepot.vertraege !== undefined && !Array.isArray(zielDepot.vertraege))) {
+      return { ok: false, code: "ZIELDEPOT_UNGUELTIG", fehler: "zielDepot-Listen (kunden, vertraege, importHistorie) müssen Arrays sein." };
+    }
+    const historie = zielDepot.importHistorie || (zielDepot.importHistorie = []);
     if (historie.some((h) => h && h.quelleHash === vorschau.quelleHash)) {
       return { ok: false, code: "SCHON_IMPORTIERT", fehler: "Dieselbe Datei (SHA-256) wurde bereits in das Testdepot übernommen." };
     }
-    const kundenZiel = Array.isArray(zielDepot.kunden) ? zielDepot.kunden : (zielDepot.kunden = []);
-    const vertraegeZiel = Array.isArray(zielDepot.vertraege) ? zielDepot.vertraege : (zielDepot.vertraege = []);
-    kundenZiel.push(...uebernommeneKunden.map((k) => tiefKlonUndFreeze(k)));
-    vertraegeZiel.push(...uebernommeneVertraege.map((v) => tiefKlonUndFreeze(v)));
+    const kundenZiel = zielDepot.kunden || (zielDepot.kunden = []);
+    const vertraegeZiel = zielDepot.vertraege || (zielDepot.vertraege = []);
+    kundenZiel.push(...kundenFrozen);
+    vertraegeZiel.push(...vertraegeFrozen);
     historie.push(Object.freeze({
       quelleHash: vorschau.quelleHash,
       modus,
-      kundenAnzahl: uebernommeneKunden.length,
-      vertraegeAnzahl: uebernommeneVertraege.length,
+      kundenAnzahl: kundenFrozen.length,
+      vertraegeAnzahl: vertraegeFrozen.length,
     }));
+    return {
+      ok: true,
+      ausgefuehrt: true,
+      persistiert: true,
+      modus,
+      quelleHash: vorschau.quelleHash,
+      kundenAnzahl: kundenFrozen.length,
+      vertraegeAnzahl: vertraegeFrozen.length,
+    };
   }
 
   return {
     ok: true,
     ausgefuehrt: true,
+    persistiert: false,
     modus,
     quelleHash: vorschau.quelleHash,
-    kundenAnzahl: uebernommeneKunden.length,
-    vertraegeAnzahl: uebernommeneVertraege.length,
+    kundenAnzahl: kundenFrozen.length,
+    vertraegeAnzahl: vertraegeFrozen.length,
+    kunden: kundenFrozen,
+    vertraege: vertraegeFrozen,
   };
 }

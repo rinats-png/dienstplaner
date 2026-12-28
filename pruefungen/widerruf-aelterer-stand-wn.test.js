@@ -61,14 +61,17 @@ function werkzeug(...args) {
 }
 
 async function mitServer(daten, zustand, arbeit, env = {}) {
+  const sicherungStatus = path.join(daten, "..", path.basename(daten) + "-sicherung-status.json");
+  await writeFile(sicherungStatus, JSON.stringify({ zeit: new Date().toISOString() }));
   const s = await serverStarten({ cwd: WURZEL, wartenMs: 60000, env: { CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand,
     NODE_ENV: "production", CENTRIC_ADMIN: "wn-nachweis-geheim", CENTRIC_AUFRAEUMEN: "aus", CENTRIC_UEBERWACHUNG: "aus",
-    CENTRIC_ZUSTELL_TAKT: "aus", CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: undefined, ...env } });
+    CENTRIC_ZUSTELL_TAKT: "aus", CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: undefined, CENTRIC_SICHERUNG_STATUS: sicherungStatus, ...env } });
   try { return await arbeit(s); }
   finally {
     const aus = new Promise((ok) => (s.kind.exitCode !== null ? ok(undefined) : s.kind.once("exit", ok)));
     s.kind.kill("SIGTERM");
     await aus;
+    await rm(sicherungStatus, { force: true }).catch(() => {});
   }
 }
 

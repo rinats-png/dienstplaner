@@ -33,6 +33,7 @@
 
    Aufruf: npx vitest run pruefungen/abnahme-c-schalter.test.js --testTimeout=120000
    ========================================================================== */
+// zeit-ok: echte Serverprozesse prüfen frische Sicherungs-Statuszeit für /gesund in NODE_ENV=production.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { HILFE_ART } from "../server/lib/intelligence/hilfe/assistent.mjs";   // 18.12.: Kennzeichnung der regelbasierten Hilfe im Status
@@ -89,7 +90,7 @@ const person = (id, rolle, einheit) => ({ id, vorname: `V${id}`, nachname: `N${i
 /** Eine eigene Ablage mit einem synthetischen Betrieb und Sitzungen für Leitung und Beschäftigte. */
 async function ablageAnlegen() {
   const daten = await mkdtemp(path.join(tmpdir(), "centric-abnahme-c-schalter-"));
-  aufraeumen.push(daten);
+  aufraeumen.push(daten, `${daten}-zustand`, `${daten}-sicherung-status.json`);
   const vorher = process.env.CENTRIC_DATEN;
   process.env.CENTRIC_DATEN = daten;
   try {
@@ -113,9 +114,12 @@ async function ablageAnlegen() {
 /** Server mit eigener Ablage und genau den angegebenen Schalterwerten (alle anderen entfernt). */
 async function starten(schalter) {
   const { daten, t } = await ablageAnlegen();
+  const sicherungStatus = path.join(daten, "..", path.basename(daten) + "-sicherung-status.json");
+  await writeFile(sicherungStatus, JSON.stringify({ zeit: new Date().toISOString() }));
   const env = { CENTRIC_STATIK: statik, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER,
     CENTRIC_ADMIN: ADMIN, NODE_ENV: "production", CENTRIC_AUFRAEUMEN: "aus", CENTRIC_ZUSTELL_TAKT: "aus",
     CENTRIC_UEBERWACHUNG: "aus", CENTRIC_ZUSTAND: path.join(daten, "..", path.basename(daten) + "-zustand"),
+    CENTRIC_SICHERUNG_STATUS: sicherungStatus,
     CENTRIC_VERTRAUTE_PROXYS: undefined, CENTRIC_ALARM_WEBHOOK: undefined, RESEND_API_KEY: undefined,
     REDIS_REST_URL: undefined, REDIS_REST_TOKEN: undefined, CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT: undefined,
     NODE_OPTIONS: `--import=${pathToFileURL(wache).href}` };

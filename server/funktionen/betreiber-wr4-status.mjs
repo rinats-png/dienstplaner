@@ -47,6 +47,8 @@ const antwort = (daten, status = 200, zusatzKopf = {}) => new Response(JSON.stri
   },
 });
 
+const HEX64_RE = /^[0-9a-f]{64}$/;
+
 /**
  * Zählt ausschließlich aktive, nicht widerrufene und durch das integritätsgeprüfte
  * externe Vorgangsbuch bestätigte Vertrauenspersonen (ohne Rohdaten auszugeben).
@@ -65,10 +67,13 @@ function zaehleAktiveVertrauenspersonen(vpListe, buchEintraege) {
   for (const v of vpListe) {
     if (!v || v.status !== "aktiv" || widerrufen.has(v.id)) continue;
     if (!WR4_VERFAHREN.includes(v.verifikationsArt)) continue;
-    if (!v.hinterlegtVon || String(v.hinterlegtVon).trim() === String(v.personId).trim()) continue;
+    if (typeof v.zugangKennungHash !== "string" || !HEX64_RE.test(v.zugangKennungHash)) continue;
+    if (typeof v.faktorIdHash !== "string" || !HEX64_RE.test(v.faktorIdHash)) continue;
+    const pNorm = String(v.personId ?? "").trim().toLowerCase();
+    if (!v.hinterlegtVon || String(v.hinterlegtVon).trim().toLowerCase() === pNorm) continue;
     const buchEintrag = hinterlegt.get(v.id);
     if (!buchEintrag || buchEintrag.verfahren !== v.verifikationsArt) continue;
-    if (buchEintrag.akteur && String(buchEintrag.akteur) === String(v.personId)) continue;
+    if (buchEintrag.akteur && String(buchEintrag.akteur).trim().toLowerCase() === pNorm) continue;
     aktiv += 1;
   }
   return { aktiv, widerrufen };
@@ -83,7 +88,7 @@ export default async (req) => {
   const s = (await arbeitssitzungLesen(req, { store })).sitzung;
   if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
   if (s.rolle !== "betreiber") return antwort({ fehler: "Nur für den Betreiber." }, 403);
-  if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
+  if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true) {
     return antwort({ fehler: "Keine Berechtigung." }, 403);
   }
   if (s.zweifaktor !== true) {

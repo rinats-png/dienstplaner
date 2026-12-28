@@ -22,7 +22,7 @@
 
 import net from "node:net";
 import tls from "node:tls";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 const VORGABE_FRIST_MS = 15_000;
 const NAMEN = ["CENTRIC_SMTP_HOST", "CENTRIC_SMTP_BENUTZER", "CENTRIC_SMTP_PASSWORT", "CENTRIC_SMTP_ABSENDER"];
@@ -146,7 +146,17 @@ export function kodiereQp(text) {
 /** Dot-Stuffing (RFC 5321 4.5.2): Zeilen mit führendem Punkt verdoppeln. */
 export const punktPolsterung = (daten) => daten.replace(/(^|\r\n)\./g, "$1..");
 
-/** Die vollständige Nachricht (Kopf + Rumpf), noch ohne Dot-Stuffing. */
+/** Deterministische, RFC-5322-gültige Message-ID-Kennung aus opt.idempotenz (SHA-256 hex, ohne Rohwert). */
+function messageIdAusIdempotenz(idempotenz) {
+  if (typeof idempotenz !== "string") return undefined;
+  const schluessel = idempotenz.trim();
+  if (!schluessel) return undefined;
+  return createHash("sha256").update(`centric-smtp-message-id:${schluessel}`).digest("hex");
+}
+
+/** Die vollständige Nachricht (Kopf + Rumpf), noch ohne Dot-Stuffing.
+ * @param {{ von: string, an: string, betreff: string, text: string, jetzt?: Date, id?: string }} args
+ */
 export function baueNachricht({ von, an, betreff, text, jetzt = new Date(), id = randomUUID() }) {
   const absender = zerlegeAbsender(von);
   if (!absender) throw new SmtpFehler("Absenderadresse ungültig.", "konfiguration", "absender");
@@ -328,7 +338,7 @@ export async function sendeSmtp(an, betreff, text, opt = {}, ctx = {}) {
   try {
     await platzNehmen(opt && opt.dringend, frist);
     platz = true;
-    return await versende(an, betreff, text, konfig, { ...ctx, frist: Math.max(1, frist - (Date.now() - start)) }, geheimnisse);
+    return await versende(an, betreff, text, konfig, { ...ctx, frist: Math.max(1, frist - (Date.now() - start)) }, geheimnisse, opt);
   } catch (e) {
     const klasse = e instanceof SmtpFehler ? e.klasse : "temporaer";
     const meldung = e instanceof SmtpFehler ? e.message : "Unerwarteter Fehler beim SMTP-Versand.";
@@ -339,13 +349,14 @@ export async function sendeSmtp(an, betreff, text, opt = {}, ctx = {}) {
   }
 }
 
-async function versende(an, betreff, text, konfig, ctx, geheimnisse) {
+async function versende(an, betreff, text, konfig, ctx, geheimnisse, opt = {}) {
   /* Header-Injection: vor jeder Verbindung abweisen. */
   if (typeof an !== "string" || /[\r\n]/.test(an) || !adresseGueltig(an))
     throw new SmtpFehler("Empfängeradresse ungültig.", "dauerhaft", "empfaenger");
   if (typeof betreff !== "string" || /[\r\n\0]/.test(betreff))
     throw new SmtpFehler("Betreff enthält unzulässige Zeilenumbrüche.", "dauerhaft");
-  const nachricht = baueNachricht({ von: konfig.absender, an, betreff, text: String(text ?? "") });
+  const id = messageIdAusIdempotenz(opt && opt.idempotenz);
+  const nachricht = baueNachricht({ von: konfig.absender, an, betreff, text: String(text ?? ""), id });
 
   const frist = ctx.frist ?? VORGABE_FRIST_MS;
   const verbinden = ctx.verbinden || standardVerbinden;

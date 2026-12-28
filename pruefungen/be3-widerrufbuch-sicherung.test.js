@@ -914,6 +914,69 @@ describe.skipIf(!BASH)("BE-3: eigener Sicherungsjob (Stub-restic, lokales Reposi
       if (vorher.S === undefined) delete process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS; else process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS = vorher.S;
     }
   }, LIMIT);
+
+  it("BUG-5: Append-Only-Zusatzbücher (WR-4 & Verlustbuch) werden gesichert und bei Kürzung/Änderung/Löschung als Rücksprung (Code 3) erkannt", async () => {
+    const { createHmac } = await import("node:crypto");
+    const wr4Key = createHash("sha256").update(`centric-wr4-wiederherstellung-v1:${PFEFFER}`).digest();
+    const wr4Sign = (rest) => ({ ...rest, hmac: createHmac("sha256", wr4Key).update(JSON.stringify(rest)).digest("hex") });
+    const e1 = wr4Sign({ v: 1, nr: 1, ereignis: "vp-hinterlegt", vor: "" });
+    const e2 = wr4Sign({ v: 1, nr: 2, ereignis: "fall-eroeffnet", vor: e1.hmac });
+    const wr4Pfad = path.join(ZUSTAND, "betreiber-wiederherstellungen.jsonl");
+    const verlustPfad = path.join(ZUSTAND, "verlust-eingeloest.jsonl");
+    const wr4Z1 = `${JSON.stringify(e1)}\n`;
+    const wr4Z2 = `${JSON.stringify(e2)}\n`;
+    const verlustZ1 = '{"v":1,"fall":"F-1","traeger":"t1","ersetzt":"h1"}\n';
+    try {
+      await writeFile(wr4Pfad, wr4Z1);
+      await writeFile(verlustPfad, verlustZ1);
+      let j = job();
+      expect(j.code, j.aus).toBe(0);
+      expect(await readFile(path.join(STATUSV, "widerrufbuch", "stufe", "betreiber-wiederherstellungen.jsonl"), "utf8")).toBe(wr4Z1);
+      expect(await readFile(path.join(STATUSV, "widerrufbuch", "stufe", "verlust-eingeloest.jsonl"), "utf8")).toBe(verlustZ1);
+
+      /* Append-only Fortschreibung bleibt erlaubt */
+      await writeFile(wr4Pfad, `${wr4Z1}${wr4Z2}`);
+      j = job();
+      expect(j.code, j.aus).toBe(0);
+      expect(probe().code).toBe(0);
+
+      /* Manipulierte/unsignierte angehängte WR-4-Zeile wird vom Container-Prüfschritt blockiert (Code 2) */
+      const vorher = await snapshots();
+      await writeFile(wr4Pfad, `${wr4Z1}${wr4Z2}{"v":1,"nr":3,"ereignis":"manipuliert"}\n`);
+      j = job();
+      expect(j.code, j.aus).toBe(2);
+      expect(await snapshots()).toEqual(vorher);
+
+      /* Kürzung -> Job UND Probe melden Code 3 (ruecksprung), kein neuer Snapshot */
+      await writeFile(wr4Pfad, wr4Z1);
+      j = job();
+      expect(j.code, j.aus).toBe(3);
+      expect(await statusLesen()).toMatchObject({ ergebnis: "ruecksprung" });
+      expect(await snapshots()).toEqual(vorher);
+      expect(probe().code).toBe(3);
+
+      /* Präfix-Veränderung bei gleicher Länge (gültig neu signiert, aber anderer Präfix) -> Code 2 bzw. Code 3 */
+      const e1Neu = wr4Sign({ v: 1, nr: 1, ereignis: "vp-widerrufen", vor: "" });
+      const e2Neu = wr4Sign({ v: 1, nr: 2, ereignis: "fall-eroeffnet", vor: e1Neu.hmac });
+      await writeFile(wr4Pfad, `${JSON.stringify(e1Neu)}\n${JSON.stringify(e2Neu)}\n`);
+      j = job();
+      expect(j.code, j.aus).toBe(3);
+      expect(await snapshots()).toEqual(vorher);
+      expect(probe().code).toBe(3);
+
+      /* Löschung -> Job UND Probe melden Code 3 */
+      await writeFile(wr4Pfad, `${wr4Z1}${wr4Z2}`);
+      await rm(verlustPfad);
+      j = job();
+      expect(j.code, j.aus).toBe(3);
+      expect(await snapshots()).toEqual(vorher);
+      expect(probe().code).toBe(3);
+    } finally {
+      await rm(wr4Pfad, { force: true });
+      await rm(verlustPfad, { force: true });
+      vergessen();
+    }
+  }, LIMIT);
 });
 
 describe("BE-3: Vereinigung verweigert, was nicht sicher ist — nichts angefasst", () => {

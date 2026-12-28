@@ -170,10 +170,45 @@ erscheinen nur in den oben genannten Momenten.
    Seit WR-4 (`server/lib/betreiber-wiederherstellung.mjs`) ist dafür zusätzlich eine
    **bestätigte Vier-Augen-Zweitfreigabe** durch eine vorab ausdrücklich hinterlegte,
    aktive Vertrauensperson Pflicht (`CENTRIC_BETREIBER_WR4_FREIGABE=1`, `--fall W-…`,
-   Einmal-Token auf Zeile 2 der Standardeingabe). Ohne aktivierten WR-4-Schalter und
-   ohne benannte Vertrauensperson (ausstehende Betreiberentscheidung `BE-06`) bricht das
-   Werkzeug **absichtlich fail-closed** ab — es gibt keinen Mastercode, keinen
-   E-Mail-only-Reset und keinen Ein-Personen-Rückweg.
+   Einmal-Token auf Zeile 2 der Standardeingabe). Die Vertrauensperson (`BE-06`)
+   ist festgelegt; ohne aktivierten WR-4-Schalter und ohne im Register hinterlegte
+   Vertrauensperson bricht das Werkzeug **absichtlich fail-closed** ab — es gibt
+   keinen Mastercode, keinen E-Mail-only-Reset und keinen Ein-Personen-Rückweg.
+
+   **Vorbereitung (einmalig, Vertrauensperson hinterlegen):** Mit gestopptem Dienst über
+   `werkzeug/betreiber-wr4.mjs vertrauensperson-setzen --stdin` (Zugangskennung auf Zeile 1,
+   Faktor-ID auf Zeile 2 — niemals als CLI-Flag). Weitere Offline-Befehle:
+   `fall-eroeffnen`, `fall-freigeben`, `vertrauensperson-widerrufen`,
+   `fall-zurueckziehen` und `status`.
+
+   ```
+   cd /opt/apps/centric-dienstplanung
+   docker compose stop centric-dp-web
+   read -rs VP_Z && echo ""   # Zugangskennung der Vertrauensperson (verdeckt)
+   read -rs VP_F && echo ""   # Eigene Faktor-ID der Vertrauensperson (verdeckt)
+   printf '%s\n%s\n' "$VP_Z" "$VP_F" | docker compose run --rm -T \
+     -e CENTRIC_BETREIBER_WR4_FREIGABE=1 \
+     -e CENTRIC_ZUSTAND=/zustand \
+     --entrypoint node centric-dp-web \
+     werkzeug/betreiber-wr4.mjs vertrauensperson-setzen \
+     --stdin \
+     --person vertrauensperson-1 \
+     --verfahren persoenlich \
+     --hinterlegt-von betreiber-admin
+   unset VP_Z VP_F
+   docker compose start centric-dp-web
+   ```
+
+   **Widerruf / Abbruch (jederzeit offline möglich, auch wenn `CENTRIC_BETREIBER_WR4_FREIGABE` aus ist):**
+
+   ```
+   docker compose run --rm -T -e CENTRIC_ZUSTAND=/zustand --entrypoint node centric-dp-web \
+     werkzeug/betreiber-wr4.mjs vertrauensperson-widerrufen --vp vp-XXXXXXXXXXXXXXXX --von betreiber-admin --grund "ersetzt"
+   docker compose run --rm -T -e CENTRIC_ZUSTAND=/zustand --entrypoint node centric-dp-web \
+     werkzeug/betreiber-wr4.mjs fall-zurueckziehen --fall W-XXXXXXXXXXXXXXXX --von betreiber-admin --grund "abgebrochen"
+   ```
+
+   **Notfall-Reset (nach `fall-eroeffnen` und `fall-freigeben` durch die Vertrauensperson):**
 
    ```
    cd /opt/apps/centric-dienstplanung

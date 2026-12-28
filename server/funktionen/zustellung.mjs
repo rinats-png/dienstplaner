@@ -1,4 +1,5 @@
-import { smtpStatus, adresseGueltig } from "../lib/post-smtp.mjs";
+import { smtpStatus } from "../lib/post-smtp.mjs";
+import { resendAbsenderGueltig } from "../lib/post.mjs";
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, eigeneVermerkeZuruecknehmen, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
@@ -19,11 +20,10 @@ import { pushBetriebBeobachten, TEXT_ANMELDUNG_GESPERRT } from "../lib/push-betr
    ZUSTELLUNG
    Nimmt Mitteilungen aus der Anwendung entgegen und stellt sie zu.
 
-   E-Mail läuft über Resend — 3.000 Nachrichten im Monat kostenlos, Server in
-   der EU wählbar, Auftragsverarbeitung verfügbar. Ohne hinterlegten Schlüssel
-   arbeitet die Function im Trockenlauf: sie protokolliert, was hinausgehen
-   würde, und meldet Erfolg. So lässt sich alles testen, bevor ein Vertrag
-   nötig wird.
+   E-Mail läuft zentral über den konfigurierten Server-Mailweg (SMTP bei
+   CENTRIC_MAIL_WEG=smtp, sonst Resend bei gesetztem RESEND_API_KEY und
+   gültigem CENTRIC_ABSENDER). Ohne eingerichteten Mailweg arbeitet der
+   Versand im Trockenlauf und meldet `trocken: true`.
 
    Push läuft über Web Push nach RFC 8030 — kein Fremddienst, keine Kosten,
    funktioniert auf Android und seit iOS 16.4 auch auf dem iPhone, sofern die
@@ -67,16 +67,6 @@ function anstossRegel(rolle, m, ich) {
 }
 
 const gesetztEnv = (name) => !!(process.env[name] || "").trim();
-const resendAbsenderGueltig = (roh) => {
-  const wert = String(roh || "").trim();
-  if (!wert || /[\r\n\0]/.test(wert)) return false;
-  const m = /^([^<>]*)<([^<>]*)>\s*$/.exec(wert);
-  const adresse = (m ? m[2] : wert).trim();
-  if (!adresseGueltig(adresse)) return false;
-  const domain = adresse.split("@")[1] || "";
-  if (!domain.includes(".")) return false;
-  return !/(^|\.)example\.invalid$/i.test(domain) && !/(^|\.)resend\.dev$/i.test(domain);
-};
 
 export default async (req) => {
   const url = new URL(req.url);

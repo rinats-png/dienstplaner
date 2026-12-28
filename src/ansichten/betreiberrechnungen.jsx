@@ -1,9 +1,11 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
+import { useState, useEffect, useCallback, useId, useRef } from "react";
 import { heute, fDatum } from "../lib/datum.js";
 import { stat, BETREIBER_LEER } from "../lib/fachlogik.js";
-import { H1, Inp, Btn, KpiRow, Kpi, Card, CardHead, Leer, Lab, Field } from "../ui/bausteine.jsx";
+import { H1, Inp, Btn, Pill, KpiRow, Kpi, Card, CardHead, Leer, Lab, Field } from "../ui/bausteine.jsx";
 import { eur0, zahl, eur } from "../lib/format.js";
+import { euroFormat } from "../lib/testrechnung-html.js";
+import { sitzungsKopf, zugangsdaten } from "../speicher.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
@@ -15,6 +17,351 @@ import { KundenVertraegePanel, SPERREN_STANDARD } from "../komponenten/abrechnun
 import { QaTestausgangKarte } from "../komponenten/qa-testausgang-karte.jsx";
 import { betreiberMandantenAuswahl } from "../lib/eigene-datenraeume.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
+
+const TRACKB_NUMMER_RE = /^(?:TEST|ENTWURF|RE)-\d{4}-\d+$/;
+
+function dateinameSicher(wert, rueckfall) {
+  const sauber = String(wert || "").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120);
+  return sauber || rueckfall;
+}
+
+export function istTrackBRechnung(r) {
+  if (!r || typeof r !== "object") return false;
+  if (r.quelle === "abrechnung") return true;
+  if (typeof r.siegel === "string" && r.siegel.trim()) return true;
+  if (typeof r.rechnungsNummer === "string" && r.rechnungsNummer.trim()) return true;
+  if (typeof r.vertragId === "string" && r.vertragId.trim()) return true;
+  if (Number.isSafeInteger(r.bruttoCent)) return true;
+  return TRACKB_NUMMER_RE.test(String(r.nummer || "").trim());
+}
+
+function antwortZuDownloadBlob(payload) {
+  if (payload && payload.kodierung === "base64" && typeof payload.inhaltBase64 === "string") {
+    const bin = atob(payload.inhaltBase64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: payload.mime || "application/octet-stream" });
+  }
+  if (payload && payload.kodierung === "utf8" && typeof payload.inhalt === "string") {
+    return new Blob([payload.inhalt], { type: payload.mime || "application/xml; charset=utf-8" });
+  }
+  return null;
+}
+
+export async function abrechnungDokumentHerunterladen({
+  nummer,
+  format,
+  headers = null,
+  apiBase = "/api/abrechnung",
+}) {
+  const sauberNummer = String(nummer || "").trim();
+  const formatNorm = String(format || "").trim().toLowerCase();
+  if (!sauberNummer) throw new Error("Rechnungsnummer fehlt.");
+  if (formatNorm !== "pdf" && formatNorm !== "xrechnung") {
+    throw new Error("Erlaubte Formate: pdf, xrechnung.");
+  }
+  const basisClean = typeof apiBase === "string" ? apiBase.trim().replace(/\/+$/, "") : "";
+  const basisPfad = /^\/[A-Za-z0-9/_-]*$/.test(basisClean) && !basisClean.startsWith("//")
+    ? basisClean
+    : "/api/abrechnung";
+  const urlPfad = `${basisPfad}/rechnungen?nummer=${encodeURIComponent(sauberNummer)}&format=${encodeURIComponent(formatNorm)}`;
+  const res = await fetch(urlPfad, {
+    method: "GET",
+    headers: sitzungsKopf(headers),
+    credentials: "same-origin",
+  });
+  const contentType = res.headers && typeof res.headers.get === "function"
+    ? (res.headers.get("content-type") || "")
+    : "";
+  if (!res.ok) {
+    const json = await res.json().catch(() => null);
+    if (res.status === 404) {
+      throw new Error((json && json.fehler) || "Rechnung ist nicht im Abrechnungssystem hinterlegt (Altbestand ggf. als Word-Dokument laden).");
+    }
+    throw new Error((json && json.fehler) || "Rechnungsdokument konnte nicht geladen werden.");
+  }
+  const endung = formatNorm === "xrechnung" ? "xml" : "pdf";
+  let dateiname = `${sauberNummer}.${endung}`;
+  let blob = null;
+  if (contentType.includes("application/json")) {
+    const json = await res.json().catch(() => null);
+    if (!json || json.ok === false) {
+      throw new Error((json && json.fehler) || "Rechnungsdokument konnte nicht geladen werden.");
+    }
+    const payload = json.daten && typeof json.daten === "object" ? json.daten : json;
+    blob = antwortZuDownloadBlob(payload);
+    if (!blob) throw new Error("Rechnungsdokument konnte nicht gelesen werden.");
+    if (typeof payload.dateiname === "string" && payload.dateiname) dateiname = payload.dateiname;
+  } else {
+    blob = await res.blob();
+  }
+  if (typeof URL !== "undefined" && typeof document !== "undefined") {
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = dateinameSicher(dateiname, `rechnung.${endung}`);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+  }
+  return { dateiname, format: formatNorm };
+}
+
+function siegelLabel(status) {
+  if (status === "gueltig") return { ton: "ok", text: "Siegel gültig" };
+  if (status === "ungueltig") return { ton: "danger", text: "Siegel ungültig" };
+  if (status === "nicht_gefunden") return { ton: "warn", text: "Einzelbeleg fehlt" };
+  if (status === "nicht_geprueft_limit") return { ton: "warn", text: "Limit nicht geprüft" };
+  if (status === "fehler") return { ton: "danger", text: "Prüffehler" };
+  return { ton: "neutral", text: "Siegel ungeprüft" };
+}
+
+function RechnungsAusgabeAktionen({ rechnung, akt }) {
+  const istDemo = typeof zugangsdaten === "function" && zugangsdaten()?.demo === true;
+  const [laeuft, setLaeuft] = useState(null);
+  const [fehler, setFehler] = useState(null);
+  const nummer = String(rechnung?.rechnungsNummer || rechnung?.nummer || rechnung?.id || "").trim();
+  const trackB = istTrackBRechnung(rechnung);
+
+  const laden = async (format) => {
+    if (istDemo || laeuft || !nummer) return;
+    setLaeuft(format);
+    setFehler(null);
+    try {
+      await abrechnungDokumentHerunterladen({ nummer, format });
+    } catch (e) {
+      setFehler(e?.message || "Dokument konnte nicht geladen werden.");
+    } finally {
+      setLaeuft(null);
+    }
+  };
+
+  return (
+    <>
+      <div className="c15-abr-aktionen">
+        {!trackB && typeof akt?.rechnungPDF === "function" ? (
+          <Btn size="sm" disabled={Boolean(laeuft)} onClick={() => akt.rechnungPDF(rechnung)}>
+            PDF
+          </Btn>
+        ) : (
+          <Btn size="sm" disabled={istDemo || Boolean(laeuft) || !nummer} onClick={() => laden("pdf")}>
+            {laeuft === "pdf" ? "Lädt…" : "PDF"}
+          </Btn>
+        )}
+        {trackB && (
+          <Btn size="sm" kind="quiet" disabled={istDemo || Boolean(laeuft) || !nummer} onClick={() => laden("xrechnung")}>
+            {laeuft === "xrechnung" ? "Lädt…" : "XRechnung"}
+          </Btn>
+        )}
+        {!trackB && typeof akt?.rechnungWord === "function" && (
+          <Btn size="sm" kind="quiet" disabled={Boolean(laeuft)} onClick={() => akt.rechnungWord(rechnung)}>
+            Word (Altbestand)
+          </Btn>
+        )}
+      </div>
+      {fehler && <p className="c15-abr-meldung-fehler" role="alert">{fehler}</p>}
+    </>
+  );
+}
+
+export function TrackBRechnungenListe({
+  standardMonat = "",
+  refreshKey = 0,
+  demo = false,
+  headers = null,
+  apiBase = "/api/abrechnung",
+  initialEintraege = null,
+  initialSiegelPruefung = null,
+}) {
+  const basisId = useId();
+  const istDemo = demo === true || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
+  const hatInitial = Array.isArray(initialEintraege);
+  const basisClean = typeof apiBase === "string" ? apiBase.trim().replace(/\/+$/, "") : "";
+  const basisPfad = /^\/[A-Za-z0-9/_-]*$/.test(basisClean) && !basisClean.startsWith("//")
+    ? basisClean
+    : "/api/abrechnung";
+
+  const [eintraege, setEintraege] = useState(hatInitial ? initialEintraege : []);
+  const [siegelPruefung, setSiegelPruefung] = useState(initialSiegelPruefung || null);
+  const [ladeStatus, setLadeStatus] = useState(istDemo ? "demo" : (hatInitial ? "geladen" : "bereit"));
+  const [fehler, setFehler] = useState(null);
+  const [meldung, setMeldung] = useState(null);
+  const [downloadAktiv, setDownloadAktiv] = useState(null);
+
+  const headersRef = useRef(headers);
+  headersRef.current = headers;
+
+  const laden = useCallback(async ({ pruefeSiegel = false } = {}) => {
+    if (istDemo) return;
+    setLadeStatus("laedt");
+    setFehler(null);
+    if (pruefeSiegel) setMeldung(null);
+    try {
+      const qs = pruefeSiegel ? "?pruefeSiegel=1" : "";
+      const res = await fetch(`${basisPfad}/rechnungen${qs}`, {
+        method: "GET",
+        headers: sitzungsKopf(headersRef.current),
+        credentials: "same-origin",
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        throw new Error((json && json.fehler) || "Rechnungen konnten nicht geladen werden.");
+      }
+      const daten = json.daten && typeof json.daten === "object" ? json.daten : json;
+      setEintraege(Array.isArray(daten.eintraege) ? daten.eintraege : []);
+      setSiegelPruefung(daten.siegelPruefung && typeof daten.siegelPruefung === "object" ? daten.siegelPruefung : null);
+      setLadeStatus("geladen");
+      if (pruefeSiegel && daten.siegelPruefung) {
+        const sp = daten.siegelPruefung;
+        setMeldung(
+          `Siegelprüfung abgeschlossen: ${sp.gueltig || 0} gültig, ${sp.ungueltig || 0} ungültig, ${sp.fehler || 0} Prüffehler, ${sp.nichtGefunden || 0} ohne Einzelbeleg, ${sp.nichtGeprueftLimit || 0} ungeprüft (Limit).`,
+        );
+      }
+    } catch (e) {
+      setLadeStatus("fehler");
+      setFehler(e?.message || "Rechnungen konnten nicht geladen werden.");
+    }
+  }, [basisPfad, istDemo]);
+
+  useEffect(() => {
+    if (!istDemo && !hatInitial) laden();
+  }, [istDemo, hatInitial, refreshKey, laden]);
+
+  const dokumentLaden = async (nummer, format) => {
+    if (istDemo || downloadAktiv || !nummer) return;
+    const key = `${nummer}:${format}`;
+    setDownloadAktiv(key);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const erg = await abrechnungDokumentHerunterladen({ nummer, format, headers: headersRef.current, apiBase: basisPfad });
+      setMeldung(`Dokument „${erg.dateiname}“ (${format === "xrechnung" ? "XRechnung" : "PDF"}) heruntergeladen.`);
+    } catch (e) {
+      setFehler(e?.message || "Dokument konnte nicht geladen werden.");
+    } finally {
+      setDownloadAktiv(null);
+    }
+  };
+
+  const gesamtBruttoCent = eintraege.reduce(
+    (summe, r) => summe + (Number.isSafeInteger(r?.bruttoCent) ? r.bruttoCent : 0),
+    0,
+  );
+  const anzahlTest = eintraege.filter((r) => r?.istTestrechnung === true || r?.istEntwurf === true).length;
+
+  return (
+    <Card className="c15-abr-karte">
+      <CardHead>{standardMonat ? `Rechnungen (${standardMonat})` : "Rechnungen"}</CardHead>
+      <div className="c15-abr-bereich" aria-busy={ladeStatus === "laedt" ? "true" : undefined}>
+        <div className="c15-abr-kopf">
+          <h3 id={`${basisId}-titel`} className="c15-abr-titel">Abrechnungsrechnungen (PDF &amp; XRechnung)</h3>
+          <div className="c15-abr-kopf-gruppe">
+            {siegelPruefung && siegelPruefung.geprueft && (() => {
+              const spUng = siegelPruefung.ungueltig || 0;
+              const spFeh = siegelPruefung.fehler || 0;
+              const spNf = siegelPruefung.nichtGefunden || 0;
+              const spLim = siegelPruefung.nichtGeprueftLimit || 0;
+              const spTon = spUng > 0 || spFeh > 0 ? "danger" : (spNf > 0 || spLim > 0 ? "warn" : "ok");
+              const spText = spTon === "ok"
+                ? `Siegel geprüft (${siegelPruefung.gueltig || 0})`
+                : spTon === "warn"
+                  ? `Siegel unvollständig (${spNf} fehlend, ${spLim} Limit)`
+                  : `Siegelprüfung auffällig (${spUng} ungültig, ${spFeh} Fehler, ${spNf} fehlend, ${spLim} Limit)`;
+              return <Pill tone={spTon}>{spText}</Pill>;
+            })()}
+            <Btn type="button" size="sm" kind="quiet" disabled={istDemo || ladeStatus === "laedt" || Boolean(downloadAktiv)} onClick={() => laden({ pruefeSiegel: true })}>
+              Siegel prüfen
+            </Btn>
+            <Btn type="button" size="sm" kind="quiet" disabled={istDemo || ladeStatus === "laedt" || Boolean(downloadAktiv)} onClick={() => laden()}>
+              Aktualisieren
+            </Btn>
+          </div>
+        </div>
+
+        {istDemo && (
+          <p className="c15-abr-hinweis" role="status">
+            Demo-Ansicht: Keine Serverabfragen für Abrechnungsrechnungen und keine Live-Dokumentdownloads.
+          </p>
+        )}
+        {fehler && <p className="c15-abr-meldung-fehler" role="alert">{fehler}</p>}
+        {meldung && <p className="c15-abr-meldung-ok" role="status" aria-live="polite">{meldung}</p>}
+
+        <div className="c15-abr-kpis">
+          <div className="c15-abr-kachel c15-abr-kachel-fakturiert">
+            <span className="c15-abr-kachel-label">Erfasste Rechnungen</span>
+            <span className="c15-abr-kachel-wert">{zahl(eintraege.length)}</span>
+            <span className="c15-abr-kachel-sub">Abrechnungssystem</span>
+          </div>
+          <div className="c15-abr-kachel c15-abr-kachel-fakturiert">
+            <span className="c15-abr-kachel-label">Gesamtbetrag brutto</span>
+            <span className="c15-abr-kachel-wert">{euroFormat(gesamtBruttoCent / 100)}</span>
+            <span className="c15-abr-kachel-sub">Summe der Liste</span>
+          </div>
+          <div className="c15-abr-kachel c15-abr-kachel-vertraege">
+            <span className="c15-abr-kachel-label">Entwürfe &amp; Testrechnungen</span>
+            <span className="c15-abr-kachel-wert">{zahl(anzahlTest)}</span>
+            <span className="c15-abr-kachel-sub">Produktivlauf gesperrt</span>
+          </div>
+        </div>
+
+        {ladeStatus === "laedt" && eintraege.length === 0 ? (
+          <p className="c15-abr-hinweis" role="status">Rechnungen werden geladen…</p>
+        ) : eintraege.length === 0 ? (
+          <Leer
+            titel="Keine Abrechnungsrechnungen"
+            text="Im Abrechnungssystem liegen derzeit noch keine gespeicherten Rechnungen vor."
+          />
+        ) : (
+          <div className="c15-abr-liste" role="list" aria-labelledby={`${basisId}-titel`}>
+            {eintraege.map((r) => {
+              const nummer = String(r?.rechnungsNummer || r?.id || "").trim();
+              const siegel = siegelLabel(r?.siegelStatus);
+              const bruttoWert = Number.isSafeInteger(r?.bruttoCent) ? euroFormat(r.bruttoCent / 100) : "—";
+              const artLabel = r?.istEntwurf === true ? "Entwurf" : (r?.istTestrechnung === true ? "Testrechnung" : "Rechnung");
+              const artTon = r?.istEntwurf === true ? "warn" : (r?.istTestrechnung === true ? "neutral" : "accent");
+              return (
+                <div key={r?.id || nummer} className="c15-abr-zeile" role="listitem">
+                  <div className="c15-abr-zeile-info">
+                    <strong>{`${nummer || "—"} · ${r?.mandantId || "—"}`}</strong>
+                    <span className="c15-abr-zeile-meta">
+                      {`Ausgestellt: ${r?.ausgestelltAm ? fDatum(r.ausgestelltAm) : "—"} · Fällig: ${r?.faelligAm ? fDatum(r.faelligAm) : "—"}`}
+                    </span>
+                    {r?.mandatsRef && (
+                      <span className="c15-abr-zeile-meta">{`SEPA-Mandat: ${r.mandatsRef}`}</span>
+                    )}
+                  </div>
+                  <div className="c15-abr-aktionen">
+                    <Pill tone={artTon}>{artLabel}</Pill>
+                    <Pill tone={siegel.ton}>{siegel.text}</Pill>
+                    <span className="c15-abr-betrag">{bruttoWert}</span>
+                    <Btn
+                      type="button"
+                      size="sm"
+                      disabled={istDemo || Boolean(downloadAktiv) || !nummer}
+                      onClick={() => dokumentLaden(nummer, "pdf")}
+                    >
+                      {downloadAktiv === `${nummer}:pdf` ? "Lädt…" : "PDF"}
+                    </Btn>
+                    <Btn
+                      type="button"
+                      size="sm"
+                      kind="quiet"
+                      disabled={istDemo || Boolean(downloadAktiv) || !nummer}
+                      onClick={() => dokumentLaden(nummer, "xrechnung")}
+                    >
+                      {downloadAktiv === `${nummer}:xrechnung` ? "Lädt…" : "XRechnung"}
+                    </Btn>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
 
 export function BetreiberRechnungen({ db, akt }) {
   const [monat, setMonat] = useState(heute().slice(0, 7));
@@ -62,8 +409,7 @@ export function BetreiberRechnungen({ db, akt }) {
                   <td data-label="Brutto" style={{ padding: "12px 18px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right", fontSize: 14, fontWeight: 600, ...NUM }}>{eur(r.brutto)}</td>
                   <td data-label="Fällig" style={{ padding: "12px 18px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right", fontSize: 12.5, color: C.dim, ...NUM }}>{fDatum(r.faellig)}</td>
                   <td data-label="Ausgabe" style={{ padding: "12px 18px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right", whiteSpace: "nowrap" }}>
-                    <Btn size="sm" onClick={() => akt.rechnungPDF(r)}>PDF</Btn>{" "}
-                    <Btn size="sm" kind="quiet" onClick={() => akt.rechnungWord(r)}>Word</Btn></td>
+                    <RechnungsAusgabeAktionen rechnung={r} akt={akt} /></td>
                 </tr>))}</tbody>
             </table></Scrollbereich>}
       </Card>
@@ -114,33 +460,10 @@ export function BetreiberRechnungen({ db, akt }) {
             />
           )}
           rechnungenSlot={
-            <Card className="c15-abr-karte">
-              <CardHead>Rechnungsausgang ({monat})</CardHead>
-              <div className="c15-abr-bereich">
-                <div className="c15-abr-kpis">
-                  <div className="c15-abr-kachel c15-abr-kachel-fakturiert">
-                    <span className="c15-abr-kachel-label">Erzeugte Rechnungen</span>
-                    <span className="c15-abr-kachel-wert">{zahl(rechnungen.length)}</span>
-                    <span className="c15-abr-kachel-sub">Aktueller Rechnungsausgang</span>
-                  </div>
-                  <div className="c15-abr-kachel c15-abr-kachel-fakturiert">
-                    <span className="c15-abr-kachel-label">Gesamtbetrag brutto</span>
-                    <span className="c15-abr-kachel-wert">{eur0(summe)}</span>
-                    <span className="c15-abr-kachel-sub">{`USt ${steuersatz} %`}</span>
-                  </div>
-                  <div className="c15-abr-kachel c15-abr-kachel-vertraege">
-                    <span className="c15-abr-kachel-label">Abzurechnende Mandanten</span>
-                    <span className="c15-abr-kachel-wert">{zahl(offen.length)}</span>
-                    <span className="c15-abr-kachel-sub">Status aktiv oder gekündigt</span>
-                  </div>
-                </div>
-                <p className="c15-abr-hinweis">
-                  {rechnungen.length > 0
-                    ? "PDF- und Word-Exporte sowie der Monatslauf stehen im Bereich Rechnungsausgang bereit."
-                    : "Es liegen noch keine erzeugten Rechnungen im aktuellen Bestand vor."}
-                </p>
-              </div>
-            </Card>
+            <TrackBRechnungenListe
+              standardMonat={monat}
+              refreshKey={abrechnungRefreshKey}
+            />
           }
           zahlungenSlot={
             <Card className="c15-abr-karte">

@@ -126,7 +126,7 @@ describe("Stufen", () => {
     }
   });
 
-  it("Sicherung: jung ok, alt warnung, unlesbar warnung, nicht eingerichtet ok", async () => {
+  it("Sicherung: jung ok, alt warnung, unlesbar warnung, nicht eingerichtet ok (dev/test) bzw. warnung (production)", async () => {
     const datei = path.join(wurzel, "letzte-erfolgreiche.json");
     process.env.CENTRIC_SICHERUNG_STATUS = datei;
     await writeFile(datei, JSON.stringify({ zeit: new Date(Date.now() - 3600000).toISOString(), dateien: 5 }));
@@ -139,6 +139,18 @@ describe("Stufen", () => {
     expect((await G.zustand({ frisch: true })).pruefungen.sicherung.stufe).toBe("warnung");
     delete process.env.CENTRIC_SICHERUNG_STATUS;
     expect((await G.zustand({ frisch: true })).pruefungen.sicherung.stufe).toBe("ok");
+    const vorherEnv = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = "development";
+      expect((await G.zustand({ frisch: true })).pruefungen.sicherung.stufe).toBe("ok");
+      process.env.NODE_ENV = "production";
+      const prod = await G.zustand({ frisch: true });
+      expect(prod.pruefungen.sicherung).toMatchObject({ stufe: "warnung" });
+      expect(G.oeffentlich(prod)).toEqual({ status: 200, inhalt: { status: "warnung" } });
+    } finally {
+      if (vorherEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = vorherEnv;
+    }
   });
 
   it("Löschlauf: alter Vermerk oder Fehler im Vermerk → warnung; abgeschaltet → ok", async () => {
@@ -488,7 +500,9 @@ describe("server.mjs: /gesund und Healthcheck", () => {
   });
 
   it("ok: {status: ok}, no-store; Einzelheiten nur lokal ohne XFF", async () => {
-    const port = await starten({});
+    const sichStatus = path.join(statik, "letzte-erfolgreiche.json");
+    await writeFile(sichStatus, JSON.stringify({ zeit: new Date().toISOString() }));
+    const port = await starten({ CENTRIC_SICHERUNG_STATUS: sichStatus });
     const r = await fetch(`http://127.0.0.1:${port}/gesund`);
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({ status: "ok" });
@@ -502,6 +516,16 @@ describe("server.mjs: /gesund und Healthcheck", () => {
     const ueberProxy = await (await fetch(`http://127.0.0.1:${port}/gesund?detail=1`,
       { headers: { "x-forwarded-for": "203.0.113.9" } })).json();
     expect(ueberProxy).toEqual({ status: "ok" });
+    expect([0, "windows"]).toContain(await healthcheck(port));
+  }, 30000);
+
+  it("production ohne CENTRIC_SICHERUNG_STATUS: fail-closed als warnung (HTTP 200)", async () => {
+    const port = await starten({});
+    const r = await fetch(`http://127.0.0.1:${port}/gesund`);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ status: "warnung" });
+    const d = await (await fetch(`http://127.0.0.1:${port}/gesund?detail=1`)).json();
+    expect(d.pruefungen.sicherung.stufe).toBe("warnung");
     expect([0, "windows"]).toContain(await healthcheck(port));
   }, 30000);
 

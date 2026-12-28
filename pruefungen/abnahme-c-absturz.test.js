@@ -64,9 +64,12 @@ const mitAblage = async (wurzel, f) => {
 
 const umgebung = (d) => ({ CENTRIC_STATIK: statik, CENTRIC_DATEN: d, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER,
   NODE_ENV: "production", CENTRIC_AUFRAEUMEN: "aus", CENTRIC_ZUSTELL_TAKT: "aus", CENTRIC_UEBERWACHUNG: "aus",
-  CENTRIC_ZUSTAND: `${d}-zustand`, CENTRIC_VERTRAUTE_PROXYS: undefined, CENTRIC_ADMIN: undefined,
+  CENTRIC_ZUSTAND: `${d}-zustand`, CENTRIC_SICHERUNG_STATUS: `${d}-sicherung-status.json`, CENTRIC_VERTRAUTE_PROXYS: undefined, CENTRIC_ADMIN: undefined,
   CENTRIC_TEILSPEICHERUNG: undefined, CENTRIC_IMPORT_AKTIV: undefined, CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT: undefined });
-const starten = (d) => serverStarten({ cwd: WURZEL, env: umgebung(d), wartenMs: 30_000 });
+const starten = async (d) => {
+  await writeFile(`${d}-sicherung-status.json`, JSON.stringify({ zeit: new Date().toISOString() }));
+  return serverStarten({ cwd: WURZEL, env: umgebung(d), wartenMs: 30_000 });
+};
 const hartBeenden = async (s) => {
   if (s.kind.exitCode === null && s.kind.signalCode === null) {
     const ende = new Promise((r) => s.kind.once("exit", r));
@@ -138,7 +141,7 @@ beforeAll(async () => {
   statik = await mkdtemp(path.join(tmpdir(), "centric-abnahme-c-absturz-statik-"));
   await writeFile(path.join(statik, "index.html"), "<!doctype html><title>C</title>");
   daten = await mkdtemp(path.join(tmpdir(), "centric-abnahme-c-absturz-"));
-  aufraeumen.push(statik, daten, `${daten}-zustand`);
+  aufraeumen.push(statik, daten, `${daten}-zustand`, `${daten}-sicherung-status.json`);
   await mitAblage(daten, async (store) => {
     const m1 = { id: "m1", name: "Haus C", status: "aktiv", einheiten: [{ id: "e1", name: "WB 1", versatz: 0 }], standorte: [],
       zyklus: { wochen: 1, tage: ["-", "-", "-", "-", "-", "-", "-"] },
@@ -309,7 +312,7 @@ describe("4 — Sicherung → Schaden → Wiederherstellung byteweise", { timeou
 
   it("in ein leeres Ziel: jede gesicherte Datei byteweise gleich, flüchtige Sitzungen fehlen, Server startet und liefert den Stand", async () => {
     const ziel = path.join(await mkdtemp(path.join(tmpdir(), "centric-abnahme-c-ziel-")), "data");
-    aufraeumen.push(path.dirname(ziel), `${ziel}-zustand`);
+    aufraeumen.push(path.dirname(ziel), `${ziel}-zustand`, `${ziel}-sicherung-status.json`);
     const leer = await freierPort();
     const r = werkzeug("ablage-sicherung.mjs", ["wiederherstellen", "--sicherung", sicherung, "--ziel", ziel, "--server-url", `http://127.0.0.1:${leer}/gesund`]);
     expect(r.code, r.aus).toBe(0);
@@ -343,7 +346,7 @@ describe("4 — Sicherung → Schaden → Wiederherstellung byteweise", { timeou
 describe("5 — sauberes Beenden mit SIGTERM", { timeout: 120_000 }, () => {
   it.skipIf(process.platform === "win32")("laufende Anfrage wird beantwortet, Exit 0, Sperre frei", async () => {
     const d = await mkdtemp(path.join(tmpdir(), "centric-abnahme-c-sigterm-"));
-    aufraeumen.push(d, `${d}-zustand`);
+    aufraeumen.push(d, `${d}-zustand`, `${d}-sicherung-status.json`);
     const s = await starten(d);
     /* Das Ergebnis der Anfrage wird sofort festgehalten (Fehlerbehandler hängt von Anfang an dran), damit eine
        abgebrochene Verbindung nie als unbehandelte Ablehnung endet. Erwartung für eine Anfrage, die beim Beenden

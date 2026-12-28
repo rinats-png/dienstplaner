@@ -1092,12 +1092,17 @@ jobs:
           #!/usr/bin/env bash
           set -euo pipefail
           docker rm -fv centric-pruefung >/dev/null 2>&1 || true
+          SICHERUNG_STATUS_DATEI="$RUNNER_TEMP/ci-sicherung-status.json"
+          printf '{"zeit":"%s","dateien":1}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$SICHERUNG_STATUS_DATEI"
+          chmod 0644 "$SICHERUNG_STATUS_DATEI"
           docker run -d --name centric-pruefung -p 127.0.0.1:3000:3000 \
             -e CENTRIC_ADMIN=ci-geheim -e CENTRIC_PFEFFER=ci-pfeffer-nur-zum-pruefen \
             -e CENTRIC_SELBSTSTART=true \
             -e CENTRIC_DEMO=true \
             -e CENTRIC_BASIS=http://127.0.0.1:3000 \
             -e CENTRIC_VERTRAUTE_PROXYS=127.0.0.1,::1,172.16.0.0/12 \
+            -e CENTRIC_SICHERUNG_STATUS=/run/ci-sicherung-status.json \
+            -v "$SICHERUNG_STATUS_DATEI:/run/ci-sicherung-status.json:ro" \
             --user 1000:1000 --read-only --tmpfs /tmp --cap-drop ALL \
             -e CENTRIC_ZUSTAND=/zustand --tmpfs /zustand:uid=1000,gid=1000,mode=0700 \
             --security-opt no-new-privileges:true --memory 512m \

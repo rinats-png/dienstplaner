@@ -230,6 +230,7 @@ export function postenAusApiNormalisieren(payload, sperren) {
       if (!op || typeof op !== "object") return op;
       return {
         ...op,
+        inKlaerung: op.inKlaerung === true || op.stoppGrund === "in_klaerung",
         mahnstopp: op.mahnstopp === true || op.stoppGrund === "mahnstopp",
         ...(typeof op.mahnstoppGrund === "string" && op.mahnstoppGrund.trim()
           ? { mahnstoppGrund: op.mahnstoppGrund.trim() }
@@ -328,7 +329,8 @@ export function OffenePostenExportPanel({
   const [korrekturBetrag, setKorrekturBetrag] = useState("");
   const [korrekturUstSatz, setKorrekturUstSatz] = useState("");
   const [korrekturGrund, setKorrekturGrund] = useState("");
-  const [zweifaktorCode, setZweifaktorCode] = useState("");
+  const [mahnstoppZweifaktorCode, setMahnstoppZweifaktorCode] = useState("");
+  const [korrekturZweifaktorCode, setKorrekturZweifaktorCode] = useState("");
   const [mahnstoppGruende, setMahnstoppGruende] = useState({});
 
   const [exportJahr, setExportJahr] = useState(() => exportJahrStandard(initialDaten));
@@ -388,14 +390,14 @@ export function OffenePostenExportPanel({
           aktion,
           rechnungId,
           grund,
-          zweifaktorCode: zweifaktorCode.trim() || undefined,
+          zweifaktorCode: mahnstoppZweifaktorCode.trim() || undefined,
         }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json || json.ok === false) {
         throw new Error((json && json.fehler) || "Mahnstopp konnte nicht aktualisiert werden.");
       }
-      setZweifaktorCode("");
+      setMahnstoppZweifaktorCode("");
       setMahnstoppGruende((alt) => {
         const neu = { ...alt };
         delete neu[rechnungId];
@@ -409,6 +411,36 @@ export function OffenePostenExportPanel({
       await laden();
     } catch (e) {
       setFehler(e.message || "Mahnstopp konnte nicht aktualisiert werden.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const mahnentwurfAnlegen = async (rechnungId) => {
+    if (istDemo || laeuft || !rechnungId) return;
+    setLaeuft(true);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const res = await fetch(`${basisPfad}/mahnwesen`, {
+        method: "POST",
+        headers: sitzungsKopf(headersRef.current),
+        credentials: "same-origin",
+        body: JSON.stringify({
+          aktion: "entwurf",
+          rechnungId,
+          zweifaktorCode: mahnstoppZweifaktorCode.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        throw new Error((json && json.fehler) || "Mahnentwurf konnte nicht angelegt werden.");
+      }
+      setMahnstoppZweifaktorCode("");
+      setMeldung(`Mahnentwurf für Rechnung ${rechnungId} angelegt (kein Versand; Live-Mahnversand bleibt gesperrt).`);
+      await laden();
+    } catch (e) {
+      setFehler(e.message || "Mahnentwurf konnte nicht angelegt werden.");
     } finally {
       setLaeuft(false);
     }
@@ -459,14 +491,14 @@ export function OffenePostenExportPanel({
           ...(betragBruttoCent !== undefined ? { betragBruttoCent } : {}),
           ...(ustSatzProzent !== undefined ? { ustSatzProzent } : {}),
           grund: korrekturGrund.trim(),
-          zweifaktorCode: zweifaktorCode.trim() || undefined,
+          zweifaktorCode: korrekturZweifaktorCode.trim() || undefined,
         }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json || json.ok === false) {
         throw new Error((json && json.fehler) || "Korrekturbeleg konnte nicht erstellt werden.");
       }
-      setZweifaktorCode("");
+      setKorrekturZweifaktorCode("");
       setKorrekturGrund("");
       setKorrekturBetrag("");
       setKorrekturUstSatz("");
@@ -628,13 +660,13 @@ export function OffenePostenExportPanel({
 
             {!istDemo && offenePosten.length > 0 && (
               <div className="c15-abr-form-reihe">
-                <Field label="2FA-Code (Mahnstopp)">
+                <Field label="2FA-Code (Mahnstopp & Entwurf)">
                   <Inp
                     {...CODEFELD}
-                    value={zweifaktorCode}
+                    value={mahnstoppZweifaktorCode}
                     maxLength={16}
                     placeholder="6-stelliger Code"
-                    onChange={(e) => setZweifaktorCode(e.target.value)}
+                    onChange={(e) => setMahnstoppZweifaktorCode(e.target.value)}
                   />
                 </Field>
               </div>
@@ -686,6 +718,15 @@ export function OffenePostenExportPanel({
                           onClick={() => mahnstoppUmschalten(op.id, istMahnstopp ? "mahnstopp_aufheben" : "mahnstopp")}
                         >
                           {istMahnstopp ? "Mahnstopp aufheben" : "Mahnstopp setzen"}
+                        </Btn>
+                        <Btn
+                          type="button"
+                          size="sm"
+                          kind="quiet"
+                          disabled={istDemo || laeuft || !op.id || istMahnstopp || op.inKlaerung === true}
+                          onClick={() => mahnentwurfAnlegen(op.id)}
+                        >
+                          Mahnentwurf anlegen
                         </Btn>
                       </div>
                     </div>
@@ -757,10 +798,10 @@ export function OffenePostenExportPanel({
                   <Field label="2FA-Bestätigungscode">
                     <Inp
                       {...CODEFELD}
-                      value={zweifaktorCode}
+                      value={korrekturZweifaktorCode}
                       maxLength={16}
                       placeholder="6-stelliger Code"
-                      onChange={(e) => setZweifaktorCode(e.target.value)}
+                      onChange={(e) => setKorrekturZweifaktorCode(e.target.value)}
                     />
                   </Field>
                 )}

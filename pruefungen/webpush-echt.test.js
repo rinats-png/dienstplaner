@@ -212,6 +212,17 @@ describe("W5 ungültige VAPID-Angaben sind Konfiguration, nicht Netz", () => {
     }
     expect(dienst.anfragen).toHaveLength(2);
   });
+  it("VAPID_KONTAKT mit Leerraum wird getrimmt; nur Leerraum fällt auf den Standardkontakt zurück", async () => {
+    process.env.VAPID_KONTAKT = "  mailto:betrieb@kunde.example  ";
+    expect(await W.sendePush(geraet.anmeldung, "T", "X", null)).toEqual({ ok: true });
+    expect(vapidPruefen(dienst.anfragen[0].koepfe.authorization, process.env.VAPID_PUBLIC).sub).toBe("mailto:betrieb@kunde.example");
+    process.env.VAPID_KONTAKT = "   \t  ";
+    expect(await W.sendePush(geraet.anmeldung, "T", "X", null)).toEqual({ ok: true });
+    expect(vapidPruefen(dienst.anfragen[1].koepfe.authorization, process.env.VAPID_PUBLIC).sub).toBe("mailto:kein-kontakt@example.invalid");
+    process.env.VAPID_KONTAKT = "  kontakt@kunde.example  ";
+    expect(await W.sendePush(geraet.anmeldung, "T", "X", null)).toEqual({ ok: false, erloschen: false, klasse: "konfiguration", fehler: "vapid" });
+    expect(dienst.anfragen).toHaveLength(2);
+  });
 });
 
 /* Zuletzt: eine Bibliothek in fremder Exportform (wie web-push 3 als

@@ -49,6 +49,8 @@ umask 077
 
 readonly WB_TAG=widerrufbuch
 readonly BUECHER=(zugang-widerrufe.json konto-widerrufe.json loeschungen.json)  # W63: wie der Job, mit Löschbuch (S-4)
+# Append-Only-Protokolle (JSONL) unter CENTRIC_ZUSTAND: werden wie im Job auf Präfix-Rücksprung geprüft.
+readonly ZUSATZ_BUECHER=(betreiber-wiederherstellungen.jsonl verlust-eingeloest.jsonl)
 readonly CODE_RUECKSPRUNG=3
 readonly CODE_RESTIC=4
 
@@ -78,7 +80,7 @@ STATUS_DATEI=""
 ARBEIT=""
 NEU_ID="" ALT_ID="" SNAPSHOTS=0
 GEGENPROBE="offen"   # erkannt | nicht-aussagekraeftig | nicht-moeglich
-GEGEN_FEHLEND=0 LIVE_FEHLEND=0
+GEGEN_FEHLEND=0 LIVE_FEHLEND=0 ZUSATZ_FEHLEND=0
 SUMMEN=""            # "datei=sha256;…" des neuesten Stands (keine Geheimnisse)
 CHECK_ART="offen"    # W63: "read-data", sobald restic check --read-data bestanden ist
 
@@ -148,6 +150,25 @@ buchordner() {
 }
 
 zeile_zahl() { sed -n "s/.* $1=\([0-9]*\).*/\1/p" | head -n1; }
+
+# Append-Only-Protokolle (ZUSATZ_BUECHER): fehlt eine gesicherte Datei oder weicht ihr Byte-Präfix ab, steigt ZUSATZ_FEHLEND.
+zusatz_ruecksprung_pruefen() {
+  local vorher_verz="$1" aktuell_verz="$2" z prev prev_len
+  ZUSATZ_FEHLEND=0
+  for z in "${ZUSATZ_BUECHER[@]}"; do
+    prev="$(find "$vorher_verz" -type f -name "$z" | head -n1)"
+    [[ -n "$prev" ]] || continue
+    prev_len="$(wc -c <"$prev" | tr -d ' ')"
+    ((prev_len > 0)) || continue
+    if [[ ! -f "$aktuell_verz/$z" ]]; then
+      ZUSATZ_FEHLEND=$((ZUSATZ_FEHLEND + 1))
+      continue
+    fi
+    if ! python3 -I -c 'import sys; a=open(sys.argv[1],"rb").read(); b=open(sys.argv[2],"rb").read(len(a)); sys.exit(0 if len(b)==len(a) and b==a else 1)' "$prev" "$aktuell_verz/$z"; then
+      ZUSATZ_FEHLEND=$((ZUSATZ_FEHLEND + 1))
+    fi
+  done
+}
 
 konfig_pruefen
 : "${CENTRIC_ZUSTAND_PFAD:=$(dirname "$CENTRIC_DATEN_PFAD")/zustand}"
@@ -278,7 +299,7 @@ fi
 
 # --- 2b. Prüfsummen ----------------------------------------------------------
 SCHRITT="pruefsummen"
-for b in "${BUECHER[@]}"; do
+for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}"; do
   [[ -f "$NEU_ORDNER/$b" ]] || { log "Hinweis: $b fehlt im neuesten Snapshot"; continue; }
   s="$(sha256sum -- "$NEU_ORDNER/$b" | cut -d' ' -f1)"
   SUMMEN+="${SUMMEN:+;}$b=$s"
@@ -298,7 +319,7 @@ if [[ -f "$JOB_STATUS" ]]; then
     fi
     [[ -d "$JOB_STUFE" ]] || { log "Stufe des letzten Jobs fehlt ($JOB_STUFE)"; exit 1; }
     STUFE_VERGLICHEN=0
-    for b in "${BUECHER[@]}"; do
+    for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}"; do
       if [[ -f "$JOB_STUFE/$b" && ! -f "$NEU_ORDNER/$b" ]]; then
         log "$b liegt in der Stufe des letzten Jobs, fehlt aber im neuesten Snapshot"; exit 1
       elif [[ ! -f "$JOB_STUFE/$b" && -f "$NEU_ORDNER/$b" ]]; then
@@ -319,6 +340,9 @@ N_LIVE=0
 for b in "${BUECHER[@]}"; do
   if [[ -f "$CENTRIC_ZUSTAND_PFAD/$b" ]]; then cp -- "$CENTRIC_ZUSTAND_PFAD/$b" "$ARBEIT/live/$b"; N_LIVE=$((N_LIVE + 1)); fi
 done
+for z in "${ZUSATZ_BUECHER[@]}"; do
+  if [[ -f "$CENTRIC_ZUSTAND_PFAD/$z" ]]; then cp -- "$CENTRIC_ZUSTAND_PFAD/$z" "$ARBEIT/live/$z"; fi
+done
 ((N_LIVE > 0)) || { log "Kein Widerrufbuch in $CENTRIC_ZUSTAND_PFAD"; exit 1; }
 RC=0
 AUSGABE="$(im_bild -v "$ARBEIT/live:/buch:ro" -v "$NEU_ORDNER:/vorher:ro" -- \
@@ -333,6 +357,13 @@ if [[ $RC -eq $CODE_RUECKSPRUNG ]]; then
   exit "$CODE_RUECKSPRUNG"
 fi
 [[ $RC -eq 0 ]] || { log "Prüfung laufendes Buch gegen neuesten Snapshot gescheitert (Code $RC) — Siegel, Herkunft, Pfeffer oder Container?"; exit 1; }
+zusatz_ruecksprung_pruefen "$NEU_ORDNER" "$ARBEIT/live"
+if ((ZUSATZ_FEHLEND > 0)); then
+  LIVE_FEHLEND=$((LIVE_FEHLEND + ZUSATZ_FEHLEND))
+  ERGEBNIS="ruecksprung"
+  log "RÜCKSPRUNG ERKANNT: $ZUSATZ_FEHLEND Append-Only-Zusatzbücher fehlen im laufenden Zustand, sind kürzer oder weichen im gesicherten Präfix ab."
+  exit "$CODE_RUECKSPRUNG"
+fi
 log "Siegel gültig; laufendes Widerrufbuch enthält alles aus Snapshot ${NEU_ID:0:8}"
 
 # --- 4. Rollback-Gegenprobe ---------------------------------------------------
@@ -351,8 +382,15 @@ else
       GEGENPROBE="erkannt"
       log "Rollback-Gegenprobe: älterer Stand ${ALT_ID:0:8} gegen ${NEU_ID:0:8} als Rücksprung erkannt ($GEGEN_FEHLEND Einträge fehlen) — Erkennung greift" ;;
     0)
-      GEGENPROBE="nicht-aussagekraeftig"
-      log "Hinweis: Rollback-Gegenprobe nicht aussagekräftig — ${ALT_ID:0:8} enthält bereits alle Einträge von ${NEU_ID:0:8} (keine Widerrufe dazwischen)" ;;
+      zusatz_ruecksprung_pruefen "$NEU_ORDNER" "$ALT_ORDNER"
+      if ((ZUSATZ_FEHLEND > 0)); then
+        GEGENPROBE="erkannt"
+        GEGEN_FEHLEND=$ZUSATZ_FEHLEND
+        log "Rollback-Gegenprobe: älterer Stand ${ALT_ID:0:8} gegen ${NEU_ID:0:8} über $ZUSATZ_FEHLEND Append-Only-Zusatzbuch/-bücher als Rücksprung erkannt — Erkennung greift"
+      else
+        GEGENPROBE="nicht-aussagekraeftig"
+        log "Hinweis: Rollback-Gegenprobe nicht aussagekräftig — ${ALT_ID:0:8} enthält bereits alle Einträge von ${NEU_ID:0:8} (keine Widerrufe dazwischen)"
+      fi ;;
     *)
       printf '%s\n' "$AUSGABE"
       log "Rollback-Gegenprobe: Werkzeug scheiterte (Code $RC) — älterer Snapshot beschädigt oder fremd?"

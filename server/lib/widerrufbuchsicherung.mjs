@@ -47,6 +47,8 @@ import path from "node:path";
 import { BUCH_DATEI, buchLesen } from "./widerrufbuch.mjs";
 import { KONTOBUCH_DATEI, kontobuchVereinen, kontobuchLesen, zustandRuecksprungSetzen } from "./kontowiderrufbuch.mjs";
 import { LOESCHBUCH_DATEI, loeschbuchVereinen, loeschbuchFehlend, loeschbuchLesen } from "./loeschbuch.mjs";
+import { WR4_VORGANGSBUCH } from "./betreiber-wiederherstellung.mjs";
+import { VERLUSTBUCH_DATEI } from "./verlustbuch.mjs";
 import { ENTWICKLUNGSUMGEBUNGEN } from "./umgebung.mjs";
 import { ART_JOB, ART_PROBE, NICHT_BEGLAUBIGT, statusLesen, kopienPruefen } from "./sicherungsstatus.mjs";
 
@@ -57,8 +59,29 @@ export const NACHLAUF_MINUTEN = 90;
 /** Name der Umgebungsvariable mit dem Pfad der Statusdatei im Container. */
 export const STATUS_VARIABLE = "CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS";
 
-/** Die Bücher: Art → Dateiname. */
+/** Die siegel-/ankergebundenen JSON-Bücher: Art → Dateiname. */
 export const BUECHER = Object.freeze({ codes: BUCH_DATEI, konten: KONTOBUCH_DATEI, loeschungen: LOESCHBUCH_DATEI });
+/** Zusätzliche Append-Only-Protokolle (JSONL) unter CENTRIC_ZUSTAND (separat von `BUECHER`, ohne Anker-/ID-Schema). */
+export const ZUSATZ_BUECHER = Object.freeze({ wr4: WR4_VORGANGSBUCH, verlust: VERLUSTBUCH_DATEI });
+
+/**
+ * Prüft ein Append-Only-Protokoll (JSONL) auf fehlende/gekürzte/veränderte Zeilen gegenüber dem gesicherten Stand.
+ * @param {Buffer|string|null|undefined} aktuellRoh
+ * @param {Buffer|string|null|undefined} vorherRoh
+ * @returns {number} 0 = unversehrt (gleich oder rein fortgeschrieben), >0 = Rücksprung/Veränderung
+ */
+export function appendOnlyFehlend(aktuellRoh, vorherRoh) {
+  if (vorherRoh === null || vorherRoh === undefined) return 0;
+  const vor = Buffer.isBuffer(vorherRoh) ? vorherRoh : Buffer.from(String(vorherRoh));
+  if (vor.length === 0) return 0;
+  const zeilen = (buf) => buf.toString("utf8").split("\n").filter((z) => z.trim().length > 0).length;
+  const vorZeilen = Math.max(1, zeilen(vor));
+  if (aktuellRoh === null || aktuellRoh === undefined) return vorZeilen;
+  const akt = Buffer.isBuffer(aktuellRoh) ? aktuellRoh : Buffer.from(String(aktuellRoh));
+  if (akt.length < vor.length) return Math.max(1, vorZeilen - zeilen(akt));
+  if (!akt.subarray(0, vor.length).equals(vor)) return vorZeilen;
+  return 0;
+}
 
 const istMap = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const CODES_ABSCHNITTE = ["eintraege", "verwalter", "betriebe", "regime"];
@@ -220,7 +243,7 @@ export async function widerrufbuchSicherungPruefen({ jetzt = Date.now() } = {}) 
   try {
     const { zustandsVerzeichnis } = await import("./schluesselepoche.mjs");
     const verz = zustandsVerzeichnis();
-    for (const n of Object.values(BUECHER)) {
+    for (const n of [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER)]) {
       try {
         const m = (await stat(path.join(verz, n))).mtimeMs;
         if (buchGeaendertMs === null || m > buchGeaendertMs) buchGeaendertMs = m;
@@ -400,7 +423,7 @@ async function zustandRuecksprungErheben({ nurLesen = false, env = process.env }
   const kopie = path.join(path.dirname(datei), LETZTE_KOPIE);
   /* Beglaubigung der Kopien (sicherungsstatus.mjs): in der Auslieferung zählt nur eine Kopie, deren Prüfsumme der Host gesiegelt
      hat — sonst ersetzte eine ältere, gültig gesiegelte Kopie die neue und verdeckte einen Rücksprung. */
-  const beglaubigung = await kopienPruefen(kopie, Object.values(BUECHER), { env });
+  const beglaubigung = await kopienPruefen(kopie, [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER)], { env });
   if (beglaubigung.fehler) return { fehlend: 0, buecher: [], fehler: beglaubigung.fehler };
   let fehlend = 0, kopien = 0;
   /** @type {string[]} */ const buecher = [];
@@ -435,6 +458,15 @@ async function zustandRuecksprungErheben({ nurLesen = false, env = process.env }
       zahlen[art] = z;
       if (hoechst && Number.isInteger(hoechst[art]) && hoechst[art] > z) f = Math.max(f, hoechst[art] - z);
       if (f > 0) { fehlend += f; buecher.push(n); }
+    }
+    for (const z of Object.values(ZUSATZ_BUECHER)) {
+      let vorRoh = null;
+      try { vorRoh = await readFile(path.join(kopie, z)); } catch { vorRoh = null; }
+      if (!vorRoh || vorRoh.length === 0) continue;
+      let aktRoh = null;
+      try { aktRoh = await readFile(path.join(verz, z)); } catch { aktRoh = null; }
+      const zf = appendOnlyFehlend(aktRoh, vorRoh);
+      if (zf > 0) { fehlend += zf; buecher.push(z); }
     }
   } catch (e) { return { fehlend: 0, buecher: [], fehler: String(/** @type {Error} */ (e).message || e).slice(0, 80) }; }
   /* Meldung des Jobs: Hat der Sicherungsjob gegen sein Repository außer Haus einen Rücksprung erkannt (Status „ruecksprung“,

@@ -66,6 +66,8 @@ readonly AUFBEWAHRUNG_LETZTE=200
 readonly AUFBEWAHRUNG_TAGE=90
 readonly WB_TAG=widerrufbuch
 readonly BUECHER=(zugang-widerrufe.json konto-widerrufe.json loeschungen.json)  # S-4: Löschbuch
+# Append-Only-Protokolle (JSONL) unter CENTRIC_ZUSTAND: werden mitgesichert und auf Präfix-Rücksprung geprüft.
+readonly ZUSATZ_BUECHER=(betreiber-wiederherstellungen.jsonl verlust-eingeloest.jsonl)
 readonly CODE_RUECKSPRUNG=3
 readonly CODE_RESTIC=4
 readonly CODE_VERGLEICH_FEHLT=5
@@ -86,6 +88,8 @@ ERGEBNIS=""          # "" = noch offen, "ok", "gesperrt", "ruecksprung", "vergle
 SNAPSHOT_ID=""
 SNAPSHOTS=0
 BUECHER_N=0
+ZUSATZ_N=0
+ZUSATZ_FEHLEND=0
 CODES_N=0
 KONTEN_N=0
 FEHLEND=0
@@ -179,7 +183,36 @@ snapshots_zaehlen() {
 # Zahl hinter <name>= in der Auswertungszeile des Werkzeugs.
 zeile_zahl() { sed -n "s/.* $1=\([0-9]*\).*/\1/p" | head -n1; }
 
+# Append-Only-Protokolle (ZUSATZ_BUECHER): fehlt eine früher gesicherte Datei oder
+# weicht ihr gesicherter Byte-Präfix ab (Kürzung/Manipulation/Rücksprung), erhöht
+# sich ZUSATZ_FEHLEND. Fehlt sie auch im Vergleichsstand (frische Installation),
+# ist das kein Fehler.
+zusatz_ruecksprung_pruefen() {
+  local vorher_verz="$1" aktuell_verz="$2" z prev prev_len
+  ZUSATZ_FEHLEND=0
+  for z in "${ZUSATZ_BUECHER[@]}"; do
+    prev="$(find "$vorher_verz" -type f -name "$z" | head -n1)"
+    [[ -n "$prev" ]] || continue
+    prev_len="$(wc -c <"$prev" | tr -d ' ')"
+    ((prev_len > 0)) || continue
+    if [[ ! -f "$aktuell_verz/$z" ]]; then
+      log "RÜCKSPRUNG (Zusatzbuch): $z fehlt aktuell, war aber in der letzten Sicherung enthalten"
+      ZUSATZ_FEHLEND=$((ZUSATZ_FEHLEND + 1))
+      continue
+    fi
+    local rc=0
+    python3 -I -c 'import sys; a=open(sys.argv[1],"rb").read(); b=open(sys.argv[2],"rb").read(len(a)); sys.exit(0 if len(b)==len(a) and b==a else 1)' "$prev" "$aktuell_verz/$z" || rc=$?
+    if ((rc == 1)); then
+      log "RÜCKSPRUNG (Zusatzbuch): $z ist kürzer oder weicht im gesicherten Präfix ab"
+      ZUSATZ_FEHLEND=$((ZUSATZ_FEHLEND + 1))
+    elif ((rc != 0)); then
+      abbruch_konfig "python3-Präfixprüfung für $z fehlgeschlagen (Exit $rc)"
+    fi
+  done
+}
+
 konfig_pruefen
+command -v python3 >/dev/null 2>&1 || abbruch_konfig "python3 nicht gefunden"
 : "${CENTRIC_ZUSTAND_PFAD:=$(dirname "$CENTRIC_DATEN_PFAD")/zustand}"
 [[ -d "$CENTRIC_ZUSTAND_PFAD" ]] || abbruch_konfig "CENTRIC_ZUSTAND_PFAD ist kein Verzeichnis: $CENTRIC_ZUSTAND_PFAD"
 ZUSTAND_ECHT="$(realpath -e "$CENTRIC_ZUSTAND_PFAD")"
@@ -234,6 +267,14 @@ for b in "${BUECHER[@]}"; do
     BUECHER_N=$((BUECHER_N + 1))
   else
     log "Hinweis: $b fehlt im Zustandsverzeichnis"
+  fi
+done
+for z in "${ZUSATZ_BUECHER[@]}"; do
+  if [[ -f "$CENTRIC_ZUSTAND_PFAD/$z" ]]; then
+    cp -- "$CENTRIC_ZUSTAND_PFAD/$z" "$STUFE/$z"
+    ZUSATZ_N=$((ZUSATZ_N + 1))
+  else
+    log "Hinweis: Zusatzbuch $z fehlt noch im Zustandsverzeichnis (noch nicht initialisiert)"
   fi
 done
 ((BUECHER_N > 0)) || { log "Kein Widerrufbuch in $CENTRIC_ZUSTAND_PFAD — läuft der Server mit diesem Zustandsverzeichnis?"; exit 1; }
@@ -295,7 +336,16 @@ if [[ $RC -eq $CODE_RUECKSPRUNG ]]; then
   exit "$CODE_RUECKSPRUNG"
 fi
 [[ $RC -eq 0 && -n "$ZEILE" ]] || { log "Prüfung der Widerrufbücher gescheitert (Code $RC) — beschädigt, fremd oder Pfeffer falsch?"; exit "$(( RC == 0 ? 1 : RC ))"; }
-log "Siegel gültig: $BUECHER_N Bücher, $CODES_N Einträge (Codes), $KONTEN_N Einträge (Konten), nichts verloren"
+if ((SNAPSHOTS > 0)); then
+  zusatz_ruecksprung_pruefen "$VORHER" "$STUFE"
+  if ((ZUSATZ_FEHLEND > 0)); then
+    FEHLEND=$((FEHLEND + ZUSATZ_FEHLEND))
+    ERGEBNIS="ruecksprung"
+    log "RÜCKSPRUNG ERKANNT: $ZUSATZ_FEHLEND Append-Only-Zusatzbücher fehlen, sind kürzer oder weichen im gesicherten Präfix ab. Es wird NICHT gesichert."
+    exit "$CODE_RUECKSPRUNG"
+  fi
+fi
+log "Siegel gültig: $BUECHER_N Bücher (+ $ZUSATZ_N Zusatzbücher), $CODES_N Einträge (Codes), $KONTEN_N Einträge (Konten), nichts verloren"
 
 # --- 5. restic backup -----------------------------------------------------
 SCHRITT="restic-backup"
@@ -319,7 +369,7 @@ SNAPSHOTS="$(snapshots_zaehlen --host "$RESTIC_HOST")" || exit "$CODE_RESTIC"
 [[ "$SNAPSHOTS" -ge 1 ]] || { log "Snapshot-Liste leer"; exit 1; }
 SCHRITT="rueckholung"
 restic_wb restore "$SNAPSHOT_ID" --target "$NACHHER" >/dev/null
-for b in "${BUECHER[@]}"; do
+for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}"; do
   [[ -f "$STUFE/$b" ]] || continue
   ZURUECK="$(find "$NACHHER" -type f -name "$b" | head -n1)"
   if [[ -z "$ZURUECK" ]] || ! cmp -s -- "$STUFE/$b" "$ZURUECK"; then
@@ -342,7 +392,7 @@ LETZTE="$STATUS_VERZEICHNIS/widerrufbuch-letzte"
 # bleibt liegen (eine ältere gültige Kopie ist nie ein falscher Befund, nur ein schwächerer).
 # W42: ohne -p (SC2174: -m gälte nur für die tiefste Ebene); STATUS_VERZEICHNIS legt konfig_pruefen an.
 [[ -d "$LETZTE" ]] || mkdir -m 700 -- "$LETZTE"
-for b in "${BUECHER[@]}"; do
+for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}"; do
   if [[ -f "$STUFE/$b" ]]; then
     install -m 600 -- "$STUFE/$b" "$LETZTE/.$b.neu"
     mv -f -T -- "$LETZTE/.$b.neu" "$LETZTE/$b"

@@ -353,17 +353,6 @@ function erzeugeSynthetischeKunden(anzahl) {
   return kunden;
 }
 
-/** Brücken-Adapter für den dokumentierten WR-03→WR-05-Vertragsunterschied (`menge: "1×"` vs. numerisch). */
-function fuerDokumentExport(rechnung) {
-  return {
-    ...rechnung,
-    positionen: rechnung.positionen.map((p) => ({
-      ...p,
-      menge: String(p.mengeZahl ?? 1),
-    })),
-  };
-}
-
 describe("WR-10 (W-R23) — Ende-zu-Ende-Integration & Skalierung (50/100/250)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -769,7 +758,7 @@ describe("WR-10 (W-R23) — Ende-zu-Ende-Integration & Skalierung (50/100/250)",
     expect(re.rechnung.positionen.some((p) => p.einmalig === true && p.betragCent === 149900)).toBe(true);
     expect(re.rechnung.positionen.some((p) => p.betragCent === 0)).toBe(true);
 
-    const xml = xrechnungXmlErzeugen(fuerDokumentExport(re.rechnung), { zeit: FESTER_ZEITPUNKT });
+    const xml = xrechnungXmlErzeugen(re.rechnung, { zeit: FESTER_ZEITPUNKT });
     expect(xml.profil).toBe("XRechnung-3.0-UBL");
     expect(String(xml.xml)).toContain("1499.00");
     expect(String(xml.xml)).toContain("<cbc:LineExtensionAmount currencyID=\"EUR\">0.00</cbc:LineExtensionAmount>");
