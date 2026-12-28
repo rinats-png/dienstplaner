@@ -14,7 +14,8 @@
      kein Feld über diese Liste hinaus.
    - Betriebsrat und Betreiber lösen nie aus (ARCHITEKTUR-ABGLEICH 2.4).
    - Schichtverantwortung (Rolle `subplaner`): Default nein, Entscheidung B-5
-     des Betreibers offen. Beschäftigte: nur F9 (Hilfe ohne Betriebsdaten).
+     des Betreibers offen. Beschäftigte und reine Kundenkonten (`kunde`): keine
+     KI-Funktionen (BE-10A); F9 ist auf Leitung und Planung beschränkt.
    - Freitext geht standardmäßig nicht hinein. Nur wo die Funktion ohne die
      Eingabe der Nutzerin nicht arbeiten kann (F5, F6, F7A, F9, F16), darf
      Fremdtext gekapselt mit; er durchläuft dieselbe Leck-Prüfung.
@@ -74,7 +75,7 @@ export const FUNKTIONEN = deepFreeze({
     rollen: ["leitung"], personenbezug: false, fremdtext: false,
     felder: [...DIENSTART, "zyklus.tag", "kennzahl.wert", "einheit.vorhanden"] },
   F9: { name: "Hilfe-Assistent", klasse: "B", zweck: "Antwort nur aus dem Handbuch; keine Betriebsdaten",
-    rollen: ["leitung", "planer", "mitarbeiter"], personenbezug: false, fremdtext: true, felder: [] },
+    rollen: ["leitung", "planer"], personenbezug: false, fremdtext: true, felder: [] },
   F10: { name: "Personalansatz-Analyse", klasse: "C", zweck: "Bedarf und Besetzung je Einheit, ohne Personen",
     rollen: PLANUNG, personenbezug: false, fremdtext: false,
     felder: ["kennzahl.wert", ...BESETZUNG, "einheit.vorhanden", "einheit.pool"] },

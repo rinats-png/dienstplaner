@@ -51,6 +51,9 @@ export async function hilfeBeantworten({ rolle, frage, modus, gateway, sitzung }
 
   const eintrag = funktionEintrag("F9");
   const darfFrage = !!eintrag && rolleDarf(eintrag, rolle);
+  /* BE-10A: Beschäftigte und reine Kundenkonten erhalten die normale deterministische Hilfe-Suche ohne KI. */
+  if (!darfFrage && (rolle === "mitarbeiter" || rolle === "kunde"))
+    return { ok: true, art: HILFE_ART, treffer: passagen.length, passagen, keinTreffer: false, modell: { status: "aus" } };
   const gesundheit = gefunden.some((t) => t.modell === false) || frageGesundheit(bereinigt);
   if (!gateway || typeof gateway.ausfuehren !== "function" || !darfFrage || gesundheit)
     return { ok: true, art: HILFE_ART, treffer: passagen.length, passagen, keinTreffer: false, modell: { status: "nicht_verfuegbar", text: HILFE_TEXT_NICHT_VERFUEGBAR } };

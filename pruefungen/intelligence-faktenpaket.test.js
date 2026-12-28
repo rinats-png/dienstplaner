@@ -141,10 +141,10 @@ describe("Rollen: Auslösen nur laut Positivliste", () => {
         expect(await code(bilden({ sitzung: s, funktion: f, eingabe: FUNKTIONEN[f].felder.length ? { zeitraum: ZR } : {} })), `${s.rolle} ${f}`)
           .toBe("KI_ROLLE");
   });
-  it("Beschäftigte: nur F9 und ohne Betriebsdaten; alles andere KI_ROLLE", async () => {
-    for (const f of FUNKTIONEN_IDS.filter((x) => x !== "F9"))
+  it("Beschäftigte lösen keine KI-Funktion aus (BE-10A): alle inkl. F9 liefern KI_ROLLE; F9 für Planung trägt keine Betriebsdaten", async () => {
+    for (const f of FUNKTIONEN_IDS)
       expect(await code(bilden({ sitzung: S.mitarbeiter, funktion: f })), f).toBe("KI_ROLLE");
-    const { paket } = await bilden({ sitzung: S.mitarbeiter, funktion: "F9", eingabe: { fremdtext: ["Wie tausche ich einen Dienst?"] },
+    const { paket } = await bilden({ sitzung: S.planer, funktion: "F9", eingabe: { fremdtext: ["Wie tausche ich einen Dienst?"] },
       faktenquelle: vollQuelle });
     expect(paket.fakten).toEqual([]);
     expect(paket.zeitraum).toBeNull();
@@ -157,7 +157,7 @@ describe("Rollen: Auslösen nur laut Positivliste", () => {
 
 describe("Quelle ist die Rollensicht (sicht.mjs), nie der Rohbestand", () => {
   it("die Faktenquelle bekommt genau die Sicht der Rolle — eingefroren", async () => {
-    for (const [r, f] of [["leitung", "F3"], ["planer", "F3"], ["mitarbeiter", "F9"]]) {
+    for (const [r, f] of [["leitung", "F3"], ["planer", "F3"], ["planer", "F9"]]) {
       let gesehen = null;
       await bilden({ sitzung: S[r], funktion: f, eingabe: f === "F9" ? {} : { zeitraum: ZR }, faktenquelle: ({ sicht }) => { gesehen = sicht; return []; } });
       expect(gesehen, r).toEqual(bestandFuerRolle(bestand(), S[r]).mandanten[0]);
