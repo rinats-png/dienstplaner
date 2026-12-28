@@ -1,6 +1,8 @@
 # Abgleich externes Legal-Dossier ↔ Repository
 
 **ENTWURF — interne Prüfunterlage, keine Rechtsberatung, keine Rechtsfreigabe.**
+> **Aktualisierung 2026-12-28:** Die Tabelle unten ist eine historische Momentaufnahme (`087fbe9`, 2026-11-07). Für den **aktiven Stand** gilt: (1) Produktiv-KI-Zielanbieter ist **Google Ireland Limited / Google LLC — Gemini Developer API (`gemini_generate`, Paid Services)** (Anthropic/Claude abgelöst; Entwicklungswerkzeuge bleiben strikt getrennt, T-24); (2) Betreiberentscheidung 28.12.2026: **55 Tage Missbrauchsüberwachung** (kein ZDR, keine pauschale 7-Tage-Löschzusage, optionale AI-Studio-Logs AUS / 7 Tage, kein Training, global inkl. USA ohne EU-Residenz-Garantie; `CENTRIC_KI_AVV_DATUM` nicht befüllt); (3) **EU-KI-VO (VO (EU) 2024/1689 i. d. F. VO (EU) 2026/1744):** Art. 4/5 ab 02.02.2025, GPAI ab 02.08.2025, Art. 50 ab 02.08.2026, Anhang III ab **02.12.2027**, Anhang I ab **02.08.2028**; (4) **Keine freiwilligen externen Pflichtprüfungen** (dauerhaftes Externbudget **0,00 €**) — Verweise unten auf „externe Rechtsprüfung (Klasse B)“ sind durch interne Betreiberprüfung in eigener Verantwortung ersetzt (materielle gesetzliche Pflichten bleiben unberührt).
+
 Prüfstand: Branch `legal/compliance-v1`, Basis `integration/release-v4` @ `087fbe9`, Prüfdatum 2026-11-07.
 Methode: nur lesend; Code und Texte am Stand oben gelesen, keine Laufzeit-, Produktions- oder VPS-Prüfung, keine Secrets gelesen. Zeilenangaben beziehen sich auf diesen Stand.
 Eingabe: externes Gesamtdossier (Befunde L-01…L-26, Kataster R-01…R-30, AZ/FACH, O-01…O-18).
@@ -69,6 +71,6 @@ Status: **BESTÄTIGT** (Befund trifft am aktuellen Stand zu) · **TEILWEISE** (t
 
 **Nur Betreiberangaben:** O-01…O-04 (Identität, Steuer), O-06 (IONOS), O-07 (ENV-Status, Caddy-Live-Konfig, `CENTRIC_DATENSCHUTZLAUF`), O-09 (Backup-Ziel/Retention), O-10 (SLA), O-11 (Preise), O-12/O-16 (Dienstleister/AVV).
 
-**Externe Rechtsprüfung sinnvoll (Klasse B, nicht pauschal gesetzlich verpflichtend):** Haftung und Zustimmungsfiktion (L-12/L-13), Auditklausel (L-07), Data-Act-Einordnung inkl. Art. 31 (L-11), § 18 MStV (L-22), Kundenmuster-Rechtsgrundlagen (L-25), KI-Hochrisiko-Einordnung F13/F18 vor Aktivierung (L-19), BewachV-Fristtypen je Unterlage (L-10).
+**Interne Prüfung in eigener Verantwortung (aktualisiert 2026-12-28; 0,00 € Budget für freiwillige externe Prüfungen):** Haftung und Zustimmungsfiktion (L-12/L-13), Auditklausel (L-07), Data-Act-Einordnung inkl. Art. 31 (L-11), § 18 MStV (L-22), Kundenmuster-Rechtsgrundlagen (L-25), KI-Einordnung F13/F18 vor Aktivierung (L-19, `rechtliches/ki-verordnung-intelligence.md`), BewachV-Fristtypen je Unterlage (L-10). Keine freiwillige externe Kanzlei- oder Auditorenbeauftragung ist ein Release-Blocker.
 
 Bestehende Gates (`docs/PRE-PRODUCTION-GATE.md`, `docs/FREIGABEPAKET-BETREIBER.md`) sind durch diesen Abgleich **nicht** erledigt.

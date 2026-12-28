@@ -2,7 +2,7 @@
 
 **ENTWURF.** Abgleich, ob die Angabe im Repository steht (Stand `087fbe9`, 2026-11-07). Nichts wurde ergänzt oder erfunden. „im Repo“ heißt: dokumentiert, nicht belegt. Keine Werte oder Geheimnisse in dieses Repository eintragen — es enthält Rechtstexte, die veröffentlicht werden.
 
-> **Archivhinweis:** Diese Tabelle dokumentiert den historischen Ausgangsstand `087fbe9` (2026-11-07). Der aktuelle Live-Schalterstand (O-07) wurde am 24.12.2026 rein lesend geprüft und separat im vertraulichen Betriebsregister abgelegt; O-17/O-18 beziehen sich auf den damaligen Erststand.
+> **Archivhinweis:** Diese Tabelle dokumentiert den historischen Ausgangsstand `087fbe9` (2026-11-07). Der aktuelle Live-Schalterstand (O-07) wurde am 24.12.2026 rein lesend geprüft und separat im vertraulichen Betriebsregister abgelegt; O-17/O-18 beziehen sich auf den damaligen Erststand. **Aktualisierung O-12 (2026-12-28):** Zielanbieter für CENTRIC Intelligence ist **Google Ireland Limited / Google LLC — Gemini Developer API (`gemini_generate`, Paid Services, `nicht live`)**; 55-Tage-Missbrauchsüberwachung durch Betreiberentscheidung 28.12.2026 akzeptiert (kein ZDR, optionale AI-Studio-Logs AUS / 7 Tage, kein Training); weiterhin **offen:** echtes `CENTRIC_KI_AVV_DATUM`, TIA-Abzeichnung, Subprozessor-Check (`business.safety.google/subprocessors/`), AI-Studio-Logging-Nachweis, W-KI-01A, BE-10A. Budget für freiwillige externe Prüfungen: dauerhaft **0,00 €**.
 
 | ID | Angabe | Im Repo vorhanden? | Fundstelle | Fehlt noch |
 |---|---|---|---|---|
