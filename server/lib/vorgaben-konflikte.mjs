@@ -169,12 +169,18 @@ export function vorgabenKonflikte(m) {
     })
     .filter(Boolean);
 
+  const vorgabeId = (v) => (v?.id !== undefined && v?.id !== null ? String(v.id) : "");
+  const vorgabeName = (v) => {
+    if (typeof v?.name === "string" && v.name.trim()) return v.name.trim();
+    if (v?.id !== undefined && v?.id !== null && String(v.id).trim()) return String(v.id).trim();
+    return "Regel";
+  };
   const aus = [];
   const melde = (liste, ursache) => {
     if (aus.length >= KONFLIKTE_MAX || !gleichzeitig(liste)) return;
     const n = nachgebend(liste);
-    aus.push({ ids: liste.map((v) => String(v.id)), namen: liste.map((v) => String(v.name)), ursache, nachgeben: n ? String(n.id) : null,
-      weg: n ? `Nachgeben müsste „${n.name}“ (nach Grundlage, Stärke und Priorität): deaktivieren oder die Grenze ändern.`
+    aus.push({ ids: liste.map(vorgabeId), namen: liste.map(vorgabeName), ursache, nachgeben: n && n.id !== undefined && n.id !== null ? String(n.id) : null,
+      weg: n ? `Nachgeben müsste „${vorgabeName(n)}“ (nach Grundlage, Stärke und Priorität): deaktivieren oder die Grenze ändern.`
         : "Beide Seiten sind gleichrangig. Die Leitung entscheidet, welche Vorgabe geändert oder deaktiviert wird." });
   };
 

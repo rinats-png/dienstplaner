@@ -71,6 +71,22 @@ const MERKMAL = /krank|erkrank|gesundheit|diagnos|schwanger|mutterschutz|jugends
 
 const ALIAS_KANDIDAT = /\b[A-Z]_[A-Za-z0-9]{3,}\b/g;
 const DATUM = /\b\d{4}-\d{2}-\d{2}\b/g;
+const DATUM_DE = /(?<!\d|\d\.)(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])\.(\d{4})(?!\d|\.\d)/g;
+const PAKET_SCHLUESSEL_RE = /^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+$/i;
+const BLOCKIERTE_DOMAIN_ENDS = new Set(["com", "de", "net", "org", "eu", "io", "info", "biz", "ch", "at", "uk", "us",
+  "app", "dev", "example", "local", "internal", "onion", "xyz", "ru", "cn", "tk", "cc", "me", "ai", "co"]);
+const normDatumDe = (tag, monat, jahr) => {
+  const iso = `${jahr}-${monat.padStart(2, "0")}-${tag.padStart(2, "0")}`;
+  const t = Date.parse(`${iso}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === iso ? iso : null;
+};
+const paketSchluesselDazu = (menge, wert) => {
+  if (typeof wert !== "string" || !PAKET_SCHLUESSEL_RE.test(wert)) return;
+  const k = wert.toLowerCase();
+  const labels = k.split(".");
+  if (BLOCKIERTE_DOMAIN_ENDS.has(labels[labels.length - 1])) return;
+  menge.add(k);
+};
 const ZEIT = /\b\d{1,2}:\d{2}\b/g;
 const ZAHL = /\d+(?:[.,]\d+)?/g;
 const ZAHL_MIT_VORZEICHEN = /(?<![\p{L}\d.,])([-−–+]?)(\d+(?:[.,]\d+)?)(?:\s*(%|‰|\p{L}+))?/gu;
@@ -129,10 +145,17 @@ function istZahlwort(wort) {
   return geh(0, false);
 }
 const ACHTEN_ORDINAL_DAVOR = /(?<![\p{L}])(?:am|im|zum|dem|den|des|der)\s+$/iu;
-const zahlwoerterIn = (text) => {
+const EINMAL_WORT = /^einmal(?:ig(?:e|er|en|em|es)?)?$/iu;
+const EINMAL_FREQUENZ = /^\s+(?:pro|je|t[äa]glich|w[öo]chentlich|monatlich|j[äa]hrlich|am\s+tag|im\s+(?:monat|jahr|quartal)|in\s+der\s+woche)(?![\p{L}])/iu;
+const F9_EINMAL_BELEGT = /(?<![\p{L}])einmal(?:ig\p{L}*)?(?![\p{L}])/iu;
+const zahlwoerterIn = (text, erlaubt = null) => {
   for (const m of text.matchAll(/\p{L}+/gu)) {
     const w = m[0];
     if (w.toLowerCase() === "achten" && !ACHTEN_ORDINAL_DAVOR.test(text.slice(0, m.index))) continue;
+    if (erlaubt && erlaubt.f9EinmalErlaubt === true && EINMAL_WORT.test(w)) {
+      const nach = text.slice(m.index + w.length);
+      if (w.toLowerCase() !== "einmal" || !EINMAL_FREQUENZ.test(nach)) continue;
+    }
     if (istZahlwort(w)) return true;
   }
   return false;
@@ -167,8 +190,10 @@ export function erlaubtAusPaket(paket) {
   const ohneEinheit = new Set();      // Beträge von Fakten ohne Einheit oder mit „anzahl“
   const einheiten = { min: new Set(), h: new Set(), tage: new Set(), personen: new Set(), prozent: new Set(), anzahl: new Set() };
   const f5Platzhalter = new Set();
+  const paketSchluessel = new Set();
   let f5Freitext = false;
   let f5Englisch = false;
+  let f9EinmalErlaubt = false;
   const sammleZahlen = (text) => { for (const m of String(text).matchAll(ZAHL)) { const z = normZahl(m[0]); if (z !== null) zahlen.add(z); } };
   const datum = (d) => { if (typeof d === "string") daten.add(d); };
   const alle = (w) => {
@@ -181,6 +206,8 @@ export function erlaubtAusPaket(paket) {
     for (const k of ["alias", "bezugAlias", "ref"]) alle(paket.bezug[k]);
   }
   for (const f of (paket && paket.fakten) || []) {
+    paketSchluesselDazu(paketSchluessel, f.feld);
+    paketSchluesselDazu(paketSchluessel, f.ref);
     if (f.art === "zahl" && typeof f.wert === "number") {
       const z = normZahl(Math.abs(f.wert));
       if (z !== null) {
@@ -263,6 +290,7 @@ export function erlaubtAusPaket(paket) {
       if (!t) continue;
       let rest = t.normalize("NFKC");
       if (istF9 && !rest.trimStart().startsWith("Hilfetext ")) continue;
+      if (istF9 && F9_EINMAL_BELEGT.test(rest)) f9EinmalErlaubt = true;
       for (const m of rest.matchAll(DATUM)) daten.add(m[0]);
       rest = rest.replace(DATUM, " ");
       for (const m of rest.matchAll(ZEIT)) zeiten.add(normZeit(m[0]));
@@ -286,7 +314,7 @@ export function erlaubtAusPaket(paket) {
       }
     }
   }
-  return { zahlen, zahlenExakt, zeiten, daten, alias, kennungen, einheiten, feldZahlen, ohneEinheit, vorzeichen, f5Freitext, f5Englisch, f5Platzhalter };
+  return { zahlen, zahlenExakt, zeiten, daten, alias, kennungen, einheiten, feldZahlen, ohneEinheit, vorzeichen, f5Freitext, f5Englisch, f5Platzhalter, paketSchluessel, f9EinmalErlaubt };
 }
 
 /**
@@ -475,7 +503,7 @@ function textPruefen(text, erlaubt, codes) {
     || FREMDE_SCHRIFT.test(d)) codes.add("P-05");
   for (const m of d.matchAll(DOMAINARTIG)) {
     const t = m[0].toLowerCase();
-    if (FELDNAMEN_KLEIN.has(t)) continue;
+    if (FELDNAMEN_KLEIN.has(t) || (erlaubt.paketSchluessel && erlaubt.paketSchluessel.has(t))) continue;
     const labels = t.split(".");
     if (/^[a-z]{2,}$/.test(labels[labels.length - 1]) && labels.some((l) => /[a-z]/.test(l))) codes.add("P-05");
   }
@@ -494,6 +522,11 @@ function textPruefen(text, erlaubt, codes) {
   rest = rest.replace(ALIAS_KANDIDAT, " ");
   for (const m of rest.matchAll(DATUM)) if (!erlaubt.daten.has(m[0])) codes.add("P-02");
   rest = rest.replace(DATUM, " ");
+  for (const m of rest.matchAll(DATUM_DE)) {
+    const iso = normDatumDe(m[1], m[2], m[3]);
+    if (!iso || !erlaubt.daten.has(iso)) codes.add("P-02");
+  }
+  rest = rest.replace(DATUM_DE, " ");
   for (const m of rest.matchAll(ZEIT)) if (!erlaubt.zeiten.has(normZeit(m[0]))) codes.add("P-02");
   rest = rest.replace(ZEIT, " ");
   zahlenPruefen(rest, erlaubt, codes);
@@ -505,7 +538,7 @@ function textPruefen(text, erlaubt, codes) {
      englische Wörter (`ENGLISCH`) und einzelne Buchstaben (`ROEMISCH_EINZELN`) erlaubt; deutsche
      F5-Vorlagen-/Stichwort-Politur, pl/tr und alle übrigen P-02- und Schutzprüfungen gelten weiter. */
   const fremdZahlwort = !erlaubt.f5Englisch && (ENGLISCH.test(rest) || ROEMISCH_EINZELN.test(rest));
-  if (zahlwoerterIn(rest) || MENGENWORT.test(rest) || fremdZahlwort || ROEMISCH.test(rest) || BRUCH.test(rest)
+  if (zahlwoerterIn(rest, erlaubt) || MENGENWORT.test(rest) || fremdZahlwort || ROEMISCH.test(rest) || BRUCH.test(rest)
     || TAUSENDER.test(rest) || ZIFFER_BUCHSTABE.test(rest) || MENGEN_ZUSAMMENSETZUNG.test(rest) || EIN_EINHEIT.test(rest) || ABKUERZUNG_MENGE.test(rest) || ORDINAL_ZIFFER.test(rest) || MAL_AN_ZIFFER.test(rest)) codes.add("P-02");
   /* Ziffer direkt hinter einem Buchstaben (m2, H2O, V2): nur als Teil einer Kennung des Pakets zulässig. */
   let ohneKennungen = rest;

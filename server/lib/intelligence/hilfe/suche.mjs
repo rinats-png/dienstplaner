@@ -23,6 +23,7 @@ export const FRAGE_MIN = 3;
 export const FRAGE_MAX = 300;
 /** So viele Texte höchstens als Treffer, und ab welchem Wert überhaupt. */
 export const TREFFER_MAX = 3;
+const MINDEST_ANTEIL = 0.35;
 const K1 = 1.2;
 const B = 0.75;
 const GEWICHT_TITEL = 3;
@@ -142,7 +143,8 @@ export function suchen(frage, korpus, max = TREFFER_MAX) {
     if (punkte > 0) ergebnis.push({ id: d.id, punkte: Math.round(punkte * 1e6) / 1e6 });
   }
   ergebnis.sort((a, b) => b.punkte - a.punkte || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return ergebnis.slice(0, max);
+  const grenze = ergebnis.length ? ergebnis[0].punkte * MINDEST_ANTEIL : 0;
+  return ergebnis.filter((e) => e.punkte >= grenze).slice(0, max);
 }
 
 /* --- Gesundheitsangaben in der Frage ------------------------------------- */

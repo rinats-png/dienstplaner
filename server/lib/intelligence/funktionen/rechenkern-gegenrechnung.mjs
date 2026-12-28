@@ -241,8 +241,17 @@ export function rechenkernGegenrechnungErzeugen(o) {
 
       if (STRENGE_AUSGABE_ZAHLEN.has(funktion)) {
         const erlaubteWerte = new Set(alleKennzahlen.values());
-        /* P2-7: Nur für F6 werden exakte zeitraum.von, zeitraum.bis und heute vor dem Zahlenscan maskiert. */
-        const erlaubteDaten = funktion === "F6" ? [zeitraum.von, zeitraum.bis, tag] : [];
+        /* Exakte Paket-/Zeitraumgrenzen, Tagesdatum und im Paket geführte ISO-Daten vor dem Zahlenscan maskieren. */
+        const erlaubteDaten = [];
+        const datumDazu = (d) => { if (istDatum(d) && !erlaubteDaten.includes(d)) erlaubteDaten.push(d); };
+        datumDazu(zeitraum.von);
+        datumDazu(zeitraum.bis);
+        datumDazu(tag);
+        for (const f of paket.fakten) {
+          if (f.art === "datum") datumDazu(f.wert);
+          datumDazu(f.datum);
+          datumDazu(f.bis);
+        }
         if (!ausgabeZahlenInMenge(ausgabe, erlaubteWerte, { jeRef: alleKennzahlen, erlaubteDaten })) return { ok: false };
       }
       return { ok: true };

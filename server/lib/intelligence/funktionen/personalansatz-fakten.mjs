@@ -104,7 +104,12 @@ function zahlenAusTextPruefen(text, erlaubteWerte, erlaubteDaten = [], mindesten
   if (FORMATZEICHEN.test(s) || STEUER_OHNE_WS.test(s) || NICHT_ASCII_ZIFFER.test(s)) return false;
   let bereinigt = s;
   for (const d of erlaubteDaten) {
-    if (istIsoDatum(d)) bereinigt = bereinigt.replace(new RegExp(`(?<![\\d-])${reEscape(d)}(?![\\d-])`, "g"), " ");
+    if (!istIsoDatum(d)) continue;
+    bereinigt = bereinigt.replace(new RegExp(`(?<![\\d-])${reEscape(d)}(?![\\d-])`, "g"), " ");
+    const [jj, mm, tt] = d.split("-");
+    const tMuster = tt.startsWith("0") ? `0?${tt.slice(1)}` : tt;
+    const mMuster = mm.startsWith("0") ? `0?${mm.slice(1)}` : mm;
+    bereinigt = bereinigt.replace(new RegExp(`(?<![\\d-]|\\d\\.)${tMuster}\\.${mMuster}\\.${jj}(?!\\d|\\.\\d)`, "g"), " ");
   }
   bereinigt = bereinigt.replace(FUNKTIONS_ID_MUSTER, " ");
   if (ZAHL_NOTATION.test(bereinigt) || TAUSENDER_TRENNER.test(bereinigt)) return false;

@@ -315,6 +315,12 @@ const DRITTE = /(?:^|[^\p{L}])(?:Herrn?|Frau|Hr\.|Fr\.|Dr\.|Prof\.|Bewohner(?:in
 const AT_ERSATZ = /[([{]\s*(at|ät)\s*[)\]}]/i;
 const SCHEMA_ADRESSE = /\b(https?|webcal|mailto|tel|ftp):|www\./i;
 const DATUM_ODER_ZEIT = /(?<!\d)[12]\d{3}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:T[0-2]\d:[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?(?:Z|[+-][0-2]\d:?[0-5]\d)?)?(?!\d)|(?<![:\d])\d{1,3}:[0-5]\d(?::[0-5]\d)?(?![:\d])/g;
+const DATUM_DE_KALENDER = /(?<!\d|\d\.|\d[-/])(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])\.([12]\d{3})(?!\d|\.\d|[-/]\d)/g;
+const istGueltigesKalenderdatum = (t, m, j) => {
+  const iso = `${j}-${m.padStart(2, "0")}-${t.padStart(2, "0")}`;
+  const ts = Date.parse(`${iso}T00:00:00Z`);
+  return !Number.isNaN(ts) && new Date(ts).toISOString().slice(0, 10) === iso;
+};
 const TELEFON = /(?:\+|\b00)?\d(?:[\s/().:-]?\d){6,}/;
 /* Auch mit Dezimalkomma („53,07516 / 8,80777“, Review F7) — disjunkte Trenner-Alternativen ohne ReDoS. */
 const GEO_PAAR = /-?\d{1,3}[.,]\d{3,}(?:\s*[,;/]\s*|\s+)-?\d{1,3}[.,]\d{3,}/;
@@ -404,7 +410,8 @@ function textBefunde(s, sp, befunde, pfad) {
 
   /* Kontakt, Zugang, Geo, IBAN — auf dem von Formatzeichen (\p{Cf}, z. B. U+00AD) bereinigten Rohtext. */
   if (hatEmail(roh) || AT_ERSATZ.test(roh) || SCHEMA_ADRESSE.test(roh) || hatStrassenadresse(roh)) add("KONTAKT");
-  const ohneDatum = roh.replace(DATUM_ODER_ZEIT, " ");
+  const ohneDatum = roh.replace(DATUM_ODER_ZEIT, " ")
+    .replace(DATUM_DE_KALENDER, (treffer, tt, mm, jj) => (istGueltigesKalenderdatum(tt, mm, jj) ? " " : treffer));
   if (TELEFON.test(ohneDatum)) add("KONTAKT");
   if (hatIban(ohneDatum)) add("IBAN");
   if (GEO_PAAR.test(roh) || GRAD.test(roh)) add("GEO");
