@@ -2071,7 +2071,7 @@ export function istTarget2Bankarbeitstag(datum) {
  */
 export function naechsterTarget2Bankarbeitstag(datum) {
   if (!datumGueltig(datum)) return null;
-  let aktuell = datum;
+  let aktuell = String(datum);
   for (let i = 0; i < 14; i++) {
     if (istTarget2Bankarbeitstag(aktuell)) return aktuell;
     aktuell = tageAddieren(aktuell, 1);
@@ -2087,10 +2087,10 @@ export function naechsterTarget2Bankarbeitstag(datum) {
  */
 export function target2BankarbeitstageAddieren(datum, anzahl) {
   if (!datumGueltig(datum) || !Number.isInteger(anzahl) || Math.abs(anzahl) > 1000) return null;
-  if (anzahl === 0) return datum;
+  if (anzahl === 0) return String(datum);
   const schritt = anzahl > 0 ? 1 : -1;
   let verbleibend = Math.abs(anzahl);
-  let aktuell = datum;
+  let aktuell = String(datum);
   for (let sicher = 0; sicher < 5000 && verbleibend > 0; sicher++) {
     aktuell = tageAddieren(aktuell, schritt);
     if (istTarget2Bankarbeitstag(aktuell)) verbleibend -= 1;
@@ -2755,7 +2755,7 @@ export function sepaPain008LaufValidieren(eingabe) {
   if (!SEPA_MODI.includes(modus)) {
     return fehler(SEPA_FEHLERCODES.MODUS_UNGUELTIG, "Unbekannter SEPA-Modus.");
   }
-  if (modus === "produktiv" && (LIVE_ZAHLUNG_FREIGEGEBEN !== true || SEPA_AUTO_EINZUG_ERLAUBT !== true || BUCHUNG_AKTIV !== true)) {
+  if (modus === "produktiv" && (Boolean(LIVE_ZAHLUNG_FREIGEGEBEN) !== true || Boolean(SEPA_AUTO_EINZUG_ERLAUBT) !== true || Boolean(BUCHUNG_AKTIV) !== true)) {
     return fehler(
       SEPA_FEHLERCODES.LIVE_GESPERRT,
       "Produktive SEPA-Laufvalidierung/Freigabe ist gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN = false, SEPA_AUTO_EINZUG_ERLAUBT = false, BUCHUNG_AKTIV = false).",
@@ -2908,7 +2908,7 @@ export function sepaSammelEinzugErstellen(eingabe) {
   if (!SEPA_MODI.includes(modus)) {
     return fehler(SEPA_FEHLERCODES.MODUS_UNGUELTIG, "Unbekannter SEPA-Modus.");
   }
-  if (modus === "produktiv" && (LIVE_ZAHLUNG_FREIGEGEBEN !== true || SEPA_AUTO_EINZUG_ERLAUBT !== true || BUCHUNG_AKTIV !== true)) {
+  if (modus === "produktiv" && (Boolean(LIVE_ZAHLUNG_FREIGEGEBEN) !== true || Boolean(SEPA_AUTO_EINZUG_ERLAUBT) !== true || Boolean(BUCHUNG_AKTIV) !== true)) {
     return fehler(
       SEPA_FEHLERCODES.LIVE_GESPERRT,
       "Produktive SEPA-Sammeleinzug-Erstellung ist gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN = false, SEPA_AUTO_EINZUG_ERLAUBT = false, BUCHUNG_AKTIV = false).",

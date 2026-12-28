@@ -481,7 +481,7 @@ export function erzeugePersistenteIdempotenzSpeicher(optionen = {}) {
   const jetztMsFn = typeof opt.jetztMs === "function" ? opt.jetztMs : () => Date.now(); // zeit-ok: Fallback-Uhr falls kein fester Prüfzeitstempel injiziert
   const hatAtomar = Boolean(store && typeof store.setJSONWennNeu === "function");
 
-  /** @type {Map<string, { signatur: string, ablaufMs: number }>} */
+  /** @type {Map<string, { signatur: string, status?: string, ablaufMs: number }>} */
   const memErgebnisse = new Map();
   /** @type {Map<string, string>} */
   const memLocks = new Map();
