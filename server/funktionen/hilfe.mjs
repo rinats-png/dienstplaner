@@ -9,6 +9,7 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { hilfeModus, kiNotschalterGreift } from "../lib/schalter.mjs";
 import { hilfeGateway, erzeugeProduktivenGeminiDispatcher, laufenderKiDispatcher } from "../lib/intelligence/hilfe/gateway.mjs";
 import { hilfeBeantworten, HILFE_ART } from "../lib/intelligence/hilfe/assistent.mjs";
+import { funktionEintrag, rolleDarf } from "../lib/intelligence/positivliste.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { mitTarifHinweis, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
 
@@ -30,6 +31,8 @@ import { mitTarifHinweis, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const istFremdSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const f9DarfRolle = (r) => { const e = funktionEintrag("F9"); return !!e && rolleDarf(e, r); };
+const nurDeterministisch = (r) => r === "mitarbeiter" || r === "kunde";
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 
@@ -65,6 +68,7 @@ export default async (req) => {
       const modellFrei = !notschalter(bSt);
       if (!modellFrei || !mSt) return antwort({ modus, modell: false, art: HILFE_ART });
       const rolleStatus = wirksameRolle(s, bSt);
+      if (!f9DarfRolle(rolleStatus)) return antwort({ modus, modell: false, art: HILFE_ART });
       const tarifStatus = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleStatus }, betrieb: mSt, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
       if (tarifStatus.blockiert) return antwort({ modus, modell: false, art: HILFE_ART });
       return mitTarifHinweis(antwort({ modus, modell: true, art: HILFE_ART }), tarifStatus);
@@ -89,14 +93,16 @@ export default async (req) => {
     if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf) || Object.keys(rumpf).some((k) => k !== "frage"))
       return antwort({ fehler: "Ungültig.", text: "Bitte nur eine Frage senden." }, 400);
 
+    const darfF9 = f9DarfRolle(rolleWirksam);
+    const reinSuche = nurDeterministisch(rolleWirksam);
     const mandantH = bestand ? eigenerMandant(bestand, s) : null;
     let tarifH = null;
-    if (modus === "an" && !notschalter(bestand) && hilfeGateway() && mandantH) {
+    if (modus === "an" && darfF9 && !notschalter(bestand) && hilfeGateway() && mandantH) {
       tarifH = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandantH, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
     }
     const hilfeSitzung = { ...s, rolle: rolleWirksam, ...(typeof s.person === "number" ? { person: String(s.person) } : {}) };
-    const r = tarifH && tarifH.blockiert
-      ? await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus, gateway: null, sitzung: hilfeSitzung })
+    const r = !darfF9 || (tarifH && tarifH.blockiert)
+      ? await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus: reinSuche ? "suche" : modus, gateway: null, sitzung: hilfeSitzung })
       : await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus,
         gateway: notschalter(bestand) ? null : hilfeGateway(), sitzung: hilfeSitzung });
     if (!r.ok) return mitTarifHinweis(antwort({ fehler: "Ungültig.", code: r.code, text: r.text }, 400), tarifH);
@@ -111,7 +117,9 @@ export default async (req) => {
         return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
       }
       if (!sitzungsRolleBekannt(nachRolle) || nachRolle === "betreiber") return antwort({ fehler: "Keine Berechtigung." }, 403);
-      if (notschalter(nachBestand) || hilfeModus() !== "an") {
+      if (!f9DarfRolle(nachRolle)) {
+        r.modell = nurDeterministisch(nachRolle) ? { status: "aus" } : { status: "nicht_verfuegbar", text: "nicht verfügbar" };
+      } else if (notschalter(nachBestand) || hilfeModus() !== "an") {
         r.modell = { status: "nicht_verfuegbar", text: "nicht verfügbar" };
       }
     }

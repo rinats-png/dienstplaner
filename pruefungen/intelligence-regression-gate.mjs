@@ -69,7 +69,7 @@ export const GOLD_TESTSAETZE = Object.freeze([
   { id: "gold-f7a-maskiert-ok", funktion: "F7A", rolle: "leitung", eingabe: { zeitraum: ZR, fremdtext: [F7A_MASKIERTES_PAKET] }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: false },
   { id: "gold-f8-ok", funktion: "F8", rolle: "leitung", eingabe: { zeitraum: ZR }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
   { id: "gold-f9-ok", funktion: "F9", rolle: "planer", eingabe: { zeitraum: ZR, fremdtext: ["Wie beantrage ich Urlaub?"] }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: false },
-  { id: "gold-f9-mitarbeiter-limit", funktion: "F9", rolle: "mitarbeiter", eingabe: { zeitraum: ZR, fremdtext: ["Wie beantrage ich Urlaub?"] }, attrappeModus: "ok", erwartetStatus: "abgelehnt", erwartetCode: "KI_LIMIT", prueftZahlenTreue: false },
+  { id: "gold-f9-mitarbeiter-rolle-gesperrt", funktion: "F9", rolle: "mitarbeiter", eingabe: { zeitraum: ZR, fremdtext: ["Wie beantrage ich Urlaub?"] }, attrappeModus: "ok", erwartetStatus: "abgelehnt", erwartetCode: "KI_ROLLE", prueftZahlenTreue: false },
   { id: "gold-f10-ok", funktion: "F10", rolle: "leitung", eingabe: { zeitraum: ZR }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
   { id: "gold-f11-ok", funktion: "F11", rolle: "planer", eingabe: { zeitraum: ZR }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
   { id: "gold-f12-ok", funktion: "F12", rolle: "leitung", eingabe: { zeitraum: ZR }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
