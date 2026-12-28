@@ -273,6 +273,33 @@ describe("Versand gegen Fake-Server", () => {
     expect(JSON.stringify(smtpStatus(SMTP_ENV))).not.toContain(PW);
     expect(JSON.stringify(smtpKonfig({ ...SMTP_ENV, CENTRIC_SMTP_HOST: "" }))).not.toContain(PW);
   });
+  it("deterministische RFC-5322-Message-ID aus opt.idempotenz (Wiederholung nach DATA 250)", async () => {
+    const ids = [];
+    srv = await fakeServer();
+    const sendenMitIdem = (idempotenz) => sendeSmtp("empfaenger@beispiel.test", "Hallo", "Text", { idempotenz }, { env: SMTP_ENV, frist: 2000, ...fabrik(srv.port) });
+    const r1 = await sendenMitIdem("nachricht-42-mail-1");
+    const m1 = /^Message-ID: (<[^>]+>)$/m.exec(srv.log.daten)?.[1];
+    const r2 = await sendenMitIdem("  nachricht-42-mail-1  ");
+    const m2 = /^Message-ID: (<[^>]+>)$/m.exec(srv.log.daten)?.[1];
+    const r3 = await sendenMitIdem("nachricht-42-mail-2");
+    const r4 = await sendenMitIdem("k1\r\nBcc: boese@beispiel.test");
+    const r5 = await sendenMitIdem("   ");
+    const r6 = await sendenMitIdem(undefined);
+    ids.push(r1.id, r2.id, r3.id, r4.id, r5.id, r6.id);
+    expect(r1.ok && r2.ok && r3.ok && r4.ok && r5.ok && r6.ok).toBe(true);
+    expect(r1.id).toMatch(/^<[0-9a-f]{64}@beispiel\.test>$/);
+    expect(r1.id).toBe(m1);
+    expect(r2.id).toBe(r1.id);
+    expect(r2.id).toBe(m2);
+    expect(r3.id).toMatch(/^<[0-9a-f]{64}@beispiel\.test>$/);
+    expect(r3.id).not.toBe(r1.id);
+    expect(r4.id).toMatch(/^<[0-9a-f]{64}@beispiel\.test>$/);
+    expect(srv.log.daten).not.toContain("boese@beispiel.test");
+    expect(r5.id).toMatch(/^<[0-9a-f-]{36}@beispiel\.test>$/);
+    expect(r6.id).toMatch(/^<[0-9a-f-]{36}@beispiel\.test>$/);
+    expect(r5.id).not.toBe(r6.id);
+    expect(ids.every((id) => !/[\r\n\s]/.test(id))).toBe(true);
+  });
 });
 
 describe("Nachbesserung nach Review", () => {
