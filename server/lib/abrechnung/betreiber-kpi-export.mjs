@@ -41,13 +41,27 @@ export const EXPORT_ARTEN = Object.freeze([
 export const EXPORT_FORMATE = Object.freeze(["csv", "datev_extf", "xlsx", "zip"]);
 export const DATEV_HINWEIS = "DATEV-kompatibles EXTF-CSV-Format (nicht DATEV-zertifiziert; vor Import durch Steuerberatung prüfen).";
 
-const FORMEL_PRAEFIX_RE = /^[=+\-@\t\r]/;
+const FORMEL_ROH_RE = /^[=+\-@\t\r\n]/;
+const FORMEL_GETRIMMT_RE = /^[=+\-@]/;
 const ZIP_NAME_ERLAUBT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
+const DATEV_AGGREGAT_ARTEN = new Set(["monatsauswertung", "jahresauswertung"]);
+const ZIP32_MAX_EINTRAEGE = 0xffff;
+const ZIP32_MAX_GROESSE = 0xffffffff;
 
 const tief = (wert) => {
   if (!wert || typeof wert !== "object") return wert;
   for (const v of Object.values(wert)) if (v && typeof v === "object") tief(v);
   return Object.freeze(wert);
+};
+
+const absBigInt = (wert) => {
+  const b = zuBigIntCent(wert);
+  return b < 0n ? -b : b;
+};
+
+const waehrungCode = (wert) => {
+  if (typeof wert !== "string" || !/^[A-Z]{3}$/i.test(wert.trim())) return null;
+  return wert.trim().toUpperCase();
 };
 
 const imZeitraum = (datum, von, bis) => typeof datum === "string" && datum >= von && datum <= bis;
@@ -63,7 +77,7 @@ function steuerzeichenEntfernen(text) {
 }
 
 const IBAN_FREITEXT_RE = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b/g;
-const EMAIL_FREITEXT_RE = /\b[^\s@;"]+@[^\s@;"]+\.[A-Za-z]{2,}\b/g;
+const EMAIL_FREITEXT_RE = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}/g;
 
 function exportTextBereinigen(wert) {
   const sauber = auditDetailsBereinigen(String(wert ?? ""));
@@ -82,12 +96,14 @@ function xmlEscapen(wert) {
 }
 
 /**
- * Neutralisiert CSV-/Tabellen-Formel-Injection (CWE-1236) für Textzellen.
+ * Neutralisiert CSV-/Tabellen-Formel-Injection (CWE-1236) für Textzellen
+ * (prüft Rohwert, BOM-frei und `trimStart()` VOR Zeilenumbruch-Normalisierung).
  */
 export function csvFormelNeutralisieren(wert) {
-  const text = String(wert ?? "").replace(/\r\n/g, " ").replace(/[\r\n]/g, " ");
-  if (FORMEL_PRAEFIX_RE.test(text)) return `'${text}`;
-  return text;
+  const roh = String(wert ?? "").replace(/^\uFEFF+/, "");
+  const gefaehrlich = FORMEL_ROH_RE.test(roh) || FORMEL_GETRIMMT_RE.test(roh.trimStart());
+  const text = roh.replace(/\r\n/g, " ").replace(/[\r\n]/g, " ");
+  return gefaehrlich ? `'${text}` : text;
 }
 
 function csvZelle(wert) {
@@ -144,6 +160,7 @@ export function betreiberKpisBerechnen(eingabe = {}) {
     zeitraumVon,
     zeitraumBis,
     stichtag = zeitraumBis,
+    waehrung = null,
     verzugAuswertenFn = null,
   } = eingabe;
 
@@ -151,6 +168,20 @@ export function betreiberKpisBerechnen(eingabe = {}) {
     throw new TypeError("zeitraumVon und zeitraumBis müssen gültige ISO-Daten sein.");
   }
   if (!istIsoDatum(stichtag)) throw new TypeError("stichtag muss JJJJ-MM-TT sein.");
+
+  const zielWaehrung = waehrung !== null && waehrung !== undefined ? waehrungCode(waehrung) : null;
+  if (waehrung !== null && waehrung !== undefined && !zielWaehrung) {
+    throw new TypeError("Ungültige Filterwährung.");
+  }
+  let erkannteWaehrung = zielWaehrung;
+  const waehrungPruefen = (w) => {
+    const code = waehrungCode(w === undefined || w === null ? "EUR" : w);
+    if (!code) throw new Error("WAEHRUNG_UNGUELTIG");
+    if (zielWaehrung) return code === zielWaehrung;
+    if (!erkannteWaehrung) erkannteWaehrung = code;
+    else if (erkannteWaehrung !== code) throw new Error("GEMISCHTE_WAEHRUNGEN");
+    return true;
+  };
 
   /* 1. Vertragsprognose (strikt getrennt vom fakturierten Umsatz / Cash) */
   let mrrBig = 0n;
@@ -165,7 +196,7 @@ export function betreiberKpisBerechnen(eingabe = {}) {
     if (aktiv) {
       aktiveVertraege += 1;
       if (v.istPilot !== true && Number.isSafeInteger(v.monatspreisNettoCent) && v.monatspreisNettoCent >= 0) {
-        mrrBig += BigInt(v.monatspreisNettoCent);
+        if (waehrungPruefen(v.waehrung)) mrrBig += BigInt(v.monatspreisNettoCent);
       }
     }
     if (imZeitraum(v.beginnAm, zeitraumVon, zeitraumBis)) neukunden += 1;
@@ -178,7 +209,10 @@ export function betreiberKpisBerechnen(eingabe = {}) {
   const arrBig = mrrBig * 12n;
 
   /* 2. Fakturierter Umsatz im Zeitraum (ohne Entwürfe/Testrechnungen, abzgl. Stornos/Gutschriften) */
-  const rechnungenById = new Map(rechnungen.map((r) => [r.id, r]));
+  const echteRechnungen = rechnungen.filter((r) => (
+    r && r.istEntwurf !== true && r.istTestrechnung !== true && waehrungPruefen(r.waehrung)
+  ));
+  const rechnungenById = new Map(echteRechnungen.map((r) => [r.id, r]));
   let fakturiertNettoBig = 0n;
   let fakturiertBruttoBig = 0n;
   const monatsMap = new Map(
@@ -188,8 +222,7 @@ export function betreiberKpisBerechnen(eingabe = {}) {
     ]),
   );
 
-  for (const r of rechnungen) {
-    if (!r || r.istEntwurf === true || r.istTestrechnung === true) continue;
+  for (const r of echteRechnungen) {
     if (!imZeitraum(r.ausgestelltAm, zeitraumVon, zeitraumBis)) continue;
     const netto = zuBigIntCent(r.nettoCent ?? r.bruttoCent);
     const brutto = zuBigIntCent(r.bruttoCent);
@@ -201,12 +234,14 @@ export function betreiberKpisBerechnen(eingabe = {}) {
       m.fakturiertBrutto += brutto;
     }
   }
-  for (const kb of korrekturBelege) {
-    if (!kb || !imZeitraum(kb.datum, zeitraumVon, zeitraumBis)) continue;
-    const orig = rechnungenById.get(kb.ursprungsRechnungId);
-    if (orig && (orig.istEntwurf === true || orig.istTestrechnung === true)) continue;
-    const kNetto = -zuBigIntCent(Math.abs(kb.betragNettoCent));
-    const kBrutto = -zuBigIntCent(Math.abs(kb.betragBruttoCent));
+  const echteKorrekturen = korrekturBelege.filter((kb) => {
+    if (!kb || !rechnungenById.has(kb.ursprungsRechnungId)) return false;
+    return waehrungPruefen(kb.waehrung ?? rechnungenById.get(kb.ursprungsRechnungId).waehrung);
+  });
+  for (const kb of echteKorrekturen) {
+    if (!imZeitraum(kb.datum, zeitraumVon, zeitraumBis)) continue;
+    const kNetto = -absBigInt(kb.betragNettoCent);
+    const kBrutto = -absBigInt(kb.betragBruttoCent);
     fakturiertNettoBig += kNetto;
     fakturiertBruttoBig += kBrutto;
     const m = monatsMap.get(kb.datum.slice(0, 7));
@@ -218,12 +253,14 @@ export function betreiberKpisBerechnen(eingabe = {}) {
   }
 
   /* 3. Tatsächlicher Zahlungseingang im Zeitraum (Cash Basis) */
+  const echteBuchungen = buchungen.filter((b) => {
+    if (!b || !rechnungenById.has(b.rechnungId)) return false;
+    return waehrungPruefen(b.waehrung ?? rechnungenById.get(b.rechnungId).waehrung);
+  });
   let eingegangenBig = 0n;
   let fehlgeschlageneAbbuchungen = 0;
-  for (const b of buchungen) {
-    if (!b || !imZeitraum(b.datum, zeitraumVon, zeitraumBis)) continue;
-    const orig = rechnungenById.get(b.rechnungId);
-    if (orig && (orig.istEntwurf === true || orig.istTestrechnung === true)) continue;
+  for (const b of echteBuchungen) {
+    if (!imZeitraum(b.datum, zeitraumVon, zeitraumBis)) continue;
     const betrag = zuBigIntCent(b.betragCent);
     const m = monatsMap.get(b.datum.slice(0, 7));
     if (b.art === "zahlung") {
@@ -240,12 +277,12 @@ export function betreiberKpisBerechnen(eingabe = {}) {
   }
 
   /* 4. Forderungen zum Stichtag */
-  const zustandBasis = zustand || {
-    rechnungen,
-    korrekturBelege,
-    buchungen,
-    mahnverlauf: [],
-    ereignisIds: [],
+  const zustandBasis = {
+    rechnungen: echteRechnungen,
+    korrekturBelege: echteKorrekturen,
+    buchungen: echteBuchungen,
+    mahnverlauf: zustand ? zustand.mahnverlauf : [],
+    ereignisIds: zustand ? zustand.ereignisIds : [],
     audit: [],
   };
   const op = offenePostenBerechnen(zustandBasis, { stichtag, verzugAuswertenFn });
@@ -261,6 +298,7 @@ export function betreiberKpisBerechnen(eingabe = {}) {
   }));
 
   return tief(auditDetailsBereinigen({
+    waehrung: erkannteWaehrung || "EUR",
     zeitraumVon,
     zeitraumBis,
     stichtag,
@@ -298,17 +336,41 @@ export function betreiberKpisBerechnen(eingabe = {}) {
   }));
 }
 
-function spaltenUndZeilen(art, zustand, { zeitraumVon, zeitraumBis, stichtag, verzugAuswertenFn }) {
+function spaltenUndZeilen(art, zustand, { zeitraumVon, zeitraumBis, stichtag, waehrung = null, verzugAuswertenFn }) {
+  const echteRechnungen = zustand.rechnungen.filter((r) => r && !r.istEntwurf && !r.istTestrechnung);
+  const rechnungenById = new Map(echteRechnungen.map((r) => [r.id, r]));
+
   if (art === "rechnungsjournal") {
     const spalten = ["Belegart", "Belegnummer", "Ursprungsnummer", "Mandant", "Datum", "Netto_Cent", "Brutto_Cent", "Waehrung", "Hinweis"];
     const zeilen = [];
-    for (const r of zustand.rechnungen) {
-      if (r.istEntwurf || r.istTestrechnung || !imZeitraum(r.ausgestelltAm, zeitraumVon, zeitraumBis)) continue;
-      zeilen.push(["Rechnung", r.rechnungsNummer, "", r.mandantId, r.ausgestelltAm, r.nettoCent, r.bruttoCent, r.waehrung, ""]);
+    for (const r of echteRechnungen) {
+      if (!imZeitraum(r.ausgestelltAm, zeitraumVon, zeitraumBis)) continue;
+      zeilen.push([
+        "Rechnung",
+        exportTextBereinigen(r.rechnungsNummer),
+        "",
+        exportTextBereinigen(r.mandantId),
+        r.ausgestelltAm,
+        r.nettoCent,
+        r.bruttoCent,
+        r.waehrung,
+        "",
+      ]);
     }
     for (const kb of zustand.korrekturBelege) {
+      if (!kb || !rechnungenById.has(kb.ursprungsRechnungId)) continue;
       if (!imZeitraum(kb.datum, zeitraumVon, zeitraumBis)) continue;
-      zeilen.push([kb.art, kb.korrekturNummer, kb.ursprungsNummer, kb.mandantId, kb.datum, kb.betragNettoCent, kb.betragBruttoCent, kb.waehrung, exportTextBereinigen(kb.grund)]);
+      zeilen.push([
+        kb.art,
+        exportTextBereinigen(kb.korrekturNummer),
+        exportTextBereinigen(kb.ursprungsNummer),
+        exportTextBereinigen(kb.mandantId),
+        kb.datum,
+        kb.betragNettoCent,
+        kb.betragBruttoCent,
+        kb.waehrung,
+        exportTextBereinigen(kb.grund),
+      ]);
     }
     return { spalten, zeilen };
   }
@@ -316,43 +378,63 @@ function spaltenUndZeilen(art, zustand, { zeitraumVon, zeitraumBis, stichtag, ve
   if (art === "zahlungsjournal") {
     const spalten = ["BuchungsId", "EreignisId", "Art", "Quelle", "Rechnungsnummer", "Mandant", "Datum", "Betrag_Cent", "Waehrung", "Referenz"];
     const zeilen = zustand.buchungen
-      .filter((b) => imZeitraum(b.datum, zeitraumVon, zeitraumBis))
-      .map((b) => [b.id, b.ereignisId, b.art, b.quelle, b.rechnungsNummer, b.mandantId, b.datum, b.betragCent, b.waehrung, exportTextBereinigen(b.referenz)]);
+      .filter((b) => b && rechnungenById.has(b.rechnungId) && imZeitraum(b.datum, zeitraumVon, zeitraumBis))
+      .map((b) => [
+        exportTextBereinigen(b.id),
+        exportTextBereinigen(b.ereignisId),
+        b.art,
+        b.quelle,
+        exportTextBereinigen(b.rechnungsNummer),
+        exportTextBereinigen(b.mandantId),
+        b.datum,
+        b.betragCent,
+        b.waehrung,
+        exportTextBereinigen(b.referenz),
+      ]);
     return { spalten, zeilen };
   }
 
   if (art === "offene_posten") {
     const op = offenePostenBerechnen(zustand, { stichtag, verzugAuswertenFn });
-    const spalten = ["Rechnungsnummer", "Mandant", "FaelligAm", "Status", "OffenerSaldo_Cent", "TageUeberfaellig", "MahnungGestoppt", "Mahngebuehr_Cent"];
-    const zeilen = op.posten.map((p) => [
-      p.rechnungsNummer,
-      p.mandantId,
-      p.faelligAm,
-      p.status,
-      p.offenerSaldoCent,
-      p.tageUeberfaellig,
-      p.mahnungGestoppt ? "ja" : "nein",
-      p.mahngebuehrCent,
-    ]);
+    const spalten = ["Rechnungsnummer", "Mandant", "FaelligAm", "Status", "OffenerSaldo_Cent", "Waehrung", "TageUeberfaellig", "MahnungGestoppt", "Mahngebuehr_Cent"];
+    const zeilen = op.posten
+      .filter((p) => rechnungenById.has(p.rechnungId))
+      .map((p) => {
+        const orig = rechnungenById.get(p.rechnungId);
+        return [
+          exportTextBereinigen(p.rechnungsNummer),
+          exportTextBereinigen(p.mandantId),
+          p.faelligAm,
+          p.status,
+          p.offenerSaldoCent,
+          orig.waehrung,
+          p.tageUeberfaellig,
+          p.mahnungGestoppt ? "ja" : "nein",
+          p.mahngebuehrCent,
+        ];
+      });
     return { spalten, zeilen };
   }
 
-  const kpis = betreiberKpisBerechnen({ zustand, zeitraumVon, zeitraumBis, stichtag, verzugAuswertenFn });
-  const spalten = ["Monat", "FakturiertNetto_Cent", "FakturiertBrutto_Cent", "KorrekturBrutto_Cent", "Eingegangen_Cent"];
+  const kpis = betreiberKpisBerechnen({ zustand, zeitraumVon, zeitraumBis, stichtag, waehrung, verzugAuswertenFn });
+  const spalten = ["Monat", "FakturiertNetto_Cent", "FakturiertBrutto_Cent", "KorrekturBrutto_Cent", "Eingegangen_Cent", "Waehrung"];
   const zeilen = kpis.umsatzEntwicklungMonate.map((m) => [
     m.monat,
     m.fakturiertNettoCent,
     m.fakturiertBruttoCent,
     m.korrekturBruttoCent,
     m.eingegangenCent,
+    kpis.waehrung,
   ]);
   if (art === "jahresauswertung") {
+    const korrekturSumme = kpis.umsatzEntwicklungMonate.reduce((s, m) => s + zuBigIntCent(m.korrekturBruttoCent), 0n);
     zeilen.push([
       "SUMME",
       kpis.fakturiertNettoCent,
       kpis.fakturiertBruttoCent,
-      kpis.umsatzEntwicklungMonate.reduce((s, m) => s + m.korrekturBruttoCent, 0),
+      ausBigIntCent(korrekturSumme),
       kpis.eingegangenCent,
+      kpis.waehrung,
     ]);
   }
   return { spalten, zeilen };
@@ -365,6 +447,16 @@ function csvBauen(spalten, zeilen) {
 }
 
 function datevExtfBauen(art, spalten, zeilen, { zeitraumVon, zeitraumBis, erstellungsDatum, betreiberMeta = {} }) {
+  if (DATEV_AGGREGAT_ARTEN.has(art)) {
+    throw new Error("DATEV_AGGREGAT_NICHT_ERLAUBT");
+  }
+  const idxWaehrung = spalten.indexOf("Waehrung");
+  if (idxWaehrung < 0) throw new Error("DATEV_WAEHRUNG_SPALTE_FEHLT");
+  for (const z of zeilen) {
+    const code = waehrungCode(z[idxWaehrung]);
+    if (code !== "EUR") throw new Error("DATEV_NUR_EUR_UNTERSTUETZT");
+  }
+
   const von = zeitraumVon.replace(/-/g, "");
   const bis = zeitraumBis.replace(/-/g, "");
   const erstellt = `${String(erstellungsDatum || zeitraumBis).replace(/-/g, "")}000000000`;
@@ -424,10 +516,11 @@ function datevExtfBauen(art, spalten, zeilen, { zeitraumVon, zeitraumBis, erstel
     const buchungstext = csvFormelNeutralisieren(
       idxMandant >= 0 ? `${z[0]} ${z[idxMandant]}` : `${art} ${belegfeld}`,
     ).slice(0, 60);
+    const wkz = waehrungCode(z[idxWaehrung]);
     return [
       centZuAbsKommaEuro(betragCent),
       `"${sollHaben}"`,
-      '"EUR"',
+      `"${wkz}"`,
       String(debitorKonto),
       String(erloesKonto),
       belegdatum,
@@ -479,6 +572,9 @@ function zipBauen(dateien, { erlaubeOoxml = false } = {}) {
   if (!Array.isArray(dateien) || dateien.length === 0) {
     throw new TypeError("ZIP benötigt mindestens eine Datei.");
   }
+  if (dateien.length > ZIP32_MAX_EINTRAEGE) {
+    throw new RangeError("ZIP32-Eintragslimit überschritten.");
+  }
   const ooxmlPfade = new Set([
     "[Content_Types].xml",
     "_rels/.rels",
@@ -511,6 +607,9 @@ function zipBauen(dateien, { erlaubeOoxml = false } = {}) {
       : Buffer.from(eintrag.daten);
     const pruefsumme = crc32(roh) >>> 0;
     const gepackt = deflateRawSync(roh);
+    if (roh.length > ZIP32_MAX_GROESSE || gepackt.length > ZIP32_MAX_GROESSE || offset > ZIP32_MAX_GROESSE) {
+      throw new RangeError("ZIP32-Größenlimit überschritten.");
+    }
 
     const lokalKopf = Buffer.alloc(30);
     lokalKopf.writeUInt32LE(0x04034b50, 0);
@@ -550,6 +649,9 @@ function zipBauen(dateien, { erlaubeOoxml = false } = {}) {
   }
 
   const cdGroesse = centralTeile.reduce((s, b) => s + b.length, 0);
+  if (cdGroesse > ZIP32_MAX_GROESSE || offset > ZIP32_MAX_GROESSE) {
+    throw new RangeError("ZIP32-Archivlimit überschritten.");
+  }
   const eocd = Buffer.alloc(22);
   eocd.writeUInt32LE(0x06054b50, 0);
   eocd.writeUInt16LE(0, 4);
@@ -634,12 +736,16 @@ export function exportErzeugen(eingabe) {
     zeitraumBis,
     stichtag = zeitraumBis,
     erstellungsDatum = zeitraumBis,
+    waehrung = null,
     betreiberMeta = {},
     verzugAuswertenFn = null,
   } = eingabe;
 
   if (!EXPORT_ARTEN.includes(art)) throw new Error("Unbekannte Exportart.");
   if (!EXPORT_FORMATE.includes(format)) throw new Error("Unbekanntes Exportformat.");
+  if (format === "datev_extf" && DATEV_AGGREGAT_ARTEN.has(art)) {
+    throw new Error("DATEV_AGGREGAT_NICHT_ERLAUBT");
+  }
   if (!istIsoDatum(zeitraumVon) || !istIsoDatum(zeitraumBis) || zeitraumBis < zeitraumVon) {
     throw new TypeError("Ungültiger Exportzeitraum.");
   }
@@ -649,6 +755,7 @@ export function exportErzeugen(eingabe) {
     zeitraumVon,
     zeitraumBis,
     stichtag,
+    waehrung,
     verzugAuswertenFn,
   });
   const basisName = `centric-${art}-${zeitraumVon}-${zeitraumBis}`;
@@ -682,30 +789,36 @@ export function exportErzeugen(eingabe) {
   }
 
   const csvBuf = Buffer.from(csvBauen(spalten, zeilen), "utf8");
-  const datevBuf = Buffer.from(
-    datevExtfBauen(art, spalten, zeilen, { zeitraumVon, zeitraumBis, erstellungsDatum, betreiberMeta }),
-    "utf8",
-  );
   const xlsxBuf = xlsxBauen(art, spalten, zeilen);
+  const paketDateien = [
+    { name: `${basisName}.csv`, daten: csvBuf },
+    { name: `${basisName}.xlsx`, daten: xlsxBuf },
+  ];
+  if (!DATEV_AGGREGAT_ARTEN.has(art)) {
+    const datevBuf = Buffer.from(
+      datevExtfBauen(art, spalten, zeilen, { zeitraumVon, zeitraumBis, erstellungsDatum, betreiberMeta }),
+      "utf8",
+    );
+    paketDateien.push({ name: `${basisName}-datev-extf.csv`, daten: datevBuf });
+  }
   const metaJson = JSON.stringify(auditDetailsBereinigen({
     art,
     zeitraumVon,
     zeitraumBis,
     stichtag,
     zeilenAnzahl: zeilen.length,
+    enthaeltDatevExtf: !DATEV_AGGREGAT_ARTEN.has(art),
     hinweis: DATEV_HINWEIS,
   }), null, 2);
+  paketDateien.push({ name: "meta.json", daten: metaJson });
 
   return {
     dateiname: `${basisName}-paket.zip`,
     mime: "application/zip",
-    daten: zipArchivErstellen([
-      { name: `${basisName}.csv`, daten: csvBuf },
-      { name: `${basisName}-datev-extf.csv`, daten: datevBuf },
-      { name: `${basisName}.xlsx`, daten: xlsxBuf },
-      { name: "meta.json", daten: metaJson },
-    ]),
-    hinweis: "ZIP-Belegpaket (CSV, DATEV EXTF, XLSX, meta.json).",
+    daten: zipArchivErstellen(paketDateien),
+    hinweis: DATEV_AGGREGAT_ARTEN.has(art)
+      ? "ZIP-Belegpaket (CSV, XLSX, meta.json; ohne DATEV EXTF für Aggregatberichte)."
+      : "ZIP-Belegpaket (CSV, DATEV EXTF, XLSX, meta.json).",
     zeilenAnzahl: zeilen.length,
   };
 }

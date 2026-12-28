@@ -37,10 +37,10 @@ export const ZAHLUNG_STATUS = Object.freeze([
 export const KORREKTUR_ARTEN = Object.freeze(["storno", "teilkorrektur", "gutschrift"]);
 
 export const STANDARD_MAHNSTUFEN = Object.freeze([
-  Object.freeze({ stufe: 0, schluessel: "zahlungserinnerung", tagNachFaelligkeit: 3, mahngebuehrCent: 0 }),
-  Object.freeze({ stufe: 1, schluessel: "mahnung_1", tagNachFaelligkeit: 14, mahngebuehrCent: 0 }),
-  Object.freeze({ stufe: 2, schluessel: "mahnung_2", tagNachFaelligkeit: 28, mahngebuehrCent: 0 }),
-  Object.freeze({ stufe: 3, schluessel: "letzte_mahnung", tagNachFaelligkeit: 42, mahngebuehrCent: 0 }),
+  Object.freeze({ stufe: 0, schluessel: "info", tagNachFaelligkeit: 0, mahngebuehrCent: 0 }),
+  Object.freeze({ stufe: 1, schluessel: "erinnerung_1", tagNachFaelligkeit: 3, mahngebuehrCent: 0 }),
+  Object.freeze({ stufe: 2, schluessel: "erinnerung_2", tagNachFaelligkeit: 7, mahngebuehrCent: 0 }),
+  Object.freeze({ stufe: 3, schluessel: "lesen_export_hinweis", tagNachFaelligkeit: 14, mahngebuehrCent: 0 }),
 ]);
 
 const ISO_DATUM_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -128,6 +128,38 @@ function sauberText(wert, max = 240) {
   return aus.trim();
 }
 
+function waehrungPruefen(wert, { pflicht = false } = {}) {
+  if (wert === undefined || wert === null) {
+    if (pflicht) throw new TypeError("Währungscode fehlt.");
+    return null;
+  }
+  if (typeof wert !== "string" || !/^[A-Z]{3}$/i.test(wert.trim())) {
+    throw new TypeError("Ungültiger ISO-4217-Währungscode.");
+  }
+  return wert.trim().toUpperCase();
+}
+
+function mandantUndWaehrungPruefen(eingabe, rechnung) {
+  if (eingabe.mandantId !== undefined && eingabe.mandantId !== null) {
+    const mid = typeof eingabe.mandantId === "string" ? eingabe.mandantId.trim() : "";
+    if (!mid || mid !== rechnung.mandantId) {
+      return { ok: false, code: "MANDANT_KONFLIKT", fehler: "Mandant stimmt nicht mit der Rechnung überein." };
+    }
+  }
+  if (eingabe.waehrung !== undefined && eingabe.waehrung !== null) {
+    let w = null;
+    try {
+      w = waehrungPruefen(eingabe.waehrung, { pflicht: true });
+    } catch {
+      return { ok: false, code: "WAEHRUNG_ABWEICHEND", fehler: "Ungültiger Währungscode." };
+    }
+    if (w !== rechnung.waehrung) {
+      return { ok: false, code: "WAEHRUNG_ABWEICHEND", fehler: "Währung stimmt nicht mit der Rechnung überein." };
+    }
+  }
+  return { ok: true };
+}
+
 function rechnungKlonen(r) {
   if (!r || typeof r !== "object" || !r.id || !r.mandantId || !r.rechnungsNummer) {
     throw new TypeError("Rechnung benötigt id, mandantId und rechnungsNummer.");
@@ -140,6 +172,9 @@ function rechnungKlonen(r) {
     ? r.zahlungszielTage
     : ZAHLUNGSZIEL_STANDARD_TAGE;
   const faelligAm = istIsoDatum(r.faelligAm) ? r.faelligAm : faelligkeitBerechnen(r.ausgestelltAm, zahlungszielTage);
+  const waehrung = r.waehrung === undefined || r.waehrung === null
+    ? "EUR"
+    : waehrungPruefen(r.waehrung, { pflicht: true });
   return tief({
     id: String(r.id),
     mandantId: String(r.mandantId),
@@ -149,9 +184,7 @@ function rechnungKlonen(r) {
     zahlungszielTage,
     nettoCent,
     bruttoCent,
-    waehrung: typeof r.waehrung === "string" && /^[A-Z]{3}$/i.test(r.waehrung.trim())
-      ? r.waehrung.trim().toUpperCase()
-      : "EUR",
+    waehrung,
     istEntwurf: r.istEntwurf === true,
     istTestrechnung: r.istTestrechnung === true,
     inKlaerung: r.inKlaerung === true,
@@ -210,12 +243,16 @@ export function rechnungSaldoBerechnen(zustand, rechnungId, opt = {}) {
   const belege = zustand.korrekturBelege.filter((b) => b.ursprungsRechnungId === r.id);
   const buchungen = zustand.buchungen.filter((b) => b.rechnungId === r.id);
 
+  const absBig = (wert) => {
+    const b = zuBigIntCent(wert);
+    return b < 0n ? -b : b;
+  };
   let korrekturBrutto = 0n;
   let korrekturNetto = 0n;
   let hatVollstorno = false;
   for (const b of belege) {
-    korrekturBrutto += zuBigIntCent(Math.abs(b.betragBruttoCent));
-    korrekturNetto += zuBigIntCent(Math.abs(b.betragNettoCent));
+    korrekturBrutto += absBig(b.betragBruttoCent);
+    korrekturNetto += absBig(b.betragNettoCent);
     if (b.art === "storno") hatVollstorno = true;
   }
 
@@ -318,6 +355,8 @@ export function zahlungVerbuchen(zustand, eingabe) {
   }
   const r = zustand.rechnungen.find((x) => x.id === String(eingabe.rechnungId));
   if (!r) return { ok: false, code: "RECHNUNG_NICHT_GEFUNDEN", fehler: "Rechnung nicht gefunden." };
+  const kontextCheck = mandantUndWaehrungPruefen(eingabe, r);
+  if (!kontextCheck.ok) return kontextCheck;
   if (r.istEntwurf) return { ok: false, code: "ENTWURF_NICHT_BUCHBAR", fehler: "Entwürfe können nicht verbucht werden." };
   const art = eingabe.art || "zahlung";
   if (!BUCHUNGS_ARTEN.has(art)) return { ok: false, code: "BUCHUNGSART_UNGUELTIG", fehler: "Ungültige Buchungsart." };
@@ -338,8 +377,15 @@ export function zahlungVerbuchen(zustand, eingabe) {
   if (betragBig <= 0n) return { ok: false, code: "BETRAG_UNGUELTIG", fehler: "betragCent muss positiv sein." };
 
   const saldoVor = rechnungSaldoBerechnen(zustand, r.id, { stichtag: eingabe.datum });
-  if (art === "erstattung" && betragBig > zuBigIntCent(saldoVor.eingegangenCent) - zuBigIntCent(saldoVor.erstattetCent)) {
-    return { ok: false, code: "UEBERERSTATTUNG_GESPERRT", fehler: "Erstattung übersteigt die eingegangenen Zahlungen." };
+  const verfuegbarRoh = zuBigIntCent(saldoVor.eingegangenCent)
+    - zuBigIntCent(saldoVor.erstattetCent)
+    - zuBigIntCent(saldoVor.ruecklastCent);
+  const verfuegbar = verfuegbarRoh > 0n ? verfuegbarRoh : 0n;
+  if (art === "erstattung" && betragBig > verfuegbar) {
+    return { ok: false, code: "UEBERERSTATTUNG_GESPERRT", fehler: "Erstattung übersteigt den verfügbaren Zahlungseingang." };
+  }
+  if (art === "ruecklastschrift" && betragBig > verfuegbar) {
+    return { ok: false, code: "RUECKLASTSCHRIFT_KLAERUNG_ERFORDERLICH", fehler: "Rücklastschrift übersteigt den verfügbaren Zahlungseingang und erfordert Klärung." };
   }
 
   const buchung = tief({
@@ -391,6 +437,8 @@ function korrekturBelegErstellen(zustand, art, eingabe) {
   }
   const r = zustand.rechnungen.find((x) => x.id === String(eingabe.rechnungId));
   if (!r) return { ok: false, code: "RECHNUNG_NICHT_GEFUNDEN", fehler: "Ursprungsrechnung nicht gefunden." };
+  const kontextCheck = mandantUndWaehrungPruefen(eingabe, r);
+  if (!kontextCheck.ok) return kontextCheck;
   if (r.istEntwurf) return { ok: false, code: "ENTWURF_NICHT_KORRIGIERBAR", fehler: "Entwürfe benötigen keinen Korrekturbeleg." };
   const grund = sauberText(eingabe.grund, 500);
   if (grund.length < KORREKTUR_GRUND_MIN_ZEICHEN) {
@@ -567,6 +615,8 @@ export function mahnungAusloesen(zustand, eingabe) {
   }
   const r = zustand.rechnungen.find((x) => x.id === String(eingabe.rechnungId));
   if (!r) return { ok: false, code: "RECHNUNG_NICHT_GEFUNDEN", fehler: "Rechnung nicht gefunden." };
+  const kontextCheck = mandantUndWaehrungPruefen(eingabe, r);
+  if (!kontextCheck.ok) return kontextCheck;
   if (!istIsoDatum(eingabe.stichtag)) return { ok: false, code: "DATUM_UNGUELTIG", fehler: "stichtag muss JJJJ-MM-TT sein." };
   const urheber = sauberText(eingabe.urheber, 120);
   if (!urheber) return { ok: false, code: "URHEBER_FEHLT", fehler: "urheber ist Pflicht." };
@@ -582,6 +632,9 @@ export function mahnungAusloesen(zustand, eingabe) {
   const stufen = Array.isArray(eingabe.stufen) && eingabe.stufen.length ? eingabe.stufen : STANDARD_MAHNSTUFEN;
   const ziel = stufen.find((s) => s.stufe === eingabe.stufe);
   if (!ziel) return { ok: false, code: "MAHNSTUFE_UNGUELTIG", fehler: "Unbekannte Mahnstufe." };
+  if (zustand.mahnverlauf.some((m) => m.rechnungId === r.id && m.stufe === ziel.stufe)) {
+    return { ok: false, code: "MAHNSTUFE_BEREITS_AUSGELOEST", fehler: "Diese Mahnstufe wurde für die Rechnung bereits ausgelöst." };
+  }
   if (saldo.tageUeberfaellig < ziel.tagNachFaelligkeit) {
     return { ok: false, code: "MAHNSTUFE_NOCH_NICHT_FAELLIG", fehler: "Mahnstufe ist zeitlich noch nicht erreicht." };
   }

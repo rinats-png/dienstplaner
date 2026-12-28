@@ -82,6 +82,12 @@ describe("WR-06: Zahlungsstatus, Korrekturen & Mahnwesen", () => {
       "offen", "teilbezahlt", "bezahlt", "ueberfaellig", "storniert", "erstattet", "ruecklastschrift",
     ]);
     expect(STANDARD_MAHNSTUFEN.every((s) => s.mahngebuehrCent === 0)).toBe(true);
+    expect(STANDARD_MAHNSTUFEN.map((s) => [s.stufe, s.schluessel, s.tagNachFaelligkeit])).toEqual([
+      [0, "info", 0],
+      [1, "erinnerung_1", 3],
+      [2, "erinnerung_2", 7],
+      [3, "lesen_export_hinweis", 14],
+    ]);
   });
 
   it("deckt alle 7 Zahlungsstatus, Teilzahlung, Erstattung, Rücklastschrift & Duplikat-Schutz ab", () => {
@@ -169,8 +175,17 @@ describe("WR-06: Zahlungsstatus, Korrekturen & Mahnwesen", () => {
     expect(op.autoMahnungLiveFreigegeben).toBe(false);
     const p1 = op.posten.find((p) => p.rechnungId === "re-1");
     expect(p1).toMatchObject({ mahnungGestoppt: false, mahngebuehrCent: 0, leseUndExportNur: true });
-    expect(p1.naechsteMahnstufe.schluessel).toBe("mahnung_1");
+    expect(p1.naechsteMahnstufe.schluessel).toBe("lesen_export_hinweis");
+    expect(p1.naechsteMahnstufe.tagNachFaelligkeit).toBe(14);
     expect(op.posten.find((p) => p.rechnungId === "re-5")).toMatchObject({ mahnungGestoppt: true, stoppGrund: "in_klaerung", naechsteMahnstufe: null });
+
+    // Bereits vermerkte Mahnstufe wird in offenePostenBerechnen übersprungen
+    const zMitVerlauf = {
+      ...z,
+      mahnverlauf: [{ id: "mv-1", rechnungId: "re-1", mandantId: "m-a", stufe: 3, schluessel: "lesen_export_hinweis", datum: "2027-02-01", mahngebuehrCent: 0 }],
+    };
+    const opNachStufe = offenePostenBerechnen(zMitVerlauf, { stichtag: "2027-02-10", verzugAuswertenFn: verzugFn });
+    expect(opNachStufe.posten.find((p) => p.rechnungId === "re-1").naechsteMahnstufe.schluessel).toBe("erinnerung_2");
 
     // Nach Zahlung verschwindet re-1 aus offenen Posten
     z = zahlungVerbuchen(z, { ereignisId: "mz-1", rechnungId: "re-1", betragCent: 11900, datum: "2027-02-09", referenz: "BANK-OK", urheber: "ops" }).zustand;
@@ -255,12 +270,123 @@ describe("WR-06: Betreiber-KPIs & Buchhaltungsexporte (CSV, DATEV EXTF, XLSX, ZI
     const sheetXml = xlsxEntries.get("xl/worksheets/sheet1.xml").toString("utf8");
     expect(sheetXml).toContain("&apos;=HYPERLINK(&quot;x&quot;)");
 
-    // ZIP-Dokumentpaket + Traversal-Schutz
+    // ZIP-Dokumentpaket + Traversal-Schutz (Aggregatbericht ohne DATEV EXTF, Journal mit DATEV EXTF)
     const zipPaket = exportErzeugen({ art: "jahresauswertung", format: "zip", zustand: z, zeitraumVon: "2027-01-01", zeitraumBis: "2027-12-31" });
     const paketEntries = zipLesen(zipPaket.daten);
     expect(paketEntries.has("meta.json")).toBe(true);
-    expect(paketEntries.size).toBe(4);
+    expect(paketEntries.size).toBe(3);
+    expect(JSON.parse(paketEntries.get("meta.json").toString("utf8")).enthaeltDatevExtf).toBe(false);
+
+    const journalZip = exportErzeugen({ art: "rechnungsjournal", format: "zip", zustand: z, zeitraumVon: "2027-01-01", zeitraumBis: "2027-12-31" });
+    const journalEntries = zipLesen(journalZip.daten);
+    expect(journalEntries.size).toBe(4);
+    expect([...journalEntries.keys()].some((k) => k.endsWith("-datev-extf.csv"))).toBe(true);
     expect(() => zipArchivErstellen([{ name: "../evil.csv", daten: "x" }])).toThrow();
     expect(() => zipArchivErstellen([{ name: "ok.csv", daten: "1" }, { name: "ok.csv", daten: "2" }])).toThrow();
+  });
+
+  it("sichert Review-Runde-1-Invarianten ab (Übererstattung nach RL, Mandant/Währung, DATEV-Grenzen, CSV-Bypass, Entwurf/Test/Orphan-Filter, PII-Scrub)", () => {
+    // P1 #1: Übererstattung und Über-Rücklastschrift nach Rücklastschrift blockieren
+    let z = basisZustand();
+    z = zahlungVerbuchen(z, { ereignisId: "rl-p1", rechnungId: "re-1", betragCent: 11900, datum: "2027-01-10", referenz: "PAY-RL", urheber: "bank" }).zustand;
+    z = zahlungVerbuchen(z, { ereignisId: "rl-e1", rechnungId: "re-1", betragCent: 11900, art: "ruecklastschrift", datum: "2027-01-12", referenz: "RL-MD06", urheber: "bank" }).zustand;
+    expect(zahlungVerbuchen(z, { ereignisId: "rl-ref", rechnungId: "re-1", betragCent: 100, art: "erstattung", datum: "2027-01-14", referenz: "REF-BAD", urheber: "ops" }))
+      .toMatchObject({ ok: false, code: "UEBERERSTATTUNG_GESPERRT" });
+    expect(zahlungVerbuchen(z, { ereignisId: "rl-e2", rechnungId: "re-1", betragCent: 100, art: "ruecklastschrift", datum: "2027-01-14", referenz: "RL-2", urheber: "bank" }))
+      .toMatchObject({ ok: false, code: "RUECKLASTSCHRIFT_KLAERUNG_ERFORDERLICH" });
+
+    // P1 #2: Mandant- und Währungsprüfung sowie fail-closed bei ungültiger Rechnungswährung
+    expect(zahlungVerbuchen(z, { ereignisId: "mk-1", rechnungId: "re-2", mandantId: "m-b", betragCent: 1000, datum: "2027-01-10", referenz: "REF", urheber: "ops" }))
+      .toMatchObject({ ok: false, code: "MANDANT_KONFLIKT" });
+    expect(zahlungVerbuchen(z, { ereignisId: "wk-1", rechnungId: "re-2", waehrung: "USD", betragCent: 1000, datum: "2027-01-10", referenz: "REF", urheber: "ops" }))
+      .toMatchObject({ ok: false, code: "WAEHRUNG_ABWEICHEND" });
+    expect(stornoErstellen(z, { ereignisId: "sm-1", rechnungId: "re-2", mandantId: "m-b", korrekturNummer: "ST-MK", grund: "Falscher Mandant muss blockiert werden.", datum: "2027-01-10", urheber: "ops" }))
+      .toMatchObject({ ok: false, code: "MANDANT_KONFLIKT" });
+    expect(teilkorrekturErstellen(z, {
+      ereignisId: "tw-1", rechnungId: "re-2", waehrung: "USD", korrekturNummer: "TK-WK",
+      betragNettoCent: 1000, betragBruttoCent: 1190, grund: "Falsche Währung muss blockiert werden.", datum: "2027-01-10", urheber: "ops",
+    })).toMatchObject({ ok: false, code: "WAEHRUNG_ABWEICHEND" });
+    expect(() => zustandErstellen({
+      rechnungen: [{ id: "re-bad-w", mandantId: "m-a", rechnungsNummer: "RE-BAD", ausgestelltAm: "2027-01-01", nettoCent: 100, bruttoCent: 119, waehrung: "EURO" }],
+    })).toThrow();
+    expect(() => zustandErstellen({
+      rechnungen: [{ id: "re-empty-w", mandantId: "m-a", rechnungsNummer: "RE-EMPTY", ausgestelltAm: "2027-01-01", nettoCent: 100, bruttoCent: 119, waehrung: "" }],
+    })).toThrow();
+
+    // P1 #3 & #4: Gemischte Währungen in KPIs, Nicht-EUR und Aggregatberichte in DATEV EXTF sperren
+    const zMixed = zustandErstellen({
+      rechnungen: [
+        { id: "re-eur", mandantId: "m-a", rechnungsNummer: "RE-EUR", ausgestelltAm: "2027-01-01", nettoCent: 10000, bruttoCent: 11900, waehrung: "EUR" },
+        { id: "re-usd", mandantId: "m-b", rechnungsNummer: "RE-USD", ausgestelltAm: "2027-01-02", nettoCent: 20000, bruttoCent: 20000, waehrung: "USD" },
+      ],
+    });
+    expect(() => betreiberKpisBerechnen({ zustand: zMixed, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31" }))
+      .toThrow("GEMISCHTE_WAEHRUNGEN");
+    const eurOnly = betreiberKpisBerechnen({ zustand: zMixed, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31", waehrung: "EUR" });
+    expect(eurOnly).toMatchObject({ waehrung: "EUR", fakturiertNettoCent: 10000, fakturiertBruttoCent: 11900 });
+    expect(() => exportErzeugen({ art: "rechnungsjournal", format: "datev_extf", zustand: zMixed, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31" }))
+      .toThrow("DATEV_NUR_EUR_UNTERSTUETZT");
+    expect(() => exportErzeugen({ art: "jahresauswertung", format: "datev_extf", zustand: z, zeitraumVon: "2027-01-01", zeitraumBis: "2027-12-31" }))
+      .toThrow("DATEV_AGGREGAT_NICHT_ERLAUBT");
+    expect(() => exportErzeugen({ art: "monatsauswertung", format: "datev_extf", zustand: z, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31" }))
+      .toThrow("DATEV_AGGREGAT_NICHT_ERLAUBT");
+
+    // P1 #5: CSV-Formel-Injection-Bypässe mit führendem CR/LF/Whitespace/Tab/BOM
+    expect(csvFormelNeutralisieren("\r=1+1")).toBe("' =1+1");
+    expect(csvFormelNeutralisieren("\n=1+1")).toBe("' =1+1");
+    expect(csvFormelNeutralisieren("   =1+1")).toBe("'   =1+1");
+    expect(csvFormelNeutralisieren("\t@SUM(A1)")).toBe("'\t@SUM(A1)");
+    expect(csvFormelNeutralisieren("\uFEFF+1+1")).toBe("'+1+1");
+    expect(csvFormelNeutralisieren("  -2+3")).toBe("'  -2+3");
+
+    // P2 #6: Entwurf-, Test- und Orphan-Korrekturen/Buchungen dringen weder in KPIs noch in Journale ein
+    const zFilter = {
+      rechnungen: [
+        ...basisZustand().rechnungen,
+        { id: "re-test", mandantId: "m-t", rechnungsNummer: "TEST-1", ausgestelltAm: "2027-01-15", faelligAm: "2027-01-29", zahlungszielTage: 14, nettoCent: 50000, bruttoCent: 59500, waehrung: "EUR", istEntwurf: false, istTestrechnung: true, inKlaerung: false, mahnstopp: false },
+      ],
+      korrekturBelege: [
+        { id: "kb-ent", ereignisId: "kbe", art: "storno", ursprungsRechnungId: "re-entwurf", ursprungsNummer: "ENT-1", mandantId: "m-a", korrekturNummer: "ST-ENT", grund: "Entwurfsstorno darf nicht erscheinen.", datum: "2027-01-16", betragNettoCent: -99900, betragBruttoCent: -118881, waehrung: "EUR" },
+        { id: "kb-test", ereignisId: "kbt", art: "storno", ursprungsRechnungId: "re-test", ursprungsNummer: "TEST-1", mandantId: "m-t", korrekturNummer: "ST-TEST", grund: "Teststorno darf nicht erscheinen.", datum: "2027-01-16", betragNettoCent: -50000, betragBruttoCent: -59500, waehrung: "EUR" },
+        { id: "kb-orph", ereignisId: "kbo", art: "storno", ursprungsRechnungId: "re-missing", ursprungsNummer: "MISS-1", mandantId: "m-x", korrekturNummer: "ST-ORPH", grund: "Orphan-Storno darf nicht erscheinen.", datum: "2027-01-16", betragNettoCent: -10000, betragBruttoCent: -11900, waehrung: "EUR" },
+      ],
+      buchungen: [
+        { id: "b-ent", ereignisId: "be", art: "zahlung", quelle: "manuell", rechnungId: "re-entwurf", rechnungsNummer: "ENT-1", mandantId: "m-a", datum: "2027-01-16", betragCent: 118881, waehrung: "EUR", referenz: "REF-ENT" },
+        { id: "b-test", ereignisId: "bt", art: "zahlung", quelle: "manuell", rechnungId: "re-test", rechnungsNummer: "TEST-1", mandantId: "m-t", datum: "2027-01-16", betragCent: 59500, waehrung: "EUR", referenz: "REF-TEST" },
+        { id: "b-orph", ereignisId: "bo", art: "zahlung", quelle: "manuell", rechnungId: "re-missing", rechnungsNummer: "MISS-1", mandantId: "m-x", datum: "2027-01-16", betragCent: 9999, waehrung: "EUR", referenz: "REF-ORPH" },
+      ],
+      mahnverlauf: [],
+      ereignisIds: [],
+      audit: [],
+    };
+    const kpiFilter = betreiberKpisBerechnen({ zustand: zFilter, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31" });
+    expect(kpiFilter).toMatchObject({ fakturiertNettoCent: 53000, fakturiertBruttoCent: 63070, eingegangenCent: 0 });
+    const reCsv = exportErzeugen({ art: "rechnungsjournal", format: "csv", zustand: zFilter, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31" });
+    expect(reCsv.daten).not.toContain("ST-ENT");
+    expect(reCsv.daten).not.toContain("ST-TEST");
+    expect(reCsv.daten).not.toContain("ST-ORPH");
+    expect(reCsv.daten).not.toContain("TEST-1");
+    const zaCsv = exportErzeugen({ art: "zahlungsjournal", format: "csv", zustand: zFilter, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31" });
+    expect(zaCsv.daten).not.toContain("REF-ENT");
+    expect(zaCsv.daten).not.toContain("REF-TEST");
+    expect(zaCsv.daten).not.toContain("REF-ORPH");
+    const opCsv = exportErzeugen({ art: "offene_posten", format: "csv", zustand: zFilter, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31" });
+    expect(opCsv.daten).not.toContain("TEST-1");
+
+    // P3: PII-Scrub auf Mandant/Nummern/EreignisId/Referenz ohne Beschädigung normaler Nummern
+    const zPii = zustandErstellen({
+      rechnungen: [{
+        id: "re-pii", mandantId: `m-${SYNTH_IBAN}`, rechnungsNummer: "RE-2027-001",
+        ausgestelltAm: "2027-01-01", nettoCent: 1000, bruttoCent: 1190,
+      }],
+    });
+    const zPii2 = zahlungVerbuchen(zPii, {
+      ereignisId: "ops@example.invalid", rechnungId: "re-pii", betragCent: 1190,
+      datum: "2027-01-05", referenz: `Mail ops@example.invalid IBAN ${SYNTH_IBAN}`, urheber: "ops",
+    }).zustand;
+    const piiCsv = exportErzeugen({ art: "zahlungsjournal", format: "csv", zustand: zPii2, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31" });
+    expect(piiCsv.daten).toContain("RE-2027-001");
+    expect(piiCsv.daten).not.toContain(SYNTH_IBAN);
+    expect(piiCsv.daten).not.toContain("ops@example.invalid");
   });
 });
