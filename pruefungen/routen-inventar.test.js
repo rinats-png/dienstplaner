@@ -244,6 +244,12 @@ export const INVENTAR = {
   "/api/zahlungsstatus": ["w63-zahlung-rechnung.test.js"],
   "/api/zahlungsstatus/ruecklastschrift": ["w63-zahlung-rechnung.test.js"],
   "/api/zahlungsstatus/rechnung-html": ["w63-zahlung-rechnung.test.js"],
+  // W11-UI / W-R14 Bank- und SEPA-Abgleich (5 Wege, nur Betreiber + 2FA)
+  "/api/bank-abgleich/uebersicht": ["w11-betreiber-bank-ui.test.js"],
+  "/api/bank-abgleich/status": ["w11-betreiber-bank-ui.test.js"],
+  "/api/bank-abgleich/import": ["w11-betreiber-bank-ui.test.js"],
+  "/api/bank-abgleich/lauf-vorbereiten": ["w11-betreiber-bank-ui.test.js"],
+  "/api/bank-abgleich/klaeren": ["w11-betreiber-bank-ui.test.js"],
   // W64-TARIFWECHSEL-SERVER (5 neue Wege; /api/tarifwechsel bleibt in Z. 109 für W85 F2!)
   "/api/tarifwechsel/status": ["w64-tarifwechsel-server.test.js"],
   "/api/tarifwechsel/vorschau": ["w64-tarifwechsel-server.test.js"],

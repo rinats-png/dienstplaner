@@ -826,7 +826,7 @@ describe("BankAbgleichKarte & BetreiberRechnungen: SSR & Crystal 1.5", () => {
   it("rendert alle 12 § 5.6 Bereiche im Demo-Modus ohne Fehler", () => {
     const html = renderToStaticMarkup(h(BankAbgleichKarte, { demo: true, standardMonat: "2026-12" }));
     for (const text of [
-      "Offene &amp; bezahlte Rechnungen",
+      "Offene &amp; bezahlte Posten",
       "Vorbereitete Zahlungsläufe (nur Vorschau / gesperrt)",
       "Eingereichte &amp; ausstehende Einzüge",
       "Erfolgreiche Zahlungseingänge",

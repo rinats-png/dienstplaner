@@ -411,7 +411,7 @@ export function BankAbgleichKarte({
       {/* 1. Offene & bezahlte Rechnungen */}
       <section className="c15-bank-bereich" aria-labelledby={`${basisId}-rechnungen`}>
         <h3 id={`${basisId}-rechnungen`} className="c15-bank-titel">
-          Offene &amp; bezahlte Rechnungen
+          Offene &amp; bezahlte Posten
         </h3>
         <div className="c15-bank-kpis">
           <div className="c15-bank-kachel">
