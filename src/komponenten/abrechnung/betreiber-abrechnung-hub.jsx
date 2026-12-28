@@ -2,6 +2,7 @@
    Slots erlauben nahtlose Einbindung von WR-08, Rechnungsausgang und BankAbgleichKarte in PR #923.
    Keine Inline-Stile, keine Farb-/box-shadow-Literale, kein XSS, 0 eigene Fetches, SSR-sicher. */
 import { useState, useRef, useId } from "react";
+import "../../crystal15/abrechnung-modul.css";
 import { Card, CardHead, Leer } from "../../ui/bausteine.jsx";
 import { RechnungslaufArchivPanel } from "./rechnungslauf-archiv-panel.jsx";
 import { OffenePostenExportPanel } from "./offene-posten-export-panel.jsx";

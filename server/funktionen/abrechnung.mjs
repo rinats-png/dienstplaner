@@ -3,9 +3,9 @@
 
    Fail-closed Betreiber-Endpunkt für Stammdaten, Verträge, Angebote, Rechnungen,
    Rechnungslauf, Dokumente, Mahnwesen, Korrekturen, Ausnahmen, Excel-Import
-   und Export. Die Fachlogik (`server/lib/abrechnung/*`) wird über `deps`
-   eingebunden; fehlende Abhängigkeiten antworten strikt fail-closed mit
-   503 (`MODUL_NICHT_VERBUNDEN`).
+   und Export. Standardmäßig sind die echten Fachmodule unter
+   `server/lib/abrechnung/*` eingebunden; explizite `deps`-Überschreibungen
+   (einschließlich `null`) behalten Vorrang (`null` → 503 `MODUL_NICHT_VERBUNDEN`).
 
    Sicherheitsmodell (analog `bank-abgleich.mjs`):
      - Ausschließlich `arbeitssitzungLesen(req, { store })` (nie Legacy-Sitzung).
@@ -49,6 +49,68 @@ import {
   istEinzelRaum,
   brauchtEinzelRaumPruefung,
 } from "../lib/qa-raum.mjs";
+import { kundeStammdatenPruefen } from "../lib/abrechnung/abrechnung-modell.mjs";
+import {
+  vertragsLebenszyklusAnlegen,
+  vertragsAenderungPlanen,
+} from "../lib/abrechnung/vertrags-lebenszyklus.mjs";
+import {
+  angebotAnlegen,
+  angebotVersionErstellen,
+  angebotStatusWechseln,
+  angebotInVertragUebernehmen,
+} from "../lib/abrechnung/angebote-uebernahme.mjs";
+import {
+  rechnungErstellen,
+  rechnungLesen,
+} from "../lib/abrechnung/rechnung-erstellung.mjs";
+import {
+  RECHNUNGSLAUF_ZUSTAND_KEY,
+  RECHNUNGSLAUF_TEST_KEY,
+  laufVorschau,
+  rechnungslaufAusfuehren,
+  einzelKundeWiederholen,
+} from "../lib/abrechnung/rechnungslauf-planer.mjs";
+import {
+  archivSuchen,
+  archivEinzelLaden,
+  archivSammelZipErzeugen,
+} from "../lib/abrechnung/rechnung-versand-archiv.mjs";
+import {
+  zustandErstellen,
+  stornoErstellen,
+  teilkorrekturErstellen,
+  gutschriftErstellen,
+  offenePostenBerechnen,
+  mahnungAusloesen,
+  istIsoDatum,
+} from "../lib/abrechnung/korrektur-mahnwesen.mjs";
+import {
+  ausnahmenAuflisten,
+  ausnahmeWiederholen,
+  ausnahmeZurKlaerung,
+  ausnahmeErledigen,
+} from "../lib/abrechnung/ausnahme-warteschlange.mjs";
+import {
+  excelV4ImportVorschau,
+  excelV4ImportUebernehmen,
+} from "../lib/abrechnung/excel-v4-import.mjs";
+import {
+  EXPORT_ARTEN,
+  EXPORT_FORMATE,
+  betreiberKpisBerechnen,
+  exportErzeugen,
+} from "../lib/abrechnung/betreiber-kpi-export.mjs";
+
+const ABRECHNUNG_KUNDEN_KEY = "abrechnung:kunden:zustand";
+const ABRECHNUNG_VERTRAEGE_KEY = "abrechnung:vertraege:zustand";
+const ABRECHNUNG_ANGEBOTE_KEY = "abrechnung:angebote:zustand";
+const ABRECHNUNG_ZUSTAND_KEY = "abrechnung:buchhaltung:zustand";
+const ABRECHNUNG_IMPORT_VORSCHAU_KEY = "abrechnung:excel-vorschauen";
+const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+const ISO_MONAT_RE = /^\d{4}-(?:0[1-9]|1[0-2])$/;
+const ISO_JAHR_RE = /^\d{4}$/;
+const MAX_IMPORT_VORSCHAUEN = 20;
 
 export const ABRECHNUNG_SPERRE = "@abrechnung";
 
@@ -457,23 +519,725 @@ function livePruefungFuerEingabe(daten, route) {
   return { aktionNorm: null };
 }
 
+function hasOwn(obj, key) {
+  return !!key && Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+function heuteAusIso(jetztIso) {
+  return typeof jetztIso === "string" && /^\d{4}-\d{2}-\d{2}/.test(jetztIso)
+    ? jetztIso.slice(0, 10)
+    : "2026-01-01";
+}
+
+function monatsEnde(monat) {
+  const jahr = Number(monat.slice(0, 4));
+  const mon = Number(monat.slice(5, 7));
+  const letzterTag = new Date(Date.UTC(jahr, mon, 0)).getUTCDate();
+  return `${monat}-${String(letzterTag).padStart(2, "0")}`;
+}
+
+function zeitraumAusEingabe(jetztIso, eingabe = {}) {
+  const heute = heuteAusIso(jetztIso);
+  const src = istObjekt(eingabe) ? eingabe : {};
+  let zeitraumVon = typeof src.zeitraumVon === "string" ? src.zeitraumVon.trim() : "";
+  let zeitraumBis = typeof src.zeitraumBis === "string" ? src.zeitraumBis.trim() : "";
+  if (!zeitraumVon && !zeitraumBis) {
+    if (typeof src.jahr === "string" && ISO_JAHR_RE.test(src.jahr.trim())) {
+      const j = src.jahr.trim();
+      zeitraumVon = `${j}-01-01`;
+      zeitraumBis = `${j}-12-31`;
+    } else {
+      const monat = typeof src.monat === "string" && ISO_MONAT_RE.test(src.monat.trim())
+        ? src.monat.trim()
+        : heute.slice(0, 7);
+      zeitraumVon = `${monat}-01`;
+      zeitraumBis = monatsEnde(monat);
+    }
+  }
+  const stichtag = typeof src.stichtag === "string" && src.stichtag.trim()
+    ? src.stichtag.trim()
+    : zeitraumBis;
+  if (!istIsoDatum(zeitraumVon) || !istIsoDatum(zeitraumBis) || zeitraumBis < zeitraumVon || !istIsoDatum(stichtag)) {
+    return {
+      ok: false,
+      status: 422,
+      code: "ZEITRAUM_UNGUELTIG",
+      fehler: "zeitraumVon, zeitraumBis und stichtag müssen gültige ISO-Daten (JJJJ-MM-TT) mit bis >= von sein.",
+    };
+  }
+  return { ok: true, zeitraumVon, zeitraumBis, stichtag };
+}
+
+async function listeAusStore(store, key) {
+  const roh = await store.get(key, { type: "json" });
+  if (roh === null || roh === undefined) return { ok: true, eintraege: [] };
+  if (!Array.isArray(roh)) {
+    return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Abrechnungsliste ist beschädigt (fail-closed)." };
+  }
+  return { ok: true, eintraege: roh };
+}
+
+async function zustandAusStore(store) {
+  const roh = await store.get(ABRECHNUNG_ZUSTAND_KEY, { type: "json" });
+  if (roh === null || roh === undefined) return { ok: true, zustand: zustandErstellen({}) };
+  if (!istObjekt(roh)) {
+    return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Buchhaltungszustand ist beschädigt (fail-closed)." };
+  }
+  try {
+    return { ok: true, zustand: zustandErstellen(roh) };
+  } catch {
+    return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Buchhaltungszustand ist beschädigt (fail-closed)." };
+  }
+}
+
+function qaListeFiltern(eintraege, qaRaum, qaMandanten) {
+  if (!qaRaum || !qaMandanten) return eintraege;
+  return eintraege.filter((e) => {
+    if (!istObjekt(e)) return false;
+    if (typeof e.raum === "string" && e.raum.trim() && e.raum.trim() !== qaRaum) return false;
+    if (e.mandantId !== undefined && e.mandantId !== null && e.mandantId !== "" && !qaMandanten.has(String(e.mandantId))) {
+      return false;
+    }
+    return true;
+  });
+}
+
+function zustandFuerQaFiltern(zustand, qaMandanten) {
+  if (!qaMandanten) return zustand;
+  const passt = (e) => istObjekt(e) && e.mandantId !== undefined && qaMandanten.has(String(e.mandantId));
+  return zustandErstellen({
+    rechnungen: zustand.rechnungen.filter(passt),
+    korrekturBelege: zustand.korrekturBelege.filter(passt),
+    buchungen: zustand.buchungen.filter(passt),
+    mahnverlauf: zustand.mahnverlauf.filter(passt),
+    ereignisIds: zustand.ereignisIds,
+    audit: [],
+  });
+}
+
+function exportFehlerCode(err) {
+  const msg = String((err && err.message) || "");
+  if (msg === "DATEV_AGGREGAT_NICHT_ERLAUBT") return "DATEV_AGGREGAT_NICHT_ERLAUBT";
+  if (msg === "GEMISCHTE_WAEHRUNGEN") return "GEMISCHTE_WAEHRUNGEN";
+  if (msg === "WAEHRUNG_UNGUELTIG") return "WAEHRUNG_UNGUELTIG";
+  return "EXPORT_FEHLGESCHLAGEN";
+}
+
+function fehlerStatusFuerCode(code, standard = 422) {
+  if (code === "LIVE_GESPERRT" || code === "AUTO_MAHNUNG_GESPERRT") return 403;
+  if (code === "NICHT_GEFUNDEN" || code === "KEINE_DOKUMENTE" || code === "RECHNUNG_NICHT_GEFUNDEN") return 404;
+  if (code === "ANGEBOT_BEREITS_UEBERNOMMEN" || code === "BEREITS_ERLEDIGT") return 409;
+  return standard;
+}
+
+/** @type {Record<string, (ctx: any) => Promise<any>>} */
+const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
+  async kpiFn({ store, query, qaRaum, qaMandanten, jetztIso }) {
+    const zr = zeitraumAusEingabe(jetztIso, query);
+    if (!zr.ok) return zr;
+    const vtErg = await listeAusStore(store, ABRECHNUNG_VERTRAEGE_KEY);
+    if (!vtErg.ok) return vtErg;
+    const zuErg = await zustandAusStore(store);
+    if (!zuErg.ok) return zuErg;
+    const vertraege = qaListeFiltern(vtErg.eintraege, qaRaum, qaMandanten);
+    const zustand = qaRaum && qaMandanten ? zustandFuerQaFiltern(zuErg.zustand, qaMandanten) : zuErg.zustand;
+    try {
+      const kpis = betreiberKpisBerechnen({
+        vertraege,
+        zustand,
+        zeitraumVon: zr.zeitraumVon,
+        zeitraumBis: zr.zeitraumBis,
+        stichtag: zr.stichtag,
+        waehrung: query.waehrung || null,
+      });
+      return { ok: true, daten: kpis };
+    } catch (e) {
+      return {
+        ok: false,
+        status: 422,
+        code: "KPI_BERECHNUNG_FEHLGESCHLAGEN",
+        fehler: e && e.message ? e.message : "KPI-Berechnung fehlgeschlagen.",
+      };
+    }
+  },
+
+  async kundenLesenFn({ store, query, qaRaum, qaMandanten }) {
+    const erg = await listeAusStore(store, ABRECHNUNG_KUNDEN_KEY);
+    if (!erg.ok) return erg;
+    let eintraege = qaListeFiltern(erg.eintraege, qaRaum, qaMandanten);
+    if (query.mandantId) eintraege = eintraege.filter((e) => istObjekt(e) && e.mandantId === query.mandantId);
+    return { ok: true, daten: { eintraege } };
+  },
+
+  async kundeFn({ store, daten }) {
+    const eingabe = istObjekt(daten.kunde) ? daten.kunde : daten;
+    const pr = kundeStammdatenPruefen(eingabe);
+    if (!pr.ok || !pr.kunde) {
+      return {
+        ok: false,
+        status: 422,
+        code: "KUNDE_UNGUELTIG",
+        fehler: pr.fehler.join(" ") || "Ungültige Kundendaten.",
+      };
+    }
+    const erg = await listeAusStore(store, ABRECHNUNG_KUNDEN_KEY);
+    if (!erg.ok) return erg;
+    const gefiltert = erg.eintraege.filter((e) => !istObjekt(e) || e.kundeId !== pr.kunde.kundeId);
+    await store.setJSON(ABRECHNUNG_KUNDEN_KEY, [...gefiltert, pr.kunde]);
+    return { ok: true, status: 201, daten: { eintrag: pr.kunde } };
+  },
+
+  async vertraegeLesenFn({ store, query, qaRaum, qaMandanten }) {
+    const erg = await listeAusStore(store, ABRECHNUNG_VERTRAEGE_KEY);
+    if (!erg.ok) return erg;
+    let eintraege = qaListeFiltern(erg.eintraege, qaRaum, qaMandanten);
+    if (query.mandantId) eintraege = eintraege.filter((e) => istObjekt(e) && e.mandantId === query.mandantId);
+    return { ok: true, daten: { eintraege } };
+  },
+
+  async vertragFn({ store, aktion, daten, sitzung, jetztIso }) {
+    const erg = await listeAusStore(store, ABRECHNUNG_VERTRAEGE_KEY);
+    if (!erg.ok) return erg;
+    if (aktion === "aendern" || aktion === "aenderung") {
+      const vertragsId = typeof daten.vertragsId === "string" ? daten.vertragsId : "";
+      const idx = erg.eintraege.findIndex((e) => istObjekt(e) && e.vertragsId === vertragsId);
+      if (idx < 0) return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Vertrag nicht gefunden." };
+      const aendErg = vertragsAenderungPlanen(erg.eintraege[idx], {
+        ...(istObjekt(daten.aenderung) ? daten.aenderung : daten),
+        durch: sitzung.akteur,
+        erstelltAm: jetztIso,
+      });
+      if (!aendErg.ok) {
+        const code = typeof aendErg.code === "string" ? aendErg.code : "VERTRAG_AENDERUNG_UNGUELTIG";
+        return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: aendErg.fehler || "Vertragsänderung abgewiesen." };
+      }
+      const neu = [...erg.eintraege];
+      neu[idx] = aendErg.lebenszyklus;
+      await store.setJSON(ABRECHNUNG_VERTRAEGE_KEY, neu);
+      return { ok: true, status: 200, daten: { eintrag: aendErg.lebenszyklus } };
+    }
+    const angelegt = vertragsLebenszyklusAnlegen({
+      ...(istObjekt(daten.vertrag) ? daten.vertrag : daten),
+      durch: sitzung.akteur,
+      erstelltAm: jetztIso,
+    });
+    if (!angelegt.ok) {
+      const code = typeof angelegt.code === "string" ? angelegt.code : "VERTRAG_UNGUELTIG";
+      return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: angelegt.fehler || "Vertragsdaten ungültig." };
+    }
+    const rest = erg.eintraege.filter((e) => !istObjekt(e) || !angelegt.lebenszyklus.vertragsId || e.vertragsId !== angelegt.lebenszyklus.vertragsId);
+    await store.setJSON(ABRECHNUNG_VERTRAEGE_KEY, [...rest, angelegt.lebenszyklus]);
+    return { ok: true, status: 201, daten: { eintrag: angelegt.lebenszyklus } };
+  },
+
+  async angeboteLesenFn({ store, query, qaRaum, qaMandanten }) {
+    const erg = await listeAusStore(store, ABRECHNUNG_ANGEBOTE_KEY);
+    if (!erg.ok) return erg;
+    let eintraege = qaListeFiltern(erg.eintraege, qaRaum, qaMandanten);
+    if (query.mandantId) eintraege = eintraege.filter((e) => istObjekt(e) && e.mandantId === query.mandantId);
+    return { ok: true, daten: { eintraege } };
+  },
+
+  async angebotFn({ store, aktion, daten, sitzung, jetztIso }) {
+    const erg = await listeAusStore(store, ABRECHNUNG_ANGEBOTE_KEY);
+    if (!erg.ok) return erg;
+    if (aktion === "version" || aktion === "status" || aktion === "uebernehmen") {
+      const angebotId = typeof daten.angebotId === "string" ? daten.angebotId : "";
+      const idx = erg.eintraege.findIndex((e) => istObjekt(e) && e.angebotId === angebotId);
+      if (idx < 0) return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Angebot nicht gefunden." };
+      const aktuell = erg.eintraege[idx];
+      let res;
+      if (aktion === "version") {
+        res = angebotVersionErstellen(aktuell, istObjekt(daten.aenderung) ? daten.aenderung : daten);
+      } else if (aktion === "status") {
+        res = angebotStatusWechseln(aktuell, {
+          ...(istObjekt(daten.wechsel) ? daten.wechsel : daten),
+          durch: sitzung.akteur,
+          am: heuteAusIso(jetztIso),
+        });
+      } else {
+        res = angebotInVertragUebernehmen(aktuell, {
+          ...(istObjekt(daten.optionen) ? daten.optionen : daten),
+          durch: sitzung.akteur,
+          erstelltAm: jetztIso,
+        });
+      }
+      if (!res.ok) {
+        const code = typeof res.code === "string" ? res.code : "ANGEBOT_FEHLER";
+        return { ok: false, status: fehlerStatusFuerCode(code, res.status || 422), code, fehler: res.fehler || "Angebotsaktion abgewiesen." };
+      }
+      const neu = [...erg.eintraege];
+      neu[idx] = res.angebot;
+      await store.setJSON(ABRECHNUNG_ANGEBOTE_KEY, neu);
+      if (aktion === "uebernehmen" && res.lebenszyklus) {
+        const vtErg = await listeAusStore(store, ABRECHNUNG_VERTRAEGE_KEY);
+        if (!vtErg.ok) return vtErg;
+        await store.setJSON(ABRECHNUNG_VERTRAEGE_KEY, [...vtErg.eintraege, res.lebenszyklus]);
+      }
+      return {
+        ok: true,
+        status: 200,
+        daten: res.lebenszyklus ? { angebot: res.angebot, vertrag: res.lebenszyklus } : { angebot: res.angebot },
+      };
+    }
+    const angelegt = angebotAnlegen(istObjekt(daten.angebot) ? daten.angebot : daten);
+    if (!angelegt.ok) {
+      const code = typeof angelegt.code === "string" ? angelegt.code : "ANGEBOT_UNGUELTIG";
+      return { ok: false, status: fehlerStatusFuerCode(code, angelegt.status || 422), code, fehler: angelegt.fehler || "Angebotsdaten ungültig." };
+    }
+    const rest = erg.eintraege.filter((e) => !istObjekt(e) || e.angebotId !== angelegt.angebot.angebotId);
+    await store.setJSON(ABRECHNUNG_ANGEBOTE_KEY, [...rest, angelegt.angebot]);
+    return { ok: true, status: 201, daten: { eintrag: angelegt.angebot } };
+  },
+
+  async rechnungenLesenFn({ store, query, qaRaum, qaMandanten }) {
+    if (query.nummer) {
+      const einzel = await rechnungLesen(store, query.nummer);
+      if (!einzel) return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Rechnung nicht gefunden." };
+      if (qaRaum && qaMandanten && einzel.mandantId && !qaMandanten.has(String(einzel.mandantId))) {
+        return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", fehler: "Zugriff außerhalb des zugewiesenen QA-Raums ist gesperrt." };
+      }
+      return { ok: true, daten: { eintrag: einzel } };
+    }
+    const zuErg = await zustandAusStore(store);
+    if (!zuErg.ok) return zuErg;
+    const zustand = qaRaum && qaMandanten ? zustandFuerQaFiltern(zuErg.zustand, qaMandanten) : zuErg.zustand;
+    return { ok: true, daten: { eintraege: zustand.rechnungen } };
+  },
+
+  async rechnungFn({ store, daten, jetztIso }) {
+    const modusRoh = typeof daten.modus === "string" ? daten.modus.trim().toLowerCase() : "entwurf";
+    if (modusRoh === "produktiv") {
+      return { ok: false, status: 403, code: "LIVE_GESPERRT", fehler: "Produktive Rechnungserstellung ist gesperrt." };
+    }
+    const modus = modusRoh === "test" ? "test" : "entwurf";
+    const erg = await rechnungErstellen(store, {
+      ...(istObjekt(daten.rechnung) ? daten.rechnung : daten),
+      modus,
+      jetztIso,
+    });
+    if (!erg.ok) {
+      const code = typeof erg.code === "string" ? erg.code : "RECHNUNG_FEHLER";
+      return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Rechnungserstellung abgewiesen." };
+    }
+    return { ok: true, status: 201, daten: erg };
+  },
+
+  async laeufeLesenFn({ store, qaRaum, qaMandanten }) {
+    const testStand = await store.get(RECHNUNGSLAUF_TEST_KEY, { type: "json" });
+    const produktivStand = await store.get(RECHNUNGSLAUF_ZUSTAND_KEY, { type: "json" });
+    const laufFiltern = (doc) => {
+      if (!qaRaum || !qaMandanten || !istObjekt(doc)) return doc ?? null;
+      return {
+        ...doc,
+        ...(Array.isArray(doc.monate)
+          ? {
+              monate: doc.monate.map((m) => (istObjekt(m) && Array.isArray(m.eintraege)
+                ? { ...m, eintraege: qaListeFiltern(m.eintraege, qaRaum, qaMandanten) }
+                : m)),
+            }
+          : {}),
+      };
+    };
+    return {
+      ok: true,
+      daten: {
+        test: laufFiltern(testStand),
+        produktiv: laufFiltern(produktivStand),
+      },
+    };
+  },
+
+  async laufFn({ store, aktion, daten, vorgangId, jetztIso }) {
+    const modusRoh = typeof daten.modus === "string" ? daten.modus.trim().toLowerCase() : "vorschau";
+    if (modusRoh === "produktiv") {
+      return {
+        ok: false,
+        status: 403,
+        code: "LIVE_GESPERRT",
+        fehler: "Automatischer produktiver Rechnungslauf ist gesperrt (AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN=false).",
+      };
+    }
+    if (aktion === "einzelkunde" || aktion === "wiederholen") {
+      return einzelKundeWiederholen(store, {
+        modus: "test",
+        monat: daten.monat,
+        kunde: daten.kunde,
+        jetzt: jetztIso,
+        ausfuehrungsId: vorgangId,
+        rechnungErstellenFn: async (kunde, ctx) => rechnungErstellen(store, {
+          ...(istObjekt(daten.rechnungVorlage) ? daten.rechnungVorlage : {}),
+          modus: "test",
+          mandantId: kunde.mandantId,
+          abrechnungsMonat: ctx.monat,
+          jetztIso,
+        }),
+      });
+    }
+    if (modusRoh === "test") {
+      return rechnungslaufAusfuehren(store, {
+        modus: "test",
+        abrechnungstag: daten.abrechnungstag,
+        monat: daten.monat || undefined,
+        jetzt: jetztIso,
+        kunden: Array.isArray(daten.kunden) ? daten.kunden : [],
+        ausfuehrungsId: vorgangId,
+        rechnungErstellenFn: async (kunde, ctx) => rechnungErstellen(store, {
+          ...(istObjekt(daten.rechnungVorlage) ? daten.rechnungVorlage : {}),
+          modus: "test",
+          mandantId: kunde.mandantId,
+          abrechnungsMonat: ctx.monat,
+          jetztIso,
+        }),
+      });
+    }
+    return laufVorschau(store, {
+      abrechnungstag: daten.abrechnungstag,
+      monat: daten.monat || undefined,
+      jetzt: jetztIso,
+      kunden: Array.isArray(daten.kunden) ? daten.kunden : [],
+      ausfuehrungsId: vorgangId,
+    });
+  },
+
+  async dokumenteLesenFn({ store, query, qaRaum, qaMandanten }) {
+    if (query.archId && query.mandantId) {
+      const einzel = await archivEinzelLaden(store, { mandantId: query.mandantId, archId: query.archId });
+      if (!einzel.ok) {
+        const code = typeof einzel.code === "string" ? einzel.code : "ARCHIV_FEHLER";
+        return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: einzel.fehler || "Archivdokument nicht lesbar." };
+      }
+      return {
+        ok: true,
+        daten: {
+          metadaten: einzel.metadaten,
+          pdfBytes: einzel.pdf.byteLength,
+          hatXml: einzel.xml !== null,
+        },
+      };
+    }
+    if (query.mandantId) {
+      const eintraege = await archivSuchen(store, {
+        mandantId: query.mandantId,
+        vertragId: query.vertragId,
+        jahr: query.jahr,
+        monat: query.monat,
+        rechnungNummer: query.rechnungNummer,
+        nurAktuellste: query.nurAktuellste === "true",
+      });
+      return { ok: true, daten: { eintraege } };
+    }
+    if (qaRaum && qaMandanten) {
+      const gesamt = [];
+      for (const mandantId of qaMandanten) {
+        const treffer = await archivSuchen(store, {
+          mandantId,
+          vertragId: query.vertragId,
+          jahr: query.jahr,
+          monat: query.monat,
+          rechnungNummer: query.rechnungNummer,
+          nurAktuellste: query.nurAktuellste === "true",
+        });
+        gesamt.push(...treffer);
+      }
+      return { ok: true, daten: { eintraege: gesamt } };
+    }
+    return { ok: true, daten: { eintraege: [] } };
+  },
+
+  async dokumentFn({ store, aktion, daten }) {
+    if (aktion === "zip" || aktion === "sammel_zip") {
+      const zipErg = await archivSammelZipErzeugen(store, {
+        mandantId: daten.mandantId,
+        vertragId: daten.vertragId,
+        jahr: daten.jahr,
+        monat: daten.monat,
+        rechnungNummer: daten.rechnungNummer,
+        nurAktuellste: daten.nurAktuellste === true,
+      });
+      if (!zipErg.ok) {
+        const code = typeof zipErg.code === "string" ? zipErg.code : "ARCHIV_ZIP_FEHLER";
+        return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: zipErg.fehler || "ZIP-Erstellung fehlgeschlagen." };
+      }
+      return {
+        ok: true,
+        daten: {
+          bytes: zipErg.bytes,
+          sha256: zipErg.sha256,
+          anzahlDokumente: zipErg.anzahlDokumente,
+          anzahlDateien: zipErg.anzahlDateien,
+          kodierung: "base64",
+          inhaltBase64: Buffer.from(zipErg.zip).toString("base64"),
+        },
+      };
+    }
+    return { ok: false, status: 400, code: "AKTION_UNGUELTIG", fehler: "Erlaubte Aktion für Dokumente: zip." };
+  },
+
+  async mahnwesenLesenFn({ store, query, qaRaum, qaMandanten, jetztIso }) {
+    const zuErg = await zustandAusStore(store);
+    if (!zuErg.ok) return zuErg;
+    const zustand = qaRaum && qaMandanten ? zustandFuerQaFiltern(zuErg.zustand, qaMandanten) : zuErg.zustand;
+    const stichtag = typeof query.stichtag === "string" && istIsoDatum(query.stichtag)
+      ? query.stichtag
+      : heuteAusIso(jetztIso);
+    const op = offenePostenBerechnen(zustand, { stichtag });
+    return { ok: true, daten: op };
+  },
+
+  async mahnFn({ store, daten, sitzung, jetztIso }) {
+    const zuErg = await zustandAusStore(store);
+    if (!zuErg.ok) return zuErg;
+    const erg = mahnungAusloesen(zuErg.zustand, {
+      ...daten,
+      stichtag: typeof daten.stichtag === "string" ? daten.stichtag : heuteAusIso(jetztIso),
+      urheber: sitzung.akteur,
+      liveFreigegeben: false,
+    });
+    if (!erg.ok) {
+      const code = typeof erg.code === "string" ? erg.code : "MAHNUNG_FEHLER";
+      return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Mahnung abgewiesen." };
+    }
+    return { ok: false, status: 403, code: "AUTO_MAHNUNG_GESPERRT", fehler: "Automatisches Mahnwesen ist nicht freigegeben." };
+  },
+
+  async korrekturenLesenFn({ store, qaRaum, qaMandanten }) {
+    const zuErg = await zustandAusStore(store);
+    if (!zuErg.ok) return zuErg;
+    const zustand = qaRaum && qaMandanten ? zustandFuerQaFiltern(zuErg.zustand, qaMandanten) : zuErg.zustand;
+    return { ok: true, daten: { eintraege: zustand.korrekturBelege } };
+  },
+
+  async korrekturFn({ store, aktion, daten, sitzung, jetztIso }) {
+    const zuErg = await zustandAusStore(store);
+    if (!zuErg.ok) return zuErg;
+    const eingabe = {
+      ...daten,
+      datum: typeof daten.datum === "string" ? daten.datum : heuteAusIso(jetztIso),
+      urheber: sitzung.akteur,
+    };
+    let erg;
+    if (aktion === "storno") erg = stornoErstellen(zuErg.zustand, eingabe);
+    else if (aktion === "teilkorrektur") erg = teilkorrekturErstellen(zuErg.zustand, eingabe);
+    else if (aktion === "gutschrift") erg = gutschriftErstellen(zuErg.zustand, eingabe);
+    else return { ok: false, status: 400, code: "AKTION_UNGUELTIG", fehler: "Erlaubte Aktionen: storno, teilkorrektur, gutschrift." };
+    if (!erg.ok) {
+      const code = typeof erg.code === "string" ? erg.code : "KORREKTUR_FEHLER";
+      return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Korrekturbeleg abgewiesen." };
+    }
+    await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, erg.zustand);
+    return { ok: true, status: 201, daten: { beleg: erg.beleg, saldo: erg.saldo } };
+  },
+
+  async ausnahmenLesenFn({ store, query, qaRaum, qaMandanten }) {
+    const erg = await ausnahmenAuflisten(store, {
+      raum: qaRaum || query.raum || undefined,
+      mandantId: query.mandantId || undefined,
+      status: query.status || undefined,
+      art: query.art || undefined,
+    });
+    if (!erg.ok) return erg;
+    const eintraege = qaListeFiltern(erg.eintraege, qaRaum, qaMandanten);
+    return { ok: true, daten: { zusammenfassung: erg.zusammenfassung, eintraege } };
+  },
+
+  async ausnahmeFn({ store, aktion, daten, sitzung, jetztIso }) {
+    const id = typeof daten.id === "string" ? daten.id : (typeof daten.ausnahmeId === "string" ? daten.ausnahmeId : "");
+    if (!id) return { ok: false, status: 422, code: "AUSNAHME_ID_FEHLT", fehler: "Ausnahme-ID fehlt." };
+    const opt = {
+      akteur: sitzung.akteur,
+      jetzt: jetztIso,
+      raum: daten.raum || undefined,
+      mandantId: daten.mandantId || undefined,
+    };
+    if (aktion === "klaerung" || aktion === "zur_klaerung") {
+      return ausnahmeZurKlaerung(store, id, { ...opt, grund: daten.grund });
+    }
+    if (aktion === "erledigen") {
+      return ausnahmeErledigen(store, id, { ...opt, notiz: daten.notiz });
+    }
+    if (aktion === "wiederholen") {
+      return ausnahmeWiederholen(store, id, {
+        ...opt,
+        wiederholenFn: async () => ({
+          ok: false,
+          wiederholbar: false,
+          code: "WIEDERHOLUNG_OHNE_ADAPTER",
+          fehler: "Kein ausführbarer Fachadapter für diese Ausnahme verbunden.",
+        }),
+      });
+    }
+    return { ok: false, status: 400, code: "AKTION_UNGUELTIG", fehler: "Erlaubte Aktionen: klaerung, erledigen, wiederholen." };
+  },
+
+  async excelVorschauFn({ store, daten, jetztIso }) {
+    const rohB64 = typeof daten.xlsxBase64 === "string"
+      ? daten.xlsxBase64
+      : (typeof daten.dateiBase64 === "string"
+          ? daten.dateiBase64
+          : (typeof daten.inhaltBase64 === "string" ? daten.inhaltBase64 : ""));
+    const b64 = rohB64.replace(/\s+/g, "");
+    if (!b64 || b64.length % 4 !== 0 || b64.length > EXCEL_IMPORT_MAX_BYTES * 2 || !BASE64_RE.test(b64)) {
+      return {
+        ok: false,
+        status: 422,
+        code: "XLSX_BASE64_UNGUELTIG",
+        fehler: "Erwartet xlsxBase64 mit gültigem Base64-Inhalt.",
+      };
+    }
+    const buf = Buffer.from(b64, "base64");
+    const kErg = await listeAusStore(store, ABRECHNUNG_KUNDEN_KEY);
+    if (!kErg.ok) return kErg;
+    const vErg = await listeAusStore(store, ABRECHNUNG_VERTRAEGE_KEY);
+    if (!vErg.ok) return vErg;
+    const vorschau = excelV4ImportVorschau(buf, {
+      bestehendeKunden: kErg.eintraege,
+      bestehendeVertraege: vErg.eintraege,
+      maxBytes: EXCEL_IMPORT_MAX_BYTES,
+    });
+    if (!vorschau.ok) {
+      const erster = Array.isArray(vorschau.fehler) && vorschau.fehler[0] ? vorschau.fehler[0] : null;
+      const code = erster && typeof erster.code === "string" ? erster.code : "EXCEL_IMPORT_UNGUELTIG";
+      return {
+        ok: false,
+        status: 422,
+        code,
+        fehler: (erster && erster.meldung) || "Excel-V4-Vorschau fehlgeschlagen.",
+      };
+    }
+    const vorschauId = neueId("vor");
+    const altRoh = await store.get(ABRECHNUNG_IMPORT_VORSCHAU_KEY, { type: "json" });
+    const altMap = istObjekt(altRoh) ? { ...altRoh } : {};
+    const keys = Object.keys(altMap);
+    if (keys.length >= MAX_IMPORT_VORSCHAUEN) {
+      delete altMap[keys[0]];
+    }
+    altMap[vorschauId] = { vorschau, erstelltAm: jetztIso };
+    await store.setJSON(ABRECHNUNG_IMPORT_VORSCHAU_KEY, altMap);
+    return { ok: true, daten: { vorschauId, ...vorschau } };
+  },
+
+  async excelUebernehmenFn({ store, daten }) {
+    const vorschauId = typeof daten.vorschauId === "string" ? daten.vorschauId.trim() : "";
+    const altRoh = await store.get(ABRECHNUNG_IMPORT_VORSCHAU_KEY, { type: "json" });
+    const eintrag = istObjekt(altRoh) ? altRoh[vorschauId] : null;
+    if (!eintrag || !istObjekt(eintrag.vorschau)) {
+      return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Import-Vorschau nicht gefunden." };
+    }
+    const modusRoh = typeof daten.modus === "string" ? daten.modus.trim().toLowerCase() : "vorschau";
+    if (modusRoh === "produktiv") {
+      return {
+        ok: false,
+        status: 403,
+        code: "LIVE_GESPERRT",
+        fehler: "Produktive Übernahme ist gesperrt.",
+      };
+    }
+    const modus = modusRoh === "test" ? "test" : "vorschau";
+    const erg = excelV4ImportUebernehmen(eintrag.vorschau, {
+      bestaetigt: daten.vorschauBestaetigt === true,
+      modus,
+    });
+    if (!erg.ok) {
+      const code = typeof erg.code === "string" ? erg.code : "EXCEL_UEBERNAHME_FEHLER";
+      return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Import-Übernahme abgewiesen." };
+    }
+    return { ok: true, daten: erg };
+  },
+
+  async exportFn({ store, methode, query, daten, qaRaum, qaMandanten, jetztIso }) {
+    const quelle = methode === "GET" ? query : (istObjekt(daten) ? daten : {});
+    const art = typeof quelle.art === "string" && quelle.art.trim() ? quelle.art.trim() : "offene_posten";
+    const format = typeof quelle.format === "string" && quelle.format.trim() ? quelle.format.trim() : "csv";
+    if (!EXPORT_ARTEN.includes(art)) {
+      return { ok: false, status: 422, code: "EXPORT_ART_UNGUELTIG", fehler: "Unbekannte Exportart." };
+    }
+    if (!EXPORT_FORMATE.includes(format)) {
+      return { ok: false, status: 422, code: "EXPORT_FORMAT_UNGUELTIG", fehler: "Unbekanntes Exportformat." };
+    }
+    const zr = zeitraumAusEingabe(jetztIso, quelle);
+    if (!zr.ok) return zr;
+    const zuErg = await zustandAusStore(store);
+    if (!zuErg.ok) return zuErg;
+    const zustand = qaRaum && qaMandanten ? zustandFuerQaFiltern(zuErg.zustand, qaMandanten) : zuErg.zustand;
+    try {
+      const erg = exportErzeugen({
+        art,
+        format,
+        zustand,
+        zeitraumVon: zr.zeitraumVon,
+        zeitraumBis: zr.zeitraumBis,
+        stichtag: zr.stichtag,
+        waehrung: quelle.waehrung || null,
+      });
+      if (Buffer.isBuffer(erg.daten) || erg.daten instanceof Uint8Array) {
+        const buf = Buffer.from(erg.daten);
+        return {
+          ok: true,
+          daten: {
+            dateiname: erg.dateiname,
+            mime: erg.mime,
+            hinweis: erg.hinweis,
+            zeilenAnzahl: erg.zeilenAnzahl,
+            bytes: buf.byteLength,
+            kodierung: "base64",
+            inhaltBase64: buf.toString("base64"),
+          },
+        };
+      }
+      const text = String(erg.daten ?? "");
+      return {
+        ok: true,
+        daten: {
+          dateiname: erg.dateiname,
+          mime: erg.mime,
+          hinweis: erg.hinweis,
+          zeilenAnzahl: erg.zeilenAnzahl,
+          bytes: Buffer.byteLength(text, "utf8"),
+          kodierung: "utf8",
+          inhalt: text,
+        },
+      };
+    } catch (e) {
+      return {
+        ok: false,
+        status: 422,
+        code: exportFehlerCode(e),
+        fehler: e && e.message ? e.message : "Export fehlgeschlagen.",
+      };
+    }
+  },
+});
+
 function depFunktionAufloesen(deps, route, methode, aktionNorm) {
   if (route.bereich === "excel-import") {
-    if (IMPORT_VORSCHAU_AKTIONEN.has(aktionNorm)) {
-      return typeof deps.excelVorschauFn === "function" ? deps.excelVorschauFn : null;
-    }
-    if (IMPORT_BESTAETIGUNG_AKTIONEN.has(aktionNorm)) {
-      return typeof deps.excelUebernehmenFn === "function" ? deps.excelUebernehmenFn : null;
-    }
-    return null;
+    const depName = IMPORT_VORSCHAU_AKTIONEN.has(aktionNorm)
+      ? "excelVorschauFn"
+      : (IMPORT_BESTAETIGUNG_AKTIONEN.has(aktionNorm) ? "excelUebernehmenFn" : null);
+    if (!depName) return null;
+    if (hasOwn(deps, depName)) return typeof deps[depName] === "function" ? deps[depName] : null;
+    return typeof STANDARD_ABRECHNUNG_DEPS[depName] === "function" ? STANDARD_ABRECHNUNG_DEPS[depName] : null;
   }
   if (methode === "GET") {
-    if (route.lesenDep && typeof deps[route.lesenDep] === "function") return deps[route.lesenDep];
-    if (route.schreibenDep && typeof deps[route.schreibenDep] === "function") return deps[route.schreibenDep];
+    if (hasOwn(deps, route.lesenDep)) {
+      return typeof deps[route.lesenDep] === "function" ? deps[route.lesenDep] : null;
+    }
+    if (hasOwn(deps, route.schreibenDep)) {
+      return typeof deps[route.schreibenDep] === "function" ? deps[route.schreibenDep] : null;
+    }
+    if (route.lesenDep && typeof STANDARD_ABRECHNUNG_DEPS[route.lesenDep] === "function") {
+      return STANDARD_ABRECHNUNG_DEPS[route.lesenDep];
+    }
+    if (route.schreibenDep && typeof STANDARD_ABRECHNUNG_DEPS[route.schreibenDep] === "function") {
+      return STANDARD_ABRECHNUNG_DEPS[route.schreibenDep];
+    }
     return null;
   }
-  return route.schreibenDep && typeof deps[route.schreibenDep] === "function"
-    ? deps[route.schreibenDep]
+  if (hasOwn(deps, route.schreibenDep)) {
+    return typeof deps[route.schreibenDep] === "function" ? deps[route.schreibenDep] : null;
+  }
+  return route.schreibenDep && typeof STANDARD_ABRECHNUNG_DEPS[route.schreibenDep] === "function"
+    ? STANDARD_ABRECHNUNG_DEPS[route.schreibenDep]
     : null;
 }
 

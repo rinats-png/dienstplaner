@@ -322,8 +322,32 @@ describe("WR-07 / W-R22 — Abrechnungs-API Sicherheit & Fail-Closed", () => {
     expect(aufgerufen).toBe(0);
   });
 
-  it("antwortet ohne injizierte Fachmodule fail-closed mit 503 MODUL_NICHT_VERBUNDEN", async () => {
-    const { deps } = basisDeps();
+  it("antwortet bei explizit deaktivierten Fachmodulen (null) fail-closed mit 503 MODUL_NICHT_VERBUNDEN", async () => {
+    const nullDeps = {
+      kpiFn: null,
+      kundenLesenFn: null,
+      kundeFn: null,
+      vertraegeLesenFn: null,
+      vertragFn: null,
+      angeboteLesenFn: null,
+      angebotFn: null,
+      rechnungenLesenFn: null,
+      rechnungFn: null,
+      laeufeLesenFn: null,
+      laufFn: null,
+      dokumenteLesenFn: null,
+      dokumentFn: null,
+      mahnwesenLesenFn: null,
+      mahnFn: null,
+      korrekturenLesenFn: null,
+      korrekturFn: null,
+      ausnahmenLesenFn: null,
+      ausnahmeFn: null,
+      excelVorschauFn: null,
+      excelUebernehmenFn: null,
+      exportFn: null,
+    };
+    const { deps } = basisDeps({ deps: nullDeps });
     for (const pfad of ABRECHNUNG_PFADE) {
       if (pfad === "/api/abrechnung/excel-import") {
         const r = await abrechnungBehandeln(baueReq(pfad, { methode: "POST", body: { aktion: "vorschau" } }), deps);
@@ -335,6 +359,88 @@ describe("WR-07 / W-R22 — Abrechnungs-API Sicherheit & Fail-Closed", () => {
         expect((await r.json()).code).toBe("MODUL_NICHT_VERBUNDEN");
       }
     }
+  });
+
+  it("verdrahtet standardmäßig die echten server/lib/abrechnung/* Module (Übersicht, Vorschau-Lauf, Export, Excel-Import) und hält Live-Modi gesperrt", async () => {
+    const { deps } = basisDeps();
+
+    const rKpi = await abrechnungBehandeln(baueReq("/api/abrechnung/uebersicht?zeitraumVon=2026-12-01&zeitraumBis=2026-12-31"), deps);
+    expect(rKpi.status).toBe(200);
+    const jKpi = await rKpi.json();
+    expect(jKpi.ok).toBe(true);
+    expect(jKpi.bereich).toBe("uebersicht");
+    expect(jKpi.daten.waehrung).toBe("EUR");
+    expect(jKpi.daten.vertragsprognose.mrrCent).toBe(0);
+    expect(jKpi.daten.forderungen.offenCent).toBe(0);
+    expect(jKpi.sperren.AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN).toBe(false);
+
+    const rLaufVorschau = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungslauf", {
+      methode: "POST",
+      body: {
+        modus: "vorschau",
+        monat: "2026-12",
+        kunden: [{ raum: "raum-a", mandantId: "mand-a" }],
+      },
+    }), deps);
+    expect(rLaufVorschau.status).toBe(200);
+    const jLauf = await rLaufVorschau.json();
+    expect(jLauf.ok).toBe(true);
+    expect(jLauf.daten.modus).toBe("vorschau");
+    expect(jLauf.daten.liveZaehlerVerbraucht).toBe(false);
+
+    const rExport = await abrechnungBehandeln(baueReq("/api/abrechnung/export?art=offene_posten&format=csv&zeitraumVon=2026-12-01&zeitraumBis=2026-12-31"), deps);
+    expect(rExport.status).toBe(200);
+    const jExport = await rExport.json();
+    expect(jExport.ok).toBe(true);
+    expect(jExport.daten.mime).toContain("text/csv");
+    expect(jExport.daten.dateiname).toContain("offene_posten");
+    expect(jExport.daten.kodierung).toBe("utf8");
+    expect(typeof jExport.daten.inhalt).toBe("string");
+
+    const rExcelBad = await abrechnungBehandeln(baueReq("/api/abrechnung/excel-import", {
+      methode: "POST",
+      body: { aktion: "vorschau" },
+    }), deps);
+    expect(rExcelBad.status).toBe(422);
+    expect((await rExcelBad.json()).code).toBe("XLSX_BASE64_UNGUELTIG");
+
+    const rExcelNotZip = await abrechnungBehandeln(baueReq("/api/abrechnung/excel-import", {
+      methode: "POST",
+      body: { aktion: "vorschau", xlsxBase64: Buffer.from("kein-xlsx", "utf8").toString("base64") },
+    }), deps);
+    expect(rExcelNotZip.status).toBe(422);
+    const jExcel = await rExcelNotZip.json();
+    expect(jExcel.ok).toBe(false);
+    expect(typeof jExcel.code).toBe("string");
+
+    const rLaufLive = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungslauf", {
+      methode: "POST",
+      body: { modus: "produktiv" },
+    }), deps);
+    expect(rLaufLive.status).toBe(403);
+    expect((await rLaufLive.json()).code).toBe("LIVE_GESPERRT");
+
+    const rLaufLiveGet = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungslauf?modus=live"), deps);
+    expect(rLaufLiveGet.status).toBe(403);
+    expect((await rLaufLiveGet.json()).code).toBe("LIVE_GESPERRT");
+  });
+
+  it("verdrahtet standardmäßig Ausnahmen-Auflistung und sperrt automatische Mahnung fail-closed", async () => {
+    const { deps } = basisDeps();
+
+    const rAusn = await abrechnungBehandeln(baueReq("/api/abrechnung/ausnahmen"), deps);
+    expect(rAusn.status).toBe(200);
+    const jAusn = await rAusn.json();
+    expect(jAusn.ok).toBe(true);
+    expect(jAusn.daten.zusammenfassung.gesamt).toBe(0);
+    expect(jAusn.daten.eintraege).toEqual([]);
+
+    const rMahn = await abrechnungBehandeln(baueReq("/api/abrechnung/mahnwesen", {
+      methode: "POST",
+      body: { aktion: "pruefen", stufe: 1, rechnungId: "r-1" },
+    }), deps);
+    expect(rMahn.status).toBe(403);
+    expect((await rMahn.json()).code).toBe("AUTO_MAHNUNG_GESPERRT");
   });
 
   it("läuft mit gemockten Fachmodulen sauber durch, maskiert IBANs und entfernt Secrets aus Eingabe/Antwort/Audit", async () => {
