@@ -1701,6 +1701,19 @@ export default function abrechnungDefault(req) {
 }
 
 export const config = {
-  path: [...ABRECHNUNG_PFADE],
+  path: [
+    "/api/abrechnung/uebersicht",
+    "/api/abrechnung/kunden",
+    "/api/abrechnung/vertraege",
+    "/api/abrechnung/angebote",
+    "/api/abrechnung/rechnungen",
+    "/api/abrechnung/rechnungslauf",
+    "/api/abrechnung/dokumente",
+    "/api/abrechnung/mahnwesen",
+    "/api/abrechnung/korrekturen",
+    "/api/abrechnung/ausnahmen",
+    "/api/abrechnung/excel-import",
+    "/api/abrechnung/export",
+  ],
   lesegrenze: true,
 };

@@ -168,6 +168,8 @@ export function RechnungslaufArchivPanel({
 
   const headersRef = useRef(headers);
   headersRef.current = headers;
+  const filterKundeRef = useRef(filterKunde);
+  filterKundeRef.current = filterKunde;
 
   const zeigeLaeufe = bereich === "alle" || bereich === "laeufe";
   const zeigeArchiv = bereich === "alle" || bereich === "archiv";
@@ -180,7 +182,7 @@ export function RechnungslaufArchivPanel({
     try {
       const kopf = sitzungsKopf(headersRef.current);
       const dokQuery = new URLSearchParams();
-      const effMandantId = (mandantId || filterKunde || "").trim();
+      const effMandantId = (mandantId || filterKundeRef.current || "").trim();
       if (effMandantId) dokQuery.set("mandantId", effMandantId);
       const dokPfad = `${basisPfad}/dokumente${dokQuery.toString() ? `?${dokQuery.toString()}` : ""}`;
       const [laufRes, ausnRes, dokRes] = await Promise.all([
@@ -221,7 +223,7 @@ export function RechnungslaufArchivPanel({
       setLadeStatus("fehler");
       setFehler(e.message || "Rechnungsläufe und Archiv konnten nicht geladen werden.");
     }
-  }, [basisPfad, istDemo, hatInitialDaten, mandantId, filterKunde]);
+  }, [basisPfad, istDemo, hatInitialDaten, mandantId]);
 
   useEffect(() => {
     if (!istDemo && !hatInitialDaten) laden();

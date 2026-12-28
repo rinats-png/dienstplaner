@@ -178,7 +178,7 @@ export function excelImportDateiPruefen(datei, maxBytes = EXCEL_IMPORT_MAX_BYTES
   if (groesse > maxBytes) {
     return {
       ok: false,
-      grund: `Die Datei überschreitet das Größenlimit (${Math.round(maxBytes / (1024 * 1024))} MB).`,
+      grund: `Die Datei überschreitet das Größenlimit (${Math.floor(maxBytes / 1024)} KB).`,
     };
   }
   return { ok: true, name, groesse };
@@ -301,7 +301,7 @@ export function KundenVertraegePanel({
     if (istDemo) return;
     if (!dateiObj) {
       dateiStatusLeeren();
-      setFehler("Bitte zuerst eine gültige Excel-V4-Datei (.xlsx, .xls, .csv) auswählen.");
+      setFehler("Bitte zuerst eine gültige Excel-V4-Datei (.xlsx) auswählen.");
       return;
     }
     setLaeuft(true);

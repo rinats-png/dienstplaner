@@ -674,7 +674,7 @@ describe("Jeder produktive Zugriffspfad prüft mit", () => {
     /* W05c / ID 68 (27.12.2026): betreiber-wr4-status.mjs liest die Sitzung über arbeitssitzungLesen. */
     /* W32-KI-F13 / 54-F13 (27.12.2026, PLANERTEXT_AN=true; Live-LLM hinter CENTRIC_KI_ANBIETER_LIVE=ja + W112-B): planvorschlag-erklaerung.mjs liest die Sitzung über arbeitssitzungLesen (Sonde: wave32-ki-f13.test.js). */
     expect(leser.sort()).toEqual(["abrechnung.mjs", "altplan-upload.mjs", "altplan.mjs", "ausfallvorschlag.mjs", "bank-abgleich.mjs", "betreiber-wr4-status.mjs", "branchenregelwerke.mjs", "daten.mjs", "dienstmodell.mjs", "einladung-stapel.mjs",
-      "einladung.mjs"]);
+      "einladung.mjs",
       "einrichtungszugriff.mjs", "einsatzauswertung.mjs", "erklaerer.mjs", "fragendaten.mjs", "governance.mjs", "grosskunden.mjs",
       "gutachten.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "ki-loeschkontrolle.mjs", "lage.mjs", "lagerwellen.mjs", "mitbestimmung.mjs", "nachrichtenwerkstatt.mjs", "personalansatz.mjs", "planaenderungen.mjs",
       "planhistorie.mjs", "planvorschlag-erklaerung.mjs", "preisverwaltung.mjs", "qa-testausgang.mjs", "rabatte.mjs", "regel-erklaerer.mjs", "revierkontrolle.mjs", "rueckmeldung.mjs", "schichtmodell-analyse.mjs", "supportzugriff.mjs", "tarifwechsel.mjs", "tourenplan.mjs", "vertretung.mjs",
