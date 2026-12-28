@@ -368,7 +368,7 @@ describe("W20 Abnahme-Suite — IDs 59, 60, 61, 62, 63, 64-V4-A, 65, 66, 67", ()
     expect(SEPA_LIVE_FREIGEGEBEN).toBe(false);
     expect(SEPA_BUCHUNG_AKTIV).toBe(false);
     expect(SEPA_AUTO_EINZUG_ERLAUBT).toBe(false);
-    expect(ANBIETER).toEqual(["rechnung", "testausgang"]);
+    expect(ANBIETER).toEqual(["rechnung", "testausgang", "sepa_lastschrift", "ueberweisung"]);
     expect(produktiverZahlungsadapterHolen().code).toBe(ADAPTER_FEHLERCODES.LIVE_GESPERRT);
 
     expect(pspBasisUrlPruefen("http://psp.example/v1").ok).toBe(false);
