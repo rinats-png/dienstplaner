@@ -103,6 +103,7 @@ export const KLAERUNG_GRUENDE = Object.freeze([
   "mandant_konflikt",
   "storno_konflikt",
   "gebuehren_zuordnung_unklar",
+  "betrag_ungueltig",
 ]);
 const NICHT_BEZAHLT_END = new Set(["bezahlt", "ueberzahlt", "storniert"]);
 const IGNORIERTE_END_TO_END = new Set(["NOTPROVIDED", "N/A", "-"]);
@@ -311,6 +312,9 @@ function gutschriftAnwenden(zustand, r, { betragCent, waehrung, referenz, buchun
     return { ok: false, grund: "waehrung_konflikt" };
   }
   const vorStatus = r.status;
+  if (!Number.isSafeInteger(betragCent) || betragCent < 0 || !Number.isSafeInteger(r.bezahltCent + betragCent)) {
+    return { ok: false, grund: "betrag_ungueltig" };
+  }
   const neuBezahlt = r.bezahltCent + betragCent;
   r.bezahltCent = neuBezahlt;
   r.restbetragCent = Math.max(0, r.betragCent - neuBezahlt);

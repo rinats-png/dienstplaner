@@ -664,6 +664,9 @@ export function csvKontoauszugParsen(eingabe, opt = {}) {
       if (!gebRes.ok) {
         return fehlerAntwort("CSV_GEBUEHR_UNGUELTIG", `Zeile ${zeileNr}: Ungültiger Gebührenbetrag.`);
       }
+      if (gebRes.waehrung && gebRes.waehrung !== waehrung) {
+        return fehlerAntwort("CSV_WAEHRUNG_UNGUELTIG", `Zeile ${zeileNr}: Währungskonflikt zwischen Betrags- und Gebührenspalte.`);
+      }
       if (gebRes.betragCentAbs > 0) {
         gebuehrenCent = gebRes.betragCentAbs;
         gebuehrenWaehrung = gebRes.waehrung || waehrung;
@@ -713,8 +716,8 @@ export function csvKontoauszugParsen(eingabe, opt = {}) {
       }
     }
     if (!rsnCd) {
-      rsnCd = RCODE_TEXT_RE.exec(vorgangRoh)?.[1]
-        || RCODE_TEXT_RE.exec(vzRoh)?.[1]
+      rsnCd = RCODE_TEXT_RE.exec(vorgangRoh.toUpperCase())?.[1]
+        || RCODE_TEXT_RE.exec(vzRoh.toUpperCase())?.[1]
         || null;
     }
 
