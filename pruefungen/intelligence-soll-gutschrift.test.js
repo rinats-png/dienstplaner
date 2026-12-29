@@ -326,4 +326,14 @@ describe("6. eine Rechenstelle", () => {
     expect(q).not.toMatch(/wochenstunden\s*\/\s*5/);
     expect(q).not.toMatch(/dow\(d\) < 5 && !feiertagFuer\(m, d, p\)\) t\+\+/);
   });
+
+  it("vertragsstundenMonat und sollTag weisen Booleans, Arrays und Leerstrings bei wochenstunden ab", () => {
+    const x = betrieb({});
+    for (const falsch of [true, false, [40], {}, "", "   "]) {
+      const p = { ...x.p, wochenstunden: falsch };
+      expect(vertragsstundenMonat(x.m, p, "2027-02"), String(falsch)).toBe(0);
+      expect(sollTag(x.m, p, "2027-02-01").stunden, String(falsch)).toBe(0);
+    }
+    expect(vertragsstundenMonat(x.m, { ...x.p, wochenstunden: "40" }, "2027-02")).toBe(160);
+  });
 });

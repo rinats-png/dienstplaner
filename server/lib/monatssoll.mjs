@@ -266,11 +266,20 @@ function arbeitstageJeWoche(mu, wt) {
   return (n * 7) / L;
 }
 
+const alsZahl = (x) => {
+  if (typeof x === "number") return Number.isFinite(x) ? x : null;
+  if (typeof x === "string" && x.trim() !== "") {
+    const n = Number(x);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+};
+
 /** Tagessoll an einem Arbeitstag der Verteilung: Wochenstunden / Arbeitstage, bei hinterlegten Stunden im Verhältnis; null: nicht bestimmbar. */
 function verteilungSoll(e, wochenstunden, wt) {
   if (!e.tage.includes(wt)) return 0;
-  const w = Number(wochenstunden);
-  if (!(Number.isFinite(w) && w > 0)) return null;
+  const w = alsZahl(wochenstunden);
+  if (!(w !== null && w > 0)) return null;
   if (e.stunden && typeof e.stunden === "object") {
     let summe = 0;
     for (const t of e.tage) summe += Number(e.stunden[String(t)]) || 0;
@@ -294,13 +303,13 @@ export function sollTag(m, p, d) {
   if (!imDienst(p, d)) return { grundlage: "werktage", arbeitstag: false, feiertag: false, stunden: 0 };
   const eid = einheitAm(p, d);
   const frei = !!feiertag(d, landFuerEinheit(m, eid));
-  const w = Number(p.wochenstunden);
+  const w = alsZahl(p.wochenstunden);
   const wt = dow(d);
   const vomServer = serverSollAm(p, d);                                         // Teilrolle: das eigene Soll nach dem Modell
   if (vomServer !== null)
     return vomServer < 0 ? { grundlage: "folge", arbeitstag: false, feiertag: frei, stunden: vomServer, minderung: true }
       : { grundlage: "folge", arbeitstag: vomServer > 0, feiertag: frei, stunden: vomServer };
-  if (Number.isFinite(w) && w > 0) {
+  if (w !== null && w > 0) {
     /* Feiertagsregel des Betriebs (Kopf): nur gelesen, wenn der Tag ein Feiertag ist. */
     const regel = frei ? feiertagsregelVon(m) : FEIERTAGSREGEL_STANDARD;
     const entfaellt = frei && regel.diensttag !== "soll-bleibt";
@@ -320,7 +329,7 @@ export function sollTag(m, p, d) {
     }
   }
   const arbeitstag = wt < 5;
-  return { grundlage: "werktage", arbeitstag, feiertag: frei, stunden: arbeitstag && !frei ? p.wochenstunden / 5 : 0 };
+  return { grundlage: "werktage", arbeitstag, feiertag: frei, stunden: arbeitstag && !frei && w !== null && w > 0 ? w / 5 : 0 };
 }
 
 /**
@@ -344,7 +353,8 @@ function summe(m, p, tage) {
     const t = sollTag(m, p, d);
     if (t.grundlage === "werktage") { if (t.arbeitstag && !t.feiertag) werktage++; } else sonst += t.stunden;
   }
-  return Math.round((p.wochenstunden / 5 * werktage + sonst) * 100) / 100;
+  const w = alsZahl(p && p.wochenstunden);
+  return Math.round(((w !== null && w > 0 ? w : 0) / 5 * werktage + sonst) * 100) / 100;
 }
 
 const WERKTAGE_CACHE = new Map();
@@ -386,15 +396,15 @@ export function sollMonat(m, p, ym) {
       const eid = ke.eid;
       const land = landFuerEinheit(m, eid);
       const ftMap = feiertage(y, land);
-      const w = Number(p.wochenstunden);
+      const w = alsZahl(p.wochenstunden);
       const e = eid ? findeEinheit(m, eid) : null;
       const zTage = m && m.zyklus && Array.isArray(m.zyklus.tage) && m.zyklus.tage.length ? m.zyklus.tage : null;
       const hatBetriebsFolge = !!(e && !e.pool && zTage && typeof m.anker === "string" && !p.springer
         && p.imSchichtdienst !== false && (!p.schichtdienstAb || tag1 >= p.schichtdienstAb));
-      if (!hatBetriebsFolge || !(Number.isFinite(w) && w > 0)) {
+      if (!hatBetriebsFolge || !(w !== null && w > 0)) {
         /* Grundlage „werktage“ für den gesamten Monat. */
         const werktage = werktageImMonat(y, ym, tage, ftMap, land);
-        return Math.round((p.wochenstunden / 5 * werktage) * 100) / 100;
+        return Math.round(((w !== null && w > 0 ? w : 0) / 5 * werktage) * 100) / 100;
       }
       const baseWt = dow(tag1);
       const tz = p.teilzeit && p.teilzeit.aktiv ? p.teilzeit : null;
@@ -511,8 +521,8 @@ export function vertragsstundenMonat(m, p, ym) {
   } else {
     for (let i = 0; i < tage.length; i++) { const d = tage[i]; if ((baseWt + i) % 7 < 5 && !feiertag(d, landFuerEinheit(m, einheitAm(p, d)))) werktage++; }
   }
-  const w = Number(p && p.wochenstunden);
-  return Number.isFinite(w) && w > 0 ? Math.round(w / 5 * werktage * 100) / 100 : 0;
+  const w = alsZahl(p && p.wochenstunden);
+  return w !== null && w > 0 ? Math.round(w / 5 * werktage * 100) / 100 : 0;
 }
 
 /** Soll der Tage von–bis (beide einschließlich, JJJJ-MM-TT) — dieselbe Regel wie sollMonat (Teilmonat des Kontos). */
@@ -522,7 +532,8 @@ export function sollZeitraum(m, p, von, bis) {
     const t = sollTag(m, p, d);
     if (t.grundlage === "werktage") { if (t.arbeitstag && !t.feiertag) werktage++; } else sonst += t.stunden;
   }
-  return Math.round((p.wochenstunden / 5 * werktage + sonst) * 100) / 100;
+  const w = alsZahl(p && p.wochenstunden);
+  return Math.round(((w !== null && w > 0 ? w : 0) / 5 * werktage + sonst) * 100) / 100;
 }
 
 /**

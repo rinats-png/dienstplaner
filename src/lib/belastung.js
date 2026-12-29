@@ -2,6 +2,7 @@
 import { ISTDATEN_TEXT } from "../istdaten.js";
 import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { kontoGrenzen } from "../../server/lib/kontogrenzen.mjs";
+import { zweiterAbschnittLage } from "../../server/lib/schutzpruefung.mjs";
 import { addDays, dow, between } from "../regelwerk.js";
 import { heute } from "./datum.js";
 import { n1, n1Ist } from "./format.js";
@@ -43,12 +44,14 @@ export const ERMUEDUNG_GEWICHTE = {
   ueberstunden: 15,       // Stundenkonto über der Ausgleichsgrenze
 };
 
-/** In welcher Lage liegt ein Dienst? Für die Zählung der Wechsel. */
+/** In welcher Lage liegt ein Dienst (inkl. gültigem zweitem Abschnitt)? Für die Zählung der Wechsel. */
 export function schichtlage(da) {
   if (!da) return null;
   const beginn = Number(String(da.start).slice(0, 2)) * 60
     + Number(String(da.start).slice(3, 5));
-  if (da.ende <= da.start || beginn >= 1140 || beginn < 300) return "nacht";
+  const z = zweiterAbschnittLage(da);
+  if (da.ende <= da.start || beginn >= 1140 || beginn < 300
+    || (z && (z.bis > 1440 || z.von >= 1140 || z.bis >= 1320))) return "nacht";
   if (beginn < 660) return "frueh";
   return "spaet";
 }

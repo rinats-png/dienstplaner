@@ -18,7 +18,7 @@ import { bestandFuerRolle } from "../server/lib/rechte.mjs";
 import { branchenbestand, SITZUNGEN } from "./hilfen/branchenbetrieb.mjs";
 import { NAV_KUNDE, ansichtErlaubt } from "../src/app/navigation.js";
 import { readFileSync } from "node:fs";
-import { belastungsBildFuerSitz, ermuedung } from "../src/lib/belastung.js";
+import { belastungsBildFuerSitz, ermuedung, schichtlage } from "../src/lib/belastung.js";
 import { kontoPrognose } from "../src/lib/fachlogik.js";
 import { ISTDATEN_TEXT } from "../src/istdaten.js";
 import { Belastung } from "../src/ansichten/belastung.jsx";
@@ -234,5 +234,12 @@ describe("Stundenkonto-Ausgleichsgrenze (ausgleichGrenze) und fehlendes Konto in
     expect(block).toContain("konto === null ? 0 : Math.max(0, konto) / grenze");
     expect(block).toContain('was: "Stundenkonto nicht berücksichtigt"');
     expect(block).toContain("konto: n1Ist(konto)");
+  });
+
+  it("schichtlage erkennt geteilten Dienst mit Nacht-/Spätabschnitt als nacht", () => {
+    expect(schichtlage({ start: "07:00", ende: "11:00", zweiterAbschnitt: { start: "19:30", ende: "23:30" } })).toBe("nacht");
+    expect(schichtlage({ start: "07:00", ende: "11:00", zweiterAbschnitt: { start: "17:00", ende: "22:30" } })).toBe("nacht");
+    expect(schichtlage({ start: "07:00", ende: "11:00", zweiterAbschnitt: { start: "20:00", ende: "02:00" } })).toBe("nacht");
+    expect(schichtlage({ start: "07:00", ende: "11:00", zweiterAbschnitt: { start: "14:00", ende: "18:00" } })).toBe("frueh");
   });
 });
