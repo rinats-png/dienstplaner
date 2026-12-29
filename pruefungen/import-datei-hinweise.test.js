@@ -306,4 +306,48 @@ describe("ALT-02 Sicherheitsgrenzen & Legacy-.doc-Abweisung", () => {
     expect(rSpoof).toMatchObject({ ok: false, code: "NICHT_UNTERSTUETZT" });
     expect(parseDokumentTabellen({ buffer: encBuf, name: "geschuetzt.doc" })).toMatchObject({ ok: false, code: "PASSWORTGESCHUETZT" });
   });
+
+  it("Regression W29-19 (P2 #1–#3 + P3): geteilte instrText, Whitespace/Entity-URL-Schemas, ODT-Multiplikationsbombe, header1.xml & kaputtes JPEG", () => {
+    const okDoc = '<w:document><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>ok</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>';
+
+    /* P2 #1: instrText über mehrere Runs (mit und ohne fldChar) */
+    const splitFld = '<w:document><w:body><w:p>' +
+      '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+      '<w:r><w:instrText>DD</w:instrText></w:r>' +
+      '<w:r><w:instrText>EAUTO cmd</w:instrText></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="end"/></w:r>' +
+      '</w:p></w:body></w:document>';
+    const splitNoFld = '<w:document><w:body><w:p>' +
+      '<w:r><w:instrText>INCLUDE</w:instrText></w:r>' +
+      '<w:r><w:instrText>PICTURE x</w:instrText></w:r>' +
+      '</w:p></w:body></w:document>';
+    expect(parseDokumentTabellen({ buffer: baueDocx(splitFld), name: "split.docx" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueDocx(splitNoFld), name: "split2.docx" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+
+    /* P2 #2: führende Leerzeichen / Steuerzeichen / generisches Schema in .rels und ODT href */
+    const wsRels = '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="&#x20;https://example.invalid/x.png"/></Relationships>';
+    const ctrlRels = '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="&#x09;media/plan.png"/></Relationships>';
+    const odtJsEntity = '<office:document-content><office:body><draw:image xlink:href="&#x20;javascript:alert(1)"/></office:body></office:document-content>';
+    const odtGenericScheme = '<office:document-content><office:body><text:a xlink:href="ms-word:ofe|u|foo">x</text:a></office:body></office:document-content>';
+    expect(parseDokumentTabellen({ buffer: baueDocx(okDoc, [], wsRels), name: "ws.docx" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueDocx(okDoc, [], ctrlRels), name: "ctrl.docx" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueOdt(odtJsEntity), name: "js.odt" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueOdt(odtGenericScheme), name: "sch.odt" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+
+    /* P2 #3: ODT 200×200×Text-Expansionsbombe mit engem Budget (sofort abgewiesen vor Expansion) */
+    const multBomb = '<office:document-content><office:body><office:text><table:table>' +
+      '<table:table-row table:number-rows-repeated="200">' +
+      '<table:table-cell table:number-columns-repeated="200"><text:p>' + "A".repeat(100) + '</text:p></table:table-cell>' +
+      '</table:table-row></table:table></office:text></office:body></office:document-content>';
+    expect(parseDokumentTabellen({ buffer: baueOdt(multBomb), name: "mult.odt", grenzen: { entpacktBytes: 500000 } })).toMatchObject({ ok: false, code: "TEXT_ZU_GROSS" });
+
+    /* P3a: split instrText / object in word/header1.xml */
+    const badHeader = '<w:hdr><w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>LINK</w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:hdr>';
+    expect(parseDokumentTabellen({ buffer: baueDocx(okDoc, [{ name: "word/header1.xml", daten: badHeader }]), name: "hdr.docx" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+
+    /* P3b: JPEG ohne SOF-Abmessungen wird als beschädigt abgewiesen */
+    const truncJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]);
+    expect(parseDokumentTabellen({ buffer: baueDocx(okDoc, [{ name: "word/media/kaputt.jpg", daten: truncJpeg }]), name: "jpg.docx" })).toMatchObject({ ok: false, code: "BESCHAEDIGT" });
+  });
 });
