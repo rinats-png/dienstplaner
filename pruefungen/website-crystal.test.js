@@ -89,9 +89,10 @@ const Z5_TEXT_SHA = {
   "kontakt.html": "3bfad8200611beea499770a3197fee2130b81b364da98a7dc52497ec3e411df4",
   "sicherheit.html": "21a16ca3e7420af1afdb3b963300c9113ae5d00842fcb652a40dbcb6fa10bfe4",
   "wissen.html": "31cde91553e5f66dae5b4dd53ea18f9612beff5128174bd61418b8e906192418",
-  "preise.html": "187ee1c30c10b76497b2fbd5f88357fbc6d87e2d4dfff1a5f75958cc0f318319",
-  /* NEU-3A/§6 (Bundle-Y, 2026-12-24) + SURGE-W133 + W30 + W11 (Z04: nur die 8 aktiven Z03-Pakete, MODUL_ZUSATZ neutralisiert). */
-  "branchen.html": "9fc9e1665f9989e898b3447849380b922ab9ca6121513607d3d9ad85ed1646cc",
+  /* PR #963 (R-6): Paket-Kennzeichnung bei BUCHUNG_FREIGABE=0 sichtbar. */
+  "preise.html": "08d18ee9a4afe65caf1070089477718a479201f52bd28acd9c27f9df354022ee",
+  /* NEU-3A/§6 (Bundle-Y, 2026-12-24) + SURGE-W133 + W30 + W11 (Z04: nur die 8 aktiven Z03-Pakete, MODUL_ZUSATZ neutralisiert) + PR #963 (R-6: BUCHUNG_FREIGABE=0). */
+  "branchen.html": "9d5f33d3562a59bc49fbc6e43c3ec6d31549de0010b46fb36afe5c0d69fb75bd",
   "faq.html": "256a3eb8b8e018b09124dd3d178b802d7e2d0927ce15ac27cf2e29e8881e068d",
   "404.html": "5127dfe60df6587e477da90277364f7a90520f2328562bed423b234d5e84facc",
 };
