@@ -861,8 +861,23 @@ describe("W-KIM-04: Statische Crystal-1.5-, Sicherheits- & Hygieneprüfung", () 
 
     for (const w of erg.warnungen) {
       expect(w.text).not.toContain("Mikroeuro");
+      expect(w.text).not.toMatch(/\d+\.\d+\s*%/);
     }
     expect(erg.warnungen.find((w) => w.originalCode === "GOOGLE_ABWEICHUNG_ERHEBLICH")?.text).toContain("1,50 €");
+
+    const ergDe = await dienst.budgetUeberwachung.budgetUeberwachungAuswerten({
+      store: { async get() { return null; }, async list() { return { blobs: [] }; } },
+      verbrauch: { kostenIstMikro: 1_100_000, aufrufeGesamt: 5, fehlgeschlageneAufrufe: 0, kostenReserviertMikro: 0 },
+      kunden: { kunden: [], gesamt: { creditsVerbraucht: 5, creditsGebucht: 1000, kostenIstMikro: 1_100_000, apiBudgetMikro: 8_000_000 } },
+      guthaben: null,
+      budgetStatus: { effektivesMonatsBudgetEuro: 10, effektivesTagesBudgetEuro: 2, fensterBudgetEuro: 0.5, projektObergrenzeEuro: 70 },
+      googleAbgleich: { googleSynchronisiert: true, letzteAktualisierungIso: "2026-12-28T11:30:00.000Z", googleKostenMikro: 3_100_000 },
+      jetzt,
+    });
+    const abwDe = ergDe.warnungen.find((w) => w.originalCode === "GOOGLE_ABWEICHUNG_ERHEBLICH")?.text || "";
+    expect(abwDe).toContain("2,00 €");
+    expect(abwDe).toContain("181,81 %");
+    expect(abwDe).not.toContain("181.81 %");
   });
 
   it("W29-12: 10-Min-Fenster L3 greift über Monatsgrenze (Dezember -> November)", async () => {

@@ -586,12 +586,18 @@ function kostenMikroAusEreignis(ev) {
 
 function mikroeuroTextZuEuro(text) {
   if (typeof text !== "string" || !text) return "";
-  return text.replace(/(-?\d+)\s*Mikroeuro\b/gi, (_treffer, raw) => {
-    const euro = Number(raw) / MIKRO_JE_EURO;
-    if (!Number.isFinite(euro)) return _treffer;
-    const stellen = euro !== 0 && Math.abs(euro) < 0.1 ? 4 : 2;
-    return `${euro.toLocaleString("de-DE", { minimumFractionDigits: stellen, maximumFractionDigits: stellen })} €`;
-  });
+  return text
+    .replace(/(-?\d+)\s*Mikroeuro\b/gi, (_treffer, raw) => {
+      const euro = Number(raw) / MIKRO_JE_EURO;
+      if (!Number.isFinite(euro)) return _treffer;
+      const stellen = euro !== 0 && Math.abs(euro) < 0.1 ? 4 : 2;
+      return `${euro.toLocaleString("de-DE", { minimumFractionDigits: stellen, maximumFractionDigits: stellen })} €`;
+    })
+    .replace(/(-?\d+)\.(\d+)\s*%/g, (_treffer, ganz, bruch) => {
+      const wert = Number(`${ganz}.${bruch}`);
+      if (!Number.isFinite(wert)) return _treffer;
+      return `${wert.toLocaleString("de-DE", { minimumFractionDigits: bruch.length, maximumFractionDigits: bruch.length })} %`;
+    });
 }
 
 function eindeutigeMandanten(liste) {

@@ -600,7 +600,7 @@ export function erzeugeVerbrauchSpeicher(o) {
     const vorhanden = await store.get(key, { type: "json" });
     if (vorhanden !== null && vorhanden !== undefined) {
       if (istObjekt(vorhanden) && vorhanden.aufrufId === ev.aufrufId) {
-        return Object.freeze({ ok: true, key, duplikat: true, ereignis: ev });
+        return Object.freeze({ ok: true, key, duplikat: true, ereignis: structuredClone(vorhanden) });
       }
       throw new Error("Verbrauchsspeicher: Schlüssel bereits mit anderer aufrufId belegt");
     }
