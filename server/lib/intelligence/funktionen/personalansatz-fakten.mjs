@@ -350,15 +350,23 @@ export async function personalansatzMitDispatcher(o) {
     if (!text || [...text].length > PERSONALANSATZ_GEMINI_TEXT_MAX || !istObj(k) || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) {
       return { ...basis, zusammenfassung: null };
     }
+    if (SPERRWOERTER.test(normSperrtext(text))) {
+      return { ...basis, zusammenfassung: null };
+    }
     const aktivePersonen = Array.isArray(o.sicht && o.sicht.personen)
       ? o.sicht.personen.filter((p) => istObj(p)
         && !(typeof p.eintritt === "string" && istIsoDatum(p.eintritt) && p.eintritt > o.zeitraum.bis)
         && !(typeof p.austritt === "string" && istIsoDatum(p.austritt) && p.austritt < o.zeitraum.von))
       : [];
     const platzhalterSicht = istObj(o.sicht)
-      ? { ...o.sicht, personen: o.funktion === "F14" ? aktivePersonen : [] }
+      ? (o.funktion === "F14"
+        ? { personen: aktivePersonen, dienstarten: o.sicht.dienstarten, einheiten: o.sicht.einheiten }
+        : { einheiten: o.sicht.einheiten })
       : null;
     const pruefText = platzhalterSicht ? bekannteAliasPlatzhalterEntfernen(text, platzhalterSicht) : text;
+    if (/[{}]/.test(pruefText)) {
+      return { ...basis, zusammenfassung: null };
+    }
     const faktenPruef = [...fakten];
     if (o.funktion === "F14" && istObj(o.sicht) && istObj(o.sicht.abweichungen)) {
       const aktiveIds = new Set(aktivePersonen.filter((p) => p.id !== undefined && p.id !== null).map((p) => String(p.id)));

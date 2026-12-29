@@ -727,7 +727,7 @@ export async function planvorschlagMitDispatcher(o) {
             }
           }
         }
-        platzhalterSichtF13 = { ...sichtF13, personen: aktivePersonen };
+        platzhalterSichtF13 = { personen: aktivePersonen, dienstarten: sichtF13.dienstarten, einheiten: sichtF13.einheiten };
         if (istObj(sichtF13.abweichungen)) {
           for (const k of Object.keys(sichtF13.abweichungen)) {
             const [pid, tag] = String(k).split("|");
@@ -749,6 +749,9 @@ export async function planvorschlagMitDispatcher(o) {
       }
     }
     const pruefText = platzhalterSichtF13 ? bekannteAliasPlatzhalterEntfernen(text, platzhalterSichtF13) : text;
+    if (/[{}]/.test(pruefText)) {
+      return basis;
+    }
     if (!ausgabeZahlenInMenge({ text: pruefText }, erlaubteWerte, { jeRef, erlaubteDaten, erlaubteMonate: [ym], erlaubteZeiten })) {
       return basis;
     }

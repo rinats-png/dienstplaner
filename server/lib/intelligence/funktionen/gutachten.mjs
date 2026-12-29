@@ -691,7 +691,10 @@ async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFre
     const text = e.status === "fertig" && istObj(e.ergebnis) && typeof e.ergebnis.text === "string" ? e.ergebnis.text.trim() : "";
     const k = e.kennzeichnung;
     if (!text || !gutachtenTextZulaessig(text) || !istObj(k) || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) return null;
-    const pruefText = istObj(sicht) ? bekannteAliasPlatzhalterEntfernen(text, { ...sicht, personen: [] }) : text;
+    const pruefText = istObj(sicht)
+      ? bekannteAliasPlatzhalterEntfernen(text, { dienstarten: sicht.dienstarten, einheiten: sicht.einheiten })
+      : text;
+    if (/[{}]/.test(pruefText)) return null;
     if (gutachtenGegenrechnung({ ausgabe: { text: pruefText }, paket: { funktion: "F18", zeitraum: { von, bis }, fakten } }).ok !== true) return null;
     if (!textPruefen(pruefText, sperrliste).ok) return null;
     return {

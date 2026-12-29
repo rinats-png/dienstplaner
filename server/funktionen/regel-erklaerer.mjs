@@ -167,6 +167,7 @@ async function regelZusammenfassungHolen(dispatcher, funktion, sitzung, sperrlis
       return null;
     }
     const pruefText = opt.platzhalterSicht ? bekannteAliasPlatzhalterEntfernen(text, opt.platzhalterSicht) : text;
+    if (/[{}]/.test(pruefText)) return null;
     const ausgabeOpt = {
       erlaubteDaten,
       ...(Array.isArray(opt.erlaubteZeiten) && opt.erlaubteZeiten.length > 0 ? { erlaubteZeiten: opt.erlaubteZeiten } : {}),
@@ -346,7 +347,7 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
             {
               erlaubteZeiten: erlaubteZeitenF16,
               erlaubteMonate: [heuteTag.slice(0, 7)],
-              ...(sichtF16 ? { platzhalterSicht: { ...sichtF16, personen: [] } } : {}),
+              ...(sichtF16 ? { platzhalterSicht: { dienstarten: sichtF16.dienstarten } } : {}),
             },
           );
           if (zusammenfassung) {
@@ -371,15 +372,13 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
       const sperrliste = sperrlisteBilden(mandant, { raum: s.bestand });
       const heuteTag = betriebstag(new Date());
       const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
-      let sichtF17 = null;
       let kernFaktenF17 = [];
       try {
         const idxF17 = betriebIndexAusSitzung(sitzung, bestand);
         if (idxF17 !== null) {
           const sbF17 = bestandFuerRolle(bestand, { ...sitzung, betrieb: idxF17 });
-          const cand = sbF17 && Array.isArray(sbF17.mandanten) ? sbF17.mandanten[0] : null;
-          if (cand && typeof cand === "object" && !Array.isArray(cand)) {
-            sichtF17 = cand;
+          const sichtF17 = sbF17 && Array.isArray(sbF17.mandanten) ? sbF17.mandanten[0] : null;
+          if (sichtF17 && typeof sichtF17 === "object" && !Array.isArray(sichtF17)) {
             kernFaktenF17 = faktenquelleErzeugen({ heute: () => heuteTag })({
               funktion: "F17",
               sicht: sichtF17,
@@ -389,7 +388,6 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
           }
         }
       } catch {
-        sichtF17 = null;
         kernFaktenF17 = [];
       }
       const f17Fakten = [...kernFaktenF17, ...regelKonflikteFakten(mandant, { von: heuteTag, bis: heuteTag })];
@@ -414,7 +412,6 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
         {
           erlaubteRefs: erlaubteRefsF17,
           erlaubteMonate: [heuteTag.slice(0, 7)],
-          ...(sichtF17 ? { platzhalterSicht: { ...sichtF17, personen: [] } } : {}),
         },
       );
       if (zusammenfassung) {

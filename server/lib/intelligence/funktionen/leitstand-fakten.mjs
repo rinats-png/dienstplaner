@@ -201,9 +201,14 @@ export async function leitstandMitDispatcher(o) {
       }
     }
     const platzhalterSicht = o.sicht && typeof o.sicht === "object"
-      ? { ...o.sicht, personen: o.funktion === "F12" ? aktivePersonen : [] }
+      ? (o.funktion === "F12"
+        ? { personen: aktivePersonen, dienstarten: o.sicht.dienstarten }
+        : { einheiten: o.sicht.einheiten })
       : null;
     const pruefText = platzhalterSicht ? bekannteAliasPlatzhalterEntfernen(text, platzhalterSicht) : text;
+    if (/[{}]/.test(pruefText)) {
+      return { ...basis, zusammenfassung: null };
+    }
     if (!ausgabeZahlenInMenge({ text: pruefText }, new Set(jeRef.values()), { jeRef, erlaubteDaten, erlaubteMonate })) {
       return { ...basis, zusammenfassung: null };
     }

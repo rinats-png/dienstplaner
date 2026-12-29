@@ -1198,4 +1198,126 @@ describe("9. Live-Gemini-Verifier-Fixes (54-F13, F4, F12, F6, F8, F10, F14, F16,
       expect(f18Bad.zusammenfassung, badF18).toBeUndefined();
     }
   });
+
+  it("11. REV-938 P1-1/P1-2/P2-3: Unicode-Platzhaltergrenzen, Restklammern, SPERRWOERTER vor Strip & Least-Privilege-Sicht", async () => {
+    const sichtMitObj = { ...liveSicht, objekte: [{ id: "obj1", name: "Objekt Nord" }] };
+    const mandantMitObj = { ...alphaLive, objekte: [{ id: "obj1", name: "Objekt Nord" }] };
+    const bestandMitObj = { version: 1, stand: 1, session: null, mandanten: [mandantMitObj] };
+
+    // P1-1: Unicode-Wort-/Zifferngrenzen — angrenzende/gefälschte Platzhalter werden NICHT gestrippt
+    const adversarial = [
+      "10{{dienst:F}}0",
+      "k{{dienst:F}}ur",
+      "1e{{dienst:F}}5",
+      "{{dienst:FAKE}}",
+      "Stel{{dienst:F}}lenabbau",
+      "Eu{{dienst:F}}ro",
+    ];
+    for (const s of adversarial) {
+      const nach = bekannteAliasPlatzhalterEntfernen(s, sichtMitObj);
+      expect(nach, s).toBe(s);
+      expect(/[{}]/.test(nach), s).toBe(true);
+    }
+    // Gültiger freistehender Platzhalter wird weiterhin sauber gestrippt
+    expect(bekannteAliasPlatzhalterEntfernen("Dienst {{dienst:F}} beginnt.", sichtMitObj)).toBe("Dienst   beginnt.");
+
+    // P1-1 & P1-2: Alle 6 adversarialen Eingaben + SPERRWOERTER rund um/unterbrochen durch Platzhalter in F14/F10/F12/F18/F13 abgelehnt
+    for (const bad of [
+      ...adversarial.map((x) => `basis_kapazitaetStunden: 130.8 Stunden (${x}).`),
+      "Stellenabbau {{dienst:F}} bei basis_kapazitaetStunden: 130.8 Stunden.",
+      "Euro {{dienst:F}} bei basis_kapazitaetStunden: 130.8 Stunden.",
+      "Stellen {{dienst:F}} bei basis_kapazitaetStunden: 130.8 Stunden.",
+      // P2-3: F14 darf kein {{objekt:obj1}} strippen
+      "Bezug {{objekt:obj1}} bei basis_kapazitaetStunden: 130.8 Stunden.",
+    ]) {
+      const rF14 = await personalansatzMitDispatcher({
+        dispatcher: f13Dispatcher(bad),
+        sitzung: liveSitzung,
+        funktion: "F14",
+        sicht: sichtMitObj,
+        rohMandant: mandantMitObj,
+        zeitraum: { von: TAG, bis: "2027-01-04" },
+        heute: TAG,
+        parameter: { abwesenheitsquote: 10 },
+        imTarif: true,
+      });
+      expect(rF14.zusammenfassung, `F14 ${bad}`).toBeNull();
+    }
+
+    // P2-3: F10 erlaubt nur { einheiten }, sperrt {{dienst:F}}, {{person:m1}}, {{objekt:obj1}}
+    for (const badF10 of [
+      "Kapazität {{dienst:F}} beträgt 130,8 Stunden.",
+      "Kapazität {{person:m1}} beträgt 130,8 Stunden.",
+      "Kapazität {{objekt:obj1}} beträgt 130,8 Stunden.",
+    ]) {
+      const rF10 = await personalansatzMitDispatcher({
+        dispatcher: f13Dispatcher(badF10),
+        sitzung: liveSitzung,
+        funktion: "F10",
+        sicht: sichtMitObj,
+        rohMandant: mandantMitObj,
+        zeitraum: { von: TAG, bis: "2027-01-04" },
+        heute: TAG,
+        imTarif: true,
+      });
+      expect(rF10.zusammenfassung, `F10 ${badF10}`).toBeNull();
+    }
+
+    // P2-3: F12 erlaubt nur { personen, dienstarten }, sperrt {{einheit:e1}}, {{objekt:obj1}} & angrenzende Platzhalter
+    for (const badF12 of [
+      "konto_negativ: 3 in {{einheit:e1}}.",
+      "konto_negativ: 3 in {{objekt:obj1}}.",
+      "konto_negativ: 3 bei 10{{dienst:F}}0.",
+      "konto_negativ: 3 bei {{dienst:FAKE}}.",
+    ]) {
+      const rF12 = await leitstandMitDispatcher({
+        dispatcher: f13Dispatcher(badF12),
+        sitzung: liveSitzung,
+        funktion: "F12",
+        sicht: sichtMitObj,
+        rohMandant: mandantMitObj,
+        zeitraum: ZR_DEZ,
+        heute: TAG,
+      });
+      expect(rF12.zusammenfassung, `F12 ${badF12}`).toBeNull();
+    }
+
+    // P2-3: F18 erlaubt nur { dienstarten, einheiten }, sperrt {{person:m1}}, {{objekt:obj1}} & angrenzende Platzhalter
+    for (const badF18 of [
+      "gutachten.eingeteilt: 77 in {{objekt:obj1}}.",
+      "gutachten.eingeteilt: 77 für {{person:m1}}.",
+      "gutachten.eingeteilt: 77 bei k{{dienst:F}}ur.",
+      "gutachten.eingeteilt: 77 bei 1e{{dienst:F}}5.",
+    ]) {
+      const rF18 = await begutachten({
+        sitzung: liveSitzung,
+        anfrage: { ym: MONAT, creditsFreigabe: 20 },
+        heute: TAG,
+        ladeBestand: async () => bestandMitObj,
+        freigegeben: true,
+        dispatcher: f13Dispatcher(badF18),
+        rohMandant: mandantMitObj,
+      });
+      expect(rF18.zusammenfassung, `F18 ${badF18}`).toBeUndefined();
+    }
+
+    // P2-3: F13 erlaubt nur { personen, dienstarten, einheiten }, sperrt {{objekt:obj1}} & angrenzende Platzhalter
+    for (const badF13 of [
+      "f13.stellen_gesamt: 10 in {{objekt:obj1}}.",
+      "f13.stellen_gesamt: 10 bei {{dienst:FAKE}}.",
+      "f13.stellen_gesamt: 10 bei 10{{dienst:F}}0.",
+    ]) {
+      const rF13 = await planvorschlagMitDispatcher({
+        sitzung: liveSitzung,
+        bericht: liveBerichtF13,
+        ym: MONAT,
+        heute: TAG,
+        freigegeben: true,
+        planertextFreigegeben: true,
+        dispatcher: f13Dispatcher(badF13),
+        rohMandant: mandantMitObj,
+      });
+      expect(rF13.zusammenfassung, `F13 ${badF13}`).toBeNull();
+    }
+  });
 });

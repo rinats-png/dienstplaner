@@ -535,6 +535,18 @@ describe("P32-W02 Fail-closed Ablehnung von Fehler-, Zahlen-, Kennzeichnungs- un
         expect(r.text, `${code} ${name}`).not.toMatch(/GEHEIM-API-KEY-999|Mira Testfall|p32-ok|Bereich e1|sk-geheimtoken|leitung@beispiel\.example/);
       }
     }
+
+    // REV-938 P1-1/P2-3: F17 lässt gar keine Platzhalter zu; F16 sperrt gefälschte/angrenzende sowie {{einheit:e1}}/{{person:ma}}
+    for (const pl of ["Konflikt bei {{dienst:d-f}}.", "Konflikt bei {{dienst:FAKE}}.", "Konflikt bei 10{{dienst:d-f}}0.", "Konflikt in {{einheit:e1}}.", "Konflikt für {{person:ma}}."]) {
+      const r17Pl = await anfrage(regelMod.default, PFAD_F17, { token: T.lt, rumpf: {}, dispatcher: baueDispatcher(async () => fertigErgebnis(pl)) });
+      expect(r17Pl.status, `F17 ${pl}`).toBe(200);
+      expect(r17Pl.json.zusammenfassung, `F17 ${pl}`).toBeUndefined();
+    }
+    for (const pl16 of ["Regel für {{dienst:FAKE}}.", "Regel für 10{{dienst:d-f}}0.", "Regel für {{einheit:e1}}.", "Regel für {{person:ma}}."]) {
+      const r16Pl = await anfrage(regelMod.default, PFAD_F16, { token: T.lt, rumpf: { satz: "Höchstens 3 Nachtdienste in Folge" }, dispatcher: baueDispatcher(async () => fertigErgebnis(pl16)) });
+      expect(r16Pl.status, `F16 ${pl16}`).toBe(200);
+      expect(r16Pl.json.zusammenfassung, `F16 ${pl16}`).toBeUndefined();
+    }
   });
 });
 
