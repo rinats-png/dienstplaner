@@ -51,7 +51,9 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
     return m.personen.filter((p) => personAktivInLohnausgabe(m, p, ym, st) && kontoSichtbar(sitz, p))
       .map((p) => ({ p, z: zuschlagWert(m, p, ym), a: ausgleichBedarf(m, p, ym), ist: istStunden(m, p, ym) }));
   }, [m, ym, sitz]);
-  const summe = (f) => zeilen.reduce((a, z) => a + z.z.std[f], 0);
+  const summe = (f) => (zeilen.some((z) => !z.z.std || typeof z.z.std[f] !== "number" || !Number.isFinite(z.z.std[f]))
+    ? null
+    : zeilen.reduce((a, z) => a + z.z.std[f], 0));
   const faellig = zeilen.filter((z) => z.a.faellig);
   const plan = planAnteilHinweis(m, ym);
   const stundenKopf = plan ? "Gearbeitet und geplant" : "Gearbeitet";
@@ -144,7 +146,7 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
                   <td key={f} data-label={kopf} style={{ textAlign: "right", fontSize: 13,
                     color: z.std[f] ? C.text : C.dim, ...NUM }}>{n1Ist(z.std[f])}</td>))}
                 <td data-label="Zuschlagswert" style={{ textAlign: "right", fontSize: 14, fontWeight: 600, ...NUM }}>
-                  {z.zeilen.some((l) => l.unbestimmt) ? UNBESTIMMT_WERT_LABEL : `${n1Ist(z.summe)} h`}</td>
+                  {z.zeilen.some((l) => l.unbestimmt) ? UNBESTIMMT_WERT_LABEL : (z.summe === null ? "–" : `${n1Ist(z.summe)} h`)}</td>
               </tr>))}</tbody>
           </table>
           </Scrollbereich>

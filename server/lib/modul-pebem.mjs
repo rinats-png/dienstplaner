@@ -822,8 +822,15 @@ export function berechnePebemObergrenzenS113c(bewohnerNachPflegegrad, {
         fehler.push(`Doppelter Pflegegrad-Schlüssel für „${nk}“ (z. B. pg1 und 1 zugleich).`);
         continue;
       }
+      if (v === null) {
+        fehler.push(`bewohnerNachPflegegrad.${k}: null ist nicht zulässig (fehlende Pflegegrade weglassen oder 0 eintragen).`);
+        continue;
+      }
       const n = zahlPruefen(v, `bewohnerNachPflegegrad.${k}`, fehler);
       if (typeof n === "number") erfasst.set(nk, n);
+    }
+    if (erfasst.size === 0 && fehler.length === 0) {
+      fehler.push("bewohnerNachPflegegrad enthält keine gültigen Bewohnerzahlen (mindestens ein Pflegegrad pg1–pg5 erforderlich).");
     }
     for (const pg of PEBEM_PFLEGEGRADE) {
       if (!erfasst.has(pg)) fehlendeGrade.push(pg);
