@@ -210,7 +210,7 @@ describe("W-C06: Grid-Priorität, kompakte Kennzahlen & ruhige Werkzeugleisten",
     // Seltene Aktionen und Tastaturkürzel liegen in bedingt gerenderten Panels (nicht in geschlossenen <details>)
     const aktIdx = html.indexOf('class="mp-aktionen"');
     expect(aktIdx).toBeGreaterThan(-1);
-    expect(html).toContain('aria-expanded="false" aria-haspopup="true"');
+    expect(html).toContain('aria-expanded="false" aria-controls="mp-aktionen-panel"');
     expect(html).not.toContain('role="group" aria-label="Weitere Aktionen"');
     const mp = (await import("node:fs")).readFileSync(new URL("../src/ansichten/monatsplan.jsx", import.meta.url), "utf8");
     expect(mp).toContain('aria-label="Tastaturkürzel im Monatsplan"');

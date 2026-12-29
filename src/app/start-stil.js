@@ -205,7 +205,7 @@ html[data-v4-app] .seg-umbruch .seg button{white-space:normal; overflow-wrap:any
 
 .st-woche-scroll{overflow-x:auto; max-width:100%; min-width:0; overscroll-behavior-x:contain; padding-bottom:2px;}
 .st-wgrid{display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:6px; text-align:center; font-size:12.5px;}
-.st-wgrid.st-wgrid-8{grid-template-columns:minmax(112px, 1.5fr) repeat(7, minmax(46px, 1fr)); gap:6px; align-items:center; min-width:470px;}
+.st-wgrid.st-wgrid-8{grid-template-columns:minmax(144px, 1.6fr) repeat(7, minmax(46px, 1fr)); gap:6px; align-items:center; min-width:508px;}
 .st-wgrid .kopf{color:var(--st-dim); font-weight:600; font-size:12px;}
 .st-wgrid .kopf-name{text-align:left;}
 .st-wgrid .tag{font-weight:600; font-variant-numeric:tabular-nums;}

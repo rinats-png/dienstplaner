@@ -70,7 +70,7 @@ export const HILFE_KORPUS = Object.freeze([
     schlagworte: "urlaub antrag beantragen freizeitausgleich wunsch frei abwesenheit anliegen genehmigt abgelehnt",
     text: "Anträge stellst du im Reiter „Anliegen“. Wähle die Art, den Zeitraum und bei Bedarf einen kurzen Grund. Über den Antrag entscheidet die zuständige Person; du bekommst eine Mitteilung. Den Urlaubsrest siehst du im Reiter „Mehr“ oben in den Kennzahlen." },
   { id: "h-krankmeldung-eigene", titel: "Sich krank melden", recht: "req.create", modell: false,
-    schlagworte: "krank krankmeldung krankgemeldet ausfall nicht arbeiten kann melden anliegen",
+    schlagworte: "krank krankmeldung krankgemeldet ausfall fehltag melden anliegen",
     text: "Im Reiter „Anliegen“ gibt es die Krankmeldung. Trage den ersten und, wenn bekannt, den letzten Tag ein. Die Planung erhält eine Mitteilung und sucht Ersatz. Eine Meldung ist zunächst vorläufig; endgültig bestätigen sie Planung oder Leitung. Der Grund der Abwesenheit bleibt für Kolleginnen und Kollegen unsichtbar." },
   { id: "h-urlaubsrest-konto", titel: "Stundenkonto und Urlaubsrest ansehen", recht: "account.view.own", modell: true,
     schlagworte: "stundenkonto konto minus plus ueberstunden urlaubsrest urlaubstage verlauf saldo",

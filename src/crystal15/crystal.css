@@ -310,6 +310,10 @@ html[data-v4-aktiv] body {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+:root .v4-feld-eingabe::placeholder {
+  color: var(--v4-dim);
+  opacity: 1;
+}
 :root[data-v4-app] table,
 :root[data-v4-app] .plan-tabelle {
   background-color: var(--c15-plan-flaeche, var(--v4-flaeche));
