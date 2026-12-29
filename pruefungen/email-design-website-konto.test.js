@@ -319,7 +319,7 @@ describe("Konto-Vorlagen: Vollständigkeit, Sicherheit & Äquivalenz", () => {
     expect(mail.inlineBilder).toEqual([]);
     expect(mail.text).toContain("Ihre Kontaktanfrage ist eingegangen");
     expect(mail.text).not.toMatch(FRIST_EINGANG_RE);
-    expect(mail.text).not.toContain("<");
+    expect(mail.text).not.toContain("<"); // kollision-ok: prueft Klartext-Abwesenheit von HTML-Tag-Oeffnern
 
     const konto = K.kontowiederherstellungMail({
       variante: "anfrage",
