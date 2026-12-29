@@ -373,4 +373,10 @@ describe("P02: Z04-Parität in /api/preisverwaltung/snapshot (07.03, 08.03, 59)"
     expect(intern.pakete.liste.filter((p) => p.stufe === "geplant")).toHaveLength(13);
     expect(intern.pakete.liste.find((p) => p.id === "gastronomie")?.stufe).toBe("geplant");
   });
+
+  it("preisverwaltungBehandeln weist ungültige Anfrageadressen fail-closed mit 400 UNGUELTIGE_URL ab", async () => {
+    const res = await preisverwaltungBehandeln(/** @type {any} */ ({ url: "http://[::1", method: "GET", headers: new Headers() }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "UNGUELTIGE_URL" });
+  });
 });

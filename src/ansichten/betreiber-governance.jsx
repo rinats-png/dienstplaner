@@ -290,8 +290,8 @@ export function BetreiberDatenschutz({
           <div className="c15-bgov-hinweis">Keine Vorfallsdaten verfügbar.</div>
         ) : vorfaelle.length === 0 ? (
           <div className="c15-bgov-hinweis">Keine offenen Datenschutzvorfälle vermerkt. Erfassung und Fortschreibung erfolgen unter „Meldungen“.</div>
-        ) : vorfaelle.filter(Boolean).map((v) => (
-          <div key={v.id} className="c15-bgov-zeile">
+        ) : vorfaelle.filter(Boolean).map((v, i) => (
+          <div key={v.id || `vorfall-${v.kenntnis || ""}-${i}`} className="c15-bgov-zeile">
             <Pill size="sm" tone={["erfasst", "bewertet"].includes(v.status) ? "danger" : undefined}>
               {VORFALL_STAND[v.status] || v.status}
             </Pill>

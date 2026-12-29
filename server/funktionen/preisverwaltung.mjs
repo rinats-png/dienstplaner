@@ -318,7 +318,12 @@ export function snapshotPaketeOhneBuchung(snapshot) {
 }
 
 export async function preisverwaltungBehandeln(req, deps = {}) {
-  const url = new URL(req.url);
+  let url;
+  try {
+    url = new URL(req.url);
+  } catch {
+    return fehler(400, "UNGUELTIGE_URL", "Anfrageadresse ist ungültig.");
+  }
   const pfad = url.pathname.replace(/\/+$/, "");
   const methode = (req.method || "GET").toUpperCase();
 

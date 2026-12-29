@@ -265,13 +265,13 @@ export function BetreiberKiLoeschkontrolleAnsicht({
           <CardHead right={<Pill size="sm" tone="danger">Pause aktiv</Pill>}>
             Pausierte Klarnamen-Bereiche
           </CardHead>
-          {sperren.filter((s) => s && s.klarnamenPausiert).map((s) => {
+          {sperren.filter((s) => s && s.klarnamenPausiert).map((s, i) => {
             const offeneImScope = typeof s.offeneUeberfaellig === "number"
               ? s.offeneUeberfaellig
-              : vorgaenge.filter((v) => v.scopeHash === s.scopeHash && v.tag7Ueberfaellig).length;
+              : vorgaenge.filter((v) => v && v.scopeHash === s.scopeHash && v.tag7Ueberfaellig).length;
             const dialogOffen = dialogSperre && dialogSperre.scopeHash === s.scopeHash;
             return (
-              <div key={s.scopeHash} className="c15-kilk-zeile">
+              <div key={s.scopeHash || `scope-${s.nr ?? i}`} className="c15-kilk-zeile">
                 <div className="c15-kilk-titel">Bereich {String(s.scopeHash || "").slice(0, 16)}… (Rev. {s.nr})</div>
                 <div className="c15-kilk-meta">
                   <span>Grund: {SPERR_GRUND_TEXT[s.grund] || s.grund}</span>
@@ -355,10 +355,10 @@ export function BetreiberKiLoeschkontrolleAnsicht({
           <Leer titel="Löschkontrollstatus wird geladen." />
         ) : vorgaenge.length === 0 ? (
           <Leer titel="Keine Vorgänge im gewählten Filter." text="Es liegen keine Klarnamen- oder Prompt-Inhalte im Kontrollspeicher." />
-        ) : vorgaenge.map((v) => {
+        ) : vorgaenge.map((v, i) => {
           const pruefenOffen = pruefVorgangId === v.id;
           return (
-            <div key={v.id} className="c15-kilk-zeile">
+            <div key={v.id || v.vorgangsRef || `vorgang-${i}`} className="c15-kilk-zeile">
               <div className="c15-kilk-meta">
                 <Pill size="sm" tone={vorgangTon(v)}>{STATUS_TEXT[v.loeschStatus] || v.loeschStatus}</Pill>
                 <span className="c15-kilk-titel">{v.vorgangsRef}</span>

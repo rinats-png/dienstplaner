@@ -136,29 +136,38 @@ describe("P29-W03: Alle 19 Betreiberkonsole-Tabs sind null-/undefined-/empty-/40
   });
 
   it("schützt verschachtelte Unteransichten und Listen vor null, fehlenden Feldern und kaputten Zeitstempeln", () => {
-    expect(() => render(TarifwechselFormular, { s: null, akt: AKT_NOOP })).not.toThrow();
-    expect(() => render(BetreibercodesHinweis, { lage: null })).not.toThrow();
-    expect(() => render(MeldungenInhalt, {
-      m: { kanaele: null, ereignisse: [null, { id: "e1", stufe: "warnung", kennung: "ablage" }], vorfaelle: [null, { id: "v1", status: "erfasst", kenntnis: "kaputt" }], kapazitaet: { stufe: "ok", groessterBestandMB: null, heapProzent: null, speicherProzent: null } },
-      handeln: () => {},
-      pushAn: () => {},
-      laeuft: false,
-    })).not.toThrow();
-    expect(() => render(MeldungenInhalt, { m: null, handeln: () => {}, pushAn: () => {}, laeuft: false })).not.toThrow();
-    expect(() => render(BetriebszustandKarte, { b: { stufe: "ok", pruefungen: [null, {}, { kennung: "sicherung", stufe: "ok" }] } })).not.toThrow();
-    expect(() => render(ProtokollInhalt, { d: { protokoll: { treffer: 1, zeilen: null } }, tage: 7, art: "", ausgang: "", setze: () => {}, laeuft: false })).not.toThrow();
-    expect(() => render(UebersichtTab, { uebersicht: { schwellen: null, altSchwellen: null, hinweise: [null], alleMandanten: [null] }, onStatusGespeichert: () => {}, onAngebotStarten: () => {}, setFehler: () => {}, setMeldung: () => {} })).not.toThrow();
-    expect(() => render(BetreiberListe, { d: null, senden: () => {}, neu: () => {} })).not.toThrow();
-    expect(() => render(BetreiberListe, { d: { verfuegbar: true, betriebe: null }, senden: () => {}, neu: () => {} })).not.toThrow();
-    expect(auswertung([null, { raum: "r1", mandantId: "m1", eintraege: null }])).toHaveLength(1);
-    expect(() => render(KontaktEingang, { kontakt: { eintraege: [null, { id: "k1", anliegen: "kontakt", am: "ungueltig" }] }, senden: () => {}, neu: () => {} })).not.toThrow();
-    expect(() => render(BetreiberKiLoeschkontrolleAnsicht, { daten: { sperren: [null, { scopeHash: null, klarnamenPausiert: true, nr: 1 }], vorgaenge: [null] } })).not.toThrow();
-    expect(() => render(BetreiberDienstmodelle, { db: { mandanten: [{ id: "m1", name: "Test" }] }, sitz: SITZ_BETREIBER, initialRangfolge: [null] })).not.toThrow();
-    expect(() => render(LohnfreigabeFreigaben, { vorgabe: { vergaben: [null, { kennung: "k1", mandantId: "m1", stand: "wartet" }] } })).not.toThrow();
-    expect(() => render(VertragsdatenKarte, { vorgabe: { vertraege: [] }, detailVorgabe: { raum: "r1", mandantId: "m1", status: "testbetrieb", historie: null } })).not.toThrow();
-    expect(() => render(RegelregisterKarte, { vorgabe: { regeln: [null], historie: [null], loeschwirkung: null } })).not.toThrow();
-    expect(() => render(Identitaetsklaerung, { vorgabe: { betriebe: [null, { mandantId: "m1", offen: 1 }], arten: null } })).not.toThrow();
-    expect(() => render(BetreiberDatenschutz, { sitz: SITZ_BETREIBER, vorgabeDaten: { meldungen: { vorfaelle: [null, { id: "v1", status: "erfasst", kenntnis: null }] } } })).not.toThrow();
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(() => render(TarifwechselFormular, { s: null, akt: AKT_NOOP })).not.toThrow();
+      expect(() => render(BetreibercodesHinweis, { lage: null })).not.toThrow();
+      expect(() => render(MeldungenInhalt, {
+        m: { kanaele: null, ereignisse: [null, { id: "e1", stufe: "warnung", kennung: "ablage" }], vorfaelle: [null, { id: "v1", status: "erfasst", kenntnis: "kaputt" }], kapazitaet: { stufe: "ok", groessterBestandMB: null, heapProzent: null, speicherProzent: null } },
+        handeln: () => {},
+        pushAn: () => {},
+        laeuft: false,
+      })).not.toThrow();
+      expect(() => render(MeldungenInhalt, { m: null, handeln: () => {}, pushAn: () => {}, laeuft: false })).not.toThrow();
+      expect(() => render(BetriebszustandKarte, { b: { stufe: "ok", pruefungen: [null, {}, { kennung: "sicherung", stufe: "ok" }] } })).not.toThrow();
+      expect(() => render(ProtokollInhalt, { d: { protokoll: { treffer: 1, zeilen: null } }, tage: 7, art: "", ausgang: "", setze: () => {}, laeuft: false })).not.toThrow();
+      expect(() => render(UebersichtTab, { uebersicht: { schwellen: null, altSchwellen: null, hinweise: [null], alleMandanten: [null] }, onStatusGespeichert: () => {}, onAngebotStarten: () => {}, setFehler: () => {}, setMeldung: () => {} })).not.toThrow();
+      expect(() => render(BetreiberListe, { d: null, senden: () => {}, neu: () => {} })).not.toThrow();
+      expect(() => render(BetreiberListe, { d: { verfuegbar: true, betriebe: null }, senden: () => {}, neu: () => {} })).not.toThrow();
+      expect(auswertung([null, { raum: "r1", mandantId: "m1", eintraege: null }])).toHaveLength(1);
+      expect(() => render(KontaktEingang, { kontakt: { eintraege: [null, { id: "k1", anliegen: "kontakt", am: "ungueltig" }] }, senden: () => {}, neu: () => {} })).not.toThrow();
+      expect(() => render(BetreiberKiLoeschkontrolleAnsicht, { daten: { sperren: [null, { scopeHash: null, klarnamenPausiert: true, nr: 1 }], vorgaenge: [null] } })).not.toThrow();
+      expect(() => render(BetreiberKiLoeschkontrolleAnsicht, { daten: { sperren: [{ scopeHash: null, klarnamenPausiert: true, nr: 1 }], vorgaenge: [{ id: null, vorgangsRef: null }] } })).not.toThrow();
+      expect(() => render(BetreiberDienstmodelle, { db: { mandanten: [{ id: "m1", name: "Test" }] }, sitz: SITZ_BETREIBER, initialRangfolge: [null] })).not.toThrow();
+      expect(() => render(LohnfreigabeFreigaben, { vorgabe: { vergaben: [null, { kennung: "k1", mandantId: "m1", stand: "wartet" }] } })).not.toThrow();
+      expect(() => render(VertragsdatenKarte, { vorgabe: { vertraege: [] }, detailVorgabe: { raum: "r1", mandantId: "m1", status: "testbetrieb", historie: null } })).not.toThrow();
+      expect(() => render(RegelregisterKarte, { vorgabe: { regeln: [null], historie: [null], loeschwirkung: null } })).not.toThrow();
+      expect(() => render(Identitaetsklaerung, { vorgabe: { betriebe: [null, { mandantId: "m1", offen: 1 }], arten: null } })).not.toThrow();
+      expect(() => render(BetreiberDatenschutz, { sitz: SITZ_BETREIBER, vorgabeDaten: { meldungen: { vorfaelle: [null, { id: "v1", status: "erfasst", kenntnis: null }, { status: "erfasst", kenntnis: null }] } } })).not.toThrow();
+      expect(() => render(BetreiberRechnungen, { db: { mandanten: [], rechnungen: [{ mandantId: "m-min", brutto: "kaputt", monat: null }] }, akt: AKT_NOOP })).not.toThrow();
+      const keyWarnungen = consoleError.mock.calls.filter((args) => args.some((a) => typeof a === "string" && a.includes('unique "key" prop')));
+      expect(keyWarnungen).toEqual([]);
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   it("Adressaenderungen und Pakete tolerieren fehlende/kaputte Unterfelder ohne Absturz", () => {
