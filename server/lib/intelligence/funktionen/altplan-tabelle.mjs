@@ -1081,7 +1081,6 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
       /* 1) Transponierte Matrix (Tage × Personen): Datumsspalte links, Personenköpfe rechts (optional 2. Zeile für PNR/Name). */
       const datumSpalte = "datum" in felder ? felder.datum : null;
       if (datumSpalte !== null && !("kuerzel" in felder) && !("personalnummer" in felder) && !("name" in felder)) {
-        const naechste = zeilenInfos[i + 1] || [];
         const datenStart = (() => {
           for (let r = i + 1; r < Math.min(tabelle.length, i + 4); r++) {
             const c = zeilenInfos[r]?.[datumSpalte];

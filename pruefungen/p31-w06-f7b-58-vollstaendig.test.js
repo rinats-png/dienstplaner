@@ -549,7 +549,7 @@ describe("P31-W06 â€” AltplanUploadPanel.jsx (OCR-Hinweis, Werkzeugmeldungen, KÃ
     expect(erg.hinweise.some((h) => h.includes("ZEICHENSATZ_ERSATZ") && h.includes("Windows-1252"))).toBe(true);
   });
 
-  it("W21 P2/P3: baueAbgedeckteZellenMap deckelt gesamt auf ALTPLAN_STIL_MAX und dekodiereAltplan weist undef. C1-Bytes ab", () => {
+  it("P2/P3: baueAbgedeckteZellenMap deckelt gesamt auf ALTPLAN_STIL_MAX und dekodiereAltplan weist undef. C1-Bytes ab", () => {
     const grossesMerge = [
       { s: { r: 0, c: 0 }, e: { r: 299, c: 199 } },
       { s: { r: 400, c: 0 }, e: { r: 699, c: 199 } },

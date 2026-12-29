@@ -363,7 +363,7 @@ describe("WP-I19: Altplan-Vorschau über HTTP", () => {
     expect(rDup.status).toBe("nicht_erkannt");
     expect(rDup.grund).toBe("spalten_mehrdeutig");
 
-    // Optionale Leerzeile zwischen Kopf und erster Datenzeile einer transponierten Tabelle (W21 P3-2)
+    // Optionale Leerzeile zwischen Kopf und erster Datenzeile einer transponierten Tabelle
     const transMitLeerzeile = [
       ["Datum", "100001", "100008"],
       ["", "", ""],

@@ -809,7 +809,7 @@ async function pruefeIntegriert(szenario, format) {
   let beste = null;
   let bestesBlatt = null;
   for (const blatt of parsed.blaetter) {
-    if (blatt.sichtbar === false || blatt.state === "hidden" || blatt.state === "veryHidden") continue;
+    if (blatt.ausgeblendet === true || blatt.sichtbar === false || blatt.state === "hidden" || blatt.state === "veryHidden") continue;
     const s = altplanStrukturAusTabelle(blatt.zeilen, {
       format,
       mandantId: mandant.id,
