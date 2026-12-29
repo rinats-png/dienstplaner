@@ -281,7 +281,7 @@ describe("Handler: Fähigkeit, Gleichwertigkeit, Konflikt, Protokoll", () => {
     expect(c.zaehler.paritaet).toBeGreaterThanOrEqual(ERWARTET_200);
     const stati = c.antworten.filter((x) => x.schritt.startsWith("POST /api/bestand/teile")).map((x) => `${x.schritt.replace("POST /api/bestand/teile", "").trim()}:${x.status}`);
     expect(stati).toEqual(["stellen A1:200", "Wiederholung (neue Kennung, ohne Wirkung) A1:409", "zurückziehen A1:200", "zwei stellen A1:200", "ablehnen LT:200",
-      "Zurückziehen nach der Entscheidung: Konflikt A1:409", "Antrag einer anderen Person A1:200", "anderer Betrieb L2:200",
+      "Zurückziehen nach der Entscheidung: Konflikt A1:409", "Antrag einer anderen Person A1:403", "anderer Betrieb L2:200",
       "Antrag des anderen Betriebs: nicht sichtbar L2:200", "Betriebsrat BR:403"]);
     /* Mandantentrennung: der Betrieb des anderen Teams ändert nichts am Antrag des ersten. */
     expect(c.gespeichert.mandanten[0].anfragen.some((x) => x.id === VORHANDEN[0].id)).toBe(true);
@@ -372,9 +372,11 @@ describe("Handler: Fähigkeit, Gleichwertigkeit, Konflikt, Protokoll", () => {
     expect(zeilen).not.toContain("2027-02-01");
   });
 
-  it("die Rollen der Antragstellung sind unverändert: Absagen der Kette wie bei Stufe 1 (fremde Person, Betriebsrat, anderer Betrieb)", async () => {
+  it("die Rollen der Antragstellung sind unverändert: Absagen der Kette wie bei Stufe 1 (fremde Person 403 TEILE_FREMD, Betriebsrat 403)", async () => {
     const c = await gezaehlt(LEICHT, mitAntraegen(), folge);
     const sicht = (name) => c.antworten.find((x) => x.schritt.includes(name));
+    expect(sicht("Antrag einer anderen Person").status).toBe(403);
+    expect(JSON.parse(sicht("Antrag einer anderen Person").text).code).toBe("TEILE_FREMD");
     expect(sicht("Betriebsrat").status).toBe(403);
     expect(sicht("Konflikt").status).toBe(409);
     expect(JSON.parse(sicht("Konflikt").text).konflikt.eintraege[0]).toMatchObject({ id: NEU1.id, aktuell: { status: "abgelehnt" } });

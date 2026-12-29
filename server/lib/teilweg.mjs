@@ -192,7 +192,7 @@ function datumGueltig(j, m, t) {
  * neu = gewünschter Stand (null: Eintrag entfällt). Nie dasselbe Feld zugleich als ganzes Kernfeld; keine doppelte Kennung.
  * @returns {null | { grund: string, status: number, code: string }}
  */
-function eintraegeFormFehler(e, kern) {
+function eintraegeFormFehler(e, kern, sitzung) {
   const f = (grund, status = 422, code = "TEILE_UNGUELTIG") => ({ status, code, grund });
   if (e === undefined) return null;
   if (!e || typeof e !== "object" || Array.isArray(e)) return f("eintraege ist kein Objekt.");
@@ -218,6 +218,28 @@ function eintraegeFormFehler(e, kern) {
       }
       if (gesehen.has(z.id)) return f(`Eintrag von ${feld} doppelt übergeben.`);
       gesehen.add(z.id);
+      /* D-06: Beschäftigte ändern über den Teilweg nur eigene Anträge (oder erlaubte offene Tausch-Interaktionen) —
+         fremde Anträge nie still verwerfen (200 ok:true), sondern fail-closed mit 403 TEILE_FREMD abweisen. */
+      if (feld === "anfragen" && sitzung && sitzung.rolle === "mitarbeiter") {
+        const ich = sitzung.person !== null && sitzung.person !== undefined && String(sitzung.person) !== ""
+          ? String(sitzung.person)
+          : null;
+        if (!ich) return f("Anträge ändern sich ohne zugeordnete Person nicht.", 403, "TEILE_FREMD");
+        const pid = (x) => (x && x.personId !== null && x.personId !== undefined && String(x.personId) !== "" ? String(x.personId) : null);
+        const altPid = z.alt ? pid(z.alt) : null;
+        const neuPid = z.neu ? pid(z.neu) : null;
+        if (z.alt === null) {
+          if (neuPid !== ich) return f("Anträge anderer Personen lassen sich nicht anlegen.", 403, "TEILE_FREMD");
+        } else if (z.neu === null) {
+          if (altPid !== ich) return f("Anträge anderer Personen lassen sich nicht löschen.", 403, "TEILE_FREMD");
+        } else if (altPid === ich) {
+          if (neuPid !== ich) return f("Eigene Anträge lassen sich nicht auf andere Personen übertragen.", 403, "TEILE_FREMD");
+        } else {
+          const tauschOffen = z.alt.typ === "tausch" && z.alt.status === "offen" && altPid !== null && neuPid === altPid
+            && (!z.alt.partnerId || String(z.alt.partnerId) === ich);
+          if (!tauschOffen) return f("Anträge anderer Personen ändern sich so nicht.", 403, "TEILE_FREMD");
+        }
+      }
     }
   }
   return null;
@@ -265,7 +287,7 @@ export function teileFormFehler(r, sitzung) {
   const zellen = r.zellen === undefined ? [] : r.zellen;
   if (!Array.isArray(zellen)) return f("zellen ist keine Liste.");
   if (zellen.length > TEILE_GRENZEN.zellen) return f("Zu viele Zellen auf einmal — bitte in Schritten speichern.", 413, "TEILE_ZU_GROSS");
-  const eintraegeFehler = eintraegeFormFehler(r.eintraege, kern);
+  const eintraegeFehler = eintraegeFormFehler(r.eintraege, kern, sitzung);
   if (eintraegeFehler) return f(eintraegeFehler.grund, eintraegeFehler.status, eintraegeFehler.code);
   const anhangFehler = anhaengenFormFehler(r.anhaengen, kern, sitzung);
   if (anhangFehler) return f(anhangFehler.grund, anhangFehler.status, anhangFehler.code);
