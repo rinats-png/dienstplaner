@@ -790,6 +790,20 @@ describe("Wave 25Z · 4. gemini-status.mjs Budget-Härtung & Profil-Auflösung",
       "PROJEKT_OBERGRENZE_FEHLT",
     ]);
 
+    // Reserve >= Monatsbudget (auch ohne gesetztes Guthaben) → budgetFehler: true, ...guthabenMeta erhalten
+    const bResUeberMonat = geminiProduktivBudgetAusEnv({
+      [GEMINI_ENV_NAMEN.monatsbudgetGesamtEuro]: "10",
+      [GEMINI_ENV_NAMEN.entwicklungsReserveEuro]: "12",
+    });
+    expect(bResUeberMonat.budgetFehler).toBe(true);
+    expect(bResUeberMonat.effektivesMonatsBudgetEuro).toBe(0);
+    expect(bResUeberMonat.verfuegbaresGuthabenGesetzt).toBe(false);
+    expect(bResUeberMonat.entwicklungsReserveGesetzt).toBe(true);
+    expect(bResUeberMonat.guthabenHinweise).toEqual([
+      "VERFUEGBARES_GUTHABEN_FEHLT",
+      "PROJEKT_OBERGRENZE_FEHLT",
+    ]);
+
     const qualKat = geminiFunktionsKatalogFuerProfil("qualitaet");
     expect(qualKat.find((e) => e.code === "F3")?.modell).toBe("gemini-4-neon");
     expect(qualKat.find((e) => e.code === "F13")?.modell).toBe("gemini-4-neon");

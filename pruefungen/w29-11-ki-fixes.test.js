@@ -521,4 +521,32 @@ describe("W29-03G: planvorschlagMitDispatcher nutzt shared schemaFelderNeutralis
     expect(rUmlaut.ok).toBe(true);
     expect(rUmlaut.zusammenfassung).toBeNull();
   });
+
+  it("akzeptiert 'einheit.pool.' am Satzende und vor Leerzeichen, lehnt 'einheit.pool.extra' weiter ab", async () => {
+    for (const satz of [
+      "f13.stellen_gesamt: 20, f13.stellen_offen: 2 bei einheit.pool.",
+      "Feld einheit.pool. Weiter: f13.stellen_gesamt: 20, f13.stellen_offen: 2.",
+    ]) {
+      const rOk = await planvorschlagMitDispatcher({
+        sitzung,
+        bericht,
+        varianten: [],
+        rohMandant: poolMandant,
+        freigegeben: true,
+        dispatcher: stubDispatcher(satz),
+      });
+      expect(rOk.ok, satz).toBe(true);
+      expect(rOk.zusammenfassung, satz).toMatchObject({ verfuegbar: true, text: satz });
+    }
+    const rSub = await planvorschlagMitDispatcher({
+      sitzung,
+      bericht,
+      varianten: [],
+      rohMandant: poolMandant,
+      freigegeben: true,
+      dispatcher: stubDispatcher("Hinweis einheit.pool.extra: f13.stellen_gesamt: 20, f13.stellen_offen: 2."),
+    });
+    expect(rSub.ok).toBe(true);
+    expect(rSub.zusammenfassung).toBeNull();
+  });
 });

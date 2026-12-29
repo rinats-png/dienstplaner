@@ -398,6 +398,23 @@ describe("W-KIM-06: KiCreditsKarte Darstellung, Warnstufen, Barrierefreiheit & C
   });
 
   it("zeigt Warnstufen 90 % und 100 % sowie ehrlichen leeren Tagesverlauf", () => {
+    const html70 = renderToStaticMarkup(h(KiCreditsKarte, {
+      credits: {
+        tarifId: "intelligence",
+        tarifName: "Intelligence",
+        creditsGesamt: 1000,
+        creditsVerbraucht: 700,
+        creditsRest: 300,
+        auslastungProzent: 70,
+        warnstufe: 70,
+        gesperrt: false,
+        nachbuchungHinweis: "Mehr als 70 % des monatlichen Credit-Kontingents sind verbraucht.",
+        verlaufTage: [],
+      },
+    }));
+    expect(html70).toContain("c15-gem-fuellung--warn");
+    expect(html70).toContain("Hinweis (70 %): Mehr als 70 % des monatlichen Credit-Kontingents sind verbraucht.");
+
     const html90 = renderToStaticMarkup(h(KiCreditsKarte, {
       credits: {
         tarifId: "intelligence",
