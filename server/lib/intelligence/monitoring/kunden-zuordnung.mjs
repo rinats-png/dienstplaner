@@ -134,6 +134,20 @@ export function betriebHashFuer(betriebId) {
   return createHash("sha256").update(["b", betriebId].join("\u0001")).digest("hex").slice(0, 16);
 }
 
+/**
+ * Erzeugt die 12-stellige SHA-256-Betriebskennung passend zu `ev.betriebHash`
+ * aus `gateway/audit.mjs` (lokal berechnet, ohne `gateway/`-Import).
+ * @param {string} raum
+ * @param {number} betriebIndex
+ * @returns {string | null}
+ */
+export function auditBetriebKennungFuer(raum, betriebIndex) {
+  if (typeof raum !== "string" || !raum || !Number.isInteger(betriebIndex) || betriebIndex < 0) {
+    return null;
+  }
+  return createHash("sha256").update(`centric-ki-audit|${raum}|${betriebIndex}`).digest("hex").slice(0, 12);
+}
+
 const BERLIN_TAG_FORMAT = new Intl.DateTimeFormat("en-CA", {
   timeZone: BERLIN_ZEITZONE,
   year: "numeric",
@@ -1094,12 +1108,16 @@ export function zuordnungErstellen(eingabe = {}) {
     const explizitHash = [m.betriebHash, m.kiBetriebSchluessel].find((h) => typeof h === "string" && MUSTER_HASH16.test(h)) || null;
     const betriebHash = explizitHash || betriebHashFuer(schluesselRoh);
 
-    const kandidatenHash = [
+    const betriebIndex = Number.isInteger(m.betriebIndex) && m.betriebIndex >= 0 ? m.betriebIndex : null;
+    const kandidatenHash = [...new Set([
       explizitHash,
+      raum && betriebIndex !== null ? betriebHashFuer(`${raum}|${betriebIndex}`) : null,
+      raum && betriebIndex !== null ? auditBetriebKennungFuer(raum, betriebIndex) : null,
+      raum ? betriebHashFuer(`${raum}|${mandantId}`) : null,
       raum ? betriebHashFuer(`${raum}:${mandantId}`) : null,
       eindeutig ? betriebHashFuer(mandantId) : null,
       raum ? `${raum}:${mandantId}` : null,
-    ];
+    ].filter(Boolean))];
     const nurEindeutigKey = eindeutig ? mandantId : null;
 
     const kategorie = ermittleKategorie(m);

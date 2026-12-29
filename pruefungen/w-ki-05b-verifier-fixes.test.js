@@ -29,6 +29,9 @@ import { rechenkernGegenrechnungErzeugen } from "../server/lib/intelligence/funk
 import { leitstandKennzahlenGeprueft } from "../server/lib/intelligence/funktionen/leitstand-fakten.mjs";
 import { ausgabeZahlenInMenge } from "../server/lib/intelligence/funktionen/personalansatz-fakten.mjs";
 import { GEMINI_SYSTEM_ANWEISUNG, GEMINI_F5_UEBERSETZUNG_ANWEISUNG } from "../server/lib/intelligence/transport/http-transport.mjs";
+import { personalansatzGegenrechnung } from "../server/lib/intelligence/funktionen/personalansatz-fakten.mjs";
+import { gutachtenGegenrechnung } from "../server/lib/intelligence/funktionen/gutachten.mjs";
+import { planvorschlagGegenrechnung } from "../server/lib/intelligence/funktionen/planvorschlag-fakten.mjs";
 import { suchen } from "../server/lib/intelligence/hilfe/suche.mjs";
 import { korpusFuerRolle } from "../server/lib/intelligence/hilfe/korpus.mjs";
 import { hilfeBeantworten } from "../server/lib/intelligence/hilfe/assistent.mjs";
@@ -367,5 +370,182 @@ describe("7. LOW (54-F17): vorgabenKonflikte ohne literales „undefined“", ()
     expect(ohneId[0].namen).toEqual(["Regel", "Regel"]);
     expect(ohneId[0].weg).toContain("Regel");
     expect(JSON.stringify(ohneId)).not.toContain("undefined");
+  });
+});
+
+describe("8. P1-4 (App #164 Re-Verify): erlaubteZeiten, erlaubteRefs, erlaubteDaten, DOMAINARTIG & F9-Zahlwörter", () => {
+  it("8a: ausgabeZahlenInMenge erlaubt ausschließlich gelistete HH:MM-Zeiten und ziffernhaltige Fact-Refs", () => {
+    expect(ausgabeZahlenInMenge(
+      { text: "Beginn 06:00, Ende 14:00, ref Konflikt.0.wert.0: 6, Konflikt.0.wert.1: 3." },
+      new Set([6, 3]),
+      { erlaubteZeiten: ["06:00", "14:00"], erlaubteRefs: ["konflikt.0.wert.0", "konflikt.0.wert.1"] },
+    )).toBe(true);
+    // Unbelegte Uhrzeit, unbelegte Ref, oder nackte Zahl werden weiterhin fail-closed verworfen.
+    expect(ausgabeZahlenInMenge(
+      { text: "Beginn 07:15." },
+      new Set(),
+      { erlaubteZeiten: ["06:00", "14:00"] },
+    )).toBe(false);
+    expect(ausgabeZahlenInMenge(
+      { text: "Ref konflikt.1.wert.0: 6." },
+      new Set([6]),
+      { erlaubteRefs: ["konflikt.0.wert.0"] },
+    )).toBe(false);
+    expect(ausgabeZahlenInMenge(
+      { text: "Wert 13." },
+      new Set([10]),
+      { jeRef: new Map([["f13.stellen_gesamt", 10]]) },
+    )).toBe(false);
+    expect(ausgabeZahlenInMenge(
+      { text: "Beginn 06:00:59." },
+      new Set([59]),
+      { erlaubteZeiten: ["06:00"] },
+    )).toBe(false);
+    expect(ausgabeZahlenInMenge(
+      { text: "f13.stellen_gesamt: 10." },
+      new Set([10]),
+      { jeRef: new Map([["f13.stellen_gesamt", 10]]) },
+    )).toBe(true);
+  });
+
+  it("8b: personalansatzGegenrechnung, gutachtenGegenrechnung & planvorschlagGegenrechnung akzeptieren Paket-Daten/-Zeiten/-Dauern", () => {
+    expect(personalansatzGegenrechnung({
+      ausgabe: { text: "Im Zeitraum von 2026-12-28 bis 2027-01-03: basis_befundeRuhezeit: 1, differenz_befundeRuhezeit: 0." },
+      paket: {
+        funktion: "F14",
+        zeitraum: { von: "2026-12-28", bis: "2027-01-03" },
+        fakten: [
+          { feld: "kennzahl.wert", ref: "basis_befundeRuhezeit", art: "zahl", wert: 1 },
+          { feld: "kennzahl.wert", ref: "variante_befundeRuhezeit", art: "zahl", wert: 1 },
+          { feld: "kennzahl.wert", ref: "differenz_befundeRuhezeit", art: "zahl", wert: 0 },
+        ],
+      },
+    }).ok).toBe(true);
+    expect(personalansatzGegenrechnung({
+      ausgabe: { text: "Am 2026-12-24: basis_befundeRuhezeit: 1." },
+      paket: {
+        funktion: "F14",
+        zeitraum: { von: "2026-12-28", bis: "2027-01-03" },
+        fakten: [{ feld: "kennzahl.wert", ref: "basis_befundeRuhezeit", art: "zahl", wert: 1 }],
+      },
+    }).ok).toBe(false);
+
+    expect(gutachtenGegenrechnung({
+      ausgabe: { text: "Zeitraum: 2026-12-01 bis 2026-12-31. Befund 2026-12-02. Dienst 06:00 bis 14:00, 480 min. gutachten.eingeteilt: 4." },
+      paket: {
+        funktion: "F18",
+        zeitraum: { von: "2026-12-01", bis: "2026-12-31" },
+        fakten: [
+          { feld: "kennzahl.wert", ref: "gutachten.eingeteilt", art: "zahl", wert: 4 },
+          { feld: "befund.regel", art: "datum", datum: "2026-12-02", wert: "2026-12-02" },
+          { feld: "dienstart.beginn", art: "zeit", wert: "06:00" },
+          { feld: "dienstart.ende", art: "zeit", wert: "14:00" },
+          { feld: "dienstart.dauer", art: "zahl", wert: 480 },
+        ],
+      },
+    }).ok).toBe(true);
+    expect(gutachtenGegenrechnung({
+      ausgabe: { text: "Dienst 06:00 bis 14:00, 481 min. gutachten.eingeteilt: 4." },
+      paket: {
+        funktion: "F18",
+        zeitraum: { von: "2026-12-01", bis: "2026-12-31" },
+        fakten: [
+          { feld: "kennzahl.wert", ref: "gutachten.eingeteilt", art: "zahl", wert: 4 },
+          { feld: "dienstart.beginn", art: "zeit", wert: "06:00" },
+          { feld: "dienstart.ende", art: "zeit", wert: "14:00" },
+          { feld: "dienstart.dauer", art: "zahl", wert: 480 },
+        ],
+      },
+    }).ok).toBe(false);
+
+    expect(planvorschlagGegenrechnung({
+      ausgabe: { text: "Für den Zeitraum 2026-12-01 bis 2026-12-31: f13.stellen_gesamt: 10, f13.stellen_voll: 8." },
+      paket: {
+        funktion: "F13",
+        zeitraum: { von: "2026-12-01", bis: "2026-12-31" },
+        fakten: [
+          { feld: "kennzahl.wert", ref: "f13.stellen_gesamt", art: "zahl", wert: 10 },
+          { feld: "kennzahl.wert", ref: "f13.stellen_voll", art: "zahl", wert: 8 },
+        ],
+      },
+    }).ok).toBe(true);
+  });
+
+  it("8c: pruefer.mjs akzeptiert f13.stellen_gesamt und konflikt.0.wert.0, sperrt fremde Domains und unbelegte Ziffern", () => {
+    const f13 = {
+      schemaVersion: "1.0",
+      funktion: "F13",
+      zeitraum: ZR_DEZ,
+      fakten: [
+        { id: "f.0", feld: "kennzahl.wert", ref: "f13.stellen_gesamt", art: "zahl", wert: 10 },
+        { id: "f.1", feld: "kennzahl.wert", ref: "f13.stellen_voll", art: "zahl", wert: 8 },
+      ],
+    };
+    expect(ausgabePruefen({
+      ausgabe: { text: "Im Zeitraum 2026-12-01 bis 2026-12-31: f13.stellen_gesamt: 10, f13.stellen_voll: 8." },
+      paket: f13,
+      sperrliste: SPERR,
+    })).toMatchObject({ ok: true });
+    expect(ausgabePruefen({ ausgabe: { text: "Siehe example.com" }, paket: f13, sperrliste: SPERR }).codes).toContain("P-05");
+    expect(ausgabePruefen({ ausgabe: { text: "Wert 13." }, paket: f13, sperrliste: SPERR }).codes).toContain("P-02");
+
+    const f17 = {
+      schemaVersion: "1.0",
+      funktion: "F17",
+      zeitraum: ZR_DEZ,
+      fakten: [
+        { id: "f.0", feld: "kennzahl.wert", ref: "konflikte.anzahl", art: "zahl", wert: 1 },
+        { id: "f.1", feld: "kennzahl.wert", ref: "konflikt.0.wert.0", art: "zahl", wert: 6 },
+        { id: "f.2", feld: "kennzahl.wert", ref: "konflikt.0.wert.1", art: "zahl", wert: 3 },
+      ],
+    };
+    expect(ausgabePruefen({
+      ausgabe: { text: "konflikte.anzahl: 1, Konflikt.0.wert.0: 6, Konflikt.0.wert.1: 3." },
+      paket: f17,
+      sperrliste: SPERR,
+    })).toMatchObject({ ok: true });
+    expect(ausgabePruefen({
+      ausgabe: { text: "konflikt.9.wert.0: 6." },
+      paket: f17,
+      sperrliste: SPERR,
+    }).ok).toBe(false);
+  });
+
+  it("8d: pruefer.mjs erlaubt in F9 nur wörtlich im Hilfetext belegte Zahlwörter (nie Frage-Selbsteinschleusung oder erfundene Zahlwörter)", () => {
+    const doc = korpusFuerRolle("leitung").find((d) => d.id === "h-erster-plan");
+    const f9Plan = {
+      schemaVersion: "1.0",
+      funktion: "F9",
+      zeitraum: null,
+      fakten: [],
+      fremdtext: [
+        { kapselId: "k0", text: "Frage: Der erste Plan Schritt für Schritt in sieben Schritten" },
+        { kapselId: "k1", text: `Hilfetext ${doc.id} – ${doc.titel}: ${doc.text}` },
+      ],
+    };
+    expect(ausgabePruefen({ ausgabe: { text: doc.text }, paket: f9Plan, sperrliste: SPERR })).toMatchObject({ ok: true });
+    for (const bad of ["Das hat fünf Schritte.", "Das hat sieben Schritte."]) {
+      expect(ausgabePruefen({ ausgabe: { text: bad }, paket: f9Plan, sperrliste: SPERR }).codes, bad).toContain("P-02");
+    }
+    // Verb „achten“ im Hilfetext darf unbelegtes Ordinal „am achten Tag“ nicht freigeben.
+    const f9Achten = {
+      schemaVersion: "1.0",
+      funktion: "F9",
+      zeitraum: null,
+      fakten: [],
+      fremdtext: [
+        { kapselId: "k0", text: "Frage: Worauf soll ich achten?" },
+        { kapselId: "k1", text: "Hilfetext h-test – Test: Bitte auf Ruhezeiten achten." },
+      ],
+    };
+    expect(ausgabePruefen({ ausgabe: { text: "Bitte am achten Tag prüfen." }, paket: f9Achten, sperrliste: SPERR }).codes).toContain("P-02");
+    // Nicht-Kennzahl-Ref (`regel.art`) mit Ziffern darf nicht als Ziffern-Maskierung dienen.
+    const f17RegelRef = {
+      schemaVersion: "1.0",
+      funktion: "F17",
+      zeitraum: ZR_DEZ,
+      fakten: [{ id: "f.0", feld: "regel.art", ref: "admin.99.x1", art: "kennung", wert: "zaehlregel" }],
+    };
+    expect(erlaubtAusPaket(f17RegelRef).paketSchluesselMitZiffern.has("admin.99.x1")).toBe(false);
   });
 });

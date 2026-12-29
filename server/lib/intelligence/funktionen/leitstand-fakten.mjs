@@ -168,7 +168,20 @@ export async function leitstandMitDispatcher(o) {
       return { ...basis, zusammenfassung: null };
     }
     const jeRef = zaehlenAusErgebnis(o.funktion, eintraege);
-    if (!ausgabeZahlenInMenge({ text }, new Set(jeRef.values()), { jeRef })) {
+    /** @type {string[]} */
+    const erlaubteDaten = [];
+    const datumDazu = (d) => { if (istIsoDatum(d) && !erlaubteDaten.includes(d)) erlaubteDaten.push(d); };
+    datumDazu(o.zeitraum.von);
+    datumDazu(o.zeitraum.bis);
+    datumDazu(o.heute);
+    for (const eintrag of eintraege) {
+      if (!eintrag || typeof eintrag !== "object") continue;
+      datumDazu(eintrag.datum);
+      datumDazu(eintrag.tag);
+      datumDazu(eintrag.von);
+      datumDazu(eintrag.bis);
+    }
+    if (!ausgabeZahlenInMenge({ text }, new Set(jeRef.values()), { jeRef, erlaubteDaten })) {
       return { ...basis, zusammenfassung: null };
     }
     if (!textPruefen(text, sperrliste).ok) {

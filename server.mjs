@@ -235,20 +235,21 @@ async function funktionenLaden() {
  * @param {string} pfad
  */
 function routeFuer(routen, pfad) {
-  /* Erst alle genauen Pfade, dann die Präfixe.
+  /* Erst alle genauen Pfade, dann das längste passende Präfix.
 
      Vorher entschied die Reihenfolge der Dateien: `daten.mjs` beansprucht
-     `/api/*` und wird alphabetisch vor allem anderen geladen, also hätte ein
-     genauer Pfad wie `/api/registrierung` sie nie erreicht. Wer eine solche
-     Route anlegt, soll nicht darauf angewiesen sein, seine Datei passend zu
-     benennen — das ist eine Falle, die genau einmal auffällt.
-
-     Für den Bestand ändert sich nichts: Kein genauer Pfad liegt unter einem
-     fremden Präfix (`/einrichten`, `/lage`, `/starten` gegen `/api/`,
-     `/kalender/`, `/zustellung/`). */
+     `/api/*` und wird alphabetisch vor `ki-kosten.mjs` (`/api/betreiber/ki-kosten/*`)
+     und anderen späteren Funktionen geladen. Genaue Pfade wurden bereits vorgezogen;
+     bei Präfixrouten gewinnt jetzt das längste Präfix (spezifischer vor allgemeiner),
+     sodass kein verschachteltes Modul von `/api/*` abgefangen wird. */
   for (const r of routen) if (r.exakt !== null && pfad === r.exakt) return r;
-  for (const r of routen) if (r.praefix !== null && pfad.startsWith(r.praefix)) return r;
-  return null;
+  let bester = null;
+  for (const r of routen) {
+    if (r.praefix !== null && pfad.startsWith(r.praefix) && (!bester || r.praefix.length > bester.praefix.length)) {
+      bester = r;
+    }
+  }
+  return bester;
 }
 
 /* ---------------------------------------------------------------------------

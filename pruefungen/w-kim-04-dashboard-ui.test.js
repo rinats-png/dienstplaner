@@ -16,7 +16,7 @@
    - Statische Crystal-1.5-Hygiene: 0 literale Haken/Kreuze, 0 Farb-Literale, 0 externe Chart-Libs, 0 API-Keys
    ========================================================================== */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import React from "react";
@@ -396,4 +396,51 @@ describe("W-KIM-04: Statische Crystal-1.5-, Sicherheits- & Hygieneprüfung", () 
     expect(statusKarte).not.toMatch(/[✓✕]/);
     expect(statusKarte).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
+
+  it("P0-1: jsonAnfrage und Export senden Bearer-Token über sitzungsKopf() ohne Header-Überschreibung", async () => {
+    const src = lies("src/ansichten/betreiber-ki-kosten.jsx");
+    expect(src).toContain('import { sitzungsKopf } from "../speicher.js";');
+    expect(src).toMatch(/fetch\(`\/api\/betreiber\/ki-kosten\/export\$\{q\}`,\s*\{\s*credentials:\s*"same-origin",\s*headers:\s*authKopf\(\),?\s*\}\)/);
+    expect(src).not.toMatch(/headers:\s*\{[\s\S]{0,180}\},\s*\.\.\.optionen/);
+
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.resetModules();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k) => (k === "centric:token" ? "tok-synth-kim-1234567890" : null),
+      setItem: () => {},
+      removeItem: () => {},
+    });
+    const mod = await import("../src/ansichten/betreiber-ki-kosten.jsx");
+    await mod.jsonAnfrage("/api/betreiber/ki-kosten/simulation", {
+      method: "POST",
+      body: JSON.stringify({ schritt: 10 }),
+      headers: { "X-Test": "1" },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0];
+    const h = new Headers(init.headers);
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("same-origin");
+    expect(h.get("accept")).toBe("application/json");
+    expect(h.get("content-type")).toBe("application/json");
+    expect(h.get("authorization")).toBe("Bearer tok-synth-kim-1234567890");
+    expect(h.get("x-test")).toBe("1");
+
+    // Headers-Instanz mit großgeschriebenem Authorization wird dedupliziert überschrieben (kein "Bearer A, Bearer B")
+    await mod.jsonAnfrage("/api/betreiber/ki-kosten/simulation", {
+      method: "POST",
+      body: JSON.stringify({ schritt: 10 }),
+      headers: new Headers({ Authorization: "Bearer tok-override-9876543210" }),
+    });
+    const h2 = new Headers(fetchMock.mock.calls[1][1].headers);
+    expect(h2.get("authorization")).toBe("Bearer tok-override-9876543210");
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });

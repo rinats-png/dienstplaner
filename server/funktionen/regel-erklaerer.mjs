@@ -12,7 +12,7 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { mitTarifHinweis, tarifWegPruefen } from "../lib/tarif-weg.mjs";
 import { funktionEintrag, rolleDarf } from "../lib/intelligence/positivliste.mjs";
 import { SATZ_MAX, satzUebersetzen } from "../lib/regel-satz.mjs";
-import { vorgabenKonflikte } from "../lib/vorgaben-konflikte.mjs";
+import { vorgabenKonflikte, regelKonflikteFakten } from "../lib/vorgaben-konflikte.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
 import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
@@ -126,7 +126,27 @@ function konfliktZahlenMenge(konflikte) {
   return werte;
 }
 
-async function regelZusammenfassungHolen(dispatcher, funktion, sitzung, sperrliste, eingabe, erlaubteWerte, erlaubteDaten) {
+/** @param {any} mandant */
+function dienstartZeitenSammeln(mandant) {
+  /** @type {string[]} */
+  const zeiten = [];
+  const zeitRe = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+  const dazu = (z) => { if (typeof z === "string" && zeitRe.test(z) && !zeiten.includes(z)) zeiten.push(z); };
+  if (mandant && Array.isArray(mandant.dienstarten)) {
+    for (const da of mandant.dienstarten) {
+      if (!da || typeof da !== "object") continue;
+      dazu(da.start);
+      dazu(da.ende);
+      if (da.zweiterAbschnitt && typeof da.zweiterAbschnitt === "object") {
+        dazu(da.zweiterAbschnitt.start);
+        dazu(da.zweiterAbschnitt.ende);
+      }
+    }
+  }
+  return zeiten;
+}
+
+async function regelZusammenfassungHolen(dispatcher, funktion, sitzung, sperrliste, eingabe, erlaubteWerte, erlaubteDaten, opt = {}) {
   if (!dispatcher) return null;
   try {
     const erg = await dispatcher.ausfuehren({
@@ -144,7 +164,12 @@ async function regelZusammenfassungHolen(dispatcher, funktion, sitzung, sperrlis
     if (!text || [...text].length > KI_TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) {
       return null;
     }
-    if (!ausgabeZahlenInMenge({ text }, erlaubteWerte, { erlaubteDaten })) return null;
+    const ausgabeOpt = {
+      erlaubteDaten,
+      ...(Array.isArray(opt.erlaubteZeiten) && opt.erlaubteZeiten.length > 0 ? { erlaubteZeiten: opt.erlaubteZeiten } : {}),
+      ...(Array.isArray(opt.erlaubteRefs) && opt.erlaubteRefs.length > 0 ? { erlaubteRefs: opt.erlaubteRefs } : {}),
+    };
+    if (!ausgabeZahlenInMenge({ text }, erlaubteWerte, ausgabeOpt)) return null;
     if (!textPruefen(text, sperrliste).ok) return null;
     return {
       verfuegbar: true,
@@ -283,6 +308,10 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
           }
           const heuteTag = betriebstag(new Date());
           const erlaubteDatenF16 = [heuteTag, ...(satzBereinigt.match(/\b\d{4}-\d{2}-\d{2}\b/g) || [])];
+          const erlaubteZeitenF16 = dienstartZeitenSammeln(mandant);
+          for (const z of satzBereinigt.match(/\b\d{1,2}:\d{2}\b/g) || []) {
+            if (!erlaubteZeitenF16.includes(z)) erlaubteZeitenF16.push(z);
+          }
           const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
           zusammenfassung = await regelZusammenfassungHolen(
             dispatcher,
@@ -292,6 +321,7 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
             { zeitraum: { von: heuteTag, bis: heuteTag }, fremdtext: [satzBereinigt] },
             erlaubteWerte,
             erlaubteDatenF16,
+            { erlaubteZeiten: erlaubteZeitenF16 },
           );
           if (zusammenfassung) {
             const sperre = await nachPruefungRegel(s, "F16", req);
@@ -314,6 +344,17 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
     if (dispatcher && konflikte.length > 0) {
       const sperrliste = sperrlisteBilden(mandant, { raum: s.bestand });
       const heuteTag = betriebstag(new Date());
+      const f17Fakten = regelKonflikteFakten(mandant, { von: heuteTag, bis: heuteTag });
+      const erlaubteWerteF17 = konfliktZahlenMenge(konflikte);
+      /** @type {string[]} */
+      const erlaubteRefsF17 = [];
+      for (const f of f17Fakten) {
+        if (!f || typeof f !== "object") continue;
+        if (typeof f.ref === "string" && f.ref && !erlaubteRefsF17.includes(f.ref)) erlaubteRefsF17.push(f.ref);
+        if (typeof f.wert === "number" && Number.isFinite(f.wert)) {
+          erlaubteWerteF17.add(Object.is(f.wert, -0) ? 0 : f.wert);
+        }
+      }
       const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
       zusammenfassung = await regelZusammenfassungHolen(
         dispatcher,
@@ -321,8 +362,9 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
         sitzung,
         sperrliste,
         { zeitraum: { von: heuteTag, bis: heuteTag } },
-        konfliktZahlenMenge(konflikte),
+        erlaubteWerteF17,
         [heuteTag],
+        { erlaubteRefs: erlaubteRefsF17 },
       );
       if (zusammenfassung) {
         const sperre = await nachPruefungRegel(s, "F17", req);

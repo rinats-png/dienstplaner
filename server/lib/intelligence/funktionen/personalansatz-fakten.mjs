@@ -89,6 +89,9 @@ function grenzeOk(id, wert) {
   return true;
 }
 
+const UHRZEIT_MUSTER = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+const REF_MUSTER = /^[A-Za-z][A-Za-z0-9_.-]{0,120}$/;
+
 /**
  * Prüft einen String gegen den gehärteten Zahlen-Parser.
  * Restgrenze (P2-8/P2-9): Zahlwörter („fünf“, „Dutzend“) prüft vorgeschaltet `gateway/pruefer.mjs` (P-02);
@@ -97,8 +100,10 @@ function grenzeOk(id, wert) {
  * @param {ReadonlySet<number>} erlaubteWerte
  * @param {readonly string[]} [erlaubteDaten]
  * @param {boolean} [mindestensEineZahl]
+ * @param {readonly string[]} [erlaubteZeiten]
+ * @param {readonly string[]} [erlaubteRefs]
  */
-function zahlenAusTextPruefen(text, erlaubteWerte, erlaubteDaten = [], mindestensEineZahl = false) {
+function zahlenAusTextPruefen(text, erlaubteWerte, erlaubteDaten = [], mindestensEineZahl = false, erlaubteZeiten = [], erlaubteRefs = []) {
   if (typeof text !== "string") return false;
   const s = text.normalize("NFKC");
   if (FORMATZEICHEN.test(s) || STEUER_OHNE_WS.test(s) || NICHT_ASCII_ZIFFER.test(s)) return false;
@@ -110,6 +115,19 @@ function zahlenAusTextPruefen(text, erlaubteWerte, erlaubteDaten = [], mindesten
     const tMuster = tt.startsWith("0") ? `0?${tt.slice(1)}` : tt;
     const mMuster = mm.startsWith("0") ? `0?${mm.slice(1)}` : mm;
     bereinigt = bereinigt.replace(new RegExp(`(?<![\\d-]|\\d\\.)${tMuster}\\.${mMuster}\\.${jj}(?!\\d|\\.\\d)`, "g"), " ");
+  }
+  for (const z of erlaubteZeiten) {
+    if (typeof z !== "string") continue;
+    const m = UHRZEIT_MUSTER.exec(z);
+    if (!m) continue;
+    const std = m[1].padStart(2, "0");
+    const stdMuster = std.startsWith("0") ? `0?${std.slice(1)}` : std;
+    bereinigt = bereinigt.replace(new RegExp(`(?<![\\d:])${stdMuster}:${m[2]}(?![\\d:])`, "g"), " ");
+  }
+  const refsBereinigt = [...new Set(erlaubteRefs.filter((r) => typeof r === "string" && /\d/.test(r) && REF_MUSTER.test(r)))]
+    .sort((a, b) => b.length - a.length);
+  for (const ref of refsBereinigt) {
+    bereinigt = bereinigt.replace(new RegExp(`(?<![A-Za-z0-9_.-])${reEscape(ref)}(?![A-Za-z0-9_.-])`, "gi"), " ");
   }
   bereinigt = bereinigt.replace(FUNKTIONS_ID_MUSTER, " ");
   if (ZAHL_NOTATION.test(bereinigt) || TAUSENDER_TRENNER.test(bereinigt)) return false;
@@ -134,14 +152,19 @@ function zahlenAusTextPruefen(text, erlaubteWerte, erlaubteDaten = [], mindesten
  * `erlaubteWerte` bzw. (bei `ref`/`kennzahl` oder passendem `name`) exakt an `jeRef` gebunden ist.
  * @param {any} ausgabe
  * @param {ReadonlySet<number>} erlaubteWerte
- * @param {{ jeRef?: ReadonlyMap<string, number>, erlaubteDaten?: readonly string[] }} [opt]
+ * @param {{ jeRef?: ReadonlyMap<string, number>, erlaubteDaten?: readonly string[], erlaubteZeiten?: readonly string[], erlaubteRefs?: readonly string[] }} [opt]
  */
 export function ausgabeZahlenInMenge(ausgabe, erlaubteWerte, opt = {}) {
   if (!istObj(ausgabe) || !nurSchluessel(ausgabe, AUSGABE_SCHLUESSEL)) return false;
   if (ausgabe.text === undefined && ausgabe.bausteine === undefined) return false;
   const erlaubteDaten = Array.isArray(opt.erlaubteDaten) ? opt.erlaubteDaten : [];
+  const erlaubteZeiten = Array.isArray(opt.erlaubteZeiten) ? opt.erlaubteZeiten : [];
   const jeRef = opt.jeRef instanceof Map ? opt.jeRef : null;
-  if (ausgabe.text !== undefined && !zahlenAusTextPruefen(ausgabe.text, erlaubteWerte, erlaubteDaten)) return false;
+  const erlaubteRefs = [
+    ...(Array.isArray(opt.erlaubteRefs) ? opt.erlaubteRefs : []),
+    ...(jeRef ? [...jeRef.keys()].filter((k) => typeof k === "string" && /\d/.test(k)) : []),
+  ];
+  if (ausgabe.text !== undefined && !zahlenAusTextPruefen(ausgabe.text, erlaubteWerte, erlaubteDaten, false, erlaubteZeiten, erlaubteRefs)) return false;
   if (ausgabe.bausteine !== undefined) {
     if (!Array.isArray(ausgabe.bausteine)) return false;
     for (const b of ausgabe.bausteine) {
@@ -174,7 +197,7 @@ export function ausgabeZahlenInMenge(ausgabe, erlaubteWerte, opt = {}) {
         if (typeof p.wert === "number") {
           if (!Number.isFinite(p.wert) || !zielWerte.has(normNull(p.wert))) return false;
         } else if (typeof p.wert === "string") {
-          if (!zahlenAusTextPruefen(p.wert, zielWerte, erlaubteDaten, gebunden)) return false;
+          if (!zahlenAusTextPruefen(p.wert, zielWerte, erlaubteDaten, gebunden, erlaubteZeiten, erlaubteRefs)) return false;
         } else {
           return false;
         }
@@ -233,7 +256,20 @@ export const personalansatzGegenrechnung = (eingabe) => {
         }
       }
     }
-    return { ok: ausgabeZahlenInMenge(ausgabe, erlaubteWerte, { jeRef }) };
+    /** @type {string[]} */
+    const erlaubteDaten = [];
+    const datumDazu = (d) => { if (istIsoDatum(d) && !erlaubteDaten.includes(d)) erlaubteDaten.push(d); };
+    if (istObj(paket.zeitraum)) {
+      datumDazu(paket.zeitraum.von);
+      datumDazu(paket.zeitraum.bis);
+    }
+    for (const f of paket.fakten || []) {
+      if (!istObj(f)) continue;
+      if (f.art === "datum") datumDazu(f.wert);
+      datumDazu(f.datum);
+      datumDazu(f.bis);
+    }
+    return { ok: ausgabeZahlenInMenge(ausgabe, erlaubteWerte, { jeRef, erlaubteDaten }) };
   } catch { return { ok: false }; }
 };
 
