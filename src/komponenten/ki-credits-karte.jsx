@@ -39,6 +39,37 @@ function datumDeutsch(iso) {
   return m ? `${m[3]}.${m[2]}.${m[1]}` : "";
 }
 
+const CREDIT_PAKET_ZAHL = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 0 });
+
+const CREDIT_PAKET_BEKANNTE_LABELS = Object.freeze({
+  zusatz_500: "Zusatzpaket 500 Credits",
+  nach_500: "Nachbuchung 500 Credits",
+  nach_1000: "Nachbuchung 1.000 Credits",
+  nach_2500: "Nachbuchung 2.500 Credits",
+  nach_5000: "Nachbuchung 5.000 Credits",
+  nach_10000: "Nachbuchung 10.000 Credits",
+});
+
+export function creditPaketBezeichnung(id) {
+  if (typeof id !== "string") return "Nachbuchung";
+  const roh = id.trim();
+  if (!roh) return "Nachbuchung";
+  const schluessel = roh.toLowerCase();
+  if (Object.hasOwn(CREDIT_PAKET_BEKANNTE_LABELS, schluessel)) {
+    return CREDIT_PAKET_BEKANNTE_LABELS[schluessel];
+  }
+  const match = /^(zusatz|nach)_(\d+)$/.exec(schluessel);
+  if (match) {
+    const prefix = match[1] === "zusatz" ? "Zusatzpaket" : "Nachbuchung";
+    const menge = Number(match[2]);
+    if (Number.isSafeInteger(menge) && menge > 0) {
+      return `${prefix} ${CREDIT_PAKET_ZAHL.format(menge)} ${menge === 1 ? "Credit" : "Credits"}`;
+    }
+    return prefix;
+  }
+  return `Nachbuchung ${roh}`;
+}
+
 function vorschauText(wert) {
   if (typeof wert === "number" && Number.isInteger(wert) && wert >= 0) {
     return `${wert} ${wert === 1 ? "Credit" : "Credits"}`;
@@ -169,7 +200,7 @@ export function KiCreditsKarte({ credits = null }) {
             )}
             {nachbuchungen.map((n) => (
               <li key={n.id} className="c15-gem-zeile">
-                <span>Nachbuchung {n.id} ({n.anzahl})</span>
+                <span>{creditPaketBezeichnung(n.id)} ({n.anzahl})</span>
                 <span>+{n.credits} Credits</span>
               </li>
             ))}
