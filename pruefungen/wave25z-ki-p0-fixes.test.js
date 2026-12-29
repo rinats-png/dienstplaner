@@ -775,6 +775,21 @@ describe("Wave 25Z · 4. gemini-status.mjs Budget-Härtung & Profil-Auflösung",
     expect(bErsch.budgetFehler).toBe(true);
     expect(bErsch.effektivesMonatsBudgetEuro).toBe(0);
 
+    // Parität zu konfig/guthaben.mjs: wenn beide Guthaben- und Reserve-Env fehlen,
+    // bleibt budgetFehler=false (keine Sperre für Alt-/Bestandskombinationen),
+    // aber die fehlenden Angaben werden explizit ausgewiesen.
+    const bBeideUnset = geminiProduktivBudgetAusEnv({
+      [GEMINI_ENV_NAMEN.monatsbudgetGesamtEuro]: "10",
+    });
+    expect(bBeideUnset.budgetFehler).toBe(false);
+    expect(bBeideUnset.verfuegbaresGuthabenGesetzt).toBe(false);
+    expect(bBeideUnset.entwicklungsReserveGesetzt).toBe(false);
+    expect(bBeideUnset.guthabenHinweise).toEqual([
+      "VERFUEGBARES_GUTHABEN_FEHLT",
+      "ENTWICKLUNGSRESERVE_FEHLT",
+      "PROJEKT_OBERGRENZE_FEHLT",
+    ]);
+
     const qualKat = geminiFunktionsKatalogFuerProfil("qualitaet");
     expect(qualKat.find((e) => e.code === "F3")?.modell).toBe("gemini-4-neon");
     expect(qualKat.find((e) => e.code === "F13")?.modell).toBe("gemini-4-neon");

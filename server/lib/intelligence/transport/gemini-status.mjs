@@ -195,6 +195,15 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
   const fensterOpt = optionalZahlAusEnv(env, GEMINI_ENV_NAMEN.fensterBudgetEuro);
   const kursOpt = eurJeUsdAusEnv(env);
   const reserveFehltBeiGuthaben = verfuegbarOpt.gesetzt && !reserveOpt.gesetzt;
+  const guthabenHinweise = [];
+  if (!verfuegbarOpt.gesetzt) guthabenHinweise.push("VERFUEGBARES_GUTHABEN_FEHLT");
+  if (!reserveOpt.gesetzt) guthabenHinweise.push("ENTWICKLUNGSRESERVE_FEHLT");
+  if (!obergrenzeOpt.gesetzt) guthabenHinweise.push("PROJEKT_OBERGRENZE_FEHLT");
+  const guthabenMeta = {
+    verfuegbaresGuthabenGesetzt: verfuegbarOpt.gesetzt,
+    entwicklungsReserveGesetzt: reserveOpt.gesetzt,
+    guthabenHinweise: Object.freeze(guthabenHinweise),
+  };
 
   const ungueltig =
     (monatOpt.gesetzt && (!monatOpt.ok || (monatOpt.wert ?? 0) < 0))
@@ -217,6 +226,7 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
       effektivesMonatsBudgetEuro: 0,
       effektivesTagesBudgetEuro: 0,
       budgetFehler: true,
+      ...guthabenMeta,
     });
   }
 
@@ -247,6 +257,7 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
         effektivesMonatsBudgetEuro: 0,
         effektivesTagesBudgetEuro: 0,
         budgetFehler: true,
+        ...guthabenMeta,
       });
     }
     effektivesMonatsBudgetEuro = Math.min(monatsbudgetGesamtEuro, plan.produktivMonatsBudgetEuro);
@@ -274,6 +285,7 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
           effektivesMonatsBudgetEuro: 0,
           effektivesTagesBudgetEuro: 0,
           budgetFehler: true,
+          ...guthabenMeta,
         });
       }
       effektivesMonatsBudgetEuro = Math.min(effektivesMonatsBudgetEuro, abrundenCentEuro(obergrenzeNettoMikro));
@@ -295,6 +307,7 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
     effektivesMonatsBudgetEuro,
     effektivesTagesBudgetEuro,
     budgetFehler: false,
+    ...guthabenMeta,
   });
 }
 
@@ -342,7 +355,10 @@ export function endpunktAusEnv(env, jetzt = Date.now) {
     eurJeUsdOk: kurs.ok,
     monatsbudgetGesamtEuro: budget.monatsbudgetGesamtEuro,
     verfuegbaresGuthabenEuro: budget.verfuegbaresGuthabenEuro,
+    verfuegbaresGuthabenGesetzt: budget.verfuegbaresGuthabenGesetzt,
     entwicklungsReserveEuro: budget.entwicklungsReserveEuro,
+    entwicklungsReserveGesetzt: budget.entwicklungsReserveGesetzt,
+    guthabenHinweise: budget.guthabenHinweise,
     tagesbudgetGesamtEuro: budget.tagesbudgetGesamtEuro,
     projektObergrenzeEuro: budget.projektObergrenzeEuro,
     fensterBudgetEuro: budget.fensterBudgetEuro,
