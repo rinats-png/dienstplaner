@@ -19,7 +19,7 @@ import { erzeugeLiveAnbieter } from "../gateway/anbieter-live.mjs";
 import { erzeugeGateway } from "../gateway/gateway.mjs";
 import { EINGABE_GRENZEN, EINGABE_ZUSCHLAG_TOKEN, Limits, funktionsTokenLimit } from "../gateway/limits.mjs";
 import { erzeugeHilfeEinhaengung } from "../funktionen/hilfe-einhaengung.mjs";
-import { MIKRO_JE_EURO } from "../credits-vorgaben.mjs";
+import { MIKRO_JE_EURO, WARNSTUFEN_2027 } from "../credits-vorgaben.mjs";
 import {
   GEMINI_ABRUFDATUM,
   GEMINI_PREISFAKTOREN,
@@ -66,6 +66,7 @@ export { GEMINI_ENV_NAMEN, mandantenBudgetGrenzen, geminiLaufzeitStatus };
  *   gleicheAnfrageJe10Min?: number,
  *   tageslimitAnteil?: number,
  *   tageslimitMinCredits?: number,
+ *   warnstufen?: readonly number[],
  *   ausgabeTokenMax?: number,
  *   fristMs?: number,
  *   zeiten?: Record<string, any>,
@@ -138,6 +139,7 @@ export function erzeugeGeminiLaufzeit(deps) {
     ...(deps.gleicheAnfrageJe10Min !== undefined ? { gleicheAnfrageJe10Min: deps.gleicheAnfrageJe10Min } : {}),
     ...(deps.tageslimitAnteil !== undefined ? { tageslimitAnteil: deps.tageslimitAnteil } : {}),
     ...(deps.tageslimitMinCredits !== undefined ? { tageslimitMinCredits: deps.tageslimitMinCredits } : {}),
+    warnstufen: deps.warnstufen ?? WARNSTUFEN_2027,
     senke: deps.senke,
   });
   if (deps.startStand !== undefined) limits.ladeStand(deps.startStand);

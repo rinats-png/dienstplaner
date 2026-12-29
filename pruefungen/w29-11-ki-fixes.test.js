@@ -550,3 +550,46 @@ describe("W29-03G: planvorschlagMitDispatcher nutzt shared schemaFelderNeutralis
     expect(rSub.zusammenfassung).toBeNull();
   });
 });
+
+describe("W9-C2c: erzeugeGeminiLaufzeit Warnstufen-Default (BE-02/2027 vs. Legacy)", () => {
+  it("nutzt WARNSTUFEN_2027 ([75, 90, 100]) als Default und bewahrt explizite Legacy-[70, 90, 100]", () => {
+    const { runtime: rtDefault } = baueF13Laufzeit({
+      faktenquelle: () => [],
+      fetchFn: async () => vertexJsonAntwort("ok"),
+    });
+    const gesamt = rtDefault.limits.stand("betrieb-a").credits.gesamt;
+    expect(gesamt).toBeGreaterThan(0);
+    const c70 = Math.round(gesamt * 0.7);
+    const c74 = Math.floor(gesamt * 0.74);
+    const c75 = Math.ceil(gesamt * 0.75);
+    const c90 = Math.ceil(gesamt * 0.9);
+    expect(rtDefault.limits.vorab("betrieb-a", c70).warnstufeNach).toBe(0);
+    expect(rtDefault.limits.vorab("betrieb-a", c74).warnstufeNach).toBe(0);
+    expect(rtDefault.limits.vorab("betrieb-a", c75).warnstufeNach).toBe(75);
+    expect(rtDefault.limits.vorab("betrieb-a", c90).warnstufeNach).toBe(90);
+    expect(rtDefault.limits.vorab("betrieb-a", gesamt).warnstufeNach).toBe(100);
+
+    const rtLegacy = erzeugeGeminiLaufzeit({
+      env: qualitaetEnv(),
+      ladeBestand: async () => bestand(),
+      schluesselbund: schluesselbundTest(),
+      audit: erzeugeAudit({ senke: () => {}, jetzt: () => Date.parse("2026-12-28T10:00:00.000Z") }),
+      versionen: VERSIONEN,
+      tarifFuer: () => "max",
+      betriebAktiv: () => true,
+      schalter: AN,
+      funktionenFreigegeben: ["F13"],
+      faktenquelle: () => [],
+      senke: async () => {},
+      startStand: { betriebe: {}, gesamt: { tag: "2026-12-28", credits: 0, kostenTag: 0 } },
+      warnstufen: [70, 90, 100],
+      fetchFn: async () => vertexJsonAntwort("ok"),
+      jetzt: () => Date.parse("2026-12-28T10:00:00.000Z"),
+      zeiten: { stufeMs: 5000, deadlineMs: 10000, maxWiederholungen: 0, minRestMs: 0 },
+      namenspolitik: NAMENSPOLITIK_TEST,
+    });
+    expect(rtLegacy.limits.vorab("betrieb-a", c70).warnstufeNach).toBe(70);
+    expect(rtLegacy.limits.vorab("betrieb-a", c90).warnstufeNach).toBe(90);
+    expect(rtLegacy.limits.vorab("betrieb-a", gesamt).warnstufeNach).toBe(100);
+  });
+});
