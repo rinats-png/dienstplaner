@@ -150,8 +150,8 @@ describe.each([
 
   afterAll(async () => {
     if (kind && kind.exitCode === null) kind.kill("SIGKILL");
-    await rm(statik, { recursive: true, force: true }).catch(() => {});
-    await rm(daten, { recursive: true, force: true }).catch(() => {});
+    await rm(statik, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+    await rm(daten, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
     delete process.env.CENTRIC_ERSTLEITUNG_STRENG;
   });
 
@@ -257,7 +257,7 @@ describe("F1, in-process: Regime-Marke scheitert → 503, kein Betrieb ohne Mark
   });
   afterAll(async () => {
     FEHLER.regime = false;
-    await rm(wurzel, { recursive: true, force: true }).catch(() => {});
+    await rm(wurzel, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
   });
 
   it("Betreiber-PUT mit neuem Betrieb: Marke scheitert → 503, Bestand unverändert; danach 200 mit Marke", async () => {
