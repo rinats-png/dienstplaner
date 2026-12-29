@@ -118,7 +118,7 @@ describe("P1 Track B Server Fixes (Bug #1, Bug #2, Bug #4)", () => {
     kundeId = "kd-p1-auto",
     mandantId = "m-p1-auto",
     vertragsId = "vt-p1-auto",
-    raum = "raum-p1",
+    raum = "standard",
     tarifId = "pro",
     standorte = 1,
     planer = 2,
@@ -127,6 +127,7 @@ describe("P1 Track B Server Fixes (Bug #1, Bug #2, Bug #4)", () => {
     zahlungsart = "sepa_lastschrift",
     mandatReferenz = "MDT-P1-AUTO-001",
     gueltigAb = "2026-12-01",
+    gueltigBis = undefined,
   } = {}) {
     const kRes = await abrechnungBehandeln(baueReq("/api/abrechnung/kunden", {
       methode: "POST",
@@ -153,6 +154,7 @@ describe("P1 Track B Server Fixes (Bug #1, Bug #2, Bug #4)", () => {
           kundenId: kundeId,
           vertragsId,
           gueltigAb,
+          ...(gueltigBis ? { gueltigBis } : {}),
           tarifId,
           preisversion: AKTUELLE_PREISVERSION,
           standorte,
@@ -612,5 +614,473 @@ describe("P1 Track B Server Fixes (Bug #1, Bug #2, Bug #4)", () => {
       fehler: 0,
     });
     expect(aufrufe).toBe(3);
+  });
+
+  it("(e1) P1-1: kundenId-Mismatch bindet keinen anderen Kunden & raum-Vertrag bindet keinen standard::-Kunden", async () => {
+    // 1. Kunde kd-echt unter mandant m-p11-a in standard (raum: "")
+    const kA = await abrechnungBehandeln(baueReq("/api/abrechnung/kunden", {
+      methode: "POST",
+      body: {
+        kunde: {
+          kundeId: "kd-p11-echt",
+          mandantId: "m-p11-a",
+          unternehmensname: "Geheimkunde A GmbH",
+          rechnungsAnschrift: { strasse: "A-Str. 1", plz: "10115", ort: "Berlin", land: "DE" },
+          zahlungsart: "sepa_lastschrift",
+          mandatReferenz: "MDT-NICHT-BINDEN-A",
+        },
+      },
+    }), basisDeps());
+    expect(kA.status).toBe(201);
+
+    // 2. Kunde kd-std unter mandant m-p11-b in standard (raum: "")
+    const kB = await abrechnungBehandeln(baueReq("/api/abrechnung/kunden", {
+      methode: "POST",
+      body: {
+        kunde: {
+          kundeId: "kd-p11-std",
+          mandantId: "m-p11-b",
+          unternehmensname: "Standardkunde B GmbH",
+          rechnungsAnschrift: { strasse: "B-Str. 2", plz: "10115", ort: "Berlin", land: "DE" },
+          zahlungsart: "sepa_lastschrift",
+          mandatReferenz: "MDT-NICHT-BINDEN-B",
+        },
+      },
+    }), basisDeps());
+    expect(kB.status).toBe(201);
+
+    // Vertrag A: explizite kundenId existiert NICHT im Stamm (muss fail-closed bleiben, darf NICHT auf kd-p11-echt zurückfallen)
+    // Vertrag B: eigener raum "raum-isoliert" darf NICHT auf standard::-Kunden kd-p11-std zugreifen
+    await store.setJSON("abrechnung:vertraege:zustand", [
+      {
+        vertragsId: "vt-p11-mismatch",
+        mandantId: "m-p11-a",
+        kundenId: "kd-p11-nicht-vorhanden",
+        raum: "standard",
+        status: "aktiv",
+        gueltigAb: "2026-12-01",
+        positionen: [{ bezeichnung: "Test A", menge: 1, einzelpreisCent: 5000 }],
+      },
+      {
+        vertragsId: "vt-p11-crossraum",
+        mandantId: "m-p11-b",
+        kundenId: "kd-p11-std",
+        raum: "raum-isoliert",
+        status: "aktiv",
+        gueltigAb: "2026-12-01",
+        positionen: [{ bezeichnung: "Test B", menge: 1, einzelpreisCent: 6000 }],
+      },
+    ]);
+
+    const rLauf = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungslauf", {
+      methode: "POST",
+      body: { modus: "test", monat: "2026-12", abrechnungstag: 1 },
+    }), basisDeps());
+    expect(rLauf.status).toBe(200);
+    const jLauf = await rLauf.json();
+    expect(jLauf.daten.erstellt).toBe(2);
+
+    const nrA = jLauf.daten.monate[0].eintraege.find((e) => e.mandantId === "m-p11-a").rechnungsNr;
+    const nrB = jLauf.daten.monate[0].eintraege.find((e) => e.mandantId === "m-p11-b").rechnungsNr;
+    const rechA = (await rechnungLesen(store, nrA)).rechnung;
+    const rechB = (await rechnungLesen(store, nrB)).rechnung;
+    expect(rechA.mandant).toBeUndefined();
+    expect(rechA.mandatsRef).toBeUndefined();
+    expect(rechA.sepaEinzug).toBeUndefined();
+    expect(rechB.mandant).toBeUndefined();
+    expect(rechB.mandatsRef).toBeUndefined();
+    expect(rechB.sepaEinzug).toBeUndefined();
+  });
+
+  it("(e2) P1-2: Store-Lesefehler liefert 503 ABLAGE_LESEFEHLER & ungültige gespeicherte Betreiberdaten mit kleinunternehmer:true liefern 422 BETREIBERDATEN_UNGUELTIG", async () => {
+    await kundeUndVertragAnlegen();
+
+    // 1. Ungültige gespeicherte Betreiberdaten mit kleinunternehmer: true + ungültiger IBAN -> 422 (kein stiller 19%-Fallback!)
+    await store.setJSON("zahlung:zustand", {
+      version: 1,
+      rechnungen: [],
+      audit: [],
+      betreiberdaten: {
+        firma: "Kleinunternehmer GmbH",
+        kleinunternehmer: true,
+        iban: "DE00370400440532013000",
+      },
+    });
+    const rBadBtLauf = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungslauf", {
+      methode: "POST",
+      body: { modus: "test", monat: "2026-12", abrechnungstag: 1 },
+    }), basisDeps());
+    expect(rBadBtLauf.status).toBe(422);
+    expect((await rBadBtLauf.json()).code).toBe("BETREIBERDATEN_UNGUELTIG");
+
+    const rBadBtRech = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungen", {
+      methode: "POST",
+      body: {
+        modus: "test",
+        art: "monatlich",
+        mandantId: "m-p12-bad",
+        vertragId: "vt-p12-bad",
+        abrechnungsMonat: "2026-12",
+        ausstellungsDatum: "2026-12-28",
+        ustSatz: 19,
+        positionen: [{ text: "Test", mengeZahl: 1, einzelCent: 1000 }],
+      },
+    }), basisDeps());
+    expect(rBadBtRech.status).toBe(422);
+    expect((await rBadBtRech.json()).code).toBe("BETREIBERDATEN_UNGUELTIG");
+
+    // 2. Store-Lesefehler auf zahlung:zustand -> 503 ABLAGE_LESEFEHLER (niemals still geschluckt)
+    const fehlerStore = {
+      ...store,
+      async get(key, opt) {
+        if (key === "zahlung:zustand") throw new Error("Disk IO error");
+        return store.get(key, opt);
+      },
+    };
+    const depsMitFehler = { ...basisDeps(), store: fehlerStore };
+    const rErrLauf = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungslauf", {
+      methode: "POST",
+      body: { modus: "test", monat: "2026-12", abrechnungstag: 1 },
+    }), depsMitFehler);
+    expect(rErrLauf.status).toBe(503);
+    expect((await rErrLauf.json()).code).toBe("ABLAGE_LESEFEHLER");
+
+    const rErrRech = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungen", {
+      methode: "POST",
+      body: {
+        modus: "test",
+        art: "monatlich",
+        mandantId: "m-p12-io",
+        vertragId: "vt-p12-io",
+        abrechnungsMonat: "2026-12",
+        ausstellungsDatum: "2026-12-28",
+        ustSatz: 19,
+        positionen: [{ text: "Test", mengeZahl: 1, einzelCent: 1000 }],
+      },
+    }), depsMitFehler);
+    expect(rErrRech.status).toBe(503);
+    expect((await rErrRech.json()).code).toBe("ABLAGE_LESEFEHLER");
+  });
+
+  it("(e3) P1-3(b): einmalige Einrichtungsgebühr wird bei v1 (2026-12) -> v2 (2027-01) nicht doppelt abgerechnet", async () => {
+    await kundeUndVertragAnlegen({
+      kundeId: "kd-p13-einm",
+      mandantId: "m-p13-einm",
+      vertragsId: "vt-p13-einm",
+      gueltigAb: "2026-12-01",
+      positionen: [
+        {
+          id: "pos-grund",
+          art: "grundtarif",
+          bezeichnung: "Monatslizenz",
+          menge: 1,
+          einzelpreisCent: 14900,
+          intervall: "monatlich",
+        },
+        {
+          id: "pos-einr-once",
+          art: "einrichtungsgebuehr",
+          bezeichnung: "Einrichtungsgebühr einmalig",
+          menge: 1,
+          einzelpreisCent: 29900,
+          intervall: "einmalig",
+        },
+      ],
+    });
+
+    // Vertragsänderung v2 zum 2027-01-01 (Mengen-/Planer-Update; pos-einr-once bleibt in v2.positionen erhalten)
+    const rAend = await abrechnungBehandeln(baueReq("/api/abrechnung/vertraege", {
+      methode: "POST",
+      body: {
+        aktion: "aendern",
+        vertragsId: "vt-p13-einm",
+        aenderung: {
+          grund: "menge",
+          gueltigAb: "2027-01-01",
+          planer: 3,
+        },
+      },
+    }), basisDeps());
+    expect(rAend.status).toBe(200);
+
+    // 2026-12: v1 enthält pos-grund + pos-einr-once -> 448,00 €
+    const rDez = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungslauf", {
+      methode: "POST",
+      body: { modus: "test", monat: "2026-12", abrechnungstag: 1 },
+    }), basisDeps());
+    expect(rDez.status).toBe(200);
+    const jDez = await rDez.json();
+    const rechDez = (await rechnungLesen(store, jDez.daten.monate[0].eintraege[0].rechnungsNr)).rechnung;
+    expect(rechDez.nettoCent).toBe(44800);
+
+    // 2027-01: v2 aktiv, pos-einr-once ist in v1 (2026-12) verankert -> KEINE doppelte Einrichtungsgebühr!
+    const rJan = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungslauf", {
+      methode: "POST",
+      body: { modus: "test", monat: "2027-01", abrechnungstag: 1 },
+    }), basisDeps());
+    expect(rJan.status).toBe(200);
+    const jJan = await rJan.json();
+    const rechJan = (await rechnungLesen(store, jJan.daten.monate[0].eintraege[0].rechnungsNr)).rechnung;
+    expect(rechJan.nettoCent).toBe(14900);
+    expect(rechJan.positionen).toHaveLength(1);
+    expect(rechJan.positionen[0].text).toBe("Monatslizenz");
+  });
+
+  it("(e4) P1-3(a): teilMonat bei Einzelpositionen -> VERTRAG_TEILMONAT_POSITIONEN_MANUELL; Katalogtarif setzt leistungszeitraumVon/Bis; untermonatiger Versionswechsel -> VERTRAG_MEHRERE_VERSIONEN_IM_MONAT", async () => {
+    // 1. Teilmonat mit Einzelpositionen (2026-12-01..2026-12-15) -> fail-closed
+    await kundeUndVertragAnlegen({
+      kundeId: "kd-p13-tm-pos",
+      mandantId: "m-p13-tm-pos",
+      vertragsId: "vt-p13-tm-pos",
+      gueltigAb: "2026-12-01",
+      gueltigBis: "2026-12-15",
+      positionen: [
+        {
+          id: "pos-tm-1",
+          art: "grundtarif",
+          bezeichnung: "Festpreisposition",
+          menge: 1,
+          einzelpreisCent: 10000,
+          intervall: "monatlich",
+        },
+      ],
+    });
+
+    // 2. Teilmonat mit Katalogtarif (2026-12-01..2026-12-15) -> anteilig + exakter Leistungszeitraum
+    await kundeUndVertragAnlegen({
+      kundeId: "kd-p13-tm-kat",
+      mandantId: "m-p13-tm-kat",
+      vertragsId: "vt-p13-tm-kat",
+      gueltigAb: "2026-12-01",
+      gueltigBis: "2026-12-15",
+      tarifId: "pro",
+      standorte: 1,
+      planer: 1,
+    });
+
+    // 3. Untermonatiger Versionswechsel (v1 ab 2026-12-01, v2 ab 2026-12-15) -> fail-closed
+    await kundeUndVertragAnlegen({
+      kundeId: "kd-p13-multi",
+      mandantId: "m-p13-multi",
+      vertragsId: "vt-p13-multi",
+      gueltigAb: "2026-12-01",
+      tarifId: "pro",
+      standorte: 1,
+      planer: 1,
+    });
+    const rAend = await abrechnungBehandeln(baueReq("/api/abrechnung/vertraege", {
+      methode: "POST",
+      body: {
+        aktion: "aendern",
+        vertragsId: "vt-p13-multi",
+        aenderung: {
+          grund: "menge",
+          heute: "2026-12-10",
+          gueltigAb: "2026-12-15",
+          planer: 3,
+        },
+      },
+    }), basisDeps());
+    expect(rAend.status).toBe(200);
+
+    const rLauf = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungslauf", {
+      methode: "POST",
+      body: { modus: "test", monat: "2026-12", abrechnungstag: 1 },
+    }), basisDeps());
+    expect(rLauf.status).toBe(200);
+    const jLauf = await rLauf.json();
+    expect(jLauf.daten.erstellt).toBe(1);
+    expect(jLauf.daten.fehler).toBe(2);
+
+    const nachMandant = Object.fromEntries(jLauf.daten.monate[0].eintraege.map((e) => [e.mandantId, e]));
+    expect(nachMandant["m-p13-tm-pos"].fehlerCode).toBe("VERTRAG_TEILMONAT_POSITIONEN_MANUELL");
+    expect(nachMandant["m-p13-multi"].fehlerCode).toBe("VERTRAG_MEHRERE_VERSIONEN_IM_MONAT");
+    expect(nachMandant["m-p13-tm-kat"].status).toBe("erstellt");
+
+    const rechKat = (await rechnungLesen(store, nachMandant["m-p13-tm-kat"].rechnungsNr)).rechnung;
+    expect(rechKat.abrechnungsArt).toBe("anteilig");
+    expect(rechKat.leistungszeitraumVon).toBe("2026-12-01");
+    expect(rechKat.leistungszeitraumBis).toBe("2026-12-15");
+    const erwartetAnteil = berechnungErstellen({
+      abrechnungsMonat: "2026-12",
+      segmente: [{
+        von: "2026-12-01",
+        bis: "2026-12-15",
+        preisversion: AKTUELLE_PREISVERSION,
+        tarif: "pro",
+        standorte: 1,
+        planer: 1,
+        zahlweise: "monat",
+      }],
+    });
+    expect(rechKat.nettoCent).toBe(erwartetAnteil.nettoCent);
+  });
+
+  it("(e5) P1-3(c): Flache Verträge prüfen rabattProzent, art:'rabatt', fehlende menge, intervall & zahlweise:'jaehrlich'->'jahr'", async () => {
+    await store.setJSON("abrechnung:vertraege:zustand", [
+      // 1. rabattProzent > 0 auf Positionen -> VERTRAG_RABATT_POSITIONEN_MANUELL
+      {
+        vertragsId: "vt-fl-rabpct",
+        mandantId: "m-fl-rabpct",
+        raum: "standard",
+        status: "aktiv",
+        gueltigAb: "2026-12-01",
+        rabattProzent: 10,
+        positionen: [{ bezeichnung: "Lizenz", menge: 1, einzelpreisCent: 10000 }],
+      },
+      // 2. p.art === "rabatt" -> VERTRAG_RABATT_POSITIONEN_MANUELL
+      {
+        vertragsId: "vt-fl-rabart",
+        mandantId: "m-fl-rabart",
+        raum: "standard",
+        status: "aktiv",
+        gueltigAb: "2026-12-01",
+        positionen: [
+          { bezeichnung: "Lizenz", menge: 1, einzelpreisCent: 10000 },
+          { art: "rabatt", bezeichnung: "Sonderrabatt", menge: 1, einzelpreisCent: 0 },
+        ],
+      },
+      // 3. fehlende menge -> VERTRAG_PREISDATEN_UNGUELTIG (kein stilles Default 1!)
+      {
+        vertragsId: "vt-fl-nomenge",
+        mandantId: "m-fl-nomenge",
+        raum: "standard",
+        status: "aktiv",
+        gueltigAb: "2026-12-01",
+        positionen: [{ bezeichnung: "Ohne Menge", einzelpreisCent: 5000 }],
+      },
+      // 4. flacher Katalogvertrag mit zahlweise: "jaehrlich" -> mapped auf "jahr" (inkl. Jahresrabatt)
+      {
+        vertragsId: "vt-fl-jahr",
+        mandantId: "m-fl-jahr",
+        raum: "standard",
+        status: "aktiv",
+        gueltigAb: "2026-12-01",
+        preisversion: AKTUELLE_PREISVERSION,
+        tarifId: "pro",
+        standorte: 1,
+        planer: 1,
+        zahlweise: "jaehrlich",
+      },
+      // 5. nicht unterstützte zahlweise ohne explizite Positionen -> VERTRAG_PREISDATEN_UNGUELTIG
+      {
+        vertragsId: "vt-fl-quartal",
+        mandantId: "m-fl-quartal",
+        raum: "standard",
+        status: "aktiv",
+        gueltigAb: "2026-12-01",
+        preisversion: AKTUELLE_PREISVERSION,
+        tarifId: "pro",
+        standorte: 1,
+        planer: 1,
+        zahlweise: "quartalsweise",
+      },
+      // 6. flacher Vertrag mit monatlicher + einmaliger + jährlicher Position (intervall respektieren)
+      {
+        vertragsId: "vt-fl-intervall",
+        mandantId: "m-fl-intervall",
+        raum: "standard",
+        status: "aktiv",
+        gueltigAb: "2026-12-01",
+        positionen: [
+          { bezeichnung: "Monatspaket", menge: 1, einzelpreisCent: 4000, intervall: "monatlich" },
+          { bezeichnung: "Setup einmalig", menge: 1, einzelpreisCent: 9000, intervall: "einmalig" },
+          { bezeichnung: "Jahreswartung", menge: 1, einzelpreisCent: 12000, intervall: "jaehrlich" },
+        ],
+      },
+    ]);
+
+    const rLauf = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungslauf", {
+      methode: "POST",
+      body: { modus: "test", monat: "2026-12", abrechnungstag: 1 },
+    }), basisDeps());
+    expect(rLauf.status).toBe(200);
+    const jLauf = await rLauf.json();
+    expect(jLauf.daten.erstellt).toBe(2);
+    expect(jLauf.daten.fehler).toBe(4);
+
+    const nachM = Object.fromEntries(jLauf.daten.monate[0].eintraege.map((e) => [e.mandantId, e]));
+    expect(nachM["m-fl-rabpct"].fehlerCode).toBe("VERTRAG_RABATT_POSITIONEN_MANUELL");
+    expect(nachM["m-fl-rabart"].fehlerCode).toBe("VERTRAG_RABATT_POSITIONEN_MANUELL");
+    expect(nachM["m-fl-nomenge"].fehlerCode).toBe("VERTRAG_PREISDATEN_UNGUELTIG");
+    expect(nachM["m-fl-quartal"].fehlerCode).toBe("VERTRAG_PREISDATEN_UNGUELTIG");
+    expect(nachM["m-fl-jahr"].status).toBe("erstellt");
+    expect(nachM["m-fl-intervall"].status).toBe("erstellt");
+
+    // 2026-12 (Start- & Jahrestagsmonat): alle 3 Positionen (40 + 90 + 120 = 250 €)
+    const rechIntDez = (await rechnungLesen(store, nachM["m-fl-intervall"].rechnungsNr)).rechnung;
+    expect(rechIntDez.nettoCent).toBe(25000);
+    // 2027-01: weder einmalig noch jaehrlich fällig -> nur Monatspaket (40 €)
+    const rJanInt = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungslauf", {
+      methode: "POST",
+      body: {
+        aktion: "einzelkunde",
+        modus: "test",
+        monat: "2027-01",
+        kunde: { raum: "standard", mandantId: "m-fl-intervall" },
+      },
+    }), basisDeps());
+    expect(rJanInt.status).toBe(200);
+    const rechIntJan = (await rechnungLesen(store, (await rJanInt.json()).daten.rechnungsNr)).rechnung;
+    expect(rechIntJan.nettoCent).toBe(4000);
+    expect(rechIntJan.positionen).toHaveLength(1);
+
+    const rechJahr = (await rechnungLesen(store, nachM["m-fl-jahr"].rechnungsNr)).rechnung;
+    const erwartetJahr = berechnungErstellen({
+      abrechnungsMonat: "2026-12",
+      preisversion: AKTUELLE_PREISVERSION,
+      tarif: "pro",
+      standorte: 1,
+      planer: 1,
+      zahlweise: "jahr",
+    });
+    expect(rechJahr.nettoCent).toBe(erwartetJahr.nettoCent);
+    expect(rechJahr.rabattAbzugCent).toBeGreaterThan(0);
+  });
+
+  it("(e6) P2-4: einzelKundeWiederholen normalisiert raum:'' -> 'standard', schützt Felder vor leeren Strings & propagiert !autoErg.ok", async () => {
+    await kundeUndVertragAnlegen({
+      kundeId: "kd-p24-ek",
+      mandantId: "m-p24-ek",
+      vertragsId: "vt-p24-ek",
+      raum: "standard",
+    });
+
+    // 1. raum: "" + leere Strings dürfen treffer-Werte nicht überschreiben
+    const rEk = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungslauf", {
+      methode: "POST",
+      body: {
+        aktion: "einzelkunde",
+        modus: "test",
+        monat: "2026-12",
+        kunde: {
+          raum: "",
+          mandantId: "m-p24-ek",
+          vertragId: "",
+          mandantName: "   ",
+        },
+      },
+    }), basisDeps());
+    expect(rEk.status).toBe(200);
+    const jEk = await rEk.json();
+    expect(jEk.daten.ok).toBe(true);
+    expect(jEk.daten.raum).toBe("standard");
+    const rechEk = (await rechnungLesen(store, jEk.daten.rechnungsNr)).rechnung;
+    expect(rechEk.vertragId).toBe("vt-p24-ek");
+    expect(rechEk.mandant).toBe("Pflegezentrum Nord GmbH");
+
+    // 2. Beschädigter Vertrags-Store -> !autoErg.ok wird sofort als 503 STORE_BESCHAEDIGT propagiert
+    await store.setJSON("abrechnung:vertraege:zustand", "korrupt-kein-array");
+    const rKaputt = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungslauf", {
+      methode: "POST",
+      body: {
+        aktion: "einzelkunde",
+        modus: "test",
+        monat: "2026-12",
+        kunde: { raum: "", mandantId: "m-p24-ek" },
+      },
+    }), basisDeps());
+    expect(rKaputt.status).toBe(503);
+    expect((await rKaputt.json()).code).toBe("STORE_BESCHAEDIGT");
   });
 });

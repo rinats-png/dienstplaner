@@ -38,7 +38,10 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { LIVE_ZAHLUNG_FREIGEGEBEN, BUCHUNG_AKTIV, auditDetailsBereinigen } from "../lib/zahlungsadapter.mjs";
-import { BETREIBER_STAMMDATEN_LEER, betreiberstammdatenNormalisieren } from "../lib/betreiberstammdaten.mjs";
+import {
+  BETREIBER_STAMMDATEN_LEER,
+  betreiberstammdatenPruefen,
+} from "../lib/betreiberstammdaten.mjs";
 import { preisversion, preisversionBekannt, tarifVon } from "../lib/preise.mjs";
 import { monatsGrenzen } from "../lib/abrechnung/preis-rabatt-berechnung.mjs";
 import { SEPA_AUTO_EINZUG_ERLAUBT } from "../lib/sepa-mandat.mjs";
@@ -61,6 +64,7 @@ import {
   vertragsLebenszyklusAnlegen,
   vertragsAenderungPlanen,
   vertragStandAm,
+  tageAddieren,
 } from "../lib/abrechnung/vertrags-lebenszyklus.mjs";
 import {
   angebotAnlegen,
@@ -1030,40 +1034,73 @@ function ersteEmailAngabe(...werte) {
 
 async function betreiberStandardAusStoreLaden(store) {
   const leer = {
+    ok: true,
     vorhanden: false,
     betreiber: null,
     kleinunternehmer: BETREIBER_STAMMDATEN_LEER.kleinunternehmer === true,
     steuersatz: BETREIBER_STAMMDATEN_LEER.steuersatz,
     zahlungsziel: BETREIBER_STAMMDATEN_LEER.zahlungsziel,
   };
-  if (!store || typeof store.get !== "function") return leer;
-  try {
-    const roh = await store.get(ZAHLUNG_SCHLUESSEL, { type: "json" });
-    if (!istObjekt(roh) || !istObjekt(roh.betreiberdaten)) return leer;
-    const bt = betreiberstammdatenNormalisieren(roh.betreiberdaten);
-    const betreiber = {
-      ...(bt.firma ? { firma: bt.firma } : {}),
-      ...(bt.anschrift ? { anschrift: bt.anschrift } : {}),
-      ...(bt.ustId ? { ustId: bt.ustId } : {}),
-      ...(bt.steuernummer ? { steuernummer: bt.steuernummer } : {}),
-      ...(bt.email ? { email: bt.email } : {}),
-      ...(bt.telefon ? { telefon: bt.telefon } : {}),
-      ...(bt.bankname ? { bankname: bt.bankname } : {}),
-      ...(bt.iban ? { iban: bt.iban } : {}),
-      ...(bt.bic ? { bic: bt.bic } : {}),
-      ...(bt.glaeubigerId ? { glaeubigerId: bt.glaeubigerId } : {}),
-      kleinunternehmer: bt.kleinunternehmer === true,
-    };
+  if (!store || typeof store.get !== "function") {
     return {
-      vorhanden: true,
-      betreiber,
-      kleinunternehmer: bt.kleinunternehmer === true,
-      steuersatz: bt.steuersatz,
-      zahlungsziel: bt.zahlungsziel,
+      ok: false,
+      status: 503,
+      code: "ABLAGE_LESEFEHLER",
+      fehler: "Ablage für Betreiberstammdaten nicht verfügbar.",
     };
-  } catch {
-    return leer;
   }
+  let roh;
+  try {
+    roh = await store.get(ZAHLUNG_SCHLUESSEL, { type: "json" });
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      code: "ABLAGE_LESEFEHLER",
+      fehler: "Betreiberstammdaten konnten nicht aus der Ablage gelesen werden.",
+    };
+  }
+  if (roh === null || roh === undefined) return leer;
+  if (!istObjekt(roh)) {
+    return {
+      ok: false,
+      status: 503,
+      code: "STORE_BESCHAEDIGT",
+      fehler: "Gespeicherter Zahlungszustand ist beschädigt (fail-closed).",
+    };
+  }
+  if (roh.betreiberdaten === undefined || roh.betreiberdaten === null) return leer;
+  const pr = betreiberstammdatenPruefen(roh.betreiberdaten);
+  if (!pr.ok || !pr.daten) {
+    return {
+      ok: false,
+      status: 422,
+      code: "BETREIBERDATEN_UNGUELTIG",
+      fehler: pr.fehler || "Gespeicherte Betreiberstammdaten sind ungültig (fail-closed).",
+    };
+  }
+  const bt = pr.daten;
+  const betreiber = {
+    ...(bt.firma ? { firma: bt.firma } : {}),
+    ...(bt.anschrift ? { anschrift: bt.anschrift } : {}),
+    ...(bt.ustId ? { ustId: bt.ustId } : {}),
+    ...(bt.steuernummer ? { steuernummer: bt.steuernummer } : {}),
+    ...(bt.email ? { email: bt.email } : {}),
+    ...(bt.telefon ? { telefon: bt.telefon } : {}),
+    ...(bt.bankname ? { bankname: bt.bankname } : {}),
+    ...(bt.iban ? { iban: bt.iban } : {}),
+    ...(bt.bic ? { bic: bt.bic } : {}),
+    ...(bt.glaeubigerId ? { glaeubigerId: bt.glaeubigerId } : {}),
+    kleinunternehmer: bt.kleinunternehmer === true,
+  };
+  return {
+    ok: true,
+    vorhanden: true,
+    betreiber,
+    kleinunternehmer: bt.kleinunternehmer === true,
+    steuersatz: bt.steuersatz,
+    zahlungsziel: bt.zahlungsziel,
+  };
 }
 
 function betreiberZusammenfuehren(storeBetreiber, explizitBetreiber) {
@@ -1088,7 +1125,33 @@ function abrechnungsDatenAusVertrag(v, zielMonat) {
   const grenzen = monatsGrenzen(zielMonat);
 
   if (Array.isArray(v.versionen) && v.versionen.length > 0) {
-    const stand = vertragStandAm(v, grenzen.von);
+    const ueberlappende = [];
+    for (let i = 0; i < v.versionen.length; i += 1) {
+      const verItem = v.versionen[i];
+      if (!istObjekt(verItem) || typeof verItem.gueltigAb !== "string") continue;
+      const naechste = v.versionen[i + 1] ?? null;
+      const abgeleitetBis = naechste && typeof naechste.gueltigAb === "string"
+        ? tageAddieren(naechste.gueltigAb, -1)
+        : null;
+      const effektivBis = verItem.gueltigBis && abgeleitetBis
+        ? (verItem.gueltigBis < abgeleitetBis ? verItem.gueltigBis : abgeleitetBis)
+        : (verItem.gueltigBis ?? abgeleitetBis);
+      if (verItem.gueltigAb <= grenzen.bis && (effektivBis === null || effektivBis >= grenzen.von)) {
+        const segVon = verItem.gueltigAb > grenzen.von ? verItem.gueltigAb : grenzen.von;
+        const segBis = effektivBis !== null && effektivBis < grenzen.bis ? effektivBis : grenzen.bis;
+        ueberlappende.push({ ver: verItem, segVon, segBis });
+      }
+    }
+    if (ueberlappende.length > 1) {
+      return {
+        ok: false,
+        code: "VERTRAG_MEHRERE_VERSIONEN_IM_MONAT",
+        fehler: `Vertrag wechselt im Monat ${zielMonat} zwischen mehreren Versionen; automatische Ableitung ohne rechnungVorlage ist gesperrt.`,
+      };
+    }
+
+    const pruefTag = ueberlappende.length === 1 ? ueberlappende[0].segVon : grenzen.von;
+    const stand = vertragStandAm(v, pruefTag);
     if (!stand.ok || !istObjekt(stand.version)) {
       return {
         ok: false,
@@ -1097,12 +1160,33 @@ function abrechnungsDatenAusVertrag(v, zielMonat) {
       };
     }
     const ver = stand.version;
-    const teilMonat = Boolean(
-      (stand.effektivGueltigAb && stand.effektivGueltigAb > grenzen.von)
-      || (stand.effektivGueltigBis && stand.effektivGueltigBis < grenzen.bis),
-    );
+    const segVon = stand.effektivGueltigAb && stand.effektivGueltigAb > grenzen.von ? stand.effektivGueltigAb : grenzen.von;
+    const segBis = stand.effektivGueltigBis && stand.effektivGueltigBis < grenzen.bis ? stand.effektivGueltigBis : grenzen.bis;
+    const teilMonat = segVon > grenzen.von || segBis < grenzen.bis;
 
     if (Array.isArray(ver.positionen) && ver.positionen.length > 0) {
+      if (teilMonat) {
+        return {
+          ok: false,
+          code: "VERTRAG_TEILMONAT_POSITIONEN_MANUELL",
+          fehler: `Vertrag mit Einzelpositionen ist im Monat ${zielMonat} nur anteilig aktiv (${segVon} bis ${segBis}); automatische Ableitung ohne rechnungVorlage ist gesperrt.`,
+        };
+      }
+      const versionenSortiert = [...v.versionen]
+        .filter((verItem) => istObjekt(verItem) && typeof verItem.gueltigAb === "string")
+        .sort((a, b) => a.gueltigAb.localeCompare(b.gueltigAb));
+      const fruehesterEinmalMonatNachId = new Map();
+      for (const verItem of versionenSortiert) {
+        if (!Array.isArray(verItem.positionen)) continue;
+        const verMonat = verItem.gueltigAb.slice(0, 7);
+        for (const pos of verItem.positionen) {
+          if (!istObjekt(pos) || pos.intervall !== "einmalig") continue;
+          const posKey = typeof pos.id === "string" && pos.id.trim() ? pos.id.trim() : "";
+          if (posKey && !fruehesterEinmalMonatNachId.has(posKey)) {
+            fruehesterEinmalMonatNachId.set(posKey, verMonat);
+          }
+        }
+      }
       const startMonat = typeof ver.gueltigAb === "string" ? ver.gueltigAb.slice(0, 7) : "";
       const jahresBasis = typeof ver.jahresAb === "string" && ver.jahresAb
         ? ver.jahresAb
@@ -1111,7 +1195,11 @@ function abrechnungsDatenAusVertrag(v, zielMonat) {
       const zielMonatNr = zielMonat.slice(5, 7);
       const faellige = ver.positionen.filter((p) => {
         if (!istObjekt(p)) return false;
-        if (p.intervall === "einmalig") return startMonat === zielMonat;
+        if (p.intervall === "einmalig") {
+          const posKey = typeof p.id === "string" && p.id.trim() ? p.id.trim() : "";
+          const ankerMonat = (posKey && fruehesterEinmalMonatNachId.get(posKey)) || startMonat;
+          return ankerMonat === zielMonat;
+        }
         if (p.intervall === "jaehrlich") return jahresMonatNr === zielMonatNr;
         return true;
       });
@@ -1158,7 +1246,7 @@ function abrechnungsDatenAusVertrag(v, zielMonat) {
       const nurEinmalig = faellige.every((p) => p.intervall === "einmalig");
       return {
         ok: true,
-        art: nurEinmalig ? "einmalig" : (teilMonat ? "anteilig" : "monatlich"),
+        art: nurEinmalig ? "einmalig" : "monatlich",
         positionen,
       };
     }
@@ -1183,8 +1271,6 @@ function abrechnungsDatenAusVertrag(v, zielMonat) {
       };
     }
     const zahlweise = ver.zahlweise === "jahr" ? "jahr" : "monat";
-    const segVon = stand.effektivGueltigAb && stand.effektivGueltigAb > grenzen.von ? stand.effektivGueltigAb : grenzen.von;
-    const segBis = stand.effektivGueltigBis && stand.effektivGueltigBis < grenzen.bis ? stand.effektivGueltigBis : grenzen.bis;
     const vertragRef = ersteTextAngabe(v.vertragsId, v.vertragId, v.mandantId) || "vertrag";
     const rabatte = typeof ver.rabattProzent === "number" && Number.isFinite(ver.rabattProzent) && ver.rabattProzent > 0
       ? [{
@@ -1200,6 +1286,8 @@ function abrechnungsDatenAusVertrag(v, zielMonat) {
     return {
       ok: true,
       art: teilMonat ? "anteilig" : "monatlich",
+      leistungszeitraumVon: segVon,
+      leistungszeitraumBis: segBis,
       preisEingabe: {
         abrechnungsMonat: zielMonat,
         preisversion: pvId,
@@ -1223,20 +1311,89 @@ function abrechnungsDatenAusVertrag(v, zielMonat) {
     };
   }
 
+  const flachSegVon = typeof v.gueltigAb === "string" && istIsoDatum(v.gueltigAb) && v.gueltigAb > grenzen.von
+    ? v.gueltigAb
+    : grenzen.von;
+  const flachSegBis = typeof v.gueltigBis === "string" && istIsoDatum(v.gueltigBis) && v.gueltigBis < grenzen.bis
+    ? v.gueltigBis
+    : grenzen.bis;
+  const flachTeilMonat = flachSegVon > grenzen.von || flachSegBis < grenzen.bis;
+
   if (Array.isArray(v.positionen) && v.positionen.length > 0) {
-    const positionen = [];
+    if (flachTeilMonat) {
+      return {
+        ok: false,
+        code: "VERTRAG_TEILMONAT_POSITIONEN_MANUELL",
+        fehler: `Vertrag mit Einzelpositionen ist im Monat ${zielMonat} nur anteilig aktiv (${flachSegVon} bis ${flachSegBis}); automatische Ableitung ohne rechnungVorlage ist gesperrt.`,
+      };
+    }
+    if (v.rabattProzent !== undefined && v.rabattProzent !== null) {
+      if (typeof v.rabattProzent !== "number" || !Number.isFinite(v.rabattProzent) || v.rabattProzent < 0 || v.rabattProzent > 100) {
+        return { ok: false, code: "VERTRAG_PREISDATEN_UNGUELTIG", fehler: "rabattProzent ist ungültig." };
+      }
+      if (v.rabattProzent > 0) {
+        return {
+          ok: false,
+          code: "VERTRAG_RABATT_POSITIONEN_MANUELL",
+          fehler: "Vertrag enthält Rabatte auf Einzelpositionen; automatische Ableitung ohne rechnungVorlage ist gesperrt.",
+        };
+      }
+    }
+    const startDatum = ersteTextAngabe(v.gueltigAb, v.beginnAm);
+    const startMonat = istIsoDatum(startDatum) ? startDatum.slice(0, 7) : "";
+    const jahresBasis = ersteTextAngabe(v.jahresAb, v.gueltigAb, v.beginnAm);
+    const jahresMonatNr = istIsoDatum(jahresBasis) ? jahresBasis.slice(5, 7) : "";
+    const zielMonatNr = zielMonat.slice(5, 7);
+
+    const faellige = [];
     for (const p of v.positionen) {
       if (!istObjekt(p)) {
         return { ok: false, code: "VERTRAG_PREISDATEN_UNGUELTIG", fehler: "Ungültige Vertragsposition." };
       }
-      const text = ersteTextAngabe(p.bezeichnung, p.text);
-      const mengeZahl = p.menge !== undefined ? p.menge : (p.mengeZahl !== undefined ? p.mengeZahl : 1);
+      const intervall = p.intervall !== undefined
+        ? p.intervall
+        : (p.einmalig === true ? "einmalig" : "monatlich");
+      if (intervall !== "monatlich" && intervall !== "jaehrlich" && intervall !== "einmalig") {
+        return { ok: false, code: "VERTRAG_PREISDATEN_UNGUELTIG", fehler: "Unbekanntes Positionsintervall." };
+      }
+      if (intervall === "einmalig") {
+        if (!startMonat) {
+          return { ok: false, code: "VERTRAG_PREISDATEN_UNGUELTIG", fehler: "Einmalposition erfordert ein gültiges Vertragsstartdatum." };
+        }
+        if (startMonat !== zielMonat) continue;
+      } else if (intervall === "jaehrlich") {
+        if (!jahresMonatNr) {
+          return { ok: false, code: "VERTRAG_PREISDATEN_UNGUELTIG", fehler: "Jährliche Position erfordert ein gültiges Start- oder Jahresdatum." };
+        }
+        if (jahresMonatNr !== zielMonatNr) continue;
+      }
+      faellige.push({ p, intervall });
+    }
+    if (faellige.length === 0) {
+      return {
+        ok: false,
+        code: "VERTRAG_KEINE_ABRECHENBAREN_POSITIONEN",
+        fehler: `Vertrag enthält keine im Monat ${zielMonat} fälligen Positionen.`,
+      };
+    }
+
+    const positionen = [];
+    for (const { p, intervall } of faellige) {
       const einzelCent = p.einzelpreisCent !== undefined ? p.einzelpreisCent : p.einzelCent;
+      if (p.art === "rabatt" || (Number.isSafeInteger(einzelCent) && einzelCent < 0)) {
+        return {
+          ok: false,
+          code: "VERTRAG_RABATT_POSITIONEN_MANUELL",
+          fehler: "Vertrag enthält Rabattpositionen; automatische Ableitung ohne rechnungVorlage ist gesperrt.",
+        };
+      }
+      const text = ersteTextAngabe(p.bezeichnung, p.text);
+      const mengeZahl = p.menge !== undefined ? p.menge : p.mengeZahl;
       if (!text || !Number.isSafeInteger(mengeZahl) || mengeZahl <= 0 || !Number.isSafeInteger(einzelCent) || einzelCent < 0) {
         return {
           ok: false,
           code: "VERTRAG_PREISDATEN_UNGUELTIG",
-          fehler: "Vertragspositionen enthalten ungültige Mengen- oder Preisangaben.",
+          fehler: "Vertragspositionen enthalten fehlende oder ungültige Mengen- oder Preisangaben.",
         };
       }
       positionen.push({
@@ -1244,13 +1401,14 @@ function abrechnungsDatenAusVertrag(v, zielMonat) {
         text,
         mengeZahl,
         einzelCent,
-        einmalig: p.intervall === "einmalig" || p.einmalig === true,
+        einmalig: intervall === "einmalig",
         rabattfaehig: p.rabattfaehig === true,
       });
     }
+    const nurEinmalig = faellige.every(({ intervall }) => intervall === "einmalig");
     return {
       ok: true,
-      art: v.zahlweise === "einmalig" ? "einmalig" : "monatlich",
+      art: (nurEinmalig || v.zahlweise === "einmalig") ? "einmalig" : "monatlich",
       positionen,
     };
   }
@@ -1269,16 +1427,60 @@ function abrechnungsDatenAusVertrag(v, zielMonat) {
     && Number.isSafeInteger(v.planer)
     && v.planer >= 1
   ) {
+    let zahlweise;
+    const zRoh = v.zahlweise === undefined || v.zahlweise === null ? "" : String(v.zahlweise).trim().toLowerCase();
+    if (zRoh === "" || zRoh === "monat" || zRoh === "monatlich") {
+      zahlweise = "monat";
+    } else if (zRoh === "jahr" || zRoh === "jaehrlich") {
+      zahlweise = "jahr";
+    } else {
+      return {
+        ok: false,
+        code: "VERTRAG_PREISDATEN_UNGUELTIG",
+        fehler: `Nicht unterstützte Zahlweise „${zRoh}“ ohne explizite Vertragspositionen.`,
+      };
+    }
+    if (v.rabattProzent !== undefined && v.rabattProzent !== null) {
+      if (typeof v.rabattProzent !== "number" || !Number.isFinite(v.rabattProzent) || v.rabattProzent < 0 || v.rabattProzent > 100) {
+        return { ok: false, code: "VERTRAG_PREISDATEN_UNGUELTIG", fehler: "rabattProzent ist ungültig." };
+      }
+    }
+    const vertragRef = ersteTextAngabe(v.vertragsId, v.vertragId, v.mandantId) || "vertrag";
+    const rabatte = typeof v.rabattProzent === "number" && v.rabattProzent > 0
+      ? [{
+          id: `vertrag:${vertragRef}:rabatt`,
+          grund: `Vertragsrabatt (${v.rabattProzent} %)`,
+          art: "prozent",
+          kategorie: "individuell",
+          dauer: "dauerhaft",
+          ziel: "rabattfaehig",
+          prozent: v.rabattProzent,
+        }]
+      : [];
     return {
       ok: true,
-      art: "monatlich",
+      art: flachTeilMonat ? "anteilig" : "monatlich",
+      leistungszeitraumVon: flachSegVon,
+      leistungszeitraumBis: flachSegBis,
       preisEingabe: {
         abrechnungsMonat: zielMonat,
         preisversion: pvId,
         tarif: tarifId,
         standorte: v.standorte,
         planer: v.planer,
-        zahlweise: v.zahlweise === "jahr" ? "jahr" : "monat",
+        zahlweise,
+        ...(flachTeilMonat ? {
+          segmente: [{
+            von: flachSegVon,
+            bis: flachSegBis,
+            preisversion: pvId,
+            tarif: tarifId,
+            standorte: v.standorte,
+            planer: v.planer,
+            zahlweise,
+          }],
+        } : {}),
+        ...(rabatte.length > 0 ? { rabatte } : {}),
       },
     };
   }
@@ -1355,11 +1557,9 @@ async function laufKundenAusStoreLaden(store, zielMonat, { qaRaum = null, qaMand
     gesehen.add(schluessel);
 
     const vKundeId = ersteTextAngabe(v.kundenId, v.kundeId, v.kundenNummer);
-    const stamm = (vKundeId && kundenNachKundeId.get(`${raumRoh}::${mandantId}::${vKundeId}`))
-      || kundenNachMandant.get(schluessel)
-      || (!aktiverQaRaum && vKundeId ? kundenNachKundeId.get(`standard::${mandantId}::${vKundeId}`) : null)
-      || (!aktiverQaRaum ? kundenNachMandant.get(`standard::${mandantId}`) : null)
-      || null;
+    const stamm = vKundeId
+      ? (kundenNachKundeId.get(`${raumRoh}::${mandantId}::${vKundeId}`) || null)
+      : (kundenNachMandant.get(schluessel) || null);
     const vertragId = typeof v.vertragsId === "string" && v.vertragsId.trim()
       ? v.vertragsId.trim()
       : (typeof v.vertragId === "string" && v.vertragId.trim() ? v.vertragId.trim() : "");
@@ -1507,10 +1707,10 @@ async function rechnungInZustandProjizieren(store, r, modus = "test") {
   });
 }
 
-function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivierte = new Map(), jetztIso }) {
+function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivierte = new Map(), jetztIso, betreiberStd: betreiberStdVorab = null }) {
   const { modus: _ignoriertModus, vertragId: _ignoriertVertragId, ...vorlageSauber } = istObjekt(vorlage) ? vorlage : {};
   let projektionKette = Promise.resolve();
-  let betreiberStdVersprechen = null;
+  let betreiberStdVersprechen = betreiberStdVorab ? Promise.resolve(betreiberStdVorab) : null;
   const hatExplizitePreisQuelle = vorlageSauber.preisBerechnung !== undefined
     || vorlageSauber.preisEingabe !== undefined
     || vorlageSauber.positionen !== undefined;
@@ -1520,6 +1720,15 @@ function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivie
       betreiberStdVersprechen = betreiberStandardAusStoreLaden(store);
     }
     const betreiberStd = await betreiberStdVersprechen;
+    if (!betreiberStd.ok) {
+      return {
+        ok: false,
+        status: betreiberStd.status,
+        code: betreiberStd.code,
+        fehler: betreiberStd.fehler,
+        wiederholbar: betreiberStd.status >= 500,
+      };
+    }
     const betreiberEff = betreiberZusammenfuehren(betreiberStd.betreiber, vorlageSauber.betreiber);
     const kleinunternehmerEff = istObjekt(betreiberEff)
       ? betreiberEff.kleinunternehmer === true
@@ -1550,6 +1759,8 @@ function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivie
     const rErg = await rechnungErstellen(store, {
       art: artAbgeleitet,
       ausstellungsDatum: ausstellungsDatumAbgeleitet,
+      ...(abgeleitet && abgeleitet.leistungszeitraumVon ? { leistungszeitraumVon: abgeleitet.leistungszeitraumVon } : {}),
+      ...(abgeleitet && abgeleitet.leistungszeitraumBis ? { leistungszeitraumBis: abgeleitet.leistungszeitraumBis } : {}),
       ustSatz: ustSatzAbgeleitet,
       ...(Number.isSafeInteger(zahlungszielAbgeleitet) ? { zahlungszielTage: zahlungszielAbgeleitet } : {}),
       ...(typeof kunde.strasse === "string" && kunde.strasse ? { strasse: kunde.strasse } : {}),
@@ -2142,6 +2353,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     const modus = modusRoh === "test" ? "test" : "entwurf";
     const basisEingabe = istObjekt(daten.rechnung) ? daten.rechnung : daten;
     const betreiberStd = await betreiberStandardAusStoreLaden(store);
+    if (!betreiberStd.ok) return betreiberStd;
     const betreiberEff = betreiberZusammenfuehren(betreiberStd.betreiber, basisEingabe.betreiber);
     const erg = await rechnungErstellen(store, {
       ...basisEingabe,
@@ -2233,11 +2445,18 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       }
     }
     const { modus: _ignVorlageModus, ...vorlage } = istObjekt(daten.rechnungVorlage) ? daten.rechnungVorlage : {};
+    const brauchtBetreiberStd = aktion === "einzelkunde" || aktion === "wiederholen" || modusRoh === "test";
+    let betreiberStdVorab = null;
+    if (brauchtBetreiberStd) {
+      betreiberStdVorab = await betreiberStandardAusStoreLaden(store);
+      if (!betreiberStdVorab.ok) return betreiberStdVorab;
+    }
     const archivierte = new Map();
     const erstellenUndArchivieren = rechnungFuerLaufErstellenUndArchivieren(store, {
       vorlage,
       archivierte,
       jetztIso,
+      betreiberStd: betreiberStdVorab,
     });
     if (aktion === "einzelkunde" || aktion === "wiederholen") {
       if (qaRaum) {
@@ -2260,11 +2479,26 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           qaMandanten,
           stichtag: heuteAusIso(jetztIso),
         });
-        if (autoErg.ok) {
-          const treffer = autoErg.kunden.find((k) => k.mandantId === einzelKunde.mandantId && k.raum === einzelKunde.raum);
-          if (treffer) {
-            einzelKunde = { ...treffer, ...einzelKunde };
+        if (!autoErg.ok) return autoErg;
+        const einzelRaumNorm = typeof einzelKunde.raum === "string" && einzelKunde.raum.trim()
+          ? einzelKunde.raum.trim()
+          : "standard";
+        const einzelMandantNorm = typeof einzelKunde.mandantId === "string"
+          ? einzelKunde.mandantId.trim()
+          : "";
+        const treffer = autoErg.kunden.find((k) => k.mandantId === einzelMandantNorm && k.raum === einzelRaumNorm);
+        if (treffer) {
+          const nichtLeereFelder = {};
+          for (const [k, val] of Object.entries(einzelKunde)) {
+            if (val === undefined || val === null) continue;
+            if (typeof val === "string" && val.trim() === "") continue;
+            nichtLeereFelder[k] = val;
           }
+          einzelKunde = {
+            ...treffer,
+            ...nichtLeereFelder,
+            raum: einzelRaumNorm,
+          };
         }
       }
       const erg = await einzelKundeWiederholen(store, {
