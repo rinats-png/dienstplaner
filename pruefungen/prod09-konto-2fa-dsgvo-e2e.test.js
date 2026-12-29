@@ -1087,6 +1087,7 @@ describe("PROD-09 · 3. Rollen-2FA-Pflicht, TOTP-Grenzen & WR-4 Zwei-Personen-Wi
     expect(beg.status, beg.text).toBe(200);
     const planerSecret = beg.daten.geheimnis;
 
+    await warteAufTotpFenster();
     const best = await httpAnfrage("/api/anmelden", {
       methode: "POST",
       rumpf: {
@@ -1166,7 +1167,8 @@ describe("PROD-09 · 3. Rollen-2FA-Pflicht, TOTP-Grenzen & WR-4 Zwei-Personen-Wi
         const id = betreiberZweifaktorId(s);
         const beg = await zweifaktorBeginnen(store, id, person);
         const roh = base32Dekodieren(beg.geheimnis);
-        await zweifaktorBestaetigen(store, id, hotp(roh, schrittZu(Date.now())), Date.now());
+        const jetztMs = Date.now();
+        await zweifaktorBestaetigen(store, id, hotp(roh, schrittZu(jetztMs)), jetztMs);
       }
 
       const cliEnv = {
@@ -1660,7 +1662,9 @@ describe("PROD-09 · 4. Aufbewahrungs-Vorschau, Hash-Ketten, Raumlöschung & Art
       methode: "POST",
       rumpf: { email: email2, passwort: pw2, zweifaktorAktion: "beginnen", ersteinrichtungscode: setup2 },
     });
-    await httpAnfrage("/api/account/anmelden", {
+    expect(zb.status, zb.text).toBe(200);
+    await warteAufTotpFenster();
+    const zbBest = await httpAnfrage("/api/account/anmelden", {
       methode: "POST",
       rumpf: {
         email: email2,
@@ -1670,10 +1674,12 @@ describe("PROD-09 · 4. Aufbewahrungs-Vorschau, Hash-Ketten, Raumlöschung & Art
         zweifaktor: aktuellerTotp(zb.daten.geheimnis, -1),
       },
     });
+    expect(zbBest.status, zbBest.text).toBe(200);
     const l2 = await httpAnfrage("/api/account/anmelden", {
       methode: "POST",
       rumpf: { email: email2, passwort: pw2, zweifaktor: aktuellerTotp(zb.daten.geheimnis, 0) },
     });
+    expect(l2.status, l2.text).toBe(200);
     const mitgl = await httpAnfrage("/api/account/mitgliedschaften", { keks: l2.neuerKeks });
     expect(mitgl.daten.mitgliedschaften[0].raum).toBe(raum2);
     const wahl = await httpAnfrage("/api/account/betrieb", {
