@@ -24,7 +24,7 @@ import {
   geminiKatalogParitaetPruefen,
   erzeugeProduktivenGeminiDispatcher,
 } from "../server/lib/intelligence/transport/gemini-dispatcher.mjs";
-import { GEMINI_SYSTEM_ANWEISUNG } from "../server/lib/intelligence/transport/http-transport.mjs";
+import { GEMINI_SYSTEM_ANWEISUNG, GEMINI_F9_HILFE_ANWEISUNG } from "../server/lib/intelligence/transport/http-transport.mjs";
 import { geminiDeveloperApiBereitschaft } from "../server/lib/intelligence/konfig/developer-api.mjs";
 import { hilfeGateway, laufenderKiDispatcher } from "../server/lib/intelligence/hilfe/gateway.mjs";
 import { hilfeBeantworten, HILFE_TEXT_NICHT_VERFUEGBAR } from "../server/lib/intelligence/hilfe/assistent.mjs";
@@ -282,7 +282,7 @@ describe("PROD-02 §2: 54-F9 Hilfe-Assistent (hilfe/gateway.mjs + W112-B Transpo
     expect(aufrufe[0].body).not.toMatch(/elfriede|beispiel\.invalid|1234567|Kornblume/i);
     const body = JSON.parse(aufrufe[0].body);
     expect(Object.hasOwn(body, "store")).toBe(false);
-    expect(body.systemInstruction.parts[0].text).toBe(GEMINI_SYSTEM_ANWEISUNG);
+    expect(body.systemInstruction.parts[0].text).toBe(GEMINI_SYSTEM_ANWEISUNG + GEMINI_F9_HILFE_ANWEISUNG);
     expect(body.generationConfig.responseMimeType).toBe("application/json");
 
     // Fremde Funktion an F9-Einhängung → KI_FUNKTION, 0 weitere Netzaufrufe
