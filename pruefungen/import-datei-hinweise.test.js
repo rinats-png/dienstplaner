@@ -433,4 +433,19 @@ describe("ALT-02 Sicherheitsgrenzen & Legacy-.doc-Abweisung", () => {
       expect(String(bf.titel || "") + String(bf.text || "")).not.toMatch(/Betriebsrat|Grippe/);
     }
   });
+
+  it("weist ODT+OOXML- und DOCX+XLSX/PPTX-Polyglot-ZIPs (auch Groß-/Kleinschreibung) fail-closed ab", () => {
+    const okOdt = '<office:document-content><office:body><office:text><table:table><table:table-row><table:table-cell><text:p>ok</text:p></table:table-cell></table:table-row></table:table></office:text></office:body></office:document-content>';
+    const okDoc = '<w:document><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>ok</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>';
+    expect(parseDokumentTabellen({ buffer: baueOdt(okOdt, [{ name: "XL/Workbook.XML", daten: "<workbook/>" }]), name: "poly-xlsx.odt" }))
+      .toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueOdt(okOdt, [{ name: "word/document.xml", daten: okDoc }]), name: "poly-docx.odt" }))
+      .toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueOdt(okOdt, [{ name: "ppt/presentation.xml", daten: "<presentation/>" }]), name: "poly-pptx.odt" }))
+      .toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueDocx(okDoc, [{ name: "xl/workbook.xml", daten: "<workbook/>" }]), name: "poly-xlsx.docx" }))
+      .toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueDocx(okDoc, [{ name: "PPT/Presentation.XML", daten: "<presentation/>" }]), name: "poly-pptx.docx" }))
+      .toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+  });
 });

@@ -1532,9 +1532,15 @@ export function parseDokumentTabellen({ buffer, name = "", grenzen } = {}) {
     pruefeVerboteneEintraege(inhalte, g);
     const hinweise = [];
 
+    const hatOoxmlXlsx = inhalte.has("xl/workbook.xml");
+    const hatOoxmlDocx = inhalte.has("word/document.xml");
+    const hatOoxmlPptx = inhalte.has("ppt/presentation.xml");
     const mimeEintrag = inhalte.get("mimetype");
     const manifestEintrag = inhalte.get("meta-inf/manifest.xml");
     if (mimeEintrag || manifestEintrag) {
+      if (hatOoxmlXlsx || hatOoxmlDocx || hatOoxmlPptx) {
+        throw unsicher("mehrdeutiges Polyglot-Archiv (ODT und OOXML gemischt)");
+      }
       const mime = mimeEintrag ? liesUtf8Xml(mimeEintrag.daten).trim() : "";
       if (mime && mime !== ODT_MIME) {
         throw abbruch("NICHT_UNTERSTUETZT", `Dies ist kein unterstütztes OpenDocument-Textdokument (.odt). ${UNTERSTUETZT_DOK}`);
@@ -1558,6 +1564,9 @@ export function parseDokumentTabellen({ buffer, name = "", grenzen } = {}) {
     const ctEintrag = inhalte.get("[content_types].xml");
     if (!ctEintrag) {
       throw abbruch("NICHT_UNTERSTUETZT", `Das Archiv ist kein gültiges DOCX- oder ODT-Dokument. ${UNTERSTUETZT_DOK}`);
+    }
+    if (hatOoxmlXlsx || hatOoxmlPptx) {
+      throw unsicher("mehrdeutiges Polyglot-Archiv (DOCX mit fremdem OOXML-Hauptdokument gemischt)");
     }
     const hatDocxMain = pruefeDocxContentTypes(liesUtf8Xml(ctEintrag.daten), g);
     if (!hatDocxMain) {
