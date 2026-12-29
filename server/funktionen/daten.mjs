@@ -3027,7 +3027,8 @@ async function behandeln(req, context, ctx) {
             ...(s.rolle === "leitung" && kiBetriebsEntscheidung(eigenerBestandG.einstellungen, "F4") === "OK" ? { leitstandNachtlaufF4: true } : {}),
           } : {}),
         /* 21.01: Server-Master der Ausfallkette (CENTRIC_AUSFALLKETTE_AN) — nur ein Kennzeichen für die Karte der Einstellungen; der Betriebs-Opt-in bleibt davon unabhängig. */
-        ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && AUSFALLKETTE_AN === true ? { ausfallketteMaster: true } : {}),
+        ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && s.nurSicherung !== true
+          && s.intelligence !== true && s.platzhalter !== true && AUSFALLKETTE_AN === true ? { ausfallketteMaster: true } : {}),
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
           ? { einsatzAuswertung: true } : {}),
         /* Nachweise verlängerter Einsätze (selber Schalter): auch für die eigene Person ohne Leitungsrolle. */
@@ -4540,8 +4541,9 @@ async function behandeln(req, context, ctx) {
         await protokoll("fehler", ks, "planer-auto", String(e && e.message || e).slice(0, 200)).catch(() => {});
       }
       /* 21.01: Übrige Auslöser (abwesenheit, planaenderung, bedarfserhoehung, austritt_oder_quali) nach abgeschlossenem
-         Speichern über ketteStartenOderAktualisieren starten (strikt hinter AUSFALLKETTE_AN === true). */
-      if (AUSFALLKETTE_AN === true && s.rolle !== "betreiber" && !loeschweg) {
+         Speichern über ketteStartenOderAktualisieren starten (strikt hinter AUSFALLKETTE_AN === true; nie Demo/Sicherung/Intelligence/Platzhalter). */
+      if (AUSFALLKETTE_AN === true && s.rolle !== "betreiber" && !loeschweg
+        && s.demo !== true && s.nurSicherung !== true && s.intelligence !== true && s.platzhalter !== true) {
         try {
           const mAltAK = jetzt ? eigenerMandant(jetzt.bestand, s) : null;
           const mNeuAK = eigenerMandant(zuSchreiben, s);
@@ -5554,8 +5556,9 @@ async function behandeln(req, context, ctx) {
             await protokoll("fehler", kK, "zustellung", String(e && e.message || e).slice(0, 200)).catch(() => {});
           }
         }
-        /* P0-C: Bei endgültig bestätigter Krankmeldung Unterbesetzungen erkennen und Ausfallkette starten (nur wenn aktiv). */
-        if (AUSFALLKETTE_AN === true && aktionK === "endgueltig" && x.fallK) {
+        /* P0-C: Bei endgültig bestätigter Krankmeldung Unterbesetzungen erkennen und Ausfallkette starten (nur wenn aktiv; nie Demo/Sicherung/Intelligence/Platzhalter). */
+        if (AUSFALLKETTE_AN === true && aktionK === "endgueltig" && x.fallK
+          && s.demo !== true && s.nurSicherung !== true && s.intelligence !== true && s.platzhalter !== true) {
           try {
             const danach = await bestandLesen(store, s.bestand);
             const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;

@@ -6,6 +6,8 @@
    (sonst keine Angabe); die Karte zeigt den Stand ehrlich an. Der Master bleibt Betreibersache: Die Oberfläche kann ihn nicht setzen,
    und ohne ihn startet und versendet die Kette nichts.
    ========================================================================== */
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { describe, it, expect, afterAll, beforeEach, vi } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -77,6 +79,8 @@ describe("Server: GET /api/bestand meldet den Master nur an Leitung und Planung"
   const LIMIT = 180000;
   /** Frisch importieren: AUSFALLKETTE_AN wird beim Laden des Moduls festgelegt. */
   async function lauf(wert, pruefe) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-29T09:00:00Z"));
     vi.resetModules();
     if (wert === undefined) delete process.env[MASTER]; else process.env[MASTER] = wert;
     const { aufbauen } = await import("./hilfen/szenario.mjs");
@@ -84,7 +88,10 @@ describe("Server: GET /api/bestand meldet den Master nur an Leitung und Planung"
     try {
       const ausfall = await import("../server/lib/ausfallkette.mjs");
       await pruefe(Z, ausfall.AUSFALLKETTE_AN);
-    } finally { await Z.abbauen(); }
+    } finally {
+      await Z.abbauen();
+      vi.useRealTimers();
+    }
   }
   const lies = async (Z, rolle, name) => {
     const x = await Z.arbeitsbereich(name, { rolle });
@@ -109,5 +116,89 @@ describe("Server: GET /api/bestand meldet den Master nur an Leitung und Planung"
         expect("ausfallketteMaster" in (await lies(Z, "leitung", `m-aus-${String(wert).toLowerCase()}`)), String(wert)).toBe(false);
       });
     }
+  }, LIMIT);
+
+  it("Master an: Demo-, Sicherungs-, Intelligence- und Platzhaltersitzungen erhalten weder ausfallketteMaster noch starten sie Ketten", async () => {
+    await lauf("true", async (Z, master) => {
+      expect(master).toBe(true);
+      const { ladeBetriebsketten } = await import("../server/lib/ausfallkette-takt.mjs");
+      const { betriebstag } = await import("../server/lib/betriebszeit.mjs");
+      const { addDays } = await import("../src/regelwerk.js");
+      const base = await Z.arbeitsbereich("m-demo-guard", { rolle: "leitung" });
+      const getRes = await Z.bearer(Z.daten, "/api/bestand", base.token);
+      expect(getRes.status).toBe(200);
+      const morgen = addDays(betriebstag(new Date()), 20);
+      const tagReal = addDays(betriebstag(new Date()), 21);
+      const b = structuredClone(getRes.daten.bestand);
+      const m = b.mandanten[0];
+      m.personen[0] = { ...m.personen[0], imSchichtdienst: true, status: "aktiv" };
+      m.dienstarten = [{ id: "F", name: "Frühdienst", kurz: "F", start: "06:00", ende: "14:00", pause: 30, faktor: 1, mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } }];
+      m.zyklus = { wochen: 1, tage: ["-", "-", "-", "-", "-", "-", "-"], vorlage: null };
+      m.abweichungen = { ...(m.abweichungen || {}), [`${m.personen[0].id}|${morgen}`]: "F", [`${m.personen[0].id}|${tagReal}`]: "F" };
+      m.einstellungen = {
+        ...(m.einstellungen || {}),
+        ausfallkette: {
+          an: true,
+          freigabeRef: "REF-TEST-2101",
+          zustellpruefungOk: true,
+          zustellpruefungAm: "2026-12-20",
+          zustellpruefungRef: "ZP-TEST-2101",
+        },
+      };
+      const setupPut = await Z.bearer(Z.daten, "/api/bestand", base.token, { methode: "PUT", rumpf: { bestand: b, etag: getRes.daten.etag } });
+      expect(setupPut.status, JSON.stringify(setupPut.daten).slice(0, 200)).toBe(200);
+
+      const arbeiteMitSonderSitzung = async (suffix, extra) => {
+        const sObj = await Z.S.sitzungAnlegen({
+          bestand: base.raum,
+          rolle: "leitung",
+          person: m.personen[0].id,
+          betrieb: 0,
+          konto: `konto:sonder-${suffix}`,
+          name: `Sonder-${suffix}`,
+          ...extra,
+        });
+        const tok = sObj.token;
+        const rGet = await Z.bearer(Z.daten, "/api/bestand", tok);
+        if (extra.demo === true) expect(rGet.status, `${suffix} GET`).toBe(200);
+        else expect([200, 401, 403], `${suffix} GET`).toContain(rGet.status);
+        if (rGet.status === 200) expect("ausfallketteMaster" in rGet.daten, `${suffix} ausfallketteMaster`).toBe(false);
+        return { tok, rGet };
+      };
+
+      const kettenVorDemo = await ladeBetriebsketten(Z.laden(), base.raum, m.id);
+      const demo = await arbeiteMitSonderSitzung("demo", { demo: true });
+      const bDemo = structuredClone(demo.rGet.daten.bestand);
+      bDemo.mandanten[0].abwesenheiten = [
+        ...(bDemo.mandanten[0].abwesenheiten || []),
+        { id: "abw-demo-2101", personId: m.personen[0].id, art: "urlaub", von: morgen, bis: morgen, status: "genehmigt" },
+      ];
+      const putDemo = await Z.bearer(Z.daten, "/api/bestand", demo.tok, { methode: "PUT", rumpf: { bestand: bDemo, etag: demo.rGet.daten.etag } });
+      expect(putDemo.status, JSON.stringify(putDemo.daten).slice(0, 200)).toBe(200);
+      const kettenNachDemo = await ladeBetriebsketten(Z.laden(), base.raum, m.id);
+      expect(kettenNachDemo.length).toBe(kettenVorDemo.length);
+      expect(kettenNachDemo.filter((k) => k.ausloeser === "abwesenheit" && k.datum === morgen)).toEqual([]);
+
+      await arbeiteMitSonderSitzung("sicherung", { nurSicherung: true });
+      await arbeiteMitSonderSitzung("intel", { intelligence: true });
+      await arbeiteMitSonderSitzung("platzhalter", { platzhalter: true });
+
+      // Gegenprobe (Positivkontrolle): Echte Leitungssitzung darf denselben Auslöser starten.
+      const realGet = await Z.bearer(Z.daten, "/api/bestand", base.token);
+      const bReal = structuredClone(realGet.daten.bestand);
+      bReal.mandanten[0].abwesenheiten = [
+        ...(bReal.mandanten[0].abwesenheiten || []),
+        { id: "abw-real-2101", personId: m.personen[0].id, art: "urlaub", von: tagReal, bis: tagReal, status: "genehmigt" },
+      ];
+      const putReal = await Z.bearer(Z.daten, "/api/bestand", base.token, { methode: "PUT", rumpf: { bestand: bReal, etag: realGet.daten.etag } });
+      expect(putReal.status, JSON.stringify(putReal.daten).slice(0, 200)).toBe(200);
+      const kettenNachReal = await ladeBetriebsketten(Z.laden(), base.raum, m.id);
+      expect(kettenNachReal.some((k) => k.ausloeser === "abwesenheit" && k.datum === tagReal)).toBe(true);
+
+      const datenSrc = await readFile(path.resolve(import.meta.dirname, "../server/funktionen/daten.mjs"), "utf8");
+      const guardRe = /s\.demo !== true && s\.nurSicherung !== true\s+&& s\.intelligence !== true && s\.platzhalter !== true/;
+      expect(datenSrc).toMatch(new RegExp(`AUSFALLKETTE_AN === true && s\\.rolle !== "betreiber" && !loeschweg\\s+&& ${guardRe.source}`));
+      expect(datenSrc).toMatch(new RegExp(`AUSFALLKETTE_AN === true && aktionK === "endgueltig" && x\\.fallK\\s+&& ${guardRe.source}`));
+    });
   }, LIMIT);
 });
