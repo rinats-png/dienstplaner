@@ -784,4 +784,30 @@ describe("Glasintensität (dezent/intensiv): Kontrast, Vorrang, Rückfälle", ()
     expect(css).toContain(".sw-root.feldmodus");
     expect(css).toContain("@media (prefers-contrast: more)");
   });
+
+  it("Live-Ladetext (.c15-ladetext / [aria-busy=true][aria-live=polite]) wird nicht per opacity abgedunkelt (WCAG 2.2 AA >= 4,5:1)", () => {
+    const css = ohneKommentare(lies("src/crystal15/arbeitsflaechen.css"));
+    const block = css.match(/:root\[data-v4-app\]\s*\[aria-busy="true"\]\[aria-live="polite"\]\s*\{([^}]*)\}/);
+    expect(block, "Regel [aria-busy='true'][aria-live='polite'] vorhanden").toBeTruthy();
+    const op = block[1].match(/opacity\s*:\s*([0-9.]+)/);
+    expect(op ? Number(op[1]) : 1).toBeGreaterThanOrEqual(1);
+    const lum = (hex) => {
+      const [r, g, b] = hex.match(/[0-9a-f]{2}/gi)
+        .map((x) => parseInt(x, 16) / 255)
+        .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const kontrast = (a, b) => {
+      const [l1, l2] = [lum(a), lum(b)].sort((x, y) => y - x);
+      return (l1 + 0.05) / (l2 + 0.05);
+    };
+    for (const [thema, flaechen] of [
+      ["hell", ["#f4f0e8", T.V4_FARBEN.hell.flaecheStill, T.V4_FARBEN.hell.flaeche, T.V4_FARBEN.hell.bg]],
+      ["dunkel", [T.V4_FARBEN.dunkel.flaecheStill, T.V4_FARBEN.dunkel.flaeche, T.V4_FARBEN.dunkel.bg]],
+    ]) {
+      for (const fl of flaechen) {
+        expect(kontrast(T.V4_FARBEN[thema].dim, fl), `${thema} dim auf ${fl}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
 });
