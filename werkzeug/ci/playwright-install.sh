@@ -2,8 +2,12 @@
 # Hardened Playwright Chromium + APT system-dependency installer for CI runners.
 # - Sets non-interactive APT timeouts/retries/IPv4 and keeps downloaded .deb files.
 # - Restores/syncs a user-owned .deb cache dir so subsequent runs avoid re-downloading.
-# - Probes azure.archive.ubuntu.com speed and switches to archive.ubuntu.com
-#   (and de.archive.ubuntu.com on retry) if the primary mirror stalls or is slow.
+# - Probes azure.archive.ubuntu.com speed (ls-lR.gz plus real fonts-*/.deb URI)
+#   and switches to archive.ubuntu.com / de.archive.ubuntu.com if a mirror stalls
+#   or throttles (e.g. cold fonts-* downloads crawling below threshold).
+# - Prefetches missing Playwright APT packages via bounded root `timeout` on
+#   `apt-get update` and `apt-get install -y --download-only` (no dpkg lock held
+#   during downloads), saving .deb files before switching mirrors on stall.
 # - Never wraps npx in a non-root timeout (which can orphan root apt-get holding
 #   /var/lib/dpkg/lock-frontend). On retry, waits for the dpkg lock and repairs state.
 set -euo pipefail
@@ -12,10 +16,16 @@ PW_CACHE_HIT="${PW_CACHE_HIT:-false}"
 APT_CACHE_DIR="${APT_CACHE_DIR:-$HOME/.cache/centric-apt-archives}"
 APT_ARCHIVES="/var/cache/apt/archives"
 APT_CONF="/etc/apt/apt.conf.d/99-centric-ci-resilience"
-PROBE_SPEED_LIMIT="${PROBE_SPEED_LIMIT:-200000}"   # bytes/s (~200 kB/s => 22 MB < 2 min)
-PROBE_SPEED_TIME="${PROBE_SPEED_TIME:-4}"          # seconds below limit before failing
-PROBE_MAX_TIME="${PROBE_MAX_TIME:-8}"              # hard cap for mirror probe
-PROBE_RANGE="${PROBE_RANGE:-0-524287}"             # 512 KiB probe payload
+PROBE_SPEED_LIMIT="${PROBE_SPEED_LIMIT:-200000}"           # bytes/s (~200 kB/s => 22 MB < 2 min)
+PROBE_SPEED_TIME="${PROBE_SPEED_TIME:-4}"                  # seconds below limit before failing
+PROBE_MAX_TIME="${PROBE_MAX_TIME:-8}"                      # hard cap for mirror probe
+PROBE_RANGE="${PROBE_RANGE:-0-524287}"                     # 512 KiB probe payload
+FONTS_PROBE_SPEED_LIMIT="${FONTS_PROBE_SPEED_LIMIT:-150000}" # bytes/s for real fonts-*/.deb probe
+FONTS_PROBE_SPEED_TIME="${FONTS_PROBE_SPEED_TIME:-4}"      # seconds below limit before failing
+FONTS_PROBE_MAX_TIME="${FONTS_PROBE_MAX_TIME:-10}"         # hard cap for package URI probe
+FONTS_PROBE_RANGE="${FONTS_PROBE_RANGE:-0-262143}"         # 256 KiB package probe payload
+APT_UPDATE_TIMEOUT_S="${APT_UPDATE_TIMEOUT_S:-45}"         # hard cap for bounded apt-get update
+APT_PREFETCH_TIMEOUT_S="${APT_PREFETCH_TIMEOUT_S:-120}"    # hard cap for attempt-1 --download-only
 MIRRORS=("azure.archive.ubuntu.com" "archive.ubuntu.com" "de.archive.ubuntu.com")
 CURRENT_MIRROR=""
 
@@ -183,6 +193,150 @@ repair_dpkg_state() {
   sudo env DEBIAN_FRONTEND=noninteractive timeout -k 10 90 apt-get -f install -y || true
 }
 
+discover_missing_apt_packages() {
+  local out rc=0 line pkg
+  out="$(npx --no-install playwright install-deps --dry-run chromium 2>&1)" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    return 0
+  fi
+  if [ "$rc" -ne 1 ]; then
+    echo "::warning::playwright install-deps --dry-run failed (exit=${rc})" >&2
+    return 1
+  fi
+  while IFS= read -r line; do
+    if [[ "$line" =~ ^[[:space:]]+([a-z0-9][a-z0-9+.:-]*)[[:space:]]*$ ]]; then
+      pkg="${BASH_REMATCH[1]}"
+      printf '%s\n' "$pkg"
+    fi
+  done <<< "$out"
+}
+
+select_package_probe_uri() {
+  local uris_out line uri first_ubuntu=""
+  uris_out="$(apt-get -qq --print-uris install -y --no-install-recommends "$@" 2>/dev/null || true)"
+  while IFS= read -r line; do
+    if [[ "$line" =~ ^\'(https?://[a-zA-Z0-9.-]+/[^[:space:]\']+\.deb)\' ]]; then
+      uri="${BASH_REMATCH[1]}"
+      case "$uri" in
+        *fonts-*.deb)
+          printf '%s\n' "$uri"
+          return 0
+          ;;
+      esac
+      if [ -z "$first_ubuntu" ] && [[ "$uri" =~ ^https?://[a-z0-9.-]*archive\.ubuntu\.com/ ]]; then
+        first_ubuntu="$uri"
+      fi
+    fi
+  done <<< "$uris_out"
+  if [ -n "$first_ubuntu" ]; then
+    printf '%s\n' "$first_ubuntu"
+    return 0
+  fi
+  return 1
+}
+
+probe_package_uri() {
+  local uri="$1"
+  local http_code rc=0
+  if ! [[ "$uri" =~ ^https?://[a-zA-Z0-9.-]+/[^[:space:]]+\.deb$ ]]; then
+    echo "::warning::Skipping unexpected APT probe URI format" >&2
+    return 1
+  fi
+  http_code="$(curl -sSL --ipv4 \
+    --proto '=http,https' \
+    --max-redirs 3 \
+    --range "$FONTS_PROBE_RANGE" \
+    --max-time "$FONTS_PROBE_MAX_TIME" \
+    --speed-limit "$FONTS_PROBE_SPEED_LIMIT" \
+    --speed-time "$FONTS_PROBE_SPEED_TIME" \
+    -o /dev/null \
+    -w '%{http_code}' \
+    "$uri")" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "::warning::APT package probe failed/slow (<${FONTS_PROBE_SPEED_LIMIT} B/s, curl exit=${rc}, http=${http_code:-none}): ${uri}" >&2
+    return 1
+  fi
+  case "$http_code" in
+    200|206|416)
+      return 0
+      ;;
+    *)
+      echo "::warning::APT package probe returned unexpected HTTP ${http_code}: ${uri}" >&2
+      return 1
+      ;;
+  esac
+}
+
+prefetch_apt_deps_with_mirror_fallback() {
+  local -a pkgs=() tried=()
+  local attempt fallback probe_uri rc already pkg_out
+
+  if [ -z "$CURRENT_MIRROR" ]; then
+    return 0
+  fi
+
+  for attempt in $(seq 1 "${#MIRRORS[@]}"); do
+    tried+=("$CURRENT_MIRROR")
+    rc=0
+    sudo env DEBIAN_FRONTEND=noninteractive timeout --signal=TERM --kill-after=10 "$APT_UPDATE_TIMEOUT_S" apt-get update -q || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      echo "::warning::APT update failed/timed out on ${CURRENT_MIRROR} (attempt=${attempt}, exit=${rc})"
+    else
+      pkgs=()
+      if ! pkg_out="$(discover_missing_apt_packages)"; then
+        echo "::warning::Could not determine missing Playwright APT packages — skipping prefetch"
+        return 0
+      fi
+      if [ -z "$pkg_out" ]; then
+        return 0
+      fi
+      mapfile -t pkgs <<< "$pkg_out"
+
+      probe_uri="$(select_package_probe_uri "${pkgs[@]}" || true)"
+      if [ -n "$probe_uri" ] && ! probe_package_uri "$probe_uri"; then
+        echo "::warning::Mirror ${CURRENT_MIRROR} throttled on fonts-*/.deb probe (attempt=${attempt}) — switching immediately"
+      else
+        rc=0
+        sudo env DEBIAN_FRONTEND=noninteractive timeout --signal=TERM --kill-after=10 "$APT_PREFETCH_TIMEOUT_S" \
+          apt-get install -y --download-only --no-install-recommends "${pkgs[@]}" || rc=$?
+        save_apt_cache
+        if [ "$rc" -eq 0 ]; then
+          echo "::notice::APT dependencies prefetched cleanly from ${CURRENT_MIRROR} (${#pkgs[@]} packages)"
+          return 0
+        fi
+        echo "::warning::APT prefetch failed/timed out on ${CURRENT_MIRROR} (attempt=${attempt}, exit=${rc})"
+      fi
+    fi
+
+    fallback="$(next_mirror || true)"
+    already=0
+    local m cand
+    if [ -n "$fallback" ]; then
+      for m in "${tried[@]}"; do
+        [ "$m" = "$fallback" ] && already=1 && break
+      done
+    fi
+    if [ -z "$fallback" ] || [ "$already" -eq 1 ]; then
+      fallback=""
+      for cand in "${MIRRORS[@]}"; do
+        already=0
+        for m in "${tried[@]}"; do
+          [ "$m" = "$cand" ] && already=1 && break
+        done
+        if [ "$already" -eq 0 ]; then
+          fallback="$cand"
+          break
+        fi
+      done
+    fi
+    [ -n "$fallback" ] || break
+    switch_mirror "$CURRENT_MIRROR" "$fallback"
+  done
+
+  echo "::warning::APT prefetch did not complete across tried mirrors (${tried[*]}) — continuing to install_pw"
+  return 1
+}
+
 install_pw() {
   if [ "$PW_CACHE_HIT" = "true" ]; then
     npx --no-install playwright install-deps chromium
@@ -196,6 +350,7 @@ main() {
   write_apt_conf
   restore_apt_cache
   select_fast_mirror
+  prefetch_apt_deps_with_mirror_fallback || true
 
   if install_pw; then
     save_apt_cache

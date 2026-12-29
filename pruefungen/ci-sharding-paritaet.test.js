@@ -463,4 +463,119 @@ describe("CI-2: Playwright-Sharding-Parität & Vollständigkeitsprüfer", () => 
       expect(res.befunde[0].meldung).toContain("testdateien");
     });
   });
+
+  describe("playwright-install.sh Slow-Mirror- & Fonts-Fallback", () => {
+    const INSTALL_SH = path.join(WURZEL, "werkzeug", "ci", "playwright-install.sh");
+
+    it("wechselt bei langsamem fonts-*.deb-Probe sofort auf den Fallback-Spiegel und nutzt gebundenes --download-only", () => {
+      const script = readFileSync(INSTALL_SH, "utf8");
+      expect(script).toContain("timeout --signal=TERM --kill-after=10");
+      expect(script).not.toMatch(/timeout[^\n]*npx\b/);
+      const out = execFileSync("bash", ["-c", `
+        set -euo pipefail
+        source "$1"
+        LOGF="$(mktemp)"
+        trap 'rm -f "$LOGF"' EXIT
+        CURRENT_MIRROR="azure.archive.ubuntu.com"
+        sudo() {
+          printf 'SUDO:%s\n' "$*" >> "$LOGF"
+          if [[ "$*" == *"apt-get update"* ]]; then return 0; fi
+          if [[ "$*" == *"--download-only"* ]]; then
+            [[ "$CURRENT_MIRROR" == "archive.ubuntu.com" ]] && return 0
+            return 124
+          fi
+          return 0
+        }
+        npx() {
+          printf 'Missing system dependencies (2):\n  libnspr4\n  fonts-noto-color-emoji\n'
+          return 1
+        }
+        apt-get() {
+          printf "'http://%s/ubuntu/pool/main/n/nspr/libnspr4_1.deb' libnspr4_1.deb 100 SHA256:aa\n" "$CURRENT_MIRROR"
+          printf "'http://%s/ubuntu/pool/main/f/fonts-noto/fonts-noto-color-emoji_1.deb' fonts-noto-color-emoji_1.deb 10000 SHA256:bb\n" "$CURRENT_MIRROR"
+        }
+        curl() {
+          local url="\${@: -1}"
+          printf 'CURL:%s\n' "$url" >> "$LOGF"
+          [[ "$url" == *"azure.archive.ubuntu.com"* ]] && return 28
+          printf '206'
+          return 0
+        }
+        switch_mirror() { printf 'SWAP:%s->%s\n' "$1" "$2" >> "$LOGF"; CURRENT_MIRROR="$2"; }
+        save_apt_cache() { printf 'SAVE:%s\n' "$CURRENT_MIRROR" >> "$LOGF"; }
+        prefetch_apt_deps_with_mirror_fallback
+        printf 'FINAL_MIRROR=%s\n' "$CURRENT_MIRROR"
+        cat "$LOGF"
+      `, "--", INSTALL_SH], { encoding: "utf8" });
+      expect(out).toContain("FINAL_MIRROR=archive.ubuntu.com");
+      expect(out).toContain("CURL:http://azure.archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto/fonts-noto-color-emoji_1.deb");
+      expect(out).toContain("SWAP:azure.archive.ubuntu.com->archive.ubuntu.com");
+      expect(out).toContain("CURL:http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto/fonts-noto-color-emoji_1.deb");
+      expect(out).toContain("SAVE:archive.ubuntu.com");
+    });
+
+    it("sichert Teil-Cache und wechselt auf den nächsten Spiegel bei --download-only-Timeout (Exit 124)", () => {
+      const out = execFileSync("bash", ["-c", `
+        set -euo pipefail
+        source "$1"
+        LOG=""
+        CURRENT_MIRROR="azure.archive.ubuntu.com"
+        sudo() {
+          if [[ "$*" == *"apt-get update"* ]]; then return 0; fi
+          if [[ "$*" == *"--download-only"* ]]; then
+            LOG+="\nDL:$CURRENT_MIRROR"
+            [[ "$CURRENT_MIRROR" == "azure.archive.ubuntu.com" ]] && return 124
+            return 0
+          fi
+          return 0
+        }
+        npx() {
+          printf 'Missing system dependencies (1):\n  fonts-freefont-ttf\n'
+          return 1
+        }
+        apt-get() {
+          printf "'http://%s/ubuntu/pool/main/f/fonts-freefont/fonts-freefont-ttf_1.deb' f.deb 100 SHA256:aa\n" "$CURRENT_MIRROR"
+        }
+        curl() { printf '206'; return 0; }
+        switch_mirror() { LOG+="\nSWAP:$1->$2"; CURRENT_MIRROR="$2"; }
+        save_apt_cache() { LOG+="\nSAVE:$CURRENT_MIRROR"; }
+        prefetch_apt_deps_with_mirror_fallback
+        printf 'FINAL_MIRROR=%s%b\n' "$CURRENT_MIRROR" "$LOG"
+      `, "--", INSTALL_SH], { encoding: "utf8" });
+      expect(out).toContain("DL:azure.archive.ubuntu.com");
+      expect(out).toContain("SAVE:azure.archive.ubuntu.com");
+      expect(out).toContain("SWAP:azure.archive.ubuntu.com->archive.ubuntu.com");
+      expect(out).toContain("DL:archive.ubuntu.com");
+      expect(out).toContain("SAVE:archive.ubuntu.com");
+      expect(out).toContain("FINAL_MIRROR=archive.ubuntu.com");
+    });
+
+    it("filtert Paketnamen streng, weist unsichere Probe-URIs ab und ist bei erfüllten Abhängigkeiten No-Op", () => {
+      const out = execFileSync("bash", ["-c", `
+        set -euo pipefail
+        source "$1"
+        npx() {
+          printf 'Missing system dependencies (3):\n  fonts-noto-color-emoji\n  bad;pkg\n  libnspr4\n'
+          return 1
+        }
+        echo "PKGS=$(discover_missing_apt_packages | tr '\n' ',')"
+        npx() { printf 'All system dependencies are installed.\n'; return 0; }
+        echo "EMPTY=$(discover_missing_apt_packages | wc -l | tr -d ' ')"
+        if probe_package_uri "file:///etc/passwd.deb" 2>/dev/null; then
+          echo "BAD_URI=ACCEPTED"
+        else
+          echo "BAD_URI=REJECTED"
+        fi
+        apt-get() {
+          printf "'http://archive.ubuntu.com/ubuntu/pool/main/a/a_1.deb' a.deb 10 SHA256:11\n"
+          printf "'http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-test/fonts-test_1.deb' f.deb 20 SHA256:22\n"
+        }
+        echo "URI=$(select_package_probe_uri a fonts-test)"
+      `, "--", INSTALL_SH], { encoding: "utf8" });
+      expect(out).toContain("PKGS=fonts-noto-color-emoji,libnspr4,");
+      expect(out).toContain("EMPTY=0");
+      expect(out).toContain("BAD_URI=REJECTED");
+      expect(out).toContain("URI=http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-test/fonts-test_1.deb");
+    });
+  });
 });
