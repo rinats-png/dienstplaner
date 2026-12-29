@@ -1,5 +1,5 @@
 /* ==========================================================================
-   WAVE 9 / W9-A6 — Gezielte Regressionstests für IDs 74, 75, 77, 81, 82
+   PWA, i18n & WCAG — Gezielte Regressionstests für IDs 74, 75, 77, 81, 82
    1. ID 74/75: idbSchluesselLaden Multi-Tab-Rennbedingung (ConstraintError)
    2. ID 74/75: speicher.js Mandanten-/Sitzungswechsel während Stempel-Replay
    3. ID 74/77: public/sw.js install lehnt redirected & non-HTML "/" ab
@@ -161,7 +161,7 @@ afterEach(() => {
   vi.resetModules();
 });
 
-describe("W9-A6 ID 74/75: Multi-Tab AES-Schlüsselrennen & Mandantenwechsel-Isolation", () => {
+describe("ID 74/75: Multi-Tab AES-Schlüsselrennen & Mandantenwechsel-Isolation", () => {
   it("idbSchluesselLaden überschreibt keinen Gewinner-Schlüssel bei ConstraintError", async () => {
     const gewinner = await PUF.schluesselErzeugen();
     const { idb, stats } = erstelleIdbMitAddRace(gewinner);
@@ -259,7 +259,7 @@ describe("W9-A6 ID 74/75: Multi-Tab AES-Schlüsselrennen & Mandantenwechsel-Isol
   });
 });
 
-describe("W9-A6 ID 74/77: Service-Worker install lehnt umgeleitete oder nicht-HTML Startseite ab", () => {
+describe("ID 74/77: Service-Worker install lehnt umgeleitete oder nicht-HTML Startseite ab", () => {
   it("wirft bei nicht-HTML oder redirected '/' während install und räumt SCHALE auf", async () => {
     const swJson = ladeSw(async (p) => {
       if (p === "/") return new Response('{"error":"proxy"}', { status: 200, headers: { "content-type": "application/json" } });
@@ -284,7 +284,7 @@ describe("W9-A6 ID 74/77: Service-Worker install lehnt umgeleitete oder nicht-HT
   });
 });
 
-describe("W9-A6 ID 82: i18n Parität 2026-2028 & NachrichtenWerkstatt Stale-Response-Schutz", () => {
+describe("ID 82: i18n Parität 2026-2028 & NachrichtenWerkstatt Stale-Response-Schutz", () => {
   it("besteht sprachenStrukturPruefen über 2026, 2027 und Schaltjahr 2028", () => {
     for (const jahr of [2026, 2027, 2028]) {
       const r = sprachenStrukturPruefen(NACHRICHTEN_VORLAGEN, { jahr });
@@ -302,7 +302,7 @@ describe("W9-A6 ID 82: i18n Parität 2026-2028 & NachrichtenWerkstatt Stale-Resp
   });
 });
 
-describe("W9-A6 ID 81: WCAG 2.2 AA Tabellen-Scope & tastaturerreichbare Scrollregionen (W-KIM & Track B)", () => {
+describe("ID 81: WCAG 2.2 AA Tabellen-Scope & tastaturerreichbare Scrollregionen (W-KIM & Track B)", () => {
   it("betreiber-ki-kosten.jsx hat scope='col' auf allen <th> und role/tabIndex/aria-label auf allen .c15-kik-tabellen-wrap", () => {
     const src = lies("src/ansichten/betreiber-ki-kosten.jsx");
     const ths = [...src.matchAll(/<th\b[^>]*>/g)].map((m) => m[0]);
@@ -334,5 +334,10 @@ describe("W9-A6 ID 81: WCAG 2.2 AA Tabellen-Scope & tastaturerreichbare Scrollre
     expect(kvWraps[0]).toContain('role="region"');
     expect(kvWraps[0]).toContain("tabIndex={0}");
     expect(kvWraps[0]).toMatch(/aria-label="[^"]+"/);
+  });
+
+  it("bank-abgleich-karte.jsx trägt role='group' auf .c15-bank-sperren mit aria-label (WCAG 4.1.2)", () => {
+    const bank = lies("src/komponenten/bank-abgleich-karte.jsx");
+    expect(bank).toContain('<div className="c15-bank-sperren" role="group" aria-label="Harte Zahlungssperren">');
   });
 });

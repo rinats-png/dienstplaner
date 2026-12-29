@@ -413,7 +413,7 @@ export function BankAbgleichKarte({
             </span>
           </div>
         </div>
-        <div className="c15-bank-sperren" aria-label="Harte Zahlungssperren">
+        <div className="c15-bank-sperren" role="group" aria-label="Harte Zahlungssperren">
           {Object.entries(sperren).map(([name, aktiv]) => (
             <Pill key={name} tone={aktiv ? "danger" : "ok"}>
               {`${name}: ${aktiv ? "offen" : "geschlossen"}`}

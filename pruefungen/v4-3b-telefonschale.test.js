@@ -557,6 +557,17 @@ function rueckgerechnetMobil() {
     throw new Error("Nachtrag PB-48 MStempel nicht genau einmal");
   }
   heutig = heutig.replace(NACHTRAG_PB48_MSTEMPEL[0], () => NACHTRAG_PB48_MSTEMPEL[1]);
+  /* Europe/Berlin-Uhrzeit in der mobilen Zeitstempel-Anzeige (1:1-Rückrechnung, SHA-256-Sperre bleibt voll aktiv). */
+  const NACHTRAG_BERLIN_UHRZEIT = [
+    '{new Date(z.zeit).toLocaleTimeString("de-DE",\n'
+    + '                              { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" })} Uhr',
+    '{new Date(z.zeit).toLocaleTimeString("de-DE",\n'
+    + '                              { hour: "2-digit", minute: "2-digit" })} Uhr',
+  ];
+  if (heutig.split(NACHTRAG_BERLIN_UHRZEIT[0]).length !== 2) {
+    throw new Error("Nachtrag Berlin-Uhrzeit nicht genau einmal");
+  }
+  heutig = heutig.replace(NACHTRAG_BERLIN_UHRZEIT[0], () => NACHTRAG_BERLIN_UHRZEIT[1]);
   for (const [neu, alt] of NACHTRAG_BEDIENUNG) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Bedienung nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);

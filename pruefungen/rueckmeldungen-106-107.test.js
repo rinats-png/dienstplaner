@@ -245,7 +245,7 @@ describe("Oberfläche", () => {
     expect(diagnoseAngaben({ navigator: { userAgent: "Mozilla/5.0 Gecko Firefox/140.0" }, innerWidth: 390, innerHeight: 844 }))
       .toEqual({ browser: "Firefox", fenster: "390x844" });
   });
-  it("W9-C2e: Ladefehler zeigt ehrlichen Alert-Hinweis mit Retry und verschluckt Fehler nicht stumm", async () => {
+  it("Ladefehler zeigt ehrlichen Alert-Hinweis mit Retry und verschluckt Fehler nicht stumm", async () => {
     const html = bild(React.createElement(RueckmeldungenLadefehler, { neu: () => {} }));
     expect(html).toContain('role="alert"');
     expect(html).toContain("konnten gerade nicht geladen werden");
@@ -341,7 +341,7 @@ describe("FB6-03: qaBetreiberRaum-Isolation im QA-Modus", () => {
   });
 });
 
-describe("W9-C2f: rueckmeldungenHolen Fehlerunterscheidung", () => {
+describe("rueckmeldungenHolen Fehlerunterscheidung", () => {
   it("liefert bei 200 verfuegbar=false, 403 und 404 { verfuegbar: false }, wirft bei 5xx/429/defektem JSON/Netzfehler", async () => {
     const { rueckmeldungenHolen } = await import("../src/speicher.js");
     const jsonAntwort = (status, body) => new Response(JSON.stringify(body), {

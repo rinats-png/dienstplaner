@@ -41,7 +41,7 @@ describe("HILFE_MAIL Vorgabe und KONTAKT_UNGESETZT", () => {
     expect(K.KONTAKT_UNGESETZT).toBe(true);
   });
 
-  it("W9-C2e: Hilfe-Hinweis nennt bei ungesetzter Adresse keine internen Env-/Dateinamen", async () => {
+  it("Hilfe-Hinweis nennt bei ungesetzter Adresse keine internen Env-/Dateinamen", async () => {
     vi.stubEnv("VITE_KONTAKT_MAIL", "kontakt@example.org");
     vi.resetModules();
     const { Hilfe } = await import("../src/ansichten/hilfe.jsx");
