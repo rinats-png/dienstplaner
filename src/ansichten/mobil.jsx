@@ -144,7 +144,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
   const kannPlanSehen = istFuehrung && darf(sitz, "plan.view.unit");
   const kannAntraegeEntscheiden = istFuehrung && darf(sitz, "req.approve.unit");
   const dringende = aufgaben.filter((a) => a.dringend);
-  const restAufgaben = istFuehrung ? aufgaben.filter((a) => !a.dringend) : aufgaben;
+  const restAufgaben = istFuehrung ? aufgaben.filter((a) => a !== dringende[0]) : aufgaben;
   const anfragenListe = m.anfragen || [];
   const eigeneAntraege = anfragenListe.filter((a) => a.personId === p.id && a.status === "offen" && a.typ !== "einsatz").length;
   const tauschAnMich = anfragenAnMich(anfragenListe, p.id, d0).length;
@@ -255,7 +255,8 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
                 onClick={() => gehZuAnsicht("offene", () => oeffnen("offene"))} />)}
             <MZeile links="Dringende Entscheidungen"
               ton={dringende.length > 0 ? "danger" : undefined}
-              unten={dringende.length > 0 ? dringende[0].titel : "Keine dringenden Vorgänge"}
+              unten={dringende.length > 1 ? `${dringende[0].titel} (+${dringende.length - 1} weitere)`
+                : dringende.length > 0 ? dringende[0].titel : "Keine dringenden Vorgänge"}
               rechts={dringende.length > 0 ? <Pill size="sm" tone="danger">{dringende.length}</Pill> : undefined}
               onClick={() => dringende.length > 0 ? zuAufgabe(dringende[0]) : gehZuAnsicht("lage", () => setTab("plan"))} />
             {kannAntraegeEntscheiden && (
