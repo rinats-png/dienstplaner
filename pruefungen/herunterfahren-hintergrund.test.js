@@ -46,8 +46,11 @@ const freierPort = () => new Promise((ok) => { const s = createServer(); s.liste
 /** SMTP-Empfänger (implizites TLS). `gruss`: Verzögerung bis zur Begrüßung (Infinity: nie). */
 async function empfaenger(gruss) {
   const nachrichten = [];
+  let aufVerbunden;
+  const verbunden = new Promise((ok) => { aufVerbunden = ok; });
   const [key, cert] = [await readFile(zert.key), await readFile(zert.cert)];
   const s = tls.createServer({ key, cert }, (c) => {
+    aufVerbunden();
     let puffer = "", daten = false, text = "";
     const w = (t) => c.write(t + "\r\n");
     if (Number.isFinite(gruss)) setTimeout(() => w("220 localhost ESMTP"), gruss);
@@ -68,7 +71,7 @@ async function empfaenger(gruss) {
     c.on("error", () => {});
   });
   const port = await new Promise((ok) => s.listen(0, "127.0.0.1", () => ok(s.address().port)));
-  return { port, nachrichten, zu: () => new Promise((ok) => { s.close(() => ok()); setTimeout(ok, 200); }) };
+  return { port, nachrichten, verbunden, zu: () => new Promise((ok) => { s.close(() => ok()); setTimeout(ok, 200); }) };
 }
 
 /** Ein eigener Datenbestand mit einem anmeldefähigen Konto (vor dem Serverstart angelegt). */
@@ -135,7 +138,7 @@ describe("SIGTERM wartet auf Hintergrundarbeit, mit Obergrenze", () => {
     const s = await starten(await bestand("haengt"), smtp.port);
     try {
       expect((await anfordern(s)).status).toBe(200);
-      await new Promise((r) => setTimeout(r, 300));       // die Verbindung zum Empfänger steht
+      await smtp.verbunden;       // warten, bis die TLS-Verbindung zum Empfänger wirklich steht
       const t0 = Date.now();
       s.p.kill("SIGTERM");
       const e = await Promise.race([s.ende, new Promise((r) => setTimeout(() => r(null), 15000))]);

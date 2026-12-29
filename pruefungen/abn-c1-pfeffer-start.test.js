@@ -33,6 +33,6 @@ describe("ABN-C1 server.mjs", () => {
       expect(r.stderr).toMatch(/CENTRIC_PFEFFER fehlt.*Start verweigert/);
       expect(r.stdout).not.toMatch(/lauscht|listening/i);
       expect(readdirSync(d)).toEqual([]);   // Ablage unberührt
-    } finally { rmSync(d, { recursive: true, force: true }); }
+    } finally { rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
   });
 });

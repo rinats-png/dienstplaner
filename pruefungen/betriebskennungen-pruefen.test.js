@@ -14,7 +14,7 @@ const SKRIPT = join(WURZEL, "deploy", "betriebskennungen-pruefen.mjs");
 
 let tmp;
 beforeAll(() => { tmp = mkdtempSync(join(tmpdir(), "betriebskennungen-")); });
-afterAll(() => { if (tmp) rmSync(tmp, { recursive: true, force: true }); });
+afterAll(() => { if (tmp) rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
 
 function starten(daten, env = {}) {
   const e = { ...process.env, CENTRIC_APP: WURZEL };

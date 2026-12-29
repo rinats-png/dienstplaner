@@ -74,18 +74,20 @@ describe("1 aufruferAufgelegt", () => {
   }, LIMIT);
 
   it("Gegenprobe: Hat der Aufrufer aufgelegt, meldet die Funktion das", async () => {
-    let gemeldet;
+    let gemeldet, rumpfDa;
     const fertig = new Promise((r) => { gemeldet = r; });
+    const hatRumpf = new Promise((r) => { rumpfDa = r; });
     const p = await probeServer(async (req, res) => {
       await rumpfLesen(req);
+      rumpfDa();
       await new Promise((r) => res.once("close", r));
       gemeldet(aufruferAufgelegt(req, res));
     });
     try {
       const ab = new AbortController();
       const anfrage = fetch(`${p.basis}/probe`, { method: "POST", body: "{}", signal: ab.signal }).catch(() => null);
-      /* Erst abbrechen, wenn der Server den Rumpf hat: kurz warten, dann auflegen. */
-      await new Promise((r) => setTimeout(r, 200));
+      /* Erst abbrechen, wenn der Server den Rumpf sicher gelesen hat. */
+      await hatRumpf;
       ab.abort();
       await anfrage;
       expect(await fertig).toBe(true);

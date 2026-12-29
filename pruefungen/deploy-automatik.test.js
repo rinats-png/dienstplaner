@@ -247,7 +247,7 @@ beforeEach(() => {
   /* ZM-E2 B: die Auslieferung verlangt den P0-Schutz für jedes Ziel (auch ohne Spur); das Ziel A trägt ihn wie der Kandidat. */
   setze("geschuetzt_" + A.slice(7));
 });
-afterEach(() => { rmSync(tmp, { recursive: true, force: true }); });
+afterEach(() => { rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
 
 describe.skipIf(!BASH)("deploy.sh gegen Docker-Stub", { timeout: 180000 }, () => {
   it("Erfolg: prüfen, anhalten, sichern, .env nur IMAGE_DIGEST, starten, healthy, Smoke, Log, Abgleich", () => {
@@ -1384,8 +1384,8 @@ describe("deploy-smoke.mjs gegen server.mjs", () => {
       expect(schlecht.stdout).toContain("SMOKE FEHLGESCHLAGEN");
     } finally {
       kind.kill();
-      rmSync(statik, { recursive: true, force: true });
-      rmSync(daten, { recursive: true, force: true });
+      rmSync(statik, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      rmSync(daten, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   }, 30000);
 });
@@ -1442,7 +1442,7 @@ describe("RST-7: deploy-smoke.mjs als Außenabruf mit Beobachtungsprotokoll", ()
       expect(zeilen[1].fehler).toContain("GET /");
     } finally {
       kind.kill();
-      for (const d of [statik, daten, ablage]) rmSync(d, { recursive: true, force: true });
+      for (const d of [statik, daten, ablage]) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   }, 60000);
 
@@ -1474,7 +1474,7 @@ describe("RST-7: deploy-smoke.mjs als Außenabruf mit Beobachtungsprotokoll", ()
       expect(n.t).toMatch(/^FEHLER {2}Protokoll/m);
     } finally {
       srv.close();
-      rmSync(ablage, { recursive: true, force: true });
+      rmSync(ablage, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   }, 60000);
 });
@@ -1529,8 +1529,8 @@ describe("deploy-abgleich.mjs gegen eine echte Sicherung", { timeout: 60000 }, (
       const spaeter = spawnSync(process.execPath, [path.join(DEPLOY, "deploy-abgleich.mjs"), name, daten, "--start", String(Date.now() + 60000)], { encoding: "utf8" });
       expect(spaeter.status).toBe(1);
     } finally {
-      rmSync(daten, { recursive: true, force: true });
-      rmSync(ziel, { recursive: true, force: true });
+      rmSync(daten, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      rmSync(ziel, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 });
@@ -1561,7 +1561,7 @@ globalThis.fetch = async (url, init = {}) => {
 `;
   let ordner;
   beforeEach(() => { ordner = mkdtempSync(path.join(tmpdir(), "centric-smoke-zugang-")); writeFileSync(path.join(ordner, "nachbau.mjs"), NACHBAU); });
-  afterEach(() => rmSync(ordner, { recursive: true, force: true }));
+  afterEach(() => rmSync(ordner, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const smoke = (env) => {
     const log = path.join(ordner, "anfragen.jsonl");
     const r = spawnSync(process.execPath, ["--import", pathToFileURL(path.join(ordner, "nachbau.mjs")).href, "--input-type=module", "-"],

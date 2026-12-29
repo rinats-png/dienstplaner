@@ -119,8 +119,14 @@ async function raumMitToken(raum, preisversion = "2026-12-11") {
   const btFid = BZ.betreiberZweifaktorId(btSchluessel);
   const btEin = await ZF.zweifaktorBeginnen(store, btFid, { name: "Betreiber" });
   const btGeheim = ZF.base32Dekodieren(btEin.geheimnis);
-  await ZF.zweifaktorBestaetigen(store, btFid, ZF.hotp(btGeheim, ZF.schrittZu(Date.now() - 60_000)), Date.now() - 60_000);
-  const betreiberCode = () => ZF.hotp(btGeheim, ZF.schrittZu(Date.now()));
+  const vorMs = Date.now() - 60_000;
+  let btSchritt = ZF.schrittZu(vorMs);
+  await ZF.zweifaktorBestaetigen(store, btFid, ZF.hotp(btGeheim, btSchritt), vorMs);
+  const betreiberCode = () => {
+    const minSchritt = ZF.schrittZu(Date.now()) - 1; // zeit-ok: monoton steigender TOTP-Schritt gegen 30s-Randtakt/Replay
+    btSchritt = Math.max(btSchritt + 1, minSchritt);
+    return ZF.hotp(btGeheim, btSchritt);
+  };
   const betreiber = await sitzungAnlegen({ bestand: raum, name: "Betreiber", rolle: "betreiber", person: null, betrieb: null, mandantId: null, einheit: null, konto: btSchluessel, zweifaktor: true }, 3600_000);
   await K.kontoSchreiben(store, `k-${raum}-l1`, { bestand: raum, rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1" });
   return { leitung: leitung.token, planer: planer.token, p1: p1.token, p2: p2.token, p3: p3.token, betreiber: betreiber.token, betreiberCode };
