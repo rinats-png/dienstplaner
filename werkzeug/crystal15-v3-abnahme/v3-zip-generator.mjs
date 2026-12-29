@@ -32,7 +32,7 @@ export const PFLICHT_ORDNER_15 = Object.freeze([
   "15-RESTABWEICHUNGEN",
 ]);
 
-const GEHEIMNIS_MUSTER = /Bearer\s+[A-Za-z0-9._-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|passwort\s*[:=]\s*["']?[^\s"']{6,}/i;
+const GEHEIMNIS_MUSTER = /[Bb][Ee][Aa][Rr][Ee][Rr]\s+[A-Za-z0-9._~+/=-]{12,}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|AIza[0-9A-Za-z_-]{20,}|(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Tt]\s*[:=]\s*["']?[^\s"']{6,}/;
 const LOKALER_PFAD_MUSTER = new RegExp(`\\/(?:home|Users)\\/[A-Za-z0-9._-]+|${["centric", "-vertraulich"].join("")}|[A-Za-z]:\\\\Users\\\\`, "i");
 
 function esc(s) {
