@@ -29,6 +29,7 @@ import {
   MAX_UPLOAD_BYTES,
   MAX_ZEILEN,
 } from "../server/funktionen/einrichtungszugriff.mjs";
+import { parseAltplanKern, parseAltplanText } from "../server/lib/import/parser-kern.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TESTDATEN = path.join(WURZEL, "werkzeug", "qa-abnahme", "testdaten");
@@ -175,5 +176,75 @@ describe("W69 Import- & CSV-/JSON-Härtung (einrichtungszugriff.mjs)", () => {
       expect(erg.format, name).toBe(format);
       expect(erg.daten.length, name).toBe(erwartet);
     }
+  });
+});
+
+describe("ALT-01 CSV/TSV/Copy-Paste Kodierung & Trennzeichen (parser-kern.mjs)", () => {
+  it("erkennt UTF-8, UTF-8-BOM, Windows-1252 und Latin-1 automatisch inkl. Umlauten und €", () => {
+    const utf8 = Buffer.from("Mitarbeiter,01.12,02.12\nJörg,F,S\n", "utf8");
+    const r8 = parseAltplanKern({ buffer: utf8, name: "plan.txt" });
+    expect(r8.ok).toBe(true);
+    expect(r8.kodierung).toBe("utf-8");
+    expect(r8.trenner).toBe(",");
+    expect(r8.blaetter[0].zeilen[1]).toEqual(["Jörg", "F", "S"]);
+
+    const bom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("PNr;Name;01.12\n00042;Schäfer;F\n", "utf8")]);
+    const rBom = parseAltplanKern({ buffer: bom, name: "plan.csv" });
+    expect(rBom.ok).toBe(true);
+    expect(rBom.kodierung).toBe("utf-8-bom");
+    expect(rBom.trenner).toBe(";");
+    expect(rBom.blaetter[0].zeilen[1][0]).toBe("00042");
+
+    // Windows-1252 mit € (0x80) und ü (0xFC)
+    const cp1252 = Buffer.from([
+      ...Buffer.from("Name;Wert;Hinweis\nM", "latin1"), 0xfc, ...Buffer.from("ller;100 ", "latin1"), 0x80, ...Buffer.from(";F\n", "latin1"),
+    ]);
+    const rCp = parseAltplanKern({ buffer: cp1252, name: "alt.csv" });
+    expect(rCp.ok).toBe(true);
+    expect(rCp.kodierung).toBe("windows-1252");
+    expect(rCp.blaetter[0].zeilen[1][0]).toBe("Müller");
+    expect(rCp.blaetter[0].zeilen[1][1]).toBe("100 €");
+    expect(rCp.hinweise.some((h) => h.code === "ZEICHENSATZ_ERSATZ")).toBe(true);
+
+    // ISO-8859-1 / Latin-1 (nur Bytes >= 0xA0, kein 0x80..0x9F)
+    const latin1 = Buffer.from([...Buffer.from("Name;Tag\nSch", "latin1"), 0xe4, ...Buffer.from("fer;F\n", "latin1")]);
+    const rL1 = parseAltplanKern({ buffer: latin1, name: "latin.csv" });
+    expect(rL1.ok).toBe(true);
+    expect(rL1.kodierung).toBe("iso-8859-1");
+    expect(rL1.blaetter[0].zeilen[1][0]).toBe("Schäfer");
+  });
+
+  it("erkennt , ; Tab und | ohne Semikolon-Zwang und ohne feste Kopfzeilen + Copy-Paste neutralisiert Abwesenheiten", () => {
+    const faelle = [
+      ["komma", "Person,Tag1,Tag2\n00123,F,Frei\n", ",", "csv"],
+      ["semi", "Person;Tag1;Tag2\n00123;F;Frei\n", ";", "csv"],
+      ["tab", "Person\tTag1\tTag2\n00123\tF\tFrei\n", "\t", "tsv"],
+      ["pipe", "Person|Tag1|Tag2\n00123|F|Frei\n", "|", "csv"],
+    ];
+    for (const [label, text, trenner, fmt] of faelle) {
+      const rFile = parseAltplanKern({ buffer: Buffer.from(text, "utf8"), name: `ohne-zwang.${label}.txt` });
+      expect(rFile.ok, label).toBe(true);
+      expect(rFile.trenner, label).toBe(trenner);
+      expect(rFile.format, label).toBe(fmt);
+      expect(rFile.blaetter[0].zeilen[1][0], label).toBe("00123");
+
+      const rPaste = parseAltplanText({ text });
+      expect(rPaste.ok, `paste-${label}`).toBe(true);
+      expect(rPaste.format, `paste-${label}`).toBe("copy_paste");
+      expect(rPaste.trenner, `paste-${label}`).toBe(trenner);
+    }
+
+    // Copy-Paste mit Abwesenheit & Mehrfachzeile (Legitime Mehrfachschicht derselben Person)
+    const paste = parseAltplanText({
+      text: "Mitarbeiter|Datum|Schicht\nAnna|01.12.2026|F\nAnna|01.12.2026|B\nBen|01.12.2026|Schwanger / Mutterschutz\n",
+    });
+    expect(paste.ok).toBe(true);
+    expect(paste.eintraege.filter((e) => e.quelle.zeile === 2 || e.quelle.zeile === 3)).toHaveLength(6);
+    const benAbw = paste.eintraege.find((e) => e.quelle.zeile === 4 && e.quelle.spalte === 3);
+    expect(benAbw.zustand).toBe("abwesenheit");
+    expect(benAbw.anzeigeText).toBe("Abwesenheit (Art nicht übernommen)");
+    expect(benAbw.quelle.originalText).toBeUndefined();
+    expect(JSON.stringify(paste)).not.toMatch(/Schwanger|Mutterschutz/i);
+    expect(paste.vollstaendigkeit.komplett).toBe(true);
   });
 });

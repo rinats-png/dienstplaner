@@ -1,0 +1,539 @@
+/* ==========================================================================
+   ALT-01 — Gemeinsames Datenmodell für den Altplanimport (§ 2)
+
+   Reines, abhängigkeitsfreies Vertragsmodul ohne Netz-, Datei- oder
+   Speicherzugriff. Dient Excel/ODS/CSV/Copy-Paste, künftigen PDF-/Bild-
+   Pfaden sowie der manuellen Korrektur als einheitliche Datenbasis.
+
+   Datenschutz-Invariante (Art. 9 DSGVO):
+   - Bei `zustand === "abwesenheit"` wird ausschließlich der neutrale Text
+     `"Abwesenheit (Art nicht übernommen)"` gespeichert. Originaltext, Grund,
+     Diagnose oder Abwesenheitsart werden niemals übernommen.
+   - Mehrfachschichten je `(personId, datum)` bleiben stets als Array erhalten
+     und werden niemals als Dubletten verworfen.
+   ========================================================================== */
+
+export const ALTPLAN_MODELL_VERSION = 1;
+
+export const ZELL_ZUSTAENDE = Object.freeze([
+  "dienst",
+  "leer",
+  "dienstfrei",
+  "abwesenheit",
+  "nicht_sichtbar",
+  "nicht_lesbar",
+]);
+
+export const QUELLE_STATUS = Object.freeze([
+  "eindeutig",
+  "unsicher",
+  "unklar",
+  "ausgelassen",
+  "fehler",
+]);
+
+export const BLATT_KLASSEN = Object.freeze([
+  "aktiv",
+  "ausgeblendet",
+  "historisch",
+  "duplikat",
+  "alternative_version",
+  "leer",
+]);
+
+export const ZEILEN_ROLLEN = Object.freeze([
+  "kopfzeile",
+  "wiederholte_kopfzeile",
+  "daten",
+  "summenzeile",
+  "fussnote",
+  "kontrollzeile",
+  "leer",
+  "legende",
+]);
+
+export const ALTPLAN_FORMATE = Object.freeze([
+  "xlsx",
+  "xlsm",
+  "xlsb",
+  "xls",
+  "ods",
+  "csv",
+  "tsv",
+  "txt",
+  "copy_paste",
+  "pdf",
+  "bild",
+  "unbekannt",
+]);
+
+export const ABWESENHEIT_TEXT = "Abwesenheit (Art nicht übernommen)";
+
+const ZUSTAND_MENGE = new Set(ZELL_ZUSTAENDE);
+const STATUS_MENGE = new Set(QUELLE_STATUS);
+const BLATT_KLASSE_MENGE = new Set(BLATT_KLASSEN);
+const FORMAT_MENGE = new Set(ALTPLAN_FORMATE);
+const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+// eslint-disable-next-line no-control-regex
+const STEUERZEICHEN_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+
+const istObjekt = (x) => Boolean(x) && typeof x === "object" && !Array.isArray(x);
+
+function hatVerbotenenSchluessel(wert, gesehen = new WeakSet()) {
+  if (!wert || typeof wert !== "object") return false;
+  if (gesehen.has(wert)) return false;
+  gesehen.add(wert);
+  if (Array.isArray(wert)) return wert.some((el) => hatVerbotenenSchluessel(el, gesehen));
+  for (const k of Object.keys(wert)) {
+    if (VERBOTENE_SCHLUESSEL.has(k)) return true;
+    if (hatVerbotenenSchluessel(wert[k], gesehen)) return true;
+  }
+  return false;
+}
+
+function sauberText(wert, maxLen = 500) {
+  if (typeof wert !== "string") return "";
+  return wert.replace(STEUERZEICHEN_RE, "").trim().slice(0, maxLen);
+}
+
+function posGanzzahlOderUndef(wert) {
+  if (wert === undefined || wert === null) return undefined;
+  if (typeof wert !== "number" || !Number.isSafeInteger(wert) || wert < 1) {
+    throw new RangeError("Positionsangabe muss eine positive ganze Zahl sein.");
+  }
+  return wert;
+}
+
+function bboxPruefen(bbox) {
+  if (bbox === undefined || bbox === null) return undefined;
+  if (!Array.isArray(bbox) || bbox.length !== 4) {
+    throw new TypeError("bbox muss ein Array [x, y, w, h] sein.");
+  }
+  const [x, y, w, h] = bbox;
+  if (![x, y, w, h].every((v) => typeof v === "number" && Number.isFinite(v))) {
+    throw new TypeError("bbox darf nur endliche Zahlen enthalten.");
+  }
+  if (w < 0 || h < 0) {
+    throw new RangeError("bbox-Breite und -Höhe dürfen nicht negativ sein.");
+  }
+  return Object.freeze([x, y, w, h]);
+}
+
+/* ------------------ Konservative Zustands-Klassifikatoren ------------------
+   Ausschließlich rein deterministische Marker ohne Diagnose-Speicherung.
+   Spezielle/besondere Kategorien (z. B. AU, Krank, Schwanger, Mutterschutz,
+   Reha, Kur, Urlaub, Elternzeit) werden sofort als `abwesenheit` mit dem
+   neutralen Fixtext `ABWESENHEIT_TEXT` klassifiziert; der Originaltext wird
+   verworfen.                                                                 */
+const DIENSTFREI_RE = /^(?:frei|dienstfrei|df|ruhet(?:ag)?|rt|fza|glz|ausgleich|off|wo|we|feiertag|ft)$/i;
+const ABWESENHEIT_EXAKT_RE = /^(?:k|kr|au|krk|krank|krankheit|u|ur|url|urlaub|su|sonderurlaub|bu|bildungsurlaub|ez|elz|elternzeit|ms|mushu|mutterschutz|reha|kur|fb|fortbildung|schulung|pflegezeit|bv|beschaeftigungsverbot|beschäftigungsverbot|abw|abwesend|entschuldigt|unentschuldigt|streik|kindkrank|kk)$/i;
+const ABWESENHEIT_WORT_RE = /\b(?:krank(?:heit|meldung|geschrieben)?|arbeitsunf(?:ä|ae)hig|schwanger(?:schaft)?|mutterschutz|elternzeit|besch(?:ä|ae)ftigungsverbot|reha|kuraufenthalt|urlaub|sonderurlaub|bildungsurlaub|abwesend|abwesenheit|schwerbehind|pflegezeit|attest|diagnose|au-bescheinigung|kind\s*krank)\b/i;
+
+/**
+ * Prüft konservativ, ob ein Zelltext auf eine Abwesenheit hindeutet.
+ * Liefert ausschließlich Boolean — niemals Art oder Grund.
+ * @param {unknown} text
+ * @returns {boolean}
+ */
+export function istAbwesenheitsHinweis(text) {
+  const s = sauberText(typeof text === "string" ? text : "", 240);
+  if (!s) return false;
+  return ABWESENHEIT_EXAKT_RE.test(s) || ABWESENHEIT_WORT_RE.test(s);
+}
+
+/**
+ * Prüft konservativ, ob ein Zelltext auf einen dienstfreien Tag hindeutet.
+ * @param {unknown} text
+ * @returns {boolean}
+ */
+export function istDienstfreiHinweis(text) {
+  const s = sauberText(typeof text === "string" ? text : "", 80);
+  if (!s) return false;
+  return DIENSTFREI_RE.test(s);
+}
+
+/**
+ * Gibt für Abwesenheitszellen stets den neutralen Datenschutz-Fixtext zurück.
+ * @returns {string}
+ */
+export function neutralisiereAbwesenheitText() {
+  return ABWESENHEIT_TEXT;
+}
+
+/* -------------------------- Vertrags-Konstruktoren ------------------------- */
+
+/**
+ * Validiert und normalisiert einen Quellenverweis (`quelle`).
+ * Bei `optionen.abwesenheit === true` wird `originalText` strikt verworfen.
+ */
+export function erstelleQuelle(roh, optionen = {}) {
+  if (!istObjekt(roh) || hatVerbotenenSchluessel(roh)) {
+    throw new TypeError("quelle muss ein gültiges Objekt ohne Prototyp-Schlüssel sein.");
+  }
+  const formatRoh = sauberText(roh.format, 32).toLowerCase();
+  const format = FORMAT_MENGE.has(formatRoh) ? formatRoh : "unbekannt";
+  const statusRoh = sauberText(roh.status, 24).toLowerCase();
+  if (!STATUS_MENGE.has(statusRoh)) {
+    throw new TypeError(`Ungültiger Quellenstatus: ${statusRoh || "(leer)"}.`);
+  }
+  const erkannteRolle = sauberText(roh.erkannteRolle, 64) || "unbekannt";
+  const zuordnungsgrund = sauberText(roh.zuordnungsgrund, 160) || (optionen.abwesenheit ? "abwesenheit_neutralisiert" : "unbekannt");
+
+  const blatt = sauberText(roh.blatt, 128) || undefined;
+  const seite = posGanzzahlOderUndef(roh.seite);
+  const zeile = posGanzzahlOderUndef(roh.zeile);
+  const spalte = posGanzzahlOderUndef(roh.spalte);
+  const zelle = sauberText(roh.zelle, 24) || undefined;
+  const bbox = bboxPruefen(roh.bbox);
+  const originalText = optionen.abwesenheit
+    ? undefined
+    : (roh.originalText !== undefined && roh.originalText !== null ? sauberText(String(roh.originalText), 500) : undefined);
+
+  const aus = {
+    format,
+    ...(blatt !== undefined ? { blatt } : {}),
+    ...(seite !== undefined ? { seite } : {}),
+    ...(zeile !== undefined ? { zeile } : {}),
+    ...(spalte !== undefined ? { spalte } : {}),
+    ...(zelle !== undefined ? { zelle } : {}),
+    ...(bbox !== undefined ? { bbox } : {}),
+    erkannteRolle,
+    zuordnungsgrund,
+    status: statusRoh,
+    ...(originalText !== undefined ? { originalText } : {}),
+  };
+  return Object.freeze(aus);
+}
+
+/**
+ * Validiert und normalisiert einen einzelnen Altplan-Zelleintrag.
+ * `abwesenheit` erzwingt strikt `ABWESENHEIT_TEXT` ohne Originaltext/Grund.
+ */
+export function erstelleZellEintrag(roh) {
+  if (!istObjekt(roh) || hatVerbotenenSchluessel(roh)) {
+    throw new TypeError("Eintrag muss ein gültiges Objekt ohne Prototyp-Schlüssel sein.");
+  }
+  const zustand = sauberText(roh.zustand, 32).toLowerCase();
+  if (!ZUSTAND_MENGE.has(zustand)) {
+    throw new TypeError(`Ungültiger Zellzustand: ${zustand || "(leer)"}.`);
+  }
+  const istAbwesenheit = zustand === "abwesenheit";
+  const quelle = erstelleQuelle(roh.quelle, { abwesenheit: istAbwesenheit });
+
+  const personId = sauberText(roh.personId, 120) || undefined;
+  const datum = sauberText(roh.datum, 32) || undefined;
+  const beginn = istAbwesenheit ? undefined : (sauberText(roh.beginn, 16) || undefined);
+  const ende = istAbwesenheit ? undefined : (sauberText(roh.ende, 16) || undefined);
+  const kuerzel = istAbwesenheit ? undefined : (sauberText(roh.kuerzel, 64) || undefined);
+
+  let dauerMinuten;
+  if (!istAbwesenheit && roh.dauerMinuten !== undefined && roh.dauerMinuten !== null) {
+    if (typeof roh.dauerMinuten !== "number" || !Number.isSafeInteger(roh.dauerMinuten) || roh.dauerMinuten < 0) {
+      throw new RangeError("dauerMinuten muss eine nicht-negative ganze Zahl sein.");
+    }
+    dauerMinuten = roh.dauerMinuten;
+  }
+
+  const anzeigeText = istAbwesenheit
+    ? ABWESENHEIT_TEXT
+    : (roh.anzeigeText !== undefined && roh.anzeigeText !== null ? sauberText(String(roh.anzeigeText), 500) : undefined);
+
+  const unsicherheitsgruende = Array.isArray(roh.unsicherheitsgruende)
+    ? Object.freeze(
+      roh.unsicherheitsgruende
+        .filter((g) => typeof g === "string" && g.trim())
+        .map((g) => sauberText(g, 80))
+        .slice(0, 16),
+    )
+    : Object.freeze([]);
+
+  const formelVorhanden = roh.formelVorhanden === true;
+  const zahlenformat = !istAbwesenheit && roh.zahlenformat ? sauberText(String(roh.zahlenformat), 120) : undefined;
+  const stilHinweis = !istAbwesenheit && istObjekt(roh.stilHinweis) && !hatVerbotenenSchluessel(roh.stilHinweis)
+    ? Object.freeze({
+      ...(typeof roh.stilHinweis.rgb === "string" ? { rgb: sauberText(roh.stilHinweis.rgb, 16) } : {}),
+      ...(typeof roh.stilHinweis.theme === "number" && Number.isInteger(roh.stilHinweis.theme) ? { theme: roh.stilHinweis.theme } : {}),
+      ...(typeof roh.stilHinweis.tint === "number" && Number.isFinite(roh.stilHinweis.tint) ? { tint: roh.stilHinweis.tint } : {}),
+      ...(typeof roh.stilHinweis.patternType === "string" ? { patternType: sauberText(roh.stilHinweis.patternType, 32) } : {}),
+    })
+    : undefined;
+
+  return Object.freeze({
+    ...(personId !== undefined ? { personId } : {}),
+    ...(datum !== undefined ? { datum } : {}),
+    zustand,
+    ...(beginn !== undefined ? { beginn } : {}),
+    ...(ende !== undefined ? { ende } : {}),
+    ...(dauerMinuten !== undefined ? { dauerMinuten } : {}),
+    ...(kuerzel !== undefined ? { kuerzel } : {}),
+    ...(anzeigeText !== undefined ? { anzeigeText } : {}),
+    ...(formelVorhanden ? { formelVorhanden: true } : {}),
+    ...(zahlenformat !== undefined ? { zahlenformat } : {}),
+    ...(stilHinweis && Object.keys(stilHinweis).length > 0 ? { stilHinweis } : {}),
+    ...(unsicherheitsgruende.length > 0 ? { unsicherheitsgruende } : {}),
+    quelle,
+  });
+}
+
+/**
+ * Validiert und normalisiert den Vollständigkeitsblock (fail-closed bei Widerspruch).
+ */
+export function erstelleVollstaendigkeit(roh = {}) {
+  if (!istObjekt(roh) || hatVerbotenenSchluessel(roh)) {
+    throw new TypeError("vollstaendigkeit muss ein gültiges Objekt sein.");
+  }
+  const verarbeitet = roh.verarbeitet ?? 0;
+  const gesamt = roh.gesamt ?? verarbeitet;
+  if (!Number.isSafeInteger(verarbeitet) || verarbeitet < 0) {
+    throw new RangeError("verarbeitet muss eine nicht-negative ganze Zahl sein.");
+  }
+  if (!Number.isSafeInteger(gesamt) || gesamt < 0 || verarbeitet > gesamt) {
+    throw new RangeError("gesamt muss eine ganze Zahl >= verarbeitet sein.");
+  }
+  const abgeschnitten = roh.abgeschnitten === true;
+  const kiZeitfensterAbgeschnitten = roh.kiZeitfensterAbgeschnitten === true;
+  const rechnerischKomplett = verarbeitet === gesamt && !abgeschnitten && !kiZeitfensterAbgeschnitten;
+  const komplett = roh.komplett === undefined ? rechnerischKomplett : Boolean(roh.komplett) && rechnerischKomplett;
+  return Object.freeze({
+    verarbeitet,
+    gesamt,
+    komplett,
+    abgeschnitten,
+    kiZeitfensterAbgeschnitten,
+  });
+}
+
+/**
+ * Kennzeichnet einen ausgelassenen Bereich mit explizitem Grund (ohne stillen Verlust).
+ */
+export function markiereAusgelassenenBereich(roh) {
+  if (!istObjekt(roh) || hatVerbotenenSchluessel(roh)) {
+    throw new TypeError("Ausgelassener Bereich muss ein gültiges Objekt sein.");
+  }
+  const grund = sauberText(roh.grund, 80);
+  if (!grund) throw new TypeError("grund ist für ausgelassene Bereiche Pflicht.");
+  const quelle = erstelleQuelle(roh.quelle || {
+    format: "unbekannt",
+    erkannteRolle: "ausgelassen",
+    zuordnungsgrund: grund,
+    status: "ausgelassen",
+  }, { abwesenheit: roh.abwesenheit === true });
+
+  const aus = {
+    grund,
+    ...(roh.beschreibung ? { beschreibung: sauberText(String(roh.beschreibung), 300) } : {}),
+    ...(Number.isSafeInteger(roh.zeilenAnzahl) && roh.zeilenAnzahl >= 0 ? { zeilenAnzahl: roh.zeilenAnzahl } : {}),
+    ...(Number.isSafeInteger(roh.spaltenAnzahl) && roh.spaltenAnzahl >= 0 ? { spaltenAnzahl: roh.spaltenAnzahl } : {}),
+    ...(Number.isSafeInteger(roh.zellenAnzahl) && roh.zellenAnzahl >= 0 ? { zellenAnzahl: roh.zellenAnzahl } : {}),
+    quelle,
+  };
+  return Object.freeze(aus);
+}
+
+/**
+ * Validiert eine Liste von Einträgen und trennt gültige Einträge sauber von Fehlern.
+ */
+export function normalisiereAltplanEintraege(rohListe) {
+  if (!Array.isArray(rohListe)) {
+    return {
+      eintraege: Object.freeze([]),
+      fehler: Object.freeze([{ index: -1, meldung: "Einträge müssen ein Array sein." }]),
+      abgewiesen: 1,
+    };
+  }
+  const eintraege = [];
+  const fehler = [];
+  for (let i = 0; i < rohListe.length; i++) {
+    try {
+      eintraege.push(erstelleZellEintrag(rohListe[i]));
+    } catch (e) {
+      fehler.push({ index: i, meldung: String(e && e.message ? e.message : "Ungültiger Eintrag.") });
+    }
+  }
+  return {
+    eintraege: Object.freeze(eintraege),
+    fehler: Object.freeze(fehler),
+    abgewiesen: fehler.length,
+  };
+}
+
+/**
+ * Gruppiert Einträge nach `(personId, datum)` als Map.
+ * Legitime Mehrfachschichten (z. B. Früh + Bereitschaft oder geteilte Dienste)
+ * bleiben stets als Array erhalten.
+ */
+export function gruppiereNachPersonDatum(eintraege) {
+  const gruppen = new Map();
+  if (!Array.isArray(eintraege)) return gruppen;
+  for (const e of eintraege) {
+    if (!e || typeof e !== "object") continue;
+    if (!e.personId || !e.datum) continue;
+    const schluessel = `${e.personId}\0${e.datum}`;
+    let liste = gruppen.get(schluessel);
+    if (!liste) {
+      liste = [];
+      gruppen.set(schluessel, liste);
+    }
+    liste.push(e);
+  }
+  return gruppen;
+}
+
+function eintragQuellSignatur(e) {
+  const q = e.quelle || {};
+  return JSON.stringify([
+    q.format || "",
+    q.blatt || "",
+    q.seite || 0,
+    q.zeile || 0,
+    q.spalte || 0,
+    q.zelle || "",
+    e.personId || "",
+    e.datum || "",
+    e.zustand || "",
+    e.kuerzel || "",
+    e.beginn || "",
+    e.ende || "",
+    e.zustand === "abwesenheit" ? ABWESENHEIT_TEXT : (e.anzeigeText || ""),
+  ]);
+}
+
+/**
+ * Führt mehrere Teilergebnisse verlustfrei zusammen:
+ * - Summiert `verarbeitet` und `gesamt`, OR-verknüpft Abbruchflags.
+ * - Dedupliziert ausschließlich exakt identische Quell-Einträge (gleiches Blatt/
+ *   Seite/Zeile/Spalte/Zelle + identischer Inhalt).
+ * - Legitime Mehrfachschichten je `(personId, datum)` aus verschiedenen Zellen
+ *   oder Zeilen bleiben vollständig erhalten.
+ */
+export function fuehreTeilergebnisseZusammen(ergebnisse) {
+  if (!Array.isArray(ergebnisse)) {
+    throw new TypeError("ergebnisse muss ein Array sein.");
+  }
+  const gesehenEintraege = new Set();
+  const eintraege = [];
+  const ausgelasseneBereiche = [];
+  const gesehenAusgelassen = new Set();
+  const hinweise = [];
+  const gesehenHinweise = new Set();
+  const blaetter = [];
+  let verarbeitet = 0;
+  let gesamt = 0;
+  let abgeschnitten = false;
+  let kiZeitfensterAbgeschnitten = false;
+  let ok = ergebnisse.length > 0;
+
+  for (const teil of ergebnisse) {
+    if (!istObjekt(teil)) {
+      ok = false;
+      continue;
+    }
+    if (teil.ok === false) ok = false;
+    if (Array.isArray(teil.blaetter)) {
+      for (const b of teil.blaetter) blaetter.push(b);
+    }
+    if (Array.isArray(teil.eintraege)) {
+      for (const roh of teil.eintraege) {
+        const e = erstelleZellEintrag(roh);
+        const sig = eintragQuellSignatur(e);
+        if (gesehenEintraege.has(sig)) continue;
+        gesehenEintraege.add(sig);
+        eintraege.push(e);
+      }
+    }
+    if (Array.isArray(teil.ausgelasseneBereiche)) {
+      for (const roh of teil.ausgelasseneBereiche) {
+        const a = markiereAusgelassenenBereich(roh);
+        const sig = JSON.stringify([a.grund, a.quelle.format, a.quelle.blatt || "", a.quelle.seite || 0, a.quelle.zeile || 0, a.quelle.spalte || 0, a.quelle.zelle || ""]);
+        if (gesehenAusgelassen.has(sig)) continue;
+        gesehenAusgelassen.add(sig);
+        ausgelasseneBereiche.push(a);
+      }
+    }
+    if (Array.isArray(teil.hinweise)) {
+      for (const h of teil.hinweise) {
+        const sig = JSON.stringify(h);
+        if (gesehenHinweise.has(sig)) continue;
+        gesehenHinweise.add(sig);
+        hinweise.push(h);
+      }
+    }
+    if (istObjekt(teil.vollstaendigkeit)) {
+      const v = erstelleVollstaendigkeit(teil.vollstaendigkeit);
+      verarbeitet += v.verarbeitet;
+      gesamt += v.gesamt;
+      abgeschnitten = abgeschnitten || v.abgeschnitten;
+      kiZeitfensterAbgeschnitten = kiZeitfensterAbgeschnitten || v.kiZeitfensterAbgeschnitten;
+    } else if (Array.isArray(teil.eintraege)) {
+      verarbeitet += teil.eintraege.length;
+      gesamt += teil.eintraege.length;
+    }
+  }
+
+  return Object.freeze({
+    modellVersion: ALTPLAN_MODELL_VERSION,
+    ok,
+    blaetter: Object.freeze(blaetter),
+    eintraege: Object.freeze(eintraege),
+    ausgelasseneBereiche: Object.freeze(ausgelasseneBereiche),
+    hinweise: Object.freeze(hinweise),
+    vollstaendigkeit: erstelleVollstaendigkeit({
+      verarbeitet,
+      gesamt,
+      abgeschnitten,
+      kiZeitfensterAbgeschnitten,
+    }),
+  });
+}
+
+/**
+ * Erstellt ein validiertes Altplan-Gesamtergebnis gemäß gemeinsamem Vertrag.
+ */
+export function erstelleAltplanErgebnis(roh) {
+  if (!istObjekt(roh) || hatVerbotenenSchluessel(roh)) {
+    throw new TypeError("Altplan-Ergebnis muss ein gültiges Objekt ohne Prototyp-Schlüssel sein.");
+  }
+  const formatRoh = sauberText(roh.format, 32).toLowerCase();
+  const format = FORMAT_MENGE.has(formatRoh) ? formatRoh : "unbekannt";
+  const blaetter = Array.isArray(roh.blaetter)
+    ? roh.blaetter.map((b) => {
+      if (!istObjekt(b)) throw new TypeError("Blatt muss ein Objekt sein.");
+      const klasse = BLATT_KLASSE_MENGE.has(b.klassifikation) ? b.klassifikation : "aktiv";
+      return { ...b, klassifikation: klasse };
+    })
+    : [];
+  const norm = normalisiereAltplanEintraege(Array.isArray(roh.eintraege) ? roh.eintraege : []);
+  if (norm.abgewiesen > 0) {
+    throw new TypeError(`Ungültige Altplan-Einträge: ${norm.fehler[0].meldung}`);
+  }
+  const ausgelasseneBereiche = Array.isArray(roh.ausgelasseneBereiche)
+    ? roh.ausgelasseneBereiche.map((a) => markiereAusgelassenenBereich(a))
+    : [];
+  const hinweise = Array.isArray(roh.hinweise) ? roh.hinweise : [];
+  const vollstaendigkeit = erstelleVollstaendigkeit(roh.vollstaendigkeit || {
+    verarbeitet: norm.eintraege.length,
+    gesamt: norm.eintraege.length,
+    abgeschnitten: false,
+    kiZeitfensterAbgeschnitten: false,
+  });
+
+  const aktiveBlaetter = blaetter.filter((b) => b.klassifikation === "aktiv").map((b) => b.name);
+  const primaeresBlatt = aktiveBlaetter.length > 0 ? aktiveBlaetter[0] : (blaetter[0]?.name ?? null);
+
+  return {
+    modellVersion: ALTPLAN_MODELL_VERSION,
+    ok: roh.ok !== false,
+    format,
+    ...(roh.datumssystem ? { datumssystem: roh.datumssystem } : {}),
+    ...(roh.datumssystemQuelle ? { datumssystemQuelle: roh.datumssystemQuelle } : {}),
+    ...(roh.kodierung ? { kodierung: roh.kodierung } : {}),
+    ...(roh.trenner ? { trenner: roh.trenner } : {}),
+    blaetter,
+    aktiveBlaetter,
+    primaeresBlatt,
+    eintraege: [...norm.eintraege],
+    ausgelasseneBereiche,
+    hinweise,
+    vollstaendigkeit,
+  };
+}

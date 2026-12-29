@@ -1543,3 +1543,247 @@ describe("Review 561dd32 (imp-2-fix6): Verzeichnisbaum, Sektorketten, Workbook-A
     }
   });
 });
+
+/* ==========================================================================
+   ALT-01 — Gemeinsames Altplan-Datenmodell, Multi-Blatt, Farben, Verbundzellen,
+   1900/1904, Formeln, ODS-Vorprüfung, makrofreies XLSM & XLSB-Sicherheitsgate
+   ========================================================================== */
+describe("ALT-01: Gemeinsames Datenmodell & Altplan-Parser (Excel/XLSM/XLSB/ODS)", () => {
+  it("altplan-modell: ZELL_ZUSTAENDE, Abwesenheits-Neutralisierung (Art. 9), Mehrfachschichten, Merge & Vollständigkeit", async () => {
+    const m = await import("../server/lib/import/altplan-modell.mjs");
+    expect(m.ZELL_ZUSTAENDE).toEqual(["dienst", "leer", "dienstfrei", "abwesenheit", "nicht_sichtbar", "nicht_lesbar"]);
+    expect(m.ABWESENHEIT_TEXT).toBe("Abwesenheit (Art nicht übernommen)");
+
+    // Abwesenheit verwirft Originaltext/Grund strikt
+    const abw = m.erstelleZellEintrag({
+      personId: "p1",
+      datum: "2026-12-01",
+      zustand: "abwesenheit",
+      kuerzel: "AU",
+      anzeigeText: "Krank (Grippe, Diagnose X)",
+      quelle: {
+        format: "xlsx",
+        blatt: "Plan",
+        zeile: 2,
+        spalte: 3,
+        zelle: "C2",
+        erkannteRolle: "daten",
+        zuordnungsgrund: "abwesenheit",
+        status: "eindeutig",
+        originalText: "Krank (Grippe, Diagnose X)",
+      },
+    });
+    expect(abw.anzeigeText).toBe("Abwesenheit (Art nicht übernommen)");
+    expect(abw.kuerzel).toBeUndefined();
+    expect(abw.quelle.originalText).toBeUndefined();
+    expect(JSON.stringify(abw)).not.toMatch(/Grippe|Diagnose|AU/i);
+
+    // Legitime Mehrfachschichten je (personId, datum) bleiben als Array erhalten
+    const s1 = m.erstelleZellEintrag({
+      personId: "p1", datum: "2026-12-02", zustand: "dienst", kuerzel: "F", beginn: "06:00", ende: "14:00",
+      quelle: { format: "xlsx", blatt: "Plan", zeile: 2, spalte: 4, zelle: "D2", erkannteRolle: "daten", zuordnungsgrund: "tabellenzelle", status: "eindeutig", originalText: "F" },
+    });
+    const s2 = m.erstelleZellEintrag({
+      personId: "p1", datum: "2026-12-02", zustand: "dienst", kuerzel: "B", beginn: "18:00", ende: "22:00",
+      quelle: { format: "xlsx", blatt: "Plan", zeile: 3, spalte: 4, zelle: "D3", erkannteRolle: "daten", zuordnungsgrund: "tabellenzelle", status: "eindeutig", originalText: "B" },
+    });
+    const gruppen = m.gruppiereNachPersonDatum([s1, s2]);
+    expect(gruppen.get("p1\u00002026-12-02")).toHaveLength(2);
+
+    // Zusammenführen dedupliziert nur exakte Quell-Duplikate, nicht Mehrfachschichten
+    const merged = m.fuehreTeilergebnisseZusammen([
+      { ok: true, eintraege: [s1], ausgelasseneBereiche: [], hinweise: [], vollstaendigkeit: { verarbeitet: 1, gesamt: 2, abgeschnitten: true, kiZeitfensterAbgeschnitten: false } },
+      { ok: true, eintraege: [s1, s2], ausgelasseneBereiche: [{ grund: "summenzeile", quelle: { format: "xlsx", blatt: "Plan", zeile: 9, erkannteRolle: "summenzeile", zuordnungsgrund: "summenzeile", status: "ausgelassen" } }], hinweise: [], vollstaendigkeit: { verarbeitet: 1, gesamt: 1, abgeschnitten: false, kiZeitfensterAbgeschnitten: false } },
+    ]);
+    expect(merged.eintraege).toHaveLength(2);
+    expect(merged.vollstaendigkeit).toEqual({ verarbeitet: 2, gesamt: 3, komplett: false, abgeschnitten: true, kiZeitfensterAbgeschnitten: false });
+    expect(merged.ausgelasseneBereiche).toHaveLength(1);
+    expect(() => m.erstelleQuelle({ format: "xlsx", status: "erlaubt", erkannteRolle: "daten", zuordnungsgrund: "x" })).toThrow();
+    expect(() => m.erstelleQuelle({ format: "xlsx", status: "eindeutig", erkannteRolle: "daten", zuordnungsgrund: "x", bbox: [0, 0, -5, 10] })).toThrow();
+    const mitProto = Object.defineProperty(
+      { zustand: "dienst", quelle: { format: "xlsx", status: "eindeutig", erkannteRolle: "daten", zuordnungsgrund: "x" } },
+      "__proto__",
+      { value: {}, enumerable: true },
+    );
+    expect(() => m.erstelleZellEintrag(mitProto)).toThrow();
+    expect(m.erstelleVollstaendigkeit({ verarbeitet: 2, gesamt: 5, komplett: true }).komplett).toBe(false);
+  });
+
+  it("ALT-08 #1 & XLSX-Vollextraktion: verstecktes Erstblatt (Archiv_2025) blockiert aktives Blatt nicht; Duplikate/Alternativen/Verbundzellen/Formeln/Zeilenrollen/Führende Nullen", async () => {
+    const XLSX = await import("../vendor/sheetjs/xlsx.mjs");
+    const wb = XLSX.utils.book_new();
+    const archiv = XLSX.utils.aoa_to_sheet([["Name", "01.12"], ["Alt", "F"]]);
+    const aktiv = XLSX.utils.aoa_to_sheet([
+      ["Dienstplan Dezember 2026"],
+      ["PNr", "Name", "01.12", "02.12", "03.12"],
+      [{ t: "n", v: 7, z: "00000" }, "Anna", "F", "Krank (Grippe)", "Frei"],
+      [{ t: "n", v: 8, z: "00000" }, "Ben", { t: "n", v: 8, f: "SUM(1,7)" }, "S", ""],
+      ["PNr", "Name", "01.12", "02.12", "03.12"],
+      ["Summe", "Gesamt", 2, 2, 1],
+      ["Kontrolle", "Diff", 0, 0, 0],
+      ["Legende", "F = Früh", "S = Spät"],
+      ["* Hinweis: Vorläufig"],
+    ]);
+    aktiv["!merges"] = [{ s: { r: 2, c: 2 }, e: { r: 2, c: 3 } }]; // C3:D3 verbunden (nur ein Eintrag!)
+    XLSX.utils.book_append_sheet(wb, archiv, "Archiv_2025");
+    XLSX.utils.book_append_sheet(wb, aktiv, "Dez_2026");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["PNr", "Name"], ["00007", "Anna"]]), "Entwurf_v2");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Name", "01.12"], ["Alt", "F"]]), "Kopie_Archiv");
+    wb.Workbook = { WBProps: { date1904: true }, Sheets: [{ Hidden: 1 }, { Hidden: 0 }, { Hidden: 0 }, { Hidden: 0 }] };
+    const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+
+    const r = kern.parseAltplanKern({ buffer: buf, name: "plan.xlsx" });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect(r.datumssystem).toBe("1900");
+    expect(r.datumssystemQuelle).toBe("1904");
+    expect(r.blaetter.map((b) => [b.name, b.klassifikation])).toEqual([
+      ["Archiv_2025", "ausgeblendet"],
+      ["Dez_2026", "aktiv"],
+      ["Entwurf_v2", "alternative_version"],
+      ["Kopie_Archiv", "duplikat"],
+    ]);
+    // Aktives Blatt wird direkt als primaeresBlatt geliefert, obwohl Archiv_2025 Blatt 1 ist!
+    expect(r.primaeresBlatt).toBe("Dez_2026");
+    expect(r.aktiveBlaetter).toEqual(["Dez_2026"]);
+    // Führende Nullen erhalten
+    const dez = r.blaetter.find((b) => b.name === "Dez_2026");
+    expect(dez.zeilen[2][0]).toBe("00007");
+    expect(dez.zeilen[3][0]).toBe("00008");
+    // Zeilenrollen sauber getrennt
+    expect(dez.zeilenRollen).toEqual([
+      "kopfzeile", "kopfzeile", "daten", "daten", "wiederholte_kopfzeile", "summenzeile", "kontrollzeile", "legende", "fussnote",
+    ]);
+    // Verbundzelle D3 nicht doppelt gezählt
+    expect(r.ausgelasseneBereiche.some((a) => a.grund === "verbundene_abgedeckte_zelle" && a.quelle.zelle === "D3")).toBe(true);
+    // Formel erkannt, Formeltext NIEMALS ausgegeben
+    const fml = r.eintraege.find((e) => e.quelle.blatt === "Dez_2026" && e.quelle.zelle === "C4");
+    expect(fml.formelVorhanden).toBe(true);
+    expect(fml.quelle.status).toBe("unsicher");
+    expect(fml.unsicherheitsgruende).toContain("formel_nicht_neu_berechnet");
+    expect(JSON.stringify(r)).not.toContain("SUM(1,7)");
+    // Verstecktes Blatt als nicht_sichtbar markiert
+    expect(r.eintraege.some((e) => e.quelle.blatt === "Archiv_2025" && e.zustand === "nicht_sichtbar")).toBe(true);
+    expect(r.vollstaendigkeit.komplett).toBe(true);
+  });
+
+  it("ALT-08 #2: Farb-only-Zellen in XLSX werden als unklar/nicht_lesbar extrahiert (nie still verworfen!)", async () => {
+    const buf = umbau(mappe({ Plan: [["Name", "01.12", "02.12"], ["Anna", "F", ""]] }), (e) => {
+      const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>
+  <fills count="4">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF92D050"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/></patternFill></fill>
+  </fills>
+  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="3">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0" applyFill="1"/>
+    <xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1"/>
+  </cellXfs>
+</styleSheet>`;
+      setze(e, "xl/styles.xml", stylesXml);
+      const ws = textVon(e, "xl/worksheets/sheet1.xml").replace(
+        '<c r="C2" t="str"><v></v></c>',
+        '<c r="C2" s="1"/>',
+      ).replace(
+        "</row></sheetData>",
+        '<c r="D2" s="1"/><c r="E2" s="2"/></row></sheetData>',
+      );
+      setze(e, "xl/worksheets/sheet1.xml", ws);
+    });
+
+    const r = kern.parseAltplanKern({ buffer: buf, name: "farben.xlsx" });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    const farbeD2 = r.eintraege.find((x) => x.quelle.zelle === "D2");
+    expect(farbeD2, "D2 Farb-only-Zelle darf nicht verloren gehen").toBeTruthy();
+    expect(farbeD2.zustand).toBe("nicht_lesbar");
+    expect(farbeD2.quelle.status).toBe("unklar");
+    expect(farbeD2.stilHinweis).toMatchObject({ rgb: "92D050", patternType: "solid" });
+    expect(farbeD2.unsicherheitsgruende).toContain("nur_farbe_ohne_text");
+    // Reines Weiß (#FFFFFF) wird nicht als Scheinfund erzeugt
+    expect(r.eintraege.find((x) => x.quelle.zelle === "E2")).toBeUndefined();
+    expect(hat(r, "NUR_FARBE_ZELLEN")).toBe(true);
+  });
+
+  it("makrofreies XLSM wird gelesen (mit Hinweis), makro-behaftetes XLSM & vbaProject.bin & XLSB werden fail-closed abgewiesen", async () => {
+    const makroFrei = mappe({ Plan: [["Name", "Dienst"], ["Anna", "F"]] });
+    const rOk = kern.parseAltplanKern({ buffer: makroFrei, name: "plan.xlsm" });
+    expect(rOk.ok).toBe(true);
+    expect(rOk.format).toBe("xlsx");
+    expect(hat(rOk, "XLSM_OHNE_MAKROS")).toBe(true);
+
+    const makroCt = umbau(makroFrei, (e) => setze(e, "[Content_Types].xml",
+      textVon(e, "[Content_Types].xml").replace(CT_XLSX, "application/vnd.ms-excel.sheet.macroEnabled.main+xml")));
+    const rMakro = kern.parseAltplanKern({ buffer: makroCt, name: "makro.xlsm" });
+    expect(rMakro).toMatchObject({ ok: false, code: "NICHT_UNTERSTUETZT" });
+    expect(rMakro.nachricht).toMatch(/Makros/i);
+
+    const mitVba = umbau(makroFrei, (e) => setze(e, "xl/vbaProject.bin", B("vba")));
+    expect(kern.parseAltplanKern({ buffer: mitVba, name: "tarn.xlsx" })).toMatchObject({ ok: false, code: "NICHT_UNTERSTUETZT" });
+
+    const xlsb = mappe({ Plan: [["Name", "Dienst"], ["Anna", "F"]] }, "xlsb");
+    const rXlsb = kern.parseAltplanKern({ buffer: xlsb, name: "plan.xlsb" });
+    expect(rXlsb).toMatchObject({ ok: false, code: "NICHT_UNTERSTUETZT" });
+    expect(rXlsb.nachricht).toMatch(/BIFF12|\.xlsb/i);
+    // Personalimport bleibt unverändert streng
+    expect(kern.parseKern({ buffer: mappe({ Plan: [["A"], [1]] }, "ods"), name: "p.ods" })).toMatchObject({ ok: false, code: "NICHT_UNTERSTUETZT" });
+  });
+
+  it("ODS im Altplan-Pfad: sicheres Lesen inkl. 1904-Datumssystem & Abweisung unsicherer ODS (DOCTYPE, Verschlüsselung, Writer-MIME, Repeat-Bombe, Tabellen-Alias)", async () => {
+    const XLSX = await import("../vendor/sheetjs/xlsx.mjs");
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Name", "01.12", "02.12"], ["Anna", "F", "Krank (Diagnose)"]]), "Plan");
+    wb.Workbook = { WBProps: { date1904: true } };
+    const odsBuf = XLSX.write(wb, { type: "buffer", bookType: "ods" });
+
+    const r = kern.parseAltplanKern({ buffer: odsBuf, name: "plan.ods" });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect(r.format).toBe("ods");
+    expect(r.datumssystem).toBe("1900");
+    expect(r.datumssystemQuelle).toBe("1904");
+    expect(r.blaetter[0].zeilen[1][2]).toBe("Abwesenheit (Art nicht übernommen)");
+    expect(JSON.stringify(r)).not.toMatch(/Diagnose/i);
+
+    // Feindliche ODS-Varianten → fail-closed
+    const doctype = umbau(odsBuf, (e) => setze(e, "content.xml", '<!DOCTYPE x [<!ENTITY a "b">]>' + textVon(e, "content.xml")));
+    expect(kern.parseAltplanKern({ buffer: doctype, name: "x.ods" })).toMatchObject({ ok: false, code: "BESCHAEDIGT" });
+
+    const enc = umbau(odsBuf, (e) => setze(e, "META-INF/manifest.xml", '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><manifest:file-entry><manifest:encryption-data/></manifest:file-entry></manifest:manifest>'));
+    expect(kern.parseAltplanKern({ buffer: enc, name: "x.ods" })).toMatchObject({ ok: false, code: "PASSWORTGESCHUETZT" });
+
+    const writer = umbau(odsBuf, (e) => setze(e, "mimetype", "application/vnd.oasis.opendocument.text"));
+    expect(kern.parseAltplanKern({ buffer: writer, name: "x.ods" })).toMatchObject({ ok: false, code: "NICHT_UNTERSTUETZT" });
+
+    const badNull = umbau(odsBuf, (e) => setze(e, "content.xml", textVon(e, "content.xml").replace("1904-01-01", "1950-01-01")));
+    expect(kern.parseAltplanKern({ buffer: badNull, name: "x.ods" })).toMatchObject({ ok: false, code: "NICHT_UNTERSTUETZT" });
+
+    const rptBomb = umbau(odsBuf, (e) => setze(e, "content.xml", textVon(e, "content.xml").replace("<table:table-row>", '<table:table-row table:number-rows-repeated="50000">')));
+    expect(kern.parseAltplanKern({ buffer: rptBomb, name: "x.ods" })).toMatchObject({ ok: false, code: "ZU_VIELE_ZEILEN" });
+
+    const alias = umbau(odsBuf, (e) => setze(e, "content.xml", textVon(e, "content.xml").replace('xmlns:table="', 'xmlns:t="').replace(/<table:/g, "<t:").replace(/<\/table:/g, "</t:")));
+    expect(kern.parseAltplanKern({ buffer: alias, name: "x.ods" })).toMatchObject({ ok: false, code: "NICHT_UNTERSTUETZT" });
+  });
+
+  it("parseAltplanDatei & parseAltplanTextDatei laufen isoliert im Kindprozess und liefern das gemeinsame Modell", async () => {
+    const { parseAltplanDatei, parseAltplanTextDatei } = await import("../server/lib/import/parser.mjs");
+    const rDatei = await parseAltplanDatei({ buffer: mappe({ Plan: [["Name", "01.12"], ["Anna", "F"]] }), name: "p.xlsx" });
+    expect(rDatei.ok).toBe(true);
+    expect(rDatei.modellVersion).toBe(1);
+    expect(rDatei.primaeresBlatt).toBe("Plan");
+    expect(rDatei.vollstaendigkeit.komplett).toBe(true);
+
+    const rText = await parseAltplanTextDatei({ text: "Name|01.12|02.12\nAnna|F|S\n" });
+    expect(rText.ok).toBe(true);
+    expect(rText.format).toBe("copy_paste");
+    expect(rText.trenner).toBe("|");
+    expect(rText.blaetter[0].zeilen[1]).toEqual(["Anna", "F", "S"]);
+
+    // Sicherstellen: parseDatei lässt __altplanModus von außen NICHT durch
+    const rBlock = await parseDatei({ buffer: mappe({ Plan: [["A"], [1]] }, "ods"), name: "p.ods", grenzen: { __altplanModus: "datei" } });
+    expect(rBlock).toMatchObject({ ok: false, code: "NICHT_UNTERSTUETZT" });
+  });
+});
