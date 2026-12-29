@@ -4,17 +4,30 @@
    Text oder CSV/TSV → Zellen für POST /api/altplan-vorschau. Alles bleibt im Arbeitsspeicher der Seite: kein Upload einer
    Datei, keine Ablage, kein Protokoll. Grenzen wie am Server (server/funktionen/altplan.mjs); er prüft selbst noch einmal.
    ========================================================================== */
+import { inhaltTypErkennen } from "../../server/lib/import/formate.mjs";
+
 export const ALTPLAN_LESEGRENZEN = Object.freeze({ bytes: 512 * 1024, zeilen: 20100, spalten: 128, zelle: 200 });
 
-/** Bytes einer Textdatei als Text: UTF-8, UTF-16 mit Kennung, sonst Windows-1252. Keine Textdatei (z. B. Excel): null.
+const TEXT_TYPEN = new Set(["csv", "tsv", "txt"]);
+
+/** Vorabprüfung nach Dateiinhalt (Magic Bytes statt Endungsvertrauen) inkl. Größenlimit.
+ *  @param {ArrayBuffer|Uint8Array} puffer
+ *  @param {{ name?: string, maxBytes?: number }} [opt] */
+export function altplanDateiPruefen(puffer, opt = {}) {
+  return inhaltTypErkennen(puffer, { name: opt.name, maxBytes: opt.maxBytes ?? ALTPLAN_LESEGRENZEN.bytes });
+}
+
+/** Bytes einer Textdatei als Text: UTF-8, UTF-16 mit Kennung, sonst Windows-1252. Keine Textdatei (z. B. Excel, PDF, Bild, UTF-32): null.
  *  @param {ArrayBuffer|Uint8Array} puffer */
 export function altplanDekodieren(puffer) {
   const b = puffer instanceof Uint8Array ? puffer : new Uint8Array(puffer);
-  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder("utf-16le").decode(b.subarray(2));
-  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder("utf-16be").decode(b.subarray(2));
-  if (b.includes(0) || (b[0] === 0x50 && b[1] === 0x4b)) return null;
-  try { return new TextDecoder("utf-8", { fatal: true }).decode(b); }
-  catch { return new TextDecoder("windows-1252").decode(b); }
+  if (b.length === 0) return "";
+  const erk = inhaltTypErkennen(b);
+  if (!TEXT_TYPEN.has(erk.typ)) return null;
+  if (erk.bom === "utf-16le") return new TextDecoder("utf-16le").decode(b.subarray(2));
+  if (erk.bom === "utf-16be") return new TextDecoder("utf-16be").decode(b.subarray(2));
+  if (erk.kodierung === "windows-1252") return new TextDecoder("windows-1252").decode(b);
+  return new TextDecoder("utf-8", { fatal: true }).decode(b);
 }
 
 /** Trennzeichen: Tabulator (aus einer Tabelle kopiert) vor Semikolon vor Komma. */
