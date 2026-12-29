@@ -109,8 +109,8 @@ export function f7aPaketPruefen(text) {
         if (!m || Number(m[1]) !== s.index + 1 || s.personenSpalte) return false;
       } else if (s.art === "tagesspalte") {
         if (!TAGESSPALTE_MUSTER.test(s.ueberschrift) || s.personenSpalte || p.aufbau !== "matrix") return false;
-        if (geseheneKoepfe.has(`t:${s.ueberschrift}`)) return false;
-        geseheneKoepfe.add(`t:${s.ueberschrift}`);
+        if (geseheneKoepfe.has(`tag:${s.ueberschrift}`)) return false;
+        geseheneKoepfe.add(`tag:${s.ueberschrift}`);
       } else if (s.art === "feldname") {
         if (!ERLAUBTE_FELDNAMEN.has(s.ueberschrift) || p.aufbau === "unbekannt") return false;
         const feld = SYN_ZU_FELD.get(s.ueberschrift.charAt(0).toLowerCase() + s.ueberschrift.slice(1));
