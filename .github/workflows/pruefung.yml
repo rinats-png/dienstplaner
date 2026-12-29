@@ -1,15 +1,15 @@
 # Läuft bei jedem Push und jedem Pull Request (CI-Phase-2: parallele Zielarchitektur).
 #
-# Aufbau (19 Jobs, Standard-Runner ubuntu-latest, 0 EUR Zusatzkosten):
+# Aufbau (20 Jobs, Standard-Runner ubuntu-latest, 0 EUR Zusatzkosten):
 #   - Fast-Fail Gruppe A: lint, typen, verdrahtung, ci-abdeckung, sammelpruefung,
 #     actions-pins, build (+ dist/-Artefakt)
-#   - 8 global balancierte Vitest-Shards (vitest-1..8, Worst-Case-LPT auf Basis PR #755 + Historie, Intelligence 3-Wege-Split)
+#   - 9 global balancierte Vitest-Shards (vitest-1..9, Worst-Case-LPT auf Basis PR #755 + Historie, Intelligence 3-Wege-Split)
 #   - 1 isolierte Performance-Lane (vitest-perf: zeit-/jitter-sensitive Performance-Suites, einzeln in <1 Min. wiederholbar)
 #   - 1 Container-Lane (pruefen-c-container, lädt dist/ aus gruppe-a-fastfail)
 #   - 8 Playwright-Shards (browser-shards, werkzeug/ci/playwright-shards.mjs, E2E_WORKERS=4, Chromium-Cache)
 #   - 1 WCAG-Matrix-Lane (wcag-matrix-lauf, Chromium-Cache)
-#   - 1 Einzel-Config-Matrix (einzelconfigs-e2e, 8 Specs mit eigener playwright.*.config.mjs, max-parallel: 8, --workers=1)
-#   - 5 stabile Aggregatoren (pruefen-a/b/c, browser-abnahme, wcag-matrix) mit if: always() + Draft-Guard liefer/folge->main fail-closed
+#   - 1 Einzel-Config-Matrix (einzelconfigs-e2e, 8 Specs in 3 Läufen: s24-21, w3b-e2e2, klein [6 kurze Suites], max-parallel: 3, --workers=1)
+#   - 5 stabile Aggregatoren (pruefen-a/b/c, browser-abnahme [inkl. einzelconfigs-e2e], wcag-matrix) mit if: always() + Draft-Guard liefer/folge->main fail-closed
 #
 # Alle fremden Actions sind per 40-stelligem Commit-SHA gepinnt (SI-P8).
 # Keine continue-on-error-Unterdrückung.
@@ -32,6 +32,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -111,9 +112,10 @@ jobs:
   vitest-1:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -218,15 +220,13 @@ jobs:
       - name: P30 Härtungen (W01-W12)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:p30-gesamt
-      - name: Querschnitt, N14 Orakel Modulzugang
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:querschnitt-orakel-zugang
   vitest-2:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -337,9 +337,10 @@ jobs:
   vitest-3:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -429,9 +430,9 @@ jobs:
       - name: W71 Betreiber-, Abrechnungs- und Perf-Prüfungen
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:w71-gesamt
-      - name: Querschnitt, F34-Nachweis (W191)
+      - name: Modulprüfung (zwölf Branchenmodule, synthetische Prüfbetriebe, lokal)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:querschnitt-f34-nachweis
+        run: npm run pruefung:modulpruefung
       - name: Querschnittsprüfungen (Kern, Engine, Inventur, EGM)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:querschnitt
@@ -441,9 +442,10 @@ jobs:
   vitest-4:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -548,9 +550,10 @@ jobs:
   vitest-5:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -568,9 +571,6 @@ jobs:
       - name: Zeiterfassung
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:zeiterfassung
-      - name: Faktorpflicht je Konto (OPT-4)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:konto-faktor-pflicht
       - name: Zugangsanlage mit frischem Faktor und Kundenraumschutz
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:zugaenge-faktor
@@ -658,9 +658,10 @@ jobs:
   vitest-6:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -774,15 +775,13 @@ jobs:
       - name: Anmeldesperre (SI-P7)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:anmeldesperre
-      - name: Registrierung über HTTP
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:registrierung-http
   vitest-7:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -791,9 +790,6 @@ jobs:
           cache: npm
       - run: npm ci
         id: deps
-      - name: Modulprüfung (zwölf Branchenmodule, synthetische Prüfbetriebe, lokal)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:modulpruefung
       - name: Modulprüfung, Kandidat-Wächter (W236)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:modulpruefung-kandidat
@@ -878,12 +874,16 @@ jobs:
       - name: Querschnitt, Löschweg, BR-Geltung und Verträge (W171–W250)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:querschnitt-recht
+      - name: Querschnitt, N14 Orakel Modulzugang
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-orakel-zugang
   vitest-8:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -955,9 +955,9 @@ jobs:
       - name: Regelwerk
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:regeln
-      - name: PR #809 Abschnittsplanung (> 2.000 Einteilungen)
+      - name: Faktorpflicht je Konto (OPT-4)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:pr809-abschnittsplanung
+        run: npm run pruefung:konto-faktor-pflicht
       - name: W68 QA-Testausgang-Karte
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:w68-qa-testausgang-karte
@@ -1024,12 +1024,37 @@ jobs:
       - name: Wiederherstellungscodes neu erzeugen (WR-2)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:wiederherstellung-neu
+      - name: Registrierung über HTTP
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:registrierung-http
+  vitest-9:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+        id: deps
+      - name: Querschnitt, F34-Nachweis (W191)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-f34-nachweis
+      - name: PR #809 Abschnittsplanung (> 2.000 Einteilungen)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:pr809-abschnittsplanung
   vitest-perf:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -1063,6 +1088,7 @@ jobs:
       BILD: centric-pruefung:${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -1371,6 +1397,7 @@ jobs:
       E2E_SHARD_TOTAL: "8"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -1387,7 +1414,19 @@ jobs:
           restore-keys: |
             playwright-${{ runner.os }}-
       - name: Chromium für Playwright installieren (mit System-Deps bei Cache-Hit)
-        run: if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then npx --no-install playwright install-deps chromium; else npx --no-install playwright install --with-deps chromium; fi
+        timeout-minutes: 7
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          install_pw() {
+            if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then
+              timeout -k 10 180 npx --no-install playwright install-deps chromium
+            else
+              timeout -k 10 180 npx --no-install playwright install --with-deps chromium
+            fi
+          }
+          install_pw || { echo "::warning::Playwright/apt-get Versuch 1 fehlgeschlagen oder Timeout — 1 Retry"; sleep 5; install_pw; }
       - name: Browserabnahme Shard ${{ matrix.shard }}/8 (Playwright, axe, 8 Viewports)
         run: |-
           set -euo pipefail
@@ -1413,9 +1452,10 @@ jobs:
   wcag-matrix-lauf:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -1432,7 +1472,19 @@ jobs:
           restore-keys: |
             playwright-${{ runner.os }}-
       - name: Chromium für Playwright installieren (mit System-Deps bei Cache-Hit)
-        run: if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then npx --no-install playwright install-deps chromium; else npx --no-install playwright install --with-deps chromium; fi
+        timeout-minutes: 7
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          install_pw() {
+            if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then
+              timeout -k 10 180 npx --no-install playwright install-deps chromium
+            else
+              timeout -k 10 180 npx --no-install playwright install --with-deps chromium
+            fi
+          }
+          install_pw || { echo "::warning::Playwright/apt-get Versuch 1 fehlgeschlagen oder Timeout — 1 Retry"; sleep 5; install_pw; }
       - name: WCAG-Matrix (Rollen × Ansichten × Breiten × Thema)
         run: npm run e2e:wcag-matrix
       - name: Befunde als Artefakt
@@ -1450,30 +1502,21 @@ jobs:
     needs:
       - gruppe-a-fastfail
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 3
       matrix:
         include:
-          - id: s24-23
-            skript: e2e:s24-23
-          - id: s24-22
-            skript: e2e:s24-22
-          - id: s24-20
-            skript: e2e:s24-20
           - id: s24-21
-            skript: e2e:s24-21
-          - id: p0c
-            skript: e2e:p0c
-          - id: intelligence-karten
-            skript: e2e:intelligence-karten
-          - id: w3b-e2e2-a11y
-            skript: e2e:w3b-e2e2-a11y
+            skripte: e2e:s24-21
           - id: w3b-e2e2
-            skript: e2e:w3b-e2e2
+            skripte: e2e:w3b-e2e2
+          - id: klein
+            skripte: e2e:s24-20 e2e:s24-22 e2e:p0c e2e:s24-23 e2e:intelligence-karten e2e:w3b-e2e2-a11y
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -1490,7 +1533,19 @@ jobs:
           restore-keys: |
             playwright-${{ runner.os }}-
       - name: Chromium für Playwright installieren (mit System-Deps bei Cache-Hit)
-        run: if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then npx --no-install playwright install-deps chromium; else npx --no-install playwright install --with-deps chromium; fi
+        timeout-minutes: 7
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          install_pw() {
+            if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then
+              timeout -k 10 180 npx --no-install playwright install-deps chromium
+            else
+              timeout -k 10 180 npx --no-install playwright install --with-deps chromium
+            fi
+          }
+          install_pw || { echo "::warning::Playwright/apt-get Versuch 1 fehlgeschlagen oder Timeout — 1 Retry"; sleep 5; install_pw; }
       - name: Gebautes Frontend (dist/) aus gruppe-a-fastfail laden
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -1560,17 +1615,38 @@ jobs:
           mv "$STAGE" dist
           [ -s dist/index.html ] && [ -s dist/sw.js ]
           [ ! -e dist/dist-manifest.sha256 ] && [ ! -e dist/dist-meta.json ]
-      - name: Einzel-Config E2E ${{ matrix.id }} (${{ matrix.skript }})
+      - name: Einzel-Config E2E ${{ matrix.id }} (${{ matrix.skripte }})
         env:
-          SKRIPT: ${{ matrix.skript }}
-        run: npm run "$SKRIPT"
+          SKRIPTE: ${{ matrix.skripte }}
+        run: |-
+          set -euo pipefail
+          fehl=0
+          zusammenfassung=()
+          for s in $SKRIPTE; do
+            echo "::group::${s}"
+            if npm run "$s"; then
+              zusammenfassung+=("PASS ${s}")
+            else
+              rc=$?
+              echo "::error::Einzel-Config ${s} fehlgeschlagen (exit ${rc})"
+              zusammenfassung+=("FAIL ${s} (exit ${rc})")
+              fehl=1
+            fi
+            echo "::endgroup::"
+          done
+          echo "=== Zusammenfassung einzelconfigs-e2e (${{ matrix.id }}) ==="
+          printf '  %s\n' "${zusammenfassung[@]}"
+          if [ "$fehl" -ne 0 ]; then
+            echo "::error::Mindestens eine Einzel-Config in ${{ matrix.id }} fehlgeschlagen (fail-closed)"
+            exit 1
+          fi
       - name: Befunde als Artefakt
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: einzelconfigs-e2e-${{ matrix.id }}
           path: |
-            e2e/ergebnisse/ergebnis-${{ matrix.id }}-*.json
+            e2e/ergebnisse/ergebnis-*.json
           retention-days: 7
           if-no-files-found: ignore
   pruefen-a:
@@ -1619,6 +1695,7 @@ jobs:
     needs:
       - vitest-7
       - vitest-8
+      - vitest-9
       - vitest-perf
       - pruefen-c-container
     if: ${{ always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
@@ -1631,6 +1708,7 @@ jobs:
           fehl=0
           echo "  vitest-7: ${{ needs.vitest-7.result }}"; [ "${{ needs.vitest-7.result }}" = "success" ] || fehl=1
           echo "  vitest-8: ${{ needs.vitest-8.result }}"; [ "${{ needs.vitest-8.result }}" = "success" ] || fehl=1
+          echo "  vitest-9: ${{ needs.vitest-9.result }}"; [ "${{ needs.vitest-9.result }}" = "success" ] || fehl=1
           echo "  vitest-perf: ${{ needs.vitest-perf.result }}"; [ "${{ needs.vitest-perf.result }}" = "success" ] || fehl=1
           echo "  pruefen-c-container: ${{ needs.pruefen-c-container.result }}"; [ "${{ needs.pruefen-c-container.result }}" = "success" ] || fehl=1
           if [ "$fehl" -ne 0 ]; then
@@ -1640,6 +1718,7 @@ jobs:
   browser-abnahme:
     needs:
       - browser-shards
+      - einzelconfigs-e2e
     if: ${{ always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1649,6 +1728,7 @@ jobs:
           set -euo pipefail
           fehl=0
           echo "  browser-shards: ${{ needs.browser-shards.result }}"; [ "${{ needs.browser-shards.result }}" = "success" ] || fehl=1
+          echo "  einzelconfigs-e2e: ${{ needs.einzelconfigs-e2e.result }}"; [ "${{ needs.einzelconfigs-e2e.result }}" = "success" ] || fehl=1
           if [ "$fehl" -ne 0 ]; then
             echo "::error::Mindestens ein Upstream-Job war nicht success (fail-closed)"
             exit 1
