@@ -308,4 +308,31 @@ describe("Anzeige (statisch gerendert)", () => {
     a.entscheiden(5, "ueberspringen"); await a.vorschauErstellen(); a.bestaetigtSetzen(true); await a.uebernehmen();
     expect(html(a)).toContain("1 neu angelegt");
   });
+  it("V5 Transport: 422 zeigt fehler + text gemeinsam; Timeout bei Übernahme meldet offenen Ausgang", async () => {
+    const s422 = erzeugeImportSchnittstelle({
+      fetchFn: async () => new Response(JSON.stringify({ code: "UNGUELTIG", fehler: "Prüfung fehlgeschlagen.", text: "Bitte Zeilen 2–3 korrigieren." }), { status: 422 }),
+    });
+    const r422 = await s422.vorschau({ vorgang: "v1" });
+    expect(r422.ok).toBe(false);
+    expect(r422.status).toBe(422);
+    expect(r422.fehler).toContain("Prüfung fehlgeschlagen.");
+    expect(r422.fehler).toContain("Bitte Zeilen 2–3 korrigieren.");
+
+    const origSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (fn) => origSetTimeout(fn, 1);
+    try {
+      const sTimeout = erzeugeImportSchnittstelle({
+        fetchFn: (_url, init) => new Promise((_res, rej) => {
+          init.signal.addEventListener("abort", () => rej(Object.assign(new Error("aborted"), { name: "AbortError" })));
+        }),
+      });
+      const rTimeout = await sTimeout.uebernahme({ vorgang: "v1", bestaetigung: "h1" });
+      expect(rTimeout.ok).toBe(false);
+      expect(rTimeout.code).toBe("NETZ");
+      expect(rTimeout.fehler).toContain("Der Ausgang ist offen");
+      expect(rTimeout.fehler).not.toContain("nichts übernommen");
+    } finally {
+      globalThis.setTimeout = origSetTimeout;
+    }
+  });
 });

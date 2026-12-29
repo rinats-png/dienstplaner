@@ -33,7 +33,7 @@ function Wahl({ z, a }) {
         gesendet und nicht gespeichert. Nichts wird übernommen, bevor du die geprüfte Vorschau ausdrücklich bestätigt hast.</p>
       <Field label="Datei mit Schichtmodellen">
         <input type="file" accept={IMPORT_ACCEPT} disabled={z.laeuft}
-          onChange={(e) => { const d = e.target.files && e.target.files[0]; if (d) a.hochladen(d); }} />
+          onChange={(e) => { const d = e.target.files && e.target.files[0]; e.target.value = ""; if (d) a.hochladen(d); }} />
       </Field>
       {z.laeuft && <p role="status">Datei wird gelesen …</p>}
     </section>);
@@ -166,7 +166,7 @@ function HistorieWahl({ z, a }) {
           : "Nichts wird gespeichert und kein vorhandener Plan verändert."}</p>
       <Field label="Datei mit alten Dienstplänen">
         <input type="file" accept={IMPORT_ACCEPT} disabled={z.laeuft}
-          onChange={(e) => { const d = e.target.files && e.target.files[0]; if (d) a.hochladen(d); }} />
+          onChange={(e) => { const d = e.target.files && e.target.files[0]; e.target.value = ""; if (d) a.hochladen(d); }} />
       </Field>
     </section>);
 }
@@ -286,6 +286,7 @@ export function PlanhistorieArchiv({ personen, auftrag, dienst = planhistorie })
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState(null);
   const aktiv = useRef(true);
+  const sendetRef = useRef(false);
   const laden = useCallback(async () => {
     try {
       const d = await dienst();
@@ -302,7 +303,8 @@ export function PlanhistorieArchiv({ personen, auftrag, dienst = planhistorie })
     return () => { aktiv.current = false; };
   }, [laden]);
   const senden = async (rumpf, erfolg) => {
-    if (laeuft) return;
+    if (sendetRef.current || laeuft) return;
+    sendetRef.current = true;
     setLaeuft(true); setMeldung(null);
     try {
       const d = await dienst(rumpf);
@@ -318,6 +320,7 @@ export function PlanhistorieArchiv({ personen, auftrag, dienst = planhistorie })
           : ((e && e.message) || "Die historischen Pläne sind gerade nicht verfügbar."),
       });
     } finally {
+      sendetRef.current = false;
       if (aktiv.current) setLaeuft(false);
     }
   };
