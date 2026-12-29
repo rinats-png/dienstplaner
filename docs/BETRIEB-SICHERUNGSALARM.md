@@ -54,6 +54,7 @@ Betriebsverweis (Hash, kein Klartext). **Nie** Geheimnisse, Adressen, Pfade, Bet
 
 Die Einrichtung folgt der Betreibervorlage, in dieser Reihenfolge: Trockenlauf (`ALARM_SENDEN=nein`, schreibt nur Zustand und
 Lagebericht), Probemeldung (`server-lauf.sh probe`), scharfer Betrieb. Konfigurationsvorlagen: `werkzeug/sicherung-alarm/alarm-server.env.beispiel`
+(Server: `~/centric-alarm/sicherung-alarm.env`, Zustand: `~/centric-alarm/sicherung-zustand` — bewusst getrennt von `deploy/alarm/alarm.sh`)
 und `alarm-lenovo.env.beispiel`; der Arbeitsplatz wird mit `werkzeug/sicherung-alarm/installieren-lenovo.sh` (`--pruefen`,
 `--installieren`, `--aktivieren`) eingerichtet. Die Schlüsselprüfung ist Standard (`ALARM_SCHLUESSEL=ja`) und mit Pflicht
 (`--schluessel-pflicht`): Ein fehlendes Prüfmodul ist eine Meldung, nie Schweigen. Daten und Zustand der Anwendung werden nur dann
