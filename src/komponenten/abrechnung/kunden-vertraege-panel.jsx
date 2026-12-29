@@ -876,6 +876,16 @@ export function KundenVertraegePanel({
                                       onChange={(ev) => setUmwandlungStartTag(ev.target.value)}
                                     />
                                   </Field>
+                                  <Field label="2FA-Bestätigungscode">
+                                    <Inp
+                                      {...CODEFELD}
+                                      value={zweifaktorCode}
+                                      maxLength={16}
+                                      placeholder="6-stelliger Code"
+                                      disabled={umwandlungLaeuft}
+                                      onChange={(ev) => setZweifaktorCode(ev.target.value)}
+                                    />
+                                  </Field>
                                   <span className="c15-kv-zeile-meta">
                                     Idempotente Übernahme (wiederholter Klick erzeugt keinen zweiten Vertrag).
                                   </span>
@@ -886,6 +896,10 @@ export function KundenVertraegePanel({
                                       disabled={umwandlungLaeuft || !TAG_REGEX.test(umwandlungStartTag)}
                                       onClick={async () => {
                                         if (istDemo || !effUmwandlungFrei || umwandlungLaeuft || !TAG_REGEX.test(umwandlungStartTag)) return;
+                                        if (!zweifaktorCode.trim()) {
+                                          setFehler("Bitte einen frischen 2FA-Bestätigungscode eingeben.");
+                                          return;
+                                        }
                                         setUmwandlungLaeuft(true);
                                         setFehler(null);
                                         setMeldung(null);
@@ -902,6 +916,7 @@ export function KundenVertraegePanel({
                                               aktion: "uebernehmen",
                                               angebotId: a.id,
                                               idempotenzKey: `umw:${a.id}:${umwandlungStartTag}`,
+                                              zweifaktorCode: zweifaktorCode.trim(),
                                               optionen: {
                                                 vertragStartDatum: umwandlungStartTag,
                                                 stichtag: TAG_REGEX.test(stichtag) ? stichtag : umwandlungStartTag,
@@ -913,6 +928,7 @@ export function KundenVertraegePanel({
                                             throw new Error((json && json.fehler) || "Angebotsumwandlung fehlgeschlagen.");
                                           }
                                           const payload = istObjekt(json.daten) ? json.daten : json;
+                                          setZweifaktorCode("");
                                           setUmwandlungDialogId("");
                                           setMeldungTon("ok");
                                           setMeldung(
@@ -923,6 +939,7 @@ export function KundenVertraegePanel({
                                           if (typeof onDatenGeaendert === "function") onDatenGeaendert();
                                           if (!hatQuelle) await laden();
                                         } catch (e) {
+                                          setZweifaktorCode("");
                                           setFehler((e && e.message) || "Angebotsumwandlung fehlgeschlagen.");
                                         } finally {
                                           setUmwandlungLaeuft(false);
@@ -936,7 +953,10 @@ export function KundenVertraegePanel({
                                       size="sm"
                                       kind="quiet"
                                       disabled={umwandlungLaeuft}
-                                      onClick={() => setUmwandlungDialogId("")}
+                                      onClick={() => {
+                                        setZweifaktorCode("");
+                                        setUmwandlungDialogId("");
+                                      }}
                                     >
                                       Abbrechen
                                     </Btn>
@@ -951,6 +971,7 @@ export function KundenVertraegePanel({
                                   onClick={() => {
                                     setFehler(null);
                                     setMeldung(null);
+                                    setZweifaktorCode("");
                                     setUmwandlungStartTag(TAG_REGEX.test(stichtag) ? stichtag : "");
                                     setUmwandlungDialogId(a.id);
                                   }}

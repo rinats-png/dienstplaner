@@ -438,6 +438,12 @@ describe("WR-09 BetreiberAbrechnungHub & Barrierefreiheit", () => {
       demo: true,
     }));
     expect(htmlDemo).toContain("Umwandlung gesperrt (Vorschau)");
+
+    // Regressionswächter: sowohl Excel-V4-Vorschau als auch W-R19-Angebotsumwandlung
+    // senden fail-closed einen frischen zweifaktorCode an die Abrechnungs-API.
+    const kvSrc = readFileSync(new URL("../src/komponenten/abrechnung/kunden-vertraege-panel.jsx", import.meta.url), "utf8");
+    expect(kvSrc).toMatch(/aktion:\s*"vorschau"[\s\S]{0,200}zweifaktorCode:\s*zweifaktorCode\.trim\(\)/);
+    expect(kvSrc).toMatch(/\/angebote`[\s\S]{0,500}aktion:\s*"uebernehmen"[\s\S]{0,240}zweifaktorCode:\s*zweifaktorCode\.trim\(\)/);
   });
 
   it("W-R08: TrackBRechnungenListe zeigt Fortschritt und Button 'Nächste 50 prüfen' bei hatWeitere=true", () => {
