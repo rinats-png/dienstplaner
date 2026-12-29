@@ -9,7 +9,7 @@ Fasst zusammen, was nur der Betreiber entscheiden oder veranlassen kann. Keine F
 | E-22 | WP-19-Fachnachweise FN-01…FN-34 (Kanzlei/Fachberater) | Branchenmodule bleiben ohne Nachweis auf „geplant“ |
 | E-32 | Betriebsdienstleister und AV-Verträge (Hoster, Mail, Uptime/Alarm, Backup-Ziel) | Voraussetzung für Mail/Push und Intelligence |
 | E-9 | Mail/Push: Anbieter, Zugang, VAPID, DNS SPF/DKIM | Code ist integriert, Betrieb fehlt |
-| E-25 / E-26 | Intelligence: Anbieterwahl, AV-Vertrag, Zero-Data-Retention, Drittland; DSFA | ohne beides keine echten Anbieteraufrufe; Gateway ist bis dahin Attrappe |
+| E-25 / E-26 | Intelligence: AV-Vertrag (Google CDPA/AVV), TIA/Drittland, 55-Tage-Missbrauchsüberwachung (kein ZDR, keine reine EU-Datenresidenz), DSFA | *(Aktualisierung 2026-12-29: Gateway gebaut, Zielanbieter Google Gemini Developer API Paid Tier — siehe `docs/intelligence/GEMINI-DEVELOPER-API.md`.)* `CENTRIC_KI_ANBIETER_LIVE=aus`; bis zur Freigabe keine echten Produktivaufrufe |
 | E-3 | iOS-Gerät und Tablet für die Gerätetests | Pflichtgeräte des Testplans |
 | E-15 | Code-Rotation Z1–Z7 (WP-44) | Sicherheitsmaßnahme, nur Betreiber |
 
@@ -21,7 +21,7 @@ Fasst zusammen, was nur der Betreiber entscheiden oder veranlassen kann. Keine F
 
 ## C. Entscheidungen, die ich nicht treffen darf
 1. Merge nach `main` und Produktivdeployment (erst nach Staging-Abnahme des gemeinsamen Release-Kandidaten).
-2. Intelligence live: Anbieter, laufende Kosten, Übermittlung personenbezogener Daten; bis dahin nur Attrappe.
+2. Intelligence live: Freigabe des gebauten Gateways (Zielanbieter Google Gemini Developer API Paid Tier, 55 Tage Missbrauchsüberwachung, kein ZDR, keine reine EU-Datenresidenz), laufende Kosten, Drittland/CDPA (`CENTRIC_KI_AVV_DATUM`); bis dahin `CENTRIC_KI_ANBIETER_LIVE=aus` *(Stand 2026-12-29; früherer Stand „nur Attrappe“ überholt)*.
 3. Aufbewahrungsfristen und Löschung (Wachbuch WB-3; Aufbewahrungslauf bleibt im Vorschau-Modus), Rechtetabellen der neuen Module (WB-2, RO-3), Ruhezeit/Opt-out (BD-5, BD-6), Versetzungsregel (RO-1), Besetzungswerte Pflege (PQ-1).
 4. Spezifikationslücken Intelligence (14 Punkte in `wpI-offene-fragen.md`), u. a. Limit für Beschäftigte, Satzbausteinkatalog, Liste verbotener Merkmale.
 5. Pilotstart (E-24) und Pilotbetriebe.
@@ -363,7 +363,7 @@ Ausdrücklich: Agenten führen nichts davon aus. Z1 und die Vorlagen werden nur 
 | Pentest E-17a | B | `docs/acc45/extern/PENTEST-SCOPE.md` (Gerüst; Abschnitt 9 füllt der Betreiber) | Anbieter, Zeitfenster, eingefrorener Stand |
 | DSFA-Erforderlichkeit | B | `docs/acc45/extern/DSFA-GLIEDERUNG.md` (Gliederung, keine Bewertung) | Erforderlichkeit rechtlich zu prüfen (E-26/E-30) |
 | Drittland Mail/Push vor Aktivierung | A (vor Aktivierung) | F.4, Anbieterkriterien `KI-VO-UND-ANBIETER-PRUEFLISTE.md` | Entscheidung, AV-Verträge |
-| KI-VO vor Aktivierung von F13/F18 | A (vor Aktivierung) | Prüfliste; Gateway ist Attrappe | E-25 bis E-28 |
+| KI-VO vor Aktivierung von F13/F18 | A (vor Aktivierung) | Prüfliste; Gateway gebaut, produktiv aus (`CENTRIC_KI_ANBIETER_LIVE=aus`) | E-25 bis E-28 *(Stand 2026-12-29; siehe `docs/intelligence/GEMINI-DEVELOPER-API.md`)* |
 | Betriebsvereinbarung/Mitbestimmung beim Kunden | B | `BETRIEBSVEREINBARUNG-THEMENLISTE.md` | Kundensache, Kanzlei-Muster (E-19, E-28) |
 | Fachnachweise FN-01…FN-34 (WP-19) | B | `WP19-OFFENE-FACHNACHWEISE.md` | Branchenmodule bleiben ohne Nachweis `geplant` |
 | Sonn-/Feiertag-Regeln, Fachtests ohne Rechtswirkung | C | Regelwerkstests | – |
@@ -378,7 +378,7 @@ Ausdrücklich: Agenten führen nichts davon aus. Z1 und die Vorlagen werden nur 
 | Rechtstexte (Impressum, Datenschutz, AGB, AVV, VVT) rechtlich fehlerhaft oder unvollständig | A (Inhalt), B (Prüfmethode) | Abgleich Dossier gegen Code (`ABGLEICH-DOSSIER.md`), Abnahmematrix, Platzhalterliste, Entwurfstests in `pruefungen/rechtstexte*.test.js` | Texte bleiben Entwurf und `[ZU_KLAEREN]`; keine Rechtsfreigabe (E-18); AGB-Klauseln (Haftung, Verfügbarkeit, Zustimmungsfiktion) nicht auf Wirksamkeit geprüft; Abmahn- und Bußgeldrisiko beim Einsatz mit echten Beschäftigtendaten nicht ausgeschlossen |
 | DSFA-Erforderlichkeit und Datenschutzbeauftragten-Pflicht falsch eingeschätzt | B | Gliederung `DSFA-GLIEDERUNG.md`, Screening `dsfa-screening.md` | keine rechtliche Bewertung der Erforderlichkeit (E-26/E-30); Pilot mit echten Nutzern (Form II) ohne diese Klärung nicht vertretbar (Projektgate, nicht als gesetzliche Pflicht behauptet) |
 | Drittland und Dienstleister (Push-Dienste, Mailweg, Hosting) und Verträge | A (vor Aktivierung) | F.4, Anbieterliste `KI-VO-UND-ANBIETER-PRUEFLISTE.md`, IONOS-Postfach statt neuem Mailanbieter | AV-Verträge und Drittlandprüfung nicht belegt (E-32); Push-Dienste von Google, Mozilla, Apple, Microsoft ohne Vertrag; Angaben nur aus Betreiberbehauptung |
-| KI-Funktionen (F13/F18) | A (vor Aktivierung) | Gateway ist Attrappe, Funktion nicht aktiviert, Prüfliste | KI-VO-Einordnung nicht geprüft (E-25 bis E-28); bleibt deshalb ausgeschaltet |
+| KI-Funktionen (F13/F18) | A (vor Aktivierung) | Gateway gebaut, produktiv ausgeschaltet (`CENTRIC_KI_ANBIETER_LIVE=aus`), Prüfliste | Interne KI-VO-Einordnung, Google CDPA/AVV (`CENTRIC_KI_AVV_DATUM`) und TIA offen (E-25 bis E-28; 55 d Missbrauchsüberwachung, kein ZDR, keine EU-only-Zusage) |
 | Betriebsvereinbarung/Mitbestimmung beim Kunden | B | `BETRIEBSVEREINBARUNG-THEMENLISTE.md` | Kundensache; kein Kanzlei-Muster (E-19, E-28); Piloten dürfen das nicht stillschweigend voraussetzen |
 | Branchen- und Fachregeln (Arbeitszeit, Pflege, Sicherheit) in Berechnungen | B | Regelwerkstests, Fachnachweise FN-01…FN-34 (`WP19-OFFENE-FACHNACHWEISE.md`) | Fachnachweise E-22 offen; Branchenmodule bleiben ohne Nachweis `geplant`; keine Rechtswirkung zusagen |
 | Wiederherstellung und Verfügbarkeit | B | Skripte und CI-Lauf mit lokalem restic, F.3 | kein Restore auf dem VPS nachgewiesen; Außer-Haus-Backup nicht belegt; vertraglich keine garantierte Verfügbarkeit (Entscheidung 2026-11-07), das mindert das Haftungsrisiko, aber nicht das Betriebsrisiko |
@@ -438,7 +438,7 @@ Entschieden am 2026-11-07 und hier nicht mehr offen: Verfügbarkeitszusage (vorl
 - 2FA-Einrichtung (F.6) bis zum Release-Stand und bis Stufe 1 bis 3 (Zugang, Backup, Rotation) stehen; zuerst auf Staging.
 - Gerätetests Runde 1 und 2, Geo E-4: bis der Tunnel läuft und ein Teststand läuft; Smartphone-Tests angemeldet nicht über den Tunnel möglich.
 - Produktions-Deploy E-23 samt E-11 bis E-14 (nicht Gegenstand von F.1 bis F.8) und Pilot E-24: nach allen Blockern. Die Freigabegates E-17/E-18/E-22/E-32 sind nicht erledigt.
-- Intelligence (E-25 bis E-28): bis zur Anbieterentscheidung; Gateway ist Attrappe.
+- Intelligence (E-25 bis E-28): Gateway gebaut (Zielanbieter Google Gemini Developer API Paid Tier, 55 d Missbrauchsüberwachung, kein ZDR, keine EU-only-Zusage); produktiv aus (`CENTRIC_KI_ANBIETER_LIVE=aus`) bis CDPA/AVV, TIA und Freigabe vorliegen *(Stand 2026-12-29; früherer Stand „nur Attrappe“ überholt)*.
 - Mail/Push-Zustelltests: nach IONOS-Postfach-Klärung, SMTP-Adapter und DNS.
 
 **Quellenabweichungen und veraltete Stellen**
