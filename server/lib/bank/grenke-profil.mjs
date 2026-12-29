@@ -20,7 +20,7 @@ import {
 import { pspBasisUrlPruefen } from "../zahlungs-http-transport.mjs";
 import { normalisiereBankProtokoll } from "./bank-konfig.mjs";
 
-const STEUERZEICHEN_RE = /[\u0000-\u001F\u007F]/; // eslint-disable-line no-control-regex
+const STEUERZEICHEN_RE = /[\u0000-\u001F\u007F-\u009F]/; // eslint-disable-line no-control-regex
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 const VERBOTENE_GEHEIMFELDER = new Set([
   "pin",
@@ -385,10 +385,44 @@ export function bankProfilErstellen(eingabe = {}) {
     bestaetigungsRef = refRes.wert;
   }
 
+  let veuFreigabeVerfahren = "unbekannt";
+  if (eingabe.veuFreigabeVerfahren !== undefined && eingabe.veuFreigabeVerfahren !== null && eingabe.veuFreigabeVerfahren !== "") {
+    if (typeof eingabe.veuFreigabeVerfahren !== "string" || STEUERZEICHEN_RE.test(eingabe.veuFreigabeVerfahren) || eingabe.veuFreigabeVerfahren.trim().length > 80) {
+      return { ok: false, code: "BANK_PROFIL_UNGUELTIG", fehler: "veuFreigabeVerfahren ist ungültig." };
+    }
+    veuFreigabeVerfahren = eingabe.veuFreigabeVerfahren.trim();
+  }
+
+  const fintsBasisRes = fintsErstellen(eingabe.fintsAlternative, new Set());
+  if (!fintsBasisRes.ok) return { ok: false, code: "BANK_PROFIL_UNGUELTIG", fehler: fintsBasisRes.fehler };
+
+  // Nur tatsächlich gesetzte (nicht leere/null/"unbekannt") Felder dürfen als bestätigt gelten.
+  const feldGesetzt = {
+    hostUrl: Boolean(hostUrl),
+    hostId: Boolean(ids.hostId),
+    customerId: Boolean(ids.customerId),
+    partnerId: Boolean(ids.partnerId),
+    userId: Boolean(ids.userId),
+    glaeubigerId: Boolean(glaeubigerId),
+    ibanMaskiert: Boolean(ibanMaskiert),
+    bic: Boolean(bic),
+    tageslimitCent: tages.wert !== null,
+    einzellimitCent: einzel.wert !== null,
+    sammlerMaxTransaktionen: sammler.wert !== null,
+    cutOffZeit: cutOffZeit !== null,
+    auftragsarten: eingabe.auftragsarten !== undefined && eingabe.auftragsarten !== null,
+    fintsAlternative: Boolean(
+      fintsBasisRes.wert.endpoint
+      && fintsBasisRes.wert.blz
+      && fintsBasisRes.wert.tanVerfahren !== "unbekannt",
+    ),
+    veuFreigabeVerfahren: veuFreigabeVerfahren !== "unbekannt",
+  };
+
   const bestaetigteMenge = new Set();
   if (bestaetigungsRef && Array.isArray(eingabe.bestaetigteFelder)) {
     for (const f of eingabe.bestaetigteFelder) {
-      if (typeof f === "string" && BANK_UNBESTAETIGTE_FELDER_STANDARD.includes(f)) {
+      if (typeof f === "string" && BANK_UNBESTAETIGTE_FELDER_STANDARD.includes(f) && feldGesetzt[f] === true) {
         bestaetigteMenge.add(f);
       }
     }
@@ -397,16 +431,9 @@ export function bankProfilErstellen(eingabe = {}) {
   const auftragsartenRes = auftragsartenErstellen(eingabe.auftragsarten, bestaetigteMenge);
   if (!auftragsartenRes.ok) return { ok: false, code: "BANK_PROFIL_UNGUELTIG", fehler: auftragsartenRes.fehler };
 
-  const fintsRes = fintsErstellen(eingabe.fintsAlternative, bestaetigteMenge);
-  if (!fintsRes.ok) return { ok: false, code: "BANK_PROFIL_UNGUELTIG", fehler: fintsRes.fehler };
-
-  let veuFreigabeVerfahren = "unbekannt";
-  if (eingabe.veuFreigabeVerfahren !== undefined && eingabe.veuFreigabeVerfahren !== null && eingabe.veuFreigabeVerfahren !== "") {
-    if (typeof eingabe.veuFreigabeVerfahren !== "string" || STEUERZEICHEN_RE.test(eingabe.veuFreigabeVerfahren) || eingabe.veuFreigabeVerfahren.trim().length > 80) {
-      return { ok: false, code: "BANK_PROFIL_UNGUELTIG", fehler: "veuFreigabeVerfahren ist ungültig." };
-    }
-    veuFreigabeVerfahren = eingabe.veuFreigabeVerfahren.trim();
-  }
+  const fintsWert = bestaetigteMenge.has("fintsAlternative")
+    ? Object.freeze({ ...fintsBasisRes.wert, unbestaetigt: false })
+    : fintsBasisRes.wert;
 
   const unbestaetigteFelder = BANK_UNBESTAETIGTE_FELDER_STANDARD.filter((f) => !bestaetigteMenge.has(f));
   const unbestaetigt = unbestaetigteFelder.length > 0;
@@ -441,7 +468,7 @@ export function bankProfilErstellen(eingabe = {}) {
       sammlerMaxTransaktionen: sammler.wert,
       cutOffZeit,
       auftragsarten: auftragsartenRes.wert,
-      fintsAlternative: fintsRes.wert,
+      fintsAlternative: fintsWert,
       bestaetigungsRef,
       unbestaetigt,
       unbestaetigteFelder: Object.freeze(unbestaetigteFelder),

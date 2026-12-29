@@ -1385,8 +1385,9 @@ function abrechnungsDatenAusVertrag(v, zielMonat) {
     };
   }
 
-  const flachSegVon = typeof v.gueltigAb === "string" && istIsoDatum(v.gueltigAb) && v.gueltigAb > grenzen.von
-    ? v.gueltigAb
+  const flachStart = ersteTextAngabe(v.gueltigAb, v.beginnAm);
+  const flachSegVon = flachStart && istIsoDatum(flachStart) && flachStart > grenzen.von
+    ? flachStart
     : grenzen.von;
   const flachSegBis = typeof v.gueltigBis === "string" && istIsoDatum(v.gueltigBis) && v.gueltigBis < grenzen.bis
     ? v.gueltigBis
@@ -1618,7 +1619,7 @@ async function laufKundenAusStoreLaden(store, zielMonat, { qaRaum = null, qaMand
         );
     } else {
       aktiv = v.status === "aktiv";
-      const gueltigAb = typeof v.gueltigAb === "string" ? v.gueltigAb : null;
+      const gueltigAb = ersteTextAngabe(v.gueltigAb, v.beginnAm) || null;
       const gueltigBis = typeof v.gueltigBis === "string" ? v.gueltigBis : null;
       if (monatStart && gueltigAb && gueltigAb > monatStart) continue;
       if (monatStart && gueltigBis && gueltigBis < monatStart) continue;
@@ -3210,7 +3211,8 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     const stichtag = typeof query.stichtag === "string" && istIsoDatum(query.stichtag)
       ? query.stichtag
       : heuteAusIso(jetztIso);
-    const op = offenePostenBerechnen(zustand, { stichtag });
+    // Testrechnungen bleiben im Mahnwesen-Überblick (mit stoppGrund: "testrechnung") sichtbar; KPIs & Exporte klammern sie weiter aus.
+    const op = offenePostenBerechnen(zustand, { stichtag, inklusiveTestrechnungen: true });
     const rechnungenAuswahl = zustand.rechnungen.map((r) => {
       const saldo = rechnungSaldoBerechnen(zustand, r.id, { stichtag });
       return {
@@ -3679,13 +3681,62 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         extraEintrag: neuerEintrag,
       });
       if (!plan.ok) return plan;
-      for (const [altId, altEintrag] of plan.migrieren) {
-        await store.setJSON(importVorschauEinzelKey(altId), altEintrag);
-      }
-      await store.setJSON(importVorschauEinzelKey(vorschauId), neuerEintrag);
-      await store.setJSON(ABRECHNUNG_IMPORT_VORSCHAU_INDEX_KEY, plan.indexObjekt);
-      if (plan.legacyLeeren) {
-        await store.setJSON(ABRECHNUNG_IMPORT_VORSCHAU_KEY, {});
+      let einzelCommitOk = false;
+      let indexCommitOk = false;
+      let legacyCommitOk = false;
+      const migrierteKeys = [];
+      try {
+        for (const [altId, altEintrag] of plan.migrieren) {
+          const altKey = importVorschauEinzelKey(altId);
+          await store.setJSON(altKey, altEintrag);
+          migrierteKeys.push(altKey);
+        }
+        await store.setJSON(importVorschauEinzelKey(vorschauId), neuerEintrag);
+        einzelCommitOk = true;
+        await store.setJSON(ABRECHNUNG_IMPORT_VORSCHAU_INDEX_KEY, plan.indexObjekt);
+        indexCommitOk = true;
+        if (plan.legacyLeeren) {
+          await store.setJSON(ABRECHNUNG_IMPORT_VORSCHAU_KEY, {});
+          legacyCommitOk = true;
+        }
+      } catch {
+        let rollbackOk = true;
+        if (legacyCommitOk) {
+          try {
+            await snapshotZuruecksetzen(store, ABRECHNUNG_IMPORT_VORSCHAU_KEY, speicher.legacyExistierte, speicher.legacyRoh);
+          } catch {
+            rollbackOk = false;
+          }
+        }
+        if (indexCommitOk) {
+          try {
+            await snapshotZuruecksetzen(store, ABRECHNUNG_IMPORT_VORSCHAU_INDEX_KEY, speicher.indexExistierte, speicher.indexRoh);
+          } catch {
+            rollbackOk = false;
+          }
+        }
+        if (einzelCommitOk) {
+          try {
+            await snapshotZuruecksetzen(store, importVorschauEinzelKey(vorschauId), false, null);
+          } catch {
+            rollbackOk = false;
+          }
+        }
+        for (const altKey of migrierteKeys) {
+          try {
+            await snapshotZuruecksetzen(store, altKey, false, null);
+          } catch {
+            rollbackOk = false;
+          }
+        }
+        return {
+          ok: false,
+          status: 503,
+          code: rollbackOk ? "EXCEL_IMPORT_SPEICHERFEHLER" : "EXCEL_IMPORT_ROLLBACK_FEHLER",
+          fehler: rollbackOk
+            ? "Vorschau konnte nicht gespeichert werden; vorheriger Stand wurde vollständig wiederhergestellt."
+            : "Vorschau und automatisches Zurücksetzen sind fehlgeschlagen (manuelle Prüfung erforderlich).",
+        };
       }
       await importVorschauenLoeschenNachCommit(store, plan.zuLoeschen);
       return { ok: true };

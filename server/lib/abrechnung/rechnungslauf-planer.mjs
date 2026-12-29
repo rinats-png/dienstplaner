@@ -158,8 +158,8 @@ function letzterMonatFortschreiben(doc, abgeschlossenerMonat) {
       && l.monat < abgeschlossenerMonat
       && l.status !== "abgeschlossen"
     ));
-    if (!frueherOffen) doc.letzterAbgeschlossenerMonat = abgeschlossenerMonat;
-    return;
+    if (frueherOffen) return;
+    doc.letzterAbgeschlossenerMonat = abgeschlossenerMonat;
   }
   let zeiger = monatZuIndex(doc.letzterAbgeschlossenerMonat) + 1;
   while (true) {

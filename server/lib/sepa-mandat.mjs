@@ -119,7 +119,7 @@ const BETRAG_MAX_CENT = 1000000000; // 10 Mio. EUR
 const MS_PRO_TAG = 86400000;
 const TAG_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const ISO_ZEIT_RE = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
-const STEUERZEICHEN_RE = /[\u0000-\u001F\u007F]/; // eslint-disable-line no-control-regex
+const STEUERZEICHEN_RE = /[\u0000-\u001F\u007F-\u009F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/; // eslint-disable-line no-control-regex
 const SEPA_MANDATSREF_RE = /^[A-Za-z0-9+?:().,'/ -]{1,35}$/;
 const IDEMPOTENZ_RE = /^[A-Za-z0-9._:-]{8,128}$/;
 const GLAEUBIGER_ID_RE = /^[A-Z]{2}(\d{2})[A-Z0-9]{3}([A-Za-z0-9]{1,28})$/;
@@ -2671,7 +2671,8 @@ function pain008DateiDetailPruefen(xml, opt = {}) {
 
       const e2eMatches = [...tx.matchAll(/<EndToEndId>([^<]*)<\/EndToEndId>/g)];
       const e2eId = e2eMatches.length === 1 ? e2eMatches[0][1].trim() : "";
-      if (!e2eId || e2eId.length > SEPA_END_TO_END_MAX_LAENGE || !E2E_GUELTIG_RE.test(e2eId)) {
+      if (!e2eId || e2eId.length > SEPA_END_TO_END_MAX_LAENGE || !E2E_GUELTIG_RE.test(e2eId)
+        || e2eId.startsWith("/") || e2eId.endsWith("/") || e2eId.includes("//")) {
         maengel.push(`PmtInf[${pIdx}].Tx[${i}]: EndToEndId fehlt oder überschreitet 35 Zeichen/ISO-Zeichensatz.`);
       } else if (geseheneE2e.has(e2eId.toLowerCase())) {
         maengel.push(`PmtInf[${pIdx}].Tx[${i}]: Doppelte EndToEndId innerhalb der Datei.`);

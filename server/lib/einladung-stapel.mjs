@@ -80,6 +80,7 @@ export const GRUENDE = Object.freeze({
   "zweite-leitung": "Die Person hatte schon einen Zugang mit zweitem Faktor. Dafür braucht es die Zustimmung einer weiteren Leitung — bitte einzeln einladen.",
   "versand-dauerhaft": "Die Adresse wurde vom Mailanbieter abgewiesen. Adresse prüfen, dann „Fehler wiederholen“.",
   "versand-temporaer": "Die Mail ließ sich mehrfach nicht zustellen. Später „Fehler wiederholen“.",
+  "versand-unsicher": "Der Versandausgang ist unklar (Abbruch nach Übertragung). Bitte zuerst prüfen, ob die Mail angekommen ist, bevor erneut eingeladen wird.",
   "testraum-grenze": "Die Tagesgrenze für Mails aus einem Test- oder Demobetrieb ist erreicht. Morgen „Fehler wiederholen“.",
   "abgewiesen": "Der Server hat die Einladung abgewiesen.",
   "abgebrochen": "Der Stapel wurde abgebrochen.",
@@ -554,19 +555,30 @@ async function postenBearbeiten(store, e, p, { jetzt, mail = mailWeg }) {
   const link = `${anwendungsAdresse()}/einladung#einladung=${encodeURIComponent(token)}`;
   const { betreff, text, html, inlineBilder } = mailText(m, person, link);
   const id = ausgestellt ? ausgestellt.id : (p.einladung || "");
+  const istUnsicher = (x) => !!x && (
+    x.unsicher === true
+    || x.klasse === "unsicher"
+    || x.code === "VERSAND_UNSICHER"
+    || x.code === "VERSAND_UNSICHER_GESPERRT"
+  );
   /** @type {any} */
   const antwort = await Promise.resolve(mail(an, betreff, text, {
     idempotenz: `stapel-${e.id}-${h(p.person).slice(0, 12)}-${id}`,
     html,
     inlineBilder,
   }))
-    .catch(() => ({ ok: false, klasse: "temporaer" }));
+    .catch((err) => ({ ok: false, klasse: "temporaer", ...(istUnsicher(err) ? { unsicher: true } : {}) }));
   if (antwort && antwort.ok) {
     tokenVergessen(e.id, p.person);
     await setzen({ stand: "gesendet", am: iso(nun), einladung: id || undefined, an: adresseVerkuerzt(an), grund: undefined, naechster: undefined });
     return { weiter: true };
   }
   const klasse = antwort && antwort.klasse;
+  if (istUnsicher(antwort)) {
+    tokenVergessen(e.id, p.person);
+    await fehler("versand-unsicher", { versuche: (p.versuche || 0) + 1, einladung: id || undefined });
+    return { weiter: true };
+  }
   if (klasse === "konfiguration") { await plaetzeFrei(); await zurueck(60, { einladung: id || undefined }); return { halt: "mail-konfiguration" }; }
   if (klasse === "dauerhaft") { tokenVergessen(e.id, p.person); await fehler("versand-dauerhaft", { einladung: id || undefined }); return { weiter: true }; }
   const versuche = (p.versuche || 0) + 1;

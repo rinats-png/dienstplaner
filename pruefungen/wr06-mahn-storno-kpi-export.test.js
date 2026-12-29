@@ -423,4 +423,87 @@ describe("WR-06: Betreiber-KPIs & Buchhaltungsexporte (CSV, DATEV EXTF, XLSX, ZI
     expect(csv.daten).not.toMatch(/;a,=CMD\|x(\r?\n|$)/);
     expect(csv.daten).not.toMatch(/;\u200B=CMD\|calc(\r?\n|$)/);
   });
+
+  it("klammert Testrechnungen standardmäßig aus OP-/Alterungssummen aus (Parität zu KPIs) und erlaubt inklusiveTestrechnungen", () => {
+    const z = zustandErstellen({
+      rechnungen: [
+        { id: "re-echt", mandantId: "m-1", rechnungsNummer: "RE-2027-100", ausgestelltAm: "2027-01-01", nettoCent: 10000, bruttoCent: 11900, waehrung: "EUR" },
+        { id: "re-test", mandantId: "m-t", rechnungsNummer: "TEST-2027-001", ausgestelltAm: "2027-01-01", nettoCent: 50000, bruttoCent: 59500, waehrung: "EUR", istTestrechnung: true },
+        { id: "re-entwurf", mandantId: "m-e", rechnungsNummer: "ENT-2027-001", ausgestelltAm: "2027-01-01", nettoCent: 20000, bruttoCent: 23800, waehrung: "EUR", istEntwurf: true },
+      ],
+    });
+
+    const opStandard = offenePostenBerechnen(z, { stichtag: "2027-02-10" });
+    const kpis = betreiberKpisBerechnen({ zustand: z, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31", stichtag: "2027-02-10" });
+    expect(opStandard.posten.map((p) => p.rechnungId)).toEqual(["re-echt"]);
+    expect(opStandard.summeOffenCent).toBe(11900);
+    expect(opStandard.summeUeberfaelligCent).toBe(11900);
+    expect(opStandard.summeOffenCent).toBe(kpis.offenCent);
+    expect(opStandard.alterung.reduce((s, b) => s + b.betragCent, 0)).toBe(11900);
+
+    const opMitTest = offenePostenBerechnen(z, { stichtag: "2027-02-10", inklusiveTestrechnungen: true });
+    expect(opMitTest.posten.map((p) => p.rechnungId)).toEqual(["re-echt", "re-test"]);
+    expect(opMitTest.summeOffenCent).toBe(71400);
+    expect(opMitTest.posten.find((p) => p.rechnungId === "re-test")).toMatchObject({
+      mahnungGestoppt: true,
+      stoppGrund: "testrechnung",
+    });
+  });
+
+  it("erzeugt korrekte DATEV-EXTF Soll/Haben-Kennzeichen (Gutschrift, Storno, Teilerstattung, RL), überspringt 0-EUR-Belege und escapet Sonderzeichen/Umlaute/CRLF", () => {
+    let z = zustandErstellen({
+      rechnungen: [
+        { id: "re-1", mandantId: 'Müller; "GmbH"\r\n=1+1', rechnungsNummer: "RE-2027-001", ausgestelltAm: "2027-01-02", faelligAm: "2027-01-16", nettoCent: 10000, bruttoCent: 11900, waehrung: "EUR" },
+        { id: "re-2", mandantId: "Klinik Süd", rechnungsNummer: "RE-2027-002", ausgestelltAm: "2027-01-03", faelligAm: "2027-01-17", nettoCent: 20000, bruttoCent: 23800, waehrung: "EUR" },
+        { id: "re-null", mandantId: "Inklusiv GmbH", rechnungsNummer: "RE-2027-000", ausgestelltAm: "2027-01-04", faelligAm: "2027-01-18", nettoCent: 0, bruttoCent: 0, waehrung: "EUR" },
+      ],
+    });
+    z = gutschriftErstellen(z, {
+      ereignisId: "gs-1", rechnungId: "re-1", korrekturNummer: "GS-2027-001",
+      betragNettoCent: 2000, betragBruttoCent: 2380,
+      grund: "Kulanz-Gutschrift äöüÄÖÜß; \"Test\"", datum: "2027-01-08", urheber: "ops",
+    }).zustand;
+    z = stornoErstellen(z, {
+      ereignisId: "st-1", rechnungId: "re-2", korrekturNummer: "ST-2027-001",
+      grund: "Vollstorno wegen Auftragskorrektur.", datum: "2027-01-09", urheber: "ops",
+    }).zustand;
+    z = zahlungVerbuchen(z, {
+      ereignisId: "z-1", rechnungId: "re-1", betragCent: 9520,
+      datum: "2027-01-10", referenz: "SEPA-1", urheber: "bank",
+    }).zustand;
+    z = zahlungVerbuchen(z, {
+      ereignisId: "er-1", rechnungId: "re-1", betragCent: 1000, art: "erstattung",
+      datum: "2027-01-12", referenz: "REF-TEIL", urheber: "ops",
+    }).zustand;
+    z = zahlungVerbuchen(z, {
+      ereignisId: "rl-1", rechnungId: "re-1", betragCent: 5000, art: "ruecklastschrift",
+      datum: "2027-01-14", referenz: "RL-MD06", urheber: "bank",
+    }).zustand;
+
+    // CSV behält 0-EUR-Beleg für Prüfpfad; DATEV EXTF überspringt 0,00 EUR mit exakter Zeilenanzahl
+    const rjCsv = exportErzeugen({ art: "rechnungsjournal", format: "csv", zustand: z, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31" });
+    expect(rjCsv.zeilenAnzahl).toBe(5);
+    expect(rjCsv.daten).toContain("RE-2027-000");
+
+    const rjDatev = exportErzeugen({ art: "rechnungsjournal", format: "datev_extf", zustand: z, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31", erstellungsDatum: "2027-01-31" });
+    expect(rjDatev.zeilenAnzahl).toBe(4);
+    const rjLines = rjDatev.daten.slice(1).split("\r\n").filter(Boolean);
+    expect(rjLines).toHaveLength(6); // 2 Kopfzeilen + 4 Buchungszeilen (0-EUR übersprungen, kein CRLF-Splitting!)
+    expect(rjDatev.daten).not.toContain("RE-2027-000");
+    expect(rjDatev.daten).toContain('119,00;"S";"EUR";10000;8400;0201;RE-2027-001;"Rechnung Müller; ""GmbH"" =1+1"');
+    expect(rjDatev.daten).toContain('23,80;"H";"EUR";10000;8400;0801;GS-2027-001;');
+    expect(rjDatev.daten).toContain('238,00;"H";"EUR";10000;8400;0901;ST-2027-001;');
+
+    // Zahlungsjournal DATEV: Zahlung = S, Teil-Erstattung = H, Rücklastschrift = H
+    const zjDatev = exportErzeugen({ art: "zahlungsjournal", format: "datev_extf", zustand: z, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31" });
+    expect(zjDatev.zeilenAnzahl).toBe(3);
+    expect(zjDatev.daten).toContain('95,20;"S";"EUR";10000;8400;1001;');
+    expect(zjDatev.daten).toContain('10,00;"H";"EUR";10000;8400;1201;');
+    expect(zjDatev.daten).toContain('50,00;"H";"EUR";10000;8400;1401;');
+
+    // Offene Posten DATEV: Belegdatum nutzt echtes FaelligAm (16.01.) statt zeitraumBis (31.01.)
+    const opDatev = exportErzeugen({ art: "offene_posten", format: "datev_extf", zustand: z, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31", stichtag: "2027-01-20" });
+    expect(opDatev.zeilenAnzahl).toBe(1);
+    expect(opDatev.daten).toContain('60,00;"S";"EUR";10000;8400;1601;RE-2027-001;');
+  });
 });

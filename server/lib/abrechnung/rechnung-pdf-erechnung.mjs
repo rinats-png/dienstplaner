@@ -37,7 +37,7 @@ const RAND_L_MM = 16;
 const RAND_R_MM = 194;
 const INHALT_B_MM = RAND_R_MM - RAND_L_MM;
 const MAX_TEXT_ZEICHEN = 500;
-const STEUERZEICHEN_OHNE_TAB = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g; // eslint-disable-line no-control-regex
+const STEUERZEICHEN_OHNE_TAB = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g; // eslint-disable-line no-control-regex
 const RE_EMAIL_EINFACH = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
 const RE_SCHEME_ID = /^[0-9A-Z]{2,4}$/;
 const RE_LAND_ISO2 = /^[A-Z]{2}$/;
@@ -175,9 +175,9 @@ function sauberText(wert, max = MAX_TEXT_ZEICHEN) {
     .slice(0, max);
 }
 
-/** Strenges XML-1.0-Escaping über den gemeinsamen Helfer aus testrechnung-html.mjs. */
+/** Strenges XML-1.0-Escaping über den gemeinsamen Helfer aus testrechnung-html.mjs inkl. C1-Steuerzeichen. */
 export function xmlEscape(wert) {
-  return htmlEscape(String(wert ?? ""));
+  return htmlEscape(String(wert ?? "").replace(/[\u007F-\u009F]/g, ""));
 }
 
 /** Prüft, ob die Rechnung als Entwurf/Testrechnung mit Wasserzeichen markiert werden muss (fail-closed). */
@@ -363,6 +363,10 @@ function berechneSummen(rechnung, positionen) {
   const rohRabattCent = rechnung.rabattCent !== undefined
     ? centZuBigInt(rechnung.rabattCent)
     : (rechnung.rabattBetrag !== undefined ? euroZuBigIntCent(rechnung.rabattBetrag) : 0n);
+
+  if (rohRabattCent < 0n) {
+    throw new Error("rabattCent darf nicht negativ sein.");
+  }
 
   let rabattCent = rohRabattCent;
   // Rechnungsrabatt proportional über alle positiven Steuergruppen verteilen; keine Gruppe darf negativ werden.
@@ -961,8 +965,8 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     ...(paymentId ? [`    <cbc:PaymentID>${xmlEscape(paymentId)}</cbc:PaymentID>`] : []),
     ...(bt.iban ? [
       "    <cac:PayeeFinancialAccount>",
-      `      <cbc:ID>${xmlEscape(String(bt.iban).replace(/\s+/g, ""))}</cbc:ID>`,
-      ...(bt.bic ? [`      <cac:FinancialInstitutionBranch><cbc:ID>${xmlEscape(bt.bic)}</cbc:ID></cac:FinancialInstitutionBranch>`] : []),
+      `      <cbc:ID>${xmlEscape(String(bt.iban).replace(/\s+/g, "").toUpperCase())}</cbc:ID>`,
+      ...(bt.bic ? [`      <cac:FinancialInstitutionBranch><cbc:ID>${xmlEscape(String(bt.bic).replace(/\s+/g, "").toUpperCase())}</cbc:ID></cac:FinancialInstitutionBranch>`] : []),
       "    </cac:PayeeFinancialAccount>",
     ] : []),
     ...(mandatsRefXml ? [

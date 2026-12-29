@@ -1065,6 +1065,7 @@ export function berechnungErstellen(eingabe) {
           nichtRabattfaehigBasisCent: segNichtRabattfaehigBig,
           stichtag: pruefStichtag,
           rabatte: [...segStandardKandidaten, ...expliziteStandardRabatte],
+          verwendeteEinmalRabatte: eingabe.verwendeteEinmalRabatte || null,
         });
         nachStandardRabattfaehigBig += BigInt(segRabatt.rabattfaehigRestCent);
         nachStandardNichtRabattfaehigBig += BigInt(segRabatt.nichtRabattfaehigRestCent);

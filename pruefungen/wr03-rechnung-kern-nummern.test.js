@@ -811,4 +811,45 @@ describe("WR-03: Rechnungserstellung, Nummernkreise, Idempotenz & Unveränderlic
       expect(inhalt.includes(verboten)).toBe(false);
     }
   });
+
+  it("respektiert verwendeteEinmalRabatte auch für explizite Standardrabatte, rechnet Schaltjahr-Pro-rata (29 Tage) und trennt Jahreskreise 2026/2027", async () => {
+    const erst = berechnungErstellen({
+      abrechnungsMonat: "2028-02",
+      stichtag: "2028-02-15",
+      preisversion: AKTUELLE_PREISVERSION,
+      segmente: [{ von: "2028-02-01", bis: "2028-02-15", tarif: "pro", planer: 2 }],
+      rabatte: [{ id: "std-einmal-10", art: "prozent", kategorie: "standard", prozent: 10, dauer: "einmalig" }],
+    });
+    expect(erst.tageImMonat).toBe(29);
+    expect(erst.rabattHistorie.find((h) => h.id === "std-einmal-10").status).toBe("angewendet");
+
+    const erneut = berechnungErstellen({
+      abrechnungsMonat: "2028-02",
+      stichtag: "2028-02-15",
+      preisversion: AKTUELLE_PREISVERSION,
+      segmente: [{ von: "2028-02-01", bis: "2028-02-15", tarif: "pro", planer: 2 }],
+      rabatte: [{ id: "std-einmal-10", art: "prozent", kategorie: "standard", prozent: 10, dauer: "einmalig" }],
+      verwendeteEinmalRabatte: ["std-einmal-10"],
+    });
+    expect(erneut.rabattHistorie.find((h) => h.id === "std-einmal-10").status).toBe("bereits_verwendet");
+    expect(erneut.rabattAbzugCent).toBe(0);
+
+    const store = erstelleSpeicher();
+    const r2026 = await rechnungErstellen(store, {
+      modus: "test", art: "monatlich", mandantId: "m-j", vertragId: "v-j",
+      abrechnungsMonat: "2026-12", ausstellungsDatum: "2026-12-31", ustSatz: 19,
+      betreiber: BASIS_BETREIBER, mandantName: "Jahreswechsel GmbH", mandantAnschrift: "Weg 1, 10115 Berlin",
+      positionen: [{ text: "Abo", einzelCent: 10000, mengeZahl: 1 }],
+    });
+    const r2027 = await rechnungErstellen(store, {
+      modus: "test", art: "monatlich", mandantId: "m-j", vertragId: "v-j",
+      abrechnungsMonat: "2027-01", ausstellungsDatum: "2027-01-01", ustSatz: 19,
+      betreiber: BASIS_BETREIBER, mandantName: "Jahreswechsel GmbH", mandantAnschrift: "Weg 1, 10115 Berlin",
+      positionen: [{ text: "Abo", einzelCent: 10000, mengeZahl: 1 }],
+    });
+    expect(r2026.rechnung.nummer).toBe("TEST-2026-000001");
+    expect(r2027.rechnung.nummer).toBe("TEST-2027-000001");
+    expect((await zaehlerStandLesen(store, { modus: "produktiv", jahr: 2026 })).lfd).toBe(0);
+    expect((await zaehlerStandLesen(store, { modus: "produktiv", jahr: 2027 })).lfd).toBe(0);
+  });
 });

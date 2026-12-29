@@ -1083,4 +1083,94 @@ describe("P1 Track B Server Fixes (Bug #1, Bug #2, Bug #4)", () => {
     expect(rKaputt.status).toBe(503);
     expect((await rKaputt.json()).code).toBe("STORE_BESCHAEDIGT");
   });
+
+  it("(e7) W-R02c: flachSegVon nutzt beginnAm als Fallback für gueltigAb bei Teilmonatsabrechnung", async () => {
+    const basisKat = {
+      status: "aktiv",
+      preisversion: AKTUELLE_PREISVERSION,
+      tarifId: "pro",
+      standorte: 1,
+      planer: 1,
+    };
+
+    const rLauf = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungslauf", {
+      methode: "POST",
+      body: {
+        modus: "test",
+        monat: "2026-12",
+        abrechnungstag: 1,
+        kunden: [
+          {
+            raum: "standard",
+            mandantId: "m-fl-bm-pos",
+            vertragId: "vt-fl-bm-pos",
+            vertragDaten: {
+              status: "aktiv",
+              beginnAm: "2026-12-15",
+              positionen: [{ bezeichnung: "Festpreis", menge: 1, einzelpreisCent: 10000, intervall: "monatlich" }],
+            },
+          },
+          {
+            raum: "standard",
+            mandantId: "m-fl-bm-kat",
+            vertragId: "vt-fl-bm-kat",
+            vertragDaten: { ...basisKat, beginnAm: "2026-12-15" },
+          },
+          {
+            raum: "standard",
+            mandantId: "m-fl-bm-ws",
+            vertragId: "vt-fl-bm-ws",
+            vertragDaten: { ...basisKat, gueltigAb: "   ", beginnAm: "2026-12-15" },
+          },
+          {
+            raum: "standard",
+            mandantId: "m-fl-bm-pref",
+            vertragId: "vt-fl-bm-pref",
+            vertragDaten: { ...basisKat, gueltigAb: "2026-12-01", beginnAm: "2026-12-15" },
+          },
+        ],
+      },
+    }), basisDeps());
+
+    expect(rLauf.status).toBe(200);
+    const jLauf = await rLauf.json();
+    expect(jLauf.daten.erstellt).toBe(3);
+    expect(jLauf.daten.fehler).toBe(1);
+
+    const nachM = Object.fromEntries(jLauf.daten.monate[0].eintraege.map((e) => [e.mandantId, e]));
+    expect(nachM["m-fl-bm-pos"].fehlerCode).toBe("VERTRAG_TEILMONAT_POSITIONEN_MANUELL");
+
+    const rechKat = (await rechnungLesen(store, nachM["m-fl-bm-kat"].rechnungsNr)).rechnung;
+    expect(rechKat.abrechnungsArt).toBe("anteilig");
+    expect(rechKat.leistungszeitraumVon).toBe("2026-12-15");
+    expect(rechKat.leistungszeitraumBis).toBe("2026-12-31");
+
+    const erwartetAnteil = berechnungErstellen({
+      abrechnungsMonat: "2026-12",
+      preisversion: AKTUELLE_PREISVERSION,
+      tarif: "pro",
+      standorte: 1,
+      planer: 1,
+      zahlweise: "monat",
+      segmente: [{ von: "2026-12-15", bis: "2026-12-31", preisversion: AKTUELLE_PREISVERSION, tarif: "pro", standorte: 1, planer: 1, zahlweise: "monat" }],
+    });
+    expect(rechKat.nettoCent).toBe(erwartetAnteil.nettoCent);
+
+    const rechWs = (await rechnungLesen(store, nachM["m-fl-bm-ws"].rechnungsNr)).rechnung;
+    expect(rechWs.abrechnungsArt).toBe("anteilig");
+    expect(rechWs.leistungszeitraumVon).toBe("2026-12-15");
+    expect(rechWs.nettoCent).toBe(erwartetAnteil.nettoCent);
+
+    const rechPref = (await rechnungLesen(store, nachM["m-fl-bm-pref"].rechnungsNr)).rechnung;
+    expect(rechPref.abrechnungsArt).toBe("monatlich");
+    const erwartetVoll = berechnungErstellen({
+      abrechnungsMonat: "2026-12",
+      preisversion: AKTUELLE_PREISVERSION,
+      tarif: "pro",
+      standorte: 1,
+      planer: 1,
+      zahlweise: "monat",
+    });
+    expect(rechPref.nettoCent).toBe(erwartetVoll.nettoCent);
+  });
 });

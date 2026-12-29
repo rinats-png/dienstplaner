@@ -608,4 +608,23 @@ describe("E-10 Kontakt: Einmal-Quittung nur bei echter Annahme", () => {
     expect(fehler503.status).toBe(503);
     expect(fehler503.daten).not.toHaveProperty("quittung");
   });
+
+  it("setzt Idempotenzschlüssel bei interner Kontaktmail und gibt Einmal-Marke bei unsicher: true nicht wieder frei", async () => {
+    gesendet.length = 0;
+    versandErgebnis = { ok: false, klasse: "temporaer", unsicher: true };
+    const m = marke();
+    const erst = await anfrage({ ...KONTAKT, marke: m, website: "" });
+    expect(erst.status).toBe(502);
+    expect(erst.daten).not.toHaveProperty("quittung");
+    expect(gesendet).toHaveLength(1);
+    expect(gesendet[0].opt?.idempotenz).toMatch(/^intern-kontakt-ack-[0-9a-f]{24}$/);
+
+    // Dieselbe Marke darf nach unsicherem Ausgang nicht erneut versenden (still verworfen, keine Quittung, keine Doppelmail)
+    versandErgebnis = { ok: true, id: "pruef-ok" };
+    const zweit = await anfrage({ ...KONTAKT, marke: m, website: "" });
+    expect(zweit.status).toBe(200);
+    expect(zweit.daten).toEqual({ ok: true, hinweis: K.HINWEIS_ERFOLG });
+    expect(zweit.daten).not.toHaveProperty("quittung");
+    expect(gesendet).toHaveLength(1);
+  });
 });

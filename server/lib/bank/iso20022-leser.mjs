@@ -46,7 +46,7 @@ const WURZEL_ZU_TYP = Object.freeze({
   BkToCstmrDbtCdtNtfctn: "camt.054",
   CstmrPmtStsRpt: "pain.002",
 });
-const RUECKLAST_VERMERK_MUSTER = /^(?:MD01|MD02|MD06|MD07|AC01|AC04|AC06|AG01|AG02|AM04|AM05|BE05|CNOR|DNOR|FF01|FOCR|MS02|MS03|RC01|RR01|RR02|RR03|RR04|SL01|TM01)$/;
+const RUECKLAST_VERMERK_MUSTER = /^(?:MD01|MD02|MD06|MD07|AC01|AC04|AC06|AC13|AG01|AG02|AM04|AM05|BE04|BE05|CNOR|DNOR|FF01|FOCR|MS02|MS03|RC01|RR01|RR02|RR03|RR04|SL01|TM01)$/;
 
 const tief = (w) => {
   if (!w || typeof w !== "object") return w;
@@ -402,8 +402,11 @@ function rsnAusKnoten(knoten) {
   const rtrInf = kind(knoten, "RtrInf");
   const stsRsnInf = kind(knoten, "StsRsnInf");
   const rsnCd = textVon(rtrInf, ["Rsn", "Cd"])
+    || textVon(rtrInf, ["Rsn", "Prtry"])
     || textVon(stsRsnInf, ["Rsn", "Cd"])
+    || textVon(stsRsnInf, ["Rsn", "Prtry"])
     || textVon(knoten, ["Rsn", "Cd"])
+    || textVon(knoten, ["Rsn", "Prtry"])
     || null;
   const addtlListe = [
     ...texteVon(rtrInf, ["AddtlInf"]),
@@ -623,6 +626,7 @@ function camtTxDetailParsen(tx, fallbackWaehrung, fallbackCdtDbt, fallbackAcctSv
     ustrd,
     rsnCd,
     addtlInf,
+    hatRtrInf: kind(tx, "RtrInf") !== null,
     contraIban,
     contraName,
     gebuehrenCent: chrgs.gebuehrenCent,
@@ -671,6 +675,7 @@ function camtParsen(nachricht, typ) {
       let btchNbOfTxs = null;
       let btchMsgId = null;
       let btchPmtInfId = null;
+      const ntryHatRtrInf = kind(ntry, "RtrInf") !== null;
       const txDetails = [];
       for (const nd of kinder(ntry, "NtryDtls")) {
         const btch = kind(nd, "Btch");
@@ -749,7 +754,8 @@ function camtParsen(nachricht, typ) {
       }
       const istRuecklast = cdtDbtInd === "DBIT" && (
         rvslInd
-        || (rsnCd !== null && RUECKLAST_VERMERK_MUSTER.test(rsnCd))
+        || (ntryRsnCd !== null && (RUECKLAST_VERMERK_MUSTER.test(ntryRsnCd) || ntryHatRtrInf))
+        || (allein !== null && allein.rsnCd !== null && (RUECKLAST_VERMERK_MUSTER.test(allein.rsnCd) || allein.hatRtrInf || ntryHatRtrInf))
         || (bkTxCd !== null && (bkTxCd.family === "RRCT" || bkTxCd.subFamily === "RTRN" || bkTxCd.subFamily === "UPDD"))
       );
 

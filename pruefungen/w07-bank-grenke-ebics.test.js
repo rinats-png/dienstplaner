@@ -149,6 +149,24 @@ describe("W07-BANK — GRENKE BANK AG Profil (EBICS 3.0 + FinTS Alternative)", (
     expect(teilRef.profil.auftragsarten.CDD.unbestaetigt).toBe(false);
     expect(teilRef.profil.fintsAlternative.unbestaetigt).toBe(true);
     expect(teilRef.profil.unbestaetigteFelder).toContain("tageslimitCent");
+
+    // Leere/null/"unbekannt"-Felder dürfen trotz bestaetigungsRef niemals auf bestätigt springen
+    const leerMitRef = bankProfilErstellen({
+      bestaetigungsRef: "GRK-DOC-2026-02",
+      bestaetigteFelder: [...GRENKE_BANK_PROFIL.unbestaetigteFelder],
+    });
+    expect(leerMitRef.ok).toBe(true);
+    expect(leerMitRef.profil.unbestaetigt).toBe(true);
+    expect(leerMitRef.profil.liveZulaessig).toBe(false);
+    expect(leerMitRef.profil.unbestaetigteFelder).toEqual(GRENKE_BANK_PROFIL.unbestaetigteFelder);
+    expect(leerMitRef.profil.auftragsarten.CDD.unbestaetigt).toBe(true);
+    expect(leerMitRef.profil.fintsAlternative.unbestaetigt).toBe(true);
+    expect(bankProfilBereitschaftPruefen(leerMitRef.profil).bestaetigt).toBe(false);
+
+    // C1-Steuerzeichen (\u0080-\u009F) werden wie in bank-konfig.mjs abgewiesen
+    expect(bankProfilErstellen({ veuFreigabeVerfahren: "E\u0085" }).ok).toBe(false);
+    expect(bankProfilErstellen({ fintsAlternative: { tanVerfahren: "App\u009F" } }).ok).toBe(false);
+    expect(bankProfilErstellen({ bankName: "Bank\u0085" }).profil.bankName).toBe(GRENKE_BANK_PROFIL.bankName);
   });
 });
 

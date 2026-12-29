@@ -943,7 +943,7 @@ function datevExtfBauen(art, spalten, zeilen, { zeitraumVon, zeitraumBis, erstel
     String(sachkontenLaenge),
     von,
     bis,
-    `"${bezeichnung}"`,
+    `"${bezeichnung.replace(/"/g, '""')}"`,
     '""',
     "1",
     "0",
@@ -962,21 +962,28 @@ function datevExtfBauen(art, spalten, zeilen, { zeitraumVon, zeitraumBis, erstel
     '"Buchungstext"',
   ].join(";");
 
-  const datenZeilen = zeilen.map((z) => {
-    const idxDatum = spalten.indexOf("Datum");
-    const idxBetrag = spalten.findIndex((s) => s.includes("Brutto_Cent") || s.includes("Betrag_Cent") || s.includes("OffenerSaldo_Cent"));
-    const idxNr = spalten.findIndex((s) => s.includes("nummer") || s.includes("Nummer") || s === "BuchungsId" || s === "Monat");
-    const idxMandant = spalten.indexOf("Mandant");
+  const idxArt = spalten.indexOf("Art");
+  const idxDatum = spalten.indexOf("Datum") >= 0 ? spalten.indexOf("Datum") : spalten.indexOf("FaelligAm");
+  const idxBetrag = spalten.findIndex((s) => s.includes("Brutto_Cent") || s.includes("Betrag_Cent") || s.includes("OffenerSaldo_Cent"));
+  const idxNr = spalten.findIndex((s) => s.includes("nummer") || s.includes("Nummer") || s === "BuchungsId" || s === "Monat");
+  const idxMandant = spalten.indexOf("Mandant");
+
+  const datenZeilen = [];
+  for (const z of zeilen) {
+    const betragCent = idxBetrag >= 0 ? zuBigIntCent(z[idxBetrag]) : 0n;
+    if (betragCent === 0n) continue;
     const datumIso = idxDatum >= 0 ? String(z[idxDatum] || zeitraumBis) : zeitraumBis;
     const belegdatum = `${datumIso.slice(8, 10)}${datumIso.slice(5, 7)}`;
-    const betragCent = idxBetrag >= 0 ? zuBigIntCent(z[idxBetrag]) : 0n;
-    const sollHaben = betragCent < 0n ? "H" : "S";
+    const buchungsArt = idxArt >= 0 ? String(z[idxArt] || "") : "";
+    const istGegenbuchung = betragCent < 0n
+      || (art === "zahlungsjournal" && (buchungsArt === "erstattung" || buchungsArt === "ruecklastschrift"));
+    const sollHaben = istGegenbuchung ? "H" : "S";
     const belegfeld = csvFormelNeutralisieren(idxNr >= 0 ? z[idxNr] : art).slice(0, 36);
     const buchungstext = csvFormelNeutralisieren(
       idxMandant >= 0 ? `${z[0]} ${z[idxMandant]}` : `${art} ${belegfeld}`,
     ).slice(0, 60);
     const wkz = waehrungCode(z[idxWaehrung]);
-    return [
+    datenZeilen.push([
       centZuAbsKommaEuro(betragCent),
       `"${sollHaben}"`,
       `"${wkz}"`,
@@ -985,10 +992,13 @@ function datevExtfBauen(art, spalten, zeilen, { zeitraumVon, zeitraumBis, erstel
       belegdatum,
       csvZelle(belegfeld),
       csvZelle(buchungstext),
-    ].join(";");
-  });
+    ].join(";"));
+  }
 
-  return `\uFEFF${[extfKopf, extfSpalten, ...datenZeilen].join("\r\n")}\r\n`;
+  return {
+    csv: `\uFEFF${[extfKopf, extfSpalten, ...datenZeilen].join("\r\n")}\r\n`,
+    zeilenAnzahl: datenZeilen.length,
+  };
 }
 
 function spaltenNameExcel(index) {
@@ -1229,12 +1239,13 @@ export function exportErzeugen(eingabe) {
     };
   }
   if (format === "datev_extf") {
+    const datev = datevExtfBauen(art, spalten, zeilen, { zeitraumVon, zeitraumBis, erstellungsDatum, betreiberMeta });
     return {
       dateiname: `${basisName}-datev-extf.csv`,
       mime: "text/csv; charset=utf-8",
-      daten: datevExtfBauen(art, spalten, zeilen, { zeitraumVon, zeitraumBis, erstellungsDatum, betreiberMeta }),
+      daten: datev.csv,
       hinweis: DATEV_HINWEIS,
-      zeilenAnzahl: zeilen.length,
+      zeilenAnzahl: datev.zeilenAnzahl,
     };
   }
   if (format === "xlsx") {
@@ -1254,11 +1265,8 @@ export function exportErzeugen(eingabe) {
     { name: `${basisName}.xlsx`, daten: xlsxBuf },
   ];
   if (!DATEV_AGGREGAT_ARTEN.has(art)) {
-    const datevBuf = Buffer.from(
-      datevExtfBauen(art, spalten, zeilen, { zeitraumVon, zeitraumBis, erstellungsDatum, betreiberMeta }),
-      "utf8",
-    );
-    paketDateien.push({ name: `${basisName}-datev-extf.csv`, daten: datevBuf });
+    const datev = datevExtfBauen(art, spalten, zeilen, { zeitraumVon, zeitraumBis, erstellungsDatum, betreiberMeta });
+    paketDateien.push({ name: `${basisName}-datev-extf.csv`, daten: Buffer.from(datev.csv, "utf8") });
   }
   const metaJson = JSON.stringify(auditDetailsBereinigen({
     art,
