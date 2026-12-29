@@ -155,5 +155,14 @@ describe("D-06: Teilweg eintraege.anfragen weist fremde Anträge mit 403 TEILE_F
     const fremdPartner = antrag("r_tausch03", "pk-ar-01", { typ: "tausch", status: "offen", partnerId: "pk-sp-01" });
     expect(teileFormFehler(rumpf([{ id: fremdPartner.id, alt: fremdPartner, neu: { ...fremdPartner, partnerAntwort: "ja" } }]), maSitz))
       .toMatchObject({ status: 403, code: "TEILE_FREMD" });
+
+    expect(teileFormFehler(rumpf([{ id: offenTausch.id, alt: offenTausch, neu: { ...offenTausch, typ: "abwesenheit" } }]), maSitz))
+      .toMatchObject({ status: 403, code: "TEILE_FREMD" });
+    expect(teileFormFehler(rumpf([{ id: offenTausch.id, alt: offenTausch, neu: { ...offenTausch, status: "genehmigt" } }]), maSitz))
+      .toMatchObject({ status: 403, code: "TEILE_FREMD" });
+    expect(teileFormFehler(rumpf([{ id: "r_trim01", alt: null, neu: antrag("r_trim01", "pk-pf-02") }]), { rolle: "mitarbeiter", person: "   " }))
+      .toMatchObject({ status: 403, code: "TEILE_FREMD" });
+    expect(teileFormFehler(rumpf([{ id: "r_trim02", alt: null, neu: antrag("r_trim02", " pk-pf-02 ") }]), { rolle: "mitarbeiter", person: "pk-pf-02" }))
+      .toMatchObject({ status: 403, code: "TEILE_FREMD" });
   });
 });

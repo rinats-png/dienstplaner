@@ -221,11 +221,15 @@ function eintraegeFormFehler(e, kern, sitzung) {
       /* D-06: Beschäftigte ändern über den Teilweg nur eigene Anträge (oder erlaubte offene Tausch-Interaktionen) —
          fremde Anträge nie still verwerfen (200 ok:true), sondern fail-closed mit 403 TEILE_FREMD abweisen. */
       if (feld === "anfragen" && sitzung && sitzung.rolle === "mitarbeiter") {
-        const ich = sitzung.person !== null && sitzung.person !== undefined && String(sitzung.person) !== ""
-          ? String(sitzung.person)
+        const ich = sitzung.person !== null && sitzung.person !== undefined && String(sitzung.person).trim() !== ""
+          ? String(sitzung.person).trim()
           : null;
         if (!ich) return f("Anträge ändern sich ohne zugeordnete Person nicht.", 403, "TEILE_FREMD");
-        const pid = (x) => (x && x.personId !== null && x.personId !== undefined && String(x.personId) !== "" ? String(x.personId) : null);
+        const pid = (x) => {
+          if (!x || x.personId === null || x.personId === undefined) return null;
+          const roh = String(x.personId);
+          return roh.trim() !== "" && roh === roh.trim() ? roh : null;
+        };
         const altPid = z.alt ? pid(z.alt) : null;
         const neuPid = z.neu ? pid(z.neu) : null;
         if (z.alt === null) {
@@ -235,8 +239,10 @@ function eintraegeFormFehler(e, kern, sitzung) {
         } else if (altPid === ich) {
           if (neuPid !== ich) return f("Eigene Anträge lassen sich nicht auf andere Personen übertragen.", 403, "TEILE_FREMD");
         } else {
-          const tauschOffen = z.alt.typ === "tausch" && z.alt.status === "offen" && altPid !== null && neuPid === altPid
-            && (!z.alt.partnerId || String(z.alt.partnerId) === ich);
+          const tauschOffen = z.alt.typ === "tausch" && z.alt.status === "offen"
+            && z.neu.typ === "tausch" && z.neu.status === "offen"
+            && altPid !== null && neuPid === altPid
+            && (!z.alt.partnerId || String(z.alt.partnerId).trim() === ich);
           if (!tauschOffen) return f("Anträge anderer Personen ändern sich so nicht.", 403, "TEILE_FREMD");
         }
       }
