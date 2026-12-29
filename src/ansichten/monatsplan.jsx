@@ -2,9 +2,9 @@
 import { useState, useMemo, Fragment } from "react";
 import { einheitAm, einheitenImZeitraum, einheitDienst, abweichendVomBetriebsmodell, imDienst, schichtmodellWirkungAm } from "../../server/lib/fachpruefung.mjs";
 import { schichtmodellHinweis } from "../lib/schichtmodell-schalter.js";
-import { pad, pISO, dow, dim_, dauer } from "../regelwerk.js";
+import { pad, pISO, dow, dim_, dauer, addDays, montag, isoKw } from "../regelwerk.js";
 import { C } from "../farben.js";
-import { Card, Lab, Leer, Schalter, Filterleiste, Planzelle, Btn, Sel, Seg, H1 } from "../ui/bausteine.jsx";
+import { Card, Lab, Leer, Schalter, Filterleiste, Planzelle, Btn, Sel, Seg, H1, Pill } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { lesbar, NUM } from "../ui/thema.js";
 import { DOW, DOW_LANG, MON, heute, fLang } from "../lib/datum.js";
@@ -12,9 +12,9 @@ import { n1, dienstZeiten } from "../lib/format.js";
 import { Zeitwahl } from "../gestalt/ansichten.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { Freigabeleiste, FreigabeKnopf } from "./freigabeleiste.jsx"; import { entwurfAktiv } from "../lib/entwurfsansicht.js";
-import { Wochenliste } from "./wochenliste.jsx";
+import { Wochenliste, wochenAnkerFuerMonat, wochenTage, wochenBereichText } from "./wochenliste.jsx";
 import { RegelsperreHinweis } from "./tagesdetail.jsx";   // ANW-T03-1
-import { Monatskennzahlen } from "../komponenten/monatskopf.jsx";
+import { Monatskennzahlen, monatsPruefstand } from "../komponenten/monatskopf.jsx";
 import { Tagesfazit } from "./tagesfazit.jsx";
 import { Anheftungen } from "./anheftungen.jsx";
 import { PlanerVerteilung } from "./planer-steuerung.jsx";
@@ -32,7 +32,7 @@ import { monatsLage } from "../lib/planhilfen.js";
 import { PlanungsreifeKarte } from "./automatisierung/PlanungsreifeKarte.jsx";
 import { useTouchPlanung } from "../tablet/useTouchPlanung.js";
 import { TabletMonatsplanWerkzeugleiste } from "../tablet/TabletMonatsplanWerkzeugleiste.jsx";
-import { useRef } from "react";
+import { useRef, useEffect } from "react";
 
 /* WP-40 (WCAG 2.5.3 Label in Name): Der zugängliche Name einer Plan-Zelle beginnt mit dem, was sichtbar in ihr steht
    (Kopf: „So“ bzw. „Fei“ und „01“; Einheit: Kürzel und „2 ab“; Besetzung: „3/4“), danach folgt die Erklärung.
@@ -99,11 +99,58 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
   const tage = useMemo(() => Array.from({ length: n }, (_, i) => `${ym}-${pad(i + 1)}`), [ym, n]);
   const map = useMemo(() => Object.fromEntries(dienstarten.map((d) => [d.id, d])), [dienstarten]);
   const d0 = heute();
+  const [wochenAnker, setWochenAnker] = useState(() => wochenAnkerFuerMonat(ym, d0));
+  const [heuteSignal, setHeuteSignal] = useState(0);
+  const vorherYmRef = useRef(ym);
+  useEffect(() => {
+    if (vorherYmRef.current !== ym) {
+      vorherYmRef.current = ym;
+      setWochenAnker((aktuell) => {
+        const wt = wochenTage(aktuell);
+        if (wt.some((t) => t.slice(0, 7) === ym)) return aktuell;
+        return wochenAnkerFuerMonat(ym, d0);
+      });
+    }
+  }, [ym, d0]);
+  const wochenTageListe = useMemo(() => wochenTage(wochenAnker), [wochenAnker]);
+  const wochenBereich = useMemo(() => wochenBereichText(wochenTageListe), [wochenTageListe]);
+  const wochenKw = wochenTageListe.length ? isoKw(wochenTageListe[0]) : null;
+  const wochenAnsichtAktiv = schmal || woche;
   const bes = useMemo(() => Object.fromEntries(tage.map((d) => [d, besetzung(m, d)])), [m, tage]);
-  const shift = (k) => { const d = new Date(y, mo - 1 + k, 1); setYm(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`); };
+  const shift = (k) => {
+    const d = new Date(y, mo - 1 + k, 1);
+    const zielYm = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+    setWochenAnker(wochenAnkerFuerMonat(zielYm, d0));
+    setYm(zielYm);
+  };
+  const setzeWochenAnker = (neuDatum) => {
+    const anker = montag(neuDatum);
+    setWochenAnker(anker);
+    const zielYm = anker.slice(0, 7);
+    if (zielYm !== ym) setYm(zielYm);
+  };
+  const wocheVerschieben = (delta) => setzeWochenAnker(addDays(wochenAnker, delta * 7));
+  const geheZuHeute = () => {
+    setWochenAnker(montag(d0));
+    setHeuteSignal((s) => s + 1);
+    setYm(d0.slice(0, 7));
+  };
   const lage = useMemo(() => monatsLage(m, tage, bes), [m, tage, bes]);
   const lageMap = useMemo(() => new Map(lage.tage.map((x) => [x.datum, x])), [lage.tage]);
   const ta = useMemo(() => teamAuslastung(m, ym, tage[0], standortId), [m, ym, tage, standortId]);
+  const wochenDaten = useMemo(() => {
+    if (!wochenAnsichtAktiv) return { bes, lage };
+    const fremd = wochenTageListe.filter((d) => !bes[d]);
+    if (!fremd.length) return { bes, lage };
+    const extraBes = Object.fromEntries(fremd.map((d) => [d, besetzung(m, d)]));
+    const gesamtBes = { ...bes, ...extraBes };
+    const extraLage = monatsLage(m, fremd, extraBes);
+    return {
+      bes: gesamtBes,
+      lage: { ...lage, tage: [...lage.tage, ...extraLage.tage] },
+    };
+  }, [wochenAnsichtAktiv, wochenTageListe, bes, lage, m]);
+  const kennzahlDaten = useMemo(() => monatsPruefstand(sitz, ym, tage, bes, ta), [sitz, ym, tage, bes, ta]);
   /* Nur die Einheiten des gewählten Standorts erscheinen im Raster. Die
      Besetzungszeilen darunter bleiben, wie sie sind — eine Dienstart ist
      eine Eigenschaft des Betriebs, nicht eines Hauses. */
@@ -208,43 +255,98 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
     : 0;
   const unveroeffentlichteAnzahl = freigabe ? 0 : Math.max(1, aenderungenImMonat);
 
+  const hatNebenAktionen = darf(sitz, "plan.view.unit") || darf(sitz, "org.edit") || darf(sitz, "plan.edit.unit") || darf(sitz, "pattern.edit");
+  const { mb, mitPruefung, verstoesse, vorgabenOffen } = kennzahlDaten;
+  const unterbesetzText = mb.mitBedarf > 0
+    ? (mb.luecken > 0 ? `${mb.luecken} ${mb.luecken === 1 ? "offener Platz" : "offene Plätze"}` : "voll besetzt")
+    : null;
+  const subText = wochenAnsichtAktiv
+    ? `${wochenKw ? `KW ${wochenKw} · ` : ""}${wochenBereich} · ${stName || m.name} · ${anzahlWort(einheiten.length, m.einheitLabel)}`
+    : `${stName || m.name} · ${anzahlWort(einheiten.length, m.einheitLabel)}`;
+
   return (
     <div
       className={istTablet ? "mp-kompakt tmp-wurzel" : "mp-kompakt"}
       data-dichte={istTablet ? tabletDichte : undefined}
       style={istTablet ? { "--tmp-zoom": String(touch.zoom), backgroundColor: "transparent" } : undefined}
     >
-      <H1 sub={`${stName || m.name} · ${anzahlWort(einheiten.length, m.einheitLabel)}`}
+      <H1 sub={subText}
         right={<div style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap" }} className="noprint mp-werkzeugleiste">
           <Standortwahl m={m} wert={standortId} setWert={setStandortId} breit={180} />
           {!schmal && <div className="mk-umschalter"><Seg value={woche ? "woche" : "monat"} onChange={(v) => setWoche(v === "woche")} options={[{ id: "woche", label: "Woche" }, { id: "monat", label: "Monat" }]} /></div>}
-          {darf(sitz, "plan.view.unit") && <Btn onClick={() => akt.aushangPDF(ym, sitz.person.bereich !== "ALLE"
-            ? sitz.person.bereich : (einheiten.find((x) => !x.pool) || {}).id)}>Aushang</Btn>}
-          {/* ANW-T03-9: derselbe Export wie unter Betrieb → „Monatsplan als CSV“, mit demselben Recht (org.edit). */}
-          {darf(sitz, "org.edit") && <Btn onClick={akt.exportCSV}>Plan als CSV</Btn>}
-          {darf(sitz, "plan.edit.unit") && <Btn onClick={akt.oeffneMehrfach}>Mehrfach ändern</Btn>}
-          {darf(sitz, "pattern.edit") && <Btn onClick={akt.oeffneWizard}>Einrichtung</Btn>}
           {darf(sitz, "plan.edit.all") && <Btn onClick={akt.oeffneAssistent}>Planungsassistent</Btn>}
-          <Zeitwahl onZurueck={() => shift(-1)} onHeute={() => setYm(d0.slice(0, 7))} onWeiter={() => shift(1)} />{!entwurfAktiv(m) && <FreigabeKnopf sitz={sitz} ym={ym} akt={akt} />}</div>}>{MON[mo - 1]} {y}</H1>
+          {hatNebenAktionen && (
+            <details className="mp-aktionen" style={{ position: "relative" }}>
+              <summary className="btn btn-plain" style={{ listStyle: "none", display: "inline-flex", alignItems: "center", cursor: "pointer", whiteSpace: "nowrap" }}>
+                Weitere Aktionen
+              </summary>
+              <div role="group" aria-label="Weitere Aktionen" className="karte" style={{
+                position: "absolute", right: 0, top: "100%", marginTop: 4, zIndex: 25,
+                display: "flex", flexDirection: "column", gap: 4, padding: 6, minWidth: 172,
+              }}>
+                {darf(sitz, "plan.view.unit") && <Btn onClick={() => akt.aushangPDF(ym, sitz.person.bereich !== "ALLE"
+                  ? sitz.person.bereich : (einheiten.find((x) => !x.pool) || {}).id)}>Aushang</Btn>}
+                {/* ANW-T03-9: derselbe Export wie unter Betrieb → „Monatsplan als CSV“, mit demselben Recht (org.edit). */}
+                {darf(sitz, "org.edit") && <Btn onClick={akt.exportCSV}>Plan als CSV</Btn>}
+                {darf(sitz, "plan.edit.unit") && <Btn onClick={akt.oeffneMehrfach}>Mehrfach ändern</Btn>}
+                {darf(sitz, "pattern.edit") && <Btn onClick={akt.oeffneWizard}>Einrichtung</Btn>}
+              </div>
+            </details>
+          )}
+          <Zeitwahl
+            onZurueck={() => (wochenAnsichtAktiv ? wocheVerschieben(-1) : shift(-1))}
+            onHeute={geheZuHeute}
+            onWeiter={() => (wochenAnsichtAktiv ? wocheVerschieben(1) : shift(1))}
+            zurueck={wochenAnsichtAktiv ? "Vorige Woche" : "Zurück"}
+            weiter={wochenAnsichtAktiv ? "Nächste Woche" : "Weiter"}
+          />{!entwurfAktiv(m) && <FreigabeKnopf sitz={sitz} ym={ym} akt={akt} />}</div>}>{MON[mo - 1]} {y}</H1>
       <RegelsperreHinweis m={m} oeffneTag={oeffneTag} />
-      <details className="mp-details" open={entwurfAktiv(m)}>
-        <summary className="mp-details-kopf noprint">
-          <span className="mp-details-titel">Kennzahlen, Freigabe &amp; Standorte</span>
-          <span className="mp-details-meta">
-            {freigabe ? `Freigegeben · Stand ${freigabe.stand}` : "Entwurf"}{stName ? ` · ${stName}` : ""}
-          </span>
-        </summary>
-        <div className="mp-details-inhalt">
-          <Monatskennzahlen sitz={sitz} ym={ym} tage={tage} bes={bes} ta={ta} />
-          <Freigabeleiste sitz={sitz} ym={ym} akt={akt} ohneKnopf />{entwurf}
-          {standortId === ALLE_STANDORTE && (
-            <Standortleiste m={m} wert={standortId} setWert={setStandortId} />)}
+      <div className="mp-status-zeile" style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <details className="mp-details" open={entwurfAktiv(m)}>
+            <summary className="mp-details-kopf noprint">
+              <span className="mp-details-titel">Kennzahlen, Freigabe &amp; Standorte</span>
+              <span className="mp-details-meta" style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <Pill size="sm" tone={freigabe ? "ok" : "warn"}>{freigabe ? `Freigegeben · Stand ${freigabe.stand}` : "Entwurf"}</Pill>
+                {mitPruefung && verstoesse > 0 && (
+                  <Pill size="sm" tone="danger">{verstoesse} {verstoesse === 1 ? "Verstoß" : "Verstöße"}</Pill>
+                )}
+                {mitPruefung && verstoesse === 0 && vorgabenOffen && (
+                  <Pill size="sm" tone="warn">Prüfung unvollständig</Pill>
+                )}
+                {unterbesetzText && (
+                  <Pill size="sm" tone={mb.luecken > 0 ? "warn" : "ok"}>{unterbesetzText}</Pill>
+                )}
+                {stName && <span>{stName}</span>}
+              </span>
+            </summary>
+            <div className="mp-details-inhalt">
+              <Monatskennzahlen sitz={sitz} ym={ym} tage={tage} bes={bes} ta={ta} daten={kennzahlDaten} />
+              <Freigabeleiste sitz={sitz} ym={ym} akt={akt} ohneKnopf />{entwurf}
+              {standortId === ALLE_STANDORTE && (
+                <Standortleiste m={m} wert={standortId} setWert={setStandortId} />)}
+            </div>
+          </details>
         </div>
-      </details>
+        <details className="mp-kurzhilfe noprint" style={{ flexShrink: 0, position: "relative" }}>
+          <summary className="mp-details-kopf" style={{ whiteSpace: "nowrap" }}>
+            Tastaturkürzel
+          </summary>
+          <div role="region" aria-label="Tastaturkürzel im Monatsplan" className="karte" style={{
+            position: "absolute", right: 0, top: "100%", marginTop: 4, zIndex: 25,
+            padding: "8px 12px", minWidth: 260, fontSize: 12.5, color: C.dim,
+          }}>
+            <div><strong>Pfeiltasten:</strong> Zelle wechseln</div>
+            <div><strong>Pos1 / Ende:</strong> Zeilenanfang / -ende</div>
+            <div><strong>Bild auf / ab:</strong> Spaltenanfang / -ende</div>
+            <div><strong>Eingabe / Leertaste:</strong> Tag öffnen</div>
+          </div>
+        </details>
+      </div>
       {/* Referenz 08: das Planraster steht direkt unter Kennzahlen und Freigabestand, über der Falz; Tagesfazit und die
           Planer-Flächen (W4) folgen darunter. Auf dem Telefon tritt die Liste an die Stelle des Rasters — eine eigene Form,
           am Rechner wählbar über „Woche“. Team-Auslastung steht als Kachel oben (monatskopf.jsx). */}
-      {schmal || woche ? <Wochenliste sitz={sitz} ym={ym} oeffneTag={oeffneTag} bes={bes} lage={lage} stufe={!schmal} /> : <>
+      {schmal || woche ? <Wochenliste sitz={sitz} ym={ym} oeffneTag={oeffneTag} bes={wochenDaten.bes} lage={wochenDaten.lage} stufe={!schmal} wochenAnker={wochenAnker} onWochenAnkerChange={setzeWochenAnker} onHeute={geheZuHeute} heuteSignal={heuteSignal} /> : <>
       {/* Crystal 1.5: PlanGlas legt die Filterleiste in die Stufe über der Karte; das Raster bleibt (Tastaturgitter). */}
       <PlanGlas filter={<Filterleiste suche={suche} setSuche={setSuche} platzhalter={personen ? `${m.einheitLabel}, Person oder Dienstart …` : `${m.einheitLabel} oder Dienstart …`}
         rechts={<>
@@ -408,10 +510,11 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
       {PLANER_AN && <PlanerVerbessern m={m} ym={ym} sitz={sitz} akt={akt} />}<PlanGutachten ym={ym} sitz={sitz} oeffneTag={oeffneTag} />
       {istTablet && (
         <TabletMonatsplanWerkzeugleiste
-          monatLabel={`${MON[mo - 1]} ${y}`}
-          onVorherigerMonat={() => shift(-1)}
-          onNaechsterMonat={() => shift(1)}
-          onHeute={() => setYm(d0.slice(0, 7))}
+          wocheModus={wochenAnsichtAktiv}
+          monatLabel={wochenAnsichtAktiv ? wochenBereich : `${MON[mo - 1]} ${y}`}
+          onVorherigerMonat={() => (wochenAnsichtAktiv ? wocheVerschieben(-1) : shift(-1))}
+          onNaechsterMonat={() => (wochenAnsichtAktiv ? wocheVerschieben(1) : shift(1))}
+          onHeute={geheZuHeute}
           zoom={touch.zoom}
           zoomMin={touch.zoomMin}
           zoomMax={touch.zoomMax}
