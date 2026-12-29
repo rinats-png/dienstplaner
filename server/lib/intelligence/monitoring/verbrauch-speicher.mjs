@@ -141,7 +141,7 @@ const MUSTER_MODELL_VERSION = /^[A-Za-z0-9._:/-]{1,128}$/;
 const MUSTER_FINISH = /^[A-Z0-9_]{1,64}$/;
 const MUSTER_DATUM = /^\d{4}-\d{2}-\d{2}$/;
 const MUSTER_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
-const GEHEIM_MUSTER = /AIza[0-9A-Za-z_-]{10,}|sk-[0-9A-Za-z_-]{10,}|Bearer\s+[A-Za-z0-9._-]{8,}|-----BEGIN|PRIVATE KEY|[\r\n\0]/i;
+const GEHEIM_MUSTER = /(?:AIza[0-9A-Za-z_-]{10,}|(?<![A-Za-z0-9])sk-[0-9A-Za-z_-]{16,}|gh[pousr]_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|[Bb][Ee][Aa][Rr][Ee][Rr]\s+[A-Za-z0-9._~+/=-]{8,}|-----[Bb][Ee][Gg][Ii][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee] [Kk][Ee][Yy]|[\r\n\0])/;
 
 const MAX_TOKENS = 1_000_000_000;
 const MAX_CREDITS = 100_000;
