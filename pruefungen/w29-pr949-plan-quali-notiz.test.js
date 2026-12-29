@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { startbestand, planeMonat } from "../src/lib/fachlogik.js";
+import { describe, expect, it, vi } from "vitest";
+import { baueMandant, demoAnlage, pruefen, startbestand, planeMonat } from "../src/lib/fachlogik.js";
 import { aktionenBegleitung } from "../src/app/aktionen/begleitung.js";
 
 describe("planeMonat mit optionalem abTag", () => {
@@ -59,5 +59,69 @@ describe("loescheNotiz entfernt leere Schlüssel ohne Mutation", () => {
     expect(Object.prototype.hasOwnProperty.call(state.notizen, "p2|2026-12-29")).toBe(false);
     expect(orig.notizen["p2|2026-12-29"]).toHaveLength(1);
     expect(state.notizen["p1|2026-12-29"]).toEqual([{ id: "n2", text: "Zwei" }]);
+  });
+});
+
+describe("PB-36-11: explizite Qualifikationsgrundlagen ohne §-34a-Fallback", () => {
+  it("baueMandant setzt ohne explizite Angabe betrieb/person statt § 34a GewO", () => {
+    const m = baueMandant({
+      name: "Testbetrieb",
+      branche: "produktion",
+      einheitLabel: "Gruppe",
+      land: "BY",
+      tarif: "basis",
+      status: "test",
+      seit: "2026-01-01",
+      kontakt: "t@example.org",
+      anschrift: "Testweg 1",
+      domain: "example.org",
+      vorlage: "v4",
+      wochenstunden: 40,
+      groesse: 4,
+      ort: "Werk",
+      pool: 0,
+      pakete: ["industrie"],
+      qualifikationen: [["Interne Einweisung", "IE", 12, true, false, true]],
+      mindest: { F: { mo_do: 1, fr: 1, sa: 0, so: 0 }, S: { mo_do: 0, fr: 0, sa: 0, so: 0 }, N: { mo_do: 0, fr: 0, sa: 0, so: 0 } },
+      mindestQual: {},
+      posten: null,
+    }, 101);
+    const q = m.qualifikationen[0];
+    expect(q.harteSperre).toBe(true);
+    expect(q.ebene).toBe("betrieb");
+    expect(q.bezug).toBe("person");
+    expect(q.grundlage).toBe("Betriebliche Festlegung");
+  });
+
+  it("startbestand: Sachkunde §34a bleibt bund/danger, Staplerschein ist betrieb/warn (DGUV)", () => {
+    vi.useFakeTimers({ now: new Date("2026-11-06T10:00:00.000Z"), toFake: ["Date"] });
+    try {
+      const sb = startbestand().mandanten;
+      const sicherheit = sb.find((x) => x.branche === "sicherheit");
+      const produktion = sb.find((x) => x.branche === "produktion");
+
+      const sk = sicherheit.qualifikationen.find((q) => q.kurz === "SK");
+      expect(sk).toMatchObject({ harteSperre: true, ebene: "bund", bezug: "taetigkeit", grundlage: "§ 34a Abs. 1a GewO" });
+
+      const sta = produktion.qualifikationen.find((q) => q.kurz === "STA");
+      expect(sta).toMatchObject({
+        harteSperre: true,
+        ebene: "betrieb",
+        bezug: "taetigkeit",
+        grundlage: "DGUV Vorschrift 68, DGUV Grundsatz 308-001 — Beauftragung durch den Betrieb, Unterweisung jährlich",
+      });
+
+      const befProd = pruefen(produktion, "2026-11-01", "2026-11-30");
+      const sperrenProd = befProd.filter((b) => b.art === "sperre");
+      expect(sperrenProd.length).toBeGreaterThan(0);
+      expect(sperrenProd.every((b) => b.schwere === "warn" && b.ebene === "betrieb" && String(b.quelle).includes("DGUV Vorschrift 68"))).toBe(true);
+      expect(befProd.some((b) => b.art === "regelsatz" && b.ref === "q|q2|sperreOhneGesetz")).toBe(true);
+
+      const demoSich = demoAnlage().mandanten.find((x) => x.branche === "sicherheit");
+      const befSich = pruefen(demoSich, "2026-11-01", "2026-11-30");
+      expect(befSich.some((b) => b.art === "sperre" && b.schwere === "danger" && b.ebene === "bund" && b.quelle === "§ 34a Abs. 1a GewO")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

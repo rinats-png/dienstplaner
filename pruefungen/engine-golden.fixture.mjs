@@ -14,7 +14,14 @@
    Neu aufgenommen sind deshalb in den drei Demobetrieben genau `ist`, `konto` und `kontoWerte` (z. B. Sicherheit, sechste Person,
    Teilzeit mit Quote: Konto −39 → −23,3; Produktion: 91,2 → 100,7); `soll`, `sollWerte`, Befunde, Besetzung, personTag, Nachttage,
    Fachkraft, Verteilung und Kennzahlen sind bit-gleich geblieben, der leere Betrieb ganz
-   (Regeln und Zahlen: pruefungen/intelligence-soll-gutschrift.test.js). */
+   (Regeln und Zahlen: pruefungen/intelligence-soll-gutschrift.test.js).
+   29.12.2026, PB-36-11 (explizite Qualifikationsgrundlage in src/lib/fachlogik.js): `baueMandant()` nutzt keinen
+   §-34a-Bundesrecht-Fallback mehr. `Sachkunde §34a` (demo1) trägt weiterhin ausdrücklich `ebene: "bund"`,
+   `bezug: "taetigkeit"`, `grundlage: "§ 34a Abs. 1a GewO"` (danger/sperrt); `Staplerschein` (demo3) trägt wie
+   server/lib/branchen.mjs `ebene: "betrieb"`, `bezug: "taetigkeit"`, `grundlage: "DGUV Vorschrift 68, DGUV Grundsatz
+   308-001 — Beauftragung durch den Betrieb, Unterweisung jährlich"`. Dadurch ändert sich ausschließlich
+   `demo3-produktion`: `sperre` bleibt 23 (jetzt `warn` statt fälschlich `danger`), `schwer` 23→0, `regelsatz` 1→2
+   (Info `sperreOhneGesetz`), `befunde` 144→145 und `pruefen.sha`. Leerbetrieb, demo1 und demo2 sind bit-gleich. */
 import { createHash } from "node:crypto";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 
