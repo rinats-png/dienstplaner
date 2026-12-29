@@ -29,6 +29,9 @@ import { mindestTagOffen, imDienstImMonat } from "../server/lib/isteinfrieren.mj
 import { sollMonat, gutschriftTag } from "../server/lib/monatssoll.mjs";
 /* Den Planungsassistenten (planeMonat) und die Klartexte seiner Gründe gibt es nur einmal (fachlogik.js, assistentGruende.js). */
 import { offenText } from "./lib/assistentGruende.js";
+import { kontoGrenzen } from "../server/lib/kontogrenzen.mjs";
+import { ISTDATEN_TEXT } from "./istdaten.js";
+import { n1Ist } from "./lib/format.js";
 let _dunkel = false;
 const istDunkel = () => _dunkel;
 function themaSetzen(dunkel) {
@@ -5702,8 +5705,9 @@ function ermuedung(m, personId, tage) {
 
   /* Stundenkonto über der Grenze */
   const konto = stundenkonto(m, p, bis.slice(0, 7));
-  const grenze = m.einstellungen.ausgleichsgrenze || 40;
-  const ueber = Math.max(0, konto) / grenze;
+  const grenze = kontoGrenzen(m).warn;
+  /* Ohne Ist-Daten bleibt das Konto unberücksichtigt — und das wird gesagt. */
+  const ueber = konto === null ? 0 : Math.max(0, konto) / grenze;
 
   const G = ERMUEDUNG_GEWICHTE;
   const gruende = [];
@@ -5742,6 +5746,7 @@ function ermuedung(m, personId, tage) {
     gruende.push({ was: "Stundenkonto im Plus",
       wert: `${n1(konto)} Stunden`, punkte: Math.round(w) });
   }
+  if (konto === null) gruende.push({ was: "Stundenkonto nicht berücksichtigt", wert: ISTDATEN_TEXT, punkte: 0 });
 
   punkte = Math.round(punkte);
   const stufe = punkte >= ERMUEDUNG_STUFEN.hoch.ab ? "hoch"
@@ -5750,7 +5755,7 @@ function ermuedung(m, personId, tage) {
   return { stufe, punkte, gruende: gruende.sort((a, b) => b.punkte - a.punkte),
     dienste: gearbeitet.length, tage: n,
     nachtanteil: Math.round(nachtanteil * 100), serie, wechsel,
-    wochenendanteil: Math.round(weAnteil * 100), konto: n1(konto) };
+    wochenendanteil: Math.round(weAnteil * 100), konto: n1Ist(konto) };
 }
 
 /** Wer im Betrieb ist auffällig? Für die Übersicht der Planung. */
@@ -6958,6 +6963,21 @@ function selbsttest() {
     if (!(e3.punkte > er28.punkte || e3.stufe !== er28.stufe)) return false;
     return !hindernisse(belastet, erP, addDays(heute(), 3), da)
       .some((h) => /ermüd|ermued|belast/i.test(h)); })());
+  ok("Ermuedung nutzt ausgleichGrenze (20 h vs 60 h)", true, (() => {
+    const basisKto = stundenkonto(m, erP, heute().slice(0, 7));
+    const zielPlus = 25 - basisKto;
+    const pPlus = { ...erP, stundenuebertrag: (erP.stundenuebertrag || 0) + zielPlus };
+    const mPlus = (ausgleichGrenze) => ({
+      ...m,
+      memo: null,
+      einstellungen: { ...m.einstellungen, ausgleichGrenze },
+      personen: m.personen.map((p2) => (p2.id === erP.id ? pPlus : p2)),
+    });
+    const e20 = ermuedung(mPlus(20), erP.id, 28);
+    const e60 = ermuedung(mPlus(60), erP.id, 28);
+    const p20 = (e20.gruende.find((g2) => g2.was === "Stundenkonto im Plus") || { punkte: 0 }).punkte;
+    const p60 = (e60.gruende.find((g2) => g2.was === "Stundenkonto im Plus") || { punkte: 0 }).punkte;
+    return p20 === 15 && p60 === 0; })());
 
   /* --- Reihenfolge nach Dienstalter --- */
   ok("Alle Reihenfolgearten sind erklaert", true,

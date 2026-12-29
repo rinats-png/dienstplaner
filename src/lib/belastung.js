@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { ISTDATEN_TEXT } from "../istdaten.js";
 import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
+import { kontoGrenzen } from "../../server/lib/kontogrenzen.mjs";
 import { addDays, dow, between } from "../regelwerk.js";
 import { heute } from "./datum.js";
 import { n1, n1Ist } from "./format.js";
@@ -106,7 +107,7 @@ export function ermuedung(m, personId, tage) {
 
   /* Stundenkonto über der Grenze */
   const konto = kontoPrognose(m, p, bis.slice(0, 7));
-  const grenze = m.einstellungen.ausgleichsgrenze || 40;
+  const grenze = kontoGrenzen(m).warn;
   /* Ohne Ist-Daten bleibt das Konto unberücksichtigt — und das wird gesagt. */
   const ueber = konto === null ? 0 : Math.max(0, konto) / grenze;
 
