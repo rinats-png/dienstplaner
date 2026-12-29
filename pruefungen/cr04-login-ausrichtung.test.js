@@ -14,13 +14,9 @@ describe("CR-04-LOGIN-FIX: Einstieg zentriert und ohne doppelten Trennstrich", (
   it("main.jsx behält das 680-px-<main> und richtet schmale Einstiegszustände über .c15-einstieg-schmal mittig aus", () => {
     const main = lies("src/main.jsx");
     expect(main).toContain('<main style={{ width: "min(680px, 100%)", margin: "0 auto" }}>');
-    expect(main).toContain(
-      "const schmalEinstieg = verifizieren || kontoZuerst || (demos !== null && !(demos.length > 0 && !mitCode));",
-    );
-    expect(main).toContain('<div className={schmalEinstieg ? "c15-einstieg-schmal" : undefined}>');
-    expect(main).toContain(
-      '<div className="v4-karte" style={{ ...GLAS_KARTE, padding: 32, maxWidth: 430, margin: "0 auto", boxSizing: "border-box" }}>',
-    );
+    expect(main).toContain("const schmalEinstieg = verifizieren || kontoZuerst;");
+    expect(main).toContain('<div className={schmalEinstieg ? "c15-einstieg-schmal" : "c16-einstieg-fluss"}>');
+    expect(main).toContain('<div className="v4-karte c16-einstieg-karte" style={GLAS_KARTE}>');
   });
 
   it("crystal.css definiert .c15-einstieg-schmal mit 430-px-Achse und box-sizing: border-box ohne Farbliterale", () => {
@@ -38,13 +34,13 @@ describe("CR-04-LOGIN-FIX: Einstieg zentriert und ohne doppelten Trennstrich", (
   it("Betreiberkonsole-Einstieg hat keinen eigenen borderTop mehr; nur RechtLeiste behält die eine Fußzeilen-Trennlinie", () => {
     const main = lies("src/main.jsx");
     const betreiberBlock = main.match(
-      /\{!begruessung && !verifizieren && !betreiber && \(\s*<div style=\{\{([^}]*)\}\}>[\s\S]*?Betreiberkonsole[\s\S]*?<\/div>\)\}/,
+      /\{!begruessung && !verifizieren && !betreiber && \(\s*<div className="c16-betreiber-wrap">([\s\S]*?)<\/div>\)\}/,
     );
     expect(betreiberBlock).not.toBeNull();
     expect(betreiberBlock[1]).not.toContain("borderTop");
-    expect(betreiberBlock[1]).toContain("marginTop: 26");
+    expect(main).toContain(".c16-betreiber-wrap{max-width:430px;margin:6px auto 0;text-align:center;}");
     expect(main).toContain(
-      "<RechtLeiste onOeffnen={setRecht} style={{ marginTop: 40, paddingTop: 22,\n      borderTop: `1px solid ${C.line}` }} />",
+      "<RechtLeiste onOeffnen={setRecht} style={{ marginTop: 28, paddingTop: 18,\n      borderTop: `1px solid ${C.line}` }} />",
     );
   });
 

@@ -20,7 +20,7 @@ import { DienstKarte } from "./dienstkarte.jsx";
 import { personTag, besetzung, offeneErfassung, useSchutzkonflikte, nachweisLage, tagesaufgaben, einrichtungsstand, belastbarkeit } from "../lib/fachlogik.js";
 import { darf, nurPruefzugang } from "../lib/berechtigung.js";
 import { ppugvZeilen, ppugvBrancheAktiv } from "../lib/planhilfen.js";
-import { StartGruss, StartAktionen, StartBento, StartBereich, bereichsAuswahl, bereichAusWahl, schnellwege } from "../komponenten/startkacheln.jsx";
+import { StartGruss, StartAktionen, StartBento, StartBereich, StartPlanZugang, bereichsAuswahl, bereichAusWahl, schnellwege } from "../komponenten/startkacheln.jsx";
 import { PlanungsreifeKarte } from "./automatisierung/PlanungsreifeKarte.jsx";
 import { CrystalKarte } from "../crystal15/CrystalFormen.jsx";
 
@@ -72,6 +72,11 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
      Betrieb steht dort noch nichts. Der Satz ohne Anrede ist der bessere. */
   const anrede = (p.vorname || "").trim();
 
+  const offeneAntraege = useMemo(
+    () => (darf(sitz, "req.approve.unit") ? (m.anfragen || []).filter((a) => a.status === "offen" && a.typ !== "einsatz") : []),
+    [m.anfragen, sitz]
+  );
+
   /* Die drei wichtigsten Sachen — nach Dringlichkeit und Tragweite geordnet. */
   const oben = useMemo(() => {
     const l = [];
@@ -91,7 +96,7 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
         titel: "Krankmeldung zu bestätigen", text: km.text,
         ton: "danger", weg: () => gehZu("lage"), knopf: "Im Lagebild öffnen" });
 
-    const offen = m.anfragen.filter((a) => a.status === "offen" && a.typ !== "einsatz").length;
+    const offen = offeneAntraege.length;
     if (offen && darf(sitz, "req.approve.unit"))
       l.push({ id: "antraege", zahl: offen, einheit: offen === 1 ? "Antrag" : "Anträge",
         titel: "Warten auf Entscheidung",
@@ -143,22 +148,42 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
     }
     const rang = { danger: 0, warn: 1, accent: 2 };
     return l.sort((a, b) => rang[a.ton] - rang[b.ton]).slice(0, 3);
-  }, [m, p.id, sitz, schutzkonflikte, aufgaben, belastbarDaten]);
+  }, [m, p.id, sitz, schutzkonflikte, aufgaben, belastbarDaten, offeneAntraege]);
+
+  const antraegeStand = useMemo(() => {
+    if (!darf(sitz, "req.approve.unit")) return null;
+    const labels = { urlaub: "Urlaub", tausch: "Tausch", krank: "Krank", frei: "Frei", sonderurlaub: "Sonderurlaub", gleitzeit: "Gleitzeit" };
+    const counts = new Map();
+    for (const a of offeneAntraege) {
+      const raw = a && (a.art || a.typ);
+      const key = String(raw || "sonstiges").toLowerCase();
+      const label = labels[key] || (raw ? String(raw) : "Sonstiges");
+      counts.set(label, (counts.get(label) || 0) + 1);
+    }
+    return {
+      anzahl: offeneAntraege.length,
+      details: [...counts.entries()].slice(0, 3).map(([k, n]) => `${n} ${k}`).join(" · "),
+      inOben: oben.some((o) => o.id === "antraege"),
+      weg: () => gehZu("antraege"),
+    };
+  }, [sitz, offeneAntraege, oben, gehZu]);
 
   const rest = aufgaben.filter((a) => !oben.some((o) => o.id === a.art || o.id === a.ziel));
+  const ohneBereich = !!(auswahl && auswahl.ohneBereich);
 
   return (
-    <div>
-      {/* Anrede, Schnellwege und Kacheln nach der Designreferenz (Ansicht 00) — src/komponenten/startkacheln.jsx.
-          Jede Zahl dort kommt aus einer bestehenden Funktion (besetzung, pruefen, belastbarkeit); fehlt die Grundlage
-          oder das Recht, fehlt die Kachel. */}
+    <div className="st-seite">
+      {/* W-C02 Reihenfolge: Begrüßung + Datum -> Bereichsauswahl + direkter Dienstplanzugang -> Besetzung/Aufgaben/Woche ->
+          organisatorische Hinweise -> sekundäre Schnellaktionen. Alle Zahlen stammen aus bestehenden Fachfunktionen. */}
       <StartGruss anrede={anrede} text={`${fLang(d0)} · ${oben.length === 0
         ? "Nichts braucht heute deine Aufmerksamkeit. Der Plan trägt."
-        : oben.length === 1 ? "Eine Sache steht heute an." : `${oben.length} Dinge stehen heute an — das erste zuerst.`}`}
-        rechts={<StartBereich auswahl={auswahl} wert={bereich} setWert={setBereich} />} />
+        : oben.length === 1 ? "Eine Sache steht heute an." : `${oben.length} Dinge stehen heute an — das erste zuerst.`}`} />
+      <div className="st-leitbar">
+        <StartBereich auswahl={auswahl} wert={bereich} setWert={setBereich} />
+        <StartPlanZugang sitz={sitz} gehZu={gehZu} ohneBereich={ohneBereich} />
+      </div>
       <StartBento sitz={sitz} oben={oben} d0={d0} gehZu={gehZu} oeffneTag={oeffneTag} einheit={bereich}
-        ohneBereich={!!(auswahl && auswahl.ohneBereich)} belastbar={belastbarDaten} />
-      <StartAktionen wege={schnellwege(sitz, akt, gehZu)} />
+        ohneBereich={ohneBereich} belastbar={belastbarDaten} antraegeStand={antraegeStand} />
       <PlanungsreifeKarte sitz={sitz} gehZu={gehZu} nurBeiLuecken />
 
       {/* Einrichtung und Untergrenzen: nur, wo es etwas zu zeigen gibt. */}
@@ -276,5 +301,6 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
             </CrystalKarte>
           </div>);
       })()}
+      <StartAktionen wege={schnellwege(sitz, akt, gehZu)} />
     </div>);
 }

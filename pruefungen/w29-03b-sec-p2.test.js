@@ -12,7 +12,7 @@
    4. `einladung-stapel`: unauthentifiziert `{}` → 401 (vor Aktionsprüfung)
    5. `governance`: `bestandLesenStreng` wirft bei beschädigtem Bestand (500 statt 403)
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -80,7 +80,17 @@ afterAll(async () => {
   await rm(wurzel, { recursive: true, force: true });
 });
 
+const FESTE_ZEIT = new Date("2026-12-29T08:00:00Z");
+
 describe("W29-03B / W29-19 Security-Hardening", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(FESTE_ZEIT);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   it("istFremdSitzung sperrt support und sonstige Sonderzugänge", () => {
     expect(istFremdSitzung({ rolle: "leitung" })).toBe(false);
     expect(istFremdSitzung({ rolle: "leitung", support: true })).toBe(true);

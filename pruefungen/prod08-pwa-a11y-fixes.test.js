@@ -27,6 +27,6 @@ describe("PROD-08: WCAG 2.5.3 Label in Name & 2.5.8 / 44px Touch-Targets", () =>
     }
     expect(src).toMatch(/minHeight:\s*44[\s\S]{0,120}Ich habe einen Zugangscode/);
     expect(src).toMatch(/minHeight:\s*44[\s\S]{0,120}Gerät oder Wiederherstellungscodes verloren\?/);
-    expect(src).toMatch(/minHeight:\s*44[\s\S]{0,120}Zurück zu den Testzugängen/);
+    expect(src).toMatch(/minHeight:\s*44[\s\S]{0,120}Zurück zur Anmeldung/);
   });
 });

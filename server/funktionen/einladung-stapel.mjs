@@ -1,5 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { bremse, vermerkeZuruecknehmen, eigeneVermerkeZuruecknehmen, kennungNachweisPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { einladungNachweisOhneGesamt, einladungStapelAn } from "../lib/schalter.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -58,6 +59,8 @@ export default async (req) => {
     /* Authentifizierung vor Rumpflesen und Aktionsprüfung (fail-closed: unauthentifiziert immer 401 statt 400). */
     const vorab = (await arbeitssitzungLesen(req, { store: ablage })).sitzung;
     if (!vorab) return antwort({ fehler: "Nicht angemeldet." }, 401);
+    const tor = await sitzungsRaumTor(ablage, vorab);
+    if (tor) return tor;
     const r = await rumpfLesen(req);
     if (r.antwort) return r.antwort;
     const rumpf = r.daten;

@@ -168,7 +168,7 @@ describe("Oberfläche", () => {
   it("kommt mit leerer Demoliste ohne Beispielbetriebe aus (Codefeld statt Liste)", async () => {
     const quelle = await readFile(new URL("../src/main.jsx", import.meta.url), "utf8");
     /* Die Beispielliste erscheint nur bei nicht leerer Liste; sonst das Codefeld. */
-    expect(quelle).toMatch(/\) : demos\.length > 0 && !mitCode \? \(<>/);
+    expect(quelle).toMatch(/demos && demos\.length > 0 && !mitCode && \(/);
     expect(quelle).toMatch(/demosGruppieren\(demos\)/);
     const demoAuswahl = await readFile(new URL("../src/lib/demo-auswahl.js", import.meta.url), "utf8");
     expect(demoAuswahl).toMatch(/if \(!Array\.isArray\(demos\) \|\| demos\.length === 0\) return \[\];/);

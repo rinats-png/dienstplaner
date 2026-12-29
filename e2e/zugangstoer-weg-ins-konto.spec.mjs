@@ -14,6 +14,7 @@ test.describe("Weg ins Konto unter Störung", () => {
     await page.route("**/api/demos", (r) => r.fulfill(json(200, { demos: [{ id: "d1", rolle: "mitarbeiter", gruppe: "Probe" }] })));
     await page.route("**/api/demo", (r) => r.fulfill(json(429, { fehler: "zu viele Anfragen", text: "Bitte in 5 Minuten erneut versuchen." })));
     await page.goto("/");
+    await page.locator("[data-demo-summary]").click();
     await page.getByRole("button", { name: /Beschäftigte/ }).click();
     await expect(page.getByRole("alert")).toHaveText("Zu viele Versuche. Bitte in 5 Minuten erneut versuchen.");
   });
@@ -23,6 +24,8 @@ test.describe("Weg ins Konto unter Störung", () => {
     await page.route("**/api/demos", (r) => r.fulfill(json(200, { demos: liste })));
     await page.goto("/");
     const hinweis = page.getByText("Die Daten sind erfunden");
+    await expect(hinweis).toBeHidden();
+    await page.locator("[data-demo-summary]").click();
     await expect(hinweis).toBeVisible();
     await page.getByRole("button", { name: "Ich habe einen Zugangscode" }).click();
     await expect(page.locator("#code")).toBeVisible();
