@@ -1,8 +1,134 @@
+  /* ── Kalender-Sprunglogik (reine Helfer, ohne DOM/Abhängigkeiten) ──
+     Hält das Ausgangsdatum als stabiles ankerDatum fest, sodass +10 Jahre und -10 Jahre
+     (sowie Legacy-Werte 3650/-3650) kalenderbasiert exakt zur Ausgangswoche zurückführen
+     und Schaltjahre wie 29.02.2028 den Anker nicht still verschieben. */
+  var demoPlan = (function () {
+    var TAG_MS = 86400000;
+    var JAHRESWECHSEL = { jahr: 2026, monat: 11, tag: 28 };
+
+    function datumZuMs(d) {
+      var t = new Date(0);
+      t.setUTCFullYear(d.jahr, d.monat, d.tag);
+      t.setUTCHours(0, 0, 0, 0);
+      return t.getTime();
+    }
+    function datumAusMs(ms) {
+      var d = new Date(ms);
+      return { jahr: d.getUTCFullYear(), monat: d.getUTCMonth(), tag: d.getUTCDate() };
+    }
+    function montag(ms) {
+      return ms - ((new Date(ms).getUTCDay() + 6) % 7) * TAG_MS;
+    }
+    function kopiereDatum(d) {
+      return { jahr: d.jahr, monat: d.monat, tag: d.tag };
+    }
+    function tageImMonat(jahr, monat) {
+      var t = new Date(0);
+      t.setUTCFullYear(jahr, monat + 1, 0);
+      t.setUTCHours(0, 0, 0, 0);
+      return t.getUTCDate();
+    }
+    function parseIsoDatum(str) {
+      var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(str == null ? "" : str).trim());
+      if (!m) return null;
+      var jahr = Number(m[1]), monat = Number(m[2]) - 1, tag = Number(m[3]);
+      var d = new Date(datumZuMs({ jahr: jahr, monat: monat, tag: tag }));
+      if (d.getUTCFullYear() !== jahr || d.getUTCMonth() !== monat || d.getUTCDate() !== tag) return null;
+      return { jahr: jahr, monat: monat, tag: tag };
+    }
+    function verschiebeKalenderJahr(anker, jahre) {
+      if (!anker || typeof jahre !== "number" || !isFinite(jahre) || Math.floor(jahre) !== jahre) return null;
+      var zielJahr = anker.jahr + jahre;
+      if (zielJahr < 1 || zielJahr > 9999) return null;
+      return {
+        jahr: zielJahr,
+        monat: anker.monat,
+        tag: Math.min(anker.tag, tageImMonat(zielJahr, anker.monat))
+      };
+    }
+    function berechneStart(ankerDatum, jahrVersatz, tagVersatz) {
+      var ziel = verschiebeKalenderJahr(ankerDatum, jahrVersatz);
+      if (!ziel) return NaN;
+      return montag(datumZuMs(ziel)) + tagVersatz * TAG_MS;
+    }
+    function erstelleZustand(ankerDatum, jahrVersatz, tagVersatz) {
+      var anker = kopiereDatum(ankerDatum || JAHRESWECHSEL);
+      var jv = jahrVersatz || 0;
+      var tv = tagVersatz || 0;
+      return {
+        ankerDatum: anker,
+        jahrVersatz: jv,
+        tagVersatz: tv,
+        start: berechneStart(anker, jv, tv)
+      };
+    }
+    function parseSprung(token) {
+      var s = String(token == null ? "" : token).trim();
+      if (s === "jahreswechsel") return { art: "jahreswechsel" };
+      if (s === "heute") return { art: "heute" };
+      var mJahr = /^([+-]?\d+)j$/i.exec(s);
+      if (mJahr) return { art: "jahr", wert: Number(mJahr[1]) };
+      var mWoche = /^([+-]?\d+)w$/i.exec(s);
+      if (mWoche) return { art: "tag", wert: Number(mWoche[1]) * 7 };
+      if (/^[+-]?\d+$/.test(s)) {
+        var n = Number(s);
+        if (!isFinite(n)) return null;
+        if (n === -3650) return { art: "jahr", wert: -10 };
+        if (n === 3650) return { art: "jahr", wert: 10 };
+        return { art: "tag", wert: n };
+      }
+      return null;
+    }
+    function wendeSprungAn(zustand, token, jetztMs) {
+      if (!zustand || !zustand.ankerDatum) return null;
+      var aktion = parseSprung(token);
+      if (!aktion) return null;
+      if (aktion.art === "jahreswechsel") return erstelleZustand(JAHRESWECHSEL, 0, 0);
+      if (aktion.art === "heute") {
+        var heuteMs = typeof jetztMs === "number" && isFinite(jetztMs) ? jetztMs : Date.now();
+        return erstelleZustand(datumAusMs(heuteMs), 0, 0);
+      }
+      var neu;
+      if (aktion.art === "jahr") {
+        neu = erstelleZustand(zustand.ankerDatum, zustand.jahrVersatz + aktion.wert, zustand.tagVersatz);
+        return isFinite(neu.start) ? neu : null;
+      }
+      var neuStart = montag(zustand.start + aktion.wert * TAG_MS);
+      if (!isFinite(neuStart)) return null;
+      var diffTage = Math.round((neuStart - zustand.start) / TAG_MS);
+      neu = erstelleZustand(zustand.ankerDatum, zustand.jahrVersatz, zustand.tagVersatz + diffTage);
+      return isFinite(neu.start) ? neu : null;
+    }
+    function wendeWocheAn(zustand, wochen) {
+      if (!zustand || !zustand.ankerDatum) return null;
+      var s = String(wochen == null ? "" : wochen).trim();
+      if (!/^[+-]?\d+$/.test(s)) return null;
+      var n = Number(s);
+      if (!isFinite(n)) return null;
+      var neu = erstelleZustand(zustand.ankerDatum, zustand.jahrVersatz, zustand.tagVersatz + n * 7);
+      return isFinite(neu.start) ? neu : null;
+    }
+    return {
+      datumZuMs: datumZuMs,
+      datumAusMs: datumAusMs,
+      montag: montag,
+      tageImMonat: tageImMonat,
+      parseIsoDatum: parseIsoDatum,
+      verschiebeKalenderJahr: verschiebeKalenderJahr,
+      erstelleZustand: erstelleZustand,
+      parseSprung: parseSprung,
+      wendeSprungAn: wendeSprungAn,
+      wendeWocheAn: wendeWocheAn
+    };
+  })();
+  if (typeof globalThis !== "undefined") globalThis.CENTRIC_DEMO_PLAN = demoPlan;
+  else if (typeof window !== "undefined") window.CENTRIC_DEMO_PLAN = demoPlan;
+
   /* ── Wochenplan (Beispieldaten) ──
      Dieselbe Arithmetik wie in der Anwendung: aus Zyklus und Versatz wird jeder Tag gerechnet. Die Woche wechselt nur
      auf Eingabe (Knopf, Tastatur, Berührung); es läuft nichts von selbst. Ohne Skript steht die Woche über Silvester
      fertig im HTML. */
-  var plan = document.querySelector("[data-plan]");
+  var plan = typeof document !== "undefined" ? document.querySelector("[data-plan]") : null;
   if (plan) {
     var ZYKLUS = __ZYKLUS__;
     var GRUPPEN = 6, VERSATZ = 4;
@@ -15,11 +141,9 @@
     var NAME = { F: "Frühdienst", S: "Spätdienst", N: "Nachtdienst", "-": "Frei" };
     var tab = document.getElementById("plan-tab");
     var bereichEl = document.getElementById("plan-bereich");
-    var start = Date.parse(plan.getAttribute("data-plan") + "T00:00:00Z");
+    var zustand = demoPlan.erstelleZustand(demoPlan.parseIsoDatum(plan.getAttribute("data-plan")), 0, 0);
+    var start = zustand.start;
 
-    function montag(ms) {
-      return ms - ((new Date(ms).getUTCDay() + 6) % 7) * TAG;
-    }
     function chip(code) {
       return '<span class="chip s' + code + '" title="' + NAME[code] + '"><span aria-hidden="true">' +
         (code === "-" ? "–" : code) + '</span><b class="sr">' + NAME[code] + "</b></span>";
@@ -57,21 +181,22 @@
     plan.addEventListener("click", function (ev) {
       var b = ev.target.closest("button");
       if (!b || !plan.contains(b)) return;
+      var neu = null;
       if (b.hasAttribute("data-woche")) {
-        start += Number(b.getAttribute("data-woche")) * 7 * TAG;
+        neu = demoPlan.wendeWocheAn(zustand, b.getAttribute("data-woche"));
       } else if (b.hasAttribute("data-sprung")) {
-        var v = b.getAttribute("data-sprung");
-        if (v === "jahreswechsel") start = Date.UTC(2026, 11, 28);
-        else if (v === "heute") start = montag(Date.now());
-        else start = montag(start + Number(v) * TAG);
+        neu = demoPlan.wendeSprungAn(zustand, b.getAttribute("data-sprung"));
       } else return;
+      if (!neu) return;
+      zustand = neu;
+      start = zustand.start;
       zeige();
       formen();
     });
   }
 
   /* ── Anträge (Beispieldaten): die seitliche Aussparung folgt der Auswahl ── */
-  var antraege = document.querySelector("[data-antraege]");
+  var antraege = typeof document !== "undefined" ? document.querySelector("[data-antraege]") : null;
   if (antraege) {
     var knoepfe = Array.prototype.slice.call(antraege.querySelectorAll(".antrag"));
     var details = Array.prototype.slice.call(antraege.querySelectorAll(".antrag-detail"));
@@ -95,7 +220,7 @@
   }
 
   /* ── Nur auf der Beispielseite: Besetzung filtern, Anträge im Beispiel entscheiden (nichts wird gespeichert oder gesendet) ── */
-  var filter = document.getElementById("nur-luecken");
+  var filter = typeof document !== "undefined" ? document.getElementById("nur-luecken") : null;
   if (filter) {
     filter.parentNode.parentNode.hidden = false;
     filter.addEventListener("change", function () {
@@ -139,6 +264,7 @@
     return !!d && d.getBoundingClientRect().left >= box.getBoundingClientRect().right - 1;
   }
   function formen() {
+    if (typeof document === "undefined") return;
     document.querySelectorAll(".plan, .antr-liste").forEach(function (box) {
       var platte = box.querySelector(":scope > .platte");
       var w = box.offsetWidth, h = box.offsetHeight;
@@ -186,13 +312,15 @@
     });
   }
   formen();
-  ["(prefers-reduced-motion: reduce)", "(forced-colors: active)", "(prefers-contrast: more)", "(prefers-reduced-transparency: reduce)"].forEach(function (q) {
-    try { var m = window.matchMedia(q); if (m.addEventListener) m.addEventListener("change", formen); } catch (e) { /* ohne matchMedia */ }
-  });
-  if (window.ResizeObserver) {
-    var ro = new ResizeObserver(function () { formen(); });
-    document.querySelectorAll(".plan, .antr-liste").forEach(function (b) { ro.observe(b); });
-  } else {
-    window.addEventListener("resize", formen);
+  if (typeof window !== "undefined" && typeof document !== "undefined") {
+    ["(prefers-reduced-motion: reduce)", "(forced-colors: active)", "(prefers-contrast: more)", "(prefers-reduced-transparency: reduce)"].forEach(function (q) {
+      try { var m = window.matchMedia(q); if (m.addEventListener) m.addEventListener("change", formen); } catch (e) { /* ohne matchMedia */ }
+    });
+    if (window.ResizeObserver) {
+      var ro = new ResizeObserver(function () { formen(); });
+      document.querySelectorAll(".plan, .antr-liste").forEach(function (b) { ro.observe(b); });
+    } else {
+      window.addEventListener("resize", formen);
+    }
   }
 
