@@ -514,8 +514,27 @@ describe("W-KIM-01: Verbrauchsspeicher — Unveränderlichkeit, Idempotenz, Mona
       ["personId", { personId: "p-123" }],
       ["apiKey", { apiKey: "abc" }],
       ["fremdtext", { fremdtext: "Benutzereingabe" }],
-      ["secret_in_titel", { funktionTitel: "AIzaSy1234567890abcdef" }],
-      ["secret_in_modellVersion", { modellVersion: "sk-1234567890abcdef" }],
+      ["secret_in_titel", { funktionTitel: ["AIza", "Sy", "1234567890abcdef"].join("") }],
+      ["secret_in_modellVersion", { modellVersion: ["sk", "-", "1234567890abcdef"].join("") }],
+      ["sk_proj_in_titel", { funktionTitel: ["sk", "-proj-", "FakeKey0123456789abcdef"].join("") }],
+      ["sk_ant_in_titel", { funktionTitel: ["sk", "-ant-", "FakeKey0123456789abcdef"].join("") }],
+      ["prefixed_sk_in_titel", { funktionTitel: ["FOO_", "sk", "-proj-", "FakeKey0123456789abcdef"].join("") }],
+      ["colon_sk_in_titel", { funktionTitel: ["key:", "sk", "-", "0123456789abcdef"].join("") }],
+      ["ghp_in_titel", { funktionTitel: ["ghp", "_", "FakeToken0123456789abcdef"].join("") }],
+      ["gho_in_titel", { funktionTitel: ["gho", "_", "FakeToken0123456789abcdef"].join("") }],
+      ["ghu_in_titel", { funktionTitel: ["ghu", "_", "FakeToken0123456789abcdef"].join("") }],
+      ["ghs_in_titel", { funktionTitel: ["ghs", "_", "FakeToken0123456789abcdef"].join("") }],
+      ["ghr_in_titel", { funktionTitel: ["ghr", "_", "FakeToken0123456789abcdef"].join("") }],
+      ["github_pat_in_titel", { funktionTitel: ["github_pat", "_", "FakeToken0123456789abcdef"].join("") }],
+      ["akia_in_titel", { funktionTitel: ["AK", "IA", "0123456789ABCDEF"].join("") }],
+      ["asia_in_titel", { funktionTitel: ["AS", "IA", "0123456789ABCDEF"].join("") }],
+      ["bearer_b64_in_titel", { funktionTitel: ["Bea", "rer", " ", "abc123def456~+/=-"].join("") }],
+      ["bearer_lower_b64_in_titel", { funktionTitel: ["bea", "rer", " ", "abc123def456~+/=-"].join("") }],
+      ["pem_in_titel", { funktionTitel: ["-----", "BEGIN ", "RSA ", "PRIVATE ", "KEY-----"].join("") }],
+      ["pem_lower_in_titel", { funktionTitel: ["-----", "begin ", "private ", "key-----"].join("") }],
+      ["private_key_lower_in_titel", { funktionTitel: ["hinweis ", "private ", "key"].join("") }],
+      ["control_lf_in_titel", { funktionTitel: "ok\nzeile2" }],
+      ["control_nul_in_titel", { funktionTitel: "ok\0ende" }],
       ["kategorie_unbekannt", { kategorie: "sonstiges" }],
       ["monat_inkonsistent", { abrechnungsMonat: "2026-11" }],
       ["kosten_float", { kostenIstMikro: 12.5 }],
@@ -525,6 +544,46 @@ describe("W-KIM-01: Verbrauchsspeicher — Unveränderlichkeit, Idempotenz, Mona
       const r = aufrufEreignisPruefen(beispielEreignis(extra));
       expect(r.ok, label).toBe(false);
     }
+    expect(aufrufEreignisPruefen(beispielEreignis({ funktionTitel: "risk-assessment-matrix" })).ok).toBe(true);
+    expect(aufrufEreignisPruefen(beispielEreignis({ funktionTitel: "task-beschreibung-neu", modellVersion: "task-beschreibung-neu" })).ok).toBe(true);
+  });
+
+  it("filtert Geheimnisse in historischen Lücken-Hinweisen linear O(n) ohne ReDoS und ohne Fehlalarme", async () => {
+    const store = speicherMem();
+    const vs = erzeugeVerbrauchSpeicher({ store, unterSperre: unterSperreDirekt, jetztIso: () => "2026-12-29T14:00:00Z" });
+    const geheimHinweise = [
+      ["AIza", "Sy", "0123456789abcdef0123"].join(""),
+      ["sk", "-", "0123456789abcdef"].join(""),
+      ["ghr", "_", "FakeToken0123456789abcdef"].join(""),
+      ["github_pat", "_", "FakeToken0123456789abcdef"].join(""),
+      ["AK", "IA", "0123456789ABCDEF"].join(""),
+      ["bea", "rer", " ", "abc123def456~+/=-"].join(""),
+      ["-----", "begin ", "private ", "key-----"].join(""),
+    ];
+    const sauberHinweise = [
+      "risk-assessment-matrix ausgewertet",
+      "task-beschreibung-neu nachgetragen",
+    ];
+    const advLang = [
+      ["Bea", "rer "].join("").repeat(8_000) + "!",
+      "a".repeat(50_000) + ["sk", "-"].join(""),
+      "ask-".repeat(12_000),
+      (["github_pat", "_", "a".repeat(15), " "].join("")).repeat(1_800),
+    ];
+
+    const start = performance.now();
+    await vs.zusammenfassen({
+      monat: "2026-12",
+      historischeLuecken: { "2026-12": [...geheimHinweise, ...sauberHinweise, ...advLang] },
+    });
+    const dauerMs = performance.now() - start;
+
+    const monat = await vs.monatLaden("2026-12");
+    expect(monat.historischeLuecken.hinweise).toEqual([
+      ...sauberHinweise,
+      ...advLang.map((s) => s.trim().slice(0, 160)),
+    ]);
+    expect(dauerMs).toBeLessThan(1_000);
   });
 });
 
