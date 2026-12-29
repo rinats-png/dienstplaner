@@ -382,7 +382,9 @@
 /* Tabellen */
 .c15-kik-tabellen-wrap {
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   min-width: 0;
 }
 
@@ -394,7 +396,11 @@
 }
 
 .c15-kik-tabelle--breit {
-  min-width: 1360px;
+  min-width: 2100px;
+}
+
+.c15-kik-tabelle--datenwahrheit {
+  min-width: 980px;
 }
 
 .c15-kik-tabelle th {
@@ -423,7 +429,17 @@
   padding: 9px 10px;
   border-bottom: 1px solid var(--v4-line-soft);
   vertical-align: middle;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.c15-kik-tabellen-fussnote {
+  margin: 0;
+  padding: var(--v4-abstand-2) var(--v4-abstand-5) var(--v4-abstand-3);
+  border-top: 1px solid var(--v4-line-soft);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--v4-dim);
 }
 
 .c15-kik-tabelle tbody tr:hover {
@@ -873,6 +889,75 @@
   outline-offset: var(--v4-fokus-abstand);
 }
 
+/* Barrierefreie Dateiauswahl (CSV/JSON) in Crystal-1.5-Tokens */
+.c15-kik-datei-feld {
+  display: grid;
+  gap: var(--v4-abstand-1);
+  min-width: 0;
+}
+
+.c15-kik-datei-wahl {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--v4-abstand-2) var(--v4-abstand-3);
+  min-width: 0;
+}
+
+.c15-kik-datei-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.c15-kik-datei-knopf {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--v4-abstand-2);
+  min-height: 40px;
+  max-width: 100%;
+  padding: 0 var(--v4-abstand-3);
+  border: 1px solid var(--v4-steuer);
+  border-radius: var(--v4-r-mittel);
+  background: var(--v4-flaeche);
+  color: var(--v4-text);
+  font-family: var(--v4-schrift);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.c15-kik-datei-knopf:hover {
+  background: var(--v4-flaeche-still);
+  border-color: var(--v4-accent);
+}
+
+.c15-kik-datei-input:focus-visible + .c15-kik-datei-knopf {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+}
+
+.c15-kik-datei-status {
+  font-size: 12.5px;
+  color: var(--v4-dim);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .c15-kik-schritt-leiste {
   display: flex;
   flex-wrap: wrap;
@@ -899,7 +984,8 @@
   .c15-kik-chip,
   .c15-kik-tab,
   .c15-kik-sort-btn,
-  .c15-kik-zeilen-btn {
+  .c15-kik-zeilen-btn,
+  .c15-kik-datei-knopf {
     min-height: var(--v4-ziel);
   }
 }
@@ -988,8 +1074,13 @@
     text-align: left;
   }
 
-  .c15-kik-tabelle--breit {
+  .c15-kik-tabelle--breit,
+  .c15-kik-tabelle--datenwahrheit {
     min-width: 0;
+  }
+
+  .c15-kik-tabellen-fussnote {
+    padding: var(--v4-abstand-2) var(--v4-abstand-3) var(--v4-abstand-3);
   }
 }
 
@@ -1014,7 +1105,8 @@
   .c15-kik-chip,
   .c15-kik-tab,
   .c15-kik-banner,
-  .c15-kik-pill {
+  .c15-kik-pill,
+  .c15-kik-datei-knopf {
     border-color: CanvasText;
   }
 

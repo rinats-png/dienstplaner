@@ -32,10 +32,13 @@ import {
   KI_KOSTEN_KUNDEN_SPALTEN,
   KI_KOSTEN_SIM_SCHRITTE,
   KI_KOSTEN_UNSYNC_TEXT,
+  KI_KOSTEN_TZ_GOOGLE_HINWEIS,
 } from "../src/ansichten/betreiber-ki-kosten.jsx";
 import { KiGeminiStatusKarte } from "../src/komponenten/ki-gemini-status-karte.jsx";
 import { BetreiberDetail } from "../src/ansichten/betreiberdetail.jsx";
 import { NAV_BETREIBER } from "../src/app/navigation.js";
+import { erzeugeKiKostenDienst } from "../server/lib/intelligence/monitoring/ki-kosten-dienst.mjs";
+import { auditBetriebKennungFuer } from "../server/lib/intelligence/monitoring/kunden-zuordnung.mjs";
 
 const h = React.createElement;
 const WURZEL = join(import.meta.dirname, "..");
@@ -127,6 +130,26 @@ describe("W-KIM-04: Übersicht (§ 7.1), 9 Zeiträume, 24+ KPIs & 7-Eimer-Datenw
     expect(html).toContain('data-testid="ki-p1-banner"');
     expect(html).toContain("P1-Warnung (§ 10)");
     expect(html).toContain("Credit-Erreichbarkeit prüfen");
+  });
+
+  it("VIS-POP-1: zeigt in Datenwahrheit ein kompaktes Zeitzonen-Badge mit Volltext in title und Fußnote", () => {
+    const html = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "uebersicht",
+      uebersicht: {
+        datenWahrheit: [
+          { code: "A", zeitzoneHinweis: "Europe/Berlin (CET/CEST)" },
+          { code: "D", zeitzoneHinweis: KI_KOSTEN_TZ_GOOGLE_HINWEIS },
+          { code: "E", zeitzoneHinweis: KI_KOSTEN_TZ_GOOGLE_HINWEIS },
+        ],
+      },
+    }));
+
+    expect(html).toContain(`title="${KI_KOSTEN_TZ_GOOGLE_HINWEIS}"`);
+    expect(html).toContain('data-testid="ki-datenwahrheit-tz-hinweis"');
+    expect(html).toContain(`Zeitzonenhinweis (Eimer D–G): ${KI_KOSTEN_TZ_GOOGLE_HINWEIS}`);
+    expect(html).toContain('<span class="c15-kik-tz-badge" title="Europe/Berlin (CET/CEST)">Europe/Berlin (CET/CEST)</span>');
+    expect(html).toContain(`<span class="c15-kik-tz-badge" title="${KI_KOSTEN_TZ_GOOGLE_HINWEIS}">PST/PDT -&gt; CET/CEST</span>`);
+    expect(html).not.toContain(`>${KI_KOSTEN_TZ_GOOGLE_HINWEIS}</span>`);
   });
 });
 
@@ -237,6 +260,27 @@ describe("W-KIM-04: Alle 14 Diagramme (§ 7.4) ohne externe Bibliotheken", () =>
     expect(html).toContain("CENTRIC kalkuliert");
     expect(html).toContain("Google abgerechnet");
   });
+
+  it("VIS-POP-3: formatiert Prozent- und Euro-Werte in Diagramm-8- und Diagramm-13-Legenden im de-DE-Kommaformat", () => {
+    const html = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "diagramme",
+      uebersicht: {
+        diagramme: {
+          kundenNachTarif: [{ label: "Basis", anzahl: 2 }, { label: "Plus", anzahl: 1 }],
+          entwicklungVsKunden: [
+            { label: "Kunden", kostenEuro: 52.14 },
+            { label: "Entwicklung", kostenEuro: 1.84 },
+          ],
+        },
+      },
+    }));
+
+    expect(html).toContain("52,14 € (96,6 %)");
+    expect(html).toContain("1,84 € (3,4 %)");
+    expect(html).toContain("2 (66,7 %)");
+    expect(html).toContain("1 (33,3 %)");
+    expect(html.replace(/style="[^"]*"/g, "")).not.toMatch(/\d+\.\d+\s*%/);
+  });
 });
 
 describe("W-KIM-04: 8 Budget-Ebenen, 11 Warnregeln & Kapazitäts-Simulator (§ 8)", () => {
@@ -283,6 +327,7 @@ describe("W-KIM-04: 8 Budget-Ebenen, 11 Warnregeln & Kapazitäts-Simulator (§ 8
     }
     expect(html).toContain('data-testid="ki-sim-ergebnis"');
     expect(html).toContain("Guthaben reicht nur für 12 Tage.");
+    expect(html).not.toContain("/api/betreiber/ki-kosten/");
   });
 });
 
@@ -316,6 +361,21 @@ describe("W-KIM-04: Google-Abgleich, 2-Schritt-Import & Guthaben-Snapshot (§ 6)
     expect(html).toContain('data-testid="ki-import-historie"');
     expect(html).toContain("Export CSV");
     expect(html).toContain("Export JSON");
+    expect(html).not.toContain("/api/betreiber/ki-kosten/");
+    expect(html).toContain('for="kik-import-datei"');
+    expect(html).toContain('id="kik-import-datei"');
+    expect(html).toContain('type="file"');
+    expect(html).toContain('accept=".csv,.json,text/csv,application/json"');
+    expect(html).toContain("Datei auswählen (CSV/JSON)");
+    expect(html).toContain("billing-2026-12.csv");
+  });
+
+  it("zeigt bei leerer Dateiauswahl einen deutschen Platzhalterstatus", () => {
+    const html = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "google",
+      importDateiname: "",
+    }));
+    expect(html).toContain("Keine Datei ausgewählt");
   });
 });
 
@@ -438,6 +498,203 @@ describe("W-KIM-04: Statische Crystal-1.5-, Sicherheits- & Hygieneprüfung", () 
     });
     const h2 = new Headers(fetchMock.mock.calls[1][1].headers);
     expect(h2.get("authorization")).toBe("Bearer tok-override-9876543210");
+  });
+
+  it("REV-933 P3: kiKostenExportLaden (handleExport) sendet Bearer-Header für CSV & JSON und reagiert fail-closed", async () => {
+    const fetchMock = vi.fn(async (url) => {
+      if (String(url).includes("format=json")) {
+        return new Response('{"ok":true}', { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (String(url).includes("kategorie=fehler")) {
+        return new Response("forbidden", { status: 403 });
+      }
+      return new Response("a,b\n1,2\n", { status: 200, headers: { "content-type": "text/csv" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.resetModules();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k) => (k === "centric:token" ? "tok-synth-export-9876543210" : null),
+      setItem: () => {},
+      removeItem: () => {},
+    });
+
+    const mod = await import("../src/ansichten/betreiber-ki-kosten.jsx");
+    const csvBlob = await mod.kiKostenExportLaden({
+      format: "csv",
+      zeitraum: "individuell",
+      von: "2026-12-01",
+      bis: "2026-12-28",
+      kategorie: "kunde",
+    });
+    expect(await csvBlob.text()).toBe("a,b\n1,2\n");
+    const [csvUrl, csvInit] = fetchMock.mock.calls[0];
+    expect(csvUrl).toBe("/api/betreiber/ki-kosten/export?format=csv&zeitraum=individuell&von=2026-12-01&bis=2026-12-28&kategorie=kunde");
+    expect(csvInit.credentials).toBe("same-origin");
+    expect(new Headers(csvInit.headers).get("authorization")).toBe("Bearer tok-synth-export-9876543210");
+
+    const jsonBlob = await mod.kiKostenExportLaden({
+      format: "json",
+      zeitraum: "monat",
+      kategorie: "alle",
+    });
+    expect(await jsonBlob.text()).toBe('{"ok":true}');
+    const [jsonUrl, jsonInit] = fetchMock.mock.calls[1];
+    expect(jsonUrl).toBe("/api/betreiber/ki-kosten/export?format=json&zeitraum=monat&kategorie=alle");
+    expect(jsonInit.credentials).toBe("same-origin");
+    expect(new Headers(jsonInit.headers).get("authorization")).toBe("Bearer tok-synth-export-9876543210");
+
+    await expect(mod.kiKostenExportLaden({
+      format: "csv",
+      zeitraum: "monat",
+      kategorie: "fehler",
+    })).rejects.toThrow("Export fehlgeschlagen (HTTP 403)");
+  });
+
+  it("W-ACC-KIM-12 P2: budgetUeberwachungAuswerten aktiviert CREDIT_ERREICHBARKEIT_P1 und ABWEICHUNG_GOOGLE", async () => {
+    const dienst = erzeugeKiKostenDienst();
+    const jetzt = () => Date.parse("2026-12-28T12:00:00.000Z");
+    const erg = await dienst.budgetUeberwachung.budgetUeberwachungAuswerten({
+      verbrauch: { kostenIstMikro: 1_000_000, aufrufeGesamt: 20, fehlgeschlageneAufrufe: 0, kostenReserviertMikro: 0 },
+      kunden: { kunden: [], gesamt: { creditsVerbraucht: 0, creditsGebucht: 1000, kostenIstMikro: 1_000_000, apiBudgetMikro: 5_000_000 } },
+      guthaben: null,
+      budgetStatus: { effektivesMonatsBudgetEuro: 50, effektivesTagesBudgetEuro: 10, fensterBudgetEuro: 2, projektObergrenzeEuro: 100 },
+      googleAbgleich: {
+        googleSynchronisiert: true,
+        letzteAktualisierungIso: "2026-12-28T11:00:00.000Z",
+        googleKostenMikro: 2_500_000,
+      },
+      p1Warnung: {
+        code: "CREDIT_ERREICHBARKEIT_P1",
+        titel: "P1 Testwarnung",
+        text: "Paket erreicht 100 % Credits nicht im API-Budget.",
+      },
+      jetzt,
+    });
+    expect(erg.warnungen.some((w) => w.code === "CREDIT_ERREICHBARKEIT_P1")).toBe(true);
+    expect(erg.warnungen.some((w) => w.code === "ABWEICHUNG_GOOGLE")).toBe(true);
+
+    // Ohne explizites p1Warnung/wirtschaftlichkeit wird die interne Wirtschaftlichkeitsprüfung berücksichtigt
+    const ergAuto = await dienst.budgetUeberwachung.budgetUeberwachungAuswerten({
+      verbrauch: { kostenIstMikro: 1_000_000, aufrufeGesamt: 20, fehlgeschlageneAufrufe: 0, kostenReserviertMikro: 0 },
+      kunden: { kunden: [], gesamt: { creditsVerbraucht: 0, creditsGebucht: 1000, kostenIstMikro: 1_000_000, apiBudgetMikro: 5_000_000 } },
+      guthaben: null,
+      budgetStatus: { effektivesMonatsBudgetEuro: 50, effektivesTagesBudgetEuro: 10, fensterBudgetEuro: 2, projektObergrenzeEuro: 100 },
+      googleAbgleich: null,
+      jetzt,
+    });
+    expect(ergAuto.warnungen.some((w) => w.code === "CREDIT_ERREICHBARKEIT_P1")).toBe(true);
+  });
+
+  it("W-ACC-KIM-12 P2: kundenKostenDetail nutzt nachBetriebHash & letzteNutzung ohne unzugeordnet-Duplikat bei doppelter mandantId", async () => {
+    const mkStore = (entries) => {
+      const map = new Map(entries);
+      return {
+        async get(key) { return map.has(key) ? structuredClone(map.get(key)) : null; },
+        async getMetadata(key) { return map.has(key) ? { etag: "1", metadata: { stand: 1 } } : null; },
+        async getWithMetadata(key) { return map.has(key) ? { data: structuredClone(map.get(key)), etag: "1", metadata: { stand: 1 } } : null; },
+        async list({ prefix = "" } = {}) {
+          return { blobs: [...map.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) };
+        },
+        async set() {},
+        async setJSON(key, val) { map.set(key, structuredClone(val)); },
+        async delete() {},
+      };
+    };
+    const raumA = "raum-detail-a";
+    const raumB = "raum-detail-b";
+    const auditA = auditBetriebKennungFuer(raumA, 0);
+    const zeitIso = "2026-12-28T10:15:00.000Z";
+    const mandantBase = {
+      id: "m-dup-detail",
+      name: "Synthetik Doppelmandant",
+      status: "aktiv",
+      tarif: "basis",
+      kategorie: "kunde",
+      kiAktiv: true,
+      pakete: ["intelligence"],
+    };
+    const hauptStore = mkStore([
+      [`kern:${raumA}`, { version: 9, mandanten: [{ ...mandantBase }] }],
+      [`kern:${raumB}`, { version: 9, mandanten: [{ ...mandantBase }] }],
+    ]);
+    const kiStore = mkStore([
+      ["ki:kosten:ev:2026-12:ev1", {
+        v: 1,
+        vorgangId: "v-dup-detail-1",
+        aufrufId: "aufruf-dup-detail-1",
+        mandantId: "m-dup-detail",
+        betriebHash: auditA,
+        vertragId: null,
+        preisversion: "2026-12-24",
+        tarifId: "intelligence",
+        zusatzpaketeAnzahl: 0,
+        kategorie: "kunde",
+        funktionId: "F4",
+        funktionCode: "F4",
+        funktionTitel: "Leitungsbriefing",
+        zeitpunktIso: zeitIso,
+        datumBerlin: "2026-12-28",
+        abrechnungsMonat: "2026-12",
+        anbieter: "google_gemini",
+        protokoll: "gemini_generate",
+        modell: "gemini-3.5-flash-lite",
+        modellVersion: null,
+        stufe: 1,
+        verarbeitungsArt: "synchron",
+        tokens: {
+          eingabeUncached: 1000,
+          cache: 0,
+          toolUse: 0,
+          eingabeGesamt: 1000,
+          ausgabeKandidaten: 200,
+          thinking: 0,
+          ausgabeGesamt: 200,
+          gesamt: 1200,
+        },
+        creditsReserviert: 4,
+        creditsVerbraucht: 4,
+        kostenReserviertMikro: 1500,
+        kostenIstMikro: 1200,
+        kostenQuelle: "anbieter_usage",
+        preisKatalogStand: "2026-12-28",
+        wechselkursEuroJeUsd: 1.0,
+        regionalFaktor: 1.0,
+        status: "ok",
+        httpStatus: 200,
+        finishReason: "STOP",
+        antwortzeitMs: 420,
+        versuchNr: 1,
+        wiederholungen: 0,
+        abgleichStatus: "offen",
+      }],
+    ]);
+    const dienst = erzeugeKiKostenDienst({ hauptStore });
+    const jetzt = () => Date.parse("2026-12-28T12:00:00.000Z");
+    const verbrauch = await dienst.verbrauchSpeicher.verbrauchsEintraegeFuerMandant({
+      store: kiStore,
+      mandantId: "m-dup-detail",
+      zeitraum: "monat",
+      jetzt,
+    });
+    expect(verbrauch.letzteNutzung).toBe(zeitIso);
+    expect(verbrauch.nachBetriebHash[auditA]?.aufrufe).toBe(1);
+
+    const detail = await dienst.kundenZuordnung.kundenKostenDetail({
+      store: kiStore,
+      mandantId: "m-dup-detail",
+      verbrauch,
+      zeitraum: "monat",
+      jetzt,
+      hauptStore,
+    });
+    expect(detail).not.toBeNull();
+    expect(detail.kunde.mandantId).toBe("m-dup-detail");
+    expect(detail.kunde.vertrag).toBeTruthy();
+    expect(detail.kunde.vertrag).not.toBe("unzugeordnet");
+    expect(detail.kunde.aufrufe).toBe(1);
+    expect(detail.kunde.creditsVerbraucht).toBe(4);
+    expect(detail.kunde.letzteNutzung).toBe(zeitIso);
+    expect(detail.kunde.kalkulierteKostenEuro).toBeCloseTo(0.0012, 6);
   });
 });
 

@@ -622,6 +622,7 @@ function datenWahrheitZuUi(dw, googleStand) {
       statusTone,
       qualitaet: istGoogle ? (dw?.datenqualitaet || "unvollstaendig") : (vorhanden ? "verifiziert" : "offen"),
       fehlend: vorhanden ? "—" : (e.anzeige || (istGoogle ? "Export / Snapshot ausstehend" : "Noch keine Einträge im Zeitraum")),
+      zeitzone: istGoogle ? "PST/PDT -> CET/CEST" : "Europe/Berlin (CET/CEST)",
       zeitzoneHinweis: istGoogle ? ZEITZONEN_HINWEIS : "Europe/Berlin (CET/CEST)",
     };
   });
@@ -757,6 +758,9 @@ function erzeugeAdapter(standardOpts = {}) {
         creditsVerbraucht: summen.creditsVerbraucht,
         kostenIstMikro: summen.kostenIstMikro,
         kostenEuro: mikroZuEuro(summen.kostenIstMikro),
+        letzteNutzung: summen.nachMandant.get(mandantId)?.letzteNutzung
+          || roh.reduce((max, ev) => (typeof ev.zeitpunktIso === "string" && (!max || ev.zeitpunktIso > max) ? ev.zeitpunktIso : max), null),
+        nachBetriebHash: Object.fromEntries(summen.nachBetriebHash.entries()),
         nachTag: summen.nachTag,
         nachMonat: summen.nachMonat,
         nachFunktion: summen.nachFunktion,
@@ -936,23 +940,34 @@ function erzeugeAdapter(standardOpts = {}) {
     async kundenKostenDetail({ store, mandantId, verbrauch, zeitraum, von, bis, jetzt, hauptStore = null }) {
       const ms = jetztMs(jetzt);
       const zr = zeitraumAufloesen(zeitraum, von, bis, ms);
+      const nachBetriebHash = istObjekt(verbrauch?.nachBetriebHash) ? verbrauch.nachBetriebHash : {};
+      const hatBetriebHash = Object.keys(nachBetriebHash).length > 0;
+      const letzteNutzung = verbrauch?.letzteNutzung
+        ?? Object.values(nachBetriebHash).reduce(
+          (max, e) => (istObjekt(e) && typeof e.letzteNutzung === "string" && (!max || e.letzteNutzung > max) ? e.letzteNutzung : max),
+          null,
+        );
       const liste = await kundenZuordnung.kundenKostenListe({
         store,
         verbrauch: {
-          nachMandant: {
-            [mandantId]: {
-              aufrufe: verbrauch?.aufrufe || 0,
-              creditsVerbraucht: verbrauch?.creditsVerbraucht || 0,
-              kostenIstMikro: verbrauch?.kostenIstMikro || 0,
-              letzteNutzung: null,
+          nachMandant: hatBetriebHash
+            ? {}
+            : {
+              [mandantId]: {
+                aufrufe: verbrauch?.aufrufe || 0,
+                creditsVerbraucht: verbrauch?.creditsVerbraucht || 0,
+                kostenIstMikro: verbrauch?.kostenIstMikro || 0,
+                letzteNutzung,
+              },
             },
-          },
+          nachBetriebHash,
         },
         zeitraum: zr.monat,
         jetzt: () => ms,
         hauptStore,
       });
-      const kunde = liste.kunden.find((k) => k.mandantId === mandantId || k.betriebHash === mandantId);
+      const treffer = liste.kunden.filter((k) => k.mandantId === mandantId || k.betriebHash === mandantId);
+      const kunde = treffer.find((k) => (k.aufrufe || 0) > 0) || treffer[0] || null;
       if (!kunde && (!verbrauch || !verbrauch.aufrufe)) return null;
 
       const taeglich = (verbrauch?.nachTag || []).map((t) => ({
@@ -1004,6 +1019,18 @@ function erzeugeAdapter(standardOpts = {}) {
       };
     },
   };
+
+  function p1WarnungAusAnalyse(analyse) {
+    const p1Anzahl = analyse && analyse.ok ? analyse.zusammenfassung.anzahlP1Befunde : 0;
+    if (!(p1Anzahl > 0)) return null;
+    return {
+      code: "CREDIT_ERREICHBARKEIT_P1",
+      prioritaet: "P1",
+      schweregrad: "P1",
+      titel: `${p1Anzahl} Tarif-/Prompt-Szenarien mit Budget-Deckelung vor 100 % Credits`,
+      text: `Im Schwerlast-Profil (Qualität/EU) erreichen betroffene Pakete (${analyse.zusammenfassung.p1BetroffenePakete.join(", ")}) ihre Credits nicht vollständig im internen API-Budget. Keine automatische Budget-/Preisänderung.`,
+    };
+  }
 
   const wirtschaftlichkeit = {
     async wirtschaftlichkeitBerechnen({ uebersicht, kunden, budgetStatus, guthaben = null, googleAbgleich = null, jetzt }) {
@@ -1107,16 +1134,7 @@ function erzeugeAdapter(standardOpts = {}) {
           : [],
       };
 
-      const p1Anzahl = analyse.ok ? analyse.zusammenfassung.anzahlP1Befunde : 0;
-      const p1Warnung = p1Anzahl > 0
-        ? {
-          code: "CREDIT_ERREICHBARKEIT_P1",
-          prioritaet: "P1",
-          schweregrad: "P1",
-          titel: `${p1Anzahl} Tarif-/Prompt-Szenarien mit Budget-Deckelung vor 100 % Credits`,
-          text: `Im Schwerlast-Profil (Qualität/EU) erreichen betroffene Pakete (${analyse.zusammenfassung.p1BetroffenePakete.join(", ")}) ihre Credits nicht vollständig im internen API-Budget. Keine automatische Budget-/Preisänderung.`,
-        }
-        : null;
+      const p1Warnung = p1WarnungAusAnalyse(analyse);
 
       return {
         kpis: {
@@ -1383,7 +1401,16 @@ function erzeugeAdapter(standardOpts = {}) {
   };
 
   const budgetUeberwachung = {
-    async budgetUeberwachungAuswerten({ verbrauch, kunden, guthaben, budgetStatus, googleAbgleich = null, jetzt }) {
+    async budgetUeberwachungAuswerten({
+      verbrauch,
+      kunden,
+      guthaben,
+      budgetStatus,
+      googleAbgleich = null,
+      wirtschaftlichkeit = null,
+      p1Warnung = null,
+      jetzt,
+    }) {
       const ms = jetztMs(jetzt);
       const standIso = new Date(ms).toISOString();
       const istMikro = typeof verbrauch?.kostenIstMikro === "number" ? verbrauch.kostenIstMikro : 0;
@@ -1469,6 +1496,14 @@ function erzeugeAdapter(standardOpts = {}) {
         abrechnungsdaten: googleAbgleich && googleAbgleich.googleSynchronisiert === true
           ? { vorhanden: true, standIso: googleAbgleich.letzteAktualisierungIso, jetztMs: ms }
           : { vorhanden: false },
+        googleAbgleich: googleAbgleich && googleAbgleich.googleSynchronisiert === true
+          && typeof googleAbgleich.googleKostenMikro === "number"
+          && googleAbgleich.googleKostenMikro >= 0
+          ? {
+            centricMikroEuro: istMikro,
+            googleBestaetigtMikroEuro: Math.round(googleAbgleich.googleKostenMikro),
+          }
+          : null,
         guthabenDeckung: guthabenMikro !== null
           ? {
             bestaetigt: true,
@@ -1482,6 +1517,35 @@ function erzeugeAdapter(standardOpts = {}) {
 
       const warnListe = Array.isArray(rohWarnungen) ? rohWarnungen : [];
       const alarmNachrichten = alarmNachrichtenErzeugen(warnListe, { zeitIso: standIso });
+      const warnungen = warnListe.map((w) => ({
+        id: w.code,
+        code: WARN_CODE_UI_MAP[w.code] || w.code,
+        originalCode: w.code,
+        schweregrad: w.stufe,
+        tone: w.stufe === "kritisch" ? "danger" : (w.stufe === "warnung" ? "warn" : "info"),
+        titel: w.titel || w.code,
+        text: w.beschreibung || w.empfehlung || "",
+        empfehlung: w.empfehlung || "",
+        zeitpunkt: standIso,
+      }));
+      const effektiveP1Warnung = p1Warnung !== null
+        ? p1Warnung
+        : (wirtschaftlichkeit !== null
+          ? (wirtschaftlichkeit.p1Warnung || null)
+          : p1WarnungAusAnalyse(analysiereWirtschaftlichkeit({})));
+      if (effektiveP1Warnung && !warnungen.some((w) => w.code === "CREDIT_ERREICHBARKEIT_P1")) {
+        warnungen.push({
+          id: effektiveP1Warnung.code || "CREDIT_ERREICHBARKEIT_P1",
+          code: "CREDIT_ERREICHBARKEIT_P1",
+          originalCode: "CREDIT_ERREICHBARKEIT_P1",
+          schweregrad: "kritisch",
+          tone: "danger",
+          titel: effektiveP1Warnung.titel || "P1 Credit-Erreichbarkeit / Tarifdeckung",
+          text: effektiveP1Warnung.text || "",
+          empfehlung: "Tarifdeckel, Credit-Versprechen und Schwerlast-Profil manuell prüfen; keine automatische Budget-/Preisänderung.",
+          zeitpunkt: standIso,
+        });
+      }
 
       return {
         ebenenBewertung: bewertung,
@@ -1490,17 +1554,7 @@ function erzeugeAdapter(standardOpts = {}) {
           ...kapazitaet,
           restKunden: kapazitaet?.nochBuchbareTarife?.intelligence ?? null,
         },
-        warnungen: warnListe.map((w) => ({
-          id: w.code,
-          code: WARN_CODE_UI_MAP[w.code] || w.code,
-          originalCode: w.code,
-          schweregrad: w.stufe,
-          tone: w.stufe === "kritisch" ? "danger" : (w.stufe === "warnung" ? "warn" : "info"),
-          titel: w.titel || w.code,
-          text: w.beschreibung || w.empfehlung || "",
-          empfehlung: w.empfehlung || "",
-          zeitpunkt: standIso,
-        })),
+        warnungen,
         alarmNachrichten,
       };
     },

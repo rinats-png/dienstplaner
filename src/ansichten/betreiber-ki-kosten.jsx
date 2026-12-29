@@ -39,6 +39,8 @@ export const KI_KOSTEN_TITEL = "Intelligence – Kosten und Verbrauch";
 export const KI_KOSTEN_UNSYNC_TEXT = "Noch nicht synchronisiert";
 export const KI_KOSTEN_TZ_STANDARD = "Europe/Berlin (CET/CEST)";
 export const KI_KOSTEN_TZ_GOOGLE = "PST/PDT -> CET/CEST";
+export const KI_KOSTEN_TZ_GOOGLE_HINWEIS =
+  "Google Cloud rechnet Tages- und Monatsgrenzen in America/Los_Angeles (PST/PDT) ab; Anzeige umgerechnet auf Europe/Berlin (CET/CEST).";
 
 export const KI_KOSTEN_TABS = Object.freeze([
   { id: "uebersicht", label: "Übersicht", icon: "raster" },
@@ -372,6 +374,11 @@ function normalisiereBuckets(uebersicht) {
     const hatSync = Boolean(letzteSync) && d.status !== "unsynchronisiert" && d.status !== "nicht_synchronisiert";
     const statusLabel = d.statusLabel || d.syncStatus || d.status || (b.googleTz ? KI_KOSTEN_UNSYNC_TEXT : (hatSync ? "synchronisiert" : "keine Daten"));
     const qualitaet = d.qualitaet || d.quality || (hatSync ? "verifiziert" : "offen");
+    const kurzStandard = b.googleTz ? KI_KOSTEN_TZ_GOOGLE : KI_KOSTEN_TZ_STANDARD;
+    const roheKurz = typeof d.zeitzone === "string" ? d.zeitzone.trim() : "";
+    const roherHinweis = typeof d.zeitzoneHinweis === "string" ? d.zeitzoneHinweis.trim() : "";
+    const zeitzoneKurz = (roheKurz && roheKurz.length <= 40) ? roheKurz : kurzStandard;
+    const zeitzoneHinweis = roherHinweis || (b.googleTz ? KI_KOSTEN_TZ_GOOGLE_HINWEIS : KI_KOSTEN_TZ_STANDARD);
     return {
       code: b.code,
       name: d.bezeichnung || d.name || b.name,
@@ -382,7 +389,8 @@ function normalisiereBuckets(uebersicht) {
       statusTone: d.statusTone || (hatSync ? "ok" : (b.googleTz ? "warn" : "neutral")),
       qualitaet,
       fehlend: d.fehlend || d.missingData || (hatSync ? "—" : (b.googleTz ? "Export / Snapshot ausstehend" : "Noch keine Einträge im Zeitraum")),
-      zeitzone: d.zeitzoneHinweis || (b.googleTz ? KI_KOSTEN_TZ_GOOGLE : KI_KOSTEN_TZ_STANDARD),
+      zeitzone: zeitzoneKurz,
+      zeitzoneHinweis,
     };
   });
 }
@@ -618,7 +626,14 @@ function VerteilungsStapel({ eintraege, format = formatZahl }) {
   if (summe <= 0) return null;
   return (
     <div className="c15-kik-form-stapel">
-      <div className="c15-kik-stapel" role="img" aria-label={eintraege.map((e) => `${e.label}: ${format(e.wert)}`).join(", ")}>
+      <div
+        className="c15-kik-stapel"
+        role="img"
+        aria-label={eintraege.map((e) => {
+          const w = istZahl(e.wert) && e.wert > 0 ? (e.wert / summe) * 100 : 0;
+          return `${e.label}: ${format(e.wert)} (${formatProzent(w)})`;
+        }).join(", ")}
+      >
         {eintraege.map((e, idx) => {
           const w = istZahl(e.wert) && e.wert > 0 ? (e.wert / summe) * 100 : 0;
           return (
@@ -626,7 +641,7 @@ function VerteilungsStapel({ eintraege, format = formatZahl }) {
               key={e.label || idx}
               className={`c15-kik-stapel-seg c15-kik-stapel-seg--${klassen[idx % klassen.length]}`}
               style={{ width: `${w.toFixed(2)}%` }}
-              title={`${e.label}: ${format(e.wert)} (${w.toFixed(1)} %)`}
+              title={`${e.label}: ${format(e.wert)} (${formatProzent(w)})`}
             />
           );
         })}
@@ -638,7 +653,7 @@ function VerteilungsStapel({ eintraege, format = formatZahl }) {
           return (
             <span key={e.label || idx}>
               <span className={`c15-kik-legende-punkt c15-kik-dot--${dotCls}`} aria-hidden="true" />
-              {e.label}: {format(e.wert)} ({w.toFixed(1)} %)
+              {e.label}: {format(e.wert)} ({formatProzent(w)})
             </span>
           );
         })}
@@ -1144,12 +1159,12 @@ export function BetreiberKiKostenAnsicht({
                   Trennung von interner Erfassung, abgeleiteten Prognosen und bestätigten Google-Cloud-Rechnungsdaten.
                 </p>
               </div>
-              <span className="c15-kik-tz-badge">
+              <span className="c15-kik-tz-badge" title={KI_KOSTEN_TZ_GOOGLE_HINWEIS}>
                 <Icon n="uhr" size={13} /> {KI_KOSTEN_TZ_GOOGLE}
               </span>
             </div>
             <div className="c15-kik-tabellen-wrap">
-              <table className="c15-kik-tabelle c15-kik-tabelle--stapel" data-testid="ki-datenwahrheit-tabelle">
+              <table className="c15-kik-tabelle c15-kik-tabelle--datenwahrheit c15-kik-tabelle--stapel" data-testid="ki-datenwahrheit-tabelle">
                 <thead>
                   <tr>
                     <th>Eimer</th>
@@ -1175,13 +1190,16 @@ export function BetreiberKiKostenAnsicht({
                       <td data-label="Qualität">{b.qualitaet}</td>
                       <td data-label="Fehlende Daten">{b.fehlend}</td>
                       <td data-label="Zeitzone">
-                        <span className="c15-kik-tz-badge">{b.zeitzone}</span>
+                        <span className="c15-kik-tz-badge" title={b.zeitzoneHinweis}>{b.zeitzone}</span>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+            <p className="c15-kik-tabellen-fussnote" data-testid="ki-datenwahrheit-tz-hinweis">
+              Zeitzonenhinweis (Eimer D–G): {buckets.find((b) => b.code === "D")?.zeitzoneHinweis || KI_KOSTEN_TZ_GOOGLE_HINWEIS}
+            </p>
           </div>
         </section>
       )}
@@ -1661,7 +1679,7 @@ export function BetreiberKiKostenAnsicht({
               <div>
                 <h2 className="c15-kik-karte-titel">Kapazitäts-Simulator</h2>
                 <p className="c15-kik-karte-untertitel">
-                  Simuliert zusätzliche Kundenbuchungen über <code>POST /api/betreiber/ki-kosten/simulation</code>.
+                  Simuliert zusätzlichen Budgetbedarf, Umsatz und Deckungsbeitrag weiterer Kundenbuchungen anhand des gewählten Tarif-Mixes.
                 </p>
               </div>
             </div>
@@ -1792,7 +1810,7 @@ export function BetreiberKiKostenAnsicht({
                     CSV/JSON einfügen oder Datei wählen, Vorschau prüfen und mit 2FA-Code übernehmen.
                   </p>
                 </div>
-                <span className="c15-kik-tz-badge">{KI_KOSTEN_TZ_GOOGLE}</span>
+                <span className="c15-kik-tz-badge" title={KI_KOSTEN_TZ_GOOGLE_HINWEIS}>{KI_KOSTEN_TZ_GOOGLE}</span>
               </div>
               <div className="c15-kik-karte-inhalt c15-kik-form-stapel">
                 <div className="c15-kik-form-raster">
@@ -1811,13 +1829,27 @@ export function BetreiberKiKostenAnsicht({
                   </Field>
                 </div>
 
-                <Field label="Exportdatei auswählen (lokal lesen)">
-                  <input
-                    type="file"
-                    accept=".csv,.json,text/csv,application/json"
-                    onChange={onImportDateiWahl}
-                  />
-                </Field>
+                <div className="c15-kik-datei-feld">
+                  <span id="kik-import-datei-label" className="c15-kik-feld-label">Exportdatei auswählen (lokal lesen)</span>
+                  <div className="c15-kik-datei-wahl">
+                    <input
+                      id="kik-import-datei"
+                      type="file"
+                      accept=".csv,.json,text/csv,application/json"
+                      className="c15-kik-datei-input"
+                      aria-labelledby="kik-import-datei-label kik-import-datei-knopf-text"
+                      aria-describedby="kik-import-datei-status"
+                      onChange={onImportDateiWahl}
+                    />
+                    <label htmlFor="kik-import-datei" className="c15-kik-datei-knopf">
+                      <Icon n="upload" size={14} />
+                      <span id="kik-import-datei-knopf-text">Datei auswählen (CSV/JSON)</span>
+                    </label>
+                    <span id="kik-import-datei-status" className="c15-kik-datei-status" aria-live="polite">
+                      {importDateiname || "Keine Datei ausgewählt"}
+                    </span>
+                  </div>
+                </div>
 
                 <Field
                   label="Import-Inhalt (CSV oder JSON)"
@@ -1885,7 +1917,7 @@ export function BetreiberKiKostenAnsicht({
                 <div>
                   <h2 className="c15-kik-karte-titel">Verifizierter Guthaben-Snapshot</h2>
                   <p className="c15-kik-karte-untertitel">
-                    Aktualisiert Eimer D über <code>POST /api/betreiber/ki-kosten/guthaben-stand</code> (mit 2FA).
+                    Erfasst den aktuell bestätigten Guthabenstand für Eimer D. Zum Speichern ist ein gültiger Einmalcode (2FA) erforderlich.
                   </p>
                 </div>
               </div>
@@ -2108,6 +2140,28 @@ function optionalZahl(wert) {
   return Number.isFinite(n) ? n : null;
 }
 
+export async function kiKostenExportLaden({
+  format,
+  zeitraum,
+  von = "",
+  bis = "",
+  kategorie = "alle",
+}) {
+  const q = baueQuery({
+    format,
+    zeitraum,
+    von: zeitraum === "individuell" ? von : "",
+    bis: zeitraum === "individuell" ? bis : "",
+    kategorie,
+  });
+  const res = await fetch(`/api/betreiber/ki-kosten/export${q}`, {
+    credentials: "same-origin",
+    headers: authKopf(),
+  });
+  if (!res.ok) throw new Error(`Export fehlgeschlagen (HTTP ${res.status})`);
+  return res.blob();
+}
+
 export function BetreiberKiKosten({
   initialMandantId = null,
   onClearInitialMandant = null,
@@ -2238,20 +2292,8 @@ export function BetreiberKiKosten({
 
   const handleExport = useCallback(async (format) => {
     setFehler(null);
-    const q = baueQuery({
-      format,
-      zeitraum,
-      von: zeitraum === "individuell" ? von : "",
-      bis: zeitraum === "individuell" ? bis : "",
-      kategorie,
-    });
     try {
-      const res = await fetch(`/api/betreiber/ki-kosten/export${q}`, {
-        credentials: "same-origin",
-        headers: authKopf(),
-      });
-      if (!res.ok) throw new Error(`Export fehlgeschlagen (HTTP ${res.status})`);
-      const blob = await res.blob();
+      const blob = await kiKostenExportLaden({ format, zeitraum, von, bis, kategorie });
       if (typeof document !== "undefined" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
