@@ -174,4 +174,10 @@ describe("GD2-Altbestand: Oberfläche", () => {
     const gestempelt = betrieb({ einstempeln: { [`a1|${TAG}`]: { start: "06:00", ende: "10:00" } } });
     expect(nachholFehler(TAG, v, { m: gestempelt, personId: "a1" })).toBeNull();
   });
+
+  it("toleriert null-Werte und fehlende Objekte in der offenen Liste ohne Absturz", () => {
+    const leitSitz = { mandant: mit(alt()), person: person("l1", "leitung"), rolle: "leitung" };
+    expect(html({ sitz: leitSitz, start: null })).toBe("");
+    expect(html({ sitz: leitSitz, start: [null, undefined, fall] })).toContain("1 freigegebene Zeit ohne zweiten Abschnitt");
+  });
 });

@@ -74,7 +74,9 @@ export function Demozugaenge() {
       if (!r?.gesperrt) { setFehler("Kein Zugang gesperrt — vielleicht war er schon zurückgezogen."); return; }
       setListe((l) => (l || []).filter((x) => x.id !== d.id));
       /* Die Kontenliste kennt keinen Zwischenspeicher — sie darf neu laden. */
-      SP.zugaengeUebersicht().then(setKonten).catch(() => {});
+      SP.zugaengeUebersicht()
+        .then((k) => { setKontenFehler(null); setKonten(k && typeof k === "object" ? k : { zugaenge: [] }); })
+        .catch((e) => setKontenFehler(e?.message || "Konten konnten nicht geladen werden."));
       setHinweis(`${d.name} (${d.id}) zurückgezogen · ${r.sitzungenBeendet || 0} Sitzungen beendet. `
         + "Die Startseite zeigt es innerhalb einer Minute.");
     } catch (e) { await laden(); setFehler(e.message); }
