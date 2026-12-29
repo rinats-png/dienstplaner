@@ -16,7 +16,7 @@ import { historieLesen, historieAendern, quittieren, vorfallAnlegen, vorfallStan
 import { kanaeleSender, alarmMailAdresse } from "../lib/alarm-kanaele.mjs";
 import { pushEndpunktErlaubt } from "../lib/webpush.mjs";
 import { betriebZustand, protokollAuswahl, filterWert, protokollMenge } from "../lib/betrieb-lage.mjs";
-import { tarifShadowAuswertung, tarifShadowZaehler } from "../lib/tarif-weg.mjs";
+import { tarifShadowAuswertung, tarifShadowZaehler, tarifStriktZaehler } from "../lib/tarif-weg.mjs";
 
 /* ==========================================================================
    BETRIEBSLAGE
@@ -170,8 +170,8 @@ export default async (req) => {
       { art: filterWert(suche.get("art")), ausgang: filterWert(suche.get("ausgang")), max: protokollMenge(suche.get("zeilen")) }),
     /* W52-Review (d): Betreiberhinweis — Vergabe und Entzug des Einzelrechts zur Lohnfreigabe (Spur der Art „lohnfreigabe“). */
     lohnfreigabe: spur.filter((z) => z && z.art === "lohnfreigabe").slice(0, 50).map(spurFuerBetreiber),
-    /* 08.03: aggregierte, personen- und mandantenfreie Tarif-Shadow-Telemetrie (Default-Modus bleibt „protokoll“). */
-    tarifShadow: tarifShadowAuswertung(spur, { zaehler: tarifShadowZaehler() }),
+    /* 08.03: aggregierte, personen- und mandantenfreie Tarif-Shadow-vs.-Strikt-Telemetrie (Default-Modus bleibt „protokoll“). */
+    tarifShadow: tarifShadowAuswertung(spur, { zaehler: tarifShadowZaehler(), striktZaehler: tarifStriktZaehler() }),
     selbststarts: selbst.slice(0, 60),
     zugangsinventur,
     /* W55: Ablauf des Verwalterzugangs für die Betreiberkonsole — Datum, Resttage, gekürzte Kennungen, keine Namen. */

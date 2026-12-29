@@ -628,4 +628,27 @@ describe("W13 § 19: Zeitbegrenzter Support-Lesezugriff", () => {
       await rm(ohnePfefferVerz, { recursive: true, force: true });
     }
   });
+
+  it("W9-A5: Widerruf eines bereits abgelaufenen Grants protokolliert 'abgelaufen' statt 'widerrufen' (409) und ungültige URL liefert 400", async () => {
+    const g = await S.supportGrantErstellen({
+      store, raum: "raum-a", mandantId: "mand-a1",
+      freigeber: { personId: "la1", kennung: leitungA.schluessel, rolle: "leitung" },
+      supportfallId: "SUP-EXP-REV-01", berechtigung: betreiber1.schluessel,
+      zweck: "Widerruf nach Ablauf prüfen", umfang: ["konfiguration"], dauerMs: 60_000,
+    });
+    uhr(jetzt + 65_000);
+    await expect(S.supportGrantWiderrufen({
+      store, raum: "raum-a", mandantId: "mand-a1", grantId: g.id,
+      akteur: { personId: "la1", kennung: leitungA.schluessel, rolle: "leitung" },
+    })).rejects.toMatchObject({ status: 409, code: "GRANT_BEREITS_BEENDET" });
+    const audit = await S.supportAuditFuerMandant({ raum: "raum-a", mandantId: "mand-a1", grantId: g.id });
+    expect(audit.map((a) => a.ereignis)).toContain("abgelaufen");
+    expect(audit.map((a) => a.ereignis)).not.toContain("widerrufen");
+    const gespeichert = await S.supportGrantsAuflisten({ store, raum: "raum-a", mandantId: "mand-a1" });
+    expect(gespeichert.grants.find((x) => x.id === g.id).status).toBe("abgelaufen");
+
+    const badUrlRes = await supportHandler({ url: "http://[::1", method: "GET", headers: new Headers() });
+    expect(badUrlRes.status).toBe(400);
+    expect((await badUrlRes.json()).code).toBe("UNGUELTIGE_URL");
+  });
 });

@@ -67,6 +67,7 @@ import {
   tarifShadowAuswertung,
   tarifShadowZaehler,
   tarifShadowZuruecksetzen,
+  tarifStriktZaehler,
 } from "../server/lib/tarif-weg.mjs";
 import { LOHNARTEN_STD } from "../server/lib/lohnrechnung.mjs";
 import { BETREIBER_LEER } from "../src/lib/fachlogik.js";
@@ -887,5 +888,53 @@ describe("P29-W04 / 08.03: HTTP-Routen-Matrix (protokoll Header vs. strikt 403 &
       beobachtungsTage: 14,
       betreiberFreigabe: true,
     }).fehlend).toContain("SHADOW_BEFUNDE_OFFEN");
+  });
+
+  it("W9-A5: Strikt-Abweisungen (403) erscheinen additiv in striktAbgewiesen ohne PII und ohne shadow-Befunde zu verfaelschen", async () => {
+    const vorher = process.env.CENTRIC_TARIFDURCHSETZUNG;
+    tarifShadowZuruecksetzen();
+    process.env.CENTRIC_TARIFDURCHSETZUNG = "strikt";
+    try {
+      const blockedRes = await reqAuf(handlers.dienstmodell, "/api/dienstmodell/vergleichen", {
+        token: ctx["t-basis"].tokens.leitung,
+        rumpf: { horizont: "vollzyklus" },
+      });
+      expect(blockedRes.status).toBe(403);
+      expect(tarifShadowZaehler()).toEqual({});
+      const strikt = tarifStriktZaehler();
+      expect(strikt["F8|TARIF_FUNKTION_NICHT_ENTHALTEN|basis"]).toBe(1);
+      const spur = [
+        {
+          zeit: "2027-01-15T10:00:00Z",
+          ausgang: "abgewiesen",
+          weg: "/api/dienstmodell/vergleichen",
+          rolle: "leitung",
+          zusatz: "Tarifzugriff F8 (TARIF_FUNKTION_NICHT_ENTHALTEN)",
+        },
+        {
+          zeit: "2027-01-15T10:01:00Z",
+          ausgang: "abgewiesen",
+          weg: "/api/dienstmodell/vergleichen",
+          rolle: "leitung",
+          zusatz: "Tarifzugriff F8 (TARIFPRUEFUNG_NICHT_VERFUEGBAR)",
+        },
+      ];
+      const ausw = tarifShadowAuswertung(spur, {
+        zaehler: tarifShadowZaehler(),
+        striktZaehler: strikt,
+        durchsetzung: "strikt",
+      });
+      expect(ausw.befundeImFenster).toBe(false);
+      expect(ausw.gesamt).toBe(0);
+      expect(ausw.striktAbgewiesen.gesamt).toBe(1);
+      expect(ausw.striktAbgewiesen.prozessZaehler.gesamt).toBe(1);
+      expect(ausw.striktAbgewiesen.nachFunktion).toEqual([{ funktionsNr: "F8", anzahl: 1 }]);
+      expect(ausw.striktAbgewiesen.prozessZaehler.nachTarif).toEqual([{ tarif: "basis", anzahl: 1 }]);
+      expect(JSON.stringify(ausw)).not.toMatch(/m-t-basis|"l1"|"person"|"mandantId"/);
+    } finally {
+      if (vorher === undefined) delete process.env.CENTRIC_TARIFDURCHSETZUNG;
+      else process.env.CENTRIC_TARIFDURCHSETZUNG = vorher;
+      tarifShadowZuruecksetzen();
+    }
   });
 });

@@ -897,6 +897,17 @@ export async function supportGrantWiderrufen({ store, raum, mandantId, grantId, 
     if (SUPPORT_ENDZUSTAENDE.includes(grant.status)) {
       throw new SupportzugriffFehler(`Support-Freigabe ist bereits beendet (${grant.status}).`, 409, "GRANT_BEREITS_BEENDET");
     }
+    /* Bereits abgelaufene oder automatisch entzogene Grants ehrlich als beendet ablehnen statt als „widerrufen“ umzudeklarieren. */
+    const zustand = await grantZustandPruefen(store, grant, { jetzt, verz });
+    if (!zustand.aktiv) {
+      const endStatus = (zustand.grant && zustand.grant.status) || "entzogen";
+      if (SUPPORT_ENDZUSTAENDE.includes(endStatus)) {
+        throw new SupportzugriffFehler(`Support-Freigabe ist bereits beendet (${endStatus}).`, 409, "GRANT_BEREITS_BEENDET");
+      }
+      if (zustand.grund !== "bestand-unlesbar") {
+        throw new SupportzugriffFehler("Support-Freigabe ist nicht mehr aktiv.", 409, "GRANT_BEREITS_BEENDET");
+      }
+    }
     const kennung = akteurKennungKurz((akteur && (akteur.kennung || akteur.personId)) || "leitung");
     const neu = {
       ...grant,

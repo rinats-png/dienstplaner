@@ -1117,7 +1117,12 @@ function upgradeDifferenzFuerMandant(mandantObj, versionId, hochstufung, wechsel
  * @param {{ store?: any, protokollFn?: typeof protokoll, sitzungLesenFn?: typeof arbeitssitzungLesen, bestandLesenFn?: typeof bestandLesenStreng, bestandSchreibenFn?: typeof bestandSchreiben, betreiberFaktorFrischFn?: typeof betreiberFaktorFrisch, bremseFn?: typeof bremse }} [deps]
  */
 export async function tarifwechselBehandeln(req, deps = {}) {
-  const url = new URL(req.url);
+  let url;
+  try {
+    url = new URL(req.url);
+  } catch {
+    return antwort({ fehler: "Ungültige Anfrageadresse." }, 400);
+  }
   const pfad = url.pathname;
   if (!PFADE.has(pfad)) return antwort({ fehler: "Unbekannter Pfad." }, 404);
   if (!herkunftErlaubt(req)) return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);

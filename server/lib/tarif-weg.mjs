@@ -32,6 +32,8 @@ const FUNKTIONS_KEY_FORM = /^[A-Za-z0-9_:-]{1,32}$/;
 /** @type {Map<string, number>} */
 const shadowZaehler = new Map();
 /** @type {Map<string, number>} */
+const striktZaehler = new Map();
+/** @type {Map<string, number>} */
 const shadowLogZuletzt = new Map();
 
 const block503 = (durchsetzung, funktionsNr) => ({
@@ -95,8 +97,14 @@ export function tarifShadowZaehler() {
   return Object.fromEntries(shadowZaehler);
 }
 
+/** Liefert eine Kopie des aktuellen PII-freien Strikt-Blockier-Zählers (nur HTTP 403, keine 503-Storefehler). */
+export function tarifStriktZaehler() {
+  return Object.fromEntries(striktZaehler);
+}
+
 const SHADOW_AUSWERTUNG_MAX = 50;
 const SHADOW_ZUSATZ_FORM = /^Tarifzugriff ([A-Za-z0-9_:-]{1,32}) \(([A-Z0-9_]{1,48})\) \[shadow\]$/;
+const STRIKT_ZUSATZ_FORM = /^Tarifzugriff ([A-Za-z0-9_:-]{1,32}) \(([A-Z0-9_]{1,48})\)$/;
 const SHADOW_WEG_FORM = /^\/?[a-z][a-z0-9_-]*(?:\/[a-z][a-z0-9_-]*){0,4}$/;
 const SHADOW_ROLLE_FORM = /^[a-z][a-z0-9_-]{0,23}$/;
 const SHADOW_ZEIT_FORM = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
@@ -109,16 +117,17 @@ const zaehlListe = (map, feld) => [...map.entries()]
 
 /**
  * Aggregierte, PII- und mandantenfreie Auswertung der `tarif-shadow`-Ereignisse
- * (`waere-blockiert`) für die Betreiberkonsole (§ 12 D-08 / 08.03).
+ * (`waere-blockiert`) sowie der realen `strikt`-Abweisungen (`abgewiesen`, 403)
+ * für die Betreiberkonsole (§ 12 D-08 / 08.03).
  *
- * Bewertet ausschließlich die Spurzeilen mit `kennung === "tarif-shadow"` und
- * `ausgang === "waere-blockiert"` sowie optional den aktuellen In-Memory-Zähler.
- * Kopiert niemals Personen-, Mandanten- oder rohe Freitextfelder.
+ * Bewertet `waere-blockiert` unverändert für Bereitschaftsprüfungen; ergänzt
+ * `striktAbgewiesen` rein additiv, ohne Personen-, Mandanten- oder rohe Freitextfelder.
  * @param {Array<any>} spurZeilen
- * @param {{ zaehler?: Record<string, number> | null, durchsetzung?: string }} [opt]
+ * @param {{ zaehler?: Record<string, number> | null, striktZaehler?: Record<string, number> | null, durchsetzung?: string }} [opt]
  */
 export function tarifShadowAuswertung(spurZeilen, {
   zaehler = null,
+  striktZaehler: striktMap = null,
   durchsetzung = tarifDurchsetzungModus(),
 } = {}) {
   const normModus = typeof durchsetzung === "string" ? durchsetzung.trim().toLowerCase() : "";
@@ -130,20 +139,46 @@ export function tarifShadowAuswertung(spurZeilen, {
   let gesamt = 0;
   let letztesEreignis = null;
 
+  const sNachFunktion = new Map();
+  const sNachCode = new Map();
+  const sNachWeg = new Map();
+  const sNachRolle = new Map();
+  let sGesamt = 0;
+  let sLetztesEreignis = null;
+
   for (const z of Array.isArray(spurZeilen) ? spurZeilen : []) {
-    if (!z || typeof z !== "object" || z.kennung !== "tarif-shadow" || z.ausgang !== "waere-blockiert") continue;
-    gesamt += 1;
-    const treffer = typeof z.zusatz === "string" ? SHADOW_ZUSATZ_FORM.exec(z.zusatz) : null;
-    const fn = treffer && FUNKTIONS_KEY_FORM.test(treffer[1]) ? treffer[1] : "unbekannt";
-    const code = treffer && BEKANNTE_CODES.has(treffer[2]) ? treffer[2] : "SONSTIGER_CODE";
-    const weg = typeof z.weg === "string" && z.weg.length <= 60 && SHADOW_WEG_FORM.test(z.weg) ? z.weg : "unbekannt";
-    const rolle = typeof z.rolle === "string" && SHADOW_ROLLE_FORM.test(z.rolle) ? z.rolle : "unbekannt";
-    plusZaehl(nachFunktion, fn);
-    plusZaehl(nachCode, code);
-    plusZaehl(nachWeg, weg);
-    plusZaehl(nachRolle, rolle);
-    if (typeof z.zeit === "string" && SHADOW_ZEIT_FORM.test(z.zeit) && (!letztesEreignis || z.zeit > letztesEreignis)) {
-      letztesEreignis = z.zeit;
+    if (!z || typeof z !== "object") continue;
+    if (z.kennung === "tarif-shadow" && z.ausgang === "waere-blockiert") {
+      gesamt += 1;
+      const treffer = typeof z.zusatz === "string" ? SHADOW_ZUSATZ_FORM.exec(z.zusatz) : null;
+      const fn = treffer && FUNKTIONS_KEY_FORM.test(treffer[1]) ? treffer[1] : "unbekannt";
+      const code = treffer && BEKANNTE_CODES.has(treffer[2]) ? treffer[2] : "SONSTIGER_CODE";
+      const weg = typeof z.weg === "string" && z.weg.length <= 60 && SHADOW_WEG_FORM.test(z.weg) ? z.weg : "unbekannt";
+      const rolle = typeof z.rolle === "string" && SHADOW_ROLLE_FORM.test(z.rolle) ? z.rolle : "unbekannt";
+      plusZaehl(nachFunktion, fn);
+      plusZaehl(nachCode, code);
+      plusZaehl(nachWeg, weg);
+      plusZaehl(nachRolle, rolle);
+      if (typeof z.zeit === "string" && SHADOW_ZEIT_FORM.test(z.zeit) && (!letztesEreignis || z.zeit > letztesEreignis)) {
+        letztesEreignis = z.zeit;
+      }
+      continue;
+    }
+    if (z.ausgang === "abgewiesen" && typeof z.zusatz === "string") {
+      const sTreffer = STRIKT_ZUSATZ_FORM.exec(z.zusatz);
+      if (!sTreffer || !BEKANNTE_CODES.has(sTreffer[2])) continue;
+      sGesamt += 1;
+      const fn = FUNKTIONS_KEY_FORM.test(sTreffer[1]) ? sTreffer[1] : "unbekannt";
+      const code = sTreffer[2];
+      const weg = typeof z.weg === "string" && z.weg.length <= 60 && SHADOW_WEG_FORM.test(z.weg) ? z.weg : "unbekannt";
+      const rolle = typeof z.rolle === "string" && SHADOW_ROLLE_FORM.test(z.rolle) ? z.rolle : "unbekannt";
+      plusZaehl(sNachFunktion, fn);
+      plusZaehl(sNachCode, code);
+      plusZaehl(sNachWeg, weg);
+      plusZaehl(sNachRolle, rolle);
+      if (typeof z.zeit === "string" && SHADOW_ZEIT_FORM.test(z.zeit) && (!sLetztesEreignis || z.zeit > sLetztesEreignis)) {
+        sLetztesEreignis = z.zeit;
+      }
     }
   }
 
@@ -165,6 +200,24 @@ export function tarifShadowAuswertung(spurZeilen, {
     }
   }
 
+  const spFunktion = new Map();
+  const spCode = new Map();
+  const spTarif = new Map();
+  let sProzessGesamt = 0;
+  if (striktMap && typeof striktMap === "object") {
+    for (const [schluessel, wert] of Object.entries(striktMap)) {
+      if (typeof wert !== "number" || !Number.isInteger(wert) || wert <= 0) continue;
+      const teile = schluessel.split("|");
+      const fn = teile.length === 3 && FUNKTIONS_KEY_FORM.test(teile[0]) ? teile[0] : "unbekannt";
+      const code = teile.length === 3 && BEKANNTE_CODES.has(teile[1]) ? teile[1] : "SONSTIGER_CODE";
+      const tarif = teile.length === 3 && BEKANNTE_TARIFE.has(teile[2]) ? teile[2] : "unbekannt";
+      sProzessGesamt += wert;
+      plusZaehl(spFunktion, fn, wert);
+      plusZaehl(spCode, code, wert);
+      plusZaehl(spTarif, tarif, wert);
+    }
+  }
+
   return {
     durchsetzung: modus,
     befundeImFenster: gesamt > 0 || prozessGesamt > 0,
@@ -180,7 +233,21 @@ export function tarifShadowAuswertung(spurZeilen, {
       nachCode: zaehlListe(pCode, "code"),
       nachTarif: zaehlListe(pTarif, "tarif"),
     },
-    hinweis: "Nur aggregierte, personen- und mandantenfreie Shadow-Treffer (waere-blockiert). Lese-Pfade (W170/F18) erscheinen nicht in spurLesen; prozessZaehler gilt seit dem letzten Neustart.",
+    striktAbgewiesen: {
+      gesamt: sGesamt,
+      nachFunktion: zaehlListe(sNachFunktion, "funktionsNr"),
+      nachCode: zaehlListe(sNachCode, "code"),
+      nachWeg: zaehlListe(sNachWeg, "weg"),
+      nachRolle: zaehlListe(sNachRolle, "rolle"),
+      letztesEreignis: sLetztesEreignis,
+      prozessZaehler: {
+        gesamt: sProzessGesamt,
+        nachFunktion: zaehlListe(spFunktion, "funktionsNr"),
+        nachCode: zaehlListe(spCode, "code"),
+        nachTarif: zaehlListe(spTarif, "tarif"),
+      },
+    },
+    hinweis: "Nur aggregierte, personen- und mandantenfreie Shadow-Treffer (waere-blockiert) sowie Strikt-Abweisungen (403). Lese-Pfade (W170/F18) erscheinen nicht in spurLesen; prozessZaehler gilt seit dem letzten Neustart.",
   };
 }
 
@@ -218,9 +285,10 @@ export function tarifDurchsetzungBereitschaft(spurZeilen, {
   });
 }
 
-/** Leert den In-Memory-Shadow-Zähler und das Log-Dedup-Fenster (nur für Tests). */
+/** Leert die In-Memory-Shadow- und Strikt-Zähler sowie das Log-Dedup-Fenster (nur für Tests). */
 export function tarifShadowZuruecksetzen() {
   shadowZaehler.clear();
+  striktZaehler.clear();
   shadowLogZuletzt.clear();
 }
 
@@ -451,6 +519,16 @@ export async function tarifWegPruefen({
     protokollFn,
   });
   if (erg && erg.blockiert) {
+    if (erg.status === 403) {
+      const sKey = shadowSchluessel({
+        funktionsNr: erg.funktionsNr || funktionsNr,
+        code: erg.code,
+        tarif: erg.tarif,
+      });
+      if (striktZaehler.has(sKey) || striktZaehler.size < SHADOW_ZAEHLER_MAX) {
+        striktZaehler.set(sKey, (striktZaehler.get(sKey) || 0) + 1);
+      }
+    }
     if (typeof protokollFn === "function") {
       try {
         await protokollFn(art, k || "", "abgewiesen", `Tarifzugriff ${funktionsNr} (${erg.code || erg.status || TARIF_FEHLERCODES.NICHT_ENTHALTEN})`, wer);
