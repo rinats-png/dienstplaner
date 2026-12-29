@@ -155,6 +155,8 @@ const GESUNDHEIT_UND_ABW_WORT = new Set([
   "reha", "chemo", "hiv", "aids", "dement",
   "grippe", "migraene", "diabetes", "krebs", "urlaub", "sonderurlaub", "bildungsurlaub",
   "abwesend", "abwesenheit", "kindkrank",
+  "fieber", "erkaeltet", "erkaeltung", "quarantaene", "therapie", "schmerz", "schmerzen", "krnk",
+  "betriebsrat", "personalrat", "mitarbeitervertretung", "schwerbehindertenvertretung", "gewerkschaft", "mav", "sbv",
 ]);
 const GESUNDHEIT_UND_ABW_STAMM = [
   "krankmeld", "krankgeschrieb", "krankgemeld", "krankheit", "arbeitsunfaehig", "erkrank",
@@ -167,6 +169,8 @@ const GESUNDHEIT_UND_ABW_STAMM = [
   "demenz", "onkolog", "psychiatr", "psychotherap", "medikament", "tumor", "fehlgeburt",
   "grippe", "migraen", "diabet", "infekt", "psych", "covid", "corona",
   "sonderurlaub", "bildungsurlaub", "abwesenheit",
+  "fieber", "erkaelt", "quarant", "therap", "schmerz", "krnk",
+  "betriebsrat", "personalrat", "mitarbeitervertretung", "schwerbehindertenvertretung", "gewerkschaft",
 ];
 
 function normalisiereFuerAbwesenheit(text) {
@@ -282,12 +286,20 @@ export function erstelleZellEintrag(roh) {
   if (!istObjekt(roh) || hatVerbotenenSchluessel(roh)) {
     throw new TypeError("Eintrag muss ein gültiges Objekt ohne Prototyp-Schlüssel sein.");
   }
-  const zustand = sauberText(roh.zustand, 32).toLowerCase();
-  if (!ZUSTAND_MENGE.has(zustand)) {
-    throw new TypeError(`Ungültiger Zellzustand: ${zustand || "(leer)"}.`);
+  const zustandRoh = sauberText(roh.zustand, 32).toLowerCase();
+  if (!ZUSTAND_MENGE.has(zustandRoh)) {
+    throw new TypeError(`Ungültiger Zellzustand: ${zustandRoh || "(leer)"}.`);
   }
-  const istAbwesenheit = zustand === "abwesenheit";
-  const quelle = erstelleQuelle(roh.quelle, { abwesenheit: istAbwesenheit });
+  const rohOriginal = istObjekt(roh.quelle) ? roh.quelle.originalText : undefined;
+  const hatAbwesenheitText = (typeof roh.anzeigeText === "string" && istAbwesenheitsHinweis(roh.anzeigeText))
+    || (typeof roh.kuerzel === "string" && istAbwesenheitsHinweis(roh.kuerzel))
+    || (typeof rohOriginal === "string" && istAbwesenheitsHinweis(rohOriginal));
+  const istAbwesenheit = zustandRoh === "abwesenheit" || hatAbwesenheitText;
+  const zustand = istAbwesenheit ? "abwesenheit" : zustandRoh;
+  const quelleEingabe = istAbwesenheit && zustandRoh !== "abwesenheit" && istObjekt(roh.quelle)
+    ? { ...roh.quelle, zuordnungsgrund: "abwesenheit_neutralisiert" }
+    : roh.quelle;
+  const quelle = erstelleQuelle(quelleEingabe, { abwesenheit: istAbwesenheit });
 
   const personId = sauberText(roh.personId, 120) || undefined;
   const datum = sauberText(roh.datum, 32) || undefined;

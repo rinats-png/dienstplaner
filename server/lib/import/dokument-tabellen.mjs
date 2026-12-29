@@ -27,7 +27,7 @@
 import zlib from "node:zlib";
 import { pathToFileURL } from "node:url";
 import { BILD_PIXEL_GRENZEN, DATEITYPEN } from "../intelligence/upload/grenzen.mjs";
-import { markiereAusgelassenenBereich } from "./altplan-modell.mjs";
+import { ABWESENHEIT_TEXT, istAbwesenheitsHinweis, markiereAusgelassenenBereich } from "./altplan-modell.mjs";
 
 const MB = 1024 * 1024;
 
@@ -683,15 +683,19 @@ function finalisiereTabelle(t, g) {
   if (maxZeile > g.zeilen) throw abbruch("ZU_VIELE_ZEILEN", `Eine Tabelle hat zu viele Zeilen (erlaubt sind höchstens ${g.zeilen}).`);
   if (maxSpalte > g.spalten) throw abbruch("ZU_VIELE_SPALTEN", `Eine Tabelle hat zu viele Spalten (erlaubt sind höchstens ${g.spalten}).`);
   const zeilen = Array.from({ length: maxZeile }, () => Array(maxSpalte).fill(null));
-  for (const z of t.zellen) {
+  const zellen = t.zellen.map((z) => (z.text !== "" && istAbwesenheitsHinweis(z.text)
+    ? { ...z, text: ABWESENHEIT_TEXT }
+    : z));
+  for (const z of zellen) {
     if (z.status !== "abgedeckt" && z.text !== "") {
       zeilen[z.zeile - 1][z.spalte - 1] = z.text;
     }
   }
+  const name = typeof t.name === "string" && istAbwesenheitsHinweis(t.name) ? ABWESENHEIT_TEXT : t.name;
   return {
     format: t.format,
     tabelle: t.tabelle,
-    name: t.name,
+    name,
     ebene: t.ebene,
     parentTabelle: t.parentTabelle,
     parentZeile: t.parentZeile,
@@ -699,7 +703,7 @@ function finalisiereTabelle(t, g) {
     spalten: maxSpalte,
     zeilenAnzahl: maxZeile,
     offsetLinksMax: t.offsetLinksMax || 0,
-    zellen: t.zellen,
+    zellen,
     zeilen,
   };
 }

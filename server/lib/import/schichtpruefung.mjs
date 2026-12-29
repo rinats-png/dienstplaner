@@ -110,7 +110,7 @@ function modellePruefen(mandant, einstellungen, modelle, von) {
     const bis = addDays(von, 2 * mo.laenge - 1);
     /* Vorlauf: ein ganzer Zyklus (mindestens 10 Tage) vor `von`, damit eine Serie über das Zyklusende zählt. */
     const ab = addDays(von, -Math.max(10, mo.laenge));
-    m.personen.push({ id, vorname: "Prüfperson", nachname: `Modell ${mo.name}`, status: "aktiv", eintritt: ab,
+    m.personen.push({ id, vorname: "Prüfperson", nachname: `Modell #${i + 1}`, status: "aktiv", eintritt: ab,
       austritt: null, geburtstag: "1970-01-01", zugehoerigkeit: [], qualifikationen: [], einschraenkungen: {}, wochenstunden: 40 });
     for (let d = ab; d <= addDays(bis, 2); d = addDays(d, 1)) {
       const t = mo.tage[zyklusIndex(mo.laenge, von, 0, d)];
