@@ -835,4 +835,153 @@ describe("W-B15 Track-B Restlücken & W-B04", () => {
     expect(ausnC?.status).not.toBe("erledigt");
     expect(ausnC?.fehlerCode).not.toBe("OK");
   });
+
+  it("13. W-R19: angeboteLesenFn liefert umwandlungFreigegeben=false; angebotFn uebernehmen ist idempotent über bestehendeVertraege", async () => {
+    const ang = angebotAnlegen({
+      angebotId: "ang-wr19-idem",
+      raum: "raum-wr19",
+      mandantId: "m-wr19-idem",
+      erstelltAm: "2026-12-20",
+      gueltigBis: "2027-01-31",
+      durch: "vertrieb-1",
+      tarifId: "pro",
+      preisversion: AKTUELLE_PREISVERSION,
+      standorte: 1,
+      planer: 1,
+      positionen: [{ id: "pos-1", art: "grundtarif", bezeichnung: "Pro Grundtarif", menge: 1, einzelpreisCent: 19900, intervall: "monatlich" }],
+    });
+    expect(ang.ok).toBe(true);
+    const gesendet = angebotStatusWechseln(ang.angebot, { nach: "gesendet", am: "2026-12-21", durch: "betreiber" });
+    const bestaetigt = angebotStatusWechseln(gesendet.angebot, {
+      nach: "bestaetigt",
+      am: "2026-12-22",
+      durch: "kunde",
+      bestaetigungNachweis: NACHWEIS_OK,
+    });
+    expect(bestaetigt.ok).toBe(true);
+
+    const datenMap = new Map([["abrechnung:angebote:zustand", [bestaetigt.angebot]]]);
+    const idemStore = {
+      async get(key) {
+        return datenMap.has(key) ? structuredClone(datenMap.get(key)) : null;
+      },
+      async setJSON(key, val) {
+        datenMap.set(key, structuredClone(val));
+      },
+      async delete(key) {
+        datenMap.delete(key);
+      },
+    };
+
+    const rList = await abrechnungBehandeln(baueReq("/api/abrechnung/angebote"), basisDeps({ store: idemStore }));
+    expect(rList.status).toBe(200);
+    const jList = await rList.json();
+    expect(jList.daten.umwandlungFreigegeben).toBe(false);
+
+    const body = {
+      aktion: "uebernehmen",
+      angebotId: "ang-wr19-idem",
+      vertragStartDatum: "2026-12-28",
+      stichtag: "2026-12-28",
+      bestaetigungNachweis: NACHWEIS_OK,
+    };
+    const r1 = await abrechnungBehandeln(baueReq("/api/abrechnung/angebote", { methode: "POST", body }), basisDeps({ store: idemStore }));
+    expect(r1.status).toBe(200);
+    const j1 = await r1.json();
+    expect(j1.ok).toBe(true);
+    expect(datenMap.get("abrechnung:vertraege:zustand")).toHaveLength(1);
+
+    const r2 = await abrechnungBehandeln(baueReq("/api/abrechnung/angebote", { methode: "POST", body }), basisDeps({ store: idemStore }));
+    expect(r2.status).toBe(200);
+    const j2 = await r2.json();
+    expect(j2.daten.idempotent).toBe(true);
+    expect(datenMap.get("abrechnung:vertraege:zustand")).toHaveLength(1);
+
+    const rMismatch = await abrechnungBehandeln(baueReq("/api/abrechnung/angebote", {
+      methode: "POST",
+      body: { ...body, vertragStartDatum: "2027-01-15" },
+    }), basisDeps({ store: idemStore }));
+    expect(rMismatch.status).toBe(409);
+    expect((await rMismatch.json()).code).toBe("ANGEBOT_BEREITS_UEBERNOMMEN");
+  });
+
+  it("14. W-R08: rechnungenLesenFn paginiert pruefeSiegel=1 mit offset/limit <= 50 und weist ungültige Parameter fail-closed (422) ab", async () => {
+    const rechnungen = Array.from({ length: 55 }, (_, i) => ({
+      id: `RE-2026-${String(9001 + i)}`,
+      rechnungsNummer: `RE-2026-${String(9001 + i)}`,
+      mandantId: "m-wr08",
+      ausgestelltAm: "2026-12-01",
+      faelligAm: "2026-12-15",
+      nettoCent: 1000,
+      bruttoCent: 1190,
+      waehrung: "EUR",
+    }));
+    const sMap = new Map([["abrechnung:buchhaltung:zustand", {
+      version: 1,
+      rechnungen,
+      korrekturBelege: [],
+      buchungen: [],
+      mahnverlauf: [],
+      ereignisIds: [],
+      audit: [],
+    }]]);
+    const pStore = {
+      async get(key) {
+        return sMap.has(key) ? structuredClone(sMap.get(key)) : null;
+      },
+      async setJSON(key, val) {
+        sMap.set(key, structuredClone(val));
+      },
+      async setJSONWennNeu(key, val) {
+        if (sMap.has(key)) return { modified: false };
+        sMap.set(key, structuredClone(val));
+        return { modified: true };
+      },
+      async delete(key) {
+        sMap.delete(key);
+      },
+    };
+
+    // Standard-GET bleibt unverändert schnell ("unprueft_liste")
+    const rPlain = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungen"), basisDeps({ store: pStore }));
+    expect(rPlain.status).toBe(200);
+    const jPlain = await rPlain.json();
+    expect(jPlain.daten.siegelPruefung.status).toBe("unprueft_liste");
+    expect(jPlain.daten.eintraege[0].siegelStatus).toBe("unprueft_liste");
+
+    // Ungültige Parameter -> fail-closed 422
+    for (const qs of ["?pruefeSiegel=1&limit=51", "?pruefeSiegel=1&limit=0", "?pruefeSiegel=1&offset=-1", "?pruefeSiegel=1&offset=abc", "?pruefeSiegel=1&siegelOffset=1&offset=2", "?pruefeSiegel=1&siegelLimit=10&limit=20"]) {
+      const rBad = await abrechnungBehandeln(baueReq(`/api/abrechnung/rechnungen${qs}`), basisDeps({ store: pStore }));
+      expect(rBad.status, qs).toBe(422);
+    }
+
+    // Seite 1 (0..50)
+    const rP1 = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungen?pruefeSiegel=1&offset=0&limit=50"), basisDeps({ store: pStore }));
+    expect(rP1.status).toBe(200);
+    const jP1 = await rP1.json();
+    expect(jP1.daten.siegelPruefung.offset).toBe(0);
+    expect(jP1.daten.siegelPruefung.limit).toBe(50);
+    expect(jP1.daten.siegelPruefung.gesamt).toBe(55);
+    expect(jP1.daten.siegelPruefung.anzahlGeprueft).toBe(50);
+    expect(jP1.daten.siegelPruefung.geprueftBis).toBe(50);
+    expect(jP1.daten.siegelPruefung.naechsterOffset).toBe(50);
+    expect(jP1.daten.siegelPruefung.hatWeitere).toBe(true);
+    expect(jP1.daten.siegelPruefung.nichtGeprueftLimit).toBe(5);
+    expect(jP1.daten.siegelPruefung.vollstaendig).toBe(false);
+    expect(jP1.daten.eintraege[49].siegelStatus).toBe("nicht_gefunden");
+    expect(jP1.daten.eintraege[50].siegelStatus).toBe("nicht_geprueft_limit");
+
+    // Seite 2 (50..55)
+    const rP2 = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungen?pruefeSiegel=1&siegelOffset=50&siegelLimit=50"), basisDeps({ store: pStore }));
+    expect(rP2.status).toBe(200);
+    const jP2 = await rP2.json();
+    expect(jP2.daten.siegelPruefung.offset).toBe(50);
+    expect(jP2.daten.siegelPruefung.anzahlGeprueft).toBe(5);
+    expect(jP2.daten.siegelPruefung.geprueftBis).toBe(55);
+    expect(jP2.daten.siegelPruefung.naechsterOffset).toBeNull();
+    expect(jP2.daten.siegelPruefung.hatWeitere).toBe(false);
+    expect(jP2.daten.siegelPruefung.vollstaendig).toBe(false);
+    expect(jP2.daten.eintraege[0].siegelStatus).toBe("unprueft_liste");
+    expect(jP2.daten.eintraege[54].siegelStatus).toBe("nicht_gefunden");
+  });
 });

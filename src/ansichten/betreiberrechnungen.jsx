@@ -191,14 +191,18 @@ export function TrackBRechnungenListe({
 
   const headersRef = useRef(headers);
   headersRef.current = headers;
+  const eintraegeRef = useRef(eintraege);
+  eintraegeRef.current = eintraege;
 
-  const laden = useCallback(async ({ pruefeSiegel = false } = {}) => {
+  const laden = useCallback(async ({ pruefeSiegel = false, siegelOffset = 0 } = {}) => {
     if (istDemo) return;
     setLadeStatus("laedt");
     setFehler(null);
-    if (pruefeSiegel) setMeldung(null);
+    if (pruefeSiegel && siegelOffset === 0) setMeldung(null);
     try {
-      const qs = pruefeSiegel ? "?pruefeSiegel=1" : "";
+      const qs = pruefeSiegel
+        ? `?pruefeSiegel=1${siegelOffset > 0 ? `&siegelOffset=${encodeURIComponent(String(siegelOffset))}` : ""}`
+        : "";
       const res = await fetch(`${basisPfad}/rechnungen${qs}`, {
         method: "GET",
         headers: sitzungsKopf(headersRef.current),
@@ -209,13 +213,71 @@ export function TrackBRechnungenListe({
         throw new Error((json && json.fehler) || "Rechnungen konnten nicht geladen werden.");
       }
       const daten = json.daten && typeof json.daten === "object" ? json.daten : json;
-      setEintraege(Array.isArray(daten.eintraege) ? daten.eintraege : []);
-      setSiegelPruefung(daten.siegelPruefung && typeof daten.siegelPruefung === "object" ? daten.siegelPruefung : null);
-      setLadeStatus("geladen");
-      if (pruefeSiegel && daten.siegelPruefung) {
-        const sp = daten.siegelPruefung;
+      const neueListe = Array.isArray(daten.eintraege) ? daten.eintraege : [];
+      const neuSp = daten.siegelPruefung && typeof daten.siegelPruefung === "object" ? daten.siegelPruefung : null;
+      if (pruefeSiegel && siegelOffset > 0 && neuSp) {
+        const vorMap = new Map();
+        for (const alt of eintraegeRef.current) {
+          const k = String(alt?.rechnungsNummer || alt?.id || "").trim();
+          if (k && alt?.siegelStatus && alt.siegelStatus !== "unprueft_liste" && alt.siegelStatus !== "nicht_geprueft_limit") {
+            vorMap.set(k, alt.siegelStatus);
+          }
+        }
+        const merged = neueListe.map((r) => {
+          const k = String(r?.rechnungsNummer || r?.id || "").trim();
+          if (r?.siegelStatus === "unprueft_liste" && k && vorMap.has(k)) {
+            return { ...r, siegelStatus: vorMap.get(k) };
+          }
+          return r;
+        });
+        let gueltig = 0;
+        let ungueltig = 0;
+        let fehlerAnz = 0;
+        let nichtGefunden = 0;
+        let nichtGeprueftLimit = 0;
+        let anzahlGeprueft = 0;
+        for (const r of merged) {
+          if (r?.siegelStatus === "gueltig") { gueltig += 1; anzahlGeprueft += 1; }
+          else if (r?.siegelStatus === "ungueltig") { ungueltig += 1; anzahlGeprueft += 1; }
+          else if (r?.siegelStatus === "fehler") { fehlerAnz += 1; anzahlGeprueft += 1; }
+          else if (r?.siegelStatus === "nicht_gefunden") { nichtGefunden += 1; anzahlGeprueft += 1; }
+          else { nichtGeprueftLimit += 1; }
+        }
+        const gesamt = Number.isInteger(neuSp.gesamt) ? neuSp.gesamt : merged.length;
+        const geprueftBis = Number.isInteger(neuSp.geprueftBis) ? neuSp.geprueftBis : anzahlGeprueft;
+        const hatWeitere = neuSp.hatWeitere === true;
+        const spAgg = {
+          ...neuSp,
+          gesamt,
+          geprueftBis,
+          anzahlGeprueft,
+          gueltig,
+          ungueltig,
+          fehler: fehlerAnz,
+          nichtGefunden,
+          nichtGeprueftLimit,
+          vollstaendig: !hatWeitere && nichtGeprueftLimit === 0,
+          warnung: ungueltig === 0 && fehlerAnz === 0 && (nichtGefunden > 0 || nichtGeprueftLimit > 0),
+          ok: ungueltig === 0 && fehlerAnz === 0 && nichtGefunden === 0 && nichtGeprueftLimit === 0 && !hatWeitere,
+        };
+        setEintraege(merged);
+        setSiegelPruefung(spAgg);
+        setLadeStatus("geladen");
         setMeldung(
-          `Siegelprüfung abgeschlossen: ${sp.gueltig || 0} gültig, ${sp.ungueltig || 0} ungültig, ${sp.fehler || 0} Prüffehler, ${sp.nichtGefunden || 0} ohne Einzelbeleg, ${sp.nichtGeprueftLimit || 0} ungeprüft (Limit).`,
+          `Siegelprüfung (${geprueftBis}/${gesamt}): ${gueltig} gültig, ${ungueltig} ungültig, ${fehlerAnz} Prüffehler, ${nichtGefunden} ohne Einzelbeleg, ${nichtGeprueftLimit} ungeprüft (Limit).`,
+        );
+        return;
+      }
+      setEintraege(neueListe);
+      setSiegelPruefung(neuSp);
+      setLadeStatus("geladen");
+      if (pruefeSiegel && neuSp) {
+        const sp = neuSp;
+        const fortschritt = Number.isInteger(sp.gesamt) && Number.isInteger(sp.geprueftBis) && sp.gesamt > 0
+          ? ` (${sp.geprueftBis}/${sp.gesamt})`
+          : "";
+        setMeldung(
+          `Siegelprüfung abgeschlossen${fortschritt}: ${sp.gueltig || 0} gültig, ${sp.ungueltig || 0} ungültig, ${sp.fehler || 0} Prüffehler, ${sp.nichtGefunden || 0} ohne Einzelbeleg, ${sp.nichtGeprueftLimit || 0} ungeprüft (Limit).`,
         );
       }
     } catch (e) {
@@ -262,17 +324,31 @@ export function TrackBRechnungenListe({
               const spFeh = siegelPruefung.fehler || 0;
               const spNf = siegelPruefung.nichtGefunden || 0;
               const spLim = siegelPruefung.nichtGeprueftLimit || 0;
+              const spBis = Number.isInteger(siegelPruefung.geprueftBis) ? siegelPruefung.geprueftBis : null;
+              const spGes = Number.isInteger(siegelPruefung.gesamt) ? siegelPruefung.gesamt : null;
+              const spFortschritt = spBis !== null && spGes !== null && spGes > 0 ? ` ${spBis}/${spGes}` : "";
               const spTon = spUng > 0 || spFeh > 0 ? "danger" : (spNf > 0 || spLim > 0 ? "warn" : "ok");
               const spText = spTon === "ok"
-                ? `Siegel geprüft (${siegelPruefung.gueltig || 0})`
+                ? `Siegel geprüft (${siegelPruefung.gueltig || 0}${spFortschritt ? ` ·${spFortschritt}` : ""})`
                 : spTon === "warn"
-                  ? `Siegel unvollständig (${spNf} fehlend, ${spLim} Limit)`
-                  : `Siegelprüfung auffällig (${spUng} ungültig, ${spFeh} Fehler, ${spNf} fehlend, ${spLim} Limit)`;
+                  ? `Siegel unvollständig${spFortschritt} (${spNf} fehlend, ${spLim} Limit)`
+                  : `Siegelprüfung auffällig${spFortschritt} (${spUng} ungültig, ${spFeh} Fehler, ${spNf} fehlend, ${spLim} Limit)`;
               return <Pill tone={spTon}>{spText}</Pill>;
             })()}
-            <Btn type="button" size="sm" kind="quiet" disabled={istDemo || ladeStatus === "laedt" || Boolean(downloadAktiv)} onClick={() => laden({ pruefeSiegel: true })}>
+            <Btn type="button" size="sm" kind="quiet" disabled={istDemo || ladeStatus === "laedt" || Boolean(downloadAktiv)} onClick={() => laden({ pruefeSiegel: true, siegelOffset: 0 })}>
               Siegel prüfen
             </Btn>
+            {siegelPruefung && siegelPruefung.geprueft && siegelPruefung.hatWeitere === true && Number.isInteger(siegelPruefung.naechsterOffset) && (
+              <Btn
+                type="button"
+                size="sm"
+                kind="quiet"
+                disabled={istDemo || ladeStatus === "laedt" || Boolean(downloadAktiv)}
+                onClick={() => laden({ pruefeSiegel: true, siegelOffset: siegelPruefung.naechsterOffset })}
+              >
+                {`Nächste ${siegelPruefung.limit || 50} prüfen`}
+              </Btn>
+            )}
             <Btn type="button" size="sm" kind="quiet" disabled={istDemo || ladeStatus === "laedt" || Boolean(downloadAktiv)} onClick={() => laden()}>
               Aktualisieren
             </Btn>
