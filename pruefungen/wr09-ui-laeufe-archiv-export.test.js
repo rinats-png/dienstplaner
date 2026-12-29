@@ -367,12 +367,15 @@ describe("WR-09 BetreiberAbrechnungHub & Barrierefreiheit", () => {
 
   it("W-R19: Angebotsumwandlung bleibt fail-closed gesperrt bis Server-Flag strikt === true ist", async () => {
     expect(angebotUmwandlungErlaubt({ serverFlag: false })).toBe(false);
+    expect(angebotUmwandlungErlaubt({ serverFlag: false, propFlag: true })).toBe(false);
     expect(angebotUmwandlungErlaubt({ serverFlag: "true" })).toBe(false);
     expect(angebotUmwandlungErlaubt({ serverFlag: 1 })).toBe(false);
     expect(angebotUmwandlungErlaubt({ serverFlag: true, demo: true })).toBe(false);
     expect(angebotUmwandlungErlaubt({ serverFlag: true })).toBe(true);
+    expect(angebotUmwandlungErlaubt({ serverFlag: true, propFlag: true })).toBe(true);
     expect(angebotUmwandlungErlaubt({ serverFlag: true, propFlag: false })).toBe(false);
     expect(angebotUmwandlungErlaubt({ serverFlag: false, propFlag: "true" })).toBe(false);
+    expect(angebotUmwandlungErlaubt({ serverFlag: true, propFlag: "true" })).toBe(false);
 
     const apiErg = await kundenVertraegeLaden({
       fetchFn: async (url) => ({
@@ -408,6 +411,16 @@ describe("WR-09 BetreiberAbrechnungHub & Barrierefreiheit", () => {
     expect(htmlGesperrt).toContain("Umwandlung gesperrt (Vorschau)");
     expect(htmlGesperrt).not.toContain("In Vertrag übernehmen…");
 
+    // propFlag: true darf serverFlag: false NIEMALS übersteuern (P2-2 fail-closed)!
+    const htmlPropOhneServer = renderToStaticMarkup(h(KundenVertraegePanel, {
+      initialTab: "angebote",
+      initialDaten: musterDaten,
+      stichtag: "2026-12-29",
+      umwandlungFreigegeben: true,
+    }));
+    expect(htmlPropOhneServer).toContain("Umwandlung gesperrt (Vorschau)");
+    expect(htmlPropOhneServer).not.toContain("In Vertrag übernehmen…");
+
     const htmlStringFlag = renderToStaticMarkup(h(KundenVertraegePanel, {
       initialTab: "angebote",
       initialDaten: musterDaten,
@@ -416,14 +429,6 @@ describe("WR-09 BetreiberAbrechnungHub & Barrierefreiheit", () => {
     }));
     expect(htmlStringFlag).toContain("Umwandlung gesperrt (Vorschau)");
     expect(htmlStringFlag).not.toContain("In Vertrag übernehmen…");
-
-    const htmlFrei = renderToStaticMarkup(h(KundenVertraegePanel, {
-      initialTab: "angebote",
-      initialDaten: musterDaten,
-      stichtag: "2026-12-29",
-      umwandlungFreigegeben: true,
-    }));
-    expect(htmlFrei).toContain("In Vertrag übernehmen…");
 
     const htmlDemo = renderToStaticMarkup(h(KundenVertraegePanel, {
       initialTab: "angebote",

@@ -327,8 +327,7 @@ function sperrenZusammenfuehren(liste) {
 /** Strikte fail-closed Prüfung für die UI-Angebotsumwandlung (nur genau boolean true). */
 export function angebotUmwandlungErlaubt({ serverFlag = false, propFlag = null, demo = false } = {}) {
   if (demo === true) return false;
-  if (propFlag !== null && propFlag !== undefined) return propFlag === true;
-  return serverFlag === true;
+  return serverFlag === true && (propFlag == null || propFlag === true);
 }
 
 /** Lädt Kunden, Angebote und Verträge fail-closed über die Abrechnungs-API. */
@@ -887,7 +886,10 @@ export function KundenVertraegePanel({
                                         try {
                                           const res = await fetch(`${effApiBase}/angebote`, {
                                             method: "POST",
-                                            headers: sitzungsKopf(headersRef.current),
+                                            headers: {
+                                              ...sitzungsKopf(headersRef.current),
+                                              "Content-Type": "application/json",
+                                            },
                                             credentials: "same-origin",
                                             body: JSON.stringify({
                                               aktion: "uebernehmen",
