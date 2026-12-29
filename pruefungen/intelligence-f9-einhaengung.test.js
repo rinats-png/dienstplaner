@@ -98,6 +98,28 @@ describe("Kette: Leitung und Planung bekommen einen gekennzeichneten Entwurf; di
     expect(t.ereignisse.length).toBeGreaterThan(0);
     for (const v of ["stemple", "Hilfetext", "Weberknecht", "Sonnenhof", "raum-a", "l1"]) expect(s, v).not.toContain(v);
   });
+  it("Mandant mit Personen-IDs k0 und k1: F9 läuft normal durch, blockt aber k1 im Fragetext weiterhin als KI_LECK", async () => {
+    const bestandMitKIds = () => {
+      const b = bestand();
+      b.mandanten[0].personen.push(
+        { id: "k0", vorname: "Klara", nachname: "Keller", rolle: "kunde" },
+        { id: "k1", vorname: "Karim", nachname: "Kuhn", rolle: "kunde" },
+      );
+      return b;
+    };
+    const tOk = bauen({ extra: { ladeBestand: async () => bestandMitKIds() } });
+    const rOk = await tOk.frage("leitung", "Wie stemple ich ein?");
+    expect(rOk.modell.status).toBe("fertig");
+    expect(tOk.anbieter.aufrufe).toHaveLength(1);
+
+    const tLeck = bauen({ extra: { ladeBestand: async () => bestandMitKIds() } });
+    const rLeck = await tLeck.frage("leitung", "Wie stemple ich ein für k1?");
+    expect(rLeck.modell.status).toBe("nicht_verfuegbar");
+    expect(tLeck.anbieter.aufrufe).toHaveLength(0);
+    expect(tLeck.ereignisse).toEqual(expect.arrayContaining([
+      expect.objectContaining({ art: "ki.abgelehnt", ergebnis: "KI_LECK", kategorien: expect.arrayContaining(["KENNUNG_ROH"]) }),
+    ]));
+  });
 });
 
 describe("H1/H2: nur F9, nur Frage und Hilfetexte", () => {

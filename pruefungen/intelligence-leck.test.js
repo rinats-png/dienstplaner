@@ -171,3 +171,65 @@ describe("Fremdtext: bereinigen, begrenzen, kapseln", () => {
       .not.toThrow();
   });
 });
+
+describe("Struktur-kapselId (k0..k19) kollidiert nicht mit Personen-IDs, aber Nutztext bleibt 100% geschützt", () => {
+  const BETRIEB_MIT_K_IDS = {
+    ...BETRIEB,
+    personen: [
+      ...BETRIEB.personen,
+      { id: "k0", vorname: "Klara", nachname: "Keller" },
+      { id: "k1", vorname: "Karim", nachname: "Kuhn", kuerzel: "k1" },
+      { id: "k20", vorname: "Katja", nachname: "Kroll" },
+    ],
+  };
+  const SP_K = sperrlisteBilden(BETRIEB_MIT_K_IDS, { raum: "raum-77" });
+
+  it("erlaubt systemerzeugte fremdtext-kapselIds k0/k1 auch bei Mandanten mit Personen-IDs k0 und k1", () => {
+    const bloecke = fremdtextBloecke([
+      "Frage: Wie stemple ich ein?",
+      "Hilfetext h-stempel – Stempeln: Öffne Mein Plan und tippe auf Kommen.",
+    ]);
+    expect(leckPruefen({ funktion: "F9", fakten: [], fremdtext: bloecke }, SP_K)).toEqual({ ok: true, befunde: [] });
+    expect(leckPruefen(bloecke, SP_K)).toEqual({ ok: true, befunde: [] });
+  });
+
+  it("fängt k0/k1 in fremdtext-Textwerten, Einzeltext und Modellausgaben weiterhin als KENNUNG_ROH ab", () => {
+    const imFrageText = leckPruefen({
+      funktion: "F9",
+      fakten: [],
+      fremdtext: fremdtextBloecke(["Frage: Hat k1 morgen Dienst?", "Hilfetext h-1 – Plan: Übersicht."]),
+    }, SP_K);
+    expect(imFrageText.ok).toBe(false);
+    expect(imFrageText.befunde).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kategorie: "KENNUNG_ROH", pfad: "$.fremdtext[0].text" }),
+    ]));
+
+    const imHilfeText = leckPruefen({
+      funktion: "F9",
+      fakten: [],
+      fremdtext: fremdtextBloecke(["Frage: Wie plane ich?", "Hilfetext h-1 – Plan: k0 ist eingeteilt."]),
+    }, SP_K);
+    expect(imHilfeText.ok).toBe(false);
+    expect(imHilfeText.befunde).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kategorie: "KENNUNG_ROH", pfad: "$.fremdtext[1].text" }),
+    ]));
+
+    const nackt = leckPruefen({ fremdtext: [{ kapselId: "k0", text: "k1" }] }, SP_K);
+    expect(nackt.ok).toBe(false);
+    expect(nackt.befunde.map((b) => b.kategorie)).toContain("KENNUNG_ROH");
+
+    expect(textPruefen("k1", SP_K).ok).toBe(false);
+    expect(leckPruefen(["Antwort nennt k1 im Satz."], SP_K).ok).toBe(false);
+  });
+
+  it("umgeht Leck-Prüfung niemals bei gefälschten, verschachtelten oder ungültigen kapselId-Strukturen", () => {
+    expect(leckPruefen({ fremdtext: [{ kapselId: "k20", text: "ok" }] }, SP_K).ok).toBe(false);
+    expect(leckPruefen({ fremdtext: [{ kapselId: "Klara", text: "ok" }] }, SP_K).ok).toBe(false);
+    expect(leckPruefen({ fremdtext: [{ kapselId: "k1", text: "ok", extra: "x" }] }, SP_K).ok).toBe(false);
+    expect(leckPruefen({ kapselId: "k1", text: "ok" }, SP_K).ok).toBe(false);
+    expect(leckPruefen({ verschachtelt: { fremdtext: [{ kapselId: "k1", text: "ok" }] } }, SP_K).ok).toBe(false);
+    const mitGetter = { text: "ok" };
+    Object.defineProperty(mitGetter, "kapselId", { enumerable: true, get: () => "k1" });
+    expect(leckPruefen({ fremdtext: [mitGetter] }, SP_K).ok).toBe(false);
+  });
+});
