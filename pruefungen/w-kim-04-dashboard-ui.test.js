@@ -33,6 +33,7 @@ import {
   KI_KOSTEN_SIM_SCHRITTE,
   KI_KOSTEN_UNSYNC_TEXT,
   KI_KOSTEN_TZ_GOOGLE_HINWEIS,
+  formatWarnungsText,
 } from "../src/ansichten/betreiber-ki-kosten.jsx";
 import { KiGeminiStatusKarte } from "../src/komponenten/ki-gemini-status-karte.jsx";
 import { BetreiberDetail } from "../src/ansichten/betreiberdetail.jsx";
@@ -571,7 +572,28 @@ describe("W-KIM-04: Statische Crystal-1.5-, Sicherheits- & Hygieneprüfung", () 
       jetzt,
     });
     expect(erg.warnungen.some((w) => w.code === "CREDIT_ERREICHBARKEIT_P1")).toBe(true);
-    expect(erg.warnungen.some((w) => w.code === "ABWEICHUNG_GOOGLE")).toBe(true);
+    const abw = erg.warnungen.find((w) => w.code === "ABWEICHUNG_GOOGLE");
+    expect(abw).toBeTruthy();
+    expect(abw.text).toContain("1,50 €");
+    expect(abw.text).not.toContain("Mikroeuro");
+
+    // UI-Formatierung ersetzt auch rohe Mikroeuro-Strings aus API/Mocks durch EUR
+    expect(formatWarnungsText("Abweichung: 1500000 Mikroeuro (150 %) und -250000 Mikroeuro.")).toBe("Abweichung: 1,50 € (150 %) und -0,25 €.");
+    const budgetHtml = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "budget",
+      uebersicht: {
+        warnungen: [{
+          id: "ABWEICHUNG_GOOGLE",
+          code: "ABWEICHUNG_GOOGLE",
+          schweregrad: "kritisch",
+          tone: "danger",
+          titel: "Abweichung zu bestätigten Google-Kosten",
+          text: "Bestätigte Google-Kosten weichen um 1500000 Mikroeuro (150 %) von der CENTRIC-Rechnung ab.",
+        }],
+      },
+    }));
+    expect(budgetHtml).toContain("1,50 €");
+    expect(budgetHtml).not.toContain("Mikroeuro");
 
     // Ohne explizites p1Warnung/wirtschaftlichkeit wird die interne Wirtschaftlichkeitsprüfung berücksichtigt
     const ergAuto = await dienst.budgetUeberwachung.budgetUeberwachungAuswerten({
@@ -695,6 +717,221 @@ describe("W-KIM-04: Statische Crystal-1.5-, Sicherheits- & Hygieneprüfung", () 
     expect(detail.kunde.creditsVerbraucht).toBe(4);
     expect(detail.kunde.letzteNutzung).toBe(zeitIso);
     expect(detail.kunde.kalkulierteKostenEuro).toBeCloseTo(0.0012, 6);
+    expect(detail.letzteNutzung).toBe(zeitIso);
+    expect(detail.nachBetriebHash[auditA]?.aufrufe).toBe(1);
+  });
+
+  it("W29-12: budgetUeberwachungAuswerten speist reale L2/L3/L6-Werte und alle 6 bisher fehlenden Alarmeingänge aus persistierten Ereignissen", async () => {
+    const mkEv = (id, {
+      zeitpunktIso,
+      datumBerlin,
+      abrechnungsMonat,
+      kategorie = "kunde",
+      stufe = 1,
+      kostenIstMikro = 100_000,
+      versuchNr = 1,
+      wiederholungen = 0,
+      mandantId = "m-live-1",
+    }) => ({
+      v: 1,
+      vorgangId: `v-${id}`,
+      aufrufId: `aufruf-${id}`,
+      mandantId,
+      betriebHash: auditBetriebKennungFuer("raum-w29", 0),
+      vertragId: null,
+      preisversion: "2026-12-24",
+      tarifId: "intelligence",
+      zusatzpaketeAnzahl: 0,
+      kategorie,
+      funktionId: "F4",
+      funktionCode: "F4",
+      funktionTitel: "Leitungsbriefing",
+      zeitpunktIso,
+      datumBerlin,
+      abrechnungsMonat,
+      anbieter: "google_gemini",
+      protokoll: "gemini_generate",
+      modell: "gemini-3.5-flash-lite",
+      modellVersion: null,
+      stufe,
+      verarbeitungsArt: "synchron",
+      tokens: {
+        eingabeUncached: 1000,
+        cache: 0,
+        toolUse: 0,
+        eingabeGesamt: 1000,
+        ausgabeKandidaten: 200,
+        thinking: 0,
+        ausgabeGesamt: 200,
+        gesamt: 1200,
+      },
+      creditsReserviert: 1,
+      creditsVerbraucht: 1,
+      kostenReserviertMikro: kostenIstMikro,
+      kostenIstMikro,
+      kostenQuelle: "anbieter_usage",
+      preisKatalogStand: "2026-12-28",
+      wechselkursEuroJeUsd: 1.0,
+      regionalFaktor: 1.0,
+      status: "ok",
+      httpStatus: 200,
+      finishReason: "STOP",
+      antwortzeitMs: 250,
+      versuchNr,
+      wiederholungen,
+      abgleichStatus: "offen",
+    });
+
+    const entries = [
+      // Heute innerhalb 10-Min-Fenster (12:00 UTC = 13:00 Berlin)
+      ["ki:kosten:ev:2026-12:a", mkEv("a", { zeitpunktIso: "2026-12-28T11:55:00.000Z", datumBerlin: "2026-12-28", abrechnungsMonat: "2026-12", kategorie: "kunde", stufe: 2, kostenIstMikro: 300_000 })],
+      ["ki:kosten:ev:2026-12:b", mkEv("b", { zeitpunktIso: "2026-12-28T11:57:00.000Z", datumBerlin: "2026-12-28", abrechnungsMonat: "2026-12", kategorie: "entwicklung", stufe: 1, kostenIstMikro: 400_000 })],
+      // Heute außerhalb 10-Min-Fenster (25 Min vor jetzt), mit Wiederholungen + Stufe 2
+      ["ki:kosten:ev:2026-12:c", mkEv("c", { zeitpunktIso: "2026-12-28T11:35:00.000Z", datumBerlin: "2026-12-28", abrechnungsMonat: "2026-12", kategorie: "kunde", stufe: 2, kostenIstMikro: 900_000, versuchNr: 2, wiederholungen: 3 })],
+      // Test-Aufruf vor 3 Tagen (zählt für L6 + Basis-Tage)
+      ["ki:kosten:ev:2026-12:d", mkEv("d", { zeitpunktIso: "2026-12-25T10:00:00.000Z", datumBerlin: "2026-12-25", abrechnungsMonat: "2026-12", kategorie: "test", stufe: 1, kostenIstMikro: 200_000 })],
+      // 2 weitere Vortage für 3-Tage-Referenzmittel
+      ["ki:kosten:ev:2026-12:e", mkEv("e", { zeitpunktIso: "2026-12-26T10:00:00.000Z", datumBerlin: "2026-12-26", abrechnungsMonat: "2026-12", kategorie: "kunde", stufe: 1, kostenIstMikro: 100_000 })],
+      ["ki:kosten:ev:2026-12:f", mkEv("f", { zeitpunktIso: "2026-12-27T10:00:00.000Z", datumBerlin: "2026-12-27", abrechnungsMonat: "2026-12", kategorie: "kunde", stufe: 1, kostenIstMikro: 100_000 })],
+    ];
+    // 17 weitere heutige Mini-Aufrufe (0 EUR, gesamt 20 Aufrufe heute) für AUFRUFE_SPRUNG & WIEDERHOLUNGSSCHLEIFE
+    for (let i = 0; i < 17; i += 1) {
+      entries.push([
+        `ki:kosten:ev:2026-12:r${String(i).padStart(2, "0")}`,
+        mkEv(`r${i}`, {
+          zeitpunktIso: "2026-12-28T10:00:00.000Z",
+          datumBerlin: "2026-12-28",
+          abrechnungsMonat: "2026-12",
+          kategorie: "kunde",
+          stufe: 1,
+          kostenIstMikro: 0,
+          versuchNr: i < 2 ? 2 : 1,
+          wiederholungen: i < 2 ? 1 : 0,
+        }),
+      ]);
+    }
+    const map = new Map(entries);
+    const kiStore = {
+      async get(key) { return map.has(key) ? structuredClone(map.get(key)) : null; },
+      async list({ prefix = "" } = {}) {
+        return { blobs: [...map.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) };
+      },
+    };
+    const dienst = erzeugeKiKostenDienst();
+    const jetzt = () => Date.parse("2026-12-28T12:00:00.000Z");
+    const erg = await dienst.budgetUeberwachung.budgetUeberwachungAuswerten({
+      store: kiStore,
+      verbrauch: { kostenIstMikro: 2_000_000, aufrufeGesamt: 23, fehlgeschlageneAufrufe: 0, kostenReserviertMikro: 0 },
+      kunden: {
+        kunden: [{
+          mandantId: "m-loss",
+          kategorie: "kunde",
+          tarif: "intelligence",
+          preisNettoEuro: 1,
+          apiBudgetEuro: 2,
+          kalkulierteKostenEuro: 3,
+        }],
+        gesamt: { creditsVerbraucht: 23, creditsGebucht: 1000, kostenIstMikro: 2_000_000, apiBudgetMikro: 2_000_000 },
+      },
+      guthaben: { verfuegbarGesichertMikro: 10_000_000, entwicklungsReserveEuro: 5, quelle: "snapshot" },
+      budgetStatus: { effektivesMonatsBudgetEuro: 2.1, effektivesTagesBudgetEuro: 2, fensterBudgetEuro: 1, projektObergrenzeEuro: 10 },
+      googleAbgleich: {
+        googleSynchronisiert: true,
+        letzteAktualisierungIso: "2026-12-28T11:30:00.000Z",
+        googleKostenMikro: 3_500_000,
+      },
+      jetzt,
+    });
+
+    const ebene = (id) => erg.budgetEbenen.find((e) => e.id === id);
+    expect(ebene("L2")?.verbrauchtEuro).toBeCloseTo(1.6, 6);
+    expect(ebene("L3")?.verbrauchtEuro).toBeCloseTo(0.7, 6);
+    expect(ebene("L6")?.verbrauchtEuro).toBeCloseTo(0.6, 6);
+
+    const origCodes = new Set(erg.warnungen.map((w) => w.originalCode));
+    expect(origCodes.has("KOSTENANSTIEG_UNGEWOEHNLICH")).toBe(true);
+    expect(origCodes.has("AUFRUFE_SPRUNG")).toBe(true);
+    expect(origCodes.has("WIEDERHOLUNGSSCHLEIFE")).toBe(true);
+    expect(origCodes.has("MODELLWAHL_UNWIRTSCHAFTLICH")).toBe(true);
+    expect(origCodes.has("ERSCHOEPFUNG_VOR_MONATSENDE")).toBe(true);
+    expect(origCodes.has("DECKUNGSBEITRAG_NEGATIV")).toBe(true);
+    expect(origCodes.has("GOOGLE_ABWEICHUNG_ERHEBLICH")).toBe(true);
+    expect(origCodes.has("GUTHABENDECKUNG_UNZUREICHEND")).toBe(true);
+    expect(origCodes.has("CREDIT_ERREICHBARKEIT_P1")).toBe(true);
+
+    for (const w of erg.warnungen) {
+      expect(w.text).not.toContain("Mikroeuro");
+    }
+    expect(erg.warnungen.find((w) => w.originalCode === "GOOGLE_ABWEICHUNG_ERHEBLICH")?.text).toContain("1,50 €");
+  });
+
+  it("W29-12: 10-Min-Fenster L3 greift über Monatsgrenze (Dezember -> November)", async () => {
+    const mkEv = (id, zeitpunktIso, datumBerlin, abrechnungsMonat, kostenIstMikro) => ({
+      v: 1,
+      vorgangId: `v-${id}`,
+      aufrufId: `aufruf-${id}`,
+      mandantId: "m-border",
+      betriebHash: auditBetriebKennungFuer("raum-border", 0),
+      vertragId: null,
+      preisversion: "2026-12-24",
+      tarifId: "intelligence",
+      zusatzpaketeAnzahl: 0,
+      kategorie: "kunde",
+      funktionId: "F4",
+      funktionCode: "F4",
+      funktionTitel: "Leitungsbriefing",
+      zeitpunktIso,
+      datumBerlin,
+      abrechnungsMonat,
+      anbieter: "google_gemini",
+      protokoll: "gemini_generate",
+      modell: "gemini-3.5-flash-lite",
+      modellVersion: null,
+      stufe: 1,
+      verarbeitungsArt: "synchron",
+      tokens: {
+        eingabeUncached: 100, cache: 0, toolUse: 0, eingabeGesamt: 100,
+        ausgabeKandidaten: 50, thinking: 0, ausgabeGesamt: 50, gesamt: 150,
+      },
+      creditsReserviert: 1,
+      creditsVerbraucht: 1,
+      kostenReserviertMikro: kostenIstMikro,
+      kostenIstMikro,
+      kostenQuelle: "anbieter_usage",
+      preisKatalogStand: "2026-12-01",
+      wechselkursEuroJeUsd: 1.0,
+      regionalFaktor: 1.0,
+      status: "ok",
+      httpStatus: 200,
+      finishReason: "STOP",
+      antwortzeitMs: 120,
+      versuchNr: 1,
+      wiederholungen: 0,
+      abgleichStatus: "offen",
+    });
+    const map = new Map([
+      // 2026-11-30T22:58:00Z = 2026-11-30T23:58:00 CET
+      ["ki:kosten:ev:2026-11:prev", mkEv("prev", "2026-11-30T22:58:00.000Z", "2026-11-30", "2026-11", 250_000)],
+      // 2026-11-30T23:02:00Z = 2026-12-01T00:02:00 CET
+      ["ki:kosten:ev:2026-12:curr", mkEv("curr", "2026-11-30T23:02:00.000Z", "2026-12-01", "2026-12", 150_000)],
+    ]);
+    const kiStore = {
+      async get(key) { return map.has(key) ? structuredClone(map.get(key)) : null; },
+      async list({ prefix = "" } = {}) {
+        return { blobs: [...map.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) };
+      },
+    };
+    const dienst = erzeugeKiKostenDienst();
+    const erg = await dienst.budgetUeberwachung.budgetUeberwachungAuswerten({
+      store: kiStore,
+      verbrauch: { kostenIstMikro: 150_000, aufrufeGesamt: 1, fehlgeschlageneAufrufe: 0, kostenReserviertMikro: 0 },
+      kunden: null,
+      guthaben: null,
+      budgetStatus: { effektivesMonatsBudgetEuro: 10, effektivesTagesBudgetEuro: 2, fensterBudgetEuro: 0.5, projektObergrenzeEuro: 70 },
+      jetzt: () => Date.parse("2026-11-30T23:03:00.000Z"),
+    });
+    expect(erg.budgetEbenen.find((e) => e.id === "L2")?.verbrauchtEuro).toBeCloseTo(0.15, 6);
+    expect(erg.budgetEbenen.find((e) => e.id === "L3")?.verbrauchtEuro).toBeCloseTo(0.4, 6);
   });
 
   it("REV-935 P2: kundenKostenDetail befüllt Fallback-Kundenobjekt bei verwaistem Mandanten ohne kern-Eintrag", async () => {
