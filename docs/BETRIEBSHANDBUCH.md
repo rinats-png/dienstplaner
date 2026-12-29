@@ -176,6 +176,13 @@ Die Spalte „Vorgabe“ nennt die Vorgabe des Codes und der Vorlagen. Was in de
 | `CENTRIC_SMTP_HOST`, `CENTRIC_SMTP_BENUTZER`, `CENTRIC_SMTP_ABSENDER` | Server, Anmeldename und Absender des SMTP-Wegs | – | ja |
 | `CENTRIC_SMTP_PASSWORT` | Postfach-Passwort des SMTP-Wegs (nur Produktions-`.env`) | – | ja |
 | `CENTRIC_SMTP_PORT`, `CENTRIC_SMTP_SICHER` | Port (465/587) und `tls`/`starttls` | 465, tls | nein |
+| `CENTRIC_WEBSITE_URL` | Basis-URL der Website für Links in E-Mail-Vorlagen (`server/lib/email-design/konfig.mjs`, nur `http:`/`https:` ohne Zugangsdaten) | `https://centric-dienstplanung.de` | ja (auskommentiert) |
+| `CENTRIC_KONTAKT_MAIL` | Kontaktadresse in E-Mail-Vorlagen (`server/lib/email-design/konfig.mjs`, höchstens 254 Zeichen) | `info@centric-dienstplanung.de` | ja (auskommentiert) |
+| `CENTRIC_DATENSCHUTZ_URL` | Datenschutz-Link in der E-Mail-Fußzeile (`server/lib/email-design/konfig.mjs`, nur `http:`/`https:`) | `<CENTRIC_WEBSITE_URL>/datenschutz.html` | ja (auskommentiert) |
+| `CENTRIC_IMPRESSUM_URL` | Impressum-Link in der E-Mail-Fußzeile (`server/lib/email-design/konfig.mjs`, nur `http:`/`https:`) | `<CENTRIC_WEBSITE_URL>/impressum.html` | ja (auskommentiert) |
+| `CENTRIC_KONTAKT_URL` | Kontakt-Link in der E-Mail-Fußzeile (`server/lib/email-design/konfig.mjs`, nur `http:`/`https:`) | `<CENTRIC_WEBSITE_URL>/kontakt.html` | ja (auskommentiert) |
+| `CENTRIC_EMAIL_BETREIBER_ANGABE` | optionale Betreiberangabe für die E-Mail-Fußzeile (`server/lib/email-design/konfig.mjs`, höchstens 300 Zeichen; keine erfundenen Gesellschaftsdaten im Code) | leer (`null`) | ja (auskommentiert) |
+| `CENTRIC_EMAIL_PFLICHTANGABEN` | optionale gesetzliche Pflichtangaben für die E-Mail-Fußzeile (`server/lib/email-design/konfig.mjs`, höchstens 600 Zeichen; keine erfundenen Register-/Steuerdaten im Code) | leer (`null`) | ja (auskommentiert) |
 | `VAPID_PUBLIC`, `VAPID_PRIVATE`, `VAPID_KONTAKT` | Web-Push (beide Hälften nötig) | aus | ja |
 | `CENTRIC_ZUSTELL_BACKOFF` | Mail/Push (WP-30): Wartezeiten in Sekunden vor Wiederholung 2, 3, …, Komma-getrennt; Anzahl + 1 = höchste Versuchszahl | `60,300,1800,7200` | ja (auskommentiert) |
 | `CENTRIC_ZUSTELL_PERSON_MAIL`, `CENTRIC_ZUSTELL_PERSON_PUSH` | Tageskontingent je Person und Kanal (dringende Arten ausgenommen); `0` sperrt den Kanal | 10 / 30 | ja (auskommentiert) |

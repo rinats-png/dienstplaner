@@ -943,6 +943,34 @@
     "CENTRIC_BANK_VEU_PFLICHT": {
       "klasse": "konfiguration",
       "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: VEU-Unterschriftspflicht true | false; Vorgabe true, im Modus produktiv zwingend true)"
+    },
+    "CENTRIC_WEBSITE_URL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/email-design/konfig.mjs (Basis-URL der Website für E-Mail-Fußzeile, Vorgabe https://centric-dienstplanung.de)"
+    },
+    "CENTRIC_KONTAKT_MAIL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/email-design/konfig.mjs (Kontaktadresse in E-Mail-Vorlagen, Vorgabe info@centric-dienstplanung.de)"
+    },
+    "CENTRIC_DATENSCHUTZ_URL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/email-design/konfig.mjs (Datenschutz-Link in E-Mail-Fußzeile, Vorgabe <CENTRIC_WEBSITE_URL>/datenschutz.html)"
+    },
+    "CENTRIC_IMPRESSUM_URL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/email-design/konfig.mjs (Impressum-Link in E-Mail-Fußzeile, Vorgabe <CENTRIC_WEBSITE_URL>/impressum.html)"
+    },
+    "CENTRIC_KONTAKT_URL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/email-design/konfig.mjs (Kontakt-Link in E-Mail-Fußzeile, Vorgabe <CENTRIC_WEBSITE_URL>/kontakt.html)"
+    },
+    "CENTRIC_EMAIL_BETREIBER_ANGABE": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/email-design/konfig.mjs (optionale Betreiberangabe für E-Mail-Fußzeile, max. 300 Zeichen, leer = null; keine erfundenen Gesellschaftsdaten)"
+    },
+    "CENTRIC_EMAIL_PFLICHTANGABEN": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/email-design/konfig.mjs (optionale Pflichtangaben für E-Mail-Fußzeile, max. 600 Zeichen, leer = null; keine erfundenen Register-/Steuerdaten)"
     }
   },
   "kommerzielle_quelltext_sperren": {
