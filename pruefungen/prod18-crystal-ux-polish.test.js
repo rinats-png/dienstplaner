@@ -171,7 +171,7 @@ describe("PROD-18 (02.01 / 02.02) — Login, Logout & Sitzungsende UX", () => {
     expect(main).toContain("demosGruppieren(demos)");
     expect(main).toContain('button[data-demo-id="${demoId}"]');
     expect(main).toContain("merkeAusloeser(e); setSelbst(true)");
-    expect(main).toContain("merkeAusloeser(e); setKontoZuerst(false); setMitCode(true); setBetreiber(true)");
+    expect(main).toContain("merkeAusloeser(e); setKontoZuerst(false); setBetreiber(true)");
   });
 });
 
