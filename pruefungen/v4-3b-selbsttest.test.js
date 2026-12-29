@@ -141,9 +141,12 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  ausgleichGrenze über kontoGrenzen(m).warn (statt Tippfehler ausgleichsgrenze), sichert konto === null ab (ISTDATEN_TEXT / n1Ist)
  *  und ergänzt die Selbsttest-Zusicherung „Ermuedung nutzt ausgleichGrenze (20 h vs 60 h)“ (+20 Zeilen, 7873 → 7893,
  *  zeilenMehr 100 → 120, 0 neue Farb-/Formliterale, 77 Hex-Literale unverändert); Prüfsumme a8012f71… → 14236e1f….
+ *  Fünfundzwanzigste bewusste Abweichung (Wave 8, ausgleich-defaults, 29.12.2026): leererMandant() in src/pruefung.jsx:5044
+ *  setzt ausgleichGrenze: 40 statt ausgleichsgrenze: 40 (0 neue Zeilen, 7893 bleibt, zeilenMehr 120 bleibt,
+ *  0 neue Farb-/Formliterale, 77 Hex-Literale unverändert); Prüfsumme 14236e1f… → fe447ec9….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "14236e1fc05d5796f2b40cb0d13bf797bc6cfb588d496975423c3b6f96a2a90a", zeilenMehr: 120 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "fe447ec9766fc89e667ca156ae5455afcf745f88a9deff6bdf8da48ea1641b42", zeilenMehr: 120 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */
