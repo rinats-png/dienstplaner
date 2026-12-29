@@ -108,8 +108,55 @@ describe("Kanäle und Takt", () => {
     expect(alarmMailAdresse("a@b.de, c@d.de")).toBe("");
     await store.setJSON(SCHLUESSEL, { push: [{ endpoint: "b" }], mail: "betrieb@example.invalid" });
     await kanaeleSender({ store, mail, push, webhook: async () => { throw new Error("weg"); } })(n);
-    expect(mail).toHaveBeenCalledWith("betrieb@example.invalid", "CENTRIC alarm: kritisch", expect.stringContaining("Betroffen: ablage"));
+    expect(mail).toHaveBeenCalledWith(
+      "betrieb@example.invalid",
+      "CENTRIC Sicherheitsalarm (Kritisch): alarm",
+      expect.stringContaining("Betroffen: ablage"),
+      expect.objectContaining({
+        html: expect.stringContaining('data-vorlage="sicherheit_alarm"'),
+        inlineBilder: expect.any(Array),
+        dringend: true,
+      }),
+    );
     expect(meldungsText({ ...n, zahlen: { offen: 1, unbestaetigt: 2, neu: 3, datenschutzvorfaelle: 0 } }).text).toContain("Offen: 1");
+  });
+  it("ki_kostenwarnung blockt unallowlistetes stand.mail fail-closed (0 Mails) und erlaubt nur CENTRIC_ALARM_EMPFAENGER", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const altEnv = process.env.CENTRIC_ALARM_EMPFAENGER;
+    const altBetreiber = process.env.CENTRIC_BETREIBER_MAIL;
+    const altAlarm = process.env.CENTRIC_ALARM_MAIL;
+    try {
+      delete process.env.CENTRIC_ALARM_EMPFAENGER;
+      delete process.env.CENTRIC_BETREIBER_MAIL;
+      delete process.env.CENTRIC_ALARM_MAIL;
+      const store = speicher();
+      await store.setJSON(SCHLUESSEL, { mail: "nicht-erlaubt@example.invalid" });
+      const mail = vi.fn(async () => ({ ok: true }));
+      const kiMeldung = {
+        dienst: "CENTRIC",
+        art: "ki-kosten-alarm",
+        stufe: "kritisch",
+        betroffen: ["ki-budget:PROJEKTBUDGET_UNZUREICHEND"],
+        zeit: new Date(T0).toISOString(),
+      };
+      await kanaeleSender({ store, mail })(kiMeldung);
+      expect(mail).toHaveBeenCalledTimes(0);
+
+      process.env.CENTRIC_ALARM_EMPFAENGER = "ops@example.invalid";
+      await kanaeleSender({ store, mail })(kiMeldung);
+      expect(mail).toHaveBeenCalledTimes(0);
+
+      await store.setJSON(SCHLUESSEL, { mail: "ops@example.invalid" });
+      await kanaeleSender({ store, mail })(kiMeldung);
+      expect(mail).toHaveBeenCalledTimes(1);
+    } finally {
+      if (altEnv === undefined) delete process.env.CENTRIC_ALARM_EMPFAENGER;
+      else process.env.CENTRIC_ALARM_EMPFAENGER = altEnv;
+      if (altBetreiber === undefined) delete process.env.CENTRIC_BETREIBER_MAIL;
+      else process.env.CENTRIC_BETREIBER_MAIL = altBetreiber;
+      if (altAlarm === undefined) delete process.env.CENTRIC_ALARM_MAIL;
+      else process.env.CENTRIC_ALARM_MAIL = altAlarm;
+    }
   });
   it("der Takt schreibt die Historie und sendet die Eskalation", async () => {
     const store = speicher(), senden = vi.fn(async () => {});

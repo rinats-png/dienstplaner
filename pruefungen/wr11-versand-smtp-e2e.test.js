@@ -409,7 +409,7 @@ describe("W-R11: Loopback-SMTP E2E, Idempotenz, Retries & Fail-Closed", () => {
     const parsed = parseMimeNachricht(empfangen.rawData);
     expect(decodeEncodedWords(parsed.headers.get("subject"))).toBe(betreff);
     expect(parsed.headers.get("to")).toBe(EMPFAENGER);
-    expect(parsed.headers.get("x-idempotency-key")).toBe("m-wr11-ok:RE-2026-1101:v1");
+    expect(parsed.headers.get("x-idempotency-key")).toBe(sha256Hex("centric-smtp-idempotency-key:m-wr11-ok:RE-2026-1101:v1"));
     expect(parsed.teile).toHaveLength(3);
 
     expect(parsed.teile[0].contentType).toContain("text/plain");

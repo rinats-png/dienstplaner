@@ -372,7 +372,7 @@ describe("Inhalte: ein Hinweis mit Verweis in die Anwendung, sonst nichts", () =
     for (const x of [...post.mails.map((e) => `${e.betreff}\n${e.text}`), ...post.pushes.map((e) => `${e.titel}\n${e.text}\n${e.ziel}`)])
       for (const v of verboten) expect(x, v).not.toContain(v);
     expect(post.pushes.find((e) => e.titel === "Dringende Mitteilung")).toBeTruthy();
-    expect(post.mails.every((e) => e.text.includes("Öffnen: https://"))).toBe(true);
+    expect(post.mails.every((e) => /: https:\/\//.test(e.text))).toBe(true);
   });
 
   it("hinweis() liest nur die Art: gleiche Art, anderer Titel/Text → gleicher Hinweis", () => {

@@ -975,6 +975,18 @@
     "CENTRIC_EMAIL_PFLICHTANGABEN": {
       "klasse": "konfiguration",
       "quelle": "server/lib/email-design/konfig.mjs (optionale Pflichtangaben für E-Mail-Fußzeile, max. 600 Zeichen, leer = null; keine erfundenen Register-/Steuerdaten)"
+    },
+    "CENTRIC_ALARM_EMPFAENGER": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/email-design/vorlagen-betrieb.mjs (optionale kommagetrennte Allowlist freigegebener Betreiber-Empfängeradressen für interne KI-Kostenwarnungen; Default ungesetzt = fail-closed blockiert)"
+    },
+    "CENTRIC_BETREIBER_MAIL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/email-design/vorlagen-betrieb.mjs (optionale kommagetrennte Allowlist freigegebener Betreiber-Empfängeradressen für interne KI-Kostenwarnungen; Default ungesetzt = fail-closed blockiert)"
+    },
+    "CENTRIC_ALARM_MAIL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/email-design/vorlagen-betrieb.mjs (optionale kommagetrennte Allowlist freigegebener Alarm-Empfängeradressen für interne KI-Kostenwarnungen; Default ungesetzt = fail-closed blockiert)"
     }
   },
   "kommerzielle_quelltext_sperren": {

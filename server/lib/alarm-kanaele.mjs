@@ -14,12 +14,25 @@
    ========================================================================== */
 import { sendeMail } from "./post.mjs";
 import { sendePush } from "./webpush.mjs";
+import { emailKonfig } from "./email-design/konfig.mjs";
+import { vorlageRendern } from "./email-design/index.mjs";
+import { betreiberEmpfaengerErlaubt } from "./email-design/vorlagen-betrieb.mjs";
 import { historieLesen, historieAendern } from "./alarm-historie.mjs";
 
 export const alarmMailAdresse = (/** @type {unknown} */ wert) => {
   const a = typeof wert === "string" ? wert.trim() : "";
   return a.length <= 200 && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(a) ? a : "";
 };
+
+function alarmVorlageId(n) {
+  const art = String((n && n.art) || "").toLowerCase();
+  if (art.includes("ki") && (art.includes("kosten") || art.includes("budget"))) return "ki_kostenwarnung";
+  if (art.includes("restore") || art.includes("wiederherstellung")) return "restore_status";
+  if (art.includes("sicherung") || art.includes("backup")) return "sicherung_status";
+  if (art.includes("sicherheit") || art.includes("datenschutz") || art === "alarm") return "sicherheit_alarm";
+  if (art.includes("technik") || art.includes("ausfall")) return "technik_alarm";
+  return "betrieb_hinweis";
+}
 
 export function meldungsText(n) {
   const betroffen = Array.isArray(n.betroffen) ? n.betroffen.join(", ") || "—" : "—";
@@ -41,7 +54,32 @@ export function kanaeleSender({ store, webhook = null, mail = sendeMail, push = 
     if (webhook) wege.push(webhook(n));
     const stand = await historieLesen(store).catch(() => null);
     const an = alarmMailAdresse(stand && stand.mail);
-    if (an) wege.push(mail(an, betreff, text).then((r) => { if (!r.ok) console.error(`Alarm: Mail nicht angenommen (${r.klasse || "Fehler"})`); }));
+    if (an) {
+      const vid = alarmVorlageId(n);
+      /* Fail-closed: niemals stand.mail selbst in die Allowlist injizieren —
+         ausschließlich unverändertes process.env prüfen (fail-closed). */
+      const alarmEnv = process.env;
+      if (vid === "ki_kostenwarnung" && !betreiberEmpfaengerErlaubt(an, emailKonfig(alarmEnv), alarmEnv)) {
+        console.error("Alarm: KI-Kostenwarnung mangels Betreiber-Allowlist abgewiesen");
+      } else {
+        const gerendert = vorlageRendern(vid, {
+          ...(vid === "ki_kostenwarnung" ? (n.kiPayload || {}) : {}),
+          art: n.art,
+          bereich: n.art,
+          stufe: n.stufe,
+          betroffen: Array.isArray(n.betroffen) ? n.betroffen : [],
+          zeitpunkt: n.zeit,
+          zahlen: n.zahlen,
+          ergebnis: n.ergebnis,
+          empfaenger: vid === "ki_kostenwarnung" ? an : undefined,
+        }, alarmEnv);
+        wege.push(mail(an, gerendert.betreff || betreff, gerendert.text || text, {
+          html: gerendert.html,
+          inlineBilder: gerendert.inlineBilder,
+          dringend: n.stufe === "kritisch",
+        }).then((r) => { if (!r.ok) console.error(`Alarm: Mail nicht angenommen (${r.klasse || "Fehler"})`); }));
+      }
+    }
     const geraete = stand && Array.isArray(stand.push) ? stand.push : [];
     if (geraete.length) {
       wege.push((async () => {
