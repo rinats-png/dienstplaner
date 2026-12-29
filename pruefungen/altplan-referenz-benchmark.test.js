@@ -422,10 +422,10 @@ describe("Altplan-Referenz-Benchmark (fast-check, deterministisch)", () => {
     expect(mOds.faelle).toBeGreaterThan(0);
   });
 
-  // Bekannter offener Parser-Bug (server/lib/import/parser-kern.mjs:2174-2220):
-  // Auf ausgeblendeten Blättern greift `if (klassifikation === "ausgeblendet")` VOR `istAbwesenheitsHinweis(rohWert)`,
-  // sodass Art.-9-Text in `eintraege[].anzeigeText` und `quelle.originalText` stehen bleibt.
-  it.fails("offener Bug (parser-kern.mjs): ausgeblendetes Blatt neutralisiert Art.-9-Abwesenheitstext in eintraege[] nicht", () => {
+  // Regressionstest (server/lib/import/parser-kern.mjs):
+  // Auf ausgeblendeten Blättern greift `istAbwesenheitsHinweis(rohWert)` VOR `klassifikation === "ausgeblendet"`,
+  // sodass Art.-9-Text auch in `eintraege[]` und `zellFarben` vollständig neutralisiert wird.
+  it("Regression (parser-kern.mjs): ausgeblendetes Blatt neutralisiert Art.-9-Abwesenheitstext in eintraege[] vollständig", () => {
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.aoa_to_sheet([
       ["Personalnummer", "31.05.2026"],
@@ -438,10 +438,9 @@ describe("Altplan-Referenz-Benchmark (fast-check, deterministisch)", () => {
     expect(JSON.stringify(parsed.eintraege)).not.toContain("Grippe");
   });
 
-  // Bekannte Beobachtung (server/lib/intelligence/funktionen/altplan-tabelle.mjs):
-  // Bei reinem Kürzel "N" ohne Zeitspalten wird `dienstId: "N"` zwar sicher erkannt,
-  // `beginn`/`ende`/`ueberMitternacht` werden jedoch nicht aus `dienstarten` übernommen (`ueberMitternacht: false`).
-  it.fails("bekannte Lücke (altplan-tabelle.mjs): Kürzel-Match auf Nachtschicht setzt ueberMitternacht nicht aus dienstarten", () => {
+  // Regressionstest (server/lib/intelligence/funktionen/altplan-tabelle.mjs):
+  // Bei reinem Kürzel "N" ohne Zeitspalten werden `beginn`/`ende`/`ueberMitternacht`/`endTagOffset` aus eindeutigen `dienstarten` ergänzt.
+  it("Regression (altplan-tabelle.mjs): Kürzel-Match auf Nachtschicht setzt ueberMitternacht und endTagOffset aus dienstarten", () => {
     const res = altplanStrukturAusTabelle(
       [["Personalnummer", "31.05.2026"], ["100001", "N"]],
       { format: "xlsx", blatt: "Plan", dienstarten: DIENSTARTEN, personen: PERSONEN_BASIS },
