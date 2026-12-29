@@ -23,7 +23,10 @@
   /* Lange Tarif- & Paketnamen sauber umbrechen (nie neben Preis überlappen) */
   h2.tf-name,.pt-name,.vorschau-karte h3,.check-feld b,.pakete-liste h3,.tab td,.tab th{overflow-wrap:break-word;hyphens:manual;min-width:0}
   .pt-zeile{grid-template-columns:minmax(0,1fr) auto;gap:4px 16px}
-  .tf-preis{gap:4px 10px;align-items:baseline}
+  .tf-preis{gap:4px 10px;align-items:baseline;font-variant-numeric:tabular-nums}
+  .pakete-liste li{gap:8px 20px}
+  .plan-sprung{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .plan-sprung .btn{min-height:44px;padding:6px 10px;white-space:normal;line-height:1.2}
   .check-feld{flex-wrap:wrap;gap:6px 12px}
   .check-feld em{margin-left:auto;white-space:nowrap}
 
