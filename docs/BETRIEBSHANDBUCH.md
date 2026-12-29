@@ -1857,7 +1857,7 @@ versioniert, nur für den Betreiber lesbar); sie gehören nicht in Tests, Beispi
 | `CENTRIC_VM_ABLAGE` | Ablage auf dem Lenovo für Freigabevorlage und Ergebnisse (mit `~/` beginnend, nicht im Repository) | `~/vertraulich` |
 | `CENTRIC_VM_VORLAGE` | Ort der Freigabevorlage auf dem Lenovo (mit `~/` beginnend, endet auf `.md`, nicht im Repository) | `~/vertraulich/vps-messung-vorlage.md` |
 | `CENTRIC_INDIVIDUAL_STAFFELN_DATEI` | Optionaler absoluter Pfad zu einer geschützten Server-JSON-Datei mit internen Individual-Staffeln (kein Symlink, in Produktion ohne Gruppen-/Welt-Leserechte, `<= 16 KiB`; Vorgabe `[]` fail-closed: ab 1.299 €/Mon., Preis auf Anfrage) | leer (`[]`) |
-| `ALARM_REPO` (`alarm.env` des Sicherungsalarms auf dem Server) | Pfad des Sicherungsarchivs; Pflicht, sobald `ALARM_LAGEBERICHT_VEROEFFENTLICHEN=ja` | `$HOME/sicherungsarchiv` (Platzhalter) |
+| `ALARM_REPO` (`sicherung-alarm.env` des Sicherungsalarms auf dem Server) | Pfad des Sicherungsarchivs; Pflicht, sobald `ALARM_LAGEBERICHT_VEROEFFENTLICHEN=ja` | `$HOME/sicherungsarchiv` (Platzhalter) |
 
 Die Freigabevorlage der VPS-Messung wird mit den echten Werten aus einer Mustervorlage erzeugt und mit denselben Werten geprüft
 (`vorlage-pruefen.mjs <Vorlage>`). Das Erzeugen ist ein einziger Aufruf:
@@ -1878,7 +1878,7 @@ ein ungültiger Wert (etwa mit Leerzeichen) bricht sie ab.
 - `vorlage-pruefen.mjs` prüft `CENTRIC_VM_BASIS` jetzt nach derselben Regel wie `ablauf.sh` (`pruefungen/vps-messung.test.js` vergleicht
   beide); bisher genügte jeder absolute Pfad. Ein abweichender Wert bricht das Werkzeug beim Laden ab.
 - `ALARM_REPO` in `werkzeug/sicherung-alarm/server-lauf.sh` ist ein **Platzhalter** (`$HOME/sicherungsarchiv`), kein echter Pfad. Ohne
-  `alarm.env`-Eintrag und ohne dort vorhandenes Archiv wird der Lagebericht nicht veröffentlicht (`ALARM_LAGEBERICHT_VEROEFFENTLICHEN=ja`
+  `sicherung-alarm.env`-Eintrag und ohne dort vorhandenes Archiv wird der Lagebericht nicht veröffentlicht (`ALARM_LAGEBERICHT_VEROEFFENTLICHEN=ja`
   bleibt dann wirkungslos, es fällt nur über den Totmann auf). Bei der Einrichtung ist `ALARM_REPO` zu setzen und zu prüfen.
 - Die Prüfung der echten Freigabevorlage in `pruefungen/vps-messung.test.js` läuft nur, wenn die Vorlage gefunden wird (`VPS_VORLAGE`
   oder `CENTRIC_VM_ABLAGE`); sonst meldet der Lauf „NICHT GEPRÜFT“ und weist den Test als übersprungen aus. Eine nicht geprüfte Vorlage

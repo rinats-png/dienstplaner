@@ -82,7 +82,7 @@ async function serverAufbau(konfig = {}, { envDatei = true, werkzeug = true } = 
     "CENTRIC_SMTP_PORT=465", "CENTRIC_SMTP_BENUTZER=dienst@beispiel.test", `CENTRIC_SMTP_PASSWORT=${PW}`, "CENTRIC_SMTP_ABSENDER=dienst@beispiel.test", "CENTRIC_ABLAGE=dateien", "RESEND_API_KEY=", ""].join("\n"), { mode: 0o600 });
   const docker = await skript("docker", DOCKER);
   const k = { ALARM_STATUS_VERZ: path.join(dir, "sicherung"), ALARM_PROD_ENV: path.join(dir, "prod.env"), ALARM_REPO: path.join(dir, "repo"), ...konfig };
-  await writeFile(path.join(a, "alarm.env"), Object.entries(k).map(([n, w]) => `${n}=${w}`).join("\n") + "\n", { mode: 0o600 });
+  await writeFile(path.join(a, "sicherung-alarm.env"), Object.entries(k).map(([n, w]) => `${n}=${w}`).join("\n") + "\n", { mode: 0o600 });
   return { a, docker };
 }
 const sLauf = (docker, args = [], env = {}) => spawnSync("bash", [SERVER, ...args], { encoding: "utf8",
@@ -102,7 +102,7 @@ describe("server-lauf.sh", () => {
     const mounts = v.filter((x, i) => v[i - 1] === "-v");
     expect(mounts).toContain(`${path.join(dir, "sicherung")}:/status:ro`);
     expect(mounts).toContain(`${path.join(dir, "alarm", "werkzeug")}:/alarm:ro`);
-    expect(mounts.filter((m) => !m.endsWith(":ro"))).toEqual([`${path.join(dir, "alarm", "zustand")}:/zustand`]);
+    expect(mounts.filter((m) => !m.endsWith(":ro"))).toEqual([`${path.join(dir, "alarm", "sicherung-zustand")}:/zustand`]);
     expect(v).not.toContain("--senden");
     expect(v.join("\n")).not.toMatch(/SMTP|ALARM_AN|CENTRIC_DATEN|\/daten/);
     expect(await gibt("run.env"), "keine Zugangsdaten in der Umgebung des Behälters").toBe(false);
@@ -236,7 +236,7 @@ describe("server-lauf.sh", () => {
     await f({ ALARM_CONTAINER: "x;rm -rf" });
     await f({ ALARM_FRIST_S: "0" });
     await f({}, { werkzeug: false });
-    await f({}, {}, async (a) => chmod(path.join(a, "alarm.env"), 0o644));
+    await f({}, {}, async (a) => chmod(path.join(a, "sicherung-alarm.env"), 0o644));
   });
 
   it("Lagebericht: nur mit ALARM_LAGEBERICHT_VEROEFFENTLICHEN=ja, nur gültiges JSON, nur in ein vorhandenes Repository, atomar", async () => {
@@ -354,8 +354,8 @@ describe("server-lauf.sh: fällt der Lauf selbst aus, sagt es der Lagebericht (L
     const { docker } = await serverAufbau({ ALARM_LAGEBERICHT_VEROEFFENTLICHEN: "ja", ALARM_SCHLUESSEL: "nein" });
     const alt = lagebericht({ zeit: iso(Date.now() - 20 * MIN), offen: [{ id: "sicherung:warnung", stufe: "warnung", text: "x", seit: iso(Date.now() - H), meldbar: true, gemeldet: true }],
       kanaele: { mail: { letzterErfolg: iso(Date.now() - 2 * H), fehlerFolge: 0, begrenzt: false } } });
-    await mkdir(path.join(dir, "alarm", "zustand"), { recursive: true });
-    await writeFile(path.join(dir, "alarm", "zustand", "lagebericht.json"), JSON.stringify(alt));
+    await mkdir(path.join(dir, "alarm", "sicherung-zustand"), { recursive: true });
+    await writeFile(path.join(dir, "alarm", "sicherung-zustand", "lagebericht.json"), JSON.stringify(alt));
     expect(sLauf(docker, []).status).toBe(5);
     const b = pruefen(await lesenLb());
     expect(b.offen.map((o) => o.id)).toEqual(["serverlauf:bild", "sicherung:warnung"]);
@@ -714,7 +714,7 @@ describe("server-lauf.sh mit dem echten Werkzeug (Behälter nachgebildet)", () =
     await writeFile(path.join(dir, "sicherung", "widerrufbuch-probe-status.json"), JSON.stringify({ zeit: bei(H), ergebnis: "ok", neuester: "9".repeat(64), vergleich: "9".repeat(64), live_fehlend: 0, gegenprobe_fehlend: 0 }));
     const docker = await skript("docker", DOCKER_ECHT(path.resolve(".")));
     const k = { ALARM_STATUS_VERZ: path.join(dir, "sicherung"), ALARM_PROD_ENV: path.join(dir, "prod.env"), ALARM_REPO: path.join(dir, "repo"), ALARM_LAGEBERICHT_VEROEFFENTLICHEN: "ja", ALARM_SCHLUESSEL: "nein", ...konfig };
-    await writeFile(path.join(a, "alarm.env"), Object.entries(k).map(([n, w]) => `${n}=${w}`).join("\n") + "\n", { mode: 0o600 });
+    await writeFile(path.join(a, "sicherung-alarm.env"), Object.entries(k).map(([n, w]) => `${n}=${w}`).join("\n") + "\n", { mode: 0o600 });
     return docker;
   }
 
@@ -726,8 +726,8 @@ describe("server-lauf.sh mit dem echten Werkzeug (Behälter nachgebildet)", () =
     const lb = JSON.parse(await lesen("repo", "lagebericht.json"));
     expect(lb).toMatchObject({ art: "sicherung-lagebericht", modus: "trocken" });
     expect(lb.offen.map((o) => o.id)).toContain("sicherung:fehlgeschlagen");
-    expect(await gibt("alarm", "zustand", "zustand.json")).toBe(true);
-    expect(await lesen("repo", "lagebericht.json")).toBe(await lesen("alarm", "zustand", "lagebericht.json"));
+    expect(await gibt("alarm", "sicherung-zustand", "zustand.json")).toBe(true);
+    expect(await lesen("repo", "lagebericht.json")).toBe(await lesen("alarm", "sicherung-zustand", "lagebericht.json"));
   });
 
   it("Senden mit unerreichbarem Mailserver: Zugangsdaten kommen im Werkzeug an, Rückgabe 3, Meldung ungemeldet, Lagebericht trotzdem veröffentlicht, Passwort nirgends", async () => {
@@ -740,7 +740,7 @@ describe("server-lauf.sh mit dem echten Werkzeug (Behälter nachgebildet)", () =
     expect(lb.ungemeldet).toContain("sicherung:fehlgeschlagen");
     expect(lb.kanaele.mail.fehlerFolge).toBe(1);
     let alles = r.stdout + r.stderr + (await lesen("repo", "lagebericht.json"));
-    for (const n of await readdir(path.join(dir, "alarm", "zustand"))) alles += await lesen("alarm", "zustand", n);
+    for (const n of await readdir(path.join(dir, "alarm", "sicherung-zustand"))) alles += await lesen("alarm", "sicherung-zustand", n);
     expect(alles).not.toContain(PW);
     expect(alles).not.toContain("betreiber@beispiel.test");
   });
@@ -753,7 +753,7 @@ describe("server-lauf.sh mit dem echten Werkzeug (Behälter nachgebildet)", () =
     const sk = lb.offen.find((o) => o.id === "sk:pruefung-nicht-verfuegbar");
     expect(sk).toMatchObject({ stufe: "warnung" });
     expect(sk.text).toMatch(/Bekannte Einschränkung/);
-    expect(JSON.parse(await lesen("alarm", "zustand", "zustand.json")).schluesselModulGesehen).toBe(false);
+    expect(JSON.parse(await lesen("alarm", "sicherung-zustand", "zustand.json")).schluesselModulGesehen).toBe(false);
   });
 
   it("R1: Vorprüfung liefert fälschlich „nein“, das Modul ist aber da: Das Werkzeug läuft ohne Daten, meldet die nicht lesbare Epoche, das Skript protokolliert es", async () => {
@@ -780,6 +780,15 @@ describe("server-lauf.sh mit dem echten Werkzeug (Behälter nachgebildet)", () =
     const docker = await aufbau({ ALARM_SENDEN: "nein", ALARM_AN: "betreiber@beispiel.test" });
     const r = sLauf(docker, ["probe"], {});
     expect(r.status, r.stderr + r.stdout).toBe(3);
-    expect(JSON.parse(await lesen("alarm", "zustand", "zustand.json")).befunde["sicherung:fehlgeschlagen"].gemeldetAm).toBe(0);
+    expect(JSON.parse(await lesen("alarm", "sicherung-zustand", "zustand.json")).befunde["sicherung:fehlgeschlagen"].gemeldetAm).toBe(0);
+  });
+
+  it("OP-05: ignoriert eine fremde alarm.env von deploy/alarm/alarm.sh vollständig", async () => {
+    const docker = await aufbau({ ALARM_SENDEN: "nein" });
+    await writeFile(path.join(dir, "alarm", "alarm.env"), "ALARM_SENDEN=ja\nALARM_AN=fremd@beispiel.test\nALARM_SICHERUNG_VERZ=/tmp\n", { mode: 0o600 });
+    const r = sLauf(docker, [], {});
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    expect(r.stdout).toMatch(/Trockenlauf/);
+    expect(r.stderr).not.toContain("unbekannter Name");
   });
 });

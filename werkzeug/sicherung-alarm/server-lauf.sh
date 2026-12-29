@@ -16,7 +16,9 @@ umask 077
 export LC_ALL=C
 
 A="${ALARM_VERZ:-$HOME/centric-alarm}"
-KONFIG="${ALARM_KONFIG:-$A/alarm.env}"
+# Eigene Default-Dateien/Ordner, getrennt von deploy/alarm/alarm.sh (~/centric-alarm/alarm.env, ~/centric-alarm/zustand).
+KONFIG="${ALARM_KONFIG:-$A/sicherung-alarm.env}"
+ZUSTAND="$A/sicherung-zustand"
 DOCKER="${ALARM_DOCKER:-docker}"
 
 ALARM_SENDEN="nein"
@@ -25,7 +27,7 @@ ALARM_STATUS_VERZ="$HOME/sicherung"
 ALARM_PROD_ENV="/opt/apps/centric-dienstplanung/.env"
 ALARM_CONTAINER="centric-dp-web"
 ALARM_IMAGE=""
-ALARM_REPO="$HOME/sicherungsarchiv"   # Platzhalter: bei ALARM_LAGEBERICHT_VEROEFFENTLICHEN=ja den echten Pfad in alarm.env setzen
+ALARM_REPO="$HOME/sicherungsarchiv"   # Platzhalter: bei ALARM_LAGEBERICHT_VEROEFFENTLICHEN=ja den echten Pfad in sicherung-alarm.env setzen
 ALARM_LAGEBERICHT_VEROEFFENTLICHEN="nein"
 ALARM_SCHLUESSEL="ja"
 ALARM_DATEN="/opt/apps/centric-dienstplanung/data"
@@ -111,7 +113,7 @@ modul_im_bild() {
 
 lageberichtveroeffentlichen() {
   [[ "$ALARM_LAGEBERICHT_VEROEFFENTLICHEN" == ja ]] || return 0
-  local quelle="$A/zustand/lagebericht.json" ziel="$ALARM_REPO/lagebericht.json" tmp
+  local quelle="$ZUSTAND/lagebericht.json" ziel="$ALARM_REPO/lagebericht.json" tmp
   if [[ ! -s "$quelle" ]] || ! jq -e . "$quelle" >/dev/null 2>&1; then meldung_log "Lagebericht nicht veröffentlicht (fehlt oder ungültig)"; return 1; fi
   [[ -d "$ALARM_REPO" && -f "$ALARM_REPO/config" ]] || { meldung_log "Lagebericht nicht veröffentlicht (Repository nicht gefunden)"; return 1; }
   tmp="$ziel.neu.$$"
@@ -128,7 +130,7 @@ ausfall_melden() {
   command -v jq >/dev/null 2>&1 || return 0
   local jetzt ziel="$ALARM_REPO/lagebericht.json" basis="" tmp b
   jetzt="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  for b in "$ziel" "$A/zustand/lagebericht.json"; do
+  for b in "$ziel" "$ZUSTAND/lagebericht.json"; do
     if [[ -s "$b" ]] && jq -e '.version == 1 and .art == "sicherung-lagebericht" and (.offen | type) == "array"' "$b" >/dev/null 2>&1; then basis="$b"; break; fi
   done
   tmp="$ziel.neu.$$"
@@ -150,7 +152,7 @@ ausfall_melden() {
 haupt() {
   local modus="${1:-lauf}"
   [[ "$modus" == lauf || "$modus" == probe ]] || { meldung_log "Aufruf: server-lauf.sh [probe]"; return 2; }
-  if ! mkdir -p "$A/zustand" || ! chmod 700 "$A" "$A/zustand"; then meldung_log "Arbeitsverzeichnis nicht anlegbar"; return 2; fi
+  if ! mkdir -p "$ZUSTAND" || ! chmod 700 "$A" "$ZUSTAND"; then meldung_log "Arbeitsverzeichnis nicht anlegbar"; return 2; fi
   exec 9>"$A/lauf.sperre"
   flock -n 9 || { meldung_log "vorheriger Lauf läuft noch"; return 0; }
   konfig_lesen || return 2
@@ -165,7 +167,7 @@ haupt() {
 
   local -a args=(run --rm --pull never --name "centric-alarm-lauf-$$" --user "$(id -u):$(id -g)" --read-only --cap-drop ALL
     --security-opt no-new-privileges --memory 192m --pids-limit 64 --cpus 0.5 --tmpfs "/tmp:rw,noexec,nosuid,size=16m"
-    -v "$ALARM_STATUS_VERZ:/status:ro" -v "$A/zustand:/zustand" -v "$A/werkzeug:/alarm:ro")
+    -v "$ALARM_STATUS_VERZ:/status:ro" -v "$ZUSTAND:/zustand" -v "$A/werkzeug:/alarm:ro")
   local -a werkzeug=(/alarm/sicherung-alarm.mjs server --status-verz /status --zustand-verz /zustand)
   if ((senden)); then
     export ALARM_AN
