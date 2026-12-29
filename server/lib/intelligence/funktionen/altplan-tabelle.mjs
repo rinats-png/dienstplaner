@@ -265,7 +265,7 @@ const BLOCK_FELD_SYN = Object.freeze({
 });
 const ZEITBEREICH_RE = /([01]?\d|2[0-3]):([0-5]\d)(?::00)?\s*[-–—]\s*([01]?\d|2[0-3]):([0-5]\d)(?::00)?/;
 const NUR_TAG_RE = /^(\d{1,2})\.?$/;
-const KW_RE = /\bkw\s*0?([1-9]|[1-4]\d|5[0-3])(?:\s*[/\-]\s*(\d{4}))?\b/i;
+const KW_RE = /\bkw\s*0?([1-9]|[1-4]\d|5[0-3])(?:\s*[/-]\s*(\d{4}))?\b/i;
 const JAHR_RE = /\b(20\d{2}|21\d{2})\b/g;
 const ISO_MONAT_RE = /\b(20\d{2}|21\d{2})-(0[1-9]|1[0-2])\b/;
 const DE_MONAT_RE = /\b(0?[1-9]|1[0-2])[./](20\d{2}|21\d{2})\b/;

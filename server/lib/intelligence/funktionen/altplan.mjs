@@ -52,13 +52,18 @@ const KONFLIKT_ARTEN = new Set(["ruhezeit", "folge", "nachtfolge", "qualifikatio
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const ZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
-const STEUERZEICHEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
+const hatSteuerzeichen = (s) => {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if ((c <= 0x1f && c !== 0x09 && c !== 0x0a && c !== 0x0d) || (c >= 0x7f && c <= 0x9f)) return true;
+  }
+  return false;
+};
 const UNSICHERES_MARKUP = /<\/?[a-z][^>]*>|javascript:/i;
 const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
 const liste = (w) => (Array.isArray(w) ? w.filter(istObj) : []);
 const tagGueltig = (s) => typeof s === "string" && TAG.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 const tageZwischen = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
-const gleich = (a, b) => a !== null && a !== undefined && b !== null && b !== undefined && String(a) === String(b);
 const EINGABE = () => new KiFehler("KI_EINGABE", "Anfrage ungültig.");
 /** Prüftage VOR/NACH dem Altplan-Fenster: Ruhezeit sowie Dienste/Nächte in Folge über Block-, Monats- und Jahresgrenzen hinweg. */
 const randtage = (e) => { const n = (x) => (Number.isInteger(x) && x > 0 ? Math.min(x, 31) : 0); return Math.max(2, n(e.maxFolge) + 1, n(e.maxNachtFolge) + 1); };
@@ -189,7 +194,7 @@ export function f7aVorschlaegeValidieren(vorschlaege, o) {
     const quelleId = typeof v.quelleId === "string" ? v.quelleId : "";
     const kandidatId = typeof v.kandidatId === "string" ? v.kandidatId : "";
     if (!quelleId || !kandidatId || !o.erlaubteQuellen.has(quelleId) || !o.erlaubteKandidaten.has(kandidatId)) continue;
-    if (STEUERZEICHEN.test(quelleId) || STEUERZEICHEN.test(kandidatId)) continue;
+    if (hatSteuerzeichen(quelleId) || hatSteuerzeichen(kandidatId)) continue;
     if (!textPruefen(quelleId, o.sperrliste).ok || !textPruefen(kandidatId, o.sperrliste).ok) continue;
     const schluessel = `${quelleId}|${kandidatId}`;
     if (gesehen.has(schluessel)) continue;
@@ -227,7 +232,7 @@ async function geminiF7aZusammenfassung(dispatcher, sitzung, von, bis, maskierte
     if (!t || [...t].length > F7A_GEMINI_TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) {
       return { ki: null, kiZeitfensterAbgeschnitten: gekappt };
     }
-    if (STEUERZEICHEN.test(t) || UNSICHERES_MARKUP.test(t) || !textPruefen(t, sperrliste).ok) {
+    if (hatSteuerzeichen(t) || UNSICHERES_MARKUP.test(t) || !textPruefen(t, sperrliste).ok) {
       return { ki: null, kiZeitfensterAbgeschnitten: gekappt };
     }
     return {

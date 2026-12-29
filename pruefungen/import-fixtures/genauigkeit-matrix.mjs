@@ -22,7 +22,7 @@
 import { pathToFileURL } from "node:url";
 import fc from "fast-check";
 import { mappe } from "../import-parser-hilfen.mjs";
-import { parseKern, parseAltplanKern } from "../../server/lib/import/parser-kern.mjs";
+import { parseKern } from "../../server/lib/import/parser-kern.mjs";
 import { parseAltplanDatei } from "../../server/lib/import/parser.mjs";
 import { parseDokumentDatei } from "../../server/lib/import/parser-prozess.mjs";
 import { altplanZeilenAusTabelle, altplanStrukturAusTabelle } from "../../server/lib/intelligence/funktionen/altplan-tabelle.mjs";
@@ -782,10 +782,18 @@ async function pruefeIntegriert(szenario, format) {
         schalter: { prozess: () => "an", laufzeit: () => "an" },
         funktionenFreigegeben: ["F7A"],
       });
+      const sicherSet = new Set(v.einstufung?.sicher || []);
       const kandidaten = [];
       for (const z of v.unterschied.zeilen) {
         if (z.vorschlag) {
-          kandidaten.push({ personId: z.personId, datum: z.datum, dienst: z.vorschlag, beginn: null, ende: null, status: "auto" });
+          kandidaten.push({
+            personId: z.personId,
+            datum: z.datum,
+            dienst: z.vorschlag,
+            beginn: null,
+            ende: null,
+            status: sicherSet.has(z.zeile) ? "auto" : "ungeklaert",
+          });
         }
       }
       return {

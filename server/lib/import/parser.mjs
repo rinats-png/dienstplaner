@@ -75,8 +75,7 @@ export async function parseAltplanDatei(eingabe = {}, intern = {}) {
  */
 export async function parseAltplanTextDatei({ text, name = "", grenzen } = {}, intern = {}) {
   if (typeof text !== "string") return fehler("EINGABE_UNGUELTIG", "Es wurde kein Text übergeben.");
-  const buffer = Buffer.from(text, "utf8");
-  return mitParserPlatz(() => parseDateiKind({ buffer, name, grenzen }, intern, "text"));
+  return mitParserPlatz(() => parseDateiKind({ buffer: Buffer.from(text, "utf8"), name, grenzen }, intern, "text"));
 }
 
 async function parseDateiKind({ buffer, name, grenzen } = {}, intern = {}, altplanModus = null) {
