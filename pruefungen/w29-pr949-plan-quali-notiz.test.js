@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { baueMandant, demoAnlage, pruefen, startbestand, planeMonat } from "../src/lib/fachlogik.js";
 import { aktionenBegleitung } from "../src/app/aktionen/begleitung.js";
@@ -123,5 +124,15 @@ describe("PB-36-11: explizite Qualifikationsgrundlagen ohne §-34a-Fallback", ()
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("src/pruefung.jsx bleibt bei baueMandant, Sachkunde §34a und Staplerschein synchron zu fachlogik.js", () => {
+    const src = readFileSync(new URL("../src/pruefung.jsx", import.meta.url), "utf8");
+    expect(src).toContain('ebene: q[6] || "betrieb",');
+    expect(src).toContain('bezug: q[7] || "person",');
+    expect(src).toContain('grundlage: q[8] || "Betriebliche Festlegung" }));');
+    expect(src).not.toContain('q[8] || (q[5] ? "§ 34a Abs. 1a GewO" : "Betriebliche Festlegung")');
+    expect(src).toContain('["Sachkunde §34a", "SK", null, true, true, true, "bund", "taetigkeit", "§ 34a Abs. 1a GewO"]');
+    expect(src).toContain('["Staplerschein", "STA", 12, true, false, true, "betrieb", "taetigkeit", "DGUV Vorschrift 68, DGUV Grundsatz 308-001 — Beauftragung durch den Betrieb, Unterweisung jährlich"]');
   });
 });
