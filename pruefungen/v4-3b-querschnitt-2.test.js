@@ -92,6 +92,7 @@ import { ohneWOp53Wp40A11y } from "./w-op-53-wp40-a11y-nachtrag.mjs";   // W-OP-
 import { ohneTablet } from "./tablet-nachtrag.mjs";
 import { ohneSurgeW46App } from "./surge-w46-app-nachtrag.mjs";   // ag/tablet-gesamt-v1: TabletNavigation-Einhängung in src/App.jsx
 import { ohnePr927App } from "./pr927-app-nachtrag.mjs";   // PR #927: W-B20 zweifaktor + W-B11 Personalakte key={person} in src/App.jsx + DEF-B-03 in src/gestalt/rahmen.jsx
+import { ohnePr953DemoSitz } from "./pr953-demo-sitz-nachtrag.mjs";   // PR #953: demo-Durchreichung in sitz (src/App.jsx, 0 Zeilen)
 import { ohneW2910D06 } from "./w29-10-d06-nachtrag.mjs";   // W29-10 / D-06: zugang={SP.zugangsdaten()} in App.jsx
 import { ohneP0aReifeNachtrag } from "./p0a-reife-nachtrag.mjs";   // P0-A: Anker + gehZu in App.jsx
 import { ohneP0BausteineDisabled } from "./p0-bausteine-disabled-nachtrag.mjs";   // P0-QA-HARDEN: disabled-Durchreichung in ui/bausteine.jsx
@@ -386,7 +387,7 @@ const ohneW4P14CtrlK = (datei, text) => (datei !== "src/App.jsx" ? text : text
     "  const zeigeMobil = nurMitarbeiter && !rechnerAnsicht;\n  kmdAktivRef.current = !istBetreiber && !zeigeMobil;\n",
     "  const zeigeMobil = nurMitarbeiter && !rechnerAnsicht;\n",
   ));
-function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = ohneW4P14CtrlK(datei, ohneP28C04InfoTon(datei, ohneW26W11HilfeFrage(datei, ohneW20Nachtrag(datei, ohneCr04Vis(datei, ohneCrystalSchale(datei, ohneP0BausteineDisabled(datei, ohneP0aReifeNachtrag(datei, ohneCrystal15R8R1(datei, ohneCrystal15Marke(datei, ohneTablet(datei, ohneTabFix3(datei, ohneCr12LegacyCss(datei, ohneFcColormixRest(datei, ohneFb71011(datei, ohneFb704Inert(datei, ohneWCrystalB(datei, ohneWCrystalA(datei, ohneVisFix1(datei, ohneW4VisPolish(datei, ohneB01Pb3605App(datei, ohneCrystalIconsLandscape(datei, ohneC16W03(datei, ohneWOp53Wp40A11y(datei, ohneSurgeW104Ziehen(datei, ohneSurgeW43Stil(datei, ohnePr927App(datei, ohneW2910D06(datei, lies(datei)))))))))))))))))))))))))))))) {
+function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = ohneW4P14CtrlK(datei, ohneP28C04InfoTon(datei, ohneW26W11HilfeFrage(datei, ohneW20Nachtrag(datei, ohneCr04Vis(datei, ohneCrystalSchale(datei, ohneP0BausteineDisabled(datei, ohneP0aReifeNachtrag(datei, ohneCrystal15R8R1(datei, ohneCrystal15Marke(datei, ohneTablet(datei, ohneTabFix3(datei, ohneCr12LegacyCss(datei, ohneFcColormixRest(datei, ohneFb71011(datei, ohneFb704Inert(datei, ohneWCrystalB(datei, ohneWCrystalA(datei, ohneVisFix1(datei, ohneW4VisPolish(datei, ohneB01Pb3605App(datei, ohneCrystalIconsLandscape(datei, ohneC16W03(datei, ohneWOp53Wp40A11y(datei, ohneSurgeW104Ziehen(datei, ohneSurgeW43Stil(datei, ohnePr927App(datei, ohnePr953DemoSitz(datei, ohneW2910D06(datei, lies(datei))))))))))))))))))))))))))))))) {
   text = ohneW42SheetA11y(datei, ohneFb703Dialogfokus(datei, text));
   text = ohneTextabstand1213(datei, ohneLuecken1212(datei, ohneMeldung1213(datei, ohneKleinkram1213(datei, ohneTelefon1213(datei, ohneStempelhinweis(datei, ohneMeldungen1213(datei, ohneRueckmeldungen(datei, ohneIstZeiten1214(datei, ohneUngeprueftKennzeichnung(datei, text))))))))));
   const stellen = tabelle[datei] || [];
