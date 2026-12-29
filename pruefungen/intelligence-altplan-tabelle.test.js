@@ -465,4 +465,38 @@ describe("ALT-04: Transponierte Matrix, Mehrfachschichten, Blöcke, Wochenpläne
     ];
     expect(altplanZeilenAusTabelle(transLeerzeile)).toMatchObject({ status: "ok", aufbau: "matrix" });
   });
+
+  it("Wave 8 C4: maxZeilen=20_000 (5.001 Zeilen akzeptiert) und zeilenOffset/spaltenOffset in tabelleMitZellFarben", () => {
+    const gross = [
+      ["Personalnummer", "Name", "11.01.2027"],
+      ...Array.from({ length: 5000 }, (_, i) => [`P${i}`, `Test ${i}`, i === 0 ? "F" : ""]),
+    ];
+    expect(gross).toHaveLength(5001);
+    const rGross = altplanStrukturAusTabelle(gross, {
+      format: "xlsx",
+      personen: betrieb().personen,
+      dienstarten: betrieb().dienstarten,
+    });
+    expect(rGross.status).not.toBe("nicht_erkannt");
+
+    // Chunk startet ab Zeile 11 (zeilenOffset=10) und Spalte C (spaltenOffset=2) -> Zelle E12 entspricht [1][2]
+    const tab = [
+      ["Personalnummer", "Name", "11.01.2027"],
+      ["100001", "Eins, Anna", ""],
+    ];
+    const rOff = altplanStrukturAusTabelle(tab, {
+      format: "xlsx",
+      personen: betrieb().personen,
+      dienstarten: betrieb().dienstarten,
+      zeilenOffset: 10,
+      spaltenOffset: 2,
+      zellFarben: { E12: { patternType: "solid", rgb: "DBEAFE" } },
+    });
+    const dOff = rOff.eintraege.find((e) => e.datum === "2027-01-11");
+    expect(dOff).toMatchObject({
+      zellZustand: "leer",
+      farbHinweis: "#dbeafe",
+      quelle: { status: "pruefen", zuordnungsgrund: "farbe_ohne_legende_nur_hinweis" },
+    });
+  });
 });

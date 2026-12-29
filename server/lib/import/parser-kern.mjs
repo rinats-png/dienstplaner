@@ -1979,7 +1979,7 @@ function blattKlassifizieren(name, hatDaten, ausgeblendet, duplikatVon) {
   return "aktiv";
 }
 
-function altplanErgebnisBauen({
+export function altplanErgebnisBauen({
   format,
   rohBlaetter,
   hinweise,
@@ -2120,6 +2120,7 @@ function altplanErgebnisBauen({
     let nurFarbeZellenAnzahl = 0;
     const blattZellFarben = {};
     let blattZellFarbenAnzahl = 0;
+    let farbHinweiseAusgelassen = 0;
 
     /* Zellen in gemeinsames Altplan-Datenmodell überführen. */
     for (let rz = 0; rz < zeilen.length; rz++) {
@@ -2158,6 +2159,9 @@ function altplanErgebnisBauen({
         gesamtKandidaten += 1;
         if (eintraege.length >= ALTPLAN_EINTRAEGE_MAX) {
           abgeschnitten = true;
+          if (zellFarbe && format !== "csv" && format !== "tsv" && format !== "txt" && format !== "copy_paste") {
+            farbHinweiseAusgelassen += 1;
+          }
           continue;
         }
 
@@ -2197,9 +2201,13 @@ function altplanErgebnisBauen({
           zustand = "leer";
         }
 
-        if (zellFarbe && zustand !== "abwesenheit" && format !== "csv" && format !== "tsv" && format !== "txt" && format !== "copy_paste" && blattZellFarbenAnzahl < ALTPLAN_EINTRAEGE_MAX) {
-          blattZellFarben[XLSX.utils.encode_cell({ r: rz, c: cz })] = zellFarbe;
-          blattZellFarbenAnzahl += 1;
+        if (zellFarbe && zustand !== "abwesenheit" && format !== "csv" && format !== "tsv" && format !== "txt" && format !== "copy_paste") {
+          if (blattZellFarbenAnzahl < ALTPLAN_STIL_MAX) {
+            blattZellFarben[XLSX.utils.encode_cell({ r: rz, c: cz })] = zellFarbe;
+            blattZellFarbenAnzahl += 1;
+          } else {
+            farbHinweiseAusgelassen += 1;
+          }
         }
 
         if (meta && meta.formelVorhanden) {
@@ -2234,6 +2242,19 @@ function altplanErgebnisBauen({
     if (nurFarbeZellenAnzahl > 0) {
       hinweise.push(hinweis("NUR_FARBE_ZELLEN", `Blatt „${rb.name}“ enthält ${nurFarbeZellenAnzahl} farblich markierte Zelle(n) ohne Text; sie wurden als unklar übernommen.`, { blatt: rb.name, anzahl: nurFarbeZellenAnzahl }));
     }
+    if (farbHinweiseAusgelassen > 0) {
+      hinweise.push(hinweis(
+        "FARBHINWEISE_LIMIT",
+        `Blatt „${rb.name}“ überschreitet das Limit von ${ALTPLAN_STIL_MAX.toLocaleString("de-DE")} Zellfarbhinweisen (${farbHinweiseAusgelassen} weitere nicht übernommen).`,
+        { blatt: rb.name, anzahl: farbHinweiseAusgelassen, limit: ALTPLAN_STIL_MAX },
+      ));
+      ausgelasseneBereiche.push(markiereAusgelassenenBereich({
+        grund: "farbhinweise_limit",
+        beschreibung: `Zellfarbhinweise bei ${ALTPLAN_STIL_MAX} Einträgen begrenzt (${farbHinweiseAusgelassen} weitere nicht übernommen).`,
+        zellenAnzahl: farbHinweiseAusgelassen,
+        quelle: { format, blatt: rb.name, erkannteRolle: "limit", zuordnungsgrund: "farbhinweise_limit", status: "ausgelassen" },
+      }));
+    }
 
     blaetter.push({
       name: rb.name,
@@ -2248,6 +2269,7 @@ function altplanErgebnisBauen({
       ...(rb.farbHinweiseAnzahl ? { farbHinweiseAnzahl: rb.farbHinweiseAnzahl } : {}),
       ...(nurFarbeZellenAnzahl ? { nurFarbeZellenAnzahl } : {}),
       ...(blattZellFarbenAnzahl ? { zellFarben: blattZellFarben } : {}),
+      ...(farbHinweiseAusgelassen > 0 ? { farbHinweiseGekuerzt: true } : {}),
     });
   }
 

@@ -267,7 +267,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
 export const ZELL_ZUSTAENDE = Object.freeze(["dienst", "leer", "dienstfrei", "abwesenheit", "nicht_sichtbar", "nicht_lesbar"]);
 export const MAPPING_TYPEN = Object.freeze(["kuerzel", "farbe", "kopf", "legende"]);
 const ABW_TEXT = ABWESENHEIT_HINWEIS || "Abwesenheit (Art nicht übernommen)";
-const STRUKTUR_GRENZEN = Object.freeze({ maxKopfSuche: KOPF_SUCHE, maxBloecke: 64, maxZeilen: 5000, maxRueckfragen: 100 });
+const STRUKTUR_GRENZEN = Object.freeze({ maxKopfSuche: KOPF_SUCHE, maxBloecke: 64, maxZeilen: ALTPLAN_GRENZEN.gesamtZeilen, maxRueckfragen: 100 });
 
 const WOCHENTAG_MAP = Object.freeze({
   mo: 1, mon: 1, montag: 1,
@@ -902,13 +902,15 @@ function hexAusZellFarbe(rohFarbe) {
   return null;
 }
 
-function tabelleMitZellFarben(tabelle, zellFarben) {
+function tabelleMitZellFarben(tabelle, zellFarben, opt = {}) {
   if (!istObjekt(zellFarben) || !Object.keys(zellFarben).length) return tabelle;
+  const zOff = Number.isInteger(opt.zeilenOffset) && opt.zeilenOffset >= 0 ? opt.zeilenOffset : 0;
+  const sOff = Number.isInteger(opt.spaltenOffset) && opt.spaltenOffset >= 0 ? opt.spaltenOffset : 0;
   return tabelle.map((zeile, r) => {
     if (!Array.isArray(zeile)) return zeile;
     let kopie = null;
     for (let c = 0; c < zeile.length; c++) {
-      const ref = `${spaltenBuchstaben(c)}${r + 1}`;
+      const ref = `${spaltenBuchstaben(c + sOff)}${r + zOff + 1}`;
       const farbe = hexAusZellFarbe(zellFarben[ref]);
       if (!farbe) continue;
       const cell = zeile[c];
@@ -933,7 +935,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
   if (tabelle.length > STRUKTUR_GRENZEN.maxZeilen) {
     return { status: "nicht_erkannt", grund: "zu_gross", bloecke: [], eintraege: [], eintraegeProPersonTag: {}, legende: legendeAusTabelle([], o), rueckfragen: [], unbekannteKuerzel: [] };
   }
-  tabelle = tabelleMitZellFarben(tabelle, o.zellFarben);
+  tabelle = tabelleMitZellFarben(tabelle, o.zellFarben, { zeilenOffset: o.zeilenOffset, spaltenOffset: o.spaltenOffset });
 
   const legende = legendeAusTabelle(tabelle, o);
   const legendeNachCode = new Map();

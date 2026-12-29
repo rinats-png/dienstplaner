@@ -35,7 +35,7 @@ import {
   extrahiereXlsxHinweise,
   extrahiereLokalDokument,
 } from "../server/lib/intelligence/lokal-dokument/tabellen.mjs";
-import { baueAbgedeckteZellenMap, parseAltplanKern } from "../server/lib/import/parser-kern.mjs";
+import { altplanErgebnisBauen, baueAbgedeckteZellenMap, parseAltplanKern } from "../server/lib/import/parser-kern.mjs";
 import * as XLSX from "../vendor/sheetjs/xlsx.mjs";
 import {
   LOKAL_CODES,
@@ -562,5 +562,31 @@ describe("P31-W06 — AltplanUploadPanel.jsx (OCR-Hinweis, Werkzeugmeldungen, K�
     const undefC1 = Buffer.from([0x4e, 0x61, 0x6d, 0x65, 0x3b, 0x54, 0x0d, 0x0a, 0x41, 0x3b, 0x81, 0x0d, 0x0a]);
     const res = parseAltplanKern({ buffer: undefC1, name: "bad-c1.csv" });
     expect(res.ok).toBe(false);
+  });
+
+  it("Wave 8 C4: farbHinweiseGekuerzt meldet Überschreitung des 50.000er-Farbhinweis-Deckels explizit", () => {
+    const spalten = 100;
+    const datenZeilen = 501; // 50_100 farbige Zellen > 50_000 ALTPLAN_STIL_MAX
+    const roh = [
+      Array.from({ length: spalten }, (_, c) => (c === 0 ? "Name" : `Sp${c}`)),
+      ...Array.from({ length: datenZeilen }, () => Array.from({ length: spalten }, () => "F")),
+    ];
+    const meta = new Map();
+    for (let r = 1; r <= datenZeilen; r += 1) {
+      for (let c = 0; c < spalten; c += 1) {
+        meta.set(`${r}:${c}`, { stilHinweis: { patternType: "solid", rgb: "DBEAFE" } });
+      }
+    }
+    const res = altplanErgebnisBauen({
+      format: "xlsx",
+      rohBlaetter: [{ name: "Gross", roh, ausgeblendet: false, merges: [], meta, zellFarben: new Map(), formelZellenAnzahl: 0, farbHinweiseAnzahl: 50_100 }],
+      hinweise: [],
+      g: { zeilen: 20_000, spalten: 200, zellen: 4_000_000, textZeichen: 10_000_000 },
+    });
+    expect(res.ok).toBe(true);
+    expect(res.blaetter[0].farbHinweiseGekuerzt).toBe(true);
+    expect(Object.keys(res.blaetter[0].zellFarben)).toHaveLength(50_000);
+    expect(res.hinweise.some((h) => h.code === "FARBHINWEISE_LIMIT")).toBe(true);
+    expect(res.ausgelasseneBereiche.some((a) => a.grund === "farbhinweise_limit")).toBe(true);
   });
 });
