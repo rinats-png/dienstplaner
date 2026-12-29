@@ -112,7 +112,7 @@ export function excelVorschauAusApiNormalisieren(payload) {
     for (const k of kunden) {
       vorschau.push({
         zeile: k._zeile ?? vorschau.length + 1,
-        kundeName: k.Unternehmensname || k.unternehmensname || k["Kunden-ID"] || k.kundeId || "Kunde",
+        kundeName: k.Firma || k.firma || k.Unternehmensname || k.unternehmensname || k["Kunden-ID"] || k.kundeId || "Kunde",
         kundeId: k["Kunden-ID"] || k.kundeId || "",
         tarif: "Kundenstamm",
         preisversion: "V4",
@@ -565,6 +565,10 @@ export function KundenVertraegePanel({
       setFehler("Bitte zuerst eine gültige Excel-V4-Datei (.xlsx) auswählen.");
       return;
     }
+    if (!zweifaktorCode.trim()) {
+      setFehler("Bitte einen frischen 2FA-Bestätigungscode eingeben.");
+      return;
+    }
     setLaeuft(true);
     setFehler(null);
     setMeldung(null);
@@ -582,11 +586,12 @@ export function KundenVertraegePanel({
           modus: "vorschau",
           dateiname: dateiObj.name,
           xlsxBase64: bytesZuBase64(puffer),
+          zweifaktorCode: zweifaktorCode.trim(),
         }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json || json.ok === false) {
-        dateiStatusLeeren();
+        if (res.status !== 401) dateiStatusLeeren();
         throw new Error((json && json.fehler) || "Trockenlauf-Vorschau fehlgeschlagen.");
       }
       const payload = istObjekt(json.daten) ? json.daten : json;
@@ -594,10 +599,11 @@ export function KundenVertraegePanel({
       setVorschauId(norm.vorschauId);
       setVorschau(norm.vorschau);
       setDuplikate(norm.duplikate);
+      setZweifaktorCode("");
       setMeldungTon("ok");
       setMeldung("Trockenlauf-Vorschau erstellt. Es wurden keine Verträge oder Rechnungen geändert.");
     } catch (e) {
-      dateiStatusLeeren();
+      setZweifaktorCode("");
       setFehler((e && e.message) || "Trockenlauf-Vorschau fehlgeschlagen.");
     } finally {
       setLaeuft(false);
@@ -1110,7 +1116,7 @@ export function KundenVertraegePanel({
 
             <form className="c15-kv-form" onSubmit={importBestaetigen}>
               <div className="c15-kv-form-reihe">
-                <Field label="2FA-Bestätigungscode (Pflicht für Import-Übernahme)">
+                <Field label="2FA-Bestätigungscode (Vorschau & Übernahme)">
                   <Inp
                     {...CODEFELD}
                     value={zweifaktorCode}

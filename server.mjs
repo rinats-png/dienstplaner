@@ -139,7 +139,7 @@ const SICHERHEIT = {
   "content-security-policy":
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     + "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; "
-    + "frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'",
+    + "frame-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'",
   "permissions-policy": "geolocation=(self), camera=(), microphone=(), payment=(), usb=()",
   "cross-origin-opener-policy": "same-origin",
   "cross-origin-resource-policy": "same-origin",
