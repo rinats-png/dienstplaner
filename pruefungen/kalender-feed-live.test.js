@@ -162,8 +162,15 @@ describe("nur die eigenen Dienste, keine Gesundheits- oder Schutzangaben", () =>
     expect(f.text).toContain(`DTSTART;VALUE=DATE:${kurz(tag(5))}`);
     expect(f.text).toContain("SUMMARY:Urlaub");
     expect(f.text.match(/SUMMARY:abwesend/g)).toHaveLength(2);               // krank + mutterschutz
-    for (const verboten of ["Krank", "krank", "CHEMO", "Mutterschutz", "mutterschutz", "GEHEIMNOTIZ", "Weber", "Jan", "p_2", "2008", "keineNacht", "Beschäftigungsverbot"])
+    // DTSTAMP enthält UTC-Datum/Uhrzeit (z. B. 20:08:xxZ oder xx:20:08Z) und kann täglich mit „2008“ kollidieren.
+    const zeilen = f.text.split(/\r?\n/);
+    const stempel = zeilen.filter((z) => z.startsWith("DTSTAMP:"));
+    expect(stempel.length).toBeGreaterThan(0);
+    for (const z of stempel) expect(z, z).toMatch(/^DTSTAMP:\d{8}T\d{6}Z$/);
+    const ohneStempel = zeilen.filter((z) => !z.startsWith("DTSTAMP:")).join("\n");
+    for (const verboten of ["Krank", "krank", "CHEMO", "Mutterschutz", "mutterschutz", "GEHEIMNOTIZ", "Weber", "Jan", "p_2", "2008-05-05", "20080505", "keineNacht", "Beschäftigungsverbot"])
       expect(f.text, verboten).not.toContain(verboten);
+    expect(ohneStempel, "2008 außerhalb DTSTAMP").not.toContain("2008");
     const uids = f.text.match(/^UID:.*$/gm);
     expect(uids.length).toBeGreaterThan(100);
     for (const u of uids) expect(u, u).toMatch(/^UID:(d|abw)-p_1-/);
