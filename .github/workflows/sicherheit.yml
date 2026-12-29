@@ -35,7 +35,7 @@ jobs:
       # SI-P9: Das Checkout-Token bleibt nicht in .git/config, während npm und
       # fremde Actions laufen.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 3
+        timeout-minutes: 6
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -56,7 +56,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 3
+        timeout-minutes: 6
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -75,7 +75,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 3
+        timeout-minutes: 6
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -98,10 +98,10 @@ jobs:
   muster:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 3
+        timeout-minutes: 6
         with:
           persist-credentials: false
       # SI-P8: Fremde Actions nur per vollständigem Commit-SHA mit

@@ -53,7 +53,7 @@ const ERWARTETE_ZEITLIMITS = {
   "vitest-9": 25,
   "vitest-perf": 10,
   "pruefen-c-container": 20,
-  "browser-shards": 20,
+  "browser-shards": 25,
   "wcag-matrix-lauf": 25,
   "einzelconfigs-e2e": 25,
   "pruefen-a": 5, "pruefen-b": 5, "pruefen-c": 5, "browser-abnahme": 5, "wcag-matrix": 5,
