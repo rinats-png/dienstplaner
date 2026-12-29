@@ -2135,3 +2135,4 @@ Alle sieben Variablen sind rein optionale Konfigurationswerte (`klasse: "konfigu
 | `CENTRIC_KONTAKT_URL` | Kontakt-Link in der E-Mail-Fußzeile (nur `http:`/`https:`) | `<CENTRIC_WEBSITE_URL>/kontakt.html` | ja (auskommentiert) |
 | `CENTRIC_EMAIL_BETREIBER_ANGABE` | optionale Betreiberangabe für die E-Mail-Fußzeile (höchstens 300 Zeichen; keine erfundenen Gesellschaftsdaten im Code) | leer (`null`) | ja (auskommentiert) |
 | `CENTRIC_EMAIL_PFLICHTANGABEN` | optionale gesetzliche Pflichtangaben für die E-Mail-Fußzeile (höchstens 600 Zeichen; keine erfundenen Register-/Steuerdaten im Code) | leer (`null`) | ja (auskommentiert) |
+| `CENTRIC_KONTAKT_BESTAETIGUNG_AN` | optionale externe Eingangsbestätigung an den Absender nach echter interner Zustellung (`server/funktionen/kontakt.mjs`, `klasse: "schalter-aus"`); an nur bei genau `true`, dedupliziert per HMAC, strikt ohne Echo freier Formularwerte | aus (`false`) | ja (auskommentiert) |

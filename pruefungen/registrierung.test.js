@@ -677,9 +677,9 @@ describe("Die Mail", () => {
     await R.registrierungStarten(s, { ...PROFIL, email: "inhalt@example.org", versand: pf.versand });
     const { an, betreff, text } = pf.letzter();
     expect(an).toBe("inhalt@example.org");
-    expect(betreff).toMatch(/bestätige deine E-Mail-Adresse/i);
+    expect(betreff).toMatch(/bestätigen Sie Ihre E-Mail-Adresse/i);
     expect(text).toMatch(/24 Stunden/);
-    expect(text).toMatch(/ignoriere diese E-Mail/i);
+    expect(text).toMatch(/diese E-Mail ignorieren/i);
     expect(text).not.toMatch(/passwort/i);
     expect(text).not.toMatch(/jetzt kaufen|kostenlos testen|Angebot/i);
   });

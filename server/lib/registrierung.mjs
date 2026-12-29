@@ -125,6 +125,7 @@ import {
   tokenAusstellen, tokenEinloesen, tokenAnsehen, laufnummer, FRISTEN,
 } from "./token.mjs";
 import { sendeMail, anwendungsAdresse, pruefLinkErlaubt } from "./post.mjs";
+import { registrierungMail } from "./email-design/vorlagen-konto.mjs";
 import {
   accountAnlegen, accountLesenPerMail, accountLesenPerId,
   emailBestaetigen, tokenNrErhoehen, passwortSetzen, profilPruefen,
@@ -195,8 +196,8 @@ const versandBuch = (accountId) => `regversand:${accountId}`;
  * einen neuen Link an. Die Antwort kann so nicht vom Mailanbieter abhängen (R1).
  * @param {(e: any) => unknown} [melden]
  */
-export const versandNachAntwort = (melden = () => {}) => (an, betreff, text) => {
-  imHintergrund(Promise.resolve().then(() => sendeMail(an, betreff, text)).then((e) => {
+export const versandNachAntwort = (melden = () => {}) => (an, betreff, text, opt) => {
+  imHintergrund(Promise.resolve().then(() => sendeMail(an, betreff, text, opt)).then((e) => {
     if (!e || !e.ok) return melden(e);
     return null;
   }, (e) => melden({ ok: false, fehler: String((e && e.message) || e) })));
@@ -219,22 +220,9 @@ export const VERIFIZIERUNGSPFAD = "/verifizieren";
 export const verifizierungsLink = (token) =>
   `${anwendungsAdresse()}${VERIFIZIERUNGSPFAD}#token=${token}`;
 
-/** Betreff und Text der Bestätigungsmail. Nüchtern, ohne Werbung. */
+/** Betreff, Text, HTML und Inline-Bilder der Bestätigungsmail. Nüchtern, ohne Werbung. */
 export function verifizierungsMail(token) {
-  const betreff = "CENTRIC: Bitte bestätige deine E-Mail-Adresse";
-  const text = [
-    "Bestätige deine E-Mail-Adresse, um deine CENTRIC-Registrierung",
-    "fortzusetzen:",
-    "",
-    verifizierungsLink(token),
-    "",
-    `Der Link gilt ${FRIST_STUNDEN} Stunden. Danach kannst du einen neuen`,
-    "anfordern.",
-    "",
-    "Wenn du dich nicht registriert hast, ignoriere diese E-Mail — es",
-    "entsteht kein Konto und keine Kosten.",
-  ].join("\n");
-  return { betreff, text };
+  return registrierungMail({ link: verifizierungsLink(token), fristStunden: FRIST_STUNDEN });
 }
 
 /* --------------------------------------------------------------------------
@@ -281,8 +269,8 @@ async function bestaetigungSenden(store, konto, { jetzt = Date.now, versand = se
     jetzt,
   });
 
-  const { betreff, text } = verifizierungsMail(token);
-  const post = await versand(konto.email || konto.emailNorm, betreff, text);
+  const { betreff, text, html, inlineBilder } = verifizierungsMail(token);
+  const post = await versand(konto.email || konto.emailNorm, betreff, text, { html, inlineBilder });
   if (!post || !post.ok) {
     /* Der Account bleibt. Ihn jetzt zu löschen wäre der gefährlichere Weg:
        Zwei gleichzeitige Registrierungen derselben Adresse — eine legt an,

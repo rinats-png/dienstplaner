@@ -42,6 +42,7 @@ import { bestandLesenStreng } from "./bestand.mjs";
 import { einladungAusstellen, einladungRechtePruefen, aktiverZugangVorhanden, personenMitZugang, personenMitOffenerEinladung, offeneEinladungen } from "./einladungen.mjs";
 import { bremse, bremseVorschau, eigeneVermerkeZuruecknehmen, kennung as bremsKennung, protokoll } from "./schutz.mjs";
 import { sendeMail, anwendungsAdresse, mailwegKonfiguriert } from "./post.mjs";
+import { einladungMail } from "./email-design/vorlagen-konto.mjs";
 import { adresseBestaetigt, personAdresse } from "./mailbestaetigung.mjs";
 import { istTestOderDemoraum, testraumMailFrei, testraumMailTagMax, testraumMailGesamtMax } from "./testraum.mjs";
 import { aktivePerson, geltendePerson } from "./personengueltig.mjs";
@@ -375,14 +376,7 @@ export async function stapelSteuern(store, { aktion, sitzung: s, bestand, k = ""
 function mailText(m, p, link) {
   const betrieb = String(m.name || "CENTRIC").replace(/[\r\n]+/g, " ").slice(0, 120);
   const vorname = String(p.vorname || "").replace(/[\r\n]+/g, " ").slice(0, 60);
-  return {
-    betreff: `Einladung zu CENTRIC — ${betrieb}`,
-    text: [`${vorname ? `Hallo ${vorname},` : "Hallo,"}`, "",
-      `${betrieb} lädt dich zu CENTRIC ein, der Dienstplanung deines Betriebs. Über diesen Link legst du deinen persönlichen`,
-      "Zugangscode an. Der Link gilt sieben Tage und genau einmal:", "", link, "",
-      "Der Link ist nur für dich. Gib ihn nicht weiter. Hast du keine Einladung erwartet, ignoriere diese Nachricht", "oder sag deiner Leitung Bescheid.", "",
-      "———", `${betrieb} · Dienstplanung mit CENTRIC`].join("\n"),
-  };
+  return einladungMail({ name: vorname, betrieb, link, fristTage: 7 });
 }
 
 const istNochLaeuft = (store, schluessel, stapelId, raum) => jeStapel(raum, async () => {
@@ -558,10 +552,14 @@ async function postenBearbeiten(store, e, p, { jetzt, mail = mailWeg }) {
     return { weiter: true };
   }
   const link = `${anwendungsAdresse()}/einladung#einladung=${encodeURIComponent(token)}`;
-  const { betreff, text } = mailText(m, person, link);
+  const { betreff, text, html, inlineBilder } = mailText(m, person, link);
   const id = ausgestellt ? ausgestellt.id : (p.einladung || "");
   /** @type {any} */
-  const antwort = await Promise.resolve(mail(an, betreff, text, { idempotenz: `stapel-${e.id}-${h(p.person).slice(0, 12)}-${id}` }))
+  const antwort = await Promise.resolve(mail(an, betreff, text, {
+    idempotenz: `stapel-${e.id}-${h(p.person).slice(0, 12)}-${id}`,
+    html,
+    inlineBilder,
+  }))
     .catch(() => ({ ok: false, klasse: "temporaer" }));
   if (antwort && antwort.ok) {
     tokenVergessen(e.id, p.person);

@@ -47,7 +47,8 @@
 import { createHash, createHmac, randomInt } from "node:crypto";
 import { domainToASCII } from "node:url";
 import { istProduktion } from "./umgebung.mjs";
-import { sendeMail, anwendungsAdresse } from "./post.mjs";
+import { sendeMail } from "./post.mjs";
+import { mailBestaetigungMail } from "./email-design/vorlagen-konto.mjs";
 import { gleich } from "./codes.mjs";
 import { kontingentTag } from "./zustellregeln.mjs";
 import { istTestOderDemoraum, testraumMailFrei, testraumMailTagMax, testraumMailGesamtMax } from "./testraum.mjs";
@@ -242,16 +243,9 @@ const codeAnzeige = (c) => `${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8)}`;
 /** Eingabe des Codes: Groß, ohne Leerzeichen und Striche. */
 const codeNorm = (x) => (typeof x === "string" ? x.toUpperCase().replace(/[\s-]/g, "") : "");
 
-/** Fester, inhaltsarmer Text — keine Eingabe der Anfrage, kein Betriebsname. */
+/** Fester, inhaltsarmer Text — keine Eingabe der Anfrage, kein Betriebsname, kein Link. */
 function mailText(code) {
-  return {
-    betreff: "E-Mail-Adresse bestätigen — CENTRIC",
-    text: ["Diese Adresse wurde in CENTRIC für Benachrichtigungen eingetragen.", "",
-      `Bestätigungscode: ${codeAnzeige(code)}`,
-      "Gültig 30 Minuten. Den Code in CENTRIC (angemeldet) bei der E-Mail-Adresse eingeben.", "",
-      `CENTRIC: ${anwendungsAdresse()}`, "",
-      "Warst du das nicht? Dann diese Mail ignorieren — ohne den Code wird nichts bestätigt."].join("\n"),
-  };
+  return mailBestaetigungMail({ code: codeAnzeige(code), fristMinuten: Math.round(CODE_FRIST_MS / 60000) });
 }
 
 /** Laufende Anforderungen je Person (ein Serverprozess). */
@@ -302,8 +296,8 @@ async function codeSenden(store, { raum, m, p, jetzt }) {
     return { ok: true, code, hash };
   }));
   if (!vorab.ok) return vorab;
-  const { betreff, text } = mailText(vorab.code);
-  const r = /** @type {any} */ (await sendeMail(an, betreff, text, { idempotenz: `mailbest-${h(vorab.code)}` })
+  const { betreff, text, html, inlineBilder } = mailText(vorab.code);
+  const r = /** @type {any} */ (await sendeMail(an, betreff, text, { idempotenz: `mailbest-${h(vorab.code)}`, html, inlineBilder })
     .catch(() => ({ ok: false })));
   if (!r || !r.ok) {
     await unterRaumsperre(`@mailbest:${ck}`, async () => {

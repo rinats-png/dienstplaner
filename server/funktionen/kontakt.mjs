@@ -1,12 +1,14 @@
 import { bremse, gesamtGrenze, eigeneVermerkeZuruecknehmen, kennung, protokoll } from "../lib/schutz.mjs";
 import { sendeMail } from "../lib/post.mjs";
+import { adresseGueltig } from "../lib/post-smtp.mjs";
 import { mailBrauchbar } from "../lib/adressen.mjs";
 import { zuTief } from "../lib/rumpftiefe.mjs";
 import { getStore } from "../lib/ablage.mjs";
 import { eingangSpeichern } from "../lib/kontakt-eingang.mjs";
 import { pruefen, nachrichtBauen, markeAusstellen, markePruefen, markeEinloesen, markeFreigeben,
-  quittungAusstellen, quittungEinloesen,
+  quittungAusstellen, quittungEinloesen, bestaetigungMerken, bestaetigungIdempotenz,
   HINWEIS_ERFOLG, HINWEIS_VERSAND, HINWEIS_AUS, HINWEIS_AUSGELASTET, HINWEIS_GESPEICHERT } from "../lib/kontakt.mjs";
+import { baueWebsiteMail, kontaktEingangVorlageId } from "../lib/email-design/vorlagen-website.mjs";
 
 /* ==========================================================================
    KONTAKT — öffentlicher Weg für das Formular der Website (E-10)
@@ -36,6 +38,8 @@ import { pruefen, nachrichtBauen, markeAusstellen, markePruefen, markeEinloesen,
    ========================================================================== */
 
 export const kontaktFormularAn = () => process.env.CENTRIC_KONTAKTFORMULAR === "true";
+/** Externe Eingangsbestätigung an den Absender: strikt standardmäßig aus (opt-in). */
+export const kontaktBestaetigungAn = () => process.env.CENTRIC_KONTAKT_BESTAETIGUNG_AN === "true";
 
 const VORGABE_HERKUNFT = "https://centric-dienstplanung.de";
 const RUMPF_MAX = 16 * 1024;
@@ -212,10 +216,17 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
       return antwort({ ok: false, fehler: "ausgelastet", hinweis: HINWEIS_AUSGELASTET }, 503, origin, { "retry-after": String(wartet) });
     }
 
-    const { betreff, text } = nachrichtBauen(p.daten);
+    const intern = nachrichtBauen(p.daten);
+    const replyTo = intern.replyTo && adresseGueltig(intern.replyTo) ? intern.replyTo : null;
     let r = null;
     if (postfachDa) {
-      try { r = await senden(postfach, betreff, text); } catch { r = { ok: false, klasse: "temporaer" }; }
+      try {
+        r = await senden(postfach, intern.betreff, intern.text, {
+          html: intern.html,
+          inlineBilder: intern.inlineBilder,
+          ...(replyTo ? { replyTo } : {}),
+        });
+      } catch { r = { ok: false, klasse: "temporaer" }; }
     }
     /* Kein Postfach oder kein Mailweg (Trockenlauf): nichts geht hinaus. Statt die Anfrage zu verlieren, liegt sie in der
        internen Ablage; die Person erfährt ehrlich, dass keine E-Mail-Zustellung eingerichtet ist. Ein Fehler beim
@@ -245,6 +256,24 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
     }
     const quittung = quittungAusstellen(p.daten.anliegen, "zugestellt");
     await protokoll("kontakt", k, "zugestellt", p.daten.anliegen);
+    /* Optionale externe Eingangsbestätigung: nur bei ausdrücklichem Schalter, nur nach echter interner Zustellung,
+       dedupliziert per HMAC (in lib/kontakt.mjs) und strikt ohne Echo frei eingegebener Formularwerte. */
+    if (kontaktBestaetigungAn() && r.trocken !== true) {
+      const vorlageId = kontaktEingangVorlageId(p.daten.anliegen);
+      if (vorlageId && adresseGueltig(p.daten.mail) && bestaetigungMerken(p.daten.mail, p.daten.anliegen)) {
+        const eingang = baueWebsiteMail(vorlageId);
+        try {
+          const br = await senden(p.daten.mail, eingang.betreff, eingang.text, {
+            html: eingang.html,
+            inlineBilder: eingang.inlineBilder,
+            idempotenz: bestaetigungIdempotenz(d.marke),
+          });
+          if (!br || !br.ok) await protokoll("kontakt", k, "fehler", "bestaetigung-versand");
+        } catch {
+          await protokoll("kontakt", k, "fehler", "bestaetigung-versand");
+        }
+      }
+    }
     return antwort({
       ok: true,
       zustellung: "zugestellt",

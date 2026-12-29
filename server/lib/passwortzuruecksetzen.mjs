@@ -57,6 +57,7 @@ import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
 import { pruefeRegel, passwortAblegen } from "./passwoerter.mjs";
 import { tokenAusstellen, tokenEinloesen, tokenAnsehen, laufnummer, FRISTEN } from "./token.mjs";
 import { sendeMail, anwendungsAdresse } from "./post.mjs";
+import { kontowiederherstellungMail } from "./email-design/vorlagen-konto.mjs";
 import {
   accountLesenPerMail, accountLesenPerId, tokenNrErhoehen, passwortSetzen, emailBestaetigen,
 } from "./accounts.mjs";
@@ -81,22 +82,9 @@ export const HINWEIS_LINK = "Dieser Link ist nicht mehr gültig. Fordere bitte e
 /** @param {string} token */
 export const zuruecksetzLink = (token) => `${anwendungsAdresse()}${ZURUECKSETZPFAD}#token=${token}`;
 
-/** Betreff und Text der Mail. Nüchtern; das Token steht nur im Link. */
+/** Betreff, Text, HTML und Inline-Bilder der Mail. Nüchtern; das Token steht nur im Link. */
 export function zuruecksetzMail(token) {
-  const betreff = "CENTRIC: Passwort zurücksetzen";
-  const text = [
-    "Für dein CENTRIC-Konto wurde ein neues Passwort angefordert. Über diesen",
-    "Link legst du es fest:",
-    "",
-    zuruecksetzLink(token),
-    "",
-    `Der Link gilt ${FRIST_MINUTEN} Minuten und nur einmal. Danach melden sich alle`,
-    "Geräte dieses Kontos ab. Ein eingerichteter zweiter Faktor bleibt bestehen.",
-    "",
-    "Wenn du das nicht angefordert hast, ignoriere diese E-Mail — dein Passwort",
-    "bleibt unverändert.",
-  ].join("\n");
-  return { betreff, text };
+  return kontowiederherstellungMail({ variante: "anfrage", link: zuruecksetzLink(token), fristMinuten: FRIST_MINUTEN });
 }
 
 /**
@@ -104,24 +92,7 @@ export function zuruecksetzMail(token) {
  * öffnet nichts, sie sagt nur, was geschehen ist und was zu tun ist, wenn man es nicht selbst war.
  */
 export function geaendertMail() {
-  const betreff = "CENTRIC: Dein Passwort wurde geändert";
-  const text = [
-    "Das Passwort deines CENTRIC-Kontos wurde eben über den Link zum Zurücksetzen",
-    "neu festgelegt. Alle Geräte dieses Kontos wurden dabei abgemeldet.",
-    "",
-    "Warst du das? Dann ist nichts weiter zu tun.",
-    "",
-    "Warst du es nicht?",
-    "1. Lege sofort ein neues Passwort fest: auf der Anmeldeseite von CENTRIC",
-    "   „Mit E-Mail und Passwort anmelden“ und dann „Passwort vergessen?“ wählen.",
-    "2. Sichere dein E-Mail-Postfach (eigenes Passwort ändern) — wer dein Passwort",
-    "   zurücksetzen konnte, hatte Zugriff auf diese Mails.",
-    "3. Richte den zweiten Faktor für dein Konto ein, falls noch nicht geschehen,",
-    "   und informiere deine Organisationsleitung.",
-    "",
-    "Diese E-Mail enthält bewusst keinen Link.",
-  ].join("\n");
-  return { betreff, text };
+  return kontowiederherstellungMail({ variante: "geaendert" });
 }
 
 /* --------------------------------------------------------------------------
@@ -195,8 +166,8 @@ export async function passwortVergessen(store, { email, jetzt = Date.now, versan
     inhalt: { accountId: konto.id, emailNorm: konto.emailNorm, kontoEpoche: Number(konto.epoche) || 1,
       ...(ep.gebunden ? { schluesselEpoche: ep.epoche } : {}) },
   });
-  const { betreff, text } = zuruecksetzMail(token);
-  const post = await versand(konto.email || konto.emailNorm, betreff, text);
+  const { betreff, text, html, inlineBilder } = zuruecksetzMail(token);
+  const post = await versand(konto.email || konto.emailNorm, betreff, text, { html, inlineBilder });
   if (!post || !post.ok) return { fall: "versand", accountId: konto.id };
   return { fall: post.trocken ? "gesendet-trocken" : "gesendet", accountId: konto.id };
 }
@@ -289,8 +260,8 @@ export async function passwortZuruecksetzen(store, { token, passwort, jetzt = Da
     /* Die Epoche ist schon erhöht (jede Sitzung ungültig); zusätzlich wegräumen. */
     const weg = await ueberallAbmelden(stand.id).catch(() => ({ ok: true, beendet: 0, fehler: 1 }));
     /* Restrisiko 3: Benachrichtigung an die Adresse des Kontos (nie an eine Person eines Betriebs), nach der Antwort. */
-    const { betreff, text } = geaendertMail();
-    imHintergrund(Promise.resolve().then(() => versand(stand.email || stand.emailNorm, betreff, text)));
+    const { betreff, text, html, inlineBilder } = geaendertMail();
+    imHintergrund(Promise.resolve().then(() => versand(stand.email || stand.emailNorm, betreff, text, { html, inlineBilder })));
     return { ok: true, sitzungen: { beendet: weg.beendet, fehler: weg.fehler } };
   });
 }

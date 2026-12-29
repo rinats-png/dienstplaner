@@ -19,6 +19,7 @@
 
 import { createHmac, timingSafeEqual, createHash, randomBytes } from "node:crypto";
 import { mailBrauchbar } from "./adressen.mjs";
+import { kontaktInternMail } from "./email-design/vorlagen-website.mjs";
 
 export const ANLIEGEN = Object.freeze({
   kontakt: "Kontaktanfrage",
@@ -45,12 +46,7 @@ export const HINWEIS_AUSGELASTET = "Das Kontaktformular nimmt gerade keine weite
 export const HINWEIS_AUS ="Das Kontaktformular ist derzeit nicht verfügbar. Bitte schreiben Sie an info@centric-dienstplanung.de.";
 
 const STEUER = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/; // eslint-disable-line no-control-regex
-const STEUER_GLOB = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g; // eslint-disable-line no-control-regex
 const STEUER_AUSSER_ZEILE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/; // eslint-disable-line no-control-regex
-const STEUER_AUSSER_ZEILE_GLOB = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g; // eslint-disable-line no-control-regex
-const BETREFF_MAX = 240;
-
-const einzeiligSicher = (w) => String(w ?? "").replace(STEUER_GLOB, " ").replace(/\s+/g, " ").trim();
 
 /** Einzeilige Angabe: Zeichenkette, ohne Steuerzeichen (vor dem Trimmen geprüft), getrimmt, höchstens `max` Zeichen. */
 function zeile(wert, max, { pflicht = false, min = 0 } = {}) {
@@ -126,37 +122,46 @@ export function pruefen(roh) {
   return Object.keys(felder).length ? { ok: false, felder } : { ok: true, daten };
 }
 
-/** Betreff und Text der Mail an das Postfach. Zusätzlich zu pruefen() gegen Steuerzeichen/Header-Injection gehärtet. */
+/** Betreff, Text, HTML, Inline-Bilder und Reply-To (niemals From:) für das Postfach. */
 export function nachrichtBauen(d) {
-  const art = d && typeof d.anliegen === "string" && Object.hasOwn(ANLIEGEN, d.anliegen) ? d.anliegen : "kontakt";
-  const vorf = art === "vorfuehrung";
-  const name = einzeiligSicher(d && d.name);
-  const betrieb = einzeiligSicher(d && d.betrieb);
-  const mail = einzeiligSicher(d && d.mail);
-  const tel = einzeiligSicher(d && d.tel);
-  const branche = einzeiligSicher(d && d.branche);
-  const termin = einzeiligSicher(d && d.termin);
-  const nachricht = String((d && d.nachricht) ?? "").replace(/\r\n?/g, "\n").replace(STEUER_AUSSER_ZEILE_GLOB, "").trim();
-  const betreff = einzeiligSicher(vorf ? `Website: Produktvorführung für ${betrieb || name}` : `Website: ${ANLIEGEN[art]} von ${name}`).slice(0, BETREFF_MAX);
-  const zeilen = [
-    `Anliegen: ${ANLIEGEN[art]}`,
-    `Name: ${name}`,
-    `Betrieb: ${betrieb || "—"}`,
-    `Antwort an: ${mail}`,
-    `Telefon: ${tel || "—"}`,
-    ...(branche ? [`Branche: ${branche}`] : []),
-    ...(d && d.standorte ? [`Standorte: ${d.standorte}`] : []),
-    ...(vorf ? [`Terminwunsch: ${termin || "—"}`] : []),
-    "",
-    nachricht || "—",
-    "",
-    "—",
-    "Gesendet über das Kontaktformular der Website. Die Person hat die Datenschutzhinweise bestätigt.",
-    "CENTRIC speichert diese Anfrage nicht; sie liegt nur in diesem Postfach. Bitte nach Abschluss des Vorgangs löschen,",
-    "soweit keine Aufbewahrungspflicht besteht.",
-  ];
-  return { betreff, text: zeilen.join("\n") };
+  return kontaktInternMail(d);
 }
+
+/* --------------------------------------------------------------------------
+   DEDUPLIZIERUNG & IDEMPOTENZ FÜR EXTERNE EINGANGSBESTÄTIGUNG (nur bei Schalter an)
+   -------------------------------------------------------------------------- */
+
+export const BESTAETIGUNG_DEDUP_MS = 15 * 60 * 1000;
+export const BESTAETIGUNG_DEDUP_MAX = 1000;
+const bestaetigungGesendet = new Map();
+
+/**
+ * Vermerkt (HMAC über CENTRIC_PFEFFER, 0 Klartext-Mail im Speicher), ob für diese Adresse+Anliegen
+ * bereits eine Eingangsbestätigung im Sperrfenster ausgelöst wurde. Ohne Pfeffer: false (fail-closed).
+ */
+export function bestaetigungMerken(mail, anliegen, jetztMs = Date.now()) {
+  const schluessel = markenSchluessel("kontakt-bestaetigung");
+  if (!schluessel || typeof mail !== "string" || typeof anliegen !== "string") return false;
+  const norm = mail.trim().toLowerCase();
+  if (!norm || !mailBrauchbar(norm) || !Object.hasOwn(ANLIEGEN, anliegen)) return false;
+  for (const [k, bis] of bestaetigungGesendet) if (bis <= jetztMs) bestaetigungGesendet.delete(k);
+  const id = createHmac("sha256", schluessel).update(`${anliegen}|${norm}`).digest("hex");
+  if (bestaetigungGesendet.has(id)) return false;
+  while (bestaetigungGesendet.size >= BESTAETIGUNG_DEDUP_MAX) {
+    const aeltester = bestaetigungGesendet.keys().next().value;
+    if (aeltester === undefined) break;
+    bestaetigungGesendet.delete(aeltester);
+  }
+  bestaetigungGesendet.set(id, Math.floor(jetztMs) + BESTAETIGUNG_DEDUP_MS);
+  return true;
+}
+
+/** Deterministischer Idempotenz-Schlüssel aus der eingelösten Zeitmarke (0 PII). */
+export const bestaetigungIdempotenz = (marke) =>
+  `kontakt-ack-${createHash("sha256").update(String(marke ?? "")).digest("hex").slice(0, 24)}`;
+
+/** Setzt Dedup-Vermerke zurück (nur für Test-Isolation). */
+export const bestaetigungDedupLeeren = () => { bestaetigungGesendet.clear(); };
 
 /* --------------------------------------------------------------------------
    ZEITMARKE
