@@ -60,7 +60,10 @@ describe("Kontobeginn bei der Anlage durch den Betreiber", () => {
     const m = mandantAnlegen({ name: "Haus", branche: "pflege", anschrift: "", kontakt: "", zusatzRollen: [] });
     m.einstellungen = { ...m.einstellungen, kontobeginn: "2020-01-01" };
     const neu = await anlegen({ neu: true, inhalt: { version: 5, mandanten: [m], session: null, stand: 1 } });
-    expect((await einstellungen(neu)).kontobeginn).toBe("2026-12-13");
+    const saved = await einstellungen(neu);
+    expect(saved.kontobeginn).toBe("2026-12-13");
+    expect(saved.ausgleichGrenze).toBe(40);
+    expect(Object.hasOwn(saved, "ausgleichsgrenze")).toBe(false);
   });
 });
 
