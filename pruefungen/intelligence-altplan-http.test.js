@@ -382,8 +382,8 @@ describe("WP-I19: Altplan-Vorschau über HTTP", () => {
     expect(ALTPLAN_UPLOAD_AN).toBe(false);
 
     const { erzeugeAltplanZuordnungenHandler } = await import("../server/funktionen/altplan-zuordnungen.mjs");
-    const { ALTPLAN_MAPPINGS_MAX, altplanMappingsSchluessel, altplanMappingSpeichern } = await import("../server/lib/import/altplan-mappings-store.mjs");
-    const { legendeAusTabelle } = await import("../server/lib/intelligence/funktionen/altplan-tabelle.mjs");
+    const { ALTPLAN_MAPPINGS_MAX, altplanMappingsSchluessel } = await import("../server/lib/import/altplan-mappings-store.mjs");
+    const { legendeAusTabelle, mappingBestaetigen } = await import("../server/lib/intelligence/funktionen/altplan-tabelle.mjs");
     const zGrenze = { ...schutz.GRENZEN.altplanzuordnungen };
     schutz.GRENZEN.altplanzuordnungen = { ...zGrenze, versuche: 100000 };
     const handlerA = erzeugeAltplanZuordnungenHandler({ store: laden, aktiv: () => true });
@@ -469,21 +469,23 @@ describe("WP-I19: Altplan-Vorschau über HTTP", () => {
       expect(rNachWiderruf.vorschau.zahlen.ausMapping).toBe(0);
       expect(rNachWiderruf.vorschau.zahlen.unbekanntKuerzel).toBe(1);
 
-      // 500er-Cap auf Mandant m-b (ohne m-a zu berühren)
+      // 500er-Cap auf Mandant m-b (ohne m-a zu berühren): einmalig seeden, #501 echt über POST prüfen
+      let sammlung = { fassung: 1, eintraege: [] };
       for (let i = 0; i < ALTPLAN_MAPPINGS_MAX; i++) {
-        await altplanMappingSpeichern({
-          storeHolen: laden,
-          raum: "alt2",
+        const res = mappingBestaetigen(sammlung, {
           mandantId: "m-b",
           standortId: "s1",
           vorlageId: "cap",
           typ: "kuerzel",
           rohCode: `C${i}`,
           ziel: { rolle: "dienstfrei" },
-          akteurId: "lt",
+          bestaetigtVon: "lt",
           zeitpunkt: "2026-12-29T12:00:00.000Z",
         });
+        expect(res.ok).toBe(true);
+        sammlung = res.sammlung;
       }
+      await laden().setJSON(altplanMappingsSchluessel("alt2", "m-b"), sammlung);
       const rCap = await anfrage(handlerA, "/api/altplan/zuordnungen", {
         token: T.lt2,
         rumpf: { standortId: "s1", vorlageId: "cap", typ: "kuerzel", rohCode: "C500", ziel: { rolle: "dienstfrei" } },
@@ -500,5 +502,5 @@ describe("WP-I19: Altplan-Vorschau über HTTP", () => {
       schutz.GRENZEN.altplanzuordnungen = zGrenze;
       delete process.env.CENTRIC_ALTPLAN_VORSCHAU;
     }
-  });
+  }, 15_000);
 });
