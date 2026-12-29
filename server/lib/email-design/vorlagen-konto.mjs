@@ -98,7 +98,7 @@ function neutraleOderBekannteAnrede(daten = {}) {
   });
 }
 
-function baueFallbackText({ anrede, ueberschrift, absaetze = [], infoFelder = [], aktion, hinweis, gruss }) {
+function baueFallbackText({ anrede = "", ueberschrift = "", absaetze = [], infoFelder = [], aktion = null, hinweis = "", gruss = "" }) {
   const teile = [];
   if (ueberschrift) teile.push(ueberschrift, "");
   if (anrede) teile.push(anrede, "");
@@ -124,7 +124,7 @@ function renderSicher(vorlageId, betreff, parameter) {
     : null;
   const text = ergebnis && typeof ergebnis === "object" && typeof ergebnis.text === "string" && ergebnis.text.trim()
     ? ergebnis.text
-    : (typeof ergebnis === "string" && ergebnis.trim() ? ergebnis : fallbackText);
+    : fallbackText;
   const inlineBilder = ergebnis && typeof ergebnis === "object" && Array.isArray(ergebnis.inlineBilder)
     ? ergebnis.inlineBilder
     : [];
@@ -432,7 +432,7 @@ export function sicherheitVerlustMail(daten = {}, opt = {}) {
         `Für Ihren Zugangscode wurde eben der Verlust des zweiten Faktors gemeldet${fallBezug}. Alle Sitzungen dieses Zugangs wurden beendet.`,
         "Zwei Leitungen Ihres Betriebs müssen den Fall nach einer Identitätsprüfung freigeben, bevor ein neuer Faktor eingerichtet werden kann.",
         "Waren Sie das? Dann ist nichts weiter zu tun — melden Sie sich zur Identitätsprüfung bei Ihrer Leitung.",
-        `Waren Sie es nicht? 1. Melden Sie sich mit Ihrem Zugangscode und dem Code aus Ihrer App an — das zieht den Fall sofort zurück. 2. Informieren Sie Ihre Organisationsleitung, damit sie den Fall${fall ? ` ${fall}` : ""} ablehnt und Ihren Zugangscode ersetzt.`,
+        `Waren Sie es nicht? 1. Melden Sie sich mit Ihrem Zugangscode und dem Code aus der App an — das zieht den Fall sofort zurück. 2. Informieren Sie Ihre Organisationsleitung, damit sie den Fall${fall ? ` ${fall}` : ""} ablehnt und Ihren Zugangscode ersetzt.`,
       ],
     },
   };

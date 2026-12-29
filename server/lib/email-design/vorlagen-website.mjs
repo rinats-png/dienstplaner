@@ -97,7 +97,7 @@ function standardGruss(konfig) {
   return `Mit freundlichen Grüßen\nIhr ${markenName(konfig)}-Team`;
 }
 
-function baueFallbackText({ anrede, ueberschrift, absaetze = [], infoFelder = [], aktion, hinweis, interneLoeschNotiz, gruss }) {
+function baueFallbackText({ anrede = "", ueberschrift = "", absaetze = [], infoFelder = [], aktion = null, hinweis = "", interneLoeschNotiz = "", gruss = "" }) {
   const teile = [];
   if (ueberschrift) teile.push(ueberschrift, "");
   if (anrede) teile.push(anrede, "");
@@ -122,7 +122,7 @@ function renderSicher(parameter, fallbackText) {
     : null;
   const text = ergebnis && typeof ergebnis === "object" && typeof ergebnis.text === "string" && ergebnis.text.trim()
     ? ergebnis.text
-    : (typeof ergebnis === "string" && ergebnis.trim() ? ergebnis : fallbackText);
+    : fallbackText;
   const inlineBilder = ergebnis && typeof ergebnis === "object" && Array.isArray(ergebnis.inlineBilder)
     ? ergebnis.inlineBilder
     : [];
