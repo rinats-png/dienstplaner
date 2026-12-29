@@ -61,6 +61,22 @@ export function aktionenPlanung(k) {
           melde(fehler);
           return Promise.resolve({ ok: false, fehler });
         }
+        const datumRoh = daten && daten.datum;
+        const datumOk = typeof datumRoh === "string" && /^\d{4}-\d{2}-\d{2}$/.test(datumRoh)
+          && !Number.isNaN(Date.parse(`${datumRoh}T00:00:00Z`))
+          && new Date(`${datumRoh}T00:00:00Z`).toISOString().slice(0, 10) === datumRoh;
+        if (datumRoh !== undefined && datumRoh !== "" && !datumOk) {
+          const fehler = "Bitte ein gültiges Datum eingeben.";
+          melde(fehler);
+          return Promise.resolve({ ok: false, fehler });
+        }
+        const zeitOk = (z) => typeof z === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(z);
+        if ((daten && daten.start !== undefined && daten.start !== "" && !zeitOk(daten.start))
+          || (daten && daten.ende !== undefined && daten.ende !== "" && !zeitOk(daten.ende))) {
+          const fehler = "Bitte gültige Uhrzeiten (HH:MM) eingeben.";
+          melde(fehler);
+          return Promise.resolve({ ok: false, fehler });
+        }
         const id = uid("se");
         const mid = sitz && sitz.mandant ? sitz.mandant.id : null;
         mUpd((m) => ({ ...m,

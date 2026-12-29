@@ -233,26 +233,34 @@ export function aktionenStammdaten(k) {
       melden: melde,
       /* --- Schichtübergabe --- */
       uebergabeSpeichern: (datum, dienstId, f, einheitWahl = null) => mUpd((m) => {
+        if (!String((f && f.lage) || "").trim()) return m;
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
-        const einheitId = waehltEinheit(sitz) ? einheitWahl : eigeneEinheitVon(sitz);
+        const einheitId = waehltEinheit(sitz) ? einheitWahl : (sitz && sitz.person ? eigeneEinheitVon(sitz) : null);
         if (uebergabeAm(m, datum, dienstId, einheitId)) { melde("Für diese Schicht und Einheit gibt es schon eine Übergabe."); return m; }
         const b = besetzung(m, datum)[dienstId];
+        if (!b || !Array.isArray(b.personen)) return m;
         const beteiligt = einheitId ? b.personen.filter((p) => einheitAm(p, datum) === einheitId) : b.personen;
         const folge = folgeDienst(m, dienstId);   // E-11: die tatsächlich folgende Schicht (der Server setzt sie ebenso)
+        const von = sitz.person ? `${sitz.person.vorname || ""} ${sitz.person.nachname || ""}`.trim() : "";
         melde("Übergabe abgeschlossen. Sie ist ab jetzt unveränderlich.");
         return { ...m, uebergaben: [{ id: uid("u"), datum, dienstId, einheitId,
-          lage: f.lage, offen: f.offen, vorkommnis: f.vorkommnis, material: f.material,
-          von: `${sitz.person.vorname} ${sitz.person.nachname}`,
+          lage: f.lage, offen: f.offen || "", vorkommnis: f.vorkommnis || "", material: f.material || "",
+          von,
           an: folge ? folge.name : null, zeit: jetzt, personen: beteiligt.map((p) => p.id),
           ergaenzungen: [] }, ...uebergabenVon(m)] };
       }, "Übergabe erfasst"),
-      uebergabeErgaenzen: (datum, dienstId, text, einheitWahl = null) => mUpd((m) => ({ ...m,
-        uebergaben: uebergabenVon(m).map((u) => u === uebergabeAm(m, datum, dienstId,
-          waehltEinheit(sitz) ? einheitWahl : eigeneEinheitVon(sitz))
-          ? { ...u, ergaenzungen: [...(u.ergaenzungen || []),
-              { zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }),
-                von: `${sitz.person.vorname} ${sitz.person.nachname}`, text }] }
-          : u) }), "Ergänzung angehängt"),
+      uebergabeErgaenzen: (datum, dienstId, text, einheitWahl = null) => mUpd((m) => {
+        if (!String(text || "").trim()) return m;
+        const ziel = uebergabeAm(m, datum, dienstId, waehltEinheit(sitz) ? einheitWahl : (sitz && sitz.person ? eigeneEinheitVon(sitz) : null));
+        if (!ziel) return m;
+        const von = sitz.person ? `${sitz.person.vorname || ""} ${sitz.person.nachname || ""}`.trim() : "";
+        return { ...m,
+          uebergaben: uebergabenVon(m).map((u) => u === ziel
+            ? { ...u, ergaenzungen: [...(u.ergaenzungen || []),
+                { zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }),
+                  von, text }] }
+            : u) };
+      }, "Ergänzung angehängt"),
 
       /* --- Gespeicherte Ansichten --- */
       speichereAnsicht: (bereich, name, zustand) => mUpd((m) => ({ ...m,

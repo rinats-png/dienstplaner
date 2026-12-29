@@ -247,16 +247,21 @@ export function nachReihenfolge(m, kandidaten, datum, dienstId) {
    Auftraggeber gesondert berechnet wird.
    ========================================================================== */
 
+const ZEIT_HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
 export function sondereinsatzStunden(m, id) {
-  const s = (m.sondereinsaetze || []).find((x) => x.id === id);
+  const s = (Array.isArray(m && m.sondereinsaetze) ? m.sondereinsaetze : []).find((x) => x && x.id === id);
   if (!s) return null;
-  const je = s.ende && s.start
+  const startOk = typeof s.start === "string" && ZEIT_HHMM.test(s.start);
+  const endeOk = typeof s.ende === "string" && ZEIT_HHMM.test(s.ende);
+  const pause = Number.isFinite(s.pause) && s.pause >= 0 ? s.pause : 0;
+  const je = startOk && endeOk
     ? (() => { const a = Number(s.start.slice(0, 2)) * 60 + Number(s.start.slice(3));
         let b = Number(s.ende.slice(0, 2)) * 60 + Number(s.ende.slice(3));
         if (b <= a) b += 1440;
-        return (b - a - (s.pause || 0)) / 60; })()
+        return Math.max(0, b - a - pause) / 60; })()
     : 0;
-  const personen = (s.zugeteilt || []).length;
+  const personen = Array.isArray(s.zugeteilt) ? s.zugeteilt.length : 0;
   return { jePerson: Math.round(je * 10) / 10, personen,
     gesamt: Math.round(je * personen * 10) / 10 };
 }

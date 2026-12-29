@@ -23,7 +23,7 @@ import { folgeDienst } from "../komponenten/uebersichten-daten.js";
 export function Schichtuebergabe({ sitz, akt }) {
   const m = sitz.mandant;
   const [datum, setDatum] = useState(heute());
-  const [dienstId, setDienstId] = useState(m.dienstarten.find((d) => !d.posten) ?.id || "");
+  const [dienstId, setDienstId] = useState((m.dienstarten || []).find((d) => !d.posten && d.form !== "ruf")?.id || "");
   const [f, setF] = useState({ lage: "", offen: "", vorkommnis: "", material: "" });
   const [einheitId, setEinheitId] = useState(() => (waehltEinheit(sitz) ? null : eigeneEinheitVon(sitz)));
   /* W3-Abgleich (Referenz 04): fehlende Übergaben der letzten sieben Tage (vorher drei). */
