@@ -45,15 +45,16 @@ export const AGGREGATOR_IF = `\${{ always() && ${PR750_DRAFT_GUARD} }}`;
 export const PULL_REQUEST_TYPES = ["opened", "synchronize", "reopened", "ready_for_review"];
 const ERWARTETE_ZEITLIMITS = {
   "gruppe-a-fastfail": 10,
-  "vitest-1": 15, "vitest-2": 15, "vitest-3": 15, "vitest-4": 15,
-  "vitest-5": 15, "vitest-6": 15, "vitest-7": 15,
+  /* Wave 8: 15 → 25 Min. Puffer (gemessen: vitest-1 824s, vitest-3 821s, vitest-7/8 788s, wcag install-deps-Stall 837s). */
+  "vitest-1": 25, "vitest-2": 25, "vitest-3": 25, "vitest-4": 25,
+  "vitest-5": 25, "vitest-6": 25, "vitest-7": 25,
   /* PR #809: 15 → 25 Min. Puffer für pruefung:pr809-abschnittsplanung (~5 Min. lokal, 1.000-MA-Stresstest). */
   "vitest-8": 25,
   "vitest-perf": 10,
   "pruefen-c-container": 20,
   "browser-shards": 20,
-  "wcag-matrix-lauf": 15,
-  "einzelconfigs-e2e": 15,
+  "wcag-matrix-lauf": 25,
+  "einzelconfigs-e2e": 25,
   "pruefen-a": 5, "pruefen-b": 5, "pruefen-c": 5, "browser-abnahme": 5, "wcag-matrix": 5,
 };
 const CONTAINER = "$RUNNER_TEMP/container-neu.sh";
