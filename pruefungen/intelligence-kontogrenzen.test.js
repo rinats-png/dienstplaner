@@ -67,7 +67,16 @@ describe("1. Grenzen des Betriebs", () => {
   });
   it("hinterlegt: ausgleichGrenze ist die Warnschwelle, kontoGrenzeHart die harte Grenze", () => {
     expect(kontoGrenzen({ einstellungen: { ausgleichGrenze: 25, kontoGrenzeHart: 60 } })).toEqual({ warn: 25, warnHinterlegt: true, hart: 60 });
+    expect(kontoGrenzen({ einstellungen: { ausgleichGrenze: "25" } })).toEqual({ warn: 25, warnHinterlegt: true, hart: null });
     expect(kontoGrenzen(betrieb())).toEqual({ warn: 40, warnHinterlegt: true, hart: null });   // ein neuer Betrieb trägt 40 h als Warnschwelle
+  });
+  it("ungültige Warnschwelle (boolean, Array, leer, <= 0, NaN) wird nicht zu 1/25 umgewandelt", () => {
+    for (const falsch of [true, false, [25], {}, "", "   ", 0, -10, NaN, Infinity, null, undefined]) {
+      expect(kontoGrenzen({ einstellungen: { ausgleichGrenze: falsch } }), String(falsch))
+        .toEqual({ warn: 40, warnHinterlegt: false, hart: null });
+      expect(grenzeVon({ einstellungen: { ausgleichGrenze: falsch } }), String(falsch)).toBe(40);
+    }
+    expect(grenzeVon({ einstellungen: { ausgleichGrenze: 25 } })).toBe(25);
   });
   it("ungültige harte Grenze wirkt nie; Wertform", () => {
     for (const falsch of [0, -5, "60", NaN, Infinity, 2001, {}, [], true]) {
