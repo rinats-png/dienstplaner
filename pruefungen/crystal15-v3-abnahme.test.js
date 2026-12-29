@@ -151,6 +151,7 @@ describe("CRYSTAL-R7 V3-Prüfstand (ohne Chromium)", () => {
     expect(() => pruefeSicherheit(["passwort", "GeheimWert123"].join("="), "t")).toThrow(/Geheimnismuster/);
     for (const s of [
       ["sk-proj", "-", "FakeKey0123456789abcdef"].join(""),
+      ["FOO_sk-proj", "-", "FakeKey0123456789abcdef"].join(""),
       ["sk-ant", "-", "FakeKey0123456789abcdef"].join(""),
       ["AIza", "SyFakeTestKey0123456789abcdef"].join(""),
       ["ghp", "_", "FakeToken0123456789abcdef"].join(""),
@@ -162,7 +163,7 @@ describe("CRYSTAL-R7 V3-Prüfstand (ohne Chromium)", () => {
     ]) {
       expect(() => pruefeSicherheit(`text ${s} ende`, "t"), "pruefeSicherheit").toThrow(/Geheimnismuster/);
     }
-    expect(pruefeSicherheit("sauberer Bericht ticket-2026-1234", "t")).toBe(true);
+    expect(pruefeSicherheit("sauberer Bericht ticket-2026-1234 risk-assessment-matrix task-beschreibung-neu", "t")).toBe(true);
 
     const tmp = mkdtempSync(path.join(tmpdir(), "cr15-v3-test-"));
     try {
