@@ -13,6 +13,7 @@ import path from "node:path";
 import {
   Aufruffehler,
   DEMO_KLINIK_ID,
+  DEMO_KLINIK_NACHTRAG_GRUND,
   DEMO_KLINIK_SCHLUESSEL,
   DEMO_SCHAU_BETRIEBE,
   ERLAUBTE_RAEUME,
@@ -148,7 +149,7 @@ function createFakeServer({ demos, stateByRoom, tokenDemo = true, schreiben = "v
         const override = putHook(raum, body, stateByRoom[raum]);
         if (override) return override;
       }
-      puts.push({ raum, etag: body.etag });
+      puts.push({ raum, etag: body.etag, hatNachtrag: Object.prototype.hasOwnProperty.call(body, "nachtrag"), nachtrag: body.nachtrag });
       stateByRoom[raum].bestand = JSON.parse(JSON.stringify(body.bestand));
       stateByRoom[raum].etag += 1;
       return jsonResp(200, { ok: true, etag: stateByRoom[raum].etag });
@@ -251,9 +252,16 @@ describe("werkzeug/demo-altbestand-korrigieren.mjs: Plan & Schutzbedingungen", (
       id: "m-x3",
       name: "Steinbach Fertigung GmbH",
       branche: "produktion",
-      kontakt: "chef@echtkunde.de",
+      kontakt: "chef@echtkunde.invalid",
     };
     expect(bestandAltbestandPlan("demo-schau", [fremdKontakt]).ok).toBe(false);
+  });
+
+  it("lehnt nicht-string kontakt (123, {}) bei passendem name+branche fail-closed ab", () => {
+    const zahl = { id: "m-x4", name: "Steinbach Fertigung GmbH", branche: "produktion", kontakt: 123 };
+    const objekt = { id: "m-x5", name: "Steinbach Fertigung GmbH", branche: "produktion", kontakt: {} };
+    expect(bestandAltbestandPlan("demo-schau", [zahl]).ok).toBe(false);
+    expect(bestandAltbestandPlan("demo-schau", [objekt]).ok).toBe(false);
   });
 
   it("überspringt Einträge bei nicht erfüllter Vorbedingung (kein Überschreiben manueller Änderungen)", () => {
@@ -355,6 +363,11 @@ describe("werkzeug/demo-altbestand-korrigieren.mjs: End-to-End-Lauf (gemocktes H
     const r1 = await laufen(opts, { fetch: fakeFetch, aus: () => {}, jetzt: () => new Date("2026-12-29T17:01:00Z") });
     expect(r1).toMatchObject({ ausgang: 0, noetig: 2, geaendert: 2, backups: 2, puts: 2, fehler: 0 });
     expect(puts).toHaveLength(2);
+    const putSchau = puts.find((x) => x.raum === "demo-schau");
+    const putKlinik = puts.find((x) => x.raum === "demo-klinik");
+    expect(putSchau.hatNachtrag).toBe(false);
+    expect(putKlinik.hatNachtrag).toBe(true);
+    expect(putKlinik.nachtrag).toEqual({ [DEMO_KLINIK_SCHLUESSEL]: DEMO_KLINIK_NACHTRAG_GRUND });
 
     // Sicherungsrechte 0700 / 0600 prüfen
     expect(statSync(backupDir).mode & 0o777).toBe(0o700);
@@ -475,5 +488,26 @@ describe("werkzeug/demo-altbestand-korrigieren.mjs: End-to-End-Lauf (gemocktes H
     expect(s429.log).toEqual(["GET /api/demos", "POST /api/demo", "GET /api/bestand", "PUT /api/bestand"]);
     expect(s429.log).not.toContain("POST /api/abmelden");
     expect(state429["demo-klinik"].bestand.mandanten[0].abweichungen[DEMO_KLINIK_SCHLUESSEL]).toBe("N");
+  });
+
+  it("bricht bei HTTP 409 ABWEICHUNG_VERGANGEN ohne Neuversuch und ohne doppeltes Backup ab", async () => {
+    const backupDir = path.join(makeTmp("demo-alt-nachtrag409-"), "sicherung");
+    const stateByRoom = { "demo-klinik": { etag: 7, bestand: demoKlinikBestand() } };
+    let putCount = 0;
+    const s = createFakeServer({
+      demos: [{ id: "d-kl-ol", bestand: "demo-klinik", rolle: "leitung", name: "Demo Klinik OL" }],
+      stateByRoom,
+      putHook: () => {
+        putCount += 1;
+        return jsonResp(409, { code: "ABWEICHUNG_VERGANGEN", fehler: "braucht einen Plan-Nachtrag mit Grund" });
+      },
+    });
+    const r = await laufen(
+      { basis: "http://127.0.0.1:3000", raum: "demo-klinik", ausfuehren: true, sicherung: backupDir, codes: null },
+      { fetch: s.fakeFetch, aus: () => {}, jetzt: () => new Date("2026-12-29T19:55:00Z") },
+    );
+    expect(r).toMatchObject({ ausgang: 1, geaendert: 0, puts: 1, backups: 1, fehler: 1 });
+    expect(putCount).toBe(1);
+    expect(readdirSync(backupDir)).toHaveLength(1);
   });
 });
