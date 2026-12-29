@@ -116,8 +116,9 @@ function baueFallbackText({ anrede, ueberschrift, absaetze = [], infoFelder = []
 }
 
 function renderSicher(vorlageId, betreff, parameter) {
-  const fallbackText = baueFallbackText(parameter);
-  const ergebnis = sicherRendern(() => baueEmailLayout(parameter), fallbackText);
+  const layoutParameter = { ...parameter, textFooterOhneUrls: true };
+  const fallbackText = baueFallbackText(layoutParameter);
+  const ergebnis = sicherRendern(() => baueEmailLayout(layoutParameter), fallbackText);
   const html = ergebnis && typeof ergebnis === "object" && typeof ergebnis.html === "string"
     ? ergebnis.html
     : null;
@@ -196,13 +197,12 @@ export function willkommenMail(daten = {}, opt = {}) {
   });
 }
 
-/** 3. Mailbestätigung: Bestätigungscode für Benachrichtigungsadresse (ohne Name, ohne Betrieb!). */
+/** 3. Mailbestätigung: Bestätigungscode für Benachrichtigungsadresse (ohne Name, ohne Betrieb, ohne Link). */
 export function mailBestaetigungMail(daten = {}, opt = {}) {
   const konfig = konfigAus(opt);
   const marke = markenName(konfig);
   const code = einzeiligSicher(daten.code, GRENZE_CODE);
   const fristMinuten = positiveGanzzahl(daten.fristMinuten, 30);
-  const aktion = sichereAktion(`${marke} öffnen`, daten.appUrl || (konfig && konfig.appUrl));
   const infoFelder = [
     { label: "Bestätigungscode", wert: code || "—" },
     ...(fristMinuten ? [{ label: "Gültigkeit", wert: `${fristMinuten} Minuten` }] : []),
@@ -216,10 +216,9 @@ export function mailBestaetigungMail(daten = {}, opt = {}) {
     ueberschrift: "E-Mail-Adresse bestätigen",
     absaetze: [
       `Diese E-Mail-Adresse wurde in ${marke} für Benachrichtigungen eingetragen.`,
-      "Bitte geben Sie den folgenden Code angemeldet in der Anwendung bei Ihrer E-Mail-Adresse ein.",
+      `Bitte öffnen Sie ${marke} und geben Sie den folgenden Code angemeldet bei Ihrer E-Mail-Adresse ein.`,
     ],
     infoFelder,
-    ...(aktion ? { aktion } : {}),
     hinweis: "Haben Sie diese Bestätigung nicht angefordert? Dann ignorieren Sie diese E-Mail — ohne den Code wird nichts bestätigt.",
     gruss: standardGruss(konfig),
     konfig,

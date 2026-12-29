@@ -345,6 +345,7 @@ describe("Konto-Vorlagen: Vollständigkeit, Sicherheit & Äquivalenz", () => {
 
       expect(mail.vorlageId).toBe(id);
       expect(aufruf.anrede).toBe("Guten Tag,");
+      expect(aufruf.textFooterOhneUrls).toBe(true);
       expect(mail.betreff).not.toMatch(HEADER_INJECTION_RE);
       expect(mail.betreff).not.toContain(geheimToken);
       expect(mail.betreff).not.toContain(geheimCode);
@@ -362,13 +363,17 @@ describe("Konto-Vorlagen: Vollständigkeit, Sicherheit & Äquivalenz", () => {
     }
   });
 
-  it("mail_bestaetigung spiegelt weder Name noch Betrieb; Code steht nur im Inhalt, nie in Betreff/Preheader", () => {
+  it("mail_bestaetigung spiegelt weder Name noch Betrieb noch Link; Code steht nur im Inhalt, nie in Betreff/Preheader", () => {
     const mail = K.mailBestaetigungMail({
       name: "Geheim Name",
       betrieb: "Geheim Betrieb",
       code: "ZXCV-BNML-1234",
+      appUrl: "https://app.centric-dienstplanung.de",
     });
     expect(erfassteLayoutAufrufe[0].anrede).toBe("Guten Tag,");
+    expect(erfassteLayoutAufrufe[0].aktion).toBeUndefined();
+    expect(erfassteLayoutAufrufe[0].textFooterOhneUrls).toBe(true);
+    expect(mail.text).not.toMatch(/https?:\/\//);
     expect(mail.text).not.toContain("Geheim Name");
     expect(mail.text).not.toContain("Geheim Betrieb");
     expect(mail.betreff).not.toContain("ZXCV-BNML-1234");
