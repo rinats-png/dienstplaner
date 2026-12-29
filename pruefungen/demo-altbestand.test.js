@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   Aufruffehler,
+  DEMO_KLINIK_BESTAETIGUNG_ID,
   DEMO_KLINIK_ID,
   DEMO_KLINIK_NACHTRAG_GRUND,
   DEMO_KLINIK_SCHLUESSEL,
@@ -283,6 +284,7 @@ describe("werkzeug/demo-altbestand-korrigieren.mjs: Plan & Schutzbedingungen", (
     const sbPlan = mandantAltbestandPlan("demo-schau", sbAlt);
     expect(sbPlan).toHaveLength(1);
     const sbNeu = planAnwenden(sbAlt, sbPlan);
+    expect(sbNeu.bestaetigungen).toBeUndefined();
     expect(sbNeu.qualifikationen[1]).toMatchObject({
       id: "q2",
       name: "Staplerschein",
@@ -386,6 +388,23 @@ describe("werkzeug/demo-altbestand-korrigieren.mjs: End-to-End-Lauf (gemocktes H
     expect(stateByRoom["demo-klinik"].bestand.mandanten[0].abweichungen[DEMO_KLINIK_SCHLUESSEL]).toBe("S");
     expect(stateByRoom["demo-klinik"].bestand.mandanten[0].bereitschaft[DEMO_KLINIK_SCHLUESSEL].beginn).toBe("22:00");
     expect(stateByRoom["demo-klinik"].bestand.mandanten[0].zyklus.wochen).toBe(4);
+    const best = stateByRoom["demo-klinik"].bestand.mandanten[0].bestaetigungen;
+    expect(best).toHaveLength(1);
+    expect(best[0]).toMatchObject({
+      id: DEMO_KLINIK_BESTAETIGUNG_ID,
+      personId: "pk-pf-03",
+      datum: "2026-12-26",
+      dienstId: "N",
+      stufe: "achtung",
+      grund: DEMO_KLINIK_NACHTRAG_GRUND,
+    });
+    expect(stateByRoom["demo-schau"].bestand.mandanten[1].bestaetigungen).toBeUndefined();
+    // Idempotenz von planAnwenden bei erneutem Aufruf (keine Dublette)
+    const klDoppelt = planAnwenden(
+      stateByRoom["demo-klinik"].bestand.mandanten[0],
+      [{ typ: "demo-klinik-pk-pf-03", id: DEMO_KLINIK_SCHLUESSEL, feld: "x", alt: {}, neu: { abweichung: "S", beginn: "22:00" } }],
+    );
+    expect(klDoppelt.bestaetigungen).toHaveLength(1);
 
     // 2. Lauf: strikt idempotent (0 Änderungen, 0 PUTs, 0 weitere Backups)
     const r2 = await laufen(opts, { fetch: fakeFetch, aus: () => {}, jetzt: () => new Date("2026-12-29T17:02:00Z") });
@@ -505,6 +524,27 @@ describe("werkzeug/demo-altbestand-korrigieren.mjs: End-to-End-Lauf (gemocktes H
     const r = await laufen(
       { basis: "http://127.0.0.1:3000", raum: "demo-klinik", ausfuehren: true, sicherung: backupDir, codes: null },
       { fetch: s.fakeFetch, aus: () => {}, jetzt: () => new Date("2026-12-29T19:55:00Z") },
+    );
+    expect(r).toMatchObject({ ausgang: 1, geaendert: 0, puts: 1, backups: 1, fehler: 1 });
+    expect(putCount).toBe(1);
+    expect(readdirSync(backupDir)).toHaveLength(1);
+  });
+
+  it("bricht bei HTTP 409 mit fachbefunde ohne Neuversuch und ohne doppeltes Backup ab", async () => {
+    const backupDir = path.join(makeTmp("demo-alt-fachbef409-"), "sicherung");
+    const stateByRoom = { "demo-klinik": { etag: 9, bestand: demoKlinikBestand() } };
+    let putCount = 0;
+    const s = createFakeServer({
+      demos: [{ id: "d-kl-ol", bestand: "demo-klinik", rolle: "leitung", name: "Demo Klinik OL" }],
+      stateByRoom,
+      putHook: () => {
+        putCount += 1;
+        return jsonResp(409, { fehler: "fachliche Bestätigung erforderlich", fachbefunde: [{ personId: "pk-pf-03" }] });
+      },
+    });
+    const r = await laufen(
+      { basis: "http://127.0.0.1:3000", raum: "demo-klinik", ausfuehren: true, sicherung: backupDir, codes: null },
+      { fetch: s.fakeFetch, aus: () => {}, jetzt: () => new Date("2026-12-29T19:58:00Z") },
     );
     expect(r).toMatchObject({ ausgang: 1, geaendert: 0, puts: 1, backups: 1, fehler: 1 });
     expect(putCount).toBe(1);
