@@ -83,7 +83,7 @@ export function Antraege({ sitz, akt }) {
                 <span style={{ width: 4, alignSelf: "stretch", borderRadius: "var(--v4-r-pille)", flexShrink: 0,
                   background: a.status === "offen" ? C.warn : a.status === "genehmigt" ? C.ok : C.danger }} />
                 <div style={{ flex: 1, minWidth: 220 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <span style={{ fontSize: 14.5, fontWeight: 600 }}>{p.vorname} {p.nachname}</span>
                     <Pill size="sm">{eh ? eh.name : "—"}</Pill>
                     <Pill size="sm" tone={a.typ === "tausch" || einsatz ? "violet" : "accent"}>
@@ -97,7 +97,7 @@ export function Antraege({ sitz, akt }) {
                       : `${fKurz(a.von)} bis ${fKurz(a.bis)} · ${between(a.von, a.bis) + 1} Kalendertage`}
                   </div>
                   {gegenseiteStand(a, partner ? partner.nachname : "die Gegenseite") &&
-                    <div style={{ marginTop: 5 }}><Pill size="sm" tone={a.partnerAntwort === "zugestimmt" ? "ok" : a.partnerAntwort === "abgelehnt" ? "danger" : "warn"}>
+                    <div style={{ marginTop: 6 }}><Pill size="sm" tone={a.partnerAntwort === "zugestimmt" ? "ok" : a.partnerAntwort === "abgelehnt" ? "danger" : "warn"}>
                       {gegenseiteStand(a, partner ? partner.nachname : "die Gegenseite")}</Pill></div>}
                   {konflikte && konflikte.sperre && (
                     <div className="hinweisfeld warn" role="alert"><Icon n="warnung" size={16} />
@@ -118,7 +118,7 @@ export function Antraege({ sitz, akt }) {
                       onClick={() => akt.entscheideAntrag(a.id, true)}>Genehmigen</Btn>
                     <Btn size="sm" kind="danger" onClick={() => akt.entscheideAntrag(a.id, false)}>Ablehnen</Btn>
                   </div>
-                ) : <Pill tone={a.status === "genehmigt" ? "ok" : "danger"}>{a.status === "genehmigt" ? (einsatz ? "zugesagt" : "genehmigt") : (einsatz ? "nicht zugesagt" : "abgelehnt")}</Pill>}
+                ) : <Pill style={{ flexShrink: 0 }} tone={a.status === "genehmigt" ? "ok" : "danger"}>{a.status === "genehmigt" ? (einsatz ? "zugesagt" : "genehmigt") : (einsatz ? "nicht zugesagt" : "abgelehnt")}</Pill>}
               </div>);
           })}
       </Card>

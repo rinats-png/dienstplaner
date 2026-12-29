@@ -128,7 +128,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
         const rueck = uhrsprung(t) > 0;
         return (
           <Card style={{ marginBottom: 20, borderLeft: "3px solid var(--v4-info)" }}>
-            <div style={{ padding: "16px 20px" }}>
+            <div style={{ padding: "18px 24px" }}>
               <div style={{ fontSize: 14.5, fontWeight: 640, marginBottom: 5 }}>
                 Zeitumstellung am {fDatum(t)} — dieser Tag hat {rueck ? 25 : 23} Stunden</div>
               <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, maxWidth: "72ch" }}>
@@ -149,10 +149,10 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
 
       {/* --- § 3 Arbeitszeitgesetz --- */}
       <Card style={{ marginBottom: 20, borderLeft: `3px solid ${ohneIstAusgleich ? C.line : ausgleich.length ? C.danger : C.ok}` }}>
-        <div style={{ padding: 20 }}>
+        <div style={{ padding: "18px 24px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline",
             gap: 14, flexWrap: "wrap", marginBottom: 10 }}>
-            <div style={{ fontSize: 15.5, fontWeight: 650 }}>
+            <div style={{ fontSize: 15.5, fontWeight: 620, letterSpacing: "-.015em" }}>
               Ausgleichszeitraum nach § 3 Arbeitszeitgesetz</div>
             <Pill tone={ohneIstAusgleich ? undefined : ausgleich.length ? "danger" : "ok"} size="sm">
               {ohneIstAusgleich ? "nicht bewertbar" : ausgleich.length ? `${ausgleich.length} überschritten` : "eingehalten"}</Pill>
@@ -174,7 +174,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
                     je Werktag; nicht bewertbar: {nbText}.</>}</div>
             : <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
                 {ausgleich.map((v) => (
-                  <div key={v.person.id} style={{ display: "flex", alignItems: "center", gap: 14,
+                  <div key={v.person.id} style={{ display: "flex", alignItems: "center", gap: "8px 14px",
                     flexWrap: "wrap", padding: "9px 0", borderTop: `1px solid ${C.lineSoft}` }}>
                     <div style={{ minWidth: 170, fontSize: 14 }}>
                       {v.person.nachname}, {v.person.vorname}</div>
@@ -214,7 +214,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
         if (best.some((x) => x.anzahl !== undefined)) return (
           <Card style={{ marginBottom: 18 }}>
             <CardHead>Bewusst bestätigte Abweichungen (Zählwerte)</CardHead>
-            <div style={{ padding: "0 var(--pad-x) 16px" }}>
+            <div style={{ padding: "0 24px 16px" }}>
               {best.map((x, i) => (
                 <div key={`${x.monat}|${x.regel}|${x.stufe}|${i}`}
                   style={{ display: "flex", gap: 12, padding: "10px 0", borderTop: `1px solid ${C.lineSoft}`, alignItems: "center", flexWrap: "wrap" }}>
@@ -233,7 +233,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
               {recht.length > 0 && <Pill size="sm" tone="danger">{recht.length} {recht.length === 1 ? "Rechtsverstoß" : "Rechtsverstöße"}</Pill>}
               {ohneGrund > 0 && <Pill size="sm">{ohneGrund} ohne Grund</Pill>}</div>}>
               Bewusst bestätigte Abweichungen</CardHead>
-            <div style={{ padding: "0 var(--pad-x) 16px" }}>
+            <div style={{ padding: "0 24px 16px" }}>
               {best.slice(0, 40).map((x) => {
                 const pp = personenMap.get(x.personId);
                 const da = dienstartMap.get(x.dienstId);
@@ -292,7 +292,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
                       if (!q || !q.norm) return null;
                       return (
                         <div style={{ fontSize: 11.5, color: C.dim, marginTop: 5,
-                          display: "flex", gap: 7, alignItems: "baseline", flexWrap: "wrap", lineHeight: 1.15 }}>
+                          display: "flex", gap: 7, alignItems: "baseline", flexWrap: "wrap", lineHeight: 1.35 }}>
                           <span style={{ padding: "1px 7px", borderRadius: "var(--v4-r-mikro)",
                             background: q.betrieblich ? "transparent" : C.flaecheStill,
                             border: q.betrieblich ? `1px solid ${C.lineSoft}` : "none",

@@ -44,14 +44,21 @@ export function BereichsVerlauf({ m, einheit, d0, tage = 14 }) {
   return (
     <Seitenkarte titel={`Besetzungsverlauf ${name}`} sub="Nur Bedarf und Besetzung dieses Bereichs, Einsatzbereich am Tag.">
       <table aria-label={`Besetzungsverlauf ${name}`} style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, ...NUM }}>
-        <thead><tr><th scope="col" style={{ textAlign: "left" }}>Tag</th><th scope="col" style={{ textAlign: "left" }}>Besetzt</th><th scope="col" style={{ textAlign: "left" }}>Lücken</th></tr></thead>
+        <thead><tr>
+          <th scope="col" style={{ textAlign: "left", padding: "4px 10px 8px 0", borderBottom: `1px solid ${C.lineSoft}` }}>Tag</th>
+          <th scope="col" style={{ textAlign: "left", padding: "4px 10px 8px 0", borderBottom: `1px solid ${C.lineSoft}` }}>Besetzt</th>
+          <th scope="col" style={{ textAlign: "left", padding: "4px 0 8px", borderBottom: `1px solid ${C.lineSoft}` }}>Lücken</th>
+        </tr></thead>
         <tbody>
-          {v.map((x) => (
+          {v.map((x, i) => {
+            const border = i < v.length - 1 ? `1px solid ${C.lineSoft}` : "none";
+            return (
             <tr key={x.datum}>
-              <td style={{ padding: "4px 0" }}>{DOW[dow(x.datum)]} {fKurz(x.datum)}</td>
-              <td>{x.soll === null ? <span className="leise">kein Bedarf hinterlegt ({x.ist} eingeteilt)</span> : `${x.ist} von ${x.soll}`}</td>
-              <td>{x.soll === null ? "–" : x.luecken ? <Pill size="sm" tone="danger">{x.luecken}</Pill> : "keine"}</td>
-            </tr>))}
+              <td style={{ padding: "7px 10px 7px 0", borderBottom: border }}>{DOW[dow(x.datum)]} {fKurz(x.datum)}</td>
+              <td style={{ padding: "7px 10px 7px 0", borderBottom: border }}>{x.soll === null ? <span className="leise">kein Bedarf hinterlegt ({x.ist} eingeteilt)</span> : `${x.ist} von ${x.soll}`}</td>
+              <td style={{ padding: "7px 0", borderBottom: border }}>{x.soll === null ? "–" : x.luecken ? <Pill size="sm" tone="danger">{x.luecken}</Pill> : "keine"}</td>
+            </tr>);
+          })}
         </tbody>
       </table>
     </Seitenkarte>);
@@ -235,7 +242,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
 
           <Card className="c15f-karte">
             <CardHead>Schichtfolge der kommenden zwei Wochen</CardHead>
-            <Scrollbereich label="Schichtfolge der kommenden zwei Wochen" style={{ padding: 22 }}>
+            <Scrollbereich label="Schichtfolge der kommenden zwei Wochen" style={{ padding: "18px 24px 22px" }}>
               <table style={{ borderCollapse: "collapse" }}>
                 <thead><tr><th scope="col"><span className="nurLeser">Einheit</span></th>{woche.map((d) => (
                   <th key={d} scope="col" style={{ padding: "0 4px 11px", minWidth: 40 }}>
@@ -274,7 +281,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
             </div>
           </Seitenkarte>} />
 
-      <Kennzahlen style={{ marginTop: 16, marginBottom: 0 }} min={170} kacheln={[
+      <Kennzahlen style={{ marginTop: 18, marginBottom: 0 }} min={170} kacheln={[
         { label: "Personalstärke", wert: aktiv.length, ton: "accent", sub: `${m.einheiten.length} ${mehrzahl(m.einheitLabel)}` },
         { label: "Heute abwesend", wert: abwesend, ton: abwesend > aktiv.length * .2 ? "warn" : "ok" },
         { label: "Wochenarbeitszeit", wert: n2(sim.wochenstunden), einheit: "h", sub: "aus dem Modell" },
