@@ -18,6 +18,8 @@ import { execFile } from "node:child_process";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { posix } from "node:path";
 import { schwaerzeKlarnamenListe, textSchwaerzen } from "../upload/schwaerzung.mjs";
+import { ABWESENHEIT_TEXT, DIENSTFREI_MARKER, FEIERTAG_MARKER, istAbwesenheitsHinweis } from "../../import/altplan-modell.mjs";
+import { norm as bezNorm, abwesend as bezAbwesend } from "../../bezeichnungen.mjs";
 import {
   PRUEFART_LOKAL_STRUKTUR,
   LOKAL_DATEITYPEN,
@@ -80,7 +82,7 @@ export {
 const sha256Hex = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const eigen = (o, k) => (o && typeof o === "object" && !Array.isArray(o) && Object.hasOwn(o, k) ? o[k] : undefined);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-const normText = (s) => String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+const normText = (s) => String(s ?? "").normalize("NFC").trim().toLowerCase().replace(/\s+/g, " ");
 
 const TAG_ISO_MUSTER = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TAG_DE_MUSTER = /^(\d{1,2})\.(\d{1,2})\.(?:(\d{4}|\d{2}))?$/;
@@ -166,11 +168,20 @@ export const ZELLEN_STATUS = Object.freeze({
   UNBEKANNTER_CODE: "unbekannter_code",
 });
 
-const DIENSTFREI_MARKER = new Set(["-", "—", "–", "frei", "off", "df", "ruhe", "dienstfrei"]);
 const ABWESENHEIT_MARKER = new Set([
   "urlaub", "ul", "krank", "au", "kr", "elternzeit", "ez", "mutterschutz",
   "sonderurlaub", "fortbildung", "abwesend", "abwesenheit",
 ]);
+
+function istAbwesenheitOderGesundheit(wert) {
+  if (typeof wert !== "string") return false;
+  const s = wert.trim();
+  if (!s || /[\uD800-\uDFFF]/.test(s)) return false;
+  if (ABWESENHEIT_MARKER.has(normText(s))) return true;
+  if (istAbwesenheitsHinweis(s)) return true;
+  const n = bezNorm(s);
+  return Boolean(n && bezAbwesend(n));
+}
 const NICHT_SICHTBAR_MARKER = new Set(["[nicht sichtbar]", "nicht sichtbar", "[abgeschnitten]", "…", "..."]);
 const NICHT_LESBAR_MARKER = new Set(["?", "??", "???", "n/l", "[unleserlich]", "[nicht lesbar]", "nicht lesbar", "█"]);
 const MAX_QUELLREFERENZEN = 2000;
@@ -210,7 +221,7 @@ export function klassifiziereZellenStatus(codeRoh, opt = {}) {
   if (DIENSTFREI_MARKER.has(norm)) {
     return { status: ZELLEN_STATUS.DIENSTFREI, zuordnungsgrund: "dienstfrei_marker", erkannteRolle: "status_hinweis" };
   }
-  if (ABWESENHEIT_MARKER.has(norm)) {
+  if (istAbwesenheitOderGesundheit(text)) {
     return { status: ZELLEN_STATUS.ABWESENHEIT, zuordnungsgrund: "abwesenheit_marker", erkannteRolle: "status_hinweis" };
   }
   return { status: ZELLEN_STATUS.UNBEKANNTER_CODE, zuordnungsgrund: "code_unbekannt", erkannteRolle: "schicht_code" };
@@ -1293,14 +1304,29 @@ const META_KOPF_SET = new Set(["notiz", "notizen", "bemerkung", "bemerkungen", "
 
 function teileMehrfachDienst(codeRoh, dienstIndex) {
   const s = String(codeRoh ?? "").trim();
-  if (!s || !/[+/]/.test(s)) return null;
-  const teile = s.split(/\s*[+/]\s*/).map((x) => x.trim());
-  if (teile.length < 2 || teile.length > 4 || teile.some((t) => !t)) return null;
+  if (!s || istAbwesenheitOderGesundheit(s)) return null;
+  let feiertagsMarker = false;
+  const ohneKlammer = s.replace(/\(\s*(?:ft|feiertag)\s*\)/gi, " ").replace(/\s+/g, " ").trim();
+  if (ohneKlammer !== s) feiertagsMarker = true;
+  if (!ohneKlammer) return null;
+  if (!/[+/]/.test(ohneKlammer)) {
+    if (!feiertagsMarker) return null;
+    const id = dienstIndex.get(normText(ohneKlammer));
+    return id ? [{ dienstId: id, teilCode: ohneKlammer, feiertagsMarker: true }] : null;
+  }
+  const rohTeile = ohneKlammer.split(/\s*[+/]\s*/).map((x) => x.trim());
+  if (rohTeile.length < 2 || rohTeile.length > 4 || rohTeile.some((t) => !t)) return null;
+  const shiftTeile = [];
+  for (const t of rohTeile) {
+    if (FEIERTAG_MARKER.has(normText(t))) feiertagsMarker = true;
+    else shiftTeile.push(t);
+  }
+  if (shiftTeile.length === 0) return null;
   const out = [];
-  for (const t of teile) {
+  for (const t of shiftTeile) {
     const id = dienstIndex.get(normText(t));
     if (!id) return null;
-    out.push({ dienstId: id, teilCode: t });
+    out.push({ dienstId: id, teilCode: t, ...(feiertagsMarker ? { feiertagsMarker: true } : {}) });
   }
   return out;
 }
@@ -1446,6 +1472,8 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     if (mehrfach && !nichtSichtbar && !randUnlesbar) {
       const klass = klassifiziereZellenStatus(codeRoh, { dienstId: mehrfach[0].dienstId, konfidenz: konf, nichtSichtbar: false });
       zellenStatusZaehler[klass.status] += 1;
+      const geteilt = mehrfach.length > 1;
+      const mitFeiertag = mehrfach.some((p) => p.feiertagsMarker === true);
       const refBasis = {
         format: quellFormat,
         ...(seite !== null ? { seite } : {}),
@@ -1453,7 +1481,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
         spalte: cIdx + 1,
         bbox,
         erkannteRolle: klass.erkannteRolle,
-        zuordnungsgrund: "mehrfachschicht_geteilt",
+        zuordnungsgrund: geteilt ? "mehrfachschicht_geteilt" : (mitFeiertag ? "dienstart_mit_feiertag" : "dienstart_exakt"),
         status: klass.status,
       };
       merkeRef(refBasis);
@@ -1465,7 +1493,8 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
           quellCode: part.teilCode,
           konfidenz: konf,
           status: klass.status,
-          geteilt: true,
+          geteilt,
+          ...(part.feiertagsMarker ? { feiertagsMarker: true } : {}),
           quellreferenz: { ...refBasis },
           pruefungErforderlich: konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR,
         });
@@ -1966,26 +1995,55 @@ export function schwaerzeTabellenVorschau(tabelle, mandant, opt = {}) {
     : MAX_VORSCHAU_ZEILEN;
   const personen = Array.isArray(mandant && mandant.personen) ? mandant.personen.filter(istObjekt) : [];
   const rohZeilen = [];
+  let abwesenheitErsetzt = 0;
+  const personenSpalten = new Set();
   if (tabelle && Array.isArray(tabelle.kopfzeile) && tabelle.kopfzeile.length > 0) {
+    tabelle.kopfzeile.forEach((k, idx) => {
+      const kn = normText(k);
+      if (PNR_KOPF_SET.has(kn) || NAME_KOPF_SET.has(kn)) personenSpalten.add(idx);
+    });
     rohZeilen.push(tabelle.kopfzeile.join(" | "));
   }
   if (tabelle && Array.isArray(tabelle.zeilen)) {
     for (let i = 0; i < Math.min(tabelle.zeilen.length, maxZeilen); i += 1) {
       const z = tabelle.zeilen[i];
-      if (Array.isArray(z)) rohZeilen.push(z.join(" | "));
+      if (Array.isArray(z)) {
+        const zBereinigt = z.map((zelle, cIdx) => {
+          if (!personenSpalten.has(cIdx) && istAbwesenheitOderGesundheit(zelle)) {
+            abwesenheitErsetzt += 1;
+            return ABWESENHEIT_TEXT;
+          }
+          return zelle;
+        });
+        rohZeilen.push(zBereinigt.join(" | "));
+      }
     }
   }
   if (rohZeilen.length === 0 && typeof o.rohtext === "string" && o.rohtext.trim().length > 0) {
     const split = o.rohtext.replace(/\r\n/g, "\n").split("\n").map((z) => z.trim()).filter(Boolean);
     for (let i = 0; i < Math.min(split.length, maxZeilen); i += 1) {
-      rohZeilen.push(split[i]);
+      const teile = split[i].split(/(\s*\|\s*|;|\t)/);
+      const spaltenAnzahl = Math.ceil(teile.length / 2);
+      const zeileBereinigt = teile.map((teil, tIdx) => {
+        if (tIdx % 2 === 1) return teil;
+        const spIdx = tIdx / 2;
+        const istInitialName = spaltenAnzahl > 1 && spIdx === 0 && /^[A-ZÄÖÜ]\.\s+\p{L}/u.test(teil.trim());
+        if (istInitialName) return teil;
+        if (istAbwesenheitOderGesundheit(teil)) {
+          abwesenheitErsetzt += 1;
+          return ABWESENHEIT_TEXT;
+        }
+        return teil;
+      }).join("");
+      rohZeilen.push(zeileBereinigt);
     }
   }
   /* Strukturierte Kennungen zuerst via textSchwaerzen() (inkl. NFKC/\p{Cf}-Normalisierung,
      verschleierte E-Mails, IBAN mod-97, SVNR, Steuer-ID, DOB, gelabelte PNR, Telefon),
      danach Klarnamen-/unlabelte PNR-Schwärzung mit geschützten Platzhaltern. */
   const kategorien = { klarnamen: 0, personalnummer: 0, email: 0, iban: 0, telefon: 0 };
-  let ersatzAnzahl = 0;
+  if (abwesenheitErsetzt > 0) kategorien.abwesenheit = abwesenheitErsetzt;
+  let ersatzAnzahl = abwesenheitErsetzt;
   const vorbereitet = [];
   const fehlerIndices = new Set();
   for (let i = 0; i < rohZeilen.length; i += 1) {

@@ -7,7 +7,10 @@ import { describe, it, expect } from "vitest";
 import {
   altplanZeilenAusTabelle,
   altplanStrukturAusTabelle,
+  KOPF_SUCHE,
   legendeAusTabelle,
+  zelleAnalysieren,
+  schichtEintraegeAusText,
   mappingSammlungErstellen,
   mappingBestaetigen,
   mappingBearbeiten,
@@ -16,6 +19,9 @@ import {
   zuordnungScopeSchluessel,
   isoWocheTage,
 } from "../server/lib/intelligence/funktionen/altplan-tabelle.mjs";
+import { istAbwesenheitsHinweis, istDienstfreiHinweis } from "../server/lib/import/altplan-modell.mjs";
+import { klassifiziereZellenStatus, zuordnenDienstplanEntwurf } from "../server/lib/intelligence/lokal-dokument/pipeline.mjs";
+import { parseAltplanText } from "../server/lib/import/parser-kern.mjs";
 import { altplanVorschau, ALTPLAN_GRENZEN, ABWESENHEIT_HINWEIS } from "../server/lib/intelligence/funktionen/altplan.mjs";
 import { altplanStrukturVorschau } from "../server/lib/import/schichtvorschau.mjs";
 import { bestand, S } from "./intelligence-gateway-fixture.mjs";
@@ -365,5 +371,132 @@ describe("ALT-04: Transponierte Matrix, Mehrfachschichten, Blöcke, Wochenpläne
       quelle: { status: "pruefen", zuordnungsgrund: "farbe_ohne_legende_nur_hinweis" },
     });
     expect(s.eintraege.find((e) => e.datum === "2027-01-13")).toBeUndefined();
+  });
+
+  it("Wave 8 P2-1/P2-2: 3-Wege-Angleichung der dienstfrei-/Feiertags-Marker und Kombi-Zellen (F/FT, FT+N, F (FT), U/FT, K/F)", () => {
+    const freiTokens = ["FT", "Feiertag", "RT", "RD", "FZA", "GLZ", "WO", "WE"];
+    for (const tok of freiTokens) {
+      expect(istDienstfreiHinweis(tok), `altplan-modell ${tok}`).toBe(true);
+      expect(zelleAnalysieren(tok).zellZustand, `altplan-tabelle ${tok}`).toBe("dienstfrei");
+      expect(klassifiziereZellenStatus(tok).status, `pipeline ${tok}`).toBe("dienstfrei");
+    }
+
+    // Kombi-Zellen: Abwesenheit überlagert Feiertag/Dienst auch in altplan-modell / parseAltplanText
+    for (const abw of ["U/FT", "K/F", "F (K)"]) {
+      expect(istAbwesenheitsHinweis(abw), `istAbwesenheitsHinweis ${abw}`).toBe(true);
+      expect(zelleAnalysieren(abw).zellZustand, `zelleAnalysieren ${abw}`).toBe("abwesenheit");
+      expect(klassifiziereZellenStatus(abw).status, `pipeline ${abw}`).toBe("abwesenheit");
+    }
+    const holText = parseAltplanText({
+      text: "Name;25.12.2026;26.12.2026;27.12.2026\nAlt, Anna;U/FT;K/F;RD",
+      name: "hol.csv",
+    });
+    const datenZeile = holText.eintraege.filter((e) => e.quelle.zeile === 2 && e.quelle.spalte >= 2);
+    expect(datenZeile.map((e) => e.zustand)).toEqual(["abwesenheit", "abwesenheit", "dienstfrei"]);
+    expect(datenZeile.slice(0, 2).every((e) => e.anzeigeText === ABWESENHEIT_HINWEIS)).toBe(true);
+
+    // Feiertags-Überlagerung ohne Phantom-Schicht "FT"
+    expect(schichtEintraegeAusText("F/FT")).toEqual([
+      expect.objectContaining({ kuerzel: "F", feiertagsMarker: true, geteilt: false }),
+    ]);
+    expect(schichtEintraegeAusText("FT+N")).toEqual([
+      expect.objectContaining({ kuerzel: "N", feiertagsMarker: true, geteilt: false }),
+    ]);
+    expect(schichtEintraegeAusText("F (FT)")).toEqual([
+      expect.objectContaining({ kuerzel: "F", feiertagsMarker: true, geteilt: false }),
+    ]);
+    // Echte Mehrfachschicht ohne FT bleibt geteilt: true
+    expect(schichtEintraegeAusText("F+S").map((s) => [s.kuerzel, s.geteilt])).toEqual([["F", true], ["S", true]]);
+
+    // Pipeline ordnet F/FT, FT+N, F (FT) auf F/N mit feiertagsMarker zu (ohne unbekannte Dienste)
+    const entwurf = zuordnenDienstplanEntwurf(
+      {
+        kopfzeile: ["Name", "25.12.2026", "26.12.2026", "27.12.2026", "28.12.2026"],
+        zeilen: [["Alt, Anna", "F/FT", "FT+N", "F (FT)", "U/FT"]],
+      },
+      {
+        personen: [{ id: "p1", vorname: "Anna", nachname: "Alt" }],
+        dienstarten: [
+          { id: "F", kurz: "F", name: "Frühdienst" },
+          { id: "N", kurz: "N", name: "Nachtdienst" },
+        ],
+      },
+      { monat: "2026-12" },
+    );
+    expect(entwurf.unbekannteDienste).toEqual([]);
+    expect(entwurf.zellenStatusZaehler.abwesenheit).toBe(1);
+    expect(entwurf.zuordnungen.map((z) => [z.dienstId, z.feiertagsMarker])).toEqual([
+      ["F", true],
+      ["N", true],
+      ["F", true],
+    ]);
+  });
+
+  it("Wave 8 P2-5/P2-6/P3-2: KOPF_SUCHE=40, Hinweis bei leerer Spaltenüberschrift und Leerzeile vor transponierten Daten", () => {
+    expect(KOPF_SUCHE).toBe(40);
+    const meta17 = Array.from({ length: 17 }, (_, i) => [`Titel ${i + 1}`]);
+    const t18 = [...meta17, ["Name", "01.12.2026", "02.12.2026"], ["Alt, Anna", "F", "S"]];
+    expect(altplanZeilenAusTabelle(t18)).toMatchObject({ status: "ok", aufbau: "matrix" });
+    expect(altplanStrukturAusTabelle(t18)).toMatchObject({ status: "ok" });
+
+    const meta40 = Array.from({ length: 40 }, (_, i) => [`Titel ${i + 1}`]);
+    const t41 = [...meta40, ["Name", "01.12.2026"], ["Alt, Anna", "F"]];
+    expect(altplanZeilenAusTabelle(t41)).toEqual({ status: "nicht_erkannt", grund: "kopf" });
+    expect(altplanStrukturAusTabelle(t41).status).toBe("nicht_erkannt");
+
+    const leereSpalte = [
+      ["Name", "01.12.2026", "", "03.12.2026"],
+      ["Alt, Anna", "F", "S", "N"],
+    ];
+    const zLeer = altplanZeilenAusTabelle(leereSpalte);
+    expect(zLeer.status).toBe("ok");
+    expect(zLeer.hinweise).toEqual([
+      expect.objectContaining({ code: "LEERE_SPALTENUEBERSCHRIFT", spalte: 3 }),
+    ]);
+    const sLeer = altplanStrukturAusTabelle(leereSpalte);
+    expect(sLeer.rueckfragen).toEqual(expect.arrayContaining([
+      expect.objectContaining({ typ: "leere_spaltenueberschrift", spalte: 3 }),
+    ]));
+
+    const transLeerzeile = [
+      ["Datum", "100001", "100002"],
+      ["", "", ""],
+      ["03.03.2099", "F", "S"],
+    ];
+    expect(altplanZeilenAusTabelle(transLeerzeile)).toMatchObject({ status: "ok", aufbau: "matrix" });
+  });
+
+  it("Wave 8 C4: maxZeilen=20_000 (5.001 Zeilen akzeptiert) und zeilenOffset/spaltenOffset in tabelleMitZellFarben", () => {
+    const gross = [
+      ["Personalnummer", "Name", "11.01.2027"],
+      ...Array.from({ length: 5000 }, (_, i) => [`P${i}`, `Test ${i}`, i === 0 ? "F" : ""]),
+    ];
+    expect(gross).toHaveLength(5001);
+    const rGross = altplanStrukturAusTabelle(gross, {
+      format: "xlsx",
+      personen: betrieb().personen,
+      dienstarten: betrieb().dienstarten,
+    });
+    expect(rGross.status).not.toBe("nicht_erkannt");
+
+    // Chunk startet ab Zeile 11 (zeilenOffset=10) und Spalte C (spaltenOffset=2) -> Zelle E12 entspricht [1][2]
+    const tab = [
+      ["Personalnummer", "Name", "11.01.2027"],
+      ["100001", "Eins, Anna", ""],
+    ];
+    const rOff = altplanStrukturAusTabelle(tab, {
+      format: "xlsx",
+      personen: betrieb().personen,
+      dienstarten: betrieb().dienstarten,
+      zeilenOffset: 10,
+      spaltenOffset: 2,
+      zellFarben: { E12: { patternType: "solid", rgb: "DBEAFE" } },
+    });
+    const dOff = rOff.eintraege.find((e) => e.datum === "2027-01-11");
+    expect(dOff).toMatchObject({
+      zellZustand: "leer",
+      farbHinweis: "#dbeafe",
+      quelle: { status: "pruefen", zuordnungsgrund: "farbe_ohne_legende_nur_hinweis" },
+    });
   });
 });

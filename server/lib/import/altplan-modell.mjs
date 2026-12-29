@@ -127,7 +127,16 @@ function bboxPruefen(bbox) {
    infekt, psych). Spezielle/besondere Kategorien werden sofort als
    `abwesenheit` mit dem neutralen Fixtext `ABWESENHEIT_TEXT` klassifiziert;
    Originaltext, Grund und Diagnose werden verworfen.                        */
-const DIENSTFREI_RE = /^(?:frei|dienstfrei|df|ruhet(?:ag)?|rt|fza|glz|ausgleich|off|wo|we|feiertag|ft)$/i;
+export const DIENSTFREI_MARKER = Object.freeze(new Set([
+  "-", "—", "–",
+  "frei", "dienstfrei", "df",
+  "ruhe", "ruhet", "ruhetag", "rt", "rd",
+  "fza", "glz", "ausgleich", "off",
+  "wo", "we",
+  "feiertag", "ft",
+  "f-tag", "ftag", "x-frei",
+]));
+export const FEIERTAG_MARKER = Object.freeze(new Set(["ft", "feiertag"]));
 const ABWESENHEIT_EXAKT_RE = /^(?:k|kr|au|aub|krk|krank|krankheit|u|ur|url|urlaub|su|sonderurlaub|bu|bildungsurlaub|ez|elz|elternzeit|ms|mushu|mutterschutz|reha|kur|fb|fortbildung|schulung|pflegezeit|bv|beschaeftigungsverbot|abw|abwesend|entschuldigt|unentschuldigt|streik|kindkrank|kk|bem|gdb|chemo|hiv|aids|dement)$/i;
 const BERUF_AUSNAHME_RE = /(?:kinder)?krankenpfleg(?:er|erin|erinnen|ehelfer|ehelferin|ehilfe|e)?/g;
 const GESUNDHEIT_UND_ABW_WORT = new Set([
@@ -174,15 +183,7 @@ function normalisiereFuerAbwesenheit(text) {
     .trim();
 }
 
-/**
- * Prüft konservativ, ob ein Zelltext auf eine Abwesenheit oder Art.-9-Angabe hindeutet.
- * Liefert ausschließlich Boolean — niemals Art oder Grund.
- * @param {unknown} text
- * @returns {boolean}
- */
-export function istAbwesenheitsHinweis(text) {
-  const s = sauberText(typeof text === "string" ? text : "", 240);
-  if (!s) return false;
+function istEinzelAbwesenheitsHinweis(s) {
   const norm = normalisiereFuerAbwesenheit(s);
   if (!norm) return false;
   if (ABWESENHEIT_EXAKT_RE.test(norm)) return true;
@@ -195,6 +196,21 @@ export function istAbwesenheitsHinweis(text) {
 }
 
 /**
+ * Prüft konservativ, ob ein Zelltext auf eine Abwesenheit oder Art.-9-Angabe hindeutet.
+ * Liefert ausschließlich Boolean — niemals Art oder Grund.
+ * @param {unknown} text
+ * @returns {boolean}
+ */
+export function istAbwesenheitsHinweis(text) {
+  const s = sauberText(typeof text === "string" ? text : "", 240);
+  if (!s) return false;
+  if (istEinzelAbwesenheitsHinweis(s)) return true;
+  /* Kombi-Zellen (z. B. U/FT, K/F, F (K)); kein Komma-Split, damit "Nachname, Vorname" unberührt bleibt. */
+  const teile = s.split(/[\r\n/;+()&]+/).map((t) => t.trim()).filter(Boolean);
+  return teile.length > 1 && teile.some((t) => istEinzelAbwesenheitsHinweis(t));
+}
+
+/**
  * Prüft konservativ, ob ein Zelltext auf einen dienstfreien Tag hindeutet.
  * @param {unknown} text
  * @returns {boolean}
@@ -202,7 +218,7 @@ export function istAbwesenheitsHinweis(text) {
 export function istDienstfreiHinweis(text) {
   const s = sauberText(typeof text === "string" ? text : "", 80);
   if (!s) return false;
-  return DIENSTFREI_RE.test(s);
+  return DIENSTFREI_MARKER.has(s.toLowerCase());
 }
 
 /**

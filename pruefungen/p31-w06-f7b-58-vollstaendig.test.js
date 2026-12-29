@@ -35,6 +35,8 @@ import {
   extrahiereXlsxHinweise,
   extrahiereLokalDokument,
 } from "../server/lib/intelligence/lokal-dokument/tabellen.mjs";
+import { altplanErgebnisBauen, baueAbgedeckteZellenMap, parseAltplanKern } from "../server/lib/import/parser-kern.mjs";
+import * as XLSX from "../vendor/sheetjs/xlsx.mjs";
 import {
   LOKAL_CODES,
   LokaleVerarbeitungFehler,
@@ -513,5 +515,78 @@ describe("P31-W06 — AltplanUploadPanel.jsx (OCR-Hinweis, Werkzeugmeldungen, K�
     expect(src).not.toMatch(/window\.(confirm|alert|prompt)\s*\(/);
     expect(src).toMatch(/minHeight:\s*44/);
     expect(src).toMatch(/var\(--v4-/);
+  });
+
+  it("Wave 8 P2-3: parseAltplanKern meldet verbundene Excel-Zellen ehrlich als Hinweis VERBUNDENE_ZELLEN", () => {
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([
+      ["Name", "01.12.2026", "02.12.2026", "03.12.2026"],
+      ["Müller, Jörg", "F", "", "S"],
+      ["", "N", "", ""],
+    ]);
+    ws["!merges"] = [
+      { s: { r: 1, c: 0 }, e: { r: 2, c: 0 } },
+      { s: { r: 1, c: 1 }, e: { r: 1, c: 2 } },
+    ];
+    XLSX.utils.book_append_sheet(wb, ws, "Dienstplan");
+    const buf = Buffer.from(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }));
+    const res = parseAltplanKern({ buffer: buf, name: "verbund.xlsx" });
+    expect(res.ok).toBe(true);
+    const h = res.hinweise.find((x) => x.code === "VERBUNDENE_ZELLEN");
+    expect(h).toBeTruthy();
+    expect(h).toMatchObject({ code: "VERBUNDENE_ZELLEN", blatt: "Dienstplan", anzahl: 2, bereiche: ["A2:A3", "B2:C2"] });
+    expect(h.nachricht).toContain("verbundene");
+  });
+
+  it("Wave 8 P2-7: extrahiereCsvTabelle liest Windows-1252-CSVs mit ehrlichem Hinweis statt 0 Zeilen", () => {
+    const cp1252 = Buffer.from("Name;01.12.2026;02.12.2026\r\nM\xfcller, J\xf6rg;Fr\xfch;Sp\xe4t\r\nGro\xdf, B\xe4rbel;S;N\r\n", "latin1");
+    const erg = extrahiereCsvTabelle(cp1252);
+    expect(erg.kopfzeile).toEqual(["Name", "01.12.2026", "02.12.2026"]);
+    expect(erg.zeilen).toEqual([
+      ["Müller, Jörg", "Früh", "Spät"],
+      ["Groß, Bärbel", "S", "N"],
+    ]);
+    expect(erg.hinweise.some((h) => h.includes("ZEICHENSATZ_ERSATZ") && h.includes("Windows-1252"))).toBe(true);
+  });
+
+  it("P2/P3: baueAbgedeckteZellenMap deckelt gesamt auf ALTPLAN_STIL_MAX und dekodiereAltplan weist undef. C1-Bytes ab", () => {
+    const grossesMerge = [
+      { s: { r: 0, c: 0 }, e: { r: 299, c: 199 } },
+      { s: { r: 400, c: 0 }, e: { r: 699, c: 199 } },
+      { s: { r: 800, c: 0 }, e: { r: 1099, c: 199 } },
+    ];
+    const { abgedeckt, verbundene } = baueAbgedeckteZellenMap(grossesMerge);
+    expect(verbundene).toHaveLength(3);
+    expect(abgedeckt.size).toBeLessThanOrEqual(50_000);
+
+    const undefC1 = Buffer.from([0x4e, 0x61, 0x6d, 0x65, 0x3b, 0x54, 0x0d, 0x0a, 0x41, 0x3b, 0x81, 0x0d, 0x0a]);
+    const res = parseAltplanKern({ buffer: undefC1, name: "bad-c1.csv" });
+    expect(res.ok).toBe(false);
+  });
+
+  it("Wave 8 C4: farbHinweiseGekuerzt meldet Überschreitung des 50.000er-Farbhinweis-Deckels explizit", () => {
+    const spalten = 100;
+    const datenZeilen = 501; // 50_100 farbige Zellen > 50_000 ALTPLAN_STIL_MAX
+    const roh = [
+      Array.from({ length: spalten }, (_, c) => (c === 0 ? "Name" : `Sp${c}`)),
+      ...Array.from({ length: datenZeilen }, () => Array.from({ length: spalten }, () => "F")),
+    ];
+    const meta = new Map();
+    for (let r = 1; r <= datenZeilen; r += 1) {
+      for (let c = 0; c < spalten; c += 1) {
+        meta.set(`${r}:${c}`, { stilHinweis: { patternType: "solid", rgb: "DBEAFE" } });
+      }
+    }
+    const res = altplanErgebnisBauen({
+      format: "xlsx",
+      rohBlaetter: [{ name: "Gross", roh, ausgeblendet: false, merges: [], meta, zellFarben: new Map(), formelZellenAnzahl: 0, farbHinweiseAnzahl: 50_100 }],
+      hinweise: [],
+      g: { zeilen: 20_000, spalten: 200, zellen: 4_000_000, textZeichen: 10_000_000 },
+    });
+    expect(res.ok).toBe(true);
+    expect(res.blaetter[0].farbHinweiseGekuerzt).toBe(true);
+    expect(Object.keys(res.blaetter[0].zellFarben)).toHaveLength(50_000);
+    expect(res.hinweise.some((h) => h.code === "FARBHINWEISE_LIMIT")).toBe(true);
+    expect(res.ausgelasseneBereiche.some((a) => a.grund === "farbhinweise_limit")).toBe(true);
   });
 });
