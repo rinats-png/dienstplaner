@@ -828,4 +828,154 @@ describe("WR-02 (W-R02) — Dauerhafte Excel-V4-Import-Persistenz", () => {
       expect(jWrite.code, `write code: ${label}`).toBe("STORE_BESCHAEDIGT");
     }
   });
+
+  it("W-R02b (Bug 1): berücksichtigt beginnAm als Fallback für gueltigAb in laufKundenAusStoreLaden", async () => {
+    const inst = await frischeInstanz(wurzel);
+    await inst.store.setJSON("zahlung:zustand", {
+      betreiberdaten: {
+        firma: "Synthetik Abrechnung GmbH",
+        anschrift: "Musterstrasse 1\n10115 Berlin",
+        ustId: "DE123456789",
+        bankname: "Musterbank AG",
+        iban: SYNTH_IBAN,
+        bic: "COBADEFFXXX",
+        email: "abrechnung@beispiel.invalid",
+        steuersatz: 19,
+        zahlungsziel: 14,
+        kleinunternehmer: false,
+      },
+    });
+
+    // Zwei Verträge über Excel-V4-Import anlegen (speichert beginnAm, nicht gueltigAb)
+    const xlsx = baueSynthetischeV4Xlsx({
+      Kunden: {
+        kopf: ["Kunden-ID", "Firma", "PLZ", "CENTRIC Betriebs-ID", "Raum"],
+        zeilen: [
+          ["K-B1", "Start Januar GmbH", "10115", "m-b1-jan", "r-b1"],
+          ["K-B2", "Start Juni GmbH", "20095", "m-b2-jun", "r-b1"],
+        ],
+      },
+      Vertraege: {
+        kopf: ["Vertrags-ID", "Kunden-ID", "CENTRIC Betriebs-ID", "Tarif", "Status", "Beginn", "Raum"],
+        zeilen: [
+          ["V-B1", "K-B1", "m-b1-jan", "basis", "aktiv", "2027-01-01", "r-b1"],
+          ["V-B2", "K-B2", "m-b2-jun", "basis", "aktiv", "2027-06-01", "r-b1"],
+        ],
+      },
+    });
+    const { res: rVor, json: jVor } = await vorschauErstellen(inst.handler, xlsx);
+    expect(rVor.status).toBe(200);
+    const rImp = await inst.handler(baueReq("/api/abrechnung/excel-import", {
+      body: { aktion: "uebernehmen", modus: "test", vorschauId: jVor.daten.vorschauId, vorschauBestaetigt: true },
+    }));
+    expect(rImp.status).toBe(200);
+
+    // Zusätzliche Randfälle direkt anlegen:
+    // - m-b3-pref: gueltigAb (2027-01-01) hat Vorrang vor beginnAm (2027-06-01) -> in 2027-02 enthalten
+    // - m-b4-leer: leeres/Whitespace-gueltigAb fällt auf beginnAm (2027-06-01) zurück -> in 2027-02 übersprungen
+    const vertraege = await inst.store.get(VERTRAEGE_KEY, { type: "json" });
+    await inst.store.setJSON(VERTRAEGE_KEY, [
+      ...vertraege,
+      { vertragId: "V-B3", vertragsId: "V-B3", kundenNr: "K-B3", mandantId: "m-b3-pref", status: "aktiv", gueltigAb: "2027-01-01", beginnAm: "2027-06-01", raum: "r-b1" },
+      { vertragId: "V-B4", vertragsId: "V-B4", kundenNr: "K-B4", mandantId: "m-b4-leer", status: "aktiv", gueltigAb: "   ", beginnAm: "2027-06-01", raum: "r-b1" },
+    ]);
+
+    const laufVorlage = {
+      ustSatz: 19,
+      positionen: [{ text: "CENTRIC Basis (Test)", mengeZahl: 1, einzelCent: 8900 }],
+    };
+
+    const rFeb = await inst.handler(baueReq("/api/abrechnung/rechnungslauf", {
+      body: { aktion: "starten", modus: "test", monat: "2027-02", abrechnungstag: 1, rechnungVorlage: laufVorlage },
+    }));
+    const jFeb = await rFeb.json();
+    expect(rFeb.status).toBe(200);
+    expect(jFeb.daten.erstellt).toBe(2);
+    expect(jFeb.daten.fehler).toBe(0);
+    const febMandanten = jFeb.daten.monate[0].eintraege.map((e) => e.mandantId).sort();
+    expect(febMandanten).toEqual(["m-b1-jan", "m-b3-pref"]);
+
+    const rJun = await inst.handler(baueReq("/api/abrechnung/rechnungslauf", {
+      body: { aktion: "starten", modus: "test", monat: "2027-06", abrechnungstag: 1, rechnungVorlage: laufVorlage },
+    }));
+    const jJun = await rJun.json();
+    expect(rJun.status).toBe(200);
+    expect(jJun.daten.erstellt).toBe(4);
+    expect(jJun.daten.fehler).toBe(0);
+    const junMandanten = jJun.daten.monate[0].eintraege.map((e) => e.mandantId).sort();
+    expect(junMandanten).toEqual(["m-b1-jan", "m-b2-jun", "m-b3-pref", "m-b4-leer"]);
+  });
+
+  it("W-R02b (Bug 2): rollt Einzel-Key, migrierte Keys und Index bei Schreibfehler in excelVorschauFn sauber zurück", async () => {
+    const storeDir = path.join(wurzel, "centric");
+    const einzelDateien = async () => (await readdir(storeDir)).filter((f) => f.startsWith("abr%3Avorschau%3A") && f.endsWith(".json"));
+
+    // Fall A: Fehler beim Schreiben des Index löscht zuvor angelegten Einzel-Key (kein Verwaister)
+    let failIndex = true;
+    const instA = await frischeInstanz(wurzel, (real) => ({
+      get: (k, o) => real.get(k, o),
+      delete: (k) => real.delete(k),
+      setJSON: async (k, v, o) => {
+        if (k === VORSCHAU_INDEX_KEY && failIndex) {
+          failIndex = false;
+          throw new Error("simulierter index-fehler");
+        }
+        return real.setJSON(k, v, o);
+      },
+    }));
+    const { res: rA, json: jA } = await vorschauErstellen(instA.handler, standardXlsx());
+    expect(rA.status).toBe(503);
+    expect(jA.code).toBe("EXCEL_IMPORT_SPEICHERFEHLER");
+    expect(await einzelDateien()).toEqual([]);
+    expect(await instA.store.get(VORSCHAU_INDEX_KEY, { type: "json" })).toBeNull();
+
+    // Fall B: Index-Fehler + fehlgeschlagenes Delete -> 503 EXCEL_IMPORT_ROLLBACK_FEHLER ohne unbehandelten Fehler
+    const dirB = await mkdtemp(path.join(tmpdir(), "centric-wr02b-rb-"));
+    try {
+      const instB = await frischeInstanz(dirB, (real) => ({
+        get: (k, o) => real.get(k, o),
+        delete: async () => { throw new Error("simulierter delete-fehler"); },
+        setJSON: async (k, v, o) => {
+          if (k === VORSCHAU_INDEX_KEY) throw new Error("simulierter index-fehler");
+          return real.setJSON(k, v, o);
+        },
+      }));
+      const { res: rB, json: jB } = await vorschauErstellen(instB.handler, standardXlsx());
+      expect(rB.status).toBe(503);
+      expect(jB.code).toBe("EXCEL_IMPORT_ROLLBACK_FEHLER");
+    } finally {
+      await rm(dirB, { recursive: true, force: true });
+    }
+
+    // Fall C: Legacy-Migration + Fehler beim Leeren der Alt-Map rollt Migration, Einzel-Key und Index zurück
+    const dirC = await mkdtemp(path.join(tmpdir(), "centric-wr02b-leg-"));
+    try {
+      const instSeed = await frischeInstanz(dirC);
+      const { res: rSeed, json: jSeed } = await vorschauErstellen(instSeed.handler, standardXlsx());
+      expect(rSeed.status).toBe(200);
+      const seedEintrag = await instSeed.store.get(`${VORSCHAU_EINZEL_PRAEFIX}${jSeed.daten.vorschauId}`, { type: "json" });
+      await instSeed.store.delete(`${VORSCHAU_EINZEL_PRAEFIX}${jSeed.daten.vorschauId}`);
+      await instSeed.store.delete(VORSCHAU_INDEX_KEY);
+      const legacySnapshot = { vor_leg_rb: seedEintrag };
+      await instSeed.store.setJSON(VORSCHAU_KEY, legacySnapshot);
+
+      const instC = await frischeInstanz(dirC, (real) => ({
+        get: (k, o) => real.get(k, o),
+        delete: (k) => real.delete(k),
+        setJSON: async (k, v, o) => {
+          if (k === VORSCHAU_KEY) throw new Error("simulierter legacy-fehler");
+          return real.setJSON(k, v, o);
+        },
+      }));
+      const { res: rC, json: jC } = await vorschauErstellen(instC.handler, standardXlsx());
+      expect(rC.status).toBe(503);
+      expect(jC.code).toBe("EXCEL_IMPORT_SPEICHERFEHLER");
+      const filesC = (await readdir(path.join(dirC, "centric"))).filter((f) => f.startsWith("abr%3Avorschau%3A") && f.endsWith(".json"));
+      expect(filesC).toEqual([]);
+      expect(await instC.store.get(VORSCHAU_INDEX_KEY, { type: "json" })).toBeNull();
+      expect(await instC.store.get(VORSCHAU_KEY, { type: "json" })).toEqual(legacySnapshot);
+    } finally {
+      await rm(dirC, { recursive: true, force: true });
+    }
+  });
 });
