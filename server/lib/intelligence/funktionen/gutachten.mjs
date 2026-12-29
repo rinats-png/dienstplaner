@@ -25,7 +25,7 @@ import { dim_ } from "../../regelwerk.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
 import { KiFehler } from "../fehler.mjs";
-import { sperrlisteBilden, textPruefen } from "../leckpruefung.mjs";
+import { sperrlisteBilden, textPruefen, bekannteAliasPlatzhalterEntfernen } from "../leckpruefung.mjs";
 import { befundErklaeren, MIT_WORTLAUT, ERKLAERER_PERSONEN } from "./erklaerer.mjs";
 import { ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
 
@@ -565,11 +565,21 @@ export function gutachtenGegenrechnung(a) {
     const erlaubteWerte = new Set();
     const erlaubteZeiten = [];
     const erlaubteDaten = [];
+    const erlaubteMonate = [];
     const datumDazu = (d) => { if (typeof d === "string" && istIsoTag(d) && !erlaubteDaten.includes(d)) erlaubteDaten.push(d); };
+    const monatDazu = (m) => { if (typeof m === "string" && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(m) && !erlaubteMonate.includes(m)) erlaubteMonate.push(m); };
     const zeitDazu = (z) => { if (typeof z === "string" && /^\d{1,2}:\d{2}$/.test(z) && !erlaubteZeiten.includes(z)) erlaubteZeiten.push(z); };
     if (istObj(paket.zeitraum)) {
       datumDazu(paket.zeitraum.von);
       datumDazu(paket.zeitraum.bis);
+      if (istIsoTag(paket.zeitraum.von)) monatDazu(paket.zeitraum.von.slice(0, 7));
+      if (istIsoTag(paket.zeitraum.bis)) monatDazu(paket.zeitraum.bis.slice(0, 7));
+    }
+    monatDazu(paket.regelstand);
+    monatDazu(paket.tarifstand);
+    if (istObj(paket.versionen)) {
+      monatDazu(paket.versionen.regelstand);
+      monatDazu(paket.versionen.tarifstand);
     }
     for (const f of paket.fakten) {
       if (!istObj(f)) continue;
@@ -587,7 +597,7 @@ export function gutachtenGegenrechnung(a) {
       datumDazu(f.bis);
     }
     if (jeRef.size > 0) {
-      if (!ausgabeZahlenInMenge(ausgabe, erlaubteWerte, { jeRef, erlaubteDaten, erlaubteZeiten })) {
+      if (!ausgabeZahlenInMenge(ausgabe, erlaubteWerte, { jeRef, erlaubteDaten, erlaubteZeiten, erlaubteMonate })) {
         return { ok: false };
       }
     }
@@ -640,8 +650,8 @@ async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFre
       const [h, mi] = s.split(":").map(Number);
       return h * 60 + mi;
     };
-    if (Array.isArray(rohBasis.dienstarten)) {
-      for (const da of rohBasis.dienstarten) {
+    if (istObj(sicht) && Array.isArray(sicht.dienstarten)) {
+      for (const da of sicht.dienstarten) {
         if (!istObj(da)) continue;
         const s = typeof da.start === "string" && zeitRe.test(da.start) ? da.start : null;
         const en = typeof da.ende === "string" && zeitRe.test(da.ende) ? da.ende : null;
@@ -681,8 +691,9 @@ async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFre
     const text = e.status === "fertig" && istObj(e.ergebnis) && typeof e.ergebnis.text === "string" ? e.ergebnis.text.trim() : "";
     const k = e.kennzeichnung;
     if (!text || !gutachtenTextZulaessig(text) || !istObj(k) || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) return null;
-    if (gutachtenGegenrechnung({ ausgabe: { text }, paket: { funktion: "F18", zeitraum: { von, bis }, fakten } }).ok !== true) return null;
-    if (!textPruefen(text, sperrliste).ok) return null;
+    const pruefText = istObj(sicht) ? bekannteAliasPlatzhalterEntfernen(text, { ...sicht, personen: [] }) : text;
+    if (gutachtenGegenrechnung({ ausgabe: { text: pruefText }, paket: { funktion: "F18", zeitraum: { von, bis }, fakten } }).ok !== true) return null;
+    if (!textPruefen(pruefText, sperrliste).ok) return null;
     return {
       verfuegbar: true,
       text,

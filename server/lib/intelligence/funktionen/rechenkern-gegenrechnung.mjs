@@ -241,18 +241,28 @@ export function rechenkernGegenrechnungErzeugen(o) {
 
       if (STRENGE_AUSGABE_ZAHLEN.has(funktion)) {
         const erlaubteWerte = new Set(alleKennzahlen.values());
-        /* Exakte Paket-/Zeitraumgrenzen, Tagesdatum und im Paket geführte ISO-Daten vor dem Zahlenscan maskieren. */
+        /* Exakte Paket-/Zeitraumgrenzen, Tagesdatum, Paketmonate und im Paket geführte ISO-Daten vor dem Zahlenscan maskieren. */
         const erlaubteDaten = [];
+        const erlaubteMonate = [];
         const datumDazu = (d) => { if (istDatum(d) && !erlaubteDaten.includes(d)) erlaubteDaten.push(d); };
+        const monatDazu = (m) => { if (typeof m === "string" && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(m) && !erlaubteMonate.includes(m)) erlaubteMonate.push(m); };
         datumDazu(zeitraum.von);
         datumDazu(zeitraum.bis);
         datumDazu(tag);
+        monatDazu(zeitraum.von.slice(0, 7));
+        monatDazu(zeitraum.bis.slice(0, 7));
+        monatDazu(paket.regelstand);
+        monatDazu(paket.tarifstand);
+        if (istObj(paket.versionen)) {
+          monatDazu(paket.versionen.regelstand);
+          monatDazu(paket.versionen.tarifstand);
+        }
         for (const f of paket.fakten) {
           if (f.art === "datum") datumDazu(f.wert);
           datumDazu(f.datum);
           datumDazu(f.bis);
         }
-        if (!ausgabeZahlenInMenge(ausgabe, erlaubteWerte, { jeRef: alleKennzahlen, erlaubteDaten })) return { ok: false };
+        if (!ausgabeZahlenInMenge(ausgabe, erlaubteWerte, { jeRef: alleKennzahlen, erlaubteDaten, erlaubteMonate })) return { ok: false };
       }
       return { ok: true };
     } catch { return { ok: false }; }

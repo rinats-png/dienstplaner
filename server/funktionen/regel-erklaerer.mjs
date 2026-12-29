@@ -19,7 +19,7 @@ import { betriebstag } from "../lib/betriebszeit.mjs";
 import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
 import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 import { ausgabeZahlenInMenge } from "../lib/intelligence/funktionen/personalansatz-fakten.mjs";
-import { sperrlisteBilden, textPruefen } from "../lib/intelligence/leckpruefung.mjs";
+import { sperrlisteBilden, textPruefen, bekannteAliasPlatzhalterEntfernen } from "../lib/intelligence/leckpruefung.mjs";
 
 /* ==========================================================================
    REGEL-ERKLÄRER (54-F16, 54-F17) — deterministische HTTP-Route mit optionalem
@@ -166,13 +166,15 @@ async function regelZusammenfassungHolen(dispatcher, funktion, sitzung, sperrlis
     if (!text || [...text].length > KI_TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) {
       return null;
     }
+    const pruefText = opt.platzhalterSicht ? bekannteAliasPlatzhalterEntfernen(text, opt.platzhalterSicht) : text;
     const ausgabeOpt = {
       erlaubteDaten,
       ...(Array.isArray(opt.erlaubteZeiten) && opt.erlaubteZeiten.length > 0 ? { erlaubteZeiten: opt.erlaubteZeiten } : {}),
       ...(Array.isArray(opt.erlaubteRefs) && opt.erlaubteRefs.length > 0 ? { erlaubteRefs: opt.erlaubteRefs } : {}),
+      ...(Array.isArray(opt.erlaubteMonate) && opt.erlaubteMonate.length > 0 ? { erlaubteMonate: opt.erlaubteMonate } : {}),
     };
-    if (!ausgabeZahlenInMenge({ text }, erlaubteWerte, ausgabeOpt)) return null;
-    if (!textPruefen(text, sperrliste).ok) return null;
+    if (!ausgabeZahlenInMenge({ text: pruefText }, erlaubteWerte, ausgabeOpt)) return null;
+    if (!textPruefen(pruefText, sperrliste).ok) return null;
     return {
       verfuegbar: true,
       quelle: "gemini",
@@ -317,11 +319,22 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
               erlaubteDatenF16.push(iso);
             }
           }
-          const erlaubteZeitenF16 = dienstartZeitenSammeln(mandant);
+          const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
+          let sichtF16 = null;
+          try {
+            const idxF16 = betriebIndexAusSitzung(sitzung, bestand);
+            if (idxF16 !== null) {
+              const sbF16 = bestandFuerRolle(bestand, { ...sitzung, betrieb: idxF16 });
+              const cand = sbF16 && Array.isArray(sbF16.mandanten) ? sbF16.mandanten[0] : null;
+              if (cand && typeof cand === "object" && !Array.isArray(cand)) sichtF16 = cand;
+            }
+          } catch {
+            sichtF16 = null;
+          }
+          const erlaubteZeitenF16 = sichtF16 ? dienstartZeitenSammeln(sichtF16) : [];
           for (const z of satzBereinigt.match(/\b\d{1,2}:\d{2}\b/g) || []) {
             if (!erlaubteZeitenF16.includes(z)) erlaubteZeitenF16.push(z);
           }
-          const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
           zusammenfassung = await regelZusammenfassungHolen(
             dispatcher,
             "F16",
@@ -330,7 +343,11 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
             { zeitraum: { von: heuteTag, bis: heuteTag }, fremdtext: [satzBereinigt] },
             erlaubteWerte,
             erlaubteDatenF16,
-            { erlaubteZeiten: erlaubteZeitenF16 },
+            {
+              erlaubteZeiten: erlaubteZeitenF16,
+              erlaubteMonate: [heuteTag.slice(0, 7)],
+              ...(sichtF16 ? { platzhalterSicht: { ...sichtF16, personen: [] } } : {}),
+            },
           );
           if (zusammenfassung) {
             const sperre = await nachPruefungRegel(s, "F16", req);
@@ -354,13 +371,15 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
       const sperrliste = sperrlisteBilden(mandant, { raum: s.bestand });
       const heuteTag = betriebstag(new Date());
       const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
+      let sichtF17 = null;
       let kernFaktenF17 = [];
       try {
         const idxF17 = betriebIndexAusSitzung(sitzung, bestand);
         if (idxF17 !== null) {
           const sbF17 = bestandFuerRolle(bestand, { ...sitzung, betrieb: idxF17 });
-          const sichtF17 = sbF17 && Array.isArray(sbF17.mandanten) ? sbF17.mandanten[0] : null;
-          if (sichtF17 && typeof sichtF17 === "object" && !Array.isArray(sichtF17)) {
+          const cand = sbF17 && Array.isArray(sbF17.mandanten) ? sbF17.mandanten[0] : null;
+          if (cand && typeof cand === "object" && !Array.isArray(cand)) {
+            sichtF17 = cand;
             kernFaktenF17 = faktenquelleErzeugen({ heute: () => heuteTag })({
               funktion: "F17",
               sicht: sichtF17,
@@ -370,6 +389,7 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
           }
         }
       } catch {
+        sichtF17 = null;
         kernFaktenF17 = [];
       }
       const f17Fakten = [...kernFaktenF17, ...regelKonflikteFakten(mandant, { von: heuteTag, bis: heuteTag })];
@@ -391,7 +411,11 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
         { zeitraum: { von: heuteTag, bis: heuteTag } },
         erlaubteWerteF17,
         [heuteTag],
-        { erlaubteRefs: erlaubteRefsF17 },
+        {
+          erlaubteRefs: erlaubteRefsF17,
+          erlaubteMonate: [heuteTag.slice(0, 7)],
+          ...(sichtF17 ? { platzhalterSicht: { ...sichtF17, personen: [] } } : {}),
+        },
       );
       if (zusammenfassung) {
         const sperre = await nachPruefungRegel(s, "F17", req);

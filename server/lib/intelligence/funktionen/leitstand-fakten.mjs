@@ -10,7 +10,7 @@ import { fruehwarnungen, abschlussPruefliste, wochenbriefing } from "../../leits
 import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { addDays } from "../../regelwerk.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
-import { sperrlisteBilden, textPruefen } from "../leckpruefung.mjs";
+import { sperrlisteBilden, textPruefen, bekannteAliasPlatzhalterEntfernen } from "../leckpruefung.mjs";
 import { ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
 
 const LEITSTAND_GEMINI_TEXT_MAX = 4000;
@@ -170,10 +170,16 @@ export async function leitstandMitDispatcher(o) {
     const jeRef = zaehlenAusErgebnis(o.funktion, eintraege);
     /** @type {string[]} */
     const erlaubteDaten = [];
+    /** @type {string[]} */
+    const erlaubteMonate = [];
     const datumDazu = (d) => { if (istIsoDatum(d) && !erlaubteDaten.includes(d)) erlaubteDaten.push(d); };
+    const monatDazu = (m) => { if (typeof m === "string" && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(m) && !erlaubteMonate.includes(m)) erlaubteMonate.push(m); };
     datumDazu(o.zeitraum.von);
     datumDazu(o.zeitraum.bis);
     datumDazu(o.heute);
+    monatDazu(o.zeitraum.von.slice(0, 7));
+    monatDazu(o.zeitraum.bis.slice(0, 7));
+    monatDazu(o.heute.slice(0, 7));
     for (const eintrag of eintraege) {
       if (!eintrag || typeof eintrag !== "object") continue;
       datumDazu(eintrag.datum);
@@ -181,10 +187,27 @@ export async function leitstandMitDispatcher(o) {
       datumDazu(eintrag.von);
       datumDazu(eintrag.bis);
     }
-    if (!ausgabeZahlenInMenge({ text }, new Set(jeRef.values()), { jeRef, erlaubteDaten })) {
+    const aktivePersonen = o.sicht && typeof o.sicht === "object" && Array.isArray(o.sicht.personen)
+      ? o.sicht.personen.filter((p) => p && typeof p === "object"
+        && !(typeof p.eintritt === "string" && istIsoDatum(p.eintritt) && p.eintritt > o.zeitraum.bis)
+        && !(typeof p.austritt === "string" && istIsoDatum(p.austritt) && p.austritt < o.zeitraum.von))
+      : [];
+    if (o.funktion === "F12" && o.sicht && typeof o.sicht === "object" && o.sicht.abweichungen && typeof o.sicht.abweichungen === "object") {
+      const aktiveIds = new Set(aktivePersonen.filter((p) => p.id !== undefined && p.id !== null).map((p) => String(p.id)));
+      for (const k of Object.keys(o.sicht.abweichungen)) {
+        const [pid, tag] = String(k).split("|");
+        if (!aktiveIds.has(pid) || !istIsoDatum(tag) || tag < o.zeitraum.von || tag > o.zeitraum.bis) continue;
+        datumDazu(tag);
+      }
+    }
+    const platzhalterSicht = o.sicht && typeof o.sicht === "object"
+      ? { ...o.sicht, personen: o.funktion === "F12" ? aktivePersonen : [] }
+      : null;
+    const pruefText = platzhalterSicht ? bekannteAliasPlatzhalterEntfernen(text, platzhalterSicht) : text;
+    if (!ausgabeZahlenInMenge({ text: pruefText }, new Set(jeRef.values()), { jeRef, erlaubteDaten, erlaubteMonate })) {
       return { ...basis, zusammenfassung: null };
     }
-    if (!textPruefen(text, sperrliste).ok) {
+    if (!textPruefen(pruefText, sperrliste).ok) {
       return { ...basis, zusammenfassung: null };
     }
     if (enthaeltErfundeneBewertung(text, basis.nichtBewertet)) {

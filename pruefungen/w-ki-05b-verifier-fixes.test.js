@@ -28,8 +28,9 @@ import { faktenpaketBilden } from "../server/lib/intelligence/faktenpaket.mjs";
 import { sperrlisteBilden, leckPruefen } from "../server/lib/intelligence/leckpruefung.mjs";
 import { planvorschlagMitDispatcher, planvorschlagKennzahlenGeprueft, planvorschlagTextZulaessig, planvorschlagFaktenquelle } from "../server/lib/intelligence/funktionen/planvorschlag-fakten.mjs";
 import { rechenkernGegenrechnungErzeugen } from "../server/lib/intelligence/funktionen/rechenkern-gegenrechnung.mjs";
-import { leitstandKennzahlenGeprueft, leitstandFaktenquelle } from "../server/lib/intelligence/funktionen/leitstand-fakten.mjs";
-import { ausgabeZahlenInMenge, personalansatzFaktenquelle } from "../server/lib/intelligence/funktionen/personalansatz-fakten.mjs";
+import { leitstandKennzahlenGeprueft, leitstandFaktenquelle, leitstandMitDispatcher } from "../server/lib/intelligence/funktionen/leitstand-fakten.mjs";
+import { ausgabeZahlenInMenge, personalansatzFaktenquelle, personalansatzMitDispatcher } from "../server/lib/intelligence/funktionen/personalansatz-fakten.mjs";
+import { bekannteAliasPlatzhalterEntfernen } from "../server/lib/intelligence/leckpruefung.mjs";
 import { schichtmodellFaktenquelle } from "../server/lib/intelligence/funktionen/schichtmodell-fakten.mjs";
 import { GEMINI_SYSTEM_ANWEISUNG, GEMINI_F5_UEBERSETZUNG_ANWEISUNG } from "../server/lib/intelligence/transport/http-transport.mjs";
 import { personalansatzGegenrechnung } from "../server/lib/intelligence/funktionen/personalansatz-fakten.mjs";
@@ -1051,5 +1052,150 @@ describe("9. Live-Gemini-Verifier-Fixes (54-F13, F4, F12, F6, F8, F10, F14, F16,
     };
     expect(ausgabePruefen({ ausgabe: { text: "ükonto_negativ: 3." }, paket: pKzNeg, sperrliste: liveSperr }).codes).toContain("P-02");
     expect(ausgabePruefen({ ausgabe: { text: "konto_negativä: 3." }, paket: pKzNeg, sperrliste: liveSperr }).codes).toContain("P-02");
+  });
+
+  it("10. PR #939 Pinpoint-Fixes (54-F13, F12, F14, F16, F18) — positiv & Null-Abschwächung", async () => {
+    // 1) 54-F13: GEMINI_SYSTEM_ANWEISUNG fordert strikt {"text": "..."} ohne bausteine/titel/inhalt; fabrizierte bausteine bleiben P-07
+    expect(GEMINI_SYSTEM_ANWEISUNG).toContain("{\"text\": \"...\"}");
+    expect(GEMINI_SYSTEM_ANWEISUNG).toContain("\"bausteine\"");
+    expect(GEMINI_SYSTEM_ANWEISUNG).toContain("\"titel\"");
+    const f13Paket = {
+      schemaVersion: "1.0",
+      funktion: "F13",
+      versionen: liveVersionen,
+      zeitraum: ZR_DEZ,
+      fakten: [
+        { id: "f.0", feld: "kennzahl.wert", ref: "plan.dienste", art: "zahl", wert: 77 },
+        { id: "f.1", feld: "kennzahl.wert", ref: "plan.stunden", art: "zahl", wert: 578 },
+        { id: "f.2", feld: "kennzahl.wert", ref: "f13.stellen_gesamt", art: "zahl", wert: 10 },
+      ],
+    };
+    const f13Clean = "Für den Zeitraum 2026-12-01 bis 2026-12-31 liegen folgende Plan- und Auswertungskennzahlen vor: plan.dienste: 77, plan.stunden: 578, f13.stellen_gesamt: 10.";
+    expect(ausgabePruefen({ ausgabe: { text: f13Clean }, paket: f13Paket, sperrliste: liveSperr })).toMatchObject({ ok: true });
+    expect(ausgabePruefen({
+      ausgabe: { text: f13Clean, bausteine: [{ titel: "Abwesenheiten", inhalt: "Test" }] },
+      paket: f13Paket,
+      sperrliste: liveSperr,
+    }).codes).toContain("P-07");
+
+    // 2) 54-F12: exaktes YYYY-MM (2026-12 aus versionen/zeitraum) + Schichtdaten + rückübersetzte Platzhalter passieren; halluzinierter Monat 2025-07 -> P-02
+    const f12Paket = {
+      schemaVersion: "1.0",
+      funktion: "F12",
+      versionen: liveVersionen,
+      zeitraum: ZR_DEZ,
+      fakten: [
+        { id: "f.0", feld: "kennzahl.wert", ref: "konto_negativ", art: "zahl", wert: 3 },
+        { id: "f.1", feld: "kennzahl.wert", ref: "tausch_offen", art: "zahl", wert: 1 },
+        { id: "f.2", feld: "schicht.dienst", art: "kennung", wert: "D_WCBFWVTH", alias: "P_JKPKCJDV", datum: "2026-12-27" },
+        { id: "f.3", feld: "schicht.dienst", art: "kennung", wert: "D_MHZPCFNR", alias: "P_JKPKCJDV", datum: "2026-12-30" },
+      ],
+    };
+    const f12ModelText = "Im Zeitraum von 2026-12-01 bis 2026-12-31 gilt der Regelstand 2026-12 sowie der Tarifstand 2026-12. Die Person P_JKPKCJDV erhält am Datum 2026-12-27 den Schicht.dienst D_WCBFWVTH und am Datum 2026-12-30 den Schicht.dienst D_MHZPCFNR. Kennzahl.wert für konto_negativ beträgt 3, kennzahl.wert für tausch_offen beträgt 1.";
+    expect(ausgabePruefen({ ausgabe: { text: f12ModelText }, paket: f12Paket, sperrliste: liveSperr })).toMatchObject({ ok: true });
+    expect(ausgabePruefen({
+      ausgabe: { text: "Im Zeitraum von 2026-12-01 bis 2026-12-31 gilt der Regelstand 2025-07." },
+      paket: f12Paket,
+      sperrliste: liveSperr,
+    }).codes).toContain("P-02");
+
+    const f12BackText = "Im Zeitraum von 2026-12-01 bis 2026-12-31 gilt der Regelstand 2026-12 sowie der Tarifstand 2026-12. Die Person {{person:m1}} erhält am Datum 2026-12-27 den Schicht.dienst {{dienst:S}} und am Datum 2026-12-30 den Schicht.dienst {{dienst:S}}. Die Person {{person:m2}} erhält am Datum 2026-12-29 den Schicht.dienst {{dienst:S}}. Kennzahl.wert für konto_negativ beträgt 3, kennzahl.wert für tausch_offen beträgt 1.";
+    const f12Ok = await leitstandMitDispatcher({
+      dispatcher: f13Dispatcher(f12BackText),
+      sitzung: liveSitzung,
+      funktion: "F12",
+      sicht: liveSicht,
+      rohMandant: alphaLive,
+      zeitraum: ZR_DEZ,
+      heute: TAG,
+    });
+    expect(f12Ok.zusammenfassung).toMatchObject({ verfuegbar: true, text: f12BackText });
+    const f12BadMonat = await leitstandMitDispatcher({
+      dispatcher: f13Dispatcher("Regelstand 2025-07: konto_negativ: 3."),
+      sitzung: liveSitzung,
+      funktion: "F12",
+      sicht: liveSicht,
+      rohMandant: alphaLive,
+      zeitraum: ZR_DEZ,
+      heute: TAG,
+    });
+    expect(f12BadMonat.zusammenfassung).toBeNull();
+
+    // 3) 54-F14: Zwischen-Schichtdatum 2026-12-30 + rückübersetzte aktive Platzhalter passieren; Datum außerhalb 2027-02-15 & unbekannter Platzhalter abgelehnt
+    const f14BackText = "Im Zeitraum von 2026-12-29 bis 2027-01-04 sind die Personen {{person:l1}}, {{person:p1}}, {{person:m1}}, {{person:m2}} und {{person:kd1}} vorhanden. Die Kennzahl basis_kapazitaetStunden beträgt 130.8 Stunden, basis_befundeRuhezeit: 2, basis_befundeSchwer: 2, basis_qualOhneReserve: 0, differenz_befundeRuhezeit: 0, differenz_befundeSchwer: 0, differenz_kapazitaetStunden: 0, differenz_qualOhneReserve: 0, variante_befundeRuhezeit: 2, variante_befundeSchwer: 2, variante_kapazitaetStunden: 130.8 Stunden, variante_qualOhneReserve: 0. Am 2026-12-29 hat {{person:l1}} den Dienst {{dienst:F}}. Am 2026-12-30 hat {{person:m1}} den Dienst {{dienst:S}} und {{person:m2}} den Dienst {{dienst:F}}.";
+    const f14Ok = await personalansatzMitDispatcher({
+      dispatcher: f13Dispatcher(f14BackText),
+      sitzung: liveSitzung,
+      funktion: "F14",
+      sicht: liveSicht,
+      rohMandant: alphaLive,
+      zeitraum: { von: TAG, bis: "2027-01-04" },
+      heute: TAG,
+      parameter: { abwesenheitsquote: 10 },
+      imTarif: true,
+    });
+    expect(f14Ok.zusammenfassung).toMatchObject({ verfuegbar: true, text: f14BackText });
+    const f14BadDatum = await personalansatzMitDispatcher({
+      dispatcher: f13Dispatcher("Am 2027-02-15 beträgt basis_kapazitaetStunden 130.8 Stunden."),
+      sitzung: liveSitzung,
+      funktion: "F14",
+      sicht: liveSicht,
+      rohMandant: alphaLive,
+      zeitraum: { von: TAG, bis: "2027-01-04" },
+      heute: TAG,
+      parameter: { abwesenheitsquote: 10 },
+      imTarif: true,
+    });
+    expect(f14BadDatum.zusammenfassung).toBeNull();
+
+    // 4) 54-F16: rückübersetztes {{dienst:F930}} + Dienstartzeiten passieren; unbelegte Zeit 11:11 oder {{person:m1}} abgelehnt
+    const f16BackText = "Im Zeitraum von 2026-12-29 bis 2026-12-29 gelten folgende Zeiten für Dienstarten: für {{dienst:F}} Beginn: 06:00 und Ende: 14:00, für {{dienst:F930}} Beginn: 09:30 und Ende: 17:30, für {{dienst:N}} Beginn: 22:00 und Ende: 06:00 sowie für {{dienst:S}} Beginn: 14:00 und Ende: 22:00. Die Qualifikation assistenz ist vorhanden: true, und die Qualifikation pfk ist vorhanden: true.";
+    const f16Clean = bekannteAliasPlatzhalterEntfernen(f16BackText, { ...liveSicht, personen: [] });
+    expect(ausgabeZahlenInMenge(
+      { text: f16Clean },
+      new Set([3]),
+      { erlaubteDaten: [TAG], erlaubteZeiten: ["06:00", "14:00", "09:30", "17:30", "22:00"], erlaubteMonate: [MONAT] },
+    )).toBe(true);
+    expect(ausgabeZahlenInMenge(
+      { text: bekannteAliasPlatzhalterEntfernen("Für {{dienst:F930}} Beginn: 11:11.", { ...liveSicht, personen: [] }) },
+      new Set([3]),
+      { erlaubteDaten: [TAG], erlaubteZeiten: ["06:00", "14:00", "09:30", "17:30", "22:00"], erlaubteMonate: [MONAT] },
+    )).toBe(false);
+    expect(ausgabeZahlenInMenge(
+      { text: bekannteAliasPlatzhalterEntfernen("Für {{person:m1}} Beginn: 06:00.", { ...liveSicht, personen: [] }) },
+      new Set([3]),
+      { erlaubteDaten: [TAG], erlaubteZeiten: ["06:00"], erlaubteMonate: [MONAT] },
+    )).toBe(false);
+
+    // 5) 54-F18: rückübersetztes {{dienst:F930}} + dienstart.beginn/ende/dauer (480 min) + gutachten.* + plan.* passieren; 11:11, 999, 2027-02-15, {{person:m1}} abgelehnt
+    const f18BackText = "Für den Zeitraum von 2026-12-01 bis 2026-12-31 liegen folgende Fakten vor. Unter befund.regel sind zum Datum 2026-12-01 die Kennungen folge und nachtfolge verzeichnet. Für die Dienstarten gelten folgende Angaben: {{dienst:N}} mit dienstart.beginn: 22:00, dienstart.ende: 06:00, dienstart.dauer: 480 min; {{dienst:F930}} mit dienstart.beginn: 09:30, dienstart.ende: 17:30, dienstart.dauer: 480 min; {{dienst:F}} mit dienstart.beginn: 06:00, dienstart.ende: 14:00, dienstart.dauer: 480 min; {{dienst:S}} mit dienstart.beginn: 14:00, dienstart.ende: 22:00, dienstart.dauer: 480 min. Die Kennzahlen zu gutachten lauten: gutachten.befunde_gesamt: 14, gutachten.eingeteilt: 77, gutachten.konflikt_gruppen: 4, gutachten.offen: 0, gutachten.ohne_reserve: 0, gutachten.probe_geprueft: 0, gutachten.probe_ohne_ersatz: 0, gutachten.qual_offen: 0, gutachten.stellen: 0. Die Kennzahlen zu plan lauten: plan.befunde: 14, plan.dienste: 77, plan.schwer: 5, plan.stunden: 578, plan.ueberbesetzt: 0, plan.unterbesetzt: 0.";
+    const f18Ok = await begutachten({
+      sitzung: liveSitzung,
+      anfrage: { ym: MONAT, creditsFreigabe: 20 },
+      heute: TAG,
+      ladeBestand: async () => liveBestand,
+      freigegeben: true,
+      dispatcher: f13Dispatcher(f18BackText),
+      rohMandant: alphaLive,
+    });
+    expect(f18Ok.zusammenfassung).toMatchObject({ verfuegbar: true, text: f18BackText });
+    for (const badF18 of [
+      "Zeitraum 2026-12-01 bis 2026-12-31: {{dienst:F930}} Beginn 11:11.",
+      "Zeitraum 2026-12-01 bis 2026-12-31: {{dienst:F930}} Dauer 999 min.",
+      "Am 2027-02-15: gutachten.eingeteilt: 77.",
+      "Zeitraum 2026-12-01 bis 2026-12-31: {{person:m1}} hat gutachten.eingeteilt: 77.",
+      "Zeitraum 2026-12-01 bis 2026-12-31: {{dienst:X999}} hat gutachten.eingeteilt: 77.",
+    ]) {
+      const f18Bad = await begutachten({
+        sitzung: liveSitzung,
+        anfrage: { ym: MONAT, creditsFreigabe: 20 },
+        heute: TAG,
+        ladeBestand: async () => liveBestand,
+        freigegeben: true,
+        dispatcher: f13Dispatcher(badF18),
+        rohMandant: alphaLive,
+      });
+      expect(f18Bad.zusammenfassung, badF18).toBeUndefined();
+    }
   });
 });
