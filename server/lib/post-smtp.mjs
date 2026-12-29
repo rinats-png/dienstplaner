@@ -157,7 +157,10 @@ export const ANHANG_MIME_ALLOWLIST = Object.freeze(new Set([
   "text/plain",
 ]));
 export const ANHANG_MAX_BYTES = 10 * 1024 * 1024;
-const CID_RE = /^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+$/;
+export const INLINE_BILD_MAX_BYTES = 256 * 1024;
+export const ANHANG_GESAMT_MAX_BYTES = 15 * 1024 * 1024;
+const PNG_SIGNATUR = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const CID_RE = /^[A-Za-z0-9._-]+@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/;
 const BASE64_STRENG_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 
 const headerFrei = (w) => typeof w === "string" && !/[\r\n\0]/.test(w);
@@ -185,8 +188,8 @@ function dateinamePruefen(roh, art) {
     throw new SmtpFehler(`${art}-Dateiname ist ungültig.`, "dauerhaft");
   }
   const sauber = roh.trim();
-  if (sauber.length > 120) {
-    throw new SmtpFehler(`${art}-Dateiname ist zu lang.`, "dauerhaft");
+  if (sauber.length > 120 || sauber.includes("..")) {
+    throw new SmtpFehler(`${art}-Dateiname ist ungültig oder zu lang.`, "dauerhaft");
   }
   return sauber;
 }
@@ -215,7 +218,7 @@ function cidPruefen(roh) {
   return roh.trim();
 }
 
-function zuBuffer(eintrag, art) {
+function zuBuffer(eintrag, art, maxBytes = ANHANG_MAX_BYTES) {
   const quelle = eintrag.daten !== undefined ? eintrag.daten : eintrag.inhalt;
   let buf;
   if (Buffer.isBuffer(quelle)) {
@@ -231,7 +234,7 @@ function zuBuffer(eintrag, art) {
   } else {
     throw new SmtpFehler(`${art}-Daten fehlen oder sind ungültig.`, "dauerhaft");
   }
-  if (buf.length < 1 || buf.length > ANHANG_MAX_BYTES) {
+  if (buf.length < 1 || buf.length > maxBytes) {
     throw new SmtpFehler(`${art}-Größe außerhalb des zulässigen Rahmens.`, "dauerhaft");
   }
   return buf;
@@ -270,6 +273,7 @@ export function validiereMailErweiterungen(opt = {}) {
     ? formatAdresseKopf(String(o.replyTo), "Reply-To-Adresse")
     : null;
   const inlineBilder = [];
+  let gesamtBytes = 0;
   if (o.inlineBilder !== undefined && o.inlineBilder !== null) {
     if (!Array.isArray(o.inlineBilder)) throw new SmtpFehler("inlineBilder muss eine Liste sein.", "dauerhaft");
     if (o.inlineBilder.length > 8) throw new SmtpFehler("Zu viele Inline-Bilder.", "dauerhaft");
@@ -277,11 +281,19 @@ export function validiereMailErweiterungen(opt = {}) {
     for (const eintrag of o.inlineBilder) {
       if (!eintrag || typeof eintrag !== "object") throw new SmtpFehler("Inline-Bild-Eintrag ist ungültig.", "dauerhaft");
       const cid = cidPruefen(eintrag.cid);
-      if (cids.has(cid)) throw new SmtpFehler("Doppelte Content-ID in inlineBilder.", "dauerhaft");
-      cids.add(cid);
+      const cidSchluessel = cid.toLowerCase();
+      if (cids.has(cidSchluessel)) throw new SmtpFehler("Doppelte Content-ID in inlineBilder.", "dauerhaft");
+      cids.add(cidSchluessel);
       const contentType = mimeTypPruefen(eintrag.contentType, INLINE_MIME_ALLOWLIST, "Inline-Bild");
       const dateiname = dateinamePruefen(eintrag.dateiname, "Inline-Bild");
-      const daten = zuBuffer(eintrag, "Inline-Bild");
+      const daten = zuBuffer(eintrag, "Inline-Bild", INLINE_BILD_MAX_BYTES);
+      if (daten.length < 24 || !daten.subarray(0, 8).equals(PNG_SIGNATUR)) {
+        throw new SmtpFehler("Inline-Bild enthält keine gültige PNG-Signatur.", "dauerhaft");
+      }
+      gesamtBytes += daten.length;
+      if (gesamtBytes > ANHANG_GESAMT_MAX_BYTES) {
+        throw new SmtpFehler("Gesamtgröße aller Inline-Bilder und Anhänge überschreitet 15 MB.", "dauerhaft");
+      }
       inlineBilder.push({ cid, contentType, dateiname, daten });
     }
   }
@@ -293,7 +305,11 @@ export function validiereMailErweiterungen(opt = {}) {
       if (!eintrag || typeof eintrag !== "object") throw new SmtpFehler("Anhang-Eintrag ist ungültig.", "dauerhaft");
       const contentType = mimeTypPruefen(eintrag.contentType, ANHANG_MIME_ALLOWLIST, "Anhang");
       const dateiname = dateinamePruefen(eintrag.dateiname, "Anhang");
-      const daten = zuBuffer(eintrag, "Anhang");
+      const daten = zuBuffer(eintrag, "Anhang", ANHANG_MAX_BYTES);
+      gesamtBytes += daten.length;
+      if (gesamtBytes > ANHANG_GESAMT_MAX_BYTES) {
+        throw new SmtpFehler("Gesamtgröße aller Inline-Bilder und Anhänge überschreitet 15 MB.", "dauerhaft");
+      }
       anhaenge.push({ contentType, dateiname, daten });
     }
   }
@@ -368,7 +384,7 @@ export function baueNachricht({
     if (typeof html !== "string" || html.includes("\0")) {
       throw new SmtpFehler("HTML-Inhalt ist ungültig.", "dauerhaft");
     }
-    htmlQp = kodiereQp(html);
+    htmlQp = html.trim() ? kodiereQp(html) : null;
   }
   if (erw.inlineBilder.length > 0 && htmlQp === null) {
     throw new SmtpFehler("inlineBilder erfordern einen HTML-Inhalt.", "dauerhaft");
@@ -432,7 +448,7 @@ export function baueNachricht({
         b.b64,
       ].join("\r\n"));
       htmlOderRelated = [
-        `Content-Type: multipart/related;\r\n boundary="${bRel}"`,
+        `Content-Type: multipart/related;\r\n type="text/html";\r\n boundary="${bRel}"`,
         "",
         `--${bRel}`,
         htmlPart,
@@ -651,8 +667,10 @@ async function versende(an, betreff, text, konfig, ctx, geheimnisse, opt = {}) {
   if (typeof betreff !== "string" || /[\r\n\0]/.test(betreff))
     throw new SmtpFehler("Betreff enthält unzulässige Zeilenumbrüche.", "dauerhaft");
   const id = messageIdAusIdempotenz(opt && opt.idempotenz);
-  // X-Idempotency-Key ausschließlich als opaker SHA-256-Hash (kein Mandanten-/Personen-Klartext, nie CR/LF).
-  const idempotenzHeader = idempotenzHash(opt && opt.idempotenz);
+  // Rohen sicheren Wert einmalig an baueNachricht() geben (kein Doppel-Hashing von X-Idempotency-Key).
+  const idempotenzRoh = opt && typeof opt.idempotenz === "string" && headerFrei(opt.idempotenz)
+    ? opt.idempotenz
+    : undefined;
   // Header-/MIME-Metadaten immer fail-closed prüfen (nie still verwerfen).
   const erw = validiereMailErweiterungen(opt);
   let htmlKandidat = opt && opt.html !== undefined ? opt.html : undefined;
@@ -660,7 +678,7 @@ async function versende(an, betreff, text, konfig, ctx, geheimnisse, opt = {}) {
   if (opt && typeof opt.htmlErzeugen === "function") {
     try {
       const erg = opt.htmlErzeugen();
-      if (erg && typeof erg.html === "string" && !erg.html.includes("\0")) {
+      if (erg && typeof erg.html === "string" && erg.html.trim() && !erg.html.includes("\0")) {
         htmlKandidat = erg.html;
         if (Array.isArray(erg.inlineBilder)) {
           inlineKandidat = validiereMailErweiterungen({ inlineBilder: erg.inlineBilder }).inlineBilder;
@@ -685,7 +703,7 @@ async function versende(an, betreff, text, konfig, ctx, geheimnisse, opt = {}) {
       inlineBilder: inlineKandidat,
       anhaenge: erw.anhaenge,
       replyTo: opt && opt.replyTo,
-      idempotenz: idempotenzHeader,
+      idempotenz: idempotenzRoh,
       id,
     });
   } catch (e) {
@@ -698,7 +716,7 @@ async function versende(an, betreff, text, konfig, ctx, geheimnisse, opt = {}) {
         text: String(text ?? ""),
         anhaenge: erw.anhaenge,
         replyTo: opt && opt.replyTo,
-        idempotenz: idempotenzHeader,
+        idempotenz: idempotenzRoh,
         id,
       });
     } else {

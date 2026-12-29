@@ -112,12 +112,12 @@ export async function sendeMail(an, betreff, text, opt = {}) {
   } catch (e) {
     return { ok: false, fehler: String((e && e.message) || e).slice(0, 200), klasse: "dauerhaft" };
   }
-  let htmlSauber = typeof opt?.html === "string" && !opt.html.includes("\0") ? opt.html : undefined;
+  let htmlSauber = typeof opt?.html === "string" && opt.html.trim() && !opt.html.includes("\0") ? opt.html : undefined;
   let inlineSauber = erw.inlineBilder;
   if (typeof opt?.htmlErzeugen === "function") {
     try {
       const erg = opt.htmlErzeugen();
-      if (erg && typeof erg.html === "string" && !erg.html.includes("\0")) {
+      if (erg && typeof erg.html === "string" && erg.html.trim() && !erg.html.includes("\0")) {
         htmlSauber = erg.html;
         if (Array.isArray(erg.inlineBilder)) {
           inlineSauber = validiereMailErweiterungen({ inlineBilder: erg.inlineBilder }).inlineBilder;
@@ -130,6 +130,9 @@ export async function sendeMail(an, betreff, text, opt = {}) {
       htmlSauber = undefined;
       inlineSauber = [];
     }
+  }
+  if (htmlSauber === undefined && inlineSauber.length > 0) {
+    return { ok: false, fehler: "inlineBilder erfordern einen HTML-Inhalt.", klasse: "dauerhaft" };
   }
   const schluessel = String(process.env.RESEND_API_KEY ?? "").trim();
   const absender = String(process.env.CENTRIC_ABSENDER ?? "").trim() || "CENTRIC <kein-absender@example.invalid>";

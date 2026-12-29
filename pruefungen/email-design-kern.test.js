@@ -3,6 +3,8 @@
    (0 echte Live-Mails, 0 externe Netzaufrufe)
    ========================================================================== */
 
+import { createHash } from "node:crypto";
+import net from "node:net";
 import { describe, it, expect } from "vitest";
 import { LOGO_CID, logoInlineAnhang } from "../server/lib/email-design/logo-cid.mjs";
 import { emailKonfig } from "../server/lib/email-design/konfig.mjs";
@@ -18,9 +20,11 @@ import {
   baueNachricht,
   base64Umbruch76,
   punktPolsterung,
+  sendeSmtp,
   validiereMailErweiterungen,
   ANHANG_MIME_ALLOWLIST,
   INLINE_MIME_ALLOWLIST,
+  INLINE_BILD_MAX_BYTES,
 } from "../server/lib/post-smtp.mjs";
 import { sendeMail } from "../server/lib/post.mjs";
 
@@ -84,6 +88,7 @@ describe("email-design/layout", () => {
     expect(escapeHtml(`<script>alert("x"&'y')</script>`)).toBe(
       "&lt;script&gt;alert(&quot;x&quot;&amp;&#39;y&#39;)&lt;/script&gt;",
     );
+    expect(escapeHtml("abc\u202Edef\u2066ghi\u2069")).toBe("abcdefghi");
     expect(sichereUrl("https://app.centric-dienstplanung.de/pfad?a=1")).toBe("https://app.centric-dienstplanung.de/pfad?a=1");
     expect(sichereUrl("http://localhost:3000")).toBe("http://localhost:3000/");
     expect(sichereUrl("mailto:info@centric-dienstplanung.de")).toBe("mailto:info@centric-dienstplanung.de");
@@ -258,7 +263,7 @@ describe("post-smtp & post MIME-Transport", () => {
       id: "test-rel-1",
     });
     expect(n.daten).toContain("Content-Type: multipart/alternative;\r\n boundary=\"centric-alt-");
-    expect(n.daten).toContain("Content-Type: multipart/related;\r\n boundary=\"centric-rel-");
+    expect(n.daten).toContain("Content-Type: multipart/related;\r\n type=\"text/html\";\r\n boundary=\"centric-rel-");
     expect(n.daten).toContain(`Content-ID: <${LOGO_CID}>`);
     expect(n.daten).toContain("Content-Disposition: inline; filename=\"centric-logo.png\"");
     expect(n.daten).toContain("Content-Transfer-Encoding: base64");
@@ -294,7 +299,7 @@ describe("post-smtp & post MIME-Transport", () => {
     });
     expect(n.daten).toContain("Content-Type: multipart/mixed;\r\n boundary=\"centric-mix-");
     expect(n.daten).toContain("Content-Type: multipart/alternative;\r\n boundary=\"centric-alt-");
-    expect(n.daten).toContain("Content-Type: multipart/related;\r\n boundary=\"centric-rel-");
+    expect(n.daten).toContain("Content-Type: multipart/related;\r\n type=\"text/html\";\r\n boundary=\"centric-rel-");
     expect(n.daten).toContain("Content-Disposition: attachment; filename=\"rechnung.pdf\"");
     expect(n.daten).toContain("Content-Disposition: attachment; filename=\"xrechnung.xml\"");
 
@@ -361,5 +366,134 @@ describe("post-smtp & post MIME-Transport", () => {
     });
     expect(badMime.ok).toBe(false);
     expect(badMime.klasse).toBe("dauerhaft");
+
+    // P2-2: inlineBilder ohne gültiges HTML (fehlend / whitespace / NUL) fail-closed abweisen.
+    for (const htmlWert of [undefined, "   ", "<p>x\0y</p>"]) {
+      const badInline = await sendeMail("empfaenger@example.org", "Test", "Hallo", {
+        html: htmlWert,
+        inlineBilder: [logoInlineAnhang()],
+      });
+      expect(badInline.ok).toBe(false);
+      expect(badInline.klasse).toBe("dauerhaft");
+    }
+  });
+
+  it("P2-1/P2-3/P3/W14: kein Doppel-Hashing von X-Idempotency-Key, PNG-Magic-Bytes, Größenlimits, CID- & Pfad-Härtung", async () => {
+    const rohKey = "mandant-9:inv-2026:0042";
+    const erwartetHash = createHash("sha256").update(`centric-smtp-idempotency-key:${rohKey}`).digest("hex");
+    const direkt = baueNachricht({
+      von: "CENTRIC <info@centric-dienstplanung.de>",
+      an: "empfaenger@example.org",
+      betreff: "Idem Parität",
+      text: "Hallo",
+      idempotenz: rohKey,
+      jetzt: FEST,
+      id: "idem-direkt-1",
+    });
+    expect(direkt.daten).toContain(`X-Idempotency-Key: ${erwartetHash}`);
+
+    // Echter sendeSmtp()-Durchlauf gegen lokalen Fake-Socket: identischer SHA-256 (kein Doppel-Hashing).
+    let empfangen = "";
+    const fakeSrv = net.createServer((sock) => {
+      let inData = false;
+      let buf = "";
+      sock.write("220 fake.test ESMTP\r\n");
+      sock.on("data", (chunk) => {
+        buf += chunk.toString("utf8");
+        if (inData) {
+          const end = buf.indexOf("\r\n.\r\n");
+          if (end >= 0) {
+            empfangen = buf.slice(0, end);
+            buf = buf.slice(end + 5);
+            inData = false;
+            sock.write("250 OK\r\n");
+          }
+          return;
+        }
+        let idx;
+        while ((idx = buf.indexOf("\r\n")) >= 0) {
+          const line = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          if (line.startsWith("EHLO")) sock.write("250-fake.test\r\n250 AUTH PLAIN\r\n");
+          else if (line.startsWith("AUTH PLAIN")) sock.write("235 OK\r\n");
+          else if (line.startsWith("MAIL FROM:") || line.startsWith("RCPT TO:")) sock.write("250 OK\r\n");
+          else if (line === "DATA") { inData = true; sock.write("354 Go\r\n"); break; }
+          else if (line === "QUIT") sock.write("221 Bye\r\n");
+        }
+      });
+    });
+    await new Promise((res) => fakeSrv.listen(0, "127.0.0.1", res));
+    try {
+      const addr = /** @type {import("node:net").AddressInfo} */ (fakeSrv.address());
+      const res = await sendeSmtp(
+        "empfaenger@example.org",
+        "Idem Parität",
+        "Hallo",
+        { idempotenz: rohKey },
+        {
+          env: {
+            CENTRIC_MAIL_WEG: "smtp",
+            CENTRIC_SMTP_HOST: "smtp.beispiel.test",
+            CENTRIC_SMTP_PORT: String(addr.port),
+            CENTRIC_SMTP_SICHER: "tls",
+            CENTRIC_SMTP_BENUTZER: "user",
+            CENTRIC_SMTP_PASSWORT: "synth-pass",
+            CENTRIC_SMTP_ABSENDER: "CENTRIC <info@centric-dienstplanung.de>",
+          },
+          verbinden: () => new Promise((ok, nein) => {
+            const s = net.connect({ host: "127.0.0.1", port: addr.port });
+            s.once("connect", () => ok(s));
+            s.once("error", nein);
+          }),
+          frist: 2000,
+        },
+      );
+      expect(res.ok).toBe(true);
+      expect(empfangen).toContain(`X-Idempotency-Key: ${erwartetHash}`);
+      expect(empfangen).not.toContain("mandant-9");
+    } finally {
+      await new Promise((res) => fakeSrv.close(res));
+    }
+
+    // P2-3: PNG-Magic-Bytes, 256 KB Einzelkappe für Inline-Bilder, 15 MB Gesamtkappe.
+    expect(() => validiereMailErweiterungen({
+      inlineBilder: [{ cid: "logo@centric-dienstplanung.de", contentType: "image/png", dateiname: "fake.png", daten: Buffer.alloc(64, 0x41) }],
+    })).toThrow(/PNG-Signatur/);
+    const pngZuGross = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(INLINE_BILD_MAX_BYTES)]);
+    expect(() => validiereMailErweiterungen({
+      inlineBilder: [{ cid: "logo@centric-dienstplanung.de", contentType: "image/png", dateiname: "big.png", daten: pngZuGross }],
+    })).toThrow(/Größe/);
+    expect(() => validiereMailErweiterungen({
+      anhaenge: [
+        { contentType: "application/pdf", dateiname: "a.pdf", daten: Buffer.alloc(8 * 1024 * 1024, 0x25) },
+        { contentType: "application/pdf", dateiname: "b.pdf", daten: Buffer.alloc(8 * 1024 * 1024, 0x25) },
+      ],
+    })).toThrow(/15 MB/);
+
+    // P3 + W14: CID-Regex (@.. / Einzellabel), case-insensitive CID-Duplikate, ".." im Dateinamen, Whitespace-HTML.
+    for (const badCid of ["logo@..bad", "logo@bad..de", "logo@localhost", "logo@-bad.de"]) {
+      expect(() => validiereMailErweiterungen({
+        inlineBilder: [{ cid: badCid, contentType: "image/png", dateiname: "logo.png", daten: PNG_MIN }],
+      }), badCid).toThrow();
+    }
+    expect(() => validiereMailErweiterungen({
+      inlineBilder: [
+        { cid: "Logo@centric-dienstplanung.de", contentType: "image/png", dateiname: "a.png", daten: PNG_MIN },
+        { cid: "logo@centric-dienstplanung.de", contentType: "image/png", dateiname: "b.png", daten: PNG_MIN },
+      ],
+    })).toThrow(/Doppelte/);
+    expect(() => validiereMailErweiterungen({
+      anhaenge: [{ contentType: "application/pdf", dateiname: "a..b.pdf", daten: Buffer.from("%PDF") }],
+    })).toThrow();
+    expect(() => baueNachricht({
+      von: "CENTRIC <info@centric-dienstplanung.de>",
+      an: "empfaenger@example.org",
+      betreff: "WS",
+      text: "Hallo",
+      html: "   \n\t  ",
+      inlineBilder: [{ cid: LOGO_CID, contentType: "image/png", dateiname: "logo.png", daten: PNG_MIN }],
+      jetzt: FEST,
+      id: "ws-html-1",
+    })).toThrow(/inlineBilder erfordern einen HTML-Inhalt/);
   });
 });
