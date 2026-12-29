@@ -1103,8 +1103,18 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
     let antwort;
     try {
       antwort = await opt.sendeMail(adrCheck.adresse, a.betreff.trim(), textWert, mailOpt);
-    } catch {
-      antwort = { ok: false, klasse: "temporaer", fehler: "TRANSPORT_FEHLER" };
+    } catch (err) {
+      const eObj = istObj(err) ? err : null;
+      const geworfenUnsicher = !!eObj && (
+        eObj.klasse === "unsicher"
+        || eObj.unsicher === true
+        || eObj.status === "unsicher"
+        || eObj.code === "VERSAND_UNSICHER"
+        || eObj.code === "VERSAND_UNSICHER_GESPERRT"
+      );
+      antwort = geworfenUnsicher
+        ? { ok: false, klasse: "unsicher", unsicher: true, fehler: "TRANSPORT_FEHLER_UNSICHER" }
+        : { ok: false, klasse: "temporaer", fehler: "TRANSPORT_FEHLER" };
     }
 
     const erfolg = !!antwort && antwort.ok === true;

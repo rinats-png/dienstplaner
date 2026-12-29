@@ -707,4 +707,38 @@ describe("W-R12: Dauerhaftes Archiv, Versionierung, Manipulationsschutz & ZIP-Ex
       { name: "2026/12/a.pdf", daten: "2" },
     ])).toThrow(/ZIP_DUPLIKAT/);
   });
+
+  it("bewahrt geworfenen unsicheren Transportfehler fail-closed als VERSAND_UNSICHER und sperrt Folgewiederholung", async () => {
+    const { pdf } = rechnungPdfErzeugen(musterRechnung({ nummer: "RE-2026-THROW-UNSICHER" }));
+    let aufrufe = 0;
+    const sendThrowUnsicher = async () => {
+      aufrufe += 1;
+      const err = /** @type {Error & { klasse?: string, unsicher?: boolean }} */ (new Error("Socket nach DATA getrennt"));
+      err.klasse = "unsicher";
+      err.unsicher = true;
+      throw err;
+    };
+
+    const r1 = await rechnungVersenden(store, {
+      mandantId: "mandant-nord",
+      empfaenger: "buchhaltung@kunde.example",
+      rechnungNummer: "RE-2026-THROW-UNSICHER",
+      betreff: "Rechnung RE-2026-THROW-UNSICHER",
+      pdf,
+      zeit: FESTER_ZEITPUNKT,
+    }, { testTransport: true, sendeMail: sendThrowUnsicher });
+    expect(r1).toMatchObject({ ok: false, code: "VERSAND_UNSICHER", status: "unsicher", klasse: "unsicher", unsicher: true });
+    expect(aufrufe).toBe(1);
+
+    const r2 = await rechnungVersenden(store, {
+      mandantId: "mandant-nord",
+      empfaenger: "buchhaltung@kunde.example",
+      rechnungNummer: "RE-2026-THROW-UNSICHER",
+      betreff: "Rechnung RE-2026-THROW-UNSICHER",
+      pdf,
+      zeit: FESTER_ZEITPUNKT,
+    }, { testTransport: true, sendeMail: sendThrowUnsicher });
+    expect(r2).toMatchObject({ ok: false, code: "VERSAND_UNSICHER_GESPERRT", status: "unsicher", unsicher: true });
+    expect(aufrufe).toBe(1);
+  });
 });

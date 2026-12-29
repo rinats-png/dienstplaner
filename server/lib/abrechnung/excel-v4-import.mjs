@@ -499,9 +499,11 @@ function worksheetZeilenLesen(xmlBuf, sharedStrings, warnungen, blattName) {
       } else if (typ === "e") {
         wert = null;
         warnungen.push(sichereMeldung(`${blattName}!${c.attrs.r || "?"}: Excel-Fehlerzelle wurde als null übernommen.`));
-      } else if (vEl && vEl.text !== "") {
-        const num = Number(vEl.text);
-        wert = Number.isFinite(num) ? num : vEl.text;
+      } else if (vEl && vEl.text.trim() !== "") {
+        const rohNum = vEl.text.trim();
+        const num = Number(rohNum);
+        const unsichereGanzzahl = /^-?\d+$/.test(rohNum) && !Number.isSafeInteger(num);
+        wert = Number.isFinite(num) && !unsichereGanzzahl ? num : rohNum;
       } else if (fEl) {
         wert = null;
       }
