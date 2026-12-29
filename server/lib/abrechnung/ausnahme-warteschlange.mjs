@@ -87,10 +87,13 @@ function zeitpunktMs(jetzt) {
  * @param {number} [max]
  * @returns {string}
  */
+const GEHEIM_TEXT_RE = /(?:AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{16,}|ghp_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)|[Bb][Ee][Aa][Rr][Ee][Rr]\s+[A-Za-z0-9._~+/=-]{12,})/g;
+
 export function textFuerAblageBereinigen(wert, max = 300) {
   if (wert === null || wert === undefined) return "";
   let text = String(auditDetailsBereinigen(String(wert)));
   text = text
+    .replace(GEHEIM_TEXT_RE, "[ENTFERNT]")
     .replace(/\b(Bearer\s+)\S+/gi, "$1[ENTFERNT]")
     .replace(/\b(secret\s+token\s+)\S+/gi, "$1[ENTFERNT]")
     .replace(/\b((?:api[_-]?key|secret|token|password|passwort)\s*[:=]\s*)\S+/gi, "$1[ENTFERNT]");

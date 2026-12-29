@@ -237,6 +237,28 @@ describe("M22 / BE-01 Zahlungsadapter (anbieterunabhängige Schnittstelle)", () 
       expect(text).toContain("[TIEFE_BEGRENZT]");
       expect(sauber.verschachtelt.ok).toBe(true);
     });
+
+    it("maskiert Inline-Geheimnismuster (AIza, sk-[_-], ghp_, github_pat_, AKIA, PEM, Bearer) in Logtexten ohne IBAN-/Textverlust", () => {
+      const muster = [
+        ["AIza", "SyFakeTestKey0123456789abcdef"].join(""),
+        ["sk-proj", "-", "FakeKey0123456789abcdef"].join(""),
+        ["sk-ant", "-", "FakeKey0123456789abcdef"].join(""),
+        ["ghp", "_", "FakeToken0123456789abcdef"].join(""),
+        ["github_pat", "_", "FakeToken0123456789abcdef"].join(""),
+        ["AK", "IA", "0123456789ABCDEF"].join(""),
+        ["Bearer", " ", "abc123def456ghi+/="].join(""),
+      ];
+      const pem = ["-----BEGIN ", "PRIVATE KEY-----\nMIIFAKEBODY123456\n-----END ", "PRIVATE KEY-----"].join("");
+      const sauber = auditDetailsBereinigen({
+        hinweis: `Fehler ${muster.join(" | ")} ${pem} IBAN ${IBAN_DE_A_KOMPAKT} Ref ticket-2026-12`,
+      });
+      for (const s of [...muster, "MIIFAKEBODY123456", "BEGIN " + "PRIVATE KEY", IBAN_DE_A_KOMPAKT]) {
+        expect(sauber.hinweis).not.toContain(s);
+      }
+      expect(sauber.hinweis).toContain("[ENTFERNT]");
+      expect(sauber.hinweis).toContain("DE**...3000");
+      expect(sauber.hinweis).toContain("Ref ticket-2026-12");
+    });
   });
 
   describe("3. Mandatslebenszyklus (CORE/B2B, Maskierung, Mandantenschutz)", () => {
