@@ -506,6 +506,9 @@ export function legendeAusTabelle(tabelle, o = {}) {
     return "unbekannt";
   };
 
+  /* Konflikterkennung intern über den Rohschlüssel; in der Ausgabe werden Abwesenheitskürzel vollständig maskiert. */
+  const rollenJeCode = new Map();
+  const hashTeile = [];
   let inLegende = false;
   for (let i = 0; i < tabelle.length; i++) {
     const z = tabelle[i];
@@ -544,9 +547,14 @@ export function legendeAusTabelle(tabelle, o = {}) {
     const ende = zB ? `${pad2(Number(zB[3]))}:${zB[4]}` : null;
     const ueberMitternacht = Boolean(zB && (Number(zB[3]) * 60 + Number(zB[4]) <= Number(zB[1]) * 60 + Number(zB[2])));
     zeilenGenutzt.add(i);
+    if (normCode) {
+      if (!rollenJeCode.has(normCode)) rollenJeCode.set(normCode, new Set());
+      rollenJeCode.get(normCode).add(rolle);
+    }
+    hashTeile.push(`${normCode}|${farbe || ""}|${rolle}|${beginn || ""}-${ende || ""}`);
     eintraege.push({
-      kuerzel: kuerzel || null,
-      normCode,
+      kuerzel: rolle === "abwesenheit" ? null : (kuerzel || null),
+      normCode: rolle === "abwesenheit" ? null : normCode,
       farbe,
       rolle,
       bedeutung: rolle === "abwesenheit" ? ABW_TEXT : bedeutung.slice(0, ALTPLAN_GRENZEN.feldLaenge),
@@ -556,22 +564,13 @@ export function legendeAusTabelle(tabelle, o = {}) {
   }
 
   /* Konflikterkennung: gleiches Kürzel mit widersprüchlicher Rolle (z. B. F = Frühdienst UND F = Frei). */
-  const rollenJeCode = new Map();
-  for (const e of eintraege) {
-    if (!e.normCode) continue;
-    if (!rollenJeCode.has(e.normCode)) rollenJeCode.set(e.normCode, new Set());
-    rollenJeCode.get(e.normCode).add(e.rolle);
-  }
   for (const [code, rollen] of rollenJeCode) {
     if (rollen.size > 1) {
       konflikte.push({ typ: "legende_konflikt", codeHash: createHash("sha256").update(code).digest("hex").slice(0, 12), rollen: [...rollen].sort() });
     }
   }
 
-  const hashQuelle = eintraege
-    .map((e) => `${e.normCode}|${e.farbe || ""}|${e.rolle}|${e.beginn || ""}-${e.ende || ""}`)
-    .sort()
-    .join("\n");
+  const hashQuelle = hashTeile.sort().join("\n");
   const legendeHash = eintraege.length ? createHash("sha256").update(hashQuelle).digest("hex") : null;
   return { eintraege, konflikte, legendeHash, zeilenGenutzt };
 }
@@ -861,17 +860,25 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
   }
 
   /* Schichtkürzel / Farbe anhand von Dienstarten, Legende und optionalen Scoped Mappings einstufen. */
-  const schichtBewerten = (analysiert, seg, block, extraStatus = null) => {
-    if (extraStatus === "klaeren") return { status: "klaeren", zuordnungsgrund: "block_geschuetzt", dienstId: null };
+  const blockEintraegeHerabstufen = (abIndex) => {
+    for (let k = abIndex; k < eintraege.length; k++) {
+      const s = eintraege[k].quelle.status;
+      if (s === "sicher" || s === "pruefen") eintraege[k].quelle.status = "klaeren";
+    }
+  };
+  const schichtBewerten = (analysiert, seg, extraStatus = null) => {
+    /* Abwesenheit, unsichtbare und unlesbare Zellen behalten ihren Zustand/Status auch in geschützten Blöcken. */
     if (analysiert.zellZustand === "abwesenheit") return { status: "ausgeschlossen", zuordnungsgrund: "abwesenheit_ohne_art", dienstId: null };
-    if (analysiert.zellZustand === "dienstfrei") return { status: "sicher", zuordnungsgrund: "frei_markierung", dienstId: "-" };
     if (analysiert.zellZustand === "nicht_sichtbar") return { status: "nicht_sichtbar", zuordnungsgrund: analysiert.grund, dienstId: null };
     if (analysiert.zellZustand === "nicht_lesbar") return { status: "nicht_lesbar", zuordnungsgrund: analysiert.grund, dienstId: null };
+    if (extraStatus === "klaeren") return { status: "klaeren", zuordnungsgrund: "block_geschuetzt", dienstId: null };
+    if (analysiert.zellZustand === "dienstfrei") return { status: "sicher", zuordnungsgrund: "frei_markierung", dienstId: "-" };
     if (analysiert.zellZustand === "leer") {
       if (analysiert.farbHinweis) {
         const legFarbe = legendeNachFarbe.get(analysiert.farbHinweis) || [];
+        /* P1-Schutz: ausschließlich vertrauenswürdige o.standortId verwenden, nie unbestätigte Tabellen-Banner/Zellen! */
         const mapFarbe = mappingAufloesen(o.mappings, {
-          mandantId: o.mandantId, standortId: block.standort || o.standortId, vorlageId: o.vorlageId,
+          mandantId: o.mandantId, standortId: o.standortId, vorlageId: o.vorlageId,
           typ: "farbe", rohCode: analysiert.farbHinweis, aktLegendeHash: legende.legendeHash,
           konfliktRollen: legFarbe.map((x) => x.rolle),
         });
@@ -892,7 +899,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
     const legRollen = [...new Set(legTreffer.map((x) => x.rolle).filter((r) => r !== "unbekannt"))];
     const daIds = dIdx.has(codeNorm) ? [...dIdx.get(codeNorm)] : [];
     const mapRes = mappingAufloesen(o.mappings, {
-      mandantId: o.mandantId, standortId: block.standort || o.standortId, vorlageId: o.vorlageId,
+      mandantId: o.mandantId, standortId: o.standortId, vorlageId: o.vorlageId,
       typ: "kuerzel", rohCode: seg ? seg.kuerzel : analysiert.rohKuerzel, aktLegendeHash: legende.legendeHash,
       konfliktRollen: legRollen,
     });
@@ -1283,7 +1290,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
             const zAna = zelleAnalysieren(zRoh, { maxLaenge: ALTPLAN_GRENZEN.feldLaenge });
             if (zAna.zellZustand === "dienst") {
               for (const sh of zAna.schichten) {
-                const bew = schichtBewerten(zAna, sh, seg.block, (seg.block.blockGeschuetzt || personGeschuetzt) ? "klaeren" : null);
+                const bew = schichtBewerten(zAna, sh, (seg.block.blockGeschuetzt || personGeschuetzt) ? "klaeren" : null);
                 const zustand = bew.zellZustandOverride || zAna.zellZustand;
                 const q = quelleBauen({
                   format, blatt: o.blatt, seite: o.seite, zeile: r + 1, spalte: t.spalte + 1, bbox: zAna.bbox,
@@ -1311,7 +1318,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
                 });
               }
             } else {
-              const bew = schichtBewerten(zAna, null, seg.block, (seg.block.blockGeschuetzt || personGeschuetzt) ? "klaeren" : null);
+              const bew = schichtBewerten(zAna, null, (seg.block.blockGeschuetzt || personGeschuetzt) ? "klaeren" : null);
               if (zAna.zellZustand !== "leer" || zAna.farbHinweis) {
                 const q = quelleBauen({
                   format, blatt: o.blatt, seite: o.seite, zeile: r + 1, spalte: t.spalte + 1, bbox: zAna.bbox,
@@ -1391,6 +1398,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
         if (!datum && (dk.typ === "jahr_fehlt" || dk.typ === "tag_ohne_jahr" || dk.typ === "tag_ohne_monat")) {
           block.blockGeschuetzt = true;
           if (!block.schutzGruende.includes(dk.typ)) block.schutzGruende.push(dk.typ);
+          blockEintraegeHerabstufen(blockEintraegeStart);
         }
         if (datum && kopf.wochentagSpalte >= 0 && infos[kopf.wochentagSpalte]?.text) {
           const pr = wochentagAbgleichen(datum, infos[kopf.wochentagSpalte].text);
@@ -1400,7 +1408,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
           const zAna = zelleAnalysieren(tabelle[r]?.[pm.spalte], { maxLaenge: ALTPLAN_GRENZEN.feldLaenge });
           if (zAna.zellZustand === "dienst") {
             for (const sh of zAna.schichten) {
-              const bew = schichtBewerten(zAna, sh, block, (block.blockGeschuetzt || pm.geschuetzt) ? "klaeren" : null);
+              const bew = schichtBewerten(zAna, sh, (block.blockGeschuetzt || pm.geschuetzt) ? "klaeren" : null);
               const zustand = bew.zellZustandOverride || zAna.zellZustand;
               const q = quelleBauen({
                 format, blatt: o.blatt, seite: o.seite, zeile: r + 1, spalte: pm.spalte + 1, bbox: zAna.bbox,
@@ -1423,7 +1431,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
               });
             }
           } else if (zAna.zellZustand !== "leer" || zAna.farbHinweis) {
-            const bew = schichtBewerten(zAna, null, block, (block.blockGeschuetzt || pm.geschuetzt) ? "klaeren" : null);
+            const bew = schichtBewerten(zAna, null, (block.blockGeschuetzt || pm.geschuetzt) ? "klaeren" : null);
             fuegeEintragHinzu({
               blockId, datum,
               personSchluessel: pm.pAbgl?.sicher ? `id:${pm.pAbgl.personId}` : pm.pk,
@@ -1438,7 +1446,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
       if (wtKonflikte.length) {
         block.blockGeschuetzt = true;
         block.schutzGruende.push("wochentag_konflikt");
-        for (let k = blockEintraegeStart; k < eintraege.length; k++) eintraege[k].quelle.status = "klaeren";
+        blockEintraegeHerabstufen(blockEintraegeStart);
         merkeFrage({
           id: `rf-${blockId}-wochentag`, typ: "wochentag_konflikt", blockId, anzahlKonflikte: wtKonflikte.length,
           beispiele: wtKonflikte.slice(0, 5),
@@ -1501,7 +1509,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
               if (eh * 60 + em <= bh * 60 + bm) { ueberMitternacht = true; endTagOffset = 1; }
             }
             const segMitZeit = { ...sh, beginn, ende, ueberMitternacht, endTagOffset };
-            const bew = schichtBewerten(zAna, segMitZeit, { ...block, standort: rowStandort }, (!datum || block.blockGeschuetzt || personGeschuetzt) ? "klaeren" : null);
+            const bew = schichtBewerten(zAna, segMitZeit, (!datum || block.blockGeschuetzt || personGeschuetzt) ? "klaeren" : null);
             const zustand = bew.zellZustandOverride || zAna.zellZustand;
             const q = quelleBauen({
               format, blatt: o.blatt, seite: o.seite, zeile: r + 1, spalte: kopf.felder.kuerzel + 1, bbox: zAna.bbox,
@@ -1523,7 +1531,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
             });
           }
         } else {
-          const bew = schichtBewerten(zAna, null, { ...block, standort: rowStandort }, (!datum || block.blockGeschuetzt || personGeschuetzt) ? "klaeren" : null);
+          const bew = schichtBewerten(zAna, null, (!datum || block.blockGeschuetzt || personGeschuetzt) ? "klaeren" : null);
           fuegeEintragHinzu({
             blockId, datum, standort: rowStandort, gruppe: rowGruppe, schichtblock: rowBlock,
             personSchluessel: pAbgl?.sicher ? `id:${pAbgl.personId}` : pKey,
@@ -1537,7 +1545,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
       if (wtKonflikte.length) {
         block.blockGeschuetzt = true;
         block.schutzGruende.push("wochentag_konflikt");
-        for (let k = blockEintraegeStart; k < eintraege.length; k++) eintraege[k].quelle.status = "klaeren";
+        blockEintraegeHerabstufen(blockEintraegeStart);
         merkeFrage({
           id: `rf-${blockId}-wochentag`, typ: "wochentag_konflikt", blockId, anzahlKonflikte: wtKonflikte.length,
           beispiele: wtKonflikte.slice(0, 5),

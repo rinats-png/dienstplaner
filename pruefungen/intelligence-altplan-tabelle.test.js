@@ -264,4 +264,83 @@ describe("ALT-04: Transponierte Matrix, Mehrfachschichten, Blöcke, Wochenpläne
     expect(widerrufen.ok).toBe(true);
     expect(mappingAufloesen(widerrufen.sammlung, { mandantId: "m1", standortId: "s1", vorlageId: "v1", typ: "kuerzel", rohCode: "F", aktLegendeHash: hashA })).toEqual({ status: "kein_treffer" });
   });
+
+  it("REV-938 P1/P2: kein Standort-Spoofing per Banner/Zelle, wtKonflikte erhält Abwesenheit/Unlesbar, Legendenkürzel maskiert & rückwirkender Blockschutz", () => {
+    /* 1) P1: Untrusted Standort-Banner „s2“ bzw. Listenzelle „s2“ darf Mapping von s2 nicht unter o.standortId="s1" ziehen. */
+    const mapS2 = mappingBestaetigen(mappingSammlungErstellen(), {
+      mandantId: "m1", standortId: "s2", vorlageId: "v1",
+      typ: "kuerzel", rohCode: "XF", ziel: { rolle: "dienstfrei" },
+      legendeHash: null, bestaetigtVon: "l1", zeitpunkt: "2026-11-02T08:00:00Z",
+    });
+    const bannerTab = [
+      ["Standort: s2"],
+      ["Personalnummer", "04.11.2026"],
+      ["100001", "XF"],
+    ];
+    const bannerRes = altplanStrukturAusTabelle(bannerTab, {
+      mandantId: "m1", standortId: "s1", vorlageId: "v1", mappings: mapS2.sammlung,
+      dienstarten: betrieb().dienstarten, personen: betrieb().personen,
+    });
+    expect(bannerRes.eintraege[0].quelle).toMatchObject({ status: "klaeren", zuordnungsgrund: "kuerzel_unbekannt" });
+
+    const listeTab = [
+      ["Personalnummer", "Datum", "Dienst", "Standort"],
+      ["100001", "04.11.2026", "XF", "s2"],
+    ];
+    const listeS1 = altplanStrukturAusTabelle(listeTab, {
+      mandantId: "m1", standortId: "s1", vorlageId: "v1", mappings: mapS2.sammlung,
+      dienstarten: betrieb().dienstarten, personen: betrieb().personen,
+    });
+    expect(listeS1.eintraege[0].quelle).toMatchObject({ status: "klaeren", zuordnungsgrund: "kuerzel_unbekannt" });
+    expect(listeS1.eintraege[0].standort).toBe("s2"); // rein beschreibend erhalten
+    const listeS2 = altplanStrukturAusTabelle(listeTab, {
+      mandantId: "m1", standortId: "s2", vorlageId: "v1", mappings: mapS2.sammlung,
+      dienstarten: betrieb().dienstarten, personen: betrieb().personen,
+    });
+    expect(listeS2.eintraege[0].quelle).toMatchObject({ status: "sicher", zuordnungsgrund: "bestaetigte_zuordnung_scope" });
+
+    /* 2) P2: wtKonflikte in matrix_transponiert und liste stuft nur sicher/pruefen herab. */
+    const transWt = [
+      ["Datum", "Wochentag", "100001", "100002"],
+      ["04.11.2026", "Mo", "F", "krank (Grippe)"], // Mi != Mo
+      ["05.11.2026", "Do", "#REF!", "###"],
+    ];
+    const rTrans = altplanStrukturAusTabelle(transWt, { dienstarten: betrieb().dienstarten, personen: betrieb().personen });
+    expect(rTrans.bloecke[0].blockGeschuetzt).toBe(true);
+    expect(rTrans.eintraege.find((e) => e.datum === "2026-11-04" && e.zellZustand === "dienst").quelle.status).toBe("klaeren");
+    expect(rTrans.eintraege.find((e) => e.datum === "2026-11-04" && e.zellZustand === "abwesenheit").quelle.status).toBe("ausgeschlossen");
+    expect(rTrans.eintraege.find((e) => e.datum === "2026-11-05" && e.zellZustand === "nicht_lesbar").quelle.status).toBe("nicht_lesbar");
+    expect(rTrans.eintraege.find((e) => e.datum === "2026-11-05" && e.zellZustand === "nicht_sichtbar").quelle.status).toBe("nicht_sichtbar");
+
+    const listeWt = [
+      ["Personalnummer", "Datum", "Wochentag", "Dienst"],
+      ["100001", "04.11.2026", "Mo", "F"],
+      ["100001", "05.11.2026", "Do", "krank (Test)"],
+      ["100001", "06.11.2026", "Fr", "#REF!"],
+    ];
+    const rListe = altplanStrukturAusTabelle(listeWt, { dienstarten: betrieb().dienstarten, personen: betrieb().personen });
+    expect(rListe.bloecke[0].blockGeschuetzt).toBe(true);
+    expect(rListe.eintraege[0].quelle.status).toBe("klaeren");
+    expect(rListe.eintraege[1].quelle.status).toBe("ausgeschlossen");
+    expect(rListe.eintraege[2].quelle.status).toBe("nicht_lesbar");
+
+    /* 3) P2: Legendenkürzel bei Abwesenheit vollständig maskiert (kein Rohkürzel / keine Diagnose). */
+    const leg = legendeAusTabelle([["Legende"], ["AU-GRIPPE", "Krankmeldung (Grippe)"], ["F", "Frühdienst 06:00-14:00"]]);
+    expect(leg.eintraege[0]).toMatchObject({ kuerzel: null, normCode: null, rolle: "abwesenheit", bedeutung: ABWESENHEIT_HINWEIS });
+    expect(leg.eintraege[1]).toMatchObject({ kuerzel: "F", rolle: "dienst" });
+    expect(JSON.stringify(leg.eintraege)).not.toContain("AU-GRIPPE");
+    expect(JSON.stringify(leg.eintraege)).not.toContain("Grippe");
+
+    /* 4) P2: matrix_transponiert schützt frühere sicher/pruefen-Zeilen rückwirkend bei spätem jahr_fehlt. */
+    const transRetro = [
+      ["Datum", "100001", "100002"],
+      ["04.11.2026", "F", "krank (Test)"],
+      ["05.11.", "S", "F"],
+    ];
+    const rRetro = altplanStrukturAusTabelle(transRetro, { dienstarten: betrieb().dienstarten, personen: betrieb().personen });
+    expect(rRetro.bloecke[0].blockGeschuetzt).toBe(true);
+    expect(rRetro.bloecke[0].schutzGruende).toContain("jahr_fehlt");
+    expect(rRetro.eintraege.find((e) => e.datum === "2026-11-04" && e.zellZustand === "dienst").quelle.status).toBe("klaeren");
+    expect(rRetro.eintraege.find((e) => e.datum === "2026-11-04" && e.zellZustand === "abwesenheit").quelle.status).toBe("ausgeschlossen");
+  });
 });
