@@ -10,7 +10,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { altplanVorschau, ALTPLAN_GRENZEN, F7A_TEXT, F7A_HINWEIS, ABWESENHEIT_HINWEIS, f7aVorschlaegeValidieren } from "../server/lib/intelligence/funktionen/altplan.mjs";
+import { altplanVorschau, ALTPLAN_GRENZEN, F7A_TEXT, F7A_HINWEIS, ABWESENHEIT_HINWEIS, MEHRFACH_HINWEIS, f7aVorschlaegeValidieren } from "../server/lib/intelligence/funktionen/altplan.mjs";
 import { altplanTabelleMaskieren } from "../server/lib/intelligence/funktionen/altplan-maskierung.mjs";
 import { sperrlisteBilden } from "../server/lib/intelligence/leckpruefung.mjs";
 import { bestand, S, sitzung } from "./intelligence-gateway-fixture.mjs";
@@ -531,8 +531,30 @@ describe("ALT-05: Chunked Scaling, Grenzregeln, Vollständigkeit & KI-Sicherheit
     ], { ladeBestand: async () => bestand(b) }).ruf();
     expect(geteilt.zahlen).toMatchObject({ gesamt: 2, zugeordnet: 2, doppelt: 0 });
     expect(geteilt.nichtZugeordnet.zeilenDoppelt).toEqual([]);
-    expect(geteilt.unterschied.zeilen.map((x) => [x.zeile, x.vorschlag])).toEqual([[1, "F"], [2, "S"]]);
+    expect(geteilt.nichtZugeordnet.zeilenMehrfachschicht).toEqual([1, 2]);
+    expect(geteilt.einstufung.sicher).toEqual([]);
+    expect(geteilt.einstufung.bittePruefen).toEqual([1, 2]);
+    expect(geteilt.unterschied.zeilen.map((x) => [x.zeile, x.vorschlag, x.hinweis])).toEqual([
+      [1, "F", MEHRFACH_HINWEIS],
+      [2, "S", MEHRFACH_HINWEIS],
+    ]);
     expect(geteilt.vollstaendigkeit).toMatchObject({ verarbeitet: 2, gesamt: 2, komplett: true, abgeschnitten: false });
+
+    // Auch bei exakt passenden Dienstart-Zeiten (0x zeitAbweichung) darf die 2. Schicht NICHT still als sicher gelten!
+    const bSplit = betrieb();
+    bSplit.dienstarten = [
+      { id: "M1", kurz: "M1", name: "Morgen", start: "06:00", ende: "10:00", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } },
+      { id: "A1", kurz: "A1", name: "Abend", start: "16:00", ende: "20:00", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } },
+    ];
+    const geteiltExakt = await mitZeilen([
+      Z({ personalnummer: "100002", datum: T1, kuerzel: "M1" }),
+      Z({ personalnummer: "100002", datum: T1, kuerzel: "A1" }),
+    ], { ladeBestand: async () => bestand(bSplit) }).ruf();
+    expect(geteiltExakt.nichtZugeordnet.zeitAbweichung).toEqual([]);
+    expect(geteiltExakt.nichtZugeordnet.zeilenMehrfachschicht).toEqual([1, 2]);
+    expect(geteiltExakt.einstufung.sicher).toEqual([]);
+    expect(geteiltExakt.einstufung.bittePruefen).toEqual([1, 2]);
+    expect(geteiltExakt.unterschied.zeilen.every((x) => x.hinweis === MEHRFACH_HINWEIS)).toBe(true);
 
     const ueberlappend = await mitZeilen([
       Z({ personalnummer: "100002", datum: T1, kuerzel: "F", beginn: "06:00", ende: "14:00" }),

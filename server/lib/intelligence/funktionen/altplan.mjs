@@ -36,6 +36,7 @@ import { norm, abwesend } from "../../bezeichnungen.mjs";
 export const F7A_TEXT = "Die modellgestützte Zuordnung ist derzeit nicht verfügbar. Es gilt nur die genaue Zuordnung.";
 export const F7A_HINWEIS = "Vorschau, nichts übernommen";
 export const ABWESENHEIT_HINWEIS = "Abwesenheit (Art nicht übernommen)";
+export const MEHRFACH_HINWEIS = "Geteilter Dienst: Engine-Prüfung deckt aktuell nur den ersten Tageseintrag ab";
 export const ALTPLAN_GRENZEN = Object.freeze({
   zeilen: 1500,
   chunkZeilen: 1500,
@@ -149,14 +150,14 @@ function personZu(z, idx) {
  * Zeitabweichung, kein neuer Befund in der Nähe (Folgegrenzen: alle Zeilen der Person). Ohne rechenbare Prüfung ist nichts sicher.
  * Abwesenheitszeilen werden nicht übernommen und deshalb nicht eingestuft.
  */
-function einstufen(zeilen, brauchbar, diff, befunde, rechenbarOk, zeitAbweichung, verworfen) {
+function einstufen(zeilen, brauchbar, diff, befunde, rechenbarOk, zeitAbweichung, verworfen, mehrfachZeilen = new Set()) {
   const nah = (a, b) => Math.abs(tageZwischen(a, b)) <= 1;
   const betroffen = (z) => befunde.some((b) => (b.personId === null ? b.datum === z.datum
     : b.personId === String(z.personId) && (b.art === "folge" || b.art === "nachtfolge" || nah(b.datum, z.datum))));
   const status = new Map(diff.map((d) => [d.zeile, d.status]));
   const sicher = [], bittePruefen = [];
   for (const z of brauchbar) {
-    const ok = rechenbarOk && z.pnr && status.get(z.nr) !== "nicht_vergleichbar" && !zeitAbweichung.has(z.nr) && !betroffen(z);
+    const ok = rechenbarOk && z.pnr && status.get(z.nr) !== "nicht_vergleichbar" && !zeitAbweichung.has(z.nr) && !mehrfachZeilen.has(z.nr) && !betroffen(z);
     (ok ? sicher : bittePruefen).push(z.nr);
   }
   const erkannt = new Set([...sicher, ...bittePruefen]);
@@ -346,12 +347,13 @@ export async function altplanVorschau(o) {
   }
   const brauchbar = [];
   const mehrfachTage = new Map();
+  const mehrfachZeilen = new Set();
   for (const [schluessel, g] of nachSchluessel.entries()) {
     if (g.length > 1) {
       if (istGetrennteMehrfachschicht(g, daById)) {
         const sortiert = [...g].sort((a, b) => (schichtZeitfenster(a, daById)?.start ?? 0) - (schichtZeitfenster(b, daById)?.start ?? 0));
         mehrfachTage.set(schluessel, sortiert);
-        for (const x of sortiert) brauchbar.push(x);
+        for (const x of sortiert) { brauchbar.push(x); mehrfachZeilen.add(x.nr); }
       } else {
         z.doppelt += g.length;
         for (const x of g) { verworfen.add(x.nr); merke(bericht.zeilenDoppelt, x.nr); }
@@ -394,7 +396,10 @@ export async function altplanVorschau(o) {
       const tagSchl = `${p.id}|${zl.datum}`;
       const gruppe = mehrfachTage.get(tagSchl);
       abw[tagSchl] = gruppe ? gruppe[0].ziel : zl.ziel;
-      diff.push({ zeile: zl.nr, personId: String(p.id), datum: zl.datum, status, heute: vergleichbar ? heutig : null, vorschlag: neu });
+      diff.push({
+        zeile: zl.nr, personId: String(p.id), datum: zl.datum, status, heute: vergleichbar ? heutig : null, vorschlag: neu,
+        ...(gruppe ? { hinweis: MEHRFACH_HINWEIS } : {}),
+      });
     }
     const gedacht = { ...r, abweichungen: abw };
     const schl = (b) => `${b.datum}|${b.art}|${b.ref}`;
@@ -423,6 +428,7 @@ export async function altplanVorschau(o) {
   }));
 
   bericht.kuerzelUnbekannt = [...unbekannt.values()].slice(0, ALTPLAN_GRENZEN.bericht);
+  if (mehrfachZeilen.size > 0) bericht.zeilenMehrfachschicht = [...mehrfachZeilen].sort((a, b) => a - b).slice(0, ALTPLAN_GRENZEN.bericht);
   let zusammenfassung = { verfuegbar: false, text: F7A_TEXT };
   let kiZeitfensterAbgeschnitten = false;
   if (!fremdeSitzung(sitzung) && dispatcherBereit(o.dispatcher) && o.maskiertesPaket) {
@@ -445,7 +451,7 @@ export async function altplanVorschau(o) {
       kiZeitfensterAbgeschnitten,
     },
     zahlen: z,
-    einstufung: einstufen(zeilen, brauchbar, ergebnis.diff, ergebnis.alle, ergebnis.konflikteStatus === "ok", zeitAbw, verworfen),
+    einstufung: einstufen(zeilen, brauchbar, ergebnis.diff, ergebnis.alle, ergebnis.konflikteStatus === "ok", zeitAbw, verworfen, mehrfachZeilen),
     abwesenheit: z.abwesenheit > 0 ? { hinweis: ABWESENHEIT_HINWEIS, anzahl: z.abwesenheit } : null,
     nichtZugeordnet: bericht,
     unterschied: { summe: ergebnis.summe, zeilen: ergebnis.diff },
