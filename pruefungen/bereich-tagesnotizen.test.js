@@ -171,4 +171,33 @@ describe("Planung und Leitung", () => {
     const { e } = schreibe(SUB, (mm) => { mm.notizen[D].unshift(neu("n-neu")); });
     expect(ids(bestandFuerRolle(e, PL).mandanten[0].notizen[D])).toEqual(["n-neu", "n-A", "n-A2", "n-B", "n-P", "n-N", "n-L"]);
   });
+  it("Wave 8: leere Alt-Buckets tag|… werden beim Speichern (SV & Leitung) entfernt statt als [] stehen zu bleiben", () => {
+    // 1) SV löscht ihre einzige eigene Notiz an D3 -> Schlüssel fehlt komplett (kein [])
+    const mitD3 = bestand();
+    mitD3.mandanten[0].notizen[D3] = [notiz("n-only-a", "eA", "s1")];
+    const rSv = schreibe(SUB, (mm) => { mm.notizen[D3] = []; }, mitD3);
+    expect(rSv.e.verweigert).toBeFalsy();
+    expect(Object.hasOwn(rSv.m.notizen, D3)).toBe(false);
+
+    // Verborgene Notizen an D2 bleiben trotz leerem Array erhalten
+    const rHidden = schreibe(SUB, (mm) => { mm.notizen[D2] = []; });
+    expect(rHidden.e.verweigert).toBeFalsy();
+    expect(ids(rHidden.m.notizen[D2])).toEqual(["n-B2"]);
+
+    // 2) Leitung/Vollschreibrecht entfernt leeres Legacy-Bucket tag|2026-12-29: [], erhält nicht-leere & person|
+    const { e, m } = schreibe(LT, (mm) => {
+      mm.notizen["tag|2026-12-29"] = [];
+      mm.notizen["person|keep-empty"] = [];
+    });
+    expect(e.verweigert).toBeFalsy();
+    expect(Object.hasOwn(m.notizen, "tag|2026-12-29")).toBe(false);
+    expect(Object.hasOwn(m.notizen, "person|keep-empty")).toBe(true);
+    expect(ids(m.notizen[D])).toEqual(["n-A", "n-A2", "n-B", "n-P", "n-N", "n-L"]);
+  });
+  it("Wave 8: notizenZu schützt gegen Prototyp-Schlüssel", async () => {
+    const { notizenZu } = await import("../src/lib/fachlogik.js");
+    expect(notizenZu({ notizen: {} }, "toString")).toEqual([]);
+    expect(notizenZu({ notizen: {} }, "constructor")).toEqual([]);
+    expect(notizenZu({ notizen: { [D]: [{ id: "1" }] } }, D)).toEqual([{ id: "1" }]);
+  });
 });

@@ -3978,7 +3978,10 @@ export function nachweisVerlauf(m, monate = 12) {
 }
 
 /* --------------------------------- Notizen ------------------------------- */
-export const notizenZu = (m, schluessel) => ((m.notizen || {})[schluessel] || []);
+export const notizenZu = (m, schluessel) => {
+  const n = m && m.notizen;
+  return n && Object.hasOwn(n, schluessel) && Array.isArray(n[schluessel]) ? n[schluessel] : [];
+};
 
 /* ------------------------------- Bereitschaft ---------------------------- */
 /** Wer ist wann in Rufbereitschaft — und wer ist Rückfallebene? */

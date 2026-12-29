@@ -3827,6 +3827,7 @@ function einheitsbezugVoll(altM, neuM, sitzung, { loeschlauf = false } = {}) {
     const notizen = {};
     for (const [k, liste] of Object.entries(neuM.notizen)) {
       if (!String(k).startsWith("tag|") || !Array.isArray(liste)) { notizen[k] = liste; continue; }
+      if (liste.length === 0) { geaendert = true; continue; }
       const alt = new Map((Array.isArray(altN[k]) ? altN[k] : []).filter((e) => e && typeof e === "object" && kennungGueltig(e.id))
         .map((e) => [String(e.id), e]));
       const neu = [];
@@ -4582,7 +4583,8 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
             if (!(eintragDerEinheit(e, eigene) && String(e.vonId) === ichId))
               return nein("Fremde Tagesnotizen lassen sich nicht löschen.");
           }
-          ergebnis[k] = [...neue, ...bleiben];
+          const rest = [...neue, ...bleiben];
+          if (rest.length) ergebnis[k] = rest;
         }
         aus.notizen = ergebnis;
         break;
