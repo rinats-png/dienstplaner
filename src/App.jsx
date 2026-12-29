@@ -1598,9 +1598,9 @@ function AppInnen() {
     /* RB-3: die Rolle des Zugangs (Token) mitführen. Ein Zugang der Altrolle „kunde" bekommt über den
        Rollenwähler eine beliebige Person zu sehen — plan.publish und die endgültige Krankmeldungsbestätigung
        entscheidet aber, wie auf dem Server, die Rolle des Zugangs (berechtigung.js). */
-    const z = SP.zugangsdaten() || {};
-    return { rolle: "kunde", db, mandant: m, person: p, zugangRolle: z.rolle || null,
-      ...(typeof z.zweifaktor === "boolean" ? { zweifaktor: z.zweifaktor } : {}), ...(z.demo === true ? { demo: true } : {}) };
+    const zweifaktor = (SP.zugangsdaten() || {}).zweifaktor;
+    return { rolle: "kunde", db, mandant: m, person: p, zugangRolle: (SP.zugangsdaten() || {}).rolle || null,
+      ...(typeof zweifaktor === "boolean" ? { zweifaktor } : {}), ...((SP.zugangsdaten() || {}).demo === true ? { demo: true } : {}) };
   }, [db]);
 
   /* Dichte: Die Einstellung der Person ist die Quelle — in den Einstellungen wie im Kopfmenü.

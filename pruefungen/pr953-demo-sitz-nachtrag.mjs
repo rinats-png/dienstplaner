@@ -7,7 +7,7 @@
    ========================================================================== */
 export const NACHTRAG_PR953_DEMO_SITZ = Object.freeze([
   [
-    "    const z = SP.zugangsdaten() || {};\n    return { rolle: \"kunde\", db, mandant: m, person: p, zugangRolle: z.rolle || null,\n      ...(typeof z.zweifaktor === \"boolean\" ? { zweifaktor: z.zweifaktor } : {}), ...(z.demo === true ? { demo: true } : {}) };",
+    "    const zweifaktor = (SP.zugangsdaten() || {}).zweifaktor;\n    return { rolle: \"kunde\", db, mandant: m, person: p, zugangRolle: (SP.zugangsdaten() || {}).rolle || null,\n      ...(typeof zweifaktor === \"boolean\" ? { zweifaktor } : {}), ...((SP.zugangsdaten() || {}).demo === true ? { demo: true } : {}) };",
     "    const zweifaktor = (SP.zugangsdaten() || {}).zweifaktor;\n    return { rolle: \"kunde\", db, mandant: m, person: p, zugangRolle: (SP.zugangsdaten() || {}).rolle || null,\n      ...(typeof zweifaktor === \"boolean\" ? { zweifaktor } : {}) };",
   ],
 ]);

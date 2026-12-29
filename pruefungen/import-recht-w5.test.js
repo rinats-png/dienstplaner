@@ -108,7 +108,7 @@ describe("Oberfläche: „Importieren“ genau dann, wenn der Server den Import 
     expect(importErlaubt(sitz("leitung", { demo: false }))).toBe(true);
     expect(schichtImportErlaubt(sitz("planer", { demo: false }))).toBe(true);
     const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
-    expect(app).toMatch(/const z = SP\.zugangsdaten\(\) \|\| \{\};/);
-    expect(app).toMatch(/\.\.\.\(z\.demo === true \? \{ demo: true \} : \{\}\)/);
+    expect(app).toMatch(/person: p, zugangRolle: \(SP\.zugangsdaten\(\) \|\| \{\}\)\.rolle \|\| null/);
+    expect(app).toMatch(/\.\.\.\(\(SP\.zugangsdaten\(\) \|\| \{\}\)\.demo === true \? \{ demo: true \} : \{\}\)/);
   });
 });
