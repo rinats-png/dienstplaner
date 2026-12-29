@@ -596,6 +596,11 @@ function pruefeBildDatei(pfad, daten, g, format, idx) {
   if (masse.breite === 0 || masse.hoehe === 0 || masse.breite > g.bildDimensionMax || masse.hoehe > g.bildDimensionMax) {
     throw unsicher("unzulässige Abmessungen eines eingebetteten Bildes");
   }
+  /* Defense-in-depth (REV-938): eingebettete Bilder auf eingebettete SVG-/HTML-/Skript-Polyglots prüfen. */
+  const bildText = daten.toString("latin1");
+  if (/<svg[\s/>]|<script[\s/>]|<!doctype\s+html\b|<[a-z][^>\x00-\x08]{0,120}\s+on[a-z]{3,20}\s*=/i.test(bildText)) {
+    throw unsicher("eingebettetes Bild enthält verdächtigen Skript- oder Markup-Inhalt");
+  }
   return {
     id: `img_${idx}`,
     format,

@@ -349,5 +349,15 @@ describe("ALT-02 Sicherheitsgrenzen & Legacy-.doc-Abweisung", () => {
     /* P3b: JPEG ohne SOF-Abmessungen wird als beschädigt abgewiesen */
     const truncJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]);
     expect(parseDokumentTabellen({ buffer: baueDocx(okDoc, [{ name: "word/media/kaputt.jpg", daten: truncJpeg }]), name: "jpg.docx" })).toMatchObject({ ok: false, code: "BESCHAEDIGT" });
+
+    /* REV-938 Defense-in-Depth: echtes PNG mit angehängtem HTML/SVG/Skript-Polyglot abgewiesen */
+    const polyPng = Buffer.concat([miniPng(8, 8), B("<!-- <script>alert(1)</script> -->")]);
+    const polyOn = Buffer.concat([miniPng(8, 8), B('<img src=x onerror="alert(1)">')]);
+    const polySvg = Buffer.concat([miniPng(8, 8), B("<svg/onload=alert(1)>")]);
+    const polyDoctype = Buffer.concat([miniPng(8, 8), B("<!doctype html>")]);
+    for (const [label, daten] of [["script", polyPng], ["on*", polyOn], ["svg", polySvg], ["doctype", polyDoctype]]) {
+      expect(parseDokumentTabellen({ buffer: baueDocx(okDoc, [{ name: "word/media/poly.png", daten }]), name: `${label}.docx` }), label)
+        .toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    }
   });
 });
