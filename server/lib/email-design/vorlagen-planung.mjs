@@ -125,6 +125,7 @@ function erstellePlanungsMail({ vorlageId, htmlVorlageId = undefined, betreffTit
     hinweis: "Aus Datenschutzgründen enthält diese E-Mail keine Schicht-, Personen- oder Gesundheitsdetails. Welche Benachrichtigungen du bekommst, stellst du in CENTRIC unter „Mehr“ ein.",
     gruss: "Viele Grüße\nDein CENTRIC-Team",
     konfig: k,
+    textFooterOhneUrls: true,
   });
 
   return {

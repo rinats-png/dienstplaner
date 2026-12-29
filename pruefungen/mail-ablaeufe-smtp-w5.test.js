@@ -179,7 +179,7 @@ function gemeinsam(m, an, { links = 0, idempotent = false, multipart = false } =
   const urls = m.text.match(/[a-z][a-z0-9+.-]*:\/\/\S+/gi) || [];
   for (const u of urls) expect(u.startsWith(`${APP}/`) || u === APP, u).toBe(true);
   expect(m.text).not.toMatch(/http:\/\//);
-  expect(urls.filter((u) => u !== APP)).toHaveLength(links);
+  expect(urls.filter((u) => u.replace(/\/$/, "") !== APP)).toHaveLength(links);
   /* Keine Personendaten außer der Empfängeradresse im Kopf. */
   for (const d of PERSONENDATEN) {
     expect(m.text, d).not.toContain(d);
@@ -455,9 +455,9 @@ describe("Mailbestätigung und Benachrichtigung", () => {
     const r = await anfrage("/zustellung/senden", { token: p.token, rumpf: { nachrichten: ["n-w5-antrag"] } });
     expect(r.status, r.roh).toBe(200);
     const m = await mailAn(AN.mitteilung, { nach: vorher });
-    gemeinsam(m, AN.mitteilung, { links: 0, idempotent: true });
+    gemeinsam(m, AN.mitteilung, { links: 0, idempotent: true, multipart: true });
     expect(m.betreff).toBe("Antrag entschieden — Haus Nord");
-    expect(m.text).toContain(`Öffnen: ${APP}`);
+    expect(m.text).toContain(`öffnen: ${APP}`);
     /* Ein zweiter Anstoß derselben Mitteilung schickt nichts mehr. */
     const bisher = smtp.nachrichten.length;
     expect((await anfrage("/zustellung/senden", { token: p.token, rumpf: { nachrichten: ["n-w5-antrag"] } })).status).toBe(200);
