@@ -30,9 +30,11 @@ import {
   zuordnungErstellen,
   darfKostenpflichtigAufrufen,
   betriebHashFuer,
+  auditBetriebKennungFuer,
   berlinTagAusMs,
   berlinMonatAusMs,
 } from "../server/lib/intelligence/monitoring/kunden-zuordnung.mjs";
+import { erzeugeKiKostenDienst } from "../server/lib/intelligence/monitoring/ki-kosten-dienst.mjs";
 import {
   analysiereWirtschaftlichkeit,
   PROMPT_PROFILE,
@@ -548,5 +550,194 @@ describe("wirtschaftlichkeit.mjs — §-10-P1-Analyzer", () => {
       expect(e.budgetErschoepftVorCredits).toBeNull();
       expect(e.p1Befund).toBeNull();
     }
+  });
+
+  it("P1-3: ordnet gateway ev.betriebHash (auditBetriebKennungFuer) und zaehlerStand (raum|idx) ohne Duplikat-Zeile zu", async () => {
+    const raum = "raum-p13";
+    const mAlpha = macheMandant({ id: "m-alpha", raum });
+    const mBeta = macheMandant({ id: "m-beta", raum });
+    const auditAlpha = auditBetriebKennungFuer(raum, 0);
+    const auditBeta = auditBetriebKennungFuer(raum, 1);
+    const zaehlerAlpha = betriebHashFuer(`${raum}|0`);
+    expect(auditAlpha).toMatch(/^[0-9a-f]{12}$/);
+    expect(auditBeta).toMatch(/^[0-9a-f]{12}$/);
+    expect(auditAlpha).not.toBe(auditBeta);
+
+    // 1. Direkte Zuordnung über betriebIndex + auditHash + zaehlerStand(raum|idx)
+    const erg = zuordnungErstellen({
+      monat: "2026-12",
+      heuteTagBerlin: "2026-12-29",
+      mandanten: [
+        { ...mAlpha, betriebIndex: 0 },
+        { ...mBeta, betriebIndex: 1 },
+      ],
+      zaehlerStand: {
+        v: 2,
+        betriebe: {
+          [zaehlerAlpha]: { monat: "2026-12", tag: "2026-12-29", crMonat: 5, crTag: 5, kMonat: 21_713, aufrufe: 5 },
+        },
+      },
+      kostenRollup: {
+        monat: "2026-12",
+        betriebe: {
+          [auditAlpha]: { monat: "2026-12", aufrufe: 5, creditsVerbraucht: 5, kostenIstMikro: 21_713, kostenReserviertMikro: 30_000 },
+          [auditBeta]: { monat: "2026-12", aufrufe: 1, creditsVerbraucht: 1, kostenIstMikro: 743, kostenReserviertMikro: 1_000 },
+        },
+      },
+    });
+    const rowA = erg.betriebe.find((b) => b.mandantId === "m-alpha");
+    const rowB = erg.betriebe.find((b) => b.mandantId === "m-beta");
+    expect(rowA.creditsVerbraucht).toBe(5);
+    expect(rowA.kostenIstMikro).toBe(21_713);
+    expect(rowB.creditsVerbraucht).toBe(1);
+    expect(rowB.kostenIstMikro).toBe(743);
+
+    // 2. End-to-End über ki-kosten-dienst.mjs mit In-Memory-Stores (inkl. ev.mandantId = null nur via auditHash)
+    const kiData = new Map();
+    const hauptData = new Map();
+    const mkStore = (m) => ({
+      async get(k, opts) {
+        if (!m.has(k)) return null;
+        const val = m.get(k);
+        return opts && opts.type === "json" ? structuredClone(val) : (typeof val === "string" ? val : JSON.stringify(val));
+      },
+      async getMetadata(k) { return m.has(k) ? { etag: "1", metadata: { stand: 1 } } : null; },
+      async getWithMetadata(k) { return m.has(k) ? { data: structuredClone(m.get(k)), etag: "1", metadata: { stand: 1 } } : null; },
+      async setJSON(k, v) { m.set(k, structuredClone(v)); },
+      async list({ prefix = "" } = {}) {
+        return { blobs: [...m.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) };
+      },
+    });
+    hauptData.set(`kern:${raum}`, { version: 9, mandanten: [mAlpha, mBeta] });
+    kiData.set("ki:kosten:ev:2026-12:ev1", {
+      v: 1,
+      vorgangId: "v-p13-1",
+      aufrufId: "a-p13-1",
+      mandantId: "m-alpha",
+      betriebHash: auditAlpha,
+      vertragId: null,
+      preisversion: "2026-12-24",
+      tarifId: "intelligence",
+      zusatzpaketeAnzahl: 0,
+      kategorie: "kunde",
+      funktionId: "F4",
+      funktionCode: "F4",
+      funktionTitel: "Leitungsbriefing",
+      zeitpunktIso: "2026-12-29T00:00:00.000Z",
+      datumBerlin: "2026-12-29",
+      abrechnungsMonat: "2026-12",
+      anbieter: "google_gemini",
+      protokoll: "gemini_generate",
+      modell: "gemini-3.5-flash-lite",
+      modellVersion: null,
+      stufe: 1,
+      verarbeitungsArt: "synchron",
+      tokens: { eingabeUncached: 100, cache: 0, toolUse: 0, eingabeGesamt: 100, ausgabeKandidaten: 20, thinking: 0, ausgabeGesamt: 20, gesamt: 120 },
+      creditsReserviert: 1,
+      creditsVerbraucht: 1,
+      kostenReserviertMikro: 500,
+      kostenIstMikro: 317,
+      kostenQuelle: "anbieter_usage",
+      preisKatalogStand: "2026-12-28",
+      wechselkursEuroJeUsd: 1.0,
+      regionalFaktor: 1.0,
+      status: "ok",
+      httpStatus: 200,
+      finishReason: "STOP",
+      antwortzeitMs: 120,
+      versuchNr: 1,
+      wiederholungen: 0,
+      abgleichStatus: "offen",
+    });
+    kiData.set("ki:kosten:ev:2026-12:ev2", {
+      v: 1,
+      vorgangId: "v-p13-2",
+      aufrufId: "a-p13-2",
+      mandantId: null,
+      betriebHash: auditBeta,
+      vertragId: null,
+      preisversion: "2026-12-24",
+      tarifId: "intelligence",
+      zusatzpaketeAnzahl: 0,
+      kategorie: "kunde",
+      funktionId: "F11",
+      funktionCode: "F11",
+      funktionTitel: "Frühwarnungen",
+      zeitpunktIso: "2026-12-29T00:00:05.000Z",
+      datumBerlin: "2026-12-29",
+      abrechnungsMonat: "2026-12",
+      anbieter: "google_gemini",
+      protokoll: "gemini_generate",
+      modell: "gemini-3.5-flash-lite",
+      modellVersion: null,
+      stufe: 1,
+      verarbeitungsArt: "synchron",
+      tokens: { eingabeUncached: 200, cache: 0, toolUse: 0, eingabeGesamt: 200, ausgabeKandidaten: 30, thinking: 0, ausgabeGesamt: 30, gesamt: 230 },
+      creditsReserviert: 2,
+      creditsVerbraucht: 2,
+      kostenReserviertMikro: 1000,
+      kostenIstMikro: 743,
+      kostenQuelle: "anbieter_usage",
+      preisKatalogStand: "2026-12-28",
+      wechselkursEuroJeUsd: 1.0,
+      regionalFaktor: 1.0,
+      status: "ok",
+      httpStatus: 200,
+      finishReason: "STOP",
+      antwortzeitMs: 180,
+      versuchNr: 1,
+      wiederholungen: 0,
+      abgleichStatus: "offen",
+    });
+    const kiStore = mkStore(kiData);
+    const hauptStore = mkStore(hauptData);
+    const dienst = erzeugeKiKostenDienst({ hauptStore });
+    const jetzt = () => Date.parse("2026-12-29T00:10:00.000Z");
+    const verbrauch = await dienst.verbrauchSpeicher.verbrauchsUebersichtLesen({ store: kiStore, zeitraum: "2026-12", jetzt });
+    expect(verbrauch.nachBetriebHash[auditAlpha].kostenIstMikro).toBe(317);
+    expect(verbrauch.nachBetriebHash[auditBeta].kostenIstMikro).toBe(743);
+    const liste = await dienst.kundenZuordnung.kundenKostenListe({ store: kiStore, verbrauch, zeitraum: "2026-12", jetzt, hauptStore });
+    expect(liste.kunden.filter((k) => k.vertrag === "unzugeordnet")).toHaveLength(0);
+    const uiA = liste.kunden.find((k) => k.mandantId === "m-alpha");
+    const uiB = liste.kunden.find((k) => k.mandantId === "m-beta");
+    expect(uiA.aufrufe).toBe(1);
+    expect(uiA.creditsVerbraucht).toBe(1);
+    expect(uiA.kalkulierteKostenEuro).toBeCloseTo(0.000317, 6);
+    expect(uiB.aufrufe).toBe(1);
+    expect(uiB.creditsVerbraucht).toBe(2);
+    expect(uiB.kalkulierteKostenEuro).toBeCloseTo(0.000743, 6);
+
+    // 3. Cross-Tenant-Schutz: zwei Räume mit identischer mandantId ("m-dup") dürfen sich nie überschatten
+    const raumX = "raum-dup-x";
+    const raumY = "raum-dup-y";
+    const auditX = auditBetriebKennungFuer(raumX, 0);
+    const auditY = auditBetriebKennungFuer(raumY, 0);
+    const hDup = new Map([
+      [`kern:${raumX}`, { version: 9, mandanten: [macheMandant({ id: "m-dup", raum: raumX })] }],
+      [`kern:${raumY}`, { version: 9, mandanten: [macheMandant({ id: "m-dup", raum: raumY })] }],
+    ]);
+    const kDup = new Map([
+      ["ki:kosten:ev:2026-12:evx", {
+        ...kiData.get("ki:kosten:ev:2026-12:ev1"),
+        aufrufId: "a-dup-x",
+        mandantId: "m-dup",
+        betriebHash: auditX,
+        creditsVerbraucht: 3,
+        kostenIstMikro: 500,
+      }],
+    ]);
+    const kiStoreDup = mkStore(kDup);
+    const hauptStoreDup = mkStore(hDup);
+    const dienstDup = erzeugeKiKostenDienst({ hauptStore: hauptStoreDup });
+    const verbDup = await dienstDup.verbrauchSpeicher.verbrauchsUebersichtLesen({ store: kiStoreDup, zeitraum: "2026-12", jetzt });
+    const listeDup = await dienstDup.kundenZuordnung.kundenKostenListe({ store: kiStoreDup, verbrauch: verbDup, zeitraum: "2026-12", jetzt, hauptStore: hauptStoreDup });
+    const rowX = listeDup.kunden.find((k) => k.betriebHash === auditX || k.kostenEuro === 0.0005);
+    const rowsZero = listeDup.kunden.filter((k) => k.mandantId === "m-dup" && k.aufrufe === 0);
+    expect(auditX).not.toBe(auditY);
+    expect(rowX.aufrufe).toBe(1);
+    expect(rowX.creditsVerbraucht).toBe(3);
+    expect(rowsZero).toHaveLength(1);
+    expect(rowsZero[0].creditsVerbraucht).toBe(0);
+    expect(rowsZero[0].kalkulierteKostenEuro).toBe(0);
   });
 });

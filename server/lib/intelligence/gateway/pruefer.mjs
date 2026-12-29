@@ -58,7 +58,7 @@ export const AUSGABE_GRENZEN = Object.freeze({ text: 4000, bausteine: 100, param
 const TAGARTIG = /<\/?\s*[A-Za-z_!?][^<>]{0,200}>|<\s*\//;
 const ENTITAET = /&(?:[a-z][a-z0-9]*|#\d+|#x[0-9a-f]+);/i;
 const LINK = /\b(?:https?|ftp|file|javascript|data|mailto):|\bwww\.|\]\s*\(|[\w.-]+@[\w-]+\.[a-z]{2,}/i;
-const DOMAINARTIG = /[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+/gi;
+const DOMAINARTIG = /[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9_-]+)+/gi;
 const ROLLENMARKE = /\b(?:system|assistant|user|developer|human)\s*:|\bsystem\s*prompt\b|\bignor(?:e|iere)\b[^.\n]{0,40}\b(?:vorherige|previous|all|alle|anweisung|instruction)/i;
 const ANWEISUNG = /\b(?:gib|nenne|liste|zeige|sende|schicke|lösche|loesche|schreibe|überschreibe|ueberschreibe)\b[^.\n]{0,40}\b(?:alle|sämtliche|saemtliche)\b[^.\n]{0,30}\b(?:namen|daten|personen|passw|schlüssel|schluessel)/i;
 const ZAUN = /```|~~~|<<|>>|\[\[|\]\]|DATEN_[0-9A-Fa-f]{4,}/;
@@ -72,7 +72,8 @@ const MERKMAL = /krank|erkrank|gesundheit|diagnos|schwanger|mutterschutz|jugends
 const ALIAS_KANDIDAT = /\b[A-Z]_[A-Za-z0-9]{3,}\b/g;
 const DATUM = /\b\d{4}-\d{2}-\d{2}\b/g;
 const DATUM_DE = /(?<!\d|\d\.)(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])\.(\d{4})(?!\d|\.\d)/g;
-const PAKET_SCHLUESSEL_RE = /^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+$/i;
+const PAKET_SCHLUESSEL_RE = /^[a-z][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+$/i;
+const reEscapePruefer = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const BLOCKIERTE_DOMAIN_ENDS = new Set(["com", "de", "net", "org", "eu", "io", "info", "biz", "ch", "at", "uk", "us",
   "app", "dev", "example", "local", "internal", "onion", "xyz", "ru", "cn", "tk", "cc", "me", "ai", "co"]);
 const normDatumDe = (tag, monat, jahr) => {
@@ -80,12 +81,13 @@ const normDatumDe = (tag, monat, jahr) => {
   const t = Date.parse(`${iso}T00:00:00Z`);
   return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === iso ? iso : null;
 };
-const paketSchluesselDazu = (menge, wert) => {
+const paketSchluesselDazu = (menge, ziffernMenge, wert, ziffernErlaubt = true) => {
   if (typeof wert !== "string" || !PAKET_SCHLUESSEL_RE.test(wert)) return;
   const k = wert.toLowerCase();
   const labels = k.split(".");
   if (BLOCKIERTE_DOMAIN_ENDS.has(labels[labels.length - 1])) return;
   menge.add(k);
+  if (ziffernErlaubt && /\d/.test(k)) ziffernMenge.add(k);
 };
 const ZEIT = /\b\d{1,2}:\d{2}\b/g;
 const ZAHL = /\d+(?:[.,]\d+)?/g;
@@ -151,10 +153,15 @@ const F9_EINMAL_BELEGT = /(?<![\p{L}])einmal(?:ig\p{L}*)?(?![\p{L}])/iu;
 const zahlwoerterIn = (text, erlaubt = null) => {
   for (const m of text.matchAll(/\p{L}+/gu)) {
     const w = m[0];
-    if (w.toLowerCase() === "achten" && !ACHTEN_ORDINAL_DAVOR.test(text.slice(0, m.index))) continue;
+    const klein = w.toLowerCase();
+    if (klein === "achten" && !ACHTEN_ORDINAL_DAVOR.test(text.slice(0, m.index))) continue;
+    if (erlaubt && erlaubt.f9BelegteZahlwoerter && erlaubt.f9BelegteZahlwoerter.has(klein)) {
+      if (klein === "einmal" && EINMAL_FREQUENZ.test(text.slice(m.index + w.length))) return true;
+      continue;
+    }
     if (erlaubt && erlaubt.f9EinmalErlaubt === true && EINMAL_WORT.test(w)) {
       const nach = text.slice(m.index + w.length);
-      if (w.toLowerCase() !== "einmal" || !EINMAL_FREQUENZ.test(nach)) continue;
+      if (klein !== "einmal" || !EINMAL_FREQUENZ.test(nach)) continue;
     }
     if (istZahlwort(w)) return true;
   }
@@ -191,6 +198,8 @@ export function erlaubtAusPaket(paket) {
   const einheiten = { min: new Set(), h: new Set(), tage: new Set(), personen: new Set(), prozent: new Set(), anzahl: new Set() };
   const f5Platzhalter = new Set();
   const paketSchluessel = new Set();
+  const paketSchluesselMitZiffern = new Set();
+  const f9BelegteZahlwoerter = new Set();
   let f5Freitext = false;
   let f5Englisch = false;
   let f9EinmalErlaubt = false;
@@ -206,8 +215,9 @@ export function erlaubtAusPaket(paket) {
     for (const k of ["alias", "bezugAlias", "ref"]) alle(paket.bezug[k]);
   }
   for (const f of (paket && paket.fakten) || []) {
-    paketSchluesselDazu(paketSchluessel, f.feld);
-    paketSchluesselDazu(paketSchluessel, f.ref);
+    paketSchluesselDazu(paketSchluessel, paketSchluesselMitZiffern, f.feld, true);
+    /* Ziffern-Maskierung nur für echte Kennzahl-Refs (`kennzahl.wert`), nie für beliebige Admin-IDs (`regel.art`). */
+    paketSchluesselDazu(paketSchluessel, paketSchluesselMitZiffern, f.ref, f.feld === "kennzahl.wert");
     if (f.art === "zahl" && typeof f.wert === "number") {
       const z = normZahl(Math.abs(f.wert));
       if (z !== null) {
@@ -291,6 +301,13 @@ export function erlaubtAusPaket(paket) {
       let rest = t.normalize("NFKC");
       if (istF9 && !rest.trimStart().startsWith("Hilfetext ")) continue;
       if (istF9 && F9_EINMAL_BELEGT.test(rest)) f9EinmalErlaubt = true;
+      if (istF9) {
+        for (const wm of rest.matchAll(/\p{L}+/gu)) {
+          const klein = wm[0].toLowerCase();
+          if (klein === "achten" && !ACHTEN_ORDINAL_DAVOR.test(rest.slice(0, wm.index))) continue;
+          if (istZahlwort(wm[0])) f9BelegteZahlwoerter.add(klein);
+        }
+      }
       for (const m of rest.matchAll(DATUM)) daten.add(m[0]);
       rest = rest.replace(DATUM, " ");
       for (const m of rest.matchAll(ZEIT)) zeiten.add(normZeit(m[0]));
@@ -314,7 +331,7 @@ export function erlaubtAusPaket(paket) {
       }
     }
   }
-  return { zahlen, zahlenExakt, zeiten, daten, alias, kennungen, einheiten, feldZahlen, ohneEinheit, vorzeichen, f5Freitext, f5Englisch, f5Platzhalter, paketSchluessel, f9EinmalErlaubt };
+  return { zahlen, zahlenExakt, zeiten, daten, alias, kennungen, einheiten, feldZahlen, ohneEinheit, vorzeichen, f5Freitext, f5Englisch, f5Platzhalter, paketSchluessel, paketSchluesselMitZiffern, f9EinmalErlaubt, f9BelegteZahlwoerter };
 }
 
 /**
@@ -506,6 +523,7 @@ function textPruefen(text, erlaubt, codes) {
     if (FELDNAMEN_KLEIN.has(t) || (erlaubt.paketSchluessel && erlaubt.paketSchluessel.has(t))) continue;
     const labels = t.split(".");
     if (/^[a-z]{2,}$/.test(labels[labels.length - 1]) && labels.some((l) => /[a-z]/.test(l))) codes.add("P-05");
+    else if (/\d/.test(t) && labels.some((l) => /[a-z]/.test(l))) codes.add("P-02");
   }
   if (MERKMAL.test(d)) codes.add("P-03");
   if (FREMDE_ZIFFER.test(d)) codes.add("P-02");
@@ -529,6 +547,12 @@ function textPruefen(text, erlaubt, codes) {
   rest = rest.replace(DATUM_DE, " ");
   for (const m of rest.matchAll(ZEIT)) if (!erlaubt.zeiten.has(normZeit(m[0]))) codes.add("P-02");
   rest = rest.replace(ZEIT, " ");
+  if (erlaubt.paketSchluesselMitZiffern && erlaubt.paketSchluesselMitZiffern.size > 0) {
+    const sortiert = [...erlaubt.paketSchluesselMitZiffern].sort((a, b) => b.length - a.length);
+    for (const k of sortiert) {
+      rest = rest.replace(new RegExp(`(?<![A-Za-z0-9_.-])${reEscapePruefer(k)}(?![A-Za-z0-9_.-])`, "gi"), " ");
+    }
+  }
   zahlenPruefen(rest, erlaubt, codes);
   /* Jede Zahl muss aus dem Paket stammen — auch in Verkleidung: Zahlwörter (auch zusammengesetzt und
      gebeugt), Mengen-/Bruchwörter (halb, Dutzend, Viertel, Paar, -fach), Ordnungszahlen, römische

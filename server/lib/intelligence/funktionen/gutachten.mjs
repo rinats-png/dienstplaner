@@ -561,18 +561,32 @@ export function gutachtenGegenrechnung(a) {
     if (paket.funktion !== "F18" || !Array.isArray(paket.fakten)) return { ok: false };
     if (ausgabe.text !== undefined && !gutachtenTextZulaessig(ausgabe.text)) return { ok: false };
     const jeRef = new Map();
+    const erlaubteWerte = new Set();
+    const erlaubteZeiten = [];
+    const erlaubteDaten = [];
+    const datumDazu = (d) => { if (typeof d === "string" && istIsoTag(d) && !erlaubteDaten.includes(d)) erlaubteDaten.push(d); };
+    const zeitDazu = (z) => { if (typeof z === "string" && /^\d{1,2}:\d{2}$/.test(z) && !erlaubteZeiten.includes(z)) erlaubteZeiten.push(z); };
+    if (istObj(paket.zeitraum)) {
+      datumDazu(paket.zeitraum.von);
+      datumDazu(paket.zeitraum.bis);
+    }
     for (const f of paket.fakten) {
-      if (istObj(f) && f.feld === "kennzahl.wert" && typeof f.ref === "string" && typeof f.wert === "number" && Number.isFinite(f.wert)) {
+      if (!istObj(f)) continue;
+      if (f.feld === "kennzahl.wert" && typeof f.ref === "string" && typeof f.wert === "number" && Number.isFinite(f.wert)) {
         jeRef.set(f.ref, f.wert);
+        erlaubteWerte.add(Object.is(f.wert, -0) ? 0 : f.wert);
+      } else if (f.art === "zahl" && typeof f.wert === "number" && Number.isFinite(f.wert)) {
+        erlaubteWerte.add(Object.is(f.wert, -0) ? 0 : f.wert);
+      } else if (f.art === "zeit") {
+        zeitDazu(f.wert);
+      } else if (f.art === "datum") {
+        datumDazu(f.wert);
       }
+      datumDazu(f.datum);
+      datumDazu(f.bis);
     }
     if (jeRef.size > 0) {
-      const erlaubteDaten = [];
-      if (istObj(paket.zeitraum)) {
-        if (typeof paket.zeitraum.von === "string") erlaubteDaten.push(paket.zeitraum.von);
-        if (typeof paket.zeitraum.bis === "string") erlaubteDaten.push(paket.zeitraum.bis);
-      }
-      if (!ausgabeZahlenInMenge(ausgabe, new Set(jeRef.values()), { jeRef, erlaubteDaten })) {
+      if (!ausgabeZahlenInMenge(ausgabe, erlaubteWerte, { jeRef, erlaubteDaten, erlaubteZeiten })) {
         return { ok: false };
       }
     }
@@ -597,7 +611,38 @@ async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFre
     if (!istObj(rohBasis)) return null;
     const sperrliste = sperrlisteBilden(rohBasis, { raum: sitzung.bestand });
     if (!textPruefen("", sperrliste).ok) return null;
-    const fakten = faktenAusGutachten(basis);
+    const fakten = [...faktenAusGutachten(basis)];
+    const zeitRe = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+    const zuMin = (s) => {
+      const [h, mi] = s.split(":").map(Number);
+      return h * 60 + mi;
+    };
+    if (Array.isArray(rohBasis.dienstarten)) {
+      for (const da of rohBasis.dienstarten) {
+        if (!istObj(da)) continue;
+        const s = typeof da.start === "string" && zeitRe.test(da.start) ? da.start : null;
+        const en = typeof da.ende === "string" && zeitRe.test(da.ende) ? da.ende : null;
+        if (s) fakten.push({ feld: "dienstart.beginn", art: "zeit", wert: s });
+        if (en) fakten.push({ feld: "dienstart.ende", art: "zeit", wert: en });
+        if (s && en) {
+          let dauer = zuMin(en) - zuMin(s);
+          if (dauer <= 0) dauer += 1440;
+          fakten.push({ feld: "dienstart.dauer", art: "zahl", wert: dauer });
+        }
+      }
+    }
+    const geseheneDaten = new Set();
+    if (Array.isArray(basis.belege)) {
+      for (const beleg of basis.belege) {
+        if (!istObj(beleg) || !Array.isArray(beleg.tage)) continue;
+        for (const tag of beleg.tage) {
+          if (typeof tag === "string" && istIsoTag(tag) && !geseheneDaten.has(tag)) {
+            geseheneDaten.add(tag);
+            fakten.push({ feld: "befund.regel", art: "datum", datum: tag, wert: tag });
+          }
+        }
+      }
+    }
     const [j, mo] = ym.split("-").map(Number);
     const von = `${ym}-01`;
     const bis = `${ym}-${String(dim_(j, mo - 1)).padStart(2, "0")}`;

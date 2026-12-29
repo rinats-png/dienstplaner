@@ -179,7 +179,9 @@ export function erzeugeGeminiLaufzeit(deps) {
       if (typeof json !== "string") return Infinity;
       const payloadObergrenze = Buffer.byteLength(json, "utf8") + EINGABE_ZUSCHLAG_TOKEN;
       if (!Number.isSafeInteger(payloadObergrenze) || payloadObergrenze <= 0) return Infinity;
-      return Math.max(basis, payloadObergrenze);
+      const hatPayload = (eingabe.paket !== undefined && eingabe.paket !== null)
+        || (eingabe.fremdtext !== undefined && eingabe.fremdtext !== null);
+      return hatPayload ? payloadObergrenze : Math.max(basis, payloadObergrenze);
     } catch {
       return Infinity;
     }

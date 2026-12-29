@@ -23,6 +23,7 @@ import {
   berlinTagAusMs,
   berlinMonatAusMs,
   betriebHashFuer,
+  auditBetriebKennungFuer,
 } from "./kunden-zuordnung.mjs";
 import { analysiereWirtschaftlichkeit } from "./wirtschaftlichkeit.mjs";
 import {
@@ -180,7 +181,7 @@ function speicherBauen(store, unterSperre, jetzt) {
  * Entfernt alle Beschäftigten-, Plan- und Klarnamensfelder strikt vor jeder
  * Weiterverarbeitung (nur Vertrags-, Tarif- und Buchungsmetadaten bleiben).
  */
-export function mandantMetadatenStrippen(m, raum = "") {
+export function mandantMetadatenStrippen(m, raum = "", betriebIndex = null) {
   if (!istObjekt(m)) return null;
   const id = typeof m.id === "string" && m.id.trim() ? m.id.trim() : "";
   if (!id) return null;
@@ -190,10 +191,15 @@ export function mandantMetadatenStrippen(m, raum = "") {
       ? m.kiBetriebSchluessel
       : betriebHashFuer(raum ? `${raum}:${id}` : id));
 
+  const idxEff = Number.isInteger(betriebIndex) && betriebIndex >= 0
+    ? betriebIndex
+    : (Number.isInteger(m.betriebIndex) && m.betriebIndex >= 0 ? m.betriebIndex : null);
+
   const aus = {
     id,
     raum: typeof raum === "string" ? raum : "",
     betriebHash: hash,
+    ...(idxEff !== null ? { betriebIndex: idxEff } : {}),
   };
   const erlaubteFelder = [
     "seit",
@@ -276,8 +282,8 @@ async function mandantenUndRechnungenLaden({ kiStore, hauptStore }) {
           const listeM = gelesen && gelesen.bestand && Array.isArray(gelesen.bestand.mandanten)
             ? gelesen.bestand.mandanten
             : [];
-          for (const m of listeM) {
-            const bereinigt = mandantMetadatenStrippen(m, raum);
+          for (let idx = 0; idx < listeM.length; idx += 1) {
+            const bereinigt = mandantMetadatenStrippen(listeM[idx], raum, idx);
             if (bereinigt) mandanten.push(bereinigt);
           }
         } catch {
@@ -300,7 +306,19 @@ function rollupAusVerbrauchBauen(verbrauch, monat) {
   if (!istObjekt(verbrauch)) return null;
   const roh = verbrauch.nachBetrieb || verbrauch.betriebe;
   if (istObjekt(roh)) return { monat, betriebe: roh };
-  return null;
+  const verboten = new Set(["__proto__", "constructor", "prototype"]);
+  const betriebe = Object.create(null);
+  if (istObjekt(verbrauch.nachBetriebHash)) {
+    for (const [k, v] of Object.entries(verbrauch.nachBetriebHash)) {
+      if (!verboten.has(k) && istObjekt(v)) betriebe[k] = v;
+    }
+  }
+  if (istObjekt(verbrauch.nachMandant)) {
+    for (const [k, v] of Object.entries(verbrauch.nachMandant)) {
+      if (!verboten.has(k) && istObjekt(v) && !Object.hasOwn(betriebe, k)) betriebe[k] = v;
+    }
+  }
+  return Object.keys(betriebe).length > 0 ? { monat, betriebe } : null;
 }
 
 async function ereignisseFuerMonatLesen(store, monat, mandantId = null) {
@@ -455,6 +473,7 @@ function summenAusEreignissen(ereignisse) {
   const nachMonat = new Map();
   const nachKategorie = new Map();
   const nachMandant = new Map();
+  const nachBetriebHash = new Map();
   let eingabeToken = 0;
   let ausgabeToken = 0;
   let cacheToken = 0;
@@ -524,14 +543,27 @@ function summenAusEreignissen(ereignisse) {
     nachKategorie.set(kat, (nachKategorie.get(kat) || 0) + km);
 
     const mid = ev.mandantId || ev.betriebHash || "unbekannt";
-    const mE = nachMandant.get(mid) || { aufrufe: 0, letzteNutzung: null, creditsVerbraucht: 0, kostenIstMikro: 0 };
+    const mE = nachMandant.get(mid) || { aufrufe: 0, letzteNutzung: null, creditsVerbraucht: 0, kostenIstMikro: 0, kostenReserviertMikro: 0 };
     mE.aufrufe += 1;
     mE.creditsVerbraucht += Number.isFinite(ev.creditsVerbraucht) ? ev.creditsVerbraucht : 0;
     mE.kostenIstMikro += km;
+    mE.kostenReserviertMikro += kr;
     if (typeof ev.zeitpunktIso === "string" && (!mE.letzteNutzung || ev.zeitpunktIso > mE.letzteNutzung)) {
       mE.letzteNutzung = ev.zeitpunktIso;
     }
     nachMandant.set(mid, mE);
+
+    if (typeof ev.betriebHash === "string" && ev.betriebHash) {
+      const bE = nachBetriebHash.get(ev.betriebHash) || { aufrufe: 0, letzteNutzung: null, creditsVerbraucht: 0, kostenIstMikro: 0, kostenReserviertMikro: 0 };
+      bE.aufrufe += 1;
+      bE.creditsVerbraucht += Number.isFinite(ev.creditsVerbraucht) ? ev.creditsVerbraucht : 0;
+      bE.kostenIstMikro += km;
+      bE.kostenReserviertMikro += kr;
+      if (typeof ev.zeitpunktIso === "string" && (!bE.letzteNutzung || ev.zeitpunktIso > bE.letzteNutzung)) {
+        bE.letzteNutzung = ev.zeitpunktIso;
+      }
+      nachBetriebHash.set(ev.betriebHash, bE);
+    }
   }
 
   return {
@@ -549,6 +581,7 @@ function summenAusEreignissen(ereignisse) {
     nachMonat: [...nachMonat.values()].sort((a, b) => a.monat.localeCompare(b.monat)),
     nachKategorie: Object.fromEntries(nachKategorie.entries()),
     nachMandant,
+    nachBetriebHash,
   };
 }
 
@@ -702,6 +735,7 @@ function erzeugeAdapter(standardOpts = {}) {
         nachModell: detail.nachModell,
         nachKategorie: detail.nachKategorie,
         nachMandant: Object.fromEntries(detail.nachMandant.entries()),
+        nachBetriebHash: Object.fromEntries(detail.nachBetriebHash.entries()),
         historischeLuecken: auswertung.historischeLuecken || [],
       };
     },
@@ -791,8 +825,36 @@ function erzeugeAdapter(standardOpts = {}) {
       });
 
       const aufrufeJeMandant = verbrauch?.nachMandant || {};
+      const aufrufeJeBetriebHash = verbrauch?.nachBetriebHash || {};
+      const auditHashJeMandant = new Map();
+      const mandantAnzahl = new Map();
+      const bekannte = new Set();
+      for (const m of mandanten) {
+        if (!istObjekt(m)) continue;
+        if (m.id) mandantAnzahl.set(m.id, (mandantAnzahl.get(m.id) || 0) + 1);
+        const aHash = Number.isInteger(m.betriebIndex) && m.betriebIndex >= 0
+          ? auditBetriebKennungFuer(m.raum, m.betriebIndex)
+          : null;
+        if (aHash) {
+          auditHashJeMandant.set(`${m.raum || ""}\u0001${m.id}`, aHash);
+          if (!m.raum && !auditHashJeMandant.has(m.id)) auditHashJeMandant.set(m.id, aHash);
+          bekannte.add(aHash);
+        }
+      }
       let kunden = zuordnung.betriebe.map((z) => {
-        const extra = aufrufeJeMandant[z.mandantId] || aufrufeJeMandant[z.betriebHash] || null;
+        const eindeutig = mandantAnzahl.get(z.mandantId) === 1;
+        const auditHash = z.raum
+          ? (auditHashJeMandant.get(`${z.raum}\u0001${z.mandantId}`) || null)
+          : (eindeutig ? (auditHashJeMandant.get(z.mandantId) || null) : null);
+        bekannte.add(z.mandantId);
+        bekannte.add(z.betriebHash);
+        if (auditHash) bekannte.add(auditHash);
+        const extra = (auditHash ? aufrufeJeBetriebHash[auditHash] : null)
+          || aufrufeJeBetriebHash[z.betriebHash]
+          || (auditHash ? aufrufeJeMandant[auditHash] : null)
+          || (eindeutig ? aufrufeJeMandant[z.mandantId] : null)
+          || aufrufeJeMandant[z.betriebHash]
+          || null;
         return kundenRowZuUi({
           ...z,
           aufrufe: extra ? extra.aufrufe : 0,
@@ -801,7 +863,6 @@ function erzeugeAdapter(standardOpts = {}) {
       });
 
       // Auch Ledger-Einträge ohne passenden Mandanten-Stamm transparent ausweisen
-      const bekannte = new Set(kunden.flatMap((k) => [k.mandantId, k.betriebHash]));
       for (const [mid, extra] of Object.entries(aufrufeJeMandant)) {
         if (bekannte.has(mid)) continue;
         kunden.push({

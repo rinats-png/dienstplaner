@@ -13,6 +13,7 @@ import { aktivePreisversionId, preisversion } from "../../server/lib/preise.mjs"
 import { H1, Btn, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
 import { CODEFELD } from "../lib/eingabefelder.js";
+import { sitzungsKopf } from "../speicher.js";
 import "../crystal15/betreiber-ki-kosten.css";
 
 function aktiveIntelligenceStufen() {
@@ -2056,15 +2057,27 @@ export function BetreiberKiKostenAnsicht({
 
 /* ==================== VERBUNDENER CONTAINER (API-CLIENT) ==================== */
 
-async function jsonAnfrage(url, optionen = {}) {
+function authKopf() {
+  const k = sitzungsKopf();
+  return k.authorization ? { authorization: k.authorization } : {};
+}
+
+export async function jsonAnfrage(url, optionen = {}) {
+  const { headers: optHeaders, ...restOptionen } = optionen || {};
+  const headers = new Headers();
+  headers.set("Accept", "application/json");
+  if (restOptionen.body) headers.set("Content-Type", "application/json");
+  const auth = authKopf();
+  if (auth.authorization) headers.set("authorization", auth.authorization);
+  if (optHeaders) {
+    new Headers(optHeaders).forEach((wert, schluessel) => {
+      headers.set(schluessel, wert);
+    });
+  }
   const res = await fetch(url, {
     credentials: "same-origin",
-    headers: {
-      Accept: "application/json",
-      ...(optionen.body ? { "Content-Type": "application/json" } : {}),
-      ...(optionen.headers || {}),
-    },
-    ...optionen,
+    ...restOptionen,
+    headers,
   });
   let daten = null;
   const typ = res.headers.get("content-type") || "";
@@ -2233,7 +2246,10 @@ export function BetreiberKiKosten({
       kategorie,
     });
     try {
-      const res = await fetch(`/api/betreiber/ki-kosten/export${q}`, { credentials: "same-origin" });
+      const res = await fetch(`/api/betreiber/ki-kosten/export${q}`, {
+        credentials: "same-origin",
+        headers: authKopf(),
+      });
       if (!res.ok) throw new Error(`Export fehlgeschlagen (HTTP ${res.status})`);
       const blob = await res.blob();
       if (typeof document !== "undefined" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {

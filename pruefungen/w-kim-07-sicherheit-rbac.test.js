@@ -23,10 +23,14 @@
    ========================================================================== */
 // zeit-ok: Session-Ablauf und Betriebstag-Prüfungen der HTTP-Handler gegen echte Server-Zeit
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, rm, readFile, mkdir } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import net from "node:net";
+import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
 import {
   KI_KOSTEN_BASIS,
   config as kiKostenConfig,
@@ -726,4 +730,125 @@ describe("W-KI-05A L-03 & L-04: Post-KI 2FA- und Rollenprüfung", () => {
     expect(r2.status).toBe(403);
     expect(r2.json.code).toBe("keine-berechtigung");
   });
+});
+
+describe("P0-2: Echtes server.mjs-Routing (längstes Präfix vor /api/*)", () => {
+  it("leitet /api/betreiber/ki-kosten/* an ki-kosten.mjs statt daten.mjs weiter", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "centric-p02-route-"));
+    const dataDir = path.join(dir, "data");
+    const zustandDir = path.join(dir, "zustand");
+    await mkdir(dataDir, { recursive: true });
+    await mkdir(zustandDir, { recursive: true });
+    const port = await new Promise((resolve, reject) => {
+      const s = net.createServer();
+      s.unref();
+      s.on("error", reject);
+      s.listen(0, "127.0.0.1", () => {
+        const a = s.address();
+        s.close(() => resolve(typeof a === "object" && a ? a.port : 0));
+      });
+    });
+    const basis = `http://127.0.0.1:${port}`;
+    const pfeffer = randomBytes(24).toString("hex");
+    const adminCode = "BETR-P02A-B3C4-D5E6";
+    const env = {
+      ...process.env,
+      NODE_ENV: "production",
+      HOST: "127.0.0.1",
+      PORT: String(port),
+      CENTRIC_DATEN: dataDir,
+      CENTRIC_ZUSTAND: zustandDir,
+      CENTRIC_ABLAGE: "dateien",
+      CENTRIC_PFEFFER: pfeffer,
+      CENTRIC_BETREIBER_CODE: adminCode,
+      CENTRIC_MAIL_WEG: "aus",
+      CENTRIC_AUFRAEUMEN: "aus",
+      CENTRIC_KI_MODUS: "aus",
+      CENTRIC_KI_ANBIETER_LIVE: "aus",
+    };
+    // Seed Betreiberkonto direkt in das isolierte dataDir
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const { kontoSchreiben } = await import("../server/lib/konten.mjs");
+    const { ablageSchluessel } = await import("../server/lib/codes.mjs");
+    const altDaten = process.env.CENTRIC_DATEN;
+    const altAblage = process.env.CENTRIC_ABLAGE;
+    const altPfeffer = process.env.CENTRIC_PFEFFER;
+    try {
+      process.env.CENTRIC_DATEN = dataDir;
+      process.env.CENTRIC_ABLAGE = "dateien";
+      process.env.CENTRIC_PFEFFER = pfeffer;
+      await kontoSchreiben(getStore({ name: "centric", consistency: "strong" }), ablageSchluessel(adminCode), {
+        name: "Betreiber P02", rolle: "betreiber", angelegt: "2026-01-01T00:00:00.000Z",
+      });
+    } finally {
+      if (altDaten === undefined) delete process.env.CENTRIC_DATEN; else process.env.CENTRIC_DATEN = altDaten;
+      if (altAblage === undefined) delete process.env.CENTRIC_ABLAGE; else process.env.CENTRIC_ABLAGE = altAblage;
+      if (altPfeffer === undefined) delete process.env.CENTRIC_PFEFFER; else process.env.CENTRIC_PFEFFER = altPfeffer;
+    }
+
+    const kind = spawn(process.execPath, [path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "server.mjs")], {
+      env, stdio: ["ignore", "pipe", "pipe"],
+    });
+    let srvLog = "";
+    kind.stdout.on("data", (d) => { srvLog += d; });
+    kind.stderr.on("data", (d) => { srvLog += d; });
+    const ruf = (pfad, init = {}) => fetch(`${basis}${pfad}`, {
+      ...init,
+      headers: { origin: basis, "x-forwarded-for": "10.93.2.1", ...(init.headers || {}) },
+    });
+    try {
+      let bereit = false;
+      for (let i = 0; i < 60; i++) {
+        try {
+          const g = await fetch(`${basis}/gesund`);
+          if (g.status === 200) { bereit = true; break; }
+        } catch { /* warten */ }
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      expect(bereit, srvLog).toBe(true);
+
+      // 1. Unangemeldet: 401 von ki-kosten.mjs (nicht 404 von daten.mjs)
+      const rUnauth = await ruf("/api/betreiber/ki-kosten/uebersicht");
+      expect(rUnauth.status).toBe(401);
+      expect((await rUnauth.json()).fehler).toBe("Nicht angemeldet.");
+
+      // 2. Betreiber-2FA einrichten und anmelden
+      const beg = await ruf("/api/anmelden", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ zugangscode: adminCode, zweifaktorAktion: "beginnen" }),
+      });
+      expect(beg.status).toBe(200);
+      const { geheimnis } = await beg.json();
+      if (30_000 - (Date.now() % 30_000) < 6_000) await new Promise((r) => setTimeout(r, 6_200));
+      let schritt = schrittZu(Date.now()) - 1;
+      const totp = () => hotp(base32Dekodieren(geheimnis), ++schritt);
+      const best = await ruf("/api/anmelden", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ zugangscode: adminCode, zweifaktorAktion: "bestaetigen", zweifaktor: totp() }),
+      });
+      expect(best.status).toBe(200);
+      const login = await ruf("/api/anmelden", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ zugangscode: adminCode, zweifaktor: totp() }),
+      });
+      expect(login.status).toBe(200);
+      const { token } = await login.json();
+      const auth = { authorization: `Bearer ${token}` };
+
+      // 3. Alle Hauptrouten unter /api/betreiber/ki-kosten/* landen in ki-kosten.mjs
+      expect((await ruf("/api/betreiber/ki-kosten/uebersicht", { headers: auth })).status).toBe(200);
+      expect((await ruf("/api/betreiber/ki-kosten/kunden", { headers: auth })).status).toBe(200);
+      expect((await ruf("/api/betreiber/ki-kosten/export?format=csv", { headers: auth })).status).toBe(200);
+      const rUnbek = await ruf("/api/betreiber/ki-kosten/unbekannt", { headers: auth });
+      expect(rUnbek.status).toBe(404);
+      expect((await rUnbek.json()).fehler).toBe("Unbekannter Pfad.");
+    } finally {
+      kind.kill("SIGTERM");
+      await new Promise((r) => kind.once("exit", r));
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60000);
 });

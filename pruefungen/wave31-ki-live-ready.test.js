@@ -336,4 +336,44 @@ describe("Wave 31 · W45 Kostenfenster berücksichtigt fLimit & Payload-Obergren
     })).rejects.toMatchObject({ klasse: "begrenzt" });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it("lässt F13 (LIMIT_GROSS, ~8 KB Paket) mit gemini-4-neon unter 0,50 € Produktionsfenster durch, blockiert 180 KB weiter", async () => {
+    const fetchSpy = vi.fn(async () => geminiOkResponse());
+    const lz = erstelleLaufzeit(fetchSpy, {}, 500_000);
+    const f13Paket = { funktion: "F13", zeitraum: { von: "2026-12-01", bis: "2026-12-31" }, fakten: [{ ref: "f13.stellen_gesamt", wert: 10, padding: "a".repeat(7_500) }] };
+    // ~16k input tokens * 3 €/MTok + 2000 * 15 €/MTok ≈ 78k µ€ (<= 500k µ€), statt 150k * 3 + 8k * 15 = 570k µ€
+    const erg2000 = await lz.anbieter.erzeuge({
+      modellKennung: lz.registry.modellFuer(2),
+      maxAusgabeTokens: 2000,
+      funktion: "F13",
+      stufe: 2,
+      schemaVersion: 1,
+      paket: f13Paket,
+    });
+    expect(erg2000.ausgabe).toEqual({ text: "Gepruefte Auswertung aus vorliegenden Fakten." });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // Auch mit maxAusgabeTokens=8000 bleibt F13 (~16k * 3 + 8k * 15 ≈ 168k µ€) unter 0,50 €
+    const erg8000 = await lz.anbieter.erzeuge({
+      modellKennung: lz.registry.modellFuer(2),
+      maxAusgabeTokens: 8000,
+      funktion: "F13",
+      stufe: 2,
+      schemaVersion: 1,
+      paket: f13Paket,
+    });
+    expect(erg8000.ausgabe).toEqual({ text: "Gepruefte Auswertung aus vorliegenden Fakten." });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    // 180 KB Paket wird weiterhin fail-closed blockiert (> 500_000 µ€)
+    await expect(lz.anbieter.erzeuge({
+      modellKennung: lz.registry.modellFuer(2),
+      maxAusgabeTokens: 2000,
+      funktion: "F13",
+      stufe: 2,
+      schemaVersion: 1,
+      paket: { daten: "x".repeat(180_000) },
+    })).rejects.toMatchObject({ klasse: "begrenzt" });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
 });

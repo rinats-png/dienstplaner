@@ -455,18 +455,32 @@ export function planvorschlagGegenrechnung(a) {
     if (paket.funktion !== "F13" || !Array.isArray(paket.fakten)) return { ok: false };
     if (ausgabe.text !== undefined && !planvorschlagTextZulaessig(ausgabe.text)) return { ok: false };
     const jeRef = new Map();
+    const erlaubteWerte = new Set();
+    const erlaubteDaten = [];
+    const erlaubteZeiten = [];
+    const datumDazu = (d) => { if (typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && !erlaubteDaten.includes(d)) erlaubteDaten.push(d); };
+    const zeitDazu = (z) => { if (typeof z === "string" && /^\d{1,2}:\d{2}$/.test(z) && !erlaubteZeiten.includes(z)) erlaubteZeiten.push(z); };
+    if (istObj(paket.zeitraum)) {
+      datumDazu(paket.zeitraum.von);
+      datumDazu(paket.zeitraum.bis);
+    }
     for (const f of paket.fakten) {
-      if (istObj(f) && f.feld === "kennzahl.wert" && typeof f.ref === "string" && typeof f.wert === "number" && Number.isFinite(f.wert)) {
+      if (!istObj(f)) continue;
+      if (f.feld === "kennzahl.wert" && typeof f.ref === "string" && typeof f.wert === "number" && Number.isFinite(f.wert)) {
         jeRef.set(f.ref, f.wert);
+        erlaubteWerte.add(Object.is(f.wert, -0) ? 0 : f.wert);
+      } else if (f.art === "zahl" && typeof f.wert === "number" && Number.isFinite(f.wert)) {
+        erlaubteWerte.add(Object.is(f.wert, -0) ? 0 : f.wert);
+      } else if (f.art === "zeit") {
+        zeitDazu(f.wert);
+      } else if (f.art === "datum") {
+        datumDazu(f.wert);
       }
+      datumDazu(f.datum);
+      datumDazu(f.bis);
     }
     if (jeRef.size > 0) {
-      const erlaubteDaten = [];
-      if (istObj(paket.zeitraum)) {
-        if (typeof paket.zeitraum.von === "string") erlaubteDaten.push(paket.zeitraum.von);
-        if (typeof paket.zeitraum.bis === "string") erlaubteDaten.push(paket.zeitraum.bis);
-      }
-      if (!ausgabeZahlenInMenge(ausgabe, new Set(jeRef.values()), { jeRef, erlaubteDaten })) {
+      if (!ausgabeZahlenInMenge(ausgabe, erlaubteWerte, { jeRef, erlaubteDaten, erlaubteZeiten })) {
         return { ok: false };
       }
     }
