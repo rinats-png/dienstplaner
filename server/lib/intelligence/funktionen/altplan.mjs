@@ -32,7 +32,6 @@ import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
 import { KiFehler } from "../fehler.mjs";
 import { norm, abwesend } from "../../bezeichnungen.mjs";
-import { mappingAufloesen } from "./altplan-tabelle.mjs";
 
 export const F7A_TEXT = "Die modellgestützte Zuordnung ist derzeit nicht verfügbar. Es gilt nur die genaue Zuordnung.";
 export const F7A_HINWEIS = "Vorschau, nichts übernommen";
@@ -326,6 +325,9 @@ export async function altplanVorschau(o) {
   const neuBestaetigen = new Map();
   let ausMappingZaehler = 0;
   const mappingAktiv = o.mappings && typeof o.mandantId === "string" && typeof o.standortId === "string" && typeof o.vorlageId === "string";
+  const mappingAufloesenFn = mappingAktiv
+    ? (await import("./altplan-tabelle.mjs")).mappingAufloesen
+    : null;
 
   /* 1) Zuordnung je Zeile in speicherbegrenzten Blöcken (<= 1500 Zeilen); globale Zusammenführung über alle Blöcke. */
   const zugeordnet = [], verworfen = new Set(), zeitAbw = new Set();
@@ -339,7 +341,7 @@ export async function altplanVorschau(o) {
       let k = kuerzelZu(zl.kuerzel, dIdx);
       let ausMapping = false;
       if (k.art === "unbekannt" && mappingAktiv) {
-        const mr = mappingAufloesen(o.mappings, {
+        const mr = mappingAufloesenFn(o.mappings, {
           mandantId: o.mandantId,
           standortId: o.standortId,
           vorlageId: o.vorlageId,
