@@ -408,11 +408,51 @@ override_setzen() { # $1 alte Zeile, $2 neue Zeile
   awk -v a="$1" -v n="$2" '$0==a{print n; next}{print}' "$f" >"$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$f"
   [[ "$(override_zeile)" == "$2" ]] && grep -q '^    pull_policy: never$' "$f"
 }
+# CENTRIC_PROD_IMAGE in $SICH_ENV und optional danebenliegender widerrufbuch.env atomar/fail-closed auf $1 setzen (Backup 600, nie Werte ausgeben).
 sich_env_setzen() { # $1 Referenz
-  local tmp
-  tmp=$(mktemp "$(dirname "$SICH_ENV")/.env.XXXXXX")
-  awk -v r="$1" '/^CENTRIC_PROD_IMAGE=/{print "CENTRIC_PROD_IMAGE=" r; next}{print}' "$SICH_ENV" >"$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$SICH_ENV"
-  [[ "$(grep -c "^CENTRIC_PROD_IMAGE=$1$" "$SICH_ENV")" == 1 && "$(grep -c '^CENTRIC_PROD_IMAGE=' "$SICH_ENV")" == 1 ]]
+  local r="$1" wb wb_update=0 n bak="" tmp_env="" tmp_wb=""
+  [[ -f "$SICH_ENV" && ! -L "$SICH_ENV" ]] || return 1
+  wb="$(dirname "$SICH_ENV")/widerrufbuch.env"
+  # P2: widerrufbuch.env vollständig vorab prüfen, damit bei Fehler weder $SICH_ENV noch $wb verändert wird.
+  if [[ -e "$wb" || -L "$wb" ]]; then
+    [[ -f "$wb" && ! -L "$wb" ]] || return 1
+    n=$(grep -c '^CENTRIC_PROD_IMAGE=' "$wb" || true)
+    [[ "$n" == 0 || "$n" == 1 ]] || return 1
+    if [[ "$n" == 1 && "$(grep -Fxc "CENTRIC_PROD_IMAGE=$r" "$wb" || true)" != 1 ]]; then
+      wb_update=1
+      bak="$wb.vor-prodimage-$(date -u +%Y%m%dT%H%M%SZ)"
+      [[ ! -e "$bak" && ! -L "$bak" ]] || bak="${bak}.$$"
+      [[ ! -e "$bak" && ! -L "$bak" ]] || return 1
+    fi
+  fi
+  tmp_env=$(mktemp "$(dirname "$SICH_ENV")/.env.XXXXXX") || return 1
+  if ! awk -v r="$r" '/^CENTRIC_PROD_IMAGE=/{print "CENTRIC_PROD_IMAGE=" r; next}{print}' "$SICH_ENV" >"$tmp_env" || ! chmod 600 "$tmp_env"; then
+    rm -f "$tmp_env"
+    return 1
+  fi
+  if ((wb_update)); then
+    tmp_wb=$(mktemp "$(dirname "$wb")/.widerrufbuch.env.XXXXXX") || { rm -f "$tmp_env"; return 1; }
+    if ! awk -v r="$r" '/^CENTRIC_PROD_IMAGE=/{print "CENTRIC_PROD_IMAGE=" r; next}{print}' "$wb" >"$tmp_wb" || ! chmod 600 "$tmp_wb"; then
+      rm -f "$tmp_env" "$tmp_wb"
+      return 1
+    fi
+    if ! install -m 600 "$wb" "$bak"; then
+      rm -f "$tmp_env" "$tmp_wb" "$bak"
+      return 1
+    fi
+  fi
+  if ! mv -f "$tmp_env" "$SICH_ENV"; then
+    rm -f "$tmp_env" ${tmp_wb:+"$tmp_wb"} ${bak:+"$bak"}
+    return 1
+  fi
+  [[ "$(grep -Fxc "CENTRIC_PROD_IMAGE=$r" "$SICH_ENV" || true)" == 1 && "$(grep -c '^CENTRIC_PROD_IMAGE=' "$SICH_ENV" || true)" == 1 ]] || { rm -f ${tmp_wb:+"$tmp_wb"}; return 1; }
+  if ((wb_update)); then
+    if ! mv -f "$tmp_wb" "$wb"; then
+      rm -f "$tmp_wb"
+      return 1
+    fi
+    [[ "$(grep -Fxc "CENTRIC_PROD_IMAGE=$r" "$wb" || true)" == 1 && "$(grep -c '^CENTRIC_PROD_IMAGE=' "$wb" || true)" == 1 ]] || return 1
+  fi
 }
 # IMAGE_DIGEST in .env (sofern genau einmal vorhanden) atomar und fail-closed auf $1 setzen; Backup 600, nie Werte ausgeben.
 app_env_digest_setzen() { # $1 Digest (sha256:<64 hex>)

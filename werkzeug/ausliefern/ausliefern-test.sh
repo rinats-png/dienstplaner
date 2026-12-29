@@ -776,6 +776,34 @@ if fall "IMAGE_DIGEST doppelt in .env: fail-closed in phase nachher, .env unver�
   abschluss
 fi
 
+# ---- widerrufbuch.env neben SICH_ENV: atomar auf NEU mit Backup 600, doppelt/Symlink = fail-closed ohne Split-Brain
+if fall "widerrufbuch.env vorhanden: CENTRIC_PROD_IMAGE auf NEU nachgezogen, Backup 600, kein Geheimnis" echt; then
+  printf 'RESTIC_PASSWORD_FILE=/geheim/pw\nCENTRIC_PROD_IMAGE=centric-dp@%s\n' "$DV" >"$T/widerrufbuch.env"; chmod 600 "$T/widerrufbuch.env"
+  ARGS=(ausliefern "$DN"); aufruf env >/dev/null; warten
+  pruefe "ENDE ERFOLG" '[[ "$(ende)" == ERFOLG ]]'
+  pruefe "widerrufbuch.env = NEU (600), Backup (600), kein Geheimnis im Protokoll" '[[ "$(stat -c %a "$T/widerrufbuch.env")" == 600 ]] && grep -Fqx "CENTRIC_PROD_IMAGE=centric-dp@$DN" "$T/widerrufbuch.env" && [[ "$(grep -c "^CENTRIC_PROD_IMAGE=" "$T/widerrufbuch.env")" == 1 ]] && ls "$T"/widerrufbuch.env.vor-prodimage-* >/dev/null 2>&1 && [[ "$(stat -c %a "$T"/widerrufbuch.env.vor-prodimage-*)" == 600 ]] && ! grep -rq geheim "$T/rel"'
+  abschluss
+fi
+
+if fall "widerrufbuch.env doppelt: fail-closed in phase nachher, BEIDE Dateien unverändert, kein Backup" echt; then
+  printf 'CENTRIC_PROD_IMAGE=centric-dp@%s\nCENTRIC_PROD_IMAGE=centric-dp@%s\n' "$DV" "$DV" >"$T/widerrufbuch.env"; chmod 600 "$T/widerrufbuch.env"
+  wb_hash=$(sha256sum "$T/widerrufbuch.env" | awk '{print $1}')
+  sich_hash=$(sha256sum "$T/sich-env" | awk '{print $1}')
+  ARGS=(ausliefern "$DN"); aufruf env >/dev/null; warten
+  pruefe "ENDE HANDLUNG_NOETIG" '[[ "$(ende)" == HANDLUNG_NOETIG ]] && grep -q "CENTRIC_PROD_IMAGE nicht auf NEU umstellbar" "$T/rel/status.txt"'
+  pruefe "widerrufbuch.env UND sich-env unverändert, kein Backup" '[[ "$(sha256sum "$T/widerrufbuch.env" | awk "{print \$1}")" == "$wb_hash" ]] && [[ "$(sha256sum "$T/sich-env" | awk "{print \$1}")" == "$sich_hash" ]] && ! ls "$T"/widerrufbuch.env.vor-prodimage-* >/dev/null 2>&1'
+  abschluss
+fi
+
+if fall "widerrufbuch.env als Symlink: fail-closed in phase nachher, Ziel UND sich-env unverändert" echt; then
+  printf 'CENTRIC_PROD_IMAGE=centric-dp@%s\n' "$DV" >"$T/wb-ziel"; chmod 600 "$T/wb-ziel"
+  ln -s "$T/wb-ziel" "$T/widerrufbuch.env"
+  sich_hash=$(sha256sum "$T/sich-env" | awk '{print $1}')
+  ARGS=(ausliefern "$DN"); aufruf env >/dev/null; warten
+  pruefe "ENDE HANDLUNG_NOETIG, Symlink-Ziel UND sich-env unverändert" '[[ "$(ende)" == HANDLUNG_NOETIG ]] && grep -Fqx "CENTRIC_PROD_IMAGE=centric-dp@$DV" "$T/wb-ziel" && [[ "$(sha256sum "$T/sich-env" | awk "{print \$1}")" == "$sich_hash" ]] && ! ls "$T"/widerrufbuch.env.vor-prodimage-* >/dev/null 2>&1'
+  abschluss
+fi
+
 # ---- Generator
 if fall "Generator: abgelehnte und fehlerhafte Aufrufe" echt; then
   E="$T/gen2"; mkdir "$E"
