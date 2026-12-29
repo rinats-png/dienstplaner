@@ -215,6 +215,16 @@ describe("website-seo-a11y: Produktionsreife über alle 17 Seiten", () => {
         expect(form, `${weg}: role=status`).toContain('role="status"');
         expect(form, `${weg}: required`).toContain("required");
         expect(form, `${weg}: noscript`).toContain("<noscript>");
+        if (weg === "mailto") {
+          for (const art of ["vorfuehrung", "testzugang", "angebot", "av", "support"]) {
+            expect(form, `mailto: data-anliegen="${art}"`).toContain(`data-anliegen="${art}"`);
+          }
+          const siteJs = readFileSync(join(dir, "assets", "site.js"), "utf8");
+          expect(siteJs, "mailto: hashchange").toMatch(/addEventListener\("hashchange",\s*anliegenWaehlen\)/);
+          for (const h of ["#av", "#support", "#demo"]) {
+            expect(siteJs, `mailto: ${h}`).toContain(`"${h}"`);
+          }
+        }
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

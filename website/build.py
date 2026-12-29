@@ -2691,9 +2691,9 @@ seiten["kontakt.html"] = dict(
       <input id="k-standorte" name="standorte" type="number" min="1" value="1"></div>
     <div class="feld feld-voll"><label for="k-anliegen">Anliegen</label>
       <select id="k-anliegen" name="anliegen">
-        <option>Vorführung anfragen</option><option>Testzugang anfordern</option>
-        <option data-anliegen="angebot">Angebot anfordern</option><option>AV-Unterlagen anfordern</option>
-        <option>Support</option></select></div>
+        <option data-anliegen="vorfuehrung">Vorführung anfragen</option><option data-anliegen="testzugang">Testzugang anfordern</option>
+        <option data-anliegen="angebot">Angebot anfordern</option><option data-anliegen="av">AV-Unterlagen anfordern</option>
+        <option data-anliegen="support">Support</option></select></div>
     <div class="feld feld-voll"><label for="k-text">Ihr Modell in zwei Sätzen</label>
       <textarea id="k-text" name="text" rows="4"
         placeholder="Zum Beispiel: 24-Tage-Zyklus, sechs Gruppen, Versatz vier Tage, drei Objekte."></textarea></div>
@@ -4393,9 +4393,18 @@ __DEMO_JS__
   /* ── Kontaktformular: baut eine E-Mail, überträgt selbst nichts ── */
   var kform = document.getElementById("kform");
   if (kform) {
-    /* „Angebot anfragen“ führt mit ?anliegen=angebot hierher: das passende Anliegen vorwählen. */
-    var wunsch = /[?&]anliegen=angebot(&|$)/.test(window.location.search) && kform.querySelector('option[data-anliegen="angebot"]');
-    if (wunsch) wunsch.selected = true;
+    /* Anliegen aus Hash (#av, #support, #demo) oder ?anliegen=angebot vorwählen (auch bei Wechsel auf derselben Seite). */
+    var anliegenWaehlen = function () {
+      var art = "";
+      if (window.location.hash === "#av") art = "av";
+      else if (window.location.hash === "#support") art = "support";
+      else if (/[?&]anliegen=angebot(&|$)/.test(window.location.search)) art = "angebot";
+      else if (window.location.hash === "#demo") art = "vorfuehrung";
+      var wunsch = art && kform.querySelector('option[data-anliegen="' + art + '"]');
+      if (wunsch) wunsch.selected = true;
+    };
+    anliegenWaehlen();
+    window.addEventListener("hashchange", anliegenWaehlen);
     kform.addEventListener("submit", function (e) {
       e.preventDefault();
       var hinweis = document.getElementById("k-hinweis");
