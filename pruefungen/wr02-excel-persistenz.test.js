@@ -25,6 +25,8 @@ const SYNTH_SECRET = "0".repeat(32);
 const KUNDEN_KEY = "abrechnung:kunden:zustand";
 const VERTRAEGE_KEY = "abrechnung:vertraege:zustand";
 const VORSCHAU_KEY = "abrechnung:excel-vorschauen";
+const VORSCHAU_INDEX_KEY = "abrechnung:excel-vorschauen:index";
+const VORSCHAU_EINZEL_PRAEFIX = "abr:vorschau:";
 
 function xmlEscape(s) {
   return String(s)
@@ -296,11 +298,13 @@ describe("WR-02 (W-R02) — Dauerhafte Excel-V4-Import-Persistenz", () => {
       beginnAm: "2027-01-01",
     });
 
-    // Vorschau ist dauerhaft als übernommen markiert
-    const vorschauen = await inst2.store.get(VORSCHAU_KEY, { type: "json" });
-    expect(vorschauen[vorschauId].uebernommen).toBe(true);
-    expect(vorschauen[vorschauId].uebernommenAm).toBe(FEST_ISO);
-    expect(vorschauen[vorschauId].uebernommenErgebnis.angelegteKundenIds).toEqual(["K-201", "K-202"]);
+    // Vorschau ist dauerhaft als übernommen markiert (Einzel-Key + Index)
+    const vorschauEintrag = await inst2.store.get(`${VORSCHAU_EINZEL_PRAEFIX}${vorschauId}`, { type: "json" });
+    expect(vorschauEintrag.uebernommen).toBe(true);
+    expect(vorschauEintrag.uebernommenAm).toBe(FEST_ISO);
+    expect(vorschauEintrag.uebernommenErgebnis.angelegteKundenIds).toEqual(["K-201", "K-202"]);
+    const vorschauIndex = await inst2.store.get(VORSCHAU_INDEX_KEY, { type: "json" });
+    expect(vorschauIndex.eintraege.some((e) => e.id === vorschauId)).toBe(true);
 
     // Keine Klartext-IBAN in der gesamten Dateiablage
     const storeDir = path.join(wurzel, "centric");
@@ -545,9 +549,9 @@ describe("WR-02 (W-R02) — Dauerhafte Excel-V4-Import-Persistenz", () => {
     const check = await frischeInstanz(wurzel);
     expect(await check.store.get(KUNDEN_KEY, { type: "json" })).toEqual(kundenSeed);
     expect(await check.store.get(VERTRAEGE_KEY, { type: "json" })).toEqual(vertraegeSeed);
-    expect((await check.store.get(VORSCHAU_KEY, { type: "json" }))[vorschauId].uebernommen).toBeUndefined();
+    expect((await check.store.get(`${VORSCHAU_EINZEL_PRAEFIX}${vorschauId}`, { type: "json" })).uebernommen).toBeUndefined();
 
-    // Fall B: Vorher leerer Store, Fehler beim Schreiben der Vorschau-Markierung rollt beide Listen auf null zurück
+    // Fall B: Vorher leerer Store, Fehler beim Schreiben des Einzel-Vorschaueintrags rollt beide Listen auf null zurück
     const leerDir = await mkdtemp(path.join(tmpdir(), "centric-wr02-leer-"));
     try {
       let failMeta = true;
@@ -555,7 +559,7 @@ describe("WR-02 (W-R02) — Dauerhafte Excel-V4-Import-Persistenz", () => {
         get: (k, o) => real.get(k, o),
         delete: (k) => real.delete(k),
         setJSON: async (k, v, o) => {
-          if (k === VORSCHAU_KEY && failMeta && Object.values(v || {}).some((e) => e && e.uebernommen === true)) {
+          if (k.startsWith(VORSCHAU_EINZEL_PRAEFIX) && failMeta && v && v.uebernommen === true) {
             failMeta = false;
             throw new Error("simulierter vorschau-schreibfehler");
           }
@@ -572,8 +576,42 @@ describe("WR-02 (W-R02) — Dauerhafte Excel-V4-Import-Persistenz", () => {
       const checkLeer = await frischeInstanz(leerDir);
       expect(await checkLeer.store.get(KUNDEN_KEY, { type: "json" })).toBeNull();
       expect(await checkLeer.store.get(VERTRAEGE_KEY, { type: "json" })).toBeNull();
+      expect((await checkLeer.store.get(`${VORSCHAU_EINZEL_PRAEFIX}${jVorLeer.daten.vorschauId}`, { type: "json" })).uebernommen).toBeUndefined();
     } finally {
       await rm(leerDir, { recursive: true, force: true });
+    }
+
+    // Fall C: Fehler beim Schreiben des Index-Keys rollt Kunden, Verträge und Einzel-Vorschaueintrag zurück
+    const idxDir = await mkdtemp(path.join(tmpdir(), "centric-wr02-idx-"));
+    try {
+      let failIdx = true;
+      const instIdx = await frischeInstanz(idxDir, (real) => ({
+        get: (k, o) => real.get(k, o),
+        delete: (k) => real.delete(k),
+        setJSON: async (k, v, o) => {
+          if (k === VORSCHAU_INDEX_KEY && failIdx) {
+            const idxAkt = await real.get(VORSCHAU_INDEX_KEY, { type: "json" });
+            if (idxAkt && Array.isArray(idxAkt.eintraege) && idxAkt.eintraege.length > 0) {
+              failIdx = false;
+              throw new Error("simulierter index-schreibfehler");
+            }
+          }
+          return real.setJSON(k, v, o);
+        },
+      }));
+      const { json: jVorIdx } = await vorschauErstellen(instIdx.handler, standardXlsx());
+      const rFailIdx = await instIdx.handler(baueReq("/api/abrechnung/excel-import", {
+        body: { aktion: "uebernehmen", modus: "test", vorschauId: jVorIdx.daten.vorschauId, vorschauBestaetigt: true },
+      }));
+      expect(rFailIdx.status).toBe(503);
+      expect((await rFailIdx.json()).code).toBe("EXCEL_IMPORT_SPEICHERFEHLER");
+
+      const checkIdx = await frischeInstanz(idxDir);
+      expect(await checkIdx.store.get(KUNDEN_KEY, { type: "json" })).toBeNull();
+      expect(await checkIdx.store.get(VERTRAEGE_KEY, { type: "json" })).toBeNull();
+      expect((await checkIdx.store.get(`${VORSCHAU_EINZEL_PRAEFIX}${jVorIdx.daten.vorschauId}`, { type: "json" })).uebernommen).toBeUndefined();
+    } finally {
+      await rm(idxDir, { recursive: true, force: true });
     }
   });
 
@@ -660,5 +698,134 @@ describe("WR-02 (W-R02) — Dauerhafte Excel-V4-Import-Persistenz", () => {
     expect(lauf.fehler).toBe(0);
     expect(lauf.liveZaehlerVerbraucht).toBe(false);
     expect(await inst2.store.get("abrechnung:zaehler:RE:2027", { type: "json" })).toBeNull();
+  });
+
+  it("W-R02 Split: speichert 21 Vorschauen als Einzel-Keys mit schlankem Index (FIFO 20), migriert Alt-Map und blockt Traversal/Korruption", async () => {
+    const inst = await frischeInstanz(wurzel);
+
+    // 1. Echte Legacy-Map-Vorschau anlegen (Einzel-Key + Index entfernt), lesbar und automatische Migration beim nächsten Schreiben
+    const { res: rSeed, json: jSeed } = await vorschauErstellen(inst.handler, standardXlsx());
+    expect(rSeed.status).toBe(200);
+    const seedEintrag = await inst.store.get(`${VORSCHAU_EINZEL_PRAEFIX}${jSeed.daten.vorschauId}`, { type: "json" });
+    await inst.store.delete(`${VORSCHAU_EINZEL_PRAEFIX}${jSeed.daten.vorschauId}`);
+    await inst.store.delete(VORSCHAU_INDEX_KEY);
+    await inst.store.setJSON(VORSCHAU_KEY, {
+      vor_legacy_gueltig: seedEintrag,
+      vor_legacy_abgelaufen: {
+        erstelltAm: "2026-12-26T00:00:00.000Z",
+        vorschau: { ok: true, blaetter: {}, kunden: [], vertraege: [], dubletten: [], quelleHash: "leg2" },
+      },
+      vor_legacy_riesig: {
+        erstelltAm: FEST_ISO,
+        vorschau: { ok: true, blaetter: {}, dubletten: [], padding: "x".repeat(410 * 1024) },
+      },
+    });
+    const rLegRead = await inst.handler(baueReq("/api/abrechnung/excel-import", {
+      body: { aktion: "uebernehmen", modus: "vorschau", vorschauId: "vor_legacy_gueltig", vorschauBestaetigt: true },
+    }));
+    expect(rLegRead.status).toBe(200);
+
+    // 2. 20 neue Vorschauen + 1 migrierte = 21 gesamt -> ältester Eintrag wird verdrängt, 20 bleiben als Einzel-Keys
+    const ids = [];
+    for (let i = 0; i < 20; i += 1) {
+      vi.setSystemTime(new Date(Date.parse(FEST_ISO) + (i + 1) * 1000));
+      const { res, json } = await vorschauErstellen(inst.handler, standardXlsx());
+      expect(res.status).toBe(200);
+      ids.push(json.daten.vorschauId);
+    }
+
+    const idx = await inst.store.get(VORSCHAU_INDEX_KEY, { type: "json" });
+    expect(idx.eintraege).toHaveLength(20);
+    expect(idx.eintraege.some((e) => e.id === "vor_legacy_gueltig")).toBe(false);
+    expect(await inst.store.get(`${VORSCHAU_EINZEL_PRAEFIX}vor_legacy_gueltig`, { type: "json" })).toBeNull();
+    expect(await inst.store.get(VORSCHAU_KEY, { type: "json" })).toEqual({});
+    for (const id of ids) {
+      expect(await inst.store.get(`${VORSCHAU_EINZEL_PRAEFIX}${id}`, { type: "json" })).toBeTruthy();
+    }
+
+    // 21. neue Vorschau verdrängt ids[0]
+    vi.setSystemTime(new Date(Date.parse(FEST_ISO) + 30 * 1000));
+    const { json: j21 } = await vorschauErstellen(inst.handler, standardXlsx());
+    const idx2 = await inst.store.get(VORSCHAU_INDEX_KEY, { type: "json" });
+    expect(idx2.eintraege).toHaveLength(20);
+    expect(idx2.eintraege.some((e) => e.id === ids[0])).toBe(false);
+    expect(idx2.eintraege.some((e) => e.id === j21.daten.vorschauId)).toBe(true);
+    expect(await inst.store.get(`${VORSCHAU_EINZEL_PRAEFIX}${ids[0]}`, { type: "json" })).toBeNull();
+    const rEvicted = await inst.handler(baueReq("/api/abrechnung/excel-import", {
+      body: { aktion: "uebernehmen", modus: "test", vorschauId: ids[0], vorschauBestaetigt: true },
+    }));
+    expect(rEvicted.status).toBe(404);
+
+    // 3. Ungültige IDs -> fail-closed (äußere ID_RE-Schranke 403 / Verbotsschlüssel 400|404)
+    for (const [badId, erwartetStatus] of [["../kunden:zustand", 403], ["id mit leerzeichen", 403], ["__proto__", 404]]) {
+      const rBad = await inst.handler(baueReq("/api/abrechnung/excel-import", {
+        body: { aktion: "uebernehmen", modus: "test", vorschauId: badId, vorschauBestaetigt: true },
+      }));
+      expect(rBad.status, badId).toBe(erwartetStatus);
+    }
+
+    // 4. Beschädigter Index -> 503 fail-closed
+    await inst.store.setJSON(VORSCHAU_INDEX_KEY, { eintraege: "kaputt" });
+    const rCorrupt = await inst.handler(baueReq("/api/abrechnung/excel-import", {
+      body: { aktion: "uebernehmen", modus: "test", vorschauId: j21.daten.vorschauId, vorschauBestaetigt: true },
+    }));
+    expect(rCorrupt.status).toBe(503);
+    expect((await rCorrupt.json()).code).toBe("STORE_BESCHAEDIGT");
+  });
+
+  it("W-R02 P2: weist verdrängten Einzel-Key ohne Index-Eintrag nach gescheitertem Delete mit 404 ab", async () => {
+    const inst = await frischeInstanz(wurzel);
+    const { res: rVor, json: jVor } = await vorschauErstellen(inst.handler, standardXlsx());
+    expect(rVor.status).toBe(200);
+    const verwaisteId = jVor.daten.vorschauId;
+    const eintrag = await inst.store.get(`${VORSCHAU_EINZEL_PRAEFIX}${verwaisteId}`, { type: "json" });
+    expect(eintrag).toBeTruthy();
+
+    // Simuliere gescheitertes Best-Effort-Delete: Index enthält die ID nicht mehr,
+    // Einzel-Key (und optional veralteter Legacy-Eintrag) liegen noch im Store.
+    await inst.store.setJSON(VORSCHAU_INDEX_KEY, { v: 1, eintraege: [] });
+    await inst.store.setJSON(VORSCHAU_KEY, { [verwaisteId]: eintrag });
+
+    const rVorschau = await inst.handler(baueReq("/api/abrechnung/excel-import", {
+      body: { aktion: "uebernehmen", modus: "vorschau", vorschauId: verwaisteId, vorschauBestaetigt: true },
+    }));
+    expect(rVorschau.status).toBe(404);
+    expect((await rVorschau.json()).code).toBe("NICHT_GEFUNDEN");
+
+    const rTest = await inst.handler(baueReq("/api/abrechnung/excel-import", {
+      body: { aktion: "uebernehmen", modus: "test", vorschauId: verwaisteId, vorschauBestaetigt: true },
+    }));
+    expect(rTest.status).toBe(404);
+    expect((await rTest.json()).code).toBe("NICHT_GEFUNDEN");
+    expect(await inst.store.get(KUNDEN_KEY, { type: "json" })).toBeNull();
+    expect(await inst.store.get(VERTRAEGE_KEY, { type: "json" })).toBeNull();
+  });
+
+  it("W-R02 P3: weist ungültige oder doppelte Index-Einträge fail-closed mit 503 STORE_BESCHAEDIGT ab", async () => {
+    const inst = await frischeInstanz(wurzel);
+    const { res: rVor, json: jVor } = await vorschauErstellen(inst.handler, standardXlsx());
+    expect(rVor.status).toBe(200);
+    const id = jVor.daten.vorschauId;
+    const gueltig = { id, erstelltAm: FEST_ISO, bytes: 123 };
+
+    const faelle = [
+      ["doppelte id", [gueltig, gueltig]],
+      ["ungültiger eintrag null", [gueltig, null]],
+      ["ungültige id", [gueltig, { id: "../kunden:zustand", erstelltAm: FEST_ISO, bytes: 10 }]],
+      ["fehlendes erstelltAm", [gueltig, { id: "vor_ohne_zeit", bytes: 10 }]],
+    ];
+
+    for (const [label, eintraege] of faelle) {
+      await inst.store.setJSON(VORSCHAU_INDEX_KEY, { v: 1, eintraege });
+      const rRead = await inst.handler(baueReq("/api/abrechnung/excel-import", {
+        body: { aktion: "uebernehmen", modus: "test", vorschauId: id, vorschauBestaetigt: true },
+      }));
+      expect(rRead.status, `read: ${label}`).toBe(503);
+      expect((await rRead.json()).code, `read code: ${label}`).toBe("STORE_BESCHAEDIGT");
+
+      const { res: rWrite, json: jWrite } = await vorschauErstellen(inst.handler, standardXlsx());
+      expect(rWrite.status, `write: ${label}`).toBe(503);
+      expect(jWrite.code, `write code: ${label}`).toBe("STORE_BESCHAEDIGT");
+    }
   });
 });
