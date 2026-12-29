@@ -288,6 +288,35 @@ function betreiberAkteurHash(sitzung) {
   return "betreiber";
 }
 
+const PAKET_NICHT_BUCHBAR_HINWEIS = "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.";
+
+function paketOhneBuchung(p) {
+  if (!p || typeof p !== "object" || Array.isArray(p)) return p;
+  if (p.stufe === "buchbar" || p.stufe === "freigegeben" || p.alsPreis === true) {
+    return {
+      ...p,
+      stufe: "technisch verfügbar",
+      alsPreis: false,
+      hinweis: typeof p.hinweis === "string" && p.hinweis.trim()
+        ? p.hinweis
+        : PAKET_NICHT_BUCHBAR_HINWEIS,
+    };
+  }
+  return p;
+}
+
+export function snapshotPaketeOhneBuchung(snapshot) {
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return snapshot;
+  const pakete = snapshot.pakete;
+  if (Array.isArray(pakete)) {
+    return { ...snapshot, pakete: pakete.map(paketOhneBuchung) };
+  }
+  if (pakete && typeof pakete === "object" && Array.isArray(pakete.liste)) {
+    return { ...snapshot, pakete: { ...pakete, liste: pakete.liste.map(paketOhneBuchung) } };
+  }
+  return snapshot;
+}
+
 export async function preisverwaltungBehandeln(req, deps = {}) {
   const url = new URL(req.url);
   const pfad = url.pathname.replace(/\/+$/, "");
@@ -305,11 +334,12 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
     try {
       const store = deps.store || storeDefault();
       const snapshotErg = await oeffentlichenSnapshotLesen(store);
+      const snapshot = snapshotPaketeOhneBuchung({ ...snapshotErg.snapshot, buchungAktiv: false });
       return antwort({
         ok: true,
         quelle: snapshotErg.quelle,
         buchungAktiv: false,
-        snapshot: { ...snapshotErg.snapshot, buchungAktiv: false },
+        snapshot,
       });
     } catch {
       return fehler(503, "SNAPSHOT_NICHT_VERFUEGBAR", "Öffentlicher Preis-Snapshot derzeit nicht verfügbar.");
