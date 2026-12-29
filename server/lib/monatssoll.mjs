@@ -275,6 +275,13 @@ const alsZahl = (x) => {
   return null;
 };
 
+/** Fehlendes oder ungültiges Wochensoll bleibt NaN (nicht 0), damit Ist−Soll kein falsches Mehrarbeits-Plus erzeugt. */
+const basisSoll = (w, werktage, sonst = 0) => (
+  w === null || w < 0
+    ? Number.NaN
+    : Math.round((w / 5 * werktage + sonst) * 100) / 100
+);
+
 /** Tagessoll an einem Arbeitstag der Verteilung: Wochenstunden / Arbeitstage, bei hinterlegten Stunden im Verhältnis; null: nicht bestimmbar. */
 function verteilungSoll(e, wochenstunden, wt) {
   if (!e.tage.includes(wt)) return 0;
@@ -354,7 +361,7 @@ function summe(m, p, tage) {
     if (t.grundlage === "werktage") { if (t.arbeitstag && !t.feiertag) werktage++; } else sonst += t.stunden;
   }
   const w = alsZahl(p && p.wochenstunden);
-  return Math.round(((w !== null && w > 0 ? w : 0) / 5 * werktage + sonst) * 100) / 100;
+  return basisSoll(w, werktage, sonst);
 }
 
 const WERKTAGE_CACHE = new Map();
@@ -404,7 +411,7 @@ export function sollMonat(m, p, ym) {
       if (!hatBetriebsFolge || !(w !== null && w > 0)) {
         /* Grundlage „werktage“ für den gesamten Monat. */
         const werktage = werktageImMonat(y, ym, tage, ftMap, land);
-        return Math.round(((w !== null && w > 0 ? w : 0) / 5 * werktage) * 100) / 100;
+        return basisSoll(w, werktage);
       }
       const baseWt = dow(tag1);
       const tz = p.teilzeit && p.teilzeit.aktiv ? p.teilzeit : null;
@@ -533,7 +540,7 @@ export function sollZeitraum(m, p, von, bis) {
     if (t.grundlage === "werktage") { if (t.arbeitstag && !t.feiertag) werktage++; } else sonst += t.stunden;
   }
   const w = alsZahl(p && p.wochenstunden);
-  return Math.round(((w !== null && w > 0 ? w : 0) / 5 * werktage + sonst) * 100) / 100;
+  return basisSoll(w, werktage, sonst);
 }
 
 /**

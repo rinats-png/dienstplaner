@@ -335,5 +335,11 @@ describe("6. eine Rechenstelle", () => {
       expect(sollTag(x.m, p, "2027-02-01").stunden, String(falsch)).toBe(0);
     }
     expect(vertragsstundenMonat(x.m, { ...x.p, wochenstunden: "40" }, "2027-02")).toBe(160);
+    for (const falsch of [undefined, null, true, false, [40], {}, "", "   ", -5]) {
+      const p = { ...x.p, wochenstunden: falsch };
+      expect(Number.isNaN(sollMonat(x.m, p, "2027-02")), `sollMonat ${String(falsch)}`).toBe(true);
+      expect(Number.isNaN(sollZeitraum(x.m, p, "2027-02-01", "2027-02-07")), `sollZeitraum ${String(falsch)}`).toBe(true);
+    }
+    expect(sollMonat(x.m, { ...x.p, wochenstunden: 0 }, "2027-02")).toBe(0);
   });
 });
