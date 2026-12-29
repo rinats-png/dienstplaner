@@ -48,7 +48,7 @@ const RUMPF_MAX = 16 * 1024;
 const KI_TEXT_MAX = 4000;
 const DEFAULT_VORGABEN_ID = "vg-entwurf";
 const VORGABEN_ID_MUSTER = /^[a-z0-9][a-z0-9-]{0,29}$/;
-const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 const URSACHE_ZAHL_MUSTER = /(?<!\d)\d+(?:[.,]\d+)?/g;
 
 const store = () => getStore({ name: "centric", consistency: "strong" });

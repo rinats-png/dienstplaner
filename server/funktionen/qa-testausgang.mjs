@@ -121,7 +121,7 @@ async function sitzungPruefen(req, store) {
   const s = gelesen && gelesen.sitzung;
   if (!s) return { ok: false, antwort: fehlerAntwort(401, "NICHT_ANGEMELDET", "Bitte zuerst anmelden.") };
   if (s.rolle === "betreiber") {
-    if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
+    if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true) {
       return { ok: false, antwort: fehlerAntwort(403, "KEIN_ZUGRIFF", "Der QA-Testausgang steht nur regulären Betreibern oder Leitung offen.") };
     }
     if (betreiberPflicht() && s.zweifaktor !== true) {
@@ -139,7 +139,7 @@ async function sitzungPruefen(req, store) {
   const tor = await sitzungsRaumTor(store, s);
   if (tor) return { ok: false, antwort: tor };
   if (!sitzungsRolleBekannt(s.rolle) || s.demo === true || s.nurSicherung === true
-    || s.intelligence === true || s.platzhalter === true) {
+    || s.intelligence === true || s.platzhalter === true || s.support === true) {
     return { ok: false, antwort: fehlerAntwort(403, "KEIN_ZUGRIFF", "Der QA-Testausgang steht nur regulären Betreibern oder Leitung offen.") };
   }
   const g = await bestandLesenStreng(store, s.bestand);

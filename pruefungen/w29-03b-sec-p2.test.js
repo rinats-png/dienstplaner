@@ -320,4 +320,108 @@ describe("W29-03B / W29-19 Security-Hardening", () => {
     const r = await governanceBehandeln(reqMit("/api/governance", { token }));
     expect(r.status).toBe(503);
   });
+
+  it("s.support === true wird auf allen 15 nachgehärteten Endpunkten abgewiesen; mitbestimmung liest streng (503)", async () => {
+    const vorherMb = process.env.CENTRIC_MITBESTIMMUNG_WORKFLOW;
+    const vorherQa = process.env.CENTRIC_QA_MODUS;
+    const vorherKi = process.env.CENTRIC_KI_MODUS;
+    process.env.CENTRIC_MITBESTIMMUNG_WORKFLOW = "true";
+    process.env.CENTRIC_QA_MODUS = "1";
+    process.env.CENTRIC_KI_MODUS = "an";
+    try {
+      const [
+        branchenregelwerke,
+        hilfe,
+        { lagerwellenBehandeln },
+        mitbestimmung,
+        { personalansatzBehandeln },
+        planhistorie,
+        { planvorschlagErklaerungBehandeln },
+        qaTestausgang,
+        { regelErklaererBehandeln },
+        { revierkontrolleBehandeln },
+        rueckmeldung,
+        { schichtmodellAnalyseBehandeln },
+        tourenplan,
+        { wechselschichtBehandeln },
+        { zahlungsstatusBehandeln },
+      ] = await Promise.all([
+        import("../server/funktionen/branchenregelwerke.mjs"),
+        import("../server/funktionen/hilfe.mjs"),
+        import("../server/funktionen/lagerwellen.mjs"),
+        import("../server/funktionen/mitbestimmung.mjs"),
+        import("../server/funktionen/personalansatz.mjs"),
+        import("../server/funktionen/planhistorie.mjs"),
+        import("../server/funktionen/planvorschlag-erklaerung.mjs"),
+        import("../server/funktionen/qa-testausgang.mjs"),
+        import("../server/funktionen/regel-erklaerer.mjs"),
+        import("../server/funktionen/revierkontrolle.mjs"),
+        import("../server/funktionen/rueckmeldung.mjs"),
+        import("../server/funktionen/schichtmodell-analyse.mjs"),
+        import("../server/funktionen/tourenplan.mjs"),
+        import("../server/funktionen/wechselschicht.mjs"),
+        import("../server/funktionen/zahlungsstatus.mjs"),
+      ]);
+      const { token } = await sitzungAnlegen({
+        rolle: "leitung",
+        bestand: RAUM,
+        mandantId: "m1",
+        person: "p1",
+        support: true,
+        zweifaktor: true,
+      });
+      const { token: btSup } = await sitzungAnlegen({
+        rolle: "betreiber",
+        bestand: null,
+        mandantId: null,
+        person: null,
+        support: true,
+        zweifaktor: true,
+      });
+      const ergebnisse = [
+        ["branchenregelwerke", await branchenregelwerke.default(reqMit("/api/branchenregelwerke", { token }))],
+        ["lagerwellen", await lagerwellenBehandeln(reqMit("/api/lagerwellen", { token }))],
+        ["mitbestimmung", await mitbestimmung.default(reqMit("/api/mitbestimmung", { token }))],
+        ["personalansatz", await personalansatzBehandeln(reqMit("/api/personalansatz", { method: "POST", token, body: "{}" }), true)],
+        ["planhistorie", await planhistorie.default(reqMit("/api/planhistorie", { token }))],
+        ["planvorschlag-erklaerung", await planvorschlagErklaerungBehandeln(reqMit("/api/planvorschlag-erklaerung", { method: "POST", token, body: "{}" }), true)],
+        ["qa-testausgang:leitung", await qaTestausgang.default(reqMit("/api/qa/testausgang", { token }))],
+        ["qa-testausgang:betreiber", await qaTestausgang.default(reqMit("/api/qa/testausgang", { token: btSup }))],
+        ["regel-erklaerer", await regelErklaererBehandeln(reqMit("/api/regel-uebersetzen", { method: "POST", token, body: "{}" }))],
+        ["revierkontrolle", await revierkontrolleBehandeln(reqMit("/api/revierkontrolle", { token }))],
+        ["rueckmeldung", await rueckmeldung.default(reqMit("/api/rueckmeldungen", { token }))],
+        ["schichtmodell-analyse", await schichtmodellAnalyseBehandeln(reqMit("/api/schichtmodell-analyse", { method: "POST", token, body: "{}" }))],
+        ["tourenplan", await tourenplan.default(reqMit("/api/tourenplan", { token }))],
+        ["wechselschicht", await wechselschichtBehandeln(reqMit("/api/wechselschicht", { token }))],
+        ["zahlungsstatus:leitung", await zahlungsstatusBehandeln(reqMit("/api/zahlungsstatus", { token }))],
+        ["zahlungsstatus:betreiber", await zahlungsstatusBehandeln(reqMit("/api/zahlungsstatus", { token: btSup }))],
+      ];
+      for (const [name, res] of ergebnisse) {
+        expect(res.status, name).toBe(403);
+      }
+      const hilfeStatus = await hilfe.default(reqMit("/api/hilfe/status", { token }));
+      expect(hilfeStatus.status).toBe(200);
+      expect((await hilfeStatus.json()).modell).toBe(false);
+
+      const store = getStore({ name: "centric", consistency: "strong" });
+      const raumKaputt = "w29-03b-mb-kaputt";
+      await store.set(`bestand:${raumKaputt}`, "{kein-gueltiges-json");
+      const { token: tokKaputt } = await sitzungAnlegen({
+        rolle: "leitung",
+        bestand: raumKaputt,
+        mandantId: "m1",
+        person: "p1",
+        zweifaktor: true,
+      });
+      const rMb = await mitbestimmung.default(reqMit("/api/mitbestimmung", { method: "POST", token: tokKaputt, body: JSON.stringify({ aktion: "anlegen" }) }));
+      expect(rMb.status).toBe(503);
+    } finally {
+      if (vorherMb === undefined) delete process.env.CENTRIC_MITBESTIMMUNG_WORKFLOW;
+      else process.env.CENTRIC_MITBESTIMMUNG_WORKFLOW = vorherMb;
+      if (vorherQa === undefined) delete process.env.CENTRIC_QA_MODUS;
+      else process.env.CENTRIC_QA_MODUS = vorherQa;
+      if (vorherKi === undefined) delete process.env.CENTRIC_KI_MODUS;
+      else process.env.CENTRIC_KI_MODUS = vorherKi;
+    }
+  });
 });

@@ -53,7 +53,7 @@ const ERLAUBTE_FUNKTIONEN = new Set(["F10", "F14"]);
 const ERLAUBTE_SCHLUESSEL = new Set(["funktion", "von", "tage", "parameter"]);
 const MANDANT_SCHLUESSEL = new Set(["mandantId", "betrieb", "bestand", "raum"]);
 const ROLLEN_SET = new Set(PERSONALANSATZ_ROLLEN);
-const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 const HINWEIS = "Rein deterministische Berechnung ohne Modell und ohne Empfehlung zu Personalmaßnahmen.";
 const HINWEIS_KI = "Deterministische Berechnung mit gegengerechnetem KI-Entwurf (keine Empfehlung zu Personalmaßnahmen).";
 
