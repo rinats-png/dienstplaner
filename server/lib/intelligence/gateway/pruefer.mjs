@@ -217,6 +217,30 @@ const normZahl = (s) => {
 const normZeit = (s) => String(s).replace(/^(\d):/, "0$1:");
 const istAlias = (s) => typeof s === "string" && (ALIAS_MUSTER.test(s) || DIENST_ALIAS_MUSTER.test(s));
 const FELDNAMEN_KLEIN = new Set(FELDNAMEN.map((f) => f.toLowerCase()));
+const FELDNAMEN_SET = new Set(FELDNAMEN);
+const SCHEMA_FELD_PUNKT_RE = /^[a-z][a-zA-Z0-9]*\.[a-z][a-zA-Z0-9.]*$/;
+const escapeRegExp = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Neutralisiert ausschließlich gepunktete Schema-Feldnamen (z. B. `einheit.pool`), die SOWOHL in der
+ * statischen `FELDNAMEN`-Allowlist als auch konkret als `f.feld` in `paket.fakten` vorkommen,
+ * ausschließlich in der Prüfkopie für `leckPruefen` (Original-`ergebnis` bleibt unverändert).
+ * Wörter ohne Punkt oder Schlüssel außerhalb der Allowlist/`paket.fakten` bleiben unangetastet.
+ */
+function schemaFelderFuerLeckpruefungNeutralisieren(strings, paket) {
+  const kandidaten = new Set();
+  const fakten = paket && Array.isArray(paket.fakten) ? paket.fakten : [];
+  for (const f of fakten) {
+    const key = f && typeof f.feld === "string" ? f.feld : "";
+    if (key && SCHEMA_FELD_PUNKT_RE.test(key) && FELDNAMEN_SET.has(key)) {
+      kandidaten.add(key);
+    }
+  }
+  if (!kandidaten.size) return strings;
+  const sortiert = [...kandidaten].sort((a, b) => b.length - a.length);
+  const muster = new RegExp(`(?<![A-Za-z0-9_.-])(?:${sortiert.map(escapeRegExp).join("|")})(?![A-Za-z0-9_.-])`, "g");
+  return strings.map((s) => (typeof s === "string" ? s.replace(muster, " ") : s));
+}
 
 const unsichtbar = (c) => {
   const n = c.codePointAt(0);
@@ -518,8 +542,9 @@ export function ausgabePruefen(o) {
     }
     if (codes.size) return abbruch();
 
-    /* P-06 Leck-Prüfung des Betriebs (nur Zeichenketten) ----------------- */
-    const leck = leckPruefen(strings, sperrliste);
+    /* P-06 Leck-Prüfung des Betriebs (nur Zeichenketten; Schema-Feldnamen nur in Prüfkopie neutralisiert) */
+    const leckStrings = schemaFelderFuerLeckpruefungNeutralisieren(strings, paket);
+    const leck = leckPruefen(leckStrings, sperrliste);
     if (!leck || leck.ok !== true) { codes.add("P-06"); return abbruch(); }
 
     /* P-10 Gegenrechnung durch den Rechenkern (WP-I12) — nur wenn eingehängt; synchron, fail closed. Die Funktion

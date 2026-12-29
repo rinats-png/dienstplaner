@@ -96,3 +96,13 @@ describe("Meine Anträge am Telefon: Antwort der Planung", () => {
     expect(anliegen({ antwort: "Gern." })).toContain("Gern.");
   });
 });
+
+describe("Anträge der Planung: Kapazitätsprognose (14.02)", () => {
+  it("rendert die Kapazitaetsvorschau mit den Horizonten 4, 8, 12, 26 und 52 Wochen", () => {
+    const html = planung([{ typ: "abwesenheit", art: "urlaub" }]);
+    expect(html).toContain("Vorschauhorizont");
+    for (const hWert of ["4 Wo.", "8 Wo.", "12 Wo.", "26 Wo.", "52 Wo."]) {
+      expect(html).toContain(hWert);
+    }
+  });
+});

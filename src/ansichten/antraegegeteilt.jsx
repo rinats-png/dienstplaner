@@ -16,6 +16,7 @@ import { wochenKapazitaet, wochenQuote, abwesendText } from "../lib/planhilfen.j
 import { gegenseiteStand } from "../lib/tauschgesuche.js";
 import { zeitText } from "../lib/format.js";
 import { einsatzanfrageStand } from "./antraege.jsx";
+import { Kapazitaetsvorschau } from "./kapazitaetsvorschau.jsx";
 import { Antragsglas } from "../crystal15/Antragsglas.jsx";
 
 
@@ -117,11 +118,12 @@ export function AntraegeGeteilt({ sitz, akt }) {
           <Btn onClick={() => akt.oeffneKrankmeldung(null)}><Icon n="krank" size={15} />Krankmeldung erfassen</Btn></div>}>
         Anträge</H1>
 
-      {reiter === "runde" ? <Urlaubsrunde sitz={sitz} akt={akt} /> : (
-        /* Zwei Spalten brauchen Platz. Bei 390 Pixeln blieb für die rechte
+      {reiter === "runde" ? <Urlaubsrunde sitz={sitz} akt={akt} /> : (<>
+        {m && m.dienstarten && m.dienstarten.length > 0 && <Kapazitaetsvorschau sitz={sitz} />}
+        {/* Zwei Spalten brauchen Platz. Bei 390 Pixeln blieb für die rechte
            Spalte ein Streifen von sechzig Pixeln übrig, und die linke wurde
            so schmal, dass der Untertitel Wort für Wort umbrach. Unterhalb
-           von 900 Pixeln stehen sie deshalb untereinander. */
+           von 900 Pixeln stehen sie deshalb untereinander. */}
         <div className="zweispaltig" style={{ display: "grid",
           gridTemplateColumns: "minmax(0,1.25fr) minmax(300px,1fr)", gap: 18,
           alignItems: "start" }}>
@@ -320,6 +322,6 @@ export function AntraegeGeteilt({ sitz, akt }) {
                 })()}
               </Card>)}
           </div>
-        </div>)}
+        </div></>)}
     </div>);
 }

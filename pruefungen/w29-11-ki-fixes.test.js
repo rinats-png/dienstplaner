@@ -356,3 +356,71 @@ describe("GAP-3 (http-transport.mjs) & hilfe/gateway.mjs Fehlerprotokollierung",
     expect(src).toContain("verbrauch_erfassen_fehler");
   });
 });
+
+describe("54-F13 P-06: Neutralisierung gepunkteter Schema-Feldnamen nur bei Allowlist + paket.fakten", () => {
+  const poolMandant = {
+    ...bestand().mandanten[0],
+    einheiten: [{ id: "pool", name: "pool" }],
+  };
+  const poolSperr = sperrlisteBilden(poolMandant, { raum: "raum-a" });
+  const basisPaket = {
+    schemaVersion: "1.0",
+    funktion: "F13",
+    zeitraum: ZR_DEZ,
+    fakten: [{ feld: "einheit.pool", art: "wahr", wert: true }],
+  };
+
+  it("erlaubt F13-Ausgabe mit 'einheit.pool' bei Einheiten-ID 'pool' ohne P-06-Fehlalarm", () => {
+    const r = ausgabePruefen({
+      ausgabe: { text: "Hinweis zum Feld einheit.pool im Entwurf." },
+      paket: basisPaket,
+      sperrliste: poolSperr,
+    });
+    expect(r.ok).toBe(true);
+    expect(r.ergebnis.text).toBe("Hinweis zum Feld einheit.pool im Entwurf.");
+  });
+
+  it("blockiert nacktes 'pool' in Prosa weiterhin mit P-06 (KENNUNG_ROH ungeschwächt)", () => {
+    const r = ausgabePruefen({
+      ausgabe: { text: "Hinweis zum Bereich pool im Entwurf." },
+      paket: basisPaket,
+      sperrliste: poolSperr,
+    });
+    expect(r.ok).toBe(false);
+    expect(r.codes).toContain("P-06");
+  });
+
+  it("blockiert 'einheit.pool_secret', 'einheit.pool-secret' und gepunktete Keys außerhalb FELDNAMEN/paket.fakten", () => {
+    const rSuffix = ausgabePruefen({
+      ausgabe: { text: "Hinweis zu einheit.pool_secret im Entwurf." },
+      paket: basisPaket,
+      sperrliste: poolSperr,
+    });
+    expect(rSuffix.ok).toBe(false);
+    expect(rSuffix.codes).toContain("P-02");
+
+    const rBindestrich = ausgabePruefen({
+      ausgabe: { text: "Hinweis zu einheit.pool-secret im Entwurf." },
+      paket: basisPaket,
+      sperrliste: poolSperr,
+    });
+    expect(rBindestrich.ok).toBe(false);
+    expect(rBindestrich.codes).toContain("P-06");
+
+    const rOhneAllowlist = ausgabePruefen({
+      ausgabe: { text: "Hinweis zu fremd.pool im Entwurf." },
+      paket: { schemaVersion: "1.0", funktion: "F13", zeitraum: ZR_DEZ, fakten: [{ feld: "fremd.pool", art: "wahr", wert: true }] },
+      sperrliste: poolSperr,
+    });
+    expect(rOhneAllowlist.ok).toBe(false);
+    expect(rOhneAllowlist.codes).toContain("P-06");
+
+    const rOhneFakt = ausgabePruefen({
+      ausgabe: { text: "Hinweis zu einheit.pool im Entwurf." },
+      paket: { schemaVersion: "1.0", funktion: "F13", zeitraum: ZR_DEZ, fakten: [] },
+      sperrliste: poolSperr,
+    });
+    expect(rOhneFakt.ok).toBe(false);
+    expect(rOhneFakt.codes).toContain("P-06");
+  });
+});

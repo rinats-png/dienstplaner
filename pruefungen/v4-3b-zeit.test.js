@@ -28,6 +28,7 @@ import { V4_RADIEN } from "../src/v4/tokens.js";
 import { Kontoblatt } from "../src/ansichten/kontoblatt.jsx";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe } from "./v4-radiusstufen.mjs";
 import { ohneWCrystalB } from "./w-crystal-b-nachtrag.mjs";   // W-CRYSTAL-B: CR12-117 (belastbarkeit.jsx)
+import { ohneW291402Kapazitaet } from "./w29-1402-kapazitaet-nachtrag.mjs";   // W29-1402: Kapazitaetsvorschau in AntraegeGeteilt
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -99,7 +100,7 @@ describe("V4-3b Zeit/Abrechnung: Messung", () => {
     expect(Object.keys(ZEIT_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(ZEIT_ZUORDNUNG)) {
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);
-      expect(stufenIn(ohneWCrystalB(datei, lies(datei))), datei).toEqual(stellen.map((s) => s.stufe));
+      expect(stufenIn(ohneW291402Kapazitaet(datei, ohneWCrystalB(datei, lies(datei)))), datei).toEqual(stellen.map((s) => s.stufe));
     }
     expect(Object.values(ZEIT_ZUORDNUNG).flat()).toHaveLength(13);
   }, 60000);
@@ -108,7 +109,7 @@ describe("V4-3b Zeit/Abrechnung: Messung", () => {
   it("Tabellenwerte alt/kante stimmen mit der Basis überein, ohne Git aus der Fixture (Review #442 B2, #443 B1)", () => {
     const fx = ladeBasisFixture(WURZEL);
     expect(fx.schnitte["Zeit/Abrechnung"].basis.startsWith(BASIS)).toBe(true);
-    expect(abgleichMitFixture(fx, "Zeit/Abrechnung", ZEIT_ZUORDNUNG, (d) => ohneWCrystalB(d, lies(d)))).toEqual([]);
+    expect(abgleichMitFixture(fx, "Zeit/Abrechnung", ZEIT_ZUORDNUNG, (d) => ohneW291402Kapazitaet(d, ohneWCrystalB(d, lies(d))))).toEqual([]);
   });
 
   it("Gegenprobe: Fixture gleich dem Basis-Quelltext (git show); ohne Git-Verlauf sichtbar übersprungen", (ctx) => {
